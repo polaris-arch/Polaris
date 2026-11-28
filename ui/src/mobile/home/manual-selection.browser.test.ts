@@ -87,6 +87,17 @@ const selectedFor = (route: Route) => route === 'home-direct' ? '__direct__' : r
 let browser: Browser;
 let origin: string;
 
+async function openHomePicker(page: Page, route: Route) {
+  await page.locator('[data-write-control="switch-node"]').first().click();
+  const picker = page.locator('.h-picker-sheet');
+  await picker.waitFor();
+  if (route === 'home-node') {
+    const manualGroup = picker.locator('[data-group-id="manual"]');
+    await manualGroup.waitFor();
+    if (await manualGroup.getAttribute('aria-expanded') === 'false') await manualGroup.click();
+  }
+}
+
 async function open(route: Route, intent = 'auto', selected = selectedFor(route)): Promise<Page> {
   const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
   page.setDefaultTimeout(7_000);
@@ -95,10 +106,7 @@ async function open(route: Route, intent = 'auto', selected = selectedFor(route)
   // Let the existing home settings hook finish its mount read before tracing writes.
   await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
   await page.evaluate(() => (window as any).__manual.begin());
-  if (route.startsWith('home')) {
-    await page.locator('[data-write-control="switch-node"]').first().click();
-    await page.locator('.h-picker-sheet').waitFor();
-  }
+  if (route.startsWith('home')) await openHomePicker(page, route);
   return page;
 }
 
@@ -179,7 +187,6 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile explicit manua
     it(`${route}: unpinned Auto + same saved exit switches once and adopts the complete readback`, async () => {
       const page = await open(route);
       try {
-        if (route === 'home-node') await page.locator('[data-group-id="manual"]').click();
         const button = target(page, route);
         expect(await button.isEnabled()).toBe(true);
         expect((await snapshot(page)).selected).toBe(selectedFor(route));
@@ -229,13 +236,14 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile explicit manua
           await page.locator(route.startsWith('home') ? '[data-write-error="switch-node"]' : '.mn-notice.err').first().waitFor();
           if (route.startsWith('home')) await settled(page, route);
           const result = await snapshot(page);
-          expect(result.trace).toEqual(failure === 'command' ? [['switch', selectedFor(route)]] : [['switch', selectedFor(route)], ['get']]);
+          // A rejected switch still reads the authoritative configuration.
+          expect(result.trace).toEqual([['switch', selectedFor(route)], ['get']]);
           expect(result.config).toEqual(before.config); expect(result.selected).toBe(before.selected);
           expect(result.messages).toEqual([]);
           // A command may have committed even when readback fails; UI must not infer success.
           expect(result.disk.selectionIntent === undefined).toBe(failure === 'readback');
           await page.evaluate(() => { const f = (window as any).__manual; f.failCommand = false; f.failRead = false; });
-          if (route.startsWith('home')) await page.locator('[data-write-control="switch-node"]').first().click();
+          if (route.startsWith('home')) await openHomePicker(page, route);
           await target(page, route).click(); await settled(page, route);
           const retried = await snapshot(page);
           expect(retried.config).toEqual(retried.disk);
