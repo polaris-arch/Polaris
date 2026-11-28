@@ -26,12 +26,27 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
             let bootstrap = options?["directoryBootstrapVersion"] as? String == "polaris-ios-g4-bootstrap-v1"
             let supplied = options?["configContent"] as? String
             guard let configuration = protocolConfiguration as? NETunnelProviderProtocol,
-                  let identity = identity(from: configuration.providerConfiguration),
-                  options?["sessionID"] as? String == identity.sessionID,
-                  options?["requestID"] as? String == identity.requestID,
+                  let profile = identity(from: configuration.providerConfiguration),
+                  let identity = identity(from: options),
                   bootstrap ? supplied == nil : (supplied.map { digest($0) == identity.configDigest } ?? false)
-            else { throw tunnelError("The tunnel start request does not match its saved session/configuration identity") }
-            try prepareReportURL()
+            else { throw tunnelError("The tunnel start options do not identify a profile and configuration") }
+            let directory = try sharedDirectory()
+            let intentURL = directory.appendingPathComponent("vpn-preference-intent.json")
+            let intent = try JSONDecoder().decode(TunnelStartIntentRecord.self, from: Data(contentsOf: intentURL))
+            guard intent.authorizes(profile: profile, run: identity) else {
+                throw tunnelError("The tunnel start request is no longer the submitted run for this profile")
+            }
+            let reportURL = directory.appendingPathComponent("tunnel-lifecycle.json")
+            do {
+                let saved = try Data(contentsOf: reportURL)
+                guard let previous = try JSONSerialization.jsonObject(with: saved) as? [String: Any] else {
+                    throw tunnelError("The previous tunnel lifecycle report is unreadable")
+                }
+                if (previous["identity"] as? [String: Any])?["requestID"] as? String == identity.requestID {
+                    throw tunnelError("This tunnel start request has already been received")
+                }
+            } catch let error as CocoaError where error.code == .fileReadNoSuchFile {}
+            reportLock.lock(); self.reportURL = reportURL; reportLock.unlock()
             let token = try lifecycle.start(identity)
             publishReport()
             deadlines.asyncAfter(deadline: .now() + 35) {
@@ -428,11 +443,6 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
         let directory = container.appendingPathComponent("polaris", isDirectory: true)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         return directory.resolvingSymlinksInPath()
-    }
-    private func prepareReportURL() throws {
-        let directory = try sharedDirectory()
-        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-        reportLock.lock(); reportURL = directory.appendingPathComponent("tunnel-lifecycle.json"); reportLock.unlock()
     }
     private func publishReport() {
         reportLock.lock(); defer { reportLock.unlock() }

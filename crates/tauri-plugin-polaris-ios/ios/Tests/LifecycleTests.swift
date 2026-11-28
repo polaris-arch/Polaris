@@ -278,7 +278,74 @@ struct LifecycleTests {
         }
     }
 
+    static func profileReuseCases() throws {
+        let a = TunnelIdentity(sessionID: "session-a", requestID: "start-a", configDigest: String(repeating: "a", count: 64))
+        let b = TunnelIdentity(sessionID: "session-b", requestID: String(repeating: "3", count: 32), configDigest: String(repeating: "b", count: 64))
+        func values(_ identity: TunnelIdentity) -> [String: Any] {
+            ["sessionID": identity.sessionID, "requestID": identity.requestID, "configDigest": identity.configDigest]
+        }
+        let anchor = values(a)
+        let next = values(b)
+        let old: [String: Any] = ["requestID": a.requestID, "pending": false]
+        let submitted = vpnRunIntent(profile: anchor, run: next)
+        let prepared = vpnRunIntent(profile: anchor, run: next, unsubmitted: true)
+        let pending: [String: Any] = ["requestID": b.requestID, "pending": true, "previousPreferenceIntent": old]
+        func decode(_ record: [String: Any]) throws -> TunnelStartIntentRecord {
+            try JSONDecoder().decode(TunnelStartIntentRecord.self, from: JSONSerialization.data(withJSONObject: record))
+        }
+
+        // App/Core replacement preserves the original profile and its real
+        // legacy run. A subsequent start binds a new runtime to the same anchor.
+        assert(vpnIdentityMatches(anchor, vpnRuntimeIdentity(profile: anchor, preference: old)))
+        assert(vpnIdentityMatches(next, vpnRuntimeIdentity(profile: anchor, preference: submitted)))
+        assert(vpnRuntimeIdentity(profile: next, preference: submitted) == nil)
+        for invalid in [nil, pending, prepared, ["requestID": b.requestID, "pending": false],
+                        ["requestID": a.requestID, "pending": false, "runIdentity": next], ["pending": "unreadable"]] {
+            assert(vpnRuntimeIdentity(profile: anchor, preference: invalid) == nil)
+        }
+        let admitted = try decode(submitted)
+        let firstSave = vpnRunIntent(profile: anchor, run: anchor, unsubmitted: true)
+        let notSent = try decode(firstSave)
+        assert(vpnIdentityMatches(anchor, vpnRuntimeIdentity(profile: anchor, preference: firstSave)))
+        assert(admitted.authorizes(profile: a, run: b))
+        assert(!admitted.authorizes(profile: a, run: a))
+        assert(!admitted.authorizes(profile: b, run: b))
+        assert(!notSent.authorizes(profile: a, run: a))
+        assert((try? decode(old)) == nil && (try? decode(pending)) == nil)
+
+        // Once B is submitted, A's old terminal can authorize neither an
+        // ordinary Stop of B nor any exact A receipt presented as B.
+        let current = vpnRuntimeIdentity(profile: anchor, preference: submitted)
+        assert(!vpnMaySubmitOrdinaryStop(expected: anchor, actual: current))
+        let oldReport: [String: Any] = ["identity": anchor, "lifecycle": "stopped", "runtimeStopped": true, "generation": 2,
+                                        "cleanupEvidence": "CleanupUnknown", "operationRequestID": "stop-a", "stopSourceGeneration": 1]
+        let failedSave: [String: Any] = ["requestID": b.requestID, "pending": false]
+        assert(vpnIsLegacyFailedProfileSave(profile: anchor, preference: failedSave))
+        assert(vpnRuntimeIdentity(profile: anchor, preference: failedSave) == nil)
+        assert(!vpnMaySubmitOrdinaryStop(expected: anchor,
+            actual: vpnRuntimeIdentity(profile: anchor, preference: failedSave)))
+        assert(vpnLegacyStoppedProfileCanStart(profile: anchor, report: oldReport, status: 1, stopRequestID: "stop-a"))
+        assert(!vpnLegacyStoppedProfileCanStart(profile: next, report: oldReport, status: 1, stopRequestID: "stop-a"))
+        assert(!vpnLegacyStoppedProfileCanStart(profile: anchor, report: oldReport, status: 3, stopRequestID: "stop-a"))
+        assert(!vpnLegacyStoppedProfileCanStart(profile: anchor, report: oldReport, status: 1, stopRequestID: "stop-b"))
+        for (key, value) in [("cleanupError", "Core close failed" as Any), ("lastError", "Stop timed out"),
+                             ("uncertainSettingsGeneration", 1), ("generation", 3), ("runtimeStopped", 1)] {
+            var incomplete = oldReport
+            incomplete[key] = value
+            assert(!vpnLegacyStoppedProfileCanStart(profile: anchor, report: incomplete, status: 1, stopRequestID: "stop-a"), key)
+        }
+        var currentSaveFailure = failedSave
+        currentSaveFailure["operation"] = "save"
+        for preference in [nil, pending, submitted, old, currentSaveFailure] {
+            assert(!vpnIsLegacyFailedProfileSave(profile: anchor, preference: preference))
+        }
+        var evidence = vpnSessionEvidence(profileIdentity: current, report: oldReport, stopRequestID: "stop-b")
+        evidence.merge(["status": 1, "active": false, "running": false]) { _, value in value }
+        assert(!vpnIdempotentStopIsConfirmed(evidence: evidence, expectedGeneration: 1))
+    }
+
     static func main() throws {
+        try profileReuseCases()
         let exitDigest = String(repeating: "d", count: 64)
         let exitIdentity: [String: Any] = ["sessionID": "exit-session", "requestID": "original-start", "configDigest": exitDigest]
         var exitRun: [String: Any] = ["runNonce": String(repeating: "1", count: 64), "configDigest": exitDigest,
@@ -792,6 +859,10 @@ struct LifecycleTests {
         let observation = try JSONSerialization.jsonObject(with: JSONEncoder().encode(received!)) as! [String: Any]
         let result = vpnRetirementEvidence(profileIdentity: profile, expectedIdentity: profile,
             observation: observation, nonce: "scope-nonce", stopRequestID: "scope-stop", expectedGeneration: start)!
+        var nextRun = profile; nextRun["requestID"] = "next-start"
+        let current = vpnRuntimeIdentity(profile: profile, preference: vpnRunIntent(profile: profile, run: nextRun))
+        assert(vpnRetirementEvidence(profileIdentity: current, expectedIdentity: profile, observation: observation,
+            nonce: "scope-nonce", stopRequestID: "scope-stop", expectedGeneration: start) == nil)
         let wire = result["tailscaleStoreRetirement"] as! [String: Any]
         assert((wire["storeRetirement"] as! [String: Any])["instances"] as? [[String: Any]] != nil)
         assert(((wire["storeRetirement"] as! [String: Any])["instances"] as! [[String: Any]]).count == 2)
@@ -880,6 +951,10 @@ struct LifecycleTests {
                 observation: observed, nonce: nonce, stopRequestID: "stop-a", expectedGeneration: generation)
         }
         assert(evidence(observation)?["tailscaleDirectoryRetirement"] != nil)
+        var nextRun = profile; nextRun["requestID"] = "next-start"
+        let current = vpnRuntimeIdentity(profile: profile, preference: vpnRunIntent(profile: profile, run: nextRun))
+        assert(vpnDirectoryRetirementEvidence(profileIdentity: current, expectedIdentity: profile,
+            observation: observation, nonce: "nonce-a", stopRequestID: "stop-a", expectedGeneration: generation) == nil)
         assert(evidence(observation)?["tailscaleStoreRetirement"] == nil)
         assert(evidence(observation, nonce: "replay") == nil)
         let report = observation["report"] as! [String: Any]
@@ -1417,11 +1492,14 @@ struct LifecycleTests {
         assert(proof(bad) == nil)
         bad = observation; var wrongOwner = identity; wrongOwner["sessionID"] = "other"; bad["identity"] = wrongOwner
         assert(proof(bad) == nil)
-        let managed = vpnStartOptions(sessionID: "s", requestID: "r", config: "secret target config", managed: true)
+        let configuredDigest = String(repeating: "d", count: 64)
+        let managed = vpnStartOptions(sessionID: "s", requestID: "r", configDigest: configuredDigest,
+                                      config: "secret target config", managed: true)
         assert(managed["configContent"] == nil)
-        assert(managed.count == 3)
+        assert(managed["configDigest"] as? String == configuredDigest && managed.count == 4)
         assert(managed["directoryBootstrapVersion"] as? String == "polaris-ios-g4-bootstrap-v1")
-        let legacy = vpnStartOptions(sessionID: "s", requestID: "r", config: "legacy config", managed: false)
+        let legacy = vpnStartOptions(sessionID: "s", requestID: "r", configDigest: configuredDigest,
+                                     config: "legacy config", managed: false)
         assert(legacy["configContent"] as? String == "legacy config")
         assert(legacy["directoryBootstrapVersion"] == nil)
     }

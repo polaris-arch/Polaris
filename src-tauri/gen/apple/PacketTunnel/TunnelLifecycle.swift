@@ -12,6 +12,19 @@ struct TunnelIdentity: Codable, Equatable {
     let configDigest: String
 }
 
+struct TunnelStartIntentRecord: Decodable {
+    let requestID: String
+    let pending: Bool
+    let profileIdentity: TunnelIdentity
+    let runIdentity: TunnelIdentity
+    let unsubmittedIdentity: TunnelIdentity?
+
+    func authorizes(profile: TunnelIdentity, run: TunnelIdentity) -> Bool {
+        !pending && unsubmittedIdentity == nil && requestID == run.requestID &&
+            profileIdentity == profile && runIdentity == run
+    }
+}
+
 struct TunnelCleanupStages: Encodable {
     enum CoreClose: String, Encodable { case notHeld, returned, failed }
     let coreClose: CoreClose

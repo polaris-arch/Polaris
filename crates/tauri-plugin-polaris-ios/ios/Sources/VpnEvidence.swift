@@ -112,6 +112,62 @@ func vpnPreferencePending(_ preference: [String: Any]?) -> Bool? {
     vpnEvidenceBool(preference?["pending"])
 }
 
+/// The saved tuple is a profile anchor for new starts. Legacy profiles keep
+/// their original runtime identity until a new run is durably bound to them.
+func vpnRuntimeIdentity(profile: [String: Any]?, preference: [String: Any]?) -> [String: Any]? {
+    guard let profile, vpnIdentityMatches(profile, profile),
+          let preference, vpnPreferencePending(preference) == false else { return nil }
+    if let prepared = preference["unsubmittedIdentity"] {
+        guard let identity = prepared as? [String: Any], vpnIdentityMatches(identity, profile) else { return nil }
+    }
+    if preference["profileIdentity"] == nil && preference["runIdentity"] == nil {
+        // A frozen anchor can outlive a lost attempt record. Only the exact
+        // old-format preference intent proves this is still a legacy run.
+        guard Set(preference.keys).isSubset(of: ["requestID", "pending", "unsubmittedIdentity"]),
+              preference["requestID"] as? String == profile["requestID"] as? String else { return nil }
+        return profile
+    }
+    guard let anchor = preference["profileIdentity"] as? [String: Any], vpnIdentityMatches(anchor, profile),
+          let run = preference["runIdentity"] as? [String: Any], vpnIdentityMatches(run, run),
+          preference["requestID"] as? String == run["requestID"] as? String,
+          preference["unsubmittedIdentity"] == nil || vpnIdentityMatches(run, profile) else { return nil }
+    return run
+}
+
+let vpnLegacyFailedSaveProfileReusable = "LegacyFailedSaveProfileReusable"
+
+/// The legacy save callback left this exact shape after a failed OS write.
+func vpnIsLegacyFailedProfileSave(profile: [String: Any], preference: [String: Any]?) -> Bool {
+    guard vpnIdentityMatches(profile, profile), let preference,
+          Set(preference.keys) == ["requestID", "pending"], vpnPreferencePending(preference) == false,
+          let failed = preference["requestID"] as? String, failed != profile["requestID"] as? String,
+          failed.utf8.count == 32,
+          failed.utf8.allSatisfy({ (48...57).contains($0) || (97...102).contains($0) }) else { return false }
+    return true
+}
+
+/// Reuse the ordinary stopped check for Start admission only. The caller
+/// keeps the runtime identity unbound and does not publish the old receipt.
+func vpnLegacyStoppedProfileCanStart(profile: [String: Any], report: [String: Any]?,
+                                     status: Int, stopRequestID: String?) -> Bool {
+    guard let report, let generation = vpnEvidenceGeneration(report["generation"]), generation > 1,
+          let operation = report["operationRequestID"] as? String, !operation.isEmpty else { return false }
+    var evidence = vpnSessionEvidence(profileIdentity: profile, report: report, stopRequestID: stopRequestID)
+    evidence["status"] = status
+    evidence["active"] = false
+    evidence["running"] = false
+    let source = vpnEvidenceGeneration(report["stopSourceGeneration"])
+    guard report["stopSourceGeneration"] == nil || (source != nil && source != 0) else { return false }
+    return vpnIdempotentStopIsConfirmed(evidence: evidence, expectedGeneration: source)
+}
+
+func vpnRunIntent(profile: [String: Any], run: [String: Any], unsubmitted: Bool = false) -> [String: Any] {
+    var intent: [String: Any] = ["pending": false, "profileIdentity": profile, "runIdentity": run]
+    intent["requestID"] = run["requestID"]
+    if unsubmitted { intent["unsubmittedIdentity"] = run }
+    return intent
+}
+
 /// Without the original terminal callback, only a fresh absence read can settle removal.
 func vpnReconciledRemovalIntent(_ preference: [String: Any]?, expectedRequestID: String? = nil,
                                 profileAbsent: Bool) -> [String: Any]? {
@@ -502,15 +558,17 @@ func vpnManagedBootstrapCapability(observation: [String: Any], expectedIdentity:
     return ["extensionGeneration": generation, "ownerNonce": owner]
 }
 
-func vpnStartOptions(sessionID: String, requestID: String, config: String, managed: Bool) -> [String: NSObject] {
-    var options: [String: NSObject] = ["sessionID": sessionID as NSString, "requestID": requestID as NSString]
+func vpnStartOptions(sessionID: String, requestID: String, configDigest: String,
+                     config: String, managed: Bool) -> [String: NSObject] {
+    var options: [String: NSObject] = ["sessionID": sessionID as NSString, "requestID": requestID as NSString,
+                                       "configDigest": configDigest as NSString]
     if managed { options["directoryBootstrapVersion"] = "polaris-ios-g4-bootstrap-v1" as NSString }
     else { options["configContent"] = config as NSString }
     return options
 }
 
-// Ordinary Stop dispatch depends only on the original saved owner, not a live
-// cleanup census or provider lifecycle phase. The caller must re-load manager.
+// Ordinary Stop dispatch requires the same bound run, independently of a live
+// cleanup census. The caller reloads both the manager and its runtime intent.
 func vpnMaySubmitOrdinaryStop(expected: [String: Any], actual: [String: Any]?) -> Bool {
     vpnIdentityMatches(expected, expected) && vpnIdentityMatches(expected, actual)
 }

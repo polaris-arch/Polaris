@@ -167,7 +167,7 @@ final class VpnPlugin: Plugin {
                 return
             }
             if op.started || op.kind == "stop" {
-                self.uncertainSession = (op.manager?.protocolConfiguration as? NETunnelProviderProtocol)?.providerConfiguration?["sessionID"] as? String
+                self.uncertainSession = op.identity?["sessionID"] as? String
                 self.uncertainReason = "A VPN operation timed out; extension completion is unknown. Stop the VPN and inspect its lifecycle report before retrying."
             }
             if op.kind == "start", let intent = op.startIntent, op.started {
@@ -241,8 +241,16 @@ final class VpnPlugin: Plugin {
                         let sessionID = UUID().uuidString
                         let digest = SHA256.hash(data: Data(args.configContent.utf8)).map { String(format: "%02x", $0) }.joined()
                         guard let configuration = manager.protocolConfiguration as? NETunnelProviderProtocol else { throw vpnError("Unexpected VPN protocol") }
-                        configuration.providerConfiguration = ["sessionID": sessionID, "requestID": op.requestID, "configDigest": digest]
-                        op.identity = configuration.providerConfiguration
+                        let run: [String: Any] = ["sessionID": sessionID, "requestID": op.requestID, "configDigest": digest]
+                        let existing = before["profileExists"] as? Bool == true
+                        if !existing {
+                            configuration.providerConfiguration = run
+                            manager.protocolConfiguration = configuration
+                        }
+                        guard let anchor = configuration.providerConfiguration, vpnIdentityMatches(anchor, anchor) else {
+                            throw vpnError("ReadyUnknown: The existing VPN profile has no stable identity")
+                        }
+                        op.identity = run
                         try self.requireForeground()
                         // Config bytes are written only after the previous manager is inactive.
                         if args.managedBootstrap == true {
@@ -256,17 +264,61 @@ final class VpnPlugin: Plugin {
                         } else {
                             try Data(args.configContent.utf8).write(to: configURL, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
                         }
+                        let previousRun: [String: Any] = existing ? [
+                            "sessionID": before["sessionId"] as? String ?? "",
+                            "requestID": before["requestId"] as? String ?? "",
+                            "configDigest": before["configDigest"] as? String ?? ""
+                        ] : run
+                        func submit() {
+                            do {
+                                let previousStillCurrent: Bool
+                                if before["cleanupEvidence"] as? String == vpnLegacyFailedSaveProfileReusable {
+                                    previousStillCurrent = try self.snapshot(manager, startOperation: op)["cleanupEvidence"]
+                                        as? String == vpnLegacyFailedSaveProfileReusable
+                                } else {
+                                    previousStillCurrent = vpnIdentityMatches(previousRun, try self.readRuntimeIdentity(manager))
+                                }
+                                guard self.current(op), manager.isEnabled,
+                                      manager.connection.status == .invalid || manager.connection.status == .disconnected,
+                                      vpnIdentityMatches(anchor, (manager.protocolConfiguration as? NETunnelProviderProtocol)?.providerConfiguration),
+                                      previousStillCurrent else {
+                                    throw vpnError("ReadyUnknown: The saved VPN profile changed before start submission")
+                                }
+                                try self.requireForeground()
+                                // A throwing OS submission can still take effect. From this
+                                // atomic write forward, only the exact run can settle it.
+                                try self.writePreferenceIntent(vpnRunIntent(profile: anchor, run: run))
+                                self.observe(op, wanted: .connected)
+                                op.started = true
+                                op.startIntent?.submitted(run)
+                                self.submittedStart = op.startIntent
+                                let options = vpnStartOptions(sessionID: sessionID, requestID: op.requestID, configDigest: digest,
+                                    config: args.configContent, managed: args.managedBootstrap == true)
+                                try manager.connection.startVPNTunnel(options: options)
+                                if args.managedBootstrap == true { self.beginManagedActivation(op) }
+                                self.check(op, wanted: .connected, allowInitialDisconnected: true)
+                            } catch {
+                                self.finish(op, error: error.localizedDescription.hasPrefix("ReadyUnknown:")
+                                    ? error : vpnError(vpnStartFailure(error, stage: "start")))
+                            }
+                        }
+                        if existing && manager.isEnabled { submit(); return }
+
+                        // Only initial installation and re-enabling need OS preference writes.
                         manager.isEnabled = true
-                        // Persist before handing the write to NE; its OS side
-                        // effect can outlive the callback and this host process.
-                        try self.writePreferenceIntent(op.requestID, pending: true, unsubmitted: op.identity)
+                        let previous = try self.readPreferenceIntent()
+                        var pending: [String: Any] = ["requestID": op.requestID, "pending": true]
+                        pending["previousPreferenceIntent"] = previous
+                        try self.writePreferenceIntent(pending)
                         guard self.preferenceMutation.begin(op.requestID) else { throw vpnError("Another VPN preference write is pending") }
                         op.deadline?.cancel()
                         manager.saveToPreferences { error in
                             DispatchQueue.main.async {
                                 if self.preferenceMutation.finish(op.requestID) {
-                                    do { try self.finishPreferenceIntent(op.requestID, saved: error == nil) }
-                                    catch {
+                                    do {
+                                        let saved = !existing && error == nil ? vpnRunIntent(profile: anchor, run: run, unsubmitted: true) : previous
+                                        try self.finishPreferenceIntent(op.requestID, settled: saved)
+                                    } catch {
                                         self.uncertainReason = "The VPN preference write returned, but its pending intent could not be reconciled: " + error.localizedDescription
                                         if self.current(op) { self.finish(op, error: error) }
                                         return // uncertainty must not activate a real VPN
@@ -279,28 +331,7 @@ final class VpnPlugin: Plugin {
                                     DispatchQueue.main.async {
                                         guard self.current(op) else { return }
                                         if let error { self.finish(op, error: vpnError(vpnStartFailure(error, stage: "reload"))); return }
-                                        self.afterPermissionReturnsToForeground(op) {
-                                            do {
-                                                guard let expected = op.identity,
-                                                      vpnIdentityMatches(expected, (manager.protocolConfiguration as? NETunnelProviderProtocol)?.providerConfiguration)
-                                                else { throw vpnError("ReadyUnknown: Saved VPN profile changed before start submission") }
-                                                // A throwing submission can still have an OS effect.
-                                                // Invalidate the durable no-submission evidence first.
-                                                try self.writePreferenceIntent(op.requestID, pending: false)
-                                                self.observe(op, wanted: .connected)
-                                                op.started = true
-                                                op.startIntent?.submitted(expected)
-                                                self.submittedStart = op.startIntent
-                                                let options = vpnStartOptions(sessionID: sessionID, requestID: op.requestID,
-                                                    config: args.configContent, managed: args.managedBootstrap == true)
-                                                try manager.connection.startVPNTunnel(options: options)
-                                                if args.managedBootstrap == true { self.beginManagedActivation(op) }
-                                                self.check(op, wanted: .connected, allowInitialDisconnected: true)
-                                            } catch {
-                                                self.finish(op, error: error.localizedDescription.hasPrefix("ReadyUnknown:")
-                                                    ? error : vpnError(vpnStartFailure(error, stage: "start")))
-                                            }
-                                        }
+                                        self.afterPermissionReturnsToForeground(op, perform: submit)
                                     }
                                 }
                             }
@@ -380,10 +411,10 @@ final class VpnPlugin: Plugin {
                             self.finish(op, snapshot: try self.snapshot(nil)); return
                         }
                         op.manager = manager
-                        let values = (manager.protocolConfiguration as? NETunnelProviderProtocol)?.providerConfiguration
-                        guard args.expectedStartRequestID == nil || values?["requestID"] as? String == args.expectedStartRequestID,
-                              args.expectedSessionID == nil || values?["sessionID"] as? String == args.expectedSessionID,
-                              args.expectedConfigDigest == nil || values?["configDigest"] as? String == args.expectedConfigDigest
+                        guard let values = try self.readRuntimeIdentity(manager),
+                              args.expectedStartRequestID == nil || values["requestID"] as? String == args.expectedStartRequestID,
+                              args.expectedSessionID == nil || values["sessionID"] as? String == args.expectedSessionID,
+                              args.expectedConfigDigest == nil || values["configDigest"] as? String == args.expectedConfigDigest
                         else { throw vpnError("CleanupUnknown: Stop addresses a different original start session") }
                         op.identity = values
                         let status = manager.connection.status
@@ -402,9 +433,10 @@ final class VpnPlugin: Plugin {
                         try self.writeStopIntent(op)
                         self.prepareStop(op)
                     } catch {
-                        vpnRecordStopFailure(sessionID: (op.manager?.protocolConfiguration as? NETunnelProviderProtocol)?.providerConfiguration?["sessionID"] as? String,
-                            reason: error.localizedDescription, uncertainSession: &self.uncertainSession,
-                            uncertainReason: &self.uncertainReason)
+                        if let sessionID = op.identity?["sessionID"] as? String {
+                            vpnRecordStopFailure(sessionID: sessionID, reason: error.localizedDescription,
+                                uncertainSession: &self.uncertainSession, uncertainReason: &self.uncertainReason)
+                        }
                         self.finish(op, error: error)
                     }
                 }
@@ -451,8 +483,7 @@ final class VpnPlugin: Plugin {
         self.loadManager(create: false) { result in
             do {
                 guard let manager = try result.get().manager,
-                      let values = (manager.protocolConfiguration as? NETunnelProviderProtocol)?.providerConfiguration,
-                      intent.mayStop(values) else { return }
+                      let values = try self.readRuntimeIdentity(manager), intent.mayStop(values) else { return }
                 try self.writeStopIntent(values: values, requestID: stopRequestID)
                 if let session = manager.connection as? NETunnelProviderSession {
                     var message = values
@@ -461,7 +492,7 @@ final class VpnPlugin: Plugin {
                     try? session.sendProviderMessage(JSONSerialization.data(withJSONObject: message)) { _ in }
                 }
                 // No deferred callback may issue this transition against B.
-                guard intent.mayStop((manager.protocolConfiguration as? NETunnelProviderProtocol)?.providerConfiguration) else { return }
+                guard intent.mayStop(try self.readRuntimeIdentity(manager)) else { return }
                 manager.connection.stopVPNTunnel()
             } catch {
                 self.uncertainSession = intent.submittedIdentity?["sessionID"] as? String
@@ -507,7 +538,7 @@ final class VpnPlugin: Plugin {
                                 do {
                                     guard let current = try result.get().manager,
                                           current.connection.status == .connecting || current.connection.status == .connected,
-                                          vpnIdentityMatches(identity, (current.protocolConfiguration as? NETunnelProviderProtocol)?.providerConfiguration),
+                                          vpnIdentityMatches(identity, try self.readRuntimeIdentity(current)),
                                           let actualSession = current.connection as? NETunnelProviderSession,
                                           let config = op.managedConfig else { throw vpnError("Managed activation owner changed") }
                                     let activationNonce = freshVpnRequestID("g4-activate")
@@ -617,7 +648,7 @@ final class VpnPlugin: Plugin {
                 self.loadManager(create: false) { result in
                     do {
                         guard self.operation == nil, let manager = try result.get().manager,
-                              let identity = (manager.protocolConfiguration as? NETunnelProviderProtocol)?.providerConfiguration,
+                              let identity = try self.readRuntimeIdentity(manager),
                               vpnIdentityMatches(identity, identity) else { throw vpnError("ReadyUnknown: No current original manager") }
                         self.readLiveSession(manager, expectedIdentity: identity, nonce: args.observationNonce) { result in
                             switch result {
@@ -636,7 +667,7 @@ final class VpnPlugin: Plugin {
     private func readLiveSession(_ manager: NETunnelProviderManager, expectedIdentity: [String: Any],
                                  nonce: String, expectedGeneration: UInt64? = nil,
                                  completion: @escaping (Result<[String: Any], Error>) -> Void) {
-        let values = (manager.protocolConfiguration as? NETunnelProviderProtocol)?.providerConfiguration
+        let values = try? readRuntimeIdentity(manager)
         guard manager.connection.status == .connected, vpnIdentityMatches(expectedIdentity, values),
               let session = manager.connection as? NETunnelProviderSession else {
             completion(.failure(vpnError("ReadyUnknown: The current system VPN does not match the bound session"))); return
@@ -656,7 +687,7 @@ final class VpnPlugin: Plugin {
                         guard let data,
                               let observation = try JSONSerialization.jsonObject(with: data) as? [String: Any],
                               let evidence = vpnLiveEvidence(
-                                profileIdentity: (manager.protocolConfiguration as? NETunnelProviderProtocol)?.providerConfiguration,
+                                profileIdentity: values,
                                 expectedIdentity: expectedIdentity, observation: observation, nonce: nonce,
                                 expectedGeneration: expectedGeneration) else {
                             throw vpnError("ReadyUnknown: Extension observation changed or reported an uncertain session")
@@ -668,8 +699,7 @@ final class VpnPlugin: Plugin {
                             do {
                                 guard let currentManager = try result.get().manager,
                                       currentManager.connection.status == .connected,
-                                      vpnIdentityMatches(expectedIdentity,
-                                        (currentManager.protocolConfiguration as? NETunnelProviderProtocol)?.providerConfiguration),
+                                      vpnIdentityMatches(expectedIdentity, try self.readRuntimeIdentity(currentManager)),
                                       self.operation == nil || self.operation?.requestID == (expectedIdentity["requestID"] as? String),
                                       self.submittedStart == nil || (self.submittedStart?.requestID == (expectedIdentity["requestID"] as? String)
                                         && self.submittedStart?.revoked == false),
@@ -744,7 +774,7 @@ final class VpnPlugin: Plugin {
             let initial = try snapshot(manager, profileExists: profileExists, startOperation: startOperation)
             guard checkDisconnect, let manager, initial["profileExists"] as? Bool == true,
                   manager.connection.status == .disconnected, initial["lastError"] != nil,
-                  let identity = (manager.protocolConfiguration as? NETunnelProviderProtocol)?.providerConfiguration
+                  let identity = try readRuntimeIdentity(manager)
             else { completion(.success(initial)); return }
             manager.connection.fetchLastDisconnectError { error in
                 DispatchQueue.main.async {
@@ -752,7 +782,7 @@ final class VpnPlugin: Plugin {
                         completion(Result {
                             guard let current = try reloaded.get().manager,
                                   current.connection.status == .disconnected,
-                                  vpnIdentityMatches(identity, (current.protocolConfiguration as? NETunnelProviderProtocol)?.providerConfiguration)
+                                  vpnIdentityMatches(identity, try self.readRuntimeIdentity(current))
                             else { throw vpnError("CleanupUnknown: VPN profile changed during disconnect observation") }
                             var observed = try self.snapshot(current, startOperation: startOperation)
                             if let error = error as NSError?, error.domain == NEVPNConnectionErrorDomain {
@@ -793,7 +823,7 @@ final class VpnPlugin: Plugin {
                 DispatchQueue.main.asyncAfter(deadline: .now() + seconds, execute: action)
             },
             observe: { reply in
-                guard let values = (manager.protocolConfiguration as? NETunnelProviderProtocol)?.providerConfiguration,
+                guard let values = try self.readRuntimeIdentity(manager), vpnIdentityMatches(expected, values),
                       let session = manager.connection as? NETunnelProviderSession else { reply(nil); return }
                 var context = values
                 context["command"] = "prepareStop"
@@ -817,7 +847,7 @@ final class VpnPlugin: Plugin {
                 }
             },
             identity: { (currentManager: NETunnelProviderManager) in
-                (currentManager.protocolConfiguration as? NETunnelProviderProtocol)?.providerConfiguration
+                try? self.readRuntimeIdentity(currentManager)
             },
             retainObservation: { observation in
                 op.stopObservation = observation
@@ -874,7 +904,7 @@ final class VpnPlugin: Plugin {
             do {
                 guard let manager = try result.get().manager,
                       manager.connection.status == .disconnected || manager.connection.status == .invalid,
-                      vpnIdentityMatches(expected, (manager.protocolConfiguration as? NETunnelProviderProtocol)?.providerConfiguration)
+                      vpnIdentityMatches(expected, try self.readRuntimeIdentity(manager))
                 else { throw vpnError("CleanupUnknown: Original ordinary Stop owner changed or remains active") }
                 if op.stopArgs?.ordinaryStop == true {
                     let prior = try self.snapshot(manager, includeHostUncertainty: false)
@@ -914,7 +944,7 @@ final class VpnPlugin: Plugin {
                 do {
                     guard let manager = try result.get().manager,
                           manager.connection.status == .disconnected || manager.connection.status == .invalid,
-                          vpnIdentityMatches(expected, (manager.protocolConfiguration as? NETunnelProviderProtocol)?.providerConfiguration),
+                          vpnIdentityMatches(expected, try self.readRuntimeIdentity(manager)),
                           observation["observationNonce"] as? String == args.observationNonce,
                           let report = observation["report"] as? [String: Any],
                           vpnIdentityMatches(expected, report["identity"] as? [String: Any])
@@ -946,10 +976,19 @@ final class VpnPlugin: Plugin {
             if let failure = vpnStopFailure(evidence: status, profileExists: op.manager != nil) { throw vpnError(failure) }
             finish(op, snapshot: status)
         } catch {
-            uncertainSession = (op.manager?.protocolConfiguration as? NETunnelProviderProtocol)?.providerConfiguration?["sessionID"] as? String
+            uncertainSession = op.identity?["sessionID"] as? String
             uncertainReason = error.localizedDescription
             finish(op, error: error)
         }
+    }
+
+    private func runtimeIdentity(_ manager: NETunnelProviderManager?, preference: [String: Any]?) -> [String: Any]? {
+        vpnRuntimeIdentity(profile: (manager?.protocolConfiguration as? NETunnelProviderProtocol)?.providerConfiguration,
+                           preference: preference)
+    }
+
+    private func readRuntimeIdentity(_ manager: NETunnelProviderManager) throws -> [String: Any]? {
+        try runtimeIdentity(manager, preference: readPreferenceIntent())
     }
 
     private func snapshot(_ manager: NETunnelProviderManager?, stopRequestID: String? = nil,
@@ -963,7 +1002,16 @@ final class VpnPlugin: Plugin {
                                     "cleanupEvidence": "CleanupUnknown"]
         let preference = try readPreferenceIntent()
         let preferenceError = pendingPreferenceFailure(preference)
-        guard let values = (manager?.protocolConfiguration as? NETunnelProviderProtocol)?.providerConfiguration else {
+        guard let values = runtimeIdentity(manager, preference: preference) else {
+            if includeHostUncertainty, stopRequestID == nil, exists, uncertainReason == nil, !preferenceMutation.pending,
+               ne == .invalid || ne == .disconnected, startOperation.map(current) ?? (operation == nil),
+               let profile = (manager?.protocolConfiguration as? NETunnelProviderProtocol)?.providerConfiguration,
+               vpnIsLegacyFailedProfileSave(profile: profile, preference: preference),
+               try vpnLegacyStoppedProfileCanStart(profile: profile, report: readLifecycleReport(),
+                   status: ne.rawValue, stopRequestID: stopIntent(for: profile)) {
+                result["cleanupEvidence"] = vpnLegacyFailedSaveProfileReusable
+                return result
+            }
             if includeHostUncertainty, uncertainSession == nil { result["lastError"] = uncertainReason }
             if let preferenceError { result["lastError"] = preferenceError }
             if result["lastError"] == nil, let error = vpnIdleFailure(evidence: result, profileExists: exists, active: active) { result["lastError"] = error }
@@ -1000,23 +1048,18 @@ final class VpnPlugin: Plugin {
         return report
     }
 
-    private func writePreferenceIntent(_ requestID: String, pending: Bool, unsubmitted: [String: Any]? = nil) throws {
-        var intent: [String: Any] = ["requestID": requestID, "pending": pending]
-        intent["unsubmittedIdentity"] = unsubmitted
-        try writePreferenceIntent(intent)
-    }
     private func writePreferenceIntent(_ intent: [String: Any]) throws {
         let url = try directory().appendingPathComponent("vpn-preference-intent.json")
         try JSONSerialization.data(withJSONObject: intent).write(to: url,
             options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
     }
-    private func finishPreferenceIntent(_ requestID: String, saved: Bool) throws {
-        guard let object = try readPreferenceIntent(),
+    private func finishPreferenceIntent(_ requestID: String, settled: [String: Any]?) throws {
+        guard let object = try readPreferenceIntent(), vpnPreferencePending(object) == true,
               object["requestID"] as? String == requestID else {
             throw vpnError("The reconciled VPN preference write has no matching intent.")
         }
-        try writePreferenceIntent(requestID, pending: false,
-            unsubmitted: saved ? object["unsubmittedIdentity"] as? [String: Any] : nil)
+        // Only the old save callback used the two-field failure format.
+        try writePreferenceIntent(settled ?? ["requestID": requestID, "pending": false, "operation": "save"])
     }
     private func readPreferenceIntent() throws -> [String: Any]? {
         let url = try directory().appendingPathComponent("vpn-preference-intent.json")
@@ -1032,7 +1075,7 @@ final class VpnPlugin: Plugin {
             ? "A VPN preference write was submitted without a reconciled completion; no new profile may be created or changed." : nil
     }
     private func writeStopIntent(_ op: VpnOperation) throws {
-        try writeStopIntent(values: (op.manager?.protocolConfiguration as? NETunnelProviderProtocol)?.providerConfiguration ?? [:], requestID: op.requestID)
+        try writeStopIntent(values: op.identity ?? [:], requestID: op.requestID)
     }
     private func writeStopIntent(values: [String: Any], requestID: String) throws {
         var values = values

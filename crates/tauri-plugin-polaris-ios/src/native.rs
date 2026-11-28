@@ -840,25 +840,25 @@ impl TunnelStatus {
                 "iOS VPN 上次操作未确认完成：{error}。请检查系统 VPN 状态。"
             ));
         }
-        let never_submitted = self.cleanup_evidence == "ProfileNeverSubmitted"
-            && matches!(self.status, 0 | 1)
+        let unbound = matches!(self.status, 0 | 1)
             && !self.running
             && self.ownership == "profileMatchedUnattested"
-            && self
-                .session_id
-                .as_deref()
-                .is_some_and(|value| !value.is_empty())
-            && self
-                .request_id
-                .as_deref()
-                .is_some_and(|value| !value.is_empty())
-            && self
-                .config_digest
-                .as_deref()
-                .is_some_and(|value| !value.is_empty())
             && self.extension_generation.is_none()
             && self.uncertain_settings_generation.is_none();
-        if self.profile_exists && !self.has_confirmed_stop() && !never_submitted {
+        let can_start = unbound
+            && match self.cleanup_evidence.as_str() {
+                "ProfileNeverSubmitted" => [
+                    self.session_id.as_deref(),
+                    self.request_id.as_deref(),
+                    self.config_digest.as_deref(),
+                ]
+                .into_iter()
+                .all(|value| value.is_some_and(|value| !value.is_empty())),
+                // The legacy record is usable only for reconnecting the profile.
+                "LegacyFailedSaveProfileReusable" => self.runtime_stopped.is_none(),
+                _ => false,
+            };
+        if self.profile_exists && !self.has_confirmed_stop() && !can_start {
             return Err(
                 "已有 iOS VPN 配置尚无可靠的扩展停止报告；清理状态未知，请检查系统设置后再连接。"
                     .into(),
