@@ -1,3 +1,4 @@
+import { mkdtemp, rm } from 'node:fs/promises';
 import path from 'node:path';
 import { tmpdir } from 'node:os';
 import { chromium, type Browser, type Page } from '@playwright/test';
@@ -90,6 +91,7 @@ function render(){if(mounted)app.render(params.has('strict')?<React.StrictMode><
 app=createRoot(document.getElementById('root'));render();
 `;
 let server: ViteDevServer, browser: Browser, origin: string;
+let cacheDir: string | undefined;
 const read = (page: Page) => page.evaluate(() => { const f=(window as any).__config;return {
   hooks:f.snapshot(), reads:f.reads.length,writes:f.writes.map((j:any)=>j.patch),hotOnlyPorts:f.hotOnlyPorts,updates:f.updates,
   state:f.state(),disk:f.disk(),staged:f.staged(),toasts:f.toasts,prompts:f.prompts,
@@ -108,7 +110,8 @@ async function ready(page: Page) {
 
 describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('real mounted useConfig shared authority and isolated direct intentions', () => {
   beforeAll(async () => {
-    server = await createServer({root,cacheDir:path.join(tmpdir(),`polaris-config-hooks-${process.pid}`),server:{host:'127.0.0.1',port:0,watch:null},plugins:[{
+    cacheDir = await mkdtemp(path.join(tmpdir(), 'polaris-config-hooks-'));
+    server = await createServer({root,cacheDir,server:{host:'127.0.0.1',port:0,watch:null},plugins:[{
       name:'config-hooks-native-fixture',resolveId(id){if(id==='/config-hooks-native-fixture.tsx')return id;},
       load(id){if(id==='/config-hooks-native-fixture.tsx')return entry;},configureServer(vite){vite.middlewares.use('/__config',async(_req,res)=>{
         res.setHeader('Content-Type','text/html');res.end(await vite.transformIndexHtml('/__config','<html><div id="root"></div><script type="module" src="/config-hooks-native-fixture.tsx"></script></html>'));
@@ -117,7 +120,17 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('real mounted useConfi
     await server.listen();const address=server.httpServer!.address();if(!address||typeof address!=='object')throw Error('Vite did not bind');origin=`http://127.0.0.1:${address.port}`;
     browser=await chromium.launch({headless:true,executablePath:process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH});
   },30000);
-  afterAll(async()=>{await browser?.close();await server?.close();});
+  afterAll(async () => {
+    try {
+      await browser?.close();
+    } finally {
+      try {
+        await server?.close();
+      } finally {
+        if (cacheDir) await rm(cacheDir, { recursive: true, force: true });
+      }
+    }
+  });
 
   it.each(['root','root&strict',''])('two mounted hooks share a ready-registered reference: %s', async query => {
     const page=await open(`${query}&holdReady&cold`);try{

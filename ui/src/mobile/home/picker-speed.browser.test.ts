@@ -1,3 +1,4 @@
+import { mkdtemp, rm } from 'node:fs/promises';
 import path from 'node:path';
 import { tmpdir } from 'node:os';
 import { chromium, type Browser } from '@playwright/test';
@@ -205,9 +206,11 @@ api.config.meshRouteReport=async()=>null;api.system.openExternal=async url=>{aut
 createRoot(document.getElementById('root')).render(params.get('screen')==='nodes'?<MobileNodesScreen/>:<MobileHomeScreen/>);
 `);
 let server: ViteDevServer; let browser: Browser; let origin: string;
+let cacheDir: string | undefined;
 describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile picker and measured task consumers', () => {
   beforeAll(async () => {
-    server=await createServer({root,cacheDir:path.join(tmpdir(),'polaris-picker-speed-vite-'+process.pid),server:{host:'127.0.0.1',port:0,watch:null},plugins:[{
+    cacheDir = await mkdtemp(path.join(tmpdir(), 'polaris-picker-speed-vite-'));
+    server=await createServer({root,cacheDir,server:{host:'127.0.0.1',port:0,watch:null},plugins:[{
       name:'picker-speed-fixture',resolveId(id){if(id==='/picker-speed-fixture.tsx'||id==='/full-home-fixture.tsx'||id==='/speed-feedback-fixture.tsx'||id==='/sentinel-fixture.tsx'||id==='/network-fixture.tsx'||id==='/auth-warning-fixture.tsx')return id;},load(id){if(id==='/picker-speed-fixture.tsx')return entry;if(id==='/full-home-fixture.tsx')return fullHomeEntry;if(id==='/speed-feedback-fixture.tsx')return speedFeedbackEntry;if(id==='/sentinel-fixture.tsx')return sentinelEntry;if(id==='/network-fixture.tsx')return networkEntry;if(id==='/auth-warning-fixture.tsx')return authWarningEntry;},
       configureServer(vite){vite.middlewares.use(async(req,res,next)=>{
         const route=req.url?.split('?')[0];
@@ -224,7 +227,17 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile picker and mea
     }]});await server.listen();const address=server.httpServer!.address();if(!address||typeof address!=='object')throw new Error('Vite did not bind');origin='http://127.0.0.1:'+address.port;
     browser=await chromium.launch({headless:true,executablePath:process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH});
   },30_000);
-  afterAll(async()=>{await browser?.close();await server?.close();});
+  afterAll(async () => {
+    try {
+      await browser?.close();
+    } finally {
+      try {
+        await server?.close();
+      } finally {
+        if (cacheDir) await rm(cacheDir, { recursive: true, force: true });
+      }
+    }
+  });
   it('PC provenance/default folding, physical header clicks, search and reopen preserve their actual semantics',async()=>{
     const page=await browser.newPage({viewport:{width:390,height:844}});await page.goto(origin+'/__picker-speed');
     const groups=page.locator('.h-pick-group');await groups.first().waitFor();
