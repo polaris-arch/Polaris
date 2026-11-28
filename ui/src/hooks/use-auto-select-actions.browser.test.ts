@@ -23,6 +23,7 @@ import { createRoot } from 'react-dom/client';
 import { flushSync } from 'react-dom';
 import { NodesScreen } from '/src/components/screens/nodes/NodesScreen';
 import { MobileNodesScreen } from '/src/mobile/nodes/MobileNodesScreen';
+import { useMobileConfigSync } from '/src/mobile/config-sync';
 import { HomeScreen } from '/src/components/screens/home/HomeScreen';
 import { MobileHomeScreen } from '/src/mobile/home/MobileHomeScreen';
 import TrayMenu from '/src/tray/TrayMenu';
@@ -154,7 +155,9 @@ useStagedConfigStore.setState({enabled:false,hydrated:surface!=='tray',entries:[
 useAppStore.setState({config:structuredClone(disk),servers:disk.servers,selectedServerId:disk.selectedServerId,proxyStatus:{running:false,starting:false},invalidNodes:[]});
 const components={'desktop-nodes':NodesScreen,'mobile-nodes':MobileNodesScreen,'desktop-home':HomeScreen,'mobile-home':MobileHomeScreen,'tray':TrayMenu};
 await import('/src/styles/index.css');if(surface.startsWith('mobile')){await import('/src/styles/tokens.resolved.css');await import('/src/mobile/mobile.css');await import('/src/mobile/redesign.css');await import('/src/mobile/home/home.css');}
-const Component=components[surface];const render=()=>app.render(<Component/>);app=createRoot(document.getElementById('root'));render();
+function MobileHomeRoot(){useMobileConfigSync();return <MobileHomeScreen/>;}
+const Component=surface==='mobile-home'&&params.has('mainRoot')?MobileHomeRoot:components[surface];
+const render=()=>app.render(<Component/>);app=createRoot(document.getElementById('root'));render();
 `;
 let browser: Browser, origin: string;
 const surfaces = ['desktop-nodes', 'mobile-nodes', 'desktop-home', 'mobile-home', 'tray'] as const;
@@ -333,7 +336,7 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS==='1')('five real mounted Auto 
  it('independent main/tray realms each register and read once per signal, with no staged/gate leakage',async()=>{
   const context=await browser.newContext();const main=await context.newPage(),tray=await context.newPage();
   try{
-   await main.goto(`${origin}/__actions?surface=mobile-home`);
+   await main.goto(`${origin}/__actions?surface=mobile-home&mainRoot`);
    await expect.poll(()=>main.evaluate(()=>(window as any).__actions?.configListeners())).toBe(1);
    await expect.poll(()=>main.evaluate(()=>(window as any).__actions?.reads)).toBe(1);
    await main.evaluate(()=>(window as any).__actions.stageOnly());
