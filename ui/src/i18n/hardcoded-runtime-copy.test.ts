@@ -6,6 +6,7 @@
  * 回落到中文。
  */
 import { describe, expect, it } from 'vitest';
+import { IS_TEST_ONLY_MODULE } from '@/contracts/test-only-modules';
 import * as ts from '@/test/ts-compiler';
 import { readFileSync, readdirSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
@@ -18,7 +19,7 @@ function runtimeFiles(dir: string): string[] {
     const full = path.join(dir, entry.name);
     if (entry.isDirectory()) return runtimeFiles(full);
     if (!/\.(?:ts|tsx)$/.test(entry.name)) return [];
-    if (/(?:\.test|\.spec)\.(?:ts|tsx)$/.test(entry.name)) return [];
+    if (IS_TEST_ONLY_MODULE.test(entry.name)) return [];
     return [full];
   });
 }

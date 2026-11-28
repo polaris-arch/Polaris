@@ -1092,11 +1092,12 @@ describe('守卫自检：扫到的确实是源码（防扫空 / 过滤过头 →
     // 故清单逐字钉住：往 `src/test/` 里塞新文件必须先来这里登记，顺手塞产品代码会当场红。
     // `call-sites.test-support.ts`（2026-09-06）：「谁调了这个符号」的共用谓词，两道接线门共用，
     // 一个写腿都不含（它只读源码文本），故过审。
+    // `vite-browser.test-support.ts` 只管理浏览器、Vite 服务和测试专属的临时缓存。
     expect(HITS.filter((h) => h.file.startsWith('test/')).map(key)).toEqual([]);
     expect(
       readdirSync(join(SRC, 'test')).filter((f) => /\.tsx?$/.test(f)).sort(),
       '`src/test/` 的内容变了 —— 它被整个排除在判据面外，新增文件必须显式过一次审'
-    ).toEqual(['call-sites.test-support.ts', 'ts-compiler.ts', 'write-leg-aliases.ts']);
+    ).toEqual(['call-sites.test-support.ts', 'ts-compiler.ts', 'vite-browser.test-support.ts', 'write-leg-aliases.ts']);
   });
 
   it('锚点仍在：已知的两个基准调用点必须被扫到', () => {
