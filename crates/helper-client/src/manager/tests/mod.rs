@@ -1883,6 +1883,15 @@ fn migration_uses_real_closed_plist_renderer_before_candidate_start() {
         .unwrap();
     let start = migration.find("set_phase candidate-starting").unwrap();
     assert!(install_closed < start);
+    let policy = migration
+        .find("'helper-policy retain') KEEP_HELPER=1")
+        .unwrap();
+    let prove_retained = migration.find("retain-probe --support").unwrap();
+    let refuse = migration
+        .find("HELPER_COMPATIBLE_RETAIN_UNCONFIRMED")
+        .unwrap();
+    let stop = migration.find("admin migration-stop --journal").unwrap();
+    assert!(policy < prove_retained && prove_retained < refuse && refuse < stop);
 }
 
 /// Three fixtures are complete outputs from the real split Unix producers, with
@@ -2065,6 +2074,10 @@ fn linux_explicit_forward_only_producer_never_creates_an_ordinary_fallback_after
     assert!(!legacy.contains("||"));
     assert!(!legacy.contains("restart"));
     assert!(legacy.contains("exit 0;;"));
+    let prove_retained = script.find("retain-probe --support").unwrap();
+    let refuse = script.find("HELPER_COMPATIBLE_RETAIN_UNCONFIRMED").unwrap();
+    let stop_admission = script.find("prepare-upgrade --support").unwrap();
+    assert!(prove_retained < refuse && refuse < stop_admission);
     let preflight = script.split("CLASS=$(admin").next().unwrap();
     assert!(!preflight.contains("secure_dir '/usr/local/lib/polaris'"));
     assert!(!preflight.contains("secure_dir \"$COREDIR\""));

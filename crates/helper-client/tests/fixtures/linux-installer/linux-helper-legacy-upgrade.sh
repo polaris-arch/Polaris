@@ -622,6 +622,10 @@ trap cleanup EXIT
 echo polaris-helper-core-only-ok
 exit 0
 fi
+if [ "$KEEP_HELPER" -eq 1 ]; then
+  echo HELPER_COMPATIBLE_RETAIN_UNCONFIRMED >&2
+  exit 1
+fi
 trap rollback EXIT
 if [ "$WAS_ACTIVE" -eq 1 ]; then
   set_phase admission

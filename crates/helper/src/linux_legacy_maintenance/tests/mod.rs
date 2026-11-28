@@ -403,6 +403,11 @@ fn newer_receipt_is_only_a_pre_fence_refusal_and_known_recovery_stays_forward_on
     let preflight = body(&source, "fn preflight_selected_policy(", "fn prepare(");
     assert!(preflight.contains("crate::helper_policy::may_replace"));
     assert!(preflight.contains("actual == record.sha256"));
+    before(
+        preflight,
+        "record.protocol < polaris_helper_proto::proto_version::CURRENT",
+        "crate::helper_policy::may_replace",
+    );
     assert!(!preflight.contains("Command::"));
     assert!(crate::helper_policy::may_replace("0.0.1", 0, "1.0.0", 1).unwrap());
     assert!(!crate::helper_policy::may_replace("99.0.0", 1, "1.0.0", 1).unwrap());

@@ -1552,13 +1552,14 @@ fn preflight_selected_policy(request: &Request) -> io::Result<()> {
     receipt.unchanged()?;
     require(
         actual == request.helper_sha
-            || crate::helper_policy::may_replace(
-                &record.version,
-                record.protocol,
-                env!("CARGO_PKG_VERSION"),
-                polaris_helper_proto::proto_version::CURRENT,
-            )?,
-        "newer compatible helper must be retained; selected downgrade refused before fencing",
+            || (record.protocol < polaris_helper_proto::proto_version::CURRENT
+                && crate::helper_policy::may_replace(
+                    &record.version,
+                    record.protocol,
+                    env!("CARGO_PKG_VERSION"),
+                    polaris_helper_proto::proto_version::CURRENT,
+                )?),
+        "installed helper must be retained; selected replacement refused before fencing",
     )
 }
 

@@ -174,8 +174,9 @@ fn transaction(
     params: &InstallParams,
     token: &str,
     mac: bool,
-    migration: bool,
+    mode: InstallMode,
 ) -> String {
+    let migration = mac && mode == InstallMode::StopAndUpgrade;
     let support = if mac {
         MAC_SUPPORT_DIR
     } else {
@@ -687,7 +688,6 @@ cat > "$TXDIR/descriptor" <<'POLARIS_DESCRIPTOR_EOF'
     let admission = if migration {
         r#"trap rollback EXIT
 [ "$HAD_HELPER" -eq 1 ] && [ "$HAD_DESCRIPTOR" -eq 1 ] && [ "$WAS_ACTIVE" -eq 1 ] || { echo HELPER_MIGRATION_NO_ACTIVE_INSTALLATION >&2; exit 1; }
-KEEP_HELPER=0
 set_phase legacy-stop-started
 admin migration-stop --journal "$TXDIR"
 set_phase legacy-stop-proved
@@ -774,11 +774,17 @@ done
 "#
     };
     let grant = if mac { "" } else { "merge_authorization\n" };
-    let retain = if migration {
-        String::new()
+    let retained_only = if mode == InstallMode::StopAndUpgrade {
+        r#"if [ "$KEEP_HELPER" -eq 1 ]; then
+  echo HELPER_COMPATIBLE_RETAIN_UNCONFIRMED >&2
+  exit 1
+fi
+"#
     } else {
-        format!(
-            r#"if [ "$KEEP_HELPER" -eq 1 ] && [ "$WAS_ACTIVE" -eq 1 ] && admin retain-probe --support "$SUPPORT" --id {id}; then
+        ""
+    };
+    let retain = format!(
+        r#"if [ "$KEEP_HELPER" -eq 1 ] && [ "$WAS_ACTIVE" -eq 1 ] && admin retain-probe --support "$SUPPORT" --id {id}; then
 trap rollback EXIT
 register_user
 {grant}set_phase completed
@@ -786,10 +792,9 @@ trap cleanup EXIT
 echo polaris-helper-core-only-ok
 exit 0
 fi
-"#,
-            id = shell_quote(params.core_id.as_str())
-        )
-    };
+{retained_only}"#,
+        id = shell_quote(params.core_id.as_str())
+    );
     format!("{header}{service_proof}{platform}snapshot_registration\n{retain}{admission}{grant}{takeover}ADMITTED=0\nset_phase completed\ntrap cleanup EXIT\necho polaris-helper-install-ok\n")
 }
 
@@ -798,14 +803,14 @@ pub(super) fn build_mac_install_script(
     params: &InstallParams,
     token: &str,
 ) -> String {
-    transaction(paths, params, token, true, false)
+    transaction(paths, params, token, true, InstallMode::Ordinary)
 }
 pub(super) fn build_linux_install_script(
     paths: &InstallPaths,
     params: &InstallParams,
     token: &str,
 ) -> String {
-    transaction(paths, params, token, false, false)
+    transaction(paths, params, token, false, InstallMode::Ordinary)
 }
 
 /// Explicit, user-confirmed stop-and-upgrade. Ordinary repair never selects it.
@@ -814,7 +819,7 @@ pub(super) fn build_mac_migration_script(
     params: &InstallParams,
     token: &str,
 ) -> String {
-    transaction(paths, params, token, true, true)
+    transaction(paths, params, token, true, InstallMode::StopAndUpgrade)
 }
 
 /// One fixed native dispatcher owns legacy root mutations. Ordinary and
@@ -876,7 +881,7 @@ pub(super) fn build_linux_legacy_install_script(
     params: &InstallParams,
     token: &str,
 ) -> String {
-    let original = build_linux_install_script(paths, params, token);
+    let original = transaction(paths, params, token, false, InstallMode::StopAndUpgrade);
     let arguments = format!(" --source {} --manifest {} --helper-sha {} --manifest-sha {} --id {} --token-file \"$BOOT/user-token\"",
         shell_quote(&params.bundled_core.parent().expect("core stage parent").to_string_lossy()),
         shell_quote(&params.manifest_path.to_string_lossy()), shell_quote(&params.helper_sha256),

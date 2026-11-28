@@ -2061,6 +2061,7 @@ import React, { useLayoutEffect } from 'react';
 import { createRoot } from 'react-dom/client';
 import { mockIPC } from '@tauri-apps/api/mocks';
 import { startPrivacyModeSync } from '/src/lib/privacy-mode-sync';
+import { IPC_CHANNELS } from '/src/domain/ipc-channels';
 import { DEMO_CONFIG } from '/harness-fixture';
 import i18n, { i18nReady } from '/src/i18n';
 const q = new URLSearchParams(location.search);
@@ -2092,10 +2093,12 @@ if (helperBridge) {
   // Only the native transport is synthetic: real React hooks, SettingsPage/useConfig,
   // helperApi, ipc-client's single unwrap and the actual confirmation dialog stay mounted.
   // This fixture neither installs nor talks to any native helper.
-  const repair = { ...status, installed: true, needsRepair: true, version: 1, expectedProtocolVersion: 2,
+  const protocol = { lin: 10, win: 8 }[document.documentElement.dataset.os] ?? 7;
+  const repair = { ...status, installed: true, needsRepair: true, version: protocol, expectedProtocolVersion: protocol,
     helperBuildId: 'fixture-helper-earlier', expectedBuildId: 'fixture-current-app',
     installedSingboxPath: '/Users/synthetic-fixture/private/core', diagnostic: 'synthetic raw status detail', selectedCore: { id: 'a'.repeat(64), version: 'fixture-core',
       providerFingerprint: 'b'.repeat(64), state: 'unavailable' } };
+  const legacy = { ...repair, upgradeable: true, version: protocol - 1 };
   let observedStatus = repair;
   let pendingScreen = recovery === 'seed' || recovery === 'pending' ? 'helper-recovery' : null;
   state.revealTargets = [];
@@ -2145,7 +2148,8 @@ if (helperBridge) {
         state.installModes.push(payload?.mode ?? 'ordinary');
         return new Promise(resolve => {
           state.release = (errorCode = 'upgradeDeferred') => {
-            if (errorCode === null) observedStatus = { ...repair, ready: true, needsRepair: false, version: 2, helperBuildId: 'fixture-current-app', selectedCore: { ...repair.selectedCore, state: 'present' } };
+            if (errorCode === 'upgradeDeferred') observedStatus = legacy;
+            if (errorCode === null) observedStatus = { ...repair, ready: true, needsRepair: false, helperBuildId: 'fixture-current-app', selectedCore: { ...repair.selectedCore, state: 'present' } };
             resolve({ success: true, data: { success: errorCode === null, errorCode, diagnostic: 'synthetic bounded helper rejection', status: observedStatus } });
           };
         });
@@ -2180,6 +2184,10 @@ if (helperBridge) {
   state.errorEvent = code => handleProxyErrorEvent({ errorCode: code }, { t: key => i18n.t(key), refreshProxyStatus: async () => {} });
   state.scope = () => ({ scope: useNavStore.getState().scope, settings: useNavStore.getState().settingsScreen });
   state.setPrivacy = locked => useAppStore.getState().setPrivacyMode(locked);
+  state.enterPrivacy = async () => {
+    const { emit } = await import('@tauri-apps/api/event');
+    await emit(IPC_CHANNELS.EVENT_ENTER_PRIVACY_MODE);
+  };
   state.leave = () => useNavStore.getState().navigate('logs');
   state.returnToHelper = () => useNavStore.getState().enterSettings('helper');
   state.openCoreInfo = () => useNavStore.getState().enterSettings('update');
@@ -2361,7 +2369,7 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('feedback presentation
     await page.close();
   }));
 
-  it('Helper raw IPC deferral reaches real SettingsPage and replaces the repair action in place', async (fixtureContext) => runFixtureCase(fixtureContext, browser, async (browser) => {
+  it('Helper raw IPC deferral reaches real SettingsPage and offers stop-and-upgrade for a known older Helper', async (fixtureContext) => runFixtureCase(fixtureContext, browser, async (browser) => {
     const page = await browser.newPage({ locale: 'zh-CN', viewport: { width: 640, height: 480 } });
     await openFixture(page, origin + '/__feedback?helper-bridge');
     const repair = page.locator('[data-s="needs-repair"]');
@@ -2395,13 +2403,13 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('feedback presentation
       [zhCN.helper.selectedCoreState]: zhCN.helper.coreState.unavailable,
       [zhCN.helper.observedBuildId]: 'fixture-helper-earlier',
       [zhCN.helper.expectedBuildId]: 'fixture-current-app',
-      [zhCN.helper.observedProtocol]: '1',
-      [zhCN.helper.expectedProtocol]: '2',
+      [zhCN.helper.observedProtocol]: '6',
+      [zhCN.helper.expectedProtocol]: '7',
       [zhCN.helper.selectedCoreId]: 'a'.repeat(64),
       [zhCN.helper.selectedCoreProvider]: 'b'.repeat(64),
     });
     expect(await diagnostics.innerText()).toContain(zhCN.helper.providerFingerprintTip);
-    const primary = repair.getByRole('button', { name: zhCN.helper.stopAndUpgradeAction, exact: true });
+    const primary = page.locator('[data-s="needs-upgrade"]').getByRole('button', { name: zhCN.helper.stopAndUpgradeAction, exact: true });
     await primary.waitFor({ state: 'visible' });
     expect(await repair.getByRole('button', { name: zhCN.helper.repairAction, exact: true }).count()).toBe(0);
     expect(await page.evaluate('window.__feedback.installModes')).toEqual(['ordinary']);
@@ -2507,7 +2515,7 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('feedback presentation
     await page.waitForFunction('window.__fixtureDiagnosticCopies.length === 1');
     expect(await page.evaluate('JSON.parse(window.__fixtureDiagnosticCopies[0])')).toEqual({
       helper: { supported: true, installed: true, ready: false, loaded: null, upgradeable: false, needsRepair: true,
-        backgroundDisabled: false, pathMismatch: false, version: 1, expectedProtocolVersion: 2,
+        backgroundDisabled: false, pathMismatch: false, version: 7, expectedProtocolVersion: 7,
         helperBuildId: 'fixture-helper-earlier', expectedBuildId: 'fixture-current-app' },
       selectedCore: { id: 'a'.repeat(64), providerFingerprint: 'b'.repeat(64), state: 'unavailable' },
     });
@@ -2570,7 +2578,7 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('feedback presentation
       await page.locator('[data-fixture-logs]').waitFor();
     }
     await page.evaluate('window.__feedback.returnToHelper()');
-    await page.locator('[data-s="needs-repair"]').getByRole('button', { name: zhCN.helper.stopAndUpgradeAction, exact: true }).waitFor({ state: 'visible' });
+    await page.locator('[data-s="needs-upgrade"]').getByRole('button', { name: zhCN.helper.stopAndUpgradeAction, exact: true }).waitFor({ state: 'visible' });
     expect(await page.getByRole('dialog').count()).toBe(0);
     expect(await page.evaluate('window.__feedback.installModes')).toEqual(['ordinary']);
     await page.close();
@@ -2631,12 +2639,12 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('feedback presentation
     await page.locator('[data-s="needs-repair"]').getByRole('button', { name: zhCN.helper.repairAction, exact: true }).click();
     await page.waitForFunction('typeof window.__feedback.release === "function"');
     await page.evaluate('window.__feedback.release()');
-    await page.locator('[data-s="needs-repair"]').getByRole('button', { name: zhCN.helper.stopAndUpgradeAction, exact: true }).click();
+    await page.locator('[data-s="needs-upgrade"]').getByRole('button', { name: zhCN.helper.stopAndUpgradeAction, exact: true }).click();
     await page.getByRole('dialog').waitFor();
     await page.evaluate('window.__feedback.captureConfirm(); window.__feedback.leave()');
     await page.locator('[data-fixture-logs]').waitFor();
     await page.evaluate('window.__feedback.savedConfirm(); window.__feedback.returnToHelper()');
-    await page.locator('[data-s="needs-repair"]').getByRole('button', { name: zhCN.helper.stopAndUpgradeAction, exact: true }).waitFor();
+    await page.locator('[data-s="needs-upgrade"]').getByRole('button', { name: zhCN.helper.stopAndUpgradeAction, exact: true }).waitFor();
     expect(await page.getByRole('dialog').count()).toBe(0);
     expect(await page.evaluate('window.__feedback.installModes')).toEqual(['ordinary']);
     await page.close();
@@ -2650,7 +2658,7 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('feedback presentation
     await page.waitForFunction('typeof window.__feedback.release === "function"');
     await page.evaluate('window.__feedback.release()');
     await page.locator('[data-testid="helper-install-failure"]').waitFor();
-    await primary.waitFor();
+    await page.locator('[data-s="needs-upgrade"]').getByRole('button', { name: zhCN.helper.upgradeHelperAction, exact: true }).waitFor();
     expect(await page.getByRole('button', { name: zhCN.helper.stopAndUpgradeAction, exact: true }).count()).toBe(0);
     expect(await page.getByRole('dialog').count()).toBe(0);
     expect(await page.evaluate('window.__feedback.installModes')).toEqual(['ordinary']);
@@ -2665,7 +2673,7 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('feedback presentation
     await page.waitForFunction('typeof window.__feedback.release === "function"');
     await page.evaluate('window.__feedback.release()');
     await page.locator('[data-testid="helper-install-failure"]').waitFor();
-    const migration = repair.getByRole('button', { name: zhCN.helper.stopAndUpgradeAction, exact: true });
+    const migration = page.locator('[data-s="needs-upgrade"]').getByRole('button', { name: zhCN.helper.stopAndUpgradeAction, exact: true });
     await migration.waitFor();
     expect(await page.getByRole('dialog').count()).toBe(0);
     expect(await page.evaluate('window.__feedback.installModes')).toEqual(['ordinary']);
@@ -2690,16 +2698,18 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('feedback presentation
     await page.close();
   }));
 
-  it('Helper raw locked privacy snapshot keeps the real confirmation hidden and sends no migration', async (fixtureContext) => runFixtureCase(fixtureContext, browser, async (browser) => {
+  it('Helper raw privacy lock hides the open confirmation and sends no migration', async (fixtureContext) => runFixtureCase(fixtureContext, browser, async (browser) => {
     const page = await browser.newPage({ locale: 'zh-CN' });
-    await openFixture(page, origin + '/__feedback?helper-bridge&privacy-locked');
+    await openFixture(page, origin + '/__feedback?helper-bridge');
     await page.locator('[data-s="needs-repair"]').getByRole('button', { name: zhCN.helper.repairAction, exact: true }).click();
     await page.waitForFunction('typeof window.__feedback.release === "function"');
     await page.evaluate('window.__feedback.release()');
-    await page.locator('[data-s="needs-repair"]').getByRole('button', { name: zhCN.helper.stopAndUpgradeAction, exact: true }).click();
-    await page.locator('dialog').waitFor({ state: 'attached' });
-    expect(await page.locator('dialog').getAttribute('aria-hidden')).toBe('true');
-    expect(await page.locator('dialog').isVisible()).toBe(false);
+    await page.locator('[data-s="needs-upgrade"]').getByRole('button', { name: zhCN.helper.stopAndUpgradeAction, exact: true }).click();
+    const dialog = page.locator('dialog');
+    await dialog.waitFor({ state: 'visible' });
+    await page.evaluate('window.__feedback.enterPrivacy()');
+    await dialog.waitFor({ state: 'hidden' });
+    expect(await dialog.getAttribute('aria-hidden')).toBe('true');
     expect(await page.locator('dialog[open]').count()).toBe(0);
     expect(await page.evaluate('window.__feedback.installModes')).toEqual(['ordinary']);
     expect(await page.evaluate('window.__feedback.unexpected')).toEqual([]);

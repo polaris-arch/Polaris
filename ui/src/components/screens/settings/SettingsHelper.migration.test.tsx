@@ -229,6 +229,8 @@ it('a Mac confirmation cannot authorize the different Linux forward-only mainten
 
 it.each([
   { name: 'unsupported platform', status: { ...absent, supported: false, installed: true, upgradeable: true }, state: 'unsupported', cleanupPending: false },
+  { name: 'compatible helper', status: { ...absent, installed: true, ready: true, version: 7, expectedProtocolVersion: 7 }, state: 'installed', cleanupPending: false },
+  { name: 'newer compatible helper without the selected Core', status: { ...absent, installed: true, version: 8, expectedProtocolVersion: 7, selectedCore: { state: 'absent' } }, state: 'needs-core', cleanupPending: false },
   ...['UnsupportedExactObject', 'UnsupportedCapability', 'Busy'].map(admission => ({
     name: admission, status: { ...absent, selectedCore: { admission } }, state: 'admission-unavailable', cleanupPending: false,
   })),
@@ -244,6 +246,8 @@ it.each([
   h.refresh!();
   await vi.waitFor(() => expect(h.state[1]).toBe(state));
   expect(button('helper.stopAndUpgradeAction')).toBeUndefined();
+  if (state === 'installed') expect(button('helper.restoreOfflineAction')).toBeDefined();
+  if (state === 'needs-core') expect(button('helper.installSelectedCoreAction')).toBeDefined();
   expect(useDialogStore.getState().stack).toHaveLength(0);
   oldEntry();
   stale.onConfirm();

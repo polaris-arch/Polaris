@@ -80,6 +80,20 @@ pub async fn helper_install(
             status: helper.status(),
         }));
     }
+    // The renderer's earlier deferral is not permission to stop a now-compatible Helper.
+    if mode == HelperInstallMode::StopAndUpgrade {
+        let status = helper.status();
+        if status.installed && status.version.is_some() && !status.upgradeable {
+            return Ok(ApiResponse::ok(HelperActionResult {
+                success: status.ready,
+                uninstall_effect: None,
+                execution_diagnostic: None,
+                error_code: (!status.ready).then_some(HelperActionErrorCode::NotReady),
+                diagnostic: None,
+                status,
+            }));
+        }
+    }
     if mode == HelperInstallMode::StopAndUpgrade && helper.linux_legacy_maintenance_needed() {
         let outcome = with_linux_legacy_mutation_guard(&state, move |original| async move {
             tokio::task::spawn_blocking(move || {

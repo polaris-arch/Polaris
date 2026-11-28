@@ -372,6 +372,16 @@ fn explicit_helper_install_validates_platform_before_stopping_and_preserves_ordi
         ),
         "Linux initial synchronization belongs only to an explicit legacy maintenance request"
     );
+    let compatibility = body
+        .find("status.version.is_some() && !status.upgradeable")
+        .unwrap();
+    assert!(compatibility < body.find("with_linux_legacy_mutation_guard(").unwrap());
+    assert!(
+        compatibility
+            < body
+                .find("with_helper_service_mutation_core_guard(")
+                .unwrap()
+    );
 }
 
 #[test]

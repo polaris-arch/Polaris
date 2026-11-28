@@ -87,7 +87,9 @@ export default function SettingsHelper() {
   function migrationAdmissionAvailable() {
     // Cleanup debt is a presentation priority, not permission to bypass a
     // newly observed admission refusal.
-    const latest = deriveState(currentStatus.current);
+    const status = currentStatus.current;
+    if (status?.installed && status.version != null && !status.upgradeable) return false;
+    const latest = deriveState(status);
     return latest !== 'checking' && latest !== 'unsupported' && latest !== 'admission-unavailable';
   }
 
