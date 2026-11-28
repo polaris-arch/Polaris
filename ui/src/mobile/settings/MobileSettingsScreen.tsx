@@ -66,11 +66,9 @@
  * 不在本屏的 `useRef` 上（2026-09-06 复审 minor）：本屏随底部导航切换整个卸载重挂，
  * 组件里的 ref 跟着复位 ⇒ 那把闸的实际语义会退化成「每次进设置查一次」。
  *
- * # VPN 授权那一行：状态是**读来的**，不是编的
+ * # Android VPN 授权
  *
- * 根页那颗状态芯片过去恒显示「待接线」。后端今天已经有了（Kotlin `vpnAuthStatus` → Rust
- * `vpn_auth_status`），故改成读真值；读不到时显示「读不到」而**不是**「未授权」——
- * 把 `unknown` 折成 `denied` 会把用户指去系统设置里授予一个可能已经给过的权限。
+ * Android 无法从当前网络确认授权时，设置页提示「连接时确认」。连接入口会向系统核验授权。
  */
 
 import { useCallback, useContext, useEffect, useState, useSyncExternalStore, type ReactElement } from 'react';
@@ -486,10 +484,7 @@ export function SettingsRoot({
               onOpen={() => onOpen(id)}
             />
           ))}
-          {/* VPN 授权：桌面「提权助手」那一行的移动端**替代**，不是它的移植（IA §4.4）——
-              同一个用户问题（我给过权限了吗），完全不同的对象（系统 VPN 服务）与动作（系统弹窗）。
-              状态是**读来的**（Kotlin `vpnAuthStatus` → Rust `vpn_auth_status`）：`unknown` 显示
-              「读不到」而不是「未授权」—— 两者不是同义词，折过去就是编一个事实。 */}
+          {/* 系统 VPN 授权状态沿用 Android 桥的三态，iOS 使用单独的说明。 */}
           {group.statusRows?.map((rowId) => (
             <SettingsStatusRow
               key={rowId}

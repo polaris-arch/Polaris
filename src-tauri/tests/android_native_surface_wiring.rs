@@ -451,6 +451,17 @@ fn installer_rejects_expired_dispatch_and_system_dialogs_are_mutually_exclusive(
     assert!(permission.contains("pendingVpnPermission != null"));
 }
 
+#[test]
+fn passive_vpn_status_requires_owned_transport_without_preparing_vpn() {
+    let kt = polaris_source_probe::mask_comments(&polaris_source_probe::repo_file!(PLUGIN_KT));
+    let status = kotlin_fn_body(&kt, "vpnAuthStatus");
+    assert!(!status.contains("VpnService.prepare("));
+    assert!(!status.contains("startActivity"));
+    assert!(status.contains("hasTransport(NetworkCapabilities.TRANSPORT_VPN)"));
+    assert!(status.contains("ownerUid == activity.applicationInfo.uid"));
+    assert!(status.contains("if (ownVpn) true else JSONObject.NULL"));
+}
+
 /// 结局必须一路走到回包：`installApk` 的 `@Command` 体里必须把 `reason` 发出去。
 ///
 /// 这条与上面两条**成对**：那两条证明「Kotlin 算出了原因」，这条证明「原因没有停在 Kotlin」。

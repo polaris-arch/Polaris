@@ -3097,7 +3097,7 @@
       "desc": "Polaris will request system VPN permission when you connect.",
       "granted": "Granted",
       "denied": "Not granted",
-      "unknown": "Unreadable",
+      "unknown": "Checked when you connect",
       "unsupported": "Not applicable",
       "unsupportedDesc": "This authorization status query is available only on Android. On iOS, the system manages VPN configuration permission when connecting."
     },

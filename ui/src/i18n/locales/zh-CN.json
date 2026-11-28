@@ -3097,7 +3097,7 @@
       "desc": "连接时会按需请求系统 VPN 授权。",
       "granted": "已授权",
       "denied": "未授权",
-      "unknown": "读不到",
+      "unknown": "连接时确认",
       "unsupported": "不适用",
       "unsupportedDesc": "此授权状态查询仅适用于 Android；iOS 连接时由系统管理 VPN 配置授权。"
     },

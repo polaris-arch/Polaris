@@ -76,9 +76,7 @@ const STOP_TIMEOUT: Duration = Duration::from_secs(15);
 #[cfg(target_os = "android")]
 const CHECK_TIMEOUT: Duration = Duration::from_secs(10);
 
-/// 授权状态查询超时。Kotlin 侧只做一次 `VpnService.prepare` 的 binder 往返（且已在工作线程上），
-/// 故它是四档里最短的一档：这条腿在**每次回到前台**被调，等久了不如尽快落成
-/// [`VpnAuthState::Unknown`] 让界面照实说「读不到」。
+/// 设置页回到前台时读取当前网络，超时返回 [`VpnAuthState::Unknown`]。
 #[cfg(target_os = "android")]
 const AUTH_STATUS_TIMEOUT: Duration = Duration::from_secs(5);
 
@@ -407,11 +405,11 @@ pub(crate) struct ApkHandoff {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) enum VpnAuthState {
-    /// `VpnService.prepare()` 返回 `null` —— 起核不会再弹系统授权窗。
+    /// Android 当前报告本应用持有 VPN。
     Authorized,
-    /// `VpnService.prepare()` 返回了待确认的 Intent —— 连接前需要请求系统授权。
+    /// 兼容旧版原生桥明确返回的未授权。
     Denied,
-    /// 读不到（桥未接线 / 超时 / 本平台没有这条腿）。**不许当成未授权**。
+    /// 系统未提供足以确认授权状态的观察结果。
     Unknown,
 }
 
@@ -1341,29 +1339,14 @@ async fn check_config_reply(config_json: &str) -> Result<CheckResponse, String> 
     }
 }
 
-/// 读一次系统 VPN 授权状态（设置页那一行的后端）。
-///
-/// # 为什么是「读一次」而不是订阅
-///
-/// 授权在**应用之外**被改（用户去系统设置里撤销 / 在系统弹窗里授予），Android 不向应用推这件事的
-/// 变更事件 —— `onRevoke()` 只在**本应用的隧道被顶掉**时回调，而「从未起过核时被撤销」压根不触发它。
-/// 故没有可订阅的事件源，只有拉取；拉取的**时机**由渲染端定（回到前台时读一次，见
-/// `ui/src/mobile/settings/MobileSettingsScreen.tsx`）。
-///
-/// # 失败一律 `Unknown`，绝不折成 `Denied`
-///
-/// 见 [`VpnAuthState`]。三种失败各记一行日志（可归因），但对界面只说「读不到」。
+/// 为设置页被动读取系统 VPN 授权证据。没有可确认的系统观测时返回 `Unknown`。
 pub(crate) async fn auth_status() -> VpnAuthState {
     #[cfg(target_os = "android")]
     {
-        /// Kotlin 侧 `invoke.resolve(JSObject)` 的回包。
-        ///
-        /// 字段名与 Kotlin `vpnAuthStatus` 里的 `put("authorized", …)` 逐字对齐，由
-        /// `scripts/check-android-bridge.mjs` 的 A10 双向对拍 —— 改一侧不改另一侧，两侧都编得过，
-        /// 真机上表现为「状态永远读不到」（serde 缺字段即 `Invoke` 错）。
+        /// Kotlin `vpnAuthStatus` 的回包。`null` 代表没有观察到本应用持有当前 VPN。
         #[derive(serde::Deserialize)]
         struct AuthStatusResponse {
-            authorized: bool,
+            authorized: Option<bool>,
         }
         let plugin = match plugin_handle() {
             Ok(p) => p,
@@ -1381,13 +1364,11 @@ pub(crate) async fn auth_status() -> VpnAuthState {
         )
         .await
         {
-            Ok(r) => {
-                if r.authorized {
-                    VpnAuthState::Authorized
-                } else {
-                    VpnAuthState::Denied
-                }
-            }
+            Ok(r) => match r.authorized {
+                Some(true) => VpnAuthState::Authorized,
+                Some(false) => VpnAuthState::Denied,
+                None => VpnAuthState::Unknown,
+            },
             Err(BridgeCallError::Invoke(e)) => {
                 log::warn!("VPN 授权状态读不到（Kotlin 侧拒绝）：{e}");
                 VpnAuthState::Unknown

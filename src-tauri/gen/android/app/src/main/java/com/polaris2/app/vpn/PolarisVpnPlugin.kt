@@ -10,6 +10,7 @@ import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
 import android.content.pm.ResolveInfo
 import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import android.net.Uri
 import android.net.VpnService
 import android.os.Build
@@ -715,32 +716,19 @@ class PolarisVpnPlugin(private val activity: Activity) : Plugin(activity) {
         }
     }
 
-    /**
-     * VPN 授权状态的**只读**取证腿。
-     *
-     * 事实源与 [start] 里那次判断**逐字相同** —— `VpnService.prepare(activity)`：返回 `null` = 系统
-     * 已授权本应用（起核不会再弹窗），非 `null` = 那个 Intent 就是待用户确认的系统弹窗。故这里不是
-     * 第二份真值，而是同一个系统事实的读取口；两处若哪天不一致，起核那条腿会当场自曝
-     * （它拿的是同一个调用的返回值）。
-     *
-     * **绝不在这里 `startActivityForResult`**：读状态的命令不许有副作用。授权弹窗只能由用户真的按下
-     * 「连接」时经 [requestVpnPermission] 引出，读一次设置页就弹一次系统弹窗是骚扰。
-     *
-     * 放工作线程、而不是像 [start] 那样内联：`prepare` 是一次到 `system_server` 的 binder 往返。
-     * [start] 那次是**一次性用户动作**的闸门（下一步就要把 `Invoke` 交出去），而本命令按**节奏**被调
-     * （渲染端每次回到前台读一次），主线程上按节奏做 binder 往返正是本类头注那条承重约束要挡的形态。
-     *
-     * 回包：`{"authorized": true|false}`。键名与 Rust `AuthStatusResponse` 的 serde 字段逐字对齐，
-     * 由 `scripts/check-android-bridge.mjs` 的 A10 双向对拍（Kotlin 多发/少发都红）。
-     * 失败一律 `reject` 且**不带码**：读不到状态不是「未授权」，Rust 侧会折成 `unknown`，
-     * 界面照实说「读不到」而不是编一个「未授权」。
-     */
+    /** An active VPN that Android identifies as ours is positive authorization evidence. */
     @Command
     fun vpnAuthStatus(invoke: Invoke) {
         Thread({
             try {
+                // prepare() can take over from another VPN. Only connection paths may call it.
+                val connectivity = activity.getSystemService(ConnectivityManager::class.java)
+                val capabilities = connectivity?.run { activeNetwork?.let(::getNetworkCapabilities) }
+                val ownVpn = Build.VERSION.SDK_INT >= Build.VERSION_CODES.R &&
+                    capabilities?.hasTransport(NetworkCapabilities.TRANSPORT_VPN) == true &&
+                    capabilities.ownerUid == activity.applicationInfo.uid
                 val result = JSObject()
-                result.put("authorized", VpnService.prepare(activity) == null)
+                result.put("authorized", if (ownVpn) true else JSONObject.NULL)
                 invoke.resolve(result)
             } catch (e: Throwable) {
                 Log.w(TAG, "读取 VPN 授权状态失败", e)
