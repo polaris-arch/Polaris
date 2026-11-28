@@ -1,3 +1,4 @@
+import Darwin
 import Foundation
 
 // The optional C query must be exported by this extension, not another image
@@ -18,10 +19,35 @@ struct TunnelStartIntentRecord: Decodable {
     let profileIdentity: TunnelIdentity
     let runIdentity: TunnelIdentity
     let unsubmittedIdentity: TunnelIdentity?
+    let predecessorReportDigest: String?
+    let recoveryStartFenced: Bool?
 
     func authorizes(profile: TunnelIdentity, run: TunnelIdentity) -> Bool {
-        !pending && unsubmittedIdentity == nil && requestID == run.requestID &&
+        !pending && unsubmittedIdentity == nil && recoveryStartFenced == nil && requestID == run.requestID &&
             profileIdentity == profile && runIdentity == run
+    }
+}
+
+struct TunnelProviderWitness: Codable, Equatable {
+    static let leafName = "provider-liveness.fifo"
+    let device: UInt64
+    let inode: UInt64
+
+    static func from(_ info: stat) -> Self? {
+        guard info.st_mode & S_IFMT == S_IFIFO, info.st_nlink == 1, info.st_ino != 0 else { return nil }
+        return Self(device: UInt64(UInt32(bitPattern: info.st_dev)), inode: info.st_ino)
+    }
+
+    static func at(_ path: String) -> Self? {
+        var info = stat()
+        return lstat(path, &info) == 0 ? from(info) : nil
+    }
+
+    func hasNoReaders(at path: String) -> Bool {
+        guard Self.at(path) == self else { return false }
+        let descriptor = open(path, O_WRONLY | O_NONBLOCK | O_NOFOLLOW | O_CLOEXEC)
+        if descriptor >= 0 { Darwin.close(descriptor); return false }
+        return errno == ENXIO && Self.at(path) == self
     }
 }
 
@@ -49,6 +75,7 @@ struct TunnelReport: Encodable {
     let generation: UInt64
     let lifecycle: String
     let runtimeStopped: Bool?
+    let providerWitness: TunnelProviderWitness?
     let operationRequestID: String?
     let stopSourceGeneration: UInt64?
     let tailscaleStoreScope: String?
@@ -61,6 +88,10 @@ struct TunnelReport: Encodable {
     let cleanupStages: TunnelCleanupStages?
     let cleanupError: String?
     let lastError: String?
+
+    func write(to url: URL) throws {
+        try JSONEncoder().encode(self).write(to: url, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+    }
 }
 
 struct TunnelObservation: Encodable {
@@ -77,6 +108,7 @@ final class TunnelLifecycle {
     private var stopPending = false
     private var quarantined = false
     private var runtimeStopped: Bool?
+    private var providerWitness: TunnelProviderWitness?
     private var runtimeAdmission: TunnelRuntimeAdmission?
     private var coreCloseError: String?
     private var nativeResetError: String?
@@ -93,14 +125,26 @@ final class TunnelLifecycle {
     private var directoryTerminalRetained = false
     private var stopObservation: (nonce: String, callback: (TunnelObservation) -> Void)?
 
-    func start(_ identity: TunnelIdentity) throws -> UInt64 {
+    func start(_ identity: TunnelIdentity, witness: @autoclosure () throws -> TunnelProviderWitness? = nil,
+               publish: ((TunnelReport) throws -> Void)? = nil) throws -> UInt64 {
         lock.lock(); defer { lock.unlock() }
         guard !quarantined, !stopPending, phase == "idle" || phase == "stopped" else {
             throw lifecycleError("A tunnel operation is active or uncertain; a new core cannot be started")
         }
-        generation += 1
+        let witness = try witness()
+        let next = generation + 1
+        if let publish {
+            // Do not expose this run to observers or Stop before its first report commits.
+            try publish(TunnelReport(identity: identity, generation: next, lifecycle: "starting",
+                runtimeStopped: false, providerWitness: witness, operationRequestID: identity.requestID,
+                stopSourceGeneration: nil, tailscaleStoreScope: nil, tailscaleDirectoryScope: nil,
+                managedColdStoreCohort: nil, stopOriginalDirectoryScope: nil, uncertainSettingsGeneration: nil,
+                cleanupStages: nil, cleanupError: nil, lastError: nil))
+        }
+        generation = next
         runtimeAdmission = nil
         self.identity = identity
+        providerWitness = witness
         operationRequestID = identity.requestID
         phase = "starting"
         runtimeStopped = false
@@ -291,7 +335,7 @@ final class TunnelLifecycle {
     private func reportLocked() -> TunnelReport {
         let errors = [coreCloseError, nativeResetError].compactMap { $0 }
         return TunnelReport(identity: identity, generation: generation, lifecycle: phase,
-                            runtimeStopped: runtimeStopped, operationRequestID: operationRequestID,
+                            runtimeStopped: runtimeStopped, providerWitness: providerWitness, operationRequestID: operationRequestID,
                             stopSourceGeneration: stopSourceGeneration, tailscaleStoreScope: tailscaleStoreScope,
                             tailscaleDirectoryScope: tailscaleDirectoryScope,
                             managedColdStoreCohort: managedColdStoreCohort?.generation == generation ? managedColdStoreCohort?.document : nil,

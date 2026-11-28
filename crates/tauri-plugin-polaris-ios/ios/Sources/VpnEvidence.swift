@@ -1,4 +1,5 @@
 import CoreFoundation
+import Darwin
 import Foundation
 
 // Rust generations restart with the host process. A native nonce identifies the
@@ -323,6 +324,64 @@ func vpnStartFailure(_ error: Error, stage: String) -> String {
 func vpnIdleFailure(evidence: [String: Any], profileExists: Bool, active: Bool) -> String? {
     guard !active else { return nil }
     return vpnStopFailure(evidence: evidence, profileExists: profileExists)
+}
+
+let vpnProfileReusableAfterProviderExit = "ProfileReusableAfterProviderProcessExit"
+
+/// A recovery intent can precede a failed first report. Its predecessor
+/// supplies Start proof only. It does not change the current runtime identity.
+func vpnRecoveryReportMatches(run: [String: Any], preference: [String: Any]?,
+                              predecessor: [String: Any], reportDigest: String) -> Bool {
+    vpnIdentityMatches(run, predecessor) ||
+        vpnUnpublishedRecoveryMatches(run: run, preference: preference, predecessor: predecessor, reportDigest: reportDigest)
+}
+
+func vpnUnpublishedRecoveryMatches(run: [String: Any], preference: [String: Any]?,
+                                   predecessor: [String: Any], reportDigest: String) -> Bool {
+    guard let preference, vpnPreferencePending(preference) == false,
+          Set(preference.keys).isSubset(of: ["requestID", "pending", "profileIdentity", "runIdentity",
+                                           "predecessorReportDigest", "recoveryStartFenced"]),
+          preference["profileIdentity"] != nil,
+          preference["recoveryStartFenced"] == nil || vpnEvidenceBool(preference["recoveryStartFenced"]) == true,
+          vpnIdentityMatches(run, preference["runIdentity"] as? [String: Any]),
+          preference["requestID"] as? String == run["requestID"] as? String,
+          preference["predecessorReportDigest"] as? String == reportDigest,
+          vpnIdentityMatches(predecessor, predecessor),
+          predecessor["requestID"] as? String != run["requestID"] as? String,
+          predecessor["sessionID"] as? String != run["sessionID"] as? String else { return false }
+    return true
+}
+
+/// The exact provider-owned FIFO must already exist. A writer open never writes bytes.
+func vpnWitnessedProviderExit(identity: [String: Any], report: [String: Any], directory: URL) -> Bool {
+    guard report["cleanupEvidence"] as? String == "CleanupUnknown",
+          report["cleanupStages"] == nil, report["stopOriginalDirectoryScope"] == nil,
+          vpnMayReuseProfileAfterProviderExit(identity: identity, report: report),
+          let witness = report["providerWitness"] as? [String: Any],
+          let device = vpnEvidenceGeneration(witness["device"]),
+          let inode = vpnEvidenceGeneration(witness["inode"]), inode != 0 else { return false }
+    if let managed = report["managedColdStoreCohort"] {
+        guard let raw = managed as? String, raw.utf8.count <= 256 * 1024,
+              let cohort = (try? JSONSerialization.jsonObject(with: Data(raw.utf8))) as? [String: Any],
+              cohort["contractVersion"] as? String == "polaris-ts-startup-cohort-v1",
+              vpnEvidenceBool(cohort["censusComplete"]) == true,
+              (cohort["initialChildren"] as? [[String: Any]])?.isEmpty == true,
+              let parent = cohort["parent"] as? [String: Any], (parent["nodes"] as? [[String: Any]])?.isEmpty == true,
+              parent["configDigest"] as? String == identity["configDigest"] as? String,
+              let auth = vpnTailscaleStoreExport(report: report, configDigest: identity["configDigest"] as? String, terminal: false),
+              let run = (auth["instances"] as? [[String: Any]])?.first,
+              parent["runNonce"] as? String == run["runNonce"] as? String else { return false }
+    }
+    let path = directory.appendingPathComponent("provider-liveness.fifo").path
+    func matches() -> Bool {
+        var info = stat()
+        return lstat(path, &info) == 0 && info.st_mode & S_IFMT == S_IFIFO && info.st_nlink == 1 &&
+            UInt64(UInt32(bitPattern: info.st_dev)) == device && info.st_ino == inode
+    }
+    guard matches() else { return false }
+    let descriptor = open(path, O_WRONLY | O_NONBLOCK | O_NOFOLLOW | O_CLOEXEC)
+    if descriptor >= 0 { Darwin.close(descriptor); return false }
+    return errno == ENXIO && matches()
 }
 
 /// The OS reported provider death. Only an exact original run with an empty

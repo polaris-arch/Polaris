@@ -867,6 +867,32 @@ impl TunnelStatus {
         Ok(())
     }
 
+    /// The old provider can no longer write, but its Stop and retirement are unconfirmed.
+    pub fn permits_start_after_provider_exit(&self) -> bool {
+        self.cleanup_evidence == "ProfileReusableAfterProviderProcessExit"
+            && self.status == 1
+            && !self.active
+            && !self.running
+            && self.profile_exists
+            && self.uncertain_settings_generation.is_none()
+            && self.cleanup_error.is_none()
+            && match self.ownership.as_str() {
+                "ownedSessionReported" => {
+                    self.lifecycle.as_deref() == Some("running")
+                        && self.runtime_stopped == Some(false)
+                        && self.extension_generation == Some(1)
+                }
+                // The report still belongs to the predecessor of an exact
+                // recovery request that never published its first report.
+                "profileMatchedUnattested" => {
+                    self.lifecycle.is_none()
+                        && self.runtime_stopped.is_none()
+                        && self.extension_generation.is_none()
+                }
+                _ => false,
+            }
+    }
+
     pub fn has_confirmed_stop(&self) -> bool {
         !self.active
             && !self.running
@@ -957,6 +983,27 @@ pub async fn device_conditions() -> Result<DeviceConditions, String> {
 
 pub async fn status() -> Result<TunnelStatus, String> {
     read_status(true).await
+}
+
+/// A retry may prepare shared assets only after blocking the unpublished prior Start.
+pub async fn fence_unpublished_recovery(snapshot: &TunnelStatus) -> Result<(), String> {
+    if snapshot.ownership != "profileMatchedUnattested" {
+        return Ok(());
+    }
+    call::<serde_json::Value>(
+        "fenceUnpublishedRecovery",
+        serde_json::json!({
+            "requestID": snapshot.request_id,
+            "sessionID": snapshot.session_id,
+            "configDigest": snapshot.config_digest,
+        }),
+        12,
+        None,
+        None,
+    )
+    .await
+    .map(|_| ())
+    .map_err(NativeCallFailure::message)
 }
 
 pub async fn remove_disconnected_profile() -> Result<(), String> {

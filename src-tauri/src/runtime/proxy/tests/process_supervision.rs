@@ -3059,7 +3059,7 @@ fn stale_sweep_spares_inflight_tailscale_login_cores() {
 #[test]
 fn stale_sweep_reads_exclusions_after_scanning_candidates() {
     const HEAD: &str =
-        "    pub(super) async fn cleanup_stale_cores(&self) -> Result<(), StartError> {";
+        "    pub(super) async fn cleanup_stale_cores(&self) -> Result<bool, StartError> {";
     let body = method_body(&module_code("runtime/proxy"), HEAD);
     let scan_at = body
         .find("scan_running_cores()")
@@ -3711,6 +3711,29 @@ fn ios_cold_and_pre_ready_consumers_keep_original_custody_and_strict_stop() {
     assert!(
         !custody.contains("IosMainOrigin::Observed"),
         "observed token=None is not closure"
+    );
+    let observed = method_body(
+        &proxy,
+        "    pub(crate) async fn reconcile_ios_session_on_startup(&self) {",
+    );
+    let start = method_body(
+        &proxy,
+        "    pub(super) async fn cleanup_stale_cores(&self) -> Result<bool, StartError> {",
+    );
+    for consumer in [&observed, &start] {
+        let permit = consumer
+            .find("session.permits_start_after_provider_exit()")
+            .unwrap();
+        let custody = consumer
+            .find("self.require_ios_successor_custody()")
+            .unwrap();
+        let idle = consumer.find(".require_idle()").unwrap();
+        assert!(permit < custody && custody < idle);
+    }
+    assert!(!observed.contains("fence_unpublished_recovery"));
+    assert!(
+        start.find("self.require_ios_successor_custody()").unwrap()
+            < start.find("fence_unpublished_recovery(&session)").unwrap()
     );
     let source = module_code("runtime/proxy/prerequisite");
     let attach = method_body(

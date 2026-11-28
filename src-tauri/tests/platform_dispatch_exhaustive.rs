@@ -3505,7 +3505,7 @@ const CFG_REGISTRY: &[CfgSite] = &[
     ("src-tauri/src/lib.rs", "target_os = \"ios\"", 3, IosSide::DiffersRight, "iOS插件/共享目录/冷会话只对账；新增桌面退出veto仅桌面，原其它not(android)债仍保留。"),
     ("src-tauri/src/runtime/proxy/pending_changes.rs", "target_os = \"ios\"", 1, IosSide::DiffersRight, "iOS保留删除journal，不把主App无Child当跨进程资源清理证明。"),
     ("src-tauri/src/runtime/proxy/process_supervision.rs", "target_os = \"android\"", 4, IosSide::DiffersRight, "iOS两停核入口委托NE且保留TS claim，cold host/stale只对账；独立Androidbooking原样保留。"),
-    ("src-tauri/src/runtime/proxy/process_supervision.rs", "target_os = \"ios\"", 6, IosSide::DiffersRight, "iOS 原两停核入口/冷对账保留，新增 N typed原实例回执转只读全run/node视图；local原token只在原gate与whole claim/full census终态一致时compare-remove，Observed精确session/request/config/extGen同原run/nonces/canonical scope关闭后才允许继任。pre-Ready不伪造Ready，未知仍保原custody；Android原独立booking/JNI准入不变，不授global NoOwner。已退出的会话仅在无 writer token、request 与配置摘要匹配时清除本地记录。"),
+    ("src-tauri/src/runtime/proxy/process_supervision.rs", "target_os = \"ios\"", 8, IosSide::DiffersRight, "iOS 原两停核入口/冷对账保留，新增 N typed原实例回执转只读全run/node视图；local原token只在原gate与whole claim/full census终态一致时compare-remove，Observed精确session/request/config/extGen同原run/nonces/canonical scope关闭后才允许继任。pre-Ready不伪造Ready，未知仍保原custody；Android原独立booking/JNI准入不变，不授global NoOwner。已退出的会话仅在无 writer token、request 与配置摘要匹配时清除本地记录。iOS冷启动和本地继任custody核对共新增两处iOS分派，原生fence仍只在iOS分支。"),
     ("src-tauri/src/runtime/proxy/process_supervision.rs", "target_os = \"ios\"", 1, IosSide::DiffersRight, "The iOS runtime checks session state and unresolved custody before asking the native plugin to remove its disconnected profile. Profile readback settles only the recovery warning."),
     ("src-tauri/src/runtime/proxy/startup.rs", "any(target_os = \"android\", target_os = \"ios\")", 3, IosSide::WithAndroid, "iOS独立NE start/代次/arm reservation、原生存活与预检构造禁用；desktop check-owner admission及Androidbridge原样保留，共享endpoint/主口的iOS运行证据待验。"),
     ("src-tauri/src/runtime/proxy/startup.rs", "not(any(target_os = \"android\", target_os = \"ios\"))", 2, IosSide::WithAndroid, "iOS独立NE start/代次/arm reservation、原生存活与预检构造禁用；desktop check-owner admission及Androidbridge原样保留，共享endpoint/主口的iOS运行证据待验。"),
@@ -4810,7 +4810,7 @@ const IOS_SIDE_CENSUS: &[(&str, usize)] = &[
     // Profile recovery adds both IPC branches and the iOS runtime removal entry.
     // Tailscale draft cancellation shares two state-gate helpers across platforms,
     // removing their Android-only dispatch sites.
-    ("DiffersRight", 451),
+    ("DiffersRight", 453),
     // Plan-first node edits add two sites whose iOS side needs device evidence:
     // save-only beside pending changes (server.rs) and immediate deferred deletions
     // while stopped, now shared by every offline edit in runtime_config.rs.

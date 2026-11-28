@@ -1,4 +1,5 @@
 import CryptoKit
+import Darwin
 import Foundation
 import NetworkExtension
 import Tauri
@@ -10,6 +11,10 @@ private struct StopArgs: Decodable {
     let requestID: String; let observationNonce: String; let stopOnly: Bool?; let ordinaryStop: Bool?
     let expectedStartRequestID: String?; let expectedSessionID: String?
     let expectedConfigDigest: String?; let expectedExtensionGeneration: UInt64?
+}
+private struct RecoveryFenceArgs: Decodable {
+    let sessionID: String; let requestID: String; let configDigest: String
+    var identity: [String: Any] { ["sessionID": sessionID, "requestID": requestID, "configDigest": configDigest] }
 }
 private struct CurrentObserveArgs: Decodable { let observationNonce: String }
 private struct RevokeArgs: Decodable { let expectedStartRequestID: String; let stopRequestID: String }
@@ -78,11 +83,15 @@ final class VpnPlugin: Plugin {
     private let startAdmission = VpnStartAdmission()
     private var submittedStart: VpnStartIntent?
 
-    private func directory() throws -> URL {
+    private func groupDirectory() throws -> URL {
         guard let group = Bundle.main.object(forInfoDictionaryKey: "PolarisAppGroup") as? String,
               let container = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: group)
         else { throw vpnError("App Group is unavailable. Sign the iOS App and Packet Tunnel with the same group.") }
-        let directory = container.appendingPathComponent("polaris", isDirectory: true)
+        return container.appendingPathComponent("polaris", isDirectory: true)
+    }
+
+    private func directory() throws -> URL {
+        let directory = try groupDirectory()
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         // Export the same filesystem spelling used by the provider and Go domain.
         // Resolving an existing URL neither moves nor migrates its contents.
@@ -171,7 +180,7 @@ final class VpnPlugin: Plugin {
                 self.uncertainReason = "A VPN operation timed out; extension completion is unknown. Stop the VPN and inspect its lifecycle report before retrying."
             }
             if op.kind == "start", let intent = op.startIntent, op.started {
-                self.stopSubmittedStart(intent, stopRequestID: freshVpnRequestID("timeout"))
+                self.stopSubmittedStart(intent, stopRequestID: freshVpnRequestID("timeout"), automaticFailure: true)
             }
             self.finish(op, error: vpnError("StartupFailed: VPN \(op.kind) timed out; completion and cleanup are unknown. Check system VPN status before retrying."))
         }
@@ -236,7 +245,11 @@ final class VpnPlugin: Plugin {
                               manager.connection.status == .invalid || manager.connection.status == .disconnected else {
                             throw vpnError("A Polaris VPN session is already active. Stop it explicitly before starting another session.")
                         }
-                        if before["providerExitedWithoutStores"] as? Bool != true,
+                        let recoveryDigest = before["providerRecoveryDigest"] as? String
+                        if recoveryDigest != nil, args.managedBootstrap != true {
+                            throw vpnError("CleanupUnknown: Recovery requires managed Start")
+                        }
+                        if before["providerExitedWithoutStores"] as? Bool != true, recoveryDigest == nil,
                            let error = before["cleanupError"] as? String ?? before["lastError"] as? String { throw vpnError(error) }
                         let sessionID = UUID().uuidString
                         let digest = SHA256.hash(data: Data(args.configContent.utf8)).map { String(format: "%02x", $0) }.joined()
@@ -269,25 +282,39 @@ final class VpnPlugin: Plugin {
                             "requestID": before["requestId"] as? String ?? "",
                             "configDigest": before["configDigest"] as? String ?? ""
                         ] : run
+                        func commitIntent() throws {
+                            let lock = try recoveryDigest.map { _ in try self.lockRecoverySubmission() }
+                            defer { if let lock { Darwin.close(lock) } }
+                            let previousStillCurrent: Bool
+                            if let recoveryDigest {
+                                let latest = try self.snapshot(manager, startOperation: op)
+                                let preference = try self.readPreferenceIntent()
+                                previousStillCurrent = latest["providerRecoveryDigest"] as? String == recoveryDigest &&
+                                    vpnIdentityMatches(previousRun, self.runtimeIdentity(manager, preference: preference)) &&
+                                    (latest["ownership"] as? String != "profileMatchedUnattested" ||
+                                        preference?["recoveryStartFenced"] as? Bool == true)
+                            } else if before["cleanupEvidence"] as? String == vpnLegacyFailedSaveProfileReusable {
+                                previousStillCurrent = try self.snapshot(manager, startOperation: op)["cleanupEvidence"]
+                                    as? String == vpnLegacyFailedSaveProfileReusable
+                            } else {
+                                previousStillCurrent = vpnIdentityMatches(previousRun, try self.readRuntimeIdentity(manager))
+                            }
+                            guard self.current(op), manager.isEnabled,
+                                  manager.connection.status == .invalid || manager.connection.status == .disconnected,
+                                  vpnIdentityMatches(anchor, (manager.protocolConfiguration as? NETunnelProviderProtocol)?.providerConfiguration),
+                                  previousStillCurrent else {
+                                throw vpnError("ReadyUnknown: The saved VPN profile changed before start submission")
+                            }
+                            try self.requireForeground()
+                            // A throwing OS submission can still take effect. From this
+                            // atomic write forward, only the exact run can settle it.
+                            var intent = vpnRunIntent(profile: anchor, run: run)
+                            intent["predecessorReportDigest"] = recoveryDigest
+                            try self.writePreferenceIntent(intent)
+                        }
                         func submit() {
                             do {
-                                let previousStillCurrent: Bool
-                                if before["cleanupEvidence"] as? String == vpnLegacyFailedSaveProfileReusable {
-                                    previousStillCurrent = try self.snapshot(manager, startOperation: op)["cleanupEvidence"]
-                                        as? String == vpnLegacyFailedSaveProfileReusable
-                                } else {
-                                    previousStillCurrent = vpnIdentityMatches(previousRun, try self.readRuntimeIdentity(manager))
-                                }
-                                guard self.current(op), manager.isEnabled,
-                                      manager.connection.status == .invalid || manager.connection.status == .disconnected,
-                                      vpnIdentityMatches(anchor, (manager.protocolConfiguration as? NETunnelProviderProtocol)?.providerConfiguration),
-                                      previousStillCurrent else {
-                                    throw vpnError("ReadyUnknown: The saved VPN profile changed before start submission")
-                                }
-                                try self.requireForeground()
-                                // A throwing OS submission can still take effect. From this
-                                // atomic write forward, only the exact run can settle it.
-                                try self.writePreferenceIntent(vpnRunIntent(profile: anchor, run: run))
+                                try commitIntent()
                                 self.observe(op, wanted: .connected)
                                 op.started = true
                                 op.startIntent?.submitted(run)
@@ -479,11 +506,16 @@ final class VpnPlugin: Plugin {
 
     /// Re-load the addressed profile at the point of stop. Neither a stale
     /// manager nor a late revocation/deadline may stop a successor session.
-    private func stopSubmittedStart(_ intent: VpnStartIntent, stopRequestID: String) {
+    private func stopSubmittedStart(_ intent: VpnStartIntent, stopRequestID: String, automaticFailure: Bool = false) {
         self.loadManager(create: false) { result in
             do {
-                guard let manager = try result.get().manager,
-                      let values = try self.readRuntimeIdentity(manager), intent.mayStop(values) else { return }
+                guard let manager = try result.get().manager else { return }
+                let preference = try self.readPreferenceIntent()
+                guard let values = self.runtimeIdentity(manager, preference: preference), intent.mayStop(values) else { return }
+                if automaticFailure, preference?["predecessorReportDigest"] is String {
+                    if (try? self.fenceSubmittedRecovery(manager, run: values, forRetry: false)) == true { return }
+                    guard intent.mayStop(try self.readRuntimeIdentity(manager)) else { return }
+                }
                 try self.writeStopIntent(values: values, requestID: stopRequestID)
                 if let session = manager.connection as? NETunnelProviderSession {
                     var message = values
@@ -511,7 +543,9 @@ final class VpnPlugin: Plugin {
             guard self.current(op) else { return }
             self.uncertainSession = identity["sessionID"] as? String
             self.uncertainReason = message
-            if let intent = op.startIntent { self.stopSubmittedStart(intent, stopRequestID: freshVpnRequestID("g4-bootstrap-failed")) }
+            if let intent = op.startIntent {
+                self.stopSubmittedStart(intent, stopRequestID: freshVpnRequestID("g4-bootstrap-failed"), automaticFailure: true)
+            }
             self.finish(op, error: vpnError(message), noStoreEligible: false)
         }
         func poll(_ attempts: Int) {
@@ -746,6 +780,54 @@ final class VpnPlugin: Plugin {
         }
     }
 
+    /// Explicit Start must fence delayed delivery before preparing shared rules.
+    @objc func fenceUnpublishedRecovery(_ invoke: Invoke) {
+        do {
+            let args = try invoke.parseArgs(RecoveryFenceArgs.self)
+            DispatchQueue.main.async {
+                self.loadManager(create: false) { result in
+                    do {
+                        guard let manager = try result.get().manager,
+                              try self.fenceSubmittedRecovery(manager, run: args.identity, forRetry: true) else {
+                            throw vpnError("ReadyUnknown: The previous recovery request changed or may already have started")
+                        }
+                        invoke.resolve(["fenced": true])
+                    } catch { invoke.reject(error.localizedDescription) }
+                }
+            }
+        } catch { invoke.reject(error.localizedDescription) }
+    }
+
+    // The extension holds the same lock from reading the inbox through publishing its
+    // first recovery report. An unchanged predecessor can therefore fence an unclaimed
+    // request without asking NE to Stop it or claiming the provider has exited.
+    private func fenceSubmittedRecovery(_ manager: NETunnelProviderManager, run: [String: Any], forRetry: Bool) throws -> Bool {
+        let lock = try lockRecoverySubmission()
+        defer { Darwin.close(lock) }
+        guard manager.isEnabled, var preference = try readPreferenceIntent(),
+              vpnIdentityMatches(run, runtimeIdentity(manager, preference: preference)),
+              let saved = try readLifecycleReport(),
+              let predecessor = saved.document["identity"] as? [String: Any],
+              try stopIntent(for: run) == nil, try stopIntent(for: predecessor) == nil else { return false }
+        let digest = SHA256.hash(data: saved.bytes).map { String(format: "%02x", $0) }.joined()
+        guard vpnUnpublishedRecoveryMatches(run: run, preference: preference, predecessor: predecessor, reportDigest: digest)
+        else { return false }
+
+        if forRetry {
+            let latest = try snapshot(manager)
+            guard latest["providerRecoveryDigest"] as? String == digest,
+                  manager.connection.status == .disconnected else { return false }
+        } else {
+            let status = manager.connection.status
+            guard status == .connecting || status == .disconnected || status == .disconnecting else { return false }
+        }
+        if preference["recoveryStartFenced"] as? Bool != true {
+            preference["recoveryStartFenced"] = true
+            try writePreferenceIntent(preference)
+        }
+        return true
+    }
+
     @objc func status(_ invoke: Invoke) {
         let checkDisconnect = (try? invoke.parseArgs(StatusArgs.self))?.checkDisconnect == true
         DispatchQueue.main.async {
@@ -792,8 +874,11 @@ final class VpnPlugin: Plugin {
                                    self.pendingPreferenceFailure(try self.readPreferenceIntent()) == nil,
                                    self.uncertainReason == nil || (self.uncertainSession != nil
                                        && self.uncertainSession == identity["sessionID"] as? String),
-                                   let report = try self.readLifecycleReport(),
+                                   let report = try self.readLifecycleReport()?.document,
                                    vpnMayReuseProfileAfterProviderExit(identity: identity, report: report) {
+                                    if observed.removeValue(forKey: "providerRecoveryDigest") != nil {
+                                        observed["cleanupEvidence"] = "CleanupUnknown"
+                                    }
                                     observed["providerExitedWithoutStores"] = true
                                 }
                             }
@@ -1007,7 +1092,7 @@ final class VpnPlugin: Plugin {
                ne == .invalid || ne == .disconnected, startOperation.map(current) ?? (operation == nil),
                let profile = (manager?.protocolConfiguration as? NETunnelProviderProtocol)?.providerConfiguration,
                vpnIsLegacyFailedProfileSave(profile: profile, preference: preference),
-               try vpnLegacyStoppedProfileCanStart(profile: profile, report: readLifecycleReport(),
+               try vpnLegacyStoppedProfileCanStart(profile: profile, report: readLifecycleReport()?.document,
                    status: ne.rawValue, stopRequestID: stopIntent(for: profile)) {
                 result["cleanupEvidence"] = vpnLegacyFailedSaveProfileReusable
                 return result
@@ -1017,12 +1102,25 @@ final class VpnPlugin: Plugin {
             if result["lastError"] == nil, let error = vpnIdleFailure(evidence: result, profileExists: exists, active: active) { result["lastError"] = error }
             return result
         }
-        let report = try readLifecycleReport()
+        let saved = try readLifecycleReport()
+        let report = saved?.document
         let expectedStop = try stopRequestID ?? stopIntent(for: values)
         result.merge(vpnSessionEvidence(profileIdentity: values, report: report, stopRequestID: expectedStop)) { _, evidence in evidence }
         if includeHostUncertainty, uncertainReason != nil,
            uncertainSession == nil || values["sessionID"] as? String == uncertainSession { result["lastError"] = uncertainReason }
         if let preferenceError { result["lastError"] = preferenceError }
+        if includeHostUncertainty, expectedStop == nil, exists, manager?.isEnabled == true, ne == .disconnected,
+           !preferenceMutation.pending, preferenceError == nil, uncertainReason == nil,
+           startOperation.map(current) ?? (operation == nil), let saved,
+           let predecessor = saved.document["identity"] as? [String: Any],
+           try vpnWitnessedProviderExit(identity: predecessor, report: saved.document, directory: groupDirectory()) {
+            let digest = SHA256.hash(data: saved.bytes).map { String(format: "%02x", $0) }.joined()
+            if vpnRecoveryReportMatches(run: values, preference: preference, predecessor: predecessor, reportDigest: digest),
+               try stopIntent(for: predecessor) == nil {
+                result["cleanupEvidence"] = vpnProfileReusableAfterProviderExit
+                result["providerRecoveryDigest"] = digest
+            }
+        }
         if result["lastError"] == nil {
             // Status observes without an operation. Start checks again within
             // its own current transaction, before either config or preferences change.
@@ -1037,7 +1135,7 @@ final class VpnPlugin: Plugin {
         return result
     }
 
-    private func readLifecycleReport() throws -> [String: Any]? {
+    private func readLifecycleReport() throws -> (document: [String: Any], bytes: Data)? {
         let url = try directory().appendingPathComponent("tunnel-lifecycle.json")
         let contents: Data
         do { contents = try Data(contentsOf: url) }
@@ -1045,7 +1143,18 @@ final class VpnPlugin: Plugin {
         guard let report = (try? JSONSerialization.jsonObject(with: contents)) as? [String: Any] else {
             throw vpnError("The VPN lifecycle report is unreadable; cleanup is unknown")
         }
-        return report
+        return (report, contents)
+    }
+
+    private func lockRecoverySubmission() throws -> Int32 {
+        let path = try directory().path
+        let descriptor = open(path, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)
+        guard descriptor >= 0 else { throw vpnError("ReadyUnknown: VPN recovery directory is unavailable") }
+        guard flock(descriptor, LOCK_EX | LOCK_NB) == 0 else {
+            Darwin.close(descriptor)
+            throw vpnError("ReadyUnknown: Another provider is admitting a Start")
+        }
+        return descriptor
     }
 
     private func writePreferenceIntent(_ intent: [String: Any]) throws {

@@ -1,3 +1,4 @@
+import Darwin
 import Foundation
 
 @main
@@ -315,6 +316,44 @@ struct LifecycleTests {
 
         // Once B is submitted, A's old terminal can authorize neither an
         // ordinary Stop of B nor any exact A receipt presented as B.
+        let predecessorDigest = String(repeating: "d", count: 64)
+        assert(vpnRecoveryReportMatches(run: anchor, preference: old, predecessor: anchor, reportDigest: predecessorDigest))
+        assert(!vpnRecoveryReportMatches(run: next, preference: submitted, predecessor: anchor, reportDigest: predecessorDigest))
+        var recovery = submitted
+        recovery["predecessorReportDigest"] = predecessorDigest
+        assert(vpnRecoveryReportMatches(run: next, preference: recovery, predecessor: anchor, reportDigest: predecessorDigest))
+        assert(!vpnRecoveryReportMatches(run: next, preference: recovery, predecessor: anchor, reportDigest: b.configDigest))
+        assert(!vpnRecoveryReportMatches(run: next, preference: recovery, predecessor: ["requestID": a.requestID], reportDigest: predecessorDigest))
+        assert(vpnIdentityMatches(next, vpnRuntimeIdentity(profile: anchor, preference: recovery)))
+        let retryEvidence = vpnSessionEvidence(profileIdentity: next, report: ["identity": anchor, "runtimeStopped": true])
+        assert(retryEvidence["runtimeStopped"] == nil && retryEvidence["ownership"] as? String == "profileMatchedUnattested")
+        var wrongRequest = recovery
+        wrongRequest["requestID"] = "another-start"
+        assert(!vpnRecoveryReportMatches(run: next, preference: wrongRequest, predecessor: anchor, reportDigest: predecessorDigest))
+        assert(vpnUnpublishedRecoveryMatches(run: next, preference: recovery, predecessor: anchor, reportDigest: predecessorDigest))
+        assert(!vpnUnpublishedRecoveryMatches(run: next, preference: recovery, predecessor: next, reportDigest: predecessorDigest))
+        assert(!vpnUnpublishedRecoveryMatches(run: next, preference: recovery, predecessor: anchor, reportDigest: b.configDigest))
+        assert(!vpnUnpublishedRecoveryMatches(run: next, preference: submitted, predecessor: anchor, reportDigest: predecessorDigest))
+        let pendingRecovery = try decode(recovery)
+        assert(pendingRecovery.authorizes(profile: a, run: b))
+        assert(!pendingRecovery.authorizes(profile: a, run: a))
+        recovery["recoveryStartFenced"] = true
+        let fenced = try decode(recovery)
+        assert(!fenced.authorizes(profile: a, run: b))
+        assert(!fenced.authorizes(profile: a, run: a))
+        assert(vpnRecoveryReportMatches(run: next, preference: recovery, predecessor: anchor, reportDigest: predecessorDigest))
+        assert(vpnIdentityMatches(next, vpnRuntimeIdentity(profile: anchor, preference: recovery)))
+        let failedStart = VpnStartIntent(b.requestID)
+        failedStart.submitted(next)
+        failedStart.finish()
+        assert(failedStart.noStoreTerminal() == nil && failedStart.mayStop(next))
+        let c = TunnelIdentity(sessionID: "session-c", requestID: "start-c", configDigest: b.configDigest)
+        var superseding = vpnRunIntent(profile: anchor, run: values(c))
+        superseding["predecessorReportDigest"] = predecessorDigest
+        let latest = try decode(superseding)
+        assert(latest.authorizes(profile: a, run: c))
+        assert(!latest.authorizes(profile: a, run: b))
+
         let current = vpnRuntimeIdentity(profile: anchor, preference: submitted)
         assert(!vpnMaySubmitOrdinaryStop(expected: anchor, actual: current))
         let oldReport: [String: Any] = ["identity": anchor, "lifecycle": "stopped", "runtimeStopped": true, "generation": 2,
@@ -344,6 +383,96 @@ struct LifecycleTests {
         assert(!vpnIdempotentStopIsConfirmed(evidence: evidence, expectedGeneration: 1))
     }
 
+    private static func providerWitnessCases(identity: [String: Any], report: [String: Any], parentRun: [String: Any]) throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let path = directory.appendingPathComponent(TunnelProviderWitness.leafName).path
+        guard mkfifo(path, 0o600) == 0, let witness = TunnelProviderWitness.at(path) else { throw POSIXError(.EIO) }
+        let first = open(path, O_RDONLY | O_NONBLOCK | O_CLOEXEC)
+        let second = open(path, O_RDONLY | O_NONBLOCK | O_CLOEXEC)
+        guard first >= 0, second >= 0 else { throw POSIXError(.EIO) }
+
+        var recorded = report
+        recorded["cleanupEvidence"] = "CleanupUnknown"
+        assert(!vpnWitnessedProviderExit(identity: identity, report: recorded, directory: directory))
+        recorded["providerWitness"] = ["device": witness.device, "inode": witness.inode]
+        assert(!vpnWitnessedProviderExit(identity: identity, report: recorded, directory: directory))
+        assert(!witness.hasNoReaders(at: path))
+        Darwin.close(first)
+        assert(!vpnWitnessedProviderExit(identity: identity, report: recorded, directory: directory))
+        assert(!witness.hasNoReaders(at: path))
+        Darwin.close(second)
+        assert(vpnWitnessedProviderExit(identity: identity, report: recorded, directory: directory))
+        assert(witness.hasNoReaders(at: path))
+        assert(!vpnIdempotentStopIsConfirmed(evidence: recorded, expectedGeneration: nil))
+        var changed = recorded
+        changed["stopOriginalDirectoryScope"] = "unsettled"
+        assert(!vpnWitnessedProviderExit(identity: identity, report: changed, directory: directory))
+        changed = recorded
+        func setCohort(_ children: [[String: Any]]) throws {
+            changed["managedColdStoreCohort"] = String(decoding: try JSONSerialization.data(withJSONObject: [
+                "contractVersion": "polaris-ts-startup-cohort-v1", "censusComplete": true,
+                "parent": parentRun, "initialChildren": children
+            ]), as: UTF8.self)
+        }
+        try setCohort([])
+        assert(vpnWitnessedProviderExit(identity: identity, report: changed, directory: directory))
+        try setCohort([parentRun])
+        assert(!vpnWitnessedProviderExit(identity: identity, report: changed, directory: directory))
+        let successor = TunnelLifecycle()
+        let next = TunnelIdentity(sessionID: "session-b", requestID: "start-b", configDigest: "digest-b")
+        let blocked = directory.appendingPathComponent("report-is-directory", isDirectory: true)
+        try FileManager.default.createDirectory(at: blocked, withIntermediateDirectories: false)
+        func refuseReader() throws -> TunnelProviderWitness? { throw POSIXError(.EBUSY) }
+        do {
+            _ = try successor.start(next, witness: try refuseReader())
+            assertionFailure("A recovery Start proceeded after reader acquisition failed")
+        } catch {}
+        do {
+            _ = try successor.start(next, witness: witness, publish: { try $0.write(to: blocked) })
+            assertionFailure("A recovery Start proceeded after its first report failed to write")
+        } catch {}
+        assert(successor.report().generation == 0 && successor.report().identity == nil)
+        assert(!successor.prepareStop(identity: next, requestID: "stop-b"))
+        assert(successor.observeSession(identity: next, nonce: "observe-b") == nil)
+
+        _ = try successor.start(next, witness: witness)
+        do {
+            try successor.report().write(to: blocked)
+            assertionFailure("An unavailable report destination unexpectedly wrote")
+        } catch {}
+        assert(successor.report().providerWitness == witness)
+
+        let reportURL = directory.appendingPathComponent("tunnel-lifecycle.json")
+        try successor.report().write(to: reportURL)
+        let published = try JSONSerialization.jsonObject(with: Data(contentsOf: reportURL)) as? [String: Any]
+        let recordedWitness = published?["providerWitness"] as? [String: UInt64]
+        assert(recordedWitness == ["device": witness.device, "inode": witness.inode])
+        let recovered = TunnelLifecycle()
+        let recoveredGeneration = try recovered.start(next, witness: witness, publish: { try $0.write(to: reportURL) })
+        let recoveryReport = try JSONSerialization.jsonObject(with: Data(contentsOf: reportURL)) as? [String: Any]
+        assert(recoveryReport?["lifecycle"] as? String == "starting")
+        assert(recoveryReport?["generation"] as? UInt64 == recoveredGeneration)
+        assert(recovered.observeSession(identity: next, nonce: "after-durable-claim") != nil)
+        assert(TunnelProviderWitness.at(path) == witness)
+
+        func acquireDuplicateWitness() -> TunnelProviderWitness? {
+            assertionFailure("A rejected Start tried to open a reader")
+            return nil
+        }
+        do {
+            _ = try successor.start(next, witness: acquireDuplicateWitness())
+            assertionFailure("A live lifecycle accepted a duplicate Start")
+        } catch {}
+        assert(successor.report().providerWitness == witness)
+
+        try FileManager.default.moveItem(atPath: path, toPath: path + ".old")
+        guard mkfifo(path, 0o600) == 0 else { throw POSIXError(.EIO) }
+        assert(!vpnWitnessedProviderExit(identity: identity, report: recorded, directory: directory))
+        assert(!witness.hasNoReaders(at: path))
+    }
+
     static func main() throws {
         try profileReuseCases()
         let exitDigest = String(repeating: "d", count: 64)
@@ -362,6 +491,7 @@ struct LifecycleTests {
                                     "generation": 1, "operationRequestID": "original-start",
                                     "tailscaleStoreScope": emptyAuthExport, "tailscaleDirectoryScope": emptyDirectoryExport]
         assert(vpnMayReuseProfileAfterProviderExit(identity: exitIdentity, report: exited))
+        try providerWitnessCases(identity: exitIdentity, report: exited, parentRun: exitRun)
         assert(!vpnIdempotentStopIsConfirmed(evidence: exited, expectedGeneration: nil))
         exited["runtimeStopped"] = 0
         assert(!vpnMayReuseProfileAfterProviderExit(identity: exitIdentity, report: exited))

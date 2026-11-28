@@ -1383,35 +1383,46 @@ impl ProxyRuntime {
     /// Windows 上主程序直起的核另有作业对象兜着（主程序一消失内核就结束它们，见
     /// `polaris_core_supervisor::job_object`），本清扫收的是那之外的：起核与纳入作业之间的窗口、
     /// 没能纳入作业的那几次，以及读得到命令行的提权助手遗留核。
-    pub(super) async fn cleanup_stale_cores(&self) -> Result<(), StartError> {
+    /// True skips the deletion journal when iOS admits Start without a Stop receipt.
+    pub(super) async fn cleanup_stale_cores(&self) -> Result<bool, StartError> {
         // 实跑计数：置于所有早退腿之前 —— 计的是「清扫这条腿被走到几次」，而非「杀掉几个孤儿」。
         self.stale_sweep_runs.fetch_add(1, Ordering::SeqCst);
         // ── Android 腿：孤儿的形态是「系统拉起的核」，不是进程（见 [`Self::stop_system_started_core`]）──
         if cfg!(target_os = "android") {
-            return self.stop_system_started_core().await;
+            return self.stop_system_started_core().await.map(|()| false);
         }
-        #[cfg(target_os = "ios")]
-        {
-            let session = tauri_plugin_polaris_ios::status()
-                .await
-                .map_err(|error| StartError::coded(error, super::code::STARTUP_FAILED))?;
-            let error_code = if session.active {
-                super::code::IOS_SESSION_ACTIVE
-            } else {
-                super::code::IOS_PREVIOUS_OPERATION_UNCONFIRMED
-            };
-            session
-                .require_idle()
-                .map_err(|error| StartError::coded(error, error_code))?;
-            self.clear_exited_ios_owner(&session)
-                .map_err(|error| StartError::coded(error, super::code::STARTUP_FAILED))?;
-            return Ok(());
+        if cfg!(target_os = "ios") {
+            #[cfg(target_os = "ios")]
+            {
+                let session = tauri_plugin_polaris_ios::status()
+                    .await
+                    .map_err(|error| StartError::coded(error, super::code::STARTUP_FAILED))?;
+                let error_code = if session.active {
+                    super::code::IOS_SESSION_ACTIVE
+                } else {
+                    super::code::IOS_PREVIOUS_OPERATION_UNCONFIRMED
+                };
+                if session.permits_start_after_provider_exit() {
+                    self.require_ios_successor_custody()?;
+                    tauri_plugin_polaris_ios::fence_unpublished_recovery(&session)
+                        .await
+                        .map_err(|error| StartError::coded(error, code::STARTUP_FAILED))?;
+                    return Ok(true);
+                }
+                session
+                    .require_idle()
+                    .map_err(|error| StartError::coded(error, error_code))?;
+                self.clear_exited_ios_owner(&session)
+                    .map_err(|error| StartError::coded(error, super::code::STARTUP_FAILED))?;
+                return Ok(false);
+            }
         }
         let candidates = scan_running_cores();
         // 排除表（受管主核 + 两种在飞瞬态核）**必须读在扫描之后**，顺序契约见 `sweep_exclusions`。
         let exclude = self.sweep_exclusions();
         self.sweep_scanned_cores(candidates, &exclude, &NativeStaleCoreIo)
             .await
+            .map(|()| false)
     }
 
     /// [`cleanup_stale_cores`](Self::cleanup_stale_cores) 扫描之后的全部动作：按形状与属主选出清扫
@@ -1517,6 +1528,21 @@ impl ProxyRuntime {
     }
 
     #[cfg(target_os = "ios")]
+    fn require_ios_successor_custody(&self) -> Result<(), StartError> {
+        let slot = self
+            .ios_ready_session
+            .read()
+            .map_err(|_| StartError::coded("iOS main custody poisoned", code::STARTUP_FAILED))?;
+        if slot.as_ref().is_some_and(|owner| !owner.allows_successor()) {
+            return Err(StartError::coded(
+                "nativeRetirementUnknown",
+                code::IOS_RETIREMENT_UNKNOWN,
+            ));
+        }
+        Ok(())
+    }
+
+    #[cfg(target_os = "ios")]
     fn clear_exited_ios_owner(
         &self,
         session: &tauri_plugin_polaris_ios::TunnelStatus,
@@ -1597,6 +1623,13 @@ impl ProxyRuntime {
                         "系统仍有 Polaris iOS VPN 会话；请先在系统设置中停止现有 VPN，再返回连接。",
                         super::code::IOS_SESSION_ACTIVE,
                     );
+                } else if session.permits_start_after_provider_exit() {
+                    if let Err(error) = self.require_ios_successor_custody() {
+                        self.set_nonfatal_error(
+                            &error.message,
+                            error.code.unwrap_or(code::STARTUP_FAILED),
+                        );
+                    }
                 } else if let Err(error) = session.require_idle() {
                     self.set_nonfatal_error(
                         &error,

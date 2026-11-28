@@ -1062,14 +1062,18 @@ impl ProxyRuntime {
         let passive_android =
             cfg!(target_os = "android") && completion.is_some_and(|claim| claim.startup);
         let t_stale_sweep = std::time::Instant::now();
+        let mut skip_deferred_cleanup = false;
         if !passive_android && !self.stale_sweep_disabled.load(Ordering::SeqCst) {
-            if let Err(error) = self.cleanup_stale_cores().await {
-                log::info!(
-                    "代理启动请求耗时：孤儿核清扫失败于{}ms，端到端={}ms",
-                    t_stale_sweep.elapsed().as_millis(),
-                    t_start_request.elapsed().as_millis()
-                );
-                return StartLeg::Finished(Err(error), None);
+            match self.cleanup_stale_cores().await {
+                Ok(skip) => skip_deferred_cleanup = skip,
+                Err(error) => {
+                    log::info!(
+                        "代理启动请求耗时：孤儿核清扫失败于{}ms，端到端={}ms",
+                        t_stale_sweep.elapsed().as_millis(),
+                        t_start_request.elapsed().as_millis()
+                    );
+                    return StartLeg::Finished(Err(error), None);
+                }
             }
         }
         let stale_sweep_ms = t_stale_sweep.elapsed().as_millis();
@@ -1136,7 +1140,11 @@ impl ProxyRuntime {
         coex_attempt.generation.set(my_gen);
         // Android keeps the cleanup journal for a confirmed Stop or Apply.
         // A passive start can race a system VPN still using the old sources.
-        if !cfg!(target_os = "android") && !attribution.restore_applied && !self.core_running() {
+        if !skip_deferred_cleanup
+            && !cfg!(target_os = "android")
+            && !attribution.restore_applied
+            && !self.core_running()
+        {
             self.process_deferred_config_deletions_under_gate(&_tailscale_gate);
         }
         self.gate.begin();

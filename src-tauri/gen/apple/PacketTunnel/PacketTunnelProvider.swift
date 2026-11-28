@@ -17,6 +17,8 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
     private var runtimeRestartOwner: TunnelRuntimeRestartOwner?
     private var managedBootstrap: (identity: TunnelIdentity, token: UInt64, ownerNonce: String, completion: TunnelCompletion<Error?>)?
     private var reportURL: URL?
+    private static let witnessLock = NSLock()
+    private static var processWitness: (descriptor: Int32, identity: TunnelProviderWitness)?
     private let reportLock = NSLock()
     private let logger = Logger(subsystem: "com.polaris.app", category: "PacketTunnel")
 
@@ -31,24 +33,7 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
                   bootstrap ? supplied == nil : (supplied.map { digest($0) == identity.configDigest } ?? false)
             else { throw tunnelError("The tunnel start options do not identify a profile and configuration") }
             let directory = try sharedDirectory()
-            let intentURL = directory.appendingPathComponent("vpn-preference-intent.json")
-            let intent = try JSONDecoder().decode(TunnelStartIntentRecord.self, from: Data(contentsOf: intentURL))
-            guard intent.authorizes(profile: profile, run: identity) else {
-                throw tunnelError("The tunnel start request is no longer the submitted run for this profile")
-            }
-            let reportURL = directory.appendingPathComponent("tunnel-lifecycle.json")
-            do {
-                let saved = try Data(contentsOf: reportURL)
-                guard let previous = try JSONSerialization.jsonObject(with: saved) as? [String: Any] else {
-                    throw tunnelError("The previous tunnel lifecycle report is unreadable")
-                }
-                if (previous["identity"] as? [String: Any])?["requestID"] as? String == identity.requestID {
-                    throw tunnelError("This tunnel start request has already been received")
-                }
-            } catch let error as CocoaError where error.code == .fileReadNoSuchFile {}
-            reportLock.lock(); self.reportURL = reportURL; reportLock.unlock()
-            let token = try lifecycle.start(identity)
-            publishReport()
+            let token = try admitStart(identity, profile: profile, directory: directory)
             deadlines.asyncAfter(deadline: .now() + 35) {
                 if completion.finish(tunnelError("Tunnel start timed out; runtime and cleanup remain uncertain"), before: {
                     self.lifecycle.timeout(token, "Tunnel start timed out; runtime and cleanup remain uncertain")
@@ -444,13 +429,93 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         return directory.resolvingSymlinksInPath()
     }
+    /// Serialize the inbox read and first report across providers. This lock
+    /// covers only local admission, never NE callbacks or Go work.
+    private func admitStart(_ run: TunnelIdentity, profile: TunnelIdentity, directory: URL) throws -> UInt64 {
+        let descriptor = open(directory.path, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)
+        defer { if descriptor >= 0 { Darwin.close(descriptor) } }
+        let locked = descriptor >= 0 && flock(descriptor, LOCK_EX | LOCK_NB) == 0
+        guard locked || errno != EWOULDBLOCK else { throw tunnelError("Another provider is admitting a start") }
+        let intentURL = directory.appendingPathComponent("vpn-preference-intent.json")
+        let intent = try JSONDecoder().decode(TunnelStartIntentRecord.self, from: Data(contentsOf: intentURL))
+        guard intent.authorizes(profile: profile, run: run),
+              locked || intent.predecessorReportDigest == nil else {
+            throw tunnelError("The tunnel start request is no longer the submitted run for this profile")
+        }
+        let url = directory.appendingPathComponent("tunnel-lifecycle.json")
+        reportLock.lock(); defer { reportLock.unlock() }
+        let witnessPath = directory.appendingPathComponent(TunnelProviderWitness.leafName).path
+        var predecessor: TunnelProviderWitness?
+        do {
+            let bytes = try Data(contentsOf: url)
+            guard let previous = try JSONSerialization.jsonObject(with: bytes) as? [String: Any] else {
+                throw tunnelError("The previous tunnel lifecycle report is unreadable")
+            }
+            if (previous["identity"] as? [String: Any])?["requestID"] as? String == run.requestID {
+                throw tunnelError("This tunnel start request has already been received")
+            }
+            if let expected = intent.predecessorReportDigest {
+                guard digest(bytes) == expected, let recorded = previous["providerWitness"] as? [String: Any],
+                      let witness = try? JSONDecoder().decode(
+                        TunnelProviderWitness.self, from: JSONSerialization.data(withJSONObject: recorded)) else {
+                    throw tunnelError("The predecessor report changed before recovery")
+                }
+                predecessor = witness
+            }
+        } catch let error as CocoaError where error.code == .fileReadNoSuchFile && intent.predecessorReportDigest == nil {}
+
+        let publish: ((TunnelReport) throws -> Void)? = predecessor == nil ? nil : { report in
+            do { try report.write(to: url) }
+            catch { self.reportURL = nil; throw error }
+        }
+        let token = try lifecycle.start(run, witness: locked ? Self.startWitness(at: witnessPath, predecessor: predecessor) : nil,
+                                        publish: publish)
+        if publish == nil {
+            // Ordinary Start may publish from a later callback.
+            do { try lifecycle.report().write(to: url) }
+            catch { logger.error("Tunnel lifecycle report could not be saved: \(error.localizedDescription, privacy: .public)") }
+        }
+        self.reportURL = url
+        return token
+    }
+
+    private static func startWitness(at path: String, predecessor: TunnelProviderWitness?) throws -> TunnelProviderWitness? {
+        guard let predecessor else { return currentWitness(at: path) }
+        guard predecessor.hasNoReaders(at: path), let witness = currentWitness(at: path, matching: predecessor) else {
+            throw tunnelError("The predecessor process exit could not be confirmed at Start")
+        }
+        return witness
+    }
+
+    /// A process that starts a tunnel retains its reader until it exits.
+    /// An older healthy stopped process can only make recovery wait.
+    private static func currentWitness(at path: String, matching expected: TunnelProviderWitness? = nil) -> TunnelProviderWitness? {
+        witnessLock.lock(); defer { witnessLock.unlock() }
+        var info = stat()
+        if let current = processWitness {
+            guard (expected == nil || expected == current.identity),
+                  fstat(current.descriptor, &info) == 0, TunnelProviderWitness.from(info) == current.identity,
+                  TunnelProviderWitness.at(path) == current.identity else { return nil }
+            return current.identity
+        }
+        if expected == nil, mkfifo(path, 0o600) != 0, errno != EEXIST { return nil }
+        guard let witness = TunnelProviderWitness.at(path), expected == nil || expected == witness else { return nil }
+        let descriptor = open(path, O_RDONLY | O_NONBLOCK | O_NOFOLLOW | O_CLOEXEC)
+        guard descriptor >= 0 else { return nil }
+        guard fstat(descriptor, &info) == 0, TunnelProviderWitness.from(info) == witness,
+              TunnelProviderWitness.at(path) == witness else {
+            Darwin.close(descriptor)
+            return nil
+        }
+        processWitness = (descriptor, witness)
+        return witness
+    }
+
     private func publishReport() {
         reportLock.lock(); defer { reportLock.unlock() }
         guard let reportURL else { return }
-        do {
-            try JSONEncoder().encode(lifecycle.report()).write(to: reportURL,
-                options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
-        } catch { logger.error("Tunnel lifecycle report could not be saved: \(error.localizedDescription, privacy: .public)") }
+        do { try lifecycle.report().write(to: reportURL) }
+        catch { logger.error("Tunnel lifecycle report could not be saved: \(error.localizedDescription, privacy: .public)") }
     }
 }
 
@@ -462,7 +527,10 @@ private func identity(from values: [String: Any]?) -> TunnelIdentity? {
     return TunnelIdentity(sessionID: sessionID, requestID: requestID, configDigest: configDigest)
 }
 private func digest(_ config: String) -> String {
-    SHA256.hash(data: Data(config.utf8)).map { String(format: "%02x", $0) }.joined()
+    digest(Data(config.utf8))
+}
+private func digest(_ data: Data) -> String {
+    SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
 }
 func tunnelError(_ message: String) -> NSError {
     NSError(domain: "PolarisPacketTunnel", code: 1, userInfo: [NSLocalizedDescriptionKey: message])
