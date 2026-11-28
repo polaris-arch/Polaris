@@ -487,13 +487,18 @@ pub enum ManagerError {
 pub enum InstallMode {
     #[default]
     Ordinary,
+    CoreOnly,
     StopAndUpgrade,
 }
 
 impl InstallMode {
     #[must_use]
     pub const fn supported_on(self, platform: Platform) -> bool {
-        matches!(self, Self::Ordinary) || matches!(platform, Platform::Mac | Platform::Linux)
+        match self {
+            Self::Ordinary => true,
+            Self::CoreOnly => matches!(platform, Platform::Mac | Platform::Win | Platform::Linux),
+            Self::StopAndUpgrade => matches!(platform, Platform::Mac | Platform::Linux),
+        }
     }
 }
 
@@ -592,7 +597,11 @@ impl HelperManager {
             return Err(ManagerError::HelperBinaryMissing(params.src_binary.clone()));
         }
         // ② token：复用或生成并写 app 侧（linux 无 token 语义，写了也无害；脚本不会用）。
-        let token = self.prepare_token().map_err(ManagerError::TokenWrite)?;
+        let token = if mode == InstallMode::CoreOnly {
+            String::new()
+        } else {
+            self.prepare_token().map_err(ManagerError::TokenWrite)?
+        };
         if self.platform == Platform::Win {
             #[cfg(windows)]
             {
@@ -622,7 +631,12 @@ impl HelperManager {
                             .ok_or(ManagerError::InvalidInstallation("stage missing"))?,
                     )?,
                     original_sid,
-                    config: text(&params.conf_dir)?,
+                    core_only: mode == InstallMode::CoreOnly,
+                    config: if mode == InstallMode::CoreOnly {
+                        String::new()
+                    } else {
+                        text(&params.conf_dir)?
+                    },
                     core_id: params.core_id.as_str().into(),
                     manifest_sha256: params.manifest_sha256.clone(),
                     helper_sha256: params.helper_sha256.clone(),
@@ -811,6 +825,9 @@ impl HelperManager {
         validate_install_params(self.platform, params)?;
         match self.platform {
             Platform::Mac => Ok(match mode {
+                InstallMode::CoreOnly => {
+                    install_unix::build_core_install_script(&self.paths, params, true)
+                }
                 InstallMode::Ordinary => build_mac_install_script(&self.paths, params, token),
                 InstallMode::StopAndUpgrade => {
                     build_mac_migration_script(&self.paths, params, token)
@@ -821,6 +838,9 @@ impl HelperManager {
             // 的 shell，写出来的 .sh 没有任何东西能跑它。
             Platform::Linux | Platform::Other | Platform::Android | Platform::Ios => {
                 Ok(match mode {
+                    InstallMode::CoreOnly => {
+                        install_unix::build_core_install_script(&self.paths, params, false)
+                    }
                     InstallMode::Ordinary => build_linux_install_script(&self.paths, params, token),
                     InstallMode::StopAndUpgrade => {
                         install_unix::build_linux_legacy_install_script(&self.paths, params, token)

@@ -7,7 +7,7 @@ it('omitted mode preserves the existing ordinary IPC frame', async () => {
   await helperApi.install();
   expect(invoke.mock.calls).toEqual([['helper_install']]);
 });
-it.each(['ordinary', 'stopAndUpgrade'] as const)('passes only the explicit typed %s mode', async mode => {
+it.each(['ordinary', 'coreOnly', 'upgrade', 'stopAndUpgrade'] as const)('passes only the explicit typed %s mode', async mode => {
   await helperApi.install(mode);
   expect(invoke.mock.calls).toEqual([['helper_install', { mode }]]);
 });

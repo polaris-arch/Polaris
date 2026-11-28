@@ -8,8 +8,8 @@
       "core-supervisor",
       "log-budget"
     ],
-    "digest": "2c31d1b95ba56b44b180eb121430267c288f8f68deec4b9dbea37f6cb05f58b3",
-    "reason": "c5592bb4 基线；9cc49283→c5592bb4 已核实无 helper 行为改动。随后 fix(helper): attest Linux helper births 只改 helper-client 的 App 侧连接器（RootConnector）及 Linux nix 的 socket feature，helper 不调用 RootConnector，不可达；helper-proto 仅新增 dev 依赖。本次只收紧候选安装工具在显式维护中停用兼容服务的条件，以及 App 生成的安装事务；已安装 Helper 的协议、请求处理和运行能力未变。"
+    "digest": "4b8feaba2e7c3a9f8120d57350f4a1bb87c278f93b87c24c2d2c5faee40919cd",
+    "reason": "c5592bb4 基线；9cc49283→c5592bb4 已核实无 helper 行为改动。随后 fix(helper): attest Linux helper births 只改 helper-client 的 App 侧连接器（RootConnector）及 Linux nix 的 socket feature，helper 不调用 RootConnector，不可达；helper-proto 仅新增 dev 依赖。本次只收紧候选安装工具在显式维护中停用兼容服务的条件，以及 App 生成的安装事务；已安装 Helper 的协议、请求处理和运行能力未变。随后 CoreOnly 仅由 App 的安装事务调用已有管理员 core-install 和保留策略，跳过服务停启及注册；已运行服务的 IPC、协议和能力未改。"
   },
   "macos": {
     "generation": 7,
@@ -22,8 +22,8 @@
       "system-integration",
       "config-engine"
     ],
-    "digest": "347edefe3117e5e652a6b8064ac728b148df09465541d077596c0ce645b49d15",
-    "reason": "c5592bb4 基线；9cc49283→c5592bb4 已核实无 helper 行为改动。随后 fix(helper): attest Linux helper births 只改 helper-client 的 App 侧连接器（RootConnector）（Mac root connector 改名、同一 peer 校验），helper 不调用，不可达；helper-proto 仅新增 dev 依赖。随后 fix(config-engine): silence logs from Android mesh shadow projections，helper 不可达：仅 Android 影子投影的日志静默。随后 fix(config-engine): keep compiled DNS while blocked，helper 不可达：阻断 DNS 投影。随后 fix(config-engine): keep compiled DNS on the direct exit，helper 不可达：直连 DNS 投影。随后 fix(switch): verify the direct selector before leaving mesh mode，仅 Android 双态路由判定和 App 热切换，helper 不可达。随后 b16158ce 只收紧 App 热切规划的 Tailscale 编译模式候选判定，helper 不调用 plan_hot_switch。本次停机判定只改 App 生成的安装事务；服务不可达。Linux 管理工具改动不编译。"
+    "digest": "ed0fdda117aa98c41a6310cfba20fb1480f92ef752c2aa9f94eb9d8e16e517e3",
+    "reason": "c5592bb4 基线；9cc49283→c5592bb4 已核实无 helper 行为改动。随后 fix(helper): attest Linux helper births 只改 helper-client 的 App 侧连接器（RootConnector）（Mac root connector 改名、同一 peer 校验），helper 不调用，不可达；helper-proto 仅新增 dev 依赖。随后 fix(config-engine): silence logs from Android mesh shadow projections，helper 不可达：仅 Android 影子投影的日志静默。随后 fix(config-engine): keep compiled DNS while blocked，helper 不可达：阻断 DNS 投影。随后 fix(config-engine): keep compiled DNS on the direct exit，helper 不可达：直连 DNS 投影。随后 fix(switch): verify the direct selector before leaving mesh mode，仅 Android 双态路由判定和 App 热切换，helper 不可达。随后 b16158ce 只收紧 App 热切规划的 Tailscale 编译模式候选判定，helper 不调用 plan_hot_switch。本次停机判定只改 App 生成的安装事务；服务不可达。Linux 管理工具改动不编译。随后 CoreOnly 仅由 App 的安装事务调用已有管理员 core-install 和保留策略，不改 launchd 注册；已运行服务的 IPC、协议和能力未改。"
   },
   "windows": {
     "generation": 8,
@@ -37,7 +37,7 @@
       "config-engine",
       "windows-cleaner"
     ],
-    "digest": "cb6f68faaa62e3cdeb4ef6fd6b43a937b0c44ecf9ab6d0001b2b44afe1f045d8",
-    "reason": "c5592bb4 基线；9cc49283→c5592bb4 已核实无 helper 行为改动。随后 fix(helper): attest Linux helper births 只改 helper-client 的 App 侧连接器（RootConnector）（Windows 不编译该连接器），不可达；helper-proto 仅新增 dev 依赖。随后 fix(config-engine): silence logs from Android mesh shadow projections，helper 不可达：仅 Android 影子投影的日志静默。随后 fix(config-engine): keep compiled DNS while blocked，helper 不可达：阻断 DNS 投影。随后 fix(config-engine): keep compiled DNS on the direct exit，helper 不可达：直连 DNS 投影。随后 fix(switch): verify the direct selector before leaving mesh mode，仅 Android 双态路由判定和 App 热切换，helper 不可达。随后 b16158ce 只收紧 App 热切规划的 Tailscale 编译模式候选判定，helper 不调用 plan_hot_switch。本次只改 Unix 安装事务和 Linux 管理工具，Windows 服务不可达。"
+    "digest": "5e14ae187dedc5a039e72ba2220574807f8fb49aa27b2f326b3b86ebc7ec2b05",
+    "reason": "c5592bb4 基线；9cc49283→c5592bb4 已核实无 helper 行为改动。随后 fix(helper): attest Linux helper births 只改 helper-client 的 App 侧连接器（RootConnector）（Windows 不编译该连接器），不可达；helper-proto 仅新增 dev 依赖。随后 fix(config-engine): silence logs from Android mesh shadow projections，helper 不可达：仅 Android 影子投影的日志静默。随后 fix(config-engine): keep compiled DNS while blocked，helper 不可达：阻断 DNS 投影。随后 fix(config-engine): keep compiled DNS on the direct exit，helper 不可达：直连 DNS 投影。随后 fix(switch): verify the direct selector before leaving mesh mode，仅 Android 双态路由判定和 App 热切换，helper 不可达。随后 b16158ce 只收紧 App 热切规划的 Tailscale 编译模式候选判定，helper 不调用 plan_hot_switch。本次只改 Unix 安装事务和 Linux 管理工具，Windows 服务不可达。随后 CoreOnly 只改 App 与配套安装器的请求和事务，沿用已有管理员 core-install，跳过 SCM 和用户注册；已运行服务的 IPC、协议和能力未改。"
   }
 }

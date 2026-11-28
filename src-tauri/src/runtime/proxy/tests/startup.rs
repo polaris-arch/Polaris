@@ -1487,6 +1487,16 @@ fn helper_upgrade_leg_is_wired_into_the_start_gate() {
         !leg.contains("set_error("),
         "本腿不是失败路径，落错误码会让前端把它渲染成起核失败：\n{leg}"
     );
+
+    let emitter = crate::test_support::crate_code("runtime/proxy.rs");
+    let gate = method_body(
+        &emitter,
+        "    fn prompt_helper_gate(&self, status: &HelperStatusSnapshot) -> HelperGateDecision {",
+    );
+    let (before_dialog, after_dialog) = gate.split_once(".blocking_show()").unwrap();
+    assert!(before_dialog.contains("HelperInstallMode::for_install_status(status)"));
+    assert!(before_dialog.contains("if install_mode == HelperInstallMode::CoreOnly"));
+    assert!(after_dialog.contains("rt.helper().install_with_mode(install_mode)"));
 }
 
 /// Linux helper 起核路径：无 daemon → 起核失败；通信错误统一保留

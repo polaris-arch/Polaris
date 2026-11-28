@@ -352,8 +352,17 @@ fn explicit_helper_install_validates_platform_before_stopping_and_preserves_ordi
     let source = crate_code("commands/helper.rs");
     let body =
         crate::commands::guard_scan::top_level_fn_body(&source, "pub async fn helper_install(");
-    assert!(body.contains("mode.unwrap_or_default()"));
-    assert!(body.contains("mode == HelperInstallMode::Ordinary"));
+    assert!(body.contains("helper.legacy_install_mode()"));
+    let core_only = body.find("if mode == HelperInstallMode::CoreOnly").unwrap();
+    let migration = body
+        .find("if mode == HelperInstallMode::StopAndUpgrade && helper.linux_legacy_maintenance_needed()")
+        .unwrap();
+    assert!(body[core_only..migration].contains("return Ok(match outcome"));
+    assert!(body.contains("HelperInstallMode::Ordinary | HelperInstallMode::Upgrade"));
+    assert!(
+        body.find("probe.completed_upgrade()").unwrap()
+            < body.find("helper_install_blocked_by_proxy(").unwrap()
+    );
     assert!(body.contains("helper_install_blocked_by_proxy("));
     assert!(
         body.find("mode.supported_on(helper.platform())").unwrap()
@@ -372,9 +381,7 @@ fn explicit_helper_install_validates_platform_before_stopping_and_preserves_ordi
         ),
         "Linux initial synchronization belongs only to an explicit legacy maintenance request"
     );
-    let compatibility = body
-        .find("status.version.is_some() && !status.upgradeable")
-        .unwrap();
+    let compatibility = body.find("probe.completed_upgrade()").unwrap();
     assert!(compatibility < body.find("with_linux_legacy_mutation_guard(").unwrap());
     assert!(
         compatibility

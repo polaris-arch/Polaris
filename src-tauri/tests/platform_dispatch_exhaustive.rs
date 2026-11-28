@@ -281,12 +281,6 @@ const COMPARISON_REGISTRY: &[Comparison] = &[
     ("src-tauri/src/runtime/helper.rs", "if platform != Platform::Linux", 1,
      "Only Linux installer stderr has the fixed diagnostic marker. Mac/Windows/Android/iOS/unknown return no Linux diagnostic; no authorization or cleanup success is inferred."),
     (
-        "crates/helper-client/src/manager.rs",
-        "matches!(self, Self::Ordinary) || matches!(platform, Platform::Mac | Platform::Linux)",
-        1,
-        "Explicit stop-and-upgrade has separate Mac and finite Linux implementations. Windows/Android/iOS/Other cannot obtain this mode; ordinary admission remains unchanged.",
-    ),
-    (
         "crates/helper/src/mac_migration_guard.rs",
         "let paths = InstallPaths::for_platform(Platform::Mac)",
         3,
@@ -309,12 +303,6 @@ const COMPARISON_REGISTRY: &[Comparison] = &[
         "let utility = if self.platform == Platform::Win",
         1,
         "Windows retains its bundled native cleaner and does not prepare a Unix maintenance utility. Android/iOS/Other are rejected before this desktop uninstall path.",
-    ),
-    (
-        "src-tauri/src/runtime/helper.rs",
-        "matches!(self, Self::Ordinary) || matches!(platform, Platform::Mac | Platform::Linux)",
-        1,
-        "Explicit stop-and-upgrade has separate Mac and finite Linux implementations. Windows/Android/iOS/Other cannot obtain this mode; ordinary admission remains unchanged.",
     ),
     (
         "src-tauri/src/runtime/helper.rs",

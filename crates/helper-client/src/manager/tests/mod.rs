@@ -748,6 +748,30 @@ fn unix_scripts() -> [String; 2] {
 
 #[test]
 fn installation_seals_bytes_before_executing_the_administrator_utility() {
+    let params = install_params(PathBuf::from("/x"), PathBuf::from("/app/helper"));
+    for (paths, mac) in [(InstallPaths::mac(), true), (InstallPaths::linux(), false)] {
+        let script = install_unix::build_core_install_script(&paths, &params, mac);
+        #[cfg(unix)]
+        assert_shell_syntax("/bin/sh", &script);
+        let utility_pin = script.find("/dev/fd/8 | /usr/bin/awk").unwrap();
+        let lease = script.find("lease-acquire --lock").unwrap();
+        let manifest_pin = script.find("CORE_BUNDLE_MISMATCH").unwrap();
+        let install = script.find("core-install --root").unwrap();
+        assert!(utility_pin < lease && lease < manifest_pin && manifest_pin < install);
+        assert!(script.contains(" --preserve-existing)"));
+        assert!(script.contains("OK core-installed "));
+        for operation in [
+            "helper-installed.json",
+            "register-user",
+            "authorized-uids",
+            "prepare-upgrade",
+            "cancel-upgrade",
+            "launchctl",
+            "systemctl",
+        ] {
+            assert!(!script.contains(operation), "{operation}");
+        }
+    }
     for script in unix_scripts() {
         let helper_hash = script.find("[ \"$(hash_file \"$TXDIR/helper\")\"").unwrap();
         let manifest_hash = script

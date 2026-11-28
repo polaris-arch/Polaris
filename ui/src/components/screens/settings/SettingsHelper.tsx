@@ -170,7 +170,9 @@ export default function SettingsHelper() {
       failure = r.success ? null : r.errorCode ?? 'failed';
       if (r.success) cleanupPending.current = false;
       publishStatus(r.status);
-      if (r.success && r.status.installed && !r.status.upgradeable) {
+      if (r.success && mode === 'coreOnly') {
+        toast.success(t('helper.coreState.present'));
+      } else if (r.success && r.status.installed && !r.status.upgradeable) {
         toast.success(t('helper.statusInstalled'), { key: HELPER_UPGRADE_TOAST_KEY });
       }
       // W10：Rust 侧把所有失败（用户取消/脚本失败/二进制缺失）都装进 success:false 的 ok 应答——
@@ -484,11 +486,11 @@ export default function SettingsHelper() {
               </div>
               <div className="card-sub">{t(state === 'needs-core' ? 'helper.coreInstallDesc' : 'helper.upgradeDescCard')}</div>
               <div style={{ display: 'flex', gap: 9, marginTop: 14 }}>
-                <Button variant="flow" size="sm" onClick={migrationAvailable ? stopAndUpgrade : install} disabled={busy}>
+                <Button variant="flow" size="sm" onClick={state === 'needs-core' ? () => runInstall('coreOnly') : migrationAvailable ? stopAndUpgrade : () => runInstall('upgrade')} disabled={busy}>
                   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8}>
                     <path d="M12 6v12M8 14l4 4 4-4" />
                   </svg>
-                  <span>{migrationAvailable ? t('helper.stopAndUpgradeAction') : state === 'needs-core' ? t('helper.installSelectedCoreAction') : t('helper.upgradeHelperAction')}</span>
+                  <span>{state === 'needs-core' ? t('helper.installSelectedCoreAction') : migrationAvailable ? t('helper.stopAndUpgradeAction') : t('helper.upgradeHelperAction')}</span>
                 </Button>
               </div>
             </div>

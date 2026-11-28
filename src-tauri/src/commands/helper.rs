@@ -67,8 +67,23 @@ pub async fn helper_install(
     state: State<'_, AppRuntime>,
     mode: Option<HelperInstallMode>,
 ) -> Result<ApiResponse<HelperActionResult>, ()> {
-    let mode = mode.unwrap_or_default();
     let helper = state.helper.clone();
+    let mode = match mode {
+        Some(mode) => mode,
+        None => {
+            // Older callers use the default action for both maintenance and
+            // missing Core. Bind their intent before entering the stop guard.
+            let helper = helper.clone();
+            match tokio::task::spawn_blocking(move || helper.legacy_install_mode()).await {
+                Ok(mode) => mode,
+                Err(error) => {
+                    return Ok(ApiResponse::err(format!(
+                        "助手安装状态检查异常终止: {error}"
+                    )))
+                }
+            }
+        }
+    };
     // Reject forged explicit-mode requests before the guard can stop any local proxy.
     if !mode.supported_on(helper.platform()) {
         return Ok(ApiResponse::ok(HelperActionResult {
@@ -76,22 +91,38 @@ pub async fn helper_install(
             uninstall_effect: None,
             execution_diagnostic: None,
             error_code: Some(HelperActionErrorCode::Unsupported),
-            diagnostic: Some("explicit helper stop-and-upgrade requires macOS or Linux".to_owned()),
+            diagnostic: Some("helper installation mode is unavailable on this platform".to_owned()),
             status: helper.status(),
         }));
     }
-    // The renderer's earlier deferral is not permission to stop a now-compatible Helper.
-    if mode == HelperInstallMode::StopAndUpgrade {
-        let status = helper.status();
-        if status.installed && status.version.is_some() && !status.upgradeable {
-            return Ok(ApiResponse::ok(HelperActionResult {
-                success: status.ready,
-                uninstall_effect: None,
-                execution_diagnostic: None,
-                error_code: (!status.ready).then_some(HelperActionErrorCode::NotReady),
-                diagnostic: None,
-                status,
-            }));
+    if mode == HelperInstallMode::CoreOnly {
+        // Core-only publication has no service mutation or proxy stop leg.
+        let outcome = tokio::task::spawn_blocking(move || helper.install_with_mode(mode)).await;
+        return Ok(match outcome {
+            Ok(result) => ApiResponse::ok(result),
+            Err(error) => ApiResponse::err(format!("配套内核安装任务异常终止: {error}")),
+        });
+    }
+    // An earlier upgrade prompt cannot authorize stopping a service that is now compatible.
+    if matches!(
+        mode,
+        HelperInstallMode::Upgrade | HelperInstallMode::StopAndUpgrade
+    ) {
+        let probe = helper.clone();
+        match tokio::task::spawn_blocking(move || probe.completed_upgrade()).await {
+            Ok(Some(mut result)) => {
+                if mode == HelperInstallMode::StopAndUpgrade && !result.status.ready {
+                    result.success = false;
+                    result.error_code = Some(HelperActionErrorCode::NotReady);
+                }
+                return Ok(ApiResponse::ok(result));
+            }
+            Ok(None) => {}
+            Err(error) => {
+                return Ok(ApiResponse::err(format!(
+                    "助手升级状态检查异常终止: {error}"
+                )))
+            }
         }
     }
     if mode == HelperInstallMode::StopAndUpgrade && helper.linux_legacy_maintenance_needed() {
@@ -106,8 +137,10 @@ pub async fn helper_install(
         return Ok(ApiResponse::ok(linux_legacy_reply(&state, outcome)));
     }
     let proxy_status = state.proxy().status();
-    if mode == HelperInstallMode::Ordinary
-        && helper_install_blocked_by_proxy(proxy_status.running, proxy_status.started_via_helper)
+    if matches!(
+        mode,
+        HelperInstallMode::Ordinary | HelperInstallMode::Upgrade
+    ) && helper_install_blocked_by_proxy(proxy_status.running, proxy_status.started_via_helper)
     {
         return Ok(ApiResponse::ok(HelperActionResult {
             success: false,

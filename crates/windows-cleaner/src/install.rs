@@ -43,6 +43,8 @@ impl Anchor {
 pub struct Request {
     pub stage: String,
     pub original_sid: String,
+    #[serde(default)]
+    pub core_only: bool,
     pub config: String,
     pub core_id: String,
     pub manifest_sha256: String,
@@ -76,11 +78,16 @@ pub(crate) fn local_path(v: &str) -> bool {
 impl Request {
     pub fn validate(&self) -> io::Result<()> {
         use polaris_helper_proto::{core_manifest::CoreId, core_protocol::CallerIdentity};
+        let valid_registration_input = if self.core_only {
+            self.config.is_empty() && self.token.is_empty()
+        } else {
+            local_path(&self.config)
+                && (32..=128).contains(&self.token.len())
+                && self.token.bytes().all(|b| b.is_ascii_hexdigit())
+        };
         if !local_path(&self.stage)
-            || !local_path(&self.config)
+            || !valid_registration_input
             || CallerIdentity::windows(&self.original_sid).is_none()
-            || !(32..=128).contains(&self.token.len())
-            || !self.token.bytes().all(|b| b.is_ascii_hexdigit())
             || [
                 &self.core_id,
                 &self.manifest_sha256,
@@ -186,6 +193,9 @@ pub struct Transaction {
     pub keep_recovery: bool,
 }
 pub trait Ops {
+    fn core_only(&self) -> bool {
+        false
+    }
     fn uncertain(&self) -> bool {
         false
     }
@@ -255,10 +265,16 @@ pub fn run(ops: &mut impl Ops) -> i32 {
     let mut stage = 81;
     let mut old = None;
     let attempt = (|| -> io::Result<()> {
-        old = ops.inspect()?; // Before managed mutation, including directories.
+        let core_only = ops.core_only();
+        if !core_only {
+            old = ops.inspect()?; // Before service-managed mutation, including directories.
+        }
         ops.prepare()?;
         stage = 82;
         ops.install_core()?;
+        if core_only {
+            return Ok(());
+        }
         stage = 84;
         let retain = ops.selection()? == Selection::Retain;
         if retain {

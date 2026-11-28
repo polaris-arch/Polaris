@@ -57,6 +57,7 @@ struct Fake {
     unknown_utility: bool,
     retained: bool,
     same_user_registration: bool,
+    core_only: bool,
     ready: bool,
     busy: bool,
 }
@@ -98,6 +99,7 @@ impl Fake {
             unknown_utility: false,
             retained: false,
             same_user_registration: false,
+            core_only: false,
             ready: false,
             busy: false,
         }
@@ -137,6 +139,9 @@ impl Fake {
     }
 }
 impl Ops for Fake {
+    fn core_only(&self) -> bool {
+        self.core_only
+    }
     fn uncertain(&self) -> bool {
         self.unknown_utility
     }
@@ -611,6 +616,7 @@ fn production_order_marks_mutation_and_partial_registration_before_failure() {
 
 fn request() -> Request {
     Request {
+        core_only: false,
         stage: r"C:\private\stage".into(),
         original_sid: "S-1-5-21-1-2-3-1000".into(),
         config: r"C:\private\config".into(),
@@ -632,6 +638,14 @@ fn caller_hashes_cannot_redefine_the_bin_only_authority() {
         helper_sha256: r.helper_sha256.clone(),
     };
     anchor.admits(&r).unwrap();
+    let mut only_core = r.clone();
+    only_core.core_only = true;
+    assert!(only_core.validate().is_err());
+    only_core.config.clear();
+    only_core.token.clear();
+    let only_core = Request::parse(&serde_json::to_vec(&only_core).unwrap()).unwrap();
+    assert!(only_core.core_only);
+    anchor.admits(&only_core).unwrap();
     let mut changed = r.clone();
     changed.helper_sha256 = "f".repeat(64);
     assert!(anchor.admits(&changed).is_err());
@@ -718,6 +732,19 @@ fn unknown_utility_never_runs_competing_rollback_or_discards_transaction() {
 
 #[test]
 fn core_only_retention_requires_same_registration_and_live_selected_id_ready() {
+    // Explicit Core-only succeeds without any Helper receipt, registration,
+    // readiness or even a supported SCM policy. The ordinary path below
+    // still requires separate proof before taking its retain shortcut.
+    for failure in [None, Some("core")] {
+        let mut f = Fake::new(true);
+        f.core_only = true;
+        f.unknown = true;
+        f.fail_at = failure;
+        assert_eq!(run(&mut f), if failure.is_none() { 0 } else { 82 });
+        assert_eq!(f.trace, ["prepare", "core", "finish"]);
+        assert_eq!(f.state, State::Running);
+        assert!(!f.keep && !f.tx_present());
+    }
     let mut f = Fake::new(true);
     f.retained = true;
     f.same_user_registration = true;

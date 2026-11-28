@@ -1017,7 +1017,7 @@ struct Snapshot {
 struct Installer {
     request: Request,
     source: Source,
-    manager: ScHandle,
+    manager: Option<ScHandle>,
     service: Option<ScHandle>,
     old: Option<State>,
     admitted_policy: Option<Policy>,
@@ -1031,21 +1031,26 @@ impl Installer {
     // SAFETY: fixed local SCM, minimum connect/create rights; ScHandle owns
     // successful output exactly once, with no caller-selected service object.
     fn open(request: Request, source: Source) -> io::Result<Self> {
-        let raw = unsafe {
-            OpenSCManagerW(
-                null(),
-                null(),
-                SC_MANAGER_CONNECT | SC_MANAGER_CREATE_SERVICE,
-            )
+        let manager = if request.core_only {
+            None
+        } else {
+            let raw = unsafe {
+                OpenSCManagerW(
+                    null(),
+                    null(),
+                    SC_MANAGER_CONNECT | SC_MANAGER_CREATE_SERVICE,
+                )
+            };
+            if raw.is_null() {
+                return Err(io::Error::last_os_error());
+            }
+            Some(ScHandle(raw))
         };
-        if raw.is_null() {
-            return Err(io::Error::last_os_error());
-        }
         let files = FileTransaction::production(&request.original_sid);
         Ok(Self {
             request,
             source,
-            manager: ScHandle(raw),
+            manager,
             service: None,
             old: None,
             admitted_policy: None,
@@ -1055,6 +1060,12 @@ impl Installer {
             unknown_child: std::cell::Cell::new(false),
             audit: None,
         })
+    }
+    fn scm(&self) -> io::Result<SC_HANDLE> {
+        self.manager
+            .as_ref()
+            .map(|manager| manager.0)
+            .ok_or_else(|| error("SCM unavailable for Core-only installation"))
     }
     fn svc(&self) -> io::Result<SC_HANDLE> {
         self.service
@@ -1139,7 +1150,7 @@ impl Installer {
         } else {
             let raw = unsafe {
                 OpenServiceW(
-                    self.manager.0,
+                    self.scm()?,
                     wide(OsStr::new(SERVICE)).as_ptr(),
                     SERVICE_QUERY_CONFIG,
                 )
@@ -1821,6 +1832,9 @@ fn restore_snapshot_with_policy(
 }
 
 impl Ops for Installer {
+    fn core_only(&self) -> bool {
+        self.request.core_only
+    }
     fn uncertain(&self) -> bool {
         self.unknown_child.get()
     }
@@ -1829,7 +1843,7 @@ impl Ops for Installer {
     fn inspect(&mut self) -> io::Result<Option<State>> {
         let raw = unsafe {
             OpenServiceW(
-                self.manager.0,
+                self.scm()?,
                 wide(OsStr::new(SERVICE)).as_ptr(),
                 EXISTING_SERVICE_ACCESS,
             )
@@ -1865,10 +1879,13 @@ impl Ops for Installer {
                 .copy_to(self.source.file(name)?, &tx.join(name), Some(digest))?;
         }
         self.utility = Some(tx.join("polaris-helper.exe"));
-        create_private_file(&tx.join("user-token"), self.request.token.as_bytes())?;
-        apply_path_security(&tx.join("user-token"), PRIVATE_SD, true)?;
         self.files
             .secure_dir(&Path::new(SUPPORT).join("core"), true)?;
+        if self.request.core_only {
+            return Ok(());
+        }
+        create_private_file(&tx.join("user-token"), self.request.token.as_bytes())?;
+        apply_path_security(&tx.join("user-token"), PRIVATE_SD, true)?;
         // Existing private registration parents are checked, never normalized
         // before their original security has been proved.
         for p in [
@@ -1885,7 +1902,8 @@ impl Ops for Installer {
     }
     fn install_core(&mut self) -> io::Result<()> {
         let manifest = self.tx()?.join("core-manifest.json");
-        self.checked(&[
+        let source_owner = format!("s{}", self.request.original_sid);
+        let mut args = vec![
             OsStr::new("core-install"),
             OsStr::new("--root"),
             OsStr::new(r"C:\ProgramData\Polaris\core"),
@@ -1894,8 +1912,17 @@ impl Ops for Installer {
             OsStr::new("--manifest"),
             manifest.as_os_str(),
             OsStr::new("--source-owner"),
-            OsStr::new(&format!("s{}", self.request.original_sid)),
-        ])?;
+            OsStr::new(&source_owner),
+        ];
+        if self.request.core_only {
+            args.push(OsStr::new("--preserve-existing"));
+        }
+        let receipt = self.checked(&args)?;
+        if self.request.core_only
+            && !receipt.starts_with(&format!("OK core-installed {} ", self.request.core_id))
+        {
+            return Err(error("selected Core receipt differs"));
+        }
         // prepare may have just created Polaris and its core root, and core-install
         // flushes only inside the root on Windows. The utility's strict chain is
         // released now, so persist both directory entries with our own write handle.
@@ -2049,7 +2076,7 @@ impl Ops for Installer {
         let command = wide(OsStr::new(BIN_PATH));
         let raw = unsafe {
             CreateServiceW(
-                self.manager.0,
+                self.scm()?,
                 name.as_ptr(),
                 name.as_ptr(),
                 FRESH_SERVICE_ACCESS,
@@ -2132,7 +2159,7 @@ impl Ops for Installer {
             loop {
                 let raw = unsafe {
                     OpenServiceW(
-                        self.manager.0,
+                        self.scm()?,
                         wide(OsStr::new(SERVICE)).as_ptr(),
                         SERVICE_QUERY_STATUS,
                     )

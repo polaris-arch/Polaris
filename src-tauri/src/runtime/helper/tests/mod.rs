@@ -703,17 +703,10 @@ fn missing_core_falls_back_to_administrator_install_when_helper_rejects_bundled_
     }
     std::env::remove_var("POLARIS_HELPER_PATH");
     let dir = TestDir::new("polaris-helper-test-");
-    let frames = Arc::new(Mutex::new(Vec::new()));
-    let connector = SequenceConnector {
-        streams: Mutex::new(vec![polaris_helper_client::MockStream::with_response(
-            b"ERR unknown\n".to_vec(),
-        )]),
-        connects: Arc::new(std::sync::atomic::AtomicUsize::new(0)),
-        frames: Arc::clone(&frames),
-    };
+    let id = "a".repeat(64);
     let status = HelperStatusSnapshot {
         selected_core: Some(SelectedCoreSnapshot {
-            id: "a".repeat(64),
+            id: id.clone(),
             version: "1.15.0-alpha.12".into(),
             provider_fingerprint: "b".repeat(64),
             state: SelectedCoreState::Absent,
@@ -722,16 +715,54 @@ fn missing_core_falls_back_to_administrator_install_when_helper_rejects_bundled_
         installed: true,
         ..Default::default()
     };
-    let rt = HelperRuntime::with_test_connector_for_tests(dir.clone(), status, Arc::new(connector));
-    let result = rt.install_with_mode(HelperInstallMode::Ordinary);
-    assert_eq!(
-        *frames.lock().unwrap(),
-        vec![format!("install-bundled-core\n{}\n", "a".repeat(64))]
-    );
-    // The bundled branch never fails by itself; this failure is the existing
-    // administrator path stopping before escalation for lack of packaged inputs.
-    assert!(!result.success);
-    assert!(result.error_code.is_some());
+    for (replies, confirmed) in [
+        (vec!["ERR unknown\n".to_owned()], false),
+        (
+            vec![
+                "OK installed\n".to_owned(),
+                format!("OK core-present {} 1.15.0-alpha.12\n", "b".repeat(64)),
+            ],
+            false,
+        ),
+        (
+            vec![
+                "OK installed\n".to_owned(),
+                format!("OK core-present {id} 1.15.0-alpha.12\n"),
+            ],
+            true,
+        ),
+    ] {
+        let mut expected = vec![format!("install-bundled-core\n{id}\n")];
+        if replies.len() > 1 {
+            expected.push(format!("core-status\n{id}\n"));
+        }
+        let frames = Arc::new(Mutex::new(Vec::new()));
+        let connector = SequenceConnector {
+            streams: Mutex::new(
+                replies
+                    .into_iter()
+                    .map(|reply| {
+                        polaris_helper_client::MockStream::with_response(reply.into_bytes())
+                    })
+                    .collect(),
+            ),
+            connects: Arc::new(std::sync::atomic::AtomicUsize::new(0)),
+            frames: Arc::clone(&frames),
+        };
+        let rt = HelperRuntime::with_test_connector_for_tests(
+            dir.clone(),
+            status.clone(),
+            Arc::new(connector),
+        );
+        let mode = rt.legacy_install_mode();
+        assert_eq!(mode, HelperInstallMode::CoreOnly);
+        let result = rt.install_with_mode(mode);
+        assert_eq!(*frames.lock().unwrap(), expected);
+        // On a rejected or mismatched receipt the administrator fallback
+        // fails before elevation because this worker provides no package inputs.
+        assert_eq!(result.success, confirmed);
+        assert_eq!(result.error_code.is_none(), confirmed);
+    }
 }
 
 #[test]
@@ -1466,11 +1497,27 @@ fn helper_install_mode_is_typed_and_defaults_to_ordinary() {
         serde_json::from_str::<HelperInstallMode>("\"ordinary\"").unwrap(),
         HelperInstallMode::Ordinary
     );
+    assert_eq!(
+        serde_json::from_str::<HelperInstallMode>("\"coreOnly\"").unwrap(),
+        HelperInstallMode::CoreOnly
+    );
+    assert_eq!(
+        serde_json::from_str::<HelperInstallMode>("\"upgrade\"").unwrap(),
+        HelperInstallMode::Upgrade
+    );
     for invalid in ["true", "1", "\"force\"", "\"stop-and-upgrade\"", "{}"][..].iter() {
         assert!(serde_json::from_str::<HelperInstallMode>(invalid).is_err());
     }
     for &platform in Platform::ALL {
         assert!(HelperInstallMode::Ordinary.supported_on(platform));
+        assert_eq!(
+            HelperInstallMode::CoreOnly.supported_on(platform),
+            matches!(platform, Platform::Mac | Platform::Win | Platform::Linux)
+        );
+        assert_eq!(
+            HelperInstallMode::Upgrade.supported_on(platform),
+            HelperInstallMode::CoreOnly.supported_on(platform)
+        );
         assert_eq!(
             HelperInstallMode::StopAndUpgrade.supported_on(platform),
             matches!(platform, Platform::Mac | Platform::Linux)

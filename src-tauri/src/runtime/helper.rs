@@ -239,24 +239,41 @@ pub enum HelperActionErrorCode {
     Failed,
 }
 
-/// Explicit installation intent. Omitted IPC mode remains the non-disruptive ordinary path.
+/// Explicit installation scope. Older IPC callers may omit it.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, serde::Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum HelperInstallMode {
     #[default]
     Ordinary,
+    CoreOnly,
+    Upgrade,
     StopAndUpgrade,
 }
 
 impl HelperInstallMode {
+    pub(super) fn for_install_status(status: &HelperStatusSnapshot) -> Self {
+        if status.installed && !status.upgradeable && status.selected_core_missing() {
+            Self::CoreOnly
+        } else {
+            Self::Ordinary
+        }
+    }
+
     pub const fn supported_on(self, platform: Platform) -> bool {
-        matches!(self, Self::Ordinary) || matches!(platform, Platform::Mac | Platform::Linux)
+        match self {
+            Self::Ordinary => true,
+            Self::CoreOnly | Self::Upgrade => {
+                matches!(platform, Platform::Mac | Platform::Win | Platform::Linux)
+            }
+            Self::StopAndUpgrade => matches!(platform, Platform::Mac | Platform::Linux),
+        }
     }
 
     fn manager_mode(self) -> polaris_helper_client::manager::InstallMode {
         use polaris_helper_client::manager::InstallMode;
         match self {
-            Self::Ordinary => InstallMode::Ordinary,
+            Self::Ordinary | Self::Upgrade => InstallMode::Ordinary,
+            Self::CoreOnly => InstallMode::CoreOnly,
             Self::StopAndUpgrade => InstallMode::StopAndUpgrade,
         }
     }
@@ -1172,6 +1189,20 @@ impl HelperRuntime {
         self.install_with_mode(HelperInstallMode::Ordinary)
     }
 
+    /// A confirmed upgrade may become redundant before system authorization.
+    pub(crate) fn completed_upgrade(&self) -> Option<HelperActionResult> {
+        let client = self.build_client().ok()?;
+        // Check the service before applying selected Core status. A compatible
+        // Helper can still be missing the App's selected Core.
+        let status = self.manager().compute_status_with_client(&client);
+        if !status.installed || !status.ready || status.upgradeable {
+            return None;
+        }
+        let mut snapshot = snapshot_from(&status, true);
+        self.apply_selected_core_status(&mut snapshot);
+        Some(Self::successful_install(snapshot))
+    }
+
     /// Routing only: root independently repeats actual object/receipt admission.
     pub(crate) fn linux_legacy_maintenance_needed(&self) -> bool {
         if self.platform != Platform::Linux {
@@ -1236,6 +1267,9 @@ impl HelperRuntime {
     /// StopAndUpgrade requires explicit confirmation covering all sessions managed by this helper.
     #[must_use]
     pub fn install_with_mode(&self, mode: HelperInstallMode) -> HelperActionResult {
+        if mode == HelperInstallMode::Upgrade && mode.supported_on(self.platform) {
+            return self.completed_upgrade().unwrap_or_else(|| self.install());
+        }
         self.install_with_linux_original_proxy(mode, None)
     }
 
@@ -1247,52 +1281,18 @@ impl HelperRuntime {
         if !mode.supported_on(self.platform) {
             return self.action_failed(
                 HelperActionErrorCode::Unsupported,
-                "explicit helper stop-and-upgrade requires macOS or Linux",
+                "helper installation mode is unavailable on this platform",
             );
         }
         if !self.supported() {
             return self.action_failed(HelperActionErrorCode::Unsupported, "helper unsupported");
         }
-        // A compatible helper missing only this App's Core first loads it from its own
-        // administrator-owned installation directory. Any other reply, including an old
-        // helper's `ERR unknown`, keeps the administrator path below.
-        let status = self.status();
-        if status.selected_core_missing() && !status.upgradeable {
-            let installed = self.build_client().is_ok_and(|client| {
-                status.selected_core.as_ref().is_some_and(|core| {
-                    polaris_helper_proto::core_manifest::CoreId::parse(&core.id).is_ok_and(|id| {
-                        matches!(
-                            client.send_with_timeout(
-                                &Request::InstallBundledCore { id },
-                                Duration::from_secs(120),
-                            ),
-                            Ok(Response::Ok(ResponseKind::Installed))
-                        )
-                    })
-                })
-            });
-            let status = self.status();
-            let present = status
-                .selected_core
-                .as_ref()
-                .is_some_and(|core| core.state == SelectedCoreState::Present);
-            log::info!(
-                "needs-core install path: helper-bundled installed={installed} present={present}"
-            );
-            if installed && present {
-                return HelperActionResult {
-                    success: true,
-                    uninstall_effect: None,
-                    execution_diagnostic: None,
-                    error_code: None,
-                    diagnostic: None,
-                    status,
-                };
-            }
-            log::info!("needs-core install path: administrator authorization");
+        let core_only = mode == HelperInstallMode::CoreOnly;
+        if core_only && self.install_selected_core_from_system_package() {
+            return Self::successful_install(self.status());
         }
         let started = std::time::Instant::now();
-        let (mut params, _stage) = match self.install_params() {
+        let (mut params, _stage) = match self.install_params(core_only) {
             Ok(p) => p,
             Err(e) => {
                 log::warn!("helper install assets unavailable: {e}");
@@ -1316,6 +1316,8 @@ impl HelperRuntime {
         }
         let manager = self.manager();
         match manager.install_with_mode(&params, &StdExecutor, mode.manager_mode()) {
+            // The Core publication receipt is independent of Helper readiness.
+            Ok(EscalationOutcome::Success) if core_only => Self::successful_install(self.status()),
             Ok(EscalationOutcome::Success) => {
                 let elevated = started.elapsed();
                 // Service readiness and this App's installed content id are
@@ -1336,14 +1338,7 @@ impl HelperRuntime {
                 );
                 self.apply_selected_core_status(&mut status);
                 if helper_install_reached_expected_build(&status) {
-                    HelperActionResult {
-                        success: true,
-                        uninstall_effect: None,
-                        execution_diagnostic: None,
-                        error_code: None,
-                        diagnostic: None,
-                        status,
-                    }
+                    Self::successful_install(status)
                 } else {
                     log::warn!(
                         "helper install readiness failed: code=notReady installed={} ready={} \
@@ -1494,9 +1489,70 @@ impl HelperRuntime {
         }
     }
 
+    pub(crate) fn legacy_install_mode(&self) -> HelperInstallMode {
+        HelperInstallMode::for_install_status(&self.status())
+    }
+
+    fn successful_install(status: HelperStatusSnapshot) -> HelperActionResult {
+        HelperActionResult {
+            success: true,
+            uninstall_effect: None,
+            execution_diagnostic: None,
+            error_code: None,
+            diagnostic: None,
+            status,
+        }
+    }
+
+    fn install_selected_core_from_system_package(&self) -> bool {
+        #[cfg(any(target_os = "macos", target_os = "linux"))]
+        {
+            use polaris_helper_proto::core_manifest::CoreId;
+            use polaris_helper_proto::core_protocol::CoreStatus;
+
+            let status = self.status();
+            if HelperInstallMode::for_install_status(&status) != HelperInstallMode::CoreOnly {
+                return false;
+            }
+            let Some(id) = status
+                .selected_core
+                .as_ref()
+                .and_then(|core| CoreId::parse(&core.id).ok())
+            else {
+                return false;
+            };
+            #[cfg(not(test))]
+            let client = HelperClient::new(
+                Box::new(polaris_helper_client::connector::RootConnector),
+                self.platform,
+                read_token(&self.token_path()),
+            );
+            #[cfg(test)]
+            let Ok(client) = self.build_client() else {
+                return false;
+            };
+            matches!(
+                client.send_with_timeout(
+                    &Request::InstallBundledCore { id: id.clone() },
+                    Duration::from_secs(120),
+                ),
+                Ok(Response::Ok(ResponseKind::Installed))
+            ) && matches!(
+                client.send(&Request::CoreStatus { id: id.clone() }),
+                Ok(Response::Ok(ResponseKind::CoreStatus(CoreStatus::Present { id: stored, .. })))
+                    if stored == id
+            )
+        }
+        #[cfg(not(any(target_os = "macos", target_os = "linux")))]
+        {
+            false
+        }
+    }
+
     /// 组装 [`InstallParams`]（解析 bundled 资源 + 当前 uid）。
     fn install_params(
         &self,
+        core_only: bool,
     ) -> Result<(InstallParams, crate::runtime::core_identity::InstallStage), String> {
         let src_binary = resolve_helper_binary()?;
         // The packaged core and Helper are rehashed against the compiled
@@ -1505,7 +1561,7 @@ impl HelperRuntime {
         let bundled_core = crate::runtime::proxy::resolve_core_candidate()?;
         // A Helper reporting this exact Core as stored is upgraded without
         // restaging it; any other answer, including no Helper, stages it in full.
-        let core = match self.core_status() {
+        let core = core_only || match self.core_status() {
             Ok(polaris_helper_proto::core_protocol::CoreStatus::Present { .. }) => false,
             Ok(polaris_helper_proto::core_protocol::CoreStatus::Invalid { reason, .. }) => {
                 reason

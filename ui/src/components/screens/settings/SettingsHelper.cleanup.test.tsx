@@ -29,7 +29,7 @@ vi.mock('@/ipc/api-client', () => ({ helperApi: {
   getStatus: vi.fn(), install: vi.fn(), uninstall: vi.fn(),
   onUpgradeable: (f: () => void) => { h.refresh = f; return () => {}; },
 } }));
-vi.mock('@/lib/error-handler', () => ({ toast: { error: vi.fn() } }));
+vi.mock('@/lib/error-handler', () => ({ toast: { error: vi.fn(), success: vi.fn() } }));
 vi.mock('@/lib/confirm-twice', () => ({ useConfirmTwice: () => ({
   armed: null, confirmTwice: (_key: string, action: () => void) => action(),
 }) }));
@@ -135,7 +135,7 @@ it('missing core offers core installation without claiming the helper needs an u
   click('helper.installSelectedCoreAction');
   await vi.waitFor(() => expect(h.state[3]).toBe('cancelled'));
   expect(h.state[1]).toBe('needs-core');
-  expect(helperApi.install).toHaveBeenCalledExactlyOnceWith();
+  expect(helperApi.install).toHaveBeenCalledExactlyOnceWith('coreOnly');
 });
 it('failed status recovery retains the install cause and never retries installation', async () => {
   await mounted(absent);
@@ -247,13 +247,21 @@ it('an outdated Helper rejecting the selected Core still offers the normal expli
   vi.mocked(helperApi.install).mockResolvedValueOnce({ success: false, errorCode: 'cancelled', status: outdated } as never);
   click('helper.upgradeHelperAction');
   await vi.waitFor(() => expect(h.state[3]).toBe('cancelled'));
-  expect(helperApi.install).toHaveBeenCalledExactlyOnceWith();
+  expect(helperApi.install).toHaveBeenCalledExactlyOnceWith('upgrade');
   expect(h.state[1]).toBe('needs-upgrade');
+
+  const missingCore = { ...installed, ready: false, selectedCore: { state: 'absent' } };
+  vi.mocked(helperApi.getStatus).mockResolvedValue(missingCore as never);
+  vi.mocked(helperApi.install).mockResolvedValueOnce({ success: true, status: missingCore } as never);
+  click('helper.upgradeHelperAction');
+  await vi.waitFor(() => expect(h.state[1]).toBe('needs-core'));
+  expect(helperApi.install).toHaveBeenLastCalledWith('upgrade');
+
   // Cleanup debt still takes priority over a required upgrade after status refresh.
   h.refs[0].current = true;
   h.refresh!();
   await vi.waitFor(() => expect(h.state[1]).toBe('cleanup-pending'));
-  expect(helperApi.install).toHaveBeenCalledTimes(1);
+  expect(helperApi.install).toHaveBeenCalledTimes(2);
 });
 
 it.each(['UnsupportedExactObject','UnsupportedCapability','LoaderPolicy','Busy','Unknown','Io'] as const)('typed %s unavailability never offers ineffective repair', async admission => {

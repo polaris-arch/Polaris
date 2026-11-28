@@ -169,6 +169,14 @@ pub(super) const SET_PHASE: &str = r#"set_phase() {
 }
 "#;
 
+fn hash_file_command(mac: bool) -> &'static str {
+    if mac {
+        "shasum -a 256 \"$1\" | awk '{print $1}'"
+    } else {
+        "sha256sum \"$1\" | awk '{print $1}'"
+    }
+}
+
 fn transaction(
     paths: &InstallPaths,
     params: &InstallParams,
@@ -545,11 +553,7 @@ rollback() {{
         manifest = shell_quote(&params.manifest_path.to_string_lossy()),
         helper_hash = shell_quote(&params.helper_sha256),
         manifest_hash = shell_quote(&params.manifest_sha256),
-        hash_command = if mac {
-            "shasum -a 256 \"$1\" | awk '{print $1}'"
-        } else {
-            "sha256sum \"$1\" | awk '{print $1}'"
-        },
+        hash_command = hash_file_command(mac),
         owner_mode = if mac {
             "stat -f '%u:%Lp' \"$1\""
         } else {
@@ -796,6 +800,66 @@ fi
         id = shell_quote(params.core_id.as_str())
     );
     format!("{header}{service_proof}{platform}snapshot_registration\n{retain}{admission}{grant}{takeover}ADMITTED=0\nset_phase completed\ntrap cleanup EXIT\necho polaris-helper-install-ok\n")
+}
+
+/// Publish only the selected Core using the same administrator utility and lease.
+pub(super) fn build_core_install_script(
+    paths: &InstallPaths,
+    params: &InstallParams,
+    mac: bool,
+) -> String {
+    let support = if mac {
+        MAC_SUPPORT_DIR
+    } else {
+        LINUX_STATE_DIR
+    };
+    let group = if mac { "wheel" } else { "root" };
+    let payload = params.bundled_core.parent().expect("staged core parent");
+    format!(
+        r#"#!/bin/sh
+set -eu
+{diagnostics}PATH=/usr/bin:/bin:/usr/sbin:/sbin
+export PATH
+umask 077
+SUPPORT={support}
+COREDIR={core}
+GROUP={group}
+{bootstrap}
+{secure_directories}
+secure_dir "$SUPPORT"
+secure_dir "$COREDIR"
+{lease_open}
+"$BOOT/helper" lease-acquire --lock "$LOCK" --fd 9 || exit 75
+trap 'exit 1' HUP INT TERM
+TXDIR="$BOOT"
+INSTALL_STAGE=core-install
+cp {manifest} "$TXDIR/core-manifest.json"
+chown root:"$GROUP" "$TXDIR/core-manifest.json"; chmod 0600 "$TXDIR/core-manifest.json"
+hash_file() {{ {hash_command}; }}
+[ "$(hash_file "$TXDIR/core-manifest.json")" = {manifest_hash} ] || {{ echo CORE_BUNDLE_MISMATCH >&2; exit 1; }}
+output=$("$BOOT/helper" core-install --root "$COREDIR" --source {payload} --manifest "$TXDIR/core-manifest.json" --source-owner {identity} --preserve-existing)
+case "$output" in
+  'OK core-installed '{core_id}' '*) ;;
+  *) echo CORE_INSTALL_RECEIPT_INVALID >&2; exit 1 ;;
+esac
+"#,
+        diagnostics = if mac {
+            ""
+        } else {
+            linux_service_stop::DIAGNOSTICS
+        },
+        support = shell_quote(support),
+        core = shell_quote(&paths.core_dir.to_string_lossy()),
+        bootstrap = sealed_bootstrap(&params.src_binary, &params.helper_sha256, mac),
+        secure_directories = secure_directory_functions(mac),
+        lease_open = LEASE_OPEN,
+        hash_command = hash_file_command(mac),
+        manifest = shell_quote(&params.manifest_path.to_string_lossy()),
+        manifest_hash = shell_quote(&params.manifest_sha256),
+        payload = shell_quote(&payload.to_string_lossy()),
+        identity = shell_quote(&params.user_identity.key()),
+        core_id = shell_quote(params.core_id.as_str()),
+    )
 }
 
 pub(super) fn build_mac_install_script(

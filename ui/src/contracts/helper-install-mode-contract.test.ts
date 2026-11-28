@@ -42,15 +42,14 @@ it('explicit manager mode is rejected before input validation, token writes, and
 });
 it('runtime and IPC reject unsupported mode before any staging or proxy-stop guard', () => {
   const install = body(runtime, 'pub fn install_with_mode(', 'pub fn uninstall(');
-  for (const effect of ['self.install_params()', 'manager.install_with_mode(']) {
+  for (const effect of ['self.install_params(core_only)', 'manager.install_with_mode(']) {
     before(install, 'if !mode.supported_on(self.platform)', effect);
   }
   expect(install).toContain('mode.manager_mode()');
   const ipc = body(command, 'pub async fn helper_install(', 'const fn helper_install_blocked_by_proxy(');
   expect(ipc).toContain('mode: Option<HelperInstallMode>');
-  expect(ipc).toContain('mode.unwrap_or_default()');
   before(ipc, 'mode.supported_on(helper.platform())', 'with_helper_service_mutation_core_guard(');
-  expect(ipc).toContain('mode == HelperInstallMode::Ordinary');
+  expect(ipc).toContain('HelperInstallMode::Ordinary | HelperInstallMode::Upgrade');
   expect(ipc).toContain('helper_install_blocked_by_proxy(');
   expect(ipc).toContain('helper.install_with_mode(mode)');
   expect(ipc).toContain('mode == HelperInstallMode::StopAndUpgrade');

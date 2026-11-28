@@ -226,7 +226,9 @@ use crate::runtime::config::ConfigManager;
 use crate::runtime::config::Decision;
 #[cfg(test)]
 use crate::runtime::helper::HelperStopOps;
-use crate::runtime::helper::{HelperLinuxResolvedOps, HelperRuntime, HelperStatusSnapshot};
+use crate::runtime::helper::{
+    HelperInstallMode, HelperLinuxResolvedOps, HelperRuntime, HelperStatusSnapshot,
+};
 // B7 跟随面：同上，仅 `proxy/tests/` 消费。
 #[cfg(test)]
 use crate::runtime::management_api::GroupSelection;
@@ -1110,32 +1112,36 @@ impl ProxyErrorEmitter for AppHandleProxyErrorEmitter {
         // 与托盘原生菜单的 `tray_toggle` —— 两条都没有前端在场，前端手上那份 i18next 递不进来。
         use crate::i18n::{key, t};
         let lang = crate::i18n::app_lang(&self.app);
-        let (message, detail, confirm) =
-            if status.installed && !status.upgradeable && status.selected_core_missing() {
-                (
-                    key::NATIVE_CORE_INSTALL_TITLE,
-                    key::NATIVE_CORE_INSTALL_BODY,
-                    key::NATIVE_CORE_INSTALL_CONFIRM,
-                )
-            } else if status.installed && status.upgradeable {
-                (
-                    key::NATIVE_HELPER_UPGRADE_TITLE,
-                    key::NATIVE_HELPER_UPGRADE_BODY,
-                    key::NATIVE_HELPER_UPGRADE_CONFIRM,
-                )
-            } else if status.installed {
-                (
-                    key::NATIVE_HELPER_REPAIR_TITLE,
-                    key::NATIVE_HELPER_REPAIR_BODY,
-                    key::NATIVE_HELPER_REPAIR_CONFIRM,
-                )
-            } else {
-                (
-                    key::NATIVE_HELPER_INSTALL_TITLE,
-                    key::NATIVE_HELPER_INSTALL_BODY,
-                    key::NATIVE_HELPER_INSTALL_CONFIRM,
-                )
-            };
+        let install_mode = if status.installed && status.upgradeable {
+            HelperInstallMode::Upgrade
+        } else {
+            HelperInstallMode::for_install_status(status)
+        };
+        let (message, detail, confirm) = if install_mode == HelperInstallMode::CoreOnly {
+            (
+                key::NATIVE_CORE_INSTALL_TITLE,
+                key::NATIVE_CORE_INSTALL_BODY,
+                key::NATIVE_CORE_INSTALL_CONFIRM,
+            )
+        } else if install_mode == HelperInstallMode::Upgrade {
+            (
+                key::NATIVE_HELPER_UPGRADE_TITLE,
+                key::NATIVE_HELPER_UPGRADE_BODY,
+                key::NATIVE_HELPER_UPGRADE_CONFIRM,
+            )
+        } else if status.installed {
+            (
+                key::NATIVE_HELPER_REPAIR_TITLE,
+                key::NATIVE_HELPER_REPAIR_BODY,
+                key::NATIVE_HELPER_REPAIR_CONFIRM,
+            )
+        } else {
+            (
+                key::NATIVE_HELPER_INSTALL_TITLE,
+                key::NATIVE_HELPER_INSTALL_BODY,
+                key::NATIVE_HELPER_INSTALL_CONFIRM,
+            )
+        };
 
         log::info!("TUN 提权引导：已弹出 {message} 确认框，等待用户确认");
         let confirmed = self
@@ -1156,12 +1162,12 @@ impl ProxyErrorEmitter for AppHandleProxyErrorEmitter {
 
         // 就地授权安装（上游 `await helperManager.install().catch(() => {})` —— 失败**不抛**：由调用方
         // 复检 helper 状态统一裁定，装不上就落 HELPER_NOT_INSTALLED，绝不在这里替它决定终态）。
-        // `HelperRuntime::install` 内部已含「弹一次系统授权 + 装后轮询 daemon 就绪」（上游 第 6 步）。
+        // The mode presented above also bounds the administrator operation.
         match self.app.try_state::<crate::runtime::AppRuntime>() {
             Some(rt) => {
-                let r = rt.helper().install();
+                let r = rt.helper().install_with_mode(install_mode);
                 if r.success {
-                    log::info!("TUN 提权引导：helper 安装成功 → 原地继续起核");
+                    log::info!("TUN 提权引导：已处理安装请求 → 交由起核门复检");
                 } else {
                     log::warn!(
                         "TUN 提权引导：helper 安装未成功（{}）→ 交由起核门复检裁定",
@@ -1218,15 +1224,14 @@ impl ProxyErrorEmitter for AppHandleProxyErrorEmitter {
             return false;
         }
 
-        // 就地授权升级（= 重装随包 helper；`HelperRuntime::install` 内部已含「弹一次系统授权 +
-        // 装后轮询 daemon 就绪」）。**失败不抛、不阻断**：起核照常继续，用户下次仍会在设置页
+        // 就地授权升级。**失败不抛、不阻断**：起核照常继续，用户下次仍会在设置页
         // 看到可升级卡片。这与 `prompt_helper_gate` 的未装腿刻意不同 —— 那条装不上就没核可起，
         // 这条装不上还有一个能用的旧 helper。
         match self.app.try_state::<crate::runtime::AppRuntime>() {
             Some(rt) => {
-                let r = rt.helper().install();
+                let r = rt.helper().install_with_mode(HelperInstallMode::Upgrade);
                 if r.success {
-                    log::info!("helper 可升级提示：升级成功 → 继续起核");
+                    log::info!("helper 可升级提示：助手已兼容 → 继续起核");
                 } else {
                     log::warn!(
                         "helper 可升级提示：升级未成功（{}）→ 仍用现有 helper 继续起核",
