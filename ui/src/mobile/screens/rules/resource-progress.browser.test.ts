@@ -1,8 +1,7 @@
 import path from 'node:path';
-import { tmpdir } from 'node:os';
-import { chromium, type Browser } from '@playwright/test';
-import { createServer, type ViteDevServer } from 'vite';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import type { Browser } from '@playwright/test';
+import { describe, expect, it } from 'vitest';
+import { setupViteBrowser } from '@/test/vite-browser.test-support';
 
 const root=path.resolve(import.meta.dirname,'../../../..');
 const entry=`
@@ -33,16 +32,15 @@ createRoot(document.getElementById('root')).render(<MobileShell active="rules" o
   sheetId={null} onOpenSheet={noop} onCatalog={noop} onUrlDownload={noop}/>
  </div></MobileShell>);
 `;
-let server:ViteDevServer,browser:Browser,origin:string;
+let browser:Browser,origin:string;
 describe.runIf(process.env.POLARIS_BROWSER_TESTS==='1')('resource progress layout in real Chromium',()=>{
- beforeAll(async()=>{
-  server=await createServer({root,cacheDir:path.join(tmpdir(),'polaris-resource-progress-'+process.pid),server:{host:'127.0.0.1',port:0,watch:null},plugins:[{
+ setupViteBrowser('polaris-resource-progress-', root, {
    name:'resource-progress-fixture',resolveId(id){if(id==='/resource-progress-fixture.tsx')return id;},load(id){if(id==='/resource-progress-fixture.tsx')return entry;},
    configureServer(vite){vite.middlewares.use('/__resource-progress',async(_req,res)=>{res.setHeader('Content-Type','text/html');res.end(await vite.transformIndexHtml('/__resource-progress','<html lang="zh-CN"><meta name="viewport" content="width=device-width,initial-scale=1"><div id="root"></div><script type="module" src="/resource-progress-fixture.tsx"></script></html>'));});},
-  }]});await server.listen();const address=server.httpServer!.address();if(!address||typeof address!=='object')throw new Error('Vite did not bind');origin='http://127.0.0.1:'+address.port;
-  browser=await chromium.launch({headless:true,executablePath:process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH});
- },30_000);
- afterAll(async()=>{await browser?.close();await server?.close();});
+ }, (readyBrowser, readyOrigin) => {
+   browser = readyBrowser;
+   origin = readyOrigin;
+ });
  it('status badges, errors and progress have separate space; long names and actions stay reachable',async()=>{
   for(const [width,scale] of [[320,1],[390,1],[1040,1],[320,2]]){
    const page=await browser.newPage({viewport:{width,height:844}});await page.goto(origin+'/__resource-progress');await page.locator('.rc-row').first().waitFor();

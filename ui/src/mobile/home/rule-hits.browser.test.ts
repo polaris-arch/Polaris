@@ -1,8 +1,7 @@
 import path from 'node:path';
-import { tmpdir } from 'node:os';
-import { chromium, type Browser } from '@playwright/test';
-import { createServer, type ViteDevServer } from 'vite';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import type { Browser } from '@playwright/test';
+import { describe, expect, it } from 'vitest';
+import { setupViteBrowser } from '@/test/vite-browser.test-support';
 
 const root = path.resolve(import.meta.dirname, '../../..');
 const entry = `
@@ -48,23 +47,19 @@ function App(){
 }
 createRoot(document.getElementById('root')).render(<App/>);
 `;
-let server: ViteDevServer; let browser: Browser; let origin: string;
+let browser: Browser; let origin: string;
 describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('all rule hits in real Chromium', () => {
-  beforeAll(async () => {
-    server = await createServer({ root, cacheDir: path.join(tmpdir(), 'polaris-rule-hits-'+process.pid), server: { host: '127.0.0.1', port: 0, watch: null }, plugins: [{
-      name: 'rule-hits-fixture', resolveId(id) { if (id === '/rule-hits-fixture.tsx') return id; },
-      load(id) { if (id === '/rule-hits-fixture.tsx') return entry; },
-      configureServer(vite) { vite.middlewares.use('/__rule-hits', async (_req, res) => {
-        res.setHeader('Content-Type', 'text/html');
-        res.end(await vite.transformIndexHtml('/__rule-hits', '<html lang="zh-CN"><meta name="viewport" content="width=device-width,initial-scale=1"><div id="root"></div><script type="module" src="/rule-hits-fixture.tsx"></script></html>'));
-      }); },
-    }] });
-    await server.listen(); const address = server.httpServer!.address();
-    if (!address || typeof address !== 'object') throw new Error('Vite did not bind');
-    origin = 'http://127.0.0.1:'+address.port;
-    browser = await chromium.launch({ headless: true, executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH });
-  }, 30_000);
-  afterAll(async () => { await browser?.close(); await server?.close(); });
+  setupViteBrowser('polaris-rule-hits-', root, {
+    name: 'rule-hits-fixture', resolveId(id) { if (id === '/rule-hits-fixture.tsx') return id; },
+    load(id) { if (id === '/rule-hits-fixture.tsx') return entry; },
+    configureServer(vite) { vite.middlewares.use('/__rule-hits', async (_req, res) => {
+      res.setHeader('Content-Type', 'text/html');
+      res.end(await vite.transformIndexHtml('/__rule-hits', '<html lang="zh-CN"><meta name="viewport" content="width=device-width,initial-scale=1"><div id="root"></div><script type="module" src="/rule-hits-fixture.tsx"></script></html>'));
+    }); },
+  }, (readyBrowser, readyOrigin) => {
+    browser = readyBrowser;
+    origin = readyOrigin;
+  });
 
   it('all aggregates remain reachable while the overview keeps its horizontal/two-row layout', async () => {
     for (const [width, scale] of [[390,1],[1040,1],[320,2]]) {

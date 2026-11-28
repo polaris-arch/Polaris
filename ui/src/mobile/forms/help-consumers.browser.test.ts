@@ -1,8 +1,7 @@
 import path from 'node:path';
-import { tmpdir } from 'node:os';
-import { chromium, type Browser } from '@playwright/test';
-import { createServer, type ViteDevServer } from 'vite';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import type { Browser } from '@playwright/test';
+import { describe, expect, it } from 'vitest';
+import { setupViteBrowser } from '@/test/vite-browser.test-support';
 
 const root = path.resolve(import.meta.dirname, '../../..');
 const entry = `
@@ -29,27 +28,21 @@ createRoot(document.getElementById('root')).render(<main className="mobile-root"
   <div data-dynamic><MobileInfo title="动态规则" summary="匹配范围" details={<p>网段：10.0.0.0/8；名单：fixture-a；数量：3</p>} /></div>
 </main>);
 `;
-let server: ViteDevServer;
 let browser: Browser;
 let origin: string;
 describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile authored help consumers', () => {
-  beforeAll(async () => {
-    server = await createServer({ root, cacheDir: path.join(tmpdir(), 'polaris-help-consumer-vite-' + process.pid), server: { host: '127.0.0.1', port: 0, watch: null }, plugins: [{
-      name: 'help-consumer-fixture',
-      resolveId(id) { if (id === '/help-consumer-fixture.tsx') return id; },
-      load(id) { if (id === '/help-consumer-fixture.tsx') return entry; },
-      configureServer(vite) { vite.middlewares.use('/__help', async (_req, res) => {
-        const html = await vite.transformIndexHtml('/__help', '<html lang="zh-CN"><meta name="viewport" content="width=device-width,initial-scale=1"><div id="root"></div><script type="module" src="/help-consumer-fixture.tsx"></script></html>');
-        res.setHeader('Content-Type', 'text/html'); res.end(html);
-      }); },
-    }] });
-    await server.listen();
-    const address = server.httpServer!.address();
-    if (!address || typeof address !== 'object') throw new Error('Vite did not bind');
-    origin = `http://127.0.0.1:${address.port}`;
-    browser = await chromium.launch({ headless: true, executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH });
-  }, 30_000);
-  afterAll(async () => { await browser?.close(); await server?.close(); });
+  setupViteBrowser('polaris-help-consumer-vite-', root, {
+    name: 'help-consumer-fixture',
+    resolveId(id) { if (id === '/help-consumer-fixture.tsx') return id; },
+    load(id) { if (id === '/help-consumer-fixture.tsx') return entry; },
+    configureServer(vite) { vite.middlewares.use('/__help', async (_req, res) => {
+      const html = await vite.transformIndexHtml('/__help', '<html lang="zh-CN"><meta name="viewport" content="width=device-width,initial-scale=1"><div id="root"></div><script type="module" src="/help-consumer-fixture.tsx"></script></html>');
+      res.setHeader('Content-Type', 'text/html'); res.end(html);
+    }); },
+  }, (readyBrowser, readyOrigin) => {
+    browser = readyBrowser;
+    origin = readyOrigin;
+  });
 
   it('physical i clicks preserve fields/switches and show complete certificate/security text', async () => {
     const page = await browser.newPage({ viewport: { width: 390, height: 844 } });

@@ -1,9 +1,8 @@
 import path from 'node:path';
 import { readFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { chromium, type Browser, type Page } from '@playwright/test';
-import { createServer, type ViteDevServer } from 'vite';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import type { Browser, Page } from '@playwright/test';
+import { describe, expect, it } from 'vitest';
+import { setupViteBrowser } from '@/test/vite-browser.test-support';
 import { nativeAutoFixture } from '@/contracts/native-auto.test-support';
 
 const root = path.resolve(import.meta.dirname, '../..');
@@ -157,7 +156,7 @@ const components={'desktop-nodes':NodesScreen,'mobile-nodes':MobileNodesScreen,'
 await import('/src/styles/index.css');if(surface.startsWith('mobile')){await import('/src/styles/tokens.resolved.css');await import('/src/mobile/mobile.css');await import('/src/mobile/redesign.css');await import('/src/mobile/home/home.css');}
 const Component=components[surface];const render=()=>app.render(<Component/>);app=createRoot(document.getElementById('root'));render();
 `;
-let server: ViteDevServer, browser: Browser, origin: string;
+let browser: Browser, origin: string;
 const surfaces = ['desktop-nodes', 'mobile-nodes', 'desktop-home', 'mobile-home', 'tray'] as const;
 const controls = (page: Page) => page.locator('[data-auto-select-controls][data-auto-select-subscription="sub-a"]');
 const pressed = async (page: Page) => await controls(page).count() ? controls(page).locator('button[data-auto-select-subscription="sub-a"]').getAttribute('aria-pressed') : 'false';
@@ -183,12 +182,10 @@ async function open(surface: typeof surfaces[number], auto = false) {
 }
 
 describe.runIf(process.env.POLARIS_BROWSER_TESTS==='1')('five real mounted Auto entry surfaces; native IPC only fake',()=>{
- beforeAll(async()=>{
-  server=await createServer({root,cacheDir:path.join(tmpdir(),`polaris-auto-actions-${process.pid}`),server:{host:'127.0.0.1',port:0,watch:null},plugins:[{name:'auto-actions-native-fixture',resolveId(id){if(id==='/auto-actions-native-fixture.tsx')return id;},load(id){if(id==='/auto-actions-native-fixture.tsx')return entry;},configureServer(vite){vite.middlewares.use('/__actions',async(_req,res)=>{res.setHeader('Content-Type','text/html');res.end(await vite.transformIndexHtml('/__actions','<html lang="zh-CN"><meta name="viewport" content="width=device-width,initial-scale=1"><div id="root"></div><script type="module" src="/auto-actions-native-fixture.tsx"></script></html>'));});}}]});
-  await server.listen();const addr=server.httpServer!.address();if(!addr||typeof addr!=='object')throw Error('Vite did not bind');origin='http://127.0.0.1:'+addr.port;
-  browser=await chromium.launch({headless:true,executablePath:process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH});
- },30000);
- afterAll(async()=>{await browser?.close();await server?.close();});
+ setupViteBrowser('polaris-auto-actions-', root, {name:'auto-actions-native-fixture',resolveId(id){if(id==='/auto-actions-native-fixture.tsx')return id;},load(id){if(id==='/auto-actions-native-fixture.tsx')return entry;},configureServer(vite){vite.middlewares.use('/__actions',async(_req,res)=>{res.setHeader('Content-Type','text/html');res.end(await vite.transformIndexHtml('/__actions','<html lang="zh-CN"><meta name="viewport" content="width=device-width,initial-scale=1"><div id="root"></div><script type="module" src="/auto-actions-native-fixture.tsx"></script></html>'));});}}, (readyBrowser, readyOrigin) => {
+   browser = readyBrowser;
+   origin = readyOrigin;
+ });
  for (const [code, expected] of [
   ['STARTUP_FAILED', 'sing-box 启动失败，请检查服务器配置'],
   ['FUTURE_UNKNOWN_ERROR', 'sing-box 启动失败，请检查服务器配置'],

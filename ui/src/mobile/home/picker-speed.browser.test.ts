@@ -1,9 +1,8 @@
-import { mkdtemp, rm } from 'node:fs/promises';
 import path from 'node:path';
 import { tmpdir } from 'node:os';
-import { chromium, type Browser } from '@playwright/test';
-import { createServer, type ViteDevServer } from 'vite';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import type { Browser } from '@playwright/test';
+import { describe, expect, it } from 'vitest';
+import { setupViteBrowser } from '@/test/vite-browser.test-support';
 
 const root = path.resolve(import.meta.dirname, '../../..');
 const entry = `
@@ -205,38 +204,25 @@ useAppStore.setState({config:{...config,servers:[ts]},servers:[ts],proxyStatus:{
 api.config.meshRouteReport=async()=>null;api.system.openExternal=async url=>{auth.opens.push(url);};
 createRoot(document.getElementById('root')).render(params.get('screen')==='nodes'?<MobileNodesScreen/>:<MobileHomeScreen/>);
 `);
-let server: ViteDevServer; let browser: Browser; let origin: string;
-let cacheDir: string | undefined;
+let browser: Browser; let origin: string;
 describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile picker and measured task consumers', () => {
-  beforeAll(async () => {
-    cacheDir = await mkdtemp(path.join(tmpdir(), 'polaris-picker-speed-vite-'));
-    server=await createServer({root,cacheDir,server:{host:'127.0.0.1',port:0,watch:null},plugins:[{
-      name:'picker-speed-fixture',resolveId(id){if(id==='/picker-speed-fixture.tsx'||id==='/full-home-fixture.tsx'||id==='/speed-feedback-fixture.tsx'||id==='/sentinel-fixture.tsx'||id==='/network-fixture.tsx'||id==='/auth-warning-fixture.tsx')return id;},load(id){if(id==='/picker-speed-fixture.tsx')return entry;if(id==='/full-home-fixture.tsx')return fullHomeEntry;if(id==='/speed-feedback-fixture.tsx')return speedFeedbackEntry;if(id==='/sentinel-fixture.tsx')return sentinelEntry;if(id==='/network-fixture.tsx')return networkEntry;if(id==='/auth-warning-fixture.tsx')return authWarningEntry;},
-      configureServer(vite){vite.middlewares.use(async(req,res,next)=>{
-        const route=req.url?.split('?')[0];
-        if(route!=='/__picker-speed'&&route!=='/__full-home'&&route!=='/__speed-feedback'&&route!=='/__sentinel'&&route!=='/__network'&&route!=='/__auth-warning')return next();
-        const full=req.url?.includes('full-home');
-        const sentinel=req.url?.includes('sentinel');
-        const speed=req.url?.includes('speed-feedback');
-        const network=route==='/__network';
-        const authWarning=route==='/__auth-warning';
-        const html=await vite.transformIndexHtml(full?'/__full-home':sentinel?'/__sentinel':speed?'/__speed-feedback':network?'/__network':authWarning?'/__auth-warning':'/__picker-speed',
-          '<html lang="zh-CN"><meta name="viewport" content="width=device-width,initial-scale=1"><div id="root"></div><script type="module" src="/'+(full?'full-home-fixture':sentinel?'sentinel-fixture':speed?'speed-feedback-fixture':network?'network-fixture':authWarning?'auth-warning-fixture':'picker-speed-fixture')+'.tsx"></script></html>');
-        res.setHeader('Content-Type','text/html');res.end(html);
-      });},
-    }]});await server.listen();const address=server.httpServer!.address();if(!address||typeof address!=='object')throw new Error('Vite did not bind');origin='http://127.0.0.1:'+address.port;
-    browser=await chromium.launch({headless:true,executablePath:process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH});
-  },30_000);
-  afterAll(async () => {
-    try {
-      await browser?.close();
-    } finally {
-      try {
-        await server?.close();
-      } finally {
-        if (cacheDir) await rm(cacheDir, { recursive: true, force: true });
-      }
-    }
+  setupViteBrowser('polaris-picker-speed-vite-', root, {
+    name:'picker-speed-fixture',resolveId(id){if(id==='/picker-speed-fixture.tsx'||id==='/full-home-fixture.tsx'||id==='/speed-feedback-fixture.tsx'||id==='/sentinel-fixture.tsx'||id==='/network-fixture.tsx'||id==='/auth-warning-fixture.tsx')return id;},load(id){if(id==='/picker-speed-fixture.tsx')return entry;if(id==='/full-home-fixture.tsx')return fullHomeEntry;if(id==='/speed-feedback-fixture.tsx')return speedFeedbackEntry;if(id==='/sentinel-fixture.tsx')return sentinelEntry;if(id==='/network-fixture.tsx')return networkEntry;if(id==='/auth-warning-fixture.tsx')return authWarningEntry;},
+    configureServer(vite){vite.middlewares.use(async(req,res,next)=>{
+      const route=req.url?.split('?')[0];
+      if(route!=='/__picker-speed'&&route!=='/__full-home'&&route!=='/__speed-feedback'&&route!=='/__sentinel'&&route!=='/__network'&&route!=='/__auth-warning')return next();
+      const full=req.url?.includes('full-home');
+      const sentinel=req.url?.includes('sentinel');
+      const speed=req.url?.includes('speed-feedback');
+      const network=route==='/__network';
+      const authWarning=route==='/__auth-warning';
+      const html=await vite.transformIndexHtml(full?'/__full-home':sentinel?'/__sentinel':speed?'/__speed-feedback':network?'/__network':authWarning?'/__auth-warning':'/__picker-speed',
+        '<html lang="zh-CN"><meta name="viewport" content="width=device-width,initial-scale=1"><div id="root"></div><script type="module" src="/'+(full?'full-home-fixture':sentinel?'sentinel-fixture':speed?'speed-feedback-fixture':network?'network-fixture':authWarning?'auth-warning-fixture':'picker-speed-fixture')+'.tsx"></script></html>');
+      res.setHeader('Content-Type','text/html');res.end(html);
+    });},
+  }, (readyBrowser, readyOrigin) => {
+    browser = readyBrowser;
+    origin = readyOrigin;
   });
   it('PC provenance/default folding, physical header clicks, search and reopen preserve their actual semantics',async()=>{
     const page=await browser.newPage({viewport:{width:390,height:844}});await page.goto(origin+'/__picker-speed');

@@ -1,8 +1,8 @@
 import path from 'node:path';
 import { tmpdir } from 'node:os';
-import { chromium, type Browser } from '@playwright/test';
-import { createServer, type ViteDevServer } from 'vite';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import type { Browser } from '@playwright/test';
+import { describe, expect, it } from 'vitest';
+import { setupViteBrowser } from '@/test/vite-browser.test-support';
 
 const root = path.resolve(import.meta.dirname, '../../..');
 const entry = `
@@ -32,27 +32,21 @@ function App(){const [mounted,setMounted]=useState(true);const [config,setConfig
 createRoot(document.getElementById('root')).render(<App/>);
 `;
 
-let server: ViteDevServer; let browser: Browser; let origin: string;
+let browser: Browser; let origin: string;
 describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile TUN report refresh', () => {
-  beforeAll(async () => {
-    server = await createServer({ root, cacheDir: path.join(tmpdir(), 'polaris-tun-refresh-vite-' + process.pid),
-      server: { host: '127.0.0.1', port: 0, watch: null }, plugins: [{
-        name: 'tun-refresh-fixture',
-        resolveId(id) { if (id === '/tun-refresh-fixture.tsx') return id; },
-        load(id) { if (id === '/tun-refresh-fixture.tsx') return entry; },
-        configureServer(vite) { vite.middlewares.use('/__tun-refresh', async (_req, res) => {
-          const html = await vite.transformIndexHtml('/__tun-refresh',
-            '<html lang="zh-CN"><meta name="viewport" content="width=device-width,initial-scale=1"><div id="root"></div><script type="module" src="/tun-refresh-fixture.tsx"></script></html>');
-          res.setHeader('Content-Type', 'text/html'); res.end(html);
-        }); },
-      }] });
-    await server.listen();
-    const address = server.httpServer!.address();
-    if (!address || typeof address !== 'object') throw new Error('Vite did not bind');
-    origin = 'http://127.0.0.1:' + address.port;
-    browser = await chromium.launch({ headless: true, executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH });
-  }, 30_000);
-  afterAll(async () => { await browser?.close(); await server?.close(); });
+  setupViteBrowser('polaris-tun-refresh-vite-', root, {
+    name: 'tun-refresh-fixture',
+    resolveId(id) { if (id === '/tun-refresh-fixture.tsx') return id; },
+    load(id) { if (id === '/tun-refresh-fixture.tsx') return entry; },
+    configureServer(vite) { vite.middlewares.use('/__tun-refresh', async (_req, res) => {
+      const html = await vite.transformIndexHtml('/__tun-refresh',
+        '<html lang="zh-CN"><meta name="viewport" content="width=device-width,initial-scale=1"><div id="root"></div><script type="module" src="/tun-refresh-fixture.tsx"></script></html>');
+      res.setHeader('Content-Type', 'text/html'); res.end(html);
+    }); },
+  }, (readyBrowser, readyOrigin) => {
+    browser = readyBrowser;
+    origin = readyOrigin;
+  });
 
   it('loads once, prevents duplicate refreshes, retains the last report on failure, and recovers', async () => {
     const page = await browser.newPage({ viewport: { width: 320, height: 740 } });

@@ -1,8 +1,7 @@
 import path from 'node:path';
-import { tmpdir } from 'node:os';
-import { chromium, type Browser } from '@playwright/test';
-import { createServer, type ViteDevServer } from 'vite';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import type { Browser } from '@playwright/test';
+import { describe, expect, it } from 'vitest';
+import { setupViteBrowser } from '@/test/vite-browser.test-support';
 
 const root = path.resolve(import.meta.dirname, '../../..');
 const entry = `
@@ -69,29 +68,22 @@ useAppStore.setState({config:{servers:[node,other],subscriptions:[],selectedServ
 useMobileFormStore.getState().open({kind:'ts-settings',serverId:'ts-1'});
 createRoot(document.getElementById('root')).render(<main className="mobile-root"><MobileFormHost/></main>);
 `;
-let server: ViteDevServer;
 let browser: Browser;
 let origin: string;
 describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('TS logout second confirmation', () => {
-  beforeAll(async () => {
-    server = await createServer({ root, cacheDir: path.join(tmpdir(), 'polaris-ts-logout-vite-' + process.pid),
-      server: { host: '127.0.0.1', port: 0, watch: null }, plugins: [{
-        name: 'ts-logout-fixture',
-        resolveId(id) { if (id === '/ts-logout-fixture.tsx') return id; },
-        load(id) { if (id === '/ts-logout-fixture.tsx') return entry; },
-        configureServer(vite) { vite.middlewares.use('/__ts-logout', async (_req, res) => {
-          const html = await vite.transformIndexHtml('/__ts-logout',
-            '<html lang="zh-CN"><meta name="viewport" content="width=device-width,initial-scale=1"><div id="root"></div><script type="module" src="/ts-logout-fixture.tsx"></script></html>');
-          res.setHeader('Content-Type', 'text/html'); res.end(html);
-        }); },
-      }] });
-    await server.listen();
-    const address = server.httpServer!.address();
-    if (!address || typeof address !== 'object') throw new Error('Vite did not bind');
-    origin = 'http://127.0.0.1:' + address.port;
-    browser = await chromium.launch({ headless: true, executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH });
-  }, 30_000);
-  afterAll(async () => { await browser?.close(); await server?.close(); });
+  setupViteBrowser('polaris-ts-logout-vite-', root, {
+    name: 'ts-logout-fixture',
+    resolveId(id) { if (id === '/ts-logout-fixture.tsx') return id; },
+    load(id) { if (id === '/ts-logout-fixture.tsx') return entry; },
+    configureServer(vite) { vite.middlewares.use('/__ts-logout', async (_req, res) => {
+      const html = await vite.transformIndexHtml('/__ts-logout',
+        '<html lang="zh-CN"><meta name="viewport" content="width=device-width,initial-scale=1"><div id="root"></div><script type="module" src="/ts-logout-fixture.tsx"></script></html>');
+      res.setHeader('Content-Type', 'text/html'); res.end(html);
+    }); },
+  }, (readyBrowser, readyOrigin) => {
+    browser = readyBrowser;
+    origin = readyOrigin;
+  });
 
   it('keeps the settings form and shows an error when a delegate unexpectedly throws', async () => {
     const page = await browser.newPage({ viewport: { width: 320, height: 740 } });

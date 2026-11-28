@@ -1,8 +1,7 @@
 import path from 'node:path';
-import { tmpdir } from 'node:os';
-import { chromium, type Browser, type Page } from '@playwright/test';
-import { createServer, type ViteDevServer } from 'vite';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import type { Browser, Page } from '@playwright/test';
+import { describe, expect, it } from 'vitest';
+import { setupViteBrowser } from '@/test/vite-browser.test-support';
 
 // Mount both production screens and retain the real app-store actions and readback.
 const root = path.resolve(import.meta.dirname, '../../..');
@@ -85,7 +84,6 @@ fixture.showScreen(params.get('screen'));
 type Route = 'home-node' | 'home-direct' | 'home-block' | 'nodes-node';
 const routes: Route[] = ['home-node', 'home-direct', 'home-block', 'nodes-node'];
 const selectedFor = (route: Route) => route === 'home-direct' ? '__direct__' : route === 'home-block' ? '__block__' : 'node-a';
-let server: ViteDevServer;
 let browser: Browser;
 let origin: string;
 
@@ -120,22 +118,18 @@ const settled = (page: Page, route: Route) => route.startsWith('home')
 
 // Opt-in matches the repository browser suites; one Chromium process, sequential cases.
 describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile explicit manual selection leaves Auto', () => {
-  beforeAll(async () => {
-    server = await createServer({ root, cacheDir: path.join(tmpdir(), 'polaris-manual-selection-'+process.pid), server: { host: '127.0.0.1', port: 0, watch: null }, plugins: [{
-      name: 'manual-selection-fixture',
-      resolveId(id) { if (id === '/manual-selection-fixture.tsx') return id; },
-      load(id) { if (id === '/manual-selection-fixture.tsx') return entry; },
-      configureServer(vite) { vite.middlewares.use('/__manual', async (_req, res) => {
-        res.setHeader('Content-Type', 'text/html');
-        res.end(await vite.transformIndexHtml('/__manual', '<html lang="zh-CN"><meta name="viewport" content="width=device-width,initial-scale=1"><div id="root"></div><script type="module" src="/manual-selection-fixture.tsx"></script></html>'));
-      }); },
-    }] });
-    await server.listen(); const address = server.httpServer!.address();
-    if (!address || typeof address !== 'object') throw Error('Vite did not bind');
-    origin = 'http://127.0.0.1:'+address.port;
-    browser = await chromium.launch({ headless: true, executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH });
-  }, 30_000);
-  afterAll(async () => { await browser?.close(); await server?.close(); });
+  setupViteBrowser('polaris-manual-selection-', root, {
+    name: 'manual-selection-fixture',
+    resolveId(id) { if (id === '/manual-selection-fixture.tsx') return id; },
+    load(id) { if (id === '/manual-selection-fixture.tsx') return entry; },
+    configureServer(vite) { vite.middlewares.use('/__manual', async (_req, res) => {
+      res.setHeader('Content-Type', 'text/html');
+      res.end(await vite.transformIndexHtml('/__manual', '<html lang="zh-CN"><meta name="viewport" content="width=device-width,initial-scale=1"><div id="root"></div><script type="module" src="/manual-selection-fixture.tsx"></script></html>'));
+    }); },
+  }, (readyBrowser, readyOrigin) => {
+    browser = readyBrowser;
+    origin = readyOrigin;
+  });
 
   it('keeps proxy actions busy across tabs while a start or stop awaits the bridge', async () => {
     const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
