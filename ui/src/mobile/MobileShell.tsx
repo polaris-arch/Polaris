@@ -139,7 +139,9 @@ export function MobileShell({
       // Measure the same usable width before and after a pushed page restores its rail.
       const hiddenRail = shell.dataset.navigation === 'hidden' && (railSide === 'left' || railSide === 'right');
       const edgeInset = hiddenRail ? parseFloat(rootStyle.getPropertyValue(railSide === 'left' ? '--safe-l' : '--safe-r')) || 0 : 0;
-      const railWidth = hiddenRail ? parseFloat(shellStyle.getPropertyValue('--m-navigation-rail-width')) + edgeInset : 0;
+      const guideWidth = parseFloat(rootStyle.getPropertyValue('--ios-nav-space'));
+      const railWidth = hiddenRail ? (Number.isFinite(guideWidth)
+        ? guideWidth : parseFloat(shellStyle.getPropertyValue('--m-navigation-rail-width')) + edgeInset) : 0;
       const pageWidth = Math.min(rect.width, scroll.clientWidth - railWidth);
       const font = parseFloat(rootStyle.fontSize);
       const leftPadding = parseFloat(style.paddingLeft) - (railSide === 'left' ? edgeInset : 0);

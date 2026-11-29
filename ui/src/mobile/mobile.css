@@ -890,6 +890,21 @@ button.m-pending-text {
 :root[data-mobile-os='ios'][data-mobile-navigation-rail='right'][dir='rtl'] .m-nav { grid-column: 1; }
 :root[data-mobile-os='ios'][data-mobile-navigation-rail='right'][dir='rtl'] .m-shell[data-navigation='visible'] .m-toast-host { grid-area: 1 / 2 / 2 / 3; }
 
+/* The UIKit bar guide and its clear vertical segment already account for
+ * the edge. Keep the same navigation in the guide without another inset. */
+:root[data-mobile-os='ios'][data-ios-native-bar] .m-shell { --ios-rail-w: var(--ios-nav-width); }
+:root[data-mobile-os='ios'][data-ios-native-bar][data-mobile-navigation-rail] .m-nav {
+  align-self: start;
+  width: var(--ios-nav-width);
+  height: var(--ios-nav-height);
+  margin: var(--ios-nav-top) var(--ios-nav-right) 0 var(--ios-nav-left);
+  padding: 0;
+  border: 0;
+}
+:root[data-mobile-os='ios'][data-ios-native-bar][data-mobile-navigation-rail] .m-nav-item { min-height: var(--tap-min); }
+/* Consume free space above the tabs, leaving short guides scrollable. */
+:root[data-mobile-os='ios'][data-ios-native-bar][data-mobile-navigation-rail] .m-nav-item:first-child { margin-top: auto; }
+
 /* Reserved geometry adjusts only the colliding chrome in its existing flow or
  * containing block. The scroll/page dimensions are never assigned a safe pane. */
 :root:is([data-mobile-os='ios'], [data-mobile-os='android']) .m-nav[data-ios-reserved-adjusted],

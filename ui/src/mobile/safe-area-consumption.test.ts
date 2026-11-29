@@ -192,6 +192,11 @@ const transfer = (sel: string, prop: string, value: string, owner: string, owner
 const leftRail = ios('.m-nav', '[data-mobile-navigation-rail="left"]');
 transfer(iosBar, 'padding-left', '0', iosBar, 'padding-right', '--safe-r');
 transfer(leftRail, 'padding-right', '0', leftRail, 'padding-left', '--safe-l');
+// The UIKit guide consumes the physical edge inset through its computed track margins.
+const guidedRail = ios('.m-nav', '[data-ios-native-bar][data-mobile-navigation-rail]');
+for (const edge of ['left', 'right']) {
+  transfer(guidedRail, `padding-${edge}`, '0', guidedRail, `margin-${edge}`, `--ios-nav-${edge}`);
+}
 transfer(ios('.mn-sheet'), 'padding-bottom', 'var(--card-padding)', ios('.m-shell'), 'padding-bottom', '--safe-b');
 transfer(ios('.m-form-layer'), 'padding-top', 'var(--ios-form-safe-top)', ios('.m-form-layer'), '--ios-form-safe-top', '--safe-t');
 for (const [edge, variable] of [['left', '--safe-l'], ['right', '--safe-r']] as const) {

@@ -1,6 +1,7 @@
 /** UIKit regions use physical WebView points. These helpers never partition the scroll/list DOM. */
 export interface LayoutRect { x: number; y: number; width: number; height: number }
 export interface ReservedRegion extends LayoutRect { kind: 'division' | 'occlusion'; orientation?: 'horizontal' | 'vertical' }
+interface VerticalBarLayout { frame: LayoutRect; statusBar?: LayoutRect }
 export interface IosViewportValue {
   width: number;
   height: number;
@@ -11,6 +12,7 @@ export interface IosViewportValue {
   keyboardVisibleBottom?: number;
   windowAspectRatio?: number;
   verticalBarSide: 'left' | 'right' | 'unspecified';
+  verticalBarLayout?: VerticalBarLayout;
   reservedRegions: ReservedRegion[];
 }
 export interface IosViewportFrame extends LayoutRect { scale: number }
@@ -27,6 +29,13 @@ const bottom = (r: LayoutRect): number => r.y + r.height;
 const finite = (n: unknown): n is number => typeof n === 'number' && Number.isFinite(n);
 const clamp = (n: number, low: number, high: number): number => Math.max(low, Math.min(high, n));
 
+function readRect(value: unknown): LayoutRect | null {
+  if (!value || typeof value !== 'object') return null;
+  const { x, y, width, height } = value as Record<string, unknown>;
+  return finite(x) && x >= 0 && finite(y) && y >= 0 &&
+    finite(width) && width > 0 && finite(height) && height > 0 ? { x, y, width, height } : null;
+}
+
 export function readIosViewport(value: unknown): IosViewportValue | null {
   if (!value || typeof value !== 'object') return null;
   const v = value as Record<string, unknown>;
@@ -40,16 +49,21 @@ export function readIosViewport(value: unknown): IosViewportValue | null {
   });
   const insets = Object.fromEntries(['top', 'right', 'bottom', 'left', 'keyboardVisibleBottom']
     .filter((key) => finite(v[key]) && v[key] >= 0).map((key) => [key, v[key]]));
+  const bar = v.verticalBarLayout as { frame?: unknown; statusBar?: unknown } | undefined;
+  const frame = readRect(bar?.frame), statusBar = readRect(bar?.statusBar);
+  const verticalBarLayout = frame && (bar?.statusBar === undefined || statusBar)
+    ? { frame, statusBar: statusBar ?? undefined } : undefined;
   return { width: v.width, height: v.height, ...insets,
     windowAspectRatio: finite(v.windowAspectRatio) && v.windowAspectRatio > 0 ? v.windowAspectRatio : undefined,
     verticalBarSide: v.verticalBarSide === 'left' || v.verticalBarSide === 'right' ? v.verticalBarSide : 'unspecified',
+    verticalBarLayout,
     reservedRegions };
 }
 
 function navigationRailSide(root: HTMLElement, ios: boolean, value: IosViewportValue | null): 'left' | 'right' | null {
+  if (root.dataset.foldPosture === 'tabletop') return null;
   const systemSide = ios ? root.dataset.iosVerticalBarSide : undefined;
   if (systemSide === 'left' || systemSide === 'right') return systemSide;
-  if (root.dataset.foldPosture === 'tabletop') return null;
   const width = root.clientWidth;
   const pad = ios && root.hasAttribute('data-ios-pad');
   const compactHeight = root.dataset.iosVerticalSizeClass === 'compact';
@@ -194,6 +208,55 @@ export function avoidReserved(
   return candidates.find((c) => !regions.some((r) => intersectsReserved(c.frame, r))) ?? null;
 }
 
+const BAR_CSS = ['--ios-nav-space', '--ios-nav-width', '--ios-nav-height',
+  '--ios-nav-top', '--ios-nav-left', '--ios-nav-right'] as const;
+type BarCss = Record<(typeof BAR_CSS)[number], number>;
+
+function placeNativeBar(
+  root: HTMLElement, native: IosViewportValue | null, rail: 'left' | 'right' | null,
+  viewport: IosViewportFrame, regions: ReservedRegion[],
+): BarCss | null {
+  if (!rail || !native?.verticalBarLayout || native.verticalBarSide !== rail ||
+    root.dataset.foldPosture === 'tabletop' || viewport.scale !== 1 || viewport.x !== 0 || viewport.y !== 0) return null;
+  const width = root.clientWidth, scale = width / native.width;
+  const top = (native.top ?? 0) * scale;
+  const low = Math.min(viewport.height, (native.height - (native.bottom ?? 0)) * scale);
+  const edge = (native[rail] ?? 0) * scale;
+  const toCss = (r: LayoutRect): LayoutRect => ({ x: r.x * scale, y: r.y * scale, width: r.width * scale, height: r.height * scale });
+  const guide = toCss(native.verticalBarLayout.frame);
+  if (guide.x < 0 || right(guide) > width + 0.01) return null;
+  const space = Math.max(edge, rail === 'left' ? right(guide) : width - guide.x);
+  if (space > width / 2) return null;
+  const status = native.verticalBarLayout.statusBar && toCss(native.verticalBarLayout.statusBar);
+  const topOfTabs = status && intersectRects(guide, status) ? Math.max(top, bottom(status)) : top;
+  const bounds = intersectRects(guide, { x: 0, y: topOfTabs, width, height: low - topOfTabs });
+  const tap = Number.parseFloat(getComputedStyle(root).getPropertyValue('--tap-min')) || 48;
+  if (!bounds || guide.width < tap || bounds.width + 0.01 < guide.width || bounds.height < tap) return null;
+  const clear = avoidReserved(bounds, bounds, regions, { width: bounds.width, height: tap });
+  if (!clear) return null;
+  const { frame } = clear;
+  const innerX = rail === 'left' ? 0 : width - space;
+  return {
+    '--ios-nav-space': space,
+    '--ios-nav-width': frame.width,
+    '--ios-nav-height': frame.height,
+    '--ios-nav-top': frame.y - top,
+    '--ios-nav-left': Math.max(0, frame.x - innerX),
+    '--ios-nav-right': Math.max(0, innerX + space - right(frame)),
+  };
+}
+
+function setNativeBarCss(root: HTMLElement, values: BarCss | null): void {
+  const applied = root.hasAttribute('data-ios-native-bar');
+  if (applied !== Boolean(values)) root.toggleAttribute('data-ios-native-bar', Boolean(values));
+  for (const key of BAR_CSS) {
+    const css = values ? `${values[key]}px` : '';
+    if (root.style.getPropertyValue(key) === css) continue;
+    if (values) root.style.setProperty(key, css);
+    else root.style.removeProperty(key);
+  }
+}
+
 const TARGETS = '.m-nav,.m-pending-slot,.m-toast-host,.h-sheet,.mn-sheet,.m-form-panel,.m-select-panel';
 const OWNED = ['--ios-region-left', '--ios-region-top', '--ios-region-bottom', '--ios-region-width', '--ios-region-height', '--ios-region-align'];
 const rectOf = (el: Element): LayoutRect => {
@@ -261,6 +324,7 @@ function installNativeLayout(ios: boolean, onApplied: () => void = () => {}): ()
       width: visual?.width ?? window.innerWidth,
       height: Math.max(0, Math.min(visual?.height ?? window.innerHeight, Number.isFinite(nativeBottom) ? nativeBottom / scale : Infinity)), scale };
     const regions = value ? iosRegionsInCss(value, root.clientWidth, viewport) : [];
+    if (ios) setNativeBarCss(root, placeNativeBar(root, value, rail, viewport, regions));
     if (criticalAction && (!regions.length || !criticalAction.isConnected)) {
       delete criticalAction.dataset.iosReservedUnresolved;
       criticalAction = null;
@@ -408,6 +472,7 @@ function installNativeLayout(ios: boolean, onApplied: () => void = () => {}): ()
     window.visualViewport?.removeEventListener('scroll', schedule);
     document.removeEventListener('focusin', focus);
     applyNativeFoldLayout(null);
+    if (ios) setNativeBarCss(root, null);
     delete root.dataset.mobileNavigationRail;
   };
 }

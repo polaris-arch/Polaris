@@ -256,6 +256,56 @@ describe('local UIKit reserved-region consumption', () => {
     }
   });
 
+  it.each([
+    { width: 466, height: 678, side: 'right', dir: 'ltr', clearBottom: 654 },
+    { width: 951, height: 669, side: 'left', dir: 'rtl', clearBottom: 284 },
+  ] as const)('uses an unobscured UIKit guide at $width px on the $side', async ({
+    width, height, side, dir, clearBottom,
+  }) => {
+    const page = await fixture({ side, dir });
+    try {
+      await page.setViewportSize({ width, height });
+      const x = side === 'left' ? 14 : width - 94;
+      const frame = { x, y: 0, width: 80, height };
+      const statusBar = { x, y: 20, width: 80, height: 129 };
+      const camera = { kind: 'occlusion' as const, x: x + 20, y: 130, width: 40, height: 34 };
+      await page.evaluate(({ width, height, side, clearBottom, frame, statusBar, camera }) => {
+        window.__polarisIosViewport = { sequence: 2, value: { width, height, verticalBarSide: side,
+          top: 12, [side]: 84, bottom: 24, keyboardVisibleBottom: clearBottom,
+          verticalBarLayout: { frame, statusBar }, reservedRegions: [camera] } };
+        window.dispatchEvent(new Event('polaris-ios-viewport-change'));
+      }, { width, height, side, clearBottom, frame, statusBar, camera });
+      await settle(page);
+      const nav = page.locator('.m-nav'), scroller = page.locator('.m-screen-viewport');
+      const bounds = (await nav.boundingBox())!;
+      expect(bounds).toMatchObject({ x, y: 164, width: 80, height: clearBottom - 164 });
+      expect((await scroller.boundingBox())!.width).toBe(width - 94);
+      expect(await overlaps(page, '.m-nav', [camera, { kind: 'occlusion', ...statusBar }])).toBe(false);
+      const first = (await nav.getByRole('button', { name: 'Home' }).boundingBox())!;
+      expect(first.height).toBeGreaterThanOrEqual(48);
+      const last = nav.getByRole('button', { name: 'Settings' });
+      expect(first.y > bounds.y).toBe(clearBottom > 300);
+      if (clearBottom > 300) expect((await last.boundingBox())!.y + first.height).toBe(clearBottom);
+      else {
+        await last.click();
+        expect(await nav.evaluate(el => el.scrollTop)).toBeGreaterThan(0);
+      }
+
+      // A status bar that consumes the guide and a missing guide both leave the original nav available.
+      for (const layout of [{ frame, statusBar: frame }, undefined]) {
+        await page.evaluate(layout => {
+          const viewport = window.__polarisIosViewport!;
+          viewport.value.verticalBarLayout = layout;
+          viewport.sequence += 1;
+          window.dispatchEvent(new Event('polaris-ios-viewport-change'));
+        }, layout);
+        await settle(page);
+        expect(await page.locator('html').getAttribute('data-ios-native-bar')).toBeNull();
+        expect((await nav.boundingBox())!.width).toBe(165);
+      }
+    } finally { await page.close(); }
+  });
+
   it('tabletop keeps content, pending actions and navigation above the fold without replacing the scroll node', async () => {
     const page = await fixture({ side: 'right' });
     try {
@@ -264,6 +314,7 @@ describe('local UIKit reserved-region consumption', () => {
       const value: ReservedRegion[] = [{ kind: 'division', x: 0, y: 400, width: 800, height: 0 }];
       await regions(page, value);
       expect(await overlaps(page, '.m-nav', value)).toBe(false);
+      expect(await page.locator('.m-nav').evaluate(el => getComputedStyle(el).flexDirection)).toBe('row');
       for (const selector of ['.m-shell', '.m-scroll', '.m-pending-slot', '.m-nav']) {
         const bounds = (await page.locator(selector).boundingBox())!;
         expect(bounds.y + bounds.height).toBeLessThanOrEqual(400);

@@ -12,6 +12,28 @@ private struct ReservedViewportRegion: Encodable, Equatable {
     let height: Double
 }
 
+private struct ViewportRect: Encodable, Equatable {
+    let x: Double
+    let y: Double
+    let width: Double
+    let height: Double
+
+    init?(_ frame: CGRect, in bounds: CGRect) {
+        let rect = frame.intersection(bounds)
+        guard !rect.isEmpty, !rect.isInfinite, rect.minX.isFinite, rect.minY.isFinite,
+              rect.width.isFinite, rect.height.isFinite else { return nil }
+        x = rect.minX - bounds.minX
+        y = rect.minY - bounds.minY
+        width = rect.width
+        height = rect.height
+    }
+}
+
+private struct VerticalBarViewportLayout: Encodable, Equatable {
+    let frame: ViewportRect
+    let statusBar: ViewportRect?
+}
+
 private struct ViewportSnapshot: Encodable, Equatable {
     let x: Double
     let y: Double
@@ -28,6 +50,7 @@ private struct ViewportSnapshot: Encodable, Equatable {
     let keyboardVisibleBottom: Double
     let verticalBarEdge: String
     let verticalBarSide: String
+    let verticalBarLayout: VerticalBarViewportLayout?
     let reservedRegions: [ReservedViewportRegion]
 }
 
@@ -45,6 +68,8 @@ final class ViewportObserver: UIView {
     private var loadingObservation: NSKeyValueObservation?
     private var traitRegistration: (any UITraitChangeRegistration)?
     private var barTraitRegistration: (any UITraitChangeRegistration)?
+    private var barGuideEdge: UIRectEdge?
+    private var barGuide: UILayoutGuide?
     private var reservedRegions: [ReservedViewportRegion] = []
     private var regionBounds: CGRect?
     private weak var regionWindow: UIWindow?
@@ -116,7 +141,20 @@ final class ViewportObserver: UIView {
         regionWindow = webview?.window
         refresh()
     }
-    override func safeAreaInsetsDidChange() { super.safeAreaInsetsDidChange(); refresh() }
+    @available(iOS 27.1, *)
+    private static func barLayout(for webview: WKWebView, guide: UILayoutGuide) -> VerticalBarViewportLayout? {
+        guard let scene = webview.window?.windowScene, let status = scene.statusBarManager else { return nil }
+        let bounds = webview.bounds
+        guard let frame = ViewportRect(guide.layoutFrame, in: bounds) else { return nil }
+        if status.isStatusBarHidden { return VerticalBarViewportLayout(frame: frame, statusBar: nil) }
+        let statusFrame = status.statusBarFrame
+        guard !statusFrame.isEmpty, !statusFrame.isInfinite, statusFrame.minX.isFinite, statusFrame.minY.isFinite,
+              statusFrame.width.isFinite, statusFrame.height.isFinite else { return nil }
+        let localStatus = scene.effectiveGeometry.coordinateSpace.convert(statusFrame, to: webview)
+        return VerticalBarViewportLayout(frame: frame, statusBar: ViewportRect(localStatus, in: bounds))
+    }
+
+    override func safeAreaInsetsDidChange() { super.safeAreaInsetsDidChange(); setNeedsLayout(); refresh() }
     override func didMoveToWindow() {
         super.didMoveToWindow()
         if window == nil { releaseObservations(); return }
@@ -157,6 +195,8 @@ final class ViewportObserver: UIView {
         traitRegistration = nil
         if let barTraitRegistration { unregisterForTraitChanges(barTraitRegistration) }
         barTraitRegistration = nil
+        barGuide = nil
+        barGuideEdge = nil
         reservedRegions = []
         regionBounds = nil
         regionWindow = nil
@@ -179,21 +219,6 @@ final class ViewportObserver: UIView {
             self.forceQueued = false
             guard !self.detached, let webview = self.webview, webview.window != nil,
                   webview.bounds.width > 0, webview.bounds.height > 0 else { return }
-            // A trait/window callback can arrive before its scheduled layout.
-            // Complete tracked capture first, then pair it with current bounds.
-            if self.regionBounds != webview.bounds || self.regionWindow !== webview.window {
-                self.setNeedsLayout()
-            }
-            self.layoutIfNeeded()
-            guard self.regionBounds == webview.bounds,
-                  self.regionWindow === webview.window else { return }
-            let bounds = webview.bounds
-            let insets = webview.safeAreaInsets
-            let keyboardFrame = self.convert(self.keyboardLayoutGuide.layoutFrame, to: webview)
-            let keyboardIntersection = bounds.intersection(keyboardFrame)
-            let keyboardVisibleBottom = keyboardIntersection.isNull || keyboardIntersection.isEmpty
-                ? bounds.height
-                : max(0, min(bounds.height, keyboardIntersection.minY - bounds.minY))
             var barEdge = "unspecified", barSide = "unspecified"
             if #available(iOS 27.1, *) {
                 switch webview.traitCollection.verticalBarEdge {
@@ -203,9 +228,40 @@ final class ViewportObserver: UIView {
                 }
                 if barEdge != "unspecified" {
                     let leadingIsLeft = webview.effectiveUserInterfaceLayoutDirection == .leftToRight
-                    barSide = (barEdge == "leading") == leadingIsLeft ? "left" : "right"
+                    let left = (barEdge == "leading") == leadingIsLeft
+                    barSide = left ? "left" : "right"
+                    let edge: UIRectEdge = left ? .left : .right
+                    if self.barGuideEdge != edge {
+                        // Attach before flushing the owning view's layout. A
+                        // guide created by the child during layout has no frame yet.
+                        self.barGuide = webview.layoutGuide(for: .bar(onEdge: edge, extent: 80))
+                        self.barGuideEdge = edge
+                        webview.setNeedsLayout()
+                    }
+                    webview.layoutIfNeeded()
                 }
             }
+            // A trait/window callback can arrive before its scheduled layout.
+            // Complete tracked capture first, then pair it with current bounds.
+            if self.regionBounds != webview.bounds || self.regionWindow !== webview.window {
+                self.setNeedsLayout()
+            }
+            self.layoutIfNeeded()
+            guard self.regionBounds == webview.bounds,
+                  self.regionWindow === webview.window else { return }
+            let bounds = webview.bounds
+            let barLayout: VerticalBarViewportLayout?
+            if #available(iOS 27.1, *), let guide = self.barGuide, barSide != "unspecified" {
+                barLayout = Self.barLayout(for: webview, guide: guide)
+            } else {
+                barLayout = nil
+            }
+            let insets = webview.safeAreaInsets
+            let keyboardFrame = self.convert(self.keyboardLayoutGuide.layoutFrame, to: webview)
+            let keyboardIntersection = bounds.intersection(keyboardFrame)
+            let keyboardVisibleBottom = keyboardIntersection.isNull || keyboardIntersection.isEmpty
+                ? bounds.height
+                : max(0, min(bounds.height, keyboardIntersection.minY - bounds.minY))
             let snapshot = ViewportSnapshot(x: bounds.minX, y: bounds.minY, width: bounds.width, height: bounds.height,
                 top: insets.top, right: insets.right, bottom: insets.bottom, left: insets.left,
                 horizontalSizeClass: Self.sizeClass(webview.traitCollection.horizontalSizeClass),
@@ -213,7 +269,7 @@ final class ViewportObserver: UIView {
                 isPad: webview.traitCollection.userInterfaceIdiom == .pad,
                 fontScale: UIFontMetrics(forTextStyle: .body).scaledValue(for: 16, compatibleWith: webview.traitCollection) / 16,
                 keyboardVisibleBottom: keyboardVisibleBottom,
-                verticalBarEdge: barEdge, verticalBarSide: barSide,
+                verticalBarEdge: barEdge, verticalBarSide: barSide, verticalBarLayout: barLayout,
                 reservedRegions: self.reservedRegions)
             if !force {
                 if snapshot == self.pending?.0 { return }
