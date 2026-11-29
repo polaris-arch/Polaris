@@ -18,7 +18,7 @@ import { i18nReady } from '/src/i18n';
 import '/src/styles/index.css';
 await i18nReady;
 const test = window.__lockTest = {};
-api.privacy.hasPassword = async () => true;
+api.privacy.hasPassword = () => new Promise((resolve) => setTimeout(() => resolve(true), 100));
 api.privacy.unlock = async (password) => ({ ok: password === 'open' });
 api.config.setPrivacyMode = async (value) => useAppStore.setState({ privacyMode: value });
 useAppStore.setState({ privacyMode: false });
@@ -69,7 +69,7 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1').each([
     await page.evaluate('window.__lockTest.lock()');
     await page.locator('#lock-pw').waitFor();
     expect(await page.locator('#original-draft').isVisible()).toBe(false);
-    expect(await page.evaluate('document.activeElement.id')).toBe('lock-pw');
+    await expect.poll(() => page.evaluate('document.activeElement.id')).toBe('lock-pw');
     await page.keyboard.press('Escape');
     await page.mouse.click(4, 4);
     expect(await page.locator('#lock-overlay').isVisible()).toBe(true);
@@ -77,6 +77,10 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1').each([
     expect(await page.locator('#late-draft').isVisible()).toBe(false);
     expect(await page.evaluate('window.__lockTest.layers()')).toEqual(['lock-overlay']);
     await page.evaluate('window.__lockTest.remove("late")');
+    await page.locator('#lock-pw').fill('wrong');
+    await page.locator('#lock-overlay button').click();
+    await expect.poll(() => page.evaluate('document.activeElement.id')).toBe('lock-pw');
+    expect(await page.locator('#lock-pw').inputValue()).toBe('');
     await page.locator('#lock-pw').fill('open');
     await page.locator('#lock-pw').press('Enter');
     await page.locator('#original-draft').waitFor({ state: 'visible' });

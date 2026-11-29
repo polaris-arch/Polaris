@@ -29,6 +29,7 @@ export default function LockOverlay() {
   const [passwordRead, setPasswordRead] = useState(0);
   const [err, setErr] = useState('');
   const [busy, setBusy] = useState(false);
+  const disabled = busy || hasPassword === null;
   const inputRef = useRef<HTMLInputElement>(null);
   const dialogRef = useRef<HTMLDialogElement>(null);
 
@@ -37,7 +38,6 @@ export default function LockOverlay() {
     if (!privacyMode || !dialog) return;
     if (!dialog.open) dialog.showModal();
     useDialogTopLayerStore.getState().register(dialog);
-    inputRef.current?.focus();
     return () => {
       useDialogTopLayerStore.getState().unregister(dialog);
       if (dialog.open) dialog.close();
@@ -46,18 +46,21 @@ export default function LockOverlay() {
 
   // 进入锁定态：查是否设了密码（决定空密码放行）+ 复位输入/错误 + 聚焦密码框（对齐原型 openLock）。
   useEffect(() => {
-    if (!privacyMode) return;
-    let cancelled = false;
     setHasPassword(null);
     setPw('');
     setErr('');
+    if (!privacyMode) return;
+    let cancelled = false;
     void api.privacy
       .hasPassword()
       .then((value) => { if (!cancelled) setHasPassword(value); })
       .catch(() => { if (!cancelled) setErr(t('privacy.passwordStatusFailed')); });
-    const id = setTimeout(() => inputRef.current?.focus(), 50);
-    return () => { cancelled = true; clearTimeout(id); };
+    return () => { cancelled = true; };
   }, [privacyMode, passwordRead, t]);
+
+  useLayoutEffect(() => {
+    if (privacyMode && !disabled) inputRef.current?.focus();
+  }, [privacyMode, disabled]);
 
   const submit = useCallback(async () => {
     if (busy || hasPassword === null) return;
@@ -76,7 +79,6 @@ export default function LockOverlay() {
       } else {
         setErr(t('privacy.wrongPassword'));
         setPw('');
-        inputRef.current?.focus();
       }
     } catch {
       setErr(t('privacy.wrongPassword'));
@@ -109,13 +111,13 @@ export default function LockOverlay() {
             placeholder="••••••••"
             autoComplete="off"
             value={pw}
-            disabled={busy || hasPassword === null}
+            disabled={disabled}
             onChange={(e) => setPw(e.target.value)}
             onKeyDown={(e) => {
               if (e.key === 'Enter') void submit();
             }}
           />
-          <button className="btn flow" disabled={busy || hasPassword === null} onClick={() => void submit()}>
+          <button className="btn flow" disabled={disabled} onClick={() => void submit()}>
             {busy ? (
               <span className="spinner spin-inline" role="status" aria-label={t('common.loading')} />
             ) : (
