@@ -1320,10 +1320,7 @@ impl ProxyRuntime {
         passive_android: bool,
         android_preparation: &mut Option<super::android_bridge::AndroidMainPreparation>,
         restore_applied: bool,
-        ios_legacy_recovery_digest: Option<&str>,
     ) -> Result<ProxyStatus, StartError> {
-        #[cfg(not(target_os = "ios"))]
-        let _ = ios_legacy_recovery_digest;
         // 早退让位（#176）：入口即被更新的 start/stop 接管 → 别白做 config 生成/写盘/端口解析。
         // 这只是省功，**不是**孤儿防线——真正的防线是下方 spawn 临界区内的持锁判世代。
         if self.gate.generation() != my_gen {
@@ -2163,7 +2160,10 @@ impl ProxyRuntime {
                     // are retained before the single native dispatcher can submit.
                     main_reservation.arm_external_start();
                     match async {
-                        let ready = match ios_legacy_recovery_digest {
+                        let ready = match native_producer
+                            .as_ref()
+                            .and_then(|producer| producer.legacy_recovery_digest.get())
+                        {
                             Some(digest) => {
                                 tauri_plugin_polaris_ios::start_legacy_recovery_prepared(
                                     &start, digest,

@@ -1198,7 +1198,7 @@ async fn action_producer_cannot_rebase_after_stop_or_cancellation() {
     assert!(runtime
         .register_normal_start(
             different_failure_config(),
-            true,
+            NormalStartMode::JoinExisting,
             Some((captured, Arc::clone(&attempt))),
             None,
         )
@@ -1209,7 +1209,7 @@ async fn action_producer_cannot_rebase_after_stop_or_cancellation() {
     assert!(runtime
         .register_normal_start(
             different_failure_config(),
-            true,
+            NormalStartMode::JoinExisting,
             Some((stopped, attempt)),
             None
         )
@@ -1228,7 +1228,7 @@ async fn cancellation_after_queue_before_dispatch_cannot_birth_a_producer() {
     let mut completion = runtime
         .register_normal_start(
             different_failure_config(),
-            true,
+            NormalStartMode::JoinExisting,
             Some((captured, Arc::clone(&attempt))),
             None,
         )

@@ -245,6 +245,13 @@ pub(super) enum NormalStartCompletion {
     Superseded,
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum NormalStartMode {
+    JoinExisting,
+    Explicit,
+    IosLegacyRecovery,
+}
+
 #[derive(Clone)]
 pub(super) struct NormalStart {
     digest: String,
@@ -330,12 +337,23 @@ pub(super) struct NormalStartClaim {
     pub(super) completion: watch::Sender<NormalStartCompletion>,
     pub(super) expected: u64,
     pub(super) startup: bool,
+    #[cfg(target_os = "ios")]
     pub(super) ios_legacy_recovery: bool,
     identity: Arc<ProducerCell>,
     attempt: Option<Arc<crate::runtime::tailscale_login_core::Attempt>>,
 }
 
 impl NormalStartClaim {
+    #[cfg(target_os = "ios")]
+    pub(super) fn retain_legacy_recovery_digest(&self, digest: String) -> Result<(), StartError> {
+        self.identity
+            .legacy_recovery_digest
+            .set(digest)
+            .map_err(|_| {
+                StartError::from("Legacy VPN recovery preparation was already retained".to_owned())
+            })
+    }
+
     pub(super) fn while_active<T>(&self, action: impl FnOnce() -> T) -> Option<T> {
         match &self.attempt {
             Some(attempt) => attempt.while_active(action),
@@ -1461,6 +1479,7 @@ impl ProxyRuntime {
                 completion,
                 expected: base,
                 startup: false,
+                #[cfg(target_os = "ios")]
                 ios_legacy_recovery: false,
                 identity,
                 attempt: None,
@@ -1569,7 +1588,7 @@ impl ProxyRuntime {
         self: &Arc<Self>,
         config: Value,
     ) -> Result<watch::Receiver<NormalStartCompletion>, StartError> {
-        self.register_normal_start(config, true, None, None, false)
+        self.register_normal_start(config, NormalStartMode::JoinExisting, None, None)
     }
 
     /// Explicit Start is a new user intent, even when its configuration is unchanged.
@@ -1577,14 +1596,14 @@ impl ProxyRuntime {
         self: &Arc<Self>,
         config: Value,
     ) -> Result<watch::Receiver<NormalStartCompletion>, StartError> {
-        self.register_normal_start(config, false, None, None, false)
+        self.register_normal_start(config, NormalStartMode::Explicit, None, None)
     }
 
     pub(super) fn ios_legacy_recovery_start_completion(
         self: &Arc<Self>,
         config: Value,
     ) -> Result<watch::Receiver<NormalStartCompletion>, StartError> {
-        self.register_normal_start(config, false, None, None, true)
+        self.register_normal_start(config, NormalStartMode::IosLegacyRecovery, None, None)
     }
 
     pub(crate) fn startup_admission(&self) -> Result<StartupAdmission, StartError> {
@@ -1603,16 +1622,15 @@ impl ProxyRuntime {
         config: Value,
         admission: StartupAdmission,
     ) -> Result<watch::Receiver<NormalStartCompletion>, StartError> {
-        self.register_normal_start(config, true, None, Some(admission), false)
+        self.register_normal_start(config, NormalStartMode::JoinExisting, None, Some(admission))
     }
 
     fn register_normal_start(
         self: &Arc<Self>,
         config: Value,
-        join_existing: bool,
+        mode: NormalStartMode,
         scope: Option<(u64, Arc<crate::runtime::tailscale_login_core::Attempt>)>,
         startup: Option<StartupAdmission>,
-        ios_legacy_recovery: bool,
     ) -> Result<watch::Receiver<NormalStartCompletion>, StartError> {
         let config_digest = digest(&config).map_err(|error| StartError::from(error.to_string()))?;
         let mut current = self
@@ -1644,10 +1662,9 @@ impl ProxyRuntime {
             {
                 return Err(StartError::from("superseded".to_owned()));
             }
-            if let Some(start) = current
-                .as_ref()
-                .filter(|start| join_existing && start.digest == config_digest)
-            {
+            if let Some(start) = current.as_ref().filter(|start| {
+                mode == NormalStartMode::JoinExisting && start.digest == config_digest
+            }) {
                 let join = match &*start.completion.borrow() {
                     NormalStartCompletion::Pending(generation) => *generation == base,
                     NormalStartCompletion::Starting(generation) => *generation == base,
@@ -1674,7 +1691,8 @@ impl ProxyRuntime {
                     completion: completion.clone(),
                     expected: base,
                     startup,
-                    ios_legacy_recovery,
+                    #[cfg(target_os = "ios")]
+                    ios_legacy_recovery: mode == NormalStartMode::IosLegacyRecovery,
                     identity,
                     attempt,
                 };
@@ -1829,9 +1847,12 @@ impl ProxyRuntime {
                     .ok_or(MainPrerequisiteError::ReadyUnknown)?
             } else {
                 match binding.expected_generation.zip(binding.attempt.clone()) {
-                    Some(scope) => {
-                        self.register_normal_start(saved, true, Some(scope), None, false)
-                    }
+                    Some(scope) => self.register_normal_start(
+                        saved,
+                        NormalStartMode::JoinExisting,
+                        Some(scope),
+                        None,
+                    ),
                     None => self.normal_start_completion(saved),
                 }
                 .map_err(MainPrerequisiteError::Failed)?

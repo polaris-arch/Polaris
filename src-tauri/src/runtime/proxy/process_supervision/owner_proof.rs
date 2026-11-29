@@ -14,6 +14,9 @@ pub(in crate::runtime::proxy) struct ProducerCell {
     admitted_generation: AtomicU64,
     dispatch_finished: AtomicBool,
     factories: Mutex<Vec<Arc<NativeFactory>>>,
+    // Only the admitted continuation can use the preflight report digest.
+    #[cfg(target_os = "ios")]
+    pub(in crate::runtime::proxy) legacy_recovery_digest: std::sync::OnceLock<String>,
 }
 
 impl ProducerCell {
@@ -27,6 +30,8 @@ impl ProducerCell {
             admitted_generation: AtomicU64::new(0),
             dispatch_finished: AtomicBool::new(false),
             factories: Mutex::new(Vec::new()),
+            #[cfg(target_os = "ios")]
+            legacy_recovery_digest: std::sync::OnceLock::new(),
         })
     }
 

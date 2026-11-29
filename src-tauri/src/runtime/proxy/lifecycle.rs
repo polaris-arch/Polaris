@@ -1072,7 +1072,8 @@ impl ProxyRuntime {
             cfg!(target_os = "android") && completion.is_some_and(|claim| claim.startup);
         let t_stale_sweep = std::time::Instant::now();
         let mut skip_deferred_cleanup = false;
-        let legacy_recovery_digest = if completion.is_some_and(|claim| claim.ios_legacy_recovery) {
+        #[cfg(target_os = "ios")]
+        if let Some(claim) = completion.filter(|claim| claim.ios_legacy_recovery) {
             let preparation = self
                 .prepare_ios_legacy_recovery(&_tailscale_gate, requested_generation)
                 .await;
@@ -1081,16 +1082,16 @@ impl ProxyRuntime {
             }
             match preparation {
                 Ok(Some(digest)) => {
+                    if let Err(error) = claim.retain_legacy_recovery_digest(digest) {
+                        return StartLeg::Finished(Err(error), None);
+                    }
                     skip_deferred_cleanup = true;
-                    Some(digest)
                 }
-                Ok(None) => None,
+                Ok(None) => {}
                 Err(error) => return StartLeg::Finished(Err(error), None),
             }
-        } else {
-            None
-        };
-        if legacy_recovery_digest.is_none()
+        }
+        if !skip_deferred_cleanup
             && !passive_android
             && !self.stale_sweep_disabled.load(Ordering::SeqCst)
         {
@@ -1187,7 +1188,6 @@ impl ProxyRuntime {
             passive_android,
             &mut android_preparation,
             attribution.restore_applied,
-            legacy_recovery_digest.as_deref(),
         ))
         .await;
         if let Some(preparation) = android_preparation {
