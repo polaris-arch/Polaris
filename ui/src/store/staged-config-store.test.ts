@@ -474,6 +474,7 @@ describe('edit admission before creating a manual draft', () => {
   });
 
   it('uses the existing retry toast without adding a manual draft when native admission is temporarily unavailable', async () => {
+    await i18nReady;
     const store = useStagedConfigStore;
     await hydrateStagedConfig(CONFIG);
     const change = entry('n1', 8443);
@@ -484,12 +485,32 @@ describe('edit admission before creating a manual draft', () => {
       expect(await store.getState().submit(change)).toBe('ignored');
       expect(store.getState()).toMatchObject({ entries: [], saveStatus: 'idle' });
       expect(fake.getItem(STAGED_STORAGE_KEY)).toBeNull();
-      expect(report).toHaveBeenCalledOnce();
-      expect(report.mock.calls[0][0]).toBe(change.label);
+      expect(report).toHaveBeenCalledExactlyOnceWith(change.label, i18n.t('errors.operationFailed'),
+        expect.objectContaining({ actions: [expect.objectContaining({ label: i18n.t('common.retry') })] }));
       report.mock.calls[0][2]?.actions?.[0]?.onClick();
       await vi.waitFor(() => expect(store.getState().completedSaveRevision).toBe(1));
       expect(saveMock).toHaveBeenCalledTimes(2);
       expect(store.getState().entries).toEqual([]);
+      expect(applyMock).not.toHaveBeenCalled();
+    } finally {
+      setToastImpl({});
+    }
+  });
+
+  it('reports that a rejected edit was not saved and offers no retry', async () => {
+    await i18nReady;
+    const store = useStagedConfigStore;
+    await hydrateStagedConfig(CONFIG);
+    const change = entry('n1', 8443);
+    const report = vi.fn<typeof import('@/lib/error-handler').toast.error>();
+    setToastImpl({ error: report });
+    try {
+      const rejected = { status: 'rejected', diagnostic: 'native validation details' } as const;
+      saveMock.mockResolvedValueOnce(rejected);
+      expect(await store.getState().submit(change)).toBe('ignored');
+      expect(report).toHaveBeenCalledExactlyOnceWith(change.label, i18n.t('errors.configEditRejected'), undefined);
+      expect(store.getState()).toMatchObject({ entries: [], latestSavedConfig: CONFIG });
+      expect(fake.getItem(STAGED_STORAGE_KEY)).toBeNull();
       expect(applyMock).not.toHaveBeenCalled();
     } finally {
       setToastImpl({});

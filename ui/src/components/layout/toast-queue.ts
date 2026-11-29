@@ -36,6 +36,8 @@
  * 谁要拿 IPv6 那条注释来「统一」掉本模块，请先回答「这条反馈陈述的事实有效期是多长」。
  */
 
+import type { ToastOptions } from '@/lib/error-handler';
+
 /** `''` 使用宿主的基础信息样式。 */
 export type ToastKind = 'ok' | 'err' | 'warn' | '';
 
@@ -54,7 +56,7 @@ export interface ToastEntry {
   /** 持续状态：不自动消失。见文件头第三节。**有动作时本位被压过**，见 `autoDismissMs`。 */
   sticky: boolean;
   /** 行内动作组（文案已翻译）。 */
-  actions?: Array<{ label: string; onClick: () => void }>;
+  actions?: ToastOptions['actions'];
   /** 显式关闭入口（文案已翻译，供 aria-label 使用）。 */
   dismiss?: { label: string };
   /** 进场后置 true → 加 `.show`（原型的 requestAnimationFrame 两帧语义）。 */

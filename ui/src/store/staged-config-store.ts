@@ -473,7 +473,7 @@ function submitEdit(
       key: `config-edit:${entries[0].id}`,
       sticky: true,
       dismiss: { label: i18n.t('common.close') },
-      actions: [{ label: i18n.t('common.retry'), onClick: () => {
+      actions: [{ label: i18n.t('common.retry'), dismissOnClick: true, onClick: () => {
         void submitEdit(set, get, entries, authoredAgainst);
       } }],
     } : undefined);
@@ -505,7 +505,8 @@ function submitEdit(
         }
         if (outcome.status === 'needsManual') return manualDraft();
         if (outcome.status === 'blockedByPending') return warn(i18n.t('home.pendingEditBlocked'));
-        if (outcome.status !== 'saved') return failed(i18n.t('common.saveFailed'), outcome.status !== 'rejected');
+        if (outcome.status === 'rejected') return failed(i18n.t('errors.configEditRejected'), false);
+        if (outcome.status !== 'saved') return failed(i18n.t('errors.operationFailed'), true);
         if (queued) queued.committedVersion = outcome.version;
         completeSave(set, get, disk, merged, entries, observedAtDispatch, outcome, false);
         return 'automatic' as const;

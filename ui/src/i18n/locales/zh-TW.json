@@ -1878,6 +1878,7 @@
     "iosLegacyRecoveryExitUnproven": "無法確認舊 VPN 延伸功能已結束。若已重新啟動，可能是返回 App 太晚。",
     "iosLegacyRecoveryUnavailable": "目前的 VPN 設定不符合復原條件。",
     "operationFailed": "操作失敗，請稍後重試",
+    "configEditRejected": "本次變更未通過檢查，未儲存",
     "systemDnsTakeoverFailed": "Linux 系統 DNS 未能接入 Polaris。代理仍在執行，但網域解析可能失敗或繞過 DNS 規則；請檢查 Helper 與 systemd-resolved 後重新連線。",
     "outboundInterfaceUnavailable": "指定的出口網卡不存在或尚未啟用。為避免改走其他網卡，本次連線未套用；請重新選擇出口網卡。",
     "systemInterfaceRequiresHelper": "節點要求系統介面。請使用桌面 TUN 與受管 Helper，或關閉該節點的系統介面。",

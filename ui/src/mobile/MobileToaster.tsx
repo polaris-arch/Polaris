@@ -170,7 +170,11 @@ export function MobileToaster(): ReactElement | null {
                   key={action.label}
                   type="button"
                   className="m-toast-action"
-                  onClick={action.onClick}
+                  disabled={action.dismissOnClick && it.leaving}
+                  onClick={() => {
+                    if (action.dismissOnClick) dismiss(it.id);
+                    action.onClick();
+                  }}
                 >
                   {action.label}
                 </button>

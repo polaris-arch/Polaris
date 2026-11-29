@@ -44,13 +44,18 @@ const saved = { servers: [server], subscriptions: [], selectedServerId: ${JSON.s
 useAppStore.setState({ servers: saved.servers, config: saved,
   invalidNodes: [], proxyStatus: { running: mode?.startsWith('warp') === true || mode?.startsWith('ts-') === true },
   switchServer: async id => { test.switched.push(id); return { status: mode === 'ts-restarting' ? 'restarting' : 'applied' }; } });
-useStagedConfigStore.setState({ enabled: mode === 'warp-staged', entries: [] });
-if (mode === 'warp-staged') {
+const staged = mode === 'warp-staged' || mode === 'warp-staged-retry';
+useStagedConfigStore.setState({ enabled: staged, entries: [] });
+if (staged) {
   useStagedConfigStore.getState().hydrate(saved);
   api.config.get = async () => saved;
   api.config.save = async (config, _deferRestart, _baseVersion, _autoApply, hotOnly) => {
     if (hotOnly !== true || config.servers.some(server => server.id === warp.id)) throw Error('unexpected WARP deletion candidate');
     test.hotOnlyDeletes++;
+    if (mode === 'warp-staged-retry') {
+      if (test.hotOnlyDeletes === 1) return { status: 'retryable' };
+      await new Promise(resolve => { test.finishRetry = resolve; });
+    }
     return { status: 'needsManual' };
   };
 }
@@ -70,7 +75,7 @@ function WarpDeleteHarness() {
 }
 createRoot(document.getElementById('root')).render(<main className="mobile-root">
   {mode?.startsWith('warp') ? <WarpDeleteHarness /> : <MobileNodesScreen />}
-  <MobileToaster />
+  <div className="m-dock" style={{ position: 'fixed', inset: 'auto 0 0' }}><MobileToaster /></div>
 </main>);
 `;
 
@@ -115,11 +120,22 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile node copy comp
     } finally { await page.close(); }
   }, 30_000);
 
-  it('staging a persisted WARP deletion leaves the pending entry without reopening registration or reporting completion', async () => {
+  it.each([
+    ['warp-staged', 1],
+    ['warp-staged-retry', 2],
+  ])('staging a persisted WARP deletion (%s) leaves the pending entry without reopening registration or reporting completion', async (mode, saves) => {
     const page = await browser.newPage({ viewport: { width: 390, height: 844 }, locale: 'zh-CN' });
     try {
-      await page.goto(`${origin}/__nodes-toast?mode=warp-staged`);
+      await page.goto(`${origin}/__nodes-toast?mode=${mode}`);
       await page.getByRole('button', { name: '重新注册 WARP' }).click();
+      if (mode === 'warp-staged-retry') {
+        const retry = page.locator('.m-toast-err').getByRole('button', { name: '重试', exact: true });
+        await retry.click({ timeout: 4_000 });
+        await page.waitForFunction(() => typeof (window as any).__nodeToastTest.finishRetry === 'function',
+          undefined, { timeout: 4_000 });
+        await retry.waitFor({ state: 'detached', timeout: 2_000 });
+        await page.evaluate(() => (window as any).__nodeToastTest.finishRetry());
+      }
       await page.waitForFunction(() => (window as any).__nodeToastTest.entries?.().length === 1);
       const result = await page.evaluate(() => {
         const test = (window as any).__nodeToastTest;
@@ -127,7 +143,7 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile node copy comp
       });
       expect(result.opened).toBe(0);
       expect(result.deleted).toBe(0);
-      expect(result.hotOnlyDeletes).toBe(1);
+      expect(result.hotOnlyDeletes).toBe(saves);
       expect(result.entries).toMatchObject([{ id: 'server:warp-1', nextValue: null }]);
       expect(await page.locator('.m-toast-ok').count()).toBe(0);
     } finally { await page.close(); }

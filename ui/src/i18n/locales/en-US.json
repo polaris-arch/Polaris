@@ -1878,6 +1878,7 @@
     "iosLegacyRecoveryExitUnproven": "The previous VPN extension’s exit could not be confirmed. If you already restarted, the check may have been opened too late.",
     "iosLegacyRecoveryUnavailable": "The current VPN profile is not eligible for recovery.",
     "operationFailed": "Operation failed, please try again later",
+    "configEditRejected": "This change did not pass validation and was not saved",
     "systemDnsTakeoverFailed": "Linux system DNS could not be connected to Polaris. The proxy is still running, but DNS may fail or bypass DNS rules. Check Helper and systemd-resolved, then reconnect.",
     "outboundInterfaceUnavailable": "The selected outbound interface is missing or inactive. This connection was not applied to prevent traffic from switching to another interface; choose an available interface.",
     "systemInterfaceRequiresHelper": "A node requests a system interface. Use desktop TUN with the managed helper, or disable the node’s system interface.",

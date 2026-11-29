@@ -41,9 +41,9 @@ export interface ToastOptions {
   description?: string;
   /**
    * 行内动作组。`label` 必须是已翻译的字面；有动作时 toast 会获得较长但有限的停留时间。
-   * 当前消费者是测速中断态的「继续剩余 / 重新测速」。
+   * 桌面点击动作即关闭。移动端的一次性动作通过 `dismissOnClick` 启用同样的行为。
    */
-  actions?: Array<{ label: string; onClick: () => void }>;
+  actions?: Array<{ label: string; onClick: () => void; dismissOnClick?: boolean }>;
   /** 可关闭入口；存在即渲染关闭按钮，`label` 作为已翻译的无障碍名称。 */
   dismiss?: { label: string };
 }
