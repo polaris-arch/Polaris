@@ -850,7 +850,8 @@ button.m-pending-text {
 }
 :root[data-mobile-os='ios']:is([data-mobile-navigation-rail='left'], [data-mobile-navigation-rail='right']) .m-nav-item::before {
   top: 50%;
-  inset-inline-start: auto;
+  /* The rail side is physical. Lowering a logical inset to a language
+   * selector would override these physical anchors in the production CSS. */
   left: 0;
   right: auto;
   width: var(--nav-indicator-h);

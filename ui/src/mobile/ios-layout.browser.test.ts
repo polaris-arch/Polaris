@@ -238,6 +238,16 @@ describe('local UIKit reserved-region consumption', () => {
         expect(await page.locator('.m-scroll').evaluate((el) => getComputedStyle(el).direction)).toBe(dir);
         const padding = await page.locator('.m-nav').evaluate((el) => [getComputedStyle(el).paddingLeft, getComputedStyle(el).paddingRight]);
         expect(padding).toEqual(side === 'left' ? ['12px','0px'] : ['0px','28px']);
+        const indicator = await page.locator('.m-nav-item').first().evaluate((el, language) => {
+          document.documentElement.lang = language;
+          el.setAttribute('aria-current', 'page');
+          const css = getComputedStyle(el, '::before');
+          return { left: parseFloat(css.left), right: parseFloat(css.right), width: parseFloat(css.width),
+            height: parseFloat(css.height) };
+        }, dir === 'rtl' ? 'fa' : 'en');
+        expect(indicator[side === 'left' ? 'right' : 'left'], `${side} side, ${dir} text`).toBe(0);
+        expect(indicator.width).toBe(2);
+        expect(indicator.height).toBe(28);
         const remainingInsets = await page.locator('.m-screen-viewport').evaluate(el =>
           ['--safe-l', '--safe-r'].map(prop => getComputedStyle(el).getPropertyValue(prop).trim()));
         expect(remainingInsets).toEqual(side === 'left' ? ['0px','28px'] : ['12px','0px']);
