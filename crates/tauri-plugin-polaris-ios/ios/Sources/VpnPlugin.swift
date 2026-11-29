@@ -6,7 +6,10 @@ import Tauri
 import WebKit
 import UIKit
 
-private struct StartArgs: Decodable { let configContent: String; let requestID: String; let managedBootstrap: Bool?; let expectedDirectorySourceIdentity: String? }
+private struct StartArgs: Decodable {
+    let configContent: String; let requestID: String; let managedBootstrap: Bool?; let expectedDirectorySourceIdentity: String?
+    let legacyRecoveryDigest: String?
+}
 private struct StopArgs: Decodable {
     let requestID: String; let observationNonce: String; let stopOnly: Bool?; let ordinaryStop: Bool?
     let expectedStartRequestID: String?; let expectedSessionID: String?
@@ -14,6 +17,7 @@ private struct StopArgs: Decodable {
 }
 private struct RecoveryFenceArgs: Decodable {
     let sessionID: String; let requestID: String; let configDigest: String
+    let legacyRecovery: Bool?; let localRequestID: String?
     var identity: [String: Any] { ["sessionID": sessionID, "requestID": requestID, "configDigest": configDigest] }
 }
 private struct CurrentObserveArgs: Decodable { let observationNonce: String }
@@ -41,6 +45,7 @@ private final class VpnOperation {
     var managedConfig: String?
     var expectedDirectorySourceIdentity: String?
     var managedActivationPending = false
+    var legacyRecoveryDigest: String?
     var identity: [String: Any]?
     var startIntent: VpnStartIntent?
     var observer: NSObjectProtocol?
@@ -136,7 +141,7 @@ final class VpnPlugin: Plugin {
     }
 
     private func loadManagerForStart(_ op: VpnOperation, _ completion: @escaping (Result<(NETunnelProviderManager, [String: Any]), Error>) -> Void) {
-        loadManager(create: true) { result in
+        loadManager(create: op.legacyRecoveryDigest == nil) { result in
             do {
                 let loaded: LoadedVpnManager
                 do { loaded = try result.get() } catch { throw vpnError(vpnStartFailure(error, stage: "load")) }
@@ -230,12 +235,16 @@ final class VpnPlugin: Plugin {
         do {
             let args = try invoke.parseArgs(StartArgs.self)
             guard !args.configContent.isEmpty, !args.requestID.isEmpty else { throw vpnError("VPN configuration/request identity is empty") }
+            guard args.legacyRecoveryDigest == nil || args.managedBootstrap == true else {
+                throw vpnError("Legacy VPN recovery requires managed Start")
+            }
             let configURL = try directory().appendingPathComponent("sing-box-config.json")
             DispatchQueue.main.async {
                 do { try self.requireForeground() } catch {
                     self.rejectUndispatched(invoke, kind: "start", requestID: args.requestID, error.localizedDescription); return
                 }
                 guard let op = self.begin(invoke, kind: "start", requestID: args.requestID) else { return }
+                op.legacyRecoveryDigest = args.legacyRecoveryDigest
                 self.loadManagerForStart(op) { result in
                     guard self.current(op) else { return }
                     do {
@@ -246,6 +255,11 @@ final class VpnPlugin: Plugin {
                             throw vpnError("A Polaris VPN session is already active. Stop it explicitly before starting another session.")
                         }
                         let recoveryDigest = before["providerRecoveryDigest"] as? String
+                        if let legacy = op.legacyRecoveryDigest {
+                            guard recoveryDigest == legacy, before["legacyRecovery"] as? Bool == true else {
+                                throw vpnError("The registered legacy VPN recovery is no longer eligible")
+                            }
+                        }
                         if recoveryDigest != nil, args.managedBootstrap != true {
                             throw vpnError("CleanupUnknown: Recovery requires managed Start")
                         }
@@ -286,10 +300,13 @@ final class VpnPlugin: Plugin {
                             let lock = try recoveryDigest.map { _ in try self.lockRecoverySubmission() }
                             defer { if let lock { Darwin.close(lock) } }
                             let previousStillCurrent: Bool
+                            var legacyPreviousClaim: [String: Any]?
                             if let recoveryDigest {
                                 let latest = try self.snapshot(manager, startOperation: op)
+                                if op.legacyRecoveryDigest != nil { legacyPreviousClaim = latest["legacyPreviousClaim"] as? [String: Any] }
                                 let preference = try self.readPreferenceIntent()
                                 previousStillCurrent = latest["providerRecoveryDigest"] as? String == recoveryDigest &&
+                                    (op.legacyRecoveryDigest == nil || latest["legacyRecovery"] as? Bool == true) &&
                                     vpnIdentityMatches(previousRun, self.runtimeIdentity(manager, preference: preference)) &&
                                     (latest["ownership"] as? String != "profileMatchedUnattested" ||
                                         preference?["recoveryStartFenced"] as? Bool == true)
@@ -310,6 +327,8 @@ final class VpnPlugin: Plugin {
                             // atomic write forward, only the exact run can settle it.
                             var intent = vpnRunIntent(profile: anchor, run: run)
                             intent["predecessorReportDigest"] = recoveryDigest
+                            if op.legacyRecoveryDigest != nil { intent["legacyRecovery"] = true }
+                            intent["legacyPreviousClaim"] = legacyPreviousClaim
                             try self.writePreferenceIntent(intent)
                         }
                         func submit() {
@@ -445,6 +464,12 @@ final class VpnPlugin: Plugin {
                         else { throw vpnError("CleanupUnknown: Stop addresses a different original start session") }
                         op.identity = values
                         let status = manager.connection.status
+                        if args.expectedStartRequestID != nil,
+                           (try? self.readPreferenceIntent()?["legacyRecovery"] as? Bool) == true,
+                           (try? self.fenceSubmittedRecovery(manager, run: values, forRetry: false)) == true {
+                            self.finish(op, error: vpnError("The legacy restart request was cancelled before construction"))
+                            return
+                        }
                         if status == .invalid || status == .disconnected {
                             if args.stopOnly == true { self.finishOrdinaryStop(op); return }
                             // No new native stop was submitted. Preserve the prior durable
@@ -512,7 +537,7 @@ final class VpnPlugin: Plugin {
                 guard let manager = try result.get().manager else { return }
                 let preference = try self.readPreferenceIntent()
                 guard let values = self.runtimeIdentity(manager, preference: preference), intent.mayStop(values) else { return }
-                if automaticFailure, preference?["predecessorReportDigest"] is String {
+                if (automaticFailure || preference?["legacyRecovery"] as? Bool == true), preference?["predecessorReportDigest"] is String {
                     if (try? self.fenceSubmittedRecovery(manager, run: values, forRetry: false)) == true { return }
                     guard intent.mayStop(try self.readRuntimeIdentity(manager)) else { return }
                 }
@@ -784,6 +809,7 @@ final class VpnPlugin: Plugin {
     @objc func fenceUnpublishedRecovery(_ invoke: Invoke) {
         do {
             let args = try invoke.parseArgs(RecoveryFenceArgs.self)
+            if args.legacyRecovery == true { self.prepareLegacyRecovery(invoke, args: args); return }
             DispatchQueue.main.async {
                 self.loadManager(create: false) { result in
                     do {
@@ -798,17 +824,114 @@ final class VpnPlugin: Plugin {
         } catch { invoke.reject(error.localizedDescription) }
     }
 
+    /// Only the explicit profile recovery action can create or read this record.
+    private func prepareLegacyRecovery(_ invoke: Invoke, args: RecoveryFenceArgs) {
+        DispatchQueue.main.async {
+            guard let op = self.begin(invoke, kind: "prepare legacy VPN recovery", requestID: freshVpnRequestID("legacy")) else { return }
+            op.deadline?.cancel()
+            let deadline = DispatchWorkItem {
+                self.finish(op, error: vpnError("Reading the legacy VPN profile timed out"))
+            }
+            op.deadline = deadline
+            DispatchQueue.main.asyncAfter(deadline: .now() + 10, execute: deadline)
+            self.loadManager(create: false) { result in
+                guard self.current(op) else { return }
+                do {
+                    try self.requireForeground()
+                    guard let manager = try result.get().manager, manager.connection.status == .disconnected else {
+                        throw vpnError("No disconnected legacy Polaris VPN profile is available")
+                    }
+                    let lock = try self.lockRecoverySubmission()
+                    defer { Darwin.close(lock) }
+                    guard let preference = try self.readPreferenceIntent(),
+                          let candidate = try self.legacyRecoveryCandidate(manager, preference: preference, fencingSession: args.sessionID),
+                          vpnIdentityMatches(args.identity, candidate.current.fields) else {
+                        throw vpnError("This VPN profile does not qualify for legacy recovery")
+                    }
+                    if let original = candidate.original,
+                       args.localRequestID == nil, candidate.originalIsCurrent,
+                       candidate.proof?.binding != original, candidate.proof?.claim == nil {
+                        try VpnLegacyRecoveryStore.arm(original, replacing: candidate.proof != nil)
+                        self.finish(op, snapshot: ["state": "armed"])
+                        return
+                    }
+                    let fencedRequestID = candidate.originalIsCurrent ? nil : candidate.current.requestID
+                    guard let proof = candidate.proof, candidate.proofMatches,
+                          args.localRequestID == nil || args.localRequestID == fencedRequestID else {
+                        throw vpnError("The prior legacy VPN recovery record is unavailable")
+                    }
+                    guard proof.permits(proof.binding, tick: VpnLegacyRecoveryStore.tick()) else {
+                        self.finish(op, snapshot: ["state": "exitUnproven"])
+                        return
+                    }
+                    if !candidate.originalIsCurrent {
+                        try self.fenceRecoveryIntent(preference)
+                        if self.uncertainSession == candidate.current.sessionID {
+                            self.uncertainSession = nil; self.uncertainReason = nil
+                        }
+                    }
+                    var result = ["state": "ready", "reportDigest": candidate.reportDigest]
+                    result["fencedRequestID"] = fencedRequestID
+                    self.finish(op, snapshot: result)
+                } catch { self.finish(op, error: error) }
+            }
+        }
+    }
+
+    private func legacyRecoveryCandidate(_ manager: NETunnelProviderManager, preference: [String: Any],
+                                         fencingSession: String? = nil) throws
+        -> (original: VpnLegacyRecoveryBinding?, originalIsCurrent: Bool, reportDigest: String,
+            proof: VpnLegacyRecoveryProof?, proofMatches: Bool, current: VpnLegacyRecoveryBinding.Identity)? {
+        guard manager.isEnabled,
+              manager.connection.status == .disconnected || (fencingSession != nil &&
+                  (manager.connection.status == .connecting || manager.connection.status == .disconnecting)),
+              !preferenceMutation.pending, uncertainReason == nil || (fencingSession != nil && uncertainSession == fencingSession),
+              preference["unsubmittedIdentity"] == nil,
+              let profile = (manager.protocolConfiguration as? NETunnelProviderProtocol)?.providerConfiguration,
+              let profileIdentity = VpnLegacyRecoveryBinding.Identity(profile),
+              let run = runtimeIdentity(manager, preference: preference), let current = VpnLegacyRecoveryBinding.Identity(run),
+              let saved = try readLifecycleReport(), let reportedFields = saved.document["identity"] as? [String: Any],
+              let reported = VpnLegacyRecoveryBinding.Identity(reportedFields) else { return nil }
+        let digest = SHA256.hash(data: saved.bytes).map { String(format: "%02x", $0) }.joined()
+        let original = VpnLegacyRecoveryBinding(profile: profile, predecessor: reportedFields, report: saved.document, digest: digest)
+        let originalIsCurrent = original != nil && current == reported
+        if originalIsCurrent {
+            guard current == profileIdentity, Set(preference.keys) == ["requestID", "pending"] else { return nil }
+        } else {
+            guard preference["legacyRecovery"] as? Bool == true,
+                  (current == reported || vpnUnpublishedRecoveryMatches(run: run, preference: preference,
+                      predecessor: reportedFields, reportDigest: digest)) else { return nil }
+        }
+        let proof = try VpnLegacyRecoveryStore.read()
+        let originalFields = original?.run.fields ?? proof?.binding.run.fields ?? reportedFields
+        guard try vpnLegacyRecoveryStopsClear(in: groupDirectory(), for: [run, reportedFields, originalFields]) else { return nil }
+        let point = VpnLegacyRecoveryProof.Report(run: reported, digest: digest)
+        let earlierClaim = (preference["legacyPreviousClaim"] as? [String: Any]).flatMap(VpnLegacyRecoveryBinding.Identity.init)
+        guard preference["legacyPreviousClaim"] == nil || earlierClaim != nil else { return nil }
+        let matches = proof?.binding.profile == profileIdentity && proof?.matches(point, original: original) == true &&
+            proof?.matchesIntent(current: originalIsCurrent ? nil : current, previousClaim: earlierClaim) == true
+        return (original, originalIsCurrent, digest, proof, matches, current)
+    }
+
     // The extension holds the same lock from reading the inbox through publishing its
     // first recovery report. An unchanged predecessor can therefore fence an unclaimed
     // request without asking NE to Stop it or claiming the provider has exited.
     private func fenceSubmittedRecovery(_ manager: NETunnelProviderManager, run: [String: Any], forRetry: Bool) throws -> Bool {
         let lock = try lockRecoverySubmission()
         defer { Darwin.close(lock) }
-        guard manager.isEnabled, var preference = try readPreferenceIntent(),
+        guard manager.isEnabled, let preference = try readPreferenceIntent(),
               vpnIdentityMatches(run, runtimeIdentity(manager, preference: preference)),
               let saved = try readLifecycleReport(),
               let predecessor = saved.document["identity"] as? [String: Any],
               try stopIntent(for: run) == nil, try stopIntent(for: predecessor) == nil else { return false }
+        if preference["legacyRecovery"] as? Bool == true {
+            guard !forRetry, let sessionID = run["sessionID"] as? String,
+                  let candidate = try legacyRecoveryCandidate(manager, preference: preference, fencingSession: sessionID),
+                  !candidate.originalIsCurrent, candidate.proofMatches else { return false }
+            try fenceRecoveryIntent(preference)
+            if uncertainSession == sessionID { uncertainSession = nil; uncertainReason = nil }
+            return true
+        }
         let digest = SHA256.hash(data: saved.bytes).map { String(format: "%02x", $0) }.joined()
         guard vpnUnpublishedRecoveryMatches(run: run, preference: preference, predecessor: predecessor, reportDigest: digest)
         else { return false }
@@ -821,11 +944,15 @@ final class VpnPlugin: Plugin {
             let status = manager.connection.status
             guard status == .connecting || status == .disconnected || status == .disconnecting else { return false }
         }
-        if preference["recoveryStartFenced"] as? Bool != true {
-            preference["recoveryStartFenced"] = true
-            try writePreferenceIntent(preference)
-        }
+        try fenceRecoveryIntent(preference)
         return true
+    }
+
+    private func fenceRecoveryIntent(_ preference: [String: Any]) throws {
+        guard preference["recoveryStartFenced"] as? Bool != true else { return }
+        var fenced = preference
+        fenced["recoveryStartFenced"] = true
+        try writePreferenceIntent(fenced)
     }
 
     @objc func status(_ invoke: Invoke) {
@@ -1120,6 +1247,15 @@ final class VpnPlugin: Plugin {
                 result["cleanupEvidence"] = vpnProfileReusableAfterProviderExit
                 result["providerRecoveryDigest"] = digest
             }
+        }
+        if let expected = startOperation?.legacyRecoveryDigest, let manager, let preference,
+           let candidate = try legacyRecoveryCandidate(manager, preference: preference),
+           candidate.reportDigest == expected, candidate.proofMatches, let proof = candidate.proof,
+           candidate.originalIsCurrent || preference["recoveryStartFenced"] as? Bool == true,
+           proof.permits(proof.binding, tick: VpnLegacyRecoveryStore.tick()) {
+            result["providerRecoveryDigest"] = expected
+            result["legacyRecovery"] = true
+            result["legacyPreviousClaim"] = proof.claim?.firstReport.run.fields
         }
         if result["lastError"] == nil {
             // Status observes without an operation. Start checks again within

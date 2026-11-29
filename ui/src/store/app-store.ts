@@ -407,7 +407,7 @@ export interface AppState {
   /** 在后端锁内最新集合上按实体主键提交；多条 mutation 同盘提交，避免数组快照覆盖与半成功。 */
   mutateConfigEntities: (mutations: readonly ConfigEntityMutation[]) => Promise<void>;
   updateProxyMode: (mode: ProxyMode, label?: string) => Promise<'automatic' | 'manual' | 'ignored' | 'saved'>;
-  startProxy: () => Promise<void>;
+  startProxy: (iosLegacyRecovery?: boolean) => Promise<void>;
   stopProxy: () => Promise<void>;
   switchServer: (serverId: string) => Promise<ServerSwitchReceipt | null>;
   setProxyStatus: (status: ProxyStatus | null) => void;
@@ -554,7 +554,7 @@ export const useAppStore = create<AppState>((set, get) => ({
     return result;
   },
 
-  startProxy: async () => {
+  startProxy: async (iosLegacyRecovery) => {
     if (get().proxyStarting) return;
     set({ proxyStarting: true });
     try {
@@ -577,7 +577,8 @@ export const useAppStore = create<AppState>((set, get) => ({
       // staged。连接不能跨过它按旧批次起核；保持停止并让待保存条继续明示，由用户下一次提交。
       // 后端 pending marker 还有同样的 fail-closed 闸，本检查用于避免一次可预期的启动报错。
       if (useStagedConfigStore.getState().entries.length > 0) return;
-      await api.proxy.start();
+      if (iosLegacyRecovery) await api.proxy.start(true);
+      else await api.proxy.start();
       await get().refreshProxyStatus();
     } finally {
       set({ proxyStarting: false });

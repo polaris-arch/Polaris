@@ -418,8 +418,48 @@ struct LifecycleTests {
         }
         try setCohort([])
         assert(vpnWitnessedProviderExit(identity: identity, report: changed, directory: directory))
+        var legacy = changed
+        legacy.removeValue(forKey: "providerWitness")
+        let reportDigest = String(repeating: "a", count: 64)
+        let changedDigest = String(repeating: "b", count: 64)
+        var otherProfile = identity
+        otherProfile["sessionID"] = "different-profile"
+        guard let binding = VpnLegacyRecoveryBinding(profile: identity, predecessor: identity, report: legacy, digest: reportDigest),
+              let otherBinding = VpnLegacyRecoveryBinding(profile: otherProfile, predecessor: identity,
+                                                           report: legacy, digest: reportDigest),
+              let otherReport = VpnLegacyRecoveryBinding(profile: identity, predecessor: identity,
+                                                          report: legacy, digest: changedDigest) else {
+            throw POSIXError(.EIO)
+        }
+        let proof = VpnLegacyRecoveryProof(binding: binding, armedTick: 10)
+        assert(proof.permits(binding, tick: 9))
+        assert(!proof.permits(binding, tick: 0))
+        assert(!proof.permits(binding, tick: 10))
+        assert(!proof.permits(binding, tick: 11))
+        assert(!proof.permits(otherBinding, tick: 9))
+        assert(!proof.permits(otherReport, tick: 9))
+        let firstB = VpnLegacyRecoveryProof.Report(run: otherBinding.profile, digest: changedDigest)
+        let originalA = VpnLegacyRecoveryProof.Report(run: binding.run, digest: binding.reportDigest)
+        var retainedB = proof
+        retainedB.claim = .init(firstReport: firstB, predecessorReport: originalA)
+        assert(retainedB.permits(binding, tick: 11))
+        assert(!retainedB.permits(otherBinding, tick: 11))
+        assert(retainedB.matches(firstB, original: nil))
+        assert(retainedB.matches(originalA, original: nil))
+        assert(!retainedB.matches(.init(run: firstB.run, digest: reportDigest), original: nil))
+        assert(!retainedB.matchesIntent(current: nil, previousClaim: nil))
+        assert(!retainedB.matchesIntent(current: binding.run, previousClaim: nil))
+        assert(retainedB.matchesIntent(current: firstB.run, previousClaim: nil))
+        // C changed the intent and died before claiming it. The stored B
+        // claim still protects both first-report states on the next retry.
+        assert(retainedB.matchesIntent(current: binding.run, previousClaim: firstB.run))
+        assert(!proof.matchesIntent(current: binding.run, previousClaim: firstB.run))
+        assert(VpnLegacyRecoveryBinding(profile: identity, predecessor: identity, report: changed, digest: reportDigest) == nil)
+        assert(VpnLegacyRecoveryBinding(profile: identity, predecessor: identity, report: report, digest: reportDigest) == nil)
         try setCohort([parentRun])
         assert(!vpnWitnessedProviderExit(identity: identity, report: changed, directory: directory))
+        changed.removeValue(forKey: "providerWitness")
+        assert(VpnLegacyRecoveryBinding(profile: identity, predecessor: identity, report: changed, digest: reportDigest) == nil)
         let successor = TunnelLifecycle()
         let next = TunnelIdentity(sessionID: "session-b", requestID: "start-b", configDigest: "digest-b")
         let blocked = directory.appendingPathComponent("report-is-directory", isDirectory: true)

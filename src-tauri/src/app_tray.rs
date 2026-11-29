@@ -1077,7 +1077,7 @@ pub(crate) fn run_menu_action(app: &tauri::AppHandle, action: MenuAction) {
                 let (response, action_key) = match action {
                     TrayProxyAction::Start => (
                         // 起核载荷由 `proxy_start` 自己读盘（见其头注），不消费菜单构建时快照。
-                        commands::proxy::proxy_start(app.clone(), state).await,
+                        commands::proxy::proxy_start(app.clone(), state, None).await,
                         i18n::key::TRAY_CONNECT,
                     ),
                     TrayProxyAction::Stop => (

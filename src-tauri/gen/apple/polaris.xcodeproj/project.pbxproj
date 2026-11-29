@@ -21,6 +21,7 @@
 		6B16B72F5C8F99C7E4923EC4 /* UIKit.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = F1A9898F0BA7182C054F1965 /* UIKit.framework */; };
 		7D471303EF15F03D683D5A7F /* Security.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 1A7D902A19FD7C468D282D54 /* Security.framework */; };
 		8863DA729135025175C10E16 /* TunnelPlatform.swift in Sources */ = {isa = PBXBuildFile; fileRef = A40ED7778D6F11A2D3238AF7 /* TunnelPlatform.swift */; };
+		9CF0A17467266328FA7E6CF1 /* VpnEvidence.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9CF0A17467266328FA7E6CF2 /* VpnEvidence.swift */; };
 		B518A3FD8D25FCEF2F838B66 /* CoreGraphics.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 116DBEDC4EC991B84E095402 /* CoreGraphics.framework */; };
 		BEE6484431828409D7F573F8 /* main.mm in Sources */ = {isa = PBXBuildFile; fileRef = 2F23D802915B6AC7B3236694 /* main.mm */; };
 		C521635512D694F2EA0933E4 /* polaris_PacketTunnel.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = 331D8873C7873ADDDF6BA71C /* polaris_PacketTunnel.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
@@ -198,6 +199,7 @@
 		6D5EA3E7DE78B5653751B314 /* proxy.rs */ = {isa = PBXFileReference; path = proxy.rs; sourceTree = "<group>"; };
 		6E89FC5B9A29C2FBACAFAAB2 /* i18n.rs */ = {isa = PBXFileReference; path = i18n.rs; sourceTree = "<group>"; };
 		6EF5B592A8945C05471F5684 /* TunnelLifecycle.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TunnelLifecycle.swift; sourceTree = "<group>"; };
+		9CF0A17467266328FA7E6CF2 /* VpnEvidence.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = VpnEvidence.swift; path = ../../../crates/tauri-plugin-polaris-ios/ios/Sources/VpnEvidence.swift; sourceTree = SOURCE_ROOT; };
 		6FC35E80CA6AFE2D5EA0BB4A /* gate.rs */ = {isa = PBXFileReference; path = gate.rs; sourceTree = "<group>"; };
 		6FFC1B895D4922955400CF0C /* mod.rs */ = {isa = PBXFileReference; path = mod.rs; sourceTree = "<group>"; };
 		73D2C93DBBBB44D295236E36 /* mod.rs */ = {isa = PBXFileReference; path = mod.rs; sourceTree = "<group>"; };
@@ -1855,6 +1857,7 @@
 				6EF5B592A8945C05471F5684 /* TunnelLifecycle.swift */,
 				7C147806F728892CFAF6E0B3 /* TunnelMonitorSession.swift */,
 				A40ED7778D6F11A2D3238AF7 /* TunnelPlatform.swift */,
+				9CF0A17467266328FA7E6CF2 /* VpnEvidence.swift */,
 			);
 			path = PacketTunnel;
 			sourceTree = "<group>";
@@ -2063,6 +2066,7 @@
 				11C29A64ECE411AB7C589196 /* TunnelLifecycle.swift in Sources */,
 				5D3D714B22D372FB6A93EC48 /* TunnelMonitorSession.swift in Sources */,
 				8863DA729135025175C10E16 /* TunnelPlatform.swift in Sources */,
+				9CF0A17467266328FA7E6CF1 /* VpnEvidence.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

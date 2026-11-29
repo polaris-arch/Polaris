@@ -330,6 +330,7 @@ pub(super) struct NormalStartClaim {
     pub(super) completion: watch::Sender<NormalStartCompletion>,
     pub(super) expected: u64,
     pub(super) startup: bool,
+    pub(super) ios_legacy_recovery: bool,
     identity: Arc<ProducerCell>,
     attempt: Option<Arc<crate::runtime::tailscale_login_core::Attempt>>,
 }
@@ -1460,6 +1461,7 @@ impl ProxyRuntime {
                 completion,
                 expected: base,
                 startup: false,
+                ios_legacy_recovery: false,
                 identity,
                 attempt: None,
             }),
@@ -1567,7 +1569,7 @@ impl ProxyRuntime {
         self: &Arc<Self>,
         config: Value,
     ) -> Result<watch::Receiver<NormalStartCompletion>, StartError> {
-        self.register_normal_start(config, true, None, None)
+        self.register_normal_start(config, true, None, None, false)
     }
 
     /// Explicit Start is a new user intent, even when its configuration is unchanged.
@@ -1575,7 +1577,14 @@ impl ProxyRuntime {
         self: &Arc<Self>,
         config: Value,
     ) -> Result<watch::Receiver<NormalStartCompletion>, StartError> {
-        self.register_normal_start(config, false, None, None)
+        self.register_normal_start(config, false, None, None, false)
+    }
+
+    pub(super) fn ios_legacy_recovery_start_completion(
+        self: &Arc<Self>,
+        config: Value,
+    ) -> Result<watch::Receiver<NormalStartCompletion>, StartError> {
+        self.register_normal_start(config, false, None, None, true)
     }
 
     pub(crate) fn startup_admission(&self) -> Result<StartupAdmission, StartError> {
@@ -1594,7 +1603,7 @@ impl ProxyRuntime {
         config: Value,
         admission: StartupAdmission,
     ) -> Result<watch::Receiver<NormalStartCompletion>, StartError> {
-        self.register_normal_start(config, true, None, Some(admission))
+        self.register_normal_start(config, true, None, Some(admission), false)
     }
 
     fn register_normal_start(
@@ -1603,6 +1612,7 @@ impl ProxyRuntime {
         join_existing: bool,
         scope: Option<(u64, Arc<crate::runtime::tailscale_login_core::Attempt>)>,
         startup: Option<StartupAdmission>,
+        ios_legacy_recovery: bool,
     ) -> Result<watch::Receiver<NormalStartCompletion>, StartError> {
         let config_digest = digest(&config).map_err(|error| StartError::from(error.to_string()))?;
         let mut current = self
@@ -1664,6 +1674,7 @@ impl ProxyRuntime {
                     completion: completion.clone(),
                     expected: base,
                     startup,
+                    ios_legacy_recovery,
                     identity,
                     attempt,
                 };
@@ -1818,7 +1829,9 @@ impl ProxyRuntime {
                     .ok_or(MainPrerequisiteError::ReadyUnknown)?
             } else {
                 match binding.expected_generation.zip(binding.attempt.clone()) {
-                    Some(scope) => self.register_normal_start(saved, true, Some(scope), None),
+                    Some(scope) => {
+                        self.register_normal_start(saved, true, Some(scope), None, false)
+                    }
                     None => self.normal_start_completion(saved),
                 }
                 .map_err(MainPrerequisiteError::Failed)?

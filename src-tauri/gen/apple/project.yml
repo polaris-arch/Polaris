@@ -114,6 +114,7 @@ targets:
     sources:
       - path: PacketTunnel
         excludes: [Info.plist, PacketTunnel.entitlements]
+      - path: ../../../crates/tauri-plugin-polaris-ios/ios/Sources/VpnEvidence.swift
     settings:
       base:
         ARCHS: [arm64]

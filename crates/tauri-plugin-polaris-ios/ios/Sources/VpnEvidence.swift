@@ -1,6 +1,10 @@
 import CoreFoundation
 import Darwin
 import Foundation
+#if os(iOS)
+import LocalAuthentication
+import Security
+#endif
 
 // Rust generations restart with the host process. A native nonce identifies the
 // actual NE request independently of that process-local ordering counter.
@@ -340,9 +344,12 @@ func vpnUnpublishedRecoveryMatches(run: [String: Any], preference: [String: Any]
                                    predecessor: [String: Any], reportDigest: String) -> Bool {
     guard let preference, vpnPreferencePending(preference) == false,
           Set(preference.keys).isSubset(of: ["requestID", "pending", "profileIdentity", "runIdentity",
-                                           "predecessorReportDigest", "recoveryStartFenced"]),
+                                           "predecessorReportDigest", "recoveryStartFenced", "legacyRecovery", "legacyPreviousClaim"]),
           preference["profileIdentity"] != nil,
           preference["recoveryStartFenced"] == nil || vpnEvidenceBool(preference["recoveryStartFenced"]) == true,
+          preference["legacyRecovery"] == nil || vpnEvidenceBool(preference["legacyRecovery"]) == true,
+          preference["legacyPreviousClaim"] == nil || (vpnEvidenceBool(preference["legacyRecovery"]) == true &&
+              (preference["legacyPreviousClaim"] as? [String: Any]).flatMap(VpnLegacyRecoveryBinding.Identity.init) != nil),
           vpnIdentityMatches(run, preference["runIdentity"] as? [String: Any]),
           preference["requestID"] as? String == run["requestID"] as? String,
           preference["predecessorReportDigest"] as? String == reportDigest,
@@ -350,6 +357,182 @@ func vpnUnpublishedRecoveryMatches(run: [String: Any], preference: [String: Any]
           predecessor["requestID"] as? String != run["requestID"] as? String,
           predecessor["sessionID"] as? String != run["sessionID"] as? String else { return false }
     return true
+}
+
+struct VpnLegacyRecoveryBinding: Codable, Equatable {
+    let reportDigest: String
+    let profile: Identity
+    let run: Identity
+
+    struct Identity: Codable, Equatable {
+        let sessionID: String
+        let requestID: String
+        let configDigest: String
+
+        var fields: [String: Any] { ["sessionID": sessionID, "requestID": requestID, "configDigest": configDigest] }
+
+        init?(_ value: [String: Any]) {
+            guard let sessionID = value["sessionID"] as? String, !sessionID.isEmpty,
+                  let requestID = value["requestID"] as? String, !requestID.isEmpty,
+                  let configDigest = value["configDigest"] as? String, vpnHex64(configDigest) else { return nil }
+            self.sessionID = sessionID
+            self.requestID = requestID
+            self.configDigest = configDigest
+        }
+    }
+
+    init?(profile: [String: Any], predecessor: [String: Any], report: [String: Any], digest: String) {
+        guard vpnHex64(digest), let profile = Identity(profile), let predecessorIdentity = Identity(predecessor),
+              report["providerWitness"] == nil, report["cleanupEvidence"] as? String == "CleanupUnknown",
+              report["cleanupStages"] == nil, report["stopOriginalDirectoryScope"] == nil,
+              vpnMayReuseProfileAfterProviderExit(identity: predecessor, report: report),
+              vpnManagedRecoveryCohortMatches(report: report, digest: predecessorIdentity.configDigest,
+                                              requireLegacyShape: true) else { return nil }
+        self.reportDigest = digest
+        self.profile = profile
+        self.run = predecessorIdentity
+    }
+}
+
+struct VpnLegacyRecoveryProof: Codable {
+    let binding: VpnLegacyRecoveryBinding
+    let armedTick: UInt64
+    var claim: Claim? = nil
+
+    struct Report: Codable, Equatable {
+        let run: VpnLegacyRecoveryBinding.Identity
+        let digest: String
+    }
+
+    struct Claim: Codable, Equatable {
+        let firstReport: Report
+        let predecessorReport: Report
+    }
+
+    func permits(_ expected: VpnLegacyRecoveryBinding, tick: UInt64) -> Bool {
+        // The public continuous clock never moves backward within its current
+        // system time domain, including across sleep. Equality proves nothing.
+        // An exact retained provider claim has already passed the comparison.
+        binding == expected && (claim != nil || (tick != 0 && tick < armedTick))
+    }
+
+    func matches(_ report: Report, original: VpnLegacyRecoveryBinding?) -> Bool {
+        if let original, original == binding { return true }
+        return report == claim?.firstReport || report == claim?.predecessorReport
+    }
+
+    func matchesIntent(current: VpnLegacyRecoveryBinding.Identity?,
+                       previousClaim: VpnLegacyRecoveryBinding.Identity?) -> Bool {
+        guard let claimed = claim?.firstReport.run else { return previousClaim == nil }
+        return claimed == current || claimed == previousClaim
+    }
+}
+
+func vpnLegacyRecoveryStopsClear(in directory: URL, for identities: [[String: Any]]) throws -> Bool {
+    let url = directory.appendingPathComponent("vpn-stop-intent.json")
+    let data: Data
+    do { data = try Data(contentsOf: url) }
+    catch let error as CocoaError where error.code == .fileReadNoSuchFile { return true }
+    guard let intent = try JSONSerialization.jsonObject(with: data) as? [String: Any],
+          let stop = VpnLegacyRecoveryBinding.Identity(intent),
+          let request = intent["stopRequestID"] as? String, !request.isEmpty else { return false }
+    return identities.allSatisfy { fields in
+        guard let run = VpnLegacyRecoveryBinding.Identity(fields) else { return false }
+        return run.sessionID != stop.sessionID && run.requestID != stop.requestID
+    }
+}
+
+#if os(iOS)
+/// The sole app-owned item used by the explicit legacy recovery operation.
+/// No synchronizing store, user auth policy, or wider query is involved.
+enum VpnLegacyRecoveryStore {
+    static func tick() -> UInt64 {
+        var value = timespec()
+        guard clock_gettime(CLOCK_MONOTONIC_RAW, &value) == 0,
+              value.tv_sec >= 0, (0..<1_000_000_000).contains(value.tv_nsec) else { return 0 }
+        let (seconds, overflow) = UInt64(value.tv_sec).multipliedReportingOverflow(by: 1_000_000_000)
+        let (tick, additionOverflow) = seconds.addingReportingOverflow(UInt64(value.tv_nsec))
+        return overflow || additionOverflow ? 0 : tick
+    }
+
+    private static func query() throws -> [String: Any] {
+        guard let group = Bundle.main.object(forInfoDictionaryKey: "PolarisAppGroup") as? String,
+              group.hasPrefix("group.") else { throw failure }
+        return [kSecClass as String: kSecClassGenericPassword, kSecAttrAccessGroup as String: group,
+                kSecAttrService as String: "Polaris iOS VPN legacy recovery", kSecAttrAccount as String: "predecessor-v1",
+                kSecAttrSynchronizable as String: false]
+    }
+
+    private static func noninteractiveQuery() throws -> [String: Any] {
+        var attributes = try query()
+        let context = LAContext()
+        context.interactionNotAllowed = true
+        attributes[kSecUseAuthenticationContext as String] = context
+        return attributes
+    }
+
+    static func read() throws -> VpnLegacyRecoveryProof? {
+        var attributes = try noninteractiveQuery()
+        attributes[kSecReturnAttributes as String] = true
+        attributes[kSecReturnData as String] = true
+        attributes[kSecMatchLimit as String] = kSecMatchLimitOne
+        var result: CFTypeRef?
+        let status = SecItemCopyMatching(attributes as CFDictionary, &result)
+        if status == errSecItemNotFound { return nil }
+        guard status == errSecSuccess, let values = result as? [String: Any],
+              values[kSecAttrAccessible as String] as? String == kSecAttrAccessibleWhenPasscodeSetThisDeviceOnly as String,
+              let bytes = values[kSecValueData as String] as? Data,
+              let proof = try? JSONDecoder().decode(VpnLegacyRecoveryProof.self, from: bytes) else { throw failure }
+        return proof
+    }
+
+    static func arm(_ binding: VpnLegacyRecoveryBinding, replacing: Bool) throws {
+        let tick = tick()
+        guard tick != 0 else { throw failure }
+        let proof = VpnLegacyRecoveryProof(binding: binding, armedTick: tick)
+        if replacing { try write(proof); return }
+        var attributes = try query()
+        attributes[kSecAttrAccessible as String] = kSecAttrAccessibleWhenPasscodeSetThisDeviceOnly
+        attributes[kSecValueData as String] = try JSONEncoder().encode(proof)
+        guard SecItemAdd(attributes as CFDictionary, nil) == errSecSuccess else { throw failure }
+    }
+
+    static func reserve(_ proof: VpnLegacyRecoveryProof, for claim: VpnLegacyRecoveryProof.Claim) throws {
+        var next = proof
+        next.claim = claim
+        try write(next)
+    }
+
+    private static func write(_ proof: VpnLegacyRecoveryProof) throws {
+        let values = [kSecValueData as String: try JSONEncoder().encode(proof)]
+        guard SecItemUpdate(try noninteractiveQuery() as CFDictionary, values as CFDictionary) == errSecSuccess else { throw failure }
+    }
+
+    static func consume() throws {
+        guard SecItemDelete(try noninteractiveQuery() as CFDictionary) == errSecSuccess else { throw failure }
+    }
+
+    private static let failure = NSError(domain: "PolarisVPN", code: 1, userInfo: [
+        NSLocalizedDescriptionKey: "The device-only VPN recovery record could not be verified."
+    ])
+}
+#endif
+
+private func vpnManagedRecoveryCohortMatches(report: [String: Any], digest: String,
+                                              requireLegacyShape: Bool = false) -> Bool {
+    guard let raw = report["managedColdStoreCohort"] as? String, raw.utf8.count <= 256 * 1024,
+          let cohort = (try? JSONSerialization.jsonObject(with: Data(raw.utf8))) as? [String: Any],
+          cohort["contractVersion"] as? String == "polaris-ts-startup-cohort-v1",
+          vpnEvidenceBool(cohort["censusComplete"]) == true,
+          (cohort["initialChildren"] as? [[String: Any]])?.isEmpty == true,
+          let parent = cohort["parent"] as? [String: Any], (parent["nodes"] as? [[String: Any]])?.isEmpty == true,
+          parent["configDigest"] as? String == digest,
+          let auth = vpnTailscaleStoreExport(report: report, configDigest: digest, terminal: false),
+          let run = (auth["instances"] as? [[String: Any]])?.first,
+          parent["runNonce"] as? String == run["runNonce"] as? String else { return false }
+    return !requireLegacyShape || (Set(cohort.keys) == ["contractVersion", "censusComplete", "parent", "initialChildren"] &&
+        Set(parent.keys) == Set(run.keys) && vpnEvidenceBool(parent["censusComplete"]) != nil &&
+        parent["terminal"] as? String == "Unknown" && run["terminal"] as? String == "Unknown")
 }
 
 /// The exact provider-owned FIFO must already exist. A writer open never writes bytes.
@@ -360,17 +543,9 @@ func vpnWitnessedProviderExit(identity: [String: Any], report: [String: Any], di
           let witness = report["providerWitness"] as? [String: Any],
           let device = vpnEvidenceGeneration(witness["device"]),
           let inode = vpnEvidenceGeneration(witness["inode"]), inode != 0 else { return false }
-    if let managed = report["managedColdStoreCohort"] {
-        guard let raw = managed as? String, raw.utf8.count <= 256 * 1024,
-              let cohort = (try? JSONSerialization.jsonObject(with: Data(raw.utf8))) as? [String: Any],
-              cohort["contractVersion"] as? String == "polaris-ts-startup-cohort-v1",
-              vpnEvidenceBool(cohort["censusComplete"]) == true,
-              (cohort["initialChildren"] as? [[String: Any]])?.isEmpty == true,
-              let parent = cohort["parent"] as? [String: Any], (parent["nodes"] as? [[String: Any]])?.isEmpty == true,
-              parent["configDigest"] as? String == identity["configDigest"] as? String,
-              let auth = vpnTailscaleStoreExport(report: report, configDigest: identity["configDigest"] as? String, terminal: false),
-              let run = (auth["instances"] as? [[String: Any]])?.first,
-              parent["runNonce"] as? String == run["runNonce"] as? String else { return false }
+    if report["managedColdStoreCohort"] != nil {
+        guard let digest = identity["configDigest"] as? String,
+              vpnManagedRecoveryCohortMatches(report: report, digest: digest) else { return false }
     }
     let path = directory.appendingPathComponent("provider-liveness.fifo").path
     func matches() -> Bool {

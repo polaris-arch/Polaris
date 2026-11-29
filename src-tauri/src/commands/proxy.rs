@@ -70,10 +70,17 @@ fn unsaved_config_response(app: &AppHandle) -> ApiResponse<()> {
 pub async fn proxy_start(
     app: AppHandle,
     state: State<'_, AppRuntime>,
+    ios_legacy_recovery: Option<bool>,
 ) -> Result<ApiResponse<()>, ()> {
+    let ios_legacy_recovery = ios_legacy_recovery == Some(true);
+    if ios_legacy_recovery && !cfg!(target_os = "ios") {
+        return Ok(ApiResponse::err(
+            "Legacy VPN recovery is only available on iOS",
+        ));
+    }
     let had_main = app.get_webview_window("main").is_some();
     let tray_app = app.clone();
-    let response = proxy_start_with_admission(app, state, None).await?;
+    let response = proxy_start_with_admission(app, state, None, ios_legacy_recovery).await?;
     // An explicit tray start can outlive its renderer when the native
     // authorization dialog takes focus, and the native tray has no renderer.
     if !had_main
@@ -90,13 +97,14 @@ pub(crate) async fn proxy_start_automatic(
     state: State<'_, AppRuntime>,
     admission: crate::runtime::proxy::StartupAdmission,
 ) -> Result<ApiResponse<()>, ()> {
-    proxy_start_with_admission(app, state, Some(admission)).await
+    proxy_start_with_admission(app, state, Some(admission), false).await
 }
 
 async fn proxy_start_with_admission(
     app: AppHandle,
     state: State<'_, AppRuntime>,
     admission: Option<crate::runtime::proxy::StartupAdmission>,
+    ios_legacy_recovery: bool,
 ) -> Result<ApiResponse<()>, ()> {
     // 主窗连接会先复用 staged save；托盘与 2s 自动连接没有冲突裁决 UI，只能 fail-closed。
     // 不设这道门会让界面显示草稿新值、内核却按旧磁盘值启动，形成最危险的双真值。
@@ -133,6 +141,7 @@ async fn proxy_start_with_admission(
     // `ProxyRuntime::start_inner` 的唯一汇流点，这里放行即可。
     let started = match admission {
         Some(admission) => proxy.start_automatic(config, admission).await,
+        None if ios_legacy_recovery => proxy.start_ios_legacy_recovery(config).await,
         None => proxy.start(config).await,
     };
     Ok(match started {

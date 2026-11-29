@@ -18,8 +18,10 @@ export const proxyApi = {
    * 的配置起核。载荷还是有损的（`config_get` strip 了隐私密码哈希）。删参数比「让调用方记得先刷」
    * 可靠：调用方无从知道回声到没到。
    */
-  async start(): Promise<void> {
-    return invoke(IPC_CHANNELS.PROXY_START);
+  async start(iosLegacyRecovery?: boolean): Promise<void> {
+    return iosLegacyRecovery
+      ? invoke(IPC_CHANNELS.PROXY_START, { iosLegacyRecovery })
+      : invoke(IPC_CHANNELS.PROXY_START);
   },
 
   async stop(): Promise<void> {

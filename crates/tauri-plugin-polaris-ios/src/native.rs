@@ -985,6 +985,38 @@ pub async fn status() -> Result<TunnelStatus, String> {
     read_status(true).await
 }
 
+#[derive(serde::Deserialize)]
+#[serde(tag = "state", rename_all = "camelCase")]
+pub enum LegacyRecoveryPreparation {
+    Armed,
+    ExitUnproven,
+    Ready {
+        #[serde(rename = "reportDigest")]
+        report_digest: String,
+        #[serde(rename = "fencedRequestID")]
+        fenced_request_id: Option<String>,
+    },
+}
+
+pub async fn prepare_legacy_recovery(
+    snapshot: &TunnelStatus,
+    local_request_id: Option<&str>,
+) -> Result<LegacyRecoveryPreparation, String> {
+    call(
+        "fenceUnpublishedRecovery",
+        serde_json::json!({
+            "legacyRecovery": true, "localRequestID": local_request_id,
+            "requestID": snapshot.request_id, "sessionID": snapshot.session_id,
+            "configDigest": snapshot.config_digest,
+        }),
+        15,
+        None,
+        None,
+    )
+    .await
+    .map_err(NativeCallFailure::message)
+}
+
 /// A retry may prepare shared assets only after blocking the unpublished prior Start.
 pub async fn fence_unpublished_recovery(snapshot: &TunnelStatus) -> Result<(), String> {
     if snapshot.ownership != "profileMatchedUnattested" {
@@ -1163,7 +1195,7 @@ pub fn prepare_start(config: &str, shared_generation: u64) -> Result<StartSessio
 }
 
 pub async fn start_prepared(custody: &StartSessionCustody) -> Result<ReadySessionReceipt, String> {
-    start_prepared_mode(custody, false).await
+    start_prepared_mode(custody, false, None).await
 }
 
 fn expected_directory_source_identity() -> Result<String, String> {
@@ -1199,12 +1231,20 @@ fn directory_source_identity(source: &serde_json::Value) -> Result<String, Strin
 pub async fn start_managed_prepared(
     custody: &StartSessionCustody,
 ) -> Result<ReadySessionReceipt, String> {
-    start_prepared_mode(custody, true).await
+    start_prepared_mode(custody, true, None).await
+}
+
+pub async fn start_legacy_recovery_prepared(
+    custody: &StartSessionCustody,
+    report_digest: &str,
+) -> Result<ReadySessionReceipt, String> {
+    start_prepared_mode(custody, true, Some(report_digest)).await
 }
 
 async fn start_prepared_mode(
     custody: &StartSessionCustody,
     managed: bool,
+    legacy_recovery_digest: Option<&str>,
 ) -> Result<ReadySessionReceipt, String> {
     let expected_source = if managed {
         Some(expected_directory_source_identity()?)
@@ -1233,6 +1273,7 @@ async fn start_prepared_mode(
         serde_json::json!({
             "configContent": custody.0.config, "requestID": custody.request_id(),
             "managedBootstrap": managed, "expectedDirectorySourceIdentity": expected_source,
+            "legacyRecoveryDigest": legacy_recovery_digest,
         }),
         // Far above any reasonable passcode-sheet stay: that save wait is user time,
         // and Swift bounds every other stage. Only a missing system callback reaches

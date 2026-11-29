@@ -11,6 +11,8 @@ struct TunnelIdentity: Codable, Equatable {
     let sessionID: String
     let requestID: String
     let configDigest: String
+
+    var fields: [String: Any] { ["sessionID": sessionID, "requestID": requestID, "configDigest": configDigest] }
 }
 
 struct TunnelStartIntentRecord: Decodable {
@@ -21,9 +23,13 @@ struct TunnelStartIntentRecord: Decodable {
     let unsubmittedIdentity: TunnelIdentity?
     let predecessorReportDigest: String?
     let recoveryStartFenced: Bool?
+    let legacyRecovery: Bool?
+    let legacyPreviousClaim: TunnelIdentity?
 
     func authorizes(profile: TunnelIdentity, run: TunnelIdentity) -> Bool {
-        !pending && unsubmittedIdentity == nil && recoveryStartFenced == nil && requestID == run.requestID &&
+        !pending && unsubmittedIdentity == nil && recoveryStartFenced == nil &&
+            (legacyRecovery == true ? predecessorReportDigest != nil : legacyRecovery == nil && legacyPreviousClaim == nil) &&
+            requestID == run.requestID &&
             profileIdentity == profile && runIdentity == run
     }
 }

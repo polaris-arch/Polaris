@@ -605,7 +605,9 @@ export function HomeScreenView(props: HomeScreenViewProps): ReactElement {
             aria-busy={coreBusy}
           >
             {coreBusy ? <ActionBusy /> : <ActionGlyph shape="power" />}
-            <span>{t(systemVpn === 'ready' ? 'mobileHome.reconnectInApp' : willDisconnect ? 'mobileHome.disconnect' : 'mobileHome.connect')}</span>
+            <span>{t(systemVpn === 'ready' ? 'mobileHome.reconnectInApp'
+              : willDisconnect ? 'mobileHome.disconnect'
+              : props.iosProfileRecovery?.canRecover ? 'mobileHome.iosVpnProfileRecover' : 'mobileHome.connect')}</span>
           </button>
         </div>
         <WriteError id="connect" errors={err} />

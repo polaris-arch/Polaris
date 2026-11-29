@@ -33,7 +33,7 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
                   bootstrap ? supplied == nil : (supplied.map { digest($0) == identity.configDigest } ?? false)
             else { throw tunnelError("The tunnel start options do not identify a profile and configuration") }
             let directory = try sharedDirectory()
-            let token = try admitStart(identity, profile: profile, directory: directory)
+            let token = try admitStart(identity, profile: profile, directory: directory, managed: bootstrap)
             deadlines.asyncAfter(deadline: .now() + 35) {
                 if completion.finish(tunnelError("Tunnel start timed out; runtime and cleanup remain uncertain"), before: {
                     self.lifecycle.timeout(token, "Tunnel start timed out; runtime and cleanup remain uncertain")
@@ -431,7 +431,7 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
     }
     /// Serialize the inbox read and first report across providers. This lock
     /// covers only local admission, never NE callbacks or Go work.
-    private func admitStart(_ run: TunnelIdentity, profile: TunnelIdentity, directory: URL) throws -> UInt64 {
+    private func admitStart(_ run: TunnelIdentity, profile: TunnelIdentity, directory: URL, managed: Bool) throws -> UInt64 {
         let descriptor = open(directory.path, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)
         defer { if descriptor >= 0 { Darwin.close(descriptor) } }
         let locked = descriptor >= 0 && flock(descriptor, LOCK_EX | LOCK_NB) == 0
@@ -446,6 +446,7 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
         reportLock.lock(); defer { reportLock.unlock() }
         let witnessPath = directory.appendingPathComponent(TunnelProviderWitness.leafName).path
         var predecessor: TunnelProviderWitness?
+        var legacy: (proof: VpnLegacyRecoveryProof, previous: VpnLegacyRecoveryProof.Report)?
         do {
             let bytes = try Data(contentsOf: url)
             guard let previous = try JSONSerialization.jsonObject(with: bytes) as? [String: Any] else {
@@ -455,17 +456,57 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
                 throw tunnelError("This tunnel start request has already been received")
             }
             if let expected = intent.predecessorReportDigest {
-                guard digest(bytes) == expected, let recorded = previous["providerWitness"] as? [String: Any],
-                      let witness = try? JSONDecoder().decode(
-                        TunnelProviderWitness.self, from: JSONSerialization.data(withJSONObject: recorded)) else {
+                guard digest(bytes) == expected else {
                     throw tunnelError("The predecessor report changed before recovery")
                 }
-                predecessor = witness
+                if intent.legacyRecovery == true {
+                    let previousClaim = intent.legacyPreviousClaim.flatMap { VpnLegacyRecoveryBinding.Identity($0.fields) }
+                    guard managed, let reported = previous["identity"] as? [String: Any],
+                          let reportedRun = VpnLegacyRecoveryBinding.Identity(reported),
+                          let proof = try VpnLegacyRecoveryStore.read(),
+                          proof.binding.profile == VpnLegacyRecoveryBinding.Identity(profile.fields),
+                          intent.legacyPreviousClaim == nil || previousClaim != nil,
+                          proof.matchesIntent(current: nil, previousClaim: previousClaim),
+                          proof.permits(proof.binding, tick: VpnLegacyRecoveryStore.tick()),
+                          try vpnLegacyRecoveryStopsClear(in: directory, for: [proof.binding.run.fields, reported, run.fields]) else {
+                        throw tunnelError("The legacy predecessor no longer qualifies for recovery")
+                    }
+                    let point = VpnLegacyRecoveryProof.Report(run: reportedRun, digest: expected)
+                    let original = VpnLegacyRecoveryBinding(profile: profile.fields, predecessor: reported,
+                                                           report: previous, digest: expected)
+                    guard proof.matches(point, original: original) else {
+                        throw tunnelError("The registered legacy report changed before recovery")
+                    }
+                    legacy = (proof, point)
+                } else {
+                    guard let recorded = previous["providerWitness"] as? [String: Any],
+                          let witness = try? JSONDecoder().decode(
+                            TunnelProviderWitness.self, from: JSONSerialization.data(withJSONObject: recorded)) else {
+                        throw tunnelError("The predecessor report changed before recovery")
+                    }
+                    predecessor = witness
+                }
             }
         } catch let error as CocoaError where error.code == .fileReadNoSuchFile && intent.predecessorReportDigest == nil {}
 
-        let publish: ((TunnelReport) throws -> Void)? = predecessor == nil ? nil : { report in
-            do { try report.write(to: url) }
+        let publish: ((TunnelReport) throws -> Void)? = predecessor == nil && legacy == nil ? nil : { report in
+            do {
+                if let legacy {
+                    guard report.providerWitness != nil, let successor = VpnLegacyRecoveryBinding.Identity(run.fields) else {
+                        throw tunnelError("The successor process witness is unavailable")
+                    }
+                    let bytes = try JSONEncoder().encode(report)
+                    let claim = VpnLegacyRecoveryProof.Claim(firstReport: .init(run: successor, digest: digest(bytes)),
+                                                              predecessorReport: legacy.previous)
+                    // Reserve against this exact Start before publishing. A retained
+                    // reservation proves Go could not have run, even if its first report exists.
+                    try VpnLegacyRecoveryStore.reserve(legacy.proof, for: claim)
+                    try bytes.write(to: url, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+                    try VpnLegacyRecoveryStore.consume()
+                } else {
+                    try report.write(to: url)
+                }
+            }
             catch { self.reportURL = nil; throw error }
         }
         let token = try lifecycle.start(run, witness: locked ? Self.startWitness(at: witnessPath, predecessor: predecessor) : nil,

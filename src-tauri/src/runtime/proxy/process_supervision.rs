@@ -1542,6 +1542,102 @@ impl ProxyRuntime {
         Ok(())
     }
 
+    pub(super) async fn prepare_ios_legacy_recovery(
+        &self,
+        ts_gate: &tokio::sync::MutexGuard<'_, ()>,
+    ) -> Result<Option<String>, StartError> {
+        #[cfg(target_os = "ios")]
+        {
+            use tauri_plugin_polaris_ios::LegacyRecoveryPreparation;
+            let unavailable =
+                |error| StartError::coded(error, super::code::IOS_LEGACY_RECOVERY_UNAVAILABLE);
+            let custody_unknown = || {
+                StartError::coded(
+                    "nativeRetirementUnknown",
+                    super::code::IOS_RETIREMENT_UNKNOWN,
+                )
+            };
+            let session = tauri_plugin_polaris_ios::status()
+                .await
+                .map_err(unavailable)?;
+            let pending = self
+                .ios_ready_session
+                .read()
+                .map_err(|_| custody_unknown())?
+                .as_ref()
+                .filter(|owner| !owner.allows_successor())
+                .cloned();
+            if session.permits_start_after_provider_exit() || session.require_idle().is_ok() {
+                return Ok(None);
+            }
+            if pending.as_ref().is_some_and(|owner| {
+                !matches!(&owner.origin, super::IosMainOrigin::LocalStart(_))
+                    || owner.ready.is_some()
+                    || owner.stop_target.is_some()
+                    || owner.stopped.is_some()
+                    || Some(owner.request_id()) != session.request_id.as_deref()
+            }) {
+                return Err(custody_unknown());
+            }
+            match tauri_plugin_polaris_ios::prepare_legacy_recovery(
+                &session,
+                pending.as_ref().map(|owner| owner.request_id()),
+            )
+            .await
+            {
+                Ok(LegacyRecoveryPreparation::Ready {
+                    report_digest,
+                    fenced_request_id,
+                }) => {
+                    if let Some(previous) = pending {
+                        let mut slot = self
+                            .ios_ready_session
+                            .write()
+                            .map_err(|_| custody_unknown())?;
+                        let current = slot
+                            .as_ref()
+                            .filter(|current| {
+                                current.same_origin(&previous)
+                                    && current.ready.is_none()
+                                    && current.stop_target.is_none()
+                                    && current.stopped.is_none()
+                                    && Some(current.request_id()) == fenced_request_id.as_deref()
+                            })
+                            .ok_or_else(custody_unknown)?;
+                        if let Some(token) = &current.main_token {
+                            if !self
+                                .mesh
+                                .release_tailscale_main_states_if_token(token, ts_gate)
+                                .map_err(StartError::from)?
+                            {
+                                return Err(custody_unknown());
+                            }
+                        }
+                        *slot = None;
+                    }
+                    self.require_ios_successor_custody()?;
+                    Ok(Some(report_digest))
+                }
+                Ok(LegacyRecoveryPreparation::Armed) => Err(StartError::coded(
+                    "Legacy VPN recovery was registered on this iPhone.",
+                    super::code::IOS_LEGACY_RECOVERY_ARMED,
+                )),
+                Ok(LegacyRecoveryPreparation::ExitUnproven) => Err(StartError::coded(
+                    "Exit of the earlier VPN extension remains unproven.",
+                    super::code::IOS_LEGACY_RECOVERY_EXIT_UNPROVEN,
+                )),
+                Err(error) => Err(unavailable(error)),
+            }
+        }
+        #[cfg(not(target_os = "ios"))]
+        {
+            let _ = ts_gate;
+            Err(StartError::from(
+                "Legacy VPN recovery is only available on iOS".to_owned(),
+            ))
+        }
+    }
+
     #[cfg(target_os = "ios")]
     fn clear_exited_ios_owner(
         &self,

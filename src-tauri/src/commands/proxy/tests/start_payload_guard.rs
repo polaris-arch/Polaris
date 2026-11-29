@@ -31,11 +31,11 @@ fn start_reads_the_config_from_disk_not_from_the_caller() {
     for (signature, delegation) in [
         (
             "pub async fn proxy_start(",
-            "proxy_start_with_admission(app, state, None).await",
+            "proxy_start_with_admission(app, state, None, ios_legacy_recovery).await",
         ),
         (
             "pub(crate) async fn proxy_start_automatic(",
-            "proxy_start_with_admission(app, state, Some(admission)).await",
+            "proxy_start_with_admission(app, state, Some(admission), false).await",
         ),
     ] {
         let entry = top_level_fn_body(&src, signature);
@@ -56,6 +56,7 @@ fn start_reads_the_config_from_disk_not_from_the_caller() {
     let load = body.find("state.config().current()").unwrap();
     for start in [
         "proxy.start_automatic(config, admission).await",
+        "proxy.start_ios_legacy_recovery(config).await",
         "proxy.start(config).await",
     ] {
         assert!(

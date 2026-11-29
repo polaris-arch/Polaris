@@ -396,6 +396,12 @@ pub mod code {
     /// iOS：系统里的 VPN 配置留有未确认完成的上一次操作（`require_idle` 拒绝）；多数可删除该配置后重开 App 解开。
     #[cfg(target_os = "ios")]
     pub const IOS_PREVIOUS_OPERATION_UNCONFIRMED: &str = "IOS_PREVIOUS_OPERATION_UNCONFIRMED";
+    #[cfg(target_os = "ios")]
+    pub const IOS_LEGACY_RECOVERY_ARMED: &str = "IOS_LEGACY_RECOVERY_ARMED";
+    #[cfg(target_os = "ios")]
+    pub const IOS_LEGACY_RECOVERY_EXIT_UNPROVEN: &str = "IOS_LEGACY_RECOVERY_EXIT_UNPROVEN";
+    #[cfg(target_os = "ios")]
+    pub const IOS_LEGACY_RECOVERY_UNAVAILABLE: &str = "IOS_LEGACY_RECOVERY_UNAVAILABLE";
     /// 核**意外**退出且无法自愈（无可用配置重启）——「运行中崩了」轴。
     pub const PROCESS_EXITED: &str = "PROCESS_EXITED";
     /// 崩溃自愈达上限放弃（反复崩溃 / 自愈重启反复失败）——「运行中崩了」轴的终态。

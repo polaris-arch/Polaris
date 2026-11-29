@@ -736,6 +736,15 @@ impl ProxyRuntime {
             .await
     }
 
+    pub(crate) async fn start_ios_legacy_recovery(
+        self: &Arc<Self>,
+        config: Value,
+    ) -> Result<ProxyStatus, StartError> {
+        gateway_start_preflight(&config)?;
+        self.wait_start_completion(self.ios_legacy_recovery_start_completion(config)?)
+            .await
+    }
+
     pub(crate) async fn start_automatic(
         self: &Arc<Self>,
         config: Value,
@@ -1063,7 +1072,22 @@ impl ProxyRuntime {
             cfg!(target_os = "android") && completion.is_some_and(|claim| claim.startup);
         let t_stale_sweep = std::time::Instant::now();
         let mut skip_deferred_cleanup = false;
-        if !passive_android && !self.stale_sweep_disabled.load(Ordering::SeqCst) {
+        let legacy_recovery_digest = if completion.is_some_and(|claim| claim.ios_legacy_recovery) {
+            match self.prepare_ios_legacy_recovery(&_tailscale_gate).await {
+                Ok(Some(digest)) => {
+                    skip_deferred_cleanup = true;
+                    Some(digest)
+                }
+                Ok(None) => None,
+                Err(error) => return StartLeg::Finished(Err(error), None),
+            }
+        } else {
+            None
+        };
+        if legacy_recovery_digest.is_none()
+            && !passive_android
+            && !self.stale_sweep_disabled.load(Ordering::SeqCst)
+        {
             match self.cleanup_stale_cores().await {
                 Ok(skip) => skip_deferred_cleanup = skip,
                 Err(error) => {
@@ -1157,6 +1181,7 @@ impl ProxyRuntime {
             passive_android,
             &mut android_preparation,
             attribution.restore_applied,
+            legacy_recovery_digest.as_deref(),
         ))
         .await;
         if let Some(preparation) = android_preparation {

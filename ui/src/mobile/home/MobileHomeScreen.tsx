@@ -510,28 +510,30 @@ export function MobileHomeScreen(): ReactElement {
    * 认领期内事件腿让位，而托盘 / 开机自动连接这些无人 await 的入口不经此处、未认领，照常由事件腿报。
    * **删掉这层包裹即回归双报**（`lib/proxy-start-claim.test.ts` 的消费面守卫钉着它）。
    */
-  const onToggleConnect = useCallback(() => {
-    void runWrite(
-      'connect',
-      async () => {
-        try {
-          await (proxyRunning ? stopProxy() : withProxyStartClaim(() => startProxy()));
-          setIosPreviousOperationUnconfirmed(false);
-        } catch (error) {
-          setIosPreviousOperationUnconfirmed(error instanceof IpcError
-            && error.code === ProxyErrorCode.IOS_PREVIOUS_OPERATION_UNCONFIRMED);
-          throw error;
-        }
-      },
-      () => mounted.current,
-    );
-  }, [runWrite, proxyRunning, startProxy, stopProxy]);
-
   const offerIosProfileRecovery = typeof document !== 'undefined' && document.documentElement.dataset.mobileOs === 'ios'
     && (core === 'stopped' || core === 'error')
     && proxyStatus?.errorCode !== ProxyErrorCode.IOS_SESSION_ACTIVE
     && (iosPreviousOperationUnconfirmed || (!writeErrors.connect
       && proxyStatus?.errorCode === ProxyErrorCode.IOS_PREVIOUS_OPERATION_UNCONFIRMED));
+
+  const onToggleConnect = useCallback(() => {
+    void runWrite(
+      'connect',
+      async () => {
+        try {
+          if (proxyRunning) await stopProxy();
+          else if (offerIosProfileRecovery) await withProxyStartClaim(() => startProxy(true));
+          else await withProxyStartClaim(() => startProxy());
+          setIosPreviousOperationUnconfirmed(false);
+        } catch (error) {
+          setIosPreviousOperationUnconfirmed(offerIosProfileRecovery || (error instanceof IpcError
+            && error.code === ProxyErrorCode.IOS_PREVIOUS_OPERATION_UNCONFIRMED));
+          throw error;
+        }
+      },
+      () => mounted.current,
+    );
+  }, [runWrite, proxyRunning, startProxy, stopProxy, offerIosProfileRecovery]);
 
   const onRemoveIosVpnProfile = () => {
     const instanceId = openMobileForm({
@@ -862,7 +864,7 @@ export function MobileHomeScreen(): ReactElement {
       node={node}
       onToggleConnect={onToggleConnect}
       iosProfileRecovery={offerIosProfileRecovery || iosProfileRemovalPending
-        ? { pending: iosProfileRemovalPending, onRemove: onRemoveIosVpnProfile }
+        ? { pending: iosProfileRemovalPending, onRemove: onRemoveIosVpnProfile, canRecover: offerIosProfileRecovery }
         : undefined}
       onNetworkCheck={runNetworkCheck}
       networkCheckBusy={manualCheckBusy || latencyCheck.view.busy === true}
