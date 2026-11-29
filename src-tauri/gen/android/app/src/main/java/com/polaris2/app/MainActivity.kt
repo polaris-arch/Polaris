@@ -378,7 +378,7 @@ class MainActivity : TauriActivity() {
         try {
           WindowInfoTracker.getOrCreate(this@MainActivity).windowLayoutInfo(this@MainActivity).collect { info ->
             foldFeature = info.displayFeatures.filterIsInstance<FoldingFeature>()
-              .firstOrNull { it.state == FoldingFeature.State.HALF_OPENED }
+              .firstOrNull { it.isSeparating }
             webViewTarget?.let { publishFoldViewport(it) }
           }
         } finally {
@@ -664,8 +664,8 @@ class MainActivity : TauriActivity() {
     }
   }
 
-  /** FoldingFeature bounds use window pixels; subtract the actual WebView origin.
-   * FLAT/no feature publishes no division, so unfold clears the web posture. */
+  /** Separating folds and hinges use window pixels; subtract the actual WebView origin.
+   * When no feature separates the window, publish an empty division list. */
   private fun publishFoldViewport(webView: WebView) {
     if (webView.width <= 0 || webView.height <= 0) return
     val regions = JSONArray()

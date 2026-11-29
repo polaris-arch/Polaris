@@ -118,7 +118,7 @@ export function applyNativeFoldLayout(value: IosViewportValue | null): void {
   if (next !== previous) window.dispatchEvent(new Event('polaris-fold-layout-change'));
 }
 
-/** Android publishes HALF_OPENED divisions in WebView pixels, through the same
+/** Android publishes separating fold and hinge divisions in WebView pixels, through the same
  * raw viewport shape as UIKit. No native report means ordinary window layout. */
 export function installAndroidFoldLayout(): () => void {
   if (document.documentElement.dataset.mobileOs !== 'android') return () => {};
