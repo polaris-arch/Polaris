@@ -103,6 +103,8 @@ describe('local UIKit reserved-region consumption', () => {
     try {
       await page.setViewportSize({ width: 440, height: 956 });
       await page.evaluate(({ platform, inset }) => {
+        document.querySelector('.m-pending-slot')!.replaceChildren();
+        document.querySelector('.m-nav-item:last-child')!.setAttribute('aria-current', 'page');
         document.documentElement.style.setProperty('--safe-b', `${inset}px`);
         if (platform === 'ios') Object.assign(window.__polarisIosViewport!.value, {
           width: 440, height: 956, bottom: inset, keyboardVisibleBottom: 956,
@@ -126,8 +128,15 @@ describe('local UIKit reserved-region consumption', () => {
         }
       };
       await checkTabs(48, 956 - inset);
+      const surface = await nav.boundingBox();
+      expect(surface).toMatchObject({ x: 16, width: 408, height: platform === 'ios' ? 61 : 48 });
+      expect(surface!.y + surface!.height).toBe(platform === 'ios' ? 934 : 932);
+      expect(await nav.locator('[aria-current="page"]').evaluate(el => {
+        const marker = getComputedStyle(el, '::before');
+        return { inset: marker.inset, height: marker.height };
+      })).toEqual({ inset: '2px', height: '44px' });
       expect(await page.evaluate(() => document.elementFromPoint(innerWidth / 2, innerHeight - 2)?.className))
-        .toBe(platform === 'ios' ? 'm-nav' : 'm-dock');
+        .toBe(platform === 'ios' ? 'm-shell' : 'm-dock');
 
       if (platform === 'android') {
         const root = page.locator('html');
@@ -199,17 +208,20 @@ describe('local UIKit reserved-region consumption', () => {
         expect(item.left).toBeGreaterThanOrEqual(geometry.bounds.left);
         expect(item.right).toBeLessThanOrEqual(geometry.bounds.right);
       }
-      const updateUIKit = (pad: boolean, side: string, width: number, height: number, compactWidth = false) => page.evaluate(({ pad, side, width, height, compactWidth }) => {
+      const updateUIKit = (
+        pad: boolean, side: string, width: number, height: number, compactWidth = false,
+        insets: { left?: number; right?: number } = {},
+      ) => page.evaluate(({ pad, side, width, height, compactWidth, insets }) => {
         const root = document.documentElement;
         root.toggleAttribute('data-ios-pad', pad);
         root.dataset.iosHorizontalSizeClass = compactWidth ? 'compact' : 'regular';
         root.dataset.iosVerticalSizeClass = width > height ? 'compact' : 'regular';
         root.dataset.iosVerticalBarSide = side;
         const report = window.__polarisIosViewport!;
-        Object.assign(report.value, { width, height, verticalBarSide: side });
+        Object.assign(report.value, { width, height, verticalBarSide: side, left: 0, right: 0, ...insets });
         report.sequence += 1;
         window.dispatchEvent(new Event('polaris-ios-viewport-change'));
-      }, { pad, side, width, height, compactWidth });
+      }, { pad, side, width, height, compactWidth, insets });
       await page.setViewportSize({ width: 800, height: 1100 });
       await updateUIKit(true, 'unspecified', 800, 1100); // iPad regular width
       await settle(page);
@@ -223,12 +235,7 @@ describe('local UIKit reserved-region consumption', () => {
       expect((await page.locator('.m-nav').boundingBox())!.x).toBe(0);
       const phoneNav = page.locator('.m-nav');
       for (const side of ['left', 'right'] as const) {
-        await page.evaluate(side => {
-          const viewport = window.__polarisIosViewport!;
-          Object.assign(viewport.value, { left: side === 'left' ? 59 : 0, right: side === 'right' ? 59 : 0 });
-          viewport.sequence += 1;
-          window.dispatchEvent(new Event('polaris-ios-viewport-change'));
-        }, side);
+        await updateUIKit(false, 'unspecified', 844, 390, false, { [side]: 59 });
         await settle(page);
         const railSide = side === 'left' ? 'right' : 'left';
         expect(await page.locator('html').getAttribute('data-mobile-navigation-rail')).toBe(railSide);
@@ -238,14 +245,66 @@ describe('local UIKit reserved-region consumption', () => {
         expect(inset).toBeGreaterThanOrEqual(59);
         await observe(page, `phone-landscape-cutout-${side}`, ['.m-nav', '.m-nav-item', '.m-screen-viewport', '.m-page']);
       }
-      await updateUIKit(false, 'right', 844, 390);
+      await updateUIKit(false, 'right', 844, 390, false, { right: 59 });
       await settle(page);
       expect((await page.locator('.m-nav').boundingBox())!.x).toBeGreaterThan(500);
-      // Transition from a real side report to the inner phone portrait layout.
-      await page.setViewportSize({ width: 740, height: 900 });
-      await updateUIKit(false, 'unspecified', 740, 900);
+      // Transition from the side to the inner phone's portrait viewport.
+      await page.evaluate(() => {
+        window.__polarisIosViewport!.value.bottom = 34;
+        document.querySelector('.m-nav-item:last-child')!.setAttribute('aria-current', 'page');
+      });
+      const bar = page.locator('.m-nav');
+      const selected = bar.locator('[aria-current="page"]');
+      for (const [width, height, scale, left, right] of [
+        [740, 900, 1, 0, 0], [740, 900, 1, 59, 0], [740, 900, 1, 0, 59],
+        [669, 951, 1, 0, 0], [669, 951, 2, 0, 0],
+      ]) {
+        await page.setViewportSize({ width, height });
+        await page.locator('html').evaluate((el, size) => el.style.setProperty('--font-scale', String(size)), scale);
+        await updateUIKit(false, 'unspecified', width, height, false, { left, right });
+        await settle(page);
+        expect(await bar.evaluate(el => {
+          const { x, width, bottom } = el.getBoundingClientRect();
+          return { direction: getComputedStyle(el).flexDirection, x, width, bottom };
+        })).toEqual({ direction: 'row', x: (width + left - right - 480) / 2, width: 480, bottom: height - 22 });
+        expect(await selected.evaluate(el => getComputedStyle(el, '::before').inset)).toBe('2px');
+        const tabs = await bar.locator('.m-nav-item').evaluateAll((items, { left, right }) => items.map(tab => {
+          const box = tab.getBoundingClientRect();
+          const label = tab.querySelector('.m-nav-label')!.getBoundingClientRect();
+          const hit = document.elementFromPoint(box.x + box.width / 2, box.bottom - 1)?.closest('button') === tab;
+          return { bottom: box.bottom, width: box.width, height: box.height, hit,
+            withinSafeWidth: box.left >= left && box.right <= innerWidth - right,
+            labelFits: label.top >= box.top && label.bottom <= box.bottom && label.width <= box.width };
+        }), { left, right });
+        expect(tabs).toHaveLength(5);
+        for (const tab of tabs) {
+          expect(tab).toMatchObject({ bottom: height - 34, width: 96, hit: true, withinSafeWidth: true, labelFits: true });
+          expect(tab.height).toBeGreaterThanOrEqual(48);
+        }
+      }
+      await regions(page, [{ kind: 'division', orientation: 'vertical', x: 334, y: 0, width: 1, height: 951 }]);
+      expect(await selected.evaluate(el => getComputedStyle(el, '::before').inset)).not.toBe('2px');
+      await regions(page, []);
+      for (const [width, height] of [[669, 951], [740, 900]]) {
+        await page.setViewportSize({ width, height });
+        await updateUIKit(true, 'unspecified', width, height, true);
+        await settle(page);
+        expect(await page.locator('html').getAttribute('data-ios-bottom-nav-edge')).toBe('');
+        expect(await bar.evaluate(el => {
+          const { x, width, bottom } = el.getBoundingClientRect();
+          const style = getComputedStyle(el);
+          const marker = getComputedStyle(el.querySelector('[aria-current="page"]')!, '::before');
+          const surface = getComputedStyle(document.querySelector('.m-pending-slot')!).backgroundColor;
+          return { direction: style.flexDirection, x, width, bottom, sameSurface: style.backgroundColor === surface,
+            markerWidth: marker.width, markerHeight: marker.height, markerTop: marker.top };
+        })).toEqual({ direction: 'row', x: 0, width, bottom: height, sameSurface: true,
+          markerWidth: '28px', markerHeight: '2px', markerTop: '0px' });
+      }
+      await page.setViewportSize({ width: 951, height: 669 });
+      await updateUIKit(false, 'right', 951, 669);
       await settle(page);
-      expect(await page.locator('.m-nav').evaluate(el => getComputedStyle(el).flexDirection)).toBe('row');
+      expect(await selected.evaluate(el => getComputedStyle(el, '::before').inset)).not.toBe('2px');
+      expect(await bar.evaluate(el => getComputedStyle(el).flexDirection)).toBe('column');
     } finally { await page.close(); }
   });
   it('places Android navigation beside usable landscape or expanded content', async () => {

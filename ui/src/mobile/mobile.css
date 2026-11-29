@@ -1032,8 +1032,7 @@ button.m-pending-text {
   padding: 0 var(--safe-r) 0 var(--safe-l);
 }
 
-/* Keep the gesture inset inside the bar's paint, below every button.
-   Spend the spare part of the 64px row before taking room from the screen. */
+/* Keep the gesture inset below every button and spend the spare part of the row. */
 :root[data-mobile-os='ios'][data-ios-bottom-nav-edge] .m-shell[data-navigation='visible'] {
   padding-bottom: 0;
 }
@@ -1064,6 +1063,84 @@ button.m-pending-text {
   height: var(--nav-indicator-h);
   transform: translateX(-50%);
   border-radius: 0 0 var(--nav-indicator-h) var(--nav-indicator-h);
+}
+
+@media (orientation: portrait) {
+  /* Use the compact content width at the default scale; larger text may wrap. */
+  @container mchrome not (min-width: 600px) {
+    :root[data-mobile-os='ios'][data-ios-bottom-nav-edge] .m-shell[data-navigation='visible'] .m-nav {
+      --m-nav-inline-insets: calc(var(--safe-l) + var(--safe-r));
+      padding-bottom: min(var(--sp-3), var(--safe-b));
+      margin-bottom: max(0px, calc(var(--safe-b) - var(--sp-3)));
+    }
+    /* The Android dock owns the inset and keeps its pending-actions surface. */
+    :root[data-mobile-os='android']:not([data-mobile-navigation-rail], [data-fold-posture]) .m-shell[data-navigation='visible'] .m-dock:has(> .m-pending-slot:empty) {
+      background: linear-gradient(to top, hsl(var(--surface)) calc(var(--safe-b) - var(--m-overlay-safe-b)), transparent 0);
+      border-top-color: transparent;
+    }
+    :root[data-mobile-os='android']:not([data-mobile-navigation-rail], [data-fold-posture]) .m-shell[data-navigation='visible'] .m-dock:has(> .m-pending-slot:empty) .m-nav,
+    :root[data-mobile-os='ios'][data-ios-bottom-nav-edge] .m-shell[data-navigation='visible'] .m-nav {
+      --m-nav-min-inline: calc(5 * var(--nav-item-min) + var(--m-nav-inline-insets, 0px));
+      margin-inline: clamp(0px, calc((100% - var(--m-nav-min-inline)) / 2), min(var(--sp-4), var(--m-overlay-safe-b)));
+      border-color: transparent;
+      border-radius: min(calc(var(--nav-h) / 2), var(--m-overlay-safe-b));
+      background: hsl(var(--surface) / .92);
+      box-shadow: inset 0 0 0 1px hsl(var(--line));
+    }
+    :root[data-mobile-os='android']:not([data-mobile-navigation-rail], [data-fold-posture]) .m-shell[data-navigation='visible'] .m-nav-item,
+    :root[data-mobile-os='ios'][data-ios-bottom-nav-edge] .m-shell[data-navigation='visible'] .m-nav-item {
+      box-sizing: border-box;
+      padding-top: min(6px, var(--m-overlay-safe-b));
+    }
+    :root[data-mobile-os='android']:not([data-mobile-navigation-rail], [data-fold-posture]) .m-shell[data-navigation='visible'] .m-dock:has(> .m-pending-slot:empty) .m-nav-item[aria-current='page'],
+    :root[data-mobile-os='ios'][data-ios-bottom-nav-edge] .m-shell[data-navigation='visible'] .m-nav-item[aria-current='page'] {
+      isolation: isolate;
+      color: hsl(var(--flow-hi));
+    }
+    :root[data-mobile-os='android']:not([data-mobile-navigation-rail], [data-fold-posture]) .m-shell[data-navigation='visible'] .m-dock:has(> .m-pending-slot:empty) .m-nav-item[aria-current='page']::before,
+    :root[data-mobile-os='ios'][data-ios-bottom-nav-edge] .m-shell[data-navigation='visible'] .m-nav-item[aria-current='page']::before {
+      inset: 2px;
+      width: auto;
+      height: auto;
+      z-index: -1;
+      transform: none;
+      border-radius: calc(var(--nav-h) / 2);
+      background: hsl(var(--surface-2));
+    }
+  }
+  @container mchrome (min-width: 600px) {
+    /* Reuse the compact treatment with five centered 96px slots. */
+    :root[data-mobile-os='ios'][data-ios-bottom-nav-edge]:not([data-ios-pad], [data-mobile-navigation-rail], [data-fold-posture]) .m-shell[data-navigation='visible'] .m-nav {
+      --m-wide-nav-width: calc(5 * (var(--nav-item-min) + var(--sp-7)));
+      --m-wide-nav-gutter: max(0px, calc((100% - var(--safe-l) - var(--safe-r) - var(--m-wide-nav-width)) / 2));
+      margin-left: calc(var(--safe-l) + var(--m-wide-nav-gutter));
+      margin-right: calc(var(--safe-r) + var(--m-wide-nav-gutter));
+      padding-inline: 0;
+      padding-bottom: min(var(--sp-3), var(--safe-b));
+      margin-bottom: max(0px, calc(var(--safe-b) - var(--sp-3)));
+      border-color: transparent;
+      border-radius: min(calc(var(--nav-h) / 2), var(--m-overlay-safe-b));
+      background: hsl(var(--surface) / .92);
+      box-shadow: inset 0 0 0 1px hsl(var(--line));
+    }
+    :root[data-mobile-os='ios'][data-ios-bottom-nav-edge]:not([data-ios-pad], [data-mobile-navigation-rail], [data-fold-posture]) .m-shell[data-navigation='visible'] .m-nav-item {
+      box-sizing: border-box;
+      padding-top: min(6px, var(--m-overlay-safe-b));
+    }
+    :root[data-mobile-os='ios'][data-ios-bottom-nav-edge]:not([data-ios-pad], [data-mobile-navigation-rail], [data-fold-posture]) .m-shell[data-navigation='visible'] .m-nav-item[aria-current='page'] {
+      isolation: isolate;
+      color: hsl(var(--flow-hi));
+    }
+    :root[data-mobile-os='ios'][data-ios-bottom-nav-edge]:not([data-ios-pad], [data-mobile-navigation-rail], [data-fold-posture]) .m-shell[data-navigation='visible'] .m-nav-item[aria-current='page']::before {
+      inset: 2px;
+      width: auto;
+      height: auto;
+      z-index: -1;
+      transform: none;
+      border-radius: calc(var(--nav-h) / 2);
+      background: hsl(var(--surface-2));
+    }
+  }
 }
 
 /* Dismissible diagnostics keep the complete reason keyboard-scrollable; the

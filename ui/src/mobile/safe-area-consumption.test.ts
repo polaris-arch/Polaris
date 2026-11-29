@@ -98,6 +98,8 @@ const androidRail = (selector: string, side = 'left') => selectorKey(`:root:wher
 const iosBar = selectorKey(':root[data-mobile-os="ios"]:is([data-mobile-navigation-rail="left"], [data-mobile-navigation-rail="right"]) .m-nav');
 const iosBottomNavShell = ios('.m-shell[data-navigation="visible"]', '[data-ios-bottom-nav-edge]');
 const iosBottomNav = ios('.m-shell[data-navigation="visible"] .m-nav', '[data-ios-bottom-nav-edge]');
+const iosWidePhoneBottomNav = ios('.m-shell[data-navigation="visible"] .m-nav',
+  '[data-ios-bottom-nav-edge]:not([data-ios-pad], [data-mobile-navigation-rail], [data-fold-posture])');
 
 // ════════════════════════════════════════════════════════════════════════════
 // ② 登记表：(贴边容器, 边, 盒属性族, 必须消费的变量)
@@ -183,6 +185,11 @@ const REGISTRY: ReadonlyArray<readonly [string, Edge, Family, string]> = [
   [ios('.m-nav'), 'left', 'padding', '--safe-l'],
   [ios('.m-nav'), 'right', 'padding', '--safe-r'],
   [iosBottomNav, 'bottom', 'padding', '--safe-b'],
+  [iosBottomNav, 'bottom', 'margin', '--safe-b'],
+  [iosWidePhoneBottomNav, 'bottom', 'padding', '--safe-b'],
+  [iosWidePhoneBottomNav, 'bottom', 'margin', '--safe-b'],
+  [iosWidePhoneBottomNav, 'left', 'margin', '--safe-l'],
+  [iosWidePhoneBottomNav, 'right', 'margin', '--safe-r'],
   [iosBar, 'right', 'padding', '--safe-r'],
   [ios('.m-nav', '[data-mobile-navigation-rail="left"]'), 'left', 'padding', '--safe-l'],
 ];
@@ -199,6 +206,9 @@ const transfer = (sel: string, prop: string, value: string, owner: string, owner
 const leftRail = ios('.m-nav', '[data-mobile-navigation-rail="left"]');
 transfer(iosBar, 'padding-left', '0', iosBar, 'padding-right', '--safe-r');
 transfer(leftRail, 'padding-right', '0', leftRail, 'padding-left', '--safe-l');
+for (const [edge, variable] of [['left', '--safe-l'], ['right', '--safe-r']] as const) {
+  transfer(iosWidePhoneBottomNav, `padding-${edge}`, '0', iosWidePhoneBottomNav, `margin-${edge}`, variable);
+}
 // The UIKit guide consumes the physical edge inset through its computed track margins.
 const guidedRail = ios('.m-nav', '[data-ios-native-bar][data-mobile-navigation-rail]');
 for (const edge of ['left', 'right']) {
