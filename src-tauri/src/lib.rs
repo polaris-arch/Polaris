@@ -29,6 +29,8 @@ mod app_language;
 mod app_tray;
 mod clean_exit;
 mod commands;
+#[cfg(target_os = "linux")]
+mod deb_removal;
 mod events;
 mod exit_lifecycle;
 mod graphics_compat;
@@ -580,6 +582,12 @@ pub fn run() {
     // version/help/headless 早退在 Tauri GUI 初始化之前跑（对齐 上游：早于 requestSingleInstanceLock/whenReady），
     // 避免 headless 环境（SSH/CI 无 DISPLAY）走到 WebKitGTK 初始化崩溃/segfault。
     let args: Vec<String> = std::env::args().collect();
+    #[cfg(target_os = "linux")]
+    if args.get(1).is_some_and(|arg| arg == deb_removal::CHECK_ARG) {
+        std::process::exit(i32::from(
+            args.len() != 2 || deb_removal::prepare().is_err(),
+        ));
+    }
     #[cfg(target_os = "linux")]
     let has_display =
         std::env::var_os("DISPLAY").is_some() || std::env::var_os("WAYLAND_DISPLAY").is_some();
@@ -1372,6 +1380,8 @@ pub fn run() {
     }
 
     // RunEvent 循环：记录面板关闭意图、处理 macOS Dock 图标重开，并在进程退出时清理网络状态。
+    #[cfg(target_os = "linux")]
+    deb_removal::listen(app.handle());
     app.run(|app_handle, event| match event {
         tauri::RunEvent::WindowEvent {
             label,

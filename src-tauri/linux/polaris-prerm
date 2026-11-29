@@ -1,0 +1,41 @@
+#!/bin/sh
+
+# Upgrades, conflict replacements and recovery hooks must leave the App alone.
+if [ "$#" -ne 1 ] || [ "$1" != remove ] || [ -n "${DPKG_ROOT:-}" ]; then
+    exit 0
+fi
+
+locale=${LC_ALL:-${LC_MESSAGES:-${LANG:-}}}
+if ! diversion=$(/usr/bin/dpkg-divert --listpackage /usr/bin/polaris) || [ -n "$diversion" ]; then
+    case "$locale" in
+        zh*) printf '%s\n' 'Polaris 的可执行文件已被软件包分流或无法确认。请处理分流后重试卸载。' >&2 ;;
+        *) printf '%s\n' 'Could not verify the Polaris executable diversion. Resolve the diversion before retrying removal.' >&2 ;;
+    esac
+    exit 1
+fi
+
+# Run only the installed executable in its headless mode.
+status=127
+if [ -f /usr/bin/polaris ] && [ -x /usr/bin/polaris ] && [ ! -L /usr/bin/polaris ]; then
+    if /usr/bin/timeout --foreground 25s /usr/bin/env -i /usr/bin/polaris --prepare-deb-removal; then
+        exit 0
+    else
+        status=$?
+    fi
+fi
+
+case "$locale:$status" in
+    zh*:126|zh*:127)
+        printf '%s\n' '无法运行已安装的 Polaris。请重新安装 Polaris 的 DEB 包，然后重试卸载。' >&2
+        ;;
+    *:126|*:127)
+        printf '%s\n' 'Could not start the installed Polaris executable. Reinstall the Polaris Debian package, then retry removal.' >&2
+        ;;
+    zh*)
+        printf '%s\n' '无法确认 Polaris 已正常退出。请在所有运行 Polaris 的桌面会话中从系统托盘选择退出，然后重试卸载。' >&2
+        ;;
+    *)
+        printf '%s\n' 'Could not confirm that Polaris exited cleanly. Quit Polaris from the system tray in every session where it is running, then retry removal.' >&2
+        ;;
+esac
+exit 1
