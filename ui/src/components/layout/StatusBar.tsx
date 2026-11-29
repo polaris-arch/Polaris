@@ -7,13 +7,13 @@ import { MeasurementLabel } from '@/mobile/MeasurementLabel';
  * 高 32px，flex 一行，overflow:hidden + nowrap。窄宽时按 sb-fold-* 折叠（≤500/620/520px）。
  *
  * 数据来源：
- *  - 运行态 / 当前节点名：app-store（proxyStatus + servers/selectedServerId，同 HomeScreen currentServer 取法）。
+ *  - 运行态 / 当前节点名：与 HomeScreen 共用 configuredExitId，运行中取已确认出口，停止时取配置。
  *  - 出口 IP + 出口地区：app-store `ipInfo`（单一真值，水合与订阅统一挂 App.tsx 顶层；本组件只读）。
  *    地区与 IP **同源同一次探测**——回答「我现在从哪出去」，唯一诚实的依据就是那次出口 IP 探测
  *    带回的 countryCode / country，绝不用节点名/入口域名派生（理由见 domain/exit-flag.ts）。
  *    旗优先，无旗（境外直连出口 ipip 无 ISO 码）回落 country 地名文本（`resolveExitRegion` 三态）；
  *    两者皆无 → 不画。
- *  - 当前节点延迟：全局 `use-latency-store` 按 selectedServerId 取（与 NodesScreen/HomeScreen 同一份 map，
+ *  - 当前节点延迟：全局 `use-latency-store` 按显示的出口 ID 取（与 NodesScreen/HomeScreen 同一份 map，
  *    订阅挂 App.tsx 顶层）——IpInfoSnapshot 本身不带 latency 字段，节点延迟的单一真值是测速结果流。
  *  - 上下行速率 + 连接数：statsApi 'stats' topic（EVENT_STATS_UPDATED → TrafficStats）。
  */
@@ -29,6 +29,7 @@ import type { TrafficStats } from '@/contracts/types';
 import { fmtRate } from '@/components/screens/shared/format';
 import { SbNodeIcon, SbConnsIcon } from '@/components/Icons';
 import { FlagImg } from '@/components/FlagImg';
+import { configuredExitId } from '@/domain/actual-exit';
 import { isBlockSelection, isDirectSelection } from '@/domain/direct-selection';
 import { resolveExitRegion, localizeRegion } from '@/domain/exit-flag';
 import {
@@ -66,8 +67,9 @@ export default function StatusBar() {
   const proxyStarting = useAppStore((s) => s.proxyStarting);
   const proxyStopping = useAppStore((s) => s.proxyStopping);
   const servers = useAppStore((s) => s.servers);
-  const selectedServerId = useAppStore((s) => s.selectedServerId);
   const proxyModeType = useEffectiveConfig((c) => c?.proxyModeType);
+  const displayServerId = useEffectiveConfig((c) => configuredExitId(proxyStatus, c));
+  const hasSelectionIntent = useEffectiveConfig((c) => c?.selectionIntent != null);
 
   /** 连接态**按接管方式分叉**（契约 L17）：systemProxy 下「核在跑」≠「流量经核」。
    *  systemProxy 分支的判据是**活态**（后端实读 OS 代理设置并与本进程 mixed 入站比对），
@@ -89,9 +91,9 @@ export default function StatusBar() {
    *  等于把直连流量描述成走了代理，与绿灯同源的误导。 */
   const connected = connState === 'connected';
 
-  const currentServer = servers.find((s) => s.id === selectedServerId) ?? null;
-  const directSelected = isDirectSelection(selectedServerId);
-  const blockSelected = isBlockSelection(selectedServerId);
+  const currentServer = servers.find((s) => s.id === displayServerId) ?? null;
+  const directSelected = isDirectSelection(displayServerId);
+  const blockSelected = isBlockSelection(displayServerId);
   const proxyPhase = deriveProxyPhase({
     starting: proxyStarting || (proxyStatus?.starting ?? false),
     stopping: proxyStopping,
@@ -111,16 +113,16 @@ export default function StatusBar() {
   // A reconnect/new process must wait for a fresh observation, never revive the prior rates.
   useEffect(() => { setStats(null); }, [connected, proxyStatus?.startTime]);
 
-  /** 当前出口延迟：从**全局** latencyMap 按 selectedServerId 取（订阅挂 App.tsx 顶层）。
+  /** 当前出口延迟：从**全局** latencyMap 按显示的出口 ID 取（订阅挂 App.tsx 顶层）。
    *  切节点自然得到新 id 的值、未测过则 `undefined`（显「—」）——旧实现的「切节点手动清空」由
    *  「按 id 取」天然覆盖，无需额外清理。勿改回组件内的测速结果私有订阅：那样本条会随
    *  状态栏所在布局重挂而丢，且与三屏各存一份是同一个病（见 store/use-latency-store.ts）。 */
   const latencyMs = useLatencyStore((s) =>
-    selectedServerId ? s.currentProjections[selectedServerId]?.state === 'failed' ? null : s.currentProjections[selectedServerId]?.latency : undefined
+    displayServerId ? s.currentProjections[displayServerId]?.state === 'failed' ? null : s.currentProjections[displayServerId]?.latency : undefined
   );
   /** 该延迟的落库时刻（契约「陈旧>30min 半透明」的数据基础，见 use-latency-store）。 */
   const latencyTestedAt = useLatencyStore((s) =>
-    selectedServerId ? s.currentProjections[selectedServerId]?.measuredAt : undefined
+    displayServerId ? s.currentProjections[displayServerId]?.measuredAt : undefined
   );
 
   /* ── 上下行速率 + 连接数：订阅 stats topic ──
@@ -148,7 +150,7 @@ export default function StatusBar() {
     directSelected,
     currentServer?.name,
     t('home.routingDirect'),
-    t('home.plsConfigServer'),
+    t(hasSelectionIntent || running ? 'autoSelect.pendingNode' : 'home.plsConfigServer'),
     blockSelected,
     t('home.routingBlock')
   );
@@ -223,7 +225,7 @@ export default function StatusBar() {
         style={latencyStale ? { opacity: 0.45 } : undefined}
         data-tip={latencyStale ? t('home.latencyStaleHint') : undefined}
       >
-        {showLatency && selectedServerId ? <MeasurementLabel serverId={selectedServerId} purpose="current" compact /> : latency}
+        {showLatency && displayServerId ? <MeasurementLabel serverId={displayServerId} purpose="current" compact /> : latency}
       </span>
 
       {/* Keep the stable rate slots. Disconnected/unknown observations are placeholders,

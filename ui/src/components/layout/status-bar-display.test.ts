@@ -1,4 +1,8 @@
-import { describe, expect, it } from 'vitest';
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { describe, expect, it, vi } from 'vitest';
+import type { ProxyStatus, UserConfig } from '@/contracts/types';
+import StatusBar from './StatusBar';
 import {
   resolveStatusBarExitIp,
   resolveStatusBarLatencyText,
@@ -6,6 +10,60 @@ import {
   resolveStatusBarStatusPresentation,
   shouldShowStatusBarLatency,
 } from './status-bar-display';
+
+const exitFixture = vi.hoisted(() => ({
+  proxyStatus: null as ProxyStatus | null,
+  config: null as UserConfig | null,
+  selectedServerId: 'b' as string | null,
+  servers: [{ id: 'a', name: 'Fixture A' }, { id: 'b', name: 'Fixture B' }],
+}));
+
+vi.mock('@/store/app-store', () => ({
+  useAppStore: (select: (state: typeof exitFixture) => unknown) => select(exitFixture),
+  useEffectiveConfig: (select: (config: UserConfig | null) => unknown = config => config) => select(exitFixture.config),
+}));
+
+vi.mock('@/store/use-latency-store', async importOriginal => ({
+  ...await importOriginal<typeof import('@/store/use-latency-store')>(),
+  useLatencyStore: (select: (state: {
+    currentProjections: Record<string, { state: 'success'; latency: number; measuredAt?: number }>;
+  }) => unknown) => select({ currentProjections: {
+    a: { state: 'success', latency: 24, measuredAt: 1 },
+    b: { state: 'success', latency: 93 },
+  } }),
+}));
+
+vi.mock('react-i18next', async importOriginal => ({
+  ...await importOriginal<typeof import('react-i18next')>(),
+  useTranslation: () => ({ t: (key: string) => key, i18n: { language: 'en-US' } }),
+}));
+
+it('keeps the status bar on the runtime exit until the saved switch is confirmed', () => {
+  const render = () => renderToStaticMarkup(createElement(StatusBar));
+  exitFixture.config = { proxyModeType: 'tun', selectedServerId: 'b', servers: exitFixture.servers } as UserConfig;
+  exitFixture.proxyStatus = { running: true, actualServerId: 'a' } as ProxyStatus;
+  expect(render()).toMatch(/Fixture A[\s\S]*id="sb-lat" class="[^"]* fast" style="opacity:0.45"[\s\S]*24 ms/);
+
+  exitFixture.proxyStatus = { running: true, actualServerId: 'b' } as ProxyStatus;
+  expect(render()).toMatch(/Fixture B[\s\S]*id="sb-lat" class="[^"]* mid"[^>]*>[\s\S]*93 ms/);
+
+  exitFixture.proxyStatus = { running: true, actualServerId: '__block__' } as ProxyStatus;
+  expect(render()).toContain('class="act-block-txt">home.routingBlock</span>');
+
+  exitFixture.proxyStatus = { running: true, actualServerId: null } as ProxyStatus;
+  expect(render()).toContain('autoSelect.pendingNode');
+
+  exitFixture.proxyStatus = { running: false } as ProxyStatus;
+  expect(render()).toMatch(/Fixture B[\s\S]*id="sb-lat"[^>]*>—<\/span>/);
+
+  exitFixture.config = { ...exitFixture.config, selectionIntent: { mode: 'auto', scope: 'global' }, autoSelectEnabled: true };
+  expect(render()).toContain('autoSelect.pendingNode');
+  exitFixture.config = null;
+  exitFixture.proxyStatus = null;
+  exitFixture.selectedServerId = null;
+  exitFixture.servers = [];
+  expect(render()).toContain('home.plsConfigServer');
+});
 
 describe('resolveStatusBarNodeName', () => {
   it('直连选中 → 显「直连」标签，不看是否有 currentServer', () => {
