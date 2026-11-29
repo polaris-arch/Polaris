@@ -10,6 +10,7 @@ use std::os::unix::net::{SocketAddr, UnixListener, UnixStream};
 use std::path::Path;
 use std::time::Duration;
 
+use nix::errno::Errno;
 use nix::sys::socket::{getsockopt, sockopt::PeerCredentials};
 use nix::unistd::Uid;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -174,7 +175,13 @@ fn request_exit(pid: u32, process: &File, exe: &Path, installed: &Metadata) -> i
     loop {
         match fs::metadata(exe) {
             Ok(_) => std::thread::sleep(Duration::from_millis(50)),
-            Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(()),
+            // Linux can return ESRCH while this acknowledged process is exiting.
+            Err(error)
+                if error.kind() == io::ErrorKind::NotFound
+                    || error.raw_os_error() == Some(Errno::ESRCH as i32) =>
+            {
+                return Ok(());
+            }
             Err(error) => return Err(error),
         }
     }
