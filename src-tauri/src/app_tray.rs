@@ -1037,11 +1037,16 @@ pub(crate) fn notify_menu_response_failure<T>(
 
 /// Native tray has no persistent notice area; only receipts that still need user attention
 /// produce a localized system notification. A superseded request is owned by its successor.
-pub(crate) fn native_exit_selection_notice(status: &str) -> Option<&'static str> {
+pub(crate) fn native_exit_selection_notice(
+    status: &str,
+    tracks_rejection: bool,
+) -> Option<&'static str> {
     match status {
-        "applied" | "superseded" | "notRunning" => None,
+        "applied" | "superseded" | "notRunning" | "restarting" => None,
+        "pending" if tracks_rejection => None,
         "pending" => Some(crate::i18n::key::TRAY_SWITCH_PENDING),
         "deferred" => Some(crate::i18n::key::TRAY_SWITCH_REQUIRES_APPLY),
+        "rejected" => Some(crate::i18n::key::TRAY_SWITCH_REJECTED),
         _ => Some(crate::i18n::key::NATIVE_UNKNOWN_ERROR),
     }
 }
@@ -1247,13 +1252,19 @@ pub(crate) fn run_menu_action(app: &tauri::AppHandle, action: MenuAction) {
                         .flatten()
                         .unwrap_or_else(|| i18n::t(lang, action_key))
                 };
-                match commands::server::server_switch(app.clone(), state, server_id).await {
+                let source = crate::runtime::proxy::ExitSelectionSource::NativeMenu { action_key };
+                match commands::server::server_switch_with_source(&app, &state, &server_id, source)
+                    .await
+                {
                     Ok(response) => {
                         if notify_menu_response_failure(&app, lang, action_key, &response) {
                             return;
                         }
                         if let Some(receipt) = response.data.as_ref() {
-                            if let Some(key) = native_exit_selection_notice(receipt.status()) {
+                            if let Some(key) = native_exit_selection_notice(
+                                receipt.status(),
+                                receipt.tracks_rejection(),
+                            ) {
                                 let title = i18n::t(lang, action_key);
                                 let body = i18n::t(lang, key).replace("{{node}}", &node_label);
                                 notify_user(&app, &title, &body);

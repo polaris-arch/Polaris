@@ -54,6 +54,7 @@ import { speedTestableIds } from '@/domain/endpoint-routes';
 // 桌面通知出口（浮层无 toast 层，且托盘操作常在主窗关闭时发生 → 系统通知是唯一送达路径）。
 import { notifyDesktop, setDesktopNotificationsEnabled } from '@/lib/desktop-notify';
 import { traySwitchFeedback } from './switch-receipt';
+import { beginSwitchReceiptFeedback, receiveSwitchRejection } from '@/components/screens/shared/switch-receipt-feedback';
 import { useNodeSortStore } from '@/store/use-node-sort-store';
 import { useLatencyStore, subscribeLatencyEvents } from '@/store/use-latency-store';
 import { latLevel } from '@/components/screens/shared/format';
@@ -454,6 +455,11 @@ export default function TrayMenu() {
   useEffect(() => armFontsReadyRemeasure(document, requestRemeasure), [requestRemeasure]);
 
   useEffect(() => subscribeLatencyEvents({ poll: false }), []);
+  useEffect(() => api.proxy.onError((event) => {
+    if (event.errorCode === 'RUNTIME_SELECTION_REJECTED') {
+      receiveSwitchRejection(event.errorParams?.selectionIntentGeneration);
+    }
+  }), []);
 
   // 每次重排都重新收敛：主视图的每一次测量都写进锁，节点视图再长也只在卡片内部滚动，全部折叠也
   // 不会把整个自绘菜单缩成一截（那段时间回报的是最近一次主视图的值）。
@@ -632,9 +638,12 @@ export default function TrayMenu() {
   const switchExit = async (id: string, node: string) => {
     const life = trayLifecycle.current, operation = interactionEpoch.current;
     const current = () => mounted.current && interactionActive.current && life === trayLifecycle.current && operation === interactionEpoch.current;
+    const reconcile = beginSwitchReceiptFeedback(() => {
+      if (current()) setNotice(t('tray.actionFailedDetail'));
+    });
     try {
       const receipt = await useAppStore.getState().switchServer(id);
-      if (!current() || !receipt) return;
+      if (reconcile(current() ? receipt : null) || !current() || !receipt) return;
       const feedback = traySwitchFeedback(receipt, node, t);
       setNotice(feedback.notice ?? '');
       if (feedback.close) {
@@ -642,6 +651,7 @@ export default function TrayMenu() {
         hide();
       }
     } catch (err) {
+      reconcile(null);
       if (current()) {
         console.error('[tray] switch failed:', err);
         setNotice(serverSwitchErrorText(serverSwitchErrorCode(err), key => key.startsWith('autoSelect.') ? autoSelectT(key) : t('tray.actionFailedDetail')));

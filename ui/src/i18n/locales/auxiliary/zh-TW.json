@@ -42,6 +42,7 @@
     "actionFailed": "「{{action}}」失敗：{{detail}}",
     "actionFailedDetail": "操作未完成",
     "switchPending": "{{node}} 已儲存，正在套用連線變更",
+    "switchRejected": "無法切換出口。",
     "switchRestarting": "{{node}} 已儲存，正在重啟",
     "switchRequiresApply": "{{node}} 已儲存，請套用待處理變更後使用"
   },

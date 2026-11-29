@@ -55,7 +55,7 @@ import { withProxyStartClaim } from '@/lib/proxy-start-claim';
 import { ProxyErrorCode, type TakeoverApplyOwner } from '@/contracts/types';
 import { ConnectionTopology } from './ConnectionTopology';
 import { useSwitchNode } from '@/components/screens/shared/use-switch-node';
-import { switchReceiptFeedback } from '@/components/screens/shared/switch-receipt-feedback';
+import { beginSwitchToast } from '@/components/screens/shared/switch-receipt-feedback';
 import { NodeMenu } from './NodeMenu';
 import { TsExitWarning } from './TsExitWarning';
 import { MeshTunnelHealth } from './MeshTunnelHealth';
@@ -702,15 +702,13 @@ export function HomeScreen() {
   const onPickDirectExit = useCallback(async () => {
     setNodeMenuOpen(false);
     if (!diskConfig) return;
+    const reportReceipt = beginSwitchToast(t, toast);
     try {
       const receipt = await switchServer(DIRECT_SERVER_ID);
-      if (!receipt) return;
-      const feedback = switchReceiptFeedback(receipt, t('home.directConnection'), t);
-      if (feedback?.tone === 'success') toast.success(feedback.text);
-      else if (feedback?.tone === 'warning') toast.warning(feedback.text);
-      else if (feedback) toast.info(feedback.text);
+      reportReceipt(receipt, t('home.directConnection'));
       // 原型 `pickDirectExit:3514` 同样冒浮标，同 `onPickNode` 一并不移植（见那处理由）。
     } catch (err) {
+      reportReceipt(null, '');
       console.error('[home] switch to direct failed:', err);
       toast.error(serverSwitchErrorText(serverSwitchErrorCode(err), t));
     }
@@ -722,14 +720,12 @@ export function HomeScreen() {
   const onPickBlockExit = useCallback(async () => {
     setNodeMenuOpen(false);
     if (!diskConfig || blockDisabledReason) return;
+    const reportReceipt = beginSwitchToast(t, toast);
     try {
       const receipt = await switchServer(BLOCK_SERVER_ID);
-      if (!receipt) return;
-      const feedback = switchReceiptFeedback(receipt, t('home.routingBlock'), t);
-      if (feedback?.tone === 'success') toast.success(feedback.text);
-      else if (feedback?.tone === 'warning') toast.warning(feedback.text);
-      else if (feedback) toast.info(feedback.text);
+      reportReceipt(receipt, t('home.routingBlock'));
     } catch (err) {
+      reportReceipt(null, '');
       console.error('[home] switch to block failed:', err);
       toast.error(serverSwitchErrorText(serverSwitchErrorCode(err), t));
     }

@@ -112,7 +112,7 @@ import { closeMobileForm, openMobileForm } from '../forms/form-store';
 import { protocolLabel } from '@/components/screens/nodes/nodes-logic';
 import { HomeScreenView, ROUTING_KEY, RULE_ACTION_KEY } from './HomeScreenView';
 import { useHomeSpeedTest } from './use-home-speed-test';
-import { switchReceiptFeedback } from '@/components/screens/shared/switch-receipt-feedback';
+import { beginSwitchToast } from '@/components/screens/shared/switch-receipt-feedback';
 import { toast } from '@/lib/error-handler';
 import { navigateMobile } from '../navigate';
 import type {
@@ -658,12 +658,9 @@ export function MobileHomeScreen(): ReactElement {
         return;
       }
       void runWrite('switch-node', async () => {
+        const reportReceipt = beginSwitchToast(t, toast);
         const receipt = await switchServer(server.id);
-        if (!receipt || pickerSession.current !== session) return;
-        const feedback = switchReceiptFeedback(receipt, server.name, t);
-        if (feedback?.tone === 'success') toast.success(feedback.text);
-        else if (feedback?.tone === 'warning') toast.warning(feedback.text);
-        else if (feedback) toast.info(feedback.text);
+        reportReceipt(pickerSession.current === session ? receipt : null, server.name);
       }, () => pickerSession.current === session).then(() => {
         /* 失败也关：选择器是一层覆盖，错误留在它下面等于看不见。关掉之后行内错误就贴在
            动作行的「切换节点」那颗控件下面 —— 那是用户刚刚动过的地方，且是可见的。 */
@@ -685,13 +682,10 @@ export function MobileHomeScreen(): ReactElement {
         return;
       }
       void runWrite('switch-node', async () => {
+        const reportReceipt = beginSwitchToast(t, toast);
         const receipt = await switchServer(id);
-        if (!receipt || pickerSession.current !== session) return;
         const label = t(kind === 'direct' ? 'home.routingDirect' : 'home.routingBlock');
-        const feedback = switchReceiptFeedback(receipt, label, t);
-        if (feedback?.tone === 'success') toast.success(feedback.text);
-        else if (feedback?.tone === 'warning') toast.warning(feedback.text);
-        else if (feedback) toast.info(feedback.text);
+        reportReceipt(pickerSession.current === session ? receipt : null, label);
       }, () => pickerSession.current === session).then(() => {
         /* 失败也关，理由同 `onUseAsExit`：选择器是一层覆盖，错误留在它下面等于看不见。 */
         if (pickerSession.current === session) setPickerOpen(false);

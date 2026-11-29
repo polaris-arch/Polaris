@@ -7,7 +7,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use super::hot_switch::SwitchOutcome;
 use super::management_api::select_local_http_proxy;
-use super::{LocalHttpProxy, ProxyRuntime};
+use super::{ExitSelectionSource, LocalHttpProxy, ProxyRuntime};
 use crate::runtime::config::{PreparedConfigEdit, SavedCommitError};
 use crate::runtime::route_binding::{
     plan_protected_runtime_bindings, protected_generated_policy_compatible, ProtectedBindingPlan,
@@ -527,6 +527,10 @@ pub(crate) struct RuntimeApplyResult {
     pub native_retirements: Vec<NativeRetirementDebt>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub persistence_mode: Option<String>,
+    #[serde(skip)]
+    tracked_selection_pending: bool,
+    #[serde(skip)]
+    rejected_selection_revision: Option<u64>,
     pub reasons: Vec<RuntimeApplyReason>,
     pub pending_apply: bool,
     pub restart_required: bool,
@@ -553,6 +557,8 @@ impl RuntimeApplyResult {
             retirement_state: None,
             native_retirements: vec![],
             persistence_mode: None,
+            tracked_selection_pending: false,
+            rejected_selection_revision: None,
             reasons: vec![],
             pending_apply: !matches!(status, "hotApplied" | "hotDurabilityPending" | "skipped"),
             restart_required: status == "restartRequired",
@@ -984,6 +990,13 @@ impl Drop for AutomaticConfigEdit<'_> {
     }
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum RuntimeApplyRejectionFeedback {
+    None,
+    ConfigBroadcast,
+    SelectedExit(ExitSelectionSource),
+}
+
 #[derive(Clone)]
 struct PendingOperation {
     host_plan: Option<host_effects::HostEffectPlan>,
@@ -1007,6 +1020,7 @@ struct PendingOperation {
     plan: daemon::RuntimeConfigPlan,
     network_canary: Option<polaris_config_engine::builder::network_env::NetworkCanaryPlan>,
     published: bool,
+    rejection_feedback: RuntimeApplyRejectionFeedback,
     binding_plan: polaris_platform_events::RuntimeBindingPlan,
     mesh_evidence: super::mesh_route_report::MeshRouteRunEvidence,
     tailnet_suspended_token: Option<u64>,
@@ -2175,7 +2189,7 @@ impl ProxyRuntime {
             Some(&candidate),
             Some(owner),
             true,
-            false,
+            RuntimeApplyRejectionFeedback::None,
         ))
         .await;
         let current_owner =
@@ -2354,7 +2368,6 @@ impl ProxyRuntime {
                     None,
                     false,
                     RUNTIME_APPLY_REPLANS,
-                    false,
                 ))
                 .await
             }
@@ -2486,7 +2499,7 @@ impl ProxyRuntime {
             config
                 .get("selectedServerId")
                 .and_then(Value::as_str)
-                .filter(|id| self.executing_automatic_selection(id, *revision))
+                .filter(|id| self.executing_automatic_selection(id, *revision).is_some())
         });
         let owns_current = |owner: &StagedSaveOwner| {
             published.is_some_and(|(_, revision)| owner.revision == *revision)
@@ -2568,7 +2581,11 @@ impl ProxyRuntime {
             None,
             None,
             false,
-            notify_rejection,
+            if notify_rejection {
+                RuntimeApplyRejectionFeedback::ConfigBroadcast
+            } else {
+                RuntimeApplyRejectionFeedback::None
+            },
         ))
         .await
     }
@@ -2579,12 +2596,19 @@ impl ProxyRuntime {
         desired: &Value,
         owner: StagedSaveOwner,
     ) -> RuntimeApplyResult {
+        let feedback = desired["selectedServerId"]
+            .as_str()
+            .and_then(|id| self.executing_automatic_selection(id, owner.revision))
+            .map_or(
+                RuntimeApplyRejectionFeedback::None,
+                RuntimeApplyRejectionFeedback::SelectedExit,
+            );
         Box::pin(self.apply_runtime_candidate_with_policy(
             candidate,
             Some(desired),
             Some(owner),
             false,
-            false,
+            feedback,
         ))
         .await
     }
@@ -2595,7 +2619,7 @@ impl ProxyRuntime {
         expected_desired: Option<&Value>,
         saved_owner: Option<StagedSaveOwner>,
         staged_save: bool,
-        notify_rejection: bool,
+        rejection_feedback: RuntimeApplyRejectionFeedback,
     ) -> RuntimeApplyResult {
         let offer_confirmation = !staged_save;
         let prepared = Box::pin(self.prepare_runtime_candidate(
@@ -2607,14 +2631,14 @@ impl ProxyRuntime {
         ))
         .await;
         match prepared {
-            Ok((client, pending)) => {
+            Ok((client, mut pending)) => {
+                pending.rejection_feedback = rejection_feedback;
                 Box::pin(self.execute_prepared_runtime_candidate(
                     client,
                     pending,
                     None,
                     offer_confirmation,
                     RUNTIME_APPLY_REPLANS,
-                    notify_rejection,
                 ))
                 .await
             }
@@ -3606,6 +3630,7 @@ impl ProxyRuntime {
             plan,
             network_canary,
             published: false,
+            rejection_feedback: RuntimeApplyRejectionFeedback::None,
             binding_plan,
             mesh_evidence,
             tailnet_suspended_token: None,
@@ -3706,7 +3731,9 @@ impl ProxyRuntime {
         let selected = desired.get("selectedServerId").and_then(Value::as_str)?;
         (candidate.get("selectedServerId").and_then(Value::as_str) == Some(selected)
             && owner.is_current(self)
-            && self.executing_automatic_selection(selected, owner.revision))
+            && self
+                .executing_automatic_selection(selected, owner.revision)
+                .is_some())
         .then_some(owner)
     }
 
@@ -3774,7 +3801,6 @@ impl ProxyRuntime {
         confirmation: Option<String>,
         offer_confirmation: bool,
         replans_left: u8,
-        notify_rejection: bool,
     ) -> RuntimeApplyResult {
         let generation = pending.generation;
         let intent = pending.intent;
@@ -3984,6 +4010,7 @@ impl ProxyRuntime {
             // Keep intermediate rejections out of the pending-change UI.
             let attempt = u64::from(RUNTIME_APPLY_REPLANS - replans_left + 1);
             tokio::time::sleep(Duration::from_millis(100 * attempt)).await;
+            let rejection_feedback = pending.rejection_feedback;
             return match Box::pin(self.prepare_runtime_candidate(
                 pending.candidate,
                 Some(&pending.desired),
@@ -3993,14 +4020,14 @@ impl ProxyRuntime {
             ))
             .await
             {
-                Ok((client, pending)) => {
+                Ok((client, mut pending)) => {
+                    pending.rejection_feedback = rejection_feedback;
                     Box::pin(self.execute_prepared_runtime_candidate(
                         client,
                         pending,
                         None,
                         offer_confirmation,
                         replans_left - 1,
-                        notify_rejection,
                     ))
                     .await
                 }
@@ -4008,6 +4035,10 @@ impl ProxyRuntime {
             };
         }
         if in_progress && result.status == "unconfirmed" {
+            result.tracked_selection_pending = matches!(
+                pending.rejection_feedback,
+                RuntimeApplyRejectionFeedback::SelectedExit(_)
+            );
             // Core still owns this transaction and has no completion callback.
             // Re-read only its original receipt; ABORTED_UNAPPLIED releases
             // pending so the next edit can plan. The task ends with the
@@ -4047,7 +4078,7 @@ impl ProxyRuntime {
         let result = self.remember_runtime_result(result);
         // The last Apply already admitted this saved revision. Recheck its owner
         // for feedback without waiting on another writer that may only be preparing.
-        if notify_rejection
+        if pending.rejection_feedback == RuntimeApplyRejectionFeedback::ConfigBroadcast
             && replans_left == 0
             && precondition_rejected
             && !self.gate.is_busy()
@@ -4116,15 +4147,23 @@ impl ProxyRuntime {
             {
                 match status.operation {
                     Some(operation) => {
+                        let active_matches =
+                            identity_equal(status.active.as_ref(), operation.active.as_ref())
+                                && status.control_revision == operation.control_revision;
                         match self
                             .acknowledge_regeneration_owner(&pending, operation)
                             .await
                         {
                             Ok(operation) => {
-                                self.settle_runtime_operation_with_physical_verification(
-                                    &pending, operation,
-                                )
-                                .await
+                                let mut result = self
+                                    .settle_runtime_operation_with_physical_verification(
+                                        &pending, operation,
+                                    )
+                                    .await;
+                                if !active_matches {
+                                    result.rejected_selection_revision = None;
+                                }
+                                result
                             }
                             Err(error) => *error,
                         }
@@ -4559,6 +4598,12 @@ impl ProxyRuntime {
                         path: "runtime.prepare".into(),
                     }),
                 );
+                if matches!(
+                    pending.rejection_feedback,
+                    RuntimeApplyRejectionFeedback::SelectedExit(_)
+                ) {
+                    result.rejected_selection_revision = pending.saved_revision;
+                }
                 return result;
             }
             return RuntimeApplyResult::status("unconfirmed");
@@ -5346,7 +5391,7 @@ impl ProxyRuntime {
             Some(&desired),
             Some(saved_owner),
             false,
-            false,
+            RuntimeApplyRejectionFeedback::None,
         ))
         .await
     }
@@ -5735,15 +5780,30 @@ impl ProxyRuntime {
         {
             return RuntimeApplyResult::status("conflict");
         }
-        if let Some(h) = pending.api_handoff.as_ref().filter(|h| !h.confirmed()) {
-            let client = h.origin.clone();
-            let result = self.reconcile_runtime_operation(&client, pending).await;
-            return self.remember_runtime_result(result);
-        }
-        let Ok(client) = self.runtime_management_client(pending.generation).await else {
-            return RuntimeApplyResult::status("unconfirmed");
+        let client = if let Some(h) = pending.api_handoff.as_ref().filter(|h| !h.confirmed()) {
+            h.origin.clone()
+        } else {
+            match self.runtime_management_client(pending.generation).await {
+                Ok(client) => client,
+                Err(_) => return RuntimeApplyResult::status("unconfirmed"),
+            }
         };
+        let owner = pending.staged_save_owner();
+        let feedback = pending.rejection_feedback;
         let result = self.reconcile_runtime_operation(&client, pending).await;
+        // The foreground switch reports its own terminal receipt. Only this
+        // status path reports a previously pending selection to its source.
+        if let (RuntimeApplyRejectionFeedback::SelectedExit(source), Some(owner), Some(emitter)) = (
+            feedback,
+            owner.filter(|owner| {
+                result.rejected_selection_revision == Some(owner.revision)
+                    && !self.gate.is_busy()
+                    && owner.is_current(self)
+            }),
+            self.error_emitter.get(),
+        ) {
+            emitter.emit_runtime_selection_rejected(owner.intent, source);
+        }
         self.remember_runtime_result(result)
     }
 
@@ -5751,7 +5811,14 @@ impl ProxyRuntime {
         match result.status {
             "hotApplied" | "hotDurabilityPending" => SwitchOutcome::HotSwitched,
             "skipped" => SwitchOutcome::NotRunning,
+            "unconfirmed" if result.tracked_selection_pending => {
+                SwitchOutcome::PendingReconciliation
+            }
             "conflict" | "unconfirmed" | "nativeCleanupUnknown" => SwitchOutcome::Pending,
+            "rejected" => match result.rejected_selection_revision {
+                Some(saved_revision) => SwitchOutcome::Rejected { saved_revision },
+                None => SwitchOutcome::Deferred,
+            },
             _ => SwitchOutcome::Deferred,
         }
     }

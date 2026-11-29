@@ -10,7 +10,7 @@ use std::time::Duration;
 
 use tokio::sync::Notify;
 
-use super::ProxyRuntime;
+use super::{ExitSelectionSource, ProxyRuntime};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum SelectorReconcileOutcome {
@@ -41,6 +41,7 @@ struct AutomaticSelection {
     intent: u64,
     revision: u64,
     server_id: String,
+    source: ExitSelectionSource,
 }
 
 pub(crate) struct AutomaticSelectionGuard<'a> {
@@ -224,6 +225,7 @@ impl ProxyRuntime {
         server_id: &str,
         intent: u64,
         generation: Option<u64>,
+        source: ExitSelectionSource,
     ) -> Option<AutomaticSelectionGuard<'_>> {
         let generation = generation?;
         if !self.selector_intent_is_current(intent) {
@@ -234,6 +236,7 @@ impl ProxyRuntime {
             intent,
             revision: self.config.saved_revision().checked_add(1)?,
             server_id: server_id.to_owned(),
+            source,
         };
         *self.selector_reconcile.automatic_selection.lock().ok()? = Some(owner.clone());
         Some(AutomaticSelectionGuard {
@@ -243,12 +246,16 @@ impl ProxyRuntime {
         })
     }
 
-    pub(super) fn executing_automatic_selection(&self, server_id: &str, revision: u64) -> bool {
+    pub(super) fn executing_automatic_selection(
+        &self,
+        server_id: &str,
+        revision: u64,
+    ) -> Option<ExitSelectionSource> {
         let generation = self.core_generation();
         if self.gate.is_busy() || !self.core_running() {
-            return false;
+            return None;
         }
-        let intent = self
+        let (intent, source) = self
             .selector_reconcile
             .automatic_selection
             .lock()
@@ -261,11 +268,10 @@ impl ProxyRuntime {
                             && owner.server_id == server_id
                             && generation == owner.generation
                     })
-                    .map(|owner| owner.intent)
-            });
-        intent.is_some_and(|intent| {
-            self.selector_intent_is_current(intent) && self.config.saved_revision() == revision
-        })
+                    .map(|owner| (owner.intent, owner.source))
+            })?;
+        (self.selector_intent_is_current(intent) && self.config.saved_revision() == revision)
+            .then_some(source)
     }
 }
 

@@ -42,6 +42,7 @@
     "actionFailed": "\"{{action}}\" failed: {{detail}}",
     "actionFailedDetail": "The operation could not be completed",
     "switchPending": "{{node}} saved; applying connection change",
+    "switchRejected": "Couldn't switch the exit.",
     "switchRestarting": "{{node}} saved; restarting",
     "switchRequiresApply": "{{node}} saved; apply pending changes before use"
   },

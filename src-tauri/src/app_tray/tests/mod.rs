@@ -654,21 +654,27 @@ fn sentinel_selection_keeps_cascading_node_groups_available() {
 }
 
 #[test]
-fn native_exit_selection_receipts_keep_pending_but_silence_disconnected_selection() {
+fn native_exit_selection_notifies_only_when_the_receipt_needs_attention() {
     use crate::i18n::key;
-    assert_eq!(native_exit_selection_notice("applied"), None);
-    assert_eq!(native_exit_selection_notice("superseded"), None);
+    assert_eq!(native_exit_selection_notice("applied", false), None);
+    assert_eq!(native_exit_selection_notice("superseded", false), None);
+    assert_eq!(native_exit_selection_notice("pending", true), None);
     assert_eq!(
-        native_exit_selection_notice("pending"),
+        native_exit_selection_notice("pending", false),
         Some(key::TRAY_SWITCH_PENDING)
     );
-    assert_eq!(native_exit_selection_notice("notRunning"), None);
+    assert_eq!(native_exit_selection_notice("restarting", false), None);
+    assert_eq!(native_exit_selection_notice("notRunning", false), None);
     assert_eq!(
-        native_exit_selection_notice("deferred"),
+        native_exit_selection_notice("deferred", false),
         Some(key::TRAY_SWITCH_REQUIRES_APPLY)
     );
     assert_eq!(
-        native_exit_selection_notice("unknown"),
+        native_exit_selection_notice("rejected", false),
+        Some(key::TRAY_SWITCH_REJECTED)
+    );
+    assert_eq!(
+        native_exit_selection_notice("unknown", false),
         Some(key::NATIVE_UNKNOWN_ERROR)
     );
 }

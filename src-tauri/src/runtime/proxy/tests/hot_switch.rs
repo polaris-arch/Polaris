@@ -1766,6 +1766,7 @@ fn explicit_selection_writer_keeps_its_owner_during_lifecycle_lock_contention() 
                     "node-b",
                     intent,
                     selection_generation,
+                    ExitSelectionSource::Renderer,
                 ))
             })
             .unwrap();
@@ -1777,7 +1778,9 @@ fn explicit_selection_writer_keeps_its_owner_during_lifecycle_lock_contention() 
     assert!(!rt.pending_changes().pending_apply);
     let saved_revision = rt.config.saved_revision();
     assert_ne!(rt.bump_generation(), generation);
-    assert!(!rt.executing_automatic_selection("node-b", saved_revision));
+    assert!(rt
+        .executing_automatic_selection("node-b", saved_revision)
+        .is_none());
     assert!(rt.pending_changes().pending_apply);
     drop(owner);
 }
@@ -1841,8 +1844,13 @@ async fn automatic_selection_hides_only_its_in_flight_selection_and_reveals_defe
             let intent = rt.register_selector_intent();
             ConfigDecision::Write((
                 intent,
-                rt.own_automatic_selection("node-b", intent, generation)
-                    .unwrap(),
+                rt.own_automatic_selection(
+                    "node-b",
+                    intent,
+                    generation,
+                    ExitSelectionSource::Renderer,
+                )
+                .unwrap(),
             ))
         })
         .unwrap()
@@ -1871,13 +1879,16 @@ fn automatic_selection_never_borrows_another_revision_or_hides_prior_debt() {
     prior["logLevel"] = "debug".into();
     rt.config.save_full(&prior).unwrap();
     let generation = rt.automatic_selection_generation();
+    let source = ExitSelectionSource::NativeMenu {
+        action_key: crate::i18n::key::TRAY_NODES,
+    };
     let mut owner = rt
         .config
         .update(|disk| {
             disk["selectedServerId"] = "node-b".into();
             let intent = rt.register_selector_intent();
             ConfigDecision::Write(
-                rt.own_automatic_selection("node-b", intent, generation)
+                rt.own_automatic_selection("node-b", intent, generation, source)
                     .unwrap(),
             )
         })
@@ -1885,14 +1896,19 @@ fn automatic_selection_never_borrows_another_revision_or_hides_prior_debt() {
         .0;
     owner.mark_committed();
     let saved = rt.config.current().unwrap();
-    assert!(rt.executing_automatic_selection("node-b", rt.config.saved_revision()));
+    assert_eq!(
+        rt.executing_automatic_selection("node-b", rt.config.saved_revision()),
+        Some(source)
+    );
     assert!(
         rt.pending_changes().pending_apply,
         "prior log change must remain"
     );
     rt.config.save_full(&running).unwrap();
     rt.config.save_full(&saved).unwrap();
-    assert!(!rt.executing_automatic_selection("node-b", rt.config.saved_revision()));
+    assert!(rt
+        .executing_automatic_selection("node-b", rt.config.saved_revision())
+        .is_none());
     assert!(
         rt.pending_changes().pending_apply,
         "equal bytes are a new revision"

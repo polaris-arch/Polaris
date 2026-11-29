@@ -107,7 +107,7 @@ import {
   speedTestErrorMessage,
 } from '@/components/screens/shared/speedtest-feedback';
 import { serverSwitchErrorCode, serverSwitchErrorText } from '@/domain/action-error-text';
-import { switchReceiptFeedback } from '@/components/screens/shared/switch-receipt-feedback';
+import { beginSwitchReceiptFeedback, switchReceiptFeedback } from '@/components/screens/shared/switch-receipt-feedback';
 import { initialNodesTab } from '@/components/screens/nodes/initial-tab';
 import { canCloneServer, meshSingletonConflict } from '@/domain/endpoint-routes';
 import { editRoute } from '@/lib/staged-config';
@@ -291,18 +291,26 @@ export function MobileNodesScreen(): ReactElement {
       // Read disk state at click time; staged edits cannot decide whether Auto exits.
       const config = useAppStore.getState().config;
       if (config && config.selectionIntent === undefined && row.server.id === config.selectedServerId) return;
+      const reconcile = beginSwitchReceiptFeedback(() => {
+        setNotice({ tone: 'err', text: t('home.switchError') });
+      });
       void runWrite(
         async () => {
           const receipt = await switchServer(row.server.id);
-          if (!receipt) return;
+          if (reconcile(receipt) || !receipt) return;
           const feedback = switchReceiptFeedback(receipt, row.server.name, t);
           if (feedback?.tone === 'success') {
             setNotice(undefined);
             toast.success(feedback.text);
+          } else if (feedback?.tone === 'error') {
+            setNotice({ tone: 'err', text: feedback.text });
           } else if (feedback) setNotice({ tone: feedback.tone === 'warning' ? 'warn' : 'info', text: feedback.text });
           else if (receipt.status === 'notRunning') setNotice(undefined);
         },
-        (err) => serverSwitchErrorText(serverSwitchErrorCode(err), t),
+        (err) => {
+          reconcile(null);
+          return serverSwitchErrorText(serverSwitchErrorCode(err), t);
+        },
       );
     },
     [runWrite, switchServer, t],

@@ -12,7 +12,7 @@ import { useTranslation } from 'react-i18next';
 import { toast } from '@/lib/error-handler';
 import { serverSwitchErrorCode, serverSwitchErrorText } from '@/domain/action-error-text';
 import { useAppStore } from '@/store/app-store';
-import { switchReceiptFeedback } from './switch-receipt-feedback';
+import { beginSwitchToast } from './switch-receipt-feedback';
 
 export function useSwitchNode(): (id: string) => Promise<void> {
   const { t } = useTranslation();
@@ -22,14 +22,12 @@ export function useSwitchNode(): (id: string) => Promise<void> {
   return useCallback(
     async (id: string) => {
       const nodeName = servers.find((s) => s.id === id)?.name ?? '';
+      const reportReceipt = beginSwitchToast(t, toast);
       try {
         const receipt = await switchServer(id);
-        if (!receipt) return;
-        const feedback = switchReceiptFeedback(receipt, nodeName, t);
-        if (feedback?.tone === 'success') toast.success(feedback.text);
-        else if (feedback?.tone === 'warning') toast.warning(feedback.text);
-        else if (feedback) toast.info(feedback.text);
+        reportReceipt(receipt, nodeName);
       } catch (err) {
+        reportReceipt(null, nodeName);
         console.error('[switch-node] switch server failed:', err);
         toast.error(
           serverSwitchErrorText(serverSwitchErrorCode(err), t)

@@ -42,6 +42,7 @@
     "actionFailed": "«{{action}}» ناموفق بود: {{detail}}",
     "actionFailedDetail": "عملیات انجام نشد",
     "switchPending": "{{node}} ذخیره شد؛ تغییر اتصال در حال اعمال است",
+    "switchRejected": "تغییر خروجی انجام نشد.",
     "switchRestarting": "{{node}}؛ راه‌اندازی مجدد",
     "switchRequiresApply": "{{node}} ذخیره شد؛ پیش از استفاده تغییرات معلق را اعمال کنید"
   },

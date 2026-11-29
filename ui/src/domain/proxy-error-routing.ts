@@ -30,6 +30,7 @@ import type { ProxyErrorEvent } from '../contracts/types/runtime';
 import { notifyDesktop } from '../lib/desktop-notify';
 import { isProxyStartClaimed } from '../lib/proxy-start-claim';
 import { proxyErrorText } from './proxy-error-text';
+import { receiveSwitchRejection } from '@/components/screens/shared/switch-receipt-feedback';
 
 /**
  * `event:proxyError` 分腿路由——从 onError 订阅体抽出为具名函数，供 `.test.ts` 直接断言副作用调用
@@ -82,10 +83,14 @@ import { proxyErrorText } from './proxy-error-text';
  *   自己会 toast，此处重报 = 同一次失败弹两遍。
  */
 export function handleProxyErrorEvent(
-  data: Partial<Pick<ProxyErrorEvent, 'message' | 'suppressHelperRecovery'>> & { errorCode?: string },
+  data: Partial<Pick<ProxyErrorEvent, 'message' | 'suppressHelperRecovery' | 'errorParams'>> & { errorCode?: string },
   deps: { t: (key: string, fallback?: string) => string; refreshProxyStatus: () => Promise<void> }
 ): void {
   const { t, refreshProxyStatus } = deps;
+  if (data.errorCode === 'RUNTIME_SELECTION_REJECTED') {
+    receiveSwitchRejection(data.errorParams?.selectionIntentGeneration);
+    return;
+  }
   if (data.errorCode === 'RUNTIME_APPLY_REJECTED') {
     toast.error(proxyErrorText(data, t));
     return;

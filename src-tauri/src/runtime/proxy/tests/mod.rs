@@ -1005,6 +1005,17 @@ impl ProxyErrorEmitter for RecordingErrorEmitter {
             .unwrap()
             .push((message.to_string(), error_code.to_string()));
     }
+    fn emit_runtime_selection_rejected(
+        &self,
+        selection_intent_generation: u64,
+        source: ExitSelectionSource,
+    ) {
+        let route = match source {
+            ExitSelectionSource::Renderer => super::code::RUNTIME_SELECTION_REJECTED,
+            ExitSelectionSource::NativeMenu { action_key } => action_key,
+        };
+        self.emit_proxy_error(&selection_intent_generation.to_string(), route);
+    }
     fn emit_invalid_nodes(&self, nodes: &[InvalidNode]) {
         self.invalid_frames.lock().unwrap().push(nodes.to_vec());
     }

@@ -24,15 +24,17 @@ fn seed_switch_nodes(mgr: &ConfigManager) {
 #[test]
 fn switch_receipt_distinguishes_scheduled_restart_from_pending_and_applied() {
     assert_eq!(
-        ServerSwitchReceipt::from_outcome(Some(SwitchOutcome::Restarting)).status(),
+        ServerSwitchReceipt::from_outcome(Some(SwitchOutcome::Restarting), 7).status(),
         "restarting"
     );
+    let queued = ServerSwitchReceipt::from_outcome(Some(SwitchOutcome::Pending), 7);
+    assert_eq!(queued.status(), "pending");
+    assert!(!queued.tracks_rejection());
+    let tracked = ServerSwitchReceipt::from_outcome(Some(SwitchOutcome::PendingReconciliation), 7);
+    assert_eq!(tracked.status(), "pending");
+    assert_eq!(tracked.selection_intent_generation, Some(7));
     assert_eq!(
-        ServerSwitchReceipt::from_outcome(Some(SwitchOutcome::Pending)).status(),
-        "pending"
-    );
-    assert_eq!(
-        ServerSwitchReceipt::from_outcome(Some(SwitchOutcome::HotSwitched)).status(),
+        ServerSwitchReceipt::from_outcome(Some(SwitchOutcome::HotSwitched), 7).status(),
         "applied"
     );
 }

@@ -192,10 +192,14 @@ pub enum SwitchOutcome {
     NoOp,
     /// 仅变更未引用节点 → 免整核重启（下次被选中/重启时生效）。
     Deferred,
+    /// Core confirmed that the explicit exit selection did not apply.
+    Rejected { saved_revision: u64 },
     /// 走去抖重启（结构性变更 / 热切换失败回退 / 热切换不适用）。
     Restarting,
-    /// lifecycle 在飞（depth>0）→ 暂存，由 `end()` 排空时重放。
+    /// 等待生命周期排队重放或其他尚未跟踪的收敛。
     Pending,
+    /// 原选择的 Core 事务正在由后台对账，终态反馈仍归该意图。
+    PendingReconciliation,
     /// 核未运行 → 仅更新配置引用（下次 start 按新配置生成）。
     NotRunning,
     /// 配置逐字节全等 → 仅更新引用即返回（上游 bug#5：防外化规则写失败时的无限重启循环）。
@@ -232,10 +236,12 @@ pub(super) fn copy_selection_projection(destination: &mut Value, source: &Value)
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) enum SwitchApplyScope {
+pub(super) enum SwitchApplyScope<'a> {
     Full,
-    SelectedOnly,
+    SelectedOnly {
+        desired: &'a Value,
+        owner: StagedSaveOwner,
+    },
 }
 
 /// SelectOutbound 的 Ok 只证明请求被接受；显式选择的成功收据必须逐一读到本次目标。
@@ -1289,6 +1295,11 @@ impl ProxyRuntime {
         }
         let (generation, owner) = self.gate.generation_state();
         if generation == starting_generation {
+            if matches!(outcome, Some(SwitchOutcome::Rejected { saved_revision })
+                if owner.is_some() || !self.core_running() || self.config.saved_revision() != saved_revision)
+            {
+                return None;
+            }
             return outcome;
         }
         match owner {
@@ -1518,7 +1529,10 @@ impl ProxyRuntime {
                 projected,
                 false,
                 intent_generation,
-                SwitchApplyScope::SelectedOnly,
+                SwitchApplyScope::SelectedOnly {
+                    desired: &latest,
+                    owner,
+                },
                 &switch_guard,
             )
             .await,
@@ -1576,13 +1590,14 @@ impl ProxyRuntime {
         new_config: Value,
         defer_restart: bool,
         intent_generation: u64,
-        scope: SwitchApplyScope,
+        scope: SwitchApplyScope<'_>,
         switch_guard: &AsyncMutexGuard<'_, ()>,
     ) -> SwitchOutcome {
+        let selected_only = matches!(scope, SwitchApplyScope::SelectedOnly { .. });
         let switch_generation = self.gate.generation();
         // ── 腿 0：lifecycle 在飞 → 暂存重放（顺序门，见方法文档）──
         if self.gate.is_busy() {
-            if scope == SwitchApplyScope::SelectedOnly {
+            if selected_only {
                 if let Some(server_id) = new_config.get("selectedServerId").and_then(Value::as_str)
                 {
                     self.queue_selected_switch(server_id, intent_generation);
@@ -1616,10 +1631,15 @@ impl ProxyRuntime {
             );
             if graph_change {
                 // 隔离大事务 future，避免普通 selector 热切也携带其内联状态机。
-                let result = Box::pin(
-                    self.apply_runtime_candidate(new_config, scope == SwitchApplyScope::Full),
-                )
-                .await;
+                let result = match scope {
+                    SwitchApplyScope::Full => {
+                        Box::pin(self.apply_runtime_candidate(new_config, true)).await
+                    }
+                    SwitchApplyScope::SelectedOnly { desired, owner } => {
+                        Box::pin(self.apply_selected_runtime_candidate(new_config, desired, owner))
+                            .await
+                    }
+                };
                 return Self::runtime_result_outcome(&result);
             }
         }
@@ -1655,7 +1675,7 @@ impl ProxyRuntime {
             }
             self.selector_reconcile.mark_required();
             log::warn!("TS 双态运行核与当前配置基准不符 → 禁止虚报热切");
-            if scope == SwitchApplyScope::SelectedOnly {
+            if selected_only {
                 if !self.with_selected_projection_claim(
                     &new_config,
                     switch_generation,
@@ -1718,7 +1738,7 @@ impl ProxyRuntime {
                 if defer_restart {
                     return SwitchOutcome::Deferred;
                 }
-                if scope == SwitchApplyScope::SelectedOnly {
+                if selected_only {
                     if !self.with_selected_projection_claim(
                         &new_config,
                         switch_generation,
@@ -1742,7 +1762,7 @@ impl ProxyRuntime {
         // 本方法自此只负责「执行」：判据与 `config:classifyStaged` 逐字共用同一份。
         let (decision, new_cfg) = match self.classify_switch(&new_config, defer_restart) {
             ClassifiedSwitch::NotRunning => {
-                if scope == SwitchApplyScope::Full {
+                if !selected_only {
                     self.commit_coex_current_config(new_config);
                     if !cfg!(target_os = "android") {
                         self.process_deferred_config_deletions().await;
@@ -1756,7 +1776,7 @@ impl ProxyRuntime {
                 return SwitchOutcome::NotRunning;
             }
             ClassifiedSwitch::Unchanged => {
-                if scope == SwitchApplyScope::SelectedOnly {
+                if selected_only {
                     if !self.strict_confirm_selected(&new_config).await {
                         if !self.with_selected_projection_claim(
                             &new_config,
@@ -1793,7 +1813,7 @@ impl ProxyRuntime {
                 return SwitchOutcome::Unchanged;
             }
             ClassifiedSwitch::Fallback(why) => {
-                if scope == SwitchApplyScope::SelectedOnly {
+                if selected_only {
                     self.defer_selected_switch(why);
                     return SwitchOutcome::Deferred;
                 }
@@ -1823,8 +1843,7 @@ impl ProxyRuntime {
 
         // Do not commit R until exact loaded bytes are confirmed by this core.
         let applies_without_restart = !matches!(&decision, SwitchDecision::Restart)
-            && !(matches!(&decision, SwitchDecision::Defer)
-                && (defer_restart || scope == SwitchApplyScope::SelectedOnly));
+            && !(matches!(&decision, SwitchDecision::Defer) && (defer_restart || selected_only));
         if applies_without_restart {
             let accepted = !self.custom_rule_files_degraded()
                 && self
@@ -1834,7 +1853,7 @@ impl ProxyRuntime {
                 return SwitchOutcome::Pending;
             }
             if !accepted {
-                if scope == SwitchApplyScope::SelectedOnly {
+                if selected_only {
                     if !self.with_selected_projection_claim(
                         &new_config,
                         switch_generation,
@@ -1867,7 +1886,7 @@ impl ProxyRuntime {
                             .and_then(Value::as_str),
                     )
                 });
-                if scope == SwitchApplyScope::SelectedOnly
+                if selected_only
                     && (old_is_block
                         || is_block_selection(
                             new_config.get("selectedServerId").and_then(Value::as_str),
@@ -1919,7 +1938,7 @@ impl ProxyRuntime {
                             return SwitchOutcome::Pending;
                         }
                         log::warn!("TS mode 热切前运行态无法自证 → 保持待应用，不隐式重启");
-                        if scope == SwitchApplyScope::SelectedOnly {
+                        if selected_only {
                             return self.defer_selected_projection(
                                 &new_config,
                                 switch_generation,
@@ -1955,7 +1974,7 @@ impl ProxyRuntime {
                             return SwitchOutcome::Pending;
                         }
                         log::warn!("TS mode 预切失败或读回不符 → 保持待应用，不隐式重启");
-                        if scope == SwitchApplyScope::SelectedOnly {
+                        if selected_only {
                             return self.defer_selected_projection(
                                 &new_config,
                                 switch_generation,
@@ -2029,7 +2048,7 @@ impl ProxyRuntime {
                             log::warn!(
                                 "TS mode 切回普通出口失败或读回不符 → 保持待应用，不隐式重启"
                             );
-                            if scope == SwitchApplyScope::SelectedOnly {
+                            if selected_only {
                                 return self.defer_selected_projection(
                                     &new_config,
                                     switch_generation,
@@ -2060,7 +2079,7 @@ impl ProxyRuntime {
                                     self.rollback_selector_puts(&plan, switch_generation).await;
                                 }
                                 log::warn!("TS 热切 mode/proxy/dashboard 读回不符 → 保持待应用，不隐式重启");
-                                if scope == SwitchApplyScope::SelectedOnly {
+                                if selected_only {
                                     return self.defer_selected_projection(
                                         &new_config,
                                         switch_generation,
@@ -2071,7 +2090,7 @@ impl ProxyRuntime {
                                 return SwitchOutcome::Deferred;
                             }
                         }
-                        let current = if scope == SwitchApplyScope::SelectedOnly {
+                        let current = if selected_only {
                             self.with_selected_projection_claim(
                                 &new_config,
                                 switch_generation,
@@ -2099,7 +2118,7 @@ impl ProxyRuntime {
                             self.push_pending_changes();
                             return SwitchOutcome::Pending;
                         }
-                        if scope == SwitchApplyScope::SelectedOnly {
+                        if selected_only {
                             let groups = self.read_selector_groups().await;
                             if !self.with_selected_projection_claim(
                                 &new_config,
@@ -2217,7 +2236,7 @@ impl ProxyRuntime {
                             self.push_pending_changes();
                             return SwitchOutcome::Pending;
                         }
-                        if scope == SwitchApplyScope::SelectedOnly
+                        if selected_only
                             && !self.with_selected_projection_claim(
                                 &new_config,
                                 switch_generation,
@@ -2231,7 +2250,7 @@ impl ProxyRuntime {
                         log::warn!(
                             "switchMode：热切换失败（{other:?}）→ 保持待应用，等待显式 Apply"
                         );
-                        if scope == SwitchApplyScope::SelectedOnly {
+                        if selected_only {
                             return self.defer_selected_projection(
                                 &new_config,
                                 switch_generation,
@@ -2246,7 +2265,7 @@ impl ProxyRuntime {
             }
             SwitchDecision::NoOp => {
                 log::info!("switchMode：生成无关变更（norm 等价 + 节点未变）→ 零重启");
-                if scope == SwitchApplyScope::SelectedOnly {
+                if selected_only {
                     if !self.strict_confirm_selected(&new_config).await {
                         if !self.with_selected_projection_claim(
                             &new_config,
@@ -2276,7 +2295,7 @@ impl ProxyRuntime {
                 SwitchOutcome::NoOp
             }
             SwitchDecision::Defer => {
-                if scope == SwitchApplyScope::SelectedOnly {
+                if selected_only {
                     self.defer_selected_switch("目标需要生成新的内核配置");
                     return SwitchOutcome::Deferred;
                 }
@@ -2295,7 +2314,7 @@ impl ProxyRuntime {
                 SwitchOutcome::Deferred
             }
             SwitchDecision::Restart => {
-                if scope == SwitchApplyScope::SelectedOnly {
+                if selected_only {
                     if !self.with_selected_projection_claim(
                         &new_config,
                         switch_generation,

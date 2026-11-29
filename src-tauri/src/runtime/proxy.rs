@@ -371,6 +371,7 @@ pub enum AndroidSystemVpnPhase {
 /// 只收录可由控制流直接证明的分类；未收录的类别需先建立判据，不能靠 message 关键字补全。
 pub mod code {
     pub const RUNTIME_APPLY_REJECTED: &str = "RUNTIME_APPLY_REJECTED";
+    pub const RUNTIME_SELECTION_REJECTED: &str = "RUNTIME_SELECTION_REJECTED";
     /// This invocation was rejected by Android's permanent process metadata budget.
     pub const ANDROID_NATIVE_LEDGER_CAPACITY_CLOSED: &str = "ANDROID_NATIVE_LEDGER_CAPACITY_CLOSED";
     /// 显式用户态入站策略遇到最终 System endpoint；OS 路径需外部防火墙。
@@ -704,6 +705,12 @@ impl From<StartError> for String {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ExitSelectionSource {
+    Renderer,
+    NativeMenu { action_key: &'static str },
+}
+
 /// `event:proxyError` 发射抽象（同 `tailscale_login_core::AuthUrlEmitter` 范式）。
 ///
 /// **为什么是 trait 而非直接持 `AppHandle`**：崩溃自愈跑在后台 task（无 command 上下文、无人 await），
@@ -715,6 +722,12 @@ impl From<StartError> for String {
 pub trait ProxyErrorEmitter: Send + Sync {
     /// 发射一条代理错误事件（payload 对齐前端 `ProxyErrorEvent`）。
     fn emit_proxy_error(&self, message: &str, error_code: &str);
+
+    fn emit_runtime_selection_rejected(
+        &self,
+        selection_intent_generation: u64,
+        source: ExitSelectionSource,
+    );
 
     /// 发射启动 gate 剔除的非法节点（payload = `InvalidNodeInfo[]`）。
     ///
@@ -928,6 +941,32 @@ impl ProxyErrorEmitter for AppHandleProxyErrorEmitter {
             &self.app,
             crate::events::channel::EVENT_PROXY_ERROR,
             payload,
+        );
+    }
+
+    fn emit_runtime_selection_rejected(
+        &self,
+        selection_intent_generation: u64,
+        source: ExitSelectionSource,
+    ) {
+        if let ExitSelectionSource::NativeMenu { action_key } = source {
+            use crate::i18n::{self, key};
+            let lang = i18n::app_lang(&self.app);
+            crate::app_tray::notify_user(
+                &self.app,
+                &i18n::t(lang, action_key),
+                &i18n::t(lang, key::TRAY_SWITCH_REJECTED),
+            );
+            return;
+        }
+        crate::events::broadcast(
+            &self.app,
+            crate::events::channel::EVENT_PROXY_ERROR,
+            serde_json::json!({
+                "message": "runtime exit selection rejected",
+                "errorCode": code::RUNTIME_SELECTION_REJECTED,
+                "errorParams": { "selectionIntentGeneration": selection_intent_generation },
+            }),
         );
     }
 

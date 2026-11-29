@@ -878,7 +878,9 @@ impl ProxyRuntime {
             }
             apply_outcome = match outcome.expect("claimed mode projection") {
                 super::SwitchOutcome::Restarting => "restarting",
-                super::SwitchOutcome::Pending => "pending",
+                super::SwitchOutcome::Pending | super::SwitchOutcome::PendingReconciliation => {
+                    "pending"
+                }
                 super::SwitchOutcome::Deferred => "deferred",
                 super::SwitchOutcome::NotRunning => "saved",
                 _ => "applied",

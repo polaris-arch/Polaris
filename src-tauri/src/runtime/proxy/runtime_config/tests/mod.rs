@@ -870,8 +870,13 @@ async fn hot_config_edit_retries_a_contended_publication_claim_for_its_exact_own
             disk["selectedServerId"] = json!(DIRECT_SERVER_ID);
             let intent = rt.register_selector_intent();
             Decision::Write(
-                rt.own_automatic_selection(DIRECT_SERVER_ID, intent, generation)
-                    .unwrap(),
+                rt.own_automatic_selection(
+                    DIRECT_SERVER_ID,
+                    intent,
+                    generation,
+                    ExitSelectionSource::Renderer,
+                )
+                .unwrap(),
             )
         })
         .unwrap()
@@ -1024,8 +1029,13 @@ fn selected_graph_apply_only_reports_recovery_after_its_exact_owner_releases() {
                 disk["selectedServerId"] = json!(DIRECT_SERVER_ID);
                 let intent = rt.register_selector_intent();
                 Decision::Write(
-                    rt.own_automatic_selection(DIRECT_SERVER_ID, intent, generation)
-                        .unwrap(),
+                    rt.own_automatic_selection(
+                        DIRECT_SERVER_ID,
+                        intent,
+                        generation,
+                        ExitSelectionSource::Renderer,
+                    )
+                    .unwrap(),
                 )
             })
             .unwrap()
@@ -1721,6 +1731,7 @@ pub(super) fn ts_pending_raw_fixture(rt: &Arc<ProxyRuntime>, raw: Value) -> Pend
         plan,
         network_canary: None,
         published: false,
+        rejection_feedback: RuntimeApplyRejectionFeedback::None,
         binding_plan: Default::default(),
         mesh_evidence,
         tailnet_suspended_token: None,
@@ -2106,9 +2117,28 @@ async fn ts_apply_unknown_stays_paused_only_proven_unapplied_resumes() {
 // ABORTED_UNAPPLIED, so the next edit is no longer declined by pending.
 #[tokio::test]
 async fn aborting_apply_settles_in_background_and_releases_pending() {
-    let (rt, _dir, _calls) = crate::runtime::proxy::tests::test_runtime_recording();
-    let pending = ts_pending_raw_fixture(&rt, runnable_config_fixture());
+    let action_key = crate::i18n::key::TRAY_NODES;
+    for (source, expected_route) in [
+        (
+            ExitSelectionSource::Renderer,
+            super::super::code::RUNTIME_SELECTION_REJECTED,
+        ),
+        (ExitSelectionSource::NativeMenu { action_key }, action_key),
+    ] {
+        assert_aborting_apply_settles(source, expected_route).await;
+    }
+}
+
+#[allow(
+    clippy::await_holding_lock,
+    reason = "an unrelated writer is preparing while the rejection settles"
+)]
+async fn assert_aborting_apply_settles(source: ExitSelectionSource, expected_route: &str) {
+    let (rt, _dir, errors) = crate::runtime::proxy::tests::test_runtime_recording_errors();
+    let mut pending = ts_pending_raw_fixture(&rt, runnable_config_fixture());
     rt.config.save_full(&pending.desired).unwrap();
+    pending.saved_revision = Some(rt.config.saved_revision());
+    pending.rejection_feedback = RuntimeApplyRejectionFeedback::SelectedExit(source);
     let mut operation = daemon::RuntimeConfigOperation {
         contract_version: 1,
         transaction_id: pending.plan.transaction_id.clone(),
@@ -2127,9 +2157,13 @@ async fn aborting_apply_settles_in_background_and_releases_pending() {
         .await
         .unwrap();
     let result = rt
-        .execute_prepared_runtime_candidate(client, pending.clone(), None, false, 0, false)
+        .execute_prepared_runtime_candidate(client.clone(), pending.clone(), None, false, 0)
         .await;
     assert_eq!(result.status, "unconfirmed");
+    assert_eq!(
+        ProxyRuntime::runtime_result_outcome(&result),
+        SwitchOutcome::PendingReconciliation
+    );
     tokio::time::timeout(Duration::from_secs(5), async {
         while rpc.requests.lock().unwrap().is_empty() {
             tokio::time::sleep(Duration::from_millis(10)).await;
@@ -2138,25 +2172,209 @@ async fn aborting_apply_settles_in_background_and_releases_pending() {
     .await
     .unwrap();
     assert!(rt.runtime_config_apply.lock().unwrap().pending.is_some());
+    assert!(errors.lock().unwrap().is_empty());
     operation.state = daemon::RuntimeOperationState::AbortedUnapplied as i32;
-    *rpc.status.lock().unwrap() = native_retirement_status(operation);
+    operation.errors.push(daemon::RuntimePlanError {
+        code: "PREPARATION_FAILED".into(),
+        ..Default::default()
+    });
+    *rpc.status.lock().unwrap() = native_retirement_status(operation.clone());
+    let writer = rt.config.hold_write_lock_for_test();
     tokio::time::timeout(Duration::from_secs(10), async {
-        while rt.runtime_config_apply.lock().unwrap().pending.is_some() {
+        while !rt
+            .runtime_config_apply
+            .lock()
+            .unwrap()
+            .last
+            .as_ref()
+            .is_some_and(|result| result.status == "rejected")
+        {
             tokio::time::sleep(Duration::from_millis(20)).await;
         }
     })
     .await
     .unwrap();
+    drop(writer);
     assert_eq!(rpc.mutations.load(Ordering::SeqCst), 0);
+    assert!(rt.runtime_config_apply.lock().unwrap().pending.is_none());
     assert_eq!(
+        rt.runtime_apply_status(pending.plan.transaction_id.clone())
+            .await
+            .status,
+        "rejected"
+    );
+    assert_eq!(errors.lock().unwrap().len(), 1);
+    assert_eq!(
+        errors.lock().unwrap()[0],
+        (pending.intent.to_string(), expected_route.into())
+    );
+
+    // The final synchronous precondition rejection has one reply and no event.
+    *rpc.rejected_apply_transactions.lock().unwrap() = Some(Vec::new());
+    let result = rt
+        .execute_prepared_runtime_candidate(client, pending.clone(), None, false, 0)
+        .await;
+    let outcome = Some(ProxyRuntime::runtime_result_outcome(&result));
+    assert_eq!(
+        outcome,
+        Some(SwitchOutcome::Rejected {
+            saved_revision: rt.config.saved_revision(),
+        })
+    );
+    assert_eq!(
+        rt.settle_selected_switch_receipt(outcome, pending.generation, pending.intent),
+        outcome
+    );
+    assert_eq!(errors.lock().unwrap().len(), 1);
+
+    // An old transaction can still be cleaned up after the active graph changes.
+    let mut newer_graph = native_retirement_status(operation.clone());
+    newer_graph.active.as_mut().unwrap().applied_revision += 1;
+    *rpc.status.lock().unwrap() = newer_graph;
+    rt.runtime_config_apply.lock().unwrap().pending = Some(pending.clone());
+    assert_eq!(
+        rt.runtime_apply_status(pending.plan.transaction_id.clone())
+            .await
+            .status,
+        "rejected"
+    );
+    assert_eq!(errors.lock().unwrap().len(), 1);
+    *rpc.status.lock().unwrap() = native_retirement_status(operation);
+
+    // A later Save or a later exit choice may leave this exact native cleanup
+    // owned by the original transaction, but both supersede its user feedback.
+    for newer_selection in [false, true] {
+        if newer_selection {
+            pending.saved_revision = Some(rt.config.saved_revision());
+            rt.register_selector_intent();
+        } else {
+            rt.config.save_full(&pending.desired).unwrap();
+            assert_ne!(pending.saved_revision, Some(rt.config.saved_revision()));
+            assert_eq!(
+                rt.settle_selected_switch_receipt(outcome, pending.generation, pending.intent),
+                None
+            );
+        }
+        rt.runtime_config_apply.lock().unwrap().pending = Some(pending.clone());
+        assert_eq!(
+            rt.runtime_apply_status(pending.plan.transaction_id.clone())
+                .await
+                .status,
+            "rejected"
+        );
+        assert_eq!(errors.lock().unwrap().len(), 1);
+    }
+    server.abort();
+}
+
+#[tokio::test]
+async fn selected_only_tailnet_graph_reports_the_final_rejection_for_its_saved_owner() {
+    use crate::runtime::node_fingerprints;
+    use crate::runtime::proxy::hot_switch::{ClassifiedSwitch, SwitchSnapshot};
+    use polaris_switch_engine::SwitchDecision;
+
+    let (rt, _dir, errors) = crate::runtime::proxy::tests::test_runtime_recording_errors();
+    let mut running = runnable_config_fixture();
+    running["proxyMode"] = json!("global");
+    running["proxyModeType"] = json!("manual");
+    running["clashApiSecret"] = json!("native-retirement-test");
+    running["selectedServerId"] = json!("node-a");
+    running["servers"] = json!([
+        {"id": "node-a", "name": "Node A", "protocol": "socks", "address": "127.0.0.1", "port": 1},
+        {
+            "id": "ts", "name": "TS Mesh", "protocol": "tailscale",
+            "tailscaleSettings": {"hostname": "polaris-test"}
+        }
+    ]);
+    rt.config.save_full(&running).unwrap();
+    let running = rt.config.current().unwrap();
+    let pending = ts_pending_raw_fixture(&rt, running.clone());
+    *rt.current_config.write().unwrap() = Some(running.clone());
+    *rt.startup_snapshot.write().unwrap() = Some(running.clone());
+    *rt.switch_snapshot.write().unwrap() = Some(SwitchSnapshot {
+        id_to_tag: BTreeMap::from([
+            ("node-a".into(), "Node A".into()),
+            ("ts".into(), "TS Mesh".into()),
+        ]),
+        fingerprints: node_fingerprints::modified_table(&pending.typed.servers),
+        ..Default::default()
+    });
+    let (rpc, server) = native_retirement_rpc_peer(
+        &rt,
+        &pending,
+        daemon::RuntimeConfigOperation {
+            active: pending.plan.expected.clone(),
+            control_revision: pending.plan.expected_control_revision,
+            ..Default::default()
+        },
+    )
+    .await;
+    *rpc.selected_group_member.lock().unwrap() = Some("Node A".into());
+    *rpc.rejected_apply_transactions.lock().unwrap() = Some(Vec::new());
+    assert!(!rt
+        .runtime_config_baseline
+        .read()
+        .unwrap()
+        .as_ref()
+        .unwrap()
+        .dormant_mesh_modes());
+
+    let mut desired = running.clone();
+    desired["selectedServerId"] = json!("ts");
+    assert!(matches!(
+        rt.classify_switch(&desired, false),
+        ClassifiedSwitch::Decided {
+            decision: SwitchDecision::Restart,
+            ..
+        }
+    ));
+    let intent = rt.register_selector_intent();
+    let mut automatic = rt
+        .own_automatic_selection(
+            "ts",
+            intent,
+            rt.automatic_selection_generation(),
+            ExitSelectionSource::Renderer,
+        )
+        .unwrap();
+    rt.config.save_full(&desired).unwrap();
+    automatic.mark_committed();
+    let outcome = rt
+        .switch_selected_server_if_current("ts", intent)
+        .await
+        .unwrap();
+    assert_eq!(
+        outcome,
+        Some(SwitchOutcome::Rejected {
+            saved_revision: rt.config.saved_revision()
+        }),
+        "last result: {:?}",
         rt.runtime_config_apply
             .lock()
             .unwrap()
             .last
             .as_ref()
+            .map(|result| (result.status, result.reasons.clone()))
+    );
+    assert_eq!(
+        rpc.rejected_apply_transactions
+            .lock()
             .unwrap()
-            .status,
-        "rejected"
+            .as_deref()
+            .unwrap(),
+        ["transaction-1", "transaction-2", "transaction-3"]
+    );
+    assert!(rpc
+        .probe_select_calls
+        .lock()
+        .unwrap()
+        .iter()
+        .all(|(path, _)| !path.ends_with("/SelectOutbound")));
+    assert!(errors.lock().unwrap().is_empty());
+    assert_eq!(rt.current_config_snapshot().as_ref(), Some(&running));
+    assert_eq!(
+        rt.config.current().unwrap()["selectedServerId"],
+        json!("ts")
     );
     server.abort();
 }
@@ -3744,11 +3962,7 @@ impl polaris_singbox_grpc::tonic::server::ServerStreamingService<()> for ProbeGr
 
     fn call(&mut self, _: polaris_singbox_grpc::tonic::Request<()>) -> Self::Future {
         let groups = daemon::Groups {
-            group: vec![daemon::Group {
-                tag: "proxy-selector".into(),
-                selected: self.0.clone(),
-                ..Default::default()
-            }],
+            group: vec![group("proxy-selector", &self.0, &[&self.0])],
         };
         std::future::ready(Ok(polaris_singbox_grpc::tonic::Response::new(
             futures::stream::iter([Ok(groups)]),

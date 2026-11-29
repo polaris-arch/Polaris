@@ -1,6 +1,6 @@
 import type { ServerSwitchReceipt } from '@/contracts/server-switch';
 
-type NoticeKey = 'tray.switchPending' | 'tray.switchRestarting' | 'tray.switchRequiresApply';
+type NoticeKey = 'tray.switchPending' | 'tray.switchRestarting' | 'tray.switchRequiresApply' | 'tray.actionFailedDetail';
 
 /** The tray stays visible while a saved choice is not confirmed in the running core. */
 export function traySwitchFeedback(
@@ -14,6 +14,7 @@ export function traySwitchFeedback(
     case 'restarting': return { close: false, notice: t('tray.switchRestarting', { node }) };
     case 'notRunning': return { close: false, notice: null };
     case 'deferred': return { close: false, notice: t('tray.switchRequiresApply', { node }) };
+    case 'rejected': return { close: false, notice: t('tray.actionFailedDetail', { node }) };
     case 'superseded': return { close: false, notice: null };
   }
 }

@@ -16,6 +16,7 @@ import { api } from '/src/ipc';
 import { configApi } from '/src/ipc/api/config';
 import { windowApi } from '/src/ipc/api/system';
 import { setToastImpl } from '/src/lib/error-handler';
+import { handleProxyErrorEvent } from '/src/domain/proxy-error-routing';
 import i18n, { i18nReady } from '/src/i18n';
 import zhCN from '/src/i18n/locales/zh-CN.json';
 import '/src/styles/tokens.resolved.css';
@@ -32,20 +33,21 @@ let disk={selectedServerId:selected,proxyMode:'smart',servers,subscriptions:[]};
 if(intent!=='manual') disk.selectionIntent=intent==='null'?null:intent==='false'?false:intent==='empty'?'':intent==='unknown'?{mode:'future',scope:'unknown'}:{mode:'auto',scope:'subscription',subscriptionId:'sub-a'};
 let commandGate,readGate,proxyActionGate;
 let proxyRunning=false;
-const fixture=window.__manual={trace:[],messages:[],proxyActions:[],armed:false,failCommand:false,failRead:false,holdCommand:false,holdRead:false,
+const fixture=window.__manual={trace:[],messages:[],proxyActions:[],armed:false,switchStatus:'notRunning',failCommand:false,failRead:false,holdCommand:false,holdRead:false,
  state:()=>({config:useAppStore.getState().config,selected:useAppStore.getState().selectedServerId}),
  effective:()=>getEffectiveConfig(),disk:()=>disk,releaseCommand:()=>commandGate?.(),releaseRead:()=>readGate?.(),
  releaseProxyAction:error=>proxyActionGate(error),
  missingConfig(){useAppStore.setState({config:null});},
  publish(config){disk=config;useAppStore.setState({config,servers:config.servers,selectedServerId:config.selectedServerId});},
  draft(value){useStagedConfigStore.setState({enabled:true,hydrated:true,baseline:disk,entries:[{id:'intent-draft',kind:'setting',entityPath:['selectionIntent'],nextValue:value,label:'intent fixture'}]});},
- begin(){fixture.trace=[];fixture.armed=true;}};
+ begin(){fixture.trace=[];fixture.armed=true;},
+ emitSwitchRejection(intent){handleProxyErrorEvent({errorCode:'RUNTIME_SELECTION_REJECTED',errorParams:{selectionIntentGeneration:intent}},{t:i18n.t,refreshProxyStatus:async()=>{}});}};
 api.server.switch=async id=>{
  fixture.trace.push(['switch',id]);
  if(fixture.holdCommand){fixture.holdCommand=false;await new Promise(resolve=>commandGate=resolve);}
  if(fixture.failCommand) throw Error('command rejected');
  disk={...disk,selectedServerId:id,readbackMarker:fixture.trace.length};delete disk.selectionIntent;
- return {status:'notRunning'};
+ return {status:fixture.switchStatus,selectionIntentGeneration:fixture.switchIntent};
 };
 configApi.get=async()=>{
  if(fixture.armed){
@@ -183,6 +185,27 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile explicit manua
     } finally { await page.close(); }
   });
 
+  it('shows a rejected home selection without a stale pending toast after delayed readback', async () => {
+    const page = await open('home-node', 'manual', 'node-b');
+    try {
+      await page.evaluate(() => {
+        const fixture = (window as any).__manual;
+        fixture.switchStatus = 'pending';
+        fixture.switchIntent = 27;
+        fixture.holdRead = true;
+      });
+      await target(page, 'home-node').click();
+      await expect.poll(async () => (await snapshot(page)).trace).toEqual([['switch', 'node-a'], ['get']]);
+      await page.evaluate(() => {
+        const fixture = (window as any).__manual;
+        fixture.emitSwitchRejection(27);
+        fixture.releaseRead();
+      });
+      await settled(page, 'home-node');
+      expect((await snapshot(page)).messages).toEqual([['error', '切换服务器时发生错误']]);
+    } finally { await page.close(); }
+  });
+
   for (const route of routes) {
     it(`${route}: unpinned Auto + same saved exit switches once and adopts the complete readback`, async () => {
       const page = await open(route);
@@ -220,6 +243,27 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile explicit manua
       try {
         await target(page, route).click();
         await page.waitForFunction(id => (window as any).__manual.state().selected === id, selectedFor(route));
+        const result = await snapshot(page);
+        expect(result.trace).toEqual([['switch', selectedFor(route)], ['get']]);
+        expect(result.config).toEqual(result.disk);
+      } finally { await page.close(); }
+    });
+
+    it(`${route}: a rejected switch receipt displays one localized error`, async () => {
+      const page = await open(route, 'manual', 'node-b');
+      const message = '切换服务器时发生错误';
+      try {
+        await page.evaluate(() => { (window as any).__manual.switchStatus = 'rejected'; });
+        await target(page, route).click();
+        if (route.startsWith('home')) {
+          await settled(page, route);
+          expect((await snapshot(page)).messages).toEqual([['error', message]]);
+        } else {
+          const notice = page.locator('.mn-notice.err');
+          await notice.waitFor();
+          expect(await notice.textContent()).toContain(message);
+          expect((await snapshot(page)).messages).toEqual([]);
+        }
         const result = await snapshot(page);
         expect(result.trace).toEqual([['switch', selectedFor(route)], ['get']]);
         expect(result.config).toEqual(result.disk);

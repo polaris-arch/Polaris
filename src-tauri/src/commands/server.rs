@@ -42,7 +42,7 @@ use crate::runtime::config::{
 };
 use crate::runtime::proxy::runtime_config::{HotConfigEditOutcome, StagedSaveOwner};
 use crate::runtime::proxy::ProxyRuntime;
-use crate::runtime::proxy::{code, SwitchOutcome};
+use crate::runtime::proxy::{code, ExitSelectionSource, SwitchOutcome};
 #[cfg(test)]
 use crate::runtime::subscription_scheduler::now_ms;
 use crate::runtime::tailscale_login_core::StartLoginOutcome;
@@ -877,6 +877,8 @@ pub struct ServerSwitchReceipt {
     status: &'static str,
     #[serde(skip_serializing_if = "Option::is_none")]
     reason: Option<&'static str>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    selection_intent_generation: Option<u64>,
 }
 
 impl ServerSwitchReceipt {
@@ -884,20 +886,32 @@ impl ServerSwitchReceipt {
         self.status
     }
 
-    fn from_outcome(outcome: Option<SwitchOutcome>) -> Self {
+    pub(crate) fn tracks_rejection(&self) -> bool {
+        self.selection_intent_generation.is_some()
+    }
+
+    fn from_outcome(outcome: Option<SwitchOutcome>, intent_generation: u64) -> Self {
         let (status, reason) = match outcome {
             Some(SwitchOutcome::HotSwitched | SwitchOutcome::NoOp | SwitchOutcome::Unchanged) => {
                 ("applied", None)
             }
-            Some(SwitchOutcome::Pending) => ("pending", None),
+            Some(SwitchOutcome::Pending | SwitchOutcome::PendingReconciliation) => {
+                ("pending", None)
+            }
             // The selector cannot express a route/DNS projection change. A restart is
             // already scheduled; the user does not need to apply this selection again.
             Some(SwitchOutcome::Restarting) => ("restarting", None),
             Some(SwitchOutcome::NotRunning) => ("notRunning", None),
             Some(SwitchOutcome::Deferred) => ("deferred", Some("nodeRequiresApply")),
+            Some(SwitchOutcome::Rejected { .. }) => ("rejected", None),
             None => ("superseded", None),
         };
-        Self { status, reason }
+        Self {
+            status,
+            reason,
+            selection_intent_generation: (outcome == Some(SwitchOutcome::PendingReconciliation))
+                .then_some(intent_generation),
+        }
     }
 }
 
@@ -912,10 +926,19 @@ pub async fn server_switch(
     state: State<'_, AppRuntime>,
     server_id: String,
 ) -> Result<ApiResponse<ServerSwitchReceipt>, ()> {
+    server_switch_with_source(&app, &state, &server_id, ExitSelectionSource::Renderer).await
+}
+
+pub(crate) async fn server_switch_with_source(
+    app: &AppHandle,
+    state: &AppRuntime,
+    server_id: &str,
+    source: ExitSelectionSource,
+) -> Result<ApiResponse<ServerSwitchReceipt>, ()> {
     let generation = state.proxy().automatic_selection_generation();
     let saved = server_switch_core_with_owner(
         state.config(),
-        &server_id,
+        server_id,
         |candidate| {
             state
                 .proxy()
@@ -925,7 +948,7 @@ pub async fn server_switch(
         |intent| {
             state
                 .proxy()
-                .own_automatic_selection(&server_id, intent, generation)
+                .own_automatic_selection(server_id, intent, generation, source)
         },
     );
     if saved.is_err() {
@@ -944,13 +967,13 @@ pub async fn server_switch(
             }
             // 只发磁盘变更信号：显式选择在下方等待受限 R 投影的结果，不能再让普通广播
             // 后台把完整 D（含此前保存未 Apply 的 DNS/规则）送入运行核。
-            emit_config_changed_signal(&app);
+            emit_config_changed_signal(app);
             let starting_generation = state.proxy().core_generation();
             // Box：热切 future 达数百 KiB，Windows 主线程（1MB 栈）按值构造命令 future 会栈溢出。
             let result = Box::pin(
                 state
                     .proxy
-                    .switch_selected_server_if_current(&server_id, intent_generation),
+                    .switch_selected_server_if_current(server_id, intent_generation),
             )
             .await;
             drop(automatic);
@@ -963,7 +986,10 @@ pub async fn server_switch(
                     );
                     // 保存 D 本身未改变出口；热切成功由 runtime 按 R 作废，重启就绪由
                     // start/reassert 续延作废。Pending/Deferred 时旧核仍跑旧出口，缓存仍有效。
-                    Ok(ApiResponse::ok(ServerSwitchReceipt::from_outcome(outcome)))
+                    Ok(ApiResponse::ok(ServerSwitchReceipt::from_outcome(
+                        outcome,
+                        intent_generation,
+                    )))
                 }
                 Err(error) => Ok(ApiResponse::err(error)),
             }
@@ -1299,11 +1325,14 @@ pub(crate) async fn finish_placement_core(
         .await;
     match outcome {
         Ok(outcome) => {
-            let receipt = ServerSwitchReceipt::from_outcome(proxy.settle_selected_switch_receipt(
-                outcome,
-                starting_generation,
+            let receipt = ServerSwitchReceipt::from_outcome(
+                proxy.settle_selected_switch_receipt(
+                    outcome,
+                    starting_generation,
+                    placement.intent_generation,
+                ),
                 placement.intent_generation,
-            ));
+            );
             if placement.exit_changed && matches!(receipt.status, "applied" | "restarting") {
                 proxy.auto_select_record(SwitchRecord {
                     at: now_ms(),
