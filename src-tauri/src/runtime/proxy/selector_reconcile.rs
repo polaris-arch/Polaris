@@ -10,7 +10,13 @@ use std::time::Duration;
 
 use tokio::sync::Notify;
 
-use super::{ExitSelectionSource, ProxyRuntime};
+use super::ProxyRuntime;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ExitSelectionSource {
+    Renderer,
+    NativeMenu { action_key: &'static str },
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum SelectorReconcileOutcome {

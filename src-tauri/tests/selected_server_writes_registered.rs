@@ -1444,13 +1444,12 @@ fn every_write_of_the_selected_server_is_registered_with_its_class_and_function(
 fn the_single_explicit_write_has_three_callers_that_each_settle_the_intent() {
     let manifest = env!("CARGO_MANIFEST_DIR");
     let source = polaris_source_probe::crate_source_in(manifest, "commands/server.rs");
-    let code = mask_comments(&source);
     let bare = mask_comments_and_strings(&source);
     let body_of = |head: &str| {
         let start = bare
             .find(head)
             .unwrap_or_else(|| panic!("找不到 `{head}`：函数改名后本门的取材锚点失效"));
-        &code[fn_span(&bare, start)]
+        &bare[fn_span(&bare, start)]
     };
     assert_eq!(
         bare.matches("select_in_place(").count(),
@@ -1459,8 +1458,26 @@ fn the_single_explicit_write_has_three_callers_that_each_settle_the_intent() {
     );
     let manual = body_of("fn server_switch_core_with_owner<F, O>(");
     assert!(
-        body_of("pub async fn server_switch(").contains("server_switch_core_with_owner("),
-        "手动选择的 IPC 必须通过登记的落盘入口"
+        body_of("pub async fn server_switch(").contains(
+            "server_switch_with_source(&app, &state, &server_id, ExitSelectionSource::Renderer)"
+        ),
+        "手动选择的 IPC 必须以渲染端来源走共用入口"
+    );
+    let tray = polaris_source_probe::crate_source_in(manifest, "app_tray.rs");
+    let tray = mask_comments_and_strings(&tray);
+    let select_exit = tray
+        .find("MenuAction::SelectExit(server_id) =>")
+        .expect("找不到原生托盘的手动选择分支");
+    let select_exit = &tray[fn_span(&tray, select_exit)];
+    assert!(
+        select_exit.contains("ExitSelectionSource::NativeMenu { action_key }")
+            && select_exit.contains("server_switch_with_source(&app, &state, &server_id, source)"),
+        "原生托盘手动选择必须以原生菜单来源走同一个入口"
+    );
+    assert!(
+        body_of("pub(crate) async fn server_switch_with_source(")
+            .contains("server_switch_core_with_owner("),
+        "手动选择的共用入口必须通过登记的落盘入口"
     );
     assert!(manual.contains("select_in_place("));
     assert!(

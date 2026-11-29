@@ -126,6 +126,7 @@ use route_replan::RuntimeBindingState;
 // 构造期望值/输入 —— 不 gate 即非测试编译单元的 `unused_imports`（同 `RoutePrefix` 的既有形态）。
 #[cfg(test)]
 use route_replan::runtime_binding_roots_covered;
+pub use selector_reconcile::ExitSelectionSource;
 use selector_reconcile::SelectorReconcileOwner;
 // B7 跟随面：同上，仅 `proxy/tests/` 消费。
 #[cfg(test)]
@@ -703,12 +704,6 @@ impl From<StartError> for String {
     fn from(e: StartError) -> Self {
         e.message
     }
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum ExitSelectionSource {
-    Renderer,
-    NativeMenu { action_key: &'static str },
 }
 
 /// `event:proxyError` 发射抽象（同 `tailscale_login_core::AuthUrlEmitter` 范式）。
