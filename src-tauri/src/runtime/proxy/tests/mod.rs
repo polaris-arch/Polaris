@@ -975,6 +975,7 @@ struct RecordingErrorEmitter {
     privacy_mode: bool,
     /// 门被调用的次数（`0` = 这条入口**根本没经过门** → 变异「某入口绕过门」立刻转红）。
     helper_gate_calls: Arc<std::sync::atomic::AtomicUsize>,
+    helper_gate_hook: Option<Arc<dyn Fn() + Send + Sync>>,
     /// 预置的用户决策。`Default` 为 `Abort`（见 `prompt_helper_gate` 注释）。
     helper_gate_decision: HelperGateDecision,
     /// 「helper 可升级」提示被弹出的次数。`0` = 这条腿**根本没跑**；`>1` = 一次性闸门失效
@@ -1082,6 +1083,9 @@ impl ProxyErrorEmitter for RecordingErrorEmitter {
     /// 这正好让「确认后没装上」那条腿可测。
     fn prompt_helper_gate(&self, _status: &HelperStatusSnapshot) -> HelperGateDecision {
         self.helper_gate_calls.fetch_add(1, Ordering::SeqCst);
+        if let Some(hook) = &self.helper_gate_hook {
+            hook();
+        }
         self.helper_gate_decision
     }
     fn prompt_helper_upgrade(&self, _status: &HelperStatusSnapshot) -> bool {

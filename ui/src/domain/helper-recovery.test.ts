@@ -2,12 +2,16 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import * as ts from '@/test/ts-compiler';
-const { invoke } = vi.hoisted(() => ({ invoke: vi.fn() }));
+const { invoke, toastError, notifyDesktop } = vi.hoisted(() => ({
+  invoke: vi.fn(),
+  toastError: vi.fn(),
+  notifyDesktop: vi.fn(),
+}));
 vi.mock('@/ipc/ipc-client', () => ({ invoke }));
 import { needsHelperRecovery, revealHelperRecovery } from './helper-recovery';
 import { handleProxyErrorEvent } from './proxy-error-routing';
-vi.mock('@/lib/error-handler', () => ({ toast: { error: vi.fn() } }));
-vi.mock('@/lib/desktop-notify', () => ({ notifyDesktop: vi.fn() }));
+vi.mock('@/lib/error-handler', () => ({ toast: { error: toastError } }));
+vi.mock('@/lib/desktop-notify', () => ({ notifyDesktop }));
 
 beforeEach(() => vi.resetAllMocks());
 
@@ -29,11 +33,20 @@ describe('Helper recovery uses the existing cancellable main-window explanation'
     expect(invoke).toHaveBeenCalledTimes(1);
     log.mockRestore();
   });
-  it.each(['HELPER_CORE_MISMATCH', 'HELPER_CORE_ABSENT', 'HELPER_CORE_INVALID'])('unclaimed %s events reveal repair and refresh the stopped state', code => {
+  it.each([
+    ['HELPER_CORE_MISMATCH', undefined],
+    ['HELPER_CORE_ABSENT', undefined],
+    ['HELPER_CORE_INVALID', undefined],
+    ['HELPER_CORE_ABSENT', true],
+  ])('unclaimed %s refreshes the stopped state (suppress Helper recovery: %s)', (errorCode, suppressHelperRecovery) => {
     const refreshProxyStatus = vi.fn(async () => {});
-    handleProxyErrorEvent({ errorCode: code, message: 'private diagnostic' }, { t: key => key, refreshProxyStatus });
+    handleProxyErrorEvent({ errorCode, message: 'private diagnostic', suppressHelperRecovery }, { t: key => key, refreshProxyStatus });
     expect(refreshProxyStatus).toHaveBeenCalledOnce();
-    expect(invoke.mock.calls).toEqual([['tray_show_main', { screen: 'helper-recovery' }]]);
+    expect(toastError).toHaveBeenCalledOnce();
+    expect(notifyDesktop).toHaveBeenCalledOnce();
+    expect(invoke.mock.calls).toEqual(
+      suppressHelperRecovery ? [] : [['tray_show_main', { screen: 'helper-recovery' }]],
+    );
   });
   it('tray failure path is wired without depending on main renderer availability', () => {
     const source = readFileSync(new URL('../tray/TrayMenu.tsx', import.meta.url), 'utf8');

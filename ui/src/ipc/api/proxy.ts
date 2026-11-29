@@ -1,6 +1,6 @@
 import { invoke, listen, listenReady } from '../ipc-client';
 import { IPC_CHANNELS } from '../../domain/ipc-channels';
-import type { PendingApplyResult, ProxyStatus, ProxyErrorCode, SystemProxyStatus, InvalidNodeInfo, PendingNodeChanges, ProxyLifecycleEvent, ExpectedMainCoreStop, ExpectedMainCoreStopResult, TakeoverApplyOwner } from '../../contracts/types';
+import type { PendingApplyResult, ProxyStatus, ProxyErrorEvent, SystemProxyStatus, InvalidNodeInfo, PendingNodeChanges, ProxyLifecycleEvent, ExpectedMainCoreStop, ExpectedMainCoreStopResult, TakeoverApplyOwner } from '../../contracts/types';
 import type { TailscaleStatusEvent } from '../../contracts/tailscale-status';
 import type { AutoNodeSwitchedPayload } from '../../contracts/auto-select';
 import type { TailscaleLoginProgress } from '../../domain/tailscale-login-progress';
@@ -162,15 +162,7 @@ export const proxyApi = {
   },
 
   /** 主进程各 emit 点 payload 形状不一，message 优先 / error 兜底。 */
-  onError(
-    listener: (data: {
-      message?: string;
-      error?: string;
-      errorCode?: ProxyErrorCode;
-      code?: number;
-      signal?: string | null;
-    }) => void
-  ): () => void {
+  onError(listener: (data: Partial<ProxyErrorEvent>) => void): () => void {
     return listen(IPC_CHANNELS.EVENT_PROXY_ERROR, listener);
   },
 

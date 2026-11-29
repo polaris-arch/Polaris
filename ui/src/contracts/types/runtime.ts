@@ -138,6 +138,7 @@ export function isProxyErrorCode(v: unknown): v is ProxyErrorCode {
 /** EVENT_PROXY_ERROR 统一 payload。新增字段全 optional → 旧渲染端零破坏。 */
 export interface ProxyErrorEvent {
   message: string; // 【兼容·诊断】不得直接渲染；新渲染端只按 errorCode 取 i18n 文案
+  suppressHelperRecovery?: boolean; // 后台自愈保留通知，但不唤起助手恢复界面
   errorCode?: ProxyErrorCode; // 【新增】结构化分类，渲染端优先消费
   errorParams?: Record<string, string | number>; // 【新增】i18n 插值参数
   code?: number; // 【兼容】进程退出码语义

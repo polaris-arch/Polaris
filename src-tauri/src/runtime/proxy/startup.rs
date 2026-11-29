@@ -95,7 +95,8 @@ use serde_json::Value;
 
 use crate::logging::SING_BOX_TARGET;
 use crate::runtime::helper::{
-    HelperStartResult, HelperStatusSnapshot, HelperStopOps, HelperStopTarget,
+    HelperInstallMode, HelperStartResult, HelperStatusSnapshot, HelperStopOps, HelperStopTarget,
+    SelectedCoreState,
 };
 use crate::runtime::route_binding::plan_runtime_bindings;
 
@@ -528,16 +529,20 @@ pub(super) struct KernelGateCacheRecord {
 pub(super) fn helper_core_mismatch_message(why: &str) -> String {
     format!(
         "无法确认提权助手将要运行的内核就是本应用配套的内核，已拒绝以 TUN 模式启动：{why}。\
-         请到「设置 › 助手」重新安装或升级提权助手后重试。"
+         请前往「设置 › 助手」检查受保护内核和助手状态。"
     )
 }
 
 fn helper_core_admission_code(detail: &str) -> Option<&'static str> {
-    use polaris_core_supervisor::admitted_payload::AdmissionErrorKind as Kind;
-
     // The Start reply carries the enum's diagnostic form. Normalize its
     // leading marker to the same bounded kind parser used for CoreStatus.
     let marker = detail.strip_prefix("CORE_ADMISSION_")?.split_once(':')?.0;
+    core_admission_marker_code(marker)
+}
+
+fn core_admission_marker_code(marker: &str) -> Option<&'static str> {
+    use polaris_core_supervisor::admitted_payload::AdmissionErrorKind as Kind;
+
     let mut token = String::from("admission");
     for character in marker.chars() {
         if character.is_ascii_uppercase() {
@@ -645,7 +650,7 @@ pub(super) fn persist_kernel_gate_cache(
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum HelperGateDecision {
     /// 用户确认 → 已就地尝试授权安装。**不代表安装成功**：成败由调用方复检 helper 状态裁定
-    /// （安装失败 → 仍落 [`code::HELPER_NOT_INSTALLED`]，不冒充成功继续 spawn）。
+    /// （起核门仍须回读状态，安装失败时不得继续 spawn）。
     Proceed,
     /// 用户取消 → 干净终态 [`code::HELPER_GATE_ABORTED`]，本次不起核。
     #[default]
@@ -744,7 +749,7 @@ tokio::task_local! {
     /// **本次起核的交互性**（移植 上游 `start(config, {interactive:false})`，`ProxyManager.ts:1475`）。
     ///
     /// 未设置 ⟺ 交互式（默认）：[`ProxyRuntime::run_helper_gate`] 该弹框就弹框。
-    /// 设为 `false` ⟺ 非交互：不弹框，直接落 [`code::HELPER_NOT_INSTALLED`] 终态。
+    /// 设为 `false` ⟺ 非交互：不弹框，直接报告缺失的前置条件。
     /// **唯一置位者是崩溃自愈重启腿**（[`ProxyRuntime::run_crash_recovery`]）：崩溃循环里凭空弹系统
     /// 授权框（最多连弹 `MAX_RESTART_COUNT` 次）比断流更糟 —— 用户没做任何操作，却被反复索要密码。
     ///
@@ -914,26 +919,31 @@ impl ProxyRuntime {
             .ok_or_else(|| TEST_CORE_NOT_INJECTED.to_string())
     }
 
-    /// TUN 经 helper 起核的前置校验（R27.3）：当前模式需要提权 helper（TUN@mac/win/linux）**且** helper
-    /// 或选定内核尚未就绪 → `true`（阻断起核，回结构化 [`code::HELPER_NOT_INSTALLED`]）。
-    /// 直起模式不受此门影响。
-    ///
-    /// **为什么必须前置**（根因）：未装 helper 时直起 `spawn_core_via_helper` → `helper.start_core` →
-    /// `UnixConnector::connect` 拿到 `ENOENT`，用户只看到裸 `connect .../helper.sock: No such file
-    /// (os error 2)`——不可操作。前置判定把它换成「helper 未装，去装」的可操作提示。
-    ///
-    /// **本机安全 / 不连 socket**：未安装态 `helper.status()` 经 `compute_status_with_client` 先判
-    /// `is_installed` 短路，绝不触碰 socket（见 `runtime/helper.rs`）。
-    ///
-    /// **唯一生产调用点 = [`run_helper_gate`](Self::run_helper_gate) 的复检腿**（用户确认安装后
-    /// 「到底装上没有」那一问）。门的入口短路已改为直接判
-    /// [`should_start_via_helper`] + 复用同一份 `status()` 快照 —— 因为「已装但可升级」这一格也要
-    /// 读同一份快照，而 `status()` 是一次系统调用，取两次既多付一次开销，又会让两条腿看到不一致的
-    /// 世界。command 层曾另有一份同谓词的前置拦截，**已删** —— 它只守住
-    /// 「点连接按钮」一条腿，托盘切模式 / 启动自动连接 / switchMode 去抖重启全绕过它（§K7「门开在别处
-    /// 却当全域门」）。别再据本注释以为命令层还有一道门：门只有 `start_inner` 汇流点那一道。
-    pub(super) fn tun_helper_missing(&self, mode: ProxyModeType) -> bool {
-        self.helper_execution_for_start(mode) && !self.helper.status().ready
+    fn report_helper_gate_failure(
+        &self,
+        status: &HelperStatusSnapshot,
+        generation: u64,
+    ) -> StartError {
+        let (message, code) = if !status.installed || status.upgradeable {
+            (HELPER_NOT_INSTALLED_MSG, code::HELPER_NOT_INSTALLED)
+        } else if HelperInstallMode::for_install_status(status) == HelperInstallMode::CoreOnly {
+            ("本应用选定的内核尚未安装", code::HELPER_CORE_ABSENT)
+        } else {
+            match status.selected_core.as_ref() {
+                Some(core) if core.state == SelectedCoreState::Invalid => {
+                    ("已安装内核未通过内容核验", code::HELPER_CORE_INVALID)
+                }
+                core => {
+                    let code = core
+                        .and_then(|core| core.admission.as_deref())
+                        .and_then(core_admission_marker_code)
+                        .unwrap_or(code::CORE_ADMISSION_UNAVAILABLE);
+                    ("选定内核当前无法用于本次连接", code)
+                }
+            }
+        };
+        self.set_error_if_current(generation, message, code);
+        StartError::coded(message, code)
     }
 
     /// **TUN 提权引导门**（起核汇流点；移植 上游 `ProxyManager.maybePromptHelperGate`，:1475-1497）。
@@ -946,11 +956,10 @@ impl ProxyRuntime {
     /// | 助手兼容且选定内核已安装 | `Ok(())` 放行（一次 `status()`，零弹框） |
     /// | **已装但可升级，选定内核不缺失** | 温和提示腿（[`maybe_prompt_helper_upgrade`](Self::maybe_prompt_helper_upgrade)），**恒 `Ok(())`** |
     /// | 助手已装，但选定内核缺失 | 授权安装内核，取消或安装未就绪时阻断 |
-    /// | 需要门但被非交互抑制（崩溃自愈） | `Err` + [`code::HELPER_NOT_INSTALLED`] |
-    /// | 需要门但 emitter 未接线（单测 / setup 前） | `Err` + [`code::HELPER_NOT_INSTALLED`] |
+    /// | 需要门但被非交互抑制（崩溃自愈），或 emitter 未接线 | 报告缺失的前置条件 |
     /// | 用户取消 | `Err` + [`code::HELPER_GATE_ABORTED`] |
     /// | 用户确认 → 装上了 | `Ok(())`，**原地继续起核**（不要求用户再点一次连接） |
-    /// | 用户确认 → 没装上 | `Err` + [`code::HELPER_NOT_INSTALLED`] |
+    /// | 用户确认 → 仍不可用 | 根据复检快照报告失败 |
     ///
     /// **确认后必须复检、不得直接放行**（这是本方法最容易被写错的一行）：`prompt_helper_gate` 返回
     /// `Proceed` 只代表「用户点了安装」，不代表装成功（授权框可被系统拒绝、脚本可失败）。不复检就直接
@@ -972,6 +981,7 @@ impl ProxyRuntime {
     pub(super) async fn run_helper_gate(
         self: &Arc<Self>,
         mode: ProxyModeType,
+        generation: u64,
     ) -> Result<(), StartError> {
         // Only direct execution routes bypass the existing helper install/repair gate.
         if !self.helper_execution_for_start(mode) {
@@ -996,24 +1006,14 @@ impl ProxyRuntime {
         // 读 task-local：只有**当前调用链**被 `with_helper_gate_suppressed` 包住才为真；并发的用户手动
         // 起核跑在另一个任务里，读不到本标记 ⇒ 照常弹引导（A2 修的正是这条）。
         if !helper_gate_interactive() {
-            log::info!(
-                "TUN 提权引导：非交互启动（崩溃自愈）→ 不弹引导，直接落 HELPER_NOT_INSTALLED"
-            );
-            self.set_error(HELPER_NOT_INSTALLED_MSG, code::HELPER_NOT_INSTALLED);
-            return Err(StartError::coded(
-                HELPER_NOT_INSTALLED_MSG,
-                code::HELPER_NOT_INSTALLED,
-            ));
+            log::info!("TUN 提权引导：非交互启动（崩溃自愈）→ 不弹引导");
+            return Err(self.report_helper_gate_failure(&status, generation));
         }
 
         // emitter 未接线（单测 / setup 前极早期）→ 同上。**绝不因为「没法问用户」就放行去 spawn**。
         if self.error_emitter.get().is_none() {
-            log::debug!("TUN 提权引导：emitter 未接线 → 直接落 HELPER_NOT_INSTALLED");
-            self.set_error(HELPER_NOT_INSTALLED_MSG, code::HELPER_NOT_INSTALLED);
-            return Err(StartError::coded(
-                HELPER_NOT_INSTALLED_MSG,
-                code::HELPER_NOT_INSTALLED,
-            ));
+            log::debug!("TUN 提权引导：emitter 未接线");
+            return Err(self.report_helper_gate_failure(&status, generation));
         }
 
         let me = Arc::clone(self);
@@ -1024,25 +1024,29 @@ impl ProxyRuntime {
                 // 上面已判非 None；真取不到时按「用户取消」处理（不装、不起核）比按放行安全。
                 .unwrap_or(HelperGateDecision::Abort)
         })
-        .await
-        .map_err(|e| format!("TUN 提权引导任务 join 失败：{e}"))?;
+        .await;
+        if self.gate.generation() != generation {
+            return Ok(());
+        }
+        let decision = decision.map_err(|e| format!("TUN 提权引导任务 join 失败：{e}"))?;
 
         if decision == HelperGateDecision::Abort {
-            self.set_error(HELPER_GATE_ABORTED_MSG, code::HELPER_GATE_ABORTED);
+            self.set_error_if_current(
+                generation,
+                HELPER_GATE_ABORTED_MSG,
+                code::HELPER_GATE_ABORTED,
+            );
             return Err(StartError::coded(
                 HELPER_GATE_ABORTED_MSG,
                 code::HELPER_GATE_ABORTED,
             ));
         }
 
-        // 复检（见方法文档）：装上了才原地继续。
-        if self.tun_helper_missing(mode) {
-            log::warn!("TUN 提权引导：用户已确认但 helper 仍不可用 → 落 HELPER_NOT_INSTALLED");
-            self.set_error(HELPER_NOT_INSTALLED_MSG, code::HELPER_NOT_INSTALLED);
-            return Err(StartError::coded(
-                HELPER_NOT_INSTALLED_MSG,
-                code::HELPER_NOT_INSTALLED,
-            ));
+        // 确认期间助手和内核状态可能改变，用同一份新快照检查就绪并分类失败。
+        let status = self.helper.status();
+        if !status.ready {
+            log::warn!("TUN 提权引导：用户已确认但起核前置条件仍未满足");
+            return Err(self.report_helper_gate_failure(&status, generation));
         }
         log::info!("TUN 提权引导：helper 已就位 → 原地继续起核（无需用户重新点连接）");
         Ok(())
@@ -1055,7 +1059,7 @@ impl ProxyRuntime {
     /// 「可升级」此前只有一条出口：`startup_tasks::spawn_helper_upgradeable_probe` 在 T+7s 广播一次
     /// `event:helperUpgradeable`。而那条事件全仓唯一的消费者是**设置›助手页**的页面级订阅 ——
     /// 用户不站在那一页时没有任何人在听。真正依赖 helper 的那一刻（TUN 起核）则从头到尾**没读过**
-    /// `upgradeable`：`tun_helper_missing` 只问「装没装」。于是真机形态是：TUN 照常用旧 helper 起核，
+    /// `upgradeable`。于是真机形态是：TUN 照常用旧 helper 起核，
     /// 升级这件事只有主动点开设置页才会被发现。**一个状态只以事件形态广播、且唯一消费者是页面级的，
     /// 就等于没有消费者。**
     ///
@@ -1444,7 +1448,13 @@ impl ProxyRuntime {
         // 却当全域门」）。这也是 systemProxy→TUN 切档位会静默停在停止态的直接成因：重启腿的 stop 跑完，
         // start 腿撞上无人值守的 preflight 直接 bail。
         let t_helper_gate = std::time::Instant::now();
-        self.run_helper_gate(user_config.proxy_mode_type).await?;
+        let helper_gate = self
+            .run_helper_gate(user_config.proxy_mode_type, my_gen)
+            .await;
+        if self.gate.generation() != my_gen {
+            return Ok(self.status());
+        }
+        helper_gate?;
         if self.helper_execution_for_start(user_config.proxy_mode_type) {
             let helper = Arc::clone(&self.helper);
             let capability = tokio::task::spawn_blocking(move || {

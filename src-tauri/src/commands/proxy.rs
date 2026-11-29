@@ -14,7 +14,7 @@
 //! 启动/停止广播 event:proxyStarted / event:proxyStopped（Polaris 双轨：ProxyManager + trayStateCallback）。
 
 use serde_json::{json, Value};
-use tauri::{AppHandle, Emitter, State};
+use tauri::{AppHandle, Emitter, Manager, State};
 
 use polaris_config_engine::user_config::ProxyModeType;
 use polaris_core_supervisor::config_gate::ConfigCheckVerdict;
@@ -23,7 +23,7 @@ use polaris_core_supervisor::{run_check_raw, RawCheck};
 use crate::events::channel::EVENT_PROXY_STOPPED;
 use crate::response::{ok_void, ApiResponse};
 use crate::runtime::management_api::{close_live_connections, GrpcManagementApi};
-use crate::runtime::proxy::{PendingChangesSummary, ProxyStatus, StartError};
+use crate::runtime::proxy::{code, PendingChangesSummary, ProxyStatus, StartError};
 use crate::runtime::AppRuntime;
 
 const UNSAVED_CONFIG_CHANGES: &str = "UNSAVED_CONFIG_CHANGES";
@@ -71,7 +71,17 @@ pub async fn proxy_start(
     app: AppHandle,
     state: State<'_, AppRuntime>,
 ) -> Result<ApiResponse<()>, ()> {
-    proxy_start_with_admission(app, state, None).await
+    let had_main = app.get_webview_window("main").is_some();
+    let response = proxy_start_with_admission(app.clone(), state, None).await?;
+    // An explicit tray start can outlive its renderer when the native
+    // authorization dialog takes focus, and the native tray has no renderer.
+    if !had_main
+        && response.code.as_deref() == Some(code::HELPER_CORE_ABSENT)
+        && app.get_webview_window("main").is_none()
+    {
+        crate::tray::tray_show_main(app, Some("helper-recovery".into()));
+    }
+    Ok(response)
 }
 
 pub(crate) async fn proxy_start_automatic(

@@ -507,18 +507,23 @@ describe('handleHelperUpgradeable（提权助手可升级 → 可操作 toast）
     ({ useNavStore } = await import('./store/nav-store'));
   });
 
-  it('正面：已装 + 可升级 → 弹一条带动作的 warning toast（文案全部走 i18n 键）', () => {
-    expect(handleHelperUpgradeable({ installed: true, upgradeable: true }, t)).toBe(true);
+  it.each([
+    [{ installed: true, upgradeable: true }, 'helper.statusUpgradeable', 'helper.upgradeDescCard', 'helper.upgradeToastAction'],
+    [{ installed: true, upgradeable: false, selectedCore: { state: 'absent' } }, 'helper.coreState.absent', 'helper.coreInstallDesc', 'helper.installSelectedCoreAction'],
+  ])('shows the matching Helper or Core action for %j', (status, title, body, action) => {
+    expect(handleHelperUpgradeable(status, t)).toBe(true);
     expect(toastWarningMock).toHaveBeenCalledTimes(1);
     const [msg, opts] = toastWarningMock.mock.calls[0];
-    expect(msg).toBe('helper.statusUpgradeable');
-    expect(opts.description).toBe('helper.upgradeDescCard');
+    expect(msg).toBe(title);
+    expect(opts.description).toBe(body);
     // 升级成功后由设置页用同 key 的短 toast 顶掉（见 SettingsHelper.migration.test）。
     expect(opts.key).toBe(HELPER_UPGRADE_TOAST_KEY);
     // 「可操作」不是形容词：没有 actions 的 toast 是 pointer-events:none 的一次性通知，
     // 用户看到「该升级了」却无处可点 —— 那与不提示的差别只有一句空话。
     expect(opts.actions).toHaveLength(1);
-    expect(opts.actions[0].label).toBe('helper.upgradeToastAction');
+    expect(opts.actions[0].label).toBe(action);
+    opts.actions[0].onClick();
+    expect(useNavStore.getState().settingsScreen).toBe('helper');
   });
 
   it.each(['UnsupportedExactObject', 'UnsupportedCapability', 'LoaderPolicy', 'Busy', 'Unknown'])('%s does not hide a required Helper upgrade or invent one for a compatible Helper', (admission) => {

@@ -579,7 +579,7 @@ pub const HELPER_NOT_INSTALLED_MSG: &str =
 
 /// [`code::HELPER_GATE_ABORTED`] 的用户可见兜底文案（zh）。渲染端另有 i18n key
 /// (`errors.helperGateAborted`) 覆写多语，此常量为无 emitter / 极早期失败时的兜底。
-pub const HELPER_GATE_ABORTED_MSG: &str = "已取消安装提权助手，本次未启动 TUN 模式代理。";
+pub const HELPER_GATE_ABORTED_MSG: &str = "已取消，本次 TUN 连接未启动。";
 
 /// [`code::TUN_ROUTE_NOT_CAPTURED`] 的用户可见兜底文案（zh）。渲染端另有 i18n key
 /// (`errors.tunRouteNotCaptured`) 覆写多语，此常量为无 emitter / 极早期失败时的兜底。
@@ -914,10 +914,14 @@ impl ProxyErrorEmitter for AppHandleProxyErrorEmitter {
     fn emit_proxy_error(&self, message: &str, error_code: &str) {
         // payload 逐字段对齐前端 `ProxyErrorEvent`：message 必给（兼容旧渲染端），errorCode 结构化分类。
         // errorParams/code/signal/error 不发 —— 本层没有可诚实填充它们的依据，宁缺勿造。
+        let mut payload = serde_json::json!({ "message": message, "errorCode": error_code });
+        if error_code == code::HELPER_CORE_ABSENT && !startup::helper_gate_interactive() {
+            payload["suppressHelperRecovery"] = true.into();
+        }
         crate::events::broadcast(
             &self.app,
             crate::events::channel::EVENT_PROXY_ERROR,
-            serde_json::json!({ "message": message, "errorCode": error_code }),
+            payload,
         );
     }
 

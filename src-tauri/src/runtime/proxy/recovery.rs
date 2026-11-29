@@ -765,9 +765,10 @@ pub(super) fn drive_crash_decision(
 /// （起核超时 / 启动期退出 / 端口资源竞态）两条腿都不命中 ⇒ 照常重试。
 pub(super) fn is_unrecoverable_restart_error(err: &StartError) -> bool {
     // 码腿：控制流位置诚实断言出的确定性终态。
-    let coded_terminal = err
-        .code
-        .is_some_and(|c| c == code::HELPER_GATE_ABORTED || c == code::HELPER_NOT_INSTALLED);
+    let coded_terminal = matches!(
+        err.code,
+        Some(code::HELPER_GATE_ABORTED | code::HELPER_NOT_INSTALLED | code::HELPER_CORE_ABSENT)
+    );
     coded_terminal || is_unrecoverable_restart_message(&err.message)
 }
 

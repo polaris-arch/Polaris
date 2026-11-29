@@ -836,30 +836,25 @@ async fn main_system_guard_does_not_block_pruned_or_userspace_endpoints() {
     }
 }
 
-/// helper 起核前置校验（R27.3 preflight）：TUN 需 helper 且未装 → 拦截；非 TUN → 放行。
-///
-/// 本机/CI 从不安装 `polaris-helper`（系统路径），故 `status().installed` 恒 false（与既有
-/// `status_supported_reflects_platform` 同赖此不变式）→ TUN 恒判 missing。变异锚点：删
-/// `!installed` 条件 → TUN 断言仍过但**已装态误拦**逃逸面靠真机门；删 `should_start_via_helper`
-/// 门 → systemProxy/manual 断言炸（被误拦）。**不连 socket**：未装态 status() 短路，本机安全。
-#[test]
-fn tun_helper_missing_gates_on_mode_and_install() {
+#[tokio::test]
+async fn helper_gate_blocks_tun_with_no_helper_and_allows_direct_modes() {
     use ProxyModeType::{Manual, SystemProxy, Tun};
     let (rt, _dir) = test_runtime();
-    // 本机 helper 未装 → TUN 需 helper 且未装 → 拦截（换裸 socket ENOENT 为可操作码）。
-    assert!(
-        rt.tun_helper_missing(Tun),
-        "TUN + helper 未装 → 应前置拦截（HELPER_NOT_INSTALLED）"
+    assert_eq!(
+        rt.run_helper_gate(Tun, rt.gate.generation())
+            .await
+            .unwrap_err()
+            .code,
+        Some(code::HELPER_NOT_INSTALLED)
     );
-    // systemProxy/manual 不经 helper（直起）→ 恒放行，即便 helper 未装也绝不误拦正常直起路径。
-    assert!(
-        !rt.tun_helper_missing(SystemProxy),
-        "systemProxy 不需 helper → 放行（不误拦直起）"
-    );
-    assert!(
-        !rt.tun_helper_missing(Manual),
-        "manual 不需 helper → 放行（不误拦直起）"
-    );
+    assert!(rt
+        .run_helper_gate(SystemProxy, rt.gate.generation())
+        .await
+        .is_ok());
+    assert!(rt
+        .run_helper_gate(Manual, rt.gate.generation())
+        .await
+        .is_ok());
 }
 
 /// **门是全入口唯一汇流点**——本批最重要的一条。
@@ -943,50 +938,115 @@ async fn helper_gate_proceed_without_successful_install_still_blocks() {
 #[tokio::test]
 async fn missing_core_requires_install_and_readback_even_with_an_installed_helper() {
     use crate::runtime::helper::{SelectedCoreSnapshot, SelectedCoreState};
-    for upgradeable in [false, true] {
-        for decision in [HelperGateDecision::Abort, HelperGateDecision::Proceed] {
-            let dir = fresh_test_dir();
-            let mut status = installed_helper_status(upgradeable);
-            status.ready = false;
-            status.selected_core = Some(SelectedCoreSnapshot {
-                id: "a".repeat(64),
-                version: "1.15.0".into(),
-                provider_fingerprint: "b".repeat(64),
-                state: SelectedCoreState::Absent,
-                admission: None,
-            });
-            let rt = test_runtime_in_on(
+    use HelperGateDecision::{Abort, Proceed};
+
+    let snapshot = |state, ready, upgradeable| HelperStatusSnapshot {
+        ready,
+        selected_core: Some(SelectedCoreSnapshot {
+            id: "a".repeat(64),
+            version: "1.15.0".into(),
+            provider_fingerprint: "b".repeat(64),
+            state,
+            admission: None,
+        }),
+        ..installed_helper_status(upgradeable)
+    };
+    let absent = snapshot(SelectedCoreState::Absent, false, false);
+    let old = snapshot(SelectedCoreState::Absent, false, true);
+    let invalid = snapshot(SelectedCoreState::Invalid, false, false);
+    let unavailable = snapshot(SelectedCoreState::Unavailable, false, false);
+    let mut busy = unavailable.clone();
+    busy.selected_core.as_mut().unwrap().admission = Some("Busy".into());
+    let present = snapshot(SelectedCoreState::Present, true, false);
+    for (initial, readback, decision, expected_code) in [
+        (&absent, &absent, Abort, Some(code::HELPER_GATE_ABORTED)),
+        (&absent, &absent, Proceed, Some(code::HELPER_CORE_ABSENT)),
+        (&absent, &old, Proceed, Some(code::HELPER_NOT_INSTALLED)),
+        (&absent, &invalid, Proceed, Some(code::HELPER_CORE_INVALID)),
+        (
+            &absent,
+            &unavailable,
+            Proceed,
+            Some(code::CORE_ADMISSION_UNAVAILABLE),
+        ),
+        (&absent, &busy, Proceed, Some(code::CORE_ADMISSION_BUSY)),
+        (&absent, &present, Proceed, None),
+    ] {
+        let dir = fresh_test_dir();
+        let rt = test_runtime_in_on(
+            dir.clone(),
+            HelperRuntime::with_status_readbacks_for_tests(
                 dir.clone(),
-                HelperRuntime::with_forced_status_for_tests(dir.clone(), status),
-            );
-            let calls = Arc::new(std::sync::atomic::AtomicUsize::new(0));
-            let upgrades = Arc::new(std::sync::atomic::AtomicUsize::new(0));
-            rt.set_error_emitter(Box::new(RecordingErrorEmitter {
-                helper_gate_calls: Arc::clone(&calls),
-                helper_gate_decision: decision,
-                helper_upgrade_prompts: Arc::clone(&upgrades),
-                ..Default::default()
-            }));
-            let error = rt.run_helper_gate(ProxyModeType::Tun).await.unwrap_err();
-            assert_eq!(calls.load(Ordering::SeqCst), 1);
-            assert_eq!(upgrades.load(Ordering::SeqCst), 0);
-            assert_eq!(
-                error.code,
-                Some(if decision == HelperGateDecision::Abort {
-                    code::HELPER_GATE_ABORTED
-                } else {
-                    code::HELPER_NOT_INSTALLED
-                })
-            );
-            assert!(!rt.status().running);
-        }
+                initial.clone(),
+                readback.clone(),
+            ),
+        );
+        let calls = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let upgrades = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        rt.set_error_emitter(Box::new(RecordingErrorEmitter {
+            helper_gate_calls: Arc::clone(&calls),
+            helper_gate_decision: decision,
+            helper_upgrade_prompts: Arc::clone(&upgrades),
+            ..Default::default()
+        }));
+        let result = rt
+            .run_helper_gate(ProxyModeType::Tun, rt.gate.generation())
+            .await;
+        assert_eq!(
+            result.map_err(|error| error.code),
+            expected_code.map_or(Ok(()), |code| Err(Some(code)))
+        );
+        assert_eq!(rt.status().error_code.as_deref(), expected_code);
+        assert_eq!(calls.load(Ordering::SeqCst), 1);
+        assert_eq!(upgrades.load(Ordering::SeqCst), 0);
+        assert!(!rt.status().running);
     }
+
+    let dir = fresh_test_dir();
+    let rt = test_runtime_in_on(
+        dir.clone(),
+        HelperRuntime::with_forced_status_for_tests(dir.clone(), absent.clone()),
+    );
+    let result = rt
+        .run_helper_gate(ProxyModeType::Tun, rt.gate.generation())
+        .await;
+    assert_eq!(result.unwrap_err().code, Some(code::HELPER_CORE_ABSENT));
+
+    let calls = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    rt.set_error_emitter(Box::new(RecordingErrorEmitter {
+        helper_gate_calls: Arc::clone(&calls),
+        ..Default::default()
+    }));
+    let result =
+        with_helper_gate_suppressed(rt.run_helper_gate(ProxyModeType::Tun, rt.gate.generation()))
+            .await;
+    assert_eq!(result.unwrap_err().code, Some(code::HELPER_CORE_ABSENT));
+    assert_eq!(calls.load(Ordering::SeqCst), 0);
+
+    let dir = fresh_test_dir();
+    let rt = test_runtime_in_on(
+        dir.clone(),
+        HelperRuntime::with_forced_status_for_tests(dir.clone(), absent),
+    );
+    let events = ErrorEvents::default();
+    let weak_runtime = Arc::downgrade(&rt);
+    rt.set_error_emitter(Box::new(RecordingErrorEmitter {
+        events: Arc::clone(&events),
+        helper_gate_decision: Proceed,
+        helper_gate_hook: Some(Arc::new(move || {
+            weak_runtime.upgrade().unwrap().bump_generation();
+        })),
+        ..Default::default()
+    }));
+    let status = rt.start(tun_config()).await.expect("过期的启动须正常让位");
+    assert!(!status.running);
+    assert_eq!(rt.status().error_code, None);
+    assert!(events.lock().unwrap().is_empty());
 }
 
 /// **非 TUN 不弹门**：systemProxy 起核绝不因 helper 未装而弹框（弹了就是每次连接都骚扰）。
 /// 变异有牙：删 `run_helper_gate` 首行的 `should_start_via_helper` 短路 → calls 变 1，红
-/// （该短路此前写作 `!self.tun_helper_missing(mode)`，「已装但可升级」腿引入后改成直接判平台/模式 +
-/// 复用同一份 `status()` 快照，语义等价，见 `run_helper_gate` 文档表）。
+/// 该短路先判平台/模式，非 TUN 无需读取 Helper 状态。
 #[tokio::test]
 async fn helper_gate_never_prompts_for_non_tun_mode() {
     let (rt, _dir, calls) = test_runtime_gated(HelperGateDecision::Abort);
@@ -1209,7 +1269,7 @@ async fn helper_gate_without_emitter_falls_back_to_typed_terminal() {
 //
 // **修的是什么**：`EVENT_HELPER_UPGRADEABLE` 在 T+7s 只发一次，全仓唯一消费者是设置›助手页的
 // 页面级订阅；而真正依赖 helper 的那一刻（TUN 起核）从头到尾没读过 `upgradeable` ——
-// `tun_helper_missing` 只问「装没装」。于是真机形态是：TUN 照常用旧 helper 起核，零提示。
+// 旧判断只问「装没装」。于是真机形态是：TUN 照常用旧 helper 起核，零提示。
 //
 // **本机安全**：以下用例一律**只调 `run_helper_gate` 本身**，不走完整 `start`：mock 只计数、
 // 绝不 `install()`（生产的「升级」支才会弹系统授权），helper 状态由 `with_forced_status_for_tests`
@@ -1284,7 +1344,7 @@ fn claim_once_yields_exactly_one_claimant() {
 async fn upgradeable_helper_prompts_once_and_never_blocks_the_start_gate() {
     let (rt, _dir, prompts) = test_runtime_installed_helper(true, false);
 
-    rt.run_helper_gate(ProxyModeType::Tun)
+    rt.run_helper_gate(ProxyModeType::Tun, rt.gate.generation())
         .await
         .expect("升级提示腿**永不阻断**起核：第一次必须放行");
     assert_eq!(
@@ -1294,7 +1354,7 @@ async fn upgradeable_helper_prompts_once_and_never_blocks_the_start_gate() {
     );
 
     // 反向对照：第二次（= 托盘切模式 / 去抖重启 / 崩溃自愈重启再跑一遍门）。
-    rt.run_helper_gate(ProxyModeType::Tun)
+    rt.run_helper_gate(ProxyModeType::Tun, rt.gate.generation())
         .await
         .expect("第二次同样放行");
     assert_eq!(
@@ -1311,7 +1371,7 @@ async fn upgradeable_helper_prompts_once_and_never_blocks_the_start_gate() {
 #[tokio::test]
 async fn choosing_upgrade_also_lets_the_start_continue() {
     let (rt, _dir, prompts) = test_runtime_installed_helper(true, true);
-    rt.run_helper_gate(ProxyModeType::Tun)
+    rt.run_helper_gate(ProxyModeType::Tun, rt.gate.generation())
         .await
         .expect("选了「升级并继续」照样放行");
     assert_eq!(prompts.load(Ordering::SeqCst), 1);
@@ -1322,7 +1382,9 @@ async fn choosing_upgrade_also_lets_the_start_continue() {
 #[tokio::test]
 async fn up_to_date_helper_never_prompts() {
     let (rt, _dir, prompts) = test_runtime_installed_helper(false, false);
-    rt.run_helper_gate(ProxyModeType::Tun).await.expect("放行");
+    rt.run_helper_gate(ProxyModeType::Tun, rt.gate.generation())
+        .await
+        .expect("放行");
     assert_eq!(
         prompts.load(Ordering::SeqCst),
         0,
@@ -1336,7 +1398,9 @@ async fn up_to_date_helper_never_prompts() {
 async fn upgrade_prompt_never_fires_for_non_tun_mode() {
     let (rt, _dir, prompts) = test_runtime_installed_helper(true, false);
     for mode in [ProxyModeType::SystemProxy, ProxyModeType::Manual] {
-        rt.run_helper_gate(mode).await.expect("非 TUN 直接放行");
+        rt.run_helper_gate(mode, rt.gate.generation())
+            .await
+            .expect("非 TUN 直接放行");
     }
     assert_eq!(prompts.load(Ordering::SeqCst), 0);
 }
@@ -1353,7 +1417,7 @@ async fn upgrade_prompt_suppressed_in_non_interactive_restart_without_burning_th
     let (rt, _dir, prompts) = test_runtime_installed_helper(true, false);
     let rt2 = Arc::clone(&rt);
     with_helper_gate_suppressed(async move {
-        rt2.run_helper_gate(ProxyModeType::Tun)
+        rt2.run_helper_gate(ProxyModeType::Tun, rt2.gate.generation())
             .await
             .expect("非交互同样放行（本腿永不阻断）");
     })
@@ -1364,7 +1428,7 @@ async fn upgrade_prompt_suppressed_in_non_interactive_restart_without_burning_th
         "崩溃自愈重启腿不许弹（用户没做任何操作）"
     );
 
-    rt.run_helper_gate(ProxyModeType::Tun)
+    rt.run_helper_gate(ProxyModeType::Tun, rt.gate.generation())
         .await
         .expect("交互腿放行");
     assert_eq!(
@@ -1394,7 +1458,7 @@ async fn upgrade_prompt_is_silent_without_emitter() {
         ));
     let rt = Arc::new(ProxyRuntime::new(config, helper, mesh, clearer));
     // 刻意不接 emitter。
-    rt.run_helper_gate(ProxyModeType::Tun)
+    rt.run_helper_gate(ProxyModeType::Tun, rt.gate.generation())
         .await
         .expect("没 emitter 也必须放行（本腿永不阻断）");
     assert!(
@@ -1407,7 +1471,9 @@ async fn upgrade_prompt_is_silent_without_emitter() {
         helper_upgrade_prompts: Arc::clone(&prompts),
         ..Default::default()
     }));
-    rt.run_helper_gate(ProxyModeType::Tun).await.expect("放行");
+    rt.run_helper_gate(ProxyModeType::Tun, rt.gate.generation())
+        .await
+        .expect("放行");
     assert_eq!(
         prompts.load(Ordering::SeqCst),
         1,
@@ -1445,10 +1511,16 @@ fn helper_upgrade_leg_is_wired_into_the_start_gate() {
         gate.contains("self.maybe_prompt_helper_upgrade(mode, &status).await"),
         "已装腿必须调升级提示腿（没有它 = 起核路径上从不读 upgradeable，即真机那条缺陷）：\n{gate}"
     );
+    let (before_confirmation, after_confirmation) = gate
+        .split_once("if decision == HelperGateDecision::Abort")
+        .expect("确认和取消须在复检前分流");
     assert_eq!(
-        gate.matches("self.helper.status()").count(),
-        1,
-        "`status()` 是一次系统调用（已装时还会 ping socket），两条腿必须共用同一份快照：\n{gate}"
+        before_confirmation.matches("self.helper.status()").count(),
+        1
+    );
+    assert_eq!(
+        after_confirmation.matches("self.helper.status()").count(),
+        1
     );
     // ── 提示腿本体：四道闸 + 阻塞隔离 + 结构上不阻断 ──
     let leg = method_body(&src, "    async fn maybe_prompt_helper_upgrade(");

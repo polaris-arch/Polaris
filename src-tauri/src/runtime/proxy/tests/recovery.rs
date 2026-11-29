@@ -647,6 +647,12 @@ fn helper_gate_terminal_codes_are_unrecoverable_though_messages_match_no_keyword
         )),
         "helper 未装（非交互自愈弹不了引导，每轮必然同样失败）→ 立即终态"
     );
+    let missing_core = "本应用选定的内核尚未安装";
+    assert!(!is_unrecoverable_restart_message(missing_core));
+    assert!(is_unrecoverable_restart_error(&StartError::coded(
+        missing_core,
+        code::HELPER_CORE_ABSENT
+    )));
 }
 
 /// **反向失效面**：码腿不得「改过头」把瞬态失败也判成终态 —— 那会让慢起/接管期退出的核**一次都
@@ -1078,6 +1084,7 @@ async fn real_core_crash_loop_gives_up_without_infinite_restart() {
 fn auto_restart_giveup_does_not_stack_code_when_specific_terminal_already_emitted() {
     for (msg, specific) in [
         (HELPER_NOT_INSTALLED_MSG, code::HELPER_NOT_INSTALLED),
+        ("本应用选定的内核尚未安装", code::HELPER_CORE_ABSENT),
         (HELPER_GATE_ABORTED_MSG, code::HELPER_GATE_ABORTED),
         ("sing-box 启动期退出", code::STARTUP_FAILED),
     ] {

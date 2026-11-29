@@ -26,6 +26,7 @@ import { needsHelperRecovery, revealHelperRecovery } from '@/domain/helper-recov
  */
 
 import { toast } from '../lib/error-handler';
+import type { ProxyErrorEvent } from '../contracts/types/runtime';
 import { notifyDesktop } from '../lib/desktop-notify';
 import { isProxyStartClaimed } from '../lib/proxy-start-claim';
 import { proxyErrorText } from './proxy-error-text';
@@ -75,13 +76,13 @@ import { proxyErrorText } from './proxy-error-text';
  *   `errors.coreNotExecutable`（下一步是重新安装应用，与服务器配置无关）。
  * - **提权助手内核不配套腿**（HELPER_CORE_MISMATCH）：确认不了提权助手里的内核就是本应用配套的
  *   那一份 → 拒绝以 TUN 起核；或起核后自证发现助手实跑的版本不同 → 已停核。两种都是核**不在跑**
- *   （终态），处置同上一条；文案走 `errors.helperCoreMismatch`（下一步是到「设置 › Helper」重装或
- *   升级助手）。起核后停核那一种没有任何 await 腿在等，只有这里会报。
+ *   （终态），处置同上一条；文案走 `errors.helperCoreMismatch`，引导检查受保护内核和助手状态。
+ *   起核后停核那一种没有任何 await 腿在等，只有这里会报。
  * - 其余码（如 STARTUP_FAILED）：忽略。它必然伴随某次 proxy.start 的 reject，发起方（Home 连接按钮）
  *   自己会 toast，此处重报 = 同一次失败弹两遍。
  */
 export function handleProxyErrorEvent(
-  data: { errorCode?: string; message?: string },
+  data: Partial<Pick<ProxyErrorEvent, 'message' | 'suppressHelperRecovery'>> & { errorCode?: string },
   deps: { t: (key: string, fallback?: string) => string; refreshProxyStatus: () => Promise<void> }
 ): void {
   const { t, refreshProxyStatus } = deps;
@@ -278,7 +279,7 @@ export function handleProxyErrorEvent(
     void refreshProxyStatus();
     if (isProxyStartClaimed()) return;
     toast.error(proxyErrorText(data, t));
-    if (needsHelperRecovery(data.errorCode)) void revealHelperRecovery();
+    if (!data.suppressHelperRecovery && needsHelperRecovery(data.errorCode)) void revealHelperRecovery();
     void notifyDesktop(
       t(`notify.${contentErrorKey}.title`),
       t(`notify.${contentErrorKey}.body`)

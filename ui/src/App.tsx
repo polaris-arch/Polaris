@@ -135,7 +135,7 @@ export function handleHelperUpgradeable(
     description: t(coreMissing ? 'helper.coreInstallDesc' : 'helper.upgradeDescCard'),
     actions: [
       {
-        label: t(coreMissing ? 'errors.helperNotInstalledAction' : 'helper.upgradeToastAction'),
+        label: t(coreMissing ? 'helper.installSelectedCoreAction' : 'helper.upgradeToastAction'),
         onClick: () => useNavStore.getState().enterSettings('helper'),
       },
     ],

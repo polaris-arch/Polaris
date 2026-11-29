@@ -841,9 +841,9 @@ pub struct HelperRuntime {
     /// `start_core` 的测试也必须被结构性禁止连接真实 socket。
     #[cfg(test)]
     never_connect: bool,
-    /// **测试专用**：把 [`Self::status`] 钉成给定快照，见 `Self::with_forced_status_for_tests`。
+    /// Test-only first and subsequent [`Self::status`] snapshots.
     #[cfg(test)]
-    status_override: Option<HelperStatusSnapshot>,
+    status_override: Mutex<[Option<HelperStatusSnapshot>; 2]>,
     /// Explicit in-memory daemon transport; never resolves a host socket.
     #[cfg(test)]
     test_connector: Option<Arc<dyn Connector + Sync>>,
@@ -861,7 +861,7 @@ impl HelperRuntime {
             #[cfg(test)]
             never_connect: false,
             #[cfg(test)]
-            status_override: None,
+            status_override: Mutex::default(),
             #[cfg(test)]
             test_connector: None,
         }
@@ -958,7 +958,7 @@ impl HelperRuntime {
             start_identity: Mutex::new(None),
             core_mutation_fences: Mutex::new(CoreMutationFences::default()),
             never_connect: true,
-            status_override: None,
+            status_override: Mutex::default(),
             test_connector: None,
         }
     }
@@ -978,7 +978,19 @@ impl HelperRuntime {
     #[cfg(test)]
     pub(crate) fn with_forced_status_for_tests(dir: PathBuf, status: HelperStatusSnapshot) -> Self {
         Self {
-            status_override: Some(status),
+            status_override: Mutex::new([None, Some(status)]),
+            ..Self::never_installed_for_tests(dir)
+        }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn with_status_readbacks_for_tests(
+        dir: PathBuf,
+        initial: HelperStatusSnapshot,
+        readback: HelperStatusSnapshot,
+    ) -> Self {
+        Self {
+            status_override: Mutex::new([Some(initial), Some(readback)]),
             ..Self::never_installed_for_tests(dir)
         }
     }
@@ -1100,8 +1112,11 @@ impl HelperRuntime {
         // 测试注入的钉死快照（`with_forced_status_for_tests`）。**必须在最前**：本方法余下的每一步
         // 都会去读系统面，而注入的全部意义就是不读它。
         #[cfg(test)]
-        if let Some(forced) = &self.status_override {
-            return forced.clone();
+        {
+            let [initial, readback] = &mut *self.status_override.lock().unwrap();
+            if let Some(status) = initial.take().or_else(|| readback.clone()) {
+                return status;
+            }
         }
         let supported = self.supported();
         if !supported {

@@ -312,7 +312,7 @@
     },
     "helperCoreMismatch": {
       "title": "Polaris 无法启动",
-      "body": "无法核验选定内核的回执，请前往「设置 › 助手」修复或升级助手。"
+      "body": "无法核验选定内核的回执，请前往「设置 › 助手」检查受保护内核和助手状态。"
     },
     "coreBundleMismatch": {
       "title": "Polaris 无法启动",
@@ -1888,11 +1888,11 @@
     "helperNotInstalledTitle": "提权助手未安装或需要升级",
     "helperNotInstalledDesc": "当前模式使用助手的受保护内核，请通过助手设置中的可信安装流程处理。",
     "helperNotInstalledAction": "去安装",
-    "helperGateAborted": "已取消安装提权助手，本次未启动 TUN 模式代理",
+    "helperGateAborted": "已取消，本次 TUN 连接未启动。",
     "tunRouteNotCaptured": "检测到其他 VPN 占用默认路由，请先断开后重试",
     "rootOrphanBlocked": "检测到残留的核心进程占用缓存文件，起核已被阻断",
     "coreNotExecutable": "安装包内的内核文件没有可执行权限，无法启动。请重新安装应用。",
-    "helperCoreMismatch": "无法核验选定内核的回执，请前往「设置 › 助手」修复或升级助手。",
+    "helperCoreMismatch": "无法核验选定内核的回执，请前往「设置 › 助手」检查受保护内核和助手状态。",
     "tunAdapterMissing": "TUN 虚拟网卡未能创建，请检查 wintun 驱动是否被安全软件拦截，或重启后重试",
     "autoSwitchNeedsRestart": "已尝试自动换节点，但本次未能换成：有候选节点需要重启内核才能切换过去。请手动选择其他节点。",
     "tunAddressUnavailable": "TUN 虚拟网卡地址无法分配，可能被残留网卡或其他 VPN 占用。请断开其他 VPN，或重启系统后重试",
