@@ -96,6 +96,8 @@ const readsVar = (value: string, name: string) =>
 const ios = (selector: string, attributes = '') => selectorKey(`:root[data-mobile-os="ios"]${attributes} ${selector}`);
 const androidRail = (selector: string) => selectorKey(`:root:where([data-mobile-os="android"][data-mobile-navigation-rail="left"]) ${selector}`);
 const iosBar = selectorKey(':root[data-mobile-os="ios"]:is([data-mobile-navigation-rail="left"], [data-mobile-navigation-rail="right"]) .m-nav');
+const iosBottomNavShell = ios('.m-shell[data-navigation="visible"]', '[data-ios-bottom-nav-edge]');
+const iosBottomNav = ios('.m-shell[data-navigation="visible"] .m-nav', '[data-ios-bottom-nav-edge]');
 
 // ════════════════════════════════════════════════════════════════════════════
 // ② 登记表：(贴边容器, 边, 盒属性族, 必须消费的变量)
@@ -176,6 +178,7 @@ const REGISTRY: ReadonlyArray<readonly [string, Edge, Family, string]> = [
   [ios('.m-pending-slot'), 'right', 'padding', '--safe-r'],
   [ios('.m-nav'), 'left', 'padding', '--safe-l'],
   [ios('.m-nav'), 'right', 'padding', '--safe-r'],
+  [iosBottomNav, 'bottom', 'padding', '--safe-b'],
   [iosBar, 'right', 'padding', '--safe-r'],
   [ios('.m-nav', '[data-mobile-navigation-rail="left"]'), 'left', 'padding', '--safe-l'],
 ];
@@ -197,6 +200,7 @@ const guidedRail = ios('.m-nav', '[data-ios-native-bar][data-mobile-navigation-r
 for (const edge of ['left', 'right']) {
   transfer(guidedRail, `padding-${edge}`, '0', guidedRail, `margin-${edge}`, `--ios-nav-${edge}`);
 }
+transfer(iosBottomNavShell, 'padding-bottom', '0', iosBottomNav, 'padding-bottom', '--safe-b');
 transfer(ios('.mn-sheet'), 'padding-bottom', 'var(--card-padding)', ios('.m-shell'), 'padding-bottom', '--safe-b');
 transfer(ios('.m-form-layer'), 'padding-top', 'var(--ios-form-safe-top)', ios('.m-form-layer'), '--ios-form-safe-top', '--safe-t');
 for (const [edge, variable] of [['left', '--safe-l'], ['right', '--safe-r']] as const) {

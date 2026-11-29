@@ -998,6 +998,22 @@ button.m-pending-text {
   gap: 0;
   padding: 0 var(--safe-r) 0 var(--safe-l);
 }
+
+/* Keep the gesture inset inside the bar's paint, below every button.
+   Spend the spare part of the 64px row before taking room from the screen. */
+:root[data-mobile-os='ios'][data-ios-bottom-nav-edge] .m-shell[data-navigation='visible'] {
+  padding-bottom: 0;
+}
+:root[data-mobile-os='ios'][data-ios-bottom-nav-edge] .m-shell[data-navigation='visible'] .m-nav {
+  padding-bottom: var(--safe-b);
+}
+
+/* Android still reserves its system bar in .m-dock. */
+:root[data-mobile-os='android']:not([data-mobile-navigation-rail], [data-fold-posture]) .m-shell[data-navigation='visible'] .m-nav,
+:root[data-mobile-os='ios'][data-ios-bottom-nav-edge] .m-shell[data-navigation='visible'] .m-nav {
+  min-height: max(var(--tap-min), calc(var(--nav-h) - var(--m-overlay-safe-b)));
+}
+
 /* Base iOS bottom bar. The resolved physical-side rules above take precedence. */
 :root[data-mobile-os='ios'] .m-nav-item {
   flex: 1 1 0;

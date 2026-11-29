@@ -319,7 +319,7 @@ function installNativeLayout(ios: boolean, onApplied: () => void = () => {}): ()
     if (snapshot && snapshot.sequence < nativeSequence) return;
     const value = !ios || root.dataset.iosLayoutSource === 'uikit-viewport' ? readIosViewport(snapshot?.value) : null;
     applyNativeFoldLayout(value);
-    if (ios) refreshNativeViewportCss();
+    const nativeViewport = ios ? refreshNativeViewportCss() : null;
     const rail = navigationRailSide(root, ios, value);
     if (rail && root.dataset.mobileNavigationRail !== rail) root.dataset.mobileNavigationRail = rail;
     else if (!rail) delete root.dataset.mobileNavigationRail;
@@ -331,7 +331,12 @@ function installNativeLayout(ios: boolean, onApplied: () => void = () => {}): ()
       width: visual?.width ?? window.innerWidth,
       height: Math.max(0, Math.min(visual?.height ?? window.innerHeight, Number.isFinite(nativeBottom) ? nativeBottom / scale : Infinity)), scale };
     const regions = value ? iosRegionsInCss(value, root.clientWidth, viewport) : [];
-    if (ios) setNativeBarCss(root, placeNativeBar(root, value, rail, viewport, regions));
+    if (ios) {
+      setNativeBarCss(root, placeNativeBar(root, value, rail, viewport, regions));
+      // The bottom bar may own the inset only at the unobscured window edge.
+      root.toggleAttribute('data-ios-bottom-nav-edge', nativeViewport !== null && !rail && regions.length === 0 &&
+        scale === 1 && viewport.y === 0 && Math.abs(viewport.height - nativeViewport.height) < 1);
+    }
     if (criticalAction && (!regions.length || !criticalAction.isConnected)) {
       delete criticalAction.dataset.iosReservedUnresolved;
       criticalAction = null;
@@ -481,5 +486,6 @@ function installNativeLayout(ios: boolean, onApplied: () => void = () => {}): ()
     applyNativeFoldLayout(null);
     if (ios) setNativeBarCss(root, null);
     delete root.dataset.mobileNavigationRail;
+    if (ios) root.removeAttribute('data-ios-bottom-nav-edge');
   };
 }

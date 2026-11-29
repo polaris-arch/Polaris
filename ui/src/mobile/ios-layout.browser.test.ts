@@ -98,6 +98,57 @@ async function observe(page: Page, name: string, selectors: string[], extra: Rec
 }
 
 describe('local UIKit reserved-region consumption', () => {
+  it.each([['ios', 34], ['android', 24]] as const)('%s keeps every compact tab above the system inset', async (platform, inset) => {
+    const page = await fixture({ platform });
+    try {
+      await page.setViewportSize({ width: 440, height: 956 });
+      await page.evaluate(({ platform, inset }) => {
+        document.documentElement.style.setProperty('--safe-b', `${inset}px`);
+        if (platform === 'ios') Object.assign(window.__polarisIosViewport!.value, {
+          width: 440, height: 956, bottom: inset, keyboardVisibleBottom: 956,
+        });
+      }, { platform, inset });
+      if (platform === 'ios') await regions(page, []);
+      else await settle(page);
+
+      const nav = page.locator('.m-nav');
+      const checkTabs = async (height: number, bottom: number) => {
+        const tabs = await nav.locator('.m-nav-item').evaluateAll(items => items.map(tab => {
+          const rect = tab.getBoundingClientRect();
+          const hit = document.elementFromPoint(rect.x + rect.width / 2, rect.bottom - 1)?.closest('button') === tab;
+          return { width: rect.width, height: rect.height, bottom: rect.bottom, hit };
+        }));
+        expect(tabs).toHaveLength(5);
+        for (const tab of tabs) {
+          expect(tab.width).toBeGreaterThanOrEqual(48);
+          expect(tab).toMatchObject({ height, bottom, hit: true });
+        }
+      };
+      await checkTabs(48, 956 - inset);
+      expect(await page.evaluate(() => document.elementFromPoint(innerWidth / 2, innerHeight - 2)?.className))
+        .toBe(platform === 'ios' ? 'm-nav' : 'm-dock');
+
+      if (platform === 'android') {
+        const root = page.locator('html');
+        await root.evaluate(el => {
+          el.style.setProperty('--m-vv-height', '600px');
+          el.style.setProperty('--m-vv-occluded-bottom', '356px');
+        });
+        await checkTabs(64, 600 - inset);
+        await root.evaluate(el => {
+          el.style.removeProperty('--m-vv-height');
+          el.style.removeProperty('--m-vv-occluded-bottom');
+          el.style.setProperty('--safe-b', '0px');
+        });
+        await checkTabs(64, 956);
+      } else {
+        await page.evaluate(() => { window.__polarisIosViewport!.value.keyboardVisibleBottom = 640; });
+        await regions(page, []);
+        await checkTabs(64, 956 - inset);
+      }
+    } finally { await page.close(); }
+  });
+
   it('keeps compact UIKit navigation at the bottom even across the Android desktop breakpoint', async () => {
     const page = await fixture();
     try {
@@ -187,14 +238,15 @@ describe('local UIKit reserved-region consumption', () => {
         root.style.setProperty('--safe-b', '24px');
       });
       expect(await layout(923, 411, 411 / 923)).toBe('row');
-      const bottomNavHeight = (await content.boundingBox())!.height;
+      const contentWithBottomNav = (await content.boundingBox())!.height;
+      const bottomNavHeight = (await nav.boundingBox())!.height;
       expect(await layout(923, 411)).toBe('column');
       expect(await nav.evaluate(el => getComputedStyle(el).position)).toBe('fixed');
       expect((await nav.boundingBox())!.x).toBe(0);
       expect((await nav.getByRole('button').first().boundingBox())!.x).toBe(66);
       const viewport = (await content.boundingBox())!;
       expect(viewport.x).toBe(130);
-      expect(viewport.height - bottomNavHeight).toBe(64);
+      expect(viewport.height - contentWithBottomNav).toBe(bottomNavHeight);
       await page.evaluate(() => {
         document.querySelector<HTMLElement>('.m-shell')!.dataset.navigation = 'hidden';
         document.querySelector('.m-nav')!.remove();
