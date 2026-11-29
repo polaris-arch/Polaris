@@ -25,8 +25,9 @@ import { runAppUpdateCheck } from '/src/mobile/settings/app-update-check';
 import { api, autoStartApi, privacyApi, updateApi, versionApi } from '/src/ipc/api-client';
 import i18n, { i18nReady, syncLanguageChoice } from '/src/i18n';
 import '/src/styles/tokens.resolved.css';
+import '/src/mobile/theme.css';
 import '/src/mobile/mobile.css';
-import '/src/mobile/settings/settings.css';
+import '/src/mobile/redesign.css';
 await i18nReady; await i18n.changeLanguage('en-US');
 const query = new URLSearchParams(location.search);
 const duoDetail = query.get('page') === 'duo-detail';
@@ -142,6 +143,28 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile platform setti
     await page.locator('[data-setting], .m-form-layer, .mr-screen').first().waitFor();
     return page;
   }
+
+  it.each([
+    { layout: 'compact', width: 440, height: 956, split: false, gap: 12 },
+    { layout: 'split', width: 812, height: 412, split: true, gap: 20 },
+  ])('separates the Settings headers from the first card in $layout layout', async ({ width, height, split, gap }) => {
+    const page = await browser.newPage({ viewport: { width, height } });
+    try {
+      await page.goto(origin + '/__platform-settings?os=ios&page=duo-detail');
+      const categories = page.locator('.ms-categories');
+      const detail = page.locator('.ms-detail');
+      const measureGap = async (section: ReturnType<Page['locator']>) => {
+        const card = section.locator('.ms-card').first();
+        await card.waitFor();
+        const header = await section.locator('header').boundingBox();
+        return (await card.boundingBox())!.y - (header!.y + header!.height);
+      };
+      expect(await measureGap(categories)).toBe(gap);
+      await categories.locator('[data-push="general"]').click();
+      expect(await measureGap(detail)).toBe(gap);
+      expect(await page.locator('.ms-layout').getAttribute('data-split')).toBe(String(split));
+    } finally { await page.close(); }
+  });
 
   it.each(['android', 'ios'])('%s orientation uses native receipts and leaves network settings untouched', async (os) => {
     const page = await fixture('page=display&os=' + os);
