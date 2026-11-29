@@ -907,6 +907,35 @@ where
     }
 }
 
+#[cfg(target_os = "android")]
+pub(crate) async fn screen_orientation(
+    follow_screen_orientation: Option<bool>,
+) -> Result<bool, String> {
+    #[derive(serde::Serialize)]
+    #[serde(rename_all = "camelCase")]
+    struct ScreenOrientationArgs {
+        follow_screen_orientation: Option<bool>,
+    }
+
+    #[derive(serde::Deserialize)]
+    #[serde(rename_all = "camelCase")]
+    struct OrientationPreference {
+        follow_screen_orientation: bool,
+    }
+
+    let plugin = plugin_handle().map_err(|(message, _)| message)?;
+    plugin
+        .run_mobile_plugin_async::<OrientationPreference>(
+            "screenOrientation",
+            ScreenOrientationArgs {
+                follow_screen_orientation,
+            },
+        )
+        .await
+        .map(|preference| preference.follow_screen_orientation)
+        .map_err(|error| error.to_string())
+}
+
 #[cfg(all(target_os = "android", debug_assertions))]
 pub(crate) async fn collect_debug_diagnostics() -> Result<String, String> {
     #[derive(serde::Deserialize)]

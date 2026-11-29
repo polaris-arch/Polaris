@@ -1,4 +1,5 @@
 import Foundation
+import ObjectiveC
 import UIKit
 import WebKit
 import os
@@ -120,6 +121,7 @@ final class ViewportObserver: UIView {
         super.didMoveToWindow()
         if window == nil { releaseObservations(); return }
         guard !detached, let webview else { return }
+        ScreenOrientation.attach(to: window)
         if traitRegistration == nil {
             traitRegistration = registerForTraitChanges([UITraitHorizontalSizeClass.self, UITraitVerticalSizeClass.self, UITraitPreferredContentSizeCategory.self, UITraitLayoutDirection.self]) {
                 (view: ViewportObserver, _: UITraitCollection) in view.setNeedsLayout(); view.refresh()
@@ -291,5 +293,114 @@ final class ViewportObserver: UIView {
 
     private static func sizeClass(_ value: UIUserInterfaceSizeClass) -> String {
         switch value { case .compact: return "compact"; case .regular: return "regular"; default: return "unspecified" }
+    }
+}
+
+@MainActor
+enum ScreenOrientation {
+    private static let key = "followScreenOrientation"
+    private static let lockedAxes = NSMapTable<UIWindowScene, NSNumber>.weakToStrongObjects()
+    private static let logger = Logger(subsystem: "com.polaris.app", category: "ScreenOrientation")
+    private static var controllerHook: Bool?
+
+    static var followsSystem: Bool { UserDefaults.standard.bool(forKey: key) }
+
+    static func installLegacyDelegate() {
+        if #available(iOS 26.0, *) { return }
+        // UIKit discovers its optional delegate callbacks at startup. Tao has
+        // registered this class, but has not yet called UIApplicationMain.
+        let selector = #selector(UIApplicationDelegate.application(_:supportedInterfaceOrientationsFor:))
+        let block: @convention(block) (AnyObject, UIApplication, UIWindow?) -> UInt = { _, _, window in
+            MainActor.assumeIsolated { legacyMask(for: window).rawValue }
+        }
+        guard let target = NSClassFromString("AppDelegate"), let type = objc_getProtocol("UIApplicationDelegate"),
+              let encoding = protocol_getMethodDescription(type, selector, false, true).types,
+              addMethod(to: target, selector, encoding: encoding, block: block) else {
+            logger.error("The Tao orientation delegate callback could not be installed")
+            return
+        }
+    }
+
+    private static func addMethod(to target: AnyClass, _ selector: Selector, encoding: UnsafePointer<CChar>, block: Any) -> Bool {
+        let implementation = imp_implementationWithBlock(block)
+        if class_addMethod(target, selector, implementation, encoding) { return true }
+        imp_removeBlock(implementation)
+        return false
+    }
+
+    static func attach(to window: UIWindow?) {
+        guard let window, let root = taoRoot(of: window) else { return }
+        guard #available(iOS 26.0, *) else {
+            if !followsSystem, legacyAxis(in: window, capture: true) != nil {
+                root.setNeedsUpdateOfSupportedInterfaceOrientations()
+            }
+            return
+        }
+        if controllerHook == nil {
+            let selector = #selector(getter: UIViewController.prefersInterfaceOrientationLocked)
+            let block: @convention(block) (UIViewController) -> Bool = { _ in
+                MainActor.assumeIsolated { !followsSystem }
+            }
+            if let method = class_getInstanceMethod(UIViewController.self, selector), let encoding = method_getTypeEncoding(method) {
+                controllerHook = addMethod(to: type(of: root), selector, encoding: encoding, block: block)
+            } else {
+                controllerHook = false
+            }
+            if controllerHook == false { logger.error("The Tao orientation lock preference could not be installed") }
+        }
+        if controllerHook == true && !followsSystem {
+            root.setNeedsUpdateOfPrefersInterfaceOrientationLocked()
+        }
+    }
+
+    private static func taoRoot(of window: UIWindow?) -> UIViewController? {
+        guard let root = window?.rootViewController, NSStringFromClass(type(of: root)) == "TaoUIViewController" else { return nil }
+        return root
+    }
+
+    private static func legacyAxis(in window: UIWindow, capture: Bool) -> UIInterfaceOrientationMask? {
+        guard window.traitCollection.userInterfaceIdiom == .phone,
+              let scene = window.windowScene, scene.session.role == .windowApplication else { return nil }
+        if let existing = lockedAxes.object(forKey: scene) {
+            return UIInterfaceOrientationMask(rawValue: existing.uintValue)
+        }
+        guard capture else { return nil }
+        let orientation = scene.interfaceOrientation
+        guard orientation.isLandscape || orientation.isPortrait else { return nil }
+        let axis: UIInterfaceOrientationMask = orientation.isLandscape ? .landscape : .portrait
+        lockedAxes.setObject(NSNumber(value: axis.rawValue), forKey: scene)
+        return axis
+    }
+
+    private static func legacyMask(for window: UIWindow?) -> UIInterfaceOrientationMask {
+        let idiom = window?.traitCollection.userInterfaceIdiom ?? UIDevice.current.userInterfaceIdiom
+        let supported: UIInterfaceOrientationMask = idiom == .pad ? .all : .allButUpsideDown
+        guard !followsSystem, let window, let root = taoRoot(of: window),
+              let locked = legacyAxis(in: window, capture: window.isKeyWindow) else { return supported }
+        // A full-screen native presenter can require another axis. UIKit must
+        // still have a common orientation for its window and controller.
+        var presented = root.presentedViewController
+        while let next = presented?.presentedViewController { presented = next }
+        if let presented, presented.supportedInterfaceOrientations.intersection(locked).isEmpty { return supported }
+        return locked
+    }
+
+    static func setFollowingSystem(_ value: Bool, windows: Set<UIWindow>) {
+        guard value != followsSystem else { return }
+        if #unavailable(iOS 26.0) {
+            lockedAxes.removeAllObjects()
+            if !value {
+                for window in windows { _ = legacyAxis(in: window, capture: true) }
+            }
+        }
+        UserDefaults.standard.set(value, forKey: key)
+        for window in windows {
+            guard let root = taoRoot(of: window) else { continue }
+            if #available(iOS 26.0, *) {
+                if controllerHook == true { root.setNeedsUpdateOfPrefersInterfaceOrientationLocked() }
+            } else {
+                root.setNeedsUpdateOfSupportedInterfaceOrientations()
+            }
+        }
     }
 }

@@ -1,7 +1,9 @@
 package com.polaris2.app
 
 import android.content.Intent
+import android.content.pm.ActivityInfo
 import android.content.res.Configuration
+import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
 import android.util.Log
@@ -286,6 +288,26 @@ private const val THEME_PROBE_JS =
 class MainActivity : TauriActivity() {
   private val backupFilePicker by viewModels<BackupFilePicker>()
   private lateinit var backupFileLauncher: ActivityResultLauncher<Intent>
+  private val appearancePreferences by lazy { getPreferences(MODE_PRIVATE) }
+  private val followScreenOrientation
+    get() = appearancePreferences.getBoolean("followScreenOrientation", false)
+
+  internal fun screenOrientation(enabled: Boolean?): Boolean {
+    if (enabled == null || enabled == followScreenOrientation) return followScreenOrientation
+
+    appearancePreferences.edit().putBoolean("followScreenOrientation", enabled).apply()
+    applyScreenOrientation(resources.configuration)
+    return enabled
+  }
+
+  private fun applyScreenOrientation(config: Configuration, multiWindow: Boolean = isInMultiWindowMode) {
+    // Multi-window and Android 16+ (target 36, sw600dp+) stay under system control.
+    val adaptive = multiWindow || (Build.VERSION.SDK_INT >= Build.VERSION_CODES.BAKLAVA &&
+      config.smallestScreenWidthDp >= 600)
+    val request = if (adaptive || followScreenOrientation) ActivityInfo.SCREEN_ORIENTATION_USER
+      else ActivityInfo.SCREEN_ORIENTATION_LOCKED
+    if (requestedOrientation != request) requestedOrientation = request
+  }
 
   internal fun pickBackupFile(defaultName: String?, invoke: Invoke) {
     if (isFinishing || isDestroyed || !lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
@@ -336,11 +358,15 @@ class MainActivity : TauriActivity() {
   private var themeProbeScript: ScriptHandler? = null
 
   override fun onCreate(savedInstanceState: Bundle?) {
+    applyScreenOrientation(resources.configuration)
     // 无参形态**是刻意的**：它管的是内容上屏之前那几十毫秒（那时屏幕上是 DayNight 的窗口背景，
     // 按夜间位取明暗正确），并提供 scrim 与对比度的缺省。生效主题那一格由 `onThemeReport`
     // 在文档起始脚本跑到时接管。理由见类头注「冷启动那一格由谁负责」。
     enableEdgeToEdge()
     super.onCreate(savedInstanceState)
+    addOnMultiWindowModeChangedListener {
+      applyScreenOrientation(resources.configuration, it.isInMultiWindowMode)
+    }
     backupFileLauncher = activityResultRegistry.register(
       backupFilePicker.registryKey,
       this,
@@ -476,6 +502,7 @@ class MainActivity : TauriActivity() {
    */
   override fun onConfigurationChanged(newConfig: Configuration) {
     super.onConfigurationChanged(newConfig)
+    applyScreenOrientation(newConfig)
     webViewTarget?.let { publishFontScale(it) }
     // 系统深浅色切换走的正是这里（`configChanges` 含 `uiMode` ⇒ Activity 不重建），
     // 而 `enableEdgeToEdge` 是 `onCreate` 里的一次性调用 —— 不重申的话外观会停在旧值。

@@ -35,6 +35,7 @@ import app.tauri.plugin.Invoke
 import app.tauri.plugin.JSArray
 import app.tauri.plugin.JSObject
 import app.tauri.plugin.Plugin
+import com.polaris2.app.MainActivity
 import com.polaris2.app.PolarisBackupAgent
 import com.polaris2.app.BuildConfig
 import io.nekohasekai.libbox.Libbox
@@ -44,6 +45,11 @@ import java.util.UUID
 import java.util.concurrent.TimeUnit
 import org.json.JSONArray
 import org.json.JSONObject
+
+@InvokeArg
+class ScreenOrientationArgs {
+    var followScreenOrientation: Boolean? = null
+}
 
 @InvokeArg
 class DeviceConditionsArgs {
@@ -837,6 +843,18 @@ class PolarisVpnPlugin(private val activity: Activity) : Plugin(activity) {
                 invoke.reject(e.message ?: e.toString())
             }
         }, "polaris-boot-flag").start()
+    }
+
+    @Command
+    fun screenOrientation(invoke: Invoke) {
+        val window = activity as? MainActivity
+        if (window == null || window.isFinishing || window.isDestroyed) {
+            invoke.reject("The screen orientation preference needs an active Polaris window")
+            return
+        }
+        val args = invoke.parseArgs(ScreenOrientationArgs::class.java)
+        val enabled = window.screenOrientation(args.followScreenOrientation)
+        invoke.resolve(JSObject().apply { put("followScreenOrientation", enabled) })
     }
 
     // ── 系统自动备份开关（设置 → 通用「系统备份」）────────────────────────────────

@@ -981,6 +981,25 @@ pub async fn device_conditions() -> Result<DeviceConditions, String> {
         .map_err(NativeCallFailure::message)
 }
 
+/// Read or update the host's device-local orientation preference.
+pub async fn screen_orientation(follow_screen_orientation: Option<bool>) -> Result<bool, String> {
+    #[derive(serde::Deserialize)]
+    #[serde(rename_all = "camelCase")]
+    struct Preference {
+        follow_screen_orientation: bool,
+    }
+
+    let plugin = PLUGIN.get().ok_or("iOS plugin is not initialized")?;
+    let result: Preference = plugin
+        .run_mobile_plugin_async(
+            "screenOrientation",
+            serde_json::json!({ "followScreenOrientation": follow_screen_orientation }),
+        )
+        .await
+        .map_err(|error| error.to_string())?;
+    Ok(result.follow_screen_orientation)
+}
+
 pub async fn status() -> Result<TunnelStatus, String> {
     read_status(true).await
 }

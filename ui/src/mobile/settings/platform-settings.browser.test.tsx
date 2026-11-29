@@ -8,6 +8,7 @@ const entry = `
 import React, { useMemo, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { GeneralPage } from '/src/mobile/settings/GeneralPage';
+import { DisplayPage } from '/src/mobile/settings/DisplayPage';
 import { BackupPage } from '/src/mobile/settings/BackupPage';
 import { UpdatePage } from '/src/mobile/settings/UpdatePage';
 import { MobileSettingsScreen } from '/src/mobile/settings/MobileSettingsScreen';
@@ -20,7 +21,7 @@ import { configBaseVersion } from '/src/lib/staged-config';
 import { createCommit, WriteErrorsContext } from '/src/mobile/settings/write-feedback';
 import { runAppUpdateCheck } from '/src/mobile/settings/app-update-check';
 import { api, autoStartApi, privacyApi, updateApi, versionApi } from '/src/ipc/api-client';
-import i18n, { i18nReady } from '/src/i18n';
+import i18n, { i18nReady, syncLanguageChoice } from '/src/i18n';
 import '/src/styles/tokens.resolved.css';
 import '/src/mobile/mobile.css';
 import '/src/mobile/settings/settings.css';
@@ -28,7 +29,19 @@ await i18nReady; await i18n.changeLanguage('en-US');
 const query = new URLSearchParams(location.search);
 document.documentElement.dataset.mobileOs = query.get('os') ?? 'ios';
 const control = window.__platformSettings = { bootReads: 0, bootWrites: [], backupReads: 0,
-  passwordReads: [], skipCalls: [], writes: [], boot: true, authReads: 0, installedReads: 0, saves: [] };
+  passwordReads: [], skipCalls: [], writes: [], boot: true, authReads: 0, installedReads: 0, saves: [],
+  orientation: false, orientationReads: 0, orientationWrites: [], changeLanguage: syncLanguageChoice };
+api.app.screenOrientation = enabled => {
+  if (enabled === undefined) {
+    control.orientationReads++;
+    return Promise.resolve(control.orientation);
+  }
+  return new Promise((resolve, reject) => {
+    control.orientationWrites.push({
+      enabled, resolve() { control.orientation = enabled; resolve(enabled); }, reject
+    });
+  });
+};
 autoStartApi.getStatus = async () => { control.bootReads++; return control.boot; };
 autoStartApi.set = async enabled => { control.bootWrites.push(enabled); control.boot = enabled; };
 api.systemBackup.getStatus = async () => { control.backupReads++; return false; };
@@ -80,6 +93,7 @@ function App() {
     : mode === 'apps' ? <MobileRulesScreen /> : mode === 'backup'
     ? <BackupPage commit={commit} /> : mode === 'update'
     ? <UpdatePage config={config} update={update} commit={commit} />
+    : mode === 'display' ? <DisplayPage config={config} update={update} commit={commit} />
     : <GeneralPage config={config} update={update} commit={commit} />}</WriteErrorsContext.Provider>;
 }
 createRoot(document.getElementById('root')).render(<App />);
@@ -115,6 +129,34 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile platform setti
     await page.locator('[data-setting], .m-form-layer, .mr-screen').first().waitFor();
     return page;
   }
+
+  it.each(['android', 'ios'])('%s orientation uses native receipts and leaves network settings untouched', async (os) => {
+    const page = await fixture('page=display&os=' + os);
+    try {
+      const row = page.locator('[data-setting="screen-orientation"]');
+      const toggle = row.getByRole('switch', { name: 'Follow screen orientation' });
+      await toggle.click();
+      expect(await toggle.getAttribute('aria-checked')).toBe('false');
+      expect(await toggle.isDisabled()).toBe(true);
+      await page.evaluate(() => (window as any).__platformSettings.changeLanguage('zh-CN'));
+      await row.getByRole('switch', { name: '跟随屏幕方向' }).waitFor();
+      await page.evaluate(() => (window as any).__platformSettings.changeLanguage('en-US'));
+      await page.evaluate(() => (window as any).__platformSettings.orientationWrites[0].resolve());
+      await page.waitForFunction(() => document.querySelector('[data-setting="screen-orientation"] [role="switch"]')?.getAttribute('aria-checked') === 'true');
+      await toggle.click();
+      await page.evaluate(() => (window as any).__platformSettings.orientationWrites[1].reject(new Error('Native write rejected')));
+      await row.getByText(/Native write rejected/).waitFor();
+      expect(await toggle.getAttribute('aria-checked')).toBe('true');
+      await toggle.click();
+      await page.evaluate(() => (window as any).__platformSettings.orientationWrites[2].resolve());
+      await page.waitForFunction(() => document.querySelector('[data-setting="screen-orientation"] [role="switch"]')?.getAttribute('aria-checked') === 'false');
+      const calls = await page.evaluate(() => {
+        const { orientationReads, orientationWrites, writes, saves } = (window as any).__platformSettings;
+        return { orientationReads, native: orientationWrites.map(({ enabled }: { enabled: boolean }) => enabled), writes, saves };
+      });
+      expect(calls).toEqual({ orientationReads: 1, native: [true, false, false], writes: [], saves: [] });
+    } finally { await page.close(); }
+  });
 
   it('iOS startup settings explain their absence without calling Android state APIs', async () => {
     const page = await fixture('os=ios');

@@ -3093,6 +3093,9 @@
     },
     "display": {
       "notifyBlock": "Notifications",
+      "followScreenOrientation": "Follow screen orientation",
+      "followScreenOrientationDesc": "Rotate with the device and respect the system rotation lock. The system can control orientation in split screen or on larger displays.",
+      "orientationReadFailed": "Could not read the screen orientation setting. Reopen this page to try again.",
       "notifications": "System notifications",
       "notificationsDesc": "Proxy errors and disconnects, plus Tailscale sign-in prompts, arrive as system notifications.",
       "notificationsPermission": "The system notification permission is requested the first time one is sent; if it is denied, nothing is posted. The persistent notification you see while connected is posted by the VPN service itself and is not controlled by this switch."

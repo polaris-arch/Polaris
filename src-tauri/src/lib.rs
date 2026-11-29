@@ -1323,6 +1323,7 @@ pub fn run() {
             window_maximize_toggle,
             window_close,
             window_is_maximized,
+            mobile_screen_orientation,
             app_restart,
             app_startup_config_flags,
             app_take_clean_exit_flag,

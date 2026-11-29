@@ -2,7 +2,7 @@
  * 设置 → 外观（移动端）。桌面对照：`components/screens/settings/SettingsDisplay.tsx`。
  *
  * 桌面三块，移动端只剩第一块 + 通知一行（IA §2.4 / §4.3）：
- *  · 保留：语言、主题。
+ *  · 保留：语言、主题。移动端另有原生屏幕方向偏好。
  *  · **整块缺席**：窗口与通知（关闭主窗行为 / 记忆窗口大小 / 自动轻量模式 / 托盘菜单常驻）与图形
  *    （硬件加速 / 窗口特效）。缺席**不是禁用** —— 禁用读作「现在不可用」并引人等待，而它们描述的是
  *    一个在移动端**不存在的对象**（桌面窗口与托盘）。
@@ -49,12 +49,13 @@
  *    那个 effect ⇒ 不在这里落，选浅色要重启才看得见。
  */
 
-import { type ReactElement } from 'react';
+import { useEffect, useState, type ReactElement } from 'react';
 import { commitThemeChoice, commitLanguageChoice } from './committed-appearance';
 import { useTranslation } from 'react-i18next';
 import type { UserConfig } from '@/contracts/types';
 import { syncLanguageChoice } from '@/i18n';
 import { readInitialThemeSeed, resolveTheme } from '@/components/layout/theme-state';
+import { api } from '@/ipc';
 import { MobileSelect, MobileSwitch, SettingsGroup, SettingsNote, SettingsRow } from './SettingsChrome';
 import type { MobileSettingsPageProps } from './settings-pages';
 
@@ -69,6 +70,17 @@ export function DisplayPage({ config, update, commit }: MobileSettingsPageProps)
   const { t } = useTranslation();
   const language = config.language === 'auto' || !config.language ? 'system' : config.language;
   const theme = config.uiTheme ?? 'system';
+  const [followScreenOrientation, setFollowScreenOrientation] = useState<boolean | null>(null);
+  const [writingOrientation, setWritingOrientation] = useState(false);
+  useEffect(() => {
+    if (followScreenOrientation !== null) return;
+    let current = true;
+    commit('screen-orientation', api.app.screenOrientation().then((enabled) => {
+      if (current) setFollowScreenOrientation(enabled ?? null);
+    }), () => t('mobileSettings.display.orientationReadFailed'), () => current);
+    return () => { current = false; };
+  }, [commit, followScreenOrientation, t]);
+
   function pickTheme(next: UserConfig['uiTheme']): void {
     commit('theme', commitThemeChoice(update({ uiTheme: next }), () => {
       if (typeof document !== 'undefined') {
@@ -125,6 +137,24 @@ export function DisplayPage({ config, update, commit }: MobileSettingsPageProps)
               <option value="dark">{t('settings.appearance.dark')}</option>
               <option value="light">{t('settings.appearance.light')}</option>
             </MobileSelect>
+          }
+        />
+        <SettingsRow
+          id="screen-orientation"
+          label={t('mobileSettings.display.followScreenOrientation')}
+          desc={t('mobileSettings.display.followScreenOrientationDesc')}
+          control={
+            <MobileSwitch
+              checked={followScreenOrientation === true}
+              disabled={followScreenOrientation === null || writingOrientation}
+              ariaLabel={t('mobileSettings.display.followScreenOrientation')}
+              onChange={(enabled) => {
+                setWritingOrientation(true);
+                commit('screen-orientation', api.app.screenOrientation(enabled)
+                  .then(setFollowScreenOrientation)
+                  .finally(() => setWritingOrientation(false)));
+              }}
+            />
           }
         />
       </SettingsGroup>

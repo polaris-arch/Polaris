@@ -3093,6 +3093,9 @@
     },
     "display": {
       "notifyBlock": "通知",
+      "followScreenOrientation": "跟随屏幕方向",
+      "followScreenOrientationDesc": "随设备转动，并遵循系统旋转锁定。分屏或大屏时，方向可能由系统决定。",
+      "orientationReadFailed": "无法读取屏幕方向设置，请重新打开本页重试。",
       "notifications": "系统通知",
       "notificationsDesc": "代理异常与断开、Tailscale 登录提示会经系统通知送达。",
       "notificationsPermission": "首次发送时会向系统申请通知权限；被拒绝则静默不发。连接时状态栏那条常驻通知由 VPN 服务本身发出，不受这个开关控制。"

@@ -32,6 +32,7 @@ private struct LoadedVpnManager {
     let existing: Bool
 }
 private struct StatusArgs: Decodable { let checkDisconnect: Bool? }
+private struct ScreenOrientationArgs: Decodable { let followScreenOrientation: Bool? }
 
 private final class VpnOperation {
     let invoke: Invoke
@@ -112,6 +113,19 @@ final class VpnPlugin: Plugin {
         DispatchQueue.main.async {
             invoke.resolve(self.measurementDevice.snapshot())
         }
+    }
+
+    @objc func screenOrientation(_ invoke: Invoke) {
+        do {
+            let args = try invoke.parseArgs(ScreenOrientationArgs.self)
+            DispatchQueue.main.async {
+                if let value = args.followScreenOrientation {
+                    let windows = self.viewportObservers.keyEnumerator().allObjects.compactMap { ($0 as? WKWebView)?.window }
+                    ScreenOrientation.setFollowingSystem(value, windows: Set(windows))
+                }
+                invoke.resolve(["followScreenOrientation": ScreenOrientation.followsSystem])
+            }
+        } catch { invoke.reject(error.localizedDescription) }
     }
 
     /// Read-only status must not manufacture a manager or save preferences.
@@ -1366,4 +1380,9 @@ private func vpnError(_ message: String) -> NSError {
     NSError(domain: "PolarisVPN", code: 1, userInfo: [NSLocalizedDescriptionKey: message])
 }
 @_cdecl("init_plugin_polaris_ios")
-public func initPlugin() -> Plugin { VpnPlugin() }
+public func initPlugin() -> Plugin {
+    // Tauri builds the Tao event loop (and registers its delegate classes)
+    // before initializing plugins, and runs UIApplicationMain afterwards.
+    MainActor.assumeIsolated { ScreenOrientation.installLegacyDelegate() }
+    return VpnPlugin()
+}

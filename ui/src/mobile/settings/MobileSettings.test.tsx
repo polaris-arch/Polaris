@@ -385,7 +385,7 @@ const EXPECTED_SWITCHES: Record<MobileSettingsPageId, readonly string[]> = {
   // `auto-start` 2026-09-25 落地：应用自己的「开机自动连接」（执行侧 `vpn/BootReceiver.kt`）。
   // 系统的「始终开启的 VPN」那一行（`boot-auto-connect`）仍是跳转项，**不在**这张表里。
   general: ['auto-connect', 'auto-check-update', 'auto-start', 'auto-privacy-mode', 'disable-log-file'],
-  display: ['notifications'],
+  display: ['screen-orientation', 'notifications'],
   network: [
     'block-quic',
     'tls-fragment',
@@ -1679,7 +1679,7 @@ describe('⑩ 写失败必须可见：每一个写操作都有行内回显（裁
       'disable-log-file',
       'privacy-password',
     ],
-    display: ['theme', 'language', 'notifications'],
+    display: ['theme', 'language', 'screen-orientation', 'notifications'],
     network: [
       'direct-interface',
       'proxy-interface',

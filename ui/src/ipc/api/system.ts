@@ -267,6 +267,11 @@ export interface UninstallReport {
 }
 
 export const appApi = {
+  /** Reads or sets the native mobile window's device-local orientation preference. */
+  async screenOrientation(followScreenOrientation?: boolean): Promise<boolean> {
+    return invoke(IPC_CHANNELS.MOBILE_SCREEN_ORIENTATION, { followScreenOrientation });
+  },
+
   /**
    * B6：完全卸载 Polaris（提权 helper / 受保护目录内核 / 用户配置 / 应用本体）。
    *

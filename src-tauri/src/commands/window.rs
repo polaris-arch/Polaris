@@ -101,6 +101,27 @@ pub fn window_is_maximized(window: WebviewWindow) -> ApiResponse<bool> {
     ApiResponse::ok(window.is_maximized().unwrap_or(false))
 }
 
+/// Reads or sets the device-local orientation preference for the mobile App window.
+#[tauri::command]
+pub async fn mobile_screen_orientation(
+    follow_screen_orientation: Option<bool>,
+) -> ApiResponse<bool> {
+    #[cfg(target_os = "android")]
+    let result =
+        crate::runtime::proxy::android_bridge::screen_orientation(follow_screen_orientation).await;
+    #[cfg(target_os = "ios")]
+    let result = tauri_plugin_polaris_ios::screen_orientation(follow_screen_orientation).await;
+    #[cfg(not(mobile))]
+    let result = {
+        let _ = follow_screen_orientation;
+        Err("Screen orientation is only available on mobile".to_owned())
+    };
+    match result {
+        Ok(enabled) => ApiResponse::ok(enabled),
+        Err(error) => ApiResponse::err(error),
+    }
+}
+
 /// `app:restart`：必须先确认所有本地 owner 已关闭，才设置重启意图并 request_restart。
 /// Tauri 的 RESTART_EXIT_CODE 忽略 prevent_exit，故不能把准备工作留给 ExitRequested。
 /// 准备失败不置 QuitState/RestartState；本地 custody 留在原进程，用户可重试。
