@@ -342,6 +342,23 @@ describe('CI 影响分类器的完备性（fail-open 根治）', () => {
       ).toBeGreaterThan(0);
     }
 
+    const removalHook = 'src-tauri/linux/polaris-prerm';
+    const removalModule = 'src-tauri/src/deb_removal.rs';
+    for (const paths of [[removalHook], [removalModule], [removalHook, removalModule]]) {
+      expect(classifyImpact(paths)).toMatchObject({
+        kernel: false,
+        platforms: ['linux'],
+        preflight: true,
+        hasPackage: true,
+        android: false,
+        unregisteredScopes: [],
+      });
+      expect(appleRequired(paths)).toBe(false);
+    }
+    const mixed = [removalHook, removalModule, 'src-tauri/src/lib.rs'];
+    expect(classifyImpact(mixed).android).toBe(true);
+    expect(appleRequired(mixed)).toBe(true);
+
     for (const [key, why] of Object.entries(NO_PACKAGE_IMPACT_SCOPES)) {
       expect(
         compact([probeOf(key)]),

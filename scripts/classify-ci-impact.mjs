@@ -324,6 +324,18 @@ export const PACKAGE_IMPACT_SCOPES = Object.freeze({
     platforms: Object.freeze(['linux']),
     why: 'linux 腿的 conf（含该腿的内核目录），只影响 linux 包。',
   },
+  'src-tauri/linux/': {
+    kernel: false,
+    platforms: Object.freeze(['linux']),
+    android: false,
+    why: 'tauri.conf.json 的 bundle.linux.deb.preRemoveScript 把此脚本打入 Linux DEB 控制归档。',
+  },
+  'src-tauri/src/deb_removal.rs': {
+    kernel: false,
+    platforms: Object.freeze(['linux']),
+    android: false,
+    why: '仅 Linux 编译的 Debian 卸载前清理与确认入口。',
+  },
   'src-tauri/nsis-hooks.nsh': {
     kernel: false,
     platforms: Object.freeze(['windows']),
@@ -698,9 +710,10 @@ export function classifyImpact(rawPaths, { forceFull = false } = {}) {
   const platforms = new Set();
   const unregistered = new Set();
   let kernel = forceFull;
-  let android = forceFull;
+  let android = false;
 
   const addAll = () => {
+    android = true;
     for (const platform of ALL_PACKAGE_PLATFORMS) platforms.add(platform);
   };
   const addMac = () => {
@@ -711,18 +724,17 @@ export function classifyImpact(rawPaths, { forceFull = false } = {}) {
   if (forceFull) addAll();
 
   for (const path of paths) {
-    // ── Android 腿复用本分类：APK 编入登记根内的 Rust、Gradle 工程与随包资源，
-    // 故登记根内的改动一律点亮；登记根外跟随表一与内核门 / 安装包腿（见返回值）。
-    if (startsWithAny(path, REGISTRY_ROOTS)) android = true;
-
     // ── 登记根内：表说了算，没登记就 fail-closed ──
     const scope = lookupScope(path);
     if (scope !== null) {
       if (scope.table === PACKAGE_IMPACT_SCOPES) {
         const decision = PACKAGE_IMPACT_SCOPES[scope.key];
-        android = true;
+        if (decision.android !== false) android = true;
         if (decision.kernel) kernel = true;
         for (const platform of decision.platforms) platforms.add(platform);
+      } else if (startsWithAny(path, REGISTRY_ROOTS)) {
+        // Some source that is absent from desktop packages still ships in the APK.
+        android = true;
       }
       continue;
     }
@@ -744,10 +756,12 @@ export function classifyImpact(rawPaths, { forceFull = false } = {}) {
       continue;
     }
     if (LINUX_PACKAGE_PATHS.has(path) || isUiBuildConfig(path)) {
+      android = true;
       platforms.add('linux');
       continue;
     }
     if (path.startsWith('packaging/macos-')) {
+      android = true;
       addMac();
       continue;
     }
@@ -760,7 +774,7 @@ export function classifyImpact(rawPaths, { forceFull = false } = {}) {
     platforms: orderedPlatforms,
     preflight: kernel || orderedPlatforms.length > 0,
     hasPackage: orderedPlatforms.length > 0,
-    android: android || kernel || orderedPlatforms.length > 0,
+    android,
     unregisteredScopes: [...unregistered].sort(),
     paths,
   };

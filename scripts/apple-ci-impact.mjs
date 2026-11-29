@@ -8,6 +8,8 @@ export function appleRequired(paths, full = false) {
     if (typeof path !== 'string' || path.startsWith('/') || path.includes('..') || path.includes('\\')) {
       throw new Error('Apple impact requires normalized repository paths');
     }
+    // This module and its entry points are compiled only on Linux.
+    if (path === 'src-tauri/src/deb_removal.rs') return false;
     return ['Cargo.toml', 'Cargo.lock', '.cargo/config.toml', 'NOTICE', 'LICENSE', 'THIRD-PARTY-LICENSES.md'].includes(path)
       || ['crates/', 'ui/', 'vendor/', 'resources/data/', 'src-tauri/src/', 'src-tauri/capabilities/', 'src-tauri/gen/apple/',
         'scripts/mobile-core/'].some((prefix) => path.startsWith(prefix))
