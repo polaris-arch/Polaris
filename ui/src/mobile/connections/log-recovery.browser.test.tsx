@@ -3,22 +3,29 @@ import { chromium, type Browser, type Page } from '@playwright/test';
 import { createServer, type ViteDevServer } from 'vite';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { LogRow } from '@/components/screens/logs/logs-buffer';
+import { LOG_PAGE_SIZE } from './view-model';
 
 const root = path.resolve(import.meta.dirname, '../../..');
 const entry = `
 import React, { useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { MobileConnectionsScreen } from '/src/mobile/connections/MobileConnectionsScreen';
+import { MobileShell } from '/src/mobile/MobileShell';
 import { MobileToaster } from '/src/mobile/MobileToaster';
 import { api } from '/src/ipc/api-client';
 import { useAppStore } from '/src/store/app-store';
-import i18n, { i18nReady } from '/src/i18n';
+import i18n, { i18nReady, syncLanguageChoice } from '/src/i18n';
 import '/src/styles/tokens.resolved.css';
+import '/src/mobile/theme.css';
 import '/src/mobile/mobile.css';
 import '/src/mobile/forms/forms.css';
+import '/src/mobile/redesign.css';
+import '/src/mobile/connections/connections-redesign.css';
 await i18nReady; await i18n.changeLanguage('en-US');
 const state = window.__mobileLogRecovery = { listeners: [], reads: [], searches: [], unsubscribed: [], diagnosticWrites: [],
   immediateReady: false, immediateReconnectRows: null };
+state.setLanguage = syncLanguageChoice;
+state.language = () => i18n.resolvedLanguage;
 api.logs.onReceivedBatchReady = callback => new Promise((resolve, reject) => {
   const listener = { callback, off: 0, resolve: () => resolve(() => listener.off++), reject };
   state.listeners.push(listener);
@@ -44,7 +51,9 @@ useAppStore.setState({ config: { logLevel: 'info', servers: [], subscriptions: [
 function App() {
   const [visible, setVisible] = useState(true);
   state.hide = () => setVisible(false); state.show = () => setVisible(true);
-  return visible ? <><MobileConnectionsScreen /><MobileToaster /></> : <p>Fixture hidden</p>;
+  return visible ? <MobileShell active="connections" onSelect={() => {}} toastHost={<MobileToaster />}>
+    <MobileConnectionsScreen />
+  </MobileShell> : <p>Fixture hidden</p>;
 }
 createRoot(document.getElementById('root')).render(<App />);
 `;
@@ -116,7 +125,14 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile log ownership 
   it('makes listener failure visible, retries with a new owner, and becomes live only after valid hydration', async () => {
     const page = await fixture();
     try {
-      await page.evaluate(() => (window as any).__mobileLogRecovery.listeners[0].reject(new Error('fixture-private-error')));
+      await page.setViewportSize({ width: 780, height: 240 });
+      await page.evaluate(() => {
+        const root = document.documentElement;
+        root.dataset.mobileOs = 'android';
+        root.style.setProperty('--font-scale', '1.5');
+        root.style.setProperty('--safe-b', '18px');
+        (window as any).__mobileLogRecovery.listeners[0].reject(new Error('fixture-private-error'));
+      });
       const error = page.locator('[data-log-stream-error]');
       await error.waitFor();
       expect(await error.textContent()).toContain('The live log stream could not connect.');
@@ -135,11 +151,14 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile log ownership 
       await page.waitForFunction(() => (window as any).__mobileLogRecovery.listeners.length === 3);
       await page.evaluate(() => (window as any).__mobileLogRecovery.listeners[2].resolve());
       await page.waitForFunction(() => (window as any).__mobileLogRecovery.reads.length === 2);
-      await page.evaluate(rows => (window as any).__mobileLogRecovery.reads[1].resolve(rows), [row(1, 'reconnected')]);
+      const recovered = Array.from({ length: LOG_PAGE_SIZE }, (_, i) => row(i + 1, `earlier record ${i}`));
+      await page.evaluate(rows => (window as any).__mobileLogRecovery.reads[1].resolve(rows), [...recovered, row(LOG_PAGE_SIZE + 1, 'reconnected')]);
       await page.getByText('reconnected', { exact: true }).waitFor();
       expect(await error.count()).toBe(0);
       expect(await page.locator('.mc-live').count()).toBe(1);
       expect(await page.evaluate(() => (window as any).__mobileLogRecovery.listeners[1].off)).toBe(1);
+      await page.getByRole('button', { name: 'Previous page', exact: true }).click();
+      await page.getByText('earlier record 0', { exact: true }).waitFor();
     } finally { await page.close(); }
   });
 
@@ -169,8 +188,36 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile log ownership 
   it('keeps a paused 500-result search page stable until follow resumes', async () => {
     const page = await fixture();
     try {
+      await page.setViewportSize({ width: 320, height: 923 });
+      await page.evaluate(() => {
+        document.documentElement.style.setProperty('--font-scale', '1.5');
+        (window as any).__mobileLogRecovery.setLanguage('ru');
+      });
+      await page.waitForFunction(() => (window as any).__mobileLogRecovery.language() === 'ru');
+      const log = page.locator('.mc-logview');
+      const append = (rows: LogRow[]) => page.evaluate(rows => {
+        (window as any).__mobileLogRecovery.listeners[0].callback(rows);
+      }, rows);
       const rows = Array.from({ length: 500 }, (_, index) => row(index + 1, `matching ${index + 1}`));
-      await hydrate(page, 0, rows);
+      await hydrate(page, 0, []);
+      const empty = (await log.boundingBox())!;
+      expect(await page.locator('.mc-pager').getByRole('button').count()).toBe(0);
+      await append(rows.slice(0, 1));
+      await page.getByText('matching 1', { exact: true }).waitFor();
+      expect(await log.boundingBox()).toEqual(empty);
+      await append(rows.slice(1, 121));
+      await page.getByText('121–121 из 121', { exact: true }).waitFor();
+      expect(await log.boundingBox()).toEqual(empty);
+      await append(rows.slice(121));
+      await page.getByText('481–500 из 500', { exact: true }).waitFor();
+      expect(await log.boundingBox()).toEqual(empty);
+      await expect.poll(() => log.evaluate(el => el.scrollTop)).toBeGreaterThan(0);
+      expect(await page.locator('.m-scroll').evaluate(el => el.scrollHeight - el.clientHeight)).toBe(0);
+      const pager = (await page.locator('[data-pager]').boundingBox())!;
+      const viewport = (await page.locator('.m-screen-viewport').boundingBox())!;
+      const padding = await page.locator('.m-page').evaluate(el => parseFloat(getComputedStyle(el).paddingBottom));
+      expect(pager.y + pager.height).toBeCloseTo(viewport.y + viewport.height - padding);
+      await page.evaluate(() => (window as any).__mobileLogRecovery.setLanguage('en-US'));
       const search = page.locator('[data-conn-search] input');
       await search.fill('matching');
       await page.waitForFunction(() => (window as any).__mobileLogRecovery.searches.length === 1);

@@ -368,15 +368,23 @@ function Pager({
   window: win,
   total,
   onPage,
+  reserveSpace = false,
 }: {
   t: Translate;
   window: PageSlice;
   total: number;
   onPage: (page: number) => void;
+  reserveSpace?: boolean;
 }): ReactElement | null {
-  if (win.pageCount <= 1) return null;
+  const paginated = win.pageCount > 1;
+  if (!paginated && !reserveSpace) return null;
   return (
-    <div className="mc-pager" aria-live="polite" data-pager="1">
+    <div
+      className="mc-pager"
+      aria-live={paginated ? 'polite' : undefined}
+      aria-hidden={!paginated || undefined}
+      data-pager={paginated ? '1' : undefined}
+    >
       <span className="mc-pager-status">
         {t('common.pageStatus', { start: win.start + 1, end: win.end, total })}
       </span>
@@ -940,7 +948,7 @@ export function ConnectionsView(props: ConnectionsViewProps): ReactElement {
               </span>
             )}
           </div>
-          <Pager t={t} window={props.logWindow} total={props.logTotal} onPage={props.onLogPage} />
+          <Pager t={t} window={props.logWindow} total={props.logTotal} onPage={props.onLogPage} reserveSpace />
         </div>
       )}
 

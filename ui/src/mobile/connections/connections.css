@@ -636,12 +636,28 @@
 
 /* ═══════════ 日志 ═══════════ */
 
+.m-page:has(> .mc > .mc-body[data-segment='logs']) {
+  height: 100%;
+}
+
+.mc:has(> .mc-body[data-segment='logs']),
+.mc-body[data-segment='logs'] {
+  flex: 1 0 0;
+  min-height: 0;
+}
+
 .mc-logwrap {
+  display: flex;
+  flex-direction: column;
+  /* Leave a readable pane when short windows need the shell to scroll the controls. */
+  flex: 1 0 3em;
+  min-height: 0;
   position: relative;
 }
 
 .mc-logview {
-  max-height: 60vh;
+  flex: 1;
+  min-height: 0;
   overflow-y: auto;
   overscroll-behavior: contain;
   padding: var(--sp-3);
@@ -735,6 +751,30 @@
   gap: var(--sp-3);
   color: hsl(var(--fg-dim));
   font-size: 0.75rem;
+  line-height: 1.5;
+  min-height: 1.5em;
+}
+
+.mc-body[data-segment='logs'] .mc-pager {
+  /* Keep the range and controls on independent rows as the counts change. */
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  flex: none;
+  gap: var(--sp-1);
+}
+
+.mc-body[data-segment='logs'] .mc-pager:not([data-pager]) {
+  visibility: hidden;
+}
+
+.mc-body[data-segment='logs'] .mc-pager-status {
+  overflow-x: auto;
+  white-space: nowrap;
+}
+
+.mc-body[data-segment='logs'] .mc-pager-acts {
+  justify-self: end;
+  flex-wrap: wrap;
 }
 
 .mc-live {

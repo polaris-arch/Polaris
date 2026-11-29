@@ -190,7 +190,6 @@
 /* Log text is monospace and wraps within the scroll pane, including long paths. */
 .mc .mc-logwrap { min-width: 0; }
 .mc .mc-logview {
-  max-height: min(58vh, 520px);
   min-width: 0;
   overflow-x: hidden;
   padding: 8px 10px;
