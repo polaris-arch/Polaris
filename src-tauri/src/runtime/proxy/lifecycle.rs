@@ -1073,7 +1073,13 @@ impl ProxyRuntime {
         let t_stale_sweep = std::time::Instant::now();
         let mut skip_deferred_cleanup = false;
         let legacy_recovery_digest = if completion.is_some_and(|claim| claim.ios_legacy_recovery) {
-            match self.prepare_ios_legacy_recovery(&_tailscale_gate).await {
+            let preparation = self
+                .prepare_ios_legacy_recovery(&_tailscale_gate, requested_generation)
+                .await;
+            if self.gate.generation() != requested_generation {
+                return StartLeg::Superseded;
+            }
+            match preparation {
                 Ok(Some(digest)) => {
                     skip_deferred_cleanup = true;
                     Some(digest)

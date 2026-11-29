@@ -829,11 +829,12 @@ final class VpnPlugin: Plugin {
         DispatchQueue.main.async {
             guard let op = self.begin(invoke, kind: "prepare legacy VPN recovery", requestID: freshVpnRequestID("legacy")) else { return }
             op.deadline?.cancel()
+            let expires = DispatchTime.now() + 10
             let deadline = DispatchWorkItem {
                 self.finish(op, error: vpnError("Reading the legacy VPN profile timed out"))
             }
             op.deadline = deadline
-            DispatchQueue.main.asyncAfter(deadline: .now() + 10, execute: deadline)
+            DispatchQueue.main.asyncAfter(deadline: expires, execute: deadline)
             self.loadManager(create: false) { result in
                 guard self.current(op) else { return }
                 do {
@@ -847,6 +848,10 @@ final class VpnPlugin: Plugin {
                           let candidate = try self.legacyRecoveryCandidate(manager, preference: preference, fencingSession: args.sessionID),
                           vpnIdentityMatches(args.identity, candidate.current.fields) else {
                         throw vpnError("This VPN profile does not qualify for legacy recovery")
+                    }
+                    try self.requireForeground()
+                    guard DispatchTime.now() < expires, manager.connection.status == .disconnected else {
+                        throw vpnError("The legacy VPN recovery request is no longer current")
                     }
                     if let original = candidate.original,
                        args.localRequestID == nil, candidate.originalIsCurrent,

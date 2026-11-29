@@ -1545,6 +1545,7 @@ impl ProxyRuntime {
     pub(super) async fn prepare_ios_legacy_recovery(
         &self,
         ts_gate: &tokio::sync::MutexGuard<'_, ()>,
+        generation: u64,
     ) -> Result<Option<String>, StartError> {
         #[cfg(target_os = "ios")]
         {
@@ -1560,6 +1561,9 @@ impl ProxyRuntime {
             let session = tauri_plugin_polaris_ios::status()
                 .await
                 .map_err(unavailable)?;
+            if self.gate.generation() != generation {
+                return Err(StartError::from("superseded".to_owned()));
+            }
             let pending = self
                 .ios_ready_session
                 .read()
@@ -1579,12 +1583,15 @@ impl ProxyRuntime {
             }) {
                 return Err(custody_unknown());
             }
-            match tauri_plugin_polaris_ios::prepare_legacy_recovery(
+            let preparation = tauri_plugin_polaris_ios::prepare_legacy_recovery(
                 &session,
                 pending.as_ref().map(|owner| owner.request_id()),
             )
-            .await
-            {
+            .await;
+            if self.gate.generation() != generation {
+                return Err(StartError::from("superseded".to_owned()));
+            }
+            match preparation {
                 Ok(LegacyRecoveryPreparation::Ready {
                     report_digest,
                     fenced_request_id,
@@ -1631,7 +1638,7 @@ impl ProxyRuntime {
         }
         #[cfg(not(target_os = "ios"))]
         {
-            let _ = ts_gate;
+            let _ = (ts_gate, generation);
             Err(StartError::from(
                 "Legacy VPN recovery is only available on iOS".to_owned(),
             ))
