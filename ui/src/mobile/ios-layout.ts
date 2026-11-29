@@ -1,6 +1,8 @@
 /** UIKit regions use physical WebView points. These helpers never partition the scroll/list DOM. */
 export interface LayoutRect { x: number; y: number; width: number; height: number }
-export interface ReservedRegion extends LayoutRect { kind: 'division' | 'occlusion'; orientation?: 'horizontal' | 'vertical' }
+export interface ReservedRegion extends LayoutRect {
+  kind: 'division' | 'occlusion'; orientation?: 'horizontal' | 'vertical'; isFlatHinge?: boolean;
+}
 interface VerticalBarLayout { frame: LayoutRect; statusBar?: LayoutRect }
 export interface IosViewportValue {
   width: number;
@@ -98,24 +100,39 @@ export function applyNativeFoldLayout(value: IosViewportValue | null): void {
   const factor = value ? root.clientWidth / value.width / viewport.scale : 0;
   const horizontal = division && (division.orientation === 'horizontal' ||
     (division.orientation !== 'vertical' && division.width > division.height));
+  const flatHinge = horizontal && division?.isFlatHinge === true;
   const origin = horizontal ? viewport.y : viewport.x;
   const start = division ? horizontal ? division.y : division.x : 0;
   const gap = division ? horizontal ? division.height : division.width : 0;
   const limit = value ? origin + (horizontal ? value.height : value.width) * factor : 0;
-  const posture = division && finite(factor) && factor > 0 && finite(start) && finite(gap) && finite(limit) && start > origin && start + gap < limit
+  const end = start + gap;
+  // Keep the existing horizontal posture and use the larger remaining pane
+  // when the IME resizes or pans the WebView.
+  const visibleBottom = Math.min(limit, bottom(viewport));
+  const upperHeight = Math.min(visibleBottom, start) - viewport.y;
+  const lowerHeight = visibleBottom - Math.max(viewport.y, end);
+  const lowerPane = flatHinge && lowerHeight > Math.max(0, upperHeight);
+  const fits = flatHinge ? lowerPane || upperHeight > 0 : start > origin && end < limit;
+  const posture = division && finite(factor) && factor > 0 && finite(start) && finite(gap) && finite(limit) && fits
     ? horizontal ? 'tabletop' : 'book' : '';
   const previous = `${root.dataset.foldPosture ?? ''}:${root.style.getPropertyValue('--fold-start')}:${root.style.getPropertyValue('--fold-end')}`;
+  const usesLowerPane = Boolean(posture && lowerPane);
+  const paneChanged = (root.dataset.foldLowerPane !== undefined) !== usesLowerPane;
+  if (paneChanged) {
+    if (usesLowerPane) root.dataset.foldLowerPane = '';
+    else delete root.dataset.foldLowerPane;
+  }
   if (posture) {
     root.dataset.foldPosture = posture;
     root.style.setProperty('--fold-start', `${start}px`);
-    root.style.setProperty('--fold-end', `${start + gap}px`);
+    root.style.setProperty('--fold-end', `${end}px`);
     root.style.setProperty('--fold-gap', `${gap}px`);
   } else {
     delete root.dataset.foldPosture;
     for (const key of ['--fold-start', '--fold-end', '--fold-gap']) root.style.removeProperty(key);
   }
   const next = `${root.dataset.foldPosture ?? ''}:${root.style.getPropertyValue('--fold-start')}:${root.style.getPropertyValue('--fold-end')}`;
-  if (next !== previous) window.dispatchEvent(new Event('polaris-fold-layout-change'));
+  if (next !== previous || paneChanged) window.dispatchEvent(new Event('polaris-fold-layout-change'));
 }
 
 /** Android publishes separating fold and hinge divisions in WebView pixels, through the same

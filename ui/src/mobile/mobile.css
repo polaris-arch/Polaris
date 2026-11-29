@@ -1161,8 +1161,8 @@ button.m-pending-text {
   .m-toast-dismissible .m-toast-close { grid-row: 2; grid-column: 2; align-self: start; }
 }
 
-/* Only active native divisions select tabletop. Keep the complete app and its
-   overlays above the fold; the lower display belongs to the system keyboard. */
+/* Keep the app and overlays above a half-open fold, where the lower display
+   belongs to the system keyboard. */
 :root[data-fold-posture='tabletop'] .m-shell {
   height: min(var(--m-vv-height, 100%), calc(var(--fold-start) - var(--m-vv-top, 0px)));
   padding-bottom: 0;
@@ -1176,6 +1176,18 @@ button.m-pending-text {
   height: min(var(--m-vv-height, 100%), calc(var(--fold-start) - var(--m-vv-top, 0px)));
   bottom: auto;
 }
+/* A flat physical hinge can have a larger work area below it. Keep the full
+   privacy scrim and apply the pane only to the app and overlay contents. */
+:root[data-fold-lower-pane] {
+  --fold-lower-top: max(var(--fold-end), var(--m-vv-top, 0px));
+  --fold-lower-height: calc(var(--m-vv-height, 100%) + var(--m-vv-top, 0px) - var(--fold-lower-top));
+}
+:root[data-fold-lower-pane] :is(.m-shell, .m-form-layer, .m-select-layer, .m-lock-viewport) {
+  --safe-t: 0px;
+  top: var(--fold-lower-top);
+  height: var(--fold-lower-height);
+}
+:root[data-fold-lower-pane] .m-nav { max-height: var(--fold-lower-height); }
 :root[data-mobile-os='ios'][data-fold-posture='tabletop'] .m-form-layer,
 :root[data-mobile-os='ios'][data-fold-posture='tabletop'] .m-select-layer,
 :root[data-mobile-os='ios'][data-fold-posture='tabletop'] .m-lock-viewport {

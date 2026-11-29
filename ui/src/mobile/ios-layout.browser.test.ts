@@ -548,17 +548,83 @@ describe('local UIKit reserved-region consumption', () => {
         expect(bounds.y + bounds.height).toBeLessThanOrEqual(390);
       }
       expect(await page.locator('[data-overlay="privacy-lock"]').boundingBox()).toEqual({ x: 0, y: 0, width: 1100, height: 800 });
-      await page.evaluate((os) => {
-        if (os === 'ios') {
+      if (platform === 'android') {
+        // Window-space hinge and pane, with independent WebView origin and DOM pan.
+        const layouts = [
+          { viewport: [0, 0, 800], pane: [150, 650] },
+          { viewport: [0, 36, 324], pane: [150, 174] },
+          { viewport: [12, 36, 264], pane: [150, 126] },
+          { viewport: [0, 0, 180], pane: [0, 114] },
+          { viewport: [0, 0, 130], pane: [0, 114] },
+          { viewport: [0, 0, 800], pane: [0, 380], hinge: [380, 420] },
+          { viewport: [350, 0, 450], pane: [420, 380], hinge: [380, 420] },
+          { viewport: [400, 0, 400], pane: [420, 380], hinge: [380, 420] },
+          { viewport: [420, 0, 380], pane: [420, 380], hinge: [380, 420] },
+          { viewport: [0, 0, 800], pane: [150, 650] },
+        ];
+        for (const { viewport: [hostTop, pan, height], pane: [paneTop, paneHeight], hinge: [hingeStart, hingeEnd] = [114, 150] } of layouts) {
+          await page.evaluate(({ hostTop, pan, height, hingeStart, hingeEnd }) => {
+            const root = document.documentElement;
+            root.style.setProperty('--safe-t', '32px');
+            root.style.setProperty('--safe-b', '24px');
+            root.style.setProperty('--m-vv-top', `${pan}px`);
+            root.style.setProperty('--m-vv-height', `${height}px`);
+            Object.defineProperties(window.visualViewport!, {
+              offsetTop: { configurable: true, value: pan }, height: { configurable: true, value: height },
+            });
+            const snapshot = window.__polarisAndroidViewport!;
+            snapshot.value.height = height * 2;
+            const hingeTop = Math.max(0, hingeStart - hostTop), hingeBottom = Math.min(height, hingeEnd - hostTop);
+            snapshot.value.reservedRegions = hingeBottom > hingeTop ? [{ kind: 'division', orientation: 'horizontal', x: 0,
+              y: hingeTop * 2, width: 2200, height: (hingeBottom - hingeTop) * 2, isFlatHinge: true }] : [];
+            snapshot.sequence += 1;
+            window.dispatchEvent(new Event('polaris-android-viewport-change'));
+          }, { hostTop, pan, height, hingeStart, hingeEnd });
+          await settle(page);
+          // The hinge must only hit the full privacy scrim, even after an internal pan.
+          const hingeHitY = Math.min(hingeEnd, hostTop + height) - 1;
+          if (hingeHitY >= Math.max(hingeStart, hostTop)) {
+            expect(await page.evaluate((layoutY) => document.elementFromPoint(550, layoutY)?.getAttribute('data-overlay'),
+              hingeHitY - hostTop + pan)).toBe('privacy-lock');
+          } else expect(await page.locator('html').getAttribute('data-fold-posture')).toBeNull();
+          for (const selector of ['.m-shell', '.m-form-layer', '.m-select-layer', '.m-lock-viewport']) {
+            const bounds = (await page.locator(selector).boundingBox())!;
+            expect([bounds.y - pan + hostTop, bounds.height]).toEqual([paneTop, paneHeight]);
+          }
+          if (pan) {
+            expect(await page.locator('.m-lock-content input').evaluate((el, { hostTop, pan, height, hingeEnd }) => {
+              const { left, width, top, bottom } = el.getBoundingClientRect();
+              const physicalTop = top - pan + hostTop, physicalBottom = bottom - pan + hostTop;
+              return physicalTop >= hingeEnd && physicalBottom <= hostTop + height &&
+                document.elementFromPoint(left + width / 2, (top + bottom) / 2) === el;
+            }, { hostTop, pan, height, hingeEnd })).toBe(true);
+          }
+          expect(await page.locator('[data-overlay="privacy-lock"]').boundingBox()).toEqual({ x: 0, y: 0, width: 1100, height: 800 });
+        }
+        const input = (await page.locator('.m-lock-content input').boundingBox())!;
+        expect(input.y).toBeGreaterThanOrEqual(150);
+        expect(input.y + input.height).toBeLessThanOrEqual(800 - 24);
+        await page.locator('[data-overlay="privacy-lock"],.m-select-layer,.m-form-layer').evaluateAll(layers => {
+          for (const layer of layers as HTMLElement[]) layer.style.visibility = 'hidden';
+        });
+        for (const selector of ['.h-connect-action', '.m-pending-btn', '.m-nav-item:last-child']) {
+          expect(await page.locator(selector).evaluate(el => {
+            const { x, y, width, height } = el.getBoundingClientRect();
+            return y >= 150 && y + height <= 800 - 24 && el.contains(document.elementFromPoint(x + width / 2, y + height / 2));
+          })).toBe(true);
+        }
+        expect(await page.locator('.m-scroll').evaluate(el => el.scrollTop)).toBe(0);
+      } else {
+        await page.evaluate(() => {
           window.__polarisIosViewport!.value.keyboardVisibleBottom = 600;
           Object.defineProperty(window.visualViewport!, 'height', { configurable: true, get: () => 300 });
-        } else document.documentElement.style.setProperty('--m-vv-height', '300px');
-        window.dispatchEvent(new Event(`polaris-${os}-viewport-change`));
-      }, platform);
-      await settle(page);
-      for (const selector of ['.m-shell','.m-form-layer','.m-select-layer','.m-lock-viewport']) {
-        const bounds = (await page.locator(selector).boundingBox())!;
-        expect(bounds.y + bounds.height).toBeLessThanOrEqual(300);
+          window.dispatchEvent(new Event('polaris-ios-viewport-change'));
+        });
+        await settle(page);
+        for (const selector of ['.m-shell','.m-form-layer','.m-select-layer','.m-lock-viewport']) {
+          const bounds = (await page.locator(selector).boundingBox())!;
+          expect(bounds.y + bounds.height).toBeLessThanOrEqual(300);
+        }
       }
       await page.evaluate((os) => {
         const snapshot = os === 'ios' ? window.__polarisIosViewport! : window.__polarisAndroidViewport!;
@@ -568,6 +634,7 @@ describe('local UIKit reserved-region consumption', () => {
       }, platform);
       await settle(page);
       expect(await page.locator('html').getAttribute('data-fold-posture')).toBeNull();
+      expect(await page.locator('html').getAttribute('data-fold-lower-pane')).toBeNull();
       expect(await page.locator('#draft').inputValue()).toBe('original');
     } finally { await page.close(); }
   });

@@ -677,10 +677,16 @@ class MainActivity : TauriActivity() {
       val top = (bounds.top - origin[1]).coerceAtLeast(0)
       val right = (bounds.right - origin[0]).coerceAtMost(webView.width)
       val bottom = (bounds.bottom - origin[1]).coerceAtMost(webView.height)
+      val horizontal = feature.orientation == FoldingFeature.Orientation.HORIZONTAL
+      val flatHinge = horizontal && feature.state == FoldingFeature.State.FLAT &&
+        feature.occlusionType == FoldingFeature.OcclusionType.FULL
+      if (flatHinge && (right <= left || bottom <= top)) return@let
       if (right >= left && bottom >= top && (right > left || bottom > top)) {
-        regions.put(JSONObject().put("kind", "division").put("x", left).put("y", top)
-          .put("orientation", if (feature.orientation == FoldingFeature.Orientation.HORIZONTAL) "horizontal" else "vertical")
-          .put("width", right - left).put("height", bottom - top))
+        val region = JSONObject().put("kind", "division").put("x", left).put("y", top)
+          .put("orientation", if (horizontal) "horizontal" else "vertical")
+          .put("width", right - left).put("height", bottom - top)
+        if (flatHinge) region.put("isFlatHinge", true)
+        regions.put(region)
       }
     }
     val value = JSONObject().put("width", webView.width).put("height", webView.height)
