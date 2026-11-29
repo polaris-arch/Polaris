@@ -1462,10 +1462,21 @@ mod filesystem {
 
     #[test]
     fn parent_prepared_sync_failure_retains_completed_candidate_and_exact_originals() {
+        let Some(_fixture) = exact_fixture_scope(
+            module_path!(),
+            "parent_prepared_sync_failure_retains_completed_candidate_and_exact_originals",
+        ) else {
+            return;
+        };
         let f = Fixture::new();
         let before = lease_identity(&f);
         let injection = fail_once(Point::StageSync);
-        assert!(parent_install(&f).is_err());
+        let error = parent_install(&f).unwrap_err();
+        assert_eq!(
+            error.to_string(),
+            "injected boundary failure",
+            "expected the StageSync checkpoint"
+        );
         drop(injection);
         f.assert_originals();
         assert_eq!(lease_identity(&f), before);
