@@ -341,8 +341,10 @@ describe('O07 shared config with fenced ancillary hydration', () => {
   it('selection feedback uses the shared settlement receipt and current presentation fence', () => {
     const start = MENU.indexOf('const switchExit =');
     const body = MENU.slice(start, MENU.indexOf('\n  const switchNode =', start));
-    const hasFence = (source: string) => /const receipt = await useAppStore\.getState\(\)\.switchServer\(id\);\s*if \(!current\(\) \|\| !receipt\) return;\s*const feedback = traySwitchFeedback\(receipt, node, t\)/.test(source);
+    const hasFence = (source: string) => /const receipt = await useAppStore\.getState\(\)\.switchServer\(id\);\s*if \(reconcile\(current\(\) \? receipt : null\) \|\| !current\(\) \|\| !receipt\) return;\s*const feedback = traySwitchFeedback\(receipt, node, t\)/.test(source);
     expect(hasFence(body)).toBe(true);
+    expect(hasFence(body.replace('reconcile(current() ? receipt : null) || ', ''))).toBe(false);
+    expect(hasFence(body.replace('current() ? receipt : null', 'receipt'))).toBe(false);
     expect(hasFence(body.replace('!current() || ', ''))).toBe(false);
     expect(hasFence(body.replace(' || !receipt', ''))).toBe(false);
     expect(body).not.toContain('api.config.get(');

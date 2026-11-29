@@ -955,7 +955,7 @@ impl ProxyErrorEmitter for AppHandleProxyErrorEmitter {
             crate::app_tray::notify_user(
                 &self.app,
                 &i18n::t(lang, action_key),
-                &i18n::t(lang, key::TRAY_SWITCH_REJECTED),
+                &i18n::t(lang, key::NATIVE_SWITCH_REJECTED),
             );
             return;
         }

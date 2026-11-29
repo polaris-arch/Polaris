@@ -42,7 +42,6 @@
     "actionFailed": "«{{action}}» ناموفق بود: {{detail}}",
     "actionFailedDetail": "عملیات انجام نشد",
     "switchPending": "{{node}} ذخیره شد؛ تغییر اتصال در حال اعمال است",
-    "switchRejected": "تغییر خروجی انجام نشد.",
     "switchRestarting": "{{node}}؛ راه‌اندازی مجدد",
     "switchRequiresApply": "{{node}} ذخیره شد؛ پیش از استفاده تغییرات معلق را اعمال کنید"
   },
@@ -112,6 +111,7 @@
     "unknownError": "خطای ناشناخته",
     "unsavedConfigChanges": "تغییرات پیکربندی ذخیره‌نشده وجود دارد. پیش از اتصال Polaris را باز کنید و آن‌ها را ذخیره یا بازنشانی کنید.",
     "speedTestComplete": "تست سرعت تمام شد. برای دیدن نتایج Polaris را باز کنید.",
+    "switchRejected": "تغییر خروجی انجام نشد.",
     "fatalPageTitle": "راه‌اندازی رابط کاربری انجام نشد",
     "fatalPageBody": "رابط کاربری بارگیری نشد. دوباره بارگیری کنید. اتصال پراکسی شما تحت تأثیر نیست.",
     "fatalPageReload": "بارگیری مجدد",

@@ -365,7 +365,6 @@ pub mod key {
     /// 直连模式下无效。
     pub const TRAY_NO_EFFECT_IN_DIRECT: &str = "tray.noEffectInDirect";
     pub const TRAY_SWITCH_PENDING: &str = "tray.switchPending";
-    pub const TRAY_SWITCH_REJECTED: &str = "tray.switchRejected";
     pub const TRAY_SWITCH_REQUIRES_APPLY: &str = "tray.switchRequiresApply";
     /// 接管方式子菜单标题。
     pub const TRAY_GROUP_TAKEOVER: &str = "tray.groupTakeover";
@@ -490,6 +489,8 @@ pub mod key {
     pub const NATIVE_UNSAVED_CONFIG_CHANGES: &str = "native.unsavedConfigChanges";
     /// Linux 原生托盘测速完成后的系统通知正文。
     pub const NATIVE_SPEED_TEST_COMPLETE: &str = "native.speedTestComplete";
+    /// Linux 原生托盘切换出口被拒绝后的系统通知正文。
+    pub const NATIVE_SWITCH_REJECTED: &str = "native.switchRejected";
     /// 主窗口 renderer 连续初始化失败后的终局页标题。
     pub const NATIVE_FATAL_PAGE_TITLE: &str = "native.fatalPageTitle";
     /// 主窗口 renderer 连续初始化失败后的终局页正文。

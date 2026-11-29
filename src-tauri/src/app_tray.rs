@@ -1046,7 +1046,7 @@ pub(crate) fn native_exit_selection_notice(
         "pending" if tracks_rejection => None,
         "pending" => Some(crate::i18n::key::TRAY_SWITCH_PENDING),
         "deferred" => Some(crate::i18n::key::TRAY_SWITCH_REQUIRES_APPLY),
-        "rejected" => Some(crate::i18n::key::TRAY_SWITCH_REJECTED),
+        "rejected" => Some(crate::i18n::key::NATIVE_SWITCH_REJECTED),
         _ => Some(crate::i18n::key::NATIVE_UNKNOWN_ERROR),
     }
 }

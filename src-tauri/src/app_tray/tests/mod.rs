@@ -671,7 +671,7 @@ fn native_exit_selection_notifies_only_when_the_receipt_needs_attention() {
     );
     assert_eq!(
         native_exit_selection_notice("rejected", false),
-        Some(key::TRAY_SWITCH_REJECTED)
+        Some(key::NATIVE_SWITCH_REJECTED)
     );
     assert_eq!(
         native_exit_selection_notice("unknown", false),
