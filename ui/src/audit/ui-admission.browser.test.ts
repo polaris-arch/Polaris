@@ -75,7 +75,9 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS==='1')('UIP01/02/04/05 actual R
   }finally{await page.close();}
  });
  it('UIP05 old failure cannot release newer busy state; protocol switch invalidates response',async()=>{
-  const page=await browser.newPage();try{await page.goto(origin+'/__audit-ui?key');const label=await page.evaluate(()=>(window as any).__privateLabel);const field=page.getByLabel(label,{exact:false});const generated=await page.evaluate(()=>(window as any).__generateLabel);const derived=await page.evaluate(()=>(window as any).__deriveLabel);
+  const page=await browser.newPage();try{await page.goto(origin+'/__audit-ui?key');
+   await page.waitForFunction(()=>typeof (window as any).__privateLabel==='string');
+   const label=await page.evaluate(()=>(window as any).__privateLabel);const field=page.getByLabel(label).and(page.locator('input'));const generated=await page.evaluate(()=>(window as any).__generateLabel);const derived=await page.evaluate(()=>(window as any).__deriveLabel);
    await page.getByRole('button',{name:generated,exact:true}).click();await field.fill('new-private');await page.getByRole('button',{name:derived,exact:true}).click();
    await page.evaluate(()=>(window as any).__keyRequests[0].reject(new Error('obsolete failure')));await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>resolve(null))));
    // The current request still owns busy. No third backend call can be started.
@@ -86,7 +88,9 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS==='1')('UIP01/02/04/05 actual R
   }finally{await page.close();}
  });
  it('UIP05 edited private key wins over old generated/derived responses; unmount invalidates',async()=>{
-  const page=await browser.newPage();try{await page.goto(origin+'/__audit-ui?key');const label=await page.evaluate(()=>(window as any).__privateLabel);const field=page.getByLabel(label,{exact:false});const generated=await page.evaluate(()=>(window as any).__generateLabel);const derived=await page.evaluate(()=>(window as any).__deriveLabel);
+  const page=await browser.newPage();try{await page.goto(origin+'/__audit-ui?key');
+   await page.waitForFunction(()=>typeof (window as any).__privateLabel==='string');
+   const label=await page.evaluate(()=>(window as any).__privateLabel);const field=page.getByLabel(label).and(page.locator('input'));const generated=await page.evaluate(()=>(window as any).__generateLabel);const derived=await page.evaluate(()=>(window as any).__deriveLabel);
    await page.getByRole('button',{name:generated,exact:true}).click();await field.fill('user-key-B');await page.evaluate(()=>(window as any).__keyRequests[0].resolve({privateKey:'old-generated-A',publicKey:'public-A'}));await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>resolve(null))));expect(await field.inputValue()).toBe('user-key-B');expect(await page.locator('#mnf-tc-pub').inputValue()).toBe('');
    await page.getByRole('button',{name:derived,exact:true}).click();await field.fill('user-key-C');await page.evaluate(()=>(window as any).__keyRequests[1].resolve({privateKey:'user-key-B',publicKey:'public-B'}));await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>resolve(null))));expect(await field.inputValue()).toBe('user-key-C');expect(await page.locator('#mnf-tc-pub').inputValue()).toBe('');
    await page.getByRole('button',{name:derived,exact:true}).click();await page.evaluate(()=>{(window as any).__unmount();});await page.getByText('Unmounted').waitFor();await page.evaluate(()=>(window as any).__keyRequests[2].resolve({privateKey:'user-key-C',publicKey:'late-public-C'}));expect(await page.locator('#mnf-tc-pub').count()).toBe(0);

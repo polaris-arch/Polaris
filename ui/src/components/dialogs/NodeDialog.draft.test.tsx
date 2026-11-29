@@ -16,7 +16,7 @@ await i18nReady; await i18n.changeLanguage('en-US');
 systemApi.listNetworkInterfaces = async () => [];
 const test = window.__n1 = { requests: [], reset: null, unmount: null };
 api.server.tailcatKeypair = input => new Promise((resolve, reject) => test.requests.push({ input, resolve, reject }));
-useAppStore.setState({ servers: [], config: { servers: [], subscriptions: [] } });
+useAppStore.setState({ privacyMode: false, servers: [], config: { servers: [], subscriptions: [] } });
 function App() {
  const [revision, setRevision] = useState(0), [visible, setVisible] = useState(true);
  test.reset = () => { setRevision(n => n + 1); setVisible(true); };
@@ -53,7 +53,10 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('N1 real component tra
       await page.getByRole('button', { name: 'Show public key', exact: true }).click();
       await page.evaluate(() => (window as any).__n1.requests[1].resolve({ privateKey: 'unused', publicKey: 'new-public' }));
       await page.waitForFunction(() => (document.querySelector('[aria-label="Client public key"]') as HTMLInputElement)?.value === 'new-public');
-      await page.evaluate(() => (window as any).__n1.requests[0].resolve({ privateKey: 'stale-private', publicKey: 'stale-public' }));
+      await page.evaluate(() => {
+        (window as any).__n1.requests[0].resolve({ privateKey: 'stale-private', publicKey: 'stale-public' });
+        return new Promise(resolve => requestAnimationFrame(() => resolve(null)));
+      });
       expect(await page.locator('#nd-f-privateKey').inputValue()).toBe('user-edited-private');
       expect(await page.getByLabel('Client public key', { exact: true }).inputValue()).toBe('new-public');
     } finally { await page.close(); }
@@ -67,7 +70,10 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('N1 real component tra
       await page.getByText('Unmounted', { exact: true }).waitFor();
       await page.evaluate(() => (window as any).__n1.reset());
       await page.getByRole('button', { name: 'Generate key pair', exact: true }).waitFor();
-      await page.evaluate(() => (window as any).__n1.requests[0].resolve({ privateKey: 'stale-private', publicKey: 'stale-public' }));
+      await page.evaluate(() => {
+        (window as any).__n1.requests[0].resolve({ privateKey: 'stale-private', publicKey: 'stale-public' });
+        return new Promise(resolve => requestAnimationFrame(() => resolve(null)));
+      });
       expect(await page.locator('#nd-f-privateKey').inputValue()).toBe('');
       expect(await page.getByLabel('Client public key', { exact: true }).inputValue()).toBe('');
     } finally { await page.close(); }
