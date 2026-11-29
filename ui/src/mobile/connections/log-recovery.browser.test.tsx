@@ -198,7 +198,8 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile log ownership 
       const append = (rows: LogRow[]) => page.evaluate(rows => {
         (window as any).__mobileLogRecovery.listeners[0].callback(rows);
       }, rows);
-      const rows = Array.from({ length: 500 }, (_, index) => row(index + 1, `matching ${index + 1}`));
+      const rows = Array.from({ length: 500 }, (_, index) =>
+        row(index + 1, index === 120 ? `matching 121 ${'fixture-segment/'.repeat(20)}` : `matching ${index + 1}`));
       await hydrate(page, 0, []);
       const empty = (await log.boundingBox())!;
       expect(await page.locator('.mc-pager').getByRole('button').count()).toBe(0);
@@ -208,6 +209,9 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile log ownership 
       await append(rows.slice(1, 121));
       await page.getByText('121–121 из 121', { exact: true }).waitFor();
       expect(await log.boundingBox()).toEqual(empty);
+      await page.setViewportSize({ width: 320, height: 600 });
+      await expect.poll(() => log.evaluate(el => el.scrollHeight - el.clientHeight - el.scrollTop)).toBeLessThanOrEqual(1);
+      await page.setViewportSize({ width: 320, height: 923 });
       await append(rows.slice(121));
       await page.getByText('481–500 из 500', { exact: true }).waitFor();
       expect(await log.boundingBox()).toEqual(empty);
@@ -229,6 +233,15 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile log ownership 
       const history = await lines.allTextContents();
       expect(history).toHaveLength(20);
       expect(history[0]).toContain('matching 461');
+      const pausedOffset = await log.evaluate(el => { el.scrollTop = 24; return el.scrollTop; });
+      expect(pausedOffset).toBeGreaterThan(0);
+      await page.setViewportSize({ width: 320, height: 600 });
+      const resizedOffset = await log.evaluate(async el => {
+        await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+        return el.scrollTop;
+      });
+      expect(resizedOffset).toBeCloseTo(pausedOffset, 0);
+      await page.setViewportSize({ width: 320, height: 923 });
 
       await page.evaluate(rows => (window as any).__mobileLogRecovery.listeners[0].callback(rows), [row(501, 'matching 501')]);
       await page.locator('[data-log-jump] .mc-cnt').getByText('1', { exact: true }).waitFor();

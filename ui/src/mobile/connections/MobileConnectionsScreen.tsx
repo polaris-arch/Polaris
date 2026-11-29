@@ -680,6 +680,17 @@ export function MobileConnectionsScreen(): ReactElement {
     if (segment === 'logs' && follow) scrollLogsToBottom();
   }, [segment, logRows, follow, scrollLogsToBottom]);
 
+  const hasLogRows = logRows.length > 0;
+  useEffect(() => {
+    const view = logViewRef.current;
+    if (segment !== 'logs' || !hasLogRows || !view) return;
+    const resize = new ResizeObserver(() => {
+      if (followRef.current) scrollLogsToBottom();
+    });
+    resize.observe(view);
+    return () => resize.disconnect();
+  }, [segment, hasLogRows, scrollLogsToBottom]);
+
   /* 离底检测：只有**用户**滚动脱离底部才打断跟随。首次水合、字体重排、程序化吸底
      都会发 scroll，把它们算成用户意图 ⇒ 跟随会自己莫名其妙断掉。 */
   useEffect(() => {
