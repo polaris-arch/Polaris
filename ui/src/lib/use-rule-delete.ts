@@ -26,19 +26,53 @@
  * 成功后的收尾动作同理留给调用点（弹窗要 `close()`，列表什么都不用做 —— 行自己会消失）。
  */
 
-import { useCallback, useMemo } from 'react';
+import { useCallback, useLayoutEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { Rule } from '@/contracts/types';
 import { api } from '@/ipc';
 import { effectiveCollection, useAppStore, useEffectiveRules } from '@/store/app-store';
 import { useStagedConfigStore } from '@/store/staged-config-store';
 import { getStagingActive } from '@/store/use-staging-active';
+import type { ConfirmTwice } from '@/lib/confirm-twice';
 import { configCanonicalText, editRoute, splitStagedOnly, stagedOnlyIds } from '@/lib/staged-config';
 
-/** 删一条规则；失败抛出（调用点自己决定怎么报）。 */
-export type DeleteRuleFn = (rule: Rule) => Promise<void>;
+type RulePlane = 'route' | 'dns';
 
-export function useRuleDelete(plane: 'route' | 'dns' = 'route'): DeleteRuleFn {
+const ruleDeleteKey = (plane: RulePlane, rule: Rule) => `rule-del:${plane}:${configCanonicalText(rule)}`;
+
+/** Keep the screen's single confirmation slot, tied to the full rule that was shown. */
+export function useRuleDeleteConfirmation(
+  { armed, confirmTwice, reset }: ConfirmTwice,
+  plane: RulePlane | undefined,
+  visibleRules: readonly Rule[] | undefined,
+) {
+  const [target, setTarget] = useState<{ key: string; plane: RulePlane; rule: Rule } | null>(null);
+  const armedRule = useMemo(() => {
+    if (!target || armed !== target.key || plane !== target.plane) return undefined;
+    const rule = visibleRules?.find(({ id }) => id === target.rule.id);
+    if (rule === target.rule || (rule && armed === ruleDeleteKey(plane, rule))) return rule;
+    return undefined;
+  }, [armed, plane, target, visibleRules]);
+
+  useLayoutEffect(() => {
+    if (!target || armedRule) return;
+    if (armed === target.key) reset();
+    setTarget(null);
+  }, [armed, armedRule, reset, target]);
+
+  const confirmRuleDelete = useCallback((rulePlane: RulePlane, rule: Rule, action: () => void) => {
+    const key = ruleDeleteKey(rulePlane, rule);
+    setTarget({ key, plane: rulePlane, rule });
+    confirmTwice(key, action);
+  }, [confirmTwice]);
+
+  return { armedRule, confirmRuleDelete };
+}
+
+/** Returns false when the existing staged transaction declines the deletion. */
+export type DeleteRuleFn = (rule: Rule) => Promise<boolean>;
+
+export function useRuleDelete(plane: RulePlane = 'route'): DeleteRuleFn {
   const { t } = useTranslation();
   const loadConfig = useAppStore((s) => s.loadConfig);
   const submitEdit = useStagedConfigStore((s) => s.submit);
@@ -63,7 +97,7 @@ export function useRuleDelete(plane: 'route' | 'dns' = 'route'): DeleteRuleFn {
       const stagingEnabled = getStagingActive();
       const effective = effectiveCollection(collectionKey, disk, entries);
       const current = effective.find((candidate) => candidate.id === rule.id);
-      if (!current || configCanonicalText(current) !== configCanonicalText(rule)) {
+      if (!current || (current !== rule && configCanonicalText(current) !== configCanonicalText(rule))) {
         throw new Error('RULE_CONFLICT');
       }
       // 配置暂存闸门（与 NodeDialog 同形）。规则删除是纯配置变更；节点/资源等带磁盘或远端清理的
@@ -80,24 +114,25 @@ export function useRuleDelete(plane: 'route' | 'dns' = 'route'): DeleteRuleFn {
         collectionKey
       );
       for (const entryId of split.revertEntryIds) revertStaged(entryId);
-      if (split.backend.length === 0) return;
+      if (split.backend.length === 0) return true;
       const stageRule =
         plane === 'dns'
           ? editRoute('dnsRules', stagingEnabled) === 'staged'
           : editRoute('trafficRules', stagingEnabled) === 'staged';
       if (stageRule) {
-        await submitEdit({
+        const outcome = await submitEdit({
           id: `rule:${rule.id}`,
           kind: 'rule',
           label: `${t('rules.deleteRule')} ${rule.remarks || rule.type}`,
           entityPath: [collectionKey, rule.id],
           nextValue: null,
         });
-        return;
+        return outcome !== 'ignored';
       }
       await api.rules.delete(rule.id, plane, rule);
       // 写后端即刷 store，否则列表里被删的那条还在（store.rules 只由 loadConfig/saveConfig 写）。
       void loadConfig(true);
+      return true;
     },
     [t, loadConfig, submitEdit, stagedEntries, revertStaged, stagedOnlyRuleIds, collectionKey, plane]
   );

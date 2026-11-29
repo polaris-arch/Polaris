@@ -5,15 +5,18 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 const root = path.resolve(import.meta.dirname, '../..');
 const entry = `
 import React from 'react';
+import { flushSync } from 'react-dom';
 import { createRoot } from 'react-dom/client';
 import { RuleDialog } from '/src/components/dialogs/RuleDialog';
+import { useDialogStore } from '/src/components/dialogs/dialog-store';
 import { RulesScreen } from '/src/components/screens/rules/RulesScreen';
 import { MobileHomeScreen } from '/src/mobile/home/MobileHomeScreen';
 import { MobileConnectionsScreen } from '/src/mobile/connections/MobileConnectionsScreen';
 import { ruleAppendTargets } from '/src/components/dialogs/rule-append';
 import { useAppStore } from '/src/store/app-store';
 import { useStagedConfigStore } from '/src/store/staged-config-store';
-import { api } from '/src/ipc';
+import { setToastImpl } from '/src/lib/error-handler';
+import { api, IpcError } from '/src/ipc';
 import i18n, { i18nReady } from '/src/i18n';
 import '/src/styles/index.css';
 await i18nReady; await i18n.changeLanguage('en-US');
@@ -21,27 +24,51 @@ const params = new URLSearchParams(location.search);
 const plane = params.get('plane') === 'dns' ? 'dns' : 'route';
 const mode = params.get('mode') ?? 'list';
 const collection = plane === 'dns' ? 'dnsRules' : 'trafficRules';
-const rule = { id:'r',type:'domain',values:['a.example'],action:'proxy',enabled:true,
+const rule = { id:'r',type:'domain',values:['a.example'],action:'proxy',enabled:true,remarks:'Original rule',
  ...(plane==='dns'?{effects:{dns:{enabled:true,action:{type:'fakeIp'}}}}:{}) };
 const config = { servers:[], subscriptions:[], trafficRules:plane==='route'?[rule]:[], dnsRules:plane==='dns'?[rule]:[],
   dnsServers:[], dnsServerGroups:[], networkProfiles:[], appRules:[], customRules:[], regionRouting:{}, tunConfig:{}, dnsConfig:{} };
 const subject={kind:'domain',type:'domain',value:'b.example'};
-const test = window.__n1 = { calls:[], errors:[], subject, rule, target:ruleAppendTargets([rule],subject)[0],
+let disk = config;
+const test = window.__n1 = { calls:[], saves:[], notices:[], subject, rule, target:ruleAppendTargets([rule],subject)[0],
+ conflictText:i18n.t('home.pendingHotConflict'), draftBlockedText:i18n.t('home.stagedOnlyBlocked'),
  entries:()=>useStagedConfigStore.getState().entries };
+setToastImpl({ error:(message)=>test.notices.push(message), warning:(_message,opts)=>test.notices.push(opts?.description) });
 for (const group of Object.values(api)) if(group && typeof group==='object') for(const key of Object.keys(group)) {
  if(typeof group[key]==='function') group[key]=key.startsWith('on')?()=>()=>{}:async()=>null;
 }
-api.config.get=async()=>config;
+api.config.onChangedReady=async()=>()=>{};
+api.config.get=async()=>disk;
+api.config.save=async(...args)=>{test.saves.push(args);return {status:'needsManual'};};
 api.ruleResources.list=async()=>[];
-api.rules.delete=async(...args)=>{test.calls.push(args);};
+api.rules.delete=async(...args)=>{
+  test.calls.push(args);
+  if(test.lateConflict) throw new IpcError('rules_delete','Rule changed; reopen and retry','RULE_CONFLICT');
+};
 api.rules.update=async(...args)=>{test.calls.push(args);if(test.race)throw new Error('RULE_CONFLICT');};
-useAppStore.setState({config,rules:config.trafficRules,dnsRules:config.dnsRules,servers:[],loadConfig:async()=>{},proxyStatus:{running:false}});
+useAppStore.setState({config,rules:config.trafficRules,dnsRules:config.dnsRules,servers:[],loadConfig:async()=>{},proxyStatus:{running:false},privacyMode:false});
 useStagedConfigStore.setState({enabled:false,entries:[],baseline:config});
-test.change=()=>{const changed={...rule,remarks:'changed'};useAppStore.setState({config:{...config,[collection]:[changed]},[plane==='dns'?'dnsRules':'rules']:[changed]});};
-test.staged=()=>{useAppStore.setState({proxyStatus:{running:true}});useStagedConfigStore.setState({enabled:true});};
+test.replaceRule=(snapshot)=>flushSync(()=>{
+  const rules=[snapshot];
+  disk={...config,[collection]:rules};
+  useAppStore.setState({config:disk,[plane==='dns'?'dnsRules':'rules']:rules});
+});
+test.change=()=>test.replaceRule({...rule,remarks:'Changed rule'});
+test.staged=()=>{useAppStore.setState({proxyStatus:{running:true}});useStagedConfigStore.setState({enabled:true});useStagedConfigStore.getState().hydrate(disk);};
 test.editStaged=()=>useStagedConfigStore.getState().stage({id:'rule:r',kind:'rule',label:'edit',entityPath:[collection,'r'],nextValue:{...rule,remarks:'staged change'}});
-const component=mode==='dialog'?<RuleDialog instanceId="n1-dialog" ruleId="r" initialPlane={plane}/>:mode==='home'?<MobileHomeScreen/>:mode==='connections'?<MobileConnectionsScreen/>:<RulesScreen plane={plane}/>;
-createRoot(document.getElementById('root')).render(component);
+const root=createRoot(document.getElementById('root'));
+const dialog=(id)=><RuleDialog key={id} instanceId={id} ruleId="r" initialPlane={plane}/>;
+test.reopenDialog=()=>flushSync(()=>root.render(dialog('n1-dialog-reopened')));
+if (mode==='dialog') useDialogStore.setState({closeInstance:()=>root.render(null)});
+if (mode==='mobile') {
+  document.documentElement.dataset.mobileOs='android';
+  await import('/src/mobile/theme.css');
+  await import('/src/mobile/mobile.css');
+  const { MobileRulesScreen } = await import('/src/mobile/screens/rules/RulesScreen');
+  root.render(<MobileRulesScreen/>);
+} else {
+  root.render(mode==='dialog'?dialog('n1-dialog'):mode==='home'?<MobileHomeScreen/>:mode==='connections'?<MobileConnectionsScreen/>:<RulesScreen plane={plane}/>);
+}
 `;
 let server: ViteDevServer; let browser: Browser; let origin: string;
 describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('N1 real component transaction regressions', () => {
@@ -67,25 +94,97 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('N1 real component tra
   afterAll(async () => { await browser?.close(); await server?.close(); });
 
 
-  for (const mode of ['list','dialog']) for (const plane of ['route','dns']) for (const staged of [false,true]) {
-    it(`${mode}/${plane}/${staged}: an intervening edit requires a new first click`, async () => {
+  for (const mode of ['list','dialog','mobile']) for (const plane of ['route','dns']) for (const staged of [false,true]) {
+    it(`${mode}/${plane}/${staged}: an intervening edit invalidates delete confirmation`, async () => {
       const page = await browser.newPage();
       try {
         await page.goto(origin+`/__n1?mode=${mode}&plane=${plane}`);
-        const button = mode==='list'?page.locator('button.nd-a.err').first():page.locator('button.btn.ghost').filter({hasText:/delete/i}).first();
-        await button.waitFor();
-        if(staged)await page.evaluate(()=>(window as any).__n1.staged());
-        await button.click();
+        if (mode === 'mobile') {
+          if (plane === 'dns') await page.getByRole('tab', { name: /DNS/ }).click();
+          await page.locator('.mr-row-acts button[aria-haspopup="dialog"]').click();
+        }
+        const button = mode === 'mobile' ? page.locator('.mr-sheet-item.danger')
+          : mode === 'list' ? page.locator('button.nd-a.err').first()
+          : page.locator('button.btn.ghost').filter({ hasText: /delete/i }).first();
+        const confirming = button.and(page.locator('.confirming'));
+        await button.waitFor({ timeout: 4000 });
+        if (staged) await page.evaluate(()=>(window as any).__n1.staged());
+        await button.click({ timeout: 2500 });
+        await expect.poll(() => confirming.count(), { message: 'The original rule should arm on the first click' }).toBe(1);
+        await page.evaluate(() => {
+          const t = (window as any).__n1;
+          t.replaceRule(structuredClone(t.rule));
+        });
+        expect(await confirming.count(), 'An identical replacement should keep the original confirmation').toBe(1);
         await page.evaluate((staged)=>{const t=(window as any).__n1;staged?t.editStaged():t.change();},staged);
-        await page.waitForFunction(()=>!document.querySelector('button.confirming'));
-        await button.click();
-        expect(await page.evaluate(()=>(window as any).__n1.calls)).toEqual([]);
-        if(staged)expect(await page.evaluate(()=>(window as any).__n1.entries()[0].nextValue.remarks)).toBe('staged change');
-        await page.waitForFunction(() => document.querySelector('button.confirming') !== null);
-        expect(await button.getAttribute('class')).toContain('confirming');
-        await button.click();
-        if(staged)await page.waitForFunction(()=>(window as any).__n1.entries()[0].nextValue===null);
-        else await page.waitForFunction(()=>(window as any).__n1.calls.length===1);
+        await expect.poll(() => confirming.count(), { message: 'Changing the rule should disarm the first click' }).toBe(0);
+        if (mode !== 'dialog' && !staged) {
+          expect(await page.getByText('Changed rule', { exact: true }).first().isVisible()).toBe(true);
+          await page.evaluate(() => {
+            const t = (window as any).__n1;
+            t.replaceRule(structuredClone(t.rule));
+          });
+          expect(await page.getByText('Original rule', { exact: true }).first().isVisible()).toBe(true);
+          expect(await confirming.count(), 'Returning to the original rule must leave the confirmation disarmed').toBe(0);
+          await page.evaluate(() => (window as any).__n1.change());
+        }
+        expect(await page.evaluate(() => {
+          const t = (window as any).__n1;
+          return { calls: t.calls, saves: t.saves };
+        })).toEqual({ calls: [], saves: [] });
+        if (mode === 'dialog') {
+          await button.click({ timeout: 2500 });
+          await expect.poll(() => page.evaluate(() => {
+            const t = (window as any).__n1;
+            return t.notices.includes(t.conflictText);
+          }), { message: 'The old form should report a rule conflict' }).toBe(true);
+          expect(await confirming.count()).toBe(0);
+          await page.evaluate(() => (window as any).__n1.reopenDialog());
+        }
+        const lateConflict = mode === 'dialog' && plane === 'route' && !staged;
+        const draft = mode === 'dialog' && (staged || lateConflict) ? page.locator('dialog[open] #rule-name') : undefined;
+        await draft?.fill('Local draft');
+        await button.click({ timeout: 2500 });
+        await expect.poll(() => confirming.count(), { message: 'The updated rule should require its own first click' }).toBe(1);
+        expect(await page.evaluate(() => {
+          const t = (window as any).__n1;
+          return { calls: t.calls, saves: t.saves };
+        })).toEqual({ calls: [], saves: [] });
+        if (lateConflict) {
+          await page.evaluate(() => {
+            const t = (window as any).__n1;
+            t.notices.length = 0;
+            t.lateConflict = true;
+          });
+        }
+        await button.click({ timeout: 2500 });
+        if (staged) {
+          await expect.poll(() => page.evaluate(() => {
+            const t = (window as any).__n1;
+            return t.notices.includes(t.draftBlockedText);
+          }), { message: 'The confirmed action should report an overlapping draft' }).toBe(true);
+          expect(await page.evaluate(() => {
+            const t = (window as any).__n1;
+            return { calls: t.calls, saves: t.saves, remarks: t.entries()[0].nextValue.remarks };
+          })).toEqual({ calls: [], saves: [], remarks: 'staged change' });
+          if (mode === 'mobile') expect(await button.isVisible()).toBe(true);
+        } else {
+          await expect.poll(() => page.evaluate(() => (window as any).__n1.calls.length)).toBe(1);
+          expect(await page.evaluate(() => (window as any).__n1.calls[0])).toMatchObject([
+            'r', plane, { id: 'r', remarks: 'Changed rule' },
+          ]);
+        }
+        if (lateConflict) {
+          await expect.poll(() => page.evaluate(() => {
+            const t = (window as any).__n1;
+            return t.notices.includes(t.conflictText);
+          }), { message: 'A late structured IPC conflict should use the same conflict notice' }).toBe(true);
+        }
+        if (draft) {
+          expect(await draft.inputValue({ timeout: 1500 })).toBe('Local draft');
+          await draft.fill('Edited after conflict');
+          expect(await draft.inputValue()).toBe('Edited after conflict');
+        }
       } finally {await page.close();}
     });
   }

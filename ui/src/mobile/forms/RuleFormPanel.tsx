@@ -468,9 +468,9 @@ export function RuleFormPanel({
         onConfirm: () => {
           void (async () => {
             try {
-              await deleteRule(target1);
+              const deleted = await deleteRule(target1);
               closeInstance(confirmId);
-              closeInstance(instanceId);
+              if (deleted) closeInstance(instanceId);
             } catch (err) {
               console.error('[mobile-rule-form] delete failed:', err);
               closeInstance(confirmId);

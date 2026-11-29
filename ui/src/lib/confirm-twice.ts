@@ -101,6 +101,7 @@ export interface ConfirmTwice {
   armed: string | null;
   /** 见 [`ConfirmTwiceCore.confirmTwice`]。引用恒稳定，可直接进 `useCallback` 依赖数组。 */
   confirmTwice: ConfirmTwiceCore['confirmTwice'];
+  reset: ConfirmTwiceCore['reset'];
 }
 
 /**
@@ -145,5 +146,5 @@ export function useConfirmTwice(): ConfirmTwice {
     return () => document.removeEventListener('pointerdown', onPointerDown, true);
   }, [armed]);
 
-  return { armed, confirmTwice: coreRef.current.confirmTwice };
+  return { armed, confirmTwice: coreRef.current.confirmTwice, reset: coreRef.current.reset };
 }

@@ -81,7 +81,7 @@ import { useStagedConfigStore } from '@/store/staged-config-store';
 import { useStagingActive } from '@/store/use-staging-active';
 import { editRoute, stagedOnlyIds, type StagedEntry } from '@/lib/staged-config';
 import { useConfirmTwice } from '@/lib/confirm-twice';
-import { useRuleDelete } from '@/lib/use-rule-delete';
+import { useRuleDelete, useRuleDeleteConfirmation } from '@/lib/use-rule-delete';
 import { toast } from '@/lib/error-handler';
 import { appPresetLabel } from '@/components/hover-cards/AppRuleHoverCard';
 import { resourceRefs } from '@/components/hover-cards/ResourceRefsHoverCard';
@@ -141,7 +141,6 @@ function useRulesStack(): {
   return { page, setPage };
 }
 
-const RULE_DEL_PREFIX = 'rule-del:';
 const RES_DEL_PREFIX = 'res-del:';
 /** DNS 服务器 / 分组删除的二次确认 key（与桌面 `DnsPolicyWorkspace` 同前缀）。 */
 const DNS_SRV_DEL_PREFIX = 'dns-server:';
@@ -178,8 +177,8 @@ export function MobileRulesScreen(): ReactElement {
   const loadConfig = useAppStore((s) => s.loadConfig);
   /* 核起停会改变引擎算出来的 force-route 段集（未运行时报告是空的），故列进下面那条拉取的依赖。 */
   const proxyRunning = useAppStore((s) => !!s.proxyStatus?.running);
-  const { armed, confirmTwice } = useConfirmTwice();
-  const deleteSnapshot = useRef<{ key: string; rule: Rule } | null>(null);
+  const confirmation = useConfirmTwice();
+  const { armed, confirmTwice } = confirmation;
 
   /**
    * 写失败的**行内**回显（键 → 已翻译的文案）。
@@ -260,6 +259,11 @@ export function MobileRulesScreen(): ReactElement {
 
   const routeOrdered = useMemo(() => orderedOf('route'), [orderedOf]);
   const dnsOrdered = useMemo(() => orderedOf('dns'), [orderedOf]);
+  const activeRulePlane = page !== null || sheetRuleId === null ? undefined
+    : segment === 'traffic' ? 'route' : segment === 'dns' ? 'dns' : undefined;
+  const { armedRule, confirmRuleDelete } = useRuleDeleteConfirmation(
+    confirmation, activeRulePlane, activeRulePlane === 'dns' ? dnsOrdered : routeOrdered,
+  );
 
   const serverNameById = useMemo(() => {
     const m = new Map<string, string>();
@@ -567,14 +571,10 @@ export function MobileRulesScreen(): ReactElement {
   const requestDeleteRule = useCallback(
     (plane: 'route' | 'dns', rule: Rule) => {
       clearWriteError(`rule:${rule.id}`);
-      const confirmationKey = `${RULE_DEL_PREFIX}${plane}:${rule.id}`;
-      if (armed !== confirmationKey) deleteSnapshot.current = { key: confirmationKey, rule };
-      const expected = deleteSnapshot.current?.key === confirmationKey ? deleteSnapshot.current.rule : rule;
-      confirmTwice(confirmationKey, () => {
+      confirmRuleDelete(plane, rule, () => {
         void (async () => {
           try {
-            await (plane === 'dns' ? deleteDnsRule : deleteRouteRule)(expected);
-            setSheetRuleId(null);
+            if (await (plane === 'dns' ? deleteDnsRule : deleteRouteRule)(rule)) setSheetRuleId(null);
           } catch (err) {
             console.error('[MobileRulesScreen] delete failed:', err);
             toast.error(tr('rules.deleteFail'));
@@ -584,7 +584,7 @@ export function MobileRulesScreen(): ReactElement {
         })();
       });
     },
-    [armed, confirmTwice, deleteDnsRule, deleteRouteRule, tr, clearWriteError, reportWriteError],
+    [confirmRuleDelete, deleteDnsRule, deleteRouteRule, tr, clearWriteError, reportWriteError],
   );
 
   const handleRegionChange = useCallback(
@@ -1565,7 +1565,7 @@ export function MobileRulesScreen(): ReactElement {
           meshOverlapPrevious: plane === 'route' && meshRoute.previous,
           routeInactive: plane === 'route' && modeInactive && route !== null,
           networkProfileBadge: ruleProfileBadge(rule, badgeProfiles, resolvedProbes),
-          deleteConfirming: armed === `${RULE_DEL_PREFIX}${plane}:${rule.id}`,
+          deleteConfirming: plane === activeRulePlane && rule === armedRule,
           sheetOpen: sheetRuleId === rule.id,
           onOpenSheet: (r) => setSheetRuleId(r ? r.id : null),
           onToggle: (r) => void handleToggle(plane, r),
@@ -1591,7 +1591,8 @@ export function MobileRulesScreen(): ReactElement {
       modeInactive,
       badgeProfiles,
       resolvedProbes,
-      armed,
+      activeRulePlane,
+      armedRule,
       sheetRuleId,
       handleToggle,
       handleMove,

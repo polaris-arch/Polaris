@@ -23,9 +23,10 @@ import { formatConditionValues } from './rule-cond';
  * 无「挂载后 reset」路径；Csel 受控无懒挂 Portal。脏态取消 → 嵌套 ConfirmDialog（复用 D1）。
  */
 
-import { useCallback, useMemo, useState } from 'react';
+import { useCallback, useLayoutEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { toast } from '@/lib/error-handler';
+import { IpcError } from '@/ipc';
 import {
   useAppStore,
   useEffectiveConfig,
@@ -104,8 +105,8 @@ interface RuleFormProps {
 /** footer 左侧「删除此规则」的原地二次确认 key（原型 :4095 `rule-del-dlg`）。 */
 const RULE_DEL_KEY = 'rule-del-dlg';
 
-function RuleForm({ instanceId, base: openingBase, isEdit, preset, initialPlane = 'route', planeRuleIds = [] }: RuleFormProps) {
-  const [base] = useState(() => openingBase);
+function RuleForm({ instanceId, base: currentRule, isEdit, preset, initialPlane = 'route', planeRuleIds = [] }: RuleFormProps) {
+  const [base] = useState(() => currentRule);
   const { t } = useTranslation();
   const open = useDialogStore((s) => s.open);
   const closeInstance = useDialogStore((state) => state.closeInstance);
@@ -116,7 +117,7 @@ function RuleForm({ instanceId, base: openingBase, isEdit, preset, initialPlane 
   /* 删除走原地二次点击；`requestClose` 的「放弃更改？」保留弹窗 —— 后者不是破坏性操作确认，
      原型里根本没有对应形态（`destructive-confirm-wiring.test.ts` T3 头注登记为「实现单方面新增、
      方向更好」），且它要在**关窗动作发生前**打断，按钮上没有可武装的落点。 */
-  const { armed, confirmTwice } = useConfirmTwice();
+  const { armed, confirmTwice, reset } = useConfirmTwice();
   // 展示面：规则目标下拉的节点枚举（选中只写进本条规则，不触发任何按 id 查盘的后端调用）。
   const servers = useEffectiveServers();
   /** 目标下拉的分组名来源（订阅名）。展示面：暂存中新增/改名的订阅要立刻反映到组头上。 */
@@ -299,17 +300,31 @@ function RuleForm({ instanceId, base: openingBase, isEdit, preset, initialPlane 
    * 三条腿（撤销条目 / 暂存删除条目 / 直落盘）全在 `useRuleDelete` 里，与列表行内那颗垃圾桶共用；
    * 本处只留两件弹窗自己的事：成功即关窗、失败发一条右下角 toast（不关窗，让用户看得见原因）。
    */
-  const deleteIntentKey = `${RULE_DEL_KEY}:${initialPlane}:${configCanonicalText(base ?? null)}`;
+  const baseSnapshot = useMemo(() => configCanonicalText(base ?? null), [base]);
+  const deleteTargetChanged = useMemo(
+    () => base !== currentRule && baseSnapshot !== configCanonicalText(currentRule ?? null),
+    [base, baseSnapshot, currentRule],
+  );
+  const deleteIntentKey = `${RULE_DEL_KEY}:${initialPlane}:${baseSnapshot}`;
+  const deleteConfirming = !deleteTargetChanged && armed === deleteIntentKey;
+  // A rule change invalidates the confirmation even if the original snapshot returns later.
+  useLayoutEffect(() => {
+    if (deleteTargetChanged) reset();
+  }, [deleteTargetChanged, reset]);
   const requestDelete = () => {
     if (!base) return;
+    if (deleteTargetChanged) {
+      toast.error(t('home.pendingHotConflict'));
+      return;
+    }
     confirmTwice(deleteIntentKey, () => {
       void (async () => {
         try {
-          await deleteRule(base);
-          close();
+          if (await deleteRule(base)) close();
         } catch (e) {
           console.error('[RuleDialog] delete failed:', e);
-          toast.error(t('common.saveFailed'));
+          const code = e instanceof IpcError ? e.code : e instanceof Error ? e.message : e;
+          toast.error(t(code === 'RULE_CONFLICT' ? 'home.pendingHotConflict' : 'common.saveFailed'));
         }
       })();
     });
@@ -365,11 +380,11 @@ function RuleForm({ instanceId, base: openingBase, isEdit, preset, initialPlane 
           {isEdit && (
             <button
               type="button"
-              className={cn('btn ghost', armed === deleteIntentKey && 'confirming')}
+              className={cn('btn ghost', deleteConfirming && 'confirming')}
               style={{ marginRight: 'auto', color: 'hsl(var(--err))', borderColor: 'hsl(var(--err)/0.3)' }}
               onClick={requestDelete}
             >
-              {armed === deleteIntentKey
+              {deleteConfirming
                 ? t('rules.deleteConfirmAgain')
                 : t('rules.delete')}
             </button>

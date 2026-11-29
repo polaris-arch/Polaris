@@ -22,18 +22,24 @@ api.rules.delete = async (...args) => { test.calls.push(args); };
 api.config.get = async () => config;
 api.config.save = async (...args) => {
   test.saves.push(args);
+  if (test.needsManual) return { status: 'needsManual' };
   return { status: 'saved', config: args[0], version: configBaseVersion(args[0]) };
 };
 api.config.setStagedPending = async () => {};
 useAppStore.setState({ config, rules:config.trafficRules, dnsRules:config.dnsRules, loadConfig: async () => {} });
 useStagedConfigStore.setState({enabled:false, entries:[], baseline:config});
 test.change = () => useAppStore.setState(plane==='dns'?{dnsRules:[{...rule,remarks:'changed'}]}:{rules:[{...rule,remarks:'changed'}]});
-test.staged = () => { useAppStore.setState({proxyStatus:{running:true}}); useStagedConfigStore.setState({enabled:true}); };
+test.staged = () => {
+  useAppStore.setState({proxyStatus:{running:true}});
+  useStagedConfigStore.setState({enabled:true});
+  useStagedConfigStore.getState().hydrate(config);
+  test.needsManual = true;
+};
 test.cold = () => {
   useAppStore.setState({proxyStatus:{running:false},proxyStarting:false,proxyStopping:false});
   useStagedConfigStore.setState({enabled:true,latestSavedConfig:config});
 };
-test.expectedColdSave = () => [{ ...config, [collection]: [] }, true, configBaseVersion(config), true, true];
+test.expectedDeleteSave = () => [{ ...config, [collection]: [] }, true, configBaseVersion(config), true, true];
 test.savedRuntimeApply = () => useStagedConfigStore.getState().savedRuntimeApply;
 test.newRule = () => { useAppStore.setState({rules:[],dnsRules:[]}); useStagedConfigStore.getState().stage({id:'rule:r',kind:'rule',label:'new',entityPath:[collection,'r'],nextValue:rule}); };
 test.editStaged = () => useStagedConfigStore.getState().stage({id:'rule:r',kind:'rule',label:'edit',entityPath:[collection,'r'],nextValue:{...rule,remarks:'staged change'}});
@@ -68,7 +74,7 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('N1 real component tra
           const t = (window as any).__n1;
           t.cold();
           await t.remove(t.rule);
-          return { saves: t.saves, expected: t.expectedColdSave(), calls: t.calls, entries: t.entries(), receipt: t.savedRuntimeApply() };
+          return { saves: t.saves, expected: t.expectedDeleteSave(), calls: t.calls, entries: t.entries(), receipt: t.savedRuntimeApply() };
         });
         expect(result.saves).toEqual([result.expected]);
         expect(result.calls).toEqual([]);
@@ -82,22 +88,32 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('N1 real component tra
         await page.goto(origin + '/__n1?plane=' + plane); await page.getByText('Ready').waitFor();
         await page.evaluate(async () => { const t=(window as any).__n1; await t.remove(t.rule); });
         expect(await page.evaluate(() => (window as any).__n1.calls)).toEqual([['r',plane,{id:'r',type:'domain',values:['a.example'],action:'proxy',enabled:true}]]);
-        const rejected = await page.evaluate(async () => { const t=(window as any).__n1;t.change();try{await t.remove(t.rule);return false;}catch{return true;} });
-        expect(rejected).toBe(true);
+        const conflict = await page.evaluate(async () => {
+          const t = (window as any).__n1;
+          t.change();
+          try { await t.remove(t.rule); } catch (error) { return error instanceof Error ? error.message : null; }
+          return null;
+        });
+        expect(conflict).toBe('RULE_CONFLICT');
         expect(await page.evaluate(() => (window as any).__n1.calls.length)).toBe(1);
       } finally { await page.close(); }
     });
-    it(`${plane}: deleting an existing staged rule creates a tombstone without a backend write`, async () => {
+    it(`${plane}: native deferral of an existing rule delete creates a tombstone`, async () => {
       const page = await browser.newPage();
       try {
         await page.goto(origin + '/__n1?plane=' + plane); await page.getByText('Ready').waitFor();
-        await page.evaluate(() => (window as any).__n1.staged());
-        await page.evaluate(async () => { const t=(window as any).__n1;await t.remove(t.rule); });
-        const entries = await page.evaluate(() => (window as any).__n1.entries());
-        expect(entries).toHaveLength(1);
-        expect(entries[0].entityPath).toEqual([plane === 'dns' ? 'dnsRules' : 'trafficRules', 'r']);
-        expect(entries[0].nextValue).toBeNull();
-        expect(await page.evaluate(() => (window as any).__n1.calls)).toEqual([]);
+        const result = await page.evaluate(async () => {
+          const t = (window as any).__n1;
+          t.staged();
+          await t.remove(t.rule);
+          return { saves: t.saves, expected: t.expectedDeleteSave(), calls: t.calls, entries: t.entries(), receipt: t.savedRuntimeApply() };
+        });
+        expect(result.saves).toEqual([result.expected]);
+        expect(result.calls).toEqual([]);
+        expect(result.entries).toHaveLength(1);
+        expect(result.entries[0].entityPath).toEqual([plane === 'dns' ? 'dnsRules' : 'trafficRules', 'r']);
+        expect(result.entries[0].nextValue).toBeNull();
+        expect(result.receipt).toBeNull();
       } finally { await page.close(); }
     });
     it(`${plane}: staged-new removal reverts, while a concurrent staged edit rejects the old confirmation`, async () => {

@@ -1,5 +1,4 @@
 import { autoSelectTargetLabel } from '@/domain/auto-select-choice';
-import { configCanonicalText } from '@/lib/staged-config';
 /**
  * RulesScreen —— 自定义规则屏（1:1 提取自原型 polaris-prototype.html L1869-1919 #s-rules）。
  *
@@ -44,7 +43,7 @@ import { useStagedConfigStore } from '@/store/staged-config-store';
 import { useStagingActive } from '@/store/use-staging-active';
 import { editRoute, stagedOnlyIds } from '@/lib/staged-config';
 import { useConfirmTwice } from '@/lib/confirm-twice';
-import { useRuleDelete } from '@/lib/use-rule-delete';
+import { useRuleDelete, useRuleDeleteConfirmation } from '@/lib/use-rule-delete';
 import { useDialogStore } from '@/components/dialogs/dialog-store';
 import { Fold } from '@/components/Fold';
 import { toast } from '@/lib/error-handler';
@@ -57,12 +56,6 @@ import {
   type DnsWorkspaceView,
 } from './DnsPolicyWorkspace';
 
-/**
- * 行内删除的原地二次确认 key 前缀（原型 :4097 `rule-del`）。带 rule.id ⇒ 武装 B 行会自动解除 A 行
- * （`useConfirmTwice` 是**单槽**：武装 B 解除 A，见 `confirm-twice.ts:47-53`）——同一屏上同时挂着两颗
- * 「再点一次就删」的按钮误触面更大，单槽是有意收紧，别改成多槽。
- */
-const RULE_DEL_PREFIX = 'rule-del:';
 const DNS_SYSTEM_RULE_KEYS = [
   'rules.dnsWorkspace.systemRuleNode',
   'rules.dnsWorkspace.systemRuleBootstrap',
@@ -113,8 +106,11 @@ export function RulesScreen({ plane = 'route' }: { plane?: 'route' | 'dns' }) {
   const openDialog = useDialogStore((s) => s.open);
   const stagingEnabled = useStagingActive();
   const submitEdit = useStagedConfigStore((s) => s.submit);
-  /** 行内删除的原地二次确认（单槽，见 RULE_DEL_PREFIX 头注）。 */
-  const { armed, confirmTwice } = useConfirmTwice();
+  const ruleListVisible = plane === 'route' || dnsView === 'rules';
+  const deleteConfirmation = useConfirmTwice();
+  const { armedRule, confirmRuleDelete } = useRuleDeleteConfirmation(
+    deleteConfirmation, plane, ruleListVisible ? planeRules : undefined,
+  );
   /** 删除腿：与规则弹窗 footer 那颗**同一个** hook（暂存分流只此一份，不在本屏复制）。 */
   const deleteRule = useRuleDelete(plane);
 
@@ -423,7 +419,7 @@ export function RulesScreen({ plane = 'route' }: { plane?: 'route' | 'dns' }) {
    */
   const requestDelete = useCallback(
     (rule: Rule) => {
-      confirmTwice(`${RULE_DEL_PREFIX}${plane}:${configCanonicalText(rule)}`, () => {
+      confirmRuleDelete(plane, rule, () => {
         void (async () => {
           try {
             await deleteRule(rule);
@@ -436,7 +432,7 @@ export function RulesScreen({ plane = 'route' }: { plane?: 'route' | 'dns' }) {
         })();
       });
     },
-    [confirmTwice, deleteRule, t, plane],
+    [confirmRuleDelete, deleteRule, t, plane],
   );
 
   const handleRegionChange = useCallback(
@@ -604,7 +600,7 @@ export function RulesScreen({ plane = 'route' }: { plane?: 'route' | 'dns' }) {
         <DnsPolicyWorkspace view={dnsView} />
       )}
 
-      {(plane === 'route' || dnsView === 'rules') && (
+      {ruleListVisible && (
         <>
 
       {/* 模式警告：global/direct 下仅流量路由效果未生效；DNS 效果仍生效。 */}
@@ -769,7 +765,7 @@ export function RulesScreen({ plane = 'route' }: { plane?: 'route' | 'dns' }) {
                   onEdit={(r) => openDialog({ kind: 'rule', ruleId: r.id, initialPlane: plane })}
                   onDuplicate={handleDuplicate}
                   onDelete={requestDelete}
-                  deleteConfirming={armed === `${RULE_DEL_PREFIX}${plane}:${configCanonicalText(rule)}`}
+                  deleteConfirming={rule === armedRule}
                   onDragStart={(r) => setDragId(r.id)}
                   onDragOver={(_, e) => e.preventDefault()}
                   onDrop={handleDrop}
