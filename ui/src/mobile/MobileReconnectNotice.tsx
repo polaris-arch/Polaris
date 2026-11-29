@@ -1,15 +1,19 @@
 import { useTranslation } from 'react-i18next';
 import { useAppStore } from '@/store/app-store';
 
-/** Persisted native reload refusal is visible even when Android notifications are disabled. */
+/** Show one Home reconnect instruction for the Android reasons currently in effect. */
 export function MobileReconnectNotice() {
   const { t } = useTranslation();
-  const required = useAppStore((state) => state.proxyStatus?.reconnectRequired ?? false);
-  if (!required) return null;
+  const native = useAppStore((state) => state.proxyStatus?.reconnectRequired ?? false);
+  const tailnet = useAppStore((state) => state.proxyStatus?.tailnetReconnectRequired ?? false);
+  if (!native && !tailnet) return null;
   return (
     <div className="m-pending m-pending-err" role="alert">
       <div className="m-pending-text">
-        <b>{t('home.nativeReconnectRequired')}</b>
+        <b>
+          {t(native ? 'home.nativeReconnectRequired' : 'home.tailnetReconnectRequired')}
+          {native && tailnet && <> {t('home.tailnetReconnectDeviceRoutes')}</>}
+        </b>
       </div>
     </div>
   );

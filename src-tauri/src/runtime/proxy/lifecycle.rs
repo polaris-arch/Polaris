@@ -526,6 +526,8 @@ impl ProxyRuntime {
                 snap.uptime = None;
                 snap.actual_server_id = None;
             }
+            snap.tailnet_reconnect_required =
+                snap.running && self.android_tailnet_reconnect_required(snap.main_generation);
         }
         #[cfg(target_os = "ios")]
         if snap.running && tauri_plugin_polaris_ios::observed_running() == Some(false) {

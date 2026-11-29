@@ -437,6 +437,8 @@
     "others": "Прочее",
     "pageTitle": "Главная",
     "nativeReconnectRequired": "Для изменений нужно переподключение. Подключитесь на главном экране; если соединение ещё активно, сначала отключитесь.",
+    "tailnetReconnectRequired": "Чтобы подключиться к новым обнаруженным устройствам Tailscale, отключитесь и подключитесь снова на главном экране.",
+    "tailnetReconnectDeviceRoutes": "Переподключение также обновит маршруты до новых обнаруженных устройств Tailscale.",
     "pendingApplyBtn": "Применить сейчас",
     "pendingApplyFailed": "Не удалось применить",
     "pendingApplyFailedReason": "Не удалось применить: {{reason}}",

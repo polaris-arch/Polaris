@@ -414,6 +414,18 @@ pub(super) struct RuntimeConfigBaseline {
 }
 
 impl RuntimeConfigBaseline {
+    #[cfg(any(target_os = "android", test))]
+    pub(super) fn android_tun_for_tailnet_notice(
+        &self,
+    ) -> Option<(&polaris_config_engine::singbox::Inbound, &[String])> {
+        let tun = self
+            .generated
+            .inbounds
+            .iter()
+            .find(|inbound| inbound.type_field == "tun" && inbound.auto_route == Some(true))?;
+        Some((tun, &self.deps.own_lan_cidrs))
+    }
+
     pub(super) fn dormant_mesh_modes(&self) -> bool {
         self.android_mesh_id.is_some()
             && self
@@ -1800,6 +1812,7 @@ impl ProxyRuntime {
             None
         };
         if let Ok(mut baseline) = self.runtime_config_baseline.write() {
+            self.clear_android_tailnet_reconnect();
             if let Some(owner) = baseline
                 .as_ref()
                 .and_then(|b| b.protected_physical_root.as_ref())
@@ -1858,6 +1871,7 @@ impl ProxyRuntime {
         ))
     }
     pub(super) fn clear_runtime_config_baseline(&self) {
+        self.clear_android_tailnet_reconnect();
         if let Ok(mut baseline) = self.runtime_config_baseline.write() {
             if let Some(previous) = baseline.take() {
                 previous.api_epoch.invalidate();
@@ -3850,6 +3864,7 @@ impl ProxyRuntime {
         // Pause a binding-changing writer BEFORE the RPC. Unknown completion
         // keeps it paused; a verified unapplied rejection alone may resume it.
         let mut tailnet_limited = false;
+        let mut tailnet_notice_revoked = false;
         let mut native_limited = false;
         let saved_revision = pending.saved_revision.or(expected_confirmation
             .as_ref()
@@ -3899,8 +3914,12 @@ impl ProxyRuntime {
                 }) {
                     return false;
                 }
-                pending.tailnet_suspended_token =
-                    self.suspend_tailnet_context(&pending.tailnet_bindings);
+                pending.tailnet_suspended_token = self
+                    .suspend_tailnet_context(&pending.tailnet_bindings)
+                    .map(|(token, revoked)| {
+                        tailnet_notice_revoked = revoked;
+                        token
+                    });
                 admitted_saved_revision = self.config.saved_revision();
                 state.pending = Some(pending.clone());
                 state.restart = None;
@@ -3937,6 +3956,9 @@ impl ProxyRuntime {
                 });
             }
             return self.remember_runtime_result(result);
+        }
+        if tailnet_notice_revoked {
+            super::android_bridge::publish_status_invalidation();
         }
         let apply_started_at = Instant::now();
         let result = client
@@ -4301,6 +4323,7 @@ impl ProxyRuntime {
         let mut committed_tailnet_token = None;
         let mut tailnet_context_changed = false;
         let mut host_execution = None;
+        let mut tailnet_notice_revoked = false;
         let saved_digest = super::prerequisite::digest(&pending.candidate).ok();
         let publish = || {
             if !self.protected_runtime_publication_current(pending) {
@@ -4401,6 +4424,9 @@ impl ProxyRuntime {
                     active,
                 )
             });
+            if previous.observed_active != active {
+                tailnet_notice_revoked = self.clear_android_tailnet_reconnect();
+            }
             *baseline = Some(RuntimeConfigBaseline {
                 management: previous.management.clone(),
                 control: previous.control.clone(),
@@ -4462,6 +4488,9 @@ impl ProxyRuntime {
         )?;
         if !published {
             return Err(RuntimeClaimError::Rejected);
+        }
+        if tailnet_notice_revoked {
+            super::android_bridge::publish_status_invalidation();
         }
         Ok((
             tailnet_context_changed,

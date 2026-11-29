@@ -2679,6 +2679,8 @@ impl ProxyRuntime {
             starting: false,
             reconnect_required: false,
             #[cfg(target_os = "android")]
+            tailnet_reconnect_required: false,
+            #[cfg(target_os = "android")]
             android_system_vpn: None,
             pid,
             // 起核就绪时刻 = 运行时长的零点。**取就绪后而非 spawn 时**：就绪前核还没在服务，

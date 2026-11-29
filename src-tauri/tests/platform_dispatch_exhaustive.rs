@@ -2484,6 +2484,62 @@ type CfgSite = (&'static str, &'static str, usize, IosSide, &'static str);
 const CFG_REGISTRY: &[CfgSite] = &[
     (
         "src-tauri/src/runtime/proxy.rs",
+        "target_os = \"android\"",
+        1,
+        IosSide::DiffersRight,
+        "Only Android emits the separate Tailnet route reconnect reason in ProxyStatus.",
+    ),
+    (
+        "src-tauri/src/runtime/proxy/startup.rs",
+        "target_os = \"android\"",
+        1,
+        IosSide::DiffersRight,
+        "Android's new Main status starts without a Tailnet reconnect reason until its own qualified STATUS arrives.",
+    ),
+    (
+        "src-tauri/src/runtime/proxy.rs",
+        "any(target_os = \"android\", test)",
+        2,
+        IosSide::DiffersRight,
+        "The confirmed reconnect stamp belongs to the Android VPN status and is also visible to host fixtures.",
+    ),
+    (
+        "src-tauri/src/runtime/proxy/coex_observer.rs",
+        "any(target_os = \"android\", test)",
+        1,
+        IosSide::DiffersRight,
+        "Android reconnect advice is bound to the currently accepted config stamp.",
+    ),
+    (
+        "src-tauri/src/runtime/proxy/runtime_config.rs",
+        "any(target_os = \"android\", test)",
+        1,
+        IosSide::DiffersRight,
+        "Android reads the admitted physical TUN projection for peer reachability advice.",
+    ),
+    (
+        "src-tauri/src/runtime/proxy/tailnet_rules.rs",
+        "any(target_os = \"android\", test)",
+        14,
+        IosSide::DiffersRight,
+        "Retain Android's generation-bound peer reachability advice as a sparse destination set. Host tests exercise the same projection.",
+    ),
+    (
+        "src-tauri/src/runtime/proxy/tailnet_rules.rs",
+        "not(any(target_os = \"android\", test))",
+        1,
+        IosSide::DiffersRight,
+        "Other production targets have no Android reconnect evidence to revoke.",
+    ),
+    (
+        "src-tauri/src/runtime/proxy/ts_exit.rs",
+        "any(target_os = \"android\", test)",
+        1,
+        IosSide::DiffersRight,
+        "Confirmed Android Main STATUS can update the advisory without changing native ownership or reload receipts.",
+    ),
+    (
+        "src-tauri/src/runtime/proxy.rs",
         "desktop",
         1,
         IosSide::WithAndroid,
@@ -4842,7 +4898,7 @@ const IOS_SIDE_CENSUS: &[(&str, usize)] = &[
     // Tailscale draft cancellation shares two state-gate helpers across platforms,
     // removing their Android-only dispatch sites.
     // Explicit legacy VPN recovery adds 12 iOS sites across IPC, outcomes, preflight and producer custody.
-    ("DiffersRight", 468),
+    ("DiffersRight", 490),
     // Plan-first node edits add two sites whose iOS side needs device evidence:
     // save-only beside pending changes (server.rs) and immediate deferred deletions
     // while stopped, now shared by every offline edit in runtime_config.rs.

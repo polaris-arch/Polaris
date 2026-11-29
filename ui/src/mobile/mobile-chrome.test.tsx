@@ -433,14 +433,19 @@ describe('④ 装配面：两件 chrome 真的被摆进了停靠区（不是「�
   });
 
   it('通知不可见时仍由后端状态在前台常驻显示双态重连原因', () => {
-    useAppStore.setState({
-      proxyStatus: { running: true, reconnectRequired: true } as never,
-    });
-    mirrorLiveStateIntoSsrSnapshot();
-    const html = renderToStaticMarkup(<MobileApp />);
-    const slot = html.indexOf('data-slot="pending-changes"');
-    expect(html.slice(slot, slot + 600)).toContain('home.nativeReconnectRequired');
-    expect(html.slice(slot, slot + 600)).toContain('role="alert"');
+    for (const [native, tailnet] of [[true, false], [false, true], [true, true]]) {
+      useAppStore.setState({
+        proxyStatus: { running: true, reconnectRequired: native, tailnetReconnectRequired: tailnet },
+      });
+      mirrorLiveStateIntoSsrSnapshot();
+      const html = renderToStaticMarkup(<MobileApp />);
+      const slot = html.indexOf('data-slot="pending-changes"');
+      const notice = html.slice(slot, slot + 600);
+      expect(notice.match(/role="alert"/g)).toHaveLength(1);
+      expect(notice.includes('home.nativeReconnectRequired')).toBe(native);
+      expect(notice.includes('home.tailnetReconnectRequired')).toBe(!native && tailnet);
+      expect(notice.includes('home.tailnetReconnectDeviceRoutes')).toBe(native && tailnet);
+    }
   });
 });
 

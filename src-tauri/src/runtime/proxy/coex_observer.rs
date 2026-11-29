@@ -334,6 +334,11 @@ impl Observer {
         };
         self.dispatch(wire, spawn);
     }
+    #[cfg(any(target_os = "android", test))]
+    pub(super) fn accepted_config_generation(&self) -> Option<u64> {
+        self.lock().binding.config
+    }
+
     pub(crate) fn config_unavailable(&self) {
         let wire = {
             let mut s = self.lock();

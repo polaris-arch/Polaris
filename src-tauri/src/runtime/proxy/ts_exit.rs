@@ -228,6 +228,7 @@ impl ProxyRuntime {
         };
         let selected_id = self.selected_server_id();
         let mut capacity_refused = false;
+        let mut reconnect_notice_changed = false;
         let committed = self
             .gate
             .with_current_generation(my_gen, |_live| {
@@ -239,9 +240,22 @@ impl ProxyRuntime {
                 let admitted = next.active.clone().unwrap_or_else(|| context.clone());
                 if let Err(error) = self.commit_tailnet_events(&mut next, &admitted, &events) {
                     state.limited = true;
+                    reconnect_notice_changed = self.clear_android_tailnet_reconnect();
                     capacity_refused = true;
                     log::warn!("tailnet frame refused without publishing hosts or STATUS: {error}");
                     return None;
+                }
+                #[cfg(any(target_os = "android", test))]
+                match self.helper.platform() {
+                    polaris_helper_proto::Platform::Android => {
+                        reconnect_notice_changed =
+                            self.refresh_android_tailnet_reconnect(&mut next, &admitted, &events);
+                    }
+                    polaris_helper_proto::Platform::Mac
+                    | polaris_helper_proto::Platform::Win
+                    | polaris_helper_proto::Platform::Linux
+                    | polaris_helper_proto::Platform::Ios
+                    | polaris_helper_proto::Platform::Other => {}
                 }
                 *state = next;
                 self.mesh.update_ts_status(events.clone());
@@ -256,6 +270,10 @@ impl ProxyRuntime {
         }
         drop(state);
         let Some((before, after, identity_changed)) = committed else {
+            drop(_publication);
+            if reconnect_notice_changed {
+                super::android_bridge::publish_status_invalidation();
+            }
             return false;
         };
         // 逐端点 emit（前端 `onTailscaleStatus` 逐条消费）。未接线 emitter（单测/setup 前）→ 静默跳过。
@@ -277,6 +295,9 @@ impl ProxyRuntime {
         // 与上面的「隧道就绪」上升沿正交：那条判 backendState（隧道通没通），这条判 exit_node 有没有
         // （通了也可能出口设备离线/未广告 ⇒ 公网出不去）。上游 同处也是两条并列（:7345-7346）。
         drop(_publication);
+        if reconnect_notice_changed {
+            super::android_bridge::publish_status_invalidation();
+        }
         if identity_changed {
             self.restart_tailnet_relay_if_active(my_gen);
         }

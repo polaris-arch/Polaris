@@ -415,6 +415,8 @@
     "others": "其他",
     "pageTitle": "主页",
     "nativeReconnectRequired": "连接更改需要重连。请在首页点击连接；若仍显示已连接，先断开再连接。",
+    "tailnetReconnectRequired": "要访问新发现的 Tailscale 设备，请在首页断开后重新连接。",
+    "tailnetReconnectDeviceRoutes": "重新连接也会更新新发现的 Tailscale 设备的路由。",
     "pendingApplyBtn": "立即应用",
     "pendingApplyFailed": "应用失败",
     "pendingApplyFailedReason": "应用失败：{{reason}}",

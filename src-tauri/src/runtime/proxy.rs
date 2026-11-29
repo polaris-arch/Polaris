@@ -306,6 +306,10 @@ pub struct ProxyStatus {
     /// but the user must reconnect through the app for a fresh API endpoint.
     #[serde(default, skip_serializing_if = "is_false")]
     pub reconnect_required: bool,
+    /// Newly discovered peers require an Android TUN rebuild before their routes can enter it.
+    #[cfg(target_os = "android")]
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub tailnet_reconnect_required: bool,
     /// Read-time Android system VPN observation, separate from App-owned readiness.
     #[cfg(target_os = "android")]
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -1628,6 +1632,8 @@ pub struct ProxyRuntime {
     /// Active emitted TS writer authority is separate from weak/retained planning hosts.
     /// Stop revokes writing without dropping compatible next-start/TUN history.
     tailnet_routes: Mutex<tailnet_rules::TailnetRouteState>,
+    #[cfg(any(target_os = "android", test))]
+    android_tailnet_reconnect_config: AtomicU64,
     /// 只读路由审计：仅存本轮实际生成的 CIDR/文件基线，不存凭据或整份 sing-box config。
     mesh_route_run: RwLock<Option<MeshRouteRunEvidence>>,
     /// 本进程 tailnet 文件成功写入/失败尝试的单调代；变更后不再宣称 startupReady。
@@ -1901,6 +1907,8 @@ impl ProxyRuntime {
             #[cfg(test)]
             rule_content_api_stub: Mutex::new(None),
             tailnet_routes: Mutex::new(tailnet_rules::TailnetRouteState::default()),
+            #[cfg(any(target_os = "android", test))]
+            android_tailnet_reconnect_config: AtomicU64::new(0),
             mesh_route_run: RwLock::new(None),
             tailnet_file_write_epoch: AtomicU64::new(0),
             network_epoch: AtomicU64::new(0),

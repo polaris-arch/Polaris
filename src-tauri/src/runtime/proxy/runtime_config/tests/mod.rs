@@ -2018,7 +2018,9 @@ async fn ts_apply_unknown_stays_paused_only_proven_unapplied_resumes() {
     }
     let old = rt.tailnet_context().unwrap();
     let mut pending = ts_pending_fixture(&rt, "https://two.example");
-    pending.tailnet_suspended_token = rt.suspend_tailnet_context(&pending.tailnet_bindings);
+    pending.tailnet_suspended_token = rt
+        .suspend_tailnet_context(&pending.tailnet_bindings)
+        .map(|(token, _)| token);
     assert_eq!(pending.tailnet_suspended_token, Some(old.token));
     rt.runtime_config_apply.lock().unwrap().pending = Some(pending.clone());
     let receipt = daemon::RuntimeConfigOperation {
@@ -2633,6 +2635,162 @@ async fn unknown_receipt_needs_expiry_or_exact_unapplied_rejection() {
 }
 
 #[tokio::test]
+async fn android_tailnet_reconnect_is_only_required_for_a_current_excluded_peer() {
+    use polaris_config_engine::builder::generate_sing_box_config;
+    use polaris_config_engine::user_config::cidr::cidr_contains;
+
+    let (rt, _dir) = crate::runtime::proxy::tests::test_runtime_on(Platform::Android);
+    let mut raw = runnable_config_fixture();
+    raw["servers"] = json!([{"id":"ts","name":"ts","protocol":"tailscale","tailscaleSettings":{}}]);
+    raw["selectedServerId"] = json!("ts");
+    let config: UserConfig = serde_json::from_value(raw.clone()).unwrap();
+    let generation = rt.gate.generation();
+    rt.write_tailnet_rule_files_for_generation(&config, &raw, generation)
+        .await
+        .unwrap();
+
+    let start = |generation, own_lan: Option<&str>| {
+        let mut deps = rt.generate_deps(9090, 0, 0, None, &[], &raw, false);
+        deps.platform = "android".into();
+        deps.own_lan_cidrs = own_lan.map(str::to_owned).into_iter().collect();
+        let generated = generate_sing_box_config(&config, &BTreeMap::new(), &deps).unwrap();
+        let covered = generated
+            .inbounds
+            .iter()
+            .find(|inbound| inbound.type_field == "tun")
+            .and_then(|inbound| inbound.route_exclude_address.as_ref())
+            .is_some_and(|excludes| {
+                excludes
+                    .iter()
+                    .any(|cidr| cidr_contains(cidr, "100.64.0.29/32"))
+            });
+        let bindings = rt.tailnet_bindings(&raw, &generated);
+        let _publication = rt.gate.lock_generation_publication();
+        rt.capture_runtime_config_baseline(
+            generation,
+            deps,
+            generated,
+            config.clone(),
+            observe_runtime_pairing(&paired_capabilities()).unwrap(),
+        );
+        rt.commit_coex_current_config(raw.clone());
+        rt.activate_tailnet_context(generation, bindings);
+        assert!(!rt.android_tailnet_reconnect_required(generation));
+        (rt.tailnet_context().unwrap(), covered)
+    };
+
+    let frame = |peer: Option<(&str, bool)>| daemon::TailscaleStatusUpdate {
+        endpoints: vec![daemon::TailscaleEndpointStatus {
+            endpoint_tag: "ts".into(),
+            backend_state: "Running".into(),
+            self_: Some(daemon::TailscalePeer {
+                tailscale_i_ps: vec!["100.64.0.28".into()],
+                ..Default::default()
+            }),
+            user_groups: peer
+                .into_iter()
+                .map(|(ip, online)| daemon::TailscaleUserGroup {
+                    peers: vec![daemon::TailscalePeer {
+                        host_name: "peer".into(),
+                        tailscale_i_ps: vec![ip.into()],
+                        online,
+                        ..Default::default()
+                    }],
+                    ..Default::default()
+                })
+                .collect(),
+            ..Default::default()
+        }],
+    };
+    let observe = |context: &super::super::tailnet_rules::TailnetRouteContext, peer, expected| {
+        assert!(rt.apply_ts_status_frame(
+            &frame(peer),
+            &context.tag_to_id(),
+            context.generation,
+            context.token
+        ));
+        assert_eq!(
+            rt.android_tailnet_reconnect_required(context.generation),
+            expected
+        );
+    };
+
+    let (context, excludes_peer) = start(generation, None);
+    assert!(excludes_peer);
+    observe(&context, None, false);
+    observe(&context, Some(("100.64.0.29", false)), false);
+    observe(&context, Some(("100.64.0.29", true)), true);
+    {
+        let _relay = rt.tailnet_routes.lock().unwrap();
+        let _baseline = rt.runtime_config_baseline.write().unwrap();
+        assert!(rt.android_tailnet_reconnect_required(generation));
+    }
+    let mut traffic_only = frame(Some(("100.64.0.29", true)));
+    traffic_only.endpoints[0].user_groups[0].peers[0].tx_bytes = 123;
+    let events = crate::runtime::tailscale_status::decode_tailscale_status(
+        &traffic_only,
+        &context.tag_to_id(),
+    );
+    assert!(rt.apply_ts_status_frame(
+        &traffic_only,
+        &context.tag_to_id(),
+        context.generation,
+        context.token,
+    ));
+
+    let mut renamed = raw.clone();
+    renamed["servers"][0]["name"] = json!("renamed");
+    rt.commit_coex_current_config(renamed);
+    assert!(!rt.android_tailnet_reconnect_required(generation));
+    {
+        let _publication = rt.gate.lock_generation_publication();
+        let mut state = rt.tailnet_routes.lock().unwrap();
+        assert!(rt.refresh_android_tailnet_reconnect(&mut state, &context, &events));
+        assert!(rt.android_tailnet_reconnect_required(generation));
+        assert!(!rt.refresh_android_tailnet_reconnect(&mut state, &context, &events));
+    }
+    observe(&context, Some(("100.64.0.29", false)), false);
+    observe(&context, Some(("100.64.0.29", true)), true);
+    {
+        let _publication = rt.gate.lock_generation_publication();
+        let no_bindings = BTreeMap::new();
+        assert_eq!(
+            rt.suspend_tailnet_context(&no_bindings),
+            Some((context.token, true)),
+        );
+        assert!(!rt.android_tailnet_reconnect_required(generation));
+        assert_eq!(
+            rt.suspend_tailnet_context(&no_bindings),
+            Some((context.token, false)),
+        );
+        rt.resume_tailnet_context(generation, context.token);
+    }
+    observe(&context, Some(("100.64.0.29", true)), true);
+
+    let next = rt.bump_generation();
+    assert!(!rt.android_tailnet_reconnect_required(generation));
+    assert!(!rt.apply_ts_status_frame(
+        &frame(Some(("100.64.0.29", true))),
+        &context.tag_to_id(),
+        generation,
+        context.token
+    ));
+    let (current, excludes_peer) = start(next, None);
+    assert!(
+        !excludes_peer,
+        "the ordinary startup projection reuses the confirmed host"
+    );
+    observe(&current, Some(("100.64.0.29", true)), false);
+
+    let (protected_lan, excludes_peer) = start(rt.bump_generation(), Some("100.64.0.0/24"));
+    assert!(
+        excludes_peer,
+        "the physical LAN guard preserves this exclusion"
+    );
+    observe(&protected_lan, Some(("100.64.0.29", true)), false);
+}
+
+#[tokio::test]
 async fn confirmed_ts_binding_commit_replaces_token_in_same_main_generation() {
     let (rt, _dir, _calls) = crate::runtime::proxy::tests::test_runtime_recording();
     let original = ts_pending_fixture(&rt, "https://one.example");
@@ -2649,7 +2807,9 @@ async fn confirmed_ts_binding_commit_replaces_token_in_same_main_generation() {
     }
     let old = rt.tailnet_context().unwrap();
     let mut pending = ts_pending_fixture(&rt, "https://two.example");
-    pending.tailnet_suspended_token = rt.suspend_tailnet_context(&pending.tailnet_bindings);
+    pending.tailnet_suspended_token = rt
+        .suspend_tailnet_context(&pending.tailnet_bindings)
+        .map(|(token, _)| token);
     let mut active = pending.plan.expected.clone().unwrap();
     active.applied_revision += 1;
     active.effective_digest = pending.plan.candidate_digest.clone();
@@ -3167,7 +3327,9 @@ async fn weak_legacy_held_context_filters_preview_candidate_and_confirmed_source
         assert!(rt.tailnet_bindings_within_limit(&pending.tailnet_bindings));
         {
             let _publication = rt.gate.lock_generation_publication();
-            pending.tailnet_suspended_token = rt.suspend_tailnet_context(&pending.tailnet_bindings);
+            pending.tailnet_suspended_token = rt
+                .suspend_tailnet_context(&pending.tailnet_bindings)
+                .map(|(token, _)| token);
         }
         assert_eq!(pending.tailnet_suspended_token.is_none(), compatible);
         // A suspended C1 remains negative knowledge until actual confirmation.
@@ -3254,7 +3416,9 @@ async fn weak_legacy_context_filter_applies_before_capacity_and_real_confirmed_a
     assert!(rt.tailnet_bindings_within_limit(&next.tailnet_bindings));
     {
         let _publication = rt.gate.lock_generation_publication();
-        next.tailnet_suspended_token = rt.suspend_tailnet_context(&next.tailnet_bindings);
+        next.tailnet_suspended_token = rt
+            .suspend_tailnet_context(&next.tailnet_bindings)
+            .map(|(token, _)| token);
     }
     assert_eq!(
         rt.settle_runtime_operation(&next, committed_ts_receipt(&next))

@@ -437,6 +437,8 @@
     "others": "سایر",
     "pageTitle": "خانه",
     "nativeReconnectRequired": "تغییرات اتصال به اتصال دوباره نیاز دارد. در صفحهٔ خانه وصل شوید؛ اگر هنوز متصل هستید، ابتدا قطع کنید.",
+    "tailnetReconnectRequired": "برای دسترسی به دستگاه‌های تازه شناسایی‌شدهٔ Tailscale، در صفحهٔ خانه اتصال را قطع و دوباره برقرار کنید.",
+    "tailnetReconnectDeviceRoutes": "اتصال دوباره مسیرهای دستگاه‌های تازه شناسایی‌شدهٔ Tailscale را هم به‌روز می‌کند.",
     "pendingApplyBtn": "همین حالا اعمال کن",
     "pendingApplyFailed": "اعمال ناموفق بود",
     "pendingApplyFailedReason": "اعمال ناموفق بود: {{reason}}",

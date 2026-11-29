@@ -5,8 +5,12 @@
 //! core reload or reconfigure the already-applied physical TUN.
 
 use std::collections::BTreeMap;
+#[cfg(any(target_os = "android", test))]
+use std::collections::BTreeSet;
 use std::net::IpAddr;
 use std::path::PathBuf;
+#[cfg(any(target_os = "android", test))]
+use std::sync::atomic::Ordering;
 use std::sync::PoisonError;
 
 use polaris_config_engine::builder::endpoint_routes::{
@@ -262,6 +266,17 @@ pub(super) struct TailnetRouteState {
     pub(super) limited: bool,
     pub(super) active: Option<TailnetRouteContext>,
     history: BTreeMap<String, TailnetHistory>,
+    #[cfg(any(target_os = "android", test))]
+    reconnect: Option<AndroidTailnetReconnect>,
+}
+
+#[cfg(any(target_os = "android", test))]
+#[derive(Clone)]
+struct AndroidTailnetReconnect {
+    config_generation: u64,
+    graph: Option<polaris_singbox_grpc::daemon::RuntimeIdentity>,
+    token: u64,
+    peer_gaps: std::sync::Arc<BTreeMap<String, BTreeSet<IpAddr>>>,
 }
 
 impl TailnetRouteState {
@@ -275,6 +290,27 @@ impl TailnetRouteState {
         self.history.get(id).filter(|history| {
             history.accepts_target(target) && self.active_binding_accepts_target(id, target)
         })
+    }
+    fn observed_for_config(&self, raw: &Value, user: &UserConfig) -> ObservedTailnetAddresses {
+        let mut result = BTreeMap::new();
+        let mut ids = std::collections::BTreeSet::new();
+        for server in &user.servers {
+            if !ids.insert(&server.id) {
+                return BTreeMap::new();
+            }
+            if server.protocol != Protocol::Tailscale {
+                continue;
+            }
+            let Some(target) =
+                configured_identity(raw, server).filter(|identity| !identity.retired)
+            else {
+                continue;
+            };
+            if let Some(history) = self.compatible_history(&server.id, &target) {
+                result.insert(server.id.clone(), history.hosts.clone());
+            }
+        }
+        result
     }
 }
 
@@ -413,6 +449,7 @@ impl ProxyRuntime {
         }) {
             return false;
         }
+        self.clear_android_tailnet_reconnect();
         let mut next = state.clone();
         for (id, binding) in &mut bindings {
             if let Some(prior) = next
@@ -498,6 +535,11 @@ impl ProxyRuntime {
             .is_some_and(|active| active.generation < generation)
         {
             state.active = None;
+            self.clear_android_tailnet_reconnect();
+            #[cfg(any(target_os = "android", test))]
+            {
+                state.reconnect = None;
+            }
             for history in state.history.values_mut() {
                 history.fresh_token = None;
                 history.fresh_hosts.clear();
@@ -510,6 +552,11 @@ impl ProxyRuntime {
             .lock()
             .unwrap_or_else(PoisonError::into_inner);
         state.active = None;
+        self.clear_android_tailnet_reconnect();
+        #[cfg(any(target_os = "android", test))]
+        {
+            state.reconnect = None;
+        }
         for history in state.history.values_mut() {
             history.fresh_token = None;
             history.fresh_hosts.clear();
@@ -518,7 +565,7 @@ impl ProxyRuntime {
     pub(super) fn suspend_tailnet_context(
         &self,
         next: &BTreeMap<String, TailnetRouteBinding>,
-    ) -> Option<u64> {
+    ) -> Option<(u64, bool)> {
         let mut state = self
             .tailnet_routes
             .lock()
@@ -533,7 +580,8 @@ impl ProxyRuntime {
             return None;
         }
         active.suspended = true;
-        Some(active.token)
+        let notice_revoked = self.clear_android_tailnet_reconnect();
+        Some((active.token, notice_revoked))
     }
     pub(super) fn resume_tailnet_context(&self, generation: u64, token: u64) {
         if let Ok(mut state) = self.tailnet_routes.lock() {
@@ -562,29 +610,10 @@ impl ProxyRuntime {
         let Ok(user) = serde_json::from_value::<UserConfig>(raw.clone()) else {
             return BTreeMap::new();
         };
-        let state = self
-            .tailnet_routes
+        self.tailnet_routes
             .lock()
-            .unwrap_or_else(PoisonError::into_inner);
-        let mut result = BTreeMap::new();
-        let mut ids = std::collections::BTreeSet::new();
-        for server in &user.servers {
-            if !ids.insert(&server.id) {
-                return BTreeMap::new();
-            }
-            if server.protocol != Protocol::Tailscale {
-                continue;
-            }
-            let Some(target) =
-                configured_identity(raw, server).filter(|identity| !identity.retired)
-            else {
-                continue;
-            };
-            if let Some(history) = state.compatible_history(&server.id, &target) {
-                result.insert(server.id.clone(), history.hosts.clone());
-            }
-        }
-        result
+            .unwrap_or_else(PoisonError::into_inner)
+            .observed_for_config(raw, &user)
     }
     /// Runtime candidate may only subtract incompatible accepted planning hosts.
     /// It must not replace accepted physical TUN facts with a newer STATUS snapshot.
@@ -686,6 +715,168 @@ impl ProxyRuntime {
             })
             .map(|(id, history)| (id.clone(), history.fresh_hosts.clone()))
             .collect()
+    }
+
+    #[cfg(any(target_os = "android", test))]
+    pub(super) fn android_tailnet_reconnect_required(&self, generation: u64) -> bool {
+        let config = self.android_tailnet_reconnect_config.load(Ordering::SeqCst);
+        config != 0
+            && self.gate.generation() == generation
+            && self.coex.accepted_config_generation() == Some(config)
+    }
+
+    pub(super) fn clear_android_tailnet_reconnect(&self) -> bool {
+        #[cfg(any(target_os = "android", test))]
+        return self
+            .android_tailnet_reconnect_config
+            .swap(0, Ordering::SeqCst)
+            != 0;
+        #[cfg(not(any(target_os = "android", test)))]
+        false
+    }
+
+    /// STATUS proves membership; the accepted graph proves the TUN exclusion.
+    /// The published advice is independent of the watched rule-file receipt.
+    #[cfg(any(target_os = "android", test))]
+    pub(super) fn refresh_android_tailnet_reconnect(
+        &self,
+        state: &mut TailnetRouteState,
+        context: &TailnetRouteContext,
+        events: &[TailscaleStatusEvent],
+    ) -> bool {
+        let config = if state.limited {
+            0
+        } else {
+            self.android_tailnet_peer_gap(state, context, events)
+                .unwrap_or(0)
+        };
+        let previous = self
+            .android_tailnet_reconnect_config
+            .swap(config, Ordering::SeqCst);
+        previous != config
+    }
+
+    #[cfg(any(target_os = "android", test))]
+    fn android_tailnet_peer_gap(
+        &self,
+        state: &mut TailnetRouteState,
+        context: &TailnetRouteContext,
+        events: &[TailscaleStatusEvent],
+    ) -> Option<u64> {
+        // Keep the accepted config and its COEX stamp together.
+        let current = self.current_config.read().ok()?;
+        let raw = current.as_ref()?;
+        let baseline = self.runtime_config_baseline.read().ok()?;
+        let baseline = baseline
+            .as_ref()
+            .filter(|entry| entry.generation == context.generation)?;
+        let config_generation = self.coex.accepted_config_generation()?;
+        if state.reconnect.as_ref().is_none_or(|cache| {
+            cache.token != context.token
+                || cache.config_generation != config_generation
+                || cache.graph != baseline.observed_active
+        }) {
+            let gaps =
+                Self::android_tailnet_route_gaps(state, context, raw, baseline).unwrap_or_default();
+            state.reconnect = Some(AndroidTailnetReconnect {
+                config_generation,
+                token: context.token,
+                graph: baseline.observed_active.clone(),
+                peer_gaps: std::sync::Arc::new(gaps),
+            });
+        }
+        let gaps = &state.reconnect.as_ref()?.peer_gaps;
+        (!gaps.is_empty()
+            && events.iter().any(|event| {
+                let Some(hosts) = gaps.get(&event.server_id) else {
+                    return false;
+                };
+                event.logged_in
+                    && event.exit_ready()
+                    && event
+                        .details
+                        .user_groups
+                        .iter()
+                        .flat_map(|group| &group.peers)
+                        .filter(|peer| peer.online && !peer.details.expired)
+                        .flat_map(|peer| &peer.details.tailscale_ips)
+                        .filter(|ip| !event.tailscale_ips.contains(ip))
+                        .any(|ip| ip.parse::<IpAddr>().is_ok_and(|ip| hosts.contains(&ip)))
+            }))
+        .then_some(config_generation)
+    }
+
+    /// Preclassify only hosts whose coverage changes on a normal reconnect.
+    /// STATUS still decides whether a classified peer is live in the current binding.
+    #[cfg(any(target_os = "android", test))]
+    fn android_tailnet_route_gaps(
+        state: &TailnetRouteState,
+        context: &TailnetRouteContext,
+        raw: &Value,
+        baseline: &super::runtime_config::RuntimeConfigBaseline,
+    ) -> Option<BTreeMap<String, BTreeSet<IpAddr>>> {
+        use polaris_config_engine::builder::mesh_mode::selected_mode;
+        use polaris_config_engine::builder::tun_exclusion_preview::preview_tun_exclusion;
+        use polaris_config_engine::singbox::OneOrMany;
+        use polaris_config_engine::user_config::cidr::cidr_contains;
+
+        let (tun, own_lan) = baseline.android_tun_for_tailnet_notice()?;
+        let excluded = tun
+            .route_exclude_address
+            .as_ref()
+            .filter(|cidrs| !cidrs.is_empty())?;
+        let route = baseline.generated.route.as_ref()?;
+        let config = serde_json::from_value::<UserConfig>(raw.clone()).ok()?;
+        let mode = selected_mode(&config);
+        let observed = state.observed_for_config(raw, &config);
+        let mut gaps = BTreeMap::new();
+        for (id, hosts) in &observed {
+            let Some(binding) = context.bindings.get(id) else {
+                continue;
+            };
+            let tag = tailnet_rule_file_base(id);
+            let participates = route.rules.iter().any(|rule| {
+                matches!(&rule.rule_set, Some(OneOrMany::One(value)) if value == &tag)
+                    && rule.clash_mode.as_deref().is_none_or(|value| value == mode)
+                    && rule.action.as_deref() == Some("route")
+                    && rule.outbound.as_deref() == Some(binding.tag.as_str())
+            });
+            if !participates {
+                continue;
+            }
+            let hosts: BTreeSet<IpAddr> = hosts
+                .iter()
+                .filter(|ip| {
+                    tun.address
+                        .iter()
+                        .flatten()
+                        .any(|address| address.contains(':') == ip.contains(':'))
+                        && excluded.iter().any(|cidr| cidr_contains(cidr, ip))
+                })
+                .filter_map(|ip| ip.parse().ok())
+                .collect();
+            if !hosts.is_empty() {
+                gaps.insert(id.clone(), hosts);
+            }
+        }
+        if gaps.is_empty() {
+            return Some(gaps);
+        }
+        let preview = preview_tun_exclusion(&config, "android", own_lan.to_vec(), observed);
+        if !preview.tun_active {
+            return None;
+        }
+        gaps.retain(|_, hosts| {
+            hosts.retain(|ip| {
+                let ip = ip.to_string();
+                !preview
+                    .effective
+                    .iter()
+                    .any(|cidr| cidr_contains(cidr, &ip))
+            });
+            !hosts.is_empty()
+        });
+        Some(gaps)
     }
 
     /// 诊断写代在实际文件写入前进入奇数、结束后回偶数；锁使并发写者不能互相抵消奇数窗口。
@@ -998,12 +1189,18 @@ impl ProxyRuntime {
                 identity.stable_id = Some(stable);
             }
             let history = state.history.entry(event.server_id.clone()).or_default();
+            #[cfg(any(target_os = "android", test))]
+            let previous_host_count = history.hosts.len();
             if history
                 .identity
                 .as_ref()
                 .is_none_or(|prior| !prior.compatible(&identity))
             {
                 history.hosts.clear(); // first qualified frame cannot promote weak legacy hosts.
+                #[cfg(any(target_os = "android", test))]
+                {
+                    state.reconnect = None;
+                }
             }
             if history.fresh_token != Some(context.token) {
                 history.fresh_hosts.clear();
@@ -1012,6 +1209,10 @@ impl ProxyRuntime {
             history.fresh_hosts = valid_hosts(std::mem::take(&mut history.fresh_hosts));
             history.hosts.extend(hosts);
             history.hosts = valid_hosts(std::mem::take(&mut history.hosts));
+            #[cfg(any(target_os = "android", test))]
+            if history.hosts.len() != previous_host_count {
+                state.reconnect = None;
+            }
             history.last_binding_identity = Some(binding.identity.clone());
             history.identity = Some(identity);
             history.fresh_token = Some(context.token);

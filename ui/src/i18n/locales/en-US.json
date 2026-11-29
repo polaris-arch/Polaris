@@ -415,6 +415,8 @@
     "others": "Others",
     "pageTitle": "Home",
     "nativeReconnectRequired": "Connection changes need a reconnect. Connect on Home; if still connected, disconnect first.",
+    "tailnetReconnectRequired": "To reach newly discovered Tailscale devices, disconnect and reconnect on Home.",
+    "tailnetReconnectDeviceRoutes": "Reconnecting also updates routes for newly discovered Tailscale devices.",
     "pendingApplyBtn": "Apply now",
     "pendingApplyFailed": "Failed to apply",
     "pendingApplyFailedReason": "Failed to apply: {{reason}}",
