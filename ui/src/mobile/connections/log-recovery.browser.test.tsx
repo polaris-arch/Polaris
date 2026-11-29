@@ -12,6 +12,7 @@ import { createRoot } from 'react-dom/client';
 import { MobileConnectionsScreen } from '/src/mobile/connections/MobileConnectionsScreen';
 import { MobileShell } from '/src/mobile/MobileShell';
 import { MobileToaster } from '/src/mobile/MobileToaster';
+import { installAndroidFoldLayout } from '/src/mobile/ios-layout';
 import { api } from '/src/ipc/api-client';
 import { useAppStore } from '/src/store/app-store';
 import i18n, { i18nReady, syncLanguageChoice } from '/src/i18n';
@@ -22,6 +23,10 @@ import '/src/mobile/forms/forms.css';
 import '/src/mobile/redesign.css';
 import '/src/mobile/connections/connections-redesign.css';
 await i18nReady; await i18n.changeLanguage('en-US');
+if (location.search === '?android') {
+  document.documentElement.dataset.mobileOs = 'android';
+  installAndroidFoldLayout();
+}
 const state = window.__mobileLogRecovery = { listeners: [], reads: [], searches: [], unsubscribed: [], diagnosticWrites: [],
   immediateReady: false, immediateReconnectRows: null };
 state.setLanguage = syncLanguageChoice;
@@ -83,9 +88,9 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile log ownership 
   }, 30_000);
   afterAll(async () => { await browser?.close(); await server?.close(); });
 
-  async function fixture(): Promise<Page> {
+  async function fixture(android = false): Promise<Page> {
     const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
-    await page.goto(origin + '/__mobile-log-recovery');
+    await page.goto(origin + '/__mobile-log-recovery' + (android ? '?android' : ''));
     await page.getByRole('tab', { name: 'Logs', exact: true }).click();
     await page.waitForFunction(() => (window as any).__mobileLogRecovery.listeners.length === 1);
     return page;
@@ -100,6 +105,79 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile log ownership 
     await page.evaluate(({ index, rows }) => (window as any).__mobileLogRecovery.reads[index].resolve(rows), { index, rows });
     await page.locator('.mc-live').waitFor();
   }
+
+  it('keeps log filters and paging usable across Android hinge layouts', async () => {
+    const page = await fixture(true);
+    try {
+      await page.setViewportSize({ width: 1100, height: 800 });
+      await page.evaluate(() => {
+        document.documentElement.style.setProperty('--safe-l', '19px');
+        document.documentElement.style.setProperty('--safe-r', '37px');
+      });
+      const rows = Array.from({ length: LOG_PAGE_SIZE * 2 + 1 }, (_, i) => row(i + 1, `fold log ${i + 1}`));
+      await hydrate(page, 0, rows);
+      const searchBox = page.locator('.mc-search');
+      const search = page.locator('.mc-search input');
+      const gutter = (edge: 'left' | 'right') => page.locator('.m-page').evaluate((el, edge) => {
+        const rect = el.getBoundingClientRect();
+        const style = getComputedStyle(el);
+        return edge === 'left' ? rect.left + parseFloat(style.paddingLeft) : rect.right - parseFloat(style.paddingRight);
+      }, edge);
+      const log = page.locator('.mc-logview');
+      const logEdgeHit = () => log.evaluate(el => {
+        const rect = el.getBoundingClientRect();
+        return document.elementFromPoint(rect.left + 2, rect.top + 8)?.closest('.mc-logview, .mc-top')?.className;
+      });
+      const prev = page.getByRole('button', { name: 'Previous page', exact: true });
+      const next = page.getByRole('button', { name: 'Next page', exact: true });
+      const fold = async (x: number, y: number, width: number, height: number, direction = 'ltr') => {
+        await page.evaluate(async ({ x, y, width, height, direction }) => {
+          document.documentElement.dir = direction;
+          window.__polarisAndroidViewport = { sequence: (window.__polarisAndroidViewport?.sequence ?? 0) + 1,
+            value: { width: innerWidth, height: innerHeight, verticalBarSide: 'unspecified',
+              reservedRegions: width || height ? [{ kind: 'division', x, y, width, height, orientation: x ? 'vertical' : 'horizontal' }] : [] } };
+          window.dispatchEvent(new Event('polaris-android-viewport-change'));
+          await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+        }, { x, y, width, height, direction });
+      };
+      await fold(526, 0, 48, 800);
+      expect((await searchBox.boundingBox())!.x).toBeCloseTo(await gutter('left'));
+      expect(await log.evaluate(el => el.getBoundingClientRect().right)).toBeCloseTo(await gutter('right'));
+      expect(await search.evaluate(el => el.getBoundingClientRect().right)).toBeLessThanOrEqual(526);
+      expect((await log.boundingBox())!.x).toBeGreaterThanOrEqual(574);
+      expect(await logEdgeHit()).toBe('mc-logview');
+      expect(await page.locator('.mc-live-dot.on').count()).toBe(1);
+      await search.fill('fold log');
+      await page.waitForFunction(() => (window as any).__mobileLogRecovery.searches.length === 1);
+      await page.evaluate(rows => (window as any).__mobileLogRecovery.searches[0].resolve(rows), rows);
+      await prev.click();
+      const held = await page.locator('.mc-pager-status').textContent();
+      const node = await log.elementHandle();
+      await fold(526, 0, 48, 800, 'rtl');
+      expect(await searchBox.evaluate(el => el.getBoundingClientRect().right)).toBeCloseTo(await gutter('right'));
+      expect((await log.boundingBox())!.x).toBeCloseTo(await gutter('left'));
+      expect((await search.boundingBox())!.x).toBeGreaterThanOrEqual(574);
+      expect(await log.evaluate(el => el.getBoundingClientRect().right)).toBeLessThanOrEqual(526);
+      await fold(1000, 0, 48, 800, 'rtl');
+      for (const control of [search, log, prev, next]) {
+        expect(await control.evaluate(el => el.getBoundingClientRect().right)).toBeLessThanOrEqual(1000);
+      }
+      expect(await search.inputValue()).toBe('fold log');
+      expect(await page.locator('.mc-pager-status').textContent()).toBe(held);
+      expect(await log.evaluate((el, node) => el === node, node)).toBe(true);
+      expect(await page.locator('.mc-live-dot.off').count()).toBe(1);
+      await fold(0, 376, 1100, 48);
+      await next.click();
+      expect(await next.isDisabled()).toBe(true);
+      await prev.click();
+      expect(await page.locator('.mc-pager-status').textContent()).toBe(held);
+      await page.setViewportSize({ width: 390, height: 844 });
+      await fold(0, 0, 0, 0);
+      expect(await search.inputValue()).toBe('fold log');
+      expect(await page.locator('.mc-pager-status').textContent()).toBe(held);
+      expect(await log.evaluate((el, node) => el === node, node)).toBe(true);
+    } finally { await page.close(); }
+  });
 
   it('shows the specific diagnostic toggle result only after the session reply', async () => {
     const page = await fixture();

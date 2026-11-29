@@ -45,13 +45,17 @@
   flex-direction: column;
   gap: var(--sp-2);
   background: hsl(var(--bg));
+  padding-top: var(--sp-2);
+  padding-bottom: var(--sp-2);
+  border-bottom: 1px solid hsl(var(--hair));
+}
+
+/* The Android book columns already start inside .m-page's safe padding. */
+:where(.mc:not([data-log-book])) > .mc-top {
   margin-left: calc(-1 * (var(--page-inset) + var(--safe-l)));
   margin-right: calc(-1 * (var(--page-inset) + var(--safe-r)));
   padding-left: calc(var(--page-inset) + var(--safe-l));
   padding-right: calc(var(--page-inset) + var(--safe-r));
-  padding-top: var(--sp-2);
-  padding-bottom: var(--sp-2);
-  border-bottom: 1px solid hsl(var(--hair));
 }
 
 .mc-head {
@@ -644,6 +648,33 @@
 .mc-body[data-segment='logs'] {
   flex: 1 0 0;
   min-height: 0;
+}
+
+/* Keep both the existing search and the existing results mounted across folds. */
+:root[data-mobile-os='android'][data-fold-posture='book'] .mc[data-log-book] {
+  display: grid;
+  grid-template-columns: var(--log-book-columns);
+  column-gap: 0;
+}
+:root[data-mobile-os='android'][data-fold-posture='book'] .mc[data-log-book] > .mc-top {
+  grid-column: var(--log-book-controls);
+  min-width: 0;
+}
+:root[data-mobile-os='android'][data-fold-posture='book'] .mc[data-log-book] > .mc-body {
+  grid-column: var(--log-book-results);
+  min-width: 0;
+}
+:root[data-mobile-os='android'][data-fold-posture='book'] .mc[data-log-book='split'] {
+  grid-template-rows: minmax(0, 1fr);
+}
+:root[data-mobile-os='android'][data-fold-posture='book'] .mc[data-log-book='split'] > :is(.mc-top, .mc-body) {
+  grid-row: 1;
+}
+:root[data-mobile-os='android'][data-fold-posture='book'] .mc[data-log-book='split'] > .mc-top {
+  align-self: start;
+}
+:root[data-mobile-os='android'][data-fold-posture='book'] .mc[data-log-book='single'] {
+  grid-template-rows: auto minmax(0, 1fr);
 }
 
 .mc-logwrap {

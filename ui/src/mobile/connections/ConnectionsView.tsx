@@ -1,5 +1,5 @@
 /**
- * 「连接」屏的**纯呈现层**（IA spec §2.3）。props 进、HTML 出，零 hook、零 IPC、零 store。
+ * 「连接」屏的呈现层（IA spec §2.3）。业务数据由 props 提供，零 IPC、零 store。
  *
  * # 为什么容器与呈现要拆开
  *
@@ -18,7 +18,7 @@
  * 每个 `svg` 的路径数据逐字取自桌面客户端，出处在各函数注释里。
  */
 
-import { useState, type ReactElement, type ReactNode } from 'react';
+import { useLayoutEffect, useRef, useState, type ReactElement, type ReactNode } from 'react';
 import { useDismissableLayer } from '../back-stack';
 import { SheetHeading } from '../SheetHeading';
 import { revealSiblingGroup, useRevealAfterCommit } from '@/components/reveal';
@@ -659,6 +659,58 @@ export interface ConnectionsViewProps {
 
 export function ConnectionsView(props: ConnectionsViewProps): ReactElement {
   const { t, segment } = props;
+  const screenRef = useRef<HTMLElement>(null);
+  useLayoutEffect(() => {
+    const screen = screenRef.current;
+    const root = document.documentElement;
+    if (segment !== 'logs' || !screen || root.dataset.mobileOs !== 'android') return;
+
+    const clear = (): void => {
+      if (!screen.dataset.logBook) return;
+      delete screen.dataset.logBook;
+      for (const property of ['--log-book-columns', '--log-book-controls', '--log-book-results']) {
+        screen.style.removeProperty(property);
+      }
+    };
+    const measure = (): void => {
+      if (root.dataset.foldPosture !== 'book') {
+        clear();
+        return;
+      }
+      const style = getComputedStyle(root);
+      const start = parseFloat(style.getPropertyValue('--fold-start'));
+      const end = parseFloat(style.getPropertyValue('--fold-end'));
+      const rect = screen.getBoundingClientRect();
+      if (!(end > start && start < rect.right && end > rect.left)) {
+        clear();
+        return;
+      }
+      // The mounted screen already accounts for the navigation rail, safe areas, and page cap.
+      const left = Math.max(0, start - rect.left - 8);
+      const right = Math.max(0, rect.right - end - 8);
+      const rtl = style.direction === 'rtl';
+      const before = rtl ? right : left;
+      const after = rtl ? left : right;
+      const rem = parseFloat(style.fontSize);
+      const split = before >= 16 * rem && after >= 18 * rem;
+      const wider = before >= after ? '1' : '3';
+      screen.style.setProperty('--log-book-columns', `${before}px minmax(0, 1fr) ${after}px`);
+      screen.style.setProperty('--log-book-controls', split ? '1' : wider);
+      screen.style.setProperty('--log-book-results', split ? '3' : wider);
+      screen.dataset.logBook = split ? 'split' : 'single';
+    };
+
+    measure();
+    const resize = new ResizeObserver(measure);
+    resize.observe(screen);
+    const appearance = new MutationObserver(measure);
+    appearance.observe(root, { attributes: true, attributeFilter: ['dir', 'style', 'data-fold-posture', 'data-mobile-navigation-rail'] });
+    return () => {
+      resize.disconnect();
+      appearance.disconnect();
+      clear();
+    };
+  }, [segment]);
   const isList = segment === 'active' || segment === 'closed';
   const showSearch = segment !== 'overview';
 
@@ -680,7 +732,7 @@ export function ConnectionsView(props: ConnectionsViewProps): ReactElement {
           : t('connections.noClosed');
 
   return (
-    <section className="mc" data-conn-scope="mobile-connections" aria-labelledby="mc-title">
+    <section ref={screenRef} className="mc" data-conn-scope="mobile-connections" aria-labelledby="mc-title">
       {/*
         ── 吸顶块（IA §2.3「Fixed and scrolling」）──────────────────────────────
         分段条**和**搜索框都在这一块里，而这一块是唯一 `position: sticky` 的元素。

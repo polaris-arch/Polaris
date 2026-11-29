@@ -100,6 +100,7 @@ const iosBottomNavShell = ios('.m-shell[data-navigation="visible"]', '[data-ios-
 const iosBottomNav = ios('.m-shell[data-navigation="visible"] .m-nav', '[data-ios-bottom-nav-edge]');
 const iosWidePhoneBottomNav = ios('.m-shell[data-navigation="visible"] .m-nav',
   '[data-ios-bottom-nav-edge]:not([data-ios-pad], [data-mobile-navigation-rail], [data-fold-posture])');
+const fullWidthConnectionsHeader = selectorKey(':where(.mc:not([data-log-book])) > .mc-top');
 
 // ════════════════════════════════════════════════════════════════════════════
 // ② 登记表：(贴边容器, 边, 盒属性族, 必须消费的变量)
@@ -141,10 +142,10 @@ const REGISTRY: ReadonlyArray<readonly [string, Edge, Family, string]> = [
   ['.mr-top', 'right', 'margin', '--safe-r'],
   ['.mr-top', 'left', 'padding', '--safe-l'], // ← 4 值简写，逐分量判
   ['.mr-top', 'right', 'padding', '--safe-r'], // ←
-  ['.mc-top', 'left', 'margin', '--safe-l'],
-  ['.mc-top', 'right', 'margin', '--safe-r'],
-  ['.mc-top', 'left', 'padding', '--safe-l'],
-  ['.mc-top', 'right', 'padding', '--safe-r'],
+  [fullWidthConnectionsHeader, 'left', 'margin', '--safe-l'],
+  [fullWidthConnectionsHeader, 'right', 'margin', '--safe-r'],
+  [fullWidthConnectionsHeader, 'left', 'padding', '--safe-l'],
+  [fullWidthConnectionsHeader, 'right', 'padding', '--safe-r'],
   // ── 底部 sheet ──
   ['.h-sheet', 'bottom', 'padding', '--safe-b'],
   ['.h-sheet', 'left', 'padding', '--safe-l'],
