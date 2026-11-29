@@ -1014,7 +1014,7 @@ impl HelperRuntime {
     ///
     /// [`super::proxy::ProxyRuntime`] 的一批判据经 `self.helper.platform()` 分流 ——
     /// 「Android 上接管方式恒 TUN」这条不变式的**全部**运行期落点都在那里（起核后要不要去设
-    /// 系统代理、要不要开那一枪连接 flush、要不要挂 TUN 出口夺取硬闸……）。生产构造把平台钉成
+    /// 系统代理、是否等待 TUN selector 校正、是否挂 TUN 出口夺取硬闸）。生产构造把平台钉成
     /// `Platform::current()`，于是那些腿在本机（Linux）永远只跑得到桌面那一侧：
     /// **Android 分叉一行都没有运行期证据**，只剩源码级断言。
     ///

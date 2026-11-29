@@ -168,7 +168,7 @@ pub struct GroupSelection {
 }
 
 /// 逐条关闭当前**全部活连接**（快照 → 跳过 `closed_at > 0` 的幽灵 → 逐个 `close_connection`），
-/// 返回成功 / 失败条数。TUN 起核 flush 与连接页「关闭全部」共用。
+/// 返回成功 / 失败条数，供连接页的「关闭全部」使用。
 ///
 /// # 为什么不用 `CloseAllConnections`
 ///
@@ -340,4 +340,4 @@ impl ManagementApi for GrpcManagementApi {
 }
 
 #[cfg(test)]
-pub(crate) mod tests;
+mod tests;

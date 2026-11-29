@@ -1,4 +1,4 @@
-//! Polaris 自身后台网络请求与代理起核/TUN flush 之间的稳定门。
+//! Polaris 自身后台网络请求与代理起核和 TUN selector 校正之间的稳定门。
 
 use std::sync::{Arc, Mutex};
 
@@ -6,10 +6,7 @@ use tokio::sync::Notify;
 
 /// Polaris 自身发起网络请求前的**起核稳定门**。
 ///
-/// TUN 起核会在 selector 校正后延迟做一次连接 flush（取快照、逐条 `CloseConnection` 关闭全部活连接）。
-/// 若后台订阅恰在这段窗口内发请求、且那条新连接已进快照，它也会被一并 RST；Windows 冷启动日志已出现两次「flush 成功」与订阅传输失败同毫秒的
-/// 实证。计数而非布尔是因为显式 start / 去抖重启 / 崩溃自愈可能重叠；只有最后一条起核/flush 腿
-/// 退场，等待者才可继续。
+/// 显式启动、去抖重启和崩溃自愈可能重叠。最后一个启动或校正 guard 归还后才放行。
 #[derive(Default)]
 pub(super) struct NetworkSettleGate {
     state: Mutex<SettleState>,
@@ -65,7 +62,7 @@ impl NetworkSettleGate {
         (state.pending == 0 && state.epoch == epoch).then(commit)
     }
 
-    /// 等到全部在飞起核与 TUN post-start flush 退场。
+    /// 等到全部在飞起核与 TUN selector 校正结束。
     ///
     /// 与代理世代等待复用同一套「先注册、后复查」防丢边沿范式：`Notify` 不留 permit，若先读 1
     /// 再注册，最后一个 guard 恰在缝里归还就会永久睡住。

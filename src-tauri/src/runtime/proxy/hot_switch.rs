@@ -41,7 +41,6 @@ use polaris_config_engine::user_config::rule::RuleAction;
 use polaris_config_engine::user_config::server_config::{
     is_mesh_node, lands_in_endpoints, ServerConfig,
 };
-use polaris_config_engine::user_config::ProxyModeType;
 use polaris_core_supervisor::LifecycleKind;
 use polaris_helper_proto::Platform;
 use polaris_stats_engine::RuleIdentity;
@@ -545,15 +544,12 @@ impl ManagementApi for TestPutSink {
 struct ReassertSettledGuard {
     runtime: Arc<ProxyRuntime>,
     generation: u64,
-    mode: ProxyModeType,
-    api_port: u16,
     /// 只为把 network-settle RAII 生命期延长到 selector reassert 终局；Drop 即是它的消费点。
     _network_settle_guard: Option<NetworkSettleGuard>,
 }
 impl Drop for ReassertSettledGuard {
     fn drop(&mut self) {
-        self.runtime
-            .after_selector_reasserted(self.generation, self.mode, self.api_port);
+        self.runtime.after_selector_reasserted(self.generation);
     }
 }
 
@@ -3045,34 +3041,24 @@ impl ProxyRuntime {
         self: &Arc<Self>,
         user_config: UserConfig,
         my_gen: u64,
-        api_port: u16,
     ) {
         let me = Arc::clone(self);
         // 在 task 入队前冻结所有权；若用户配置先于 task 首次 poll 前进，旧起核校正必须直接退场。
         let intent_generation = self.selector_reconcile.intent_generation();
-        // 模式取**核实际启动的那份配置**（与 flush 自身守卫同源），在 move 前抄下。
-        let mode = user_config.proxy_mode_type;
-        // TUN 成功腿在 public start guard 归还前同步接棒；该 guard 经 reassert 的 finally 守卫延续到
-        // 移动端 schedule_connection_flush 接棒；桌面不再延迟关闭全部活跃连接，
-        // reassert 完成即释放此门。非 TUN 不额外延长稳定门。
-        // 接管方式取**本平台生效值**（[`ProxyModeType::effective_on`]），与下游 flush 自身的守卫同源：
-        // 两边不同源就会出现「门开着但稳定期没延长」或反之，而 Android 上存盘缺省值恰好是 `systemProxy`。
-        let network_settle = mode
+        // TUN 接管按实际启动配置和平台生效值判断。在起核 guard 归还前同步接棒，直至校正结束。
+        let network_settle = user_config
+            .proxy_mode_type
             .effective_on(self.helper.platform())
             .is_tun()
             .then(|| self.network_settle.begin("tun-selector-reassert"));
         // `tauri::async_runtime::spawn` 而非裸 `tokio::spawn`：同 `spawn_ts_exit_recovery` 的理由
         // （两者在 tauri 运行时下等价，但前者在无 tokio 上下文时不当场 panic）。
         tauri::async_runtime::spawn(async move {
-            // 内层作用域：守卫在**这一行**（而不是整个 task 末尾）drop ⇒ 三条续延仍严格晚于每一次
-            // PUT、且**不被自证的那次 gRPC 读回拖慢**。读回最坏要等满 `SNAPSHOT_TIMEOUT`（3s），而
-            // 连接 flush / 解锁失效 / 出口 IP 重探一条都不该为一次只读观测多等 3s。
+            // 在校正结束时归还守卫并排程解锁失效、出口 IP 重探；其后的只读自证不延长稳定门。
             let outcome = {
                 let _settled = ReassertSettledGuard {
                     runtime: Arc::clone(&me),
                     generation: my_gen,
-                    mode,
-                    api_port,
                     _network_settle_guard: network_settle,
                 };
                 me.reassert_selector_selection_for_intent(&user_config, my_gen, intent_generation)
@@ -3103,20 +3089,7 @@ impl ProxyRuntime {
     /// 无守卫。但 Polaris 这两条都带 `running:true` 参数，而「校正在飞时核已被停/换」这个窗口是**把它们
     /// 从主链挪进异步续延才产生的**（原来就在主链上、紧跟 status 提交，不存在这个窗口）。不守卫等于亲手
     /// 造一个「核已停却广播 running:true / 对着死核排一次 4s 后的出口探测」的假信号。
-    /// **移动端兼容 flush 必须排在校正之后**；桌面自动 flush 已禁用，
-    /// 因延迟快照无法辨别旧直连和新建正确连接。移动端 flush 对快照里的全部活连接
-    /// 逐条 `CloseConnection`，被 RST 的连接会**立刻重连**——重连走的是重连那一刻的 selector。
-    /// flush 若早于校正落定，这批重连全部按 cache_file 的旧选择建链，本 bug 的症状在这个窄窗里
-    /// 原样复现，而且是**我们亲手把用户所有连接踢过去的**，比自然漂移更糟。
-    ///
-    /// flush 自身的两条守卫（仅 TUN / 世代+核在跑）原样保留、不放宽：这里只改「什么时候开枪」，
-    /// 不改「该不该开枪」。
-    fn after_selector_reasserted(
-        self: &Arc<Self>,
-        my_gen: u64,
-        mode: ProxyModeType,
-        api_port: u16,
-    ) {
+    fn after_selector_reasserted(&self, my_gen: u64) {
         if self.gate.generation() != my_gen {
             log::debug!(
                 "selector 校正续延：世代已变（{my_gen}→{}）→ 退场",
@@ -3126,15 +3099,10 @@ impl ProxyRuntime {
         }
         // A Stop may claim while the invalidation callback runs.
         self.invalidate_unlock_cache(true, false);
-        {
-            let _publication = self.gate.lock_generation_publication();
-            if self.gate.generation() == my_gen {
-                self.schedule_exit_ip_refresh(true);
-            } else {
-                return;
-            }
+        let _publication = self.gate.lock_generation_publication();
+        if self.gate.generation() == my_gen {
+            self.schedule_exit_ip_refresh(true);
         }
-        self.schedule_connection_flush(mode, my_gen, api_port);
     }
 
     /// **H3 阶段 1**：把 `proxy-selector` 校正回用户意图（带短重试，等管理 API 就绪）。成功/放弃后跑阶段 2。

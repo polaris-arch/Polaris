@@ -1021,8 +1021,7 @@ impl ProxyRuntime {
             (explicit_generation, requested_generation)
         };
         let t_start_request = std::time::Instant::now();
-        // 后台网络任务须等整个起核事务稳定。TUN 成功腿会在 selector 校正/flush 任务里先接棒一个
-        // 新 guard，再由本 guard 退场，因此计数不会在两段之间短暂归零、放进一条注定被 RST 的请求。
+        // TUN 起核时，selector 校正先接棒，再归还本 guard；后台任务须等出口校正完。
         let coex_attempt =
             super::coex_observer::StartAttempt::new(Arc::clone(&self.coex), requested_generation);
         let _network_settle = self.network_settle.begin("proxy-start");
@@ -2555,7 +2554,7 @@ impl ProxyRuntime {
             .map(str::to_string)
     }
 
-    /// 后台网络任务在发请求前等待当前起核/TUN flush 稳定。
+    /// 后台网络任务在发请求前等待当前起核和 TUN selector 校正结束。
     pub(crate) async fn wait_for_network_settled(&self) {
         self.network_settle.wait().await;
     }

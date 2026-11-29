@@ -633,12 +633,12 @@ fn ready_commit_serializes_a_later_stop_generation() {
 }
 
 #[tokio::test(start_paused = true)]
-async fn committed_main_waits_for_outer_lifecycle_and_tun_flush_without_restart() {
+async fn committed_main_waits_for_outer_lifecycle_and_tun_reassert_without_restart() {
     let (runtime, _dir) = runtime();
     let (core, binding) = ready_for(&runtime);
     let generation = runtime.core_generation();
     runtime.gate.begin();
-    let flush = runtime.network_settle.begin("mock-post-start-flush");
+    let reassert = runtime.network_settle.begin("mock-tun-selector-reassert");
     let waiter_runtime = Arc::clone(&runtime);
     let waiter = tokio::spawn(async move {
         waiter_runtime
@@ -653,9 +653,9 @@ async fn committed_main_waits_for_outer_lifecycle_and_tun_flush_without_restart(
     tokio::time::advance(Duration::from_millis(30)).await;
     assert!(
         !waiter.is_finished(),
-        "the actual TUN flush must return its guard"
+        "TUN selector reassert must return its guard"
     );
-    drop(flush);
+    drop(reassert);
     assert_eq!(waiter.await.unwrap(), Ok(()));
     assert_eq!(runtime.core_generation(), generation);
     assert!(runtime.core_running());

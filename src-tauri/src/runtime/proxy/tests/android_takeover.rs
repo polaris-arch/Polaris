@@ -29,11 +29,9 @@
 //! # 本机安全
 //!
 //! 全模块不起核、不碰宿主网络：`SystemProxyClearer` 一律注入替身（绝不调真 `networksetup`/
-//! `gsettings`/`reg`），连接 flush 打的是一个**刚释放的空闲回环口**（无监听 ⇒ 必然 ConnectFailed），
-//! TUN 出口探测在 Android 上根本不下发命令（闸不适用）。
+//! `gsettings`/`reg`），TUN 出口探测在 Android 上不下发命令（闸不适用）。
 
 use super::*;
-use crate::runtime::proxy::connection_flush::FlushOutcome;
 
 /// 三个**存盘**档位。Android 上它们必须彼此不可分辨。
 const STORED_MODES: [ProxyModeType; 3] = [
@@ -106,71 +104,7 @@ async fn desktop_still_enables_system_proxy_for_the_systemproxy_mode() {
 }
 
 // ══════════════════════════════════════════════════════════════════════════════
-// ② 连接 flush：Android 上三档都必须开枪
-// ══════════════════════════════════════════════════════════════════════════════
-
-/// **Android：三个存盘档位都走到管理 API（= 那一枪真的开了）。**
-///
-/// 缺陷原形：app 在隧道建立**之前**发起的连接已经泄漏成真实 IP，起核后它们的后续包仍走物理
-/// 网卡直出。照读裸值 ⇒ 全新安装的 Android 客户端这一枪**永远不开**，那几条连接从此不会自愈，
-/// 而界面显示「已连接」。
-///
-/// 断言写成「不是 `SkippedNotTun`、且真的落到建连结果上」而不是「返回值不等于某个东西」：
-/// 端口取一个刚释放的空闲回环口（无监听）⇒ 必然 `ConnectFailed`/`CallFailed`，这正是
-/// 「两条守卫都放行、代码真的去开枪了」的正面证据。
-///
-/// 变异锁：把 `flush_connections_once` 的 `mode.effective_on(self.helper.platform())` 改回
-/// `mode` → `SystemProxy`/`Manual` 两档返 `SkippedNotTun` → 本测转红并点名该档。
-#[tokio::test]
-async fn android_flushes_connections_whatever_is_stored() {
-    for mode in STORED_MODES {
-        let (rt, _dir) = test_runtime_on(Platform::Android);
-        *rt.status.write().unwrap() = ProxyStatus {
-            running: true,
-            ..Default::default()
-        };
-        let my_gen = rt.gate.generation();
-        let dead_port = free_port(); // 监听已 drop ⇒ 无人接
-        let outcome = tokio::time::timeout(
-            Duration::from_secs(10),
-            rt.flush_connections_once(mode, my_gen, dead_port),
-        )
-        .await
-        .expect("flush 腿必须自行了结，不得挂死在建连上");
-        assert!(
-            matches!(
-                outcome,
-                FlushOutcome::ConnectFailed(_) | FlushOutcome::CallFailed(_)
-            ),
-            "Android + 存盘 {mode:?}：必须真的走到管理 API 去 RST 旧连接（那里恒是 TUN 接管），\
-             实得 {outcome:?}"
-        );
-    }
-}
-
-/// **反向对照**：同一条路径在桌面上，非 TUN 两档必须仍然被守卫①拦下。
-///
-/// 否则上面那条「三档都开枪」可能只是因为守卫①整个失效了 —— 那会让桌面 systemProxy/manual
-/// 用户被无差别 RST 误伤（够不着表外的旧连接，只误伤已代理的连接，净负收益）。
-#[tokio::test]
-async fn desktop_still_skips_flush_for_non_tun_modes() {
-    let (rt, _dir) = test_runtime_on(Platform::Linux);
-    *rt.status.write().unwrap() = ProxyStatus {
-        running: true,
-        ..Default::default()
-    };
-    let my_gen = rt.gate.generation();
-    for mode in [ProxyModeType::SystemProxy, ProxyModeType::Manual] {
-        assert_eq!(
-            rt.flush_connections_once(mode, my_gen, 1).await,
-            FlushOutcome::SkippedNotTun,
-            "桌面 {mode:?} 档仍必须被守卫①拦下"
-        );
-    }
-}
-
-// ══════════════════════════════════════════════════════════════════════════════
-// ③ 运行核接管方式的对外投影
+// ② 运行核接管方式的对外投影
 // ══════════════════════════════════════════════════════════════════════════════
 
 /// **Android：三个存盘档位读出的运行态接管方式都是 `Tun`。**
@@ -204,7 +138,7 @@ fn android_running_effective_mode_is_tun_whatever_is_stored() {
 }
 
 // ══════════════════════════════════════════════════════════════════════════════
-// ④ TUN 出口夺取硬闸：Android 上三档都不挂闸、不付 grace 窗口
+// ③ TUN 出口夺取硬闸：Android 上三档都不挂闸、不付 grace 窗口
 // ══════════════════════════════════════════════════════════════════════════════
 
 /// **Android：三个存盘档位都不挂 TUN 出口夺取硬闸，且不下发任何路由查询。**
@@ -246,7 +180,7 @@ async fn android_pays_no_grace_window_for_the_tun_route_gate() {
 }
 
 // ══════════════════════════════════════════════════════════════════════════════
-// ⑤ 纯谓词决策向量：三档逐字段相同（正面断言 + 桌面反向对照）
+// ④ 纯谓词决策向量：三档逐字段相同（正面断言 + 桌面反向对照）
 // ══════════════════════════════════════════════════════════════════════════════
 
 /// 起核路径上按接管方式分流的**纯谓词**决策，一次全取。

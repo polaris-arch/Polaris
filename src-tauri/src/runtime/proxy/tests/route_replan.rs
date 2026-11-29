@@ -1,7 +1,4 @@
 use super::*;
-use crate::runtime::management_api::tests::FakeConnectionApi;
-use crate::runtime::proxy::connection_flush::FlushOutcome;
-use polaris_switch_engine::ManagementError;
 
 /// 被测对象是 `managed_tun_interface_for_network_watcher` / `managed_tun_interface_for_session` /
 /// `ExitInterfaceId` —— 三者都留在 src-tauri，故这半段不随 E2② 搬走。
@@ -563,171 +560,6 @@ fn tun_route_capture_and_verify_both_go_through_the_gate() {
     }
 }
 
-/// 🔴 **守卫①**：非 TUN 模式一律不 flush。
-///
-/// systemProxy / manual 的旧连接多在 sing-box 连接表之外，无差别 RST 够不着它们、只会误伤
-/// 已经过代理的连接。**其余前置全部满足**（核在跑、世代未变）—— 唯一变量就是模式，
-/// 否则测的是「别的守卫恰好也拦了」。
-///
-/// **变异锁**：删掉 `if !mode.is_tun()` 早退 → 两个模式都走到建连腿 → 本测转红。
-#[tokio::test]
-async fn flush_skips_every_non_tun_mode() {
-    let (rt, _dir, my_gen) = flush_ready_runtime();
-    for mode in [ProxyModeType::SystemProxy, ProxyModeType::Manual] {
-        assert_eq!(
-            rt.flush_connections_once(mode, my_gen, 1).await,
-            FlushOutcome::SkippedNotTun,
-            "{mode:?} 模式绝不允许 flush：够不着表外的旧连接，只会误伤已代理的连接"
-        );
-    }
-}
-
-/// 🔴 **守卫②·世代**：延迟窗口内被 stop / 重启接管 → 放弃，不得打到已换的核。
-///
-/// **变异锁**：删掉世代比对 → 落到建连腿（非 Skipped*）→ 本测转红。
-#[tokio::test]
-async fn flush_skips_when_generation_superseded() {
-    let (rt, _dir, my_gen) = flush_ready_runtime();
-    rt.bump_generation(); // 等价于窗口内来了一次 stop / restart
-    assert_eq!(
-        rt.flush_connections_once(ProxyModeType::Tun, my_gen, 1)
-            .await,
-        FlushOutcome::SkippedSuperseded,
-        "世代已被接管仍开枪 = 把新核刚建立的连接全 RST 掉"
-    );
-}
-
-/// 🔴 **守卫②·核在跑**：核已停 → 无连接表可 flush。
-///
-/// **变异锁**：删掉 `status().running` 判定 → 落到建连腿（非 Skipped*）→ 本测转红。
-#[tokio::test]
-async fn flush_skips_when_core_stopped() {
-    let (rt, _dir, my_gen) = flush_ready_runtime();
-    *rt.status.write().unwrap() = ProxyStatus::default(); // running:false
-    assert_eq!(
-        rt.flush_connections_once(ProxyModeType::Tun, my_gen, 1)
-            .await,
-        FlushOutcome::SkippedCoreStopped,
-        "核已停不该再去连管理 API"
-    );
-}
-
-/// 🔴 **守卫全过 ⇒ 真的走到管理 API**（不是「三条跳过腿都绿」的假闭环）。
-///
-/// 没有活核，所以断言只到「**不是**任何一条跳过腿」：说明两条守卫都放行、代码真的去开枪了。
-/// 端口取一个刚释放的空闲口（纯回环、无监听，不碰宿主网络），故必然落 `ConnectFailed`
-/// 或 `CallFailed` —— 具体哪个取决于 tonic 建连是否惰性，不该由本测钉死。
-/// 真的把连接 RST 掉需要活核 + 抓包，属真机门。
-#[tokio::test]
-async fn flush_reaches_management_api_when_both_guards_pass() {
-    let (rt, _dir, my_gen) = flush_ready_runtime();
-    let dead_port = free_port(); // 监听已 drop ⇒ 无人接
-    let outcome = tokio::time::timeout(
-        Duration::from_secs(10),
-        rt.flush_connections_once(ProxyModeType::Tun, my_gen, dead_port),
-    )
-    .await
-    .expect("flush 腿必须自行了结，不得挂死在建连上");
-    assert!(
-        matches!(
-            outcome,
-            FlushOutcome::ConnectFailed(_) | FlushOutcome::CallFailed(_)
-        ),
-        "两条守卫都放行时必须真的走到管理 API，实得 {outcome:?}"
-    );
-}
-
-/// 🔴 **接线守卫**：flush 必须在 `running:true` 落定之后才可能开枪。
-///
-/// 顺序不是洁癖：守卫②查的就是 `status().running`，排在状态提交之前会让每次起核都落
-/// `SkippedCoreStopped` —— 腿在、恒不开枪，而上面四条单测照样全绿（它们直调决策点，不经起核腿）。
-///
-/// **判据现在是间接的**：flush 已挪进 selector 校正的续延（上游「时序修 E」，理由见
-/// [`after_selector_reasserted`](ProxyRuntime::after_selector_reasserted)），起核腿里只剩
-/// **spawn** 那一行。于是这条不变式改由「spawn 点晚于状态提交」承担 —— 续延只会更晚，
-/// 传递性给出同样的保证，且比原来更强（原来 flush 与提交之间还隔着一整段可被重排的主链）。
-///
-/// 「恰调一次 flush」那条计数不在这里：它已经被
-/// [`selector_reassert_continuation_holds_all_three_deferred_actions`] 与
-/// [`start_inner_spawns_reassert_and_defers_unlock_invalidation`] 两侧夹住
-/// （续延里恰一次 + 主链上零次）。此处再抄一遍只会在下次搬家时留下第三处要改的地方。
-///
-/// **变异锁**：把 `spawn_reassert_selector_selection(...)` 挪到 `publish_startup_running(...)` 之前 → 转红。
-#[test]
-fn connection_flush_is_reachable_only_after_status_commit() {
-    let body = method_body(
-        &module_code("runtime/proxy"),
-        "    pub(super) async fn start_inner(",
-    );
-    let commit = body
-        .find("self.publish_startup_running(")
-        .expect("找不到发布运行状态的入口");
-    let spawn = body
-        .find("self.spawn_reassert_selector_selection(")
-        .expect("校正腿的 spawn 点消失 —— flush 已随它挪进续延，没有 spawn 就没有 flush");
-    assert!(
-        commit < spawn,
-        "校正腿（flush 挂在它的续延上）必须 spawn 在 running:true 提交之后，\
-             否则守卫②恒判『核已停』→ 腿在但永不开枪"
-    );
-}
-
-/// 🔴 **建连之后必须再查一次世代**：建连（await 点）期间被接管 → 放弃，一条都不关。
-///
-/// 原先是源码守卫（数 `self.gate.generation() != my_gen` 出现两次），因为单测里没有活的管理 API、
-/// 建连必失败。建连现经 `connect` 注入，替身可以在「建连成功」的同时 bump 世代，故改为行为断言。
-///
-/// **变异锁**：删掉建连后的那次世代比对 → 落到 `Flushed` 且替身记录到关闭 → 本测转红。
-#[tokio::test]
-async fn flush_rechecks_generation_after_connect() {
-    let (rt, _dir, my_gen) = flush_ready_runtime();
-    let api = FakeConnectionApi::with_snapshot(&[("a", 0)]);
-    let closed = Arc::clone(&api.closed);
-    let outcome = rt
-        .flush_connections_with(ProxyModeType::Tun, my_gen, || async {
-            rt.bump_generation(); // 建连期间来了一次 stop / restart
-            Ok(api)
-        })
-        .await;
-    assert_eq!(
-        outcome,
-        FlushOutcome::SkippedSuperseded,
-        "建连后世代已变仍开枪 = 把新核刚建立的连接关掉"
-    );
-    assert!(closed.lock().unwrap().is_empty(), "被接管后不得关任何连接");
-}
-
-/// 🔴 **逐条关闭活连接，跳过幽灵**（不是 `CloseAllConnections`）。
-///
-/// `CloseAllConnections` 会连带关掉默认拨号器登记的节点传输 socket（MASQUE QUIC / DoH），见
-/// `connection_flush.rs` 模块文档。trait 面上没有 close-all，故走替身「从不调 close-all」是结构性的；
-/// 这里钉的是：快照里每条活连接恰好单条关闭一次、`closed_at > 0` 的历史环幽灵被跳过、条数可观测。
-///
-/// **变异锁**：去掉 `close_live_connections` 的 `closed_at <= 0` 过滤 → 幽灵被关 → 转红。
-#[tokio::test]
-async fn flush_closes_each_live_connection_individually() {
-    let (rt, _dir, my_gen) = flush_ready_runtime();
-    let api = FakeConnectionApi::with_snapshot(&[("a", 0), ("ghost", 1_000_000_000), ("b", 0)]);
-    let closed = Arc::clone(&api.closed);
-    let outcome = rt
-        .flush_connections_with(ProxyModeType::Tun, my_gen, || async { Ok(api) })
-        .await;
-    assert_eq!(
-        outcome,
-        FlushOutcome::Flushed {
-            closed: 2,
-            failed: 0
-        }
-    );
-    let mut ids = closed.lock().unwrap().clone();
-    ids.sort(); // 并发关闭：断言集合不断言次序
-    assert_eq!(
-        ids,
-        vec!["a".to_string(), "b".to_string()],
-        "每条活连接恰好关一次，幽灵跳过"
-    );
-}
-
 /// 🔴 **K6b 起停循环门（下半）**：起核收尾那次「推断绑定事实变了吗」的判据，
 /// **不许在某个平台上恒真** —— 恒真 = 每次起核都排一次去抖重启 = 起停循环。
 ///
@@ -858,60 +690,12 @@ fn runtime_binding_replan_is_inert_without_a_route_leg() {
     );
 }
 
-/// 🔴 **单条关闭失败必须在 `Flushed.failed` 上可观测**（日志据此升 warn）。
-///
-/// **变异锁**：flush 把 `failed` 丢成 0 → 转红。
-#[tokio::test]
-async fn flush_reports_failed_close_count() {
-    let (rt, _dir, my_gen) = flush_ready_runtime();
-    let api = FakeConnectionApi::with_snapshot(&[("a", 0), ("b", 0)]).rejecting("a");
-    let outcome = rt
-        .flush_connections_with(ProxyModeType::Tun, my_gen, || async { Ok(api) })
-        .await;
-    assert_eq!(
-        outcome,
-        FlushOutcome::Flushed {
-            closed: 1,
-            failed: 1
-        }
-    );
-}
-
-/// 🔴 **快照超时必须作为独立出口可观测**，不得静默成 `Flushed { closed: 0 }`。
-#[tokio::test]
-async fn flush_reports_snapshot_timeout() {
-    let (rt, _dir, my_gen) = flush_ready_runtime();
-    let api = FakeConnectionApi::snapshot_err(ManagementError::SnapshotTimeout);
-    let closed = Arc::clone(&api.closed);
-    let outcome = rt
-        .flush_connections_with(ProxyModeType::Tun, my_gen, || async { Ok(api) })
-        .await;
-    assert_eq!(outcome, FlushOutcome::SnapshotTimeout);
-    assert!(closed.lock().unwrap().is_empty());
-}
-
-/// 🔴 **flush 与「关闭全部」的生产代码不得再调 `close_all_connections`**（剥注释后取材）。
-///
-/// 行为测试走的是 trait 替身，而 trait 面上本就没有 close-all；真正的回退形态是在 gRPC 客户端上
-/// 直接调它（本批修掉的正是这种写法），替身看不见 —— 只能由源码守卫兜。
-///
-/// **变异锁**：在 `flush_connections_once` 或 `connections_close_all` 里改回
-/// `client.close_all_connections()` → 转红。
+/// Explicit close-all closes routed connections without tearing down node transports.
 #[test]
-fn flush_and_close_all_never_call_close_all_connections() {
-    let flush = module_code("runtime/proxy");
-    let cmd = crate::test_support::module_code("commands/proxy");
-    for (name, code) in [("runtime/proxy", &flush), ("commands/proxy", &cmd)] {
-        assert!(
-            !code.contains("close_all_connections("),
-            "{name} 生产代码调用了 close_all_connections：它会连带关掉节点传输 socket（见 connection_flush.rs）"
-        );
-        // 正面对照：取材面确实覆盖到两处调用点（取材为空时上面的否定断言恒绿）。
-        assert!(
-            code.contains("close_live_connections("),
-            "{name} 取材面上找不到 close_live_connections 调用点，判据已失去取材"
-        );
-    }
+fn connections_close_all_uses_only_live_connection_closes() {
+    let code = crate::test_support::module_code("commands/proxy");
+    assert!(code.contains("close_live_connections("));
+    assert!(!code.contains("close_all_connections("));
 }
 
 #[test]
@@ -957,28 +741,4 @@ fn android_interface_snapshot_keeps_real_names_and_availability() {
     );
     assert_eq!(unavailable.down, BTreeSet::from(["rmnet0".to_owned()]));
     assert_eq!(unavailable.missing, BTreeSet::from(["missing0".to_owned()]));
-}
-
-/// Five warm starts must not enqueue an all-live close after readiness. Advancing
-/// time across both the old 1.5s deadline and generation changes cannot resurrect
-/// such a job; explicit management and selector-switch close paths remain tested
-/// separately above and in switch-engine.
-#[tokio::test(start_paused = true)]
-async fn desktop_warm_starts_never_schedule_destructive_connection_flush() {
-    for platform in [Platform::Mac, Platform::Linux, Platform::Win] {
-        let (rt, _dir) = test_runtime_on(platform);
-        *rt.status.write().unwrap() = ProxyStatus {
-            running: true,
-            ..Default::default()
-        };
-        for _ in 0..5 {
-            let generation = rt.gate.generation();
-            assert!(!rt.schedule_connection_flush(ProxyModeType::Tun, generation, 0));
-            assert!(rt.network_settle.is_settled());
-            tokio::time::advance(Duration::from_secs(2)).await;
-            rt.bump_generation();
-            tokio::task::yield_now().await;
-            assert!(rt.network_settle.is_settled());
-        }
-    }
 }

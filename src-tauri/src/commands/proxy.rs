@@ -919,12 +919,11 @@ pub async fn connections_close(
 }
 
 /// 上游 `CONNECTIONS_CLOSE_ALL`：关全部连接 —— 取连接快照后对每条活连接逐条 gRPC `CloseConnection`
-/// （[`close_live_connections`]，与 TUN 起核 flush 共用）。
+/// （[`close_live_connections`]）。
 ///
 /// **不调 `CloseAllConnections`**：sing-box 该 RPC 还会 `connectionManager.CloseAll()`，连带关掉默认拨号器
-/// 登记的节点传输 socket（MASQUE QUIC / DoH 等），隧道重建期间解析黑洞（因果链见
-/// `runtime/proxy/connection_flush.rs` 模块文档）。本路径也**不**触发 ResetNetwork（那是 clash
-/// `DELETE /connections` 的行为，gRPC 路径从未调用）。
+/// 登记的节点传输 socket（MASQUE QUIC / DoH 等），导致隧道重建期间请求失败。本路径也不触发
+/// clash `DELETE /connections` 的 ResetNetwork。
 ///
 /// 核未运行 / 建连或快照失败 → clean error；成功 → `{ ok: true, closed, failed }`（成功 / 单条失败条数；单条失败不中断其余，也不把整体判失败）。
 #[tauri::command]

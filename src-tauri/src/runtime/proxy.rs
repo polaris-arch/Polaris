@@ -33,7 +33,6 @@ mod android_rule_assets;
 #[allow(dead_code)]
 mod android_drain;
 mod auto_switch;
-mod connection_flush;
 mod core_binary;
 pub(crate) mod native_auto;
 mod tls_capabilities;

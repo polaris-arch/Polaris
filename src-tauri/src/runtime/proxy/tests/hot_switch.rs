@@ -6299,7 +6299,7 @@ async fn continuation_runs_strictly_after_reassert_puts() {
     *sink.invalidation_probe.lock().unwrap() = Some(Arc::clone(&inval));
     let uc: UserConfig = serde_json::from_value(reassert_config("node-a")).unwrap();
     let my_gen = rt.gate.generation();
-    rt.spawn_reassert_selector_selection(uc, my_gen, 0);
+    rt.spawn_reassert_selector_selection(uc, my_gen);
     // 后台腿：轮询等它跑完（无 PUT 失败 ⇒ 单轮即结束，这里给足余量）。
     for _ in 0..100 {
         if !inval.lock().unwrap().is_empty() {
@@ -6329,49 +6329,48 @@ async fn continuation_runs_strictly_after_reassert_puts() {
     );
 }
 
-/// Desktop startup holds the settle gate during reassert, then releases it without
-/// scheduling destructive delayed cleanup of newly established connections.
 #[tokio::test]
-async fn desktop_tun_reassert_settles_without_delayed_flush() {
-    let mut cfg = reassert_config("node-a");
-    cfg["proxyModeType"] = serde_json::json!("tun");
-    let (rt, _dir, _sink, inval, _refresh, _fb) =
-        reassert_runtime(&cfg, ab_tags(), BTreeMap::new());
-    let uc: UserConfig = serde_json::from_value(cfg).unwrap();
-    let my_gen = rt.gate.generation();
-
-    {
-        // Hold the continuation until the gate assertion: another Tauri worker may
-        // otherwise finish reassert and legitimately release it before spawn returns.
-        let _continuation = inval.lock().unwrap();
-        rt.spawn_reassert_selector_selection(uc, my_gen, 0);
-        assert!(
-            !rt.network_settle.is_settled(),
-            "spawn 返回前必须同步接棒，不能等后台 task 获得调度后才关门"
+async fn tun_reassert_releases_the_settle_gate_when_correction_finishes() {
+    for (platform, mode) in [
+        (Platform::Android, "systemProxy"),
+        (Platform::Ios, "tun"),
+        (Platform::Linux, "tun"),
+    ] {
+        let (rt, _dir) = test_runtime_on(platform);
+        mark_running(&rt);
+        let sink = Arc::new(TestPutSink::default());
+        *rt.management_api_stub.lock().unwrap() = Some(sink.clone());
+        *rt.switch_snapshot.write().unwrap() = Some(SwitchSnapshot {
+            id_to_tag: ab_tags(),
+            ..Default::default()
+        });
+        let invalidations = Arc::new(Mutex::new(Vec::new()));
+        rt.set_error_emitter(Box::new(RecordingErrorEmitter {
+            unlock_invalidations: Arc::clone(&invalidations),
+            ..Default::default()
+        }));
+        let mut cfg = reassert_config("node-a");
+        cfg["proxyModeType"] = serde_json::json!(mode);
+        let epoch = rt.network_settle.settled_epoch().unwrap();
+        {
+            let _continuation = invalidations.lock().unwrap();
+            rt.spawn_reassert_selector_selection(
+                serde_json::from_value(cfg).unwrap(),
+                rt.gate.generation(),
+            );
+            assert_eq!(rt.network_settle.pending(), 1, "{platform:?}");
+        }
+        tokio::time::timeout(Duration::from_secs(3), rt.wait_for_network_settled())
+            .await
+            .expect("selector correction releases the settle gate");
+        assert_eq!(sink.calls(), [("proxy-selector".into(), "A".into())]);
+        assert_eq!(*invalidations.lock().unwrap(), [(true, false)]);
+        assert_eq!(
+            rt.network_settle.settled_epoch(),
+            Some(epoch + 1),
+            "{platform:?}"
         );
     }
-    for _ in 0..100 {
-        if !inval.lock().unwrap().is_empty() {
-            break;
-        }
-        tokio::time::sleep(Duration::from_millis(10)).await;
-    }
-    assert!(
-        !inval.lock().unwrap().is_empty(),
-        "前提：selector 续延已发生"
-    );
-    // Invalidation occurs inside ReassertSettledGuard::drop, before its settle
-    // guard field is released. It is not a completion barrier for another thread.
-    tokio::time::timeout(Duration::from_secs(3), rt.wait_for_network_settled())
-        .await
-        .expect("desktop reassert completion releases the settle gate");
-    assert!(
-        rt.network_settle.is_settled(),
-        "desktop reassert must not hand off to a delayed destructive flush"
-    );
-
-    rt.bump_generation(); // A later generation must not be held by old startup work.
-    assert!(rt.network_settle.is_settled());
 }
 
 #[tokio::test]
@@ -6401,7 +6400,7 @@ async fn completed_stop_keeps_its_refresh_when_old_reassert_resumes() {
         })),
         ..Default::default()
     }));
-    rt.spawn_reassert_selector_selection(serde_json::from_value(cfg).unwrap(), saved_generation, 0);
+    rt.spawn_reassert_selector_selection(serde_json::from_value(cfg).unwrap(), saved_generation);
     // The guard is taken before spawn and held through the continuation.
     tokio::time::timeout(Duration::from_secs(3), rt.wait_for_network_settled())
         .await
@@ -6419,22 +6418,21 @@ async fn completed_stop_keeps_its_refresh_when_old_reassert_resumes() {
 /// `me.after_selector_reasserted(my_gen)`」→ panic 展开跳过该行 → 续延零次 → 转红。
 #[tokio::test]
 async fn continuation_still_runs_when_reassert_panics() {
-    let (rt, _dir, sink, inval, refresh, _fb) =
-        reassert_runtime(&reassert_config("node-a"), ab_tags(), BTreeMap::new());
+    let mut cfg = reassert_config("node-a");
+    cfg["proxyModeType"] = serde_json::json!("tun");
+    let (rt, _dir, sink, inval, refresh, _fb) = reassert_runtime(&cfg, ab_tags(), BTreeMap::new());
+    let epoch = rt.network_settle.settled_epoch().unwrap();
     sink.panic_on_put.store(true, Ordering::SeqCst);
-    let uc: UserConfig = serde_json::from_value(reassert_config("node-a")).unwrap();
+    let uc: UserConfig = serde_json::from_value(cfg).unwrap();
     let my_gen = rt.gate.generation();
     // panic 的 backtrace 噪音对本门无意义，压掉（退场时还原，不影响并发跑的其它测试的默认 hook）。
     let prev = std::panic::take_hook();
     std::panic::set_hook(Box::new(|_| {}));
-    rt.spawn_reassert_selector_selection(uc, my_gen, 0);
-    for _ in 0..100 {
-        if !inval.lock().unwrap().is_empty() {
-            break;
-        }
-        tokio::time::sleep(Duration::from_millis(10)).await;
-    }
+    rt.spawn_reassert_selector_selection(uc, my_gen);
+    let settled = tokio::time::timeout(Duration::from_secs(3), rt.wait_for_network_settled()).await;
     std::panic::set_hook(prev);
+    settled.expect("a panicking TUN reassert must release the settle gate");
+    assert_eq!(rt.network_settle.settled_epoch(), Some(epoch + 1));
     assert!(sink.calls().is_empty(), "前提：PUT 在记录前就 panic 了");
     assert_eq!(
         inval.lock().unwrap().as_slice(),
@@ -6484,65 +6482,32 @@ fn start_inner_spawns_reassert_and_defers_unlock_invalidation() {
         "出口 IP 重探同理必须只在续延里排：留在主链上则校正一旦真翻转 selector，探到并写进 ipinfo \
              缓存的是**校正前那个出口**的公网 IP"
     );
-    assert!(
-        !body.contains("self.schedule_connection_flush("),
-        "连接 flush 同理必须只在续延里排（上游「时序修 E」）：被 RST 的连接会立刻重连、且按重连\
-             那一刻的 selector 建链 —— 早于校正就等于把用户全部连接亲手踢到 cache_file 的旧出口上"
-    );
+    let publish = body
+        .find("self.publish_startup_running(")
+        .expect("起核须先发布运行状态");
+    let spawn = body
+        .find("self.spawn_reassert_selector_selection(")
+        .unwrap();
+    assert!(publish < spawn, "后台校正须在发布 running 后启动");
 }
 
-/// **接线守卫（源码型，非行为门）**：三条续延动作必须都在 `after_selector_reasserted` 里，
-/// 且都排在世代守卫**之后**。
-///
-/// 与上一条互补：上一条证「主链上没有」，这条证「续延里真有且只有一份」——两条都在，删掉任一
-/// 落点才必然有门转红（只有上一条时，把三行整个删掉是全绿的：主链确实也没有）。
-///
-/// 世代守卫的位置是承重的：这三条动作全部对着**起核那一刻的那个核**（广播 `running:true`、
-/// 对 `api_port` 开 flush 枪）。把它们排在早退之前 = 核已被停/换时仍照发，等于亲手造假信号 +
-/// 把新核刚建的连接 RST 掉。
-///
-/// **变异锁**：① 删 `after_selector_reasserted` 里任一行 → 对应计数转红；
-/// ② 把世代早退挪到三行之后 → 位置断言转红。
+/// 解锁失效和出口 IP 排程只在当前世代的校正续延各运行一次。
 #[test]
-fn selector_reassert_continuation_holds_all_three_deferred_actions() {
+fn selector_reassert_continuation_runs_deferred_actions() {
     let body = method_body(
         &module_code("runtime/proxy"),
         "    fn after_selector_reasserted(",
     );
-    for (needle, why) in [
-        (
-            "self.invalidate_unlock_cache(",
-            "解锁失效（上游 F-C）：boot 窗口那轮量的是旧出口，必须作废重跑",
-        ),
-        (
-            "self.schedule_exit_ip_refresh(",
-            "出口 IP 重探：它量的就是「我现在从哪出去」，必须在校正落定后才排",
-        ),
-        (
-            "self.schedule_connection_flush(",
-            "连接 flush（上游 时序修 E）：RST 后的重连必须走校正后的 selector",
-        ),
-    ] {
-        assert_eq!(
-            body.matches(needle).count(),
-            1,
-            "`after_selector_reasserted` 必须恰含一次 `{needle}` —— {why}"
-        );
-    }
     let guard = body
         .find("if self.gate.generation() != my_gen")
-        .expect("世代守卫消失，本门已失去判据");
+        .expect("世代守卫消失");
     for needle in [
         "self.invalidate_unlock_cache(",
         "self.schedule_exit_ip_refresh(",
-        "self.schedule_connection_flush(",
     ] {
-        let at = body.find(needle).expect("上一条断言已保证存在");
-        assert!(
-            guard < at,
-            "`{needle}` 必须排在世代早退之后：核已被停/换时照发 = 假的 running:true + 把新核\
-                 刚建的连接 RST 掉"
-        );
+        assert_eq!(body.matches(needle).count(), 1, "{needle}");
+        let at = body.find(needle).unwrap();
+        assert!(guard < at, "`{needle}` 必须排在世代早退之后");
     }
 }
 
@@ -6919,7 +6884,7 @@ async fn spawn_runs_attestation_after_continuation() {
     *rt.current_config.write().unwrap() = Some(cfg);
     let my_gen = rt.gate.generation();
 
-    rt.spawn_reassert_selector_selection(uc, my_gen, 0);
+    rt.spawn_reassert_selector_selection(uc, my_gen);
     for _ in 0..100 {
         if !events.lock().unwrap().is_empty() {
             break;
@@ -6933,7 +6898,7 @@ async fn spawn_runs_attestation_after_continuation() {
     assert_eq!(
         seen.lock().unwrap().as_slice(),
         &[1],
-        "告警那一刻续延必须已经恰好跑过一次（自证不得挡在三条续延前面）"
+        "告警那一刻续延必须已经恰好跑过一次（自证不得挡在校正续延前面）"
     );
 }
 

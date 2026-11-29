@@ -227,7 +227,6 @@
 		8B8739D9CF681138E10BF706 /* mod.rs */ = {isa = PBXFileReference; path = mod.rs; sourceTree = "<group>"; };
 		8C160D99DFD6ABFC30863688 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		8E1A2793F64C1A5FBD09B8B5 /* mod.rs */ = {isa = PBXFileReference; path = mod.rs; sourceTree = "<group>"; };
-		8F981B0A14AEEE83F5CF446F /* connection_flush.rs */ = {isa = PBXFileReference; path = connection_flush.rs; sourceTree = "<group>"; };
 		92ACEC1BE4FBB1D24C185472 /* mod.rs */ = {isa = PBXFileReference; path = mod.rs; sourceTree = "<group>"; };
 		9377D319A66754D0738C538B /* resolve_tests.rs */ = {isa = PBXFileReference; path = resolve_tests.rs; sourceTree = "<group>"; };
 		959A8217129D2F486BFBD78F /* privacy_tests.rs */ = {isa = PBXFileReference; path = privacy_tests.rs; sourceTree = "<group>"; };
@@ -913,7 +912,6 @@
 			children = (
 				B066999910800BE988C97981 /* android_bridge.rs */,
 				6786C84B54533D03E48BA984 /* auto_switch.rs */,
-				8F981B0A14AEEE83F5CF446F /* connection_flush.rs */,
 				28F253494B97082E4A7FA653 /* core_binary.rs */,
 				0D812C372843D859649AFE33 /* core_log.rs */,
 				50492450DCC9E2CD895E4F20 /* dns_takeover.rs */,

@@ -1908,8 +1908,7 @@ async fn start_lands_custom_rule_files_before_generate() {
     );
 }
 
-/// public start 必须在 stale 清扫之前就占住稳定门；否则清扫较慢时，8s 订阅补更仍可从缝里起跑，
-/// 随后被成功 TUN 的 flush 杀掉。源码顺序门补足上面纯 gate 测试够不着的生产接线。
+/// public start 必须在 stale 清扫前占住稳定门，避免订阅补更在起核或出口校正尚未完成时发请求。
 #[test]
 fn public_start_arms_network_settle_before_any_await() {
     let body = method_body(

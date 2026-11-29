@@ -2827,17 +2827,8 @@ impl ProxyRuntime {
         // 差集分母已换新，但此处**不提前 PUSH**：系统代理/DNS 等接管腿尚未落定，UI 收到同点配对的
         // ready 后会立刻探活。成功 PUSH 统一收在 `start` 包装的终态腿（先归还 `starting` 计数，再相邻发布
         // 差集 + ready）；失败/让位则各走自己的终态，不把“核端口已监听”冒充“接管事务已完成”。
-        // **H3 修复接线点**：核就绪 → 后台把各 selector 的选择校正回本次 config 的意图（压过 cache_file
-        // 持久化的旧选择），校正完成/放弃后才失效解锁缓存。三条时序都是承重的，见
-        // [`spawn_reassert_selector_selection`](Self::spawn_reassert_selector_selection) 的方法文档：
-        //  ① **spawn 而非 await**：校正最长 10×300ms ≈ 3s，挂在主链上等于给已经偏慢的起核再加 3s；
-        //  ② **无条件跑**（不套「配置里有 TS 节点」的门）：cache_file 覆盖 default 与 TS 无关，任何
-        //     协议的选中节点都会被上一轮的残留选择顶掉（真机血证：盘上选 Hk01、核实走 Tailscale）；
-        //  ③ **失效解锁缓存 + 重探出口 IP + 连接 flush 三条一并挪进续延**（上游 F-C 与「时序修 E」）：
-        //     校正可能真翻转 selector，boot 窗口内起跑的解锁轮/出口探测量的都是**旧出口**，其结果会被
-        //     当新鲜数据 commit 污染缓存；而 flush 的无差别 RST 会让全部连接**立刻按旧 selector 重连** ——
-        //     三条都必须等校正落定（各自的具体理由见 `after_selector_reasserted`）。
-        self.spawn_reassert_selector_selection(user_config.clone(), my_gen, api_port);
+        // selector 缓存可能覆盖本次配置，故就绪后后台校正；解锁和出口 IP 探测等校正结束。
+        self.spawn_reassert_selector_selection(user_config.clone(), my_gen);
         // 核就绪 → 挂后台崩溃监测（**唯一**接线点：只在真正 running 后起，让位/失败腿不挂）。
         // 监测「核意外退出」并触发崩溃自愈；直起腿由 Child 绑定的 run 身份区分物理核，
         // helper 腿仍走既有请求世代与进程身份观察（见 `spawn_crash_monitor`）。
@@ -3101,11 +3092,6 @@ impl ProxyRuntime {
         log::info!("起核耗时：DNS接管={dns_ms}ms");
         // C7：核就绪尾刷 OS DNS 缓存（fire-and-forget，对齐 上游 `flushOsDnsCacheBestEffort('start')`）。
         self.flush_os_dns_cache_best_effort(Some(my_gen));
-        // **#9** 的连接 flush 已挪进 [`after_selector_reasserted`]（selector 校正的续延），不在主链上。
-        // 它本身的立意没变（app 早于 TUN 建立、已泄漏成真实 IP 的旧连接若不 RST 会继续走物理网卡直出，
-        // 而用户看到的是「已连接」），只是**开枪时机**必须晚于 selector 校正：被 RST 的连接会立刻重连，
-        // 重连按重连那一刻的 selector 走 —— 早于校正就等于把用户所有连接亲手踢到 cache_file 的旧出口上。
-        // 「running:true 落定之后」这条原有约束依然成立且更强：续延只可能更晚。
         // 总计：分段累计 + 未归因墙钟。未归因值把后续仍值得拆分的同步边角直接暴露出来，避免“段和看似
         // 很快、用户却仍等很久”；后台二进制自证不在主链，故不计入本总计。
         let segments_ms = preflight_ms

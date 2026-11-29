@@ -9,12 +9,12 @@
 //! （成因全在 `ProxyModeType::effective_on` 的文档注释里）。于是全新安装 / 备份恢复 / 手改过
 //! config 的 Android 客户端，在**每一处**照读裸值的判据上都走错分支。
 //!
-//! 2026-09-05 R1 在 runtime 侧逐处查清的四条（config-engine 侧那批已另行收口）：
+//! runtime 侧的例子：
 //!
 //! | 站点 | Android 照裸值分流会怎样 |
 //! |---|---|
 //! | `proxy/system_takeover.rs` 的 `should_enable_system_proxy` | 起核后去调 `enable_system_proxy`，而 `proxy_ops` 的 Android 臂显式返 `Err` ⇒ **用户当场看到一条「系统代理启用失败，流量未经代理」的假错误** |
-//! | `proxy/connection_flush.rs` + `proxy/hot_switch.rs` 的 flush 守卫 | 起隧道后旧连接不被 RST（真实 IP 已泄漏且此后不自愈），且 `network_settle` 门少一段 |
+//! | `proxy/hot_switch.rs` 的 selector 校正 | 后台请求会在出口校正完成前通过 `network_settle` |
 //! | `proxy/system_takeover.rs` 的残留提示 | 第三方系统代理残留 advisory 在非 TUN 早退 |
 //!
 //! # 为什么门要长成「扫描 + 豁免登记」而不是「逐站点断言」
@@ -22,7 +22,7 @@
 //! config-engine 侧那道同源门（`tests/android_takeover_is_unconditional.rs`）能写成
 //! 「Android 上整份产物在三种存盘档位下逐字节相同」——**它不枚举站点表**，于是日后新加一处读
 //! 裸值的判据会自动红。runtime 侧**没有「整份产物」这种可比对象**：这里的产出是一串副作用
-//! （去不去调系统代理、开不开那一枪 flush、挂不挂出口夺取闸），彼此不同类、多数要真核才观测得到。
+//! （去不去调系统代理、是否等待出口校正、挂不挂出口夺取闸），彼此不同类、多数要真核才观测得到。
 //!
 //! 故等价形态取在**源码面**：判据不是「这几处站点对不对」，而是
 //! **「取材面里每一处按接管方式分流的判据，都在同一条语句里出现 `effective`」**。

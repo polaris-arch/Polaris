@@ -58,7 +58,7 @@ selector 切换事务和运行快照提交。以下独立 owner 已从根文件�
 - `runtime/proxy/system_takeover.rs`：系统代理接管、恢复快照、marker 和残留检测。
 - `config-engine::node_dns`：节点 DNS 上游/decoy 的纯规划与内核隔离策略生成，不持有网络任务或监听端口。
 - `runtime/proxy/selector_reconcile.rs`：latest-wins 意图、单飞 reconcile、脏位与退避唤醒。
-- `runtime/proxy/network_settle.rs`：起核、TUN flush 与恢复探测之间的 RAII 计数门。
+- `runtime/proxy/network_settle.rs`：起核、TUN selector 校正与恢复探测之间的 RAII 计数门。
 - `runtime/route_binding.rs`：按真正承流 endpoint/detour 根规划绑定网卡，不遍历并阻断空闲节点。
 
 selector 不拥有

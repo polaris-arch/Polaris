@@ -62,13 +62,13 @@ fn tonic_status_maps_to_call_preserving_message() {
     }
 }
 
-// ── close_live_connections：逐条关闭活连接（TUN 起核 flush 与「关闭全部」共用）──────────────
+// ── close_live_connections：逐条关闭活连接──────────────
 
 /// 连接面测试替身：预设快照（或快照错误），记录每次 `close_connection` 的 id。
 ///
 /// `ManagementApi` trait 面上**没有** close-all 方法，故「走 trait 就不可能调到 CloseAllConnections」是
 /// 结构性的；本替身证明的是另一半 —— 每条活连接恰好被单条关闭一次、幽灵被跳过。
-pub(crate) struct FakeConnectionApi {
+struct FakeConnectionApi {
     snapshot: Result<Vec<ConnectionSnapshot>, ManagementError>,
     /// 对该 id 的 `close_connection` 注入失败（验证单条失败不中断、不计数）。
     reject_id: Option<String>,
@@ -78,7 +78,7 @@ pub(crate) struct FakeConnectionApi {
 
 impl FakeConnectionApi {
     /// `(id, closed_at)` 列表作为快照。
-    pub(crate) fn with_snapshot(conns: &[(&str, i64)]) -> Self {
+    fn with_snapshot(conns: &[(&str, i64)]) -> Self {
         Self {
             snapshot: Ok(conns
                 .iter()
@@ -94,7 +94,7 @@ impl FakeConnectionApi {
     }
 
     /// 快照本身失败。
-    pub(crate) fn snapshot_err(e: ManagementError) -> Self {
+    fn snapshot_err(e: ManagementError) -> Self {
         Self {
             snapshot: Err(e),
             reject_id: None,
@@ -102,13 +102,13 @@ impl FakeConnectionApi {
         }
     }
 
-    pub(crate) fn rejecting(mut self, id: &str) -> Self {
+    fn rejecting(mut self, id: &str) -> Self {
         self.reject_id = Some(id.to_string());
         self
     }
 
     /// 排序后的已关闭 id（并发关闭不保证调用顺序，断言集合而非次序）。
-    pub(crate) fn closed_ids(&self) -> Vec<String> {
+    fn closed_ids(&self) -> Vec<String> {
         let mut ids = self.closed.lock().unwrap().clone();
         ids.sort();
         ids

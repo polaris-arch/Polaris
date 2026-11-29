@@ -352,8 +352,7 @@ impl ProxyRuntime {
         // 🔴 读**生效值**而不是磁盘上存的那个：`proxy_mode_type` 的存盘缺省是 `systemProxy`，
         // 而 Android 只有 `VpnService` 的 tun fd 一种接管形态 ⇒ 全新安装 / 备份恢复的客户端
         // 在这里会判成「不是 TUN、不用探」，于是隧道冲突那一整块在 Android 上**永远**停在
-        // 「本次没探」——跑得起来、看着正常、就是不对。平台从 `self.helper.platform()` 取
-        // （同 `connection_flush.rs:106` 那一处，就近同源）。
+        // 「本次没探」。
         if !mode.effective_on(self.helper.platform()).is_tun() {
             self.store_tunnel_conflict_snapshot(TunnelConflictSnapshot::NotProbed);
             return;
