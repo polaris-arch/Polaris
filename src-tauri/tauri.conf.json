@@ -68,6 +68,7 @@
     ],
     "linux": {
       "deb": {
+        "preRemoveScript": "linux/polaris-prerm",
         "recommends": [
           "pkexec | policykit-1"
         ],
