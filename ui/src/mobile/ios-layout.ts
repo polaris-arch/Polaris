@@ -76,10 +76,15 @@ function navigationRailSide(root: HTMLElement, ios: boolean, value: IosViewportV
   const aspect = value ? value.windowAspectRatio ?? value.width / value.height : width / root.clientHeight;
   const style = getComputedStyle(root);
   const pixels = (name: string): number => parseFloat(style.getPropertyValue(name)) || 0;
-  const available = width - pixels('--m-navigation-rail-width') - pixels('--safe-l') - pixels('--safe-r');
+  const left = pixels('--safe-l'), right = pixels('--safe-r');
+  const available = width - pixels('--m-navigation-rail-width') - left - right;
   // Match the expanded content breakpoint for Android's wide tablet layout.
   const expanded = !ios && available >= 52.5 * parseFloat(style.fontSize);
-  return expanded || (aspect >= 4 / 3 && available >= 320) ? 'left' : null;
+  if (expanded) return 'left';
+  if (aspect < 4 / 3 || available < 320) return null;
+  // Keep the established left rail in Android book posture. In a flat phone
+  // window, use the physical side with less system chrome, even in RTL.
+  return (!ios && root.dataset.foldPosture === 'book') || left <= right ? 'left' : 'right';
 }
 
 /** Active native divisions share the existing reserved-region CSS coordinates,

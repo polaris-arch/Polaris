@@ -371,28 +371,39 @@
 
 /* The fixed rail sits outside the screen scroll and leaves the lower dock
    available for pending actions and the gesture inset. */
-:root:where([data-mobile-os='android'][data-mobile-navigation-rail='left']) { --nav-icon: 18px; --nav-indicator-w: 2px; }
+:root:where([data-mobile-os='android'][data-mobile-navigation-rail]) { --nav-icon: 18px; --nav-indicator-w: 2px; }
 :root:where([data-mobile-os='android'][data-mobile-navigation-rail='left']) .m-shell[data-navigation='visible'] { padding-left: calc(var(--m-navigation-rail-width) + var(--safe-l)); }
-:root:where([data-mobile-os='android'][data-mobile-navigation-rail='left']) .m-nav {
+:root:where([data-mobile-os='android'][data-mobile-navigation-rail='right']) .m-shell[data-navigation='visible'] { padding-right: calc(var(--m-navigation-rail-width) + var(--safe-r)); }
+:root:where([data-mobile-os='android'][data-mobile-navigation-rail='left']) .m-nav,
+:root:where([data-mobile-os='android'][data-mobile-navigation-rail='right']) .m-nav {
   position: fixed;
   z-index: 30;
-  inset: 0 auto 0 0;
   top: var(--m-vv-top, 0px);
-  left: var(--m-vv-left, 0px);
   bottom: auto;
   height: var(--m-vv-height, 100%);
-  width: calc(var(--m-navigation-rail-width) + var(--safe-l));
   min-height: 0;
-  padding: calc(var(--safe-t) + 8px) 0 calc(var(--safe-b) + 8px) var(--safe-l);
+  padding: calc(var(--safe-t) + 8px) 0 calc(var(--safe-b) + 8px);
   flex-direction: column;
   justify-content: flex-start;
   gap: 2px;
   overflow-y: auto;
-  border-right: 1px solid hsl(var(--line));
   background: hsl(var(--surface));
+  background-clip: content-box;
   box-sizing: border-box;
 }
-:root:where([data-mobile-os='android'][data-mobile-navigation-rail='left']) .m-nav-item {
+:root:where([data-mobile-os='android'][data-mobile-navigation-rail='left']) .m-nav {
+  left: var(--m-vv-left, 0px);
+  width: calc(var(--m-navigation-rail-width) + var(--safe-l));
+  padding-left: var(--safe-l);
+  border-right: 1px solid hsl(var(--line));
+}
+:root:where([data-mobile-os='android'][data-mobile-navigation-rail='right']) .m-nav {
+  right: calc(100% - var(--m-vv-left, 0px) - var(--m-vv-width, 100%));
+  width: calc(var(--m-navigation-rail-width) + var(--safe-r));
+  padding-right: var(--safe-r);
+  border-left: 1px solid hsl(var(--line));
+}
+:root:where([data-mobile-os='android'][data-mobile-navigation-rail]) .m-nav-item {
   flex: 0 0 auto;
   width: 100%;
   min-width: 0;
@@ -401,14 +412,19 @@
   padding: 5px 2px;
   box-sizing: border-box;
 }
-:root:where([data-mobile-os='android'][data-mobile-navigation-rail='left']) .m-nav-item::before {
+:root:where([data-mobile-os='android'][data-mobile-navigation-rail]) .m-nav-item::before {
   top: 50%;
   left: 0;
   height: 26px;
   transform: translateY(-50%);
   border-radius: 0 2px 2px 0;
 }
-:root:where([data-mobile-os='android'][data-mobile-navigation-rail='left']) .m-nav-label { max-width: 100%; }
+:root:where([data-mobile-os='android'][data-mobile-navigation-rail='right']) .m-nav-item::before {
+  left: auto;
+  right: 0;
+  border-radius: 2px 0 0 2px;
+}
+:root:where([data-mobile-os='android'][data-mobile-navigation-rail]) .m-nav-label { max-width: 100%; }
 
 @media (max-width: 359px) {
   .h-route-option { min-width: 44px; padding-inline: 6px; }

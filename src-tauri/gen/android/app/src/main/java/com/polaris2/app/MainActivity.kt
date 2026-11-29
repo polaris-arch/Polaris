@@ -707,6 +707,7 @@ class MainActivity : TauriActivity() {
   }
 
   private fun safeAreaScript(bars: Insets, density: Float): String {
+    // The insets may arrive after the fold or size report that resolved the rail.
     val t = cssPx(bars.top, density)
     val r = cssPx(bars.right, density)
     val b = cssPx(bars.bottom, density)
@@ -715,7 +716,8 @@ class MainActivity : TauriActivity() {
       "s.setProperty('--safe-t','$t');" +
       "s.setProperty('--safe-r','$r');" +
       "s.setProperty('--safe-b','$b');" +
-      "s.setProperty('--safe-l','$l');})();"
+      "s.setProperty('--safe-l','$l');" +
+      "window.dispatchEvent(new Event('polaris-android-viewport-change'));})();"
   }
 
   /**

@@ -94,7 +94,7 @@ const readsVar = (value: string, name: string) =>
   new RegExp(`var\\(\\s*${name}\\b`).test(value);
 
 const ios = (selector: string, attributes = '') => selectorKey(`:root[data-mobile-os="ios"]${attributes} ${selector}`);
-const androidRail = (selector: string) => selectorKey(`:root:where([data-mobile-os="android"][data-mobile-navigation-rail="left"]) ${selector}`);
+const androidRail = (selector: string, side = 'left') => selectorKey(`:root:where([data-mobile-os="android"][data-mobile-navigation-rail="${side}"]) ${selector}`);
 const iosBar = selectorKey(':root[data-mobile-os="ios"]:is([data-mobile-navigation-rail="left"], [data-mobile-navigation-rail="right"]) .m-nav');
 const iosBottomNavShell = ios('.m-shell[data-navigation="visible"]', '[data-ios-bottom-nav-edge]');
 const iosBottomNav = ios('.m-shell[data-navigation="visible"] .m-nav', '[data-ios-bottom-nav-edge]');
@@ -126,6 +126,10 @@ const REGISTRY: ReadonlyArray<readonly [string, Edge, Family, string]> = [
   [androidRail('.m-nav'), 'top', 'padding', '--safe-t'],
   [androidRail('.m-nav'), 'bottom', 'padding', '--safe-b'],
   [androidRail('.m-nav'), 'left', 'padding', '--safe-l'],
+  [androidRail('.m-shell[data-navigation="visible"]', 'right'), 'right', 'padding', '--safe-r'],
+  [androidRail('.m-nav', 'right'), 'top', 'padding', '--safe-t'],
+  [androidRail('.m-nav', 'right'), 'bottom', 'padding', '--safe-b'],
+  [androidRail('.m-nav', 'right'), 'right', 'padding', '--safe-r'],
   // ── 满幅吸顶块：margin 与 padding 成对 ──
   ['.mn-top', 'left', 'margin', '--safe-l'],
   ['.mn-top', 'right', 'margin', '--safe-r'],

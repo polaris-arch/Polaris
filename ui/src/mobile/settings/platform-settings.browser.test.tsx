@@ -230,9 +230,10 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile platform setti
       };
       await publish('right');
       const nav = page.locator('.m-nav');
-      const tabs = nav.getByRole('button');
-      const current = page.locator('.m-nav-item[aria-current="page"]');
-      expect(await current.evaluate(el => getComputedStyle(el).borderRadius)).toBe('11px');
+      const capsule = nav.locator('.m-nav-tabs');
+      const tabs = capsule.getByRole('button');
+      const current = capsule.locator('[aria-current="page"]');
+      expect(await current.evaluate(el => getComputedStyle(el).borderRadius)).toBe('24px');
       expect(await current.evaluate(el => getComputedStyle(el).backgroundColor)).not.toBe('rgba(0, 0, 0, 0)');
 
       const general = page.locator('[data-push="general"]');
@@ -267,7 +268,7 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile platform setti
       await back.click();
       await general.waitFor();
       expect(await back.count()).toBe(0);
-      expect(await current.count()).toBe(1);
+      expect(await current.allTextContents()).toEqual(['Settings']);
 
       await page.evaluate(() => { document.documentElement.dir = 'ltr'; });
       await nav.getByRole('button', { name: 'Routing', exact: true }).click();

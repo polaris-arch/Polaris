@@ -41,7 +41,7 @@ const shell = `<div id="root"><div class="m-shell" data-navigation="visible">
     <div style="height:1800px">Continuous list content</div></section></div></div></div>
   <div class="m-dock"><div class="m-toast-host"><div class="m-toast">Feedback</div></div>
     <div class="m-pending-slot"><div class="m-pending"><span class="m-pending-text">Pending choice</span><button class="m-pending-btn">Apply</button></div></div>
-    <nav class="m-nav">${['Home','Nodes','Rules','Connections','Settings'].map((name) => `<button class="m-nav-item"><span class="m-nav-label">${name}</span></button>`).join('')}</nav>
+    <nav class="m-nav"><div class="m-nav-tabs">${['Home','Nodes','Rules','Connections','Settings'].map((name) => `<button class="m-nav-item"><span class="m-nav-label">${name}</span></button>`).join('')}</div></nav>
   </div></div></div>`;
 const form = `<div class="m-form-layer"><button class="m-form-scrim"></button><section class="m-form-panel">
   <div class="m-form-grip"></div><div class="m-sheet-heading m-form-head"><h2 class="m-sheet-title m-form-title">Edit draft</h2><button class="m-sheet-close m-form-x">Close</button></div>
@@ -221,6 +221,23 @@ describe('local UIKit reserved-region consumption', () => {
       await updateUIKit(false, 'unspecified', 844, 390);
       await settle(page);
       expect((await page.locator('.m-nav').boundingBox())!.x).toBe(0);
+      const phoneNav = page.locator('.m-nav');
+      for (const side of ['left', 'right'] as const) {
+        await page.evaluate(side => {
+          const viewport = window.__polarisIosViewport!;
+          Object.assign(viewport.value, { left: side === 'left' ? 59 : 0, right: side === 'right' ? 59 : 0 });
+          viewport.sequence += 1;
+          window.dispatchEvent(new Event('polaris-ios-viewport-change'));
+        }, side);
+        await settle(page);
+        const railSide = side === 'left' ? 'right' : 'left';
+        expect(await page.locator('html').getAttribute('data-mobile-navigation-rail')).toBe(railSide);
+        expect((await phoneNav.boundingBox())!).toMatchObject({ x: railSide === 'left' ? 0 : 783, width: 61 });
+        const inset = await page.locator('.m-page').evaluate((el, side) =>
+          parseFloat(side === 'left' ? getComputedStyle(el).paddingLeft : getComputedStyle(el).paddingRight), side);
+        expect(inset).toBeGreaterThanOrEqual(59);
+        await observe(page, `phone-landscape-cutout-${side}`, ['.m-nav', '.m-nav-item', '.m-screen-viewport', '.m-page']);
+      }
       await updateUIKit(false, 'right', 844, 390);
       await settle(page);
       expect((await page.locator('.m-nav').boundingBox())!.x).toBeGreaterThan(500);
@@ -267,11 +284,26 @@ describe('local UIKit reserved-region consumption', () => {
       const bottomNavHeight = (await nav.boundingBox())!.height;
       expect(await layout(923, 411)).toBe('column');
       expect(await nav.evaluate(el => getComputedStyle(el).position)).toBe('fixed');
-      expect((await nav.boundingBox())!.x).toBe(0);
-      expect((await nav.getByRole('button').first().boundingBox())!.x).toBe(66);
+      expect((await nav.boundingBox())!).toMatchObject({ x: 859, width: 64 });
+      expect((await nav.getByRole('button').first().boundingBox())!.y).toBeGreaterThanOrEqual(24);
       const viewport = (await content.boundingBox())!;
-      expect(viewport.x).toBe(130);
+      expect(viewport).toMatchObject({ x: 0, width: 859 });
       expect(viewport.height - contentWithBottomNav).toBe(bottomNavHeight);
+      expect(await page.locator('.m-page').evaluate(el => parseFloat(getComputedStyle(el).paddingLeft))).toBeGreaterThanOrEqual(66);
+      await nav.getByRole('button', { name: 'Settings' }).click();
+      await observe(page, 'android-cutout-left', ['.m-nav', '.m-nav-item', '.m-screen-viewport', '.m-page']);
+      // The native insets can arrive after the window/orientation event.
+      await page.evaluate(() => {
+        const root = document.documentElement;
+        root.style.setProperty('--safe-l', '0px');
+        root.style.setProperty('--safe-r', '66px');
+        window.dispatchEvent(new Event('polaris-android-viewport-change'));
+      });
+      await settle(page);
+      expect((await nav.boundingBox())!).toMatchObject({ x: 0, width: 64 });
+      expect((await content.boundingBox())!).toMatchObject({ x: 64, width: 859 });
+      expect(await page.locator('.m-page').evaluate(el => parseFloat(getComputedStyle(el).paddingRight))).toBeGreaterThanOrEqual(66);
+      await observe(page, 'android-cutout-right', ['.m-nav', '.m-nav-item', '.m-screen-viewport', '.m-page']);
       await page.evaluate(() => {
         document.querySelector<HTMLElement>('.m-shell')!.dataset.navigation = 'hidden';
         document.querySelector('.m-nav')!.remove();
@@ -358,14 +390,41 @@ describe('local UIKit reserved-region consumption', () => {
       expect(bounds).toMatchObject({ x, y: 164, width: 80, height: clearBottom - 164 });
       expect((await scroller.boundingBox())!.width).toBe(width - 94);
       expect(await overlaps(page, '.m-nav', [camera, { kind: 'occlusion', ...statusBar }])).toBe(false);
+      const tabs = nav.locator('.m-nav-tabs');
+      const group = (await tabs.boundingBox())!;
+      expect(group).toMatchObject({ x: side === 'left' ? x : x + 32, width: 48 });
       const first = (await nav.getByRole('button', { name: 'Home' }).boundingBox())!;
+      expect(first).toMatchObject({ x: group.x, width: 48 });
       expect(first.height).toBeGreaterThanOrEqual(48);
+      await expect(nav.getByRole('button', { name: 'Connections' }).count()).resolves.toBe(1);
       const last = nav.getByRole('button', { name: 'Settings' });
       expect(first.y > bounds.y).toBe(clearBottom > 300);
-      if (clearBottom > 300) expect((await last.boundingBox())!.y + first.height).toBe(clearBottom);
-      else {
+      if (clearBottom > 300) {
+        expect(group.height).toBeLessThan(bounds.height);
+        expect(group.y + group.height).toBe(clearBottom);
+      } else {
         await last.click();
         expect(await nav.evaluate(el => el.scrollTop)).toBeGreaterThan(0);
+      }
+      for (const theme of ['light', 'dark']) {
+        await page.keyboard.press('Tab');
+        const paint = await nav.evaluate((el, theme) => {
+          document.documentElement.dataset.theme = theme;
+          const active = el.querySelector<HTMLButtonElement>('.m-nav-item')!;
+          active.setAttribute('aria-current', 'page');
+          active.focus();
+          const css = getComputedStyle(el), button = getComputedStyle(active);
+          const capsule = getComputedStyle(el.querySelector('.m-nav-tabs')!);
+          return { background: css.backgroundColor, image: css.backgroundImage,
+            borders: [css.borderLeftWidth, css.borderRightWidth], active: button.backgroundColor,
+            capsule: capsule.backgroundColor, radius: capsule.borderRadius,
+            focus: active.matches(':focus-visible') ? button.outlineStyle : null };
+        }, theme);
+        expect(paint).toMatchObject({ background: 'rgba(0, 0, 0, 0)', image: 'none', borders: ['0px', '0px'], radius: '24px' });
+        expect(paint.capsule).not.toBe(paint.background);
+        expect(paint.active).not.toBe(paint.capsule);
+        expect(paint.focus).toBe('solid');
+        await observe(page, `duo-${side}-${theme}`, ['.m-nav', '.m-nav-tabs', '.m-nav-item', '.m-screen-viewport']);
       }
 
       // A status bar that consumes the guide and a missing guide both leave the original nav available.
@@ -378,7 +437,12 @@ describe('local UIKit reserved-region consumption', () => {
         }, layout);
         await settle(page);
         expect(await page.locator('html').getAttribute('data-ios-native-bar')).toBeNull();
-        expect((await nav.boundingBox())!.width).toBe(165);
+        expect(await tabs.evaluate(el => getComputedStyle(el).display)).toBe('contents');
+        expect((await nav.boundingBox())!.width).toBe(145);
+        expect(await nav.evaluate(el => {
+          const css = getComputedStyle(el);
+          return [css.backgroundColor, css.borderLeftColor, css.borderRightColor];
+        })).toEqual(Array(3).fill('rgba(0, 0, 0, 0)'));
       }
     } finally { await page.close(); }
   });

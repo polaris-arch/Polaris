@@ -52,23 +52,25 @@ export function BottomNavigation({
     // aria-label 复用桌面侧栏那条 `sidebar.primaryNav`（"主要导航"/"Primary navigation"）——
     // 它描述的是同一件事，且五语种早已齐备；为它另开一条 key 只会多一份要翻译的同义文案。
     <nav className="m-nav" aria-label={t('sidebar.primaryNav')}>
-      {DESTINATIONS.map((d) => {
-        const Icon = ICONS[d.id];
-        const isActive = d.id === active;
-        return (
-          <button
-            aria-current={isActive ? 'page' : undefined}
-            className="m-nav-item"
-            key={d.id}
-            onClick={() => onSelect(d.id)}
-            type="button"
-          >
-            {/* 指示条是 ::before 画的（见 mobile.css）：它不参与 flex 排布，故不挤压图标与文字。 */}
-            <Icon className="m-nav-icon" />
-            <span className="m-nav-label">{t(d.labelKey)}</span>
-          </button>
-        );
-      })}
+      <div className="m-nav-tabs">
+        {DESTINATIONS.map((d) => {
+          const Icon = ICONS[d.id];
+          const isActive = d.id === active;
+          return (
+            <button
+              aria-current={isActive ? 'page' : undefined}
+              className="m-nav-item"
+              key={d.id}
+              onClick={() => onSelect(d.id)}
+              type="button"
+            >
+              {/* 指示条是 ::before 画的（见 mobile.css）：它不参与 flex 排布，故不挤压图标与文字。 */}
+              <Icon className="m-nav-icon" />
+              <span className="m-nav-label">{t(d.labelKey)}</span>
+            </button>
+          );
+        })}
+      </div>
     </nav>
   );
 }

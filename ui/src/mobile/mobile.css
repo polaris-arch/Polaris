@@ -596,6 +596,8 @@ button.m-pending-text {
   min-height: var(--nav-h);
 }
 
+.m-nav-tabs { display: contents; }
+
 .m-nav-item {
   position: relative;
   flex: 1 1 0;
@@ -774,7 +776,9 @@ button.m-pending-text {
  * This baseline does not infer a device. Native reserved geometry is consumed
  * separately by local chrome and panel constraints below.
  */
-:root[data-mobile-os='ios'] { --m-navigation-rail-width: 81px; }
+/* Compact fallback: a 44px touch width plus two 8px label edges and the divider. */
+:root[data-mobile-os='ios'] { --m-navigation-rail-width: 61px; }
+:root[data-mobile-os='ios'][data-ios-pad] { --m-navigation-rail-width: 81px; }
 :root[data-mobile-os='ios'] .m-shell {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
@@ -817,8 +821,7 @@ button.m-pending-text {
   bottom: 0;
 }
 
-/* The resolved side is physical. UIKit can choose either side, while the
- * ordinary landscape layout uses the left side in either reading direction. */
+/* The resolved side is physical and independent of reading direction. */
 :root[data-mobile-navigation-rail='left'] .m-shell { --m-navigation-rail-side: left; }
 :root[data-mobile-navigation-rail='right'] .m-shell { --m-navigation-rail-side: right; }
 
@@ -838,6 +841,7 @@ button.m-pending-text {
   min-width: 0;
   border: 0;
   border-left: 1px solid hsl(var(--line));
+  background-clip: content-box;
   box-sizing: border-box;
   overflow-y: auto;
 }
@@ -890,6 +894,17 @@ button.m-pending-text {
 :root[data-mobile-os='ios'][data-mobile-navigation-rail='right'][dir='rtl'] .m-nav { grid-column: 1; }
 :root[data-mobile-os='ios'][data-mobile-navigation-rail='right'][dir='rtl'] .m-shell[data-navigation='visible'] .m-toast-host { grid-area: 1 / 2 / 2 / 3; }
 
+/* Share the system surface at the reported vertical edge. */
+:root[data-mobile-os='ios']:is([data-ios-vertical-bar-side='left'], [data-ios-vertical-bar-side='right'])[data-mobile-navigation-rail] .m-nav {
+  background: transparent;
+  border-color: transparent;
+}
+:root[data-mobile-os='ios']:is([data-ios-vertical-bar-side='left'], [data-ios-vertical-bar-side='right'])[data-mobile-navigation-rail] .m-nav-item[aria-current='page'] {
+  border-radius: var(--r);
+  background: hsl(var(--flow-weak));
+  color: hsl(var(--flow-hi));
+}
+
 /* The UIKit bar guide and its clear vertical segment already account for
  * the edge. Keep the same navigation in the guide without another inset. */
 :root[data-mobile-os='ios'][data-ios-native-bar] .m-shell { --ios-rail-w: var(--ios-nav-width); }
@@ -901,14 +916,32 @@ button.m-pending-text {
   padding: 0;
   border: 0;
 }
-:root[data-mobile-os='ios'][data-ios-native-bar][data-mobile-navigation-rail] .m-nav-item { min-height: var(--tap-min); }
-/* Consume free space above the tabs, leaving short guides scrollable. */
-:root[data-mobile-os='ios'][data-ios-native-bar][data-mobile-navigation-rail] .m-nav-item:first-child { margin-top: auto; }
+/* Only the tabs paint a surface. Auto margin fills the space above the group
+ * on taller guides and lets the whole group scroll when it cannot fit. */
+:root[data-mobile-os='ios'][data-ios-native-bar][data-mobile-navigation-rail] .m-nav-tabs {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: var(--sp-1);
+  width: var(--tap-min);
+  margin-top: auto;
+  border-radius: calc(var(--tap-min) / 2);
+  background: hsl(var(--surface-2));
+}
+:root[data-mobile-os='ios'][data-ios-native-bar][data-mobile-navigation-rail='left'] .m-nav-tabs { margin-right: auto; }
+:root[data-mobile-os='ios'][data-ios-native-bar][data-mobile-navigation-rail='right'] .m-nav-tabs { margin-left: auto; }
+:root[data-mobile-os='ios'][data-ios-native-bar][data-mobile-navigation-rail] .m-nav-item {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: var(--tap-min);
+  padding-block: var(--sp-1);
+  color: hsl(var(--fg-dim));
+}
 :root[data-mobile-os='ios'][data-ios-native-bar][data-mobile-navigation-rail] .m-nav-item[aria-current='page'] {
-  border-radius: var(--r);
-  background: hsl(var(--flow-weak));
+  border-radius: inherit;
   color: hsl(var(--flow-hi));
 }
+:root[data-mobile-os='ios'][data-ios-native-bar][data-mobile-navigation-rail] .m-nav-label { max-width: calc(100% - 4px); }
 
 /* Back keeps its position while the tabs scroll below it. The content
  * viewport starts below safe-top and ends at the inner edge of the rail. */

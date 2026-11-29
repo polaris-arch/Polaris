@@ -444,10 +444,10 @@ describe('⑥ 底部导航：大字下断得动词、且导航让得出那一行
 
   it('导航高度是**下限**不是定值（写死 = 断词后的第二行画到手势条上）', () => {
     // Only the fixed Android rail may fill the viewport; bottom bars can grow with the labels.
-    const rail = K(':root:where([data-mobile-os="android"][data-mobile-navigation-rail="left"]) .m-nav');
+    const rails = ['left', 'right'].map(side => K(`:root:where([data-mobile-os="android"][data-mobile-navigation-rail="${side}"]) .m-nav`));
     const heights = DECLS.filter(d => expandDecl(d).has('height') && d.sels.some(sel => sel.endsWith('.m-nav')));
-    expect(heights.filter(d => !d.sels.every(sel => sel === rail) && d.value !== 'auto').map(d => d.value)).toEqual([]);
-    expect(chain(rail, 'height', UNCONDITIONAL).map(d => d.value)).toEqual(['var(--m-vv-height, 100%)']);
+    expect(heights.filter(d => !d.sels.every(sel => rails.includes(sel)) && d.value !== 'auto').map(d => d.value)).toEqual([]);
+    for (const rail of rails) expect(chain(rail, 'height', UNCONDITIONAL).map(d => d.value)).toEqual(['var(--m-vv-height, 100%)']);
     const min = winner('.m-nav', 'min-height', UNCONDITIONAL);
     expect(min, '`.m-nav` 既没有 `height` 也没有 `min-height` —— 导航失去了它的基准高度').not.toBeNull();
     expect(
