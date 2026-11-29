@@ -468,7 +468,10 @@ pub fn pick_categories(config: &Value, selected: &[BackupCategory]) -> Value {
                 .unwrap_or_else(|| Value::Array(Vec::new())),
         );
         if truthy(config.get("ruleResources")) {
-            out.insert("ruleResources".into(), config["ruleResources"].clone());
+            out.insert(
+                "ruleResources".into(),
+                portable_rule_resources(config["ruleResources"].clone()),
+            );
         }
     }
     // 网络场景：选了任一引用场景的规则类（流量规则 / DNS 规则）就带上**全部**场景（D12 修订：
@@ -529,6 +532,26 @@ pub fn pick_categories(config: &Value, selected: &[BackupCategory]) -> Value {
         }
     }
     Value::Object(out)
+}
+
+// Cached rule bytes are local. A portable record cannot validate the receiving device's copy.
+fn strip_rule_resource_validators(resource: &mut Value) {
+    if let Some(fields) = resource.as_object_mut() {
+        fields.remove("etag");
+        fields.remove("lastModified");
+    }
+}
+
+fn portable_rule_resource(mut resource: Value) -> Value {
+    strip_rule_resource_validators(&mut resource);
+    resource
+}
+
+fn portable_rule_resources(mut resources: Value) -> Value {
+    if let Some(entries) = resources.as_array_mut() {
+        entries.iter_mut().for_each(strip_rule_resource_validators);
+    }
+    resources
 }
 
 /// JS 真值语义（对象/非空数组/非空串/非零数 → 真；null/undefined/false/0/"" → 假）。
@@ -697,7 +720,13 @@ pub fn merge_categories(
             }
             if custom_applied && dns_applied {
                 // 两个平面都真正替换时，沿用完整恢复的整表替换语义。
-                set(&mut result, key, arr_or_empty(backup, key));
+                let incoming = arr_or_empty(backup, key);
+                let incoming = if key == "ruleResources" {
+                    portable_rule_resources(incoming)
+                } else {
+                    incoming
+                };
+                set(&mut result, key, incoming);
             } else if let Some(incoming) = backup.get(key).and_then(Value::as_array) {
                 // 另一个平面未选或空跳过：保留其所有依赖。按 id 合并复用 networkProfiles
                 // 的顺序模型，但同 id 异内容不能静默覆盖，否则未选规则语义仍会改变。
@@ -714,10 +743,18 @@ pub fn merge_categories(
                         .iter()
                         .find(|entry| entry.get("id").and_then(Value::as_str) == Some(id))
                     {
-                        Some(existing) if existing != resource => {
+                        Some(existing)
+                            if existing != resource
+                                && (key != "ruleResources"
+                                    || portable_rule_resource(existing.clone())
+                                        != portable_rule_resource(resource.clone())) =>
+                        {
                             conflicts.insert(format!("{key}:{id}"));
                         }
-                        Some(_) => {} // 相同内容复用当前行，不制造重复 ID。
+                        Some(_) => {} // 复用当前行及其本机验证器，无重复 ID。
+                        None if key == "ruleResources" => {
+                            merged.push(portable_rule_resource(resource.clone()));
+                        }
                         None => merged.push(resource.clone()),
                     }
                 }

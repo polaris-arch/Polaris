@@ -290,7 +290,11 @@ fn recent_server_ids_never_enters_backup() {
 
 #[test]
 fn pick_custom_rules_family_together() {
-    let out = pick_categories(&cfg(), &[C::CustomRules]);
+    let expected = cfg();
+    let mut config = expected.clone();
+    config["ruleResources"][0]["etag"] = json!("\"local\"");
+    config["ruleResources"][0]["lastModified"] = json!("Sun, 29 Nov 2026 01:00:00 GMT");
+    let out = pick_categories(&config, &[C::CustomRules]);
     assert!(out.get("trafficRules").is_some());
     assert!(out.get("customRules").is_some());
     assert_eq!(out["policyRules"][0]["id"], json!("r1"));
@@ -298,14 +302,16 @@ fn pick_custom_rules_family_together() {
     assert_eq!(out["routeRuleOrder"], json!(["r1"]));
     assert!(out.get("dnsRuleOrder").is_none());
     assert!(out.get("customRuleSets").is_some());
-    assert!(
-        out.get("ruleResources").is_some(),
-        "ruleResources 随规则类同进同出"
-    );
+    assert_eq!(out["ruleResources"], expected["ruleResources"]);
     assert!(out.get("dnsServers").is_none());
     assert!(out.get("dnsServerGroups").is_none());
     assert!(out.get("dnsDefaults").is_none());
     assert_eq!(out["configSchemaVersion"], json!(4));
+    config["ruleResources"] = json!({"legacy": "untouched"});
+    assert_eq!(
+        pick_categories(&config, &[C::CustomRules])["ruleResources"],
+        config["ruleResources"]
+    );
 }
 
 #[test]
@@ -1525,11 +1531,14 @@ fn shared_dependency_config(prefix: &str) -> Value {
 fn partial_rule_restore_preserves_both_planes_shared_resource_dependencies() {
     let current = shared_dependency_config("local");
     let backup = shared_dependency_config("incoming");
+    let mut legacy = backup.clone();
+    legacy["ruleResources"][0]["etag"] = json!("\"foreign\"");
+    legacy["ruleResources"][0]["lastModified"] = json!("Sun, 29 Nov 2026 01:00:00 GMT");
     for (selected, retained, replaced) in [
         (C::DnsRules, "trafficRules", "dnsRules"),
         (C::CustomRules, "dnsRules", "trafficRules"),
     ] {
-        let outcome = merge_categories(&current, &backup, &[selected]);
+        let outcome = merge_categories(&current, &legacy, &[selected]);
         assert!(outcome.conflicts.is_empty());
         assert!(outcome.skipped.is_empty());
         assert_eq!(outcome.config[retained], current[retained]);
@@ -1553,15 +1562,20 @@ fn partial_rule_restore_preserves_both_planes_shared_resource_dependencies() {
 
 #[test]
 fn partial_restore_reuses_identical_shared_ids_without_duplicates() {
-    let current = shared_dependency_config("shared");
+    let mut current = shared_dependency_config("shared");
+    current["ruleResources"][0]["etag"] = json!("\"local\"");
+    current["ruleResources"][0]["lastModified"] = json!("Sat, 28 Nov 2026 01:00:00 GMT");
     let mut backup = current.clone();
+    backup["ruleResources"][0]["etag"] = json!("\"foreign\"");
+    backup["ruleResources"][0]["lastModified"] = json!("Sun, 29 Nov 2026 01:00:00 GMT");
     backup["dnsRules"][0]["id"] = json!("replacement-dns");
+    let portable = pick_categories(&backup, &[C::DnsRules, C::CustomRules]);
     for selected in [C::DnsRules, C::CustomRules] {
         let outcome = merge_categories(&current, &backup, &[selected]);
         assert!(outcome.conflicts.is_empty());
         assert_eq!(outcome.config["ruleResources"], current["ruleResources"]);
         assert_eq!(outcome.config["customRuleSets"], current["customRuleSets"]);
-        let again = merge_categories(&outcome.config, &backup, &[selected]);
+        let again = merge_categories(&outcome.config, &portable, &[selected]);
         assert_eq!(
             again.config, outcome.config,
             "same backup remains idempotent"
@@ -1609,7 +1623,10 @@ fn full_rule_restore_replaces_shared_tables_and_resolves_same_id_conflicts() {
     backup["customRuleSets"][0]["url"] = json!("https://replacement.example/set.srs");
     backup["trafficRules"][0]["id"] = json!("replacement-traffic");
     backup["dnsRules"][0]["id"] = json!("replacement-dns");
-    let outcome = merge_categories(&current, &backup, &[C::CustomRules, C::DnsRules]);
+    let mut legacy = backup.clone();
+    legacy["ruleResources"][0]["etag"] = json!("\"foreign\"");
+    legacy["ruleResources"][0]["lastModified"] = json!("Sun, 29 Nov 2026 01:00:00 GMT");
+    let outcome = merge_categories(&current, &legacy, &[C::CustomRules, C::DnsRules]);
     assert!(outcome.conflicts.is_empty());
     assert!(outcome.skipped.is_empty());
     for key in [
