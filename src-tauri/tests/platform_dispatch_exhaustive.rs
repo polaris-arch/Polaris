@@ -2934,9 +2934,9 @@ const CFG_REGISTRY: &[CfgSite] = &[
     (
         "src-tauri/src/runtime/proxy/android_bridge.rs",
         "target_os = \"android\"",
-        34,
+        35,
         IosSide::DiffersRight,
-        "整条 Rust ↔ Kotlin/libbox 桥（`PluginHandle`、JNI 调用、`VpnService` 授权查询）。\
+        "整条 Rust ↔ Kotlin/libbox 桥及 Activity 方向设置（`PluginHandle`、JNI 调用、`VpnService` 授权查询）。\
          iOS 不编译它是**对的**：这是 Android 的插件 API，iOS 上一个符号都不存在。\
          iOS 侧将来要的是**另一条桥**（`NEPacketTunnelProvider` + 扩展进程内 libbox），\
          那是一份新文件、新 cfg，不是把本文件扩成 `any(android, ios)`。\n\
@@ -3482,9 +3482,10 @@ const CFG_REGISTRY: &[CfgSite] = &[
     ("src-tauri/src/runtime/proxy/lifecycle.rs", "not(any(target_os = \"android\", target_os = \"ios\"))", 1, IosSide::WithAndroid, "桌面直接使用原连接快照。"),
     ("src-tauri/src/runtime/proxy/prerequisite.rs", "target_os = \"ios\"", 10, IosSide::DiffersRight, "iOS 原 normal ticket/observe_session 保留，新增 saved/candidate 预检、原 managed lease、冷 manager+nonce observe 的同 attempt/G0 登记、旧 Ready exact Stop→完整 scoped writer退休→Bound auth-only或sealed无写幂等→目标CAS。两次 normal birth 均持原 generation/cancel，fresh Ready 才第一次 presentation绑定；Android 保自己的 normal producer，绝不消费 iOS SDK回执或外来token。本批lease/candidate预检已复用原方法供PC/Android，撤两个iOS-only属性并新增hot live Ready helper，11→10仅真实净计数；共享纯helper不扩大writer准入。源码合同不替代实际 iOS 编译/运行。"),
     ("src-tauri/src/runtime/proxy/prerequisite.rs", "all(test, not(target_os = \"ios\"))", 3, IosSide::WithAndroid, "纯trait/mock模块与两个ready-commit fixture accessor只在host测试编译；生产release两移动端同不编译。iOS opaque native receipt不可由host mock伪造，iOS原生状态机/SDK门另由独立收据覆盖，真机验收仍未执行。"),
+    ("src-tauri/src/commands/window.rs", "not(mobile)", 1, IosSide::WithAndroid, "桌面不提供移动屏幕方向设置；Android 与 iOS 均走各自原生窗口。"),
     ("src-tauri/src/commands/window.rs", "not(any(target_os = \"android\", target_os = \"ios\"))", 1, IosSide::WithAndroid, "桌面restart仍持Ready完成四owner drain；iOS只重启host并保留NE，Android原腿不变。"),
-    ("src-tauri/src/commands/window.rs", "target_os = \"android\"", 2, IosSide::DiffersRight, "桌面restart仍持Ready完成四owner drain；iOS只重启host并保留NE，Android原腿不变。"),
-    ("src-tauri/src/commands/window.rs", "target_os = \"ios\"", 1, IosSide::DiffersRight, "桌面restart仍持Ready完成四owner drain；iOS只重启host并保留NE，Android原腿不变。"),
+    ("src-tauri/src/commands/window.rs", "target_os = \"android\"", 3, IosSide::DiffersRight, "桌面restart仍持Ready完成四owner drain；iOS只重启host并保留NE，Android原腿不变。方向偏好在此侧交给 Activity。"),
+    ("src-tauri/src/commands/window.rs", "target_os = \"ios\"", 2, IosSide::DiffersRight, "桌面restart仍持Ready完成四owner drain；iOS只重启host并保留NE，Android原腿不变。方向偏好在此侧交给 UIKit。"),
     ("src-tauri/src/exit_lifecycle.rs", "any(target_os = \"android\", target_os = \"ios\")", 2, IosSide::WithAndroid, "desktop prepare/commit拒绝两移动平台；iOS quit/final-exit保NE，不生成clean/NoOwner收据；Android原cleanup不变。"),
     ("src-tauri/src/exit_lifecycle.rs", "not(any(target_os = \"android\", target_os = \"ios\"))", 7, IosSide::WithAndroid, "desktop prepare/commit拒绝两移动平台；iOS quit/final-exit保NE，不生成clean/NoOwner收据；Android原cleanup不变。"),
     ("src-tauri/src/exit_lifecycle.rs", "target_os = \"android\"", 3, IosSide::DiffersRight, "desktop prepare/commit拒绝两移动平台；iOS quit/final-exit保NE，不生成clean/NoOwner收据；Android原cleanup不变。"),
@@ -4841,7 +4842,7 @@ const IOS_SIDE_CENSUS: &[(&str, usize)] = &[
     // Tailscale draft cancellation shares two state-gate helpers across platforms,
     // removing their Android-only dispatch sites.
     // Explicit legacy VPN recovery adds 12 iOS sites across IPC, outcomes, preflight and producer custody.
-    ("DiffersRight", 465),
+    ("DiffersRight", 468),
     // Plan-first node edits add two sites whose iOS side needs device evidence:
     // save-only beside pending changes (server.rs) and immediate deferred deletions
     // while stopped, now shared by every offline edit in runtime_config.rs.
@@ -4873,7 +4874,7 @@ const IOS_SIDE_CENSUS: &[(&str, usize)] = &[
     // production commits call the graph-scoped entry (2 same-side sites). No debt changed.
     // Both mobile platforms include the no-form logout wrapper and exclude the
     // desktop main-window destruction path that retires Tailscale drafts.
-    ("WithAndroid", 147),
+    ("WithAndroid", 148),
 ];
 
 /// 「债」的两个格子。同样只写名字，不写 `IosSide::`，理由同 [`IOS_SIDE_CENSUS`]。
