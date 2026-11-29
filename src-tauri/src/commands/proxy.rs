@@ -72,14 +72,15 @@ pub async fn proxy_start(
     state: State<'_, AppRuntime>,
 ) -> Result<ApiResponse<()>, ()> {
     let had_main = app.get_webview_window("main").is_some();
-    let response = proxy_start_with_admission(app.clone(), state, None).await?;
+    let tray_app = app.clone();
+    let response = proxy_start_with_admission(app, state, None).await?;
     // An explicit tray start can outlive its renderer when the native
     // authorization dialog takes focus, and the native tray has no renderer.
     if !had_main
         && response.code.as_deref() == Some(code::HELPER_CORE_ABSENT)
-        && app.get_webview_window("main").is_none()
+        && tray_app.get_webview_window("main").is_none()
     {
-        crate::tray::tray_show_main(app, Some("helper-recovery".into()));
+        crate::tray::tray_show_main(tray_app, Some("helper-recovery".into()));
     }
     Ok(response)
 }
