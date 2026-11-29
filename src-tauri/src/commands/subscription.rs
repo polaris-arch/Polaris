@@ -2210,6 +2210,9 @@ fn parse_local_import_owned(text: String) -> ApiResponse<Value> {
     // 0 节点即报错（与 Polaris 对齐）：空集会让渲染端「导入成功但什么也没有」，
     // 且不可识别格式本就该由前端门控报错（ipc-channels.ts:31「不可识别格式 throw」）。
     if nodes.is_empty() {
+        if let Some(warning) = parsed.unsupported_naive_trust {
+            return ApiResponse::err_with_code(warning, "IMPORT_NAIVE_TRUST_UNSUPPORTED");
+        }
         let detail = parsed
             .warnings
             .first()

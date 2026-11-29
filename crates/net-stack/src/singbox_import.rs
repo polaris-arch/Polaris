@@ -15,7 +15,7 @@
 
 #![forbid(unsafe_code)]
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use serde_json::Value;
 
@@ -267,6 +267,41 @@ fn apply_tls(server: &mut ServerConfig, tls: Option<&Value>) {
             });
         }
     }
+}
+
+fn unsupported_naive_trust_fields(
+    outbound: &serde_json::Map<String, Value>,
+) -> impl Iterator<Item = &'static str> + '_ {
+    // Match the native field names, including JSON key casing variants.
+    let tls_blocks = outbound
+        .iter()
+        .filter(|(key, _)| key.eq_ignore_ascii_case("tls"))
+        .filter_map(|(_, value)| value.as_object());
+    [
+        "certificate",
+        "certificate_path",
+        "certificate_sha256",
+        "certificate_public_key_sha256",
+    ]
+    .into_iter()
+    .filter(move |&field| {
+        tls_blocks.clone().any(|tls| {
+            tls.iter().any(|(key, value)| {
+                key.eq_ignore_ascii_case(field)
+                    && match value {
+                        Value::Null => false,
+                        Value::String(text) => !text.is_empty(),
+                        Value::Array(items) if field != "certificate_path" => {
+                            // Core joins inline CA strings with newlines before installing the verifier.
+                            !items.is_empty()
+                                && !(field == "certificate"
+                                    && matches!(items.as_slice(), [Value::String(text)] if text.is_empty()))
+                        }
+                        _ => true,
+                    }
+            })
+        })
+    })
 }
 
 /// 传输层（ws/grpc/http/httpupgrade）。调用前已过 [`SINGBOX_SUPPORTED_TRANSPORTS`] 闸。
@@ -877,14 +912,15 @@ fn parse_singbox_outbounds_unresolved(
     let mut skip_by_type: Vec<(String, usize)> = Vec::new();
     let mut unsafe_rejections = Vec::new();
     let mut skip_by_transport: Vec<(String, usize)> = Vec::new();
+    let mut naive_trust_fields = BTreeSet::new();
     let mut tor_skipped = 0usize;
     let mut missing_fields = 0usize;
 
     for ob in arr {
-        if !ob.is_object() {
+        let Some(outbound) = ob.as_object() else {
             r.failed += 1;
             continue;
-        }
+        };
         if !crate::import_fields::valid_detour(ob.get("detour")) {
             r.failed += 1;
             r.warnings
@@ -894,6 +930,14 @@ fn parse_singbox_outbounds_unresolved(
         let ty = str_val(ob.get("type"))
             .unwrap_or_default()
             .to_ascii_lowercase();
+        if origin == ImportOrigin::LocalFile && ty == "naive" {
+            let mut fields = unsupported_naive_trust_fields(outbound).peekable();
+            if fields.peek().is_some() {
+                naive_trust_fields.extend(fields);
+                r.failed += 1;
+                continue;
+            }
+        }
         // ── 信任级分流：命令执行向量类协议**只许本地文件**（2026-08-11）──
         //
         // `tor` 收 `executable_path` / `extra_args` ⇒ 能造出「起任意本机程序」的配置。
@@ -969,6 +1013,21 @@ fn parse_singbox_outbounds_unresolved(
         }
     }
 
+    if !naive_trust_fields.is_empty() {
+        let only_inline_ca =
+            naive_trust_fields.len() == 1 && naive_trust_fields.contains("certificate");
+        let fields = naive_trust_fields
+            .into_iter()
+            .map(|field| format!("tls.{field}"))
+            .collect::<Vec<_>>()
+            .join("、");
+        let mut warning = format!("Naive 节点未导入：本地导入无法保留 TLS 信任设置 {fields}。");
+        if only_inline_ca {
+            warning.push_str("可用「自定义」节点保存包含有效内联 CA 的原生 JSON。");
+        }
+        r.unsupported_naive_trust = Some(warning.clone());
+        r.warnings.push(warning);
+    }
     if !unsafe_rejections.is_empty() {
         r.warnings.push(format!(
             "远程订阅节点含本地依赖或不可安全转换的字段，已跳过: {}",

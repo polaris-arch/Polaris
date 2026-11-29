@@ -2407,6 +2407,69 @@ fn naive_json_h2_h3_survive_dedup_serde_and_full_generation() {
 }
 
 #[test]
+fn local_naive_json_rejects_unpreserved_trust_without_blocking_other_nodes() {
+    let inline_ca = json!({"type":"naive","tag":"ca","server":"peer.example","server_port":443,
+        "tls":{"enabled":true,"certificate":"fixture-inline-ca"}});
+    let doc = json!({"outbounds": [
+        {"type":"naive","tag":"plain","server":"peer.example","server_port":443},
+        {"type":"Naive","tag":"defaults","server":"peer.example","server_port":443,
+            "tls":{"enabled":true,"certificate":[],"certificate_path":"",
+                "certificate_sha256":[],"certificate_public_key_sha256":null}},
+        {"type":"naive","tag":"empty-ca","server":"peer.example","server_port":443,
+            "tls":{"certificate":[""]}},
+        inline_ca,
+        {"type":"naive","tag":"path","server":"peer.example","server_port":443,
+            "tls":{"certificate_path":"fixture-local-path"}},
+        {"type":"NAIVE","tag":"cert-pin","server":"peer.example","server_port":443,
+            "TLS":{"CERTIFICATE_SHA256":PIN_B64}},
+        {"type":"naive","tag":"key-pin","server":"peer.example","server_port":443,
+            "tls":{"certificate_public_key_sha256":[PIN_B64]}},
+        {"type":"naive","tag":"bad-shape","server":"peer.example","server_port":443,
+            "tls":{"certificate":[null, 0]}},
+        {"type":"trojan","tag":"other-protocol","server":"peer.example","server_port":443,
+            "password":"fixture","tls":{"certificate_sha256":PIN_B64}}
+    ]});
+
+    let local = parse_doc(&doc, ImportOrigin::LocalFile);
+    assert_eq!((local.failed, local.skipped), (5, 0));
+    let local_names: Vec<_> = local
+        .servers
+        .iter()
+        .map(|server| server.name.as_str())
+        .collect();
+    assert_eq!(
+        local_names,
+        ["plain", "defaults", "empty-ca", "other-protocol"]
+    );
+    let warning = local.unsupported_naive_trust.unwrap();
+    assert_eq!(local.warnings, [warning.as_str()]);
+    for field in [
+        "tls.certificate、",
+        "tls.certificate_path",
+        "tls.certificate_sha256",
+        "tls.certificate_public_key_sha256",
+    ] {
+        assert!(warning.contains(field), "{warning}");
+    }
+    for value in ["fixture-inline-ca", "fixture-local-path", PIN_B64] {
+        assert!(!warning.contains(value), "{warning}");
+    }
+    assert!(!warning.contains("自定义"));
+
+    let only_ca = parse_doc(&json!({"outbounds":[inline_ca]}), ImportOrigin::LocalFile);
+    assert_eq!(only_ca.failed, 1);
+    assert!(only_ca.servers.is_empty());
+    assert!(only_ca.unsupported_naive_trust.unwrap().contains("自定义"));
+
+    let remote = parse_doc(&doc, ImportOrigin::RemoteSubscription);
+    assert_eq!(
+        (remote.servers.len(), remote.failed, remote.skipped),
+        (9, 0, 0)
+    );
+    assert!(remote.unsupported_naive_trust.is_none());
+}
+
+#[test]
 fn naive_json_quic_flag_is_not_an_unsupported_transport_object() {
     let parsed = parse(json!({"outbounds":[
         {"type":"naive","tag":"H3","server":"naive.example","server_port":443,"username":"user","password":"fixture","quic":true},

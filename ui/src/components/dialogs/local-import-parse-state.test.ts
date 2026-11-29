@@ -2,10 +2,12 @@ import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { IpcError } from '@/ipc/ipc-client';
 import {
   canPublishLocalImportParse,
   canPublishLocalImportFileRead,
   localImportCloseLocked,
+  localImportParseErrorMessage,
   localImportPrimaryActionDisabled,
 } from './local-import-parse-state';
 
@@ -48,5 +50,17 @@ describe('local import parse lifecycle', () => {
     expect(localImportPrimaryActionDisabled(true, false)).toBe(true);
     expect(localImportCloseLocked(false)).toBe(false);
     expect(localImportCloseLocked(true)).toBe(true);
+  });
+
+  it('only a typed Naive trust failure can show its backend reason', () => {
+    const message = 'Naive import cannot preserve tls.certificate';
+    expect(localImportParseErrorMessage(
+      new IpcError('local_import_parse', message, 'IMPORT_NAIVE_TRUST_UNSUPPORTED'),
+      'generic failure',
+    )).toBe(message);
+    expect(localImportParseErrorMessage(
+      new IpcError('local_import_parse', message),
+      'generic failure',
+    )).toBe('generic failure');
   });
 });

@@ -38,6 +38,7 @@ import {
   canPublishLocalImportParse,
   canPublishLocalImportFileRead,
   localImportCloseLocked,
+  localImportParseErrorMessage,
   localImportPrimaryActionDisabled,
 } from './local-import-parse-state';
 import { readLocalImportFile } from './local-import-file-read';
@@ -242,7 +243,7 @@ export function ImportDialog({ instanceId, onAdded }: { instanceId: string; onAd
         hasInstance: hasInstance(instanceId),
       })) return;
       console.error('[ImportDialog] preview failed:', e);
-      toast.error(t('import.failed'));
+      toast.error(localImportParseErrorMessage(e, t('import.failed')));
     } finally {
       if (hasInstance(instanceId)) setParsing(false);
     }

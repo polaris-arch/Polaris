@@ -83,6 +83,13 @@ function sliceOrEmpty(src: string, start: string, end: string): string {
   return a < 0 || b < 0 ? '' : src.slice(a, b);
 }
 
+it('both forms display the typed local parse failure through their existing error surface', () => {
+  const desktopParse = sliceOrEmpty(DESKTOP, 'const handleParse = async', 'const handleImport');
+  const mobileParse = sliceOrEmpty(MOBILE, 'const parse = async', 'const pickFile = async');
+  expect(desktopParse).toContain("toast.error(localImportParseErrorMessage(e, t('import.failed')))");
+  expect(mobileParse).toContain("setNotice({ tone: 'err', text: localImportParseErrorMessage(e, t('import.failed')) })");
+});
+
 const DESKTOP_PICK = sliceOrEmpty(DESKTOP, 'const pickFile = async', 'const requestClose');
 const MOBILE_PICK = sliceOrEmpty(MOBILE, 'const pickFile = async', 'const doImport');
 const PICK_APIS = [...new Set([...DESKTOP_PICK.matchAll(/\bapi\.([\w.]+)\s*\(/g)].map((m) => m[1]))].sort();

@@ -104,6 +104,8 @@ pub struct ClashParseResult {
     pub skipped: usize,
     pub failed: usize,
     pub warnings: Vec<String>,
+    /// Safe local-import diagnostic, populated only for unsupported Naive trust settings.
+    pub unsupported_naive_trust: Option<String>,
 }
 
 impl ClashParseResult {

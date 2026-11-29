@@ -122,6 +122,44 @@ fn local_import_ipc_no_pin_no_warning() {
 }
 
 #[test]
+fn local_import_ipc_preserves_the_empty_failure_and_exposes_only_the_safe_naive_reason() {
+    let mut doc = json!({"outbounds":[
+        {"type":"naive","tag":"fixture-tag","server":"peer.example","server_port":443,
+            "password":"fixture-password","tls":{"enabled":true,"certificate_path":"fixture-path"}},
+        {"type":"naive","server":"peer.example","server_port":443,
+            "tls":{"enabled":true,"certificate_public_key_sha256":PIN_HEX}}
+    ]});
+    let response = parse_local_import_owned(doc.to_string());
+    assert!(!response.success);
+    assert!(response.data.is_none());
+    assert_eq!(
+        response.code.as_deref(),
+        Some("IMPORT_NAIVE_TRUST_UNSUPPORTED")
+    );
+    let error = response.error.unwrap();
+    assert!(error.contains("tls.certificate_path"));
+    assert!(error.contains("tls.certificate_public_key_sha256"));
+    for value in ["fixture-path", "fixture-tag", "fixture-password", PIN_HEX] {
+        assert!(!error.contains(value), "{error}");
+    }
+
+    doc["outbounds"].as_array_mut().unwrap().push(json!({
+        "type":"naive","tag":"ordinary","server":"peer.example","server_port":443
+    }));
+    let mixed = run(&doc);
+    assert_eq!(node(&mixed, "ordinary")["protocol"], "naive");
+    assert_eq!(
+        mixed["stats"],
+        json!({"imported":1,"unsupported":0,"skipped":0,"failed":2})
+    );
+    assert_eq!(mixed["warnings"], json!([error]));
+
+    let unknown = parse_local_import_owned("not a configuration".to_owned());
+    assert!(!unknown.success);
+    assert!(unknown.code.is_none());
+}
+
+#[test]
 fn local_import_snell_http_tls_all_formats_reach_the_owned_preview() {
     for (mode,base64) in [("http","c25lbGw6Ly9wYXJ0MSUzQXBhcnQyJTJCc2VjcmV0QHMuZXhhbXBsZTo0NDM/b2Jmcz1odHRwJm9iZnMtaG9zdD1Db3Zlci5FeGFtcGxlI1NO"),("tls","c25lbGw6Ly9wYXJ0MSUzQXBhcnQyJTJCc2VjcmV0QHMuZXhhbXBsZTo0NDM/b2Jmcz10bHMmb2Jmcy1ob3N0PUNvdmVyLkV4YW1wbGUjU04=")] {
         let uri=format!("snell://part1%3Apart2%2Bsecret@s.example:443?obfs={mode}&obfs-host=Cover.Example#SN");

@@ -43,6 +43,7 @@ import { isSupportedShareUrl } from '@/domain/protocol-url-schemes';
 import {
   canPublishLocalImportFileRead,
   canPublishLocalImportParse,
+  localImportParseErrorMessage,
   localImportPrimaryActionDisabled,
 } from '@/components/dialogs/local-import-parse-state';
 import { editRoute, type StagedEntry } from '@/lib/staged-config';
@@ -137,7 +138,7 @@ export function ImportFormPanel({
     } catch (e) {
       if (!publishable()) return;
       console.error('[mobile-import] parse failed:', e);
-      setNotice({ tone: 'err', text: t('import.failed') });
+      setNotice({ tone: 'err', text: localImportParseErrorMessage(e, t('import.failed')) });
     } finally {
       if (hasInstance(instanceId)) setParsing(false);
     }

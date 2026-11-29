@@ -1,3 +1,5 @@
+import { IpcError } from '@/ipc/ipc-client';
+
 /**
  * A local parse cannot be aborted over IPC: closing the dialog simply makes its eventual result
  * irrelevant. Keep that decision as a tiny, testable predicate rather than relying on a mounted
@@ -37,4 +39,10 @@ export function localImportCloseLocked(importing: boolean): boolean {
 /** Parsing may be abandoned, but a second parse/import must not race it. */
 export function localImportPrimaryActionDisabled(parsing: boolean, importing: boolean): boolean {
   return parsing || importing;
+}
+
+export function localImportParseErrorMessage(error: unknown, fallback: string): string {
+  return error instanceof IpcError && error.code === 'IMPORT_NAIVE_TRUST_UNSUPPORTED'
+    ? error.message
+    : fallback;
 }
