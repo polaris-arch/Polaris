@@ -12,6 +12,8 @@ import { DisplayPage } from '/src/mobile/settings/DisplayPage';
 import { BackupPage } from '/src/mobile/settings/BackupPage';
 import { UpdatePage } from '/src/mobile/settings/UpdatePage';
 import { MobileSettingsScreen } from '/src/mobile/settings/MobileSettingsScreen';
+import { MobileShell } from '/src/mobile/MobileShell';
+import { installIosLayout } from '/src/mobile/ios-layout';
 import { AppAddPanel } from '/src/mobile/forms/AppAddPanel';
 import { MobileRulesScreen } from '/src/mobile/screens/rules/RulesScreen';
 import { useAppStore } from '/src/store/app-store';
@@ -27,7 +29,13 @@ import '/src/mobile/mobile.css';
 import '/src/mobile/settings/settings.css';
 await i18nReady; await i18n.changeLanguage('en-US');
 const query = new URLSearchParams(location.search);
+const duoDetail = query.get('page') === 'duo-detail';
+const FormHost = duoDetail ? (await import('/src/mobile/forms/MobileFormHost')).MobileFormHost : null;
 document.documentElement.dataset.mobileOs = query.get('os') ?? 'ios';
+if (duoDetail) {
+  document.documentElement.dataset.iosLayoutSource = 'uikit-viewport';
+  installIosLayout();
+}
 const control = window.__platformSettings = { bootReads: 0, bootWrites: [], backupReads: 0,
   passwordReads: [], skipCalls: [], writes: [], boot: true, authReads: 0, installedReads: 0, saves: [],
   orientation: false, orientationReads: 0, orientationWrites: [], changeLanguage: syncLanguageChoice };
@@ -85,10 +93,15 @@ await runAppUpdateCheck(async () => ({ hasUpdate: true, updateInfo: { version: '
 function App() {
   const [config, setConfig] = useState(initial);
   const [errors, setErrors] = useState({});
+  const [destination, setDestination] = useState('settings');
   const commit = useMemo(() => createCommit(setErrors, i18n.t.bind(i18n)), []);
   const update = async patch => { control.writes.push(patch); setConfig(previous => ({ ...previous, ...patch })); };
   const mode = query.get('page');
-  return <WriteErrorsContext.Provider value={errors}>{mode === 'root' ? <MobileSettingsScreen />
+  return <WriteErrorsContext.Provider value={errors}>{FormHost
+    ? <><MobileShell active={destination} onSelect={setDestination}>
+        {destination === 'rules' ? <MobileRulesScreen /> : <MobileSettingsScreen />}
+      </MobileShell><FormHost /></>
+    : mode === 'root' ? <MobileSettingsScreen />
     : mode === 'app-add' ? <AppAddPanel instanceId="fixture-app" />
     : mode === 'apps' ? <MobileRulesScreen /> : mode === 'backup'
     ? <BackupPage commit={commit} /> : mode === 'update'
@@ -170,6 +183,95 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile platform setti
       expect(await page.evaluate(() => (window as any).__platformSettings.bootWrites)).toEqual([]);
     } finally { await page.close(); }
   });
+
+  it('shares the native side guide between pushed Back buttons and the five main destinations', async () => {
+    const page = await browser.newPage({ viewport: { width: 466, height: 678 } });
+    try {
+      await page.goto(origin + '/__platform-settings?os=ios&page=duo-detail');
+      const publish = async (side: 'left' | 'right', guideHeight = 650) => {
+        await page.evaluate(({ side, guideHeight }) => {
+          const x = side === 'left' ? 20 : 382;
+          document.documentElement.dataset.iosVerticalBarSide = side;
+          window.__polarisIosViewport = {
+            sequence: (window.__polarisIosViewport?.sequence ?? 0) + 1,
+            value: { width: 466, height: 678, top: 12, [side]: 30, verticalBarSide: side,
+              verticalBarLayout: guideHeight > 0 ? { frame: { x, y: 0, width: 64, height: guideHeight },
+                statusBar: { x, y: 20, width: 64, height: 120 } } : undefined,
+              reservedRegions: [{ kind: 'occlusion', x, y: 138, width: 64, height: 26 }] },
+          };
+          window.dispatchEvent(new Event('polaris-ios-viewport-change'));
+        }, { side, guideHeight });
+        await page.waitForFunction(({ side, guideHeight }) => document.documentElement.dataset.mobileNavigationRail === side &&
+          document.documentElement.style.getPropertyValue('--ios-nav-height') ===
+            (guideHeight > 0 ? (guideHeight - 164) + 'px' : ''), { side, guideHeight });
+      };
+      await publish('right');
+      const nav = page.locator('.m-nav');
+      const tabs = nav.getByRole('button');
+      const current = page.locator('.m-nav-item[aria-current="page"]');
+      expect(await current.evaluate(el => getComputedStyle(el).borderRadius)).toBe('11px');
+      expect(await current.evaluate(el => getComputedStyle(el).backgroundColor)).not.toBe('rgba(0, 0, 0, 0)');
+
+      const general = page.locator('[data-push="general"]');
+      await general.click();
+      const back = page.getByRole('button', { name: 'Back', exact: true });
+      expect(await tabs.count()).toBe(5);
+      expect(await back.boundingBox()).toMatchObject({ x: 390, y: 164, width: 48, height: 48 });
+      expect(await nav.boundingBox()).toMatchObject({ x: 382, y: 212, width: 64, height: 438 });
+      await page.evaluate(() => { document.documentElement.dir = 'rtl'; });
+      await publish('left', 310);
+      expect(await back.boundingBox()).toMatchObject({ x: 28, y: 164 });
+      expect(await nav.boundingBox()).toMatchObject({ x: 20, y: 212, width: 64, height: 98 });
+      expect(await nav.evaluate(el => el.scrollHeight)).toBeGreaterThan(98);
+      for (const tab of await tabs.all()) {
+        await tab.scrollIntoViewIfNeeded();
+        expect(await tab.evaluate(el => {
+          const { x, y, width, height } = el.getBoundingClientRect();
+          const hit = document.elementFromPoint(x + width / 2, y + height / 2);
+          return el.contains(hit);
+        })).toBe(true);
+      }
+      await publish('left', 240);
+      expect(await back.evaluate(el => getComputedStyle(el).position)).toBe('static');
+      expect(await nav.boundingBox()).toMatchObject({ y: 164, height: 76 });
+      await publish('left', 0);
+      await nav.waitFor({ state: 'detached' });
+      expect(await back.evaluate(el => getComputedStyle(el).position)).toBe('static');
+      await publish('right');
+      await nav.getByRole('button', { name: 'Routing', exact: true }).click();
+      await nav.getByRole('button', { name: 'Settings', exact: true }).click();
+      expect(await back.boundingBox()).toMatchObject({ x: 390, y: 164 });
+      await back.click();
+      await general.waitFor();
+      expect(await back.count()).toBe(0);
+      expect(await current.count()).toBe(1);
+
+      await page.evaluate(() => { document.documentElement.dir = 'ltr'; });
+      await nav.getByRole('button', { name: 'Routing', exact: true }).click();
+      await page.getByRole('tab', { name: /^DNS/ }).click();
+      const more = page.getByRole('button', { name: 'More', exact: true });
+      for (const [destination, addLabel, formTitle] of [
+        ['DNS Servers', 'Add DNS server', 'Add DNS server'],
+        ['Server Groups', 'Add DNS server group', 'Add DNS server group'],
+        ['Networks', 'New profile', 'New network profile'],
+      ]) {
+        await more.click();
+        await page.getByRole('dialog').getByRole('button', { name: destination, exact: true }).click();
+        expect(await tabs.count()).toBe(5);
+        const backBounds = (await back.boundingBox())!;
+        expect(backBounds).toMatchObject({ x: 390, y: 164, width: 48, height: 48 });
+        const add = page.getByRole('button', { name: addLabel, exact: true });
+        const addBounds = (await add.boundingBox())!;
+        expect(addBounds.x + addBounds.width).toBeLessThanOrEqual(382);
+        await add.click();
+        const form = page.getByRole('dialog', { name: formTitle, exact: true });
+        await form.getByRole('button', { name: 'Cancel', exact: true }).click();
+        await back.click();
+        await more.waitFor();
+        expect(await back.count()).toBe(0);
+      }
+    } finally { await page.close(); }
+  }, 10_000);
 
   it('Android startup status remains authoritative and changing it writes then rereads native state', async () => {
     const page = await fixture('os=android');

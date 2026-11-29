@@ -1622,7 +1622,7 @@ export function MobileRulesScreen(): ReactElement {
           <div className="mr-head">
             <button
               type="button"
-              className="mr-btn ghost icon"
+              className="mr-btn ghost icon m-detail-back"
               aria-label={tr('mobileRules.back')}
               onClick={() => setPage(null)}
             >
@@ -1678,7 +1678,7 @@ export function MobileRulesScreen(): ReactElement {
           <div className="mr-head">
             <button
               type="button"
-              className="mr-btn ghost icon"
+              className="mr-btn ghost icon m-detail-back"
               aria-label={tr('mobileRules.back')}
               onClick={() => setPage(null)}
             >

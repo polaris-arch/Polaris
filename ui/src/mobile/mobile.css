@@ -896,14 +896,39 @@ button.m-pending-text {
 :root[data-mobile-os='ios'][data-ios-native-bar][data-mobile-navigation-rail] .m-nav {
   align-self: start;
   width: var(--ios-nav-width);
-  height: var(--ios-nav-height);
-  margin: var(--ios-nav-top) var(--ios-nav-right) 0 var(--ios-nav-left);
+  height: calc(var(--ios-nav-height) - var(--ios-back-slot, 0px));
+  margin: calc(var(--ios-nav-top) + var(--ios-back-slot, 0px)) var(--ios-nav-right) 0 var(--ios-nav-left);
   padding: 0;
   border: 0;
 }
 :root[data-mobile-os='ios'][data-ios-native-bar][data-mobile-navigation-rail] .m-nav-item { min-height: var(--tap-min); }
 /* Consume free space above the tabs, leaving short guides scrollable. */
 :root[data-mobile-os='ios'][data-ios-native-bar][data-mobile-navigation-rail] .m-nav-item:first-child { margin-top: auto; }
+:root[data-mobile-os='ios'][data-ios-native-bar][data-mobile-navigation-rail] .m-nav-item[aria-current='page'] {
+  border-radius: var(--r);
+  background: hsl(var(--flow-weak));
+  color: hsl(var(--flow-hi));
+}
+
+/* Back keeps its position while the tabs scroll below it. The content
+ * viewport starts below safe-top and ends at the inner edge of the rail. */
+:root[data-mobile-os='ios'][data-ios-native-bar=''][data-mobile-navigation-rail] .m-shell[data-rail-detail] {
+  --ios-back-slot: var(--tap-min);
+}
+:root[data-mobile-os='ios'][data-ios-native-bar=''][data-mobile-navigation-rail] .m-shell[data-rail-detail] .m-detail-back {
+  position: fixed;
+  top: var(--ios-nav-top);
+  width: var(--tap-min);
+  margin: 0;
+  border-radius: var(--r-sm);
+  background: hsl(var(--surface));
+}
+:root[data-mobile-os='ios'][data-ios-native-bar=''][data-mobile-navigation-rail='left'] .m-shell[data-rail-detail] .m-detail-back {
+  left: calc(var(--ios-nav-left) + (var(--ios-nav-width) - var(--tap-min)) / 2 - var(--ios-nav-space));
+}
+:root[data-mobile-os='ios'][data-ios-native-bar=''][data-mobile-navigation-rail='right'] .m-shell[data-rail-detail] .m-detail-back {
+  right: calc(var(--ios-nav-right) + (var(--ios-nav-width) - var(--tap-min)) / 2 - var(--ios-nav-space));
+}
 
 /* Reserved geometry adjusts only the colliding chrome in its existing flow or
  * containing block. The scroll/page dimensions are never assigned a safe pane. */

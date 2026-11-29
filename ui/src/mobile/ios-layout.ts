@@ -215,7 +215,7 @@ type BarCss = Record<(typeof BAR_CSS)[number], number>;
 function placeNativeBar(
   root: HTMLElement, native: IosViewportValue | null, rail: 'left' | 'right' | null,
   viewport: IosViewportFrame, regions: ReservedRegion[],
-): BarCss | null {
+): { css: BarCss; fitsBack: boolean } | null {
   if (!rail || !native?.verticalBarLayout || native.verticalBarSide !== rail ||
     root.dataset.foldPosture === 'tabletop' || viewport.scale !== 1 || viewport.x !== 0 || viewport.y !== 0) return null;
   const width = root.clientWidth, scale = width / native.width;
@@ -237,22 +237,29 @@ function placeNativeBar(
   const { frame } = clear;
   const innerX = rail === 'left' ? 0 : width - space;
   return {
-    '--ios-nav-space': space,
-    '--ios-nav-width': frame.width,
-    '--ios-nav-height': frame.height,
-    '--ios-nav-top': frame.y - top,
-    '--ios-nav-left': Math.max(0, frame.x - innerX),
-    '--ios-nav-right': Math.max(0, innerX + space - right(frame)),
+    // Leave a full touch target for a tab below Back even in a short scrollport.
+    fitsBack: frame.height >= 2 * tap,
+    css: {
+      '--ios-nav-space': space,
+      '--ios-nav-width': frame.width,
+      '--ios-nav-height': frame.height,
+      '--ios-nav-top': frame.y - top,
+      '--ios-nav-left': Math.max(0, frame.x - innerX),
+      '--ios-nav-right': Math.max(0, innerX + space - right(frame)),
+    },
   };
 }
 
-function setNativeBarCss(root: HTMLElement, values: BarCss | null): void {
-  const applied = root.hasAttribute('data-ios-native-bar');
-  if (applied !== Boolean(values)) root.toggleAttribute('data-ios-native-bar', Boolean(values));
+function setNativeBarCss(root: HTMLElement, bar: ReturnType<typeof placeNativeBar>): void {
+  const state = bar ? (bar.fitsBack ? '' : 'short') : undefined;
+  if (root.dataset.iosNativeBar !== state) {
+    if (state === undefined) delete root.dataset.iosNativeBar;
+    else root.dataset.iosNativeBar = state;
+  }
   for (const key of BAR_CSS) {
-    const css = values ? `${values[key]}px` : '';
+    const css = bar ? `${bar.css[key]}px` : '';
     if (root.style.getPropertyValue(key) === css) continue;
-    if (values) root.style.setProperty(key, css);
+    if (bar) root.style.setProperty(key, css);
     else root.style.removeProperty(key);
   }
 }

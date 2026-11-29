@@ -53,9 +53,8 @@ import type { DestinationId } from './destinations';
  * # 为什么外壳要知道它（spec 的硬话）
  *
  * `mobile-screen-shell.md#Variants`：a pushed detail screen has a platform back affordance and
- * **no duplicate bottom navigation**；IA §2.4「Fixed and scrolling」再说一遍（bottom navigation on
- * the root, **and not on pushed pages**）。导航归外壳、压栈状态归屏，两者之间必须有一条通道 ——
- * 没有的话八个二级页上「返回」与五格导航同时在场，而点导航还会连栈位一起丢。
+ * **no duplicate bottom navigation**；原稿 round5 的 UIKit 侧栏仍保留主导航和当前页返回。
+ * 导航归外壳、压栈状态归屏，两者共用下面的每目的地栈位。
  *
  * # 为什么不是 context 上报、不是屏内 `useState`、也不是 zustand
  *
@@ -85,7 +84,7 @@ function subscribePushStack(onChange: () => void): () => void {
   };
 }
 
-/** 屏上报自己停在哪一页。`null` = 回到根页（底部导航随之回来）。 */
+/** 屏上报自己停在哪一页。`null` = 回到根页。 */
 export function setPushedPage(destination: DestinationId, page: string | null): void {
   pushStack = { ...pushStack, [destination]: page };
   for (const listen of [...pushListeners]) listen();
@@ -99,6 +98,18 @@ export function usePushedPage(destination: DestinationId): string | null {
 
 /** The shell measures the usable screen after safe areas and the navigation rail. */
 export const SettingsLayoutContext = createContext(false);
+
+function hasNativeRail(): boolean {
+  return document.documentElement.hasAttribute('data-ios-native-bar');
+}
+
+function subscribeNativeRail(onChange: () => void): () => void {
+  const root = document.documentElement;
+  if (root.dataset.mobileOs !== 'ios') return () => {};
+  const observer = new MutationObserver(onChange);
+  observer.observe(root, { attributes: true, attributeFilter: ['data-ios-native-bar'] });
+  return () => observer.disconnect();
+}
 
 export function MobileShell({
   active,
@@ -191,6 +202,8 @@ export function MobileShell({
   }, [active]);
   /** 当前目的地是否停在二级页。只看**当前**这一格：别的目的地还压着栈不影响本屏的导航。 */
   const pushed = usePushedPage(active) !== null && !(active === 'settings' && twoPaneSettings);
+  const nativeRail = useSyncExternalStore(subscribeNativeRail, hasNativeRail, () => false);
+  const navigationVisible = !pushed || nativeRail;
 
   /* 重按当前主导航滚到顶部；并列设置滚动详情栏。compact 压栈页的返回由 back-stack 处理。 */
   const handleSelect = (id: DestinationId): void => {
@@ -204,7 +217,8 @@ export function MobileShell({
 
   return (
     <SettingsLayoutContext.Provider value={twoPaneSettings}>
-      <div className="m-shell" data-responsive-scope="mchrome" data-navigation={pushed ? 'hidden' : 'visible'} data-settings-layout={twoPaneSettings ? 'split' : 'compact'}>
+      <div className="m-shell" data-responsive-scope="mchrome" data-navigation={navigationVisible ? 'visible' : 'hidden'}
+        data-rail-detail={pushed && nativeRail ? '' : undefined} data-settings-layout={twoPaneSettings ? 'split' : 'compact'}>
         {/* 不滚动的边界承接断点和屏内 fixed 弹层；内层只滚动正文。字号继续继承根缩放。 */}
         <div className="m-screen-viewport" ref={viewportRef}>
           <div className="m-scroll" ref={scrollRef}>
@@ -214,14 +228,14 @@ export function MobileShell({
         {/* 停靠区（不滚）：待应用条槽位在上、底部导航在下。 */}
         <div
           className="m-dock"
-          /* 压栈页上导航不渲染，但停靠区**本体留着**：`--safe-b` 那段手势条留白是它给的，
+          /* 隐藏导航时停靠区**本体留着**：`--safe-b` 那段手势条留白是它给的，
              整块拿掉会让二级页的最后一行压在手势条底下。它此时不该再画成一根条 ⇒ 底色与顶分隔
              线就地取消（外壳 CSS 已定稿，这两笔只能内联；`.m-pending-slot:empty` 那条仍生效）。 */
-          style={pushed ? { background: 'none', borderTop: 'none' } : undefined}
+          style={navigationVisible ? undefined : { background: 'none', borderTop: 'none' }}
         >
           {/* toast 宿主。**停靠区的 `absolute` 子元素**（`bottom:100%`，见 `mobile.css`）：
               ① 不占布局 ⇒ toast 进出场不会把滚动区挤得跳一下；
-              ② 压栈的二级页上导航不渲染、**停靠区本体仍在**（`--safe-b` 那段留白是它给的），
+              ② 隐藏导航时**停靠区本体仍在**（`--safe-b` 那段留白是它给的），
                  故宿主跟着留下，此时贴的是手势条上沿而不是导航上沿 —— 不需要第二套定位。 */}
           {toastHost}
           {/* 待应用/待保存条槽位（IA 裁定 #2）。空槽零 DOM 零高度，与桌面那条"差集为空即 return null"
@@ -229,8 +243,7 @@ export function MobileShell({
           <div className="m-pending-slot" data-slot="pending-changes">
             {pendingBar}
           </div>
-          {/* spec「Variants」/ IA §2.4：压栈的二级页上不重复画底部导航（栈状态见 [`usePushedPage`]）。 */}
-          {!pushed && <BottomNavigation active={active} onSelect={handleSelect} />}
+          {navigationVisible && <BottomNavigation active={active} onSelect={handleSelect} />}
         </div>
       </div>
     </SettingsLayoutContext.Provider>

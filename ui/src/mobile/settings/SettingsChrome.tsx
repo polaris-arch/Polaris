@@ -738,16 +738,15 @@ export function SettingsHeader({
       {onBack !== undefined && (
         <button
           type="button"
+          className="m-detail-back"
           data-back="settings"
           aria-label={backLabel}
           onClick={onBack}
           style={{
             minWidth: 'var(--tap-min)',
             minHeight: 'var(--tap-min)',
-            margin: '0 0 0 -10px',
             padding: 0,
             border: 0,
-            background: 'none',
             color: 'hsl(var(--fg))',
             display: 'flex',
             alignItems: 'center',
