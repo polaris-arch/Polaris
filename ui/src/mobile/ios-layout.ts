@@ -277,6 +277,26 @@ const actionRect = (el: HTMLElement): LayoutRect => {
   return { x: r.x - outline, y: r.y - outline, width: r.width + outline * 2, height: r.height + outline * 2 };
 };
 
+function bottomNavAtSafeEdge(
+  root: HTMLElement, native: IosViewportValue | null, windowHeight: number | undefined,
+  viewport: IosViewportFrame, regions: ReservedRegion[],
+): HTMLElement | null {
+  if (!native?.bottom || !windowHeight || viewport.scale !== 1 || viewport.x !== 0 || viewport.y !== 0) return null;
+  const shell = root.querySelector<HTMLElement>('.m-shell[data-navigation="visible"]');
+  const nav = shell?.querySelector<HTMLElement>('.m-nav');
+  if (!shell || !nav || Math.abs(bottom(rectOf(shell)) - windowHeight) >= 1) return null;
+  // The shell can paint to the window edge. Only the buttons must fit the visible viewport.
+  const touchBottom = (native.height - native.bottom) * (windowHeight / native.height);
+  if (touchBottom <= 0 || viewport.height + 1 <= touchBottom) return null;
+  if (regions.length === 0) return nav;
+  const bounds = rectOf(nav), style = getComputedStyle(nav);
+  // Use the uncompressed minimum even while compact, and include taller text without the paint-only inset.
+  const contentHeight = bounds.height - Number.parseFloat(style.paddingBottom) - Number.parseFloat(style.borderTopWidth);
+  const rowHeight = Math.max(Number.parseFloat(style.getPropertyValue('--nav-h')), contentHeight);
+  const row = { ...bounds, y: touchBottom - rowHeight, height: rowHeight };
+  return regions.some(region => region.kind === 'division' || intersectsReserved(row, region)) ? null : nav;
+}
+
 /** Install only on the native iOS entry. All adjustment stays in existing nodes and containing blocks. */
 export function installIosLayout(onApplied: () => void = () => {}): () => void {
   if (document.documentElement.dataset.mobileOs !== 'ios') return () => {};
@@ -331,12 +351,7 @@ function installNativeLayout(ios: boolean, onApplied: () => void = () => {}): ()
       width: visual?.width ?? window.innerWidth,
       height: Math.max(0, Math.min(visual?.height ?? window.innerHeight, Number.isFinite(nativeBottom) ? nativeBottom / scale : Infinity)), scale };
     const regions = value ? iosRegionsInCss(value, root.clientWidth, viewport) : [];
-    if (ios) {
-      setNativeBarCss(root, placeNativeBar(root, value, rail, viewport, regions));
-      // The bottom bar may own the inset only at the unobscured window edge.
-      root.toggleAttribute('data-ios-bottom-nav-edge', nativeViewport !== null && !rail && regions.length === 0 &&
-        scale === 1 && viewport.y === 0 && Math.abs(viewport.height - nativeViewport.height) < 1);
-    }
+    if (ios) setNativeBarCss(root, placeNativeBar(root, value, rail, viewport, regions));
     if (criticalAction && (!regions.length || !criticalAction.isConnected)) {
       delete criticalAction.dataset.iosReservedUnresolved;
       criticalAction = null;
@@ -345,11 +360,14 @@ function installNativeLayout(ios: boolean, onApplied: () => void = () => {}): ()
     refreshTargets();
     // Restore baseline in this coalesced frame before measuring; no intermediate state is painted.
     for (const el of tracked) clear(el);
+    const bottomNav = ios && !rail ? bottomNavAtSafeEdge(root, value, nativeViewport?.height, viewport, regions) : null;
+    if (ios) root.toggleAttribute('data-ios-bottom-nav-edge', bottomNav !== null);
     let changed = false;
     const appliedBounds = new Map<HTMLElement, LayoutRect>();
     const order = (el: HTMLElement): number => el.matches('.m-nav') ? 0 : el.matches('.m-pending-slot') ? 1 : 2;
     // Flow chrome reserves its space first; overlays then measure their real, updated owner.
     for (const el of [...tracked].sort((a, b) => order(a) - order(b))) {
+      if (el === bottomNav) continue; // The gesture-band padding is paint only.
       const target = rectOf(el);
       if (!target.width || !target.height || !regions.some((r) => intersectsReserved(target, r))) continue;
       const isNav = el.matches('.m-nav'), isPending = el.matches('.m-pending-slot');

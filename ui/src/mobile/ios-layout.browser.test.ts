@@ -108,7 +108,8 @@ describe('local UIKit reserved-region consumption', () => {
           width: 440, height: 956, bottom: inset, keyboardVisibleBottom: 956,
         });
       }, { platform, inset });
-      if (platform === 'ios') await regions(page, []);
+      const camera: ReservedRegion = { kind: 'occlusion', x: 150, y: 0, width: 140, height: 62 };
+      if (platform === 'ios') await regions(page, [camera]);
       else await settle(page);
 
       const nav = page.locator('.m-nav');
@@ -142,9 +143,33 @@ describe('local UIKit reserved-region consumption', () => {
         });
         await checkTabs(64, 956);
       } else {
+        await page.evaluate(() => Object.defineProperty(window.visualViewport!, 'height', { configurable: true, value: 922 }));
+        await regions(page, [camera]);
+        await checkTabs(48, 922);
+        await page.evaluate(() => {
+          Reflect.deleteProperty(window.visualViewport!, 'height');
+          window.__polarisIosViewport!.value.keyboardVisibleBottom = 922;
+        });
+        await regions(page, [camera]);
+        await checkTabs(48, 922);
+
         await page.evaluate(() => { window.__polarisIosViewport!.value.keyboardVisibleBottom = 640; });
-        await regions(page, []);
+        await regions(page, [camera]);
         await checkTabs(64, 956 - inset);
+
+        await page.evaluate(() => { window.__polarisIosViewport!.value.keyboardVisibleBottom = 956; });
+        await regions(page, [{ kind: 'occlusion', x: 0, y: 930, width: 440, height: 26 }]);
+        await checkTabs(48, 922);
+        await regions(page, [{ kind: 'occlusion', x: 0, y: 910, width: 80, height: 46 }]);
+        expect(await page.locator('html').getAttribute('data-ios-bottom-nav-edge')).toBeNull();
+
+        await page.setViewportSize({ width: 440, height: 922 });
+        await regions(page, []);
+        await checkTabs(64, 888);
+        await page.setViewportSize({ width: 440, height: 956 });
+        await page.evaluate(() => { window.__polarisIosViewport!.value.bottom = 0; });
+        await regions(page, []);
+        await checkTabs(64, 956);
       }
     } finally { await page.close(); }
   });
