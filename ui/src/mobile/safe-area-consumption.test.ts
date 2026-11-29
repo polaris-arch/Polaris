@@ -94,7 +94,8 @@ const readsVar = (value: string, name: string) =>
   new RegExp(`var\\(\\s*${name}\\b`).test(value);
 
 const ios = (selector: string, attributes = '') => selectorKey(`:root[data-mobile-os="ios"]${attributes} ${selector}`);
-const iosBar = selectorKey(':root[data-mobile-os="ios"]:is([data-ios-vertical-bar-side="left"], [data-ios-vertical-bar-side="right"]) .m-nav');
+const androidRail = (selector: string) => selectorKey(`:root:where([data-mobile-os="android"][data-mobile-navigation-rail="left"]) ${selector}`);
+const iosBar = selectorKey(':root[data-mobile-os="ios"]:is([data-mobile-navigation-rail="left"], [data-mobile-navigation-rail="right"]) .m-nav');
 
 // ════════════════════════════════════════════════════════════════════════════
 // ② 登记表：(贴边容器, 边, 盒属性族, 必须消费的变量)
@@ -119,7 +120,10 @@ const REGISTRY: ReadonlyArray<readonly [string, Edge, Family, string]> = [
   ['.m-dock', 'bottom', 'padding', '--safe-b'], // ← 缺陷① / 变异 V-M3 的那一格
   ['.m-dock', 'left', 'padding', '--safe-l'],
   ['.m-dock', 'right', 'padding', '--safe-r'],
-  ['.m-nav', 'top', 'padding', '--safe-t'], // wide rail still clears the top display inset
+  [androidRail('.m-shell[data-navigation="visible"]'), 'left', 'padding', '--safe-l'],
+  [androidRail('.m-nav'), 'top', 'padding', '--safe-t'],
+  [androidRail('.m-nav'), 'bottom', 'padding', '--safe-b'],
+  [androidRail('.m-nav'), 'left', 'padding', '--safe-l'],
   // ── 满幅吸顶块：margin 与 padding 成对 ──
   ['.mn-top', 'left', 'margin', '--safe-l'],
   ['.mn-top', 'right', 'margin', '--safe-r'],
@@ -173,9 +177,7 @@ const REGISTRY: ReadonlyArray<readonly [string, Edge, Family, string]> = [
   [ios('.m-nav'), 'left', 'padding', '--safe-l'],
   [ios('.m-nav'), 'right', 'padding', '--safe-r'],
   [iosBar, 'right', 'padding', '--safe-r'],
-  [ios('.m-nav', '[data-ios-vertical-bar-side="left"]'), 'left', 'padding', '--safe-l'],
-  [ios('.m-nav', '[data-ios-vertical-bar-side="left"][dir]'), 'left', 'padding', '--safe-l'],
-  [ios('.m-nav', '[data-ios-vertical-bar-side="right"][dir]'), 'right', 'padding', '--safe-r'],
+  [ios('.m-nav', '[data-mobile-navigation-rail="left"]'), 'left', 'padding', '--safe-l'],
 ];
 
 const key = (s: string, e: Edge, f: Family) => `${s}|${f}-${e}`;
@@ -187,27 +189,9 @@ type Transfer = readonly [selector: string, prop: string, value: string, owner: 
 const TRANSFERS: Transfer[] = [];
 const transfer = (sel: string, prop: string, value: string, owner: string, ownerProp: string, variable: string) =>
   TRANSFERS.push([sel, prop, value, owner, ownerProp, variable]);
-const railTraits = ['[data-ios-horizontal-size-class="regular"]', '[data-ios-vertical-size-class="compact"]'];
-const leftRail = ios('.m-nav', '[data-ios-vertical-bar-side="left"]');
-const leftRailDir = ios('.m-nav', '[data-ios-vertical-bar-side="left"][dir]');
-const rightRailDir = ios('.m-nav', '[data-ios-vertical-bar-side="right"][dir]');
-for (const sel of [...railTraits.map((a) => ios('.m-nav', a)), iosBar, leftRail, leftRailDir, rightRailDir]) {
-  transfer(sel, 'padding-top', 'var(--sp-3)', '.m-shell', 'padding-top', '--safe-t');
-}
-transfer(ios('.m-nav'), 'padding-top', '0', '.m-shell', 'padding-top', '--safe-t');
-for (const attr of railTraits) {
-  const rail = ios('.m-nav', attr);
-  transfer(rail, 'padding-left', '0', rail, 'padding-right', '--rail-edge-safe');
-  transfer(rail, 'padding-right', 'var(--rail-edge-safe)', ios('.m-shell'), '--rail-edge-safe', '--safe-r');
-  const rtl = ios('.m-nav', attr + '[dir="rtl"]');
-  transfer(rtl, 'padding-left', 'var(--rail-edge-safe)', ios('.m-shell', '[dir="rtl"]'), '--rail-edge-safe', '--safe-l');
-  transfer(rtl, 'padding-right', '0', rtl, 'padding-left', '--rail-edge-safe');
-}
+const leftRail = ios('.m-nav', '[data-mobile-navigation-rail="left"]');
 transfer(iosBar, 'padding-left', '0', iosBar, 'padding-right', '--safe-r');
-for (const sel of [leftRail, leftRailDir]) {
-  transfer(sel, 'padding-right', '0', sel, 'padding-left', '--safe-l');
-}
-transfer(rightRailDir, 'padding-left', '0', rightRailDir, 'padding-right', '--safe-r');
+transfer(leftRail, 'padding-right', '0', leftRail, 'padding-left', '--safe-l');
 transfer(ios('.mn-sheet'), 'padding-bottom', 'var(--card-padding)', ios('.m-shell'), 'padding-bottom', '--safe-b');
 transfer(ios('.m-form-layer'), 'padding-top', 'var(--ios-form-safe-top)', ios('.m-form-layer'), '--ios-form-safe-top', '--safe-t');
 for (const [edge, variable] of [['left', '--safe-l'], ['right', '--safe-r']] as const) {
@@ -235,10 +219,8 @@ const assertNarrowConsumption = (decl: Decl, value: string, family: Family, edge
       `${sel} 把 ${prop} 转给 ${owner}，但接收方没有消费 ${ownerVariable}:\n${explain(r)}`).toBe(true);
     for (const c of r.narrower) {
       for (const receivingSel of c.decl.sels) {
-        const physicalRtlRail = ownerProp === '--rail-edge-safe'
-          && receivingSel === ios('.m-shell', '[dir="rtl"]') && c.value === 'var(--safe-l)';
         const provedTransfer = TRANSFERS.some(([s, p, v]) => s === receivingSel && p === ownerProp && v === c.value);
-        expect(readsVar(c.value, ownerVariable) || physicalRtlRail || provedTransfer,
+        expect(readsVar(c.value, ownerVariable) || provedTransfer,
           `接收安全区的 owner 又被未裁定覆盖：${receivingSel} ${ownerProp}: ${c.value}`).toBe(true);
       }
     }

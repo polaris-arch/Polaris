@@ -72,6 +72,7 @@ body *::-webkit-scrollbar { display: none; }
    * `~/docs` 的 vault 里、不进本仓版本控制）。
    */
   --nav-h: 64px;
+  --m-navigation-rail-width: 64px;
   --nav-icon: 23px;
   --nav-item-min: 64px;
   --nav-item-max: 132px;
@@ -169,6 +170,10 @@ body {
   min-width: 0;
   min-height: 0;
 }
+
+/* The rail already clears its physical safe edge for the adjacent screen. */
+:root[data-mobile-navigation-rail='left'] .m-shell[data-navigation='visible'] > .m-screen-viewport { --safe-l: 0px; }
+:root[data-mobile-navigation-rail='right'] .m-shell[data-navigation='visible'] > .m-screen-viewport { --safe-r: 0px; }
 
 .m-scroll {
   height: 100%;
@@ -769,19 +774,14 @@ button.m-pending-text {
  * This baseline does not infer a device. Native reserved geometry is consumed
  * separately by local chrome and panel constraints below.
  */
+:root[data-mobile-os='ios'] { --m-navigation-rail-width: 81px; }
 :root[data-mobile-os='ios'] .m-shell {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   grid-template-rows: minmax(0, 1fr) auto auto;
   position: relative;
   padding-bottom: var(--safe-b);
-  --ios-rail-w: 80px;
-  --rail-edge-safe: var(--safe-r);
-  --m-navigation-rail-side: none;
-}
-
-:root[data-mobile-os='ios'][dir='rtl'] .m-shell {
-  --rail-edge-safe: var(--safe-l);
+  --ios-rail-w: calc(var(--m-navigation-rail-width) - 1px);
 }
 
 :root[data-mobile-os='ios'] .m-scroll {
@@ -817,88 +817,16 @@ button.m-pending-text {
   bottom: 0;
 }
 
-/* Native UIKit traits choose this compatibility layout. These signals are
- * not device identity, iOS 27.1 verticalBarEdge or fold reserved regions.
- * The rail follows reading direction until UIKit bar-edge signals are available.
- */
-:root[data-mobile-os='ios'][data-ios-horizontal-size-class='regular'] .m-shell,
-:root[data-mobile-os='ios'][data-ios-vertical-size-class='compact'] .m-shell {
-  grid-template-rows: minmax(0, 1fr) auto;
-  --m-navigation-rail-side: right;
-}
+/* The resolved side is physical. UIKit can choose either side, while the
+ * ordinary landscape layout uses the left side in either reading direction. */
+:root[data-mobile-navigation-rail='left'] .m-shell { --m-navigation-rail-side: left; }
+:root[data-mobile-navigation-rail='right'] .m-shell { --m-navigation-rail-side: right; }
 
-/* Expose the existing rail geometry even on a pushed page, so responsive
- * settings can decide whether two panes fit before restoring navigation. */
-:root[data-mobile-os='ios'][dir='rtl']:not([data-ios-vertical-bar-side='left']):not([data-ios-vertical-bar-side='right']):is([data-ios-horizontal-size-class='regular'], [data-ios-vertical-size-class='compact']) .m-shell {
-  --m-navigation-rail-side: left;
-}
-
-:root[data-mobile-os='ios'][data-ios-horizontal-size-class='regular'] .m-shell[data-navigation='visible'],
-:root[data-mobile-os='ios'][data-ios-vertical-size-class='compact'] .m-shell[data-navigation='visible'] {
-  grid-template-columns: minmax(0, 1fr) max-content;
-}
-
-:root[data-mobile-os='ios'][data-ios-horizontal-size-class='regular'] .m-nav,
-:root[data-mobile-os='ios'][data-ios-vertical-size-class='compact'] .m-nav {
-  grid-column: 2;
-  grid-row: 1 / 3;
-  flex-direction: column;
-  justify-content: flex-start;
-  align-items: stretch;
-  gap: var(--sp-2);
-  padding: var(--sp-3) var(--rail-edge-safe) 0 0;
-  min-height: 0;
-  min-width: 0;
-  border-top: 0;
-  border-inline-start: 1px solid hsl(var(--line));
-  box-sizing: border-box;
-  overflow-y: auto;
-}
-
-:root[data-mobile-os='ios'][data-ios-horizontal-size-class='regular'] .m-nav-item,
-:root[data-mobile-os='ios'][data-ios-vertical-size-class='compact'] .m-nav-item {
-  flex: 0 0 auto;
-  width: var(--ios-rail-w);
-  min-width: 0;
-  max-width: none;
-  min-height: 64px;
-}
-
-:root[data-mobile-os='ios'][data-ios-horizontal-size-class='regular'] .m-nav-item::before,
-:root[data-mobile-os='ios'][data-ios-vertical-size-class='compact'] .m-nav-item::before {
-  top: 50%;
-  left: auto;
-  inset-inline-start: 0;
-  width: var(--nav-indicator-h);
-  height: var(--nav-indicator-w);
-  transform: translateY(-50%);
-  border-radius: var(--nav-indicator-h);
-}
-
-:root[data-mobile-os='ios'][data-ios-horizontal-size-class='regular'] .m-nav-label,
-:root[data-mobile-os='ios'][data-ios-vertical-size-class='compact'] .m-nav-label {
-  max-width: calc(var(--ios-rail-w) - 8px);
-}
-
-:root[data-mobile-os='ios'][data-ios-horizontal-size-class='regular'][dir='rtl'] .m-nav,
-:root[data-mobile-os='ios'][data-ios-vertical-size-class='compact'][dir='rtl'] .m-nav {
-  padding-left: var(--rail-edge-safe);
-  padding-right: 0;
-}
-
-/* UIKit resolves leading/trailing to a physical side. Grid line numbering
- * follows dir, so the RTL rules below keep that same physical side. */
-:root[data-mobile-os='ios'][data-ios-vertical-bar-side='left'] .m-shell {
-  --m-navigation-rail-side: left;
-}
-:root[data-mobile-os='ios'][data-ios-vertical-bar-side='right'] .m-shell {
-  --m-navigation-rail-side: right;
-}
-:root[data-mobile-os='ios']:is([data-ios-vertical-bar-side='left'], [data-ios-vertical-bar-side='right']) .m-shell[data-navigation='visible'] {
+:root[data-mobile-os='ios']:is([data-mobile-navigation-rail='left'], [data-mobile-navigation-rail='right']) .m-shell[data-navigation='visible'] {
   grid-template-rows: minmax(0, 1fr) auto;
   grid-template-columns: minmax(0, 1fr) max-content;
 }
-:root[data-mobile-os='ios']:is([data-ios-vertical-bar-side='left'], [data-ios-vertical-bar-side='right']) .m-nav {
+:root[data-mobile-os='ios']:is([data-mobile-navigation-rail='left'], [data-mobile-navigation-rail='right']) .m-nav {
   grid-column: 2;
   grid-row: 1 / 3;
   flex-direction: column;
@@ -913,14 +841,14 @@ button.m-pending-text {
   box-sizing: border-box;
   overflow-y: auto;
 }
-:root[data-mobile-os='ios']:is([data-ios-vertical-bar-side='left'], [data-ios-vertical-bar-side='right']) .m-nav-item {
+:root[data-mobile-os='ios']:is([data-mobile-navigation-rail='left'], [data-mobile-navigation-rail='right']) .m-nav-item {
   flex: 0 0 auto;
   width: var(--ios-rail-w);
   min-width: 0;
   max-width: none;
   min-height: 64px;
 }
-:root[data-mobile-os='ios']:is([data-ios-vertical-bar-side='left'], [data-ios-vertical-bar-side='right']) .m-nav-item::before {
+:root[data-mobile-os='ios']:is([data-mobile-navigation-rail='left'], [data-mobile-navigation-rail='right']) .m-nav-item::before {
   top: 50%;
   inset-inline-start: auto;
   left: 0;
@@ -930,38 +858,36 @@ button.m-pending-text {
   transform: translateY(-50%);
   border-radius: var(--nav-indicator-h);
 }
-:root[data-mobile-os='ios']:is([data-ios-vertical-bar-side='left'], [data-ios-vertical-bar-side='right']) .m-nav-label {
+:root[data-mobile-os='ios']:is([data-mobile-navigation-rail='left'], [data-mobile-navigation-rail='right']) .m-nav-label {
   max-width: calc(var(--ios-rail-w) - 8px);
 }
-:root[data-mobile-os='ios'][data-ios-vertical-bar-side='left'] .m-shell[data-navigation='visible'] {
+:root[data-mobile-os='ios'][data-mobile-navigation-rail='left'] .m-shell[data-navigation='visible'] {
   grid-template-columns: max-content minmax(0, 1fr);
 }
-:root[data-mobile-os='ios'][data-ios-vertical-bar-side='left'] .m-shell[data-navigation='visible'] > .m-screen-viewport,
-:root[data-mobile-os='ios'][data-ios-vertical-bar-side='left'] .m-shell[data-navigation='visible'] .m-pending-slot { grid-column: 2; }
-:root[data-mobile-os='ios'][data-ios-vertical-bar-side='left'] .m-nav {
+:root[data-mobile-os='ios'][data-mobile-navigation-rail='left'] .m-shell[data-navigation='visible'] > .m-screen-viewport,
+:root[data-mobile-os='ios'][data-mobile-navigation-rail='left'] .m-shell[data-navigation='visible'] .m-pending-slot { grid-column: 2; }
+:root[data-mobile-os='ios'][data-mobile-navigation-rail='left'] .m-nav {
   grid-column: 1;
   padding: var(--sp-3) 0 0 var(--safe-l);
   border-left: 0;
   border-right: 1px solid hsl(var(--line));
 }
-:root[data-mobile-os='ios'][data-ios-vertical-bar-side='left'] .m-nav-item::before { left: auto; right: 0; }
-:root[data-mobile-os='ios'][data-ios-vertical-bar-side='left'] .m-shell[data-navigation='visible'] .m-toast-host { grid-area: 1 / 2 / 2 / 3; }
-:root[data-mobile-os='ios'][data-ios-vertical-bar-side='left'][dir='rtl'] .m-shell[data-navigation='visible'] {
+:root[data-mobile-os='ios'][data-mobile-navigation-rail='left'] .m-nav-item::before { left: auto; right: 0; }
+:root[data-mobile-os='ios'][data-mobile-navigation-rail='left'] .m-shell[data-navigation='visible'] .m-toast-host { grid-area: 1 / 2 / 2 / 3; }
+:root[data-mobile-os='ios'][data-mobile-navigation-rail='left'][dir='rtl'] .m-shell[data-navigation='visible'] {
   grid-template-columns: minmax(0, 1fr) max-content;
 }
-:root[data-mobile-os='ios'][data-ios-vertical-bar-side='left'][dir='rtl'] .m-shell[data-navigation='visible'] > .m-screen-viewport,
-:root[data-mobile-os='ios'][data-ios-vertical-bar-side='left'][dir='rtl'] .m-shell[data-navigation='visible'] .m-pending-slot { grid-column: 1; }
-:root[data-mobile-os='ios'][data-ios-vertical-bar-side='left'][dir='rtl'] .m-nav { grid-column: 2; }
-:root[data-mobile-os='ios'][data-ios-vertical-bar-side='left'][dir='rtl'] .m-shell[data-navigation='visible'] .m-toast-host { grid-area: 1 / 1 / 2 / 2; }
-:root[data-mobile-os='ios'][data-ios-vertical-bar-side='right'][dir='rtl'] .m-shell[data-navigation='visible'] {
+:root[data-mobile-os='ios'][data-mobile-navigation-rail='left'][dir='rtl'] .m-shell[data-navigation='visible'] > .m-screen-viewport,
+:root[data-mobile-os='ios'][data-mobile-navigation-rail='left'][dir='rtl'] .m-shell[data-navigation='visible'] .m-pending-slot { grid-column: 1; }
+:root[data-mobile-os='ios'][data-mobile-navigation-rail='left'][dir='rtl'] .m-nav { grid-column: 2; }
+:root[data-mobile-os='ios'][data-mobile-navigation-rail='left'][dir='rtl'] .m-shell[data-navigation='visible'] .m-toast-host { grid-area: 1 / 1 / 2 / 2; }
+:root[data-mobile-os='ios'][data-mobile-navigation-rail='right'][dir='rtl'] .m-shell[data-navigation='visible'] {
   grid-template-columns: max-content minmax(0, 1fr);
 }
-:root[data-mobile-os='ios'][data-ios-vertical-bar-side='right'][dir='rtl'] .m-shell[data-navigation='visible'] > .m-screen-viewport,
-:root[data-mobile-os='ios'][data-ios-vertical-bar-side='right'][dir='rtl'] .m-shell[data-navigation='visible'] .m-pending-slot { grid-column: 2; }
-:root[data-mobile-os='ios'][data-ios-vertical-bar-side='right'][dir='rtl'] .m-nav { grid-column: 1; }
-:root[data-mobile-os='ios'][data-ios-vertical-bar-side='right'][dir='rtl'] .m-shell[data-navigation='visible'] .m-toast-host { grid-area: 1 / 2 / 2 / 3; }
-:root[data-mobile-os='ios'][data-ios-vertical-bar-side='left'][dir] .m-nav { padding: var(--sp-3) 0 0 var(--safe-l); }
-:root[data-mobile-os='ios'][data-ios-vertical-bar-side='right'][dir] .m-nav { padding: var(--sp-3) var(--safe-r) 0 0; }
+:root[data-mobile-os='ios'][data-mobile-navigation-rail='right'][dir='rtl'] .m-shell[data-navigation='visible'] > .m-screen-viewport,
+:root[data-mobile-os='ios'][data-mobile-navigation-rail='right'][dir='rtl'] .m-shell[data-navigation='visible'] .m-pending-slot { grid-column: 2; }
+:root[data-mobile-os='ios'][data-mobile-navigation-rail='right'][dir='rtl'] .m-nav { grid-column: 1; }
+:root[data-mobile-os='ios'][data-mobile-navigation-rail='right'][dir='rtl'] .m-shell[data-navigation='visible'] .m-toast-host { grid-area: 1 / 2 / 2 / 3; }
 
 /* Reserved geometry adjusts only the colliding chrome in its existing flow or
  * containing block. The scroll/page dimensions are never assigned a safe pane. */
@@ -1031,8 +957,7 @@ button.m-pending-text {
   gap: 0;
   padding: 0 var(--safe-r) 0 var(--safe-l);
 }
-/* Reset the Android wide-window rail baseline for the iOS bottom bar.
- * More specific UIKit trait/bar-side rail rules above still own the iOS rail. */
+/* Base iOS bottom bar. The resolved physical-side rules above take precedence. */
 :root[data-mobile-os='ios'] .m-nav-item {
   flex: 1 1 0;
   width: auto;

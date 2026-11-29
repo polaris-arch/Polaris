@@ -9,6 +9,7 @@ export interface IosViewportValue {
   bottom?: number;
   left?: number;
   keyboardVisibleBottom?: number;
+  windowAspectRatio?: number;
   verticalBarSide: 'left' | 'right' | 'unspecified';
   reservedRegions: ReservedRegion[];
 }
@@ -40,8 +41,31 @@ export function readIosViewport(value: unknown): IosViewportValue | null {
   const insets = Object.fromEntries(['top', 'right', 'bottom', 'left', 'keyboardVisibleBottom']
     .filter((key) => finite(v[key]) && v[key] >= 0).map((key) => [key, v[key]]));
   return { width: v.width, height: v.height, ...insets,
+    windowAspectRatio: finite(v.windowAspectRatio) && v.windowAspectRatio > 0 ? v.windowAspectRatio : undefined,
     verticalBarSide: v.verticalBarSide === 'left' || v.verticalBarSide === 'right' ? v.verticalBarSide : 'unspecified',
     reservedRegions };
+}
+
+function navigationRailSide(root: HTMLElement, ios: boolean, value: IosViewportValue | null): 'left' | 'right' | null {
+  const systemSide = ios ? root.dataset.iosVerticalBarSide : undefined;
+  if (systemSide === 'left' || systemSide === 'right') return systemSide;
+  if (root.dataset.foldPosture === 'tabletop') return null;
+  const width = root.clientWidth;
+  const pad = ios && root.hasAttribute('data-ios-pad');
+  const compactHeight = root.dataset.iosVerticalSizeClass === 'compact';
+  if (pad && (root.dataset.iosHorizontalSizeClass === 'regular' || compactHeight)) {
+    return root.dir === 'rtl' ? 'left' : 'right';
+  }
+  if (ios && (!value || pad || !compactHeight)) return null;
+  // Use the window aspect, not the keyboard-obscured viewport. Keep room for
+  // the existing 320px compact content after the rail and both side insets.
+  const aspect = value ? value.windowAspectRatio ?? value.width / value.height : width / root.clientHeight;
+  const style = getComputedStyle(root);
+  const pixels = (name: string): number => parseFloat(style.getPropertyValue(name)) || 0;
+  const available = width - pixels('--m-navigation-rail-width') - pixels('--safe-l') - pixels('--safe-r');
+  // Match the expanded content breakpoint for Android's wide tablet layout.
+  const expanded = !ios && available >= 52.5 * parseFloat(style.fontSize);
+  return expanded || (aspect >= 4 / 3 && available >= 320) ? 'left' : null;
 }
 
 /** Active native divisions share the existing reserved-region CSS coordinates,
@@ -226,6 +250,9 @@ function installNativeLayout(ios: boolean, onApplied: () => void = () => {}): ()
     const value = !ios || root.dataset.iosLayoutSource === 'uikit-viewport' ? readIosViewport(snapshot?.value) : null;
     applyNativeFoldLayout(value);
     if (ios) refreshNativeViewportCss();
+    const rail = navigationRailSide(root, ios, value);
+    if (rail && root.dataset.mobileNavigationRail !== rail) root.dataset.mobileNavigationRail = rail;
+    else if (!rail) delete root.dataset.mobileNavigationRail;
     if (snapshot && snapshot.sequence !== nativeSequence) { nativeSequence = snapshot.sequence; critical = ios; }
     const visual = window.visualViewport;
     const scale = visual?.scale || 1;
@@ -366,7 +393,8 @@ function installNativeLayout(ios: boolean, onApplied: () => void = () => {}): ()
   window.visualViewport?.addEventListener('resize', schedule);
   window.visualViewport?.addEventListener('scroll', schedule);
   document.addEventListener('focusin', focus);
-  refreshTargets(); schedule();
+  // Resolve the rail before Settings first measures and selects a detail pane.
+  update();
   return () => {
     disposed = true;
     window.cancelAnimationFrame(raf);
@@ -380,5 +408,6 @@ function installNativeLayout(ios: boolean, onApplied: () => void = () => {}): ()
     window.visualViewport?.removeEventListener('scroll', schedule);
     document.removeEventListener('focusin', focus);
     applyNativeFoldLayout(null);
+    delete root.dataset.mobileNavigationRail;
   };
 }

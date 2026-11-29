@@ -21,6 +21,7 @@ import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
 import androidx.window.layout.FoldingFeature
 import androidx.window.layout.WindowInfoTracker
+import androidx.window.layout.WindowMetricsCalculator
 import androidx.webkit.ScriptHandler
 import androidx.webkit.WebMessageCompat
 import androidx.webkit.WebViewCompat
@@ -657,6 +658,11 @@ class MainActivity : TauriActivity() {
     }
     val value = JSONObject().put("width", webView.width).put("height", webView.height)
       .put("reservedRegions", regions)
+    // adjustResize can shorten the WebView without rotating the app window.
+    val windowBounds = WindowMetricsCalculator.getOrCreate().computeCurrentWindowMetrics(this).bounds
+    if (windowBounds.width() > 0 && windowBounds.height() > 0) {
+      value.put("windowAspectRatio", windowBounds.width().toDouble() / windowBounds.height())
+    }
     val sequence = ++foldViewportSequence
     val js = """
       (() => {

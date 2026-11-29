@@ -443,20 +443,11 @@ describe('⑥ 底部导航：大字下断得动词、且导航让得出那一行
   });
 
   it('导航高度是**下限**不是定值（写死 = 断词后的第二行画到手势条上）', () => {
-    // Only the >=1024 side rail may fill the viewport. Conditional bottom-nav rules
-    // still need this guard, since a narrow-width height also clips enlarged labels.
-    const isSideRail = (d: Decl): boolean => d.conds.includes('@media (min-width: 1024px)');
-    const fixed = chain('.m-nav', 'height', (d) => !isSideRail(d));
-    expect(
-      fixed.map((d) => `${d.file}: ${d.value}`),
-      '`.m-nav` 上出现了 `height` —— 标签换行后导航长不出去，第二行会压在 `.m-dock` 的' +
-        '`--safe-b` 手势条留白上（spec 允许 wrap to two lines，前提是导航让得出那一行）',
-    ).toEqual([]);
-    expect(chain('.m-nav', 'height', isSideRail).map((d) => d.value)).toEqual([
-      'var(--m-vv-height, 100%)',
-    ]);
-    // The >=1024 side rail intentionally has min-height:0; the bottom dock
-    // retains the --nav-h floor at its unconditional/base width.
+    // Only the fixed Android rail may fill the viewport; bottom bars can grow with the labels.
+    const rail = K(':root:where([data-mobile-os="android"][data-mobile-navigation-rail="left"]) .m-nav');
+    const heights = DECLS.filter(d => expandDecl(d).has('height') && d.sels.some(sel => sel.endsWith('.m-nav')));
+    expect(heights.filter(d => !d.sels.every(sel => sel === rail) && d.value !== 'auto').map(d => d.value)).toEqual([]);
+    expect(chain(rail, 'height', UNCONDITIONAL).map(d => d.value)).toEqual(['var(--m-vv-height, 100%)']);
     const min = winner('.m-nav', 'min-height', UNCONDITIONAL);
     expect(min, '`.m-nav` 既没有 `height` 也没有 `min-height` —— 导航失去了它的基准高度').not.toBeNull();
     expect(

@@ -123,16 +123,83 @@ describe('local UIKit reserved-region consumption', () => {
         expect(item.left).toBeGreaterThanOrEqual(geometry.bounds.left);
         expect(item.right).toBeLessThanOrEqual(geometry.bounds.right);
       }
+      const updateUIKit = (pad: boolean, side: string, width: number, height: number, compactWidth = false) => page.evaluate(({ pad, side, width, height, compactWidth }) => {
+        const root = document.documentElement;
+        root.toggleAttribute('data-ios-pad', pad);
+        root.dataset.iosHorizontalSizeClass = compactWidth ? 'compact' : 'regular';
+        root.dataset.iosVerticalSizeClass = width > height ? 'compact' : 'regular';
+        root.dataset.iosVerticalBarSide = side;
+        const report = window.__polarisIosViewport!;
+        Object.assign(report.value, { width, height, verticalBarSide: side });
+        report.sequence += 1;
+        window.dispatchEvent(new Event('polaris-ios-viewport-change'));
+      }, { pad, side, width, height, compactWidth });
+      await page.setViewportSize({ width: 800, height: 1100 });
+      await updateUIKit(true, 'unspecified', 800, 1100); // iPad regular width
+      await settle(page);
+      expect((await page.locator('.m-nav').boundingBox())!.x).toBeGreaterThan(500);
+      await page.setViewportSize({ width: 844, height: 390 });
+      await updateUIKit(true, 'unspecified', 844, 390, true); // iPad compact height
+      await settle(page);
+      expect((await page.locator('.m-nav').boundingBox())!.x).toBeGreaterThan(500);
+      await updateUIKit(false, 'unspecified', 844, 390);
+      await settle(page);
+      expect((await page.locator('.m-nav').boundingBox())!.x).toBe(0);
+      await updateUIKit(false, 'right', 844, 390);
+      await settle(page);
+      expect((await page.locator('.m-nav').boundingBox())!.x).toBeGreaterThan(500);
+      // Transition from a real side report to the inner phone portrait layout.
+      await page.setViewportSize({ width: 740, height: 900 });
+      await updateUIKit(false, 'unspecified', 740, 900);
+      await settle(page);
+      expect(await page.locator('.m-nav').evaluate(el => getComputedStyle(el).flexDirection)).toBe('row');
     } finally { await page.close(); }
   });
-  it('preserves the 554 Android left navigation at its existing breakpoint', async () => {
+  it('places Android navigation beside usable landscape or expanded content', async () => {
     const page = await fixture({ platform: 'android' });
     try {
-      await page.setViewportSize({ width: 1100, height: 800 });
-      await settle(page);
-      expect(await page.locator('.m-nav').evaluate(el => getComputedStyle(el).position)).toBe('fixed');
-      expect((await page.locator('.m-nav').boundingBox())!.x).toBe(0);
-      expect(await page.locator('.m-shell').evaluate(el => getComputedStyle(el).paddingLeft)).toBe('64px');
+      const nav = page.locator('.m-nav');
+      const content = page.locator('.m-screen-viewport');
+      const layout = async (width: number, height: number, windowAspectRatio = width / height, fold: ReservedRegion[] = []) => {
+        await page.setViewportSize({ width, height });
+        await page.evaluate(({ width, height, windowAspectRatio, fold }) => {
+          window.__polarisAndroidViewport = { sequence: (window.__polarisAndroidViewport?.sequence ?? 0) + 1,
+            value: { width, height, windowAspectRatio, verticalBarSide: 'unspecified', reservedRegions: fold } };
+          window.dispatchEvent(new Event('polaris-android-viewport-change'));
+        }, { width, height, windowAspectRatio, fold });
+        await settle(page);
+        return nav.evaluate(el => getComputedStyle(el).flexDirection);
+      };
+      expect(await layout(1100, 800, 1.2)).toBe('column'); // existing wide tablet layout
+      expect(await layout(1000, 630)).toBe('column');
+      expect(await layout(1024, 630)).toBe('column');
+      expect(await layout(650, 600)).toBe('row');
+      expect(await layout(370, 240)).toBe('row'); // narrow split window
+      expect(await layout(411, 280, 411 / 923)).toBe('row'); // portrait under IME
+      expect(await layout(1100, 800, 1100 / 800, [{ kind: 'division', orientation: 'horizontal', x: 0, y: 400, width: 1100, height: 1 }])).toBe('row');
+      expect(await layout(490, 230)).toBe('column');
+      await nav.getByRole('button', { name: 'Settings' }).click(); // scrolls into the short rail
+      await page.evaluate(() => {
+        const root = document.documentElement;
+        root.dir = 'rtl';
+        root.style.setProperty('--safe-l', '66px');
+        root.style.setProperty('--safe-t', '24px');
+        root.style.setProperty('--safe-b', '24px');
+      });
+      expect(await layout(923, 411, 411 / 923)).toBe('row');
+      const bottomNavHeight = (await content.boundingBox())!.height;
+      expect(await layout(923, 411)).toBe('column');
+      expect(await nav.evaluate(el => getComputedStyle(el).position)).toBe('fixed');
+      expect((await nav.boundingBox())!.x).toBe(0);
+      expect((await nav.getByRole('button').first().boundingBox())!.x).toBe(66);
+      const viewport = (await content.boundingBox())!;
+      expect(viewport.x).toBe(130);
+      expect(viewport.height - bottomNavHeight).toBe(64);
+      await page.evaluate(() => {
+        document.querySelector<HTMLElement>('.m-shell')!.dataset.navigation = 'hidden';
+        document.querySelector('.m-nav')!.remove();
+      });
+      expect((await content.boundingBox())!.x).toBe(0);
     } finally { await page.close(); }
   });
   it('keeps the wordmark, status and empty chart readable at maximum text scaling', async () => {
@@ -171,6 +238,9 @@ describe('local UIKit reserved-region consumption', () => {
         expect(await page.locator('.m-scroll').evaluate((el) => getComputedStyle(el).direction)).toBe(dir);
         const padding = await page.locator('.m-nav').evaluate((el) => [getComputedStyle(el).paddingLeft, getComputedStyle(el).paddingRight]);
         expect(padding).toEqual(side === 'left' ? ['12px','0px'] : ['0px','28px']);
+        const remainingInsets = await page.locator('.m-screen-viewport').evaluate(el =>
+          ['--safe-l', '--safe-r'].map(prop => getComputedStyle(el).getPropertyValue(prop).trim()));
+        expect(remainingInsets).toEqual(side === 'left' ? ['0px','28px'] : ['12px','0px']);
         await observe(page, `physical-side-${side}-${dir}`, ['.m-nav','.m-scroll']);
       } finally { await page.close(); }
     }

@@ -22,6 +22,7 @@ private struct ViewportSnapshot: Encodable, Equatable {
     let left: Double
     let horizontalSizeClass: String
     let verticalSizeClass: String
+    let isPad: Bool
     let fontScale: Double
     let keyboardVisibleBottom: Double
     let verticalBarEdge: String
@@ -36,7 +37,7 @@ private final class KeyboardLayoutProbe: UIView {
 
 /// Signals belong to the supplied WebView's scene, never the application's
 /// global view controller or a device model. iOS 27.1 signals come from UIKit;
-/// earlier systems retain the same size-class layout without inferred hinges.
+/// earlier systems provide the same window and size-class measurements.
 final class ViewportObserver: UIView {
     private weak var webview: WKWebView?
     private let keyboardProbe = KeyboardLayoutProbe()
@@ -207,6 +208,7 @@ final class ViewportObserver: UIView {
                 top: insets.top, right: insets.right, bottom: insets.bottom, left: insets.left,
                 horizontalSizeClass: Self.sizeClass(webview.traitCollection.horizontalSizeClass),
                 verticalSizeClass: Self.sizeClass(webview.traitCollection.verticalSizeClass),
+                isPad: webview.traitCollection.userInterfaceIdiom == .pad,
                 fontScale: UIFontMetrics(forTextStyle: .body).scaledValue(for: 16, compatibleWith: webview.traitCollection) / 16,
                 keyboardVisibleBottom: keyboardVisibleBottom,
                 verticalBarEdge: barEdge, verticalBarSide: barSide,
@@ -247,6 +249,7 @@ final class ViewportObserver: UIView {
             const value = current.value;
             root.dataset.iosHorizontalSizeClass = value.horizontalSizeClass;
             root.dataset.iosVerticalSizeClass = value.verticalSizeClass;
+            root.toggleAttribute('data-ios-pad', value.isPad);
             root.dataset.iosLayoutSource = 'uikit-viewport';
             root.dataset.iosVerticalBarEdge = value.verticalBarEdge;
             root.dataset.iosVerticalBarSide = value.verticalBarSide;

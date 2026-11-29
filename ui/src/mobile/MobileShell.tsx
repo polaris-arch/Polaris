@@ -125,8 +125,9 @@ export function MobileShell({
       return;
     }
     const viewport = viewportRef.current;
+    const scroll = scrollRef.current;
     const page = pageRef.current;
-    if (!viewport || !page) return;
+    if (!viewport || !scroll || !page) return;
     const root = document.documentElement;
     const measure = (): void => {
       const rect = page.getBoundingClientRect();
@@ -137,13 +138,14 @@ export function MobileShell({
       const railSide = shellStyle.getPropertyValue('--m-navigation-rail-side').trim();
       // Measure the same usable width before and after a pushed page restores its rail.
       const hiddenRail = shell.dataset.navigation === 'hidden' && (railSide === 'left' || railSide === 'right');
-      const railWidth = hiddenRail
-        ? parseFloat(shellStyle.getPropertyValue('--ios-rail-w')) + parseFloat(rootStyle.getPropertyValue(railSide === 'left' ? '--safe-l' : '--safe-r')) + 1
-        : 0;
-      const pageWidth = Math.min(rect.width, viewport.clientWidth - railWidth);
+      const edgeInset = hiddenRail ? parseFloat(rootStyle.getPropertyValue(railSide === 'left' ? '--safe-l' : '--safe-r')) || 0 : 0;
+      const railWidth = hiddenRail ? parseFloat(shellStyle.getPropertyValue('--m-navigation-rail-width')) + edgeInset : 0;
+      const pageWidth = Math.min(rect.width, scroll.clientWidth - railWidth);
       const font = parseFloat(rootStyle.fontSize);
-      const left = rect.left + (railSide === 'left' ? railWidth : 0) + (rect.width - railWidth - pageWidth) / 2 + parseFloat(style.paddingLeft);
-      const width = pageWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
+      const leftPadding = parseFloat(style.paddingLeft) - (railSide === 'left' ? edgeInset : 0);
+      const rightPadding = parseFloat(style.paddingRight) - (railSide === 'right' ? edgeInset : 0);
+      const left = rect.left + (railSide === 'left' ? railWidth : 0) + (rect.width - railWidth - pageWidth) / 2 + leftPadding;
+      const width = pageWidth - leftPadding - rightPadding;
       // Leave room for the category list and an editable detail column; large text falls back naturally.
       let split = width >= 42 * font;
       for (const property of ['--settings-fold-columns', '--settings-fold-gap', '--settings-fold-offset', '--settings-fold-width']) page.style.removeProperty(property);
@@ -177,7 +179,7 @@ export function MobileShell({
     resize.observe(viewport);
     resize.observe(page);
     const appearance = new MutationObserver(measure);
-    appearance.observe(root, { attributes: true, attributeFilter: ['style', 'dir', 'data-fold-posture', 'data-ios-horizontal-size-class', 'data-ios-vertical-size-class', 'data-ios-vertical-bar-side'] });
+    appearance.observe(root, { attributes: true, attributeFilter: ['style', 'dir', 'data-fold-posture', 'data-mobile-navigation-rail'] });
     window.addEventListener('polaris-fold-layout-change', measure);
     return () => {
       resize.disconnect();
