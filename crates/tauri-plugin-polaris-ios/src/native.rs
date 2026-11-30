@@ -878,9 +878,15 @@ impl TunnelStatus {
             && self.cleanup_error.is_none()
             && match self.ownership.as_str() {
                 "ownedSessionReported" => {
-                    self.lifecycle.as_deref() == Some("running")
-                        && self.runtime_stopped == Some(false)
-                        && self.extension_generation == Some(1)
+                    self.extension_generation == Some(1)
+                        && match (self.lifecycle.as_deref(), self.runtime_stopped) {
+                            (Some("running"), Some(false)) => true,
+                            (Some("failed"), Some(true)) => self
+                                .last_error
+                                .as_deref()
+                                .is_some_and(|error| !error.is_empty()),
+                            _ => false,
+                        }
                 }
                 // The report still belongs to the predecessor of an exact
                 // recovery request that never published its first report.

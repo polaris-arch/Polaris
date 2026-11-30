@@ -406,6 +406,45 @@ struct LifecycleTests {
         assert(vpnWitnessedProviderExit(identity: identity, report: recorded, directory: directory))
         assert(witness.hasNoReaders(at: path))
         assert(!vpnIdempotentStopIsConfirmed(evidence: recorded, expectedGeneration: nil))
+        // A retained server that failed before constructing a run produces an
+        // original empty auth inventory and no directory terminal.
+        var failed = recorded
+        failed["lifecycle"] = "failed"
+        failed["runtimeStopped"] = true
+        failed["lastError"] = "start failed before service construction"
+        failed["tailscaleDirectoryScope"] = nil
+        failed["tailscaleStoreScope"] = """
+        {"contractVersion":"polaris-ts-auth-writer-retirement-v1","globalCleanupEvidence":"CleanupUnknown","instances":[]}
+        """
+        assert(vpnWitnessedProviderExit(identity: identity, report: failed, directory: directory))
+        assert(!vpnMayReuseProfileAfterProviderExit(identity: identity, report: failed))
+        assert(!vpnIdempotentStopIsConfirmed(evidence: failed, expectedGeneration: nil))
+        let stillAlive = open(path, O_RDONLY | O_NONBLOCK | O_CLOEXEC)
+        assert(stillAlive >= 0)
+        assert(!vpnWitnessedProviderExit(identity: identity, report: failed, directory: directory))
+        Darwin.close(stillAlive)
+        let stopIntent = directory.appendingPathComponent("vpn-stop-intent.json")
+        var sameRunStop = identity; sameRunStop["stopRequestID"] = "same-run-stop"
+        try JSONSerialization.data(withJSONObject: sameRunStop).write(to: stopIntent)
+        let stopsClear = try vpnRecoveryStopsClear(in: directory, for: [identity])
+        assert(!stopsClear)
+        try FileManager.default.removeItem(at: stopIntent)
+        let contradictions: [(String, Any?)] = [
+            ("tailscaleStoreScope", nil),
+            ("tailscaleStoreScope", "{\"instances\":[]}"),
+            ("tailscaleStoreScope", recorded["tailscaleStoreScope"]),
+            ("tailscaleDirectoryScope", recorded["tailscaleDirectoryScope"]),
+            ("managedColdStoreCohort", "unknown"),
+            ("uncertainSettingsGeneration", 1),
+            ("cleanupError", "reset failed"),
+            ("stopSourceGeneration", 1),
+            ("operationRequestID", "another-request"),
+            ("generation", 2),
+        ]
+        for (key, value) in contradictions {
+            var rejected = failed; rejected[key] = value
+            assert(!vpnWitnessedProviderExit(identity: identity, report: rejected, directory: directory), key)
+        }
         var changed = recorded
         changed["stopOriginalDirectoryScope"] = "unsettled"
         assert(!vpnWitnessedProviderExit(identity: identity, report: changed, directory: directory))

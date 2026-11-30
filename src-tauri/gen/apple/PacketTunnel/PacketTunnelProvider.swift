@@ -470,7 +470,7 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
                           intent.legacyPreviousClaim == nil || previousClaim != nil,
                           proof.matchesIntent(current: nil, previousClaim: previousClaim),
                           proof.permits(proof.binding, tick: VpnLegacyRecoveryStore.tick()),
-                          try vpnLegacyRecoveryStopsClear(in: directory, for: [proof.binding.run.fields, reported, run.fields]) else {
+                          try vpnRecoveryStopsClear(in: directory, for: [proof.binding.run.fields, reported, run.fields]) else {
                         throw tunnelError("The legacy predecessor no longer qualifies for recovery")
                     }
                     let point = VpnLegacyRecoveryProof.Report(run: reportedRun, digest: expected)
@@ -481,6 +481,13 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
                     }
                     legacy = (proof, point)
                 } else {
+                    if previous["lifecycle"] as? String == "failed" {
+                        guard managed, let reported = previous["identity"] as? [String: Any],
+                              vpnFailedStartHasEmptyInventory(identity: reported, report: previous),
+                              try vpnRecoveryStopsClear(in: directory, for: [reported, run.fields]) else {
+                            throw tunnelError("The failed predecessor no longer qualifies for recovery")
+                        }
+                    }
                     guard let recorded = previous["providerWitness"] as? [String: Any],
                           let witness = try? JSONDecoder().decode(
                             TunnelProviderWitness.self, from: JSONSerialization.data(withJSONObject: recorded)) else {

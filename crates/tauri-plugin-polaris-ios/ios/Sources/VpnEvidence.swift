@@ -466,7 +466,7 @@ struct VpnLegacyRecoveryProof: Codable {
     }
 }
 
-func vpnLegacyRecoveryStopsClear(in directory: URL, for identities: [[String: Any]]) throws -> Bool {
+func vpnRecoveryStopsClear(in directory: URL, for identities: [[String: Any]]) throws -> Bool {
     let url = directory.appendingPathComponent("vpn-stop-intent.json")
     let data: Data
     do { data = try Data(contentsOf: url) }
@@ -577,7 +577,8 @@ private func vpnManagedRecoveryCohortMatches(report: [String: Any], digest: Stri
 func vpnWitnessedProviderExit(identity: [String: Any], report: [String: Any], directory: URL) -> Bool {
     guard report["cleanupEvidence"] as? String == "CleanupUnknown",
           report["cleanupStages"] == nil, report["stopOriginalDirectoryScope"] == nil,
-          vpnMayReuseProfileAfterProviderExit(identity: identity, report: report),
+          vpnMayReuseProfileAfterProviderExit(identity: identity, report: report)
+              || vpnFailedStartHasEmptyInventory(identity: identity, report: report),
           let witness = report["providerWitness"] as? [String: Any],
           let device = vpnEvidenceGeneration(witness["device"]),
           let inode = vpnEvidenceGeneration(witness["inode"]), inode != 0 else { return false }
@@ -595,6 +596,30 @@ func vpnWitnessedProviderExit(identity: [String: Any], report: [String: Any], di
     let descriptor = open(path, O_WRONLY | O_NONBLOCK | O_NOFOLLOW | O_CLOEXEC)
     if descriptor >= 0 { Darwin.close(descriptor); return false }
     return errno == ENXIO && matches()
+}
+
+/// The original server's retained inventory can be empty after a failed
+/// first-generation managed Start. Combined with proven provider exit, this
+/// allows only a successor Start on the same profile.
+func vpnFailedStartHasEmptyInventory(identity: [String: Any], report: [String: Any]) -> Bool {
+    guard vpnIdentityMatches(identity, report["identity"] as? [String: Any]),
+          let digest = identity["configDigest"] as? String, vpnHex64(digest),
+          report["lifecycle"] as? String == "failed", vpnEvidenceBool(report["runtimeStopped"]) == true,
+          vpnEvidenceGeneration(report["generation"]) == 1,
+          report["operationRequestID"] as? String == identity["requestID"] as? String,
+          let error = report["lastError"] as? String, !error.isEmpty,
+          report["cleanupEvidence"] as? String == "CleanupUnknown",
+          report["cleanupError"] == nil, report["cleanupStages"] == nil,
+          report["stopSourceGeneration"] == nil, report["stopOriginalDirectoryScope"] == nil,
+          report["uncertainSettingsGeneration"] == nil, report["managedColdStoreCohort"] == nil,
+          report["tailscaleDirectoryScope"] == nil,
+          let raw = report["tailscaleStoreScope"] as? String, raw.utf8.count <= 256 * 1024,
+          let inventory = (try? JSONSerialization.jsonObject(with: Data(raw.utf8))) as? [String: Any],
+          Set(inventory.keys) == ["contractVersion", "globalCleanupEvidence", "instances"],
+          inventory["contractVersion"] as? String == "polaris-ts-auth-writer-retirement-v1",
+          inventory["globalCleanupEvidence"] as? String == "CleanupUnknown",
+          (inventory["instances"] as? [Any])?.isEmpty == true else { return false }
+    return true
 }
 
 /// The OS reported provider death. Only an exact original run with an empty

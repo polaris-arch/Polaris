@@ -130,6 +130,32 @@ fn saved_unsubmitted_profile_allows_retry_without_confirming_stop() {
 }
 
 #[test]
+fn witnessed_failed_start_only_allows_a_successor() {
+    let value = json!({"status":1,"running":false,"active":false,"profileExists":true,
+        "ownership":"ownedSessionReported","sessionId":"session-a","requestId":"start-a",
+        "configDigest":digest(),"runtimeStopped":true,"extensionGeneration":1,
+        "cleanupEvidence":"ProfileReusableAfterProviderProcessExit","lifecycle":"failed","lastError":"failed Start"});
+    let failed = receipt(value.clone());
+    let snapshot = failed.snapshot();
+    assert!(snapshot.permits_start_after_provider_exit());
+    assert!(snapshot.require_idle().is_err());
+    assert!(!snapshot.has_confirmed_stop());
+    assert!(failed.retirement().is_none());
+    assert!(failed.directory_retirement().is_none());
+    for (key, rejection) in [
+        ("cleanupEvidence", json!("CleanupUnknown")),
+        ("runtimeStopped", json!(false)),
+        ("extensionGeneration", json!(2)),
+        ("cleanupError", json!("close failed")),
+    ] {
+        let mut rejected = value.clone();
+        rejected[key] = rejection;
+        let rejected: TunnelStatus = serde_json::from_value(rejected).unwrap();
+        assert!(!rejected.permits_start_after_provider_exit(), "{key}");
+    }
+}
+
+#[test]
 fn mismatched_session_config_generation_operation_and_failed_stop_are_unknown() {
     for (pointer, value) in [
         ("/sessionId", json!("session-b")),

@@ -1021,7 +1021,7 @@ final class VpnPlugin: Plugin {
         }
         let proof = try VpnLegacyRecoveryStore.read()
         let originalFields = original?.run.fields ?? proof?.binding.run.fields ?? reportedFields
-        guard try vpnLegacyRecoveryStopsClear(in: groupDirectory(), for: [run, reportedFields, originalFields]) else { return nil }
+        guard try vpnRecoveryStopsClear(in: groupDirectory(), for: [run, reportedFields, originalFields]) else { return nil }
         let point = VpnLegacyRecoveryProof.Report(run: reported, digest: digest)
         let earlierClaim = (preference["legacyPreviousClaim"] as? [String: Any]).flatMap(VpnLegacyRecoveryBinding.Identity.init)
         guard preference["legacyPreviousClaim"] == nil || earlierClaim != nil else { return nil }
@@ -1363,8 +1363,14 @@ final class VpnPlugin: Plugin {
            let predecessor = saved.document["identity"] as? [String: Any],
            try vpnWitnessedProviderExit(identity: predecessor, report: saved.document, directory: groupDirectory()) {
             let digest = SHA256.hash(data: saved.bytes).map { String(format: "%02x", $0) }.joined()
+            let failed = saved.document["lifecycle"] as? String == "failed"
+            // Failed Start requires a submitted profile/run binding. A
+            // digest-bound successor with no report can still be fenced.
+            let submitted = preference?["profileIdentity"] != nil && preference?["unsubmittedIdentity"] == nil
+                && (!vpnIdentityMatches(values, predecessor) || preference?["recoveryStartFenced"] == nil)
             if vpnRecoveryReportMatches(run: values, preference: preference, predecessor: predecessor, reportDigest: digest),
-               try stopIntent(for: predecessor) == nil {
+               try failed ? (submitted && vpnRecoveryStopsClear(in: groupDirectory(), for: [values, predecessor]))
+                          : stopIntent(for: predecessor) == nil {
                 result["cleanupEvidence"] = vpnProfileReusableAfterProviderExit
                 result["providerRecoveryDigest"] = digest
             }
