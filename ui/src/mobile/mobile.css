@@ -1071,7 +1071,7 @@ button.m-pending-text {
   @container mchrome not (min-width: 600px) {
     :root[data-mobile-os='ios'][data-ios-bottom-nav-edge] .m-shell[data-navigation='visible'] .m-nav {
       --m-nav-inline-insets: calc(var(--safe-l) + var(--safe-r));
-      padding-bottom: var(--m-nav-capsule-pad);
+      padding-bottom: min(var(--sp-3), var(--safe-b));
       margin-bottom: max(0px, calc(var(--safe-b) - var(--sp-3)));
     }
     /* The Android dock owns the inset and keeps its pending-actions surface. */
@@ -1119,7 +1119,7 @@ button.m-pending-text {
       margin-left: calc(var(--safe-l) + var(--m-wide-nav-gutter));
       margin-right: calc(var(--safe-r) + var(--m-wide-nav-gutter));
       padding-inline: 0;
-      padding-bottom: var(--m-nav-capsule-pad);
+      padding-bottom: min(var(--sp-3), var(--safe-b));
       margin-bottom: max(0px, calc(var(--safe-b) - var(--sp-3)));
       border-color: transparent;
       border-radius: min(calc(var(--nav-h) / 2), var(--m-overlay-safe-b));
