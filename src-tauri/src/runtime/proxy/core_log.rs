@@ -7,19 +7,14 @@ use std::borrow::Cow;
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
 
 use polaris_singbox_grpc::ReconnectConfig;
 use serde_json::Value;
 use tokio::io::{AsyncBufReadExt, BufReader};
 
-use super::{code, ProxyRuntime};
-// B9 白名单退役：`CRASH_MONITOR_POLL_MS` / `SINGBOX_STARTUP_LOG` 已各归 `recovery` / `startup`
-// 域，改走多段路径直取定义模块（§B.1 #4 的正确方向）；`TUN_ADDRESS_UNAVAILABLE_MSG` 与 `code`
-// 同属 façade 永久面（§C 例外①），仍回掏 façade。
-use super::recovery::CRASH_MONITOR_POLL_MS;
 use super::startup::SINGBOX_STARTUP_LOG;
 use super::TUN_ADDRESS_UNAVAILABLE_MSG;
+use super::{code, ProxyRuntime};
 
 impl ProxyRuntime {
     /// The relay follows applied R, never saved/pending D. A disabled cold
@@ -138,9 +133,6 @@ impl ProxyRuntime {
                     }
                 };
             let mut stream = client.subscribe_logs(ReconnectConfig::default());
-            // 世代兜底轮询间隔：`ReconnectingStream` 永不自结束（断开即重连），核安静时也得有机会
-            // 醒来查世代 —— 否则核停了但一直没帧时 relay 会泄漏、对死端口无限重连（同 TS STATUS relay）。
-            let tick = Duration::from_millis(CRASH_MONITOR_POLL_MS);
             // 只有无管道的冷启动才收首次历史；同Core的API换代不能重放。
             let mut history_pending = initial_history;
             let mut forwarded: u64 = 0;
@@ -161,8 +153,8 @@ impl ProxyRuntime {
                     }
                     return;
                 }
-                match tokio::time::timeout(tick, stream.recv()).await {
-                    Ok(Some(frame)) => {
+                match me.receive_current_api_frame(my_gen, stream.recv()).await {
+                    Some(Some(frame)) => {
                         // 收帧后复查世代：接管方可能刚拆核，别把旧核的行写进新核的会话。
                         if me.gate.generation() != my_gen {
                             continue; // 交给循环顶的守卫统一退场（含闸门复位）
@@ -208,14 +200,13 @@ impl ProxyRuntime {
                         }
                     }
                     // ReconnectingStream 正常永不返 None（断开即重连）；真返 None = 内部终止 → 退场。
-                    Ok(None) => {
+                    Some(None) => {
                         if let Some(h) = &pipe_handoff {
                             h.store(false, Ordering::SeqCst);
                         }
                         return;
                     }
-                    // tick 内无帧：核安静时的常态。只为让世代守卫有机会跑。
-                    Err(_) => {}
+                    None => continue,
                 }
             }
         });

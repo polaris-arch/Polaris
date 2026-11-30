@@ -870,6 +870,20 @@ impl ProxyRuntime {
             tokio::spawn(future);
         }
     }
+
+    /// Wake the retired relay before polling its old Core stream.
+    pub(in crate::runtime::proxy) async fn receive_current_api_frame<T>(
+        &self,
+        generation: u64,
+        receive: impl std::future::Future<Output = T>,
+    ) -> Option<T> {
+        tokio::select! {
+            biased;
+            () = self.wait_for_main_generation_change(generation) => None,
+            result = receive => Some(result),
+        }
+    }
+
     pub(crate) fn runtime_api_relay_borrow(&self) -> Option<ApiRelayBorrow> {
         self.runtime_config_baseline
             .read()

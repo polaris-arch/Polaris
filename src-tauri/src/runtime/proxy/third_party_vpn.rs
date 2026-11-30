@@ -2,13 +2,11 @@
 
 use std::collections::BTreeMap;
 use std::sync::Arc;
-use std::time::Duration;
 
 use polaris_singbox_grpc::ReconnectConfig;
 
 use crate::runtime::vpn_status::{decode_openconnect_status, decode_openvpn_status};
 
-use super::recovery::CRASH_MONITOR_POLL_MS;
 use super::ProxyRuntime;
 
 impl ProxyRuntime {
@@ -70,39 +68,36 @@ impl ProxyRuntime {
                 }
             };
             let mut stream = client.subscribe_openconnect_status(ReconnectConfig::default());
-            let tick = Duration::from_millis(CRASH_MONITOR_POLL_MS);
             let mut last: BTreeMap<String, (String, Option<String>)> = BTreeMap::new();
             log::info!("OpenConnect STATUS relay 起（世代 {my_gen}，apiPort={api_port}）");
             loop {
                 if me.gate.generation() != my_gen {
                     return;
                 }
-                match tokio::time::timeout(tick, stream.recv()).await {
-                    Ok(Some(update)) => {
-                        if me.gate.generation() != my_gen {
-                            return;
-                        }
-                        for endpoint in &update.endpoints {
-                            let challenge_id = endpoint
-                                .auth_challenge
-                                .as_ref()
-                                .map(|challenge| challenge.id.clone());
-                            let current = (endpoint.state.clone(), challenge_id);
-                            if last.get(&endpoint.endpoint_tag) != Some(&current) {
-                                log::info!(
-                                    "OpenConnect 端点状态：tag={} state={} challengeID={}",
-                                    endpoint.endpoint_tag,
-                                    endpoint.state,
-                                    current.1.as_deref().unwrap_or("-")
-                                );
-                                last.insert(endpoint.endpoint_tag.clone(), current);
-                            }
-                        }
-                        me.apply_openconnect_status_frame(&update, &tag_to_id);
-                    }
-                    Ok(None) => return,
-                    Err(_) => {}
+                let Some(Some(update)) = me.receive_current_api_frame(my_gen, stream.recv()).await
+                else {
+                    return;
+                };
+                if me.gate.generation() != my_gen {
+                    return;
                 }
+                for endpoint in &update.endpoints {
+                    let challenge_id = endpoint
+                        .auth_challenge
+                        .as_ref()
+                        .map(|challenge| challenge.id.clone());
+                    let current = (endpoint.state.clone(), challenge_id);
+                    if last.get(&endpoint.endpoint_tag) != Some(&current) {
+                        log::info!(
+                            "OpenConnect 端点状态：tag={} state={} challengeID={}",
+                            endpoint.endpoint_tag,
+                            endpoint.state,
+                            current.1.as_deref().unwrap_or("-")
+                        );
+                        last.insert(endpoint.endpoint_tag.clone(), current);
+                    }
+                }
+                me.apply_openconnect_status_frame(&update, &tag_to_id);
             }
         });
     }
@@ -127,39 +122,36 @@ impl ProxyRuntime {
                 }
             };
             let mut stream = client.subscribe_openvpn_status(ReconnectConfig::default());
-            let tick = Duration::from_millis(CRASH_MONITOR_POLL_MS);
             let mut last: BTreeMap<String, (String, Option<String>)> = BTreeMap::new();
             log::info!("OpenVPN STATUS relay 起（世代 {my_gen}，apiPort={api_port}）");
             loop {
                 if me.gate.generation() != my_gen {
                     return;
                 }
-                match tokio::time::timeout(tick, stream.recv()).await {
-                    Ok(Some(update)) => {
-                        if me.gate.generation() != my_gen {
-                            return;
-                        }
-                        for endpoint in &update.endpoints {
-                            let challenge_id = endpoint
-                                .challenge
-                                .as_ref()
-                                .map(|challenge| challenge.id.clone());
-                            let current = (endpoint.state.clone(), challenge_id);
-                            if last.get(&endpoint.endpoint_tag) != Some(&current) {
-                                log::info!(
-                                    "OpenVPN 端点状态：tag={} state={} challengeID={}",
-                                    endpoint.endpoint_tag,
-                                    endpoint.state,
-                                    current.1.as_deref().unwrap_or("-")
-                                );
-                                last.insert(endpoint.endpoint_tag.clone(), current);
-                            }
-                        }
-                        me.apply_openvpn_status_frame(&update, &tag_to_id);
-                    }
-                    Ok(None) => return,
-                    Err(_) => {}
+                let Some(Some(update)) = me.receive_current_api_frame(my_gen, stream.recv()).await
+                else {
+                    return;
+                };
+                if me.gate.generation() != my_gen {
+                    return;
                 }
+                for endpoint in &update.endpoints {
+                    let challenge_id = endpoint
+                        .challenge
+                        .as_ref()
+                        .map(|challenge| challenge.id.clone());
+                    let current = (endpoint.state.clone(), challenge_id);
+                    if last.get(&endpoint.endpoint_tag) != Some(&current) {
+                        log::info!(
+                            "OpenVPN 端点状态：tag={} state={} challengeID={}",
+                            endpoint.endpoint_tag,
+                            endpoint.state,
+                            current.1.as_deref().unwrap_or("-")
+                        );
+                        last.insert(endpoint.endpoint_tag.clone(), current);
+                    }
+                }
+                me.apply_openvpn_status_frame(&update, &tag_to_id);
             }
         });
     }

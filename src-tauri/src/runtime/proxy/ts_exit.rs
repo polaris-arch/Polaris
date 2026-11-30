@@ -741,8 +741,7 @@ impl ProxyRuntime {
                     }
                 };
             let mut stream = client.subscribe_tailscale_status(ReconnectConfig::default());
-            // 世代兜底轮询间隔：`ReconnectingStream` 永不自结束（断开即重连），故必须用 `timeout` 包住取帧
-            // 给世代守卫一个「无帧也能醒」的兜底——否则核停了但一直没帧时 relay 会泄漏、对死端口无限重连。
+            // 无帧周期用于未就绪端点的重订阅。换代由独立的生命周期通知处理。
             let tick = Duration::from_millis(CRASH_MONITOR_POLL_MS);
             log::info!("TS STATUS relay 起（世代 {my_gen}，apiPort={api_port}）");
             // 本 relay 自留的「上一帧各端点 backendState」——只为**跃迁才打日志**（稳态每秒一帧全打
@@ -766,7 +765,13 @@ impl ProxyRuntime {
                     tokio::time::sleep(tick).await;
                     continue;
                 }
-                match tokio::time::timeout(tick, stream.recv()).await {
+                let Some(received) = me
+                    .receive_current_api_frame(my_gen, tokio::time::timeout(tick, stream.recv()))
+                    .await
+                else {
+                    continue;
+                };
+                match received {
                     Ok(Some(update)) => {
                         // 收帧后复查世代：接管方可能刚拆核，别把旧核末帧写进新核缓存。
                         if me.gate.generation() != my_gen {

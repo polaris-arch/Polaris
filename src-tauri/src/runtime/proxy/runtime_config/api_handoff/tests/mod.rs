@@ -139,6 +139,51 @@ async fn relay_epoch_joins_actual_task_and_waits_for_stream_borrower() {
     epoch.spawn(async move { mark.store(true, Ordering::Release) });
     assert!(!called.load(Ordering::Acquire));
 }
+
+#[cfg(not(target_os = "ios"))]
+#[tokio::test]
+async fn generation_change_retires_ready_api_relay_before_reading_old_transport() {
+    use polaris_singbox_grpc::tonic::{Code, Status};
+
+    let port = 39001;
+    let (rt, _, _directory) =
+        ProxyRuntime::ready_api_commit_fixture_for_test(port, "fixture".into());
+    let saved = rt.config.current().unwrap();
+    let typed: UserConfig = serde_json::from_value(saved.clone()).unwrap();
+    let deps = rt.generate_deps(port, 0, 0, None, &[], &saved, false);
+    let generated =
+        polaris_config_engine::builder::generate_sing_box_config(&typed, &BTreeMap::new(), &deps)
+            .unwrap();
+    let pairing = observe_runtime_pairing(&super::super::tests::paired_capabilities()).unwrap();
+    let generation = rt.core_generation();
+    rt.capture_runtime_config_baseline(generation, deps, generated, typed, pairing);
+
+    for retired in [false, true] {
+        let (entered, ready) = tokio::sync::oneshot::channel();
+        let (transport, next_frame) = tokio::sync::oneshot::channel::<Status>();
+        let (seen, observed) = tokio::sync::oneshot::channel();
+        let owner = Arc::clone(&rt);
+        rt.spawn_runtime_api_relay(async move {
+            let _ = entered.send(());
+            if let Some(Ok(error)) = owner
+                .receive_current_api_frame(generation, next_frame)
+                .await
+            {
+                let _ = seen.send(error.code());
+            }
+        });
+        ready.await.unwrap();
+        if retired {
+            rt.bump_generation();
+        } else {
+            rt.gen_changed.notify_waiters();
+        }
+        // Both signals are ready before the current-thread runtime repolls the relay.
+        transport.send(Status::unknown("transport ended")).unwrap();
+        assert_eq!(observed.await.ok(), (!retired).then_some(Code::Unknown));
+    }
+}
+
 #[tokio::test]
 async fn cancelled_join_waiter_keeps_owned_task_for_retry() {
     let epoch = Arc::new(ApiRelayEpoch::default());

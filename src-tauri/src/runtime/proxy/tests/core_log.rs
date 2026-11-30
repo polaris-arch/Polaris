@@ -398,7 +398,7 @@ fn core_log_relay_applies_privacy_floor_per_frame_and_guards_reset_history() {
         "转发口必须过 core_log_admits（否则隐私锁在生成侧堵住的路从这条流上原样漏回来）"
     );
     // 两道闸都必须在**收帧之后**读：隐私模式与日志级别都可运行期切换，起流时定死即失效。
-    let frame_at = body.find("Ok(Some(frame)) =>").expect("收帧分支锚点消失");
+    let frame_at = body.find("Some(Some(frame)) =>").expect("收帧分支锚点消失");
     assert!(
         frame_at
             < body
