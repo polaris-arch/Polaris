@@ -154,7 +154,7 @@ export function NetworkPage({ config, update, commit }: MobileSettingsPageProps)
           stacked
           id="direct-interface"
           label={t('settings.network.directInterface')}
-          desc={t('settings.network.directInterfaceDesc')}
+          descDetails={t('settings.network.directInterfaceDesc')}
           problem={interfaces.failed ? t('settings.network.interfaceListFailed') : undefined}
           control={
             <MobileSelect
@@ -171,7 +171,7 @@ export function NetworkPage({ config, update, commit }: MobileSettingsPageProps)
           stacked
           id="proxy-interface"
           label={t('settings.network.proxyInterface')}
-          desc={t('settings.network.proxyInterfaceDesc')}
+          descDetails={t('settings.network.proxyInterfaceDesc')}
           control={
             <MobileSelect
               value={proxyInterface}

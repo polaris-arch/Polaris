@@ -1462,19 +1462,14 @@ describe('⑧ 触屏解释由常驻文字或可操作的详情按钮承载', () 
    * 断言那句话真的出现在那一页的 DOM 里。**这是一份计数，不是印象**（§4.12 的验收口径）。
    */
   const EXPLANATION_BASELINE: readonly [MobileSettingsPageId, string][] = [
-    ['general', 'settings.general.autoConnectDesc'],
-    ['general', 'settings.general.autoCheckUpdateDesc'],
     ['general', 'mobileHelp.disableLogs'],
     ['display', 'settings.display.languageDesc'],
-    ['network', 'settings.network.directInterfaceDesc'],
-    ['network', 'settings.network.proxyInterfaceDesc'],
     ['network', 'settings.network.speedTestUrlDesc'],
     ['dns', 'mobileHelp.connectionResolution'],
     ['dns', 'settings.dns.fakeIpDesc'],
     ['dns', 'settings.dns.remoteDnsDesc'],
     ['dns', 'settings.dns.domesticDnsDesc'],
     ['dns', 'settings.dns.takeoverSystemDnsDesc'],
-    ['dns', 'settings.advanced.optimisticCacheDesc'],
     ['dns', 'settings.advanced.dnsTimeoutDesc'],
     ['tun', 'settings.tun.mtuDesc'],
     ['tun', 'settings.tun.autoRouteDesc'],
@@ -1511,6 +1506,18 @@ describe('⑧ 触屏解释由常驻文字或可操作的详情按钮承载', () 
     }
     expect(rowOf(MARKUP.dns, 'race-strategy')).toContain('aria-haspopup="dialog"');
     expect(MARKUP.dns).not.toContain(copy('settings.dns.raceStrategyDesc'));
+    for (const [page, id, key] of [
+      ['general', 'auto-connect', 'settings.general.autoConnectDesc'],
+      ['general', 'auto-check-update', 'settings.general.autoCheckUpdateDesc'],
+      ['display', 'screen-orientation', 'mobileSettings.display.followScreenOrientationDesc'],
+      ['network', 'direct-interface', 'settings.network.directInterfaceDesc'],
+      ['network', 'proxy-interface', 'settings.network.proxyInterfaceDesc'],
+      ['dns', 'optimistic-cache', 'settings.advanced.optimisticCacheDesc'],
+    ] as const) {
+      const row = rowOf(MARKUP[page], id);
+      expect(row, id).toContain('aria-haspopup="dialog"');
+      expect(row, id).not.toContain(copy(key));
+    }
   });
 
   it('本屏不引桌面那颗悬浮提示图标（它在触屏上没有触发路径）', () => {

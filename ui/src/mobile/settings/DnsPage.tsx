@@ -437,7 +437,7 @@ export function DnsPage({ config, update, commit }: MobileSettingsPageProps): Re
         <SettingsRow
           id="optimistic-cache"
           label={t('settings.advanced.optimisticCache')}
-          desc={t('settings.advanced.optimisticCacheDesc')}
+          descDetails={t('settings.advanced.optimisticCacheDesc')}
           control={
             <MobileSwitch
               checked={dns.optimisticCache === true}

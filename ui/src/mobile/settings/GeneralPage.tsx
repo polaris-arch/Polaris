@@ -111,7 +111,7 @@ export function GeneralPage({ config, update, commit }: MobileSettingsPageProps)
           first
           id="auto-connect"
           label={t('settings.general.autoConnect')}
-          desc={t('settings.general.autoConnectDesc')}
+          descDetails={t('settings.general.autoConnectDesc')}
           control={
             <MobileSwitch
               checked={!!config.autoConnect}
@@ -123,7 +123,7 @@ export function GeneralPage({ config, update, commit }: MobileSettingsPageProps)
         <SettingsRow
           id="auto-check-update"
           label={t('settings.general.autoCheckUpdate')}
-          desc={t('settings.general.autoCheckUpdateDesc')}
+          descDetails={t('settings.general.autoCheckUpdateDesc')}
           control={
             <MobileSwitch
               checked={autoCheckUpdateChecked(config)}

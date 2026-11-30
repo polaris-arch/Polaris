@@ -141,7 +141,7 @@ export function DisplayPage({ config, update, commit }: MobileSettingsPageProps)
         <SettingsRow
           id="screen-orientation"
           label={t('mobileSettings.display.followScreenOrientation')}
-          desc={t('mobileSettings.display.followScreenOrientationDesc')}
+          descDetails={t('mobileSettings.display.followScreenOrientationDesc')}
           control={
             <MobileSwitch
               checked={followScreenOrientation === true}

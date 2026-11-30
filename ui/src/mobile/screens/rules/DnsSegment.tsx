@@ -156,10 +156,10 @@ export function DnsSegment({
       <section className="mr-card">
         <div className="mr-card-h">
           <span>{t('settings.dns.defaultUnmatched')}</span>
+          <MobileInfo title={t('settings.dns.defaultUnmatched')} details={t('rules.dnsWorkspace.defaultLast')} />
           <span className="mr-pill">{t('settings.dns.builtinTag')}</span>
         </div>
-        <div className="mr-note">{t('rules.dnsWorkspace.defaultLast')}</div>
-        <div className="mr-row-title" style={{ marginTop: 8 }}>
+        <div className="mr-row-title">
           {defaultActionText}
         </div>
         {realQueryFallbackText != null && (

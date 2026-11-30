@@ -233,8 +233,19 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile platform setti
   });
 
   it('iOS startup settings explain their absence without calling Android state APIs', async () => {
-    const page = await fixture('os=ios');
+    const page = await browser.newPage({ hasTouch: true, viewport: { width: 390, height: 844 } });
     try {
+      await page.goto(origin + '/__platform-settings?os=ios');
+      const autoConnect = page.locator('[data-setting="auto-connect"]');
+      const help = autoConnect.getByRole('button', { name: 'View details about Auto-connect on Startup' });
+      expect(await autoConnect.innerText()).not.toContain('Restore the last exit node');
+      await help.tap();
+      const details = page.getByRole('dialog', { name: 'Auto-connect on Startup' });
+      expect(await details.innerText()).toContain('Restore the last exit node and takeover mode');
+      await details.locator('.m-form-x').tap();
+      await details.waitFor({ state: 'hidden' });
+      expect(await autoConnect.getByRole('switch').getAttribute('aria-checked')).toBe('true');
+      expect(await page.evaluate(() => (window as any).__platformSettings.writes)).toEqual([]);
       const startup = page.locator('[data-setting="auto-start"]');
       expect(await startup.textContent()).toContain('iOS does not support connecting automatically after boot.');
       expect(await startup.getByRole('switch').count()).toBe(0);
