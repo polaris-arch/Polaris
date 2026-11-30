@@ -1084,6 +1084,9 @@ button.m-pending-text {
       background: linear-gradient(to top, hsl(var(--surface)) calc(var(--safe-b) - var(--m-overlay-safe-b)), transparent 0);
       border-top-color: transparent;
     }
+    :root[data-mobile-os='android']:not([data-mobile-navigation-rail], [data-fold-posture]) .m-shell[data-navigation='visible'] .m-dock:has(> .m-pending-slot:empty) .m-nav {
+      margin-block: min(var(--sp-1), var(--m-overlay-safe-b));
+    }
     :root[data-mobile-os='android']:not([data-mobile-navigation-rail], [data-fold-posture]) .m-shell[data-navigation='visible'] .m-dock:has(> .m-pending-slot:empty) .m-nav,
     :root[data-mobile-os='ios'][data-ios-bottom-nav-edge] .m-shell[data-navigation='visible'] .m-nav {
       --m-nav-min-inline: calc(5 * var(--nav-item-min) + var(--m-nav-inline-insets, 0px));

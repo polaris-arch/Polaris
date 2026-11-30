@@ -139,10 +139,11 @@ describe('local UIKit reserved-region consumption', () => {
           expect(tab).toMatchObject({ height, bottom, hit: true });
         }
       };
-      await checkTabs(48, 956 - inset);
+      const capsuleGap = platform === 'android' ? 4 : 0;
+      await checkTabs(48, 956 - inset - capsuleGap);
       const surface = await nav.boundingBox();
       expect(surface).toMatchObject({ x: 16, width: 408, height: platform === 'ios' ? 61 : 48 });
-      expect(surface!.y + surface!.height).toBe(platform === 'ios' ? 934 : 932);
+      expect(surface!.y + surface!.height).toBe(platform === 'ios' ? 934 : 932 - capsuleGap);
       expect(await selectedBackground(nav.locator('[aria-current="page"]'))).toEqual({
         bottomGap: 2, outsideHit: false,
       });
@@ -150,6 +151,9 @@ describe('local UIKit reserved-region consumption', () => {
         .toBe(platform === 'ios' ? 'm-shell' : 'm-dock');
 
       if (platform === 'android') {
+        const dockTop = await page.locator('.m-dock').evaluate(el =>
+          el.getBoundingClientRect().top + parseFloat(getComputedStyle(el).borderTopWidth));
+        expect(surface!.y - dockTop).toBe(capsuleGap);
         const contentOffset = await nav.locator('[aria-current="page"]').evaluate(tab => {
           tab.insertAdjacentHTML('afterbegin', '<svg class="m-nav-icon" aria-hidden="true"></svg>');
           const item = tab.getBoundingClientRect();
