@@ -2865,23 +2865,37 @@ const CFG_REGISTRY: &[CfgSite] = &[
     (
         "src-tauri/src/commands/window.rs",
         "desktop",
-        2,
+        4,
         IosSide::WithAndroid,
-        "窗口几何/装饰命令。移动端没有可被应用摆布的窗口对象，两个平台同侧。",
+        "系统窗口最小化、切换和读取最大化状态，以及广播最大化变更。Android 与 iOS 均不编译这些桌面窗口操作。",
     ),
     (
         "src-tauri/src/commands/window.rs",
         "mobile",
-        2,
+        3,
         IosSide::WithAndroid,
-        "上一条的孪生支。同侧同答。",
+        "Android 与 iOS 均保留窗口 IPC：最小化和切换最大化为空操作，读取最大化返回 false。",
+    ),
+    (
+        "src-tauri/src/events.rs",
+        "desktop",
+        1,
+        IosSide::WithAndroid,
+        "最大化事件名只供桌面窗口与标题栏使用。Android 与 iOS 均不编译这个事件常量。",
     ),
     (
         "src-tauri/src/lib.rs",
         "all(desktop, not(target_os = \"macos\"))",
+        6,
+        IosSide::WithAndroid,
+        "Windows/Linux 的托盘主题处理与最大化事件观察（函数导入、上次状态、窗口句柄和 Resized 分支）。Android 与 iOS 均不编译。",
+    ),
+    (
+        "src-tauri/src/startup.rs",
+        "all(desktop, not(target_os = \"macos\"))",
         2,
         IosSide::WithAndroid,
-        "非 macOS 桌面的窗口铬/特效。两个移动平台同侧（`desktop` 为 false）。",
+        "Windows/Linux 原生窗口最大化观察使用的原子比较函数及 Ordering 导入。Android 与 iOS 均不编译。",
     ),
     (
         "src-tauri/src/lib.rs",
@@ -2927,14 +2941,14 @@ const CFG_REGISTRY: &[CfgSite] = &[
     (
         "src-tauri/src/lib.rs",
         "mobile",
-        5,
+        6,
         IosSide::WithAndroid,
         "🔵 **移动端装载面**：`window_config.url = \"mobile.html\"`、`mobile_entry_point`、\
          移动端托盘缺席。这一格是 `builder/inbounds.rs` 里 `strict_route` 那条 iOS 判据的\
          **依据本身** —— 「Android 与 iOS 共用同一份移动端 UI」正是靠前三处成立的\
          （`mobile = ios | android`）。第四处是主窗 `WindowEvent::Resumed` 的前台补更挂钩，\
          两个平台都调用同一个规则资源调度器。第五处是主窗 `WindowEvent::Suspended`：把「离开前台」\
-         转给周期测速调度器（`Resumed` 那一臂同时转给它）。五处均同侧。",
+         转给周期测速调度器（`Resumed` 那一臂同时转给它）。第六处是两端均编译的 Arc 导入，用于 iOS 启动时的 VPN 会话对账。",
     ),
     (
         "src-tauri/src/runtime/rule_resource_scheduler.rs",
@@ -4932,7 +4946,9 @@ const IOS_SIDE_CENSUS: &[(&str, usize)] = &[
     // production commits call the graph-scoped entry (2 same-side sites). No debt changed.
     // Both mobile platforms include the no-form logout wrapper and exclude the
     // desktop main-window destruction path that retires Tailscale drafts.
-    ("WithAndroid", 148),
+    // The desktop maximize split adds 11 mobile-axis sites: window commands (3),
+    // event name (1), app setup (5), and startup observation (2).
+    ("WithAndroid", 159),
 ];
 
 /// 「债」的两个格子。同样只写名字，不写 `IosSide::`，理由同 [`IOS_SIDE_CENSUS`]。
