@@ -30,11 +30,8 @@ fn main_window_native_maximize_is_bridged_to_renderer() {
     }
 }
 
-/// W13：托盘图标黑/白变体的探测链（Win/Linux）。前两格是纯函数语义；后两格是源扫描守卫
-/// （探测窗必须先于主窗被探、且 setup 必须真建它）——顺序翻回去 = 显式 uiTheme 下的
-/// 读应用外观失真（复审 Med-1）复活，不建它 = 探测链退回旧缺陷。
 /// W13：托盘图标黑/白变体的探测链（Win/Linux）。前三格是纯函数语义；后两格是守卫——
-/// 注册表真值必须先于（被钉的）主窗被读；Windows 上注册表读法必须真的给出答案（CI win 腿上跑）。
+/// 仅在注册表没有答案时才探测主窗；Windows 上注册表读法必须真的给出答案（CI win 腿上跑）。
 #[cfg(not(target_os = "macos"))]
 mod tray_dark_bg_probe {
     use super::dark_bg_from_probe;
@@ -67,15 +64,15 @@ mod tray_dark_bg_probe {
             !body.is_empty(),
             "set_tray_state 函数体取不到——判据失效需同步更新"
         );
-        let reg = body
-            .find("system_dark_bg()")
-            .expect("set_tray_state 不再读注册表真值（W13 回潮）");
-        let main = body
-            .find("get_webview_window(\"main\")")
-            .expect("set_tray_state 的主窗探测形态变了");
+        let body: String = body.split_whitespace().collect();
         assert!(
-            reg < main,
-            "注册表真值又排到了主窗之后：显式 uiTheme 下主窗被钉、读到应用外观而非任务栏明暗"
+            body.contains(r#"dark_bg_from_probe(system_dark_bg().or_else(||window_dark("main")),"#),
+            "注册表真值必须优先，主窗外观只能作为惰性回退"
+        );
+        assert_eq!(
+            body.matches(r#"window_dark("main")"#).count(),
+            1,
+            "不得在注册表查询之外额外探测主窗"
         );
     }
 
