@@ -47,6 +47,7 @@ final class SystemTabNavigation: NSObject, UITabBarControllerDelegate {
     private let originalUsesAutoresizingMask: Bool
     private var contentConstraints: [NSLayoutConstraint] = []
     private var rootConstraints: [NSLayoutConstraint] = []
+    private var backgroundObservation: NSKeyValueObservation?
     private var managed = false
     private var applyingSnapshot = false
 
@@ -93,8 +94,14 @@ final class SystemTabNavigation: NSObject, UITabBarControllerDelegate {
             controller.removeFromParent()
             return nil
         }
-        // The content guide leaves this surface behind UIKit's glass.
-        tabView.backgroundColor = .systemBackground
+        // Extend the page canvas behind UIKit's glass using WebKit's own color.
+        tabView.backgroundColor = webview.underPageBackgroundColor ?? .systemBackground
+        backgroundObservation = webview.observe(\.underPageBackgroundColor, options: .new) { [weak self] _, _ in
+            DispatchQueue.main.async { [weak self] in
+                guard let self, self.managed, let webview = self.webview else { return }
+                self.controller.viewIfLoaded?.backgroundColor = webview.underPageBackgroundColor ?? .systemBackground
+            }
+        }
         tabView.translatesAutoresizingMaskIntoConstraints = false
         rootView.insertSubview(tabView, at: index)
         rootConstraints = Self.pin(tabView, to: rootView)
@@ -173,6 +180,7 @@ final class SystemTabNavigation: NSObject, UITabBarControllerDelegate {
     func detach(notify: Bool = false) {
         let shouldNotify = notify && managed
         managed = false
+        backgroundObservation = nil
         controller.delegate = nil
         NSLayoutConstraint.deactivate(contentConstraints)
         contentConstraints.removeAll()
