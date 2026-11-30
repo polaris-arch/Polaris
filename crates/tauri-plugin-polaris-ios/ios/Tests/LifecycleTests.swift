@@ -1634,11 +1634,18 @@ struct LifecycleTests {
                 nonce: nonce, expectedSource: source, root: "/group/polaris")
         }
         assert(proof(observation) != nil)
-        // Both actual root resolvers return resolved URLs before exporting paths.
-        // This source-only seam checks the resulting exact-root handshake: an
-        // alias spelling cannot substitute for the canonical root even if the
-        // OS would resolve both to the same inode. No state is created/moved here.
-        let canonicalRoot = URL(fileURLWithPath: "/private/var/group/polaris", isDirectory: true).resolvingSymlinksInPath().path
+        let files = FileManager.default
+        let container = files.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        try! files.createDirectory(at: container, withIntermediateDirectories: false)
+        defer { try? files.removeItem(at: container) }
+        let missing = try! vpnAppGroupStorageDirectory(in: container, create: false)
+        assert(!files.fileExists(atPath: missing.path))
+        let storage = try! vpnAppGroupStorageDirectory(in: container, create: true)
+        let canonicalRoot = storage.path
+        assert(storage == missing)
+        let descriptor = open(canonicalRoot, O_RDONLY | O_DIRECTORY | O_CLOEXEC | O_NOFOLLOW_ANY)
+        assert(descriptor >= 0)
+        close(descriptor)
         var canonicalCapability = capability
         canonicalCapability["managedRoot"] = canonicalRoot + "/tailscale-g4-v1"
         canonicalCapability["logicalRoot"] = canonicalRoot + "/tailscale"
@@ -1647,6 +1654,9 @@ struct LifecycleTests {
             nonce: "fresh", expectedSource: source, root: canonicalRoot) != nil)
         assert(vpnManagedBootstrapCapability(observation: canonicalObservation, expectedIdentity: identity,
             nonce: "fresh", expectedSource: source, root: canonicalRoot + "/.") == nil)
+        try! files.removeItem(at: storage)
+        try! files.createSymbolicLink(at: storage, withDestinationURL: container)
+        assert((try? vpnAppGroupStorageDirectory(in: container, create: true)) == nil)
         assert(proof(observation, nonce: "old") == nil)
         var zeroGeneration = observation; zeroGeneration["extensionGeneration"] = 0
         assert(proof(zeroGeneration) == nil)

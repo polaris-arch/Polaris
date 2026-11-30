@@ -41,6 +41,36 @@ fn mapped_selection_preserves_legacy_and_never_creates_a_node_during_planning() 
     assert!(legacy.snapshot_intent().is_err());
     assert!(!fixture.0.join("tailscale-g4-v1/old").exists());
 }
+
+#[cfg(target_os = "macos")]
+#[test]
+fn ios_config_open_needs_search_on_ancestors_and_rejects_every_symlink() {
+    use std::os::unix::fs::{symlink, PermissionsExt};
+
+    let fixture = Fixture::new();
+    let ancestor = fixture.0.join("app-group");
+    let config = ancestor.join("polaris");
+    std::fs::create_dir_all(&config).unwrap();
+    let expected = fs::stat(&config).unwrap();
+    let original = std::fs::metadata(&ancestor).unwrap().permissions();
+    std::fs::set_permissions(&ancestor, std::fs::Permissions::from_mode(0o111)).unwrap();
+    let opened = open_ios_config_directory(&config);
+    std::fs::set_permissions(&ancestor, original).unwrap();
+    assert!(same(
+        &fs::fstat(opened.unwrap()).unwrap(),
+        device_id(&expected),
+        inode_id(&expected),
+    ));
+
+    let parent_link = fixture.0.join("parent-link");
+    let target_link = fixture.0.join("target-link");
+    symlink(&ancestor, &parent_link).unwrap();
+    symlink(&config, &target_link).unwrap();
+    assert!(open_ios_config_directory(&parent_link.join("polaris")).is_err());
+    assert!(open_ios_config_directory(&target_link).is_err());
+    assert!(open_ios_config_directory(&config.join("..")).is_err());
+}
+
 #[test]
 fn physical_intent_is_not_logical_alias_and_poison_revokes_every_retry() {
     let fixture = Fixture::new();

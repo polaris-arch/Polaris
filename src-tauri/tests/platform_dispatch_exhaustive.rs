@@ -3898,16 +3898,23 @@ const CFG_REGISTRY: &[CfgSite] = &[
     (
         "src-tauri/src/runtime/tailscale_directory/unix.rs",
         "not(target_os = \"ios\")",
-        1,
+        2,
         IosSide::DiffersRight,
-        "G4 scopes mapping, marker mutation and retirement helpers/fields to iOS or host tests. Existing acquire, path lookup and committed-intent journal checks remain all-Unix production. No local compile, test or device result is claimed by this source inventory.",
+        "Other Unix production keeps its existing directory walk and takes the ordinary G4 acquisition path.",
     ),
     (
         "src-tauri/src/runtime/tailscale_directory/unix.rs",
         "target_os = \"ios\"",
-        2,
+        4,
         IosSide::DiffersRight,
-        "G4 scopes mapping, marker mutation and retirement helpers/fields to iOS or host tests. Existing acquire, path lookup and committed-intent journal checks remain all-Unix production. No local compile, test or device result is claimed by this source inventory.",
+        "iOS opens the authorized config directory directly, logs admission errors without paths, selects the mapped acquisition path, and limits retirement to the managed namespace.",
+    ),
+    (
+        "src-tauri/src/runtime/tailscale_directory/unix.rs",
+        "any(target_os = \"ios\", all(test, target_os = \"macos\"))",
+        1,
+        IosSide::DiffersRight,
+        "The iOS config open uses Darwin no-symlink path resolution. The same operation is exercised by macOS tests.",
     ),
     (
         "src-tauri/src/runtime/tailscale_login_core.rs",
@@ -4914,7 +4921,7 @@ const IOS_SIDE_CENSUS: &[(&str, usize)] = &[
     // removing their Android-only dispatch sites.
     // Explicit legacy VPN recovery adds 12 iOS sites across IPC, outcomes, preflight and producer custody.
     // Native tab navigation adds one iOS window-command site.
-    ("DiffersRight", 491),
+    ("DiffersRight", 495),
     // Plan-first node edits add two sites whose iOS side needs device evidence:
     // save-only beside pending changes (server.rs) and immediate deferred deletions
     // while stopped, now shared by every offline edit in runtime_config.rs.

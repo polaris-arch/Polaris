@@ -101,19 +101,15 @@ final class VpnPlugin: Plugin {
     private let startAdmission = VpnStartAdmission()
     private var submittedStart: VpnStartIntent?
 
-    private func groupDirectory() throws -> URL {
+    private func groupDirectory(create: Bool = false) throws -> URL {
         guard let group = Bundle.main.object(forInfoDictionaryKey: "PolarisAppGroup") as? String,
               let container = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: group)
         else { throw vpnError("App Group is unavailable. Sign the iOS App and Packet Tunnel with the same group.") }
-        return container.appendingPathComponent("polaris", isDirectory: true)
+        return try vpnAppGroupStorageDirectory(in: container, create: create)
     }
 
     private func directory() throws -> URL {
-        let directory = try groupDirectory()
-        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-        // Export the same filesystem spelling used by the provider and Go domain.
-        // Resolving an existing URL neither moves nor migrates its contents.
-        return directory.resolvingSymlinksInPath()
+        try groupDirectory(create: true)
     }
     @objc func sharedDirectory(_ invoke: Invoke) {
         do { invoke.resolve(["path": try directory().path]) } catch { invoke.reject(error.localizedDescription) }
@@ -699,7 +695,7 @@ final class VpnPlugin: Plugin {
                             DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { poll(attempts + 1) }; return
                         }
                         do {
-                            let root = try self.directory().resolvingSymlinksInPath().path
+                            let root = try self.directory().path
                             guard let proof = vpnManagedBootstrapCapability(observation: observation, expectedIdentity: identity,
                                 nonce: nonce, expectedSource: expectedSource, root: root),
                                 let generation = proof["extensionGeneration"] as? NSNumber,

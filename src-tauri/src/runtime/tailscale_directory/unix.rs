@@ -57,6 +57,32 @@ fn absent(parent: &OwnedFd, name: &str) -> io::Result<bool> {
         Err(e) => Err(e.into()),
     }
 }
+#[cfg(target_os = "ios")]
+fn open_absolute(path: &Path) -> io::Result<OwnedFd> {
+    open_ios_config_directory(path)
+}
+
+#[cfg(any(target_os = "ios", all(test, target_os = "macos")))]
+fn open_ios_config_directory(path: &Path) -> io::Result<OwnedFd> {
+    if !path.is_absolute()
+        || path
+            .components()
+            .any(|part| !matches!(part, Component::RootDir | Component::Normal(_)))
+    {
+        return Err(unknown());
+    }
+    // The App Group allows access to the resolved directory without granting
+    // read access to its ancestors. Darwin can reject links along the entire
+    // path while opening only the directory the lease will use.
+    let nofollow_any = OFlags::from_bits_retain(nix::libc::O_NOFOLLOW_ANY as _);
+    Ok(fs::open(
+        path,
+        OFlags::RDONLY | OFlags::DIRECTORY | OFlags::CLOEXEC | nofollow_any,
+        Mode::empty(),
+    )?)
+}
+
+#[cfg(not(target_os = "ios"))]
 fn open_absolute(path: &Path) -> io::Result<OwnedFd> {
     if !path.is_absolute() {
         return Err(unknown());
@@ -176,7 +202,14 @@ impl DirectoryLease {
         Self::acquire_root(config, server_id, exclusive, "tailscale")
     }
     fn admission(config: &Path, root_name: &str) -> io::Result<(OwnedFd, OwnedFd, DirectoryLock)> {
-        let parent = open_absolute(config)?;
+        let parent = open_absolute(config).inspect_err(|error| {
+            if cfg!(target_os = "ios") {
+                log::warn!(
+                    "iOS Tailscale directory admission failed opening config directory: errno={:?}",
+                    error.raw_os_error()
+                );
+            }
+        })?;
         match fs::mkdirat(&parent, root_name, Mode::RWXU) {
             Ok(()) => fs::fsync(&parent)?,
             Err(rustix::io::Errno::EXIST) => {}

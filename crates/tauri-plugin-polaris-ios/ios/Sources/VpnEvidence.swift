@@ -6,6 +6,31 @@ import LocalAuthentication
 import Security
 #endif
 
+func vpnAppGroupStorageDirectory(in container: URL, create: Bool) throws -> URL {
+    // Use the system-assigned container's physical path. Foundation may return
+    // the /var alias, which cannot be opened with an all-components no-link policy.
+    guard let physicalPath = container.withUnsafeFileSystemRepresentation({ path in
+        path.flatMap { Darwin.realpath($0, nil) }
+    }) else { throw NSError(domain: NSPOSIXErrorDomain, code: Int(errno)) }
+    defer { free(physicalPath) }
+    let flags = O_RDONLY | O_DIRECTORY | O_CLOEXEC
+    let group = Darwin.open(physicalPath, flags | O_NOFOLLOW_ANY)
+    guard group >= 0 else { throw NSError(domain: NSPOSIXErrorDomain, code: Int(errno)) }
+    defer { Darwin.close(group) }
+    if create && mkdirat(group, "polaris", 0o700) < 0 && errno != EEXIST {
+        throw NSError(domain: NSPOSIXErrorDomain, code: Int(errno))
+    }
+    let directory = Darwin.openat(group, "polaris", flags | O_NOFOLLOW)
+    if directory < 0 {
+        let reason = errno
+        guard !create && reason == ENOENT else { throw NSError(domain: NSPOSIXErrorDomain, code: Int(reason)) }
+    } else {
+        Darwin.close(directory)
+    }
+    return URL(fileURLWithFileSystemRepresentation: physicalPath, isDirectory: true, relativeTo: nil)
+        .appendingPathComponent("polaris", isDirectory: true)
+}
+
 // Rust generations restart with the host process. A native nonce identifies the
 // actual NE request independently of that process-local ordering counter.
 func freshVpnRequestID(_ callerID: String) -> String { callerID + ":" + UUID().uuidString }

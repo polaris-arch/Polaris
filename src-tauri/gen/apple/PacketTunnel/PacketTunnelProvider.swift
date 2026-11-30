@@ -45,7 +45,7 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
             worker.async {
                 do {
                     guard self.lifecycle.accepts(token) else { throw tunnelError("Tunnel start was superseded") }
-                    let base = try self.sharedDirectory().resolvingSymlinksInPath()
+                    let base = try self.sharedDirectory()
                     let working = base.appendingPathComponent("tunnel", isDirectory: true)
                     let temp = working.appendingPathComponent("tmp", isDirectory: true)
                     try FileManager.default.createDirectory(at: temp, withIntermediateDirectories: true)
@@ -425,9 +425,7 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
         guard let group = Bundle.main.object(forInfoDictionaryKey: "PolarisAppGroup") as? String,
               let container = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: group)
         else { throw tunnelError("App Group is unavailable; sign both iOS targets with the same group") }
-        let directory = container.appendingPathComponent("polaris", isDirectory: true)
-        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-        return directory.resolvingSymlinksInPath()
+        return try vpnAppGroupStorageDirectory(in: container, create: true)
     }
     /// Serialize the inbox read and first report across providers. This lock
     /// covers only local admission, never NE callbacks or Go work.
