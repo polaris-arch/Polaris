@@ -68,8 +68,18 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('all rule hits in real
       await page.evaluate(scale => { document.documentElement.style.fontSize = `${16*scale}px`; }, scale);
       const track = page.locator('.h-rings');
       const overview = await track.evaluate(el => ({ flow: getComputedStyle(el).gridAutoFlow, height: el.clientHeight, rows: [...el.children].map(node => (node as HTMLElement).offsetTop) }));
-      if (width === 1040) expect(overview.rows.filter(top => top < overview.rows[0]+overview.height).filter((top,index,all)=>all.indexOf(top)===index).length).toBeLessThanOrEqual(2);
-      else expect(overview.flow).toBe('column');
+      if (width === 1040) {
+        expect(overview.rows.filter(top => top < overview.rows[0]+overview.height).filter((top,index,all)=>all.indexOf(top)===index).length).toBeLessThanOrEqual(2);
+        const policy = page.locator('[data-home-card="mode-chips"]');
+        const title = (await policy.locator('.h-cardhead').boundingBox())!;
+        const choices = (await policy.locator('.h-routing').boundingBox())!;
+        const panel = (await page.locator('.h-control-panel').boundingBox())!;
+        const node = (await page.locator('[data-home-card="node-status-card"]').boundingBox())!;
+        const left = title.x - panel.x, right = panel.x + panel.width - (choices.x + choices.width);
+        const above = choices.y - (node.y + node.height), below = panel.y + panel.height - (choices.y + choices.height);
+        expect(Math.abs(left - right)).toBeLessThanOrEqual(1);
+        expect(Math.abs(above - below)).toBeLessThanOrEqual(1);
+      } else expect(overview.flow).toBe('column');
       await page.locator('.h-rulehits-all').click();
       const sheet = page.locator('.h-rulehits-sheet'), body = sheet.locator('.h-rulehits-body');
       await sheet.waitFor(); expect(await sheet.locator('.h-ringcell').count()).toBe(31);
