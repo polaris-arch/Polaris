@@ -473,9 +473,29 @@ pub(super) async fn run_connections_stream(
             tokio::time::sleep(PARK_RECHECK_INTERVAL).await;
             continue;
         }
-        let mut park_oversized = || {
+        let mut park_oversized = |gate: &StreamGate, pending: &mut PendingDetailUpdate| {
             log::warn!("连接流：快照超过传输大小上限");
             oversized_at = Some(snapshot_key);
+            let demand_epoch = *gate.state.epoch.borrow();
+            if demand_epoch != snapshot_key.1
+                || !gate.topic_open(Topic::Detail)
+                || !stream_session_current(&proxy, port, generation)
+                || !begin_detail_generation(&lifecycle, task_epoch, pending)
+            {
+                return;
+            }
+            let _ = lifecycle.commit(task_epoch, || {
+                let Some(update) = proxy
+                    .with_idle_core_generation(generation, || pending.snapshot_too_large(now_ms()))
+                else {
+                    return;
+                };
+                if *gate.state.epoch.borrow() == demand_epoch
+                    && stream_session_current(&proxy, port, generation)
+                {
+                    broadcast(&app, EVENT_CONNECTIONS_DETAIL, update);
+                }
+            });
         };
         let open = source::subscribe_connections(&config, &proxy, port);
         #[cfg(not(target_os = "android"))]
@@ -489,7 +509,7 @@ pub(super) async fn run_connections_stream(
         let mut stream = match opened {
             Ok(Some(stream)) => stream,
             Err(ConnectionStreamFailure::SnapshotTooLarge) => {
-                park_oversized();
+                park_oversized(&gate, &mut detail_pending);
                 continue;
             }
             #[cfg(not(target_os = "android"))]
@@ -647,7 +667,7 @@ pub(super) async fn run_connections_stream(
                     }
                     Ok(None) => break,
                     Err(ConnectionStreamFailure::SnapshotTooLarge) => {
-                        park_oversized();
+                        park_oversized(&gate, &mut detail_pending);
                         break;
                     }
                     #[cfg(not(target_os = "android"))]

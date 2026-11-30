@@ -86,6 +86,17 @@ impl PendingDetailUpdate {
         }
     }
 
+    pub(super) fn snapshot_too_large(&mut self, at: u64) -> ConnectionsDetailUpdate {
+        self.sequence = self.sequence.wrapping_add(1).max(1);
+        ConnectionsDetailUpdate {
+            snapshot_too_large: true,
+            generation: self.generation,
+            sequence: self.sequence,
+            at,
+            ..Default::default()
+        }
+    }
+
     pub(super) fn take_update(
         &mut self,
         table: &StatsAggregator,
@@ -112,6 +123,7 @@ impl PendingDetailUpdate {
         }
         let update = ConnectionsDetailUpdate {
             reset: self.reset,
+            snapshot_too_large: false,
             generation: self.generation,
             sequence: self.sequence,
             connections,

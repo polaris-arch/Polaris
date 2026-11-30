@@ -352,6 +352,7 @@
     "noClosed": "暂无已结束连接",
     "noMatch": "没有匹配的连接",
     "loading": "正在读取连接…",
+    "snapshotTooLarge": "连接数据过大，暂时无法显示完整列表。",
     "privacyHidden": "隐私模式下不可用",
     "colType": "类型",
     "colHost": "域名",

@@ -352,6 +352,7 @@
     "noClosed": "No ended connections",
     "noMatch": "No connections match",
     "loading": "Loading connections…",
+    "snapshotTooLarge": "The connection data is too large to show the full list.",
     "privacyHidden": "Unavailable in privacy mode",
     "colType": "Type",
     "colHost": "Host",

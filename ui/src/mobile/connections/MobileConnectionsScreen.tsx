@@ -89,6 +89,7 @@ import {
   ConnectionsView,
   sortLabelKey,
   type BarVM,
+  type ConnectionsViewProps,
   type SheetGroup,
   type SheetItem,
   type SheetVM,
@@ -275,7 +276,7 @@ export function MobileConnectionsScreen(): ReactElement {
   const [activeRows, setActiveRows] = useState<ConnRowVM[]>([]);
   const [closedRows, setClosedRows] = useState<ConnRowVM[]>([]);
   const [clock, setClock] = useState({ at: 0, sequence: 0 });
-  const [activeLoaded, setActiveLoaded] = useState(false);
+  const [activeStatus, setActiveStatus] = useState<ConnectionsViewProps['listStatus']>('loading');
   const [closedLoaded, setClosedLoaded] = useState(false);
 
   const activeFeedRef = useRef(createActiveFeed());
@@ -290,7 +291,7 @@ export function MobileConnectionsScreen(): ReactElement {
     if (frame === null) return;
     setActiveRows(frame.rows);
     setClock({ at: frame.at, sequence: frame.sequence });
-    setActiveLoaded(true);
+    setActiveStatus(frame.snapshotTooLarge ? 'tooLarge' : 'loaded');
   }, []);
 
   useEffect(() => {
@@ -325,7 +326,7 @@ export function MobileConnectionsScreen(): ReactElement {
     resetActiveFeed(activeFeedRef.current);
     setActiveRows([]);
     setClock({ at: 0, sequence: 0 });
-    setActiveLoaded(false);
+    setActiveStatus('loading');
   }, [segment]);
 
   useEffect(() => {
@@ -1631,7 +1632,7 @@ export function MobileConnectionsScreen(): ReactElement {
       outbounds={outbounds}
       rows={visibleRows}
       listTotal={filteredRows.length}
-      listLoaded={segment === 'closed' ? closedLoaded : activeLoaded}
+      listStatus={segment === 'closed' ? (closedLoaded ? 'loaded' : 'loading') : activeStatus}
       listWindow={listWindow}
       onListPage={setPage}
       clock={clock}

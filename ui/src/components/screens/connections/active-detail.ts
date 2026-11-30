@@ -1,14 +1,16 @@
 import type { ConnectionEntry, ConnectionsDetailUpdate } from '@/contracts/types';
 
-/** 最近一次已应用的活动连接代际/序列。null 表示尚未收到可信 reset 基线。 */
+/** 最近一次已接收的活动连接代际/序列。受限态必须等下一帧 reset 才能恢复。 */
 export interface ActiveDetailSync {
   generation: number | null;
   sequence: number;
+  snapshotTooLarge?: boolean;
 }
 
 export interface ActiveDetailApplyResult {
   accepted: boolean;
   reset: boolean;
+  snapshotTooLarge?: boolean;
   changedIds: Set<string>;
   removedIds: Set<string>;
 }
@@ -29,13 +31,19 @@ export function applyActiveDetailUpdate(
     removedIds: new Set(),
   };
   const currentGeneration = sync.generation;
-  if (currentGeneration === null) {
-    if (!update.reset) return ignored;
-  } else if (update.generation < currentGeneration) {
+  if (currentGeneration !== null && (
+    update.generation < currentGeneration ||
+    (update.generation === currentGeneration && update.sequence <= sync.sequence)
+  )) {
     return ignored;
-  } else if (update.generation > currentGeneration) {
-    if (!update.reset) return ignored;
-  } else if (update.sequence <= sync.sequence) {
+  }
+  if (update.snapshotTooLarge) {
+    sync.generation = update.generation;
+    sync.sequence = update.sequence;
+    sync.snapshotTooLarge = true;
+    return { ...ignored, accepted: true, snapshotTooLarge: true };
+  }
+  if (!update.reset && (update.generation !== currentGeneration || sync.snapshotTooLarge)) {
     return ignored;
   }
 
@@ -69,6 +77,7 @@ export function applyActiveDetailUpdate(
 
   sync.generation = update.generation;
   sync.sequence = update.sequence;
+  if (sync.snapshotTooLarge) delete sync.snapshotTooLarge;
   return { accepted: true, reset: update.reset, changedIds, removedIds };
 }
 
@@ -79,6 +88,7 @@ export function clearActiveDetailState(
   index.clear();
   sync.generation = null;
   sync.sequence = 0;
+  delete sync.snapshotTooLarge;
 }
 
 /**

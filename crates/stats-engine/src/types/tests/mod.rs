@@ -99,6 +99,7 @@ fn closed_update_json_keys_match_ts_contract() {
 fn detail_update_json_keys_match_ts_contract() {
     let v = serde_json::to_value(ConnectionsDetailUpdate {
         reset: false,
+        snapshot_too_large: false,
         generation: 2,
         sequence: 3,
         connections: Vec::new(),
@@ -125,6 +126,14 @@ fn detail_update_json_keys_match_ts_contract() {
     ];
     want.sort_unstable();
     assert_eq!(got, want, "detail update 的 JSON 键名与 TS 契约不一致");
+    assert_eq!(
+        serde_json::to_value(ConnectionsDetailUpdate {
+            snapshot_too_large: true,
+            ..Default::default()
+        })
+        .unwrap()["snapshotTooLarge"],
+        true
+    );
     assert_eq!(
         object["counters"][0],
         serde_json::json!({ "id": "live", "upload": 1, "download": 2 })

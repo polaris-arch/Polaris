@@ -95,6 +95,12 @@ fn connection_snapshot_publishes_only_on_completion_and_obeys_latest_history_cut
     drop(pending.take());
     assert_eq!(active.conn_count(), 0);
     assert!(history.entries.is_empty());
+    let mut detail = PendingDetailUpdate::default();
+    detail.begin_generation(1);
+    let limited = detail.snapshot_too_large(0);
+    assert!(limited.snapshot_too_large);
+    assert!(!limited.reset);
+    assert!(limited.connections.is_empty());
 
     assert!(apply_connection_frame(
         part(true, vec![event("oldest", 0), event("cleared", 10)]),
@@ -138,6 +144,13 @@ fn connection_snapshot_publishes_only_on_completion_and_obeys_latest_history_cut
     assert!(active.entry("second").is_some());
     assert_eq!(history.entries.len(), 1);
     assert_eq!(history.entries[0].entry.id, "new-close");
+    detail.merge(change);
+    let complete = detail.take_update(&active, 1).unwrap();
+    assert_eq!(complete.generation, limited.generation);
+    assert!(complete.sequence > limited.sequence);
+    assert!(complete.reset);
+    assert!(!complete.snapshot_too_large);
+    assert_eq!(complete.connections.len(), 2);
 }
 
 #[cfg(not(target_os = "android"))]

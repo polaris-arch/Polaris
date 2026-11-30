@@ -278,7 +278,7 @@ const baseProps = (over: Partial<ConnectionsViewProps> = {}): ConnectionsViewPro
   outbounds: [{ label: 'node-a', count: 3 }],
   rows: [],
   listTotal: 0,
-  listLoaded: true,
+  listStatus: 'loaded',
   listWindow: win(0),
   onListPage: () => {},
   clock: { at: 10_000, sequence: 7 },
@@ -579,17 +579,19 @@ describe('③ 日志空态有文案（IA 裁定 #5）', () => {
     expect(html).toContain('hello');
   });
 
-  it('这条偏离**不许扩大**：列表空态仍用桌面既有文案，没有另发明一套', () => {
-    const none = render({ segment: 'active', rows: [], listLoaded: true });
+  it('区分空、加载、过滤无匹配和快照超限', () => {
+    const none = render({ segment: 'active', rows: [] });
     expect(none).toContain('connections.noActive');
-    const closed = render({ segment: 'closed', rows: [], listLoaded: true });
+    const closed = render({ segment: 'closed', rows: [] });
     expect(closed).toContain('connections.noClosed');
-    const loading = render({ segment: 'active', rows: [], listLoaded: false });
+    const loading = render({ segment: 'active', rows: [], listStatus: 'loading' });
     expect(loading).toContain('connections.loading');
     const filtered = render({ segment: 'active', rows: [], listTotal: 0, search: 'zz' });
     expect(filtered).toContain('connections.noMatch');
-    // 四句必须是四句 —— 「没有活动连接」「还没读到」「搜不到」是三个不同的诊断。
-    expect(new Set([none, closed, loading, filtered]).size).toBe(4);
+    const limited = render({ segment: 'active', rows: [], listStatus: 'tooLarge' });
+    expect(limited).toContain('connections.snapshotTooLarge');
+    expect(limited).not.toContain('connections.loading');
+    expect(new Set([none, closed, loading, filtered, limited]).size).toBe(5);
   });
 });
 
@@ -690,6 +692,22 @@ describe('⑤ 活动连接的增量协议（data-contract#connections-detail）'
     );
     expect(frame, '拒帧必须回 null，调用方才知道「保留上一批」而不是「清空」').toBeNull();
     expect(feed.index.size).toBe(0);
+  });
+
+  it('首帧超限终止加载；只接收同代完整快照或新代 reset 恢复', () => {
+    const feed = createActiveFeed();
+    expect(
+      applyActiveFrame(feed, detail({ generation: 3, sequence: 1, snapshotTooLarge: true }), false),
+    ).toMatchObject({ rows: [], snapshotTooLarge: true });
+    expect(
+      applyActiveFrame(feed, detail({ generation: 3, sequence: 2, connections: [entry('partial')] }), false),
+    ).toBeNull();
+    const next = applyActiveFrame(feed, detail({ reset: true, generation: 3, sequence: 3, connections: [entry('full')] }), false);
+    expect(next?.rows.map((row) => row.id)).toEqual(['full']);
+    expect(next?.snapshotTooLarge).toBeUndefined();
+    expect(
+      applyActiveFrame(feed, detail({ generation: 2, sequence: 4, snapshotTooLarge: true }), false),
+    ).toBeNull();
   });
 
   it('generation 跳变而没带 reset ⇒ 拒收（否则重连后两个数据集会并成一份）', () => {

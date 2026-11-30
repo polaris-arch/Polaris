@@ -352,6 +352,7 @@
     "noClosed": "暫無已結束連線",
     "noMatch": "沒有符合的連線",
     "loading": "正在讀取連線…",
+    "snapshotTooLarge": "連線資料過大，暫時無法顯示完整清單。",
     "privacyHidden": "隱私模式下不可用",
     "colType": "類型",
     "colHost": "網域",

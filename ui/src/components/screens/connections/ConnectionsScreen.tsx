@@ -311,7 +311,7 @@ export function ConnectionsScreen() {
       activeSyncRef.current,
       update,
     );
-    if (!applied.accepted) return;
+    if (!applied.accepted || applied.snapshotTooLarge) return;
 
     const prev = prevRef.current;
     const staticCache = activeStaticRef.current;

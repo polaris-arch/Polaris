@@ -212,6 +212,7 @@ export const EMPTY_ACTIVE_TABLE: ActiveTable = { generation: -1, byId: new Map()
 
 /** 吃一帧增量，返回新表。 */
 export function applyDetail(prev: ActiveTable, u: ConnectionsDetailUpdate): ActiveTable {
+  if (u.snapshotTooLarge) return prev;
   const fresh = u.reset || u.generation !== prev.generation;
   const next = new Map(fresh ? [] : prev.byId);
   for (const c of u.connections) next.set(c.id, c);

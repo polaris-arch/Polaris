@@ -33,6 +33,7 @@ import type {
 import { ruleGroupOf } from '../home/aggregate';
 import {
   applyActiveDetailUpdate,
+  clearActiveDetailState,
   stickyDisplay,
   type ActiveDetailSync,
 } from '@/components/screens/connections/active-detail';
@@ -231,12 +232,10 @@ export function createActiveFeed(): ActiveFeed {
 
 /** 离开活动视图 / 暂停时整体清空。**`generation` 必须回 `null`**，否则重订后的第一帧会被当成旧代拒掉。 */
 export function resetActiveFeed(feed: ActiveFeed): void {
-  feed.index.clear();
+  clearActiveDetailState(feed.index, feed.sync);
   feed.prev.clear();
   feed.sticky.clear();
   feed.closing.clear();
-  feed.sync.generation = null;
-  feed.sync.sequence = 0;
 }
 
 export interface ActiveFrame {
@@ -244,6 +243,7 @@ export interface ActiveFrame {
   /** 本帧采样时刻 epoch ms（时长按它算）。 */
   at: number;
   sequence: number;
+  snapshotTooLarge?: boolean;
 }
 
 /**
@@ -263,10 +263,14 @@ export function applyActiveFrame(
   if (!applied.accepted) return null;
 
   const now = update.at || Date.now();
-  if (applied.reset) {
+  if (applied.reset || applied.snapshotTooLarge) {
     feed.prev.clear();
     feed.sticky.clear();
     feed.closing.clear();
+  }
+  if (applied.snapshotTooLarge) {
+    feed.index.clear();
+    return { rows: [], at: now, sequence: update.sequence, snapshotTooLarge: true };
   }
   for (const id of applied.removedIds) {
     feed.prev.delete(id);

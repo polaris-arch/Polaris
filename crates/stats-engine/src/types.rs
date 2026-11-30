@@ -154,6 +154,9 @@ pub struct ConnectionCounters {
 #[serde(rename_all = "camelCase")]
 pub struct ConnectionsDetailUpdate {
     pub reset: bool,
+    /// The upstream connection data exceeded its budget. This frame carries no rows or baseline.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub snapshot_too_large: bool,
     pub generation: u64,
     pub sequence: u64,
     pub connections: Vec<ConnectionEntry>,

@@ -609,7 +609,7 @@ export interface ConnectionsViewProps {
   /** 列表段。 */
   rows: readonly ConnRowVM[];
   listTotal: number;
-  listLoaded: boolean;
+  listStatus: 'loading' | 'loaded' | 'tooLarge';
   listWindow: PageSlice;
   onListPage: (page: number) => void;
   clock: { at: number; sequence: number };
@@ -724,13 +724,15 @@ export function ConnectionsView(props: ConnectionsViewProps): ReactElement {
 
   const emptyText = props.privacy
     ? t('connections.privacyHidden')
-    : !props.listLoaded
-      ? t('connections.loading')
-      : props.listTotal === 0 && (props.search.trim() !== '' || props.exactRule != null)
-        ? t('connections.noMatch')
-        : segment === 'active'
-          ? t('connections.noActive')
-          : t('connections.noClosed');
+    : props.listStatus === 'tooLarge'
+      ? t('connections.snapshotTooLarge')
+      : props.listStatus === 'loading'
+        ? t('connections.loading')
+        : props.listTotal === 0 && (props.search.trim() !== '' || props.exactRule != null)
+          ? t('connections.noMatch')
+          : segment === 'active'
+            ? t('connections.noActive')
+            : t('connections.noClosed');
 
   return (
     <section ref={screenRef} className="mc" data-conn-scope="mobile-connections" aria-labelledby="mc-title">

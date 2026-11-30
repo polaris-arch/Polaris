@@ -216,6 +216,7 @@ export interface ConnectionCounters {
  */
 export interface ConnectionsDetailUpdate {
   reset: boolean;
+  snapshotTooLarge?: boolean;
   generation: number;
   sequence: number;
   connections: ConnectionEntry[];
