@@ -3089,7 +3089,6 @@
       "bootConnectOpenFailed": "打不开系统设置页，请按上面的路径手动前往。",
       "privacyLockFailed": "自动锁屏没能生效，界面仍是解锁状态。",
       "autoStartUnsupported": "iOS 不支持开机自动连接。",
-      "bootConnectUnsupported": "iOS 不提供 Android 的“始终开启的 VPN”设置。",
       "privacyPasswordUnknown": "尚未读到锁屏密码状态。",
       "privacyPasswordReadFailed": "读不到锁屏密码状态，请重试。"
     },

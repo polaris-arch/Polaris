@@ -3089,7 +3089,6 @@
       "bootConnectOpenFailed": "صفحهٔ تنظیمات سیستم باز نشد؛ مسیر بالا را دستی دنبال کنید.",
       "privacyLockFailed": "قفل خودکار اعمال نشد و صفحه هنوز باز است.",
       "autoStartUnsupported": "iOS از اتصال خودکار پس از روشن شدن پشتیبانی نمی‌کند.",
-      "bootConnectUnsupported": "تنظیم VPN همیشه‌روشن اندروید در iOS وجود ندارد.",
       "privacyPasswordUnknown": "وضعیت گذرواژهٔ قفل هنوز خوانده نشده است.",
       "privacyPasswordReadFailed": "وضعیت گذرواژهٔ قفل خوانده نشد. دوباره تلاش کنید."
     },

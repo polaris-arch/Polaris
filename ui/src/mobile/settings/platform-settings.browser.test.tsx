@@ -176,6 +176,10 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile platform setti
       expect(await measureGap(categories)).toBe(gap);
       await categories.locator('[data-push="general"]').click();
       expect(await measureGap(detail)).toBe(gap);
+      const alwaysOnVpn = detail.locator('[data-setting="boot-auto-connect"], [data-push="boot-auto-connect"]');
+      const manualPath = detail.locator('[data-note="boot-auto-connect-path"]');
+      expect([await alwaysOnVpn.count(), await manualPath.count()]).toEqual(os === 'android' ? [1, 1] : [0, 0]);
+      if (os === 'android') expect(await detail.locator('[data-push="boot-auto-connect"]').count()).toBe(0);
       expect(await page.locator('.ms-layout').getAttribute('data-split')).toBe(String(split));
       if (split) {
         const layout = await page.locator('.ms-layout').boundingBox();
@@ -231,7 +235,7 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile platform setti
     } finally { await page.close(); }
   });
 
-  it('iOS startup settings explain their absence without calling Android state APIs', async () => {
+  it('iOS startup settings show the boot limitation and hide Android system VPN settings', async () => {
     const page = await browser.newPage({ hasTouch: true, viewport: { width: 390, height: 844 } });
     try {
       await page.goto(origin + '/__platform-settings?os=ios');
@@ -248,7 +252,7 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile platform setti
       const startup = page.locator('[data-setting="auto-start"]');
       expect(await startup.textContent()).toContain('iOS does not support connecting automatically after boot.');
       expect(await startup.getByRole('switch').count()).toBe(0);
-      expect(await page.locator('[data-setting="boot-auto-connect"]').textContent()).toContain('iOS does not provide Android');
+      expect(await page.locator('[data-setting="boot-auto-connect"], [data-push="boot-auto-connect"]').count()).toBe(0);
       expect(await page.locator('[data-note="boot-auto-connect-path"]').count()).toBe(0);
       expect(await page.evaluate(() => (window as any).__platformSettings.bootReads)).toBe(0);
       expect(await page.evaluate(() => (window as any).__platformSettings.bootWrites)).toEqual([]);

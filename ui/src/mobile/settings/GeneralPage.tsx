@@ -89,9 +89,6 @@ export function GeneralPage({ config, update, commit }: MobileSettingsPageProps)
   const { t } = useTranslation();
   const autoPrivacyMode = !!config.autoPrivacyMode;
   const isIOS = typeof document !== 'undefined' && document.documentElement.dataset.mobileOs === 'ios';
-  /* 「跳转项」还是「说明行」由桥定，且**在渲染期读一次**：桥由 `MainActivity` 在 document-start
-     注入，本组件挂载时它该在就一定已经在（同 `MobileApp.hasBackNavBridge` 的那条论证）。 */
-  const canJump = hasVpnSettingsBridge();
   /** 开机自动连接的执行侧真值。`null` = 还没读到（或读失败）。 */
   const [autoStart, setAutoStart] = useState<boolean | null>(null);
   useEffect(() => {
@@ -156,32 +153,34 @@ export function GeneralPage({ config, update, commit }: MobileSettingsPageProps)
             />
           )}
         />
-        {/* 裁定 #8：跳转项形态，绝不是 switch。桥不在时退化成不可点的说明行，见头注。 */}
-        {!isIOS && canJump ? (
-          <SettingsPushRow
-            id="boot-auto-connect"
-            label={t('mobileSettings.general.bootConnectTitle')}
-            desc={t('mobileSettings.general.bootConnectDesc')}
-            onOpen={() => {
-              commit('boot-auto-connect', openSystemVpnSettings(), (err) =>
-                failureText(t, err, {
-                  withReason: 'mobileSettings.saveFailedWithReason',
-                  plain: 'mobileSettings.general.bootConnectOpenFailed',
-                }),
-              );
-            }}
-          />
-        ) : (
-          <SettingsRow
-            id="boot-auto-connect"
-            label={t('mobileSettings.general.bootConnectTitle')}
-            desc={t(isIOS ? 'mobileSettings.general.bootConnectUnsupported' : 'mobileSettings.general.bootConnectDesc')}
-          />
+        {!isIOS && (
+          <>
+            {hasVpnSettingsBridge() ? (
+              <SettingsPushRow
+                id="boot-auto-connect"
+                label={t('mobileSettings.general.bootConnectTitle')}
+                desc={t('mobileSettings.general.bootConnectDesc')}
+                onOpen={() => {
+                  commit('boot-auto-connect', openSystemVpnSettings(), (err) =>
+                    failureText(t, err, {
+                      withReason: 'mobileSettings.saveFailedWithReason',
+                      plain: 'mobileSettings.general.bootConnectOpenFailed',
+                    }),
+                  );
+                }}
+              />
+            ) : (
+              <SettingsRow
+                id="boot-auto-connect"
+                label={t('mobileSettings.general.bootConnectTitle')}
+                desc={t('mobileSettings.general.bootConnectDesc')}
+              />
+            )}
+            <SettingsNote id="boot-auto-connect-path">
+              {t('mobileSettings.general.bootConnectPath')}
+            </SettingsNote>
+          </>
         )}
-        {/* 常驻路径：跳转的落点只能到 VPN 列表页，剩下两跳由这一行承担（见头注）。 */}
-        {!isIOS && <SettingsNote id="boot-auto-connect-path">
-          {t('mobileSettings.general.bootConnectPath')}
-        </SettingsNote>}
       </SettingsGroup>
 
       <SettingsGroup header={t('settings.general.groupPrivacy')}>

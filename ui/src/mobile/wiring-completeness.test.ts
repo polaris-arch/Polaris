@@ -964,21 +964,6 @@ const DISPOSITIONS: readonly DispositionEntry[] = [
     reviewed: '2026-11-02',
   },
   {
-    id: 'i18n:mobileSettings.general.bootConnectUnsupported@mobile/settings/GeneralPage.tsx#1',
-    face: 'i18n',
-    kind: 'platform-absent',
-    evidence:
-      '指向的是 Android 系统 VPN 列表及其 Always-on VPN 设置，不是泛称 iOS 不能建立 VPN。' +
-      '原生跳转桥只安装于 Android MainActivity，并发送 Settings.ACTION_VPN_SETTINGS；' +
-      'iOS 分支不渲染该跳转控件或 Android 手动路径，以说明行呈现此 Android 设置不适用。',
-    anchors: [
-      { file: 'src-tauri/gen/android/app/src/main/java/com/polaris2/app/MainActivity.kt', mustContain: 'Intent(Settings.ACTION_VPN_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)' },
-      { file: 'ui/src/mobile/settings/GeneralPage.tsx', mustContain: '{!isIOS && canJump ? (' },
-      { file: 'ui/src/mobile/settings/GeneralPage.tsx', mustContain: '{!isIOS && <SettingsNote id="boot-auto-connect-path">' },
-    ],
-    reviewed: '2026-11-02',
-  },
-  {
     id: 'control:mobile/forms/RuleFormPanel.tsx:const-true-disabled:4a3a57b1#1',
     face: 'control',
     kind: 'platform-absent',

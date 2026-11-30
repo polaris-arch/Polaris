@@ -3089,7 +3089,6 @@
       "bootConnectOpenFailed": "The system settings page could not be opened — follow the path above.",
       "privacyLockFailed": "The idle lock did not engage; the screen is still unlocked.",
       "autoStartUnsupported": "iOS does not support connecting automatically after boot.",
-      "bootConnectUnsupported": "iOS does not provide Android’s Always-on VPN setting.",
       "privacyPasswordUnknown": "The lock password status has not been read yet.",
       "privacyPasswordReadFailed": "Could not read the lock password status. Please retry."
     },
