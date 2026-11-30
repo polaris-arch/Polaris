@@ -1694,13 +1694,13 @@ impl ProxyRuntime {
     }
 
     /// A cold host has no running configuration to adopt. Preserve the NE session
-    /// and expose its state while keeping the host runtime's configuration unclaimed.
+    /// and report whether it permits the delayed automatic Start.
     #[cfg(target_os = "ios")]
-    pub(crate) async fn reconcile_ios_session_on_startup(&self) {
+    pub(crate) async fn reconcile_ios_session_on_startup(&self) -> bool {
         let generation = self.gate.generation();
         let observed = tauri_plugin_polaris_ios::status().await;
         if generation != self.gate.generation() {
-            return; // a user start/stop superseded this cold-host observation
+            return false; // a user start/stop superseded this cold-host observation
         }
         match observed {
             Ok(session) => {
@@ -1717,25 +1717,30 @@ impl ProxyRuntime {
                         "系统仍有 Polaris iOS VPN 会话；请先在系统设置中停止现有 VPN，再返回连接。",
                         super::code::IOS_SESSION_ACTIVE,
                     );
+                    return false;
                 } else if session.permits_start_after_provider_exit() {
                     if let Err(error) = self.require_ios_successor_custody() {
                         self.set_nonfatal_error(
                             &error.message,
                             error.code.unwrap_or(code::STARTUP_FAILED),
                         );
+                        return false;
                     }
                 } else if let Err(error) = session.require_idle() {
                     self.set_nonfatal_error(
                         &error,
                         super::code::IOS_PREVIOUS_OPERATION_UNCONFIRMED,
                     );
+                    return false;
                 }
+                true
             }
             Err(error) => {
                 self.set_nonfatal_error(
                     &format!("无法读取 iOS 系统 VPN 状态：{error}。请检查系统设置后再连接。"),
                     super::code::STARTUP_FAILED,
                 );
+                false
             }
         }
     }

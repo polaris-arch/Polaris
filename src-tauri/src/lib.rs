@@ -827,13 +827,6 @@ pub fn run() {
             // 装配 18 crate 运行时（注入 tokio / std::fs / 真 socket / 真 HTTP client）。
             // 传输层 client 建不起来 = 网络栈残缺 → 报错退出（? 冒泡给 setup），不带病硬跑。
             let app_runtime = AppRuntime::new(config_dir)?;
-            #[cfg(target_os = "ios")]
-            {
-                let proxy = Arc::clone(&app_runtime.proxy);
-                tauri::async_runtime::spawn(async move {
-                    proxy.reconcile_ios_session_on_startup().await;
-                });
-            }
 
             // 把现役内核路径注入 UpdaterRuntime（版本读取的探测目标）。Android / iOS 的内核不是
             // 独立可执行文件，没有可探测的对象。这里只取路径，整文件哈希留给首次起核。

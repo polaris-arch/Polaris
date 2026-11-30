@@ -107,41 +107,52 @@ fn spawn_exit_ip_probe(app: AppHandle) {
 /// 绕过它就得在这里重造两份逻辑且必然漂移。
 fn spawn_auto_connect(app: AppHandle) {
     // Capture before the delay so a newer explicit Start or Stop supersedes this request.
-    let admission = match app.state::<AppRuntime>().proxy().startup_admission() {
-        Ok(admission) => admission,
-        Err(error) => {
-            log::warn!("启动时自动连接准入拒绝: {error}");
-            return;
-        }
-    };
+    let admission = app
+        .state::<AppRuntime>()
+        .proxy()
+        .startup_admission()
+        .inspect_err(|error| log::warn!("启动时自动连接准入拒绝: {error}"))
+        .ok();
     tauri::async_runtime::spawn(async move {
-        tokio::time::sleep(Duration::from_millis(AUTO_CONNECT_DELAY_MS)).await;
+        let delay = tokio::time::sleep(Duration::from_millis(AUTO_CONNECT_DELAY_MS));
+        let state = app.state::<AppRuntime>();
+        #[cfg(target_os = "ios")]
+        {
+            // Always reconcile the cold host, even if automatic Start is disabled.
+            let (can_start, ()) =
+                tokio::join!(state.proxy().reconcile_ios_session_on_startup(), delay);
+            if !can_start {
+                return;
+            }
+        }
+        #[cfg(not(target_os = "ios"))]
+        delay.await;
+        let Some(admission) = admission else {
+            return;
+        };
         #[cfg(not(target_os = "android"))]
-        if let Err(error) = app.state::<AppRuntime>().config().admit_legacy_start() {
+        if let Err(error) = state.config().admit_legacy_start() {
             log::warn!("启动时自动连接准入拒绝: {error}");
             return;
         }
         let Some(config) = load_config(&app, "启动时自动连接") else {
             return;
         };
-        // 非 Android 恒 false（桥那一侧的非 Android 腿），不必在这里再分平台。
-        let system_vpn_active = crate::runtime::proxy::android_bridge::system_start_phase()
+        let android_system_started = crate::runtime::proxy::android_bridge::system_start_phase()
             .await
             .is_some();
-        match decide_auto_connect(&config, system_vpn_active) {
+        match decide_auto_connect(&config, android_system_started) {
             AutoConnectDecision::Disabled => {}
             AutoConnectDecision::NoServerSelected => {
                 log::warn!("启动时自动连接已启用，但未选择服务器");
             }
             AutoConnectDecision::Connect { server_id } => {
                 #[cfg(not(target_os = "android"))]
-                if let Err(error) = app.state::<AppRuntime>().config().admit_legacy_start() {
+                if let Err(error) = state.config().admit_legacy_start() {
                     log::warn!("启动时自动连接准入拒绝: {error}");
                     return;
                 }
                 log::info!("启动时自动连接（节点 {server_id}）");
-                // State 借的是本 async block 里 owned 的 `app`，不跨 spawn 边界外泄。
-                let state = app.state::<AppRuntime>();
                 // 不再把 `config` 传进去：命令层自己读盘（见 `proxy_start` 头注）。上面那份
                 // 只用于 `decide_auto_connect` 的判定，与起核用哪份配置无关。
                 match crate::commands::proxy::proxy_start_automatic(app.clone(), state, admission)

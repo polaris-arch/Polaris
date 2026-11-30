@@ -3714,7 +3714,7 @@ fn ios_cold_and_pre_ready_consumers_keep_original_custody_and_strict_stop() {
     );
     let observed = method_body(
         &proxy,
-        "    pub(crate) async fn reconcile_ios_session_on_startup(&self) {",
+        "    pub(crate) async fn reconcile_ios_session_on_startup(&self) -> bool {",
     );
     let start = method_body(
         &proxy,
