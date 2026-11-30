@@ -8,7 +8,7 @@ fn argv(rest: &[&str]) -> Vec<String> {
         .collect()
 }
 
-#[cfg(not(target_os = "macos"))]
+#[cfg(all(desktop, not(target_os = "macos")))]
 #[test]
 fn maximize_observation_only_commits_real_transitions() {
     let state = AtomicBool::new(false);

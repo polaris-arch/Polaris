@@ -1,7 +1,7 @@
 //! Application bootstrap state and pure startup/window policy helpers.
 
 use std::sync::atomic::AtomicBool;
-#[cfg(not(target_os = "macos"))]
+#[cfg(all(desktop, not(target_os = "macos")))]
 use std::sync::atomic::Ordering;
 
 use tauri::Manager;
@@ -66,7 +66,7 @@ pub(crate) fn config_remember_window_size(raw: Option<&str>) -> bool {
         .unwrap_or(true)
 }
 
-#[cfg(not(target_os = "macos"))]
+#[cfg(all(desktop, not(target_os = "macos")))]
 pub(crate) fn commit_maximized_observation(state: &AtomicBool, current: bool) -> bool {
     state.swap(current, Ordering::SeqCst) != current
 }

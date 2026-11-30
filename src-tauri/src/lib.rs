@@ -55,7 +55,7 @@ mod windows_session_end;
 mod windows_single_instance;
 
 use std::sync::atomic::{AtomicBool, Ordering};
-#[cfg(not(target_os = "macos"))]
+#[cfg(mobile)]
 use std::sync::Arc;
 
 use polaris_helper_proto::Platform;
@@ -66,7 +66,7 @@ use tauri_plugin_autostart::MacosLauncher;
 use crate::app_tray::*;
 use crate::commands::*;
 use crate::runtime::AppRuntime;
-#[cfg(not(target_os = "macos"))]
+#[cfg(all(desktop, not(target_os = "macos")))]
 use crate::startup::commit_maximized_observation;
 pub(crate) use crate::startup::{
     cli_help_text, config_minimize_to_tray, config_remember_window_size, config_silent_start,
@@ -464,9 +464,9 @@ fn create_main_window(
     // 窗口可见性 → stats relay 门控（stats-worker 据此降流）+ 关窗语义（放行退出 / 收托盘 / 真退出）。
     // Win/Linux 另桥接原生 maximize 变化：双击拖动带 / 系统菜单 / 拖顶不会经过自绘按钮 command，
     // 只能从 WindowEvent::Resized 回读真值；AtomicBool 只在值变化时发事件，普通 resize 零噪音。
-    #[cfg(not(target_os = "macos"))]
-    let maximized_state = Arc::new(AtomicBool::new(window.is_maximized().unwrap_or(false)));
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(all(desktop, not(target_os = "macos")))]
+    let maximized_state = AtomicBool::new(window.is_maximized().unwrap_or(false));
+    #[cfg(all(desktop, not(target_os = "macos")))]
     let event_window = window.clone();
     let app_handle = app.clone();
     window.on_window_event(move |event| match event {
@@ -487,7 +487,7 @@ fn create_main_window(
             // 不发 Focused 的显隐（如托盘在窗口本就失焦时隐藏它）由 poller 每拍的实况回读兜底。
             refresh_stats_visibility(&app_handle);
         }
-        #[cfg(not(target_os = "macos"))]
+        #[cfg(all(desktop, not(target_os = "macos")))]
         tauri::WindowEvent::Resized(_) => match event_window.is_maximized() {
             Ok(maximized) => {
                 if commit_maximized_observation(&maximized_state, maximized) {

@@ -227,6 +227,7 @@ pub mod channel {
     pub const EVENT_SYSTEM_PROXY_RESIDUAL: &str = "event:systemProxyResidual";
 
     // 窗口最大化态变更（标题栏跟随）
+    #[cfg(desktop)]
     pub const EVENT_WINDOW_MAXIMIZE_CHANGED: &str = "event:windowMaximizeChanged";
 
     // App 更新进度

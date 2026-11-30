@@ -20,15 +20,15 @@ use std::sync::atomic::Ordering;
 use serde_json::json;
 use tauri::{AppHandle, Manager, WebviewWindow};
 
-use crate::events::channel::EVENT_WINDOW_MAXIMIZE_CHANGED;
 use crate::response::{ok_void, ApiResponse};
 use crate::window_health::MountGateEvent;
 
 /// 广播主窗最大化真值。按钮命令与原生窗口事件桥共用这一处，避免 payload/channel 漂移。
+#[cfg(desktop)]
 pub(crate) fn emit_window_maximize_changed(app: &AppHandle, maximized: bool) {
     crate::events::broadcast(
         app,
-        EVENT_WINDOW_MAXIMIZE_CHANGED,
+        crate::events::channel::EVENT_WINDOW_MAXIMIZE_CHANGED,
         json!({ "maximized": maximized }),
     );
 }
@@ -98,7 +98,15 @@ pub fn window_close(window: WebviewWindow) -> ApiResponse<()> {
 )]
 #[tauri::command]
 pub fn window_is_maximized(window: WebviewWindow) -> ApiResponse<bool> {
-    ApiResponse::ok(window.is_maximized().unwrap_or(false))
+    #[cfg(desktop)]
+    {
+        ApiResponse::ok(window.is_maximized().unwrap_or(false))
+    }
+    #[cfg(mobile)]
+    {
+        let _ = window;
+        ApiResponse::ok(false)
+    }
 }
 
 /// Reads or sets the device-local orientation preference for the mobile App window.
