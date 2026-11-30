@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync, spawn, spawnSync } from 'node:child_process';
-import { appendFileSync, chmodSync, closeSync, copyFileSync, existsSync, mkdtempSync, openSync, readFileSync, readdirSync, realpathSync, renameSync, statfsSync, writeFileSync, mkdirSync, rmSync, symlinkSync, unlinkSync } from 'node:fs';
+import { appendFileSync, chmodSync, closeSync, copyFileSync, existsSync, mkdtempSync, openSync, readFileSync, readdirSync, realpathSync, renameSync, statSync, statfsSync, writeFileSync, mkdirSync, rmSync, symlinkSync, unlinkSync } from 'node:fs';
 import { devNull, tmpdir } from 'node:os';
 import { delimiter, dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -111,6 +111,7 @@ test('mobile producer retains held reservation identity and projects pressured o
       `]);
       assert.equal(nested, 'nested\n');
       const paths = readdirSync(env.POLARIS_BUILD_BUDGET_ROOT).filter(path => path.endsWith('.reservation'));
+      assert.equal(paths.length, 1, 'space rejection leaves no new ledger slot');
       const row = paths.map(path => join(env.POLARIS_BUILD_BUDGET_ROOT, path))
         .find(path => readFileSync(path, 'utf8').includes(JSON.stringify(work)));
       chmodSync(row, 0o644);
@@ -187,7 +188,7 @@ test('mobile bounded collectors retain an exact capped prefix and wait for origi
       stdoutBytesObserved: 0, stderrBytesObserved: 0 });
   });
 
-test('mobile producer counts competing live slots against one actual filesystem peak',
+test('mobile producer enforces the filesystem peak and recovers a full reservation ledger',
   { skip: !unixNative }, async t => {
     const { folder, env } = nativeFixture(t);
     const { bavail, frsize } = statfsSync(folder, { bigint: true });
@@ -203,6 +204,74 @@ test('mobile producer counts competing live slots against one actual filesystem 
         /shared filesystem peak reservations exhaust free space/);
     }, peak);
     await second.withReservation(right, nativeContract, () => {}, peak);
+
+    const budget = env.POLARIS_BUILD_BUDGET_ROOT, filesystem = statSync(budget).dev;
+    const slotName = work => createHash('sha256').update(work).digest('hex') + '.reservation';
+    const slotPath = work => join(budget, slotName(work));
+    const slots = () => readdirSync(budget).filter(name => name.endsWith('.reservation'));
+    const rejected = join(folder, 'rejected-after-create');
+    mkdirSync(rejected, { mode: 0o700 });
+    const savedMask = process.umask(0o200);
+    try {
+      await assert.rejects(second.withReservation(rejected, nativeContract, () => assert.fail('invalid mode admitted')),
+        /budget lock identity differs/);
+      assert.equal(existsSync(slotPath(rejected)), false);
+    } finally {
+      process.umask(savedMask);
+    }
+    if (process.platform === 'linux') {
+      // Escape expansion exceeds the row bound before reaching Linux's path bound.
+      const longWork = join(folder, ...Array(7).fill(String.fromCharCode(1).repeat(200)));
+      await assert.rejects(second.withReservation(longWork, nativeContract, () => assert.fail('oversized row admitted')),
+        /reservation record bounds/);
+      assert.equal(existsSync(slotPath(longWork)), false);
+      writeFileSync(slotPath(longWork), '', { mode: 0o600 });
+      await assert.rejects(second.withReservation(longWork, nativeContract, () => assert.fail('oversized row admitted')),
+        /reservation record bounds/);
+      assert.equal(statSync(slotPath(longWork)).size, 0, 'error preserves an existing slot');
+      unlinkSync(slotPath(longWork));
+    }
+    const seed = (work, groups = []) => {
+      writeFileSync(slotPath(work), JSON.stringify({
+        schema: 'polaris-mobile-filesystem-reservation-v1', slot: slotName(work),
+        work, filesystem, groups, reserveBytes: 1024,
+      }), { mode: 0o600 });
+    };
+    const missing = [join(folder, 'retired-1'), join(folder, 'retired-2')];
+    const retained = join(folder, 'retained-group'), redirect = join(folder, 'redirect');
+    const ambiguous = join(redirect, 'missing'), legacy = join(folder, 'legacy-empty');
+    const excess = join(folder, 'excess-empty'), next = join(folder, 'next'), denied = join(folder, 'denied');
+    await first.withReservation(left, nativeContract, async () => {
+      // The held description is still authoritative after the work path disappears.
+      rmSync(left, { recursive: true });
+      symlinkSync(right, redirect, 'dir');
+      seed(ambiguous);
+      seed(retained, [2_147_483_647]);
+      for (const work of missing) seed(work);
+      for (let index = 0; index < 122; index++) {
+        const work = join(folder, 'present-' + index);
+        mkdirSync(work, { mode: 0o700 });
+        seed(work);
+      }
+      writeFileSync(slotPath(legacy), '', { mode: 0o600 });
+      assert.equal(slots().length, 129);
+      writeFileSync(slotPath(excess), '', { mode: 0o600 });
+      assert.equal(slots().length, 130);
+      await assert.rejects(second.withReservation(next, nativeContract, () => assert.fail('unbounded ledger accepted')),
+        /reservation ledger slot budget exceeded/);
+      assert.equal(slots().length, 130);
+      unlinkSync(slotPath(excess));
+      await assert.rejects(second.withReservation(next, nativeContract, () => assert.fail('peak oversold'),
+        { reserveBytes: Number.MAX_SAFE_INTEGER }), /shared filesystem peak reservations exhaust free space/);
+      for (const work of missing) assert.equal(existsSync(slotPath(work)), false);
+      for (const work of [left, retained, ambiguous, legacy]) assert.equal(existsSync(slotPath(work)), true);
+      assert.equal(existsSync(slotPath(next)), false);
+      await second.withReservation(next, nativeContract, () => assert.equal(slots().length, 128));
+      await assert.rejects(second.withReservation(denied, nativeContract, () => assert.fail('full ledger accepted')),
+        /reservation ledger slot budget exceeded/);
+      assert.equal(existsSync(slotPath(denied)), false);
+      assert.equal(slots().length, 128);
+    });
   });
 
 test('mobile producer SIGTERM waits for native child and descendants before clearing the journal',

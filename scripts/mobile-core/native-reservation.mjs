@@ -3,7 +3,7 @@ import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import {
   closeSync, constants, fsyncSync, fstatSync, ftruncateSync, lstatSync, mkdirSync, mkdtempSync, openSync,
-  readdirSync, readSync, realpathSync, renameSync, rmSync, statfsSync, writeFileSync, writeSync,
+  readdirSync, readSync, realpathSync, renameSync, rmSync, statfsSync, unlinkSync, writeFileSync, writeSync,
 } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { dirname, isAbsolute, join, resolve } from 'node:path';
@@ -15,8 +15,10 @@ import { decode, receiptPolicy } from './source-admission.mjs';
 export const RESERVATION_FD = 'POLARIS_BUILD_RESERVATION_FD';
 const SCHEMA = 'polaris-mobile-filesystem-reservation-v1';
 const BUDGET_MARGIN = 1024n ** 3n;
+const MAX_SLOTS = 128;
 const ROW_BYTES = 8192;
 const BIG = { bigint: true };
+const LOCK_FLAGS = constants.O_RDWR | constants.O_NOFOLLOW | constants.O_NONBLOCK;
 const source = fileURLToPath(new URL('./native-fd.rs', import.meta.url));
 const rootRepo = fileURLToPath(new URL('../../', import.meta.url));
 let nativeTool;
@@ -108,12 +110,16 @@ export function privateDir(input) {
   return privateDirectory(input, 'producer slot');
 }
 
-function openLock(path, budget) {
-  const fd = openSync(path, constants.O_RDWR | constants.O_CREAT | constants.O_NOFOLLOW | constants.O_NONBLOCK, 0o600);
+function checkLock(fd, budget) {
+  const info = fstatSync(fd);
+  requireNative(info.isFile() && info.uid === process.getuid() && info.nlink === 1 &&
+    (!budget || (info.mode & 0o7777) === 0o600), budget ? 'budget lock identity differs' : 'producer lock identity differs');
+}
+
+function openLock(path, budget, creation = constants.O_CREAT) {
+  const fd = openSync(path, LOCK_FLAGS | creation, 0o600);
   try {
-    const info = fstatSync(fd);
-    requireNative(info.isFile() && info.uid === process.getuid() && info.nlink === 1 &&
-      (!budget || (info.mode & 0o7777) === 0o600), budget ? 'budget lock identity differs' : 'producer lock identity differs');
+    checkLock(fd, budget);
     return fd;
   } catch (error) {
     closeSync(fd);
@@ -197,34 +203,86 @@ function checkInherited(root, work, reserveBytes, fd) {
   }
 }
 
-function acquire(root, work, reserveBytes) {
-  const slot = createHash('sha256').update(work).digest('hex') + '.reservation';
-  const fd = openLock(join(root, slot), true);
+function slotName(work) {
+  return createHash('sha256').update(work).digest('hex') + '.reservation';
+}
+
+function retiredWork(work, filesystem) {
+  if (resolve(work) !== work) return false;
   try {
-    requireNative(descriptorOperation(fd, 'exclusive'), 'same work slot already owns a native reservation');
-    if (fstatSync(fd).size) {
-      requireNative(!readRow(fd).groups.some(groupAlive), 'same work slot has a retained live/unknown native session');
+    for (let parent = work; ; parent = dirname(parent)) {
+      const info = lstatSync(parent, { ...BIG, throwIfNoEntry: false });
+      if (info) return parent !== work && info.isDirectory() && info.dev === filesystem && realpathSync(parent) === parent;
+      if (dirname(parent) === parent) return false;
+    }
+  } catch {
+    return false;
+  }
+}
+
+function visibleLock(path, held) {
+  const visible = lstatSync(path, { ...BIG, throwIfNoEntry: false });
+  return visible?.isFile() && visible.nlink === 1n && held.dev === visible.dev && held.ino === visible.ino;
+}
+
+function acquire(root, work, reserveBytes) {
+  const slot = slotName(work), path = join(root, slot);
+  const rows = readdirSync(root).filter(name => name.endsWith('.reservation'));
+  // Allow recovery from the old create-before-check path's extra slot.
+  requireNative(rows.length <= MAX_SLOTS + 1, 'reservation ledger slot budget exceeded');
+  const existing = rows.includes(slot);
+  let needed = Math.max(0, rows.length + Number(!existing) - MAX_SLOTS);
+  const filesystem = lstatSync(root, BIG).dev;
+  let fd;
+  try {
+    if (existing) {
+      fd = openLock(path, true, 0);
+      requireNative(descriptorOperation(fd, 'exclusive'), 'same work slot already owns a native reservation');
+      if (fstatSync(fd).size) {
+        requireNative(!readRow(fd).groups.some(groupAlive), 'same work slot has a retained live/unknown native session');
+      }
     }
     let outstanding = 0n;
-    const rows = readdirSync(root).filter(name => name.endsWith('.reservation'));
-    requireNative(rows.length <= 128, 'reservation ledger slot budget exceeded');
     for (const name of rows) {
       if (name === slot) continue;
-      const other = openLock(join(root, name), true);
+      const otherPath = join(root, name), other = openLock(otherPath, true, 0);
       try {
         const idle = descriptorOperation(other, 'exclusive');
         const row = !idle || fstatSync(other).size ? readRow(other) : null;
         if (row && (!idle || row.groups.some(groupAlive))) outstanding += BigInt(row.reserveBytes);
+        if (needed && idle && row && row.groups.length === 0 && row.slot === name &&
+            slotName(row.work) === name && BigInt(row.filesystem) === filesystem && retiredWork(row.work, filesystem)) {
+          const held = fstatSync(other, BIG);
+          if (held.dev === filesystem && visibleLock(otherPath, held)) {
+            unlinkSync(otherPath);
+            needed--;
+          }
+        }
       } finally {
         closeSync(other);
       }
     }
+    requireNative(needed === 0, 'reservation ledger slot budget exceeded');
     requireNative(freeBytes(work) >= outstanding + reserveBytes + BUDGET_MARGIN,
       'shared filesystem peak reservations exhaust free space');
-    writeRow(fd, { filesystem: lstatSync(work, BIG).dev, groups: [], reserveBytes, schema: SCHEMA, slot, work });
+    requireNative(lstatSync(work, BIG).dev === filesystem, 'budget and work must share a filesystem');
+    if (fd === undefined) {
+      fd = openSync(path, LOCK_FLAGS | constants.O_CREAT | constants.O_EXCL, 0o600);
+      checkLock(fd, true);
+      requireNative(descriptorOperation(fd, 'exclusive'), 'same work slot already owns a native reservation');
+    }
+    writeRow(fd, { filesystem, groups: [], reserveBytes, schema: SCHEMA, slot, work });
     return fd;
   } catch (error) {
-    closeSync(fd);
+    if (fd !== undefined) {
+      try {
+        if (!existing && visibleLock(path, fstatSync(fd, BIG))) unlinkSync(path);
+      } catch (cleanup) {
+        throw new AggregateError([error, cleanup], 'could not discard failed native reservation');
+      } finally {
+        closeSync(fd);
+      }
+    }
     throw error;
   }
 }
