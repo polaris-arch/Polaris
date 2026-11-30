@@ -581,11 +581,11 @@ fn temp_subscription_and_global_interface_edits_expire_results_without_changing_
     };
     use polaris_config_engine::user_config::UserConfig;
     let server: polaris_config_engine::user_config::server_config::ServerConfig = serde_json::from_value(json!({"id":"a","name":"A","protocol":"trojan", "address":"a.test","port":443,"password":"fixture","subscriptionId":"sub"})).unwrap();
-    for subscription_override in [true, false] {
+    for (subscription_override, direct_override) in [(true, false), (false, false), (false, true)] {
         let mut config = UserConfig {
             servers: vec![server.clone()],
             network_interfaces: Some(NetworkInterfaceDefaults {
-                direct: None,
+                direct: direct_override.then(|| "Direct-A".to_owned()),
                 proxy: Some("Global-A".to_owned()),
             }),
             subscriptions: vec![SubscriptionInterfacePolicy {
@@ -630,7 +630,14 @@ fn temp_subscription_and_global_interface_edits_expire_results_without_changing_
             ledger.display_rows(&read, None, &current)["a"]["candidate"]["state"],
             "success"
         );
-        if subscription_override {
+        if direct_override {
+            config.network_interfaces.as_mut().unwrap().direct = Some(" Direct-A ".to_owned());
+            let equivalent = node_fingerprints::measurement_connections_json(
+                &serde_json::to_value(&config).unwrap(),
+            );
+            assert_eq!(equivalent.temp, current.temp);
+            config.network_interfaces.as_mut().unwrap().direct = Some("Direct-B".to_owned());
+        } else if subscription_override {
             config.subscriptions[0].proxy_bind_interface = Some("Sub-B".to_owned());
         } else {
             config.network_interfaces.as_mut().unwrap().proxy = Some("Global-B".to_owned());
@@ -643,6 +650,9 @@ fn temp_subscription_and_global_interface_edits_expire_results_without_changing_
         let changed = node_fingerprints::measurement_connections_json(
             &serde_json::to_value(&config).unwrap(),
         );
+        if direct_override {
+            assert_eq!(changed.main, current.main);
+        }
         let rows = ledger.display_rows(&read, None, &changed);
         assert_eq!(rows["a"]["candidate"]["state"], "expired");
         assert_eq!(rows["a"]["candidate"]["reason"], "connectionChanged");

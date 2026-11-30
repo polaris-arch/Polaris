@@ -73,6 +73,7 @@ use polaris_config_engine::builder::system_interfaces::{
 #[cfg(any(target_os = "android", test))]
 use polaris_config_engine::singbox::inbound::InboundUser;
 use polaris_config_engine::singbox::DomainResolver;
+use polaris_config_engine::user_config::dns_constants::DIRECT_TAG;
 use polaris_config_engine::user_config::protocol_settings::tailcat_emit_check;
 use polaris_config_engine::user_config::server_config::{Protocol, ServerConfig};
 use polaris_core_supervisor::port_bookkeeping::TokioPortProvider;
@@ -1611,16 +1612,30 @@ const DIRECT_DNS_TAG: &str = "dns-direct";
 /// `ports[i]` 与 `nodes[i]` **逐位 1:1**（调用方保证等长；短了则多出的节点不生成入站 —— 由
 /// [`TempCoreSession::run`] 的等长断言挡在生成之前）。
 #[must_use]
-pub fn build_temp_core_config(nodes: &[TempNode], ports: &[u16], log_level: &str) -> Value {
+pub fn build_temp_core_config(
+    nodes: &[TempNode],
+    ports: &[u16],
+    log_level: &str,
+    direct_bind_interface: Option<&str>,
+) -> Value {
     let mut inbounds = Vec::new();
     let mut outbounds = Vec::new();
     let mut endpoints = Vec::new();
     let mut route_rules = Vec::new();
     let mut endpoint_route_rejects = Vec::new();
     let mut endpoint_dns_rejects = Vec::new();
-    let mut dns_servers = vec![json!({
+    let mut direct_dns = json!({
         "tag": DIRECT_DNS_TAG, "type": "udp", "server": "223.5.5.5", "server_port": 53,
-    })];
+    });
+    // Realm 等引导请求显式 detour 到直连，使用临时核已有的解析器。
+    let mut direct_outbound = json!({
+        "type": "direct", "tag": DIRECT_TAG, "domain_resolver": DIRECT_DNS_TAG,
+    });
+    if let Some(interface) = direct_bind_interface {
+        direct_dns["bind_interface"] = Value::from(interface);
+        direct_outbound["bind_interface"] = Value::from(interface);
+    }
+    let mut dns_servers = vec![direct_dns];
     let mut dns_rules: Vec<Value> = Vec::new();
 
     for (index, (node, port)) in nodes.iter().zip(ports.iter()).enumerate() {
@@ -1688,8 +1703,7 @@ pub fn build_temp_core_config(nodes: &[TempNode], ports: &[u16], log_level: &str
     endpoint_dns_rejects.extend(dns_rules);
     let dns_rules = endpoint_dns_rejects;
 
-    // sing-box 启动要求至少一个 direct 出站（也是 DNS 直发腿的落点）。
-    outbounds.push(json!({ "type": "direct", "tag": "direct" }));
+    outbounds.push(direct_outbound);
 
     // ⚠️ **恒不下发顶层 `dns.strategy`**：端点族别偏好靠上面的 `query_type` 规则项表达，而「无顶层
     // strategy」正是「省略 == 旧 prefer_ipv4」这条等价性的前提（顶层若为 prefer_ipv6，端点解析会翻成
@@ -2414,6 +2428,7 @@ pub struct TempCoreDeps {
     pub probe_port: Arc<dyn Fn(u16) -> bool + Send + Sync>,
     /// 核日志级别（跟随用户配置；诊断态调高时临时核一并抬级，便于复现）。
     pub log_level: String,
+    direct_bind_interface: Option<String>,
     /// Simultaneous measurements; smaller saved limits never raise the safety ceiling.
     measurement_concurrency: usize,
     /// 就绪等待上限的**覆写**：`None` = 生产口径，按本批规模现算
@@ -2452,6 +2467,7 @@ impl TempCoreDeps {
                 .is_ok()
             }),
             log_level,
+            direct_bind_interface: None,
             measurement_concurrency: TEMP_CORE_CONCURRENCY,
             ready_timeout_override_ms: None,
             cancel: SpeedTestCancel::default(),
@@ -2474,6 +2490,12 @@ impl TempCoreDeps {
 
     pub fn with_cancel(mut self, cancel: SpeedTestCancel) -> Self {
         self.cancel = cancel;
+        self
+    }
+
+    #[must_use]
+    pub fn with_direct_bind_interface(mut self, interface: Option<String>) -> Self {
+        self.direct_bind_interface = interface;
         self
     }
 }
@@ -2901,7 +2923,12 @@ impl TempCoreSession {
         // 诊断档留档判据：用户把日志级别拨到 `debug`/`trace` 就是在说「这次我要证据」。取 `deps.log_level`
         // 而不是另读一次配置 —— 它就是本次真正下发给核的那一档（`temp_core_log_level` 的产出）。
         let keep_config = matches!(deps.log_level.as_str(), "debug" | "trace");
-        let cfg = build_temp_core_config(nodes, &ports, &deps.log_level);
+        let cfg = build_temp_core_config(
+            nodes,
+            &ports,
+            &deps.log_level,
+            deps.direct_bind_interface.as_deref(),
+        );
         #[cfg(not(any(target_os = "android", target_os = "ios")))]
         let tls_observation =
             crate::runtime::tls_fingerprints::probe_cli_observation(&binary).await;

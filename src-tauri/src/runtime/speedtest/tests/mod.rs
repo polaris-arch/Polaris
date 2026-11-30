@@ -333,11 +333,34 @@ fn plan_returns_tag_slot_when_build_failed() {
 fn plan_strips_detour_from_outbound() {
     let mut s = srv("d1111111", Protocol::Vless);
     s.detour = Some("some-other-node".to_string());
-    let plan = plan_temp_core(&[s], &env());
-    assert_eq!(plan.testable.len(), 1);
-    assert!(
-        plan.testable[0].node.get("detour").is_none(),
-        "detour 指向临时核里不存在的 tag ⇒ 核启动 FATAL ⇒ 整批测不成"
+    let custom = serde_json::from_value(json!({
+        "id": "realm-custom", "name": "Realm", "protocol": "custom",
+        "customSettings": { "outbound": {
+            "type": "hysteria2",
+            "detour": "some-other-node",
+            "password": "fixture-password",
+            "tls": { "enabled": true },
+            "realm": {
+                "server_url": "https://realm.example.test",
+                "realm_id": "fixture",
+                "stun_servers": ["192.0.2.1:3478"],
+                "http_client": { "detour": "direct" },
+            },
+        }},
+    }))
+    .unwrap();
+    let plan = plan_temp_core(&[s, custom], &env());
+    assert_eq!(plan.testable.len(), 2);
+    for node in &plan.testable {
+        assert!(
+            node.node.get("detour").is_none(),
+            "临时核没有原来的前置节点"
+        );
+    }
+    assert_eq!(
+        plan.testable[1].node["realm"]["http_client"]["detour"],
+        json!("direct"),
+        "Realm 的 HTTP 引导仍使用临时核自己的直连出站"
     );
 }
 
@@ -395,7 +418,7 @@ fn plan_applies_explicit_bindings_to_the_physical_dialer() {
     assert_eq!(outer["tls"]["utls"]["fingerprint"], json!("chrome"));
     assert_eq!(outer["bind_interface"], json!("eth-shadow"));
 
-    let config = build_temp_core_config(&plan.testable, &[20001, 20002, 20003], "warn");
+    let config = build_temp_core_config(&plan.testable, &[20001, 20002, 20003], "warn", None);
     assert!(config["outbounds"]
         .as_array()
         .is_some_and(|items| items.iter().any(|item| item["tag"] == outer["tag"])));
@@ -404,7 +427,7 @@ fn plan_applies_explicit_bindings_to_the_physical_dialer() {
 /// 真内核静态验收：ShadowTLS 复合出站 + 显式网卡必须被随包 sing-box 接受。
 ///
 /// 运行示例：
-/// `POLARIS_SINGBOX_PATH="$PWD/resources/linux/sing-box" POLARIS_TEST_INTERFACE=eno1 cargo test -p polaris --bin polaris real_core_accepts_bound_shadow_tls_temp_config -- --ignored --nocapture`
+/// `POLARIS_SINGBOX_PATH="$PWD/resources/linux/sing-box" POLARIS_TEST_INTERFACE=eno1 cargo test -p polaris --lib real_core_accepts_bound_shadow_tls_temp_config -- --ignored --nocapture`
 #[tokio::test]
 #[ignore = "真机验证：需 POLARIS_SINGBOX_PATH 与 POLARIS_TEST_INTERFACE；非 CI 门"]
 async fn real_core_accepts_bound_shadow_tls_temp_config() {
@@ -437,9 +460,9 @@ async fn real_core_accepts_bound_shadow_tls_temp_config() {
     let plan = plan_temp_core_with_bindings(
         &[server],
         &env(),
-        &BTreeMap::from([("shadow-real".into(), interface)]),
+        &BTreeMap::from([("shadow-real".into(), interface.clone())]),
     );
-    let config = build_temp_core_config(&plan.testable, &[39191], "warn");
+    let config = build_temp_core_config(&plan.testable, &[39191], "warn", Some(&interface));
     let nonce = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .expect("system clock before Unix epoch")
@@ -478,7 +501,7 @@ fn plain_nodes() -> Vec<TempNode> {
 #[test]
 fn config_binds_inbound_port_and_outbound_one_to_one() {
     let nodes = plain_nodes();
-    let cfg = build_temp_core_config(&nodes, &[20001, 20002], "warn");
+    let cfg = build_temp_core_config(&nodes, &[20001, 20002], "warn", None);
     let inbounds = cfg["inbounds"].as_array().unwrap();
     assert_eq!(inbounds.len(), 2);
     assert_eq!(inbounds[0]["listen_port"], json!(20001));
@@ -493,15 +516,26 @@ fn config_binds_inbound_port_and_outbound_one_to_one() {
     }
 }
 
-/// 必有 `direct` 出站（sing-box 启动要求）+ `default_domain_resolver` 指向 dns-direct。
-/// **变异锁**：删掉任一 → 核启动 FATAL / 节点域名解析不了 → 整批 -1。
+/// 临时核的命名直连出站也使用现有默认解析器，供 Realm 等 HTTP 引导显式 detour。
 #[test]
 fn config_has_direct_outbound_and_default_resolver() {
-    let cfg = build_temp_core_config(&plain_nodes(), &[20001, 20002], "warn");
-    let outbounds = cfg["outbounds"].as_array().unwrap();
-    assert!(outbounds.iter().any(|o| o["type"] == json!("direct")));
-    assert_eq!(cfg["route"]["default_domain_resolver"], json!("dns-direct"));
-    assert_eq!(cfg["dns"]["servers"][0]["tag"], json!("dns-direct"));
+    let nodes = plain_nodes();
+    for interface in [None, Some("eth-direct")] {
+        let cfg = build_temp_core_config(&nodes, &[20001, 20002], "warn", interface);
+        let outbounds = cfg["outbounds"].as_array().unwrap();
+        let mut direct =
+            json!({"type": "direct", "tag": "direct", "domain_resolver": "dns-direct"});
+        let mut dns =
+            json!({"type": "udp", "tag": "dns-direct", "server": "223.5.5.5", "server_port": 53});
+        if let Some(interface) = interface {
+            direct["bind_interface"] = json!(interface);
+            dns["bind_interface"] = json!(interface);
+        }
+        assert_eq!(outbounds.last(), Some(&direct));
+        assert_eq!(outbounds[0], nodes[0].node, "节点保留自己的拨号策略");
+        assert_eq!(cfg["route"]["default_domain_resolver"], json!("dns-direct"));
+        assert_eq!(cfg["dns"]["servers"][0], dns);
+    }
 }
 
 /// **endpoint 腿的 VPN 客户端必须进 `endpoints[]`** —— 塞进 `outbounds[]` 内核 decode 阶段判
@@ -550,7 +584,7 @@ fn endpoint_leg_vpn_clients_go_into_endpoints_not_outbounds() {
             n.tag
         );
     }
-    let cfg = build_temp_core_config(&plan.testable, &[20001, 20002], "warn");
+    let cfg = build_temp_core_config(&plan.testable, &[20001, 20002], "warn", None);
     assert_eq!(
         cfg["endpoints"].as_array().map(Vec::len),
         Some(2),
@@ -601,7 +635,7 @@ fn masque_client_goes_into_endpoints_without_detour() {
     let plan = plan_temp_core(std::slice::from_ref(&node), &env());
     assert_eq!(plan.testable.len(), 1, "MASQUE 节点应可测");
     assert!(plan.testable[0].is_endpoint, "MASQUE 没被判成 endpoint 腿");
-    let cfg = build_temp_core_config(&plan.testable, &[20001], "warn");
+    let cfg = build_temp_core_config(&plan.testable, &[20001], "warn", None);
     let endpoints = cfg["endpoints"].as_array().expect("应有 endpoints[]");
     assert_eq!(endpoints.len(), 1);
     assert_eq!(endpoints[0]["type"], json!("masque-client"));
@@ -703,7 +737,7 @@ fn tailcat_invalid_node_is_excluded_with_the_main_core_reason() {
     );
     assert_eq!(plan.testable.len(), 1, "合格节点不该被同批坏节点连累");
     assert_eq!(plan.testable[0].id, good.id);
-    let cfg = build_temp_core_config(&plan.testable, &[20001], "warn");
+    let cfg = build_temp_core_config(&plan.testable, &[20001], "warn", None);
     let obs = cfg["outbounds"].as_array().expect("应有 outbounds[]");
     let ob = obs
         .iter()
@@ -742,7 +776,7 @@ fn vpn_client_without_settings_is_excluded_before_temp_core_start() {
 /// **变异锁**：无条件写 `endpoints`/`dns.rules` → 转红。
 #[test]
 fn config_omits_endpoint_sections_for_plain_proxies() {
-    let cfg = build_temp_core_config(&plain_nodes(), &[20001, 20002], "warn");
+    let cfg = build_temp_core_config(&plain_nodes(), &[20001, 20002], "warn", None);
     assert!(cfg.get("endpoints").is_none());
     assert!(cfg["dns"].get("rules").is_none());
 }
@@ -753,7 +787,7 @@ fn config_omits_endpoint_sections_for_plain_proxies() {
 /// **变异锁**：加 `"sniff": true` 或给 route 规则加 `domain_strategy` → 转红。
 #[test]
 fn config_never_enables_sniff_or_local_target_resolution() {
-    let cfg = build_temp_core_config(&plain_nodes(), &[20001, 20002], "warn");
+    let cfg = build_temp_core_config(&plain_nodes(), &[20001, 20002], "warn", None);
     let raw = serde_json::to_string(&cfg).unwrap();
     assert!(
         !raw.contains("sniff"),
@@ -768,7 +802,7 @@ fn config_never_enables_sniff_or_local_target_resolution() {
 /// 日志级别透传（诊断态抬级用）。变异（硬编码 warn）→ 转红。
 #[test]
 fn config_passes_through_log_level() {
-    let cfg = build_temp_core_config(&plain_nodes(), &[1, 2], "debug");
+    let cfg = build_temp_core_config(&plain_nodes(), &[1, 2], "debug", None);
     assert_eq!(cfg["log"]["level"], json!("debug"));
 }
 
@@ -787,7 +821,7 @@ fn config_wires_endpoint_nodes_with_tunneled_dns() {
         is_endpoint: true,
         has_local_v6: false,
     };
-    let cfg = build_temp_core_config(&[node], &[20001], "warn");
+    let cfg = build_temp_core_config(&[node], &[20001], "warn", None);
     assert_eq!(cfg["endpoints"].as_array().unwrap().len(), 1);
     // endpoint 入站拒绝在最前，纯 v4 的 AAAA 抑制与 route 随后。
     let rule = &cfg["dns"]["rules"][2];
@@ -814,7 +848,7 @@ fn temporary_endpoint_refuses_unsolicited_ingress_but_keeps_outbound_test_path()
         is_endpoint: true,
         has_local_v6: false,
     };
-    let cfg = build_temp_core_config(&[node], &[20001], "warn");
+    let cfg = build_temp_core_config(&[node], &[20001], "warn", None);
     let reject = &cfg["route"]["rules"][0];
     assert_eq!(reject["inbound"], json!(["out-e1111111"]));
     assert_eq!(reject["action"], "reject");
@@ -851,7 +885,7 @@ fn config_suppresses_aaaa_before_routing_for_v4_only_endpoints() {
         is_endpoint: true,
         has_local_v6: false,
     };
-    let cfg = build_temp_core_config(&[node], &[20001], "warn");
+    let cfg = build_temp_core_config(&[node], &[20001], "warn", None);
     let rules = cfg["dns"]["rules"].as_array().unwrap();
     assert_eq!(rules.len(), 3, "endpoint 拒绝 + 抑制规则 + route 规则");
     assert_eq!(
@@ -886,7 +920,7 @@ fn config_emits_no_family_preference_for_dual_stack_endpoints() {
         is_endpoint: true,
         has_local_v6: true,
     };
-    let cfg = build_temp_core_config(&[node], &[20001], "warn");
+    let cfg = build_temp_core_config(&[node], &[20001], "warn", None);
     let rules = cfg["dns"]["rules"].as_array().unwrap();
     assert_eq!(
         rules.len(),
@@ -917,7 +951,7 @@ fn temp_core_dns_never_sets_a_legacy_or_top_level_strategy() {
         is_endpoint: true,
         has_local_v6: false,
     };
-    let cfg = build_temp_core_config(&[node], &[20001], "warn");
+    let cfg = build_temp_core_config(&[node], &[20001], "warn", None);
     let raw = serde_json::to_string(&cfg["dns"]).unwrap();
     assert!(
         raw.contains("query_type"),
@@ -1881,6 +1915,7 @@ fn harness_opts(ready: bool, spawn_fail: bool, ports: Vec<u16>, opts: HarnessOpt
                 Arc::new(move |_| ready && Some(spawns.load(Ordering::SeqCst)) != fail_at)
             },
             log_level: "warn".to_string(),
+            direct_bind_interface: None,
             measurement_concurrency: TEMP_CORE_CONCURRENCY,
             ready_timeout_override_ms: Some(400),
             cancel: SpeedTestCancel::default(),
@@ -4954,9 +4989,11 @@ async fn diagnostic_archive_scrubs_actual_planner_outputs() {
     assert!(plan.unusable.is_empty(), "{:?}", plan.unusable);
     assert_eq!(plan.testable.len(), 8);
     let ports = (20100..20108).collect::<Vec<u16>>();
-    assert!(build_temp_core_config(&plan.testable, &ports, "debug")
-        .to_string()
-        .contains(secret));
+    assert!(
+        build_temp_core_config(&plan.testable, &ports, "debug", None)
+            .to_string()
+            .contains(secret)
+    );
     let mut h = harness(true, false, ports);
     h.deps.log_level = "debug".into();
     let out = TempCoreSession::run(

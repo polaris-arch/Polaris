@@ -148,6 +148,14 @@ fn non_empty_interface(value: Option<&str>) -> Option<String> {
         .map(str::to_owned)
 }
 
+/// The selected interface for direct traffic and its resolver, if explicitly set.
+pub fn effective_direct_bind_interface(config: &UserConfig) -> Option<String> {
+    config
+        .network_interfaces
+        .as_ref()
+        .and_then(|policy| non_empty_interface(policy.direct.as_deref()))
+}
+
 /// 节点代理出口的本地策略：手动节点覆盖 → 订阅覆盖 → 全局代理默认。
 ///
 /// 订阅节点有意忽略节点对象里的 `bindInterface`：订阅刷新会整体替换节点，且供应方数据不应拥有
@@ -183,11 +191,7 @@ pub fn effective_proxy_bind_interface(
 #[must_use]
 pub fn required_bind_interfaces(config: &UserConfig) -> BTreeSet<String> {
     let mut required = BTreeSet::new();
-    if let Some(interface) = config
-        .network_interfaces
-        .as_ref()
-        .and_then(|defaults| non_empty_interface(defaults.direct.as_deref()))
-    {
+    if let Some(interface) = effective_direct_bind_interface(config) {
         required.insert(interface);
     }
     let by_id: BTreeMap<&str, &ServerConfig> = config
@@ -933,10 +937,7 @@ pub fn build_outbounds_with_runtime_bindings(
         interrupt_exist_connections: None,
         extra: serde_json::Map::new(),
     };
-    let direct_interface = config
-        .network_interfaces
-        .as_ref()
-        .and_then(|policy| non_empty_interface(policy.direct.as_deref()));
+    let direct_interface = effective_direct_bind_interface(config);
     apply_bind_interface(&mut direct_outbound.extra, direct_interface.as_deref());
     outbounds.push(direct_outbound);
     // 【已删除：legacy `{type:"block"}` 出站】（2026-08-13）

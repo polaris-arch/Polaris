@@ -75,7 +75,9 @@ use tokio::sync::Notify;
 
 use polaris_config_engine::builder::helpers::probe_pool_inbound_tag;
 use polaris_config_engine::builder::level_to_string;
-use polaris_config_engine::builder::outbounds::effective_proxy_bind_interface;
+use polaris_config_engine::builder::outbounds::{
+    effective_direct_bind_interface, effective_proxy_bind_interface,
+};
 use polaris_config_engine::singbox::InboundUser;
 use polaris_config_engine::user_config::app_config::UserConfig;
 use polaris_config_engine::user_config::dns_constants::DIRECT_TAG;
@@ -2445,6 +2447,7 @@ async fn run_temp_core_speed_test(
     let deps = bind_temp_core_concurrency(deps, config, Platform::current());
     let deps = deps
         .with_cancel(cancel.clone())
+        .with_direct_bind_interface(effective_direct_bind_interface(&user_config))
         .with_expected_core_sha256(temp_core_sha256.clone());
 
     // 临时核腿的每条结果都标「未连接测量」：实例只标种类、不带世代与配置摘要；节点指纹取当前配置

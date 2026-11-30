@@ -98,7 +98,7 @@ fn multi_protocol_credentials_and_free_text_never_reach_the_archive() {
     }
     // Use the actual speedtest builder, including endpoint DNS rules and tags.
     let ports: Vec<u16> = (20000..20000 + nodes.len() as u16).collect();
-    let cfg = build_temp_core_config(&nodes, &ports, "trace");
+    let cfg = build_temp_core_config(&nodes, &ports, "trace", None);
     assert!(cfg.to_string().contains(sentinel));
     f.put(&cfg);
     retire(&f.raw(), true).unwrap();

@@ -42,6 +42,7 @@
 
 use std::collections::BTreeMap;
 
+use polaris_config_engine::builder::outbounds::effective_direct_bind_interface;
 use polaris_config_engine::user_config::{server_config::ServerConfig, UserConfig};
 use serde_json::Value;
 
@@ -182,26 +183,33 @@ fn measurement_seed(
     ))
 }
 
-/// Uses exactly the same server + UserConfig policy and resolver as the actual
-/// temp plan's bind_interfaces map, including its partial-config fallback.
+/// Uses the same physical interface policies as the temporary core, including its
+/// direct resolver and the partial-config fallback.
 pub(crate) fn measurement_temp_table(
     servers: &[ServerConfig],
     config: &polaris_config_engine::user_config::UserConfig,
 ) -> BTreeMap<String, String> {
+    let direct_interface = effective_direct_bind_interface(config);
     servers
         .iter()
         .filter_map(|server| {
-            Some((
-                server.id.clone(),
-                measurement_seed(
-                    server,
-                    polaris_config_engine::builder::outbounds::effective_proxy_bind_interface(
-                        server, config,
-                    ),
-                    true,
-                    config.utls_policy.as_deref(),
-                )?,
-            ))
+            let mut digest = measurement_seed(
+                server,
+                polaris_config_engine::builder::outbounds::effective_proxy_bind_interface(
+                    server, config,
+                ),
+                true,
+                config.utls_policy.as_deref(),
+            )?;
+            if let Some(interface) = &direct_interface {
+                digest = polaris_updater::sha256_hex(
+                    polaris_config_engine::builder::orchestration::stable_stringify(
+                        &serde_json::json!([digest, {"directInterface": interface}]),
+                    )
+                    .as_bytes(),
+                );
+            }
+            Some((server.id.clone(), digest))
         })
         .collect()
 }
