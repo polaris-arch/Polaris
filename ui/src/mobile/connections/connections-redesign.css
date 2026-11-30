@@ -63,23 +63,22 @@
 }
 .mc .mc-search input { font-size: 1rem; }
 @media (orientation: landscape) {
-  .m-screen-viewport:has(.mc-body:is([data-segment='active'], [data-segment='closed'])) {
+  .m-screen-viewport:has(.mc-body:is([data-segment='active'], [data-segment='closed'])),
+  :root:not([data-fold-posture]) .m-screen-viewport:has(.mc-body[data-segment='logs']) {
     container-type: size;
   }
-  :root[data-mobile-os='ios'] .m-screen-viewport:has(.mc-body:is([data-segment='active'], [data-segment='closed'])) {
+  :root[data-mobile-os='ios'] .m-screen-viewport:has(.mc-body:is([data-segment='active'], [data-segment='closed'])),
+  :root[data-mobile-os='ios']:not([data-fold-posture]) .m-screen-viewport:has(.mc-body[data-segment='logs']) {
     max-height: calc(var(--ios-keyboard-visible-bottom) - var(--safe-t));
   }
-  /* A header taller than the usable pane would cover search results as they scroll past. */
-  @container mscreen (max-height: 10em) {
-    .mc > .mc-top { position: relative; }
-  }
   .mc .mc-top:has(.mc-search) {
+    --activity-search-width: var(--mobile-tap);
     display: grid;
-    grid-template-columns: minmax(0, 1fr) var(--mobile-tap);
+    grid-template-columns: minmax(0, 1fr) var(--activity-search-width);
     align-items: center;
   }
   .mc .mc-top:has(.mc-search:focus-within, .mc-search input:not(:placeholder-shown)) {
-    grid-template-columns: minmax(0, 1fr) min(55%, 18rem);
+    --activity-search-width: min(55%, 18rem);
   }
   .mc-top > * { grid-column: 1 / -1; }
   .mc .mc-seg { grid-area: 2 / 1; }
@@ -97,6 +96,17 @@
     opacity: 0;
   }
   .mc .mc-search:focus-within { outline: 2px solid hsl(var(--ring)); outline-offset: -2px; }
+  /* Leave room for results above the keyboard, and let the screen scroll past the controls. */
+  @container mscreen (max-height: 10em) {
+    .mc > .mc-top { position: relative; }
+    :root:not([data-fold-posture]) .mc .mc-top:has(.mc-search) {
+      grid-template-columns: max-content minmax(0, 1fr) min(var(--activity-search-width), 40%);
+      padding-block: var(--sp-1);
+    }
+    :root:not([data-fold-posture]) .mc .mc-head { grid-area: 1 / 1; }
+    :root:not([data-fold-posture]) .mc .mc-seg { grid-area: 1 / 2; }
+    :root:not([data-fold-posture]) .mc .mc-search { grid-area: 1 / 3; }
+  }
 }
 .mc .mc-body { gap: 10px; }
 .mc .mc-card {
