@@ -235,10 +235,6 @@
 .sankey .col-lbl{ font-size:11px; font-weight:600; fill:hsl(var(--fg-faint)); }
 .sankey .node rect{ rx:3; }
 .sankey .nlabel{ font-size:11.5px; fill:hsl(var(--fg)); font-weight:540; }
-.sankey .link{ fill:url(#linkGrad); opacity:.5; transition:opacity .16s; cursor:context-menu; }
-/* 高亮：hover 与检索共用同一淡出语义（焦点集外 → dim）。:has 分支保留原型的纯 CSS hover 兜底 */
-.sankey:has(.link:hover) .link, .sankey.dim .link{ opacity:.2; }
-.sankey .link:hover, .sankey .link.hl{ opacity:.92; }
 .sankey.dim .node{ opacity:.28; transition:opacity .16s; }
 .sankey .node.hl{ opacity:1; }
 .sankey .node.recent .recent-mark{ fill:hsl(var(--aurora)); stroke:hsl(var(--surface)); stroke-width:1; }

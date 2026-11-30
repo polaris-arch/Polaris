@@ -41,7 +41,7 @@
 #cur-addr{ color:hsl(var(--fg-dim)); }
 #connect-btn.on{ color:hsl(var(--surface)); }
 #topo-card .sankey .col-lbl{ fill:hsl(var(--fg-dim)); }
-#topo-card .sankey .link{ fill:hsl(var(--fg-faint)); opacity:1; }
+#topo-card .sankey .link{ fill:hsl(var(--fg-faint)); cursor:context-menu; }
 #topo-card .sankey .link:is(:hover,.hl){ fill:hsl(var(--flow-hi)); }
 
 /* Wrap visually without changing the command string used by the copy buttons. */

@@ -21,7 +21,6 @@
   --bg:220 40% 6%; --surface:219 32% 10.5%; --surface-2:218 26% 14%; --surface-3:217 22% 19.5%;
   --line:217 19% 23%; --hair:217 17% 28%;
   --fg:210 30% 95%; --fg-dim:214 16% 66%; --fg-faint:214 13% 48%;
-  --flow:195 90% 56%; --flow-hi:194 96% 68%; --flow-weak:200 60% 15%; --ring:195 90% 60%;
   --aurora:161 60% 45%; --aurora-hi:162 68% 55%; --aurora-weak:162 45% 13%;
   --ok:152 50% 46%; --ok-weak:154 40% 14%;
   --warn:36 88% 60%; --warn-weak:34 45% 14%;
@@ -35,7 +34,6 @@
   --bg:220 40% 6%; --surface:219 32% 10.5%; --surface-2:218 26% 14%; --surface-3:217 22% 19.5%;
   --line:217 19% 23%; --hair:217 17% 28%;
   --fg:210 30% 95%; --fg-dim:214 16% 66%; --fg-faint:214 13% 48%;
-  --flow:195 90% 56%; --flow-hi:194 96% 68%; --flow-weak:200 60% 15%; --ring:195 90% 60%;
   --aurora:161 60% 45%; --aurora-hi:162 68% 55%; --aurora-weak:162 45% 13%;
   --ok:152 50% 46%; --ok-weak:154 40% 14%;
   --warn:36 88% 60%; --warn-weak:34 45% 14%;
@@ -523,9 +521,6 @@ button{ font:inherit; cursor:pointer; color:inherit; border:0; background:none; 
 .sankey .col-lbl{ font-size:11px; font-weight:600; fill:hsl(var(--fg-faint)); }
 .sankey .node rect{ rx:3; }
 .sankey .nlabel{ font-size:11.5px; fill:hsl(var(--fg)); font-weight:540; }
-.sankey .link{ fill:url(#linkGrad); opacity:.5; transition:opacity .16s; cursor:context-menu; }
-.sankey:has(.link:hover) .link, .sankey.dim .link{ opacity:.2; }
-.sankey .link:hover, .sankey .link.hl{ opacity:.92; }
 .sankey .node.recent .recent-mark{ fill:hsl(var(--aurora)); stroke:hsl(var(--surface)); stroke-width:1; }
 .sankey .dnode{ cursor:pointer; outline:none; }
 .sankey .dnode:focus-visible rect:first-of-type{ stroke:hsl(var(--ring)); stroke-width:2; }
