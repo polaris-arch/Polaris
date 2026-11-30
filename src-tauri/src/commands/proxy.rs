@@ -340,6 +340,8 @@ pub async fn proxy_get_status(
 ) -> Result<ApiResponse<ProxyStatus>, ()> {
     Ok(async {
         state.proxy().refresh_native_auto_observation().await;
+        #[cfg(target_os = "ios")]
+        let ios_system_vpn = state.proxy().ios_system_vpn_phase().await;
         // Preserve lazy configuration loading before the saved-context read.
         let _ = state.config().with_current(|_| ());
         // The snapshot shares the config writer mutex with commit fences and other
@@ -361,6 +363,28 @@ pub async fn proxy_get_status(
             let phase = crate::runtime::proxy::android_bridge::system_start_phase().await;
             if state.proxy().core_generation() == status.main_generation {
                 status.android_system_vpn = phase;
+            }
+        }
+        #[cfg(target_os = "ios")]
+        if let Some(((_, phase), status)) =
+            ios_system_vpn
+                .zip(response.data.as_mut())
+                .filter(|((generation, _), status)| {
+                    !status.running
+                        && !status.starting
+                        && *generation == status.main_generation
+                        && *generation == state.proxy().core_generation()
+                })
+        {
+            use crate::runtime::proxy::IosSystemVpnPhase;
+
+            match phase {
+                Ok(phase) => status.ios_system_vpn = Some(phase),
+                Err(error) => {
+                    status.ios_system_vpn = Some(IosSystemVpnPhase::Unavailable);
+                    status.error = Some(error.message);
+                    status.error_code = error.code.map(str::to_owned);
+                }
             }
         }
         response

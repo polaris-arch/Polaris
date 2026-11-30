@@ -1894,7 +1894,7 @@
     "lanGatewayForwardingRequired": "Для нужного семейства адресов отключена переадресация шлюза LAN. Настройте шлюз вне Polaris или отключите маршрутизируемую фильтрацию MAC. Сетевые настройки хоста не изменялись.",
     "lanGatewayForwardingUnconfirmed": "Не удалось подтвердить переадресацию шлюза LAN. Запуск/применение отклонено; проверьте конфигурацию шлюза. Сетевые настройки хоста не изменялись.",
     "dnsDependencyInvalid": "Ссылки на DNS-сервер или группу недействительны либо ещё используются. Перед сохранением проверьте правила DNS, настройки по умолчанию и ссылки в группах.",
-    "iosSessionActive": "A Polaris VPN session is already active in the system. Stop that session in iOS Settings before connecting.",
+    "iosSessionActive": "В системе уже есть сеанс Polaris VPN, но его состояние пока не подтверждено. Повторите попытку чуть позже.",
     "iosRetirementUnknown": "The previous connection has not been confirmed as finished. Disconnect once, then connect again; if it still fails, fully close Polaris from the app switcher, reopen it, and connect.",
     "iosPreviousOperationUnconfirmed": "Не удалось подтвердить завершение предыдущей операции с VPN.",
     "iosLegacyRecoveryArmed": "Запись готова. Перезагрузите iPhone, откройте Polaris и нажмите «Вернуть VPN».",

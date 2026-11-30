@@ -314,6 +314,10 @@ pub struct ProxyStatus {
     #[cfg(target_os = "android")]
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub android_system_vpn: Option<AndroidSystemVpnPhase>,
+    /// iOS system session observation, with no host configuration or management readiness.
+    #[cfg(target_os = "ios")]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ios_system_vpn: Option<IosSystemVpnPhase>,
     /// sing-box 进程 pid（未运行=0）。
     #[serde(default, skip_serializing_if = "is_zero_u32")]
     pub pid: u32,
@@ -363,6 +367,16 @@ pub struct ProxyStatus {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum AndroidSystemVpnPhase {
+    Starting,
+    Ready,
+    Closing,
+    Unavailable,
+}
+
+#[cfg(target_os = "ios")]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum IosSystemVpnPhase {
     Starting,
     Ready,
     Closing,
@@ -1402,6 +1416,21 @@ struct IosMainCustody {
 
 #[cfg(target_os = "ios")]
 impl IosMainCustody {
+    fn observed(
+        generation: u64,
+        observed: tauri_plugin_polaris_ios::ObservedSessionReceipt,
+    ) -> Self {
+        Self {
+            generation,
+            config_digest: observed.config_digest().to_owned(),
+            origin: IosMainOrigin::Observed(observed),
+            main_token: None,
+            ready: None,
+            stop_target: None,
+            stopped: None,
+        }
+    }
+
     fn request_id(&self) -> &str {
         match &self.origin {
             IosMainOrigin::LocalStart(start) => start.request_id(),

@@ -1053,15 +1053,7 @@ impl ProxyRuntime {
                     if slot.is_some() {
                         return Err("nativeRetirementUnknown".to_owned());
                     }
-                    *slot = Some(super::IosMainCustody {
-                        generation,
-                        config_digest: observed.config_digest().to_owned(),
-                        origin: super::IosMainOrigin::Observed(observed),
-                        main_token: None,
-                        ready: None,
-                        stop_target: None,
-                        stopped: None,
-                    });
+                    *slot = Some(super::IosMainCustody::observed(generation, observed));
                     Ok(())
                 })
             })

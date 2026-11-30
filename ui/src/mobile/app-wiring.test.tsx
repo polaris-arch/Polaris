@@ -93,6 +93,7 @@ let vpnSnapshot: VpnStatusSnapshot = { connected: false, openConnect: [], openVp
 
 const getStatusMock = vi.fn(async () => proxyStatus);
 const registerAndroidStatusMock = vi.fn(async (listener: () => void) => channel<void>('androidStatusChanged')(listener));
+const registerIosStatusMock = vi.fn(async (listener: () => void) => channel<void>('iosVpnStatusChanged')(listener));
 const getPendingMock = vi.fn(async () => pendingRaw);
 const vpnGetStatusMock = vi.fn(async () => vpnSnapshot);
 const tailscaleStateExistsMock = vi.fn(async (_ids: string[]) => ({}) as Record<string, boolean>);
@@ -146,7 +147,7 @@ vi.mock('@/ipc', async () => ({
       onStopped: channel<void>('stopped'),
       onAndroidStatusChangedReady: (listener: () => void) => registerAndroidStatusMock(listener),
       onLifecycle: channel<{ phase: string }>('lifecycle'),
-      onIosVpnDisconnected: channel<void>('iosVpnDisconnected'),
+      onIosVpnStatusChangedReady: (listener: () => void) => registerIosStatusMock(listener),
       onLifecycleReady: async (fn: () => void) => channel('lifecycle')(fn),
       onStartedReady: async (fn: () => void) => channel('started')(fn),
       onStoppedReady: async (fn: () => void) => channel('stopped')(fn),
@@ -287,6 +288,7 @@ beforeEach(() => {
   offSpy.mockClear();
   getStatusMock.mockClear();
   registerAndroidStatusMock.mockClear();
+  registerIosStatusMock.mockClear();
   getPendingMock.mockClear();
   vpnGetStatusMock.mockClear();
   tailscaleStateExistsMock.mockClear();
@@ -337,22 +339,24 @@ describe('① 首帧水合：冷启动时核可能已经在跑，初值必须自
     off();
   });
 
-  it('Android 监听登记后读到起核中，晚到的关闭只更新连接态', async () => {
+  it.each(['android', 'ios'] as const)('%s 监听登记后补读已变化的系统 VPN，关停只更新连接态', async (mobileOs) => {
     vi.stubGlobal('document', {
-      documentElement: { dataset: { mobileOs: 'android' } },
+      documentElement: { dataset: { mobileOs } },
       addEventListener: vi.fn(),
       removeEventListener: vi.fn(),
     });
+    const event = mobileOs === 'ios' ? 'iosVpnStatusChanged' : 'androidStatusChanged';
+    const register = mobileOs === 'ios' ? registerIosStatusMock : registerAndroidStatusMock;
     let finishRegistration!: () => void;
-    registerAndroidStatusMock.mockImplementationOnce(async (listener) => {
+    register.mockImplementationOnce(async (listener) => {
       await new Promise<void>((resolve) => { finishRegistration = resolve; });
-      return channel<void>('androidStatusChanged')(listener);
+      return channel<void>(event)(listener);
     });
     const off = startMobileAppWiring(t);
     try {
       expect(getStatusMock).not.toHaveBeenCalled();
-      proxyStatus = { running: false, starting: true };
-      emit('androidStatusChanged', undefined);
+      proxyStatus = mobileOs === 'ios' ? { running: false, iosSystemVpn: 'ready' } : { running: false, starting: true };
+      emit(event, undefined);
       finishRegistration();
       await settle();
       expect(useAppStore.getState().proxyStatus).toEqual(proxyStatus);
@@ -365,7 +369,7 @@ describe('① 首帧水合：冷启动时核可能已经在跑，初值必须自
       const priorPendingReads = getPendingMock.mock.calls.length;
 
       proxyStatus = { running: false };
-      emit('androidStatusChanged', undefined);
+      emit(event, undefined);
       await settle();
       expect(useAppStore.getState().proxyStatus).toEqual(proxyStatus);
       expect(useAppStore.getState().unlock).toBe(priorUnlock);
@@ -374,7 +378,7 @@ describe('① 首帧水合：冷启动时核可能已经在跑，初值必须自
       off();
       vi.unstubAllGlobals();
     }
-    expect(bus.get('androidStatusChanged')?.size).toBe(0);
+    expect(bus.get(event)?.size).toBe(0);
   });
 
   it('回前台重拉连接态，通知权限关闭仍能看到原生重连原因', async () => {

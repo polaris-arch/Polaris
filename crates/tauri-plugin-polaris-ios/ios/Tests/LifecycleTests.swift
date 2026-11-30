@@ -1085,7 +1085,19 @@ struct LifecycleTests {
         assert(vpnRetirementEvidence(profileIdentity: changed, expectedIdentity: profile, observation: observation,
             nonce: "scope-nonce", stopRequestID: "scope-stop") == nil)
         let report = observation["report"] as! [String: Any]
-        assert(vpnSessionEvidence(profileIdentity: profile, report: report, stopRequestID: "scope-stop")["tailscaleStoreRetirement"] == nil)
+        let stopped = vpnSessionEvidence(profileIdentity: profile, report: report, stopRequestID: "scope-stop")
+        assert(stopped["tailscaleStoreRetirement"] == nil && stopped["tailscaleStoreScope"] == nil)
+        var emptyCensus = export; emptyCensus["instances"] = [second]
+        var emptyReport = report; emptyReport["tailscaleStoreScope"] = try raw(emptyCensus)
+        let observedStop = vpnSessionEvidence(profileIdentity: profile, report: emptyReport, stopRequestID: "scope-stop")
+        let ordinaryRuns = (observedStop["tailscaleStoreScope"] as? [String: Any])?["instances"] as? [[String: Any]]
+        assert(ordinaryRuns?.first?["runNonce"] as? String == second["runNonce"] as? String)
+        assert(observedStop["tailscaleStoreRetirement"] == nil && observedStop["cleanupEvidence"] as? String == "CleanupUnknown")
+        assert(vpnSessionEvidence(profileIdentity: profile, report: emptyReport, stopRequestID: "other-stop")["tailscaleStoreScope"] == nil)
+        emptyReport["stopSourceGeneration"] = nil
+        emptyReport["operationRequestID"] = "scope-start"
+        assert(vpnSessionEvidence(profileIdentity: profile, report: emptyReport)["tailscaleStoreScope"] != nil)
+        assert(vpnSessionEvidence(profileIdentity: profile, report: emptyReport, stopRequestID: "scope-start")["tailscaleStoreScope"] == nil)
         for (field, value) in [("cleanupError", "Close failed"), ("lastError", "timed out"), ("lifecycle", "uncertain")] {
             var failed = report; failed[field] = value
             assert(vpnRetirementEvidence(profileIdentity: profile, expectedIdentity: profile,
@@ -1242,6 +1254,14 @@ struct LifecycleTests {
         assert(fresh?["tailscaleStoreRetirement"] == nil)
         assert(vpnLiveEvidence(profileIdentity: profile, expectedIdentity: profile,
             observation: observation, nonce: "replayed") == nil)
+        assert(vpnLiveEvidence(profileIdentity: profile, expectedIdentity: profile,
+            observation: observation, nonce: "reload-nonce", forColdAdoption: true) != nil)
+        report["stopSourceGeneration"] = 2; observation["report"] = report
+        assert(vpnLiveEvidence(profileIdentity: profile, expectedIdentity: profile,
+            observation: observation, nonce: "reload-nonce", forColdAdoption: true) == nil)
+        assert(vpnLiveEvidence(profileIdentity: profile, expectedIdentity: profile,
+            observation: observation, nonce: "reload-nonce") != nil)
+        report.removeValue(forKey: "stopSourceGeneration")
         var wrong = profile; wrong["sessionID"] = "another-owner"
         report["identity"] = wrong; observation["report"] = report
         assert(vpnLiveEvidence(profileIdentity: profile, expectedIdentity: profile,

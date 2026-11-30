@@ -2682,6 +2682,8 @@ impl ProxyRuntime {
             tailnet_reconnect_required: false,
             #[cfg(target_os = "android")]
             android_system_vpn: None,
+            #[cfg(target_os = "ios")]
+            ios_system_vpn: None,
             pid,
             // 起核就绪时刻 = 运行时长的零点。**取就绪后而非 spawn 时**：就绪前核还没在服务，
             // 把 12s 就绪门算进「已运行」是虚报。与 running 同生共死（stop/set_error 经 Default 清回 None）。

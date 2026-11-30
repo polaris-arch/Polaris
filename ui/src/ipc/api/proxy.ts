@@ -195,8 +195,8 @@ export const proxyApi = {
     return listen(IPC_CHANNELS.EVENT_PROXY_LIFECYCLE, listener);
   },
 
-  onIosVpnDisconnected(listener: () => void): () => void {
-    return listen(IPC_CHANNELS.EVENT_IOS_VPN_DISCONNECTED, listener);
+  onIosVpnStatusChangedReady(listener: () => void): Promise<() => void> {
+    return listenReady(IPC_CHANNELS.EVENT_IOS_VPN_STATUS_CHANGED, listener);
   },
 
   onStartedReady(listener: () => void): Promise<() => void> {

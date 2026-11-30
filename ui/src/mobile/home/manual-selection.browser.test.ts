@@ -29,7 +29,8 @@ await i18nReady;
 i18n.addResourceBundle('zh-CN','translation',zhCN,true,true); await i18n.changeLanguage('zh-CN');
 const params=new URLSearchParams(location.search);
 const iosRecovery=params.has('iosRecovery');
-if(iosRecovery) document.documentElement.dataset.mobileOs='ios';
+const iosObservation=params.has('iosObservation');
+if(iosRecovery||iosObservation) document.documentElement.dataset.mobileOs='ios';
 const selected=params.get('selected')||'node-a';
 const intent=params.get('intent')||'auto';
 const servers=['a','b'].map(id=>({id:'node-'+id,name:'Fixture '+id,protocol:'socks',address:'fixture.invalid',port:1}));
@@ -38,6 +39,7 @@ if(intent!=='manual') disk.selectionIntent=intent==='null'?null:intent==='false'
 let commandGate,readGate,proxyActionGate;
 let proxyRunning=false;
 let errorCode=iosRecovery?'IOS_PREVIOUS_OPERATION_UNCONFIRMED':undefined;
+let iosSystemVpn,nativeError;
 const fixture=window.__manual={trace:[],messages:[],proxyActions:[],armed:false,switchStatus:'notRunning',failCommand:false,failRead:false,holdCommand:false,holdRead:false,
  state:()=>({config:useAppStore.getState().config,selected:useAppStore.getState().selectedServerId}),
  effective:()=>getEffectiveConfig(),disk:()=>disk,releaseCommand:()=>commandGate?.(),releaseRead:()=>readGate?.(),
@@ -79,21 +81,24 @@ const runProxyAction=async(action)=>{
    fixture.pendingProxyAction=action;
   });
   proxyRunning=action==='start';
+  if(action==='stop') iosSystemVpn=undefined;
  } finally { fixture.pendingProxyAction=null; }
 };
 api.proxy.start=()=>runProxyAction('start');
 api.proxy.stop=()=>runProxyAction('stop');
 api.proxy.getStatus=async()=>{
  if(fixture.failStatus) throw Error('status refresh unavailable');
- return {running:proxyRunning,starting:false,errorCode};
+ return {running:proxyRunning,starting:false,errorCode,iosSystemVpn,error:nativeError};
 };
+fixture.setIosStatus=(phase,error)=>{iosSystemVpn=phase;nativeError=error;return useAppStore.getState().refreshProxyStatus();};
 if(iosRecovery){
  fixture.setError=code=>{errorCode=code;return useAppStore.getState().refreshProxyStatus();};
  api.proxy.removeIosVpnProfile=async()=>{await runProxyAction('remove');errorCode=undefined;};
 }
 setToastImpl({success:text=>fixture.messages.push(['success',text]),info:text=>fixture.messages.push(['info',text]),warning:text=>fixture.messages.push(['warning',text]),error:text=>fixture.messages.push(['error',text])});
 useStagedConfigStore.setState({enabled:false,hydrated:true,entries:[]});
-useAppStore.setState({config:structuredClone(disk),servers,selectedServerId:selected,proxyStatus:{running:false,errorCode},invalidNodes:[]});
+useAppStore.setState({config:structuredClone(disk),servers,selectedServerId:selected,proxyStatus:iosObservation?null:{running:false,errorCode},invalidNodes:[]});
+if(iosObservation) useAppStore.setState({privacyMode:false,ipInfo:{direct:{ip:'198.51.100.33',countryCode:'US'}}});
 const root=createRoot(document.getElementById('root'));
 fixture.showScreen=(screen)=>root.render(<main className="mobile-root">{screen==='nodes'?<MobileNodesScreen/>:<MobileHomeScreen/>}{iosRecovery&&<MobileFormHost/>}</main>);
 fixture.showScreen(params.get('screen'));
@@ -189,6 +194,38 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile explicit manua
       await remove.waitFor();
     } finally { await page.close(); }
   }, 10_000);
+
+  it('shows iOS observation progress, a failure reason, and the exact Stop action once ready', async () => {
+    const page = await browser.newPage();
+    try {
+      await page.goto(`${origin}/__manual?screen=home&intent=manual&iosObservation`);
+      const connect = page.locator('[data-write-control="connect"]');
+      await page.locator('.h-runchip.s-checking').waitFor();
+      expect(await connect.isDisabled()).toBe(true);
+
+      const nativeError = 'VPN profile observation timed out';
+      await page.evaluate(error => (window as any).__manual.setIosStatus('unavailable', error), nativeError);
+      await page.locator('[data-write-error="connect"]').filter({ hasText: nativeError }).waitFor();
+      expect(await connect.isDisabled()).toBe(true);
+
+      await page.evaluate(() => (window as any).__manual.setIosStatus('ready'));
+      await page.locator('.h-runchip.s-running').filter({ hasText: '系统 VPN 已连接' }).waitFor();
+      expect(await page.getByText('出口未确认', { exact: true }).count()).toBe(1);
+      const exit = page.locator('.h-exit-info');
+      expect(await exit.innerText()).not.toContain('198.51.100.33');
+      expect(await exit.locator('.h-exit-direct, .h-exit-flag').count()).toBe(0);
+      expect(await connect.textContent()).toBe('断开');
+      await connect.click();
+      await page.waitForFunction(() => (window as any).__manual.pendingProxyAction === 'stop');
+      expect(await connect.isDisabled()).toBe(true);
+      expect(await connect.textContent()).toBe('断开');
+      await page.evaluate(() => (window as any).__manual.releaseProxyAction());
+      await page.locator('.h-runchip.s-stopped').waitFor();
+      expect(await exit.innerText()).toContain('198.51.100.33');
+      expect(await exit.locator('.h-exit-direct').count()).toBe(1);
+      expect(await page.evaluate(() => (window as any).__manual.proxyActions)).toEqual(['stop']);
+    } finally { await page.close(); }
+  });
 
   it('keeps proxy actions busy across tabs while a start or stop awaits the bridge', async () => {
     const page = await browser.newPage({ viewport: { width: 390, height: 844 } });

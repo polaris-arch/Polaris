@@ -211,12 +211,16 @@ export function startMobileAppWiring(t: WiringT): () => void {
   const offs: Array<() => void> = [];
   let live = true;
 
-  // Android can start or close its tunnel before the WebView finishes registering.
-  if (typeof document !== 'undefined' && document.documentElement?.dataset.mobileOs === 'android') {
+  // The system tunnel can change before the WebView finishes registering.
+  const mobileOs = typeof document === 'undefined' ? undefined : document.documentElement?.dataset.mobileOs;
+  if (mobileOs === 'android' || mobileOs === 'ios') {
     const refreshStatus = () => {
       if (live) void store().refreshProxyStatus();
     };
-    void api.proxy.onAndroidStatusChangedReady(refreshStatus).then((off) => {
+    const registered = mobileOs === 'ios'
+      ? api.proxy.onIosVpnStatusChangedReady(refreshStatus)
+      : api.proxy.onAndroidStatusChangedReady(refreshStatus);
+    void registered.then((off) => {
       if (!live) {
         off();
         return;
@@ -284,7 +288,6 @@ export function startMobileAppWiring(t: WiringT): () => void {
      **不再 pull 差集**：后端在同一跃迁点已经 PUSH 过（`push_pending_changes` 与 `push_lifecycle`
      严格配对），再拉一次是纯重复往返。 */
   offs.push(api.proxy.onLifecycle(() => void store().refreshProxyStatus()));
-  offs.push(api.proxy.onIosVpnDisconnected(() => void store().refreshProxyStatus()));
 
   /* 待应用差集 PUSH：后端 `switch_mode` 末尾 emit，载荷与 pull 腿同构。 */
   offs.push(api.proxy.onPendingChanges((data) => store().setPendingChanges(normalizePendingChanges(data))));

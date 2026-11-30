@@ -3746,7 +3746,10 @@ fn ios_cold_and_pre_ready_consumers_keep_original_custody_and_strict_stop() {
     assert!(attach_compact.contains("attempt.while_active(||"));
     assert!(attach.contains("with_current_generation(generation"));
     assert!(attach_compact.contains("ifslot.is_some()"));
-    assert!(attach_compact.contains("main_token:None"));
+    assert!(attach_compact.contains("IosMainCustody::observed(generation,observed)"));
+    let observed_owner = method_body(&proxy, "    fn observed(");
+    assert!(observed_owner.contains("main_token: None"));
+    assert!(observed_owner.contains("ready: None"));
     assert!(!attach.contains("mint_tailscale_main_birth"));
     assert!(
         attach.find("drop(gate)").unwrap()

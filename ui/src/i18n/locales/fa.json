@@ -1894,7 +1894,7 @@
     "lanGatewayForwardingRequired": "ارسال دروازه LAN برای خانواده آدرس لازم غیرفعال است. دروازه را بیرون از Polaris تنظیم کنید یا فیلتر MAC مسیریابی‌شده را خاموش کنید. تنظیمات شبکه میزبان تغییر نکرد.",
     "lanGatewayForwardingUnconfirmed": "وضعیت ارسال دروازه LAN قابل تأیید نیست. شروع/اعمال رد شد؛ تنظیمات دروازه را بررسی کنید. تنظیمات شبکه میزبان تغییر نکرد.",
     "dnsDependencyInvalid": "ارجاع‌های این سرور یا گروه DNS نامعتبرند یا هنوز استفاده می‌شوند. پیش از ذخیره، قوانین DNS، پیش‌فرض‌ها و ارجاع‌های گروه‌ها را بررسی کنید.",
-    "iosSessionActive": "A Polaris VPN session is already active in the system. Stop that session in iOS Settings before connecting.",
+    "iosSessionActive": "یک نشست Polaris VPN در سیستم وجود دارد، اما وضعیت آن هنوز تأیید نشده است. کمی بعد دوباره تلاش کنید.",
     "iosRetirementUnknown": "The previous connection has not been confirmed as finished. Disconnect once, then connect again; if it still fails, fully close Polaris from the app switcher, reopen it, and connect.",
     "iosPreviousOperationUnconfirmed": "پایان عملیات قبلی وی‌پی‌ان تأیید نشد.",
     "iosLegacyRecoveryArmed": "بازیابی ثبت شد. آیفون را راه‌اندازی مجدد کنید، Polaris را باز کنید و روی «بازیابی وی‌پی‌ان» بزنید.",

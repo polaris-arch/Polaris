@@ -29,6 +29,12 @@ use crate::runtime::helper::{HelperStopOps, HelperStopTarget};
 
 use super::{code, ProxyRuntime, StartError};
 
+#[cfg(target_os = "ios")]
+enum IosStartupObservationError {
+    Unavailable,
+    StopUnconfirmed(&'static str),
+}
+
 /// A private comparison view. Only the native receipt adapter supplies it in
 /// production; a matching census never asserts global resource disposal.
 #[cfg(any(target_os = "ios", test))]
@@ -888,6 +894,11 @@ impl ProxyRuntime {
                     _ => return Err("nativeRetirementUnknown".into()),
                 },
             };
+            let ordinary_observed_stop = matches!(&owner.origin, super::IosMainOrigin::Observed(_))
+                && owner.stop_target.as_ref().is_some_and(|target| {
+                    stopped.retirement().is_none()
+                        && target.confirms_ordinary_stop(stopped.snapshot())
+                });
             // Ordinary Stop has been submitted, but uncertainty cannot release
             // the registry claim, store a positive stopped receipt, or advance
             // a deletion journal. Retain the target for a safe same-owner retry.
@@ -895,6 +906,7 @@ impl ProxyRuntime {
                 .stop_target
                 .as_ref()
                 .is_some_and(|target| !target.cleanup_proof_eligible())
+                && !ordinary_observed_stop
                 && !(owner.main_token.is_none()
                     && matches!(&owner.origin, super::IosMainOrigin::LocalStart(_))
                     && stopped.snapshot().has_confirmed_stop()
@@ -905,6 +917,7 @@ impl ProxyRuntime {
                 return Err("nativeRetirementUnknown".into());
             }
             match &owner.origin {
+                super::IosMainOrigin::Observed(_) if ordinary_observed_stop => {}
                 super::IosMainOrigin::Observed(_) => {
                     let observed = owner
                         .stop_target
@@ -1641,20 +1654,25 @@ impl ProxyRuntime {
         &self,
         session: &tauri_plugin_polaris_ios::TunnelStatus,
     ) -> Result<bool, String> {
-        if !session.provider_exited_without_stores {
-            return Ok(false);
-        }
         let mut slot = self
             .ios_ready_session
             .write()
             .map_err(|_| "nativeRetirementUnknown")?;
         let matches = slot.as_ref().is_some_and(|owner| {
-            owner.main_token.is_none()
-                && session.request_id.as_deref() == Some(owner.request_id())
-                && session.config_digest.as_deref() == Some(owner.config_digest.as_str())
+            if owner.main_token.is_some() {
+                return false;
+            }
+            if session.provider_exited_without_stores {
+                return session.request_id.as_deref() == Some(owner.request_id())
+                    && session.config_digest.as_deref() == Some(owner.config_digest.as_str());
+            }
+            matches!(&owner.origin, super::IosMainOrigin::Observed(observed)
+                if owner.stopped.is_none()
+                    && observed.confirms_ordinary_stop(session)
+                    && owner.stop_target.as_ref().is_none_or(|target| target.confirms_ordinary_stop(session)))
         });
         if matches {
-            // Process death cannot retire a scoped writer or authorize filesystem cleanup.
+            // This admits a successor without granting directory cleanup authority.
             *slot = None;
         }
         Ok(matches)
@@ -1693,12 +1711,204 @@ impl ProxyRuntime {
         Ok(())
     }
 
-    /// A cold host has no running configuration to adopt. Preserve the NE session
-    /// and report whether it permits the delayed automatic Start.
+    /// Project the actual iOS system tunnel separately from host Ready.
+    #[cfg(target_os = "ios")]
+    pub(crate) async fn ios_system_vpn_phase(
+        &self,
+    ) -> Option<(u64, Result<super::IosSystemVpnPhase, StartError>)> {
+        use super::IosSystemVpnPhase;
+
+        let generation = self.gate.generation();
+        if self.core_running() || self.core_lifecycle_busy() {
+            return None;
+        }
+        let phase = match tauri_plugin_polaris_ios::status().await {
+            Ok(session) if session.is_closing() => Some(Ok(IosSystemVpnPhase::Closing)),
+            Ok(session) if !session.active => None,
+            Ok(session) => Some(match session.status {
+                2 | 4 => Ok(IosSystemVpnPhase::Starting),
+                3 => self
+                    .confirm_observed_ios_session(generation, &session)
+                    .await
+                    .map(|()| IosSystemVpnPhase::Ready),
+                _ => Err(StartError::coded(
+                    "iOS reported an unknown phase for the active Polaris VPN session.",
+                    code::IOS_SESSION_ACTIVE,
+                )),
+            }),
+            Err(_) => Some(Err(StartError::coded(
+                "Unable to read the iOS VPN status. Reopen Polaris to check the connection.",
+                code::STARTUP_FAILED,
+            ))),
+        };
+        self.with_idle_core_generation(generation, || phase.map(|phase| (generation, phase)))
+            .flatten()
+    }
+
+    /// A nonce-bound live receipt grants an exact Stop target, with no local Start proof.
+    #[cfg(target_os = "ios")]
+    async fn confirm_observed_ios_session(
+        &self,
+        generation: u64,
+        session: &tauri_plugin_polaris_ios::TunnelStatus,
+    ) -> Result<(), StartError> {
+        let unknown = || {
+            StartError::coded(
+                "Unable to confirm the identity of the active Polaris VPN session.",
+                code::IOS_SESSION_ACTIVE,
+            )
+        };
+        session.require_ready().map_err(|_| unknown())?;
+        let matches_owner = |owner: &super::IosMainCustody| {
+            // A failed host Stop can advance the host epoch while the exact
+            // observed provider remains healthy and available for scoped retry.
+            owner.stopped.is_none()
+                && matches!(&owner.origin, super::IosMainOrigin::Observed(observed)
+                    if observed.matches_running_status(session))
+        };
+        if let Some(owner) = self
+            .ios_ready_session
+            .read()
+            .map_err(|_| unknown())?
+            .as_ref()
+        {
+            return if matches_owner(owner) {
+                Ok(())
+            } else {
+                Err(unknown())
+            };
+        }
+        let live_unavailable = || {
+            StartError::coded(
+                "The active Polaris VPN session did not confirm that it is ready.",
+                code::IOS_SESSION_ACTIVE,
+            )
+        };
+        let observed = tauri_plugin_polaris_ios::observe_current_session()
+            .await
+            .map_err(|_| live_unavailable())?;
+        if !observed.matches_running_status(session) {
+            return Err(unknown());
+        }
+        let ts_gate = self.mesh.tailscale_state_gate().await;
+        self.mesh
+            .assert_tailscale_main_claims_drained(&ts_gate)
+            .map_err(|_| unknown())?;
+        self.with_idle_core_generation(generation, || {
+            let mut slot = self.ios_ready_session.write().map_err(|_| unknown())?;
+            if let Some(owner) = slot.as_ref() {
+                return if matches_owner(owner) {
+                    Ok(())
+                } else {
+                    Err(unknown())
+                };
+            }
+            *slot = Some(super::IosMainCustody::observed(generation, observed));
+            self.clear_nonfatal_error_if(code::IOS_SESSION_ACTIVE);
+            Ok(())
+        })
+        .ok_or_else(unknown)?
+    }
+
+    #[cfg(target_os = "ios")]
+    async fn observe_ios_startup_stop(
+        &self,
+        generation: u64,
+    ) -> Result<tauri_plugin_polaris_ios::TunnelStatus, IosStartupObservationError> {
+        use tauri_plugin_polaris_ios::{status, TunnelStatus};
+        use tokio::time::{sleep, timeout_at, Instant};
+        use IosStartupObservationError::{StopUnconfirmed, Unavailable};
+
+        let initial = status().await.map_err(|_| Unavailable)?;
+        if !initial.is_closing() {
+            return Ok(initial);
+        }
+        // Observe an existing Stop for at most the provider's stopTunnel
+        // completion budget. The normal two-second startup delay runs separately.
+        let deadline = Instant::now() + Duration::from_secs(15);
+
+        // Native status selects the single Polaris profile and attests this
+        // run's tuple against the extension report. Stop advances that report
+        // generation once before publishing both "stopping" and "stopped".
+        let exact = |session: &TunnelStatus| {
+            session.profile_exists
+                && session.ownership == "ownedSessionReported"
+                && session
+                    .session_id
+                    .as_deref()
+                    .is_some_and(|id| !id.is_empty())
+                && session
+                    .request_id
+                    .as_deref()
+                    .is_some_and(|id| !id.is_empty())
+                && session
+                    .config_digest
+                    .as_deref()
+                    .is_some_and(|id| !id.is_empty())
+        };
+        let stop_report = |session: &TunnelStatus| match session.lifecycle.as_deref() {
+            Some("stopping" | "stopped") => Ok(true),
+            Some("starting" | "running" | "reloadAccepted") => Ok(false),
+            _ => Err(StopUnconfirmed("iOS VPN 扩展没有可确认的停止状态")),
+        };
+        let previous_generation = initial
+            .extension_generation
+            .filter(|value| *value > 0)
+            .filter(|_| exact(&initial))
+            .ok_or(StopUnconfirmed("无法确认正在停止的 iOS VPN 会话"))?;
+        let mut stop_report_seen = stop_report(&initial)?;
+        let stop_generation = if stop_report_seen {
+            previous_generation
+        } else {
+            previous_generation
+                .checked_add(1)
+                .ok_or(StopUnconfirmed("iOS VPN 扩展代次无效"))?
+        };
+
+        loop {
+            if self.gate.generation() != generation {
+                return Err(Unavailable);
+            }
+            let current = timeout_at(deadline, async {
+                sleep(Duration::from_millis(250)).await;
+                status().await
+            })
+            .await
+            .map_err(|_| StopUnconfirmed("等待 iOS VPN 停止超时，未确认清理完成"))?
+            .map_err(|_| StopUnconfirmed("无法再次读取正在停止的 iOS VPN 会话"))?;
+            let stopping_or_stopped = stop_report(&current)?;
+            if !exact(&current)
+                || current.session_id != initial.session_id
+                || current.request_id != initial.request_id
+                || current.config_digest != initial.config_digest
+                || current.extension_generation
+                    != Some(if stopping_or_stopped {
+                        stop_generation
+                    } else {
+                        previous_generation
+                    })
+                || (stop_report_seen && !stopping_or_stopped)
+            {
+                return Err(StopUnconfirmed(
+                    "iOS VPN 会话或扩展代次已改变，无法确认原停止已完成",
+                ));
+            }
+            stop_report_seen |= stopping_or_stopped;
+            if current.status == 1 && current.has_confirmed_stop() {
+                return Ok(current);
+            }
+            if !current.is_closing() {
+                return Err(StopUnconfirmed("iOS VPN 缺少同一会话完成清理的停止报告"));
+            }
+        }
+    }
+
+    /// A cold host preserves the live NE session and may acquire exact Stop custody.
+    /// Return whether the system state permits the delayed automatic Start.
     #[cfg(target_os = "ios")]
     pub(crate) async fn reconcile_ios_session_on_startup(&self) -> bool {
         let generation = self.gate.generation();
-        let observed = tauri_plugin_polaris_ios::status().await;
+        let observed = self.observe_ios_startup_stop(generation).await;
         if generation != self.gate.generation() {
             return false; // a user start/stop superseded this cold-host observation
         }
@@ -1706,17 +1916,25 @@ impl ProxyRuntime {
             Ok(session) => {
                 log::info!(
                     "iOS NE 对账：status={} active={} ownership={} runtimeStopped={:?} cleanupEvidence={}",
-                    session.status, session.active, session.ownership,
-                    session.runtime_stopped, session.cleanup_evidence
+                    session.status,
+                    session.active,
+                    session.ownership,
+                    session.runtime_stopped,
+                    session.cleanup_evidence
                 );
                 if let Some(reason) = &session.system_disconnect_error {
                     log::warn!("iOS 系统报告 VPN 断开原因：{reason}");
                 }
                 if session.active {
-                    self.set_nonfatal_error(
-                        "系统仍有 Polaris iOS VPN 会话；请先在系统设置中停止现有 VPN，再返回连接。",
-                        super::code::IOS_SESSION_ACTIVE,
-                    );
+                    if session.status == 3 {
+                        if let Err(error) = self
+                            .confirm_observed_ios_session(generation, &session)
+                            .await
+                        {
+                            log::warn!("iOS NE 对账：{error}");
+                        }
+                    }
+                    tauri_plugin_polaris_ios::notify_vpn_status_changed();
                     return false;
                 } else if session.permits_start_after_provider_exit() {
                     if let Err(error) = self.require_ios_successor_custody() {
@@ -1735,11 +1953,15 @@ impl ProxyRuntime {
                 }
                 true
             }
-            Err(error) => {
-                self.set_nonfatal_error(
-                    &format!("无法读取 iOS 系统 VPN 状态：{error}。请检查系统设置后再连接。"),
-                    super::code::STARTUP_FAILED,
-                );
+            Err(IosStartupObservationError::StopUnconfirmed(reason)) => {
+                log::warn!("iOS NE 对账：{reason}，跳过自动连接");
+                self.set_nonfatal_error(reason, super::code::IOS_PREVIOUS_OPERATION_UNCONFIRMED);
+                tauri_plugin_polaris_ios::notify_vpn_status_changed();
+                false
+            }
+            Err(IosStartupObservationError::Unavailable) => {
+                log::warn!("iOS NE 对账：无法读取系统 VPN 状态，跳过自动连接");
+                tauri_plugin_polaris_ios::notify_vpn_status_changed();
                 false
             }
         }

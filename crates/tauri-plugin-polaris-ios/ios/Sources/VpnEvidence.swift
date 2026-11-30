@@ -253,7 +253,7 @@ func vpnProfileWasNeverSubmitted(preference: [String: Any]?, identity: [String: 
 /// A live message is ordinary readiness only; cleanup evidence stays unknown.
 func vpnLiveEvidence(profileIdentity: [String: Any]?, expectedIdentity: [String: Any],
                      observation: [String: Any], nonce: String,
-                     expectedGeneration: UInt64? = nil) -> [String: Any]? {
+                     expectedGeneration: UInt64? = nil, forColdAdoption: Bool = false) -> [String: Any]? {
     guard !nonce.isEmpty, vpnIdentityMatches(expectedIdentity, profileIdentity),
           observation["observationNonce"] as? String == nonce,
           let report = observation["report"] as? [String: Any],
@@ -262,6 +262,7 @@ func vpnLiveEvidence(profileIdentity: [String: Any]?, expectedIdentity: [String:
           expectedGeneration == nil || expectedGeneration == generation.uint64Value,
           report["lifecycle"] as? String == "running",
           report["runtimeStopped"] as? Bool == false,
+          !forColdAdoption || report["stopSourceGeneration"] == nil,
           report["cleanupError"] == nil, report["lastError"] == nil,
           report["uncertainSettingsGeneration"] == nil else { return nil }
     var result = vpnSessionEvidence(profileIdentity: profileIdentity, report: report)
@@ -691,9 +692,21 @@ func vpnSessionEvidence(profileIdentity: [String: Any]?, report: [String: Any]?,
     result["extensionGeneration"] = report["generation"]
     result["uncertainSettingsGeneration"] = report["uncertainSettingsGeneration"]
     // A prior stopped file may describe the same session but not this stop request.
-    if stopRequestID == nil || report["operationRequestID"] as? String == stopRequestID {
-        result["runtimeStopped"] = report["runtimeStopped"]
-    }
+    let operation = report["operationRequestID"] as? String
+    guard stopRequestID == nil || operation == stopRequestID else { return result }
+    result["runtimeStopped"] = report["runtimeStopped"]
+    // An exact ordinary Stop may compare the terminal empty census with its
+    // original live runs. Only the fresh prepareStop reply carries retirement.
+    guard let operation, !operation.isEmpty,
+          report["lifecycle"] as? String == "stopped", vpnEvidenceBool(report["runtimeStopped"]) == true,
+          report["cleanupError"] == nil, report["lastError"] == nil, report["uncertainSettingsGeneration"] == nil,
+          let generation = vpnEvidenceGeneration(report["generation"]), generation > 1 else { return result }
+    let source = report["stopSourceGeneration"]
+    guard (source == nil && stopRequestID == nil) || vpnEvidenceGeneration(source) == generation - 1,
+          let scope = vpnTailscaleStoreExport(report: report, configDigest: configDigest, terminal: true),
+          let runs = scope["instances"] as? [[String: Any]],
+          runs.allSatisfy({ ($0["nodes"] as? [[String: Any]])?.isEmpty == true }) else { return result }
+    result["tailscaleStoreScope"] = scope
     return result
 }
 

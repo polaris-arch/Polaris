@@ -203,10 +203,14 @@ export function MobileHomeScreen(): ReactElement {
   const loadConfig = useAppStore((s) => s.loadConfig);
 
   const proxyRunning = proxyStatus?.running === true;
+  const isIos = typeof document !== 'undefined' && document.documentElement.dataset.mobileOs === 'ios';
+  const iosVpnChecking = isIos && proxyStatus === null;
+  const iosSystemVpn = proxyRunning ? undefined : proxyStatus?.iosSystemVpn;
   // A confirmed removal settles only the old warning, even if the status refresh fails.
   const proxyErrorCode = proxyStatus === removedIosProfileFrom
     && proxyStatus?.errorCode === ProxyErrorCode.IOS_PREVIOUS_OPERATION_UNCONFIRMED ? undefined : proxyStatus?.errorCode;
   const systemVpn = proxyStatus?.androidSystemVpn;
+  const hideExit = iosVpnChecking || iosSystemVpn !== undefined || systemVpn !== undefined;
   const unlockCooldown = useUnlockCooldown(proxyRunning ? unlock.lastRunAt : null);
   const routing = (config?.proxyMode ?? 'smart') as ProxyMode;
   const latencyCheck = useHomeSpeedTest({
@@ -285,7 +289,7 @@ export function MobileHomeScreen(): ReactElement {
   }, [proxyRunning]);
 
   /* ── 派生 ────────────────────────────────────────────────────────────────── */
-  const displayServerId = systemVpn === undefined ? configuredExitId(proxyStatus, config) : undefined;
+  const displayServerId = hideExit ? undefined : configuredExitId(proxyStatus, config);
   const currentServer = useMemo(
     () => servers.find((s) => s.id === displayServerId),
     [servers, displayServerId],
@@ -301,7 +305,7 @@ export function MobileHomeScreen(): ReactElement {
   });
 
   /**
-   * 核心生命周期五态。
+   * 核心生命周期及 iOS 首读。
    *
    * `proxyStatus.starting` 是**后端投影的「有起核腿在飞」**，而 `running:false` 期间也可能正在起核
    * （起核重试预算内一轮可达数十秒）。不读它，连接按钮在整个起核窗口里都是可点的 ⇒
@@ -318,9 +322,11 @@ export function MobileHomeScreen(): ReactElement {
         ? 'stopping'
         : proxyRunning
           ? 'running'
-          : proxyErrorCode !== undefined
-            ? 'error'
-            : 'stopped';
+          : iosVpnChecking
+            ? 'checking'
+            : proxyErrorCode !== undefined
+              ? 'error'
+              : 'stopped';
 
   /** 哨兵选择**不是节点** —— 必须在碰 `currentServer` 之前分支，否则卡片会渲染出一个空名字。 */
   const node: NodeIdentity = useMemo(() => {
@@ -377,7 +383,7 @@ export function MobileHomeScreen(): ReactElement {
    * `US` 直接呈现给用户，而不是「美国」。
    */
   const directRoute = routing === 'direct' || isDirectSelection(displayServerId);
-  const exitRegionRaw = systemVpn === undefined
+  const exitRegionRaw = !hideExit
     ? resolveExitRegion(proxyRunning && !directRoute, ipInfo?.proxy, ipInfo?.direct)
     : { kind: 'none' as const };
   const exitRegion =
@@ -515,19 +521,20 @@ export function MobileHomeScreen(): ReactElement {
    * 认领期内事件腿让位，而托盘 / 开机自动连接这些无人 await 的入口不经此处、未认领，照常由事件腿报。
    * **删掉这层包裹即回归双报**（`lib/proxy-start-claim.test.ts` 的消费面守卫钉着它）。
    */
-  const offerIosProfileRecovery = typeof document !== 'undefined' && document.documentElement.dataset.mobileOs === 'ios'
+  const offerIosProfileRecovery = isIos && iosSystemVpn === undefined
     && (core === 'stopped' || core === 'error')
     && proxyErrorCode !== ProxyErrorCode.IOS_SESSION_ACTIVE
     && (iosPreviousOperationUnconfirmed
       || proxyErrorCode === ProxyErrorCode.IOS_PREVIOUS_OPERATION_UNCONFIRMED);
 
   const onToggleConnect = useCallback(() => {
+    if (iosVpnChecking || iosSystemVpn === 'unavailable') return;
     setWriteErrors((prev) => withoutWriteError(prev, 'remove-ios-vpn-profile'));
     void runWrite(
       'connect',
       async () => {
         try {
-          if (proxyRunning) await stopProxy();
+          if (proxyRunning || iosSystemVpn === 'ready') await stopProxy();
           else if (offerIosProfileRecovery) await withProxyStartClaim(() => startProxy(true));
           else await withProxyStartClaim(() => startProxy());
           setIosPreviousOperationUnconfirmed(false);
@@ -539,7 +546,7 @@ export function MobileHomeScreen(): ReactElement {
       },
       () => mounted.current,
     );
-  }, [runWrite, proxyRunning, startProxy, stopProxy, offerIosProfileRecovery]);
+  }, [runWrite, proxyRunning, iosVpnChecking, iosSystemVpn, startProxy, stopProxy, offerIosProfileRecovery]);
 
   const onRemoveIosVpnProfile = () => {
     const instanceId = openMobileForm({
@@ -862,9 +869,12 @@ export function MobileHomeScreen(): ReactElement {
   return (
     <HomeScreenView
       t={t}
-      writeErrors={writeErrorsFromProxyStatus(writeErrors, { running: proxyRunning, errorCode: proxyErrorCode }, t)}
+      writeErrors={writeErrorsFromProxyStatus(writeErrors, {
+        running: proxyRunning, errorCode: proxyErrorCode, error: proxyStatus?.error, iosSystemVpn,
+      }, t)}
       core={core}
       systemVpn={systemVpn}
+      iosSystemVpn={iosSystemVpn}
       connState={connState}
       node={node}
       onToggleConnect={onToggleConnect}
@@ -901,9 +911,9 @@ export function MobileHomeScreen(): ReactElement {
       exitFlagSrc={
         exitRegion.kind === 'flag' ? (countryCodeToFlagAsset(exitRegion.code)?.src ?? null) : null
       }
-      exitIsDirect={systemVpn === undefined && (!proxyRunning || directRoute)}
-      exitProbing={systemVpn === undefined && ipInfo?.loading === true}
-      exitIp={systemVpn !== undefined ? null : privacyMode ? '••••' : (proxyRunning && !directRoute ? ipInfo?.proxy?.ip : ipInfo?.direct?.ip) ?? null}
+      exitIsDirect={!hideExit && (!proxyRunning || directRoute)}
+      exitProbing={!hideExit && ipInfo?.loading === true}
+      exitIp={hideExit ? null : privacyMode ? '••••' : (proxyRunning && !directRoute ? ipInfo?.proxy?.ip : ipInfo?.direct?.ip) ?? null}
       onSetRouting={onSetRouting}
       unlock={visibleUnlockVms}
       unlockCheckedLabel={checkedLabel(t, unlock.checkedAt)}

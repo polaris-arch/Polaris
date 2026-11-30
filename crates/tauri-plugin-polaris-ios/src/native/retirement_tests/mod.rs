@@ -74,10 +74,32 @@ fn ordinary_disconnected_and_old_disk_report_never_issue_typed_terminal() {
         .as_object_mut()
         .unwrap()
         .remove("tailscaleStoreRetirement");
-    let result = receipt(value);
+    let result = receipt(value.clone());
     assert!(!result.snapshot().active);
     assert_eq!(result.snapshot().runtime_stopped, Some(true));
     assert!(result.retirement().is_none());
+    let mut terminal = export();
+    let run = terminal["instances"][1].clone();
+    terminal["instances"] = json!([run.clone()]);
+    let mut live = run;
+    live["terminal"] = json!("Unknown");
+    live["censusComplete"] = json!(false);
+    let mut observed = ObservedSessionReceipt {
+        session_id: "session-a".into(),
+        request_id: "start-a".into(),
+        config_digest: digest(),
+        extension_generation: 7,
+        original_instances: vec![serde_json::from_value(live).unwrap()],
+    };
+    assert!(!observed.confirms_ordinary_stop(result.snapshot()));
+    value["tailscaleStoreScope"] = terminal;
+    let exact = receipt(value.clone());
+    assert!(observed.confirms_ordinary_stop(exact.snapshot()));
+    assert!(exact.retirement().is_none());
+    value["tailscaleStoreScope"]["instances"][0]["censusComplete"] = json!(false);
+    assert!(!observed.confirms_ordinary_stop(receipt(value).snapshot()));
+    observed.original_instances[0].run_nonce = "f".repeat(64);
+    assert!(!observed.confirms_ordinary_stop(exact.snapshot()));
     assert!(StoppedSessionReceipt::from_stop(
         serde_json::from_value(stopped()).unwrap(),
         "stop-b",
@@ -331,12 +353,18 @@ fn active_original_scopes_support_readiness_but_never_retirement() {
     let receipt = ReadySessionReceipt::from_start(&snapshot, 3, 5, "start-a").unwrap();
     assert_eq!(receipt.original_instances(), parsed.instances());
     assert!(ReadySessionReceipt::from_start(&snapshot, 3, 5, "start-b").is_err());
-    assert_eq!(
-        ObservedSessionReceipt::from_live(&snapshot)
-            .unwrap()
-            .original_instances(),
-        receipt.original_instances()
-    );
+    let observed = ObservedSessionReceipt::from_live(&snapshot).unwrap();
+    assert_eq!(observed.original_instances(), receipt.original_instances());
+    assert!(observed.matches_running_status(&snapshot));
+    for (field, value) in [
+        ("stopInFlight", json!(true)),
+        ("cleanupError", json!("uncertain stop")),
+        ("sessionId", json!("session-b")),
+    ] {
+        let mut changed = ready.clone();
+        changed[field] = value;
+        assert!(!observed.matches_running_status(&serde_json::from_value(changed).unwrap()));
+    }
     ready.as_object_mut().unwrap().remove("tailscaleStoreScope");
     assert!(ReadySessionReceipt::from_start(
         &serde_json::from_value(ready).unwrap(),

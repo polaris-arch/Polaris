@@ -52,6 +52,8 @@ export interface ProxyStatus {
   tailnetReconnectRequired?: boolean;
   /** Live Android system VPN observation without App-owned route or runtime custody. */
   androidSystemVpn?: 'starting' | 'ready' | 'closing' | 'unavailable';
+  /** An iOS system VPN observation without this host's managed Core. */
+  iosSystemVpn?: 'starting' | 'ready' | 'closing' | 'unavailable';
 }
 
 // ============================================================================

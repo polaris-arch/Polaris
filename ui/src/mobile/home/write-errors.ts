@@ -49,11 +49,16 @@ export function withoutWriteError(prev: WriteErrors, id: WriteControlId): WriteE
 /** Cold status can carry an iOS system VPN warning before the user connects. */
 export function writeErrorsFromProxyStatus(
   errors: WriteErrors,
-  status: Pick<ProxyStatus, 'running' | 'errorCode'> | null,
+  status: Pick<ProxyStatus, 'running' | 'errorCode' | 'error' | 'iosSystemVpn'> | null,
   t: TFunction,
 ): WriteErrors {
-  if (errors.connect || status?.running
-      || (status?.errorCode !== 'IOS_SESSION_ACTIVE' && status?.errorCode !== 'IOS_PREVIOUS_OPERATION_UNCONFIRMED')) return errors;
+  if (errors.connect || !status || status.running || status.iosSystemVpn === 'ready') return errors;
+  if (status.iosSystemVpn === 'unavailable') {
+    if (status.errorCode === 'IOS_SESSION_ACTIVE') return withWriteError(errors, 'connect', t('errors.iosSessionActive'));
+    const reason = status.error?.trim() ? writeFailureText(t, status.error) : t('errors.iosPreviousOperationUnconfirmed');
+    return withWriteError(errors, 'connect', reason);
+  }
+  if (status.errorCode !== 'IOS_SESSION_ACTIVE' && status.errorCode !== 'IOS_PREVIOUS_OPERATION_UNCONFIRMED') return errors;
   return withWriteError(errors, 'connect', proxyErrorText({ errorCode: status.errorCode }, (key) => t(key)));
 }
 

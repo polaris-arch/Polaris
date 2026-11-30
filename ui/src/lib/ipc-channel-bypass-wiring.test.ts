@@ -371,8 +371,8 @@ describe('G11-4：跨语言通道名单一真值源（两侧字符串必须相�
     const evs = Object.entries(CHANNELS).filter(([k]) => k.startsWith('EVENT_'));
     expect(evs.length, 'EVENT_* 一条都没解析出来 —— 本条会恒绿').toBeGreaterThan(20);
     const missing = evs
-      .filter(([k, v]) => k === 'EVENT_IOS_VPN_DISCONNECTED'
-        ? !IOS_PLUGIN_NATIVE.includes(`app.emit("${v}",`)
+      .filter(([k, v]) => k === 'EVENT_IOS_VPN_STATUS_CHANGED'
+        ? !IOS_PLUGIN_NATIVE.includes(`"${v}"`)
         : !RUST.includes(`"${v}"`))
       .map(([k, v]) => `${k}=${v}`);
     expect(missing, 'Rust 侧找不到同名事件字符串 —— 跨语言派发已失联').toEqual([]);

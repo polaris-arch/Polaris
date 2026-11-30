@@ -2758,6 +2758,20 @@ const CFG_REGISTRY: &[CfgSite] = &[
         IosSide::WithAndroid,
         "Only desktop opens a secondary update window. Both mobile platforms retain their inline update entry, checking and optional automatic download.",
     ),
+    (
+        "src-tauri/src/runtime/startup_tasks.rs",
+        "target_os = \"ios\"",
+        1,
+        IosSide::DiffersRight,
+        "iOS reconciles the existing Network Extension session before delayed automatic Start can proceed.",
+    ),
+    (
+        "src-tauri/src/runtime/startup_tasks.rs",
+        "not(target_os = \"ios\")",
+        1,
+        IosSide::DiffersRight,
+        "Android and desktop retain the original startup delay without Network Extension reconciliation.",
+    ),
     // ── crates ──
     (
         "crates/helper-proto/src/lib.rs",
@@ -3561,7 +3575,7 @@ const CFG_REGISTRY: &[CfgSite] = &[
     ("src-tauri/src/exit_lifecycle.rs", "target_os = \"android\"", 3, IosSide::DiffersRight, "desktop prepare/commit拒绝两移动平台；iOS quit/final-exit保NE，不生成clean/NoOwner收据；Android原cleanup不变。"),
     ("src-tauri/src/exit_lifecycle.rs", "target_os = \"ios\"", 2, IosSide::DiffersRight, "desktop prepare/commit拒绝两移动平台；iOS quit/final-exit保NE，不生成clean/NoOwner收据；Android原cleanup不变。"),
     ("src-tauri/src/lib.rs", "not(any(target_os = \"android\", target_os = \"ios\"))", 1, IosSide::WithAndroid, "iOS插件/共享目录/冷会话只对账；新增桌面退出veto仅桌面，原其它not(android)债仍保留。"),
-    ("src-tauri/src/lib.rs", "target_os = \"ios\"", 3, IosSide::DiffersRight, "iOS插件/共享目录/冷会话只对账；新增桌面退出veto仅桌面，原其它not(android)债仍保留。"),
+    ("src-tauri/src/lib.rs", "target_os = \"ios\"", 2, IosSide::DiffersRight, "The iOS plugin and App Group directory retention stay here. Cold-session reconciliation moved to startup_tasks."),
     ("src-tauri/src/runtime/proxy/pending_changes.rs", "target_os = \"ios\"", 1, IosSide::DiffersRight, "iOS保留删除journal，不把主App无Child当跨进程资源清理证明。"),
     ("src-tauri/src/runtime/proxy/process_supervision.rs", "target_os = \"android\"", 4, IosSide::DiffersRight, "iOS两停核入口委托NE且保留TS claim，cold host/stale只对账；独立Androidbooking原样保留。"),
     ("src-tauri/src/runtime/proxy/process_supervision.rs", "target_os = \"ios\"", 8, IosSide::DiffersRight, "iOS 原两停核入口/冷对账保留，新增 N typed原实例回执转只读全run/node视图；local原token只在原gate与whole claim/full census终态一致时compare-remove，Observed精确session/request/config/extGen同原run/nonces/canonical scope关闭后才允许继任。pre-Ready不伪造Ready，未知仍保原custody；Android原独立booking/JNI准入不变，不授global NoOwner。已退出的会话仅在无 writer token、request 与配置摘要匹配时清除本地记录。iOS冷启动和本地继任custody核对共新增两处iOS分派，原生fence仍只在iOS分支。"),
@@ -3600,6 +3614,41 @@ const CFG_REGISTRY: &[CfgSite] = &[
         1,
         IosSide::DiffersRight,
         "The iOS preflight checks ordinary NE eligibility first, then asks the native plugin to verify the legacy predecessor. Only a matching fence can release local custody for an unstarted retry.",
+    ),
+    (
+        "src-tauri/src/commands/proxy.rs",
+        "target_os = \"ios\"",
+        2,
+        IosSide::DiffersRight,
+        "Read and publish the iOS system VPN observation only under the current idle host generation.",
+    ),
+    (
+        "src-tauri/src/runtime/proxy.rs",
+        "target_os = \"ios\"",
+        2,
+        IosSide::DiffersRight,
+        "The status field and enum describe a Network Extension session independently of host Core readiness.",
+    ),
+    (
+        "src-tauri/src/runtime/proxy/lifecycle.rs",
+        "target_os = \"ios\"",
+        1,
+        IosSide::DiffersRight,
+        "The ordinary Stop path considers native liveness and unresolved observed session custody.",
+    ),
+    (
+        "src-tauri/src/runtime/proxy/process_supervision.rs",
+        "target_os = \"ios\"",
+        4,
+        IosSide::DiffersRight,
+        "Project and attest an existing Network Extension session for Stop. During cold startup, the bounded read and its error type concern only the original in-flight Stop.",
+    ),
+    (
+        "src-tauri/src/runtime/proxy/startup.rs",
+        "target_os = \"ios\"",
+        1,
+        IosSide::DiffersRight,
+        "Initialize the iOS system observation independently of host Core status.",
     ),
     (
         "src-tauri/src/runtime/proxy/process_supervision/owner_proof.rs",
@@ -4921,7 +4970,10 @@ const IOS_SIDE_CENSUS: &[(&str, usize)] = &[
     // Explicit legacy VPN recovery adds 12 iOS sites across IPC, outcomes, preflight and producer custody.
     // Native tab navigation adds one iOS window-command site.
     // Removing the passive VPN authorization query deletes four Android bridge sites.
-    ("DiffersRight", 491),
+    // Cold-session reconciliation moves out of lib.rs and contributes two
+    // startup_tasks branches. System VPN projection, exact Stop custody and
+    // bounded cold Stop observation contribute ten additional sites.
+    ("DiffersRight", 502),
     // Plan-first node edits add two sites whose iOS side needs device evidence:
     // save-only beside pending changes (server.rs) and immediate deferred deletions
     // while stopped, now shared by every offline edit in runtime_config.rs.

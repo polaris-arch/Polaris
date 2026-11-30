@@ -364,7 +364,7 @@ final class VpnPlugin: Plugin {
                         op.manager = manager
                         guard before["active"] as? Bool != true,
                               manager.connection.status == .invalid || manager.connection.status == .disconnected else {
-                            throw vpnError("A Polaris VPN session is already active. Stop it explicitly before starting another session.")
+                            throw vpnError("A Polaris VPN session is already active. No new connection was started.")
                         }
                         let recoveryDigest = before["providerRecoveryDigest"] as? String
                         if let legacy = op.legacyRecoveryDigest {
@@ -821,7 +821,11 @@ final class VpnPlugin: Plugin {
                         guard self.operation == nil, let manager = try result.get().manager,
                               let identity = try self.readRuntimeIdentity(manager),
                               vpnIdentityMatches(identity, identity) else { throw vpnError("ReadyUnknown: No current original manager") }
-                        self.readLiveSession(manager, expectedIdentity: identity, nonce: args.observationNonce) { result in
+                        guard try vpnRecoveryStopsClear(in: self.groupDirectory(), for: [identity]) else {
+                            throw vpnError("ReadyUnknown: A Stop is already pending for this VPN session")
+                        }
+                        self.readLiveSession(manager, expectedIdentity: identity, nonce: args.observationNonce,
+                            forColdAdoption: true) { result in
                             switch result {
                             case .success(let snapshot): invoke.resolve(["observationNonce": args.observationNonce, "snapshot": snapshot])
                             case .failure(let error): invoke.reject(error.localizedDescription)
@@ -836,7 +840,7 @@ final class VpnPlugin: Plugin {
     /// A fresh provider response replaces file evidence for ordinary readiness.
     /// Re-check both the loaded profile and its NE status after the response.
     private func readLiveSession(_ manager: NETunnelProviderManager, expectedIdentity: [String: Any],
-                                 nonce: String, expectedGeneration: UInt64? = nil,
+                                 nonce: String, expectedGeneration: UInt64? = nil, forColdAdoption: Bool = false,
                                  completion: @escaping (Result<[String: Any], Error>) -> Void) {
         let values = try? readRuntimeIdentity(manager)
         guard manager.connection.status == .connected, vpnIdentityMatches(expectedIdentity, values),
@@ -860,7 +864,7 @@ final class VpnPlugin: Plugin {
                               let evidence = vpnLiveEvidence(
                                 profileIdentity: values,
                                 expectedIdentity: expectedIdentity, observation: observation, nonce: nonce,
-                                expectedGeneration: expectedGeneration) else {
+                                expectedGeneration: expectedGeneration, forColdAdoption: forColdAdoption) else {
                             throw vpnError("ReadyUnknown: Extension observation changed or reported an uncertain session")
                         }
                         // The saved profile can change while a provider response is
@@ -877,6 +881,10 @@ final class VpnPlugin: Plugin {
                                       self.uncertainReason == nil || (self.uncertainSession != nil && self.uncertainSession != (expectedIdentity["sessionID"] as? String)),
                                       self.pendingPreferenceFailure(try self.readPreferenceIntent()) == nil else {
                                     throw vpnError("ReadyUnknown: The current VPN manager changed during observation")
+                                }
+                                if forColdAdoption,
+                                   try !vpnRecoveryStopsClear(in: self.groupDirectory(), for: [expectedIdentity]) {
+                                    throw vpnError("ReadyUnknown: A Stop started during the VPN observation")
                                 }
                                 var snapshot: [String: Any] = ["status": currentManager.connection.status.rawValue,
                                     "running": true, "active": true, "profileExists": true]
@@ -1354,6 +1362,11 @@ final class VpnPlugin: Plugin {
         let report = saved?.document
         let expectedStop = try stopRequestID ?? stopIntent(for: values)
         result.merge(vpnSessionEvidence(profileIdentity: values, report: report, stopRequestID: expectedStop)) { _, evidence in evidence }
+        if active, expectedStop != nil ||
+            (result["ownership"] as? String == "ownedSessionReported" &&
+                (result["lifecycle"] as? String == "stopping" || report?["stopSourceGeneration"] != nil)) {
+            result["stopInFlight"] = true
+        }
         if includeHostUncertainty, uncertainReason != nil,
            uncertainSession == nil || values["sessionID"] as? String == uncertainSession { result["lastError"] = uncertainReason }
         if let preferenceError { result["lastError"] = preferenceError }

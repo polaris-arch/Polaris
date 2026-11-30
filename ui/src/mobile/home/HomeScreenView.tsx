@@ -503,6 +503,7 @@ export const ROUTING_KEY = {
 } as const;
 
 const CORE_KEY = {
+  checking: 'common.loading',
   stopped: 'home.statusDisconnected',
   starting: 'home.statusStarting',
   running: 'home.statusConnected',
@@ -569,10 +570,13 @@ export function HomeScreenView(props: HomeScreenViewProps): ReactElement {
     };
   }, [ruleHitIdentity]);
   const connected = props.connState === 'connected';
-  const systemVpn = props.core === 'stopped' || props.core === 'error' ? props.systemVpn : undefined;
+  const showSystemVpn = props.core === 'stopped' || props.core === 'error';
+  const iosSystemVpn = showSystemVpn ? props.iosSystemVpn : undefined;
+  const systemVpn = showSystemVpn ? iosSystemVpn ?? props.systemVpn : undefined;
   const visibleCore = systemVpn === undefined ? props.core : SYSTEM_VPN_CORE[systemVpn];
-  const coreBusy = visibleCore === 'starting' || visibleCore === 'stopping';
-  const willDisconnect = connected || props.core === 'running';
+  const coreBusy = visibleCore === 'checking' || visibleCore === 'starting' || visibleCore === 'stopping';
+  const willDisconnect = props.iosSystemVpn === 'ready' || connected || props.core === 'running';
+  const hasSystemVpn = props.iosSystemVpn !== undefined || props.systemVpn !== undefined;
   const currentLatencyLevel = props.node.kind !== 'node' || props.node.latencyStale ||
     props.latencyCheck?.busyKind === 'current'
     ? 'none' : latLevel(props.node.latencyMs);
@@ -612,7 +616,7 @@ export function HomeScreenView(props: HomeScreenViewProps): ReactElement {
             aria-busy={coreBusy}
           >
             {coreBusy ? <ActionBusy /> : <ActionGlyph shape="power" />}
-            <span>{t(systemVpn === 'ready' ? 'mobileHome.reconnectInApp'
+            <span>{t(systemVpn === 'ready' && iosSystemVpn === undefined ? 'mobileHome.reconnectInApp'
               : willDisconnect ? 'mobileHome.disconnect'
               : props.iosProfileRecovery?.canRecover ? 'mobileHome.iosVpnProfileRecover' : 'mobileHome.connect')}</span>
           </button>
@@ -671,14 +675,14 @@ export function HomeScreenView(props: HomeScreenViewProps): ReactElement {
                       ? t('home.routingDirect')
                       : props.node.kind === 'block'
                         ? t('home.routingBlock')
-                        : t(props.systemVpn !== undefined ? 'mobileHome.systemVpnExitUnknown' : props.node.pending ? 'autoSelect.pendingNode' : 'home.plsConfigServer')}
+                        : t(hasSystemVpn ? 'mobileHome.systemVpnExitUnknown' : props.node.pending ? 'autoSelect.pendingNode' : 'home.plsConfigServer')}
                 </span>
                 <span className="h-nodemeta">
                   {props.node.kind === 'node' ? (
                     <>
                       <span className="h-pill">{props.node.protocolLabel}</span>
                     </>
-                  ) : props.systemVpn === undefined && (
+                  ) : !hasSystemVpn && (
                     /* 直连 / 阻断 / 未选：**不渲染协议与旗**，换成如实的路由语义
                        （哨兵选择没有 ServerConfig，硬渲染只会得到一个空名字）。 */
                     <span className="h-pill muted">

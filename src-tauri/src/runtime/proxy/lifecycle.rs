@@ -614,6 +614,17 @@ impl ProxyRuntime {
         if self.status.read().map(|g| g.running).unwrap_or(true) {
             return true;
         }
+        #[cfg(target_os = "ios")]
+        if tauri_plugin_polaris_ios::observed_running() == Some(true)
+            || self.ios_ready_session.read().map_or(true, |slot| {
+                slot.as_ref().is_some_and(|owner| {
+                    matches!(&owner.origin, super::IosMainOrigin::Observed(_))
+                        && !owner.allows_successor()
+                })
+            })
+        {
+            return true;
+        }
         self.core_running()
             || self.core_via_helper.load(Ordering::SeqCst)
             || self.pid.lock().ok().is_some_and(|pid| pid.is_some())

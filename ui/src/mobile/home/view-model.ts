@@ -83,7 +83,7 @@ export type WriteControlId = (typeof WRITE_CONTROLS)[number];
 export type WriteErrors = Readonly<Partial<Record<WriteControlId, string>>>;
 
 /** 核心生命周期。与 `app-header.md`「States」同集合。 */
-export type CoreLifecycle = 'stopped' | 'starting' | 'running' | 'stopping' | 'error';
+export type CoreLifecycle = 'checking' | 'stopped' | 'starting' | 'running' | 'stopping' | 'error';
 
 /**
  * 节点身份的四态。
@@ -180,6 +180,7 @@ export interface HomeScreenViewProps {
   /* ── ① 节点状态卡 ──────────────────────────────────────────────────────── */
   readonly core: CoreLifecycle;
   readonly systemVpn?: ProxyStatus['androidSystemVpn'];
+  readonly iosSystemVpn?: ProxyStatus['iosSystemVpn'];
   readonly connState: TakeoverConnState;
   readonly node: NodeIdentity;
   readonly onToggleConnect: () => void;

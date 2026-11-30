@@ -11,25 +11,46 @@ tauri::ios_plugin_binding!(init_plugin_polaris_ios);
 static PLUGIN: OnceLock<PluginHandle<tauri::Wry>> = OnceLock::new();
 static STATE: OnceLock<Mutex<LifecycleState>> = OnceLock::new();
 
+const VPN_STATUS_CHANGED_EVENT: &str = "event:iosVpnStatusChanged";
+
+pub fn notify_vpn_status_changed() {
+    if let Some(plugin) = PLUGIN.get() {
+        let _ = plugin.app().emit(VPN_STATUS_CHANGED_EVENT, ());
+    }
+}
+
 fn state() -> &'static Mutex<LifecycleState> {
     STATE.get_or_init(|| Mutex::new(LifecycleState::default()))
 }
 
 pub fn init() -> tauri::plugin::TauriPlugin<tauri::Wry> {
     tauri::plugin::Builder::new("polaris-ios")
-        .setup(|app, api| {
+        .setup(|_, api| {
             let plugin = api.register_ios_plugin(init_plugin_polaris_ios)?;
             PLUGIN
                 .set(plugin)
                 .map_err(|_| "iOS VPN plugin was registered twice")?;
             // This cache observes NE liveness, never ownership or Go disposal evidence.
-            let app = app.clone();
             tauri::async_runtime::spawn(async move {
+                let mut before = None;
                 loop {
-                    let before = observed_running();
-                    let _ = read_status(false).await;
-                    if before == Some(true) && observed_running() == Some(false) {
-                        let _ = app.emit("event:iosVpnDisconnected", ());
+                    let current = read_status(false).await.ok().map(|session| {
+                        let healthy = session.require_ready().is_ok();
+                        (
+                            session.status,
+                            session.active,
+                            session.running,
+                            session.is_closing(),
+                            healthy,
+                            session.session_id,
+                            session.request_id,
+                            session.config_digest,
+                            session.extension_generation,
+                        )
+                    });
+                    if current != before {
+                        before = current;
+                        notify_vpn_status_changed();
                     }
                     tokio::time::sleep(Duration::from_secs(5)).await;
                 }
@@ -58,6 +79,8 @@ pub struct TunnelStatus {
     pub status: i32,
     pub running: bool,
     pub active: bool,
+    #[serde(default)]
+    pub stop_in_flight: bool,
     pub profile_exists: bool,
     pub ownership: String,
     pub session_id: Option<String>,
@@ -797,13 +820,91 @@ impl ObservedSessionReceipt {
     pub fn original_instances(&self) -> &[TailscaleStoreRetirementInstance] {
         &self.original_instances
     }
+
+    pub fn matches_running_status(&self, snapshot: &TunnelStatus) -> bool {
+        snapshot.require_ready().is_ok()
+            && snapshot.session_id.as_deref() == Some(self.session_id())
+            && snapshot.request_id.as_deref() == Some(self.request_id())
+            && snapshot.config_digest.as_deref() == Some(self.config_digest())
+            && snapshot.extension_generation == Some(self.extension_generation())
+    }
+
+    pub fn confirms_ordinary_stop(&self, snapshot: &TunnelStatus) -> bool {
+        confirms_ordinary_stop(
+            snapshot,
+            self.session_id(),
+            self.request_id(),
+            self.config_digest(),
+            self.extension_generation(),
+            self.original_instances(),
+        )
+    }
+}
+
+fn has_no_writer_history(instances: &[TailscaleStoreRetirementInstance]) -> bool {
+    !instances.is_empty() && instances.iter().all(|run| run.nodes.is_empty())
+}
+
+fn confirms_ordinary_stop(
+    snapshot: &TunnelStatus,
+    session_id: &str,
+    request_id: &str,
+    config_digest: &str,
+    extension_generation: u64,
+    instances: &[TailscaleStoreRetirementInstance],
+) -> bool {
+    let same_stop = snapshot.has_confirmed_stop()
+        && matches!(snapshot.status, 0 | 1)
+        && snapshot.session_id.as_deref() == Some(session_id)
+        && snapshot.request_id.as_deref() == Some(request_id)
+        && snapshot.config_digest.as_deref() == Some(config_digest)
+        && extension_generation
+            .checked_add(1)
+            .is_some_and(|terminal| snapshot.extension_generation == Some(terminal));
+    if !same_stop || !has_no_writer_history(instances) {
+        return false;
+    }
+    let original_runs: Vec<_> = instances
+        .iter()
+        .map(
+            |run| polaris_mesh::tailscale_state::retirement::ObservedTailscaleStoreRun {
+                run_nonce: run.run_nonce.clone(),
+                config_digest: run.config_digest.clone(),
+                scopes: Vec::new(),
+            },
+        )
+        .collect();
+    snapshot
+        .tailscale_store_scope
+        .as_ref()
+        .is_some_and(|terminal| {
+            terminal
+                .validate_observed_runs(&original_runs, true)
+                .is_ok()
+                && terminal
+                    .instances()
+                    .iter()
+                    .all(|run| run.terminal == TailscaleWriterState::NoStoreConstruction)
+        })
 }
 
 impl TunnelStatus {
-    fn require_ready(&self) -> Result<(), String> {
+    pub fn is_closing(&self) -> bool {
+        (self.active && self.stop_in_flight)
+            || (self.status == 5 && self.active && !self.running)
+            || (self.status == 1
+                && !self.active
+                && !self.running
+                && self.profile_exists
+                && self.ownership == "ownedSessionReported"
+                && self.lifecycle.as_deref() == Some("stopping"))
+    }
+
+    pub fn require_ready(&self) -> Result<(), String> {
         if self.status != 3
             || !self.running
             || !self.active
+            || self.stop_in_flight
             || !self.profile_exists
             || self.ownership != "ownedSessionReported"
             || self.lifecycle.as_deref() != Some("running")
@@ -828,9 +929,7 @@ impl TunnelStatus {
 
     pub fn require_idle(&self) -> Result<(), String> {
         if self.active {
-            return Err(
-                "系统仍有 Polaris iOS VPN 会话；请先在系统设置中停止现有 VPN，再返回连接。".into(),
-            );
+            return Err("已有 Polaris VPN 会话，未启动新连接。".into());
         }
         if self.provider_exited_without_stores {
             return Ok(());
@@ -1464,6 +1563,18 @@ impl StopSessionTarget {
     pub fn original_instances(&self) -> &[TailscaleStoreRetirementInstance] {
         &self.original_instances
     }
+
+    /// A clean, original ordinary Stop does not need a writer retirement receipt.
+    pub fn confirms_ordinary_stop(&self, snapshot: &TunnelStatus) -> bool {
+        confirms_ordinary_stop(
+            snapshot,
+            self.session_id(),
+            self.request_id(),
+            self.config_digest(),
+            self.extension_generation(),
+            self.original_instances(),
+        )
+    }
 }
 
 fn refine_stop_scope(
@@ -1595,13 +1706,8 @@ pub async fn stop_target(target: &StopSessionTarget) -> Result<StoppedSessionRec
         .cleanup_proof_eligible
         .swap(false, std::sync::atomic::Ordering::SeqCst);
     expected["stopOnly"] = serde_json::json!(!eligible);
-    expected["ordinaryStop"] = serde_json::json!(
-        !target.original_instances.is_empty()
-            && target
-                .original_instances
-                .iter()
-                .all(|run| run.nodes.is_empty())
-    );
+    expected["ordinaryStop"] =
+        serde_json::json!(has_no_writer_history(target.original_instances()));
     if eligible {
         expected["expectedExtensionGeneration"] = serde_json::json!(target.extension_generation);
     }
