@@ -10,10 +10,12 @@ import React from 'react';
 import { createRoot } from 'react-dom/client';
 import { MobileHomeScreen } from '/src/mobile/home/MobileHomeScreen';
 import { MobileNodesScreen } from '/src/mobile/nodes/MobileNodesScreen';
+import { MobileFormHost } from '/src/mobile/forms/MobileFormHost';
 import { useAppStore, getEffectiveConfig } from '/src/store/app-store';
 import { useStagedConfigStore } from '/src/store/staged-config-store';
 import { api } from '/src/ipc';
 import { configApi } from '/src/ipc/api/config';
+import { IpcError } from '/src/ipc/ipc-client';
 import { windowApi } from '/src/ipc/api/system';
 import { setToastImpl } from '/src/lib/error-handler';
 import { handleProxyErrorEvent } from '/src/domain/proxy-error-routing';
@@ -26,6 +28,8 @@ import '/src/mobile/redesign.css';
 await i18nReady;
 i18n.addResourceBundle('zh-CN','translation',zhCN,true,true); await i18n.changeLanguage('zh-CN');
 const params=new URLSearchParams(location.search);
+const iosRecovery=params.has('iosRecovery');
+if(iosRecovery) document.documentElement.dataset.mobileOs='ios';
 const selected=params.get('selected')||'node-a';
 const intent=params.get('intent')||'auto';
 const servers=['a','b'].map(id=>({id:'node-'+id,name:'Fixture '+id,protocol:'socks',address:'fixture.invalid',port:1}));
@@ -33,6 +37,7 @@ let disk={selectedServerId:selected,proxyMode:'smart',servers,subscriptions:[]};
 if(intent!=='manual') disk.selectionIntent=intent==='null'?null:intent==='false'?false:intent==='empty'?'':intent==='unknown'?{mode:'future',scope:'unknown'}:{mode:'auto',scope:'subscription',subscriptionId:'sub-a'};
 let commandGate,readGate,proxyActionGate;
 let proxyRunning=false;
+let errorCode=iosRecovery?'IOS_PREVIOUS_OPERATION_UNCONFIRMED':undefined;
 const fixture=window.__manual={trace:[],messages:[],proxyActions:[],armed:false,switchStatus:'notRunning',failCommand:false,failRead:false,holdCommand:false,holdRead:false,
  state:()=>({config:useAppStore.getState().config,selected:useAppStore.getState().selectedServerId}),
  effective:()=>getEffectiveConfig(),disk:()=>disk,releaseCommand:()=>commandGate?.(),releaseRead:()=>readGate?.(),
@@ -66,7 +71,11 @@ const runProxyAction=async(action)=>{
  fixture.proxyActions.push(action);
  try {
   await new Promise((resolve,reject)=>{
-   proxyActionGate=error=>error ? reject(new Error(error)) : resolve();
+   proxyActionGate=error=>{
+    if(!error) resolve();
+    else if(typeof error==='string') reject(new Error(error));
+    else reject(new IpcError('proxy_remove_ios_vpn_profile','private fixture diagnostic',error.code));
+   };
    fixture.pendingProxyAction=action;
   });
   proxyRunning=action==='start';
@@ -74,12 +83,19 @@ const runProxyAction=async(action)=>{
 };
 api.proxy.start=()=>runProxyAction('start');
 api.proxy.stop=()=>runProxyAction('stop');
-api.proxy.getStatus=async()=>({running:proxyRunning,starting:false});
+api.proxy.getStatus=async()=>{
+ if(fixture.failStatus) throw Error('status refresh unavailable');
+ return {running:proxyRunning,starting:false,errorCode};
+};
+if(iosRecovery){
+ fixture.setError=code=>{errorCode=code;return useAppStore.getState().refreshProxyStatus();};
+ api.proxy.removeIosVpnProfile=async()=>{await runProxyAction('remove');errorCode=undefined;};
+}
 setToastImpl({success:text=>fixture.messages.push(['success',text]),info:text=>fixture.messages.push(['info',text]),warning:text=>fixture.messages.push(['warning',text]),error:text=>fixture.messages.push(['error',text])});
 useStagedConfigStore.setState({enabled:false,hydrated:true,entries:[]});
-useAppStore.setState({config:structuredClone(disk),servers,selectedServerId:selected,proxyStatus:{running:false},invalidNodes:[]});
+useAppStore.setState({config:structuredClone(disk),servers,selectedServerId:selected,proxyStatus:{running:false,errorCode},invalidNodes:[]});
 const root=createRoot(document.getElementById('root'));
-fixture.showScreen=(screen)=>root.render(<main className="mobile-root">{screen==='nodes'?<MobileNodesScreen/>:<MobileHomeScreen/>}</main>);
+fixture.showScreen=(screen)=>root.render(<main className="mobile-root">{screen==='nodes'?<MobileNodesScreen/>:<MobileHomeScreen/>}{iosRecovery&&<MobileFormHost/>}</main>);
 fixture.showScreen(params.get('screen'));
 `;
 
@@ -140,6 +156,39 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile explicit manua
     browser = readyBrowser;
     origin = readyOrigin;
   });
+
+  it('reports iOS VPN removal refusals and clears only the settled warning after success', async () => {
+    const page = await browser.newPage();
+    try {
+      await page.goto(`${origin}/__manual?screen=home&intent=manual&iosRecovery`);
+      const connect = page.locator('[data-write-control="connect"]');
+      const remove = page.getByRole('button', { name: '移除 VPN 配置', exact: true });
+      const confirmRemoval = async () => {
+        await remove.click();
+        await page.getByRole('dialog', { name: '移除 VPN 配置' }).getByRole('button', { name: '删除' }).click();
+        await page.waitForFunction(() => (window as any).__manual.pendingProxyAction === 'remove');
+      };
+      await confirmRemoval();
+      await page.evaluate(() => (window as any).__manual.releaseProxyAction({ code: 'IOS_PREVIOUS_OPERATION_UNCONFIRMED' }));
+      await page.locator('[data-write-error="remove-ios-vpn-profile"]').filter({ hasText: '上一次 VPN 操作仍待确认' }).waitFor();
+      expect(await page.locator('[data-write-error="connect"]').textContent()).toContain('上一次 VPN 操作未能确认完成');
+      await confirmRemoval();
+      await page.evaluate(() => {
+        const fixture = (window as any).__manual;
+        fixture.failStatus = true;
+        fixture.releaseProxyAction();
+      });
+      await remove.waitFor({ state: 'detached' });
+      expect(await connect.textContent()).toBe('连接');
+      expect((await snapshot(page)).messages).toEqual([['success', 'VPN 配置已移除。']]);
+      await page.evaluate(() => {
+        const fixture = (window as any).__manual;
+        fixture.failStatus = false;
+        return fixture.setError('IOS_PREVIOUS_OPERATION_UNCONFIRMED');
+      });
+      await remove.waitFor();
+    } finally { await page.close(); }
+  }, 10_000);
 
   it('keeps proxy actions busy across tabs while a start or stop awaits the bridge', async () => {
     const page = await browser.newPage({ viewport: { width: 390, height: 844 } });

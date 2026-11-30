@@ -613,6 +613,7 @@ describe('④ 写失败必有可见回显（IA 裁定 #14）', () => {
     for (const id of WRITE_CONTROLS) {
       const html = render({
         writeErrors: { [id]: `boom-${id}` },
+        iosProfileRecovery: id === 'remove-ios-vpn-profile' ? { pending: false, onRemove: () => {} } : undefined,
         // 三个弹层里的控件也要能被渲染到（少开一个，那一层里的控件就算「没渲染出来」）。
         pickerOpen: true,
 
@@ -624,6 +625,12 @@ describe('④ 写失败必有可见回显（IA 裁定 #14）', () => {
         const header = html.slice(html.indexOf('<header class="h-header"'), html.indexOf('</header>') + 9);
         expect(header).toContain('data-write-control="connect"');
         expect(header).toContain('data-write-error="connect"');
+        continue;
+      }
+      if (id === 'remove-ios-vpn-profile') {
+        const recovery = html.slice(html.indexOf('<div class="h-vpn-profile-recovery"'), html.indexOf('<div class="h-flow"'));
+        expect(recovery).toContain('data-write-control="remove-ios-vpn-profile"');
+        expect(recovery).toContain('data-write-error="remove-ios-vpn-profile"');
         continue;
       }
       const owner = [...cardSegments(html)].find(([, seg]) =>

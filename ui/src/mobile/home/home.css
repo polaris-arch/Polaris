@@ -626,12 +626,35 @@
   text-decoration: underline;
 }
 
-.h-vpn-profile-action {
-  display: inline-flex;
+.h-vpn-profile-recovery {
+  display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: var(--sp-2);
+}
+
+.h-vpn-profile-recovery > .h-werr {
+  flex: 1 1 10em;
+  min-width: 0;
   margin: 0;
-  min-height: var(--tap-min);
+  overflow-wrap: anywhere;
+}
+
+.h-vpn-profile-recovery > [data-write-error='remove-ios-vpn-profile'] {
+  flex-basis: 100%;
+}
+
+.h-vpn-profile-recovery .h-vpn-profile-action {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--sp-2);
+  flex: 0 1 auto;
+  max-width: 100%;
+  margin-inline-start: auto;
+  font-size: var(--mobile-control-font);
+  overflow-wrap: anywhere;
+  touch-action: manipulation;
 }
 
 /* ═══════════ 底部弹层（节点选择器 / 模式选择）═══════════ */

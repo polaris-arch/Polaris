@@ -295,7 +295,28 @@ pub async fn proxy_remove_ios_vpn_profile(
             Ok(()) => ok_void(),
             Err(error) => {
                 log::warn!("iOS VPN profile removal did not complete: {error}");
-                ApiResponse::err(error)
+                // The plugin rejection carries the adapter's message. Classify
+                // only the explicit refusals from this command's own path.
+                let reason = match error.as_str() {
+                    "A VPN operation is already in progress"
+                    | "Another VPN preference write is pending" => Some(code::CORE_ADMISSION_BUSY),
+                    "Disconnect Polaris in iOS Settings before removing its VPN profile." => {
+                        Some(code::IOS_SESSION_ACTIVE)
+                    }
+                    "The previous VPN session still has unresolved cleanup"
+                    | "A previous VPN preference write has not completed; no new profile mutation can be accepted"
+                    | "A VPN preference write was submitted without a reconciled completion; no new profile may be created or changed." => {
+                        Some(code::IOS_PREVIOUS_OPERATION_UNCONFIRMED)
+                    }
+                    message if message.starts_with("ForegroundRequired:") => {
+                        Some(code::IOS_FOREGROUND_REQUIRED)
+                    }
+                    _ => None,
+                };
+                match reason {
+                    Some(code) => ApiResponse::err_with_code(error, code),
+                    None => ApiResponse::err(error),
+                }
             }
         })
     }

@@ -63,6 +63,7 @@ export type HomeCardId = (typeof HOME_CARD_ORDER)[number];
  */
 export const WRITE_CONTROLS = [
   'connect',
+  'remove-ios-vpn-profile',
   'network-check',
   'switch-node',
   'routing',

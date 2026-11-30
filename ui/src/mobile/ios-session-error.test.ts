@@ -25,7 +25,8 @@ describe('iOS active system session guidance', () => {
   it.each(['en-US', 'zh-CN', 'zh-TW', 'ru', 'fa'])('supplies %s system session, normal first-login and identity-retirement guidance', (locale) => {
     const text = JSON.parse(readFileSync(new URL(`../i18n/locales/${locale}.json`, import.meta.url), 'utf8'));
     expect(text.errors.iosSessionActive).toBeTruthy();
-    for (const key of ['iosVpnProfileRemove', 'iosVpnProfileRemoveConfirm', 'iosVpnProfileRemoved', 'iosVpnProfileRemoveFailed']) {
+    for (const key of ['iosVpnProfileRemove', 'iosVpnProfileRemoveConfirm', 'iosVpnProfileRemoved', 'iosVpnProfileRemoveFailed',
+      'iosVpnProfileRemoveBusy', 'iosVpnProfileRemoveActive', 'iosVpnProfileRemoveUnsettled']) {
       expect(text.mobileHome[key]).toBeTruthy();
     }
     expect(text.ts.iosAccountActionsUnavailable).toBeUndefined();

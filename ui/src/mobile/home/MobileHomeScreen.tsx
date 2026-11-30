@@ -54,6 +54,7 @@ import {
   type ConnectionsDetailUpdate,
   type ProxyMode,
   type ProxyModeType,
+  type ProxyStatus,
   type RuleAction,
   type ServerConfig,
   type TrafficStats,
@@ -96,7 +97,7 @@ import { deriveTakeoverConnState } from '@/components/screens/home/connection-st
 import { configSaveErrorText } from '@/domain/action-error-text';
 import type { ServiceId } from '@/contracts/unlock-detection';
 import { UNLOCK_SERVICES, unlockBadgeSrc } from './unlock-services';
-import { createRunWrite, writeErrorsFromProxyStatus } from './write-errors';
+import { createRunWrite, iosVpnProfileRemovalFailure, withoutWriteError, writeErrorsFromProxyStatus } from './write-errors';
 import { EMPTY_TRAFFIC_BUFFER, pushTrafficStats, type TrafficBuffer } from './traffic-buffer';
 import {
   applyDetail,
@@ -108,7 +109,7 @@ import {
   totalBytesOf,
   type ActiveTable,
 } from './aggregate';
-import { closeMobileForm, openMobileForm } from '../forms/form-store';
+import { closeMobileForm, openMobileForm, useMobileFormStore } from '../forms/form-store';
 import { protocolLabel } from '@/components/screens/nodes/nodes-logic';
 import { HomeScreenView, ROUTING_KEY, RULE_ACTION_KEY } from './HomeScreenView';
 import { useHomeSpeedTest } from './use-home-speed-test';
@@ -162,6 +163,7 @@ export function MobileHomeScreen(): ReactElement {
   const [writeErrors, setWriteErrors] = useState<WriteErrors>({});
   const [iosPreviousOperationUnconfirmed, setIosPreviousOperationUnconfirmed] = useState(false);
   const [iosProfileRemovalPending, setIosProfileRemovalPending] = useState(false);
+  const [removedIosProfileFrom, setRemovedIosProfileFrom] = useState<ProxyStatus | null>(null);
   const mounted = useRef(false);
   const routingIntent = useRef<{ mode: ProxyMode } | null>(null);
   const [manualCheckBusy, setManualCheckBusy] = useState(false);
@@ -201,6 +203,9 @@ export function MobileHomeScreen(): ReactElement {
   const loadConfig = useAppStore((s) => s.loadConfig);
 
   const proxyRunning = proxyStatus?.running === true;
+  // A confirmed removal settles only the old warning, even if the status refresh fails.
+  const proxyErrorCode = proxyStatus === removedIosProfileFrom
+    && proxyStatus?.errorCode === ProxyErrorCode.IOS_PREVIOUS_OPERATION_UNCONFIRMED ? undefined : proxyStatus?.errorCode;
   const systemVpn = proxyStatus?.androidSystemVpn;
   const unlockCooldown = useUnlockCooldown(proxyRunning ? unlock.lastRunAt : null);
   const routing = (config?.proxyMode ?? 'smart') as ProxyMode;
@@ -313,7 +318,7 @@ export function MobileHomeScreen(): ReactElement {
         ? 'stopping'
         : proxyRunning
           ? 'running'
-          : proxyStatus?.errorCode !== undefined
+          : proxyErrorCode !== undefined
             ? 'error'
             : 'stopped';
 
@@ -512,11 +517,12 @@ export function MobileHomeScreen(): ReactElement {
    */
   const offerIosProfileRecovery = typeof document !== 'undefined' && document.documentElement.dataset.mobileOs === 'ios'
     && (core === 'stopped' || core === 'error')
-    && proxyStatus?.errorCode !== ProxyErrorCode.IOS_SESSION_ACTIVE
-    && (iosPreviousOperationUnconfirmed || (!writeErrors.connect
-      && proxyStatus?.errorCode === ProxyErrorCode.IOS_PREVIOUS_OPERATION_UNCONFIRMED));
+    && proxyErrorCode !== ProxyErrorCode.IOS_SESSION_ACTIVE
+    && (iosPreviousOperationUnconfirmed
+      || proxyErrorCode === ProxyErrorCode.IOS_PREVIOUS_OPERATION_UNCONFIRMED);
 
   const onToggleConnect = useCallback(() => {
+    setWriteErrors((prev) => withoutWriteError(prev, 'remove-ios-vpn-profile'));
     void runWrite(
       'connect',
       async () => {
@@ -544,16 +550,21 @@ export function MobileHomeScreen(): ReactElement {
         confirmLabel: t('common.delete'),
         danger: true,
         onConfirm: async () => {
+          if (!useMobileFormStore.getState().hasInstance(instanceId)) return;
           closeMobileForm(instanceId);
+          if (!mounted.current) return;
           setIosProfileRemovalPending(true);
-          setIosPreviousOperationUnconfirmed(true);
+          setWriteErrors((prev) => withoutWriteError(prev, 'remove-ios-vpn-profile'));
+          const previousStatus = useAppStore.getState().proxyStatus;
           try {
-            await runWrite('connect', async () => {
+            await runWrite('remove-ios-vpn-profile', async () => {
               await api.proxy.removeIosVpnProfile();
               setIosPreviousOperationUnconfirmed(false);
-              await useAppStore.getState().refreshProxyStatus();
+              setRemovedIosProfileFrom(previousStatus);
+              setWriteErrors((prev) => withoutWriteError(prev, 'connect'));
               toast.success(t('mobileHome.iosVpnProfileRemoved'));
-            }, () => mounted.current, t('mobileHome.iosVpnProfileRemoveFailed'));
+              void useAppStore.getState().refreshProxyStatus();
+            }, () => mounted.current, (error) => iosVpnProfileRemovalFailure(t, error));
           } finally {
             setIosProfileRemovalPending(false);
           }
@@ -851,7 +862,7 @@ export function MobileHomeScreen(): ReactElement {
   return (
     <HomeScreenView
       t={t}
-      writeErrors={writeErrorsFromProxyStatus(writeErrors, proxyStatus, t)}
+      writeErrors={writeErrorsFromProxyStatus(writeErrors, { running: proxyRunning, errorCode: proxyErrorCode }, t)}
       core={core}
       systemVpn={systemVpn}
       connState={connState}

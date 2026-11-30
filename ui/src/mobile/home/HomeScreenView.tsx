@@ -617,11 +617,15 @@ export function HomeScreenView(props: HomeScreenViewProps): ReactElement {
               : props.iosProfileRecovery?.canRecover ? 'mobileHome.iosVpnProfileRecover' : 'mobileHome.connect')}</span>
           </button>
         </div>
-        <WriteError id="connect" errors={err} />
-        {props.iosProfileRecovery && (
+        {!props.iosProfileRecovery && <WriteError id="connect" errors={err} />}
+      </header>
+      {props.iosProfileRecovery && (
+        <div className="h-vpn-profile-recovery">
+          <WriteError id="connect" errors={err} />
           <button
             type="button"
-            className="h-noticeact h-vpn-profile-action"
+            className="m-form-btn h-vpn-profile-action"
+            data-write-control="remove-ios-vpn-profile"
             onClick={props.iosProfileRecovery.onRemove}
             disabled={props.iosProfileRecovery.pending}
             aria-busy={props.iosProfileRecovery.pending}
@@ -629,8 +633,9 @@ export function HomeScreenView(props: HomeScreenViewProps): ReactElement {
             {props.iosProfileRecovery.pending && <ActionBusy />}
             {t('mobileHome.iosVpnProfileRemove')}
           </button>
-        )}
-      </header>
+          <WriteError id="remove-ios-vpn-profile" errors={err} />
+        </div>
+      )}
 
       {/* 相关能力共用外框；内部各卡仍持有原来的动作、错误和弹层。 */}
       <div className="h-flow">
