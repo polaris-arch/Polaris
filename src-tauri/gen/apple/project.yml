@@ -47,7 +47,7 @@ targets:
         PolarisAppGroup: $(POLARIS_APP_GROUP)
         UILaunchStoryboardName: LaunchScreen
         UIApplicationSceneManifest:
-          UIApplicationSupportsMultipleScenes: true
+          UIApplicationSupportsMultipleScenes: false
           UISceneConfigurations:
             UIWindowSceneSessionRoleApplication:
               - UISceneConfigurationName: Default Configuration
