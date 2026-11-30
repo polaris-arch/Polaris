@@ -3008,6 +3008,21 @@ const CFG_REGISTRY: &[CfgSite] = &[
         "`tray_present()` 的移动端孪生体（恒 false）。同侧同答。",
     ),
     (
+        "src-tauri/src/tray/model.rs",
+        "target_os = \"android\"",
+        1,
+        IosSide::DiffersRight,
+        "Android 首次建窗前从 Application 配置读取系统明暗。Tao 的 Android 窗口主题固定返回浅色，\
+         iOS 不使用 Android JNI 配置。",
+    ),
+    (
+        "src-tauri/src/tray/model.rs",
+        "not(target_os = \"android\")",
+        1,
+        IosSide::DiffersRight,
+        "iOS 与桌面沿用现存窗口的系统主题读数，无窗时保留原有兜底。Android 走自身的配置读取。",
+    ),
+    (
         "src-tauri/src/tray/window.rs",
         "desktop",
         1,
@@ -4994,7 +5009,7 @@ const IOS_SIDE_CENSUS: &[(&str, usize)] = &[
     // startup_tasks branches. System VPN projection, exact Stop custody and
     // bounded cold Stop observation contribute eleven sites including the phase re-export.
     // Shared Tailnet reconnect advice moves 22 sites to the same side and adds two platform-specific events.
-    ("DiffersRight", 483),
+    ("DiffersRight", 485),
     // Plan-first node edits add two sites whose iOS side needs device evidence:
     // save-only beside pending changes (server.rs) and immediate deferred deletions
     // while stopped, now shared by every offline edit in runtime_config.rs.

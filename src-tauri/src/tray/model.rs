@@ -1,14 +1,11 @@
 //! 托盘状态轴 / 文案键映射 / 原生面主题 / FakeIP-TUN 待纠正快照（纯函数与纯类型，零 tauri 副作用
 //! 除 [`ui_theme`]/[`os_dark`]/[`native_dark`] 三个 app 侧薄封装读）。
-//! 从 `tray.rs` 整段搬出（Phase 4A 批 B6），`use super::TRAY_LABEL` 是本模块唯一回指 façade 的项。
+//! 从 `tray.rs` 整段搬出（Phase 4A 批 B6），`super::TRAY_LABEL` 是本模块唯一回指 façade 的项。
 
 use serde_json::Value;
 use tauri::{AppHandle, Manager};
 
 use crate::i18n::{key, t, Lang};
-
-#[cfg(not(target_os = "android"))]
-use super::TRAY_LABEL;
 
 /// 托盘视觉状态（四态）。图标形态与 tooltip 都由它单点决定。
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -300,7 +297,7 @@ fn os_dark(_app: &AppHandle) -> Option<bool> {
 fn os_dark(app: &AppHandle) -> Option<bool> {
     for label in [
         "main",
-        TRAY_LABEL,
+        super::TRAY_LABEL,
         crate::runtime::update_popup::POPUP_LABEL,
     ] {
         if let Some(w) = app.get_webview_window(label) {
