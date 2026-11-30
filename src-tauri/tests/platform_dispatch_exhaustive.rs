@@ -177,6 +177,12 @@ const WILDCARD_ALLOW: &[(&str, &str, &str)] = &[
 /// 一次。只判「有没有」会让「同文件里又加了一处一模一样的比较」静默通过。
 type Comparison = (&'static str, &'static str, usize, &'static str);
 const COMPARISON_REGISTRY: &[Comparison] = &[
+    (
+        "src-tauri/src/runtime/proxy/tailnet_rules.rs",
+        "let is_ios = matches!(self.helper.platform(), polaris_helper_proto::Platform::Ios)",
+        1,
+        "On iOS the live STATUS self identity must agree with the admitted writer before showing Tailnet reconnect advice. Android retains its existing status predicate.",
+    ),
     // R14: exact supported-domain comparisons and bounded negative fixture.
     (
         "crates/system-integration/src/route_ops.rs",
@@ -2484,59 +2490,73 @@ type CfgSite = (&'static str, &'static str, usize, IosSide, &'static str);
 const CFG_REGISTRY: &[CfgSite] = &[
     (
         "src-tauri/src/runtime/proxy.rs",
-        "target_os = \"android\"",
+        "any(target_os = \"android\", target_os = \"ios\")",
         1,
-        IosSide::DiffersRight,
-        "Only Android emits the separate Tailnet route reconnect reason in ProxyStatus.",
+        IosSide::WithAndroid,
+        "Both mobile targets emit the separate Tailnet route reconnect reason in ProxyStatus.",
     ),
     (
         "src-tauri/src/runtime/proxy/startup.rs",
-        "target_os = \"android\"",
+        "any(target_os = \"android\", target_os = \"ios\")",
         1,
-        IosSide::DiffersRight,
-        "Android's new Main status starts without a Tailnet reconnect reason until its own qualified STATUS arrives.",
+        IosSide::WithAndroid,
+        "A new mobile Main starts without Tailnet advice until its own qualified STATUS arrives.",
     ),
     (
         "src-tauri/src/runtime/proxy.rs",
-        "any(target_os = \"android\", test)",
+        "any(target_os = \"android\", target_os = \"ios\", test)",
         2,
-        IosSide::DiffersRight,
-        "The confirmed reconnect stamp belongs to the Android VPN status and is also visible to host fixtures.",
+        IosSide::WithAndroid,
+        "The reconnect stamp is shared by mobile status and host fixtures.",
     ),
     (
         "src-tauri/src/runtime/proxy/coex_observer.rs",
-        "any(target_os = \"android\", test)",
+        "any(target_os = \"android\", target_os = \"ios\", test)",
         1,
-        IosSide::DiffersRight,
-        "Android reconnect advice is bound to the currently accepted config stamp.",
+        IosSide::WithAndroid,
+        "Mobile reconnect advice is bound to the currently accepted config stamp.",
     ),
     (
         "src-tauri/src/runtime/proxy/runtime_config.rs",
-        "any(target_os = \"android\", test)",
+        "any(target_os = \"android\", target_os = \"ios\", test)",
         1,
-        IosSide::DiffersRight,
-        "Android reads the admitted physical TUN projection for peer reachability advice.",
+        IosSide::WithAndroid,
+        "Mobile reconnect advice reads the accepted, platform-specific TUN projection.",
     ),
     (
         "src-tauri/src/runtime/proxy/tailnet_rules.rs",
-        "any(target_os = \"android\", test)",
+        "any(target_os = \"android\", target_os = \"ios\", test)",
         14,
-        IosSide::DiffersRight,
-        "Retain Android's generation-bound peer reachability advice as a sparse destination set. Host tests exercise the same projection.",
+        IosSide::WithAndroid,
+        "Mobile reconnect advice retains only generation-bound sparse gaps. Host tests exercise the same projection.",
     ),
     (
         "src-tauri/src/runtime/proxy/tailnet_rules.rs",
-        "not(any(target_os = \"android\", test))",
+        "not(any(target_os = \"android\", target_os = \"ios\", test))",
         1,
-        IosSide::DiffersRight,
-        "Other production targets have no Android reconnect evidence to revoke.",
+        IosSide::WithAndroid,
+        "Desktop targets have no mobile reconnect advice to revoke.",
     ),
     (
         "src-tauri/src/runtime/proxy/ts_exit.rs",
-        "any(target_os = \"android\", test)",
+        "any(target_os = \"android\", target_os = \"ios\", test)",
+        1,
+        IosSide::WithAndroid,
+        "Qualified mobile Main STATUS can update reconnect advice without changing native routing or ownership.",
+    ),
+    (
+        "src-tauri/src/runtime/proxy/tailnet_rules.rs",
+        "target_os = \"android\"",
         1,
         IosSide::DiffersRight,
-        "Confirmed Android Main STATUS can update the advisory without changing native ownership or reload receipts.",
+        "Android sends reconnect advice changes through its existing proxy status event.",
+    ),
+    (
+        "src-tauri/src/runtime/proxy/tailnet_rules.rs",
+        "target_os = \"ios\"",
+        1,
+        IosSide::DiffersRight,
+        "iOS sends reconnect advice changes through its existing VPN status event.",
     ),
     (
         "src-tauri/src/runtime/proxy.rs",
@@ -4973,7 +4993,8 @@ const IOS_SIDE_CENSUS: &[(&str, usize)] = &[
     // Cold-session reconciliation moves out of lib.rs and contributes two
     // startup_tasks branches. System VPN projection, exact Stop custody and
     // bounded cold Stop observation contribute eleven sites including the phase re-export.
-    ("DiffersRight", 503),
+    // Shared Tailnet reconnect advice moves 22 sites to the same side and adds two platform-specific events.
+    ("DiffersRight", 483),
     // Plan-first node edits add two sites whose iOS side needs device evidence:
     // save-only beside pending changes (server.rs) and immediate deferred deletions
     // while stopped, now shared by every offline edit in runtime_config.rs.
@@ -5007,7 +5028,8 @@ const IOS_SIDE_CENSUS: &[(&str, usize)] = &[
     // desktop main-window destruction path that retires Tailscale drafts.
     // The desktop maximize split adds 11 mobile-axis sites: window commands (3),
     // event name (1), app setup (5), and startup observation (2).
-    ("WithAndroid", 159),
+    // Both mobile targets now use the same generation-bound Tailnet reconnect projection.
+    ("WithAndroid", 181),
 ];
 
 /// 「债」的两个格子。同样只写名字，不写 `IosSide::`，理由同 [`IOS_SIDE_CENSUS`]。

@@ -1,7 +1,7 @@
 import { useTranslation } from 'react-i18next';
 import { useAppStore } from '@/store/app-store';
 
-/** Show one Home reconnect instruction for the Android reasons currently in effect. */
+/** Show one Home reconnect instruction for the mobile reasons currently in effect. */
 export function MobileReconnectNotice() {
   const { t } = useTranslation();
   const native = useAppStore((state) => state.proxyStatus?.reconnectRequired ?? false);

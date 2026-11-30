@@ -2678,7 +2678,7 @@ impl ProxyRuntime {
             // 读时投影字段，存储态恒 false（真值 = `start_inflight` 计数，见字段文档）。
             starting: false,
             reconnect_required: false,
-            #[cfg(target_os = "android")]
+            #[cfg(any(target_os = "android", target_os = "ios"))]
             tailnet_reconnect_required: false,
             #[cfg(target_os = "android")]
             android_system_vpn: None,

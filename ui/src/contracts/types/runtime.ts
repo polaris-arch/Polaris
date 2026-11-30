@@ -48,7 +48,7 @@ export interface ProxyStatus {
   starting?: boolean;
   /** Android native dual-mode reload was refused; connect again through Polaris. */
   reconnectRequired?: boolean;
-  /** Reconnecting the Android TUN applies routes for newly discovered Tailscale devices. */
+  /** A mobile TUN reconnect is needed to apply routes for newly discovered Tailscale devices. */
   tailnetReconnectRequired?: boolean;
   /** Live Android system VPN observation without App-owned route or runtime custody. */
   androidSystemVpn?: 'starting' | 'ready' | 'closing' | 'unavailable';

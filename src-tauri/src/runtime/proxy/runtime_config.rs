@@ -414,16 +414,16 @@ pub(super) struct RuntimeConfigBaseline {
 }
 
 impl RuntimeConfigBaseline {
-    #[cfg(any(target_os = "android", test))]
-    pub(super) fn android_tun_for_tailnet_notice(
+    #[cfg(any(target_os = "android", target_os = "ios", test))]
+    pub(super) fn mobile_tun_for_tailnet_notice(
         &self,
-    ) -> Option<(&polaris_config_engine::singbox::Inbound, &[String])> {
+    ) -> Option<(&polaris_config_engine::singbox::Inbound, &str, &[String])> {
         let tun = self
             .generated
             .inbounds
             .iter()
             .find(|inbound| inbound.type_field == "tun" && inbound.auto_route == Some(true))?;
-        Some((tun, &self.deps.own_lan_cidrs))
+        Some((tun, &self.deps.platform, &self.deps.own_lan_cidrs))
     }
 
     pub(super) fn dormant_mesh_modes(&self) -> bool {
@@ -1812,7 +1812,7 @@ impl ProxyRuntime {
             None
         };
         if let Ok(mut baseline) = self.runtime_config_baseline.write() {
-            self.clear_android_tailnet_reconnect();
+            self.clear_tailnet_reconnect();
             if let Some(owner) = baseline
                 .as_ref()
                 .and_then(|b| b.protected_physical_root.as_ref())
@@ -1871,7 +1871,7 @@ impl ProxyRuntime {
         ))
     }
     pub(super) fn clear_runtime_config_baseline(&self) {
-        self.clear_android_tailnet_reconnect();
+        self.clear_tailnet_reconnect();
         if let Ok(mut baseline) = self.runtime_config_baseline.write() {
             if let Some(previous) = baseline.take() {
                 previous.api_epoch.invalidate();
@@ -3958,7 +3958,7 @@ impl ProxyRuntime {
             return self.remember_runtime_result(result);
         }
         if tailnet_notice_revoked {
-            super::android_bridge::publish_status_invalidation();
+            super::tailnet_rules::notify_tailnet_reconnect_changed();
         }
         let apply_started_at = Instant::now();
         let result = client
@@ -4425,7 +4425,7 @@ impl ProxyRuntime {
                 )
             });
             if previous.observed_active != active {
-                tailnet_notice_revoked = self.clear_android_tailnet_reconnect();
+                tailnet_notice_revoked = self.clear_tailnet_reconnect();
             }
             *baseline = Some(RuntimeConfigBaseline {
                 management: previous.management.clone(),
@@ -4490,7 +4490,7 @@ impl ProxyRuntime {
             return Err(RuntimeClaimError::Rejected);
         }
         if tailnet_notice_revoked {
-            super::android_bridge::publish_status_invalidation();
+            super::tailnet_rules::notify_tailnet_reconnect_changed();
         }
         Ok((
             tailnet_context_changed,

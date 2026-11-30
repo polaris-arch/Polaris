@@ -2635,14 +2635,21 @@ async fn unknown_receipt_needs_expiry_or_exact_unapplied_rejection() {
 }
 
 #[tokio::test]
-async fn android_tailnet_reconnect_is_only_required_for_a_current_excluded_peer() {
+async fn tailnet_reconnect_is_only_required_for_a_current_excluded_peer() {
+    for (platform, tag) in [(Platform::Android, "android"), (Platform::Ios, "ios")] {
+        assert_tailnet_reconnect_for_excluded_peer(platform, tag).await;
+    }
+}
+
+async fn assert_tailnet_reconnect_for_excluded_peer(platform: Platform, tag: &str) {
     use polaris_config_engine::builder::generate_sing_box_config;
     use polaris_config_engine::user_config::cidr::cidr_contains;
 
-    let (rt, _dir) = crate::runtime::proxy::tests::test_runtime_on(Platform::Android);
+    let (rt, _dir) = crate::runtime::proxy::tests::test_runtime_on(platform);
     let mut raw = runnable_config_fixture();
     raw["servers"] = json!([{"id":"ts","name":"ts","protocol":"tailscale","tailscaleSettings":{}}]);
     raw["selectedServerId"] = json!("ts");
+    raw["enableIPv6"] = json!(false);
     let config: UserConfig = serde_json::from_value(raw.clone()).unwrap();
     let generation = rt.gate.generation();
     rt.write_tailnet_rule_files_for_generation(&config, &raw, generation)
@@ -2651,7 +2658,7 @@ async fn android_tailnet_reconnect_is_only_required_for_a_current_excluded_peer(
 
     let start = |generation, own_lan: Option<&str>| {
         let mut deps = rt.generate_deps(9090, 0, 0, None, &[], &raw, false);
-        deps.platform = "android".into();
+        deps.platform = tag.into();
         deps.own_lan_cidrs = own_lan.map(str::to_owned).into_iter().collect();
         let generated = generate_sing_box_config(&config, &BTreeMap::new(), &deps).unwrap();
         let covered = generated
@@ -2675,7 +2682,7 @@ async fn android_tailnet_reconnect_is_only_required_for_a_current_excluded_peer(
         );
         rt.commit_coex_current_config(raw.clone());
         rt.activate_tailnet_context(generation, bindings);
-        assert!(!rt.android_tailnet_reconnect_required(generation));
+        assert!(!rt.tailnet_reconnect_required(generation));
         (rt.tailnet_context().unwrap(), covered)
     };
 
@@ -2685,6 +2692,7 @@ async fn android_tailnet_reconnect_is_only_required_for_a_current_excluded_peer(
             backend_state: "Running".into(),
             self_: Some(daemon::TailscalePeer {
                 tailscale_i_ps: vec!["100.64.0.28".into()],
+                stable_id: "self".into(),
                 ..Default::default()
             }),
             user_groups: peer
@@ -2709,21 +2717,24 @@ async fn android_tailnet_reconnect_is_only_required_for_a_current_excluded_peer(
             context.generation,
             context.token
         ));
-        assert_eq!(
-            rt.android_tailnet_reconnect_required(context.generation),
-            expected
-        );
+        assert_eq!(rt.tailnet_reconnect_required(context.generation), expected);
     };
 
-    let (context, excludes_peer) = start(generation, None);
+    let (initial_context, excludes_peer) = start(generation, None);
     assert!(excludes_peer);
-    observe(&context, None, false);
+    observe(&initial_context, None, false);
+    let context = rt.tailnet_context().unwrap();
+    let mut unrelated = frame(Some(("100.64.0.29", true)));
+    unrelated.endpoints[0].endpoint_tag = "unbound".into();
+    assert!(rt.apply_ts_status_frame(&unrelated, &context.tag_to_id(), generation, context.token));
+    assert!(!rt.tailnet_reconnect_required(generation));
+    observe(&context, Some(("fd7a:115c:a1e0::29", true)), false);
     observe(&context, Some(("100.64.0.29", false)), false);
     observe(&context, Some(("100.64.0.29", true)), true);
     {
         let _relay = rt.tailnet_routes.lock().unwrap();
         let _baseline = rt.runtime_config_baseline.write().unwrap();
-        assert!(rt.android_tailnet_reconnect_required(generation));
+        assert!(rt.tailnet_reconnect_required(generation));
     }
     let mut traffic_only = frame(Some(("100.64.0.29", true)));
     traffic_only.endpoints[0].user_groups[0].peers[0].tx_bytes = 123;
@@ -2741,13 +2752,13 @@ async fn android_tailnet_reconnect_is_only_required_for_a_current_excluded_peer(
     let mut renamed = raw.clone();
     renamed["servers"][0]["name"] = json!("renamed");
     rt.commit_coex_current_config(renamed);
-    assert!(!rt.android_tailnet_reconnect_required(generation));
+    assert!(!rt.tailnet_reconnect_required(generation));
     {
         let _publication = rt.gate.lock_generation_publication();
         let mut state = rt.tailnet_routes.lock().unwrap();
-        assert!(rt.refresh_android_tailnet_reconnect(&mut state, &context, &events));
-        assert!(rt.android_tailnet_reconnect_required(generation));
-        assert!(!rt.refresh_android_tailnet_reconnect(&mut state, &context, &events));
+        assert!(rt.refresh_tailnet_reconnect(&mut state, &context, &events));
+        assert!(rt.tailnet_reconnect_required(generation));
+        assert!(!rt.refresh_tailnet_reconnect(&mut state, &context, &events));
     }
     observe(&context, Some(("100.64.0.29", false)), false);
     observe(&context, Some(("100.64.0.29", true)), true);
@@ -2758,7 +2769,7 @@ async fn android_tailnet_reconnect_is_only_required_for_a_current_excluded_peer(
             rt.suspend_tailnet_context(&no_bindings),
             Some((context.token, true)),
         );
-        assert!(!rt.android_tailnet_reconnect_required(generation));
+        assert!(!rt.tailnet_reconnect_required(generation));
         assert_eq!(
             rt.suspend_tailnet_context(&no_bindings),
             Some((context.token, false)),
@@ -2768,7 +2779,7 @@ async fn android_tailnet_reconnect_is_only_required_for_a_current_excluded_peer(
     observe(&context, Some(("100.64.0.29", true)), true);
 
     let next = rt.bump_generation();
-    assert!(!rt.android_tailnet_reconnect_required(generation));
+    assert!(!rt.tailnet_reconnect_required(generation));
     assert!(!rt.apply_ts_status_frame(
         &frame(Some(("100.64.0.29", true))),
         &context.tag_to_id(),

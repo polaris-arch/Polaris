@@ -527,15 +527,21 @@ impl ProxyRuntime {
                 snap.actual_server_id = None;
             }
             snap.tailnet_reconnect_required =
-                snap.running && self.android_tailnet_reconnect_required(snap.main_generation);
+                snap.running && self.tailnet_reconnect_required(snap.main_generation);
         }
         #[cfg(target_os = "ios")]
-        if snap.running && tauri_plugin_polaris_ios::observed_running() == Some(false) {
-            // NE liveness is enough to update display; original stop custody is unchanged.
-            snap.running = false;
-            snap.start_time = None;
-            snap.uptime = None;
-            snap.actual_server_id = None;
+        {
+            let observed_running = tauri_plugin_polaris_ios::observed_running();
+            if snap.running && observed_running == Some(false) {
+                // NE liveness is enough to update display; original stop custody is unchanged.
+                snap.running = false;
+                snap.start_time = None;
+                snap.uptime = None;
+                snap.actual_server_id = None;
+            }
+            snap.tailnet_reconnect_required = snap.running
+                && observed_running == Some(true)
+                && self.tailnet_reconnect_required(snap.main_generation);
         }
         #[cfg(not(any(target_os = "android", target_os = "ios")))]
         let _ = snap;

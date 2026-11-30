@@ -1505,14 +1505,18 @@ fn proxy_status_serializes_camel_case_contract() {
         subscription_update_in_port: 45679,
         starting: false,
         reconnect_required: true,
-        #[cfg(target_os = "android")]
+        #[cfg(any(target_os = "android", target_os = "ios"))]
         tailnet_reconnect_required: true,
+        #[cfg(target_os = "android")]
+        android_system_vpn: None,
+        #[cfg(target_os = "ios")]
+        ios_system_vpn: None,
     };
     let v = serde_json::to_value(&s).unwrap();
     assert_eq!(v["running"], true);
     assert_eq!(v["mainGeneration"], 7);
     assert_eq!(v["actualServerId"], "measured-node");
-    #[cfg(target_os = "android")]
+    #[cfg(any(target_os = "android", target_os = "ios"))]
     {
         assert_eq!(v["tailnetReconnectRequired"], true);
         let stopped = serde_json::to_value(ProxyStatus::default()).unwrap();

@@ -5,11 +5,11 @@
 //! core reload or reconfigure the already-applied physical TUN.
 
 use std::collections::BTreeMap;
-#[cfg(any(target_os = "android", test))]
+#[cfg(any(target_os = "android", target_os = "ios", test))]
 use std::collections::BTreeSet;
 use std::net::IpAddr;
 use std::path::PathBuf;
-#[cfg(any(target_os = "android", test))]
+#[cfg(any(target_os = "android", target_os = "ios", test))]
 use std::sync::atomic::Ordering;
 use std::sync::PoisonError;
 
@@ -32,6 +32,13 @@ use serde_json::Value;
 // Functional source/input byte boundary, independent of report CIDR display caps.
 // Startup, hot preflight and readback share the existing 1 MiB source-file limit.
 pub(super) const MAX_TAILNET_RULE_BYTES: usize = 1024 * 1024;
+
+pub(super) fn notify_tailnet_reconnect_changed() {
+    #[cfg(target_os = "android")]
+    super::android_bridge::publish_status_invalidation();
+    #[cfg(target_os = "ios")]
+    tauri_plugin_polaris_ios::notify_vpn_status_changed();
+}
 
 /// 文件内容形态：sing-box headless rule-set 的 **source JSON**（非二进制 `.srs`）。
 ///
@@ -266,13 +273,13 @@ pub(super) struct TailnetRouteState {
     pub(super) limited: bool,
     pub(super) active: Option<TailnetRouteContext>,
     history: BTreeMap<String, TailnetHistory>,
-    #[cfg(any(target_os = "android", test))]
-    reconnect: Option<AndroidTailnetReconnect>,
+    #[cfg(any(target_os = "android", target_os = "ios", test))]
+    reconnect: Option<TailnetReconnect>,
 }
 
-#[cfg(any(target_os = "android", test))]
+#[cfg(any(target_os = "android", target_os = "ios", test))]
 #[derive(Clone)]
-struct AndroidTailnetReconnect {
+struct TailnetReconnect {
     config_generation: u64,
     graph: Option<polaris_singbox_grpc::daemon::RuntimeIdentity>,
     token: u64,
@@ -449,7 +456,7 @@ impl ProxyRuntime {
         }) {
             return false;
         }
-        self.clear_android_tailnet_reconnect();
+        self.clear_tailnet_reconnect();
         let mut next = state.clone();
         for (id, binding) in &mut bindings {
             if let Some(prior) = next
@@ -535,8 +542,8 @@ impl ProxyRuntime {
             .is_some_and(|active| active.generation < generation)
         {
             state.active = None;
-            self.clear_android_tailnet_reconnect();
-            #[cfg(any(target_os = "android", test))]
+            self.clear_tailnet_reconnect();
+            #[cfg(any(target_os = "android", target_os = "ios", test))]
             {
                 state.reconnect = None;
             }
@@ -552,8 +559,8 @@ impl ProxyRuntime {
             .lock()
             .unwrap_or_else(PoisonError::into_inner);
         state.active = None;
-        self.clear_android_tailnet_reconnect();
-        #[cfg(any(target_os = "android", test))]
+        self.clear_tailnet_reconnect();
+        #[cfg(any(target_os = "android", target_os = "ios", test))]
         {
             state.reconnect = None;
         }
@@ -580,7 +587,7 @@ impl ProxyRuntime {
             return None;
         }
         active.suspended = true;
-        let notice_revoked = self.clear_android_tailnet_reconnect();
+        let notice_revoked = self.clear_tailnet_reconnect();
         Some((active.token, notice_revoked))
     }
     pub(super) fn resume_tailnet_context(&self, generation: u64, token: u64) {
@@ -717,28 +724,25 @@ impl ProxyRuntime {
             .collect()
     }
 
-    #[cfg(any(target_os = "android", test))]
-    pub(super) fn android_tailnet_reconnect_required(&self, generation: u64) -> bool {
-        let config = self.android_tailnet_reconnect_config.load(Ordering::SeqCst);
+    #[cfg(any(target_os = "android", target_os = "ios", test))]
+    pub(super) fn tailnet_reconnect_required(&self, generation: u64) -> bool {
+        let config = self.tailnet_reconnect_config.load(Ordering::SeqCst);
         config != 0
             && self.gate.generation() == generation
             && self.coex.accepted_config_generation() == Some(config)
     }
 
-    pub(super) fn clear_android_tailnet_reconnect(&self) -> bool {
-        #[cfg(any(target_os = "android", test))]
-        return self
-            .android_tailnet_reconnect_config
-            .swap(0, Ordering::SeqCst)
-            != 0;
-        #[cfg(not(any(target_os = "android", test)))]
+    pub(super) fn clear_tailnet_reconnect(&self) -> bool {
+        #[cfg(any(target_os = "android", target_os = "ios", test))]
+        return self.tailnet_reconnect_config.swap(0, Ordering::SeqCst) != 0;
+        #[cfg(not(any(target_os = "android", target_os = "ios", test)))]
         false
     }
 
-    /// STATUS proves membership; the accepted graph proves the TUN exclusion.
-    /// The published advice is independent of the watched rule-file receipt.
-    #[cfg(any(target_os = "android", test))]
-    pub(super) fn refresh_android_tailnet_reconnect(
+    /// Match a live peer from the current STATUS against the accepted TUN exclusions.
+    /// Advice does not require the watched rule file to have reloaded yet.
+    #[cfg(any(target_os = "android", target_os = "ios", test))]
+    pub(super) fn refresh_tailnet_reconnect(
         &self,
         state: &mut TailnetRouteState,
         context: &TailnetRouteContext,
@@ -747,17 +751,14 @@ impl ProxyRuntime {
         let config = if state.limited {
             0
         } else {
-            self.android_tailnet_peer_gap(state, context, events)
-                .unwrap_or(0)
+            self.tailnet_peer_gap(state, context, events).unwrap_or(0)
         };
-        let previous = self
-            .android_tailnet_reconnect_config
-            .swap(config, Ordering::SeqCst);
+        let previous = self.tailnet_reconnect_config.swap(config, Ordering::SeqCst);
         previous != config
     }
 
-    #[cfg(any(target_os = "android", test))]
-    fn android_tailnet_peer_gap(
+    #[cfg(any(target_os = "android", target_os = "ios", test))]
+    fn tailnet_peer_gap(
         &self,
         state: &mut TailnetRouteState,
         context: &TailnetRouteContext,
@@ -776,9 +777,8 @@ impl ProxyRuntime {
                 || cache.config_generation != config_generation
                 || cache.graph != baseline.observed_active
         }) {
-            let gaps =
-                Self::android_tailnet_route_gaps(state, context, raw, baseline).unwrap_or_default();
-            state.reconnect = Some(AndroidTailnetReconnect {
+            let gaps = Self::tailnet_route_gaps(state, context, raw, baseline).unwrap_or_default();
+            state.reconnect = Some(TailnetReconnect {
                 config_generation,
                 token: context.token,
                 graph: baseline.observed_active.clone(),
@@ -786,13 +786,25 @@ impl ProxyRuntime {
             });
         }
         let gaps = &state.reconnect.as_ref()?.peer_gaps;
+        let is_ios = matches!(self.helper.platform(), polaris_helper_proto::Platform::Ios);
         (!gaps.is_empty()
             && events.iter().any(|event| {
                 let Some(hosts) = gaps.get(&event.server_id) else {
                     return false;
                 };
+                let self_id = event
+                    .details
+                    .self_peer
+                    .as_ref()
+                    .and_then(|peer| peer.stable_id.as_deref());
                 event.logged_in
                     && event.exit_ready()
+                    && (!is_ios
+                        || context
+                            .bindings
+                            .get(&event.server_id)
+                            .and_then(|binding| binding.identity.stable_id.as_deref())
+                            .is_some_and(|bound| self_id == Some(bound)))
                     && event
                         .details
                         .user_groups
@@ -808,8 +820,8 @@ impl ProxyRuntime {
 
     /// Preclassify only hosts whose coverage changes on a normal reconnect.
     /// STATUS still decides whether a classified peer is live in the current binding.
-    #[cfg(any(target_os = "android", test))]
-    fn android_tailnet_route_gaps(
+    #[cfg(any(target_os = "android", target_os = "ios", test))]
+    fn tailnet_route_gaps(
         state: &TailnetRouteState,
         context: &TailnetRouteContext,
         raw: &Value,
@@ -820,7 +832,7 @@ impl ProxyRuntime {
         use polaris_config_engine::singbox::OneOrMany;
         use polaris_config_engine::user_config::cidr::cidr_contains;
 
-        let (tun, own_lan) = baseline.android_tun_for_tailnet_notice()?;
+        let (tun, platform, own_lan) = baseline.mobile_tun_for_tailnet_notice()?;
         let excluded = tun
             .route_exclude_address
             .as_ref()
@@ -862,7 +874,7 @@ impl ProxyRuntime {
         if gaps.is_empty() {
             return Some(gaps);
         }
-        let preview = preview_tun_exclusion(&config, "android", own_lan.to_vec(), observed);
+        let preview = preview_tun_exclusion(&config, platform, own_lan.to_vec(), observed);
         if !preview.tun_active {
             return None;
         }
@@ -1189,7 +1201,7 @@ impl ProxyRuntime {
                 identity.stable_id = Some(stable);
             }
             let history = state.history.entry(event.server_id.clone()).or_default();
-            #[cfg(any(target_os = "android", test))]
+            #[cfg(any(target_os = "android", target_os = "ios", test))]
             let previous_host_count = history.hosts.len();
             if history
                 .identity
@@ -1197,7 +1209,7 @@ impl ProxyRuntime {
                 .is_none_or(|prior| !prior.compatible(&identity))
             {
                 history.hosts.clear(); // first qualified frame cannot promote weak legacy hosts.
-                #[cfg(any(target_os = "android", test))]
+                #[cfg(any(target_os = "android", target_os = "ios", test))]
                 {
                     state.reconnect = None;
                 }
@@ -1209,7 +1221,7 @@ impl ProxyRuntime {
             history.fresh_hosts = valid_hosts(std::mem::take(&mut history.fresh_hosts));
             history.hosts.extend(hosts);
             history.hosts = valid_hosts(std::mem::take(&mut history.hosts));
-            #[cfg(any(target_os = "android", test))]
+            #[cfg(any(target_os = "android", target_os = "ios", test))]
             if history.hosts.len() != previous_host_count {
                 state.reconnect = None;
             }
