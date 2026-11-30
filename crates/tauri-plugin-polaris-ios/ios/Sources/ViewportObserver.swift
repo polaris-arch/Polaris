@@ -379,7 +379,7 @@ enum ScreenOrientation {
     private static let logger = Logger(subsystem: "com.polaris.app", category: "ScreenOrientation")
     private static var controllerHook: Bool?
 
-    static var followsSystem: Bool { UserDefaults.standard.bool(forKey: key) }
+    static var followsSystem: Bool { UserDefaults.standard.object(forKey: key) as? Bool ?? true }
 
     static func installLegacyDelegate() {
         if #available(iOS 26.0, *) { return }

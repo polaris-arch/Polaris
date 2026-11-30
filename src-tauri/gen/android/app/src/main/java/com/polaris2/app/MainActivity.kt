@@ -290,7 +290,7 @@ class MainActivity : TauriActivity() {
   private lateinit var backupFileLauncher: ActivityResultLauncher<Intent>
   private val appearancePreferences by lazy { getPreferences(MODE_PRIVATE) }
   private val followScreenOrientation
-    get() = appearancePreferences.getBoolean("followScreenOrientation", false)
+    get() = appearancePreferences.getBoolean("followScreenOrientation", true)
 
   internal fun screenOrientation(enabled: Boolean?): Boolean {
     if (enabled == null || enabled == followScreenOrientation) return followScreenOrientation
