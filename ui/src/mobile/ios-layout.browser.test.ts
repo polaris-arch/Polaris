@@ -1,6 +1,6 @@
 /** Real Chromium/CSS fixtures exercise the native-data consumer; these are not iPhone Duo runtime claims. */
 import { beforeAll, afterAll, describe, expect, it } from 'vitest';
-import { chromium, type Browser, type Page } from '@playwright/test';
+import { chromium, type Browser, type Locator, type Page } from '@playwright/test';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { stripTypeScriptTypes } from 'node:module';
@@ -97,6 +97,18 @@ async function observe(page: Page, name: string, selectors: string[], extra: Rec
   }), selectors) });
 }
 
+async function selectedBackground(tab: Locator) {
+  return tab.evaluate(el => {
+    const item = el.getBoundingClientRect();
+    const nav = el.closest('.m-nav')!.getBoundingClientRect();
+    const marker = getComputedStyle(el, '::before');
+    return {
+      bottomGap: nav.bottom - item.bottom + parseFloat(marker.bottom),
+      outsideHit: document.elementFromPoint(item.x + item.width / 2, item.bottom + 1)?.closest('button') === el,
+    };
+  });
+}
+
 describe('local UIKit reserved-region consumption', () => {
   it.each([['ios', 34], ['android', 24]] as const)('%s keeps every compact tab above the system inset', async (platform, inset) => {
     const page = await fixture({ platform });
@@ -131,10 +143,9 @@ describe('local UIKit reserved-region consumption', () => {
       const surface = await nav.boundingBox();
       expect(surface).toMatchObject({ x: 16, width: 408, height: platform === 'ios' ? 61 : 48 });
       expect(surface!.y + surface!.height).toBe(platform === 'ios' ? 934 : 932);
-      expect(await nav.locator('[aria-current="page"]').evaluate(el => {
-        const marker = getComputedStyle(el, '::before');
-        return { inset: marker.inset, height: marker.height };
-      })).toEqual({ inset: '2px', height: '44px' });
+      expect(await selectedBackground(nav.locator('[aria-current="page"]'))).toEqual({
+        bottomGap: 2, outsideHit: false,
+      });
       expect(await page.evaluate(() => document.elementFromPoint(innerWidth / 2, innerHeight - 2)?.className))
         .toBe(platform === 'ios' ? 'm-shell' : 'm-dock');
 
@@ -267,7 +278,7 @@ describe('local UIKit reserved-region consumption', () => {
           const { x, width, bottom } = el.getBoundingClientRect();
           return { direction: getComputedStyle(el).flexDirection, x, width, bottom };
         })).toEqual({ direction: 'row', x: (width + left - right - 480) / 2, width: 480, bottom: height - 22 });
-        expect(await selected.evaluate(el => getComputedStyle(el, '::before').inset)).toBe('2px');
+        expect(await selectedBackground(selected)).toEqual({ bottomGap: 2, outsideHit: false });
         const tabs = await bar.locator('.m-nav-item').evaluateAll((items, { left, right }) => items.map(tab => {
           const box = tab.getBoundingClientRect();
           const label = tab.querySelector('.m-nav-label')!.getBoundingClientRect();
@@ -283,7 +294,7 @@ describe('local UIKit reserved-region consumption', () => {
         }
       }
       await regions(page, [{ kind: 'division', orientation: 'vertical', x: 334, y: 0, width: 1, height: 951 }]);
-      expect(await selected.evaluate(el => getComputedStyle(el, '::before').inset)).not.toBe('2px');
+      expect(await selected.evaluate(el => getComputedStyle(el, '::before').height)).toBe('2px');
       await regions(page, []);
       for (const [width, height] of [[669, 951], [740, 900]]) {
         await page.setViewportSize({ width, height });
@@ -303,7 +314,6 @@ describe('local UIKit reserved-region consumption', () => {
       await page.setViewportSize({ width: 951, height: 669 });
       await updateUIKit(false, 'right', 951, 669);
       await settle(page);
-      expect(await selected.evaluate(el => getComputedStyle(el, '::before').inset)).not.toBe('2px');
       expect(await bar.evaluate(el => getComputedStyle(el).flexDirection)).toBe('column');
     } finally { await page.close(); }
   });

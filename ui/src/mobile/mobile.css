@@ -1037,6 +1037,7 @@ button.m-pending-text {
   padding-bottom: 0;
 }
 :root[data-mobile-os='ios'][data-ios-bottom-nav-edge] .m-shell[data-navigation='visible'] .m-nav {
+  --m-nav-capsule-pad: min(var(--sp-3), var(--safe-b));
   padding-bottom: var(--safe-b);
 }
 
@@ -1070,7 +1071,7 @@ button.m-pending-text {
   @container mchrome not (min-width: 600px) {
     :root[data-mobile-os='ios'][data-ios-bottom-nav-edge] .m-shell[data-navigation='visible'] .m-nav {
       --m-nav-inline-insets: calc(var(--safe-l) + var(--safe-r));
-      padding-bottom: min(var(--sp-3), var(--safe-b));
+      padding-bottom: var(--m-nav-capsule-pad);
       margin-bottom: max(0px, calc(var(--safe-b) - var(--sp-3)));
     }
     /* The Android dock owns the inset and keeps its pending-actions surface. */
@@ -1099,9 +1100,11 @@ button.m-pending-text {
     }
     :root[data-mobile-os='android']:not([data-mobile-navigation-rail], [data-fold-posture]) .m-shell[data-navigation='visible'] .m-dock:has(> .m-pending-slot:empty) .m-nav-item[aria-current='page']::before,
     :root[data-mobile-os='ios'][data-ios-bottom-nav-edge] .m-shell[data-navigation='visible'] .m-nav-item[aria-current='page']::before {
-      inset: 2px;
+      /* Paint into the capsule padding, outside the button's hit area. */
+      inset: 2px 2px calc(2px - var(--m-nav-capsule-pad, 0px));
       width: auto;
       height: auto;
+      pointer-events: none;
       z-index: -1;
       transform: none;
       border-radius: calc(var(--nav-h) / 2);
@@ -1116,7 +1119,7 @@ button.m-pending-text {
       margin-left: calc(var(--safe-l) + var(--m-wide-nav-gutter));
       margin-right: calc(var(--safe-r) + var(--m-wide-nav-gutter));
       padding-inline: 0;
-      padding-bottom: min(var(--sp-3), var(--safe-b));
+      padding-bottom: var(--m-nav-capsule-pad);
       margin-bottom: max(0px, calc(var(--safe-b) - var(--sp-3)));
       border-color: transparent;
       border-radius: min(calc(var(--nav-h) / 2), var(--m-overlay-safe-b));
@@ -1132,9 +1135,10 @@ button.m-pending-text {
       color: hsl(var(--flow-hi));
     }
     :root[data-mobile-os='ios'][data-ios-bottom-nav-edge]:not([data-ios-pad], [data-mobile-navigation-rail], [data-fold-posture]) .m-shell[data-navigation='visible'] .m-nav-item[aria-current='page']::before {
-      inset: 2px;
+      inset: 2px 2px calc(2px - var(--m-nav-capsule-pad));
       width: auto;
       height: auto;
+      pointer-events: none;
       z-index: -1;
       transform: none;
       border-radius: calc(var(--nav-h) / 2);
