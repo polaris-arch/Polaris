@@ -67,7 +67,7 @@
  * 组件里的 ref 跟着复位 ⇒ 那把闸的实际语义会退化成「每次进设置查一次」。
  */
 
-import { useCallback, useContext, useEffect, useState, useSyncExternalStore, type ReactElement } from 'react';
+import { Fragment, useCallback, useContext, useEffect, useState, useSyncExternalStore, type ReactElement } from 'react';
 import { useDismissableLayer } from '../back-stack';
 import { useTranslation } from 'react-i18next';
 import type { UserConfig } from '@/contracts/types';
@@ -350,12 +350,12 @@ export function SettingsRoot({
     return isTitleKey(title) ? t(title) : title;
   };
   return (
-    <>
+    <SettingsGroup>
       {/* 「有新版本」入口（W-20）：桌面常驻横幅的对位物，故摆在**全部分组之上**。
           它是一行「进更新页」的入口，不是第九个二级页 —— `data-push` 用的是自己的 id，
           与 `MOBILE_SETTINGS_PAGES` 那八项不同名（判据按那八项逐值对拍根页的进入行）。 */}
       {appUpdate !== null && (
-        <SettingsGroup>
+        <>
           <SettingsPushRow
             first
             id="app-update-available"
@@ -371,10 +371,11 @@ export function SettingsRoot({
               {t('settings.update.bannerDismiss')}
             </MobileButton>
           </div>
-        </SettingsGroup>
+        </>
       )}
       {MOBILE_SETTINGS_GROUPS.map((group) => (
-        <SettingsGroup key={group.id} header={t(group.headerKey)}>
+        <Fragment key={group.id}>
+          <h2 className="ms-category-heading">{t(group.headerKey)}</h2>
           {group.pages.map((id, index) => (
             <SettingsPushRow
               key={id}
@@ -385,8 +386,8 @@ export function SettingsRoot({
               onOpen={() => onOpen(id)}
             />
           ))}
-        </SettingsGroup>
+        </Fragment>
       ))}
-    </>
+    </SettingsGroup>
   );
 }

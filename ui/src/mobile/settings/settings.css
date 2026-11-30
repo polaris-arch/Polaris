@@ -37,6 +37,14 @@
 /* Keep both page shells in place so resizing never reparents an active editor. */
 .ms-layout { min-width: 0; width: var(--settings-fold-width, 100%); margin-left: var(--settings-fold-offset, 0px); margin-right: auto; }
 .ms-categories, .ms-detail { min-width: 0; }
+.ms-category-heading {
+  margin: 0;
+  padding-block: var(--sp-1);
+  color: hsl(var(--fg-dim));
+  font-size: .75rem;
+  font-weight: 600;
+  letter-spacing: .02em;
+}
 .ms-layout > section > header { margin-bottom: var(--section-gap); }
 .ms-layout > [hidden] { display: none; }
 .ms-detail [data-back='settings'] { margin: 0 0 0 -10px; background: none; }

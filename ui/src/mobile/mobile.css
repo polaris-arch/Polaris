@@ -212,6 +212,21 @@ body {
 
 @media (orientation: landscape) {
   .m-page { --m-page-end-gap: var(--sp-3); }
+
+  /* Keep the sticky backdrop full width and align its divider with the content. */
+  .m-page :is(.mn-top, .mr-top, .mc:not([data-log-book]) > .mc-top) {
+    border-bottom-color: transparent;
+  }
+  :is(.mn-top, .mr-top, .mc:not([data-log-book]) > .mc-top)::after {
+    content: '';
+    position: absolute;
+    bottom: -1px;
+    left: calc(var(--page-inset) + var(--safe-l));
+    right: calc(var(--page-inset) + var(--safe-r));
+    height: 1px;
+    background: var(--activity-line, var(--rule-line, hsl(var(--hair))));
+    pointer-events: none;
+  }
 }
 
 /* 断点：medium ≥ 37.5em、expanded ≥ 52.5em（`core.json#breakpoints`）。
