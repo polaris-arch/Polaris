@@ -321,9 +321,7 @@ fn create_main_window(
     // ② **窗口原生底色**：`from_config` 用的是 conf 里写死的 `#0B0F14`。显式选浅色的用户，窗口原生底
     //    （webview 出图之前就在屏上的那一层）会先闪一格深色。按 `uiTheme` 覆写掉。
     //
-    // ⚠️ `uiTheme='system'` 且**当前一个窗都没有**（首次建主窗）时探不到系统明暗（Tauri 2.11 无 app 级
-    //    theme getter，只有 `Window::theme()`）→ `resolve_native_dark` 回落深色 = 与本改动前逐字节相同。
-    //    这条缺口只影响 system 档的**冷启动首帧**；显式 light 档（真正会抱怨闪深色的那批人）已完整修好。
+    // Android 首建窗直接读取系统配置。其他平台在没有窗口可供探测时继续使用深色兜底。
     let dark = tray::native_dark(app);
     builder = builder
         .initialization_script(tray::theme_boot_script(dark))

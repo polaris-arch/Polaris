@@ -3330,6 +3330,7 @@ dependencies = [
  "futures",
  "jni 0.22.4",
  "log",
+ "ndk-context",
  "nix",
  "objc2",
  "objc2-app-kit",

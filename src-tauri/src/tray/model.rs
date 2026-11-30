@@ -7,6 +7,7 @@ use tauri::{AppHandle, Manager};
 
 use crate::i18n::{key, t, Lang};
 
+#[cfg(not(target_os = "android"))]
 use super::TRAY_LABEL;
 
 /// 托盘视觉状态（四态）。图标形态与 tooltip 都由它单点决定。
@@ -237,8 +238,57 @@ pub fn ui_theme(app: &AppHandle) -> Option<String> {
         .and_then(|c| c.get("uiTheme").and_then(Value::as_str).map(str::to_string))
 }
 
-/// 系统明暗探测。**Tauri 2.11 没有 app 级 theme getter**（只有 `Window::theme()`，见
-/// `tauri-runtime/src/lib.rs:787`），故只能借任一现存窗口去问 OS。
+/// Android 首建窗时直接查 Application 的系统配置。Tao 的 Android `Window::theme()`
+/// 固定返回浅色，即使已有窗口也不能用于探测。
+#[cfg(target_os = "android")]
+fn os_dark(_app: &AppHandle) -> Option<bool> {
+    use jni::{jni_sig, jni_str, objects::JObject};
+
+    const UI_MODE_NIGHT_MASK: i32 = 0x30;
+    const UI_MODE_NIGHT_NO: i32 = 0x10;
+    const UI_MODE_NIGHT_YES: i32 = 0x20;
+
+    // WryActivity calls Rust.onCreate (which registers the Application) before
+    // adding the observer that starts the Rust app and runs its setup.
+    let android = ndk_context::android_context();
+    // SAFETY: Tao registers the process's JVM and retains the Application global
+    // reference for the life of the process.
+    let vm = unsafe { jni::JavaVM::from_raw(android.vm().cast()) };
+    let application = android.context().cast();
+    let ui_mode = vm
+        .attach_current_thread_for_scope(|env| -> jni::errors::Result<i32> {
+            // SAFETY: The cast borrows Tao's live global reference and does not
+            // delete it. The returned JNI locals stay inside the attached frame.
+            let application = unsafe { env.as_cast_raw::<JObject>(&application)? };
+            let resources = env
+                .call_method(
+                    application,
+                    jni_str!("getResources"),
+                    jni_sig!("()Landroid/content/res/Resources;"),
+                    &[],
+                )?
+                .l()?;
+            let config = env
+                .call_method(
+                    resources,
+                    jni_str!("getConfiguration"),
+                    jni_sig!("()Landroid/content/res/Configuration;"),
+                    &[],
+                )?
+                .l()?;
+            env.get_field(config, jni_str!("uiMode"), jni_sig!("I"))?
+                .i()
+        })
+        .ok()?;
+
+    match ui_mode & UI_MODE_NIGHT_MASK {
+        UI_MODE_NIGHT_NO => Some(false),
+        UI_MODE_NIGHT_YES => Some(true),
+        _ => None,
+    }
+}
+
+/// 其他平台通过现存窗口的 `Window::theme()` 读取系统明暗。
 ///
 /// 按 主窗 → 托盘浮层 → 更新弹窗 顺序探（C16 轻量模式**销毁**主窗后仍能从浮层拿到答案）；
 /// 一个窗都没有（首建主窗之前）→ `None`，由 [`resolve_native_dark`] 回落深色。
@@ -246,7 +296,8 @@ pub fn ui_theme(app: &AppHandle) -> Option<String> {
 /// 与 `app_tray.rs` 里那份 `dark_bg` 探测（模块头 `TrayVisual` 一带）**刻意不合并**：那问的是「**任务栏**底色深浅」
 /// （决定托盘图标用黑变体还是白变体），本函数问的是「**UI 主题**该深该浅」。两者今天都由系统明暗回答，
 /// 但语义不同轴——合并会让「以后想让托盘图标跟任务栏、UI 跟 uiTheme」这类分叉无处落脚。
-pub fn os_dark(app: &AppHandle) -> Option<bool> {
+#[cfg(not(target_os = "android"))]
+fn os_dark(app: &AppHandle) -> Option<bool> {
     for label in [
         "main",
         TRAY_LABEL,
@@ -261,9 +312,16 @@ pub fn os_dark(app: &AppHandle) -> Option<bool> {
     None
 }
 
-/// `config.uiTheme` + 现存窗口探到的系统明暗 → 原生面深色否（[`resolve_native_dark`] 的 app 侧薄封装）。
+/// 显式主题优先，否则读取系统明暗。
 pub fn native_dark(app: &AppHandle) -> bool {
-    resolve_native_dark(ui_theme(app).as_deref(), os_dark(app))
+    let ui_theme = ui_theme(app);
+    let theme = ui_theme.as_deref();
+    let system_dark = if native_theme_override(theme).is_none() {
+        os_dark(app)
+    } else {
+        None
+    };
+    resolve_native_dark(theme, system_dark)
 }
 
 /// 主窗 FOUC 预解析脚本（`initialization_script` 注入，**先于页面任何脚本、且不受页面 CSP
