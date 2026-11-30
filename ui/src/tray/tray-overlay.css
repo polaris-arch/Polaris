@@ -100,6 +100,7 @@ body {
 .tray-menu .tray-group-h,
 .tray-menu .tray-sub-label {
   padding: 6px 11px 3px;
+  color: hsl(var(--fg-dim));
 }
 .tray-menu .tray-sep {
   margin: 4px 6px;
@@ -231,7 +232,7 @@ body {
   font-size: 10px;
   font-weight: 600;
   letter-spacing: 0.02em;
-  color: hsl(var(--fg-faint));
+  color: hsl(var(--fg-dim));
 }
 
 /* ── 「全部节点」分组头 → 可折叠展开钮 ──

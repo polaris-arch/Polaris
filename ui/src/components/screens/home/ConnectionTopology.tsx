@@ -337,14 +337,6 @@ function ConnectionTopologyView({ disconnected }: ConnectionTopologyProps) {
             setTip(null);
           }}
         >
-          <defs>
-            {/* 原型 :1529 linkGrad：三列共用单一渐变（非 上游的 source/rule 两套） */}
-            <linearGradient id="linkGrad" x1="0" y1="0" x2="1" y2="0">
-              <stop offset="0" stopColor="hsl(var(--aurora))" stopOpacity="0.55" />
-              <stop offset="1" stopColor="hsl(var(--flow))" stopOpacity="0.55" />
-            </linearGradient>
-          </defs>
-
           {nodes.length > 0 && (
             <>
               <text className="col-lbl" x={size.w * 0.12} y={16} textAnchor="middle">

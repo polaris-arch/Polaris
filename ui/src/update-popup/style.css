@@ -23,6 +23,10 @@
   --text: #e6edf3;
   --text-dim: #8b98a5;
   --accent: #3b82f6;
+  --action: #7ebbff;
+  --action-hover: #9ecbff;
+  --badge-accent: #99c9ff;
+  --badge-surface: #172c42;
   --err: #f87171;
   --border: rgba(255, 255, 255, 0.08);
   /* 按钮 hover 覆盖层与进度槽底：两档的「叠一层对比色」方向相反，故也必须是变量。 */
@@ -37,6 +41,10 @@
   --text: #16202b;
   --text-dim: #58657a;
   --accent: #2563eb;
+  --action: var(--accent);
+  --action-hover: #2f6fd0;
+  --badge-accent: #005297;
+  --badge-surface: #e2efff;
   --err: #dc2626;
   --border: rgba(15, 23, 42, 0.12);
   --hover: rgba(15, 23, 42, 0.05);
@@ -51,6 +59,10 @@
     --text: #16202b;
     --text-dim: #58657a;
     --accent: #2563eb;
+    --action: var(--accent);
+    --action-hover: #2f6fd0;
+    --badge-accent: #005297;
+    --badge-surface: #e2efff;
     --err: #dc2626;
     --border: rgba(15, 23, 42, 0.12);
     --hover: rgba(15, 23, 42, 0.05);
@@ -121,8 +133,8 @@ body {
 .badge {
   padding: 1px 6px;
   border-radius: 999px;
-  background: rgba(59, 130, 246, 0.18);
-  color: var(--accent);
+  background: var(--badge-surface);
+  color: var(--badge-accent);
   font-size: 11px;
   font-weight: 500;
 }
@@ -195,11 +207,11 @@ body {
 }
 .btn.primary {
   border-color: transparent;
-  background: var(--accent);
-  color: #fff;
+  background: var(--action);
+  color: var(--surface);
 }
 .btn.primary:hover {
-  background: #2f6fd0;
+  background: var(--action-hover);
 }
 .btn:focus-visible {
   outline: 2px solid var(--accent);

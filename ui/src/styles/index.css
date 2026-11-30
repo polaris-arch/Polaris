@@ -33,6 +33,17 @@
 :root[dir="rtl"] .horizontal-scroll-arrow.scroll-next svg{ transform:none; }
 .conn-horizontal-nav{ display:flex; flex:none; gap:4px; margin-inline-start:auto; }
 .nd-name:focus-visible{ outline:2px solid hsl(var(--ring)); outline-offset:-2px; border-radius:var(--r-sm); }
+
+/* Keep desktop labels and graph connections legible against their actual surfaces. */
+.topo-search input::placeholder,
+#s-nodes input[type='search']::placeholder,
+#s-nodes .nd-top .nd-lat.none,
+#cur-addr{ color:hsl(var(--fg-dim)); }
+#connect-btn.on{ color:hsl(var(--surface)); }
+#topo-card .sankey .col-lbl{ fill:hsl(var(--fg-dim)); }
+#topo-card .sankey .link{ fill:hsl(var(--fg-faint)); opacity:1; }
+#topo-card .sankey .link:is(:hover,.hl){ fill:hsl(var(--flow-hi)); }
+
 /* Wrap visually without changing the command string used by the copy buttons. */
 .term-row code{ white-space:pre-wrap; overflow-wrap:anywhere; overflow-x:visible; }
 
@@ -1616,7 +1627,7 @@ body:has(.pending-bar.show) #toast-stack{
  * `prefers-color-scheme` 条件分支（style-invariants 的「主题条件规则必须成对」在此恒不触发）。
  * 门在 `text-fit.test.ts`：这两条被删或被改回 nowrap 会立刻转红。 */
 .side .nav-item > span:not(.cnt){ min-width:0; white-space:normal; overflow-wrap:anywhere; }
-.side .nav-group{ white-space:normal; overflow-wrap:anywhere; }
+.side .nav-group{ color:hsl(var(--fg-dim)); white-space:normal; overflow-wrap:anywhere; }
 
 /* ── 组网信息 hover 卡（`hover-cards/MeshInfoHoverCard.tsx`）+ 节点卡上的 ⓘ 触发器 ──────────────
  *
