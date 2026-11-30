@@ -285,7 +285,7 @@ fn os_dark(_app: &AppHandle) -> Option<bool> {
     }
 }
 
-/// 其他平台通过现存窗口的 `Window::theme()` 读取系统明暗。
+/// 其他平台通过现存窗口的 `Window::theme()` 读取系统明暗，Linux 使用 GTK 快照。
 ///
 /// 按 主窗 → 托盘浮层 → 更新弹窗 顺序探（C16 轻量模式**销毁**主窗后仍能从浮层拿到答案）；
 /// 一个窗都没有（首建主窗之前）→ `None`，由 [`resolve_native_dark`] 回落深色。
@@ -300,6 +300,11 @@ fn os_dark(app: &AppHandle) -> Option<bool> {
         super::TRAY_LABEL,
         crate::runtime::update_popup::POPUP_LABEL,
     ] {
+        #[cfg(target_os = "linux")]
+        if app.get_webview_window(label).is_some() {
+            return Some(crate::linux_theme().gtk_dark);
+        }
+        #[cfg(not(target_os = "linux"))]
         if let Some(w) = app.get_webview_window(label) {
             if let Ok(t) = w.theme() {
                 return Some(t == tauri::Theme::Dark);

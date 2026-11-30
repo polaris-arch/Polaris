@@ -3328,6 +3328,7 @@ dependencies = [
  "async-trait",
  "block2",
  "futures",
+ "gtk",
  "jni 0.22.4",
  "log",
  "ndk-context",

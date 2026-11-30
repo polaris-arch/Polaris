@@ -58,6 +58,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 #[cfg(mobile)]
 use std::sync::Arc;
 
+#[cfg(target_os = "linux")]
+use gtk::prelude::GtkSettingsExt;
 use polaris_helper_proto::Platform;
 use tauri::{Manager, WebviewWindowBuilder};
 #[cfg(desktop)]
@@ -175,7 +177,7 @@ fn show_main_window_on_main_thread(app: &tauri::AppHandle) {
 /// `tray-{on,off}-{black,white}.png`，alpha 即形状，无外部素材）。
 ///   · **macOS**：`template=true`（conf `iconAsTemplate:true` + 此处），系统按菜单栏明暗**自动反色**
 ///     （深=白、浅=黑）。template 只取 alpha 忽略 RGB → 用黑色变体即可（连=on-black / 断=off-black）。
-///   · **Win/Linux**：**无** template 自动反色机制 → 靠 [`tauri::Window::theme`] 检测系统明暗，深色任务栏
+///   · **Win/Linux**：**无** template 自动反色机制 → Windows 用任务栏探测，Linux 用 GTK 窗口外观回退，深色任务栏
 ///     用白变体、浅色用黑变体；并监听 `WindowEvent::ThemeChanged` 实时换（见主窗 `on_window_event`）。
 ///     检测取不到 → 默认深色任务栏用白，避免深底黑星融入。
 ///
@@ -195,8 +197,7 @@ fn show_main_window_on_main_thread(app: &tauri::AppHandle) {
 ///   缺失时退应用档 `AppsUseLightTheme`）。零窗口依赖——主窗/浮层窗全销毁的轻量态恒可用，
 ///   且不受显式 uiTheme 的 `set_theme` 钉窗失真影响（复审 Med-1：窗口 `theme()` 读的是应用外观）。
 ///   实时性：无窗时收不到 `WM_SETTINGCHANGE`，由既有 30s 自愈轮询（[`TRAY_ICON_POLL`]）兜住。
-/// - **Linux**：portal 读法需要窗口在场（tao 实现），无窗口时返回 `None` 落回窗口探测链——
-///   已知缺口如实记录（Linux 侧本就标 R15 待真机）。
+/// - **Linux**：没有独立任务栏色，沿用窗口外观回退。
 #[cfg(all(desktop, target_os = "windows"))]
 fn system_dark_bg() -> Option<bool> {
     use std::os::windows::ffi::OsStrExt;
@@ -235,9 +236,7 @@ fn system_dark_bg() -> Option<bool> {
     Some(light != 1) // 1 = 浅色；0（或它值）= 深色
 }
 
-/// 非 Windows 侧（仅 Linux；mac 走 template 反色不进本链）：未引入零窗口真值源（portal/gsettings
-/// 直读需新依赖），返回 `None` 落回窗口探测链。门控与调用点 `not(macos)` 同构——若写成
-/// `not(windows)`，mac 展开下本 fn 零引用，clippy -D warnings 的 macos CI 腿必红（二审 High-1）。
+/// Linux 没有独立任务栏探测，使用调用方的窗口外观回退。
 #[cfg(all(desktop, not(target_os = "windows"), not(target_os = "macos")))]
 fn system_dark_bg() -> Option<bool> {
     None
@@ -245,13 +244,87 @@ fn system_dark_bg() -> Option<bool> {
 
 /// Win/Linux 托盘图标黑/白变体的明暗探测（W13 抽出的纯函数）。
 ///
-/// `primary` 依序取第一个 `Some`：注册表真值（Win，未引入时为 None）→ 主窗（显式 uiTheme 下被
-/// `set_theme` 钉住、读到的是应用外观而非任务栏明暗——已知失真，Linux 侧至今靠本句记录）。
+/// `primary` 依序取第一个 `Some`：注册表真值（Win）→ 主窗外观（含显式 uiTheme）。
 /// `fallback` = 托盘浮层窗（限时存活：轻量转场与 120s 空闲回收都会销毁它，聊胜于无的末位兜底）。
 /// 全部取不到 → 默认深色任务栏用白（沿用原取向：深底黑星融入不可辨）。
 #[cfg(all(desktop, not(target_os = "macos")))]
 fn dark_bg_from_probe(primary: Option<bool>, fallback: Option<bool>) -> bool {
     primary.or(fallback).unwrap_or(true)
+}
+
+#[cfg(target_os = "linux")]
+#[derive(Clone, Copy)]
+struct LinuxTheme {
+    gtk_dark: bool,
+    explicit_dark: Option<bool>,
+}
+
+#[cfg(target_os = "linux")]
+static LINUX_THEME: std::sync::Mutex<LinuxTheme> = std::sync::Mutex::new(LinuxTheme {
+    gtk_dark: true,
+    explicit_dark: None,
+});
+
+#[cfg(target_os = "linux")]
+fn linux_theme() -> LinuxTheme {
+    *LINUX_THEME
+        .lock()
+        .unwrap_or_else(|error| error.into_inner())
+}
+
+#[cfg(target_os = "linux")]
+fn sample_linux_gtk_theme(settings: &gtk::Settings) {
+    // GTK is initialized on this thread before the main window is built. Use
+    // the same inputs as WebKitGTK without making another Settings portal call.
+    let dark_theme_name = |theme: &str| theme.ends_with("-dark") || theme.ends_with("-Dark");
+    let dark = settings.is_gtk_application_prefer_dark_theme()
+        || match std::env::var_os("GTK_THEME") {
+            Some(theme) => theme
+                .to_str()
+                .is_some_and(|theme| dark_theme_name(theme) || theme.ends_with(":dark")),
+            None => settings
+                .gtk_theme_name()
+                .as_deref()
+                .is_some_and(dark_theme_name),
+        };
+    LINUX_THEME
+        .lock()
+        .unwrap_or_else(|error| error.into_inner())
+        .gtk_dark = dark;
+}
+
+#[cfg(target_os = "linux")]
+fn observe_linux_gtk_theme() {
+    if let Some(settings) = gtk::Settings::default() {
+        sample_linux_gtk_theme(&settings);
+        settings.connect_gtk_application_prefer_dark_theme_notify(sample_linux_gtk_theme);
+        settings.connect_gtk_theme_name_notify(sample_linux_gtk_theme);
+    }
+}
+
+#[cfg(target_os = "linux")]
+fn apply_linux_native_theme(theme: Option<tauri::Theme>) {
+    let dark = theme.map(|theme| theme == tauri::Theme::Dark);
+    let previous = linux_theme().explicit_dark;
+    if dark.is_none() && previous.is_none() {
+        return;
+    }
+    let Some(settings) = gtk::Settings::default() else {
+        return;
+    };
+    // Setter and reset can synchronously notify the same GtkSettings observer.
+    // Keep the snapshot lock out of either GTK call.
+    if let Some(dark) = dark {
+        if previous != Some(dark) || settings.is_gtk_application_prefer_dark_theme() != dark {
+            settings.set_gtk_application_prefer_dark_theme(dark);
+        }
+    } else {
+        settings.reset_property("gtk-application-prefer-dark-theme");
+    }
+    LINUX_THEME
+        .lock()
+        .unwrap_or_else(|error| error.into_inner())
+        .explicit_dark = dark;
 }
 
 fn create_main_window(
@@ -321,14 +394,34 @@ fn create_main_window(
     // ② **窗口原生底色**：`from_config` 用的是 conf 里写死的 `#0B0F14`。显式选浅色的用户，窗口原生底
     //    （webview 出图之前就在屏上的那一层）会先闪一格深色。按 `uiTheme` 覆写掉。
     //
-    // Android 首建窗直接读取系统配置。其他平台在没有窗口可供探测时继续使用深色兜底。
+    #[cfg(target_os = "linux")]
+    let native_theme = {
+        let ui_theme = tray::ui_theme(app);
+        tray::native_theme_override(ui_theme.as_deref())
+    };
+    #[cfg(target_os = "linux")]
+    let seed_dark = native_theme.map(|theme| theme == tauri::Theme::Dark);
+    #[cfg(not(target_os = "linux"))]
     let dark = tray::native_dark(app);
-    builder = builder
-        .initialization_script(tray::theme_boot_script(dark))
-        // **必须在下面 mac/win 特效分支之前**：那一支要把底色覆写成全透明，builder 是后写胜出。
-        // 放这里也让 **Linux** 覆盖到 —— 特效分支整个在 `cfg(any(macos, windows))` 门内，
-        // Linux 根本进不去，若把主题底色写进那个 else，Linux 主窗会继续吃 conf 的写死深色。
-        .background_color(tray::window_bg_color(dark));
+
+    // On Linux, Tao can receive a new GTK preference during window creation.
+    // Let the system theme use the document's existing prefers-color-scheme
+    // fallback, while explicit light/dark stays seeded before the first paint.
+    #[cfg(target_os = "linux")]
+    let dark = if let Some(dark) = seed_dark {
+        builder = builder.initialization_script(tray::theme_boot_script(dark));
+        dark
+    } else {
+        apply_linux_native_theme(None);
+        linux_theme().gtk_dark
+    };
+    #[cfg(not(target_os = "linux"))]
+    {
+        builder = builder.initialization_script(tray::theme_boot_script(dark));
+    }
+
+    // Apply the backdrop before the macOS/Windows effects branch can make it transparent.
+    builder = builder.background_color(tray::window_bg_color(dark));
     // A1 首帧种子腿：轻量模式销毁主窗后经托盘「打开设置」重建时，事件腿必丢（订阅还没挂上）→
     // 目标屏随文档注入。take 语义 ⇒ 消费一次即清，不会在后续重建里反复跳屏。
     if let Some(screen) = tray::take_pending_screen(app) {
@@ -398,6 +491,11 @@ fn create_main_window(
     // 判定复用 [`crate::tray::native_theme_override`] —— 托盘原生面已在用同一条判据，两处各写一份必然分叉。
     // `uiTheme=system` 时显式传 `None`：交回给系统跟随，而不是把当下探到的值钉死（否则用户改系统
     // 明暗后窗口外观不跟）。
+    #[cfg(target_os = "linux")]
+    if native_theme.is_some() {
+        apply_linux_native_theme(native_theme);
+    }
+    #[cfg(not(target_os = "linux"))]
     {
         let ui_theme = tray::ui_theme(app);
         let native_theme = tray::native_theme_override(ui_theme.as_deref());
@@ -725,6 +823,8 @@ pub fn run() {
             }
         })
         .setup(move |app| {
+            #[cfg(target_os = "linux")]
+            observe_linux_gtk_theme();
             // 配置目录：<app_config_dir>/polaris/（对齐 上游 `app.getPath('userData')`）。
             let config_dir = app
                 .path()

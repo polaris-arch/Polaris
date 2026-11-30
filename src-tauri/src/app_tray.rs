@@ -49,16 +49,29 @@ pub(crate) fn set_tray_state(app: &tauri::AppHandle, state: crate::tray::TraySta
     // 下被钉、读到应用外观）→ 浮层窗（限时存活兜底）。
     // 旧实现只探主窗，主窗一关取不到就回落白变体，浅色任务栏上图标直接隐身。
     #[cfg(not(target_os = "macos"))]
-    let dark_bg = dark_bg_from_probe(
-        system_dark_bg().or_else(|| {
-            app.get_webview_window("main")
-                .and_then(|w| w.theme().ok())
-                .map(|t| t == tauri::Theme::Dark)
-        }),
-        app.get_webview_window(crate::tray::TRAY_LABEL)
-            .and_then(|w| w.theme().ok())
-            .map(|t| t == tauri::Theme::Dark),
-    );
+    let dark_bg = {
+        let window_dark = |label: &str| {
+            #[cfg(target_os = "linux")]
+            {
+                // Preserve the window appearance fallback without reading
+                // GtkSettings off-thread or using Tao's cached portal theme.
+                app.get_webview_window(label).map(|_| {
+                    let theme = crate::linux_theme();
+                    theme.explicit_dark.unwrap_or(theme.gtk_dark)
+                })
+            }
+            #[cfg(not(target_os = "linux"))]
+            {
+                app.get_webview_window(label)
+                    .and_then(|window| window.theme().ok())
+                    .map(|theme| theme == tauri::Theme::Dark)
+            }
+        };
+        dark_bg_from_probe(
+            system_dark_bg().or_else(|| window_dark("main")),
+            window_dark(crate::tray::TRAY_LABEL),
+        )
+    };
 
     // tooltip 语言：config.language（`ConfigManager` 缓存读），auto 回落系统 locale。
     let next = TrayVisual {

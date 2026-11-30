@@ -2255,6 +2255,15 @@ fn apply_process_config_projections(app: &AppHandle, cfg: &Value) {
     }
     let native_theme =
         crate::tray::native_theme_override(cfg.get("uiTheme").and_then(Value::as_str));
+    // Tao interprets set_theme(None) as light on Linux. Restore the GTK setting
+    // on its owning thread, only after the app actually overrode it.
+    #[cfg(target_os = "linux")]
+    if let Err(error) =
+        app.run_on_main_thread(move || crate::apply_linux_native_theme(native_theme))
+    {
+        log::warn!("Failed to apply the Linux native theme: {error}");
+    }
+    #[cfg(not(target_os = "linux"))]
     for label in ["main", crate::tray::TRAY_LABEL] {
         if let Some(win) = app.get_webview_window(label) {
             let _ = win.set_theme(native_theme);
