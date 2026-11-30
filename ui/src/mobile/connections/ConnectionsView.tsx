@@ -713,6 +713,7 @@ export function ConnectionsView(props: ConnectionsViewProps): ReactElement {
   }, [segment]);
   const isList = segment === 'active' || segment === 'closed';
   const showSearch = segment !== 'overview';
+  const searchLabel = segment === 'logs' ? t('logs.searchPlaceholder') : t('connections.search');
 
   const segments: ReadonlyArray<{ id: ConnSegment; label: string }> = [
     { id: 'overview', label: t('mobileConnections.seg.overview') },
@@ -788,9 +789,8 @@ export function ConnectionsView(props: ConnectionsViewProps): ReactElement {
             <input
               type="search"
               value={props.search}
-              placeholder={
-                segment === 'logs' ? t('logs.searchPlaceholder') : t('connections.search')
-              }
+              aria-label={searchLabel}
+              placeholder={searchLabel}
               onChange={(e) => props.onSearch(e.target.value)}
             />
             {props.search !== '' && (
