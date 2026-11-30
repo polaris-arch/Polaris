@@ -150,6 +150,14 @@ describe('local UIKit reserved-region consumption', () => {
         .toBe(platform === 'ios' ? 'm-shell' : 'm-dock');
 
       if (platform === 'android') {
+        const contentOffset = await nav.locator('[aria-current="page"]').evaluate(tab => {
+          tab.insertAdjacentHTML('afterbegin', '<svg class="m-nav-icon" aria-hidden="true"></svg>');
+          const item = tab.getBoundingClientRect();
+          const icon = tab.querySelector('.m-nav-icon')!.getBoundingClientRect();
+          const label = tab.querySelector('.m-nav-label')!.getBoundingClientRect();
+          return (icon.top - item.top) - (item.bottom - label.bottom);
+        });
+        expect(contentOffset).toBeCloseTo(0, 1);
         const root = page.locator('html');
         await root.evaluate(el => {
           el.style.setProperty('--m-vv-height', '600px');

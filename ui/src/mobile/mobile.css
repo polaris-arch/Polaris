@@ -1093,7 +1093,10 @@ button.m-pending-text {
       background: hsl(var(--surface) / .92);
       box-shadow: inset 0 0 0 1px hsl(var(--line));
     }
-    :root[data-mobile-os='android']:not([data-mobile-navigation-rail], [data-fold-posture]) .m-shell[data-navigation='visible'] .m-nav-item,
+    :root[data-mobile-os='android']:not([data-mobile-navigation-rail], [data-fold-posture]) .m-shell[data-navigation='visible'] .m-nav-item {
+      box-sizing: border-box;
+      padding-block: calc(min(6px, var(--m-overlay-safe-b)) / 2);
+    }
     :root[data-mobile-os='ios'][data-ios-bottom-nav-edge] .m-shell[data-navigation='visible'] .m-nav-item {
       box-sizing: border-box;
       padding-top: min(6px, var(--m-overlay-safe-b));
