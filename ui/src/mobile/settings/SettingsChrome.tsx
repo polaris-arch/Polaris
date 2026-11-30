@@ -526,7 +526,8 @@ export function MobileListEditor({
   }
 
   return (
-    <div data-list-editor={id} style={{ display: 'flex', flexDirection: 'column', gap: '8px', width: '100%' }}>
+    <div data-list-editor={id} data-ios-edge-back-blocked={importDraft.length > 0 ? '' : undefined}
+      style={{ display: 'flex', flexDirection: 'column', gap: '8px', width: '100%' }}>
       {draft.length === 0 && <span style={ROW_DESC}>{emptyLabel}</span>}
       {draft.map((entry, index) => (
         <div key={entryIds === undefined ? index : entry.key} style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
@@ -555,8 +556,7 @@ export function MobileListEditor({
         <MobileButton onClick={() => setImportOpen((v) => !v)}>{importLabel}</MobileButton>
       </div>
       {importOpen && (
-        <div data-ios-edge-back-blocked={importDraft.length > 0 ? '' : undefined}
-          style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
           <textarea
             rows={4}
             value={importDraft}

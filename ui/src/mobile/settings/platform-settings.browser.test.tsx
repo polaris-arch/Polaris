@@ -325,11 +325,16 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile platform setti
 
       await page.locator('[data-push="tun"]').tap();
       const exclusions = page.locator('[data-list-editor="tun-inbound-exclude"]');
-      await exclusions.getByRole('button', { name: 'Bulk import' }).tap();
+      const bulkImport = exclusions.getByRole('button', { name: 'Bulk import' });
+      await bulkImport.tap();
       const draft = exclusions.locator('textarea');
       await draft.fill('192.0.2.0/24');
       await draft.blur();
       await swipe(4, 200, 110);
+      expect(await draft.inputValue()).toBe('192.0.2.0/24');
+      await bulkImport.tap();
+      await swipe(4, 200, 110);
+      await bulkImport.tap();
       expect(await draft.inputValue()).toBe('192.0.2.0/24');
       await exclusions.getByRole('button', { name: 'Cancel' }).tap();
       await swipe(4, 200, 110);
