@@ -36,7 +36,7 @@
     "stepRegisterDaemon": "註冊並啟動系統常駐程式",
     "installAction": "安裝提權助手（需授權）",
     "installing": "安裝中…",
-    "installingDesc": "等待一次性系統管理員授權…",
+    "installingDesc": "如果出現系統授權提示，請依畫面指示操作。",
     "upgradeDescCard": "助手相容版本需要更新，安裝需要管理員授權；缺少的配套核心會一併安裝。若助手正被使用，請先在對應應用程式中正常中斷連線。",
     "coreInstallDesc": "本版本配套核心尚未安裝。如需管理員授權，授權範圍僅限安裝配套核心。",
     "upgradeHelperAction": "升級提權助手（需授權）",

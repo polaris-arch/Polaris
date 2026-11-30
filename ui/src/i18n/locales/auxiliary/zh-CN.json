@@ -95,7 +95,7 @@
     "helperInstallBody": "TUN 模式需要提权助手才能创建虚拟网卡并接管系统流量。首次安装需要管理员授权；后续启停已安装的内核无需重复授权。",
     "helperInstallConfirm": "安装并启动",
     "coreInstallConfirm": "安装配套内核并连接",
-    "coreInstallBody": "提权助手已兼容，本版本配套内核尚未安装。安装需要一次管理员授权，兼容助手会继续复用。",
+    "coreInstallBody": "所选内核尚未安装。Polaris 将安装此内核并保留兼容助手。系统需要授权时会提示。",
     "coreInstallTitle": "为当前连接安装配套内核",
     "helperRepairTitle": "提权助手需要修复",
     "helperRepairBody": "当前助手尚未就绪。修复需要一次管理员授权，完成后会重新核验助手和所选内核。",
