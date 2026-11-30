@@ -3214,9 +3214,7 @@
     "profileProbe": "自動選擇可用方式，或指定系統 DNS。",
     "profileProbeDetails": "自動會依目前網路選擇可用探測；系統 DNS 讀取裝置目前的 DNS 設定。Android 與 iOS 應用無法直接向路由器詢問 DHCP，因此不提供新的 DHCP 選項。跨平台匯入的舊 DHCP 值仍會顯示，可改為自動或系統 DNS。",
     "networkProfiles": "規則僅在符合的網路生效；離開後自動略過，無需重連。",
-    "appRoutingMatch": "應用身分或網域 / IP 匹配；直連排除隧道，指定節點 / 阻斷受系統版本與資源限制。",
-    "disableLogs": "關閉後即時日誌與日誌診斷不可用；執行中需儲存並立即套用，未執行時下次連線生效。",
-    "systemBackup": "預設關閉；節點憑據和訂閱也備份至 Google 帳號。端對端加密需 Android 9+ 與螢幕鎖定；新裝置還原後須重新開啟。"
+    "appRoutingMatch": "應用身分或網域 / IP 匹配；直連排除隧道，指定節點 / 阻斷受系統版本與資源限制。"
   },
   "mobileSpeedTest": {
     "preparing": "準備測速…",

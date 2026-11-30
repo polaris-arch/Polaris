@@ -3214,9 +3214,7 @@
     "profileProbe": "Auto selects an available probe, or you can choose system DNS.",
     "profileProbeDetails": "Auto selects an available probe for the current network; system DNS reads the device's DNS settings. Android and iOS apps cannot query the router directly over DHCP, so no new DHCP choice is offered. An imported DHCP setting stays visible until you change it to Auto or system DNS.",
     "networkProfiles": "Rules apply only on matching networks; leaving skips them automatically without reconnecting.",
-    "appRoutingMatch": "Matches app identity or domains / IPs; direct bypasses the tunnel, while node / block matching depends on OS version and resources.",
-    "disableLogs": "Disabling removes live logs and log diagnostics; save and apply when running, otherwise effective next connection.",
-    "systemBackup": "Off by default; node credentials and subscriptions are backed up to your Google account. End-to-end encryption needs Android 9+ and a screen lock; re-enable after restoring to a new device."
+    "appRoutingMatch": "Matches app identity or domains / IPs; direct bypasses the tunnel, while node / block matching depends on OS version and resources."
   },
   "mobileSpeedTest": {
     "preparing": "Preparing latency test…",

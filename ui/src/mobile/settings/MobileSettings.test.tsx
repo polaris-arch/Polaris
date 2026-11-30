@@ -823,7 +823,7 @@ describe('⑤c 「系统备份」开关（Android Auto Backup 的运行期闸门
     expect(row?.chunk).toContain('role="switch"');
     expect(row?.chunk).toContain(copy('mobileSettings.backup.systemBackupTitle'));
     expect(row?.chunk).toContain('aria-haspopup="dialog"');
-    expect(row?.chunk).not.toContain(copy('mobileHelp.systemBackup'));
+    expect(row?.chunk).not.toContain(copy('mobileSettings.backup.systemBackupDesc'));
     expect(MARKUP.backup).toContain(copy('mobileSettings.backup.systemBackupGroup'));
   });
 

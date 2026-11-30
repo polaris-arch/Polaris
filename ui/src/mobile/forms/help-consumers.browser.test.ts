@@ -8,7 +8,7 @@ const entry = `
 import React from 'react';
 import { createRoot } from 'react-dom/client';
 import { MobileField } from '/src/mobile/forms/FormFields';
-import { SettingsRow, SettingsNote, MobileSwitch } from '/src/mobile/settings/SettingsChrome';
+import { SettingsRow, MobileSwitch } from '/src/mobile/settings/SettingsChrome';
 import { MobileInfo } from '/src/mobile/MobileInfo';
 import zhCN from '/src/i18n/locales/zh-CN.json';
 import i18n, { i18nReady } from '/src/i18n';
@@ -22,8 +22,8 @@ const field = { t: 'text', k: 'pin', label: 'node.field.certSha256', hint: 'node
 createRoot(document.getElementById('root')).render(<main className="mobile-root">
   <MobileField spec={field} value="fixture-pin" t={t} onChange={() => test.changes++} />
   <MobileField spec={{t:'switch',k:'mesh',label:'wg.reverseMesh',hint:'wg.reverseMeshHint',disabled:true,disabledHint:'wg.reverseMeshWarp'}} value={false} t={t} onChange={() => test.changes++} />
-  <SettingsRow id="logs" label="日志" desc={t('mobileHelp.disableLogs')} descDetails={t('settings.advanced.disableLogFileDescFull')} problem="当前校验错误" hint="当前不可操作原因" control={<MobileSwitch checked={false} ariaLabel="日志开关" onChange={() => test.changes++} />} />
-  <SettingsNote id="backup" title="系统备份" summary={t('mobileHelp.systemBackup')}>{t('mobileSettings.backup.systemBackupDesc')}</SettingsNote>
+  <SettingsRow id="logs" label="日志" descDetails={t('settings.advanced.disableLogFileDescFull')} problem="当前校验错误" hint="当前不可操作原因" control={<MobileSwitch checked={false} ariaLabel="日志开关" onChange={() => test.changes++} />} />
+  <SettingsRow id="backup" label="系统备份" descDetails={t('mobileSettings.backup.systemBackupDesc')} />
   <div className="m-form-hint" data-auth-switch><MobileInfo title="Auth Key" summary={t('mobileHelp.tsAuthKeySwitch')} details={t('ts.authKeySwitchLogoutNote')} /></div>
   <div data-dynamic><MobileInfo title="动态规则" summary="匹配范围" details={<p>网段：10.0.0.0/8；名单：fixture-a；数量：3</p>} /></div>
 </main>);
@@ -79,15 +79,14 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile authored help 
     expect(await page.evaluate(() => (window as any).__helpTest.changes)).toBe(0);
     await page.keyboard.press('Escape');
     await page.locator('.m-info-layer').waitFor({ state: 'detached' });
-    expect(await logs.innerText()).toContain('实时日志与日志诊断不可用');
+    expect(await logs.innerText()).not.toContain('实时日志与日志诊断不可用');
     expect(await logs.innerText()).toContain('当前校验错误');
     expect(await logs.innerText()).toContain('当前不可操作原因');
     expect(await logs.getByRole('switch').getAttribute('aria-checked')).toBe('false');
-    const backup = page.locator('[data-note="backup"]');
-    expect(await backup.innerText()).toContain('节点凭据和订阅');
-    expect(await backup.innerText()).toContain('Google');
-    expect(await backup.innerText()).toContain('Android 9+');
+    const backup = page.locator('[data-setting="backup"]');
+    expect(await backup.innerText()).not.toContain('节点凭据和订阅');
     await backup.locator('.m-info-trigger').click();
+    expect(await page.locator('.m-info-layer').innerText()).toContain('节点凭据和订阅');
     expect(await page.locator('.m-info-layer').innerText()).toContain('上面的导出不受此开关影响');
     await page.keyboard.press('Escape');
     await page.locator('.m-info-layer').waitFor({ state: 'detached' });
