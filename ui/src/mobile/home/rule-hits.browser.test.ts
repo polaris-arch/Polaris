@@ -70,6 +70,8 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('all rule hits in real
       const overview = await track.evaluate(el => ({ flow: getComputedStyle(el).gridAutoFlow, height: el.clientHeight, rows: [...el.children].map(node => (node as HTMLElement).offsetTop) }));
       if (width === 1040) {
         expect(overview.rows.filter(top => top < overview.rows[0]+overview.height).filter((top,index,all)=>all.indexOf(top)===index).length).toBeLessThanOrEqual(2);
+      } else expect(overview.flow).toBe('column');
+      if (width === 390 || width === 1040) {
         const policy = page.locator('[data-home-card="mode-chips"]');
         const title = (await policy.locator('.h-cardhead').boundingBox())!;
         const choices = (await policy.locator('.h-routing').boundingBox())!;
@@ -79,7 +81,7 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('all rule hits in real
         const above = choices.y - (node.y + node.height), below = panel.y + panel.height - (choices.y + choices.height);
         expect(Math.abs(title.x - nodeHeading.x)).toBeLessThanOrEqual(1);
         expect(Math.abs(above - below)).toBeLessThanOrEqual(1);
-      } else expect(overview.flow).toBe('column');
+      }
       await page.locator('.h-rulehits-all').click();
       const sheet = page.locator('.h-rulehits-sheet'), body = sheet.locator('.h-rulehits-body');
       await sheet.waitFor(); expect(await sheet.locator('.h-ringcell').count()).toBe(31);
