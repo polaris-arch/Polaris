@@ -5,18 +5,19 @@ import { createServer, type ViteDevServer } from 'vite';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 const root = path.resolve(import.meta.dirname, '../..');
 const entry = `
-import React, { useState } from 'react';
+import React, { StrictMode, useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { MobileSelect } from '/src/mobile/MobileSelect';
 import { MobileInfo } from '/src/mobile/MobileInfo';
 import { ActionSheet, SelectSheetPanel, SelectSheetTrigger } from '/src/mobile/screens/rules/Primitives';
 import { RuleRow } from '/src/mobile/screens/rules/RuleRow';
 import { FormSheet } from '/src/mobile/forms/FormSheet';
-import { MobileShell } from '/src/mobile/MobileShell';
+import { MobileShell, setPushedPage, usePushedPage } from '/src/mobile/MobileShell';
+import { installMobileNavigator, navigateMobile } from '/src/mobile/navigate';
 import { MobileToaster } from '/src/mobile/MobileToaster';
 import { toast } from '/src/lib/error-handler';
 import { dismissTop } from '/src/mobile/back-stack';
-import { i18nReady } from '/src/i18n';
+import { i18nReady, syncLanguageChoice } from '/src/i18n';
 import '/src/styles/tokens.resolved.css';
 import '/src/mobile/theme.css';
 import '/src/mobile/mobile.css';
@@ -51,7 +52,53 @@ function DragFixture() {
   error={id==='b'?'Variable height '.repeat(20):undefined}
   onReorder={(rule,to)=>{window.__reorders.push({id:rule.id,to});setRows(old=>{const next=old.filter(id=>id!==rule.id);next.splice(to,0,rule.id);return next;});}} />)}</div>;
 }
-createRoot(document.getElementById('root')).render(location.search.includes('drag')?<DragFixture/>:<App/>);
+function NativeTabsFixture() {
+ const [active,setActive]=useState('home');
+ const [locked,setLocked]=useState(false);
+ const [dialog,setDialog]=useState(false);
+ const pushed=usePushedPage(active);
+ useEffect(()=>installMobileNavigator(setActive),[]);
+ return <>
+  <MobileShell active={active} onSelect={setActive} locked={locked}
+    pendingBar={<button type="button">Apply pending changes</button>}>
+   <section style={{minHeight:2000}}>
+    <p data-active>{active}{pushed ? '/'+pushed : ''}</p>
+    {pushed && <button onClick={()=>setPushedPage(active,null)}>Back from detail</button>}
+    <button onClick={()=>setDialog(true)}>Open tab-blocking form</button>
+    <button onClick={()=>setLocked(value=>!value)}>{locked ? 'Unlock fixture' : 'Lock fixture'}</button>
+   </section>
+  </MobileShell>
+  {dialog && <FormSheet title="Native tabs form" closeLabel="Close native tabs form" cancelLabel="Cancel" submitLabel="Save"
+    onSubmit={()=>{}} onRequestClose={()=>setDialog(false)}><input aria-label="Native tabs text" /></FormSheet>}
+ </>;
+}
+const root=createRoot(document.getElementById('root'));
+if(location.search.includes('native-tabs')){
+ document.documentElement.dataset.mobileOs='ios';
+ let sequence=0;
+ let failures=0;
+ const documentId=crypto.randomUUID();
+ const calls=[];
+ window.__nativeTabs={
+  calls,
+  failNext(count){failures=count;},
+  viewport(keyboard, identified=true){window.__polarisIosViewport={sequence:++sequence,documentId:identified ? documentId : undefined,value:{
+   width:390,height:844,keyboardVisibleBottom:keyboard ? 540 : 844,verticalBarSide:'unspecified',reservedRegions:[],
+  }};window.dispatchEvent(new Event('polaris-ios-viewport-change'));},
+  intent(id){window.dispatchEvent(new CustomEvent('polaris:ios-tab-navigation-intent',{detail:{id}}));},
+  unavailable(){window.dispatchEvent(new Event('polaris:ios-tab-navigation-unavailable'));},
+  go(destination,page){return navigateMobile(destination,page);},
+  language(){return syncLanguageChoice('zh-CN');},
+  unmount(){root.unmount();},
+ };
+ window.__TAURI_INTERNALS__={invoke(command,args){
+  if(command!=='mobile_set_tab_navigation')return Promise.resolve({success:true});
+  calls.push({...args,webButtons:document.querySelectorAll('.m-nav button').length});
+  if(failures>0){failures--;return Promise.reject(new Error('Tabs transport unavailable'));}
+  return Promise.resolve({success:true,data:{managed:!location.search.includes('unsupported')}});
+ }};
+ root.render(<StrictMode><NativeTabsFixture/></StrictMode>);
+}else root.render(location.search.includes('drag')?<DragFixture/>:<App/>);
 `;
 let server: ViteDevServer; let browser: Browser; let origin: string;
 describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('shared sheet focus in real Chromium', () => {
@@ -70,6 +117,145 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('shared sheet focus in
     browser = await chromium.launch({ headless: true, executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH });
   }, 30_000);
   afterAll(async () => { await browser?.close(); await server?.close(); });
+  it('hands the existing routes and safe content to one native tab owner and restores Web on loss', async () => {
+    const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
+    page.setDefaultTimeout(5_000);
+    try {
+      await page.goto(origin + '/__sheet-focus?native-tabs');
+      const web = page.locator('.m-nav');
+      const active = page.locator('[data-active]');
+      const pending = page.getByRole('button', { name: 'Apply pending changes' });
+      await web.waitFor();
+      expect(await web.locator('button').count()).toBe(5);
+      await page.evaluate(async () => {
+        (window as any).__nativeTabs.viewport(false, false);
+        await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+      });
+      expect(await page.evaluate(() => (window as any).__nativeTabs.calls)).toEqual([]);
+      const presentation = (visible: boolean, selected: string): Promise<unknown> => page.waitForFunction(
+        ({ visible, selected }) => {
+          const state = (window as any).__nativeTabs.calls.at(-1);
+          return state?.visible === visible && state?.selected === selected;
+        }, { visible, selected });
+      await page.evaluate(() => (window as any).__nativeTabs.viewport(false));
+      await presentation(true, 'home');
+      const acquire = await page.evaluate(() => (window as any).__nativeTabs.calls);
+      const documentId = await page.evaluate(() => window.__polarisIosViewport?.documentId);
+      expect(acquire).toHaveLength(2);
+      expect(documentId).toEqual(expect.any(String));
+      expect(acquire[0]).toMatchObject({ documentId, selected: 'home', visible: false, webButtons: 5 });
+      expect(acquire[1]).toMatchObject({
+        documentId, selected: 'home', visible: true, webButtons: 0,
+        items: ['home', 'nodes', 'rules', 'connections', 'settings'].map(id => ({ id, title: expect.any(String) })),
+      });
+      expect(await page.locator('.m-shell').getAttribute('data-navigation')).toBe('native');
+      expect(await pending.isVisible()).toBe(true);
+      await page.evaluate(() => (window as any).__nativeTabs.intent('nodes'));
+      await presentation(true, 'nodes');
+      expect(await active.textContent()).toBe('nodes');
+      await page.locator('.m-scroll').evaluate(el => el.scrollTo({ top: 500, behavior: 'instant' }));
+      expect(await page.locator('.m-scroll').evaluate(el => el.scrollTop)).toBeGreaterThan(0);
+      await page.evaluate(() => (window as any).__nativeTabs.intent('nodes'));
+      await page.waitForFunction(() => document.querySelector('.m-scroll')!.scrollTop === 0);
+      expect(await page.evaluate(() => (window as any).__nativeTabs.go('settings', 'update'))).toBe(true);
+      await presentation(false, 'settings');
+      expect(await active.textContent()).toBe('settings/update');
+      await page.getByRole('button', { name: 'Back from detail' }).click();
+      await presentation(true, 'settings');
+      await page.evaluate(() => {
+        document.documentElement.dataset.iosVerticalBarSide = 'left';
+        document.documentElement.dataset.mobileNavigationRail = 'left';
+        document.documentElement.dataset.iosNativeBar = '';
+        (window as any).__nativeTabs.go('settings', 'update');
+      });
+      await page.waitForFunction(() => document.querySelector('[data-active]')?.textContent === 'settings/update');
+      expect(await page.locator('.m-shell').getAttribute('data-rail-detail')).toBeNull();
+      expect(await page.locator('.m-shell').evaluate(el => getComputedStyle(el).gridTemplateColumns)).toBe('390px');
+      expect(await web.count()).toBe(0);
+      await page.getByRole('button', { name: 'Back from detail' }).click();
+      await page.getByRole('button', { name: 'Open tab-blocking form' }).click();
+      await presentation(false, 'settings');
+      await page.evaluate(() => (window as any).__nativeTabs.intent('home'));
+      expect(await active.textContent()).toBe('settings');
+      await page.locator('.m-form-panel').getByRole('button', { name: 'Close native tabs form' }).click();
+      await presentation(true, 'settings');
+      await page.evaluate(() => (window as any).__nativeTabs.viewport(true));
+      await presentation(false, 'settings');
+      await page.evaluate(() => (window as any).__nativeTabs.viewport(false));
+      await presentation(true, 'settings');
+      await page.getByRole('button', { name: 'Lock fixture' }).click();
+      await presentation(false, 'settings');
+      await page.evaluate(() => (window as any).__nativeTabs.intent('home'));
+      expect(await active.textContent()).toBe('settings');
+      await page.getByRole('button', { name: 'Unlock fixture' }).click();
+      await presentation(true, 'settings');
+      await page.evaluate(() => (window as any).__nativeTabs.language());
+      await page.waitForFunction(() => (window as any).__nativeTabs.calls.at(-1)?.items[0].title === '首页');
+      await page.evaluate(() => (window as any).__nativeTabs.unavailable());
+      await web.waitFor();
+      expect(await web.locator('[aria-current="page"]').innerText()).toBe('设置');
+      expect(await web.locator('button').count()).toBe(5);
+      await web.getByRole('button', { name: '首页' }).click();
+      expect(await active.textContent()).toBe('home');
+    } finally { await page.close(); }
+  }, 30_000);
+  it('leaves unsupported iOS on Web tabs and releases the native bar on unmount', async () => {
+    const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
+    try {
+      await page.goto(origin + '/__sheet-focus?native-tabs&unsupported');
+      await page.locator('.m-nav').waitFor();
+      await page.evaluate(() => (window as any).__nativeTabs.viewport(false));
+      await page.waitForFunction(() => (window as any).__nativeTabs.calls.length === 1);
+      const previousDocumentId = await page.evaluate(() => (window as any).__nativeTabs.calls[0].documentId);
+      expect(await page.locator('.m-nav button').count()).toBe(5);
+      await page.goto(origin + '/__sheet-focus?native-tabs');
+      await page.locator('.m-nav').waitFor();
+      await page.evaluate(() => (window as any).__nativeTabs.viewport(false));
+      await page.waitForFunction(() => (window as any).__nativeTabs.calls.at(-1)?.visible === true);
+      const documentId = await page.evaluate(() => (window as any).__nativeTabs.calls[0].documentId);
+      expect(documentId).not.toBe(previousDocumentId);
+      await page.evaluate(() => (window as any).__nativeTabs.unmount());
+      await page.waitForFunction(() => (window as any).__nativeTabs.calls.at(-1)?.visible === false);
+      expect(await page.evaluate(() => (window as any).__nativeTabs.calls.at(-1).documentId)).toBe(documentId);
+      expect(await page.locator('.m-shell').count()).toBe(0);
+    } finally { await page.close(); }
+  });
+  it('keeps Web tabs hidden until UIKit acknowledges release after a transport failure', async () => {
+    const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
+    page.setDefaultTimeout(5_000);
+    try {
+      await page.goto(origin + '/__sheet-focus?native-tabs');
+      const web = page.locator('.m-nav button');
+      await web.first().waitFor();
+      await page.evaluate(() => (window as any).__nativeTabs.viewport(false));
+      await page.waitForFunction(() => (window as any).__nativeTabs.calls.at(-1)?.visible === true);
+      await page.evaluate(() => {
+        const tabs = (window as any).__nativeTabs;
+        tabs.failNext(2);
+        tabs.intent('nodes');
+      });
+      await page.waitForFunction(() => (window as any).__nativeTabs.calls.length === 4);
+      const failed = await page.evaluate(() => (window as any).__nativeTabs.calls.slice(2));
+      expect(failed.map(({ visible, webButtons }: { visible: boolean; webButtons: number }) => [visible, webButtons]))
+        .toEqual([[true, 0], [false, 0]]);
+      await page.evaluate(async () => {
+        (window as any).__nativeTabs.intent('home');
+        const log = document.createElement('p');
+        log.textContent = 'Unrelated live update';
+        document.querySelector('.m-scroll')!.append(log);
+        await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+      });
+      expect(await page.locator('[data-active]').textContent()).toBe('nodes');
+      expect(await web.count()).toBe(0);
+      expect(await page.evaluate(() => (window as any).__nativeTabs.calls.length)).toBe(4);
+      await page.evaluate(() => (window as any).__nativeTabs.go('rules'));
+      await web.first().waitFor();
+      expect(await web.count()).toBe(5);
+      expect(await page.evaluate(() => (window as any).__nativeTabs.calls.at(-1)))
+        .toMatchObject({ selected: 'rules', visible: false, webButtons: 0 });
+      expect(await page.locator('.m-nav [aria-current="page"]').innerText()).toBe('Routing');
+    } finally { await page.close(); }
+  });
   it('simple selector reveals current row, traps Tab, and close paths restore its trigger', async () => {
     const page = await browser.newPage({ viewport: { width: 390, height: 844 } }); await page.goto(origin + '/__sheet-focus');
     const trigger = page.getByRole('combobox', { name: 'Simple choice' });

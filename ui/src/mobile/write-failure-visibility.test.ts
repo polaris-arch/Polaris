@@ -147,7 +147,7 @@ const updateLegs = (src: string): RegExp[] => [
 ];
 
 /**
- * **读腿白名单**：订阅、水合、状态回读。它们不是「用户按下了一个按钮」，失败没有可归因的控件，
+ * **无需写入回执的后台调用**：订阅、水合、状态回读与 UI 同步。失败没有可归因的控件，
  * 故不占用户的行内通道（留 console 证据）。按**具体方法名**登记而不是整片放行某个域：
  * `api.stats.*` 里的 `clearClosed` 是真的写，整片放行会给它开一条绕过唯一出口的路。
  * 下面有一条僵尸自检钉着这张表 —— 登记了一个已经没人调的读，也红。
@@ -219,6 +219,8 @@ const READ_CALLS: readonly string[] = [
    * 头注写着「失败静默：标记已读纯属体验，不应盖住真正的内容错误」。
    */
   'api.server.taildropMarkRead',
+  // UIKit tabs mirror the current WebView presentation. Release/fallback handles IPC failure locally.
+  'appApi.setTabNavigation',
   'api.ruleResources.onProgress',
   /*
    * 全局接线层（`mobile/app-wiring.ts`，批 1 / W-22~W-24）的订阅与状态回读面。

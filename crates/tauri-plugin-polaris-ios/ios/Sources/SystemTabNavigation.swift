@@ -1,0 +1,208 @@
+import UIKit
+import WebKit
+
+struct TabNavigationSnapshot: Decodable {
+    struct Item: Decodable {
+        let id: String
+        let title: String
+    }
+
+    let items: [Item]
+    let selected: String
+    let visible: Bool
+    let documentId: String
+}
+
+@MainActor
+final class SystemTabNavigation: NSObject, UITabBarControllerDelegate {
+    private static let symbols = [
+        "home": "house",
+        "nodes": "server.rack",
+        "rules": "arrow.triangle.branch",
+        "connections": "waveform.path.ecg",
+        "settings": "gearshape",
+    ]
+
+    private let controller = UITabBarController()
+    let documentId: String
+    private weak var webview: WKWebView?
+    private weak var window: UIWindow?
+    private weak var root: UIViewController?
+    private weak var rootView: UIView?
+    private weak var mountedPageView: UIView?
+    private let originalSubviewIndex: Int
+    private let originalUsesAutoresizingMask: Bool
+    private var contentConstraints: [NSLayoutConstraint] = []
+    private var rootConstraints: [NSLayoutConstraint] = []
+    private var managed = false
+    private var applyingSnapshot = false
+
+    static func canHost(_ webview: WKWebView) -> Bool {
+        guard let window = webview.window, window.windowScene != nil,
+              let root = window.rootViewController,
+              NSStringFromClass(type(of: root)) == "TaoUIViewController",
+              let rootView = root.viewIfLoaded, rootView === webview.superview else { return false }
+        return rootView.window === window
+    }
+
+    static func accepts(_ snapshot: TabNavigationSnapshot) -> Bool {
+        let ids = Set(snapshot.items.map(\.id))
+        return snapshot.items.count == symbols.count && ids == Set(symbols.keys) &&
+            ids.contains(snapshot.selected) && snapshot.items.allSatisfy { !$0.title.isEmpty }
+    }
+
+    @available(iOS 26.0, *)
+    init?(webview: WKWebView, snapshot: TabNavigationSnapshot) {
+        guard Self.canHost(webview), let window = webview.window,
+              let root = window.rootViewController, let rootView = root.viewIfLoaded,
+              let index = rootView.subviews.firstIndex(of: webview) else { return nil }
+        self.webview = webview
+        documentId = snapshot.documentId
+        self.window = window
+        self.root = root
+        self.rootView = rootView
+        originalSubviewIndex = index
+        originalUsesAutoresizingMask = webview.translatesAutoresizingMaskIntoConstraints
+        super.init()
+
+        // Tao still owns the window's root view controller. UIKit owns the tab
+        // bar, and each selected native tab hosts the same existing web view.
+        controller.tabs = snapshot.items.map { item in
+            let page = UIViewController()
+            let image = Self.symbols[item.id].flatMap { UIImage(systemName: $0) }
+            return UITab(title: item.title, image: image, identifier: item.id) { _ in page }
+        }
+        controller.setTabBarHidden(!snapshot.visible, animated: false)
+        root.addChild(controller)
+        let tabView = controller.view
+        guard let tabView else {
+            controller.willMove(toParent: nil)
+            controller.removeFromParent()
+            return nil
+        }
+        tabView.translatesAutoresizingMaskIntoConstraints = false
+        rootView.insertSubview(tabView, at: index)
+        rootConstraints = Self.pin(tabView, to: rootView)
+        NSLayoutConstraint.activate(rootConstraints)
+        controller.didMove(toParent: root)
+
+        guard apply(snapshot) else {
+            detach()
+            return nil
+        }
+        controller.delegate = self
+    }
+
+    @available(iOS 26.0, *)
+    func apply(_ snapshot: TabNavigationSnapshot) -> Bool {
+        guard snapshot.documentId == documentId, let webview, let rootView, let window, hasRoot else { return false }
+        let byID = Dictionary(uniqueKeysWithValues: controller.tabs.map { ($0.identifier, $0) })
+        guard let selected = byID[snapshot.selected] else { return false }
+        applyingSnapshot = true
+        defer { applyingSnapshot = false }
+
+        let orderedTabs = snapshot.items.compactMap { item -> UITab? in
+            guard let tab = byID[item.id] else { return nil }
+            if tab.title != item.title { tab.title = item.title }
+            return tab
+        }
+        if controller.tabs.map(\.identifier) != orderedTabs.map(\.identifier) {
+            controller.setTabs(orderedTabs, animated: false)
+        }
+        if controller.isTabBarHidden == snapshot.visible {
+            controller.setTabBarHidden(!snapshot.visible, animated: false)
+        }
+        controller.tabBar.isUserInteractionEnabled = snapshot.visible
+        controller.tabBar.accessibilityElementsHidden = !snapshot.visible
+
+        if controller.selectedTab !== selected { controller.selectedTab = selected }
+        rootView.layoutIfNeeded()
+        let guide = controller.contentLayoutGuide
+        guard controller.selectedTab === selected, selected.tabBarController === controller,
+              let pageView = selected.viewController?.viewIfLoaded, pageView.window === window,
+              let guideView = guide.owningView,
+              let tabView = controller.viewIfLoaded,
+              guideView === tabView || guideView.isDescendant(of: tabView) else { return false }
+        if webview.superview !== pageView {
+            NSLayoutConstraint.deactivate(contentConstraints)
+            webview.translatesAutoresizingMaskIntoConstraints = false
+            pageView.addSubview(webview)
+            mountedPageView = pageView
+            contentConstraints = Self.pin(webview, to: guide)
+            NSLayoutConstraint.activate(contentConstraints)
+        }
+        rootView.layoutIfNeeded()
+        managed = webview.window === window && webview.superview === pageView &&
+            controller.isTabBarHidden == !snapshot.visible && !guide.layoutFrame.isEmpty
+        return managed
+    }
+
+    private var hasRoot: Bool {
+        guard let root, let rootView, let window else { return false }
+        return window.windowScene != nil && window.rootViewController === root &&
+            root.viewIfLoaded === rootView && rootView.window === window &&
+            controller.parent === root && controller.viewIfLoaded?.superview === rootView
+    }
+
+    func hosts(_ view: WKWebView) -> Bool {
+        managed && webview === view && hasRoot && view.window === window && view.isDescendant(of: controller.view)
+    }
+
+    func uses(_ view: WKWebView) -> Bool { webview === view }
+
+    func detach(notify: Bool = false) {
+        let shouldNotify = notify && managed
+        managed = false
+        controller.delegate = nil
+        NSLayoutConstraint.deactivate(contentConstraints)
+        contentConstraints.removeAll()
+        // UIKit can remove the previously selected page before the new page
+        // enters the window. Ownership survives that temporary disconnection.
+        if let webview, let mountedPageView, webview.superview === mountedPageView,
+           let rootView, let root, window?.rootViewController === root, root.viewIfLoaded === rootView {
+            webview.translatesAutoresizingMaskIntoConstraints = originalUsesAutoresizingMask
+            webview.frame = rootView.bounds
+            rootView.insertSubview(webview, at: min(originalSubviewIndex, rootView.subviews.count))
+        }
+        mountedPageView = nil
+        controller.willMove(toParent: nil)
+        NSLayoutConstraint.deactivate(rootConstraints)
+        rootConstraints.removeAll()
+        controller.viewIfLoaded?.removeFromSuperview()
+        controller.removeFromParent()
+        if shouldNotify, let webview {
+            webview.callAsyncJavaScript(
+                "if (window.__polarisIosViewport?.documentId === documentId) window.dispatchEvent(new Event('polaris:ios-tab-navigation-unavailable'));",
+                arguments: ["documentId": documentId], in: nil, in: .page, completionHandler: { _ in }
+            )
+        }
+    }
+
+    @available(iOS 18.0, *)
+    func tabBarController(_ tabBarController: UITabBarController, shouldSelectTab tab: UITab) -> Bool {
+        guard tabBarController === controller else { return false }
+        if applyingSnapshot { return true }
+        guard let webview, hosts(webview), !controller.isTabBarHidden else { return false }
+        // A tap is an intent even on the selected item. Only the next web
+        // snapshot may move the native selection and the associated content.
+        webview.callAsyncJavaScript(
+            "if (window.__polarisIosViewport?.documentId === documentId) window.dispatchEvent(new CustomEvent('polaris:ios-tab-navigation-intent', { detail: { id } }));",
+            arguments: ["id": tab.identifier, "documentId": documentId], in: nil, in: .page, completionHandler: { _ in }
+        )
+        return false
+    }
+
+    private static func pin(_ view: UIView, to parent: UIView) -> [NSLayoutConstraint] {
+        [view.topAnchor.constraint(equalTo: parent.topAnchor),
+         view.bottomAnchor.constraint(equalTo: parent.bottomAnchor),
+         view.leadingAnchor.constraint(equalTo: parent.leadingAnchor),
+         view.trailingAnchor.constraint(equalTo: parent.trailingAnchor)]
+    }
+
+    private static func pin(_ view: UIView, to guide: UILayoutGuide) -> [NSLayoutConstraint] {
+        [view.topAnchor.constraint(equalTo: guide.topAnchor),
+         view.bottomAnchor.constraint(equalTo: guide.bottomAnchor),
+         view.leadingAnchor.constraint(equalTo: guide.leadingAnchor),
+         view.trailingAnchor.constraint(equalTo: guide.trailingAnchor)]
+    }
+}

@@ -3542,6 +3542,7 @@ const CFG_REGISTRY: &[CfgSite] = &[
     ("src-tauri/src/commands/window.rs", "not(any(target_os = \"android\", target_os = \"ios\"))", 1, IosSide::WithAndroid, "桌面restart仍持Ready完成四owner drain；iOS只重启host并保留NE，Android原腿不变。"),
     ("src-tauri/src/commands/window.rs", "target_os = \"android\"", 3, IosSide::DiffersRight, "桌面restart仍持Ready完成四owner drain；iOS只重启host并保留NE，Android原腿不变。方向偏好在此侧交给 Activity。"),
     ("src-tauri/src/commands/window.rs", "target_os = \"ios\"", 2, IosSide::DiffersRight, "桌面restart仍持Ready完成四owner drain；iOS只重启host并保留NE，Android原腿不变。方向偏好在此侧交给 UIKit。"),
+    ("src-tauri/src/commands/window.rs", "target_os = \"ios\"", 1, IosSide::DiffersRight, "Only the main iOS window dispatches tab navigation to UIKit. Other windows and targets keep renderer navigation."),
     ("src-tauri/src/exit_lifecycle.rs", "any(target_os = \"android\", target_os = \"ios\")", 2, IosSide::WithAndroid, "desktop prepare/commit拒绝两移动平台；iOS quit/final-exit保NE，不生成clean/NoOwner收据；Android原cleanup不变。"),
     ("src-tauri/src/exit_lifecycle.rs", "not(any(target_os = \"android\", target_os = \"ios\"))", 7, IosSide::WithAndroid, "desktop prepare/commit拒绝两移动平台；iOS quit/final-exit保NE，不生成clean/NoOwner收据；Android原cleanup不变。"),
     ("src-tauri/src/exit_lifecycle.rs", "target_os = \"android\"", 3, IosSide::DiffersRight, "desktop prepare/commit拒绝两移动平台；iOS quit/final-exit保NE，不生成clean/NoOwner收据；Android原cleanup不变。"),
@@ -4898,7 +4899,8 @@ const IOS_SIDE_CENSUS: &[(&str, usize)] = &[
     // Tailscale draft cancellation shares two state-gate helpers across platforms,
     // removing their Android-only dispatch sites.
     // Explicit legacy VPN recovery adds 12 iOS sites across IPC, outcomes, preflight and producer custody.
-    ("DiffersRight", 490),
+    // Native tab navigation adds one iOS window-command site.
+    ("DiffersRight", 491),
     // Plan-first node edits add two sites whose iOS side needs device evidence:
     // save-only beside pending changes (server.rs) and immediate deferred deletions
     // while stopped, now shared by every offline edit in runtime_config.rs.

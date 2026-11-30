@@ -64,6 +64,8 @@ private final class VpnOperation {
 final class VpnPlugin: Plugin {
     private let measurementDevice = MeasurementDeviceObserver()
     private let viewportObservers = NSMapTable<WKWebView, ViewportObserver>(keyOptions: .weakMemory, valueOptions: .strongMemory)
+    private var systemTabNavigation: SystemTabNavigation?
+    private var retiredTabDocumentId: String?
 
     override func load(webview: WKWebView) {
         super.load(webview: webview)
@@ -74,6 +76,16 @@ final class VpnPlugin: Plugin {
                 return
             }
             let observer = ViewportObserver(webview: webview)
+            observer.windowChanged = { [weak self] in
+                // UIKit can detach and reattach the content within a single tab change.
+                DispatchQueue.main.async { [weak self] in self?.reconcileSystemTabHost() }
+            }
+            observer.documentLoadStarted = { [weak self, weak webview] in
+                guard let self, let webview, let navigation = self.systemTabNavigation,
+                      navigation.uses(webview) else { return }
+                self.retiredTabDocumentId = navigation.documentId
+                self.releaseSystemTabHost(notify: true)
+            }
             self.viewportObservers.setObject(observer, forKey: webview)
             webview.addSubview(observer)
             observer.refresh(force: true)
@@ -126,6 +138,95 @@ final class VpnPlugin: Plugin {
                 invoke.resolve(["followScreenOrientation": ScreenOrientation.followsSystem])
             }
         } catch { invoke.reject(error.localizedDescription) }
+    }
+
+    @MainActor
+    private func eligibleTabWebviews() -> [WKWebView] {
+        viewportObservers.keyEnumerator().allObjects.compactMap { $0 as? WKWebView }.filter {
+            systemTabNavigation?.hosts($0) == true || SystemTabNavigation.canHost($0)
+        }
+    }
+
+    @MainActor
+    private func releaseSystemTabHost(notify: Bool) {
+        let navigation = systemTabNavigation
+        systemTabNavigation = nil
+        navigation?.detach(notify: notify)
+    }
+
+    @MainActor
+    private func reconcileSystemTabHost() {
+        guard let systemTabNavigation else { return }
+        let webviews = eligibleTabWebviews()
+        if webviews.count != 1 || !systemTabNavigation.hosts(webviews[0]) {
+            releaseSystemTabHost(notify: true)
+        }
+    }
+
+    @MainActor
+    private func finishUnverifiedTabNavigation(_ invoke: Invoke, documentId: String?) {
+        if let navigation = systemTabNavigation, documentId == nil || navigation.documentId == documentId {
+            // The web shell restores its controls only after UIKit confirms release or hide.
+            invoke.reject("Could not verify the active iOS tab navigation document.")
+        } else {
+            invoke.resolve(["managed": false])
+        }
+    }
+
+    @objc func setTabNavigation(_ invoke: Invoke) {
+        let snapshot = try? invoke.parseArgs(TabNavigationSnapshot.self)
+        DispatchQueue.main.async {
+            if self.systemTabNavigation?.documentId == snapshot?.documentId {
+                self.reconcileSystemTabHost()
+            }
+            let webviews = self.eligibleTabWebviews()
+            guard #available(iOS 26.0, *), let snapshot, SystemTabNavigation.accepts(snapshot),
+                  webviews.count == 1, let webview = webviews.first, !webview.isLoading,
+                  let observer = self.viewportObservers.object(forKey: webview),
+                  self.retiredTabDocumentId != snapshot.documentId else {
+                self.finishUnverifiedTabNavigation(invoke, documentId: snapshot?.documentId)
+                return
+            }
+            let generation = observer.documentGeneration
+            let host = self.systemTabNavigation
+            webview.callAsyncJavaScript(
+                "return window.__polarisIosViewport?.documentId === documentId;",
+                arguments: ["documentId": snapshot.documentId], in: nil, in: .page
+            ) { [weak webview, weak observer] result in
+                guard let webview, let observer, !webview.isLoading, observer.documentGeneration == generation,
+                      self.retiredTabDocumentId != snapshot.documentId,
+                      self.systemTabNavigation === host,
+                      (try? result.get() as? Bool) == true,
+                      self.eligibleTabWebviews() == [webview] else {
+                    self.finishUnverifiedTabNavigation(invoke, documentId: snapshot.documentId)
+                    return
+                }
+                let managed = self.applyTabNavigation(snapshot, to: webview)
+                observer.refresh()
+                invoke.resolve(["managed": managed])
+            }
+        }
+    }
+
+    @available(iOS 26.0, *) @MainActor
+    private func applyTabNavigation(_ snapshot: TabNavigationSnapshot, to webview: WKWebView) -> Bool {
+        if let navigation = systemTabNavigation, navigation.documentId != snapshot.documentId {
+            releaseSystemTabHost(notify: false)
+        }
+        if let navigation = systemTabNavigation {
+            guard navigation.apply(snapshot) else {
+                releaseSystemTabHost(notify: false)
+                return false
+            }
+        } else if !snapshot.visible {
+            // The web document first opts in while keeping the tab bar hidden.
+            systemTabNavigation = SystemTabNavigation(webview: webview, snapshot: snapshot)
+        }
+        guard systemTabNavigation?.hosts(webview) == true else {
+            releaseSystemTabHost(notify: false)
+            return false
+        }
+        return true
     }
 
     /// Read-only status must not manufacture a manager or save preferences.

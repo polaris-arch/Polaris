@@ -122,6 +122,39 @@ pub async fn mobile_screen_orientation(
     }
 }
 
+#[derive(serde::Deserialize, serde::Serialize)]
+pub struct MobileTabNavigationItem {
+    id: String,
+    title: String,
+}
+
+/// Synchronize the iOS main window's system tab bar with the current renderer state.
+#[tauri::command]
+pub async fn mobile_set_tab_navigation(
+    window: WebviewWindow,
+    items: Vec<MobileTabNavigationItem>,
+    selected: String,
+    visible: bool,
+    document_id: String,
+) -> ApiResponse<serde_json::Value> {
+    #[cfg(target_os = "ios")]
+    if window.label() == "main" {
+        return ApiResponse::from_result(
+            tauri_plugin_polaris_ios::set_tab_navigation(json!({
+                "items": items,
+                "selected": selected,
+                "visible": visible,
+                "documentId": document_id,
+            }))
+            .await
+            .map(|managed| json!({ "managed": managed })),
+        );
+    }
+
+    let _ = (window, items, selected, visible, document_id);
+    ApiResponse::ok(json!({ "managed": false }))
+}
+
 /// `app:restart`：必须先确认所有本地 owner 已关闭，才设置重启意图并 request_restart。
 /// Tauri 的 RESTART_EXIT_CODE 忽略 prevent_exit，故不能把准备工作留给 ExitRequested。
 /// 准备失败不置 QuitState/RestartState；本地 custody 留在原进程，用户可重试。

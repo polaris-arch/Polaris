@@ -21,7 +21,7 @@ export interface IosViewportFrame extends LayoutRect { scale: number }
 
 declare global {
   interface Window {
-    __polarisIosViewport?: { value: IosViewportValue; sequence: number };
+    __polarisIosViewport?: { value: IosViewportValue; sequence: number; documentId?: string };
     __polarisAndroidViewport?: { value: IosViewportValue; sequence: number };
   }
 }

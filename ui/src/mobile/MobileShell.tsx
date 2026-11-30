@@ -46,6 +46,7 @@
 import { createContext, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactElement, type ReactNode } from 'react';
 import { BottomNavigation } from './BottomNavigation';
 import type { DestinationId } from './destinations';
+import { useIosTabNavigation } from './ios-tab-navigation';
 
 /*
  * ═══════════ 压栈状态：**每个目的地一格**，值 = 该栈顶上的二级页 id ═══════════
@@ -99,15 +100,17 @@ export function usePushedPage(destination: DestinationId): string | null {
 /** The shell measures the usable screen after safe areas and the navigation rail. */
 export const SettingsLayoutContext = createContext(false);
 
-function hasNativeRail(): boolean {
-  return document.documentElement.hasAttribute('data-ios-native-bar');
+function nativeRail(): 'guide' | 'system' | 'none' {
+  const root = document.documentElement;
+  if (root.hasAttribute('data-ios-native-bar')) return 'guide';
+  return root.dataset.iosVerticalBarSide === 'left' || root.dataset.iosVerticalBarSide === 'right' ? 'system' : 'none';
 }
 
 function subscribeNativeRail(onChange: () => void): () => void {
   const root = document.documentElement;
   if (root.dataset.mobileOs !== 'ios') return () => {};
   const observer = new MutationObserver(onChange);
-  observer.observe(root, { attributes: true, attributeFilter: ['data-ios-native-bar'] });
+  observer.observe(root, { attributes: true, attributeFilter: ['data-ios-native-bar', 'data-ios-vertical-bar-side'] });
   return () => observer.disconnect();
 }
 
@@ -117,6 +120,7 @@ export function MobileShell({
   children,
   pendingBar,
   toastHost,
+  locked = false,
 }: {
   active: DestinationId;
   onSelect: (id: DestinationId) => void;
@@ -125,6 +129,7 @@ export function MobileShell({
   pendingBar?: ReactNode;
   /** toast 宿主。停靠区的 `absolute` 子元素，压栈的二级页上照常在场（见下面那处注释）。 */
   toastHost?: ReactNode;
+  locked?: boolean;
 }): ReactElement {
   const scrollRef = useRef<HTMLDivElement>(null);
   const viewportRef = useRef<HTMLDivElement>(null);
@@ -202,8 +207,7 @@ export function MobileShell({
   }, [active]);
   /** 当前目的地是否停在二级页。只看**当前**这一格：别的目的地还压着栈不影响本屏的导航。 */
   const pushed = usePushedPage(active) !== null && !(active === 'settings' && twoPaneSettings);
-  const nativeRail = useSyncExternalStore(subscribeNativeRail, hasNativeRail, () => false);
-  const navigationVisible = !pushed || nativeRail;
+  const rail = useSyncExternalStore(subscribeNativeRail, nativeRail, () => 'none');
 
   /* 重按当前主导航滚到顶部；并列设置滚动详情栏。compact 压栈页的返回由 back-stack 处理。 */
   const handleSelect = (id: DestinationId): void => {
@@ -214,11 +218,15 @@ export function MobileShell({
     }
     onSelect(id);
   };
+  const managed = useIosTabNavigation(active, !locked && (!pushed || rail !== 'none'), handleSelect);
+  // UIKit's contentLayoutGuide already places the WebView inside the bar.
+  // Only the Web fallback contributes a row/rail and moves its Back button.
+  const navigationVisible = !managed && (!pushed || rail === 'guide');
 
   return (
     <SettingsLayoutContext.Provider value={twoPaneSettings}>
-      <div className="m-shell" data-responsive-scope="mchrome" data-navigation={navigationVisible ? 'visible' : 'hidden'}
-        data-rail-detail={pushed && nativeRail ? '' : undefined} data-settings-layout={twoPaneSettings ? 'split' : 'compact'}>
+      <div className="m-shell" data-responsive-scope="mchrome" data-navigation={managed ? 'native' : navigationVisible ? 'visible' : 'hidden'}
+        data-rail-detail={pushed && navigationVisible ? '' : undefined} data-settings-layout={twoPaneSettings ? 'split' : 'compact'}>
         {/* 不滚动的边界承接断点和屏内 fixed 弹层；内层只滚动正文。字号继续继承根缩放。 */}
         <div className="m-screen-viewport" ref={viewportRef}>
           <div className="m-scroll" ref={scrollRef}>

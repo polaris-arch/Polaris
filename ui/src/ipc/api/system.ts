@@ -272,6 +272,15 @@ export const appApi = {
     return invoke(IPC_CHANNELS.MOBILE_SCREEN_ORIENTATION, { followScreenOrientation });
   },
 
+  async setTabNavigation({ documentId, items, selected, visible }: {
+    documentId: string;
+    items: readonly { id: string; title: string }[];
+    selected: string;
+    visible: boolean;
+  }): Promise<{ managed: boolean }> {
+    return invoke(IPC_CHANNELS.MOBILE_SET_TAB_NAVIGATION, { documentId, items, selected, visible });
+  },
+
   /**
    * B6：完全卸载 Polaris（提权 helper / 受保护目录内核 / 用户配置 / 应用本体）。
    *

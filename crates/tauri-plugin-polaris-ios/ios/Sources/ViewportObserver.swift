@@ -63,6 +63,9 @@ private final class KeyboardLayoutProbe: UIView {
 /// global view controller or a device model. iOS 27.1 signals come from UIKit;
 /// earlier systems provide the same window and size-class measurements.
 final class ViewportObserver: UIView {
+    var windowChanged: (() -> Void)?
+    var documentLoadStarted: (() -> Void)?
+    private(set) var documentGeneration: UInt64 = 0
     private weak var webview: WKWebView?
     private let keyboardProbe = KeyboardLayoutProbe()
     private var loadingObservation: NSKeyValueObservation?
@@ -157,6 +160,7 @@ final class ViewportObserver: UIView {
     override func safeAreaInsetsDidChange() { super.safeAreaInsetsDidChange(); setNeedsLayout(); refresh() }
     override func didMoveToWindow() {
         super.didMoveToWindow()
+        defer { windowChanged?() }
         if window == nil { releaseObservations(); return }
         guard !detached, let webview else { return }
         ScreenOrientation.attach(to: window)
@@ -174,12 +178,25 @@ final class ViewportObserver: UIView {
             // WKWebView.loading is explicitly KVO-compliant. This supplements
             // creation-time load() without replacing Tauri's navigation delegate.
             loadingObservation = webview.observe(\.isLoading, options: [.new]) { [weak self] _, change in
-                guard change.newValue == false else { return }
-                DispatchQueue.main.async { [weak self] in self?.refresh(force: true) }
+                guard let loading = change.newValue else { return }
+                if Thread.isMainThread {
+                    MainActor.assumeIsolated { self?.documentLoadingChanged(loading) }
+                } else {
+                    DispatchQueue.main.async { [weak self] in self?.documentLoadingChanged(loading) }
+                }
             }
         }
         setNeedsLayout()
         refresh(force: true)
+    }
+
+    private func documentLoadingChanged(_ loading: Bool) {
+        if loading {
+            documentGeneration &+= 1
+            documentLoadStarted?()
+        } else {
+            refresh(force: true)
+        }
     }
 
     func detach() {
@@ -293,6 +310,7 @@ final class ViewportObserver: UIView {
         } catch { logger.error("Viewport snapshot is invalid: \(error.localizedDescription, privacy: .public)"); return }
         inFlight = true
         let lifetime = self.lifetime
+        let canPublishDocument = !webview.isLoading
         // One evaluation is in flight; layout callbacks replace only the latest
         // pending value. The document also rejects any older sequence on replay.
         let script = """
@@ -300,7 +318,9 @@ final class ViewportObserver: UIView {
           const value = \(payload), sequence = \(sequence);
           const previous = window.__polarisIosViewport;
           if (previous && previous.sequence > sequence) return;
-          window.__polarisIosViewport = {value, sequence};
+          const documentId = previous?.documentId ?? (\(canPublishDocument) ?
+            Array.from(crypto.getRandomValues(new Uint32Array(4)), x => x.toString(16).padStart(8, '0')).join('') : undefined);
+          window.__polarisIosViewport = {value, sequence, documentId};
           const apply = () => {
             const root = document.documentElement, current = window.__polarisIosViewport;
             if (!root || !current) return;

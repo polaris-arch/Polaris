@@ -1000,6 +1000,20 @@ pub async fn screen_orientation(follow_screen_orientation: Option<bool>) -> Resu
     Ok(result.follow_screen_orientation)
 }
 
+pub async fn set_tab_navigation(payload: serde_json::Value) -> Result<bool, String> {
+    #[derive(serde::Deserialize)]
+    struct TabNavigationStatus {
+        managed: bool,
+    }
+
+    let plugin = PLUGIN.get().ok_or("iOS plugin is not initialized")?;
+    let result: TabNavigationStatus = plugin
+        .run_mobile_plugin_async("setTabNavigation", payload)
+        .await
+        .map_err(|error| error.to_string())?;
+    Ok(result.managed)
+}
+
 pub async fn status() -> Result<TunnelStatus, String> {
     read_status(true).await
 }
