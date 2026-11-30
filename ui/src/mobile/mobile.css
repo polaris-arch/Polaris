@@ -257,7 +257,7 @@ body {
    * `--safe-b` 的真值由原生侧写进根元素内联样式（`MainActivity.kt`，与 `--font-scale` 同一条
    * 接缝）—— Android WebView 的 `env(safe-area-inset-bottom)` 只看 cutout、看不见手势条，
    * 光靠 `tokens.resolved.css` 那条 `env()` 这里恒 0，导航就压在手势条底下。 */
-  padding-bottom: var(--safe-b);
+  padding-bottom: var(--m-dock-safe-b, var(--safe-b));
   padding-left: var(--safe-l);
   padding-right: var(--safe-r);
   /* toast 宿主的定位基准（它是 `absolute; bottom:100%` 的子元素，见下）。 */

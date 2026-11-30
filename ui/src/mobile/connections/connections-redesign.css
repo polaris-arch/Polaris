@@ -99,13 +99,16 @@
   /* Leave room for results above the keyboard, and let the screen scroll past the controls. */
   @container mscreen (max-height: 10em) {
     .mc > .mc-top { position: relative; }
+    :root:not([data-fold-posture]) .m-page:has(> .mc .mc-search) { padding-top: 0; }
+    :root:not([data-fold-posture]) .mc:has(.mc-search) { gap: var(--sp-1); }
     :root:not([data-fold-posture]) .mc .mc-top:has(.mc-search) {
       grid-template-columns: max-content minmax(0, 1fr) min(var(--activity-search-width), 40%);
-      padding-block: var(--sp-1);
+      padding-block: calc(var(--sp-1) / 2);
     }
     :root:not([data-fold-posture]) .mc .mc-head { grid-area: 1 / 1; }
     :root:not([data-fold-posture]) .mc .mc-seg { grid-area: 1 / 2; }
     :root:not([data-fold-posture]) .mc .mc-search { grid-area: 1 / 3; }
+    :root:not([data-fold-posture]) .mc .mc-row { padding-block: var(--sp-1); }
   }
 }
 .mc .mc-body { gap: 10px; }

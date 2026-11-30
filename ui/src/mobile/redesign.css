@@ -393,6 +393,10 @@
 :root:where([data-mobile-os='android'][data-mobile-navigation-rail='left']) .m-shell[data-navigation='visible'] { padding-left: calc(var(--m-navigation-rail-width) + var(--safe-l)); }
 :root:where([data-mobile-os='android'][data-mobile-navigation-rail='right']) .m-shell[data-navigation='visible'] { padding-right: calc(var(--m-navigation-rail-width) + var(--safe-r)); }
 @media (orientation: landscape) {
+  /* The keyboard already covers any gesture inset outside the visual viewport. */
+  :root:where([data-mobile-os='android'][data-mobile-navigation-rail]:not([data-fold-posture])) .m-dock {
+    --m-dock-safe-b: var(--m-overlay-safe-b);
+  }
   /* With side navigation and no pending controls, the dock only clears the system inset. */
   :root:where([data-mobile-os='android'][data-mobile-navigation-rail]) .m-dock:has(> .m-pending-slot:empty) {
     background: transparent;

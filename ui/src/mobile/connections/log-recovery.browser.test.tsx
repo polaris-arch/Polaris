@@ -53,7 +53,10 @@ api.logs.runtimeLevel = async () => ({ level: null, reason: 'notRunning' });
 api.logs.legacyInfo = async () => ({ exists: false, bytes: 0, path: '' });
 api.proxy.onLifecycle = () => () => {};
 api.stats.onConnectionsAggregate = () => () => {};
-api.stats.onConnectionsDetail = () => () => {};
+api.stats.onConnectionsDetail = callback => {
+  state.detail = callback;
+  return () => { state.detail = null; };
+};
 api.stats.onConnectionsClosed = () => () => {};
 api.stats.subscribe = async () => {};
 api.stats.unsubscribe = async () => {};
@@ -112,16 +115,24 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile log ownership 
   }
 
   it.each([
-    { platform: 'android' as const, width: 923, height: 411, safeTop: 32, keyboard: 142 },
+    { platform: 'android' as const, width: 923, height: 411, safeTop: 24, keyboard: 142 },
     { platform: 'ios' as const, width: 874, height: 402, safeTop: 0, keyboard: 110 },
   ])('keeps $platform landscape search and results reachable with the keyboard', async ({ platform, width, height, safeTop, keyboard }) => {
     const page = await fixture(platform);
     try {
       await page.setViewportSize({ width, height });
-      await page.evaluate(safeTop => document.documentElement.style.setProperty('--safe-t', `${safeTop}px`), safeTop);
+      await page.evaluate(({ platform, safeTop }) => {
+        const style = document.documentElement.style;
+        style.setProperty('--safe-t', `${safeTop}px`);
+        if (platform === 'android') {
+          style.setProperty('--safe-b', '24px');
+          style.setProperty('--safe-l', '66px');
+        }
+      }, { platform, safeTop });
       await hydrate(page, 0, Array.from({ length: LOG_PAGE_SIZE * 2 }, (_, i) => row(i + 1, `keyboard log ${i + 1}`)));
       const search = page.getByRole('searchbox');
       const log = page.locator('.mc-logview');
+      const dockInset = () => page.locator('.m-dock').evaluate(el => getComputedStyle(el).paddingBottom);
       const keyboardHeight = (height: number) => page.evaluate(({ height, platform }) => {
         if (platform === 'ios') {
           document.documentElement.style.setProperty('--ios-keyboard-visible-bottom', `${height}px`);
@@ -133,12 +144,23 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile log ownership 
       }, { height, platform });
       const visibleHeight = (selector: string, height: number) => page.locator(selector).evaluate((el, height) => {
         const { top, bottom } = el.getBoundingClientRect();
-        return Math.max(0, Math.min(height, bottom) - Math.max(0, top));
+        const clip = el.closest('.m-scroll')!.getBoundingClientRect();
+        return Math.max(0, Math.min(height, bottom, clip.bottom) - Math.max(0, top, clip.top));
       }, height);
+      const readableRows = (selector: string) => page.locator(selector).evaluateAll((rows, keyboardTop) => rows.filter(el => {
+        const rect = el.getBoundingClientRect();
+        const pageClip = el.closest('.m-scroll')!.getBoundingClientRect();
+        const paneClip = el.closest('.mc-logview')?.getBoundingClientRect() ?? pageClip;
+        return rect.top >= Math.max(pageClip.top, paneClip.top) &&
+          rect.bottom <= Math.min(pageClip.bottom, paneClip.bottom, keyboardTop) &&
+          el.contains(document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2));
+      }).length, keyboard);
       const pager = await page.locator('.mc-pager-status').textContent();
+      if (platform === 'android') expect(await dockInset()).toBe('24px');
       await search.focus();
       await keyboardHeight(keyboard);
-      expect(await visibleHeight('.mc-logview', keyboard)).toBeGreaterThan(20);
+      await expect.poll(() => readableRows('.mc-log-line'), { message: 'a complete log line fits inside both scroll clips' }).toBeGreaterThan(0);
+      if (platform === 'android') expect(await dockInset()).toBe('0px');
       expect(await search.evaluate((el, keyboard) => el === document.activeElement && el.getBoundingClientRect().bottom <= keyboard, keyboard)).toBe(true);
       expect(await log.evaluate(el => el.scrollHeight > el.clientHeight)).toBe(true);
       const start = await log.evaluate(el => el.scrollTop);
@@ -146,14 +168,27 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile log ownership 
       await page.mouse.move(box.x + box.width / 2, box.y + 10);
       await page.mouse.wheel(0, start > 0 ? -200 : 200);
       await expect.poll(() => log.evaluate(el => el.scrollTop)).not.toBe(start);
+      await page.getByRole('button', { name: 'Previous page', exact: true }).click();
+      expect(await page.locator('.mc-pager-status').textContent()).not.toBe(pager);
+      await page.getByRole('button', { name: 'Next page', exact: true }).click();
+      await search.focus();
       await keyboardHeight(height);
+      if (platform === 'android') expect(await dockInset()).toBe('24px');
       expect(await visibleHeight('.mc-logview', height)).toBeGreaterThan(80);
       expect(await page.locator('.mc-pager-status').textContent()).toBe(pager);
 
       await page.getByRole('tab', { name: 'Active', exact: true }).click();
+      await page.waitForFunction(() => !!(window as any).__mobileLogRecovery.detail);
+      await page.evaluate(() => (window as any).__mobileLogRecovery.detail({
+        reset: true, generation: 1, sequence: 1, at: Date.now(),
+        connections: Array.from({ length: 3 }, (_, i) => ({
+          id: String(i), chains: ['direct'], rule: 'direct', metadata: { host: `host${i}.test` },
+        })),
+      }));
+      await page.locator('.mc-row-main').first().waitFor();
       await search.focus();
       await keyboardHeight(keyboard);
-      expect(await visibleHeight('.mc-body[data-segment="active"]', keyboard)).toBeGreaterThan(20);
+      await expect.poll(() => readableRows('.mc-row'), { message: 'a complete connection row fits in the visible viewport' }).toBeGreaterThan(0);
     } finally { await page.close(); }
   });
 
