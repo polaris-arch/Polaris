@@ -63,6 +63,16 @@
 }
 .mc .mc-search input { font-size: 1rem; }
 @media (orientation: landscape) {
+  .m-screen-viewport:has(.mc-body:is([data-segment='active'], [data-segment='closed'])) {
+    container-type: size;
+  }
+  :root[data-mobile-os='ios'] .m-screen-viewport:has(.mc-body:is([data-segment='active'], [data-segment='closed'])) {
+    max-height: calc(var(--ios-keyboard-visible-bottom) - var(--safe-t));
+  }
+  /* A header taller than the usable pane would cover search results as they scroll past. */
+  @container mscreen (max-height: 10em) {
+    .mc > .mc-top { position: relative; }
+  }
   .mc .mc-top:has(.mc-search) {
     display: grid;
     grid-template-columns: minmax(0, 1fr) var(--mobile-tap);
