@@ -51,7 +51,7 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
                     try FileManager.default.createDirectory(at: temp, withIntermediateDirectories: true)
                     guard bootstrap || supplied?.isEmpty == false else { throw tunnelError("Tunnel configuration is empty") }
                     let setup = LibboxSetupOptions()
-                    setup.basePath = base.path
+                    setup.basePath = vpnLibboxCommandBasePath(base)
                     setup.workingPath = working.path
                     setup.tempPath = temp.path
                     setup.logMaxLines = 500

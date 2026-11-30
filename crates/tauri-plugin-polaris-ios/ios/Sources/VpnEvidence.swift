@@ -31,6 +31,19 @@ func vpnAppGroupStorageDirectory(in container: URL, create: Bool) throws -> URL 
         .appendingPathComponent("polaris", isDirectory: true)
 }
 
+func vpnLibboxCommandBasePath(_ directory: URL) -> String {
+    let path = directory.path
+    // Darwin's sun_path has 104 bytes including NUL. Use the short /var
+    // spelling for the command base only when it names the same directory.
+    guard path.hasPrefix("/private/var/") else { return path }
+    let alias = String(path.dropFirst("/private".count))
+    var physical = stat(), logical = stat()
+    guard stat(path, &physical) == 0, stat(alias, &logical) == 0,
+          physical.st_dev == logical.st_dev, physical.st_ino == logical.st_ino
+    else { return path }
+    return alias
+}
+
 // Rust generations restart with the host process. A native nonce identifies the
 // actual NE request independently of that process-local ordering counter.
 func freshVpnRequestID(_ callerID: String) -> String { callerID + ":" + UUID().uuidString }

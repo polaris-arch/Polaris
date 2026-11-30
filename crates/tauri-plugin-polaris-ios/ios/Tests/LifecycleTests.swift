@@ -1635,14 +1635,18 @@ struct LifecycleTests {
         }
         assert(proof(observation) != nil)
         let files = FileManager.default
-        let container = files.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        let container = URL(fileURLWithPath: "/var/tmp", isDirectory: true)
+            .appendingPathComponent(UUID().uuidString, isDirectory: true)
         try! files.createDirectory(at: container, withIntermediateDirectories: false)
         defer { try? files.removeItem(at: container) }
         let missing = try! vpnAppGroupStorageDirectory(in: container, create: false)
         assert(!files.fileExists(atPath: missing.path))
+        assert(vpnLibboxCommandBasePath(missing) == missing.path)
         let storage = try! vpnAppGroupStorageDirectory(in: container, create: true)
         let canonicalRoot = storage.path
         assert(storage == missing)
+        assert(canonicalRoot.hasPrefix("/private/var/"))
+        assert(vpnLibboxCommandBasePath(storage) == container.appendingPathComponent("polaris").path)
         let descriptor = open(canonicalRoot, O_RDONLY | O_DIRECTORY | O_CLOEXEC | O_NOFOLLOW_ANY)
         assert(descriptor >= 0)
         close(descriptor)
