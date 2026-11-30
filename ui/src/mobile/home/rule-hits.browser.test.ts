@@ -75,9 +75,9 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('all rule hits in real
         const choices = (await policy.locator('.h-routing').boundingBox())!;
         const panel = (await page.locator('.h-control-panel').boundingBox())!;
         const node = (await page.locator('[data-home-card="node-status-card"]').boundingBox())!;
-        const left = title.x - panel.x, right = panel.x + panel.width - (choices.x + choices.width);
+        const nodeHeading = (await page.locator('.h-control-panel .h-nodetop').boundingBox())!;
         const above = choices.y - (node.y + node.height), below = panel.y + panel.height - (choices.y + choices.height);
-        expect(Math.abs(left - right)).toBeLessThanOrEqual(1);
+        expect(Math.abs(title.x - nodeHeading.x)).toBeLessThanOrEqual(1);
         expect(Math.abs(above - below)).toBeLessThanOrEqual(1);
       } else expect(overview.flow).toBe('column');
       await page.locator('.h-rulehits-all').click();

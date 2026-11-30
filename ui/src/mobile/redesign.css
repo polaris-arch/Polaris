@@ -191,7 +191,7 @@
     flex: 1 0 auto;
     display: flex;
     flex-wrap: wrap;
-    place-content: center;
+    align-content: center;
     align-items: center;
     column-gap: 10px;
     padding-block: 8px;
