@@ -7283,11 +7283,29 @@ fn every_generation_input_key_is_visible_to_norm() {
                     "unregistered raw reader/delegate"
                 );
                 assert!(compact.contains("from_value::<UserConfig>(raw.clone())"));
-                assert!(compact.contains("configured_identity(raw,server)"));
+                assert!(compact.contains(".observed_for_config(raw,&user)"));
                 assert!(
                     raw_keys(method).is_empty(),
                     "new raw key must be registered"
                 );
+                let planner = method_body(&tailnet, "    fn observed_for_config(");
+                let planner = &planner[planner.find('{').unwrap() + 1..];
+                let planner_compact: String =
+                    planner.chars().filter(|c| !c.is_whitespace()).collect();
+                assert!(
+                    !planner.contains("fn "),
+                    "planner extraction must stay within observed_for_config"
+                );
+                assert_eq!(
+                    param_use_count(planner, "raw"),
+                    1,
+                    "unregistered planner reader"
+                );
+                assert!(
+                    raw_keys(planner).is_empty(),
+                    "new raw key must be registered"
+                );
+                assert!(planner_compact.contains("configured_identity(raw,server)"));
                 assert!(UserConfig::FIELD_NAMES.contains(&"servers"));
                 keys.insert("servers".to_owned());
                 let identity = crate::commands::guard_scan::top_level_fn_body(
