@@ -535,6 +535,56 @@ describe('local UIKit reserved-region consumption', () => {
     } finally { await page.close(); }
   });
 
+  it.each(['ios', 'android'])('%s places the two home lanes in the usable book panes', async (platform) => {
+    const page = await fixture({ platform });
+    try {
+      await page.locator('.m-page section').evaluate(el => {
+        el.insertAdjacentHTML('beforeend', '<div class="h-flow"><div class="h-home-lane">First lane<div class="h-sheet">Exit picker</div></div><div class="h-home-lane">Second lane<div class="h-sheet">Ranking</div></div></div>');
+      });
+      const lanes = page.locator('.h-home-lane');
+      const flow = page.locator('.h-flow');
+      const sheets = page.locator('.h-home-lane .h-sheet');
+      const layout = async (width: number, hinge: ReservedRegion | null, dir = 'ltr') => {
+        await page.setViewportSize({ width, height: 800 });
+        await page.evaluate(({ platform, width, hinge, dir }) => {
+          const prior = platform === 'ios' ? window.__polarisIosViewport : window.__polarisAndroidViewport;
+          const snapshot = { sequence: (prior?.sequence ?? 0) + 1,
+            value: { width, height: 800, verticalBarSide: 'unspecified' as const, reservedRegions: hinge ? [hinge] : [] } };
+          if (platform === 'ios') window.__polarisIosViewport = snapshot;
+          else window.__polarisAndroidViewport = snapshot;
+          document.documentElement.dir = dir;
+          window.dispatchEvent(new Event(`polaris-${platform}-viewport-change`));
+        }, { platform, width, hinge, dir });
+        await settle(page);
+        return Promise.all((await lanes.all()).map(async (lane, index) => {
+          const box = (await lane.boundingBox())!;
+          if (hinge) {
+            const panel = (await sheets.nth(index).boundingBox())!;
+            expect(panel.x).toBeGreaterThanOrEqual(box.x);
+            expect(panel.x + panel.width).toBeLessThanOrEqual(box.x + box.width);
+          }
+          return box;
+        }));
+      };
+      const hinge: ReservedRegion = { kind: 'division', orientation: 'vertical', x: 526, y: 0, width: 48, height: 800 };
+      const [first, second] = await layout(1100, hinge);
+      expect(first.x + first.width).toBeLessThanOrEqual(526);
+      expect(second.x).toBeGreaterThanOrEqual(574);
+      expect(first.y).toBe(second.y);
+      const [right, left] = await layout(1100, { ...hinge, width: 0 }, 'rtl');
+      expect(right.x).toBeGreaterThanOrEqual(526);
+      expect(left.x + left.width).toBeLessThanOrEqual(526);
+      const [upper, lower] = await layout(1100, { ...hinge, x: 260 }, 'rtl');
+      expect(upper.x).toBeGreaterThanOrEqual(308);
+      expect(upper.x).toBe(lower.x);
+      expect(upper.y).toBeLessThan(lower.y);
+      await layout(640, null);
+      expect(await flow.getAttribute('data-home-book')).toBeNull();
+      expect(await flow.evaluate(el => el.style.getPropertyValue('--home-book-columns'))).toBe('');
+      expect(await lanes.first().evaluate(el => el.style.getPropertyValue('--home-sheet-left'))).toBe('');
+    } finally { await page.close(); }
+  });
+
   it('tabletop keeps content, pending actions and navigation above the fold without replacing the scroll node', async () => {
     const page = await fixture({ side: 'right' });
     try {
@@ -551,6 +601,13 @@ describe('local UIKit reserved-region consumption', () => {
       expect(await page.locator('html').getAttribute('data-fold-posture')).toBe('tabletop');
       expect(await page.evaluate(() => (window as unknown as { savedScroll: Element }).savedScroll === document.querySelector('.m-scroll'))).toBe(true);
       expect(await page.locator('.m-scroll').evaluate((el) => el.scrollTop)).toBe(250);
+      await page.locator('.m-page section').evaluate(el => {
+        el.insertAdjacentHTML('beforeend', '<div class="h-flow"><div class="h-home-lane">First lane</div><div class="h-home-lane"><button>Last card</button></div></div>');
+      });
+      const lastCard = page.getByRole('button', { name: 'Last card' });
+      await lastCard.click();
+      const lastBounds = (await lastCard.boundingBox())!;
+      expect(lastBounds.y + lastBounds.height).toBeLessThan(400);
       await regions(page, []);
       expect(await page.locator('html').getAttribute('data-fold-posture')).toBeNull();
       expect(await page.locator('.m-scroll').boundingBox()).toEqual(before);

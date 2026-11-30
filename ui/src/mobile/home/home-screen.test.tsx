@@ -280,6 +280,7 @@ const baseProps = (over: Partial<HomeScreenViewProps> = {}): HomeScreenViewProps
     { key: 'example.com', bytes: 700 },
     { key: 'cdn.example.net', bytes: 300 },
   ],
+  hostCount: 2,
   hostsMasked: false,
   /* 主机筛选默认**没筛**（空串）—— 「有筛选词 / 无筛选词 / 无匹配」三档的反向对照靠它。
      `hosts` 是接线层筛过再排名的结果，故夹具里两者各自给值、互不推导。 */
@@ -776,10 +777,10 @@ describe('⑤ 流量采样：按秒差分、计数器归零重启缓冲', () => 
   });
 });
 
-describe('⑥ 活动连接聚合：按字节、口径与后端同源', () => {
-  const entry = (over: Record<string, unknown>) =>
-    ({ id: 'x', chains: [], rule: 'final', ...over }) as never;
+const entry = (over: Record<string, unknown>) =>
+  ({ id: 'x', chains: [], rule: 'final', ...over }) as never;
 
+describe('⑥ 活动连接聚合：按字节、口径与后端同源', () => {
   it('outbound 取 `chains[0]`（后端 `aggregator.rs` 的口径），空链回落 Direct', () => {
     expect(outboundOf(entry({ chains: ['proxy-a', 'group-b'] }))).toBe('proxy-a');
     expect(outboundOf(entry({ chains: [] }))).toBe('Direct');
@@ -808,8 +809,8 @@ describe('⑥ 活动连接聚合：按字节、口径与后端同源', () => {
       entry({ id: '2', metadata: { destinationIP: '1.2.3.4' }, download: 5 }),
       entry({ id: '3', rule: 'final', download: 5 }),
     ];
-    expect(hostTopOf(es, 3).map((h) => h.key).sort()).toEqual(['1.2.3.4', 'a.com', 'final']);
-    expect(hostTopOf(es, 2).length).toBe(2);
+    expect(hostTopOf(es).hosts.map((h) => h.key).sort()).toEqual(['1.2.3.4', 'a.com', 'final']);
+    expect(hostTopOf(es, 2)).toMatchObject({ hosts: [expect.anything(), expect.anything()], hostCount: 3 });
   });
 
   it('原生统计的 null 元数据回落到 IP / 规则，等字节排序和搜索均可用', () => {
@@ -819,7 +820,7 @@ describe('⑥ 活动连接聚合：按字节、口径与后端同源', () => {
       entry({ id: 'rule', metadata: { host: null, destinationIP: null }, rule: 'final', download: 0 }),
       entry({ id: 'empty', metadata: { host: '', destinationIP: '' }, rule: 'final', download: 0 }),
     ];
-    expect(hostTopOf(es).map((h) => h.key)).toEqual(['1.1.1.1', 'example.com', 'final']);
+    expect(hostTopOf(es).hosts.map((h) => h.key)).toEqual(['1.1.1.1', 'example.com', 'final']);
     expect(filterByHostQuery(es, '1.1').map((e) => e.id)).toEqual(['ip']);
     expect(filterByHostQuery(es, 'FINAL').map((e) => e.id)).toEqual(['rule', 'empty']);
   });
@@ -859,10 +860,10 @@ describe('⑥ 活动连接聚合：按字节、口径与后端同源', () => {
       // 第 6 名：按字节永远进不了 Top 5，唯一够得着它的路就是先筛后排名。
       entry({ id: '6', metadata: { host: 'tiny.example.org' }, download: 1 }),
     ];
-    expect(hostTopOf(es).map((h) => h.key), '基线：它本来就不在 Top 5 里').not.toContain(
+    expect(hostTopOf(es, 5).hosts.map((h) => h.key), '基线：它本来就不在 Top 5 里').not.toContain(
       'tiny.example.org',
     );
-    expect(hostTopOf(filterByHostQuery(es, 'tiny')).map((h) => h.key)).toEqual([
+    expect(hostTopOf(filterByHostQuery(es, 'tiny')).hosts.map((h) => h.key)).toEqual([
       'tiny.example.org',
     ]);
     // 接线层真的是这个顺序，不是在渲染出来的 5 行上二次过滤。
@@ -1314,8 +1315,8 @@ describe('⑨–⑫ 出口控制、检测与规则统计的当前呈现契约', 
   });
 
   it('非空卡头提供全部入口，空态不提供失效入口；完整列表不截断聚合项', () => {
-    expect(render()).toContain('mobileHome.ruleHitsViewAll');
-    expect(render({ ruleHits: [] })).not.toContain('mobileHome.ruleHitsViewAll');
+    expect(render()).toContain('h-rulehits-all');
+    expect(render({ ruleHits: [] })).not.toContain('h-rulehits-all');
     const hits = Array.from({ length: 35 }, (_, index) => ({
       key: `named:rule-${index}`, rule: `rule-${index}`, kind: 'named' as const,
       policy: index === 0 ? 'blocked' as const : 'proxied' as const, count: index + 1,
@@ -1571,7 +1572,7 @@ describe('⑬ 哨兵出口 / 空态入口 / 主机行规则面板：能力真的
  * jsdom ⇒ `useEffect` 不执行、事件也派发不了。故：
  *
  *  · **能真渲染、这一组管**：三档渲染分支（无筛选词 / 有筛选词 / 筛了没命中）、两颗清空键
- *    同屏并存且各自认得出、筛选框恒在。这些是 `renderToStaticMarkup` 的真 DOM 上的断言。
+ *    同屏并存且各自认得出、默认收起搜索、筛空仍能清空。这些是 `renderToStaticMarkup` 的 DOM 断言。
  *  · **只有源码级取证**：「敲字 → `onHostQuery` → 重算 `hosts` → 重渲染」这条交互链路。
  *    这一组只对拍接线层源码里那条 `hostTopOf(filterByHostQuery(…))`（⑥ 组末条）与呈现层
  *    `onChange` 打在哪个回调上，**不等于**验过了那次交互。
@@ -1587,10 +1588,21 @@ describe('⑭ 主机 Top 卡的筛选 + 清空键：能力真的在，且与同�
     return html.slice(at, next < 0 ? html.length : next);
   };
 
-  it('筛选框落在**主机 Top 卡内部**（八张卡由 IA §2.1 定死，不许为它新开一张）', () => {
+  it('流量 TOP 默认收起搜索；首页列五行，展开只承诺前 50', () => {
     const card = hostCard(render());
-    expect(card, '筛选框不在这张卡里').toContain('data-host-filter="query"');
+    expect(card).not.toContain('data-host-filter="query"');
+    expect(card).toContain('aria-expanded="false"');
     expect(card).toContain('home.searchTopology');
+    const entries = Array.from({ length: 55 }, (_, i) => entry({
+      id: String(i), metadata: { host: `host-${i}.example` }, download: 55 - i,
+    }));
+    const rank = hostTopOf(entries);
+    expect(rank.hostCount).toBe(55);
+    expect(rank.hosts).toHaveLength(50);
+    const preview = hostCard(render(rank));
+    expect(preview.match(/class="h-hostrow act"/g)).toHaveLength(5);
+    expect(preview).toContain('mobileHome.hostTrafficViewTop');
+    expect(hostTopOf(filterByHostQuery(entries, 'host-54.')).hosts).toEqual([{ key: 'host-54.example', bytes: 1 }]);
   });
 
   it('清空键只在有筛选词时出现（无筛选词时它是常驻噪音）', () => {
@@ -1602,7 +1614,7 @@ describe('⑭ 主机 Top 卡的筛选 + 清空键：能力真的在，且与同�
     );
   });
 
-  it('🔴 筛选框**恒在**，即便一条都没命中 —— 否则用户再也够不着那颗清空键', () => {
+  it('筛选没有命中时仍能修改或清空查询', () => {
     const card = hostCard(render({ hostQuery: 'zzz', hosts: [] }));
     expect(card, '没命中就把筛选框一起收掉了 —— 用户被困在一个筛空的卡里').toContain(
       'data-host-filter="query"',

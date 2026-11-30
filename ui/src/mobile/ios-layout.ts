@@ -325,6 +325,40 @@ export function installIosLayout(onApplied: () => void = () => {}): () => void {
   return installNativeLayout(true, onApplied);
 }
 
+function layoutHomeBook(flow: HTMLElement, root: HTMLElement | null): void {
+  const lanes = flow.querySelectorAll<HTMLElement>(':scope > .h-home-lane');
+  if (root) {
+    const style = getComputedStyle(root);
+    const start = Number.parseFloat(style.getPropertyValue('--fold-start'));
+    const end = Number.parseFloat(style.getPropertyValue('--fold-end'));
+    const { left, right } = flow.getBoundingClientRect();
+    if (end >= start && start < right && end > left) {
+      const leftPane = Math.max(0, start - left - 8);
+      const rightPane = Math.max(0, right - end - 8);
+      const [before, after] = style.direction === 'rtl' ? [rightPane, leftPane] : [leftPane, rightPane];
+      const minimum = 18 * Number.parseFloat(style.fontSize);
+      flow.style.setProperty('--home-book-columns', `${before}px minmax(0, 1fr) ${after}px`);
+      flow.dataset.homeBook = before >= minimum && after >= minimum ? 'split' : before >= after ? 'start' : 'end';
+      const host = flow.closest('.m-screen-viewport')?.getBoundingClientRect();
+      if (host) {
+        for (const lane of lanes) {
+          const frame = lane.getBoundingClientRect();
+          lane.style.setProperty('--home-sheet-left', `${Math.max(0, frame.left - host.left)}px`);
+          lane.style.setProperty('--home-sheet-right', `${Math.max(0, host.right - frame.right)}px`);
+        }
+      }
+      return;
+    }
+  }
+  if (flow.dataset.homeBook === undefined) return;
+  delete flow.dataset.homeBook;
+  flow.style.removeProperty('--home-book-columns');
+  for (const lane of lanes) {
+    lane.style.removeProperty('--home-sheet-left');
+    lane.style.removeProperty('--home-sheet-right');
+  }
+}
+
 /** Native chrome/panels share avoidance; connect-action repair remains iOS-only. */
 function installNativeLayout(ios: boolean, onApplied: () => void = () => {}): () => void {
   const root = document.documentElement;
@@ -333,6 +367,7 @@ function installNativeLayout(ios: boolean, onApplied: () => void = () => {}): ()
   let raf = 0, disposed = false, nativeSequence = -1, critical = false;
   let criticalRow: HTMLElement | null = null;
   let criticalAction: HTMLElement | null = null;
+  let homeFlow: HTMLElement | null = null;
   const clear = (el: HTMLElement): void => {
     for (const key of OWNED) el.style.removeProperty(key);
     delete el.dataset.iosReservedAdjusted;
@@ -374,6 +409,15 @@ function installNativeLayout(ios: boolean, onApplied: () => void = () => {}): ()
       height: Math.max(0, Math.min(visual?.height ?? window.innerHeight, Number.isFinite(nativeBottom) ? nativeBottom / scale : Infinity)), scale };
     const regions = value ? iosRegionsInCss(value, root.clientWidth, viewport) : [];
     if (ios) setNativeBarCss(root, placeNativeBar(root, value, rail, viewport, regions));
+    const bookFlow = root.dataset.foldPosture === 'book'
+      ? document.querySelector<HTMLElement>('.h-flow:has(> .h-home-lane)')
+      : null;
+    if (bookFlow !== homeFlow) {
+      if (homeFlow) { resize.unobserve(homeFlow); layoutHomeBook(homeFlow, null); }
+      homeFlow = bookFlow;
+      if (homeFlow) resize.observe(homeFlow);
+    }
+    if (homeFlow) layoutHomeBook(homeFlow, root);
     if (criticalAction && (!regions.length || !criticalAction.isConnected)) {
       delete criticalAction.dataset.iosReservedUnresolved;
       criticalAction = null;
@@ -397,6 +441,11 @@ function installNativeLayout(ios: boolean, onApplied: () => void = () => {}): ()
       const owner = el.matches('.m-form-panel,.mn-sheet,.m-select-panel') ? el.parentElement
         : el.closest<HTMLElement>('.m-scroll') ?? document.querySelector<HTMLElement>('.m-scroll');
       let bounds = owner ? intersectRects(rectOf(owner), viewport) : null;
+      const homeLane = el.matches('.h-sheet') ? el.closest('.h-flow[data-home-book] > .h-home-lane') : null;
+      if (bounds && homeLane) {
+        const lane = rectOf(homeLane);
+        bounds = intersectRects(bounds, { ...bounds, x: lane.x, width: lane.width });
+      }
       if (bounds && el.matches('.mn-sheet')) {
         const scroll = el.closest<HTMLElement>('.m-scroll');
         if (scroll) bounds = intersectRects(bounds, rectOf(scroll));
@@ -431,7 +480,7 @@ function installNativeLayout(ios: boolean, onApplied: () => void = () => {}): ()
       // the actual anchors without assuming offsetParent behavior in WebKit.
       const fixedOwner = el.matches('.h-sheet') && panelStyle.position === 'fixed';
       const origin = owner ? rectOf(owner) : viewport;
-      const leftAnchor = fixedOwner ? target.x - (Number.parseFloat(panelStyle.left) || 0) : origin.x;
+      const leftAnchor = fixedOwner && !homeLane ? target.x - (Number.parseFloat(panelStyle.left) || 0) : origin.x;
       const bottomAnchor = fixedOwner ? bottom(target) + (Number.parseFloat(panelStyle.bottom) || 0) : bottom(origin);
       el.style.setProperty('--ios-region-left', `${Math.max(0, frame.x - (isNav || isPending ? target.x : leftAnchor))}px`);
       el.style.setProperty('--ios-region-top', `${Math.max(0, frame.y - target.y)}px`);
@@ -516,6 +565,7 @@ function installNativeLayout(ios: boolean, onApplied: () => void = () => {}): ()
     window.cancelAnimationFrame(raf);
     resize.disconnect(); mutation.disconnect();
     for (const el of tracked) clear(el);
+    if (homeFlow) layoutHomeBook(homeFlow, null);
     if (criticalRow) clear(criticalRow);
     if (criticalAction) delete criticalAction.dataset.iosReservedUnresolved;
     window.removeEventListener(event, schedule);

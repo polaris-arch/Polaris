@@ -167,8 +167,8 @@ describe('⓪ 自检：解析器、进包次序、取材面都是活的（任一
   it('声明解析有量级，条件块 prelude 真的带出来了（双向对照）', () => {
     expect(DECLS.length, '一条声明都没解析出来').toBeGreaterThan(1000);
     // 正面：一条已知的**有条件**声明，且 prelude 原文里读得到容器名。
-    const wide = chain('.h-flow', 'column-count', (d) => d.conds.length > 0);
-    expect(wide.length, '`.h-flow` 的 `column-count` 断点声明没解析到 —— 条件面塌了').toBeGreaterThan(0);
+    const wide = chain('.h-flow', 'grid-template-columns', (d) => d.conds.length > 0);
+    expect(wide.length, '`.h-flow` 的 `grid-template-columns` 断点声明没解析到 —— 条件面塌了').toBeGreaterThan(0);
     expect(wide[0].conds.join(' ')).toContain('@container mscreen');
     // 正面：一条已知的**无条件**声明。
     expect(winner('.h-acts', 'display', UNCONDITIONAL)?.value).toBe('flex');
@@ -177,7 +177,7 @@ describe('⓪ 自检：解析器、进包次序、取材面都是活的（任一
       /一条规则都没命中/,
     );
     // 反面：条件面筛错了会取到空 —— `UNCONDITIONAL` 真的把断点块挡在外面。
-    expect(chain('.h-flow', 'column-count', UNCONDITIONAL)).toEqual([]);
+    expect(chain('.h-flow', 'grid-template-columns', UNCONDITIONAL)).toEqual([]);
   });
 
   it('剥注释真的把注释里的反面示例挡在外面（不剥的话删掉整个回退块本门照样绿）', () => {

@@ -8,6 +8,7 @@ const entry = `
 import React, { useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { HomeScreenView } from '/src/mobile/home/HomeScreenView';
+import { filterByHostQuery, hostTopOf } from '/src/mobile/home/aggregate';
 import { MobileShell } from '/src/mobile/MobileShell';
 import { FormSheet } from '/src/mobile/forms/FormSheet';
 import { MobileSelect } from '/src/mobile/MobileSelect';
@@ -24,20 +25,28 @@ await i18nReady; i18n.addResourceBundle('zh-CN','translation',zhCN,true,true); a
 const noop=()=>{};
 const hits=Array.from({length:30},(_,index)=>({key:'named:规则 '+index,rule:'规则 '+index,kind:'named',policy:index%2?'direct':'proxied',count:index+1}));
 hits.push({key:'policy:direct',rule:'direct',kind:'policy',policy:'direct',count:2});
+const outbounds=[{key:'Proxy',bytes:50},{key:'Direct',bytes:30},{key:'Relay',bytes:15},
+ {key:'Tailnet',bytes:5},{key:'Block',bytes:0}, ...Array.from({length:12},(_,i)=>({key:'Additional '+i,bytes:0}))];
 const fixture=window.__ruleHits={back:dismissTop,picked:null};
+const activeHosts=Array.from({length:55},(_,i)=>({id:String(i),rule:'final',metadata:{host:'host-'+i+'.example'},
+ chains:[i===54?'late-relay':'Direct'],download:55-i}));
 function App(){
- const [ruleHits,setHits]=useState(hits), [form,setForm]=useState(false); fixture.setHits=setHits; fixture.openForm=()=>setForm(true);
+ const [hostQuery,onHostQuery]=useState(''), [subject,setSubject]=useState(null), [hostsMasked,setMask]=useState(false);
+ const [hostLimit,setHostLimit]=useState(activeHosts.length); fixture.setHostLimit=setHostLimit; fixture.setMask=setMask;
+ const [ruleHits,setHits]=useState(hits), [form,setForm]=useState(false), [composition,setComposition]=useState(outbounds);
+ fixture.setHits=setHits; fixture.setComposition=setComposition; fixture.openForm=()=>setForm(true);
  const props={t:(key,options)=>i18n.t(key,options),writeErrors:{},core:'stopped',connState:'disconnected',node:{kind:'direct'},
   onToggleConnect:noop,onNetworkCheck:noop,networkCheckBusy:false,networkCheckTip:'网络检测',tsExitWarning:'none',onTsExitAction:noop,
   pickerOpen:false,onOpenPicker:noop,onClosePicker:noop,pickerQuery:'',onPickerQuery:noop,pickRows:[],onUseAsExit:noop,onPickSentinel:noop,
   blockDisabledReason:null,routing:'smart',reverseRouting:false,onSetRouting:noop,
   exitRegion:{kind:'unknown'},exitFlagSrc:null,exitIsDirect:true,exitProbing:false,exitIp:null,
   unlock:[],unlockRunning:false,unlockDetailId:null,onOpenUnlockDetail:noop,onCloseUnlockDetail:noop,
-  samples:[],composition:[],ruleHits,hosts:[],hostsMasked:false,hostQuery:'',onHostQuery:noop,
-  ruleSubject:null,ruleSubjectView:'menu',onOpenRuleSubject:noop,onCloseRuleSubject:noop,onRuleSubjectView:noop,onQuickRule:noop,
+  samples:[],composition,ruleHits,...hostTopOf(filterByHostQuery(activeHosts.slice(0,hostLimit),hostQuery)),hostsMasked,hostQuery,onHostQuery,
+  ruleSubject:subject&&{subject:{type:'domain',value:subject},coveringName:null},ruleSubjectView:'menu',
+  onOpenRuleSubject:setSubject,onCloseRuleSubject:()=>setSubject(null),onRuleSubjectView:noop,onQuickRule:noop,
   newRuleAction:'proxy',onNewRuleAction:noop,newRuleRemarks:'',onNewRuleRemarks:noop,ruleRemarksHint:'',onCreateRule:noop,
   appendQuery:'',onAppendQuery:noop,appendTargets:[],onAppendToRule:noop,
-  windowBytes:0,windowConnections:ruleHits.reduce((sum,hit)=>sum+hit.count,0),kernelConnections:0,
+  windowBytes:composition.reduce((sum,row)=>sum+row.bytes,0),windowConnections:ruleHits.reduce((sum,hit)=>sum+hit.count,0),kernelConnections:0,
   onOpenRuleHit:hit=>fixture.picked=hit};
  return <><MobileShell active="home" onSelect={noop}><HomeScreenView {...props}/></MobileShell>{form&&<FormSheet title="Scroll fixture" closeLabel="Close" cancelLabel="Cancel" onRequestClose={()=>setForm(false)}>
    <MobileSelect aria-label="Scroll choices" value="0" onChange={noop}>{Array.from({length:60},(_,i)=><option key={i} value={String(i)}>Choice {i}</option>)}</MobileSelect>
@@ -61,16 +70,72 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('all rule hits in real
     origin = readyOrigin;
   });
 
-  it('all aggregates remain reachable while the overview keeps its horizontal/two-row layout', async () => {
+  it('searches every active host and outbound, keeps the top 50 reachable, and returns to the chosen row', async () => {
+    const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
+    try {
+      await page.goto(origin + '/__rule-hits');
+      const card = page.locator('[data-home-card="host-traffic-top"]');
+      const toggle = card.locator('.h-host-search');
+      await toggle.waitFor();
+      expect(await card.locator('.h-hostrow').count()).toBe(5);
+      const more = card.locator('[aria-haspopup="dialog"]');
+      await more.click();
+      const ranking = card.getByRole('dialog', { name: '流量 TOP', exact: true });
+      await ranking.waitFor();
+      expect(await ranking.locator('.h-hostrow').count()).toBe(50);
+      const stableHost = ranking.getByRole('button', { name: /host-3\.example/ });
+      await stableHost.focus();
+      await page.evaluate(() => (window as any).__ruleHits.setHostLimit(5));
+      await more.waitFor({ state: 'detached' });
+      expect(await stableHost.evaluate(el => el === document.activeElement)).toBe(true);
+      await page.evaluate(() => (window as any).__ruleHits.setHostLimit(55));
+      await more.waitFor();
+      expect(await stableHost.evaluate(el => el === document.activeElement)).toBe(true);
+      const host = ranking.getByRole('button', { name: /host-49\.example/ });
+      await host.click();
+      const subject = card.getByRole('dialog', { name: 'host-49.example', exact: true });
+      await subject.waitFor();
+      await page.keyboard.press('Escape');
+      await ranking.waitFor();
+      await page.waitForFunction(() => document.activeElement?.hasAttribute('data-host-return'));
+      expect(await host.evaluate(el => el === document.activeElement)).toBe(true);
+      await page.keyboard.press('Escape');
+      await ranking.waitFor({ state: 'detached' });
+      expect(await more.evaluate(el => el === document.activeElement)).toBe(true);
+      await toggle.click();
+      const query = card.getByRole('searchbox');
+      await query.fill('late-relay');
+      await card.getByText('host-54.example', { exact: true }).waitFor();
+      await page.setViewportSize({ width: 824, height: 390 });
+      expect(await query.inputValue()).toBe('late-relay');
+      await query.fill('no-such-host');
+      await card.getByRole('status').waitFor();
+      await query.press('Escape');
+      expect(await toggle.getAttribute('aria-expanded')).toBe('false');
+      await page.evaluate(() => (window as any).__ruleHits.setMask(true));
+      await more.click();
+      await ranking.waitFor();
+      expect(await ranking.locator('button.h-hostrow').count()).toBe(0);
+      expect(await ranking.innerText()).not.toContain('.example');
+      await page.evaluate(() => (window as any).__ruleHits.setHostLimit(0));
+      await ranking.getByRole('status').waitFor();
+      await page.keyboard.press('Escape');
+      await page.waitForFunction(() => document.activeElement?.classList.contains('h-host-search'));
+    } finally { await page.close(); }
+  }, 30_000);
+
+  it('all rules remain reachable while the overview keeps a horizontal row of labeled charts', async () => {
     for (const [width, scale] of [[390,1],[1040,1],[320,2]]) {
       const page = await browser.newPage({ viewport: { width, height: 844 } }); await page.goto(origin+'/__rule-hits');
       await page.locator('.h-rulehits-all').waitFor();
       await page.evaluate(scale => { document.documentElement.style.fontSize = `${16*scale}px`; }, scale);
       const track = page.locator('.h-rings');
-      const overview = await track.evaluate(el => ({ flow: getComputedStyle(el).gridAutoFlow, height: el.clientHeight, rows: [...el.children].map(node => (node as HTMLElement).offsetTop) }));
-      if (width === 1040) {
-        expect(overview.rows.filter(top => top < overview.rows[0]+overview.height).filter((top,index,all)=>all.indexOf(top)===index).length).toBeLessThanOrEqual(2);
-      } else expect(overview.flow).toBe('column');
+      expect(await track.evaluate(el => getComputedStyle(el).gridAutoFlow)).toBe('column');
+      const cell = track.locator('.h-ringcell').first();
+      const chart = (await cell.locator('svg').boundingBox())!;
+      const name = (await cell.locator('.h-ringname').boundingBox())!;
+      expect(name.y).toBeGreaterThanOrEqual(chart.y + chart.height);
+      expect((await cell.boundingBox())!.width).toBeGreaterThanOrEqual(44);
       if (width === 390 || width === 1040) {
         const policy = page.locator('[data-home-card="mode-chips"]');
         const title = (await policy.locator('.h-cardhead').boundingBox())!;
@@ -85,12 +150,11 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('all rule hits in real
       await page.locator('.h-rulehits-all').click();
       const sheet = page.locator('.h-rulehits-sheet'), body = sheet.locator('.h-rulehits-body');
       await sheet.waitFor(); expect(await sheet.locator('.h-ringcell').count()).toBe(31);
-      expect(await body.evaluate(el => el.scrollHeight > el.clientHeight)).toBe(true);
+      if (width !== 1040) expect(await body.evaluate(el => el.scrollHeight > el.clientHeight)).toBe(true);
       expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
       const heading = await sheet.locator('.h-sheethead').boundingBox(), bounds = await sheet.boundingBox();
       expect(heading!.y).toBeGreaterThanOrEqual(bounds!.y);
       expect(heading!.y+heading!.height).toBeLessThanOrEqual(bounds!.y+bounds!.height);
-      expect(await sheet.locator('.h-rulehits-grid').evaluate(el => getComputedStyle(el).gridTemplateColumns.split(' ').length)).toBe(width===1040 ? 2 : 1);
       const triggerBounds = await page.locator('.h-rulehits-all').boundingBox(), trackBounds = await track.boundingBox();
       expect(triggerBounds!.y+triggerBounds!.height).toBeLessThanOrEqual(trackBounds!.y);
       await sheet.getByRole('button', { name: '规则 29 · 30', exact: true }).click();
@@ -117,8 +181,6 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('all rule hits in real
     await page.waitForFunction(()=>{const el=document.querySelector('.h-rulehits-body')!;return el.scrollTop+el.clientHeight>=el.scrollHeight-1;});
     expect(await page.locator('.h-rulehits-sheet .m-sheet-close').isVisible()).toBe(true);
     await page.keyboard.press('Escape');
-    await page.setViewportSize({width:1040,height:844}); await track.hover(); await page.mouse.wheel(0,350);
-    await page.waitForFunction(()=>document.querySelector('.h-rings')!.scrollTop>0);
     await page.evaluate(()=>(window as any).__ruleHits.openForm()); await page.locator('.m-form-body').waitFor();
     await hidden('.m-form-body'); await hidden('textarea');
     await page.locator('textarea').focus(); await page.keyboard.press('Control+End');
@@ -129,6 +191,29 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('all rule hits in real
     await page.getByRole('option',{name:'Choice 59',exact:true}).focus();
     expect(await page.locator('.m-select-panel').evaluate(el=>el.scrollTop)).toBeGreaterThan(0);
     await page.keyboard.press('Escape'); expect(await page.locator('.m-form-panel').count()).toBe(1);
+    await page.close();
+  },30_000);
+
+  it('keeps all observed outbounds in the ring and their exact shares in the scrollable sheet', async () => {
+    const page = await browser.newPage({ viewport: { width: 320, height: 420 } }); await page.goto(origin+'/__rule-hits');
+    const card = page.locator('[data-home-card="traffic-composition"]'), trigger = card.locator('.h-outbounds-all');
+    const sheet = page.locator('.h-outbounds-sheet'), body = sheet.locator('.h-outbounds-body');
+    await trigger.waitFor();
+    expect(await card.locator('.h-legend li').count()).toBe(3);
+    expect(await card.locator('.h-outbound-segment').count()).toBe(4);
+    await trigger.click(); await sheet.waitFor();
+    expect(await body.locator('li').count()).toBe(17);
+    for (const [tag, bytes, share] of [['Proxy', '50 B', '50%'], ['Direct', '30 B', '30%'], ['Tailnet', '5 B', '5%'], ['Block', '0 B', '0%']]) {
+      const row = body.locator('li').filter({ has: page.getByText(tag, { exact: true }) });
+      expect(await row.locator('.h-legendval').innerText()).toBe(bytes+' '+share);
+    }
+    await body.focus(); await page.keyboard.press('End');
+    await page.waitForFunction(()=>document.querySelector('.h-outbounds-body')!.scrollTop>0);
+    await page.keyboard.press('Escape'); await sheet.waitFor({state:'detached'});
+    expect(await trigger.evaluate(el => el === document.activeElement)).toBe(true);
+    await page.evaluate(()=>(window as any).__ruleHits.setComposition([]));
+    await card.getByText('暂无活动连接').waitFor();
+    expect(await trigger.count()).toBe(0);
     await page.close();
   },30_000);
 

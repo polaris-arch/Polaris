@@ -618,6 +618,21 @@ button.m-pending-text {
 
 .m-nav-tabs { display: contents; }
 
+:root[data-mobile-os='android'] .m-nav {
+  --m-nav-selected-ink: 207.417 100% 29.608%;
+  --m-nav-selected-surface: 213.103 100% 94.314%;
+}
+:root[data-theme='dark'][data-mobile-os='android'] .m-nav {
+  --m-nav-selected-ink: 211.765 100% 80%;
+  --m-nav-selected-surface: 210.698 48.315% 17.451%;
+}
+@media (prefers-color-scheme: dark) {
+  :root[data-mobile-os='android']:not([data-theme='light']):not([data-theme='dark']) .m-nav {
+    --m-nav-selected-ink: 211.765 100% 80%;
+    --m-nav-selected-surface: 210.698 48.315% 17.451%;
+  }
+}
+
 .m-nav-item {
   position: relative;
   flex: 1 1 0;
@@ -665,11 +680,11 @@ button.m-pending-text {
 }
 
 .m-nav-item[aria-current='page'] {
-  color: hsl(var(--flow)); /* interactive.primary：图标、文字、指示条同色 */
+  color: hsl(var(--m-nav-selected-ink, var(--flow)));
 }
 
 .m-nav-item[aria-current='page']::before {
-  background: hsl(var(--flow));
+  background: hsl(var(--m-nav-selected-ink, var(--flow)));
 }
 
 .m-nav-item:active {
@@ -1123,7 +1138,7 @@ button.m-pending-text {
     :root[data-mobile-os='android']:not([data-mobile-navigation-rail], [data-fold-posture]) .m-shell[data-navigation='visible'] .m-dock:has(> .m-pending-slot:empty) .m-nav-item[aria-current='page'],
     :root[data-mobile-os='ios'][data-ios-bottom-nav-edge] .m-shell[data-navigation='visible'] .m-nav-item[aria-current='page'] {
       isolation: isolate;
-      color: hsl(var(--flow-hi));
+      color: hsl(var(--m-nav-selected-ink, var(--flow-hi)));
     }
     :root[data-mobile-os='android']:not([data-mobile-navigation-rail], [data-fold-posture]) .m-shell[data-navigation='visible'] .m-dock:has(> .m-pending-slot:empty) .m-nav-item[aria-current='page']::before,
     :root[data-mobile-os='ios'][data-ios-bottom-nav-edge] .m-shell[data-navigation='visible'] .m-nav-item[aria-current='page']::before {
@@ -1135,7 +1150,7 @@ button.m-pending-text {
       z-index: -1;
       transform: none;
       border-radius: calc(var(--nav-h) / 2);
-      background: hsl(var(--surface-2));
+      background: hsl(var(--m-nav-selected-surface, var(--surface-2)));
     }
   }
   @container mchrome (min-width: 600px) {
@@ -1174,6 +1189,12 @@ button.m-pending-text {
   }
 }
 
+/* Keep the Web fallback's contents and backing together above the scrolled screen. */
+:root[data-mobile-os='ios'][data-ios-bottom-nav-edge] .m-shell[data-navigation='visible'] .m-nav {
+  isolation: isolate;
+  background-color: hsl(var(--surface));
+}
+
 /* Dismissible diagnostics keep the complete reason keyboard-scrollable; the
    mobile host and tokens remain independent of desktop CSS. */
 .m-toast-dismissible .m-toast-desc { max-height: 35vh; overflow-y: auto; pointer-events: auto; }
@@ -1191,6 +1212,23 @@ button.m-pending-text {
   .m-toast-dismissible .m-toast-action { flex: 1 1 0; min-width: var(--tap-min); }
   .m-toast-dismissible .m-toast-close { grid-row: 2; grid-column: 2; align-self: start; }
 }
+
+/* Keep the home lanes in logical reading order without painting over a hinge. */
+:root[data-fold-posture='book'] .h-flow[data-home-book] {
+  grid-template-columns: var(--home-book-columns);
+  column-gap: 0;
+}
+:root[data-fold-posture='book'] .h-flow[data-home-book] > .h-home-lane { grid-column: 1; }
+:root[data-fold-posture='book'] .h-flow[data-home-book='split'] > .h-home-lane { grid-row: 1; }
+:root[data-fold-posture='book'] .h-flow[data-home-book='end'] > .h-home-lane,
+:root[data-fold-posture='book'] .h-flow[data-home-book='split'] > .h-home-lane + .h-home-lane { grid-column: 3; }
+:root[data-fold-posture='book'] .h-flow[data-home-book] > .h-home-lane .h-sheet:not([data-ios-reserved-adjusted]) {
+  inset-inline-start: auto;
+  inset-inline-end: auto;
+  left: var(--home-sheet-left);
+  right: var(--home-sheet-right);
+}
+:root[data-fold-posture='tabletop'] .h-flow:has(> .h-home-lane) { grid-template-columns: minmax(0, 1fr); }
 
 /* Keep the app and overlays above a half-open fold, where the lower display
    belongs to the system keyboard. */

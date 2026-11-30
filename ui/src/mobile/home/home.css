@@ -1,37 +1,4 @@
-/*
- * 移动端「首页」样式（F1）。八张卡 + 应用页头。
- *
- * 规格：`~/docs/polaris/design/mobile-kit/component-specs/home-screen.md` 与八张卡各自的 spec；
- * 数值真值源 `mobile-kit/tokens/core.json`；设计文档
- * `~/docs/polaris/design/polaris-mobile-screen-home-2026-09-04.md`。
- *
- * ── 三条与外壳同源的纪律（`mobile.css` 头注的延伸，别在这里重新发明）──────────
- * ① **唯一 token 来源是 `../../styles/tokens.resolved.css`**（契约 A1）。本文件一个 `@import` 都不写。
- * ② **几何 px、排版 rem**：48 是手指的尺寸，不是字母的。外壳响应标量决定横向安全边距与
- *    列间距；卡片纵向内距稳定为 16px，宽屏增加横向余量时不把整张卡等比撑高。
- * ③ **只用 Chromium ≤105 的特性**：本文件自动进 `../../styles/css-feature-floor.test.ts` 的取材面。
- *    首页列流的 `column-count` / `break-inside` 是 Chrome 50 的老特性。
- *
- * ══ 本屏最重要的两条版式裁定，两者都有门 ══════════════════════════════════════
- *
- * **A. 三档断点内容完全一致。** 没有宽屏专属卡，也没有 compact 专属卡。
- * 早期草案往 medium 以上加过拓扑图 / 收藏节点 / 内联连接列表，全部被否：断点条件内容 =
- * 两套内容模型都要维持真实。宽屏通过受控内容宽度与列流组织现有信息，
- * 不为填满窗口而放大按钮、只读行或图表。
- * ⇒ 落成两条可执行的禁令：
- *    · 本文件**任何地方**不出现 `display:none` / `visibility:hidden` / `content-visibility`；
- *    · **任何 `@container` 块内**不出现 `display` / `visibility` / `content-visibility` 声明。
- *    两条合起来把「默认藏住 + 宽屏放出来」这条路的两半各堵一次；只堵一半等于没堵。
- *
- * **B. DOM 序 = 重要性序，任何断点都不许重排。** 竖屏手机从上往下读，那个读序就是排名。
- * ⇒ 多列走**列流**（`column-count`）而不是手摆两列网格：列高由排版引擎配平，DOM 序原样不动。
- *    且本文件不出现 `order` / `*-reverse` / `grid-row` / `grid-column` / `grid-area` / `direction`
- *    —— 那几个是「在断点内把某张卡挪到别处」的全部现成手段。
- *
- * ⚠️ 列流有一个原型里真踩过的坑：**`display: contents` 的包裹元素不改变 DOM 嵌套**，
- *    于是对着列容器写的**直接子选择器**会静默匹配不上，「卡片不可跨列断开」这条规矩被悄悄忽略。
- *    故下面 `break-inside` 用的是**后代**选择器，不是 `>`。
- */
+/* Mobile home shares the same cards and reading order across window sizes. */
 
 /* ═══════════ 屏骨架 ═══════════ */
 
@@ -148,20 +115,9 @@
   background: hsl(var(--warn));
 }
 
-/*
- * 列流容器。compact 是单列（`column-count` 缺省即一列），medium 起两列。
- * **块级容器**，不是 flex —— `column-count` 对 flex 容器不生效，那会是一次静默失效。
- */
-.h-flow {
-  min-width: 0;
-}
-
-/* 卡与卡之间的节奏用 margin（列流里没有 `gap` 这条腿）。 */
-.h-flow .h-card {
-  margin: 0 0 var(--section-gap);
-  /* 卡片、整条芯片行都**不可跨列断开**。后代匹配，见文件头注的 `display: contents` 坑。 */
-  break-inside: avoid;
-}
+/* At narrow widths the two lanes read as one continuous column. */
+.h-flow { display: grid; align-items: start; gap: 10px 12px; min-width: 0; }
+.h-home-lane { min-width: 0; display: flex; flex-direction: column; gap: 10px; }
 
 /* ═══════════ 卡片外观（`separators.md`）═══════════ */
 
@@ -208,11 +164,6 @@
   font-variant-numeric: tabular-nums;
 }
 
-.h-hair {
-  margin: 16px 0 0;
-  border: 0;
-  border-top: 1px solid hsl(var(--hair));
-}
 
 .h-empty {
   margin: 0;
@@ -1141,13 +1092,13 @@
 
 .h-plotwrap {
   position: relative;
-  /* 有采样曲线时的基础高度；宽屏按列宽给 150px。 */
-  height: 110px;
+  height: 4.5rem;
 }
 
 /* 无样本时不画坐标轴；提示居中，避免与上限刻度占据同一位置。 */
 .h-plotwrap.empty {
-  height: 92px;
+  min-height: 3rem;
+  height: auto;
   display: grid;
   place-items: center;
   text-align: center;
@@ -1217,85 +1168,83 @@
 
 /* ═══════════ ⑤ 流量构成 ═══════════ */
 
-.h-stack {
-  display: flex;
-  gap: 2px; /* 相邻段之间留缝，不靠描边分隔 */
-  height: 10px;
-  margin-bottom: 15px; /* 条 → 图例 */
-  border-radius: 999px;
-  overflow: hidden;
+.h-outbound-overview {
+  display: grid;
+  grid-template-columns: 50px minmax(0, 1fr);
+  align-items: center;
+  gap: var(--sp-2);
 }
 
-.h-seg {
-  min-width: 0;
+.h-outbound-ring {
+  width: 50px;
+  height: 50px;
+  transform: rotate(-90deg);
 }
+
+.h-outbound-ring circle {
+  fill: none;
+  stroke-width: 8;
+}
+
+.h-outbound-track { stroke: hsl(var(--surface-3)); }
+.h-outbound-segment { stroke: hsl(var(--h-category)); }
 
 .h-legend {
   display: grid;
-  grid-template-columns: 1fr 1fr;
-  row-gap: 10px;
-  column-gap: 14px;
+  gap: var(--sp-1);
   margin: 0;
   padding: 0;
   list-style: none;
 }
 
 .h-legend li {
-  display: flex;
-  align-items: center;
+  display: grid;
+  grid-template-columns: 8px minmax(0, 1fr) auto;
+  align-items: baseline;
   gap: var(--sp-2);
   min-width: 0;
+  font-size: 0.8125rem;
 }
+
+.h-outbounds-body li {
+  min-height: 40px;
+  align-items: center;
+  border-bottom: 1px solid hsl(var(--hair));
+}
+
+.h-outbounds-body li:last-child { border-bottom: 0; }
 
 .h-swatch {
   width: 8px;
   height: 8px;
-  flex: none;
+  align-self: center;
   border-radius: 2px;
 }
 
-/* 图例名与值都是 `type.caption`（13，扁平档，无 expanded）。 */
 .h-legendname {
-  flex: 1 1 auto;
-  min-width: 0;
-  font-size: 0.8125rem;
   color: hsl(var(--fg-dim));
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
 }
 
 .h-legendval {
-  flex: none;
-  font-size: 0.8125rem;
   font-weight: 600;
   font-variant-numeric: tabular-nums;
+  text-align: end;
   color: hsl(var(--fg));
 }
 
-/*
- * 有序类别色序（`traffic-composition.md`）：主色 → 已连接 → 中性 → 警示，之后降亮度重复。
- * 直连占中性那格、阻断占警示那格，故这两者在本卡与产品其它地方读作同一件事。
- */
-.c0 {
-  background: hsl(var(--flow));
+.h-legendshare {
+  display: inline-block;
+  color: hsl(var(--fg-dim));
+  font-weight: 400;
 }
 
-.c1 {
-  background: hsl(var(--aurora));
-}
-
-.c2 {
-  background: hsl(var(--fg-faint));
-}
-
-.c3 {
-  background: hsl(var(--warn));
-}
-
-.dim {
-  opacity: 0.55;
-}
+.c0 { --h-category: var(--flow); }
+.c1 { --h-category: var(--aurora); }
+.c2 { --h-category: var(--fg-faint); }
+.c3 { --h-category: var(--warn); }
+.c0, .c1, .c2, .c3 { background: hsl(var(--h-category)); }
+.dim { opacity: 0.55; }
 
 /* ═══════════ ⑥ 规则命中 ═══════════ */
 
@@ -1379,7 +1328,19 @@
   color: hsl(var(--fg-faint));
 }
 
-/* ═══════════ ⑦ 域名 Top 5 ═══════════ */
+/* ═══════════ ⑦ 活动主机流量排行 ═══════════ */
+
+.h-host-search svg { width: 20px; height: 20px; }
+.h-host-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-2);
+  margin: 0 0 var(--sp-2);
+  color: hsl(var(--fg-dim));
+  font-size: .8125rem;
+  font-variant-numeric: tabular-nums;
+}
 
 .h-hosts {
   margin: 0;
@@ -1635,25 +1596,9 @@
   }
 }
 
-/* ═══════════ 断点：medium ≥ 37.5em ═══════════
- *
- * ⚠️ 断点块里**不出现** `display` / `visibility` / `content-visibility`：那三个会让
- * 「三档内容一致」变成一句空话，门对着本文件的 `@container` 块逐条扫（见头注 A）。
- * 同理，`order` 与网格显式定位一个都不出现（头注 B）。
- *
- * 原型的 expanded 整体放大与本次移动端密度要求冲突：触控目标维持 48px，
- * 动态字号由用户设置控制，宽屏卡片靠列宽与内容上限取得可读长度。
- */
-
+/* The rail, safe areas and large text can leave less room than the window width. */
 @container mscreen (min-width: 37.5em) {
-  .h-flow {
-    column-count: 2;
-    column-gap: 24px;
-  }
-
-  .h-plotwrap {
-    height: 150px;
-  }
+  .h-flow { grid-template-columns: repeat(auto-fit, minmax(min(100%, 18rem), 1fr)); }
 }
 
 /* Routing is a direct three-way choice; network checks have their own action row. */
@@ -1704,7 +1649,7 @@
  * the two axis labels even when it wraps to more than one line. */
 :root[data-mobile-os='ios'] .h-plotwrap:has(> .h-empty) {
   height: auto;
-  min-height: 110px;
+  min-height: 3rem;
 }
 
 :root[data-mobile-os='ios'] .h-plotwrap > .h-empty {

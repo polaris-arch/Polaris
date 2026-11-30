@@ -119,13 +119,17 @@ export function compositionOf(entries: readonly ConnectionEntry[]): readonly Byt
   return rank(entries, outboundOf);
 }
 
-/** `host-traffic-top`：按 host 分组的字节 Top N（首页固定 5，故卡高可预测）。 */
-export function hostTopOf(entries: readonly ConnectionEntry[], limit = 5): readonly ByteSlice[] {
-  return rank(entries, hostNameOf).slice(0, limit);
+/** 首页与展开列表从同一次活动主机排名取数，保留完整命中数供用户辨别截断。 */
+export function hostTopOf(entries: readonly ConnectionEntry[], limit = 50): {
+  hosts: readonly ByteSlice[];
+  hostCount: number;
+} {
+  const ranked = rank(entries, hostNameOf);
+  return { hosts: ranked.slice(0, limit), hostCount: ranked.length };
 }
 
 /**
- * 主机筛选：在**完整活动连接集**上先过滤，再交给 [`hostTopOf`] 排名取前 5。
+ * 主机筛选：在完整活动连接集上过滤，再交给 [`hostTopOf`] 排名、截断。
  *
  * # 判据与后端逐字同源，同 `outboundOf` / `hostNameOf` 那一条
  *

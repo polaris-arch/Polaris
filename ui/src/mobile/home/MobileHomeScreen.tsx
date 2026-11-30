@@ -378,13 +378,13 @@ export function MobileHomeScreen({ trafficHistory }: { trafficHistory?: RefObjec
   /* 主机 Top 卡的筛选词。声明在这里而不是下面那块「屏级 UI 状态」里：它是紧跟着的那条 `useMemo`
      的依赖，`const` 的 TDZ 让「先用后声明」直接是一个运行期错误，不是风格问题。 */
   const [hostQuery, setHostQuery] = useState('');
-  /* 主机 Top：**先按筛选词过滤整个窗口，再排名取前 5**（判据 `filterByHostQuery`，与后端
+  /* 主机 Top：先按筛选词过滤整个窗口，再聚合排名（判据 `filterByHostQuery`，与后端
      `project_connections_topology_iter` 逐字同源）。顺序反过来就只能在已经看得见的 5 行里筛，
      那不解决「在大集合里定位」这个问题 —— 桌面那条注释说的是同一件事。
      筛选词不参与另外两张卡：`traffic-composition` / `rule-hits` 与本卡共用同一个窗口这条口径
      （`data-contract.json#globalRules` 第 2 条）说的是**数据窗口**，而筛选是本卡自己的一次取景；
      把它渗进另外两张卡会让卡头上的合计与用户没动过的那两张卡对不上。 */
-  const hosts = useMemo(
+  const { hosts, hostCount } = useMemo(
     () => hostTopOf(filterByHostQuery(entries, hostQuery)),
     [entries, hostQuery],
   );
@@ -940,6 +940,7 @@ export function MobileHomeScreen({ trafficHistory }: { trafficHistory?: RefObjec
       ruleHits={ruleHits}
       onOpenRuleHit={(ruleGroup) => { void navigateMobile('connections', undefined, { ruleGroup }); }}
       hosts={hosts}
+      hostCount={hostCount}
       hostsMasked={privacyMode}
       hostQuery={hostQuery}
       onHostQuery={setHostQuery}

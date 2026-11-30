@@ -30,21 +30,14 @@ export type {
   RuleAppendTarget,
 };
 
-/**
- * **八张卡的 DOM 序，就是重要性序，且它是权威的**（`home-screen.md`「Composition」）。
- *
- * compact 逐字渲染成一列；medium / expanded 走多列列流，由排版引擎配平列高，**DOM 序不动**。
- * 竖屏手机从上往下读，那个读序就是排名 —— 任何断点重排都会让同一份产品在两种设备上给出两种排名。
- *
- * 这个数组是判据的正面等式那一半：门渲染本屏、按序取出全部 `data-home-card`，与它逐项相等。
- */
+/** Reading order across both home lanes, including the controls within the exit card. */
 export const HOME_CARD_ORDER = [
   'node-status-card',
   'mode-chips',
   'unlock-detection',
-  'rule-hits',
   'traffic-chart',
   'traffic-composition',
+  'rule-hits',
   'host-traffic-top',
 ] as const;
 
@@ -270,6 +263,7 @@ export interface HomeScreenViewProps {
   /** Navigate to active connections with the exact displayed group identity. */
   readonly onOpenRuleHit?: (group: { key: string; label: string }) => void;
   readonly hosts: readonly ByteSlice[];
+  readonly hostCount: number;
   /** 隐私模式：**遮蔽域名而不是藏起整张卡**，流量形状仍可见。 */
   readonly hostsMasked: boolean;
   /* ── ⑦ 主机筛选（桌面拓扑图卡头那个搜索框的落点）──────────────────────
