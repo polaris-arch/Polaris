@@ -34,8 +34,7 @@ import { MobileSelect as MobileSelect } from '../MobileSelect';
  * compact 宽度下卡片墙每行只放得下一张卡，形态收敛成「更高的列表」。维持两套排布换零个可见差异。
  *
  * ── §4.12：hover 承载的解释全部换常驻通道 ──────────────────────────────────
- * 触屏没有 hover。凡桌面只挂 `data-tip` 的解释，这里要么是行内第二行（`.mn-note`），
- * 要么是 action-sheet 里那一行自己的说明。逐处落点见设计文档的对照表。
+ * 触屏没有 hover。说明随行内状态、动作行或同一控件旁的详情入口呈现。
  */
 import { useEffect, useRef, useState, type ReactElement, type ReactNode } from 'react';
 /* 延迟分档取桌面**已有**的那条腿，不在这里另写阈值：同一个 42ms 在两个客户端上必须读成同一档，
@@ -135,25 +134,35 @@ export function Sheet({
   );
 }
 
-/** action-sheet 的一行。置灰行**保留在场**并把理由写在下面（§3.3 第 2 条 + §4.12）。 */
-function SheetRow({ item, onDone, busy = false, busyLabel, stayOpen = false }: { item: SheetItem; onDone: () => void; busy?: boolean; busyLabel?: string; stayOpen?: boolean }): ReactElement {
+/** Disabled actions stay visible alongside their explanation. */
+function SheetRow({ item, onDone, busy = false, busyLabel, stayOpen = false, speedTestHelp = false }: {
+  item: SheetItem; onDone: () => void; busy?: boolean; busyLabel?: string; stayOpen?: boolean; speedTestHelp?: boolean;
+}): ReactElement {
   const disabled = item.disabledReason !== undefined || busy;
+  const action = (
+    <button
+      type="button"
+      className="mn-sheet-btn"
+      disabled={disabled}
+      aria-busy={busy}
+      onClick={() => {
+        item.onSelect?.();
+        if (!stayOpen) onDone();
+      }}
+    >
+      {busy ? busyLabel : item.label}
+    </button>
+  );
   return (
     <div className={`mn-sheet-row${item.danger === true ? ' danger' : ''}`}>
-      <button
-        type="button"
-        className="mn-sheet-btn"
-        disabled={disabled}
-        aria-busy={busy}
-        onClick={() => {
-          item.onSelect?.();
-          if (!stayOpen) onDone();
-        }}
-      >
-        {busy ? busyLabel : item.label}
-      </button>
-      {item.note !== undefined && <p className="mn-note">{item.note}</p>}
-      {disabled && <p className="mn-note">{item.disabledReason}</p>}
+      {speedTestHelp && (item.note || item.disabledReason) ? <MobileInfo title={item.label} summary={action} details={<>
+        {item.note && <p>{item.note}</p>}
+        {item.disabledReason && <p>{item.disabledReason}</p>}
+      </>} /> : <>
+        {action}
+        {item.note !== undefined && <p className="mn-note">{item.note}</p>}
+        {disabled && <p className="mn-note">{item.disabledReason}</p>}
+      </>}
     </div>
   );
 }
@@ -537,17 +546,12 @@ export function NodesScreenView(props: NodesScreenViewProps): ReactElement {
         >
           {t('nodes.mobileFilterSort')}
         </button>
-        <button
-          type="button"
-          className="mn-act mn-only-expanded"
-          disabled={visibleTestBlocked !== undefined || props.testing}
-          onClick={props.onTestVisible}
-        >
-          {t('nodes.testVisible')}
-        </button>
-        {visibleTestBlocked !== undefined && (
-          <span className="mn-toolbar-reason mn-only-expanded">{visibleTestBlocked}</span>
-        )}
+        <span className="mn-only-expanded">
+          <button type="button" className="mn-act" onClick={props.onTestVisible}
+            disabled={visibleTestBlocked !== undefined || props.testing}>{t('nodes.testVisible')}</button>
+          {visibleTestBlocked !== undefined && <MobileInfo title={t('nodes.testVisible')}
+            details={<p>{visibleTestBlocked}</p>} />}
+        </span>
       </div>
 
       {/* ── ⑤ 安全注脚：紧贴下面那批能写 exit_node 的控件 ───────────────────── */}
@@ -688,7 +692,8 @@ export function NodesScreenView(props: NodesScreenViewProps): ReactElement {
             testAllBlocked: speedTestBlocked, testVisibleBlocked: visibleTestBlocked,
             onTestAll: props.onTestAll, onTestVisible: props.onTestVisible,
             onToggleBatchMode: props.onToggleBatchMode,
-          }).map((item) => <SheetRow key={item.id} item={item} onDone={closeSheet} />)}
+          }).map((item) => <SheetRow key={item.id} item={item} onDone={closeSheet}
+            speedTestHelp={item.id !== 'batch'} />)}
         </Sheet>
       )}
       {sheet?.kind === 'row' && (
@@ -696,6 +701,7 @@ export function NodesScreenView(props: NodesScreenViewProps): ReactElement {
           {props.rowItems(sheet.row).map((item) => (
             <SheetRow key={item.id} item={item} onDone={closeSheet}
               stayOpen={item.id === 'copy-link'} busy={item.id === 'copy-link' && props.copyBusy}
+              speedTestHelp={item.id === 'speed-test'}
               busyLabel={t('mobileActions.preparing')} />
           ))}
         </Sheet>

@@ -1586,7 +1586,7 @@ describe('⑦ IA §4.12：桌面 data-tip 的每一条解释都有移动端落�
     for (const expected of ['why.invalid', 'mobileHelp.stagedSpeedTest', 'nodes.lanOnly', 'mobileHelp.stagedNode', 'mobileMeshRouteEvidence.summary.preview']) expect(html).toContain(expected);
     for (const explanation of ['why.blocked', 'nodes.lanOnlyHint', 'home.stagedOnlyHint', 'nodes.shadowedHint']) expect(html).not.toContain(explanation);
     expect((html.match(/class="mn-note"/g) ?? []).length).toBe(1);
-    expect((html.match(/class="m-info-trigger"/g) ?? []).length).toBe(1);
+    expect(html.match(/class="mn-row-actions"><span class="m-info /g)).toHaveLength(1);
     const main = html.slice(html.indexOf('class="mn-row-main"'), html.indexOf('class="mn-row-actions"'));
     expect((main.match(/<button/g) ?? []).length).toBe(0);
     expect(main).not.toContain('m-info-trigger');

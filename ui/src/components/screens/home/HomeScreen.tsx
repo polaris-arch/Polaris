@@ -966,6 +966,12 @@ export function HomeScreen() {
         : connected
           ? t('home.connectedClickToDisconnect')
           : t('home.disconnectedClickToConnect');
+  const checkingNetwork = testing || networkChecking;
+  const networkCheckHint = checkingNetwork
+    ? t('home.unlockStatus.checking')
+    : connected && unlock.running
+      ? t('home.unlockRunningLatencyOnly')
+      : unlockCooldown ? t('home.unlockCooldown') : t('home.networkCheckTip');
 
   // 解锁分组徽章渲染
   const renderUnlockGroup = (grp: 'ai' | 'stream') => {
@@ -1199,10 +1205,10 @@ export function HomeScreen() {
                   id="network-check-radar"
                   className="icon-btn"
                   onClick={() => void onNetworkCheck()}
-                  disabled={testing || networkChecking}
-                  aria-busy={testing || networkChecking}
-                  data-tip={testing || networkChecking ? t('home.unlockStatus.checking') : connected && unlock.running ? t('home.unlockRunningLatencyOnly') : unlockCooldown ? t('home.unlockCooldown') : t('home.networkCheckTip')}
-                  aria-label={testing || networkChecking ? t('home.unlockStatus.checking') : connected && unlock.running ? t('home.unlockRunningLatencyOnly') : unlockCooldown ? t('home.unlockCooldown') : t('home.networkCheckTip')}
+                  disabled={checkingNetwork}
+                  aria-busy={checkingNetwork}
+                  data-tip={!checkingNetwork && sentinelSelected ? `${networkCheckHint}\n${t('nodes.speedTestSentinelExit')}` : networkCheckHint}
+                  aria-label={networkCheckHint}
                 >
                   {testing || networkChecking ? (
                     <span className="spinner" />

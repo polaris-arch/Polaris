@@ -177,7 +177,6 @@
 .h-latency-action { min-height: 44px; padding: 0 5px; border: 0; background: transparent; color: hsl(var(--flow-hi)); font: inherit; cursor: pointer; }
 .h-latency-action:active { background: hsl(var(--flow-weak)); }
 .h-latency-action:disabled { opacity: .6; }
-.h-latency-reason { min-width: 0; overflow-wrap: anywhere; }
 .h-latency-error { grid-column: 1 / -1; margin: 0 0 6px; color: hsl(var(--err)); font-size: .75rem; }
 .h-latency-note { grid-column: 1 / -1; margin: 0 0 6px; color: hsl(var(--fg-dim)); font-size: .75rem; overflow-wrap: anywhere; }
 .h-latency-note.ok { color: hsl(var(--ok)); }

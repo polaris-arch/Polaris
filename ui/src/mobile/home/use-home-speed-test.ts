@@ -40,10 +40,10 @@ export function useHomeSpeedTest(args: {
   const direct = args.routing === 'direct' || isSentinelSelection(args.selectedId);
   const stagedOnly = stagedOnlyIds(args.servers, args.diskServers);
   const caps = manualSpeedTestCaps(args.running);
-  const blocked = !args.running && !caps.normalMainRequired
-    ? t('mobileHome.connectToTest')
-    : direct
-      ? t('nodes.speedTestSentinelExit')
+  const blocked = direct
+    ? t('nodes.speedTestSentinelExit')
+    : !args.running && !caps.normalMainRequired
+      ? t('mobileHome.connectToTest')
       : selected
         ? (() => {
             const reason = speedTestBlockReason(

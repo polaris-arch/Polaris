@@ -2416,7 +2416,7 @@
     "speedTestBlockedTsNoExit": "Tailscale has no exit node configured: there is no internet egress, so a speed test would always time out",
     "speedTestNoActiveExit": "Current exit is direct or unselected — nothing to test",
     "speedTestOnlyActive": "Testing other nodes could not start; only the current exit can be tested this time",
-    "speedTestSentinelExit": "Current exit is Direct or Block: no node behind it, so there is no latency to measure",
+    "speedTestSentinelExit": "Direct and Block don’t use a proxy node, so there’s no node latency to measure.",
     "speedTestSkipped": "{{count}} node(s) not covered by this test (not in the running core's probe pool — restart the core to include them)",
     "speedTestSkippedTsNotReady": "{{count}} Tailscale node(s) not covered by this test (not logged in yet — sign in, then test)",
     "speedTestSystemInterfaceRequiresHelper": "These nodes need a managed desktop TUN core that is already running, or their system interfaces must be disabled before a temporary speed test.",

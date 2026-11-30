@@ -2416,7 +2416,7 @@
     "speedTestBlockedTsNoExit": "Tailscale 未設定出口節點（Exit Node）：沒有公網出口，測速必然逾時",
     "speedTestNoActiveExit": "目前出口為直連或未選節點，無可測出站",
     "speedTestOnlyActive": "無法啟動其他節點的測速，本次僅可測試目前出口",
-    "speedTestSentinelExit": "目前出口是直連或阻斷：沒有節點承載，無延遲可測",
+    "speedTestSentinelExit": "直連或阻斷時不經過代理節點，無法測量節點延遲。",
     "speedTestSkipped": "{{count}} 個節點未納入本次測速（未進入執行核心測速池，重啟核心後納入）",
     "speedTestSkippedTsNotReady": "{{count}} 個 Tailscale 節點未納入本次測速（尚未登入就緒，登入後可測）",
     "speedTestSystemInterfaceRequiresHelper": "這些節點需透過已啟動的受管桌面 TUN 主核心測速，或先關閉系統介面再進行臨時測速。",

@@ -532,7 +532,7 @@ const catClass = (i: number): string => `c${i % CAT_SLOTS} ${i >= CAT_SLOTS ? 'd
 /* ═══════════ 屏 ═══════════ */
 
 export function HomeScreenView(props: HomeScreenViewProps): ReactElement {
-  const { t, writeErrors: err } = props;
+  const { t, writeErrors: err, latencyCheck } = props;
   const sortByLatency = useNodeSortStore(state => state.sortByLatency);
   const toggleSortByLatency = useNodeSortStore(state => state.toggleSortByLatency);
   const ruleTrack = useRef<HTMLDivElement>(null);
@@ -576,6 +576,13 @@ export function HomeScreenView(props: HomeScreenViewProps): ReactElement {
   const currentLatencyLevel = props.node.kind !== 'node' || props.node.latencyStale ||
     props.latencyCheck?.busyKind === 'current'
     ? 'none' : latLevel(props.node.latencyMs);
+  const allSpeedTest = latencyCheck && (
+    <button type="button" className="h-latency-action" onClick={latencyCheck.onRunAll}
+      disabled={props.networkCheckBusy || latencyCheck.allUnavailable !== null || latencyCheck.busy || latencyCheck.busyKind !== null}
+      aria-busy={latencyCheck.busyKind === 'all'}>
+      {t(latencyCheck.busyKind === 'all' ? 'mobileHome.allSpeedTestBusy' : 'mobileHome.allSpeedTest')}
+    </button>
+  );
   /* 详情弹层看的是**当下**那条结果，不是打开那一刻的快照：检测在飞时结果整体被替换，
      存快照会让弹层停在旧结论上。找不到（服务已下线）就当没开，不画一个空壳。 */
   const detail = props.unlock.find((s) => s.id === props.unlockDetailId) ?? null;
@@ -700,9 +707,8 @@ export function HomeScreenView(props: HomeScreenViewProps): ReactElement {
                             ? t('nodes.mobileLatencyStale')
                             : `${props.node.latencyMs} ms`}</span>
                 </span>
-                {props.latencyCheck.blocked && (
-                  <span className="h-latency-reason">{props.latencyCheck.blocked}</span>
-                )}
+                {props.latencyCheck.blocked && <MobileInfo title={t('mobileHome.latencyLabel')}
+                  details={<p>{props.latencyCheck.blocked}</p>} />}
               </span>
               <span className="h-latency-actions">
                 {props.node.kind === 'node' && (
@@ -712,17 +718,13 @@ export function HomeScreenView(props: HomeScreenViewProps): ReactElement {
                     {t('mobileHome.currentSpeedTest')}
                   </button>
                 )}
-                <button type="button" className="h-latency-action" onClick={props.latencyCheck.onRunAll}
-                  disabled={props.networkCheckBusy || props.latencyCheck.allUnavailable !== null || (props.latencyCheck.busy || props.latencyCheck.busyKind !== null)}
-                  aria-busy={props.latencyCheck.busyKind === 'all'}>
-                  {props.latencyCheck.busyKind === 'all' ? t('mobileHome.allSpeedTestBusy') : t('mobileHome.allSpeedTest')}
-                </button>
+                {props.latencyCheck.allUnavailable ? <MobileInfo title={t('mobileHome.allSpeedTest')}
+                  summary={allSpeedTest} details={<p>{props.latencyCheck.allUnavailable}</p>} /> : allSpeedTest}
               </span>
             </div>
           )}
           <MobileSpeedTestProgress />
           {props.latencyCheck?.error && <p className="h-latency-error" role="alert">{props.latencyCheck.error}</p>}
-          {props.latencyCheck?.allUnavailable && <p className="h-latency-note">{props.latencyCheck.allUnavailable}</p>}
           {props.latencyCheck?.feedback && <p className={`h-latency-note ${props.latencyCheck.feedback.tone}`} role="status">{props.latencyCheck.feedback.text}</p>}
 
           <hr className="h-hair" />

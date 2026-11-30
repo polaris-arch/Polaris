@@ -240,12 +240,6 @@
   flex-wrap: wrap;
 }
 
-.mn-toolbar-reason {
-  color: hsl(var(--fg-dim));
-  font-size: 0.75rem;
-  overflow-wrap: anywhere;
-}
-
 /*
  * `search-field`（§3.1 第 9 条 touch-adapted）：48 高、**前导字形不变**，外加一颗清除键。
  * 清除键那半条 spec 自己写了理由 —— 触屏没有 Esc；而 `type="search"` 并不兑现它：

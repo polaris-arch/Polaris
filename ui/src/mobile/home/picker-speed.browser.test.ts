@@ -137,11 +137,13 @@ import '/src/styles/tokens.resolved.css';
 import '/src/mobile/theme.css';
 import '/src/mobile/mobile.css';
 import '/src/mobile/home/home.css';
+import '/src/mobile/forms/forms.css';
 import '/src/mobile/redesign.css';
 await i18nReady;
 i18n.addResourceBundle('zh-CN','translation',zhCN,true,true); await i18n.changeLanguage('zh-CN');
 const config={selectedServerId:'node-a',proxyMode:'smart',servers:[{id:'node-a',name:'Fixture node',protocol:'socks',address:'fixture.invalid',port:1}],subscriptions:[]};
 const fixture=window.__sentinelTest={calls:[],messages:[],selected:()=>useAppStore.getState().selectedServerId,setRouting(mode){useAppStore.setState(s=>({config:{...s.config,proxyMode:mode}}));}};
+fixture.clearServers=()=>useAppStore.setState(s=>({servers:[],config:{...s.config,servers:[]}}));
 api.stats.onStatsUpdated=()=>()=>{};
 api.stats.onConnectionsDetail=()=>()=>{};
 api.stats.subscribe=async()=>{};
@@ -398,7 +400,7 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile picker and mea
     await page.close();
   },30_000);
   it('the live Home picker switches both sentinel exits through the receipt path and keeps its guards',async()=>{
-    const page=await browser.newPage({viewport:{width:390,height:844}});await page.goto(origin+'/__sentinel');
+    const page=await browser.newPage({viewport:{width:320,height:700},hasTouch:true});await page.goto(origin+'/__sentinel');
     const open=async()=>{await page.locator('.h-nodelead').click();await page.locator('.h-picker-sheet').waitFor();};
     const direct=page.locator('[data-exit-write="home-sentinel-direct"]');
     const block=page.locator('[data-exit-write="home-sentinel-block"]');
@@ -418,6 +420,31 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile picker and mea
     await open();expect(await block.isDisabled()).toBe(true);
     expect(await block.innerText()).toContain('当前为直连模式：全部流量都不经过代理出口，阻断不会生效');
     expect(await page.evaluate(()=>(window as any).__sentinelTest.calls)).toHaveLength(2);
+    await page.keyboard.press('Escape');
+    await page.locator('.h-picker-sheet').waitFor({state:'detached'});
+    await page.evaluate(()=>(window as any).__sentinelTest.clearServers());
+    const all=page.getByRole('button',{name:'全部测速',exact:true});
+    const currentHelp=page.locator('.h-latency-summary .m-info-trigger');
+    const allHelp=page.locator('.h-latency-actions .m-info-trigger');
+    await allHelp.waitFor();
+    expect(await all.isDisabled()).toBe(true);
+    for(const [trigger,reason] of [
+      [currentHelp,'直连或阻断时不经过代理节点，无法测量节点延迟。'],
+      [allHelp,'无可测节点'],
+    ] as const) {
+      const bounds=await trigger.boundingBox();
+      expect(bounds!.width).toBeGreaterThanOrEqual(44);
+      expect(bounds!.height).toBeGreaterThanOrEqual(44);
+      expect(bounds!.x+bounds!.width).toBeLessThanOrEqual(320);
+      expect(await page.getByText(reason,{exact:true}).count()).toBe(0);
+      if(trigger===currentHelp)await trigger.tap();
+      else {await trigger.focus();await trigger.press('Enter');}
+      const detail=page.getByRole('dialog');
+      await detail.getByText(reason,{exact:true}).waitFor();
+      await page.keyboard.press('Escape');
+      await detail.waitFor({state:'detached'});
+      await expect.poll(()=>trigger.evaluate(el=>document.activeElement===el)).toBe(true);
+    }
     await page.close();
   },30_000);
   it('Home picks made while an earlier switch is held stay queued and the last one wins',async()=>{
