@@ -33,7 +33,7 @@ const query = new URLSearchParams(location.search);
 const duoDetail = query.get('page') === 'duo-detail';
 const FormHost = duoDetail ? (await import('/src/mobile/forms/MobileFormHost')).MobileFormHost : null;
 document.documentElement.dataset.mobileOs = query.get('os') ?? 'ios';
-if (duoDetail) {
+if (duoDetail && document.documentElement.dataset.mobileOs === 'ios') {
   document.documentElement.dataset.iosLayoutSource = 'uikit-viewport';
   installIosLayout();
 }
@@ -145,12 +145,13 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile platform setti
   }
 
   it.each([
-    { layout: 'compact', width: 440, height: 956, split: false, gap: 12 },
-    { layout: 'split', width: 812, height: 412, split: true, gap: 20 },
-  ])('separates the Settings headers from the first card in $layout layout', async ({ width, height, split, gap }) => {
+    { os: 'ios', width: 440, height: 956, split: false, gap: 12 },
+    { os: 'ios', width: 812, height: 412, split: true, gap: 20 },
+    { os: 'android', width: 923, height: 411, split: true, gap: 18 },
+  ])('sizes the Settings panes and header gaps on $os at $width px', async ({ os, width, height, split, gap }) => {
     const page = await browser.newPage({ viewport: { width, height } });
     try {
-      await page.goto(origin + '/__platform-settings?os=ios&page=duo-detail');
+      await page.goto(origin + '/__platform-settings?os=' + os + '&page=duo-detail');
       const categories = page.locator('.ms-categories');
       const detail = page.locator('.ms-detail');
       const measureGap = async (section: ReturnType<Page['locator']>) => {
@@ -163,6 +164,10 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile platform setti
       await categories.locator('[data-push="general"]').click();
       expect(await measureGap(detail)).toBe(gap);
       expect(await page.locator('.ms-layout').getAttribute('data-split')).toBe(String(split));
+      if (split) {
+        const layout = await page.locator('.ms-layout').boundingBox();
+        expect((await categories.boundingBox())!.width).toBeLessThanOrEqual(layout!.width / 4 + 1);
+      }
     } finally { await page.close(); }
   });
 
