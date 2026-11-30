@@ -23,7 +23,7 @@
  *    子集（回环在生成侧剔掉，TUN 自身网段与生效组网段挖掉，见 `mobile_bypass_lan_exclude`）。
  *    开关与清单复用桌面同两个字段（桌面 `SettingsNetwork.tsx`），开关显示态复用
  *    `settings-logic.ts#bypassLanState`（关掉时隐藏清单 —— 清单此时一条都不生效）。
- *    ⚠️ 只有网段条目在本机生效：域名条目在桌面喂系统代理旁路，移动端没有那个对象，行内 desc 如实说明。
+ *    ⚠️ 只有网段条目在本机生效，清单的帮助入口说明移动端约束。
  *
  *  ✔ **「连入来源排除」（2026-09-06 接线）**。它与上一条**不是**同一件事，此前被并成了一条。
  *    它是**用户显式声明**的 `tunConfig.inboundExcludeCidrs`，在 Android 上**有活的消费方**：
@@ -194,7 +194,7 @@ export function TunPage({ config, update, commit }: MobileSettingsPageProps): Re
         stacked
         id="tun-mtu"
         label="MTU"
-        desc={t('settings.tun.mtuDesc')}
+        descDetails={t('settings.tun.mtuDesc')}
         problem={mtuInvalid ? t('settings.tun.mtuInvalid', { min: MTU_MIN, max: MTU_MAX }) : undefined}
         control={
           <MobileTextInput
@@ -215,7 +215,7 @@ export function TunPage({ config, update, commit }: MobileSettingsPageProps): Re
       <SettingsRow
         id="tun-auto-route"
         label={t('settings.tun.autoRoute')}
-        desc={t('settings.tun.autoRouteDesc')}
+        descDetails={t('settings.tun.autoRouteDesc')}
         control={
           <MobileSwitch
             checked={tun.autoRoute}
@@ -228,7 +228,7 @@ export function TunPage({ config, update, commit }: MobileSettingsPageProps): Re
         stacked
         id="tun-nat-type"
         label={t('settings.tun.natType')}
-        desc={t('settings.tun.natTypeDesc')}
+        descDetails={t('settings.tun.natTypeDesc')}
         control={
           <MobileSelect
             value={tun.udpNatType ?? 'default'}
@@ -246,8 +246,7 @@ export function TunPage({ config, update, commit }: MobileSettingsPageProps): Re
       <SettingsRow
         id="tun-ipv6"
         label={t('settings.general.enableIPv6')}
-        desc={t('mobileHelp.ipv6')}
-          descDetails={t('settings.network.enableIPv6Desc')}
+        descDetails={t('settings.network.enableIPv6Desc')}
         problem={ipv6Hint ? t('settings.network.ipv6NodeFakeIpHint') : undefined}
         control={
           <MobileSwitch
@@ -267,7 +266,6 @@ export function TunPage({ config, update, commit }: MobileSettingsPageProps): Re
           first
           id="tun-bypass-lan"
           label={t('settings.advanced.bypassLAN')}
-          desc={t('mobileHelp.bypassLan')}
           descDetails={t('settings.tun.bypassLanDesc')}
           control={
             <MobileSwitch
@@ -282,7 +280,7 @@ export function TunPage({ config, update, commit }: MobileSettingsPageProps): Re
             stacked
             id="tun-bypass-lan-list"
             label={t('settings.network.bypassFold')}
-            desc={t('settings.tun.bypassLanListHint')}
+            descDetails={t('settings.tun.bypassLanListHint')}
             control={
               <MobileListEditor
                 id="tun-bypass-lan-list"
@@ -305,7 +303,7 @@ export function TunPage({ config, update, commit }: MobileSettingsPageProps): Re
       {/*
         连入来源排除（桌面 `SettingsTun.tsx:383-408` 那一块）。桌面把清单折进 `Fold`，
         移动端**不折**：这一块只有一张清单，折叠只是在一次点击背后藏一个已经很小的东西，
-        而 §4.12 要的是常驻可达。桌面的 `tip` 落成常驻 `desc`（同本页其余行）。
+        而 §4.12 要的是清单直接可达。说明从清单标题旁打开。
       */}
       <SettingsGroup header={t('settings.tun.inboundExcludeBlock')}>
         <SettingsRow
@@ -313,7 +311,7 @@ export function TunPage({ config, update, commit }: MobileSettingsPageProps): Re
           stacked
           id="tun-inbound-exclude"
           label={t('settings.tun.inboundExcludeFold')}
-          desc={t('settings.tun.inboundExcludeHint')}
+          descDetails={t('settings.tun.inboundExcludeHint')}
           control={
             <MobileListEditor
               id="tun-inbound-exclude"

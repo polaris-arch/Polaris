@@ -1409,7 +1409,6 @@
       "domain": "網域",
       "displacedResolversNote": "接管系統 DNS 時覆蓋了下列非公網解析器，它們很可能屬於本機的其它 VPN / 組網用戶端（如 Tailscale 的 MagicDNS）。這些解析器負責的網域在代理開啟期間將無法解析，表現為「IP 能連、網域不通」。",
       "upstreamPreset": "上游預設",
-      "raceCustomHint": "上游必須使用純 IP 位址。DoH 和 DoT 合計最多 3 個；UDP 不占加密競速額度。",
       "raceCustomEmpty": "沒有自訂上游",
       "fakeIpFilterEmpty": "無自訂例外；A/AAAA 查詢可使用 FakeIP",
       "browserDohEmpty": "清單為空，不會攔截任何端點",
@@ -3086,9 +3085,8 @@
       "bootConnectTitle": "一律開啟 VPN（系統設定）",
       "bootConnectDesc": "由系統在開機或斷線後恢復 VPN，也可阻止未經 VPN 的流量。",
       "bootConnectPath": "系統設定 → 網路和網際網路 → VPN → Polaris → 一律開啟 VPN",
-      "bootConnectOpenFailed": "打不開系統設定頁，請按上面的路徑手動前往。",
+      "bootConnectOpenFailed": "無法開啟系統設定。請依此項提示中的路徑手動前往。",
       "privacyLockFailed": "自動鎖屏沒能生效，介面仍是解鎖狀態。",
-      "autoStartUnsupported": "iOS 不支援開機自動連線。",
       "privacyPasswordUnknown": "尚未讀取鎖定密碼狀態。",
       "privacyPasswordReadFailed": "無法讀取鎖定密碼狀態，請重試。"
     },
@@ -3124,7 +3122,6 @@
       "checkFailedPlain": "檢查更新失敗。",
       "skipFailed": "略過此版本失敗：{{reason}}",
       "skipFailedPlain": "略過此版本失敗。",
-      "entryDesc": "在「更新」頁查看版本說明，並下載安裝。",
       "downloadingPercent": "正在下載更新包… {{percent}}%",
       "downloadReady": "更新包已下載，點「安裝」交給系統安裝器。",
       "downloadingAction": "正在下載…",
@@ -3146,8 +3143,7 @@
       "systemBackupTitle": "允許系統備份應用程式資料",
       "systemBackupDesc": "預設關閉。開啟後，Android 會把 Polaris 的應用程式資料（包括節點憑證和訂閱）備份到你的 Google 帳戶，換機移轉時也會一併帶到新裝置。Google 雲端備份僅在 Android 9 以上、且裝置設定了螢幕鎖定（PIN、圖案或密碼）時才端對端加密。在新裝置上還原後，此開關仍為關閉，需要重新開啟。上方的匯出不受此開關影響。",
       "systemBackupReadFailed": "讀不到系統備份開關的目前狀態。",
-      "systemBackupReadFailedWithReason": "讀不到系統備份開關的目前狀態：{{reason}}",
-      "systemBackupUnsupported": "此系統備份開關僅適用於 Android；不適用於 iOS。"
+      "systemBackupReadFailedWithReason": "讀不到系統備份開關的目前狀態：{{reason}}"
     },
     "about": {
       "licenseBlock": "授權",
@@ -3219,19 +3215,8 @@
     "profileProbeDetails": "自動會依目前網路選擇可用探測；系統 DNS 讀取裝置目前的 DNS 設定。Android 與 iOS 應用無法直接向路由器詢問 DHCP，因此不提供新的 DHCP 選項。跨平台匯入的舊 DHCP 值仍會顯示，可改為自動或系統 DNS。",
     "networkProfiles": "規則僅在符合的網路生效；離開後自動略過，無需重連。",
     "appRoutingMatch": "應用身分或網域 / IP 匹配；直連排除隧道，指定節點 / 阻斷受系統版本與資源限制。",
-    "connectionResolution": "保留網域由出站處理；本地解析依 DNS 規則取得真實位址，失敗則終止連線。",
-    "browserDoh": "阻擋清單內瀏覽器加密 DNS，使其回退系統 DNS；預設關閉。",
-    "browserDohList": "依網域後綴匹配；清單並非完整，可新增遺漏端點。",
-    "raceUpstreams": "DoH 和 DoT 合計最多 3 個；UDP 和系統 DNS 備援不占額度。",
-    "ipv6": "啟用 IPv6 解析與路由；出口不支援時，IPv6 連線會逾時。",
-    "bypassLan": "開啟後清單內區域網路直連；關閉後經 VPN 隧道。",
-    "notifications": "需系統通知權限；VPN 常駐通知不受此開關控制。",
     "disableLogs": "關閉後即時日誌與日誌診斷不可用；執行中需儲存並立即套用，未執行時下次連線生效。",
-    "systemBackup": "預設關閉；節點憑據和訂閱也備份至 Google 帳號。端對端加密需 Android 9+ 與螢幕鎖定；新裝置還原後須重新開啟。",
-    "appUpdate": "檢查並下載簽署 APK，由系統安裝；沒有 APK 時可開啟發布頁。",
-    "autoDownload": "啟動時發現新版本會在背景下載，不會自動安裝。",
-    "appChannel": "正式版只查正式發布；測試版也包含 alpha / beta / rc，所有檢查均遵循此設定。",
-    "githubDownload": "優先原始位址；原址失敗且已設定加速網域時才回退。"
+    "systemBackup": "預設關閉；節點憑據和訂閱也備份至 Google 帳號。端對端加密需 Android 9+ 與螢幕鎖定；新裝置還原後須重新開啟。"
   },
   "mobileSpeedTest": {
     "preparing": "準備測速…",

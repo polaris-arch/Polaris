@@ -329,7 +329,7 @@ export function UpdatePage({ config, update, commit }: MobileSettingsPageProps):
           first
           id="rule-resource-auto"
           label={t('settings.update.ruleResourceAutoCard')}
-          desc={t('mobileSettings.update.ruleResourceAutoDesc')}
+          descDetails={t('mobileSettings.update.ruleResourceAutoDesc')}
           control={
             <MobileSwitch
               checked={ruleResourceAutoUpdateChecked(config)}
@@ -342,7 +342,7 @@ export function UpdatePage({ config, update, commit }: MobileSettingsPageProps):
           stacked
           id="rule-resource-interval"
           label={t('mobileSettings.update.ruleResourceInterval')}
-          descDetails={t('mobileSettings.update.ruleResourceIntervalDesc')}
+          descDetails={<>{t('mobileSettings.update.ruleResourceIntervalDesc')} {t('mobileSettings.update.ruleResourceScopeNote')}</>}
           control={
             <MobileSelect
               value={ruleResourceIntervalSelectValue(config)}
@@ -359,7 +359,6 @@ export function UpdatePage({ config, update, commit }: MobileSettingsPageProps):
           }
         />
         <SettingsNote id="rule-resource-policy">{ruleResourceUpdatePolicyText(config, t)}</SettingsNote>
-        <SettingsNote id="rule-resource-scope">{t('mobileSettings.update.ruleResourceScopeNote')}</SettingsNote>
       </SettingsGroup>
 
       <SettingsGroup header={t('mobileSettings.update.channelBlock')}>
@@ -369,7 +368,6 @@ export function UpdatePage({ config, update, commit }: MobileSettingsPageProps):
         <SettingsRow
           id="app-update"
           label={t('mobileSettings.update.appTitle')}
-          desc={t('mobileHelp.appUpdate')}
           descDetails={t('mobileSettings.update.appDesc')}
           /* 下载腿在跑的时候由它说话（进度 / 已就绪 / 已交给系统安装器），否则让检查腿说。
              两件事不并排显示：它们描述的是同一条链路的不同阶段，同时说会互相打架
@@ -540,7 +538,7 @@ export function UpdatePage({ config, update, commit }: MobileSettingsPageProps):
           <SettingsRow
             id="app-update-progress"
             label={t('settings.update.backgroundProgress')}
-            desc={t('settings.update.hideProgressHint')}
+            descDetails={t('settings.update.hideProgressHint')}
             control={
               <MobileButton onClick={progressView.hidden ? progressView.show : progressView.hide}>
                 {t(progressView.hidden ? 'settings.update.showProgress' : 'settings.update.hideProgress')}
@@ -562,7 +560,7 @@ export function UpdatePage({ config, update, commit }: MobileSettingsPageProps):
           stacked
           id="app-reinstall"
           label={t('settings.update.reinstallCurrent')}
-          desc={t('settings.update.reinstallCurrentTip')}
+          descDetails={t('settings.update.reinstallCurrentTip')}
           control={
             <MobileButton
               disabled={busy || installing}
@@ -605,14 +603,9 @@ export function UpdatePage({ config, update, commit }: MobileSettingsPageProps):
           （`should_auto_download_update` 认 `=== true`，缺省即关）。
         */}
         <SettingsRow
-          descDetails={config.autoDownloadUpdate ? t('settings.update.autoDownloadAppDesc') : undefined}
           id="auto-download-update"
           label={t('settings.update.autoDownloadApp')}
-          desc={
-            config.autoDownloadUpdate
-              ? t('mobileHelp.autoDownload')
-              : t('settings.update.autoDownloadAppDescOff')
-          }
+          descDetails={t(config.autoDownloadUpdate ? 'settings.update.autoDownloadAppDesc' : 'settings.update.autoDownloadAppDescOff')}
           control={
             <MobileSwitch
               checked={!!config.autoDownloadUpdate}
@@ -632,7 +625,6 @@ export function UpdatePage({ config, update, commit }: MobileSettingsPageProps):
           stacked
           id="update-channel"
           label={t('settings.update.appChannel')}
-          desc={t('mobileHelp.appChannel')}
           descDetails={t('settings.update.appChannelDesc')}
           control={
             <MobileSelect
@@ -655,7 +647,7 @@ export function UpdatePage({ config, update, commit }: MobileSettingsPageProps):
           stacked
           id="update-interval"
           label={t('settings.update.intervalCard')}
-          desc={t('mobileSettings.update.subscriptionIntervalDesc')}
+          descDetails={t('mobileSettings.update.subscriptionIntervalDesc')}
           control={
             <MobileSelect
               value={interval}
@@ -681,7 +673,7 @@ export function UpdatePage({ config, update, commit }: MobileSettingsPageProps):
         <SettingsRow
           id="sub-auto-on-start"
           label={t('settings.update.subAutoOnStart')}
-          desc={t('settings.update.subPerSubNote')}
+          descDetails={t('settings.update.subPerSubNote')}
           control={
             <MobileSwitch
               checked={!!config.autoUpdateSubscriptionOnStart}
@@ -694,7 +686,7 @@ export function UpdatePage({ config, update, commit }: MobileSettingsPageProps):
           stacked
           id="sub-channel"
           label={t('settings.update.subChannel')}
-          desc={t('settings.update.subChannelDesc')}
+          descDetails={t('settings.update.subChannelDesc')}
           control={
             <MobileSelect
               value={config.subscriptionProxyPolicy ?? 'follow'}
@@ -715,10 +707,7 @@ export function UpdatePage({ config, update, commit }: MobileSettingsPageProps):
           stacked
           id="gh-proxy"
           label={t('resources.ghProxy')}
-          /* 刻意**不**渲染桌面那句 `ghAccelSub`（「作用于应用、内核与规则资源的 GitHub 下载」）：
-             移动端不经它下载应用与内核，照搬会与下面那条常驻说明当场打架。 */
-          desc={t('mobileHelp.githubDownload')}
-          descDetails={t('settings.update.ghNote')}
+          descDetails={<>{t('mobileSettings.update.ghScopeNote')} {t('settings.update.ghNote')}</>}
           control={
             <MobileSelect
               value={ghProxy}
@@ -762,7 +751,6 @@ export function UpdatePage({ config, update, commit }: MobileSettingsPageProps):
             }
           />
         )}
-        <SettingsNote id="gh-proxy-scope">{t('mobileSettings.update.ghScopeNote')}</SettingsNote>
       </SettingsGroup>
     </>
   );

@@ -338,12 +338,7 @@ export function BackupPage({ commit }: { commit: CommitWrite }): ReactElement {
         </SettingsGroup>
       )}
 
-      {isIOS ? (
-        <SettingsGroup header={t('mobileSettings.backup.systemBackupGroup')}>
-          <SettingsRow first id="system-backup" label={t('mobileSettings.backup.systemBackupTitle')}
-            desc={t('mobileSettings.backup.systemBackupUnsupported')} />
-        </SettingsGroup>
-      ) : <SystemBackupGroup commit={commit} />}
+      {!isIOS && <SystemBackupGroup commit={commit} />}
     </>
   );
 }
@@ -384,8 +379,7 @@ function SystemBackupGroup({ commit }: { commit: CommitWrite }): ReactElement {
         first
         id="system-backup"
         label={t('mobileSettings.backup.systemBackupTitle')}
-        desc={t('mobileHelp.systemBackup')}
-          descDetails={t('mobileSettings.backup.systemBackupDesc')}
+        descDetails={t('mobileSettings.backup.systemBackupDesc')}
         control={
           <MobileSwitch
             checked={enabled === true}

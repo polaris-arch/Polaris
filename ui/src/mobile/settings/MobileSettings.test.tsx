@@ -597,9 +597,11 @@ describe('⑤ 系统「始终开启的 VPN」是跳转项，**不是开关**（�
     expect(row?.chunk).toContain(copy('mobileSettings.general.bootConnectTitle'));
   });
 
-  it('「应用自己开不了」这句话与系统设置路径都是常驻的（不是弹出、不是悬浮）', () => {
-    expect(MARKUP.general).toContain(copy('mobileSettings.general.bootConnectDesc'));
-    expect(MARKUP.general).toContain(copy('mobileSettings.general.bootConnectPath'));
+  it('始终开启的 VPN 说明由标题旁的按钮打开', () => {
+    const row = rowOf(MARKUP.general, 'boot-auto-connect');
+    expect(row).toContain('aria-haspopup="dialog"');
+    expect(row).not.toContain(copy('mobileSettings.general.bootConnectDesc'));
+    expect(row).not.toContain(copy('mobileSettings.general.bootConnectPath'));
   });
 
   /*
@@ -610,9 +612,8 @@ describe('⑤ 系统「始终开启的 VPN」是跳转项，**不是开关**（�
    *  · 只验「桥不在」⇒ 把跳转腿整条删掉也全绿（那正是本批之前的状态）；
    *  · 只验「桥在」⇒ 桌面调试档上会画出一个点了必然失败的跳转项，而那比一行说明更坏。
    */
-  it('🔴 桥不在（桌面 / 浏览器调试档）⇒ 这一行不画成可点的', () => {
-    const pushes = [...MARKUP.general.matchAll(/data-push="([^"]+)"/g)].map((m) => m[1]);
-    expect(pushes, '原生桥不在却画了一个点了必然失败的跳转项').toEqual([]);
+  it('桥不在时只保留说明入口', () => {
+    expect(rowOf(MARKUP.general, 'boot-auto-connect')).not.toContain('m-settings-btn');
   });
 
   it('🔴 桥在（Android）⇒ 这一行变成可点的跳转项，且点它真的往桥上投递', () => {
@@ -625,15 +626,11 @@ describe('⑤ 系统「始终开启的 VPN」是跳转项，**不是开关**（�
     };
     try {
       const markup = render(pageOf('general'));
-      const pushes = [...markup.matchAll(/data-push="([^"]+)"/g)].map((m) => m[1]);
-      expect(pushes, '桥在场却仍然画成不可点的说明行 —— 裁定 #8 要的是跳转项').toEqual([
-        'boot-auto-connect',
-      ]);
-      // 那一行仍然不是开关（裁定 #8 的不变量在两档下都成立）。
-      const row = rows(markup).find((r) => r.id === 'boot-auto-connect');
-      expect(row?.chunk).not.toContain('role="switch"');
-      // 常驻路径不许因为「能跳了」就删掉：跳转只到 VPN 列表页，剩下两跳靠它（见生产侧头注）。
-      expect(markup).toContain(copy('mobileSettings.general.bootConnectPath'));
+      const row = rowOf(markup, 'boot-auto-connect');
+      expect(row).toContain('m-settings-btn');
+      expect(row).toContain(copy('ts.openUrl'));
+      expect(row).toContain('aria-haspopup="dialog"');
+      expect(row).not.toContain('role="switch"');
       // 行为：那条腿真的会往桥上投递（而不是一个空壳）。
       void openSystemVpnSettings();
       expect(posted, '桥在场却没收到任何东西 —— 那一跳是个空壳').toEqual([VPN_SETTINGS_OPEN]);
@@ -646,7 +643,7 @@ describe('⑤ 系统「始终开启的 VPN」是跳转项，**不是开关**（�
   /*
    * 🔴 **生产那一跳**（复审同族形态：函数被测 ≠ 生产在用它）。
    *
-   * 上一条只证明「`openSystemVpnSettings` 这个函数会往桥上投递」。把那一行的 `onOpen` 换成
+   * 上一条只证明「`openSystemVpnSettings` 这个函数会往桥上投递」。把打开按钮的点击回调换成
    * `commit('boot-auto-connect', Promise.resolve(), …)`（跳转腿整条拔掉、行还在、点了什么都不做）
    * 时，上一条与本组其余每一条**全绿**（协调者实测）。故这里按**整次调用**对拍：
    * 行 id + 那次真的调用，两样都在同一个 `commit(` 的实参里。
@@ -654,7 +651,7 @@ describe('⑤ 系统「始终开启的 VPN」是跳转项，**不是开关**（�
    * 拆成两条互不相干的子串（「有 `commit(`」+「有 `openSystemVpnSettings`」）挡不住这个变异 ——
    * 函数在文件里出现过（import 那一行就有），而实参位上是个 `Promise.resolve()`。
    */
-  it('🔴 那一行的 `onOpen` 真的把跳转腿交给了 `commit`（不是一个空壳 promise）', () => {
+  it('打开按钮把跳转和失败回执交给 commit', () => {
     const src = stripComments(readFileSync(join(HERE, 'GeneralPage.tsx'), 'utf8'));
     expect(
       /commit\(\s*'boot-auto-connect'\s*,\s*openSystemVpnSettings\(\)\s*,/.test(src),
@@ -733,7 +730,8 @@ describe('⑤b 应用自己的「开机自动连接」开关（`autoStart` 的 A
     expect(row, '开机自动连接开关不见了').toBeDefined();
     expect(row?.chunk).toContain('role="switch"');
     expect(row?.chunk).toContain(copy('mobileSettings.general.autoStartTitle'));
-    expect(row?.chunk).toContain(copy('mobileSettings.general.autoStartDesc'));
+    expect(row?.chunk).toContain('aria-haspopup="dialog"');
+    expect(row?.chunk).not.toContain(copy('mobileSettings.general.autoStartDesc'));
     // 两行并列：跳转项那一行仍在（反向对照：本开关没有顶掉系统那条路）。
     expect(rows(MARKUP.general).map((r) => r.id)).toContain('boot-auto-connect');
     expect(copy('mobileSettings.general.autoStartTitle')).not.toBe(
@@ -819,12 +817,13 @@ describe('⑤b 应用自己的「开机自动连接」开关（`autoStart` 的 A
 describe('⑤c 「系统备份」开关（Android Auto Backup 的运行期闸门，默认关，2026-09-25）', () => {
   const PAGE = () => stripComments(readFileSync(join(HERE, 'BackupPage.tsx'), 'utf8'));
 
-  it('这一行在备份页、是开关，标题与说明（含凭据、锁屏加密条件）都在', () => {
+  it('系统备份开关与可打开的说明共用标题行', () => {
     const row = rows(MARKUP.backup).find((r) => r.id === 'system-backup');
     expect(row, '系统备份开关不见了').toBeDefined();
     expect(row?.chunk).toContain('role="switch"');
     expect(row?.chunk).toContain(copy('mobileSettings.backup.systemBackupTitle'));
-    expect(row?.chunk).toContain(copy('mobileHelp.systemBackup'));
+    expect(row?.chunk).toContain('aria-haspopup="dialog"');
+    expect(row?.chunk).not.toContain(copy('mobileHelp.systemBackup'));
     expect(MARKUP.backup).toContain(copy('mobileSettings.backup.systemBackupGroup'));
   });
 
@@ -902,10 +901,11 @@ describe('⑥ 关于页的许可文案按平台给对（Android 产物 = GPLv3�
     expect(MARKUP.about).toContain(copy('mobileSettings.about.licenseArtifactValue'));
   });
 
-  it('完全卸载：动作缺席，但那句话不许静默丢掉（§4.9）', () => {
+  it('About 只提供系统卸载的说明入口', () => {
     expect(MARKUP.about).not.toContain(copy('settings.about.uninstallTitle'));
     expect(MARKUP.about).not.toContain(copy('settings.about.uninstallDesc'));
-    expect(MARKUP.about).toContain(copy('mobileSettings.about.uninstallNote'));
+    expect(rowOf(MARKUP.about, 'about-version')).toContain('aria-haspopup="dialog"');
+    expect(MARKUP.about).not.toContain(copy('mobileSettings.about.uninstallNote'));
   });
 });
 
@@ -985,22 +985,7 @@ describe('⑧ 触屏解释由常驻文字或可操作的详情按钮承载', () 
    * 断言那句话真的出现在那一页的 DOM 里。**这是一份计数，不是印象**（§4.12 的验收口径）。
    */
   const EXPLANATION_BASELINE: readonly [MobileSettingsPageId, string][] = [
-    ['general', 'mobileHelp.disableLogs'],
-    ['display', 'settings.display.languageDesc'],
-    ['network', 'settings.network.speedTestUrlDesc'],
-    ['dns', 'mobileHelp.connectionResolution'],
-    ['dns', 'settings.dns.fakeIpDesc'],
-    ['dns', 'settings.dns.remoteDnsDesc'],
-    ['dns', 'settings.dns.domesticDnsDesc'],
     ['dns', 'settings.dns.takeoverSystemDnsDesc'],
-    ['dns', 'settings.advanced.dnsTimeoutDesc'],
-    ['tun', 'settings.tun.mtuDesc'],
-    ['tun', 'settings.tun.autoRouteDesc'],
-    ['tun', 'settings.tun.natTypeDesc'],
-    ['tun', 'mobileHelp.ipv6'],
-    ['update', 'mobileSettings.update.subscriptionIntervalDesc'],
-    ['update', 'settings.update.subChannelDesc'],
-    ['update', 'mobileSettings.update.ruleResourceAutoDesc'],
   ];
 
   type ExplanationResponsibility = {
@@ -1031,11 +1016,28 @@ describe('⑧ 触屏解释由常驻文字或可操作的详情按钮承载', () 
     expect(MARKUP.dns).not.toContain(copy('settings.dns.raceStrategyDesc'));
     for (const [page, id, key] of [
       ['general', 'auto-connect', 'settings.general.autoConnectDesc'],
+      ['update', 'update-interval', 'mobileSettings.update.subscriptionIntervalDesc'],
+      ['update', 'sub-channel', 'settings.update.subChannelDesc'],
+      ['update', 'rule-resource-auto', 'mobileSettings.update.ruleResourceAutoDesc'],
       ['general', 'auto-check-update', 'settings.general.autoCheckUpdateDesc'],
+      ['general', 'disable-log-file', 'settings.advanced.disableLogFileDescFull'],
+      ['display', 'language', 'settings.display.languageDesc'],
+      ['display', 'notifications', 'mobileSettings.display.notificationsDesc'],
       ['display', 'screen-orientation', 'mobileSettings.display.followScreenOrientationDesc'],
       ['network', 'direct-interface', 'settings.network.directInterfaceDesc'],
       ['network', 'proxy-interface', 'settings.network.proxyInterfaceDesc'],
+      ['network', 'speed-test-url', 'settings.network.speedTestUrlDesc'],
+      ['network', 'speed-test-concurrency', 'settings.network.speedTestConcurrencyDesc'],
+      ['dns', 'connection-resolution', 'settings.dns.connectionResolutionHint'],
+      ['dns', 'fake-ip', 'settings.dns.fakeIpDesc'],
+      ['dns', 'remote-dns', 'settings.dns.remoteDnsDesc'],
+      ['dns', 'domestic-dns', 'settings.dns.domesticDnsDesc'],
+      ['dns', 'dns-timeout', 'settings.advanced.dnsTimeoutDesc'],
       ['dns', 'optimistic-cache', 'settings.advanced.optimisticCacheDesc'],
+      ['tun', 'tun-mtu', 'settings.tun.mtuDesc'],
+      ['tun', 'tun-auto-route', 'settings.tun.autoRouteDesc'],
+      ['tun', 'tun-nat-type', 'settings.tun.natTypeDesc'],
+      ['tun', 'tun-ipv6', 'settings.network.enableIPv6Desc'],
     ] as const) {
       const row = rowOf(MARKUP[page], id);
       expect(row, id).toContain('aria-haspopup="dialog"');
@@ -1088,9 +1090,9 @@ describe('⑨ 能力缺席：该缺的块整块不画，不画成禁用（§4.2 
     for (const token of ['hardwareAcceleration', 'autoLightweightMode', 'uninstallAll']) {
       expect(SOURCE_TEXT, `移动端设置屏里出现了 \`${token}\`（D8 裁定放弃）`).not.toContain(token);
     }
-    // 正面对照：取材面是活的 —— 通用页与关于页真的渲染了，关于页那句「去系统里卸载」的指路常驻。
+    // 正面对照：通用页与关于页都确实渲染了。
     expect(MARKUP.general).toContain(copy('settings.general.autoConnect'));
-    expect(MARKUP.about).toContain(copy('mobileSettings.about.uninstallNote'));
+    expect(MARKUP.about).toContain('data-setting="about-version"');
     expect(SOURCE_TEXT).toContain('autoConnect');
   });
 
@@ -1172,7 +1174,9 @@ describe('⑨ 能力缺席：该缺的块整块不画，不画成禁用（§4.2 
   });
 
   it('通知换了载体但没丢掉「权限可能没给」这个新状态（§4.3）', () => {
-    expect(MARKUP.display).toContain(copy('mobileHelp.notifications'));
+    const row = rowOf(MARKUP.display, 'notifications');
+    expect(row).toContain('aria-haspopup="dialog"');
+    expect(row).not.toContain(copy('mobileSettings.display.notificationsPermission'));
     expect(switchRows(MARKUP.display)).toEqual([...EXPECTED_SWITCHES.display]);
   });
 });
@@ -1772,11 +1776,13 @@ describe('⑫ DNS：三块能力补齐，清单缺席带常驻理由（§3.3 规
        那条键已经从五份 locale 里删掉了（DNS 默认策略接通后它是死键），`copy()` 取不到会**抛**，
        而它抛出来的错与「文案又冒出来了」读起来是两回事。同一件事的正面判据搬到了下面
        ⑫quater 那一组：那两格是真控件、且本页一条缺席理由都不剩。 */
-    // 正面：解释这三块**是什么**的那几句仍在（有了编辑器也仍要说清编辑的是什么）。
-    expect(rowOf(on, 'fakeip-filter-list-editor')).toContain('aria-haspopup="dialog"');
+    // 说明在相应控件的帮助入口，列表仍可直接编辑。
+    for (const id of ['fakeip-filter-list-editor', 'browser-doh-list-editor', 'race-strategy', 'race-custom-list']) {
+      expect(rowOf(on, id)).toContain('class="m-info-trigger"');
+    }
     expect(on).not.toContain(copy('settings.dns.fakeIpFilterHint'));
-    expect(on).toContain(copy('settings.dns.browserDohFold'));
-    expect(on).toContain(copy('mobileHelp.raceUpstreams'));
+    expect(on).not.toContain(copy('settings.dns.browserDohHint'));
+    expect(on).not.toContain(copy('settings.dns.raceUpstreamsDesc'));
   });
 
   it('🔴 总开关关着时那两块的说明整块不挂（不生效的清单说明是误导，与桌面同口径）', () => {
@@ -1973,8 +1979,10 @@ describe('⑫ter 连入来源排除：配置里在、界面上也看得见了（
     expect(MARKUP.tun, '清单编辑器的锚点不在').toContain('data-list-editor="tun-inbound-exclude"');
   });
 
-  it('桌面那句 `tip` 落成常驻说明（§4.12：触屏没有 hover）', () => {
-    expect(MARKUP.tun).toContain(copy('settings.tun.inboundExcludeHint'));
+  it('连入来源排除的标题旁有帮助入口，说明默认不占行', () => {
+    const row = rowOf(MARKUP.tun, 'tun-inbound-exclude');
+    expect(row).toContain('class="m-info-trigger"');
+    expect(row).not.toContain(copy('settings.tun.inboundExcludeHint'));
   });
 
   it('清单逐条画出来，且是**可编辑**的输入框而不是只读文字', () => {

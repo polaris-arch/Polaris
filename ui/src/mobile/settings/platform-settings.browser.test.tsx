@@ -10,6 +10,7 @@ import { createRoot } from 'react-dom/client';
 import { GeneralPage } from '/src/mobile/settings/GeneralPage';
 import { DisplayPage } from '/src/mobile/settings/DisplayPage';
 import { BackupPage } from '/src/mobile/settings/BackupPage';
+import { AboutPage } from '/src/mobile/settings/AboutPage';
 import { UpdatePage } from '/src/mobile/settings/UpdatePage';
 import { MobileSettingsScreen } from '/src/mobile/settings/MobileSettingsScreen';
 import { MobileShell } from '/src/mobile/MobileShell';
@@ -41,6 +42,16 @@ if (duoDetail && document.documentElement.dataset.mobileOs === 'android') instal
 const control = window.__platformSettings = { bootReads: 0, bootWrites: [], backupReads: 0,
   passwordReads: [], skipCalls: [], writes: [], boot: true, installedReads: 0, saves: [],
   orientation: false, orientationReads: 0, orientationWrites: [], changeLanguage: syncLanguageChoice };
+if (query.has('vpnSettingsBridge')) {
+  control.vpnSettingsRequests = [];
+  window.polarisVpnSettings = {
+    onmessage: null,
+    postMessage(message) {
+      control.vpnSettingsRequests.push(message);
+      this.onmessage?.({ data: control.vpnSettingsReply ?? 'ok' });
+    },
+  };
+}
 api.app.screenOrientation = enabled => {
   if (enabled === undefined) {
     control.orientationReads++;
@@ -60,7 +71,7 @@ privacyApi.setPassword = async () => ({ success: true });
 updateApi.onProgress = () => () => {};
 updateApi.getProgress = async () => null;
 updateApi.skip = version => new Promise((resolve, reject) => control.skipCalls.push({ version, resolve, reject }));
-versionApi.getInfo = async () => ({ appVersion: '1.0.0', platform: document.documentElement.dataset.mobileOs });
+versionApi.getInfo = async () => ({ appVersion: '1.0.0', coreVersion: '1.15.0', platform: document.documentElement.dataset.mobileOs });
 const initial = { autoPrivacyMode: true, autoConnect: true, autoStart: false, autoCheckUpdate: false,
   servers: [], subscriptions: [], trafficRules: [], dnsRules: [], customAppPresets: [],
   appRules: [{ appId: 'youtube', action: 'direct', enabled: true }] };
@@ -105,7 +116,7 @@ function App() {
     : mode === 'root' ? <MobileSettingsScreen />
     : mode === 'app-add' ? <AppAddPanel instanceId="fixture-app" />
     : mode === 'apps' ? <MobileRulesScreen /> : mode === 'backup'
-    ? <BackupPage commit={commit} /> : mode === 'update'
+    ? <BackupPage commit={commit} /> : mode === 'about' ? <AboutPage commit={commit} /> : mode === 'update'
     ? <UpdatePage config={config} update={update} commit={commit} />
     : mode === 'display' ? <DisplayPage config={config} update={update} commit={commit} />
     : <GeneralPage config={config} update={update} commit={commit} />}</WriteErrorsContext.Provider>;
@@ -176,10 +187,8 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile platform setti
       expect(await measureGap(categories)).toBe(gap);
       await categories.locator('[data-push="general"]').click();
       expect(await measureGap(detail)).toBe(gap);
-      const alwaysOnVpn = detail.locator('[data-setting="boot-auto-connect"], [data-push="boot-auto-connect"]');
-      const manualPath = detail.locator('[data-note="boot-auto-connect-path"]');
-      expect([await alwaysOnVpn.count(), await manualPath.count()]).toEqual(os === 'android' ? [1, 1] : [0, 0]);
-      if (os === 'android') expect(await detail.locator('[data-push="boot-auto-connect"]').count()).toBe(0);
+      const alwaysOnVpn = detail.locator('[data-setting="boot-auto-connect"]');
+      expect(await alwaysOnVpn.locator('[aria-haspopup="dialog"]').count()).toBe(os === 'android' ? 1 : 0);
       expect(await page.locator('.ms-layout').getAttribute('data-split')).toBe(String(split));
       if (split) {
         const layout = await page.locator('.ms-layout').boundingBox();
@@ -235,7 +244,25 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile platform setti
     } finally { await page.close(); }
   });
 
-  it('iOS startup settings show the boot limitation and hide Android system VPN settings', async () => {
+  it('keeps notification permissions, backup credentials and uninstall guidance in settings help', async () => {
+    const page = await browser.newPage();
+    try {
+      for (const [screen, id, title, details] of [
+        ['display', 'notifications', 'System notifications', /permission is requested.*not controlled by this switch/s],
+        ['backup', 'system-backup', 'Allow system backup of app data', /including node credentials.*Android 9 or later.*screen lock/s],
+        ['about', 'about-version', 'Polaris', /Zero telemetry.*uninstalling removes all of this app's data/s],
+      ] as const) {
+        await page.goto(origin + '/__platform-settings?os=android&page=' + screen);
+        const row = page.locator(`[data-setting="${id}"]`);
+        if (screen === 'about') await row.getByText('v1.0.0 · sing-box 1.15.0').waitFor();
+        expect(await row.innerText()).not.toMatch(details);
+        await row.getByRole('button', { name: `View details about ${title}` }).click();
+        expect(await page.getByRole('dialog', { name: title }).innerText()).toMatch(details);
+      }
+    } finally { await page.close(); }
+  });
+
+  it('iOS keeps in-app auto-connect and hides Android boot and system VPN settings', async () => {
     const page = await browser.newPage({ hasTouch: true, viewport: { width: 390, height: 844 } });
     try {
       await page.goto(origin + '/__platform-settings?os=ios');
@@ -250,10 +277,8 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile platform setti
       expect(await autoConnect.getByRole('switch').getAttribute('aria-checked')).toBe('true');
       expect(await page.evaluate(() => (window as any).__platformSettings.writes)).toEqual([]);
       const startup = page.locator('[data-setting="auto-start"]');
-      expect(await startup.textContent()).toContain('iOS does not support connecting automatically after boot.');
-      expect(await startup.getByRole('switch').count()).toBe(0);
-      expect(await page.locator('[data-setting="boot-auto-connect"], [data-push="boot-auto-connect"]').count()).toBe(0);
-      expect(await page.locator('[data-note="boot-auto-connect-path"]').count()).toBe(0);
+      expect(await startup.count()).toBe(0);
+      expect(await page.locator('[data-setting="boot-auto-connect"]').count()).toBe(0);
       expect(await page.evaluate(() => (window as any).__platformSettings.bootReads)).toBe(0);
       expect(await page.evaluate(() => (window as any).__platformSettings.bootWrites)).toEqual([]);
     } finally { await page.close(); }
@@ -350,8 +375,23 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile platform setti
   }, 10_000);
 
   it('Android startup status remains authoritative and changing it writes then rereads native state', async () => {
-    const page = await fixture('os=android');
+    const page = await fixture('os=android&vpnSettingsBridge');
     try {
+      const vpn = page.locator('[data-setting="boot-auto-connect"]');
+      await vpn.getByRole('button', { name: 'View details about Always-on VPN (system settings)' }).click();
+      const details = page.getByRole('dialog', { name: 'Always-on VPN (system settings)' });
+      expect(await details.innerText()).toContain('Network & internet → VPN → Polaris → Always-on VPN');
+      expect(await page.evaluate(() => (window as any).__platformSettings.vpnSettingsRequests)).toEqual([]);
+      await details.locator('.m-form-x').click();
+      const open = vpn.getByRole('button', { name: 'Open', exact: true });
+      await page.evaluate(() => { (window as any).__platformSettings.vpnSettingsReply = 'failed'; });
+      await open.click();
+      const error = vpn.locator('[data-write-error="boot-auto-connect"]');
+      await error.filter({ hasText: 'Follow the steps in this setting’s help.' }).waitFor();
+      await page.evaluate(() => { (window as any).__platformSettings.vpnSettingsReply = 'ok'; });
+      await open.click();
+      await error.waitFor({ state: 'detached' });
+      expect(await page.evaluate(() => (window as any).__platformSettings.vpnSettingsRequests)).toEqual(['open', 'open']);
       const toggle = page.locator('[data-setting="auto-start"]').getByRole('switch');
       await page.waitForFunction(() => document.querySelector('[data-setting="auto-start"] [role="switch"]')?.getAttribute('aria-checked') === 'true');
       await toggle.click();
@@ -362,12 +402,11 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile platform setti
     } finally { await page.close(); }
   });
 
-  it('iOS system backup is an explanatory row and manual export/import remain available', async () => {
+  it('iOS hides Android system backup and retains the manual export and import actions', async () => {
     const page = await fixture('os=ios&page=backup');
     try {
       const row = page.locator('[data-setting="system-backup"]');
-      expect(await row.textContent()).toContain('it does not apply to iOS.');
-      expect(await row.getByRole('switch').count()).toBe(0);
+      expect(await row.count()).toBe(0);
       expect(await page.evaluate(() => (window as any).__platformSettings.backupReads)).toBe(0);
       expect(await page.locator('[data-setting="backup-actions"]').getByRole('button').count()).toBeGreaterThan(0);
     } finally { await page.close(); }

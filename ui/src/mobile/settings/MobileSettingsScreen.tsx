@@ -360,7 +360,6 @@ export function SettingsRoot({
             first
             id="app-update-available"
             label={t('settings.update.bannerTitle', { version: appUpdate })}
-            desc={t('mobileSettings.update.entryDesc')}
             onOpen={() => onOpen('update')}
           />
           {/* 「忽略」= 桌面横幅那颗关闭按钮（同一条键 `settings.update.bannerDismiss`）：

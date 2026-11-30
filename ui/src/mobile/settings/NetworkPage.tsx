@@ -270,7 +270,7 @@ export function NetworkPage({ config, update, commit }: MobileSettingsPageProps)
           stacked
           id="speed-test-url"
           label={t('settings.network.speedTestUrl')}
-          desc={t('settings.network.speedTestUrlDesc')}
+          descDetails={t('settings.network.speedTestUrlDesc')}
           problem={speedUrlInvalid ? t('settings.network.speedTestUrlInvalid') : undefined}
           control={
             <MobileTextInput
@@ -319,7 +319,7 @@ export function NetworkPage({ config, update, commit }: MobileSettingsPageProps)
           stacked
           id="speed-test-concurrency"
           label={t('settings.network.speedTestConcurrency')}
-          desc={t('settings.network.speedTestConcurrencyDesc')}
+          descDetails={t('settings.network.speedTestConcurrencyDesc')}
           hint={
             speedLimits
               ? t('settings.network.speedTestConcurrencyMax', { max: speedLimits.concurrencyMax })

@@ -33,10 +33,10 @@
  * 三件事必须一起看，少一件这一行就会重新变成骗人的东西：
  *  · **桥不在就不画成可点的**（桌面调试档 / 浏览器直开 / WebView < 88）。一个点了必然失败的跳转项
  *    比一行说明更坏，故 `hasVpnSettingsBridge()` 为假时退化成不可点的说明行。
- *  · **常驻路径那一行留着**（`bootConnectPath`）。跳转的落点是系统的 **VPN 列表页** ——
+ *  · **标题旁的说明保留路径**（`bootConnectPath`）。跳转的落点是系统的 **VPN 列表页** ——
  *    `android.provider.Settings` 里没有任何 always-on VPN 的 action 常量（实测 android-34 的
  *    `android.jar` 常量池），列表页就是公开面的最深处。剩下「Polaris → 始终开启的 VPN」两跳
- *    只能由那行路径承担，它不是跳转没做完的补丁。
+ *    由这段说明指引。
  *  · **跳不过去要看得见**。原生侧两个分支各发一条回执，失败经本屏那条 `commit` 落成行内红字
  *    （裁定 #14：点了没反应 = 静默失败）。
  * 判据钉的仍是「它不是 switch」这条不变量（`MobileSettings.test.tsx`），外加桥在/不在两档的形态。
@@ -70,8 +70,6 @@ import {
   MobileSwitch,
   MobileTextInput,
   SettingsGroup,
-  SettingsNote,
-  SettingsPushRow,
   SettingsRow,
 } from './SettingsChrome';
 import { hasVpnSettingsBridge, openSystemVpnSettings } from './system-settings-bridge';
@@ -133,52 +131,47 @@ export function GeneralPage({ config, update, commit }: MobileSettingsPageProps)
             先写执行侧、再落配置镜像：执行侧失败时两者都不动。无论写成败，结束后**重读一次执行侧**
             作显示值 —— 镜像落盘失败时开机行为已经变了，显示必须跟执行侧走，不跟这次写的结局走。
             重读失败 ⇒ 回到「不知道」（禁用）；这次写自己的成败照常由 commit 落在这一行。 */}
-        <SettingsRow
-          id="auto-start"
-          label={t('mobileSettings.general.autoStartTitle')}
-          desc={t(isIOS ? 'mobileSettings.general.autoStartUnsupported' : 'mobileSettings.general.autoStartDesc')}
-          control={isIOS ? undefined : (
-            <MobileSwitch
-              checked={autoStart === true}
-              disabled={autoStart === null}
-              ariaLabel={t('mobileSettings.general.autoStartTitle')}
-              onChange={(v) =>
-                commit(
-                  'auto-start',
-                  autoStartApi.set(v).then(() => update({ autoStart: v })).finally(() =>
-                    autoStartApi.getStatus().then(setAutoStart, () => setAutoStart(null)),
-                  ),
-                )
-              }
-            />
-          )}
-        />
         {!isIOS && (
           <>
-            {hasVpnSettingsBridge() ? (
-              <SettingsPushRow
-                id="boot-auto-connect"
-                label={t('mobileSettings.general.bootConnectTitle')}
-                desc={t('mobileSettings.general.bootConnectDesc')}
-                onOpen={() => {
-                  commit('boot-auto-connect', openSystemVpnSettings(), (err) =>
-                    failureText(t, err, {
-                      withReason: 'mobileSettings.saveFailedWithReason',
-                      plain: 'mobileSettings.general.bootConnectOpenFailed',
-                    }),
+            <SettingsRow
+              id="auto-start"
+              label={t('mobileSettings.general.autoStartTitle')}
+              descDetails={t('mobileSettings.general.autoStartDesc')}
+              control={
+                <MobileSwitch
+                  checked={autoStart === true}
+                  disabled={autoStart === null}
+                  ariaLabel={t('mobileSettings.general.autoStartTitle')}
+                  onChange={(v) =>
+                    commit(
+                      'auto-start',
+                      autoStartApi.set(v).then(() => update({ autoStart: v })).finally(() =>
+                        autoStartApi.getStatus().then(setAutoStart, () => setAutoStart(null)),
+                      ),
+                    )
+                  }
+                />
+              }
+            />
+            <SettingsRow
+              id="boot-auto-connect"
+              label={t('mobileSettings.general.bootConnectTitle')}
+              descDetails={
+                <>
+                  <p>{t('mobileSettings.general.bootConnectDesc')}</p>
+                  <p>{t('mobileSettings.general.bootConnectPath')}</p>
+                </>
+              }
+              control={hasVpnSettingsBridge() ? (
+                <MobileButton onClick={() => {
+                  commit('boot-auto-connect', openSystemVpnSettings(),
+                    () => t('mobileSettings.general.bootConnectOpenFailed'),
                   );
-                }}
-              />
-            ) : (
-              <SettingsRow
-                id="boot-auto-connect"
-                label={t('mobileSettings.general.bootConnectTitle')}
-                desc={t('mobileSettings.general.bootConnectDesc')}
-              />
-            )}
-            <SettingsNote id="boot-auto-connect-path">
-              {t('mobileSettings.general.bootConnectPath')}
-            </SettingsNote>
+                }}>
+                  {t('ts.openUrl')}
+                </MobileButton>
+              ) : undefined}
+            />
           </>
         )}
       </SettingsGroup>
@@ -202,7 +195,6 @@ export function GeneralPage({ config, update, commit }: MobileSettingsPageProps)
         <SettingsRow
           id="disable-log-file"
           label={t('settings.advanced.disableLogFile')}
-          desc={t('mobileHelp.disableLogs')}
           descDetails={t('settings.advanced.disableLogFileDescFull')}
           control={
             <MobileSwitch

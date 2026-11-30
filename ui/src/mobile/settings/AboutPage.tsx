@@ -18,14 +18,14 @@
  *
  * 桌面的危险区会去删助手、用户数据与内核，并逐项报结果（含「本平台做不到」）。移动端没有这个动作 ——
  * 卸载经系统的应用管理进行。但**不能就这么静默丢掉**：丢掉会留下「我的数据到底删没删」这个没人回答
- * 的问题，而那正是能力缺席登记要防的那类缺陷。故换成一句常驻说明。
+ * 的问题。Polaris 的说明里保留系统卸载的路径及数据删除范围。
  */
 
 import { useEffect, useState, type ReactElement, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { AppVersionInfo } from '@/contracts/types/update';
 import { systemApi, versionApi } from '@/ipc/api-client';
-import { SettingsGroup, SettingsNote, SettingsRow } from './SettingsChrome';
+import { SettingsGroup, SettingsRow } from './SettingsChrome';
 import { failureText, type CommitWrite } from './write-feedback';
 
 /** 仓库根的 LICENSE（MIT，Polaris 本体源码）与 NOTICE（第三方组件 + 按平台的分发条款）。 */
@@ -127,7 +127,13 @@ export function AboutPage({ commit }: { commit: CommitWrite }): ReactElement {
           first
           id="about-version"
           label="Polaris"
-          desc={t('settings.about.tagline')}
+          descDetails={
+            <>
+              <p>{t('settings.about.intro')}</p>
+              <p>{t('settings.about.noTelemetry')}</p>
+              <p>{t('mobileSettings.about.uninstallNote')}</p>
+            </>
+          }
           control={
             /* 两个版本串都是 IA §2.4「Data positions」登记的数据位，桌面同一行给的也是这两个
                （`SettingsAbout.tsx:168-171` 的 `v{app} · sing-box {core}`）。内核版本读不到就整段不渲染
@@ -138,8 +144,6 @@ export function AboutPage({ commit }: { commit: CommitWrite }): ReactElement {
             </span>
           }
         />
-        <SettingsNote id="about-intro">{t('settings.about.intro')}</SettingsNote>
-        <SettingsNote id="about-telemetry">{t('settings.about.noTelemetry')}</SettingsNote>
       </SettingsGroup>
 
       <SettingsGroup header={t('mobileSettings.about.licenseBlock')}>
@@ -163,7 +167,6 @@ export function AboutPage({ commit }: { commit: CommitWrite }): ReactElement {
       <SettingsGroup>
         <ExternalRow first id="releases" url={RELEASES_URL} label={t('settings.about.releases')} commit={commit} />
         <ExternalRow id="issues" url={ISSUES_URL} label={t('settings.about.reportIssue')} commit={commit} />
-        <SettingsNote id="about-uninstall">{t('mobileSettings.about.uninstallNote')}</SettingsNote>
       </SettingsGroup>
     </>
   );

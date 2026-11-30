@@ -934,36 +934,6 @@ const DISPOSITIONS: readonly DispositionEntry[] = [
     reviewed: '2026-11-02',
   },
   {
-    id: 'i18n:mobileSettings.backup.systemBackupUnsupported@mobile/settings/BackupPage.tsx#1',
-    face: 'i18n',
-    kind: 'platform-absent',
-    evidence:
-      '所述对象是 Android BackupAgent/noBackupFilesDir 的运行期开关，并非通用手动备份。' +
-      '非 Android 的执行侧查询明确拒绝；iOS 分支只显示不适用说明，不挂载会读写该开关的 SystemBackupGroup。' +
-      'iOS 的分类导出、文件选择和恢复能力仍由同页独立入口提供，不在此处豁免。',
-    anchors: [
-      { file: 'src-tauri/src/runtime/proxy/android_bridge.rs', mustContain: 'Err("system backup toggle is not available on this platform".to_string())' },
-      { file: 'ui/src/mobile/settings/BackupPage.tsx', mustContain: "desc={t('mobileSettings.backup.systemBackupUnsupported')} />" },
-      { file: 'ui/src/mobile/settings/BackupPage.tsx', mustContain: ') : <SystemBackupGroup commit={commit} />}' },
-    ],
-    reviewed: '2026-11-02',
-  },
-  {
-    id: 'i18n:mobileSettings.general.autoStartUnsupported@mobile/settings/GeneralPage.tsx#1',
-    face: 'i18n',
-    kind: 'platform-absent',
-    evidence:
-      '这句仅说明 iOS 不提供 Android BootReceiver 的开机恢复连接开关。' +
-      'auto_start_set 对 mobile 且非 Android 的平台显式拒绝，界面在 iOS 不发该状态查询也不画开关；' +
-      'Android 的执行侧标记读写及应用启动后自动连接是其它独立路径，不能一起记成缺席。',
-    anchors: [
-      { file: 'src-tauri/src/commands/misc/autostart.rs', mustContain: '#[cfg(all(mobile, not(target_os = "android")))]\n    {\n        let _ = (app, enabled);\n        ApiResponse::err("autostart is not available on this platform".to_string())' },
-      { file: 'ui/src/mobile/settings/GeneralPage.tsx', mustContain: 'control={isIOS ? undefined : (' },
-      { file: 'ui/src/mobile/settings/GeneralPage.tsx', mustContain: 'if (isIOS) return;' },
-    ],
-    reviewed: '2026-11-02',
-  },
-  {
     id: 'control:mobile/forms/RuleFormPanel.tsx:const-true-disabled:4a3a57b1#1',
     face: 'control',
     kind: 'platform-absent',

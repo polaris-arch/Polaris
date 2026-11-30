@@ -1,41 +1,8 @@
 /**
  * 设置 → DNS（移动端）。桌面对照：`components/screens/settings/SettingsDns.tsx`（`section="runtime"`）。
  *
- * IA §2.4 对本页的处置是「除系统 DNS 接管开关（iOS 隐藏）外全部保留」。本批落地的是**解析器**整块
- * 与节点解析器的竞速档；三处**刻意不移植**，各自有理由（不是排期）：
- *
- *  · **国内/国外 DNS 的预设下拉（2026-09-06 接线）**：上一版不移植，理由是「桌面那张预设表是
- *    `SettingsDns.tsx` 里的**私有**函数（`remotePresets` / `domesticPresets`，未导出），
- *    移动端抄一份就是第二份真值源」。那个理由指向的处置不是「不做」，是「把表挪到共用处」——
- *    本批把两个函数搬进 `settings-dns-logic.ts`（本页已经在 import 的那个纯逻辑模块），
- *    两端**读同一张表**，桌面侧改成 import。抄一份那条路因此不用走，下拉也就没有理由缺席。
- *    ⚠️ 那张表现在是**共享面**：改它要同时跑桌面与移动端两侧的门。
- *  · **三张清单**（自定义 DoH 上游 / FakeIP 例外域名 / DoH 端点）：`ListEditor` 是一整个交互组件
- *    （增删改 + 批量导入），移动端形态该是 `action-sheet` 而不是把桌面清单塞进 375 宽 ——
- *    登记为后续线，见设计文档的「未移植面」。
- *
- *    ⚠️ **但「清单不移植」不等于整块不移植**（IA §3.3 规则 2）。上一版把 DoH 竞速池、FakeIP 过滤、
- *    浏览器 DoH 阻断三块整块拿掉了，连**开关本身**一起 —— 而 `fakeIpFilter`（默认开）与
- *    `blockBrowserDoh` 是两个布尔字段，值还在配置里照常生效（桌面改过就一直生效），手机上却既
- *    看不到也改不了，页面上也没有一句话说它去哪了。那正是 §4 开头点名的形态：「present in the
- *    configuration, invisible in the UI, and inert at runtime is a defect」。本轮把**开关与状态**
- *    补齐，清单仍不移植，但缺席改为**带常驻理由**（每块一条 `SettingsNote`）。
- *
- *    缺席理由**跟着各自的总开关走**（桌面 `SettingsDns.tsx:656/698`：「关闭时不渲染清单：不生效的
- *    可编辑清单是误导」）：总开关关着时那张清单整体不生效，描述它的说明挂在那儿会让人以为有一份
- *    正在生效的名单。故本页的 `fakeip-filter-list*` 与 `browser-doh-list*` 四条都在开关打开时才画。
- *
- *    ⚠️ 上面这四条 2026-09-13（批 10）**已经接通**：三张清单现在真的改得动，走 `MobileListEditor`。
- *
- *    ⚠️ 2026-09-13（批 17）起**本页一条缺席理由都不剩**：最后那一处（v2 配置下的 DNS 默认策略，
- *    引 `mobileRules.formUnavailable`）随 [`DnsDefaultsRows`] 落地而消失 —— 那两格现在真的改得动。
- *    那条键因此失去全仓最后一个渲染点，已从五份 locale 里删除（`i18n-coverage` 的 G6b 死键档
- *    是零容忍：接上了却留着译文，等于留一句没人会看见的假话）。
- *  · **FakeIP 关闭确认弹窗**：`dialog-store` 的弹窗层挂在桌面 `AppShell` 上，移动入口没有它 ⇒
- *    照搬会让弹窗**永不出现**、开关也就永不提交（静默失效）。风险文案改为**常驻**在开关下方
- *    （TUN 且当前开着时显示），这与 §4.12 是同一条处置：解释必须有常驻通道。
- *    文案另起一条键而不是复用桌面那句：桌面那句以「确认关闭？」收尾，它是弹窗的问句，
- *    常驻在页面上读起来像在问一个没人回答的问题。
+ * 移动 VPN 自行处理 DNS，系统 DNS 接管开关只在桌面提供。
+ * DNS 预设与桌面共享，清单在对应功能开启时可编辑。FakeIP 关闭风险在开关开启时直接提示。
  */
 
 import type { ListEntrySource } from '@/domain/list-entries';
@@ -87,7 +54,6 @@ import {
   MobileSwitch,
   MobileTextInput,
   SettingsGroup,
-  SettingsNote,
   SettingsRow,
 } from './SettingsChrome';
 import type { MobileSettingsPageProps } from './settings-pages';
@@ -317,7 +283,7 @@ export function DnsPage({ config, update, commit }: MobileSettingsPageProps): Re
     rowId: string,
     id: string,
     label: string,
-    desc: string,
+    desc?: string,
   ): ReactElement {
     const on = activeRacePool.includes(id);
     const custom = dns.nodeResolverCustom?.find((item) => item.id === id);
@@ -353,7 +319,6 @@ export function DnsPage({ config, update, commit }: MobileSettingsPageProps): Re
           stacked
           id="connection-resolution"
           label={t('settings.dns.connectionResolution')}
-          desc={t('mobileHelp.connectionResolution')}
           descDetails={t('settings.dns.connectionResolutionHint')}
           control={
             <MobileSelect
@@ -384,7 +349,7 @@ export function DnsPage({ config, update, commit }: MobileSettingsPageProps): Re
           <SettingsRow
             id="fake-ip"
             label="FakeIP"
-            desc={t('settings.dns.fakeIpDesc')}
+            descDetails={t('settings.dns.fakeIpDesc')}
             /* 关掉 FakeIP 后节点会收到真实 IP，部分机场按反滥用策略直接拒连 —— 客户端缓解不了。
                桌面把这句话放在确认弹窗里；移动端没有弹窗层，故它常驻在这一行下面。
                桌面那条腿（`needsFakeIpOffConfirm`）还要先判「接管方式是 TUN」，移动端**不判**：
@@ -402,7 +367,7 @@ export function DnsPage({ config, update, commit }: MobileSettingsPageProps): Re
             stacked
             id="remote-dns"
             label={t('settings.dns.remoteDns')}
-            desc={t('settings.dns.remoteDnsDesc')}
+            descDetails={t('settings.dns.remoteDnsDesc')}
             problem={invalid.remote ? t('settings.advanced.dnsInvalid') : undefined}
             control={dnsAddressControl(
               'remote-dns',
@@ -420,7 +385,7 @@ export function DnsPage({ config, update, commit }: MobileSettingsPageProps): Re
             stacked
             id="domestic-dns"
             label={t('settings.dns.domesticDns')}
-            desc={t('settings.dns.domesticDnsDesc')}
+            descDetails={t('settings.dns.domesticDnsDesc')}
             problem={invalid.domestic ? t('settings.advanced.dnsInvalid') : undefined}
             control={dnsAddressControl(
               'domestic-dns',
@@ -450,7 +415,7 @@ export function DnsPage({ config, update, commit }: MobileSettingsPageProps): Re
           stacked
           id="dns-timeout"
           label={t('settings.advanced.dnsTimeout')}
-          desc={t('settings.advanced.dnsTimeoutDesc')}
+          descDetails={t('settings.advanced.dnsTimeoutDesc')}
           problem={invalid.timeout ? t('settings.advanced.dnsTimeoutRange') : undefined}
           control={
             <MobileTextInput
@@ -476,7 +441,12 @@ export function DnsPage({ config, update, commit }: MobileSettingsPageProps): Re
           stacked
           id="race-strategy"
           label={t('settings.dns.raceStrategy')}
-          descDetails={t('settings.dns.raceStrategyDesc')}
+          descDetails={
+            <>
+              <p>{t('settings.dns.raceStrategyDesc')}</p>
+              {dns.resolveNodeDomainsAhead !== false && <p>{t('settings.dns.raceUpstreamsDesc')}</p>}
+            </>
+          }
           control={
             <MobileSelect
               value={dns.resolveNodeDomainsAhead === false ? 'single' : 'race'}
@@ -495,7 +465,7 @@ export function DnsPage({ config, update, commit }: MobileSettingsPageProps): Re
             stacked
             id="node-resolver-single"
             label={t('settings.advanced.nodeResolverSingleLabel')}
-            desc={t('settings.advanced.nodeResolverSingleHint')}
+            descDetails={t('settings.advanced.nodeResolverSingleHint')}
             control={
               <MobileSelect
                 value={singleUpstream}
@@ -523,14 +493,12 @@ export function DnsPage({ config, update, commit }: MobileSettingsPageProps): Re
               'race-pool-system',
               'system',
               t('settings.advanced.nodeResolverSystem'),
-              t('settings.dns.noQuotaTag'),
             )}
             {customUpstreams.filter((upstream) => !isBuiltinNodeResolverId(upstream.id)).map((upstream) => (
               <div key={upstream.id}>
-                {raceUpstreamRow(`race-custom-${upstream.id}`, upstream.id, upstream.spec, '')}
+                {raceUpstreamRow(`race-custom-${upstream.id}`, upstream.id, upstream.spec)}
               </div>
             ))}
-            <SettingsNote id="race-upstreams-quota" title={t('settings.dns.raceStrategy')} summary={t('mobileHelp.raceUpstreams')}>{t('settings.dns.raceUpstreamsDesc')}</SettingsNote>
             {/* 自定义 DNS 上游库存。桌面是一整块 `ListEditor`，这里是它的移动端对位
                 （`MobileListEditor`，去重与草稿规则读同一份 `@/domain/list-entries`）。
                 它**必须在场**：加密自定义条目照样占竞速额度，看不见就解释不了内置那两颗为什么被禁。 */}
@@ -539,7 +507,7 @@ export function DnsPage({ config, update, commit }: MobileSettingsPageProps): Re
               id="race-custom-list"
               problem={customInventoryError === 'quota' ? t('settings.dns.raceQuotaReached') : customInventoryError === 'invalid' ? t('settings.dns.customDohIpOnly') : invalidCustom.length > 0 ? `${t('settings.advanced.dnsInvalid')}: ${invalidCustom.join(', ')}` : undefined}
               label={t('settings.dns.addCustomDoh')}
-              desc={t('settings.dns.raceCustomHint')}
+              descDetails={t('settings.dns.customDohIpOnly')}
               control={
                 <MobileListEditor
                   id="race-custom-entries"
@@ -575,7 +543,7 @@ export function DnsPage({ config, update, commit }: MobileSettingsPageProps): Re
           first
           id="fakeip-filter"
           label={t('settings.advanced.fakeIpFilter')}
-          desc={t('settings.advanced.fakeIpFilterDesc')}
+          descDetails={t('settings.advanced.fakeIpFilterDesc')}
           control={
             <MobileSwitch
               checked={fakeIpFilterOn}
@@ -621,7 +589,6 @@ export function DnsPage({ config, update, commit }: MobileSettingsPageProps): Re
           first
           id="block-browser-doh"
           label={t('settings.dns.browserDohTitle')}
-          desc={t('mobileHelp.browserDoh')}
           descDetails={t('settings.dns.browserDohDesc')}
           control={
             <MobileSwitch
@@ -632,41 +599,28 @@ export function DnsPage({ config, update, commit }: MobileSettingsPageProps): Re
           }
         />
         {browserDohOn && (
-          <>
-            {/* 这块的清单说明取 `browserDohFold`（「DoH 端点清单」）而**不是** `browserDohHint`。
-                后者是写给能编辑清单的客户端的：它以「遇到漏网的**自行添加**」收尾，而本屏没有
-                添加入口，下一行紧接着还说「请在桌面端修改后同步」—— 一句让你去做、下一句告诉你
-                做不了。承诺的真值在用户可见文案里，不从机制反推：那句祈使在移动端兑现不了，
-                就不该出现在移动端。`browserDohFold` 只**命名**这块缺席的清单是什么，不含动作指令，
-                与下面那条缺席理由合起来正好是 IA §3.3 规则 2 要的「缺什么 + 为什么缺」。
-                （对照：`fakeIpFilterHint` 是纯描述、无祈使，故上面那块原样保留。） */}
-            {/* 🔴 说明取回桌面那句 `browserDohHint`（含「遇到漏网的**自行添加**」）——
-                上一版刻意换成纯命名的 `browserDohFold`，理由是「那句祈使在移动端兑现不了」。
-                本批清单编辑器接上之后，那个前提不再成立：添加入口就在下面这一格。
-                承诺的真值在用户可见文案里，而现在这句祈使是**能兑现**的。 */}
-            <SettingsNote id="browser-doh-list" title={t('settings.dns.browserDohFold')} summary={t('mobileHelp.browserDohList')}>{t('settings.dns.browserDohHint')}</SettingsNote>
-            <SettingsRow
-              stacked
-              id="browser-doh-list-editor"
-              label={t('settings.dns.browserDohFold')}
-              control={
-                <MobileListEditor
-                  id="browser-doh-entries"
-                  value={config.browserDohList ?? [...DEFAULT_BROWSER_DOH_SUFFIXES]}
-                  onChange={(next) => commit('browser-doh-list-editor', update({ browserDohList: next }))}
-                  placeholder="dns.example.com"
-                  ariaLabel={t('settings.dns.browserDohFold')}
-                  addLabel={t('settings.dns.addDomain')}
-                  importLabel={t('common.bulkImport')}
-                  importHint={t('settings.listImportHint')}
-                  removeLabel={t('common.delete')}
-                  confirmLabel={t('common.confirm')}
-                  cancelLabel={t('common.cancel')}
-                  emptyLabel={t('settings.dns.browserDohEmpty')}
-                />
-              }
-            />
-          </>
+          <SettingsRow
+            stacked
+            id="browser-doh-list-editor"
+            label={t('settings.dns.browserDohFold')}
+            descDetails={t('settings.dns.browserDohHint')}
+            control={
+              <MobileListEditor
+                id="browser-doh-entries"
+                value={config.browserDohList ?? [...DEFAULT_BROWSER_DOH_SUFFIXES]}
+                onChange={(next) => commit('browser-doh-list-editor', update({ browserDohList: next }))}
+                placeholder="dns.example.com"
+                ariaLabel={t('settings.dns.browserDohFold')}
+                addLabel={t('settings.dns.addDomain')}
+                importLabel={t('common.bulkImport')}
+                importHint={t('settings.listImportHint')}
+                removeLabel={t('common.delete')}
+                confirmLabel={t('common.confirm')}
+                cancelLabel={t('common.cancel')}
+                emptyLabel={t('settings.dns.browserDohEmpty')}
+              />
+            }
+          />
         )}
       </SettingsGroup>
     </>
@@ -774,7 +728,6 @@ function DnsDefaultsRows({
         stacked
         id="dns-default-action"
         label={t('settings.dns.defaultUnmatched')}
-        desc={t('settings.dns.defaults')}
         control={
           <SelectSheetTrigger
             label={t('settings.dns.defaultUnmatched')}

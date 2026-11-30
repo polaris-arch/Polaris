@@ -30,13 +30,12 @@
  *    （后台更新只入日志，移动端另有分组标签上的常驻失败详情），后者的应用内更新腿本身还没接。
  *    把它们留在文案里就是拿一句正面断言去承诺两件没做的事。
  *
- * 🔴 **note 里保留的那一句仍然为真，且仍然必要**：Android 上装了包、一连接就能看到一条常驻通知
+ * **通知说明保留系统常驻通知的区别**：Android 上装了包、一连接就能看到一条常驻通知
  *  —— `vpn/ServiceNotification.kt:53` 起的前台服务通知，`:118` `service.startForeground(...)`
  *  由 `BoxService.kt:75 notification.show(...)` 在一进 `onStartCommand`（`:66`）时就立起来，
  *  `:123`/`:197` 随状态与速率刷新。它与 `config.desktopNotifications` **毫无关系**
  *  （持有 VpnService 必须常驻一条，见该文件头注）⇒ 用户会把「关掉开关却还有一条通知」读成开关坏了。
- *  故这条 note 从 `warn`（「这项没有做/做不到」）改成 `plain`（中性说明）：它现在陈述的是权限时机
- *  与归属，不再是一条缺口。
+ *  权限时机和通知归属在标题旁的说明中。
  *
  * # 两个控件各自的生效链（都不是「写完就完」）
  *
@@ -55,7 +54,7 @@ import type { UserConfig } from '@/contracts/types';
 import { syncLanguageChoice } from '@/i18n';
 import { readInitialThemeSeed, resolveTheme } from '@/components/layout/theme-state';
 import { api } from '@/ipc';
-import { MobileSelect, MobileSwitch, SettingsGroup, SettingsNote, SettingsRow } from './SettingsChrome';
+import { MobileSelect, MobileSwitch, SettingsGroup, SettingsRow } from './SettingsChrome';
 import type { MobileSettingsPageProps } from './settings-pages';
 
 /** 系统是否深色。非浏览器环境（判据的 SSR 渲染）回落浅色，与 `AppShell` 同口径。 */
@@ -99,7 +98,7 @@ export function DisplayPage({ config, update, commit }: MobileSettingsPageProps)
           stacked
           id="language"
           label={t('settings.appearance.language')}
-          desc={t('settings.display.languageDesc')}
+          descDetails={t('settings.display.languageDesc')}
           control={
             <MobileSelect
               value={language}
@@ -163,7 +162,12 @@ export function DisplayPage({ config, update, commit }: MobileSettingsPageProps)
           first
           id="notifications"
           label={t('mobileSettings.display.notifications')}
-          desc={t('mobileSettings.display.notificationsDesc')}
+          descDetails={
+            <>
+              <p>{t('mobileSettings.display.notificationsDesc')}</p>
+              <p>{t('mobileSettings.display.notificationsPermission')}</p>
+            </>
+          }
           control={
             <MobileSwitch
               checked={config.desktopNotifications !== false}
@@ -172,9 +176,6 @@ export function DisplayPage({ config, update, commit }: MobileSettingsPageProps)
             />
           }
         />
-        <SettingsNote id="notifications-permission" title={t('mobileSettings.display.notifications')} summary={t('mobileHelp.notifications')}>
-          {t('mobileSettings.display.notificationsPermission')}
-        </SettingsNote>
       </SettingsGroup>
     </>
   );

@@ -1409,7 +1409,6 @@
       "domain": "Domain",
       "displacedResolversNote": "Taking over system DNS overrode the non-public resolvers below. They most likely belong to another VPN or mesh client on this machine (for example Tailscale MagicDNS). Names served by those resolvers will not resolve while the proxy is on, which looks like \"the IP connects but the hostname does not\".",
       "upstreamPreset": "Upstream preset",
-      "raceCustomHint": "Use literal IP addresses. DoH and DoT share a limit of 3; UDP does not use the encrypted race quota.",
       "raceCustomEmpty": "No custom upstreams",
       "fakeIpFilterEmpty": "No custom exceptions; A/AAAA queries can use FakeIP",
       "browserDohEmpty": "No endpoints listed; nothing is blocked",
@@ -3086,9 +3085,8 @@
       "bootConnectTitle": "Always-on VPN (system settings)",
       "bootConnectDesc": "Android can restore the VPN after boot or a drop, and block traffic outside the VPN.",
       "bootConnectPath": "Settings → Network & internet → VPN → Polaris → Always-on VPN",
-      "bootConnectOpenFailed": "The system settings page could not be opened — follow the path above.",
+      "bootConnectOpenFailed": "Couldn’t open system settings. Follow the steps in this setting’s help.",
       "privacyLockFailed": "The idle lock did not engage; the screen is still unlocked.",
-      "autoStartUnsupported": "iOS does not support connecting automatically after boot.",
       "privacyPasswordUnknown": "The lock password status has not been read yet.",
       "privacyPasswordReadFailed": "Could not read the lock password status. Please retry."
     },
@@ -3124,7 +3122,6 @@
       "checkFailedPlain": "Update check failed.",
       "skipFailed": "Could not skip this version: {{reason}}",
       "skipFailedPlain": "Could not skip this version.",
-      "entryDesc": "Open Updates to read the release notes, then download and install it.",
       "downloadingPercent": "Downloading the update… {{percent}}%",
       "downloadReady": "The update package is downloaded; tap Install to hand it to the system installer.",
       "downloadingAction": "Downloading…",
@@ -3146,8 +3143,7 @@
       "systemBackupTitle": "Allow system backup of app data",
       "systemBackupDesc": "Off by default. When on, Android backs up Polaris app data — including node credentials and subscriptions — to your Google account, and carries it to a new device during a device transfer. Google cloud backups are end-to-end encrypted only on Android 9 or later and only when the device has a screen lock (PIN, pattern or password). After a restore on a new device this switch is off again until you turn it back on. Export above is not affected by this switch.",
       "systemBackupReadFailed": "Could not read the current state of the system backup switch.",
-      "systemBackupReadFailedWithReason": "Could not read the current state of the system backup switch: {{reason}}",
-      "systemBackupUnsupported": "This system backup switch is available only on Android; it does not apply to iOS."
+      "systemBackupReadFailedWithReason": "Could not read the current state of the system backup switch: {{reason}}"
     },
     "about": {
       "licenseBlock": "Licensing",
@@ -3219,19 +3215,8 @@
     "profileProbeDetails": "Auto selects an available probe for the current network; system DNS reads the device's DNS settings. Android and iOS apps cannot query the router directly over DHCP, so no new DHCP choice is offered. An imported DHCP setting stays visible until you change it to Auto or system DNS.",
     "networkProfiles": "Rules apply only on matching networks; leaving skips them automatically without reconnecting.",
     "appRoutingMatch": "Matches app identity or domains / IPs; direct bypasses the tunnel, while node / block matching depends on OS version and resources.",
-    "connectionResolution": "Preserve domains for outbound handling, or resolve real addresses with local DNS rules; resolution failure ends the connection.",
-    "browserDoh": "Blocks listed browser encrypted-DNS endpoints to force system-DNS fallback; off by default.",
-    "browserDohList": "Matches domain suffixes; the list is not exhaustive, so add missing endpoints.",
-    "raceUpstreams": "DoH and DoT share a limit of 3; UDP and system DNS fallbacks do not use the quota.",
-    "ipv6": "Enable IPv6 resolution and routing. If the exit does not support IPv6, IPv6 connections will time out.",
-    "bypassLan": "On: listed LAN ranges connect directly. Off: they use the VPN tunnel.",
-    "notifications": "Requires system notification permission; the ongoing VPN notification is unaffected.",
     "disableLogs": "Disabling removes live logs and log diagnostics; save and apply when running, otherwise effective next connection.",
-    "systemBackup": "Off by default; node credentials and subscriptions are backed up to your Google account. End-to-end encryption needs Android 9+ and a screen lock; re-enable after restoring to a new device.",
-    "appUpdate": "Check and download signed APKs for system installation; open the release page when no APK exists.",
-    "autoDownload": "New versions found at startup download in the background; installation is never automatic.",
-    "appChannel": "Stable checks releases only; testing includes alpha / beta / rc. All update checks use this setting.",
-    "githubDownload": "Uses the original URL first; falls back only on failure when an acceleration domain is configured."
+    "systemBackup": "Off by default; node credentials and subscriptions are backed up to your Google account. End-to-end encryption needs Android 9+ and a screen lock; re-enable after restoring to a new device."
   },
   "mobileSpeedTest": {
     "preparing": "Preparing latency test…",

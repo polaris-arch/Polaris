@@ -85,10 +85,18 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('N1 real component tra
     } finally { await page.close(); }
   });
   it('mobile custom upstreams can be disabled and invalid input is visible without a write', async () => {
-    const page = await browser.newPage();
+    const page = await browser.newPage({ hasTouch: true, viewport: { width: 320, height: 740 } });
     try {
       await page.goto(origin + '/__n1?mode=dns');
       expect(await page.locator('[data-setting="takeover-system-dns"]').count()).toBe(0);
+      const help = page.locator('[data-setting="race-custom-list"]').getByRole('button', { name: /^View details about / });
+      expect(await page.getByText(invalidUpstream, { exact: true }).count()).toBe(0);
+      await help.tap();
+      const details = page.getByRole('dialog');
+      await details.getByText(invalidUpstream, { exact: true }).waitFor();
+      await page.keyboard.press('Escape');
+      await details.waitFor({ state: 'hidden' });
+      expect(await help.evaluate((button) => button === document.activeElement)).toBe(true);
       await page.locator('[data-setting="race-custom-custom-a"]').getByRole('switch').click();
       expect(await page.evaluate(() => (window as any).__n1.writes[0].patch.dnsConfig.nodeResolverPool)).toEqual([]);
       const input = page.locator('[data-list-editor="race-custom-entries"] input').first();
