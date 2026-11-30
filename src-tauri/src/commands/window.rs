@@ -136,6 +136,7 @@ pub async fn mobile_set_tab_navigation(
     selected: String,
     visible: bool,
     document_id: String,
+    ui_theme: String,
 ) -> ApiResponse<serde_json::Value> {
     #[cfg(target_os = "ios")]
     if window.label() == "main" {
@@ -145,13 +146,14 @@ pub async fn mobile_set_tab_navigation(
                 "selected": selected,
                 "visible": visible,
                 "documentId": document_id,
+                "uiTheme": ui_theme,
             }))
             .await
             .map(|managed| json!({ "managed": managed })),
         );
     }
 
-    let _ = (window, items, selected, visible, document_id);
+    let _ = (window, items, selected, visible, document_id, ui_theme);
     ApiResponse::ok(json!({ "managed": false }))
 }
 

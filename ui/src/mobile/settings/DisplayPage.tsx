@@ -44,9 +44,8 @@
  *    `i18n/index.ts` 冷启动读的正是那份 localStorage ⇒ 本次即时生效、下次冷启动也对。
  *    只写 config 不调它 = 改完语言界面不变，重启还是旧语言（移动入口没有桌面 `App.tsx` 那个校正 effect）。
  *  · **主题**写 config 之外还要当场落 `<html data-theme>`：冷启动那一格由主进程的
- *    `theme_boot_script` 播种（`src-tauri/src/lib.rs:314`，它读的就是 `config.uiTheme`，移动端加载的
- *    同样是主窗 ⇒ 这条腿在移动端本来就通），运行期那一格桌面归 `AppShell` 的 effect，而移动入口没有
- *    那个 effect ⇒ 不在这里落，选浅色要重启才看得见。
+ *    `theme_boot_script` 播种。iOS 的外壳用同一份已提交配置协调 Web 和 UIKit，
+ *    其余移动端在本页保存成功后更新。
  */
 
 import { useEffect, useState, type ReactElement } from 'react';
@@ -83,7 +82,7 @@ export function DisplayPage({ config, update, commit }: MobileSettingsPageProps)
 
   function pickTheme(next: UserConfig['uiTheme']): void {
     commit('theme', commitThemeChoice(update({ uiTheme: next }), () => {
-      if (typeof document !== 'undefined') {
+      if (typeof document !== 'undefined' && document.documentElement.dataset.mobileOs !== 'ios') {
         document.documentElement.setAttribute(
           'data-theme',
           resolveTheme({ uiTheme: next, seed: readInitialThemeSeed(), systemDark: systemDark() }),

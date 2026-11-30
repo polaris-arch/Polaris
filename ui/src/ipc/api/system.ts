@@ -272,13 +272,14 @@ export const appApi = {
     return invoke(IPC_CHANNELS.MOBILE_SCREEN_ORIENTATION, { followScreenOrientation });
   },
 
-  async setTabNavigation({ documentId, items, selected, visible }: {
+  async setTabNavigation({ documentId, items, selected, visible, uiTheme }: {
     documentId: string;
     items: readonly { id: string; title: string }[];
     selected: string;
     visible: boolean;
+    uiTheme: 'system' | 'light' | 'dark';
   }): Promise<{ managed: boolean }> {
-    return invoke(IPC_CHANNELS.MOBILE_SET_TAB_NAVIGATION, { documentId, items, selected, visible });
+    return invoke(IPC_CHANNELS.MOBILE_SET_TAB_NAVIGATION, { documentId, items, selected, visible, uiTheme });
   },
 
   /**

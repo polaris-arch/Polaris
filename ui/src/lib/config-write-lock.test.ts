@@ -60,6 +60,7 @@ describe('withConfigWriteLock —— 串行语义', () => {
  */
 describe('接线：主窗里的配置事务必须都在闸门内', () => {
   const SRC = fileURLToPath(new URL('..', import.meta.url)); // ui/src/
+  const lockedSettingsPatch = /withConfigWriteLock\(async \(\) => \{\s*beginConfigMutation\(\);\s*const writesIosTheme = [^;]+;\s*const serial = [^;]+;\s*const saved = await configApi\.patch\(direct\);/;
 
   /** 递归收集 ui/src 下的源码文件（去掉测试）。不含子进程、不依赖 git 索引（新文件也扫得到）。 */
   function sources(dir = SRC, out: string[] = []): string[] {
@@ -110,9 +111,7 @@ describe('接线：主窗里的配置事务必须都在闸门内', () => {
       'withConfigWriteLock(() => performSaveLocked(set, get, autoApply))'
     );
     expect(stagedStore).toMatch(/withConfigWriteLock\(async \(\) => \{\s*if \(onDispatch\?\.\(useStagedConfigStore\.getState\(\)\.savedRuntimeApply\) === false\) return undefined;\s*return \{ reply: invoke\(\) \};\s*\}\)/);
-    expect(stripComments(readFileSync(join(SRC, 'components/screens/settings/use-config.ts'), 'utf8'))).toMatch(
-      /withConfigWriteLock\(async \(\) => \{\s*beginConfigMutation\(\);\s*return configApi\.patch\(direct\);\s*\}\)/
-    );
+    expect(stripComments(readFileSync(join(SRC, 'components/screens/settings/use-config.ts'), 'utf8'))).toMatch(lockedSettingsPatch);
   });
 
   // 不可嵌套（临界区内再入队 = 自锁）。当前使用点互不调用；新增使用点必须先读头注那条。
@@ -152,9 +151,7 @@ describe('接线：主窗里的配置事务必须都在闸门内', () => {
     expect(lockedMutation.test('withConfigWriteLock(async () => { beginConfigMutation(); await api.config.patch(patch); })')).toBe(true);
     expect(lockedMutation.test('beginConfigMutation(); withConfigWriteLock(async () => { await api.config.patch(patch); })')).toBe(false);
     expect(lockedMutation.test('withConfigWriteLock(async () => { beginConfigMutation(); return withConfigWriteLock(() => api.config.patch(patch)); })')).toBe(false);
-    for (const file of ['store/app-store.ts', 'components/screens/settings/use-config.ts']) {
-      const source = stripComments(readFileSync(join(SRC, file), 'utf8'));
-      expect(source.match(new RegExp(lockedMutation.source, 'g'))?.length).toBe(file.startsWith('store/') ? 2 : 1);
-    }
+    const source = stripComments(readFileSync(join(SRC, 'store/app-store.ts'), 'utf8'));
+    expect(source.match(new RegExp(lockedMutation.source, 'g'))?.length).toBe(2);
   });
 });

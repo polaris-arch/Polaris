@@ -1,5 +1,6 @@
 import { useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { useTranslation } from 'react-i18next';
+import { resolveTheme, type ThemeInput } from '@/components/layout/theme-state';
 import { appApi } from '@/ipc/api/system';
 import { DESTINATIONS, type DestinationId } from './destinations';
 
@@ -44,11 +45,12 @@ function changesDialog({ type, target, attributeName, oldValue, addedNodes, remo
   return false;
 }
 
-/** UIKit renders the bar. React only sends presentation and accepts selection intent. */
+/** Coordinate UIKit tab presentation and the WebView's iOS appearance. */
 export function useIosTabNavigation(
   selected: DestinationId,
   visible: boolean,
   select: (id: DestinationId) => void,
+  uiTheme: ThemeInput['uiTheme'],
 ): boolean {
   const { t } = useTranslation();
   const items = useMemo(() => DESTINATIONS.map(({ id, labelKey }) => ({ id, title: t(labelKey) })), [t]);
@@ -63,6 +65,20 @@ export function useIosTabNavigation(
   const acceptsIntent = useRef(false);
   const needsRelease = useRef(false);
   const pending = useRef<Promise<void>>(Promise.resolve());
+
+  useLayoutEffect(() => {
+    const root = document.documentElement;
+    if (root.dataset.mobileOs !== 'ios' || uiTheme === undefined) return;
+    const media = uiTheme === 'system' ? window.matchMedia('(prefers-color-scheme: dark)') : undefined;
+    const apply = (): void => {
+      const theme = resolveTheme({ uiTheme, seed: undefined, systemDark: media?.matches ?? false });
+      if (root.dataset.theme !== theme) root.dataset.theme = theme;
+    };
+    apply();
+    if (!media) return;
+    media.addEventListener('change', apply);
+    return () => media.removeEventListener('change', apply);
+  }, [uiTheme]);
 
   useLayoutEffect(() => {
     if (document.documentElement.dataset.mobileOs !== 'ios') return;
@@ -99,14 +115,15 @@ export function useIosTabNavigation(
       const { items, selected } = desired.current;
       pending.current = pending.current.then(async () => {
         if (currentDocumentId() !== documentId) return;
-        await appApi.setTabNavigation({ documentId, items, selected, visible: false }).catch(() => {});
+        await appApi.setTabNavigation({ documentId, items, selected, visible: false, uiTheme: 'system' }).catch(() => {});
       });
     };
   }, []);
 
   useLayoutEffect(() => {
     const readyToShow = ready === 'ready' && !dialogOpen;
-    if (!documentId || owner === 'unavailable' || ready === 'waiting' || (owner === 'web' && !readyToShow)) return;
+    if (!documentId || owner === 'unavailable' || ready === 'waiting' ||
+        (owner === 'web' && (!readyToShow || uiTheme === undefined))) return;
     let superseded = false;
     // Acquire hidden first. The Web buttons are removed in the commit before UIKit becomes interactive.
     const show = owner === 'native' && visible && readyToShow;
@@ -118,6 +135,7 @@ export function useIosTabNavigation(
       started.current = documentId;
       const request = {
         documentId, items, selected,
+        uiTheme: uiTheme ?? 'system',
         visible: show && readiness() === 'ready' && !document.querySelector(DIALOG),
       };
       const giveBackToWeb = (): void => {
@@ -156,7 +174,7 @@ export function useIosTabNavigation(
       if (canPublish()) await hideBeforeGiveBack();
     });
     return () => { superseded = true; };
-  }, [dialogOpen, documentId, items, owner, ready, selected, visible]);
+  }, [dialogOpen, documentId, items, owner, ready, selected, uiTheme, visible]);
 
   return owner === 'native';
 }

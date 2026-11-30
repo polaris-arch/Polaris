@@ -56,10 +56,12 @@ function NativeTabsFixture() {
  const [active,setActive]=useState('home');
  const [locked,setLocked]=useState(false);
  const [dialog,setDialog]=useState(false);
+ const [theme,setTheme]=useState(location.search.includes('theme-hydration') ? undefined : 'system');
+ window.__nativeTabs.theme=setTheme;
  const pushed=usePushedPage(active);
  useEffect(()=>installMobileNavigator(setActive),[]);
  return <>
-  <MobileShell active={active} onSelect={setActive} locked={locked}
+  <MobileShell active={active} onSelect={setActive} locked={locked} uiTheme={theme}
     pendingBar={<button type="button">Apply pending changes</button>}>
    <section style={{minHeight:2000}}>
     <p data-active>{active}{pushed ? '/'+pushed : ''}</p>
@@ -75,6 +77,7 @@ function NativeTabsFixture() {
 const root=createRoot(document.getElementById('root'));
 if(location.search.includes('native-tabs')){
  document.documentElement.dataset.mobileOs='ios';
+ document.documentElement.dataset.theme='dark';
  let sequence=0;
  let failures=0;
  const documentId=crypto.randomUUID();
@@ -121,7 +124,8 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('shared sheet focus in
     const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
     page.setDefaultTimeout(5_000);
     try {
-      await page.goto(origin + '/__sheet-focus?native-tabs');
+      await page.emulateMedia({ colorScheme: 'light' });
+      await page.goto(origin + '/__sheet-focus?native-tabs&theme-hydration');
       const web = page.locator('.m-nav');
       const active = page.locator('[data-active]');
       const pending = page.getByRole('button', { name: 'Apply pending changes' });
@@ -138,16 +142,31 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('shared sheet focus in
           return state?.visible === visible && state?.selected === selected;
         }, { visible, selected });
       await page.evaluate(() => (window as any).__nativeTabs.viewport(false));
+      expect(await page.locator('html').getAttribute('data-theme')).toBe('dark');
+      expect(await page.evaluate(() => (window as any).__nativeTabs.calls)).toEqual([]);
+      await page.evaluate(() => (window as any).__nativeTabs.theme('system'));
       await presentation(true, 'home');
       const acquire = await page.evaluate(() => (window as any).__nativeTabs.calls);
       const documentId = await page.evaluate(() => window.__polarisIosViewport?.documentId);
       expect(acquire).toHaveLength(2);
       expect(documentId).toEqual(expect.any(String));
-      expect(acquire[0]).toMatchObject({ documentId, selected: 'home', visible: false, webButtons: 5 });
+      expect(acquire[0]).toMatchObject({ documentId, selected: 'home', visible: false, webButtons: 5, uiTheme: 'system' });
       expect(acquire[1]).toMatchObject({
         documentId, selected: 'home', visible: true, webButtons: 0,
         items: ['home', 'nodes', 'rules', 'connections', 'settings'].map(id => ({ id, title: expect.any(String) })),
       });
+      const checkTheme = (uiTheme: string, webTheme: string) => page.waitForFunction(({ uiTheme, webTheme }) =>
+        document.documentElement.dataset.theme === webTheme &&
+        (window as any).__nativeTabs.calls.at(-1)?.uiTheme === uiTheme, { uiTheme, webTheme });
+      await checkTheme('system', 'light');
+      await page.evaluate(() => (window as any).__nativeTabs.theme('dark'));
+      await checkTheme('dark', 'dark');
+      await page.evaluate(() => (window as any).__nativeTabs.theme('system'));
+      await checkTheme('system', 'light');
+      await page.emulateMedia({ colorScheme: 'dark' });
+      await checkTheme('system', 'dark');
+      await page.evaluate(() => (window as any).__nativeTabs.theme('light'));
+      await checkTheme('light', 'light');
       expect(await page.locator('.m-shell').getAttribute('data-navigation')).toBe('native');
       expect(await pending.isVisible()).toBe(true);
       await page.evaluate(() => (window as any).__nativeTabs.intent('nodes'));
@@ -195,6 +214,8 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('shared sheet focus in
       await web.waitFor();
       expect(await web.locator('[aria-current="page"]').innerText()).toBe('设置');
       expect(await web.locator('button').count()).toBe(5);
+      await page.evaluate(() => (window as any).__nativeTabs.theme('system'));
+      await page.waitForFunction(() => document.documentElement.dataset.theme === 'dark');
       await web.getByRole('button', { name: '首页' }).click();
       expect(await active.textContent()).toBe('home');
     } finally { await page.close(); }

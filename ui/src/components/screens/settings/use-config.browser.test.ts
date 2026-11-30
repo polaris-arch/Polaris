@@ -9,13 +9,14 @@ const entry = `
 import React, { useEffect } from 'react';
 import { createRoot } from 'react-dom/client';
 import { useConfig } from '/src/components/screens/settings/use-config';
-import { useAppStore, acquireConfigSync, refreshConfig } from '/src/store/app-store';
+import { useAppStore, acquireConfigSync, refreshConfig, selectIosUiTheme } from '/src/store/app-store';
 import { useStagedConfigStore } from '/src/store/staged-config-store';
 import { useDialogStore } from '/src/components/dialogs/dialog-store';
 import { setToastImpl } from '/src/lib/error-handler';
 import { IPC_CHANNELS as C } from '/src/domain/ipc-channels';
 import i18n, { i18nReady } from '/src/i18n';
 const params = new URLSearchParams(location.search);
+if(params.has('ios'))document.documentElement.dataset.mobileOs='ios';
 let disk = { mixedPort: 7890, controlPort: 9090, logLevel: 'info', desktopNotifications: true,
  hardwareAcceleration: true, windowEffects: true, rememberWindowSize: true,
  servers: [], subscriptions: [], selectedServerId: '__direct__', proxyMode: 'smart', proxyModeType: 'manual' };
@@ -23,7 +24,8 @@ let counter=0, app, ids=['a','b'], mounted=true;
 const handlers=new Map(), listeners=[], registrations=[], cleanupWaiters=new Map();
 const f=window.__config={hooks:{}, cleanups:{}, reads:[], writes:[], hotOnlyPorts:[], updates:[], toasts:[], prompts:0, cleanReads:0,
  holdReads:params.has('holdReads'), holdWrites:false, readFail:false, holdReady:params.has('holdReady'), hotOnlyStatus:'needsManual',
- state:()=>useAppStore.getState().config, disk:()=>disk, staged:()=>useStagedConfigStore.getState().entries,
+ state:()=>useAppStore.getState().config, theme:()=>selectIosUiTheme(useAppStore.getState()),
+ disk:()=>disk, staged:()=>useStagedConfigStore.getState().entries,
  listenerCount:()=>listeners.filter(l=>l.event===C.EVENT_CONFIG_CHANGED).length,
  registrationCount:0, loading:()=>useAppStore.getState().configLoading,
  snapshot:()=>Object.fromEntries(Object.entries(f.hooks).map(([id,h])=>[id,{config:h.config,loading:h.loading,error:h.error}])),
@@ -91,7 +93,7 @@ app=createRoot(document.getElementById('root'));render();
 let browser: Browser, origin: string;
 const read = (page: Page) => page.evaluate(() => { const f=(window as any).__config;return {
   hooks:f.snapshot(), reads:f.reads.length,writes:f.writes.map((j:any)=>j.patch),hotOnlyPorts:f.hotOnlyPorts,updates:f.updates,
-  state:f.state(),disk:f.disk(),staged:f.staged(),toasts:f.toasts,prompts:f.prompts,
+  state:f.state(),theme:f.theme(),disk:f.disk(),staged:f.staged(),toasts:f.toasts,prompts:f.prompts,
   listeners:f.listenerCount(),registrations:f.registrationCount,loading:f.loading(),
 }; });
 async function open(query = '') {
@@ -180,13 +182,21 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('real mounted useConfi
   });
 
   it('saved direct values survive a read outage without reporting or repeating a failed save',async()=>{
-    const page=await open();try{await ready(page);
-      await page.evaluate(()=>{const f=(window as any).__config;f.readFail=true;f.update('a',{controlPort:9001},true);});
+    const page=await open('ios');try{await ready(page);
+      await page.evaluate(()=>{const f=(window as any).__config;f.readFail=true;f.update('a',{controlPort:9001,uiTheme:'dark'},true);});
       await expect.poll(async()=>(await read(page)).updates[0].settled).toBe(true);
-      let state=await read(page);expect(state.updates[0].error).toBeNull();expect(state.toasts).toEqual([]);expect(state.writes).toHaveLength(1);
+      const state=await read(page);expect(state.updates[0].error).toBeNull();expect(state.toasts).toEqual([]);expect(state.writes).toHaveLength(1);
       expect(state.hooks.a.config.controlPort).toBe(9001);
-      await page.evaluate(()=>{const f=(window as any).__config;f.readFail=false;f.external({controlPort:9020});});
+      expect(state.theme).toBe('dark');
+      expect(state.state.uiTheme).toBeUndefined();
+      await page.evaluate(()=>{const f=(window as any).__config;f.holdWrites=true;f.update('b',{uiTheme:'system'},true);});
+      await expect.poll(async()=>(await read(page)).writes.length).toBe(2);
+      await page.evaluate(()=>(window as any).__config.finishWrite(1,true));
+      await expect.poll(async()=>(await read(page)).updates[1].error).toBe('write failed');
+      expect((await read(page)).theme).toBe('dark');
+      await page.evaluate(()=>{const f=(window as any).__config;f.readFail=false;f.external({controlPort:9020,uiTheme:'light'});});
       await expect.poll(async()=>(await read(page)).hooks.a.config.controlPort).toBe(9020);
+      expect((await read(page)).theme).toBe('light');
     }finally{await page.close();}
   });
 

@@ -7,10 +7,23 @@ struct TabNavigationSnapshot: Decodable {
         let title: String
     }
 
+    enum Theme: String, Decodable {
+        case system, light, dark
+
+        var interfaceStyle: UIUserInterfaceStyle {
+            switch self {
+            case .system: return .unspecified
+            case .light: return .light
+            case .dark: return .dark
+            }
+        }
+    }
+
     let items: [Item]
     let selected: String
     let visible: Bool
     let documentId: String
+    let uiTheme: Theme
 }
 
 @MainActor
@@ -80,6 +93,8 @@ final class SystemTabNavigation: NSObject, UITabBarControllerDelegate {
             controller.removeFromParent()
             return nil
         }
+        // The content guide leaves this surface behind UIKit's glass.
+        tabView.backgroundColor = .systemBackground
         tabView.translatesAutoresizingMaskIntoConstraints = false
         rootView.insertSubview(tabView, at: index)
         rootConstraints = Self.pin(tabView, to: rootView)
@@ -101,6 +116,11 @@ final class SystemTabNavigation: NSObject, UITabBarControllerDelegate {
         applyingSnapshot = true
         defer { applyingSnapshot = false }
 
+        // A hidden bar can keep hosting the WKWebView after Web navigation returns.
+        let style = snapshot.visible ? snapshot.uiTheme.interfaceStyle : .unspecified
+        if controller.overrideUserInterfaceStyle != style {
+            controller.overrideUserInterfaceStyle = style
+        }
         let orderedTabs = snapshot.items.compactMap { item -> UITab? in
             guard let tab = byID[item.id] else { return nil }
             if tab.title != item.title { tab.title = item.title }

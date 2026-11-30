@@ -78,7 +78,7 @@ import { MobileReconnectNotice } from './MobileReconnectNotice';
 import { MobileToaster } from './MobileToaster';
 import { DEFAULT_DESTINATION, type DestinationId } from './destinations';
 import { MobileShell } from './MobileShell';
-import { useAppStore } from '@/store/app-store';
+import { selectIosUiTheme, useAppStore } from '@/store/app-store';
 import { SCREENS } from './Screens';
 import { useExactRuleFilter } from './connections/exact-rule-filter';
 /* 🔴 **这一行的位置是有意的，别按字母序挪上去。** 进包顺序按模块图的深度优先走：`./Screens`
@@ -168,6 +168,7 @@ export function MobileApp(): ReactElement {
   /* 隐私锁定态。返回键处理器要它（见头注那条 🔴），遮罩自己另读一次 —— 两处读同一个 store 字段，
      不是两份真值。 */
   const locked = useAppStore((s) => s.privacyMode);
+  const uiTheme = useAppStore(selectIosUiTheme);
 
   /* 当前目的地喂给返回处理器。用 ref 而不是把 `active` 放进 effect 依赖：后者会在每次切换目的地时
      退订再重订一个异步注册的原生监听，中间那一小段窗口里 `hasListener` 为假 ⇒ 恰好那时按返回
@@ -234,6 +235,7 @@ export function MobileApp(): ReactElement {
         active={active}
         onSelect={onSelect}
         locked={locked}
+        uiTheme={uiTheme}
         /* 两件停靠区 chrome 在这里装配、由外壳只管摆位：外壳不认识 store / `api` / `error-handler`。
            `MobileToaster` 一挂上，移动端生产源码里那 24 处早就写好的 `toast.*` 调用当场从静音变成
            可见（此前 `setToastImpl` 全仓唯一注入点在桌面 `Toaster.tsx`）。 */

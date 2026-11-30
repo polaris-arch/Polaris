@@ -340,11 +340,22 @@ export function reconcileConfigMutation(): { barrier: number; settled: Promise<C
   return { barrier: requestedEpoch, settled };
 }
 
+export function selectIosUiTheme({ config, configPublication, iosUiThemeCommit }: AppState): UserConfig['uiTheme'] {
+  if (!config) return undefined;
+  const value = iosUiThemeCommit && iosUiThemeCommit.serial === configPublication?.serial
+    ? iosUiThemeCommit.value
+    : config.uiTheme;
+  const theme = typeof value === 'string' ? value.trim() : undefined;
+  return theme === 'light' || theme === 'dark' ? theme : 'system';
+}
+
 export interface AppState {
   // ── 配置 ──
   config: UserConfig | null;
   configLoading: boolean;
   configPublication: Omit<ConfigPublication, 'config'> | null;
+  /** Successful iOS theme PATCH, for presentation until the next authoritative config read. */
+  iosUiThemeCommit: { value: UserConfig['uiTheme']; serial: number | undefined } | null;
 
   // ── 代理运行态 ──
   proxyStatus: ProxyStatus | null;
@@ -467,6 +478,7 @@ export const useAppStore = create<AppState>((set, get) => ({
   config: null,
   configLoading: false,
   configPublication: null,
+  iosUiThemeCommit: null,
 
   proxyStatus: null,
   proxyStarting: false,
@@ -909,6 +921,7 @@ export const useAppStore = create<AppState>((set, get) => ({
     set({
       config: null,
       configPublication: null,
+      iosUiThemeCommit: null,
       configLoading: false,
       proxyStatus: null,
       proxyStarting: false,

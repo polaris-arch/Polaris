@@ -44,6 +44,7 @@
  */
 
 import { createContext, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactElement, type ReactNode } from 'react';
+import type { UserConfig } from '@/contracts/types';
 import { BottomNavigation } from './BottomNavigation';
 import type { DestinationId } from './destinations';
 import { useIosTabNavigation } from './ios-tab-navigation';
@@ -121,6 +122,7 @@ export function MobileShell({
   pendingBar,
   toastHost,
   locked = false,
+  uiTheme,
 }: {
   active: DestinationId;
   onSelect: (id: DestinationId) => void;
@@ -130,6 +132,7 @@ export function MobileShell({
   /** toast 宿主。停靠区的 `absolute` 子元素，压栈的二级页上照常在场（见下面那处注释）。 */
   toastHost?: ReactNode;
   locked?: boolean;
+  uiTheme?: UserConfig['uiTheme'];
 }): ReactElement {
   const scrollRef = useRef<HTMLDivElement>(null);
   const viewportRef = useRef<HTMLDivElement>(null);
@@ -218,7 +221,7 @@ export function MobileShell({
     }
     onSelect(id);
   };
-  const managed = useIosTabNavigation(active, !locked && (!pushed || rail !== 'none'), handleSelect);
+  const managed = useIosTabNavigation(active, !locked && (!pushed || rail !== 'none'), handleSelect, uiTheme);
   // UIKit's contentLayoutGuide already places the WebView inside the bar.
   // Only the Web fallback contributes a row/rail and moves its Back button.
   const navigationVisible = !managed && (!pushed || rail === 'guide');
