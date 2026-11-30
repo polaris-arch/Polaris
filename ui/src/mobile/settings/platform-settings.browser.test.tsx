@@ -181,6 +181,12 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile platform setti
       if (split) {
         const layout = await page.locator('.ms-layout').boundingBox();
         expect((await categories.boundingBox())!.width).toBeCloseTo(layout!.width / 6, 0);
+        const selected = categories.locator('[data-push="general"][aria-current="page"]');
+        const card = (await selected.locator('..').boundingBox())!;
+        const row = (await selected.boundingBox())!;
+        expect(row.x).toBeCloseTo(card.x + 1, 0);
+        expect(row.width).toBeCloseTo(card.width - 2, 0);
+        expect(await selected.evaluate(el => getComputedStyle(el).paddingInlineStart)).toBe('10px');
         const bottom = await page.locator('.m-scroll').evaluate(el => el.getBoundingClientRect().bottom);
         for (const section of [categories, detail]) {
           const pane = await section.evaluate(el => {

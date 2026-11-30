@@ -244,7 +244,12 @@
   .ms-flow { display: flex; flex-direction: column; column-count: auto; }
   .ms-flow .ms-card { margin-bottom: 0; }
 }
-.ms-card { padding: 10px !important; }
+.ms-card { --ms-card-padding: 10px; padding: var(--ms-card-padding) !important; }
+@media (orientation: landscape) {
+  /* In the catalog, the whole row is tappable; its contents keep the card's inset. */
+  .ms-layout[data-split='true'] .ms-categories .ms-card { padding-inline: 0 !important; }
+  .ms-layout[data-split='true'] .ms-categories .ms-card > * { padding-inline: var(--ms-card-padding) !important; }
+}
 .ms-card [data-setting] { min-height: var(--mobile-tap) !important; padding-block: 4px !important; }
 .ms-card [data-setting='language'], .ms-card [data-setting='theme'] { flex-direction: row !important; align-items: center !important; gap: 8px !important; }
 .ms-card [data-setting='language'] > :first-child, .ms-card [data-setting='theme'] > :first-child { flex: 1 1 0 !important; min-width: 0; }
