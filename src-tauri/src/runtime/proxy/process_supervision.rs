@@ -30,6 +30,16 @@ use crate::runtime::helper::{HelperStopOps, HelperStopTarget};
 use super::{code, ProxyRuntime, StartError};
 
 #[cfg(target_os = "ios")]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum IosSystemVpnPhase {
+    Starting,
+    Ready,
+    Closing,
+    Unavailable,
+}
+
+#[cfg(target_os = "ios")]
 enum IosStartupObservationError {
     Unavailable,
     StopUnconfirmed(&'static str),
@@ -1715,9 +1725,7 @@ impl ProxyRuntime {
     #[cfg(target_os = "ios")]
     pub(crate) async fn ios_system_vpn_phase(
         &self,
-    ) -> Option<(u64, Result<super::IosSystemVpnPhase, StartError>)> {
-        use super::IosSystemVpnPhase;
-
+    ) -> Option<(u64, Result<IosSystemVpnPhase, StartError>)> {
         let generation = self.gate.generation();
         if self.core_running() || self.core_lifecycle_busy() {
             return None;

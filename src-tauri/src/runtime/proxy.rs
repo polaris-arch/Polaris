@@ -120,6 +120,8 @@ pub(crate) use process_supervision::send_signal;
 #[cfg(test)]
 use process_supervision::DirectCoreRun;
 pub(crate) use process_supervision::DirectCoreSlot;
+#[cfg(target_os = "ios")]
+pub use process_supervision::IosSystemVpnPhase;
 use route_replan::RuntimeBindingState;
 // B7 跟随面：生产消费点随本批搬进 `hot_switch`/`auto_switch`，façade 只剩 `proxy/tests/` 用它
 // 构造期望值/输入 —— 不 gate 即非测试编译单元的 `unused_imports`（同 `RoutePrefix` 的既有形态）。
@@ -367,16 +369,6 @@ pub struct ProxyStatus {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum AndroidSystemVpnPhase {
-    Starting,
-    Ready,
-    Closing,
-    Unavailable,
-}
-
-#[cfg(target_os = "ios")]
-#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub enum IosSystemVpnPhase {
     Starting,
     Ready,
     Closing,
