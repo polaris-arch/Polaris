@@ -339,11 +339,13 @@ pub fn native_dark(app: &AppHandle) -> bool {
 ///
 /// `hasAttribute` 守卫 ⇒ 属性已存在就不写。`AppShell.tsx` 的主题 effect 才是运行期真值的持有者
 /// （用户在设置里改主题即时生效走它），本脚本只负责把「第一帧之前」这段空窗填上，绝不与它抢。
+/// Android 主窗在 WebView 首次绘制前用脚本首行里的同一主题设置原生系统栏。
 #[must_use]
 pub fn theme_boot_script(dark: bool) -> String {
     let theme = if dark { "dark" } else { "light" };
     format!(
-        r#"(function () {{
+        r#"/* polaris-window-theme:{theme} */
+(function () {{
   var t = '{theme}';
   window.__POLARIS_INITIAL_THEME__ = t;
   function apply() {{

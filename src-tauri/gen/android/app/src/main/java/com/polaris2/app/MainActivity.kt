@@ -15,6 +15,7 @@ import androidx.activity.result.ActivityResultLauncher
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.core.graphics.Insets
+import androidx.core.view.OneShotPreDrawListener
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
@@ -266,9 +267,8 @@ private const val THEME_PROBE_JS =
  * `navigationBarContrastEnforced` 的缺省，改成显式 `SystemBarStyle` 就得把 androidx 的私有
  * scrim 常量抄进来，为一个不需要改的量引入一份会漂移的副本。
  *
- * 内容一上屏就换真值：文档起始脚本在**页面脚本执行之前**跑，那时 `data-theme` 要么已被种子写好
- * （立刻上报），要么随后一瞬被种子写上（`MutationObserver` 接住）—— 两种注入顺序都覆盖到，
- * 故用户看见 Polaris 页头的那一帧，状态栏已经是对的。
+ * 主窗 WebView 首次绘制前，采用 Rust 创建同一窗口时给页面与背景计算的主题。网页产生
+ * `data-theme` 后通过原有桥接上报，已收到的网页值优先于首帧种子。
  *
  * 运行期由 MobileShell 将用户选择或系统明暗解析为 `data-theme`，页面通过
  * MutationObserver 通知原生。回到前台和配置变化时，原生重申最近的页面值；
@@ -341,9 +341,8 @@ class MainActivity : TauriActivity() {
 
 
   /**
-   * 最近一次从 web 层收到的生效主题（`true` = 深）。`null` = **一次都还没收到过** ——
-   * 此时不去猜：`enableEdgeToEdge()` 按窗口背景那一档给的值仍然成立（见类头注「冷启动那一格」），
-   * 拿一个编出来的值去覆盖它只会把对的一格改错。
+   * 最近一次从 web 层收到的生效主题（`true` = 深）。`null` 表示网页尚未报告，
+   * 系统启动画面使用系统外观，WebView 首帧使用该窗口的 Rust 种子。
    */
   private var polarisDark: Boolean? = null
 
@@ -353,8 +352,7 @@ class MainActivity : TauriActivity() {
   override fun onCreate(savedInstanceState: Bundle?) {
     applyScreenOrientation(resources.configuration)
     // 无参形态**是刻意的**：它管的是内容上屏之前那几十毫秒（那时屏幕上是 DayNight 的窗口背景，
-    // 按夜间位取明暗正确），并提供 scrim 与对比度的缺省。生效主题那一格由 `onThemeReport`
-    // 在文档起始脚本跑到时接管。理由见类头注「冷启动那一格由谁负责」。
+    // 按夜间位取明暗正确），并提供 scrim 与对比度的缺省。主窗首次绘制时再应用 Polaris 外观。
     enableEdgeToEdge()
     super.onCreate(savedInstanceState)
     addOnMultiWindowModeChangedListener {
@@ -437,7 +435,8 @@ class MainActivity : TauriActivity() {
     // 字号：这里报的是**冷启动**那一次。`evaluateJavascript` 此刻多半打空（URL 还没开始加载，
     // 见头注「两条投递通道」①），真正兑现冷启动的是同一次调用里注册的文档起始脚本。
     publishFontScale(webView)
-    // 系统栏明暗：先把收信口开好（注入对象必须早于任何页面脚本），再放探针。
+    // 系统栏明暗：首帧种子属于这一个主窗；先开收信口再放探针。
+    applyFirstDrawSystemBarAppearance(webView)
     installThemeBridge(webView)
     publishThemeProbe(webView)
     // 返回键的根页出口。与主题桥同为 web → 原生方向，故同样用 `addWebMessageListener`。
@@ -622,7 +621,22 @@ class MainActivity : TauriActivity() {
     applySystemBarAppearance(dark)
   }
 
-  /** 按最后一次已知值重申一次；一次都没收到过时**不动**（见 `polarisDark` 的注释）。 */
+  /** Wry supplies a native copy of the window's scripts before it attaches or loads the WebView. */
+  private fun applyFirstDrawSystemBarAppearance(webView: WebView) {
+    if (webView !is RustWebView || webView.id != "main") return
+    val dark = webView.initScripts.firstNotNullOfOrNull { script ->
+      when {
+        script.startsWith("/* polaris-window-theme:dark */\n") -> true
+        script.startsWith("/* polaris-window-theme:light */\n") -> false
+        else -> null
+      }
+    } ?: return
+    OneShotPreDrawListener.add(webView) {
+      if (webViewTarget === webView && polarisDark == null) applySystemBarAppearance(dark)
+    }
+  }
+
+  /** 按最后一次网页上报的值重申一次。 */
   private fun reapplySystemBarAppearance() {
     polarisDark?.let { applySystemBarAppearance(it) }
   }

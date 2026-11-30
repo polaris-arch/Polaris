@@ -356,8 +356,12 @@ describe('④ 三种时机一个不少', () => {
    * 本节四条照样全绿（2026-09-05 实测）。接住那半的是 ⑤，两节成对才等于"这三条腿被钉住了"。
    */
 
-  it('冷启动：`onWebViewCreate` 先开收信口、再放探针', () => {
+  it('冷启动：主窗首次绘制前采用同一主题种子，随后由网页上报接管', () => {
     const body = member('onWebViewCreate');
+    expect(body).toContain('applyFirstDrawSystemBarAppearance(webView)');
+    const firstDraw = bodyOf('applyFirstDrawSystemBarAppearance');
+    expect(firstDraw).toContain('"/* polaris-window-theme:dark */\\n"');
+    expect(firstDraw).toContain('"/* polaris-window-theme:light */\\n"');
     expect(body, '冷启动没开收信口 —— 探针 post 出去没人收').toContain('installThemeBridge(');
     expect(body, '冷启动没放探针 —— 要等用户切一次主题状态栏才对').toContain('publishThemeProbe(');
     expect(
@@ -460,7 +464,7 @@ describe('⑤ 中枢接线：收信口 → 归一化 → 生效动作，三跳�
   });
 });
 
-describe('⑥ 桌面零影响：这条腿一行 Rust 都没有', () => {
+describe('⑥ Rust 首帧种子标识与 Android 主窗一致', () => {
   const RS = productionRsFilesUnder('src-tauri/src');
 
   /** 同一条谓词：某个字样命中的文件（仓库相对路径）。下面的正反两条都用它，不各写一份。 */
@@ -477,13 +481,8 @@ describe('⑥ 桌面零影响：这条腿一行 Rust 都没有', () => {
     ).not.toEqual([]);
   });
 
-  it('Rust 生产代码里没有本条腿的任何痕迹（有的话就得逐个查 cfg 才敢说桌面没被动）', () => {
-    const hits = [...hitting(ktConst('THEME_BRIDGE')), ...hitting('addWebMessageListener')];
-    expect(
-      hits,
-      `系统栏这条腿出现在了 Rust 侧：\n${hits.join('\n')}\n` +
-        '它今天整条住在 Android 的 `MainActivity.kt` 里，故桌面平台结构上不可能受影响；' +
-        '一旦有 Rust 参与，这句话就得改成"逐个 cfg 查过"，而那是要重新论证的。',
-    ).toEqual([]);
+  it('原首帧脚本提供主题首行，DOM 桥只在 Android 原生层注册', () => {
+    expect([...hitting(ktConst('THEME_BRIDGE')), ...hitting('addWebMessageListener')]).toEqual([]);
+    expect(maskRustComments(readRepo('src-tauri/src/tray/model.rs'))).toContain('r#"/* polaris-window-theme:{theme} */\n');
   });
 });
