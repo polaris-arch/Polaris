@@ -129,7 +129,26 @@ final class TunnelLifecycle {
     private var managedColdStoreCohort: (generation: UInt64, document: String)?
     private var stopOriginalDirectoryScope: String?
     private var directoryTerminalRetained = false
-    private var stopObservation: (nonce: String, callback: (TunnelObservation) -> Void)?
+    private typealias StopObserver = (nonce: String, callback: (TunnelObservation?) -> Void)
+    private var stopObservation: StopObserver?
+
+    private struct StopPublication {
+        let report: TunnelReport
+        let observer: StopObserver?
+
+        func publish(_ write: (TunnelReport) -> TunnelReport?) {
+            let published = write(report)
+            if let observer {
+                observer.callback(published.map { TunnelObservation(observationNonce: observer.nonce, report: $0) })
+            }
+        }
+    }
+
+    private func takeStopPublicationLocked() -> StopPublication {
+        let publication = StopPublication(report: reportLocked(), observer: stopObservation)
+        stopObservation = nil
+        return publication
+    }
 
     func start(_ identity: TunnelIdentity, witness: @autoclosure () throws -> TunnelProviderWitness? = nil,
                publish: ((TunnelReport) throws -> Void)? = nil) throws -> UInt64 {
@@ -191,7 +210,7 @@ final class TunnelLifecycle {
     }
 
     func prepareStop(identity: TunnelIdentity, requestID: String, nonce: String? = nil,
-                     expectedGeneration: UInt64? = nil, observation: ((TunnelObservation) -> Void)? = nil) -> Bool {
+                     expectedGeneration: UInt64? = nil, observation: ((TunnelObservation?) -> Void)? = nil) -> Bool {
         lock.lock(); defer { lock.unlock() }
         guard self.identity == identity, !requestID.isEmpty, !stopPending, stopObservation == nil,
               expectedGeneration == nil || generation == expectedGeneration else { return false }
@@ -264,9 +283,31 @@ final class TunnelLifecycle {
         return true
     }
 
+    // The provider calls this and timeoutStop on the same serial deadlines queue.
+    func finishStop(_ token: UInt64, cleanup: TunnelCleanupStages, completion: TunnelCompletion<Void>,
+                    publish: @escaping (TunnelReport) -> TunnelReport?) {
+        if !completion.finish((), before: {
+            self.complete(token, phase: "stopped", stopped: true, cleanup: cleanup, beforeObservation: publish)
+        }) {
+            // The original worker has now drained. Keep diagnostics and leave its
+            // already delivered timeout receipt uncertain.
+            complete(token, phase: "stopped", stopped: nil, beforeObservation: publish)
+        }
+    }
+
+    func timeoutStop(_ token: UInt64, _ message: String, publish: (TunnelReport) -> TunnelReport?) {
+        lock.lock()
+        guard generation == token, stopPending else { lock.unlock(); return }
+        recordTimeoutLocked(message)
+        let publication = takeStopPublicationLocked()
+        // Continue blocking a new Stop until the original close/reset joins.
+        lock.unlock()
+        publication.publish(publish)
+    }
+
     @discardableResult
     func complete(_ token: UInt64, phase: String, stopped: Bool?, error: String? = nil,
-                  cleanup: TunnelCleanupStages? = nil, beforeObservation: (() -> Void)? = nil) -> Bool {
+                  cleanup: TunnelCleanupStages? = nil, beforeObservation: ((TunnelReport) -> TunnelReport?)? = nil) -> Bool {
         lock.lock()
         guard generation == token else { lock.unlock(); return false }
         // The acceptance check and ready publication are atomic with Stop/timeout.
@@ -284,12 +325,9 @@ final class TunnelLifecycle {
         self.phase = quarantined ? "uncertain" : phase
         runtimeStopped = stopped
         if let error { lastError = error }
-        let pending = phase == "stopped" ? stopObservation : nil
-        if pending != nil { stopObservation = nil }
-        let observed = pending.map { TunnelObservation(observationNonce: $0.nonce, report: reportLocked()) }
+        let publication = phase == "stopped" ? takeStopPublicationLocked() : nil
         lock.unlock()
-        beforeObservation?()
-        if let pending, let observed { pending.callback(observed) }
+        publication?.publish(beforeObservation ?? { $0 })
         return true
     }
 
@@ -297,13 +335,17 @@ final class TunnelLifecycle {
     func timeout(_ token: UInt64, _ message: String, expectedPhase: String? = nil) -> Bool {
         lock.lock(); defer { lock.unlock() }
         guard generation == token, expectedPhase == nil || phase == expectedPhase else { return false }
+        recordTimeoutLocked(message)
+        return true
+    }
+
+    private func recordTimeoutLocked(_ message: String) {
         quarantined = true
         phase = "uncertain"
         runtimeStopped = nil
         lastError = message
         cleanupTimedOut = true
         cleanupStages = nil
-        return true
     }
 
     /// Once NE accepted a settings request, its OS effect can outlive the
@@ -326,6 +368,13 @@ final class TunnelLifecycle {
 
     func report() -> TunnelReport {
         lock.lock(); defer { lock.unlock() }
+        return reportLocked()
+    }
+
+    func report(matching expected: TunnelReport) -> TunnelReport? {
+        lock.lock(); defer { lock.unlock() }
+        guard generation == expected.generation, identity == expected.identity,
+              operationRequestID == expected.operationRequestID else { return nil }
         return reportLocked()
     }
 

@@ -116,16 +116,16 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
         publishReport()
         deadlines.asyncAfter(deadline: .now() + 15) {
             completion.finish((), before: {
-                self.lifecycle.timeout(token, "Tunnel stop timed out; Go worker has not confirmed completion")
-                self.publishReport()
+                self.lifecycle.timeoutStop(token, "Tunnel stop timed out; Go worker has not confirmed completion",
+                                           publish: { self.publishReport(matching: $0) })
             })
         }
         worker.async {
             let cleanup = self.closeCore()
-            // Persist before either the IPC observer or NE can see the Stop complete.
-            self.lifecycle.complete(token, phase: "stopped", stopped: true, cleanup: cleanup,
-                                    beforeObservation: { self.publishReport() })
-            completion.finish(())
+            // Serialize the worker's terminal publication with the watchdog.
+            self.deadlines.async {
+                self.lifecycle.finishStop(token, cleanup: cleanup, completion: completion) { self.publishReport(matching: $0) }
+            }
         }
     }
 
@@ -281,7 +281,9 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
             if let nonce = object["observationNonce"] as? String {
                 guard lifecycle.prepareStop(identity: identity, requestID: requestID, nonce: nonce,
                     expectedGeneration: (object["extensionGeneration"] as? NSNumber)?.uint64Value,
-                    observation: { observation in completionHandler?(try? JSONEncoder().encode(observation)) })
+                    observation: { observation in
+                        completionHandler?(observation.flatMap { try? JSONEncoder().encode($0) })
+                    })
                 else { completionHandler?(nil); return }
                 publishReport()
                 return // Completed by the actual normal Stop worker, never this ACK.
@@ -561,11 +563,21 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
         return witness
     }
 
-    private func publishReport() {
+    @discardableResult
+    private func publishReport(matching expected: TunnelReport? = nil) -> TunnelReport? {
         reportLock.lock(); defer { reportLock.unlock() }
-        guard let reportURL else { return }
-        do { try lifecycle.report().write(to: reportURL) }
-        catch { logger.error("Tunnel lifecycle report could not be saved: \(error.localizedDescription, privacy: .public)") }
+        guard let reportURL else { return nil }
+        // Read the latest matching state while holding the publication lock. A
+        // same-generation settings failure may already have reached the report.
+        let report: TunnelReport? = if let expected { lifecycle.report(matching: expected) } else { lifecycle.report() }
+        guard let report else { return nil }
+        do {
+            try report.write(to: reportURL)
+            return report
+        } catch {
+            logger.error("Tunnel lifecycle report could not be saved: \(error.localizedDescription, privacy: .public)")
+            return nil
+        }
     }
 }
 

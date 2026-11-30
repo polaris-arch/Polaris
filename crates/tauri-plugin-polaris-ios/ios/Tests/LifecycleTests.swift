@@ -666,6 +666,39 @@ struct LifecycleTests {
         assert(lateStop.report().cleanupStages == nil)
         assert(lateStop.report().lastError == "stop watchdog expired")
 
+        let racingStop = TunnelLifecycle()
+        let racingStart = try racingStop.start(identity)
+        var timedOutReport: TunnelReport?
+        var stopObservations: [TunnelObservation] = []
+        assert(racingStop.prepareStop(identity: identity, requestID: "stop-racing", nonce: "original-stop") {
+            guard let received = $0 else { assertionFailure("Missing timeout observation"); return }
+            assert(timedOutReport?.generation == received.report.generation)
+            assert(received.report.uncertainSettingsGeneration == racingStart)
+            assert(racingStop.report().lifecycle == "uncertain")
+            stopObservations.append(received)
+        })
+        let racingToken = racingStop.stop()!
+        let completion = TunnelCompletion<Void> { _ in assert(stopObservations.count == 1) }
+        assert(completion.finish((), before: {
+            racingStop.timeoutStop(racingToken, "stop watchdog expired") { expected in
+                assert(expected.uncertainSettingsGeneration == nil)
+                racingStop.settingsUncertain(racingStart, "the original settings callback has not joined")
+                timedOutReport = racingStop.report(matching: expected)
+                return timedOutReport
+            }
+        }))
+        assert(stopObservations.first?.observationNonce == "original-stop")
+        assert(stopObservations.first?.report.operationRequestID == "stop-racing")
+        assert(racingStop.stop() == nil)
+        racingStop.finishStop(racingToken, cleanup: returned, completion: completion) { lateReport in
+            assert(lateReport.generation == timedOutReport?.generation)
+            assert(lateReport.runtimeStopped == nil && lateReport.cleanupStages == nil)
+            return lateReport
+        }
+        assert(stopObservations.count == 1 && racingStop.report().lifecycle == "uncertain")
+        assert(racingStop.stop() == racingToken + 1)
+        assert(racingStop.report(matching: timedOutReport!) == nil)
+
         let heldCloseFailure = TunnelLifecycle()
         let failed = try heldCloseFailure.start(identity)
         assert(heldCloseFailure.prepareStop(identity: identity, requestID: "stop-failed"))
@@ -1056,7 +1089,7 @@ struct LifecycleTests {
         assert(lifecycle.prepareStop(identity: identity, requestID: "scope-stop", nonce: "scope-nonce",
             expectedGeneration: start, observation: {
                 received = $0
-                assert(lifecycle.report().generation == $0.report.generation) // Callback runs outside the original lock.
+                assert(lifecycle.report().generation == $0?.report.generation) // Callback runs outside the original lock.
             }))
         assert(received == nil) // prepareStop is not terminal proof or immediate success.
         assert(!lifecycle.prepareStop(identity: identity, requestID: "other-stop", nonce: "other-nonce", observation: { received = $0 }))
@@ -1325,7 +1358,7 @@ struct LifecycleTests {
                         let identity = TunnelIdentity(sessionID: self.original.identity["sessionID"] as! String,
                             requestID: self.original.identity["requestID"] as! String, configDigest: self.original.identity["configDigest"] as! String)
                         assert(lifecycle.prepareStop(identity: identity, requestID: "dispatch-stop", nonce: "dispatch-nonce",
-                            expectedGeneration: 1, observation: { reply(try? JSONEncoder().encode($0)) }))
+                            expectedGeneration: 1, observation: { reply($0.flatMap { try? JSONEncoder().encode($0) }) }))
                     }
                 },
                 reload: { reply in
