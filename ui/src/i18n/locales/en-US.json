@@ -3102,13 +3102,6 @@
       "notificationsDesc": "Proxy errors and disconnects, plus Tailscale sign-in prompts, arrive as system notifications.",
       "notificationsPermission": "The system notification permission is requested the first time one is sent; if it is denied, nothing is posted. The persistent notification you see while connected is posted by the VPN service itself and is not controlled by this switch."
     },
-    "vpnAuth": {
-      "title": "VPN authorization",
-      "desc": "Tap Connect on Home and allow VPN access if the system asks.",
-      "granted": "Granted",
-      "denied": "Not granted",
-      "unknown": "Checked when you connect"
-    },
     "update": {
       "channelBlock": "App updates",
       "appTitle": "App update",

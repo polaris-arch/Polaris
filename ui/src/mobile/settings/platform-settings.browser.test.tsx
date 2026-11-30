@@ -39,7 +39,7 @@ if (duoDetail && document.documentElement.dataset.mobileOs === 'ios') {
 }
 if (duoDetail && document.documentElement.dataset.mobileOs === 'android') installAndroidFoldLayout();
 const control = window.__platformSettings = { bootReads: 0, bootWrites: [], backupReads: 0,
-  passwordReads: [], skipCalls: [], writes: [], boot: true, authReads: 0, installedReads: 0, saves: [],
+  passwordReads: [], skipCalls: [], writes: [], boot: true, installedReads: 0, saves: [],
   orientation: false, orientationReads: 0, orientationWrites: [], changeLanguage: syncLanguageChoice };
 api.app.screenOrientation = enabled => {
   if (enabled === undefined) {
@@ -75,7 +75,6 @@ api.config.save = async (candidate, deferRestart, baseVersion, autoApply, hotOnl
 };
 api.config.onChangedReady = async () => () => {};
 api.config.meshRouteReport = async () => null;
-api.vpn.getAuthStatus = async () => { control.authReads++; return 'authorized'; };
 api.system.listInstalledApps = async () => { control.installedReads++; return [{ packageName: 'fixture.app', label: 'Fixture app', system: false }]; };
 api.ruleResources.getCatalog = async () => ({ items: [{ name: 'youtube', category: 'geosite' }] });
 api.ruleResources.list = async () => [{ id: 'youtube-resource', name: 'geosite-youtube' }];
@@ -409,41 +408,14 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile platform setti
     } finally { await page.close(); }
   });
 
-  it('shows the read-only VPN status with help on Android and omits the row on iOS', async () => {
-    const android = await fixture('os=android&page=root');
+  it.each(['android', 'ios'])('%s settings opens TUN without a VPN authorization row', async (os) => {
+    const page = await fixture('os=' + os + '&page=root');
     try {
-      const row = android.locator('[data-setting="vpn-authorization"]');
-      const title = row.getByText('VPN authorization', { exact: true });
-      const status = row.getByRole('status').filter({ hasText: 'Granted' });
-      const instructions = 'Tap Connect on Home and allow VPN access if the system asks.';
-      await status.waitFor();
-      const help = row.getByRole('button', { name: 'View details about VPN authorization' });
-      const titleBox = await title.evaluate(el => {
-        const text = document.createRange();
-        text.selectNodeContents(el.firstChild!);
-        return text.getBoundingClientRect().toJSON();
-      });
-      const helpBox = (await help.boundingBox())!;
-      const icon = (await help.locator('svg').boundingBox())!;
-      expect(icon.x - titleBox.right).toBeGreaterThanOrEqual(0);
-      expect(icon.x - titleBox.right).toBeLessThanOrEqual(8);
-      expect(Math.abs(icon.y + icon.height / 2 - titleBox.y - titleBox.height / 2)).toBeLessThanOrEqual(2);
-      expect((await status.boundingBox())!.y).toBeGreaterThanOrEqual(helpBox.y + helpBox.height);
-      expect(await android.getByText(instructions, { exact: true }).count()).toBe(0);
-      await help.click();
-      await android.getByRole('dialog', { name: 'VPN authorization' }).getByText(instructions, { exact: true }).waitFor();
-    } finally { await android.close(); }
-
-    const ios = await fixture('os=ios&page=root');
-    try {
-      const tun = ios.locator('[data-push="tun"]');
-      expect(await ios.locator('[data-setting="vpn-authorization"]').count()).toBe(0);
-      expect(await tun.evaluate((row) => row.nextElementSibling === null)).toBe(true);
-      await ios.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
-      expect(await ios.evaluate(() => (window as any).__platformSettings.authReads)).toBe(0);
+      const tun = page.locator('[data-push="tun"]');
+      expect(await page.locator('[data-setting="vpn-authorization"]').count()).toBe(0);
       await tun.click();
-      await ios.locator('[data-setting="tun-mtu"]').waitFor();
-    } finally { await ios.close(); }
+      await page.locator('[data-setting="tun-mtu"]').waitFor();
+    } finally { await page.close(); }
   });
 
   it('iOS custom app keeps domain/IP resources and save while omitting the Android package picker', async () => {
@@ -465,13 +437,9 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile platform setti
     } finally { await page.close(); }
   });
 
-  it('Android still reads VPN authorization and offers installed package selection', async () => {
-    const page = await fixture('os=android&page=root');
+  it('Android offers installed package selection', async () => {
+    const page = await fixture('os=android&page=app-add');
     try {
-      await page.waitForFunction(() => (window as any).__platformSettings.authReads === 1);
-      await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
-      await page.waitForFunction(() => (window as any).__platformSettings.authReads === 2);
-      await page.goto(origin + '/__platform-settings?os=android&page=app-add');
       const form = page.getByRole('dialog', { name: 'Add Custom App', exact: true });
       const packages = form.getByRole('listbox', { name: 'Match by app', exact: true });
       await packages.getByRole('option', { name: /Fixture app/ }).waitFor();

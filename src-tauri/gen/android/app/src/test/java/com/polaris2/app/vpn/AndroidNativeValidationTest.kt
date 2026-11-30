@@ -35,7 +35,7 @@ class AndroidNativeValidationTest {
         val loginState = File(directory, "TransientLoginHostState.kt").readText()
         val speed = File(directory, "TransientSpeedtestHost.kt").readText()
         val adapter = File(directory, "AndroidNativeValidation.kt").readText()
-        val command = plugin.substringAfter("fun checkConfig(invoke: Invoke)").substringBefore("fun vpnAuthStatus(")
+        val command = plugin.substringAfter("fun checkConfig(invoke: Invoke)").substringBefore("fun systemStartStatus(")
         assertTrue(command.contains("AndroidNativeValidation.enqueue("))
         assertTrue(command.contains("AndroidNativeValidation.check(ticket, cfg)"))
         assertTrue(loginState.contains("nativeOwner.enqueue({ queue(it) })"))

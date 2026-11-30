@@ -37,15 +37,6 @@ export interface MobileSettingsGroup {
   readonly id: string;
   readonly headerKey: string;
   readonly pages: readonly MobileSettingsPageId[];
-  /**
-   * 该组内**不进入二级页**的行（今天只有 VPN 授权）。它不是子页：没有页可进，只有一个状态可读。
-   *
-   * ⚠️ 上一版这里还写着「那个状态今天还没有后端（移动端零行）」——**2026-09-06 已过期并清掉**：
-   * 后端两侧都在（Kotlin `PolarisVpnPlugin.kt:149 vpnAuthStatus` → Rust `lib.rs:1134 vpn_auth_status`），
-   * 根页那颗芯片读的就是真值，与 `MobileSettingsScreen.tsx` 头注「VPN 授权那一行：状态是**读来的**」
-   * 是同一件事。两处说反了会让下一个人以为芯片是编的。
-   */
-  readonly statusRows?: readonly string[];
 }
 
 export const MOBILE_SETTINGS_GROUPS: readonly MobileSettingsGroup[] = [
@@ -54,7 +45,6 @@ export const MOBILE_SETTINGS_GROUPS: readonly MobileSettingsGroup[] = [
     id: 'netstack',
     headerKey: 'settings.nav.groupNetStack',
     pages: ['network', 'dns', 'tun'],
-    statusRows: ['vpn-authorization'],
   },
   { id: 'system', headerKey: 'settings.nav.groupSystem', pages: ['update', 'backup', 'about'] },
 ];

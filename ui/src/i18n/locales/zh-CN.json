@@ -3102,13 +3102,6 @@
       "notificationsDesc": "代理异常与断开、Tailscale 登录提示会经系统通知送达。",
       "notificationsPermission": "首次发送时会向系统申请通知权限；被拒绝则静默不发。连接时状态栏那条常驻通知由 VPN 服务本身发出，不受这个开关控制。"
     },
-    "vpnAuth": {
-      "title": "VPN 授权",
-      "desc": "在首页点击「连接」，并在系统询问时允许 VPN。",
-      "granted": "已授权",
-      "denied": "未授权",
-      "unknown": "连接时确认"
-    },
     "update": {
       "channelBlock": "应用更新",
       "appTitle": "应用更新",

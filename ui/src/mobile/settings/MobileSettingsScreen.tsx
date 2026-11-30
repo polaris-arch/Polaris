@@ -65,10 +65,6 @@
  * 🔴 「每会话一次」那把闸住在 `app-update-check.ts` 的**模块态**（`runAutoAppUpdateCheck`），
  * 不在本屏的 `useRef` 上（2026-09-06 复审 minor）：本屏随底部导航切换整个卸载重挂，
  * 组件里的 ref 跟着复位 ⇒ 那把闸的实际语义会退化成「每次进设置查一次」。
- *
- * # Android VPN 授权
- *
- * Android 无法从当前网络确认授权时，设置页提示「连接时确认」。连接入口会向系统核验授权。
  */
 
 import { useCallback, useContext, useEffect, useState, useSyncExternalStore, type ReactElement } from 'react';
@@ -84,7 +80,6 @@ import {
   skippedAppVersions,
   subscribeAppVersionSkipped,
 } from '@/components/layout/app-update-banner';
-import { vpnApi, type VpnAuthState } from '@/ipc/api/vpn';
 import { SettingsLayoutContext, setPushedPage, usePushedPage } from '../MobileShell';
 import { AboutPage } from './AboutPage';
 import { BackupPage } from './BackupPage';
@@ -153,7 +148,6 @@ export function MobileSettingsScreen(): ReactElement {
   const { page, setPage } = useSettingsStack(twoPane);
   const { config, loading, error, update, reload } = useConfig();
   const { errors, commit, report } = useWriteFeedback(t);
-  const vpnAuth = useVpnAuthState();
   const appUpdate = useAppUpdateEntry(config);
   const notice = useDeferredDialogNotice(report);
   /**
@@ -220,7 +214,7 @@ export function MobileSettingsScreen(): ReactElement {
       return <Page config={config} update={strictUpdate} commit={commit} />;
     }
 
-    return <SettingsRoot onOpen={setPage} vpnAuth={vpnAuth} appUpdate={appUpdate} />;
+    return <SettingsRoot onOpen={setPage} appUpdate={appUpdate} />;
   })();
 
   return (
@@ -231,7 +225,7 @@ export function MobileSettingsScreen(): ReactElement {
           {page === null && noticeBlock}
           <div className="ms-flow">
             {twoPane
-              ? <SettingsRoot onOpen={setPage} vpnAuth={vpnAuth} appUpdate={appUpdate} selectedPage={page ?? undefined} />
+              ? <SettingsRoot onOpen={setPage} appUpdate={appUpdate} selectedPage={page ?? undefined} />
               : page === null ? body : null}
           </div>
         </section>
@@ -308,93 +302,6 @@ function useAppUpdateEntry(config: UserConfig | null): string | null {
   return appUpdateEntryVersion(check, skippedAppVersions(), dismissedAppVersions());
 }
 
-/** 状态的文案键。三态各有一句；IPC 的异常回值在读侧收敛为 unknown。 */
-const VPN_AUTH_LABEL: Readonly<Record<VpnAuthState, string>> = {
-  authorized: 'mobileSettings.vpnAuth.granted',
-  denied: 'mobileSettings.vpnAuth.denied',
-  unknown: 'mobileSettings.vpnAuth.unknown',
-};
-
-/**
- * [`watchVpnAuth`] 需要的最小事件靶子。生产传 `document`；判据传一个假的。
- *
- * 收窄到这三样（而不是吃整个 `Document`）是为了让判据**驱动得动它** —— 本仓 vitest 跑
- * `environment: 'node'`，没有 jsdom，全局 `document` 压根不存在。
- */
-export interface VisibilityTarget {
-  readonly visibilityState: string;
-  addEventListener(type: 'visibilitychange', listener: () => void): void;
-  removeEventListener(type: 'visibilitychange', listener: () => void): void;
-}
-
-/**
- * 系统 VPN 授权状态的**重读接线**：挂上读一次 + 每次回到前台再读一次；返回退订闭包。
- *
- * # 为什么不是「挂载读一次」
- *
- * 这个状态在**应用之外**被改：用户去系统设置 → VPN → 撤销本应用，或在起核时的系统弹窗里按下允许。
- * 挂载读一次的话，用户撤销完回来看到的还是「已授权」。
- *
- * # 为什么不是轮询
- *
- * 那两条路径**都要经过「应用回到前台」**（系统 VPN 设置与系统授权弹窗都是别的 Activity）。
- * 故 `visibilitychange → visible` 就是状态可能变化的**充分覆盖时刻**，定时器只是在没有事件源的
- * 前提下瞎猜，还要付后台唤醒的电量。Android 也没有可订阅的变更事件：`VpnService.onRevoke()` 只在
- * **本应用的隧道被顶掉**时回调，「从未起过核时被撤销」压根不触发它。
- *
- * 本仓已有同型先例：`store/use-system-proxy-live.ts` 的「隐藏即停摆、`visibilitychange` 唤醒补一发」。
- *
- * # 🔴 为什么抽成这个函数，而不是把这段留在 hook 里
- *
- * 留在 hook 里的那一版**没有任何门守得住**：`renderToStaticMarkup` 不跑 effect，node 环境又没有
- * jsdom，于是「把重读整段删掉、只留首次 read」这个变异 `tsc` rc=0、`src/mobile/` 336/336 全绿
- * （协调者实测）。上面那三段论证得再好，也只是注释。抽出来之后判据能拿一个假靶子直接驱动它：
- * 派一次 `visibilitychange` 看有没有第二次读 —— 这是行为断言，不是「源码里有没有出现那个词」。
- * 这也不是为可测而复杂化：hook 因此从二十行缩到三行，接线本身一行没多。
- *
- * 同型先例：`write-feedback.ts` 的 `createCommit` / `deferredNoticeOf`（纯工厂 + 行为对照）。
- */
-export function watchVpnAuth(
-  read: () => Promise<VpnAuthState>,
-  apply: (next: VpnAuthState) => void,
-  target: VisibilityTarget,
-): () => void {
-  let alive = true;
-  let revision = 0;
-  const pull = (): void => {
-    const request = ++revision;
-    void read().then(
-      (next) => {
-        if (alive && request === revision) apply(next === 'authorized' || next === 'denied' ? next : 'unknown');
-      },
-      // 读不到就是 `unknown`（后端已经把三种桥失败折成它；这里兜的是 IPC 本身不通）。
-      // 🔴 绝不回落成 `denied`：那会把用户指去授予一个可能已经给过的权限。
-      () => {
-        if (alive && request === revision) apply('unknown');
-      },
-    );
-  };
-  pull();
-  const onVisibility = (): void => {
-    if (target.visibilityState === 'visible') pull();
-  };
-  target.addEventListener('visibilitychange', onVisibility);
-  return () => {
-    alive = false;
-    target.removeEventListener('visibilitychange', onVisibility);
-  };
-}
-
-/** 屏级接线：把 [`watchVpnAuth`] 挂到真的 `document` 与真的 IPC 上。逻辑全在那边，这里只接线。 */
-function useVpnAuthState(): VpnAuthState {
-  const [state, setState] = useState<VpnAuthState>('unknown');
-  useEffect(() => {
-    if (document.documentElement.dataset.mobileOs === 'ios') return;
-    return watchVpnAuth(() => vpnApi.getAuthStatus(), setState, document);
-  }, []);
-  return state;
-}
-
 /**
  * 截下 `dialog-store` 里那条移动端无宿主可渲染的 confirm，记进写失败表并关掉它。
  *
@@ -426,13 +333,10 @@ function useDeferredDialogNotice(report: (rowId: string, text: string) => void):
  */
 export function SettingsRoot({
   onOpen,
-  vpnAuth,
   appUpdate,
   selectedPage,
 }: {
   onOpen: (id: MobileSettingsPageId) => void;
-  /** 系统 VPN 授权状态。**由屏组件读来**（`useVpnAuthState`），本列表保持无 IPC 依赖。 */
-  vpnAuth: VpnAuthState;
   /**
    * 有新版本时的版本号，`null` = 不画那一行（W-20）。同样**由屏组件折算好**再传进来
    * （`useAppUpdateEntry`）—— 本列表不碰 IPC、不碰会话态，判据才能把它单独渲染出来逐行对拍。
@@ -441,8 +345,6 @@ export function SettingsRoot({
   selectedPage?: MobileSettingsPageId;
 }): ReactElement {
   const { t } = useTranslation();
-  const isIOS = typeof document !== 'undefined' && document.documentElement.dataset.mobileOs === 'ios';
-  const vpnAuthTone = vpnAuth === 'authorized' ? 'ok' : vpnAuth === 'denied' ? 'warn' : 'fg-dim';
   const titleOf = (id: MobileSettingsPageId): string => {
     const title = MOBILE_SETTINGS_PAGE_TITLE[id];
     return isTitleKey(title) ? t(title) : title;
@@ -482,19 +384,6 @@ export function SettingsRoot({
               label={titleOf(id)}
               current={selectedPage === id}
               onOpen={() => onOpen(id)}
-            />
-          ))}
-          {!isIOS && group.statusRows?.map((rowId) => (
-            <SettingsRow
-              key={rowId}
-              id={rowId}
-              label={t('mobileSettings.vpnAuth.title')}
-              descDetails={t('mobileSettings.vpnAuth.desc')}
-              hint={
-                <output data-status={rowId} style={{ color: `hsl(var(--${vpnAuthTone}))`, fontWeight: 500 }}>
-                  {t(VPN_AUTH_LABEL[vpnAuth])}
-                </output>
-              }
             />
           ))}
         </SettingsGroup>

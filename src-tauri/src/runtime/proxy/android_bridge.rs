@@ -76,10 +76,6 @@ const STOP_TIMEOUT: Duration = Duration::from_secs(15);
 #[cfg(target_os = "android")]
 const CHECK_TIMEOUT: Duration = Duration::from_secs(10);
 
-/// 设置页回到前台时读取当前网络，超时返回 [`VpnAuthState::Unknown`]。
-#[cfg(target_os = "android")]
-const AUTH_STATUS_TIMEOUT: Duration = Duration::from_secs(5);
-
 /// 交互授权单独给两分钟；超时后的回调只结算授权，不得自行起核。
 #[cfg(target_os = "android")]
 const AUTH_REQUEST_TIMEOUT: Duration = Duration::from_secs(120);
@@ -89,7 +85,7 @@ const AUTH_REQUEST_TIMEOUT: Duration = Duration::from_secs(120);
 const APK_PERMISSION_TIMEOUT: Duration = Duration::from_secs(120);
 
 /// 本地状态读写超时（系统起核对账 `systemStartStatus`、开机自动连接开关的读/写）。Kotlin 侧只读桥内存
-/// 两位 / 读写 `noBackupFilesDir` 里一个标记文件，与 `vpnAuthStatus` 同量级，取同一档。
+/// 两位 / 读写 `noBackupFilesDir` 里一个标记文件。
 #[cfg(target_os = "android")]
 const LOCAL_STATE_TIMEOUT: Duration = Duration::from_secs(5);
 
@@ -306,28 +302,20 @@ pub(crate) async fn device_conditions() -> Result<QueriedDeviceConditions, Strin
     .await
 }
 
-/// 🔴 **六档超时的相对大小是判据的一部分，编译期就挡住**。
+/// 编译期核对 Android 桥的相对超时预算。
 ///
-/// `authStatus` 只是一次 binder 往返（最短），`installApk` 是本地调用 + 一次 startActivity，
-/// `check` 是纯 CPU 的 decode+initialize，`stop` 只拆隧道，`installedApps` 随已装应用数变，
-/// `start` 要同步走完内核启动（最长）。任何一档反了，症状要么是「慢起被当成挂死」（check/start 反）
-/// 要么是「挂死等到天荒地老」。放编译期而不是单测：这几个数只在 Android 编译单元里存在，
-/// 写成 `#[test]` 就只能在一个永远不跑 Android target 的机器上装装样子。
+/// 本地状态读写的预算短于配置校验。停核、枚举已装应用、起核依次允许更长的等待。
 #[cfg(target_os = "android")]
 const _: () = {
-    assert!(AUTH_STATUS_TIMEOUT.as_secs() < CHECK_TIMEOUT.as_secs());
     assert!(CHECK_TIMEOUT.as_secs() < STOP_TIMEOUT.as_secs());
     assert!(STOP_TIMEOUT.as_secs() < START_TIMEOUT.as_secs());
     assert!(START_TIMEOUT.as_secs() <= 60);
     // 新两档各自挂在链条上，而不是硬塞进那条全序里：`installApk` 与 `checkConfig` 允许同档
     // （两者都是「一次本地重活」量级），故这里用 `<=` 而不是 `<` —— 写 `<` 会逼下一个人为了
     // 满足一条并不存在的约束去改一个与它无关的数。
-    assert!(AUTH_STATUS_TIMEOUT.as_secs() < INSTALL_APK_TIMEOUT.as_secs());
     assert!(INSTALL_APK_TIMEOUT.as_secs() <= CHECK_TIMEOUT.as_secs());
     assert!(STOP_TIMEOUT.as_secs() < INSTALLED_APPS_TIMEOUT.as_secs());
     assert!(INSTALLED_APPS_TIMEOUT.as_secs() < START_TIMEOUT.as_secs());
-    // 本地状态档与授权档同量级（都是一次无重活的往返），必须短于任何「真干活」的一档。
-    assert!(LOCAL_STATE_TIMEOUT.as_secs() <= AUTH_STATUS_TIMEOUT.as_secs());
     assert!(LOCAL_STATE_TIMEOUT.as_secs() < CHECK_TIMEOUT.as_secs());
 };
 
@@ -384,33 +372,6 @@ pub(crate) struct ApkHandoff {
     pub handed_off: bool,
     /// 没交出去的原因码（Kotlin 侧 `REASON_*`）。`handed_off == true` 时恒 `None`。
     pub reason: Option<String>,
-}
-
-/// 系统 VPN 授权状态的三态（设置页那颗状态芯片的真值）。
-///
-/// 🔴 `Unknown` **不是** `Denied` 的同义词。桥未接线 / 超时 / Kotlin 侧抛异常都落 `Unknown`，
-/// 把它们折成 `Denied` 等于**编一个事实**（IA §2.4「没有登记来源的数据位不许编」），而且方向是
-/// 有害的那一边：用户会被指去系统设置里授予一个其实已经给过的权限。
-///
-/// `allow(dead_code)` **只挂在非 Android**：那里 [`auth_status`] 结构上只可能返回 `Unknown`，
-/// 另两支自然是死代码。Android 编译单元里不挂 —— 真有一支变死时它照常自曝（本仓既定口径：
-/// 不用一个无条件的 allow 把「真的死了」那天一并盖住，见 `app_language.rs:68`）。
-#[cfg_attr(
-    not(target_os = "android"),
-    allow(
-        dead_code,
-        reason = "non-Android has no system VPN authorization object; only Unknown is reachable"
-    )
-)]
-#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize)]
-#[serde(rename_all = "camelCase")]
-pub(crate) enum VpnAuthState {
-    /// Android 当前报告本应用持有 VPN。
-    Authorized,
-    /// 兼容旧版原生桥明确返回的未授权。
-    Denied,
-    /// 系统未提供足以确认授权状态的观察结果。
-    Unknown,
 }
 
 /// 桥失败的两轴：用户可见消息 + [`code`] 模块里的结构化码。
@@ -1365,61 +1326,6 @@ async fn check_config_reply(config_json: &str) -> Result<CheckResponse, String> 
         // 非 Android 走不到这里（调用点在解析不到核二进制时已经 fail-open 早退）。真走到了也
         // 只是多一条 fail-open 的放行，绝不 panic —— 起核路径上不接受「判据本身把进程搞崩」。
         Err("本平台没有 Android 起核桥".to_string())
-    }
-}
-
-/// 为设置页被动读取系统 VPN 授权证据。没有可确认的系统观测时返回 `Unknown`。
-pub(crate) async fn auth_status() -> VpnAuthState {
-    #[cfg(target_os = "android")]
-    {
-        /// Kotlin `vpnAuthStatus` 的回包。`null` 代表没有观察到本应用持有当前 VPN。
-        #[derive(serde::Deserialize)]
-        struct AuthStatusResponse {
-            authorized: Option<bool>,
-        }
-        let plugin = match plugin_handle() {
-            Ok(p) => p,
-            Err((msg, _)) => {
-                log::warn!("VPN 授权状态读不到（桥未接线）：{msg}");
-                return VpnAuthState::Unknown;
-            }
-        };
-        match call_with_budget::<AuthStatusResponse, _>(
-            plugin,
-            "vpnAuthStatus",
-            (),
-            AUTH_STATUS_TIMEOUT,
-            None,
-        )
-        .await
-        {
-            Ok(r) => match r.authorized {
-                Some(true) => VpnAuthState::Authorized,
-                Some(false) => VpnAuthState::Denied,
-                None => VpnAuthState::Unknown,
-            },
-            Err(BridgeCallError::Invoke(e)) => {
-                log::warn!("VPN 授权状态读不到（Kotlin 侧拒绝）：{e}");
-                VpnAuthState::Unknown
-            }
-            Err(BridgeCallError::TimedOut) => {
-                log::warn!(
-                    "VPN 授权状态读不到（{}s 无回应，前台无 Activity？）",
-                    AUTH_STATUS_TIMEOUT.as_secs()
-                );
-                VpnAuthState::Unknown
-            }
-            Err(BridgeCallError::TaskFailed(e)) => {
-                log::warn!("VPN 授权状态读不到（投递腿异常）：{e}");
-                VpnAuthState::Unknown
-            }
-        }
-    }
-    #[cfg(not(target_os = "android"))]
-    {
-        // 本平台没有系统 VPN 授权这个对象（桌面走提权助手）。返 `Unknown` 而不是 `Authorized`：
-        // 「这里没有这件事」与「这件事成立」是两回事，后者会让不该出现的一行说一句假话。
-        VpnAuthState::Unknown
     }
 }
 

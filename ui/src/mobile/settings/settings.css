@@ -70,9 +70,6 @@
   break-inside: avoid;
 }
 
-/* Keep the glyph next to the label while its full touch target uses the surrounding space. */
-[data-setting='vpn-authorization'] .m-info-icon-only { margin-inline: -8px -6px; }
-
 .ms-force-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .ms-force-head > span { min-width: 0; overflow-wrap: anywhere; }
 .ms-mesh-status { font-size: .875rem; font-weight: 400; color: hsl(var(--fg)); }

@@ -3004,9 +3004,9 @@ const CFG_REGISTRY: &[CfgSite] = &[
     (
         "src-tauri/src/runtime/proxy/android_bridge.rs",
         "target_os = \"android\"",
-        35,
+        33,
         IosSide::DiffersRight,
-        "整条 Rust ↔ Kotlin/libbox 桥及 Activity 方向设置（`PluginHandle`、JNI 调用、`VpnService` 授权查询）。\
+        "整条 Rust ↔ Kotlin/libbox 桥及 Activity 方向设置（`PluginHandle`、JNI 调用、`VpnService` 授权请求）。\
          iOS 不编译它是**对的**：这是 Android 的插件 API，iOS 上一个符号都不存在。\
          iOS 侧将来要的是**另一条桥**（`NEPacketTunnelProvider` + 扩展进程内 libbox），\
          那是一份新文件、新 cfg，不是把本文件扩成 `any(android, ios)`。\n\
@@ -3031,10 +3031,9 @@ const CFG_REGISTRY: &[CfgSite] = &[
     (
         "src-tauri/src/runtime/proxy/android_bridge.rs",
         "not(target_os = \"android\")",
-        14,
+        12,
         IosSide::DiffersRight,
-        "本文件的非 Android 桩：每一处都返 `Err(\"Android 起核桥在本平台不存在\")` 或等价的\
-         `Unknown`（含 `VpnAuthState` 那条 `cfg_attr(not(android), allow(dead_code))`）。\
+        "本文件的非 Android 桩返回能力缺席或未观测到状态。\
          iOS 落这一侧是**诚实的**：今天它确实没有桥。桩返 Err 而不是假成功，\
          正是本仓「能力缺席就显式说不支持」的口径。\n\
          2026-09-06 由 6 处增至 10 处：W-09b / W-21 各带来一处非 Android 桩 + 一条\
@@ -4921,7 +4920,8 @@ const IOS_SIDE_CENSUS: &[(&str, usize)] = &[
     // removing their Android-only dispatch sites.
     // Explicit legacy VPN recovery adds 12 iOS sites across IPC, outcomes, preflight and producer custody.
     // Native tab navigation adds one iOS window-command site.
-    ("DiffersRight", 495),
+    // Removing the passive VPN authorization query deletes four Android bridge sites.
+    ("DiffersRight", 491),
     // Plan-first node edits add two sites whose iOS side needs device evidence:
     // save-only beside pending changes (server.rs) and immediate deferred deletions
     // while stopped, now shared by every offline edit in runtime_config.rs.

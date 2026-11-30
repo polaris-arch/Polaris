@@ -80,7 +80,7 @@ const MGMT_API_ADJUDICATED = {
 /** 提权助手：移动端没有 helper 进程 —— 隧道来自 `VpnService`，权限来自系统授权弹窗。 */
 const HELPER_IS_VPN_SERVICE = {
   file: 'src-tauri/gen/android/app/src/main/java/com/polaris2/app/vpn/PolarisVpnPlugin.kt',
-  mustContain: 'fun vpnAuthStatus(invoke: Invoke)',
+  mustContain: 'fun requestVpnPermission(invoke: Invoke)',
 } as const;
 
 /**
@@ -657,7 +657,7 @@ export const SETTINGS_PARITY: ScreenParityRegister = {
     {
       id: 'SettingsHelper.tsx|k:helper.recheck',
       disposition: { kind: 'platform-absent', evidence: HELPER_IS_VPN_SERVICE },
-      note: '安装失败的只读恢复入口；已有状态重检的分支不重复显示。移动端无 helper，授权状态由 vpnAuthStatus 常驻呈现。',
+      note: '安装失败的只读恢复入口。移动端无 helper，点击连接时由系统请求 VPN 授权。',
     },
     {
       id: 'SettingsHelper.tsx|k:helper.recheck#2',
@@ -667,7 +667,7 @@ export const SETTINGS_PARITY: ScreenParityRegister = {
     {
       id: 'SettingsHelper.tsx|k:helper.recheck#3',
       disposition: { kind: 'platform-absent', evidence: HELPER_IS_VPN_SERVICE },
-      note: '检查中的显式状态重读入口；移动端授权状态由 vpnAuthStatus 呈现。',
+      note: '检查中的显式状态重读入口。移动端无 helper，VPN 权限由连接入口核验。',
     },
 
     {
@@ -1012,12 +1012,9 @@ export const SETTINGS_PARITY: ScreenParityRegister = {
       id: 'SettingsHelper',
       disposition: {
         kind: 'platform-absent',
-        evidence: {
-          file: 'src-tauri/gen/android/app/src/main/java/com/polaris2/app/vpn/PolarisVpnPlugin.kt',
-          mustContain: 'fun vpnAuthStatus(invoke: Invoke)',
-        },
+        evidence: HELPER_IS_VPN_SERVICE,
       },
-      note: '提权助手页。移动端没有 helper 进程：隧道来自 `VpnService`，权限来自系统授权弹窗 —— 锚指的就是那个替代对象的后端腿。它的替代不是「助手页的移动版」，而是根页上一行 VPN 授权（回答同一个用户问题、对着完全不同的对象）。',
+      note: '提权助手页。移动端隧道由系统 VPN 接口建立，首次从应用连接时完成系统授权。',
     },
 
     /* ── 三个非子页的块 ──────────────────────────────────────────────────── */

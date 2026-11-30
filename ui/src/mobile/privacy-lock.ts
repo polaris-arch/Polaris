@@ -31,8 +31,7 @@
  *
  * # 为什么闲置计时抽成一个吃「事件靶子」的普通函数
  *
- * 与 `MobileSettingsScreen.watchVpnAuth` 同一条理由（那份头注写得更细）：本仓 vitest 跑
- * `environment:'node'`、没有 jsdom，`renderToStaticMarkup` 不跑 effect ⇒ 计时逻辑若留在 hook 体里，
+ * 本仓 vitest 跑 `environment:'node'`、没有 jsdom，`renderToStaticMarkup` 不跑 effect ⇒ 计时逻辑若留在 hook 体里，
  * 「把 arm 整段删掉」这个变异**没有任何门守得住**。抽出来之后判据能喂一个假靶子 + 假计时器直接驱动它。
  */
 

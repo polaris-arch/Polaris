@@ -1196,7 +1196,6 @@ pub fn run() {
             // ── OpenConnect / OpenVPN rc.2 原生状态与认证 ──
             vpn_get_status,
             // 系统 VPN 授权状态（移动端；桌面恒 `unknown`，那里没有这个对象）
-            vpn_auth_status,
             openconnect_submit_auth_form,
             openconnect_submit_auth_browser,
             openconnect_cancel_auth,

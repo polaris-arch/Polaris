@@ -49,8 +49,8 @@
  *
  * # 已知盲区（写出来，不假装覆盖）
  *
- * A10 只覆盖「回包在 `@Command` 方法体里就地 `put(` 出来」的命令（今天是 `checkConfig` 与
- * `vpnAuthStatus`）。`statsPoll` / `connectionsPoll` 的帧由 `StatsBridge` 的编码器造，方法体里一个
+ * A10 只覆盖「回包在 `@Command` 方法体里就地 `put(` 出来」的命令，例如 `checkConfig` 与
+ * `systemStartStatus`。`statsPoll` / `connectionsPoll` 的帧由 `StatsBridge` 的编码器造，方法体里一个
  * `put(` 都没有 —— 那一族由 A8 逐键对拍。分流按「方法体里有没有 `put(`」做，不按命令名维护一张会烂的表；
  * 代价是「本该就地造回包却一个 put 都没写」这种形态 A10 看不见（它会先在 A1/A3 或运行期显性失败）。
  *
@@ -433,7 +433,7 @@ for (const file of kotlinFiles) {
 // A5 FLOOR：判据自己塌掉时转红，而不是空跑绿
 // ════════════════════════════════════════════════════════════════════════════
 
-// start / stop / checkConfig / vpnAuthStatus（K4 起停核 + 授权状态）
+// start / stop / checkConfig / requestVpnPermission（K4 起停核与系统授权）
 // + {stats,connections}×{Open,Poll,Close}（K5 数据面）
 const COMMAND_FLOOR = 10;
 const rustCommandNames = new Set(rustCalls.map((c) => c.command));
@@ -522,9 +522,8 @@ for (const [name, kt] of kotlinCommands) {
 // ════════════════════════════════════════════════════════════════════════════
 // A10：**回包**字段面（Kotlin 就地构造的那些命令）
 //
-// A1/A3 只对拍命令**名**，A2/A2b 只对拍**入参**。一个无载荷命令（如 `vpnAuthStatus`）因此只被
-// 名字这一条守着 —— 而它真正会静默漂的地方在**回包**：Kotlin 把键改成 `granted`、Rust 还在读
-// `authorized`，两侧都编得过，真机上表现为「状态永远读不到」，且没有任何一条既有断言会红。
+// A1/A3 核对命令名，A2/A2b 核对入参。A10 核对回包，防止两侧仍能编译但字段不再匹配，
+// 例如 Kotlin 改了 `systemStartStatus` 的可选 `phase` 键而 Rust 仍在读 `phase`。
 //
 // 判据取两侧源码互为真值，双向：
 //   · Kotlin 发的每个键都必须在 Rust 回包类型的 serde 字段面里（多发 ⇒ 两侧字段面开始漂）；
@@ -579,13 +578,11 @@ for (const call of rustCalls) {
   }
 }
 // FLOOR 用 `fail` 而不是 `hardFail`：它照样让本门 rc=1（空集合恒绿被挡住），但**不提前退出**。
-// 用 hardFail 实测过一次代价：把 Kotlin 的 `@Command fun vpnAuthStatus` 改个名，A1/A3 本该点名
-// 「Rust 调 vpnAuthStatus，Kotlin 侧没有同名方法」，却被这条先一步 exit 掉 —— 判据说了话，
-// 但说的是**离真因最远**的那句。本条自己不为下游供数，没有「继续跑会产出垃圾」的理由。
+// 继续运行能保留 A1/A3 给出的具体命令名等诊断。
 if (inlineResponseContracts < 2) {
   fail(
     `A10 FLOOR：只对拍到 ${inlineResponseContracts} 个「就地造回包」的命令（下限 2：checkConfig 的 ` +
-      `{error}、vpnAuthStatus 的 {authorized}）。要么其中一条腿被删了，要么 put(/turbofish 的解析 ` +
+      `{error}、systemStartStatus 的 {phase}）。要么命令被删了，要么 put(/turbofish 的解析 ` +
       `塌了 —— 两种都不许静默放行。`
   );
 }

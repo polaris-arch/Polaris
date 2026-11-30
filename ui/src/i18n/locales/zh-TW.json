@@ -3102,13 +3102,6 @@
       "notificationsDesc": "代理異常與斷線、Tailscale 登入提示會經系統通知送達。",
       "notificationsPermission": "首次傳送時會向系統申請通知權限；被拒絕則靜默不送。連線時狀態列那條常駐通知由 VPN 服務本身發出，不受這個開關控制。"
     },
-    "vpnAuth": {
-      "title": "VPN 授權",
-      "desc": "在首頁點選「連線」，並在系統詢問時允許 VPN。",
-      "granted": "已授權",
-      "denied": "未授權",
-      "unknown": "連線時確認"
-    },
     "update": {
       "channelBlock": "應用程式更新",
       "appTitle": "應用程式更新",

@@ -287,7 +287,6 @@ const READ_CALLS: readonly string[] = [
   'api.privacy.hasPassword',
   // `<域>Api.<方法>` 门面上的读腿（判据面新纳入的那一类，见 `WRITE_CALLS` 头注）。
   'versionApi.getInfo',
-  'vpnApi.getAuthStatus',
   // 锁屏密码那一行的状态回读（「设没设过密码」）。**写**那一侧（`privacyApi.setPassword`）
   // 不在这张表里 —— 它罩在设置屏的 `commit('privacy-password', …)` 里。
   'privacyApi.hasPassword',

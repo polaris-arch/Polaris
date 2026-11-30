@@ -94,7 +94,6 @@ export const IPC_CHANNELS = {
   VPN_GET_STATUS: 'vpn_get_status',
   // 系统 VPN 授权状态（移动端设置页那一行；桌面恒 `unknown`，那里没有这个对象）。
   // 与上一行同前缀但不是同一族：那条报的是 OpenConnect/OpenVPN 出站协议的会话状态。
-  VPN_AUTH_STATUS: 'vpn_auth_status',
   OPENCONNECT_SUBMIT_AUTH_FORM: 'openconnect_submit_auth_form',
   OPENCONNECT_SUBMIT_AUTH_BROWSER: 'openconnect_submit_auth_browser',
   OPENCONNECT_CANCEL_AUTH: 'openconnect_cancel_auth',

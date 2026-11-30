@@ -10,7 +10,6 @@ import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
 import android.content.pm.ResolveInfo
 import android.net.ConnectivityManager
-import android.net.NetworkCapabilities
 import android.net.Uri
 import android.net.VpnService
 import android.os.Build
@@ -722,27 +721,6 @@ class PolarisVpnPlugin(private val activity: Activity) : Plugin(activity) {
         }
     }
 
-    /** An active VPN that Android identifies as ours is positive authorization evidence. */
-    @Command
-    fun vpnAuthStatus(invoke: Invoke) {
-        Thread({
-            try {
-                // prepare() can take over from another VPN. Only connection paths may call it.
-                val connectivity = activity.getSystemService(ConnectivityManager::class.java)
-                val capabilities = connectivity?.run { activeNetwork?.let(::getNetworkCapabilities) }
-                val ownVpn = Build.VERSION.SDK_INT >= Build.VERSION_CODES.R &&
-                    capabilities?.hasTransport(NetworkCapabilities.TRANSPORT_VPN) == true &&
-                    capabilities.ownerUid == activity.applicationInfo.uid
-                val result = JSObject()
-                result.put("authorized", if (ownVpn) true else JSONObject.NULL)
-                invoke.resolve(result)
-            } catch (e: Throwable) {
-                Log.w(TAG, "读取 VPN 授权状态失败", e)
-                invoke.reject(e.message ?: e.toString())
-            }
-        }, "polaris-vpn-auth").start()
-    }
-
     // ── 不经桥起核（always-on / 开机 / 系统重拉）的对账与开机自启开关 ─────────────────────
 
     /** Observe the current ownerless VPN and register to reread on phase changes. */
@@ -966,10 +944,9 @@ class PolarisVpnPlugin(private val activity: Activity) : Plugin(activity) {
      * `startActivity` **之前**用 `canRequestPackageInstalls()` 显式问一次，并把答案带回 Rust。
      * 判据在 `src-tauri/tests/android_native_surface_wiring.rs`（安装器不静默失败门）。
      *
-     * # 为什么这里可以有副作用（对比 [vpnAuthStatus] 的「读状态不许弹窗」）
+     * # 安装器只响应用户操作
      *
-     * [vpnAuthStatus] 是按**节奏**被调的只读腿，它弹任何东西都是骚扰。本命令相反：它由用户
-     * 亲手按下「安装」引出。授权设置由 [requestApkInstallPermission] 独立等待；本命令只交付
+     * 用户点击「安装」才会调用本命令。授权设置由 [requestApkInstallPermission] 独立等待；本命令只交付
      * 已授权的包，且再次检查授权，防止两条命令之间权限被撤销。
      *
      * # 为什么不用 `PackageInstaller` 会话式
