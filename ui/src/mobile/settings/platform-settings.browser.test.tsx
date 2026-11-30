@@ -13,7 +13,7 @@ import { BackupPage } from '/src/mobile/settings/BackupPage';
 import { UpdatePage } from '/src/mobile/settings/UpdatePage';
 import { MobileSettingsScreen } from '/src/mobile/settings/MobileSettingsScreen';
 import { MobileShell } from '/src/mobile/MobileShell';
-import { installIosLayout } from '/src/mobile/ios-layout';
+import { installAndroidFoldLayout, installIosLayout } from '/src/mobile/ios-layout';
 import { AppAddPanel } from '/src/mobile/forms/AppAddPanel';
 import { MobileRulesScreen } from '/src/mobile/screens/rules/RulesScreen';
 import { useAppStore } from '/src/store/app-store';
@@ -37,6 +37,7 @@ if (duoDetail && document.documentElement.dataset.mobileOs === 'ios') {
   document.documentElement.dataset.iosLayoutSource = 'uikit-viewport';
   installIosLayout();
 }
+if (duoDetail && document.documentElement.dataset.mobileOs === 'android') installAndroidFoldLayout();
 const control = window.__platformSettings = { bootReads: 0, bootWrites: [], backupReads: 0,
   passwordReads: [], skipCalls: [], writes: [], boot: true, authReads: 0, installedReads: 0, saves: [],
   orientation: false, orientationReads: 0, orientationWrites: [], changeLanguage: syncLanguageChoice };
@@ -152,6 +153,19 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile platform setti
     const page = await browser.newPage({ viewport: { width, height } });
     try {
       await page.goto(origin + '/__platform-settings?os=' + os + '&page=duo-detail');
+      if (os === 'android') {
+        await page.evaluate(({ width, height }) => {
+          const root = document.documentElement;
+          root.style.setProperty('--safe-t', '24px');
+          root.style.setProperty('--safe-l', '66px');
+          root.style.setProperty('--safe-b', '24px');
+          window.__polarisAndroidViewport = { sequence: 1, value: {
+            width, height, windowAspectRatio: width / height, verticalBarSide: 'unspecified', reservedRegions: [],
+          } };
+          window.dispatchEvent(new Event('polaris-android-viewport-change'));
+        }, { width, height });
+        await page.waitForFunction(() => document.documentElement.dataset.mobileNavigationRail === 'right');
+      }
       const categories = page.locator('.ms-categories');
       const detail = page.locator('.ms-detail');
       const measureGap = async (section: ReturnType<Page['locator']>) => {
@@ -167,6 +181,17 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile platform setti
       if (split) {
         const layout = await page.locator('.ms-layout').boundingBox();
         expect((await categories.boundingBox())!.width).toBeLessThanOrEqual(layout!.width / 4 + 1);
+        const bottom = await page.locator('.m-scroll').evaluate(el => el.getBoundingClientRect().bottom);
+        for (const section of [categories, detail]) {
+          const pane = await section.evaluate(el => {
+            el.scrollTo({ top: el.scrollHeight, behavior: 'instant' });
+            return { bottom: el.getBoundingClientRect().bottom, tail: getComputedStyle(el).paddingBottom,
+              end: el.scrollHeight - el.clientHeight - el.scrollTop };
+          });
+          expect(pane.bottom).toBeCloseTo(bottom, 0);
+          expect(pane.tail).toBe('12px');
+          expect(pane.end).toBeLessThanOrEqual(1);
+        }
       }
     } finally { await page.close(); }
   });

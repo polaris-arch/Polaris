@@ -50,6 +50,11 @@
   min-height: 0;
 }
 .ms-layout[data-split='true'] > section { min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
+@media (orientation: landscape) {
+  /* Each pane scrolls independently. Its end gap belongs after its last card. */
+  .m-shell[data-settings-layout='split'] .m-page { padding-bottom: 0; }
+  .ms-layout[data-split='true'] > section { padding-bottom: var(--m-page-end-gap); }
+}
 :root[dir='rtl'][data-fold-posture='book'] .ms-layout[data-split='true'] > .ms-categories { grid-column: 2; grid-row: 1; }
 :root[dir='rtl'][data-fold-posture='book'] .ms-layout[data-split='true'] > .ms-detail { grid-column: 1; grid-row: 1; }
 .ms-layout[data-split='true'] .ms-flow { display: flex; flex-direction: column; column-count: auto; width: 100%; margin-inline: 0; }

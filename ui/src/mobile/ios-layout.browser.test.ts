@@ -244,6 +244,10 @@ describe('local UIKit reserved-region consumption', () => {
       await updateUIKit(false, 'unspecified', 844, 390);
       await settle(page);
       expect((await page.locator('.m-nav').boundingBox())!.x).toBe(0);
+      expect(await page.locator('.m-page').evaluate(el => {
+        const style = getComputedStyle(el);
+        return [style.paddingTop, style.paddingBottom];
+      })).toEqual(['12px', '12px']);
       const phoneNav = page.locator('.m-nav');
       for (const side of ['left', 'right'] as const) {
         await updateUIKit(false, 'unspecified', 844, 390, false, { [side]: 59 });
@@ -373,6 +377,8 @@ describe('local UIKit reserved-region consumption', () => {
       expect((await content.boundingBox())!).toMatchObject({ x: 64, width: 859 });
       expect(await page.locator('.m-page').evaluate(el => parseFloat(getComputedStyle(el).paddingRight))).toBeGreaterThanOrEqual(66);
       await observe(page, 'android-cutout-right', ['.m-nav', '.m-nav-item', '.m-screen-viewport', '.m-page']);
+      await page.locator('.m-pending-slot').evaluate(el => el.replaceChildren());
+      expect(await content.evaluate(el => el.getBoundingClientRect().bottom)).toBe(387); // 411px less the 24px system inset.
       await page.evaluate(() => {
         document.querySelector<HTMLElement>('.m-shell')!.dataset.navigation = 'hidden';
         document.querySelector('.m-nav')!.remove();

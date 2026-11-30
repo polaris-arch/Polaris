@@ -196,6 +196,7 @@ body {
  * 只给 `--page-inset` 会让首字母压在挖孔底下。
  */
 .m-page {
+  --m-page-end-gap: var(--sp-4);
   display: flex;
   flex-direction: column;
   width: 100%;
@@ -203,10 +204,14 @@ body {
   margin-inline: auto;
   gap: var(--section-gap);
   padding-top: var(--sp-3); /* 头 → 第一个 section：12 */
-  padding-bottom: var(--sp-4); /* 导航停靠在滚动区**之外**，故这里只需要一段收尾留白 */
+  padding-bottom: var(--m-page-end-gap); /* 导航在滚动区之外，这里只留内容收尾间距。 */
   padding-left: calc(var(--page-inset) + var(--safe-l));
   padding-right: calc(var(--page-inset) + var(--safe-r));
   box-sizing: border-box;
+}
+
+@media (orientation: landscape) {
+  .m-page { --m-page-end-gap: var(--sp-3); }
 }
 
 /* 断点：medium ≥ 37.5em、expanded ≥ 52.5em（`core.json#breakpoints`）。

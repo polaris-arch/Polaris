@@ -374,6 +374,13 @@
 :root:where([data-mobile-os='android'][data-mobile-navigation-rail]) { --nav-icon: 18px; --nav-indicator-w: 2px; }
 :root:where([data-mobile-os='android'][data-mobile-navigation-rail='left']) .m-shell[data-navigation='visible'] { padding-left: calc(var(--m-navigation-rail-width) + var(--safe-l)); }
 :root:where([data-mobile-os='android'][data-mobile-navigation-rail='right']) .m-shell[data-navigation='visible'] { padding-right: calc(var(--m-navigation-rail-width) + var(--safe-r)); }
+@media (orientation: landscape) {
+  /* With side navigation and no pending controls, the dock only clears the system inset. */
+  :root:where([data-mobile-os='android'][data-mobile-navigation-rail]) .m-dock:has(> .m-pending-slot:empty) {
+    background: transparent;
+    border-top: 0;
+  }
+}
 :root:where([data-mobile-os='android'][data-mobile-navigation-rail='left']) .m-nav,
 :root:where([data-mobile-os='android'][data-mobile-navigation-rail='right']) .m-nav {
   position: fixed;
