@@ -99,11 +99,15 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
                     self.lifecycle.complete(token, phase: "failed", stopped: true,
                                             error: error.localizedDescription)
                     self.publishReport()
-                    self.logger.error("Tunnel start failed: \(error.localizedDescription, privacy: .public)")
+                    self.logger.error("Tunnel start failed: \(error.localizedDescription, privacy: .private)")
                     completion.finish(error)
                 }
             }
-        } catch { completion.finish(error) }
+        } catch {
+            let failure = error as NSError
+            logger.error("Tunnel start admission failed: \(failure.domain, privacy: .private) (\(failure.code, privacy: .public))")
+            completion.finish(error)
+        }
     }
 
     override func stopTunnel(with reason: NEProviderStopReason, completionHandler: @escaping () -> Void) {

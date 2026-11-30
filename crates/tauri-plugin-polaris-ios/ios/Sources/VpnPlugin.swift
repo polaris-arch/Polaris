@@ -2,6 +2,7 @@ import CryptoKit
 import Darwin
 import Foundation
 import NetworkExtension
+import os
 import Tauri
 import WebKit
 import UIKit
@@ -1215,6 +1216,10 @@ final class VpnPlugin: Plugin {
             manager.connection.fetchLastDisconnectError { error in
                 DispatchQueue.main.async {
                     guard self.current(op) else { return }
+                    if let failure = error as NSError?, failure.domain == NEVPNConnectionErrorDomain {
+                        Logger(subsystem: "com.polaris.app", category: "VPN").error(
+                            "NE disconnect error observed during Start: \(failure.domain, privacy: .public) (\(failure.code, privacy: .public))")
+                    }
                     let report = try? self.snapshot(manager)
                     let message = report?["cleanupError"] as? String ?? report?["lastError"] as? String
                     self.finish(op, error: error ?? vpnError(message ?? "The packet tunnel stopped before connecting."))
