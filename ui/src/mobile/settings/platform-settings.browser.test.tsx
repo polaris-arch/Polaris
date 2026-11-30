@@ -187,6 +187,8 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile platform setti
         expect(row.x).toBeCloseTo(card.x + 1, 0);
         expect(row.width).toBeCloseTo(card.width - 2, 0);
         expect(await selected.evaluate(el => getComputedStyle(el).paddingInlineStart)).toBe('10px');
+        const next = (await categories.locator('[data-push="display"]').boundingBox())!;
+        expect(next.y).toBeCloseTo(row.y + row.height, 1);
         const bottom = await page.locator('.m-scroll').evaluate(el => el.getBoundingClientRect().bottom);
         for (const section of [categories, detail]) {
           const pane = await section.evaluate(el => {

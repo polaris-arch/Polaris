@@ -259,6 +259,7 @@
   .ms-flow .ms-card { margin-bottom: 0; }
 }
 .ms-card { --ms-card-padding: 10px; padding: var(--ms-card-padding) !important; }
+.ms-layout[data-split='true'] .ms-categories .ms-card { row-gap: 0 !important; }
 @media (orientation: landscape) {
   /* In the catalog, the whole row is tappable; its contents keep the card's inset. */
   .ms-layout[data-split='true'] .ms-categories .ms-card { padding-inline: 0 !important; }
