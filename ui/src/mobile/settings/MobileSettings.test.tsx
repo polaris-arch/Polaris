@@ -1366,7 +1366,7 @@ describe('⑩ 写失败必须可见：每一个写操作都有行内回显（裁
         if (bindings && ts.isNamedImports(bindings)) {
           for (const binding of bindings.elements) {
             const imported = (binding.propertyName ?? binding.name).text;
-            if (imported === 'commitThemeChoice' || imported === 'commitLanguageChoice') wrappers.add(binding.name.text);
+            if (imported === 'commitLanguageChoice') wrappers.add(binding.name.text);
           }
         }
       }
@@ -1439,10 +1439,9 @@ describe('⑩ 写失败必须可见：每一个写操作都有行内回显（裁
   });
 
   it('write-chain AST controls reject detached writes, swallowed failures and lookalike helpers', () => {
-    const header = "import { commitThemeChoice, commitLanguageChoice } from './committed-appearance';\n";
+    const header = "import { commitLanguageChoice } from './committed-appearance';\n";
     const valid = [
       "commit('theme', update({}));",
-      "commit('theme', commitThemeChoice(update({}), () => apply()));",
       "commit('language', commitLanguageChoice(update({}), () => apply()));",
       "commit('auto-start', api.set(true).then(() => update({})));",
       "commit('auto-start', api.set(true).then(() => update({})).finally(() => refresh()));",
@@ -1454,15 +1453,15 @@ describe('⑩ 写失败必须可见：每一个写操作都有行内回显（裁
     expect(unguardedUpdates('swallowed-toggle-write.tsx', toggleRelay.replace('patch(v)', 'patch(v).catch(() => undefined)') + toggleWrite)).toHaveLength(1);
     const invalid = [
       "commit('theme', Promise.resolve()); update({});",
-      "commit('theme', commitThemeChoice(update({}).catch(() => undefined), () => apply()));",
-      "commit('theme', commitThemeChoice(update({}), () => apply()).catch(() => undefined));",
+      "commit('language', commitLanguageChoice(update({}).catch(() => undefined), () => apply()));",
+      "commit('language', commitLanguageChoice(update({}), () => apply()).catch(() => undefined));",
       "commit('theme', unknownWrapper(update({})));",
       "commit('theme', api.set(true).then(() => update({}), () => undefined));",
       "const callback = () => update({}); commit('theme', unrelated());",
       "toggleRow('theme', '', '', true, (v) => update({ value: v }));",
     ];
     invalid.forEach((body, index) => expect(unguardedUpdates(`invalid-write-${index}.tsx`, header + body)).toHaveLength(1));
-    expect(unguardedUpdates('lookalike-write.tsx', "function commitThemeChoice(p) { return p.catch(() => undefined); } commit('theme', commitThemeChoice(update({}), () => {}));")).toHaveLength(1);
+    expect(unguardedUpdates('lookalike-write.tsx', "function commitLanguageChoice(p) { return p.catch(() => undefined); } commit('language', commitLanguageChoice(update({}), () => {}));")).toHaveLength(1);
   });
 
   it('appearance ordering helpers preserve write rejection for commit feedback', async () => {

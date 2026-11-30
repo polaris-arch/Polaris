@@ -263,10 +263,10 @@ describe('① 取值口径只有一份：`data-theme`，不是系统夜间位', 
       readRepo('ui/src/styles/tokens.resolved.css'),
       '`tokens.resolved.css` 不再按 `[data-theme]` 选色 —— 那这个属性就不是生效主题了，整条腿的前提没了',
     ).toMatch(/:root\[data-theme='dark'\]/);
-    // b. 运行期写入点：设置→显示 改主题，写的是 `resolveTheme` 的返回值。
-    const display = readRepo('ui/src/mobile/settings/DisplayPage.tsx');
-    expect(display, 'DisplayPage 不再写 `data-theme`').toContain("'data-theme'");
-    expect(display, 'DisplayPage 写的不再是 `resolveTheme` 的返回值 —— 口径分叉了').toContain('resolveTheme(');
+    // b. 运行期写入点：移动外壳同步已提交偏好和系统主题。
+    const shell = readRepo('ui/src/mobile/MobileShell.tsx');
+    expect(shell).toContain('root.dataset.theme = theme');
+    expect(shell).toContain('resolveTheme(');
     // c. 冷启动写入点：主进程首帧前的种子（移动端加载的同样是主窗）。
     expect(
       readRepo('src-tauri/src/tray/model.rs'),
@@ -308,7 +308,7 @@ describe('③ 探针的上报契约（把 Kotlin 里那段 JS 跑一遍）', () 
     expect(run.observed[0].options.attributeFilter, '过滤器里没有 `data-theme`').toContain('data-theme');
   });
 
-  it('运行期改主题会上报新值（`DisplayPage` 的 `pickTheme` 走的就是这条）', () => {
+  it('运行期改主题会上报新值', () => {
     const run = runProbe({ bridgeName: BRIDGE, theme: 'light' });
     run.documentElement.setAttribute('data-theme', 'dark');
     expect(run.posted.map((p) => p.data), '改属性后没有补报 —— 用户切主题后状态栏会停在旧值').toEqual([

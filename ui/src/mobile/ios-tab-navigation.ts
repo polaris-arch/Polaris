@@ -1,6 +1,6 @@
 import { useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { useTranslation } from 'react-i18next';
-import { resolveTheme, type ThemeInput } from '@/components/layout/theme-state';
+import type { ThemeInput } from '@/components/layout/theme-state';
 import { appApi } from '@/ipc/api/system';
 import { DESTINATIONS, type DestinationId } from './destinations';
 
@@ -45,7 +45,7 @@ function changesDialog({ type, target, attributeName, oldValue, addedNodes, remo
   return false;
 }
 
-/** Coordinate UIKit tab presentation and the WebView's iOS appearance. */
+/** Coordinate UIKit tab presentation. */
 export function useIosTabNavigation(
   selected: DestinationId,
   visible: boolean,
@@ -65,25 +65,6 @@ export function useIosTabNavigation(
   const acceptsIntent = useRef(false);
   const needsRelease = useRef(false);
   const pending = useRef<Promise<void>>(Promise.resolve());
-
-  useLayoutEffect(() => {
-    const root = document.documentElement;
-    if (root.dataset.mobileOs !== 'ios' || uiTheme === undefined) return;
-    const pageColor = document.head.querySelector<HTMLMetaElement>('meta[name="theme-color"]') ??
-      document.head.appendChild(document.createElement('meta'));
-    if (!pageColor.name) pageColor.name = 'theme-color';
-    const media = uiTheme === 'system' ? window.matchMedia('(prefers-color-scheme: dark)') : undefined;
-    const apply = (): void => {
-      const theme = resolveTheme({ uiTheme, seed: undefined, systemDark: media?.matches ?? false });
-      if (root.dataset.theme !== theme) root.dataset.theme = theme;
-      const background = getComputedStyle(document.body).backgroundColor;
-      if (pageColor.content !== background) pageColor.content = background;
-    };
-    apply();
-    if (!media) return;
-    media.addEventListener('change', apply);
-    return () => media.removeEventListener('change', apply);
-  }, [uiTheme]);
 
   useLayoutEffect(() => {
     if (document.documentElement.dataset.mobileOs !== 'ios') return;

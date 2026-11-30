@@ -238,14 +238,14 @@ export function useConfig(): UseConfigResult {
     try {
       saved = await withConfigWriteLock(async () => {
         beginConfigMutation();
-        const writesIosTheme = 'uiTheme' in direct && typeof document !== 'undefined'
-          && document.documentElement.dataset.mobileOs === 'ios';
-        const serial = writesIosTheme ? useAppStore.getState().configPublication?.serial : undefined;
+        const mobileOs = typeof document === 'undefined' ? undefined : document.documentElement.dataset.mobileOs;
+        const writesMobileTheme = 'uiTheme' in direct && (mobileOs === 'ios' || mobileOs === 'android');
+        const serial = writesMobileTheme ? useAppStore.getState().configPublication?.serial : undefined;
         const saved = await configApi.patch(direct);
-        if (writesIosTheme) {
+        if (writesMobileTheme) {
           // Give a newer authoritative publication precedence over a delayed PATCH reply.
           useAppStore.setState((state) => state.configPublication?.serial === serial
-            ? { iosUiThemeCommit: { value: saved.uiTheme, serial } } : state);
+            ? { mobileUiThemeCommit: { value: saved.uiTheme, serial } } : state);
         }
         return saved;
       });

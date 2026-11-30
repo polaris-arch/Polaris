@@ -60,7 +60,7 @@ describe('withConfigWriteLock —— 串行语义', () => {
  */
 describe('接线：主窗里的配置事务必须都在闸门内', () => {
   const SRC = fileURLToPath(new URL('..', import.meta.url)); // ui/src/
-  const lockedSettingsPatch = /withConfigWriteLock\(async \(\) => \{\s*beginConfigMutation\(\);\s*const writesIosTheme = [^;]+;\s*const serial = [^;]+;\s*const saved = await configApi\.patch\(direct\);/;
+  const lockedSettingsPatch = /withConfigWriteLock\(async \(\) => \{\s*beginConfigMutation\(\);\s*const mobileOs = [^;]+;\s*const writesMobileTheme = [^;]+;\s*const serial = [^;]+;\s*const saved = await configApi\.patch\(direct\);/;
 
   /** 递归收集 ui/src 下的源码文件（去掉测试）。不含子进程、不依赖 git 索引（新文件也扫得到）。 */
   function sources(dir = SRC, out: string[] = []): string[] {

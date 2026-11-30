@@ -270,16 +270,9 @@ private const val THEME_PROBE_JS =
  * （立刻上报），要么随后一瞬被种子写上（`MutationObserver` 接住）—— 两种注入顺序都覆盖到，
  * 故用户看见 Polaris 页头的那一帧，状态栏已经是对的。
  *
- * ## 运行期三条腿
- *
- *  · **改主题**（设置→显示）：`DisplayPage` 落 `data-theme` → `MutationObserver` → 上报。
- *    这条腿不经任何 Tauri command，故也不需要在 Rust 侧加命令、不碰桌面平台一行代码。
- *  · **回前台 / 配置变化**：按最后一次已知值重申一次。`enableEdgeToEdge` 是 `onCreate`
- *    里的一次性调用，而本 Activity 的 `configChanges` **含 `uiMode`** ⇒ 系统深浅色切换时
- *    Activity 不重建、没有任何东西会重新施加外观。这两条是那条缺口的兜底。
- *  · 注意重算的依据仍是 `polarisDark`（即 `data-theme`），**不是**新的夜间位：移动入口没有桌面
- *    `AppShell` 那条 `matchMedia('change')` 监听 ⇒ `uiTheme='system'` 时系统切深浅色，页面颜色
- *    **不会跟着变**。此刻若把状态栏按新夜间位翻过去，制造的正是本条要修的那种失配。
+ * 运行期由 MobileShell 将用户选择或系统明暗解析为 `data-theme`，页面通过
+ * MutationObserver 通知原生。回到前台和配置变化时，原生重申最近的页面值；
+ * 若网页随后切换主题，同一观察器会再次同步系统栏。
  *
  * 投递方向与另两条量相反（web → 原生），故用 `WebViewCompat.addWebMessageListener` 而不是
  * `addJavascriptInterface`：前者能限定来源、回调保证在 UI 线程，且用的是本文件已经在用的
@@ -504,10 +497,7 @@ class MainActivity : TauriActivity() {
     super.onConfigurationChanged(newConfig)
     applyScreenOrientation(newConfig)
     webViewTarget?.let { publishFontScale(it) }
-    // 系统深浅色切换走的正是这里（`configChanges` 含 `uiMode` ⇒ Activity 不重建），
-    // 而 `enableEdgeToEdge` 是 `onCreate` 里的一次性调用 —— 不重申的话外观会停在旧值。
-    // **重申的是 `polarisDark`，不是新的夜间位**：页面颜色不跟随系统切换（移动入口没有
-    // `AppShell` 那条 matchMedia 监听），跟着夜间位翻就是在造本条要修的那种失配。
+    // uiMode 变化不会重建 Activity。系统栏沿用页面最近报告的有效主题。
     reapplySystemBarAppearance()
   }
 

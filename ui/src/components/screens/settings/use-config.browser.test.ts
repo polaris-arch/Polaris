@@ -9,14 +9,15 @@ const entry = `
 import React, { useEffect } from 'react';
 import { createRoot } from 'react-dom/client';
 import { useConfig } from '/src/components/screens/settings/use-config';
-import { useAppStore, acquireConfigSync, refreshConfig, selectIosUiTheme } from '/src/store/app-store';
+import { useAppStore, acquireConfigSync, refreshConfig, selectMobileUiTheme } from '/src/store/app-store';
 import { useStagedConfigStore } from '/src/store/staged-config-store';
 import { useDialogStore } from '/src/components/dialogs/dialog-store';
 import { setToastImpl } from '/src/lib/error-handler';
 import { IPC_CHANNELS as C } from '/src/domain/ipc-channels';
 import i18n, { i18nReady } from '/src/i18n';
 const params = new URLSearchParams(location.search);
-if(params.has('ios'))document.documentElement.dataset.mobileOs='ios';
+const mobileOs = ['ios', 'android'].find(os => params.has(os));
+if(mobileOs)document.documentElement.dataset.mobileOs=mobileOs;
 let disk = { mixedPort: 7890, controlPort: 9090, logLevel: 'info', desktopNotifications: true,
  hardwareAcceleration: true, windowEffects: true, rememberWindowSize: true,
  servers: [], subscriptions: [], selectedServerId: '__direct__', proxyMode: 'smart', proxyModeType: 'manual' };
@@ -24,7 +25,7 @@ let counter=0, app, ids=['a','b'], mounted=true;
 const handlers=new Map(), listeners=[], registrations=[], cleanupWaiters=new Map();
 const f=window.__config={hooks:{}, cleanups:{}, reads:[], writes:[], hotOnlyPorts:[], updates:[], toasts:[], prompts:0, cleanReads:0,
  holdReads:params.has('holdReads'), holdWrites:false, readFail:false, holdReady:params.has('holdReady'), hotOnlyStatus:'needsManual',
- state:()=>useAppStore.getState().config, theme:()=>selectIosUiTheme(useAppStore.getState()),
+ state:()=>useAppStore.getState().config, theme:()=>selectMobileUiTheme(useAppStore.getState()),
  disk:()=>disk, staged:()=>useStagedConfigStore.getState().entries,
  listenerCount:()=>listeners.filter(l=>l.event===C.EVENT_CONFIG_CHANGED).length,
  registrationCount:0, loading:()=>useAppStore.getState().configLoading,
@@ -169,20 +170,26 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('real mounted useConfi
   });
 
   it('P1 committed reply arrives after external B publication: no whole-config rollback',async()=>{
-    const page=await open();try{await ready(page);
-      await page.evaluate(()=>{const f=(window as any).__config;f.holdWrites=true;f.update('a',{controlPort:9001});});
+    const page=await open('android');try{await ready(page);
+      await page.evaluate(()=>{const f=(window as any).__config;f.holdWrites=true;f.update('a',{controlPort:9001,uiTheme:'dark'});});
       await expect.poll(async()=>(await read(page)).writes.length).toBe(1);
-      await page.evaluate(()=>{const f=(window as any).__config;f.commitWrite(0);f.external({controlPort:9010,desktopNotifications:false});});
+      await page.evaluate(()=>{const f=(window as any).__config;f.commitWrite(0);f.external({controlPort:9010,desktopNotifications:false,uiTheme:'light'});});
       await expect.poll(async()=>(await read(page)).state.controlPort).toBe(9010);
-      await page.evaluate(()=>(window as any).__config.finishWrite(0));
+      const beforeReply = await read(page);
+      expect(beforeReply.theme).toBe('light');
+      await page.evaluate(()=>{const f=(window as any).__config;f.holdReads=true;f.finishWrite(0);});
+      await expect.poll(async()=>(await read(page)).reads).toBeGreaterThan(beforeReply.reads);
+      expect((await read(page)).theme).toBe('light');
+      await page.evaluate(()=>{const f=(window as any).__config;f.holdReads=false;f.finishRead(f.reads.length-1);});
       await expect.poll(async()=>(await read(page)).updates[0].settled).toBe(true);
       const state=await read(page);expect(state.hooks.a.config.controlPort).toBe(9010);expect(state.state.desktopNotifications).toBe(false);
       expect(state.hooks.b.config.desktopNotifications).toBe(false);
+      expect(state.theme).toBe('light');
     }finally{await page.close();}
   });
 
-  it('saved direct values survive a read outage without reporting or repeating a failed save',async()=>{
-    const page=await open('ios');try{await ready(page);
+  it.each(['ios', 'android'])('%s saved direct values survive a read outage without reporting or repeating a failed save',async platform=>{
+    const page=await open(platform);try{await ready(page);
       await page.evaluate(()=>{const f=(window as any).__config;f.readFail=true;f.update('a',{controlPort:9001,uiTheme:'dark'},true);});
       await expect.poll(async()=>(await read(page)).updates[0].settled).toBe(true);
       const state=await read(page);expect(state.updates[0].error).toBeNull();expect(state.toasts).toEqual([]);expect(state.writes).toHaveLength(1);

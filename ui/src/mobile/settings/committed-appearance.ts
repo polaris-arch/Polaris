@@ -13,6 +13,5 @@ export function createCommittedChoice() {
   };
 }
 
-// One ordering per global setting, shared across page mounts and navigation.
-export const commitThemeChoice = createCommittedChoice();
+// Keep language writes ordered across page mounts and navigation.
 export const commitLanguageChoice = createCommittedChoice();

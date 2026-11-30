@@ -44,6 +44,7 @@
  */
 
 import { createContext, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactElement, type ReactNode } from 'react';
+import { resolveTheme } from '@/components/layout/theme-state';
 import type { UserConfig } from '@/contracts/types';
 import { captureTopDismissal } from './back-stack';
 import { BottomNavigation } from './BottomNavigation';
@@ -205,6 +206,33 @@ export function MobileShell({
   const scrollRef = useRef<HTMLDivElement>(null);
   const viewportRef = useRef<HTMLDivElement>(null);
   const pageRef = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    if (uiTheme === undefined) return; // Keep the native theme seed until config is known.
+    const root = document.documentElement;
+    const pageColor = root.dataset.mobileOs === 'ios'
+      ? document.head.querySelector<HTMLMetaElement>('meta[name="theme-color"]') ??
+        document.head.appendChild(document.createElement('meta'))
+      : null;
+    if (pageColor && !pageColor.name) pageColor.name = 'theme-color';
+    const media = uiTheme === 'system' ? window.matchMedia('(prefers-color-scheme: dark)') : undefined;
+    const apply = (): void => {
+      const theme = resolveTheme({ uiTheme, seed: undefined, systemDark: media?.matches ?? false });
+      if (root.dataset.theme !== theme) root.dataset.theme = theme;
+      if (pageColor) {
+        const background = getComputedStyle(document.body).backgroundColor;
+        if (pageColor.content !== background) pageColor.content = background;
+      }
+    };
+    apply();
+    if (!media) return;
+    const onVisibility = (): void => { if (!document.hidden) apply(); };
+    media.addEventListener('change', apply);
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => {
+      media.removeEventListener('change', apply);
+      document.removeEventListener('visibilitychange', onVisibility);
+    };
+  }, [uiTheme]);
   const [twoPaneSettings, setTwoPaneSettings] = useState(false);
   useLayoutEffect(() => {
     if (active !== 'settings') {

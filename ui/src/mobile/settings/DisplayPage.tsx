@@ -42,27 +42,17 @@
  *  · **语言**走 `syncLanguageChoice`：它同时写 localStorage 与 `i18n.changeLanguage`，而
  *    `i18n/index.ts` 冷启动读的正是那份 localStorage ⇒ 本次即时生效、下次冷启动也对。
  *    只写 config 不调它 = 改完语言界面不变，重启还是旧语言（移动入口没有桌面 `App.tsx` 那个校正 effect）。
- *  · **主题**写 config 之外还要当场落 `<html data-theme>`：冷启动那一格由主进程的
- *    `theme_boot_script` 播种。iOS 的外壳用同一份已提交配置协调 Web 和 UIKit，
- *    其余移动端在本页保存成功后更新。
+ *  · **主题**由主进程播种首帧，移动外壳读取已提交偏好，同步 Web 和原生栏。
  */
 
 import { useEffect, useState, type ReactElement } from 'react';
-import { commitThemeChoice, commitLanguageChoice } from './committed-appearance';
+import { commitLanguageChoice } from './committed-appearance';
 import { useTranslation } from 'react-i18next';
 import type { UserConfig } from '@/contracts/types';
 import { syncLanguageChoice } from '@/i18n';
-import { readInitialThemeSeed, resolveTheme } from '@/components/layout/theme-state';
 import { api } from '@/ipc';
 import { MobileSelect, MobileSwitch, SettingsGroup, SettingsRow } from './SettingsChrome';
 import type { MobileSettingsPageProps } from './settings-pages';
-
-/** 系统是否深色。非浏览器环境（判据的 SSR 渲染）回落浅色，与 `AppShell` 同口径。 */
-function systemDark(): boolean {
-  return typeof window !== 'undefined' && typeof window.matchMedia === 'function'
-    ? window.matchMedia('(prefers-color-scheme: dark)').matches
-    : false;
-}
 
 export function DisplayPage({ config, update, commit }: MobileSettingsPageProps): ReactElement {
   const { t } = useTranslation();
@@ -78,17 +68,6 @@ export function DisplayPage({ config, update, commit }: MobileSettingsPageProps)
     }), () => t('mobileSettings.display.orientationReadFailed'), () => current);
     return () => { current = false; };
   }, [commit, followScreenOrientation, t]);
-
-  function pickTheme(next: UserConfig['uiTheme']): void {
-    commit('theme', commitThemeChoice(update({ uiTheme: next }), () => {
-      if (typeof document !== 'undefined' && document.documentElement.dataset.mobileOs !== 'ios') {
-        document.documentElement.setAttribute(
-          'data-theme',
-          resolveTheme({ uiTheme: next, seed: readInitialThemeSeed(), systemDark: systemDark() }),
-        );
-      }
-    }));
-  }
 
   return (
     <>
@@ -129,7 +108,7 @@ export function DisplayPage({ config, update, commit }: MobileSettingsPageProps)
             <MobileSelect
               value={theme}
               ariaLabel={t('settings.appearance.theme')}
-              onChange={(v) => pickTheme(v as UserConfig['uiTheme'])}
+              onChange={(v) => commit('theme', update({ uiTheme: v as UserConfig['uiTheme'] }))}
             >
               <option value="system">{t('settings.appearance.system')}</option>
               <option value="dark">{t('settings.appearance.dark')}</option>

@@ -76,8 +76,8 @@ function NativeTabsFixture() {
 }
 const root=createRoot(document.getElementById('root'));
 if(location.search.includes('native-tabs')){
- document.documentElement.dataset.mobileOs='ios';
- document.documentElement.dataset.theme='dark';
+ document.documentElement.dataset.mobileOs=location.search.includes('android-theme')?'android':'ios';
+ document.documentElement.dataset.theme=location.search.includes('android-theme')?'light':'dark';
  let sequence=0;
  let failures=0;
  const documentId=crypto.randomUUID();
@@ -120,6 +120,39 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('shared sheet focus in
     browser = await chromium.launch({ headless: true, executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH });
   }, 30_000);
   afterAll(async () => { await browser?.close(); await server?.close(); });
+  it('keeps Android system appearance live after hydration and releases it on unmount', async () => {
+    const page = await browser.newPage({ colorScheme: 'light' });
+    try {
+      await page.goto(origin + '/__sheet-focus?native-tabs&android-theme&theme-hydration');
+      await page.locator('.m-nav').waitFor();
+      const setTheme = (theme: string) => page.evaluate(theme => (window as any).__nativeTabs.theme(theme), theme);
+      const checkTheme = (theme: string) => page.waitForFunction(theme => document.documentElement.dataset.theme === theme, theme, { timeout: 3000 });
+      await checkTheme('light');
+      await setTheme('system');
+      await checkTheme('light');
+      await page.emulateMedia({ colorScheme: 'dark' });
+      await checkTheme('dark');
+      await page.evaluate(() => {
+        document.documentElement.dataset.theme = 'light';
+        document.dispatchEvent(new Event('visibilitychange'));
+      });
+      await checkTheme('dark');
+      await page.emulateMedia({ colorScheme: 'light' });
+      await checkTheme('light');
+      await setTheme('dark');
+      await checkTheme('dark');
+      await page.emulateMedia({ colorScheme: 'dark' });
+      await page.emulateMedia({ colorScheme: 'light' });
+      await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+      expect(await page.locator('html').getAttribute('data-theme')).toBe('dark');
+      await setTheme('system');
+      await checkTheme('light');
+      await page.evaluate(() => (window as any).__nativeTabs.unmount());
+      await page.emulateMedia({ colorScheme: 'dark' });
+      await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+      expect(await page.locator('html').getAttribute('data-theme')).toBe('light');
+    } finally { await page.close(); }
+  });
   it('hands the existing routes and safe content to one native tab owner and restores Web on loss', async () => {
     const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
     page.setDefaultTimeout(5_000);
