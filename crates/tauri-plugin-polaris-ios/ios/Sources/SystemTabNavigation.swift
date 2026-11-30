@@ -94,12 +94,12 @@ final class SystemTabNavigation: NSObject, UITabBarControllerDelegate {
             controller.removeFromParent()
             return nil
         }
-        // Extend the page canvas behind UIKit's glass using WebKit's own color.
-        tabView.backgroundColor = webview.underPageBackgroundColor ?? .systemBackground
-        backgroundObservation = webview.observe(\.underPageBackgroundColor, options: .new) { [weak self] _, _ in
+        // The page publishes its canvas color because the transparent WebView may report the launch color as its under-page background.
+        tabView.backgroundColor = webview.themeColor ?? .systemBackground
+        backgroundObservation = webview.observe(\.themeColor, options: .new) { [weak self] _, _ in
             DispatchQueue.main.async { [weak self] in
                 guard let self, self.managed, let webview = self.webview else { return }
-                self.controller.viewIfLoaded?.backgroundColor = webview.underPageBackgroundColor ?? .systemBackground
+                self.controller.viewIfLoaded?.backgroundColor = webview.themeColor ?? .systemBackground
             }
         }
         tabView.translatesAutoresizingMaskIntoConstraints = false

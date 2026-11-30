@@ -155,9 +155,16 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('shared sheet focus in
         documentId, selected: 'home', visible: true, webButtons: 0,
         items: ['home', 'nodes', 'rules', 'connections', 'settings'].map(id => ({ id, title: expect.any(String) })),
       });
-      const checkTheme = (uiTheme: string, webTheme: string) => page.waitForFunction(({ uiTheme, webTheme }) =>
-        document.documentElement.dataset.theme === webTheme &&
-        (window as any).__nativeTabs.calls.at(-1)?.uiTheme === uiTheme, { uiTheme, webTheme });
+      const checkTheme = async (uiTheme: string, webTheme: string) => {
+        await page.waitForFunction(({ uiTheme, webTheme }) =>
+          document.documentElement.dataset.theme === webTheme &&
+          (window as any).__nativeTabs.calls.at(-1)?.uiTheme === uiTheme, { uiTheme, webTheme });
+        const colors = await page.evaluate(() => ({
+          page: getComputedStyle(document.body).backgroundColor,
+          native: document.querySelector<HTMLMetaElement>('meta[name="theme-color"]')?.content,
+        }));
+        expect(colors.native).toBe(colors.page);
+      };
       await checkTheme('system', 'light');
       await page.evaluate(() => (window as any).__nativeTabs.theme('dark'));
       await checkTheme('dark', 'dark');
@@ -178,6 +185,7 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('shared sheet focus in
       await page.waitForFunction(() => document.querySelector('.m-scroll')!.scrollTop === 0);
       expect(await page.evaluate(() => (window as any).__nativeTabs.go('settings', 'update'))).toBe(true);
       await presentation(false, 'settings');
+      await checkTheme('light', 'light');
       expect(await active.textContent()).toBe('settings/update');
       await page.getByRole('button', { name: 'Back from detail' }).click();
       await presentation(true, 'settings');

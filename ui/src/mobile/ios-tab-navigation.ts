@@ -69,10 +69,15 @@ export function useIosTabNavigation(
   useLayoutEffect(() => {
     const root = document.documentElement;
     if (root.dataset.mobileOs !== 'ios' || uiTheme === undefined) return;
+    const pageColor = document.head.querySelector<HTMLMetaElement>('meta[name="theme-color"]') ??
+      document.head.appendChild(document.createElement('meta'));
+    if (!pageColor.name) pageColor.name = 'theme-color';
     const media = uiTheme === 'system' ? window.matchMedia('(prefers-color-scheme: dark)') : undefined;
     const apply = (): void => {
       const theme = resolveTheme({ uiTheme, seed: undefined, systemDark: media?.matches ?? false });
       if (root.dataset.theme !== theme) root.dataset.theme = theme;
+      const background = getComputedStyle(document.body).backgroundColor;
+      if (pageColor.content !== background) pageColor.content = background;
     };
     apply();
     if (!media) return;
