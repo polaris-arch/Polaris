@@ -284,6 +284,85 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile platform setti
     } finally { await page.close(); }
   });
 
+  it('returns from compact iOS details with a completed leading-edge swipe', async () => {
+    const page = await browser.newPage({ hasTouch: true, isMobile: true, viewport: { width: 390, height: 844 } });
+    try {
+      const input = await page.context().newCDPSession(page);
+      const swipe = async (x: number, y: number, dx: number, dy = 0, cancelled = false) => {
+        await input.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] });
+        for (const fraction of [0.25, 0.5, 1]) {
+          await input.send('Input.dispatchTouchEvent', {
+            type: 'touchMove', touchPoints: [{ x: x + dx * fraction, y: y + dy * fraction }],
+          });
+        }
+        await input.send('Input.dispatchTouchEvent', { type: cancelled ? 'touchCancel' : 'touchEnd', touchPoints: [] });
+      };
+      await page.goto(origin + '/__platform-settings?os=ios&page=duo-detail');
+      const general = page.locator('[data-push="general"]');
+      const back = page.getByRole('button', { name: 'Back', exact: true });
+      await general.waitFor();
+      await swipe(4, 200, 110);
+      expect(await general.isVisible()).toBe(true);
+      await general.click();
+      await back.waitFor();
+      await swipe(100, 200, 110);
+      await swipe(4, 200, 25, 100);
+      await swipe(4, 200, 110, 0, true);
+      expect(await back.isVisible()).toBe(true);
+
+      const passwordRow = page.locator('[data-setting="privacy-password"]');
+      await page.waitForFunction(() => (window as any).__platformSettings.passwordReads.length > 0);
+      await page.evaluate(() => (window as any).__platformSettings.passwordReads.at(-1).resolve(false));
+      await passwordRow.getByRole('button', { name: 'Set password' }).tap();
+      const password = passwordRow.locator('input');
+      await password.fill('fixture draft');
+      await password.blur();
+      await swipe(4, 200, 110);
+      expect(await password.inputValue()).toBe('fixture draft');
+      await passwordRow.getByRole('button', { name: 'Cancel' }).tap();
+      await swipe(4, 200, 110);
+      await general.waitFor({ timeout: 2_000 });
+
+      await page.locator('[data-push="tun"]').tap();
+      const exclusions = page.locator('[data-list-editor="tun-inbound-exclude"]');
+      await exclusions.getByRole('button', { name: 'Bulk import' }).tap();
+      const draft = exclusions.locator('textarea');
+      await draft.fill('192.0.2.0/24');
+      await draft.blur();
+      await swipe(4, 200, 110);
+      expect(await draft.inputValue()).toBe('192.0.2.0/24');
+      await exclusions.getByRole('button', { name: 'Cancel' }).tap();
+      await swipe(4, 200, 110);
+      await general.waitFor({ timeout: 2_000 });
+
+      await page.getByRole('button', { name: 'Routing', exact: true }).tap();
+      const more = page.getByRole('button', { name: 'More', exact: true });
+      await more.tap();
+      await page.getByRole('dialog').getByRole('button', { name: 'Networks', exact: true }).tap();
+      const add = page.getByRole('button', { name: 'New profile', exact: true });
+      await page.evaluate(() => { document.documentElement.dir = 'rtl'; });
+      await swipe(4, 200, 110);
+      expect(await add.isVisible()).toBe(true);
+
+      await add.tap();
+      const form = page.getByRole('dialog', { name: 'New network profile', exact: true });
+      const name = form.locator('#mnp-name');
+      await name.fill('Keep this draft');
+      const panel = await form.locator('.m-form-panel').boundingBox();
+      expect(panel).not.toBeNull();
+      await swipe(panel!.x + panel!.width - 8, panel!.y + panel!.height / 2, -110);
+      const confirm = page.getByRole('dialog', { name: 'Discard changes?', exact: true });
+      await confirm.getByRole('button', { name: 'Cancel', exact: true }).tap();
+      expect(await name.inputValue()).toBe('Keep this draft');
+      await form.getByRole('button', { name: 'Cancel', exact: true }).tap();
+      await confirm.getByRole('button', { name: 'Discard', exact: true }).tap();
+      await add.waitFor();
+      await swipe(386, 200, -110);
+      await more.waitFor({ timeout: 2_000 });
+      expect(await add.isVisible()).toBe(false);
+    } finally { await page.close(); }
+  }, 15_000);
+
   it('shares the native side guide between pushed Back buttons and the five main destinations', async () => {
     const page = await browser.newPage({ viewport: { width: 466, height: 678 } });
     try {

@@ -555,7 +555,8 @@ export function MobileListEditor({
         <MobileButton onClick={() => setImportOpen((v) => !v)}>{importLabel}</MobileButton>
       </div>
       {importOpen && (
-        <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+        <div data-ios-edge-back-blocked={importDraft.length > 0 ? '' : undefined}
+          style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
           <textarea
             rows={4}
             value={importDraft}

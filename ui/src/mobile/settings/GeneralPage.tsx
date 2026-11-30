@@ -274,7 +274,8 @@ function PrivacyPasswordRow({ commit }: { commit: MobileSettingsPageProps['commi
             {t(passwordReadFailed ? 'common.retry' : 'common.loading')}
           </MobileButton>
         ) : editing ? (
-          <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', width: '100%' }}>
+          <div data-ios-edge-back-blocked={draft.length > 0 ? '' : undefined}
+            style={{ display: 'flex', flexDirection: 'column', gap: '8px', width: '100%' }}>
             <MobileTextInput
               type="password"
               value={draft}

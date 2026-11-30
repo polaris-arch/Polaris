@@ -146,6 +146,15 @@ export function dismissTop(): boolean {
   return true;
 }
 
+/** A gesture may only dismiss the layer that owned Back when it began. */
+export function captureTopDismissal(): (() => void) | undefined {
+  const top = layers[layers.length - 1];
+  if (!top) return;
+  return () => {
+    if (layers[layers.length - 1] === top) dismissTop();
+  };
+}
+
 /**
  * 把登记表整个清空。
  *
@@ -210,6 +219,11 @@ export function useDismissableLayer(active: boolean, dismiss: DismissFn, positio
     /* StrictMode 把 effect 跑成 setup → cleanup → setup：第一次 cleanup 会把渲染期登记的那一层摘掉，
        必须由第二次 setup 补回来，否则组件还挂着而层已经不在表上（返回键落空）。
        `pushDismissable` 幂等，故非 StrictMode 下这次调用只是刷新闭包。 */
-    return pushDismissable(key, forward.current as DismissFn, position);
+    off.current = pushDismissable(key, forward.current as DismissFn, position);
+    return () => {
+      // A dismiss callback can keep the component open and register a new layer.
+      off.current?.();
+      off.current = null;
+    };
   }, [active, key, position]);
 }

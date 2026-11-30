@@ -45,6 +45,7 @@
 
 import { createContext, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactElement, type ReactNode } from 'react';
 import type { UserConfig } from '@/contracts/types';
+import { captureTopDismissal } from './back-stack';
 import { BottomNavigation } from './BottomNavigation';
 import type { DestinationId } from './destinations';
 import { useIosTabNavigation } from './ios-tab-navigation';
@@ -113,6 +114,73 @@ function subscribeNativeRail(onChange: () => void): () => void {
   const observer = new MutationObserver(onChange);
   observer.observe(root, { attributes: true, attributeFilter: ['data-ios-native-bar', 'data-ios-vertical-bar-side'] });
   return () => observer.disconnect();
+}
+
+function isEdgeSwipeTarget(target: Element): boolean {
+  if (target.closest(
+    'input, textarea, select, button, a[href], [contenteditable], [role="slider"], [draggable="true"]',
+  )) return false;
+  for (let element: Element | null = target; element; element = element.parentElement) {
+    if (element.scrollWidth > element.clientWidth && /^(auto|scroll)$/.test(getComputedStyle(element).overflowX)) {
+      return false;
+    }
+  }
+  return true;
+}
+
+function listenForIosDetailBack(page: HTMLElement): () => void {
+  const root = document.documentElement;
+  const controller = new AbortController();
+  const options = { passive: true, signal: controller.signal };
+  const hasDraft = (scope: Element) => scope.querySelector('[data-ios-edge-back-blocked]') !== null;
+  let start: { touch: Touch; dir: string; scope: Element; dismiss: () => void } | undefined;
+  const reset = () => { start = undefined; };
+  const canSwipe = () => {
+    const viewport = window.__polarisIosViewport?.value;
+    return !document.hidden && (window.visualViewport?.scale ?? 1) === 1 &&
+      (viewport?.keyboardVisibleBottom === undefined || viewport.keyboardVisibleBottom >= viewport.height - 1);
+  };
+  const inward = (from: Touch, to: Touch, dir: string) =>
+    (to.clientX - from.clientX) * (dir === 'rtl' ? -1 : 1);
+
+  // Keep the WebView and OS in charge of scrolling and gesture cancellation.
+  document.addEventListener('touchstart', event => {
+    reset();
+    if (event.defaultPrevented || event.touches.length !== 1 || !canSwipe()) return;
+    const touch = event.touches[0];
+    const dir = root.dir;
+    const edge = dir === 'rtl' ? root.clientWidth - touch.clientX : touch.clientX;
+    const target = event.target;
+    if (edge < 0 || edge > 24 || !(target instanceof Element) || !isEdgeSwipeTarget(target)) return;
+    const scope = target.closest('[role="dialog"], dialog') ?? page;
+    if (hasDraft(scope)) return;
+    const dismiss = captureTopDismissal();
+    if (dismiss) start = { touch, dir, scope, dismiss };
+  }, options);
+  document.addEventListener('touchmove', event => {
+    if (!start) return;
+    const touch = event.touches[0];
+    if (event.defaultPrevented || event.touches.length !== 1 || touch.identifier !== start.touch.identifier) {
+      reset();
+      return;
+    }
+    const dy = Math.abs(touch.clientY - start.touch.clientY);
+    if (dy > 12 && dy > inward(start.touch, touch, start.dir)) reset();
+  }, options);
+  document.addEventListener('touchend', event => {
+    const gesture = start;
+    reset();
+    if (!gesture || event.defaultPrevented || event.touches.length !== 0 || event.changedTouches.length !== 1 ||
+        root.dir !== gesture.dir || !canSwipe() || hasDraft(gesture.scope)) return;
+    const touch = event.changedTouches[0];
+    const dx = inward(gesture.touch, touch, gesture.dir);
+    if (touch.identifier === gesture.touch.identifier && dx >= 72 &&
+        dx >= 1.5 * Math.abs(touch.clientY - gesture.touch.clientY)) gesture.dismiss();
+  }, options);
+  document.addEventListener('touchcancel', reset, options);
+  document.addEventListener('visibilitychange', reset, options);
+  window.addEventListener('resize', reset, options);
+  return () => controller.abort();
 }
 
 export function MobileShell({
@@ -209,7 +277,12 @@ export function MobileShell({
     };
   }, [active]);
   /** 当前目的地是否停在二级页。只看**当前**这一格：别的目的地还压着栈不影响本屏的导航。 */
-  const pushed = usePushedPage(active) !== null && !(active === 'settings' && twoPaneSettings);
+  const pushedPage = usePushedPage(active);
+  const pushed = pushedPage !== null && !(active === 'settings' && twoPaneSettings);
+  useLayoutEffect(() => {
+    const page = pageRef.current;
+    if (page && pushed && !locked && document.documentElement.dataset.mobileOs === 'ios') return listenForIosDetailBack(page);
+  }, [active, locked, pushed, pushedPage]);
   const rail = useSyncExternalStore(subscribeNativeRail, nativeRail, () => 'none');
 
   /* 重按当前主导航滚到顶部；并列设置滚动详情栏。compact 压栈页的返回由 back-stack 处理。 */
