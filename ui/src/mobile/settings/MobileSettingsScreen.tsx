@@ -98,7 +98,6 @@ import {
   SettingsHeader,
   SettingsPushRow,
   SettingsRow,
-  SettingsStatusRow,
 } from './SettingsChrome';
 import { TunPage } from './TunPage';
 import { UpdatePage } from './UpdatePage';
@@ -309,7 +308,7 @@ function useAppUpdateEntry(config: UserConfig | null): string | null {
   return appUpdateEntryVersion(check, skippedAppVersions(), dismissedAppVersions());
 }
 
-/** 状态芯片的文案键。三态各有一句；IPC 的异常回值在读侧收敛为 unknown。 */
+/** 状态的文案键。三态各有一句；IPC 的异常回值在读侧收敛为 unknown。 */
 const VPN_AUTH_LABEL: Readonly<Record<VpnAuthState, string>> = {
   authorized: 'mobileSettings.vpnAuth.granted',
   denied: 'mobileSettings.vpnAuth.denied',
@@ -334,7 +333,7 @@ export interface VisibilityTarget {
  * # 为什么不是「挂载读一次」
  *
  * 这个状态在**应用之外**被改：用户去系统设置 → VPN → 撤销本应用，或在起核时的系统弹窗里按下允许。
- * 挂载读一次的话，用户撤销完回来看到的还是「已授权」—— 一个说假话的芯片比一个说「待接线」的更糟。
+ * 挂载读一次的话，用户撤销完回来看到的还是「已授权」。
  *
  * # 为什么不是轮询
  *
@@ -443,6 +442,7 @@ export function SettingsRoot({
 }): ReactElement {
   const { t } = useTranslation();
   const isIOS = typeof document !== 'undefined' && document.documentElement.dataset.mobileOs === 'ios';
+  const vpnAuthTone = vpnAuth === 'authorized' ? 'ok' : vpnAuth === 'denied' ? 'warn' : 'fg-dim';
   const titleOf = (id: MobileSettingsPageId): string => {
     const title = MOBILE_SETTINGS_PAGE_TITLE[id];
     return isTitleKey(title) ? t(title) : title;
@@ -484,15 +484,17 @@ export function SettingsRoot({
               onOpen={() => onOpen(id)}
             />
           ))}
-          {/* 系统 VPN 授权状态沿用 Android 桥的三态，iOS 使用单独的说明。 */}
-          {group.statusRows?.map((rowId) => (
-            <SettingsStatusRow
+          {!isIOS && group.statusRows?.map((rowId) => (
+            <SettingsRow
               key={rowId}
               id={rowId}
               label={t('mobileSettings.vpnAuth.title')}
-              desc={t(isIOS ? 'mobileSettings.vpnAuth.unsupportedDesc' : 'mobileSettings.vpnAuth.desc')}
-              status={t(isIOS ? 'mobileSettings.vpnAuth.unsupported' : VPN_AUTH_LABEL[vpnAuth])}
-              tone={isIOS ? 'neutral' : vpnAuth === 'authorized' ? 'ok' : vpnAuth === 'denied' ? 'warn' : 'neutral'}
+              desc={
+                <output data-status={rowId} style={{ color: `hsl(var(--${vpnAuthTone}))`, fontWeight: 500 }}>
+                  {t(VPN_AUTH_LABEL[vpnAuth])}
+                </output>
+              }
+              descDetails={t('mobileSettings.vpnAuth.desc')}
             />
           ))}
         </SettingsGroup>

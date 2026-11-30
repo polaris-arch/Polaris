@@ -656,54 +656,6 @@ export function SettingsPushRow({
   );
 }
 
-/**
- * 只读状态行。
- *
- * 存在的理由是「有一个用户会问的问题，但我们今天答不出真值」——**渲染成待定，而不是编一个已授权**
- * （IA §2.4「Data positions with no registered source」）。故它刻意**不可点**：一个点了没反应的行
- * 与一个拨了不生效的开关是同一类缺陷。
- */
-export function SettingsStatusRow({
-  id,
-  label,
-  desc,
-  descDetails,
-  status,
-  tone = 'neutral',
-  first,
-}: {
-  id: string;
-  label: ReactNode;
-  desc: ReactNode;
-  descDetails?: ReactNode;
-  status: ReactNode;
-  tone?: 'ok' | 'warn' | 'neutral';
-  first?: boolean;
-}): ReactElement {
-  return (
-    <SettingsRow
-      id={id}
-      first={first}
-      label={label}
-      desc={desc}
-      descDetails={descDetails}
-      control={
-        <output
-          data-status={id}
-          style={{
-            fontSize: '0.75rem',
-            color: tone === 'neutral' ? 'hsl(var(--fg-dim))' : `hsl(var(--${tone}))`,
-            fontWeight: 500,
-            whiteSpace: 'nowrap',
-          }}
-        >
-          {status}
-        </output>
-      }
-    />
-  );
-}
-
 /** 页头（窄窗二级页带返回）；并列布局的分类与详情各保留自己的标题。 */
 export function SettingsHeader({
   title,

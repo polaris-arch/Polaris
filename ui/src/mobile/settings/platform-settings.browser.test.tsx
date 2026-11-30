@@ -140,7 +140,7 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile platform setti
   async function fixture(query: string): Promise<Page> {
     const page = await browser.newPage();
     await page.goto(origin + '/__platform-settings?' + query);
-    await page.locator('[data-setting], .m-form-layer, .mr-screen').first().waitFor();
+    await page.locator('[data-setting], [data-push], .m-form-layer, .mr-screen').first().waitFor();
     return page;
   }
 
@@ -365,16 +365,31 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile platform setti
     } finally { await page.close(); }
   });
 
-  it('iOS authorization card describes the unsupported Android query and never requests it on foreground', async () => {
-    const page = await fixture('os=ios&page=root');
+  it('shows the read-only VPN status with help on Android and omits the row on iOS', async () => {
+    const android = await fixture('os=android&page=root');
     try {
-      const status = page.locator('[data-status="vpn-authorization"]');
+      const row = android.locator('[data-setting="vpn-authorization"]');
+      const title = row.getByText('VPN authorization', { exact: true });
+      const status = row.getByRole('status').filter({ hasText: 'Granted' });
+      const instructions = 'Tap Connect on Home and allow VPN access if the system asks.';
       await status.waitFor();
-      expect(await status.textContent()).toBe('Not applicable');
-      expect(await page.locator('[data-setting="vpn-authorization"]').textContent()).toContain('Android');
-      await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
-      expect(await page.evaluate(() => (window as any).__platformSettings.authReads)).toBe(0);
-    } finally { await page.close(); }
+      const titleBox = (await title.boundingBox())!;
+      expect((await status.boundingBox())!.y).toBeGreaterThanOrEqual(titleBox.y + titleBox.height);
+      expect(await android.getByText(instructions, { exact: true }).count()).toBe(0);
+      await row.getByRole('button', { name: 'View details about VPN authorization' }).click();
+      await android.getByRole('dialog', { name: 'VPN authorization' }).getByText(instructions, { exact: true }).waitFor();
+    } finally { await android.close(); }
+
+    const ios = await fixture('os=ios&page=root');
+    try {
+      const tun = ios.locator('[data-push="tun"]');
+      expect(await ios.locator('[data-setting="vpn-authorization"]').count()).toBe(0);
+      expect(await tun.evaluate((row) => row.nextElementSibling === null)).toBe(true);
+      await ios.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+      expect(await ios.evaluate(() => (window as any).__platformSettings.authReads)).toBe(0);
+      await tun.click();
+      await ios.locator('[data-setting="tun-mtu"]').waitFor();
+    } finally { await ios.close(); }
   });
 
   it('iOS custom app keeps domain/IP resources and save while omitting the Android package picker', async () => {

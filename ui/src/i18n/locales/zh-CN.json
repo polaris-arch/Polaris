@@ -3104,12 +3104,10 @@
     },
     "vpnAuth": {
       "title": "VPN 授权",
-      "desc": "连接时会按需请求系统 VPN 授权。",
+      "desc": "在首页点击「连接」，并在系统询问时允许 VPN。",
       "granted": "已授权",
       "denied": "未授权",
-      "unknown": "连接时确认",
-      "unsupported": "不适用",
-      "unsupportedDesc": "此授权状态查询仅适用于 Android；iOS 连接时由系统管理 VPN 配置授权。"
+      "unknown": "连接时确认"
     },
     "update": {
       "channelBlock": "应用更新",

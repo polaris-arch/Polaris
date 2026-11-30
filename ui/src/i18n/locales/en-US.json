@@ -3104,12 +3104,10 @@
     },
     "vpnAuth": {
       "title": "VPN authorization",
-      "desc": "Polaris will request system VPN permission when you connect.",
+      "desc": "Tap Connect on Home and allow VPN access if the system asks.",
       "granted": "Granted",
       "denied": "Not granted",
-      "unknown": "Checked when you connect",
-      "unsupported": "Not applicable",
-      "unsupportedDesc": "This authorization status query is available only on Android. On iOS, the system manages VPN configuration permission when connecting."
+      "unknown": "Checked when you connect"
     },
     "update": {
       "channelBlock": "App updates",

@@ -3104,12 +3104,10 @@
     },
     "vpnAuth": {
       "title": "VPN 授權",
-      "desc": "連線時會視需要請求系統 VPN 授權。",
+      "desc": "在首頁點選「連線」，並在系統詢問時允許 VPN。",
       "granted": "已授權",
       "denied": "未授權",
-      "unknown": "連線時確認",
-      "unsupported": "不適用",
-      "unsupportedDesc": "此授權狀態查詢僅適用於 Android；iOS 連線時由系統管理 VPN 設定授權。"
+      "unknown": "連線時確認"
     },
     "update": {
       "channelBlock": "應用程式更新",
