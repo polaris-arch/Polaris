@@ -489,12 +489,12 @@ export function SettingsRoot({
               key={rowId}
               id={rowId}
               label={t('mobileSettings.vpnAuth.title')}
-              desc={
+              descDetails={t('mobileSettings.vpnAuth.desc')}
+              hint={
                 <output data-status={rowId} style={{ color: `hsl(var(--${vpnAuthTone}))`, fontWeight: 500 }}>
                   {t(VPN_AUTH_LABEL[vpnAuth])}
                 </output>
               }
-              descDetails={t('mobileSettings.vpnAuth.desc')}
             />
           ))}
         </SettingsGroup>

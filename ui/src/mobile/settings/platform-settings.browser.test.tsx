@@ -180,7 +180,7 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile platform setti
       expect(await page.locator('.ms-layout').getAttribute('data-split')).toBe(String(split));
       if (split) {
         const layout = await page.locator('.ms-layout').boundingBox();
-        expect((await categories.boundingBox())!.width).toBeLessThanOrEqual(layout!.width / 4 + 1);
+        expect((await categories.boundingBox())!.width).toBeCloseTo(layout!.width / 6, 0);
         const bottom = await page.locator('.m-scroll').evaluate(el => el.getBoundingClientRect().bottom);
         for (const section of [categories, detail]) {
           const pane = await section.evaluate(el => {
@@ -398,10 +398,20 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile platform setti
       const status = row.getByRole('status').filter({ hasText: 'Granted' });
       const instructions = 'Tap Connect on Home and allow VPN access if the system asks.';
       await status.waitFor();
-      const titleBox = (await title.boundingBox())!;
-      expect((await status.boundingBox())!.y).toBeGreaterThanOrEqual(titleBox.y + titleBox.height);
+      const help = row.getByRole('button', { name: 'View details about VPN authorization' });
+      const titleBox = await title.evaluate(el => {
+        const text = document.createRange();
+        text.selectNodeContents(el.firstChild!);
+        return text.getBoundingClientRect().toJSON();
+      });
+      const helpBox = (await help.boundingBox())!;
+      const icon = (await help.locator('svg').boundingBox())!;
+      expect(icon.x - titleBox.right).toBeGreaterThanOrEqual(0);
+      expect(icon.x - titleBox.right).toBeLessThanOrEqual(8);
+      expect(Math.abs(icon.y + icon.height / 2 - titleBox.y - titleBox.height / 2)).toBeLessThanOrEqual(2);
+      expect((await status.boundingBox())!.y).toBeGreaterThanOrEqual(helpBox.y + helpBox.height);
       expect(await android.getByText(instructions, { exact: true }).count()).toBe(0);
-      await row.getByRole('button', { name: 'View details about VPN authorization' }).click();
+      await help.click();
       await android.getByRole('dialog', { name: 'VPN authorization' }).getByText(instructions, { exact: true }).waitFor();
     } finally { await android.close(); }
 
