@@ -473,7 +473,7 @@ export function SettingsRoot({
         </SettingsGroup>
       )}
       {MOBILE_SETTINGS_GROUPS.map((group) => (
-        <SettingsGroup key={group.id} header={group.headerKey === null ? undefined : t(group.headerKey)}>
+        <SettingsGroup key={group.id} header={t(group.headerKey)}>
           {group.pages.map((id, index) => (
             <SettingsPushRow
               key={id}

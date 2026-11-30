@@ -1,5 +1,5 @@
 /**
- * 移动端设置屏的**分段模型**（IA §2.4 的根页顺序）。
+ * 移动端设置首页的分组与子页顺序。
  *
  * # 为什么是一张表，而不是把顺序写死在 JSX 里
  *
@@ -32,10 +32,10 @@ export type MobileSettingsPageId =
 /** 桌面 9 子页里移动端**刻意缺席**的那一个。判据按名字对差，不按数量。 */
 export const MOBILE_ABSENT_SETTINGS_PAGE = 'helper';
 
-/** 根页一组行。`headerKey` 为 `null` = 无组头（IA §2.4 表格第 1 组）。 */
+/** 根页一组设置及其标题。 */
 export interface MobileSettingsGroup {
   readonly id: string;
-  readonly headerKey: string | null;
+  readonly headerKey: string;
   readonly pages: readonly MobileSettingsPageId[];
   /**
    * 该组内**不进入二级页**的行（今天只有 VPN 授权）。它不是子页：没有页可进，只有一个状态可读。
@@ -48,24 +48,15 @@ export interface MobileSettingsGroup {
   readonly statusRows?: readonly string[];
 }
 
-/**
- * 根页四组，顺序逐字取自 IA §2.4「Content order — root」的表格 —— 那是用户已经有的那张地图，
- * 重排它等于让熟练用户重新学一遍。
- *
- * 与桌面导航的两处差异都是被迫的、都已在 IA §4 登记：
- *  · 提权助手缺席（§4.4）；
- *  · 第 2 组多一行 **VPN 授权**，因为它报告的权限是移动端独有的对象（§4.4）。
- */
 export const MOBILE_SETTINGS_GROUPS: readonly MobileSettingsGroup[] = [
-  { id: 'basics', headerKey: null, pages: ['general', 'display'] },
+  { id: 'basics', headerKey: 'settings.nav.general', pages: ['general', 'display'] },
   {
     id: 'netstack',
     headerKey: 'settings.nav.groupNetStack',
     pages: ['network', 'dns', 'tun'],
     statusRows: ['vpn-authorization'],
   },
-  { id: 'system', headerKey: 'settings.nav.groupSystem', pages: ['update', 'backup'] },
-  { id: 'about', headerKey: null, pages: ['about'] },
+  { id: 'system', headerKey: 'settings.nav.groupSystem', pages: ['update', 'backup', 'about'] },
 ];
 
 /** 展平后的二级页顺序（= 根页从上到下的进入顺序）。 */
