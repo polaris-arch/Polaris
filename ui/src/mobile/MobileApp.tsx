@@ -80,6 +80,7 @@ import { DEFAULT_DESTINATION, type DestinationId } from './destinations';
 import { MobileShell } from './MobileShell';
 import { selectIosUiTheme, useAppStore } from '@/store/app-store';
 import { SCREENS } from './Screens';
+import { EMPTY_TRAFFIC_BUFFER } from './home/traffic-buffer';
 import { useExactRuleFilter } from './connections/exact-rule-filter';
 /* 🔴 **这一行的位置是有意的，别按字母序挪上去。** 进包顺序按模块图的深度优先走：`./Screens`
    把五个屏的 CSS 拖进包，本行排在它之后 ⇒ `forms/forms.css` 落在五份屏 CSS **之后**、
@@ -165,6 +166,8 @@ export function MobileApp(): ReactElement {
      测速按钮随之恒置灰。逐条与「桌面哪几条刻意不接」见 `app-wiring.ts` 头注。 */
   useMobileAppWiring();
   const [active, setActive] = useState<DestinationId>(DEFAULT_DESTINATION);
+  // Keep observed chart points across navigation; Home still owns the stats subscription.
+  const trafficHistory = useRef(EMPTY_TRAFFIC_BUFFER);
   /* 隐私锁定态。返回键处理器要它（见头注那条 🔴），遮罩自己另读一次 —— 两处读同一个 store 字段，
      不是两份真值。 */
   const locked = useAppStore((s) => s.privacyMode);
@@ -242,7 +245,7 @@ export function MobileApp(): ReactElement {
         pendingBar={<><MobileReconnectNotice /><MobilePendingBar /></>}
         toastHost={<MobileToaster />}
       >
-        <Screen />
+        <Screen trafficHistory={trafficHistory} />
       </MobileShell>
       {/* 表单层挂在外壳**之外**（同级兄弟）：它是 `position: fixed` 的全屏层，不参与外壳的
           滚动区/停靠区排版；放进外壳会被 `overflow` 裁掉，也会逼外壳多认识一个概念。

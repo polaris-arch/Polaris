@@ -63,7 +63,12 @@ export interface TrafficBuffer {
 
 export const EMPTY_TRAFFIC_BUFFER: TrafficBuffer = { samples: [], baseline: null };
 
-export function pushTrafficStats(buf: TrafficBuffer, stats: TrafficStats, receivedAt: number): TrafficBuffer {
+export function pushTrafficStats(
+  buf: TrafficBuffer,
+  stats: TrafficStats,
+  receivedAt: number,
+  resume = false,
+): TrafficBuffer {
   const sample = stats.trafficSample;
   if (sample === null) return EMPTY_TRAFFIC_BUFFER;
   if (sample === undefined) {
@@ -74,12 +79,12 @@ export function pushTrafficStats(buf: TrafficBuffer, stats: TrafficStats, receiv
   if (buf.generation !== undefined && generation < buf.generation) return buf;
   const current = generation === buf.generation ? buf : { ...EMPTY_TRAFFIC_BUFFER, generation };
   if (current.lastSeenAt !== undefined &&
-      (monotonicMs < current.lastSeenAt || (monotonicMs === current.lastSeenAt && !reprime))) {
+      (monotonicMs < current.lastSeenAt || (monotonicMs === current.lastSeenAt && (resume || !reprime)))) {
     return current;
   }
   return pushTotals(
     { ...current, lastSeenAt: monotonicMs },
-    stats.totalUpload, stats.totalDownload, monotonicMs, receivedAt, reprime,
+    stats.totalUpload, stats.totalDownload, monotonicMs, receivedAt, resume || reprime,
   );
 }
 

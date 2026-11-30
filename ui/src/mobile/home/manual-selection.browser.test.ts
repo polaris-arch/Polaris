@@ -8,6 +8,7 @@ const root = path.resolve(import.meta.dirname, '../../..');
 const entry = `
 import React from 'react';
 import { createRoot } from 'react-dom/client';
+import { MobileApp } from '/src/mobile/MobileApp';
 import { MobileHomeScreen } from '/src/mobile/home/MobileHomeScreen';
 import { MobileNodesScreen } from '/src/mobile/nodes/MobileNodesScreen';
 import { MobileFormHost } from '/src/mobile/forms/MobileFormHost';
@@ -38,6 +39,7 @@ let disk={selectedServerId:selected,proxyMode:'smart',servers,subscriptions:[]};
 if(intent!=='manual') disk.selectionIntent=intent==='null'?null:intent==='false'?false:intent==='empty'?'':intent==='unknown'?{mode:'future',scope:'unknown'}:{mode:'auto',scope:'subscription',subscriptionId:'sub-a'};
 let commandGate,readGate,proxyActionGate;
 let proxyRunning=false;
+let mainGeneration;
 let errorCode=iosRecovery?'IOS_PREVIOUS_OPERATION_UNCONFIRMED':undefined;
 let iosSystemVpn,nativeError;
 const fixture=window.__manual={trace:[],messages:[],proxyActions:[],armed:false,switchStatus:'notRunning',failCommand:false,failRead:false,holdCommand:false,holdRead:false,
@@ -88,7 +90,7 @@ api.proxy.start=()=>runProxyAction('start');
 api.proxy.stop=()=>runProxyAction('stop');
 api.proxy.getStatus=async()=>{
  if(fixture.failStatus) throw Error('status refresh unavailable');
- return {running:proxyRunning,starting:false,errorCode,iosSystemVpn,error:nativeError};
+ return {running:proxyRunning,mainGeneration,starting:false,errorCode,iosSystemVpn,error:nativeError};
 };
 fixture.setIosStatus=(phase,error)=>{iosSystemVpn=phase;nativeError=error;return useAppStore.getState().refreshProxyStatus();};
 if(iosRecovery){
@@ -101,7 +103,19 @@ useAppStore.setState({config:structuredClone(disk),servers,selectedServerId:sele
 if(iosObservation) useAppStore.setState({privacyMode:false,ipInfo:{direct:{ip:'198.51.100.33',countryCode:'US'}}});
 const root=createRoot(document.getElementById('root'));
 fixture.showScreen=(screen)=>root.render(<main className="mobile-root">{screen==='nodes'?<MobileNodesScreen/>:<MobileHomeScreen/>}{iosRecovery&&<MobileFormHost/>}</main>);
-fixture.showScreen(params.get('screen'));
+if(params.has('trafficChart')){
+ fixture.setGeneration=(generation)=>{proxyRunning=true;mainGeneration=generation;return useAppStore.getState().refreshProxyStatus();};
+ api.stats.subscribe=async topic=>{if(topic==='stats') fixture.statsWanted=true;};
+ api.stats.unsubscribe=async topic=>{if(topic==='stats') fixture.statsWanted=false;};
+ api.stats.onStatsUpdated=cb=>{
+  fixture.frame=(monotonicMs,total,generation,reprime=false)=>cb({
+   totalDownload:total,totalUpload:total,trafficSample:{monotonicMs,generation,reprime},
+  });
+  return ()=>{fixture.frame=null;};
+ };
+ await fixture.setGeneration(1);
+ root.render(<MobileApp/>);
+}else fixture.showScreen(params.get('screen'));
 `;
 
 type Route = 'home-node' | 'home-direct' | 'home-block' | 'nodes-node';
@@ -160,6 +174,53 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile explicit manua
   }, (readyBrowser, readyOrigin) => {
     browser = readyBrowser;
     origin = readyOrigin;
+  });
+
+  it('restores only fresh same-core traffic history when returning to Home', async () => {
+    const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
+    try {
+      await page.goto(`${origin}/__manual?trafficChart`);
+      const demand = (wanted: boolean) => page.waitForFunction((value) => {
+        const { frame, statsWanted } = (window as any).__manual;
+        return Boolean(frame) === value && statsWanted === value;
+      }, wanted);
+      const frame = (...args: [number, number, number, boolean?]) => page.evaluate(async (values) => {
+        (window as any).__manual.frame(...values);
+        await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+      }, args);
+      const chart = page.locator('.h-series.dn');
+      const activity = page.getByRole('button', { name: '活动', exact: true });
+      const home = page.getByRole('button', { name: '首页', exact: true });
+      await demand(true);
+      await frame(1000, 0, 1);
+      await frame(2000, 100, 1);
+      await frame(3000, 200, 1);
+      const originalPath = await chart.getAttribute('d');
+
+      await activity.click();
+      await demand(false);
+      await home.click();
+      await demand(true);
+      await frame(3000, 200, 1, true); // Retried delivery of the last frame cannot restore the chart.
+      expect(await chart.count()).toBe(0);
+      await frame(4000, 1000, 1);
+      expect(await chart.getAttribute('d')).toBe(originalPath);
+      await frame(5000, 1100, 1);
+      await frame(6000, 1200, 1);
+      expect((await chart.getAttribute('d'))?.match(/M /g)).toHaveLength(2);
+
+      await activity.click();
+      await demand(false);
+      await page.evaluate(() => (window as any).__manual.setGeneration(2));
+      await home.click();
+      await demand(true);
+      await frame(7000, 1300, 1); // Ignore a late frame from the previous generation.
+      expect(await chart.count()).toBe(0);
+      await frame(8000, 0, 2);
+      expect(await chart.count()).toBe(0);
+    } finally {
+      await page.close();
+    }
   });
 
   it('reports iOS VPN removal refusals and clears only the settled warning after success', async () => {

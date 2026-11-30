@@ -40,7 +40,7 @@ import { SavedAutoSelectControls } from '@/mobile/SavedAutoSelectControls';
  * 从 `components/screens/**` 引入的全部是 `.ts` 的纯函数 / 纯逻辑（`connection-state.ts`、
  * `format.ts`）。桌面 `.tsx` 一个都不引 —— 那是契约 A1 与节点屏那道门共同钉死的边界。
  */
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactElement } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactElement, type RefObject } from 'react';
 /* 本屏自己的样式面。外壳的 `mobile.css` 已定稿且不属本线射程，故另开一份并在
    `../mobile-entry.test.ts` 的契约 A1 允许集里登记 —— 那道门是**集合恰等**，
    多一份少一份都红，所以「加一份 CSS」必须是一次显式登记，不能悄悄进链路。 */
@@ -158,7 +158,7 @@ function checkedLabel(t: (k: string, o?: Record<string, unknown>) => string, at:
   return t('mobileHome.checkedHoursAgo', { n: Math.floor(mins / 60) });
 }
 
-export function MobileHomeScreen(): ReactElement {
+export function MobileHomeScreen({ trafficHistory }: { trafficHistory?: RefObject<TrafficBuffer> }): ReactElement {
   const { t, i18n } = useTranslation();
   const [writeErrors, setWriteErrors] = useState<WriteErrors>({});
   const [iosPreviousOperationUnconfirmed, setIosPreviousOperationUnconfirmed] = useState(false);
@@ -246,11 +246,13 @@ export function MobileHomeScreen(): ReactElement {
   const [stats, setStats] = useState<TrafficStats | null>(null);
   const [buffer, setBuffer] = useState<TrafficBuffer>(EMPTY_TRAFFIC_BUFFER);
   const [active, setActive] = useState<ActiveTable>(EMPTY_ACTIVE_TABLE);
-  /* `pushTrafficStats` 要读上一拍的缓冲，而 stats 帧到得比 React 提交快 —— 用 ref 串起来，
-     避免闭包捕获到一个已经过期的 buffer（那会让每一帧都基于同一个基线差分）。 */
-  const bufRef = useRef(EMPTY_TRAFFIC_BUFFER);
+  const localHistory = useRef(EMPTY_TRAFFIC_BUFFER);
+  const bufRef = trafficHistory ?? localHistory;
+  const runningGeneration = proxyStatus?.mainGeneration;
 
   useEffect(() => {
+    // A newly mounted Home displays no history until it accepts a fresh, timed frame.
+    let awaitingSample = true;
     const sub = createTopicSubscription<TrafficStats>(
       {
         onFrame: (cb) => api.stats.onStatsUpdated(cb),
@@ -258,14 +260,24 @@ export function MobileHomeScreen(): ReactElement {
         unsubscribe: () => api.stats.unsubscribe('stats'),
       },
       (s) => {
+        const sample = s.trafficSample;
+        const live = useAppStore.getState().proxyStatus;
+        if (sample && (!live?.running ||
+            (live.mainGeneration !== undefined && live.mainGeneration !== sample.generation))) return;
+
+        const next = pushTrafficStats(bufRef.current, s, Date.now(), awaitingSample);
+        if (sample && next === bufRef.current) return;
         setStats(s);
-        bufRef.current = pushTrafficStats(bufRef.current, s, Date.now());
-        setBuffer(bufRef.current);
+        bufRef.current = next;
+        if (sample !== undefined) {
+          awaitingSample = sample === null;
+          setBuffer(next);
+        }
       },
     );
     sub.setWanted(true);
     return () => sub.dispose();
-  }, []);
+  }, [bufRef]);
 
   useEffect(() => {
     const sub = createTopicSubscription<ConnectionsDetailUpdate>(
@@ -280,13 +292,14 @@ export function MobileHomeScreen(): ReactElement {
     return () => sub.dispose();
   }, []);
 
-  /* 核停了就把两张表清掉：留着旧帧会让「核已停」这一屏还在画上一秒的流量。 */
+  /* 核停了就把两张表清掉。状态尚未读回时，先隐藏旧图点。 */
+  const knownStopped = proxyStatus?.running === false;
   useEffect(() => {
     if (proxyRunning) return;
-    bufRef.current = EMPTY_TRAFFIC_BUFFER;
+    if (knownStopped) bufRef.current = EMPTY_TRAFFIC_BUFFER;
     setBuffer(EMPTY_TRAFFIC_BUFFER);
     setActive(EMPTY_ACTIVE_TABLE);
-  }, [proxyRunning]);
+  }, [bufRef, knownStopped, proxyRunning]);
 
   /* ── 派生 ────────────────────────────────────────────────────────────────── */
   const displayServerId = hideExit ? undefined : configuredExitId(proxyStatus, config);
@@ -921,7 +934,8 @@ export function MobileHomeScreen(): ReactElement {
       unlockDetailId={unlockDetailId}
       onOpenUnlockDetail={setUnlockDetailId}
       onCloseUnlockDetail={() => setUnlockDetailId(null)}
-      samples={buffer.samples}
+      samples={proxyRunning && (runningGeneration === undefined || buffer.generation === runningGeneration)
+        ? buffer.samples : EMPTY_TRAFFIC_BUFFER.samples}
       composition={composition}
       ruleHits={ruleHits}
       onOpenRuleHit={(ruleGroup) => { void navigateMobile('connections', undefined, { ruleGroup }); }}

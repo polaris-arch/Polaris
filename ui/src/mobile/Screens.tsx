@@ -20,9 +20,10 @@
  * （首页看 `home-screen.md`，其余四个看 `information-architecture.md` §2）。
  */
 
-import type { ReactElement } from 'react';
+import type { ReactElement, RefObject } from 'react';
 import type { DestinationId } from './destinations';
 import { MobileHomeScreen } from './home/MobileHomeScreen';
+import type { TrafficBuffer } from './home/traffic-buffer';
 import { MobileConnectionsScreen } from './connections/MobileConnectionsScreen';
 import { MobileNodesScreen } from './nodes/MobileNodesScreen';
 import { MobileRulesScreen } from './screens/rules/RulesScreen';
@@ -34,8 +35,8 @@ import { MobileSettingsScreen } from './settings/MobileSettingsScreen';
  * —— 这是本文件最强的一道判据，比任何运行期检查都早。门另在源码层对拍一次（编译期不变式不进产物，
  * 门要能独立说得出话）。
  */
-export const SCREENS: Record<DestinationId, () => ReactElement> = {
-  home: () => <MobileHomeScreen />,
+export const SCREENS: Record<DestinationId, (props: { trafficHistory: RefObject<TrafficBuffer> }) => ReactElement> = {
+  home: ({ trafficHistory }) => <MobileHomeScreen trafficHistory={trafficHistory} />,
   nodes: () => <MobileNodesScreen />,
   rules: () => <MobileRulesScreen />,
   connections: () => <MobileConnectionsScreen />,
