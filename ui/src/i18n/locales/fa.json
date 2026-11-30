@@ -2356,7 +2356,7 @@
     "startingConnection": "در حال اتصال دوبارهٔ پراکسی…",
     "reasonIdentityRetirement": "خروج مطمئن از حساب قبلی ممکن نشد. دوباره تلاش کنید.",
     "reasonSessionChanged": "وضعیت ورود تغییر کرده است. دوباره تلاش کنید.",
-    "reasonConfigurationChanged": "تنظیمات گره تغییر کرده است. فرم ورود را دوباره باز کنید.",
+    "reasonConfigurationChanged": "پیکربندی تغییر کرده است. لطفاً دوباره تلاش کنید.",
     "acceptRoutes": "پذیرش مسیرهای زیرشبکه",
     "acceptRoutesHint": "مسیرهای زیرشبکهٔ اعلام‌شده توسط همتایان tailnet را بپذیر. با واردکردن زیرشبکه‌های قابل مسیریابی از این گره، خودکار فعال می‌شود.",
     "acceptDefaultResolvers": "پذیرش حل‌کننده‌های پیش‌فرض tailnet",

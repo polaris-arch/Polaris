@@ -2704,7 +2704,7 @@
     "startingConnection": "正在重新连接代理…",
     "reasonIdentityRetirement": "无法安全退出旧账号。请重试。",
     "reasonSessionChanged": "登录状态已变更，请重新尝试。",
-    "reasonConfigurationChanged": "节点配置已变更，请重新打开登录页面。",
+    "reasonConfigurationChanged": "配置已变化，请重试。",
     "acceptDefaultResolvers": "接受 tailnet 默认解析器",
     "acceptDefaultResolversHint": "额外接受 tailnet 下发的默认 DNS 解析器（split-DNS）。可选。",
     "acceptRoutes": "接受子网路由",

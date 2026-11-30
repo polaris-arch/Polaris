@@ -2356,7 +2356,7 @@
     "startingConnection": "Повторное подключение прокси…",
     "reasonIdentityRetirement": "Не удалось безопасно выйти из прежнего аккаунта. Повторите попытку.",
     "reasonSessionChanged": "Состояние входа изменилось. Повторите попытку.",
-    "reasonConfigurationChanged": "Настройки узла изменились. Откройте форму входа заново.",
+    "reasonConfigurationChanged": "Конфигурация изменилась. Повторите попытку.",
     "acceptDefaultResolvers": "Принимать DNS-резолверы tailnet по умолчанию",
     "acceptDefaultResolversHint": "Дополнительно принимать DNS-резолверы, раздаваемые tailnet (split-DNS). Необязательно.",
     "acceptRoutes": "Принимать маршруты подсетей",

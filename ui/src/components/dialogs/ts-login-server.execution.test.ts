@@ -24,7 +24,11 @@ describe('save followed by authorization', () => {
     expect(input.refresh).toHaveBeenCalledOnce();
   });
 
-  it.each(['mainCoreChanged', 'cancelled', 'nativeRetirementUnknown', 'profileBindingUnknown', 'stateRevisionChanged', 'candidateConfigurationChanged', 'retainedAuthKeyUnavailable', 'retainedAuthKeyAuthorityChanged', 'credentialRevisionChanged', 'invalidCredentialIntent', 'credentialCommitUnknown'])(
+  it.each([
+    'mainCoreChanged', 'cancelled', 'nativeRetirementUnknown', 'profileBindingUnknown', 'stateRevisionChanged',
+    'candidateConfigurationChanged', 'configurationPending', 'unsavedConfiguration', 'retainedAuthKeyUnavailable',
+    'retainedAuthKeyAuthorityChanged', 'credentialRevisionChanged', 'invalidCredentialIntent', 'credentialCommitUnknown',
+  ])(
     'refreshes the possibly committed backend candidate after %s without exposing raw diagnostics', async reason => {
       const input = execution({ backendReplacement: true, start: vi.fn(async () => { throw { code: 'TAILSCALE_LOGIN_FAILED', message: reason }; }) });
       expect(await executeTsLogin(input)).toEqual({ phase: 'failed', reason });
@@ -34,6 +38,13 @@ describe('save followed by authorization', () => {
       expect(tsLoginErrorReason({ code: 'OTHER', message: reason })).toBeUndefined();
       expect(tsLoginErrorReason({ code: 'TAILSCALE_LOGIN_FAILED', message: reason + ' PRIVATE_KEY' })).toBeUndefined();
     });
+
+  it('distinguishes a save blocked by unapplied changes from a changed authorization binding', async () => {
+    const input = execution({ save: vi.fn(async () => { throw { code: 'configurationPending' }; }) });
+    expect(await executeTsLogin(input)).toEqual({ phase: 'failed', reason: 'blockedByPending' });
+    expect(input.onSaved).not.toHaveBeenCalled();
+    expect(input.start).not.toHaveBeenCalled();
+  });
 
   it('refreshes after a cancelled replacement settles and retains its exact cancellation', async () => {
     let active = true;

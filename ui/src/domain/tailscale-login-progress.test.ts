@@ -56,6 +56,9 @@ describe('Tailscale login request identity and result', () => {
     }
   });
   it('failure presentation maps stable categories instead of arbitrary private diagnostics', () => {
+    expect(loginFailureReasonKey('configurationPending')).toBe('ts.reasonConfigurationChanged');
+    expect(loginFailureReasonKey('unsavedConfiguration')).toBe('prerequisite.saveConfiguration');
+    expect(loginFailureReasonKey('blockedByPending')).toBe('home.pendingEditBlocked');
     expect(loginFailureReasonKey('coreUnavailable')).toBe('ts.reasonCoreUnavailable');
     expect(loginFailureReasonKey('ANDROID_NATIVE_LEDGER_CAPACITY_CLOSED')).toBe('errors.androidNativeCapacityClosed');
     expect(loginFailureReasonKey('ANDROID_NATIVE_LEDGER_CAPACITY_CLOSED ')).toBe('ts.reasonAuthorization');

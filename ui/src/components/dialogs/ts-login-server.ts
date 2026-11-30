@@ -236,6 +236,7 @@ export interface TsLoginExecution {
 
 const LOGIN_FAILED_REASONS = ['mainCoreChanged', 'mainCoreInUse', 'staleLoginCoreAlive', 'cancelled', 'nativeRetirementUnknown',
   'profileBindingUnknown', 'stateRevisionChanged', 'candidateConfigurationChanged',
+  'configurationPending', 'unsavedConfiguration',
   'retainedAuthKeyUnavailable', 'retainedAuthKeyAuthorityChanged', 'credentialRevisionChanged',
   'invalidCredentialIntent', 'credentialCommitUnknown',
   'coreUnavailable', 'configurationCheckFailed', 'configWriteFailed', 'processStartFailed', 'processExited',
@@ -308,7 +309,10 @@ export async function executeTsLogin(input: TsLoginExecution): Promise<{ phase: 
       if (!input.isActive()) return { phase: 'cancelled' };
       return { phase: handedOff ? 'handedOff' : 'cancelled' };
     } catch (error) {
-      return { phase: 'failed', reason: tsLoginErrorReason(error) ?? stage };
+      const reason = tsLoginErrorReason(error) ?? stage;
+      // The profile save uses this code for another edit awaiting application.
+      return { phase: 'failed', reason: stage === 'saveFailed' && reason === 'configurationPending'
+        ? 'blockedByPending' : reason };
     }
   };
   try {

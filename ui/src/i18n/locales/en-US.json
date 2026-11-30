@@ -2704,7 +2704,7 @@
     "startingConnection": "Reconnecting the proxy…",
     "reasonIdentityRetirement": "Could not safely sign out the previous account. Try again.",
     "reasonSessionChanged": "The login state changed. Try again.",
-    "reasonConfigurationChanged": "The node configuration changed. Reopen the login form.",
+    "reasonConfigurationChanged": "The configuration changed. Try again.",
     "acceptDefaultResolvers": "Accept tailnet default resolvers",
     "acceptDefaultResolversHint": "Also accept the default DNS resolvers pushed by the tailnet (split-DNS). Optional.",
     "acceptRoutes": "Accept subnet routes",

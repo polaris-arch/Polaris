@@ -713,7 +713,7 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile TS attempt lif
     ['nativeRetirementUnknown', '无法安全退出旧账号。请重试。'],
     ['profileBindingUnknown', '无法安全退出旧账号。请重试。'],
     ['stateRevisionChanged', '登录状态已变更，请重新尝试。'],
-    ['candidateConfigurationChanged', '节点配置已变更，请重新打开登录页面。'],
+    ['candidateConfigurationChanged', '配置已变化，请重试。'],
   ])('iOS replacement %s refreshes its committed candidate and shows finite localized failure', async (reason, copy) => {
     const page = await browser.newPage({ viewport: { width: 390, height: 844 }, locale: 'zh-CN' });
     try {
@@ -1140,22 +1140,25 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile TS attempt lif
     } finally { await page.close(); }
   }, 30_000);
 
-  it('a missed native failure is shown on return without closing the saved login form', async () => {
+  it.each([
+    ['invalidAuthUrl', '控制面返回了无效登录地址，请检查控制面配置。'],
+    ['configurationPending', '配置已变化，请重试。'],
+  ])('shows a missed native %s on return without closing the saved login form', async (reason, copy) => {
     const page = await browser.newPage({ viewport: { width: 390, height: 844 }, locale: 'zh-CN' });
     try {
       await page.goto(`${origin}/__ts-login`);
       await page.locator('.m-form-foot .primary').click();
       await page.waitForFunction(() => (window as any).__tsTest.starts === 1);
-      await page.evaluate(() => {
+      await page.evaluate(reason => {
         const test = (window as any).__tsTest;
         test.receipt = { serverId: 'ts-1', attemptId: test.attempt().attemptId,
-          phase: 'failed', reason: 'invalidAuthUrl' };
+          phase: 'failed', reason };
         window.dispatchEvent(new Event('focus'));
-      });
+      }, reason);
       await page.waitForFunction(() => (window as any).__tsTest.attempt().phase === 'failed');
       expect(await page.getByRole('dialog').count()).toBe(1);
-      await page.getByText('节点已保存；本次授权尚未完成。 控制面返回了无效登录地址，请检查控制面配置。').waitFor();
-      expect(await page.getByText('invalidAuthUrl').count()).toBe(0);
+      await page.getByText(`节点已保存；本次授权尚未完成。 ${copy}`).waitFor();
+      expect(await page.getByText(reason).count()).toBe(0);
       expect(await page.evaluate(() => (window as any).__tsTest.cancels)).toEqual([]);
     } finally { await page.close(); }
   }, 30_000);
