@@ -140,12 +140,13 @@ describe('local UIKit reserved-region consumption', () => {
         }
       };
       const capsuleGap = platform === 'android' ? 4 : 0;
-      await checkTabs(48, 956 - inset - capsuleGap);
+      const capsulePadding = platform === 'android' ? 4 : 0;
+      await checkTabs(48, 956 - inset - capsuleGap - capsulePadding);
       const surface = await nav.boundingBox();
-      expect(surface).toMatchObject({ x: 16, width: 408, height: platform === 'ios' ? 61 : 48 });
+      expect(surface).toMatchObject({ x: 16, width: 408, height: platform === 'ios' ? 61 : 48 + 2 * capsulePadding });
       expect(surface!.y + surface!.height).toBe(platform === 'ios' ? 934 : 932 - capsuleGap);
       expect(await selectedBackground(nav.locator('[aria-current="page"]'))).toEqual({
-        bottomGap: 2, outsideHit: false,
+        bottomGap: capsulePadding + 2, outsideHit: false,
       });
       expect(await page.evaluate(() => document.elementFromPoint(innerWidth / 2, innerHeight - 2)?.className))
         .toBe(platform === 'ios' ? 'm-shell' : 'm-dock');
