@@ -1442,6 +1442,7 @@ body:has(.pending-bar.show) #toast-stack{
 .proc-pick-row:disabled:hover{ background:none; }
 .proc-pick-row:disabled .pp-nm{ color:hsl(var(--fg-dim)); }
 .proc-pick-row:disabled .pp-path{ white-space:normal; }
+.proc-pick-row[aria-checked="true"] .pp-path{ white-space:normal; overflow-wrap:anywhere; }
 .proc-pick-row > .pill{ flex:none; }
 
 /* ══════════ 统一规则效果：列表筛选 + DNS 效果标签 ══════════

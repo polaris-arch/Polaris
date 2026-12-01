@@ -202,9 +202,9 @@ export function ProcPickDialog({ initialSelected, onPick }: ProcPickDialogProps)
               <label
                 key={p.name}
                 className={`proc-pick-row${checked ? ' on' : ''}`}
-                  role="checkbox"
-                  aria-checked={checked}
-                  data-tip={p.path || undefined}
+                role="checkbox"
+                aria-checked={checked}
+                data-tip={p.path || undefined}
                 tabIndex={0}
                 onClick={() => toggle(p.name)}
                 onKeyDown={(e) => {
@@ -214,16 +214,12 @@ export function ProcPickDialog({ initialSelected, onPick }: ProcPickDialogProps)
                   }
                 }}
               >
-                  <span className={`nd-check${checked ? ' checked' : ''}`} aria-hidden>
+                <span className={`nd-check${checked ? ' checked' : ''}`} aria-hidden>
                   <CheckIcon />
                 </span>
                 <span className="pp-main">
                   <span className="pp-nm">{p.name}</span>
-                  {p.path && (
-                      <span className="pp-path">
-                      {p.path}
-                    </span>
-                  )}
+                  {p.path && <span className="pp-path">{p.path}</span>}
                 </span>
                 {p.count > 1 && <span className="pp-cnt mono">×{p.count}</span>}
               </label>
