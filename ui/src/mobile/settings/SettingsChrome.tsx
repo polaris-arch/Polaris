@@ -615,14 +615,12 @@ export function SettingsPushRow({
   label,
   desc,
   onOpen,
-  first,
   current,
 }: {
   id: string;
   label: string;
   desc?: ReactNode;
   onOpen: () => void;
-  first?: boolean;
   current?: boolean;
 }): ReactElement {
   return (
@@ -632,7 +630,7 @@ export function SettingsPushRow({
       aria-current={current ? 'page' : undefined}
       onClick={onOpen}
       style={{
-        ...(first === true ? ROW_FIRST : ROW),
+        ...ROW_FIRST,
         width: '100%',
         margin: 0,
         textAlign: 'start',

@@ -185,6 +185,18 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile platform setti
         return (await card.boundingBox())!.y - (header!.y + header!.height);
       };
       expect(await measureGap(categories)).toBe(gap);
+      const catalogBorders = await categories.locator('.ms-card > .ms-category-heading, .ms-card > [data-push]').evaluateAll(rows =>
+        rows.map(row => {
+          const style = getComputedStyle(row);
+          return [row.getAttribute('data-push') ?? 'heading', style.borderTopWidth, style.borderBottomWidth];
+        }),
+      );
+      expect(catalogBorders).toEqual([
+        ['app-update-available', '0px', '0px'],
+        ['heading', '0px', '1px'], ['general', '0px', '0px'], ['display', '0px', '0px'],
+        ['heading', '1px', '1px'], ['network', '0px', '0px'], ['dns', '0px', '0px'], ['tun', '0px', '0px'],
+        ['heading', '1px', '1px'], ['update', '0px', '0px'], ['backup', '0px', '0px'], ['about', '0px', '0px'],
+      ]);
       await categories.locator('[data-push="general"]').click();
       expect(await measureGap(detail)).toBe(gap);
       const alwaysOnVpn = detail.locator('[data-setting="boot-auto-connect"]');
@@ -196,6 +208,8 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile platform setti
         const selected = categories.locator('[data-push="general"][aria-current="page"]');
         const card = (await selected.locator('..').boundingBox())!;
         const row = (await selected.boundingBox())!;
+        const heading = (await categories.locator('.ms-category-heading').first().boundingBox())!;
+        expect([heading.x, heading.width, heading.y + heading.height]).toEqual([row.x, row.width, row.y]);
         expect(row.x).toBeCloseTo(card.x + 1, 0);
         expect(row.width).toBeCloseTo(card.width - 2, 0);
         expect(await selected.evaluate(el => getComputedStyle(el).paddingInlineStart)).toBe('10px');

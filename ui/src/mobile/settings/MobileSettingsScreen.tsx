@@ -357,7 +357,6 @@ export function SettingsRoot({
       {appUpdate !== null && (
         <>
           <SettingsPushRow
-            first
             id="app-update-available"
             label={t('settings.update.bannerTitle', { version: appUpdate })}
             onOpen={() => onOpen('update')}
@@ -376,11 +375,10 @@ export function SettingsRoot({
       {MOBILE_SETTINGS_GROUPS.map((group) => (
         <Fragment key={group.id}>
           <h2 className="ms-category-heading">{t(group.headerKey)}</h2>
-          {group.pages.map((id, index) => (
+          {group.pages.map(id => (
             <SettingsPushRow
               key={id}
               id={id}
-              first={index === 0}
               label={titleOf(id)}
               current={selectedPage === id}
               onOpen={() => onOpen(id)}
