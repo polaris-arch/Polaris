@@ -749,6 +749,14 @@
   line-height: 1.3;
 }
 
+.mr-switch-row.has-help { align-items: center; }
+.mr-switch-row.has-help .mr-switch-tx { padding-top: 0; }
+.mr-switch-row.has-help .mr-switch-title {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+}
+
 /* ═══════════ 搜索框（IA §3.1 #9）═══════════ */
 
 .mr-search {

@@ -20,28 +20,28 @@ function markup(routing: RegionRoutingConfig, isSmartMode = true): string {
   );
 }
 
-/** 取**首个** .card-sub 的文本（i18n mock 下即 key 本身）——第二个是「仅智能分流」条件提示。 */
-function subKeyOf(routing: RegionRoutingConfig): string | undefined {
-  return markup(routing).match(/<div class="card-sub">([^<]*)<\/div>/)?.[1];
+/** 取地区分流卡标题旁的说明。 */
+function tipKeyOf(routing: RegionRoutingConfig): string | undefined {
+  return markup(routing).match(/class="card-h"[^>]*>[^<]*<button[^>]*data-tip="([^"]+)"/)?.[1];
 }
 
 describe('GeoCard 说明文案', () => {
   it('正向 → 正向语义文案', () => {
-    expect(subKeyOf({ enabled: true, region: 'cn', reverse: false })).toBe(
+    expect(tipKeyOf({ enabled: true, region: 'cn', reverse: false })).toBe(
       'rules.regionRoutingSub'
     );
   });
 
   it('reverse=true → 切换到反向语义文案', () => {
-    expect(subKeyOf({ enabled: true, region: 'cn', reverse: true })).toBe(
+    expect(tipKeyOf({ enabled: true, region: 'cn', reverse: true })).toBe(
       'rules.regionRoutingSubReverse'
     );
   });
 
-  it('两种语义的文案 key 不同（不得复用同一句）', () => {
-    expect(subKeyOf({ enabled: true, region: 'cn', reverse: true })).not.toBe(
-      subKeyOf({ enabled: true, region: 'cn', reverse: false })
-    );
+  it('说明放在帮助按钮中，不占卡片正文', () => {
+    const html = markup({ enabled: true, region: 'cn', reverse: false });
+    expect(html).toMatch(/<button[^>]*data-tip="rules.backHomeTip"[^>]*data-tip-activate/);
+    expect(html.replace(/<[^>]*>/g, '')).not.toMatch(/rules\.(backHomeTip|regionRoutingSub)/);
   });
 });
 
@@ -80,6 +80,6 @@ describe('GeoCard「仅智能分流生效」提示', () => {
   });
 
   it('主说明句里不再硬编码「仅智能分流模式生效」尾巴', () => {
-    expect(subKeyOf(on)).toBe('rules.regionRoutingSub');
+    expect(tipKeyOf(on)).toBe('rules.regionRoutingSub');
   });
 });

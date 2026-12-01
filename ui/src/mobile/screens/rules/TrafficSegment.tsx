@@ -83,6 +83,10 @@ export function TrafficSegment({
           title={
             <>
               <span>{t('rules.regionRouting')}</span>
+              <MobileInfo
+                title={t('rules.regionRouting')}
+                details={t(reverse ? 'rules.regionRoutingSubReverse' : 'rules.regionRoutingSub')}
+              />
               <span style={{ marginLeft: 'auto' }}>
                 <Switch
                   id="mr-geo-enabled"
@@ -93,8 +97,6 @@ export function TrafficSegment({
               </span>
             </>
           }
-          /* 说明必须跟随 reverse 反转：回国模式下语义相反。恒显正向文案是误导，桌面为此改过一次。 */
-          note={reverse ? t('rules.regionRoutingSubReverse') : t('rules.regionRoutingSub')}
         >
           {!isSmartMode && <div className="mr-note warn">{t('rules.regionRoutingSmartOnly')}</div>}
           <InlineError text={errorOf('regionRouting')} />
@@ -134,12 +136,10 @@ export function TrafficSegment({
                   { id: 'ru' as const, label: t('rules.region.ru') },
                 ]}
               />
-              {/* 桌面把这句挂在 `.info-i` 的 `data-tip` 上（GeoCard.tsx:147）。触屏没有 hover
-                  ⇒ 它在这里是常驻的第二行（§4.12）。 */}
               <SwitchRow
                 id="mr-geo-reverse"
                 title={t('rules.backHome')}
-                description={t('rules.backHomeTip')}
+                help={<MobileInfo title={t('rules.backHome')} details={t('rules.backHomeTip')} />}
                 checked={reverse === true}
                 onChange={() => onRegionChange({ ...regionRouting, reverse: !reverse })}
               />

@@ -562,6 +562,7 @@ export function SwitchRow({
   id,
   title,
   description,
+  help,
   checked,
   onChange,
   disabled,
@@ -569,15 +570,16 @@ export function SwitchRow({
   id: string;
   title: string;
   description?: string;
+  help?: ReactNode;
   checked: boolean;
   onChange: () => void;
   disabled?: boolean;
 }): ReactElement {
   const descId = description != null ? `${id}-desc` : undefined;
   return (
-    <div className="mr-switch-row">
+    <div className={help == null ? 'mr-switch-row' : 'mr-switch-row has-help'}>
       <div className="mr-switch-tx">
-        <div className="mr-switch-title">{title}</div>
+        <div className="mr-switch-title">{title}{help}</div>
         {description != null && (
           <div className="mr-note" id={descId}>
             {description}

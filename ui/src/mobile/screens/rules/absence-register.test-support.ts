@@ -521,13 +521,6 @@ export const RULES_PARITY: ScreenParityRegister = {
       note: '编辑图标。移动端在行动作面里同一颗（那颗动作本身在场置灰，见 actions 面的 `common.edit`）。',
     },
 
-    /* ── GeoCard 内部 ─────────────────────────────────────────────────────── */
-    {
-      id: 'InfoIcon',
-      disposition: { kind: 'ported', mobile: { file: 'ui/src/mobile/InfoIcon.tsx', mustContain: 'export function InfoIcon' } },
-      note: '地区分流卡上那颗说明图标。移动端共享 InfoIcon 原语由规则 Primitives re-export，MobileInfo 同源消费，完整说明通过独立详情层查看。',
-    },
-
     /* ── 应用分流段的块 ───────────────────────────────────────────────────── */
     {
       id: 'ApRow',

@@ -10,16 +10,33 @@ import { createRoot } from 'react-dom/client';
 import { MobileField } from '/src/mobile/forms/FormFields';
 import { SettingsRow, MobileSwitch } from '/src/mobile/settings/SettingsChrome';
 import { MobileInfo } from '/src/mobile/MobileInfo';
+import { GeoCard } from '/src/components/screens/rules/GeoCard';
+import { TrafficSegment } from '/src/mobile/screens/rules/TrafficSegment';
+import { initTooltips } from '/src/lib/tooltip-engine';
 import zhCN from '/src/i18n/locales/zh-CN.json';
 import i18n, { i18nReady } from '/src/i18n';
 import '/src/styles/index.css';
 import '/src/mobile/mobile.css';
 import '/src/mobile/forms/forms.css';
+import '/src/mobile/screens/rules/rules-screen.css';
 await i18nReady; i18n.addResourceBundle('zh-CN', 'translation', zhCN, true, true); await i18n.changeLanguage('zh-CN');
 const t = (key) => i18n.t(key);
 const test = window.__helpTest = { changes: 0 };
 const field = { t: 'text', k: 'pin', label: 'node.field.certSha256', hint: 'node.field.certPinHint' };
-createRoot(document.getElementById('root')).render(<main className="mobile-root">
+function RegionFixture({ desktop }) {
+  const [regionRouting, setRegionRouting] = React.useState({ enabled: true, region: 'cn', reverse: false });
+  const change = next => { test.changes++; setRegionRouting(next); };
+  return desktop
+    ? <GeoCard regionRouting={regionRouting} onChange={change} isSmartMode={false} />
+    : <main className="mobile-root"><TrafficSegment t={t} modeInactive isSmartMode={false}
+        regionRouting={regionRouting} onRegionChange={change} onBackToSmart={() => {}} rows={[]}
+        errorOf={key => key === 'regionRouting' ? '地区分流保存失败' : undefined} /></main>;
+}
+const regionFixture = new URLSearchParams(location.search).get('region');
+if (regionFixture === 'desktop') initTooltips();
+createRoot(document.getElementById('root')).render(regionFixture
+  ? <RegionFixture desktop={regionFixture === 'desktop'} />
+  : <main className="mobile-root">
   <MobileField spec={field} value="fixture-pin" t={t} onChange={() => test.changes++} />
   <MobileField spec={{t:'switch',k:'mesh',label:'wg.reverseMesh',hint:'wg.reverseMeshHint',disabled:true,disabledHint:'wg.reverseMeshWarp'}} value={false} t={t} onChange={() => test.changes++} />
   <SettingsRow id="logs" label="日志" descDetails={t('settings.advanced.disableLogFileDescFull')} problem="当前校验错误" hint="当前不可操作原因" control={<MobileSwitch checked={false} ariaLabel="日志开关" onChange={() => test.changes++} />} />
@@ -94,5 +111,67 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile authored help 
     await page.locator('[data-dynamic] .m-info-trigger').click();
     expect(await page.locator('.m-info-layer').innerText()).toContain('网段：10.0.0.0/8；名单：fixture-a；数量：3');
     await page.close();
+  }, 30_000);
+
+  it.each(['desktop', 'mobile'] as const)('%s region help is readable by touch and keyboard without changing switches', async (platform) => {
+    const desktop = platform === 'desktop';
+    const page = await browser.newPage({ hasTouch: true, viewport: { width: desktop ? 900 : 390, height: 844 } });
+    page.setDefaultTimeout(8_000);
+    try {
+      await page.goto(origin + '/__help?region=' + platform);
+      const card = page.locator(desktop ? '.geo-card' : '.mr-geo-card');
+      const regionHelp = card.getByRole('button', { name: '查看地区分流说明' });
+      const reverseHelp = card.getByRole('button', { name: '查看回国说明' });
+      const regionSwitch = card.getByRole('switch', { name: '地区分流' });
+      const reverseSwitch = card.getByRole('switch', { name: '回国' });
+      const help = page.locator(desktop ? '#tip.show' : '.m-info-layer');
+      const forwardText = '你所在地区的流量直连，其余全部走代理';
+      const reverseText = '你所在地区的流量走代理，其余全部直连';
+      const backHomeText = '本地走代理、海外直连——海外访问所选地区的本地内容。';
+      const changes = () => page.evaluate(() => (window as any).__helpTest.changes);
+      await regionHelp.waitFor();
+      for (const trigger of [regionHelp, reverseHelp]) {
+        const box = await trigger.boundingBox();
+        expect(box?.width).toBeGreaterThanOrEqual(44);
+        expect(box?.height).toBeGreaterThanOrEqual(44);
+      }
+      expect(await card.innerText()).not.toContain(forwardText);
+      expect(await card.innerText()).not.toContain(backHomeText);
+      expect(await card.innerText()).toContain('仅智能分流模式生效');
+      if (!desktop) expect(await card.getByRole('alert').innerText()).toBe('地区分流保存失败');
+
+      await regionHelp.tap();
+      expect(await help.innerText()).toContain(forwardText);
+      expect(await regionSwitch.getAttribute('aria-checked')).toBe('true');
+      expect(await reverseSwitch.getAttribute('aria-checked')).toBe('false');
+      expect(await changes()).toBe(0);
+      await page.keyboard.press('Escape');
+      await help.waitFor({ state: 'detached' });
+      if (!desktop) expect(await regionHelp.evaluate(node => node === document.activeElement)).toBe(true);
+
+      await reverseHelp.focus();
+      await page.keyboard.press('Enter');
+      expect(await help.innerText()).toContain(backHomeText);
+      expect(await changes()).toBe(0);
+      await page.keyboard.press('Escape');
+      await help.waitFor({ state: 'detached' });
+      await reverseSwitch.tap();
+      expect(await reverseSwitch.getAttribute('aria-checked')).toBe('true');
+      expect(await changes()).toBe(1);
+      expect(await card.innerText()).not.toContain(reverseText);
+      await regionHelp.tap();
+      expect(await help.innerText()).toContain(reverseText);
+      expect(await changes()).toBe(1);
+      await page.keyboard.press('Escape');
+      const region = card.getByRole('button', { name: '伊朗' });
+      await region.tap();
+      expect(await region.getAttribute(desktop ? 'class' : 'aria-pressed')).toBe(desktop ? 'on' : 'true');
+      await regionSwitch.tap();
+      expect(await regionSwitch.getAttribute('aria-checked')).toBe('false');
+      expect(await region.count()).toBe(0);
+      expect(await changes()).toBe(3);
+    } finally {
+      await page.close();
+    }
   }, 30_000);
 });

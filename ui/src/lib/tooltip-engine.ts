@@ -78,6 +78,7 @@ function isKeyboardFocus(el: Element): boolean {
 export function initTooltips(): () => void {
   let tipEl: HTMLDivElement | null = null;
   let current: HTMLElement | null = null;
+  let activated = false;
   /** 触发元素原有的 `aria-describedby`（显示期被我们占用，隐藏时还原；无原值则删属性）。 */
   let describedBySaved: string | null = null;
   let openTimer: ReturnType<typeof setTimeout> | undefined;
@@ -140,6 +141,7 @@ export function initTooltips(): () => void {
   const hide = (): void => {
     clearTimeout(openTimer);
     openTimer = undefined;
+    activated = false;
     if (current) {
       if (describedBySaved === null) current.removeAttribute('aria-describedby');
       else current.setAttribute('aria-describedby', describedBySaved);
@@ -152,7 +154,7 @@ export function initTooltips(): () => void {
 
   const onOver = (e: Event): void => {
     const el = triggerOf(e.target);
-    if (!el || el === current) return;
+    if (!el || el === current || activated) return;
     clearTimeout(openTimer);
     openTimer = setTimeout(() => show(el), tipOpenDelay(performance.now(), current !== null, lastCloseAt));
   };
@@ -166,7 +168,7 @@ export function initTooltips(): () => void {
     if (to instanceof Node && el.contains(to)) return;
     clearTimeout(openTimer);
     openTimer = undefined;
-    if (el === current) hide();
+    if (el === current && !activated) hide();
   };
 
   const onFocusIn = (e: Event): void => {
@@ -182,6 +184,19 @@ export function initTooltips(): () => void {
     if (triggerOf(e.target) === current) hide();
   };
 
+  const onClick = (e: Event): void => {
+    const el = triggerOf(e.target);
+    if (el?.hasAttribute('data-tip-activate')) {
+      if (el !== current) {
+        hide();
+        show(el);
+      }
+      activated = current === el;
+    } else if (activated) {
+      hide();
+    }
+  };
+
   const onKeyDown = (e: Event): void => {
     if ((e as KeyboardEvent).key === 'Escape') hide();
   };
@@ -190,6 +205,7 @@ export function initTooltips(): () => void {
   document.addEventListener('mouseout', onOut);
   document.addEventListener('focusin', onFocusIn);
   document.addEventListener('focusout', onFocusOut);
+  document.addEventListener('click', onClick);
   document.addEventListener('keydown', onKeyDown);
   // capture：内层滚动器（节点列表 / 日志 / 连接表）的滚动不冒泡到 window，不捕获就抓不到。
   window.addEventListener('scroll', hide, true);
@@ -200,6 +216,7 @@ export function initTooltips(): () => void {
     document.removeEventListener('mouseout', onOut);
     document.removeEventListener('focusin', onFocusIn);
     document.removeEventListener('focusout', onFocusOut);
+    document.removeEventListener('click', onClick);
     document.removeEventListener('keydown', onKeyDown);
     window.removeEventListener('scroll', hide, true);
     window.removeEventListener('resize', hide);

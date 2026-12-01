@@ -1004,7 +1004,7 @@ describe('③ §4.12：没有一处解释只挂在 `data-tip` 上', () => {
   });
 
   /**
-   * 逐条枚举「桌面只靠 tip 承载的解释」，断言它在移动端**渲染出来的文字里**。
+   * 逐条枚举需要常驻可见的规则状态及操作文案。
    * §4.12 的验收口径写得很死：per item, not in aggregate —— 一个计数，不是一种印象。
    */
   const RESIDENT: ReadonlyArray<readonly [string, string, () => string]> = [
@@ -1021,7 +1021,6 @@ describe('③ §4.12：没有一处解释只挂在 `data-tip` 上', () => {
     ['RuleItem.tsx:449 复制', 'rules.duplicate', () => trafficMarkup()],
     ['RuleItem.tsx:462 编辑', 'common.edit', () => trafficMarkup()],
     ['RuleItem.tsx:476 删除', 'common.delete', () => trafficMarkup()],
-    ['GeoCard.tsx:147 回国说明', 'rules.backHomeTip', () => trafficMarkup()],
     [
       'RulesScreen.tsx:653 系统规则恒优先',
       'rules.dnsWorkspace.systemRulesAlwaysFirst',
@@ -1056,6 +1055,16 @@ describe('③ §4.12：没有一处解释只挂在 `data-tip` 上', () => {
       expect(html).toMatch(/class="mr-card-h"[^>]*>[\s\S]*?class="m-info-trigger"[^>]*aria-haspopup="dialog"/);
       expect(textNodesOf(html)).not.toContain('rules.priorityTip');
     }
+  });
+
+  it('地区分流和回国说明有各自的详情按钮，非智能警告与保存错误仍可见', () => {
+    const html = trafficMarkup(RULE_ROWS, errorOfWith('regionRouting'));
+    expect(html).toMatch(/>rules\.regionRouting<\/span><span class="m-info [^"]*"><button[^>]*aria-haspopup="dialog"/);
+    expect(html).toMatch(/>rules\.backHome<span class="m-info [^"]*"><button[^>]*aria-haspopup="dialog"/);
+    const text = textNodesOf(html);
+    expect(text).not.toMatch(/rules\.(backHomeTip|regionRoutingSub)/);
+    expect(text).toContain('rules.regionRoutingSmartOnly');
+    expect(text).toContain(ERR_TEXT);
   });
 });
 

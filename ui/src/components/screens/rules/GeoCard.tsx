@@ -2,7 +2,7 @@
  * GeoCard —— 地区分流卡（1:1 提取自原型 polaris-prototype.html L1877-1900 .geo-card）。
  *
  * 原型 DOM（.card.geo-card，样式见 src/styles/prototype.css「RULES」段，勿改该文件）：
- *   头部：card-h + card-sub + .swt 总开关
+ *   头部：card-h + 说明入口 + .swt 总开关
  *   .geo-flow > .field-lbl + .rl-chain-flow（分流优先级流程条，rl-step「自定义规则」恒 .on，静态展示非动态）
  *   .field-lbl「你所在的地区」+ .geo-region（cn/ir/ru，margin-top:0 覆盖默认 10px）+ .geo-rev-btn（回国）+ info-i
  *
@@ -12,6 +12,7 @@
 
 import { useTranslation } from 'react-i18next';
 import type { RegionId, RegionRoutingConfig } from '@/contracts/types';
+import { InfoIcon } from '@/components/InfoIcon';
 import { cn } from '@/lib/utils';
 import { PriorityFlow } from './PriorityFlow';
 
@@ -24,15 +25,6 @@ export interface GeoCardProps {
    * 对齐 上游 `region-routing-card.tsx:97-102`（`{!isSmart && <div className="rl-smartonly">…}`）。
    */
   isSmartMode: boolean;
-}
-
-function InfoIcon() {
-  return (
-    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8}>
-      <circle cx="12" cy="12" r="9" />
-      <path d="M12 11v5M12 8h.01" />
-    </svg>
-  );
 }
 
 export function GeoCard({ regionRouting, onChange, isSmartMode }: GeoCardProps) {
@@ -51,15 +43,12 @@ export function GeoCard({ regionRouting, onChange, isSmartMode }: GeoCardProps) 
     <div className="card geo-card">
       <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
         <div style={{ flex: 1 }}>
-          <div className="card-h">{t('rules.regionRouting')}</div>
-          {/* 说明必须跟随 reverse 反转：回国模式下语义相反（所在地区走代理、其余直连），
-              旧实现恒显正向文案 → 误导（真机 2026-07-20 §1.4）。
-              key 走扁平命名而非 `rules.regionRouting.sub`：`rules.regionRouting` 已是字符串，
-              i18next 无法再向下取 `.sub`，旧 key 恒落 defaultValue（en/fa/ru 下也显中文）。 */}
-          <div className="card-sub">
-            {reverse
-              ? t('rules.regionRoutingSubReverse')
-              : t('rules.regionRoutingSub')}
+          <div className="card-h" style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+            {t('rules.regionRouting')}
+            <InfoIcon
+              tip={t(reverse ? 'rules.regionRoutingSubReverse' : 'rules.regionRoutingSub')}
+              triggerLabel={t('mobileHelp.viewDetails', { title: t('rules.regionRouting') })}
+            />
           </div>
           {/* 「仅智能分流模式生效」原先硬编码在上面那句的尾巴上、常显：智能模式（绝大多数时间）下
               它恒真、纯噪音；真正需要它的非智能模式反而被淹在同一行灰字里。拆成独立条件提示，
@@ -140,14 +129,10 @@ export function GeoCard({ regionRouting, onChange, isSmartMode }: GeoCardProps) 
                 <span className="geo-rev-dot" />
                 <b>{t('rules.backHome')}</b>
               </button>
-              <span
-                className="info-i"
-                tabIndex={0}
-                aria-label={t('rules.backHomeTip')}
-                data-tip={t('rules.backHomeTip')}
-              >
-                <InfoIcon />
-              </span>
+              <InfoIcon
+                tip={t('rules.backHomeTip')}
+                triggerLabel={t('mobileHelp.viewDetails', { title: t('rules.backHome') })}
+              />
             </div>
           </div>
         </>
