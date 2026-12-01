@@ -32,9 +32,11 @@ export const CONNECTIONS_PARITY: ScreenParityRegister = {
   extraBlockSources: ['ui/src/components/RuleSubjectMenuItems.tsx'],
   sharedPrimitives: [
     'ui/src/components/HorizontalScroll.tsx',
+    'ui/src/components/Icons.tsx',
     'ui/src/components/InfoIcon.tsx',
     'ui/src/components/ListPager.tsx',
     'ui/src/components/dialogs/Csel.tsx',
+    'ui/src/components/dialogs/Modal.tsx',
   ],
   slotHandoffGates: [
     { file: 'ui/src/mobile/connections/connections-screen.test.tsx', mustContain: '① IA §2.3 内容序：四个分段，默认概览，每段的块按重要性序出现' },
@@ -101,6 +103,27 @@ export const CONNECTIONS_PARITY: ScreenParityRegister = {
         mobile: { file: 'ui/src/mobile/connections/MobileConnectionsScreen.tsx', mustContain: 'await api.stats.clearClosed()' },
       },
       note: '清空已关闭历史（二次确认）。锚取的是那条真的 IPC 调用，不是按钮文案 —— 文案在、腿没了正是本仓栽过的形态。',
+    },
+    {
+      id: 'ConnectionsScreen.tsx|k:connections.pageTitle+mobileHelp.viewDetails',
+      disposition: { kind: 'ported', mobile: { file: 'ui/src/mobile/connections/ConnectionsView.tsx', mustContain: 'onClick={() => onToggle(row.id)}' } },
+      note: '查看活动或已结束连接详情。桌面点域名打开弹窗，移动端点同一行展开详情。',
+    },
+    {
+      id: 'ConnectionsScreen.tsx|k:common.close',
+      disposition: { kind: 'ported', mobile: { file: 'ui/src/mobile/connections/MobileConnectionsScreen.tsx', mustContain: 'if (!privacyMode) setExpandedId((cur) => (cur === id ? null : id));' } },
+      note: '桌面详情底部的关闭按钮只收起详情。移动端再次点当前行收起。',
+    },
+    {
+      id: 'Modal.tsx|k:common.close',
+      disposition: {
+        kind: 'ported',
+        mobile: {
+          file: 'ui/src/mobile/connections/MobileConnectionsScreen.tsx',
+          mustContain: '!privacyMode && expandedId !== null && visibleRows.some((row) => row.id === expandedId),\n    collapseRow,',
+        },
+      },
+      note: '桌面弹窗标题栏的关闭按钮与底部按钮是同一出口。移动端返回时收起可见的展开行。',
     },
     {
       id: 'ConnectionsScreen.tsx|k:connections.close',
