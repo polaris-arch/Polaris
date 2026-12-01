@@ -40,12 +40,32 @@ pub fn server_fingerprint(server: &crate::user_config::server_config::ServerConf
         obj.remove("updatedAt");
         obj.remove("createdAt");
         obj.remove("providerName");
-        // Tailscale's Core option defaults to false and omits false in its
-        // canonical graph. Saving the default should not create runtime debt.
-        if server.protocol == crate::user_config::server_config::Protocol::Tailscale
-            && server.on_demand == Some(false)
-        {
+        use crate::user_config::server_config::Protocol;
+        if server.protocol == Protocol::Tailscale && server.on_demand == Some(false) {
             obj.remove("onDemand");
+        } else if server.protocol == Protocol::MasqueClient {
+            // The typed setting overrides the raw Core key in the generated endpoint.
+            let mut raw = None;
+            if let Some(settings) = obj
+                .get_mut("masqueClientSettings")
+                .and_then(|v| v.as_object_mut())
+            {
+                raw = settings.remove("on_demand");
+                if settings.is_empty() {
+                    obj.remove("masqueClientSettings");
+                }
+            }
+            let effective = server
+                .on_demand
+                .map(serde_json::Value::Bool)
+                .or(raw)
+                .or_else(|| {
+                    super::outbounds::masque_defaults_to_on_demand(server)
+                        .then_some(serde_json::Value::Bool(true))
+                });
+            if let Some(value) = effective {
+                obj.insert("onDemand".into(), value);
+            }
         }
     }
     stable_stringify(&value)

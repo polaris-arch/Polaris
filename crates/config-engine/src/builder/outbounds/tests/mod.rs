@@ -1304,6 +1304,19 @@ fn on_demand_reaches_every_endpoint_leg() {
         );
     }
 
+    let mut masque = endpoint_node_for(Protocol::MasqueClient, None);
+    let fingerprint = crate::builder::orchestration::server_fingerprint;
+    let omitted = fingerprint(&masque);
+    masque.on_demand = Some(true);
+    assert_eq!(omitted, fingerprint(&masque));
+    masque.on_demand = Some(false);
+    assert_ne!(omitted, fingerprint(&masque));
+    masque.mesh_routes.push("192.0.2.0/24".into());
+    masque.on_demand = None;
+    let mesh_default = fingerprint(&masque);
+    masque.on_demand = Some(true);
+    assert_ne!(mesh_default, fingerprint(&masque));
+
     for (configured, raw, expected) in [
         (None, json!(false), json!(false)),
         (None, json!(true), json!(true)),
@@ -1317,6 +1330,17 @@ fn on_demand_reaches_every_endpoint_leg() {
             .get_or_insert_with(Default::default)
             .extra
             .insert("on_demand".into(), raw);
+        if configured == Some(true) {
+            let mut inherited = server.clone();
+            inherited.on_demand = None;
+            assert_ne!(fingerprint(&inherited), fingerprint(&server));
+        }
+        if let Some(value) = expected.as_bool() {
+            let typed = endpoint_node_for(Protocol::MasqueClient, Some(value));
+            assert_eq!(fingerprint(&typed), fingerprint(&server));
+        } else {
+            assert_ne!(omitted, fingerprint(&server));
+        }
         let result = build_single(server);
         let wire = serde_json::to_string(&result.pending_endpoints[0]).unwrap();
         assert_eq!(wire.matches("\"on_demand\":").count(), 1, "{wire}");

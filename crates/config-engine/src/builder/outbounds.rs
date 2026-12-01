@@ -233,6 +233,15 @@ fn apply_on_demand(endpoint: &mut Endpoint, server: &ServerConfig) {
     endpoint.on_demand = Some(on_demand);
 }
 
+pub(super) fn masque_defaults_to_on_demand(server: &ServerConfig) -> bool {
+    server.protocol == Protocol::MasqueClient
+        && !is_mesh_node(server)
+        && !server
+            .masque_client_settings
+            .as_ref()
+            .is_some_and(|settings| settings.extra.contains_key("on_demand"))
+}
+
 fn apply_bind_interface(
     extra: &mut serde_json::Map<String, serde_json::Value>,
     interface: Option<&str>,
@@ -599,10 +608,7 @@ pub fn build_outbounds_with_runtime_bindings(
                     // 未设置时 MASQUE 缺省按需：内核只让被选择器选中的成员保持会话，其余挂起、
                     // 首笔流量再建，免得每次起核为全部节点建 HTTP/3 会话、对不可达节点反复重试。
                     // 高级设置中的 on_demand 也是显式配置。组网节点缺省常连。
-                    if server.on_demand.is_none()
-                        && !is_mesh_node(server)
-                        && !endpoint.extra.contains_key("on_demand")
-                    {
+                    if server.on_demand.is_none() && masque_defaults_to_on_demand(server) {
                         endpoint.on_demand = Some(true);
                     }
                     pending_endpoints.push(endpoint);
