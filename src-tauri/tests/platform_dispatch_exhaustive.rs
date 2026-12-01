@@ -178,6 +178,12 @@ const WILDCARD_ALLOW: &[(&str, &str, &str)] = &[
 type Comparison = (&'static str, &'static str, usize, &'static str);
 const COMPARISON_REGISTRY: &[Comparison] = &[
     (
+        "src-tauri/src/runtime/proxy/hot_switch.rs",
+        "if platform == Platform::Android && typed.protocol == Protocol::Tailscale",
+        1,
+        "An explicit Android Tailscale selection can enter the existing runtime plan only after matching the configured writer identity. Other platforms retain their original mesh selection policy.",
+    ),
+    (
         "src-tauri/src/runtime/proxy/tailnet_rules.rs",
         "let is_ios = matches!(self.helper.platform(), polaris_helper_proto::Platform::Ios)",
         1,
