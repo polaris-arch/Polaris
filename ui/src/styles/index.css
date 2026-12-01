@@ -36,7 +36,7 @@
 /* Move a long measurement label below the name before it can consume the row. */
 #s-nodes:not(.nodes-list-view) .nd-top{ flex-wrap:wrap; row-gap:4px; }
 #s-nodes:not(.nodes-list-view) .nd-top > .nd-name{ flex-basis:min(8ch, 50%); }
-#s-nodes:not(.nodes-list-view) .nd-top > .nd-lat{ margin-left:0; margin-inline-start:auto; max-inline-size:100%; overflow-wrap:anywhere; }
+#s-nodes:not(.nodes-list-view) .nd-top > .nd-lat{ margin-left:0; margin-inline-start:auto; max-width:100%; overflow-wrap:anywhere; }
 
 /* Keep desktop labels and graph connections legible against their actual surfaces. */
 .topo-search input::placeholder,
@@ -1007,7 +1007,7 @@ body:has(.pending-bar.show) #toast-stack{
 /* Let policy controls wrap below the app name and category without squeezing either label. */
 .app-card{ flex-wrap:wrap; align-content:start; align-items:start; row-gap:6px; }
 .app-card > .app-tx{ flex-basis:min(13ch, 60%); }
-.app-card > .app-pol{ margin-inline-start:auto; max-inline-size:100%; text-align:start; }
+.app-card > .app-pol{ margin-inline-start:auto; max-width:100%; text-align:start; }
 .app-card > .app-tx > :is(b, div),
 .app-card > .app-pol > span:last-child{ white-space:normal; overflow-wrap:anywhere; }
 
