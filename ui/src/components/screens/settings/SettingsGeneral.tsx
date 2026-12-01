@@ -23,25 +23,37 @@ export interface SettingsGeneralProps {
   update: (patch: Partial<UserConfig>) => Promise<void>;
 }
 
+// Keep the last OS readback visible while a reopened page checks it again.
+let lastAutoStart: boolean | undefined;
+let autoStartChange: Promise<void> | undefined;
+
 export default function SettingsGeneral({ config, update }: SettingsGeneralProps) {
   const { t } = useTranslation();
   const [hasPassword, setHasPassword] = useState<boolean | null>(null);
   const [passwordReadFailed, setPasswordReadFailed] = useState(false);
   const passwordReadSerial = useRef(0);
-  const [autoStart, setAutoStart] = useState<boolean | null>(null);
-  const [autoStartBusy, setAutoStartBusy] = useState(false);
-  const autoStartGate = useRef(false);
+  const [autoStart, setAutoStart] = useState<boolean | null | undefined>(lastAutoStart);
+  const [autoStartBusy, setAutoStartBusy] = useState(Boolean(autoStartChange));
   const alive = useRef(false);
   const autoStartReadSerial = useRef(0);
   const reportAutoStartFailure = () => toast.error(t('settings.general.autoStartTitle'), t('errors.operationFailed'));
+  const reflectAutoStart = (value: boolean | null) => {
+    lastAutoStart = value ?? undefined;
+    if (alive.current) setAutoStart(value);
+  };
   const readAutoStart = async () => {
     const serial = ++autoStartReadSerial.current;
     try {
+      // A toggle from the previous visit can still be writing the OS setting.
+      if (autoStartChange) await autoStartChange;
+      if (!alive.current || serial !== autoStartReadSerial.current) return;
       const value = await autoStartApi.getStatus();
-      if (alive.current && serial === autoStartReadSerial.current) setAutoStart(value);
+      if (alive.current && serial === autoStartReadSerial.current) reflectAutoStart(value);
     } catch (error) {
-      if (alive.current && serial === autoStartReadSerial.current) { setAutoStart(null); reportAutoStartFailure(); }
+      if (alive.current && serial === autoStartReadSerial.current) { reflectAutoStart(null); reportAutoStartFailure(); }
       console.error('[SettingsGeneral] autostart read failed:', error);
+    } finally {
+      if (alive.current && serial === autoStartReadSerial.current) setAutoStartBusy(false);
     }
   };
   useEffect(() => {
@@ -78,19 +90,18 @@ export default function SettingsGeneral({ config, update }: SettingsGeneralProps
   }, []);
 
   async function toggleAutoStart(next: boolean) {
-    if (autoStartGate.current) return;
-    autoStartGate.current = true;
+    if (autoStartChange) return;
     autoStartReadSerial.current++;
     setAutoStartBusy(true);
-    try {
-      await changeAutoStart(next, autoStartApi,
-        (actual) => { if (alive.current) setAutoStart(actual); },
-        (actual) => update({ autoStart: actual }));
-    } catch (error) {
+    autoStartChange = changeAutoStart(next, autoStartApi, reflectAutoStart,
+      (actual) => update({ autoStart: actual })).catch(error => {
       console.error('[SettingsGeneral] autostart change failed:', error);
       if (alive.current) reportAutoStartFailure();
+    });
+    try {
+      await autoStartChange;
     } finally {
-      autoStartGate.current = false;
+      autoStartChange = undefined;
       if (alive.current) setAutoStartBusy(false);
     }
   }
@@ -140,10 +151,12 @@ export default function SettingsGeneral({ config, update }: SettingsGeneralProps
           故全页无 disabled 标记。（原注写「仍未接通的 autoPrivacyMode …已接线」自相矛盾，是接线落地后
           没跟着改的陈述残留，一并订正。） */}
       <SetBlock header={t('settings.general.groupStartup')}>
-        <SetRow label={t('settings.general.autoStartTitle')} ctrlStyle={{ display: 'flex', gap: 6, alignItems: 'center' }}>
+        <SetRow label={t('settings.general.autoStartTitle')} ctrlStyle={{
+          display: 'flex', gap: 6, alignItems: 'center', visibility: autoStart === undefined ? 'hidden' : undefined,
+        }}>
           {autoStart === null && <Button variant="ghost" size="sm" onClick={() => void readAutoStart()}>{t('common.retry')}</Button>}
           <Switch checked={autoStart ?? false} indeterminate={autoStart === null}
-            disabled={autoStartBusy || autoStart === null} onChange={toggleAutoStart} />
+            disabled={autoStartBusy || typeof autoStart !== 'boolean'} onChange={toggleAutoStart} />
         </SetRow>
         <SetRow
           label={t('settings.general.silentStart')}

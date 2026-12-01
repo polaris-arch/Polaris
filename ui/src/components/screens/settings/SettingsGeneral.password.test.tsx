@@ -39,6 +39,31 @@ function action(label: string) { return nodes(passwordRow()).find(node => text(n
 async function settle() { await Promise.resolve(); await Promise.resolve(); }
 beforeEach(() => { h.state = []; h.refs = []; h.effects = []; vi.resetAllMocks(); vi.mocked(autoStartApi.getStatus).mockResolvedValue(false); });
 
+it('shows retry only after an autostart read fails and keeps the last OS value on re-entry', async () => {
+  const row = () => nodes(render()).find(node => node.props.label === 'settings.general.autoStartTitle')!;
+  const switchValue = () => nodes(row()).find(node => typeof node.props.onChange === 'function')?.props.checked;
+  vi.mocked(privacyApi.hasPassword).mockResolvedValue(false);
+  vi.mocked(autoStartApi.getStatus).mockResolvedValueOnce(true);
+  expect(text(row())).not.toContain('common.retry');
+  const cleanups = h.effects.map(effect => effect());
+  await settle();
+  expect(switchValue()).toBe(true);
+  cleanups.forEach(cleanup => { if (typeof cleanup === 'function') cleanup(); });
+
+  h.state = []; h.refs = [];
+  vi.mocked(autoStartApi.getStatus).mockRejectedValueOnce(new Error('OS read failed'));
+  expect(switchValue()).toBe(true);
+  expect(text(row())).not.toContain('common.retry');
+  h.effects.forEach(effect => effect());
+  await settle();
+  expect(text(row())).toContain('common.retry');
+  const retry = nodes(row()).find(node => typeof node.props.onClick === 'function')!;
+  (retry.props.onClick as () => void)();
+  await settle();
+  expect(text(row())).not.toContain('common.retry');
+  expect(switchValue()).toBe(false);
+});
+
 it('unknown and failed password reads cannot open a clear/set editor; retry reads actual unset and permits it', async () => {
   let fail!: (error: Error) => void;
   vi.mocked(privacyApi.hasPassword).mockImplementationOnce(() => new Promise((_resolve, reject) => { fail = reject; }));
