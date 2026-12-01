@@ -39,7 +39,7 @@ use polaris_config_engine::user_config::dns_constants::{
 };
 use polaris_config_engine::user_config::rule::RuleAction;
 use polaris_config_engine::user_config::server_config::{
-    is_mesh_node, lands_in_endpoints, ServerConfig,
+    is_mesh_node, lands_in_endpoints, Protocol, ServerConfig,
 };
 use polaris_core_supervisor::LifecycleKind;
 use polaris_helper_proto::Platform;
@@ -751,33 +751,43 @@ pub(super) fn attest_runtime_selection(
     }
 }
 
-/// A manual selection can admit one new outbound without copying the saved graph.
-/// Existing nodes keep their running values and endpoint ownership uses explicit Apply.
+/// Project one newly selected node onto the running graph. Android may also offer a new
+/// Tailscale endpoint to the scoped graph transaction and its native writer admission.
 pub(super) fn append_selected_outbound<'a>(
     runtime: &mut Value,
     desired: &'a Value,
     server_id: &str,
+    platform: Platform,
 ) -> Option<&'a Value> {
-    let running = runtime.get_mut("servers")?.as_array_mut()?;
+    let running = runtime.get("servers")?.as_array()?;
     if running
         .iter()
         .any(|node| node.get("id").and_then(Value::as_str) == Some(server_id))
     {
         return None;
     }
-    let node = desired
+    let mut matches = desired
         .get("servers")
-        .and_then(Value::as_array)
-        .and_then(|nodes| {
-            nodes
-                .iter()
-                .find(|node| node.get("id").and_then(Value::as_str) == Some(server_id))
-        })?;
-    let typed = serde_json::from_value::<ServerConfig>(node.clone()).ok()?;
-    if is_mesh_node(&typed) || lands_in_endpoints(typed.protocol) {
+        .and_then(Value::as_array)?
+        .iter()
+        .filter(|node| node.get("id").and_then(Value::as_str) == Some(server_id));
+    let node = matches.next()?;
+    if matches.next().is_some() {
         return None;
     }
-    running.push(node.clone());
+    let typed = serde_json::from_value::<ServerConfig>(node.clone()).ok()?;
+    if platform == Platform::Android && typed.protocol == Protocol::Tailscale {
+        if !super::tailnet_rules::selected_tailnet_identity_matches(runtime, desired, &typed) {
+            log::debug!("显式 Tailscale 节点选择：目标身份尚未在当前运行配置中确认");
+            return None;
+        }
+    } else if is_mesh_node(&typed) || lands_in_endpoints(typed.protocol) {
+        return None;
+    }
+    runtime
+        .get_mut("servers")?
+        .as_array_mut()?
+        .push(node.clone());
     Some(node)
 }
 
@@ -1399,8 +1409,8 @@ impl ProxyRuntime {
         )
     }
 
-    /// 显式选择只下发出口意图及尚未进入 R 的普通目标节点。修改已有运行节点、
-    /// 选择未应用的组网端点及 D 中其它未应用的改动仍走显式 Apply。
+    /// 显式选择只下发出口意图及一个尚未进入 R 的合格目标节点。
+    /// 修改已有运行节点与 D 中其它未应用的改动仍走显式 Apply。
     pub async fn switch_selected_server_if_current(
         self: &Arc<Self>,
         server_id: &str,
@@ -1471,7 +1481,9 @@ impl ProxyRuntime {
             revision: saved_revision,
         };
         if !clean_member {
-            if let Some(node) = append_selected_outbound(&mut projected, &latest, server_id) {
+            if let Some(node) =
+                append_selected_outbound(&mut projected, &latest, server_id, self.helper.platform())
+            {
                 let result =
                     Box::pin(self.apply_selected_runtime_candidate(projected, &latest, owner))
                         .await;

@@ -189,6 +189,19 @@ fn configured_identity(raw: &Value, server: &ServerConfig) -> Option<TailnetIden
     Some(result)
 }
 
+/// A selected-only append leaves the running identity ledger intact.
+pub(super) fn selected_tailnet_identity_matches(
+    running: &Value,
+    saved: &Value,
+    server: &ServerConfig,
+) -> bool {
+    let managed = polaris_store::mesh_guard::has_managed_fields(saved)
+        || polaris_store::mesh_guard::has_managed_fields(running);
+    configured_identity(saved, server)
+        .filter(|identity| !identity.retired && (!managed || identity.epoch.is_some()))
+        .is_some_and(|identity| configured_identity(running, server) == Some(identity))
+}
+
 /// The raw generation axis omitted by UserConfig's typed norm. Reuse the same
 /// identity resolution as planning; ledger revision, observations and transaction
 /// metadata are not generation inputs. This carries no hosts or current evidence.

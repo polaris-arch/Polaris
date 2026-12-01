@@ -1948,25 +1948,73 @@ fn selected_outbound_admission_copies_only_the_new_target() {
     use super::super::hot_switch::append_selected_outbound;
 
     let mut running = two_node_config(7891, "node-a");
+    running["servers"]
+        .as_array_mut()
+        .unwrap()
+        .push(mesh_only_ts_node("ts-a", "Existing Tailnet"));
     let mut saved = running.clone();
     saved["mixedPort"] = 17891.into();
     saved["servers"][1]["port"] = 29002.into();
     let mut clone = running["servers"][0].clone();
     clone["id"] = "cloned-exit".into();
     clone["name"] = "Node A copy".into();
-    let mut mesh = clone.clone();
-    mesh["id"] = "new-mesh".into();
-    mesh["protocol"] = "tailscale".into();
+    let mesh = mesh_only_ts_node("ts-b", "New Tailnet");
     saved["servers"]
         .as_array_mut()
         .unwrap()
-        .extend([clone.clone(), mesh]);
+        .extend([clone.clone(), mesh.clone()]);
 
     let mut expected = running.clone();
     expected["servers"].as_array_mut().unwrap().push(clone);
-    assert!(append_selected_outbound(&mut running, &saved, "cloned-exit").is_some());
-    assert!(append_selected_outbound(&mut running, &saved, "node-b").is_none());
-    assert!(append_selected_outbound(&mut running, &saved, "new-mesh").is_none());
+    assert!(
+        append_selected_outbound(&mut running, &saved, "cloned-exit", Platform::Linux).is_some()
+    );
+    assert!(append_selected_outbound(&mut running, &saved, "node-b", Platform::Linux).is_none());
+    assert!(append_selected_outbound(&mut running, &saved, "ts-b", Platform::Ios).is_none());
+    assert_eq!(running, expected);
+
+    let mut duplicate = saved.clone();
+    duplicate["servers"]
+        .as_array_mut()
+        .unwrap()
+        .push(mesh.clone());
+    assert!(
+        append_selected_outbound(&mut running, &duplicate, "ts-b", Platform::Android).is_none()
+    );
+    let mut changed_identity = saved.clone();
+    changed_identity["meshRouteState"] = serde_json::json!({
+        "schemaVersion":1, "localId":"local", "revision":"1",
+        "identities":[{
+            "serverId":"ts-b", "identityEpoch":"epoch-b", "controlAuthority":"https://controlplane.tailscale.com",
+            "selfStableId":"self-b", "bindingState":"bound", "evidenceSource":"status"
+        }],
+        "observations":[], "reservations":[], "intent":{"revision":"1","desiredRun":"stopped"}, "identityEffects":[]
+    });
+    assert!(
+        append_selected_outbound(&mut running, &changed_identity, "ts-b", Platform::Android)
+            .is_none()
+    );
+    assert_eq!(running, expected);
+
+    let mut managed_running = running.clone();
+    managed_running["meshRouteState"] = changed_identity["meshRouteState"].clone();
+    let mut managed_expected = managed_running.clone();
+    managed_expected["servers"]
+        .as_array_mut()
+        .unwrap()
+        .push(mesh.clone());
+    assert!(append_selected_outbound(
+        &mut managed_running,
+        &changed_identity,
+        "ts-b",
+        Platform::Android
+    )
+    .is_some());
+    assert_eq!(managed_running, managed_expected);
+
+    expected["servers"].as_array_mut().unwrap().push(mesh);
+    assert!(append_selected_outbound(&mut running, &saved, "ts-b", Platform::Android).is_some());
+    assert!(append_selected_outbound(&mut running, &saved, "ts-b", Platform::Android).is_none());
     assert_eq!(running, expected);
 }
 
