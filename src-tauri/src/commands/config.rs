@@ -305,7 +305,7 @@ pub async fn mesh_route_report(
         resolve_mesh_route_snapshot, MeshRouteConfigSource,
     };
     #[cfg(any(target_os = "android", target_os = "ios"))]
-    state.proxy().refresh_mesh_route_sources().await;
+    state.proxy.refresh_mesh_route_sources().await;
     // Keep the lifecycle fence separate from the config that produced the evidence.
     let before = state.proxy().running_config_snapshot();
     let saved_revision = state.config().saved_revision();

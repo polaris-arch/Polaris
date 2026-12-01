@@ -370,7 +370,7 @@ impl ProxyRuntime {
                 let identity_changed = self.learn_tailnet_identity(&mut next, &events);
                 let admitted = next.active.clone().unwrap_or_else(|| context.clone());
                 if let Err(error) = self.commit_tailnet_events(&mut next, &admitted, &events) {
-                    state.limited = true;
+                    state.reject_sources();
                     reconnect_notice_changed = self.clear_tailnet_reconnect();
                     capacity_refused = true;
                     log::warn!("tailnet frame refused without publishing hosts or STATUS: {error}");

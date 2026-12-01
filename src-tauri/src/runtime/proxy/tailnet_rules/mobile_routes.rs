@@ -1,9 +1,12 @@
 //! The native TUN can stay alive while a watched Tailnet rule set learns peers.
 //! Keep its acknowledged exclusions separate from the accepted Core graph.
 
-use super::super::startup::RuleContentAck;
+use super::super::startup::{poll_rule_content_ack, RuleContentAck, RuleContentProgress};
 use super::*;
-use std::sync::Arc;
+use polaris_singbox_grpc::daemon::RuntimeIdentity;
+use polaris_singbox_grpc::SingBoxApiClient;
+use std::sync::{Arc, Weak};
+use std::time::Duration;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct PeerOwner {
@@ -44,7 +47,39 @@ impl PeerClaim<'_> {
 
 enum RouteFailure {
     BeforeNative(String),
+    PendingSource(Arc<PendingRouteSource>),
+    SourceRevoked,
     Unconfirmed(String),
+}
+
+struct PendingRouteSource {
+    transport: Weak<SingBoxApiClient>,
+    accepted: RuntimeIdentity,
+    expected: BTreeMap<String, String>,
+    scope: MobileRouteScope,
+    instance: i64,
+    revision: u64,
+}
+
+#[derive(Clone, Copy)]
+struct MobileRouteScope {
+    generation: u64,
+    token: Option<u64>,
+    rejection_epoch: u64,
+}
+
+impl MobileRouteScope {
+    fn is_current(self, state: &TailnetRouteState) -> bool {
+        !state.limited
+            && state.source_rejection_epoch == self.rejection_epoch
+            && state.mobile_routes.generation == self.generation
+            && state
+                .active
+                .as_ref()
+                .filter(|context| context.generation == self.generation && !context.suspended)
+                .map(|context| context.token)
+                == self.token
+    }
 }
 
 impl From<String> for RouteFailure {
@@ -62,8 +97,8 @@ impl From<&str> for RouteFailure {
 impl RuleContentAck {
     pub(in crate::runtime::proxy) fn matches_route_graph(
         receipt: Option<Self>,
-        accepted: &polaris_singbox_grpc::daemon::RuntimeIdentity,
-        observed: &polaris_singbox_grpc::daemon::RuntimeIdentity,
+        accepted: &RuntimeIdentity,
+        observed: &RuntimeIdentity,
     ) -> bool {
         match receipt {
             Some(Self::ManagedSource { revision, .. }) => {
@@ -75,6 +110,17 @@ impl RuleContentAck {
             _ => observed == accepted,
         }
     }
+}
+
+fn same_config_newer_graph(
+    accepted: &RuntimeIdentity,
+    previous_revision: u64,
+    observed: &RuntimeIdentity,
+) -> bool {
+    observed.applied_revision > previous_revision
+        && observed.applied_revision >= accepted.applied_revision
+        && observed.incarnation == accepted.incarnation
+        && observed.effective_digest == accepted.effective_digest
 }
 
 fn route_change_rule_sets(
@@ -169,6 +215,8 @@ pub(super) struct MobileTailnetRoutes {
     applied: Peers,
     exclusions: Option<Arc<Vec<String>>>,
     attempted: Option<Peers>,
+    pending_source: Option<Arc<PendingRouteSource>>,
+    source_rechecked_through: Option<(i64, u64)>,
     updating: bool,
     native_unconfirmed: bool,
 }
@@ -323,6 +371,8 @@ impl MobileTailnetRoutes {
         }
         if self.desired != desired {
             self.attempted = None;
+            self.pending_source = None;
+            self.source_rechecked_through = None;
             self.desired = desired;
         }
         self.conflicts = conflicts;
@@ -368,7 +418,43 @@ impl MobileTailnetRoutes {
             .then(|| Arc::clone(&self.desired))
     }
 
+    fn settle_published_source(
+        &mut self,
+        active: &RuntimeIdentity,
+        receipt: RuleContentAck,
+        observed_sources: &BTreeMap<String, String>,
+    ) -> bool {
+        let Some(pending) = self.pending_source.as_deref() else {
+            return false;
+        };
+        let RuleContentAck::ManagedSource { instance, revision } = receipt else {
+            return false;
+        };
+        if self.native_unconfirmed
+            || self.attempted.as_ref() != Some(&self.desired)
+            || instance != pending.instance
+            || revision < pending.revision
+            || self.source_rechecked_through.is_some_and(
+                |(previous_instance, previous_revision)| {
+                    previous_instance == instance && previous_revision >= revision
+                },
+            )
+            || !RuleContentAck::matches_route_graph(Some(receipt), &pending.accepted, active)
+            || !pending
+                .expected
+                .iter()
+                .all(|(tag, digest)| observed_sources.get(tag) == Some(digest))
+        {
+            return false;
+        }
+        self.pending_source = None;
+        self.attempted = None;
+        self.source_rechecked_through = Some((instance, revision));
+        true
+    }
+
     fn finish(&mut self, submitted: Peers, result: Result<(Peers, Vec<String>), RouteFailure>) {
+        self.pending_source = None;
         match result {
             Ok((applied, exclusions)) => {
                 self.exclusions = (!applied.is_empty()).then(|| Arc::new(exclusions));
@@ -382,6 +468,16 @@ impl MobileTailnetRoutes {
             Err(error) => {
                 let message = match error {
                     RouteFailure::BeforeNative(message) => message,
+                    RouteFailure::PendingSource(source) => {
+                        if self.desired == submitted && !self.native_unconfirmed {
+                            self.pending_source = Some(source);
+                        }
+                        "Tailnet rule-set update not acknowledged by Core".into()
+                    }
+                    RouteFailure::SourceRevoked => {
+                        self.attempted = None;
+                        return;
+                    }
                     RouteFailure::Unconfirmed(message) => {
                         // A generic failure does not attest which table the OS
                         // retained. Keep the visible fallback until we receive
@@ -411,6 +507,12 @@ impl ProxyRuntime {
         if state.mobile_routes.generation != generation || self.gate.generation() != generation {
             return false;
         }
+        let result = match result {
+            Err(RouteFailure::PendingSource(ref source)) if !source.scope.is_current(&state) => {
+                Err(RouteFailure::SourceRevoked)
+            }
+            result => result,
+        };
         state.mobile_routes.finish(submitted, result);
         let current = state.active.clone().filter(|context| !context.suspended);
         if let Some(context) = current {
@@ -550,7 +652,7 @@ impl ProxyRuntime {
         if !needs_restore {
             return true;
         }
-        let restored = self
+        let (restored, _) = self
             .apply_mobile_tailnet_routes(generation, Peers::default(), true)
             .await;
         if restored {
@@ -574,11 +676,23 @@ impl ProxyRuntime {
         let Ok(mut state) = self.tailnet_routes.lock() else {
             return;
         };
-        let routes = &mut state.mobile_routes;
+        if state.limited {
+            return;
+        }
+        if state
+            .mobile_routes
+            .pending_source
+            .as_ref()
+            .is_some_and(|pending| !pending.scope.is_current(&state))
+        {
+            state.mobile_routes.pending_source = None;
+            state.mobile_routes.attempted = None;
+        }
+        let routes = &state.mobile_routes;
         if routes.updating || !routes.needs_update(generation) {
             return;
         }
-        routes.updating = true;
+        state.mobile_routes.updating = true;
         drop(state);
         let runtime = Arc::clone(self);
         // Unlike a read-only relay, a native apply has to settle even if the
@@ -588,14 +702,45 @@ impl ProxyRuntime {
         });
     }
 
-    async fn update_mobile_tailnet_routes(&self, generation: u64) {
+    pub(in crate::runtime::proxy) fn reconsider_mobile_tailnet_sources(
+        self: &Arc<Self>,
+        generation: u64,
+        client: &Arc<SingBoxApiClient>,
+        active: &RuntimeIdentity,
+        receipt: RuleContentAck,
+        observed_sources: &BTreeMap<String, String>,
+    ) {
+        if self.gate.generation() != generation || !client.captured_transport_live() {
+            return;
+        }
+        let retry = self.tailnet_routes.lock().is_ok_and(|mut state| {
+            state
+                .mobile_routes
+                .pending_source
+                .as_ref()
+                .is_some_and(|pending| {
+                    pending.scope.generation == generation
+                        && pending.scope.is_current(&state)
+                        && std::ptr::eq(pending.transport.as_ptr(), Arc::as_ptr(client))
+                })
+                && state
+                    .mobile_routes
+                    .settle_published_source(active, receipt, observed_sources)
+        });
+        if retry {
+            self.schedule_mobile_tailnet_routes(generation);
+        }
+    }
+
+    async fn update_mobile_tailnet_routes(self: &Arc<Self>, generation: u64) {
         loop {
-            let _switch = self.switch_serial.lock().await;
+            let switch = self.switch_serial.lock().await;
             let apply_pending = self.mobile_tailnet_core_apply_pending();
             let submitted = {
                 let Ok(mut state) = self.tailnet_routes.lock() else {
                     return;
                 };
+                let limited = state.limited;
                 let routes = &mut state.mobile_routes;
                 if routes.generation != generation {
                     return;
@@ -603,6 +748,7 @@ impl ProxyRuntime {
                 if self.gate.generation() != generation
                     || self.coex.accepted_config_generation().is_none()
                     || apply_pending
+                    || limited
                 {
                     routes.updating = false;
                     return;
@@ -613,8 +759,80 @@ impl ProxyRuntime {
                 };
                 submitted
             };
-            self.apply_mobile_tailnet_routes(generation, submitted, false)
+            let (_, pending) = self
+                .apply_mobile_tailnet_routes(generation, submitted, false)
                 .await;
+            drop(switch);
+            if let Some(pending) = pending {
+                let _ = tokio::time::timeout(
+                    Duration::from_secs(3),
+                    self.recheck_mobile_tailnet_source(&pending),
+                )
+                .await;
+            }
+        }
+    }
+
+    async fn recheck_mobile_tailnet_source(self: &Arc<Self>, pending: &Arc<PendingRouteSource>) {
+        let Some(client) = pending.transport.upgrade() else {
+            return;
+        };
+        let current = || {
+            self.gate.generation() == pending.scope.generation
+                && client.captured_transport_live()
+                && self.tailnet_routes.lock().is_ok_and(|state| {
+                    pending.scope.is_current(&state)
+                        && state
+                            .mobile_routes
+                            .pending_source
+                            .as_ref()
+                            .is_some_and(|source| Arc::ptr_eq(source, pending))
+                })
+        };
+        while current() {
+            let RuleContentProgress::Acknowledged(
+                receipt @ RuleContentAck::ManagedSource { revision, .. },
+            ) = poll_rule_content_ack(
+                &pending.expected,
+                Some(pending.instance),
+                true,
+                |tags| client.get_rule_set_status(tags),
+                current,
+                Duration::from_millis(250),
+            )
+            .await
+            else {
+                return;
+            };
+            let Ok(caps) = client.get_runtime_capabilities().await else {
+                return;
+            };
+            let Some(active) = caps.active.as_ref().filter(|_| current()) else {
+                return;
+            };
+            if RuleContentAck::matches_route_graph(Some(receipt), &pending.accepted, active) {
+                self.reconsider_mobile_tailnet_sources(
+                    pending.scope.generation,
+                    &client,
+                    active,
+                    receipt,
+                    &pending.expected,
+                );
+                return;
+            }
+            if !same_config_newer_graph(&pending.accepted, revision, active) {
+                if let Ok(mut state) = self.tailnet_routes.lock() {
+                    let registered = &mut state.mobile_routes.pending_source;
+                    if registered
+                        .as_ref()
+                        .is_some_and(|source| Arc::ptr_eq(source, pending))
+                    {
+                        *registered = None;
+                    }
+                }
+                return;
+            }
+            tokio::time::sleep(Duration::from_millis(250)).await;
         }
     }
 
@@ -623,15 +841,19 @@ impl ProxyRuntime {
         generation: u64,
         submitted: Peers,
         restore_baseline: bool,
-    ) -> bool {
+    ) -> (bool, Option<Arc<PendingRouteSource>>) {
         let result = self
             .dispatch_mobile_tailnet_routes(generation, &submitted, restore_baseline)
             .await;
         let confirmed = result.is_ok();
+        let pending = match &result {
+            Err(RouteFailure::PendingSource(pending)) => Some(Arc::clone(pending)),
+            _ => None,
+        };
         if self.finish_mobile_tailnet_routes(generation, submitted, result) {
             notify_tailnet_reconnect_changed();
         }
-        confirmed
+        (confirmed, pending)
     }
 
     async fn dispatch_mobile_tailnet_routes(
@@ -644,7 +866,7 @@ impl ProxyRuntime {
         use polaris_config_engine::builder::tun_route_exclude::normalize_tun_exclude_cidr;
         use polaris_config_engine::user_config::cidr::{cidr_contains, subtract_cidrs};
 
-        let (active, expected, base, carve, peers, rule_sets, unconfirmed) = {
+        let (active, expected, base, carve, peers, rule_sets, unconfirmed, scope) = {
             // Keep publication outside the network waits. The native CAS below
             // also authenticates the current Core graph and original VPN owner.
             let _publication = self.gate.lock_generation_publication();
@@ -715,6 +937,11 @@ impl ProxyRuntime {
                 Arc::new(peers),
                 rule_sets,
                 state.mobile_routes.native_unconfirmed,
+                MobileRouteScope {
+                    generation,
+                    token: context.map(|context| context.token),
+                    rejection_epoch: state.source_rejection_epoch,
+                },
             )
         };
         let target = if carve.is_empty() {
@@ -722,6 +949,15 @@ impl ProxyRuntime {
         } else {
             subtract_cidrs(&base, &carve)
         };
+        let scope_current = || {
+            restore_baseline
+                || self.tailnet_routes.lock().is_ok_and(|state| {
+                    scope.is_current(&state) && state.mobile_routes.desired == *submitted
+                })
+        };
+        if !scope_current() {
+            return Err(RouteFailure::SourceRevoked);
+        }
         if expected == target && unconfirmed {
             return Err("Previously submitted native route settings remain unconfirmed".into());
         }
@@ -735,44 +971,82 @@ impl ProxyRuntime {
         if !client.captured_transport_live() {
             return Err("Captured Core transport unavailable".into());
         }
+        let transport = &client;
+        let client = transport.as_ref();
+        let is_current = || {
+            self.gate.generation() == generation
+                && client.captured_transport_live()
+                && scope_current()
+        };
+        let defer = |instance, revision| {
+            RouteFailure::PendingSource(Arc::new(PendingRouteSource {
+                transport: Arc::downgrade(transport),
+                accepted: active.clone(),
+                expected: rule_sets.clone(),
+                scope,
+                instance,
+                revision,
+            }))
+        };
         let ack = if rule_sets.is_empty() {
             None
         } else {
-            let receipt = super::super::startup::wait_rule_content_ack(
+            let progress = poll_rule_content_ack(
                 &rule_sets,
                 None,
                 true,
                 |tags| client.get_rule_set_status(tags),
-                || self.gate.generation() == generation && client.captured_transport_live(),
+                is_current,
+                Duration::from_millis(50),
             )
-            .await
-            .ok_or("Tailnet rule-set update not acknowledged by Core")?;
-            Some(receipt)
+            .await;
+            if !scope_current() {
+                return Err(RouteFailure::SourceRevoked);
+            }
+            match progress {
+                RuleContentProgress::Acknowledged(receipt) => Some(receipt),
+                RuleContentProgress::Pending { instance, revision } if !restore_baseline => {
+                    return Err(defer(instance, revision));
+                }
+                _ => return Err("Tailnet rule-set update not acknowledged by Core".into()),
+            }
         };
-        let caps = client
-            .get_runtime_capabilities()
-            .await
-            .map_err(|e| e.to_string())?;
-        // A managed source can advance the graph without changing its accepted config.
-        // Use the exact revision acknowledged for all of the requested source bytes.
-        let active = caps
+        let retryable = match ack {
+            Some(RuleContentAck::ManagedSource { instance, revision }) if !restore_baseline => {
+                Some((instance, revision))
+            }
+            _ => None,
+        };
+        let caps = client.get_runtime_capabilities().await.map_err(|error| {
+            if !scope_current() {
+                RouteFailure::SourceRevoked
+            } else if let Some((instance, revision)) = retryable.filter(|_| is_current()) {
+                defer(instance, revision)
+            } else {
+                error.to_string().into()
+            }
+        })?;
+        if !scope_current() {
+            return Err(RouteFailure::SourceRevoked);
+        }
+        if !is_current() {
+            return Err("Core graph changed before route update".into());
+        }
+        let observed = caps
             .active
             .as_ref()
-            .filter(|observed| RuleContentAck::matches_route_graph(ack, &active, observed))
             .ok_or("Core graph changed before route update")?;
-        if self.gate.generation() != generation
-            || !client.captured_transport_live()
-            || (!restore_baseline
-                && !self.tailnet_routes.lock().is_ok_and(|state| {
-                    state.mobile_routes.generation == generation
-                        && state.mobile_routes.desired == *submitted
-                }))
-        {
+        if !RuleContentAck::matches_route_graph(ack, &active, observed) {
+            if let Some((instance, revision)) = retryable
+                .filter(|(_, revision)| same_config_newer_graph(&active, *revision, observed))
+            {
+                return Err(defer(instance, revision));
+            }
             return Err("Core graph changed before route update".into());
         }
         self.apply_bound_mobile_routes(
             generation,
-            active,
+            observed,
             caps.control_revision,
             &expected,
             &target,
@@ -860,4 +1134,67 @@ impl ProxyRuntime {
             }
         }
     }
+}
+
+#[cfg(test)]
+#[test]
+fn mobile_tailnet_pending_sources_can_reopen_only_on_new_exact_proof() {
+    let accepted = RuntimeIdentity {
+        incarnation: "same-core".into(),
+        applied_revision: 1,
+        effective_digest: "same-config".into(),
+    };
+    let sources = BTreeMap::from([("tailnet-a".into(), "exact-source".into())]);
+    let pending = Arc::new(PendingRouteSource {
+        transport: Weak::new(),
+        accepted: accepted.clone(),
+        expected: sources.clone(),
+        scope: MobileRouteScope {
+            generation: 0,
+            token: None,
+            rejection_epoch: 0,
+        },
+        instance: 42,
+        revision: 2,
+    });
+    let mut routes = MobileTailnetRoutes::default();
+    routes.finish(
+        routes.desired.clone(),
+        Err(RouteFailure::PendingSource(pending.clone())),
+    );
+    let ack = |instance, revision| RuleContentAck::ManagedSource { instance, revision };
+    let mut active = accepted;
+    active.applied_revision = 2;
+    assert!(!routes.settle_published_source(&active, ack(43, 2), &sources));
+    assert!(!routes.settle_published_source(&active, ack(42, 2), &BTreeMap::new()));
+    assert!(routes.settle_published_source(&active, ack(42, 2), &sources));
+    assert!(routes.attempted.is_none());
+
+    routes.finish(
+        routes.desired.clone(),
+        Err(RouteFailure::PendingSource(pending)),
+    );
+    assert!(!routes.settle_published_source(&active, ack(42, 2), &sources));
+    active.applied_revision = 3;
+    routes.finish(
+        routes.desired.clone(),
+        Err(RouteFailure::Unconfirmed("native".into())),
+    );
+    assert!(!routes.settle_published_source(&active, ack(42, 3), &sources));
+}
+
+#[cfg(test)]
+#[test]
+fn mobile_tailnet_source_scope_cannot_survive_a_rejected_frame() {
+    let mut state = TailnetRouteState::default();
+    let scope = MobileRouteScope {
+        generation: 0,
+        token: None,
+        rejection_epoch: 0,
+    };
+    assert!(scope.is_current(&state));
+    state.reject_sources();
+    assert!(!scope.is_current(&state));
+    state.limited = false;
+    assert!(!scope.is_current(&state));
 }

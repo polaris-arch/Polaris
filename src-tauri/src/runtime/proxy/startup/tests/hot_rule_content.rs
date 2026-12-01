@@ -151,6 +151,73 @@ fn tailnet_managed_source_ack_is_exact_and_bound_to_one_graph() {
     assert!(rule_content_ack_response(&expected, &status, 42, true).is_none());
 }
 
+#[tokio::test(start_paused = true)]
+async fn mobile_tailnet_source_ack_rechecks_one_late_publication() {
+    let expected = BTreeMap::from([("tailnet-a".into(), "exact-source".into())]);
+    let start = tokio::time::Instant::now();
+    let status = |_| async {
+        let published = start.elapsed() >= Duration::from_millis(3500);
+        Ok::<_, ()>(RuleSetStatusResponse {
+            instance_started_at_unix_nano: 42,
+            rule_sets: vec![RuleSetLoadStatus {
+                tag: "tailnet-a".into(),
+                active_digest: if published {
+                    "exact-source"
+                } else {
+                    "older-source"
+                }
+                .into(),
+                revision: if published { 2 } else { 1 },
+                watcher_state: "managed-source".into(),
+                ..Default::default()
+            }],
+        })
+    };
+    let first = poll_rule_content_ack(
+        &expected,
+        None,
+        true,
+        status,
+        || true,
+        Duration::from_millis(50),
+    )
+    .await;
+    assert!(matches!(
+        first,
+        RuleContentProgress::Pending {
+            instance: 42,
+            revision: 1
+        }
+    ));
+    assert!(start.elapsed() < Duration::from_millis(3500));
+    let later = poll_rule_content_ack(
+        &expected,
+        Some(42),
+        true,
+        status,
+        || true,
+        Duration::from_millis(250),
+    )
+    .await;
+    assert!(matches!(
+        later,
+        RuleContentProgress::Acknowledged(RuleContentAck::ManagedSource {
+            instance: 42,
+            revision: 2
+        })
+    ));
+    let stale = poll_rule_content_ack(
+        &expected,
+        Some(42),
+        true,
+        status,
+        || false,
+        Duration::from_millis(250),
+    )
+    .await;
+    assert!(matches!(stale, RuleContentProgress::Unavailable));
+}
+
 #[cfg(unix)]
 #[test]
 fn runtime_config_atomic_replacement_is_private_and_preserves_link_targets() {

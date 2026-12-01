@@ -314,6 +314,7 @@ impl TailnetHistory {
 pub(super) struct TailnetRouteState {
     next_token: u64,
     pub(super) limited: bool,
+    source_rejection_epoch: u64,
     pub(super) active: Option<TailnetRouteContext>,
     history: BTreeMap<String, TailnetHistory>,
     #[cfg(any(target_os = "android", target_os = "ios", test))]
@@ -332,6 +333,11 @@ struct TailnetReconnect {
 }
 
 impl TailnetRouteState {
+    pub(super) fn reject_sources(&mut self) {
+        self.limited = true;
+        self.source_rejection_epoch = self.source_rejection_epoch.wrapping_add(1);
+    }
+
     fn active_binding_accepts_target(&self, id: &str, target: &TailnetIdentity) -> bool {
         self.active
             .as_ref()
@@ -553,7 +559,7 @@ impl ProxyRuntime {
                     // A committed graph must never keep its previous writer if
                     // this final defensive preflight fails. Preserve H/files;
                     // revoke writing and report Unknown instead of partial writes.
-                    state.limited = true;
+                    state.reject_sources();
                     let token = state
                         .active
                         .as_ref()
@@ -1049,7 +1055,7 @@ impl ProxyRuntime {
                     let content = match canonical_content(server, hosts) {
                         Ok(content) => content,
                         Err(error) => {
-                            state.limited = true;
+                            state.reject_sources();
                             capacity_refused = true;
                             return Err(error);
                         }

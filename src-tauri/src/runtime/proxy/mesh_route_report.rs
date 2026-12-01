@@ -656,7 +656,7 @@ impl ProxyRuntime {
     }
 
     #[cfg(any(target_os = "android", target_os = "ios"))]
-    pub(crate) async fn refresh_mesh_route_sources(&self) {
+    pub(crate) async fn refresh_mesh_route_sources(self: &Arc<Self>) {
         let status = self.status();
         let Some(write_epoch) = status.mesh_route_source_revision else {
             return;
@@ -710,7 +710,7 @@ impl ProxyRuntime {
 
     #[cfg(any(target_os = "android", target_os = "ios"))]
     async fn confirm_mesh_route_sources(
-        &self,
+        self: &Arc<Self>,
         mut evidence: MeshRouteRunEvidence,
         write_epoch: u64,
         config_generation: u64,
@@ -784,12 +784,20 @@ impl ProxyRuntime {
         if source_changed && !matches!(ack, RuleContentAck::ManagedSource { .. }) {
             return;
         }
-        if !client.get_runtime_capabilities().await.is_ok_and(|caps| {
-            caps.active.as_ref().is_some_and(|active| {
-                RuleContentAck::matches_route_graph(Some(ack), &accepted, active)
-            })
-        }) {
+        let Some(active) = client
+            .get_runtime_capabilities()
+            .await
+            .ok()
+            .and_then(|caps| caps.active)
+            .filter(|active| RuleContentAck::matches_route_graph(Some(ack), &accepted, active))
+        else {
             return;
+        };
+        if !current() {
+            return;
+        }
+        if matches!(ack, RuleContentAck::ManagedSource { .. }) {
+            self.reconsider_mobile_tailnet_sources(generation, &client, &active, ack, &expected);
         }
         let old_epoch = evidence.write_epoch;
         let old_ready = evidence.ready_at_ms;

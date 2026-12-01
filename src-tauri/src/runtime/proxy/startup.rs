@@ -5966,9 +5966,15 @@ pub(super) enum RuleContentAck {
 
 pub(super) const RULE_CONTENT_ACK_TIMEOUT: Duration = Duration::from_secs(3);
 
+pub(super) enum RuleContentProgress {
+    Acknowledged(RuleContentAck),
+    Pending { instance: i64, revision: u64 },
+    Unavailable,
+}
+
 pub(super) async fn wait_rule_content_ack<F, Fut, E>(
     expected: &BTreeMap<String, String>,
-    mut instance: Option<i64>,
+    instance: Option<i64>,
     allow_managed_source: bool,
     status: F,
     is_current: impl Fn() -> bool,
@@ -5979,8 +5985,38 @@ where
         Output = Result<polaris_singbox_grpc::daemon::RuleSetStatusResponse, E>,
     >,
 {
+    match poll_rule_content_ack(
+        expected,
+        instance,
+        allow_managed_source,
+        status,
+        is_current,
+        Duration::from_millis(50),
+    )
+    .await
+    {
+        RuleContentProgress::Acknowledged(receipt) => Some(receipt),
+        _ => None,
+    }
+}
+
+pub(super) async fn poll_rule_content_ack<F, Fut, E>(
+    expected: &BTreeMap<String, String>,
+    mut instance: Option<i64>,
+    allow_managed_source: bool,
+    status: F,
+    is_current: impl Fn() -> bool,
+    interval: Duration,
+) -> RuleContentProgress
+where
+    F: Fn(Vec<String>) -> Fut,
+    Fut: std::future::Future<
+        Output = Result<polaris_singbox_grpc::daemon::RuleSetStatusResponse, E>,
+    >,
+{
     let tags = expected.keys().cloned().collect::<Vec<_>>();
-    tokio::time::timeout(RULE_CONTENT_ACK_TIMEOUT, async {
+    let mut managed_revision = None;
+    let polled = tokio::time::timeout(RULE_CONTENT_ACK_TIMEOUT, async {
         while is_current() {
             let status = status(tags.clone()).await.ok()?;
             let instance = *instance.get_or_insert(status.instance_started_at_unix_nano);
@@ -5992,20 +6028,49 @@ where
             {
                 return Some(receipt);
             }
-            if status.rule_sets.iter().any(|set| {
-                set.closed
-                    || (set.watcher_state != "watching"
-                        && (!allow_managed_source || set.watcher_state != "managed-source"))
-            }) {
+            managed_revision = allow_managed_source
+                .then(|| managed_rule_source_revision(expected, &status))
+                .flatten();
+            if managed_revision.is_none()
+                && status
+                    .rule_sets
+                    .iter()
+                    .any(|set| set.closed || set.watcher_state != "watching")
+            {
                 return None;
             }
-            tokio::time::sleep(Duration::from_millis(50)).await;
+            tokio::time::sleep(interval).await;
         }
         None
     })
-    .await
-    .ok()
-    .flatten()
+    .await;
+    match polled {
+        Ok(Some(receipt)) => RuleContentProgress::Acknowledged(receipt),
+        Err(_) if is_current() => match instance.zip(managed_revision) {
+            Some((instance, revision)) => RuleContentProgress::Pending { instance, revision },
+            None => RuleContentProgress::Unavailable,
+        },
+        _ => RuleContentProgress::Unavailable,
+    }
+}
+
+fn managed_rule_source_revision(
+    expected: &BTreeMap<String, String>,
+    status: &polaris_singbox_grpc::daemon::RuleSetStatusResponse,
+) -> Option<u64> {
+    let revision = status.rule_sets.first()?.revision;
+    (revision > 0
+        && status.rule_sets.len() == expected.len()
+        && expected.keys().all(|tag| {
+            status.rule_sets.iter().any(|set| {
+                set.tag == *tag
+                    && set.revision == revision
+                    && set.watcher_state == "managed-source"
+                    && !set.closed
+                    && !set.active_digest.is_empty()
+            })
+        }))
+    .then_some(revision)
 }
 
 pub(super) fn rule_content_ack_response(
