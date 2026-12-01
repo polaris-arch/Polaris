@@ -832,6 +832,38 @@ impl SingBoxApiClient {
         reconnect::subscribe_tailscale_status(self.target.clone(), self.secret.clone(), cfg)
     }
 
+    /// Read one live frame on the original captured connection. Never redial
+    /// the captured listener's address or treat a stream without a frame as live.
+    pub async fn first_captured_tailscale_snapshot(
+        &self,
+    ) -> Result<daemon::TailscaleStatusUpdate, ClientError> {
+        if self.capture.is_none() {
+            return Err(tonic::Status::failed_precondition(
+                "Tailscale STATUS requires a captured transport",
+            )
+            .into());
+        }
+        let mut client = self.client();
+        let request = self.with_auth(Request::new(daemon::Empty {}));
+        let frame = self
+            .unary_with_deadline(SNAPSHOT_TIMEOUT, async {
+                let mut stream = client
+                    .subscribe_tailscale_status(request)
+                    .await?
+                    .into_inner();
+                stream.message().await?.ok_or_else(|| {
+                    tonic::Status::unavailable("Tailscale STATUS ended before its first frame")
+                })
+            })
+            .await?;
+        if !self.captured_transport_live() {
+            return Err(
+                tonic::Status::unavailable("original Tailscale transport is closed").into(),
+            );
+        }
+        Ok(frame)
+    }
+
     /// 订阅 OpenConnect 端点状态。每帧是全部 OpenConnect endpoint 的原生快照。
     pub fn subscribe_openconnect_status(
         &self,

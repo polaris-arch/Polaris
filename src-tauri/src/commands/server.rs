@@ -2260,28 +2260,17 @@ fn read_tailscale_state_file(path: &std::path::Path) -> std::io::Result<Option<V
     Ok(Some(bytes))
 }
 
-/// 上游 `TAILSCALE_GET_STATUS`：拉各 TS 节点状态末帧（sing-box 管理 API STATUS 流缓存）。
-///
-/// **A3 已接线**：读 `MeshRuntime` 的 STATUS 末帧缓存（由 `runtime/proxy::spawn_tailscale_status_relay` 在核就绪后
-/// 订阅 `SubscribeTailscaleStatus` 流逐帧更新），`connected` = 主核是否在运行（= 状态流是否 live）。
-/// - 核在跑且已收帧 → `{connected:true, statuses:[各在册 TS 节点末帧]}`（幽灵端点已在解码层过滤）。
-/// - 核在跑但未收首帧 → `{connected:true, statuses:[]}`（流 live、尚无数据，诚实）。
-/// - 核未跑 / 已停（缓存已清）→ `{connected:false, statuses:[]}`（renderer 据 connected=false 灰显动态位）。
-///
-/// `connected` 取 `proxy().status().running`（live 真值），缓存取 `mesh()`——二者在此合成（缓存本身不含 running）。
-#[allow(
-    clippy::needless_pass_by_value,
-    reason = "Tauri IPC command owns its deserialized payload across the call"
-)]
+/// 读取托管核的 STATUS 末帧缓存，或已核实的 iOS 系统隧道首帧。
+/// iOS 观测快照只用于显示，不提供主核托管凭据。
 #[tauri::command]
-pub fn tailscale_get_status(state: State<'_, AppRuntime>) -> ApiResponse<Value> {
-    let running = state.proxy().status().running;
-    let mut snapshot = state.mesh().tailscale_status_snapshot(running);
-    snapshot.main_core_hold = state.proxy().tailscale_main_core_hold();
-    ApiResponse::ok(
+pub async fn tailscale_get_status(
+    state: State<'_, AppRuntime>,
+) -> Result<ApiResponse<Value>, String> {
+    let snapshot = state.proxy().tailscale_status_snapshot().await;
+    Ok(ApiResponse::ok(
         serde_json::to_value(&snapshot)
             .unwrap_or_else(|_| json!({ "connected": false, "statuses": [] })),
-    )
+    ))
 }
 
 /// ISO8601 当前时间（上游 `new Date().toISOString()`）。

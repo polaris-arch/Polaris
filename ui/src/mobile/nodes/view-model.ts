@@ -25,6 +25,7 @@ import {
 import type { TsExitWarning } from '@/domain/tailscale-exit-warning';
 import type { MeshTunnelHealth } from '@/domain/mesh-tunnel-health';
 import type { MeshRouteReport } from '@/contracts/mesh-route-report';
+import type { TailscaleStatusEvent } from '@/contracts/tailscale-status';
 import type { NodesListSortKey } from '@/components/screens/nodes/nodes-list-projection';
 /* 处置码**取登记表那一份**，不在这里重新声明一遍：本文件重声明会让全仓多出一张长得像
    登记表的东西（`wiring-completeness.test.ts` 的「登记表唯一性」当场红，而它红得对 ——
@@ -57,6 +58,7 @@ export interface NodeRowVM {
   readonly stagedOnly: boolean;
   /** Backend evidence for this mesh route layer; null means no verifiable report. */
   readonly meshRouteReport?: MeshRouteReport | null;
+  readonly observedTailnet?: TailscaleStatusEvent;
   readonly meshRoutePrevious?: boolean;
   readonly meshRouteLegacy?: boolean;
   /** Running report does not describe this visible edit, even if the server ID is unchanged. */

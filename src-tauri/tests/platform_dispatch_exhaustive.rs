@@ -4427,6 +4427,13 @@ const CFG_REGISTRY: &[CfgSite] = &[
         "The existing admitted mobile STATUS relay schedules a single route update.",
     ),
     (
+        "src-tauri/src/runtime/proxy/ts_exit.rs",
+        "target_os = \"ios\"",
+        2,
+        IosSide::DiffersRight,
+        "Existing STATUS readers can read one authenticated frame from a surviving iOS provider without managed custody.",
+    ),
+    (
         "src-tauri/src/runtime/proxy/tailnet_rules/mobile_routes.rs",
         "any(target_os = \"android\", target_os = \"ios\")",
         1,
@@ -5108,7 +5115,7 @@ const IOS_SIDE_CENSUS: &[(&str, usize)] = &[
     // Shared Tailnet reconnect advice moves 22 sites to the same side and adds two platform-specific events.
     // Cold iOS measurement capture/tickets plus the Android visible IP latency policy add 18 sites.
     // Exact native route bridges add four platform-specific branches.
-    ("DiffersRight", 508),
+    ("DiffersRight", 510),
     // Plan-first node edits add two sites whose iOS side needs device evidence:
     // save-only beside pending changes (server.rs) and immediate deferred deletions
     // while stopped, now shared by every offline edit in runtime_config.rs.

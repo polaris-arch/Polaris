@@ -99,9 +99,13 @@ export interface TailscaleMainCoreHold {
 }
 
 export interface TailscaleStatusSnapshot {
+  /** Only present for a read-only snapshot from a surviving iOS system VPN. */
+  observedMainGeneration?: number;
+  /** Binds observed statuses to the renderer-visible saved configuration. */
+  observedConfigDigest?: string;
   /** Compare with the separately read Ready proxy generation before using this proof. */
   mainCoreHold?: TailscaleMainCoreHold;
-  /** 主核是否在运行（=状态流是否 live）。false → statuses 为陈旧缓存。 */
+  /** STATUS 是否有活跃来源（含已核实的 iOS 系统隧道）。false → statuses 为陈旧缓存。 */
   connected: boolean;
   /** 各 serverId 的末帧（仅当前 config 在册的 TS 节点；幽灵条目已过滤）。 */
   statuses: TailscaleStatusEvent[];

@@ -85,9 +85,10 @@ import {
   claimLoginUrl, loginAttemptActive, mainAuthUrlOwner, openLoginUrl,
 } from '@/domain/tailscale-login-progress';
 import { toast } from '@/lib/error-handler';
+import { configCanonicalText, configContentDigest } from '@/lib/staged-config';
 import { notifyDesktop, setDesktopNotificationsEnabled } from '@/lib/desktop-notify';
 import { unlockApi } from '@/ipc';
-import { normalizePendingChanges, useAppStore, useEffectiveConfig } from '@/store/app-store';
+import { iosObservedTailscaleGeneration, normalizePendingChanges, useAppStore, useEffectiveConfig } from '@/store/app-store';
 import { useLatencyStore } from '@/store/use-latency-store';
 import { useSubscriptionProgressStore, subscribeSubscriptionProgressEvents } from '@/store/use-subscription-progress-store';
 import {
@@ -213,6 +214,35 @@ export function startMobileAppWiring(t: WiringT): () => void {
 
   // The system tunnel can change before the WebView finishes registering.
   const mobileOs = typeof document === 'undefined' ? undefined : document.documentElement?.dataset.mobileOs;
+  if (mobileOs === 'ios') {
+    let generation: number | undefined;
+    let request = 0;
+    const hydrateObservedStatus = () => {
+      const { config, proxyStatus } = store();
+      const next = config ? iosObservedTailscaleGeneration(proxyStatus) : undefined;
+      if (next === generation) return;
+      generation = next;
+      const pending = ++request;
+      store().setIosObservedTailscaleSnapshot(null);
+      if (next === undefined || !config) return;
+      void Promise.all([api.server.tailscaleGetStatus(), configContentDigest(config)]).then(([snapshot, digest]) => {
+        if (live && pending === request && snapshot.observedConfigDigest === digest) {
+          store().setIosObservedTailscaleSnapshot(snapshot);
+        }
+      }).catch(() => {});
+    };
+    offs.push(useAppStore.subscribe((current, previous) => {
+      const configChanged = current.config !== previous.config;
+      if (generation !== undefined && configChanged && current.config && previous.config
+        && configCanonicalText(current.config) !== configCanonicalText(previous.config)) {
+        ++request;
+        store().setIosObservedTailscaleSnapshot(null);
+      }
+      if (configChanged || current.proxyStatus !== previous.proxyStatus) hydrateObservedStatus();
+    }));
+    offs.push(() => store().setIosObservedTailscaleSnapshot(null));
+    hydrateObservedStatus();
+  }
   if (mobileOs === 'android' || mobileOs === 'ios') {
     const refreshStatus = () => {
       if (live) void store().refreshProxyStatus();

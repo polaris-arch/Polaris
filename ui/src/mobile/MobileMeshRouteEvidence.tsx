@@ -1,7 +1,10 @@
 import type { CSSProperties, ReactElement } from 'react';
 import { useTranslation } from 'react-i18next';
 import { revealOnToggle } from '@/components/reveal';
+import { meshInfoRowText, meshRuntimeRows } from '@/components/hover-cards/MeshInfoHoverCard';
 import type { MeshRouteReport, MeshRouteResolution, MeshRouteUnknownReason, SourcedCidr } from '@/contracts/mesh-route-report';
+import type { ServerConfig } from '@/contracts/types';
+import type { TailscaleStatusEvent } from '@/contracts/tailscale-status';
 
 type RouteState = 'unavailable' | 'legacy' | 'previous' | 'preview' | 'pending' | 'empty' | 'absent' | 'noRequested' | 'bootstrapOverlap' | 'full' | 'partial' | 'none' | 'unknown';
 
@@ -11,6 +14,22 @@ const heading: CSSProperties = { margin: 0, fontSize: '0.875rem', color: 'hsl(va
 const line: CSSProperties = { margin: 0, fontSize: '0.75rem', lineHeight: 1.5, overflowWrap: 'anywhere' };
 const list: CSSProperties = { margin: 0, paddingInlineStart: 18, fontSize: '0.75rem', lineHeight: 1.5, overflowWrap: 'anywhere' };
 const mono: CSSProperties = { fontFamily: 'var(--mono)' };
+
+export function MobileObservedTailnetDetails({ server, status, showName }: {
+  server: ServerConfig;
+  status: TailscaleStatusEvent;
+  showName?: boolean;
+}): ReactElement {
+  const { t } = useTranslation();
+  return <section>
+    <h3>{showName ? server.name : t('nodes.meshInfoAria')}</h3>
+    <p>{t('nodes.meshInfoStale')}</p>
+    {meshRuntimeRows(server, status).map((row) => {
+      const { label, value } = meshInfoRowText(row, t);
+      return <p key={row.id}><strong>{label}</strong> {value}</p>;
+    })}
+  </section>;
+}
 
 /** A legacy or partial IPC payload must never be promoted to a route conclusion. */
 export function asMeshRouteReport(value: unknown): MeshRouteReport | null {

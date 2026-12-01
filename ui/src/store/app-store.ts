@@ -20,13 +20,13 @@ import type {
   TakeoverApplyOwner,
 } from '../contracts/types';
 import type { UnlockResult, UnlockEgress, UnlockSnapshot } from '../contracts/unlock-detection';
-import type { TailscaleStatusEvent } from '../contracts/tailscale-status';
+import type { TailscaleStatusEvent, TailscaleStatusSnapshot } from '../contracts/tailscale-status';
 import type { ServerSwitchReceipt } from '../contracts/server-switch';
 import { api } from '../ipc';
 import { mergeNativeRetirementDebts, nativeRetirementEndGeneration } from '../domain/native-retirement';
 import { withConfigWriteLock } from '../lib/config-write-lock';
 import { configReadGeneration } from '../lib/config-read-generation';
-import { replay, type StagedEntry } from '../lib/staged-config';
+import { configCanonicalText, replay, type StagedEntry } from '../lib/staged-config';
 import {
   flushStagedPendingSync,
   hydrateStagedConfig,
@@ -178,7 +178,15 @@ function publishConfig(config: UserConfig, epoch: number, reason: string,
   projection = prepareConfigPublication(config)): ConfigPublication {
   const publication = { config, epoch, reason, serial: ++publicationSerial };
   configReadGeneration.published();
-  useAppStore.setState({ ...projection, configPublication: { epoch, reason, serial: publication.serial } });
+  useAppStore.setState((state) => {
+    const observed = state.iosObservedTailscaleStatuses;
+    return {
+      ...projection,
+      configPublication: { epoch, reason, serial: publication.serial },
+      iosObservedTailscaleStatuses: observed && configCanonicalText(observed.config) === configCanonicalText(config)
+        ? { ...observed, config } : null,
+    };
+  });
   return publication;
 }
 
@@ -404,6 +412,11 @@ export interface AppState {
   // 撕裂态。`loggedIn` 另有 `tailscaleLoginStates`（缓存+state 目录+STATUS 三源折叠的**综合**态，
   // 代理关时也有值）——本切片是**未折叠的原始帧**，只在核跑着时有，两者不互相替代。
   tailscaleStatuses: Record<string, TailscaleStatusEvent | undefined>;
+  iosObservedTailscaleStatuses: {
+    generation: number;
+    config: UserConfig;
+    byServer: ReadonlyMap<string, TailscaleStatusEvent>;
+  } | null;
 
   // ── 一次性意图：用户已在确认框确认「立即生效」→ 待应用条直接走应用流程（消费点 PendingChangesBar）──
   applyRequested: TakeoverApplyOwner | null;
@@ -441,12 +454,46 @@ export interface AppState {
   applyTailscaleStateExists: (states: Record<string, boolean>) => void;
   setTailscaleAuthUrl: (serverId: string, url: string | null) => void;
   setTailscaleStatus: (event: TailscaleStatusEvent) => void;
+  setIosObservedTailscaleSnapshot: (snapshot: TailscaleStatusSnapshot | null) => void;
   clearTailscaleStatus: (serverId: string) => void;
   setTailscaleLoginInitiated: (serverId: string, initiated: boolean) => void;
   /** 当前配置删除节点后统一驱逐所有以 serverId 为键的派生状态。 */
   retainServerIds: (serverIds: readonly string[]) => void;
   setApplyRequested: (requested: TakeoverApplyOwner | null) => void;
   reset: () => void;
+}
+
+export function iosObservedTailscaleGeneration(status: ProxyStatus | null): number | undefined {
+  if (!status || status.running || status.starting || status.iosSystemVpn !== 'ready') return;
+  const generation = status.mainGeneration;
+  return typeof generation === 'number' && Number.isSafeInteger(generation) && generation >= 0
+    ? generation : undefined;
+}
+
+export function iosObservedTailscaleByServer(
+  observed: AppState['iosObservedTailscaleStatuses'],
+  { proxyStatus, config }: Pick<AppState, 'proxyStatus' | 'config'>,
+): ReadonlyMap<string, TailscaleStatusEvent> | undefined {
+  if (observed && observed.config === config && observed.generation === iosObservedTailscaleGeneration(proxyStatus)) {
+    return observed.byServer;
+  }
+}
+
+export function observedTailscaleForNode(
+  observed: ReadonlyMap<string, TailscaleStatusEvent> | undefined,
+  savedServers: readonly ServerConfig[],
+  node: ServerConfig | undefined,
+): TailscaleStatusEvent | undefined {
+  if (node?.protocol.toLowerCase() !== 'tailscale') return;
+  const status = observed?.get(node.id);
+  if (!status) return;
+  const saved = savedServers.find((server) => server.id === node.id);
+  if (saved && (node === saved || configCanonicalText(node) === configCanonicalText(saved))) return status;
+}
+
+export function isTailscaleMainStopped({ proxyStatus }: Pick<AppState, 'proxyStatus'>): boolean {
+  return !!proxyStatus && !proxyStatus.running && !proxyStatus.starting
+    && proxyStatus.iosSystemVpn === undefined && proxyStatus.androidSystemVpn === undefined;
 }
 
 const EMPTY_PENDING: PendingChangesState = {
@@ -506,6 +553,7 @@ export const useAppStore = create<AppState>((set, get) => ({
   helperStatus: null,
   privacyMode: true,
   tailscaleStatuses: {},
+  iosObservedTailscaleStatuses: null,
   applyRequested: null,
 
   loadConfig: async (force?: boolean) => {
@@ -864,6 +912,24 @@ export const useAppStore = create<AppState>((set, get) => ({
     set({ tailscaleStatuses: { ...prev, [event.serverId]: event } });
   },
 
+  setIosObservedTailscaleSnapshot: (snapshot) => set((state) => {
+    if (!snapshot) {
+      return state.iosObservedTailscaleStatuses ? { iosObservedTailscaleStatuses: null } : state;
+    }
+    const generation = iosObservedTailscaleGeneration(state.proxyStatus);
+    if (!state.config || generation === undefined || snapshot.observedMainGeneration !== generation
+      || !snapshot.connected) {
+      return state;
+    }
+    return {
+      iosObservedTailscaleStatuses: {
+        generation,
+        config: state.config,
+        byServer: new Map(snapshot.statuses.map((status) => [status.serverId, status])),
+      },
+    };
+  }),
+
   /** A successful native logout invalidates only that node's last main-core frame. */
   clearTailscaleStatus: (serverId) => {
     const prev = get().tailscaleStatuses;
@@ -941,6 +1007,7 @@ export const useAppStore = create<AppState>((set, get) => ({
       // 原始帧只在核跑着时有意义（reset 语义 = 回到「什么都不知道」），清掉即回落到
       // 「无帧 → 出口告警不据陈旧帧下认证/离线结论」。
       tailscaleStatuses: {},
+      iosObservedTailscaleStatuses: null,
       // 一次性跨屏意图是瞬时态：reset 后没人再该被它弹窗/高亮。
       applyRequested: null,
           // 登录中的瞬时态随 reset 清掉；tailscaleLoginStates 刻意不清——它是缓存/state 文件支撑的持久登录态，

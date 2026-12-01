@@ -67,7 +67,7 @@ import { useDismissableLayer } from '../back-stack';
    多一份少一份都红，所以「加一份 CSS」必须是一次显式登记，不能悄悄进链路。 */
 import './nodes.css';
 import { useTranslation } from 'react-i18next';
-import { useAppStore, useEffectiveConfig, useEffectiveServers } from '@/store/app-store';
+import { iosObservedTailscaleByServer, observedTailscaleForNode, useAppStore, useEffectiveConfig, useEffectiveServers } from '@/store/app-store';
 import type { ServerConfig } from '@/contracts/types';
 import { useLatencyStore, isLatencyStale } from '@/store/use-latency-store';
 import { useSubscriptionProgressStore } from '@/store/use-subscription-progress-store';
@@ -153,6 +153,7 @@ export function MobileNodesScreen(): ReactElement {
   );
   const startProxy = useAppStore((s) => s.startProxy);
   const invalidNodes = useAppStore((s) => s.invalidNodes);
+  const observedTailnets = useAppStore((s) => iosObservedTailscaleByServer(s.iosObservedTailscaleStatuses, s));
   const latencyMap = useQualifiedLatencies(servers);
   const testedAt = useLatencyStore((s) => s.testedAt);
   const subscriptionProgress = useSubscriptionProgressStore((s) => s.progress);
@@ -603,6 +604,7 @@ export function MobileNodesScreen(): ReactElement {
             undefined,
           stagedOnly: stagedOnly.has(server.id),
           meshRouteReport: mesh ? meshRoute.report : undefined,
+          observedTailnet: observedTailscaleForNode(observedTailnets, diskServers, server),
           meshRoutePrevious: meshRoute.previous,
           meshRouteLegacy: meshRoute.legacy,
           meshRouteContextMismatch,
@@ -624,6 +626,8 @@ export function MobileNodesScreen(): ReactElement {
       invalidIndex,
       meshRoute,
       meshReportMatchesScreen,
+      observedTailnets,
+      diskServers,
       serverNameById,
       t,
     ],

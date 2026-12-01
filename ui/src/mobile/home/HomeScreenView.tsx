@@ -769,6 +769,9 @@ export function HomeScreenView(props: HomeScreenViewProps): ReactElement {
             </button>
           </div>
 
+          {props.observedTailnetDetails && <MobileInfo title={t('nodes.meshInfoAria')}
+            details={props.observedTailnetDetails} />}
+
           {props.latencyCheck && (
             <div className="h-latency-row" aria-live="polite">
               <span className="h-latency-summary">

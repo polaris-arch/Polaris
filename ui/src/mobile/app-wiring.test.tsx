@@ -42,7 +42,7 @@ import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import type { TailscaleStatusEvent } from '@/contracts/tailscale-status';
+import type { TailscaleStatusEvent, TailscaleStatusSnapshot } from '@/contracts/tailscale-status';
 import type { TailscaleLoginProgress } from '@/domain/tailscale-login-progress';
 import type { OpenConnectStatusEvent, OpenVpnStatusEvent, VpnStatusSnapshot } from '@/contracts/vpn-status';
 import type { InvalidNodeInfo, IpInfoSnapshot, NativeRetirementDebt, ProxyStatus, UserConfig } from '@/contracts/types';
@@ -97,6 +97,7 @@ const registerIosStatusMock = vi.fn(async (listener: () => void) => channel<void
 const getPendingMock = vi.fn(async () => pendingRaw);
 const vpnGetStatusMock = vi.fn(async () => vpnSnapshot);
 const tailscaleStateExistsMock = vi.fn(async (_ids: string[]) => ({}) as Record<string, boolean>);
+const tailscaleGetStatusMock = vi.fn(async (): Promise<TailscaleStatusSnapshot> => ({ connected: false, statuses: [] }));
 const openExternalMock = vi.fn(async (_url: string) => undefined);
 const cancelLoginMock = vi.fn(async (_serverId: string, _attemptId: string) => undefined);
 /* ζ 批 A8 / A12 两条应用级腿的假后端。list / status 的返回由每条用例摆布。 */
@@ -177,6 +178,7 @@ vi.mock('@/ipc', async () => ({
     },
     server: {
       tailscaleStateExists: (ids: string[]) => tailscaleStateExistsMock(ids),
+      tailscaleGetStatus: () => tailscaleGetStatusMock(),
       tailscaleLoginCancel: (serverId: string, attemptId: string) => cancelLoginMock(serverId, attemptId),
       speedTestResultSnapshot: () => measurementSnapshotMock(),
       onSpeedTestSchedule: channel('speedTestSchedule'),
@@ -221,7 +223,7 @@ vi.mock('./app-wiring', async (importOriginal) => {
 
 import { renderToStaticMarkup } from 'react-dom/server';
 import { setToastImpl, type ToastOptions } from '@/lib/error-handler';
-import { useAppStore } from '@/store/app-store';
+import { iosObservedTailscaleByServer, useAppStore } from '@/store/app-store';
 import { useLatencyStore } from '@/store/use-latency-store';
 import { subscribeMobileSpeedTestProgress } from './use-mobile-speed-test';
 import { useSubscriptionProgressStore } from '@/store/use-subscription-progress-store';
@@ -292,6 +294,7 @@ beforeEach(() => {
   getPendingMock.mockClear();
   vpnGetStatusMock.mockClear();
   tailscaleStateExistsMock.mockClear();
+  tailscaleGetStatusMock.mockClear();
   openExternalMock.mockClear();
   cancelLoginMock.mockClear();
   notifyDesktopMock.mockClear();
@@ -565,6 +568,77 @@ describe('②b 隐私态：水合 + 进/出两条事件都把 store 收敛到真
 
 // ─────────────────────────────────────────────────────────────────────────────
 describe('③ Tailscale：原始帧整帧落 store，折叠登录态过判决门', () => {
+  it('hydrates an observed iOS Ready edge once and fences changed config and generation', async () => {
+    vi.stubGlobal('document', {
+      documentElement: { dataset: { mobileOs: 'ios' } },
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+    });
+    const config = (controlUrl: string) => ({
+      servers: [{ id: 'ts-1', protocol: 'tailscale', tailscaleSettings: { controlUrl } }],
+    }) as UserConfig;
+    const configA = config('https://a.example.test');
+    const configB = config('https://b.example.test');
+    const digestA = await configContentDigest(configA);
+    const digestB = await configContentDigest(configB);
+    const observed = (generation: number, observedConfigDigest: string): TailscaleStatusSnapshot =>
+      ({ connected: true, observedMainGeneration: generation, observedConfigDigest, statuses: [tsFrame()] });
+    const ready = (mainGeneration: number): ProxyStatus => ({ running: false, iosSystemVpn: 'ready', mainGeneration });
+    const currentFrame = () => {
+      const state = useAppStore.getState();
+      return iosObservedTailscaleByServer(state.iosObservedTailscaleStatuses, state)?.get('ts-1');
+    };
+    let finish!: (snapshot: TailscaleStatusSnapshot) => void;
+    tailscaleGetStatusMock
+      .mockResolvedValueOnce(observed(7, digestA))
+      .mockImplementationOnce(() => new Promise((resolve) => { finish = resolve; }))
+      .mockResolvedValueOnce(observed(8, digestB))
+      .mockResolvedValueOnce(observed(10, digestA));
+    const off = startMobileAppWiring(t);
+    try {
+      await settle();
+      const beforeLogin = useAppStore.getState().tailscaleLoginStates;
+      expect(tailscaleGetStatusMock).not.toHaveBeenCalled();
+      proxyStatus = ready(7);
+      emit('iosVpnStatusChanged', undefined);
+      await settle();
+      expect(tailscaleGetStatusMock).not.toHaveBeenCalled();
+      await useAppStore.getState().acceptSelectionConfig(configA);
+      await vi.waitFor(() => expect(currentFrame()?.backendState).toBe('Running'));
+      expect(useAppStore.getState().tailscaleStatuses).toEqual({});
+      expect(useAppStore.getState().tailscaleLoginStates).toBe(beforeLogin);
+      expect(openExternalMock).not.toHaveBeenCalled();
+      await useAppStore.getState().acceptSelectionConfig(structuredClone(configA));
+      expect(currentFrame()?.backendState).toBe('Running');
+      expect(tailscaleGetStatusMock).toHaveBeenCalledTimes(1);
+
+      await useAppStore.getState().acceptSelectionConfig(configB);
+      expect(currentFrame()).toBeUndefined();
+      expect(tailscaleGetStatusMock).toHaveBeenCalledTimes(1);
+      proxyStatus = ready(8);
+      emit('iosVpnStatusChanged', undefined);
+      await settle();
+      await useAppStore.getState().acceptSelectionConfig(configA);
+      await useAppStore.getState().acceptSelectionConfig(configB);
+      finish(observed(8, digestB));
+      await settle();
+      expect(useAppStore.getState().iosObservedTailscaleStatuses).toBeNull();
+      expect(tailscaleGetStatusMock).toHaveBeenCalledTimes(2);
+      proxyStatus = ready(10);
+      emit('iosVpnStatusChanged', undefined);
+      await settle();
+      expect(tailscaleGetStatusMock).toHaveBeenCalledTimes(3);
+      expect(useAppStore.getState().iosObservedTailscaleStatuses).toBeNull();
+      proxyStatus = { running: true, mainGeneration: 11 };
+      emit('iosVpnStatusChanged', undefined);
+      await settle();
+      expect(currentFrame()).toBeUndefined();
+    } finally {
+      off();
+      vi.unstubAllGlobals();
+    }
+  });
+
   it('definitive 帧：整帧写 tailscaleStatuses，且翻转登录态', async () => {
     const off = startMobileAppWiring(t);
     await settle();

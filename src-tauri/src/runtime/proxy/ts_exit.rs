@@ -7,7 +7,7 @@
 //! 恢复腿的单飞令牌只由 [`TsExitRecoverGuard`] 的 Drop 归还，并在归还时按**当下**核状态补跑被
 //! Drop 窗口丢掉的 `blocked→none` 边沿（见该守卫文档）。
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::atomic::Ordering;
 use std::sync::Arc;
 use std::time::Duration;
@@ -19,12 +19,28 @@ use polaris_singbox_grpc::ReconnectConfig;
 use serde_json::Value;
 
 use crate::runtime::tailscale_status::{
-    decode_tailscale_status, derive_ts_exit_warning, is_definitive_logged_out, TsExitWarning,
-    TsExitWarningInput,
+    decode_tailscale_status, derive_ts_exit_warning, is_definitive_logged_out,
+    TailscaleStatusEvent, TsExitWarning, TsExitWarningInput,
 };
 
 use super::recovery::CRASH_MONITOR_POLL_MS;
 use super::ProxyRuntime;
+
+fn decode_unique_tailscale_status(
+    update: &polaris_singbox_grpc::daemon::TailscaleStatusUpdate,
+    tag_to_id: &BTreeMap<String, String>,
+) -> Option<Vec<TailscaleStatusEvent>> {
+    let mut seen = BTreeSet::new();
+    if update
+        .endpoints
+        .iter()
+        .filter(|endpoint| tag_to_id.contains_key(&endpoint.endpoint_tag))
+        .any(|endpoint| !seen.insert(&endpoint.endpoint_tag))
+    {
+        return None;
+    }
+    Some(decode_tailscale_status(update, tag_to_id))
+}
 
 /// 纯谓词：选中 TS 出口的 backendState 是否**刚跃迁到 `Running`**（= 上游 触发表「TS 隧道就绪」）。
 ///
@@ -122,6 +138,126 @@ impl Drop for TsExitRecoverGuard {
 }
 
 impl ProxyRuntime {
+    /// Existing STATUS page reads may observe a surviving iOS provider. This
+    /// observation never enters the managed relay or publishes App-owned state.
+    pub(crate) async fn tailscale_status_snapshot(
+        &self,
+    ) -> crate::runtime::tailscale_status::TailscaleStatusSnapshot {
+        #[cfg(target_os = "ios")]
+        if let Some(snapshot) = self.observed_ios_tailscale_snapshot().await {
+            return snapshot;
+        }
+        let mut snapshot = self.mesh.tailscale_status_snapshot(self.status().running);
+        snapshot.main_core_hold = self.tailscale_main_core_hold();
+        snapshot
+    }
+
+    #[cfg(target_os = "ios")]
+    async fn observed_ios_tailscale_snapshot(
+        &self,
+    ) -> Option<crate::runtime::tailscale_status::TailscaleStatusSnapshot> {
+        use crate::runtime::tailscale_status::TailscaleStatusSnapshot;
+        use polaris_singbox_grpc::{daemon::RuntimeIdentity, Endpoint, SingBoxApiClient};
+        use tauri_plugin_polaris_ios::ObservedSessionReceipt;
+
+        let generation = self.gate.generation();
+        let observed_owner = || {
+            self.ios_ready_session
+                .read()
+                .ok()?
+                .as_ref()
+                .filter(|owner| owner.generation == generation && owner.stop_target.is_none())?
+                .live_observed_session()
+                .cloned()
+        };
+        let original = self.with_idle_core_generation(generation, observed_owner)??;
+        let same_owner = |candidate: &ObservedSessionReceipt| candidate == &original;
+        let saved = self.config.current_snapshot().ok()?;
+        let saved_digest = super::prerequisite::digest(&saved).ok()?;
+        let scope = tauri_plugin_polaris_ios::observe_current_measurement()
+            .await
+            .ok()?;
+        if !same_owner(&scope.session) || scope.capture.saved_digest != saved_digest {
+            return None;
+        }
+        let tag_to_id: BTreeMap<_, _> = scope
+            .capture
+            .targets
+            .iter()
+            .map(|(id, tag)| (tag.clone(), id.clone()))
+            .collect();
+        if tag_to_id.is_empty() || tag_to_id.len() != scope.capture.targets.len() {
+            return None;
+        }
+
+        let active = RuntimeIdentity {
+            incarnation: scope.incarnation,
+            applied_revision: scope.applied_revision,
+            effective_digest: scope.effective_digest,
+        };
+        let secret = crate::runtime::management_api::clash_api_secret_in(&saved);
+        if secret.is_empty() {
+            return None;
+        }
+        let client = SingBoxApiClient::connect_captured(
+            Endpoint::new("127.0.0.1", scope.capture.api_port),
+            secret,
+        )
+        .await
+        .ok()?;
+        let current_graph = || async {
+            client.get_runtime_capabilities().await.is_ok_and(|caps| {
+                caps.active.as_ref() == Some(&active)
+                    && caps.control_revision == scope.control_revision
+                    && client.captured_transport_live()
+            })
+        };
+        if !current_graph().await {
+            return None;
+        }
+        let frame = client.first_captured_tailscale_snapshot().await.ok()?;
+        let checked = tauri_plugin_polaris_ios::observe_current_session()
+            .await
+            .ok()?;
+        if !same_owner(&checked) || !current_graph().await {
+            return None;
+        }
+        // Unlike a locally managed registry, this projection has no login
+        // challenge authority, write access, or applied main-core custody.
+        let mut statuses = decode_unique_tailscale_status(&frame, &tag_to_id)?;
+        for status in &mut statuses {
+            status.auth_url = None;
+        }
+        let still_saved = self.config.current_snapshot().ok()?;
+        if !Arc::ptr_eq(&saved, &still_saved)
+            && super::prerequisite::digest(&still_saved).ok()? != saved_digest
+        {
+            return None;
+        }
+        let mut frontend = saved.as_ref().clone();
+        crate::commands::config::apply_frontend_view(&mut frontend);
+        let canonical =
+            polaris_config_engine::builder::orchestration::stable_stringify_owned(frontend);
+        let observed_config_digest = polaris_updater::sha256_hex(canonical.as_bytes());
+        self.with_idle_core_generation(generation, || {
+            self.config
+                .try_with_saved_commit(|current| {
+                    (std::ptr::eq(current, still_saved.as_ref())
+                        && observed_owner().as_ref().is_some_and(same_owner))
+                    .then_some(TailscaleStatusSnapshot {
+                        connected: true,
+                        statuses,
+                        observed_main_generation: Some(generation),
+                        observed_config_digest: Some(observed_config_digest),
+                        main_core_hold: None,
+                    })
+                })
+                .ok()
+                .flatten()
+        })
+        .flatten()
+    }
+
     /// Read-only pre-notice evidence. Never consult saved/pending D or infer absence from STATUS.
     /// The stored Ready generation (not status()'s read-time projection) binds both snapshots
     /// to the main core. A newly claimed Stop/Start cannot relabel an old Ready snapshot.
@@ -203,16 +339,9 @@ impl ProxyRuntime {
         my_gen: u64,
         context_token: u64,
     ) -> bool {
-        let mut seen = std::collections::BTreeSet::new();
-        if update
-            .endpoints
-            .iter()
-            .filter(|endpoint| tag_to_id.contains_key(&endpoint.endpoint_tag))
-            .any(|endpoint| !seen.insert(&endpoint.endpoint_tag))
-        {
+        let Some(events) = decode_unique_tailscale_status(update, tag_to_id) else {
             return false;
-        }
-        let events = decode_tailscale_status(update, tag_to_id);
+        };
         let _publication = self.gate.lock_generation_publication();
         let mut state = self
             .tailnet_routes

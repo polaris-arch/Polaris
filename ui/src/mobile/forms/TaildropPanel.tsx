@@ -85,7 +85,7 @@ import type { TaildropInbox, TaildropTaskSnapshot } from '@/contracts/taildrop';
 import { fmtBytes } from '@/components/screens/shared/format';
 import { relativeTimeText } from '@/lib/relative-time';
 import { receivingPercent, taildropAvailability, taildropErrorKey } from '@/domain/taildrop';
-import { useAppStore } from '@/store/app-store';
+import { iosObservedTailscaleByServer, observedTailscaleForNode, useAppStore, useEffectiveServers } from '@/store/app-store';
 import { useTaildropTaskStore, visibleTaildropTasks } from '@/store/use-taildrop-task-store';
 import { FormSheet } from './FormSheet';
 import { useMobileFormStore } from './form-store';
@@ -120,7 +120,11 @@ export function TaildropPanel({
   const open = useMobileFormStore((s) => s.open);
   /* 按 `serverId` 取这一个节点的状态帧：Tailscale 已不是单例，`.find()` 取任意一个会让
      角标、peer 候选与可用性三样都算到别人头上。 */
-  const status = useAppStore((s) => s.tailscaleStatuses[serverId]);
+  const visibleNode = useEffectiveServers().find((server) => server.id === serverId);
+  const observedStatus = useAppStore((s) =>
+    observedTailscaleForNode(iosObservedTailscaleByServer(s.iosObservedTailscaleStatuses, s), s.servers, visibleNode));
+  const observedVpn = useAppStore((s) => !s.proxyStatus?.running && s.proxyStatus?.iosSystemVpn !== undefined);
+  const status = useAppStore((s) => observedVpn ? undefined : s.tailscaleStatuses[serverId]);
   const availability = taildropAvailability(status);
 
   const [inbox, setInbox] = useState<TaildropInbox>(EMPTY);
@@ -336,6 +340,14 @@ export function TaildropPanel({
   };
 
   const body = (): ReactElement => {
+    if (observedStatus?.loggedIn) {
+      if (!observedStatus.canShareFiles) return <p className="m-form-hint">{t('taildrop.notGranted')}</p>;
+      return <>
+        <p className="m-form-hint">{t('taildrop.waiting')} {observedStatus.waitingFileCount ?? 0}</p>
+        <p className="m-form-hint">{t('taildrop.receiving')} {observedStatus.receivingFileCount ?? 0}</p>
+        <p className="m-form-hint">{t('mobileHome.reconnectInApp')}</p>
+      </>;
+    }
     if (availability === 'offline') return <p className="m-form-hint">{t('taildrop.offline')}</p>;
     if (availability === 'notGranted')
       return <p className="m-form-hint">{t('taildrop.notGranted')}</p>;
@@ -507,7 +519,7 @@ export function TaildropPanel({
       closeLocked={sending}
       closeLabel={t('common.close')}
       cancelLabel={t('common.close')}
-      submitLabel={t('common.refresh')}
+      submitLabel={observedVpn ? undefined : t('common.refresh')}
       submitDisabled={loading || sending || availability !== 'ready'}
       onSubmit={() => void refresh()}
       notice={notice}

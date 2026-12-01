@@ -14,8 +14,7 @@ import { MobileSelect as MobileSelect } from '../MobileSelect';
  *  · **写回** —— `buildTsSettings(base, draft)`：它保全未建模字段（`authKey` 由登录腿写入，
  *    本面绝不能覆写掉），并按「缺省即默认」删键而不是写显式值。
  *  · **单一写入口** —— `api.server.update` + `editRoute` 暂存闸门，与桌面同一条。
- *  · **读侧** —— `api.server.tailscaleGetStatus()`，同桌面那条 effect（核未跑 ⇒ 空候选，
- *    降级成手填，不是报错）。
+ *  · **读侧** —— iOS 系统会话复用全局只读快照，App 托管核沿用原来的状态拉取。
  *
  * # 草稿只有两个键
  *
@@ -28,7 +27,7 @@ import { MobileSelect as MobileSelect } from '../MobileSelect';
 import { useEffect, useState, type ReactElement } from 'react';
 import { useTranslation } from 'react-i18next';
 import { api } from '@/ipc';
-import type { TailscaleStatusPeer } from '@/contracts/tailscale-status';
+import type { TailscaleStatusEvent, TailscaleStatusPeer } from '@/contracts/tailscale-status';
 import type { FormValues } from '@/components/dialogs/field-spec';
 import {
   EXIT_CUSTOM,
@@ -38,7 +37,7 @@ import {
   peersForTsNode,
 } from '@/components/dialogs/ts-settings-logic';
 import { editRoute } from '@/lib/staged-config';
-import { useAppStore, useEffectiveServers } from '@/store/app-store';
+import { iosObservedTailscaleByServer, isTailscaleMainStopped, observedTailscaleForNode, useAppStore, useEffectiveServers } from '@/store/app-store';
 import { useStagedConfigStore } from '@/store/staged-config-store';
 import { useStagingActive } from '@/store/use-staging-active';
 import { FormSheet } from './FormSheet';
@@ -55,16 +54,23 @@ export function TsExitPanel({
   const closeInstance = useMobileFormStore((s) => s.closeInstance);
   const hasInstance = useMobileFormStore((s) => s.hasInstance);
   const servers = useEffectiveServers();
+  const managedGeneration = useAppStore((s) => s.proxyStatus?.running
+    ? s.proxyStatus.mainGeneration ?? 0 : undefined);
+  const stopped = useAppStore(isTailscaleMainStopped);
   const loadConfig = useAppStore((s) => s.loadConfig);
   const stagingEnabled = useStagingActive();
   const submitEdit = useStagedConfigStore((s) => s.submit);
 
   const node = servers.find((s) => s.id === serverId);
+  const observedStatus = useAppStore((s) =>
+    observedTailscaleForNode(iosObservedTailscaleByServer(s.iosObservedTailscaleStatuses, s), s.servers, node));
   const savedExit = node?.tailscaleSettings?.exitNode ?? '';
 
-  const [peers, setPeers] = useState<readonly TailscaleStatusPeer[]>([]);
+  const [managedPeers, setPeers] = useState<readonly TailscaleStatusPeer[]>([]);
   const [connected, setConnected] = useState<boolean | null>(null);
   const [exit, setExit] = useState(savedExit);
+  const [observedExit, setObservedExit] = useState<TailscaleStatusEvent>();
+  const currentExit = observedExit && observedExit !== observedStatus ? savedExit : exit;
   const [custom, setCustom] = useState('');
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<{ tone: 'ok' | 'info' | 'err'; text: string } | undefined>();
@@ -73,6 +79,7 @@ export function TsExitPanel({
     let cancelled = false;
     setPeers([]);
     setConnected(null);
+    if (managedGeneration === undefined) return;
     api.server
       .tailscaleGetStatus()
       .then((snap) => {
@@ -87,8 +94,9 @@ export function TsExitPanel({
     return () => {
       cancelled = true;
     };
-  }, [serverId]);
+  }, [serverId, managedGeneration]);
 
+  const peers = observedStatus?.peers ?? (managedGeneration !== undefined ? managedPeers : []);
   const options = exitNodeOptions(peers, savedExit, {
     none: t('ts.exitNone'),
     custom: t('common.customEllipsis'),
@@ -102,7 +110,7 @@ export function TsExitPanel({
     setBusy(true);
     try {
       /* 从 `initTsDraft` 起底再覆盖两格：`buildTsSettings` 吃整份草稿，缺键 = 清空该字段。 */
-      const draft: FormValues = { ...initTsDraft(node), exitNode: exit, exitNodeCustom: custom };
+      const draft: FormValues = { ...initTsDraft(node), exitNode: currentExit, exitNodeCustom: custom };
       const next = { ...node, tailscaleSettings: buildTsSettings(node.tailscaleSettings, draft) };
       if (editRoute('servers', stagingEnabled) === 'staged') {
         const result = await submitEdit({
@@ -150,8 +158,12 @@ export function TsExitPanel({
             <MobileSelect
               id="mts-exit"
               className="m-form-select"
-              value={exit}
-              onChange={(e) => setExit(e.target.value)}
+              value={currentExit}
+              onChange={(e) => {
+                const next = e.target.value;
+                setObservedExit(next && next !== EXIT_CUSTOM && next !== savedExit ? observedStatus : undefined);
+                setExit(next);
+              }}
             >
               {options.map(([value, label, disabled]) => (
                 <option key={value} value={value} disabled={disabled === true}>
@@ -160,9 +172,9 @@ export function TsExitPanel({
               ))}
             </MobileSelect>
             {/* 核没跑 ⇒ 候选恒空，只剩「无 / 自定义…」。如实说明而不是留一个空下拉让人猜。 */}
-            {connected === false && <p className="m-form-hint">{t('ts.exitEmptyHint')}</p>}
+            {!observedStatus && (stopped || connected === false) && <p className="m-form-hint">{t('ts.exitEmptyHint')}</p>}
           </div>
-          {exit === EXIT_CUSTOM && (
+          {currentExit === EXIT_CUSTOM && (
             <div className="m-form-row">
               <label className="m-form-label" htmlFor="mts-custom">
                 {t('ts.exitNodeCustom')}

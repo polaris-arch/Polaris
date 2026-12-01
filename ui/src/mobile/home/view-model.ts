@@ -176,6 +176,7 @@ export interface HomeScreenViewProps {
   readonly iosSystemVpn?: ProxyStatus['iosSystemVpn'];
   readonly connState: TakeoverConnState;
   readonly node: NodeIdentity;
+  readonly observedTailnetDetails?: ReactNode;
   readonly onToggleConnect: () => void;
   readonly iosProfileRecovery?: { pending: boolean; onRemove: () => void; canRecover?: boolean };
   readonly onNetworkCheck: () => void;

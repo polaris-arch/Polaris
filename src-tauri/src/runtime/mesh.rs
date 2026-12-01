@@ -328,6 +328,8 @@ impl MeshRuntime {
         TailscaleStatusSnapshot {
             connected,
             statuses,
+            observed_main_generation: None,
+            observed_config_digest: None,
             main_core_hold: None, // STATUS cache alone cannot attest main-core custody.
         }
     }

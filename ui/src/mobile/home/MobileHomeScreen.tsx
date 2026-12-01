@@ -61,11 +61,14 @@ import {
 } from '@/contracts/types';
 import {
   getEffectiveConfig,
+  iosObservedTailscaleByServer,
+  observedTailscaleForNode,
   useAppStore,
   useEffectiveConfig,
   useEffectiveRules,
   useEffectiveServers,
 } from '@/store/app-store';
+import { MobileObservedTailnetDetails } from '../MobileMeshRouteEvidence';
 import { isLatencyStale, useLatencyStore } from '@/store/use-latency-store';
 import { useStagedConfigStore } from '@/store/staged-config-store';
 import { useStagingActive } from '@/store/use-staging-active';
@@ -308,6 +311,11 @@ export function MobileHomeScreen({ trafficHistory }: { trafficHistory?: RefObjec
     () => servers.find((s) => s.id === displayServerId),
     [servers, displayServerId],
   );
+  const observedTailnets = useAppStore((s) => iosObservedTailscaleByServer(s.iosObservedTailscaleStatuses, s));
+  const observedTailnetDetails = useMemo(() => observedTailnets?.size ? servers.flatMap((server) => {
+    const status = observedTailscaleForNode(observedTailnets, diskServers, server);
+    return status ? [<MobileObservedTailnetDetails key={server.id} server={server} status={status} showName />] : [];
+  }) : [], [observedTailnets, diskServers, servers]);
 
   /* 复用桌面那条腿而不是就地写 `running ? …`：连接三态的定义只该有一份。TUN 下它的口径是
      「核在跑 = 流量在经核」，故系统代理活态（`useSystemProxyLive`，驱动只挂在桌面 `App.tsx`）
@@ -884,6 +892,7 @@ export function MobileHomeScreen({ trafficHistory }: { trafficHistory?: RefObjec
       iosSystemVpn={iosSystemVpn}
       connState={connState}
       node={node}
+      observedTailnetDetails={observedTailnetDetails.length > 0 ? observedTailnetDetails : undefined}
       onToggleConnect={onToggleConnect}
       iosProfileRecovery={offerIosProfileRecovery || iosProfileRemovalPending
         ? { pending: iosProfileRemovalPending, onRemove: onRemoveIosVpnProfile, canRecover: offerIosProfileRecovery }

@@ -17,12 +17,13 @@ import { systemApi } from '/src/ipc/api-client';
 import type { SaveOutcome, UserConfig } from '/src/contracts/types';
 import { configBaseVersion } from '/src/lib/staged-config';
 import { useAppStore } from '/src/store/app-store';
+import { useStagedConfigStore } from '/src/store/staged-config-store';
 import { useMobileFormStore } from '/src/mobile/forms/form-store';
 import { NodeFormPanel } from '/src/mobile/forms/NodeFormPanel';
 import { WgPanel } from '/src/mobile/forms/WgPanel';
 import { TsSettingsPanel } from '/src/mobile/forms/TsSettingsPanel';
 import { TsExitPanel } from '/src/mobile/forms/TsExitPanel';
-import { i18nReady } from '/src/i18n';
+import i18n, { i18nReady } from '/src/i18n';
 import '/src/styles/tokens.resolved.css';
 import '/src/mobile/theme.css';
 import '/src/mobile/mobile.css';
@@ -32,6 +33,7 @@ import '/src/mobile/screens/rules/rules-redesign.css';
 import '/src/mobile/connections/connections-redesign.css';
 await i18nReady;
 const mode = new URLSearchParams(location.search).get('mode') || 'ts';
+const observed = new URLSearchParams(location.search).has('observed');
 const policy = { mode: 'allowlist', rules: [{ sourceCidrs: ['10.0.0.2/32'], network: 'tcp', ports: ['443'], target: 'local' }] };
 const common = { name: mode + ' node', address: '203.0.113.7', port: 443, meshInboundPolicy: policy };
 const base = mode === 'node'
@@ -49,6 +51,8 @@ mockIPC((command, payload) => {
       return { success: true, data: structuredClone(disk) };
     case 'app_take_clean_exit_flag':
       return { success: true, data: false };
+    case 'config_set_staged_pending':
+      return { success: true, data: null };
     case 'config_save': {
       const args = payload as { config?: UserConfig; baseVersion?: string; hotOnly?: boolean };
       if (!args?.config || args.hotOnly !== true) throw new Error('Expected automatic config_save');
@@ -69,12 +73,33 @@ mockIPC((command, payload) => {
 api.server.tailscaleStateExists = async ids => Object.fromEntries(ids.map(id => [id, false]));
 const peer = (name, ip) => ({ hostName: name, ip, online: true, exitNode: false,
   exitNodeOption: true, active: true });
-api.server.tailscaleGetStatus = async () => ({ connected: true, statuses: [
+const snapshot = { connected: true, statuses: [
   { serverId: 'ts-1', peers: [peer('Own-Peer', '100.1.1.1')] },
   { serverId: 'ts-2', peers: [peer('Other-Peer', '100.2.2.2')] },
-] });
+] };
+test.statusReads = 0;
+api.server.tailscaleGetStatus = async () => { test.statusReads += 1; return snapshot; };
+test.attachObserved = () => {
+  const store = useAppStore.getState();
+  store.setProxyStatus({ running: false, iosSystemVpn: 'ready', mainGeneration: 7 });
+  store.setIosObservedTailscaleSnapshot({ ...snapshot, observedMainGeneration: 7 });
+};
+test.detachObserved = () => useAppStore.getState().setProxyStatus({ running: false, mainGeneration: 8 });
+test.stageAuthority = () => useStagedConfigStore.setState({ entries: [{
+  id: 'server:ts-1', kind: 'server', label: 'Changed authority', entityPath: ['servers', 'ts-1'],
+  nextValue: { ...base, tailscaleSettings: { ...base.tailscaleSettings, controlUrl: 'https://b.example.test' } },
+}] });
+test.clearDraft = () => useStagedConfigStore.setState({ entries: [] });
+test.androidStopped = () => {
+  document.documentElement.dataset.mobileOs = 'android';
+  test.detachObserved();
+};
+test.exitEmptyHint = i18n.t('ts.exitEmptyHint');
 systemApi.listNetworkInterfaces = async () => [];
 await useAppStore.getState().loadConfig();
+useAppStore.getState().setProxyStatus(observed
+  ? { running: false, iosSystemVpn: 'starting', mainGeneration: 7 }
+  : { running: true, mainGeneration: 7 });
 const kind = mode === 'node' ? 'node' : mode === 'wg' ? 'wg' : mode === 'ts-exit' ? 'ts-exit' : 'ts-settings';
 const instanceId = useMobileFormStore.getState().open({ kind, serverId: base.id });
 const Panel = mode === 'node' ? NodeFormPanel : mode === 'wg' ? WgPanel : mode === 'ts-exit' ? TsExitPanel : TsSettingsPanel;
@@ -160,11 +185,37 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile mesh inbound p
       const page = await browser.newPage({ viewport: { width: 390, height: 844 }, locale: 'zh-CN' });
       try {
         await page.goto(`${origin}/__mesh-policy?mode=${mode}`);
-        await page.waitForFunction(() => document.querySelector('select option[value="Own-Peer"]'));
+        await page.waitForFunction(() => document.querySelector('select option[value="Own-Peer"]'), undefined, { timeout: 5_000 });
         const choices = await page.locator('select option').allTextContents();
         expect(choices.some((text) => text.includes('Own-Peer'))).toBe(true);
         expect(choices.some((text) => text.includes('Other-Peer'))).toBe(false);
       } finally { await page.close(); }
     }, 30_000);
   }
+
+  it('mounted forms only reuse an observed snapshot for the unchanged tailnet', async () => {
+    const page = await browser.newPage({ viewport: { width: 390, height: 844 }, locale: 'zh-CN' });
+    try {
+      for (const mode of ['ts', 'ts-exit']) {
+        await page.goto(`${origin}/__mesh-policy?mode=${mode}&observed`);
+        await page.locator('.m-form-panel').waitFor();
+        await page.evaluate(() => (window as any).__meshPolicyTest.attachObserved());
+        await page.waitForFunction(() => document.querySelector('select option[value="Own-Peer"]'));
+        expect(await page.locator('select option[value="Other-Peer"]').count()).toBe(0);
+        expect(await page.evaluate(() => (window as any).__meshPolicyTest.statusReads)).toBe(0);
+        await page.locator('select:has(option[value="Own-Peer"]) + [role="combobox"]').click();
+        await page.getByRole('option', { name: /Own-Peer/ }).click();
+        expect(await page.locator('select option:checked[value="Own-Peer"]').count()).toBe(1);
+        await page.evaluate(() => (window as any).__meshPolicyTest.stageAuthority());
+        await page.waitForFunction(() => !document.querySelector('select option[value="Own-Peer"]'), undefined, { timeout: 5_000 });
+        expect(await page.locator('select option:checked[value="Own-Peer"]').count()).toBe(0);
+        await page.evaluate(() => (window as any).__meshPolicyTest.clearDraft());
+        await page.waitForFunction(() => document.querySelector('select option[value="Own-Peer"]'), undefined, { timeout: 5_000 });
+        await page.evaluate(() => (window as any).__meshPolicyTest.androidStopped());
+        const hint = await page.evaluate(() => (window as any).__meshPolicyTest.exitEmptyHint);
+        await page.getByText(hint, { exact: true }).waitFor({ timeout: 5_000 });
+        expect(await page.locator('select option[value="Own-Peer"]').count()).toBe(0);
+      }
+    } finally { await page.close(); }
+  }, 30_000);
 });

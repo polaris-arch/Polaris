@@ -38,12 +38,13 @@ import { revealElement, useRevealAfterCommit } from '@/components/reveal';
 import { api } from '@/ipc';
 import { toast } from '@/lib/error-handler';
 import type { MeshInboundPolicy, ServerConfig } from '@/contracts/types';
-import type { TailscaleStatusPeer } from '@/contracts/tailscale-status';
+import type { TailscaleStatusEvent, TailscaleStatusPeer } from '@/contracts/tailscale-status';
 import type { FormValue, FormValues, SelectOption } from '@/components/dialogs/field-spec';
 import { TS_ADV_SPEC, tsMainSpec } from '@/components/dialogs/ts-spec';
 import { groupTsFields, type TsFormGroup } from '@/components/dialogs/mesh-form-layout';
 import {
   buildTsSettings,
+  EXIT_CUSTOM,
   exitNodeOptions,
   initTsDraft,
   invalidControlUrl,
@@ -59,7 +60,7 @@ import { INVALID_NODE_REASON_KEY } from '@/domain/invalid-node-reason';
 import { taildropBadgeCount } from '@/domain/taildrop';
 import { editRoute, splitStagedOnly, stagedOnlyIds } from '@/lib/staged-config';
 import { buildNetworkInterfaceChoices, useNetworkInterfaces } from '@/hooks/use-network-interfaces';
-import { useAppStore, useEffectiveServers } from '@/store/app-store';
+import { iosObservedTailscaleByServer, isTailscaleMainStopped, observedTailscaleForNode, useAppStore, useEffectiveServers } from '@/store/app-store';
 import { useStagedConfigStore } from '@/store/staged-config-store';
 import { useStagingActive } from '@/store/use-staging-active';
 import { MobileFields } from './FormFields';
@@ -96,7 +97,10 @@ export function TsSettingsPanel({
   const servers = useEffectiveServers();
   const diskServers = useAppStore((s) => s.servers);
   const loadConfig = useAppStore((s) => s.loadConfig);
-  const tailscaleStatuses = useAppStore((s) => s.tailscaleStatuses);
+  const managedGeneration = useAppStore((s) => s.proxyStatus?.running
+    ? s.proxyStatus.mainGeneration ?? 0 : undefined);
+  const managedStatus = useAppStore((s) => s.tailscaleStatuses[serverId]);
+  const stopped = useAppStore(isTailscaleMainStopped);
   const stagingEnabled = useStagingActive();
   const submitEdit = useStagedConfigStore((s) => s.submit);
   const stagedEntries = useStagedConfigStore((s) => s.entries);
@@ -113,7 +117,7 @@ export function TsSettingsPanel({
   const [credentialClearIntent, setCredentialClearIntent] = useState<ServerConfig['tailscaleCredentialIntent']>(node?.tailscaleCredentialIntent);
   const { armed, confirmTwice } = useConfirmTwice();
 
-  const [peers, setPeers] = useState<readonly TailscaleStatusPeer[]>([]);
+  const [managedPeers, setPeers] = useState<readonly TailscaleStatusPeer[]>([]);
   const [connected, setConnected] = useState<boolean | null>(null);
   // A saved node can exist after logout. Only native state existence may offer Logout.
   const [hasLoginState, setHasLoginState] = useState<boolean | null>(null);
@@ -123,6 +127,14 @@ export function TsSettingsPanel({
     onDemand: onDemandDraftValue(node),
     bindInterface: node?.bindInterface ?? '',
   }));
+  const observedStatus = useAppStore((s) => {
+    if (draft.controlUrl !== (node?.tailscaleSettings?.controlUrl ?? '')
+      || credentialClearIntent !== node?.tailscaleCredentialIntent) return;
+    return observedTailscaleForNode(iosObservedTailscaleByServer(s.iosObservedTailscaleStatuses, s), s.servers, node);
+  });
+  const [observedExit, setObservedExit] = useState<TailscaleStatusEvent>();
+  const savedExit = node?.tailscaleSettings?.exitNode ?? '';
+  const currentDraft = observedExit && observedExit !== observedStatus ? { ...draft, exitNode: savedExit } : draft;
   const [name, setName] = useState(node?.name ?? '');
   const [errName, setErrName] = useState(false);
   const [meshPolicy, setMeshPolicy] = useState<MeshInboundPolicy | undefined>(node?.meshInboundPolicy);
@@ -140,6 +152,7 @@ export function TsSettingsPanel({
     let cancelled = false;
     setPeers([]);
     setConnected(null);
+    if (managedGeneration === undefined) return;
     api.server
       .tailscaleGetStatus()
       .then((snap) => {
@@ -154,7 +167,7 @@ export function TsSettingsPanel({
     return () => {
       cancelled = true;
     };
-  }, [serverId]);
+  }, [serverId, managedGeneration]);
 
   // Re-read when this sheet becomes visible again after a login sheet closes, and when
   // Android returns from system UI. A failed read is unknown, never proof of a session.
@@ -183,6 +196,7 @@ export function TsSettingsPanel({
   }, [serverId, isTop]);
 
   const setField = (k: string, v: FormValue): void => {
+    if (k === 'exitNode') setObservedExit(v && v !== EXIT_CUSTOM && v !== savedExit ? observedStatus : undefined);
     setDraft((d) => ({ ...d, [k]: v }));
     setDirty(true);
   };
@@ -190,10 +204,10 @@ export function TsSettingsPanel({
   /* Taildrop 未读角标。判据与桌面同一函数（`domain/taildrop#taildropBadgeCount`）：
      取 `unreadFileCount` 而非 `waitingFileCount`（读过但没删的文件仍在 waiting 里，
      拿它当角标会让角标永远消不掉），且不可用时恒 0。 */
-  const unread = taildropBadgeCount(tailscaleStatuses[serverId]);
+  const unread = taildropBadgeCount(observedStatus ?? (managedGeneration !== undefined ? managedStatus : undefined));
 
   /* 判据取**已保存值**而非草稿值（禁用豁免须在整个面板生命期内稳定，见 exitNodeOptions 头注）。 */
-  const savedExit = node?.tailscaleSettings?.exitNode ?? '';
+  const peers = observedStatus?.peers ?? (managedGeneration !== undefined ? managedPeers : []);
   const exitOpts = exitNodeOptions(peers, savedExit, {
     none: t('ts.exitNone'),
     custom: t('common.customEllipsis'),
@@ -270,7 +284,7 @@ export function TsSettingsPanel({
     try {
       // detour 在顶层，`buildTsSettings` 够不着 —— 单独写回（哨兵 ⇒ 删键）。
       const next = applyDetour(
-        { ...node, name: trimmedName, tailscaleSettings: buildTsSettings(node.tailscaleSettings, draft, !!credentialClearIntent) },
+        { ...node, name: trimmedName, tailscaleSettings: buildTsSettings(node.tailscaleSettings, currentDraft, !!credentialClearIntent) },
         draft.detour,
       );
       if (credentialClearIntent) next.tailscaleCredentialIntent = credentialClearIntent;
@@ -471,7 +485,7 @@ export function TsSettingsPanel({
           </div>
 
           {/* 核没跑 ⇒ 出口候选恒空，只剩「无 / 自定义…」。如实说明而不是留一个空下拉让人猜。 */}
-          {connected === false && <p className="m-form-hint">{t('ts.exitEmptyHint')}</p>}
+          {!observedStatus && (stopped || connected === false) && <p className="m-form-hint">{t('ts.exitEmptyHint')}</p>}
 
           {TS_GROUPS.map(([id, titleKey]) => (
             <FormGroup
@@ -490,7 +504,7 @@ export function TsSettingsPanel({
                 scheduleReveal(willOpen && section !== null ? () => revealElement(section) : null);
               }}
             >
-              <MobileFields fields={groups[id]} values={draft} onChange={setField} t={t} />
+              <MobileFields fields={groups[id]} values={currentDraft} onChange={setField} t={t} />
             </FormGroup>
           ))}
 

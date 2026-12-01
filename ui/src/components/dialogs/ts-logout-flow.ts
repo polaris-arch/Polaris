@@ -42,6 +42,7 @@ export function tsNodeHoldByRunningCore(
   snapshot: { connected: boolean; statuses: readonly { serverId: string }[]; mainCoreHold?: TailscaleMainCoreHold } | null,
   serverId: string,
 ): TsNodeHold {
+  if (proxy?.iosSystemVpn !== undefined) return 'unknown';
   const generation = proxy?.mainGeneration;
   const proof = snapshot?.mainCoreHold;
   // These reads are parallel: a stopped proxy read may precede a new Ready core's snapshot.

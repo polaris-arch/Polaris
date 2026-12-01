@@ -1270,6 +1270,40 @@ async fn subscribe_tailscale_status_delivers_frames() {
 }
 
 #[tokio::test]
+async fn first_captured_tailscale_snapshot_requires_authenticated_capture_and_live_frame() {
+    let (addr, _server) = spawn_ts_server(SECRET, 1).await;
+    let endpoint = Endpoint::new("127.0.0.1", addr.port());
+    let plain = SingBoxApiClient::connect(endpoint.clone(), SECRET)
+        .await
+        .unwrap();
+    assert!(plain.first_captured_tailscale_snapshot().await.is_err());
+
+    let unauthorized = SingBoxApiClient::connect_captured(endpoint.clone(), "incorrect")
+        .await
+        .unwrap();
+    assert!(matches!(
+        unauthorized.first_captured_tailscale_snapshot().await,
+        Err(ClientError::Status(status)) if status.code() == tonic::Code::Unauthenticated
+    ));
+
+    let client = SingBoxApiClient::connect_captured(endpoint, SECRET)
+        .await
+        .unwrap();
+    let frame = client.first_captured_tailscale_snapshot().await.unwrap();
+    assert_eq!(frame.endpoints[0].endpoint_tag, "ts-node");
+
+    let (addr, _empty_server) = spawn_ts_server(SECRET, 0).await;
+    let client =
+        SingBoxApiClient::connect_captured(Endpoint::new("127.0.0.1", addr.port()), SECRET)
+            .await
+            .unwrap();
+    assert!(matches!(
+        client.first_captured_tailscale_snapshot().await,
+        Err(ClientError::Status(status)) if status.code() == tonic::Code::Unavailable
+    ));
+}
+
+#[tokio::test]
 async fn tailscale_status_stream_auto_reconnects_after_server_drop() {
     // 每次连接推 1 帧后 drop tx（流结束）→ 客户端 backoff 重连 → server 仍存活 → 再收一帧。
     // 打断 `TailscaleStatusReconnect::open` / 复用的重连状态机任一 → 重连帧收不到 → 转红。

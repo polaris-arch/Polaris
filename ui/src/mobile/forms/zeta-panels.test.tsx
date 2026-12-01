@@ -20,6 +20,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 
 import type { TaildropTaskSnapshot } from '@/contracts/taildrop';
 import type { TailscaleStatusEvent } from '@/contracts/tailscale-status';
+import type { ServerConfig, UserConfig } from '@/contracts/types';
 import type { SubscriptionCreateSnapshot } from '@/contracts/subscription-create-operation';
 import i18n, { i18nReady } from '@/i18n';
 import { useAppStore } from '@/store/app-store';
@@ -47,7 +48,7 @@ function seed<T extends object>(store: { getInitialState: () => T; setState: (p:
 }
 
 beforeEach(() => {
-  seed(useAppStore, { tailscaleStatuses: {} });
+  seed(useAppStore, { proxyStatus: null, tailscaleStatuses: {}, iosObservedTailscaleStatuses: null });
   seed(useTaildropTaskStore, { tasks: {} });
   seed(useSubscriptionCreateOperationStore, { snapshots: {}, trackedOperationIds: [], handledTerminalRevisions: {} });
   seed(useMobileFormStore, { stack: [] });
@@ -84,6 +85,24 @@ const readyStatus = (): TailscaleStatusEvent =>
   }) as unknown as TailscaleStatusEvent;
 
 describe('A12 TaildropPanel 读应用级任务 store', () => {
+  it('shows observed inbox counts without managed Taildrop actions', () => {
+    const status = { ...readyStatus(), waitingFileCount: 3, receivingFileCount: 1 };
+    const servers = [{ id: 'ts-1', protocol: 'tailscale' }] as ServerConfig[];
+    const config = { servers } as UserConfig;
+    seed(useAppStore, {
+      config,
+      servers,
+      proxyStatus: { running: false, mainGeneration: 7, iosSystemVpn: 'ready' },
+      tailscaleStatuses: { 'ts-1': readyStatus() },
+      iosObservedTailscaleStatuses: { generation: 7, config, byServer: new Map([['ts-1', status]]) },
+    });
+    const html = renderToStaticMarkup(<TaildropPanel instanceId="i1" serverId="ts-1" />);
+    expect(html).toContain(`${i18n.t('taildrop.waiting')} 3`);
+    expect(html).toContain(`${i18n.t('taildrop.receiving')} 1`);
+    expect(html).not.toContain(i18n.t('taildrop.chooseFiles'));
+    expect(html).not.toContain(i18n.t('common.refresh'));
+  });
+
   it('store 里本节点在跑的任务 ⇒ 首帧就画出进度（没有任何 pull 跑过）', () => {
     seed(useAppStore, { tailscaleStatuses: { 'ts-1': readyStatus() } });
     seed(useTaildropTaskStore, { tasks: { 'task-1': task() } });

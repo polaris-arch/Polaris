@@ -43,7 +43,7 @@ import { useEffect, useRef, useState, type ReactElement, type ReactNode } from '
 import { latLevel, type LatLevel } from '@/components/screens/shared/format';
 import { useDismissableLayer } from '../back-stack';
 import { MobileInfo } from '../MobileInfo';
-import { MobileMeshRouteEvidence, meshRouteSummaryKey } from '../MobileMeshRouteEvidence';
+import { MobileMeshRouteEvidence, MobileObservedTailnetDetails, meshRouteSummaryKey } from '../MobileMeshRouteEvidence';
 import { TS_EXIT_SUMMARY_KEY } from '../ts-exit-help';
 import { SheetHeading } from '../SheetHeading';
 import { buildNodeMoreItems, speedTestBlockedReason } from './view-model';
@@ -279,6 +279,7 @@ function NodeRow({
   const numericLatency = row.speedTestable && typeof row.latencyMs === 'number' && !row.latencyStale;
   const explanations = nodeExplanationSections(row, t);
   const hasMeshRoute = row.meshRouteReport !== undefined;
+  const hasDetails = explanations.length > 0 || hasMeshRoute || row.observedTailnet !== undefined;
 
   return (
     <div role="listitem" className={`mn-row${row.isCurrent ? ' cur' : ''}${selected ? ' sel' : ''}`}>
@@ -321,8 +322,8 @@ function NodeRow({
         {row.sourceLabel && <span data-node-source="">{row.sourceLabel}</span>}
       </button>
       {/* Both secondary controls are outside the exit-selection button. Opening help never selects a node. */}
-      {(explanations.length > 0 || hasMeshRoute || !batchMode) && <span className="mn-row-actions">
-      {(explanations.length > 0 || hasMeshRoute) && <MobileInfo
+      {(hasDetails || !batchMode) && <span className="mn-row-actions">
+      {hasDetails && <MobileInfo
         title={t('mobileHelp.nodeDetails', { name: row.server.name })}
         triggerLabel={t('mobileHelp.viewDetails', { title: row.server.name })}
         details={<>
@@ -330,6 +331,7 @@ function NodeRow({
             serverId={row.server.id} previous={row.meshRoutePrevious} legacy={row.meshRouteLegacy}
             contextMismatch={row.meshRouteContextMismatch}
             nameOf={(id) => row.meshRouteNames?.get(id) ?? id} />}
+          {row.observedTailnet && <MobileObservedTailnetDetails server={row.server} status={row.observedTailnet} />}
           {explanations.map((section, index) => <section key={index}><h3>{section.title}</h3><p>{section.text}</p></section>)}
         </>}
       />}

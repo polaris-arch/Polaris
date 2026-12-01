@@ -160,14 +160,20 @@ const ROW_EMPTY_TEXT: Record<MeshInfoRowId, string> = {
 /** 值的色阶 = 这一行属于哪一段：活的运行期值 / 陈旧运行期值 / 配置值。三档在深浅两档主题下都用 token。 */
 type RowTone = 'live' | 'stale' | 'cfg';
 
+export function meshInfoRowText(row: MeshInfoRow, t: (key: string) => string) {
+  return {
+    label: t(ROW_LABEL[row.id]),
+    value: row.values.length > 0 ? row.values.join(', ') : t(ROW_EMPTY_TEXT[row.id]),
+  };
+}
+
 function InfoRow({ row, tone }: { row: MeshInfoRow; tone: RowTone }) {
   const { t } = useTranslation();
+  const { label, value } = meshInfoRowText(row, t);
   return (
     <div className="mi-row">
-      <span className="mi-k">{t(ROW_LABEL[row.id])}</span>
-      <span className={cn('mi-v mono', tone)}>
-        {row.values.length > 0 ? row.values.join(', ') : t(ROW_EMPTY_TEXT[row.id])}
-      </span>
+      <span className="mi-k">{label}</span>
+      <span className={cn('mi-v mono', tone)}>{value}</span>
     </div>
   );
 }

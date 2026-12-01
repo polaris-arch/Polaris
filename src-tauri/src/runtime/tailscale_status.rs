@@ -160,12 +160,19 @@ pub struct TailscaleMainCoreHold {
 
 /// `TAILSCALE_GET_STATUS` 返回：缓存末帧 + 新鲜度（`contracts/tailscale-status.ts` `TailscaleStatusSnapshot`）。
 ///
-/// `connected` = 主核是否在运行（=状态流是否 live）。false → `statuses` 为上次已知/空（renderer 灰显动态位）。
+/// `connected` 表示本次 STATUS 读取有活跃来源。也可来自已核实仍在运行的 iOS 系统隧道。
+/// false → `statuses` 为上次已知值或空，界面灰显动态位。
 #[derive(Debug, Clone, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct TailscaleStatusSnapshot {
     pub connected: bool,
     pub statuses: Vec<TailscaleStatusEvent>,
+    /// Host generation of a verified iOS read-only snapshot, without managed custody.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub observed_main_generation: Option<u64>,
+    /// Digest of the renderer-visible saved configuration proved by this observation.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub observed_config_digest: Option<String>,
     /// Absent means unknown. An empty set is positive evidence only for this Ready generation.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub main_core_hold: Option<TailscaleMainCoreHold>,

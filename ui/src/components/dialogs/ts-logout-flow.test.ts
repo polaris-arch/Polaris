@@ -125,6 +125,9 @@ describe('shared pre-notice helpers for a node held by the running core', () => 
       ...[0, -1, 1.5, NaN, Infinity, Number.MAX_SAFE_INTEGER + 1].map(mainGeneration => ({ ...running, mainGeneration }))]) {
       expect(tsNodeHoldByRunningCore(proxy, applied(), 'ts-a')).toBe('unknown');
     }
+    const observed = { ...stopped, iosSystemVpn: 'ready' as const };
+    expect(tsNodeHoldByRunningCore(observed, null, 'ts-a')).toBe('unknown');
+    expect(tsNodeHoldByRunningCore(observed, live('ts-b'), 'ts-a')).toBe('unknown');
   });
 
   it('keeps the notice when parallel reads straddle stopped and a new Ready core', () => {

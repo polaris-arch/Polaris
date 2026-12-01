@@ -755,7 +755,7 @@ impl ReadySessionReceipt {
 }
 
 /// Actual current manager observation after a cold host boot; no local birth token.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ObservedSessionReceipt {
     session_id: String,
     request_id: String,
