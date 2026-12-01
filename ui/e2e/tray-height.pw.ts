@@ -37,6 +37,9 @@ for (const os of ['mac', 'win', 'lin']) {
   test(`${os}: initial 420 grows, then long→short removes the tail without clipping Quit`, async ({ page }) => {
     await page.goto(`/tray-harness.html?os=${os}&nodes=3&recent=3`);
     await expect(page.locator('.tray-node-name')).toHaveCount(3);
+    const selected = page.locator('.tray-i[aria-current="true"]').filter({ has: page.locator('.tray-proto') });
+    await expect(selected.locator('.tk')).toBeVisible();
+    await expect(selected.locator('.tray-lat')).toHaveCount(0);
     await expect.poll(() => reported(page)).toBeGreaterThan(420);
     await expect.poll(async () => (await reported(page)) - (await natural(page))).toBe(0);
     const long = await reported(page);
@@ -55,13 +58,30 @@ for (const os of ['mac', 'win', 'lin']) {
 }
 
 test('node expand/collapse holds the card; returning to a shortened main refreshes it', async ({ page }) => {
-  await page.goto('/tray-harness.html?os=mac&nodes=30&recent=3');
+  await page.goto('/tray-harness.html?os=mac&nodes=30&recent=3&measured');
   await expect(page.locator('.tray-node-name')).toHaveCount(3);
+  const selected = page.locator('.tray-view:visible .tray-i.on').filter({ has: page.locator('.tray-proto') });
+  const expectSelectedLatency = async () => {
+    const latency = selected.getByText('142 ms', { exact: true });
+    await expect(latency).toBeVisible();
+    await expect(selected.locator('.tk')).toBeVisible();
+    await expect(selected).toHaveAttribute('aria-current', 'true');
+    const row = await selected.boundingBox();
+    const value = await latency.boundingBox();
+    const check = await selected.locator('.tk').boundingBox();
+    expect(row && value && check && value.x + value.width <= check.x
+      && check.x + check.width <= row.x + row.width).toBe(true);
+  };
+  await page.setViewportSize({ width: 240, height: 420 });
+  await expectSelectedLatency();
   await expect.poll(async () => (await reported(page)) - (await natural(page))).toBe(0);
   const main = await reported(page);
-  await fitHost(page);
+  await fitHost(page, 720, 240);
   await page.getByRole('button', { name: '全部节点', exact: true }).click();
   await expect(page.locator('.tray-node-name')).toHaveCount(30);
+  await expectSelectedLatency();
+  await selected.focus();
+  await expect(selected).toBeFocused();
   expect(await natural(page)).toBeGreaterThan(main);
   await expect.poll(() => reported(page)).toBe(main);
   await page.locator('.tray-group-h[aria-expanded="true"]').click();

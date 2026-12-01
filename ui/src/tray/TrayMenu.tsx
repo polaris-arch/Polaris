@@ -972,20 +972,20 @@ export default function TrayMenu() {
                 <button
                   key={`recent-${s.id}`}
                   className={`tray-i${on ? ' on' : ''}`}
+                  aria-current={on || undefined}
                   onClick={() => void switchNode(s.id)}
                 >
-                  {/* 延迟色点（原型 `:3785`/`:3789` 的 `.tray-node-dot`）：一眼扫色比读数字快，
-                      且行右侧被勾选标记占用时（当前节点）数字根本不渲染，色点是那一行唯一的延迟信号。 */}
                   <span className={`tray-node-dot ${latLevel(lat)}`} aria-hidden />
                   <FlagImg code={flagCodeForName(s.name)} />
                   <span className="tray-node-name">{s.name}</span>
                   <span className="tray-proto">{protoShort(s.protocol)}</span>
-                  {on ? (
-                    <svg className="tk" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4">
+                  {(!on || lat !== undefined) && (
+                    <span className={`tray-lat ${latLevel(lat)}`}><MeasurementLabel serverId={s.id} displayedServer={s} translate={measurementT} /></span>
+                  )}
+                  {on && (
+                    <svg className="tk" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" aria-hidden="true">
                       <path d="M5 12l5 5 9-11" />
                     </svg>
-                  ) : (
-                    <span className={`tray-lat ${latLevel(lat)}`}><MeasurementLabel serverId={s.id} displayedServer={s} translate={measurementT} /></span>
                   )}
                 </button>
               );
@@ -1267,6 +1267,7 @@ export default function TrayMenu() {
                         <button
                           key={s.id}
                           className={`tray-i${on ? ' on' : ''}`}
+                          aria-current={on || undefined}
                           onClick={() => void switchNode(s.id)}
                         >
                           <span className={`tray-node-dot ${latLevel(lat)}`} aria-hidden />
@@ -1276,12 +1277,13 @@ export default function TrayMenu() {
                           <span className="tray-node-name">{s.name}</span>
                           {/* 协议短标签（WG/TS/SS/Hy2，审查 LOW，对齐 上游 PROTOCOL_SHORT）：夹在名与延迟间。 */}
                           <span className="tray-proto">{protoShort(s.protocol)}</span>
-                          {on ? (
-                            <svg className="tk" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4">
+                          {(!on || lat !== undefined) && (
+                            <span className={`tray-lat ${latLevel(lat)}`}><MeasurementLabel serverId={s.id} displayedServer={s} translate={measurementT} /></span>
+                          )}
+                          {on && (
+                            <svg className="tk" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" aria-hidden="true">
                               <path d="M5 12l5 5 9-11" />
                             </svg>
-                          ) : (
-                            <span className={`tray-lat ${latLevel(lat)}`}><MeasurementLabel serverId={s.id} displayedServer={s} translate={measurementT} /></span>
                           )}
                         </button>
                       );

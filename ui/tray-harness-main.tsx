@@ -10,6 +10,8 @@ import { mockIPC } from '@tauri-apps/api/mocks';
 import { emit } from '@tauri-apps/api/event';
 import { DEMO_CONFIG as BASE_CONFIG } from './harness-fixture';
 import type { ServerConfig, UserConfig } from './src/contracts/types';
+import { configContentDigest } from './src/lib/staged-config';
+import { measurementFixture } from './src/store/measurement-fixture.test-support';
 import TrayMenu from './src/tray/TrayMenu';
 import { applyTrayTheme } from './src/tray/tray-theme';
 import './src/styles/index.css';
@@ -72,6 +74,19 @@ mockIPC((cmd, payload) => {
     case 'proxy_get_status': return Promise.resolve({ running: false });
     case 'ipinfo_get': return Promise.resolve({ proxy: null, direct: null });
     case 'server_get_all': return Promise.resolve(DEMO_SERVERS);
+    case 'speed_test_result_snapshot': {
+      if (!params.has('measured')) return Promise.resolve(null);
+      const now = Date.now();
+      const snapshot = measurementFixture(demoConfig, { s1: 142 }, String(now), now);
+      const sample = snapshot.rows.s1!.candidate!;
+      sample.expiresAt = now + 60_000;
+      sample.disconnected = true;
+      sample.identity.instance = { kind: 'temp' };
+      sample.identity.context = 'disconnected';
+      return configContentDigest(demoConfig).then(frontendConfigDigest => ({
+        ...snapshot, frontendConfigDigest, generation: null, startTime: null,
+      }));
+    }
     case 'plugin:os|platform': return Promise.resolve(os === 'mac' ? 'macos' : os === 'win' ? 'windows' : 'linux');
     case 'tray_resize': {
       // Record the renderer request; Playwright separately applies the native 80..700/720 clamp
