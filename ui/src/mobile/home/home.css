@@ -1601,20 +1601,13 @@
   .h-flow { grid-template-columns: repeat(auto-fit, minmax(min(100%, 18rem), 1fr)); }
 }
 
-/* Routing is a direct three-way choice; network checks have their own action row. */
-.h-routing { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
-.h-route-option, .h-check-btn {
+.h-check-btn {
   appearance: none; font: inherit; cursor: pointer; min-height: var(--tap-min);
-  border: 1px solid hsl(var(--line)); border-radius: var(--r-sm);
-  background: hsl(var(--surface-2)); color: hsl(var(--fg-dim));
-  padding: 8px; min-width: 0; overflow-wrap: anywhere; line-height: 1.4;
+  border: 1px solid hsl(var(--flow) / .45); border-radius: var(--r-sm);
+  background: hsl(var(--flow-weak)); color: hsl(var(--flow-hi));
+  min-width: 0; overflow-wrap: anywhere; line-height: 1.4;
+  font-size: .8125rem; padding: 6px 12px;
 }
-.h-route-option { font-size: .875rem; }
-.h-route-option.sel, .h-check-btn {
-  background: hsl(var(--flow-weak)); color: hsl(var(--flow-hi)); border-color: hsl(var(--flow) / .45);
-}
-.h-route-option.sel { font-weight: 650; }
-.h-check-btn { font-size: .8125rem; padding: 6px 12px; }
 .h-check-btn:disabled { opacity: .65; cursor: default; }
 .h-route-option:focus-visible, .h-check-btn:focus-visible { outline: 2px solid hsl(var(--ring)); outline-offset: -2px; }
 .h-exit-info { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: .8125rem; margin-bottom: 8px; }

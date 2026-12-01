@@ -905,7 +905,7 @@ export function HomeScreenView(props: HomeScreenViewProps): ReactElement {
               <button
                 type="button"
                 key={v}
-                className={`h-route-option${props.routing === v ? ' sel' : ''}`}
+                className="h-route-option"
                 data-write-control="routing"
                 aria-pressed={props.routing === v}
                 onClick={() => props.onSetRouting(v)}

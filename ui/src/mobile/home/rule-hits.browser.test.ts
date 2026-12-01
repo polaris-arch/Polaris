@@ -34,11 +34,12 @@ function App(){
  const [hostQuery,onHostQuery]=useState(''), [subject,setSubject]=useState(null), [hostsMasked,setMask]=useState(false);
  const [hostLimit,setHostLimit]=useState(activeHosts.length); fixture.setHostLimit=setHostLimit; fixture.setMask=setMask;
  const [ruleHits,setHits]=useState(hits), [form,setForm]=useState(false), [composition,setComposition]=useState(outbounds);
+ const [routing,onSetRouting]=useState('smart');
  fixture.setHits=setHits; fixture.setComposition=setComposition; fixture.openForm=()=>setForm(true);
  const props={t:(key,options)=>i18n.t(key,options),writeErrors:{},core:'stopped',connState:'disconnected',node:{kind:'direct'},
   onToggleConnect:noop,onNetworkCheck:noop,networkCheckBusy:false,networkCheckTip:'网络检测',tsExitWarning:'none',onTsExitAction:noop,
   pickerOpen:false,onOpenPicker:noop,onClosePicker:noop,pickerQuery:'',onPickerQuery:noop,pickRows:[],onUseAsExit:noop,onPickSentinel:noop,
-  blockDisabledReason:null,routing:'smart',reverseRouting:false,onSetRouting:noop,
+  blockDisabledReason:null,routing,reverseRouting:false,onSetRouting,
   exitRegion:{kind:'unknown'},exitFlagSrc:null,exitIsDirect:true,exitProbing:false,exitIp:null,
   unlock:[],unlockRunning:false,unlockDetailId:null,onOpenUnlockDetail:noop,onCloseUnlockDetail:noop,
   samples:[],composition,ruleHits,...hostTopOf(filterByHostQuery(activeHosts.slice(0,hostLimit),hostQuery)),hostsMasked,hostQuery,onHostQuery,
@@ -125,8 +126,8 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('all rule hits in real
   }, 30_000);
 
   it('all rules remain reachable while the overview keeps a horizontal row of labeled charts', async () => {
-    for (const [width, scale] of [[390,1],[1040,1],[320,2]]) {
-      const page = await browser.newPage({ viewport: { width, height: 844 } }); await page.goto(origin+'/__rule-hits');
+    for (const [width, scale] of [[320,1],[390,1],[1040,1],[320,2]]) {
+      const page = await browser.newPage({ viewport: { width, height: 844 }, hasTouch: true }); await page.goto(origin+'/__rule-hits');
       await page.locator('.h-rulehits-all').waitFor();
       await page.evaluate(scale => { document.documentElement.style.fontSize = `${16*scale}px`; }, scale);
       const track = page.locator('.h-rings');
@@ -136,16 +137,37 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('all rule hits in real
       const name = (await cell.locator('.h-ringname').boundingBox())!;
       expect(name.y).toBeGreaterThanOrEqual(chart.y + chart.height);
       expect((await cell.boundingBox())!.width).toBeGreaterThanOrEqual(44);
-      if (width === 390 || width === 1040) {
-        const policy = page.locator('[data-home-card="mode-chips"]');
-        const title = (await policy.locator('.h-cardhead').boundingBox())!;
-        const choices = (await policy.locator('.h-routing').boundingBox())!;
+      const policy = page.locator('[data-home-card="mode-chips"]');
+      const group = policy.getByRole('group', { name: '分流策略' });
+      const title = (await policy.getByText('分流策略', { exact: true }).boundingBox())!;
+      const choices = (await group.boundingBox())!;
+      const nodeHeading = (await page.locator('.h-control-panel .h-nodetop').boundingBox())!;
+      const insideRight = await policy.evaluate(el => el.getBoundingClientRect().right - parseFloat(getComputedStyle(el).paddingRight));
+      expect(Math.abs(title.x - nodeHeading.x)).toBeLessThanOrEqual(1);
+      expect(Math.abs(insideRight - choices.x - choices.width)).toBeLessThanOrEqual(1);
+      expect(title.x + title.width).toBeLessThanOrEqual(choices.x);
+      if (scale === 1) expect(Math.abs(title.y + title.height / 2 - choices.y - choices.height / 2)).toBeLessThanOrEqual(1);
+      if (width === 1040) {
         const panel = (await page.locator('.h-control-panel').boundingBox())!;
         const node = (await page.locator('[data-home-card="node-status-card"]').boundingBox())!;
-        const nodeHeading = (await page.locator('.h-control-panel .h-nodetop').boundingBox())!;
         const above = choices.y - (node.y + node.height), below = panel.y + panel.height - (choices.y + choices.height);
-        expect(Math.abs(title.x - nodeHeading.x)).toBeLessThanOrEqual(1);
         expect(Math.abs(above - below)).toBeLessThanOrEqual(1);
+      }
+      const buttons = group.getByRole('button');
+      expect(await buttons.allTextContents()).toEqual(['智能', '全局', '直连']);
+      if (scale === 1) expect(await buttons.evaluateAll(els => new Set(els.map(el => el.getBoundingClientRect().top)).size)).toBe(1);
+      const pressed = group.locator('button[aria-pressed="true"]');
+      expect(await pressed.allTextContents()).toEqual(['智能']);
+      for (const label of ['全局', '直连', '智能']) {
+        const choice = group.getByRole('button', { name: label, exact: true });
+        const bounds = (await choice.boundingBox())!;
+        expect(Math.min(bounds.width, bounds.height)).toBeGreaterThanOrEqual(44);
+        await choice.tap({ position: { x: 4, y: 4 } });
+        expect(await pressed.allTextContents()).toEqual([label]);
+        expect(await buttons.evaluateAll(els => els.filter(el => {
+          const style = getComputedStyle(el);
+          return style.borderBottomWidth === '2px' && style.borderBottomStyle === 'solid' && style.borderBottomColor !== 'rgba(0, 0, 0, 0)';
+        }).map(el => el.textContent))).toEqual([label]);
       }
       await page.locator('.h-rulehits-all').click();
       const sheet = page.locator('.h-rulehits-sheet'), body = sheet.locator('.h-rulehits-body');

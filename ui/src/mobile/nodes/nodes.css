@@ -162,20 +162,11 @@
   min-height: var(--tap-min);
   padding: 0 var(--sp-3);
   margin: 0;
-  border: 0;
-  border-bottom: 2px solid transparent;
-  background: none;
-  color: hsl(var(--fg-dim));
   font-family: inherit;
   font-size: 0.875rem;
   cursor: pointer;
   touch-action: manipulation;
   white-space: nowrap;
-}
-
-.mn-seg[aria-current='true'] {
-  color: hsl(var(--fg));
-  border-bottom-color: hsl(var(--flow));
 }
 
 .mn-seg-count {

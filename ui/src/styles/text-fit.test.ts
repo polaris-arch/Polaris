@@ -2142,15 +2142,18 @@ const NODE_NAME_TYPE: TypeSpec = { fontSize: nodeNameFont, letterSpacingEm: node
 // The old two-chip budget no longer describes this screen. Check the inline
 // three-mode control and full-width node title against the actual CSS instead.
 describe('移动端首页：标题与三档路由的五语种宽度', () => {
-  const routePad = padX(decl(REDESIGN_CSS, '.h-route-option', 'padding'));
-  const routeAvail = 64 - routePad;
+  const routePadding = px(decl(REDESIGN_CSS, '.h-route-option', 'padding-left'))
+    + px(decl(REDESIGN_CSS, '.h-route-option', 'padding-right'));
+  // A long label can take its own row. The title uses at most 40% of the card.
+  const routeGap = px(decl(REDESIGN_CSS, ".h-control-panel .h-card[data-home-card='mode-chips']", 'column-gap'));
+  const routeAvail = H_CARD_INNER * .6 - routeGap - routePadding;
   const keys = ['home.routingSmart', 'home.routingGlobal', 'home.routingDirect'];
   it('三档标签在普通与两倍字号下均可完整换行', () => {
     expect(decl(REDESIGN_CSS, '.h-routing', 'flex-wrap')).toBe('wrap');
-    expect(decl(HOME_CSS, '.h-route-option', 'overflow-wrap')).toBe('anywhere');
+    expect(decl(REDESIGN_CSS, '.h-route-option', 'overflow-wrap')).toBe('anywhere');
     for (const scale of [1, 2]) for (const locale of LOCALES) for (const key of keys) {
       const result = layout(DICT[locale][key], routeAvail,
-        {fontSize: remPx(decl(REDESIGN_CSS, '.h-route-option', 'font-size')) * scale},
+        {fontSize: remPx(decl(REDESIGN_CSS, ':root', '--mobile-control-font')) * scale},
         {wrap: true, breakAnywhere: true});
       expect(result.maxLineWidth, `${locale}/${key}/${scale}`).toBeLessThanOrEqual(routeAvail);
       expect(result.lines).toBeLessThanOrEqual(scale === 1 ? 3 : 6);
