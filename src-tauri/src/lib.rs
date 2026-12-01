@@ -1233,6 +1233,25 @@ pub fn run() {
                 // 对齐主窗 App.tsx:210-213 的同款网）。
                 {
                     use tauri::Listener;
+
+                    fn queue_tray_reconcile(app: &tauri::AppHandle, refresh_retention: bool) {
+                        // Tauri invokes Rust listeners inline, while lifecycle publication
+                        // may still hold its generation fence. Hop out before dispatching
+                        // so even an event from the UI thread cannot refresh the tray inline.
+                        let app = app.clone();
+                        tauri::async_runtime::spawn(async move {
+                            let callback_app = app.clone();
+                            if let Err(error) = app.run_on_main_thread(move || {
+                                if refresh_retention {
+                                    crate::tray::reconcile_overlay_retention(&callback_app);
+                                }
+                                reconcile_tray(&callback_app);
+                            }) {
+                                log::warn!("托盘刷新投递主线程失败：{error}");
+                            }
+                        });
+                    }
+
                     // macOS 菜单栏位置持久化（#313b）：给 NSStatusItem 钉 autosaveName。
                     // 必须在托盘已存在之后、且**只做一次** —— 放这里而不是 `reconcile_tray` 里面，
                     // 因为那两个汇流点挂着 30s 自愈轮询与四条事件，每次都重设是纯浪费；
@@ -1246,10 +1265,10 @@ pub fn run() {
                             handle.listen_any(ev, move |_| {
                                 // 只在配置变更事件同步 warm 偏好；不能放进下面 30s 自愈轮询，否则会不断
                                 // 重排隐藏回收计时器。其它托盘视觉/菜单仍统一走 reconcile_tray。
-                                if ev == crate::events::channel::EVENT_CONFIG_CHANGED {
-                                    crate::tray::reconcile_overlay_retention(&h);
-                                }
-                                reconcile_tray(&h);
+                                queue_tray_reconcile(
+                                    &h,
+                                    ev == crate::events::channel::EVENT_CONFIG_CHANGED,
+                                );
                             });
                         },
                         |every| {
@@ -1258,7 +1277,7 @@ pub fn run() {
                             tauri::async_runtime::spawn(async move {
                                 loop {
                                     tokio::time::sleep(every).await;
-                                    reconcile_tray(&h);
+                                    queue_tray_reconcile(&h, false);
                                 }
                             });
                         },
