@@ -3041,7 +3041,7 @@
     "pauseNote": "Pausing stops connection data updates. After resuming, the latest data appears in about one second.",
     "pausedNote": "Paused: connection details are unsubscribed and the list is no longer updating.",
     "overview": {
-      "hostsTitle": "Top hosts (by connection count)",
+      "hostsTitle": "Connections by host",
       "outboundsTitle": "Outbound split (by connection count)",
       "unitNote": "Ranked by connection count; the home screen uses traffic volume."
     },

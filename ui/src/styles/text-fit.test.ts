@@ -2792,6 +2792,7 @@ describe('S15 移动端「规则」屏（compact 390px 参考视口，五语种�
 // ── S16 移动端「连接」屏：几何链 ────────────────────────────────────────────────────────
 
 const CONN_CSS = '../mobile/connections/connections.css' as const;
+const FORMS_CSS = '../mobile/forms/forms.css' as const;
 const connView = () => src('../mobile/connections/ConnectionsView.tsx');
 
 /**
@@ -2849,8 +2850,9 @@ const MC_TOP_N = (() => {
   if (!m) throw new Error('view-model.ts 里读不到 `TOP_N_OPTIONS` —— 常量被改名/换写法？');
   return m[1].split(',').map((x) => parseInt(x.trim(), 10)).filter((x) => Number.isFinite(x));
 })();
-/** 分段控件的外宽（每颗按钮取 `max(min-width, 文字 + 内边距 + 边框)`）。 */
-const MC_CHOICE_W =
+/** 首张卡片标题同行的帮助按钮、间距和分段控件。 */
+const MC_HOSTS_CONTROLS_W =
+  px(resolveShell('var(--mobile-tap)')) + px(decl(FORMS_CSS, '.m-info', 'column-gap')) +
   MC_TOP_N.reduce(
     (sum, n) =>
       sum +
@@ -2880,7 +2882,7 @@ const mcDtKeys = () => {
 /** 两张概览卡的标题键 + 只读徽标键。 */
 const mcOverviewKeys = () => {
   const s = connView();
-  const hosts = s.match(/className="mc-card-h">\s*<span>\{t\('([\w.]+)'\)\}<\/span>/);
+  const hosts = s.match(/className="mc-card-h">\s*<MobileInfo\b[^>]*?summary=\{t\('([\w.]+)'\)\}/);
   const badge = s.match(/className="mc-pill region">\{t\('([\w.]+)'/);
   const out = keysOf(
     segment(s, 'data-segment="overview"', '══════════ 活动', '概览段'),
@@ -2922,7 +2924,7 @@ describe('S16 移动端「连接」屏（compact 390px 参考视口，五语种�
       const badge = mcOverviewKeys().badge;
       const pillW = textPx(DICT[loc][badge], { fontSize: mcPillFont }) + mcPillPadX + mcPillBorderX;
       expect(MC_CARD_INNER - mcCardHGap - pillW, `概览卡头 ${loc} 标题可用宽 ≤ 0`).toBeGreaterThan(0);
-      expect(MC_CARD_INNER - mcCardHGap - MC_CHOICE_W, `概览卡头 ${loc} 标题可用宽 ≤ 0`).toBeGreaterThan(0);
+      expect(MC_CARD_INNER - mcCardHGap - MC_HOSTS_CONTROLS_W, `概览卡头 ${loc} 标题可用宽 ≤ 0`).toBeGreaterThan(0);
     }
   });
 
@@ -2984,10 +2986,10 @@ describe('S16 移动端「连接」屏（compact 390px 参考视口，五语种�
     let n = 0;
     let worstLines = 0;
     for (const loc of LOCALES) {
-      // 第一张卡的尾件是分段控件（三颗数字按钮，宽度与语种无关）；第二张是只读徽标（随语种变）。
+      // 第一张卡含帮助按钮和分段控件，第二张的只读徽标随语种变宽。
       const badgeW = textPx(DICT[loc][ov.badge], { fontSize: mcPillFont }) + mcPillPadX + mcPillBorderX;
       for (const [key, tailW] of [
-        [hostsTitle, MC_CHOICE_W],
+        [hostsTitle, MC_HOSTS_CONTROLS_W],
         [outboundsTitle, badgeW],
       ] as const) {
         n++;
@@ -3024,7 +3026,6 @@ describe('S16 移动端「连接」屏（compact 390px 参考视口，五语种�
 //    附属，名字才是主体。判据取「徽标 ≤ 行宽的 1/3」，并把今天最宽的那一格钉成棘轮。
 // 节点名与协议枚举是运行期数据，不测（文件头「射程之外 a.」）。
 
-const FORMS_CSS = '../mobile/forms/forms.css' as const;
 const formFont = (sel: string): number =>
   sel === '.m-form-btn' ? remPx(decl(REDESIGN_CSS, ':root', '--mobile-control-font'))
     : sel === '.m-form-label' ? remPx(decl(REDESIGN_CSS, '.m-form-label', 'font-size'))

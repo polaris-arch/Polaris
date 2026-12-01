@@ -3041,7 +3041,7 @@
     "pauseNote": "暫停後停止接收連線資料更新；恢復後約 1 秒顯示最新資料。",
     "pausedNote": "已暫停：連線明細已退訂，清單不再更新。",
     "overview": {
-      "hostsTitle": "TOP 網域（依連線數）",
+      "hostsTitle": "網域連線數",
       "outboundsTitle": "出站分佈（依連線數）",
       "unitNote": "依連線數排名；首頁依流量統計。"
     },

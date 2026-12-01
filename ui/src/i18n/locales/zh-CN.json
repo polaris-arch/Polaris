@@ -3041,7 +3041,7 @@
     "pauseNote": "暂停后停止接收连接数据更新；恢复后约 1 秒显示最新数据。",
     "pausedNote": "已暂停：连接明细已退订，列表不再更新。",
     "overview": {
-      "hostsTitle": "TOP 域名（按连接数）",
+      "hostsTitle": "域名连接数",
       "outboundsTitle": "出站分布（按连接数）",
       "unitNote": "按连接数排名；首页按流量统计。"
     },
