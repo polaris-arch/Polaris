@@ -5,6 +5,209 @@ fn has_debt(applied: &Value, disk: &Value, platform: Platform) -> Option<bool> {
 }
 
 #[test]
+fn pending_bypass_list_distinguishes_defaults_from_real_edits() {
+    for platform in [Platform::Linux, Platform::Android] {
+        let mut applied = serde_json::to_value(UserConfig::default()).unwrap();
+        applied.as_object_mut().unwrap().remove("bypassLANList");
+        let mut saved = applied.clone();
+        polaris_config_engine::user_config::system_proxy_bypass::ensure_bypass_lan_list(&mut saved);
+
+        for (old, new) in [(&applied, &saved), (&saved, &applied)] {
+            let mut details = Vec::new();
+            assert_eq!(
+                non_node_runtime_debt(old, new, platform, Some(&mut details)),
+                Some(false)
+            );
+            assert!(details.is_empty());
+        }
+        applied["bypassLANList"] = Value::Null;
+        assert_eq!(has_debt(&applied, &saved, platform), Some(false));
+
+        let mut reordered = saved["bypassLANList"].as_array().unwrap().clone();
+        reordered.reverse();
+        for list in [
+            serde_json::json!([]),
+            serde_json::json!(["192.0.2.0/24"]),
+            Value::Array(reordered),
+        ] {
+            saved["bypassLANList"] = list;
+            let mut details = Vec::new();
+            assert_eq!(
+                non_node_runtime_debt(&applied, &saved, platform, Some(&mut details)),
+                Some(true)
+            );
+            assert_eq!(
+                serde_json::to_value(details).unwrap(),
+                serde_json::json!([{
+                    "kind": "setting", "field": "bypassLANList", "before": null, "after": null
+                }])
+            );
+        }
+    }
+}
+
+#[test]
+fn pending_changes_compare_effective_settings_without_losing_active_policy() {
+    use serde_json::json;
+
+    let baseline = serde_json::to_value(UserConfig::default()).unwrap();
+    let config = |patch: Value| {
+        let mut cfg = baseline.clone();
+        cfg["proxyMode"] = "smart".into();
+        cfg.as_object_mut()
+            .unwrap()
+            .extend(patch.as_object().unwrap().clone());
+        cfg
+    };
+    let check = |case, old, new, changed| {
+        let (old, new) = (config(old), config(new));
+        for platform in [Platform::Linux, Platform::Android] {
+            assert_eq!(
+                has_debt(&old, &new, platform),
+                Some(changed),
+                "{case} {platform:?}"
+            );
+        }
+    };
+    let app = |gate, enabled, action, target| {
+        json!({
+            "appRoutingEnabled": gate, "appRules": [{
+                "appId": "telegram", "enabled": enabled, "action": action, "targetAutoSelect": target
+            }]
+        })
+    };
+    check(
+        "app flag default",
+        json!({}),
+        json!({"appRoutingEnabled": true}),
+        false,
+    );
+    for (gate, enabled) in [(false, true), (true, false), (true, true)] {
+        check(
+            "app action",
+            app(gate, enabled, "direct", Value::Null),
+            app(gate, enabled, "block", Value::Null),
+            gate && enabled,
+        );
+    }
+    let auto = json!({"scope":"global"});
+    check(
+        "native Auto target",
+        app(false, true, "direct", auto.clone()),
+        app(false, true, "proxy", auto),
+        true,
+    );
+
+    let doh = |enabled, suffixes: &[&str]| {
+        json!({
+            "blockBrowserDoh": enabled, "browserDohList": suffixes
+        })
+    };
+    check(
+        "disabled DoH list",
+        doh(false, &["a.example"]),
+        doh(false, &["b.example"]),
+        false,
+    );
+    check(
+        "DoH suffix spelling",
+        doh(true, &[" DNS.Example ", " "]),
+        doh(true, &["dns.example"]),
+        false,
+    );
+    check(
+        "DoH suffix changes",
+        doh(true, &["a.example"]),
+        doh(true, &["b.example"]),
+        true,
+    );
+
+    let optimistic = |enabled| json!({"dnsConfig": {"optimisticCache": enabled}});
+    check("DNS default", json!({}), optimistic(false), false);
+    check("optimistic DNS", optimistic(false), optimistic(true), true);
+    let dns = |name, host, members| {
+        json!({
+            "dnsServers": [{"id":"resolver","name":name,"type":"udp","endpoint":{"host":host}}],
+            "dnsServerGroups": [{"id":"group","name":name,"members":members}]
+        })
+    };
+    check(
+        "DNS labels",
+        dns("Old", "192.0.2.1", ["resolver"]),
+        dns("New", "192.0.2.1", ["resolver"]),
+        false,
+    );
+    check(
+        "DNS group member",
+        dns("DNS", "192.0.2.1", ["resolver"]),
+        dns("DNS", "192.0.2.1", ["other"]),
+        true,
+    );
+    let profile = |name, cidr| {
+        json!({"networkProfiles": [{
+            "id":"office", "name":name, "match":{"dnsServerCidrs":[cidr]}
+        }]})
+    };
+    check(
+        "scene label",
+        profile("Old", "192.0.2.0/24"),
+        profile("New", "192.0.2.0/24"),
+        false,
+    );
+    check(
+        "scene match",
+        profile("Office", "192.0.2.0/24"),
+        profile("Office", "198.51.100.0/24"),
+        true,
+    );
+
+    let subs = |rows| json!({"subscriptions": rows});
+    let (a, b) = (json!({"id":"a"}), json!({"id":"b"}));
+    check(
+        "subscription order",
+        subs(json!([a, b])),
+        subs(json!([b, a])),
+        false,
+    );
+    check(
+        "subscription interface",
+        subs(json!([a, b])),
+        subs(json!([b,{"id":"a","proxyBindInterface":"eth-test"}])),
+        true,
+    );
+
+    let region =
+        |reverse| json!({"regionRouting":{"enabled":true,"region":"cn","reverse":reverse}});
+    check("default region", json!({}), region(false), false);
+    check("reverse region", region(false), region(true), true);
+    check("LAN default", json!({}), json!({"allowLan":false}), false);
+    check(
+        "LAN listener",
+        json!({"allowLan":false}),
+        json!({"allowLan":true}),
+        true,
+    );
+    let tun = |cidrs| {
+        json!({"tunConfig":{
+            "autoRoute":true,"strictRoute":true,"inboundExcludeCidrs":cidrs
+        }})
+    };
+    check("TUN exclusion default", tun(None), tun(Some(vec![])), false);
+    check(
+        "TUN exclusion changes",
+        tun(None),
+        tun(Some(vec!["192.0.2.0/24"])),
+        true,
+    );
+
+    let old = config(json!({"proxyModeType":"systemProxy"}));
+    let new = config(json!({"proxyModeType":"tun"}));
+    for (platform, changed) in [(Platform::Linux, true), (Platform::Android, false)] {
+        assert_eq!(has_debt(&old, &new, platform), Some(changed));
+    }
+}
+
+#[test]
 fn pending_details_count_effective_rule_changes_without_exposing_configuration_values() {
     let rule = |id, domain, name| {
         serde_json::json!({
@@ -25,6 +228,7 @@ fn pending_details_count_effective_rule_changes_without_exposing_configuration_v
     ]);
     applied["customRules"] = applied["trafficRules"].clone();
     let mut saved = applied.clone();
+    polaris_config_engine::user_config::system_proxy_bypass::ensure_bypass_lan_list(&mut saved);
     saved["mixedPort"] = 7891.into();
     saved["clashApiSecret"] = "saved-private-value".into();
     saved["trafficRules"] = serde_json::json!([

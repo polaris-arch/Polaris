@@ -2,6 +2,7 @@ use super::*;
 use crate::runtime::config::Decision as ConfigDecision;
 use polaris_config_engine::builder::mesh_mode::DASHBOARD_SELECTOR;
 use polaris_config_engine::user_config::dns_constants::BLOCK_SERVER_ID;
+use polaris_switch_engine::SwitchDecision;
 
 mod auto_select;
 
@@ -44,6 +45,53 @@ fn explicit_selection_fixture() -> (Arc<ProxyRuntime>, TestDir, Arc<TestPutSink>
     let sink = Arc::new(TestPutSink::default());
     *rt.management_api_stub.lock().unwrap() = Some(Arc::clone(&sink));
     (rt, dir, sink, running)
+}
+
+#[test]
+fn pending_changes_ignores_materialized_bypass_default_in_switch_classification() {
+    for platform in [Platform::Linux, Platform::Android] {
+        let (rt, _dir) = test_runtime_on(platform);
+        rt.config.save_full(&local_only_config(7891)).unwrap();
+        let running = rt.config.current().unwrap();
+        mark_running_with_snapshot(&rt, &running);
+        *rt.startup_snapshot.write().unwrap() = Some(running.clone());
+
+        let mut saved = running;
+        polaris_config_engine::user_config::system_proxy_bypass::ensure_bypass_lan_list(&mut saved);
+        assert!(matches!(
+            rt.classify_switch(&saved, true),
+            ClassifiedSwitch::Decided {
+                decision: SwitchDecision::NoOp,
+                ..
+            }
+        ));
+        rt.config.save_full(&saved).unwrap();
+        assert!(!rt.pending_changes().pending_apply);
+
+        saved["bypassLANList"] = serde_json::json!([]);
+        rt.config.save_full(&saved).unwrap();
+        assert!(rt.pending_changes().pending_apply);
+    }
+}
+
+#[test]
+fn pending_changes_distinguishes_no_selection_from_real_selected_ids() {
+    let (rt, _dir, _sink, mut running) = explicit_selection_fixture();
+    running.as_object_mut().unwrap().remove("selectedServerId");
+    mark_running_with_snapshot(&rt, &running);
+    *rt.startup_snapshot.write().unwrap() = Some(running.clone());
+
+    let mut saved = running;
+    saved["selectedServerId"] = Value::Null;
+    assert!(!rt.pending_changes_against(Some(&saved)).pending_apply);
+    for selected in [
+        polaris_config_engine::user_config::dns_constants::DIRECT_SERVER_ID,
+        BLOCK_SERVER_ID,
+        "node-b",
+    ] {
+        saved["selectedServerId"] = selected.into();
+        assert!(rt.pending_changes_against(Some(&saved)).pending_apply);
+    }
 }
 
 fn host_dns_fixture(

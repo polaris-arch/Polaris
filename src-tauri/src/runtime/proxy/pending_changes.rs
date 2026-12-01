@@ -191,22 +191,22 @@ fn non_node_runtime_debt(
     if (host_dns || tailnet) && details.is_none() {
         return Some(true);
     }
-    let (Ok(applied), Ok(disk)) = (
+    let (Ok(applied_config), Ok(disk_config)) = (
         user_config_for_runtime_comparison(applied.clone(), platform),
         user_config_for_runtime_comparison(disk.clone(), platform),
     ) else {
         return (host_dns || tailnet).then_some(true);
     };
     let no_servers = BTreeSet::new();
-    let before = config_generation_norm(&applied, Some(&no_servers));
-    let after = config_generation_norm(&disk, Some(&no_servers));
+    let before = config_generation_norm(&applied_config, Some(&no_servers));
+    let after = config_generation_norm(&disk_config, Some(&no_servers));
     if details.is_none() && before != after {
         return Some(true);
     }
-    let files_before = build_custom_rule_files(&applied);
-    let files_after = build_custom_rule_files(&disk);
-    let targets_before = effective_rule_selector_targets(&applied);
-    let targets_after = effective_rule_selector_targets(&disk);
+    let files_before = build_custom_rule_files(&applied_config);
+    let files_after = build_custom_rule_files(&disk_config);
+    let targets_before = effective_rule_selector_targets(&applied_config);
+    let targets_after = effective_rule_selector_targets(&disk_config);
     let files_changed = files_before != files_after;
     let targets_changed = targets_before != targets_after;
     let pending = host_dns || tailnet || before != after || files_changed || targets_changed;
@@ -288,7 +288,7 @@ fn non_node_runtime_debt(
                     && old_rows != new_rows);
             if !(added.is_empty() && modified.is_empty() && removed.is_empty()) || reordered {
                 let (mut added_name, mut modified_name) = (None, None);
-                for (id, name) in pending_object_names(&disk, field) {
+                for (id, name) in pending_object_names(&disk_config, disk, field) {
                     if added_name.is_none() && added.contains(id) {
                         added_name = pending_display_name(name);
                     } else if modified_name.is_none() && modified.contains(id) {
@@ -302,7 +302,7 @@ fn non_node_runtime_debt(
                 }
                 let removed_name = (!removed.is_empty())
                     .then(|| {
-                        pending_object_names(&applied, field)
+                        pending_object_names(&applied_config, applied, field)
                             .filter(|(id, _)| removed.contains(id))
                             .find_map(|(_, name)| pending_display_name(name))
                     })
@@ -352,6 +352,7 @@ fn rule_ids<'a>(rows: &'a [Value], field: &str) -> BTreeMap<&'a str, &'a Value> 
 
 fn pending_object_names<'a>(
     config: &'a UserConfig,
+    raw: &'a Value,
     field: &str,
 ) -> impl Iterator<Item = (&'a str, &'a str)> {
     let rules = (field == "trafficRules")
@@ -359,11 +360,13 @@ fn pending_object_names<'a>(
         .into_iter()
         .flatten()
         .filter_map(|rule| Some((rule.id.as_str(), rule.remarks.as_deref()?)));
+    // The runtime projection intentionally discards environment labels.
     let profiles = (field == "networkProfiles")
-        .then_some(&config.network_profiles)
+        .then(|| raw.get(field)?.as_array())
+        .flatten()
         .into_iter()
         .flatten()
-        .map(|profile| (profile.id.as_str(), profile.name.as_str()));
+        .filter_map(|profile| Some((profile.get("id")?.as_str()?, profile.get("name")?.as_str()?)));
     rules.chain(profiles)
 }
 
@@ -579,7 +582,12 @@ impl ProxyRuntime {
         let selected_pending = !executing_exact_edit
             && !selection_owned
             && applied.as_ref().is_some_and(|runtime| {
-                runtime.get("selectedServerId") != current.get("selectedServerId")
+                runtime
+                    .get("selectedServerId")
+                    .filter(|value| !value.is_null())
+                    != current
+                        .get("selectedServerId")
+                        .filter(|value| !value.is_null())
             });
         let mut config_changes = Vec::new();
         if let Some(runtime) = applied

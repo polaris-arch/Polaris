@@ -22,10 +22,14 @@ use polaris_config_engine::builder::mesh_mode::{
 };
 use polaris_config_engine::builder::GenerateConfigDeps;
 use polaris_config_engine::singbox::SingBoxConfig;
+use polaris_config_engine::user_config::auto_select::referenced_targets;
 use polaris_config_engine::user_config::dns_constants::{
     is_direct_selection, is_sentinel_selection,
 };
-use polaris_config_engine::user_config::UserConfig;
+use polaris_config_engine::user_config::normalize::normalize_token;
+use polaris_config_engine::user_config::rule::RuleAction;
+use polaris_config_engine::user_config::system_proxy_bypass::DEFAULT_BYPASS_LAN;
+use polaris_config_engine::user_config::{default_region_routing, UserConfig};
 use polaris_helper_proto::Platform;
 use polaris_singbox_grpc::{
     daemon, Endpoint, ExitIpProbeError, RuntimeConfigError, SingBoxApiClient,
@@ -6457,21 +6461,105 @@ pub(super) fn user_config_for_runtime_comparison(
     let mut config: UserConfig = serde_json::from_value(value)?;
     config.singbox_dashboard =
         dashboard_enabled_on(platform, config.singbox_dashboard).then_some(true);
+    config.proxy_mode_type = config.proxy_mode_type.effective_on(platform);
+    config.allow_lan = config.allow_lan.filter(|enabled| *enabled);
+    if let Some(tun) = config.tun_config.as_mut() {
+        tun.inbound_exclude_cidrs = tun
+            .inbound_exclude_cidrs
+            .take()
+            .filter(|cidrs| !cidrs.is_empty());
+    }
+    // Omission already generates this exact list. Keep an explicit empty, edited or reordered list.
+    if config.bypass_lan_list.as_ref().is_some_and(|list| {
+        list.len() == DEFAULT_BYPASS_LAN.len()
+            && list
+                .iter()
+                .map(String::as_str)
+                .eq(DEFAULT_BYPASS_LAN.iter().copied())
+    }) {
+        config.bypass_lan_list = None;
+    }
+    let app_routing_enabled = config.app_routing_enabled != Some(false);
+    config.app_routing_enabled = Some(app_routing_enabled);
+    for rule in &mut config.app_rules {
+        // An enabled row can still contribute a native Auto target when the app gate is off.
+        if !rule.enabled || (!app_routing_enabled && rule.target_auto_select.is_none()) {
+            rule.action = RuleAction::Direct;
+        }
+    }
+    if config.block_browser_doh == Some(true) {
+        if let Some(suffixes) = config.browser_doh_list.as_mut() {
+            suffixes.retain_mut(|suffix| {
+                let Some(normalized) = normalize_token(suffix) else {
+                    return false;
+                };
+                *suffix = normalized;
+                true
+            });
+        }
+    } else {
+        config.block_browser_doh = None;
+        config.browser_doh_list = None;
+    }
+    if let Some(dns) = config.dns_config.as_mut() {
+        dns.optimistic_cache = dns.optimistic_cache.filter(|enabled| *enabled);
+    }
+    if config.dns_config.as_ref() == Some(&Default::default()) {
+        config.dns_config = None;
+    }
+    for server in &mut config.dns_servers {
+        server.name.clear();
+    }
+    for group in &mut config.dns_server_groups {
+        group.name.clear();
+    }
+    for profile in &mut config.network_profiles {
+        profile.name.clear();
+    }
+    config
+        .region_routing
+        .get_or_insert_with(default_region_routing);
+    if config.subscriptions.len() > 1
+        && config
+            .subscriptions
+            .iter()
+            .all(|sub| sub.proxy_bind_interface.is_none())
+        && referenced_targets(&config).is_empty()
+    {
+        config.subscriptions.sort_by(|a, b| a.id.cmp(&b.id));
+    }
     Ok(config)
 }
 
 /// Preview of changed host/service controls, not mere TUN/cache presence.
 /// Core changes still use Kernel Plan; host DNS needs application-managed restart.
 pub(super) fn structural_runtime_change(old: &Value, new: &Value, platform: Platform) -> bool {
+    use polaris_config_engine::user_config::ProxyModeType;
+
+    let effective_takeover = |mode: Option<&Value>| {
+        ProxyModeType::deserialize(mode?)
+            .ok()
+            .map(|mode| mode.effective_on(platform))
+    };
+    let old_takeover = old.get("proxyModeType");
+    let new_takeover = new.get("proxyModeType");
+    let takeover_changed = old_takeover != new_takeover
+        && effective_takeover(old_takeover)
+            .zip(effective_takeover(new_takeover))
+            .is_none_or(|(old, new)| old != new);
+    let non_default_lan = |value: &&Value| !matches!(value, Value::Null | Value::Bool(false));
     let dashboard_enabled = |config: &Value| {
         dashboard_enabled_on(
             platform,
             config.get("singboxDashboard").and_then(Value::as_bool),
         )
     };
-    ["proxyModeType", "mixedPort", "httpPort", "allowLan"]
-        .iter()
-        .any(|key| old.get(*key) != new.get(*key))
+    takeover_changed
+        || old.get("allowLan").filter(non_default_lan)
+            != new.get("allowLan").filter(non_default_lan)
+        || ["mixedPort", "httpPort"]
+            .iter()
+            .any(|key| old.get(*key) != new.get(*key))
         || dashboard_enabled(old) != dashboard_enabled(new)
         || structural_tun_change(old.get("tunConfig"), new.get("tunConfig"))
         || super::dns_takeover::host_dns_takeover_changed(platform, old, new)

@@ -601,11 +601,53 @@ fn invalid_members_and_cycles_are_rejected() {
     .is_err());
 }
 #[test]
+fn structural_restart_tracks_the_effective_lan_listener() {
+    let mut implicit = runnable_config_fixture();
+    implicit.as_object_mut().unwrap().remove("allowLan");
+    let mut disabled = implicit.clone();
+    disabled["allowLan"] = json!(false);
+    let mut enabled = disabled.clone();
+    enabled["allowLan"] = json!(true);
+
+    assert!(!structural_runtime_change(
+        &implicit,
+        &disabled,
+        Platform::Linux
+    ));
+    assert!(structural_runtime_change(
+        &disabled,
+        &enabled,
+        Platform::Linux
+    ));
+}
+
+#[test]
+fn structural_restart_tracks_the_platform_takeover() {
+    let system = runnable_config_fixture();
+    let mut tun = system.clone();
+    tun["proxyModeType"] = json!("tun");
+    let mut manual = system.clone();
+    manual["proxyModeType"] = json!("manual");
+
+    for platform in [Platform::Android, Platform::Ios] {
+        assert!(!structural_runtime_change(&system, &tun, platform));
+        assert!(!structural_runtime_change(&manual, &tun, platform));
+    }
+    for platform in [Platform::Linux, Platform::Mac, Platform::Win] {
+        assert!(structural_runtime_change(&system, &tun, platform));
+        assert!(structural_runtime_change(&system, &manual, platform));
+    }
+}
+
+#[test]
 fn unchanged_tun_and_cache_are_not_restart_reasons() {
-    let old =
-        json!({"tunConfig":{"mtu":1500},"cachePath":"same","dnsConfig":{"optimisticCache":false}});
+    let mut old = runnable_config_fixture();
+    old["proxyModeType"] = json!("tun");
+    old["tunConfig"]["mtu"] = json!(1500);
+    old["dnsConfig"]["optimisticCache"] = json!(false);
     let mut next = old.clone();
     next["dnsConfig"]["optimisticCache"] = json!(true);
+    next["tunConfig"]["inboundExcludeCidrs"] = json!([]);
     assert!(!structural_runtime_change(&old, &next, Platform::Linux));
     next["tunConfig"]["mtu"] = json!(1400);
     assert!(structural_runtime_change(&old, &next, Platform::Linux));
