@@ -375,6 +375,18 @@ const SITES: readonly Site[] = [
     why: '对账类：与 App.tsx 那条同一件事的移动端一侧（reconcileEntityCaches）。上一版读的是 useEffectiveConfig，暂存里一条尚未保存的节点删除就会清掉它那份持久 Tailscale 登录缓存 —— 用户点「重置」后节点回来了、角标却显示未登录',
   },
   {
+    file: 'mobile/app-wiring.ts',
+    shape: 'useAppStore.subscribe((current,previous)=>{constconfigChange…',
+    route: 'disk',
+    why: '以同代系统隧道的已保存配置摘要撤回或读取 iOS 只读状态；暂存值不属于当前 Provider。',
+  },
+  {
+    file: 'store/app-store.ts',
+    shape: 'useAppStore.setState((state)=>{constobserved=state.iosObserv…',
+    route: 'disk',
+    why: '发布 GET 的保存值时，只在观察快照绑定的旧保存内容仍相等时重绑其引用，否则清除快照。',
+  },
+  {
     file: 'components/screens/logs/LogsScreen.tsx',
     shape: 'useAppStore((s)=>s.config)',
     route: 'disk',
@@ -948,11 +960,32 @@ const MIRROR_SITES: readonly MirrorSite[] = [
     why: '单例槽判据必须含暂存节点（admitMeshSingletons 的第二个入参），与 ImportDialog 逐字同一条',
   },
   {
+    file: 'mobile/forms/TaildropPanel.tsx',
+    shape: 'useEffectiveServers().find',
+    count: 1,
+    surface: 'display',
+    why: '按 id 选取界面当前节点，含暂存编辑。',
+  },
+  {
+    file: 'mobile/forms/TaildropPanel.tsx',
+    shape: 'useAppStore((s)=>observedTailscaleForNode(iosObservedTailsca…',
+    count: 1,
+    surface: 'operation',
+    why: '与已保存节点核对系统隧道的只读文件计数和能力，防止暂存改动继承旧节点的状态。',
+  },
+  {
     file: 'mobile/forms/TsExitPanel.tsx',
     shape: 'useEffectiveServers()',
     count: 1,
     surface: 'display',
     why: '按 id 取那个 tailscale 节点作编辑基准：staged 里改过的 tailscaleSettings 必须回显，否则一次「选出口」会把上一次未保存的编辑覆盖掉（与 TsSettingsDialog 的 effectiveServers 同一条）',
+  },
+  {
+    file: 'mobile/forms/TsExitPanel.tsx',
+    shape: 'useAppStore((s)=>observedTailscaleForNode(iosObservedTailsca…',
+    count: 1,
+    surface: 'operation',
+    why: '与已保存节点核对系统隧道的出口候选；暂存修改的节点不能继承旧身份的 peer。',
   },
   /* ── 移动端组网三张表（2026-09-06 批 3）。读点的选择逐条与桌面同形腿一致 ── */
   {
@@ -996,6 +1029,13 @@ const MIRROR_SITES: readonly MirrorSite[] = [
     count: 1,
     surface: 'operation',
     why: 'staged-only 差集的磁盘镜像一侧：tailscaleLogout 是后端**按 id** 去清磁盘上的 TS state 目录，盘上没有这个 id 就没有对象（与 TsSettingsDialog 的 diskServers 逐字同一条）',
+  },
+  {
+    file: 'mobile/forms/TsSettingsPanel.tsx',
+    shape: 'useAppStore((s)=>{if(draft.controlUrl!==(node?.tailscaleSett…',
+    count: 1,
+    surface: 'operation',
+    why: 'iOS 只读 peer 和文件状态须与已保存节点相符，还需排除表单内尚未提交的控制地址或凭据意图变更。',
   },
   {
     file: 'mobile/forms/TsSettingsPanel.tsx',
@@ -1249,6 +1289,17 @@ function publicationShape(value: unknown): string {
   }
   return JSON.stringify(clean(value));
 }
+
+const rawPublicationUpdate = `useAppStore.setState((state) => {
+    const observed = state.iosObservedTailscaleStatuses;
+    return {
+      ...projection,
+      configPublication: { epoch, reason, serial: publication.serial },
+      iosObservedTailscaleStatuses: observed && configCanonicalText(observed.config) === configCanonicalText(config)
+        ? { ...observed, config } : null,
+    };
+  })`;
+
 function rawPublicationIsConnected(source: string): boolean {
   const body = parse(source, { sourceType: 'module', plugins: ['typescript'] }).program.body;
   const nodes = publicationNodes(body);
@@ -1299,7 +1350,7 @@ function rawPublicationIsConnected(source: string): boolean {
   if (publish[0].type !== 'FunctionDeclaration' || !sameStatements(publish[0].body.body, `
     const publication = { config, epoch, reason, serial: ++publicationSerial };
     configReadGeneration.published();
-    useAppStore.setState({ ...projection, configPublication: { epoch, reason, serial: publication.serial } });
+    ${rawPublicationUpdate};
     return publication;
   `)) return false;
 
@@ -1321,7 +1372,7 @@ function rawPublicationIsConnected(source: string): boolean {
     || !named(parameters[3].left, 'projection') || !same(parameters[3].right, 'prepareConfigPublication(config)')) return false;
   const publishNodes = publicationNodes(publish[0]);
   const setters = publishNodes.filter((node) => node.type === 'CallExpression' && same(node.callee, 'useAppStore.setState'));
-  if (setters.length !== 1 || !same(setters[0], 'useAppStore.setState({ ...projection, configPublication: { epoch, reason, serial: publication.serial } })')) return false;
+  if (setters.length !== 1 || !same(setters[0], rawPublicationUpdate)) return false;
   const pumpNodes = publicationNodes(pump[0]);
   if (pump[0].type !== 'FunctionDeclaration') return false;
   const launches = pump[0].body.body.filter((statement) => statement.type === 'ExpressionStatement'
@@ -1398,19 +1449,17 @@ describe('M4：权威 raw config 投影与实际 publication 的 AST 接线', ()
       source.replace('dnsRules: config.dnsRules ?? [],', ''),
       source.replace('return projection;', 'return { ...projection, config: getEffectiveConfig() };'),
       source.replace('projection = prepareConfigPublication(config)', 'projection = getEffectiveConfig()'),
-      source.replace('...projection, configPublication:', '...getEffectiveConfig(), configPublication:'),
+      source.replace('...projection,\n      configPublication:', '...getEffectiveConfig(),\n      configPublication:'),
+      source.replace('...projection,\n      configPublication:', '...projection,\n      config: getEffectiveConfig(),\n      configPublication:'),
       source.replace('const config = await api.config.get();', 'const config = getEffectiveConfig();'),
       source.replace('const projection = prepareConfigPublication(config);', 'const projection = prepareConfigPublication(getEffectiveConfig());'),
       source.replace('publishConfig(config, flight.epoch, reason, projection)', 'publishConfig(config, flight.epoch, reason, getEffectiveConfig())'),
       source.replace('const projection = prepareConfigPublication(config);', 'const projection = prepareConfigPublication(config); projection.servers = getEffectiveConfig().servers;'),
       source.replace('function prepareConfigPublication(', 'function unusedPrepareConfigPublication('),
-      source.replace('useAppStore.setState({ ...projection,', 'unusedSetState({ ...projection,'),
+      source.replace(rawPublicationUpdate, rawPublicationUpdate.replace('useAppStore.setState(', 'unusedSetState(')),
       source.replace('void (async () => {', 'const unusedRead = (async () => {').replace('  })();\n}\n\n/** One listener', '  });\n}\n\n/** One listener'),
       source.replace('const config = await api.config.get();', 'const prepareConfigPublication = getEffectiveConfig; const config = await api.config.get();'),
-      source.replace(
-        'useAppStore.setState({ ...projection, configPublication: { epoch, reason, serial: publication.serial } });',
-        'const unusedPublish = () => { useAppStore.setState({ ...projection, configPublication: { epoch, reason, serial: publication.serial } }); };',
-      ),
+      source.replace(rawPublicationUpdate, `const unusedPublish = () => { ${rawPublicationUpdate}; }`),
       source.replace(
         'const projection = prepareConfigPublication(config);',
         'const projection = prepareConfigPublication(config); Object.assign(projection, { servers: getEffectiveConfig().servers });',
