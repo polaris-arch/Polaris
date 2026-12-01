@@ -33,6 +33,10 @@
 :root[dir="rtl"] .horizontal-scroll-arrow.scroll-next svg{ transform:none; }
 .conn-horizontal-nav{ display:flex; flex:none; gap:4px; margin-inline-start:auto; }
 .nd-name:focus-visible{ outline:2px solid hsl(var(--ring)); outline-offset:-2px; border-radius:var(--r-sm); }
+/* Move a long measurement label below the name before it can consume the row. */
+#s-nodes:not(.nodes-list-view) .nd-top{ flex-wrap:wrap; row-gap:4px; }
+#s-nodes:not(.nodes-list-view) .nd-top > .nd-name{ flex-basis:min(8ch, 50%); }
+#s-nodes:not(.nodes-list-view) .nd-top > .nd-lat{ margin-left:0; margin-inline-start:auto; max-inline-size:100%; overflow-wrap:anywhere; }
 
 /* Keep desktop labels and graph connections legible against their actual surfaces. */
 .topo-search input::placeholder,
