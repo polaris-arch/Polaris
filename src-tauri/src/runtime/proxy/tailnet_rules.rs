@@ -381,7 +381,7 @@ fn valid_hosts(addrs: Vec<String>) -> Vec<String> {
     )
 }
 
-fn canonical_content(server: &ServerConfig, hosts: &[String]) -> Result<String, String> {
+pub(super) fn canonical_content(server: &ServerConfig, hosts: &[String]) -> Result<String, String> {
     let observed = BTreeMap::from([(server.id.clone(), hosts.to_vec())]);
     let content = tailnet_rule_file_json(&endpoint_forced_route_cidrs(server, &observed));
     if content.len() > MAX_TAILNET_RULE_BYTES {

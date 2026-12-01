@@ -4206,9 +4206,9 @@ const CFG_REGISTRY: &[CfgSite] = &[
     (
         "src-tauri/src/runtime/proxy/runtime_config.rs",
         "target_os = \"android\"",
-        11,
+        15,
         IosSide::DiffersRight,
-        "Android-only planning, observation, publication and directory binding use the same original Main birth and exact candidate. They cannot grant an iOS native writer.",
+        "Android-only planning, observation, publication and directory binding use the original Main birth and exact candidate, including staging a new rule source until Apply or an exact unapplied receipt. They cannot grant an iOS native writer.",
     ),
     (
         "src-tauri/src/runtime/proxy/runtime_config.rs",

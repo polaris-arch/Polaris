@@ -1047,6 +1047,7 @@ struct AndroidRuntimeWriterAdmission {
     target: super::android_bridge::AndroidExactTarget,
     original: super::android_bridge::tailscale_store::AndroidStoreCustody,
     endpoint: polaris_config_engine::singbox::Endpoint,
+    staged_source: Option<Arc<super::android_rule_assets::AndroidHotTailnetSource>>,
 }
 
 impl PendingOperation {
@@ -2697,6 +2698,7 @@ impl ProxyRuntime {
             target,
             original,
             endpoint: endpoint.clone(),
+            staged_source: None,
         })
     }
 
@@ -3124,22 +3126,25 @@ impl ProxyRuntime {
             return decline(result);
         }
         let t_candidate = std::time::Instant::now();
-        let outcome = match generate_running_candidate(
-            &typed,
-            &deps,
-            &bindings,
-            &baseline.generated,
-            baseline.android_mesh_id.as_deref(),
-        ) {
-            Ok(value)
-                if value.invalid_nodes.iter().all(|node| node.reason == polaris_config_engine::builder::outbounds::INVALID_REASON_VISION_TRANSPORT)
-                    && value.pruned_rule_set_tags.is_empty()
-                    && value.pruned_env_rules.iter().all(|rule| rule.is_warning()) =>
-            {
-                value
+        let generate = || {
+            match generate_running_candidate(
+                &typed,
+                &deps,
+                &bindings,
+                &baseline.generated,
+                baseline.android_mesh_id.as_deref(),
+            ) {
+                Ok(value)
+                    if value.invalid_nodes.iter().all(|node| node.reason == polaris_config_engine::builder::outbounds::INVALID_REASON_VISION_TRANSPORT)
+                        && value.pruned_rule_set_tags.is_empty()
+                        && value.pruned_env_rules.iter().all(|rule| rule.is_warning()) =>
+                {
+                    Ok(value)
+                }
+                _ => Err(Box::new(RuntimeApplyResult::status("rejected"))),
             }
-            _ => return decline(RuntimeApplyResult::status("rejected")),
         };
+        let outcome = generate()?;
         let candidate_ms = t_candidate.elapsed().as_millis();
         if let Err(code) = super::lan_gateway::check(&outcome.config, &deps.platform) {
             let mut result = RuntimeApplyResult::status("rejected");
@@ -3160,18 +3165,75 @@ impl ProxyRuntime {
                 intent,
             ));
         }
-        let network_canary = outcome.network_canary;
-        let mut generated = outcome.config;
+        #[cfg(target_os = "android")]
+        let mut regenerate = false;
         // A new writer must join the original Core's stop and login custody.
         // An authenticated Core Plan alone cannot update the App registry.
         #[cfg(target_os = "android")]
         let mut android_runtime_writer = None;
         {
-            let mut new_scopes = new_tailscale_state_scopes(&baseline.generated, &generated);
+            let mut new_scopes = new_tailscale_state_scopes(&baseline.generated, &outcome.config);
             if let Some(endpoint) = new_scopes.next() {
                 #[cfg(target_os = "android")]
                 if self.helper.platform() == Platform::Android && new_scopes.next().is_none() {
                     android_runtime_writer = self.prepare_android_runtime_writer(endpoint).await;
+                    if let Some(writer) = &mut android_runtime_writer {
+                        let staged = {
+                            let _publication = self.gate.lock_generation_publication();
+                            if self.gate.is_busy()
+                                || !self.selector_operation_is_current(generation, intent)
+                                || !self.runtime_config_baseline.read().is_ok_and(|live| {
+                                    live.as_ref().is_some_and(|live| {
+                                        live.generation == generation
+                                            && live.committed_transaction
+                                                == baseline.committed_transaction
+                                    })
+                                })
+                            {
+                                return decline(RuntimeApplyResult::status("conflict"));
+                            }
+                            // This new Plan supersedes a previous unsubmitted
+                            // Android writer choice before acquiring its path.
+                            let replaced = {
+                                let Ok(mut state) = self.runtime_config_apply.lock() else {
+                                    return decline(RuntimeApplyResult::status("unconfirmed"));
+                                };
+                                state.impact.take_if(|choice| {
+                                    choice.pending.generation == generation
+                                        && choice
+                                            .pending
+                                            .android_runtime_writer
+                                            .as_ref()
+                                            .is_some_and(|writer| writer.staged_source.is_some())
+                                })
+                            };
+                            drop(replaced);
+                            super::android_rule_assets::AndroidRuleAssets::stage_hot_tailnet_source(
+                                self.config.dir(),
+                                &writer.target.run_id,
+                                &deps,
+                                &typed,
+                                &baseline.generated,
+                                &writer.endpoint.tag,
+                            )
+                        };
+                        match staged {
+                            Ok(staged) => {
+                                regenerate = staged.is_some();
+                                writer.staged_source = staged.map(Arc::new);
+                            }
+                            Err(error) => {
+                                log::warn!("could not stage Android tailnet source: {error}");
+                                return decline(restart_choice(
+                                    &candidate,
+                                    "structuralChange",
+                                    vec!["route.tailnet_source".into()],
+                                    generation,
+                                    intent,
+                                ));
+                            }
+                        }
+                    }
                 }
                 #[cfg(not(target_os = "android"))]
                 let _ = endpoint;
@@ -3190,6 +3252,10 @@ impl ProxyRuntime {
                 }
             }
         }
+        #[cfg(target_os = "android")]
+        let outcome = if regenerate { generate()? } else { outcome };
+        let network_canary = outcome.network_canary;
+        let mut generated = outcome.config;
         generated.polaris_windows_directory = baseline.generated.polaris_windows_directory.clone();
         if protected_binding_plan.is_some()
             && !protected_generated_policy_compatible(&baseline.generated, &generated)
@@ -3990,6 +4056,14 @@ impl ProxyRuntime {
             }
         }
         let apply_started_at = Instant::now();
+        #[cfg(target_os = "android")]
+        if let Some(source) = pending
+            .android_runtime_writer
+            .as_ref()
+            .and_then(|writer| writer.staged_source.as_ref())
+        {
+            source.submitted();
+        }
         let result = client
             .apply_runtime_config(daemon::ApplyRuntimeConfigRequest {
                 contract_version: 1,
@@ -4606,6 +4680,14 @@ impl ProxyRuntime {
             return false;
         };
         drop(state);
+        #[cfg(target_os = "android")]
+        if let Some(source) = owner
+            .android_runtime_writer
+            .as_ref()
+            .and_then(|writer| writer.staged_source.as_ref())
+        {
+            source.remove_unapplied();
+        }
         if let Some(h) = owner.api_handoff.as_ref() {
             h.revoke();
         }

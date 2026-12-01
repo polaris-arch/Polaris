@@ -3922,6 +3922,169 @@ fn android_rule_generation_retains_previous_assets_until_known_ready() {
     assert!(active_tailnet.is_file());
 }
 
+#[test]
+fn first_android_hot_tailnet_add_uses_a_local_source_in_the_running_generation() {
+    use crate::runtime::proxy::android_rule_assets::AndroidRuleAssets;
+    use polaris_config_engine::builder::generate::generate_running_candidate;
+
+    let (runtime, dir) = test_runtime();
+    let run_id = "legacy-000000000000000000000001";
+    let assets = AndroidRuleAssets::new(&dir, &runtime.runtime_config_path(), run_id).unwrap();
+    let mut raw = polaris_store::default_config();
+    raw["selectedServerId"] = serde_json::json!("__direct__");
+    let mut deps = runtime.generate_deps(9090, 0, 0, None, &[], &raw, false);
+    deps.platform = "android".into();
+    deps.tailnet_rules_dir = assets.tailnet.to_string_lossy().into_owned();
+    let initial = polaris_config_engine::builder::generate_sing_box_config(
+        &serde_json::from_value(raw.clone()).unwrap(),
+        &BTreeMap::new(),
+        &deps,
+    )
+    .unwrap();
+    assert!(initial.endpoints.as_deref().unwrap_or_default().is_empty());
+    assert!(!assets.tailnet.exists());
+
+    raw["servers"] = serde_json::json!([{
+        "id":"first", "name":"Private Mesh", "protocol":"tailscale",
+        "tailscaleSettings":{"controlUrl":"https://private.example","alwaysRouteSubnets":true}
+    }]);
+    let candidate = serde_json::from_value(raw).unwrap();
+    let generate = || {
+        generate_running_candidate(&candidate, &deps, &BTreeMap::new(), &initial, None)
+            .unwrap()
+            .config
+    };
+    let unprepared = generate();
+    let endpoint = &unprepared.endpoints.as_ref().unwrap()[0];
+    assert_eq!(endpoint.type_field, "tailscale");
+    assert!(!unprepared
+        .route
+        .as_ref()
+        .and_then(|route| route.rule_set.as_ref())
+        .is_some_and(|sets| sets.iter().any(|set| set.tag == "tailnet-first")));
+    let endpoint_tag = &endpoint.tag;
+    let source = assets.tailnet.join("tailnet-first.json");
+    let stage = AndroidRuleAssets::stage_hot_tailnet_source(
+        &dir,
+        run_id,
+        &deps,
+        &candidate,
+        &initial,
+        endpoint_tag,
+    )
+    .unwrap()
+    .unwrap();
+    let staged: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(&source).unwrap()).unwrap();
+    assert_eq!(staged, serde_json::json!({"version":1,"rules":[]}));
+    let ready = generate();
+    let route = ready.route.as_ref().unwrap();
+    let source_set = route
+        .rule_set
+        .as_ref()
+        .unwrap()
+        .iter()
+        .find(|set| set.tag == "tailnet-first")
+        .unwrap();
+    assert_eq!(source_set.type_field, "local");
+    assert_eq!(source_set.format, "source");
+    assert_eq!(
+        std::path::Path::new(source_set.path.as_ref().unwrap()),
+        source
+    );
+    assert!(serde_json::to_value(&route.rules)
+        .unwrap()
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|rule| rule["rule_set"] == "tailnet-first" && rule["outbound"] == *endpoint_tag));
+
+    // A different plan cannot borrow a path while the original may publish.
+    assert!(AndroidRuleAssets::stage_hot_tailnet_source(
+        &dir,
+        run_id,
+        &deps,
+        &candidate,
+        &initial,
+        endpoint_tag
+    )
+    .is_err());
+    stage.submitted();
+    drop(stage);
+    assert!(source.is_file());
+
+    // A retained or unknown file is never adopted by another candidate.
+    let learned =
+        br#"{"version":1,"rules":[{"ip_cidr":["100.64.0.29/32","fd7a:115c:a1e0::29/128"]}]}"#;
+    std::fs::write(&source, learned).unwrap();
+    assert!(AndroidRuleAssets::stage_hot_tailnet_source(
+        &dir,
+        run_id,
+        &deps,
+        &candidate,
+        &initial,
+        endpoint_tag
+    )
+    .is_err());
+    assert!(AndroidRuleAssets::stage_hot_tailnet_source(
+        &dir,
+        run_id,
+        &deps,
+        &candidate,
+        &ready,
+        endpoint_tag
+    )
+    .unwrap()
+    .is_none());
+    assert_eq!(std::fs::read(&source).unwrap(), learned);
+
+    #[cfg(unix)]
+    {
+        std::fs::remove_file(&source).unwrap();
+        let mut changed = candidate.clone();
+        changed.servers[0]
+            .tailscale_settings
+            .as_mut()
+            .unwrap()
+            .routes = vec!["192.0.2.0/24".into()];
+        let prepare = |config: &UserConfig| {
+            AndroidRuleAssets::stage_hot_tailnet_source(
+                &dir,
+                run_id,
+                &deps,
+                config,
+                &initial,
+                endpoint_tag,
+            )
+            .unwrap()
+            .unwrap()
+        };
+        let declined = prepare(&changed);
+        assert!(std::fs::read_to_string(&source)
+            .unwrap()
+            .contains("192.0.2.0/24"));
+        drop(declined);
+        changed.servers[0]
+            .tailscale_settings
+            .as_mut()
+            .unwrap()
+            .routes = vec!["198.51.100.0/24".into()];
+        let aborted = prepare(&changed);
+        assert!(std::fs::read_to_string(&source)
+            .unwrap()
+            .contains("198.51.100.0/24"));
+        aborted.submitted();
+        aborted.remove_unapplied();
+        assert!(!source.exists());
+
+        let replaced = prepare(&changed);
+        std::fs::remove_file(&source).unwrap();
+        std::fs::write(&source, learned).unwrap();
+        drop(replaced);
+        assert_eq!(std::fs::read(&source).unwrap(), learned);
+    }
+}
+
 /// 🔴 **整环门：内核点名 → 真的重新生成 → 坏节点从落盘配置里消失 → 走既有通道上报**。
 ///
 /// 这条补的是纯决策面单测够不着的那一半：`generate_and_gate` 里「剥完**重跑生成**」这条接线。
