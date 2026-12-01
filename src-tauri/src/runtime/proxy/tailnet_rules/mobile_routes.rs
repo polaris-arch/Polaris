@@ -1,12 +1,11 @@
 //! The native TUN can stay alive while a watched Tailnet rule set learns peers.
 //! Keep its acknowledged exclusions separate from the accepted Core graph.
 
-use super::super::startup::{poll_rule_content_ack, RuleContentAck, RuleContentProgress};
+use super::super::startup::RuleContentAck;
 use super::*;
 use polaris_singbox_grpc::daemon::RuntimeIdentity;
 use polaris_singbox_grpc::SingBoxApiClient;
 use std::sync::{Arc, Weak};
-use std::time::Duration;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct PeerOwner {
@@ -110,17 +109,6 @@ impl RuleContentAck {
             _ => observed == accepted,
         }
     }
-}
-
-fn same_config_newer_graph(
-    accepted: &RuntimeIdentity,
-    previous_revision: u64,
-    observed: &RuntimeIdentity,
-) -> bool {
-    observed.applied_revision > previous_revision
-        && observed.applied_revision >= accepted.applied_revision
-        && observed.incarnation == accepted.incarnation
-        && observed.effective_digest == accepted.effective_digest
 }
 
 fn route_change_rule_sets(
@@ -420,6 +408,7 @@ impl MobileTailnetRoutes {
 
     fn settle_published_source(
         &mut self,
+        transport: *const SingBoxApiClient,
         active: &RuntimeIdentity,
         receipt: RuleContentAck,
         observed_sources: &BTreeMap<String, String>,
@@ -431,6 +420,7 @@ impl MobileTailnetRoutes {
             return false;
         };
         if self.native_unconfirmed
+            || !std::ptr::eq(pending.transport.as_ptr(), transport)
             || self.attempted.as_ref() != Some(&self.desired)
             || instance != pending.instance
             || revision < pending.revision
@@ -719,13 +709,14 @@ impl ProxyRuntime {
                 .pending_source
                 .as_ref()
                 .is_some_and(|pending| {
-                    pending.scope.generation == generation
-                        && pending.scope.is_current(&state)
-                        && std::ptr::eq(pending.transport.as_ptr(), Arc::as_ptr(client))
+                    pending.scope.generation == generation && pending.scope.is_current(&state)
                 })
-                && state
-                    .mobile_routes
-                    .settle_published_source(active, receipt, observed_sources)
+                && state.mobile_routes.settle_published_source(
+                    Arc::as_ptr(client),
+                    active,
+                    receipt,
+                    observed_sources,
+                )
         });
         if retry {
             self.schedule_mobile_tailnet_routes(generation);
@@ -765,7 +756,7 @@ impl ProxyRuntime {
             drop(switch);
             if let Some(pending) = pending {
                 let _ = tokio::time::timeout(
-                    Duration::from_secs(3),
+                    std::time::Duration::from_secs(3),
                     self.recheck_mobile_tailnet_source(&pending),
                 )
                 .await;
@@ -773,7 +764,21 @@ impl ProxyRuntime {
         }
     }
 
+    fn same_config_newer_graph(
+        accepted: &RuntimeIdentity,
+        previous_revision: u64,
+        observed: &RuntimeIdentity,
+    ) -> bool {
+        observed.applied_revision > previous_revision
+            && observed.applied_revision >= accepted.applied_revision
+            && observed.incarnation == accepted.incarnation
+            && observed.effective_digest == accepted.effective_digest
+    }
+
     async fn recheck_mobile_tailnet_source(self: &Arc<Self>, pending: &Arc<PendingRouteSource>) {
+        use super::super::startup::{poll_rule_content_ack, RuleContentProgress};
+        use std::time::Duration;
+
         let Some(client) = pending.transport.upgrade() else {
             return;
         };
@@ -820,7 +825,7 @@ impl ProxyRuntime {
                 );
                 return;
             }
-            if !same_config_newer_graph(&pending.accepted, revision, active) {
+            if !Self::same_config_newer_graph(&pending.accepted, revision, active) {
                 if let Ok(mut state) = self.tailnet_routes.lock() {
                     let registered = &mut state.mobile_routes.pending_source;
                     if registered
@@ -862,9 +867,11 @@ impl ProxyRuntime {
         submitted: &Peers,
         restore_baseline: bool,
     ) -> Result<(Peers, Vec<String>), RouteFailure> {
+        use super::super::startup::{poll_rule_content_ack, RuleContentProgress};
         use polaris_config_engine::builder::helpers::host_to_exclude_cidr;
         use polaris_config_engine::builder::tun_route_exclude::normalize_tun_exclude_cidr;
         use polaris_config_engine::user_config::cidr::{cidr_contains, subtract_cidrs};
+        use std::time::Duration;
 
         let (active, expected, base, carve, peers, rule_sets, unconfirmed, scope) = {
             // Keep publication outside the network waits. The native CAS below
@@ -1038,7 +1045,7 @@ impl ProxyRuntime {
             .ok_or("Core graph changed before route update")?;
         if !RuleContentAck::matches_route_graph(ack, &active, observed) {
             if let Some((instance, revision)) = retryable
-                .filter(|(_, revision)| same_config_newer_graph(&active, *revision, observed))
+                .filter(|(_, revision)| Self::same_config_newer_graph(&active, *revision, observed))
             {
                 return Err(defer(instance, revision));
             }
@@ -1145,8 +1152,9 @@ fn mobile_tailnet_pending_sources_can_reopen_only_on_new_exact_proof() {
         effective_digest: "same-config".into(),
     };
     let sources = BTreeMap::from([("tailnet-a".into(), "exact-source".into())]);
+    let transport = Weak::new();
     let pending = Arc::new(PendingRouteSource {
-        transport: Weak::new(),
+        transport: transport.clone(),
         accepted: accepted.clone(),
         expected: sources.clone(),
         scope: MobileRouteScope {
@@ -1165,22 +1173,27 @@ fn mobile_tailnet_pending_sources_can_reopen_only_on_new_exact_proof() {
     let ack = |instance, revision| RuleContentAck::ManagedSource { instance, revision };
     let mut active = accepted;
     active.applied_revision = 2;
-    assert!(!routes.settle_published_source(&active, ack(43, 2), &sources));
-    assert!(!routes.settle_published_source(&active, ack(42, 2), &BTreeMap::new()));
-    assert!(routes.settle_published_source(&active, ack(42, 2), &sources));
+    assert!(!routes.settle_published_source(transport.as_ptr(), &active, ack(43, 2), &sources));
+    assert!(!routes.settle_published_source(
+        transport.as_ptr(),
+        &active,
+        ack(42, 2),
+        &BTreeMap::new()
+    ));
+    assert!(routes.settle_published_source(transport.as_ptr(), &active, ack(42, 2), &sources));
     assert!(routes.attempted.is_none());
 
     routes.finish(
         routes.desired.clone(),
         Err(RouteFailure::PendingSource(pending)),
     );
-    assert!(!routes.settle_published_source(&active, ack(42, 2), &sources));
+    assert!(!routes.settle_published_source(transport.as_ptr(), &active, ack(42, 2), &sources));
     active.applied_revision = 3;
     routes.finish(
         routes.desired.clone(),
         Err(RouteFailure::Unconfirmed("native".into())),
     );
-    assert!(!routes.settle_published_source(&active, ack(42, 3), &sources));
+    assert!(!routes.settle_published_source(transport.as_ptr(), &active, ack(42, 3), &sources));
 }
 
 #[cfg(test)]

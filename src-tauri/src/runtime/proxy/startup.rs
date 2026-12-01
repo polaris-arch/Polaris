@@ -5996,7 +5996,11 @@ where
     .await
     {
         RuleContentProgress::Acknowledged(receipt) => Some(receipt),
-        _ => None,
+        RuleContentProgress::Pending { instance, revision } => {
+            debug_assert!(allow_managed_source && instance != 0 && revision > 0);
+            None
+        }
+        RuleContentProgress::Unavailable => None,
     }
 }
 
