@@ -5144,7 +5144,7 @@ const IOS_SIDE_CENSUS: &[(&str, usize)] = &[
     // Shared Tailnet reconnect advice moves 22 sites to the same side and adds two platform-specific events.
     // Cold iOS measurement capture/tickets plus the Android visible IP latency policy add 18 sites.
     // Exact native route bridges add four platform-specific branches.
-    ("DiffersRight", 510),
+    ("DiffersRight", 514),
     // Plan-first node edits add two sites whose iOS side needs device evidence:
     // save-only beside pending changes (server.rs) and immediate deferred deletions
     // while stopped, now shared by every offline edit in runtime_config.rs.
