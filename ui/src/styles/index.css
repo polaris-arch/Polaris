@@ -1520,6 +1520,8 @@ body:has(.pending-bar.show) #toast-stack{
  * 门在 `text-fit.test.ts`：这两条被删或被改回 nowrap 会立刻转红。 */
 .side .nav-item > span:not(.cnt){ min-width:0; white-space:normal; overflow-wrap:anywhere; }
 .side .nav-group{ color:hsl(var(--fg-dim)); white-space:normal; overflow-wrap:anywhere; }
+/* Keep long Russian words whole within the expanded sidebar's existing width. */
+:root[lang="ru"] .side:not(.collapsed) .nav-item{ padding-inline-end:1px; column-gap:5px; }
 
 /* ── 组网信息 hover 卡（`hover-cards/MeshInfoHoverCard.tsx`）+ 节点卡上的 ⓘ 触发器 ──────────────
  *
