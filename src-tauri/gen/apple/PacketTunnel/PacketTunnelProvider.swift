@@ -15,6 +15,7 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
     private var commandServer: LibboxCommandServer?
     private var commandIdentity: TunnelIdentity?
     private var runtimeRestartOwner: TunnelRuntimeRestartOwner?
+    private var measurement: TunnelMeasurement?
     private var managedBootstrap: (identity: TunnelIdentity, token: UInt64, ownerNonce: String, completion: TunnelCompletion<Error?>)?
     private var reportURL: URL?
     private static let witnessLock = NSLock()
@@ -139,6 +140,7 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
             pending.completion.finish(tunnelError("Managed bootstrap was stopped before activation"))
         }
         runtimeRestartOwner?.revoke()
+        measurement = nil
         platform.revokeNativeTun()
         if let commandServer {
             do {
@@ -269,12 +271,34 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
                 worker.async { self.handleManagedBootstrap(command, object: object, identity: identity, reply: completionHandler) }
                 return
             }
-            if command == "observeSession" {
-                guard let nonce = object["observationNonce"] as? String,
-                      let observation = lifecycle.observeSession(identity: identity, nonce: nonce,
-                          expectedGeneration: (object["extensionGeneration"] as? NSNumber)?.uint64Value)
+            if command == "applyTailnetRouteExclusions" {
+                guard let nonce = object["observationNonce"] as? String, !nonce.isEmpty,
+                      let generation = (object["extensionGeneration"] as? NSNumber)?.uint64Value,
+                      let json = object["routeExclusions"] as? String, json.utf8.count <= 128 * 1024,
+                      let routes = try? JSONDecoder().decode(TailnetRouteExclusions.self, from: Data(json.utf8))
                 else { completionHandler?(nil); return }
-                completionHandler?(try? JSONEncoder().encode(observation))
+                let deadline = DispatchTime.now() + 10
+                worker.async {
+                    guard DispatchTime.now() < deadline else { completionHandler?(nil); return }
+                    self.applyTailnetRouteExclusions(routes, identity: identity, generation: generation,
+                                                     nonce: nonce, reply: completionHandler)
+                }
+                return
+            }
+            if command == "observeSession" {
+                guard let nonce = object["observationNonce"] as? String, !nonce.isEmpty else {
+                    completionHandler?(nil); return
+                }
+                let generation = (object["extensionGeneration"] as? NSNumber)?.uint64Value
+                if object["includeMeasurement"] as? Bool == true {
+                    worker.async {
+                        self.observeMeasurement(identity: identity, nonce: nonce, expectedGeneration: generation,
+                                                reply: completionHandler)
+                    }
+                } else {
+                    let observation = lifecycle.observeSession(identity: identity, nonce: nonce, expectedGeneration: generation)
+                    completionHandler?(observation.flatMap { try? JSONEncoder().encode($0) })
+                }
                 return
             }
             guard command == "prepareStop", let requestID = object["stopRequestID"] as? String else { completionHandler?(nil); return }
@@ -293,6 +317,51 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
         }
         // The Go worker may be blocked; status is a lock-protected observation.
         completionHandler?(try? JSONEncoder().encode(lifecycle.report()))
+    }
+
+    private func observeMeasurement(identity: TunnelIdentity, nonce: String, expectedGeneration: UInt64?,
+                                    reply: ((Data?) -> Void)?) {
+        guard commandIdentity == identity, var measurement, let server = commandServer,
+              expectedGeneration == nil || expectedGeneration == measurement.generation,
+              lifecycle.accepts(measurement.generation),
+              let runtime = try? readRuntimeAdmission(server),
+              measurement.matches(runtime),
+              let observed = runningObservation(identity, nonce: nonce, generation: measurement.generation)
+        else { reply?(nil); return }
+        measurement.controlRevision = runtime.controlRevision
+        reply?(try? JSONEncoder().encode(TunnelMeasurementObservation(
+            observationNonce: observed.observationNonce, report: observed.report, measurement: measurement)))
+    }
+
+    private func runningObservation(_ identity: TunnelIdentity, nonce: String, generation: UInt64) -> TunnelObservation? {
+        guard let observation = lifecycle.observeSession(identity: identity, nonce: nonce, expectedGeneration: generation),
+              observation.report.lifecycle == "running", observation.report.runtimeStopped == false,
+              observation.report.stopSourceGeneration == nil, observation.report.uncertainSettingsGeneration == nil
+        else { return nil }
+        return observation
+    }
+
+    private func applyTailnetRouteExclusions(_ routes: TailnetRouteExclusions, identity: TunnelIdentity,
+                                             generation: UInt64, nonce: String, reply: ((Data?) -> Void)?) {
+        guard commandIdentity == identity, let server = commandServer else { reply?(nil); return }
+        let current = {
+            guard self.runningObservation(identity, nonce: nonce, generation: generation) != nil,
+                  let runtime = try? self.readRuntimeAdmission(server), let active = runtime.identity else { return false }
+            return active.incarnation == routes.incarnation && active.appliedRevision == routes.appliedRevision &&
+                   active.effectiveDigest == routes.effectiveDigest && runtime.controlRevision == routes.controlRevision
+        }
+        do {
+            let outcome = try platform.updateTailnetRouteExclusions(routes, generation: generation, graphIsCurrent: current)
+            guard let observed = runningObservation(identity, nonce: nonce, generation: generation) else { reply?(nil); return }
+            reply?(try? JSONEncoder().encode(TunnelRouteObservation(
+                observationNonce: observed.observationNonce, report: observed.report, routeOutcome: outcome)))
+        } catch { reply?(nil) }
+    }
+
+    private struct TunnelRouteObservation: Encodable {
+        let observationNonce: String
+        let report: TunnelReport
+        let routeOutcome: TunnelRouteProof
     }
 
     /// Runs only on the original worker, which also owns Start/Stop/CommandServer.
@@ -322,7 +391,8 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
         do {
             try server.activateTailscaleDirectoryDomain(pending.ownerNonce, expectedSourceIdentity: expectedSource)
             guard lifecycle.accepts(pending.token) else { throw tunnelError("Managed activation was superseded") }
-            let cohort = try startRuntimeOwnedService(server, config: config, token: pending.token, managedCold: true)
+            let cohort = try startRuntimeOwnedService(server, config: config, token: pending.token, managedCold: true,
+                measurementCapture: TunnelMeasurementCapture.decode(object["measurementCapture"] as? String))
             guard lifecycle.accepts(pending.token) else { throw tunnelError("Managed activation returned after timeout/Stop") }
             if let cohort, !lifecycle.retainManagedColdStoreCohort(cohort, identity: identity, token: pending.token) {
                 throw tunnelError("Managed cold census lost its start generation")
@@ -369,8 +439,10 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
     /// onto worker: Close on worker joins that same persistence callback.
     @discardableResult
     private func startRuntimeOwnedService(_ server: LibboxCommandServer, config: String, token: UInt64,
-                                          managedCold: Bool = false) throws -> String? {
+                                          managedCold: Bool = false,
+                                          measurementCapture: TunnelMeasurementCapture? = nil) throws -> String? {
         runtimeRestartOwner?.revoke()
+        measurement = nil
         let owner = TunnelRuntimeRestartOwner(config: config, lifecycle: lifecycle, token: token)
         runtimeRestartOwner = owner
         do {
@@ -400,19 +472,7 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
             guard lifecycle.accepts(token), commandServer === server, runtimeRestartOwner === owner else {
                 throw tunnelError("Runtime protocol query lost its native owner")
             }
-            // Go (string, error) follows the generated nonnull NSString + NSErrorPointer
-            // convention used by readSystemSSHHostKey. Exact runtimeCapabilities header
-            // and Swift import must also be checked in the matching component build.
-            var capabilityError: NSError?
-            let document = server.runtimeCapabilities(&capabilityError)
-            if let capabilityError { throw capabilityError }
-            let platformBuild: String
-            #if arch(arm64)
-            platformBuild = "ios/arm64"
-            #else
-            throw tunnelError("Unsupported iOS runtime build target")
-            #endif
-            let admission = try TunnelRuntimeAdmission.decode(document, platform: platformBuild)
+            let admission = try readRuntimeAdmission(server)
             guard lifecycle.accepts(token), commandServer === server, runtimeRestartOwner === owner else {
                 throw tunnelError("Runtime protocol response lost its native owner")
             }
@@ -420,11 +480,28 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
             guard lifecycle.admitRuntimeProtocol(token, admission: admission) else {
                 throw tunnelError("Runtime protocol admission was superseded")
             }
+            if let measurementCapture, let active = admission.identity {
+                measurement = TunnelMeasurement(generation: token, capture: measurementCapture,
+                    incarnation: active.incarnation, appliedRevision: active.appliedRevision,
+                    effectiveDigest: active.effectiveDigest, controlRevision: admission.controlRevision)
+            }
             return cohort
         } catch {
             owner.revoke()
             throw error
         }
+    }
+
+    private func readRuntimeAdmission(_ server: LibboxCommandServer) throws -> TunnelRuntimeAdmission {
+        #if arch(arm64)
+        // Go (string, error) uses the generated NSString and NSErrorPointer interface.
+        var capabilityError: NSError?
+        let document = server.runtimeCapabilities(&capabilityError)
+        if let capabilityError { throw capabilityError }
+        return try TunnelRuntimeAdmission.decode(document, platform: "ios/arm64")
+        #else
+        throw tunnelError("Unsupported iOS runtime build target")
+        #endif
     }
 
     private func sharedDirectory() throws -> URL {
@@ -596,6 +673,50 @@ private func digest(_ data: Data) -> String {
 }
 func tunnelError(_ message: String) -> NSError {
     NSError(domain: "PolarisPacketTunnel", code: 1, userInfo: [NSLocalizedDescriptionKey: message])
+}
+
+/// Opaque node IDs joined to the outbound tags emitted by the original host.
+/// Held only in the extension for the admitted boot graph.
+private struct TunnelMeasurementCapture: Codable {
+    let savedDigest: String
+    let targets: [String: String]
+    let apiPort: UInt16
+    let probePort: UInt16
+
+    static func decode(_ json: String?) -> Self? {
+        guard let json, json.utf8.count <= 128 * 1024,
+              let value = try? JSONDecoder().decode(Self.self, from: Data(json.utf8)),
+              value.savedDigest.utf8.count == 64,
+              value.savedDigest.utf8.allSatisfy({ (48...57).contains($0) || (97...102).contains($0) }),
+              value.apiPort != 0, value.probePort != 0, value.apiPort != value.probePort,
+              value.targets.count <= 4096,
+              value.targets.allSatisfy({
+                  (1...512).contains($0.key.utf8.count) && (1...512).contains($0.value.utf8.count)
+              })
+        else { return nil }
+        return value
+    }
+}
+
+private struct TunnelMeasurement: Encodable {
+    let generation: UInt64
+    let capture: TunnelMeasurementCapture
+    let incarnation: String
+    let appliedRevision: String
+    let effectiveDigest: String
+    var controlRevision: String
+
+    func matches(_ runtime: TunnelRuntimeAdmission) -> Bool {
+        guard let active = runtime.identity else { return false }
+        return active.incarnation == incarnation && active.appliedRevision == appliedRevision &&
+            active.effectiveDigest == effectiveDigest
+    }
+}
+
+private struct TunnelMeasurementObservation: Encodable {
+    let observationNonce: String
+    let report: TunnelReport
+    let measurement: TunnelMeasurement
 }
 
 /// This acknowledges the current provider's reload source only. The kernel keeps

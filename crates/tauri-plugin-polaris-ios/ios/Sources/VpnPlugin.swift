@@ -10,6 +10,7 @@ import UIKit
 private struct StartArgs: Decodable {
     let configContent: String; let requestID: String; let managedBootstrap: Bool?; let expectedDirectorySourceIdentity: String?
     let legacyRecoveryDigest: String?
+    let measurementCapture: String?
 }
 private struct StopArgs: Decodable {
     let requestID: String; let observationNonce: String; let stopOnly: Bool?; let ordinaryStop: Bool?
@@ -21,11 +22,12 @@ private struct RecoveryFenceArgs: Decodable {
     let legacyRecovery: Bool?; let localRequestID: String?
     var identity: [String: Any] { ["sessionID": sessionID, "requestID": requestID, "configDigest": configDigest] }
 }
-private struct CurrentObserveArgs: Decodable { let observationNonce: String }
+private struct CurrentObserveArgs: Decodable { let observationNonce: String; let includeMeasurement: Bool? }
 private struct RevokeArgs: Decodable { let expectedStartRequestID: String; let stopRequestID: String }
 private struct ObserveArgs: Decodable {
     let sessionID: String; let requestID: String; let configDigest: String
     let extensionGeneration: UInt64; let observationNonce: String
+    let routeExclusions: String?
     var identity: [String: Any] { ["sessionID": sessionID, "requestID": requestID, "configDigest": configDigest] }
 }
 private struct LoadedVpnManager {
@@ -45,6 +47,7 @@ private final class VpnOperation {
     var completed = false
     var readingReady = false
     var managedConfig: String?
+    var managedMeasurementCapture: String?
     var expectedDirectorySourceIdentity: String?
     var managedActivationPending = false
     var legacyRecoveryDigest: String?
@@ -399,6 +402,7 @@ final class VpnPlugin: Plugin {
                             }
                             op.expectedDirectorySourceIdentity = source
                             op.managedConfig = args.configContent
+                            op.managedMeasurementCapture = args.measurementCapture
                             op.managedActivationPending = true
                         } else {
                             try Data(args.configContent.utf8).write(to: configURL, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
@@ -720,6 +724,7 @@ final class VpnPlugin: Plugin {
                                     activation["ownerNonce"] = ownerNonce
                                     activation["sourceIdentity"] = expectedSource
                                     activation["configContent"] = config
+                                    activation["measurementCapture"] = op.managedMeasurementCapture
                                     try actualSession.sendProviderMessage(JSONSerialization.data(withJSONObject: activation)) { data in
                                         DispatchQueue.main.async {
                                             guard self.current(op), op.managedActivationPending else { return }
@@ -729,6 +734,7 @@ final class VpnPlugin: Plugin {
                                                 fail("StartupFailed: Managed activation did not return the original owner terminal"); return
                                             }
                                             op.managedConfig = nil
+                                            op.managedMeasurementCapture = nil
                                             op.managedActivationPending = false
                                             self.check(op, wanted: .connected, allowInitialDisconnected: true)
                                         }
@@ -744,29 +750,55 @@ final class VpnPlugin: Plugin {
     }
 
     @objc func observeSession(_ invoke: Invoke) {
+        useBoundSession(invoke, updateRoutes: false)
+    }
+
+    @objc func applyTailnetRouteExclusions(_ invoke: Invoke) {
+        useBoundSession(invoke, updateRoutes: true)
+    }
+
+    private func useBoundSession(_ invoke: Invoke, updateRoutes: Bool) {
         do {
             let args = try invoke.parseArgs(ObserveArgs.self)
             guard args.extensionGeneration > 0, !args.observationNonce.isEmpty,
+                  (args.routeExclusions != nil) == updateRoutes,
                   vpnIdentityMatches(args.identity, args.identity) else { throw vpnError("ReadyUnknown: Session observation binding is empty") }
             DispatchQueue.main.async {
                 var completed = false
+                let dispatchFailed = { (message: String) in
+                    if updateRoutes {
+                        invoke.resolve(["observationNonce": args.observationNonce, "routeOutcome": "notSubmitted"])
+                    } else { invoke.reject(message) }
+                }
                 let deadline = DispatchWorkItem {
                     guard !completed else { return }; completed = true
-                    invoke.reject("ReadyUnknown: Loading the bound VPN profile timed out")
+                    dispatchFailed("ReadyUnknown: Loading the bound VPN profile timed out")
                 }
                 DispatchQueue.main.asyncAfter(deadline: .now() + 10, execute: deadline)
                 self.loadManager(create: false) { result in
                     guard !completed else { return }; completed = true; deadline.cancel()
                     do {
                         guard let manager = try result.get().manager else { throw vpnError("ReadyUnknown: VPN profile is unavailable") }
+                        if updateRoutes {
+                            guard self.operation == nil,
+                                  self.submittedStart == nil || (self.submittedStart?.requestID == args.requestID && self.submittedStart?.revoked == false),
+                                  try vpnRecoveryStopsClear(in: self.groupDirectory(), for: [args.identity]) else {
+                                throw vpnError("ReadyUnknown: A VPN operation precludes a route update")
+                            }
+                        }
                         self.readLiveSession(manager, expectedIdentity: args.identity,
-                            nonce: args.observationNonce, expectedGeneration: args.extensionGeneration) { result in
+                            nonce: args.observationNonce, expectedGeneration: args.extensionGeneration,
+                            routeExclusions: args.routeExclusions) { result in
                             switch result {
-                            case .success(let snapshot): invoke.resolve(["observationNonce": args.observationNonce, "snapshot": snapshot])
+                            case .success(var snapshot):
+                                var reply: [String: Any] = ["observationNonce": args.observationNonce]
+                                reply["routeOutcome"] = snapshot.removeValue(forKey: "routeOutcome")
+                                if reply["routeOutcome"] as? String != "notSubmitted" { reply["snapshot"] = snapshot }
+                                invoke.resolve(reply)
                             case .failure(let error): invoke.reject(error.localizedDescription)
                             }
                         }
-                    } catch { invoke.reject(error.localizedDescription) }
+                    } catch { dispatchFailed(error.localizedDescription) }
                 }
             }
         } catch { invoke.reject(error.localizedDescription) }
@@ -825,9 +857,13 @@ final class VpnPlugin: Plugin {
                             throw vpnError("ReadyUnknown: A Stop is already pending for this VPN session")
                         }
                         self.readLiveSession(manager, expectedIdentity: identity, nonce: args.observationNonce,
-                            forColdAdoption: true) { result in
+                            forColdAdoption: true, includeMeasurement: args.includeMeasurement == true) { result in
                             switch result {
-                            case .success(let snapshot): invoke.resolve(["observationNonce": args.observationNonce, "snapshot": snapshot])
+                            case .success(var snapshot):
+                                var response: [String: Any] = ["observationNonce": args.observationNonce]
+                                response["measurement"] = snapshot.removeValue(forKey: "measurement")
+                                response["snapshot"] = snapshot
+                                invoke.resolve(response)
                             case .failure(let error): invoke.reject(error.localizedDescription)
                             }
                         }
@@ -841,19 +877,27 @@ final class VpnPlugin: Plugin {
     /// Re-check both the loaded profile and its NE status after the response.
     private func readLiveSession(_ manager: NETunnelProviderManager, expectedIdentity: [String: Any],
                                  nonce: String, expectedGeneration: UInt64? = nil, forColdAdoption: Bool = false,
+                                 includeMeasurement: Bool = false, routeExclusions: String? = nil,
                                  completion: @escaping (Result<[String: Any], Error>) -> Void) {
         let values = try? readRuntimeIdentity(manager)
         guard manager.connection.status == .connected, vpnIdentityMatches(expectedIdentity, values),
               let session = manager.connection as? NETunnelProviderSession else {
-            completion(.failure(vpnError("ReadyUnknown: The current system VPN does not match the bound session"))); return
+            if routeExclusions != nil { completion(.success(["routeOutcome": "notSubmitted"])) }
+            else { completion(.failure(vpnError("ReadyUnknown: The current system VPN does not match the bound session"))) }
+            return
         }
         var completed = false
         let finish: (Result<[String: Any], Error>) -> Void = { result in
             guard !completed else { return }; completed = true; completion(result)
         }
         let deadline = DispatchWorkItem { finish(.failure(vpnError("ReadyUnknown: Bound extension observation timed out"))) }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 8, execute: deadline)
-        let message = vpnObservationMessage(identity: expectedIdentity, nonce: nonce, expectedGeneration: expectedGeneration)
+        DispatchQueue.main.asyncAfter(deadline: .now() + (routeExclusions == nil ? 8 : 55), execute: deadline)
+        var message = vpnObservationMessage(identity: expectedIdentity, nonce: nonce, expectedGeneration: expectedGeneration)
+        if includeMeasurement { message["includeMeasurement"] = true }
+        if let routeExclusions {
+            message["command"] = "applyTailnetRouteExclusions"
+            message["routeExclusions"] = routeExclusions
+        }
         do {
             try session.sendProviderMessage(JSONSerialization.data(withJSONObject: message)) { data in
                 DispatchQueue.main.async {
@@ -864,7 +908,7 @@ final class VpnPlugin: Plugin {
                               let evidence = vpnLiveEvidence(
                                 profileIdentity: values,
                                 expectedIdentity: expectedIdentity, observation: observation, nonce: nonce,
-                                expectedGeneration: expectedGeneration, forColdAdoption: forColdAdoption) else {
+                                expectedGeneration: expectedGeneration, forColdAdoption: forColdAdoption || routeExclusions != nil) else {
                             throw vpnError("ReadyUnknown: Extension observation changed or reported an uncertain session")
                         }
                         // The saved profile can change while a provider response is
@@ -882,13 +926,28 @@ final class VpnPlugin: Plugin {
                                       self.pendingPreferenceFailure(try self.readPreferenceIntent()) == nil else {
                                     throw vpnError("ReadyUnknown: The current VPN manager changed during observation")
                                 }
-                                if forColdAdoption,
+                                if (forColdAdoption || routeExclusions != nil),
                                    try !vpnRecoveryStopsClear(in: self.groupDirectory(), for: [expectedIdentity]) {
                                     throw vpnError("ReadyUnknown: A Stop started during the VPN observation")
                                 }
                                 var snapshot: [String: Any] = ["status": currentManager.connection.status.rawValue,
                                     "running": true, "active": true, "profileExists": true]
                                 snapshot.merge(evidence) { _, fresh in fresh }
+                                if includeMeasurement {
+                                    guard let measurement = observation["measurement"] as? [String: Any],
+                                          let generation = evidence["extensionGeneration"] as? NSNumber,
+                                          measurement["generation"] as? NSNumber == generation else {
+                                        throw vpnError("ReadyUnknown: The active VPN did not attest its measurement configuration")
+                                    }
+                                    snapshot["measurement"] = measurement
+                                }
+                                if routeExclusions != nil {
+                                    guard let outcome = observation["routeOutcome"] as? String,
+                                          outcome == "applied" || outcome == "retained" else {
+                                        throw vpnError("ReadyUnknown: The active VPN did not attest the route outcome")
+                                    }
+                                    snapshot["routeOutcome"] = outcome
+                                }
                                 deadline.cancel(); finish(.success(snapshot))
                             } catch { deadline.cancel(); finish(.failure(vpnError("ReadyUnknown: " + error.localizedDescription))) }
                         }
@@ -1484,6 +1543,7 @@ final class VpnPlugin: Plugin {
         guard operation === op, generation == op.generation, !op.completed else { return }
         op.completed = true
         op.managedConfig = nil
+        op.managedMeasurementCapture = nil
         op.startIntent?.finish()
         operation = nil
         op.deadline?.cancel()

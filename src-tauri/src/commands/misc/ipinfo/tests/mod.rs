@@ -58,6 +58,7 @@ fn actual_saved_writer_between_last_ticket_check_and_ip_publish_rejects() {
         commit_bound_ipinfo(
             &*publishing,
             &json!({"proxy":{"ip":"stale-config-commit-test"}}),
+            |_| panic!("a superseded result must not be broadcast"),
         )
     });
     guard.checked.wait();
@@ -297,9 +298,11 @@ async fn stop_or_configuration_change_between_ip_legs_prevents_proxy_io() {
         assert_eq!(result.unwrap_err().code, code);
         assert_eq!(proxy_calls.load(Ordering::SeqCst), 0);
         assert_eq!(
-            commit_bound_ipinfo(&guard, &json!({"proxy":{"ip":"old"}}))
-                .unwrap_err()
-                .code,
+            commit_bound_ipinfo(&guard, &json!({"proxy":{"ip":"old"}}), |_| panic!(
+                "stale IP update"
+            ))
+            .unwrap_err()
+            .code,
             code
         );
     }
@@ -531,7 +534,7 @@ async fn proxy_reachability_reports_only_observed_probe_state() {
         config: Value::Null,
     };
     for probe in [
-        ProxyProbe::Standard,
+        ProxyProbe::Standard { with_latency: true },
         ProxyProbe::PostConnect(FirstProxyAttempt::NotAttempted),
     ] {
         let tested_route = OnceLock::new();

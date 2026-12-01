@@ -3961,6 +3961,35 @@ impl ProxyRuntime {
         if tailnet_notice_revoked {
             super::tailnet_rules::notify_tailnet_reconnect_changed();
         }
+        #[cfg(any(target_os = "android", target_os = "ios"))]
+        {
+            let restored = self
+                .restore_mobile_tailnet_before_tun_change(generation, &pending.generated)
+                .await;
+            if !self.selector_operation_is_current(generation, intent)
+                || !self.saved_revision_matches(saved_revision)
+            {
+                let _ = self.release_unapplied_runtime_pending(&pending);
+                return self.remember_runtime_result(RuntimeApplyResult::status("conflict"));
+            }
+            if !restored {
+                if !self.release_unapplied_runtime_pending(&pending) {
+                    return self.remember_runtime_result(RuntimeApplyResult::status("conflict"));
+                }
+                return self.remember_runtime_result(if offer_confirmation {
+                    self.restart_choice_at_revision(
+                        &pending.candidate,
+                        "structuralChange",
+                        vec!["inbounds.tun.route_exclude_address".into()],
+                        generation,
+                        intent,
+                        pending.saved_revision,
+                    )
+                } else {
+                    RuntimeApplyResult::status("restartRequired")
+                });
+            }
+        }
         let apply_started_at = Instant::now();
         let result = client
             .apply_runtime_config(daemon::ApplyRuntimeConfigRequest {
@@ -4478,6 +4507,12 @@ impl ProxyRuntime {
             binding_state.explicit_unavailable = Default::default();
             tailnet_context_changed =
                 self.activate_tailnet_context(pending.generation, pending.tailnet_bindings.clone());
+            #[cfg(any(target_os = "android", target_os = "ios"))]
+            self.retain_mobile_tailnet_routes(
+                pending.generation,
+                &pending.typed,
+                &pending.generated,
+            );
             committed_tailnet_token = self.tailnet_context().map(|context| context.token);
             true
         };
@@ -4581,6 +4616,16 @@ impl ProxyRuntime {
         true
     }
 
+    #[cfg(any(target_os = "android", target_os = "ios"))]
+    pub(super) fn mobile_tailnet_core_apply_pending(&self) -> bool {
+        self.runtime_config_apply.lock().map_or(true, |state| {
+            state
+                .pending
+                .as_ref()
+                .is_some_and(|pending| !pending.published)
+        })
+    }
+
     async fn settle_runtime_operation(
         self: &Arc<Self>,
         pending: &PendingOperation,
@@ -4603,6 +4648,8 @@ impl ProxyRuntime {
                 {
                     return RuntimeApplyResult::status("unconfirmed");
                 }
+                #[cfg(any(target_os = "android", target_os = "ios"))]
+                self.schedule_mobile_tailnet_routes(pending.generation);
                 let mut result = RuntimeApplyResult::status("rejected");
                 if operation.state == daemon::RuntimeOperationState::RejectedUnapplied as i32
                     && operation
@@ -4807,6 +4854,8 @@ impl ProxyRuntime {
             if tailnet_context_changed {
                 self.restart_tailnet_relay_if_active(pending.generation);
             }
+            #[cfg(any(target_os = "android", target_os = "ios"))]
+            self.schedule_mobile_tailnet_routes(pending.generation);
             if !pending.plan.no_op {
                 self.arm_network_canary(pending.generation, pending.network_canary.clone());
             }
@@ -4992,6 +5041,8 @@ impl ProxyRuntime {
         if tailnet_changed {
             self.restart_tailnet_relay_if_active(pending.generation);
         }
+        #[cfg(any(target_os = "android", target_os = "ios"))]
+        self.schedule_mobile_tailnet_routes(pending.generation);
         let mut evidence = pending.mesh_evidence.clone();
         evidence.tailnet_token = tailnet_token;
         self.publish_mesh_route_runtime_receipt(evidence);

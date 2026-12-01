@@ -284,6 +284,87 @@ final class TunnelPlatform: NSObject, LibboxPlatformInterfaceProtocol, LibboxCom
         try apply(candidate, token: token)
         try publish(candidate, replacing: settings, reset: reset, token: token)
     }
+
+    /// Apply only a new route exclusion table to the running physical TUN.
+    /// Keep the original reader, descriptor, addresses, DNS and proxy in place.
+    func updateTailnetRouteExclusions(_ routes: TailnetRouteExclusions, generation: UInt64,
+                                     graphIsCurrent: () -> Bool) throws -> TunnelRouteProof {
+        guard settingsOperation.try() else { throw tunnelError("Another tunnel settings operation is already active") }
+        defer { settingsOperation.unlock() }
+        guard !nativeTun.blocksSettingsChanges, provider.acceptsSettings(generation) else {
+            throw tunnelError("The original native TUN route owner is no longer current")
+        }
+        stateLock.lock(); let settings = self.settings; let reset = settingsReset; stateLock.unlock()
+        guard let settings, settings.ipv4Settings != nil || settings.ipv6Settings != nil else {
+            throw tunnelError("Tunnel route settings are unavailable")
+        }
+        let ipv4Routes = settings.ipv4Settings?.excludedRoutes ?? []
+        let ipv6Routes = settings.ipv6Settings?.excludedRoutes ?? []
+        let installed = ipv4Routes.compactMap {
+            VpnRoutePrefix(address: $0.destinationAddress, ipv4Mask: $0.destinationSubnetMask)
+        } + ipv6Routes.compactMap {
+            VpnRoutePrefix(address: $0.destinationAddress, length: $0.destinationNetworkPrefixLength.intValue)
+        }
+        let expected = routes.expected.compactMap(VpnRoutePrefix.init)
+        guard installed.count == ipv4Routes.count + ipv6Routes.count,
+              expected.count == routes.expected.count, expected.count <= 4096 else {
+            throw tunnelError("The tunnel exclusion table is invalid or too large")
+        }
+        let enabled = { (route: VpnRoutePrefix) in
+            route.ipv4 ? settings.ipv4Settings != nil : settings.ipv6Settings != nil
+        }
+        let target = routes.target.compactMap(VpnRoutePrefix.init)
+        let targetValid = target.count == routes.target.count && target.count <= 4096
+        let desired = target.filter(enabled)
+        let installedTable = Set(installed)
+        let baselineMatches = installedTable == Set(expected.filter(enabled))
+        guard graphIsCurrent() else {
+            stateLock.lock(); let stillOriginal = self.settings === settings && settingsReset == reset; stateLock.unlock()
+            guard baselineMatches, stillOriginal, !nativeTun.blocksSettingsChanges,
+                  provider.acceptsSettings(generation) else {
+                throw tunnelError("The native route graph changed without confirming the original exclusion table")
+            }
+            return .retained
+        }
+        if targetValid, installedTable == Set(desired) { return .applied }
+        guard baselineMatches else {
+            throw tunnelError("The installed tunnel exclusion table no longer matches its baseline")
+        }
+        guard targetValid, let candidate = settings.copy() as? NEPacketTunnelNetworkSettings else { return .retained }
+        if let ipv4 = settings.ipv4Settings {
+            guard let copy = ipv4.copy() as? NEIPv4Settings else { return .retained }
+            copy.excludedRoutes = desired.filter(\.ipv4).map {
+                NEIPv4Route(destinationAddress: $0.address, subnetMask: $0.ipv4Mask)
+            }
+            candidate.ipv4Settings = copy
+        }
+        if let ipv6 = settings.ipv6Settings {
+            guard let copy = ipv6.copy() as? NEIPv6Settings else { return .retained }
+            copy.excludedRoutes = desired.filter { !$0.ipv4 }.map {
+                NEIPv6Route(destinationAddress: $0.address, networkPrefixLength: NSNumber(value: $0.length))
+            }
+            candidate.ipv6Settings = copy
+        }
+        do {
+            try apply(candidate, token: generation)
+            guard !nativeTun.blocksSettingsChanges, graphIsCurrent() else {
+                throw tunnelError("The tunnel route update was superseded")
+            }
+            try publish(candidate, replacing: settings, reset: reset, token: generation)
+            return .applied
+        } catch {
+            // Stop or reload has its own cleanup. Restore only this still-held
+            // generation; a late callback must never reinstall an old table.
+            stateLock.lock(); let stillOriginal = self.settings === settings && settingsReset == reset; stateLock.unlock()
+            guard stillOriginal, provider.acceptsSettings(generation) else { throw error }
+            do { try apply(settings, token: generation); return .retained }
+            catch {
+                provider.nativeResetIncomplete(settingsGeneration: generation, message: "Tunnel route rollback is unconfirmed")
+                throw error
+            }
+        }
+    }
+
     func triggerNativeCrash() throws { throw tunnelError("Native crash injection is disabled") }
     func writeDebugMessage(_ message: String?) { if let message { provider.logDebugMessage(message) } }
     func connectSSHAgent(_ ret0_: UnsafeMutablePointer<Int32>?) throws { throw tunnelError("SSH agent forwarding is unavailable on iOS") }

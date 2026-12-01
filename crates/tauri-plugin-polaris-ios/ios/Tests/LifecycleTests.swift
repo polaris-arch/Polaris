@@ -5,6 +5,16 @@ import Foundation
 struct LifecycleTests {
     private final class NativeSettings: NSObject { let value: String; init(_ value: String) { self.value = value } }
     private static func nativeTunTransactionCases() throws {
+        // The SDK's installed address/mask and the Core's canonical CIDR
+        // must describe the same network before any native route replacement.
+        let v4 = VpnRoutePrefix("100.64.0.0/10")
+        assert(v4?.address == "100.64.0.0" && v4?.ipv4Mask == "255.192.0.0")
+        assert(v4 == VpnRoutePrefix(address: "100.95.1.9", ipv4Mask: "255.192.0.0"))
+        let v6 = VpnRoutePrefix("fd7a:115c:a1e0::/48")
+        assert(v6 != nil && v6 == VpnRoutePrefix(address: "fd7a:115c:a1e0:0:0:0:0:1", length: 48))
+        assert(v6?.address == "fd7a:115c:a1e0::")
+        assert(VpnRoutePrefix(address: "100.64.0.0", ipv4Mask: "255.0.255.0") == nil)
+        assert(VpnRoutePrefix("::1/129") == nil)
         typealias Owner = TunnelNativeTunOwner<NativeSettings>
         let owner = Owner()
         let firstNetwork = NativeSettings("old")

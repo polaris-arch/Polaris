@@ -2,6 +2,7 @@ package com.polaris2.app.vpn
 
 import java.io.Closeable
 import java.util.concurrent.CountDownLatch
+import java.util.concurrent.FutureTask
 import java.util.concurrent.TimeUnit
 import org.junit.Assert.*
 import org.junit.Test
@@ -24,14 +25,19 @@ class NativeTunOwnerTest {
         var nextEstablish: (() -> Unit)? = null
         val settings = mutableListOf<String>()
         val descriptors = mutableListOf<Descriptor>()
+        private fun establish(name: String): Descriptor {
+            settings.add(name)
+            nextEstablish?.also { nextEstablish = null }?.invoke()
+            check(!failEstablish) { "establish failed" }
+            return Descriptor(descriptors.size + 10).also(descriptors::add)
+        }
         val owner = NativeTunOwner<String, Descriptor>(
             current = { check(owns && !revoked) }, stillOwner = { check(owns) },
-            establish = { name ->
-                settings.add(name)
-                nextEstablish?.also { nextEstablish = null }?.invoke()
-                check(!failEstablish) { "establish failed" }
-                Descriptor(descriptors.size + 10).also(descriptors::add)
-            }, fd = { it.number }, scope = { scope(it) }, onUnknown = { unknown++ },
+            establish = { name, beforeSystemCall ->
+                beforeSystemCall()
+                establish(name)
+            },
+            fd = { it.number }, scope = { scope(it) }, onUnknown = { unknown++ },
         )
         fun committed(name: String = "old"): Pair<NativeTunSession, Receipt> {
             val receipt = Receipt(name)
@@ -83,6 +89,78 @@ class NativeTunOwnerTest {
         assertEquals(0, h.descriptors[2].closes)
         oldReceipt.committed = true // Original Core publication participant reopens the rebuilt physical.
         assertEquals(scope("old"), h.owner.currentScope())
+    }
+
+    @Test fun routeHandoverRetainsTheOwnerAndJoinsAnOpenerOnAnotherThread() {
+        val h = Harness()
+        val (original, receipt) = h.committed()
+        assertTrue(h.owner.updatePublishedRoutes({ "target" }) { ownerId, open ->
+            assertEquals(original.ownerId, ownerId)
+            assertEquals(null, h.owner.currentScope())
+            val callback = FutureTask { open(false) }
+            Thread(callback).apply { isDaemon = true; start() }
+            assertEquals(11, callback.get(2, TimeUnit.SECONDS))
+            assertEquals(listOf(0, 0), h.descriptors.map { it.closes })
+            true
+        })
+        assertEquals(11, original.fileDescriptor())
+        assertTrue(receipt.published())
+        assertEquals(scope("target"), h.owner.currentScope())
+        assertEquals(listOf(1, 0), h.descriptors.map { it.closes })
+        assertTrue(h.owner.updatePublishedRoutes({ null }) { _, _ -> error("unchanged routes opened an interface") })
+    }
+
+    @Test fun routeHandoverDistinguishesUnchangedCompensatedAndUnknownInterfaces() {
+        val h = Harness()
+        val (original, _) = h.committed()
+        assertFalse(h.owner.updatePublishedRoutes({ "target" }, { error("queued handover expired") }) { _, open ->
+            assertTrue(runCatching { open(false) }.isFailure)
+            assertEquals(10, open(true))
+            false
+        })
+        assertEquals(10, original.fileDescriptor())
+        assertEquals(listOf("old"), h.settings)
+        assertEquals(listOf(0), h.descriptors.map { it.closes })
+        assertEquals(scope("old"), h.owner.currentScope())
+        assertEquals(0, h.unknown)
+        h.nextEstablish = { error("Binder threw after touching the interface") }
+        assertFalse(h.owner.updatePublishedRoutes({ "target" }) { _, open ->
+            assertTrue(runCatching { open(false) }.isFailure)
+            assertEquals(11, open(true))
+            false
+        })
+        assertEquals(listOf("old", "target", "old"), h.settings)
+        assertEquals(11, original.fileDescriptor())
+        assertEquals(scope("old"), h.owner.currentScope())
+        assertEquals(listOf(1, 0), h.descriptors.map { it.closes })
+        assertFalse(h.owner.updatePublishedRoutes({ "target" }) { _, open ->
+            assertEquals(12, open(false))
+            assertEquals(13, open(true))
+            false
+        })
+        assertEquals(13, original.fileDescriptor())
+        assertEquals(listOf(1, 1, 1, 0), h.descriptors.map { it.closes })
+        val unconfirmed = runCatching {
+            h.owner.updatePublishedRoutes({ "target" }) { _, open ->
+                assertEquals(14, open(false))
+                h.failEstablish = true
+                open(true)
+                false
+            }
+        }.exceptionOrNull()
+        assertTrue(unconfirmed is NativeTunRouteUnconfirmed)
+        assertEquals(null, h.owner.currentScope())
+        assertEquals(1, h.unknown)
+        assertEquals(listOf(1, 1, 1, 0, 0), h.descriptors.map { it.closes })
+        assertTrue(runCatching { h.owner.close() }.isFailure) // Core has not joined or retired the route owner.
+        h.owns = false
+        assertTrue(runCatching { original.retire() }.isFailure)
+        assertEquals(listOf(1, 1, 1, 0, 0), h.descriptors.map { it.closes })
+        h.owns = true
+        h.revoked = true
+        original.retire(); original.retire()
+        h.owner.close()
+        assertEquals(listOf(1, 1, 1, 1, 1), h.descriptors.map { it.closes })
     }
 
     @Test fun failedEstablishStillRequiresOldSettingsRestoration() {

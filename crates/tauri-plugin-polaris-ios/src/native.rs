@@ -1,8 +1,8 @@
 use super::lifecycle_state::LifecycleState;
 use serde::de::DeserializeOwned;
-use std::io::Read;
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
+use std::{collections::BTreeMap, io::Read};
 use tauri::plugin::mobile::PluginInvokeError;
 use tauri::plugin::PluginHandle;
 use tauri::Emitter;
@@ -1333,7 +1333,18 @@ pub fn prepare_start(config: &str, shared_generation: u64) -> Result<StartSessio
 }
 
 pub async fn start_prepared(custody: &StartSessionCustody) -> Result<ReadySessionReceipt, String> {
-    start_prepared_mode(custody, false, None).await
+    start_prepared_mode(custody, false, None, None).await
+}
+
+/// The saved-config projection for native diagnostics of this exact boot graph.
+/// The management credential stays with the saved configuration in the host.
+#[derive(Clone, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct ColdMeasurementStart {
+    pub saved_digest: String,
+    pub targets: BTreeMap<String, String>,
+    pub api_port: u16,
+    pub probe_port: u16,
 }
 
 fn expected_directory_source_identity() -> Result<String, String> {
@@ -1368,21 +1379,24 @@ fn directory_source_identity(source: &serde_json::Value) -> Result<String, Strin
 /// or configuration bytes to an unverified provider instance.
 pub async fn start_managed_prepared(
     custody: &StartSessionCustody,
+    measurement: Option<&ColdMeasurementStart>,
 ) -> Result<ReadySessionReceipt, String> {
-    start_prepared_mode(custody, true, None).await
+    start_prepared_mode(custody, true, None, measurement).await
 }
 
 pub async fn start_legacy_recovery_prepared(
     custody: &StartSessionCustody,
     report_digest: &str,
+    measurement: Option<&ColdMeasurementStart>,
 ) -> Result<ReadySessionReceipt, String> {
-    start_prepared_mode(custody, true, Some(report_digest)).await
+    start_prepared_mode(custody, true, Some(report_digest), measurement).await
 }
 
 async fn start_prepared_mode(
     custody: &StartSessionCustody,
     managed: bool,
     legacy_recovery_digest: Option<&str>,
+    measurement: Option<&ColdMeasurementStart>,
 ) -> Result<ReadySessionReceipt, String> {
     let expected_source = if managed {
         Some(expected_directory_source_identity()?)
@@ -1412,6 +1426,8 @@ async fn start_prepared_mode(
             "configContent": custody.0.config, "requestID": custody.request_id(),
             "managedBootstrap": managed, "expectedDirectorySourceIdentity": expected_source,
             "legacyRecoveryDigest": legacy_recovery_digest,
+            "measurementCapture": measurement.and_then(|capture| serde_json::to_string(capture).ok())
+                .filter(|capture| capture.len() <= 128 * 1024),
         }),
         // Far above any reasonable passcode-sheet stay: that save wait is user time,
         // and Swift bounds every other stage. Only a missing system callback reaches
@@ -1763,6 +1779,67 @@ pub async fn refresh_ready_session(
 }
 
 pub async fn observe_session(receipt: &ReadySessionReceipt) -> Result<(), String> {
+    use_bound_session(receipt, None).await.map(drop)
+}
+
+/// The exact Core generation and control state that produced the new TUN exclusions.
+pub struct TailnetRouteGraph {
+    pub incarnation: String,
+    pub applied_revision: u64,
+    pub effective_digest: String,
+    pub control_revision: u64,
+}
+
+pub enum TailnetRouteOutcome {
+    Applied,
+    Retained(String),
+    Unconfirmed(String),
+}
+
+#[derive(PartialEq, Eq, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+enum TailnetRouteProof {
+    Applied,
+    Retained,
+    NotSubmitted,
+}
+
+pub async fn apply_tailnet_route_exclusions(
+    receipt: &ReadySessionReceipt,
+    graph: &TailnetRouteGraph,
+    expected: &[String],
+    target: &[String],
+) -> TailnetRouteOutcome {
+    let routes = serde_json::json!({
+        "incarnation": graph.incarnation,
+        "appliedRevision": graph.applied_revision.to_string(),
+        "effectiveDigest": graph.effective_digest,
+        "controlRevision": graph.control_revision.to_string(),
+        "expected": expected,
+        "target": target,
+    })
+    .to_string();
+    if routes.len() > 128 * 1024 {
+        return TailnetRouteOutcome::Retained("The VPN route update exceeds its bound".into());
+    }
+    match use_bound_session(receipt, Some(routes)).await {
+        Ok(Some(TailnetRouteProof::Applied)) => TailnetRouteOutcome::Applied,
+        Ok(Some(TailnetRouteProof::Retained)) => {
+            TailnetRouteOutcome::Retained("iOS kept the previous VPN routes".into())
+        }
+        Ok(Some(TailnetRouteProof::NotSubmitted)) => {
+            TailnetRouteOutcome::Retained("iOS did not submit a VPN route change".into())
+        }
+        Ok(None) => TailnetRouteOutcome::Unconfirmed("iOS did not attest the route outcome".into()),
+        Err(reason) => TailnetRouteOutcome::Unconfirmed(reason),
+    }
+}
+
+async fn use_bound_session(
+    receipt: &ReadySessionReceipt,
+    route_exclusions: Option<String>,
+) -> Result<Option<TailnetRouteProof>, String> {
+    let is_route_update = route_exclusions.is_some();
     let accepts = || -> Result<bool, String> {
         Ok(state()
             .lock()
@@ -1770,39 +1847,57 @@ pub async fn observe_session(receipt: &ReadySessionReceipt) -> Result<(), String
             .accepts_receipt(receipt.native_generation, receipt.shared_generation))
     };
     if !accepts()? {
+        if is_route_update {
+            return Ok(Some(TailnetRouteProof::NotSubmitted));
+        }
         return Err("ReadyUnknown: iOS session receipt was superseded".into());
     }
     #[derive(serde::Deserialize)]
     #[serde(rename_all = "camelCase")]
     struct Observation {
         observation_nonce: String,
-        snapshot: TunnelStatus,
+        snapshot: Option<TunnelStatus>,
+        route_outcome: Option<TailnetRouteProof>,
     }
     let nonce = fresh_request_id()?;
-    let observed: Observation = call("observeSession", receipt.payload(&nonce), 12, None, None)
+    let mut payload = receipt.payload(&nonce);
+    let (command, timeout) = if let Some(exclusions) = route_exclusions {
+        payload["routeExclusions"] = exclusions.into();
+        ("applyTailnetRouteExclusions", 70)
+    } else {
+        ("observeSession", 12)
+    };
+    let observed: Observation = call(command, payload, timeout, None, None)
         .await
         .map_err(NativeCallFailure::message)?;
-    observed.snapshot.require_ready()?;
-    if !accepts()?
-        || observed.observation_nonce != nonce
-        || observed.snapshot.session_id.as_deref() != Some(receipt.session_id.as_str())
-        || observed.snapshot.request_id.as_deref() != Some(receipt.request_id.as_str())
-        || observed.snapshot.config_digest.as_deref() != Some(receipt.config_digest.as_str())
-        || observed.snapshot.extension_generation != Some(receipt.extension_generation)
-        || observed
-            .snapshot
-            .tailscale_store_scope
-            .as_ref()
-            .is_none_or(|scope| {
-                scope
-                    .validate_history(&receipt.config_digest, false)
-                    .is_err()
-                    || scope.instances() != receipt.original_instances.as_slice()
-            })
+    if !accepts()? || observed.observation_nonce != nonce {
+        return Err("ReadyUnknown: iOS live observation does not match the ready session".into());
+    }
+    if is_route_update
+        && observed.route_outcome == Some(TailnetRouteProof::NotSubmitted)
+        && observed.snapshot.is_none()
+    {
+        return Ok(observed.route_outcome);
+    }
+    let snapshot = observed
+        .snapshot
+        .ok_or("ReadyUnknown: iOS live snapshot is missing")?;
+    snapshot.require_ready()?;
+    if snapshot.session_id.as_deref() != Some(receipt.session_id.as_str())
+        || snapshot.request_id.as_deref() != Some(receipt.request_id.as_str())
+        || snapshot.config_digest.as_deref() != Some(receipt.config_digest.as_str())
+        || snapshot.extension_generation != Some(receipt.extension_generation)
+        || snapshot.tailscale_store_scope.as_ref().is_none_or(|scope| {
+            scope
+                .validate_history(&receipt.config_digest, false)
+                .is_err()
+                || scope.instances() != receipt.original_instances.as_slice()
+        })
+        || observed.route_outcome == Some(TailnetRouteProof::NotSubmitted)
     {
         return Err("ReadyUnknown: iOS live observation does not match the ready session".into());
     }
-    Ok(())
+    Ok(observed.route_outcome)
 }
 /// Refresh a previously observed original manager without manufacturing local
 /// start custody. Its same owner and complete original run history stay bound.
@@ -1837,21 +1932,49 @@ pub async fn refresh_observed_session(
     receipt.from_reload_observation(&observed.snapshot)
 }
 
-pub async fn observe_current_session() -> Result<ObservedSessionReceipt, String> {
+/// A fresh diagnostic observation. Consumers must also verify the authenticated
+/// Go management response before using its node or loopback port projection.
+pub struct ObservedMeasurement {
+    pub session: ObservedSessionReceipt,
+    pub capture: ColdMeasurementStart,
+    pub incarnation: String,
+    pub applied_revision: u64,
+    pub effective_digest: String,
+    pub control_revision: u64,
+}
+
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct MeasurementObservation {
+    generation: u64,
+    capture: ColdMeasurementStart,
+    incarnation: String,
+    applied_revision: String,
+    effective_digest: String,
+    control_revision: String,
+}
+
+async fn observe_current_provider(
+    include_measurement: bool,
+) -> Result<(ObservedSessionReceipt, Option<MeasurementObservation>), String> {
     #[derive(serde::Deserialize)]
     #[serde(rename_all = "camelCase")]
     struct Observation {
         observation_nonce: String,
         snapshot: TunnelStatus,
+        measurement: Option<MeasurementObservation>,
     }
-    let generation = state()
-        .lock()
-        .map_err(|_| "iOS VPN state lock poisoned")?
-        .generation();
+    let generation = || -> Result<u64, String> {
+        Ok(state()
+            .lock()
+            .map_err(|_| "iOS VPN state lock poisoned")?
+            .generation())
+    };
+    let before = generation()?;
     let nonce = fresh_request_id()?;
     let observed: Observation = call(
         "observeCurrentSession",
-        serde_json::json!({"observationNonce": nonce}),
+        serde_json::json!({"observationNonce": nonce, "includeMeasurement": include_measurement}),
         12,
         None,
         None,
@@ -1859,16 +1982,62 @@ pub async fn observe_current_session() -> Result<ObservedSessionReceipt, String>
     .await
     .map_err(NativeCallFailure::message)?;
     if observed.observation_nonce != nonce
-        || state()
-            .lock()
-            .map_err(|_| "iOS VPN state lock poisoned")?
-            .generation()
-            != generation
+        || generation()? != before
+        || observed.measurement.is_some() != include_measurement
     {
         return Err("ReadyUnknown: Current native observation was superseded".into());
     }
-    ObservedSessionReceipt::from_live(&observed.snapshot)
+    Ok((
+        ObservedSessionReceipt::from_live(&observed.snapshot)?,
+        observed.measurement,
+    ))
 }
+
+pub async fn observe_current_session() -> Result<ObservedSessionReceipt, String> {
+    observe_current_provider(false)
+        .await
+        .map(|(session, _)| session)
+}
+
+pub async fn observe_current_measurement() -> Result<ObservedMeasurement, String> {
+    let (session, view) = observe_current_provider(true).await?;
+    let view = view.ok_or("ReadyUnknown: The original VPN did not attest its measurement graph")?;
+    let digest = |value: &str| {
+        value.len() == 64
+            && value
+                .bytes()
+                .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
+    };
+    let revision = |value: &str| {
+        value
+            .parse::<u64>()
+            .ok()
+            .filter(|revision| revision.to_string() == value)
+    };
+    if view.generation != session.extension_generation()
+        || view.incarnation.trim().is_empty()
+        || view.incarnation.len() > 256
+        || !digest(&view.effective_digest)
+        || !digest(&view.capture.saved_digest)
+        || view.capture.api_port == 0
+        || view.capture.probe_port == 0
+        || view.capture.api_port == view.capture.probe_port
+    {
+        return Err("ReadyUnknown: The original VPN measurement observation changed".into());
+    }
+    Ok(ObservedMeasurement {
+        session,
+        capture: view.capture,
+        incarnation: view.incarnation,
+        applied_revision: revision(&view.applied_revision)
+            .filter(|revision| *revision > 0)
+            .ok_or("ReadyUnknown: The VPN measurement revision is invalid")?,
+        effective_digest: view.effective_digest,
+        control_revision: revision(&view.control_revision)
+            .ok_or("ReadyUnknown: The VPN measurement control revision is invalid")?,
+    })
+}
+
 pub fn started() -> bool {
     state().lock().map(|state| state.running()).unwrap_or(false)
 }

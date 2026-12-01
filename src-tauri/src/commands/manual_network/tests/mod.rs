@@ -309,6 +309,7 @@ impl ManualOperation for MockOperation {
             request_id: "action".into(),
             main_generation: 7,
             start_time: Some(123),
+            ios_measurement_epoch: None,
         }
     }
     async fn ip_info(&self, (): &()) -> Result<Value, ManualCheckFailure> {
@@ -564,6 +565,7 @@ fn invalid_selected_target_is_rejected_before_start_and_context_is_metadata_only
         request_id: "action".into(),
         main_generation: 7,
         start_time: None,
+        ios_measurement_epoch: None,
     })
     .unwrap();
     assert!(value.get("startTime").is_none());

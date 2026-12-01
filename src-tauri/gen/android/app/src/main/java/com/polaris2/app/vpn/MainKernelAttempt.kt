@@ -120,6 +120,10 @@ internal class MainKernelAttempt<Server>(
         return if (revoked) null else result
     }
 
+    fun nativeTunForRouteUpdate(): AndroidNativeTunBridge? = synchronized(this) {
+        if (revoked || !startAcknowledged) null else tun as? AndroidNativeTunBridge
+    }
+
     /** The detached fd is closed by the Stop job outside BoxService's lock. */
     fun revokeAndDetachTun(): Closeable? {
         val previous = synchronized(this) {

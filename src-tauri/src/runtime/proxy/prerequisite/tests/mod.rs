@@ -58,6 +58,35 @@ fn final_emission_includes_unselected_ts_and_excludes_peeled_targets() {
         final_targets(&parsed, &final_config),
         BTreeMap::from([("second".into(), "Second".into())])
     );
+    let mut emitted: polaris_config_engine::singbox::SingBoxConfig =
+        serde_json::from_value(serde_json::json!({
+            "log":{"level":"info","timestamp":true},
+            "services":[{"type":"api","listen":"127.0.0.1","listen_port":9876}],
+            "inbounds":[{"type":"mixed","tag":"probe-proxy-in","listen":"127.0.0.1","listen_port":9878}],
+            "outbounds":[{"type":"socks","tag":"First"}],
+            "endpoints":[{"type":"tailscale","tag":"Second"}],
+        })).unwrap();
+    let targets = |config: &_, api, probe| ios_measurement_targets(&parsed, config, api, probe);
+    assert_eq!(
+        targets(&emitted, 9876, 9878),
+        Some(final_targets(
+            &parsed,
+            &serde_json::to_value(&emitted).unwrap()
+        ))
+    );
+    emitted.outbounds.clear();
+    assert_eq!(
+        targets(&emitted, 9876, 9878),
+        Some(final_targets(&parsed, &final_config))
+    );
+    assert!(targets(&emitted, 9877, 9878).is_none());
+    assert!(targets(&emitted, 9876, 9877).is_none());
+    emitted.inbounds[0].listen = Some("0.0.0.0".into());
+    assert!(targets(&emitted, 9876, 9878).is_none());
+    emitted.inbounds[0].listen = Some("127.0.0.1".into());
+    emitted.inbounds[0].tag = "mixed-in".into();
+    assert!(targets(&emitted, 9876, 9878).is_none());
+
     let mut ticket = ticket();
     ticket.binding.target_ids = vec!["first".into()];
     assert_eq!(
@@ -1057,6 +1086,26 @@ async fn stop_between_pending_and_dispatch_then_new_start_uses_new_producer() {
         .gate
         .claim_generation(None, polaris_core_supervisor::LifecycleKind::Stop)
         .unwrap();
+    let binding = ActionBinding::new(
+        NormalMainAction::ManualNetworkCheck,
+        "existing-after-stop".into(),
+        &runtime.config.current().unwrap(),
+        Vec::new(),
+        None,
+    )
+    .unwrap()
+    .existing_only();
+    assert!(matches!(
+        runtime.await_normal_main(binding).await,
+        Err(MainPrerequisiteError::ReadyUnknown)
+    ));
+    assert_eq!(runtime.core_generation(), stop_generation);
+    assert!(runtime
+        .normal_start
+        .lock()
+        .unwrap()
+        .as_ref()
+        .is_some_and(|start| Arc::ptr_eq(&start.identity, &old_cell)));
     let mut new = runtime
         .normal_start_completion(post_admission_failure_config())
         .unwrap();

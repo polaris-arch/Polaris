@@ -88,7 +88,7 @@ pub(super) fn tcp_leaf<'a>(
 
 /// Block is a generated reject policy, not a selector member. Both applied R and
 /// this generation's startup policy must attest it; desired D is never consulted.
-fn runtime_exit_id(
+pub(super) fn runtime_exit_id(
     running: Option<&Value>,
     startup: Option<&Value>,
     groups: &[Group],

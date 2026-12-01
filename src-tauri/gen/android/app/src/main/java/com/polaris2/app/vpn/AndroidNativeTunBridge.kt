@@ -1,6 +1,7 @@
 package com.polaris2.app.vpn
 
 import android.os.ParcelFileDescriptor
+import android.os.SystemClock
 import io.nekohasekai.libbox.CommandServer
 import io.nekohasekai.libbox.TunOptions
 import java.io.Closeable
@@ -10,14 +11,26 @@ import java.lang.reflect.Method
 import java.lang.reflect.Proxy
 
 /** Fully configured Builder is private and never mutated after capture; establish replays its inputs. */
-internal class AndroidTunSettings(val scope: TunScope, private val open: () -> ParcelFileDescriptor) {
-    fun establish(): ParcelFileDescriptor = open()
+internal class AndroidTunSettings(
+    val scope: TunScope,
+    val rebuildRoutes: (List<String>, List<String>) -> AndroidTunSettings?,
+    private val open: (() -> Unit) -> ParcelFileDescriptor,
+) {
+    fun establish(beforeSystemCall: () -> Unit = {}): ParcelFileDescriptor = open(beforeSystemCall)
 }
+
+internal data class AndroidTunRouteGraph(
+    val incarnation: String,
+    val revision: Long,
+    val effectiveDigest: String,
+    val controlRevision: Long,
+)
 
 /** Optional generated V1 binding. No reference to absent AAR types reaches Kotlin compilation. */
 internal class AndroidNativeTunBridge(
     val attempt: MainKernelAttempt<CommandServer>,
     private val capture: (TunOptions) -> AndroidTunSettings,
+    private val readAdmission: (CommandServer) -> RuntimeProtocolAdmission,
     private val current: () -> Unit,
     stillOwner: () -> Unit,
     onUnknown: (Throwable) -> Unit,
@@ -30,6 +43,45 @@ internal class AndroidNativeTunBridge(
     fun installLegacy(settings: AndroidTunSettings, descriptor: ParcelFileDescriptor): Int = owner.installLegacy(settings, descriptor)
     fun currentScope(): TunScope? = owner.currentScope()
     override fun close() = owner.close()
+
+    fun updateRoutes(graph: AndroidTunRouteGraph, expected: List<String>, target: List<String>,
+                     deadlineElapsedMillis: Long): Boolean? = synchronized(attempt.operationLock) {
+        fun checkDeadline() = check(SystemClock.elapsedRealtime() < deadlineElapsedMillis) { "android: route handover request expired" }
+        checkDeadline()
+        current()
+        check(attempt.ownershipState() == "acknowledged") { "android: no acknowledged original TUN" }
+        val server = checkNotNull(attempt.prepared.getNow(null))
+        val update = server.javaClass.methods.singleOrNull { it.name == "updateAndroidTunRoutes" && it.parameterTypes.size == 6 }
+            ?: return@synchronized null // Older AAR; no route settings have been attempted.
+        check(platformProxy != null) { "android: no original V1 TUN" }
+        val openerType = update.parameterTypes.last()
+        check(update.parameterTypes.dropLast(1) == listOf(String::class.java, String::class.java, Long::class.javaPrimitiveType,
+            String::class.java, Long::class.javaPrimitiveType) && update.returnType == Boolean::class.javaPrimitiveType)
+        check(openerType.isInterface && openerType.name == "io.nekohasekai.libbox.AndroidTunRouteOpener")
+        val open = openerType.methods.single { it.name == "open" }
+        check(open.parameterTypes.toList() == listOf(Boolean::class.javaPrimitiveType) && open.returnType == Int::class.javaPrimitiveType)
+        fun verifyGraph() {
+            current()
+            val admission = readAdmission(server)
+            val identity = RuntimeProtocolAdmission.Identity(graph.incarnation, graph.revision.toString(), graph.effectiveDigest)
+            check(admission.identity == identity && admission.controlRevision == graph.controlRevision.toString()) {
+                "android: route handover graph is no longer active"
+            }
+        }
+        verifyGraph()
+        val changed = owner.updatePublishedRoutes({ it.rebuildRoutes(expected, target) }, ::checkDeadline) { ownerId, opener ->
+            checkDeadline()
+            val proxy = Proxy.newProxyInstance(openerType.classLoader, arrayOf(openerType)) { receiver, method, args ->
+                objectMethod(receiver, method, args) ?: if (method == open) opener(checkNotNull(args)[0] as Boolean)
+                    else error("android: unexpected native route opener method")
+            }
+            invoke(server, update, ownerId, graph.incarnation, graph.revision, graph.effectiveDigest, graph.controlRevision, proxy) as Boolean
+        }
+        if (changed) {
+            try { verifyGraph() } catch (failure: Throwable) { throw NativeTunRouteUnconfirmed(failure) }
+        }
+        changed
+    }
 
     fun register(server: CommandServer): Boolean {
         current()

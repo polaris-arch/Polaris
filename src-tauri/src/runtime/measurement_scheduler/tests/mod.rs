@@ -1885,6 +1885,7 @@ fn sample_between_rounds(
                 &members,
                 &ReadContext {
                     pool_graph: None,
+                    ios_measurement_epoch: None,
                     core_binary_sha256: None,
                     main_generation: Some(1),
                     fingerprints: &fingerprints,
@@ -2133,6 +2134,7 @@ fn selectable_at(
             &ids(&["a"]),
             &ReadContext {
                 pool_graph: None,
+                ios_measurement_epoch: None,
                 core_binary_sha256: None,
                 main_generation: Some(1),
                 fingerprints: &fingerprints,

@@ -133,6 +133,8 @@ impl ApiReadbackBinding {
                 }
                 control.as_ref().clone().retain_lifetime(lease)
             }
+            #[cfg(target_os = "ios")]
+            (None, Some(control)) if control.captured_transport_live() => control.as_ref().clone(),
             (None, None) => {
                 SingBoxApiClient::connect(Endpoint::new("127.0.0.1", self.port), self.secret)
                     .await?
@@ -341,6 +343,15 @@ impl ProxyRuntime {
         &self,
         ticket: Option<&super::ReadyMainTicket>,
     ) -> Option<ApiReadbackBinding> {
+        #[cfg(target_os = "ios")]
+        if let Some(control) = ticket.and_then(super::ReadyMainTicket::ios_measurement_client) {
+            return Some(ApiReadbackBinding {
+                port: 0,
+                secret: String::new(),
+                epoch: None,
+                control: Some(control),
+            });
+        }
         match self.managed_readback_binding(ticket) {
             Ok(Some(binding)) => return Some(binding),
             Err(()) => return None,

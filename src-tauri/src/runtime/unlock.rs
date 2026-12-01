@@ -205,6 +205,11 @@ pub struct UnlockPublicationFence {
 /// 这样组合面门能证「事件真 emit」而无需 Tauri 运行时。对齐本仓「纯逻辑 + 注入 I/O」架构
 /// （`events.rs` 是被注入的那一侧）。
 pub trait UnlockEventSink {
+    /// Reconfirm an externally owned provider before publishing a settled round. No synchronous
+    /// publication lock is held across this await; commit_epoch still checks the local fences.
+    fn confirm_publication(&self) -> impl std::future::Future<Output = bool> + Send {
+        std::future::ready(true)
+    }
     /// Explicit manual consumers bind I/O and commit to the private main ticket.
     /// Ordinary/background consumers retain their existing epoch-only contract.
     fn is_current(&self) -> bool {
@@ -825,7 +830,7 @@ impl UnlockRuntime {
     {
         // Admission identity precedes the wait and covers every existing commit fence.
         let _run_guard = self.run_lock.lock().await;
-        if self.epoch() != epoch0 || !sink.is_current() {
+        if self.epoch() != epoch0 || !sink.is_current() || !sink.confirm_publication().await {
             return UnlockSnapshot::default();
         }
 
@@ -882,7 +887,11 @@ impl UnlockRuntime {
 
         // ── item 2 就绪门退避：egress trace 兼作「inbound 已就绪」探针（首次即时探 + 失败退避重试 7 次 +
         //    B1 flap 确认）。拿到有效 egress = 就绪，兼作轮首出口锚（bracket）。──
-        let egress0 = match self.probe_ready(http, sink, epoch0, deadline).await {
+        let readiness = self.probe_ready(http, sink, epoch0, deadline).await;
+        if !sink.confirm_publication().await {
+            return UnlockSnapshot::default();
+        }
+        let egress0 = match readiness {
             Some(e) => e,
             None => {
                 // 退避期/探测期被 invalidate（epoch 变）→ 丢弃本轮（陈旧，不提交 notReady 污染新出口）。
@@ -1004,7 +1013,7 @@ impl UnlockRuntime {
         // ── 归属校验：epoch 变了（并发 invalidate）或出口漂移 → 丢弃，不 commit，广播失效自动重跑 ──
         // **这是「决不把 A 出口的结果标给 B 出口」的门**。
         let epoch_changed = self.epoch() != epoch0;
-        if !sink.is_current() {
+        if !sink.is_current() || !sink.confirm_publication().await {
             return UnlockSnapshot::default();
         }
         if epoch_changed || egress_moved {
@@ -1247,7 +1256,7 @@ impl UnlockRuntime {
         let fresh = run_checkers_budgeted(http, &timeout_ids, deadline, |_, _| {}).await;
 
         // epoch 守卫：补测期间有 invalidate → 丢弃（归属 bracket 的补测腿），一个 emit 都不发。
-        if self.epoch() != epoch0 || !sink.is_current() {
+        if self.epoch() != epoch0 || !sink.is_current() || !sink.confirm_publication().await {
             return false;
         }
 

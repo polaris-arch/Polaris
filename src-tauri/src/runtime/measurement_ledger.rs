@@ -40,6 +40,7 @@ pub(crate) struct LedgerEntry {
     pub(crate) identity: ResultIdentity,
     pub(crate) connection_digest: Option<String>,
     pub(crate) pool_graph: Option<Arc<str>>,
+    ios_measurement_epoch: Option<String>,
     /// 入账那一刻的前台代次。
     pub(crate) foreground_epoch: u64,
     /// 到这一条为止的连续失败次数（成功即归零；手动测过即从头数；换核世代或切网时清零）。
@@ -112,6 +113,7 @@ pub(crate) struct Candidates {
 pub(crate) struct ReadContext<'a> {
     /// A graph-bound pool result requires the current runtime's publication.
     pub(crate) pool_graph: Option<&'a str>,
+    pub(crate) ios_measurement_epoch: Option<&'a str>,
     /// Outer None is an unbound pure-logic fixture; production supplies Some.
     /// Some(None) is unknown and cannot make a measurement current.
     pub(crate) core_binary_sha256: Option<Option<&'a str>>,
@@ -292,6 +294,7 @@ impl MeasurementLedger {
             recorded_mono,
             None,
             None,
+            None,
         )
     }
 
@@ -308,6 +311,7 @@ impl MeasurementLedger {
         recorded_mono: u64,
         captured_foreground_epoch: Option<u64>,
         pool_graph: Option<Arc<str>>,
+        ios_measurement_epoch: Option<&str>,
     ) -> bool {
         let key = result_key(node_id, &identity);
         let mut inner = self.lock();
@@ -321,8 +325,12 @@ impl MeasurementLedger {
             return false;
         }
         let manual = identity.origin == SpeedTestOrigin::Manual;
-        let previous_failures = stored
-            .filter(|entry| !manual && entry.pool_graph == pool_graph)
+        let previous = stored.filter(|entry| {
+            entry.pool_graph == pool_graph
+                && entry.ios_measurement_epoch.as_deref() == ios_measurement_epoch
+        });
+        let previous_failures = previous
+            .filter(|_| !manual)
             .map_or(0, |entry| entry.consecutive_failures);
         let entry = LedgerEntry {
             consecutive_failures: if measured.is_ok() {
@@ -333,9 +341,7 @@ impl MeasurementLedger {
             last_ok_at: if measured.is_ok() {
                 Some(identity.measured_at)
             } else {
-                stored
-                    .filter(|entry| entry.pool_graph == pool_graph)
-                    .and_then(|entry| entry.last_ok_at)
+                previous.and_then(|entry| entry.last_ok_at)
             },
             foreground_epoch,
             recorded_mono,
@@ -343,6 +349,7 @@ impl MeasurementLedger {
             measured,
             connection_digest,
             pool_graph,
+            ios_measurement_epoch: ios_measurement_epoch.map(str::to_owned),
             identity,
         };
         if entry.identity.path == crate::commands::speedtest::MeasurePath::Candidate
@@ -494,6 +501,9 @@ fn ledger_stale(
     node_id: &str,
     context: &ReadContext<'_>,
 ) -> Option<LedgerStale> {
+    if entry.ios_measurement_epoch.as_deref() != context.ios_measurement_epoch {
+        return Some(LedgerStale::Identity(StaleReason::Instance));
+    }
     if let Some(expected) = context.core_binary_sha256 {
         if expected.is_none() || entry.identity.core_binary_sha256.as_deref() != expected {
             return Some(LedgerStale::Identity(StaleReason::Instance));

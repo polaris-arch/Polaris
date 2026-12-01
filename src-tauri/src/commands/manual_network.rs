@@ -7,7 +7,7 @@ use std::time::Duration;
 
 use async_trait::async_trait;
 use polaris_config_engine::user_config::app_config::UserConfig;
-use polaris_config_engine::user_config::dns_constants::is_sentinel_selection;
+use polaris_config_engine::user_config::dns_constants::{is_sentinel_selection, BLOCK_SERVER_ID};
 use polaris_net_stack::safe_redirect::{FetchInit, GuardedTarget, HttpClient, MinimalResponse};
 use polaris_unlock::http::{UnlockHttp, UnlockRequest, UnlockResponse};
 use polaris_unlock::UnlockSnapshot;
@@ -51,6 +51,8 @@ pub struct ManualCheckContext {
     main_generation: u64,
     #[serde(skip_serializing_if = "Option::is_none")]
     start_time: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    ios_measurement_epoch: Option<String>,
 }
 
 #[derive(Debug, Serialize)]
@@ -188,6 +190,16 @@ fn manual_slot() -> &'static ManualSlot {
 #[async_trait]
 pub(super) trait ManualBindingGuard: Send + Sync {
     fn check(&self) -> Result<(), ManualCheckFailure>;
+    fn is_observed_session(&self) -> bool {
+        false
+    }
+    async fn check_io(&self) -> Result<(), ManualCheckFailure> {
+        if self.is_observed_session() {
+            self.check()
+        } else {
+            self.validate().await
+        }
+    }
     /// Local detector predicates only; never reenter producer/config while committing.
     fn check_local(&self) -> Result<(), ManualCheckFailure> {
         Ok(())
@@ -214,6 +226,9 @@ struct BoundMain {
 
 #[async_trait]
 impl ManualBindingGuard for BoundMain {
+    fn is_observed_session(&self) -> bool {
+        self.ticket.ios_measurement_epoch().is_some()
+    }
     fn commit<T>(
         &self,
         commit: impl FnOnce() -> Result<T, ManualCheckFailure>,
@@ -287,9 +302,9 @@ pub(super) struct GuardedHttp<'a, H, G> {
 
 impl<H: HttpClient, G: ManualBindingGuard> HttpClient for GuardedHttp<'_, H, G> {
     async fn fetch(&self, url: &str, init: &FetchInit) -> Result<MinimalResponse, String> {
-        self.guard.validate().await.map_err(|error| error.code)?;
+        self.guard.check_io().await.map_err(|error| error.code)?;
         let result = self.http.fetch(url, init).await;
-        self.guard.validate().await.map_err(|error| error.code)?;
+        self.guard.check_io().await.map_err(|error| error.code)?;
         result
     }
 
@@ -299,9 +314,9 @@ impl<H: HttpClient, G: ManualBindingGuard> HttpClient for GuardedHttp<'_, H, G> 
         init: &FetchInit,
         target: &GuardedTarget,
     ) -> Result<MinimalResponse, String> {
-        self.guard.validate().await.map_err(|error| error.code)?;
+        self.guard.check_io().await.map_err(|error| error.code)?;
         let result = self.http.fetch_guarded(url, init, target).await;
-        self.guard.validate().await.map_err(|error| error.code)?;
+        self.guard.check_io().await.map_err(|error| error.code)?;
         result
     }
 }
@@ -314,11 +329,11 @@ pub(super) struct GuardedUnlock<'a, H, G> {
 #[async_trait]
 impl<H: UnlockHttp, G: ManualBindingGuard> UnlockHttp for GuardedUnlock<'_, H, G> {
     async fn request(&self, request: &UnlockRequest) -> UnlockResponse {
-        if let Err(error) = self.guard.validate().await {
+        if let Err(error) = self.guard.check_io().await {
             return UnlockResponse::err(error.code);
         }
         let result = self.http.request(request).await;
-        if let Err(error) = self.guard.validate().await {
+        if let Err(error) = self.guard.check_io().await {
             return UnlockResponse::err(error.code);
         }
         result
@@ -404,11 +419,15 @@ impl ManualOperation for ProductionOperation {
             .local_http_proxy()
             .filter(|proxy| proxy.port != 0)
             .ok_or_else(|| ManualCheckFailure::new("readyUnknown"))?;
-        let exit_blocked = self
-            .app
-            .try_state::<AppRuntime>()
-            .map(|state| super::unlock::compute_selected_exit_blocked(&state, true))
-            .ok_or_else(|| ManualCheckFailure::new("readyUnknown"))?;
+        let exit_blocked = if main.ticket.ios_measurement_epoch().is_some() {
+            main.ticket.ios_measurement_server_id() == Some(BLOCK_SERVER_ID)
+        } else {
+            let state = self
+                .app
+                .try_state::<AppRuntime>()
+                .ok_or_else(|| ManualCheckFailure::new("readyUnknown"))?;
+            super::unlock::compute_selected_exit_blocked(&state, true)
+        };
         main.check()?;
         Ok(PreparedManual {
             main,
@@ -422,6 +441,7 @@ impl ManualOperation for ProductionOperation {
             request_id: ready.main.ticket.request_id().into(),
             main_generation: ready.main.ticket.generation(),
             start_time: ready.main.ticket.start_time(),
+            ios_measurement_epoch: ready.main.ticket.ios_measurement_epoch().map(str::to_owned),
         }
     }
 
@@ -437,7 +457,7 @@ impl ManualOperation for ProductionOperation {
     }
 
     async fn unlock(&self, ready: &PreparedManual) -> Result<UnlockSnapshot, ManualCheckFailure> {
-        ready.main.validate().await?;
+        ready.main.check_io().await?;
         super::unlock::run_bound_unlock_cycle(
             &self.app,
             &self.unlock,
@@ -470,6 +490,7 @@ pub async fn manual_network_check(
     app: AppHandle,
     request_id: String,
     force: Option<bool>,
+    allow_start: Option<bool>,
 ) -> ApiResponse<ManualCheckResponse> {
     let result = async {
         let (saved, proxy, http, unlock) = {
@@ -501,7 +522,11 @@ pub async fn manual_network_check(
             proxy,
             http,
             unlock,
-            binding,
+            binding: if allow_start.unwrap_or(false) {
+                binding
+            } else {
+                binding.existing_only()
+            },
             request: Arc::clone(&lease.request),
             force: force.unwrap_or(false),
         };

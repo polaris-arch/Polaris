@@ -36,6 +36,9 @@ struct UnlockBinding<'a, G> {
 
 #[async_trait::async_trait]
 impl<G: ManualBindingGuard> ManualBindingGuard for UnlockBinding<'_, G> {
+    fn is_observed_session(&self) -> bool {
+        self.main.is_observed_session()
+    }
     fn commit<T>(
         &self,
         commit: impl FnOnce() -> Result<T, ManualCheckFailure>,
@@ -71,17 +74,23 @@ impl<G: ManualBindingGuard> polaris_unlock::UnlockHttp for BoundUnlockClient<'_,
         &self,
         request: &polaris_unlock::UnlockRequest,
     ) -> polaris_unlock::UnlockResponse {
+        let check = || self.guard.check().map_err(|error| error.code);
+        if self.guard.is_observed_session() {
+            return self.client.request_guarded(request, &check).await;
+        }
         self.client
-            .request_fresh_guarded(
-                request,
-                &|| self.guard.check().map_err(|error| error.code),
-                &|| async { self.guard.validate().await.map_err(|error| error.code) },
-            )
+            .request_fresh_guarded(request, &check, &|| async {
+                self.guard.validate().await.map_err(|error| error.code)
+            })
             .await
     }
 }
 
 impl<G: ManualBindingGuard, S: UnlockEventSink> UnlockEventSink for BoundUnlockSink<'_, G, S> {
+    fn confirm_publication(&self) -> impl std::future::Future<Output = bool> + Send {
+        let guard = self.guard;
+        async move { !guard.is_observed_session() || guard.validate().await.is_ok() }
+    }
     fn with_current_commit(&self, commit: &mut dyn FnMut() -> bool) -> bool {
         self.guard.commit(|| Ok(commit())).unwrap_or(false)
     }
@@ -89,7 +98,7 @@ impl<G: ManualBindingGuard, S: UnlockEventSink> UnlockEventSink for BoundUnlockS
         self.guard.check().is_ok()
     }
     fn progress(&self, service_id: &str, result: &polaris_unlock::UnlockResult) {
-        if self.is_current() {
+        if !self.guard.is_observed_session() && self.is_current() {
             self.sink.progress(service_id, result);
         }
     }
@@ -111,7 +120,10 @@ impl<G: ManualBindingGuard, S: UnlockEventSink> UnlockEventSink for BoundUnlockS
         service_id: &str,
         result: &polaris_unlock::UnlockResult,
     ) {
-        self.sink.progress(service_id, result);
+        // The observed provider is revalidated once before the complete round is published.
+        if !self.guard.is_observed_session() {
+            self.sink.progress(service_id, result);
+        }
     }
     fn updated_committed(
         &self,
@@ -152,6 +164,9 @@ pub(super) async fn run_bound_unlock_cycle<G: ManualBindingGuard + Clone + 'stat
         guard: &guard,
     };
     if let Some(reason) = unlock_gate_reason(true, local_proxy.port, exit_blocked) {
+        if guard.is_observed_session() {
+            guard.validate().await?;
+        }
         let snapshot = UnlockSnapshot::blocked(reason);
         if !unlock.publish_terminal(&sink, epoch, &snapshot) {
             return Err(ManualCheckFailure::new("superseded"));

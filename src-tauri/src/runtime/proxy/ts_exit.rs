@@ -301,6 +301,8 @@ impl ProxyRuntime {
         if identity_changed {
             self.restart_tailnet_relay_if_active(my_gen);
         }
+        #[cfg(any(target_os = "android", target_os = "ios"))]
+        self.schedule_mobile_tailnet_routes(my_gen);
         self.reconcile_ts_exit_block(my_gen);
         true
     }

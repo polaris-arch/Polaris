@@ -114,6 +114,8 @@ pub use pending_changes::PendingChangesSummary;
 #[cfg(test)]
 use platform_contracts::enumerate_own_lan_cidrs;
 use platform_contracts::platform_tag;
+#[cfg(target_os = "ios")]
+pub use prerequisite::IosMeasurementStatus;
 pub(crate) use process_supervision::pid_alive;
 #[cfg(unix)]
 pub(crate) use process_supervision::send_signal;
@@ -320,6 +322,10 @@ pub struct ProxyStatus {
     #[cfg(target_os = "ios")]
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ios_system_vpn: Option<IosSystemVpnPhase>,
+    /// Read-only eligibility for measurements of a confirmed cold-host session.
+    #[cfg(target_os = "ios")]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ios_measurement: Option<IosMeasurementStatus>,
     /// sing-box 进程 pid（未运行=0）。
     #[serde(default, skip_serializing_if = "is_zero_u32")]
     pub pid: u32,
@@ -1404,10 +1410,24 @@ struct IosMainCustody {
     ready: Option<tauri_plugin_polaris_ios::ReadySessionReceipt>,
     stop_target: Option<Arc<tauri_plugin_polaris_ios::StopSessionTarget>>,
     stopped: Option<Arc<tauri_plugin_polaris_ios::StoppedSessionReceipt>>,
+    measurement: Option<Arc<prerequisite::ColdIosMeasurement>>,
 }
 
 #[cfg(target_os = "ios")]
 impl IosMainCustody {
+    fn has_measurement(&self, proof: &Arc<prerequisite::ColdIosMeasurement>) -> bool {
+        self.measurement
+            .as_ref()
+            .is_some_and(|current| Arc::ptr_eq(current, proof))
+    }
+
+    fn live_observed_session(&self) -> Option<&tauri_plugin_polaris_ios::ObservedSessionReceipt> {
+        match &self.origin {
+            IosMainOrigin::Observed(session) if self.stopped.is_none() => Some(session),
+            _ => None,
+        }
+    }
+
     fn observed(
         generation: u64,
         observed: tauri_plugin_polaris_ios::ObservedSessionReceipt,
@@ -1420,6 +1440,7 @@ impl IosMainCustody {
             ready: None,
             stop_target: None,
             stopped: None,
+            measurement: None,
         }
     }
 

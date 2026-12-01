@@ -2532,9 +2532,9 @@ const CFG_REGISTRY: &[CfgSite] = &[
     (
         "src-tauri/src/runtime/proxy/tailnet_rules.rs",
         "any(target_os = \"android\", target_os = \"ios\", test)",
-        14,
+        16,
         IosSide::WithAndroid,
-        "Mobile reconnect advice retains only generation-bound sparse gaps. Host tests exercise the same projection.",
+        "Both mobile targets share the same bounded live Tailnet routes and generation-bound fallback. Host tests exercise the same admission and receipt bookkeeping.",
     ),
     (
         "src-tauri/src/runtime/proxy/tailnet_rules.rs",
@@ -2548,7 +2548,7 @@ const CFG_REGISTRY: &[CfgSite] = &[
         "any(target_os = \"android\", target_os = \"ios\", test)",
         1,
         IosSide::WithAndroid,
-        "Qualified mobile Main STATUS can update reconnect advice without changing native routing or ownership.",
+        "Qualified mobile Main STATUS supplies the exact current binding to native route admission and reconnect advice.",
     ),
     (
         "src-tauri/src/runtime/proxy/tailnet_rules.rs",
@@ -3716,7 +3716,7 @@ const CFG_REGISTRY: &[CfgSite] = &[
     ("src-tauri/src/runtime/proxy/prerequisite.rs", "all(test, not(target_os = \"ios\"))", 1, IosSide::WithAndroid, "原registry/mock依赖注入夹具只供host测试核同一个Mesh/Proxy实际gate、原producer和saved CAS。求值器test=false的release/debug两移动端同不编译；不发行iOS NE回执或owner事实。"),
     ("src-tauri/src/runtime/tailscale_login_core.rs", "not(target_os = \"ios\")", 3, IosSide::DiffersRight, "三个原start_attempt_inner非iOS局部分派保PC/Android独立登录路径；activate_pc_credential现另以非iOS且非Android谓词编译，PC仍原TSgate/Main负门/transient实际closure及captured generation/cancel/CAS。Android实际scoped消费者另列，Unknown仍拒写且empty JNI ACK不证明writer终态；iOS保原normal NE custody/Ready/Stop，不借其它producer提供清理证明。"),
     ("src-tauri/src/runtime/tailscale_login_core.rs", "target_os = \"ios\"", 3, IosSide::DiffersRight, "三个原normal-main登录局部只服务iOS已有credential scope的同attempt准入：原origin custody/managed lease与TSgate、真实Main负门/其它attempt关闭后，同captured generation/cancel CAS提交实际文档，原normalStart以实际新digest取得Ready。hot Logout只消费原live Ready而不冷起核，cold先停用旧key再同pipeline启动无key保存文档；Android原JNI temporary producer独立保留。该源码登记不签iOS编译、SDK运行、授权成功或NoOwner。"),
-    ("src-tauri/src/runtime/proxy/prerequisite.rs", "any(target_os = \"ios\", test)", 1, IosSide::DiffersRight, "Logout入口使用的纯冷/热判据供iOS真实consumer与host测试；test=false release/debug均iOS=true Android=false，host test inclusion不是平台运行证明。原LocalStart未闭合且ready缺失/未committed两种running值都Unknown，不先Stop后伪cold；已committed live沿原ticket/digest/target校验，Observed冷恢复沿原prepare，公共login/replacement producer不改。"),
+    ("src-tauri/src/runtime/proxy/prerequisite.rs", "any(target_os = \"ios\", test)", 2, IosSide::DiffersRight, "本次新增的冷测量目标投影在 iOS 起核及 host 用例读取实际入站和出站；Logout入口使用的纯冷/热判据供iOS真实consumer与host测试；test=false release/debug均iOS=true Android=false，host test inclusion不是平台运行证明。原LocalStart未闭合且ready缺失/未committed两种running值都Unknown，不先Stop后伪cold；已committed live沿原ticket/digest/target校验，Observed冷恢复沿原prepare，公共login/replacement producer不改。"),
     ("src-tauri/src/runtime/mesh.rs", "target_os = \"android\"", 1, IosSide::DiffersRight, "Android Logout分派到同原Main或Login私有custody、完整writer family与同原Entry target reservation后消费严格认证FileStore退休/CAS；Unknown仍零写，不消费ordinary JNI ACK。iOS命令先return原normal NE/G消费者，PC保持原gate/main-negative/actualchild腿；这里只登记源码平台分派，未签实际Android SDK/运行或NoOwner。"),
     ("src-tauri/src/runtime/tailscale_login_core.rs", "target_os = \"android\"", 2, IosSide::DiffersWrongToday, "新增credential事务在close旧entry/激活之前拒无scoped proof，另一个拒把empty JNI close ACK用于promoted-CAS补偿；逐点两处Android拒绝正确、零FS写/零补偿。相同(file,predicate)旧8站点仍含iOS不适用的桌面独立producer，原组级WrongToday保持，新2仅保守同组计数，并非新增两处iOS运行错误或新架构错误；旧8理由不改，既有iOS正常Main和Androidlegacy login不受此拒绝。真实Androidadapter未交付，守卫不提供NoOwner。"),
     // Keyless account switch: one const decides whether the backend transaction owns identity replacement.
@@ -4355,6 +4355,97 @@ const CFG_REGISTRY: &[CfgSite] = &[
         3,
         IosSide::DiffersRight,
         "Android's exact pending native action and its lifetime guards are shared with host fixtures. iOS does not inherit Android's attempt owner.",
+    ),
+    (
+        "src-tauri/src/commands/misc/ipinfo.rs",
+        "target_os = \"android\"",
+        1,
+        IosSide::DiffersRight,
+        "Android avoids duplicate latency probes when the visible request already owns that measurement.",
+    ),
+    (
+        "src-tauri/src/commands/speedtest.rs",
+        "target_os = \"ios\"",
+        1,
+        IosSide::DiffersRight,
+        "Only iOS can resolve a current-exit action in an already-running PacketTunnel whose host was reopened.",
+    ),
+    (
+        "src-tauri/src/runtime/proxy.rs",
+        "target_os = \"ios\"",
+        2,
+        IosSide::DiffersRight,
+        "Cold PacketTunnel measurement status has a separate read-only identity.",
+    ),
+    (
+        "src-tauri/src/runtime/proxy/management_api.rs",
+        "target_os = \"ios\"",
+        2,
+        IosSide::DiffersRight,
+        "A cold iOS readback uses the capture held by the measurement ticket.",
+    ),
+    (
+        "src-tauri/src/runtime/proxy/prerequisite.rs",
+        "not(target_os = \"ios\")",
+        1,
+        IosSide::DiffersRight,
+        "Other platforms have no cold iOS measurement context.",
+    ),
+    (
+        "src-tauri/src/runtime/proxy/prerequisite.rs",
+        "target_os = \"ios\"",
+        10,
+        IosSide::DiffersRight,
+        "A confirmed cold iOS session grants current-node speed and network diagnostics through a native read-only ticket. The ticket grants no Start, Stop, or writer authority.",
+    ),
+    (
+        "src-tauri/src/runtime/proxy/startup.rs",
+        "target_os = \"ios\"",
+        1,
+        IosSide::DiffersRight,
+        "Only iOS exposes the cold PacketTunnel measurement status field.",
+    ),
+    (
+        "src-tauri/src/runtime/proxy/android_bridge.rs",
+        "target_os = \"android\"",
+        2,
+        IosSide::DiffersRight,
+        "Android route changes require the existing Kotlin VPN owner's exact receipt.",
+    ),
+    (
+        "src-tauri/src/runtime/proxy/runtime_config.rs",
+        "any(target_os = \"android\", target_os = \"ios\")",
+        6,
+        IosSide::WithAndroid,
+        "The shared mobile route overlay reconciles at existing Core Apply and publication boundaries.",
+    ),
+    (
+        "src-tauri/src/runtime/proxy/ts_exit.rs",
+        "any(target_os = \"android\", target_os = \"ios\")",
+        1,
+        IosSide::WithAndroid,
+        "The existing admitted mobile STATUS relay schedules a single route update.",
+    ),
+    (
+        "src-tauri/src/runtime/proxy/tailnet_rules/mobile_routes.rs",
+        "any(target_os = \"android\", target_os = \"ios\")",
+        1,
+        IosSide::WithAndroid,
+        "Both mobile targets share the admitted route update and exact receipt handling.",
+    ),
+    (
+        "src-tauri/src/runtime/proxy/tailnet_rules/mobile_routes.rs",
+        "target_os = \"android\"",
+        1,
+        IosSide::DiffersRight,
+        "The Android leg uses only the original Kotlin VPN owner.",
+    ),
+    (
+        "src-tauri/src/runtime/proxy/tailnet_rules/mobile_routes.rs",
+        "target_os = \"ios\"",
+        1,
+        IosSide::DiffersRight,
+        "The iOS leg uses only the original Ready PacketTunnel receipt.",
     ),
 ];
 
@@ -5015,7 +5106,9 @@ const IOS_SIDE_CENSUS: &[(&str, usize)] = &[
     // startup_tasks branches. System VPN projection, exact Stop custody and
     // bounded cold Stop observation contribute eleven sites including the phase re-export.
     // Shared Tailnet reconnect advice moves 22 sites to the same side and adds two platform-specific events.
-    ("DiffersRight", 485),
+    // Cold iOS measurement capture/tickets plus the Android visible IP latency policy add 18 sites.
+    // Exact native route bridges add four platform-specific branches.
+    ("DiffersRight", 507),
     // Plan-first node edits add two sites whose iOS side needs device evidence:
     // save-only beside pending changes (server.rs) and immediate deferred deletions
     // while stopped, now shared by every offline edit in runtime_config.rs.
@@ -5050,7 +5143,8 @@ const IOS_SIDE_CENSUS: &[(&str, usize)] = &[
     // The desktop maximize split adds 11 mobile-axis sites: window commands (3),
     // event name (1), app setup (5), and startup observation (2).
     // Both mobile targets now use the same generation-bound Tailnet reconnect projection.
-    ("WithAndroid", 181),
+    // The shared mobile route lane adds ten Android/iOS branches.
+    ("WithAndroid", 191),
 ];
 
 /// 「债」的两个格子。同样只写名字，不写 `IosSide::`，理由同 [`IOS_SIDE_CENSUS`]。

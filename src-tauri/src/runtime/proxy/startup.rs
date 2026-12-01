@@ -2145,6 +2145,7 @@ impl ProxyRuntime {
                                 ready: None,
                                 stop_target: None,
                                 stopped: None,
+                                measurement: None,
                             });
                             Ok(start)
                         })
@@ -2161,18 +2162,33 @@ impl ProxyRuntime {
                     // are retained before the single native dispatcher can submit.
                     main_reservation.arm_external_start();
                     match async {
+                        let measurement = probe_proxy_port.and_then(|probe_port| {
+                            super::prerequisite::ios_measurement_start_capture(
+                                &config,
+                                &effective_user_config,
+                                &singbox_config,
+                                api_port,
+                                probe_port,
+                            )
+                        });
                         let ready = match native_producer
                             .as_ref()
                             .and_then(|producer| producer.legacy_recovery_digest.get())
                         {
                             Some(digest) => {
                                 tauri_plugin_polaris_ios::start_legacy_recovery_prepared(
-                                    &start, digest,
+                                    &start,
+                                    digest,
+                                    measurement.as_ref(),
                                 )
                                 .await?
                             }
                             None => {
-                                tauri_plugin_polaris_ios::start_managed_prepared(&start).await?
+                                tauri_plugin_polaris_ios::start_managed_prepared(
+                                    &start,
+                                    measurement.as_ref(),
+                                )
+                                .await?
                             }
                         };
                         // Reload can complete between Ready and host publication.
@@ -2685,6 +2701,8 @@ impl ProxyRuntime {
             android_system_vpn: None,
             #[cfg(target_os = "ios")]
             ios_system_vpn: None,
+            #[cfg(target_os = "ios")]
+            ios_measurement: None,
             pid,
             // 起核就绪时刻 = 运行时长的零点。**取就绪后而非 spawn 时**：就绪前核还没在服务，
             // 把 12s 就绪门算进「已运行」是虚报。与 running 同生共死（stop/set_error 经 Default 清回 None）。
@@ -4217,59 +4235,36 @@ impl ProxyRuntime {
         if !wrote {
             return false;
         }
-        let wait = async {
-            loop {
+        let expected = BTreeMap::from([(tag, digest)]);
+        let instance = wait_rule_content_ack(
+            &expected,
+            Some(before.instance_started_at_unix_nano),
+            |tags| api.status(tags),
+            || self.selector_operation_is_current(generation, intent),
+        )
+        .await;
+        let applied = instance.is_some_and(|instance| {
+            self.selector_reconcile.with_intent_claim(|current_intent| {
+                if current_intent != intent {
+                    return false;
+                }
+                let _publication = self.gate.lock_generation_publication();
                 if !self.selector_operation_is_current(generation, intent) {
                     return false;
                 }
-                let Ok(status) = api.status(vec![tag.clone()]).await else {
+                let Ok(mut state) = self.rule_content_publication.lock() else {
                     return false;
                 };
-                if !self.selector_operation_is_current(generation, intent)
-                    || status.instance_started_at_unix_nano != before.instance_started_at_unix_nano
-                {
+                let Some(p) = state.as_mut() else {
+                    return false;
+                };
+                if p.generation != generation || p.name != name || p.content != content {
                     return false;
                 }
-                if rule_content_acknowledged(
-                    &status,
-                    &tag,
-                    &digest,
-                    before.instance_started_at_unix_nano,
-                ) {
-                    return self.selector_reconcile.with_intent_claim(|current_intent| {
-                        if current_intent != intent {
-                            return false;
-                        }
-                        let _publication = self.gate.lock_generation_publication();
-                        if !self.selector_operation_is_current(generation, intent) {
-                            return false;
-                        }
-                        let Ok(mut state) = self.rule_content_publication.lock() else {
-                            return false;
-                        };
-                        let Some(p) = state.as_mut() else {
-                            return false;
-                        };
-                        if p.generation != generation || p.name != name || p.content != content {
-                            return false;
-                        }
-                        p.acknowledged_instance = Some(status.instance_started_at_unix_nano);
-                        true
-                    });
-                }
-                if status
-                    .rule_sets
-                    .iter()
-                    .any(|set| set.closed || set.watcher_state != "watching")
-                {
-                    return false;
-                }
-                tokio::time::sleep(Duration::from_millis(50)).await;
-            }
-        };
-        let applied = tokio::time::timeout(Duration::from_secs(3), wait)
-            .await
-            .unwrap_or(false);
+                p.acknowledged_instance = Some(instance);
+                true
+            })
+        });
         self.push_pending_changes();
         applied
     }
@@ -5939,6 +5934,48 @@ fn custom_rule_file_tag(name: &str) -> Option<String> {
     }
     Some(stem.replace(".dns", "-dns"))
 }
+pub(super) async fn wait_rule_content_ack<F, Fut, E>(
+    expected: &BTreeMap<String, String>,
+    mut instance: Option<i64>,
+    status: F,
+    is_current: impl Fn() -> bool,
+) -> Option<i64>
+where
+    F: Fn(Vec<String>) -> Fut,
+    Fut: std::future::Future<
+        Output = Result<polaris_singbox_grpc::daemon::RuleSetStatusResponse, E>,
+    >,
+{
+    let tags = expected.keys().cloned().collect::<Vec<_>>();
+    tokio::time::timeout(Duration::from_secs(3), async {
+        while is_current() {
+            let status = status(tags.clone()).await.ok()?;
+            let instance = *instance.get_or_insert(status.instance_started_at_unix_nano);
+            if !is_current() || instance == 0 || status.instance_started_at_unix_nano != instance {
+                return None;
+            }
+            if expected
+                .iter()
+                .all(|(tag, digest)| rule_content_acknowledged(&status, tag, digest, instance))
+            {
+                return Some(instance);
+            }
+            if status
+                .rule_sets
+                .iter()
+                .any(|set| set.closed || set.watcher_state != "watching")
+            {
+                return None;
+            }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+        None
+    })
+    .await
+    .ok()
+    .flatten()
+}
+
 fn rule_content_acknowledged(
     status: &polaris_singbox_grpc::daemon::RuleSetStatusResponse,
     tag: &str,

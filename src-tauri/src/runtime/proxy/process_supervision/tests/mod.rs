@@ -67,8 +67,8 @@ fn ios_managed_start_keeps_logical_bytes_off_shared_disk_and_fallback_revokes_fi
         env!("CARGO_MANIFEST_DIR"),
         "runtime/proxy/startup.rs",
     );
-    assert!(startup.contains("start_managed_prepared(&start)"));
     let startup_compact: String = startup.split_whitespace().collect();
+    assert!(startup_compact.contains("start_managed_prepared(&start,measurement.as_ref(),)"));
     assert!(startup_compact.contains(
         "if!matches!(Platform::parse(&deps.platform),Platform::Android|Platform::Ios){write_private_runtime_config(config_path,&json)",
     ));

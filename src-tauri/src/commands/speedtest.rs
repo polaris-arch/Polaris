@@ -1240,9 +1240,18 @@ impl RunEvents {
         let mut identity = self.identity.clone();
         identity.network_epoch = network_epoch;
         identity.measured_at = crate::runtime::subscription_scheduler::now_ms();
-        self.ledger
-            .set_display_skipped(members, skipped, identity, fingerprints);
+        self.ledger.set_display_skipped(
+            members,
+            skipped,
+            identity,
+            fingerprints,
+            self.ios_measurement_epoch(),
+        );
         self
+    }
+
+    fn ios_measurement_epoch(&self) -> Option<&str> {
+        self.context.as_ref()?.get("iosMeasurementEpoch")?.as_str()
     }
 
     /// 接上本轮的读回上下文。
@@ -1313,6 +1322,7 @@ impl RunEvents {
                 measurement_ledger::mono_now_ms(),
                 self.foreground_epoch,
                 self.pool_graph.clone(),
+                self.ios_measurement_epoch(),
             );
             // A lifecycle transition can race the outer gate. The ledger checks
             // again under its epoch lock; rejected old-epoch results stay private.
@@ -1680,8 +1690,12 @@ fn speed_test_measurement_payload(payload: Value, run_id: &str, context: Option<
 }
 
 fn measurement_context(ticket: &ReadyMainTicket, run_id: &str) -> Value {
-    json!({"runId":run_id, "requestId":ticket.request_id(),
-        "mainGeneration":ticket.generation(), "startTime":ticket.start_time()})
+    let mut context = json!({"runId":run_id, "requestId":ticket.request_id(),
+        "mainGeneration":ticket.generation(), "startTime":ticket.start_time()});
+    if let Some(epoch) = ticket.ios_measurement_epoch() {
+        context["iosMeasurementEpoch"] = json!(epoch);
+    }
+    context
 }
 
 /// 绑定失效时测量闭包的占位返回值。它永远不会被发布：[`bound_speed_io`] 在返回 `None` 之前已置
@@ -1696,17 +1710,17 @@ async fn bound_speed_io<Check, CheckFuture, Io, IoFuture, T>(
     io: Io,
 ) -> Option<T>
 where
-    Check: Fn() -> CheckFuture,
+    Check: Fn(bool) -> CheckFuture,
     CheckFuture: Future<Output = bool>,
     Io: FnOnce() -> IoFuture,
     IoFuture: Future<Output = T>,
 {
-    if !check().await {
+    if !check(false).await {
         invalid.store(true, Ordering::SeqCst);
         return None;
     }
     let result = io().await;
-    if !check().await {
+    if !check(true).await {
         invalid.store(true, Ordering::SeqCst);
         return None;
     }
@@ -2581,7 +2595,20 @@ pub async fn server_speed_test(
     app: AppHandle,
     state: State<'_, AppRuntime>,
     server_ids: Option<Vec<String>>,
+    allow_start: Option<bool>,
+    current_only: Option<bool>,
 ) -> Result<ApiResponse<Value>, ()> {
+    let current_only = current_only.unwrap_or(false);
+    if current_only
+        && (!cfg!(target_os = "ios")
+            || allow_start.unwrap_or(false)
+            || server_ids.as_ref().is_some_and(|ids| !ids.is_empty()))
+    {
+        return Ok(ApiResponse::err_with_code(
+            "没有可测速的当前出口",
+            CODE_NO_ACTIVE_EXIT,
+        ));
+    }
     // The real request and single-flight slot exist before any system authorization wait.
     let Some(guard) = SpeedTestGuard::acquire(SpeedTestOrigin::Manual).await else {
         return Ok(ApiResponse::err_with_code(
@@ -2612,8 +2639,12 @@ pub async fn server_speed_test(
         .requirement(polaris_helper_proto::Platform::current())
         == ActionRequirement::NormalMainRequired
     {
-        let requested = server_ids.clone().unwrap_or_else(|| all_server_ids(&saved));
-        if requested.is_empty() {
+        let requested = if current_only {
+            Vec::new()
+        } else {
+            server_ids.clone().unwrap_or_else(|| all_server_ids(&saved))
+        };
+        if requested.is_empty() && !current_only {
             return Ok(ApiResponse::err("没有可测速的节点"));
         }
         let targets = requested
@@ -2630,6 +2661,13 @@ pub async fn server_speed_test(
         ) {
             Ok(binding) => binding,
             Err(error) => return Ok(ApiResponse::err_with_code(error.to_string(), error.code())),
+        };
+        let binding = if current_only {
+            binding.current_ios_exit()
+        } else if allow_start.unwrap_or(false) {
+            binding
+        } else {
+            binding.existing_only()
         };
         let _ = app.emit(
             EVENT_SPEED_TEST_PROGRESS,
@@ -2658,11 +2696,31 @@ pub async fn server_speed_test(
         ));
     }
     if let Some(ticket) = ticket.as_ref() {
-        if let Err(error) = proxy.validate_ready_main(ticket).await {
+        let validation = if current_only {
+            proxy.check_ready_main(ticket)
+        } else {
+            proxy.validate_ready_main(ticket).await
+        };
+        if let Err(error) = validation {
             return Ok(ApiResponse::err_with_code(error.to_string(), error.code()));
         }
     }
     let status = proxy.status();
+    let observed_exit = ticket
+        .as_ref()
+        .and_then(ReadyMainTicket::ios_measurement_server_id);
+    let measuring_main = status.running || observed_exit.is_some();
+    let server_ids = if current_only {
+        let Some(id) = observed_exit else {
+            return Ok(ApiResponse::err_with_code(
+                "没有可测速的当前出口",
+                CODE_NO_ACTIVE_EXIT,
+            ));
+        };
+        Some(vec![id.to_owned()])
+    } else {
+        server_ids
+    };
     let context = ticket
         .as_ref()
         .map(|ticket| measurement_context(ticket, &run_id));
@@ -2684,7 +2742,7 @@ pub async fn server_speed_test(
     //
     // 判据是 `local_http_proxy()` 而不是 `mixed_port == 0`：Android 不发射 mixed 入站、`mixed_port` 恒 0，
     // 旧判据会让 Android 上**每一次**测速都在这里报「端口分配失败」（α 批修）。
-    if status.running && local_proxy.is_none() {
+    if measuring_main && local_proxy.is_none() {
         return Ok(ApiResponse::err(
             "代理核在运行但本地代理端口缺失（端口分配失败），本层无从测速：重启内核后重试",
         ));
@@ -2708,7 +2766,7 @@ pub async fn server_speed_test(
     // 「先测速比较延迟、再选最快的连上去」是常规使用序；没有这条腿，用户必须先盲选一个节点连上才能测别的。
     // 隔离/让位/收尾语义全在 `runtime::speedtest` 的模块文档（独立配置文件 + 独立端口 + 不写主核生命周期槽；
     // 主核一起来立刻让路）。
-    if !status.running {
+    if !measuring_main {
         if ticket.is_some() || cfg!(target_os = "ios") {
             return Ok(ApiResponse::err_with_code("superseded", "superseded"));
         }
@@ -2729,7 +2787,11 @@ pub async fn server_speed_test(
     let requested_all = server_ids
         .clone()
         .unwrap_or_else(|| all_server_ids(&config));
-    let native_owned = crate::runtime::proxy::native_auto::native_owned_members(&config);
+    let native_owned = if observed_exit.is_some() {
+        Default::default()
+    } else {
+        crate::runtime::proxy::native_auto::native_owned_members(&config)
+    };
     let native_requested: Vec<String> = requested_all
         .iter()
         .filter(|id| native_owned.contains(*id))
@@ -2771,9 +2833,9 @@ pub async fn server_speed_test(
             "nativePending":native_pending,"notInPool":[],"tsNotReady":[]}),
         ));
     }
-    let active = config
-        .get("selectedServerId")
-        .and_then(Value::as_str)
+    let active = observed_exit
+        .or_else(|| ticket.as_ref().and(status.actual_server_id.as_deref()))
+        .or_else(|| config.get("selectedServerId").and_then(Value::as_str))
         .unwrap_or("")
         .to_string();
     let url = resolve_speed_test_url(&config);
@@ -2786,7 +2848,10 @@ pub async fn server_speed_test(
         .as_ref()
         .map_or_else(|| proxy.core_generation(), ReadyMainTicket::generation);
     let pool_graph = proxy.published_pool_graph(generation);
-    if let Some(targets) = proxy.speed_probe_targets() {
+    if let Some(targets) = proxy
+        .speed_probe_targets()
+        .filter(|_| observed_exit.is_none())
+    {
         let requested = manual_requested.clone();
         // 波前预筛第三腿（dirty）的入参：起核快照指纹 vs **ConfigManager 最新** config 的当前指纹。
         // 当前侧取自 `config`（本函数开头刚读的最新配置），不取运行核的 config 镜像 —— 后者在「订阅 OFF
@@ -2904,14 +2969,19 @@ pub async fn server_speed_test(
             }
         })
         .collect::<Vec<_>>();
+    let emission_digest = ticket
+        .as_ref()
+        .and_then(ReadyMainTicket::ios_measurement_emission_digest)
+        .map(str::to_owned)
+        .or_else(|| proxy.ready_main_emission_digest(generation));
     let _skip_events = RunEvents::new(
         &run_id,
         &fallback_skip_request,
         CoreInstance::Main {
-            generation: proxy.core_generation(),
+            generation,
             start_time: status.start_time,
         },
-        proxy.ready_main_emission_digest(proxy.core_generation()),
+        emission_digest.clone(),
         BTreeMap::new(),
         context.clone(),
     )
@@ -2958,19 +3028,19 @@ pub async fn server_speed_test(
 
     // §15.11 让位（超代）基准：**回退腿同样须守**（此前本腿零 `superseded()` 覆盖，见
     // [`drive_fallback_measure`] 文档）。`gen0` 必须在 await **之前**捕获，判据与池路径共用 [`is_superseded`]。
-    let gen0 = proxy.core_generation();
+    let gen0 = generation;
     let invalid = AtomicBool::new(false);
     let superseded = || {
         invalid.load(Ordering::SeqCst)
-            || is_superseded(proxy.core_generation(), gen0, proxy.status().running)
-            || proxy.native_owns_any(std::slice::from_ref(&active))
+            || (observed_exit.is_none()
+                && (is_superseded(proxy.core_generation(), gen0, proxy.status().running)
+                    || proxy.native_owns_any(std::slice::from_ref(&active))))
             || ticket
                 .as_ref()
                 .is_some_and(|ticket| proxy.check_ready_main(ticket).is_err())
     };
 
-    // 入口已判过 `running && local_proxy.is_none()` ⇒ 走到这里（running 为真）必有值；
-    // 仍按 `Option` 取而不 `expect`：判据写在别处，这里不押注它。
+    // 使用本次主核或测量票据对应的本地入站。
     let Some(local_proxy) = local_proxy else {
         return Ok(ApiResponse::err(
             "代理核在运行但本地代理端口缺失（端口分配失败），本层无从测速：重启内核后重试",
@@ -2991,7 +3061,26 @@ pub async fn server_speed_test(
         proxy.speed_binding_context(),
         WatchedInbounds::One(local_proxy.inbound.tag()),
     );
-    let selected_tag = proxy.management_target_for(&active).map(|(_, _, tag)| tag);
+    let selected_tag = if observed_exit.is_some() {
+        ticket
+            .as_ref()
+            .and_then(|ticket| ticket.target_tag(&active))
+            .map(str::to_owned)
+    } else {
+        proxy.management_target_for(&active).map(|(_, _, tag)| tag)
+    };
+    let (fingerprints, connections) = if observed_exit.is_some() {
+        // The observed ticket matched this exact saved configuration to the live provider.
+        (
+            current_server_fingerprints(&config),
+            crate::runtime::node_fingerprints::measurement_table_json(&config),
+        )
+    } else {
+        (
+            proxy.speed_node_fingerprints(),
+            proxy.speed_measurement_fingerprints(),
+        )
+    };
     let mut events = RunEvents::new(
         &run_id,
         &request,
@@ -2999,12 +3088,18 @@ pub async fn server_speed_test(
             generation: gen0,
             start_time: status.start_time,
         },
-        proxy.ready_main_emission_digest(gen0),
-        proxy.speed_node_fingerprints(),
+        emission_digest,
+        fingerprints,
         context.clone(),
     )
-    .with_core_binary_sha256(proxy.measurement_core_sha256())
-    .with_connection_fingerprints(proxy.speed_measurement_fingerprints())
+    .with_core_binary_sha256(
+        ticket
+            .as_ref()
+            .and_then(ReadyMainTicket::ios_measurement_core_sha256)
+            .map(str::to_owned)
+            .or_else(|| proxy.measurement_core_sha256()),
+    )
+    .with_connection_fingerprints(connections)
     .with_display_skipped(
         &request.targets,
         &skipped
@@ -3023,10 +3118,17 @@ pub async fn server_speed_test(
         &|| proxy.network_epoch(),
         || async {
             bound_speed_io(
-                || async {
-                    match ticket.as_ref() {
-                        Some(ticket) => proxy.validate_ready_main(ticket).await.is_ok(),
-                        None => true,
+                |after_io| {
+                    let ticket = ticket.as_ref();
+                    let proxy = &proxy;
+                    async move {
+                        match ticket {
+                            Some(ticket) if current_only && !after_io => {
+                                proxy.check_ready_main(ticket).is_ok()
+                            }
+                            Some(ticket) => proxy.validate_ready_main(ticket).await.is_ok(),
+                            None => true,
+                        }
                     }
                 },
                 &invalid,
@@ -3424,7 +3526,7 @@ async fn run_pool_speed_test(
                     return select_legacy_pool_slot(scope, proxy, gen0, slot, &tag, None).await;
                 }
                 bound_speed_io(
-                    || async {
+                    |_| async {
                         match ticket {
                             Some(ticket) => proxy.validate_ready_main(ticket).await.is_ok(),
                             None => true,
@@ -3447,7 +3549,7 @@ async fn run_pool_speed_test(
             let readback = readback.clone();
             async move {
                 bound_speed_io(
-                    || async {
+                    |_| async {
                         match ticket.as_ref() {
                             Some(ticket) => runtime.validate_ready_main(ticket).await.is_ok(),
                             None => true,

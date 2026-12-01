@@ -47,6 +47,7 @@ fn identity(run: u64, path: MeasurePath) -> ResultIdentity {
 fn context(fingerprints: &BTreeMap<String, String>) -> ReadContext<'_> {
     ReadContext {
         pool_graph: None,
+        ios_measurement_epoch: None,
         core_binary_sha256: None,
         main_generation: Some(7),
         fingerprints,
@@ -190,6 +191,7 @@ fn real_failure_skip_disconnected_and_missing_identity_remain_distinct() {
         &[("a".to_owned(), "notInPool")],
         identity(1, MeasurePath::Candidate),
         &connections(),
+        None,
     );
     assert_eq!(
         ledger.display_rows(
@@ -376,6 +378,7 @@ fn omission_identity_is_bounded_by_node_url_generation_network_and_cleared_by_ne
         &[("a".to_owned(), "tsNotReady")],
         identity(2, MeasurePath::Candidate),
         &connections(),
+        None,
     );
     assert!(ledger.has_display_records());
     assert_eq!(
@@ -433,6 +436,7 @@ fn omission_identity_is_bounded_by_node_url_generation_network_and_cleared_by_ne
         &[("a".to_owned(), "notInPool")],
         identity(2, MeasurePath::Candidate),
         &connections(),
+        None,
     );
     assert!(ledger.display_rows(
         &context(&fingerprints),
@@ -553,6 +557,44 @@ fn admitted_manual_and_temp_prefilters_publish_all_reasons_before_the_first_real
 }
 
 #[test]
+fn observed_ios_rows_and_omissions_belong_only_to_their_live_measurement_epoch() {
+    let ledger = MeasurementLedger::new();
+    let fingerprints = BTreeMap::from([("a".to_owned(), "node".to_owned())]);
+    let mut read = context(&fingerprints);
+    let connections = connection_view(&connections());
+    let mut sample = identity(2, MeasurePath::Selected);
+    sample.instance = CoreInstance::Main {
+        generation: 7,
+        start_time: None,
+    };
+    assert!(ledger.record_connection_in_epoch_at(
+        "a",
+        Ok(40),
+        sample,
+        Some("e".repeat(64)),
+        100,
+        None,
+        None,
+        Some("first"),
+    ));
+    ledger.set_display_skipped(
+        &["a".to_owned()],
+        &[("a".to_owned(), "notInPool")],
+        identity(3, MeasurePath::Candidate),
+        &connections.main,
+        Some("first"),
+    );
+    read.ios_measurement_epoch = Some("first");
+    let rows = ledger.display_rows(&read, Some("config"), &connections);
+    assert_eq!(rows["a"]["selected"]["state"], "success");
+    assert_eq!(rows["a"]["notIncluded"], "notInPool");
+    for inactive in [Some("replacement"), None] {
+        read.ios_measurement_epoch = inactive;
+        assert!(ledger.display_rows(&read, Some("config"), &connections)["a"].is_null());
+    }
+}
+
+#[test]
 fn a_system_measurement_does_not_clear_candidate_prefilter_omission() {
     let ledger = MeasurementLedger::new();
     let fingerprints = BTreeMap::from([("a".to_owned(), "node".to_owned())]);
@@ -561,6 +603,7 @@ fn a_system_measurement_does_not_clear_candidate_prefilter_omission() {
         &[("a".to_owned(), "notInPool")],
         identity(1, MeasurePath::Candidate),
         &connections(),
+        None,
     );
     record(&ledger, "a", Ok(5), identity(2, MeasurePath::System), 200);
     let rows = ledger.display_rows(

@@ -55,6 +55,8 @@ pub(crate) struct ActionBinding {
     identity_epoch: Option<String>,
     expected_generation: Option<u64>,
     attempt: Option<Arc<crate::runtime::tailscale_login_core::Attempt>>,
+    existing_only: bool,
+    current_ios_exit: bool,
 }
 
 impl ActionBinding {
@@ -92,7 +94,19 @@ impl ActionBinding {
             identity_epoch,
             expected_generation: None,
             attempt: None,
+            existing_only: false,
+            current_ios_exit: false,
         })
+    }
+
+    pub(crate) fn existing_only(mut self) -> Self {
+        self.existing_only = true;
+        self
+    }
+
+    pub(crate) fn current_ios_exit(mut self) -> Self {
+        self.current_ios_exit = true;
+        self.existing_only()
     }
 
     pub(crate) fn for_attempt(
@@ -152,10 +166,17 @@ pub(super) struct ReadyMainCore {
     local_http_proxy: Option<LocalHttpProxy>,
     committed: AtomicBool,
     #[cfg(target_os = "ios")]
-    ios_receipt: tauri_plugin_polaris_ios::ReadySessionReceipt,
+    ios_receipt: IosReadyMain,
     #[cfg(target_os = "android")]
     raw_config_digest: Option<String>,
 }
+
+#[cfg(target_os = "ios")]
+mod ios_measurement;
+#[cfg(target_os = "ios")]
+pub use ios_measurement::IosMeasurementStatus;
+#[cfg(target_os = "ios")]
+pub(super) use ios_measurement::{ios_measurement_start_capture, ColdIosMeasurement, IosReadyMain};
 
 impl ReadyMainCore {
     pub(super) fn is_committed(&self) -> bool {
@@ -234,6 +255,45 @@ impl ReadyMainTicket {
     }
     pub(crate) fn local_http_proxy(&self) -> Option<LocalHttpProxy> {
         self.core.local_http_proxy.clone()
+    }
+
+    pub(crate) fn ios_measurement_epoch(&self) -> Option<&str> {
+        #[cfg(target_os = "ios")]
+        if let IosReadyMain::Observed(proof) = &self.core.ios_receipt {
+            return Some(&proof.epoch);
+        }
+        None
+    }
+
+    pub(crate) fn ios_measurement_server_id(&self) -> Option<&str> {
+        #[cfg(target_os = "ios")]
+        if let IosReadyMain::Observed(proof) = &self.core.ios_receipt {
+            return Some(&proof.actual_id);
+        }
+        None
+    }
+
+    pub(crate) fn ios_measurement_emission_digest(&self) -> Option<&str> {
+        self.ios_measurement_epoch()
+            .map(|_| self.core.emission_digest.as_str())
+    }
+
+    pub(crate) fn ios_measurement_core_sha256(&self) -> Option<&str> {
+        #[cfg(target_os = "ios")]
+        if let IosReadyMain::Observed(proof) = &self.core.ios_receipt {
+            return Some(&proof.binary_sha256);
+        }
+        None
+    }
+
+    #[cfg(target_os = "ios")]
+    pub(super) fn ios_measurement_client(
+        &self,
+    ) -> Option<Arc<polaris_singbox_grpc::SingBoxApiClient>> {
+        match &self.core.ios_receipt {
+            IosReadyMain::Observed(proof) => Some(Arc::clone(&proof.client)),
+            IosReadyMain::Started(_) => None,
+        }
     }
 }
 
@@ -462,22 +522,56 @@ pub(super) fn merge_tailscale_candidate(
 }
 
 pub(super) fn final_targets(effective: &UserConfig, emitted: &Value) -> BTreeMap<String, String> {
-    let tags: BTreeSet<&str> = ["outbounds", "endpoints"]
+    let tags = ["outbounds", "endpoints"]
         .iter()
-        .flat_map(|key| {
-            emitted
-                .get(*key)
-                .and_then(Value::as_array)
-                .into_iter()
-                .flatten()
-        })
-        .filter_map(|entry| entry.get("tag").and_then(Value::as_str))
-        .collect();
-    ProxyRuntime::endpoint_tag_to_id(effective)
-        .into_iter()
-        .filter(|(tag, _)| tags.contains(tag.as_str()))
+        .flat_map(|key| emitted[*key].as_array().into_iter().flatten())
+        .filter_map(|entry| entry["tag"].as_str());
+    targets_from_tags(effective, tags)
+}
+
+fn targets_from_tags<'a>(
+    effective: &UserConfig,
+    emitted_tags: impl Iterator<Item = &'a str>,
+) -> BTreeMap<String, String> {
+    let mut configured = ProxyRuntime::endpoint_tag_to_id(effective);
+    emitted_tags
+        .filter_map(|tag| configured.remove_entry(tag))
         .map(|(tag, id)| (id, tag))
         .collect()
+}
+
+#[cfg(any(target_os = "ios", test))]
+fn ios_measurement_targets(
+    effective: &UserConfig,
+    emitted: &polaris_config_engine::singbox::SingBoxConfig,
+    api_port: u16,
+    probe_port: u16,
+) -> Option<BTreeMap<String, String>> {
+    let api = emitted.services.iter().flatten().any(|service| {
+        service.type_field == "api"
+            && service.listen == "127.0.0.1"
+            && service.listen_port == api_port
+    });
+    let probe = emitted.inbounds.iter().any(|inbound| {
+        inbound.tag == super::management_api::LocalInbound::ProbeProxy.tag()
+            && inbound.listen.as_deref() == Some("127.0.0.1")
+            && inbound.listen_port == Some(probe_port)
+    });
+    if api_port == 0 || probe_port == 0 || !api || !probe {
+        return None;
+    }
+    let tags = emitted
+        .outbounds
+        .iter()
+        .map(|outbound| outbound.tag.as_str())
+        .chain(
+            emitted
+                .endpoints
+                .iter()
+                .flatten()
+                .map(|endpoint| endpoint.tag.as_str()),
+        );
+    Some(targets_from_tags(effective, tags))
 }
 
 /// The production bound selector and its tests share both transport construction and the
@@ -600,9 +694,14 @@ async fn validate_with_probe(
 impl MainReadinessProbe for ProxyRuntime {
     async fn observe(&self, ticket: &ReadyMainTicket) -> Result<(), MainPrerequisiteError> {
         #[cfg(target_os = "ios")]
-        tauri_plugin_polaris_ios::refresh_ready_session(&ticket.core.ios_receipt)
-            .await
-            .map_err(|_| MainPrerequisiteError::ReadyUnknown)?;
+        match &ticket.core.ios_receipt {
+            IosReadyMain::Started(ready) => {
+                tauri_plugin_polaris_ios::refresh_ready_session(ready)
+                    .await
+                    .map_err(|_| MainPrerequisiteError::ReadyUnknown)?;
+            }
+            IosReadyMain::Observed(proof) => return self.recheck_ios_measurement(proof).await,
+        }
         let api_borrow = ticket.api_epoch_borrow();
         if api_borrow.as_ref().is_some_and(|borrow| borrow.is_closed()) {
             return Err(MainPrerequisiteError::ApiViewStale);
@@ -639,6 +738,11 @@ impl MainReadinessProbe for ProxyRuntime {
 }
 
 impl ProxyRuntime {
+    #[cfg(not(target_os = "ios"))]
+    pub(crate) fn ios_measurement_display_context(&self) -> Option<(u64, String, String, String)> {
+        None
+    }
+
     /// Select only the current run captured before Close. Historical Bound profiles
     /// and validation runs cannot substitute for the selected runtime's identity.
     #[cfg(any(target_os = "android", test))]
@@ -1097,10 +1201,13 @@ impl ProxyRuntime {
                     owner.generation == ticket.generation() && owner.main_token.is_none()
                 })
                 .ok_or("nativeRetirementUnknown")?;
+            let IosReadyMain::Started(original_ready) = &ticket.core.ios_receipt else {
+                return Err("nativeRetirementUnknown".into());
+            };
             let ready = owner
                 .stop_target
                 .as_ref()
-                .filter(|ready| ready.request_id() == ticket.core.ios_receipt.request_id())
+                .filter(|ready| ready.request_id() == original_ready.request_id())
                 .ok_or("nativeRetirementUnknown")?;
             let stopped = owner.stopped.as_ref().ok_or("nativeRetirementUnknown")?;
             let receipt = stopped
@@ -1112,10 +1219,8 @@ impl ProxyRuntime {
                         && receipt.source_extension_generation() == ready.extension_generation()
                 })
                 .ok_or("nativeRetirementUnknown")?;
-            let node = if let Some(node) = ticket
-                .core
-                .ios_receipt
-                .managed_cold_retired_node(ready, stopped, tag)?
+            let node = if let Some(node) =
+                original_ready.managed_cold_retired_node(ready, stopped, tag)?
             {
                 node
             } else {
@@ -1530,7 +1635,7 @@ impl ProxyRuntime {
             local_http_proxy: self.local_http_proxy(),
             committed: AtomicBool::new(false),
             #[cfg(target_os = "ios")]
-            ios_receipt,
+            ios_receipt: IosReadyMain::Started(Box::new(ios_receipt)),
             #[cfg(target_os = "android")]
             raw_config_digest,
         });
@@ -1820,6 +1925,24 @@ impl ProxyRuntime {
         if !self.core_running() && self.config.has_staged_pending() {
             return Err(MainPrerequisiteError::UnsavedConfiguration);
         }
+        #[cfg(target_os = "ios")]
+        if !self.core_running()
+            && !self.core_lifecycle_busy()
+            && matches!(
+                binding.action,
+                NormalMainAction::ManualNetworkCheck | NormalMainAction::ManualSpeedTest
+            )
+        {
+            if let Some((generation, phase)) = self.ios_system_vpn_phase().await {
+                if matches!(phase, Ok(super::IosSystemVpnPhase::Ready)) {
+                    return self.acquire_ios_measurement(generation, binding).await;
+                }
+                return Err(MainPrerequisiteError::ReadyUnknown);
+            }
+        }
+        if binding.current_ios_exit {
+            return Err(MainPrerequisiteError::ReadyUnknown);
+        }
         // PC/Android callers keep their independent paths; a consumer may explicitly reuse a live main.
         let _requirement = binding.action.requirement(self.helper.platform());
         let evidence = self.ready_main.read().ok().and_then(|core| core.clone());
@@ -1832,9 +1955,10 @@ impl ProxyRuntime {
         let core = if complete_live {
             evidence.ok_or(MainPrerequisiteError::ReadyUnknown)?
         } else {
-            let mut completion = if self.core_running() {
+            let mut completion = if binding.existing_only || self.core_running() {
                 // running is published before the complete transaction. Only its own
-                // same-snapshot producer may finish that window; never start another core.
+                // same-snapshot producer may finish that window. An existing-only
+                // action can join the same producer before it publishes running.
                 self.join_current_normal_start(&saved)?
                     .ok_or(MainPrerequisiteError::ReadyUnknown)?
             } else {
@@ -1976,6 +2100,16 @@ impl ProxyRuntime {
         &self,
         ticket: &ReadyMainTicket,
     ) -> Result<(), MainPrerequisiteError> {
+        #[cfg(target_os = "ios")]
+        if let IosReadyMain::Observed(proof) = &ticket.core.ios_receipt {
+            return self
+                .with_idle_core_generation(ticket.generation(), || {
+                    self.config
+                        .try_with_saved_commit(|saved| self.check_ios_measurement(proof, saved))
+                        .map_err(|_| MainPrerequisiteError::ReadyUnknown)?
+                })
+                .ok_or(MainPrerequisiteError::Superseded)?;
+        }
         let saved = self
             .config
             .current()
@@ -2099,6 +2233,14 @@ impl ProxyRuntime {
             .with_current_generation(ticket.generation(), |live| {
                 self.config
                     .try_with_saved_commit(|saved| {
+                        #[cfg(target_os = "ios")]
+                        if let IosReadyMain::Observed(proof) = &ticket.core.ios_receipt {
+                            if live.is_busy() {
+                                return Err(MainPrerequisiteError::Superseded);
+                            }
+                            self.check_ios_measurement(proof, saved)?;
+                            return Ok(commit());
+                        }
                         // Read raw state, avoiding status()/local_http_proxy() which relock the gate.
                         let status = self
                             .status

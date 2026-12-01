@@ -72,7 +72,7 @@ class BoxService(
     }
 
     private fun bindNativeTun(attempt: MainKernelAttempt<CommandServer>, opener: PolarisVpnService): AndroidNativeTunBridge {
-        val bridge = AndroidNativeTunBridge(attempt, opener::captureTunSettings,
+        val bridge = AndroidNativeTunBridge(attempt, { opener.captureTunSettings(it) }, ::readRuntimeAdmission,
             current = {
                 check(mainAttempt === attempt && !attempt.revoked &&
                     (state == ServiceState.Starting || state == ServiceState.Started) &&
@@ -465,18 +465,22 @@ class BoxService(
                 !attempt.revoked && MainKernelAttemptRegistry.isCurrent(attempt)) { "runtime admission owner expired" }
             runtimePersistenceEpoch
         }
-        val is64Bit = android.os.Process.is64Bit()
-        val processAbis = if (is64Bit) Build.SUPPORTED_64_BIT_ABIS else Build.SUPPORTED_32_BIT_ABIS
-        val platform = RuntimeProtocolAdmission.androidPlatform(BuildConfig.FLAVOR, is64Bit, processAbis.toList())
         // Real generated Java bridge; a missing method/query error is a startup failure.
         // JNI stays outside BoxService's short monitor so persistence/Stop cannot deadlock.
-        val admission = RuntimeProtocolAdmission.decode(server.runtimeCapabilities(), platform)
+        val admission = readRuntimeAdmission(server)
         synchronized(this) {
             check(current() && mainAttempt === attempt && commandServer === server &&
                 runtimePersistenceEpoch == epoch && !attempt.revoked &&
                 MainKernelAttemptRegistry.isCurrent(attempt)) { "runtime admission receipt was superseded" }
             attempt.runtimeAdmission = admission
         }
+    }
+
+    private fun readRuntimeAdmission(server: CommandServer): RuntimeProtocolAdmission {
+        val is64Bit = android.os.Process.is64Bit()
+        val processAbis = if (is64Bit) Build.SUPPORTED_64_BIT_ABIS else Build.SUPPORTED_32_BIT_ABIS
+        val platform = RuntimeProtocolAdmission.androidPlatform(BuildConfig.FLAVOR, is64Bit, processAbis.toList())
+        return RuntimeProtocolAdmission.decode(server.runtimeCapabilities(), platform)
     }
 
     /** New native incarnation gets a fresh epoch; never hold this lock across Go. */

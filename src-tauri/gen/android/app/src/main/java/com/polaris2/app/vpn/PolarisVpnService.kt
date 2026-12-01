@@ -8,6 +8,7 @@ package com.polaris2.app.vpn
 
 import android.content.Intent
 import android.content.pm.PackageManager.NameNotFoundException
+import android.net.InetAddresses
 import android.net.IpPrefix
 import android.net.VpnService
 import android.os.Build
@@ -19,6 +20,7 @@ import io.nekohasekai.libbox.CommandServer
 import io.nekohasekai.libbox.Notification
 import io.nekohasekai.libbox.RoutePrefix
 import io.nekohasekai.libbox.TunOptions
+import java.net.Inet4Address
 import java.net.InetAddress
 
 /**
@@ -71,7 +73,7 @@ class PolarisVpnService :
         return boxService.installTun(attempt, settings, settings.establish())
     }
 
-    internal fun captureTunSettings(options: TunOptions): AndroidTunSettings {
+    internal fun captureTunSettings(options: TunOptions, excludedRoutes: List<IpPrefix>? = null): AndroidTunSettings {
         val builder = Builder()
             .setSession(SESSION_NAME)
             .setMtu(options.mtu)
@@ -97,7 +99,7 @@ class PolarisVpnService :
                 val dnsServers = options.dnsServerAddress
                 while (dnsServers.hasNext()) builder.addDnsServer(dnsServers.next())
             }
-            applyRoutes(builder, options, inet4Addresses.isNotEmpty(), inet6Addresses.isNotEmpty(), scope)
+            applyRoutes(builder, options, inet4Addresses.isNotEmpty(), inet6Addresses.isNotEmpty(), scope, excludedRoutes)
             applyPackageFilter(builder, options, scope)
         }
 
@@ -111,10 +113,39 @@ class PolarisVpnService :
             )
         }
 
-        return AndroidTunSettings(scope.snapshot(options.autoRoute)) {
+        val installed = scope.snapshot(options.autoRoute)
+        return AndroidTunSettings(installed, rebuildRoutes = { expected, target ->
+            check(Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && installed.autoRoute &&
+                installed.skippedExcludes.isEmpty() && installed.skippedPackages.isEmpty()) {
+                "android: the original TUN does not support route-only handover"
+            }
+            val current = installed.excludedRoutes.map(::numericRoutePrefix).toSet()
+            fun enabled(prefix: IpPrefix) = if (prefix.address is Inet4Address) inet4Addresses.isNotEmpty() else inet6Addresses.isNotEmpty()
+            val desired = current.filterNot(::enabled).toSet() + target.map(::numericRoutePrefix).filter(::enabled)
+            if (desired == current) null
+            else {
+                if (current.filter(::enabled).toSet() != expected.map(::numericRoutePrefix).filter(::enabled).toSet()) {
+                    throw NativeTunRouteUnconfirmed(IllegalStateException("android: the original VPN route table no longer matches its baseline"))
+                }
+                captureTunSettings(options, desired.toList()).also { next ->
+                    check(next.scope.excludedRoutes.map(::numericRoutePrefix).toSet() == desired &&
+                        next.scope.copy(excludedRoutes = installed.excludedRoutes) == installed) {
+                        "android: route-only handover would change another setting"
+                    }
+                }
+            }
+        }) { beforeSystemCall ->
             if (prepare(this) != null) error("android: 缺少 VPN 授权")
+            beforeSystemCall()
             builder.establish() ?: error("android: VPN 未授权或已被撤销")
         }
+    }
+
+    @RequiresApi(Build.VERSION_CODES.TIRAMISU)
+    private fun numericRoutePrefix(cidr: String): IpPrefix {
+        val parts = cidr.split('/')
+        require(parts.size == 2 && !parts[0].contains('%')) { "android: invalid numeric route prefix" }
+        return IpPrefix(InetAddresses.parseNumericAddress(parts[0]), parts[1].toInt())
     }
 
     private class TunScopeCollector {
@@ -131,9 +162,10 @@ class PolarisVpnService :
         )
     }
 
-    private fun applyRoutes(builder: Builder, options: TunOptions, hasInet4: Boolean, hasInet6: Boolean, scope: TunScopeCollector) {
+    private fun applyRoutes(builder: Builder, options: TunOptions, hasInet4: Boolean, hasInet6: Boolean, scope: TunScopeCollector,
+                            excludedRoutes: List<IpPrefix>?) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            applyRoutesTiramisu(builder, options, hasInet4, hasInet6, scope)
+            applyRoutesTiramisu(builder, options, hasInet4, hasInet6, scope, excludedRoutes)
             return
         }
         // TIRAMISU 之前没有 excludeRoute：内核把「全量路由减去排除项」预先算成一组range 交过来
@@ -149,7 +181,8 @@ class PolarisVpnService :
     }
 
     @RequiresApi(Build.VERSION_CODES.TIRAMISU)
-    private fun applyRoutesTiramisu(builder: Builder, options: TunOptions, hasInet4: Boolean, hasInet6: Boolean, scope: TunScopeCollector) {
+    private fun applyRoutesTiramisu(builder: Builder, options: TunOptions, hasInet4: Boolean, hasInet6: Boolean, scope: TunScopeCollector,
+                                    excludedRoutes: List<IpPrefix>?) {
         // 一条 route 都不给 = 隧道装不上任何路由 = 什么都不走它。所以「内核没指定具体路由」
         // 必须回落成默认路由，而不是留空。这一分支上游同款。
         val inet4Routes = options.inet4RouteAddress.toList()
@@ -174,8 +207,15 @@ class PolarisVpnService :
             scope.routes.add("::/0")
         }
 
-        options.inet4RouteExcludeAddress.forEach { excludeRouteTolerantly(builder, it, scope) }
-        options.inet6RouteExcludeAddress.forEach { excludeRouteTolerantly(builder, it, scope) }
+        if (excludedRoutes == null) {
+            options.inet4RouteExcludeAddress.forEach { excludeRouteTolerantly(builder, it, scope) }
+            options.inet6RouteExcludeAddress.forEach { excludeRouteTolerantly(builder, it, scope) }
+        } else {
+            for (prefix in excludedRoutes) {
+                builder.excludeRoute(prefix)
+                scope.excludedRoutes.add(prefix.toString())
+            }
+        }
     }
 
     /**

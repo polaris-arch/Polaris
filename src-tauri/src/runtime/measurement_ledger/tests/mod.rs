@@ -45,6 +45,7 @@ fn context<'a>(
 ) -> ReadContext<'a> {
     ReadContext {
         pool_graph: None,
+        ios_measurement_epoch: None,
         core_binary_sha256: None,
         main_generation: Some(7),
         fingerprints,
@@ -78,7 +79,8 @@ fn same_node_receipts_cannot_drive_selection_or_backoff_across_core_graphs() {
             fps.get(id).cloned(),
             100,
             None,
-            graph
+            graph,
+            None,
         ));
     };
     record("a", Ok(20), 1, Some(Arc::from("old/1")));

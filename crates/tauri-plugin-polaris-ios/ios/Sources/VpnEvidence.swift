@@ -1,10 +1,59 @@
 import CoreFoundation
 import Darwin
 import Foundation
+import Network
 #if os(iOS)
 import LocalAuthentication
 import Security
 #endif
+
+struct TailnetRouteExclusions: Decodable {
+    let incarnation: String
+    let appliedRevision: String
+    let effectiveDigest: String
+    let controlRevision: String
+    let expected: [String]
+    let target: [String]
+}
+
+enum TunnelRouteProof: String, Encodable { case applied, retained }
+
+/// Compare the route prefix actually installed, independent of IPv6 spelling.
+struct VpnRoutePrefix: Hashable {
+    private let bytes: Data
+    let length: Int
+    var ipv4: Bool { bytes.count == 4 }
+    var address: String {
+        ipv4 ? IPv4Address(bytes)!.debugDescription : IPv6Address(bytes)!.debugDescription
+    }
+    var ipv4Mask: String { Self.mask(length, bytes: 4).map(String.init).joined(separator: ".") }
+
+    private static func mask(_ length: Int, bytes: Int) -> [UInt8] {
+        (0..<bytes).map { UInt8.max << (8 - min(8, max(0, length - $0 * 8))) }
+    }
+
+    init?(address: String, length: Int) {
+        guard !address.contains("%"),
+              let binary = IPv4Address(address)?.rawValue ?? IPv6Address(address)?.rawValue,
+              (0...(binary.count * 8)).contains(length) else { return nil }
+        self.length = length
+        self.bytes = Data(zip(binary, Self.mask(length, bytes: binary.count)).map { $0 & $1 })
+    }
+
+    init?(_ cidr: String) {
+        let parts = cidr.split(separator: "/", omittingEmptySubsequences: false)
+        guard parts.count == 2, let length = Int(parts[1]), String(length) == parts[1] else { return nil }
+        self.init(address: String(parts[0]), length: length)
+    }
+
+    init?(address: String, ipv4Mask: String) {
+        guard let mask = IPv4Address(ipv4Mask)?.rawValue else { return nil }
+        let length = mask.reduce(0) { $0 + $1.nonzeroBitCount }
+        guard mask == Data(Self.mask(length, bytes: 4)) else { return nil }
+        self.init(address: address, length: length)
+        guard ipv4 else { return nil }
+    }
+}
 
 func vpnAppGroupStorageDirectory(in container: URL, create: Bool) throws -> URL {
     // Use the system-assigned container's physical path. Foundation may return

@@ -1511,6 +1511,8 @@ fn proxy_status_serializes_camel_case_contract() {
         android_system_vpn: None,
         #[cfg(target_os = "ios")]
         ios_system_vpn: None,
+        #[cfg(target_os = "ios")]
+        ios_measurement: None,
     };
     let v = serde_json::to_value(&s).unwrap();
     assert_eq!(v["running"], true);

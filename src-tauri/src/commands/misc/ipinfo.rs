@@ -368,6 +368,9 @@ struct ManualIpinfoBinding<'a, G> {
 
 #[async_trait::async_trait]
 impl<G: ManualBindingGuard> ManualBindingGuard for ManualIpinfoBinding<'_, G> {
+    fn is_observed_session(&self) -> bool {
+        self.main.is_observed_session()
+    }
     fn check(&self) -> Result<(), ManualCheckFailure> {
         self.main.check()?;
         self.check_local()
@@ -393,12 +396,15 @@ impl<G: ManualBindingGuard> ManualBindingGuard for ManualIpinfoBinding<'_, G> {
 fn commit_bound_ipinfo<G: ManualBindingGuard>(
     guard: &G,
     snapshot: &Value,
+    publish: impl FnOnce(&Value),
 ) -> Result<Value, ManualCheckFailure> {
     guard.commit(|| {
         let mut state = ipinfo_state().lock().unwrap();
         // Main/config/cancel were checked under producer locks. Only local epoch/seq here.
         guard.check_local()?;
-        Ok(state.publish(snapshot.clone(), true))
+        let result = state.publish(snapshot.clone(), true);
+        publish(&result);
+        Ok(result)
     })
 }
 
@@ -470,15 +476,10 @@ pub(in crate::commands) async fn run_bound_ipinfo<G: ManualBindingGuard>(
         snapshot["dohBlocked"] = json!(notice);
     }
     guard.validate().await?;
-    let snapshot = commit_bound_ipinfo(&guard, &snapshot)?;
-    guard.check()?;
-    crate::events::broadcast(
-        app,
-        crate::events::channel::EVENT_IP_INFO_UPDATED,
-        snapshot.clone(),
-    );
     // Background IP probes keep their existing warm RTT path. This explicit action has only IP/unlock.
-    Ok(snapshot)
+    commit_bound_ipinfo(&guard, &snapshot, |result| {
+        crate::events::broadcast(app, crate::events::channel::EVENT_IP_INFO_UPDATED, result);
+    })
 }
 
 /// `peek=true` 的零探测读取：原样返回最近一次权威帧，不重新生成时间戳或 revision。
@@ -721,7 +722,9 @@ enum FirstProxyAttempt {
 }
 
 enum ProxyProbe<'a> {
-    Standard,
+    Standard {
+        with_latency: bool,
+    },
     PostConnect(FirstProxyAttempt),
     Verified {
         runtime: &'a ProxyRuntime,
@@ -934,7 +937,7 @@ pub async fn ipinfo_get(
     visible: Option<bool>,
     peek: Option<bool>,
 ) -> Result<ApiResponse<Value>, ()> {
-    let _ = visible; // 保留入参（真链可见性探测流程）；本层直连+代理双探已覆盖，不额外分流。
+    let with_latency = !(cfg!(target_os = "android") && visible.unwrap_or(false));
     if peek.unwrap_or(false) {
         return Ok(ApiResponse::ok(peek_ipinfo_snapshot()));
     }
@@ -953,10 +956,16 @@ pub async fn ipinfo_get(
     let has_real_exit = ipinfo_config_has_real_exit(&inputs.config);
     // 手点腿吃**常规**重试预算：用户已在等一个即时答复，隧道热身那套 4×4s 会让按钮看起来卡住。
     // 与 上游 一致（手点走 `refresh(true, true)` → 常规腿，非 post-connect）。
-    let (snapshot, committed, _) =
-        probe_publish_ipinfo(&app, inputs, epoch, seq, ProxyProbe::Standard).await;
+    let (snapshot, committed, _) = probe_publish_ipinfo(
+        &app,
+        inputs,
+        epoch,
+        seq,
+        ProxyProbe::Standard { with_latency },
+    )
+    .await;
     if committed && ipinfo_probe_is_current(epoch, seq) {
-        schedule_unreachable_ipinfo_recheck(&app, &snapshot, seq, has_real_exit);
+        schedule_unreachable_ipinfo_recheck(&app, &snapshot, seq, has_real_exit, with_latency);
     }
     Ok(ApiResponse::ok(snapshot))
 }
@@ -1108,7 +1117,14 @@ async fn probe_publish_ipinfo(
 
         // IP 先显、延迟后到。伴测沿用开探时的配置和世代/排程线，异步完成时再次验票。
         let proxy_probed = snap.get("proxy").is_some_and(|v| !v.is_null());
-        if warm_rtt {
+        if warm_rtt
+            && !matches!(
+                probe_kind,
+                ProxyProbe::Standard {
+                    with_latency: false
+                }
+            )
+        {
             crate::commands::speedtest::spawn_warm_rtt_probe(
                 app,
                 tested_route
@@ -1237,6 +1253,7 @@ fn schedule_unreachable_ipinfo_recheck(
     snapshot: &Value,
     expected_seq: u64,
     has_real_exit: bool,
+    with_latency: bool,
 ) {
     if !has_real_exit || !snapshot_has_proxy_reachability(snapshot, "unreachable") {
         return;
@@ -1263,8 +1280,14 @@ fn schedule_unreachable_ipinfo_recheck(
             {
                 return;
             }
-            let (snapshot, committed, _) =
-                probe_publish_ipinfo(&app, inputs, epoch, seq, ProxyProbe::Standard).await;
+            let (snapshot, committed, _) = probe_publish_ipinfo(
+                &app,
+                inputs,
+                epoch,
+                seq,
+                ProxyProbe::Standard { with_latency },
+            )
+            .await;
             if !committed || !ipinfo_probe_is_current(epoch, seq) {
                 return;
             }
@@ -1525,7 +1548,7 @@ fn schedule_ipinfo_refresh_inner(app: &AppHandle, delay_ms: u64, recheck_unlock_
                 let probe_kind = if post_connect {
                     ProxyProbe::PostConnect(first_attempt)
                 } else {
-                    ProxyProbe::Standard
+                    ProxyProbe::Standard { with_latency: true }
                 };
                 let (snapshot, committed, partial) =
                     probe_publish_ipinfo(&app, inputs, epoch, seq, probe_kind).await;
@@ -1540,7 +1563,7 @@ fn schedule_ipinfo_refresh_inner(app: &AppHandle, delay_ms: u64, recheck_unlock_
                             &snapshot,
                         );
                     }
-                    schedule_unreachable_ipinfo_recheck(&app, &snapshot, seq, has_real_exit);
+                    schedule_unreachable_ipinfo_recheck(&app, &snapshot, seq, has_real_exit, true);
                 }
             }
         }

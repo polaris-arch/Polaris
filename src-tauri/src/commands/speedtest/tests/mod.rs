@@ -85,7 +85,7 @@ async fn prerequisite_speed_failed_binding_has_no_actual_io_or_fake_timeout() {
     let invalid = AtomicBool::new(false);
     let calls = AtomicU64::new(0);
     let result = bound_speed_io(
-        || async { false },
+        |_| async { false },
         &invalid,
         || async {
             calls.fetch_add(1, Ordering::SeqCst);
@@ -104,7 +104,10 @@ async fn prerequisite_speed_binding_change_after_actual_io_discards_result() {
     let checks = AtomicU64::new(0);
     let calls = AtomicU64::new(0);
     let result = bound_speed_io(
-        || async { checks.fetch_add(1, Ordering::SeqCst) == 0 },
+        |after_io| {
+            checks.fetch_add(1, Ordering::SeqCst);
+            std::future::ready(!after_io)
+        },
         &invalid,
         || async {
             calls.fetch_add(1, Ordering::SeqCst);
@@ -2268,7 +2271,7 @@ fn fallback_leg_captures_generation_before_awaiting_measurement() {
     );
 
     let gen0 = body
-        .find("\n    let gen0 = proxy.core_generation();")
+        .find("\n    let gen0 = generation;")
         .expect("回退腿必须在**函数体**捕获让位基准 gen0（否则测量中途核跃迁会被记成真实数值）");
     assert!(
         !body.contains("\n        let gen0 = proxy.core_generation();"),
@@ -2385,7 +2388,7 @@ fn requested_servers_tolerate_malformed_config() {
 /// 2. **闸序**：临时核会起真进程 + 占 N 个回环端口。单飞闸若在它之后抢，跨窗口连点就能同时起两个
 ///    临时核（两批端口、两份同名配置互相覆盖）。
 ///
-/// 牙：① 把 `if !status.running {` 改成别的条件 ② 把 `SpeedTestGuard::acquire()` 挪到临时核腿之后
+/// 牙：① 丢失未持有主核的判据 ② 把 `SpeedTestGuard::acquire()` 挪到临时核腿之后
 /// ③ 删掉临时核腿调用 —— 均转红。
 #[test]
 fn temp_core_leg_is_gated_on_main_core_absent_and_after_the_single_flight_latch() {
@@ -2397,7 +2400,7 @@ fn temp_core_leg_is_gated_on_main_core_absent_and_after_the_single_flight_latch(
         .find("SpeedTestGuard::acquire(")
         .expect("单飞闸锚点消失，守卫已失去判据");
     let gate = body
-        .find("if !status.running {")
+        .find("if !measuring_main {")
         .expect("临时核腿必须**只**在主核未运行时进（主核在跑时起第二个核 = 双会话事故）");
     let call = body
         .find("run_temp_core_speed_test(")
@@ -2490,7 +2493,7 @@ fn missing_mixed_port_error_does_not_claim_the_core_is_down() {
         "pub async fn server_speed_test(",
     );
     let branch = body
-        .find("if status.running && local_proxy.is_none() {")
+        .find("if measuring_main && local_proxy.is_none() {")
         .expect("半态腿锚点消失，守卫已失去判据");
     // 该分支到下一条早退之间的文案。
     let tail = &body[branch..];
@@ -3350,6 +3353,7 @@ fn companion_result_has_identity_but_no_top_level_run_id() {
     assert_eq!(identity["nodeFingerprint"], "running-node");
     let context = crate::runtime::measurement_ledger::ReadContext {
         pool_graph: None,
+        ios_measurement_epoch: None,
         core_binary_sha256: Some(Some(&digest)),
         main_generation: Some(7),
         fingerprints: &fingerprints,
@@ -4047,8 +4051,7 @@ fn production_entries_wire_origin_instance_cancel_and_terminal() {
     ));
     assert!(manual.contains(
         "RunEvents::new(&run_id,&fallback_skip_request,CoreInstance::Main{\
-         generation:proxy.core_generation(),start_time:status.start_time,},\
-         proxy.ready_main_emission_digest(proxy.core_generation()),BTreeMap::new(),"
+         generation,start_time:status.start_time,},emission_digest.clone(),BTreeMap::new(),"
     ));
 
     // 临时核腿：手动来源、临时核实例（不带世代与配置摘要）、取消句柄进依赖、终态扣发。
@@ -4077,8 +4080,10 @@ fn production_entries_wire_origin_instance_cancel_and_terminal() {
     assert!(manual.contains("path:MeasurePath::of_local_inbound(local_proxy.inbound),"));
     assert!(manual.contains(
         "RunEvents::new(&run_id,&request,CoreInstance::Main{generation:gen0,\
-         start_time:status.start_time,},proxy.ready_main_emission_digest(gen0),"
+         start_time:status.start_time,},emission_digest,fingerprints,"
     ));
+    assert!(manual.contains("proxy.ready_main_emission_digest(generation)"));
+    assert!(manual.contains("ReadyMainTicket::ios_measurement_emission_digest"));
     assert_eq!(occurrences(&manual, "CoreInstance::Temp"), 0);
     assert!(manual.contains("&superseded,guard.cancel(),&||proxy.network_epoch(),"));
     assert!(manual.contains("context.as_ref(),guard.cancel(),&mutdone,&open_readback,)"));
@@ -5082,6 +5087,7 @@ fn binding_of<'a>(collected: &'a [(String, Value)], id: &str) -> &'a Value {
 fn ledger_view<'a>(fps: &'a BTreeMap<String, String>) -> measurement_ledger::ReadContext<'a> {
     measurement_ledger::ReadContext {
         pool_graph: None,
+        ios_measurement_epoch: None,
         core_binary_sha256: None,
         main_generation: Some(7),
         fingerprints: fps,

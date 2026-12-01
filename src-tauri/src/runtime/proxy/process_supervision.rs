@@ -1730,6 +1730,11 @@ impl ProxyRuntime {
         if self.core_running() || self.core_lifecycle_busy() {
             return None;
         }
+        let measurement = self
+            .ios_ready_session
+            .read()
+            .ok()
+            .and_then(|slot| slot.as_ref()?.measurement.clone());
         let phase = match tauri_plugin_polaris_ios::status().await {
             Ok(session) if session.is_closing() => Some(Ok(IosSystemVpnPhase::Closing)),
             Ok(session) if !session.active => None,
@@ -1749,8 +1754,22 @@ impl ProxyRuntime {
                 code::STARTUP_FAILED,
             ))),
         };
-        self.with_idle_core_generation(generation, || phase.map(|phase| (generation, phase)))
-            .flatten()
+        self.with_idle_core_generation(generation, || {
+            if let Some(measurement) =
+                measurement.filter(|_| !matches!(&phase, Some(Ok(IosSystemVpnPhase::Ready))))
+            {
+                if let Ok(mut slot) = self.ios_ready_session.write() {
+                    if let Some(owner) = slot
+                        .as_mut()
+                        .filter(|owner| owner.has_measurement(&measurement))
+                    {
+                        owner.measurement = None;
+                    }
+                }
+            }
+            phase.map(|phase| (generation, phase))
+        })
+        .flatten()
     }
 
     /// A nonce-bound live receipt grants an exact Stop target, with no local Start proof.

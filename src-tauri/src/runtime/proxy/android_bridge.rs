@@ -453,6 +453,108 @@ impl AndroidExactTarget {
     }
 }
 
+/// Apply only a new native exclusion table to the original acknowledged Android TUN.
+#[cfg(target_os = "android")]
+pub(super) enum AndroidTailnetRouteOutcome {
+    Applied,
+    Retained(String),
+    Unconfirmed(String),
+}
+
+#[cfg(target_os = "android")]
+pub(super) async fn apply_tailnet_route_exclusions(
+    attempt: &AndroidExactTarget,
+    incarnation: &str,
+    applied_revision: u64,
+    effective_digest: &str,
+    control_revision: u64,
+    expected: &[String],
+    target: &[String],
+) -> AndroidTailnetRouteOutcome {
+    use AndroidTailnetRouteOutcome::{Applied, Retained, Unconfirmed};
+    #[derive(serde::Serialize)]
+    #[serde(rename_all = "camelCase")]
+    struct TailnetRouteArgs {
+        run_id: String,
+        birth_nonce: String,
+        nonce: String,
+        incarnation: String,
+        applied_revision: String,
+        effective_digest: String,
+        control_revision: String,
+        deadline_elapsed_millis: String,
+        expected: Vec<String>,
+        target: Vec<String>,
+    }
+    #[derive(serde::Deserialize)]
+    #[serde(rename_all = "camelCase", deny_unknown_fields)]
+    struct RouteReceipt {
+        run_id: String,
+        birth_nonce: String,
+        nonce: String,
+        applied: bool,
+    }
+    if !attempt.is_valid() {
+        return Retained("Android 路由更新缺少确切主核身份".into());
+    }
+    let nonce = uuid::Uuid::new_v4().to_string();
+    let plugin = match plugin_handle() {
+        Ok(plugin) => plugin,
+        Err((message, _)) => return Retained(message),
+    };
+    // Same clock as Android SystemClock.elapsedRealtime, including device sleep.
+    // A Tauri invoke queued past its waiter must not start a late VPN change.
+    let Ok(boot_time) = nix::time::clock_gettime(nix::time::ClockId::CLOCK_BOOTTIME) else {
+        return Retained("Android 无法确认路由更新时限".into());
+    };
+    let elapsed_millis =
+        boot_time.tv_sec() as u128 * 1_000 + boot_time.tv_nsec() as u128 / 1_000_000;
+    let response = match call_with_budget::<RouteReceipt, _>(
+        plugin,
+        "applyTailnetRouteExclusions",
+        TailnetRouteArgs {
+            run_id: attempt.run_id.clone(),
+            birth_nonce: attempt.birth_nonce.clone(),
+            nonce: nonce.clone(),
+            incarnation: incarnation.into(),
+            applied_revision: applied_revision.to_string(),
+            effective_digest: effective_digest.into(),
+            control_revision: control_revision.to_string(),
+            deadline_elapsed_millis: (elapsed_millis + STOP_TIMEOUT.as_millis()).to_string(),
+            expected: expected.to_vec(),
+            target: target.to_vec(),
+        },
+        STOP_TIMEOUT,
+        None,
+    )
+    .await
+    {
+        Ok(response) => response,
+        Err(BridgeCallError::Invoke(tauri::plugin::mobile::PluginInvokeError::InvokeRejected(
+            rejection,
+        ))) => {
+            return match rejection.code.as_deref() {
+                Some("ANDROID_TUN_ROUTE_UNSUPPORTED") => {
+                    Retained("此 Android 环境不支持在线更新 VPN 路由，请重新连接".into())
+                }
+                Some("ANDROID_TUN_ROUTE_RETAINED") => Retained("Android 未改动 VPN 路由".into()),
+                _ => Unconfirmed("Android 未确认路由切换，当前路由状态待核实".into()),
+            }
+        }
+        Err(_) => return Unconfirmed("Android 未确认路由切换，当前路由状态待核实".into()),
+    };
+    if response.run_id != attempt.run_id
+        || response.birth_nonce != attempt.birth_nonce
+        || response.nonce != nonce
+    {
+        return Unconfirmed("Android 路由切换回执与原主核不匹配".into());
+    }
+    if !response.applied {
+        return Retained("Android 路由切换失败，已恢复原路由".into());
+    }
+    Applied
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Deserialize)]
 #[cfg(any(target_os = "android", test))]
 pub(super) enum AndroidExactStopState {

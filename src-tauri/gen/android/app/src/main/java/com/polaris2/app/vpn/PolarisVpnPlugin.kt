@@ -95,6 +95,20 @@ class MainExactTargetArgs {
 }
 
 @InvokeArg
+class TailnetRouteArgs {
+    lateinit var runId: String
+    lateinit var birthNonce: String
+    lateinit var nonce: String
+    lateinit var incarnation: String
+    lateinit var appliedRevision: String
+    lateinit var effectiveDigest: String
+    lateinit var controlRevision: String
+    lateinit var deadlineElapsedMillis: String
+    lateinit var expected: List<String>
+    lateinit var target: List<String>
+}
+
+@InvokeArg
 class MainStartReservationArgs {
     lateinit var runId: String
 }
@@ -746,6 +760,43 @@ class PolarisVpnPlugin(private val activity: Activity) : Plugin(activity) {
     fun mainCoreExactStatus(invoke: Invoke) {
         val target = invoke.parseArgs(MainExactTargetArgs::class.java).target()
         invoke.resolve(exactResult(MainKernelAttemptRegistry.exactStatus(target)))
+    }
+
+    @Command
+    fun applyTailnetRouteExclusions(invoke: Invoke) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
+            invoke.reject("android: route handover requires Android 13", "ANDROID_TUN_ROUTE_UNSUPPORTED")
+            return
+        }
+        val worker = Thread({
+            var appliedBeforeReply = false
+            try {
+                val args = invoke.parseArgs(TailnetRouteArgs::class.java)
+                val target = MainKernelExactTarget(args.runId, args.birthNonce)
+                check(target.isValid() && args.nonce.length in 1..128)
+                val graph = AndroidTunRouteGraph(args.incarnation, args.appliedRevision.toLong(), args.effectiveDigest, args.controlRevision.toLong())
+                val attempt = MainKernelAttemptRegistry.ownerForDrain()?.attempt
+                    ?.takeIf { it.runId == target.runId && it.birthNonce == target.birthNonce }
+                val bridge = checkNotNull(attempt?.nativeTunForRouteUpdate())
+                val applied = bridge.updateRoutes(graph, args.expected, args.target, args.deadlineElapsedMillis.toLong())
+                if (applied == null) {
+                    invoke.reject("android: the active core does not support route handover", "ANDROID_TUN_ROUTE_UNSUPPORTED")
+                } else {
+                    appliedBeforeReply = applied
+                    invoke.resolve(JSObject().put("runId", target.runId).put("birthNonce", target.birthNonce)
+                        .put("nonce", args.nonce).put("applied", applied))
+                }
+            } catch (failure: Throwable) {
+                if (appliedBeforeReply || failure is NativeTunRouteUnconfirmed) {
+                    invoke.reject("android: route handover was not confirmed", "ANDROID_TUN_ROUTE_UNKNOWN")
+                } else {
+                    invoke.reject("android: route handover was rejected before changing the interface", "ANDROID_TUN_ROUTE_RETAINED")
+                }
+            }
+        }, "polaris-tun-route-update")
+        runCatching { worker.start() }.onFailure {
+            invoke.reject("android: route handover worker unavailable", "ANDROID_TUN_ROUTE_RETAINED")
+        }
     }
 
     /** Future managed coordinator seam; never routes a mismatched target to the ordinary Stop path. */

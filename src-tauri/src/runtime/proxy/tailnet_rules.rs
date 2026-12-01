@@ -29,6 +29,9 @@ use polaris_config_engine::user_config::effective_view::tailscale_control_author
 use polaris_config_engine::user_config::mesh_route_state::{MeshBindingState, MeshRouteState};
 use serde_json::Value;
 
+#[cfg(any(target_os = "android", target_os = "ios", test))]
+mod mobile_routes;
+
 // Functional source/input byte boundary, independent of report CIDR display caps.
 // Startup, hot preflight and readback share the existing 1 MiB source-file limit.
 pub(super) const MAX_TAILNET_RULE_BYTES: usize = 1024 * 1024;
@@ -288,6 +291,8 @@ pub(super) struct TailnetRouteState {
     history: BTreeMap<String, TailnetHistory>,
     #[cfg(any(target_os = "android", target_os = "ios", test))]
     reconnect: Option<TailnetReconnect>,
+    #[cfg(any(target_os = "android", target_os = "ios", test))]
+    mobile_routes: mobile_routes::MobileTailnetRoutes,
 }
 
 #[cfg(any(target_os = "android", target_os = "ios", test))]
@@ -761,11 +766,20 @@ impl ProxyRuntime {
         context: &TailnetRouteContext,
         events: &[TailscaleStatusEvent],
     ) -> bool {
-        let config = if state.limited {
-            0
-        } else {
-            self.tailnet_peer_gap(state, context, events).unwrap_or(0)
-        };
+        let gap = (!state.limited)
+            .then(|| self.tailnet_peer_gap(state, context, events))
+            .flatten();
+        // A failed removal still needs a next step if the affected endpoint
+        // no longer has a STATUS row.
+        let config = gap
+            .or_else(|| {
+                state
+                    .mobile_routes
+                    .restore_failed(context.generation)
+                    .then(|| self.coex.accepted_config_generation())
+                    .flatten()
+            })
+            .unwrap_or(0);
         let previous = self.tailnet_reconnect_config.swap(config, Ordering::SeqCst);
         previous != config
     }
@@ -800,35 +814,10 @@ impl ProxyRuntime {
         }
         let gaps = &state.reconnect.as_ref()?.peer_gaps;
         let is_ios = matches!(self.helper.platform(), polaris_helper_proto::Platform::Ios);
-        (!gaps.is_empty()
-            && events.iter().any(|event| {
-                let Some(hosts) = gaps.get(&event.server_id) else {
-                    return false;
-                };
-                let self_id = event
-                    .details
-                    .self_peer
-                    .as_ref()
-                    .and_then(|peer| peer.stable_id.as_deref());
-                event.logged_in
-                    && event.exit_ready()
-                    && (!is_ios
-                        || context
-                            .bindings
-                            .get(&event.server_id)
-                            .and_then(|binding| binding.identity.stable_id.as_deref())
-                            .is_some_and(|bound| self_id == Some(bound)))
-                    && event
-                        .details
-                        .user_groups
-                        .iter()
-                        .flat_map(|group| &group.peers)
-                        .filter(|peer| peer.online && !peer.details.expired)
-                        .flat_map(|peer| &peer.details.tailscale_ips)
-                        .filter(|ip| !event.tailscale_ips.contains(ip))
-                        .any(|ip| ip.parse::<IpAddr>().is_ok_and(|ip| hosts.contains(&ip)))
-            }))
-        .then_some(config_generation)
+        state
+            .mobile_routes
+            .observe(context, events, gaps, is_ios)
+            .then_some(config_generation)
     }
 
     /// Preclassify only hosts whose coverage changes on a normal reconnect.
@@ -842,7 +831,6 @@ impl ProxyRuntime {
     ) -> Option<BTreeMap<String, BTreeSet<IpAddr>>> {
         use polaris_config_engine::builder::mesh_mode::selected_mode;
         use polaris_config_engine::builder::tun_exclusion_preview::preview_tun_exclusion;
-        use polaris_config_engine::singbox::OneOrMany;
         use polaris_config_engine::user_config::cidr::cidr_contains;
 
         let (tun, platform, own_lan) = baseline.mobile_tun_for_tailnet_notice()?;
@@ -850,7 +838,6 @@ impl ProxyRuntime {
             .route_exclude_address
             .as_ref()
             .filter(|cidrs| !cidrs.is_empty())?;
-        let route = baseline.generated.route.as_ref()?;
         let config = serde_json::from_value::<UserConfig>(raw.clone()).ok()?;
         let mode = selected_mode(&config);
         let observed = state.observed_for_config(raw, &config);
@@ -859,13 +846,7 @@ impl ProxyRuntime {
             let Some(binding) = context.bindings.get(id) else {
                 continue;
             };
-            let tag = tailnet_rule_file_base(id);
-            let participates = route.rules.iter().any(|rule| {
-                matches!(&rule.rule_set, Some(OneOrMany::One(value)) if value == &tag)
-                    && rule.clash_mode.as_deref().is_none_or(|value| value == mode)
-                    && rule.action.as_deref() == Some("route")
-                    && rule.outbound.as_deref() == Some(binding.tag.as_str())
-            });
+            let participates = mobile_routes::participates(&baseline.generated, mode, id, binding);
             if !participates {
                 continue;
             }

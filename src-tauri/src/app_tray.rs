@@ -1305,7 +1305,9 @@ pub(crate) fn run_menu_action(app: &tauri::AppHandle, action: MenuAction) {
             tauri::async_runtime::spawn(async move {
                 let lang = i18n::app_lang(&app);
                 let state = app.state::<AppRuntime>();
-                match commands::speedtest::server_speed_test(app.clone(), state, None).await {
+                match commands::speedtest::server_speed_test(app.clone(), state, None, None, None)
+                    .await
+                {
                     Ok(response) => {
                         if !notify_menu_response_failure(
                             &app,

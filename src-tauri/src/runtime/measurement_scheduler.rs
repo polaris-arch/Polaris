@@ -2012,6 +2012,7 @@ impl LedgerView {
     ) -> ReadContext<'a> {
         ReadContext {
             pool_graph: None,
+            ios_measurement_epoch: None,
             core_binary_sha256: self.core_binary_sha256.as_ref().map(|v| v.as_deref()),
             main_generation: self.generation,
             fingerprints: &self.fingerprints,

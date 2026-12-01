@@ -77,6 +77,63 @@ async fn actual_bound_unlock_sink_publishes_under_main_fence_without_reentry() {
     let cached = unlock.run(&SyntheticHttp, &sink, false, || 1_001).await;
     assert_eq!(cached, snapshot);
     assert_eq!(enqueued.updated.load(Ordering::SeqCst), 2);
+
+    // The local generation can still look current after the observed provider is gone.
+    struct ObservedGuard {
+        proofs: AtomicUsize,
+        reject_at: usize,
+    }
+    #[async_trait::async_trait]
+    impl ManualBindingGuard for ObservedGuard {
+        fn is_observed_session(&self) -> bool {
+            true
+        }
+        fn check(&self) -> Result<(), ManualCheckFailure> {
+            Ok(())
+        }
+        async fn validate(&self) -> Result<(), ManualCheckFailure> {
+            if self.proofs.fetch_add(1, Ordering::SeqCst) + 1 == self.reject_at {
+                return Err(ManualCheckFailure::new("superseded"));
+            }
+            Ok(())
+        }
+    }
+    for reject_at in 1..=4 {
+        let unlock = crate::runtime::unlock::UnlockRuntime::default();
+        let main = ObservedGuard {
+            proofs: AtomicUsize::new(0),
+            reject_at,
+        };
+        let guard = UnlockBinding {
+            main: &main,
+            unlock: &unlock,
+            epoch: unlock.epoch(),
+        };
+        let http = GuardedUnlock {
+            http: &SyntheticHttp,
+            guard: &guard,
+        };
+        let enqueued = EnqueueSink::default();
+        let sink = BoundUnlockSink {
+            sink: &enqueued,
+            guard: &guard,
+        };
+        let snap = unlock.run(&http, &sink, false, || 1_000).await;
+        let accepted = reject_at == 4;
+        assert_eq!(main.proofs.load(Ordering::SeqCst), reject_at.min(3));
+        assert_eq!(snap.checked_at.is_some(), accepted);
+        assert_eq!(unlock.peek(1_001).is_some(), accepted);
+        if accepted {
+            assert_eq!(snap.results.len(), polaris_unlock::ServiceId::ALL.len());
+            let replay = unlock.run(&http, &sink, false, || 1_001).await;
+            assert!(replay.checked_at.is_none());
+        }
+        assert_eq!(
+            enqueued.updated.load(Ordering::SeqCst),
+            usize::from(accepted)
+        );
+        assert_eq!(enqueued.progress.load(Ordering::SeqCst), 0);
+    }
 }
 
 #[test]

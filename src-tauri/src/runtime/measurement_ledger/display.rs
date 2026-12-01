@@ -44,6 +44,7 @@ pub(super) struct Skipped {
     pub(super) reason: &'static str,
     pub(super) identity: crate::commands::speedtest::ResultIdentity,
     connection_digest: String,
+    ios_measurement_epoch: Option<String>,
     foreground_epoch: u64,
 }
 
@@ -77,6 +78,7 @@ impl MeasurementLedger {
         skipped: &[(String, &'static str)],
         identity: crate::commands::speedtest::ResultIdentity,
         connections: &BTreeMap<String, String>,
+        ios_measurement_epoch: Option<&str>,
     ) {
         let mut inner = self.lock();
         for id in members {
@@ -109,6 +111,7 @@ impl MeasurementLedger {
                     reason,
                     identity: identity.clone(),
                     connection_digest: digest.clone(),
+                    ios_measurement_epoch: ios_measurement_epoch.map(str::to_owned),
                     foreground_epoch: self.foreground_epoch(),
                 },
             );
@@ -139,7 +142,9 @@ impl MeasurementLedger {
         let inner = self.lock();
         let mut latest: BTreeMap<(&str, MeasurePath), &LedgerEntry> = BTreeMap::new();
         for (key, entry) in &inner.entries {
-            if !context.fingerprints.contains_key(&key.node_id) {
+            if entry.ios_measurement_epoch.as_deref() != context.ios_measurement_epoch
+                || !context.fingerprints.contains_key(&key.node_id)
+            {
                 continue;
             }
             let slot = (key.node_id.as_str(), key.path);
@@ -208,6 +213,9 @@ impl MeasurementLedger {
             rows.entry(id.to_owned()).or_insert_with(|| json!({}))[purpose.as_str()] = value;
         }
         for (id, skip) in &inner.display_skipped {
+            if skip.ios_measurement_epoch.as_deref() != context.ios_measurement_epoch {
+                continue;
+            }
             let valid_instance = match skip.identity.instance {
                 CoreInstance::Temp => context.main_generation.is_none(),
                 CoreInstance::Main { generation, .. } => {
@@ -247,7 +255,13 @@ pub(crate) fn snapshot(app: &AppHandle) -> ApiResponse<Value> {
         Err(error) => return ApiResponse::err(error.to_string()),
     };
     let before = proxy.status();
-    let generation = before.running.then(|| proxy.core_generation());
+    let cold = (!before.running)
+        .then(|| proxy.ios_measurement_display_context())
+        .flatten();
+    let generation = before
+        .running
+        .then(|| proxy.core_generation())
+        .or_else(|| cold.as_ref().map(|(generation, ..)| *generation));
     let network = proxy.network_epoch();
     let ledger = global();
     let foreground = ledger.foreground_epoch();
@@ -262,7 +276,11 @@ pub(crate) fn snapshot(app: &AppHandle) -> ApiResponse<Value> {
             polaris_helper_proto::Platform::current(),
             connections.main.clone(),
         )
-        .with_core_binary_sha256(proxy.measurement_core_sha256());
+        .with_core_binary_sha256(
+            cold.as_ref()
+                .map(|(_, _, _, binary)| binary.clone())
+                .or_else(|| proxy.measurement_core_sha256()),
+        );
         let auto_scope = config["selectionIntent"]["subscriptionId"]
             .as_str()
             .map_or_else(BTreeSet::new, |id| BTreeSet::from([id.to_owned()]));
@@ -270,12 +288,15 @@ pub(crate) fn snapshot(app: &AppHandle) -> ApiResponse<Value> {
         (view, connections, freshness_period_index(&plan))
     });
     let now = crate::runtime::subscription_scheduler::now_ms();
-    let emission_digest =
-        generation.and_then(|generation| proxy.ready_main_emission_digest(generation));
+    let emission_digest = cold
+        .as_ref()
+        .map(|(_, _, emission, _)| emission.clone())
+        .or_else(|| generation.and_then(|generation| proxy.ready_main_emission_digest(generation)));
     let rows = if let Some((view, connections, periods)) = display_inputs {
         let cap =
             |id: &str, entry: &LedgerEntry| indexed_entry_freshness_cap_ms(&periods, id, entry);
-        let context = view.read(&cap, ledger, now);
+        let mut context = view.read(&cap, ledger, now);
+        context.ios_measurement_epoch = cold.as_ref().map(|(_, epoch, ..)| epoch.as_str());
         // Rows are copied under one ledger lock. Later results belong to the next refresh.
         let mut rows = ledger.display_rows(&context, emission_digest.as_deref(), &connections);
         if before.running {
@@ -313,18 +334,27 @@ pub(crate) fn snapshot(app: &AppHandle) -> ApiResponse<Value> {
     };
     let schedule = measurement_scheduler::status(app);
     let after = proxy.status();
+    let cold_after = (!after.running)
+        .then(|| proxy.ios_measurement_display_context())
+        .flatten();
     let consistent = runtime
         .config()
         .with_current(|value| value == config.as_ref())
         .unwrap_or(false)
         && before.running == after.running
         && before.start_time == after.start_time
-        && generation == after.running.then(|| proxy.core_generation())
+        && generation
+            == after
+                .running
+                .then(|| proxy.core_generation())
+                .or_else(|| cold_after.as_ref().map(|(generation, ..)| *generation))
+        && cold == cold_after
         && network == proxy.network_epoch()
         && foreground == ledger.foreground_epoch()
-        && emission_digest
-            == generation.and_then(|generation| proxy.ready_main_emission_digest(generation));
-    ApiResponse::ok(json!({
+        && (cold.is_some()
+            || emission_digest
+                == generation.and_then(|generation| proxy.ready_main_emission_digest(generation)));
+    let mut snapshot = json!({
         "schema": "polaris-measurement-display-v1", "process": process_identity(),
         "revision": REVISION.fetch_add(1, Ordering::AcqRel).to_string(),
         "configVersion": config_version, "consistent": consistent,
@@ -332,7 +362,11 @@ pub(crate) fn snapshot(app: &AppHandle) -> ApiResponse<Value> {
         "generation": generation, "startTime": after.start_time,
         "emissionDigest": emission_digest, "networkEpoch": network, "foregroundEpoch": foreground, "now": now,
         "schedule": schedule, "rows": if consistent { rows } else { json!({}) },
-    }))
+    });
+    if let Some((_, epoch, ..)) = cold {
+        snapshot["iosMeasurementEpoch"] = json!(epoch);
+    }
+    ApiResponse::ok(snapshot)
 }
 
 #[cfg(test)]

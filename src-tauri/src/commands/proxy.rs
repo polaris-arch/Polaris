@@ -379,7 +379,13 @@ pub async fn proxy_get_status(
             use crate::runtime::proxy::IosSystemVpnPhase;
 
             match phase {
-                Ok(phase) => status.ios_system_vpn = Some(phase),
+                Ok(phase) => {
+                    if matches!(phase, IosSystemVpnPhase::Ready) {
+                        status.ios_measurement =
+                            state.proxy().ios_measurement_status(status.main_generation);
+                    }
+                    status.ios_system_vpn = Some(phase);
+                }
                 Err(error) => {
                     status.ios_system_vpn = Some(IosSystemVpnPhase::Unavailable);
                     status.error = Some(error.message);

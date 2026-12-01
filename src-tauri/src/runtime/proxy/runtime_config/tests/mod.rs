@@ -2638,11 +2638,17 @@ async fn unknown_receipt_needs_expiry_or_exact_unapplied_rejection() {
 #[tokio::test]
 async fn tailnet_reconnect_is_only_required_for_a_current_excluded_peer() {
     for (platform, tag) in [(Platform::Android, "android"), (Platform::Ios, "ios")] {
-        assert_tailnet_reconnect_for_excluded_peer(platform, tag).await;
+        for reverse_peers in [false, true] {
+            assert_tailnet_reconnect_for_excluded_peer(platform, tag, reverse_peers).await;
+        }
     }
 }
 
-async fn assert_tailnet_reconnect_for_excluded_peer(platform: Platform, tag: &str) {
+async fn assert_tailnet_reconnect_for_excluded_peer(
+    platform: Platform,
+    tag: &str,
+    reverse_peers: bool,
+) {
     use polaris_config_engine::builder::generate_sing_box_config;
     use polaris_config_engine::user_config::cidr::cidr_contains;
 
@@ -2779,6 +2785,83 @@ async fn assert_tailnet_reconnect_for_excluded_peer(platform: Platform, tag: &st
     }
     observe(&context, Some(("100.64.0.29", true)), true);
 
+    // Acknowledge only the admitted live peer. Duplicate and offline frames
+    // neither submit new native work nor undo the already installed route.
+    let mut live = frame(Some(("100.64.0.29", true)));
+    live.endpoints[0].user_groups[0].peers[0].stable_id = "peer-stable".into();
+    let admit = |update: &daemon::TailscaleStatusUpdate| {
+        assert!(rt.apply_ts_status_frame(update, &context.tag_to_id(), generation, context.token));
+    };
+    admit(&live);
+    assert!(!rt.tailnet_reconnect_required(generation));
+    assert!(rt.settle_mobile_tailnet_for_test(generation, Some(false)));
+    assert!(rt.tailnet_reconnect_required(generation));
+    admit(&frame(None));
+    assert!(!rt.tailnet_reconnect_required(generation));
+    assert!(!rt.settle_mobile_tailnet_for_test(generation, Some(true)));
+    admit(&live);
+    assert!(rt.settle_mobile_tailnet_for_test(generation, Some(true)));
+    assert!(!rt.tailnet_reconnect_required(generation));
+
+    let mut offline = live.clone();
+    offline.endpoints[0].user_groups[0].peers[0].online = false;
+    admit(&offline);
+    admit(&daemon::TailscaleStatusUpdate::default());
+    let mut starting = live.clone();
+    starting.endpoints[0].backend_state = "Starting".into();
+    starting.endpoints[0].user_groups.clear();
+    admit(&starting);
+    admit(&live);
+    assert!(!rt.tailnet_reconnect_required(generation));
+    assert!(!rt.settle_mobile_tailnet_for_test(generation, Some(true)));
+
+    // Both exact owners claim the same IP. Keep the baseline exclusion until
+    // the complete roster proves a single owner, independent of row order.
+    let mut ambiguous = live.clone();
+    let peers = &mut ambiguous.endpoints[0].user_groups[0].peers;
+    let mut replacement = peers[0].clone();
+    replacement.stable_id = "peer-replacement".into();
+    peers.push(replacement.clone());
+    if reverse_peers {
+        peers.reverse();
+    }
+    admit(&ambiguous);
+    assert!(rt.tailnet_reconnect_required(generation));
+    assert!(rt.settle_mobile_tailnet_for_test(generation, Some(true)));
+    admit(&ambiguous);
+    assert!(!rt.settle_mobile_tailnet_for_test(generation, Some(true)));
+    assert!(rt.tailnet_reconnect_required(generation));
+
+    let mut succession = ambiguous;
+    let original = succession.endpoints[0].user_groups[0]
+        .peers
+        .iter_mut()
+        .find(|peer| peer.stable_id == "peer-stable")
+        .unwrap();
+    original.online = false;
+    original.expired = true;
+    admit(&succession);
+    assert!(rt.settle_mobile_tailnet_for_test(generation, Some(true)));
+    assert!(!rt.tailnet_reconnect_required(generation));
+    admit(&succession);
+    assert!(!rt.settle_mobile_tailnet_for_test(generation, Some(true)));
+
+    let mut replacement_offline = live.clone();
+    replacement.online = false;
+    replacement_offline.endpoints[0].user_groups[0].peers[0] = replacement;
+    admit(&replacement_offline);
+    assert!(!rt.settle_mobile_tailnet_for_test(generation, Some(true)));
+
+    // A current full roster that removes the claimed IP withdraws its route,
+    // even if the same peer still advertises another IP. A failed OS restore
+    // needs user recovery even when no online peer raises the old notice.
+    replacement_offline.endpoints[0].user_groups[0].peers[0].tailscale_i_ps =
+        vec!["100.64.0.30".into()];
+    admit(&replacement_offline);
+    assert!(rt.settle_mobile_tailnet_for_test(generation, None));
+    assert!(rt.tailnet_reconnect_required(generation));
+    assert!(!rt.settle_mobile_tailnet_for_test(generation, Some(true)));
+
     let next = rt.bump_generation();
     assert!(!rt.tailnet_reconnect_required(generation));
     assert!(!rt.apply_ts_status_frame(
@@ -2793,6 +2876,7 @@ async fn assert_tailnet_reconnect_for_excluded_peer(platform: Platform, tag: &st
         "the ordinary startup projection reuses the confirmed host"
     );
     observe(&current, Some(("100.64.0.29", true)), false);
+    assert!(!rt.settle_mobile_tailnet_for_test(next, Some(true)));
 
     let (protected_lan, excludes_peer) = start(rt.bump_generation(), Some("100.64.0.0/24"));
     assert!(
@@ -4961,7 +5045,10 @@ async fn actual_status_rejects_replacement_pairing_but_gate_bump_keeps_original_
         assert!(!result.ok);
         if wrong_generation {
             assert_original_native_debt(&result, &pending);
-            assert!(!rpc.requests.lock().unwrap().is_empty(), "a gate claim is not native process termination; authenticate and observe the original live owner");
+            assert!(
+                !rpc.requests.lock().unwrap().is_empty(),
+                "a gate claim is not native process termination; authenticate and observe the original live owner"
+            );
             assert_eq!(
                 runtime
                     .runtime_config_apply
