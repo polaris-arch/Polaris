@@ -214,13 +214,21 @@ body {
 .tray-menu .tray-node-dot.dead { background: hsl(var(--err)); }
 .tray-menu .tray-node-dot.none { background: hsl(var(--fg-faint)); }
 
-/* 节点行：名占弹性主轴并省略号截断，让协议短标签 + 延迟徽标恒靠右不被长名挤走。 */
+/* 节点名让位给协议和测速状态。长状态在行内换行，给节点名保留空间。 */
 .tray-menu .tray-node-name {
   flex: 1 1 auto;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.tray-menu .tray-lat {
+  max-inline-size: 45%;
+  margin-inline: auto 0;
+  text-align: end;
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 
 /* 协议短标签（WG/TS/SS/Hy2）：克制的次要信息，弱化于名与延迟之间；大小写由 protoShort 决定（勿 CSS 转大写，否则 Hy2→HY2）。 */

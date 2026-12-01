@@ -201,7 +201,7 @@ export default function TrayMenu() {
   // 「检查更新」在飞（互斥闸：连点会并发发多次 GitHub 请求）。
   const [checking, setChecking] = useState(false);
   // 检查结果属于「检查更新」这一行自身，不进上方 tray-note：提示条会改变自然高，受平台高度上限
-  // 夹取后把底部的轻量模式/退出挤进滚动区。短结果徽标只占用按钮现有行高，不改变菜单纵向布局。
+  // 夹取后把底部的轻量模式/退出挤进滚动区。结果徽标保留在同一按钮里，长标签在按钮内换行。
   const [updateResult, setUpdateResult] = useState<'latest' | 'failed' | null>(null);
   // 浮层语言（A3）：`labels.ts` 的模块状态**可变**，但改了不会自己触发 React 重渲染 →
   // 用一个 state 作渲染依赖，`refreshTrayLang()` 之后 setState 一次，`t()` 在那次渲染里就取到新语言。
