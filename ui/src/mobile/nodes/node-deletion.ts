@@ -361,7 +361,12 @@ export function useMobileNodeDeletion(deps: MobileDeletionDeps): MobileDeletion 
           }
           void runWrite(
             async () => {
-              await api.subscription.delete(sub.id);
+              const { servers: latest, selectedServerId: selected } = useAppStore.getState();
+              const removedIds = new Set(latest.filter(server => server.subscriptionId === sub.id).map(server => server.id));
+              const fallback = fallbackExitAfterDelete(
+                latest, selected, removedIds, useLatencyStore.getState().latencyMap,
+              );
+              await api.subscription.delete(sub.id, fallback);
               clearNotice();
               toast.success(t('nodes.subDeleteOk', { count }));
             },

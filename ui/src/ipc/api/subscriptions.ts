@@ -94,8 +94,8 @@ export const subscriptionApi = {
     return invoke(IPC_CHANNELS.SUBSCRIPTION_UPDATE, { subscription, editRequestId });
   },
 
-  async delete(subscriptionId: string): Promise<void> {
-    return invoke(IPC_CHANNELS.SUBSCRIPTION_DELETE, { subscriptionId });
+  async delete(subscriptionId: string, fallbackSelectedId?: string): Promise<void> {
+    return invoke(IPC_CHANNELS.SUBSCRIPTION_DELETE, { subscriptionId, fallbackSelectedId });
   },
 
   async updateServers(subscriptionId: string): Promise<SubscriptionRefreshResult> {

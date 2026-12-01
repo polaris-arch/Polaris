@@ -6,9 +6,12 @@ import { refreshSubscriptionWithToast } from '@/domain/subscription-refresh';
 import { api } from '@/ipc';
 import { editRoute, type StagedEntry } from '@/lib/staged-config';
 import { toast } from '@/lib/error-handler';
+import { useAppStore } from '@/store/app-store';
 import { useNavStore } from '@/store/nav-store';
 import { useStagedConfigStore } from '@/store/staged-config-store';
+import { useLatencyStore } from '@/store/use-latency-store';
 import { useStagingActive } from '@/store/use-staging-active';
+import { fallbackExitAfterDelete } from './node-delete-fallback';
 import { subDeleteNodeCount, type SubMenuItem } from './nodes-logic';
 
 interface Args {
@@ -69,8 +72,13 @@ export function useNodeSubscriptionActions({
               }, ...buildServerDeletionEntries(targets, removedIds, groupId));
               return;
             }
+            const { servers, selectedServerId } = useAppStore.getState();
+            const removedIds = new Set(servers.filter(server => server.subscriptionId === sub.id).map(server => server.id));
+            const fallback = fallbackExitAfterDelete(
+              servers, selectedServerId, removedIds, useLatencyStore.getState().latencyMap
+            );
             void api.subscription
-              .delete(sub.id)
+              .delete(sub.id, fallback)
               .then(() => toast.info(t('nodes.subDeleteOk', { count })))
               .catch((err) => {
                 console.error('[NodesScreen] sub delete:', err);

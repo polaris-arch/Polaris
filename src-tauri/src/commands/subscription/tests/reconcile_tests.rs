@@ -686,38 +686,55 @@ fn tailcat_fingerprint_distinguishes_server_public_key_on_both_sides() {
     }
 }
 
-// ── A7 · subscription_delete 腿：选中随订阅删除 → →direct 哨兵 → 出口变（失效牙）─────
-// 打断 `apply_subscription_delete` 的置哨兵（不改选中）→ 断言转红；打断 `selected_exit_changed` → 转红。
+// ── A7 · subscription_delete 腿：选中随订阅删除 → 兜底出口 → 出口变 ─────
 #[test]
-fn subscription_delete_sets_direct_sentinel_and_signals_exit_change() {
-    let mut cfg = json!({
+fn subscription_delete_uses_a_surviving_fallback_or_direct_and_signals_exit_change() {
+    let mut fallback = serde_json::to_value(srv("remaining", "b.example.com", 443)).unwrap();
+    fallback["id"] = json!("n2");
+    fallback["subscriptionId"] = json!("sub2");
+    let cfg = json!({
         "selectedServerId": "n1",
         "subscriptions": [{ "id": "sub1" }, { "id": "sub2" }],
         "servers": [
             { "id": "n1", "subscriptionId": "sub1" },
-            { "id": "n2", "subscriptionId": "sub2" }
+            fallback,
+            {
+                "id": "subnet-only", "name": "mesh", "protocol": "tailscale",
+                "subscriptionId": "sub2",
+                "tailscaleSettings": {"allowInternet": false, "routes": ["10.0.0.0/8"]}
+            }
         ]
     });
-    let old = cfg["selectedServerId"].as_str().map(str::to_string);
-    apply_subscription_delete(&mut cfg, "sub1").expect("订阅存在 → Ok");
-    let new = cfg.get("selectedServerId").and_then(Value::as_str);
-    assert_eq!(
-        cfg["selectedServerId"],
-        json!("__direct__"),
-        "选中节点随订阅删除 → 置 direct 哨兵（绝不裸 null）"
-    );
-    assert!(
-        !cfg["servers"]
+    for (hint, expected) in [
+        (Some("n2"), "n2"),
+        (None, "__direct__"),
+        (Some("n1"), "__direct__"),
+        (Some("stale"), "__direct__"),
+        (Some("subnet-only"), "__direct__"),
+    ] {
+        let mut cfg = cfg.clone();
+        apply_subscription_delete(&mut cfg, "sub1", hint).unwrap();
+        let new = cfg["selectedServerId"].as_str();
+        assert_eq!(new, Some(expected));
+        assert!(cfg["servers"]
             .as_array()
             .unwrap()
             .iter()
-            .any(|s| s["id"] == "n1"),
-        "sub1 下节点删净"
-    );
-    assert!(
-        selected_exit_changed(old.as_deref(), new),
-        "→direct 是出口变（必须失效）"
-    );
+            .all(|s| s["id"] != "n1"));
+        assert!(selected_exit_changed(Some("n1"), new));
+    }
+    for previous in ["old-missing-node", "direct"] {
+        let mut legacy = cfg.clone();
+        legacy["selectedServerId"] = json!(previous);
+        apply_subscription_delete(&mut legacy, "sub1", Some("n2")).unwrap();
+        assert_eq!(legacy["selectedServerId"], "__direct__");
+    }
+    let mut legacy_without_servers = json!({
+        "selectedServerId": "old-missing-node",
+        "subscriptions": [{ "id": "sub1" }]
+    });
+    apply_subscription_delete(&mut legacy_without_servers, "sub1", Some("n2")).unwrap();
+    assert_eq!(legacy_without_servers["selectedServerId"], "__direct__");
 }
 
 /// A7 · subscription_delete 守卫：选中属他订阅（删后仍存活）→ 选中不动 → 出口不变（不失效）。
@@ -732,7 +749,7 @@ fn subscription_delete_keeps_unrelated_selection() {
         ]
     });
     let old = cfg["selectedServerId"].as_str().map(str::to_string);
-    apply_subscription_delete(&mut cfg, "sub1").expect("订阅存在 → Ok");
+    apply_subscription_delete(&mut cfg, "sub1", Some("different")).expect("订阅存在 → Ok");
     let new = cfg.get("selectedServerId").and_then(Value::as_str);
     assert_eq!(new, Some("n2"), "选中属他订阅 → 存活不动");
     assert!(
@@ -746,7 +763,7 @@ fn subscription_delete_keeps_unrelated_selection() {
 fn subscription_delete_errs_on_missing_id() {
     let mut cfg = json!({ "subscriptions": [{ "id": "sub1" }], "servers": [] });
     assert!(
-        apply_subscription_delete(&mut cfg, "nope").is_err(),
+        apply_subscription_delete(&mut cfg, "nope", None).is_err(),
         "id 不存在 → Err"
     );
 }
@@ -811,12 +828,12 @@ fn auto_cfg(selected: &str) -> Value {
 #[test]
 fn deleting_the_subscription_an_auto_intent_points_at_clears_the_intent() {
     let mut cfg = auto_cfg("n1");
-    apply_subscription_delete(&mut cfg, "sub1").unwrap();
+    apply_subscription_delete(&mut cfg, "sub1", None).unwrap();
     assert!(cfg.get("selectionIntent").is_none());
     assert_eq!(cfg["selectedServerId"], json!("__direct__"));
 
     let mut cfg = auto_cfg("n1");
-    apply_subscription_delete(&mut cfg, "sub2").unwrap();
+    apply_subscription_delete(&mut cfg, "sub2", None).unwrap();
     assert_eq!(
         polaris_store::selection_intent_subscription(&cfg),
         Some("sub1")
@@ -898,7 +915,7 @@ fn both_sentinels_survive_delete_changed_unchanged_and_auto_reselection() {
             "servers":[serde_json::to_value(srv("A", "a.com", 443)).unwrap()]
         });
         let mut deleted = initial.clone();
-        apply_subscription_delete(&mut deleted, "sub1").unwrap();
+        apply_subscription_delete(&mut deleted, "sub1", None).unwrap();
         assert_eq!(deleted["selectedServerId"], sentinel);
         assert!(deleted["servers"].as_array().unwrap().is_empty());
         for incoming in [

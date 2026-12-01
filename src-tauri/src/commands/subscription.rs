@@ -38,6 +38,7 @@ use crate::commands::config::broadcast_config_changed;
 use crate::commands::picked_file::{
     classify, file_name_of, open_picked_for_read, PickedTarget, PluginFiles,
 };
+use crate::commands::server::apply_selection_fallback;
 use crate::events::{broadcast, channel::EVENT_SUBSCRIPTION_UPDATE_PROGRESS};
 use crate::i18n::{key, t};
 use crate::response::{ok_void, ApiResponse};
@@ -362,16 +363,17 @@ fn prepare_subscription_publication(
         .map_err(|error| error.to_string())
 }
 
-/// 删订阅的纯 `Value` 变换（订阅本身 + 其下全部节点 + 悬挂选中置 null）。
+/// 删订阅及其节点，保留仍有效的选中出口。
 ///
 /// 返回 `Err(())` = 订阅不存在（`subscriptions` 数组在但无此 id；命令层报 err）。`subscriptions` 字段整体缺失
 /// → 视为无副作用的 `Ok`（对齐原命令：`if let Some(arr)` 直接跳过、不报错）。
 ///
-/// A7：选中节点落在被删订阅下 → 该 id 从 servers 消失 → `selectedServerId` 置 `DIRECT_SERVER_ID` 哨兵
-/// （**绝不裸 null**）。上游 删订阅置 null 后由 generate 视 null=direct；上游 `generate.rs:219` 对
-/// **非哨兵 null** 报 `Selected server not found`（→ 删订阅后下次热切换必失败），故置显式 direct 哨兵达成
-/// 等价的「直连」终态且不触发该回归。命令层落盘后用 `selected_exit_changed(old, new)` 判失效。
-fn apply_subscription_delete(cfg: &mut Value, subscription_id: &str) -> Result<(), ()> {
+/// 选中随订阅删除时采用仍可用的指定兜底。原已悬挂的选中、旧调用或兜底失效时用直连哨兵。
+fn apply_subscription_delete(
+    cfg: &mut Value,
+    subscription_id: &str,
+    fallback_selected_id: Option<&str>,
+) -> Result<(), ()> {
     // 删订阅本身。
     if let Some(arr) = cfg.get_mut("subscriptions").and_then(Value::as_array_mut) {
         if let Some(idx) = arr
@@ -383,9 +385,24 @@ fn apply_subscription_delete(cfg: &mut Value, subscription_id: &str) -> Result<(
             return Err(());
         }
     }
-    // 删该订阅下全部节点。
+    let selected_id = cfg["selectedServerId"]
+        .as_str()
+        .filter(|id| !is_sentinel_selection(Some(id)))
+        .map(str::to_owned);
+    let mut selected_survives = false;
+    let mut selected_removed = false;
     if let Some(arr) = cfg.get_mut("servers").and_then(Value::as_array_mut) {
-        arr.retain(|s| s.get("subscriptionId").and_then(Value::as_str) != Some(subscription_id));
+        arr.retain(|server| {
+            let keep = server["subscriptionId"].as_str() != Some(subscription_id);
+            if selected_id
+                .as_deref()
+                .is_some_and(|id| server["id"].as_str() == Some(id))
+            {
+                selected_survives |= keep;
+                selected_removed |= !keep;
+            }
+            keep
+        });
     }
     // 自动选择意图指向被删的订阅 → 清回手动，不留悬空意图。
     if polaris_store::selection_intent_subscription(cfg) == Some(subscription_id) {
@@ -393,32 +410,21 @@ fn apply_subscription_delete(cfg: &mut Value, subscription_id: &str) -> Result<(
             obj.remove(polaris_store::SELECTION_INTENT_KEY);
         }
     }
-    // 选中被删 → 置 direct 哨兵（订阅删除路径：直连终态，对齐 上游 删订阅 null→direct 语义，
-    // 但用哨兵避开 generate 对裸 null 的 `Selected server not found` 回归）。
-    let selected_gone = cfg
-        .get("selectedServerId")
-        .and_then(Value::as_str)
-        .filter(|sid| !is_sentinel_selection(Some(sid)))
-        .map(|sid| {
-            cfg.get("servers")
-                .and_then(Value::as_array)
-                .map(|arr| {
-                    !arr.iter()
-                        .any(|s| s.get("id").and_then(Value::as_str) == Some(sid))
+    if selected_id.is_some() && !selected_survives {
+        let fallback = fallback_selected_id.filter(|id| {
+            selected_removed
+                && cfg["servers"].as_array().is_some_and(|servers| {
+                    servers.iter().any(|server| {
+                        server["id"].as_str() == Some(*id) && is_viable_fallback_exit(server)
+                    })
                 })
-                .unwrap_or(true)
-        })
-        .unwrap_or(false);
-    if selected_gone {
-        if let Some(obj) = cfg.as_object_mut() {
-            // 绝不裸 null（避免 generate.rs `Selected server not found` 回归）：置 direct 哨兵 = 显式直连。
-            obj.insert("selectedServerId".to_string(), json!(DIRECT_SERVER_ID));
-        }
+        });
+        apply_selection_fallback(cfg, true, fallback);
     }
     Ok(())
 }
 
-/// 上游 `SUBSCRIPTION_DELETE`：删除订阅 + 其下全部节点 + 修选中（删选中 → null）。
+/// 删除订阅及其节点，并在同一次写入中修正被删除的选中出口。
 #[allow(
     clippy::needless_pass_by_value,
     reason = "Tauri IPC command owns its deserialized payload across the call"
@@ -428,6 +434,7 @@ pub fn subscription_delete(
     app: AppHandle,
     state: State<'_, AppRuntime>,
     subscription_id: String,
+    fallback_selected_id: Option<String>,
 ) -> ApiResponse<()> {
     match state.config().update_deferred_cleanup(|cfg| {
         let old_selected = cfg
@@ -436,7 +443,9 @@ pub fn subscription_delete(
             .map(str::to_string);
         let intent_pointed_here =
             polaris_store::selection_intent_subscription(cfg) == Some(subscription_id.as_str());
-        if apply_subscription_delete(cfg, &subscription_id).is_err() {
+        if apply_subscription_delete(cfg, &subscription_id, fallback_selected_id.as_deref())
+            .is_err()
+        {
             return Decision::Skip(Err(format!("订阅不存在: {subscription_id}")));
         }
         Decision::Write(Ok((old_selected, intent_pointed_here)))
@@ -447,7 +456,7 @@ pub fn subscription_delete(
                 state.proxy().auto_select_disarmed();
             }
             broadcast_config_changed(&app, &cfg);
-            // A7：删订阅令选中节点从列表消失 → selectedServerId 变 null = 出口变 → 作废旧出口解锁探测缓存
+            // A7：选中节点随订阅删除时，作废旧出口解锁探测缓存
             // （否则解锁角标最长陈旧 30min）。选中不属该订阅（仍存活）→ 出口不动、不失效。
             if selected_exit_changed(
                 old_selected.as_deref(),
@@ -1626,14 +1635,17 @@ fn pick_viable_fallback_exit(servers: &[Value]) -> Option<String> {
         else {
             continue;
         };
-        // 结构完整（可反序列化）+ 非 unroutable + 承载全隧道 → 可作兜底出口。
-        if let Ok(sc) = serde_json::from_value::<ServerConfig>(s.clone()) {
-            if !is_mesh_node_unroutable(&sc) && mesh_node_carries_full_tunnel(&sc) {
-                return Some(id.to_string());
-            }
+        if is_viable_fallback_exit(s) {
+            return Some(id.to_string());
         }
     }
     None
+}
+
+fn is_viable_fallback_exit(server: &Value) -> bool {
+    serde_json::from_value::<ServerConfig>(server.clone()).is_ok_and(|server| {
+        !is_mesh_node_unroutable(&server) && mesh_node_carries_full_tunnel(&server)
+    })
 }
 
 /// partial（provider 瞬时失败）时，这个「已下架」的存量节点是否**保留**（provider 级精确 merge-back）。

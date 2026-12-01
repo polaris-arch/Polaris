@@ -560,12 +560,12 @@ fn resolve_fallback_selected(cfg: &Value, fallback_selected_id: Option<&str>) ->
     }
 }
 
-/// 删节点后更新选中出口（单删 / 批删共用的纯 `Value` 变换）：选中节点落在删除集内（`selected_removed`）→
+/// 删节点后更新选中出口（单删 / 批删 / 删订阅共用）：选中节点落在删除集内（`selected_removed`）→
 /// 兜底出口（存活候选或直连哨兵），否则不动。`cfg` 须为**已剔除被删节点后**的配置（viable 校验看删后 servers）。
 ///
 /// A7：出口只可能从被删的旧 id 变为 viable 兜底 / `__direct__` 哨兵（**恒不等于被删 id**）——故 `selected_removed`
 /// 为真即出口变；命令层落盘后再用 `selected_exit_changed(old, new)` 统一判定失效（此腿走哨兵，不产生 →null）。
-fn apply_selection_fallback(
+pub(super) fn apply_selection_fallback(
     cfg: &mut Value,
     selected_removed: bool,
     fallback_selected_id: Option<&str>,
