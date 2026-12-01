@@ -1,7 +1,7 @@
 import { useTranslation } from 'react-i18next';
 import { useAppStore } from '@/store/app-store';
 
-/** Show one Home reconnect instruction for the mobile reasons currently in effect. */
+/** Show the current native reconnect and Tailnet route notices together. */
 export function MobileReconnectNotice() {
   const { t } = useTranslation();
   const native = useAppStore((state) => state.proxyStatus?.reconnectRequired ?? false);
@@ -11,8 +11,9 @@ export function MobileReconnectNotice() {
     <div className="m-pending m-pending-err" role="alert">
       <div className="m-pending-text">
         <b>
-          {t(native ? 'home.nativeReconnectRequired' : 'home.tailnetReconnectRequired')}
-          {native && tailnet && <> {t('home.tailnetReconnectDeviceRoutes')}</>}
+          {native && t('home.nativeReconnectRequired')}
+          {native && tailnet && ' '}
+          {tailnet && t('home.tailnetReconnectRequired')}
         </b>
       </div>
     </div>

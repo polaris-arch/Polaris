@@ -446,8 +446,7 @@ describe('④ 装配面：两件 chrome 真的被摆进了停靠区（不是「�
       const notice = html.slice(slot, slot + 600);
       expect(notice.match(/role="alert"/g)).toHaveLength(1);
       expect(notice.includes('home.nativeReconnectRequired')).toBe(native);
-      expect(notice.includes('home.tailnetReconnectRequired')).toBe(!native && tailnet);
-      expect(notice.includes('home.tailnetReconnectDeviceRoutes')).toBe(native && tailnet);
+      expect(notice.includes('home.tailnetReconnectRequired')).toBe(tailnet);
     }
   });
 });
