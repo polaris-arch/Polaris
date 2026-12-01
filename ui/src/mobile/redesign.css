@@ -250,10 +250,6 @@
   .ms-layout[data-split='true'] .ms-categories .ms-card > * { padding-inline: var(--ms-card-padding) !important; }
 }
 .ms-card [data-setting] { min-height: var(--mobile-tap) !important; padding-block: 4px !important; }
-.ms-card [data-setting='language'], .ms-card [data-setting='theme'] { flex-direction: row !important; align-items: center !important; gap: 8px !important; }
-.ms-card [data-setting='language'] > :first-child, .ms-card [data-setting='theme'] > :first-child { flex: 1 1 0 !important; min-width: 0; }
-.ms-card [data-setting='language'] > :last-child, .ms-card [data-setting='theme'] > :last-child { flex: 0 1 46% !important; min-width: 0; padding-top: 0 !important; }
-.ms-card [data-setting='language'] .m-select-trigger, .ms-card [data-setting='theme'] .m-select-trigger { min-width: 0 !important; width: 100%; }
 .ms-card [data-setting='about-version'] { flex-direction: column !important; align-items: stretch !important; gap: 4px !important; }
 .ms-card [data-setting='about-version'] > :last-child { min-width: 0; width: 100%; flex: 0 1 auto; }
 .ms-card [data-setting='about-version'] > :last-child > span { overflow-wrap: anywhere; }
