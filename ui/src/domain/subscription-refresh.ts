@@ -89,7 +89,8 @@ const CREATE_PHASE_KEY: Readonly<Record<SubscriptionCreatePhase, string>> = {
   fetching: 'sub.createTaskPhaseFetching',
   parsing: 'sub.createTaskPhaseParsing',
   committing: 'sub.createTaskPhaseCommitting',
-  succeeded: 'common.done',
+  // The backend has committed. The recovery view still has to read the new subscription.
+  succeeded: 'common.loading',
   failed: 'sub.createTaskFailed',
   cancelled: 'common.cancel',
 };

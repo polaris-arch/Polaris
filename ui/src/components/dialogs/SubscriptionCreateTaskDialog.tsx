@@ -200,8 +200,8 @@ export function SubscriptionCreateTaskDialog({ instanceId, operationId }: { inst
         )
       }
     >
-      <div role="status" className={snapshot.phase === 'failed' ? 'dlg-err' : 'mesh-success'}>
-        <span>{subscriptionCreateProgressText(snapshot, t)}</span>
+      <div role={snapshot.terminal ? undefined : 'status'} className={snapshot.phase === 'failed' || completionFailed ? 'dlg-err' : 'mesh-success'}>
+        <span>{completionFailed ? t('common.configLoadFail') : subscriptionCreateProgressText(snapshot, t)}</span>
       </div>
       {snapshot.phase === 'failed' && (
         <div className="card-sub">{subscriptionErrorDetail(snapshot.error ?? {}, t, 'sub.previewFail')}</div>

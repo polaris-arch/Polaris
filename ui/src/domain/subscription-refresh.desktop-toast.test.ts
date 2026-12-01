@@ -94,6 +94,7 @@ it('shows creation provider progress only before a terminal phase', () => {
   expect(subscriptionCreateProgressText({ ...common, phase: 'queued', terminal: false }, t)).toBe('sub.createTaskPhaseQueued');
   expect(subscriptionCreateProgressText({ ...common, phase: 'fetching', terminal: false, providers }, t)).toBe('sub.createTaskProviders({"done":1,"total":3})');
   expect(subscriptionCreateProgressText({ ...common, phase: 'failed', terminal: true, providers }, t)).toBe('sub.createTaskFailed');
+  expect(subscriptionCreateProgressText({ ...common, phase: 'succeeded', terminal: true, providers }, t)).toBe('common.loading');
 });
 
 describe('① 桌面侧三态 toast —— 逐条钉住（这几条变了 = 桌面行为变了）', () => {
