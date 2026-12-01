@@ -741,14 +741,16 @@ describe('⑨ 第六轮：故障关闭分支逐条有门', () => {
       // 同一个文件里的 `<style>`` —— 往那里加一行就能改掉屏上的颜色而门全绿，与已判死刑的 B01 同形。
       const leaf = inMobileShell('<span class="a4-leaf"></span>', 'home');
       const ask = [{ select: 'html', props: ['background-color'] as const }];
-      const light = await measure({ ctx: 'mobile', html: leaf, media: { 'prefers-color-scheme': 'light' } }, ask);
-      const dark = await measure({ ctx: 'mobile', html: leaf, media: { 'prefers-color-scheme': 'dark' } }, ask);
-      expect(light.get('html', 'background-color'), '宿主 `<style>` 没进链 ⇒ `<html>` 背景是透明的').toBe(
-        'rgb(242, 245, 248)',
-      );
-      expect(dark.get('html', 'background-color'), '那段里的 `@media` 腿没生效').toBe('rgb(9, 13, 21)');
+      const probes = { bg: 'hsl(var(--bg))' };
+      const light = await measure({ ctx: 'mobile', html: leaf, probes, media: { 'prefers-color-scheme': 'light' } }, ask);
+      const dark = await measure({ ctx: 'mobile', html: leaf, probes, media: { 'prefers-color-scheme': 'dark' } }, ask);
+      expect(light.probe('bg')).not.toBe(dark.probe('bg'));
+      expect(light.get('html', 'background-color'), '浅色首帧背景应与 --bg 一致').toBe(light.probe('bg'));
+      expect(dark.get('html', 'background-color'), '深色首帧背景应与 --bg 一致').toBe(dark.probe('bg'));
       // 正向对照：`data-theme` 一落定这段就该整体失效（否则上面两条量的是别的东西）。
-      const themed = await measure({ ctx: 'mobile', html: leaf, rootAttrs: { 'data-theme': 'dark' } }, ask);
+      const themed = await measure({
+        ctx: 'mobile', html: leaf, rootAttrs: { 'data-theme': 'dark' }, media: { 'prefers-color-scheme': 'light' },
+      }, ask);
       expect(themed.get('html', 'background-color'), '`:not([data-theme])` 没起作用').toBe('rgba(0, 0, 0, 0)');
     }, 60_000);
   });
