@@ -1931,16 +1931,34 @@ async fn explicit_selection_dirty_target_is_deferred_without_put_and_pending_bar
     );
     assert!(sink.calls().is_empty());
     assert!(rt.pending_force_restart.read().unwrap().is_none());
-    assert!(rt.pending_changes().restart_deferred);
+    let pending = rt.pending_changes();
+    assert!(pending.restart_deferred);
+    assert_eq!(
+        serde_json::to_value(pending).unwrap()["configChanges"],
+        serde_json::json!([{
+            "kind": "exit",
+            "before": { "kind": "node", "name": "Node A" },
+            "after": { "kind": "node", "name": "Node B" }
+        }])
+    );
     assert_eq!(
         rt.current_config_snapshot().unwrap()["selectedServerId"],
         "node-a",
         "未应用 D 选中 node-b 时，检测读取的 R 仍必须是 node-a"
     );
+    disk["servers"][1]["name"] = "Node A".into();
+    rt.config.save_full(&disk).unwrap();
+    assert_eq!(
+        serde_json::to_value(rt.pending_changes()).unwrap()["configChanges"],
+        serde_json::json!([{
+            "kind": "setting", "field": "selectedServerId", "before": null, "after": null
+        }])
+    );
 
     // 用户切回当前运行出口后，选择债由 D/R 真值比较自然清掉；不误清别的 Save 债。
     rt.config.save_full(&running).unwrap();
     assert!(!rt.pending_changes().restart_deferred);
+    assert!(rt.pending_changes().config_changes.is_empty());
 }
 
 #[test]
@@ -2888,6 +2906,7 @@ fn pending_changes_baseline_states_are_all_empty() {
         pending_apply: false,
         restart_required: false,
         saved_settings_revert_token: None,
+        config_changes: vec![],
         native_retirements: vec![],
     };
 
@@ -5061,6 +5080,7 @@ async fn diff_is_empty_after_the_restart_that_apply_pending_scheduled_lands() {
             pending_apply: false,
             restart_required: false,
             saved_settings_revert_token: None,
+            config_changes: vec![],
             native_retirements: vec![],
         },
         "重启落地后差集必须为空 —— 非空 = 条上继续挂「立即应用」，用户再点也清不掉"

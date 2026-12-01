@@ -532,6 +532,25 @@ export interface TakeoverApplyOwner {
  * 只改了 name 的节点进 `modified` 但不 dirty（出口没变，测速值仍准）。这条包含关系保证了
  * 「测速说 dirty、而 bar 上没有那个节点」在结构上不可能发生。
  */
+type PendingExit =
+  | { kind: 'direct' | 'block' | 'auto' | 'unselected' }
+  | { kind: 'node'; name: string | null };
+
+export type PendingConfigChange =
+  | { kind: 'exit'; before: PendingExit; after: PendingExit }
+  | { kind: 'setting'; field: string; before: string | number | boolean | null; after: string | number | boolean | null }
+  | {
+    kind: 'rules';
+    field: string;
+    added: number;
+    modified: number;
+    removed: number;
+    reordered: boolean;
+    addedName?: string;
+    modifiedName?: string;
+    removedName?: string;
+  };
+
 export interface PendingNodeChanges {
   added: string[];
   modified: string[];
@@ -543,6 +562,7 @@ export interface PendingNodeChanges {
    * 需要重启才生效。条上必须把它算进「有没有东西待应用」，否则「保存」在 UI 上完全无痕。
    */
   restartDeferred: boolean;
+  configChanges?: PendingConfigChange[];
   savedSettingsRevertToken?: string;
   nativeRetirements?: NativeRetirementDebt[];
 }

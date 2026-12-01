@@ -638,7 +638,9 @@ if (mode === 'recovery') {
 }
 if (mode === 'apply' || mode === 'mobile-apply') {
   const deferred = new URLSearchParams(location.search).has('deferredPending');
-  test.publishPending = value => useAppStore.getState().setPendingChanges({ added: [], removed: [], modified: [], restartDeferred: value });
+  test.publishPending = (value, configChanges) => useAppStore.getState().setPendingChanges({
+    added: [], removed: [], modified: [], restartDeferred: value, configChanges,
+  });
   test.publishPending(!deferred);
   // Saved intent and the later native pending PUSH are independent publications.
   if (deferred) useAppStore.setState({ config: { ...config, selectionIntent: { mode: 'auto', scope: 'global' } } });
@@ -1239,6 +1241,35 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('App transaction inter
     { mode: 'apply', button: '.pending-bar .btn.flow', errorBar: '.pending-bar.err' },
     { mode: 'mobile-apply', button: '.m-pending .m-pending-primary', errorBar: '.m-pending.m-pending-err' },
   ])('attributed Apply consumer: $mode', ({ mode, button, errorBar }) => {
+    it('shows saved configuration details when the pending bar is clicked', async (fixtureContext) => runFixtureCase(fixtureContext, browser, async (browser) => {
+      const page = await browser.newPage({ locale: 'en-US' });
+      await openFixture(page, origin + '/__transactions?mode=' + mode);
+      await page.evaluate(`window.__transactions.publishPending(true, [
+        { kind: 'exit', before: { kind: 'direct' }, after: { kind: 'node', name: 'Node One' } },
+        { kind: 'setting', field: 'mixedPort', before: 7890, after: 7891 },
+        { kind: 'rules', field: 'trafficRules', added: 1, modified: 2, modifiedName: 'Work routing', removed: 1, reordered: false },
+        { kind: 'rules', field: 'networkProfiles', added: 1, addedName: 'Home network', modified: 0, removed: 0, reordered: false },
+        { kind: 'setting', field: 'clashApiSecret', before: null, after: null },
+      ])`);
+      const mobile = mode === 'mobile-apply';
+      const details = page.locator(mobile ? '.m-form-layer[role="dialog"]' : '.pd-pop');
+      expect(await details.count()).toBe(0);
+      await page.locator(mobile ? 'button.m-pending-text' : 'button.pb-tx').click();
+      expect(await details.innerText()).toContain('Exit Node · Direct → Node One');
+      expect(await details.innerText()).toContain('Mixed port (HTTP + SOCKS) · 7890 → 7891');
+      expect(await details.innerText()).toContain('Routing · Added 1 · Edited 2 (Work routing) · Deleted 1');
+      expect(await details.innerText()).toContain('Network profiles · Added 1 (Home network)');
+      expect(await details.innerText()).toContain('API secret changed');
+      await page.evaluate(`window.__transactions.publishPending(true, [
+        { kind: 'setting', field: 'selectedServerId', before: null, after: null },
+      ])`);
+      await details.getByText('Exit Node changed', { exact: true }).waitFor();
+      await page.evaluate('window.__transactions.publishPending(true)');
+      await details.getByText('Pending details could not be confirmed.', { exact: true }).waitFor();
+      expect(await details.getByText('Config change — pending application', { exact: true }).count()).toBe(0);
+      expect(await page.evaluate('window.__transactions.applyCalls')).toBe(0);
+      await page.close();
+    }));
     it('does not treat saved intent plus an empty first frame as accepted runtime', async (fixtureContext) => runFixtureCase(fixtureContext, browser, async (browser) => {
       const page = await browser.newPage({ locale: 'en-US' });
       await openFixture(page, origin + '/__transactions?mode=' + mode + '&deferredPending=1');

@@ -65,6 +65,7 @@ import {
   composeBarView,
   hasPendingWork,
   pendingChangesCount,
+  pendingConfigDetails,
   pendingNodeGroups,
   pendingPhaseOf,
   stagedPhaseOf,
@@ -147,6 +148,7 @@ export default function PendingChangesBar() {
   const { armed, confirmTwice } = useConfirmTwice();
   const barRef = useRef<HTMLDivElement>(null);
   const n = pendingChangesCount(pending);
+  const configDetails = detailOpen && pending.restartDeferred ? pendingConfigDetails(pending, t) : null;
 
   /* 点外部 / Esc 关闭（对齐首页出口选单、节点页 add-menu 的既有模式）。 */
   useEffect(() => {
@@ -277,9 +279,6 @@ export default function PendingChangesBar() {
         onDismiss={() => useStagedConfigStore.getState().dismissConflict()}
       />
     );
-
-  /** n===0 而差集腿仍有活 ⇒ 唯一可能是 `restartDeferred`：明细里没有 id 可列，给一行说明。 */
-  const configOnly = n === 0 && hasPendingWork(pending);
 
   const onSave = async () => {
     await useStagedConfigStore.getState().save();
@@ -614,11 +613,14 @@ export default function PendingChangesBar() {
               ))}
             </div>
           )}
-          {/* 非节点结构性变更没有 id 可列（改的是端口/TUN/DNS 这类整体设置）→ 给一行说明。
-              没有这一行，明细 popover 在 configOnly 态下是**空白框**：比不显示更让人以为出了 bug。 */}
-          {configOnly && (
+          {configDetails && (
             <div>
-              <div className="pd-h">{t('home.pendingGroupConfig')}</div>
+              {configDetails.heading && <div className="pd-h">{configDetails.heading}</div>}
+              {configDetails.rows.map(row => (
+                <div className="pd-row" key={row}>
+                  <span style={{ overflowWrap: 'anywhere' }}>{row}</span>
+                </div>
+              ))}
             </div>
           )}
           {/* 三组的顺序、标签与 id 回落与移动端明细同一份；只在 popover 开着时推导。 */}

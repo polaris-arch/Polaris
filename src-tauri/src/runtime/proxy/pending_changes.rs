@@ -6,11 +6,14 @@ use std::sync::atomic::Ordering;
 #[cfg(test)]
 use std::sync::Arc;
 
-use polaris_config_engine::builder::custom_rule_files::build_custom_rule_files;
+use polaris_config_engine::builder::custom_rule_files::{
+    build_custom_rule_files, custom_rule_file_base,
+};
 use polaris_config_engine::builder::helpers::{effective_app_rules, effective_custom_rules};
 use polaris_config_engine::builder::orchestration::config_generation_norm;
 use polaris_config_engine::user_config::app_config::UserConfig;
 use polaris_config_engine::user_config::auto_select::AutoSelectTarget;
+use polaris_config_engine::user_config::dns_constants::{BLOCK_SERVER_ID, DIRECT_SERVER_ID};
 use polaris_config_engine::user_config::rule::RuleAction;
 use polaris_config_engine::user_config::ProxyMode;
 use polaris_helper_proto::Platform;
@@ -60,10 +63,83 @@ pub struct PendingChangesSummary {
     pub restart_required: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub saved_settings_revert_token: Option<String>,
+    /// Display-only summaries of saved changes against the same accepted runtime baseline.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub config_changes: Vec<PendingConfigChange>,
     /// Independent original native owners; K/D equality and host acceptance
     /// cannot discharge a verified physical listener-retirement failure.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub native_retirements: Vec<super::runtime_config::NativeRetirementDebt>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+pub enum PendingConfigChange {
+    Exit {
+        before: PendingExit,
+        after: PendingExit,
+    },
+    Setting {
+        field: String,
+        before: Option<Value>,
+        after: Option<Value>,
+    },
+    Rules {
+        field: &'static str,
+        added: usize,
+        modified: usize,
+        removed: usize,
+        reordered: bool,
+        #[serde(rename = "addedName", skip_serializing_if = "Option::is_none")]
+        added_name: Option<String>,
+        #[serde(rename = "modifiedName", skip_serializing_if = "Option::is_none")]
+        modified_name: Option<String>,
+        #[serde(rename = "removedName", skip_serializing_if = "Option::is_none")]
+        removed_name: Option<String>,
+    },
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+pub enum PendingExit {
+    Direct,
+    Block,
+    Auto,
+    Unselected,
+    Node { name: Option<String> },
+}
+
+fn pending_display_name(name: &str) -> Option<String> {
+    let name = name.trim();
+    // Only explicitly named objects are shown. Skip names that resemble addresses or credentials.
+    (!name.is_empty()
+        && name.chars().count() <= 120
+        && !name.contains(['@', '/', '\\', '?', '=', ':', '.', '%', '#'])
+        && !name.chars().any(char::is_control))
+    .then(|| name.to_owned())
+}
+
+fn pending_exit(config: &Value) -> PendingExit {
+    if polaris_store::auto_select::enabled(config)
+        && polaris_store::auto_select::target(config).is_some()
+    {
+        return PendingExit::Auto;
+    }
+    match config.get("selectedServerId").and_then(Value::as_str) {
+        Some(DIRECT_SERVER_ID) => PendingExit::Direct,
+        Some(BLOCK_SERVER_ID) => PendingExit::Block,
+        None => PendingExit::Unselected,
+        Some(id) => {
+            let name = config["servers"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .find(|server| server.get("id").and_then(Value::as_str) == Some(id))
+                .and_then(|server| server["name"].as_str())
+                .and_then(pending_display_name);
+            PendingExit::Node { name }
+        }
+    }
 }
 
 /// 与 `generate_rule_selectors` 同一组有效性判据。按规则记录节点和自动优选目标，
@@ -103,24 +179,220 @@ fn effective_rule_selector_targets(
 
 /// `Some` means the host or typed non-node difference is known. The old atomic marker
 /// remains a conservative fallback only when neither projection can decide.
-fn non_node_runtime_debt(applied: &Value, disk: &Value, platform: Platform) -> Option<bool> {
-    if super::dns_takeover::host_dns_takeover_changed(platform, applied, disk) {
+fn non_node_runtime_debt(
+    applied: &Value,
+    disk: &Value,
+    platform: Platform,
+    details: Option<&mut Vec<PendingConfigChange>>,
+) -> Option<bool> {
+    let host_dns = super::dns_takeover::host_dns_takeover_changed(platform, applied, disk);
+    let tailnet = super::tailnet_rules::tailnet_generation_identity(applied)
+        != super::tailnet_rules::tailnet_generation_identity(disk);
+    if (host_dns || tailnet) && details.is_none() {
         return Some(true);
     }
-    if super::tailnet_rules::tailnet_generation_identity(applied)
-        != super::tailnet_rules::tailnet_generation_identity(disk)
-    {
-        return Some(true);
-    }
-    let applied = user_config_for_runtime_comparison(applied.clone(), platform).ok()?;
-    let disk = user_config_for_runtime_comparison(disk.clone(), platform).ok()?;
+    let (Ok(applied), Ok(disk)) = (
+        user_config_for_runtime_comparison(applied.clone(), platform),
+        user_config_for_runtime_comparison(disk.clone(), platform),
+    ) else {
+        return (host_dns || tailnet).then_some(true);
+    };
     let no_servers = BTreeSet::new();
-    Some(
-        config_generation_norm(&applied, Some(&no_servers))
-            != config_generation_norm(&disk, Some(&no_servers))
-            || build_custom_rule_files(&applied) != build_custom_rule_files(&disk)
-            || effective_rule_selector_targets(&applied) != effective_rule_selector_targets(&disk),
-    )
+    let before = config_generation_norm(&applied, Some(&no_servers));
+    let after = config_generation_norm(&disk, Some(&no_servers));
+    if details.is_none() && before != after {
+        return Some(true);
+    }
+    let files_before = build_custom_rule_files(&applied);
+    let files_after = build_custom_rule_files(&disk);
+    let targets_before = effective_rule_selector_targets(&applied);
+    let targets_after = effective_rule_selector_targets(&disk);
+    let files_changed = files_before != files_after;
+    let targets_changed = targets_before != targets_after;
+    let pending = host_dns || tailnet || before != after || files_changed || targets_changed;
+    let Some(details) = details.filter(|_| pending) else {
+        return Some(pending);
+    };
+    if let (Ok(Value::Object(before)), Ok(Value::Object(after))) =
+        (serde_json::from_str(&before), serde_json::from_str(&after))
+    {
+        let groups = [
+            ("trafficRules", "id", "custom:"),
+            ("dnsRules", "id", ""),
+            ("appRules", "appId", "app:"),
+            ("networkProfiles", "id", ""),
+        ];
+        for (field, id_field, target_prefix) in groups {
+            let old_rows = before
+                .get(field)
+                .and_then(Value::as_array)
+                .map_or(&[][..], Vec::as_slice);
+            let new_rows = after
+                .get(field)
+                .and_then(Value::as_array)
+                .map_or(&[][..], Vec::as_slice);
+            let order = |key: &str| before.get(key) != after.get(key);
+            let order_changed = match field {
+                "trafficRules" => order("routeRuleOrder"),
+                "dnsRules" => order("dnsRuleOrder"),
+                _ => false,
+            };
+            let group_targets_changed = targets_changed && !target_prefix.is_empty();
+            let group_files_changed = files_changed && field == "trafficRules";
+            if old_rows == new_rows
+                && !order_changed
+                && !group_targets_changed
+                && !group_files_changed
+            {
+                continue;
+            }
+            let old_ids = rule_ids(old_rows, id_field);
+            let new_ids = rule_ids(new_rows, id_field);
+            let added: BTreeSet<_> = new_ids
+                .keys()
+                .filter(|id| !old_ids.contains_key(*id))
+                .copied()
+                .collect();
+            let removed: BTreeSet<_> = old_ids
+                .keys()
+                .filter(|id| !new_ids.contains_key(*id))
+                .copied()
+                .collect();
+            let modified: BTreeSet<_> = old_ids
+                .iter()
+                .filter(|(id, row)| {
+                    let Some(new_row) = new_ids.get(*id) else {
+                        return false;
+                    };
+                    if *row != new_row {
+                        return true;
+                    }
+                    if group_targets_changed {
+                        let key = format!("{target_prefix}{id}");
+                        if targets_before.get(&key) != targets_after.get(&key) {
+                            return true;
+                        }
+                    }
+                    group_files_changed
+                        && [".json", ".dns.json"].iter().any(|suffix| {
+                            let name = format!("{}{suffix}", custom_rule_file_base(id));
+                            files_before.get(&name) != files_after.get(&name)
+                        })
+                })
+                .map(|(&id, _)| id)
+                .collect();
+            let reordered = order_changed
+                || (added.is_empty()
+                    && removed.is_empty()
+                    && modified.is_empty()
+                    && old_rows != new_rows);
+            if !(added.is_empty() && modified.is_empty() && removed.is_empty()) || reordered {
+                let (mut added_name, mut modified_name) = (None, None);
+                for (id, name) in pending_object_names(&disk, field) {
+                    if added_name.is_none() && added.contains(id) {
+                        added_name = pending_display_name(name);
+                    } else if modified_name.is_none() && modified.contains(id) {
+                        modified_name = pending_display_name(name);
+                    }
+                    if (added.is_empty() || added_name.is_some())
+                        && (modified.is_empty() || modified_name.is_some())
+                    {
+                        break;
+                    }
+                }
+                let removed_name = (!removed.is_empty())
+                    .then(|| {
+                        pending_object_names(&applied, field)
+                            .filter(|(id, _)| removed.contains(id))
+                            .find_map(|(_, name)| pending_display_name(name))
+                    })
+                    .flatten();
+                details.push(PendingConfigChange::Rules {
+                    field,
+                    added: added.len(),
+                    modified: modified.len(),
+                    removed: removed.len(),
+                    reordered,
+                    added_name,
+                    modified_name,
+                    removed_name,
+                });
+            }
+        }
+        // These keys come from the typed config projection, which has no flattened user data.
+        let fields: BTreeSet<_> = before
+            .keys()
+            .chain(after.keys())
+            .map(String::as_str)
+            .chain(["dnsConfig"])
+            .collect();
+        for field in fields {
+            if matches!(field, "routeRuleOrder" | "dnsRuleOrder")
+                || groups.iter().any(|&(key, _, _)| key == field)
+            {
+                continue;
+            }
+            if before.get(field) != after.get(field) || field == "dnsConfig" && host_dns {
+                details.push(PendingConfigChange::Setting {
+                    field: field.to_owned(),
+                    before: pending_public_value(field, before.get(field)),
+                    after: pending_public_value(field, after.get(field)),
+                });
+            }
+        }
+    }
+    Some(true)
+}
+
+fn rule_ids<'a>(rows: &'a [Value], field: &str) -> BTreeMap<&'a str, &'a Value> {
+    rows.iter()
+        .filter_map(|row| Some((row.get(field)?.as_str()?, row)))
+        .collect()
+}
+
+fn pending_object_names<'a>(
+    config: &'a UserConfig,
+    field: &str,
+) -> impl Iterator<Item = (&'a str, &'a str)> {
+    let rules = (field == "trafficRules")
+        .then(|| config.effective_traffic_rules())
+        .into_iter()
+        .flatten()
+        .filter_map(|rule| Some((rule.id.as_str(), rule.remarks.as_deref()?)));
+    let profiles = (field == "networkProfiles")
+        .then_some(&config.network_profiles)
+        .into_iter()
+        .flatten()
+        .map(|profile| (profile.id.as_str(), profile.name.as_str()));
+    rules.chain(profiles)
+}
+
+fn pending_public_value(field: &str, value: Option<&Value>) -> Option<Value> {
+    let value = value?;
+    let public = match field {
+        "mixedPort" | "httpPort" => value
+            .as_u64()
+            .is_some_and(|port| port <= u64::from(u16::MAX)),
+        "proxyMode" => matches!(value.as_str(), Some("direct" | "smart" | "global")),
+        "proxyModeType" => matches!(value.as_str(), Some("systemProxy" | "tun" | "manual")),
+        "logLevel" => matches!(
+            value.as_str(),
+            Some("trace" | "debug" | "info" | "warn" | "error" | "fatal" | "panic")
+        ),
+        "allowLan"
+        | "enableIPv6"
+        | "singboxDashboard"
+        | "tlsFragment"
+        | "blockQuic"
+        | "blockBrowserDoh"
+        | "fakeIpFilter"
+        | "bypassLAN"
+        | "appRoutingEnabled"
+        | "interruptConnectionsOnSwitch"
+        | "disableLogFile" => value.is_boolean(),
+        _ => false,
+    };
+    public.then(|| value.clone())
 }
 
 impl ProxyRuntime {
@@ -217,6 +489,7 @@ impl ProxyRuntime {
             pending_apply: native_pending,
             restart_required: false,
             saved_settings_revert_token: None,
+            config_changes: Vec::new(),
             native_retirements: native_retirements.clone(),
         };
         // The runtime writer publishes accepted R and both node baselines
@@ -308,6 +581,23 @@ impl ProxyRuntime {
             && applied.as_ref().is_some_and(|runtime| {
                 runtime.get("selectedServerId") != current.get("selectedServerId")
             });
+        let mut config_changes = Vec::new();
+        if let Some(runtime) = applied
+            .as_ref()
+            .filter(|_| saved.is_some() && selected_pending)
+        {
+            let before = pending_exit(runtime);
+            let after = pending_exit(current);
+            config_changes.push(if before != after {
+                PendingConfigChange::Exit { before, after }
+            } else {
+                PendingConfigChange::Setting {
+                    field: "selectedServerId".to_owned(),
+                    before: None,
+                    after: None,
+                }
+            });
+        }
         let non_node_pending = !executing_exact_edit
             && if desired.is_none() && saved.is_none() {
                 deferred
@@ -324,9 +614,19 @@ impl ProxyRuntime {
                             projected
                                 .as_object_mut()?
                                 .remove(polaris_store::SELECTION_INTENT_KEY);
-                            non_node_runtime_debt(&projected, current, self.helper.platform())
+                            non_node_runtime_debt(
+                                &projected,
+                                current,
+                                self.helper.platform(),
+                                desired.is_none().then_some(&mut config_changes),
+                            )
                         } else {
-                            non_node_runtime_debt(runtime, current, self.helper.platform())
+                            non_node_runtime_debt(
+                                runtime,
+                                current,
+                                self.helper.platform(),
+                                desired.is_none().then_some(&mut config_changes),
+                            )
                         }
                     })
                     .unwrap_or(deferred)
@@ -367,6 +667,7 @@ impl ProxyRuntime {
             added,
             modified,
             removed,
+            config_changes,
             saved_settings_revert_token: applied
                 .as_ref()
                 // The ready event already owns publication. A subsequent normal

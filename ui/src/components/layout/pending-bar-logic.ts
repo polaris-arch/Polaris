@@ -1,5 +1,7 @@
 import type { NativeRetirementDebt, PendingApplyResult, PendingNodeChanges, ProxyLifecycleEvent, ServerConfig } from '@/contracts/types';
 import { nativeRetirementDebts, mergeNativeRetirementDebts, nativeRetirementEndGeneration } from '@/domain/native-retirement';
+import { STAGED_SETTING_LABELS } from '@/components/screens/settings/settings-logic';
+import type { TFunction } from 'i18next';
 export { nativeRetirementDebts } from '@/domain/native-retirement';
 import {
   proxyErrorReason,
@@ -58,6 +60,75 @@ export function pendingNodeGroups(
     labelKey: g.labelKey,
     rows: g.ids.map((id) => ({ id, name: servers.find((s) => s.id === id)?.name ?? id })),
   }));
+}
+
+const PENDING_FIELD_LABELS: Readonly<Record<string, string>> = {
+  ...STAGED_SETTING_LABELS,
+  proxyMode: 'home.pendingConfigRoutingMode',
+  proxyModeType: 'home.pendingConfigTakeover',
+  httpPort: 'home.pendingConfigHttpPort',
+  selectedServerId: 'home.exitNode',
+  selectionIntent: 'autoSelect.choose',
+  appRoutingEnabled: 'sidebar.appPolicy',
+  logLevel: 'logs.currentLevel',
+  trafficRules: 'sidebar.rules',
+  dnsRules: 'settings.backup.catDnsRules',
+  appRules: 'sidebar.appPolicy',
+};
+
+const PENDING_MODE_LABELS: Readonly<Record<string, string>> = {
+  direct: 'home.routingDirect', smart: 'home.routingSmart', global: 'home.routingGlobal',
+  tun: 'settings.section.tun', systemProxy: 'settings.tun.interceptSystemProxy',
+  manual: 'settings.tun.interceptManual',
+};
+
+/** Only display the safe fields and values projected by the same pending snapshot. */
+export function pendingConfigDetails(pending: PendingNodeChanges, t: TFunction): { heading?: string; rows: string[] } {
+  const rows = new Set<string>();
+  for (const change of pending.configChanges ?? []) {
+    if (change.kind === 'exit') {
+      const exit = (value: typeof change.before) => {
+        switch (value.kind) {
+          case 'direct': return t('home.routingDirect');
+          case 'block': return t('home.routingBlock');
+          case 'auto': return t('autoSelect.choose');
+          case 'unselected': return t('mobileHome.noNodeSelected');
+          case 'node': return value.name ?? t('vpnAuth.unknownNode');
+        }
+      };
+      rows.add(t('home.pendingConfigTransition', {
+        label: t('home.exitNode'), before: exit(change.before), after: exit(change.after),
+      }));
+      continue;
+    }
+    const labelKey = PENDING_FIELD_LABELS[change.field];
+    if (!labelKey) continue;
+    const label = t(labelKey);
+    if (change.kind === 'rules') {
+      const count = (key: string, n: number, name?: string) =>
+        n > 0 && (name ? `${t(key, { n })} (${name})` : t(key, { n }));
+      const pieces = [
+        count('home.pendingRulesAdded', change.added, change.addedName),
+        count('home.pendingRulesModified', change.modified, change.modifiedName),
+        count('home.pendingRulesRemoved', change.removed, change.removedName),
+        change.reordered && t('home.pendingRulesReordered'),
+      ].filter(Boolean);
+      rows.add(`${label} · ${pieces.join(' · ')}`);
+      continue;
+    }
+    const display = (value: typeof change.before) => {
+      if (value === null) return t('common.default');
+      if (typeof value === 'boolean') return t(value ? 'home.pendingValueEnabled' : 'home.pendingValueDisabled');
+      const modeLabel = PENDING_MODE_LABELS[value];
+      return modeLabel ? t(modeLabel) : String(value);
+    };
+    rows.add(change.before === null && change.after === null
+      ? t('home.pendingConfigFieldChanged', { label })
+      : t('home.pendingConfigTransition', { label, before: display(change.before), after: display(change.after) }));
+  }
+  return rows.size > 0
+    ? { heading: t('home.pendingGroupConfig'), rows: [...rows] }
+    : { rows: [t('home.pendingConfigDetailsUnavailable')] };
 }
 
 /** HOT receipt outcomes plus the backward-compatible explicit restart scheduling states. */

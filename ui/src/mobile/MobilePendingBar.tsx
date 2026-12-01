@@ -70,6 +70,7 @@ import {
   composeBarView,
   hasPendingWork,
   pendingChangesCount,
+  pendingConfigDetails,
   pendingNodeGroups,
   pendingPhaseOf,
   stagedPhaseOf,
@@ -142,6 +143,7 @@ export function MobilePendingBar(): ReactElement | null {
   translateRef.current = simpleT;
   const { armed, confirmTwice } = useConfirmTwice();
   const [detailOpen, setDetailOpen] = useState(false);
+  const configDetails = detailOpen && pending.restartDeferred ? pendingConfigDetails(pending, t) : null;
 
   const reconciliation = useRuntimeApplyReconciliation(apply, setApply, applyRequest, simpleT);
 
@@ -574,8 +576,11 @@ export function MobilePendingBar(): ReactElement | null {
               ))}
             </section>
           )}
-          {pendingChangesCount(pending) === 0 && pending.restartDeferred && (
-            <h3 className="m-pending-h">{t('home.pendingGroupConfig')}</h3>
+          {configDetails && (
+            <section>
+              {configDetails.heading && <h3 className="m-pending-h">{configDetails.heading}</h3>}
+              {configDetails.rows.map(row => <div className="m-pending-row" key={row}>{row}</div>)}
+            </section>
           )}
           {pendingNodeGroups(pending, servers).map((g) => (
             <section key={g.key}>
