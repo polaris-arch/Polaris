@@ -6,8 +6,8 @@
  *
  * ── 只用 Chromium ≤105 的特性 ─────────────────────────────────────────────────
  * 本文件自动进 `../../styles/css-feature-floor.test.ts` 的取材面（它走目录树发现 `ui/src` 下全部
- * .css）。`@container` / `:has()` 是下限本体；`dvh` 不用。宽屏列表用 CSS Grid
- * 按 DOM 行序分栏，始终保留相同的节点顺序与键盘顺序。
+ * .css）。`@container` / `:has()` 是下限本体；`dvh` 不用。卡片用 CSS Grid
+ * 按 DOM 行序分栏，保留列表的节点顺序与键盘顺序。
  *
  * ── 几何 px、排版 rem ────────────────────────────────────────────────────────
  * 与外壳同一条口径：字号 / 行高走 rem ⇒ 跟随 Dynamic Type；padding / gap / 触控目标走 px ⇒ 框不动。
@@ -231,6 +231,38 @@
   flex-wrap: wrap;
 }
 
+.mn-view-switch {
+  display: flex;
+  flex: none;
+  border: 1px solid hsl(var(--line));
+  border-radius: var(--r-sm);
+  background: hsl(var(--surface));
+}
+
+.mn-view-switch button {
+  display: grid;
+  place-items: center;
+  width: var(--tap-min);
+  min-height: var(--tap-min);
+  padding: 0;
+  border: 0;
+  border-radius: var(--r-sm);
+  background: transparent;
+  color: hsl(var(--fg-dim));
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.mn-view-switch button[aria-pressed='true'] {
+  color: hsl(var(--flow-hi));
+  background: hsl(var(--flow-weak));
+}
+
+.mn-view-switch svg {
+  width: 20px;
+  height: 20px;
+}
+
 /*
  * `search-field`（§3.1 第 9 条 touch-adapted）：48 高、**前导字形不变**，外加一颗清除键。
  * 清除键那半条 spec 自己写了理由 —— 触屏没有 Esc；而 `type="search"` 并不兑现它：
@@ -431,8 +463,7 @@
 
 /* ═══════════ ⑥ 列表 ═══════════ */
 
-/* 连贯分隔行减少 116 节点列表的重复卡框。只在每列足够读完名称、协议、延迟及更多时分栏；
- * Grid 按 DOM 顺序先行后列排布，键盘顺序与视觉阅读顺序相同。52.5em 阈值随大字上移。 */
+/* 连贯分隔行减少长列表的重复卡框。 */
 .mn-list {
   border: 1px solid hsl(var(--line));
   border-radius: var(--r);
@@ -449,13 +480,42 @@
 
 .mn-row-actions { display: flex; flex: none; align-items: center; }
 
-@container mscreen (min-width: 52.5em) {
-  .mn-list {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    column-gap: 24px;
-  }
+.mn-list.mn-card-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--sp-3);
+  border: 0;
+  background: none;
+  box-shadow: none;
+  overflow: visible;
 }
+
+.mn-card-grid > .mn-list-status { grid-column: 1 / -1; }
+.mn-card-grid > .mn-list-status:empty { display: none; }
+
+.mn-card-grid > .mn-row {
+  min-width: 0;
+  border: 1px solid hsl(var(--line));
+  border-radius: var(--r);
+  background: hsl(var(--surface));
+  box-shadow: var(--shadow-card);
+}
+
+.mn-card-grid .mn-row-main {
+  display: flex;
+  gap: var(--sp-2);
+  padding: var(--sp-3);
+}
+
+.mn-card-grid .mn-name {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.mn-card-grid .mn-note { overflow-wrap: anywhere; }
 
 .mn-row.cur {
   background: hsl(var(--flow-weak));
@@ -880,10 +940,6 @@
  * inline control stays visible until focus leaves; filtering remains reachable
  * through the same sheet entry at every size. Android retains its existing flow.
  */
-:root[data-mobile-os='ios'] .mn-list {
-  column-count: 1;
-}
-
 :root[data-mobile-os='ios'] .mn-until-expanded,
 :root[data-mobile-os='ios'] .mn-toolbar .mn-select:focus-within,
 :root[data-mobile-os='ios'] .mn-toolbar .mn-act:focus-within {

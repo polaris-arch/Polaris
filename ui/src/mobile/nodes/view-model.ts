@@ -1,4 +1,5 @@
 import { subscriptionExpiryDate } from '@/domain/subscription-expiry';
+import type { NodeViewMode } from '@/store/use-node-view-store';
 import type { ReactNode } from 'react';
 /**
  * 节点屏视图模型 —— **呈现层与接线层之间的唯一契约**。
@@ -211,6 +212,8 @@ export interface NodesScreenViewProps {
   readonly onProtoFilter: (v: string) => void;
   readonly sortKey: NodesListSortKey;
   readonly onSortKey: (v: NodesListSortKey) => void;
+  readonly preferredView: NodeViewMode;
+  readonly onChangeView: (view: NodeViewMode) => void;
 
   // ── block 4：列表 ─────────────────────────────────────────────────────────
   readonly rows: readonly NodeRowVM[];

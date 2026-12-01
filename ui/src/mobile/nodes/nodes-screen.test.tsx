@@ -18,7 +18,6 @@ vi.mock('@/store/app-store', async importOriginal => {
  * 权威判据：
  *  · `mobile-kit/component-specs/information-architecture.md` §2 前言 + §2.1（屏级契约本体）
  *  · `polaris-mobile-ia-adjudications-2026-09-04.md`（11 条裁定，已定不重开）
- *  · `polaris-mobile-ia-convergence-2026-09-04.md` §2.2（取消卡片/列表双视图）
  *
  * ── 手段：node 环境 + `react-dom/server` 真渲染 ──────────────────────────────
  * 本仓刻意不装 jsdom / testing-library（先例见 `SubInfoBar.progress.test.tsx` 头注），
@@ -226,6 +225,8 @@ const baseProps = (over: Partial<NodesScreenViewProps> = {}): NodesScreenViewPro
   onProtoFilter: () => {},
   sortKey: 'default',
   onSortKey: () => {},
+  preferredView: 'cards',
+  onChangeView: () => {},
   rows: [row('a'), row('b', { isCurrent: true })],
   emptyKind: 'all',
   countSummary: 'nodes.stats(total=2)',
@@ -315,7 +316,7 @@ describe('⓪ 自检：判据的取材面是活的', () => {
   });
 });
 
-describe('① IA §2.1 内容序：五个块按重要性序出现，且卡片/列表双视图不移植', () => {
+describe('① IA §2.1 内容序：各块按重要性序出现', () => {
   const html = render({ sub: { name: 'sub-1', nodeCount: 3, autoLabel: 'auto', autoHint: 'hint' } });
 
   it('DOM 序 = 分组段 → 订阅摘要 → 工具栏 → 列表（顺序即重要性序，不许被断点重排）', () => {
@@ -328,13 +329,6 @@ describe('① IA §2.1 内容序：五个块按重要性序出现，且卡片/�
   it('页头与分组段同处一块 sticky（`.mn-top`），页头在段之前', () => {
     expect(html.indexOf('mn-top')).toBeGreaterThanOrEqual(0);
     expect(html.indexOf('mn-head')).toBeLessThan(html.indexOf('mn-segs'));
-  });
-
-  it('收敛 §2.2：全屏零「卡片/列表」视图切换控件（源码面 + 渲染面双取）', () => {
-    for (const banned of ['viewMode', 'cardView', 'listView', 'seg2', 'node-grid']) {
-      expect(MOBILE_TEXT, `移动端出现了视图切换的痕迹「${banned}」`).not.toContain(banned);
-      expect(html).not.toContain(banned);
-    }
   });
 });
 

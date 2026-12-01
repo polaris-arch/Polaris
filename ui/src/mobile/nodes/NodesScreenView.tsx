@@ -30,13 +30,13 @@ import { MobileSelect as MobileSelect } from '../MobileSelect';
  *  ② 真渲染本屏，断言每一个带标记的元素都与一条 `data-ts-exit-warning` 同处一个 scope。
  * 只钉「本屏上有一处警示」守不住第二个入口 —— 那正是这类静默直连泄漏活下来的方式。
  *
- * ── 卡片/列表双视图不移植（收敛文档 §2.2）──────────────────────────────────
- * compact 宽度下卡片墙每行只放得下一张卡，形态收敛成「更高的列表」。维持两套排布换零个可见差异。
+ * 卡片和列表复用同一批节点，只有内容区能并排放下两张卡片时才提供切换。
  *
  * ── §4.12：hover 承载的解释全部换常驻通道 ──────────────────────────────────
  * 触屏没有 hover。说明随行内状态、动作行或同一控件旁的详情入口呈现。
  */
-import { useEffect, useRef, useState, type ReactElement, type ReactNode } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactElement, type ReactNode } from 'react';
+import type { NodeViewMode } from '@/store/use-node-view-store';
 /* 延迟分档取桌面**已有**的那条腿，不在这里另写阈值：同一个 42ms 在两个客户端上必须读成同一档，
    就地抄一份阈值等于给「快」这个词造第二个定义。`format.ts` 是纯 `.ts`、无 CSS、不导出组件，
    契约 A1 的两条风险（视觉走桌面层叠链 / 控件藏到门的取材面外）一条都不成立。 */
@@ -378,8 +378,72 @@ const TS_EXIT_KEY: Record<string, string> = {
   'exit-device-offline': 'home.tsExitDeviceOfflineWarn',
 };
 
+const NODE_CARD_MIN_EM = 20;
+
 export function NodesScreenView(props: NodesScreenViewProps): ReactElement {
-  const { t } = props;
+  const { t, preferredView } = props;
+  const sectionRef = useRef<HTMLElement>(null);
+  const topRef = useRef<HTMLDivElement>(null);
+  const listRef = useRef<HTMLDivElement>(null);
+  const [cardsFit, setCardsFit] = useState(false);
+  const cardsFitRef = useRef(false);
+  const view = cardsFit && preferredView === 'cards' ? 'cards' : 'list';
+  const scrollAnchor = useRef<{ row: Element; scroller: HTMLElement; offset: number } | null>(null);
+
+  const rememberScrollAnchor = useCallback(() => {
+    const list = listRef.current;
+    const top = topRef.current;
+    const scroller = list?.closest<HTMLElement>('.m-scroll');
+    if (!list || !top || !scroller?.scrollTop) return;
+    const topEdge = top.getBoundingClientRect().bottom;
+    if (list.getBoundingClientRect().top >= topEdge) return;
+    const bottomEdge = scroller.getBoundingClientRect().bottom;
+    let anchor: typeof scrollAnchor.current = null;
+    for (const row of list.children) {
+      if (!row.classList.contains('mn-row')) continue;
+      const bounds = row.getBoundingClientRect();
+      if (bounds.bottom <= topEdge) continue;
+      if (bounds.top >= bottomEdge) break;
+      if (!anchor || bounds.top >= topEdge) anchor = { row, scroller, offset: bounds.top - topEdge };
+      if (bounds.top >= topEdge) break;
+    }
+    scrollAnchor.current = anchor;
+  }, []);
+
+  useLayoutEffect(() => {
+    const section = sectionRef.current;
+    if (!section) return;
+    const measure = (width: number) => {
+      const style = getComputedStyle(section);
+      const gap = parseFloat(style.getPropertyValue('--sp-3'));
+      const fits = width >= 2 * NODE_CARD_MIN_EM * parseFloat(style.fontSize) + gap;
+      if (fits === cardsFitRef.current) return;
+      if (preferredView === 'cards') rememberScrollAnchor();
+      cardsFitRef.current = fits;
+      setCardsFit(fits);
+    };
+    measure(section.getBoundingClientRect().width);
+    const observer = new ResizeObserver(([entry]) => measure(entry.contentRect.width));
+    observer.observe(section);
+    return () => observer.disconnect();
+  }, [preferredView, rememberScrollAnchor]);
+
+  useLayoutEffect(() => {
+    const anchor = scrollAnchor.current;
+    scrollAnchor.current = null;
+    const top = topRef.current;
+    if (!anchor?.row.isConnected || !top) return;
+    // Keep the existing row below the sticky header as the grid changes height.
+    const delta = anchor.row.getBoundingClientRect().top - top.getBoundingClientRect().bottom - anchor.offset;
+    anchor.scroller.scrollBy({ top: delta, behavior: 'instant' });
+  }, [view]);
+
+  const changeView = (next: NodeViewMode): void => {
+    if (next === view) return;
+    rememberScrollAnchor();
+    props.onChangeView(next);
+  };
+
   const [sheet, setSheet] = useState<
     | { kind: 'add' }
     | { kind: 'more' }
@@ -407,9 +471,9 @@ export function NodesScreenView(props: NodesScreenViewProps): ReactElement {
   const deletableCount = selectedDeletableIds(props.rows.filter(row=>row.deletable).map(row=>row.server),props.selectedIds).length;
 
   return (
-    <section className="mn" aria-label={t('mobileNav.nodes')} data-exit-scope="mobile-nodes">
+    <section ref={sectionRef} className="mn" aria-label={t('mobileNav.nodes')} data-exit-scope="mobile-nodes">
       {/* ── ①② 页头 + 分组段：一块 sticky ─────────────────────────────────── */}
-      <div className="mn-top">
+      <div ref={topRef} className="mn-top">
         <header className="mn-head">
           <div className="mn-head-title">
             <h1 className="mn-title">{t('mobileNav.nodes')}</h1>
@@ -494,6 +558,25 @@ export function NodesScreenView(props: NodesScreenViewProps): ReactElement {
 
       {/* ── ④ 工具栏 ───────────────────────────────────────────────────────── */}
       <div className="mn-toolbar">
+        {cardsFit && (
+          <div className="mn-view-switch" role="group" aria-label={t('nodes.view.aria')}>
+            <button type="button" aria-pressed={view === 'cards'}
+              aria-label={t('nodes.view.cards')} onClick={() => changeView('cards')}>
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8} aria-hidden>
+                <rect x="3" y="3" width="8" height="8" rx="1.5" />
+                <rect x="13" y="3" width="8" height="8" rx="1.5" />
+                <rect x="3" y="13" width="8" height="8" rx="1.5" />
+                <rect x="13" y="13" width="8" height="8" rx="1.5" />
+              </svg>
+            </button>
+            <button type="button" aria-pressed={view === 'list'}
+              aria-label={t('nodes.view.list')} onClick={() => changeView('list')}>
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8} aria-hidden>
+                <path d="M8 6h13M8 12h13M8 18h13M3.5 6h.01M3.5 12h.01M3.5 18h.01" />
+              </svg>
+            </button>
+          </div>
+        )}
         {/* §3.1 第 9 条：前导字形（身份标识）+ 清除键（触屏没有 Esc；`type="search"` 在
             Android WebView 上并不兑现那颗原生键）。整块是 `<label>`，点字形也能聚焦到输入框。 */}
         <label className="mn-search">
@@ -603,8 +686,8 @@ export function NodesScreenView(props: NodesScreenViewProps): ReactElement {
           <p>{t(EMPTY_KEY[props.emptyKind])}</p>
         </div>
       ) : (
-        <div className="mn-list" role="list">
-          {props.autoSelectStatus && <div role="listitem">{props.autoSelectStatus}</div>}
+        <div ref={listRef} className={view === 'cards' ? 'mn-list mn-card-grid' : 'mn-list'} role="list">
+          {props.autoSelectStatus && <div className="mn-list-status" role="listitem">{props.autoSelectStatus}</div>}
           {props.rows.map((row) => (
             <NodeRow
               key={row.server.id}

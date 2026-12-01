@@ -22,6 +22,7 @@ import '/src/styles/tokens.resolved.css';
 import '/src/mobile/theme.css';
 import '/src/mobile/mobile.css';
 import '/src/mobile/nodes/nodes.css';
+import '/src/mobile/redesign.css';
 await i18nReady;
 const mode = new URLSearchParams(location.search).get('mode');
 const node = { id: 'node-a', name: '测试节点', protocol: 'vless', address: '198.51.100.7', port: 443 };
@@ -45,7 +46,11 @@ api.server.tailscaleStateExists = async ids => {
   return { [ids[0]]: mode === 'ts-account-existing' };
 };
 const server = mode?.startsWith('warp') ? warp : mode?.startsWith('ts-') ? tailscale : node;
-const saved = { servers: [server], subscriptions: [], selectedServerId: ${JSON.stringify(DIRECT_SERVER_ID)} };
+const responsive = mode === 'responsive-view';
+const servers = responsive ? Array.from({ length: 44 }, (_, i) => ({
+  ...node, id: 'node-' + i, name: 'Fixture ' + i + ' · ' + 'LongNodeNameWithoutSpaces'.repeat(4),
+})) : [server];
+const saved = { servers, subscriptions: [], selectedServerId: ${JSON.stringify(DIRECT_SERVER_ID)} };
 const meshMode = mode === 'ts-mesh-report';
 useAppStore.setState({ servers: saved.servers, config: saved,
   invalidNodes: [], proxyStatus: { running: mode?.startsWith('warp') === true || mode?.startsWith('ts-') === true,
@@ -104,7 +109,11 @@ function WarpDeleteHarness() {
   })}>重新注册 WARP</button>;
 }
 createRoot(document.getElementById('root')).render(<main className="mobile-root">
-  {mode?.startsWith('warp') ? <WarpDeleteHarness /> : <MobileNodesScreen />}
+  {responsive
+    ? <div className="m-shell"><div className="m-screen-viewport"><div className="m-scroll">
+        <div className="m-page"><MobileNodesScreen /></div>
+      </div></div></div>
+    : mode?.startsWith('warp') ? <WarpDeleteHarness /> : <MobileNodesScreen />}
   <div className="m-dock" style={{ position: 'fixed', inset: 'auto 0 0' }}><MobileToaster /></div>
 </main>);
 `;
@@ -131,6 +140,76 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile node copy comp
     browser = await chromium.launch({ headless: true, executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH });
   }, 30_000);
   afterAll(async () => { await browser?.close(); await server?.close(); });
+
+  it('switches the same rows using available content width and remembers the explicit view', async () => {
+    const page = await browser.newPage({ viewport: { width: 1120, height: 720 }, locale: 'en-US' });
+    page.setDefaultTimeout(4_000);
+    try {
+      await page.goto(`${origin}/__nodes-toast?mode=responsive-view`);
+      const rows = page.locator('.mn-row');
+      const cards = page.locator('.mn-view-switch button').first();
+      const list = page.locator('.mn-view-switch button').last();
+      const setWidth = (width: number) => page.locator('.mn').evaluate((section, value) => {
+        section.style.width = `${value}px`;
+      }, width);
+      const layout = () => page.locator('.mn-list[role=list]').evaluate((el) => getComputedStyle(el).display);
+      const storedView = () => page.evaluate(() => localStorage.getItem('polaris.nodeViewMode'));
+      await expect.poll(layout).toBe('grid');
+      expect(await cards.getAttribute('aria-pressed')).toBe('true');
+      expect(await storedView()).toBeNull();
+      const anchored = rows.nth(22);
+      const offset = () => anchored.evaluate((row) =>
+        row.getBoundingClientRect().top - document.querySelector('.mn-top')!.getBoundingClientRect().bottom);
+      await anchored.evaluate((row) => {
+        const scroller = row.closest('.m-scroll')!;
+        const top = scroller.getBoundingClientRect().top + document.querySelector('.mn-top')!.getBoundingClientRect().height;
+        const delta = row.getBoundingClientRect().top - top - 4;
+        scroller.scrollBy({ top: delta, behavior: 'instant' });
+      });
+      const before = await offset();
+      expect(before).toBeGreaterThan(0);
+      expect(before).toBeLessThan(8);
+      await setWidth(610);
+      await expect.poll(layout).toBe('block');
+      await expect.poll(offset).toBeCloseTo(before, 0);
+      expect(await cards.count()).toBe(0);
+      expect(await storedView()).toBeNull();
+      await setWidth(760);
+      await expect.poll(layout).toBe('grid');
+      await expect.poll(offset).toBeCloseTo(before, 0);
+
+      await list.click();
+      await expect.poll(layout).toBe('block');
+      expect(await list.getAttribute('aria-pressed')).toBe('true');
+      await setWidth(610);
+      await expect.poll(() => list.count()).toBe(0);
+      await setWidth(760);
+      await expect.poll(() => list.getAttribute('aria-pressed')).toBe('true');
+      expect(await storedView()).toBe('list');
+      await page.reload();
+      await expect.poll(() => list.getAttribute('aria-pressed')).toBe('true');
+      await cards.click();
+      await rows.first().locator('.mn-row-more').click();
+      await page.getByRole('dialog').locator('.mn-sheet-close').click();
+      await page.getByRole('dialog').waitFor({ state: 'hidden' });
+      const search = page.locator('.mn-search input');
+      await search.fill('Fixture 2');
+      await setWidth(610);
+      await expect.poll(layout).toBe('block');
+      expect(await search.evaluate((input) => input === document.activeElement)).toBe(true);
+      expect(await search.inputValue()).toBe('Fixture 2');
+      expect(await rows.count()).toBe(11);
+      await page.locator('.mn-head-acts .more').click();
+      await page.getByRole('dialog').getByRole('button', { name: 'Multi-select', exact: true }).click();
+      const choice = rows.first().locator('.mn-row-main');
+      await choice.click();
+      await setWidth(760);
+      await expect.poll(layout).toBe('grid');
+      expect(await choice.getAttribute('aria-pressed')).toBe('true');
+    } finally {
+      await page.close();
+    }
+  }, 15_000);
 
   it('shows verified running evidence across an unrelated pending edit and refreshes on evidence or generation changes', async () => {
     const page = await browser.newPage({ viewport: { width: 390, height: 844 }, locale: 'zh-CN' });

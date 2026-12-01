@@ -70,6 +70,7 @@ import { useTranslation } from 'react-i18next';
 import { iosObservedTailscaleByServer, observedTailscaleForNode, useAppStore, useEffectiveConfig, useEffectiveServers } from '@/store/app-store';
 import type { ServerConfig } from '@/contracts/types';
 import { useLatencyStore, isLatencyStale } from '@/store/use-latency-store';
+import { useNodeViewStore } from '@/store/use-node-view-store';
 import { useSubscriptionProgressStore } from '@/store/use-subscription-progress-store';
 import { api } from '@/ipc';
 import { toast } from '@/lib/error-handler';
@@ -193,6 +194,8 @@ export function MobileNodesScreen(): ReactElement {
   const [protoFilter, setProtoFilter] = useState('');
   const [sortKey, setSortKey] = useState<NodesListSortKey>('default');
   const [batchMode, setBatchMode] = useState(false);
+  const preferredView = useNodeViewStore((s) => s.view);
+  const setPreferredView = useNodeViewStore((s) => s.setView);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   /* 批量选择是一个**模式态**，系统返回键先退出它（分组段不吃返回：那是屏内视图，不是栈）。
      退出 = 关模式 + 清选中，与批量条上那颗退出按钮**同一个闭包**，不另写一份。 */
@@ -837,6 +840,8 @@ export function MobileNodesScreen(): ReactElement {
       onProtoFilter={setProtoFilter}
       sortKey={sortKey}
       onSortKey={setSortKey}
+      preferredView={preferredView}
+      onChangeView={setPreferredView}
       rows={rows}
       emptyKind={emptyKind}
       countSummary={countSummary}

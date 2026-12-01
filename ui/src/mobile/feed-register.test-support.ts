@@ -112,6 +112,8 @@ const fed = (writer: Anchor): ParityDisposition => ({ kind: 'ported', mobile: wr
 export const MOBILE_FEEDS: readonly FeedEntry[] = [
   { id: 'useNodeSortStore.sortByLatency', role: 'state', disposition: fed({ file: 'ui/src/mobile/home/HomeScreenView.tsx', mustContain: 'onClick={toggleSortByLatency}' }), note: '首页排序开关更新同一份持久偏好，节点页和托盘也读它。' },
   { id: 'useNodeSortStore.toggleSortByLatency', role: 'action', disposition: act(STORE_NODE_SORT), note: '首页选择 sheet 的按延迟排序动作；组内排序复用既有比较器。' },
+  { id: 'useNodeViewStore.view', role: 'state', disposition: fed({ file: 'ui/src/store/use-node-view-store.ts', mustContain: 'set({ view: value })' }), note: '用户选择的节点视图偏好，窄窗的临时列表不会写入。' },
+  { id: 'useNodeViewStore.setView', role: 'action', disposition: act({ file: 'ui/src/store/use-node-view-store.ts', mustContain: 'export const useNodeViewStore' }), note: '通过既有节点视图 store 保存用户选择。' },
   /* 测速轮次为窗口级内存状态；真实事件/回执写入，静默只切 waiting。 */
   { id: 'useMobileSpeedTestStore.task', role: 'state', disposition: fed(SPEED_FED), note: '真实轮次与本地请求锁由窗口事件 feed 和 invoke 回执更新；跨屏读同一状态。' },
   { id: 'useMobileSpeedTestStore.request', role: 'state', disposition: fed({ file: 'ui/src/mobile/use-mobile-speed-test.ts', mustContain: '.begin(targets, kind, latencyGuard(targets, kind, acceptLatency))' }), note: '真实轮次与本地请求锁由窗口事件 feed 和 invoke 回执更新；请求先保存意图，ready 后才核实测量连接；跨屏读同一状态。' },
