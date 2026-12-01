@@ -615,9 +615,11 @@ export function NodeFormPanel({
               紧挨私钥那一格）。按钮独占一行：窄屏上与公钥框并排会把公钥挤窄。 */}
           {g.id === 'basic' && proto === 'tailcat' && (
             <div className="m-form-row">
-              <label className="m-form-label" htmlFor="mnf-tc-pub">
-                {t('node.tcPublicKey')}
-              </label>
+              <MobileInfo
+                title={t('node.tcPublicKey')}
+                summary={<label className="m-form-label" htmlFor="mnf-tc-pub">{t('node.tcPublicKey')}</label>}
+                details={t('node.tcPublicKeyHint')}
+              />
               {/* 只读多行框而非单行 input：44 字符的 base64 公钥在 360dp 窄屏上单行放不下，
                   单行框会把尾巴藏进横向滚动里 —— 这把钥匙是要被人抄给服务端的，得整串可见。 */}
               <textarea
@@ -637,15 +639,16 @@ export function NodeFormPanel({
                   ? t('node.tcDerivePublic')
                   : t('node.tcGenerate')}
               </button>
-              <p className="m-form-hint">{t('node.tcPublicKeyHint')}</p>
             </div>
           )}
           {g.id === 'advanced' && (
             <>
               <div className="m-form-row">
-                <label className="m-form-label" htmlFor="mnf-detour">
-                  {t('node.chainVia')}
-                </label>
+                <MobileInfo
+                  title={t('node.chainVia')}
+                  summary={<label className="m-form-label" htmlFor="mnf-detour">{t('node.chainVia')}</label>}
+                  details={proto === 'tailcat' ? t('node.tcChainHint') : t('node.chainHint')}
+                />
                 <MobileSelect
                   id="mnf-detour"
                   className="m-form-select"
@@ -661,16 +664,18 @@ export function NodeFormPanel({
                     </option>
                   ))}
                 </MobileSelect>
-                {/* Tailcat 的前置代理只承载 DERP 中继连接，点对点直连不经过它。 */}
-                <div className="m-form-hint">
-                  {proto === 'tailcat' ? <MobileInfo title={t('node.chainVia')} summary={t('mobileHelp.tcChain')} details={t('node.tcChainHint')} /> : t('node.chainHint')}
-                </div>
               </div>
 
               <div className="m-form-row">
-                <label className="m-form-label" htmlFor="mnf-bind">
-                  {t('node.bindInterface')}
-                </label>
+                {base?.subscriptionId !== undefined ? (
+                  <label className="m-form-label" htmlFor="mnf-bind">{t('node.bindInterface')}</label>
+                ) : (
+                  <MobileInfo
+                    title={t('node.bindInterface')}
+                    summary={<label className="m-form-label" htmlFor="mnf-bind">{t('node.bindInterface')}</label>}
+                    details={t('node.bindInterfaceHint')}
+                  />
+                )}
                 <MobileSelect
                   id="mnf-bind"
                   className="m-form-select"
@@ -687,11 +692,9 @@ export function NodeFormPanel({
                     </option>
                   ))}
                 </MobileSelect>
-                <p className="m-form-hint">
-                  {base?.subscriptionId !== undefined
-                    ? t('node.bindInterfaceSubscriptionHint')
-                    : t('node.bindInterfaceHint')}
-                </p>
+                {base?.subscriptionId !== undefined && (
+                  <p className="m-form-hint">{t('node.bindInterfaceSubscriptionHint')}</p>
+                )}
                 {interfaces.failed && <p className="m-form-err">{t('settings.network.interfaceListFailed')}</p>}
               </div>
             </>

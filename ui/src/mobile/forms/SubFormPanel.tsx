@@ -117,6 +117,11 @@ export function SubFormPanel({
   const [viaProxy, setViaProxy] = useState(base?.updateViaProxy ?? false);
   const [proxyBindInterface, setProxyBindInterface] = useState(base?.proxyBindInterface ?? '');
   const periodic = usePeriodicSpeedTestFields(base);
+  const intervalRange = periodic.limits && t('sub.speedTestIntervalRange', {
+    min: periodic.limits.intervalMinutesMin,
+    max: periodic.limits.intervalMinutesMax,
+    default: periodic.limits.intervalMinutesDefault,
+  });
   const interfaces = useNetworkInterfaces();
   const interfaceOptions = buildNetworkInterfaceChoices(interfaces.items, proxyBindInterface, {
     defaultLabel: t('sub.bindInterfaceInherit'),
@@ -391,10 +396,13 @@ export function SubFormPanel({
       </div>
 
       <div className="m-form-row">
-        <label className="m-form-label" htmlFor="msf-ua">
-          {t('sub.ua')}
-          <span className="m-form-opt">{t('common.optional')}</span>
-        </label>
+        <MobileInfo
+          title={t('sub.ua')}
+          summary={<label className="m-form-label" htmlFor="msf-ua">
+            {t('sub.ua')}<span className="m-form-opt">{t('common.optional')}</span>
+          </label>}
+          details={t('sub.uaHint')}
+        />
         <input
           id="msf-ua"
           className="m-form-input mono"
@@ -406,16 +414,16 @@ export function SubFormPanel({
             setDirty(true);
           }}
         />
-        <p className="m-form-hint">{t('sub.uaHint')}</p>
         <MobileSubscriptionUserAgentHint id="msf-ua-info" model={uaInfo} />
       </div>
 
       <div className="m-form-row m-form-switch">
         <div className="m-form-switch-tx">
-          <span className="m-form-label" id="msf-auto-l">
-            {t('sub.autoUpdate')}
-          </span>
-          <p className="m-form-hint">{t('sub.autoUpdateHint')}</p>
+          <MobileInfo
+            title={t('sub.autoUpdate')}
+            summary={<span className="m-form-label" id="msf-auto-l">{t('sub.autoUpdate')}</span>}
+            details={t('sub.autoUpdateHint')}
+          />
         </div>
         <button
           type="button"
@@ -443,16 +451,20 @@ export function SubFormPanel({
           写进了 config，而更新行为一点不变，屏上没有一个字解释为什么（§4.12 用常驻行，不用 tooltip）。 */}
       <div className="m-form-row m-form-switch">
         <div className="m-form-switch-tx">
-          <span className="m-form-label" id="msf-proxy-l">
-            {t('sub.viaProxy')}
-          </span>
-          <p className="m-form-hint">
-            {proxyPolicy === 'proxy'
-              ? t('sub.viaProxyOverrideProxy')
-              : proxyPolicy === 'direct'
-                ? t('sub.viaProxyOverrideDirect')
-                : t('sub.viaProxyHint')}
-          </p>
+          {proxyOverridden ? (
+            <>
+              <span className="m-form-label" id="msf-proxy-l">{t('sub.viaProxy')}</span>
+              <p className="m-form-hint">
+                {t(proxyPolicy === 'proxy' ? 'sub.viaProxyOverrideProxy' : 'sub.viaProxyOverrideDirect')}
+              </p>
+            </>
+          ) : (
+            <MobileInfo
+              title={t('sub.viaProxy')}
+              summary={<span className="m-form-label" id="msf-proxy-l">{t('sub.viaProxy')}</span>}
+              details={t('sub.viaProxyHint')}
+            />
+          )}
         </div>
         <button
           type="button"
@@ -469,13 +481,14 @@ export function SubFormPanel({
       </div>
 
       <div className="m-form-row">
-        <label className="m-form-label" htmlFor="msf-interface">
-          {t('sub.bindInterface')}
-        </label>
+        <MobileInfo
+          title={t('sub.bindInterface')}
+          summary={<label className="m-form-label" htmlFor="msf-interface">{t('sub.bindInterface')}</label>}
+          details={t('sub.bindInterfaceHint')}
+        />
         <MobileSelect
           id="msf-interface"
           className="m-form-select"
-          aria-describedby="msf-interface-hint"
           value={proxyBindInterface}
           disabled={interfaces.loading && interfaces.items.length === 0}
           onChange={(e) => {
@@ -489,7 +502,6 @@ export function SubFormPanel({
             </option>
           ))}
         </MobileSelect>
-        <p className="m-form-hint" id="msf-interface-hint">{t('sub.bindInterfaceHint')}</p>
         {interfaces.failed && <p className="m-form-err">{t('settings.network.interfaceListFailed')}</p>}
       </div>
 
@@ -497,10 +509,11 @@ export function SubFormPanel({
           只是多一行说明与就地打开全局开关的按钮（常驻行，不用 tooltip）。 */}
       <div className="m-form-row m-form-switch">
         <div className="m-form-switch-tx">
-          <span className="m-form-label" id="msf-periodic-l">
-            {t('sub.periodicSpeedTest')}
-          </span>
-          <p className="m-form-hint">{t('sub.periodicSpeedTestHint')}</p>
+          <MobileInfo
+            title={t('sub.periodicSpeedTest')}
+            summary={<span className="m-form-label" id="msf-periodic-l">{t('sub.periodicSpeedTest')}</span>}
+            details={t('sub.periodicSpeedTestHint')}
+          />
         </div>
         <button
           type="button"
@@ -527,10 +540,18 @@ export function SubFormPanel({
       )}
       {periodic.checked && (
         <div className="m-form-row">
-          <label className="m-form-label" htmlFor="msf-speed-interval">
-            {t('sub.speedTestInterval')}
-            <span className="m-form-opt">{t('common.optional')}</span>
-          </label>
+          <MobileInfo
+            title={t('sub.speedTestInterval')}
+            summary={<label className="m-form-label" htmlFor="msf-speed-interval">
+              {t('sub.speedTestInterval')}<span className="m-form-opt">{t('common.optional')}</span>
+            </label>}
+            details={
+              <>
+                {intervalRange && <p>{intervalRange}</p>}
+                <p>{t('sub.speedTestIntervalHint')}</p>
+              </>
+            }
+          />
           <input
             id="msf-speed-interval"
             className="m-form-input"
@@ -543,21 +564,9 @@ export function SubFormPanel({
               setDirty(true);
             }}
           />
-          {periodic.limits && (
-            <p className={periodic.intervalInvalid ? 'm-form-err' : 'm-form-hint'}>
-              {t('sub.speedTestIntervalRange', {
-                min: periodic.limits.intervalMinutesMin,
-                max: periodic.limits.intervalMinutesMax,
-                default: periodic.limits.intervalMinutesDefault,
-              })}
-            </p>
+          {periodic.intervalInvalid && (
+            <p className="m-form-err">{intervalRange ?? t('sub.speedTestIntervalInvalid')}</p>
           )}
-          {periodic.intervalInvalid && !periodic.limits && (
-            <p className="m-form-err">{t('sub.speedTestIntervalInvalid')}</p>
-          )}
-          <div className="m-form-hint">
-            <MobileInfo title={t('sub.speedTestInterval')} summary={t('mobileHelp.speedTestInterval')} details={t('sub.speedTestIntervalHint')} />
-          </div>
         </div>
       )}
 

@@ -330,7 +330,11 @@ describe('⑤ 渲染：逐协议、逐字段真的画出来（字段表与分组
       for (const f of fields) {
         if (f.when !== undefined && !f.when(draft)) continue;
         expect(html, `${proto}.${f.k} 的标签没渲染`).toContain(tx(f.label));
-        if (f.hint !== undefined) expect(html, `${proto}.${f.k} 的说明没渲染`).toContain(tx(MOBILE_FIELD_HINT_SUMMARIES[f.hint] ?? f.hint));
+        if (f.hint !== undefined) {
+          const resident = tx(MOBILE_FIELD_HINT_SUMMARIES[f.hint] ?? f.hint);
+          const button = esc(i18n.t('mobileHelp.viewDetails', { title: i18n.t(f.label) }));
+          expect(html.includes(resident) || html.includes(`aria-label="${button}" aria-haspopup="dialog"`), `${proto}.${f.k} 的说明不可达`).toBe(true);
+        }
       }
       expect(html.includes('id="mnf-addr"'), `${proto} 的地址行取舍不对`).toBe(!isAddresslessProtocol(proto));
     });
@@ -340,8 +344,11 @@ describe('⑤ 渲染：逐协议、逐字段真的画出来（字段表与分组
     const html = renderNew('tailcat');
     expect(html).toContain(tx('node.tcPublicKey'));
     expect(html).toContain(tx('node.tcGenerate'));
-    expect(html).toContain(tx('node.tcPublicKeyHint'));
-    expect(html).toContain(tx('mobileHelp.tcChain'));
+    expect(html).not.toContain(tx('node.tcPublicKeyHint'));
+    expect(html).not.toContain(tx('node.tcChainHint'));
+    for (const key of ['node.tcPublicKey', 'node.chainVia']) {
+      expect(html).toContain(`aria-label="${esc(i18n.t('mobileHelp.viewDetails', { title: i18n.t(key) }))}" aria-haspopup="dialog"`);
+    }
     expect(html).not.toContain(tx('node.chainHint'));
     // DERP 服务器模式的「主机名须与 DERP 证书一致」提示随模式显隐：切到 servers 模式后在场。
     const edit = renderEdit({
@@ -360,7 +367,8 @@ describe('⑤ 渲染：逐协议、逐字段真的画出来（字段表与分组
   it('非 Tailcat 协议不画公钥行，链式提示是通用那条', () => {
     const html = renderNew('vless');
     expect(html).not.toContain(tx('node.tcPublicKey'));
-    expect(html).toContain(tx('node.chainHint'));
+    expect(html).not.toContain(tx('node.chainHint'));
+    expect(html).toContain(`aria-label="${esc(i18n.t('mobileHelp.viewDetails', { title: i18n.t('node.chainVia') }))}" aria-haspopup="dialog"`);
   });
 
   it('TLS 证书固定：两格与「只比对服务器证书」提示在场（QUIC 协议恒开 TLS，无门）', () => {

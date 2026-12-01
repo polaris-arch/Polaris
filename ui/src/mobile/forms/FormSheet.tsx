@@ -30,6 +30,7 @@ import { SheetHeading } from '../SheetHeading';
 
 export interface FormSheetProps {
   readonly title: string;
+  readonly titleHelp?: ReactNode;
   /** 短确认用内容高度；长编辑表单仍保留满高和固定头/脚。 */
   readonly compact?: boolean;
   /** 关闭意图的**唯一**出口：返回键 / 遮罩 / 关闭键三条路径共用它（脏态确认在调用方）。 */
@@ -76,7 +77,7 @@ export function FormSheet(props: FormSheetProps): ReactElement {
       <div className="m-form-panel">
         <div className="m-form-grip" aria-hidden />
         <SheetHeading title={props.title} onClose={props.onRequestClose} closeLabel={props.closeLabel} closeDisabled={locked}
-          className="m-form-head" titleClassName="m-form-title" closeClassName="m-form-x" />
+          className="m-form-head" titleClassName="m-form-title" closeClassName="m-form-x" leading={props.titleHelp} />
         <div className="m-form-body">{props.children}</div>
         {props.notice !== undefined && (
           props.notice.title ? <section className={`m-form-notice m-form-notice-detailed ${props.notice.tone}`} role="status" aria-label={props.notice.title} tabIndex={0}>

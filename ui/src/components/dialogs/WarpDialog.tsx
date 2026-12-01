@@ -288,6 +288,9 @@ function WarpForm({ instanceId, editNode, servers }: WarpFormProps) {
     <Modal
       titleId="warp-dlg-title"
       title={isEdit ? t('warp.editTitle') : t('warp.addTitle')}
+      titleHelp={!isEdit && !done && (
+        <InfoIcon tip={t('warp.note')} triggerLabel={t('mobileHelp.viewDetails', { title: t('warp.addTitle') })} />
+      )}
       onClose={requestClose}
       closeDisabled={submitting}
       icon={<WarpIcon />}
@@ -308,17 +311,6 @@ function WarpForm({ instanceId, editNode, servers }: WarpFormProps) {
         <>
           {registration.current.server && <p className="card-sub">{t('warp.registeredLocked')}</p>}
           <fieldset disabled={submitting || !!registration.current.server} style={{ border: 0, padding: 0, margin: 0, minWidth: 0 }}>
-          {!isEdit && (
-            <div className="mesh-note">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8}>
-                <path d="M18 10h-1.26A8 8 0 109 20h9a5 5 0 000-10z" />
-              </svg>
-              <span>
-                {t('warp.note')}
-              </span>
-            </div>
-          )}
-
           <div className="fld">
             <label className="fld-l" htmlFor="warp-name">
               {t('warp.name')}

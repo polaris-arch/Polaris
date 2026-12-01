@@ -32,6 +32,7 @@ import { useStagedConfigStore } from '@/store/staged-config-store';
 import { useStagingActive } from '@/store/use-staging-active';
 import { editRoute, type StagedEntry } from '@/lib/staged-config';
 import { toast } from '@/lib/error-handler';
+import { InfoIcon } from '@/components/InfoIcon';
 import { Modal } from './Modal';
 import { useDialogStore } from './dialog-store';
 import {
@@ -337,6 +338,9 @@ export function ImportDialog({ instanceId, onAdded }: { instanceId: string; onAd
     <Modal
       titleId="add-dlg-title"
       title={t('import.title')}
+      titleHelp={source === 'share' && (
+        <InfoIcon tip={t('import.landHint')} triggerLabel={t('mobileHelp.viewDetails', { title: t('import.title') })} />
+      )}
       onClose={requestClose}
       closeDisabled={localImportCloseLocked(importing)}
       className="entry-form-dlg"
@@ -423,21 +427,14 @@ export function ImportDialog({ instanceId, onAdded }: { instanceId: string; onAd
           )}
 
           {det.kind === 'subscription' && (
-            <div className="card-sub">
-              {t('import.subHint')}{' '}
-              <button
-                type="button"
-                className="btn ghost sm"
-                onClick={() => open({ kind: 'sub' })}
-              >
-                {t('import.gotoSub')}
-              </button>
-            </div>
+            <button
+              type="button"
+              className="btn ghost sm"
+              onClick={() => open({ kind: 'sub' })}
+            >
+              {t('import.gotoSub')}
+            </button>
           )}
-
-          <div className="card-sub">
-            {t('import.landHint')}
-          </div>
         </>
       ) : (
         <>

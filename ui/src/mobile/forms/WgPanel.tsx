@@ -64,6 +64,7 @@ import { useStagingActive } from '@/store/use-staging-active';
 import { MobileFields } from './FormFields';
 import { MeshInboundPolicyFields } from './MeshInboundPolicyFields';
 import { FormSheet } from './FormSheet';
+import { MobileInfo } from '../MobileInfo';
 import { FormGroup } from './FormGroup';
 import { useMobileFormStore } from './form-store';
 
@@ -321,9 +322,11 @@ export function WgPanel({
 
       {src === 'conf' && (
         <div className="m-form-row">
-          <label className="m-form-label" htmlFor="mwg-conf">
-            {t('wg.pasteLabel')}
-          </label>
+          <MobileInfo
+            title={t('wg.pasteLabel')}
+            summary={<label className="m-form-label" htmlFor="mwg-conf">{t('wg.pasteLabel')}</label>}
+            details={t('wg.pasteHint')}
+          />
           <textarea
             id="mwg-conf"
             className="m-form-input m-form-area mono"
@@ -338,11 +341,6 @@ export function WgPanel({
           <button type="button" className="m-form-btn" onClick={onParse}>
             {t('wg.parse')}
           </button>
-          {/* 解析成功即填进下面同一套字段（原型语义：parse 填 manual 表单），
-              不另画一块「预览」—— 手机上那块预览会把真正要看的字段挤出屏幕。
-              这句说的正是这件事；此前这里误抄成了上面那颗 label 的键（`wg.pasteLabel`），
-              渲染出来是同一句「粘贴 wg-quick .conf」重复两遍（2026-09-06 复审 minor）。 */}
-          <p className="m-form-hint">{t('wg.pasteHint')}</p>
         </div>
       )}
 

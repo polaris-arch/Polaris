@@ -69,6 +69,7 @@ import { mergeAppPresets, type AppPreset } from '@/domain/app-rules-preset';
 import { groupServersBySubscription, defaultOpenGroupIds } from '@/domain/server-grouping';
 import { iconProxySrc, ICON_PROXY_SCHEME } from '@/domain/icon-proxy';
 import { brandIcon } from '@/components/brand-icons';
+import { InfoIcon } from '@/components/InfoIcon';
 import { cn } from '@/lib/utils';
 import { useConfirmTwice } from '@/lib/confirm-twice';
 import { toast } from '@/lib/error-handler';
@@ -343,6 +344,12 @@ export function AppPolicyScreen() {
         <div className="ph-title">
           {/* 「实验性」徽章已移除（陈先生 2026-07-29 裁定）：该面已随本轮真机验证转入正式功能面。 */}
           <h1>{t('sidebar.appPolicy')}</h1>
+          <span id="ap-wfp-note">
+            <InfoIcon
+              tip={t('appPolicy.wfpNote')}
+              triggerLabel={t('mobileHelp.viewDetails', { title: t('sidebar.appPolicy') })}
+            />
+          </span>
           {/* 统计摘要沿用节点页 `.ph-title` 的同行小字结构，不另占一行；窄窗口时由既有 flex-wrap
               自然换行。5 路恒和为 total，仅首个用 .as-n，其余用 <b>（原型 :4598-4602）。 */}
           <div className="app-summary">
@@ -399,18 +406,6 @@ export function AppPolicyScreen() {
             }}
           />
         </div>
-      </div>
-
-      {/* Windows-only：WFP 进程分流尽力而为提示（原型 #ap-wfp-note :1930）。纯 CSS 按 :root[data-os="win"]
-          门控（见 prototype.css），data-os 由 AppShell 写在 <html> 上——本屏不重复做 OS 检测。 */}
-      <div className="rules-note" id="ap-wfp-note">
-        <svg viewBox="0 0 24 24" width={15} fill="none" stroke="currentColor" strokeWidth={1.8}>
-          <circle cx="12" cy="12" r="9" />
-          <path d="M12 8v5M12 16h.01" />
-        </svg>
-        <span>
-          {t('appPolicy.wfpNote')}
-        </span>
       </div>
 
       {/* 内置预设表拉取失败：诚实提示而非静默空墙（空墙会让用户以为"没有应用可选"）。

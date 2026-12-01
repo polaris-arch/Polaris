@@ -32,6 +32,7 @@ import type { ServerConfig } from '@/contracts/types';
 import type { EndpointForceRouteReport } from '@/contracts/endpoint-force-route-report';
 import { isAccountBasedProtocol } from '@/domain/endpoint-routes';
 import { revealOnToggle } from '@/components/reveal';
+import { InfoIcon } from '@/components/InfoIcon';
 import { SetBlock } from './Primitives';
 
 export interface EndpointForceRouteBlockProps {
@@ -199,7 +200,7 @@ export function EndpointForceRouteBlock({
   );
 }
 
-/** 块壳与说明行在四条腿上逐字相同，抽出来免得「改了一处、另外三处还是旧话」。 */
+/** 四种报告状态共用标题和读法说明。 */
 function Block({
   children,
   loading,
@@ -209,7 +210,13 @@ function Block({
   return (
     <SetBlock header={
       <div className="mesh-route-heading">
-        <span>{t('settings.tun.forceRouteBlock')}</span>
+        <span className="fld-l-info">
+          {t('settings.tun.forceRouteBlock')}
+          <InfoIcon
+            tip={t('settings.tun.forceRouteHint')}
+            triggerLabel={t('mobileHelp.viewDetails', { title: t('settings.tun.forceRouteBlock') })}
+          />
+        </span>
         {onRefresh && (
           <button type="button" className="btn ghost sm" onClick={onRefresh} disabled={loading}>
             {loading ? t('settings.tun.forceRouteLoading') : t('common.refresh')}
@@ -217,7 +224,6 @@ function Block({
         )}
       </div>
     }>
-      <div className="card-sub">{t('settings.tun.forceRouteHint')}</div>
       {children}
     </SetBlock>
   );

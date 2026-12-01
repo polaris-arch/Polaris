@@ -21,6 +21,7 @@
 import { useLayoutEffect, useRef, useState, type ReactElement, type ReactNode } from 'react';
 import { useDismissableLayer } from '../back-stack';
 import { SheetHeading } from '../SheetHeading';
+import { MobileInfo } from '../MobileInfo';
 import { revealSiblingGroup, useRevealAfterCommit } from '@/components/reveal';
 import { buildCselRows } from '@/components/dialogs/csel-logic';
 import { fmtBytes, fmtDuration, fmtRate } from '@/components/screens/shared/format';
@@ -817,7 +818,11 @@ export function ConnectionsView(props: ConnectionsViewProps): ReactElement {
         <div className="mc-body" data-segment="overview">
           <section className="mc-card">
             <div className="mc-card-h">
-              <span>{t('mobileConnections.overview.hostsTitle')}</span>
+              <MobileInfo
+                title={t('mobileConnections.overview.hostsTitle')}
+                summary={t('mobileConnections.overview.hostsTitle')}
+                details={t('mobileConnections.overview.unitNote')}
+              />
               <div className="mc-choice" role="group" aria-label={t('connections.topCount')}>
                 {TOP_N_OPTIONS.map((n) => (
                   <button
@@ -832,12 +837,6 @@ export function ConnectionsView(props: ConnectionsViewProps): ReactElement {
                 ))}
               </div>
             </div>
-            {/*
-              这条说明不是装饰：`data-contract.json#connections-aggregate` 的 trap 写明
-              两张卡的 `count` 是**连接数**、不是字节数，而首页那两张按字节排名的卡长得几乎一样。
-              不写出来，用户会拿两个不同的测量互相对账，然后认定其中一个坏了。
-            */}
-            <Note>{t('mobileConnections.overview.unitNote')}</Note>
             {props.privacy ? (
               <EmptyState text={t('connections.privacyHidden')} />
             ) : (

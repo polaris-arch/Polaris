@@ -1,5 +1,6 @@
 /** Source-local Windows observations. No interface join or safety verdict. */
 import { useState, type ReactNode } from 'react';
+import { InfoIcon } from '@/components/InfoIcon';
 import { revealElement, revealOnToggle, useRevealAfterCommit } from '@/components/reveal';
 import type { Fact } from '@/contracts/coex-snapshot';
 import type { CoexWindowsSnapshot, WindowsReference, WindowsSource, WindowsRoute } from '@/contracts/coex-windows';
@@ -75,8 +76,10 @@ export function CoexWindowsSources({ snapshot, t }: { snapshot: CoexWindowsSnaps
     <Field label={t('settings.coex.interfaceMetric')} value={v.interfaceMetric} show={text} t={t} />
   </>;
   return <div data-coex-facts data-coex-windows>
-    <div className="card-sub">{t('settings.coex.platform')}: <span className="mono">{snapshot.platform}</span></div>
-    <div className="card-sub">{t('settings.coex.windowsHint')}</div>
+    <div className="card-sub fld-l-info">
+      <span>{t('settings.coex.platform')}: <span className="mono">{snapshot.platform}</span></span>
+      <InfoIcon tip={t('settings.coex.windowsHint')} />
+    </div>
     <Field label={t('settings.coex.observation')} value={snapshot.observation} t={t} show={(v) => <>{t('settings.coex.elapsed')}: {v.elapsedMillis} · {t('settings.coex.atomic')}: {t('settings.coex.false')}</>} />
     <Field label={t('settings.coex.cleanup')} value={snapshot.commandCleanup} t={t} show={() => null} />
     <Field label={t('settings.coex.interfaces')} value={snapshot.objects} t={t} show={() => null} />

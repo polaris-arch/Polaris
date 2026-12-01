@@ -10,7 +10,7 @@ describe('Windows five-source settings projection', () => {
     const snapshot = decodeCoexSnapshot(input); if (snapshot.schemaVersion !== 2) throw Error('fixture');
     const html = renderToStaticMarkup(<CoexWindowsSources snapshot={snapshot} t={t} />);
     for (const id of ['adapters', 'addresses', 'routes4', 'routes6', 'ras']) expect(html).toContain(`data-coex-source="${id}"`);
-    expect(html).toContain(en.settings.coex.windowsHint); expect(html).toContain(en.settings.coex.unknown);
+    expect(html).toContain(`data-tip="${en.settings.coex.windowsHint}"`); expect(html).toContain(en.settings.coex.unknown);
     expect(html).not.toContain(en.settings.coex.sourceUnavailable); expect(html).not.toContain('12025550123');
     expect(html).not.toContain('<ol'); expect(html).not.toContain('class="good"');
     expect(html).toContain(en.settings.coex.unconfirmedSummary);

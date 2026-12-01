@@ -78,6 +78,7 @@ import { useStagingActive } from '@/store/use-staging-active';
 import { useMobileNodeDeletion } from '../nodes/node-deletion';
 import { MobileFields } from './FormFields';
 import { FormSheet } from './FormSheet';
+import { MobileInfo } from '../MobileInfo';
 import { FormGroup } from './FormGroup';
 import { useMobileFormStore } from './form-store';
 
@@ -371,6 +372,7 @@ export function WarpPanel({
   return (
     <FormSheet
       title={isEdit ? t('warp.editTitle') : t('warp.addTitle')}
+      titleHelp={!isEdit && !done && <MobileInfo title={t('warp.addTitle')} details={t('warp.note')} />}
       onRequestClose={requestClose}
       closeLocked={submitting}
       closeLabel={t('common.close')}
@@ -387,8 +389,6 @@ export function WarpPanel({
         </div>
       ) : (
         <>
-          {!isEdit && <p className="m-form-hint">{t('warp.note')}</p>}
-
           {registration && <p className="m-form-hint">{t('warp.registeredLocked')}</p>}
           <fieldset disabled={submitting || registration !== null} style={{ border: 0, padding: 0, margin: 0, minWidth: 0 }}>
 
@@ -445,11 +445,11 @@ export function WarpPanel({
 
           {plan === 'plus' && (
             <div className="m-form-row">
-              <label className="m-form-label" htmlFor="mwarp-license">
-                {t('warp.licenseLabel')}
-              </label>
-              {/* 许可证是**凭据**：与私钥同一条纪律，输入框遮住，显隐由 44px 触控目标那颗键控制。
-                  §4.12：桌面挂在 `InfoIcon` 上的那句说明在这里常驻（触屏没有 hover）。 */}
+              <MobileInfo
+                title={t('warp.licenseLabel')}
+                summary={<label className="m-form-label" htmlFor="mwarp-license">{t('warp.licenseLabel')}</label>}
+                details={t('warp.licenseHint')}
+              />
               <input
                 id="mwarp-license"
                 type="password"
@@ -462,7 +462,6 @@ export function WarpPanel({
                   setDirty(true);
                 }}
               />
-              <p className="m-form-hint">{t('warp.licenseHint')}</p>
               {errLicense && <p className="m-form-err">{t('warp.errLicense2')}</p>}
             </div>
           )}

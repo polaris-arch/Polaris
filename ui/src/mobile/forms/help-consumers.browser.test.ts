@@ -8,6 +8,9 @@ const entry = `
 import React from 'react';
 import { createRoot } from 'react-dom/client';
 import { MobileField } from '/src/mobile/forms/FormFields';
+import { MobileFormHost } from '/src/mobile/forms/MobileFormHost';
+import { openMobileForm } from '/src/mobile/forms/form-store';
+import { mockIPC } from '@tauri-apps/api/mocks';
 import { SettingsRow, MobileSwitch } from '/src/mobile/settings/SettingsChrome';
 import { MobileInfo } from '/src/mobile/MobileInfo';
 import { GeoCard } from '/src/components/screens/rules/GeoCard';
@@ -35,7 +38,15 @@ function RegionFixture({ desktop }) {
 }
 const regionFixture = new URLSearchParams(location.search).get('region');
 if (regionFixture === 'desktop') initTooltips();
-createRoot(document.getElementById('root')).render(regionFixture === 'dns'
+const nodePlatform = new URLSearchParams(location.search).get('node');
+if (nodePlatform) {
+  document.documentElement.dataset.mobileOs = nodePlatform;
+  mockIPC((command) => ({ success: true, data: command === 'config_get' ? { servers: [], subscriptions: [] } : [] }));
+  openMobileForm({ kind: 'node' });
+}
+createRoot(document.getElementById('root')).render(nodePlatform
+  ? <main className="mobile-root"><MobileFormHost /></main>
+  : regionFixture === 'dns'
   ? <main className="mobile-root"><DnsSegment t={t} rows={[]} defaultActionText="fixture-DNS"
       errorOf={() => undefined} systemPaneAbsentReason="fixture-system" /></main>
   : regionFixture
@@ -200,6 +211,38 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile authored help 
       await fold.locator('summary').focus();
       await page.keyboard.press('Space');
       expect(await precedence.isVisible()).toBe(false);
+    } finally {
+      await page.close();
+    }
+  }, 30_000);
+
+  it.each(['android', 'ios'])('%s uses node form help after switching protocols through the host', async (platform) => {
+    const page = await browser.newPage({ hasTouch: true, viewport: { width: 390, height: 844 } });
+    page.setDefaultTimeout(8_000);
+    try {
+      await page.goto(origin + '/__help?node=' + platform);
+      const protocol = page.locator('#mnf-proto');
+      expect(await protocol.innerText()).toContain('VLESS');
+      await page.locator('#mnf-name').fill('fixture-draft');
+      await protocol.tap();
+      await page.getByRole('option', { name: 'Hysteria2' }).tap();
+      expect(await protocol.innerText()).toContain('Hysteria2');
+      expect(await page.locator('#mnf-name').inputValue()).toBe('fixture-draft');
+      for (const groupName of ['传输', '高级']) {
+        const group = page.getByRole('button', { name: groupName, exact: true });
+        if (await group.count() && await group.getAttribute('aria-expanded') === 'false') await group.tap();
+      }
+      const fieldHelp = page.getByRole('button', { name: '查看传输方式说明' });
+      const warning = page.getByText('跳过 TLS 证书校验（不推荐）');
+      expect(await warning.isVisible()).toBe(true);
+      expect(await page.getByText('限制该节点承载的网络类型', { exact: false }).count()).toBe(0);
+      await fieldHelp.tap();
+      const help = page.locator('.m-info-layer');
+      expect(await help.innerText()).toContain('限制该节点承载的网络类型');
+      await page.keyboard.press('Escape');
+      await help.waitFor({ state: 'detached' });
+      expect(await fieldHelp.evaluate(node => node === document.activeElement)).toBe(true);
+      expect(await page.getByRole('switch', { name: '允许不安全证书' }).getAttribute('aria-checked')).toBe('false');
     } finally {
       await page.close();
     }

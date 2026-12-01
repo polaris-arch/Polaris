@@ -594,12 +594,13 @@ export function TsLoginPanel({
 
       {mode === 'authkey' && (
         <div className="m-form-row">
-          <label className="m-form-label" htmlFor="mts-authkey">
-            {t('ts.authKeyLabel')}
-            <span className="m-form-req" aria-hidden>
-              *
-            </span>
-          </label>
+          <MobileInfo
+            title={t('ts.authKeyLabel')}
+            summary={<label className="m-form-label" htmlFor="mts-authkey">
+              {t('ts.authKeyLabel')}<span className="m-form-req" aria-hidden>*</span>
+            </label>}
+            details={t('ts.authkeyHint')}
+          />
           {/* Auth Key 是**凭据**：与私钥同一条纪律 —— 输入框遮住，且它绝不进任何日志或错误消息
               （错误提示只用阶段/稳定错误码，不渲染原始错误）。 */}
           <input
@@ -628,7 +629,6 @@ export function TsLoginPanel({
             {t(credentialNode?.tailscaleSettings?.retainedAuthKeyAvailable && controlUrl === (credentialNode.tailscaleSettings.controlUrl ?? '')
               ? 'ts.retainedAuthKeyHint' : 'ts.retainedAuthKeyAuthorityHint')}
           </p>}
-          <p className="m-form-hint">{t('ts.authkeyHint')}</p>
           {errKey && <p className="m-form-err">{t('ts.errKey')}</p>}
           {hasState === true && <div className="m-form-hint"><MobileInfo title={t('ts.authKeyLabel')} summary={t('mobileHelp.tsAuthKeySwitch')} details={t(accountActionsSupported ? 'ts.authKeySwitchLogoutNote' : 'ts.identityRetirementRequired')} /></div>}
           {hasState === null && <p className="m-form-hint">{t('ts.loginStateUnknown')}</p>}

@@ -755,6 +755,11 @@ export default function SettingsNetwork({ config, update }: SettingsNetworkProps
           <SetRow
             label={t('settings.advanced.envVarsLabel')}
             desc={t('settings.advanced.tipHttpPort', { port: mixedPort })}
+            tip={[
+              t('settings.advanced.tipSessionOnly'),
+              ...(showsUnixPersistenceTip(platform) ? [t('settings.advanced.tipPermanent')] : []),
+              t('settings.advanced.tipDisable'),
+            ].join(' ')}
           />
           <div id="term-env">
             {envSplit.current.map((g) => (
@@ -783,17 +788,6 @@ export default function SettingsNetwork({ config, update }: SettingsNetworkProps
               ))}
             </Fold>
           )}
-          {/* 提示段：全部复用既有五语种 i18n 键（`tipDisable` 此前已随迁移搬进 locale 但零消费者，此处接上）。 */}
-          <div className="term-tips">
-            <div>
-              <b>{t('settings.advanced.tip')}</b>
-              {t('settings.advanced.tipSessionOnly')}
-            </div>
-            {/* `tipPermanent` 讲的是写进 ~/.bashrc / ~/.zshrc —— Windows 下不成立（CMD 要 setx、
-                PowerShell 要 profile），给 Windows 用户看它就是本次要修的缺陷换个地方复发。 */}
-            {showsUnixPersistenceTip(platform) && <div>{t('settings.advanced.tipPermanent')}</div>}
-            <div>{t('settings.advanced.tipDisable')}</div>
-          </div>
         </SetRowGroup>
       </SetBlock>
     </section>

@@ -292,13 +292,13 @@ describe('SettingsNetwork 终端代理段（真渲染）', () => {
     expect(html).not.toContain('*.corp.example,');
   });
 
-  it('tipPermanent 按平台门控；tipDisable 恒显（此前是零消费者的死键）', () => {
+  it('终端代理帮助按平台说明持久化方式，并提供取消设置的方法', () => {
     dataOs.value = 'mac';
-    expect(render({}, SettingsNetwork)).toContain('settings.advanced.tipPermanent');
+    expect(render({}, SettingsNetwork)).toContain('data-tip="settings.advanced.tipSessionOnly settings.advanced.tipPermanent settings.advanced.tipDisable"');
     dataOs.value = 'win';
     const win = render({}, SettingsNetwork);
     expect(win).not.toContain('settings.advanced.tipPermanent');
-    expect(win).toContain('settings.advanced.tipDisable');
+    expect(win).toContain('data-tip="settings.advanced.tipSessionOnly settings.advanced.tipDisable"');
   });
 });
 

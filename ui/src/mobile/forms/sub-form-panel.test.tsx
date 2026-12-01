@@ -80,7 +80,8 @@ describe('subscription interface field', () => {
     expect(html).toContain('id="msf-url"');
     expect(html).not.toContain('<details');
     expect(html).toContain(`>${tx('sub.bindInterfaceInherit')}</span>`);
-    expect(html).toContain(tx('sub.bindInterfaceHint'));
+    expect(html).toContain('aria-haspopup="dialog"');
+    expect(html).not.toContain(tx('sub.bindInterfaceHint'));
     expect(html).toContain('<option value="wlan0">Wi-Fi · wlan0</option>');
     expect(html).toContain('<option value="eth0" disabled="">');
     expect(html).toContain(tx('settings.network.interfaceDown'));

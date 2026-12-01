@@ -908,14 +908,12 @@ describe('⑤c 检索面与九个排序键', () => {
 });
 
 describe('⑥ 概览两张卡量的是**连接数**，不是字节数（data-contract#connections-aggregate）', () => {
-  it('两张卡的标题与常驻说明都写明了单位', () => {
+  it('概览保留两张卡的标题，共用单位说明在首卡的帮助入口', () => {
     const html = render({ segment: 'overview' });
     expect(html).toContain('mobileConnections.overview.hostsTitle');
     expect(html).toContain('mobileConnections.overview.outboundsTitle');
-    expect(
-      html,
-      '没有那句单位说明 ⇒ 用户会拿它与首页那两张按字节排名的卡互相对账，然后认定其中一个坏了',
-    ).toContain('mobileConnections.overview.unitNote');
+    expect(html).toMatch(/mobileConnections\.overview\.hostsTitle<\/span><button[^>]+aria-haspopup="dialog"/);
+    expect(html).not.toContain('mobileConnections.overview.unitNote');
   });
 
   it('两张卡都不经字节格式化器（画出 `4 KB` 就是把连接数说成了流量）', () => {
