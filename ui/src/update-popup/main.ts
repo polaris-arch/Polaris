@@ -110,11 +110,11 @@ function esc(s: string): string {
 /** 当前 phase —— Esc 按 phase 映射退出动作用（见 `exitActionFor`）。渲染即更新，永不落后一拍。 */
 let currentPhase: PopupPhase | undefined;
 
-/** 按阶段渲染。**纯函数式全量重绘**：380px 小窗无 diff 必要，全量重绘杜绝残留态。 */
+/** 切换阶段时重绘。同一下载阶段保留按钮，让进度事件不打断键盘操作。 */
 function render(state: UpdatePopupState): void {
   if (!root) return;
+  const wasProgress = currentPhase === 'progress';
   currentPhase = state.phase;
-  const pct = Math.max(0, Math.min(100, state.percentage ?? 0));
 
   switch (state.phase) {
     case 'remind':
@@ -132,20 +132,29 @@ function render(state: UpdatePopupState): void {
         </div>`;
       break;
 
-    case 'progress':
-      root.innerHTML = `
-        <div class="card">
-          ${closeButton(state.phase)}
-          <div class="title">${esc(t('updatePopup.downloading'))}${
-            state.mirror ? ` <span class="badge">${esc(t('updatePopup.mirror'))}</span>` : ''
-          }</div>
-          <div class="bar"><i style="width:${pct}%"></i></div>
-          <div class="row between">
-            <span class="sub">${esc(bytesText(state.receivedBytes, state.totalBytes) ?? `${pct}%`)}</span>
-            <button class="btn ghost" data-act="cancel">${esc(t('updatePopup.continueInBackground'))}</button>
-          </div>
-        </div>`;
+    case 'progress': {
+      if (!wasProgress) {
+        root.innerHTML = `
+          <div class="card">
+            ${closeButton(state.phase)}
+            <div class="title">${esc(t('updatePopup.downloading'))} <span class="badge">${esc(t('updatePopup.mirror'))}</span></div>
+            <div class="bar"><i></i></div>
+            <div class="row between">
+              <span class="sub"></span>
+              <button class="btn ghost" data-act="cancel">${esc(t('updatePopup.continueInBackground'))}</button>
+            </div>
+          </div>`;
+      }
+      const pct = Math.max(0, Math.min(100, state.percentage ?? 0));
+      const bar = root.querySelector<HTMLElement>('.bar > i');
+      if (bar) bar.style.width = `${pct}%`;
+      const detail = root.querySelector('.sub');
+      const text = bytesText(state.receivedBytes, state.totalBytes) ?? `${pct}%`;
+      if (detail && detail.textContent !== text) detail.textContent = text;
+      const badge = root.querySelector<HTMLElement>('.badge');
+      if (badge) badge.hidden = !state.mirror;
       break;
+    }
 
     // 「完成」得说得出**下的是哪一版、是哪个包**（🟢#6：done 显示的是版本 + 文件名，不是
     // 「落在哪儿」——完整路径放不下，取的是 `doneSubject` 的文件名，见 state-facts.ts）：
