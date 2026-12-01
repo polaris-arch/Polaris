@@ -1790,6 +1790,12 @@ pub struct TailnetRouteGraph {
     pub control_revision: u64,
 }
 
+pub struct TailnetRouteSource<'a> {
+    pub instance: i64,
+    pub revision: Option<u64>,
+    pub digests: &'a std::collections::BTreeMap<String, String>,
+}
+
 pub enum TailnetRouteOutcome {
     Applied,
     Retained(String),
@@ -1809,6 +1815,48 @@ pub async fn apply_tailnet_route_exclusions(
     graph: &TailnetRouteGraph,
     expected: &[String],
     target: &[String],
+    source: Option<TailnetRouteSource<'_>>,
+) -> TailnetRouteOutcome {
+    use_tailnet_routes(receipt, graph, expected, target, source, None).await
+}
+
+pub enum TailnetRouteWriterIntent<'a> {
+    Activate { planner: &'a str },
+    Pause,
+    Rebind,
+}
+
+pub async fn update_tailnet_route_writer(
+    receipt: &ReadySessionReceipt,
+    graph: &TailnetRouteGraph,
+    baseline: &[String],
+    source: Option<TailnetRouteSource<'_>>,
+    sequence: u64,
+    intent: TailnetRouteWriterIntent<'_>,
+) -> TailnetRouteOutcome {
+    let writer = match intent {
+        TailnetRouteWriterIntent::Activate { planner } => serde_json::json!({
+            "action": "activate",
+            "sequence": sequence.to_string(),
+            "planner": planner,
+        }),
+        TailnetRouteWriterIntent::Pause => {
+            serde_json::json!({"action": "pause", "sequence": sequence.to_string()})
+        }
+        TailnetRouteWriterIntent::Rebind => {
+            serde_json::json!({"action": "rebind", "sequence": sequence.to_string()})
+        }
+    };
+    use_tailnet_routes(receipt, graph, baseline, baseline, source, Some(writer)).await
+}
+
+async fn use_tailnet_routes(
+    receipt: &ReadySessionReceipt,
+    graph: &TailnetRouteGraph,
+    expected: &[String],
+    target: &[String],
+    source: Option<TailnetRouteSource<'_>>,
+    writer: Option<serde_json::Value>,
 ) -> TailnetRouteOutcome {
     let routes = serde_json::json!({
         "incarnation": graph.incarnation,
@@ -1817,9 +1865,15 @@ pub async fn apply_tailnet_route_exclusions(
         "controlRevision": graph.control_revision.to_string(),
         "expected": expected,
         "target": target,
+        "writer": writer,
+        "source": source.map(|source| serde_json::json!({
+            "instance": source.instance.to_string(),
+            "revision": source.revision.map(|revision| revision.to_string()),
+            "digests": source.digests,
+        })),
     })
     .to_string();
-    if routes.len() > 128 * 1024 {
+    if routes.len() > 1024 * 1024 {
         return TailnetRouteOutcome::Retained("The VPN route update exceeds its bound".into());
     }
     match use_bound_session(receipt, Some(routes)).await {

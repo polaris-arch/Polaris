@@ -20,7 +20,10 @@ use polaris_config_engine::builder::endpoint_routes::{
 pub(super) use polaris_config_engine::builder::endpoint_routes::{
     tailnet_rule_file_json, MAX_TAILNET_RULE_BYTES,
 };
-use polaris_config_engine::builder::tailnet_membership::TailnetIdentity;
+use polaris_config_engine::builder::tailnet_membership::{
+    complete_roster_addresses, normalize_source_hosts as valid_hosts, source_addresses_fit,
+    PeerObservation, TailnetIdentity,
+};
 use polaris_config_engine::user_config::app_config::UserConfig;
 use polaris_config_engine::user_config::cidr::normalize_cidr;
 use polaris_config_engine::user_config::collections::dedupe_trim;
@@ -302,6 +305,14 @@ pub(super) struct TailnetRouteState {
     source_rejection_epoch: u64,
     pub(super) active: Option<TailnetRouteContext>,
     history: BTreeMap<String, TailnetHistory>,
+    // Once an IPC may have reached the extension, the host no longer owns
+    // publication for this generation until an acknowledged pause or Stop.
+    #[cfg(target_os = "ios")]
+    ios_writer: Option<(u64, u64, u64)>,
+    #[cfg(target_os = "ios")]
+    ios_writer_sequence: u64,
+    #[cfg(target_os = "ios")]
+    ios_writer_paused: Option<u64>,
     #[cfg(any(target_os = "android", target_os = "ios", test))]
     reconnect: Option<TailnetReconnect>,
     #[cfg(any(target_os = "android", target_os = "ios", test))]
@@ -318,6 +329,18 @@ struct TailnetReconnect {
 }
 
 impl TailnetRouteState {
+    fn host_owns_writes(&self, _generation: u64) -> bool {
+        #[cfg(target_os = "ios")]
+        if self
+            .ios_writer
+            .is_some_and(|(generation, _, _)| generation == _generation)
+            || self.ios_writer_paused == Some(_generation)
+        {
+            return false;
+        }
+        true
+    }
+
     pub(super) fn reject_sources(&mut self) {
         self.limited = true;
         self.source_rejection_epoch = self.source_rejection_epoch.wrapping_add(1);
@@ -357,15 +380,6 @@ impl TailnetRouteState {
     }
 }
 
-fn valid_hosts(addrs: Vec<String>) -> Vec<String> {
-    dedupe_trim(
-        addrs
-            .into_iter()
-            .filter_map(|addr| addr.trim().parse::<IpAddr>().ok().map(|ip| ip.to_string()))
-            .collect::<Vec<_>>(),
-    )
-}
-
 pub(super) fn canonical_content(server: &ServerConfig, hosts: &[String]) -> Result<String, String> {
     let explicit = server
         .tailscale_settings
@@ -381,53 +395,41 @@ pub(super) fn canonical_content(server: &ServerConfig, hosts: &[String]) -> Resu
 // Count the complete decoded address input, including invalid/duplicate strings,
 // before normalization. No prefix is silently accepted at the expense of its tail.
 fn event_input_within_limit(event: &TailscaleStatusEvent) -> bool {
-    event
-        .tailscale_ips
-        .iter()
-        .chain(
-            event
-                .details
-                .user_groups
-                .iter()
-                .flat_map(|group| &group.peers)
-                .flat_map(|peer| &peer.details.tailscale_ips),
-        )
-        .chain(
-            event
-                .peers
-                .iter()
-                .flat_map(|peer| &peer.details.tailscale_ips),
-        )
-        .try_fold(0usize, |bytes, addr| {
-            bytes
-                .checked_add(addr.len())
-                .filter(|bytes| *bytes <= MAX_TAILNET_RULE_BYTES)
-        })
-        .is_some()
+    source_addresses_fit(
+        event
+            .tailscale_ips
+            .iter()
+            .chain(
+                event
+                    .details
+                    .user_groups
+                    .iter()
+                    .flat_map(|group| &group.peers)
+                    .flat_map(|peer| &peer.details.tailscale_ips),
+            )
+            .chain(
+                event
+                    .peers
+                    .iter()
+                    .flat_map(|peer| &peer.details.tailscale_ips),
+            ),
+    )
 }
 
-fn complete_roster_addresses(event: &TailscaleStatusEvent) -> bool {
-    let valid = |addresses: &[String]| {
-        !addresses.is_empty()
-            && addresses
-                .iter()
-                .all(|address| address.parse::<IpAddr>().is_ok())
-    };
-    valid(&event.tailscale_ips)
-        && event
-            .details
-            .user_groups
-            .iter()
-            .flat_map(|group| &group.peers)
-            .all(|peer| {
-                if peer.stable_id.as_ref().is_some_and(|id| !id.is_empty()) {
-                    valid(&peer.details.tailscale_ips)
-                } else {
-                    // Core can include WireGuard statistics with no netmap identity
-                    // or addresses. An address-bearing row without identity is incomplete.
-                    peer.details.tailscale_ips.is_empty()
-                }
-            })
+fn user_group_peers(
+    event: &TailscaleStatusEvent,
+) -> impl Clone + Iterator<Item = PeerObservation<'_>> {
+    event
+        .details
+        .user_groups
+        .iter()
+        .flat_map(|group| &group.peers)
+        .map(|peer| PeerObservation {
+            id: peer.stable_id.as_deref(),
+            addresses: &peer.details.tailscale_ips,
+            expired: peer.details.expired,
+            online: peer.online,
+        })
 }
 
 impl ProxyRuntime {
@@ -564,6 +566,9 @@ impl ProxyRuntime {
                 .get(id)
                 .map(|history| history.hosts.clone())
                 .unwrap_or_default();
+            if !next.host_owns_writes(generation) {
+                continue;
+            }
             match self.prepare_tailnet_binding(binding, &hosts, context.generation) {
                 Ok(Some(write)) => writes.push(write),
                 Ok(None) => {}
@@ -661,6 +666,10 @@ impl ProxyRuntime {
                 .filter(|active| active.generation == generation && active.token == token)
             {
                 active.suspended = false;
+                #[cfg(target_os = "ios")]
+                if state.ios_writer_paused == Some(generation) {
+                    state.ios_writer_paused = None;
+                }
             }
         }
     }
@@ -811,6 +820,9 @@ impl ProxyRuntime {
         context: &TailnetRouteContext,
         events: &[TailscaleStatusEvent],
     ) -> bool {
+        if !state.host_owns_writes(context.generation) {
+            return false;
+        }
         let gap = (!state.limited)
             .then(|| self.tailnet_peer_gap(state, context, events))
             .flatten();
@@ -1036,8 +1048,7 @@ impl ProxyRuntime {
                                 cidrs
                                     .iter()
                                     .filter_map(|cidr| bare_addr_of_host_cidr(cidr))
-                                    .map(str::to_owned)
-                                    .collect(),
+                                    .map(str::to_owned),
                             );
                             if !hosts.is_empty() {
                                 let last_binding_identity = next
@@ -1214,6 +1225,7 @@ impl ProxyRuntime {
     ) -> Result<(), String> {
         let mut writes = Vec::new();
         let mut accepted_hosts = false;
+        let host_writes = state.host_owns_writes(context.generation);
         for event in events {
             let Some(binding) = context.bindings.get(&event.server_id) else {
                 continue;
@@ -1249,7 +1261,7 @@ impl ProxyRuntime {
                 && event.logged_in
                 && event.exit_ready()
                 && binding.confirms_status_self(event)
-                && complete_roster_addresses(event)
+                && complete_roster_addresses(&event.tailscale_ips, user_group_peers(event))
                 && history.withdraw_missing_observations(&hosts);
             if history
                 .identity
@@ -1276,10 +1288,12 @@ impl ProxyRuntime {
             history.last_binding_identity = Some(binding.identity.clone());
             history.identity = Some(identity);
             history.fresh_token = Some(context.token);
-            if let Some(write) =
-                self.prepare_tailnet_binding(binding, &history.hosts, context.generation)?
-            {
-                writes.push(write);
+            if host_writes {
+                if let Some(write) =
+                    self.prepare_tailnet_binding(binding, &history.hosts, context.generation)?
+                {
+                    writes.push(write);
+                }
             }
         }
         // Preflight the entire frame, including declaration/MagicDNS overhead,

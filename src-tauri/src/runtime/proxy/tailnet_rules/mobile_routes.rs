@@ -4,7 +4,7 @@
 use super::super::startup::RuleContentAck;
 use super::*;
 use polaris_config_engine::builder::tailnet_membership::{
-    EndpointRoster, PeerObservation, PeerOwner, Peers, RouteMembership,
+    EndpointRoster, PeerOwner, Peers, RouteMembership,
 };
 use polaris_singbox_grpc::daemon::RuntimeIdentity;
 use polaris_singbox_grpc::SingBoxApiClient;
@@ -196,17 +196,6 @@ impl MobileTailnetRoutes {
                 .self_peer
                 .as_ref()
                 .and_then(|peer| peer.stable_id.as_deref().filter(|id| !id.is_empty()));
-            let peers = event
-                .details
-                .user_groups
-                .iter()
-                .flat_map(|group| &group.peers)
-                .map(|peer| PeerObservation {
-                    id: peer.stable_id.as_deref(),
-                    addresses: &peer.details.tailscale_ips,
-                    expired: peer.details.expired,
-                    online: peer.online,
-                });
             (
                 event.server_id.as_str(),
                 EndpointRoster {
@@ -214,7 +203,7 @@ impl MobileTailnetRoutes {
                     self_addresses: &event.tailscale_ips,
                     running: event.logged_in && event.exit_ready(),
                     logged_out: crate::runtime::tailscale_status::is_definitive_logged_out(event),
-                    peers,
+                    peers: user_group_peers(event),
                 },
             )
         });
@@ -543,6 +532,225 @@ impl ProxyRuntime {
         restored
     }
 
+    #[cfg(target_os = "ios")]
+    pub(in crate::runtime::proxy) async fn pause_ios_tailnet_writer(
+        &self,
+        generation: u64,
+        next: Option<(&SingBoxConfig, &UserConfig)>,
+        mode: Option<(&str, &str)>,
+    ) -> bool {
+        use tauri_plugin_polaris_ios::{
+            update_tailnet_route_writer, TailnetRouteGraph, TailnetRouteOutcome,
+            TailnetRouteWriterIntent,
+        };
+
+        let capture = || {
+            let _publication = self.gate.lock_generation_publication();
+            let mut state = self.tailnet_routes.lock().ok()?;
+            let Some((owner, token, sequence)) = state
+                .ios_writer
+                .filter(|(owner, _, _)| *owner == generation)
+            else {
+                return Some(None);
+            };
+            let context = state
+                .active
+                .as_ref()
+                .filter(|context| context.generation == owner)?;
+            let baseline = self.runtime_config_baseline.read().ok()?;
+            let baseline = baseline
+                .as_ref()
+                .filter(|baseline| baseline.generation == owner)?;
+            let (tun, _, _) = baseline.mobile_tun_for_tailnet_notice()?;
+            let current_route = baseline.generated.route.as_ref()?;
+            let accepted = self.current_config.read().ok()?;
+            let accepted = accepted.as_ref()?;
+            let graph_changes = next.is_some_and(|(next, typed)| {
+                let next_tun = next.inbounds.iter().find(|entry| entry.type_field == "tun");
+                let next_route = next.route.as_ref();
+                use polaris_config_engine::builder::tun_route_exclude::normalize_tun_exclude_cidr;
+                let explicit = |entries: Vec<&str>| entries.into_iter()
+                    .filter_map(normalize_tun_exclude_cidr)
+                    .filter_map(|entry| polaris_config_engine::user_config::cidr::normalize_cidr(&entry))
+                    .collect::<BTreeSet<_>>();
+                let accepted_exclusions = accepted.pointer("/tunConfig/inboundExcludeCidrs").and_then(Value::as_array)
+                    .into_iter().flatten().filter_map(Value::as_str).collect();
+                let next_exclusions = typed.tun_config.as_ref().and_then(|tun| tun.inbound_exclude_cidrs.as_deref())
+                    .unwrap_or_default().iter().map(String::as_str).collect();
+                explicit(accepted_exclusions) != explicit(next_exclusions) ||
+                next_tun != Some(tun) || context.suspended || context.bindings.iter().any(|(id, binding)| {
+                    let tag = tailnet_rule_file_base(id);
+                    let scope = |rule: &polaris_config_engine::singbox::RouteRule| {
+                        rule.outbound.as_deref() == Some(binding.tag.as_str()) &&
+                            matches!(&rule.rule_set, Some(polaris_config_engine::singbox::OneOrMany::One(value)) if value == &tag)
+                    };
+                    let sets = |route: &polaris_config_engine::singbox::RouteConfig| {
+                        route.rule_set.iter().flatten().find(|set| set.tag == tag).cloned()
+                    };
+                    current_route.rules.iter().filter(|rule| scope(rule))
+                        .ne(next_route.iter().flat_map(|route| &route.rules).filter(|rule| scope(rule)))
+                        || sets(current_route) != next_route.and_then(sets)
+                })
+            });
+            let mode_changes = mode.is_some_and(|(old, new)| {
+                context.bindings.iter().any(|(id, binding)| {
+                    participates(&baseline.generated, old, id, binding)
+                        != participates(&baseline.generated, new, id, binding)
+                })
+            });
+            if !graph_changes && !mode_changes {
+                return Some(None);
+            }
+            let receipt = self
+                .ios_ready_session
+                .read()
+                .ok()?
+                .as_ref()
+                .filter(|current| current.generation == owner && current.stopped.is_none())?
+                .ready
+                .clone()?;
+            let active = baseline.observed_active.clone()?;
+            let base = tun.route_exclude_address.clone().unwrap_or_default();
+            state.ios_writer_paused = Some(owner);
+            Some(Some((receipt, active, base, token, sequence)))
+        };
+        let Some(request) = capture() else {
+            return false;
+        };
+        let Some((receipt, active, base, token, sequence)) = request else {
+            return true;
+        };
+        let Ok(client) = self.runtime_management_client(generation).await else {
+            return false;
+        };
+        let Ok(caps) = client.get_runtime_capabilities().await else {
+            return false;
+        };
+        let Some(observed) = caps.active else {
+            return false;
+        };
+        if observed.incarnation != active.incarnation
+            || observed.effective_digest != active.effective_digest
+            || self.gate.generation() != generation
+            || !client.captured_transport_live()
+        {
+            return false;
+        }
+        let graph = TailnetRouteGraph {
+            incarnation: observed.incarnation,
+            effective_digest: observed.effective_digest,
+            applied_revision: observed.applied_revision,
+            control_revision: caps.control_revision,
+        };
+        if !matches!(
+            update_tailnet_route_writer(
+                &receipt,
+                &graph,
+                &base,
+                None,
+                sequence,
+                TailnetRouteWriterIntent::Pause
+            )
+            .await,
+            TailnetRouteOutcome::Applied
+        ) {
+            return false;
+        }
+        let Ok(mut state) = self.tailnet_routes.lock() else {
+            return false;
+        };
+        if state.ios_writer == Some((generation, token, sequence)) {
+            state.ios_writer = None;
+            return true;
+        }
+        state.ios_writer.is_none() && self.gate.generation() == generation
+    }
+
+    #[cfg(target_os = "ios")]
+    pub(in crate::runtime::proxy) fn resume_ios_tailnet_writer(&self, generation: u64) {
+        if let Ok(mut state) = self.tailnet_routes.lock() {
+            if state.ios_writer_paused == Some(generation) && state.ios_writer.is_none() {
+                state.ios_writer_paused = None;
+            }
+        }
+    }
+
+    #[cfg(target_os = "ios")]
+    pub(in crate::runtime::proxy) async fn rebind_ios_tailnet_writer(
+        self: &Arc<Self>,
+        generation: u64,
+    ) {
+        use tauri_plugin_polaris_ios::{
+            update_tailnet_route_writer, TailnetRouteGraph, TailnetRouteWriterIntent,
+        };
+
+        self.resume_ios_tailnet_writer(generation);
+        let sequence = self
+            .tailnet_routes
+            .lock()
+            .ok()
+            .and_then(|state| {
+                state
+                    .ios_writer
+                    .filter(|(owner, _, _)| *owner == generation)
+            })
+            .map(|(_, _, sequence)| sequence);
+        let Some(sequence) = sequence else {
+            self.schedule_ios_tailnet_writer(generation);
+            return;
+        };
+        let receipt = self.ios_ready_session.read().ok().and_then(|owner| {
+            owner
+                .as_ref()
+                .filter(|owner| owner.generation == generation && owner.stopped.is_none())?
+                .ready
+                .clone()
+        });
+        let expected = self
+            .runtime_config_baseline
+            .read()
+            .ok()
+            .and_then(|baseline| {
+                baseline
+                    .as_ref()
+                    .filter(|baseline| baseline.generation == generation)?
+                    .observed_active
+                    .clone()
+            });
+        let (Some(receipt), Some(expected)) = (receipt, expected) else {
+            return;
+        };
+        let Ok(client) = self.runtime_management_client(generation).await else {
+            return;
+        };
+        let Ok(caps) = client.get_runtime_capabilities().await else {
+            return;
+        };
+        let Some(active) = caps.active else { return };
+        if active.incarnation != expected.incarnation
+            || active.effective_digest != expected.effective_digest
+            || self.gate.generation() != generation
+            || !client.captured_transport_live()
+        {
+            return;
+        }
+        let graph = TailnetRouteGraph {
+            incarnation: active.incarnation,
+            applied_revision: active.applied_revision,
+            effective_digest: active.effective_digest,
+            control_revision: caps.control_revision,
+        };
+        let _ = update_tailnet_route_writer(
+            &receipt,
+            &graph,
+            &[],
+            None,
+            sequence,
+            TailnetRouteWriterIntent::Rebind,
+        )
+        .await;
+    }
+
     pub(in crate::runtime::proxy) fn schedule_mobile_tailnet_routes(
         self: &Arc<Self>,
         generation: u64,
@@ -554,7 +762,216 @@ impl ProxyRuntime {
         self: &Arc<Self>,
         generation: u64,
     ) {
+        #[cfg(target_os = "ios")]
+        if self.schedule_ios_tailnet_writer(generation) {
+            return;
+        }
         self.schedule_mobile_tailnet_work(generation, true);
+    }
+
+    #[cfg(target_os = "ios")]
+    fn schedule_ios_tailnet_writer(self: &Arc<Self>, generation: u64) -> bool {
+        use super::super::startup::wait_rule_content_ack;
+        use polaris_config_engine::builder::ios_tailnet_routes::{
+            BoundTailnet, IosNativeRoutePolicy, IosTailnetRouteIntent,
+        };
+        use polaris_config_engine::builder::mesh_mode::selected_mode;
+        use tauri_plugin_polaris_ios::{
+            update_tailnet_route_writer, TailnetRouteGraph, TailnetRouteOutcome,
+            TailnetRouteSource, TailnetRouteWriterIntent,
+        };
+
+        let apply_pending = self.mobile_tailnet_core_apply_pending();
+        let capture = || {
+            let _publication = self.gate.lock_generation_publication();
+            let mut state = self.tailnet_routes.lock().ok()?;
+            if !state.host_owns_writes(generation) {
+                return Some(None);
+            }
+            let context = state.active.as_ref().filter(|context| {
+                context.generation == generation
+                    && !context.suspended
+                    && !context.bindings.is_empty()
+            })?;
+            if context.bindings.values().any(|binding| {
+                binding.identity.stable_id.is_none()
+                    || binding.identity.epoch.is_none()
+                    || binding.identity.retired
+            }) {
+                return None;
+            }
+            if state.limited
+                || state.mobile_routes.updating
+                || state.mobile_routes.native_unconfirmed
+                || !state.mobile_routes.applied.is_empty()
+                || !state.mobile_routes.membership.desired.is_empty()
+                || apply_pending
+            {
+                return None;
+            }
+            let saved = self.current_config.read().ok()?;
+            let typed = serde_json::from_value::<UserConfig>(saved.as_ref()?.clone()).ok()?;
+            let baseline = self.runtime_config_baseline.read().ok()?;
+            let baseline = baseline
+                .as_ref()
+                .filter(|baseline| baseline.generation == generation)?;
+            let active = baseline.observed_active.clone()?;
+            let (tun, _, own_lan) = baseline.mobile_tun_for_tailnet_notice()?;
+            let base = tun.route_exclude_address.clone().unwrap_or_default();
+            let rule_sets = baseline.generated.route.as_ref()?.rule_set.as_ref()?;
+            let policy = IosNativeRoutePolicy::capture(&typed, tun, own_lan)?;
+            let mode = selected_mode(&typed);
+            let mut endpoints = BTreeMap::new();
+            let mut digests = BTreeMap::new();
+            let mut initial_hosts = BTreeMap::new();
+            for (id, binding) in &context.bindings {
+                let tag = tailnet_rule_file_base(id);
+                let path = self.tailnet_rules_dir().join(format!("{tag}.json"));
+                if !rule_sets.iter().any(|set| {
+                    set.tag == tag
+                        && set.type_field == "local"
+                        && set.format == "source"
+                        && set
+                            .path
+                            .as_deref()
+                            .is_some_and(|bound| std::path::Path::new(bound) == path)
+                }) {
+                    return None;
+                }
+                let hosts = state
+                    .compatible_history(id, &binding.identity)?
+                    .hosts
+                    .clone();
+                let content = canonical_content(&binding.server, &hosts).ok()?;
+                if read_tailnet_file(&path).as_deref() != Some(&content) {
+                    return None;
+                }
+                initial_hosts.insert(id.clone(), hosts);
+                digests.insert(tag, polaris_updater::sha256_hex(content.as_bytes()));
+                let explicit_routes = binding
+                    .server
+                    .tailscale_settings
+                    .as_ref()
+                    .map(|settings| {
+                        settings
+                            .routes
+                            .iter()
+                            .filter(|route| {
+                                polaris_config_engine::user_config::cidr::normalize_cidr(route)
+                                    .is_some()
+                            })
+                            .cloned()
+                            .collect()
+                    })
+                    .unwrap_or_default();
+                endpoints.insert(
+                    binding.tag.clone(),
+                    BoundTailnet {
+                        id: id.clone(),
+                        identity: binding.identity.clone(),
+                        explicit_routes,
+                        participates: participates(&baseline.generated, mode, id, binding),
+                    },
+                );
+            }
+            let receipt = self
+                .ios_ready_session
+                .read()
+                .ok()?
+                .as_ref()
+                .filter(|owner| owner.generation == generation && owner.stopped.is_none())?
+                .ready
+                .clone()?;
+            let intent = IosTailnetRouteIntent {
+                exclusions: policy,
+                base: base.clone(),
+                endpoints,
+                initial_hosts,
+            };
+            let planner = serde_json::to_string(&intent).ok()?;
+            let token = context.token;
+            let sequence = state.ios_writer_sequence.checked_add(1)?;
+            state.ios_writer_sequence = sequence;
+            state.ios_writer = Some((generation, token, sequence));
+            Some(Some((
+                receipt, active, base, digests, planner, token, sequence,
+            )))
+        };
+        let Some(request) = capture() else {
+            return false;
+        };
+        let Some((receipt, active, base, digests, planner, token, sequence)) = request else {
+            return true;
+        };
+        let runtime = Arc::clone(self);
+        tokio::spawn(async move {
+            let current = || {
+                runtime.gate.generation() == generation
+                    && runtime.tailnet_routes.lock().is_ok_and(|state| {
+                        state.ios_writer == Some((generation, token, sequence))
+                            && state
+                                .active
+                                .as_ref()
+                                .is_some_and(|context| context.token == token && !context.suspended)
+                    })
+            };
+            let request = async {
+                let client = runtime.runtime_management_client(generation).await.ok()?;
+                let ack = wait_rule_content_ack(
+                    &digests,
+                    None,
+                    true,
+                    |tags| client.get_rule_set_status(tags),
+                    || current() && client.captured_transport_live(),
+                )
+                .await?;
+                let caps = client.get_runtime_capabilities().await.ok()?;
+                let observed = caps.active?;
+                if !current() || !RuleContentAck::matches_route_graph(Some(ack), &active, &observed)
+                {
+                    return None;
+                }
+                let (instance, revision) = match ack {
+                    RuleContentAck::Watching(instance) => (instance, None),
+                    RuleContentAck::ManagedSource { instance, revision } => {
+                        (instance, Some(revision))
+                    }
+                };
+                let graph = TailnetRouteGraph {
+                    incarnation: observed.incarnation,
+                    effective_digest: observed.effective_digest,
+                    applied_revision: observed.applied_revision,
+                    control_revision: caps.control_revision,
+                };
+                Some(
+                    update_tailnet_route_writer(
+                        &receipt,
+                        &graph,
+                        &base,
+                        Some(TailnetRouteSource {
+                            instance,
+                            revision,
+                            digests: &digests,
+                        }),
+                        sequence,
+                        TailnetRouteWriterIntent::Activate { planner: &planner },
+                    )
+                    .await,
+                )
+            }
+            .await;
+            if request.is_none() || matches!(request, Some(TailnetRouteOutcome::Retained(_))) {
+                let _publication = runtime.gate.lock_generation_publication();
+                if let Ok(mut state) = runtime.tailnet_routes.lock() {
+                    if state.ios_writer == Some((generation, token, sequence)) {
+                        state.ios_writer = None;
+                    }
+                }
+                drop(_publication);
+                runtime.schedule_mobile_tailnet_routes(generation);
+            }
+        });
+        true
     }
 
     fn schedule_mobile_tailnet_work(self: &Arc<Self>, generation: u64, status_received: bool) {
@@ -562,7 +979,8 @@ impl ProxyRuntime {
         let Ok(mut state) = self.tailnet_routes.lock() else {
             return;
         };
-        if state.limited
+        if !state.host_owns_writes(generation)
+            || state.limited
             || state.mobile_routes.generation != generation
             || self.gate.generation() != generation
         {
@@ -985,6 +1403,7 @@ impl ProxyRuntime {
             caps.control_revision,
             &expected,
             &target,
+            (ack, &rule_sets),
         )
         .await?;
         Ok((peers, target))
@@ -997,6 +1416,7 @@ impl ProxyRuntime {
         control_revision: u64,
         expected: &[String],
         target: &[String],
+        _source: (Option<RuleContentAck>, &BTreeMap<String, String>),
     ) -> Result<(), RouteFailure> {
         #[cfg(target_os = "ios")]
         {
@@ -1017,9 +1437,23 @@ impl ProxyRuntime {
                 effective_digest: active.effective_digest.clone(),
                 control_revision,
             };
-            use tauri_plugin_polaris_ios::TailnetRouteOutcome;
+            use tauri_plugin_polaris_ios::{TailnetRouteOutcome, TailnetRouteSource};
+            let (ack, digests) = _source;
+            let source = ack.map(|ack| {
+                let (instance, revision) = match ack {
+                    RuleContentAck::Watching(instance) => (instance, None),
+                    RuleContentAck::ManagedSource { instance, revision } => {
+                        (instance, Some(revision))
+                    }
+                };
+                TailnetRouteSource {
+                    instance,
+                    revision,
+                    digests,
+                }
+            });
             match tauri_plugin_polaris_ios::apply_tailnet_route_exclusions(
-                &receipt, &graph, expected, target,
+                &receipt, &graph, expected, target, source,
             )
             .await
             {

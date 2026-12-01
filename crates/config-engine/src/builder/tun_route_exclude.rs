@@ -152,6 +152,12 @@ const WIN_BYPASS_CARVE_GUARD: &[&str] = &[
     "224.0.0.0/4",
 ];
 
+pub(super) fn bypass_carve_guard_contains(member: &str) -> bool {
+    WIN_BYPASS_CARVE_GUARD
+        .iter()
+        .any(|prefix| cidr_contains(prefix, member))
+}
+
 /// Windows bypassLAN 输入。上游 `WinBypassExcludeInput`。
 pub struct WinBypassExcludeInput<'a> {
     pub bypass_cidrs: &'a [String],

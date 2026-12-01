@@ -13,6 +13,7 @@ pub mod generate;
 pub mod helpers;
 pub mod hotswitch;
 pub mod inbounds;
+pub mod ios_tailnet_routes;
 pub mod log;
 pub mod mesh_inbound;
 pub mod mesh_mode;

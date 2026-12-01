@@ -15,6 +15,8 @@ import { appleNativeTextDefinition } from './apple-admission.mjs';
 
 const BRIDGES = ['_init_plugin_dialog', '_init_plugin_notification', '_init_plugin_polaris_ios',
   '_init_plugin_shell', '_log_stdout', '_on_webview_created', '_register_plugin', '_run_plugin_command'];
+const TAILNET_BRIDGES = ['open', 'plan', 'free_plan', 'settle', 'close']
+  .map(name => '_polaris_ios_tailnet_' + name);
 const EXPORT_POLICY = ['Cargo.lock', 'crates/tauri-plugin-polaris-ios/ios/Sources/VpnPlugin.swift'];
 const MAX_ARCHIVE = 1024 ** 3;
 export const CARGO_TIMING_BYTES = 4 * 1024 ** 2;
@@ -170,6 +172,13 @@ async function buildReserved(env, runner, value, root) {
     '--target', triple, '--features', 'tauri/custom-protocol', '--crate-type', 'staticlib'];
   await withCargoTimingReport(targetDir, root, triple, () => run(command, { cwd: join(ROOT, 'src-tauri'),
     env: cargoEnv, capture: 'none', log: join(root, 'original-rust-' + triple + '.log') }));
+  const tailnetCommand = [tools.cargo.path, 'build', '--locked', '--release', '--lib', '--package',
+    'polaris-ios-tailnet-policy', '--target', triple];
+  await run(tailnetCommand, { env: cargoEnv, capture: 'none', log: join(root, 'original-tailnet-rust-' + triple + '.log') });
+  const tailnetArchive = join(targetDir, triple, 'release/libpolaris_ios_tailnet_policy.a');
+  const tailnetSymbols = await run(['xcrun', 'nm', '--no-llvm-bc', '-gU', tailnetArchive], { env });
+  for (const bridge of TAILNET_BRIDGES) demand(appleNativeTextDefinition(tailnetSymbols, bridge),
+    'actual Packet Tunnel route bridge definition missing: ' + bridge);
   const archive = join(targetDir, triple, 'release/libpolaris_lib.a');
   const fd = openSync(archive, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
   try {
@@ -191,10 +200,19 @@ async function buildReserved(env, runner, value, root) {
   demand(equal(filePin(stage), pin), 'Rust static archive copy differs');
   renameSync(stage, dest);
   demand(equal(filePin(dest), pin) && equal(await status('after'), identity), 'Rust link bytes/source changed');
+  const tailnetDest = join(dirname(dest), 'libpolaris_ios_tailnet_policy.a');
+  const tailnetPin = filePin(tailnetArchive);
+  noRedirect(tailnetDest);
+  await stageArchive(tailnetArchive, tailnetDest + '.formal-stage');
+  demand(equal(filePin(tailnetDest + '.formal-stage'), tailnetPin), 'Packet Tunnel Rust copy differs');
+  renameSync(tailnetDest + '.formal-stage', tailnetDest);
+  demand(equal(filePin(tailnetDest), tailnetPin) && equal(await status('tailnet-after'), identity),
+    'Packet Tunnel Rust link bytes/source changed');
   const wirePin = { bytes: thin.length, sha256: sha(thin) };
   const receipt = { schema: 'polaris-formal-apple-rust-v1', App: identity, target: triple, sdk, sdkVersion, command,
     rustc: await native([tools.rustc.path, '-vV']), tools, cargoLock: filePin(CARGO_LOCK), iosConfig: filePin(CONFIG),
     swiftBridgeDefinitions: BRIDGES, swiftExportPolicy: exportPolicy(),
+    tailnetPolicy: { command: tailnetCommand, archive: withPath(tailnetDest, tailnetPin), bridges: TAILNET_BRIDGES },
     linkInputSha256: env.POLARIS_MOBILE_LINK_INPUT_SHA256, originalWireArchive: withPath(library),
     wireSelection: selection, wireArchive: withPath(wire), archive: pin, linkedArchive: dest, devicePassed: false };
   receipt.fingerprint = sha(canonical(receipt));
@@ -226,12 +244,15 @@ export async function verifyAppleRust(originalEnv = process.env) {
   const receipt = readReceipt(join(root, 'rust-' + triple + '.json'));
   const { fingerprint, ...body } = receipt;
   const expected = join(XCODE_PROJECT, 'Externals', env.ARCHS, 'release/libapp.a');
+  const tailnetExpected = join(dirname(expected), 'libpolaris_ios_tailnet_policy.a');
   demand(receipt.schema === 'polaris-formal-apple-rust-v1' && receipt.target === triple
     && fingerprint === sha(canonical(body)) && equal(receipt.App, link.App)
     && receipt.linkInputSha256 === env.POLARIS_MOBILE_LINK_INPUT_SHA256 && receipt.linkedArchive === expected
     && equal(filePin(expected), receipt.archive) && equal(receipt.cargoLock, filePin(CARGO_LOCK))
     && equal(receipt.iosConfig, filePin(CONFIG)) && equal(receipt.swiftBridgeDefinitions, BRIDGES)
     && equal(receipt.swiftExportPolicy, exportPolicy()) && realpathSync(env.SDKROOT) === receipt.sdk
+    && equal(receipt.tailnetPolicy?.archive, withPath(tailnetExpected))
+    && equal(receipt.tailnetPolicy?.bridges, TAILNET_BRIDGES)
     && receipt.devicePassed === false, 'actual compiled Rust/Xcode input differs');
   const { library, pin, thin, selection } = await selectedLibrary(link, triple, target);
   const wire = join(root, 'wire-' + triple + '.a');

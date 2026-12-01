@@ -2031,7 +2031,7 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 			shellPath = /bin/sh;
-			shellScript = "set -e\nnode \"$SRCROOT/../../../scripts/mobile-core/mobile-consumption.mjs\" verify-link \\\n  --link-input \"${POLARIS_MOBILE_LINK_INPUT:?fixed formal mobile link context required}\" \\\n  --link-input-sha256 \"${POLARIS_MOBILE_LINK_INPUT_SHA256:?actual link context SHA256 required}\" \\\n  --scratch \"${POLARIS_MOBILE_SCRATCH:?fixed source verifier scratch required}\"\nnode \"$SRCROOT/../../../scripts/mobile-core/apple-admission.mjs\" --tls-link install\n";
+			shellScript = "set -e\nnode \"$SRCROOT/../../../scripts/mobile-core/mobile-consumption.mjs\" verify-link \\\n  --link-input \"${POLARIS_MOBILE_LINK_INPUT:?fixed formal mobile link context required}\" \\\n  --link-input-sha256 \"${POLARIS_MOBILE_LINK_INPUT_SHA256:?actual link context SHA256 required}\" \\\n  --scratch \"${POLARIS_MOBILE_SCRATCH:?fixed source verifier scratch required}\"\nnode \"$SRCROOT/../../../scripts/mobile-core/apple-admission.mjs\" --tls-link install\nnode \"$SRCROOT/../../../scripts/mobile-core/apple-rust.mjs\" verify\n";
 		};
 		6BA4F5A019704F91829A51D3 /* Verify TLS Capability Link */ = {
 			isa = PBXShellScriptBuildPhase;
@@ -2192,7 +2192,7 @@
 					"$(inherited)",
 					"$(POLARIS_LIBBOX_GENERATION_ROOT)",
 				);
-				OTHER_LDFLAGS = ("$(inherited)", "@$(DERIVED_FILE_DIR)/PolarisTLSFingerprintLinker.args",);
+				OTHER_LDFLAGS = ("$(inherited)", "@$(DERIVED_FILE_DIR)/PolarisTLSFingerprintLinker.args", "$(SRCROOT)/Externals/$(ARCHS)/release/libpolaris_ios_tailnet_policy.a",);
 				OTHER_SWIFT_FLAGS = ("$(inherited)", "@$(DERIVED_FILE_DIR)/PolarisNativeTunCompiler.args",);
 				INFOPLIST_FILE = PacketTunnel/Info.plist;
 				LD_RUNPATH_SEARCH_PATHS = (
@@ -2225,7 +2225,7 @@
 					"$(inherited)",
 					"$(POLARIS_LIBBOX_GENERATION_ROOT)",
 				);
-				OTHER_LDFLAGS = ("$(inherited)", "@$(DERIVED_FILE_DIR)/PolarisTLSFingerprintLinker.args",);
+				OTHER_LDFLAGS = ("$(inherited)", "@$(DERIVED_FILE_DIR)/PolarisTLSFingerprintLinker.args", "$(SRCROOT)/Externals/$(ARCHS)/release/libpolaris_ios_tailnet_policy.a",);
 				OTHER_SWIFT_FLAGS = ("$(inherited)", "@$(DERIVED_FILE_DIR)/PolarisNativeTunCompiler.args",);
 				INFOPLIST_FILE = PacketTunnel/Info.plist;
 				LD_RUNPATH_SEARCH_PATHS = (

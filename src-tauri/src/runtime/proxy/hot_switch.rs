@@ -887,6 +887,14 @@ impl ProxyRuntime {
         if before.current_mode == mode {
             return true;
         }
+        #[cfg(target_os = "ios")]
+        if !self
+            .pause_ios_tailnet_writer(generation, None, Some((&before.current_mode, mode)))
+            .await
+            || !is_current()
+        {
+            return false;
+        }
         if api.set_clash_mode(mode).await.is_err() {
             return false;
         }
@@ -2186,6 +2194,10 @@ impl ProxyRuntime {
                             }
                         } else {
                             self.commit_applied(&new_config);
+                        }
+                        #[cfg(target_os = "ios")]
+                        if mode_change.is_some() {
+                            self.rebind_ios_tailnet_writer(switch_generation).await;
                         }
                         self.selector_reconcile.clear_required();
                         // C5：热切换可能切换了全局出口节点（到/离 TS System 全隧道出口）→ 对齐出口路由。

@@ -3471,6 +3471,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "polaris-ios-tailnet-policy"
+version = "1.0.0"
+dependencies = [
+ "polaris-config-engine",
+ "serde_json",
+]
+
+[[package]]
 name = "polaris-log-budget"
 version = "1.0.0"
 dependencies = [

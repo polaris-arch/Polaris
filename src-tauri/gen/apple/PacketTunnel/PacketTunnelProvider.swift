@@ -6,6 +6,262 @@ import NetworkExtension
 import ObjectiveC
 import os
 
+@_silgen_name("polaris_ios_tailnet_open")
+private func openTailnetPlanner(_ bytes: UnsafePointer<UInt8>?, _ length: Int) -> OpaquePointer?
+@_silgen_name("polaris_ios_tailnet_plan")
+private func planTailnetRoutes(_ planner: OpaquePointer, _ bytes: UnsafePointer<UInt8>?, _ length: Int)
+    -> UnsafeMutablePointer<CChar>?
+@_silgen_name("polaris_ios_tailnet_free_plan")
+private func freeTailnetPlan(_ result: UnsafeMutablePointer<CChar>)
+@_silgen_name("polaris_ios_tailnet_settle")
+private func settleTailnetPlan(_ planner: OpaquePointer, _ confirmed: UInt8)
+@_silgen_name("polaris_ios_tailnet_close")
+private func closeTailnetPlanner(_ planner: OpaquePointer)
+
+private final class TailnetStatusProjection: NSObject, LibboxTailscaleStatusHandlerProtocol {
+    private struct Frame: Encodable {
+        let tag: String
+        let running: Bool
+        let logged_out: Bool
+        let self_id: String?
+        let addresses: [String]
+        let peers: [Peer]
+
+        static func withdrawn(_ tag: String) -> Self {
+            Self(tag: tag, running: false, logged_out: true, self_id: nil, addresses: [], peers: [])
+        }
+    }
+
+    private struct Peer: Encodable {
+        let id: String?
+        let addresses: [String]
+        let expired: Bool
+        let online: Bool
+    }
+
+    private let identities: [String: String]
+    private let lock = NSLock()
+    private var latest: Data?
+    private var queued = false
+    private var ended = false
+    private var withdrawn = Set<String>()
+    private let delivery: (TailnetStatusProjection) -> Void
+
+    init(identities: [String: String], withdrawn: Set<String>, delivery: @escaping (TailnetStatusProjection) -> Void) {
+        self.identities = identities
+        self.withdrawn = withdrawn
+        self.delivery = delivery
+    }
+
+    func onError(_ message: String?) {
+        lock.lock()
+        ended = true
+        latest = nil
+        let schedule = !queued
+        queued = true
+        lock.unlock()
+        if schedule { delivery(self) }
+    }
+
+    func onStatusUpdate(_ status: LibboxTailscaleStatusUpdate?) {
+        guard let endpoints = status?.endpoints() else { return }
+        var bytes = 0
+        func observe(_ peer: LibboxTailscalePeer?) -> Peer? {
+            guard let peer else { return Peer(id: nil, addresses: [], expired: false, online: false) }
+            let id = peer.stableID
+            bytes += id.utf8.count + 32
+            var addresses = [String]()
+            if let items = peer.tailscaleIPs() {
+                while items.hasNext() {
+                    let address = items.next()
+                    bytes += address.utf8.count + 4
+                    guard bytes <= 1024 * 1024 else { return nil }
+                    addresses.append(address)
+                }
+            }
+            guard bytes <= 1024 * 1024 else { return nil }
+            return Peer(id: id.isEmpty ? nil : id, addresses: addresses, expired: peer.expired, online: peer.online)
+        }
+        var frames = [Frame]()
+        while endpoints.hasNext() {
+            guard let endpoint = endpoints.next() else { return }
+            let tag = endpoint.endpointTag
+            guard let selfID = identities[tag] else { continue }
+            guard frames.count < identities.count, let own = observe(endpoint.self_) else { return }
+            let state = endpoint.backendState
+            if state == "NeedsLogin" || state == "NeedsMachineAuth" || own.expired ||
+                (state == "Running" && own.id != nil && own.id != selfID) {
+                frames.append(.withdrawn(tag))
+                continue
+            }
+            var peers = [Peer]()
+            if let groups = endpoint.userGroups() {
+                while groups.hasNext() {
+                    guard let group = groups.next() else { return }
+                    guard let members = group.peers() else { continue }
+                    while members.hasNext() {
+                        guard let item = members.next(), let peer = observe(item) else { return }
+                        peers.append(peer)
+                    }
+                }
+            }
+            frames.append(Frame(tag: tag, running: state == "Running",
+                                logged_out: false,
+                                self_id: own.id, addresses: own.addresses, peers: peers))
+        }
+        guard !frames.isEmpty else { return }
+        lock.lock()
+        guard !ended else { lock.unlock(); return }
+        for frame in frames where frame.logged_out { withdrawn.insert(frame.tag) }
+        frames.removeAll { withdrawn.contains($0.tag) }
+        frames.append(contentsOf: withdrawn.sorted().map(Frame.withdrawn))
+        guard let document = try? JSONEncoder().encode(frames), document.count <= 2 * 1024 * 1024 else {
+            latest = nil
+            lock.unlock(); return
+        }
+        latest = document
+        let schedule = !queued
+        queued = true
+        lock.unlock()
+        if schedule { delivery(self) }
+    }
+
+    func take() -> (Data, Int)? {
+        lock.lock()
+        defer { lock.unlock() }
+        queued = false
+        let frame = latest
+        latest = nil
+        return frame.map { ($0, withdrawn.count) }
+    }
+
+    func live(at withdrawalCount: Int? = nil) -> Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        return !ended && (withdrawalCount == nil || withdrawalCount == withdrawn.count)
+    }
+
+    func withdrawnIdentities() -> Set<String> {
+        lock.lock()
+        defer { lock.unlock() }
+        return withdrawn
+    }
+}
+
+private final class TailnetNativePlanner {
+    private struct Scope: Decodable {
+        struct Binding: Decodable {
+            struct Identity: Decodable { let stable_id: String }
+            let identity: Identity
+        }
+        let endpoints: [String: Binding]
+    }
+    struct Source: Decodable {
+        let content: String
+        let write: Bool
+    }
+
+    struct Plan: Decodable {
+        let exclusions: [String]
+        let sources: [String: Source]
+
+        init(from decoder: Decoder) throws {
+            var values = try decoder.unkeyedContainer()
+            exclusions = try values.decode([String].self)
+            sources = try values.decode([String: Source].self)
+        }
+    }
+
+    private let planner: OpaquePointer
+    let identities: [String: String]
+    init?(_ intent: Data) {
+        guard let scope = try? JSONDecoder().decode(Scope.self, from: intent),
+              !scope.endpoints.isEmpty, scope.endpoints.count <= 256,
+              let handle = intent.withUnsafeBytes({ bytes in
+            openTailnetPlanner(bytes.bindMemory(to: UInt8.self).baseAddress, bytes.count)
+        }) else { return nil }
+        planner = handle
+        identities = scope.endpoints.mapValues { $0.identity.stable_id }
+    }
+
+    deinit { closeTailnetPlanner(planner) }
+
+    func prepare(_ frame: Data) throws -> Plan {
+        guard let result = frame.withUnsafeBytes({ bytes in
+            planTailnetRoutes(planner, bytes.bindMemory(to: UInt8.self).baseAddress, bytes.count)
+        }) else { throw tunnelError("The current tailnet roster could not be admitted") }
+        defer { freeTailnetPlan(result) }
+        return try JSONDecoder().decode(Plan.self, from: Data(bytes: result, count: strlen(result)))
+    }
+
+    func settle(confirmed: Bool) { settleTailnetPlan(planner, confirmed ? 1 : 0) }
+}
+
+private final class TailnetRouteWriter {
+    let generation: UInt64
+    let sequence: UInt64
+    let directory: URL
+    let planner: TailnetNativePlanner
+    var handler: TailnetStatusProjection?
+    let sourceInstance: String
+    let incarnation: String
+    var effectiveDigest: String
+    let allowedSources: Set<String>
+    var exclusions: [String]
+    var sourceDigests: [String: String]
+    var withdrawn = Set<String>()
+    var subscription: LibboxTailscaleStatusSubscription?
+
+    init(generation: UInt64, sequence: UInt64, directory: URL, planner: TailnetNativePlanner,
+         source: TailnetRouteSourceProof, incarnation: String, effectiveDigest: String, exclusions: [String]) {
+        self.generation = generation
+        self.sequence = sequence
+        self.directory = directory
+        self.planner = planner
+        self.sourceInstance = source.instance
+        self.incarnation = incarnation
+        self.effectiveDigest = effectiveDigest
+        self.allowedSources = Set(source.digests.keys)
+        self.exclusions = exclusions
+        self.sourceDigests = source.digests
+    }
+
+    func stop() {
+        let previous = handler
+        handler = nil
+        if let subscription {
+            self.subscription = nil
+            try? subscription.close()
+        }
+        if let previous { withdrawn.formUnion(previous.withdrawnIdentities()) }
+    }
+
+    func sourceURL(_ tag: String) throws -> URL {
+        guard allowedSources.contains(tag), tag.hasPrefix("tailnet-"), tag != "tailnet-",
+              !tag.contains("/"), !tag.contains("\\"), !tag.utf8.contains(0),
+              directory.resolvingSymlinksInPath().path == directory.path else {
+            throw tunnelError("The original Tailnet source is no longer available")
+        }
+        return directory.appendingPathComponent(tag + ".json")
+    }
+
+    func original(_ path: URL) throws -> Data {
+        let fd = path.withUnsafeFileSystemRepresentation { name in
+            name.map { open($0, O_RDONLY | O_NOFOLLOW | O_NONBLOCK) } ?? -1
+        }
+        guard fd >= 0 else { throw tunnelError("The accepted Tailnet source is unavailable") }
+        let file = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
+        defer { try? file.close() }
+        var metadata = stat()
+        guard fstat(fd, &metadata) == 0, (metadata.st_mode & S_IFMT) == S_IFREG,
+              metadata.st_size > 0, metadata.st_size <= 1024 * 1024,
+              let bytes = try file.read(upToCount: 1024 * 1024 + 1), Int64(bytes.count) == metadata.st_size else {
+            throw tunnelError("The accepted Tailnet source is invalid")
+        }
+        return bytes
+    }
+}
+
 final class PacketTunnelProvider: NEPacketTunnelProvider {
     private let worker = DispatchQueue(label: "com.polaris.packet-tunnel")
     private let deadlines = DispatchQueue(label: "com.polaris.packet-tunnel-deadlines")
@@ -16,6 +272,8 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
     private var commandIdentity: TunnelIdentity?
     private var runtimeRestartOwner: TunnelRuntimeRestartOwner?
     private var measurement: TunnelMeasurement?
+    private var tailnetWriter: TailnetRouteWriter?
+    private var revokedTailnetWriterSequence: UInt64 = 0
     private var managedBootstrap: (identity: TunnelIdentity, token: UInt64, ownerNonce: String, completion: TunnelCompletion<Error?>)?
     private var reportURL: URL?
     private static let witnessLock = NSLock()
@@ -141,6 +399,7 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
         }
         runtimeRestartOwner?.revoke()
         measurement = nil
+        revokeTailnetWriter()
         platform.revokeNativeTun()
         if let commandServer {
             do {
@@ -274,7 +533,7 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
             if command == "applyTailnetRouteExclusions" {
                 guard let nonce = object["observationNonce"] as? String, !nonce.isEmpty,
                       let generation = (object["extensionGeneration"] as? NSNumber)?.uint64Value,
-                      let json = object["routeExclusions"] as? String, json.utf8.count <= 128 * 1024,
+                      let json = object["routeExclusions"] as? String, json.utf8.count <= 1024 * 1024,
                       let routes = try? JSONDecoder().decode(TailnetRouteExclusions.self, from: Data(json.utf8))
                 else { completionHandler?(nil); return }
                 let deadline = DispatchTime.now() + 10
@@ -344,18 +603,259 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
     private func applyTailnetRouteExclusions(_ routes: TailnetRouteExclusions, identity: TunnelIdentity,
                                              generation: UInt64, nonce: String, reply: ((Data?) -> Void)?) {
         guard commandIdentity == identity, let server = commandServer else { reply?(nil); return }
-        let current = {
-            guard self.runningObservation(identity, nonce: nonce, generation: generation) != nil,
-                  let runtime = try? self.readRuntimeAdmission(server), let active = runtime.identity else { return false }
-            return active.incarnation == routes.incarnation && active.appliedRevision == routes.appliedRevision &&
-                   active.effectiveDigest == routes.effectiveDigest && runtime.controlRevision == routes.controlRevision
-        }
+        let current = { self.runningObservation(identity, nonce: nonce, generation: generation) != nil }
         do {
-            let outcome = try platform.updateTailnetRouteExclusions(routes, generation: generation, graphIsCurrent: current)
+            let outcome: TunnelRouteProof
+            if let writer = routes.writer {
+                outcome = try changeTailnetWriter(writer, routes: routes, server: server,
+                                                 generation: generation, ownerIsCurrent: current)
+            } else if tailnetWriter == nil {
+                outcome = try submitTailnetRoutes(routes, server: server, generation: generation, ownerIsCurrent: current)
+            } else {
+                // One writer for a live provider. The host can only change its
+                // admitted intent, never submit individual edits behind it.
+                outcome = .retained
+            }
             guard let observed = runningObservation(identity, nonce: nonce, generation: generation) else { reply?(nil); return }
             reply?(try? JSONEncoder().encode(TunnelRouteObservation(
                 observationNonce: observed.observationNonce, report: observed.report, routeOutcome: outcome)))
         } catch { reply?(nil) }
+    }
+
+    private func changeTailnetWriter(_ request: TailnetWriterRequest, routes: TailnetRouteExclusions,
+                                     server: LibboxCommandServer, generation: UInt64,
+                                     ownerIsCurrent: () -> Bool) throws -> TunnelRouteProof {
+        guard ownerIsCurrent(), let sequence = UInt64(request.sequence), sequence > 0 else {
+            throw tunnelError("The current Tailnet writer owner changed")
+        }
+        if request.action == "rebind" {
+            guard let writer = tailnetWriter, writer.sequence == sequence, writer.generation == generation,
+                  let admission = try? readRuntimeAdmission(server), let active = admission.identity,
+                  active.incarnation == writer.incarnation, active.incarnation == routes.incarnation,
+                  active.appliedRevision == routes.appliedRevision, active.effectiveDigest == routes.effectiveDigest,
+                  admission.controlRevision == routes.controlRevision, ownerIsCurrent() else { return .retained }
+            if writer.effectiveDigest != active.effectiveDigest || writer.handler?.live() != true {
+                // FollowInstance can publish the first new roster before the
+                // host's durable ACK. Resubscribe here for that graph's fresh
+                // first frame rather than consuming the queued historical one.
+                writer.stop()
+                writer.effectiveDigest = active.effectiveDigest
+                guard subscribeTailnetWriter(writer) else { return .retained }
+            }
+            return .applied
+        }
+        if request.action == "pause" {
+            if let current = tailnetWriter {
+                guard current.generation == generation, current.sequence == sequence else {
+                    throw tunnelError("Tailnet writer generation changed")
+                }
+                let restore = TailnetRouteExclusions(incarnation: routes.incarnation,
+                    appliedRevision: routes.appliedRevision, effectiveDigest: routes.effectiveDigest,
+                    controlRevision: routes.controlRevision, expected: current.exclusions, target: routes.target,
+                    source: nil, writer: nil)
+                current.stop()
+                let outcome = try submitTailnetRoutes(restore, server: server, generation: generation,
+                                                       ownerIsCurrent: ownerIsCurrent)
+                if outcome == .applied { revokeTailnetWriter() }
+                return outcome
+            }
+            revokedTailnetWriterSequence = max(revokedTailnetWriterSequence, sequence)
+            return try submitTailnetRoutes(routes, server: server, generation: generation, ownerIsCurrent: ownerIsCurrent)
+        }
+        guard request.action == "activate", tailnetWriter == nil, sequence > revokedTailnetWriterSequence,
+              let proof = routes.source,
+              let json = request.planner, let planner = TailnetNativePlanner(Data(json.utf8)),
+              Set(routes.expected) == Set(routes.target),
+              try submitTailnetRoutes(routes, server: server, generation: generation, ownerIsCurrent: ownerIsCurrent) == .applied,
+              ownerIsCurrent() else { return .retained }
+        let directory = try sharedDirectory().resolvingSymlinksInPath().appendingPathComponent("tailnet-rules", isDirectory: true)
+        let writer = TailnetRouteWriter(generation: generation, sequence: sequence, directory: directory, planner: planner,
+                                        source: proof, incarnation: routes.incarnation,
+                                        effectiveDigest: routes.effectiveDigest,
+                                        exclusions: routes.expected)
+        tailnetWriter = writer
+        guard subscribeTailnetWriter(writer), ownerIsCurrent() else {
+            revokeTailnetWriter()
+            return .retained
+        }
+        return .applied
+    }
+
+    private func subscribeTailnetWriter(_ writer: TailnetRouteWriter) -> Bool {
+        guard let client = LibboxNewStandaloneCommandClient() else { return false }
+        let handler = TailnetStatusProjection(identities: writer.planner.identities, withdrawn: writer.withdrawn) { [weak self] handler in
+            // Deliver outside the Go callback. Closing joins that callback.
+            self?.worker.async { [weak self] in self?.writeTailnetFrame(handler) }
+        }
+        writer.subscription = try? client.subscribeTailscaleStatus(handler)
+        guard writer.subscription != nil else { return false }
+        writer.handler = handler
+        return true
+    }
+
+    private func writeTailnetFrame(_ handler: TailnetStatusProjection) {
+        guard let writer = tailnetWriter, writer.handler === handler, let server = commandServer,
+              lifecycle.accepts(writer.generation) else { return }
+        guard handler.live() else { writer.stop(); return }
+        guard let (frame, withdrawalCount) = handler.take() else { return }
+        let ownsGeneration = {
+            self.tailnetWriter === writer && self.commandServer === server && self.lifecycle.accepts(writer.generation)
+        }
+        let current = {
+            ownsGeneration() && handler.live(at: withdrawalCount)
+        }
+        do {
+            guard let plan = try? writer.planner.prepare(frame) else {
+                writer.planner.settle(confirmed: false)
+                return
+            }
+            if plan.sources.isEmpty, plan.exclusions == writer.exclusions {
+                writer.planner.settle(confirmed: true)
+                return
+            }
+            guard let before = try? readRuntimeAdmission(server).identity else {
+                writer.planner.settle(confirmed: false)
+                return
+            }
+            guard current() else { writer.planner.settle(confirmed: false); return }
+            guard !plan.sources.isEmpty, before.incarnation == writer.incarnation else {
+                throw tunnelError("The original Tailnet route graph changed")
+            }
+            if before.effectiveDigest != writer.effectiveDigest {
+                writer.planner.settle(confirmed: false)
+                return // The host has not acknowledged/rebound this accepted graph.
+            }
+            var proposed = [String: String]()
+            var previous = [String: String]()
+            var writes = [(URL, Data, Data)]()
+            var retainedBytes = 0
+            for (tag, source) in plan.sources {
+                let path = try writer.sourceURL(tag)
+                let original = try writer.original(path)
+                let previousDigest = digest(original)
+                guard previousDigest == writer.sourceDigests[tag] else {
+                    throw tunnelError("The accepted Tailnet source changed")
+                }
+                let candidate = Data(source.content.utf8)
+                let nextDigest = digest(candidate)
+                retainedBytes += original.count + candidate.count
+                guard retainedBytes <= 2 * 1024 * 1024 else {
+                    throw tunnelError("The Tailnet source transaction exceeds its byte bound")
+                }
+                previous[tag] = previousDigest
+                proposed[tag] = nextDigest
+                if source.write, nextDigest != previousDigest { writes.append((path, original, candidate)) }
+            }
+            let request = String(decoding: try JSONEncoder().encode(["tags": proposed.keys.sorted()]), as: UTF8.self)
+            func acknowledge(_ digests: [String: String], wait: Bool,
+                             owns: () -> Bool) throws -> TailnetRouteSourceProof? {
+                let deadline = DispatchTime.now() + 3
+                repeat {
+                    guard owns() else { return nil }
+                    var error: NSError?
+                    let status = server.runtimeRuleSetStatus(request, error: &error)
+                    if let error { throw error }
+                    if let proof = TailnetRouteSourceProof.attest(Data(status.utf8), digests: digests,
+                                                                  instance: writer.sourceInstance) { return proof }
+                    guard wait, DispatchTime.now() < deadline else { return nil }
+                    Thread.sleep(forTimeInterval: 0.05)
+                } while owns()
+                return nil
+            }
+            guard (try? acknowledge(previous, wait: false, owns: current)) != nil else {
+                writer.planner.settle(confirmed: false)
+                return // No writes. Reassess only on an actual new STATUS frame.
+            }
+            var written = 0
+            var settingsMayHaveChanged = false
+            do {
+                for (path, original, candidate) in writes {
+                    guard current(), try writer.original(path) == original else {
+                        throw tunnelError("The exact Tailnet source was superseded before writing")
+                    }
+                    var result: Result<Void, Error>?
+                    guard publishSettings(writer.generation, publication: {
+                        result = Result { try candidate.write(to: path, options: .atomic) }
+                        return true
+                    }), let result else { throw tunnelError("Tailnet source writing was superseded") }
+                    try result.get()
+                    written += 1
+                }
+                guard let proof = try acknowledge(proposed, wait: !writes.isEmpty, owns: current),
+                      let authority = try authenticatedTailnetRoutes(server, writer: writer,
+                                                                     target: plan.exclusions, proof: proof),
+                      current() else { throw tunnelError("The Core did not acknowledge the Tailnet update") }
+                settingsMayHaveChanged = true
+                let outcome = try submitTailnetRoutes(authority, server: server,
+                                                      generation: writer.generation, ownerIsCurrent: current)
+                settingsMayHaveChanged = outcome == .applied
+                guard outcome == .applied else { throw tunnelError("The original VPN routes were retained") }
+            } catch {
+                // Restore only our exact bytes while this Provider still owns
+                // the original instance. A reset/Stop owns later publication.
+                if written > 0 {
+                    guard ownsGeneration(),
+                          let active = try readRuntimeAdmission(server).identity,
+                          active.incarnation == writer.incarnation,
+                          active.effectiveDigest == writer.effectiveDigest else { throw error }
+                    for (path, original, candidate) in writes.prefix(written).reversed() {
+                        guard ownsGeneration(), try writer.original(path) == candidate else { throw error }
+                        var result: Result<Void, Error>?
+                        guard publishSettings(writer.generation, publication: {
+                            result = Result { try original.write(to: path, options: .atomic) }
+                            return true
+                        }), let result else { throw error }
+                        try result.get()
+                    }
+                    guard try acknowledge(previous, wait: true, owns: ownsGeneration) != nil else { throw error }
+                }
+                // No settings write or a confirmed retained table plus exact
+                // file compensation keeps the subscription usable.
+                writer.planner.settle(confirmed: false)
+                if settingsMayHaveChanged { writer.stop() }
+                logger.debug("Tailnet route publication was withheld: \(error.localizedDescription, privacy: .private)")
+                return
+            }
+            writer.sourceDigests.merge(proposed) { _, new in new }
+            writer.exclusions = plan.exclusions
+            writer.planner.settle(confirmed: true)
+        } catch {
+            writer.planner.settle(confirmed: false)
+            writer.stop()
+            logger.error("Tailnet route publication stopped: \(error.localizedDescription, privacy: .private)")
+        }
+    }
+
+    private func authenticatedTailnetRoutes(_ server: LibboxCommandServer, writer: TailnetRouteWriter,
+                                            target: [String], proof: TailnetRouteSourceProof) throws -> TailnetRouteExclusions? {
+        let runtime = try readRuntimeAdmission(server)
+        guard let active = runtime.identity, active.incarnation == writer.incarnation,
+              active.effectiveDigest == writer.effectiveDigest,
+              proof.revision == nil || proof.revision == active.appliedRevision else { return nil }
+        return TailnetRouteExclusions(incarnation: active.incarnation, appliedRevision: active.appliedRevision,
+                                      effectiveDigest: active.effectiveDigest, controlRevision: runtime.controlRevision,
+                                      expected: writer.exclusions, target: target, source: proof, writer: nil)
+    }
+
+    private func submitTailnetRoutes(_ routes: TailnetRouteExclusions, server: LibboxCommandServer,
+                                     generation: UInt64, ownerIsCurrent: () -> Bool) throws -> TunnelRouteProof {
+        // Encode only the tags affected by this transaction, once. The same
+        // source/graph predicate is used before installation and publication.
+        let request = try routes.source.map { proof in
+            try String(decoding: JSONEncoder().encode(["tags": proof.digests.keys.sorted()]), as: UTF8.self)
+        }
+        return try platform.updateTailnetRouteExclusions(routes, generation: generation) {
+            guard commandServer === server, ownerIsCurrent() else { return false }
+            if let source = routes.source, let request {
+                var error: NSError?
+                let document = server.runtimeRuleSetStatus(request, error: &error)
+                guard error == nil, source.matches(Data(document.utf8)) else { return false }
+            }
+            guard let runtime = try? readRuntimeAdmission(server), let active = runtime.identity,
+                  ownerIsCurrent() else { return false }
+            return active.incarnation == routes.incarnation && active.appliedRevision == routes.appliedRevision &&
+                   active.effectiveDigest == routes.effectiveDigest && runtime.controlRevision == routes.controlRevision
+        }
     }
 
     private struct TunnelRouteObservation: Encodable {
@@ -443,6 +943,7 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
                                           measurementCapture: TunnelMeasurementCapture? = nil) throws -> String? {
         runtimeRestartOwner?.revoke()
         measurement = nil
+        revokeTailnetWriter()
         let owner = TunnelRuntimeRestartOwner(config: config, lifecycle: lifecycle, token: token)
         runtimeRestartOwner = owner
         do {
@@ -502,6 +1003,13 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
         #else
         throw tunnelError("Unsupported iOS runtime build target")
         #endif
+    }
+
+    private func revokeTailnetWriter() {
+        let previous = tailnetWriter
+        tailnetWriter = nil
+        if let previous { revokedTailnetWriterSequence = max(revokedTailnetWriterSequence, previous.sequence) }
+        previous?.stop()
     }
 
     private func sharedDirectory() throws -> URL {

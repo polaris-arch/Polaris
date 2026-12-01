@@ -4206,9 +4206,9 @@ const CFG_REGISTRY: &[CfgSite] = &[
     (
         "src-tauri/src/runtime/proxy/runtime_config.rs",
         "target_os = \"android\"",
-        15,
+        16,
         IosSide::DiffersRight,
-        "Android-only planning, observation, publication and directory binding use the original Main birth and exact candidate, including staging a new rule source until Apply or an exact unapplied receipt. They cannot grant an iOS native writer.",
+        "Android retains its original native admission and direct mobile TUN restore. It does not pause or grant an iOS PacketTunnel writer.",
     ),
     (
         "src-tauri/src/runtime/proxy/runtime_config.rs",
@@ -4407,6 +4407,27 @@ const CFG_REGISTRY: &[CfgSite] = &[
         "The shared mobile route overlay reconciles at existing Core Apply and publication boundaries.",
     ),
     (
+        "src-tauri/src/runtime/proxy/runtime_config.rs",
+        "target_os = \"ios\"",
+        8,
+        IosSide::DiffersRight,
+        "Fence the original iOS route writer at accepted intent changes, including explicit exclusions on a Core NoOp, then resume or rebind after the definitive receipt.",
+    ),
+    (
+        "src-tauri/src/runtime/proxy/hot_switch.rs",
+        "target_os = \"ios\"",
+        2,
+        IosSide::DiffersRight,
+        "Pause when a mode change alters owned routes and rebind after the accepted iOS selector and mode publication.",
+    ),
+    (
+        "src-tauri/src/runtime/proxy/tailnet_rules.rs",
+        "target_os = \"ios\"",
+        5,
+        IosSide::DiffersRight,
+        "Store and honor the same-generation PacketTunnel writer fence without changing the host writer on other platforms.",
+    ),
+    (
         "src-tauri/src/runtime/proxy/ts_exit.rs",
         "any(target_os = \"android\", target_os = \"ios\")",
         1,
@@ -4479,9 +4500,9 @@ const CFG_REGISTRY: &[CfgSite] = &[
     (
         "src-tauri/src/runtime/proxy/tailnet_rules/mobile_routes.rs",
         "target_os = \"ios\"",
-        1,
+        6,
         IosSide::DiffersRight,
-        "The iOS leg uses only the original Ready PacketTunnel receipt.",
+        "The iOS leg uses only the original Ready PacketTunnel receipt to hand off, pause, restore and rebind the route writer.",
     ),
 ];
 
@@ -5144,7 +5165,8 @@ const IOS_SIDE_CENSUS: &[(&str, usize)] = &[
     // Shared Tailnet reconnect advice moves 22 sites to the same side and adds two platform-specific events.
     // Cold iOS measurement capture/tickets plus the Android visible IP latency policy add 18 sites.
     // Exact native route bridges add four platform-specific branches.
-    ("DiffersRight", 514),
+    // PacketTunnel route ownership adds 20 iOS sites and one Android branch.
+    ("DiffersRight", 535),
     // Plan-first node edits add two sites whose iOS side needs device evidence:
     // save-only beside pending changes (server.rs) and immediate deferred deletions
     // while stopped, now shared by every offline edit in runtime_config.rs.

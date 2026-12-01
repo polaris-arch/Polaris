@@ -153,6 +153,157 @@ fn preview_matches_real_build() {
     }
 }
 
+#[test]
+fn ios_exclusion_policy_matches_late_member_addition_and_withdrawal() {
+    use crate::builder::ios_tailnet_routes::{
+        BoundTailnet, IosNativeRoutePolicy, IosTailnetPlanner, IosTailnetRouteIntent,
+        IosTailnetStatus, Peer,
+    };
+    use crate::builder::tailnet_membership::TailnetIdentity;
+    use crate::user_config::cidr::cidr_contains;
+
+    let mut config = tun_config_with_ts_node(vec!["10.1.0.0/16".into()]);
+    config.enable_ipv6 = Some(true);
+    config.bypass_lan = Some(true);
+    config.bypass_lan_list = Some(vec!["100.64.0.0/10".into(), "fc00::/7".into()]);
+    let own_lan = vec!["192.168.1.0/24".into()];
+    let before = no_observation();
+    let deps = InboundsDeps {
+        probe_direct_port: None,
+        probe_proxy_port: None,
+        update_in_port: None,
+        subscription_update_in_port: None,
+        probe_pool_ports: vec![],
+        platform: "ios".into(),
+        own_lan_cidrs: own_lan.clone(),
+        log: capture_real,
+        observed_tailnet_addresses: before.clone(),
+        loopback_auth: None,
+    };
+    let inbounds = build_inbounds(&config, &deps);
+    let tun = inbounds
+        .iter()
+        .find(|inbound| inbound.type_field == "tun")
+        .unwrap();
+    let policy = IosNativeRoutePolicy::capture(&config, tun, &own_lan).unwrap();
+    let base = tun.route_exclude_address.clone().unwrap();
+    let intent = IosTailnetRouteIntent {
+        exclusions: policy,
+        base: base.clone(),
+        endpoints: [(
+            "endpoint".into(),
+            BoundTailnet {
+                id: "ts1".into(),
+                identity: TailnetIdentity {
+                    authority: "private-fixture".into(),
+                    epoch: Some("birth".into()),
+                    stable_id: Some("self".into()),
+                    retired: false,
+                },
+                explicit_routes: vec!["10.1.0.0/16".into()],
+                participates: true,
+            },
+        )]
+        .into(),
+        initial_hosts: [("ts1".into(), vec!["100.65.7.1".into()])].into(),
+    };
+    let mut planner = IosTailnetPlanner::new(intent.clone());
+    let mut frame = IosTailnetStatus {
+        tag: "endpoint".into(),
+        running: true,
+        logged_out: false,
+        self_id: Some("self".into()),
+        addresses: vec!["100.65.7.1".into()],
+        peers: vec![Peer {
+            id: Some("peer".into()),
+            addresses: vec!["100.65.7.8".into(), "fd42::9".into()],
+            expired: false,
+            online: true,
+        }],
+    };
+    let present = planner.plan(std::slice::from_ref(&frame)).unwrap();
+    assert!(present.sources["tailnet-ts1"].write);
+    assert!(present.sources["tailnet-ts1"]
+        .content
+        .contains("fd42::9/128"));
+    for host in ["100.65.7.8", "fd42::9"] {
+        assert!(!present
+            .exclusions
+            .iter()
+            .any(|prefix| cidr_contains(prefix, host)));
+    }
+    assert!(present
+        .exclusions
+        .iter()
+        .any(|prefix| cidr_contains(prefix, "100.65.7.9")));
+    present.confirm(&mut planner);
+    frame.peers[0].addresses.clear(); // incomplete evidence must preserve the accepted table
+    let incomplete = planner.plan(std::slice::from_ref(&frame)).unwrap();
+    assert!(incomplete.sources.is_empty());
+    assert_ne!(incomplete.exclusions, base);
+    let mut revoked = IosTailnetStatus {
+        tag: frame.tag.clone(),
+        running: false,
+        logged_out: true,
+        self_id: None,
+        addresses: Vec::new(),
+        peers: Vec::new(),
+    };
+    let logout = planner.plan(std::slice::from_ref(&revoked)).unwrap();
+    assert_eq!(logout.exclusions, base);
+    assert!(!logout.sources["tailnet-ts1"].write);
+    // A proved withdrawal restores the exact native baseline without feeding
+    // the source a replacement identity or another generation's addresses.
+    revoked.running = true;
+    revoked.logged_out = false;
+    revoked.self_id = Some("replacement".into());
+    assert_eq!(planner.plan(&[revoked]).unwrap().exclusions, base);
+    frame.peers.clear();
+    let withdrawn = planner.plan(&[frame]).unwrap();
+    assert_eq!(withdrawn.exclusions, base);
+    assert!(!withdrawn.sources["tailnet-ts1"].content.contains("fd42::9"));
+
+    let self_only = intent.initial_hosts.clone();
+    let before_explicit = real_build(&config, "ios", Vec::new(), self_only.clone()).0;
+    config
+        .tun_config
+        .as_mut()
+        .unwrap()
+        .inbound_exclude_cidrs
+        .as_mut()
+        .unwrap()
+        .push("100.64.0.0/10".into());
+    assert_eq!(
+        before_explicit,
+        real_build(&config, "ios", Vec::new(), self_only).0
+    );
+    let protected = IosNativeRoutePolicy::capture(&config, tun, &[]).unwrap();
+    let planner = IosTailnetPlanner::new(IosTailnetRouteIntent {
+        exclusions: protected,
+        ..intent
+    });
+    let protected = planner
+        .plan(&[IosTailnetStatus {
+            tag: "endpoint".into(),
+            running: true,
+            logged_out: false,
+            self_id: Some("self".into()),
+            addresses: vec!["100.65.7.1".into()],
+            peers: vec![Peer {
+                id: Some("peer".into()),
+                addresses: vec!["100.65.7.8".into()],
+                expired: false,
+                online: true,
+            }],
+        }])
+        .unwrap();
+    assert!(protected.sources["tailnet-ts1"].write);
+    assert!(protected
+        .exclusions
+        .iter()
+        .any(|prefix| cidr_contains(prefix, "100.65.7.8")));
+}
+
 /// 🔴 **上面那道门的反向对照**：只喂一侧观测，两边必须分叉。
 ///
 /// 没有这条，`preview_matches_real_build` 无法自证它真的把观测面当成了输入 —— 一个两侧都

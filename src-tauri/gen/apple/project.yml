@@ -124,7 +124,7 @@ targets:
         LD_MAP_FILE_PATH: $(TARGET_TEMP_DIR)/PolarisPacketTunnel-LinkMap.txt
         PRODUCT_BUNDLE_IDENTIFIER: $(POLARIS_BUNDLE_ID).PacketTunnel
         PRODUCT_NAME: PolarisPacketTunnel
-        OTHER_LDFLAGS: $(inherited) "@$(DERIVED_FILE_DIR)/PolarisTLSFingerprintLinker.args"
+        OTHER_LDFLAGS: $(inherited) "@$(DERIVED_FILE_DIR)/PolarisTLSFingerprintLinker.args" "$(SRCROOT)/Externals/$(ARCHS)/release/libpolaris_ios_tailnet_policy.a"
         OTHER_SWIFT_FLAGS: $(inherited) "@$(DERIVED_FILE_DIR)/PolarisNativeTunCompiler.args"
         APPLICATION_EXTENSION_API_ONLY: true
         FRAMEWORK_SEARCH_PATHS: $(inherited) "$(POLARIS_LIBBOX_GENERATION_ROOT)"
@@ -162,6 +162,7 @@ targets:
             --link-input-sha256 "${POLARIS_MOBILE_LINK_INPUT_SHA256:?actual link context SHA256 required}" \
             --scratch "${POLARIS_MOBILE_SCRATCH:?fixed source verifier scratch required}"
           node "$SRCROOT/../../../scripts/mobile-core/apple-admission.mjs" --tls-link install
+          node "$SRCROOT/../../../scripts/mobile-core/apple-rust.mjs" verify
         basedOnDependencyAnalysis: false
         outputFiles:
           - $(DERIVED_FILE_DIR)/PolarisTLSFingerprintLinker.args

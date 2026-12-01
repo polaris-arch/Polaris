@@ -7,7 +7,10 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::net::IpAddr;
 use std::sync::Arc;
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+use super::endpoint_routes::MAX_TAILNET_RULE_BYTES;
+use crate::user_config::collections::dedupe_trim;
+
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct TailnetIdentity {
     pub authority: String,
     pub epoch: Option<String>,
@@ -69,6 +72,57 @@ pub struct PeerObservation<'a> {
     pub addresses: &'a [String],
     pub expired: bool,
     pub online: bool,
+}
+
+/// Count raw input, including duplicates or invalid values, before parsing.
+#[must_use]
+pub fn source_addresses_fit<'a>(addresses: impl IntoIterator<Item = &'a String>) -> bool {
+    addresses
+        .into_iter()
+        .try_fold(0usize, |bytes, address| {
+            bytes
+                .checked_add(address.len())
+                .filter(|bytes| *bytes <= MAX_TAILNET_RULE_BYTES)
+        })
+        .is_some()
+}
+
+pub fn normalize_source_hosts(addresses: impl IntoIterator<Item = String>) -> Vec<String> {
+    dedupe_trim(
+        addresses
+            .into_iter()
+            .filter_map(|address| {
+                address
+                    .trim()
+                    .parse::<IpAddr>()
+                    .ok()
+                    .map(|ip| ip.to_string())
+            })
+            .collect::<Vec<_>>(),
+    )
+}
+
+/// No malformed or unowned addresses may authorize withdrawal.
+#[must_use]
+pub fn complete_roster_addresses<'a>(
+    self_addresses: &[String],
+    peers: impl IntoIterator<Item = PeerObservation<'a>>,
+) -> bool {
+    let valid = |addresses: &[String]| {
+        !addresses.is_empty()
+            && addresses
+                .iter()
+                .all(|address| address.parse::<IpAddr>().is_ok())
+    };
+    valid(self_addresses)
+        && peers.into_iter().all(|peer| {
+            if peer.id.is_some_and(|id| !id.is_empty()) {
+                valid(peer.addresses)
+            } else {
+                // Core can publish a statistics-only row without a netmap identity.
+                peer.addresses.is_empty()
+            }
+        })
 }
 
 pub struct EndpointRoster<'a, P> {

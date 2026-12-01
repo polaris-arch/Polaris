@@ -251,15 +251,19 @@ fn merge_carves(carves: impl Iterator<Item = (u128, u32)>) -> Vec<(u128, u128)> 
     ranges
 }
 
-fn emit_cidr_range(mut start: u128, end: u128, emit: &mut impl FnMut(u128, u32)) {
+fn emit_cidr_range(
+    mut start: u128,
+    end: u128,
+    emit: &mut impl FnMut(u128, u32) -> Option<()>,
+) -> Option<()> {
     loop {
         // Greedily take the largest aligned block that fits. A full /0 has 2^128 addresses.
         let width = (end - start).checked_add(1).map_or(u128::BITS, u128::ilog2);
         let prefix = u128::BITS - start.trailing_zeros().min(width);
-        emit(start, prefix);
+        emit(start, prefix)?;
         let last = range_end(start, prefix);
         if last == end {
-            break;
+            return Some(());
         }
         start = last + 1;
     }
@@ -269,8 +273,8 @@ fn subtract_cidr(
     mut start: u128,
     prefix: u32,
     carves: &[(u128, u128)],
-    mut emit: impl FnMut(u128, u32),
-) {
+    mut emit: impl FnMut(u128, u32) -> Option<()>,
+) -> Option<()> {
     let end = range_end(start, prefix);
     // 合并后区间末尾递增，可跳过基网之前的所有排除区间。
     let first = carves.partition_point(|&(_, last)| last < start);
@@ -279,18 +283,28 @@ fn subtract_cidr(
             break;
         }
         if carve_start > start {
-            emit_cidr_range(start, carve_start - 1, &mut emit);
+            emit_cidr_range(start, carve_start - 1, &mut emit)?;
         }
         if carve_end >= end {
-            return;
+            return Some(());
         }
         start = carve_end + 1;
     }
-    emit_cidr_range(start, end, &mut emit);
+    emit_cidr_range(start, end, &mut emit)
 }
 
 /// CIDR 差集（族感知）：(∪base) ∖ (∪carve)。上游 `subtractCidrs`。
 pub fn subtract_cidrs(base: &[String], carve: &[String]) -> Vec<String> {
+    subtract_cidrs_bounded(base, carve, usize::MAX).expect("a vector cannot exceed usize::MAX")
+}
+
+/// Stop before formatting or allocating a single range beyond the caller's
+/// representable route-table limit.
+pub fn subtract_cidrs_bounded(
+    base: &[String],
+    carve: &[String],
+    max: usize,
+) -> Option<Vec<String>> {
     let carve_v4 = merge_carves(
         carve
             .iter()
@@ -308,18 +322,21 @@ pub fn subtract_cidrs(base: &[String], carve: &[String]) -> Vec<String> {
                 bits + V4_PREFIX_OFFSET,
                 &carve_v4,
                 |net, bits| {
-                    out.push(fmt_v4(net as u32, bits - V4_PREFIX_OFFSET));
+                    (out.len() < max).then(|| out.push(fmt_v4(net as u32, bits - V4_PREFIX_OFFSET)))
                 },
-            );
+            )?;
         } else if let Some((net, bits)) = parse_ipv6_cidr(b) {
             subtract_cidr(net, bits, &carve_v6, |net, bits| {
-                out.push(fmt_v6(net, bits))
-            });
+                (out.len() < max).then(|| out.push(fmt_v6(net, bits)))
+            })?;
         } else {
+            if out.len() == max {
+                return None;
+            }
             out.push(b.clone()); // 无法解析原样保留
         }
     }
-    out
+    Some(out)
 }
 
 /// 按"与 ranges 任一相交"分两组。上游 `partitionCidrsByOverlap`。

@@ -361,6 +361,18 @@ fn udp_nat_behaviors(nat: UdpNatType) -> (UdpNatBehavior, UdpNatBehavior) {
     }
 }
 
+pub(super) fn tun_rule_targeted_servers(config: &UserConfig) -> std::collections::BTreeSet<String> {
+    let mut rule_targeted = collect_rule_targeted_server_ids(&effective_custom_rules_proxy(config));
+    for app in &effective_app_rules_proxy(config) {
+        if app.enabled && app.action == RuleAction::Proxy {
+            if let Some(tid) = &app.target_server_id {
+                rule_targeted.insert(tid.clone());
+            }
+        }
+    }
+    rule_targeted
+}
+
 fn build_tun_inbound(config: &UserConfig, deps: &InboundsDeps) -> Option<Inbound> {
     let should_bypass_lan = config.bypass_lan != Some(false);
     let fakeip_ranges: Vec<String> = if uses_fake_ip(config) && deps.platform != "linux" {
@@ -374,14 +386,7 @@ fn build_tun_inbound(config: &UserConfig, deps: &InboundsDeps) -> Option<Inbound
     };
 
     // engaged mesh force-route 段：rule_targeted 含 custom + app 规则指向的节点。
-    let mut rule_targeted = collect_rule_targeted_server_ids(&effective_custom_rules_proxy(config));
-    for app in &effective_app_rules_proxy(config) {
-        if app.enabled && app.action == RuleAction::Proxy {
-            if let Some(tid) = &app.target_server_id {
-                rule_targeted.insert(tid.clone());
-            }
-        }
-    }
+    let rule_targeted = tun_rule_targeted_servers(config);
     let engaged_mesh = engaged_mesh_forced_route_cidrs(
         &config.servers,
         config.effective_selected_server_id(),

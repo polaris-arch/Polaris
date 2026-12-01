@@ -14,6 +14,77 @@ struct TailnetRouteExclusions: Decodable {
     let controlRevision: String
     let expected: [String]
     let target: [String]
+    let source: TailnetRouteSourceProof?
+    let writer: TailnetWriterRequest?
+}
+
+struct TailnetWriterRequest: Decodable {
+    let action: String
+    let sequence: String
+    let planner: String?
+}
+
+struct TailnetRouteSourceProof: Decodable {
+    let instance: String
+    let revision: String?
+    let digests: [String: String]
+
+    static func attest(_ document: Data, digests: [String: String], instance: String?) -> Self? {
+        guard let snapshot = try? JSONDecoder().decode(Snapshot.self, from: document),
+              !digests.isEmpty, snapshot.ruleSets.count == digests.count,
+              instance == nil || instance == snapshot.instanceStartedAtUnixNano,
+              let first = snapshot.ruleSets.first else { return nil }
+        let result = Self(instance: snapshot.instanceStartedAtUnixNano,
+                          revision: first.watcherState == "managed-source" ? first.revision : nil,
+                          digests: digests)
+        return result.matches(snapshot) ? result : nil
+    }
+
+    func matches(_ document: Data) -> Bool {
+        guard let snapshot = try? JSONDecoder().decode(Snapshot.self, from: document) else { return false }
+        return matches(snapshot)
+    }
+
+    private func matches(_ snapshot: Snapshot) -> Bool {
+        guard let instance = Int64(instance), instance > 0,
+              !digests.isEmpty, digests.count <= 256,
+              Int64(snapshot.instanceStartedAtUnixNano) == instance,
+              snapshot.ruleSets.count == digests.count else { return false }
+        var remaining = digests
+        for rule in snapshot.ruleSets {
+            guard rule.closed != true, let expected = remaining.removeValue(forKey: rule.tag),
+                  !expected.isEmpty, expected == rule.activeDigest,
+                  let sourceRevision = UInt64(rule.revision), sourceRevision > 0 else { return false }
+            if let revision {
+                guard UInt64(revision) == sourceRevision, rule.watcherState == "managed-source" else { return false }
+            } else {
+                guard rule.watcherState == "watching" else { return false }
+            }
+        }
+        return true
+    }
+
+    private struct Snapshot: Decodable {
+        let instanceStartedAtUnixNano: String
+        let ruleSets: [Rule]
+        enum CodingKeys: String, CodingKey {
+            case instanceStartedAtUnixNano = "instance_started_at_unix_nano"
+            case ruleSets = "rule_sets"
+        }
+    }
+
+    private struct Rule: Decodable {
+        let tag: String
+        let activeDigest: String
+        let revision: String
+        let watcherState: String
+        let closed: Bool?
+        enum CodingKeys: String, CodingKey {
+            case tag, revision, closed
+            case activeDigest = "active_digest"
+            case watcherState = "watcher_state"
+        }
+    }
 }
 
 enum TunnelRouteProof: String, Encodable { case applied, retained }

@@ -3398,6 +3398,19 @@ impl ProxyRuntime {
                 if !claimed {
                     return decline(RuntimeApplyResult::status("conflict"));
                 }
+                #[cfg(target_os = "ios")]
+                if !self
+                    .pause_ios_tailnet_writer(generation, None, Some((&before.current_mode, mode)))
+                    .await
+                {
+                    return decline(RuntimeApplyResult::status("unconfirmed"));
+                }
+                #[cfg(target_os = "ios")]
+                if !self.selector_operation_is_current(generation, intent)
+                    || !self.saved_revision_matches(saved_revision)
+                {
+                    return decline(RuntimeApplyResult::status("unconfirmed"));
+                }
                 if client.set_clash_mode(mode).await.is_err() {
                     return decline(RuntimeApplyResult::status("unconfirmed"));
                 }
@@ -4095,9 +4108,20 @@ impl ProxyRuntime {
         }
         #[cfg(any(target_os = "android", target_os = "ios"))]
         {
-            let restored = self
-                .restore_mobile_tailnet_before_tun_change(generation, &pending.generated)
+            #[cfg(target_os = "ios")]
+            let native_writer_paused = self
+                .pause_ios_tailnet_writer(
+                    generation,
+                    Some((&pending.generated, &pending.typed)),
+                    None,
+                )
                 .await;
+            #[cfg(target_os = "android")]
+            let native_writer_paused = true;
+            let restored = native_writer_paused
+                && self
+                    .restore_mobile_tailnet_before_tun_change(generation, &pending.generated)
+                    .await;
             if !self.selector_operation_is_current(generation, intent)
                 || !self.saved_revision_matches(saved_revision)
             {
@@ -4762,6 +4786,8 @@ impl ProxyRuntime {
         if let Some(token) = owner.tailnet_suspended_token {
             self.resume_tailnet_context(owner.generation, token);
         }
+        #[cfg(target_os = "ios")]
+        self.resume_ios_tailnet_writer(owner.generation);
         true
     }
 
@@ -5109,6 +5135,10 @@ impl ProxyRuntime {
                 Some(retained)
             };
         }
+        #[cfg(target_os = "ios")]
+        if operation.durable && operation.state == daemon::RuntimeOperationState::Committed as i32 {
+            self.rebind_ios_tailnet_writer(pending.generation).await;
+        }
         self.restart_deferred.store(false, Ordering::SeqCst);
         let mut result = RuntimeApplyResult::status(
             if operation.durable
@@ -5225,6 +5255,17 @@ impl ProxyRuntime {
             return self.remember_runtime_result(result);
         }
         let rearm_canary = !self.canary_observation_unchanged(&pending);
+        #[cfg(target_os = "ios")]
+        if !self
+            .pause_ios_tailnet_writer(
+                pending.generation,
+                Some((&pending.generated, &pending.typed)),
+                None,
+            )
+            .await
+        {
+            return self.remember_runtime_result(RuntimeApplyResult::status("unconfirmed"));
+        }
         let publication = self
             .try_runtime_saved_commit(
                 pending
@@ -5248,6 +5289,8 @@ impl ProxyRuntime {
             )
             .await;
         let Some((tailnet_changed, tailnet_token, execution)) = publication else {
+            #[cfg(target_os = "ios")]
+            self.rebind_ios_tailnet_writer(pending.generation).await;
             return self.remember_runtime_result(RuntimeApplyResult::status("conflict"));
         };
         if tailnet_changed {
@@ -5255,6 +5298,8 @@ impl ProxyRuntime {
         }
         #[cfg(any(target_os = "android", target_os = "ios"))]
         self.schedule_mobile_tailnet_routes(pending.generation);
+        #[cfg(target_os = "ios")]
+        self.rebind_ios_tailnet_writer(pending.generation).await;
         let mut evidence = pending.mesh_evidence.clone();
         evidence.tailnet_token = tailnet_token;
         self.publish_mesh_route_runtime_receipt(evidence);
