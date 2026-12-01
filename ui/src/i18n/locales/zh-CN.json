@@ -2453,6 +2453,7 @@
     "subEditUrl": "编辑 URL",
     "subExpiry": "到期 {{date}}",
     "subInterval": "更新间隔…（全局）",
+    "subIntervalLabel": "更新间隔",
     "subIntervalHint": "Polaris 的更新间隔是全局设置（无单订阅覆盖），点击前往设置 → 更新",
     "subManualUpdate": "手动更新",
     "subMenu": "更多",

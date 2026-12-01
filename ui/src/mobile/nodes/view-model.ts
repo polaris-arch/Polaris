@@ -335,7 +335,7 @@ export function buildSubItems(t: (key: string) => string, h: SubMenuHandlers): S
     { id: 'copy-url', label: t('nodes.subCopyUrl'), onSelect: h.onCopyUrl },
     {
       id: 'interval',
-      label: t('nodes.subInterval'),
+      label: t('nodes.subIntervalLabel'),
       note: t('nodes.subIntervalHint'),
       onSelect: h.onInterval,
     },

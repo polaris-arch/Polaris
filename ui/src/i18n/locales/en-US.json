@@ -2453,6 +2453,7 @@
     "subEditUrl": "Edit URL",
     "subExpiry": "expires {{date}}",
     "subInterval": "Update interval… (global)",
+    "subIntervalLabel": "Update interval",
     "subIntervalHint": "Polaris's update interval is a global setting (no per-subscription override). Click to open Settings → Update",
     "subManualUpdate": "Manual",
     "subMenu": "More",
