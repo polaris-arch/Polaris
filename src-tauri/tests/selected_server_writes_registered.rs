@@ -27,7 +27,7 @@
 //!
 //! 每一处写入除了数个数，还核对它**所在的函数**与登记的一致：同一个文件里删掉一处、在别的函数
 //! 里加一处，个数不变，函数对不上，照样红。登记为系统代选的写入，它所在的函数体里不得出现
-//! 意图键（确实要动意图的，登记时显式标出并说明）：把一处系统代选悄悄改成「顺手清意图」会红。
+//! 意图键：把一处系统代选悄悄改成「顺手清意图」会红。
 //!
 //! # 管不到的（如实写出）
 //!
@@ -70,8 +70,6 @@ enum Class {
     UserAuto,
     /// 系统代选：故障切换、自动选择、删除或刷新之后的兜底。不得清意图。
     System,
-    /// 系统代选，且同一个函数里确有对意图键的处置（说明里写明是什么、为什么）。
-    SystemTouchingIntent,
     /// 清洗、缺省值、备份恢复：按存储层的规则处置，意图由同一层的清洗跟着处置。
     Restore,
     /// 不落盘：写的是运行态投影或生成期的内存副本。
@@ -189,7 +187,7 @@ const WRITES: &[(&str, &[Site])] = &[
             (
                 Class::System,
                 "apply_selection_fallback",
-                "删掉当前出口节点后的兜底出口。用户删的是节点，不是在选出口",
+                "删节点或订阅导致当前出口消失后的兜底。用户操作是删除，兜底由系统选择",
             ),
             (
                 Class::User,
@@ -202,12 +200,6 @@ const WRITES: &[(&str, &[Site])] = &[
     (
         "src-tauri/src/commands/subscription.rs",
         &[
-            (
-                Class::SystemTouchingIntent,
-                "apply_subscription_delete",
-                "出口随订阅被删，置直连哨兵。同函数里另有一处清意图：只在意图指向的正是被删的\
-                 这个订阅时（意图失去了对象），与出口的兜底无关",
-            ),
             (
                 Class::System,
                 "prefer_auto_exit_after_removal",
@@ -1337,14 +1329,7 @@ fn every_write_of_the_selected_server_is_registered_with_its_class_and_function(
                 Class::System => assert!(
                     !write.touches_intent,
                     "{path}:{}：`{function}` 登记为系统代选，函数体里却出现了选择意图的键。\
-                     系统代选不得清意图；确实另有理由要在这里处置意图，就把类别改成 \
-                     SystemTouchingIntent 并在说明里写明是什么、为什么。",
-                    write.line
-                ),
-                Class::SystemTouchingIntent => assert!(
-                    write.touches_intent,
-                    "{path}:{}：`{function}` 登记为「系统代选且处置意图」，函数体里却没有意图键：\
-                     登记已过期，改回 System。",
+                     系统代选不得清意图。",
                     write.line
                 ),
                 Class::UserAuto => assert!(
@@ -1400,7 +1385,6 @@ fn every_write_of_the_selected_server_is_registered_with_its_class_and_function(
         Class::User,
         Class::UserAuto,
         Class::System,
-        Class::SystemTouchingIntent,
         Class::Restore,
         Class::Projection,
         Class::TestFixture,
