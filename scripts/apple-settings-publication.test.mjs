@@ -427,7 +427,7 @@ test('managed bootstrap preserves digest and directory admission before the new 
   const managed = section(provider, '    private func handleManagedBootstrap(', '    override func sleep(');
   const digest = managed.indexOf('digest(config) == identity.configDigest');
   const activate = managed.indexOf('server.activateTailscaleDirectoryDomain(pending.ownerNonce, expectedSourceIdentity: expectedSource)');
-  const start = managed.indexOf('startRuntimeOwnedService(server, config: config, token: pending.token, managedCold: true)');
+  const start = managed.search(/startRuntimeOwnedService\(server, config: config, token: pending\.token, managedCold: true\s*[,)]/);
   const retain = managed.indexOf('lifecycle.retainManagedColdStoreCohort(cohort, identity: identity, token: pending.token)');
   const ready = managed.indexOf('lifecycle.complete(pending.token, phase: "running"');
   assert.ok(digest >= 0 && digest < activate && activate < start);
@@ -451,13 +451,15 @@ test('reload invalidates the previous callback generation before reading its ret
 });
 
 test('the real capabilities bridge gates initial, managed and reload readiness', () => {
-  const start = section(provider, '    private func startRuntimeOwnedService(', '    private func sharedDirectory()');
+  const start = section(provider, '    private func startRuntimeOwnedService(', '    private func readRuntimeAdmission(');
+  const capabilities = section(provider, '    private func readRuntimeAdmission(', '    private func sharedDirectory()');
   const typedBirth = start.indexOf('let document = start(server, startSelector, config as NSString, options, owner, &error)');
   const legacyBirth = start.indexOf('server.startOrReloadService(withRetryableRuntimePersistence:');
-  const query = start.indexOf('server.runtimeCapabilities(&capabilityError)');
-  const decode = start.indexOf('TunnelRuntimeAdmission.decode(document, platform: platformBuild)');
+  const query = start.indexOf('let admission = try readRuntimeAdmission(server)');
+  const ownerBind = start.indexOf('try owner.bindRuntimeAdmission(admission)');
   const bind = start.indexOf('lifecycle.admitRuntimeProtocol(token, admission: admission)');
-  assert.ok(typedBirth >= 0 && typedBirth < legacyBirth && legacyBirth < query && query < decode && decode < bind);
+  assert.ok(typedBirth >= 0 && typedBirth < legacyBirth && legacyBirth < query && query < ownerBind && ownerBind < bind);
+  assert.match(capabilities, /let document = server\.runtimeCapabilities\(&capabilityError\)\s+if let capabilityError \{ throw capabilityError \}\s+return try TunnelRuntimeAdmission\.decode\(document, platform: "ios\/arm64"\)/);
   const optionalSelector = 'NSSelectorFromString("startOrReloadServiceWithTailscaleStartup:options:handler:error:")';
   assert.ok(start.includes(optionalSelector));
   assert.doesNotMatch(start.replace(optionalSelector, ''), /\bNSSelectorFromString\b/);
@@ -467,9 +469,7 @@ test('the real capabilities bridge gates initial, managed and reload readiness',
   assert.match(managedBirth, /if let error \{ throw error \}/);
   assert.match(managedBirth, /guard let document else \{ throw tunnelError/);
   assert.match(managedBirth, /unsafeBitCast\(method_getImplementation\(method\), to: Start\.self\)/);
-  assert.match(start, /if let capabilityError \{ throw capabilityError \}/);
   assert.equal((start.match(/lifecycle\.accepts\(token\), commandServer === server, runtimeRestartOwner === owner/g) ?? []).length, 2);
-  assert.match(start, /platformBuild = "ios\/arm64"/);
   assert.doesNotMatch(start, /dlsym|perform\(|#if DEBUG/);
   assert.equal((managedBirth.match(/unsafeBitCast\(/g) ?? []).length, 1);
   assert.doesNotMatch(start.replace(managedBirth, ''), /unsafeBitCast/);
