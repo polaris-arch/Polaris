@@ -6,23 +6,21 @@
 
 </div>
 
-Split out of the README (2026-08-13): this is engineering internals and invariants, written for maintainers, not end users. The README keeps only "how to install, how to use".
+Build and packaging guide for maintainers. See the [README](../README.en.md) for installation and everyday use.
 
 ## Build
-
-Implementation lands in batches per system design §H (B0 scaffolding → B10 release engineering).
 
 ### Toolchain requirements
 
 | Tool | Version | Purpose |
 |---|---|---|
-| Rust | stable (edition 2021) | Backend + domain crates under `crates/` (plus `source-probe`, which is dev-only: it appears solely in `[dev-dependencies]` and never in a lib/bin dependency graph) |
-| Node.js | 24+ (CI pins 26) | Frontend builds, download scripts, mobile component builds and receipt verification |
+| Rust | 1.100.0 ([toolchain configuration](../rust-toolchain.toml)) | Build the backend and Rust workspace |
+| Node.js | 24 or later (CI uses Node.js 26) | Frontend builds, download scripts, mobile component builds and receipt verification |
 | pnpm | 12.21.0 (pinned by `ui/package.json`) | Frontend package management (`ui/`). The `beforeBuildCommand` of `tauri build` calls `pnpm` directly, so it must be on PATH |
 | Go | `goVersion` in the source manifest for the selected build path | Source builds and binary build-information inspection; desktop and mobile inputs are separate |
 | [Tauri CLI 2](https://v2.tauri.app/) | Pinned by `scripts/tauri-cli.version` | `tauri build` packaging with the global CLI |
 
-Install the global CLI from the repository root. The CLI is no longer a `ui/` devDependency; desktop and Android CI install the same pinned version.
+Install the global CLI from the repository root. Desktop and Android CI install the same version.
 
 ```bash
 npm install -g "@tauri-apps/cli@$(cat scripts/tauri-cli.version)"
@@ -59,13 +57,13 @@ Local tests skip cases that start the bundled Core. CI runs those cases. See
 ### Frontend toolchain and AST tests
 
 The frontend currently uses React 19, TypeScript 7, Vite 8, Vitest 4, and Tailwind CSS 4.
-Install, build, and test with the pnpm 11.24.0 version pinned by `ui/package.json`:
+Install, build, and test with `pnpm@12.21.0`, as specified in `ui/package.json`:
 
 ```bash
 cd ui
-npx pnpm@11.24.0 install --frozen-lockfile
-npx pnpm@11.24.0 run build
-npx pnpm@11.24.0 test
+npx pnpm@12.21.0 install --frozen-lockfile
+npx pnpm@12.21.0 run build
+npx pnpm@12.21.0 test
 ```
 
 TypeScript 7 no longer uses the legacy
@@ -83,7 +81,6 @@ Current desktop packaging starts from `desktopRelease` in `src-tauri/core-manife
 [sing-box-polaris](https://github.com/polaris-arch/sing-box-polaris) release through `scripts/desktop-core/release-contract.json`.
 The source commit, tag object, and digests are pinned by the contract. Do not substitute the fork's latest default-branch
 commit or the mobile `scripts/mobile-core/source-contract.json` for this desktop selection.
-These build inputs do not establish native App acceptance or publication of an App candidate.
 
 ```bash
 # Prepare local Linux resources; other platforms: win, mac-x64, mac-arm64
@@ -115,7 +112,7 @@ The core ships with the App; this guide does not expose independent user core up
 
 ### Producing installers
 
-The artifact names, asset tables, and three Android APKs described here are the build and release conventions of the current `main` source, for maintainers preparing candidate packages. They are not the current public download list and do not establish that a candidate has been published or passed installation acceptance. Once a release is published, use the [README installation guide](../README.en.md#install) and the actual assets in [Releases](https://github.com/polaris-arch/Polaris/releases).
+The filenames below describe the packaging convention. See [GitHub Releases](https://github.com/polaris-arch/Polaris/releases) for actual downloads.
 
 Run this complete single-platform local sequence at the root of a clean, committed checkout on the matching OS, after satisfying the toolchain and system prerequisites above. Select the intended `platform`; macOS can explicitly target Intel. On Windows, use Git Bash with the MSVC environment available. These are source-build steps, not a formal release command.
 
@@ -183,7 +180,7 @@ Artifacts land in `target/release/bundle/` at the **repository root** (this repo
 | Platform | Artifact | Form |
 |---|---|---|
 | Linux | `Polaris_<version>_amd64-linux.deb` / `Polaris_<version>_amd64-linux.AppImage` | deb package + AppImage (single file, no install) |
-| macOS | `Polaris_<version>_aarch64-mac.dmg` / `Polaris_<version>_x64-mac.dmg` | **One per architecture** (no universal build any more, unsigned). ⚠️ These are **release asset names**, not local artifact names — see below |
+| macOS | `Polaris_<version>_aarch64-mac.dmg` / `Polaris_<version>_x64-mac.dmg` | Separate downloads by architecture; release filenames shown |
 | Windows | `Polaris_<version>_x64-win-setup.exe` | NSIS installer (WebView2 downloadBootstrapper, Runtime not embedded) |
 | Windows | `Polaris_<version>_x64-win-Portable.zip` | Portable build (extract and run; ships its own `resources/` plus a `portable.marker` form marker) |
 
@@ -204,7 +201,7 @@ Build the mobile bindings with the pinned sing-box-polaris source, Go and gomobi
 - **Android bindings**: API 24 AAR, Java 17 (CI pins 17.0.20+101), and stable NDK r30 (complete source revision 30.0.16248370). The AAR contains ARM64, ARMv7, x86 and x86_64; this does not widen the two-ARM-ABI signed APK scope.
 - **Android App**: Gradle uses JDK 21 and currently SDK/Build Tools 36 / 36.0.0. Rust uses 27.3.13750724 pinned by [android-rust-ndk.version](../scripts/android-rust-ndk.version), separately from the binding NDK. The App minimum is API 24.
 - For local Android component builds, first run `node scripts/mobile-core/producer.mjs android` with explicit source, Go, gomobile, gobind, SDK, NDK, JDK, work and cache paths. Then run `node scripts/mobile-core/mobile-consumption.mjs materialize-android` to verify the component and receipt and write the App inputs. Hosted CI runs `node scripts/mobile-core/android-ci.mjs` to check source and tools and prepare empty work slots, then invokes the Node producer and consumer directly and rebuilds the component on every run.
-- **iOS / iPadOS**: see [iOS source builds](ios-source-build.md) for the source entry, pinned Xcode/SDK, ARM64 device/simulator targets and personal signing requirements. Source-build documentation is available without a published IPA; compile/link, signing, device installation and runtime acceptance are distinct stages.
+- **iOS / iPadOS**: see [iOS source builds](ios-source-build.md) for the source entry, pinned Xcode/SDK, ARM64 device/simulator targets and personal signing requirements.
 
 ### Android signed-release builds from current source
 
@@ -230,8 +227,7 @@ its exact actual ABI set, each ELF's architecture/symbols/compression, R8 eviden
 the pinned official signing certificate. Missing signing credentials fail closed. Unsigned light risk-gate
 APKs cannot be released. The combined manifest binds draft downloads to the Android job's fixed verified
 SHA values; the full remote digest set is checked again immediately before publication.
-There is no iOS release asset. Actual builds, signatures, package sizes and installation remain candidate
-release acceptance work.
+GitHub Releases does not distribute iOS packages.
 
 #### Per-platform core filtering (`--config` is not optional)
 
@@ -251,29 +247,29 @@ node scripts/verify-packaging.mjs inventory --label linux --static              
 node scripts/verify-packaging.mjs inventory --label linux --root target/release/bundle   # artifact scope
 ```
 
-It was added (2026-08-29) after a batch of stowaways that had **already shipped**: `resources/data/README*.md` (developer docs, now moved to `docs/geo-rulesets*.md`), zero-byte `.gitkeep` placeholders, and the dashboard's gh-pages/PWA leftovers (`.nojekyll`, `sw.js`, `registerSW.js`, `workbox-*.js`, `manifest.webmanifest`, now stripped right after extraction in `scripts/fetch-dashboard.mjs`) — none of which turned anything red at the time. The **invariant E** added to `confs` in the same batch closes the config-side entrance of the same class: adding `"../ui/src/"` to all four per-platform confs used to leave `confs` at rc=0, shipping the entire `ui/src` tree inside all four installers.
+The configuration check rejects unregistered resource entries. The inventory check rejects unregistered files in bundled resources. Keep rule-set documentation in `docs/`, outside the bundled `resources/data/` directory.
 
-`inventory` states its reach honestly: it counts what the bundler lays down from `bundle.resources`, not the ELF binaries and host shared libraries that the bundler / linuxdeploy place themselves (those are not controlled by `bundle.resources`); the number of out-of-reach files is printed. On Windows, where NSIS leaves no bundle-side copy, it degrades to a cargo staging count and says so in its output ("staging check, not artifact verification").
+The inventory covers `bundle.resources`. It does not cover ELF files or system libraries added by the bundler or linuxdeploy. On Windows it checks the Cargo staging directory, not the NSIS installer.
 
 ## Continuous integration
 
 The main workflows divide the work (`.github/workflows/`):
 
 - **`ci.yml`** — the Rust gate; its job is "is the change correct". Three parallel jobs:
-  - `fmt + clippy (<os>)`: formatting and clippy (`-D warnings`); the Linux leg also runs rustdoc and resolves the Cronet sources.
-  - `cross-target clippy + android face` (Linux only): clippy for the four cross targets (Windows / macOS / Android / iOS), plus `cargo check -p polaris` for the Android target. Packages with C dependencies are exempt on some targets (see `scripts/cross-target-exempt.json`), so this job does not replace the native legs.
+  - `fmt + clippy (<os>)`: formatting and clippy (`-D warnings`); the Linux job also runs rustdoc and resolves the Cronet sources.
+  - `cross-target clippy + android face` (Linux only): clippy for the four cross targets (Windows / macOS / Android / iOS), plus `cargo check -p polaris` for the Android target. Packages with C dependencies are exempt on some targets (see `scripts/cross-target-exempt.json`), so this job does not replace native tests.
   - `build + test (<os>)`: `cargo build` and `cargo test`.
 
   Triggers and platforms:
   - A push to `main` runs only the Linux native tests plus the cross-target clippy (a documentation-only push does not trigger it).
   - The Windows and macOS native lint and tests run on pull requests, on manual dispatch, and for releases (a release calls this workflow from `package.yml` and is not published unless all three platforms pass).
-  - A change that touches platform-specific branches must have the three platforms dispatched manually before it lands: `gh workflow run ci.yml --ref <branch>`; add `-f os=windows-2022` or `-f os=macos-15` to confirm a single platform. A direct push to `main` does not run those two platforms, so a failure on a native leg stays unseen until the next manual dispatch or release.
+  - A change that touches platform-specific branches must have the three platforms dispatched manually before it lands: `gh workflow run ci.yml --ref <branch>`; add `-f os=windows-2022` or `-f os=macos-15` to confirm a single platform. A direct push to `main` does not run those two platforms, so a failure in a native test stays unseen until the next manual dispatch or release.
 
   Setting `fmt + clippy (<os>)` and `build + test (<os>)` for the three platforms, plus `cross-target clippy + android face`, as required checks is recommended.
 - **`ui.yml`** — frontend gate: `pnpm run build` (tsc + vite build), vitest, and Playwright; triggered on PRs and pushes to main.
-- **`release-risk.yml`** — release-risk gate: triggered on PRs, the merge queue, and pushes to main; it classifies the changed paths inside a job and calls `package.yml`, `android.yml`, and `apple.yml` only for the affected faces. Ordinary desktop and Android risk legs use light builds: installers/APKs are not uploaded or distributable.
+- **`release-risk.yml`** — release-risk gate: triggered on PRs, the merge queue, and pushes to main; it classifies the changed paths inside a job and calls `package.yml`, `android.yml`, and `apple.yml` only for affected platforms. Ordinary desktop and Android risk checks use light builds: installers/APKs are not uploaded or distributable.
   Manual risk checks run independently of packaging. Use Package’s `platform` input to diagnose a specific desktop installer.
-  Freeze the candidate after CI (push), full-platform Package (manual), and Release Risk (manual) pass on the same SHA. Run them in parallel and schedule non-urgent signing rehearsals outside that window.
+  CI, Package, and Release Risk can run in parallel on the same commit.
   Use direct manual CI when controlled Core lifecycle evidence is required. Pass `preserve_run` to keep a manual run.
 - **`package.yml`** — release engineering: four legs (Linux / Windows / macOS arm64 / macOS x64) running fetch + `tauri build` + artifact verification. Triggered by tags (`v*`), manually, or by a call from `release-risk.yml`; its built-in `ci` gate runs only on tags and main. The release profile produces distributable installers; the light risk profile validates only the packaging chain. On a tag release it creates the draft release, uploads the desktop assets, then calls `android.yml` to upload the signed APK, and publishes after reconciling the full asset set.
 - **`android.yml`** — call-only or manual: builds a release-profile APK and runs artifact-level checks; release calls produce three formally signed APKs.
@@ -292,23 +288,9 @@ The naming is not arbitrary. On Windows the updater (`crates/updater/src/github.
 | Installed (via NSIS) | `Polaris_` prefix + `_x64-win-setup.exe` suffix | `Polaris_<version>_x64-win-setup.exe` |
 | Portable (run from an extracted zip) | `Polaris_` prefix + `_x64-win-Portable.zip` suffix | `Polaris_<version>_x64-win-Portable.zip` |
 
-Hence the installer carries `win` explicitly and the portable build is a zip, placing them in disjoint namespaces so each rule is unambiguous. The "exactly one" guarantees are enforced mechanically in CI by `verify-packaging.mjs assets`.
+The portable build is identified by `portable.marker` next to `polaris.exe`. Packaging checks for this file. Do not delete it.
 
-**How the portable form is detected**: the portable zip contains a `portable.marker` file next to `polaris.exe`, which the app reads when checking for updates (`commands/updater::is_portable_layout`). It deliberately does not use environment variables such as `PORTABLE_EXECUTABLE_DIR` — those are injected specifically by electron-builder's portable target (a self-extracting stub), whereas this repo's portable build is a plain zip made with `Compress-Archive` and has no stub, so that variable never exists. After building the zip, `package.yml` opens it back up and verifies the marker really is inside; if it is missing, the whole leg fails hard.
-
-⚠️ **Portable updates are "download, then replace by hand", not fully automatic**: portable users receive a zip and there is no installer. After clicking "Restart and install" on the update card, the app first shows instructions (the locations of the update archive and of the program folder); the connection is untouched at this point. Only when the user then clicks "Quit and open folders" does the app run the following steps in order (the portable leg of `update_install`):
-
-1. Disconnect and stop the core (the same preparation gate as a normal quit; if the core cannot be confirmed stopped, the app keeps running and asks the user to retry).
-2. Open the update archive and the program folder with the system handler (if either fails to open, the app does not quit).
-3. Quit the app.
-
-The user then extracts everything in the archive into the program folder, choosing to replace existing files, and starts the app again. The core `sing-box.exe` runs directly from `resources\win\` inside the portable folder and Windows does not allow a running image file to be overwritten, so stopping the core and quitting must come before the files are replaced — the app enforces that order instead of relying on the user to quit first. Automatic extract-and-replace has not been implemented: it would need a script that runs on its own after the main program exits, swaps entries in one by one and can roll back, and the folder it would replace is one the user placed themselves, with permissions and file locks the app cannot predict.
-
-⚠️ **What the app cannot cover**: if a user bypasses the update card and extracts the archive into the program folder while the app is still running, files in use are skipped and the folder ends up with a mix of old and new files. The portable build does not go through the installer, so the installer step that first stops cores running from the installation folder does not exist here.
-
-⚠️ A portable run that is handed the installer (or an installed run that is handed the portable archive) is treated as a form mismatch: nothing is installed, the file is handed to the system and the update card reports an error, so a second copy is never installed behind the user's back.
-
-⚠️ If a user deletes `portable.marker`, the app goes back to treating itself as an installed build and starts offering the installer instead. **No automated mechanism can guard against this**, so the file itself states that it must not be deleted.
+**Update the portable build**: download the matching ZIP and select **Quit and open folders** on the update card. The app disconnects, stops the core, and opens the archive and program folder. It stays open if it cannot stop the core or open either item. After the app exits, extract all files into the program folder, replace the existing files, and relaunch. Do not overwrite files while the app is running or use the EXE installer to update a portable build.
 
 ## Bundled core and privileged helper
 
@@ -318,4 +300,4 @@ A change to the selected content identity requires an administrator installation
 
 Retention keeps the three most recently installed content identities and every version with a live native lease. Flat cores and old user caches are retired only after complete idle observation; unknown use preserves them. Public release asset cleanup follows verified App consumption and migration of active references.
 
-Self-update preserves the published nested helper/core bytes. macOS verifies the staged and final bundle without deep resigning it. macOS and AppImage updates stage the candidate beside the destination, serialize replacement, and preserve the original files when replacement fails; a failed recovery retains its exact transaction directory. Downloaded installers remain available on failure. These source paths still require native carrier validation.
+Self-update preserves the published nested helper/core bytes. macOS verifies the staged and final bundle without deep resigning it. macOS and AppImage updates stage the candidate beside the destination, serialize replacement, and preserve the original files when replacement fails; a failed recovery retains its exact transaction directory. Downloaded installers remain available on failure.

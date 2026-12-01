@@ -1,6 +1,16 @@
 # Polaris
 
+<div align="center">
+
 [简体中文](README.md) · **English** · [繁體中文](README.zh-TW.md) · [Русский](README.ru.md) · [فارسی](README.fa.md)
+
+[![release](https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fapi.github.com%2Frepos%2Fpolaris-arch%2FPolaris%2Freleases%2Flatest&query=%24.tag_name&style=flat-square&color=0E98A4&label=release)](https://github.com/polaris-arch/Polaris/releases/latest)
+[![sing-box](https://img.shields.io/badge/sing--box-1.15-0E98A4?style=flat-square)](https://github.com/polaris-arch/sing-box-polaris)
+[![platform](https://img.shields.io/badge/platform-Windows%20%C2%B7%20macOS%20%C2%B7%20Linux%20%C2%B7%20Android-0E98A4?style=flat-square)](#install)
+[![license](https://img.shields.io/badge/license-MIT-0E98A4?style=flat-square)](LICENSE)
+[![stars](https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fapi.github.com%2Frepos%2Fpolaris-arch%2FPolaris&query=%24.stargazers_count&style=flat-square&color=0E98A4&label=stars)](https://github.com/polaris-arch/Polaris/stargazers)
+
+</div>
 
 **Polaris** is a cross-platform proxy client powered by [sing-box-polaris](https://github.com/polaris-arch/sing-box-polaris). Manage nodes and subscriptions, route traffic by rule, and inspect connections, egress, and live traffic.
 
@@ -167,3 +177,13 @@ Polaris's own source is MIT (see `LICENSE`). **The terms a built artifact ships 
 - **Android: GPLv3 as a whole.** There, sing-box can only run as libbox loaded into the application process (the tun descriptor is reachable only through an in-process interface), so mere aggregation does not apply; the Kotlin layer is additionally ported from the GPLv3 sing-box-for-android. Taking the APK gives you GPLv3; taking this repository's MIT source files alone still gives you MIT.
 
 Third-party components and the full reasoning are in `NOTICE`.
+
+## Star History
+
+<a href="https://www.star-history.com/?repos=polaris-arch%2FPolaris&type=date&legend=top-left">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/chart?repos=polaris-arch/Polaris&type=date&theme=dark&legend=top-left" />
+    <source media="(prefers-color-scheme: light)" srcset="https://api.star-history.com/chart?repos=polaris-arch/Polaris&type=date&theme=light&legend=top-left" />
+    <img alt="Polaris Star History Chart" src="https://api.star-history.com/chart?repos=polaris-arch/Polaris&type=date&theme=light&legend=top-left" />
+  </picture>
+</a>

@@ -1,14 +1,8 @@
----
-status: active
-updated: 2026-09-28
-area: polaris
----
-
 # GeoIP & GeoSite data files
 
 [简体中文](geo-rulesets.md) · **English**
 
-Bundled sing-box rule-sets (`.srs`, binary format) used for routing. They ship **inside the repo** so smart-split, app-routing, and region-splitting work **offline — no startup download, no FATAL on a 404 source**. These are the factory seed: at runtime they're copied to `<userData>/rules/` and can be refreshed online via the in-app Rule Resources manager (auto-update + fswatch hot-reload).
+Polaris ships initial sing-box routing rule sets (`.srs`) so startup does not depend on a download. The app copies them to `<userData>/rules/`. Update them under Rule Resources.
 
 The authoritative list lives in `crates/config-engine/src/user_config/builtin_geo_rulesets.rs` (`builtin_geo_rulesets()`); the count is pinned by `src-tauri/build.rs::EXPECTED_SRS_COUNT` together with `scripts/verify-packaging.mjs inventory`. Current set — **28 files (7 geoip + 21 geosite)**:
 
@@ -17,9 +11,7 @@ The authoritative list lives in `crates/config-engine/src/user_config/builtin_ge
 - **Region splitting (Iran / Russia)** — `geosite-category-ir` · `geosite-category-ru` · `geoip-ir` · `geoip-ru`. Source: MetaCubeX/meta-rules-dat.
 - **Private / LAN** — `geoip-private` · `geosite-private` (local/intranet direct).
 
-> Committed: the `.srs` files under `resources/data/` (allow-listed by `!/resources/data/` in `.gitignore`). Not committed: the `sing-box` binary, `libcronet.*`, `dashboard/` — fetched by `scripts/fetch-*.mjs`, see `build-and-package.en.md`.
->
-> **This document is not shipped inside the installers**: it moved here from `resources/data/` on 2026-08-29, because that whole directory is a `bundle.resources` entry — anything left in it ends up inside all four platform installers (`scripts/verify-packaging.mjs inventory` now turns red on that).
+The bundled rule sets are in `resources/data/`. This document is not part of the installer. The core, Cronet, and dashboard are fetched at build time; see [Build and Package](build-and-package.en.md).
 
 ## Usage
 
