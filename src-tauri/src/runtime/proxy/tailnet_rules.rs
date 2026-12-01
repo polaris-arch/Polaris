@@ -347,17 +347,20 @@ struct TailnetReconnect {
 
 impl TailnetRouteState {
     fn host_owns_writes(&self, _generation: u64) -> bool {
-        #[cfg(any(target_os = "ios", test))]
-        if self
-            .ios_writer
-            .is_some_and(|(generation, _, _)| generation == _generation)
-            || self
-                .ios_writer_pause
-                .is_some_and(|pause| pause.generation() == _generation)
-        {
-            return false;
+        match _generation {
+            #[cfg(any(target_os = "ios", test))]
+            generation
+                if self
+                    .ios_writer
+                    .is_some_and(|(owner, _, _)| owner == generation)
+                    || self
+                        .ios_writer_pause
+                        .is_some_and(|pause| pause.generation() == generation) =>
+            {
+                false
+            }
+            _ => true,
         }
-        true
     }
 
     pub(super) fn reject_sources(&mut self) {
