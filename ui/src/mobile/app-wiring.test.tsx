@@ -94,6 +94,7 @@ let vpnSnapshot: VpnStatusSnapshot = { connected: false, openConnect: [], openVp
 const getStatusMock = vi.fn(async () => proxyStatus);
 const registerAndroidStatusMock = vi.fn(async (listener: () => void) => channel<void>('androidStatusChanged')(listener));
 const registerIosStatusMock = vi.fn(async (listener: () => void) => channel<void>('iosVpnStatusChanged')(listener));
+const registerPendingMock = vi.fn(async (listener: (data: unknown) => void) => channel<unknown>('pending')(listener));
 const getPendingMock = vi.fn(async () => pendingRaw);
 const vpnGetStatusMock = vi.fn(async () => vpnSnapshot);
 const tailscaleStateExistsMock = vi.fn(async (_ids: string[]) => ({}) as Record<string, boolean>);
@@ -152,7 +153,7 @@ vi.mock('@/ipc', async () => ({
       onLifecycleReady: async (fn: () => void) => channel('lifecycle')(fn),
       onStartedReady: async (fn: () => void) => channel('started')(fn),
       onStoppedReady: async (fn: () => void) => channel('stopped')(fn),
-      onPendingChanges: channel<unknown>('pending'),
+      onPendingChanges: (listener: (data: unknown) => void) => registerPendingMock(listener),
       onError: channel<{ errorCode?: string }>('error'),
       onTailscaleStatus: channel<TailscaleStatusEvent>('tsStatus'),
       onTailscaleAuth: channel<{ url: string; serverId?: string; nodeName: string; transient?: boolean }>('tsAuth'),
@@ -291,6 +292,7 @@ beforeEach(() => {
   getStatusMock.mockClear();
   registerAndroidStatusMock.mockClear();
   registerIosStatusMock.mockClear();
+  registerPendingMock.mockClear();
   getPendingMock.mockClear();
   vpnGetStatusMock.mockClear();
   tailscaleStateExistsMock.mockClear();
@@ -326,18 +328,28 @@ beforeEach(() => {
 
 // ─────────────────────────────────────────────────────────────────────────────
 describe('① 首帧水合：冷启动时核可能已经在跑，初值必须自取', () => {
-  it('跑一次 startMobileAppWiring：连接态 / 差集 / VPN 快照各拉一次', async () => {
+  it('水合连接态和 VPN；待应用监听就绪后读取最新差集', async () => {
     proxyStatus = { running: true, pid: 42 } as ProxyStatus;
-    pendingRaw = { added: ['a'], modified: [], removed: [], restartDeferred: false };
+    pendingRaw = { added: ['obsolete'], modified: [], removed: [], restartDeferred: false };
     vpnSnapshot = { connected: true, openConnect: [], openVpn: [] };
+    let finishRegistration!: () => void;
+    registerPendingMock.mockImplementationOnce(async (listener) => {
+      await new Promise<void>((resolve) => { finishRegistration = resolve; });
+      return channel<unknown>('pending')(listener);
+    });
 
     const off = startMobileAppWiring(t);
+    expect(getPendingMock).not.toHaveBeenCalled();
+    pendingRaw = { added: ['a'], modified: [], removed: [], restartDeferred: false };
+    emit('pending', pendingRaw);
+    finishRegistration();
     await settle();
 
     // 正面等值，不是「非 null」：读回来的就是后端那一份。
     expect(useAppStore.getState().proxyStatus?.running).toBe(true);
     expect(useAppStore.getState().proxyStatus?.pid).toBe(42);
     expect(useAppStore.getState().pendingChanges.added).toEqual(['a']);
+    expect(getPendingMock).toHaveBeenCalledTimes(1);
     expect(useVpnStatusStore.getState().connected).toBe(true);
     off();
   });
@@ -384,7 +396,7 @@ describe('① 首帧水合：冷启动时核可能已经在跑，初值必须自
     expect(bus.get(event)?.size).toBe(0);
   });
 
-  it('回前台重拉连接态，通知权限关闭仍能看到原生重连原因', async () => {
+  it('回前台读回重连原因并清掉后台已应用的差集', async () => {
     const listeners = new Map<string, EventListener>();
     const fakeDocument = {
       visibilityState: 'hidden',
@@ -395,15 +407,19 @@ describe('① 首帧水合：冷启动时核可能已经在跑，初值必须自
     };
     vi.stubGlobal('document', fakeDocument);
     try {
+      pendingRaw = { added: [], modified: ['applied-in-background'], removed: [], restartDeferred: true };
       const off = startMobileAppWiring(t);
       await settle();
+      expect(useAppStore.getState().pendingChanges.modified).toEqual(['applied-in-background']);
       const before = getStatusMock.mock.calls.length;
       proxyStatus = { running: true, reconnectRequired: true } as ProxyStatus;
+      pendingRaw = { added: [], modified: [], removed: [], restartDeferred: false };
       fakeDocument.visibilityState = 'visible';
       listeners.get('visibilitychange')?.(new Event('visibilitychange'));
       await settle();
       expect(getStatusMock.mock.calls.length).toBeGreaterThan(before);
       expect(useAppStore.getState().proxyStatus?.reconnectRequired).toBe(true);
+      expect(useAppStore.getState().pendingChanges).toEqual(pendingRaw);
       off();
       expect(listeners.has('visibilitychange')).toBe(false);
     } finally {
@@ -450,11 +466,13 @@ describe('② 连接态：三条事件腿都把 proxyStatus 重拉到真值', ()
     expect(useAppStore.getState().proxyStatus).toBeNull();
   });
 
-  it('差集：PUSH 帧写 store，stopped 顺带 pull 一次', async () => {
+  it('待应用事件读回真实债，停止后再次读取', async () => {
     const off = startMobileAppWiring(t);
     await settle();
 
-    emit('pending', { added: ['x'], modified: ['y'], removed: [], restartDeferred: true });
+    pendingRaw = { added: ['x'], modified: ['y'], removed: [], restartDeferred: true };
+    emit('pending', {});
+    await settle();
     expect(useAppStore.getState().pendingChanges.modified).toEqual(['y']);
     expect(useAppStore.getState().pendingChanges.restartDeferred).toBe(true);
 
@@ -467,22 +485,30 @@ describe('② 连接态：三条事件腿都把 proxyStatus 重拉到真值', ()
     off();
   });
 
-  it('keeps the hot-apply push when an older pending read finishes afterward', async () => {
+  it('coalesces pending updates and keeps native evidence when old observations arrive after hot apply', async () => {
     const off = startMobileAppWiring(t);
     await settle();
     let finishRead!: (value: unknown) => void;
     getPendingMock.mockImplementationOnce(() => new Promise((resolve) => { finishRead = resolve; }));
     emit('subAuto', { success: true });
+    const inFlight = getPendingMock.mock.calls.length;
 
     const pending = { added: [], modified: [], removed: [], restartDeferred: true };
-    emit('pending', pending);
     const applied = { ...pending, restartDeferred: false };
+    pendingRaw = applied;
     emit('pending', applied);
     const native: NativeRetirementDebt = { transactionId: 'native-A', runtimeGeneration: 7, selectionIntentGeneration: 9,
       retirementState: 'UNKNOWN', reason: { code: 'LISTENER_RETIREMENT_FAILED', path: 'inbounds' } };
+    emit('pending', { ...pending, nativeRetirements: [native] });
+    expect(useAppStore.getState().pendingChanges).toEqual({ ...applied, nativeRetirements: [native] });
+    expect(getPendingMock).toHaveBeenCalledTimes(inFlight);
     finishRead({ ...pending, nativeRetirements: [native] });
     await settle();
 
+    expect(useAppStore.getState().pendingChanges).toEqual({ ...applied, nativeRetirements: [native] });
+    expect(getPendingMock).toHaveBeenCalledTimes(inFlight + 1);
+    emit('pending', pending);
+    await settle();
     expect(useAppStore.getState().pendingChanges).toEqual({ ...applied, nativeRetirements: [native] });
     off();
   });
@@ -501,6 +527,7 @@ describe('② 连接态：三条事件腿都把 proxyStatus 重拉到真值', ()
     proxyStatus = { running: false, mainGeneration: 8 } as ProxyStatus;
     emit('stopped', undefined);
     await settle();
+    expect(finishStopRead).toBeUndefined();
     finishRead(pending);
     await settle();
 
@@ -508,6 +535,9 @@ describe('② 连接态：三条事件腿都把 proxyStatus 重拉到真值', ()
     expect(useAppStore.getState().pendingChanges).toEqual(pendingRaw);
     finishStopRead(pendingRaw);
     await settle();
+    emit('pending', pending);
+    await settle();
+    expect(useAppStore.getState().pendingChanges).toEqual(pendingRaw);
     off();
   });
 });

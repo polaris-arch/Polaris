@@ -75,13 +75,11 @@ export interface PendingChangesState {
 }
 
 /**
- * 后端载荷 → store 形态的**唯一**降级口径（pull / push / 两个入口共四条腿读同一份）。
+ * 读取差集和合并原生清理收据时共用的后端载荷归一化。
  *
  * 三个 `?? []` 与 `?? false` 不是防御性洁癖：核未运行 / IPC 降级 / 旧版后端时可能拿到缺字段的
  * 对象，缺一个字段就按「那一类没有欠账」降级，绝不抛、也绝不让操作条恒亮。
  *
- * 🔴 **必须是一份**：这段降级此前在 `App.tsx` 里写了两遍（pull 一遍、push 一遍），移动入口接线时
- * 差点写成第三遍。`modified` 曾经恒空的那次退化，成因正是「pull 与 push 各持一份形状」。
  */
 export function normalizePendingChanges(
   raw: Partial<PendingNodeChanges> | null | undefined
@@ -800,7 +798,7 @@ export const useAppStore = create<AppState>((set, get) => ({
     try {
       const pending = await api.proxy.getPendingChanges();
       const latestGeneration = get().proxyStatus?.mainGeneration;
-      // A push or an accepted later pull owns the visible configuration diff.
+      // A pending invalidation or an accepted later pull supersedes this read.
       // Native retirement evidence is merged independently using its process-end floor.
       const generationAdvanced = generation !== undefined && latestGeneration !== undefined
         && latestGeneration > generation;
@@ -1020,6 +1018,52 @@ export const useAppStore = create<AppState>((set, get) => ({
     if (configSession) { refreshNeeded = true; pumpConfigRefresh(); }
   },
 }));
+
+/** One pending-summary feed per app window. */
+export function startPendingChangesSync(register: typeof api.proxy.onPendingChanges) {
+  let live = true;
+  let listening = false;
+  let off: (() => void) | undefined;
+  let reading = false;
+  let requested = false;
+
+  const pump = () => {
+    if (!live || !listening || reading || !requested) return;
+    requested = false;
+    reading = true;
+    const store = useAppStore.getState();
+    const before = store.proxyStatus?.mainGeneration;
+    void store.refreshPendingChanges(() => live).finally(() => {
+      reading = false;
+      const after = useAppStore.getState().proxyStatus?.mainGeneration;
+      // The store discarded a snapshot across this boundary. Read again from the new generation.
+      if (before !== undefined && after !== undefined && after > before) requested = true;
+      pump();
+    });
+  };
+  const refresh = () => {
+    if (!live) return;
+    appliedPendingChangesRead = ++pendingChangesRead;
+    requested = true;
+    pump();
+  };
+  const initialRead = () => {
+    listening = true;
+    refresh();
+  };
+  void register((data) => {
+    if (!live) return;
+    // The summary can be emitted after a newer one. Only native receipts carry independent ownership.
+    useAppStore.setState((state) => pendingChangesUpdate(state, normalizePendingChanges(data), false));
+    refresh();
+  }).then((unlisten) => {
+    if (!live) { unlisten(); return; }
+    off = unlisten;
+    initialRead();
+  }, initialRead);
+
+  return { refresh, dispose: () => { live = false; off?.(); } };
+}
 
 // Includes mutation results, staged-store publications and external setState
 // callers. Whole-config freshness cannot be inferred from selection context.

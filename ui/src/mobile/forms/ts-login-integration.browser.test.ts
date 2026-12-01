@@ -38,7 +38,8 @@ const heldDesktop = mode === 'desktop-switch-held' || mode === 'credential-setti
 const listeners = new Map();
 const on = name => fn => { const set = listeners.get(name) || new Set(); listeners.set(name, set); set.add(fn); return () => set.delete(fn); };
 const bus = (domain, names) => { for (const name of names) api[domain][name] = on(name); };
-bus('proxy', ['onStarted','onStopped','onLifecycle','onPendingChanges','onError','onInvalidNodes','onTailscaleStatus','onTailscaleAuth','onTailscaleLoginProgress','onMeshLoginFallback','onAutoNodeSwitched']);
+bus('proxy', ['onStarted','onStopped','onLifecycle','onError','onInvalidNodes','onTailscaleStatus','onTailscaleAuth','onTailscaleLoginProgress','onMeshLoginFallback','onAutoNodeSwitched']);
+api.proxy.onPendingChanges = async fn => on('onPendingChanges')(fn);
 bus('vpn', ['onOpenVpnStatus']);
 bus('subscription', ['onUpdateProgress','onAutoUpdate']);
 bus('config', ['onEnterPrivacyMode','onExitPrivacyMode']);

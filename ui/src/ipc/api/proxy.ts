@@ -179,8 +179,8 @@ export const proxyApi = {
    * 返回的是同一个 `PendingChangesSummary`，前端这边再分裂出第二份形状，契约就又有了两个真值源
    * （`modified` 恒空那次退化正是这么长出来的）。
    */
-  onPendingChanges(listener: (data: PendingNodeChanges) => void): () => void {
-    return listen(IPC_CHANNELS.EVENT_PROXY_PENDING_CHANGES, listener);
+  onPendingChanges(listener: (data: PendingNodeChanges) => void): Promise<() => void> {
+    return listenReady(IPC_CHANNELS.EVENT_PROXY_PENDING_CHANGES, listener);
   },
 
   /**

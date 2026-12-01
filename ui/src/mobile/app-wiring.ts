@@ -88,7 +88,7 @@ import { toast } from '@/lib/error-handler';
 import { configCanonicalText, configContentDigest } from '@/lib/staged-config';
 import { notifyDesktop, setDesktopNotificationsEnabled } from '@/lib/desktop-notify';
 import { unlockApi } from '@/ipc';
-import { iosObservedTailscaleGeneration, normalizePendingChanges, useAppStore, useEffectiveConfig } from '@/store/app-store';
+import { iosObservedTailscaleGeneration, startPendingChangesSync, useAppStore, useEffectiveConfig } from '@/store/app-store';
 import { useLatencyStore } from '@/store/use-latency-store';
 import { useSubscriptionProgressStore, subscribeSubscriptionProgressEvents } from '@/store/use-subscription-progress-store';
 import {
@@ -119,17 +119,6 @@ const UNOWNED_TAILSCALE_AUTH_KEY = '__unowned__';
  * 代价是每半分钟一次本地 IPC。逐字同桌面 `App.tsx`（系统设计 §B.3.7：事件为主、轮询兜底）。
  */
 export const MOBILE_STATUS_POLL_MS = 30_000;
-
-/**
- * 待应用差集 pull 兜底：拉当下差集写 store。
- *
- * 覆盖 PUSH 盖不住的三档（清差集 / 冷启动 / 订阅自动更新），触发点与桌面同一套。
- * 缺字段的降级走 store 里那**一份** `normalizePendingChanges`（pull 与 push 同构，
- * 两个入口共四条腿读同一口径）。失败静默 —— 差集是锦上添花，不该因拉取失败弹错。
- */
-function pullPendingChanges(): void {
-  void useAppStore.getState().refreshPendingChanges();
-}
 
 /** Share the existing endpoint status store; only the presentation stack is mobile-specific. */
 function ensureVpnAuthPanel(protocol: 'openconnect' | 'openvpn', serverId: string): void {
@@ -211,6 +200,8 @@ export function startMobileAppWiring(t: WiringT): () => void {
   const store = () => useAppStore.getState();
   const offs: Array<() => void> = [];
   let live = true;
+  const pending = startPendingChangesSync((listener) => api.proxy.onPendingChanges(listener));
+  offs.push(pending.dispose);
 
   // The system tunnel can change before the WebView finishes registering.
   const mobileOs = typeof document === 'undefined' ? undefined : document.documentElement?.dataset.mobileOs;
@@ -261,7 +252,6 @@ export function startMobileAppWiring(t: WiringT): () => void {
   } else {
     void store().refreshProxyStatus();
   }
-  pullPendingChanges();
 
   // The backend owns connection-triggered probes. force=true here would cancel its
   // longer post-connect IP warmup and start a second unlock run before debounce.
@@ -297,7 +287,7 @@ export function startMobileAppWiring(t: WiringT): () => void {
   offs.push(
     api.proxy.onStarted(() => {
       void store().refreshProxyStatus().then(() => {
-        if (live) pullPendingChanges();
+        pending.refresh();
       });
     }),
   );
@@ -306,7 +296,7 @@ export function startMobileAppWiring(t: WiringT): () => void {
       unlockFeedRevision += 1;
       store().resetUnlock();
       void store().refreshProxyStatus().then(() => {
-        if (live) pullPendingChanges();
+        pending.refresh();
       });
     }),
   );
@@ -315,12 +305,8 @@ export function startMobileAppWiring(t: WiringT): () => void {
      started/stopped 盖不住的全部**后端自驱**路径 —— 去抖重启 /「立即应用」/ drain 排空 / 崩溃自愈。
      这三条在移动端全都可达：改一次设置就会走 `switch_mode` 的去抖重启，而那条路径**不发**
      started/stopped。不接它，首页的 pid / 已运行时长最多陈旧 30s（等下一次兜底轮询）。
-     **不再 pull 差集**：后端在同一跃迁点已经 PUSH 过（`push_pending_changes` 与 `push_lifecycle`
-     严格配对），再拉一次是纯重复往返。 */
+     同一跃迁点的差集信号由共用 pending feed 负责读回。 */
   offs.push(api.proxy.onLifecycle(() => void store().refreshProxyStatus()));
-
-  /* 待应用差集 PUSH：后端 `switch_mode` 末尾 emit，载荷与 pull 腿同构。 */
-  offs.push(api.proxy.onPendingChanges((data) => store().setPendingChanges(normalizePendingChanges(data))));
 
   /* 代理错误：**分腿的全部判定在 `domain/proxy-error-routing.ts`，与桌面同一份**
      （迁出理由见该文件头注）。这条订阅是移动端 `notifyDesktop` 的主消费点 —— Android 上应用长期
@@ -445,7 +431,7 @@ export function startMobileAppWiring(t: WiringT): () => void {
      （`groupTabs[].failureDetail`，来自上面那条进度流的 `failed` 帧），它活到下一次更新为止 ——
      比 2.2s 的 toast 更适合「这条订阅现在是停更的」这种持续为真的状态，再加一条 toast 是同一事实
      的第二份低精度副本。这里要的是差集：自动更新会改节点集，而 PUSH 与本事件异步并行。 */
-  offs.push(api.subscription.onAutoUpdate(() => pullPendingChanges()));
+  offs.push(api.subscription.onAutoUpdate(pending.refresh));
 
   /* 登录期出口让位（桌面 `App.tsx` 那条，逐字同口径）。选中账号制 TS 全隧道出口而登录尚未就绪时，
      后端把默认路由**零重启热切成 direct** 并发 `engaged:true`；就绪或关开关后切回发 `engaged:false`。
@@ -486,7 +472,7 @@ export function startMobileAppWiring(t: WiringT): () => void {
   /* ── ③ 30s 兜底轮询 ──────────────────────────────────────────────────────── */
   const poll = setInterval(() => void store().refreshProxyStatus(), MOBILE_STATUS_POLL_MS);
   const onForeground = () => {
-    if (document.visibilityState === 'visible') void store().refreshProxyStatus();
+    if (document.visibilityState === 'visible') void store().refreshProxyStatus().then(pending.refresh);
   };
   if (typeof document !== 'undefined') document.addEventListener('visibilitychange', onForeground);
 

@@ -23,7 +23,7 @@ import { useTailscaleLoginProgressStore } from '@/store/use-tailscale-login-prog
 import { claimLoginUrl, loginAttemptActive, mainAuthUrlOwner, openLoginUrl } from '@/domain/tailscale-login-progress';
 import { useEffect, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
-import { normalizePendingChanges, useAppStore, useEffectiveConfig } from './store/app-store';
+import { startPendingChangesSync, useAppStore, useEffectiveConfig } from './store/app-store';
 import type { UnlockDisplayState } from './store/app-store';
 import { subscribeLatencyEvents, useLatencyStore } from './store/use-latency-store';
 import {
@@ -84,19 +84,6 @@ function ensureVpnAuthDialog(protocol: 'openconnect' | 'openvpn', serverId: stri
 
 
 /**
- * R2 待应用差集 pull 兜底：拉当下差集写 store（覆盖 PUSH 盖不住的清差集/冷启/订阅刷新——对齐 上游的
- * started/stopped/挂载/订阅自动更新触发点，见 vault 的节点变更重启设计 §5.3）。
- *
- * 后端返回体已收口为 `{added, modified, removed}`（pull 与 push 同一个结构，无适配层）。
- * 缺字段的降级走 `normalizePendingChanges`（store 里那**一份**口径，pull/push/两个入口共用；
- * 此前 pull 与 push 各写了一遍 `?? []`，见该函数头注）。
- * 失败静默（差集是锦上添花，不该因拉取失败弹错）。
- */
-function pullPendingChanges(): void {
-  void useAppStore.getState().refreshPendingChanges();
-}
-
-/**
  * 「提权助手可升级」→ 全局可操作 toast（腿 B 的全部判定与副作用，抽成具名导出供单测直断言，
  * 不必整棵渲染 App —— 同 `handleProxyErrorEvent` 的形态）。
  *
@@ -150,6 +137,7 @@ export default function App() {
   const servers = useAppStore((s) => s.servers);
   const config = useAppStore((s) => s.config);
   const privacyMode = useAppStore((s) => s.privacyMode);
+  const pendingSync = useRef<ReturnType<typeof startPendingChangesSync> | null>(null);
   /** 每个节点只记最后一个登录 URL，配置对账时同步驱逐，避免长会话按 URL 永久增长。 */
   const tsAuthSeen = useRef<Map<string, string>>(new Map());
 
@@ -246,8 +234,6 @@ export default function App() {
   useEffect(() => {
     const releaseConfig = acquireConfigSync({ scope: 'main' });
     void refreshProxyStatus();
-    // R2 挂载首拉待应用差集（上游 4 触发点之「挂载」）：window 重建后 store 为空时水合操作条。
-    pullPendingChanges();
     return releaseConfig;
   }, [refreshProxyStatus]);
 
@@ -368,18 +354,20 @@ export default function App() {
   // 不在 store 的 startProxy/stopProxy 里直接写 proxyStatus——那样只有「本窗口发起的启停」会刷新，
   // 托盘浮层发起的不会。走事件则三个来源（Home 按钮 / 托盘 / 后端自愈重启）统一收敛。
   useEffect(() => {
+    const pending = startPendingChangesSync((listener) => api.proxy.onPendingChanges(listener));
+    pendingSync.current = pending;
     const offStarted = api.proxy.onStarted(() => {
-      // R2 pull 兜底：重启落地 → 起核快照刷新 → 待应用差集清空/更新（PUSH 的重启腿留下的 added 由此清）。
-      void refreshProxyStatus().then(pullPendingChanges);
+      void refreshProxyStatus().then(pending.refresh);
     });
     const offStopped = api.proxy.onStopped(() => {
       useAppStore.getState().resetUnlock();
-      // R2 pull 兜底：停核 → 无起核快照 → 差集恒空（操作条自然卸载）。
-      void refreshProxyStatus().then(pullPendingChanges);
+      void refreshProxyStatus().then(pending.refresh);
     });
     return () => {
       offStarted();
       offStopped();
+      pendingSync.current = null;
+      pending.dispose();
     };
   }, [refreshProxyStatus]);
 
@@ -387,9 +375,8 @@ export default function App() {
   // proxyStarted/Stopped 盖不住的全部**后端自驱**路径（去抖重启 /「立即应用」/ drain 排空 / 崩溃自愈）。
   //
   // 这里只做一件事：重拉连接态。载荷刻意不带 pid/startTime（权威源是 `proxy:getStatus`，事件只作
-  // 变更信号——同 `onStarted` 头注那条既定结论），故收到即 `refreshProxyStatus()`。**不再 pull 差集**：
-  // 后端在同一跃迁点已经 PUSH 了差集（`push_pending_changes` 与 `push_lifecycle` 严格配对），
-  // 这里再拉一次纯属重复的往返。
+  // 变更信号——同 `onStarted` 头注那条既定结论），故收到即 `refreshProxyStatus()`。
+  // 同一跃迁点的差集信号由共用 pending feed 负责读回。
   //
   // 修的是：此前内部重启后 `proxyStatus` 无人刷新 ⇒ 首页 pid / 已运行时长最多陈旧 30s（到下一次
   // 兜底轮询才对上）。「应用中…」的收场归 PendingChangesBar 自己那条订阅（它要的是结局，不是连接态）。
@@ -397,17 +384,6 @@ export default function App() {
     const off = api.proxy.onLifecycle(() => void refreshProxyStatus());
     return off;
   }, [refreshProxyStatus]);
-
-  // 待应用差集 PUSH（R2）：后端 `switch_mode` 末尾 emit `event:proxyPendingChanges`，
-  // 载荷与 pull 腿**同构**（`{added, modified, removed}`，后端同一个 `PendingChangesSummary`）。
-  // 收到即写 store → 待应用操作条渲染/更新。清差集（重启落地/停核/冷启）由上方 started/stopped +
-  // 挂载/订阅 pull 兜底（PUSH 盖不住的边缘态）。
-  useEffect(() => {
-    const off = api.proxy.onPendingChanges((data) =>
-      useAppStore.getState().setPendingChanges(normalizePendingChanges(data))
-    );
-    return off;
-  }, []);
 
   // 代理错误：分腿的**全部判定**在 `domain/proxy-error-routing.ts`（2026-09-06 从本文件整段迁出，
   // 迁出理由与「Android 上哪几条不可达」见该文件头注）—— 移动入口 `mobile/app-wiring.ts` 读的是
@@ -618,9 +594,8 @@ export default function App() {
   // 手动刷新的三态 toast 走 NodesScreen/SubDialog（updateServers 命令），不经本通道。
   useEffect(() => {
     const off = api.subscription.onAutoUpdate((data) => {
-      // R2 pull 兜底：自动更新结果事件与 switch_mode 的 PUSH 异步并行；此处再拉一次权威差集，
-      // 覆盖事件先到、窗口重建或 PUSH 丢失的边缘态。手动刷新仍由 switch_mode 的 PUSH 正常更新。
-      pullPendingChanges();
+      // 自动更新结果和差集事件并行，复用共用 feed 读回。
+      pendingSync.current?.refresh();
       if (!data.success) {
         toast.error(t('nodes.subAutoUpdateFail'), subscriptionErrorDetail(data, t));
       }

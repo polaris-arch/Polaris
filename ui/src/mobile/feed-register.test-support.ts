@@ -88,7 +88,7 @@ const SUB_PROGRESS_FED: Anchor = { file: 'ui/src/mobile/app-wiring.ts', mustCont
 const VPN_FED: Anchor = { file: 'ui/src/lib/app-vpn-status-sync.ts', mustContain: 'setOpenVpn(status)' };
 /** 🔴 本表落地当天抓到的那条（批 18 接上）。摘掉它，`invalidNodes` 立刻退回「读点在、没有写入方」。 */
 const INVALID_NODES_FED: Anchor = { file: 'ui/src/mobile/app-wiring.ts', mustContain: 'api.proxy.onInvalidNodes(' };
-const PENDING_FED: Anchor = { file: 'ui/src/mobile/app-wiring.ts', mustContain: 'setPendingChanges(normalizePendingChanges(data))' };
+const PENDING_FED: Anchor = { file: 'ui/src/mobile/app-wiring.ts', mustContain: 'startPendingChangesSync((listener) => api.proxy.onPendingChanges(listener))' };
 const STAGED_FED: Anchor = { file: 'ui/src/mobile/MobilePendingBar.tsx', mustContain: 'useStagedConfigStore.getState().save()' };
 /** 隐私锁在移动端没有生产端 —— 设置页那一行如实写着，且那句话是用户可见的。 */
 
@@ -198,7 +198,6 @@ export const MOBILE_FEEDS: readonly FeedEntry[] = [
   { id: 'useAppStore.setUnlockProgress', role: 'action', disposition: act(STORE_APP), note: '应用级 progress 事件逐个更新服务徽章。' },
   { id: 'useAppStore.resetUnlock', role: 'action', disposition: act(STORE_APP), note: 'Rust 失效事件确认已停核或出口无效时复位检测态。' },
   { id: 'useAppStore.setIpInfo', role: 'action', disposition: act(STORE_APP), note: '写出口 IP 探测结果（首页自持那条腿的落库口）。' },
-  { id: 'useAppStore.setPendingChanges', role: 'action', disposition: act(STORE_APP), note: '写待应用差集（PUSH 帧与 pull 兜底两个入口共用同一份归一化）。' },
   { id: 'useAppStore.setInvalidNodes', role: 'action', disposition: act(STORE_APP), note: '写启动 gate 剔除的无效节点表（批 18 接上的那条订阅的落点）。它出现在本表上这件事本身就是判据的一部分：`app-wiring.ts` 那条写调用刻意不走本地的 `store()` 速记，否则写入方在本表的取材面上是隐形的，摘掉订阅不会有任何东西红。' },
   { id: 'useAppStore.beginUnlockCheck', role: 'action', disposition: act(STORE_APP), note: '标记解锁检测开始（进行态要能看见，否则用户会以为没反应再点一次）。' },
   { id: 'useAppStore.applyUnlockSnapshot', role: 'action', disposition: act(STORE_APP), note: '写解锁检测终态（应用级事件与手动 `unlockApi.run` 返回值共用）。' },
@@ -207,7 +206,6 @@ export const MOBILE_FEEDS: readonly FeedEntry[] = [
      下面四条**第一次**出现在这张面上。它们一直都在（十余条应用级订阅的主流写法就是 `store().<写腿>`），
      只是取材面看不见 —— 「有一格状态没人问过谁写它」正是本表要抓的那一档，而它们自己躲在写法后面。 */
   { id: 'useAppStore.refreshProxyStatus', role: 'action', disposition: act(STORE_APP), note: '重拉连接态。`startProxy`/`stopProxy` **故意不写** `proxyStatus`（`app-store.ts:396`）—— 托盘等别的入口也能启停，只有走事件才让多处收敛，故这条重拉腿是连接态唯一的落库口。' },
-  { id: 'useAppStore.refreshPendingChanges', role: 'action', disposition: act(STORE_APP), note: '按推送顺序和运行核代次回读待应用状态；原生清理凭据按自己的归属合并。' },
   { id: 'useAppStore.setPrivacyMode', role: 'action', disposition: act(STORE_APP), note: '写隐私锁开关态。挂载时从后端回读一次（Android 会非自愿回收进程，进程内 `AtomicBool` 不足以还原），此后由进入/退出两条事件维持。' },
   { id: 'useAppStore.setTailscaleStatus', role: 'action', disposition: act(STORE_APP), note: '写 Tailscale 原始状态帧。整帧落库是刻意的：`deriveTsExitWarning` 要的 `peers` / `backendState` 都在里面，丢了它「选中的出口设备在线但没广告出口」这类形态在产品里永不可达。' },
   { id: 'useAppStore.setIosObservedTailscaleSnapshot', role: 'action', disposition: act(STORE_APP), note: '只读快照随当前 iOS 系统 VPN 代次附着，离场清掉，不进入托管 STATUS 或登录缓存。' },

@@ -48,7 +48,7 @@ vi.mock('@/ipc', () => {
       onLifecycleReady: async () => noop(),
       onStartedReady: async () => noop(),
       onStoppedReady: async () => noop(),
-      onPendingChanges: noop,
+      onPendingChanges: async () => noop(),
       onError: noop,
       onTailscaleStatus: noop,
       onTailscaleAuth: noop,
