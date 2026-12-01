@@ -3389,7 +3389,7 @@
     "unavailable": "無法使用",
     "direct": "直連",
     "block": "阻斷",
-    "choose": "自動選節點",
+    "choose": "節點自動選擇",
     "intentSaved": "自動選擇已儲存，尚未確認切換。",
     "manualSaved": "手動選擇已儲存。",
     "selectionChanged": "選擇已更新，請查看目前連線節點。",
