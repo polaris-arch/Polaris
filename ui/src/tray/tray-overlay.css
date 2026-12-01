@@ -224,7 +224,7 @@ body {
 }
 
 .tray-menu .tray-lat {
-  max-inline-size: 45%;
+  max-width: 45%;
   margin-inline: auto 0;
   text-align: end;
   white-space: normal;
