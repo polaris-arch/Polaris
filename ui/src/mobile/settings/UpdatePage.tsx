@@ -412,7 +412,7 @@ export function UpdatePage({ config, update, commit }: MobileSettingsPageProps):
           }
         />
         <SettingsRow
-          stacked
+          inlineField
           id="rule-resource-interval"
           label={t('mobileSettings.update.ruleResourceInterval')}
           descDetails={<>{t('mobileSettings.update.ruleResourceIntervalDesc')} {t('mobileSettings.update.ruleResourceScopeNote')}</>}
@@ -684,7 +684,7 @@ export function UpdatePage({ config, update, commit }: MobileSettingsPageProps):
 
         */}
         <SettingsRow
-          stacked
+          inlineField
           id="update-channel"
           label={t('settings.update.appChannel')}
           descDetails={t('settings.update.appChannelDesc')}
@@ -707,7 +707,7 @@ export function UpdatePage({ config, update, commit }: MobileSettingsPageProps):
       <SettingsGroup header={t('settings.update.subBlock')}>
         <SettingsRow
           first
-          stacked
+          inlineField
           id="update-interval"
           label={t('settings.update.intervalCard')}
           descDetails={t('mobileSettings.update.subscriptionIntervalDesc')}
@@ -746,7 +746,7 @@ export function UpdatePage({ config, update, commit }: MobileSettingsPageProps):
           }
         />
         <SettingsRow
-          stacked
+          inlineField
           id="sub-channel"
           label={t('settings.update.subChannel')}
           descDetails={t('settings.update.subChannelDesc')}
@@ -767,7 +767,7 @@ export function UpdatePage({ config, update, commit }: MobileSettingsPageProps):
       <SettingsGroup header={t('resources.ghProxy')}>
         <SettingsRow
           first
-          stacked
+          inlineField
           id="gh-proxy"
           label={t('resources.ghProxy')}
           descDetails={<>{t('mobileSettings.update.ghScopeNote')} {t('settings.update.ghNote')}</>}

@@ -3437,7 +3437,8 @@
     "featureOn": "已开启自动选择",
     "featureOff": "已关闭自动选择",
     "fixedCurrent": "已固定当前节点",
-    "fixCurrentHint": "将各自动组固定到当前节点",
+    "chooseHint": "开启后，可在节点列表选择「自动」，由当前分组选择节点",
+    "fixCurrentHint": "关闭后，各自动分组将使用当前节点",
     "tcpNode": "TCP 节点"
   },
   "measurement": {

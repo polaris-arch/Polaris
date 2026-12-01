@@ -147,11 +147,10 @@ export function NetworkPage({ config, update, commit }: MobileSettingsPageProps)
 
   return (
     <>
-      <SavedAutoSelectControls t={t} variant="switch" settingsLayout="mobile" />
       <SettingsGroup header={t('settings.network.interfaceBlock')}>
         <SettingsRow
           first
-          stacked
+          inlineField
           id="direct-interface"
           label={t('settings.network.directInterface')}
           descDetails={t('settings.network.directInterfaceDesc')}
@@ -168,7 +167,7 @@ export function NetworkPage({ config, update, commit }: MobileSettingsPageProps)
           }
         />
         <SettingsRow
-          stacked
+          inlineField
           id="proxy-interface"
           label={t('settings.network.proxyInterface')}
           descDetails={t('settings.network.proxyInterfaceDesc')}
@@ -199,7 +198,7 @@ export function NetworkPage({ config, update, commit }: MobileSettingsPageProps)
             见 `mobile/home/MobileHomeScreen.tsx` 的 `MOBILE_TAKEOVER`）⇒ 前提恒成立，那句话既永远
             不会显示，措辞还叫用户「在主页把接管方式切到 TUN」—— 主页已经没有那颗控件了。 */}
         <SettingsRow
-          stacked
+          inlineField
           id="webrtc-leak"
           label={t('settings.network.webrtcLeakProtection')}
           descDetails={t('settings.network.webrtcLeakDesc')}
@@ -215,7 +214,7 @@ export function NetworkPage({ config, update, commit }: MobileSettingsPageProps)
             </MobileSelect>
           }
         />
-        <SettingsRow stacked id="utls-policy" label={t('settings.utls.label')}
+        <SettingsRow inlineField id="utls-policy" label={t('settings.utls.label')}
           descDetails={t('settings.utls.description')}
           hint={[isSavedUtlsSelection(config.utlsPolicy) ? t('node.utls.savedHint') : null, tlsFingerprintStatus(tlsFingerprints, t)].filter(Boolean).join(' ') || undefined}
           control={
@@ -287,6 +286,7 @@ export function NetworkPage({ config, update, commit }: MobileSettingsPageProps)
             />
           }
         />
+        <SavedAutoSelectControls t={t} variant="switch" settingsLayout="mobile" />
         {toggleRow(
           'periodic-speed-test',
           'settings.network.periodicSpeedTest',
@@ -316,7 +316,7 @@ export function NetworkPage({ config, update, commit }: MobileSettingsPageProps)
           }
         />
         <SettingsRow
-          stacked
+          inlineField
           id="speed-test-concurrency"
           label={t('settings.network.speedTestConcurrency')}
           descDetails={t('settings.network.speedTestConcurrencyDesc')}

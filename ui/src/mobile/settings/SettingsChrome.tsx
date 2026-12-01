@@ -37,6 +37,7 @@ const CARD: CSSProperties = {
 };
 
 const CARD_HEADER: CSSProperties = {
+  overflowWrap: 'anywhere',
   color: 'hsl(var(--fg-dim))',
   fontSize: '0.75rem',
   fontWeight: 600,
@@ -49,7 +50,7 @@ const ROW: CSSProperties = {
   display: 'flex',
   alignItems: 'center',
   flexWrap: 'wrap',
-  gap: '12px',
+  gap: '4px 8px',
   minHeight: 'var(--tap-min)',
   boxSizing: 'border-box',
   padding: '6px 0',
@@ -67,6 +68,7 @@ const ROW_TEXT: CSSProperties = {
 };
 
 const ROW_LABEL: CSSProperties = {
+  overflowWrap: 'anywhere',
   fontSize: '0.875rem',
   fontWeight: 500,
   lineHeight: 1.35,
@@ -80,6 +82,10 @@ const ROW_DESC: CSSProperties = {
 };
 
 const CONTROL_SLOT: CSSProperties = { flex: '0 0 auto', display: 'flex', alignItems: 'center', gap: '8px', maxWidth: '100%' };
+
+// Size fields against their own card, including when it occupies a single fold pane.
+const FIELD_LABEL: CSSProperties = { ...ROW_TEXT, flex: '1 1 6.5rem', maxWidth: '14rem', overflowWrap: 'anywhere' };
+const FIELD_CONTROL: CSSProperties = { ...CONTROL_SLOT, flex: '1 1 8rem', maxWidth: '20rem', minWidth: 0 };
 
 /** 控件放不进标题行时的整行堆叠（spec「compact」第二条）。 */
 const ROW_STACKED: CSSProperties = { ...ROW, flexDirection: 'column', alignItems: 'stretch' };
@@ -113,6 +119,8 @@ export interface SettingsRowProps {
   control?: ReactNode;
   /** 控件与标题不同行（长输入框、分段控件）。 */
   stacked?: boolean;
+  /** A picker or short field that can share a line with its label. */
+  inlineField?: boolean;
   first?: boolean;
 }
 
@@ -126,6 +134,7 @@ export function SettingsRow({
   hint,
   control,
   stacked,
+  inlineField,
   first,
 }: SettingsRowProps): ReactElement {
   const base = stacked ? ROW_STACKED : first ? ROW_FIRST : ROW;
@@ -136,9 +145,9 @@ export function SettingsRow({
   );
   return (
     <div style={style} data-setting={id}>
-      <div style={ROW_TEXT}>
+      <div style={inlineField ? FIELD_LABEL : ROW_TEXT}>
         {desc === undefined && info ? (
-          <span style={{ ...ROW_LABEL, display: 'flex', alignItems: 'center' }}>{label}{info}</span>
+          <span style={{ ...ROW_LABEL, display: 'flex', alignItems: 'center' }}><span>{label}</span>{info}</span>
         ) : <span style={ROW_LABEL}>{label}</span>}
         {desc !== undefined && (info ? <div style={ROW_DESC}>{info}</div> : <span style={ROW_DESC}>{desc}</span>)}
         {/* 顺序刻意是 `hint` 在前、`problem` 在后：两条并存时，红字是更急的那一条，压在最下面
@@ -160,7 +169,7 @@ export function SettingsRow({
         )}
       </div>
       {control !== undefined && (
-        <div style={stacked ? { ...CONTROL_SLOT, paddingTop: '8px' } : CONTROL_SLOT}>{control}</div>
+        <div style={inlineField ? FIELD_CONTROL : CONTROL_SLOT}>{control}</div>
       )}
     </div>
   );
@@ -343,7 +352,7 @@ export function MobileSelect({
       aria-label={ariaLabel}
       disabled={disabled}
       onChange={(e) => onChange(e.currentTarget.value)}
-      style={{ ...FIELD, minWidth: '150px' }}
+      style={FIELD}
     >
       {children}
     </AppSelect>

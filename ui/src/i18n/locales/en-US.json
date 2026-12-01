@@ -3437,7 +3437,8 @@
     "featureOn": "Automatic selection enabled",
     "featureOff": "Automatic selection disabled",
     "fixedCurrent": "Current nodes pinned",
-    "fixCurrentHint": "Pin each Auto group to its current node",
+    "chooseHint": "Enable this to choose Auto in the node list and let the group select a node",
+    "fixCurrentHint": "Turning this off pins each Auto group to its current node",
     "tcpNode": "TCP node"
   },
   "measurement": {

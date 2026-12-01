@@ -1648,6 +1648,9 @@ body:has(.pending-bar.show) #toast-stack{
 .swt:disabled{ opacity:.42; cursor:not-allowed; }
 
 /* 设置项与其从属内容按一个整体分组：组内不画线，完整设置项之间统一画线。 */
+.screen[data-sec] .set-block .set-row{ flex-wrap:wrap; gap:4px 10px; padding-block:8px; }
+.screen[data-sec] .set-block .sr-tx:not(:last-child){ flex:1 1 10rem; max-width:16rem; overflow-wrap:anywhere; }
+.screen[data-sec] .set-block .sr-ctl{ max-width:100%; }
 .set-row-group{ border-bottom:1px solid hsl(var(--hair)); }
 .set-row-group:last-child{ border-bottom:0; }
 .set-row-group > .set-row{ border-bottom:0; }

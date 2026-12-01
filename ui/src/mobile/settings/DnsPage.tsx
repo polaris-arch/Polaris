@@ -316,7 +316,7 @@ export function DnsPage({ config, update, commit }: MobileSettingsPageProps): Re
       <SettingsGroup header={t('settings.dns.resolverBlock')}>
         <SettingsRow
           first
-          stacked
+          inlineField
           id="connection-resolution"
           label={t('settings.dns.connectionResolution')}
           descDetails={t('settings.dns.connectionResolutionHint')}
@@ -412,7 +412,7 @@ export function DnsPage({ config, update, commit }: MobileSettingsPageProps): Re
           }
         />
         <SettingsRow
-          stacked
+          inlineField
           id="dns-timeout"
           label={t('settings.advanced.dnsTimeout')}
           descDetails={t('settings.advanced.dnsTimeoutDesc')}
@@ -438,7 +438,7 @@ export function DnsPage({ config, update, commit }: MobileSettingsPageProps): Re
       <SettingsGroup header={t('settings.dns.nodeResolverBlock')}>
         <SettingsRow
           first
-          stacked
+          inlineField
           id="race-strategy"
           label={t('settings.dns.raceStrategy')}
           descDetails={
@@ -462,7 +462,7 @@ export function DnsPage({ config, update, commit }: MobileSettingsPageProps): Re
             没有它，选了「单上游」就没有任何地方能指定那个上游。 */}
         {dns.resolveNodeDomainsAhead === false && (
           <SettingsRow
-            stacked
+            inlineField
             id="node-resolver-single"
             label={t('settings.advanced.nodeResolverSingleLabel')}
             descDetails={t('settings.advanced.nodeResolverSingleHint')}
@@ -725,7 +725,7 @@ function DnsDefaultsRows({
   return (
     <>
       <SettingsRow
-        stacked
+        inlineField
         id="dns-default-action"
         label={t('settings.dns.defaultUnmatched')}
         control={
@@ -743,7 +743,7 @@ function DnsDefaultsRows({
       />
       {actionValue === 'fakeIp' && (
         <SettingsRow
-          stacked
+          inlineField
           id="dns-real-query-fallback"
           label={t('settings.dns.realQueryFallback')}
           descDetails={t('settings.dns.realQueryFallbackHint')}
@@ -762,7 +762,7 @@ function DnsDefaultsRows({
       {/* Hosts 优先这一档才有兜底可言（同桌面：非 hostsFirst 时整行不画，不画成禁用）。 */}
       {hostsFirst && (
         <SettingsRow
-          stacked
+          inlineField
           id="dns-default-fallback"
           label={t('rules.dnsHostsFallback')}
           control={

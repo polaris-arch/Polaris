@@ -78,6 +78,9 @@
 .ms-flow .ms-card {
   break-inside: avoid;
 }
+.ms-card .m-info-icon-only { flex: none; }
+.ms-card .mr-sel-trigger { max-width: 100%; min-width: 0; min-height: var(--tap-min); }
+.ms-card .mr-sel-val { min-width: 0; white-space: normal; overflow-wrap: anywhere; }
 
 .ms-force-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .ms-force-head > span { min-width: 0; overflow-wrap: anywhere; }

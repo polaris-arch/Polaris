@@ -27,20 +27,24 @@ export function AutoSelectControls({ config, accept, t, getCurrentConfig, target
   const group = status.report?.nativeAutoGroups.find(group => group.target.scope === target.scope
     && group.target.subscriptionId === target.subscriptionId);
   const actual = status.runtimeCurrent && group?.confirmed ? members.find(server => server.id === group.actualServerId) : undefined;
-  if (variant === 'switch') return <div data-auto-select-controls="" data-auto-select-scope={target.scope}
-    data-auto-select-subscription={target.subscriptionId} aria-busy={busy} data-exit-write="auto-select-mode">
-    {renderSettingsSwitch ? renderSettingsSwitch({
-      label: t('autoSelect.choose'), tip: featureEnabled ? t('autoSelect.fixCurrentHint') : undefined,
-      checked: featureEnabled, disabled: busy, onChange: enabled => { void run({ kind: 'setEnabled', enabled }); },
-      feedback: status.failed || feedback ? <>{status.failed && <button type="button" onClick={status.refresh} disabled={status.loading} data-tip={t('autoSelect.loadFailed')}>{t('autoSelect.refresh')}</button>}
-        {feedback && <span role="status" aria-live="polite" data-auto-select-feedback={feedback.tone}>{feedback.text}</span>}</> : undefined,
-    }) : <SettingsRow id="auto-select-mode" first label={t('autoSelect.choose')}
-      desc={featureEnabled ? t('autoSelect.fixCurrentHint') : undefined}
-      hint={<>{status.failed && <button type="button" onClick={status.refresh} disabled={status.loading}>{t('autoSelect.refresh')}</button>}
-        {feedback && <span role="status" aria-live="polite" data-auto-select-feedback={feedback.tone}>{feedback.text}</span>}</>}
-      control={<MobileSwitch checked={featureEnabled} disabled={busy} ariaLabel={t('autoSelect.choose')}
-        onChange={enabled => run({ kind: 'setEnabled', enabled })} />} />}
-  </div>;
+  if (variant === 'switch') {
+    const label = t('autoSelect.choose');
+    const tip = t(featureEnabled ? 'autoSelect.fixCurrentHint' : 'autoSelect.chooseHint');
+    const onChange = (enabled: boolean) => { void run({ kind: 'setEnabled', enabled }); };
+    const feedbackContent = status.failed || feedback ? <>
+      {status.failed && <button type="button" onClick={status.refresh} disabled={status.loading} data-tip={t('autoSelect.loadFailed')}>{t('autoSelect.refresh')}</button>}
+      {feedback && <span role="status" aria-live="polite" data-auto-select-feedback={feedback.tone}>{feedback.text}</span>}
+    </> : undefined;
+    return (
+      <div className={renderSettingsSwitch ? 'set-row-group' : undefined} data-auto-select-controls="" data-auto-select-scope={target.scope}
+        data-auto-select-subscription={target.subscriptionId} aria-busy={busy} data-exit-write="auto-select-mode">
+        {renderSettingsSwitch ? renderSettingsSwitch({ label, tip, checked: featureEnabled, disabled: busy, onChange, feedback: feedbackContent }) : (
+          <SettingsRow id="auto-select-mode" label={label} descDetails={tip} hint={feedbackContent}
+            control={<MobileSwitch checked={featureEnabled} disabled={busy} ariaLabel={label} onChange={onChange} />} />
+        )}
+      </div>
+    );
+  }
   return <section className={`auto-choice auto-choice-${variant}${selected ? ' on' : ''}`} data-auto-select-controls="" data-auto-select-scope={target.scope} data-auto-select-subscription={target.subscriptionId}
     aria-label={t('autoSelect.auto')} aria-busy={busy}>
     <div className="auto-choice-head">

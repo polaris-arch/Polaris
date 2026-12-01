@@ -56,6 +56,7 @@ it('pending native quality does not inherit an App subscription pause', () => {
 it('mobile settings uses its existing touch-sized row and switch, not desktop-only CSS', () => {
   const html = renderToStaticMarkup(<AutoSelectControls config={config} accept={() => {}} t={key => key} variant="switch" settingsLayout="mobile" />);
   expect(html).toContain('data-setting="auto-select-mode"'); expect(html).toContain('min-width:var(--tap-min)');
+  expect(html).toContain('aria-haspopup="dialog"');
   expect(html).not.toContain('class="set-row"'); expect(html).toContain('role="switch"');
 });
 
@@ -85,7 +86,7 @@ it('desktop settings supplies the presentation and mobile source has no desktop 
 it('desktop disabled mode keeps the compact label and does not add an empty feedback area', () => {
   const html = renderToStaticMarkup(<AutoSelectControls config={{ ...config, autoSelectEnabled: false }} accept={() => {}} t={key => key} variant="switch" renderSettingsSwitch={desktopSwitch} />);
   expect(html).toContain('aria-checked="false"');
-  expect(html).not.toContain('autoSelect.fixCurrentHint');
+  expect(html).toContain('data-tip="autoSelect.chooseHint"');
   expect(html).not.toContain('set-row-details');
 });
 

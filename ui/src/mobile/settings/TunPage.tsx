@@ -191,7 +191,7 @@ export function TunPage({ config, update, commit }: MobileSettingsPageProps): Re
           取默认（Polaris 不持有平台 → MTU 表），故占位符只说「内核默认」、不写数字。 */}
       <SettingsRow
         first
-        stacked
+        inlineField
         id="tun-mtu"
         label="MTU"
         descDetails={t('settings.tun.mtuDesc')}
@@ -225,7 +225,7 @@ export function TunPage({ config, update, commit }: MobileSettingsPageProps): Re
         }
       />
       <SettingsRow
-        stacked
+        inlineField
         id="tun-nat-type"
         label={t('settings.tun.natType')}
         descDetails={t('settings.tun.natTypeDesc')}

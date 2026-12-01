@@ -74,7 +74,7 @@ export function DisplayPage({ config, update, commit }: MobileSettingsPageProps)
       <SettingsGroup header={t('settings.nav.appearance')}>
         <SettingsRow
           first
-          stacked
+          inlineField
           id="language"
           label={t('settings.appearance.language')}
           descDetails={t('settings.display.languageDesc')}
@@ -101,7 +101,7 @@ export function DisplayPage({ config, update, commit }: MobileSettingsPageProps)
           }
         />
         <SettingsRow
-          stacked
+          inlineField
           id="theme"
           label={t('settings.appearance.theme')}
           control={

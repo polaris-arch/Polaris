@@ -3437,7 +3437,8 @@
     "featureOn": "已開啟自動選擇",
     "featureOff": "已關閉自動選擇",
     "fixedCurrent": "已固定目前節點",
-    "fixCurrentHint": "將各自動群組固定至目前節點",
+    "chooseHint": "開啟後，可在節點列表選擇「自動」，由目前群組選擇節點",
+    "fixCurrentHint": "關閉後，各自動群組將使用目前的節點",
     "tcpNode": "TCP 節點"
   },
   "measurement": {
