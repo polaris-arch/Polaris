@@ -1003,6 +1003,14 @@ body:has(.pending-bar.show) #toast-stack{
  * 挤压 flex:1 的搜索框；内容真超出时触发器仍按内容自然变宽（min-width 只是下限，如 en 的 "Social"）。
  * 落本覆盖层而非 prototype.css：`.ap-cat` 是端口新增的类（原型该位置是平铺 chips，无对应元素）。 */
 .ap-toolbar .ap-cat{ min-width:96px; }
+
+/* Let policy controls wrap below the app name and category without squeezing either label. */
+.app-card{ flex-wrap:wrap; align-content:start; align-items:start; row-gap:6px; }
+.app-card > .app-tx{ flex-basis:min(13ch, 60%); }
+.app-card > .app-pol{ margin-inline-start:auto; max-inline-size:100%; text-align:start; }
+.app-card > .app-tx > :is(b, div),
+.app-card > .app-pol > span:last-child{ white-space:normal; overflow-wrap:anywhere; }
+
 /* ══════════ 资源库行：状态标签紧跟规则集名称 ══════════
  * 真机反馈「下载状态应该在规则集名称后面」的落点。只在 DOM 上把 `.cat-badge` 挪到 `.cat-nm` 之后
  * 是不够的 —— 生效的行布局是 prototype.css:1076 的
