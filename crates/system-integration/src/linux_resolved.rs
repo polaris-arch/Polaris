@@ -541,7 +541,7 @@ impl<Ops: LinuxResolvedOps, Fs: MarkerFs> LinuxResolvedController<Ops, Fs> {
         )
     }
 
-    fn restore_live(&mut self, raw: String, mut marker: LiveDnsMarker) -> Result<(), String> {
+    fn restore_live(&mut self, raw: String, mut marker: LiveDnsMarker) -> Result<bool, String> {
         let _marker_lock = self
             .marker
             .fs
@@ -559,7 +559,7 @@ impl<Ops: LinuxResolvedOps, Fs: MarkerFs> LinuxResolvedController<Ops, Fs> {
                 && !snapshot.cleanup_pending
                 && snapshot.settings == marker.host_effect.original
         }) {
-            return self.replace_raw(&Some(raw), &None);
+            return self.replace_raw(&Some(raw), &None).map(|()| false);
         }
         let snapshot = match current {
             Ok(snapshot) if marker.scope_matches(&snapshot) && snapshot.owned => snapshot,
@@ -570,7 +570,7 @@ impl<Ops: LinuxResolvedOps, Fs: MarkerFs> LinuxResolvedController<Ops, Fs> {
         self.replace_raw(&Some(raw), &Some(restoring.clone()))?;
         match self.ops.compare(&snapshot, false)? {
             Change::Gone(proof) if proof.matches(&marker.host_effect.before) => {
-                self.replace_raw(&Some(restoring), &None)
+                self.replace_raw(&Some(restoring), &None).map(|()| false)
             }
             Change::Changed(after)
                 if marker.scope_matches(&after)
@@ -578,7 +578,7 @@ impl<Ops: LinuxResolvedOps, Fs: MarkerFs> LinuxResolvedController<Ops, Fs> {
                     && !after.cleanup_pending
                     && after.settings == marker.host_effect.original =>
             {
-                self.replace_raw(&Some(restoring), &None)
+                self.replace_raw(&Some(restoring), &None).map(|()| true)
             }
             _ => Err("Linux DNS exact restore remains unconfirmed".into()),
         }
@@ -647,6 +647,11 @@ impl<Ops: LinuxResolvedOps, Fs: MarkerFs> LinuxResolvedController<Ops, Fs> {
 
     /// 有 marker 才恢复；恢复成功后再清 marker。失败保留 marker 给下一次启动继续恢复。
     pub fn restore(&mut self) -> Result<(), String> {
+        self.restore_with_change().map(|_| ())
+    }
+
+    /// True only when a live restore read back a physical change.
+    pub fn restore_with_change(&mut self) -> Result<bool, String> {
         if let Some(raw) = self.raw()? {
             if let Some(marker) = LiveDnsMarker::parse(&raw)? {
                 return self.restore_live(raw, marker);
@@ -657,10 +662,10 @@ impl<Ops: LinuxResolvedOps, Fs: MarkerFs> LinuxResolvedController<Ops, Fs> {
             .map_err(|error| error.to_string())?
             .is_none()
         {
-            return Ok(());
+            return Ok(false);
         }
         self.ops.revert()?;
-        self.marker.clear()
+        self.marker.clear().map(|()| false)
     }
 
     /// 网络变化时，仅在接管 intent 仍存在的条件下幂等重放。

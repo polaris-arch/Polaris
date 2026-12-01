@@ -1001,10 +1001,10 @@ fn invisible_service_remains_owned_until_restore_succeeds() {
     c.set_dns();
     assert_eq!(c.marker.read().unwrap().original["A"], vec!["10.0.0.1"]);
     c.ops.apply_fail_targets = vec!["A".into()];
-    assert!(!c.restore_dns_inner());
+    assert_eq!(c.restore_dns_inner(), None);
     assert!(c.marker.read().unwrap().original.contains_key("A"));
     c.ops.apply_fail_targets.clear();
-    assert!(c.restore_dns_inner());
+    assert_eq!(c.restore_dns_inner(), Some(false));
     assert!(!c.has_marker());
     assert_eq!(c.ops.dns_state.borrow()["A"], vec!["10.0.0.1"]);
 }
@@ -1354,7 +1354,7 @@ fn live_dns_restore_silent_success_retains_restoring_marker_until_actual_readbac
         TakeoverOutcome::Applied
     );
     c.ops.suppress_apply = true;
-    c.restore_dns();
+    assert!(!c.restore_dns_with_change());
     assert!(c.has_marker());
     let raw: serde_json::Value =
         serde_json::from_str(&c.marker.fs.read_marker(c.marker.path()).unwrap()).unwrap();
@@ -1390,7 +1390,7 @@ fn live_dns_restore_silent_success_retains_restoring_marker_until_actual_readbac
     );
     assert_eq!(*c.ops.dns_state.borrow(), values_before);
     assert!(c.prepare_after_restore(&retry).is_err());
-    c.restore_dns();
+    assert!(!c.restore_dns_with_change());
     assert!(
         c.has_marker(),
         "silent restore cannot discharge old-owner debt"
@@ -1630,7 +1630,7 @@ fn exact_partial_dns_retry_restores_original_owner_before_replacement_and_rechec
         marker_before
     );
     *c.ops.dns_state.borrow_mut() = values_before;
-    c.restore_dns();
+    assert!(c.restore_dns_with_change());
     assert!(!c.has_marker());
     let next = c.prepare_after_restore(&retry).unwrap();
     assert_eq!(next.before()["A"], vec!["192.168.1.2"]);

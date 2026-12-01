@@ -1114,19 +1114,24 @@ impl<Ops: SystemDnsOps, Fs: MarkerFs> SystemDnsController<Ops, Fs> {
         );
         if result.is_err() {
             // A failed rollback still owns recovery work; retain both sources.
-            self.restore_dns_inner();
+            let _ = self.restore_dns_inner();
         }
     }
 
     /// 还原系统 DNS。无 marker/原始 → 仅清 marker。上游 `restoreDns`。
     pub fn restore_dns(&mut self) {
+        let _ = self.restore_dns_with_change();
+    }
+
+    /// True only when the exact live scope was changed and fully restored.
+    pub fn restore_dns_with_change(&mut self) -> bool {
         let Ok(_marker_lock) = self
             .marker
             .fs
             .acquire_marker_mutation_lock(&self.marker.path)
         else {
             log::warn!("DNS marker lock unavailable; retaining recovery authority");
-            return;
+            return false;
         };
         // 不接管的平台（win/linux）：**仍要清 marker** —— 清掉历史版本（旧版 netsh 失败）残留的
         // stuck marker，否则 has_marker 恒 true 致每个终态点/启动 recovery 反复空跑还原。
@@ -1134,19 +1139,19 @@ impl<Ops: SystemDnsOps, Fs: MarkerFs> SystemDnsController<Ops, Fs> {
         if !self.ops.takeover_supported() {
             self.original = None;
             self.marker.clear();
-            return;
+            return false;
         }
-        self.restore_dns_inner();
+        self.restore_dns_inner().unwrap_or(false)
     }
 
-    fn restore_dns_inner(&mut self) -> bool {
+    fn restore_dns_inner(&mut self) -> Option<bool> {
         let Ok((mut raw, marker)) = self.marker.read_raw_checked() else {
-            return false;
+            return None;
         };
         let effect = match (&raw, &marker) {
             (Some(raw), Some(marker)) => match dns_effect_marker(raw, marker) {
                 Ok(effect) => effect,
-                Err(_) => return false,
+                Err(_) => return None,
             },
             _ => None,
         };
@@ -1155,7 +1160,7 @@ impl<Ops: SystemDnsOps, Fs: MarkerFs> SystemDnsController<Ops, Fs> {
             .clone()
             .or_else(|| marker.as_ref().map(|m| m.original.clone()));
         let Some(original) = original else {
-            return self.marker.clear();
+            return self.marker.clear().then_some(false);
         };
 
         // A live receipt retains only its exact before/target footprint. An
@@ -1169,18 +1174,16 @@ impl<Ops: SystemDnsOps, Fs: MarkerFs> SystemDnsController<Ops, Fs> {
                         && Some(&current) != effect.target.get(name)
                         && &current != ips
                     {
-                        return false;
+                        return None;
                     }
                 }
             }
-            let Some(expected) = raw.as_ref() else {
-                return false;
-            };
+            let expected = raw.as_ref()?;
             if !self.raw_matches(&raw) {
-                return false;
+                return None;
             }
             let Ok(mut value) = serde_json::from_str::<serde_json::Value>(expected) else {
-                return false;
+                return None;
             };
             value["hostEffect"]["phase"] = "restoring".into();
             let restoring = value.to_string();
@@ -1190,16 +1193,17 @@ impl<Ops: SystemDnsOps, Fs: MarkerFs> SystemDnsController<Ops, Fs> {
                 .write_marker(&self.marker.path, &restoring)
                 .is_err()
             {
-                return false;
+                return None;
             }
             raw = Some(restoring);
         }
         // Recorded custody, not today's enabled-service enumeration, owns restoration.
         // Unavailable services retain their recovery evidence for a later retry.
         let mut all_ok = true;
+        let mut changed = false;
         for (target, ips) in &original {
             if effect.is_some() && !self.raw_matches(&raw) {
-                return false;
+                return None;
             }
             if let Some(effect) = &effect {
                 let Ok(current) = self.ops.read_dns(target) else {
@@ -1213,6 +1217,7 @@ impl<Ops: SystemDnsOps, Fs: MarkerFs> SystemDnsController<Ops, Fs> {
                     all_ok = false;
                     continue;
                 }
+                changed |= &current != ips;
             }
             if self.ops.apply_dns(target, ips).is_err()
                 || effect.is_some()
@@ -1228,10 +1233,10 @@ impl<Ops: SystemDnsOps, Fs: MarkerFs> SystemDnsController<Ops, Fs> {
             self.original = None;
             self.displaced_resolvers.clear();
             self.original_lan_resolver = None;
-            true
+            Some(changed)
         } else {
             // 部分失败 → 保留 marker 交下次启动重试。
-            false
+            None
         }
     }
 

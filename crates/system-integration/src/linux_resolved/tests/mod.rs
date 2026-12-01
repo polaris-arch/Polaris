@@ -325,7 +325,7 @@ fn linux_live_prepare_is_read_only_and_checked_set_restore_preserve_original_sco
         c.exact_marker_operation_id().as_deref(),
         Some("linux-owner")
     );
-    c.restore().unwrap();
+    assert!(c.restore_with_change().unwrap());
     assert!(!c.has_marker());
     assert_eq!(*c.ops.state.lock().unwrap(), before);
     assert_eq!(*c.ops.calls.lock().unwrap(), [true, false]);
@@ -523,7 +523,7 @@ fn linux_exact_restore_retries_lost_ack_only_after_real_baseline_readback() {
         Change::Changed(_)
     ));
     assert!(c.has_marker());
-    c.restore().unwrap();
+    assert!(!c.restore_with_change().unwrap());
     assert!(!c.has_marker());
     assert!(!c.ops.snapshot().unwrap().owned);
 }

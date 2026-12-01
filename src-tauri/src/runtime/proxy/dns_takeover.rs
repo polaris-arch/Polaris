@@ -521,14 +521,14 @@ impl ProxyRuntime {
     ) -> TakeoverReceipt {
         let mut after_restore = false;
         if prepared.needs_prior_restore() {
-            let (owner, restored) = match self.dns_controller.lock() {
+            let (owner, restored, changed) = match self.dns_controller.lock() {
                 Ok(mut controller)
                     if self.runtime_host_execution_is_current(execution)
                         && controller.effect_facts_match(prepared).unwrap_or(false) =>
                 {
                     let owner = controller.exact_marker_operation_id();
-                    controller.restore_dns();
-                    (owner, !controller.has_marker())
+                    let changed = controller.restore_dns_with_change();
+                    (owner, !controller.has_marker(), changed)
                 }
                 _ => {
                     return host_leaf_failure(
@@ -539,7 +539,7 @@ impl ProxyRuntime {
                 }
             };
             if let Some(owner) = &owner {
-                self.record_runtime_dns_restore_result(owner, restored);
+                self.record_observed_dns_restore(owner, restored, changed);
             }
             if !restored {
                 let mut result = host_leaf_failure(
@@ -603,14 +603,18 @@ impl ProxyRuntime {
     ) -> TakeoverReceipt {
         let mut after_restore = false;
         if prepared.needs_prior_restore() {
-            let (owner, restored) = match self.linux_resolved_controller.lock() {
+            let (owner, restored, changed) = match self.linux_resolved_controller.lock() {
                 Ok(mut controller)
                     if self.runtime_host_execution_is_current(execution)
                         && controller.effect_facts_match(prepared).unwrap_or(false) =>
                 {
                     let owner = controller.exact_marker_operation_id();
-                    let restored = controller.restore().is_ok() && !controller.has_marker();
-                    (owner, restored)
+                    let result = controller.restore_with_change();
+                    (
+                        owner,
+                        result.is_ok() && !controller.has_marker(),
+                        result == Ok(true),
+                    )
                 }
                 _ => {
                     return host_leaf_failure(
@@ -621,7 +625,7 @@ impl ProxyRuntime {
                 }
             };
             if let Some(owner) = &owner {
-                self.record_runtime_dns_restore_result(owner, restored);
+                self.record_observed_dns_restore(owner, restored, changed);
             }
             if !restored {
                 let mut result = host_leaf_failure(
@@ -1110,12 +1114,12 @@ impl ProxyRuntime {
                     .lock()
                     .map_err(|error| format!("Linux DNS controller poisoned: {error}"))?;
                 let owner = controller.exact_marker_operation_id();
-                let result = controller.restore();
+                let result = controller.restore_with_change();
                 let retired = result.is_ok() && !controller.has_marker();
                 (owner, result, retired)
             };
             if let Some(owner) = owner {
-                self.record_runtime_dns_restore_result(&owner, retired);
+                self.record_observed_dns_restore(&owner, retired, result == Ok(true));
             }
             result?;
             return if retired {
@@ -1124,22 +1128,34 @@ impl ProxyRuntime {
                 Err("Linux DNS restoration marker remains".into())
             };
         }
-        let (owner, retired) = {
+        let (owner, retired, changed) = {
             let mut controller = self
                 .dns_controller
                 .lock()
                 .map_err(|error| format!("DNS controller poisoned: {error}"))?;
             let owner = controller.exact_marker_operation_id();
-            controller.restore_dns();
-            (owner, !controller.has_marker())
+            let changed = controller.restore_dns_with_change();
+            (owner, !controller.has_marker(), changed)
         };
         if let Some(owner) = owner {
-            self.record_runtime_dns_restore_result(&owner, retired);
+            self.record_observed_dns_restore(&owner, retired, changed);
         }
         if !retired {
             return Err("DNS restoration or marker retirement unconfirmed".into());
         }
         Ok(())
+    }
+
+    pub(super) fn record_observed_dns_restore(&self, owner: &str, retired: bool, changed: bool) {
+        let Some(generation) = self.record_runtime_dns_restore_result(owner, retired) else {
+            return;
+        };
+        if changed && !self.gate.is_busy() {
+            let _publication = self.gate.lock_generation_publication();
+            if self.gate.generation() == generation && !self.gate.is_busy() && self.core_running() {
+                self.invalidate_network_canary();
+            }
+        }
     }
 
     /// Strict exit/account retirement must retain any unresolved recovery authority.

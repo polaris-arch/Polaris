@@ -875,10 +875,11 @@ impl ProxyRuntime {
         &self,
         marker_operation_id: &str,
         restored: bool,
-    ) {
+    ) -> Option<u64> {
         if marker_operation_id.is_empty() || !restored {
-            return;
+            return None;
         }
+        let mut restored_generation = None;
         if let Ok(mut state) = self.runtime_config_apply.lock() {
             let known = state
                 .host
@@ -1066,6 +1067,7 @@ impl ProxyRuntime {
                 }
                 if invalidates_h {
                     state.host.accepted_dns_takeover = None;
+                    restored_generation = Some(state.host.generation);
                 }
                 if state.host.dns_owner.as_ref().is_some_and(|owner| {
                     !owner.cleanup_pending && owner.restored && !owner.policy_required
@@ -1075,6 +1077,7 @@ impl ProxyRuntime {
             }
         }
         self.push_pending_changes();
+        restored_generation
     }
 
     /// A checked restore is observed physical off, not acceptance of a new

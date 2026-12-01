@@ -4237,7 +4237,9 @@ async fn unrelated_hot_publication_preserves_the_running_network_canary() {
                 pending.intent,
                 false,
             )
-            .unwrap(),
+            .unwrap_or_else(|result| {
+                panic!("could not prepare the NoOp host plan: {}", result.status)
+            }),
     );
     {
         let mut caps = rpc.capabilities.lock().unwrap();
