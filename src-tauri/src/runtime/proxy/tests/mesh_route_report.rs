@@ -304,7 +304,14 @@ async fn final_gate_external_reads_retained_file_not_new_observation_projection(
     let mut refresh = rt.mesh_route_run.read().unwrap().clone().unwrap();
     let files = crate::runtime::proxy::mesh_route_report::refreshed_mesh_rule_files(&refresh)
         .expect("real changed source");
-    assert_eq!(files[rule_path.to_str().unwrap()], updated);
+    assert_eq!(files.len(), 1);
+    let (retained_path, content) = files.first_key_value().unwrap();
+    // The emitted path uses '/' even where the native fixture uses '\'.
+    assert_eq!(
+        std::fs::canonicalize(retained_path).unwrap(),
+        std::fs::canonicalize(&rule_path).unwrap()
+    );
+    assert_eq!(content, &updated);
     let changed_digest = polaris_updater::sha256_hex(updated.as_bytes());
     let expected = BTreeMap::from([(status.rule_sets[0].tag.clone(), changed_digest.clone())]);
     assert!(!submitted_mesh_rule_ack(&expected, &status, 2));
