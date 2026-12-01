@@ -10,9 +10,9 @@ const MOBILE_SCREEN = read('../../../mobile/connections/MobileConnectionsScreen.
 
 describe('日志级别直接保存回执', () => {
   it.each([
-    { platform: '桌面', source: SCREEN, level: 'v' },
-    { platform: '移动端', source: MOBILE_SCREEN, level: 'next' },
-  ])('$platform 写盘成功后才提示保存了哪个级别', ({ source, level }) => {
+    { platform: '桌面', source: SCREEN, level: 'v', translate: 't' },
+    { platform: '移动端', source: MOBILE_SCREEN, level: 'next', translate: 'trRef.current' },
+  ])('$platform 写盘成功后才提示保存了哪个级别', ({ source, level, translate }) => {
     const start = source.indexOf('const onLevelChange = useCallback');
     const end = source.indexOf('\n  );', start);
     expect(start).toBeGreaterThan(-1);
@@ -22,10 +22,7 @@ describe('日志级别直接保存回执', () => {
     expect(body).toMatch(/submitEdit\(\{[\s\S]*?\}\);\s+return;/);
     expect(body.match(/toast\.success\(/g)).toHaveLength(1);
     const feedback = body.split(`${write}\n        `)[1]?.split('\n')[0];
-    expect(feedback).toMatch(/^toast\.success\(/);
-    expect(feedback).toContain("('logs.currentLevel')");
-    expect(feedback).toContain(`${level}.toUpperCase()`);
-    expect(feedback).toContain("('common.saved')");
+    expect(feedback).toBe(`toast.success(${translate}('home.pendingSavedLogLevel', { level: ${level}.toUpperCase() }));`);
   });
 });
 

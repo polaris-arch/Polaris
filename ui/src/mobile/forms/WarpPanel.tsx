@@ -308,8 +308,8 @@ export function WarpPanel({
         applyOnDemand(next, draft.onDemand);
         if (bindInterface) next.bindInterface = bindInterface;
         else delete next.bindInterface;
-        const label = `${t('warp.editTitle')} ${next.name}`;
         if (route === 'staged') {
+          const label = `${t('warp.editTitle')} ${next.name}`;
           const result = await submitEdit({
             id: `server:${next.id}`,
             kind: 'server',
@@ -323,7 +323,7 @@ export function WarpPanel({
         await api.server.update(next);
         await loadConfig(true);
         closeInstance(instanceId);
-        toast.success(`${label} · ${t('common.saved')}`);
+        toast.success(t('common.savedNamedValue', { action: t('warp.editTitle'), name: next.name }));
         return;
       }
 

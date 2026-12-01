@@ -361,7 +361,7 @@ function RuleForm({ instanceId, base: currentRule, isEdit, preset, initialPlane 
         close();
         if (outcome === 'saved') {
           const operation = t(isEdit ? 'rules.editTitle' : 'rules.newTitle');
-          toast.success(`${operation} ${name.trim()} · ${t('common.saved')}`);
+          toast.success(t('common.savedNamedValue', { action: operation, name: name.trim() }));
         }
       },
       loadConfig,

@@ -142,12 +142,15 @@ describe('⓪ 自检：两枚探针都是活的（否则下面每条都是空跑
   it('reports the named disk save only when the actual submit outcome says saved', () => {
     const notify = vi.spyOn(toast, 'success').mockImplementation(() => undefined);
     try {
-      const args = mountAndSubmit(<RuleFormPanel instanceId="outcome" ruleId="r1" initialPlane="route" />, { rules: [ruleOf({})] });
+      const name = '存量规则。';
+      const args = mountAndSubmit(<RuleFormPanel instanceId="outcome" ruleId="r1" initialPlane="route" />, { rules: [ruleOf({ remarks: name })] });
       const close = args.close as (outcome: 'saved' | 'submitted') => void;
       close('submitted');
       expect(notify).not.toHaveBeenCalled();
       close('saved');
-      expect(notify).toHaveBeenCalledExactlyOnceWith(`${i18n.t('rules.editTitle')} 存量规则 · ${i18n.t('common.saved')}`);
+      const message = i18n.t('common.savedNamedValue', { action: i18n.t('rules.editTitle'), name });
+      expect(message).toContain(name);
+      expect(notify).toHaveBeenCalledExactlyOnceWith(message);
     } finally {
       notify.mockRestore();
     }

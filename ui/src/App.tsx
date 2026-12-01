@@ -113,13 +113,13 @@ export function handleHelperUpgradeable(
 ): boolean {
   // 判据与后端 `startup_tasks::should_notify_helper_upgradeable` 同口径（已装，且可升级或本版本配套内核未安装）：
   // 未装是「去安装」轴（归起核门与 HomeScreen 的 HELPER_NOT_INSTALLED 分支），不是本腿的事。
-  // 内核缺失与设置页 `needs-core` 同文案，三平台共用这一条提示。
+  // 三个平台共用同一提示，操作继续走助手设置页。
   const coreMissing = !status?.upgradeable && status?.selectedCore?.state === 'absent';
   if (!status?.installed || !(status.upgradeable || coreMissing)) return false;
   if (!helperUpgradeToastGate()) return false;
   toast.warning(t(coreMissing ? 'helper.coreState.absent' : 'helper.statusUpgradeable'), {
     key: HELPER_UPGRADE_TOAST_KEY,
-    description: t(coreMissing ? 'helper.coreInstallDesc' : 'helper.upgradeDescCard'),
+    description: t(coreMissing ? 'helper.coreInstallToastDesc' : 'helper.upgradeToastDesc'),
     actions: [
       {
         label: t(coreMissing ? 'helper.installSelectedCoreAction' : 'helper.upgradeToastAction'),

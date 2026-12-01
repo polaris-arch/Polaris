@@ -317,7 +317,7 @@ export function AppAddDialog({ instanceId }: { instanceId: string }) {
         { collection: 'customAppPresets', entityId: preset.id, value: preset },
       ]);
       close();
-      toast.success(`${t('appAdd.title')} ${preset.name} · ${t('common.saved')}`);
+      toast.success(t('common.savedNamedValue', { action: t('appAdd.title'), name: preset.name }));
     } catch (e) {
       console.error('[AppAddDialog] save failed:', e);
       toast.error(t('common.saveFailed'));

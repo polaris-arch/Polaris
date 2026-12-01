@@ -221,7 +221,7 @@ it('uses the shared readback for a Save HOT receipt and keeps durability recover
   expect(renderBar()).toBeNull();
   await microtasks();
   expect(h.runtimeLevel).toHaveBeenCalledOnce();
-  expect(toast.success).toHaveBeenCalledExactlyOnceWith('Current core log level is INFO.');
+  expect(toast.success).toHaveBeenCalledExactlyOnceWith('Current core log level is INFO');
 
   vi.useFakeTimers();
   h.savedRuntimeApply = { ok: true, status: 'hotDurabilityPending', transactionId: 'save-persist', runtimeGeneration: 7,
@@ -229,7 +229,7 @@ it('uses the shared readback for a Save HOT receipt and keeps durability recover
   renderBar();
   expect(markup(renderBar())).toContain('home.pendingRetryPersistenceBtn');
   expect(h.states[0]).toMatchObject({ coreRecovery: { transactionId: 'save-persist', runtimeGeneration: 7 } });
-  expect(toast.success).toHaveBeenCalledExactlyOnceWith('Current core log level is INFO.');
+  expect(toast.success).toHaveBeenCalledExactlyOnceWith('Current core log level is INFO');
   expect(h.applyNow).not.toHaveBeenCalled();
 });
 

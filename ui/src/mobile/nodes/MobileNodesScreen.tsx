@@ -509,7 +509,7 @@ export function MobileNodesScreen(): ReactElement {
           }
           /* 副本落在自建分组；直接写入完成后给短回执，暂存由底部待应用条持续说明。 */
           setNotice(undefined);
-          if (!staged) toast.success(`${t('nodes.cloneSuccess')} · ${cloneName}`);
+          if (!staged) toast.success(t('nodes.cloneSuccess', { name: cloneName }));
         },
         () => t('nodes.cloneFail'),
       );

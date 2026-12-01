@@ -537,7 +537,7 @@ export function LogsScreen() {
       }
       try {
         await saveConfig({ logLevel: v });
-        toast.success(`${t('logs.currentLevel')} ${v.toUpperCase()} · ${t('common.saved')}`);
+        toast.success(t('home.pendingSavedLogLevel', { level: v.toUpperCase() }));
       } catch (err) {
         console.error('[logs] set level failed:', err);
         toast.error(t('common.saveFailed'));

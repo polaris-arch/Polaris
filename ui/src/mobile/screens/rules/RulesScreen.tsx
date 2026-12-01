@@ -803,7 +803,7 @@ export function MobileRulesScreen(): ReactElement {
     }
     try {
       await useAppStore.getState().saveConfig({ appRoutingEnabled: next });
-      toast.success(`${label} · ${tr('common.saved')}`);
+      toast.success(tr('common.savedValue', { value: label }));
     } catch (err) {
       console.error('[MobileRulesScreen] appRoutingEnabled save failed:', err);
       toast.error(tr('appPolicy.masterToggleFail'));
@@ -894,7 +894,7 @@ export function MobileRulesScreen(): ReactElement {
         await useAppStore
           .getState()
           .mutateConfigEntities([{ collection: 'appRules', entityId: appId, value: next }]);
-        toast.success(`${label} · ${tr('common.saved')}`);
+        toast.success(tr('common.savedValue', { value: label }));
       } catch (err) {
         // 写失败时 store 未 patch ⇒ 触发器停在旧档，与「面板点了没反应」同形，必须报。
         console.error('[MobileRulesScreen] appRule save failed:', err);
@@ -963,7 +963,7 @@ export function MobileRulesScreen(): ReactElement {
                 ? [{ collection: 'appRules' as const, entityId: appId, value: null }]
                 : []),
             ]);
-            toast.info(`${label} · ${tr('common.saved')}`);
+            toast.info(tr('common.savedValue', { value: label }));
           } catch (err) {
             console.error('[MobileRulesScreen] remove custom app failed:', err);
             reportWriteError(`appRule:${appId}`, tr('appPolicy.removeFail'));

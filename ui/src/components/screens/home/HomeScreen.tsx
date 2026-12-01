@@ -858,7 +858,7 @@ export function HomeScreen() {
         if (owner) useAppStore.getState().setApplyRequested(owner);
         if (!expectedOwner && status === 'saved' && changed && !pendingApply) {
           const label = INTERCEPT_OPTS.find((option) => option.v === v)?.labelKey;
-          if (label) toast.success(`${t('common.saved')} · ${t(label)}`);
+          if (label) toast.success(t('common.savedValue', { value: t(label) }));
         }
         return status;
       } catch (err) {
@@ -918,7 +918,7 @@ export function HomeScreen() {
       setRoutingBusy(true);
       try {
         const label = t(labelKey);
-        if (await updateProxyMode(v, label) === 'saved') toast.success(`${t('common.saved')} · ${label}`);
+        if (await updateProxyMode(v, label) === 'saved') toast.success(t('common.savedValue', { value: label }));
       } catch (err) {
         // seg2 是受控的（跟 config 走）：写失败即按钮弹回原档，用户读作「点不动」而非「没存上」。
         console.error('[home] set routing failed:', err);

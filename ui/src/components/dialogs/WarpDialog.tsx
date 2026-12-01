@@ -214,8 +214,8 @@ function WarpForm({ instanceId, editNode, servers }: WarpFormProps) {
     const bindInterface = String(draft.bindInterface ?? '').trim();
     if (bindInterface) server.bindInterface = bindInterface;
     else delete server.bindInterface;
-    const label = `${t('warp.editTitle')} ${server.name}`;
     if (route === 'staged') {
+      const label = `${t('warp.editTitle')} ${server.name}`;
       const result = await submitEdit({
         id: `server:${server.id}`,
         kind: 'server',
@@ -229,7 +229,7 @@ function WarpForm({ instanceId, editNode, servers }: WarpFormProps) {
     await api.server.update(server);
     void loadConfig(true);
     close();
-    toast.success(`${label} · ${t('common.saved')}`);
+    toast.success(t('common.savedNamedValue', { action: t('warp.editTitle'), name: server.name }));
   };
 
   const handleSubmit = async () => {

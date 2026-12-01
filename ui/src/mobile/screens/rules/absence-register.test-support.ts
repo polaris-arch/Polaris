@@ -229,7 +229,7 @@ export const RULES_PARITY: ScreenParityRegister = {
 
     /* ── 应用分流段（桌面 `components/screens/app-policy/` 整屏折进本屏）────────── */
     {
-      id: 'AppPolicyScreen.tsx|k:appPolicy.masterTip+appPolicy.masterToggleFail+common.saved',
+      id: 'AppPolicyScreen.tsx|k:appPolicy.masterTip+appPolicy.masterToggleFail+common.savedValue',
       disposition: { kind: 'ported', mobile: { file: 'ui/src/mobile/screens/rules/RulesScreen.tsx', mustContain: "label={tr('appPolicy.masterTip')}" } },
       note: '应用分流总开关。移动端在应用段顶部同名一颗，直接写盘成功后显示已保存的开关状态，失败通过本屏的行内错误位回显。',
     },

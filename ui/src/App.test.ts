@@ -508,8 +508,8 @@ describe('handleHelperUpgradeable（提权助手可升级 → 可操作 toast）
   });
 
   it.each([
-    [{ installed: true, upgradeable: true }, 'helper.statusUpgradeable', 'helper.upgradeDescCard', 'helper.upgradeToastAction'],
-    [{ installed: true, upgradeable: false, selectedCore: { state: 'absent' } }, 'helper.coreState.absent', 'helper.coreInstallDesc', 'helper.installSelectedCoreAction'],
+    [{ installed: true, upgradeable: true }, 'helper.statusUpgradeable', 'helper.upgradeToastDesc', 'helper.upgradeToastAction'],
+    [{ installed: true, upgradeable: false, selectedCore: { state: 'absent' } }, 'helper.coreState.absent', 'helper.coreInstallToastDesc', 'helper.installSelectedCoreAction'],
   ])('shows the matching Helper or Core action for %j', (status, title, body, action) => {
     expect(handleHelperUpgradeable(status, t)).toBe(true);
     expect(toastWarningMock).toHaveBeenCalledTimes(1);

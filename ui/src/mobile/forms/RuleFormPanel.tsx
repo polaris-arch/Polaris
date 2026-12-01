@@ -446,7 +446,7 @@ export function RuleFormPanel({
         closeInstance(instanceId);
         if (outcome === 'saved') {
           const operation = tr(isEdit ? 'rules.editTitle' : 'rules.newTitle');
-          toast.success(`${operation} ${name.trim()} · ${tr('common.saved')}`);
+          toast.success(tr('common.savedNamedValue', { action: operation, name: name.trim() }));
         }
       },
       loadConfig,

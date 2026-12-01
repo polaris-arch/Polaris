@@ -1066,7 +1066,7 @@ export function MobileConnectionsScreen(): ReactElement {
       }
       void runWrite('screen', 'mobileConnections.logs.levelSaveFailed', async () => {
         await saveConfig({ logLevel: next });
-        toast.success(`${trRef.current('logs.currentLevel')} ${next.toUpperCase()} · ${trRef.current('common.saved')}`);
+        toast.success(trRef.current('home.pendingSavedLogLevel', { level: next.toUpperCase() }));
         return true;
       });
     },

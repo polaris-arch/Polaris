@@ -251,7 +251,7 @@ export function AppPolicyScreen() {
       await useAppStore.getState().mutateConfigEntities([
         { collection: 'appRules', entityId: appId, value: newRule },
       ]);
-      toast.success(`${label} · ${t('common.saved')}`);
+      toast.success(t('common.savedValue', { value: label }));
     } catch (err) {
       // 写失败时 store 未 patch → pill 停在旧策略，与「菜单点了没反应」同形；且用户会以为该应用已按新策略走。
       console.error('[AppPolicyScreen] applyRule failed:', err);
@@ -324,7 +324,7 @@ export function AppPolicyScreen() {
       );
       return;
     }
-    toast.info(`${label} · ${t('common.saved')}`);
+    toast.info(t('common.savedValue', { value: label }));
   };
 
   /** 原地二次点击（原型 :4173）。key 带 appId ⇒ 武装 B 应用会自动解除 A 应用。 */
@@ -395,7 +395,7 @@ export function AppPolicyScreen() {
               }
               try {
                 await useAppStore.getState().saveConfig({ appRoutingEnabled: nextEnabled });
-                toast.success(`${label} · ${t('common.saved')}`);
+                toast.success(t('common.savedValue', { value: label }));
               } catch (err) {
                 // 写失败时 store 未 patch → 开关弹回原位，用户读作「开关坏了」而非「没存上」。
                 console.error('[AppPolicyScreen] toggle master:', err);

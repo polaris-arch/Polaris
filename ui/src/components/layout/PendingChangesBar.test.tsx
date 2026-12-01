@@ -180,8 +180,8 @@ beforeEach(() => {
 afterEach(() => { unmount(); if (vi.isFakeTimers()) vi.clearAllTimers(); vi.useRealTimers(); vi.unstubAllGlobals(); });
 
 it.each([
-  [7, 'committed', 'debug', 'Current core log level is DEBUG.'],
-  [7, 'unchanged', 'warn', 'Log level saved as DEBUG.'],
+  [7, 'committed', 'debug', 'Current core log level is DEBUG'],
+  [7, 'unchanged', 'warn', 'Log level saved as DEBUG'],
   [6, 'committed', 'debug', null],
 ] as const)('requires the current Core log readback for Save generation %i, %s receipt, level %s', async (generation, coreState, level, notice) => {
   h.runtimeLevel.mockResolvedValueOnce({ level, reason: null });
@@ -207,7 +207,7 @@ it('names saved rule remarks and disabled rules in a batch without claiming they
     changes: [{ label: 'Edit remarks on Example' }, { label: 'Edit disabled rule Old' },
       { label: 'Log level submitted', logLevel: 'DEBUG' }] };
   renderBar();
-  expect(toast.success).toHaveBeenCalledExactlyOnceWith('Edit remarks on Example · Edit disabled rule Old · Log level DEBUG saved.');
+  expect(toast.success).toHaveBeenCalledExactlyOnceWith('Edit remarks on Example · Edit disabled rule Old · Log level DEBUG saved');
   expect(h.runtimeLevel).not.toHaveBeenCalled();
 });
 
@@ -235,7 +235,7 @@ it.each(['deadline', 'newer Save'] as const)('bounds the log notice and drops la
   }
   finishRead({ level: 'debug', reason: null });
   await microtasks();
-  expect(toast.success).toHaveBeenCalledExactlyOnceWith(completion === 'deadline' ? 'Log level saved as DEBUG.' : 'Add rule Latest saved.');
+  expect(toast.success).toHaveBeenCalledExactlyOnceWith(completion === 'deadline' ? 'Log level saved as DEBUG' : 'Add rule Latest saved');
 });
 
 it('retains an ahead-of-status Save and replaces an earlier explicit failure after readback', () => {
@@ -250,7 +250,7 @@ it('retains an ahead-of-status Save and replaces an earlier explicit failure aft
   renderBar();
   expect(renderBar()).toBeNull();
   expect(h.states[0]).toMatchObject({ phase: 'idle', reason: null, mainGeneration: 8 });
-  expect(toast.success).toHaveBeenCalledExactlyOnceWith('Delete rule Example saved.');
+  expect(toast.success).toHaveBeenCalledExactlyOnceWith('Delete rule Example saved');
 });
 
 it.each(['hotApplied', 'applied'] as const)('keeps a newer explicit %s while an older Save is queued', async (status) => {
@@ -288,7 +288,7 @@ it.each(['hotApplied', 'applied'] as const)('keeps a newer explicit %s while an 
     renderBar();
     expect(h.savedRuntimeApply).toBeNull();
     expect(h.states[0]).toMatchObject({ phase: 'idle', mainGeneration: 9 });
-    expect(toast.success).toHaveBeenCalledExactlyOnceWith('Clone node Copy · Edit app policy Mail · Direct · Edit rule Example and 1 more saved.');
+    expect(toast.success).toHaveBeenCalledExactlyOnceWith('Clone node Copy · Edit app policy Mail · Direct · Edit rule Example and 1 more saved');
   } else {
     expect(h.states[0]).toMatchObject({ phase: 'idle', transactionId: 'newer-explicit' });
     expect(h.savedRuntimeApply).toBeNull();
@@ -340,7 +340,7 @@ it.each(['hotDurabilityPending', 'unconfirmed', 'newer disk-only Save', 'externa
     expect(h.coreRead.mock.calls).toEqual([['save-A'], ['save-A']]);
     if (initial === 'hotDurabilityPending' || initial === 'unconfirmed') {
       expect(h.runtimeLevel).toHaveBeenCalledOnce();
-      expect(toast.success).toHaveBeenCalledExactlyOnceWith('Current core log level is DEBUG.');
+      expect(toast.success).toHaveBeenCalledExactlyOnceWith('Current core log level is DEBUG');
     } else {
       expect(h.runtimeLevel).not.toHaveBeenCalled();
       expect(toast.success).not.toHaveBeenCalled();
@@ -366,7 +366,7 @@ it('shows the original named Save once when persistence retry and polling both c
   expect(h.coreRead).toHaveBeenCalledExactlyOnceWith('save-retry');
   finishRetry(terminal);
   await microtasks();
-  expect(toast.success).toHaveBeenCalledExactlyOnceWith('Delete rule Example saved.');
+  expect(toast.success).toHaveBeenCalledExactlyOnceWith('Delete rule Example saved');
 });
 
 it('keeps explicit ownership over a previously queued Save with the same selector intent', async () => {

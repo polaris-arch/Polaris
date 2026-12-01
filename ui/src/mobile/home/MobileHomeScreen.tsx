@@ -738,7 +738,7 @@ export function MobileHomeScreen({ trafficHistory }: { trafficHistory?: RefObjec
         try {
           const label = t(ROUTING_KEY[v]);
           const result = await updateProxyMode(v, label);
-          if (mounted.current && result === 'saved') toast.success(`${t('common.saved')} · ${label}`);
+          if (mounted.current && result === 'saved') toast.success(t('common.savedValue', { value: label }));
         } catch (error) {
           if (mounted.current) toast.error(configSaveErrorText(error, t));
           throw error;
