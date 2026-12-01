@@ -155,6 +155,12 @@ const RAW_JSON_REGISTRY: &[RawJsonSite] = &[
         "The array previews opaque D/R physical/service setting differences, not Android's effective takeover mode. The added host DNS projection returns false before raw reads on Android/iOS/Windows/Other; Mac/Linux normalize the typed mode with effective_on(platform).is_tun(). This preview is reachable on Android: Core changes still require the effective generated configuration's Plan, while host DNS changes require a separate explicit application-managed restart choice.",
     ),
     (
+        "src-tauri/src/runtime/proxy/pending_changes.rs",
+        r#""mixedPort" | "httpPort" => value .as_u64() .is_some_and(|port| port <= u64::from(u16::MAX)), "proxyMode" => matches!(value.as_str(), Some("direct" | "smart" | "global")), "proxyModeType" => matches!(value.as_str(), Some("systemProxy" | "tun" | "manual")), "logLevel" => matches!( value.as_str(), Some("trace" | "debug" | "info" | "warn" | "error" | "fatal" | "panic") ), "allowLan" | "enableIPv6" | "singboxDashboard" | "tlsFragment" | "blockQuic" | "blockBrowserDoh" | "fakeIpFilter" | "bypassLAN" | "appRoutingEnabled" | "interruptConnectionsOnSwitch" | "disableLogFile" => value.is_boolean(), _ => false,"#,
+        1,
+        "The pending summary validates which saved and running values may be shown verbatim. Android may display the stored mode in the diff. Native takeover still uses effective_on(platform), independently of this presentation allowlist.",
+    ),
+    (
         "src-tauri/src/commands/config.rs",
         "next[\"proxyModeType\"] = json!(mode)",
         1,

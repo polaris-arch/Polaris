@@ -282,6 +282,11 @@ const OTHER: &[(&str, usize, &str)] = &[
         1,
         "DATA_FIELDS 里的键名（备份归类表）",
     ),
+    (
+        "src-tauri/src/runtime/proxy/pending_changes.rs",
+        1,
+        "待应用摘要中的字段标签，出口显示值相同时只报告字段变化，不返回节点 ID",
+    ),
 ];
 
 /// 不提键名的通用写入口：(文件, 函数签名起笔, 说明)。
