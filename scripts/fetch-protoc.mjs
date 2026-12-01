@@ -36,7 +36,7 @@
  * 截断，不构成对 GitHub 的独立第三方校验 —— protobuf 官方没有发布校验和文件）。
  */
 import { boundedDownload } from './lib/bounded-download.mjs';
-import { createHash } from 'crypto';
+import { createHash, randomUUID } from 'crypto';
 
 import { extractZip } from './lib/extract-zip.mjs';
 import {
@@ -132,10 +132,6 @@ if (!pinned) {
   process.exit(1);
 }
 
-const url =
-  `https://github.com/protocolbuffers/protobuf/releases/download/v${PROTOC_VERSION}` +
-  `/protoc-${PROTOC_VERSION}-${pinned.asset}.zip`;
-
 // CI 上用 RUNNER_TEMP（随 job 回收），本地用系统 tmp。
 const base = process.env.RUNNER_TEMP || tmpdir();
 
@@ -160,10 +156,10 @@ if (!FORCE && completeCache(dest)) {
   let failed = false;
   try {
     const zip = join(work, 'protoc.zip');
+    // 避开 GitHub 下载入口缓存的过期签名重定向；资产仍按固定 SHA 校验。
+    const url = `https://github.com/protocolbuffers/protobuf/releases/download/v${PROTOC_VERSION}` +
+      `/protoc-${PROTOC_VERSION}-${pinned.asset}.zip?cache-bust=${randomUUID()}`;
     console.log(`downloading ${url} ...`);
-    // 强度参数（--retry 5 / --retry-all-errors / --connect-timeout 20）
-    // 承自被替掉的内联步，差异有意：不带 --retry-delay 5（curl 默认
-    // 指数退避，总等待反而更长）；不带 -sS（stdio inherit 下进度条进日志，噪音不是功能差）。
     boundedDownload(url, { output: zip,
       stdio: 'inherit',
     });
