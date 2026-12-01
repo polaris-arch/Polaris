@@ -1,6 +1,8 @@
 use super::*;
 use crate::test_support::crate_code;
 use serde_json::json;
+use DuePolicy::{Periodic, Startup};
+use RefreshScope::{ProxyReady, Scheduled};
 
 #[test]
 fn poisoned_scheduler_lock_recovers_and_running_guard_still_resets() {
@@ -188,7 +190,9 @@ fn select_due_respects_master_switch() {
     let b = BackoffTracker::new(BACKOFF_BASE_MS, BACKOFF_MAX_MS);
     // 打断总开关 → 空（无论陈旧）。
     assert!(
-        select_due(&cfg, 0, &b, true, true).due_ids.is_empty(),
+        select_due(&cfg, 0, &b, true, Scheduled(Startup))
+            .due_ids
+            .is_empty(),
         "总开关关 → 不更"
     );
 }
@@ -204,7 +208,7 @@ fn select_due_stale_and_autoupdate_gate() {
         {"id":"off","autoUpdate":false,"lastUpdated":"1970-01-01T00:00:00.000Z"} // autoUpdate 关
     ]));
     let b = BackoffTracker::new(BACKOFF_BASE_MS, BACKOFF_MAX_MS);
-    let sel = select_due(&cfg, NOW, &b, true, false);
+    let sel = select_due(&cfg, NOW, &b, true, Scheduled(Periodic));
     assert_eq!(
         sel.due_ids,
         vec!["stale".to_string()],
@@ -217,7 +221,10 @@ fn select_due_treats_future_timestamp_as_clock_rollback() {
     let future = polaris_stats_engine::created_at_to_rfc3339((NOW + 3_600_000) as i64);
     let cfg = base_cfg(json!([{"id":"a","autoUpdate":true,"lastUpdated":future}]));
     let b = BackoffTracker::new(BACKOFF_BASE_MS, BACKOFF_MAX_MS);
-    assert_eq!(select_due(&cfg, NOW, &b, true, false).due_ids, vec!["a"]);
+    assert_eq!(
+        select_due(&cfg, NOW, &b, true, Scheduled(Periodic)).due_ids,
+        vec!["a"]
+    );
 }
 
 #[test]
@@ -227,14 +234,16 @@ fn select_due_ignore_staleness_uses_min_gap() {
     let cfg = base_cfg(json!([{"id":"a","autoUpdate":true,"lastUpdated": recent}]));
     let b = BackoffTracker::new(BACKOFF_BASE_MS, BACKOFF_MAX_MS);
     assert!(
-        select_due(&cfg, NOW, &b, true, true).due_ids.is_empty(),
+        select_due(&cfg, NOW, &b, true, Scheduled(Startup))
+            .due_ids
+            .is_empty(),
         "5min < 10min 地板 → 不更"
     );
     // 距上次 15min（> 10min 地板）→ ignore_staleness 下更。
     let older = polaris_stats_engine::created_at_to_rfc3339((NOW - 15 * 60_000) as i64);
     let cfg2 = base_cfg(json!([{"id":"a","autoUpdate":true,"lastUpdated": older}]));
     assert_eq!(
-        select_due(&cfg2, NOW, &b, true, true).due_ids,
+        select_due(&cfg2, NOW, &b, true, Scheduled(Startup)).due_ids,
         vec!["a".to_string()]
     );
 }
@@ -246,11 +255,13 @@ fn select_due_backoff_skips() {
     let mut b = BackoffTracker::new(BACKOFF_BASE_MS, BACKOFF_MAX_MS);
     b.record_failure("a", 1000); // 退避到 1000+base
     assert!(
-        select_due(&cfg, 1000, &b, true, false).due_ids.is_empty(),
+        select_due(&cfg, 1000, &b, true, Scheduled(Periodic))
+            .due_ids
+            .is_empty(),
         "退避中跳过"
     );
     assert_eq!(
-        select_due(&cfg, 1000 + BACKOFF_BASE_MS, &b, true, false).due_ids,
+        select_due(&cfg, 1000 + BACKOFF_BASE_MS, &b, true, Scheduled(Periodic)).due_ids,
         vec!["a".to_string()],
         "退避过 → 更"
     );
@@ -265,11 +276,13 @@ fn select_due_interval_zero_is_manual_only_for_periodic_tick() {
     cfg["subscriptionUpdateIntervalHours"] = json!(0);
     let b = BackoffTracker::new(BACKOFF_BASE_MS, BACKOFF_MAX_MS);
     assert!(
-        select_due(&cfg, NOW, &b, true, false).due_ids.is_empty(),
+        select_due(&cfg, NOW, &b, true, Scheduled(Periodic))
+            .due_ids
+            .is_empty(),
         "interval=0 → 周期巡检不选任何订阅（旧实现会当成 12h 照更）"
     );
     assert_eq!(
-        select_due(&cfg, NOW, &b, true, true).due_ids,
+        select_due(&cfg, NOW, &b, true, Scheduled(Startup)).due_ids,
         vec!["a".to_string()],
         "interval=0 不影响启动补更腿（仍守 10min 地板）"
     );
@@ -286,12 +299,12 @@ fn select_due_missing_or_bad_interval_still_falls_back_to_default() {
         .remove("subscriptionUpdateIntervalHours");
     let b = BackoffTracker::new(BACKOFF_BASE_MS, BACKOFF_MAX_MS);
     assert_eq!(
-        select_due(&cfg, NOW, &b, true, false).due_ids,
+        select_due(&cfg, NOW, &b, true, Scheduled(Periodic)).due_ids,
         vec!["a".to_string()]
     );
     cfg["subscriptionUpdateIntervalHours"] = json!("12");
     assert_eq!(
-        select_due(&cfg, NOW, &b, true, false).due_ids,
+        select_due(&cfg, NOW, &b, true, Scheduled(Periodic)).due_ids,
         vec!["a".to_string()]
     );
 }
@@ -305,16 +318,19 @@ fn select_due_via_proxy_pending_when_proxy_down() {
     ]));
     cfg["subscriptionProxyPolicy"] = json!("proxy"); // 全强制经代理
     let b = BackoffTracker::new(BACKOFF_BASE_MS, BACKOFF_MAX_MS);
-    let sel = select_due(&cfg, 100 * 3_600_000, &b, false, false); // 代理未起
-    assert!(sel.pending_proxy_catchup, "经代理订阅被跳过 → 挂起");
+    let sel = select_due(&cfg, 100 * 3_600_000, &b, false, Scheduled(Periodic)); // 代理未起
+    assert_eq!(
+        sel.pending_proxy_catchup,
+        HashMap::from([("direct".into(), Periodic), ("proxied".into(), Periodic)])
+    );
     assert!(
         sel.due_ids.is_empty(),
         "proxy 策略下两订阅都经代理 → 全跳过"
     );
     // 代理起了 → 两个都更。
-    let sel2 = select_due(&cfg, 100 * 3_600_000, &b, true, false);
+    let sel2 = select_due(&cfg, 100 * 3_600_000, &b, true, Scheduled(Periodic));
     assert_eq!(sel2.due_ids.len(), 2);
-    assert!(!sel2.pending_proxy_catchup);
+    assert!(sel2.pending_proxy_catchup.is_empty());
 }
 
 /// 启动补更/周期补更/代理就绪补更最终都汇流 `run_due_updates`；稳定门必须在读配置与真 HTTP 更新
@@ -330,7 +346,7 @@ fn select_due_via_proxy_pending_when_proxy_down() {
 fn every_autoupdate_trigger_waits_for_proxy_network_settle_before_http() {
     let body = crate::commands::guard_scan::impl_method_body(
         &crate_code("runtime/subscription_scheduler.rs"),
-        "    async fn run_due_updates(self: &Arc<Self>, app: &AppHandle, ignore_staleness: bool) {",
+        "    async fn run_due_updates(self: &Arc<Self>, app: &AppHandle, mut round: Round) {",
     );
     let body = body.as_str();
     let wait = body
@@ -351,7 +367,14 @@ fn every_autoupdate_trigger_waits_for_proxy_network_settle_before_http() {
 #[test]
 fn ready_event_during_active_round_is_coalesced_and_drained_without_overlapping_runner() {
     let scheduler = SubscriptionScheduler::new();
-    lock_inner(&scheduler.inner).is_running = true;
+    let now = rfc3339_to_epoch_ms("2024-01-01T12:00:00Z").unwrap();
+    let periodic = Round::Scheduled(Periodic);
+    assert!(lock_inner(&scheduler.inner).begin_round(periodic));
+    let mut config = base_cfg(json!([
+        {"id":"proxied", "autoUpdate":true, "updateViaProxy":true},
+        {"id":"direct", "autoUpdate":true, "updateViaProxy":false, "lastUpdated":"2024-01-01T00:00:00Z"},
+        {"id":"fresh", "autoUpdate":true, "updateViaProxy":false, "lastUpdated":"2024-01-01T11:00:00Z"}
+    ]));
     let mut guard = RunningGuard {
         inner: Arc::clone(&scheduler.inner),
         armed: true,
@@ -361,9 +384,10 @@ fn ready_event_during_active_round_is_coalesced_and_drained_without_overlapping_
         // A ready event can precede selection setting pending_proxy_catchup.
         assert!(!inner.request_proxy_ready());
         assert!(!inner.request_proxy_ready());
-        inner.pending_proxy_catchup = true;
+        let blocked = select_due(&config, now - 1, &inner.backoff, false, Scheduled(Periodic));
+        assert!(inner.record_selection(blocked, periodic).is_empty());
     }
-    assert!(guard.finish_or_repeat());
+    assert_eq!(guard.next_round(), Some(Round::ProxyReady));
     assert!(
         lock_inner(&scheduler.inner).is_running,
         "catch-up retains the same gate"
@@ -372,8 +396,31 @@ fn ready_event_during_active_round_is_coalesced_and_drained_without_overlapping_
         !lock_inner(&scheduler.inner).proxy_ready_requested,
         "duplicate wakes coalesce"
     );
-    lock_inner(&scheduler.inner).pending_proxy_catchup = false;
-    assert!(!guard.finish_or_repeat());
+    {
+        let mut inner = lock_inner(&scheduler.inner);
+        // A real tick can also arrive while the scoped ready pass already owns the runner.
+        assert!(!inner.begin_round(periodic));
+        assert!(!inner.begin_round(periodic));
+        let catchup = select_due(
+            &config,
+            now,
+            &inner.backoff,
+            true,
+            ProxyReady(&inner.pending_proxy_catchup),
+        );
+        assert_eq!(
+            inner.record_selection(catchup, Round::ProxyReady),
+            ["proxied"]
+        );
+        config["subscriptions"][0]["lastUpdated"] = json!("2024-01-01T12:00:00Z");
+    }
+    assert_eq!(guard.next_round(), Some(periodic));
+    {
+        let mut inner = lock_inner(&scheduler.inner);
+        let tick = select_due(&config, now, &inner.backoff, true, Scheduled(Periodic));
+        assert_eq!(inner.record_selection(tick, periodic), ["direct"]);
+    }
+    assert_eq!(guard.next_round(), None);
     assert!(!lock_inner(&scheduler.inner).is_running);
     // A successor may acquire before this old guard is dropped; Drop must not unlock it.
     lock_inner(&scheduler.inner).is_running = true;
@@ -386,34 +433,62 @@ fn ready_event_after_release_starts_catchup_only_when_pending() {
     let scheduler = SubscriptionScheduler::new();
     let mut inner = lock_inner(&scheduler.inner);
     assert!(!inner.request_proxy_ready());
-    inner.pending_proxy_catchup = true;
+    inner
+        .pending_proxy_catchup
+        .insert("proxied".into(), Periodic);
     assert!(inner.request_proxy_ready());
     assert!(inner.proxy_ready_requested);
 }
 
 #[test]
-fn catchup_reselects_live_proxy_config_and_backoff_after_a_direct_round() {
-    let now = 100_000_000;
+fn catchup_rechecks_the_periodic_candidates_against_live_config_and_backoff() {
+    let now = rfc3339_to_epoch_ms("2024-01-01T12:00:00Z").unwrap();
     let mut cfg = base_cfg(json!([
-        {"id":"direct", "autoUpdate":true, "updateViaProxy":false},
-        {"id":"proxied", "autoUpdate":true, "updateViaProxy":true}
+        {"id":"direct", "autoUpdate":true, "updateViaProxy":false, "lastUpdated":"2024-01-01T11:00:00Z"},
+        {"id":"recent-proxied", "autoUpdate":true, "updateViaProxy":true, "lastUpdated":"2024-01-01T11:00:00Z"},
+        {"id":"proxied", "autoUpdate":true, "updateViaProxy":true, "lastUpdated":"2023-12-31T23:00:00Z"},
+        {"id":"soon-direct", "autoUpdate":true, "updateViaProxy":true},
+        {"id":"backoff", "autoUpdate":true, "updateViaProxy":true},
+        {"id":"now-off", "autoUpdate":true, "updateViaProxy":true},
+        {"id":"recent-manual", "autoUpdate":true, "updateViaProxy":true},
+        {"id":"deleted", "autoUpdate":true, "updateViaProxy":true}
     ]));
     cfg["subscriptionProxyPolicy"] = json!("follow");
     let mut backoff = BackoffTracker::new(BACKOFF_BASE_MS, BACKOFF_MAX_MS);
-    let first = select_due(&cfg, now, &backoff, false, true);
-    assert_eq!(first.due_ids, ["direct"]);
-    assert!(first.pending_proxy_catchup);
-    backoff.record_failure("direct", now);
-    let catchup = select_due(&cfg, now + 1, &backoff, true, true);
+    let first = select_due(&cfg, now, &backoff, false, Scheduled(Periodic));
+    assert!(first.due_ids.is_empty());
+    assert_eq!(first.pending_proxy_catchup.len(), 6);
+    assert_eq!(first.pending_proxy_catchup.get("proxied"), Some(&Periodic));
+    let scope = ProxyReady(&first.pending_proxy_catchup);
+    let lost_proxy = select_due(&cfg, now + 1, &backoff, false, scope);
+    assert_eq!(
+        lost_proxy, first,
+        "a proxy that stopped again keeps the same pending policy"
+    );
+
+    cfg["subscriptions"][3]["updateViaProxy"] = json!(false);
+    backoff.record_failure("backoff", now);
+    cfg["subscriptions"][5]["autoUpdate"] = json!(false);
+    cfg["subscriptions"][6]["lastUpdated"] = json!("2024-01-01T11:00:00Z");
+    cfg["subscriptions"].as_array_mut().unwrap().pop();
+    cfg["subscriptions"].as_array_mut().unwrap().push(json!({
+        "id":"newly-added", "autoUpdate":true, "updateViaProxy":true
+    }));
+
+    let catchup = select_due(&cfg, now + 1, &backoff, true, scope);
     assert_eq!(catchup.due_ids, ["proxied"]);
-    assert!(!catchup.pending_proxy_catchup);
-    cfg["subscriptions"][1]["autoUpdate"] = json!(false);
-    assert!(select_due(&cfg, now + 1, &backoff, true, true)
-        .due_ids
-        .is_empty());
+    assert!(catchup.pending_proxy_catchup.is_empty());
+    for interval in [0, 24] {
+        cfg["subscriptionUpdateIntervalHours"] = json!(interval);
+        assert_eq!(
+            select_due(&cfg, now + 1, &backoff, true, scope),
+            DueSelection::default()
+        );
+    }
+    cfg["subscriptionUpdateIntervalHours"] = json!(12);
     cfg["autoUpdateSubscriptionOnStart"] = json!(false);
     assert_eq!(
-        select_due(&cfg, now + 1, &backoff, true, true),
+        select_due(&cfg, now + 1, &backoff, true, scope),
         DueSelection::default()
     );
 }
@@ -423,14 +498,14 @@ fn production_round_drains_wakes_and_reloads_live_selection_under_one_gate() {
     let code = crate_code("runtime/subscription_scheduler.rs");
     let body = crate::commands::guard_scan::impl_method_body(
         &code,
-        "    async fn run_due_updates(self: &Arc<Self>, app: &AppHandle, ignore_staleness: bool) {",
+        "    async fn run_due_updates(self: &Arc<Self>, app: &AppHandle, mut round: Round) {",
     );
     let loop_at = body.find("loop {").unwrap();
     assert!(loop_at < body.find("state.config().load_full()").unwrap());
     assert!(loop_at < body.find("state.proxy().status().running").unwrap());
-    assert!(body.contains("guard.finish_or_repeat()"));
-    assert!(body.contains("inner.record_selection(&sel, ignore_staleness)"));
-    assert_eq!(body.matches("inner.is_running = true").count(), 1);
+    assert!(body.contains("guard.next_round()"));
+    assert!(body.contains("inner.record_selection(selection, round)"));
+    assert_eq!(body.matches(".begin_round(round)").count(), 1);
 }
 
 #[test]
@@ -449,23 +524,20 @@ fn periodic_selection_cannot_erase_a_queued_catchup_including_manual_only_interv
                 let mut inner = lock_inner(&scheduler.inner);
                 // Startup owes a catch-up: the one-hour-old item clears the ten-minute
                 // startup floor, but the proxy is still down.
-                let startup = select_due(&config, now, &inner.backoff, false, true);
-                assert!(startup.pending_proxy_catchup);
+                let startup = select_due(&config, now, &inner.backoff, false, Scheduled(Startup));
+                assert_eq!(startup.pending_proxy_catchup.get("proxied"), Some(&Startup));
                 assert!(startup.due_ids.is_empty());
-                inner.record_selection(&startup, true);
+                inner.record_selection(startup, Round::Scheduled(Startup));
                 inner.is_running = true;
                 if ready_before_selection {
                     assert!(!inner.request_proxy_ready());
                 }
                 // The timer takes the gate while the proxy becomes ready. A periodic
                 // selection has no due work under either 12h or manual-only interval.
-                let periodic = select_due(&config, now, &inner.backoff, true, false);
+                let periodic = select_due(&config, now, &inner.backoff, true, Scheduled(Periodic));
                 assert_eq!(periodic, DueSelection::default());
-                inner.record_selection(&periodic, false);
-                assert!(
-                    inner.pending_proxy_catchup,
-                    "periodic selection erased startup intent"
-                );
+                inner.record_selection(periodic, Round::Scheduled(Periodic));
+                assert_eq!(inner.pending_proxy_catchup.get("proxied"), Some(&Startup));
                 if !ready_before_selection {
                     assert!(!inner.request_proxy_ready());
                 }
@@ -474,7 +546,7 @@ fn periodic_selection_cannot_erase_a_queued_catchup_including_manual_only_interv
                 inner: Arc::clone(&scheduler.inner),
                 armed: true,
             };
-            assert!(guard.finish_or_repeat());
+            assert_eq!(guard.next_round(), Some(Round::ProxyReady));
             {
                 let mut inner = lock_inner(&scheduler.inner);
                 assert!(
@@ -485,12 +557,18 @@ fn periodic_selection_cannot_erase_a_queued_catchup_including_manual_only_interv
                     !inner.proxy_ready_requested,
                     "one pass consumes duplicate ready events"
                 );
-                let catchup = select_due(&config, now, &inner.backoff, true, true);
+                let catchup = select_due(
+                    &config,
+                    now,
+                    &inner.backoff,
+                    true,
+                    ProxyReady(&inner.pending_proxy_catchup),
+                );
                 assert_eq!(catchup.due_ids, ["proxied"]);
-                inner.record_selection(&catchup, true);
-                assert!(!inner.pending_proxy_catchup);
+                inner.record_selection(catchup, Round::ProxyReady);
+                assert!(inner.pending_proxy_catchup.is_empty());
             }
-            assert!(!guard.finish_or_repeat());
+            assert_eq!(guard.next_round(), None);
             assert!(!lock_inner(&scheduler.inner).is_running);
         }
     }
@@ -505,40 +583,57 @@ fn idle_ready_event_still_sees_pending_intent_after_an_empty_periodic_pass() {
     }]));
     let now = rfc3339_to_epoch_ms("2024-01-01T12:00:00Z").unwrap();
     let mut inner = lock_inner(&scheduler.inner);
-    let startup = select_due(&config, now, &inner.backoff, false, true);
-    inner.record_selection(&startup, true);
-    let periodic = select_due(&config, now, &inner.backoff, true, false);
+    let startup = select_due(&config, now, &inner.backoff, false, Scheduled(Startup));
+    inner.record_selection(startup, Round::Scheduled(Startup));
+    let periodic = select_due(&config, now, &inner.backoff, true, Scheduled(Periodic));
     assert_eq!(periodic, DueSelection::default());
-    inner.record_selection(&periodic, false);
+    inner.record_selection(periodic, Round::Scheduled(Periodic));
     assert!(
         inner.request_proxy_ready(),
         "idle ready must schedule the still-owed catch-up"
     );
+    let periodic = select_due(
+        &config,
+        now + 12 * 3_600_000,
+        &inner.backoff,
+        true,
+        Scheduled(Periodic),
+    );
+    assert_eq!(
+        inner.record_selection(periodic, Round::Scheduled(Periodic)),
+        ["proxied"]
+    );
+    assert!(
+        !inner.take_proxy_ready(),
+        "a normal pass already selected the owed subscription"
+    );
 }
 
 #[test]
-fn recorded_selection_cannot_consume_an_independent_ready_event() {
+fn overlapping_ready_event_without_blocked_subscriptions_does_not_start_catchup() {
     let scheduler = SubscriptionScheduler::new();
     {
         let mut inner = lock_inner(&scheduler.inner);
         inner.is_running = true;
         assert!(!inner.request_proxy_ready());
-        // Even a startup-mode selection may clear pending after the event. It has not
-        // consumed the independently queued wake, which still gets one same-gate pass.
-        let selection = select_due(&base_cfg(json!([])), 1000, &inner.backoff, true, true);
-        inner.record_selection(&selection, true);
-        assert!(!inner.pending_proxy_catchup);
+        let config = base_cfg(json!([{
+            "id":"recent-direct", "autoUpdate":true, "updateViaProxy":false,
+            "lastUpdated":"2024-01-01T11:00:00Z"
+        }]));
+        let now = rfc3339_to_epoch_ms("2024-01-01T12:00:00Z").unwrap();
+        let selection = select_due(&config, now, &inner.backoff, true, Scheduled(Periodic));
+        assert_eq!(selection, DueSelection::default());
+        inner.record_selection(selection, Round::Scheduled(Periodic));
+        assert!(inner.pending_proxy_catchup.is_empty());
     }
     let mut guard = RunningGuard {
         inner: Arc::clone(&scheduler.inner),
         armed: true,
     };
-    assert!(guard.finish_or_repeat());
-    assert!(lock_inner(&scheduler.inner).is_running);
-    assert!(
-        !guard.finish_or_repeat(),
-        "a consumed wake must not create an unbounded loop"
-    );
+    assert_eq!(guard.next_round(), None);
+    let inner = lock_inner(&scheduler.inner);
+    assert!(!inner.is_running);
+    assert!(!inner.proxy_ready_requested);
 }
 
 #[test]

@@ -9,7 +9,7 @@
 //!   跳广播）已在共用核心里处理；选中节点被下架则 reconcile 内 reselect 兜底出口。
 //! - **经代理开关**：全局三态策略 `subscriptionProxyPolicy`（follow=按 per-sub / proxy=全强制 / direct=全直连）
 //!   作用于各订阅；经代理订阅若代理未运行则只跳过该订阅（冷启动鸡生蛋），挂起待代理就绪（`onProxyStarted`）
-//!   补更，直连订阅照常更新。
+//!   按各自挂起时的到期策略补更，直连订阅照常更新。
 //!
 //! **纯决策 / 计时分离**（§禁真起定时器碰网络）：陈旧/退避/经代理可用性判定收在纯函数 [`select_due`] +
 //! [`BackoffTracker`]（`now` 由调用方注入，全单测覆盖）；定时器/事件接线是薄壳，逐个 due 订阅调共用核心
@@ -33,7 +33,7 @@ const STARTUP_DELAY_MS: u64 = 8_000; // 启动延迟
 const BACKOFF_BASE_MS: u64 = 5 * 60_000; // 退避基数 5 分钟
 const BACKOFF_MAX_MS: u64 = 6 * 60 * 60_000; // 退避上限 6 小时
 const DEFAULT_INTERVAL_HOURS: u64 = 12;
-const STARTUP_MIN_GAP_MS: u64 = 10 * 60_000; // 启动/代理就绪补更免陈旧门时的最小间隔地板
+const STARTUP_MIN_GAP_MS: u64 = 10 * 60_000; // 启动补更最小间隔
 
 /// 指数退避状态机（按 id）。上游 `BackoffTracker` 1:1。`now` 由调用方注入（确定性、可单测）。
 #[derive(Debug)]
@@ -108,13 +108,31 @@ pub(crate) fn elapsed_or_clock_rollback(now: u64, last: u64, threshold: u64) -> 
     last == 0 || now < last || now - last >= threshold
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum DuePolicy {
+    Startup,
+    Periodic,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Round {
+    Scheduled(DuePolicy),
+    ProxyReady,
+}
+
+#[derive(Clone, Copy)]
+enum RefreshScope<'a> {
+    Scheduled(DuePolicy),
+    ProxyReady(&'a HashMap<String, DuePolicy>),
+}
+
 /// 到期选择结果。
 #[derive(Debug, Default, PartialEq, Eq)]
-pub struct DueSelection {
+struct DueSelection {
     /// 本轮应更新的订阅 id（声明序）。
-    pub due_ids: Vec<String>,
-    /// 存在「经代理但代理未起」被跳过的订阅 → 挂起待代理就绪补更。
-    pub pending_proxy_catchup: bool,
+    due_ids: Vec<String>,
+    /// 每项保留进入等待时的到期策略。
+    pending_proxy_catchup: HashMap<String, DuePolicy>,
 }
 
 /// 纯决策：从 config + now + 退避状态选出本轮到期订阅。上游 `runDueUpdates` 阶段 1 的选择逻辑。
@@ -122,16 +140,16 @@ pub struct DueSelection {
 /// - 总开关 `autoUpdateSubscriptionOnStart` 未开 → 空。
 /// - `subscriptionUpdateIntervalHours == 0`（UI「仅手动」）→ **周期巡检路径一律空**（见下）。
 /// - per-sub `autoUpdate` 关 → 跳过。
-/// - 陈旧判断：`ignore_staleness`（启动/代理就绪补更）→ 仅守 10min 地板；否则 `now-last >= interval`。
+/// - 陈旧判断：启动补更守 10min 地板，周期巡检遵循配置间隔。
 /// - 退避未到 → 跳过。
-/// - 经代理（全局策略 × per-sub）但代理未起 → 跳过 + 置 `pending_proxy_catchup`（直连订阅不受影响）。
+/// - 代理就绪只续办此前到期、等待代理且当前仍需经代理的订阅。
 #[must_use]
-pub fn select_due(
+fn select_due(
     config: &Value,
     now_ms: u64,
     backoff: &BackoffTracker,
     proxy_running: bool,
-    ignore_staleness: bool,
+    scope: RefreshScope<'_>,
 ) -> DueSelection {
     let mut out = DueSelection::default();
     if config
@@ -141,23 +159,14 @@ pub fn select_due(
     {
         return out; // 总开关未开
     }
-    // #18：`interval == 0` 是 UI 下拉的**「仅手动」**档，不是「没填」。旧写法 `.filter(|h| *h > 0)`
-    // 把它和缺省一起吞成 12h → 用户选了「仅手动」照样每 12h 自动更新（用户可见的错误行为）。
-    //
-    // 取舍：**0 只关掉周期巡检腿，不关启动补更腿**。理由——全局「订阅自动更新」
-    // （`autoUpdateSubscriptionOnStart`）与「更新间隔」是两个独立开关，用户把间隔设成「仅手动」
-    // 表达的是「别在后台按时钟反复拉」，不是「启动时也别拉」；后者他若不想要，关的是总开关。
-    // 启动补更本就免陈旧门（仅守 10min 地板），不受 interval 影响，故此处只挡 `!ignore_staleness`。
+    // 0 只关周期巡检；启动补更由独立总开关控制。
     let interval_hours = config
         .get("subscriptionUpdateIntervalHours")
         .and_then(Value::as_u64);
-    if interval_hours == Some(0) && !ignore_staleness {
+    if interval_hours == Some(0) && matches!(scope, RefreshScope::Scheduled(DuePolicy::Periodic)) {
         return out; // 仅手动 → 周期巡检不选任何订阅
     }
-    let interval_ms = interval_hours
-        .filter(|h| *h > 0)
-        .unwrap_or(DEFAULT_INTERVAL_HOURS)
-        * 3_600_000;
+    let interval_ms = interval_hours.unwrap_or(DEFAULT_INTERVAL_HOURS) * 3_600_000;
     let policy = config
         .get("subscriptionProxyPolicy")
         .and_then(Value::as_str);
@@ -172,17 +181,23 @@ pub fn select_due(
         let Some(id) = sub.get("id").and_then(Value::as_str) else {
             continue;
         };
-        // 陈旧判断：从未更新（last=0）或超阈值。启动/代理就绪补更仅守 10min 地板。
+        let due_policy = match scope {
+            RefreshScope::Scheduled(policy) => policy,
+            RefreshScope::ProxyReady(pending) => match pending.get(id) {
+                Some(policy) => *policy,
+                None => continue,
+            },
+        };
+        let threshold = match due_policy {
+            DuePolicy::Startup => STARTUP_MIN_GAP_MS,
+            DuePolicy::Periodic if interval_ms == 0 => continue,
+            DuePolicy::Periodic => interval_ms,
+        };
         let last = sub
             .get("lastUpdated")
             .and_then(Value::as_str)
             .and_then(rfc3339_to_epoch_ms)
             .unwrap_or(0);
-        let threshold = if ignore_staleness {
-            STARTUP_MIN_GAP_MS
-        } else {
-            interval_ms
-        };
         let stale = elapsed_or_clock_rollback(now_ms, last, threshold);
         if !stale {
             continue;
@@ -190,13 +205,15 @@ pub fn select_due(
         if !backoff.is_eligible(id, now_ms) {
             continue;
         }
-        // 经代理但代理未起 → 跳过该订阅、挂起补更（直连订阅照常）。
         let via_proxy = resolve_subscription_via_proxy(
             policy,
             sub.get("updateViaProxy").and_then(Value::as_bool),
         );
+        if matches!(scope, RefreshScope::ProxyReady(_)) && !via_proxy {
+            continue;
+        }
         if via_proxy && !proxy_running {
-            out.pending_proxy_catchup = true;
+            out.pending_proxy_catchup.insert(id.to_string(), due_policy);
             continue;
         }
         out.due_ids.push(id.to_string());
@@ -335,21 +352,50 @@ pub struct SubscriptionScheduler {
 struct Inner {
     backoff: BackoffTracker,
     is_running: bool,
-    pending_proxy_catchup: bool,
+    pending_proxy_catchup: HashMap<String, DuePolicy>,
+    scheduled_requested: Option<DuePolicy>,
     // A ready event may arrive before selection records the skipped proxy subscriptions.
     proxy_ready_requested: bool,
     started: bool,
 }
 
 impl Inner {
-    fn record_selection(&mut self, selection: &DueSelection, ignore_staleness: bool) {
-        // Periodic selection can be empty because of the interval (including manual-only),
-        // even though a previous startup pass still owes a proxy-ready catch-up.
-        if ignore_staleness {
-            self.pending_proxy_catchup = selection.pending_proxy_catchup;
-        } else {
-            self.pending_proxy_catchup |= selection.pending_proxy_catchup;
+    fn record_selection(&mut self, selection: DueSelection, round: Round) -> Vec<String> {
+        let DueSelection {
+            due_ids,
+            pending_proxy_catchup: pending,
+        } = selection;
+        match round {
+            Round::ProxyReady => self.pending_proxy_catchup = pending,
+            Round::Scheduled(DuePolicy::Startup) => self.pending_proxy_catchup.extend(pending),
+            Round::Scheduled(DuePolicy::Periodic) => {
+                // A periodic pass must preserve anything still owed from startup.
+                for (id, policy) in pending {
+                    self.pending_proxy_catchup.entry(id).or_insert(policy);
+                }
+            }
         }
+        for id in &due_ids {
+            self.pending_proxy_catchup.remove(id);
+        }
+        due_ids
+    }
+
+    fn begin_round(&mut self, round: Round) -> bool {
+        if self.is_running {
+            if let Round::Scheduled(policy) = round {
+                // A real startup pass already covers everything a simultaneous tick could select.
+                if policy == DuePolicy::Startup || self.scheduled_requested.is_none() {
+                    self.scheduled_requested = Some(policy);
+                }
+            }
+            return false;
+        }
+        if round == Round::ProxyReady && !self.take_proxy_ready() {
+            return false;
+        }
+        self.is_running = true;
+        true
     }
 
     fn request_proxy_ready(&mut self) -> bool {
@@ -357,11 +403,15 @@ impl Inner {
             self.proxy_ready_requested = true;
             return false;
         }
-        if !self.pending_proxy_catchup {
+        if self.pending_proxy_catchup.is_empty() {
             return false;
         }
         self.proxy_ready_requested = true;
         true
+    }
+
+    fn take_proxy_ready(&mut self) -> bool {
+        std::mem::take(&mut self.proxy_ready_requested) && !self.pending_proxy_catchup.is_empty()
     }
 }
 
@@ -382,7 +432,8 @@ impl SubscriptionScheduler {
             inner: Arc::new(Mutex::new(Inner {
                 backoff: BackoffTracker::new(BACKOFF_BASE_MS, BACKOFF_MAX_MS),
                 is_running: false,
-                pending_proxy_catchup: false,
+                pending_proxy_catchup: HashMap::new(),
+                scheduled_requested: None,
                 proxy_ready_requested: false,
                 started: false,
             })),
@@ -404,7 +455,8 @@ impl SubscriptionScheduler {
         let app_startup = app.clone();
         tauri::async_runtime::spawn(async move {
             tokio::time::sleep(Duration::from_millis(STARTUP_DELAY_MS)).await;
-            this.run_due_updates(&app_startup, true).await;
+            this.run_due_updates(&app_startup, Round::Scheduled(DuePolicy::Startup))
+                .await;
         });
 
         // 周期巡检。
@@ -415,7 +467,8 @@ impl SubscriptionScheduler {
             interval.tick().await; // 立即触发的首 tick 跳过（启动补更已覆盖）
             loop {
                 interval.tick().await;
-                this.run_due_updates(&app_tick, false).await;
+                this.run_due_updates(&app_tick, Round::Scheduled(DuePolicy::Periodic))
+                    .await;
             }
         });
 
@@ -436,43 +489,44 @@ impl SubscriptionScheduler {
         if !lock_inner(&self.inner).request_proxy_ready() {
             return;
         }
-        self.run_due_updates(app, true).await;
+        self.run_due_updates(app, Round::ProxyReady).await;
     }
 
     /// 一轮到期更新：防重入 → 选到期 → 逐个调共用核心 → 记退避。
-    async fn run_due_updates(self: &Arc<Self>, app: &AppHandle, ignore_staleness: bool) {
+    async fn run_due_updates(self: &Arc<Self>, app: &AppHandle, mut round: Round) {
         // 防重入闸。
-        {
-            let mut inner = lock_inner(&self.inner);
-            if inner.is_running {
-                return;
-            }
-            inner.is_running = true;
+        if !lock_inner(&self.inner).begin_round(round) {
+            return;
         }
         // 无论中途 return/panic 都要清 is_running（用 guard）。
         let mut guard = RunningGuard {
             inner: self.inner.clone(),
             armed: true,
         };
-        let mut ignore_staleness = ignore_staleness;
         loop {
             let state = app.state::<AppRuntime>();
             // 起核及 selector 校正结束后，再用稳定的出口发起订阅补更。
             log::debug!(
-                "[订阅自动更新] 进入代理网络稳定门：pending={} ignoreStaleness={ignore_staleness}",
+                "[订阅自动更新] 进入代理网络稳定门：pending={} round={round:?}",
                 state.proxy().network_settle_pending()
             );
             state.proxy().wait_for_network_settled().await;
             log::debug!("[订阅自动更新] 代理网络稳定门已放行");
             let config = match state.config().load_full() {
                 Ok(c) => c,
-                Err(_) => return,
+                Err(_) => {
+                    // The next existing trigger can consume the wake after a successful read.
+                    if round == Round::ProxyReady {
+                        lock_inner(&self.inner).proxy_ready_requested = true;
+                    }
+                    return;
+                }
             };
             let proxy_running = state.proxy().status().running;
             let now = now_ms();
 
             // 选到期 + 剪退避（读退避在锁内，尽量短持）。
-            let selection = {
+            let (due_ids, waiting_for_proxy) = {
                 let mut inner = lock_inner(&self.inner);
                 let active: std::collections::HashSet<String> = config
                     .get("subscriptions")
@@ -484,24 +538,24 @@ impl SubscriptionScheduler {
                     })
                     .unwrap_or_default();
                 inner.backoff.prune(&active);
-                let sel = select_due(
-                    &config,
-                    now,
-                    &inner.backoff,
-                    proxy_running,
-                    ignore_staleness,
-                );
-                inner.record_selection(&sel, ignore_staleness);
-                sel
+                inner
+                    .pending_proxy_catchup
+                    .retain(|id, _| active.contains(id));
+                let scope = match round {
+                    Round::Scheduled(policy) => RefreshScope::Scheduled(policy),
+                    Round::ProxyReady => RefreshScope::ProxyReady(&inner.pending_proxy_catchup),
+                };
+                let selection = select_due(&config, now, &inner.backoff, proxy_running, scope);
+                let due_ids = inner.record_selection(selection, round);
+                (due_ids, !inner.pending_proxy_catchup.is_empty())
             };
             log::debug!(
-                "[订阅自动更新] 到期选择完成：due={} pendingProxyCatchup={}",
-                selection.due_ids.len(),
-                selection.pending_proxy_catchup
+                "[订阅自动更新] 到期选择完成：due={} pendingProxyCatchup={waiting_for_proxy}",
+                due_ids.len()
             );
 
             // 逐个更新（不持调度器锁跨 await）。
-            for id in selection.due_ids {
+            for id in due_ids {
                 let result = perform_subscription_update(app, state.inner(), &id).await;
                 let Some(ok) = refresh_completion_status(&result) else {
                     continue; // no stale toast, no failure backoff for the replacement URL
@@ -525,14 +579,13 @@ impl SubscriptionScheduler {
                 if ok {
                     inner.backoff.record_success(&id);
                 } else {
-                    inner.backoff.record_failure(&id, now);
+                    inner.backoff.record_failure(&id, now_ms());
                 }
             }
-            if !guard.finish_or_repeat() {
+            let Some(next) = guard.next_round() else {
                 break;
-            }
-            // A catch-up is a fresh selection: reload live proxy/config and respect backoff.
-            ignore_staleness = true;
+            };
+            round = next;
         }
     }
 }
@@ -544,19 +597,23 @@ struct RunningGuard {
 }
 
 impl RunningGuard {
-    fn finish_or_repeat(&mut self) -> bool {
+    fn next_round(&mut self) -> Option<Round> {
         let mut inner = lock_inner(&self.inner);
-        // A ready event is independent work intent. The latest selection may have
-        // cleared pending (or found no interval-due items), but cannot consume that wake.
-        let repeat = inner.proxy_ready_requested;
-        inner.proxy_ready_requested = false;
-        if !repeat {
+        let next = inner
+            .scheduled_requested
+            .take()
+            .map(Round::Scheduled)
+            .or_else(|| {
+                // Check for pending items after selection has had a chance to register them.
+                inner.take_proxy_ready().then_some(Round::ProxyReady)
+            });
+        if next.is_none() {
             // Releasing ownership and deciding there is no wake to drain are one atomic step.
             // Disarm Drop before another trigger can acquire the gate.
             inner.is_running = false;
             self.armed = false;
         }
-        repeat
+        next
     }
 }
 
