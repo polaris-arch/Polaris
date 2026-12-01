@@ -389,11 +389,15 @@ async fn exit_ip_authentication_identity_and_terminal_drain_are_preserved() {
     assert_eq!(reply.trace_body, b"ip=192.0.2.8\nloc=US\n");
 
     for (code, probe_drained, expected) in [
-        (Code::Unimplemented, false, ExitIpProbeError::NotAttempted),
+        (
+            Code::Unimplemented,
+            false,
+            ExitIpProbeError::RejectedBeforeDial(Code::Unimplemented),
+        ),
         (
             Code::FailedPrecondition,
             false,
-            ExitIpProbeError::NotAttempted,
+            ExitIpProbeError::RejectedBeforeDial(Code::FailedPrecondition),
         ),
         (Code::Unavailable, true, ExitIpProbeError::CompletedFailure),
         (Code::Aborted, true, ExitIpProbeError::CompletedFailure),

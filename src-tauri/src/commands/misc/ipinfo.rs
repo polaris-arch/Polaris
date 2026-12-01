@@ -1460,7 +1460,13 @@ async fn try_first_proxy_probe(
         Ok(trace) => trace,
         Err(ExitIpProbeError::NotAttempted) => {
             ipinfo_stage!(
-                "stage=first_proxy_fallback ticket={ticket} reason=dispatch_not_admitted"
+                "stage=first_proxy_fallback ticket={ticket} reason=dispatch_local_not_admitted"
+            );
+            return (false, FirstProxyAttempt::NotAttempted);
+        }
+        Err(ExitIpProbeError::RejectedBeforeDial(_code)) => {
+            ipinfo_stage!(
+                "stage=first_proxy_fallback ticket={ticket} reason=dispatch_core_{_code:?}"
             );
             return (false, FirstProxyAttempt::NotAttempted);
         }

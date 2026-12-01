@@ -30,7 +30,10 @@ pub enum RuntimeConfigError {
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum ExitIpProbeError {
+    /// The caller stopped before invoking Core.
     NotAttempted,
+    /// Core rejected dispatch. This does not establish ordinary route readiness.
+    RejectedBeforeDial(tonic::Code),
     CompletedFailure,
     Unknown,
 }
@@ -143,7 +146,7 @@ impl SingBoxApiClient {
             Ok(value) => Ok(value.into_inner()),
             Err(ClientError::Status(status)) => match status.code() {
                 tonic::Code::Unimplemented | tonic::Code::FailedPrecondition => {
-                    Err(ExitIpProbeError::NotAttempted)
+                    Err(ExitIpProbeError::RejectedBeforeDial(status.code()))
                 }
                 tonic::Code::Unavailable | tonic::Code::Aborted
                     if status
