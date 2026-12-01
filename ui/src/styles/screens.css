@@ -306,11 +306,6 @@
   background:hsl(var(--surface-2)); margin-top:10px; }
 .geo-region button{ font-size:12px; font-weight:540; padding:6px 14px; border-radius:7px; color:hsl(var(--fg-dim)); }
 .geo-region button.on{ background:hsl(var(--fg)); color:hsl(var(--surface)); font-weight:640; }
-.geo-flow{ margin:13px 0 2px; padding:11px 13px; border-radius:var(--r-sm);
-  background:linear-gradient(90deg, hsl(var(--flow-weak)/0.55), hsl(var(--flow-weak)/0.12));
-  border:1px solid hsl(var(--flow)/0.22); }
-.geo-flow .field-lbl{ margin:0; }
-.geo-flow .rl-chain-flow{ margin-top:8px; }
 .dns-priority-flow{ margin:0 0 20px; }
 .geo-rev-btn{ display:inline-flex; align-items:center; gap:7px; padding:7px 14px; border-radius:var(--r-sm);
   border:1px solid hsl(var(--line)); background:hsl(var(--surface-2)); color:hsl(var(--fg-dim)); font-size:12px;

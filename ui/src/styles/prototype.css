@@ -853,7 +853,7 @@ button{ font:inherit; cursor:pointer; color:inherit; border:0; background:none; 
 .geo-region button{ font-size:12px; font-weight:540; padding:6px 14px; border-radius:7px; color:hsl(var(--fg-dim)); }
 .geo-region button.on{ background:hsl(var(--fg)); color:hsl(var(--surface)); font-weight:640; }
 /* §RU3 routing-priority flow band moved to the top of the region card — subtle cyan (--flow) gradient */
-.geo-flow{ margin:13px 0 2px; padding:11px 13px; border-radius:var(--r-sm);
+.geo-flow{ margin:4px 0 2px; padding:8px 13px; border-radius:var(--r-sm);
   background:linear-gradient(90deg, hsl(var(--flow-weak)/0.55), hsl(var(--flow-weak)/0.12));
   border:1px solid hsl(var(--flow)/0.22); }
 .geo-flow .field-lbl{ margin:0; }

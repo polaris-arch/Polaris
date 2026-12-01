@@ -269,6 +269,7 @@
 .mr-screen .mr-fold > summary,
 .mr-screen .mr-switch-row { min-height: 56px; }
 .mr-screen .mr-chain { flex-wrap: wrap; }
+.mr-screen .mr-note + .mr-chain { margin-top: var(--sp-2); }
 .mr-screen .mr-sheet { border-radius: 14px 14px 0 0; }
 
 /* App policies keep the production controls, with the platform explanation
@@ -504,7 +505,6 @@
     padding-left: 18px;
     border-left: 1px solid var(--rule-line);
   }
-  .mr-screen .mr-geo-card.has-options > .mr-geo-priority { margin-top: 9px !important; }
 }
 
 /* At desktop review width, title/condition and result are read across a row.

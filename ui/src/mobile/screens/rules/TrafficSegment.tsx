@@ -104,7 +104,7 @@ export function TrafficSegment({
             优先级链讲的是**全局**链，与地区分流开关无关（关掉它不改变链本身），
             故不随 `enabled` 收起 —— 只有下面地区分流自己的参数才收。
           */}
-          <div className="mr-geo-priority" style={{ marginTop: 12 }}>
+          <div className="mr-geo-priority">
             <PriorityFlow
               label={t('rules.routingPriority')}
               steps={[
