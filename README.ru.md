@@ -179,3 +179,13 @@ Polaris — это универсальный клиент сетевого пр
 - **Android: целиком GPLv3.** Там sing-box может работать только как libbox, загружаемый в процесс приложения (дескриптор tun доступен только через внутрипроцессный интерфейс), поэтому mere aggregation неприменима; слой Kotlin к тому же портирован из sing-box-for-android под GPLv3. Получая APK, вы получаете GPLv3; беря только MIT-исходники этого репозитория, вы по-прежнему получаете MIT.
 
 Сторонние компоненты и полное обоснование — в `NOTICE`.
+
+## История звёзд
+
+<a href="https://www.star-history.com/?repos=polaris-arch%2FPolaris&type=date&legend=top-left">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/chart?repos=polaris-arch/Polaris&type=date&theme=dark&legend=top-left" />
+    <source media="(prefers-color-scheme: light)" srcset="https://api.star-history.com/chart?repos=polaris-arch/Polaris&type=date&theme=light&legend=top-left" />
+    <img alt="Polaris Star History Chart" src="https://api.star-history.com/chart?repos=polaris-arch/Polaris&type=date&theme=light&legend=top-left" />
+  </picture>
+</a>

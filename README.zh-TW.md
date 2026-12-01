@@ -179,3 +179,13 @@ Polaris 自身原始碼 MIT（見 `LICENSE`）。**但產物的散布條款按�
   sing-box-for-android。取用 APK 的人得到 GPLv3，只取本倉 MIT 原始碼檔的人仍得到 MIT。
 
 第三方元件與完整論述見 `NOTICE`。
+
+## Star 趨勢
+
+<a href="https://www.star-history.com/?repos=polaris-arch%2FPolaris&type=date&legend=top-left">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/chart?repos=polaris-arch/Polaris&type=date&theme=dark&legend=top-left" />
+    <source media="(prefers-color-scheme: light)" srcset="https://api.star-history.com/chart?repos=polaris-arch/Polaris&type=date&theme=light&legend=top-left" />
+    <img alt="Polaris Star History Chart" src="https://api.star-history.com/chart?repos=polaris-arch/Polaris&type=date&theme=light&legend=top-left" />
+  </picture>
+</a>

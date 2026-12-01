@@ -177,3 +177,13 @@ Polaris's own source is MIT (see `LICENSE`). **The terms a built artifact ships 
 - **Android: GPLv3 as a whole.** There, sing-box can only run as libbox loaded into the application process (the tun descriptor is reachable only through an in-process interface), so mere aggregation does not apply; the Kotlin layer is additionally ported from the GPLv3 sing-box-for-android. Taking the APK gives you GPLv3; taking this repository's MIT source files alone still gives you MIT.
 
 Third-party components and the full reasoning are in `NOTICE`.
+
+## Star History
+
+<a href="https://www.star-history.com/?repos=polaris-arch%2FPolaris&type=date&legend=top-left">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/chart?repos=polaris-arch/Polaris&type=date&theme=dark&legend=top-left" />
+    <source media="(prefers-color-scheme: light)" srcset="https://api.star-history.com/chart?repos=polaris-arch/Polaris&type=date&theme=light&legend=top-left" />
+    <img alt="Polaris Star History Chart" src="https://api.star-history.com/chart?repos=polaris-arch/Polaris&type=date&theme=light&legend=top-left" />
+  </picture>
+</a>
