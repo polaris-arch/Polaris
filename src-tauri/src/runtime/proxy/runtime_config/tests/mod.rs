@@ -2341,31 +2341,119 @@ async fn selected_only_tailnet_graph_reports_the_final_rejection_for_its_saved_o
         .unwrap();
     rt.config.save_full(&desired).unwrap();
     automatic.mark_committed();
-    let outcome = rt
-        .switch_selected_server_if_current("ts", intent)
-        .await
-        .unwrap();
-    assert_eq!(
-        outcome,
-        Some(SwitchOutcome::Rejected {
-            saved_revision: rt.config.saved_revision()
-        }),
-        "last result: {:?}",
-        rt.runtime_config_apply
+
+    use polaris_singbox_grpc::tonic::Code;
+    let capabilities = rpc.capabilities.lock().unwrap().clone();
+    let mut advanced = capabilities.active.clone().unwrap();
+    advanced.applied_revision += 1;
+    let mut changed = advanced.clone();
+    changed.effective_digest = "b".repeat(64);
+    for (error, update) in [
+        (Code::FailedPrecondition, None),
+        (
+            Code::FailedPrecondition,
+            Some((changed, capabilities.control_revision)),
+        ),
+        (
+            Code::FailedPrecondition,
+            Some((advanced.clone(), capabilities.control_revision + 1)),
+        ),
+        (
+            Code::DeadlineExceeded,
+            Some((advanced.clone(), capabilities.control_revision)),
+        ),
+    ] {
+        *rpc.failed_plans.lock().unwrap() = vec![error, Code::FailedPrecondition];
+        *rpc.graph_on_failed_plan.lock().unwrap() = update;
+        assert_eq!(
+            rt.switch_selected_server_if_current("ts", intent)
+                .await
+                .unwrap(),
+            Some(SwitchOutcome::Pending)
+        );
+        assert_eq!(rpc.failed_plans.lock().unwrap().len(), 1);
+        assert_eq!(rt.current_config_snapshot().as_ref(), Some(&running));
+        *rpc.capabilities.lock().unwrap() = capabilities.clone();
+    }
+    let stale_reply = |code: &str, path: &str| daemon::RuntimeConfigPlan {
+        contract_version: 1,
+        errors: vec![daemon::RuntimePlanError {
+            code: code.into(),
+            effective_path: path.into(),
+            ..Default::default()
+        }],
+        ..Default::default()
+    };
+    let stale_selection = stale_reply("STALE_SELECTION", "outbounds");
+    let mut mixed = stale_selection.clone();
+    mixed.errors.push(stale_selection.errors[0].clone());
+    let mut ticket = stale_selection.clone();
+    ticket.plan_id = "unexpected-plan".into();
+    rpc.failed_plans.lock().unwrap().clear();
+    for invalid in [
+        mixed,
+        ticket,
+        stale_reply("STALE_SELECTION", "route.rule_set"),
+    ] {
+        *rpc.failed_plan_reply.lock().unwrap() = Some(invalid);
+        *rpc.graph_on_failed_plan.lock().unwrap() =
+            Some((advanced.clone(), capabilities.control_revision));
+        assert_eq!(
+            rt.switch_selected_server_if_current("ts", intent)
+                .await
+                .unwrap(),
+            Some(SwitchOutcome::Deferred)
+        );
+        assert!(rpc
+            .rejected_apply_transactions
             .lock()
             .unwrap()
-            .last
             .as_ref()
-            .map(|result| (result.status, result.reasons.clone()))
-    );
-    assert_eq!(
-        rpc.rejected_apply_transactions
-            .lock()
             .unwrap()
-            .as_deref()
-            .unwrap(),
-        ["transaction-1", "transaction-2", "transaction-3"]
-    );
+            .is_empty());
+        *rpc.capabilities.lock().unwrap() = capabilities.clone();
+    }
+    for reply in [
+        None,
+        Some(stale_selection),
+        Some(stale_reply("STALE_REVISION", "route.rule_set")),
+    ] {
+        *rpc.failed_plans.lock().unwrap() = if reply.is_none() {
+            vec![Code::FailedPrecondition]
+        } else {
+            vec![]
+        };
+        *rpc.failed_plan_reply.lock().unwrap() = reply;
+        *rpc.graph_on_failed_plan.lock().unwrap() =
+            Some((advanced.clone(), capabilities.control_revision));
+        *rpc.rejected_apply_transactions.lock().unwrap() = Some(Vec::new());
+        let outcome = rt
+            .switch_selected_server_if_current("ts", intent)
+            .await
+            .unwrap();
+        assert_eq!(
+            outcome,
+            Some(SwitchOutcome::Rejected {
+                saved_revision: rt.config.saved_revision()
+            }),
+            "last result: {:?}",
+            rt.runtime_config_apply
+                .lock()
+                .unwrap()
+                .last
+                .as_ref()
+                .map(|result| (result.status, result.reasons.clone()))
+        );
+        assert_eq!(
+            rpc.rejected_apply_transactions
+                .lock()
+                .unwrap()
+                .as_deref()
+                .unwrap(),
+            ["transaction-1", "transaction-2", "transaction-3"]
+        );
+        *rpc.capabilities.lock().unwrap() = capabilities.clone();
+    }
     assert!(rpc
         .probe_select_calls
         .lock()
@@ -4240,6 +4328,8 @@ struct NativeRetirementRpcFixture {
     exhausted_apply_hold: RuntimeRpcReplyHold,
     // RPC errors answered, in order, before the normal Plan reply.
     failed_plans: Arc<std::sync::Mutex<Vec<polaris_singbox_grpc::tonic::Code>>>,
+    failed_plan_reply: Arc<std::sync::Mutex<Option<daemon::RuntimeConfigPlan>>>,
+    graph_on_failed_plan: Arc<std::sync::Mutex<Option<(daemon::RuntimeIdentity, u64)>>>,
 }
 
 #[derive(Clone)]
@@ -4438,10 +4528,28 @@ impl daemon::runtime_config_service_server::RuntimeConfigService for NativeRetir
         polaris_singbox_grpc::tonic::Response<daemon::RuntimeConfigPlan>,
         polaris_singbox_grpc::tonic::Status,
     > {
-        let failure = {
-            let mut failures = self.failed_plans.lock().unwrap();
-            (!failures.is_empty()).then(|| failures.remove(0))
-        };
+        let failed_reply = self.failed_plan_reply.lock().unwrap().take();
+        let failure = failed_reply
+            .is_none()
+            .then(|| {
+                let mut failures = self.failed_plans.lock().unwrap();
+                (!failures.is_empty()).then(|| failures.remove(0))
+            })
+            .flatten();
+        if failed_reply.is_some() || failure.is_some() {
+            if let Some((active, control_revision)) =
+                self.graph_on_failed_plan.lock().unwrap().take()
+            {
+                let mut caps = self.capabilities.lock().unwrap();
+                caps.active = Some(active);
+                caps.control_revision = control_revision;
+            }
+        }
+        if let Some(mut reply) = failed_reply {
+            reply.expected = request.get_ref().expected.clone();
+            reply.expected_control_revision = request.get_ref().expected_control_revision;
+            return Ok(polaris_singbox_grpc::tonic::Response::new(reply));
+        }
         if let Some(code) = failure {
             return Err(polaris_singbox_grpc::tonic::Status::new(
                 code,
@@ -4451,6 +4559,14 @@ impl daemon::runtime_config_service_server::RuntimeConfigService for NativeRetir
         if let Some(transactions) = self.rejected_apply_transactions.lock().unwrap().as_ref() {
             let next = transactions.len() + 1;
             let request = request.into_inner();
+            let caps = self.capabilities.lock().unwrap();
+            if request.expected != caps.active
+                || request.expected_control_revision != caps.control_revision
+            {
+                return Err(polaris_singbox_grpc::tonic::Status::failed_precondition(
+                    "stale or stopped runtime",
+                ));
+            }
             return Ok(polaris_singbox_grpc::tonic::Response::new(
                 daemon::RuntimeConfigPlan {
                     contract_version: request.contract_version,
@@ -4606,6 +4722,8 @@ async fn native_retirement_rpc_peer(
         rejected_apply_transactions: Arc::default(),
         exhausted_apply_hold: Arc::default(),
         failed_plans: Arc::default(),
+        failed_plan_reply: Arc::default(),
+        graph_on_failed_plan: Arc::default(),
     };
     let incoming = futures::stream::unfold(listener, |listener| async move {
         let next = listener.accept().await.map(|(stream, _)| stream);

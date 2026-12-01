@@ -3456,9 +3456,6 @@ impl ProxyRuntime {
             });
             return decline(result);
         }
-        // Omission inherits the kernel's immutable startup override snapshot.
-        // Explicit empty options would erase platform projection on newer hosts.
-        let overrides = None;
         let deletion_scope = if prospective {
             // The candidate has no deferred journal entries until its exact CAS.
             Vec::new()
@@ -3473,25 +3470,80 @@ impl ProxyRuntime {
             }
         };
         let plan_started_at = Instant::now();
-        let plan = match client
-            .plan_runtime_config(daemon::PlanRuntimeConfigRequest {
+        let plan_request =
+            |caps: &daemon::RuntimeCapabilities, config_content| daemon::PlanRuntimeConfigRequest {
                 contract_version: 1,
-                expected: capabilities.active.clone(),
+                expected: caps.active.clone(),
                 config_content,
-                overrides,
-                expected_control_revision: capabilities.control_revision,
-                selector_intents,
+                // Omission inherits the kernel's immutable startup overrides.
+                overrides: None,
+                expected_control_revision: caps.control_revision,
+                selector_intents: selector_intents.clone(),
                 client_impact_policy_version: baseline.pairing.client_impact_policy_version,
-            })
-            .await
+            };
+        let mut plan = client
+            .plan_runtime_config(plan_request(&capabilities, config_content))
+            .await;
+        // A managed source can advance the graph during a saved selection's
+        // Plan without changing its configuration or selector controls.
+        let stale_plan = match &plan {
+            Err(RuntimeConfigError::Call(polaris_singbox_grpc::ClientError::Status(status))) => {
+                status.code() == polaris_singbox_grpc::tonic::Code::FailedPrecondition
+            }
+            Ok(plan) => {
+                plan.contract_version == 1
+                    && !plan.applicable
+                    && !plan.no_op
+                    && plan.plan_id.is_empty()
+                    && plan.transaction_id.is_empty()
+                    && matches!(plan.errors.as_slice(), [error] if matches!(
+                        (error.code.as_str(), error.effective_path.as_str()),
+                        ("STALE_SELECTION", "outbounds") | ("STALE_REVISION", "route.rule_set")
+                    ))
+            }
+            Err(_) => false,
+        };
+        if stale_plan
+            && !prospective
+            && previous_raw.get("selectedServerId") != candidate.get("selectedServerId")
+            && saved_owner.is_some_and(|owner| owner.is_current(self))
+            && client.captured_transport_live()
         {
+            let advanced = paired_runtime_capabilities(&client, &baseline.pairing)
+                .await
+                .ok()
+                .filter(|latest| {
+                    latest.control_revision == capabilities.control_revision
+                        && latest
+                            .active
+                            .as_ref()
+                            .zip(capabilities.active.as_ref())
+                            .is_some_and(|(new, old)| {
+                                new.incarnation == old.incarnation
+                                    && new.effective_digest == old.effective_digest
+                                    && new.applied_revision > old.applied_revision
+                            })
+                        && saved_owner.is_some_and(|owner| owner.is_current(self))
+                        && !self.gate.is_busy()
+                        && client.captured_transport_live()
+                });
+            if let (Some(latest), Ok(config_content)) = (advanced, serde_json::to_string(&content))
+            {
+                log::info!("runtime selection replanned after a same-config graph publication");
+                capabilities = latest;
+                plan = client
+                    .plan_runtime_config(plan_request(&capabilities, config_content))
+                    .await;
+            }
+        }
+        let plan = match plan {
             Ok(value) => value,
             // Core rejects a stale expected identity before planning; that is the
             // same identity conflict as a mismatched reply. Timeouts stay unknown.
             Err(RuntimeConfigError::Call(polaris_singbox_grpc::ClientError::Status(status)))
                 if status.code() == polaris_singbox_grpc::tonic::Code::FailedPrecondition =>
             {
-                return decline(RuntimeApplyResult::status("conflict"))
+                return decline(RuntimeApplyResult::status("conflict"));
             }
             Err(_) => return decline(RuntimeApplyResult::status("unconfirmed")),
         };
