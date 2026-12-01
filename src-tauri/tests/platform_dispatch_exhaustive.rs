@@ -2552,6 +2552,13 @@ const CFG_REGISTRY: &[CfgSite] = &[
         "iOS sends reconnect advice changes through its existing VPN status event.",
     ),
     (
+        "src-tauri/src/runtime/http.rs",
+        "any( test, all(desktop, debug_assertions, feature = \"native-production-verification\") )",
+        1,
+        IosSide::WithAndroid,
+        "Dashboard verification reuses the product HTTP client in unit tests and the desktop debug verification carrier.",
+    ),
+    (
         "src-tauri/src/runtime/proxy.rs",
         "desktop",
         1,
@@ -5203,7 +5210,7 @@ const IOS_SIDE_CENSUS: &[(&str, usize)] = &[
     // Both mobile targets now use the same generation-bound Tailnet reconnect projection.
     // The shared mobile route lane adds ten Android/iOS branches.
     // Mobile rule-source evidence adds twelve shared Android/iOS branches.
-    ("WithAndroid", 203),
+    ("WithAndroid", 204),
 ];
 
 /// 「债」的两个格子。同样只写名字，不写 `IosSide::`，理由同 [`IOS_SIDE_CENSUS`]。
