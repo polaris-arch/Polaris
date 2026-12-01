@@ -819,6 +819,18 @@ button.m-pending-text {
   min-width: 0;
 }
 
+/* WebKit can resolve the scroll child's percentage height against the shell
+ * instead of the content row. Keep the fallback dock outside the scroller. */
+:root[data-mobile-os='ios'] .m-shell[data-navigation='visible'] > .m-screen-viewport {
+  display: flex;
+  flex-direction: column;
+}
+
+:root[data-mobile-os='ios'] .m-shell[data-navigation='visible'] > .m-screen-viewport > .m-scroll {
+  flex: 1 1 auto;
+  height: auto;
+}
+
 :root[data-mobile-os='ios'] .m-dock {
   display: contents;
 }
