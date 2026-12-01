@@ -51,7 +51,9 @@ fn explicit_selection_fixture() -> (Arc<ProxyRuntime>, TestDir, Arc<TestPutSink>
 fn pending_changes_ignores_materialized_bypass_default_in_switch_classification() {
     for platform in [Platform::Linux, Platform::Android] {
         let (rt, _dir) = test_runtime_on(platform);
-        rt.config.save_full(&local_only_config(7891)).unwrap();
+        rt.config
+            .save_full(&polaris_store::default_config())
+            .unwrap();
         let running = rt.config.current().unwrap();
         mark_running_with_snapshot(&rt, &running);
         *rt.startup_snapshot.write().unwrap() = Some(running.clone());
