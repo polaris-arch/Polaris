@@ -126,13 +126,15 @@ export default function SettingsHelper() {
       if (settled) readStatus(true);
     });
     // Failure stays checking, not a fabricated unsupported/absent status.
-    readStatus();
     const off = helperApi.onUpgradeable(() => readStatus());
+    const offRegistered = helperApi.onCoreRegistered(() => readStatus(true));
+    readStatus();
     return () => {
       alive = false;
       readGeneration++;
       offInstall();
       off();
+      offRegistered();
       if (migrationConfirmation.current) {
         useDialogStore.getState().closeInstance(migrationConfirmation.current);
         migrationConfirmation.current = null;

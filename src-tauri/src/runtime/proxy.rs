@@ -477,6 +477,7 @@ pub mod code {
     pub const CORE_BUNDLE_MISMATCH: &str = "CORE_BUNDLE_MISMATCH";
     /// The selected content id has not been installed by an administrator.
     pub const HELPER_CORE_ABSENT: &str = "HELPER_CORE_ABSENT";
+    pub const HELPER_CORE_REGISTRATION_UNAVAILABLE: &str = "HELPER_CORE_REGISTRATION_UNAVAILABLE";
     /// Installed content failed the protected store's file verification.
     pub const HELPER_CORE_INVALID: &str = "HELPER_CORE_INVALID";
     /// The helper rejected its execution policy independently of storage verification.
@@ -750,6 +751,8 @@ pub trait ProxyErrorEmitter: Send + Sync {
 
     /// 发射「TUN 启动后检测到无 marker 的系统代理残留」提示（payload = `{proxy}`）。
     fn emit_system_proxy_residual(&self, proxy: &str);
+
+    fn emit_helper_core_registered(&self) {}
 
     /// **A3**：发射一条 Tailscale 端点状态（`event:tailscaleStatus`，逐 endpoint 一条，payload =
     /// 前端 `TailscaleStatusEvent`）。由 STATUS relay 每收一帧对每个在册端点各发一次。
@@ -1126,6 +1129,14 @@ impl ProxyErrorEmitter for AppHandleProxyErrorEmitter {
             &self.app,
             crate::events::channel::EVENT_COEX_RUNTIME_STATE,
             state,
+        );
+    }
+
+    fn emit_helper_core_registered(&self) {
+        crate::events::emit_to_main(
+            &self.app,
+            crate::events::channel::EVENT_HELPER_CORE_REGISTERED,
+            (),
         );
     }
 

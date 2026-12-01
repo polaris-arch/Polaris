@@ -50,6 +50,7 @@ export const PROXY_ERROR_TEXT_KEY: Readonly<Record<string, string>> = {
   CORE_BUNDLE_MISMATCH: 'errors.coreBundleMismatch',
   HELPER_CORE_OCCUPIED: 'errors.helperCoreOccupied',
   HELPER_CORE_ABSENT: 'errors.helperCoreAbsent',
+  HELPER_CORE_REGISTRATION_UNAVAILABLE: 'errors.helperCoreRegistrationUnavailable',
   HELPER_CORE_INVALID: 'errors.helperCoreInvalid',
   HELPER_CORE_MISMATCH: 'errors.helperCoreMismatch',
   CORE_ADMISSION_EXACT_OBJECT: coreAdmissionMessageKey('UnsupportedExactObject'),

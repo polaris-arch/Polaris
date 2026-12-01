@@ -26,6 +26,7 @@ vi.mock('react-i18next', async (original) => ({
 vi.mock('@/ipc/api-client', () => ({ helperApi: {
   getStatus: vi.fn(), install: vi.fn(), uninstall: vi.fn(),
   onUpgradeable: (f: () => void) => { h.refresh = f; return () => {}; },
+  onCoreRegistered: () => () => {},
 } }));
 vi.mock('@/lib/error-handler', () => ({ toast: { error: vi.fn(), success: vi.fn() } }));
 vi.mock('@/lib/confirm-twice', () => ({ useConfirmTwice: () => ({ armed: null, confirmTwice: vi.fn() }) }));

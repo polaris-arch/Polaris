@@ -8,7 +8,7 @@ import { isValidElement, type ReactElement } from 'react';
 const h = vi.hoisted(() => ({
   state: [] as unknown[], refs: [] as Array<{ current: unknown }>,
   stateIndex: 0, refIndex: 0, effect: null as null | (() => (() => void)),
-  refresh: null as null | (() => void), cleanup: null as null | (() => void),
+  refresh: null as null | (() => void), coreRegistered: null as null | (() => void), cleanup: null as null | (() => void),
 }));
 vi.mock('react', async (original) => ({
   ...await original<typeof import('react')>(),
@@ -28,6 +28,7 @@ vi.mock('react-i18next', async (importOriginal) => ({
 vi.mock('@/ipc/api-client', () => ({ helperApi: {
   getStatus: vi.fn(), install: vi.fn(), uninstall: vi.fn(),
   onUpgradeable: (f: () => void) => { h.refresh = f; return () => {}; },
+  onCoreRegistered: (f: () => void) => { h.coreRegistered = f; return () => {}; },
 } }));
 vi.mock('@/lib/error-handler', () => ({ toast: { error: vi.fn(), success: vi.fn() } }));
 vi.mock('@/lib/confirm-twice', () => ({ useConfirmTwice: () => ({
@@ -63,7 +64,7 @@ async function mounted(status = installed) {
   render(); h.cleanup = h.effect!();
   await vi.waitFor(() => expect(h.state[1]).toBe(status.installed ? 'installed' : 'none'));
 }
-beforeEach(() => { h.state = []; h.refs = []; h.effect = h.refresh = null; clearHelperInstallFeedback(); vi.clearAllMocks(); });
+beforeEach(() => { h.state = []; h.refs = []; h.effect = h.refresh = h.coreRegistered = null; clearHelperInstallFeedback(); vi.clearAllMocks(); });
 it('partial plus installed:false preserves helper-only cleanup retry through status refresh and success', async () => {
   await mounted();
   vi.mocked(helperApi.uninstall).mockResolvedValueOnce({ success: false, errorCode: 'partialCleanup', status: absent } as never);
@@ -136,6 +137,10 @@ it('missing core offers core installation without claiming the helper needs an u
   await vi.waitFor(() => expect(h.state[3]).toBe('cancelled'));
   expect(h.state[1]).toBe('needs-core');
   expect(helperApi.install).toHaveBeenCalledExactlyOnceWith('coreOnly');
+  vi.mocked(helperApi.getStatus).mockResolvedValue(installed as never);
+  h.coreRegistered!();
+  await vi.waitFor(() => expect(h.state[1]).toBe('installed'));
+  expect(helperApi.getStatus).toHaveBeenLastCalledWith(true);
 });
 it('failed status recovery retains the install cause and never retries installation', async () => {
   await mounted(absent);

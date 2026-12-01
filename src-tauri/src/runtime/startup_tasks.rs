@@ -7,7 +7,7 @@
 //! - **3s：首次出口 IP 探测**。
 //! - **5s：启动后自动检查更新**（`config.autoCheckUpdate !== false`）→ 有更新走既有 mini 弹窗；
 //!   若 `config.autoDownloadUpdate` 也开着，**顺带后台下载安装包但绝不安装**（见 [`spawn_auto_download`]）。
-//! - **7s：helper 可升级探测**（proto < 本 build 期望 → 发 `EVENT_HELPER_UPGRADEABLE`）。
+//! - **7s：后台核对配套内核**（macOS / Windows），其它平台沿用 helper 可升级探测。
 //!
 //! WARP drain 在 `lib.rs` setup 单独接（`spawn_warp_drain`），不在本模块。
 //!
@@ -385,20 +385,41 @@ pub fn should_notify_helper_upgradeable(status: &HelperStatusSnapshot) -> bool {
     status.installed && (status.upgradeable || status.selected_core_missing())
 }
 
-/// 7s：`EVENT_HELPER_UPGRADEABLE` 发射端。
-///
-/// 前端 `SettingsHelper.tsx` 早已订阅（`helperApi.onUpgradeable`），后端此前**零 emit** ——
-/// 于是「helper 版本落后」这件事只有在用户主动点开设置页时才可能被看见。
-///
-/// 未装 / 未就绪 / 已是最新 → 静默（**不发空事件**：前端收到就会重拉一次 status，白发 = 白拉）。
+/// A newly launched macOS or Windows App can register its own Core quietly.
+/// The updater being replaced still has the previous compiled identity.
 fn spawn_helper_upgradeable_probe(app: AppHandle) {
     tauri::async_runtime::spawn(async move {
         tokio::time::sleep(Duration::from_millis(HELPER_UPGRADEABLE_DELAY_MS)).await;
         let Some(state) = app.try_state::<AppRuntime>() else {
             return;
         };
-        // `status()` 在未安装态短路（不连 socket），已安装才 ping 一次 proto 版本。
-        let status = state.helper().status();
+        let helper = state.helper.clone();
+        use crate::runtime::helper::{
+            uses_trusted_release_registration, HelperInstallMode, TrustedReleaseCore,
+        };
+        if uses_trusted_release_registration(helper.platform()) {
+            let outcome = tokio::task::spawn_blocking(move || {
+                let status = helper.status();
+                if HelperInstallMode::for_install_status(&status) == HelperInstallMode::CoreOnly {
+                    let outcome = helper.prepare_trusted_release_core(true);
+                    log::debug!("startup trusted release Core registration: {outcome:?}");
+                    return outcome == Ok(TrustedReleaseCore::Registered);
+                }
+                false
+            })
+            .await;
+            if matches!(outcome, Ok(true)) {
+                crate::events::emit_to_main(
+                    &app,
+                    crate::events::channel::EVENT_HELPER_CORE_REGISTERED,
+                    (),
+                );
+            }
+            return;
+        }
+        let Ok(status) = tokio::task::spawn_blocking(move || helper.status()).await else {
+            return;
+        };
         if !should_notify_helper_upgradeable(&status) {
             return;
         }

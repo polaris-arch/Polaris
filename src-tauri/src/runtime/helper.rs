@@ -826,6 +826,27 @@ impl Connector for SharedTestConnector {
     }
 }
 
+pub(crate) fn uses_trusted_release_registration(platform: Platform) -> bool {
+    match platform {
+        Platform::Mac | Platform::Win => true,
+        Platform::Linux | Platform::Android | Platform::Ios | Platform::Other => false,
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum TrustedReleaseCore {
+    Ready,
+    Registered,
+    LegacyHelper,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum TrustedReleaseRegistrationError {
+    BundleMismatch,
+    InvalidStoredCore,
+    Unavailable,
+}
+
 pub struct HelperRuntime {
     dir: PathBuf,
     platform: Platform,
@@ -837,6 +858,8 @@ pub struct HelperRuntime {
     start_identity: Mutex<Option<(u32, u64)>>,
     /// All runtimes sharing this helper retain their own direct Child fence.
     core_mutation_fences: Mutex<CoreMutationFences>,
+    trusted_release_registration:
+        Mutex<Option<Result<TrustedReleaseCore, TrustedReleaseRegistrationError>>>,
     /// 与 `sys_ops` 同一隔离边界：测试 fixture 不仅要把“已安装”探测钉成 false，直接调用
     /// `start_core` 的测试也必须被结构性禁止连接真实 socket。
     #[cfg(test)]
@@ -858,6 +881,7 @@ impl HelperRuntime {
             sys_ops: Arc::new(|| Box::new(StdSysOps)),
             start_identity: Mutex::new(None),
             core_mutation_fences: Mutex::new(CoreMutationFences::default()),
+            trusted_release_registration: Mutex::default(),
             #[cfg(test)]
             never_connect: false,
             #[cfg(test)]
@@ -957,6 +981,7 @@ impl HelperRuntime {
             sys_ops: Arc::new(|| Box::new(NeverInstalled)),
             start_identity: Mutex::new(None),
             core_mutation_fences: Mutex::new(CoreMutationFences::default()),
+            trusted_release_registration: Mutex::default(),
             never_connect: true,
             status_override: Mutex::default(),
             test_connector: None,
@@ -1168,7 +1193,11 @@ impl HelperRuntime {
         } else if !status.ready {
             (SelectedCoreState::Unavailable, None)
         } else {
-            project_selected_core_status(status, self.core_status())
+            project_selected_core_status(
+                status,
+                self.build_client()
+                    .and_then(|client| query_core_status(&client, &id)),
+            )
         };
         status.selected_core = Some(SelectedCoreSnapshot {
             id: id.as_str().into(),
@@ -1508,6 +1537,86 @@ impl HelperRuntime {
         HelperInstallMode::for_install_status(&self.status())
     }
 
+    /// One in-flight operation shared by the quiet launch task and TUN starts.
+    /// A later explicit Start can retry a transient failure; the launch task
+    /// never repeats a request already completed by Start in this App process.
+    pub(crate) fn prepare_trusted_release_core(
+        &self,
+        background: bool,
+    ) -> Result<TrustedReleaseCore, TrustedReleaseRegistrationError> {
+        use std::sync::TryLockError;
+        use TrustedReleaseRegistrationError::{BundleMismatch, Unavailable};
+
+        let mut last = match self.trusted_release_registration.try_lock() {
+            Ok(last) => last,
+            Err(TryLockError::WouldBlock) => {
+                return self
+                    .trusted_release_registration
+                    .lock()
+                    .map_err(|_| Unavailable)?
+                    .unwrap_or(Err(Unavailable));
+            }
+            Err(TryLockError::Poisoned(_)) => return Err(Unavailable),
+        };
+        if background {
+            if let Some(result) = *last {
+                return result;
+            }
+        }
+        let result = (|| {
+            let platform =
+                crate::runtime::core_identity::current_platform().map_err(|_| BundleMismatch)?;
+            let manifest = crate::runtime::core_identity::selected_manifest(platform)
+                .map_err(|_| BundleMismatch)?;
+            let id = manifest
+                .id(polaris_updater::sha256_hex)
+                .map_err(|_| BundleMismatch)?;
+            let client = self.trusted_release_client()?;
+            install_trusted_release_core_with_client(&client, &id, |stage_nonce| {
+                let candidate =
+                    crate::runtime::proxy::resolve_core_candidate().map_err(|_| BundleMismatch)?;
+                crate::runtime::core_identity::stage_trusted_release_core(
+                    &candidate,
+                    &self.dir,
+                    &manifest,
+                    &id,
+                    stage_nonce,
+                )
+                .map_err(|error| {
+                    if error.starts_with("CORE_BUNDLE_MISMATCH:") {
+                        BundleMismatch
+                    } else {
+                        Unavailable
+                    }
+                })
+            })
+        })();
+        *last = Some(if result == Ok(TrustedReleaseCore::Registered) {
+            Ok(TrustedReleaseCore::Ready)
+        } else {
+            result
+        });
+        result
+    }
+
+    fn trusted_release_client(&self) -> Result<HelperClient, TrustedReleaseRegistrationError> {
+        #[cfg(test)]
+        {
+            self.build_client()
+                .map_err(|_| TrustedReleaseRegistrationError::Unavailable)
+        }
+        #[cfg(all(not(test), any(target_os = "macos", windows)))]
+        {
+            Ok(HelperClient::trusted_desktop_core_client(read_token(
+                &self.token_path(),
+            )))
+        }
+        #[cfg(all(not(test), not(any(target_os = "macos", windows))))]
+        {
+            Err(TrustedReleaseRegistrationError::Unavailable)
+        }
+    }
+
     fn successful_install(status: HelperStatusSnapshot) -> HelperActionResult {
         HelperActionResult {
             success: true,
@@ -1520,7 +1629,9 @@ impl HelperRuntime {
     }
 
     fn install_selected_core_from_system_package(&self) -> bool {
-        #[cfg(any(target_os = "macos", target_os = "linux"))]
+        // The old macOS IPC may prune an inactive rollback. The explicit
+        // CoreOnly authorization script below uses --preserve-existing.
+        #[cfg(target_os = "linux")]
         {
             use polaris_helper_proto::core_manifest::CoreId;
             use polaris_helper_proto::core_protocol::CoreStatus;
@@ -1558,7 +1669,7 @@ impl HelperRuntime {
                     if stored == id
             )
         }
-        #[cfg(not(any(target_os = "macos", target_os = "linux")))]
+        #[cfg(not(target_os = "linux"))]
         {
             false
         }
@@ -2920,11 +3031,60 @@ pub(super) fn resolve_helper_binary() -> Result<PathBuf, String> {
 #[cfg(test)]
 mod tests;
 
+fn install_trusted_release_core_with_client(
+    client: &HelperClient,
+    id: &polaris_helper_proto::core_manifest::CoreId,
+    stage: impl FnOnce(
+        &str,
+    ) -> Result<
+        crate::runtime::core_identity::InstallStage,
+        TrustedReleaseRegistrationError,
+    >,
+) -> Result<TrustedReleaseCore, TrustedReleaseRegistrationError> {
+    use polaris_core_supervisor::admitted_payload::AdmissionErrorKind;
+    use polaris_helper_proto::core_protocol::CoreStatus;
+    use TrustedReleaseRegistrationError::{InvalidStoredCore, Unavailable};
+
+    let invalid = |reason: &str| {
+        if AdmissionErrorKind::from_status_token(reason)
+            .is_some_and(|kind| !kind.is_payload_damage())
+        {
+            Unavailable
+        } else {
+            InvalidStoredCore
+        }
+    };
+    match query_core_status(client, id).map_err(|_| Unavailable)? {
+        CoreStatus::Present { .. } => return Ok(TrustedReleaseCore::Ready),
+        CoreStatus::Invalid { reason, .. } => return Err(invalid(&reason)),
+        CoreStatus::Absent { .. } => {}
+    }
+    let stage_nonce = uuid::Uuid::new_v4().simple().to_string();
+    let _stage = stage(&stage_nonce)?;
+    match client.send_with_timeout(
+        &Request::InstallTrustedReleaseCore {
+            id: id.clone(),
+            stage_nonce,
+        },
+        Duration::from_secs(120),
+    ) {
+        Ok(Response::Ok(ResponseKind::Installed)) => {}
+        Ok(Response::Err(error)) if is_unknown_command_reply(&error) => {
+            return Ok(TrustedReleaseCore::LegacyHelper);
+        }
+        _ => return Err(Unavailable),
+    }
+    match read_core_status(client, id).map_err(|_| Unavailable)? {
+        CoreStatus::Present { .. } => Ok(TrustedReleaseCore::Registered),
+        CoreStatus::Invalid { reason, .. } => Err(invalid(&reason)),
+        CoreStatus::Absent { .. } => Err(Unavailable),
+    }
+}
+
 fn query_core_status(
     client: &HelperClient,
     id: &polaris_helper_proto::core_manifest::CoreId,
 ) -> Result<polaris_helper_proto::core_protocol::CoreStatus, String> {
-    use polaris_helper_proto::core_protocol::CoreStatus;
     // Read-only hint for recovery UX. A later daemon may differ; actual Start
     // still carries the mandatory v3 marker and the executor admits its objects.
     match client.send_with_timeout(&Request::Version, Duration::from_secs(5)) {
@@ -2941,6 +3101,14 @@ fn query_core_status(
             );
         }
     }
+    read_core_status(client, id)
+}
+
+fn read_core_status(
+    client: &HelperClient,
+    id: &polaris_helper_proto::core_manifest::CoreId,
+) -> Result<polaris_helper_proto::core_protocol::CoreStatus, String> {
+    use polaris_helper_proto::core_protocol::CoreStatus;
     match client.send_with_timeout(
         &Request::CoreStatus { id: id.clone() },
         Duration::from_secs(5),

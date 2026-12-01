@@ -136,6 +136,7 @@ pub mod channel {
 
     // helper 可升级
     pub const EVENT_HELPER_UPGRADEABLE: &str = "event:helperUpgradeable";
+    pub const EVENT_HELPER_CORE_REGISTERED: &str = "event:helperCoreRegistered";
 
     // 自动换节点
     pub const EVENT_AUTO_NODE_SWITCHED: &str = "event:autoNodeSwitched";

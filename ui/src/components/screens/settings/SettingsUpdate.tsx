@@ -55,19 +55,24 @@ export default function SettingsUpdate({ config, update }: SettingsUpdateProps) 
       .catch((error: unknown) => {
         console.error('[SettingsUpdate] core version info unavailable:', error);
       });
+    let readGeneration = 0;
     const readInstalledCore = () => {
+      const generation = ++readGeneration;
       void helperApi.getStatus().then((status) => {
-        if (!cancelled) setSelectedCore(status.selectedCore);
+        if (!cancelled && generation === readGeneration) setSelectedCore(status.selectedCore);
       }).catch((error: unknown) => {
-        if (!cancelled) setSelectedCore((previous) => previous ? { ...previous, state: 'unavailable' } : undefined);
+        if (cancelled || generation !== readGeneration) return;
+        setSelectedCore((previous) => previous ? { ...previous, state: 'unavailable' } : undefined);
         console.error('[SettingsUpdate] selected core status unavailable:', error);
       });
     };
-    readInstalledCore();
     const off = helperApi.onUpgradeable(readInstalledCore);
+    const offRegistered = helperApi.onCoreRegistered(readInstalledCore);
+    readInstalledCore();
     return () => {
       cancelled = true;
       off();
+      offRegistered();
     };
   }, []);
   const interval = backgroundIntervalSelectValue(config);

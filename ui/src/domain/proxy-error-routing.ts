@@ -255,7 +255,8 @@ export function handleProxyErrorEvent(
     if (!isProxyStartClaimed()) toast.error(proxyErrorText(data, t));
     return;
   }
-  if (data.errorCode === 'CORE_ADMISSION_EXACT_OBJECT' ||
+  if (data.errorCode === 'HELPER_CORE_REGISTRATION_UNAVAILABLE' ||
+      data.errorCode === 'CORE_ADMISSION_EXACT_OBJECT' ||
       data.errorCode === 'CORE_ADMISSION_UNSUPPORTED_CAPABILITY' ||
       data.errorCode === 'CORE_ADMISSION_LOADER_POLICY' ||
       data.errorCode === 'CORE_ADMISSION_BUSY' ||

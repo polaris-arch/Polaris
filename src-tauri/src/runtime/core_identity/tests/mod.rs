@@ -156,6 +156,19 @@ fn validated_bundle_observation_detects_sidecar_replacement_without_rehashing() 
     // Reacquisition still rejects the changed payload with a full content check.
     assert!(verify_directory_observed(&dir, &manifest).is_err());
     drop(observation);
+    std::fs::remove_file(sidecar).unwrap();
+    let member = &manifest.files[1];
+    let objects = open_payload_directory(&dir).unwrap();
+    let error = copy_install_member(
+        &objects,
+        &dir,
+        &member.name,
+        Some(member.bytes),
+        &member.sha256,
+    )
+    .unwrap_err();
+    assert!(error.starts_with("CORE_BUNDLE_MISMATCH:"));
+    drop(objects);
     std::fs::remove_dir_all(dir).unwrap();
 }
 

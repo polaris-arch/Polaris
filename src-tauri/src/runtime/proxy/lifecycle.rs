@@ -774,8 +774,15 @@ impl ProxyRuntime {
         admission: super::prerequisite::StartupAdmission,
     ) -> Result<ProxyStatus, StartError> {
         gateway_start_preflight(&config)?;
-        self.wait_start_completion(self.startup_start_completion(config, admission)?)
-            .await
+        let start = async {
+            self.wait_start_completion(self.startup_start_completion(config, admission)?)
+                .await
+        };
+        if crate::runtime::helper::uses_trusted_release_registration(self.helper.platform()) {
+            super::startup::with_helper_gate_suppressed(start).await
+        } else {
+            start.await
+        }
     }
 
     async fn wait_start_completion(

@@ -217,6 +217,10 @@ export const helperApi = {
   ): () => void {
     return listen(IPC_CHANNELS.EVENT_HELPER_UPGRADEABLE, listener);
   },
+
+  onCoreRegistered(listener: () => void): () => void {
+    return listen(IPC_CHANNELS.EVENT_HELPER_CORE_REGISTERED, listener);
+  },
 };
 
 // ============================================================================

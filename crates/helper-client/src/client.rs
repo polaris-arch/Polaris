@@ -108,6 +108,17 @@ pub struct HelperClient {
 }
 
 impl HelperClient {
+    /// Connect registration and its readback to the fixed, authenticated service.
+    #[cfg(any(target_os = "macos", windows))]
+    #[must_use]
+    pub fn trusted_desktop_core_client(token: String) -> Self {
+        #[cfg(target_os = "macos")]
+        let connector = crate::connector::RootConnector;
+        #[cfg(windows)]
+        let connector = crate::connector::WindowsSystemConnector;
+        Self::new(Box::new(connector), Platform::current(), token)
+    }
+
     /// 构造客户端。`connector` 负责建连接，`token` 用于 mac/win 鉴权行（linux 忽略）。
     pub fn new(
         connector: Box<dyn Connector>,

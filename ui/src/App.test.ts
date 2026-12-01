@@ -318,14 +318,14 @@ describe('handleProxyErrorEvent（代理错误分腿）', () => {
   });
 
   it.each([
-    ['CORE_ADMISSION_EXACT_OBJECT', 'unsupportedExactObject'],
-    ['CORE_ADMISSION_UNSUPPORTED_CAPABILITY', 'unsupportedCapability'],
-    ['CORE_ADMISSION_LOADER_POLICY', 'unavailable'],
-    ['CORE_ADMISSION_BUSY', 'busy'],
-    ['CORE_ADMISSION_UNAVAILABLE', 'unavailable'],
-  ])('%s reuses the Helper admission text for both notifications', (errorCode, key) => {
+    ['CORE_ADMISSION_EXACT_OBJECT', 'helper.coreAdmission.unsupportedExactObject'],
+    ['CORE_ADMISSION_UNSUPPORTED_CAPABILITY', 'helper.coreAdmission.unsupportedCapability'],
+    ['CORE_ADMISSION_LOADER_POLICY', 'helper.coreAdmission.unavailable'],
+    ['CORE_ADMISSION_BUSY', 'helper.coreAdmission.busy'],
+    ['CORE_ADMISSION_UNAVAILABLE', 'helper.coreAdmission.unavailable'],
+    ['HELPER_CORE_REGISTRATION_UNAVAILABLE', 'errors.helperCoreRegistrationUnavailable'],
+  ])('%s reports its localized failure when no Home action is waiting', (errorCode, body) => {
     handleProxyErrorEvent({ errorCode, message: '/private/native/path diagnostic' }, { t, refreshProxyStatus });
-    const body = `helper.coreAdmission.${key}`;
     expect(refreshProxyStatus).toHaveBeenCalledTimes(1);
     expect(toastErrorMock.mock.calls).toEqual([[body]]);
     expect(notifyDesktopMock.mock.calls).toEqual([['notify.proxyError.title', body]]);
@@ -393,9 +393,11 @@ describe('handleProxyErrorEvent（代理错误分腿）', () => {
       expect(notifyDesktopMock).not.toHaveBeenCalled();
     });
 
-    it('HELPER_CORE_MISMATCH：认领期内事件腿零提示且不发桌面通知（否则与 await 腿双报）', async () => {
+    it.each(['HELPER_CORE_MISMATCH', 'HELPER_CORE_REGISTRATION_UNAVAILABLE'])(
+      '%s：认领期内事件腿静默，保留连接状态刷新', async (errorCode) => {
       await claimFailedStart();
-      handleProxyErrorEvent({ errorCode: 'HELPER_CORE_MISMATCH' }, { t, refreshProxyStatus });
+      handleProxyErrorEvent({ errorCode }, { t, refreshProxyStatus });
+      expect(refreshProxyStatus).toHaveBeenCalledTimes(1);
       expect(toastErrorMock).not.toHaveBeenCalled();
       expect(notifyDesktopMock).not.toHaveBeenCalled();
     });

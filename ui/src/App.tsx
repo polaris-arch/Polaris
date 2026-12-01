@@ -23,6 +23,8 @@ import { useTailscaleLoginProgressStore } from '@/store/use-tailscale-login-prog
 import { claimLoginUrl, loginAttemptActive, mainAuthUrlOwner, openLoginUrl } from '@/domain/tailscale-login-progress';
 import { useEffect, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
+import { isTauri } from '@tauri-apps/api/core';
+import { platform } from '@tauri-apps/plugin-os';
 import { startPendingChangesSync, useAppStore, useEffectiveConfig } from './store/app-store';
 import type { UnlockDisplayState } from './store/app-store';
 import { subscribeLatencyEvents, useLatencyStore } from './store/use-latency-store';
@@ -113,7 +115,7 @@ export function handleHelperUpgradeable(
 ): boolean {
   // 判据与后端 `startup_tasks::should_notify_helper_upgradeable` 同口径（已装，且可升级或本版本配套内核未安装）：
   // 未装是「去安装」轴（归起核门与 HomeScreen 的 HELPER_NOT_INSTALLED 分支），不是本腿的事。
-  // 三个平台共用同一提示，操作继续走助手设置页。
+  // 此启动通知仅由 Linux 桌面使用。
   const coreMissing = !status?.upgradeable && status?.selectedCore?.state === 'absent';
   if (!status?.installed || !(status.upgradeable || coreMissing)) return false;
   if (!helperUpgradeToastGate()) return false;
@@ -563,31 +565,18 @@ export default function App() {
     return off;
   }, [t]);
 
-  // 提权助手可升级 → 全局可操作 toast（腿 B）。
-  //
-  // **订阅与挂载回读两件都要做，缺一不可**：
-  //  · 订阅：后端 T+7s 那一发（`startup_tasks::spawn_helper_upgradeable_probe`）在 App 已挂载时到达；
-  //  · 挂载回读：那一发若**早于** App 挂载（或 App 因轻量模式返回 / 窗口重建而重挂），只订阅一个字节
-  //    都收不到 —— 事件是一次性广播，后端不重发、也没有重放。
-  // 两者必然重叠，去重靠模块级 `helperUpgradeToastGate`（判定与去重都收在 `handleHelperUpgradeable` 里）。
-  //
-  // **不新增 IPC 命令**：`helper_get_status` 早已返回 `upgradeable`。事件载荷只带版本/构建身份、
-  // 不带 `installed`/`upgradeable`，故事件腿同样要回读一次状态（与 `SettingsHelper.tsx` 同做法）。
-  //
-  // 回读失败 `.catch(() => undefined)` 静默：理由同 `SettingsHelper.tsx` —— 后端未就绪的正常启动
-  // 窗口里弹 toast 是噪音，而这条提示本就不紧急（下次启动还会再判一次）。
+  // Linux keeps the launch-time upgrade hint. macOS and Windows register
+  // quietly and only surface requirements from the protected connection.
   useEffect(() => {
-    // The shell deliberately unmounts Toaster while privacy is locked/hydrating.
-    // Wait for its real mount instead of consuming the once gate in console fallback.
-    if (privacyMode) return;
+    if (privacyMode || (isTauri() && platform() !== 'linux')) return;
     let active = true;
     const check = () =>
       void helperApi
         .getStatus()
-        .then((s) => { if (active) handleHelperUpgradeable(s, t); })
+        .then((status) => { if (active) handleHelperUpgradeable(status, t); })
         .catch(() => undefined);
     check();
-    const off = helperApi.onUpgradeable(() => check());
+    const off = helperApi.onUpgradeable(check);
     return () => { active = false; off(); };
   }, [privacyMode, t]);
 

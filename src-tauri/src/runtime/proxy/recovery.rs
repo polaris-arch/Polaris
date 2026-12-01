@@ -767,7 +767,12 @@ pub(super) fn is_unrecoverable_restart_error(err: &StartError) -> bool {
     // 码腿：控制流位置诚实断言出的确定性终态。
     let coded_terminal = matches!(
         err.code,
-        Some(code::HELPER_GATE_ABORTED | code::HELPER_NOT_INSTALLED | code::HELPER_CORE_ABSENT)
+        Some(
+            code::HELPER_GATE_ABORTED
+                | code::HELPER_NOT_INSTALLED
+                | code::HELPER_CORE_ABSENT
+                | code::HELPER_CORE_REGISTRATION_UNAVAILABLE
+        )
     );
     coded_terminal || is_unrecoverable_restart_message(&err.message)
 }

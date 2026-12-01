@@ -998,16 +998,72 @@ impl ProxyRuntime {
         // `status()` 是一次系统调用（已装时还会 ping 一次 helper socket）。**只取这一份快照**，
         // 下面两条腿共用：分两次取不仅多付一次调用，还会让两条腿看到不一致的世界
         // （例如「判未装 → 弹安装框」与「判已装 → 弹升级框」同时成立）。
-        let status = self.helper.status();
+        let helper = Arc::clone(&self.helper);
+        let status = tokio::task::spawn_blocking(move || helper.status())
+            .await
+            .map_err(|error| format!("helper readiness task failed: {error}"))?;
+        if self.gate.generation() != generation {
+            return Ok(());
+        }
+        let trusted_release =
+            crate::runtime::helper::uses_trusted_release_registration(self.helper.platform());
+        use crate::runtime::helper::HelperInstallMode;
+        if trusted_release
+            && HelperInstallMode::for_install_status(&status) == HelperInstallMode::CoreOnly
+        {
+            use crate::runtime::helper::{TrustedReleaseCore, TrustedReleaseRegistrationError};
+            let helper = Arc::clone(&self.helper);
+            let registration =
+                tokio::task::spawn_blocking(move || helper.prepare_trusted_release_core(false))
+                    .await
+                    .unwrap_or(Err(TrustedReleaseRegistrationError::Unavailable));
+            if registration == Ok(TrustedReleaseCore::Registered) {
+                if let Some(emitter) = self.error_emitter.get() {
+                    emitter.emit_helper_core_registered();
+                }
+            }
+            if self.gate.generation() != generation {
+                return Ok(());
+            }
+            let (message, code) = match registration {
+                Ok(TrustedReleaseCore::Ready | TrustedReleaseCore::Registered) => return Ok(()),
+                Ok(TrustedReleaseCore::LegacyHelper) => {
+                    return self.prompt_missing_helper_core(status, generation).await;
+                }
+                Err(TrustedReleaseRegistrationError::BundleMismatch) => (
+                    "bundled Core does not match the selected release",
+                    code::CORE_BUNDLE_MISMATCH,
+                ),
+                Err(TrustedReleaseRegistrationError::InvalidStoredCore) => (
+                    "protected Core has not passed verification",
+                    code::HELPER_CORE_INVALID,
+                ),
+                Err(TrustedReleaseRegistrationError::Unavailable) => (
+                    "could not verify and register the selected release Core",
+                    code::HELPER_CORE_REGISTRATION_UNAVAILABLE,
+                ),
+            };
+            self.set_error_if_current(generation, message, code);
+            return Err(StartError::coded(message, code));
+        }
         // 已装助手不能代签新 Core 已就位。缺失 Core 必须走下面的授权安装与复检。
         //
         // 本腿的返回类型是 `()`，结构上产不出 `Err` —— 那正是「永不阻断」这条决策的落点：
         // 把一次本来能成功的 TUN 起核变成失败，比「继续用旧 helper 起核」这个原缺陷严重得多。
         if status.installed && !status.selected_core_missing() {
-            self.maybe_prompt_helper_upgrade(mode, &status).await;
+            if !trusted_release {
+                self.maybe_prompt_helper_upgrade(mode, &status).await;
+            }
             return Ok(());
         }
+        self.prompt_missing_helper_core(status, generation).await
+    }
 
+    async fn prompt_missing_helper_core(
+        self: &Arc<Self>,
+        status: HelperStatusSnapshot,
+        generation: u64,
+    ) -> Result<(), StartError> {
         // 助手未装或选定 Core 缺失：阻断式引导门（确认 → 授权安装 → 复检）。
         // 非交互（崩溃自愈）→ 退回本门引入前的行为：类型化终态，不打扰用户。
         // 读 task-local：只有**当前调用链**被 `with_helper_gate_suppressed` 包住才为真；并发的用户手动
@@ -1050,7 +1106,13 @@ impl ProxyRuntime {
         }
 
         // 确认期间助手和内核状态可能改变，用同一份新快照检查就绪并分类失败。
-        let status = self.helper.status();
+        let helper = Arc::clone(&self.helper);
+        let status = tokio::task::spawn_blocking(move || helper.status())
+            .await
+            .map_err(|error| format!("helper readiness task failed: {error}"))?;
+        if self.gate.generation() != generation {
+            return Ok(());
+        }
         if !status.ready {
             log::warn!("TUN 提权引导：用户已确认但起核前置条件仍未满足");
             return Err(self.report_helper_gate_failure(&status, generation));

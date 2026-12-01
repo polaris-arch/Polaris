@@ -1292,6 +1292,94 @@ fn absent_invalid_unknown_empty_and_wrong_id_never_attest_a_selected_core() {
         ]);
         assert!(query_core_status(&client, &id).is_err());
     }
+
+    use TrustedReleaseCore::{LegacyHelper, Ready, Registered};
+    use TrustedReleaseRegistrationError::Unavailable;
+    let absent = format!("OK core-absent {}\n", id.as_str());
+    let present = format!("OK core-present {} 1.0.0\n", id.as_str());
+    let wrong = format!("OK core-present {} 1.0.0\n", "b".repeat(64));
+    for (status, install, readback, expected) in [
+        (&present, None, None, Ok(Ready)),
+        (&absent, Some("ERR unknown\n"), None, Ok(LegacyHelper)),
+        (
+            &absent,
+            Some("ERR trusted-release-core-unavailable\n"),
+            None,
+            Err(Unavailable),
+        ),
+        (
+            &absent,
+            Some("OK installed\n"),
+            Some(&wrong),
+            Err(Unavailable),
+        ),
+        (
+            &absent,
+            Some("OK installed\n"),
+            Some(&present),
+            Ok(Registered),
+        ),
+    ] {
+        let wire = |reply: &str| {
+            polaris_helper_client::MockStream::with_response(reply.as_bytes().to_vec())
+        };
+        let mut streams = vec![current_version_stream(), wire(status)];
+        if let Some(reply) = install {
+            streams.push(wire(reply));
+        }
+        if let Some(reply) = readback {
+            streams.push(wire(reply));
+        }
+        let (client, connects, frames) = stop_test_client_with_frames(Platform::Win, streams);
+        let dir = TestDir::new("polaris-trusted-release-");
+        let mut attempted = None;
+        assert_eq!(
+            install_trusted_release_core_with_client(&client, &id, |nonce| {
+                let name = polaris_helper_proto::core_manifest::trusted_release_core_stage_name(
+                    &id, nonce,
+                )
+                .unwrap();
+                let directory = dir.as_ref().join(name);
+                std::fs::create_dir(&directory).unwrap();
+                attempted = Some((directory.clone(), nonce.to_owned()));
+                Ok(crate::runtime::core_identity::InstallStage {
+                    directory,
+                    manifest: polaris_helper_proto::core_manifest::InstalledCoreManifest {
+                        schema: "polaris-core-manifest-v1".into(),
+                        app_version: "1.0.0".into(),
+                        id: id.as_str().into(),
+                        core: polaris_helper_proto::core_manifest::CoreManifest {
+                            platform: "win".into(),
+                            version: "1.0.0".into(),
+                            provider_fingerprint: "d".repeat(64),
+                            files: vec![],
+                            helper_sha256: None,
+                            cleaner_sha256: None,
+                        },
+                    },
+                })
+            }),
+            expected
+        );
+        assert_eq!(
+            connects.load(Ordering::SeqCst),
+            2 + usize::from(install.is_some()) + usize::from(readback.is_some())
+        );
+        match attempted {
+            Some((path, nonce)) => {
+                assert!(install.is_some());
+                assert!(
+                    !path.exists(),
+                    "each attempt cleans up its own staging directory"
+                );
+                let sent = frames.lock().unwrap();
+                let registration =
+                    format!("install-trusted-release-core\n{}\n{nonce}\n", id.as_str());
+                assert!(sent.iter().any(|frame| frame.ends_with(&registration)));
+            }
+            None => assert!(install.is_none()),
+        }
+    }
 }
 
 #[test]

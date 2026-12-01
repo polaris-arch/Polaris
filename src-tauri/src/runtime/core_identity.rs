@@ -115,7 +115,7 @@ impl Drop for InstallStage {
 }
 
 /// Private, bounded, complete copy for the explicit administrator transaction.
-/// Start/status never invokes this function and never transports payload bytes.
+/// Ordinary status never invokes this function or transports payload bytes.
 /// Without `core`, the Core members stay out of the stage: the running Helper
 /// already holds this exact Core, and core-install keeps it without reading.
 pub(crate) fn stage_installation(
@@ -125,11 +125,6 @@ pub(crate) fn stage_installation(
     selected: &CoreManifest,
     core: bool,
 ) -> Result<InstallStage, String> {
-    use polaris_helper_proto::core_manifest::InstalledCoreManifest;
-    #[cfg(unix)]
-    use std::fs;
-    use std::fs::OpenOptions;
-    use std::io::{Read, Write};
     let platform = selected.platform.as_str();
     let expected_helper = selected
         .helper_sha256
@@ -141,9 +136,6 @@ pub(crate) fn stage_installation(
     if helper.parent() != Some(source) {
         return Err("CORE_BUNDLE_MISMATCH: helper belongs to another payload".into());
     }
-    if core {
-        verify_directory(source, selected)?;
-    }
     let helper_name = if platform == "win" {
         "polaris-helper.exe"
     } else {
@@ -152,47 +144,10 @@ pub(crate) fn stage_installation(
     if helper.file_name().and_then(|name| name.to_str()) != Some(helper_name) {
         return Err("CORE_BUNDLE_MISMATCH: unexpected helper name".into());
     }
-    #[cfg(unix)]
-    let owner = {
-        use std::os::unix::fs::MetadataExt;
-        Some(
-            fs::symlink_metadata(source)
-                .map_err(|error| error.to_string())?
-                .uid(),
-        )
-    };
-    #[cfg(not(unix))]
-    let owner = None;
-    let objects = polaris_helper::core_objects::PayloadDir::open(source, owner)
-        .map_err(|error| error.to_string())?;
-    let (file, size) = objects
-        .open_regular("core-manifest.json")
-        .map_err(|error| error.to_string())?;
-    if size > 64 * 1024 {
-        return Err("CORE_BUNDLE_MISMATCH: installation manifest too large".into());
-    }
-    let mut raw = Vec::new();
-    file.take(64 * 1024 + 1)
-        .read_to_end(&mut raw)
-        .map_err(|error| error.to_string())?;
-    let manifest = InstalledCoreManifest::parse(&raw, polaris_updater::sha256_hex)
-        .map_err(|error| error.to_string())?;
-    if manifest.id
-        != selected
-            .id(polaris_updater::sha256_hex)
-            .map_err(|error| error.to_string())?
-            .as_str()
-        || manifest.core != *selected
-    {
-        return Err("CORE_BUNDLE_MISMATCH: installation selection differs".into());
-    }
-    let parent = private_stage_parent(config)?;
-    let directory = parent.join(uuid::Uuid::new_v4().to_string());
-    create_private_directory(&directory)?;
-    let stage = InstallStage {
-        directory,
-        manifest,
-    };
+    let objects = open_payload_directory(source)?;
+    let (manifest, _) = read_install_manifest(&objects, selected)?;
+    let directory = private_stage_parent(config)?.join(uuid::Uuid::new_v4().to_string());
+    let stage = create_install_stage(directory, manifest)?;
     let cleaner = if platform == "win" {
         Some((
             "polaris-helper-setup.exe",
@@ -213,83 +168,145 @@ pub(crate) fn stage_installation(
         .chain(std::iter::once((helper_name, None, expected_helper)))
         .chain(cleaner)
     {
-        let (input, bytes) = objects
-            .open_regular(name)
-            .map_err(|error| error.to_string())?;
-        if bytes == 0
-            || bytes > 512 * 1024 * 1024
-            || expected_bytes.is_some_and(|expected| bytes != expected)
-        {
-            return Err("CORE_BUNDLE_MISMATCH: installation file size differs".into());
+        copy_install_member(
+            &objects,
+            &stage.directory,
+            name,
+            expected_bytes,
+            expected_hash,
+        )?;
+    }
+    let raw = stage
+        .manifest
+        .to_json()
+        .map_err(|error| error.to_string())?;
+    write_install_manifest(&stage.directory, &raw)?;
+    Ok(stage)
+}
+
+fn read_install_manifest(
+    objects: &polaris_helper::core_objects::PayloadDir,
+    selected: &CoreManifest,
+) -> Result<
+    (
+        polaris_helper_proto::core_manifest::InstalledCoreManifest,
+        Vec<u8>,
+    ),
+    String,
+> {
+    use polaris_helper_proto::core_manifest::InstalledCoreManifest;
+    use std::io::Read;
+
+    let (file, _) = objects
+        .open_regular("core-manifest.json")
+        .map_err(|_| "CORE_BUNDLE_MISMATCH: missing installation manifest")?;
+    let mut raw = Vec::new();
+    file.take(64 * 1024 + 1)
+        .read_to_end(&mut raw)
+        .map_err(|_| "CORE_BUNDLE_MISMATCH: unreadable installation manifest")?;
+    let manifest = InstalledCoreManifest::parse(&raw, polaris_updater::sha256_hex)
+        .map_err(|_| "CORE_BUNDLE_MISMATCH: invalid installation manifest")?;
+    if manifest.core != *selected {
+        return Err("CORE_BUNDLE_MISMATCH: installation selection differs".into());
+    }
+    Ok((manifest, raw))
+}
+
+fn create_install_stage(
+    directory: PathBuf,
+    manifest: polaris_helper_proto::core_manifest::InstalledCoreManifest,
+) -> Result<InstallStage, String> {
+    create_private_directory(&directory)?;
+    Ok(InstallStage {
+        directory,
+        manifest,
+    })
+}
+
+fn write_install_manifest(directory: &Path, raw: &[u8]) -> Result<(), String> {
+    use std::io::Write;
+
+    let mut output = create_private_install_file(&directory.join("core-manifest.json"))?;
+    output.write_all(raw).map_err(|error| error.to_string())?;
+    output.sync_all().map_err(|error| error.to_string())
+}
+
+fn copy_install_member(
+    objects: &polaris_helper::core_objects::PayloadDir,
+    directory: &Path,
+    name: &str,
+    expected_bytes: Option<u64>,
+    expected_hash: &str,
+) -> Result<(), String> {
+    #[cfg(unix)]
+    use std::fs;
+    use std::io::{Read, Write};
+    let (input, bytes) = objects.open_regular(name).map_err(|error| {
+        if expected_bytes.is_some() {
+            "CORE_BUNDLE_MISMATCH: invalid payload object".to_owned()
+        } else {
+            error.to_string()
         }
-        let path = stage.directory.join(name);
-        let mut options = OpenOptions::new();
+    })?;
+    if bytes == 0
+        || bytes > 512 * 1024 * 1024
+        || expected_bytes.is_some_and(|expected| bytes != expected)
+    {
+        return Err("CORE_BUNDLE_MISMATCH: installation file size differs".into());
+    }
+    let path = directory.join(name);
+    let mut output = create_private_install_file(&path)?;
+    let copied = std::io::copy(&mut input.take(bytes + 1), &mut output)
+        .map_err(|error| error.to_string())?;
+    output.flush().map_err(|error| error.to_string())?;
+    output.sync_all().map_err(|error| error.to_string())?;
+    if copied != bytes
+        || polaris_updater::verify::sha256_reader_hex(
+            std::fs::File::open(&path).map_err(|error| error.to_string())?,
+        )
+        .map_err(|error| error.to_string())?
+            != expected_hash
+    {
+        return Err("CORE_BUNDLE_MISMATCH: installation file bytes differ".into());
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        fs::set_permissions(
+            &path,
+            fs::Permissions::from_mode(
+                if matches!(name, "polaris-helper" | "polaris-helper.exe")
+                    || name == "polaris-helper-setup.exe"
+                    || name.starts_with("sing-box")
+                {
+                    0o700
+                } else {
+                    0o600
+                },
+            ),
+        )
+        .map_err(|error| error.to_string())?;
+    }
+    Ok(())
+}
+
+fn create_private_install_file(path: &Path) -> Result<std::fs::File, String> {
+    #[cfg(windows)]
+    {
+        polaris_helper::core_store::create_current_user_data_file(path)
+            .map_err(|error| error.to_string())
+    }
+    #[cfg(not(windows))]
+    {
+        let mut options = std::fs::OpenOptions::new();
         options.write(true).create_new(true);
         #[cfg(unix)]
         {
             use std::os::unix::fs::OpenOptionsExt;
             options.mode(0o600);
         }
-        #[cfg(windows)]
-        let mut output = polaris_helper::core_store::create_current_user_data_file(&path)
-            .map_err(|error| error.to_string())?;
-        #[cfg(not(windows))]
-        let mut output = options.open(&path).map_err(|error| error.to_string())?;
-        let copied = std::io::copy(&mut input.take(bytes + 1), &mut output)
-            .map_err(|error| error.to_string())?;
-        output.flush().map_err(|error| error.to_string())?;
-        output.sync_all().map_err(|error| error.to_string())?;
-        if copied != bytes
-            || polaris_updater::verify::sha256_reader_hex(
-                std::fs::File::open(&path).map_err(|error| error.to_string())?,
-            )
-            .map_err(|error| error.to_string())?
-                != expected_hash
-        {
-            return Err("CORE_BUNDLE_MISMATCH: installation file bytes differ".into());
-        }
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            fs::set_permissions(
-                &path,
-                fs::Permissions::from_mode(
-                    if name == helper_name
-                        || name == "polaris-helper-setup.exe"
-                        || name.starts_with("sing-box")
-                    {
-                        0o700
-                    } else {
-                        0o600
-                    },
-                ),
-            )
-            .map_err(|error| error.to_string())?;
-        }
+        options.open(path).map_err(|error| error.to_string())
     }
-    let raw = stage
-        .manifest
-        .to_json()
-        .map_err(|error| error.to_string())?;
-    let mut options = OpenOptions::new();
-    options.write(true).create_new(true);
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::OpenOptionsExt;
-        options.mode(0o600);
-    }
-    #[cfg(windows)]
-    let mut output = polaris_helper::core_store::create_current_user_data_file(
-        &stage.directory.join("core-manifest.json"),
-    )
-    .map_err(|error| error.to_string())?;
-    #[cfg(not(windows))]
-    let mut output = options
-        .open(stage.directory.join("core-manifest.json"))
-        .map_err(|error| error.to_string())?;
-    output.write_all(&raw).map_err(|error| error.to_string())?;
-    output.sync_all().map_err(|error| error.to_string())?;
-    Ok(stage)
 }
 
 fn create_private_directory(path: &Path) -> Result<(), String> {
@@ -397,7 +414,8 @@ pub(crate) fn maintenance_utility_from(
 }
 
 /// Hash the same open regular object, not a path reopened after validation.
-pub(crate) fn verify_directory(dir: &Path, manifest: &CoreManifest) -> Result<(), String> {
+#[cfg(test)]
+fn verify_directory(dir: &Path, manifest: &CoreManifest) -> Result<(), String> {
     let objects = open_payload_directory(dir)?;
     manifest
         .validate()
@@ -419,6 +437,40 @@ pub(crate) fn verify_directory(dir: &Path, manifest: &CoreManifest) -> Result<()
         }
     }
     Ok(())
+}
+
+/// Prepare only the selected Core members for the authenticated registration RPC.
+/// Authority to install comes from the service, not from this user-owned copy.
+pub(crate) fn stage_trusted_release_core(
+    binary: &Path,
+    config: &Path,
+    selected: &CoreManifest,
+    id: &CoreId,
+    stage_nonce: &str,
+) -> Result<InstallStage, String> {
+    use polaris_helper_proto::core_manifest::trusted_release_core_stage_name;
+
+    let name = trusted_release_core_stage_name(id, stage_nonce)
+        .ok_or("CORE_RECOVERY_IO: invalid registration stage name")?;
+    let _root = open_payload_directory(config)
+        .map_err(|_| "CORE_RECOVERY_IO: registration directory unavailable")?;
+    let source = binary
+        .parent()
+        .ok_or("CORE_BUNDLE_MISMATCH: payload directory missing")?;
+    let objects = open_payload_directory(source)?;
+    let (manifest, raw) = read_install_manifest(&objects, selected)?;
+    let stage = create_install_stage(config.join(name), manifest)?;
+    for member in &selected.files {
+        copy_install_member(
+            &objects,
+            &stage.directory,
+            &member.name,
+            Some(member.bytes),
+            &member.sha256,
+        )?;
+    }
+    write_install_manifest(&stage.directory, &raw)?;
+    Ok(stage)
 }
 
 /// A prior full content verification may be reused only as a lightweight
