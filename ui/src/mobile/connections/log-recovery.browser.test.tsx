@@ -3,6 +3,7 @@ import { chromium, type Browser, type Page } from '@playwright/test';
 import { createServer, type ViteDevServer } from 'vite';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { LogRow } from '@/components/screens/logs/logs-buffer';
+import en from '@/i18n/locales/en-US.json';
 import { LOG_PAGE_SIZE } from './view-model';
 
 const root = path.resolve(import.meta.dirname, '../../..');
@@ -282,7 +283,7 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile log ownership 
       for (const [index, enabled] of [true, false].entries()) {
         await toggle.click();
         await page.waitForFunction(index => (window as any).__mobileLogRecovery.diagnosticWrites.length > index, index);
-        const message = enabled ? 'Diagnostic mode enabled.' : 'Diagnostic mode disabled.';
+        const message = enabled ? en.logs.diagnosticEnabled : en.logs.diagnosticDisabled;
         expect(await toast.filter({ hasText: message }).count()).toBe(0);
         expect(await toggle.isDisabled()).toBe(true);
         expect(await page.evaluate(index => (window as any).__mobileLogRecovery.diagnosticWrites[index].enabled, index)).toBe(enabled);
