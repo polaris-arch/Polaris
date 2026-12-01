@@ -204,6 +204,8 @@ pub(super) struct MobileTailnetRoutes {
     exclusions: Option<Arc<Vec<String>>>,
     attempted: Option<Peers>,
     pending_source: Option<Arc<PendingRouteSource>>,
+    source_read_requested: bool,
+    next_source_read_at: Option<tokio::time::Instant>,
     source_rechecked_through: Option<(i64, u64)>,
     updating: bool,
     native_unconfirmed: bool,
@@ -406,6 +408,31 @@ impl MobileTailnetRoutes {
             .then(|| Arc::clone(&self.desired))
     }
 
+    fn has_pending_source(&self) -> bool {
+        self.pending_source.is_some()
+            && !self.native_unconfirmed
+            && self.attempted.as_ref() == Some(&self.desired)
+    }
+
+    fn observe_source_publication(&mut self) {
+        self.source_read_requested |= self.updating || self.has_pending_source();
+    }
+
+    fn source_read_ready(&self) -> bool {
+        self.source_read_requested && self.has_pending_source()
+    }
+
+    fn take_source_read(&mut self) -> Option<(Arc<PendingRouteSource>, tokio::time::Instant)> {
+        if !self.source_read_ready() {
+            return None;
+        }
+        self.source_read_requested = false;
+        let now = tokio::time::Instant::now();
+        let due = self.next_source_read_at.map_or(now, |next| next.max(now));
+        self.next_source_read_at = Some(due + std::time::Duration::from_secs(1));
+        Some((self.pending_source.as_ref()?.clone(), due))
+    }
+
     fn settle_published_source(
         &mut self,
         transport: *const SingBoxApiClient,
@@ -438,6 +465,7 @@ impl MobileTailnetRoutes {
             return false;
         }
         self.pending_source = None;
+        self.source_read_requested = false;
         self.attempted = None;
         self.source_rechecked_through = Some((instance, revision));
         true
@@ -445,6 +473,7 @@ impl MobileTailnetRoutes {
 
     fn finish(&mut self, submitted: Peers, result: Result<(Peers, Vec<String>), RouteFailure>) {
         self.pending_source = None;
+        let publication_observed = std::mem::take(&mut self.source_read_requested);
         match result {
             Ok((applied, exclusions)) => {
                 self.exclusions = (!applied.is_empty()).then(|| Arc::new(exclusions));
@@ -460,6 +489,14 @@ impl MobileTailnetRoutes {
                     RouteFailure::BeforeNative(message) => message,
                     RouteFailure::PendingSource(source) => {
                         if self.desired == submitted && !self.native_unconfirmed {
+                            // Read once after registration so a replay received during the
+                            // first ACK wait cannot be lost.
+                            self.source_read_requested = publication_observed
+                                || self.source_rechecked_through.is_none_or(
+                                    |(instance, revision)| {
+                                        instance != source.instance || revision < source.revision
+                                    },
+                                );
                             self.pending_source = Some(source);
                         }
                         "Tailnet rule-set update not acknowledged by Core".into()
@@ -642,7 +679,7 @@ impl ProxyRuntime {
         if !needs_restore {
             return true;
         }
-        let (restored, _) = self
+        let restored = self
             .apply_mobile_tailnet_routes(generation, Peers::default(), true)
             .await;
         if restored {
@@ -660,13 +697,25 @@ impl ProxyRuntime {
         self: &Arc<Self>,
         generation: u64,
     ) {
-        if self.mobile_tailnet_core_apply_pending() {
-            return;
-        }
+        self.schedule_mobile_tailnet_work(generation, false);
+    }
+
+    pub(in crate::runtime::proxy) fn mobile_tailnet_status_received(
+        self: &Arc<Self>,
+        generation: u64,
+    ) {
+        self.schedule_mobile_tailnet_work(generation, true);
+    }
+
+    fn schedule_mobile_tailnet_work(self: &Arc<Self>, generation: u64, status_received: bool) {
+        let apply_pending = self.mobile_tailnet_core_apply_pending();
         let Ok(mut state) = self.tailnet_routes.lock() else {
             return;
         };
-        if state.limited {
+        if state.limited
+            || state.mobile_routes.generation != generation
+            || self.gate.generation() != generation
+        {
             return;
         }
         if state
@@ -676,13 +725,20 @@ impl ProxyRuntime {
             .is_some_and(|pending| !pending.scope.is_current(&state))
         {
             state.mobile_routes.pending_source = None;
+            state.mobile_routes.source_read_requested = false;
             state.mobile_routes.attempted = None;
         }
-        let routes = &state.mobile_routes;
-        if routes.updating || !routes.needs_update(generation) {
+        let routes = &mut state.mobile_routes;
+        if status_received {
+            routes.observe_source_publication();
+        }
+        if apply_pending
+            || routes.updating
+            || !(routes.needs_update(generation) || routes.source_read_ready())
+        {
             return;
         }
-        state.mobile_routes.updating = true;
+        routes.updating = true;
         drop(state);
         let runtime = Arc::clone(self);
         // Unlike a read-only relay, a native apply has to settle even if the
@@ -725,13 +781,16 @@ impl ProxyRuntime {
 
     async fn update_mobile_tailnet_routes(self: &Arc<Self>, generation: u64) {
         loop {
-            let switch = self.switch_serial.lock().await;
             let apply_pending = self.mobile_tailnet_core_apply_pending();
-            let submitted = {
+            let source_read = {
                 let Ok(mut state) = self.tailnet_routes.lock() else {
                     return;
                 };
-                let limited = state.limited;
+                let limited = state.limited
+                    || state
+                        .active
+                        .as_ref()
+                        .is_some_and(|context| context.suspended);
                 let routes = &mut state.mobile_routes;
                 if routes.generation != generation {
                     return;
@@ -744,22 +803,39 @@ impl ProxyRuntime {
                     routes.updating = false;
                     return;
                 }
-                let Some(submitted) = routes.submit(generation) else {
+                if routes.needs_update(generation) {
+                    None
+                } else if let Some(read) = routes.take_source_read() {
+                    Some(read)
+                } else {
                     routes.updating = false;
                     return;
-                };
-                submitted
+                }
             };
-            let (_, pending) = self
-                .apply_mobile_tailnet_routes(generation, submitted, false)
-                .await;
-            drop(switch);
-            if let Some(pending) = pending {
-                let _ = tokio::time::timeout(
-                    std::time::Duration::from_secs(3),
-                    self.recheck_mobile_tailnet_source(&pending),
-                )
-                .await;
+            if let Some((pending, due)) = source_read {
+                tokio::time::sleep_until(due).await;
+                self.recheck_mobile_tailnet_source(&pending).await;
+                continue;
+            }
+
+            let _switch = self.switch_serial.lock().await;
+            if self.gate.generation() != generation || self.mobile_tailnet_core_apply_pending() {
+                continue;
+            }
+            let submitted = self.tailnet_routes.lock().ok().and_then(|state| {
+                if state.limited
+                    || state
+                        .active
+                        .as_ref()
+                        .is_some_and(|context| context.suspended)
+                {
+                    return None;
+                }
+                state.mobile_routes.submit(generation)
+            });
+            if let Some(submitted) = submitted {
+                self.apply_mobile_tailnet_routes(generation, submitted, false)
+                    .await;
             }
         }
     }
@@ -776,8 +852,7 @@ impl ProxyRuntime {
     }
 
     async fn recheck_mobile_tailnet_source(self: &Arc<Self>, pending: &Arc<PendingRouteSource>) {
-        use super::super::startup::{poll_rule_content_ack, RuleContentProgress};
-        use std::time::Duration;
+        use super::super::startup::rule_content_ack_response;
 
         let Some(client) = pending.transport.upgrade() else {
             return;
@@ -785,8 +860,10 @@ impl ProxyRuntime {
         let current = || {
             self.gate.generation() == pending.scope.generation
                 && client.captured_transport_live()
+                && !self.mobile_tailnet_core_apply_pending()
                 && self.tailnet_routes.lock().is_ok_and(|state| {
                     pending.scope.is_current(&state)
+                        && state.mobile_routes.has_pending_source()
                         && state
                             .mobile_routes
                             .pending_source
@@ -794,23 +871,34 @@ impl ProxyRuntime {
                             .is_some_and(|source| Arc::ptr_eq(source, pending))
                 })
         };
-        while current() {
-            let RuleContentProgress::Acknowledged(
-                receipt @ RuleContentAck::ManagedSource { revision, .. },
-            ) = poll_rule_content_ack(
-                &pending.expected,
-                Some(pending.instance),
-                true,
-                |tags| client.get_rule_set_status(tags),
-                current,
-                Duration::from_millis(250),
-            )
-            .await
+        // Only STATUS, or the handoff from the initial wait, requests
+        // a read. A failed RPC or an overtaking graph gets one retry.
+        for retry in [false, true] {
+            if retry {
+                tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+            }
+            if !current() {
+                return;
+            }
+            let Ok(status) = client
+                .get_rule_set_status(pending.expected.keys().cloned().collect())
+                .await
+            else {
+                continue;
+            };
+            if !current() {
+                return;
+            }
+            let Some(receipt @ RuleContentAck::ManagedSource { revision, .. }) =
+                rule_content_ack_response(&pending.expected, &status, pending.instance, true)
             else {
                 return;
             };
-            let Ok(caps) = client.get_runtime_capabilities().await else {
+            if revision < pending.revision {
                 return;
+            }
+            let Ok(caps) = client.get_runtime_capabilities().await else {
+                continue;
             };
             let Some(active) = caps.active.as_ref().filter(|_| current()) else {
                 return;
@@ -827,17 +915,18 @@ impl ProxyRuntime {
             }
             if !Self::same_config_newer_graph(&pending.accepted, revision, active) {
                 if let Ok(mut state) = self.tailnet_routes.lock() {
-                    let registered = &mut state.mobile_routes.pending_source;
-                    if registered
+                    let routes = &mut state.mobile_routes;
+                    if routes
+                        .pending_source
                         .as_ref()
                         .is_some_and(|source| Arc::ptr_eq(source, pending))
                     {
-                        *registered = None;
+                        routes.pending_source = None;
+                        routes.source_read_requested = false;
                     }
                 }
                 return;
             }
-            tokio::time::sleep(Duration::from_millis(250)).await;
         }
     }
 
@@ -846,19 +935,15 @@ impl ProxyRuntime {
         generation: u64,
         submitted: Peers,
         restore_baseline: bool,
-    ) -> (bool, Option<Arc<PendingRouteSource>>) {
+    ) -> bool {
         let result = self
             .dispatch_mobile_tailnet_routes(generation, &submitted, restore_baseline)
             .await;
         let confirmed = result.is_ok();
-        let pending = match &result {
-            Err(RouteFailure::PendingSource(pending)) => Some(Arc::clone(pending)),
-            _ => None,
-        };
         if self.finish_mobile_tailnet_routes(generation, submitted, result) {
             notify_tailnet_reconnect_changed();
         }
-        (confirmed, pending)
+        confirmed
     }
 
     async fn dispatch_mobile_tailnet_routes(
@@ -1144,8 +1229,8 @@ impl ProxyRuntime {
 }
 
 #[cfg(test)]
-#[test]
-fn mobile_tailnet_pending_sources_can_reopen_only_on_new_exact_proof() {
+#[tokio::test(start_paused = true)]
+async fn mobile_tailnet_pending_sources_can_reopen_only_on_new_exact_proof() {
     let accepted = RuntimeIdentity {
         incarnation: "same-core".into(),
         applied_revision: 1,
@@ -1166,9 +1251,31 @@ fn mobile_tailnet_pending_sources_can_reopen_only_on_new_exact_proof() {
         revision: 2,
     });
     let mut routes = MobileTailnetRoutes::default();
+    routes.observe_source_publication();
+    assert!(routes.take_source_read().is_none());
     routes.finish(
         routes.desired.clone(),
         Err(RouteFailure::PendingSource(pending.clone())),
+    );
+    assert!(
+        routes.take_source_read().is_some(),
+        "initial registration closes the early replay race"
+    );
+    tokio::time::advance(std::time::Duration::from_secs(7)).await;
+    assert!(
+        routes.take_source_read().is_none(),
+        "no periodic read without a publication replay"
+    );
+    routes.observe_source_publication();
+    routes.observe_source_publication();
+    let (scheduled, due) = routes
+        .take_source_read()
+        .expect("late replay for unchanged peers");
+    assert!(Arc::ptr_eq(&scheduled, &pending));
+    assert!(due <= tokio::time::Instant::now());
+    assert!(
+        routes.take_source_read().is_none(),
+        "duplicate frames coalesce"
     );
     let ack = |instance, revision| RuleContentAck::ManagedSource { instance, revision };
     let mut active = accepted;
@@ -1183,16 +1290,27 @@ fn mobile_tailnet_pending_sources_can_reopen_only_on_new_exact_proof() {
     assert!(routes.settle_published_source(transport.as_ptr(), &active, ack(42, 2), &sources));
     assert!(routes.attempted.is_none());
 
+    routes.updating = true;
+    routes.observe_source_publication();
+    assert!(routes.take_source_read().is_none());
     routes.finish(
         routes.desired.clone(),
         Err(RouteFailure::PendingSource(pending)),
     );
+    assert!(
+        routes.take_source_read().is_some(),
+        "retain replay across a new pending record"
+    );
+    assert!(routes.take_source_read().is_none());
     assert!(!routes.settle_published_source(transport.as_ptr(), &active, ack(42, 2), &sources));
     active.applied_revision = 3;
+    assert!(routes.settle_published_source(transport.as_ptr(), &active, ack(42, 3), &sources));
     routes.finish(
         routes.desired.clone(),
         Err(RouteFailure::Unconfirmed("native".into())),
     );
+    routes.observe_source_publication();
+    assert!(routes.take_source_read().is_none());
     assert!(!routes.settle_published_source(transport.as_ptr(), &active, ack(42, 3), &sources));
 }
 

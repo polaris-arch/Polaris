@@ -152,7 +152,7 @@ fn tailnet_managed_source_ack_is_exact_and_bound_to_one_graph() {
 }
 
 #[tokio::test(start_paused = true)]
-async fn mobile_tailnet_source_ack_rechecks_one_late_publication() {
+async fn mobile_tailnet_source_wait_keeps_the_revision_for_late_publication() {
     let expected = BTreeMap::from([("tailnet-a".into(), "exact-source".into())]);
     let start = tokio::time::Instant::now();
     let status = |_| async {
@@ -190,18 +190,11 @@ async fn mobile_tailnet_source_ack_rechecks_one_late_publication() {
         }
     ));
     assert!(start.elapsed() < Duration::from_millis(3500));
-    let later = poll_rule_content_ack(
-        &expected,
-        Some(42),
-        true,
-        status,
-        || true,
-        Duration::from_millis(250),
-    )
-    .await;
+    tokio::time::advance(Duration::from_secs(4)).await;
+    let late = status(vec!["tailnet-a".into()]).await.unwrap();
     assert!(matches!(
-        later,
-        RuleContentProgress::Acknowledged(RuleContentAck::ManagedSource {
+        rule_content_ack_response(&expected, &late, 42, true),
+        Some(RuleContentAck::ManagedSource {
             instance: 42,
             revision: 2
         })
