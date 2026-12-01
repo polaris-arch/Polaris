@@ -38,10 +38,11 @@
 .topo-search input::placeholder,
 #s-nodes input[type='search']::placeholder,
 #s-nodes .nd-top .nd-lat.none,
-#cur-addr{ color:hsl(var(--fg-dim)); }
-#connect-btn.on{ color:hsl(var(--surface)); }
-#topo-card .sankey .col-lbl{ fill:hsl(var(--fg-dim)); }
-#topo-card .sankey .link{ fill:hsl(var(--fg-faint)); cursor:context-menu; }
+#cur-addr{ color:hsl(var(--fg-faint)); }
+#connect-btn.on{ background:hsl(var(--surface-3)); color:hsl(var(--fg)); }
+#topo-card .sankey .col-lbl{ fill:hsl(var(--fg-faint)); }
+#topo-card .sankey .link{ fill:hsl(var(--control-edge)); cursor:context-menu; }
+.input, .topo-search, #s-nodes input[type='search']{ border-color:hsl(var(--control-edge)); }
 #topo-card .sankey .link:is(:hover,.hl){ fill:hsl(var(--flow-hi)); }
 
 /* Wrap visually without changing the command string used by the copy buttons. */
@@ -65,117 +66,7 @@
 /* 应用分流统计复用 `.ph-title` 后属于页头同行小字；清掉列表态为独立摘要预留的下边距。 */
 #s-apppolicy > .phead .app-summary{ margin-bottom:0; }
 
-/* ══════════════════════════════════════════════════════════════════════════════════════════════
- * 浅色语义色下调：`--err` / `--warn` / `--ok` / `--dn` 只动明度过 WCAG AA（H/S 与原型逐字一致）
- * ══════════════════════════════════════════════════════════════════════════════════════════════
- *
- * ── ① `--err`：356 68% 50% → 356 68% 44% ────────────────────────────────────────────────────
- *
- * 缺陷不是「两个孤例」，是**这个 token 在浅色下没有余量**：`--err` 的 L*=47.2，落在纯白
- * `--surface` 上的对比度只有 **4.97** —— 那已经是天花板，底色只要染一点色就掉到 4.5 以下。
- *
- * 实测（`ui/dist` 产物 CSS + 真 Chromium `computedStyle` 取层叠赢家 + WCAG/CIE L*，改前浅色档；
- * hover 态用真鼠标且等过 CSS transition —— 采样早于 `.14s` 会读到过渡中间色，别再踩）：
- *   3.84  `.csel-trigger.danger:hover`   底 `--surface-3`      （**最差**，且此前没人测过）
- *   3.94  `.act-block`                   底 `--err`/0.15
- *   4.00  `.nd-top .nd-lat.dead`         底 `--err`/0.14
- *   4.26  `.dlg-err` / `.nd-a.err:hover` 底 `--err`/0.1
- *   4.33  `#sb-lat.dead` · `.csel-trigger.danger`   底 `--surface-2`   ← 报上来的那两处
- *   4.35  `.aad-sel-chip:hover`          底 `--flow-weak`
- *   4.37  `.pill.err` · `.pending-bar.err .pb-tx b` · `.ut-ic.err` · 五处 `:hover` 危险菜单项
- *                                        底 `--err-weak`
- *   4.64/4.68  连接表行 hover · 应用行 hover   底 `--surface-2`/0.5、/0.45 叠在 `--surface` 上
- *   4.97  落 `--surface`（卡片/弹窗/菜单）—— 全仓浅色 err 文字的**上限**
- * ⇒ 18 处不过 AA，分布在 4 个样式文件 + 10 个组件里。
- *
- * 为什么改 token 而不是给那两处另开 `--err-on-surface2`：受影响的底色有 6 种
- * （`--surface-2` / `--surface-3` / `--err-weak` / `--flow-weak` / `--err` 自身 0.1~0.15 的淡染 /
- * `--surface-2` 的半透明叠加），且绝大多数落点在**禁区文件**（`prototype.css` / `components.css`；
- * `screens.css` 2026-08-17 起明确为可改的工作文件，原型抄本是 `prototype.css`，不算禁区）
- * 里，只能在覆盖层逐选择器改写。逐处另开 token = 每新增一个 err 文字落点都要重判一次该用哪个，
- * 第 N 处必漏。根因是这一个明度值，改它是唯一的根治。不动 `--surface-2`：它波及面更大，且
- * 对 `--err-weak`/`--flow-weak`/淡染那 4 类底色一点用没有（本文件下方 chip 族那道门也压着它）。
- *
- * 取 44% 的判据：把上面 6 类底色 + 「白字落 err 实底」逐条解方程扫 L —— 45% 时最差项
- * （`--surface-3`）只有 4.55，余量 0.05，任何后续底色微调即翻；44% 起最差 4.72，留 0.2 余量。
- * 再暗没有新的约束要满足，只是白白偏离原型更多。改后：状态栏/csel 触发器 5.31、
- * `--err-weak` 5.38、`--err`/0.15 淡染 4.77；白字落 err 实底从 4.97 升到 6.10（实底那一路只会更好）。
- *
- * **深色档不动**，理由是「动不了」而不是「不用动」：深色下 `--err` 同时承担
- * 「亮红文字落暗底」与「白字落亮红实底」两个相反方向 —— 实测 `.btn.danger` 深色白字落 err 实底
- * 只有 **3.16**、`.csel-trigger.danger:hover` 深色 **4.26**，把 `--err` 调亮能救后者却把前者压得更低。
- * 这两条深色缺陷各自需要**改规则**（prototype.css:602 已经为 `.toast.err` 深色做过同一件事：
- * 实心亮底+白字 → err-weak 底 + err 文字），不是一次 token 移动能解。`.btn.danger` 那条已在本文件
- * 下方「深色 `.btn.danger` 换墨色」段修掉（改的是规则不是 token，方向与本段互不冲突）。
- *
- * ── ② `--warn` 32 84% 42%→31%、`--ok` 152 60% 36%→27%、`--dn` 197 80% 42%→33% ──────────────
- *
- * 与 ① 同因同治：这三个 token 在浅色下**全是正文色**，且原值一处都过不了 AA。先查用法再定门槛
- * （不是见 3.x 就按 4.5 砍）：
- *  · `--warn` 当文字的落点全是 10~12.5px：`.log-WARN`(12px) `.warn-line`(11px) `.mode-warn`/
- *    `.plat-warn`/`.app-disabled-note`(11.5px) `.webrtc-note`(11px) `.pill.warn`(10.5px)
- *    `.nd-cap.lan`(10px) `.statusbar .sb-conns`(11.5px) `.pending-bar .pb-tx b`(12px)
- *    `.nd-top .nd-lat.slow`(11px) `.home-degraded` …
- *  · `--ok` 同样：`.pill.ok`(10.5px) `.act-direct` `.parse-ok` `.wg-preview .wpv-h`(12px)
- *    `.nd-top .nd-lat.fast`(11px) `#sb-lat.fast` `.ut-ic.ok`…
- *  · `--dn` 只有两处，都是文字：`.statusbar .rate-dn`(11.5px/600) `.conn-rate .d`(11.5px/600)。
- *  全仓**没有一处**落进 AA 的大字例外（≥18.66px bold / ≥24px）⇒ 门槛一律 **4.5**，不是 3.0。
- *  当色点/描边/进度条填充/开关轨（`.dot.*` `.lat-*` `.swt.indet` `.sub-usage .bar>i`
- *  `.connect-btn.busy` 的 22px 图标、`.pb-ic` 的 13px 图标）走 1.4.11 的 **3:1**，
- *  本段不按 4.5 判它们，但下调后逐条只会更好或仍达标（见下）。
- *
- * 取值判据（CIE L* + WCAG，底色花名册按「该 token 的文字实际落在什么面上」逐条扫出来）：
- *   --warn 31%  L*=41.59  最差 **4.65** ← `.nd-top .nd-lat.slow` 的 warn/0.14 叠在列表卡 hover
- *                                        （`#s-nodes.nodes-list-view .nd-card:hover` = surface-2/0.55）
- *          32% 时该项 4.42 仍不过；33% 只有 4.23 ⇒ 31% 是第一个全过的档。改前该项 **2.91**。
- *   --ok   27%  L*=41.00  最差 **4.66** ← `.act-direct` 的 ok/0.15 叠在 `.rule-item:hover`
- *          28% 时 4.46 差一点；改前 **3.04**。
- *   --dn   33%  L*=44.47  最差 **4.78** ← 状态栏 `--surface-2`；34% 只有 4.52 余量太薄；改前 **3.16**。
- * 其余底色改后：warn 落 surface 6.09 / surface-2 5.31 / warn-weak 5.36；ok 落 surface 6.23 /
- * surface-2 5.43 / ok-weak 5.44；dn 落 surface 5.48 / 连接表行 hover 5.14。
- *
- * **淡染要按 hover 后的行底算**：`.act-*` / `.nd-lat.*` 这类 chip 自带 `--tok/0.1~0.15` 淡染，
- * 它composite 的父面在鼠标移上去时会从 `--surface` 变成 `--surface-2/0.45~0.55` ⇒ 同一块 chip
- * 在 hover 帧里比静止帧暗一档。①（`--err`）当时的花名册只按「叠在 --surface 上」算，漏了这一层；
- * 本段按 hover 后的行底算，故比 ① 的口径严。
- *
- * **`--warn` 的取舍（如实说，不偷偷牺牲）**：黄/琥珀在白底上天生难达标 —— 要 4.5 就必须压到
- * L*≈41，而 L*=41 的 32° 色相看上去是**赭石/焦糖**，不再是原型那种明快的琥珀黄。这是算术不是审美
- * 选择：同一 L* 下换任何黄系色相都一样褐（往 38~45° 走更亮、要更低的 L 才达标，只会更褐；往 25°
- * 走会撞 `--err` 的红）。我取「过 AA 的褐琥珀」而不是「好看的 3.19」—— 语义仍靠**色相**区分
- * （`--warn` 32° 暖 vs `--err` 356° 红 vs `--ok` 152° 绿），只是三者明度被拉到同一档。
- * 若陈先生判定「警告黄必须保持明快」，正确的做法是**给警告文字换底**（改成 `--warn-weak` 实底 +
- * 深色字，同 `.toast` 深色那套做法），不是把 token 调回去 —— 别在这里放宽到 3:1。
- *
- * **`--dn` / `--up` 分开处理**：`--dn` 只当文字、无实底用法 ⇒ 直接下调即可。`--up`（上行）实测
- * L*=43.50、最差 4.59（`.act-return` 的 up/0.15 叠在 --surface）⇒ **已过 AA，一个字不动**。
- * 但它在 hover 后的行底上是 **4.32**，与 `--flow-hi` 的 4.12、`--err` 的 4.46 一样卡在线下 ——
- * 那三条是本轮扫出来的**新发现**，不在「warn/dn/ok」射程里，见交接，别在这里顺手改。
- *
- * **深色档三个 token 都不动**，理由是「量过了不用动」而不是「没测」：深色 warn 最差 6.58、
- * ok 4.87、dn 8.19（都含 hover 行底的淡染复合）⇒ 全部过 AA。下方新增的门 ⑤ 把这三个数钉住，
- * 将来谁调深色令牌会自曝。
- *
- * **两处随 token 下调而必须改墨色的规则**（都在下方，token 换了不改它们就是把缺陷从一处搬到另一处）：
- *  · `.hc-step.done .st-n`：原墨 `#04160f` 在 `--ok` 27% 上只剩 **2.99**（10.5px 数字，不达标）；
- *  · `.log-view mark`：`--warn/0.5` 高亮底本就不达标，下调后更暗。
- *
- *
- * ⚠️ **为什么写在这里而不是 tokens.css**：`prototype.css` 是最后一个 @import，它自己带一整套同选择器
- * 的 `:root` 令牌声明（prototype.css:6-72）⇒ **tokens.css 的浅色取值是死代码**。实证：把 dist 产物里
- * tokens.css 那两条浅色腿染成绿色再读 `computedStyle`，`--err` 纹丝不动仍是 356 68% 50%。四条主题
- * 路径逐条测过，tokens.css 只在「无 data-theme + 系统深色」一条赢（它的 media 腿多一个 `:not`
- * ⇒ (0,3,0) > prototype 的 (0,2,0)）。tokens.css 那两条浅色腿也同步改了值，只为不让声明的真值源说谎。
- *
- * 选择器为什么是两条：`:root` (0,1,0) 管「无 data-theme + 系统浅色」；`:root[data-theme='light']`
- * (0,2,0) 管显式浅色（与 prototype 同特异性，靠源序在后取胜）。两条都**不含深色选择器** ⇒ 深色路径上
- * prototype 的 `[data-theme="dark"]`(0,2,0) 与 media 腿、以及 tokens.css 的 media 腿(0,3,0) 各自
- * 压过这里的 (0,1,0)，深色纹丝不动（四条路径改后已逐条复测）。
- *
- * ⚠️ 本块**不能是 index.css 的第一条规则**：上面那道「主题条件规则必须成对」的门用
- * `/([^{}]+)\{/` 切规则，文件开头那串 `@import …;` / `@tailwind …;` 会被一并吞进第一条规则的
- * 选择器捕获里，导致它认不出这是个「纯变量块」而误判成「浅色只有显式腿」。挪到任意一条规则
- * 之后即可（前面有 `}` 收口，选择器就干净了）。故本块放在下面那个 `:root{color-scheme}` 之后。 */
+/* Keep light semantic colors after the desktop prototype imports. */
 
 :root {
   color-scheme: light dark;
@@ -187,10 +78,10 @@
 
 :root,
 :root[data-theme='light'] {
-  --err: 356 68% 44%;
-  --warn: 32 84% 31%;
-  --ok: 152 60% 27%;
-  --dn: 197 80% 33%;
+  --err: 348.271 81.595% 31.961%;
+  --warn: 39.444 100% 21.176%;
+  --ok: 150 100% 18.824%;
+  --dn: 183.396 100% 20.784%;
 }
 
 /* ── `--sans` 补 Android 可用的 CJK 族（契约 B / §6.3.2②）──────────────────────
@@ -1252,7 +1143,7 @@ body:has(.pending-bar.show) #toast-stack{
  * 军备竞赛。若「武装 + 禁用」真在真机同时出现，按独立缺陷处理，别在这里顺手加 `!important`。 */
 :root .btn.flow:disabled,
 :root .btn.danger:disabled{
-  background:hsl(var(--surface-2)); border-color:hsl(var(--line)); color:hsl(var(--fg-faint)); opacity:1; }
+  background:hsl(var(--surface-2)); border-color:hsl(var(--line)); color:hsl(var(--fg-disabled)); opacity:1; }
 
 /* ══════════════════════════════════════════════════════════════════════════════════════════════
  * 深色 `.btn.danger` 换墨色：白字 → `--surface`（实底不动，只换墨）

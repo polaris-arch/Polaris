@@ -180,25 +180,24 @@ pub fn normalize_tray_screen(screen: &str) -> Option<&'static str> {
 
 /// 浅色 / 深色的**窗口背景色**（原生面用，webview 首帧之前就已经在屏上）。
 ///
-/// 取值 = `ui/src/styles/tokens.css` 的 `--bg`（深 `220 40% 6%` = #0B0F14，与 `tauri.conf.json` 主窗
-/// `backgroundColor` 同值；浅 `210 30% 96%` ≈ #F2F5F8）。
+/// 与 `ui/src/styles/tokens.css` 的 `--bg` 和 `tauri.conf.json` 的深色兜底保持一致。
 #[must_use]
 pub fn window_bg_color(dark: bool) -> tauri::window::Color {
     if dark {
-        tauri::window::Color(0x0B, 0x0F, 0x14, 0xFF)
+        tauri::window::Color(0x0A, 0x10, 0x17, 0xFF)
     } else {
-        tauri::window::Color(0xF2, 0xF5, 0xF8, 0xFF)
+        tauri::window::Color(0xF2, 0xF5, 0xF9, 0xFF)
     }
 }
 
 /// 浅色 / 深色的**卡片面背景色**（托盘浮层 Linux 实底 / 更新弹窗防白闪）。
-/// = tokens 的 `--surface`（深 #161C24，沿用既有取值；浅 #FFFFFF）。
+/// 与共用的 `--surface` 及更新弹窗的独立主题保持一致。
 #[must_use]
 pub fn surface_color(dark: bool) -> tauri::window::Color {
     if dark {
-        tauri::window::Color(0x16, 0x1C, 0x24, 0xFF)
+        tauri::window::Color(0x13, 0x1A, 0x22, 0xFF)
     } else {
-        tauri::window::Color(0xFF, 0xFF, 0xFF, 0xFF)
+        tauri::window::Color(0xFC, 0xFD, 0xFF, 0xFF)
     }
 }
 

@@ -463,7 +463,7 @@
 }
 
 .mn-row.sel {
-  background: hsl(var(--surface-3));
+  background: hsl(var(--surface-2));
   border-inline-start: 3px solid hsl(var(--flow-hi));
 }
 

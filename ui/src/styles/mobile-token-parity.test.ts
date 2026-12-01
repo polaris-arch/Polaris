@@ -201,9 +201,7 @@ function resolveLeg(env: Env, rules: readonly Rule[] = ALL_RULES): Record<string
 
 // ── checked-in 基线：桌面实跑终值 ─────────────────────────────────────────────
 /**
- * 生成方式：由本文件的解析器算出，逐值人工核对过 —— 四个语义色与 §6.3.1 表格的「实跑」列一致
- * （`--ok` 152 60% 27% / `--warn` 32 84% 31% / `--err` 356 68% 44% / `--dn` 197 80% 33%），
- * 都不是 `tokens.css` 或 `prototype.css` 的声明值。
+ * 浅色与深色色值来自配色审计候选表。
  *
  * 取值形态就是**胜出那条声明的原文**（空白折叠后）：`--disp` / `--mono` 是 `prototype.css` 的
  * 双引号紧凑写法，不是 `tokens.css` 的单引号折行写法 —— 因为浏览器里生效的是前者。
@@ -214,38 +212,45 @@ function resolveLeg(env: Env, rules: readonly Rule[] = ALL_RULES): Record<string
  * 「移动端对不上所以把基线调过去」是契约 C 的违约（只许加，不许改）。
  */
 const LIGHT: Record<string, string> = {
-  '--aurora': '162 78% 33%',
-  '--aurora-hi': '163 82% 27%',
-  '--aurora-weak': '162 55% 92%',
-  '--bg': '210 30% 96%',
+  '--aurora': '169.73 100% 21.765%',
+  '--aurora-hi': '169.286 95.455% 17.255%',
+  '--aurora-weak': '160 51.22% 91.961%',
+  '--bg': '214.286 36.842% 96.275%',
+  '--control-edge': '211.2 10.823% 45.294%',
   '--disp': '"Space Grotesk","Avenir Next","SF Pro Display","Segoe UI",var(--sans)',
-  '--dn': '197 80% 33%',
-  '--err': '356 68% 44%',
-  '--err-weak': '356 74% 96%',
-  '--fg': '220 32% 13%',
-  '--fg-dim': '216 15% 40%',
-  '--fg-faint': '214 14% 44%',
-  '--flow': '197 88% 40%',
-  '--flow-hi': '198 92% 33%',
-  '--flow-weak': '196 70% 93%',
-  '--hair': '213 22% 83%',
-  '--indigo': '234 60% 40%',
-  '--line': '213 22% 87%',
-  '--logo-tile': '0 0% 100%',
-  '--logo-tile-bd': '214 24% 80%',
+  '--dn': '183.396 100% 20.784%',
+  '--err': '348.271 81.595% 31.961%',
+  '--err-weak': '2.857 100% 95.882%',
+  '--fg': '211.579 28.358% 13.137%',
+  '--fg-dim': '211.304 15.862% 28.431%',
+  '--fg-disabled': '213.333 7.438% 47.451%',
+  '--fg-faint': '211.2 14.124% 34.706%',
+  '--flow': '206.966 100% 34.902%',
+  '--flow-hi': '207.417 100% 29.608%',
+  '--flow-hover': '207.308 100% 30.588%',
+  '--flow-pressed': '207.273 100% 25.882%',
+  '--flow-weak': '213.103 100% 94.314%',
+  '--hair': '210 14.925% 73.725%',
+  '--indigo': '239.326 41.784% 41.765%',
+  '--line': '211.579 20.43% 81.765%',
+  '--logo-tile': '220 100% 99.412%',
+  '--logo-tile-bd': '210 14.925% 73.725%',
   '--mono': 'ui-monospace,"SF Mono","JetBrains Mono","Cascadia Code",Menlo,Consolas,monospace',
-  '--ok': '152 60% 27%',
-  '--ok-weak': '152 48% 92%',
+  '--ok': '150 100% 18.824%',
+  '--ok-weak': '135 52.632% 92.549%',
+  '--on-flow': '0 0% 100%',
   '--pending-bar-h': '36px',
   '--r': '11px',
   '--r-lg': '14px',
   '--r-md': '10px',
   '--r-sm': '8px',
   '--r-xs': '6px',
-  '--ring': '197 88% 44%',
+  '--ring': '206.667 100% 38.824%',
   '--sans':
     "-apple-system, 'Segoe UI Variable', 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Microsoft YaHei', system-ui, sans-serif",
-  '--shadow': '216 45% 20%',
+  '--scrim': '213.6 53.191% 9.216%',
+  '--scrim-alpha': '.40',
+  '--shadow': '210 33.333% 11.765%',
   '--shadow-card': '0 1px 3px hsl(var(--shadow)/0.16)',
   '--shadow-pop': '0 18px 40px -16px hsl(var(--shadow)/0.6)',
   '--sp-1': '4px',
@@ -256,49 +261,56 @@ const LIGHT: Record<string, string> = {
   '--sp-6': '24px',
   '--sp-7': '32px',
   '--statusbar-h': '32px',
-  '--surface': '0 0% 100%',
-  '--surface-2': '210 28% 94%',
-  '--surface-3': '210 22% 89%',
+  '--surface': '220 100% 99.412%',
+  '--surface-2': '212.727 29.73% 92.745%',
+  '--surface-3': '213.75 26.667% 88.235%',
   '--toast-gap': 'var(--sp-4)',
   '--unlock-dot-err-light': '356 82% 52%',
   '--unlock-dot-ok-light': '152 75% 36%',
   '--unlock-dot-warn-light': '32 92% 42%',
-  '--up': '262 52% 54%',
-  '--warn': '32 84% 31%',
-  '--warn-weak': '38 84% 92%',
+  '--up': '275.056 41.395% 42.157%',
+  '--warn': '39.444 100% 21.176%',
+  '--warn-weak': '34.545 84.615% 92.353%',
 };
 
 const DARK: Record<string, string> = {
   ...LIGHT,
-  '--aurora': '161 60% 45%',
-  '--aurora-hi': '162 68% 55%',
-  '--aurora-weak': '162 45% 13%',
-  '--bg': '220 40% 6%',
-  '--dn': '195 82% 62%',
-  '--err': '356 74% 66%',
-  '--err-weak': '356 42% 17%',
-  '--fg': '210 30% 95%',
-  '--fg-dim': '214 16% 66%',
-  '--fg-faint': '214 13% 48%',
-  '--flow': '214 90% 67%',
-  '--flow-hi': '214 95% 76%',
-  '--flow-weak': '216 34% 20%',
-  '--hair': '217 17% 28%',
-  '--indigo': '236 64% 32%',
-  '--line': '217 19% 23%',
-  '--logo-tile': '213 26% 88%',
-  '--logo-tile-bd': '214 18% 72%',
-  '--ok': '152 50% 46%',
-  '--ok-weak': '154 40% 14%',
-  '--ring': '214 90% 70%',
-  '--shadow': '224 80% 1%',
+  '--aurora': '164.471 37.778% 55.882%',
+  '--aurora-hi': '163.478 48.936% 72.353%',
+  '--aurora-weak': '166.286 68.627% 10%',
+  '--bg': '212.308 39.394% 6.471%',
+  '--control-edge': '212.308 11.607% 56.078%',
+  '--dn': '184.103 61.257% 62.549%',
+  '--err': '0 95.062% 84.118%',
+  '--err-weak': '0 31.868% 17.843%',
+  '--fg': '214.286 25.926% 94.706%',
+  '--fg-dim': '213.75 15.686% 80%',
+  '--fg-disabled': '210 7.143% 50.588%',
+  '--fg-faint': '213.75 11.268% 72.157%',
+  '--flow': '211.628 100% 74.706%',
+  '--flow-hi': '211.765 100% 80%',
+  '--flow-hover': '212.165 100% 80.98%',
+  '--flow-pressed': '211.654 78.882% 68.431%',
+  '--flow-weak': '210.698 48.315% 17.451%',
+  '--hair': '211.429 13.208% 31.176%',
+  '--indigo': '238.31 40.113% 34.706%',
+  '--line': '211.579 14.504% 25.686%',
+  '--logo-tile': '210 29.63% 89.412%',
+  '--logo-tile-bd': '212.727 12.941% 66.667%',
+  '--ok': '137.368 52.055% 71.373%',
+  '--ok-weak': '140.769 38.235% 13.333%',
+  '--on-flow': '211.765 39.535% 8.431%',
+  '--ring': '212 100% 79.412%',
+  '--scrim': '220 54.545% 4.314%',
+  '--scrim-alpha': '.56',
+  '--shadow': '220 60% 1.961%',
   '--shadow-card': '0 1px 3px hsl(var(--shadow)/0.6)',
-  '--surface': '219 32% 10.5%',
-  '--surface-2': '218 26% 14%',
-  '--surface-3': '217 22% 19.5%',
-  '--up': '265 70% 74%',
-  '--warn': '36 88% 60%',
-  '--warn-weak': '34 45% 14%',
+  '--surface': '212 28.302% 10.392%',
+  '--surface-2': '210 21.622% 14.51%',
+  '--surface-3': '210 20% 19.608%',
+  '--up': '273.134 75.281% 82.549%',
+  '--warn': '34.918 80.263% 70.196%',
+  '--warn-weak': '36.585 63.077% 12.745%',
 };
 
 /**
@@ -356,45 +368,39 @@ describe('§6.3.5 第 1 条右半边：桌面 token 终值基线（四条腿逐�
   it('⓪ 反向对照：两处层叠变异分别打红对应的腿，且不误伤别的腿', () => {
     // ── ① 覆盖层 ──
     const indexCss = stripComments(read('./index.css'));
-    const okNeedle = '--ok: 152 60% 27%;';
+    const okNeedle = '--ok: 150 100% 18.824%;';
     expect(indexCss.split(okNeedle).length - 1, `index.css 剥注释后 \`${okNeedle}\` 不是恰好 1 处 —— 变异靶变形了`).toBe(1);
-    const mutIndex = rulesOf([...CASCADE.slice(0, -1).map(srcOf), { file: './index.css', css: indexCss.replace(okNeedle, '--ok: 152 60% 28%;') }]);
-    expect(resolveLeg(LEGS[':root'], mutIndex)['--ok'], '改了覆盖层的 --ok，`:root` 腿却没跟着变 —— 基线读的不是覆盖层').toBe('152 60% 28%');
+    const mutIndex = rulesOf([...CASCADE.slice(0, -1).map(srcOf), { file: './index.css', css: indexCss.replace(okNeedle, '--ok: 150 100% 19.824%;') }]);
+    expect(resolveLeg(LEGS[':root'], mutIndex)['--ok'], '改了覆盖层的 --ok，`:root` 腿却没跟着变 —— 基线读的不是覆盖层').toBe('150 100% 19.824%');
     expect(resolveLeg(LEGS[':root'], mutIndex)).not.toEqual(LIGHT);
 
     // ── ② 声明层的跟随系统深色腿 ──
     const tokensCss = stripComments(read('./tokens.css'));
     const mediaAt = tokensCss.indexOf('@media (prefers-color-scheme: dark)');
     expect(mediaAt, 'tokens.css 的跟随系统深色腿不见了 —— 变异靶没了，本条不构成证据').toBeGreaterThan(-1);
-    const bgNeedle = '--bg: 220 40% 6%;';
+    const bgNeedle = '--bg: 212.308 39.394% 6.471%;';
     const tail = tokensCss.slice(mediaAt);
     expect(tail.split(bgNeedle).length - 1, `tokens.css 的 @media 块里 \`${bgNeedle}\` 不是恰好 1 处`).toBe(1);
     const mutTokens = rulesOf([
-      { file: './tokens.css', css: tokensCss.slice(0, mediaAt) + tail.replace(bgNeedle, '--bg: 220 40% 7%;') },
+      { file: './tokens.css', css: tokensCss.slice(0, mediaAt) + tail.replace(bgNeedle, '--bg: 212.308 39.394% 7.471%;') },
       ...CASCADE.slice(1).map(srcOf),
     ]);
-    expect(resolveLeg(LEGS[':root@prefers-color-scheme:dark'], mutTokens)['--bg'], '改了 tokens.css 的 @media 深色腿，跟随系统腿却没变 —— 那条腿的胜出关系没被解析对').toBe('220 40% 7%');
-    expect(resolveLeg(LEGS[":root[data-theme='dark']"], mutTokens)['--bg'], '只改了 @media 腿，显式深色腿却跟着变了 —— @media 归属被拍平了').toBe('220 40% 6%');
+    expect(resolveLeg(LEGS[':root@prefers-color-scheme:dark'], mutTokens)['--bg'], '改了 tokens.css 的 @media 深色腿，跟随系统腿却没变 —— 那条腿的胜出关系没被解析对').toBe('212.308 39.394% 7.471%');
+    expect(resolveLeg(LEGS[":root[data-theme='dark']"], mutTokens)['--bg'], '只改了 @media 腿，显式深色腿却跟着变了 —— @media 归属被拍平了').toBe('212.308 39.394% 6.471%');
     expect(resolveLeg(LEGS[':root'], mutTokens), '只改了深色腿，浅色基线却动了').toEqual(LIGHT);
   });
 
-  it('四个语义色的浅色终值来自 index.css 的 @import 后覆盖，不是 tokens.css / prototype.css 的声明', () => {
-    const light = resolveLeg(LEGS[':root']);
-    // §6.3.1：prototype.css 的浅色语义色明度高 5–9 点，它进不了浏览器。
-    // 直接钉「终值 ≠ prototype 声明值」，比只钉数值更能解释这道门在防什么。
-    const protoLightRoot = ALL_RULES.find((r) => r.file === './prototype.css' && r.sel === ':root' && r.at.length === 0);
-    expect(protoLightRoot, 'prototype.css 的浅色 :root token 块不见了？').toBeDefined();
-    const proto = declsOf(protoLightRoot!.body);
-    for (const k of ['--ok', '--warn', '--err', '--dn']) {
-      expect(proto[k], `${k} 不在 prototype.css 的浅色 :root 块里，前提校验失败`).toBeDefined();
-      expect(light[k], `${k} 的终值退回到了 prototype.css 的中间层取值（无障碍校准被吃掉）`).not.toBe(proto[k]);
+  it('浅色语义色与各 CSS 入口使用同一候选色', () => {
+    const resolved = resolveLeg(LEGS[':root']);
+    for (const file of ['./tokens.css', './prototype.css']) {
+      const root = ALL_RULES.find((r) => r.file === file && r.sel === ':root' && r.at.length === 0 && declsOf(r.body)['--bg']);
+      expect(root, `${file} 缺少浅色令牌`).toBeDefined();
+      const declarations = declsOf(root!.body);
+      for (const role of ['--ok', '--warn', '--err', '--dn']) {
+        expect(declarations[role]).toBe(LIGHT[role]);
+        expect(resolved[role]).toBe(LIGHT[role]);
+      }
     }
-    expect([light['--ok'], light['--warn'], light['--err'], light['--dn']]).toEqual([
-      '152 60% 27%',
-      '32 84% 31%',
-      '356 68% 44%',
-      '197 80% 33%',
-    ]);
   });
 });
 
@@ -480,12 +486,12 @@ describe('§6.3.5 第 1 条左半边 + 第 2 条：移动端 token 入口（契�
     expect(shared(css), '未变异的入口就对不上基线 —— 下面的红不构成证据').toEqual(LIGHT);
 
     // ① 改一个明度点。契约 C 明写的典型违约（「只是稍微调亮一点以适应户外强光」）。
-    const m1 = mutate('--ok: 152 60% 27%;', '--ok: 152 60% 28%;');
-    expect(shared(m1)['--ok']).toBe('152 60% 28%');
+    const m1 = mutate('--ok: 150 100% 18.824%;', '--ok: 150 100% 19.824%;');
+    expect(shared(m1)['--ok']).toBe('150 100% 19.824%');
     expect(shared(m1)).not.toEqual(LIGHT);
 
     // ② 漏搬一个 token（不是改值）。`toEqual` 对缺键同样要红。
-    const m2 = mutate('--warn-weak: 38 84% 92%;', '');
+    const m2 = mutate('--warn-weak: 34.545 84.615% 92.353%;', '');
     expect(Object.keys(shared(m2))).not.toContain('--warn-weak');
     expect(shared(m2)).not.toEqual(LIGHT);
 
@@ -504,12 +510,12 @@ describe('§6.3.5 第 1 条左半边 + 第 2 条：移动端 token 入口（契�
 
     // ⑥ 两条深色腿逐字重复，改一条漏一条必须被抓到：动**显式**深色腿（源文里最后那处 `--bg`），
     //    显式腿红、跟随系统腿绿。若门只对拍一条深色腿，这里会有一条判不出来。
-    const at = css.lastIndexOf('--bg: 220 40% 6%;');
+    const at = css.lastIndexOf('--bg: 212.308 39.394% 6.471%;');
     expect(at, '入口里找不到深色 --bg —— 变异靶没了').toBeGreaterThan(-1);
-    const m6 = css.slice(0, at) + '--bg: 220 40% 7%;' + css.slice(at + '--bg: 220 40% 6%;'.length);
+    const m6 = css.slice(0, at) + '--bg: 212.308 39.394% 7.471%;' + css.slice(at + '--bg: 212.308 39.394% 6.471%;'.length);
     expect(m6).not.toBe(css);
-    expect(shared(m6, ":root[data-theme='dark']")['--bg'], '改了显式深色腿却没被抓到').toBe('220 40% 7%');
-    expect(shared(m6, ':root@prefers-color-scheme:dark')['--bg'], '只改了显式深色腿，跟随系统腿却跟着变了').toBe('220 40% 6%');
+    expect(shared(m6, ":root[data-theme='dark']")['--bg'], '改了显式深色腿却没被抓到').toBe('212.308 39.394% 7.471%');
+    expect(shared(m6, ':root@prefers-color-scheme:dark')['--bg'], '只改了显式深色腿，跟随系统腿却跟着变了').toBe('212.308 39.394% 6.471%');
   });
 });
 

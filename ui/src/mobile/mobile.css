@@ -577,7 +577,7 @@ button.m-pending-text {
 }
 
 .m-pending-primary {
-  color: #00141d;
+  color: hsl(var(--on-flow));
 }
 .m-pending-primary::before { border-color: transparent; background: hsl(var(--mobile-action-fill)); }
 
@@ -617,21 +617,6 @@ button.m-pending-text {
 }
 
 .m-nav-tabs { display: contents; }
-
-:root[data-mobile-os='android'] .m-nav {
-  --m-nav-selected-ink: 207.417 100% 29.608%;
-  --m-nav-selected-surface: 213.103 100% 94.314%;
-}
-:root[data-theme='dark'][data-mobile-os='android'] .m-nav {
-  --m-nav-selected-ink: 211.765 100% 80%;
-  --m-nav-selected-surface: 210.698 48.315% 17.451%;
-}
-@media (prefers-color-scheme: dark) {
-  :root[data-mobile-os='android']:not([data-theme='light']):not([data-theme='dark']) .m-nav {
-    --m-nav-selected-ink: 211.765 100% 80%;
-    --m-nav-selected-surface: 210.698 48.315% 17.451%;
-  }
-}
 
 .m-nav-item {
   position: relative;
@@ -680,11 +665,11 @@ button.m-pending-text {
 }
 
 .m-nav-item[aria-current='page'] {
-  color: hsl(var(--m-nav-selected-ink, var(--flow)));
+  color: hsl(var(--flow-hi));
 }
 
 .m-nav-item[aria-current='page']::before {
-  background: hsl(var(--m-nav-selected-ink, var(--flow)));
+  background: hsl(var(--flow-hi));
 }
 
 .m-nav-item:active {
@@ -1138,7 +1123,7 @@ button.m-pending-text {
     :root[data-mobile-os='android']:not([data-mobile-navigation-rail], [data-fold-posture]) .m-shell[data-navigation='visible'] .m-dock:has(> .m-pending-slot:empty) .m-nav-item[aria-current='page'],
     :root[data-mobile-os='ios'][data-ios-bottom-nav-edge] .m-shell[data-navigation='visible'] .m-nav-item[aria-current='page'] {
       isolation: isolate;
-      color: hsl(var(--m-nav-selected-ink, var(--flow-hi)));
+      color: hsl(var(--flow-hi));
     }
     :root[data-mobile-os='android']:not([data-mobile-navigation-rail], [data-fold-posture]) .m-shell[data-navigation='visible'] .m-dock:has(> .m-pending-slot:empty) .m-nav-item[aria-current='page']::before,
     :root[data-mobile-os='ios'][data-ios-bottom-nav-edge] .m-shell[data-navigation='visible'] .m-nav-item[aria-current='page']::before {
@@ -1150,7 +1135,7 @@ button.m-pending-text {
       z-index: -1;
       transform: none;
       border-radius: calc(var(--nav-h) / 2);
-      background: hsl(var(--m-nav-selected-surface, var(--surface-2)));
+      background: hsl(var(--flow-weak));
     }
   }
   @container mchrome (min-width: 600px) {
@@ -1184,7 +1169,7 @@ button.m-pending-text {
       z-index: -1;
       transform: none;
       border-radius: calc(var(--nav-h) / 2);
-      background: hsl(var(--surface-2));
+      background: hsl(var(--flow-weak));
     }
   }
 }

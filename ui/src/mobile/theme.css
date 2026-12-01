@@ -1,37 +1,13 @@
-/* Shared tokens remain the desktop baseline. Mobile light solid actions use a
-   softer blue; dark actions and status colors retain their existing values. */
+/* Mobile sheets retain a raised surface in dark mode. */
 :root {
   --mobile-sheet: var(--surface);
-  --mobile-action-fill: 200 64% 47%;
+  --mobile-action-fill: var(--flow);
 }
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme='light']):not([data-theme='dark']) {
-    --bg: 222 22% 8%;
-    --surface: 222 18% 12%;
-    --surface-2: 221 17% 16%;
-    --surface-3: 220 16% 21%;
-    --line: 222 15% 25%;
-    --hair: 222 13% 21%;
-    --fg: 220 20% 93%;
-    --fg-dim: 219 12% 70%;
-    --fg-faint: 220 10% 62%;
-    --mobile-action-fill: var(--flow);
-    --err: 356 74% 70%;
     --mobile-sheet: var(--surface-2);
   }
 }
-
 :root[data-theme='dark'] {
-  --bg: 222 22% 8%;
-  --surface: 222 18% 12%;
-  --surface-2: 221 17% 16%;
-  --surface-3: 220 16% 21%;
-  --line: 222 15% 25%;
-  --hair: 222 13% 21%;
-  --fg: 220 20% 93%;
-  --fg-dim: 219 12% 70%;
-  --fg-faint: 220 10% 62%;
-  --mobile-action-fill: var(--flow);
-  --err: 356 74% 70%;
   --mobile-sheet: var(--surface-2);
 }

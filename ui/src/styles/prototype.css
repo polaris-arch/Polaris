@@ -1,60 +1,60 @@
 /* 原型 <style> 逐字移植（唯一权威样式，替换被污染的 components/screens.css）。源：polaris-prototype.html L3-1502。 */
 /* ═══════════════════════════════════════════════════════════════════════
    Polaris design tokens — evolves Conduit (graphite blue-grey neutrals)
-   accent shifted to Aurora: --flow 极光青 / --aurora 冰蓝·极光绿. Dual theme.
+   Interaction and brand colors are separate roles. Dual theme.
    ═══════════════════════════════════════════════════════════════════════ */
 :root{
-  --bg:210 30% 96%; --surface:0 0% 100%; --surface-2:210 28% 94%; --surface-3:210 22% 89%;
-  --line:213 22% 87%; --hair:213 22% 83%;
-  --fg:220 32% 13%; --fg-dim:216 15% 40%; --fg-faint:214 14% 44%;
-  --flow:197 88% 40%; --flow-hi:198 92% 33%; --flow-weak:196 70% 93%; --ring:197 88% 44%;
-  --aurora:162 78% 33%; --aurora-hi:163 82% 27%; --aurora-weak:162 55% 92%;
-  --ok:152 60% 36%; --ok-weak:152 48% 92%;
-  --warn:32 84% 42%; --warn-weak:38 84% 92%;
-  --err:356 68% 50%; --err-weak:356 74% 96%;
-  --dn:197 80% 42%; --up:262 52% 54%;
-  --shadow:216 45% 20%; --indigo:234 60% 40%;
-  --logo-tile:0 0% 100%; --logo-tile-bd:214 24% 80%;
+  --bg:214.286 36.842% 96.275%; --surface:220 100% 99.412%; --surface-2:212.727 29.73% 92.745%; --surface-3:213.75 26.667% 88.235%;
+  --line:211.579 20.43% 81.765%; --hair:210 14.925% 73.725%;
+  --fg:211.579 28.358% 13.137%; --fg-dim:211.304 15.862% 28.431%; --fg-faint:211.2 14.124% 34.706%;
+  --flow:206.966 100% 34.902%; --flow-hi:207.417 100% 29.608%; --flow-weak:213.103 100% 94.314%; --ring:206.667 100% 38.824%;
+  --aurora:169.73 100% 21.765%; --aurora-hi:169.286 95.455% 17.255%; --aurora-weak:160 51.22% 91.961%;
+  --ok:150 100% 18.824%; --ok-weak:135 52.632% 92.549%;
+  --warn:39.444 100% 21.176%; --warn-weak:34.545 84.615% 92.353%;
+  --err:348.271 81.595% 31.961%; --err-weak:2.857 100% 95.882%;
+  --dn:183.396 100% 20.784%; --up:275.056 41.395% 42.157%;
+  --shadow:210 33.333% 11.765%; --indigo:239.326 41.784% 41.765%;
+  --logo-tile:220 100% 99.412%; --logo-tile-bd:210 14.925% 73.725%;
   color-scheme:light;
 }
 @media (prefers-color-scheme:dark){ :root:not([data-theme="light"]){
-  --bg:220 40% 6%; --surface:219 32% 10.5%; --surface-2:218 26% 14%; --surface-3:217 22% 19.5%;
-  --line:217 19% 23%; --hair:217 17% 28%;
-  --fg:210 30% 95%; --fg-dim:214 16% 66%; --fg-faint:214 13% 48%;
-  --aurora:161 60% 45%; --aurora-hi:162 68% 55%; --aurora-weak:162 45% 13%;
-  --ok:152 50% 46%; --ok-weak:154 40% 14%;
-  --warn:36 88% 60%; --warn-weak:34 45% 14%;
-  --err:356 74% 66%; --err-weak:356 42% 17%;
-  --dn:195 82% 62%; --up:265 70% 74%;
-  --shadow:224 80% 1%; --indigo:236 64% 32%;
-  --logo-tile:213 26% 88%; --logo-tile-bd:214 18% 72%;
+  --bg:212.308 39.394% 6.471%; --surface:212 28.302% 10.392%; --surface-2:210 21.622% 14.51%; --surface-3:210 20% 19.608%;
+  --line:211.579 14.504% 25.686%; --hair:211.429 13.208% 31.176%;
+  --fg:214.286 25.926% 94.706%; --fg-dim:213.75 15.686% 80%; --fg-faint:213.75 11.268% 72.157%;
+  --aurora:164.471 37.778% 55.882%; --aurora-hi:163.478 48.936% 72.353%; --aurora-weak:166.286 68.627% 10%;
+  --ok:137.368 52.055% 71.373%; --ok-weak:140.769 38.235% 13.333%;
+  --warn:34.918 80.263% 70.196%; --warn-weak:36.585 63.077% 12.745%;
+  --err:0 95.062% 84.118%; --err-weak:0 31.868% 17.843%;
+  --dn:184.103 61.257% 62.549%; --up:273.134 75.281% 82.549%;
+  --shadow:220 60% 1.961%; --indigo:238.31 40.113% 34.706%;
+  --logo-tile:210 29.63% 89.412%; --logo-tile-bd:212.727 12.941% 66.667%;
   color-scheme:dark;
 }}
 :root[data-theme="dark"]{
-  --bg:220 40% 6%; --surface:219 32% 10.5%; --surface-2:218 26% 14%; --surface-3:217 22% 19.5%;
-  --line:217 19% 23%; --hair:217 17% 28%;
-  --fg:210 30% 95%; --fg-dim:214 16% 66%; --fg-faint:214 13% 48%;
-  --aurora:161 60% 45%; --aurora-hi:162 68% 55%; --aurora-weak:162 45% 13%;
-  --ok:152 50% 46%; --ok-weak:154 40% 14%;
-  --warn:36 88% 60%; --warn-weak:34 45% 14%;
-  --err:356 74% 66%; --err-weak:356 42% 17%;
-  --dn:195 82% 62%; --up:265 70% 74%;
-  --shadow:224 80% 1%; --indigo:236 64% 32%;
-  --logo-tile:213 26% 88%; --logo-tile-bd:214 18% 72%;
+  --bg:212.308 39.394% 6.471%; --surface:212 28.302% 10.392%; --surface-2:210 21.622% 14.51%; --surface-3:210 20% 19.608%;
+  --line:211.579 14.504% 25.686%; --hair:211.429 13.208% 31.176%;
+  --fg:214.286 25.926% 94.706%; --fg-dim:213.75 15.686% 80%; --fg-faint:213.75 11.268% 72.157%;
+  --aurora:164.471 37.778% 55.882%; --aurora-hi:163.478 48.936% 72.353%; --aurora-weak:166.286 68.627% 10%;
+  --ok:137.368 52.055% 71.373%; --ok-weak:140.769 38.235% 13.333%;
+  --warn:34.918 80.263% 70.196%; --warn-weak:36.585 63.077% 12.745%;
+  --err:0 95.062% 84.118%; --err-weak:0 31.868% 17.843%;
+  --dn:184.103 61.257% 62.549%; --up:273.134 75.281% 82.549%;
+  --shadow:220 60% 1.961%; --indigo:238.31 40.113% 34.706%;
+  --logo-tile:210 29.63% 89.412%; --logo-tile-bd:212.727 12.941% 66.667%;
   color-scheme:dark;
 }
 :root[data-theme="light"]{
-  --bg:210 30% 96%; --surface:0 0% 100%; --surface-2:210 28% 94%; --surface-3:210 22% 89%;
-  --line:213 22% 87%; --hair:213 22% 83%;
-  --fg:220 32% 13%; --fg-dim:216 15% 40%; --fg-faint:214 14% 44%;
-  --flow:197 88% 40%; --flow-hi:198 92% 33%; --flow-weak:196 70% 93%; --ring:197 88% 44%;
-  --aurora:162 78% 33%; --aurora-hi:163 82% 27%; --aurora-weak:162 55% 92%;
-  --ok:152 60% 36%; --ok-weak:152 48% 92%;
-  --warn:32 84% 42%; --warn-weak:38 84% 92%;
-  --err:356 68% 50%; --err-weak:356 74% 96%;
-  --dn:197 80% 42%; --up:262 52% 54%;
-  --shadow:216 45% 20%; --indigo:234 60% 40%;
-  --logo-tile:0 0% 100%; --logo-tile-bd:214 24% 80%;
+  --bg:214.286 36.842% 96.275%; --surface:220 100% 99.412%; --surface-2:212.727 29.73% 92.745%; --surface-3:213.75 26.667% 88.235%;
+  --line:211.579 20.43% 81.765%; --hair:210 14.925% 73.725%;
+  --fg:211.579 28.358% 13.137%; --fg-dim:211.304 15.862% 28.431%; --fg-faint:211.2 14.124% 34.706%;
+  --flow:206.966 100% 34.902%; --flow-hi:207.417 100% 29.608%; --flow-weak:213.103 100% 94.314%; --ring:206.667 100% 38.824%;
+  --aurora:169.73 100% 21.765%; --aurora-hi:169.286 95.455% 17.255%; --aurora-weak:160 51.22% 91.961%;
+  --ok:150 100% 18.824%; --ok-weak:135 52.632% 92.549%;
+  --warn:39.444 100% 21.176%; --warn-weak:34.545 84.615% 92.353%;
+  --err:348.271 81.595% 31.961%; --err-weak:2.857 100% 95.882%;
+  --dn:183.396 100% 20.784%; --up:275.056 41.395% 42.157%;
+  --shadow:210 33.333% 11.765%; --indigo:239.326 41.784% 41.765%;
+  --logo-tile:220 100% 99.412%; --logo-tile-bd:210 14.925% 73.725%;
   color-scheme:light;
 }
 
@@ -95,7 +95,7 @@ button{ font:inherit; cursor:pointer; color:inherit; border:0; background:none; 
   background:hsl(var(--surface)/0.7); backdrop-filter:blur(8px); }
 .tgl button{ font-size:11.5px; font-weight:560; color:hsl(var(--fg-dim)); padding:4px 11px;
   border-radius:999px; line-height:1.4; transition:.15s; }
-.tgl button.on{ background:hsl(var(--flow)); color:#001018; font-weight:640; }
+.tgl button.on{ background:hsl(var(--flow)); color:hsl(var(--on-flow)); font-weight:640; }
 .tgl button:not(.on):hover{ color:hsl(var(--fg)); }
 
 /* ───────── window chrome (titlebar dissolved into sidebar/main) ───────── */
@@ -307,8 +307,9 @@ button{ font:inherit; cursor:pointer; color:inherit; border:0; background:none; 
   color:hsl(var(--fg)); transition:.14s; white-space:nowrap; }
 .btn svg{ width:15px; height:15px; }
 .btn:hover{ background:hsl(var(--surface-2)); }
-.btn.flow{ background:hsl(var(--flow)); border-color:transparent; color:#00141d; font-weight:660; }
-.btn.flow:hover{ background:hsl(var(--flow-hi)); }
+.btn.flow{ background:hsl(var(--flow)); border-color:transparent; color:hsl(var(--on-flow)); font-weight:660; }
+.btn.flow:hover{ background:hsl(var(--flow-hover)); }
+.btn.flow:active:not(:disabled){ background:hsl(var(--flow-pressed)); }
 .btn:disabled{ opacity:.5; pointer-events:none; }
 .btn.ghost{ border-color:hsl(var(--hair)); color:hsl(var(--fg-dim)); background:transparent; }
 .btn.ghost:hover{ background:hsl(var(--surface-2)); color:hsl(var(--fg)); }
@@ -327,10 +328,11 @@ button{ font:inherit; cursor:pointer; color:inherit; border:0; background:none; 
 .dot.err{ background:hsl(var(--err)); }
 .dot.idle{ background:hsl(var(--fg-faint)); }
 .swt{ position:relative; width:36px; height:20px; border-radius:999px; background:hsl(var(--surface-3));
-  border:1px solid hsl(var(--hair)); flex:none; transition:.16s; }
+  border:1px solid hsl(var(--control-edge)); flex:none; transition:.16s; }
 .swt::after{ content:""; position:absolute; top:1px; left:1px; width:16px; height:16px; border-radius:50%;
-  background:#fff; box-shadow:0 1px 2px hsl(var(--shadow)/0.4); transition:left .16s; }
+  background:hsl(var(--fg-dim)); box-shadow:0 1px 2px hsl(var(--shadow)/0.4); transition:left .16s; }
 .swt.on{ background:hsl(var(--flow)); border-color:transparent; } .swt.on::after{ left:17px; }
+.swt:is(.on,.indet)::after{ background:hsl(var(--on-flow)); }
 /* master select-all indeterminate state (§2-6): knob centered, amber track */
 .swt.indet{ background:hsl(var(--warn)); border-color:transparent; } .swt.indet::after{ left:9px; }
 .seg2{ display:inline-flex; gap:3px; padding:3px; border-radius:var(--r-sm); border:1px solid hsl(var(--line));
@@ -1348,20 +1350,7 @@ button{ font:inherit; cursor:pointer; color:inherit; border:0; background:none; 
 .logic-row{ display:flex; gap:8px; align-items:center; }
 .logic-toggle{ display:inline-flex; gap:3px; padding:3px; border:1px solid hsl(var(--line)); border-radius:var(--r-sm); background:hsl(var(--surface-2)); }
 .logic-toggle button{ font-size:11.5px; font-weight:600; padding:5px 12px; border-radius:var(--r-xs); color:hsl(var(--fg-dim)); }
-.logic-toggle button.on{ background:hsl(var(--flow)); color:#00141d; }
-/* §1.1 light-theme solid flow buttons: near-black-on-mid-blue read muddy/strenuous, and flow-hi+white (5.27) still
-   not crisp enough per feedback. Use a deep saturated blue hsl(198 94% 27%) + white + heavier weight → white
-   contrast ~7.1:1 (standard deep-primary look). Dark theme keeps near-black on --flow (9:1), scoped to light only. */
-@media (prefers-color-scheme:light){
-  :root:not([data-theme="dark"]) .tgl button.on,
-  :root:not([data-theme="dark"]) .btn.flow,
-  :root:not([data-theme="dark"]) .logic-toggle button.on{ background:hsl(198 94% 27%); color:#fff; font-weight:680; }
-  :root:not([data-theme="dark"]) .btn.flow:hover{ filter:brightness(1.14); }
-}
-:root[data-theme="light"] .tgl button.on,
-:root[data-theme="light"] .btn.flow,
-:root[data-theme="light"] .logic-toggle button.on{ background:hsl(198 94% 27%); color:#fff; font-weight:680; }
-:root[data-theme="light"] .btn.flow:hover{ filter:brightness(1.14); }
+.logic-toggle button.on{ background:hsl(var(--flow-weak)); color:hsl(var(--flow-hi)); }
 /* tray menu (B1 submenu · B3 state · B4 mac-drops-down / win-pops-up) */
 /* vh not cqh: .main is a container-type:inline-size query container with no block axis (see mini-menu comment below). */
 .tray-menu{ position:absolute; bottom:44px; right:34px; z-index:200; width:246px; max-width:calc(100% - 24px);

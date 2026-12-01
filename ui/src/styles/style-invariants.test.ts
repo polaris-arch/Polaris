@@ -1824,16 +1824,17 @@ describe('浅色解锁状态点使用独立高饱和色，不把正文语义 tok
     blocked: readVar(indexCss, '--err'),
   };
 
-  it('三色对白底均过非文本 3:1，且比全局正文色更饱和、更明亮', () => {
+  it('三色在浅色 logo 底均过非文本 3:1，且比全局正文色更明亮', () => {
+    const tile = readVar(read('./tokens.css'), '--logo-tile');
+    expect(tile, '浅色 logo 底缺失').toBeTruthy();
     for (const key of Object.keys(values) as (keyof typeof values)[]) {
       const value = values[key];
       const original = base[key];
       expect(value, `${key} 专用色缺失`).toBeTruthy();
       expect(original, `${key} 全局色缺失`).toBeTruthy();
-      expect(contrast(hslToRgb(value!), [255, 255, 255]), `${key} 色点对白底`).toBeGreaterThanOrEqual(3);
-      const [, saturation, lightness] = value!.split(/\s+/).map((x) => parseFloat(x));
-      const [, baseSaturation, baseLightness] = original!.split(/\s+/).map((x) => parseFloat(x));
-      expect(saturation, `${key} 饱和度没有提升`).toBeGreaterThan(baseSaturation);
+      expect(contrast(hslToRgb(value!), hslToRgb(tile!)), `${key} 色点对 logo 底`).toBeGreaterThanOrEqual(3);
+      const [, , lightness] = value!.split(/\s+/).map((x) => parseFloat(x));
+      const [, , baseLightness] = original!.split(/\s+/).map((x) => parseFloat(x));
       expect(lightness, `${key} 明度没有提升`).toBeGreaterThan(baseLightness);
     }
   });

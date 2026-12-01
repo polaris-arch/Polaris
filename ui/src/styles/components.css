@@ -54,8 +54,8 @@
   color:hsl(var(--fg)); transition:.14s; white-space:nowrap; cursor:pointer; }
 .btn svg{ width:15px; height:15px; }
 .btn:hover{ background:hsl(var(--surface-2)); }
-.btn.flow{ background:hsl(var(--flow)); border-color:transparent; color:#00141d; font-weight:660; }
-.btn.flow:hover{ background:hsl(var(--flow-hi)); }
+.btn.flow{ background:hsl(var(--flow)); border-color:transparent; color:hsl(var(--on-flow)); font-weight:660; }
+.btn.flow:hover{ background:hsl(var(--flow-hover)); }
 .btn:disabled{ opacity:.5; pointer-events:none; }
 .btn.ghost{ border-color:hsl(var(--hair)); color:hsl(var(--fg-dim)); background:transparent; }
 .btn.ghost:hover{ background:hsl(var(--surface-2)); color:hsl(var(--fg)); }
@@ -365,7 +365,7 @@
 .dlg:focus, .dlg:focus-visible{ outline:none; }
 /* ::backdrop —— 半透明遮罩 + blur。blur 在 WebKitGTK 的 ::backdrop 上表现需真机实测（§1.2），
    不支持时降级为纯半透明底（backdrop-filter 无效即忽略，视觉可接受）。 */
-.dlg::backdrop{ background:hsl(220 42% 4% / 0.5); backdrop-filter:blur(2px); }
+.dlg::backdrop{ background:hsl(var(--scrim) / var(--scrim-alpha)); backdrop-filter:blur(2px); }
 .dlg-head{ display:flex; align-items:center; gap:11px; padding:16px 18px; border-bottom:1px solid hsl(var(--line)); flex:none; }
 .dlg-ic{ width:30px; height:30px; border-radius:var(--r-sm); display:grid; place-items:center;
   background:hsl(var(--flow-weak)); color:hsl(var(--flow-hi)); flex:none; }
@@ -579,10 +579,10 @@
 .cat-item{ display:flex; align-items:center; gap:10px; padding:9px 12px; border-bottom:1px solid hsl(var(--hair)); font-size:12px; }
 .cat-item:last-child{ border-bottom:0; }
 .cat-item.disabled{ opacity:.55; }
-.cat-ck{ width:18px; height:18px; border-radius:5px; border:1.5px solid hsl(var(--hair)); flex:none;
+.cat-ck{ width:18px; height:18px; border-radius:5px; border:1.5px solid hsl(var(--control-edge)); flex:none;
   display:grid; place-items:center; color:transparent; cursor:pointer; }
 .cat-ck svg{ width:12px; height:12px; }
-.cat-ck.on{ background:hsl(var(--flow)); border-color:transparent; color:#00141d; }
+.cat-ck.on{ background:hsl(var(--flow)); border-color:transparent; color:hsl(var(--on-flow)); }
 .cat-nm{ flex:1; min-width:0; font-weight:560; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .cat-meta{ display:flex; align-items:center; gap:6px; flex:none; }
 .cat-badge{ font-size:10px; font-weight:640; color:hsl(var(--fg-faint)); flex:none; }
@@ -603,11 +603,7 @@
 .logic-toggle{ display:inline-flex; gap:3px; padding:3px; border:1px solid hsl(var(--line)); border-radius:var(--r-sm); background:hsl(var(--surface-2)); }
 .logic-toggle button{ font-size:11.5px; font-weight:600; padding:5px 12px; border-radius:var(--r-xs); color:hsl(var(--fg-dim));
   border:0; background:none; cursor:pointer; }
-.logic-toggle button.on{ background:hsl(var(--flow)); color:#00141d; }
-@media (prefers-color-scheme:light){
-  :root:not([data-theme="dark"]) .logic-toggle button.on{ background:hsl(198 94% 27%); color:#fff; font-weight:680; }
-}
-:root[data-theme="light"] .logic-toggle button.on{ background:hsl(198 94% 27%); color:#fff; font-weight:680; }
+.logic-toggle button.on{ background:hsl(var(--flow-weak)); color:hsl(var(--flow-hi)); font-weight:680; }
 /* 测试匹配折叠（<details>）。 */
 .rule-test-det > summary{ display:flex; align-items:center; gap:6px; cursor:pointer; list-style:none; margin:0; }
 .rule-test-det > summary::-webkit-details-marker{ display:none; }

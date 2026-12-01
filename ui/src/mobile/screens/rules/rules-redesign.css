@@ -232,7 +232,7 @@
 .mr-screen .mr-btn.flow {
   background: transparent;
   border-color: transparent;
-  color: #00141d;
+  color: hsl(var(--on-flow));
 }
 .mr-screen .mr-btn.flow::before { background: hsl(var(--mobile-action-fill)); border-color: hsl(var(--mobile-action-fill)); }
 .mr-screen .mr-btn.flow:not(:disabled):active { opacity: 1; }
@@ -426,7 +426,7 @@
   background: var(--rule-paper);
 }
 .mr-screen .rc-action svg { width: 16px; height: 16px; }
-.mr-screen .rc-action-primary { background: transparent; border-color: transparent; color: #00141d; }
+.mr-screen .rc-action-primary { background: transparent; border-color: transparent; color: hsl(var(--on-flow)); }
 .mr-screen .rc-action-primary::before { background: hsl(var(--mobile-action-fill)); border-color: hsl(var(--mobile-action-fill)); }
 .mr-screen .rc-action-primary:not(:disabled):active { opacity: 1; }
 .mr-screen .rc-action-primary:not(:disabled):active::before { filter: none; border-color: hsl(var(--fg) / .35); }

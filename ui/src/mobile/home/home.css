@@ -901,7 +901,7 @@
   border: 0;
   border-radius: var(--r-sm);
   background: hsl(var(--flow));
-  color: #00141d;
+  color: hsl(var(--on-flow));
   appearance: none;
   -webkit-appearance: none;
   cursor: pointer;
