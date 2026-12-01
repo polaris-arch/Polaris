@@ -1,24 +1,56 @@
 # Polaris
 
-<div align="center">
+<div dir="rtl">
 
 [简体中文](README.md) · [English](README.en.md) · [繁體中文](README.zh-TW.md) · [Русский](README.ru.md) · **فارسی**
 
-[![release](https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fapi.github.com%2Frepos%2Fpolaris-arch%2FPolaris%2Freleases%2Flatest&query=%24.tag_name&style=flat-square&color=0E98A4&label=release)](https://github.com/polaris-arch/Polaris/releases/latest)
-[![sing-box](https://img.shields.io/badge/sing--box-1.15-0E98A4?style=flat-square)](https://github.com/polaris-arch/sing-box-polaris)
-[![platform](https://img.shields.io/badge/platform-Windows%20%C2%B7%20macOS%20%C2%B7%20Linux%20%C2%B7%20Android-0E98A4?style=flat-square)](#نصب)
-[![license](https://img.shields.io/badge/license-MIT-0E98A4?style=flat-square)](LICENSE)
-[![stars](https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fapi.github.com%2Frepos%2Fpolaris-arch%2FPolaris&query=%24.stargazers_count&style=flat-square&color=0E98A4&label=stars)](https://github.com/polaris-arch/Polaris/stargazers)
+**Polaris** یک کارخواه پراکسی چندسکویی بر پایهٔ [sing-box-polaris](https://github.com/polaris-arch/sing-box-polaris) است. گره‌ها و اشتراک‌ها را مدیریت کنید، ترافیک را طبق قواعد مسیریابی کنید و اتصال‌ها، خروجی و ترافیک زنده را ببینید.
 
-</div>
+[انتشارها و دریافت](https://github.com/polaris-arch/Polaris/releases) · [ساخت برای رایانه و Android](docs/build-and-package.en.md) · [ساخت و امضا برای iOS / iPadOS](docs/ios-source-build.md) · [رفع اشکال](docs/troubleshooting.fa.md)
 
-<div dir="rtl">
+## دریافت Polaris
 
-**Polaris** — یک کلاینت پروکسی شبکه چندسکویی بر پایه [sing-box-polaris](https://github.com/polaris-arch/sing-box-polaris). ساخته‌شده با Tauri 2 (ترکیب Rust و React).
+پس از انتشار بسته، آن را از [GitHub Releases](https://github.com/polaris-arch/Polaris/releases) دریافت کنید. ملاک، پیوست‌های همان نسخه است. اگر بستهٔ موردنظر موجود نیست، از راهنمای ساخت استفاده کنید.
 
-![خانه](docs/screenshots/home.png)
+| سکو | روش دریافت |
+|---|---|
+| macOS | DMG برای Apple Silicon یا Intel |
+| Windows | نصب‌کنندهٔ x64 یا نسخهٔ قابل‌حمل |
+| Linux | DEB یا AppImage برای amd64 |
+| Android | APK برای ARM64، ARMv7 یا هر دو (بدون x86) |
+| iOS / iPadOS | ساخت و امضا از کد منبع؛ فایل IPA عمومی ارائه نمی‌شود |
+
+## پیش‌نمایش رابط
+
+![صفحهٔ اصلی رایانه](docs/screenshots/home.png)
+
+<p align="center">
+<img src="docs/screenshots/mobile-home.png" width="235" alt="صفحهٔ اصلی موبایل">
+<img src="docs/screenshots/mobile-nodes.png" width="235" alt="گره‌ها و اشتراک‌ها">
+<img src="docs/screenshots/mobile-rules.png" width="235" alt="قواعد مسیریابی">
+</p>
+
+رابط Polaris با داده‌های نمونه نمایش داده شده است. تصاویر موبایل رابط درون برنامه را نشان می‌دهند، نه کنترل‌های سیستم‌عامل.
+
+<details>
+<summary>صفحه‌های بیشتر رایانه</summary>
+
+<img src="docs/screenshots/nodes.png" width="46%" alt="مدیریت گره‌ها">
+<img src="docs/screenshots/rules.png" width="46%" alt="مسیریابی">
+<img src="docs/screenshots/connections.png" width="46%" alt="اتصال‌های زنده">
+<img src="docs/screenshots/settings.png" width="46%" alt="تنظیمات">
+
+</details>
 
 ## قابلیت‌ها
+
+- **دریافت ترافیک و مسیریابی:** TUN، پراکسی سیستمی و درگاه محلی در رایانه، حالت‌های هوشمند، سراسری و مستقیم، و قواعد سفارشی.
+- **گره‌ها و شبکه‌های خصوصی:** مدیریت اشتراک‌ها، گره‌های شخصی و اتصال به شبکه‌های خصوصی؛ سنجش تأخیر گره‌ها.
+- **عیب‌یابی اتصال:** مشاهدهٔ توپولوژی اتصال‌ها، تطبیق قواعد، گزارش‌های زنده و بررسی دسترسی به سرویس‌های پخش و هوش مصنوعی.
+- **DNS و پیکربندی:** FakeIP، DoH / DoT و پشتیبان‌گیری و بازیابی پیکربندی.
+
+<details>
+<summary>همهٔ قابلیت‌ها و پروتکل‌ها</summary>
 
 | حوزه | قابلیت‌ها |
 |---|---|
@@ -33,8 +65,6 @@
 | به‌روزرسانی برنامه | کانال پایدار / آزمایشی · دانلود دوبارهٔ نسخهٔ فعلی · بررسی چکیدهٔ نصب‌کننده و هشدار نبود آن |
 | بهینه‌سازی حافظهٔ دسکتاپ | با فعال بودن حالت سبک خودکار، WebView اصلی پس از ۱۰ دقیقه پنهان یا کمینه ماندن پیوستهٔ پنجرهٔ اصلی آزاد می‌شود؛ آمار، اتصال‌ها و گزارش‌ها تنها هنگام نیاز مشترک می‌شوند |
 
-</div>
-
 <a id="tor-note"></a>
 
 1. Tor به فایل اجرایی در دسترس Tor و شرایط لازم برای اجرا روی سکو نیاز دارد.
@@ -47,35 +77,11 @@
 
 3. MASQUE از پیاده‌سازی خود sing-box استفاده می‌کند و از اتصال رسمی MASQUE کلادفلر، از جمله WARP از طریق MASQUE، پشتیبانی نمی‌کند. این محدودیت فقط مربوط به همین روش اتصال است.
 
-<table>
-<tr>
-<td width="50%"><img src="docs/screenshots/nodes.png" alt="گره‌ها"><br><sub>مدیریت گره‌ها و سنجش سرعت</sub></td>
-<td width="50%"><img src="docs/screenshots/rules.png" alt="قوانین"><br><sub>قوانین مسیریابی سفارشی</sub></td>
-</tr>
-<tr>
-<td><img src="docs/screenshots/connections.png" alt="اتصال‌ها"><br><sub>اتصال‌های زنده</sub></td>
-<td><img src="docs/screenshots/settings.png" alt="تنظیمات"><br><sub>تنظیمات</sub></td>
-</tr>
-</table>
-
-<div dir="rtl">
+</details>
 
 ## نصب
 
-پس از انتشار رسمی، بستهٔ سکوی خود را از [Releases](https://github.com/polaris-arch/Polaris/releases) دریافت کنید. موفقیت بررسی کد یا CI به معنی موجود بودن بستهٔ عمومی برای دانلود نیست.
-
-فرایند انتشار فعلی از نام فایل‌های تعریف‌شده در [release-assets.mjs](scripts/release-assets.mjs) استفاده می‌کند؛ `<version>` نسخه برنامه بدون پیشوند `v` است. برای macOS بسته‌های جداگانه Apple Silicon / Intel، برای Windows بسته x64 و برای Linux بسته amd64 در نظر گرفته شده است. بسته‌های Android به‌ترتیب ARM64، ‏ARMv7 و universal آمده‌اند؛ universal فقط همین دو معماری ARM را شامل می‌شود و x86 ندارد. امکان دانلود به فایل‌های واقعی انتشار انتخاب‌شده بستگی دارد. فایل‌ها را با `SHA256SUMS` در همان صفحه بررسی کنید.
-
-| سکو | فایل |
-|---|---|
-| macOS | `Polaris_<version>_aarch64-mac.dmg` / `Polaris_<version>_x64-mac.dmg` |
-| Windows | `Polaris_<version>_x64-win-setup.exe` / `Polaris_<version>_x64-win-Portable.zip` |
-| Linux | `Polaris_<version>_amd64-linux.deb` / `Polaris_<version>_amd64-linux.AppImage` |
-| Android | `Polaris_<version>_arm64-v8a-android.apk` / `Polaris_<version>_armeabi-v7a-android.apk` / `Polaris_<version>_universal-android.apk` |
-
-بسته‌های دسکتاپ با گواهی پولی امضای کد امضا نمی‌شوند؛ اجرای نخست ممکن است به تأیید دستی نیاز داشته باشد.
-
-نصب‌کننده ویندوز، WebView2 Runtime را در خود جای نمی‌دهد؛ اگر سیستم فاقد آن باشد، به‌صورت برخط دریافت می‌شود. کاربران نسخه‌های سبک‌شده / LTSC یا نسخه قابل حمل که Runtime را ندارند، ابتدا [Microsoft Edge WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/) را از سایت مایکروسافت نصب کنند. Polaris نصب‌کننده آفلاین WebView2 ارائه نمی‌دهد.
+در صورت انتشار `SHA256SUMS`، جمع کنترلی بسته را بررسی کنید. اگر WebView2 نصب نیست، [محیط اجرای رسمی مایکروسافت](https://developer.microsoft.com/microsoft-edge/webview2/) را نصب کنید.
 
 ### نخستین نصب روی macOS
 
@@ -111,34 +117,10 @@ macOS ممکن است بگوید برنامه «آسیب دیده» یا توس�
 
 ## ساخت
 
-این بخش برای نگه‌دارندگانی است که کد منبع فعلی را می‌سازند. ساخت موفق کد منبع به معنی تأیید عملکرد بسته‌های منتشرشده نیست. وابستگی‌های سکوها، ابزارهای موبایل و قراردادهای بسته‌بندی در راهنماهای زیر آمده است.
-
-راهنمای ساخت از کد: [دسکتاپ و Android](docs/build-and-package.en.md) · [iOS / iPadOS](docs/ios-source-build.md) · [هسته موبایل و ابزارهای با نسخه ثابت](scripts/mobile-core/README.md).
-
-برای iOS در حال حاضر IPA یا بسته جیلبریک منتشر نمی‌شود و سازگاری با جیلبریک تأیید نشده است. امضای شخصی برای دستگاه بدون جیلبریک به حساب Apple Developer Program با قابلیت Network Extension و [پروفایل‌های provisioning](https://developer.apple.com/documentation/technotes/tn3125-inside-code-signing-provisioning-profiles) منطبق با مجوزهای App، ‏PacketTunnel و App Group نیاز دارد. حساب رایگان [Personal Team از NE provider پشتیبانی نمی‌کند](https://developer.apple.com/forums/thread/128767) و نصب خارج از فروشگاه به‌تنهایی این مجوزها را اعطا نمی‌کند. کامپایل یا نصب موفق جایگزین آزمون عملکرد نیست.
-
-نیازمند Rust stable، Node.js 24+ (در CI اکنون Node 26)، pnpm 11.24.0، Go و [Tauri CLI 2](https://v2.tauri.app/).
-
-[مراحل کامل ساخت دسکتاپ](docs/build-and-package.en.md#producing-installers) را دنبال کنید: ابتدا ابزارها و protoc/PATH، هستهٔ ثابت، helper (به‌همراه cleaner در Windows) و مانیفست هویت نصب را آماده کنید و سپس برنامه را بسازید. دریافت هسته و اجرای `tauri build` به‌تنهایی برای ساخت بستهٔ نصب کامل و قابل استفاده کافی نیست.
-
-هسته در مخزن نگهداری نمی‌شود و باید پیش از بسته‌بندی دریافت شود. سوئیچ `--config` مخصوص هر سکو اختیاری نیست: نبود آن **بسته‌ای بدون هسته** می‌سازد، آن هم بدون هیچ خطایی در زمان ساخت — خرابی تنها در زمان اجرا آشکار می‌شود. شرح کامل، تقسیم کار در CI و قرارداد انتخاب بسته برای نصب‌کننده ویندوز و به‌روزرسان در [ساخت و بسته‌بندی](docs/build-and-package.en.md) آمده است.
-
-دروازه‌های توسعه:
-
-</div>
-
-```bash
-cargo fmt --all -- --check
-cargo clippy --workspace --all-targets -- -D warnings
-cargo test --workspace
-cd ui && npx pnpm@11.24.0 test
-```
-
-<div dir="rtl">
+برای مراحل و پیش‌نیازها، [ساخت رایانه و Android](docs/build-and-package.en.md)، [ساخت iOS / iPadOS](docs/ios-source-build.md) و [هسته و ابزارهای موبایل](scripts/mobile-core/README.md) را ببینید. امضای شخصی iOS به حساب Apple Developer Program با قابلیت Network Extension و پروفایل‌های امضای سازگار نیاز دارد؛ Personal Team رایگان کافی نیست.
 
 ## معماری
 
-</div>
 
 ```
 ui/          React + Zustand + Vite + Tailwind
@@ -147,7 +129,6 @@ crates/      crateهای دامنه‌ای (config-engine / core-supervisor / he
 resources/   هسته sing-box + libcronet (در زمان ساخت دریافت می‌شوند، در مخزن نیستند)
 ```
 
-<div dir="rtl">
 
 در دسکتاپ (Windows / macOS / Linux)، هسته به‌صورت یک فرایند فرزند sidecar اجرا می‌شود و از طریق صفحه مدیریت gRPC کنترل می‌گردد. کارهای نیازمند دسترسی ویژه — راه‌اندازی هسته برای TUN و تصاحب سیستم — در هر سه سکو (macOS / Windows / Linux) به helperهای نوشته‌شده با Rust سپرده می‌شود؛ مسیر پروکسی سیستمی که به helper نیاز ندارد، مستقیماً توسط crate ‏`system-integration` در سمت برنامه مدیریت می‌شود و بازگردانی تنظیمات نیز بر عهده همان است.
 
@@ -160,8 +141,6 @@ resources/   هسته sing-box + libcronet (در زمان ساخت دریافت 
 | [docs/architecture.md](docs/architecture.md) | لایه‌بندی فعلی، تراکنش‌های اجرا، DNS / مسیریابی، مرزهای دسترسی ویژه و معیار تفکیک فایل‌های بزرگ (فقط به زبان چینی) |
 | [docs/build-and-package.en.md](docs/build-and-package.en.md) | ساخت، CI، ثابت‌های بسته‌بندی، قرارداد انتخاب بسته توسط به‌روزرسان |
 | [docs/troubleshooting.fa.md](docs/troubleshooting.fa.md) | محدودیت سازگاری MASQUE، نسخه‌های بدون امضا، صفحه سفید / خرابی تصویر / کرش GPU |
-
-تصاویر با دستور `node scripts/capture-screenshots.mjs` ساخته می‌شوند: کروم بدون رابط گرافیکی، خروجی ساخت رابط کاربری را با داده‌های نمونه تزریق‌شده رندر می‌کند — نه نصب برنامه لازم است و نه اجرای هسته.
 
 ## وابستگی‌های بالادست
 
@@ -191,14 +170,4 @@ Polaris یک کلاینت پروکسی شبکه و ابزار عیب‌یابی 
 
 مؤلفه‌های شخص ثالث و استدلال کامل در `NOTICE` آمده است.
 
-## روند ستاره‌ها
-
 </div>
-
-<a href="https://www.star-history.com/?repos=polaris-arch%2FPolaris&type=date&legend=top-left">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/chart?repos=polaris-arch/Polaris&type=date&theme=dark&legend=top-left&sealed_token=TJg9RA5l3wyd1IgSMMq05QxhNvxS_OcrWbDJxZuwdUwgs-zVIBeoZz2j6swI3y5BxlztkoJMSkkxL6ZbZtw6oyqaRHZSAv0ZS60aVPPuBMdvm8tkxUjyKN1ttiVtPUwJEKObGpBH7BsPhjr6JwFfl_20UYjxgRVOq_V_Q6gKleib6K8LqP3K3nSwPvIJ" />
-    <source media="(prefers-color-scheme: light)" srcset="https://api.star-history.com/chart?repos=polaris-arch/Polaris&type=date&legend=top-left&sealed_token=TJg9RA5l3wyd1IgSMMq05QxhNvxS_OcrWbDJxZuwdUwgs-zVIBeoZz2j6swI3y5BxlztkoJMSkkxL6ZbZtw6oyqaRHZSAv0ZS60aVPPuBMdvm8tkxUjyKN1ttiVtPUwJEKObGpBH7BsPhjr6JwFfl_20UYjxgRVOq_V_Q6gKleib6K8LqP3K3nSwPvIJ" />
-    <img alt="Polaris Star History Chart" src="https://api.star-history.com/chart?repos=polaris-arch/Polaris&type=date&legend=top-left&sealed_token=TJg9RA5l3wyd1IgSMMq05QxhNvxS_OcrWbDJxZuwdUwgs-zVIBeoZz2j6swI3y5BxlztkoJMSkkxL6ZbZtw6oyqaRHZSAv0ZS60aVPPuBMdvm8tkxUjyKN1ttiVtPUwJEKObGpBH7BsPhjr6JwFfl_20UYjxgRVOq_V_Q6gKleib6K8LqP3K3nSwPvIJ" />
-  </picture>
-</a>

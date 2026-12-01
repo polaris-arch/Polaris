@@ -1,22 +1,54 @@
 # Polaris
 
-<div align="center">
-
 [简体中文](README.md) · **English** · [繁體中文](README.zh-TW.md) · [Русский](README.ru.md) · [فارسی](README.fa.md)
 
-[![release](https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fapi.github.com%2Frepos%2Fpolaris-arch%2FPolaris%2Freleases%2Flatest&query=%24.tag_name&style=flat-square&color=0E98A4&label=release)](https://github.com/polaris-arch/Polaris/releases/latest)
-[![sing-box](https://img.shields.io/badge/sing--box-1.15-0E98A4?style=flat-square)](https://github.com/polaris-arch/sing-box-polaris)
-[![platform](https://img.shields.io/badge/platform-Windows%20%C2%B7%20macOS%20%C2%B7%20Linux%20%C2%B7%20Android-0E98A4?style=flat-square)](#install)
-[![license](https://img.shields.io/badge/license-MIT-0E98A4?style=flat-square)](LICENSE)
-[![stars](https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fapi.github.com%2Frepos%2Fpolaris-arch%2FPolaris&query=%24.stargazers_count&style=flat-square&color=0E98A4&label=stars)](https://github.com/polaris-arch/Polaris/stargazers)
+**Polaris** is a cross-platform proxy client powered by [sing-box-polaris](https://github.com/polaris-arch/sing-box-polaris). Manage nodes and subscriptions, route traffic by rule, and inspect connections, egress, and live traffic.
 
-</div>
+[Releases and downloads](https://github.com/polaris-arch/Polaris/releases) · [Build for desktop or Android](docs/build-and-package.en.md) · [Sign your own iOS / iPadOS build](docs/ios-source-build.md) · [Troubleshooting](docs/troubleshooting.en.md)
 
-**Polaris** — a cross-platform network proxy client built on [sing-box-polaris](https://github.com/polaris-arch/sing-box-polaris). Tauri 2 (Rust + React).
+## Get Polaris
 
-![Home](docs/screenshots/home.png)
+Download installers from [GitHub Releases](https://github.com/polaris-arch/Polaris/releases) when available. Use the assets listed for the chosen release, or follow the build guide if the package you need is not available.
+
+| Platform | How to get it |
+|---|---|
+| macOS | DMG for Apple Silicon or Intel |
+| Windows | x64 installer or portable package |
+| Linux | amd64 DEB or AppImage |
+| Android | ARM64, ARMv7, or universal APK (both ARM architectures, no x86) |
+| iOS / iPadOS | Build and sign from source; no public IPA |
+
+## Interface preview
+
+![Desktop home](docs/screenshots/home.png)
+
+<p align="center">
+<img src="docs/screenshots/mobile-home.png" width="235" alt="Mobile home">
+<img src="docs/screenshots/mobile-nodes.png" width="235" alt="Nodes and subscriptions">
+<img src="docs/screenshots/mobile-rules.png" width="235" alt="Routing rules">
+</p>
+
+App UI rendered from Polaris frontend code with sample data. Mobile screenshots show the in-app interface, not native system controls.
+
+<details>
+<summary>More desktop screens</summary>
+
+<img src="docs/screenshots/nodes.png" width="46%" alt="Node management">
+<img src="docs/screenshots/rules.png" width="46%" alt="Routing rules">
+<img src="docs/screenshots/connections.png" width="46%" alt="Live connections">
+<img src="docs/screenshots/settings.png" width="46%" alt="Settings">
+
+</details>
 
 ## Features
+
+- **Capture and routing:** TUN, desktop system proxy and local ports, smart/global/direct modes, and custom rules.
+- **Nodes and private networks:** Manage subscriptions, self-hosted nodes, and private-network connections; measure node latency.
+- **Connection diagnostics:** Inspect topology, rule hits, and live logs; check availability of streaming and AI services on demand.
+- **DNS and configuration:** FakeIP, DoH / DoT, and configuration backup and restore.
+
+<details>
+<summary>Full capabilities and protocols</summary>
 
 | Area | Capabilities |
 |---|---|
@@ -43,33 +75,11 @@
 
 3. MASQUE uses sing-box’s own implementation and does not support Cloudflare’s official MASQUE access, including WARP over MASQUE. This limitation applies specifically to that access method.
 
-<table>
-<tr>
-<td width="50%"><img src="docs/screenshots/nodes.png" alt="Nodes"><br><sub>Node management and speed tests</sub></td>
-<td width="50%"><img src="docs/screenshots/rules.png" alt="Rules"><br><sub>Custom routing rules</sub></td>
-</tr>
-<tr>
-<td><img src="docs/screenshots/connections.png" alt="Connections"><br><sub>Live connections</sub></td>
-<td><img src="docs/screenshots/settings.png" alt="Settings"><br><sub>Settings</sub></td>
-</tr>
-</table>
+</details>
 
 ## Install
 
-Once a release is published, download the package for your platform from [Releases](https://github.com/polaris-arch/Polaris/releases). Source or CI validation does not establish public download availability.
-
-The current release pipeline uses the filenames defined in [release-assets.mjs](scripts/release-assets.mjs); `<version>` is the app version without the `v` prefix. macOS has separate Apple Silicon / Intel packages, Windows uses x64, and Linux uses amd64. Android packages are listed as ARM64, ARMv7, and universal; universal contains only these two ARM architectures, not x86. Download availability depends on the actual assets of the selected Release. Check files against `SHA256SUMS` on the same release page.
-
-| Platform | File |
-|---|---|
-| macOS | `Polaris_<version>_aarch64-mac.dmg` / `Polaris_<version>_x64-mac.dmg` |
-| Windows | `Polaris_<version>_x64-win-setup.exe` / `Polaris_<version>_x64-win-Portable.zip` |
-| Linux | `Polaris_<version>_amd64-linux.deb` / `Polaris_<version>_amd64-linux.AppImage` |
-| Android | `Polaris_<version>_arm64-v8a-android.apk` / `Polaris_<version>_armeabi-v7a-android.apk` / `Polaris_<version>_universal-android.apk` |
-
-Desktop packages are not signed with a paid code-signing certificate, so the first launch may need manual approval.
-
-The Windows installer does not bundle the WebView2 Runtime; it is fetched online when the system lacks it. On stripped-down / LTSC images or portable setups without the Runtime, install [Microsoft Edge WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/) from Microsoft first. Polaris does not ship an offline WebView2 installer.
+Verify the download against `SHA256SUMS` if provided. On Windows, install the [official Microsoft WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/) if it is missing.
 
 ### First install on macOS
 
@@ -107,26 +117,7 @@ When SmartScreen appears, choose **More info** → **Run anyway**.
 
 ## Build
 
-This section is for maintainers building the current source. A successful source build does not establish runtime acceptance of published packages. See the build guides below for platform dependencies, mobile toolchains, and packaging conventions.
-
-Source-build guides: [desktop and Android](docs/build-and-package.en.md) · [iOS / iPadOS](docs/ios-source-build.md) · [mobile core and pinned toolchains](scripts/mobile-core/README.md).
-
-iOS currently has no published IPA or jailbreak package; jailbreak compatibility is unverified. Self-signing for a non-jailbroken device requires an Apple Developer Program account with Network Extension capability and [provisioning profiles](https://developer.apple.com/documentation/technotes/tn3125-inside-code-signing-provisioning-profiles) matching the App, PacketTunnel, and App Group entitlements. Free [Personal Teams do not support NE providers](https://developer.apple.com/forums/thread/128767), and sideloading alone does not grant those entitlements. Successful compilation or installation does not replace runtime verification.
-
-Requires Rust stable, Node.js 24+ (CI currently uses Node 26), pnpm 11.24.0, Go, and [Tauri CLI 2](https://v2.tauri.app/).
-
-Follow the [complete desktop build steps](docs/build-and-package.en.md#producing-installers): prepare the toolchain and protoc/PATH, pinned core, helper (plus cleaner on Windows), and installation identity before compiling the App. Fetching the core and running `tauri build` alone is not a complete usable installer recipe.
-
-The core is not committed and must be fetched before packaging. The per-platform `--config` is not optional: omitting it produces **a package with no core**, with zero build-time errors — the failure only surfaces at runtime. Full details, CI division of labor, and the Windows installer / updater package-selection contract are in [Build and Package](docs/build-and-package.en.md).
-
-Development gates:
-
-```bash
-cargo fmt --all -- --check
-cargo clippy --workspace --all-targets -- -D warnings
-cargo test --workspace
-cd ui && npx pnpm@11.24.0 test
-```
+See [desktop and Android builds](docs/build-and-package.en.md), [iOS / iPadOS builds](docs/ios-source-build.md), and the [mobile core and toolchain](scripts/mobile-core/README.md) for dependencies and packaging. Self-signing for iOS requires an Apple Developer Program account with Network Extension capability and matching signing profiles; a free Personal Team does not suffice.
 
 ## Architecture
 
@@ -148,8 +139,6 @@ Android loads libbox into the application process and uses mobile VPN integratio
 | [docs/architecture.md](docs/architecture.md) | Current layering, runtime transactions, DNS / routing, privilege boundaries, and the criteria for splitting large files (Chinese only) |
 | [docs/build-and-package.en.md](docs/build-and-package.en.md) | Build, CI, packaging invariants, updater package-selection contract |
 | [docs/troubleshooting.en.md](docs/troubleshooting.en.md) | MASQUE compatibility limits, unsigned-build notes, white screen / corrupted rendering / GPU crash triage |
-
-Screenshots are produced by `node scripts/capture-screenshots.mjs`: headless Chrome renders the built frontend with injected stub data — no app install and no running core required.
 
 ## Upstream
 
@@ -178,13 +167,3 @@ Polaris's own source is MIT (see `LICENSE`). **The terms a built artifact ships 
 - **Android: GPLv3 as a whole.** There, sing-box can only run as libbox loaded into the application process (the tun descriptor is reachable only through an in-process interface), so mere aggregation does not apply; the Kotlin layer is additionally ported from the GPLv3 sing-box-for-android. Taking the APK gives you GPLv3; taking this repository's MIT source files alone still gives you MIT.
 
 Third-party components and the full reasoning are in `NOTICE`.
-
-## Star History
-
-<a href="https://www.star-history.com/?repos=polaris-arch%2FPolaris&type=date&legend=top-left">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/chart?repos=polaris-arch/Polaris&type=date&theme=dark&legend=top-left&sealed_token=TJg9RA5l3wyd1IgSMMq05QxhNvxS_OcrWbDJxZuwdUwgs-zVIBeoZz2j6swI3y5BxlztkoJMSkkxL6ZbZtw6oyqaRHZSAv0ZS60aVPPuBMdvm8tkxUjyKN1ttiVtPUwJEKObGpBH7BsPhjr6JwFfl_20UYjxgRVOq_V_Q6gKleib6K8LqP3K3nSwPvIJ" />
-    <source media="(prefers-color-scheme: light)" srcset="https://api.star-history.com/chart?repos=polaris-arch/Polaris&type=date&legend=top-left&sealed_token=TJg9RA5l3wyd1IgSMMq05QxhNvxS_OcrWbDJxZuwdUwgs-zVIBeoZz2j6swI3y5BxlztkoJMSkkxL6ZbZtw6oyqaRHZSAv0ZS60aVPPuBMdvm8tkxUjyKN1ttiVtPUwJEKObGpBH7BsPhjr6JwFfl_20UYjxgRVOq_V_Q6gKleib6K8LqP3K3nSwPvIJ" />
-    <img alt="Polaris Star History Chart" src="https://api.star-history.com/chart?repos=polaris-arch/Polaris&type=date&legend=top-left&sealed_token=TJg9RA5l3wyd1IgSMMq05QxhNvxS_OcrWbDJxZuwdUwgs-zVIBeoZz2j6swI3y5BxlztkoJMSkkxL6ZbZtw6oyqaRHZSAv0ZS60aVPPuBMdvm8tkxUjyKN1ttiVtPUwJEKObGpBH7BsPhjr6JwFfl_20UYjxgRVOq_V_Q6gKleib6K8LqP3K3nSwPvIJ" />
-  </picture>
-</a>
