@@ -7,7 +7,7 @@ import { performance } from 'node:perf_hooks';
 import { parseArgs } from 'node:util';
 import { canonical, decode, load, require as demand, ROOT } from './fork-input.mjs';
 import { filePin, parsePlist, readReceipt, receiptDigest } from './component-admission.mjs';
-import { appleLink, inspectAppleCarrier, materializeAppleResources } from './mobile-consumption.mjs';
+import { appleLink, inspectAppleCarrier, materializeAppleResources, TAILNET_POLICY } from './mobile-consumption.mjs';
 import { createNativeRunner, nativeCapacity, nativeEnvironment, privateDir, progressWrite } from './native-runner.mjs';
 import { writeJson } from './producer.mjs';
 import { pinned } from './source-admission.mjs';
@@ -224,6 +224,16 @@ async function main() {
     const { fingerprint, ...body } = rust;
     demand(same(rust.App, final.App) && rust.devicePassed === false && fingerprint === receiptDigest(body),
       'actual Rust/App source receipt differs');
+    const policyFramework = join(apps[0], 'Frameworks', TAILNET_POLICY + '.framework');
+    const policyBinary = join(policyFramework, TAILNET_POLICY);
+    const policyPin = ({ bytes, sha256 }) => ({ bytes, sha256 });
+    const { framework, installName, uuid, bridges } = rust.tailnetPolicy;
+    const { binary, info, ...identity } = final.tailnetPolicy;
+    demand((lstatSync(policyBinary).mode & 0o111) !== 0 && same(filePin(policyBinary), binary)
+      && same(info, policyPin(framework.info)) && (args['signing-team'] || same(binary, policyPin(framework.binary)))
+      && same(identity, { installName, uuid, bridges }),
+    'archived PacketTunnel policy differs from compiled Rust');
+    if (args['signing-team']) await run(['codesign', '--verify', '--strict', policyFramework], { env });
     final.rustInput = { receipt: rustReceipts[0], ...filePin(rustReceipts[0]) };
     final.fingerprint = receiptDigest(final);
     const output = join(root, 'app-carrier.json');

@@ -86,6 +86,10 @@ targets:
     dependencies:
       - target: polaris_PacketTunnel
         embed: true
+      - framework: Externals/arm64/release/PolarisTailnetPolicy.framework
+        link: false
+        embed: true
+        codeSign: true
       - framework: libapp.a
         embed: false
       - sdk: CoreGraphics.framework
@@ -124,7 +128,7 @@ targets:
         LD_MAP_FILE_PATH: $(TARGET_TEMP_DIR)/PolarisPacketTunnel-LinkMap.txt
         PRODUCT_BUNDLE_IDENTIFIER: $(POLARIS_BUNDLE_ID).PacketTunnel
         PRODUCT_NAME: PolarisPacketTunnel
-        OTHER_LDFLAGS: $(inherited) "@$(DERIVED_FILE_DIR)/PolarisTLSFingerprintLinker.args" "$(SRCROOT)/Externals/$(ARCHS)/release/libpolaris_ios_tailnet_policy.a"
+        OTHER_LDFLAGS: $(inherited) "@$(DERIVED_FILE_DIR)/PolarisTLSFingerprintLinker.args"
         OTHER_SWIFT_FLAGS: $(inherited) "@$(DERIVED_FILE_DIR)/PolarisNativeTunCompiler.args"
         APPLICATION_EXTENSION_API_ONLY: true
         FRAMEWORK_SEARCH_PATHS: $(inherited) "$(POLARIS_LIBBOX_GENERATION_ROOT)"
@@ -148,6 +152,8 @@ targets:
         com.apple.security.application-groups: [$(POLARIS_APP_GROUP)]
     dependencies:
       - framework: $(POLARIS_LIBBOX_GENERATION_ROOT)/Libbox.xcframework
+        embed: false
+      - framework: Externals/arm64/release/PolarisTailnetPolicy.framework
         embed: false
       - sdk: NetworkExtension.framework
       - sdk: Network.framework

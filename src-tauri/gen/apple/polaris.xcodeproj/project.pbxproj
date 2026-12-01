@@ -8,6 +8,7 @@
 
 /* Begin PBXBuildFile section */
 		11C29A64ECE411AB7C589196 /* TunnelLifecycle.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6EF5B592A8945C05471F5684 /* TunnelLifecycle.swift */; };
+		16C5D98D4DF0F0FD28BDD73A /* PolarisTailnetPolicy.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 3CBB5A01DB1E199CC779CB23 /* PolarisTailnetPolicy.framework */; };
 		1B56AC41C98521D356C1EE72 /* Libbox.xcframework in Frameworks */ = {isa = PBXBuildFile; fileRef = A49EE178E5F4F9A1806DE8DD /* Libbox.xcframework */; };
 		37A08C4D994D7AF171AB64A1 /* NetworkExtension.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = C51AAEA62F65EEE2557A78B0 /* NetworkExtension.framework */; };
 		4105BB30603970FFFB200F0F /* Metal.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 95D4B2374716D8056091EECB /* Metal.framework */; };
@@ -22,6 +23,7 @@
 		7D471303EF15F03D683D5A7F /* Security.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 1A7D902A19FD7C468D282D54 /* Security.framework */; };
 		8863DA729135025175C10E16 /* TunnelPlatform.swift in Sources */ = {isa = PBXBuildFile; fileRef = A40ED7778D6F11A2D3238AF7 /* TunnelPlatform.swift */; };
 		9CF0A17467266328FA7E6CF1 /* VpnEvidence.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9CF0A17467266328FA7E6CF2 /* VpnEvidence.swift */; };
+		B0AF977F56C1CAFBE9EE9835 /* PolarisTailnetPolicy.framework in Embed Frameworks */ = {isa = PBXBuildFile; fileRef = 3CBB5A01DB1E199CC779CB23 /* PolarisTailnetPolicy.framework */; settings = {ATTRIBUTES = (CodeSignOnCopy, RemoveHeadersOnCopy, ); }; };
 		B518A3FD8D25FCEF2F838B66 /* CoreGraphics.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 116DBEDC4EC991B84E095402 /* CoreGraphics.framework */; };
 		BEE6484431828409D7F573F8 /* main.mm in Sources */ = {isa = PBXBuildFile; fileRef = 2F23D802915B6AC7B3236694 /* main.mm */; };
 		C521635512D694F2EA0933E4 /* polaris_PacketTunnel.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = 331D8873C7873ADDDF6BA71C /* polaris_PacketTunnel.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
@@ -52,6 +54,17 @@
 				C521635512D694F2EA0933E4 /* polaris_PacketTunnel.appex in Embed Foundation Extensions */,
 			);
 			name = "Embed Foundation Extensions";
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		A95FA3B4C8F758D48D4B5B5A /* Embed Frameworks */ = {
+			isa = PBXCopyFilesBuildPhase;
+			buildActionMask = 2147483647;
+			dstPath = "";
+			dstSubfolderSpec = 10;
+			files = (
+				B0AF977F56C1CAFBE9EE9835 /* PolarisTailnetPolicy.framework in Embed Frameworks */,
+			);
+			name = "Embed Frameworks";
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 /* End PBXCopyFilesBuildPhase section */
@@ -128,6 +141,7 @@
 		3B10C5BE04E2FA7BBF3F128C /* win_console.rs */ = {isa = PBXFileReference; path = win_console.rs; sourceTree = "<group>"; };
 		3B32945013EDC95A6EDE614F /* mod.rs */ = {isa = PBXFileReference; path = mod.rs; sourceTree = "<group>"; };
 		3C8AE875D5FBE7F1928336B3 /* resource_download_tests.rs */ = {isa = PBXFileReference; path = resource_download_tests.rs; sourceTree = "<group>"; };
+		3CBB5A01DB1E199CC779CB23 /* PolarisTailnetPolicy.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = PolarisTailnetPolicy.framework; path = Externals/arm64/release/PolarisTailnetPolicy.framework; sourceTree = "<group>"; };
 		3D2A81774B5052055B0271E0 /* unlock_refresh.rs */ = {isa = PBXFileReference; path = unlock_refresh.rs; sourceTree = "<group>"; };
 		3D302590E41D9E5BCEB41CF4 /* logging.rs */ = {isa = PBXFileReference; path = logging.rs; sourceTree = "<group>"; };
 		3E18BA88AA96CC39D2E8A8DB /* ua_tests.rs */ = {isa = PBXFileReference; path = ua_tests.rs; sourceTree = "<group>"; };
@@ -354,6 +368,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				1B56AC41C98521D356C1EE72 /* Libbox.xcframework in Frameworks */,
+				16C5D98D4DF0F0FD28BDD73A /* PolarisTailnetPolicy.framework in Frameworks */,
 				37A08C4D994D7AF171AB64A1 /* NetworkExtension.framework in Frameworks */,
 				DA96BBC3D1023C44801DCA1A /* Network.framework in Frameworks */,
 				6B16B72F5C8F99C7E4923EC4 /* UIKit.framework in Frameworks */,
@@ -640,6 +655,7 @@
 				C0BB6679EF75822907DF4577 /* MetalKit.framework */,
 				A9C99B002D9CD032DA34C654 /* Network.framework */,
 				C51AAEA62F65EEE2557A78B0 /* NetworkExtension.framework */,
+				3CBB5A01DB1E199CC779CB23 /* PolarisTailnetPolicy.framework */,
 				36EB1D67D26FFA4E0CD6E123 /* QuartzCore.framework */,
 				1A7D902A19FD7C468D282D54 /* Security.framework */,
 				F1A9898F0BA7182C054F1965 /* UIKit.framework */,
@@ -1913,6 +1929,7 @@
 				2326A173B4AB148763481A6C /* Resources */,
 				C8F7B579C511F14D2767693B /* Frameworks */,
 				8A033BD62AB11EFDCDA0EA79 /* Embed Foundation Extensions */,
+				A95FA3B4C8F758D48D4B5B5A /* Embed Frameworks */,
 			);
 			buildRules = (
 			);
@@ -2094,6 +2111,7 @@
 				FRAMEWORK_SEARCH_PATHS = (
 					"$(inherited)",
 					"\".\"",
+					"\"Externals/arm64/release\"",
 				);
 				INFOPLIST_FILE = polaris_iOS/Info.plist;
 				LD_RUNPATH_SEARCH_PATHS = (
@@ -2191,8 +2209,9 @@
 				FRAMEWORK_SEARCH_PATHS = (
 					"$(inherited)",
 					"$(POLARIS_LIBBOX_GENERATION_ROOT)",
+					"\"Externals/arm64/release\"",
 				);
-				OTHER_LDFLAGS = ("$(inherited)", "@$(DERIVED_FILE_DIR)/PolarisTLSFingerprintLinker.args", "$(SRCROOT)/Externals/$(ARCHS)/release/libpolaris_ios_tailnet_policy.a",);
+				OTHER_LDFLAGS = ("$(inherited)", "@$(DERIVED_FILE_DIR)/PolarisTLSFingerprintLinker.args",);
 				OTHER_SWIFT_FLAGS = ("$(inherited)", "@$(DERIVED_FILE_DIR)/PolarisNativeTunCompiler.args",);
 				INFOPLIST_FILE = PacketTunnel/Info.plist;
 				LD_RUNPATH_SEARCH_PATHS = (
@@ -2224,8 +2243,9 @@
 				FRAMEWORK_SEARCH_PATHS = (
 					"$(inherited)",
 					"$(POLARIS_LIBBOX_GENERATION_ROOT)",
+					"\"Externals/arm64/release\"",
 				);
-				OTHER_LDFLAGS = ("$(inherited)", "@$(DERIVED_FILE_DIR)/PolarisTLSFingerprintLinker.args", "$(SRCROOT)/Externals/$(ARCHS)/release/libpolaris_ios_tailnet_policy.a",);
+				OTHER_LDFLAGS = ("$(inherited)", "@$(DERIVED_FILE_DIR)/PolarisTLSFingerprintLinker.args",);
 				OTHER_SWIFT_FLAGS = ("$(inherited)", "@$(DERIVED_FILE_DIR)/PolarisNativeTunCompiler.args",);
 				INFOPLIST_FILE = PacketTunnel/Info.plist;
 				LD_RUNPATH_SEARCH_PATHS = (
@@ -2314,6 +2334,7 @@
 				FRAMEWORK_SEARCH_PATHS = (
 					"$(inherited)",
 					"\".\"",
+					"\"Externals/arm64/release\"",
 				);
 				INFOPLIST_FILE = polaris_iOS/Info.plist;
 				LD_RUNPATH_SEARCH_PATHS = (

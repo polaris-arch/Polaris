@@ -308,7 +308,8 @@ export function macho(data, observeBuildInfo) {
         require(size >= base, 'dylib/dylinker command size');
         const start = data.readUInt32LE(offset + 8);
         require(start >= base && start < size, 'load-command string bounds');
-        stringEnd(data, commandEnd, offset + start, 'load-command string bounds');
+        const stop = stringEnd(data, commandEnd, offset + start, 'load-command string bounds');
+        if (command === 12) row.name = utf8(data.subarray(offset + start, stop), 'dylib dependency');
         break;
       }
       case 27:

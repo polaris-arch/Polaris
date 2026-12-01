@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
-import { chmodSync, constants, copyFileSync, existsSync, lstatSync, mkdirSync, readdirSync,
-  realpathSync, renameSync, statSync, writeFileSync } from 'node:fs';
+import { chmodSync, constants, copyFileSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync,
+  realpathSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { parseArgs } from 'node:util';
 import { pathToFileURL } from 'node:url';
@@ -15,6 +15,10 @@ const status = receiptPolicy.gitStatus;
 const MAX_STATUS_PATHS = 64, MAX_STATUS_PATH_BYTES = 512;
 const MAX_STATUS_HASH_BYTES = 1024 ** 2, MAX_STATUS_REPORT_BYTES = 65536;
 const utf8 = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true });
+export const TAILNET_POLICY = 'PolarisTailnetPolicy';
+export const TAILNET_INSTALL_NAME = '@rpath/' + TAILNET_POLICY + '.framework/' + TAILNET_POLICY;
+export const TAILNET_BRIDGES = ['close', 'free_plan', 'open', 'plan', 'settle']
+  .map(name => '_polaris_ios_tailnet_' + name);
 const displayPaths = new Set([
   'Cargo.toml', 'Cargo.lock', '.gitignore', 'src-tauri/tauri.ios.conf.json',
   'src-tauri/gen/apple/project.yml', 'src-tauri/gen/apple/polaris.xcodeproj/project.pbxproj',
@@ -459,6 +463,20 @@ export function appleVersionRaw(version) {
   return major * 0x10000 + minor * 0x100 + patch;
 }
 
+export async function tailnetNativeIdentity(path, simulator, sdkVersion, run) {
+  const header = await run(['xcrun', 'otool', '-hv', path]);
+  const build = await run(['xcrun', 'vtool', '-show-build', path]);
+  const installName = (await run(['xcrun', 'otool', '-D', path])).trim().split('\n').at(-1);
+  const bridges = (await run(['xcrun', 'nm', '-gUj', path])).trim().split('\n').sort();
+  const uuid = /^UUID: ([A-F0-9-]{36}) \(arm64\) /u.exec(await run(['xcrun', 'dwarfdump', '--uuid', path]))?.[1];
+  demand(/^\s*MH_MAGIC_64\s+ARM64\s+ALL\s+\S+\s+DYLIB\s+.*\bAPP_EXTENSION_SAFE\b/mu.test(header)
+    && /^\s*platform\s+(\S+)$/mu.exec(build)?.[1] === (simulator ? 'IOSSIMULATOR' : 'IOS')
+    && /^\s*minos\s+17\.0$/mu.test(build) && /^\s*sdk\s+([0-9.]+)$/mu.exec(build)?.[1] === sdkVersion
+    && installName === TAILNET_INSTALL_NAME && equal(bridges, TAILNET_BRIDGES) && uuid,
+  'actual PacketTunnel policy dylib identity differs');
+  return { installName, uuid, bridges };
+}
+
 export async function inspectAppleCarrier({
   ipa, linkPath, linkSha, linkmap, receiptPath, scratch, derived, simulatorArch, runner, run, inspectionProgress,
 }) {
@@ -480,10 +498,12 @@ export async function inspectAppleCarrier({
   const selectedTarget = simulatorArch ? 'ios-arm64-simulator' : 'ios-arm64';
   const [cpu, platform] = APPLE[selectedTarget];
   const minimum = appleVersionRaw(source.apple.appMinimumOS);
-  const sdk = appleVersionRaw(source.apple[simulatorArch ? 'simulatorSDK' : 'iPhoneSDK']);
+  const sdkVersion = source.apple[simulatorArch ? 'simulatorSDK' : 'iPhoneSDK'];
+  const sdk = appleVersionRaw(sdkVersion);
   const { container } = await import('../apple-carrier.mjs');
   const batch = new AppleBuildInfoBatch();
-  const { binaries, resources, artifactPin } = await inspectionStage('ipa-parse', null, inspectionProgress, async () => {
+  const { binaries, resources, artifactPin, tailnetPolicy } = await inspectionStage('ipa-parse', null,
+    inspectionProgress, async () => {
     const artifactPin = filePin(ipa);
     const archive = openComponentZip(ipa);
     try {
@@ -504,6 +524,27 @@ export async function inspectAppleCarrier({
         app.PolarisAppGroup === extension.PolarisAppGroup && typeof app.PolarisAppGroup === 'string' &&
         app.PolarisAppGroup.startsWith('group.') && !app.PolarisAppGroup.includes('$('),
       'actual App/extension identities/group differ');
+      const framework = appRoot + 'Frameworks/' + TAILNET_POLICY + '.framework/';
+      const members = names.filter(name => name.includes('/' + TAILNET_POLICY + '.framework/') && !name.endsWith('/'));
+      demand(members.every(name => [framework + 'Info.plist', framework + TAILNET_POLICY,
+        framework + '_CodeSignature/CodeResources'].includes(name)), 'unexpected PacketTunnel policy framework member');
+      const policyInfo = archive.member(framework + 'Info.plist');
+      const plist = await parsePlist(policyInfo, { run, scratch });
+      demand(plist.CFBundleExecutable === TAILNET_POLICY && plist.CFBundlePackageType === 'FMWK'
+        && equal(plist.CFBundleSupportedPlatforms, [simulatorArch ? 'iPhoneSimulator' : 'iPhoneOS'])
+        && appleVersionRaw(plist.MinimumOSVersion) === minimum, 'PacketTunnel policy framework platform differs');
+      const embeddedPolicy = archive.member(framework + TAILNET_POLICY);
+      const memberPin = bytes => ({ bytes: bytes.length, sha256: sha(bytes) });
+      const policyScratch = mkdtempSync(join(scratch, 'policy-'));
+      let policyIdentity;
+      try {
+        const binary = join(policyScratch, TAILNET_POLICY);
+        writeFileSync(binary, embeddedPolicy, { flag: 'wx', mode: 0o600 });
+        policyIdentity = await tailnetNativeIdentity(binary, Boolean(simulatorArch), sdkVersion, run);
+      } finally {
+        rmSync(policyScratch, { recursive: true, force: true });
+      }
+      const tailnetPolicy = { binary: memberPin(embeddedPolicy), info: memberPin(policyInfo), ...policyIdentity };
       const binaries = {};
       for (const [name, path, info] of [['app', appRoot, app], ['extension', extensionRoot, extension]]) {
         demand(equal(info.UIDeviceFamily, [1, 2]) &&
@@ -516,6 +557,11 @@ export async function inspectAppleCarrier({
         const [command] = parsed.platformCommands;
         demand(parsed.platformCommands.length === 1 && command.platform === platform && command.minOSRaw === minimum &&
           command.sdkRaw === sdk, 'actual ' + name + ' native platform/deployment/SDK differs');
+        const linkedPolicy = parsed.loadCommands.filter(command => command.command === 12
+          && command.name === TAILNET_INSTALL_NAME).length;
+        demand(linkedPolicy === (name === 'extension' ? 1 : 0)
+          && (name !== 'extension' || parsed.loadCommands.some(command => command.command === 0x8000001c
+            && command.name === '@executable_path/../../Frameworks')), 'PacketTunnel policy load path differs');
         const row = { bytes: raw.length, sha256: sha(raw), bundleIdentifier: info.CFBundleIdentifier };
         if (name === 'extension') {
           const infos = parsed.sections.flatMap(section => section.buildInfo ? [section.buildInfo] : []);
@@ -528,7 +574,7 @@ export async function inspectAppleCarrier({
         binaries[name] = row;
       }
       await batch.verify({ source, graph: receipt.input.moduleGraph });
-      return { binaries, resources, artifactPin };
+      return { binaries, resources, artifactPin, tailnetPolicy };
     } finally {
       archive.close();
     }
@@ -540,7 +586,7 @@ export async function inspectAppleCarrier({
     equal(filePin(ipa), artifactPin) && equal(filePin(linkmap), original.pin), 'final App/link source context changed');
   return { schema: 'polaris-mobile-apple-carrier-v1', App: current, ipa: artifactPin, binaries,
     producerCandidate: receipt.input.producer.candidate, componentFingerprint: receipt.fingerprint, linkInputSha256: linkSha,
-    selectedTarget, resources, linkedOriginalStaticMembers: consumed, linkmap: original.pin, AppCarrierValidated: true,
+    selectedTarget, resources, tailnetPolicy, linkedOriginalStaticMembers: consumed, linkmap: original.pin, AppCarrierValidated: true,
     AppAccepted: false, devicePassed: false, signatureTrustValidated: false,
     scope: 'App/PacketTunnel compile/static source and original bytes; signing permissions/device lifecycle are separate' };
 }

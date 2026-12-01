@@ -1,13 +1,14 @@
 // Formal Apple Cargo code is compiled under the archive parent's lease.
 import { constants, closeSync, createReadStream, createWriteStream, existsSync, fsyncSync, linkSync, lstatSync, mkdirSync,
-  openSync, readFileSync, readSync, realpathSync, renameSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
+  openSync, readFileSync, readSync, readdirSync, realpathSync, renameSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { pipeline } from 'node:stream/promises';
 import { fileURLToPath } from 'node:url';
 import { container } from '../apple-carrier.mjs';
 import { canonical, load, require as demand, ROOT, sha } from './fork-input.mjs';
 import { AppleBuildInfoBatch, filePin, readReceipt } from './component-admission.mjs';
-import { appIdentity, verifyLink } from './mobile-consumption.mjs';
+import { appIdentity, TAILNET_BRIDGES, TAILNET_INSTALL_NAME, TAILNET_POLICY, tailnetNativeIdentity,
+  verifyLink } from './mobile-consumption.mjs';
 import { createNativeRunner, privateDir } from './native-runner.mjs';
 import { writeJson } from './producer.mjs';
 import { pinned } from './source-admission.mjs';
@@ -15,8 +16,6 @@ import { appleNativeTextDefinition } from './apple-admission.mjs';
 
 const BRIDGES = ['_init_plugin_dialog', '_init_plugin_notification', '_init_plugin_polaris_ios',
   '_init_plugin_shell', '_log_stdout', '_on_webview_created', '_register_plugin', '_run_plugin_command'];
-const TAILNET_BRIDGES = ['open', 'plan', 'free_plan', 'settle', 'close']
-  .map(name => '_polaris_ios_tailnet_' + name);
 const EXPORT_POLICY = ['Cargo.lock', 'crates/tauri-plugin-polaris-ios/ios/Sources/VpnPlugin.swift'];
 const MAX_ARCHIVE = 1024 ** 3;
 export const CARGO_TIMING_BYTES = 4 * 1024 ** 2;
@@ -24,8 +23,9 @@ const CARGO_LOCK = join(ROOT, 'Cargo.lock'), CONFIG = join(ROOT, 'src-tauri/taur
 const XCODE_PROJECT = join(ROOT, 'src-tauri/gen/apple');
 const STATIC_ARCHIVE = Buffer.from('!<arch>\n');
 const TARGETS = new Map([
-  ['aarch64-apple-ios', { platform: 'iphoneos', slice: 'ios-arm64', platformCode: 2 }],
-  ['aarch64-apple-ios-sim', { platform: 'iphonesimulator', slice: 'ios-arm64-simulator', platformCode: 7 }],
+  ['aarch64-apple-ios', { platform: 'iphoneos', slice: 'ios-arm64', platformCode: 2, bundlePlatform: 'iPhoneOS' }],
+  ['aarch64-apple-ios-sim', { platform: 'iphonesimulator', slice: 'ios-arm64-simulator', platformCode: 7,
+    bundlePlatform: 'iPhoneSimulator' }],
 ]);
 
 const equal = (left, right) => Buffer.from(canonical(left)).equals(Buffer.from(canonical(right)));
@@ -86,16 +86,22 @@ function noRedirect(path) {
   }
 }
 
-async function stageArchive(archive, stage) {
+async function stageFile(source, stage, mode = 0o600) {
   demand(!lstatSync(stage, { throwIfNoEntry: false }), 'unaccepted Rust link stage retained');
-  const fd = openSync(stage, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW, 0o600);
+  const fd = openSync(stage, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW, mode);
   try {
-    await pipeline(createReadStream(archive, { flags: constants.O_RDONLY | constants.O_NOFOLLOW }),
+    await pipeline(createReadStream(source, { flags: constants.O_RDONLY | constants.O_NOFOLLOW }),
       createWriteStream(stage, { fd, autoClose: false }));
     fsyncSync(fd);
   } finally {
     closeSync(fd);
   }
+}
+
+function tailnetFrameworkPins(path) {
+  demand(lstatSync(path).isDirectory() && equal(readdirSync(path).sort(), ['Info.plist', TAILNET_POLICY]),
+    'PacketTunnel policy framework contents differ');
+  return { binary: withPath(join(path, TAILNET_POLICY)), info: withPath(join(path, 'Info.plist')) };
 }
 
 export async function withCargoTimingReport(target, root, triple, compile) {
@@ -172,13 +178,13 @@ async function buildReserved(env, runner, value, root) {
     '--target', triple, '--features', 'tauri/custom-protocol', '--crate-type', 'staticlib'];
   await withCargoTimingReport(targetDir, root, triple, () => run(command, { cwd: join(ROOT, 'src-tauri'),
     env: cargoEnv, capture: 'none', log: join(root, 'original-rust-' + triple + '.log') }));
-  const tailnetCommand = [tools.cargo.path, 'build', '--locked', '--release', '--lib', '--package',
-    'polaris-ios-tailnet-policy', '--target', triple];
+  const tailnetCommand = [tools.cargo.path, 'rustc', '--locked', '--release', '--lib', '--package',
+    'polaris-ios-tailnet-policy', '--target', triple, '--',
+    '-C', 'link-arg=-Wl,-install_name,' + TAILNET_INSTALL_NAME, '-C', 'link-arg=-Wl,-application_extension'];
   await run(tailnetCommand, { env: cargoEnv, capture: 'none', log: join(root, 'original-tailnet-rust-' + triple + '.log') });
-  const tailnetArchive = join(targetDir, triple, 'release/libpolaris_ios_tailnet_policy.a');
-  const tailnetSymbols = await run(['xcrun', 'nm', '--no-llvm-bc', '-gU', tailnetArchive], { env });
-  for (const bridge of TAILNET_BRIDGES) demand(appleNativeTextDefinition(tailnetSymbols, bridge),
-    'actual Packet Tunnel route bridge definition missing: ' + bridge);
+  const tailnetLibrary = join(targetDir, triple, 'release/libpolaris_ios_tailnet_policy.dylib');
+  const tailnetPin = filePin(tailnetLibrary);
+  const tailnetIdentity = await tailnetNativeIdentity(tailnetLibrary, target.platformCode === 7, sdkVersion, native);
   const archive = join(targetDir, triple, 'release/libpolaris_lib.a');
   const fd = openSync(archive, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
   try {
@@ -196,23 +202,33 @@ async function buildReserved(env, runner, value, root) {
   noRedirect(dest);
   mkdirSync(dirname(dest), { recursive: true });
   const stage = dest + '.formal-stage';
-  await stageArchive(archive, stage);
+  await stageFile(archive, stage);
   demand(equal(filePin(stage), pin), 'Rust static archive copy differs');
   renameSync(stage, dest);
   demand(equal(filePin(dest), pin) && equal(await status('after'), identity), 'Rust link bytes/source changed');
-  const tailnetDest = join(dirname(dest), 'libpolaris_ios_tailnet_policy.a');
-  const tailnetPin = filePin(tailnetArchive);
+  const tailnetDest = join(dirname(dest), TAILNET_POLICY + '.framework');
   noRedirect(tailnetDest);
-  await stageArchive(tailnetArchive, tailnetDest + '.formal-stage');
-  demand(equal(filePin(tailnetDest + '.formal-stage'), tailnetPin), 'Packet Tunnel Rust copy differs');
-  renameSync(tailnetDest + '.formal-stage', tailnetDest);
-  demand(equal(filePin(tailnetDest), tailnetPin) && equal(await status('tailnet-after'), identity),
+  mkdirSync(tailnetDest, { recursive: true });
+  const tailnetBinary = join(tailnetDest, TAILNET_POLICY), tailnetInfo = join(tailnetDest, 'Info.plist');
+  await stageFile(tailnetLibrary, tailnetBinary + '.formal-stage', 0o755);
+  demand(equal(filePin(tailnetBinary + '.formal-stage'), tailnetPin), 'PacketTunnel policy dylib copy differs');
+  writeFileSync(tailnetInfo + '.formal-stage', JSON.stringify({
+    CFBundleDevelopmentRegion: 'en', CFBundleExecutable: TAILNET_POLICY, CFBundleInfoDictionaryVersion: '6.0',
+    CFBundleIdentifier: 'com.polaris.app.tailnet-policy', CFBundleName: TAILNET_POLICY,
+    CFBundlePackageType: 'FMWK', CFBundleShortVersionString: '1.0', CFBundleVersion: '1',
+    CFBundleSupportedPlatforms: [target.bundlePlatform], MinimumOSVersion: '17.0',
+  }), { flag: 'wx', mode: 0o644 });
+  await native(['plutil', '-convert', 'xml1', '--', tailnetInfo + '.formal-stage']);
+  renameSync(tailnetBinary + '.formal-stage', tailnetBinary);
+  renameSync(tailnetInfo + '.formal-stage', tailnetInfo);
+  const framework = tailnetFrameworkPins(tailnetDest);
+  demand(equal(framework.binary, withPath(tailnetBinary, tailnetPin)) && equal(await status('tailnet-after'), identity),
     'Packet Tunnel Rust link bytes/source changed');
   const wirePin = { bytes: thin.length, sha256: sha(thin) };
   const receipt = { schema: 'polaris-formal-apple-rust-v1', App: identity, target: triple, sdk, sdkVersion, command,
     rustc: await native([tools.rustc.path, '-vV']), tools, cargoLock: filePin(CARGO_LOCK), iosConfig: filePin(CONFIG),
     swiftBridgeDefinitions: BRIDGES, swiftExportPolicy: exportPolicy(),
-    tailnetPolicy: { command: tailnetCommand, archive: withPath(tailnetDest, tailnetPin), bridges: TAILNET_BRIDGES },
+    tailnetPolicy: { command: tailnetCommand, framework, ...tailnetIdentity },
     linkInputSha256: env.POLARIS_MOBILE_LINK_INPUT_SHA256, originalWireArchive: withPath(library),
     wireSelection: selection, wireArchive: withPath(wire), archive: pin, linkedArchive: dest, devicePassed: false };
   receipt.fingerprint = sha(canonical(receipt));
@@ -244,14 +260,16 @@ export async function verifyAppleRust(originalEnv = process.env) {
   const receipt = readReceipt(join(root, 'rust-' + triple + '.json'));
   const { fingerprint, ...body } = receipt;
   const expected = join(XCODE_PROJECT, 'Externals', env.ARCHS, 'release/libapp.a');
-  const tailnetExpected = join(dirname(expected), 'libpolaris_ios_tailnet_policy.a');
+  const tailnetExpected = join(dirname(expected), TAILNET_POLICY + '.framework');
+  noRedirect(tailnetExpected);
   demand(receipt.schema === 'polaris-formal-apple-rust-v1' && receipt.target === triple
     && fingerprint === sha(canonical(body)) && equal(receipt.App, link.App)
     && receipt.linkInputSha256 === env.POLARIS_MOBILE_LINK_INPUT_SHA256 && receipt.linkedArchive === expected
     && equal(filePin(expected), receipt.archive) && equal(receipt.cargoLock, filePin(CARGO_LOCK))
     && equal(receipt.iosConfig, filePin(CONFIG)) && equal(receipt.swiftBridgeDefinitions, BRIDGES)
     && equal(receipt.swiftExportPolicy, exportPolicy()) && realpathSync(env.SDKROOT) === receipt.sdk
-    && equal(receipt.tailnetPolicy?.archive, withPath(tailnetExpected))
+    && equal(receipt.tailnetPolicy?.framework, tailnetFrameworkPins(tailnetExpected))
+    && receipt.tailnetPolicy?.installName === TAILNET_INSTALL_NAME
     && equal(receipt.tailnetPolicy?.bridges, TAILNET_BRIDGES)
     && receipt.devicePassed === false, 'actual compiled Rust/Xcode input differs');
   const { library, pin, thin, selection } = await selectedLibrary(link, triple, target);
