@@ -96,19 +96,28 @@ pub(crate) fn observe_singbox_dashboard_close() {
 )]
 #[tauri::command]
 pub async fn open_singbox_dashboard(app: AppHandle, locale: Option<String>) -> ApiResponse<Value> {
-    reconcile_dashboard_window(&app, Some(map_locale_to_dashboard_lang(locale.as_deref()))).await
+    reconcile_dashboard_window(
+        &app,
+        Some(map_locale_to_dashboard_lang(locale.as_deref())),
+        None,
+    )
+    .await
 }
 
-pub(crate) fn refresh_open_singbox_dashboard(app: &AppHandle) {
+pub(crate) fn refresh_open_singbox_dashboard(
+    app: &AppHandle,
+    confirmed_handoff: Option<Arc<ApiRelayEpoch>>,
+) {
     let app = app.clone();
     tauri::async_runtime::spawn(async move {
-        let _ = reconcile_dashboard_window(&app, None).await;
+        let _ = reconcile_dashboard_window(&app, None, confirmed_handoff).await;
     });
 }
 
 async fn reconcile_dashboard_window(
     app: &AppHandle,
     requested_language: Option<&'static str>,
+    confirmed_handoff: Option<Arc<ApiRelayEpoch>>,
 ) -> ApiResponse<Value> {
     let mut active = DASHBOARD_BINDING.lock().await;
     let Some(language) = requested_language.or_else(|| active.as_ref().map(|b| b.language)) else {
@@ -126,13 +135,30 @@ async fn reconcile_dashboard_window(
             *active = None;
             return ApiResponse::ok(json!({ "ok": false }));
         }
-        let Some((epoch, port, secret)) = app
+        let Some((epoch, port, secret, enabled)) = app
             .state::<AppRuntime>()
             .proxy()
             .verified_dashboard_endpoint()
         else {
             return ApiResponse::ok(json!({ "ok": false }));
         };
+        if confirmed_handoff
+            .as_ref()
+            .is_some_and(|expected| !Arc::ptr_eq(&epoch, expected))
+        {
+            return ApiResponse::ok(json!({ "ok": false }));
+        }
+        if !enabled {
+            if !opening {
+                if let Some(window) = window {
+                    if let Err(e) = window.destroy() {
+                        return ApiResponse::err(format!("关闭旧面板窗失败：{e}"));
+                    }
+                }
+                *active = None;
+            }
+            return ApiResponse::ok(json!({ "ok": false }));
+        }
         let bare = format!("127.0.0.1:{port}");
         let api_url = format!("http://{bare}");
         let parsed = match format!("{api_url}/dashboard/").parse::<tauri::Url>() {

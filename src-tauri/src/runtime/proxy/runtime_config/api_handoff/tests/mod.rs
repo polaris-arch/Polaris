@@ -458,22 +458,40 @@ async fn normal_producer_renews_only_confirmed_same_core_api_view() {
         ));
         let mut next = old.clone();
         let new_secret = if change == "secret" { "new" } else { "old" };
-        if change == "secret" {
-            next["clashApiSecret"] = serde_json::json!(new_secret)
+        let changed_key = if change == "secret" {
+            next["clashApiSecret"] = serde_json::json!(new_secret);
+            "clashApiSecret"
         } else {
-            next["controlApiPort"] = serde_json::json!(port)
-        }
+            next["controlApiPort"] = serde_json::json!(port);
+            "controlApiPort"
+        };
         let plan = {
             let b = rt.runtime_config_baseline.read().unwrap();
-            rt.api_saved_projection_for(&next, b.as_ref().unwrap())
-                .unwrap()
+            let baseline = b.as_ref().unwrap();
+            let mut dashboard = old.clone();
+            dashboard["singboxDashboard"] = serde_json::json!(true);
+            assert!(rt
+                .api_saved_projection_for(&dashboard, baseline, true)
+                .is_some());
+            assert!(rt
+                .api_saved_projection_for(&dashboard, baseline, false)
+                .is_none());
+            dashboard[changed_key] = next[changed_key].clone();
+            assert!(rt
+                .api_saved_projection_for(&dashboard, baseline, true)
+                .is_none());
+            assert!(rt
+                .api_saved_projection_for(&dashboard, baseline, false)
+                .is_none());
+            rt.api_saved_projection_for(&next, baseline, false).unwrap()
         };
         let mut mixed = next.clone();
         mixed["logLevel"] = serde_json::json!("warn");
         assert!(rt
             .api_saved_projection_for(
                 &mixed,
-                rt.runtime_config_baseline.read().unwrap().as_ref().unwrap()
+                rt.runtime_config_baseline.read().unwrap().as_ref().unwrap(),
+                false,
             )
             .is_none());
         rt.config.save_full_deferred_cleanup(&old, &next).unwrap();
@@ -556,7 +574,7 @@ async fn normal_producer_renews_only_confirmed_same_core_api_view() {
         twice["clashApiSecret"] = serde_json::json!("third");
         let second = {
             let b = rt.runtime_config_baseline.read().unwrap();
-            rt.api_saved_projection_for(&twice, b.as_ref().unwrap())
+            rt.api_saved_projection_for(&twice, b.as_ref().unwrap(), false)
                 .unwrap()
         };
         assert_eq!(second.original, core.saved_digest);

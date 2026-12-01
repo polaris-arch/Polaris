@@ -8,30 +8,37 @@ mod auto_select;
 
 #[test]
 fn saved_dashboard_preference_only_changes_the_desktop_runtime() {
-    for (platform, needs_restart) in [
+    for (platform, needs_apply) in [
         (Platform::Linux, true),
+        (Platform::Mac, true),
+        (Platform::Win, true),
         (Platform::Android, false),
         (Platform::Ios, false),
     ] {
-        let (rt, _dir) = test_runtime_on(platform);
-        rt.config
-            .save_full(&polaris_store::default_config())
-            .unwrap();
-        let running = rt.config.current().unwrap();
-        mark_running_with_snapshot(&rt, &running);
-        *rt.startup_snapshot.write().unwrap() = Some(running.clone());
+        for enabled in [true, false] {
+            let (rt, _dir) = test_runtime_on(platform);
+            let mut running = polaris_store::default_config();
+            running["singboxDashboard"] = (!enabled).into();
+            rt.config.save_full(&running).unwrap();
+            let running = rt.config.current().unwrap();
+            mark_running_with_snapshot(&rt, &running);
+            *rt.startup_snapshot.write().unwrap() = Some(running.clone());
 
-        let mut saved = running;
-        saved["singboxDashboard"] = true.into();
-        let preview = rt.classify_staged(&saved);
-        assert_eq!(preview.restart_required, needs_restart, "{platform:?}");
-        assert_eq!(preview.pending_apply, needs_restart, "{platform:?}");
+            let mut saved = running;
+            saved["singboxDashboard"] = enabled.into();
+            let preview = rt.classify_staged(&saved);
+            assert!(!preview.restart_required, "{platform:?}/{enabled}");
+            assert_eq!(preview.pending_apply, needs_apply, "{platform:?}/{enabled}");
+            let mut mixed = saved.clone();
+            mixed["logLevel"] = "warn".into();
+            assert_eq!(rt.classify_staged(&mixed).restart_required, needs_apply);
 
-        rt.config.save_full(&saved).unwrap();
-        assert_eq!(rt.config.current().unwrap()["singboxDashboard"], true);
-        let pending = rt.pending_changes();
-        assert_eq!(pending.restart_required, needs_restart, "{platform:?}");
-        assert_eq!(pending.pending_apply, needs_restart, "{platform:?}");
+            rt.config.save_full(&saved).unwrap();
+            assert_eq!(rt.config.current().unwrap()["singboxDashboard"], enabled);
+            let pending = rt.pending_changes();
+            assert!(!pending.restart_required, "{platform:?}/{enabled}");
+            assert_eq!(pending.pending_apply, needs_apply, "{platform:?}/{enabled}");
+        }
     }
 }
 
@@ -5408,10 +5415,90 @@ async fn real_core_hot_switch_keeps_pid() {
     );
     assert_eq!(hits_b.load(Ordering::SeqCst), 0, "旧出口 B 不得承接新连接");
 
+    let generation = rt.core_generation();
+    let dashboard_http = crate::runtime::http::HttpRuntime::new().unwrap();
+    for enabled in [false, true] {
+        let old_control = SingBoxApiClient::connect_captured(
+            Endpoint::new("127.0.0.1", st.clash_api_port),
+            FIXTURE_MANAGEMENT_SECRET.to_owned(),
+        )
+        .await
+        .unwrap();
+        old_control.get_runtime_capabilities().await.unwrap();
+        let mut candidate = rt.config.current().unwrap();
+        candidate["singboxDashboard"] = enabled.into();
+        rt.config.save_full(&candidate).unwrap();
+        assert_eq!(
+            rt.verified_dashboard_endpoint().unwrap().3,
+            !enabled,
+            "saving a draft preserves the confirmed serving state"
+        );
+
+        let mut choice = rt.apply_pending_transaction(None).await;
+        assert_eq!(choice.status, "impactConfirmationRequired", "{enabled}");
+        assert!(choice.restart_confirmation.is_none());
+        assert!(choice.host_effect_previews.is_empty());
+        assert!(choice.core_impacts.iter().any(|impact| {
+            impact.path == "services"
+                && impact.reconnect_required
+                && impact
+                    .affected_session_classes
+                    .iter()
+                    .any(|class| class == "api_generation_handoff_v1")
+        }));
+        if enabled {
+            assert_eq!(
+                rt.cancel_runtime_impact_choice(choice.impact_confirmation.as_deref().unwrap())
+                    .status,
+                "cancelled"
+            );
+            assert!(!rt.verified_dashboard_endpoint().unwrap().3);
+            choice = rt.apply_pending_transaction(None).await;
+            assert_eq!(choice.status, "impactConfirmationRequired");
+        }
+        let receipt = rt
+            .confirm_runtime_impact_choice(choice.impact_confirmation.unwrap())
+            .await;
+        assert_eq!(receipt.status, "hotApplied", "{enabled}");
+        assert_eq!(rt.status().pid, pid1);
+        assert_eq!(rt.status().clash_api_port, st.clash_api_port);
+        assert_eq!(rt.core_generation(), generation);
+        assert_eq!(rt.verified_dashboard_endpoint().unwrap().3, enabled);
+        assert!(!rt.pending_changes().pending_apply);
+        assert!(old_control.get_runtime_capabilities().await.is_err());
+        let response = dashboard_http
+            .client()
+            .get(format!("http://127.0.0.1:{}/dashboard/", st.clash_api_port))
+            .send()
+            .await
+            .unwrap();
+        if enabled {
+            assert_eq!(response.status(), reqwest::StatusCode::OK);
+            assert_eq!(
+                response.text().await.unwrap(),
+                "<!doctype html><title>controlled fixture</title>"
+            );
+        } else {
+            assert_eq!(response.status(), reqwest::StatusCode::NOT_FOUND);
+        }
+        assert!(!rt
+            .management_api()
+            .await
+            .groups_snapshot()
+            .await
+            .unwrap()
+            .is_empty());
+
+        hits_a.store(0, Ordering::SeqCst);
+        drive_traffic_through_proxy(mixed).await;
+        assert!(hits_a.load(Ordering::SeqCst) > 0);
+        assert_eq!(hits_b.load(Ordering::SeqCst), 0);
+    }
+
     // Structural edit is deferred first. Only explicit confirmation may change PID.
     let mixed2 = free_port();
     let mut cfg_port = two_node_config_ports(mixed2, "node-b", pa, pb);
-    cfg_port["singboxDashboard"] = true.into();
+    cfg_port["singboxDashboard"] = false.into();
     rt.config.save_full(&cfg_port).expect("落盘应成功");
     let out = rt.switch_mode(cfg_port).await;
     println!("[④] switch_mode（改 mixedPort {mixed} → {mixed2}）→ {out:?}");
@@ -5457,6 +5544,7 @@ async fn real_core_hot_switch_keeps_pid() {
         mixed2,
         "timer must use the exact confirmed snapshot and commit R only after core readiness"
     );
+    assert!(!rt.verified_dashboard_endpoint().unwrap().3);
     println!("[④] 旧核已退、新核监听 {mixed2} → 重启路径完好 ✓");
 
     rt.stop().await.expect("停核应成功");

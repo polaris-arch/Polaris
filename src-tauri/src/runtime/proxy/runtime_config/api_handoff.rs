@@ -602,21 +602,51 @@ fn operation_matches(
         )
 }
 
+pub(super) fn serves_dashboard(config: &SingBoxConfig) -> bool {
+    config.services.iter().flatten().any(|service| {
+        service
+            .dashboard
+            .as_ref()
+            .is_some_and(|dashboard| dashboard.enabled)
+    })
+}
+
+pub(super) fn only_dashboard_preference_changed(old: &Value, next: &Value) -> bool {
+    let (Some(before), Some(after)) = (old.as_object(), next.as_object()) else {
+        return false;
+    };
+    let key = "singboxDashboard";
+    before.get(key) != after.get(key)
+        && before
+            .iter()
+            .all(|(k, value)| k == key || after.get(k) == Some(value))
+        && after.keys().all(|k| k == key || before.contains_key(k))
+}
+
 impl ProxyRuntime {
     pub(super) fn api_saved_projection_for(
         &self,
         next: &Value,
         baseline: &RuntimeConfigBaseline,
+        same_endpoint_dashboard_toggle: bool,
     ) -> Option<ApiProjectionPlan> {
         let old = self.current_config.read().ok()?.as_ref()?.clone();
-        let mut before = old.as_object()?.clone();
-        let mut after = next.as_object()?.clone();
-        for key in ["controlApiPort", "clashApiSecret"] {
-            before.remove(key);
-            after.remove(key);
-        }
-        if before != after {
-            return None;
+        if same_endpoint_dashboard_toggle {
+            // The paired Core authorized a fresh generation at the same endpoint.
+            // Keep credentials, the listener and every other saved field pinned.
+            if !only_dashboard_preference_changed(&old, next) {
+                return None;
+            }
+        } else {
+            let mut before = old.as_object()?.clone();
+            let mut after = next.as_object()?.clone();
+            for key in ["controlApiPort", "clashApiSecret"] {
+                before.remove(key);
+                after.remove(key);
+            }
+            if before != after {
+                return None;
+            }
         }
         let old_digest = super::super::prerequisite::digest(&old).ok()?;
         let new_digest = super::super::prerequisite::digest(next).ok()?;
@@ -916,22 +946,30 @@ impl ProxyRuntime {
     }
 
     /// The dashboard stays bound to one verified API listener, even across a same-port handoff.
-    pub(crate) fn verified_dashboard_endpoint(&self) -> Option<(Arc<ApiRelayEpoch>, u16, String)> {
+    pub(crate) fn verified_dashboard_endpoint(
+        &self,
+    ) -> Option<(Arc<ApiRelayEpoch>, u16, String, bool)> {
         let _publication = self.gate.lock_generation_publication();
         if !self.core_running() {
             return None;
         }
         self.with_verified_runtime_api_baseline(|b| {
             let e = b.management.as_ref().filter(|e| !e.secret.is_empty())?;
-            Some((b.api_epoch.clone(), e.port, e.secret.clone()))
+            Some((
+                b.api_epoch.clone(),
+                e.port,
+                e.secret.clone(),
+                b.dashboard_enabled,
+            ))
         })
     }
 
     pub(crate) fn dashboard_epoch_is_current(&self, epoch: &Arc<ApiRelayEpoch>) -> bool {
         let _publication = self.gate.lock_generation_publication();
         self.core_running()
-            && self.with_verified_runtime_api_baseline(|b| Some(Arc::ptr_eq(&b.api_epoch, epoch)))
-                == Some(true)
+            && self.with_verified_runtime_api_baseline(|b| {
+                Some(b.dashboard_enabled && Arc::ptr_eq(&b.api_epoch, epoch))
+            }) == Some(true)
     }
     pub(super) async fn confirm_runtime_api_handoff(
         self: &Arc<Self>,
@@ -1139,6 +1177,7 @@ impl ProxyRuntime {
             b.api_handed_off = true;
             b.management = Some(h.endpoint.clone());
             b.api_epoch = h.next_epoch.clone();
+            b.dashboard_enabled = serves_dashboard(&pending.generated);
             b.control = Some(Arc::new(client));
             status.clash_api_port = h.endpoint.port;
             *confirmed_active = accepted.status.active.clone();
@@ -1154,7 +1193,7 @@ impl ProxyRuntime {
             self.bind_runtime_api_control(pending.generation, control);
         }
         if let Some(emitter) = self.error_emitter.get() {
-            emitter.refresh_dashboard_endpoint();
+            emitter.refresh_dashboard_endpoint(Some(h.next_epoch.clone()));
         }
         self.gen_changed.notify_waiters();
         // Only the former borrower set was sealed; no unrelated App generation,

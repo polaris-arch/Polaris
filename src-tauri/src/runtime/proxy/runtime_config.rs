@@ -399,6 +399,7 @@ pub(super) struct RuntimeConfigBaseline {
     management: Option<ApiEndpoint>,
     control: Option<Arc<SingBoxApiClient>>,
     api_epoch: Arc<ApiRelayEpoch>,
+    dashboard_enabled: bool,
     api_saved_projection: Option<api_handoff::ApiSavedProjection>,
     api_handed_off: bool,
     pub(super) api_log_handoff: Option<super::core_log::CoreLogHandoff>,
@@ -1828,6 +1829,7 @@ impl ProxyRuntime {
                 management: ApiEndpoint::from_generated(&generated),
                 control: None,
                 api_epoch: Arc::default(),
+                dashboard_enabled: api_handoff::serves_dashboard(&generated),
                 api_saved_projection: None,
                 api_handed_off: false,
                 api_log_handoff: None,
@@ -3025,6 +3027,13 @@ impl ProxyRuntime {
             {
                 deps.tailscale_api_port = requested;
             }
+            let platform = Platform::parse(&deps.platform);
+            if !dashboard_enabled_on(platform, previous.singbox_dashboard)
+                && dashboard_enabled_on(platform, typed.singbox_dashboard)
+            {
+                deps.dashboard_serve_dir =
+                    super::core_binary::resolve_dashboard_serve_dir(self.config.dir());
+            }
         }
 
         deps.observed_tailnet_addresses = self.accepted_tailnet_for_config(
@@ -3662,8 +3671,10 @@ impl ProxyRuntime {
                 );
                 return decline(result);
             }
+            let same_endpoint_dashboard_toggle =
+                api_generation_handoff && baseline.management.as_ref() == Some(&target);
             let Some(projection) = self
-                .api_saved_projection_for(&candidate, &baseline)
+                .api_saved_projection_for(&candidate, &baseline, same_endpoint_dashboard_toggle)
                 .filter(|projection| projection.targets == targets)
             else {
                 let result = restart_choice(
@@ -4590,6 +4601,7 @@ impl ProxyRuntime {
                 management: previous.management.clone(),
                 control: previous.control.clone(),
                 api_epoch: previous.api_epoch.clone(),
+                dashboard_enabled: previous.dashboard_enabled,
                 api_saved_projection,
                 api_handed_off: previous.api_handed_off,
                 api_log_handoff: previous.api_log_handoff.clone(),
@@ -6628,7 +6640,8 @@ pub(super) fn structural_runtime_change(old: &Value, new: &Value, platform: Plat
         || ["mixedPort", "httpPort"]
             .iter()
             .any(|key| old.get(*key) != new.get(*key))
-        || dashboard_enabled(old) != dashboard_enabled(new)
+        || (dashboard_enabled(old) != dashboard_enabled(new)
+            && !api_handoff::only_dashboard_preference_changed(old, new))
         || structural_tun_change(old.get("tunConfig"), new.get("tunConfig"))
         || super::dns_takeover::host_dns_takeover_changed(platform, old, new)
 }
