@@ -12,11 +12,14 @@ const translate = (key: string, vars?: Record<string, unknown>): string => {
   if (typeof value !== 'string') throw new Error(`missing ${key}`);
   return value.replace(/\{\{(\w+)\}\}/g, (_, name: string) => String(vars?.[name] ?? ''));
 };
-vi.mock('react-i18next', () => ({ useTranslation: () => ({ t: translate }) }));
+vi.mock('react-i18next', async (importOriginal) => ({
+  ...await importOriginal<typeof import('react-i18next')>(),
+  useTranslation: () => ({ t: translate }),
+}));
 
 const { asMeshRouteReport, meshRouteState, meshRouteSummaryKey, MobileMeshRouteEvidence } =
   await import('./MobileMeshRouteEvidence');
-const { meshRouteMatchesVisibleConfig, meshRouteRuleHints } = await import('./mesh-route-context');
+const { meshRouteMatchesVisibleConfig, meshRouteRuleHints, verifiedRunningMeshRouteIds } = await import('./mesh-route-context');
 
 const node = (id: string, protocol = 'tailscale'): ServerConfig =>
   ({ id, name: id, protocol, address: `${id}.example`, port: 443 }) as ServerConfig;
@@ -55,10 +58,19 @@ describe('mobile running report versus visible edit', () => {
     report.snapshot.loadEvidence = 'runtimeCommitted';
     expect(asMeshRouteReport(report)).not.toBeNull();
     expect(meshRouteState(report, 'a')).toBe('full');
+    expect(verifiedRunningMeshRouteIds(report, 1)).toContain('a');
+    expect(verifiedRunningMeshRouteIds(report, 1)).not.toContain('plain');
+    expect(verifiedRunningMeshRouteIds(report, 2)).toEqual(new Set());
+    expect(verifiedRunningMeshRouteIds(report, undefined)).toEqual(new Set());
+    report.results[0].unknownReasons = ['fileLoadUnacknowledged'];
+    expect(verifiedRunningMeshRouteIds(report, 1)).not.toContain('a');
+    report.results[0].unknownReasons = [];
+    expect(verifiedRunningMeshRouteIds({ ...report, totalCandidateCount: 4 }, 1)).toEqual(new Set());
     const markup = details(report, 'a', false);
     expect(markup).toContain(translate('mobileMeshRouteEvidence.load.runtimeCommitted'));
     expect(markup).toContain(translate('mobileMeshRouteEvidence.loadedRanges'));
     report.snapshot.snapshotStale = true;
+    expect(verifiedRunningMeshRouteIds(report, 1)).toEqual(new Set());
     expect(details(report, 'a', false)).not.toContain(translate('mobileMeshRouteEvidence.loadedRanges'));
     expect(asMeshRouteReport({ ...report, snapshot: { ...report.snapshot, loadEvidence: 'unrecognized' } })).toBeNull();
   });

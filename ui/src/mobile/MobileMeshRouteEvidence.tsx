@@ -1,7 +1,7 @@
 import type { CSSProperties, ReactElement } from 'react';
 import { useTranslation } from 'react-i18next';
 import { revealOnToggle } from '@/components/reveal';
-import { meshInfoRowText, meshRuntimeRows } from '@/components/hover-cards/MeshInfoHoverCard';
+import { meshInfoRowText, meshRuntimeRows } from '@/domain/mesh-route-evidence';
 import type { MeshRouteReport, MeshRouteResolution, MeshRouteUnknownReason, SourcedCidr } from '@/contracts/mesh-route-report';
 import type { ServerConfig } from '@/contracts/types';
 import type { TailscaleStatusEvent } from '@/contracts/tailscale-status';

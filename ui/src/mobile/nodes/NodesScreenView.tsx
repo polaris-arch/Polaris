@@ -311,7 +311,8 @@ function NodeRow({
             {row.lanOnly && <span className="mn-pill warn">{t('nodes.lanOnly')}</span>}
             {row.stagedOnly && <span className="mn-pill warn">{t('mobileHelp.stagedNode')}</span>}
           </span>
-          {hasMeshRoute && <span className="mn-route-summary">{t(meshRouteSummaryKey(
+          {hasMeshRoute && <span className="mn-route-summary">{t(row.meshRouteRunningVerified
+            ? 'mobileMeshRouteEvidence.summary.runningVerified' : meshRouteSummaryKey(
             row.meshRouteReport ?? null, row.server.id, row.meshRoutePrevious, row.meshRouteLegacy,
             row.meshRouteContextMismatch,
           ))}</span>}

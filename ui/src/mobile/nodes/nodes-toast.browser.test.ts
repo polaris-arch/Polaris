@@ -15,6 +15,8 @@ import { useMobileNodeDeletion } from '/src/mobile/nodes/node-deletion';
 import { MobileToaster } from '/src/mobile/MobileToaster';
 import { useStagedConfigStore } from '/src/store/staged-config-store';
 import { useMobileFormStore } from '/src/mobile/forms/form-store';
+import meshFixture from '/src/contracts/mesh-route-report.fixture.json';
+import { configBaseVersion } from '/src/lib/staged-config';
 import { i18nReady } from '/src/i18n';
 import '/src/styles/tokens.resolved.css';
 import '/src/mobile/theme.css';
@@ -34,9 +36,9 @@ Object.defineProperty(navigator, 'clipboard', { configurable: true, value: {
 } });
 api.server.generateUrl = async () => 'vless://example';
 api.server.delete = async () => { test.deleted++; };
-api.config.meshRouteReport = async () => { test.meshReads++; return null; };
-test.projectStatus = (meshRouteSourceRevision, uptime = 0) => useAppStore.getState().setProxyStatus({
-  running: true, mainGeneration: 1, meshRouteSourceRevision, uptime,
+api.config.meshRouteReport = async () => { test.meshReads++; return test.meshReport ?? null; };
+test.projectStatus = (meshRouteSourceRevision, uptime = 0, mainGeneration = 1) => useAppStore.getState().setProxyStatus({
+  running: true, mainGeneration, meshRouteSourceRevision, uptime,
 });
 api.server.tailscaleStateExists = async ids => {
   if (mode === 'ts-account-unknown') throw Error('state unavailable');
@@ -44,9 +46,34 @@ api.server.tailscaleStateExists = async ids => {
 };
 const server = mode?.startsWith('warp') ? warp : mode?.startsWith('ts-') ? tailscale : node;
 const saved = { servers: [server], subscriptions: [], selectedServerId: ${JSON.stringify(DIRECT_SERVER_ID)} };
+const meshMode = mode === 'ts-mesh-report';
 useAppStore.setState({ servers: saved.servers, config: saved,
-  invalidNodes: [], proxyStatus: { running: mode?.startsWith('warp') === true || mode?.startsWith('ts-') === true },
+  invalidNodes: [], proxyStatus: { running: mode?.startsWith('warp') === true || mode?.startsWith('ts-') === true,
+    ...(meshMode ? { mainGeneration: 1 } : {}) },
   switchServer: async id => { test.switched.push(id); return { status: mode === 'ts-restarting' ? 'restarting' : 'applied' }; } });
+if (meshMode) {
+  const pending = { added: [], modified: [], removed: [], restartDeferred: true };
+  useAppStore.setState({ config: { ...saved, mixedPort: 10809 }, pendingChanges: pending });
+  test.meshReport = {
+    ...meshFixture,
+    matchingSavedConfigVersion: null, totalCandidateCount: 1,
+    snapshot: {
+      ...meshFixture.snapshot, scope: 'applied', configSource: 'running',
+      configVersion: configBaseVersion({ ...saved, mixedPort: 10808 }),
+      runGeneration: 1, loadEvidence: 'runtimeCommitted',
+      candidates: [{ ...meshFixture.snapshot.candidates[0], serverId: server.id }],
+    },
+    results: [{ ...meshFixture.results[0], serverId: server.id }],
+  };
+  test.advanceReport = (runGeneration) => {
+    test.meshReport = { ...test.meshReport, snapshot: { ...test.meshReport.snapshot, runGeneration } };
+  };
+  test.replaceNode = () => {
+    const replacement = { ...server, name: '替换节点', tailscaleSettings: { controlUrl: 'https://replacement.example' } };
+    useAppStore.setState({ servers: [replacement], config: { ...saved, mixedPort: 10809, servers: [replacement] },
+      pendingChanges: { ...pending, modified: [server.id] } });
+  };
+}
 const staged = mode === 'warp-staged' || mode === 'warp-staged-retry';
 useStagedConfigStore.setState({ enabled: staged, entries: [] });
 if (staged) {
@@ -105,10 +132,21 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile node copy comp
   }, 30_000);
   afterAll(async () => { await browser?.close(); await server?.close(); });
 
-  it('refreshes the open nodes report only when the mesh evidence changes', async () => {
+  it('shows verified running evidence across an unrelated pending edit and refreshes on evidence or generation changes', async () => {
     const page = await browser.newPage({ viewport: { width: 390, height: 844 }, locale: 'zh-CN' });
     try {
-      await page.goto(`${origin}/__nodes-toast?mode=ts-account-existing`);
+      await page.goto(`${origin}/__nodes-toast?mode=ts-mesh-report`);
+      await page.locator('.mn-seg').filter({ hasText: '组网' }).click();
+      const summary = page.locator('.mn-route-summary');
+      await expect.poll(() => summary.textContent()).toBe('网段 · 运行配置已核实');
+      const details = page.getByRole('button', { name: '查看Tailscale说明' });
+      await details.click();
+      const report = page.locator('[data-mesh-route-scope="unmatchedConfig"]');
+      await report.waitFor();
+      await report.getByText('ts-1', { exact: true }).click();
+      await report.getByText(/运行配置报告的结果/).waitFor();
+      await page.keyboard.press('Escape');
+      await expect.poll(() => details.evaluate((element) => document.activeElement === element)).toBe(true);
       const reads = () => page.evaluate(() => (window as any).__nodeToastTest?.meshReads);
       await expect.poll(reads).toBe(1);
       await page.evaluate(() => (window as any).__nodeToastTest.projectStatus(undefined, 1));
@@ -117,6 +155,19 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile node copy comp
       await page.evaluate(() => (window as any).__nodeToastTest.projectStatus(2, 2));
       await page.evaluate(() => (window as any).__nodeToastTest.projectStatus(4));
       await expect.poll(reads).toBe(3);
+      await page.evaluate(() => (window as any).__nodeToastTest.projectStatus(4, 0, 2));
+      await expect.poll(reads).toBe(4);
+      await expect.poll(() => summary.textContent()).toBe('网段 · 归属待确认');
+      await page.evaluate(() => {
+        const test = (window as any).__nodeToastTest;
+        test.advanceReport(2);
+        test.projectStatus(6, 0, 2);
+      });
+      await expect.poll(reads).toBe(5);
+      await expect.poll(() => summary.textContent()).toBe('网段 · 运行配置已核实');
+      await page.evaluate(() => (window as any).__nodeToastTest.replaceNode());
+      await expect.poll(reads).toBe(6);
+      await expect.poll(() => summary.textContent()).toBe('网段 · 归属待确认');
     } finally {
       await page.close();
     }

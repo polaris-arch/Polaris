@@ -3249,6 +3249,7 @@
       "pending": "Ranges · load unconfirmed",
       "empty": "Ranges · no participating node",
       "absent": "Ranges · awaiting evidence",
+      "runningVerified": "Ranges · running configuration verified",
       "full": "Ranges · no overlap found",
       "partial": "Ranges · partial overlap",
       "none": "Ranges · all overlap",

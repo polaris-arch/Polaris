@@ -24,13 +24,14 @@ import { fileURLToPath } from 'node:url';
 import { renderToStaticMarkup } from 'react-dom/server';
 import type { ServerConfig } from '@/contracts/types';
 import type { TailscaleStatusEvent } from '@/contracts/tailscale-status';
+import { meshRuntimeRows } from '@/domain/mesh-route-evidence';
 
 vi.mock('react-i18next', () => ({
   initReactI18next: { type: '3rdParty', init: () => {} },
   useTranslation: () => ({ t: (key: string) => key, i18n: { language: 'zh-CN' } }),
 }));
 
-const { MeshInfoRows, meshConfigRows, meshRuntimeRows } = await import('./MeshInfoHoverCard');
+const { MeshInfoRows, meshConfigRows } = await import('./MeshInfoHoverCard');
 
 // ── 样本 ────────────────────────────────────────────────────────────────────────
 const TS: ServerConfig = {

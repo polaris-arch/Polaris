@@ -63,6 +63,7 @@ export interface NodeRowVM {
   readonly meshRouteLegacy?: boolean;
   /** Running report does not describe this visible edit, even if the server ID is unchanged. */
   readonly meshRouteContextMismatch?: boolean;
+  readonly meshRouteRunningVerified?: boolean;
   readonly meshRouteNames?: ReadonlyMap<string, string>;
   /** 是否渲染删除入口（订阅节点为 false —— 删了下次对账会拉回来）。 */
   readonly deletable: boolean;

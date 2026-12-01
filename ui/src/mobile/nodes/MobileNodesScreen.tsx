@@ -88,7 +88,7 @@ import { deriveMeshTunnelHealth } from '@/domain/mesh-tunnel-health';
 import { invalidNodeReasonText } from '@/domain/invalid-node-reason';
 import { subscriptionErrorDetail } from '@/domain/subscription-error-text';
 import { refreshSubscriptionWithToast } from '@/domain/subscription-refresh';
-import { stagedOnlyIds } from '@/lib/staged-config';
+import { configCanonicalText, stagedOnlyIds } from '@/lib/staged-config';
 import { useVpnStatusStore } from '@/store/use-vpn-status-store';
 import {
   invalidNodeIndex,
@@ -99,7 +99,7 @@ import {
 } from '@/components/screens/nodes/nodes-logic';
 import type { MeshRouteReport } from '@/contracts/mesh-route-report';
 import { asMeshRouteReport } from '../MobileMeshRouteEvidence';
-import { meshRouteMatchesVisibleConfig } from '../mesh-route-context';
+import { meshRouteMatchesVisibleConfig, verifiedRunningMeshRouteIds } from '../mesh-route-context';
 import { projectVisibleServers } from '@/components/screens/nodes/nodes-list-projection';
 import {
   notInPoolMessage,
@@ -148,7 +148,10 @@ export function MobileNodesScreen(): ReactElement {
   const proxyStatus = useAppStore(s => s.proxyStatus);
   const actualId = configuredExitId(proxyStatus, savedConfig);
   const proxyRunning = useAppStore((s) => !!s.proxyStatus?.running);
+  const mainGeneration = proxyStatus?.mainGeneration;
   const meshRouteSourceRevision = useAppStore((s) => s.proxyStatus?.meshRouteSourceRevision);
+  const pendingChanges = useAppStore((s) => s.pendingChanges);
+  const saving = useStagedConfigStore((s) => s.saveStatus === 'saving');
   const connectBusy = useAppStore((s) =>
     s.proxyStatus?.starting === true || s.proxyStarting ? 'starting' : s.proxyStopping ? 'stopping' : undefined,
   );
@@ -249,7 +252,7 @@ export function MobileNodesScreen(): ReactElement {
     return () => {
       meshRouteEpoch.current += 1;
     };
-  }, [config, servers, selectedServerId, proxyRunning, meshRouteSourceRevision]);
+  }, [config, servers, selectedServerId, proxyRunning, mainGeneration, meshRouteSourceRevision]);
   const serverNameById = useMemo(
     () => new Map(servers.map((s) => [s.id, s.name])),
     [servers],
@@ -258,6 +261,18 @@ export function MobileNodesScreen(): ReactElement {
     () => meshRouteMatchesVisibleConfig(meshRoute.report, config, { servers }),
     [meshRoute.report, config, servers],
   );
+  const meshRoutePrevious = meshRoute.previous || (mainGeneration !== undefined &&
+    meshRoute.report?.snapshot.configSource === 'running' &&
+    meshRoute.report.snapshot.runGeneration !== mainGeneration);
+  const verifiedRunningMeshNodes = useMemo(() => {
+    if (meshReportMatchesScreen || meshRoutePrevious || !proxyRunning || proxyStatus?.starting || saving) return undefined;
+    const verified = verifiedRunningMeshRouteIds(meshRoute.report, mainGeneration);
+    if (verified.size === 0) return undefined;
+    // Pending node changes can veto a row label. They do not bind the running report to the saved edit.
+    for (const id of [...pendingChanges.added, ...pendingChanges.modified, ...pendingChanges.removed]) verified.delete(id);
+    return new Map(diskServers.filter((server) => verified.has(server.id)).map((server) => [server.id, server]));
+  }, [meshReportMatchesScreen, meshRoutePrevious, proxyRunning, proxyStatus?.starting, saving,
+    meshRoute.report, mainGeneration, pendingChanges, diskServers]);
 
   // ── 写操作：唯一出口 `runWrite`（IA 裁定 #14）─────────────────────────────
   const switchServer = useAppStore((s) => s.switchServer);
@@ -589,6 +604,7 @@ export function MobileNodesScreen(): ReactElement {
         const mesh = activeGroup?.isMesh === true || source?.kind === 'mesh' || isMeshNode(server);
         const meshRouteContextMismatch = mesh && meshRoute.report?.snapshot.configSource === 'running' &&
           (!meshReportMatchesScreen || stagedOnly.has(server.id));
+        const verifiedSavedNode = meshRouteContextMismatch ? verifiedRunningMeshNodes?.get(server.id) : undefined;
         const reason = speedTestBlockReason(server, speedTestCaps, stagedOnly.has(server.id));
         return {
           server,
@@ -606,9 +622,11 @@ export function MobileNodesScreen(): ReactElement {
           stagedOnly: stagedOnly.has(server.id),
           meshRouteReport: mesh ? meshRoute.report : undefined,
           observedTailnet: observedTailscaleForNode(observedTailnets, diskServers, server),
-          meshRoutePrevious: meshRoute.previous,
+          meshRoutePrevious,
           meshRouteLegacy: meshRoute.legacy,
           meshRouteContextMismatch,
+          meshRouteRunningVerified: verifiedSavedNode !== undefined &&
+            (verifiedSavedNode === server || configCanonicalText(verifiedSavedNode) === configCanonicalText(server)),
           meshRouteNames: meshRouteContextMismatch ? undefined : serverNameById,
           deletable: server.subscriptionId === undefined,
           transport: transferSummary(server),
@@ -627,6 +645,8 @@ export function MobileNodesScreen(): ReactElement {
       invalidIndex,
       meshRoute,
       meshReportMatchesScreen,
+      meshRoutePrevious,
+      verifiedRunningMeshNodes,
       observedTailnets,
       diskServers,
       serverNameById,

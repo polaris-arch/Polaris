@@ -22,6 +22,22 @@ export function meshRouteMatchesVisibleConfig(
   return true;
 }
 
+export function verifiedRunningMeshRouteIds(report: MeshRouteReport | null, generation: number | undefined): Set<string> {
+  const verified = new Set<string>();
+  if (!report || !meshRouteIsApplied(report) || report.snapshot.runGeneration !== generation ||
+      report.unknownReasons.length > 0 || report.totalCandidateCount !== report.snapshot.candidates.length ||
+      report.results.length !== report.snapshot.candidates.length) return verified;
+  report.snapshot.candidates.forEach((candidate, index) => {
+    const result = report.results[index];
+    if (result.serverId === candidate.serverId && candidate.generated && candidate.matchCidrs !== null &&
+        candidate.unknownReasons.length === 0 && result.unknownReasons.length === 0 && result.effective !== null &&
+        result.coverage !== 'unknown' && result.blockedBy.every((block) => block.confirmed)) {
+      verified.add(candidate.serverId);
+    }
+  });
+  return verified;
+}
+
 /** Per-rule hints need a proved intersection with the same visible configuration. */
 export function meshRouteRuleHints(
   report: MeshRouteReport | null,
