@@ -624,16 +624,20 @@ fn structural_restart_tracks_the_effective_lan_listener() {
 #[test]
 fn structural_restart_tracks_the_platform_takeover() {
     let system = runnable_config_fixture();
+    let mut omitted = system.clone();
+    omitted.as_object_mut().unwrap().remove("proxyModeType");
     let mut tun = system.clone();
     tun["proxyModeType"] = json!("tun");
     let mut manual = system.clone();
     manual["proxyModeType"] = json!("manual");
 
     for platform in [Platform::Android, Platform::Ios] {
+        assert!(!structural_runtime_change(&omitted, &tun, platform));
         assert!(!structural_runtime_change(&system, &tun, platform));
         assert!(!structural_runtime_change(&manual, &tun, platform));
     }
     for platform in [Platform::Linux, Platform::Mac, Platform::Win] {
+        assert!(!structural_runtime_change(&omitted, &system, platform));
         assert!(structural_runtime_change(&system, &tun, platform));
         assert!(structural_runtime_change(&system, &manual, platform));
     }

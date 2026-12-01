@@ -6537,9 +6537,11 @@ pub(super) fn structural_runtime_change(old: &Value, new: &Value, platform: Plat
     use polaris_config_engine::user_config::ProxyModeType;
 
     let effective_takeover = |mode: Option<&Value>| {
-        ProxyModeType::deserialize(mode?)
-            .ok()
-            .map(|mode| mode.effective_on(platform))
+        let mode = match mode {
+            Some(value) => ProxyModeType::deserialize(value).ok()?,
+            None => ProxyModeType::default(),
+        };
+        Some(mode.effective_on(platform))
     };
     let old_takeover = old.get("proxyModeType");
     let new_takeover = new.get("proxyModeType");
