@@ -16,7 +16,7 @@ use super::endpoint_routes::{
 use super::inbounds::tun_rule_targeted_servers;
 use super::tailnet_membership::{
     complete_roster_addresses, normalize_source_hosts, source_addresses_fit, EndpointRoster,
-    PeerObservation, Peers, RouteMembership, TailnetIdentity,
+    PeerObservation, PeerOwner, Peers, RouteMembership, TailnetIdentity,
 };
 use super::tun_route_exclude::{
     bypass_carve_guard_contains, mobile_tailnet_route_carve, normalize_tun_exclude_cidr,
@@ -97,6 +97,43 @@ pub struct IosTailnetRouteIntent {
     pub base: Vec<String>,
     pub endpoints: BTreeMap<String, BoundTailnet>,
     pub initial_hosts: ObservedTailnetAddresses,
+    pub initial_applied: BTreeMap<IpAddr, PeerOwner>,
+}
+
+impl IosTailnetRouteIntent {
+    /// Verify that the handed-off claims reproduce the host's exact table.
+    pub fn handoff_exclusions(&self) -> Option<Vec<String>> {
+        for (ip, owner) in &self.initial_applied {
+            let binding = self
+                .endpoints
+                .values()
+                .find(|binding| binding.id == owner.endpoint)?;
+            if !binding.participates
+                || !self.exclusions.engaged.contains(&binding.id)
+                || binding.identity != owner.identity
+                || !self
+                    .initial_hosts
+                    .get(&binding.id)?
+                    .contains(&ip.to_string())
+            {
+                return None;
+            }
+            self.exclusions.carve(&self.base, *ip)?;
+        }
+        self.exclusions_for(&self.initial_applied)
+    }
+
+    fn exclusions_for(&self, members: &BTreeMap<IpAddr, PeerOwner>) -> Option<Vec<String>> {
+        let carve = members
+            .keys()
+            .filter_map(|address| self.exclusions.carve(&self.base, *address))
+            .collect::<Vec<_>>();
+        if carve.is_empty() && self.base.len() <= MAX_NATIVE_EXCLUSIONS {
+            Some(self.base.clone())
+        } else {
+            subtract_cidrs_bounded(&self.base, &carve, MAX_NATIVE_EXCLUSIONS)
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -166,11 +203,15 @@ impl IosTailnetPlanner {
     #[must_use]
     pub fn new(mut intent: IosTailnetRouteIntent) -> Self {
         let hosts = std::mem::take(&mut intent.initial_hosts);
+        let applied = Arc::new(std::mem::take(&mut intent.initial_applied));
         Self {
             intent: Arc::new(intent),
             hosts,
-            membership: RouteMembership::default(),
-            applied: Peers::default(),
+            membership: RouteMembership {
+                desired: applied.clone(),
+                ..RouteMembership::default()
+            },
+            applied,
             retired: Arc::default(),
         }
     }
@@ -278,17 +319,10 @@ impl IosTailnetPlanner {
                 required_sources.insert(tailnet_rule_file_base(&owner.endpoint));
             }
         }
-        let carve = membership
-            .desired
-            .keys()
-            .filter_map(|address| self.intent.exclusions.carve(&self.intent.base, *address))
-            .collect::<Vec<_>>();
-        let exclusions = if carve.is_empty() && self.intent.base.len() <= MAX_NATIVE_EXCLUSIONS {
-            self.intent.base.clone()
-        } else {
-            subtract_cidrs_bounded(&self.intent.base, &carve, MAX_NATIVE_EXCLUSIONS)
-                .ok_or("tailnet native exclusion table exceeds its bound")?
-        };
+        let exclusions = self
+            .intent
+            .exclusions_for(&membership.desired)
+            .ok_or("tailnet native exclusion table exceeds its bound")?;
         let mut sources = BTreeMap::new();
         let mut total = 0;
         for binding in self.intent.endpoints.values() {

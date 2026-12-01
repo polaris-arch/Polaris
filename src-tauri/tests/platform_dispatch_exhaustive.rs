@@ -4507,7 +4507,7 @@ const CFG_REGISTRY: &[CfgSite] = &[
     (
         "src-tauri/src/runtime/proxy/tailnet_rules/mobile_routes.rs",
         "target_os = \"ios\"",
-        6,
+        7,
         IosSide::DiffersRight,
         "The iOS leg uses only the original Ready PacketTunnel receipt to hand off, pause, restore and rebind the route writer.",
     ),

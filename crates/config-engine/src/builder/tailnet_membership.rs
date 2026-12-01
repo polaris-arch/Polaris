@@ -28,7 +28,7 @@ impl TailnetIdentity {
     }
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct PeerOwner {
     pub endpoint: String,
     pub identity: TailnetIdentity,

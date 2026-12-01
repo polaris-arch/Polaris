@@ -159,7 +159,7 @@ fn ios_exclusion_policy_matches_late_member_addition_and_withdrawal() {
         BoundTailnet, IosNativeRoutePolicy, IosTailnetPlanner, IosTailnetRouteIntent,
         IosTailnetStatus, Peer,
     };
-    use crate::builder::tailnet_membership::TailnetIdentity;
+    use crate::builder::tailnet_membership::{PeerOwner, TailnetIdentity};
     use crate::user_config::cidr::cidr_contains;
 
     let mut config = tun_config_with_ts_node(vec!["10.1.0.0/16".into()]);
@@ -206,6 +206,7 @@ fn ios_exclusion_policy_matches_late_member_addition_and_withdrawal() {
         )]
         .into(),
         initial_hosts: [("ts1".into(), vec!["100.65.7.1".into()])].into(),
+        initial_applied: Default::default(),
     };
     let mut planner = IosTailnetPlanner::new(intent.clone());
     let mut frame = IosTailnetStatus {
@@ -236,6 +237,66 @@ fn ios_exclusion_policy_matches_late_member_addition_and_withdrawal() {
         .exclusions
         .iter()
         .any(|prefix| cidr_contains(prefix, "100.65.7.9")));
+    let installed_with_a = present.exclusions.clone();
+    let mut handoff = intent.clone();
+    handoff
+        .initial_hosts
+        .get_mut("ts1")
+        .unwrap()
+        .extend(frame.peers[0].addresses.clone());
+    let known_owner = PeerOwner {
+        endpoint: "ts1".into(),
+        identity: handoff.endpoints["endpoint"].identity.clone(),
+        peer: "peer".into(),
+    };
+    handoff.initial_applied = frame.peers[0]
+        .addresses
+        .iter()
+        .map(|address| (address.parse().unwrap(), known_owner.clone()))
+        .collect();
+    assert_eq!(
+        handoff.handoff_exclusions().as_ref(),
+        Some(&installed_with_a)
+    );
+    let mut stale = handoff.clone();
+    stale.endpoints.get_mut("endpoint").unwrap().identity.epoch = Some("other".into());
+    assert!(stale.handoff_exclusions().is_none());
+    let mut incomplete = handoff.clone();
+    incomplete.initial_hosts.get_mut("ts1").unwrap().pop();
+    assert!(incomplete.handoff_exclusions().is_none());
+    let mut user_owned = handoff.clone();
+    user_owned.exclusions.explicit.push("100.65.7.8/32".into());
+    assert!(user_owned.handoff_exclusions().is_none());
+    let handoff = serde_json::from_slice(&serde_json::to_vec(&handoff).unwrap()).unwrap();
+    let mut provider = IosTailnetPlanner::new(handoff);
+    let initial = provider.plan(&[]).unwrap();
+    assert!(initial.sources.is_empty());
+    assert!(initial.exclusions == installed_with_a);
+    frame.peers.push(Peer {
+        id: Some("new-peer".into()),
+        addresses: vec!["100.65.7.9".into(), "fd42::a".into()],
+        expired: false,
+        online: true,
+    });
+    let b = provider.plan(std::slice::from_ref(&frame)).unwrap();
+    assert!(b.sources["tailnet-ts1"].content.contains("fd42::a/128"));
+    for host in ["100.65.7.8", "fd42::9", "100.65.7.9", "fd42::a"] {
+        assert!(!b
+            .exclusions
+            .iter()
+            .any(|prefix| cidr_contains(prefix, host)));
+    }
+    b.confirm(&mut provider);
+    frame.peers.pop();
+    let withdraw_b = provider.plan(std::slice::from_ref(&frame)).unwrap();
+    assert!(!withdraw_b.sources["tailnet-ts1"]
+        .content
+        .contains("fd42::a"));
+    assert!(withdraw_b.exclusions == installed_with_a);
+    assert!(withdraw_b
+        .exclusions
+        .iter()
+        .any(|prefix| cidr_contains(prefix, "10.1.0.4")));
     present.confirm(&mut planner);
     frame.peers[0].addresses.clear(); // incomplete evidence must preserve the accepted table
     let incomplete = planner.plan(std::slice::from_ref(&frame)).unwrap();

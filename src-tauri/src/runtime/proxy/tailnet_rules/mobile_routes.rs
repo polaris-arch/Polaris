@@ -801,10 +801,12 @@ impl ProxyRuntime {
                 return None;
             }
             if state.limited
+                || state.mobile_routes.generation != generation
                 || state.mobile_routes.updating
                 || state.mobile_routes.native_unconfirmed
-                || !state.mobile_routes.applied.is_empty()
-                || !state.mobile_routes.membership.desired.is_empty()
+                || state.mobile_routes.pending_source.is_some()
+                || state.mobile_routes.applied != state.mobile_routes.membership.desired
+                || !state.mobile_routes.membership.conflicts.is_empty()
                 || apply_pending
             {
                 return None;
@@ -884,23 +886,34 @@ impl ProxyRuntime {
                 .clone()?;
             let intent = IosTailnetRouteIntent {
                 exclusions: policy,
-                base: base.clone(),
+                initial_applied: state.mobile_routes.applied.as_ref().clone(),
                 endpoints,
                 initial_hosts,
+                base,
             };
+            // The existing writer activation attests this table without changing it.
+            let installed = state
+                .mobile_routes
+                .exclusions
+                .as_deref()
+                .unwrap_or(&intent.base);
+            if intent.handoff_exclusions()?.as_slice() != installed.as_slice() {
+                return None;
+            }
+            let installed = installed.clone();
             let planner = serde_json::to_string(&intent).ok()?;
             let token = context.token;
             let sequence = state.ios_writer_sequence.checked_add(1)?;
             state.ios_writer_sequence = sequence;
             state.ios_writer = Some((generation, token, sequence));
             Some(Some((
-                receipt, active, base, digests, planner, token, sequence,
+                receipt, active, installed, digests, planner, token, sequence,
             )))
         };
         let Some(request) = capture() else {
             return false;
         };
-        let Some((receipt, active, base, digests, planner, token, sequence)) = request else {
+        let Some((receipt, active, installed, digests, planner, token, sequence)) = request else {
             return true;
         };
         let runtime = Arc::clone(self);
@@ -947,7 +960,7 @@ impl ProxyRuntime {
                     update_tailnet_route_writer(
                         &receipt,
                         &graph,
-                        &base,
+                        &installed,
                         Some(TailnetRouteSource {
                             instance,
                             revision,
@@ -960,14 +973,26 @@ impl ProxyRuntime {
                 )
             }
             .await;
-            if request.is_none() || matches!(request, Some(TailnetRouteOutcome::Retained(_))) {
+            let resume_host =
+                request.is_none() || matches!(request, Some(TailnetRouteOutcome::Retained(_)));
+            {
                 let _publication = runtime.gate.lock_generation_publication();
                 if let Ok(mut state) = runtime.tailnet_routes.lock() {
                     if state.ios_writer == Some((generation, token, sequence)) {
-                        state.ios_writer = None;
+                        if resume_host {
+                            state.ios_writer = None;
+                        } else if matches!(request, Some(TailnetRouteOutcome::Applied))
+                            && state.mobile_routes.generation == generation
+                        {
+                            state.mobile_routes = MobileTailnetRoutes {
+                                generation,
+                                ..Default::default()
+                            };
+                        }
                     }
                 }
-                drop(_publication);
+            }
+            if resume_host {
                 runtime.schedule_mobile_tailnet_routes(generation);
             }
         });
@@ -1077,6 +1102,11 @@ impl ProxyRuntime {
                     Some(read)
                 } else {
                     routes.updating = false;
+                    #[cfg(target_os = "ios")]
+                    if !routes.applied.is_empty() {
+                        drop(state);
+                        self.schedule_ios_tailnet_writer(generation);
+                    }
                     return;
                 }
             };
@@ -1528,6 +1558,25 @@ async fn mobile_tailnet_pending_sources_can_reopen_only_on_new_exact_proof() {
         revision: 2,
     });
     let mut routes = MobileTailnetRoutes::default();
+    let peers = Arc::new(BTreeMap::from([(
+        "100.65.7.8".parse().unwrap(),
+        PeerOwner {
+            endpoint: "a".into(),
+            identity: polaris_config_engine::builder::tailnet_membership::TailnetIdentity {
+                authority: "private-fixture".into(),
+                epoch: Some("birth".into()),
+                stable_id: Some("self".into()),
+                retired: false,
+            },
+            peer: "peer".into(),
+        },
+    )]));
+    routes.membership.desired = peers.clone();
+    routes.finish(peers.clone(), Ok((peers, vec!["100.65.7.9/32".into()])));
+    assert!(
+        !routes.needs_update(0) && !routes.source_read_ready(),
+        "resuming after a retained handoff cannot requeue unchanged host routes"
+    );
     routes.observe_source_publication();
     assert!(routes.take_source_read().is_none());
     routes.finish(
