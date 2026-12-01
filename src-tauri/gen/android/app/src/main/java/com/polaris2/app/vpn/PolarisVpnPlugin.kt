@@ -104,6 +104,7 @@ class TailnetRouteArgs {
     lateinit var effectiveDigest: String
     lateinit var controlRevision: String
     lateinit var deadlineElapsedMillis: String
+    var positiveRoutes: Boolean = false
     lateinit var expected: List<String>
     lateinit var target: List<String>
 }
@@ -764,14 +765,11 @@ class PolarisVpnPlugin(private val activity: Activity) : Plugin(activity) {
 
     @Command
     fun applyTailnetRouteExclusions(invoke: Invoke) {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
-            invoke.reject("android: route handover requires Android 13", "ANDROID_TUN_ROUTE_UNSUPPORTED")
-            return
-        }
         val worker = Thread({
             var appliedBeforeReply = false
             try {
                 val args = invoke.parseArgs(TailnetRouteArgs::class.java)
+                check(args.positiveRoutes == (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU))
                 val target = MainKernelExactTarget(args.runId, args.birthNonce)
                 check(target.isValid() && args.nonce.length in 1..128)
                 val graph = AndroidTunRouteGraph(args.incarnation, args.appliedRevision.toLong(), args.effectiveDigest, args.controlRevision.toLong())

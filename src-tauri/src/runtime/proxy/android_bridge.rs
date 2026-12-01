@@ -483,6 +483,7 @@ pub(super) async fn apply_tailnet_route_exclusions(
         effective_digest: String,
         control_revision: String,
         deadline_elapsed_millis: String,
+        positive_routes: bool,
         expected: Vec<String>,
         target: Vec<String>,
     }
@@ -501,6 +502,25 @@ pub(super) async fn apply_tailnet_route_exclusions(
     let plugin = match plugin_handle() {
         Ok(plugin) => plugin,
         Err((message, _)) => return Retained(message),
+    };
+    // Before API 33 VpnService accepts included ranges only, the same
+    // complement that Libbox installs when opening the original interface.
+    let Some(api) = android_system_properties::AndroidSystemProperties::new()
+        .get("ro.build.version.sdk")
+        .and_then(|value| value.parse::<u32>().ok())
+    else {
+        return Retained("Android 无法读取系统路由 API 版本".into());
+    };
+    let positive_routes = api < 33;
+    let project = |excluded: &[String]| {
+        if positive_routes {
+            polaris_config_engine::user_config::cidr::subtract_cidrs(
+                &["0.0.0.0/0".into(), "::/0".into()],
+                excluded,
+            )
+        } else {
+            excluded.to_vec()
+        }
     };
     // Same clock as Android SystemClock.elapsedRealtime, including device sleep.
     // A Tauri invoke queued past its waiter must not start a late VPN change.
@@ -521,8 +541,9 @@ pub(super) async fn apply_tailnet_route_exclusions(
             effective_digest: effective_digest.into(),
             control_revision: control_revision.to_string(),
             deadline_elapsed_millis: (elapsed_millis + STOP_TIMEOUT.as_millis()).to_string(),
-            expected: expected.to_vec(),
-            target: target.to_vec(),
+            positive_routes,
+            expected: project(expected),
+            target: project(target),
         },
         STOP_TIMEOUT,
         None,
