@@ -314,6 +314,9 @@ pub struct ProxyStatus {
     #[cfg(any(target_os = "android", target_os = "ios"))]
     #[serde(default, skip_serializing_if = "is_false")]
     pub tailnet_reconnect_required: bool,
+    /// Changes when mobile mesh source bytes need another report read.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mesh_route_source_revision: Option<u64>,
     /// Read-time Android system VPN observation, separate from App-owned readiness.
     #[cfg(target_os = "android")]
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -1678,6 +1681,8 @@ pub struct ProxyRuntime {
     tailnet_reconnect_config: AtomicU64,
     /// 只读路由审计：仅存本轮实际生成的 CIDR/文件基线，不存凭据或整份 sing-box config。
     mesh_route_run: RwLock<Option<MeshRouteRunEvidence>>,
+    #[cfg(any(target_os = "android", target_os = "ios"))]
+    mesh_route_source_refresh: Mutex<Option<mesh_route_report::MeshRouteSourceRefresh>>,
     /// 本进程 tailnet 文件成功写入/失败尝试的单调代；变更后不再宣称 startupReady。
     tailnet_file_write_epoch: AtomicU64,
     tailnet_file_write_lock: Mutex<()>,
@@ -1952,6 +1957,8 @@ impl ProxyRuntime {
             #[cfg(any(target_os = "android", target_os = "ios", test))]
             tailnet_reconnect_config: AtomicU64::new(0),
             mesh_route_run: RwLock::new(None),
+            #[cfg(any(target_os = "android", target_os = "ios"))]
+            mesh_route_source_refresh: Mutex::new(None),
             tailnet_file_write_epoch: AtomicU64::new(0),
             network_epoch: AtomicU64::new(0),
             coex: Arc::default(),

@@ -148,6 +148,7 @@ export function MobileNodesScreen(): ReactElement {
   const proxyStatus = useAppStore(s => s.proxyStatus);
   const actualId = configuredExitId(proxyStatus, savedConfig);
   const proxyRunning = useAppStore((s) => !!s.proxyStatus?.running);
+  const meshRouteSourceRevision = useAppStore((s) => s.proxyStatus?.meshRouteSourceRevision);
   const connectBusy = useAppStore((s) =>
     s.proxyStatus?.starting === true || s.proxyStarting ? 'starting' : s.proxyStopping ? 'stopping' : undefined,
   );
@@ -248,7 +249,7 @@ export function MobileNodesScreen(): ReactElement {
     return () => {
       meshRouteEpoch.current += 1;
     };
-  }, [config, servers, selectedServerId, proxyRunning]);
+  }, [config, servers, selectedServerId, proxyRunning, meshRouteSourceRevision]);
   const serverNameById = useMemo(
     () => new Map(servers.map((s) => [s.id, s.name])),
     [servers],

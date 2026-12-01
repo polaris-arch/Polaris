@@ -50,6 +50,7 @@ export interface ProxyStatus {
   reconnectRequired?: boolean;
   /** The mobile TUN has pending Tailscale route changes that require a reconnect. */
   tailnetReconnectRequired?: boolean;
+  meshRouteSourceRevision?: number;
   /** Live Android system VPN observation without App-owned route or runtime custody. */
   androidSystemVpn?: 'starting' | 'ready' | 'closing' | 'unavailable';
   /** An iOS system VPN observation without this host's managed Core. */

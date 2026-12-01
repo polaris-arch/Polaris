@@ -2714,6 +2714,7 @@ impl ProxyRuntime {
             reconnect_required: false,
             #[cfg(any(target_os = "android", target_os = "ios"))]
             tailnet_reconnect_required: false,
+            mesh_route_source_revision: None,
             #[cfg(target_os = "android")]
             android_system_vpn: None,
             #[cfg(target_os = "ios")]
@@ -5963,6 +5964,8 @@ pub(super) enum RuleContentAck {
     ManagedSource { instance: i64, revision: u64 },
 }
 
+pub(super) const RULE_CONTENT_ACK_TIMEOUT: Duration = Duration::from_secs(3);
+
 pub(super) async fn wait_rule_content_ack<F, Fut, E>(
     expected: &BTreeMap<String, String>,
     mut instance: Option<i64>,
@@ -5977,7 +5980,7 @@ where
     >,
 {
     let tags = expected.keys().cloned().collect::<Vec<_>>();
-    tokio::time::timeout(Duration::from_secs(3), async {
+    tokio::time::timeout(RULE_CONTENT_ACK_TIMEOUT, async {
         while is_current() {
             let status = status(tags.clone()).await.ok()?;
             let instance = *instance.get_or_insert(status.instance_started_at_unix_nano);

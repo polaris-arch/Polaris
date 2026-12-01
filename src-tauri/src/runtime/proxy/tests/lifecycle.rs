@@ -1507,6 +1507,7 @@ fn proxy_status_serializes_camel_case_contract() {
         reconnect_required: true,
         #[cfg(any(target_os = "android", target_os = "ios"))]
         tailnet_reconnect_required: true,
+        mesh_route_source_revision: Some(4),
         #[cfg(target_os = "android")]
         android_system_vpn: None,
         #[cfg(target_os = "ios")]
@@ -1517,6 +1518,7 @@ fn proxy_status_serializes_camel_case_contract() {
     let v = serde_json::to_value(&s).unwrap();
     assert_eq!(v["running"], true);
     assert_eq!(v["mainGeneration"], 7);
+    assert_eq!(v["meshRouteSourceRevision"], 4);
     assert_eq!(v["actualServerId"], "measured-node");
     #[cfg(any(target_os = "android", target_os = "ios"))]
     {

@@ -4428,6 +4428,48 @@ const CFG_REGISTRY: &[CfgSite] = &[
         "Existing STATUS readers can read one authenticated frame from a surviving iOS provider without managed custody.",
     ),
     (
+        "src-tauri/src/runtime/proxy/ts_exit.rs",
+        "any(target_os = \"android\", target_os = \"ios\")",
+        2,
+        IosSide::WithAndroid,
+        "Only the mobile STATUS writer captures the source change edge for managed rule receipts.",
+    ),
+    (
+        "src-tauri/src/runtime/proxy.rs",
+        "any(target_os = \"android\", target_os = \"ios\")",
+        2,
+        IosSide::WithAndroid,
+        "The active managed rule acknowledgement task belongs to the mobile runtime.",
+    ),
+    (
+        "src-tauri/src/runtime/proxy/lifecycle.rs",
+        "any(target_os = \"android\", target_os = \"ios\")",
+        1,
+        IosSide::WithAndroid,
+        "Mobile status publishes the current managed mesh receipt revision.",
+    ),
+    (
+        "src-tauri/src/runtime/proxy/mesh_route_report.rs",
+        "any(target_os = \"android\", target_os = \"ios\")",
+        4,
+        IosSide::WithAndroid,
+        "The mobile report shares one on-demand source check against the running managed Core.",
+    ),
+    (
+        "src-tauri/src/runtime/proxy/mesh_route_report.rs",
+        "any(target_os = \"android\", target_os = \"ios\", test)",
+        3,
+        IosSide::WithAndroid,
+        "Mobile report revision and bounded source readback are shared with the host tests.",
+    ),
+    (
+        "src-tauri/src/commands/config.rs",
+        "any(target_os = \"android\", target_os = \"ios\")",
+        1,
+        IosSide::WithAndroid,
+        "Read a changed mobile rule-source acknowledgement when the existing report is requested.",
+    ),
+    (
         "src-tauri/src/runtime/proxy/tailnet_rules/mobile_routes.rs",
         "any(target_os = \"android\", target_os = \"ios\")",
         1,
@@ -5145,7 +5187,8 @@ const IOS_SIDE_CENSUS: &[(&str, usize)] = &[
     // event name (1), app setup (5), and startup observation (2).
     // Both mobile targets now use the same generation-bound Tailnet reconnect projection.
     // The shared mobile route lane adds ten Android/iOS branches.
-    ("WithAndroid", 191),
+    // Mobile rule-source evidence adds thirteen shared Android/iOS branches.
+    ("WithAndroid", 204),
 ];
 
 /// 「债」的两个格子。同样只写名字，不写 `IosSide::`，理由同 [`IOS_SIDE_CENSUS`]。

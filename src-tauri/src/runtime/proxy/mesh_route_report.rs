@@ -4,6 +4,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::io::Read;
 use std::path::Path;
 use std::sync::atomic::Ordering;
+#[cfg(any(target_os = "android", target_os = "ios"))]
+use std::sync::Arc;
 
 use polaris_config_engine::builder::endpoint_routes::{
     resolve_mesh_route_snapshot, ForceRouteLeg, MeshRouteCandidate, MeshRouteConfigSource,
@@ -40,6 +42,7 @@ pub(super) struct MeshRouteRunEvidence {
     pub(super) core_config_path: Option<String>,
     pub(super) core_config_sha256: Option<String>,
     pub(super) write_epoch: u64,
+    pub(super) config_generation: Option<u64>,
     pub(super) tailnet_token: Option<u64>,
     pub(super) run_generation: u64,
     pub(super) ready_at_ms: Option<u64>,
@@ -48,6 +51,25 @@ pub(super) struct MeshRouteRunEvidence {
     pub(super) dns_owner_server_id: Option<String>,
     pub(super) preceding_exceptions: Vec<String>,
 }
+
+#[cfg(any(target_os = "android", target_os = "ios", test))]
+impl MeshRouteRunEvidence {
+    fn has_submitted_rule_sources(&self) -> bool {
+        self.core_config_path.is_none()
+            && self.core_config_sha256.is_some()
+            && !self.diagnostics_limited
+            && !self.file_baselines.is_empty()
+    }
+
+    pub(super) fn needs_submitted_rule_ack(&self, epoch: u64) -> bool {
+        self.has_submitted_rule_sources()
+            && (self.write_epoch != epoch
+                || (self.eligible_for_ack && self.load_evidence == MeshRouteLoadEvidence::Unknown))
+    }
+}
+
+#[cfg(any(target_os = "android", target_os = "ios"))]
+pub(super) type MeshRouteSourceRefresh = ((u64, u64), std::sync::Weak<tokio::sync::OnceCell<()>>);
 
 fn read_bounded(path: &str, limit: usize) -> Result<String, MeshRouteUnknownReason> {
     let file = std::fs::File::open(path).map_err(|_| MeshRouteUnknownReason::FileReadFailed)?;
@@ -145,6 +167,44 @@ fn rule_set_tag<'a>(config: &'a SingBoxConfig, path: &str) -> Option<&'a str> {
         .filter(|rule| rule.path.as_deref() == Some(path));
     let rule = matching.next()?;
     matching.next().is_none().then_some(rule.tag.as_str())
+}
+
+fn mesh_rule_digests(
+    files: &BTreeMap<String, String>,
+    config: &SingBoxConfig,
+) -> Option<BTreeMap<String, String>> {
+    let mut expected = BTreeMap::new();
+    for (path, content) in files {
+        let tag = rule_set_tag(config, path)?.to_owned();
+        if expected
+            .insert(tag, polaris_updater::sha256_hex(content.as_bytes()))
+            .is_some()
+        {
+            return None;
+        }
+    }
+    Some(expected)
+}
+
+#[cfg(any(target_os = "android", target_os = "ios", test))]
+pub(super) fn refreshed_mesh_rule_files(
+    evidence: &MeshRouteRunEvidence,
+) -> Option<BTreeMap<String, String>> {
+    let mut remaining = MAX_TOTAL_RULE_FILE_BYTES;
+    let mut files = BTreeMap::new();
+    for path in evidence
+        .candidates
+        .iter()
+        .filter_map(|entry| entry.external_path.as_ref())
+    {
+        if let std::collections::btree_map::Entry::Vacant(entry) = files.entry(path.clone()) {
+            let content = read_bounded(path, remaining.min(MAX_RULE_FILE_BYTES)).ok()?;
+            parse_cidrs(&content).ok()?;
+            remaining -= content.len();
+            entry.insert(content);
+        }
+    }
+    (!files.is_empty()).then_some(files)
 }
 
 pub(super) fn submitted_mesh_rule_ack(
@@ -390,6 +450,7 @@ impl ProxyRuntime {
             core_config_path: core_config_path.map(|path| path.to_string_lossy().into_owned()),
             core_config_sha256,
             write_epoch: epoch_after,
+            config_generation: None,
             tailnet_token: None,
             run_generation,
             ready_at_ms: None,
@@ -425,21 +486,9 @@ impl ProxyRuntime {
         if evidence.file_baselines.is_empty() {
             return true;
         }
-        let expected: BTreeMap<String, String> = evidence
-            .file_baselines
-            .iter()
-            .filter_map(|(path, content)| {
-                rule_set_tag(config, path).map(|tag| {
-                    (
-                        tag.to_owned(),
-                        polaris_updater::sha256_hex(content.as_bytes()),
-                    )
-                })
-            })
-            .collect();
-        if expected.len() != evidence.file_baselines.len() {
+        let Some(expected) = mesh_rule_digests(&evidence.file_baselines, config) else {
             return false;
-        }
+        };
         tokio::time::timeout_at(tokio::time::Instant::from_std(deadline), async {
             let tags = expected.keys().cloned().collect();
             let Ok(status) = control.get_rule_set_status(tags).await else {
@@ -508,6 +557,7 @@ impl ProxyRuntime {
             evidence.eligible_for_ack = false;
         }
         evidence.ready_at_ms = Some(ready_at_ms);
+        evidence.config_generation = self.coex.accepted_config_generation();
         if let Ok(mut slot) = self.mesh_route_run.write() {
             if self.gate.generation() != evidence.run_generation {
                 return;
@@ -520,21 +570,36 @@ impl ProxyRuntime {
     /// generation change, after releasing the inner gate. Recovery may clear
     /// `limited`, but only a new real receipt may regrant ACK. Never make correctness depend on a poll.
     /// This acquires no state/config/gate lock and cannot revoke a different run.
-    pub(super) fn invalidate_tailnet_route_ack(&self, generation: u64, token: Option<u64>) {
+    pub(super) fn invalidate_tailnet_route_ack(&self, generation: u64, token: Option<u64>) -> bool {
         if let Ok(mut slot) = self.mesh_route_run.write() {
             if let Some(current) = slot
                 .as_mut()
                 .filter(|run| run.run_generation == generation && run.tailnet_token == token)
             {
+                let epoch = self.tailnet_file_write_epoch.load(Ordering::SeqCst) & !1;
+                let revoked = current.eligible_for_ack
+                    || current.load_evidence == MeshRouteLoadEvidence::FileWrittenUnacknowledged
+                    || current.write_epoch != epoch;
                 current.load_evidence = MeshRouteLoadEvidence::Unknown;
                 current.eligible_for_ack = false;
+                current.write_epoch = epoch;
+                return revoked;
             }
         }
+        false
     }
 
     /// Caller has validated Plan/Apply identity and candidate digest. Recheck local
     /// source baselines without pretending the startup file was rewritten.
-    pub(super) fn publish_mesh_route_runtime_receipt(&self, mut evidence: MeshRouteRunEvidence) {
+    pub(super) fn publish_mesh_route_runtime_receipt(&self, evidence: MeshRouteRunEvidence) {
+        self.publish_mesh_route_runtime_receipt_if(evidence, || true);
+    }
+
+    fn publish_mesh_route_runtime_receipt_if(
+        &self,
+        mut evidence: MeshRouteRunEvidence,
+        current: impl FnOnce() -> bool,
+    ) {
         let _publication = self.gate.lock_generation_publication();
         if self
             .tailnet_context()
@@ -562,11 +627,188 @@ impl ProxyRuntime {
             MeshRouteLoadEvidence::FileWrittenUnacknowledged
         };
         evidence.ready_at_ms = self.status().start_time;
+        if !current() {
+            return;
+        }
+        evidence.config_generation = self.coex.accepted_config_generation();
         if let Ok(mut slot) = self.mesh_route_run.write() {
             if self.gate.generation() == evidence.run_generation {
                 *slot = Some(evidence);
             }
         }
+    }
+
+    #[cfg(any(target_os = "android", target_os = "ios", test))]
+    pub(super) fn mesh_route_source_revision(&self, status: &super::ProxyStatus) -> Option<u64> {
+        if !status.running || status.starting || status.start_time.is_none() {
+            return None;
+        }
+        let epoch = self.tailnet_file_write_epoch.load(Ordering::SeqCst) & !1;
+        let slot = self.mesh_route_run.read().ok()?;
+        let evidence = slot.as_ref()?;
+        (evidence.run_generation == status.main_generation
+            && evidence.ready_at_ms == status.start_time
+            && evidence.has_submitted_rule_sources()
+            && (evidence.write_epoch != epoch
+                || evidence.eligible_for_ack
+                || evidence.load_evidence == MeshRouteLoadEvidence::FileWrittenUnacknowledged))
+            .then_some(epoch)
+    }
+
+    #[cfg(any(target_os = "android", target_os = "ios"))]
+    pub(crate) async fn refresh_mesh_route_sources(&self) {
+        let status = self.status();
+        let Some(write_epoch) = status.mesh_route_source_revision else {
+            return;
+        };
+        let Some(config_generation) = self.coex.accepted_config_generation() else {
+            return;
+        };
+        let evidence = self.mesh_route_run.read().ok().and_then(|slot| {
+            slot.as_ref()
+                .filter(|evidence| {
+                    evidence.run_generation == status.main_generation
+                        && evidence.ready_at_ms == status.start_time
+                        && evidence.config_generation == Some(config_generation)
+                        && evidence.needs_submitted_rule_ack(write_epoch)
+                })
+                .cloned()
+        });
+        let Some(evidence) = evidence else {
+            return;
+        };
+        let key = (status.main_generation, write_epoch);
+        let check = {
+            let Ok(mut active) = self.mesh_route_source_refresh.lock() else {
+                return;
+            };
+            if let Some(check) = active
+                .as_ref()
+                .filter(|(held, _)| *held == key)
+                .and_then(|(_, check)| check.upgrade())
+            {
+                check
+            } else {
+                let check = Arc::new(tokio::sync::OnceCell::new());
+                *active = Some((key, Arc::downgrade(&check)));
+                check
+            }
+        };
+        // A failed batch lives only while its callers are waiting. An actual
+        // later request can check the same source again after Core catches up.
+        check.get_or_init(|| async {
+            if let Some(lease) = self.runtime_api_relay_borrow() {
+                tokio::select! {
+                    biased;
+                    () = lease.cancelled() => {},
+                    _ = tokio::time::timeout(super::startup::RULE_CONTENT_ACK_TIMEOUT,
+                        self.confirm_mesh_route_sources(evidence, write_epoch, config_generation)) => {},
+                }
+            }
+        }).await;
+    }
+
+    #[cfg(any(target_os = "android", target_os = "ios"))]
+    async fn confirm_mesh_route_sources(
+        &self,
+        mut evidence: MeshRouteRunEvidence,
+        write_epoch: u64,
+        config_generation: u64,
+    ) {
+        use super::startup::{wait_rule_content_ack, RuleContentAck};
+        let generation = evidence.run_generation;
+        let Some(context) = self
+            .tailnet_context()
+            .filter(|context| context.generation == generation && !context.suspended)
+        else {
+            return;
+        };
+        let client = match self.runtime_management_client(generation).await {
+            Ok(client) => client,
+            Err(()) => return,
+        };
+        let current = || {
+            client.captured_transport_live()
+                && self.gate.generation() == generation
+                && self.tailnet_file_write_epoch.load(Ordering::SeqCst) == write_epoch
+                && self.coex.accepted_config_generation() == Some(config_generation)
+                && self.tailnet_routes.lock().is_ok_and(|state| {
+                    !state.limited
+                        && state.active.as_ref().is_some_and(|active| {
+                            !active.suspended && active.token == context.token
+                        })
+                })
+        };
+        if !current() {
+            return;
+        }
+        let source_changed = evidence.write_epoch != write_epoch;
+        let files = if source_changed {
+            let Some(files) = refreshed_mesh_rule_files(&evidence) else {
+                return;
+            };
+            files
+        } else {
+            std::mem::take(&mut evidence.file_baselines)
+        };
+        let Some((expected, accepted)) =
+            self.runtime_config_baseline.read().ok().and_then(|slot| {
+                let baseline = slot
+                    .as_ref()
+                    .filter(|baseline| baseline.generation == generation)?;
+                let config = &baseline.generated;
+                evidence
+                    .candidates
+                    .iter()
+                    .all(|entry| actual_rule_present(config, entry))
+                    .then_some(())?;
+                Some((
+                    mesh_rule_digests(&files, config)?,
+                    baseline.observed_active.clone()?,
+                ))
+            })
+        else {
+            return;
+        };
+        let Some(ack) = wait_rule_content_ack(
+            &expected,
+            None,
+            true,
+            |tags| client.get_rule_set_status(tags),
+            current,
+        )
+        .await
+        else {
+            return;
+        };
+        if source_changed && !matches!(ack, RuleContentAck::ManagedSource { .. }) {
+            return;
+        }
+        if !client.get_runtime_capabilities().await.is_ok_and(|caps| {
+            caps.active.as_ref().is_some_and(|active| {
+                RuleContentAck::matches_route_graph(Some(ack), &accepted, active)
+            })
+        }) {
+            return;
+        }
+        let old_epoch = evidence.write_epoch;
+        let old_ready = evidence.ready_at_ms;
+        let config_binding = evidence.config_binding.clone();
+        evidence.file_baselines = files;
+        evidence.tailnet_token = Some(context.token);
+        evidence.write_epoch = write_epoch;
+        evidence.eligible_for_ack = true;
+        self.publish_mesh_route_runtime_receipt_if(evidence, || {
+            current()
+                && self.mesh_route_run.read().is_ok_and(|slot| {
+                    slot.as_ref().is_some_and(|latest| {
+                        latest.write_epoch == old_epoch
+                            && latest.ready_at_ms == old_ready
+                            && latest.config_binding == config_binding
+                            && latest.needs_submitted_rule_ack(write_epoch)
+                    })
+                })
+        });
     }
 
     /// A report may have cloned StartupReady before another reader revoked it.

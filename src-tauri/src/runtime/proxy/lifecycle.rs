@@ -545,6 +545,10 @@ impl ProxyRuntime {
         }
         #[cfg(not(any(target_os = "android", target_os = "ios")))]
         let _ = snap;
+        #[cfg(any(target_os = "android", target_os = "ios"))]
+        {
+            snap.mesh_route_source_revision = self.mesh_route_source_revision(snap);
+        }
     }
 
     /// Actual ready-core snapshot, updated only after startup succeeds; saved/pending configuration is separate.

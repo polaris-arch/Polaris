@@ -298,10 +298,14 @@ pub struct SavedMeshRouteReport {
     reason = "Tauri IPC command owns its deserialized payload across the call"
 )]
 #[tauri::command]
-pub fn mesh_route_report(state: State<'_, AppRuntime>) -> ApiResponse<SavedMeshRouteReport> {
+pub async fn mesh_route_report(
+    state: State<'_, AppRuntime>,
+) -> Result<ApiResponse<SavedMeshRouteReport>, ()> {
     use polaris_config_engine::builder::endpoint_routes::{
         resolve_mesh_route_snapshot, MeshRouteConfigSource,
     };
+    #[cfg(any(target_os = "android", target_os = "ios"))]
+    state.proxy().refresh_mesh_route_sources().await;
     // Keep the lifecycle fence separate from the config that produced the evidence.
     let before = state.proxy().running_config_snapshot();
     let saved_revision = state.config().saved_revision();
@@ -327,7 +331,7 @@ pub fn mesh_route_report(state: State<'_, AppRuntime>) -> ApiResponse<SavedMeshR
         bound.report.unknown_reasons = reasons;
         bound.matching_saved_config_version = None;
     }
-    ApiResponse::ok(bound)
+    Ok(ApiResponse::ok(bound))
 }
 
 /// 配置的**内容版本**（spec §2.3.3）：渲染端投影经 `stable_stringify` 后取 FNV-1a 32 位短 hash。

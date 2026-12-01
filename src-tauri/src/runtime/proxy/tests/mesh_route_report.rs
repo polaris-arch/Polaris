@@ -255,6 +255,11 @@ async fn final_gate_external_reads_retained_file_not_new_observation_projection(
         MeshRouteScope::PersistedUnknown
     );
     assert!(unconfirmed.matching_saved_config_version.is_none());
+    {
+        let slot = rt.mesh_route_run.read().unwrap();
+        let pending = slot.as_ref().unwrap();
+        assert!(pending.needs_submitted_rule_ack(pending.write_epoch));
+    }
     status.rule_sets[0].watcher_state = "managed-source".into();
     assert!(!submitted_mesh_rule_ack(&expected, &status, 2));
     rt.publish_mesh_route_run(
@@ -272,7 +277,83 @@ async fn final_gate_external_reads_retained_file_not_new_observation_projection(
         cold.matching_saved_config_version,
         cold.report.snapshot.config_version
     );
+    {
+        let slot = rt.mesh_route_run.read().unwrap();
+        let acknowledged = slot.as_ref().unwrap();
+        assert!(!acknowledged.needs_submitted_rule_ack(acknowledged.write_epoch));
+    }
     assert!(!core_path.exists());
+
+    // A learned peer changes the real source bytes without starting a new VPN.
+    // Persisted bytes alone revoke the old claim until the full source is loaded.
+    let updated = super::super::tailnet_rules::tailnet_rule_file_json(&[
+        "32.0.0.28/32".into(),
+        "32.0.0.29/32".into(),
+    ]);
+    let previous_revision = rt.mesh_route_source_revision(&rt.status());
+    rt.write_tailnet_file_with_epoch(&rule_path, &updated, false)
+        .unwrap();
+    let changed_revision = rt.mesh_route_source_revision(&rt.status());
+    assert_ne!(changed_revision, previous_revision);
+    let changing = rt.mesh_route_report(Some(&raw));
+    assert_eq!(
+        changing.report.snapshot.scope,
+        MeshRouteScope::PersistedUnknown
+    );
+    assert!(changing.matching_saved_config_version.is_none());
+    let mut refresh = rt.mesh_route_run.read().unwrap().clone().unwrap();
+    let files = crate::runtime::proxy::mesh_route_report::refreshed_mesh_rule_files(&refresh)
+        .expect("real changed source");
+    assert_eq!(files[rule_path.to_str().unwrap()], updated);
+    let changed_digest = polaris_updater::sha256_hex(updated.as_bytes());
+    let expected = BTreeMap::from([(status.rule_sets[0].tag.clone(), changed_digest.clone())]);
+    assert!(!submitted_mesh_rule_ack(&expected, &status, 2));
+    status.rule_sets[0].revision = 2;
+    status.rule_sets[0].active_digest = changed_digest;
+    assert!(submitted_mesh_rule_ack(&expected, &status, 2));
+    let mut whole_group = expected;
+    whole_group.insert(
+        "another-source".into(),
+        polaris_updater::sha256_hex(b"other bytes"),
+    );
+    assert!(!submitted_mesh_rule_ack(&whole_group, &status, 2));
+    refresh.file_baselines = files;
+    refresh.write_epoch = rt.tailnet_file_write_epoch.load(Ordering::SeqCst);
+    refresh.eligible_for_ack = true;
+    rt.publish_mesh_route_runtime_receipt(refresh);
+    assert_eq!(
+        rt.mesh_route_source_revision(&rt.status()),
+        changed_revision
+    );
+    let recovered = rt.mesh_route_report(Some(&raw));
+    assert_eq!(
+        recovered.report.snapshot.load_evidence,
+        MeshRouteLoadEvidence::RuntimeCommitted
+    );
+    assert_eq!(recovered.report.snapshot.scope, MeshRouteScope::Applied);
+    assert!(recovered.matching_saved_config_version.is_some());
+    assert!(recovered.report.results[0]
+        .requested
+        .iter()
+        .any(|entry| entry.cidr == "32.0.0.29/32"));
+    let token = rt.tailnet_context().map(|context| context.token);
+    let generation = rt.gate.generation();
+    assert!(rt.invalidate_tailnet_route_ack(generation, token));
+    assert!(!rt.invalidate_tailnet_route_ack(generation, token));
+    assert_eq!(rt.mesh_route_source_revision(&rt.status()), None);
+    assert_eq!(
+        changed_revision,
+        Some(rt.tailnet_file_write_epoch.load(Ordering::SeqCst))
+    );
+    {
+        let slot = rt.mesh_route_run.read().unwrap();
+        let revoked = slot.as_ref().unwrap();
+        assert!(!revoked.needs_submitted_rule_ack(revoked.write_epoch));
+    }
+    assert_eq!(
+        rt.mesh_route_report(Some(&raw)).report.snapshot.scope,
+        MeshRouteScope::PersistedUnknown
+    );
     // Keep the existing tests of separately missing or unparseable disk rules.
     std::fs::write(&core_path, &gate.config_json).unwrap();
 
@@ -555,6 +636,7 @@ fn ready_evidence(
         core_config_path: Some(core_path.to_string_lossy().into_owned()),
         core_config_sha256: Some(polaris_updater::verify::sha256_hex(b"{}")),
         write_epoch: rt.tailnet_file_write_epoch.load(Ordering::SeqCst),
+        config_generation: None,
         tailnet_token: rt.tailnet_context().map(|context| context.token),
         run_generation: rt.gate.generation(),
         ready_at_ms: None,

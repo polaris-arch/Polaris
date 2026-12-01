@@ -25,7 +25,7 @@ const mode = new URLSearchParams(location.search).get('mode');
 const node = { id: 'node-a', name: '测试节点', protocol: 'vless', address: '198.51.100.7', port: 443 };
 const warp = { id: 'warp-1', name: 'WARP', protocol: 'wireguard', address: 'engage.cloudflareclient.com', port: 2408 };
 const tailscale = { id: 'ts-1', name: 'Tailscale', protocol: 'tailscale', address: '', port: 0, tailscaleSettings: {} };
-const test = window.__nodeToastTest = { failCopy: true, writes: [], opened: 0, deleted: 0, switched: [], hotOnlyDeletes: 0 };
+const test = window.__nodeToastTest = { failCopy: true, writes: [], opened: 0, deleted: 0, switched: [], hotOnlyDeletes: 0, meshReads: 0 };
 test.entries = () => useStagedConfigStore.getState().entries;
 test.forms = () => useMobileFormStore.getState().stack.map(form => ({kind: form.kind, serverId: form.serverId}));
 test.selected = () => useAppStore.getState().selectedServerId;
@@ -34,7 +34,10 @@ Object.defineProperty(navigator, 'clipboard', { configurable: true, value: {
 } });
 api.server.generateUrl = async () => 'vless://example';
 api.server.delete = async () => { test.deleted++; };
-api.config.meshRouteReport = async () => null;
+api.config.meshRouteReport = async () => { test.meshReads++; return null; };
+test.projectStatus = (meshRouteSourceRevision, uptime = 0) => useAppStore.getState().setProxyStatus({
+  running: true, mainGeneration: 1, meshRouteSourceRevision, uptime,
+});
 api.server.tailscaleStateExists = async ids => {
   if (mode === 'ts-account-unknown') throw Error('state unavailable');
   return { [ids[0]]: mode === 'ts-account-existing' };
@@ -101,6 +104,23 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile node copy comp
     browser = await chromium.launch({ headless: true, executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH });
   }, 30_000);
   afterAll(async () => { await browser?.close(); await server?.close(); });
+
+  it('refreshes the open nodes report only when the mesh evidence changes', async () => {
+    const page = await browser.newPage({ viewport: { width: 390, height: 844 }, locale: 'zh-CN' });
+    try {
+      await page.goto(`${origin}/__nodes-toast?mode=ts-account-existing`);
+      const reads = () => page.evaluate(() => (window as any).__nodeToastTest?.meshReads);
+      await expect.poll(reads).toBe(1);
+      await page.evaluate(() => (window as any).__nodeToastTest.projectStatus(undefined, 1));
+      await page.evaluate(() => (window as any).__nodeToastTest.projectStatus(2));
+      await expect.poll(reads).toBe(2);
+      await page.evaluate(() => (window as any).__nodeToastTest.projectStatus(2, 2));
+      await page.evaluate(() => (window as any).__nodeToastTest.projectStatus(4));
+      await expect.poll(reads).toBe(3);
+    } finally {
+      await page.close();
+    }
+  });
 
   it('copy failure stays by the screen; a later success appears once as Toast and clears the old error', async () => {
     const page = await browser.newPage({ viewport: { width: 390, height: 844 }, locale: 'zh-CN' });

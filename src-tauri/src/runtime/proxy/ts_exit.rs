@@ -356,6 +356,8 @@ impl ProxyRuntime {
             return false;
         };
         let selected_id = self.selected_server_id();
+        #[cfg(any(target_os = "android", target_os = "ios"))]
+        let previous_write_epoch = self.tailnet_file_write_epoch.load(Ordering::SeqCst);
         let mut capacity_refused = false;
         let mut reconnect_notice_changed = false;
         let committed = self
@@ -395,7 +397,8 @@ impl ProxyRuntime {
             })
             .flatten();
         if capacity_refused {
-            self.invalidate_tailnet_route_ack(my_gen, Some(context_token));
+            reconnect_notice_changed |=
+                self.invalidate_tailnet_route_ack(my_gen, Some(context_token));
         }
         drop(state);
         let Some((before, after, identity_changed)) = committed else {
@@ -423,6 +426,11 @@ impl ProxyRuntime {
         // R2：出口无效直判翻转对账（缓存已是本帧最新 → 据最新 peers/loggedIn 判 blocked 跨态）。
         // 与上面的「隧道就绪」上升沿正交：那条判 backendState（隧道通没通），这条判 exit_node 有没有
         // （通了也可能出口设备离线/未广告 ⇒ 公网出不去）。上游 同处也是两条并列（:7345-7346）。
+        #[cfg(any(target_os = "android", target_os = "ios"))]
+        {
+            reconnect_notice_changed |=
+                self.tailnet_file_write_epoch.load(Ordering::SeqCst) != previous_write_epoch;
+        }
         drop(_publication);
         if reconnect_notice_changed {
             super::tailnet_rules::notify_tailnet_reconnect_changed();
