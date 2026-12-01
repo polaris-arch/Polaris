@@ -111,6 +111,7 @@ import {
 import '../screens/rules/rules-screen.css';
 import { FormGroup } from './FormGroup';
 import { FormSheet } from './FormSheet';
+import { MobileInfo } from '../MobileInfo';
 import { useMobileFormStore } from './form-store';
 
 /** 名称、匹配条件和执行效果共同定义一条规则；测试匹配是可选辅助操作。 */
@@ -523,10 +524,13 @@ export function RuleFormPanel({
           />
           {errName && <p className="m-form-err">{tr('rules.errName')}</p>}
         </div>
-        {/* 生效网络放「基本」段，和名称一起作为规则主属性；桌面挂在 InfoIcon 上的说明在这里常驻（§4.12）。 */}
+        {/* 生效网络与名称同属规则的基本属性。 */}
         <div className="m-form-row">
-          <span className="m-form-label">{tr('rules.networkProfile.ruleField')}</span>
-          <p className="m-form-hint">{tr('rules.networkProfile.ruleFieldHint')}</p>
+          <MobileInfo
+            title={tr('rules.networkProfile.ruleField')}
+            summary={<span className="m-form-label">{tr('rules.networkProfile.ruleField')}</span>}
+            details={tr('rules.networkProfile.ruleFieldHint')}
+          />
           <SelectSheetTrigger
             label={tr('rules.networkProfile.ruleField')}
             options={profileOptions}
@@ -598,8 +602,11 @@ export function RuleFormPanel({
       >
         {routeEnabled && (
           <div className="m-form-row">
-            <span className="m-form-label">{tr('rules.target')}</span>
-            <p className="m-form-hint">{tr('rules.routeEffectHint')}</p>
+            <MobileInfo
+              title={tr('rules.target')}
+              summary={<span className="m-form-label">{tr('rules.target')}</span>}
+              details={tr('rules.routeEffectHint')}
+            />
             <SelectSheetTrigger
               label={tr('rules.target')}
               options={[]}
@@ -613,8 +620,11 @@ export function RuleFormPanel({
         {dnsEnabled && (
           <>
             <div className="m-form-row">
-              <span className="m-form-label">{tr('rules.dnsAction')}</span>
-              <p className="m-form-hint">{tr('rules.dnsEffectHint')}</p>
+              <MobileInfo
+                title={tr('rules.dnsAction')}
+                summary={<span className="m-form-label">{tr('rules.dnsAction')}</span>}
+                details={tr('rules.dnsEffectHint')}
+              />
               <SelectSheetTrigger
                 label={tr('rules.dnsAction')}
                 options={[]}

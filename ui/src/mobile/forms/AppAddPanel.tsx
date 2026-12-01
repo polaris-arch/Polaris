@@ -352,7 +352,11 @@ export function AppAddPanel({ instanceId }: { instanceId: string }): ReactElemen
       </div>
 
       <div className="m-form-row">
-        <span className="m-form-label">{tr('appAdd.icon')}</span>
+        <MobileInfo
+          title={tr('appAdd.icon')}
+          summary={<span className="m-form-label">{tr('appAdd.icon')}</span>}
+          details={tr('appAdd.emojiOnlyNote')}
+        />
         <div className="m-form-foot">
           {EMOJI_PALETTE.map((candidate) => (
             <button
@@ -366,8 +370,6 @@ export function AppAddPanel({ instanceId }: { instanceId: string }): ReactElemen
             </button>
           ))}
         </div>
-        {/* 这一行不是免责声明，是本端的事实：应用行画的就是这个字符。 */}
-        <p className="m-form-hint">{tr('appAdd.emojiOnlyNote')}</p>
       </div>
 
       <div className="m-form-row">
