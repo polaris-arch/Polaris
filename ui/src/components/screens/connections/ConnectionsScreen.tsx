@@ -317,6 +317,7 @@ export function ConnectionsScreen() {
     closable: boolean;
   } | null>(null);
   const [menuSize, setMenuSize] = useState({ w: 0, h: 0 });
+  const { armed, confirmTwice, reset: resetConnectionConfirmation } = useConfirmTwice();
 
   /** 应用 generation/sequence 守卫后的活动连接增量，只重建真正变化的行对象。 */
   const applyDetailUpdate = useCallback((update: ConnectionsDetailUpdate) => {
@@ -334,6 +335,9 @@ export function ConnectionsScreen() {
       ) ? null : selection);
     }
     if (applied.snapshotTooLarge) {
+      setRows([]);
+      setMenu(null);
+      resetConnectionConfirmation();
       setActiveStatus('tooLarge');
       return;
     }
@@ -400,7 +404,7 @@ export function ConnectionsScreen() {
     setRows(nextRows);
     setActiveClock({ at: now, sequence: update.sequence, generation: update.generation });
     setActiveStatus('loaded');
-  }, []);
+  }, [resetConnectionConfirmation]);
 
   useEffect(() => {
     if (paused || view !== 'active') return;
@@ -623,6 +627,7 @@ export function ConnectionsScreen() {
       const rollback = () => {
         closingRef.current.delete(id);
         setRows((prev) => {
+        if (activeSyncRef.current.snapshotTooLarge) return prev;
           if (prev.some((r) => r.entry.id === id)) return prev;
           const next = [...prev];
           // 期间可能已有增量改变了列表长度 ⇒ 夹取到合法区间；取不到原位就落表尾。
@@ -719,7 +724,6 @@ export function ConnectionsScreen() {
    * 此前这里是**第三套**写法：只有 `onBlur` 复位、**没有** 2.6s 超时。原型 confirmTwice（L3211-3218）
    * 只有超时这一条复位腿，`onBlur` 是本仓自己加的 —— 一并去掉，两颗按钮与日志屏、节点屏同款。
    */
-  const { armed, confirmTwice } = useConfirmTwice();
   const confirmingAll = armed === CLOSE_ALL_KEY;
   const confirmingFiltered = armed === CLOSE_FILTERED_KEY;
   const confirmingClear = armed === CLEAR_CLOSED_KEY;
