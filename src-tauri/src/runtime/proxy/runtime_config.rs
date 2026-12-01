@@ -3368,7 +3368,7 @@ impl ProxyRuntime {
             Ok(value) => value,
             Err(_) => return decline(RuntimeApplyResult::status("rejected")),
         };
-        let mesh_evidence = self.prepare_mesh_route_run_with_receipt(
+        let mesh_evidence = self.prepare_mesh_route_run(
             outcome.mesh_route_candidates,
             outcome.mesh_route_total_candidate_count,
             outcome.mesh_route_diagnostics_limited,
@@ -3377,10 +3377,9 @@ impl ProxyRuntime {
             &typed,
             &candidate,
             &generated,
-            &self.runtime_config_path(),
+            None,
             &config_content,
             generation,
-            true,
         );
         let tailnet_bindings = self.tailnet_bindings(&candidate, &generated);
         if !self.tailnet_bindings_within_limit(&tailnet_bindings) {

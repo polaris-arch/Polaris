@@ -748,12 +748,6 @@ const COMPARISON_REGISTRY: &[Comparison] = &[
         1,
         "Connected Tailscale may admit one new scoped writer through the original Android VPN bridge. Other or unavailable providers require a separate native admission before the runtime Plan.",
     ),
-    (
-        "src-tauri/src/runtime/proxy/startup.rs",
-        "if !matches!( Platform::parse(&deps.platform), Platform::Android | Platform::Ios )",
-        1,
-        "Android and iOS stage restart bytes until their exact native start is admitted. Other platforms keep the existing application-owned private configuration writer.",
-    ),
 ];
 
 // ===================== 判据本体 =====================

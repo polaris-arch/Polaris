@@ -87,13 +87,13 @@ async fn final_gate_inline_absorption_keeps_unemitted_request() {
         &config,
         &raw,
         &gate.config,
-        &core_path,
+        Some(&core_path),
         &gate.config_json,
         rt.gate.generation(),
     );
     assert_eq!(evidence.load_evidence, MeshRouteLoadEvidence::Unknown);
     assert!(evidence.candidates[1].candidate.generated);
-    rt.publish_mesh_route_run(evidence, 9);
+    rt.publish_mesh_route_run(evidence, 9, false);
     *rt.status.write().unwrap() = ProxyStatus {
         running: true,
         start_time: Some(9),
@@ -129,7 +129,7 @@ async fn final_gate_inline_absorption_keeps_unemitted_request() {
         &config,
         &raw,
         &gate.config,
-        &core_path,
+        Some(&core_path),
         &gate.config_json,
         rt.gate.generation(),
     );
@@ -138,7 +138,7 @@ async fn final_gate_inline_absorption_keeps_unemitted_request() {
         MeshRouteLoadEvidence::FileWrittenUnacknowledged
     );
     rt.tailnet_file_write_epoch.fetch_add(1, Ordering::SeqCst);
-    rt.publish_mesh_route_run(prepared_during_write, 9);
+    rt.publish_mesh_route_run(prepared_during_write, 9, false);
     let unacknowledged = rt.mesh_route_report(None).report;
     assert_eq!(
         unacknowledged.snapshot.scope,
@@ -190,12 +190,12 @@ async fn final_gate_external_reads_retained_file_not_new_observation_projection(
         &config,
         &raw,
         &gate.config,
-        &core_path,
+        Some(&core_path),
         &gate.config_json,
         rt.gate.generation(),
     );
     assert_eq!(evidence.load_evidence, MeshRouteLoadEvidence::Unknown);
-    rt.publish_mesh_route_run(evidence, 11);
+    rt.publish_mesh_route_run(evidence, 11, false);
     *rt.status.write().unwrap() = ProxyStatus {
         running: true,
         start_time: Some(11),
@@ -212,6 +212,69 @@ async fn final_gate_external_reads_retained_file_not_new_observation_projection(
         entry.cidr == "32.0.0.28/32" && entry.source == MeshRouteSource::Observed
     }));
     assert_eq!(std::fs::read_to_string(&rule_path).unwrap(), rule_before);
+
+    // Mobile submits the gate bytes to the native owner before a restart
+    // mirror exists. A same-run rule witness, not that mirror, settles startup.
+    std::fs::remove_file(&core_path).unwrap();
+    let submitted = rt.prepare_mesh_route_run(
+        candidates_for_failure.clone(),
+        1,
+        false,
+        gate.mesh_route_dns_owner_server_id.clone(),
+        &[],
+        &config,
+        &raw,
+        &gate.config,
+        None,
+        &gate.config_json,
+        rt.gate.generation(),
+    );
+    assert!(submitted.eligible_for_ack);
+    assert_eq!(submitted.file_baselines.len(), 1);
+    use crate::runtime::proxy::mesh_route_report::submitted_mesh_rule_ack;
+    use polaris_singbox_grpc::daemon::{RuleSetLoadStatus, RuleSetStatusResponse};
+    let tag = polaris_config_engine::builder::endpoint_routes::tailnet_rule_file_base("ts-a");
+    let digest = polaris_updater::sha256_hex(rule_before.as_bytes());
+    let expected = BTreeMap::from([(tag.clone(), digest.clone())]);
+    let mut status = RuleSetStatusResponse {
+        instance_started_at_unix_nano: 17,
+        rule_sets: vec![RuleSetLoadStatus {
+            tag,
+            active_digest: digest,
+            revision: 1,
+            watcher_state: "inline".into(),
+            ..Default::default()
+        }],
+    };
+    let inline = submitted_mesh_rule_ack(&expected, &status, 1);
+    assert!(!inline);
+    rt.publish_mesh_route_run(submitted.clone(), 11, inline);
+    let unconfirmed = rt.mesh_route_report(Some(&raw));
+    assert_eq!(
+        unconfirmed.report.snapshot.scope,
+        MeshRouteScope::PersistedUnknown
+    );
+    assert!(unconfirmed.matching_saved_config_version.is_none());
+    status.rule_sets[0].watcher_state = "managed-source".into();
+    assert!(!submitted_mesh_rule_ack(&expected, &status, 2));
+    rt.publish_mesh_route_run(
+        submitted,
+        11,
+        submitted_mesh_rule_ack(&expected, &status, 1),
+    );
+    let cold = rt.mesh_route_report(Some(&raw));
+    assert_eq!(
+        cold.report.snapshot.load_evidence,
+        MeshRouteLoadEvidence::StartupReady
+    );
+    assert_eq!(cold.report.snapshot.scope, MeshRouteScope::Applied);
+    assert_eq!(
+        cold.matching_saved_config_version,
+        cold.report.snapshot.config_version
+    );
+    assert!(!core_path.exists());
+    // Keep the existing tests of separately missing or unparseable disk rules.
+    std::fs::write(&core_path, &gate.config_json).unwrap();
 
     std::fs::remove_file(&rule_path).unwrap();
     let failed = rt.mesh_route_report(None).report;
@@ -231,7 +294,7 @@ async fn final_gate_external_reads_retained_file_not_new_observation_projection(
         &config,
         &raw,
         &gate.config,
-        &core_path,
+        Some(&core_path),
         &gate.config_json,
         rt.gate.generation(),
     );
@@ -263,7 +326,7 @@ async fn final_gate_external_reads_retained_file_not_new_observation_projection(
         &config,
         &raw,
         &gate.config,
-        &core_path,
+        Some(&core_path),
         &gate.config_json,
         rt.gate.generation(),
     );
@@ -315,11 +378,11 @@ async fn dns_owner_exists_without_any_force_route_claimant() {
         &config,
         &raw,
         &gate.config,
-        &core_path,
+        Some(&core_path),
         &gate.config_json,
         rt.gate.generation(),
     );
-    rt.publish_mesh_route_run(evidence, 13);
+    rt.publish_mesh_route_run(evidence, 13, false);
     *rt.status.write().unwrap() = ProxyStatus {
         running: true,
         start_time: Some(13),
@@ -489,7 +552,7 @@ fn ready_evidence(
             rule_path.to_string_lossy().into_owned(),
             rule_content.into(),
         )]),
-        core_config_path: core_path.to_string_lossy().into_owned(),
+        core_config_path: Some(core_path.to_string_lossy().into_owned()),
         core_config_sha256: Some(polaris_updater::verify::sha256_hex(b"{}")),
         write_epoch: rt.tailnet_file_write_epoch.load(Ordering::SeqCst),
         tailnet_token: rt.tailnet_context().map(|context| context.token),
@@ -511,7 +574,7 @@ fn startup_ack_is_revoked_even_when_file_content_is_restored() {
     std::fs::write(&core_path, "{}").unwrap();
     std::fs::write(&rule_path, &original).unwrap();
     let evidence = ready_evidence(&rt, &core_path, &rule_path, &original);
-    rt.publish_mesh_route_run(evidence, 7);
+    rt.publish_mesh_route_run(evidence, 7, false);
     *rt.status.write().unwrap() = ProxyStatus {
         running: true,
         start_time: Some(7),
@@ -554,7 +617,11 @@ fn externally_changed_file_cannot_regain_startup_ack_after_restore() {
     let original = super::super::tailnet_rules::tailnet_rule_file_json(&["10.1.0.0/16".into()]);
     std::fs::write(&core_path, "{}").unwrap();
     std::fs::write(&rule_path, &original).unwrap();
-    rt.publish_mesh_route_run(ready_evidence(&rt, &core_path, &rule_path, &original), 7);
+    rt.publish_mesh_route_run(
+        ready_evidence(&rt, &core_path, &rule_path, &original),
+        7,
+        false,
+    );
     *rt.status.write().unwrap() = ProxyStatus {
         running: true,
         start_time: Some(7),
@@ -597,7 +664,11 @@ fn unreadable_core_artifact_cannot_regain_startup_ack_after_restore() {
     let original = super::super::tailnet_rules::tailnet_rule_file_json(&["10.1.0.0/16".into()]);
     std::fs::write(&core_path, "{}").unwrap();
     std::fs::write(&rule_path, &original).unwrap();
-    rt.publish_mesh_route_run(ready_evidence(&rt, &core_path, &rule_path, &original), 7);
+    rt.publish_mesh_route_run(
+        ready_evidence(&rt, &core_path, &rule_path, &original),
+        7,
+        false,
+    );
     *rt.status.write().unwrap() = ProxyStatus {
         running: true,
         start_time: Some(7),
@@ -634,7 +705,11 @@ fn earlier_report_cannot_use_an_ack_revoked_by_another_reader() {
     let original = super::super::tailnet_rules::tailnet_rule_file_json(&["10.1.0.0/16".into()]);
     std::fs::write(&core_path, "{}").unwrap();
     std::fs::write(&rule_path, &original).unwrap();
-    rt.publish_mesh_route_run(ready_evidence(&rt, &core_path, &rule_path, &original), 7);
+    rt.publish_mesh_route_run(
+        ready_evidence(&rt, &core_path, &rule_path, &original),
+        7,
+        false,
+    );
     *rt.status.write().unwrap() = ProxyStatus {
         running: true,
         start_time: Some(7),
@@ -696,7 +771,7 @@ fn absent_prepare_core_baseline_is_unknown_not_a_claim_of_file_write() {
     let mut evidence = ready_evidence(&rt, &core_path, &rule_path, &original);
     evidence.core_config_sha256 = None;
     evidence.eligible_for_ack = false;
-    rt.publish_mesh_route_run(evidence, 7);
+    rt.publish_mesh_route_run(evidence, 7, false);
     *rt.status.write().unwrap() = ProxyStatus {
         running: true,
         start_time: Some(7),
@@ -722,7 +797,7 @@ fn prepare_unacknowledged_and_old_generation_cannot_become_ready() {
 
     let mut during_prepare = ready_evidence(&rt, &core_path, &rule_path, &original);
     during_prepare.load_evidence = MeshRouteLoadEvidence::FileWrittenUnacknowledged;
-    rt.publish_mesh_route_run(during_prepare, 7);
+    rt.publish_mesh_route_run(during_prepare, 7, false);
     assert_eq!(
         rt.mesh_route_run
             .read()
@@ -736,7 +811,7 @@ fn prepare_unacknowledged_and_old_generation_cannot_become_ready() {
     *rt.mesh_route_run.write().unwrap() = None;
     let superseded = ready_evidence(&rt, &core_path, &rule_path, &original);
     rt.gate.bump_generation();
-    rt.publish_mesh_route_run(superseded, 8);
+    rt.publish_mesh_route_run(superseded, 8, false);
     assert!(rt.mesh_route_run.read().unwrap().is_none());
 }
 
@@ -760,7 +835,7 @@ fn hot_receipt_proves_runtime_without_claiming_old_disk_artifact() {
     let mut evidence = ready_evidence(&rt, &core_path, &rule_path, &original);
     evidence.config_binding = crate::commands::config::MeshRouteConfigBinding::new(&running);
     let version = crate::commands::config::config_version;
-    rt.publish_mesh_route_run(evidence.clone(), 7);
+    rt.publish_mesh_route_run(evidence.clone(), 7, false);
     let startup = rt.mesh_route_report(Some(&running));
     assert_eq!(startup.report.snapshot.scope, MeshRouteScope::Applied);
     assert_eq!(
@@ -773,6 +848,7 @@ fn hot_receipt_proves_runtime_without_claiming_old_disk_artifact() {
         .is_none());
     std::fs::write(&core_path, "old startup artifact").unwrap();
     evidence.config_binding = crate::commands::config::MeshRouteConfigBinding::new(&next);
+    evidence.core_config_path = None;
     rt.publish_mesh_route_runtime_receipt(evidence);
     let mut saved = next.clone();
     saved["recentServerIds"] = serde_json::json!(["ts-b"]);
@@ -884,7 +960,7 @@ fn external_file_order_equal_and_both_containment_directions_remain_honest() {
         evidence
             .file_baselines
             .insert(b.to_string_lossy().into_owned(), second);
-        rt.publish_mesh_route_run(evidence, 7);
+        rt.publish_mesh_route_run(evidence, 7, false);
         *rt.status.write().unwrap() = ProxyStatus {
             running: true,
             start_time: Some(7),
@@ -937,7 +1013,7 @@ async fn weak_legacy_remains_retained_and_new_context_cannot_reuse_reload_ack() 
     std::fs::write(&core, "{}").unwrap();
     let content = std::fs::read_to_string(&path).unwrap();
     let evidence = ready_evidence(&rt, &core, &path, &content);
-    rt.publish_mesh_route_run(evidence, 7);
+    rt.publish_mesh_route_run(evidence, 7, false);
     *rt.status.write().unwrap() = ProxyStatus {
         running: true,
         start_time: Some(7),
@@ -986,7 +1062,7 @@ async fn rejected_functional_overflow_is_unknown_and_cannot_regain_old_ack() {
     let original = std::fs::read_to_string(&path).unwrap();
     let core = dir.join("config.json");
     std::fs::write(&core, "{}").unwrap();
-    rt.publish_mesh_route_run(ready_evidence(&rt, &core, &path, &original), 7);
+    rt.publish_mesh_route_run(ready_evidence(&rt, &core, &path, &original), 7, false);
     *rt.status.write().unwrap() = ProxyStatus {
         running: true,
         start_time: Some(7),
@@ -1071,7 +1147,7 @@ async fn overflow_same_bytes_recovery_revokes_ack_without_poll_and_preserves_new
             let epoch = rt.tailnet_file_write_epoch.load(Ordering::SeqCst);
             let core = dir.join("config.json");
             std::fs::write(&core, "{}").unwrap();
-            rt.publish_mesh_route_run(ready_evidence(&rt, &core, &path, &original), 7);
+            rt.publish_mesh_route_run(ready_evidence(&rt, &core, &path, &original), 7, false);
             *rt.status.write().unwrap() = ProxyStatus {
                 running: true,
                 start_time: Some(7),
@@ -1121,7 +1197,9 @@ async fn overflow_same_bytes_recovery_revokes_ack_without_poll_and_preserves_new
             );
             // A newly supplied verified receipt may grant ACK; writer recovery
             // alone was insufficient. This is the production publication seam.
-            rt.publish_mesh_route_runtime_receipt(ready_evidence(&rt, &core, &path, &original));
+            let mut receipt = ready_evidence(&rt, &core, &path, &original);
+            receipt.core_config_path = None;
+            rt.publish_mesh_route_runtime_receipt(receipt);
             assert_eq!(
                 rt.mesh_route_report(None).report.snapshot.load_evidence,
                 MeshRouteLoadEvidence::RuntimeCommitted
@@ -1136,7 +1214,7 @@ async fn overflow_same_bytes_recovery_revokes_ack_without_poll_and_preserves_new
             super::tailnet_rules::prepare_tailnet_fixture(&rt, &config).await;
             let newer = rt.tailnet_context().unwrap();
             let current = std::fs::read_to_string(&path).unwrap();
-            rt.publish_mesh_route_run(ready_evidence(&rt, &core, &path, &current), 8);
+            rt.publish_mesh_route_run(ready_evidence(&rt, &core, &path, &current), 8, false);
             *rt.status.write().unwrap() = ProxyStatus {
                 running: true,
                 main_generation: newer.generation,
@@ -1183,7 +1261,7 @@ async fn preparation_and_defensive_activation_overflow_revoke_stored_ack_immedia
         let epoch = rt.tailnet_file_write_epoch.load(Ordering::SeqCst);
         let core = dir.join("config.json");
         std::fs::write(&core, "{}").unwrap();
-        rt.publish_mesh_route_run(ready_evidence(&rt, &core, &path, &original), 7);
+        rt.publish_mesh_route_run(ready_evidence(&rt, &core, &path, &original), 7, false);
         *rt.status.write().unwrap() = ProxyStatus {
             running: true,
             start_time: Some(7),
@@ -1226,7 +1304,9 @@ async fn preparation_and_defensive_activation_overflow_revoke_stored_ack_immedia
         }
         assert_eq!(std::fs::read_to_string(&path).unwrap(), original);
         assert_eq!(rt.tailnet_file_write_epoch.load(Ordering::SeqCst), epoch);
-        rt.publish_mesh_route_runtime_receipt(ready_evidence(&rt, &core, &path, &original));
+        let mut receipt = ready_evidence(&rt, &core, &path, &original);
+        receipt.core_config_path = None;
+        rt.publish_mesh_route_runtime_receipt(receipt);
         {
             let slot = rt.mesh_route_run.read().unwrap();
             let stored = slot.as_ref().unwrap();

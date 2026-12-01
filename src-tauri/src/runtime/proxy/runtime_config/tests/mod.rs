@@ -1675,7 +1675,7 @@ pub(super) fn ts_pending_raw_fixture(rt: &Arc<ProxyRuntime>, raw: Value) -> Pend
             .unwrap();
     let pairing = observe_runtime_pairing(&paired_capabilities()).unwrap();
     let generation = rt.gate.generation();
-    let mesh_evidence = rt.prepare_mesh_route_run_with_receipt(
+    let mesh_evidence = rt.prepare_mesh_route_run(
         vec![],
         0,
         false,
@@ -1684,10 +1684,9 @@ pub(super) fn ts_pending_raw_fixture(rt: &Arc<ProxyRuntime>, raw: Value) -> Pend
         &typed,
         &raw,
         &generated,
-        &rt.runtime_config_path(),
+        None,
         "{}",
         generation,
-        true,
     );
     let plan = daemon::RuntimeConfigPlan {
         contract_version: 1,

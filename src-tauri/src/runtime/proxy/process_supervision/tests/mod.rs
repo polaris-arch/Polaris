@@ -70,7 +70,14 @@ fn ios_managed_start_keeps_logical_bytes_off_shared_disk_and_fallback_revokes_fi
     let startup_compact: String = startup.split_whitespace().collect();
     assert!(startup_compact.contains("start_managed_prepared(&start,measurement.as_ref(),)"));
     assert!(startup_compact.contains(
-        "if!matches!(Platform::parse(&deps.platform),Platform::Android|Platform::Ios){write_private_runtime_config(config_path,&json)",
+        "ifwrites_startup_config_file(Platform::parse(&deps.platform)){write_private_runtime_config(config_path,&json)",
+    ));
+    use crate::runtime::proxy::startup::writes_startup_config_file;
+    assert!(!writes_startup_config_file(
+        polaris_helper_proto::Platform::Ios
+    ));
+    assert!(!writes_startup_config_file(
+        polaris_helper_proto::Platform::Android
     ));
     assert!(!startup_compact.contains("std::fs::write(config_path,&json)"));
     let login = polaris_source_probe::crate_source_in(

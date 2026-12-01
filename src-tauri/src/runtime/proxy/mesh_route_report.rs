@@ -17,6 +17,8 @@ use polaris_config_engine::singbox::{OneOrMany, SingBoxConfig};
 use polaris_config_engine::user_config::app_config::UserConfig;
 use polaris_config_engine::user_config::cidr::normalize_cidr;
 use polaris_config_engine::user_config::server_config::is_mesh_node;
+use polaris_singbox_grpc::daemon::{RuleSetStatusResponse, RuntimeIdentity};
+use polaris_singbox_grpc::SingBoxApiClient;
 
 use crate::commands::config::{MeshRouteConfigBinding, SavedMeshRouteReport};
 use serde_json::Value;
@@ -35,7 +37,7 @@ pub(super) struct MeshRouteRunEvidence {
     pub(super) total_candidate_count: usize,
     pub(super) diagnostics_limited: bool,
     pub(super) file_baselines: BTreeMap<String, String>,
-    pub(super) core_config_path: String,
+    pub(super) core_config_path: Option<String>,
     pub(super) core_config_sha256: Option<String>,
     pub(super) write_epoch: u64,
     pub(super) tailnet_token: Option<u64>,
@@ -136,6 +138,28 @@ fn source_sets(candidate: &MeshRouteCandidate) -> (BTreeSet<String>, BTreeSet<St
     )
 }
 
+fn rule_set_tag<'a>(config: &'a SingBoxConfig, path: &str) -> Option<&'a str> {
+    let rules = config.route.as_ref()?.rule_set.as_ref()?;
+    let mut matching = rules
+        .iter()
+        .filter(|rule| rule.path.as_deref() == Some(path));
+    let rule = matching.next()?;
+    matching.next().is_none().then_some(rule.tag.as_str())
+}
+
+pub(super) fn submitted_mesh_rule_ack(
+    expected: &BTreeMap<String, String>,
+    status: &RuleSetStatusResponse,
+    applied_revision: u64,
+) -> bool {
+    use super::startup::{rule_content_ack_response, RuleContentAck};
+    match rule_content_ack_response(expected, status, status.instance_started_at_unix_nano, true) {
+        Some(RuleContentAck::Watching(_)) => true,
+        Some(RuleContentAck::ManagedSource { revision, .. }) => revision == applied_revision,
+        None => false,
+    }
+}
+
 fn actual_rule_present(config: &SingBoxConfig, emitted: &MeshRouteEmissionCandidate) -> bool {
     if !config.endpoints.as_ref().is_some_and(|endpoints| {
         endpoints
@@ -162,16 +186,12 @@ fn actual_rule_present(config: &SingBoxConfig, emitted: &MeshRouteEmissionCandid
             let Some(path) = emitted.external_path.as_deref() else {
                 return false;
             };
-            let Some(rule_set) = route
-                .rule_set
-                .as_ref()
-                .and_then(|items| items.iter().find(|item| item.path.as_deref() == Some(path)))
-            else {
+            let Some(rule_set_tag) = rule_set_tag(config, path) else {
                 return false;
             };
             route.rules.iter().any(|rule| {
                 rule.outbound.as_deref() == Some(candidate.tag.as_str())
-                    && matches!(&rule.rule_set, Some(OneOrMany::One(tag)) if tag == &rule_set.tag)
+                    && matches!(&rule.rule_set, Some(OneOrMany::One(tag)) if tag == rule_set_tag)
             })
         }
     }
@@ -185,39 +205,6 @@ impl ProxyRuntime {
     )]
     pub(super) fn prepare_mesh_route_run(
         &self,
-        candidates: Vec<MeshRouteEmissionCandidate>,
-        total_candidate_count: usize,
-        diagnostics_limited: bool,
-        dns_owner_server_id: Option<String>,
-        invalid_nodes: &[InvalidNode],
-        original_config: &UserConfig,
-        source_config: &Value,
-        core_config: &SingBoxConfig,
-        core_config_path: &Path,
-        core_config_json: &str,
-        run_generation: u64,
-    ) -> MeshRouteRunEvidence {
-        self.prepare_mesh_route_run_with_receipt(
-            candidates,
-            total_candidate_count,
-            diagnostics_limited,
-            dns_owner_server_id,
-            invalid_nodes,
-            original_config,
-            source_config,
-            core_config,
-            core_config_path,
-            core_config_json,
-            run_generation,
-            false,
-        )
-    }
-
-    /// Candidate evidence from submitted bytes; only a verified committed receipt
-    /// may publish this as RuntimeCommitted. It is never a claim about disk bytes.
-    #[allow(clippy::too_many_arguments)]
-    pub(super) fn prepare_mesh_route_run_with_receipt(
-        &self,
         mut candidates: Vec<MeshRouteEmissionCandidate>,
         total_candidate_count: usize,
         diagnostics_limited: bool,
@@ -226,10 +213,9 @@ impl ProxyRuntime {
         original_config: &UserConfig,
         source_config: &Value,
         core_config: &SingBoxConfig,
-        core_config_path: &Path,
+        core_config_path: Option<&Path>,
         core_config_json: &str,
         run_generation: u64,
-        runtime_receipt: bool,
     ) -> MeshRouteRunEvidence {
         let mut limited = diagnostics_limited;
         let generated_ids: BTreeSet<&str> = candidates
@@ -303,26 +289,24 @@ impl ProxyRuntime {
             preceding_exceptions.push("appRuleMayOverride".into());
         }
         let epoch_before = self.tailnet_file_write_epoch.load(Ordering::SeqCst);
-        let core_file = if runtime_receipt && core_config_json.len() <= MAX_CORE_CONFIG_BYTES {
-            Some(core_config_json.to_owned())
-        } else if core_config_json.len() <= MAX_CORE_CONFIG_BYTES {
-            read_bounded(&core_config_path.to_string_lossy(), MAX_CORE_CONFIG_BYTES).ok()
+        let config_matches = if core_config_json.len() <= MAX_CORE_CONFIG_BYTES {
+            match core_config_path {
+                Some(path) => read_bounded(&path.to_string_lossy(), MAX_CORE_CONFIG_BYTES)
+                    .ok()
+                    .map(|content| content == core_config_json),
+                None => Some(true),
+            }
         } else {
             limited = true;
             None
         };
-        let core_config_sha256 = core_file
-            .as_ref()
-            .filter(|content| content.as_str() == core_config_json)
-            .map(|content| polaris_updater::verify::sha256_hex(content.as_bytes()));
+        let core_config_sha256 = (config_matches == Some(true))
+            .then(|| polaris_updater::verify::sha256_hex(core_config_json.as_bytes()));
         let mut file_baselines = BTreeMap::new();
         let mut remaining_file_bytes = MAX_TOTAL_RULE_FILE_BYTES;
         let mut load_evidence = MeshRouteLoadEvidence::Unknown;
         let mut eligible_for_ack = !limited && core_config_sha256.is_some();
-        if core_file
-            .as_ref()
-            .is_some_and(|content| content != core_config_json)
-        {
+        if config_matches == Some(false) {
             load_evidence = MeshRouteLoadEvidence::FileWrittenUnacknowledged;
         }
         if !limited {
@@ -403,7 +387,7 @@ impl ProxyRuntime {
             total_candidate_count,
             diagnostics_limited: limited,
             file_baselines,
-            core_config_path: core_config_path.to_string_lossy().into_owned(),
+            core_config_path: core_config_path.map(|path| path.to_string_lossy().into_owned()),
             core_config_sha256,
             write_epoch: epoch_after,
             tailnet_token: None,
@@ -416,11 +400,68 @@ impl ProxyRuntime {
         }
     }
 
+    /// A pending mobile start submits bytes to the native owner. Its disk image
+    /// is a restart source, so only the paired graph and its rule loads count.
+    pub(super) async fn confirm_submitted_mesh_route_start(
+        &self,
+        evidence: &MeshRouteRunEvidence,
+        config: &SingBoxConfig,
+        control: &SingBoxApiClient,
+        active: Option<&RuntimeIdentity>,
+        deadline: std::time::Instant,
+    ) -> bool {
+        if evidence.core_config_path.is_some() || !evidence.eligible_for_ack {
+            return false;
+        }
+        let Some(active) = active else {
+            return false;
+        };
+        let current = || {
+            self.gate.generation() == evidence.run_generation && control.captured_transport_live()
+        };
+        if !current() {
+            return false;
+        }
+        if evidence.file_baselines.is_empty() {
+            return true;
+        }
+        let expected: BTreeMap<String, String> = evidence
+            .file_baselines
+            .iter()
+            .filter_map(|(path, content)| {
+                rule_set_tag(config, path).map(|tag| {
+                    (
+                        tag.to_owned(),
+                        polaris_updater::sha256_hex(content.as_bytes()),
+                    )
+                })
+            })
+            .collect();
+        if expected.len() != evidence.file_baselines.len() {
+            return false;
+        }
+        tokio::time::timeout_at(tokio::time::Instant::from_std(deadline), async {
+            let tags = expected.keys().cloned().collect();
+            let Ok(status) = control.get_rule_set_status(tags).await else {
+                return false;
+            };
+            submitted_mesh_rule_ack(&expected, &status, active.applied_revision)
+                && control
+                    .get_runtime_capabilities()
+                    .await
+                    .is_ok_and(|caps| caps.active.as_ref() == Some(active))
+                && current()
+        })
+        .await
+        .unwrap_or(false)
+    }
+
     /// ready 与同一运行代对账后认领；写代或文件改变则保留磁盘诊断但不授 applied。
     pub(super) fn publish_mesh_route_run(
         &self,
         mut evidence: MeshRouteRunEvidence,
         ready_at_ms: u64,
+        submitted_confirmed: bool,
     ) {
         evidence.tailnet_token = self
             .tailnet_context()
@@ -431,12 +472,11 @@ impl ProxyRuntime {
         let core_config_matches = evidence
             .core_config_sha256
             .as_ref()
-            .is_some_and(|expected| {
-                read_bounded(&evidence.core_config_path, MAX_CORE_CONFIG_BYTES)
-                    .ok()
-                    .is_some_and(|content| {
-                        polaris_updater::verify::sha256_hex(content.as_bytes()) == *expected
-                    })
+            .is_some_and(|expected| match evidence.core_config_path.as_deref() {
+                Some(path) => read_bounded(path, MAX_CORE_CONFIG_BYTES).is_ok_and(|content| {
+                    polaris_updater::sha256_hex(content.as_bytes()) == *expected
+                }),
+                None => submitted_confirmed,
             });
         let files_match = evidence.file_baselines.iter().all(|(path, baseline)| {
             read_bounded(path, MAX_RULE_FILE_BYTES).as_deref() == Ok(baseline.as_str())
@@ -456,7 +496,9 @@ impl ProxyRuntime {
         } else if epoch != epoch_after
             || epoch != evidence.write_epoch
             || !epoch.is_multiple_of(2)
-            || (evidence.core_config_sha256.is_some() && !core_config_matches)
+            || (evidence.core_config_path.is_some()
+                && evidence.core_config_sha256.is_some()
+                && !core_config_matches)
             || !files_match
         {
             evidence.load_evidence = MeshRouteLoadEvidence::FileWrittenUnacknowledged;
@@ -545,6 +587,7 @@ impl ProxyRuntime {
                 (current.run_generation == evidence.run_generation
                     && current.ready_at_ms == evidence.ready_at_ms
                     && current.config_binding == evidence.config_binding
+                    && current.core_config_path == evidence.core_config_path
                     && current.core_config_sha256 == evidence.core_config_sha256
                     && current.file_baselines == evidence.file_baselines
                     && current.write_epoch == evidence.write_epoch)
@@ -684,16 +727,15 @@ impl ProxyRuntime {
             .map(|item| item.candidate)
             .collect();
         let after = self.tailnet_file_write_epoch.load(Ordering::SeqCst);
-        let core_config_read = if evidence.load_evidence == MeshRouteLoadEvidence::RuntimeCommitted
-        {
-            evidence.core_config_sha256.as_ref().map(|_| Ok(true))
-        } else {
-            evidence.core_config_sha256.as_ref().map(|expected| {
-                read_bounded(&evidence.core_config_path, MAX_CORE_CONFIG_BYTES).map(|content| {
-                    polaris_updater::verify::sha256_hex(content.as_bytes()) == *expected
+        let core_config_read = evidence.core_config_sha256.as_ref().map(|expected| {
+            evidence
+                .core_config_path
+                .as_deref()
+                .map_or(Ok(true), |path| {
+                    read_bounded(path, MAX_CORE_CONFIG_BYTES)
+                        .map(|content| polaris_updater::sha256_hex(content.as_bytes()) == *expected)
                 })
-            })
-        };
+        });
         let observed_invalidation = if routes_limited
             || file_failed
             || core_config_read.is_none()
@@ -720,6 +762,7 @@ impl ProxyRuntime {
                     if current.run_generation == evidence.run_generation
                         && current.ready_at_ms == evidence.ready_at_ms
                         && current.config_binding == evidence.config_binding
+                        && current.core_config_path == evidence.core_config_path
                         && current.core_config_sha256 == evidence.core_config_sha256
                         && current.file_baselines == evidence.file_baselines
                         && current.write_epoch == evidence.write_epoch

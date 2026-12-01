@@ -802,6 +802,13 @@ struct StartupRuntimePairing {
     control_revision: u64,
 }
 
+pub(super) const fn writes_startup_config_file(platform: Platform) -> bool {
+    match platform {
+        Platform::Android | Platform::Ios => false,
+        Platform::Linux | Platform::Mac | Platform::Win | Platform::Other => true,
+    }
+}
+
 impl ProxyRuntime {
     pub(super) fn publish_startup_running<Commit: FnOnce()>(
         &self,
@@ -1878,7 +1885,8 @@ impl ProxyRuntime {
                 &user_config,
                 &config,
                 &singbox_config,
-                &config_path,
+                writes_startup_config_file(Platform::parse(&deps.platform))
+                    .then_some(config_path.as_path()),
                 &gate_config_json,
                 my_gen,
             );
@@ -2637,6 +2645,15 @@ impl ProxyRuntime {
             return Ok(self.status());
         }
 
+        let mesh_route_submitted_confirmed = self
+            .confirm_submitted_mesh_route_start(
+                &mesh_route_prepared,
+                &singbox_config,
+                &runtime_api_control,
+                runtime_active.as_ref(),
+                ready_deadline,
+            )
+            .await;
         if let Err(msg) = self
             .confirm_startup_mesh_mode(
                 &singbox_config,
@@ -2799,7 +2816,11 @@ impl ProxyRuntime {
                 // Keep the pre-start endpoint claim continuously through readiness.
                 self.activate_tailnet_context(my_gen, tailnet_bindings);
                 if let Some(ready_at_ms) = new_status.start_time {
-                    self.publish_mesh_route_run(mesh_route_prepared, ready_at_ms);
+                    self.publish_mesh_route_run(
+                        mesh_route_prepared,
+                        ready_at_ms,
+                        mesh_route_submitted_confirmed,
+                    );
                 }
             } else {
                 drop(current);
@@ -4580,10 +4601,7 @@ impl ProxyRuntime {
             // Android publishes the restart source only after the exact bridge
             // attempt reaches native readiness. Preflight can lose to SystemStart.
             // iOS likewise stages the logical bytes until provider admission.
-            if !matches!(
-                Platform::parse(&deps.platform),
-                Platform::Android | Platform::Ios
-            ) {
+            if writes_startup_config_file(Platform::parse(&deps.platform)) {
                 write_private_runtime_config(config_path, &json)
                     .map_err(|e| format!("写 sing-box 配置失败 {}: {e}", config_path.display()))?;
             }
