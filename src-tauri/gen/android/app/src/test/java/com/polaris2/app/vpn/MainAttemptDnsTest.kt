@@ -2,9 +2,8 @@ package com.polaris2.app.vpn
 
 import io.nekohasekai.libbox.ExchangeContext
 import io.nekohasekai.libbox.LocalDNSTransport
-import io.nekohasekai.libbox.PlatformInterface
+import io.nekohasekai.libbox.Notification
 import java.io.File
-import java.lang.reflect.Proxy
 import java.util.concurrent.CancellationException
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executor
@@ -37,12 +36,14 @@ class MainAttemptDnsTest {
         }
         fun attempt(runId: String = "main") = MainKernelAttempt<String>(runId = runId, dns = resource)
     }
-    private fun unusedDelegate(getters: AtomicInteger): PlatformInterface = Proxy.newProxyInstance(
-        PlatformInterface::class.java.classLoader, arrayOf(PlatformInterface::class.java),
-    ) { _, method, _ ->
-        if (method.name == "localDNSTransport") getters.incrementAndGet()
-        error("attempt DNS must never fall back to the singleton delegate")
-    } as PlatformInterface
+    private fun unusedDelegate(getters: AtomicInteger) = object : PlatformInterfaceWrapper {
+        override fun localDNSTransport(): LocalDNSTransport {
+            getters.incrementAndGet()
+            error("attempt DNS must never fall back to the singleton delegate")
+        }
+        override fun sendNotification(notification: Notification) = error("unexpected notification")
+        override fun cancelNotification(identifier: String, typeID: Int) = error("unexpected notification")
+    }
 
     private fun cancelled(query: TransientResolverLifecycle.Query<Int>) {
         try { query.awaitAndDeliver { fail("revoked result entered JNI") }; fail("expected cancellation") }
