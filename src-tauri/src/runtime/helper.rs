@@ -867,6 +867,8 @@ pub struct HelperRuntime {
     /// Test-only first and subsequent [`Self::status`] snapshots.
     #[cfg(test)]
     status_override: Mutex<[Option<HelperStatusSnapshot>; 2]>,
+    #[cfg(test)]
+    trusted_release_override: Option<Result<TrustedReleaseCore, TrustedReleaseRegistrationError>>,
     /// Explicit in-memory daemon transport; never resolves a host socket.
     #[cfg(test)]
     test_connector: Option<Arc<dyn Connector + Sync>>,
@@ -886,6 +888,8 @@ impl HelperRuntime {
             never_connect: false,
             #[cfg(test)]
             status_override: Mutex::default(),
+            #[cfg(test)]
+            trusted_release_override: None,
             #[cfg(test)]
             test_connector: None,
         }
@@ -984,6 +988,7 @@ impl HelperRuntime {
             trusted_release_registration: Mutex::default(),
             never_connect: true,
             status_override: Mutex::default(),
+            trusted_release_override: None,
             test_connector: None,
         }
     }
@@ -1011,11 +1016,15 @@ impl HelperRuntime {
     #[cfg(test)]
     pub(crate) fn with_status_readbacks_for_tests(
         dir: PathBuf,
+        platform: Platform,
         initial: HelperStatusSnapshot,
         readback: HelperStatusSnapshot,
+        registration: Result<TrustedReleaseCore, TrustedReleaseRegistrationError>,
     ) -> Self {
         Self {
+            platform,
             status_override: Mutex::new([Some(initial), Some(readback)]),
+            trusted_release_override: Some(registration),
             ..Self::never_installed_for_tests(dir)
         }
     }
@@ -1544,6 +1553,10 @@ impl HelperRuntime {
         &self,
         background: bool,
     ) -> Result<TrustedReleaseCore, TrustedReleaseRegistrationError> {
+        #[cfg(test)]
+        if let Some(outcome) = self.trusted_release_override {
+            return outcome;
+        }
         use std::sync::TryLockError;
         use TrustedReleaseRegistrationError::{BundleMismatch, Unavailable};
 

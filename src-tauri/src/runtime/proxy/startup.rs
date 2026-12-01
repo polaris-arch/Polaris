@@ -1051,9 +1051,7 @@ impl ProxyRuntime {
         // 本腿的返回类型是 `()`，结构上产不出 `Err` —— 那正是「永不阻断」这条决策的落点：
         // 把一次本来能成功的 TUN 起核变成失败，比「继续用旧 helper 起核」这个原缺陷严重得多。
         if status.installed && !status.selected_core_missing() {
-            if !trusted_release {
-                self.maybe_prompt_helper_upgrade(mode, &status).await;
-            }
+            self.maybe_prompt_helper_upgrade(mode, &status).await;
             return Ok(());
         }
         self.prompt_missing_helper_core(status, generation).await
