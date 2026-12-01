@@ -97,6 +97,7 @@ export interface ConnRowVM {
    */
   destIP: string;
   rule: string;
+  rulePayload?: string;
   ruleName?: string;
   ruleGroupKey: string;
   chain: string;
@@ -184,6 +185,7 @@ function projectStatic(
     dest,
     destIP: meta.destinationIP ?? '',
     rule: entry.rule ?? '',
+    rulePayload: entry.rulePayload,
     ruleName: entry.ruleName,
     ruleGroupKey: ruleGroupOf(entry).key,
     chain,

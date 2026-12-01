@@ -25,11 +25,11 @@ const SRC = code(
 const STYLE = code(
   readFileSync(fileURLToPath(new URL('../../../styles/prototype.css', import.meta.url)), 'utf8'),
 );
+const OVERRIDES = code(
+  readFileSync(fileURLToPath(new URL('../../../styles/index.css', import.meta.url)), 'utf8'),
+);
 const LEGACY_STYLES = code(
-  [
-    '../../../styles/components.css',
-    '../../../styles/index.css',
-  ].map((path) => readFileSync(fileURLToPath(new URL(path, import.meta.url)), 'utf8')).join('\n'),
+  readFileSync(fileURLToPath(new URL('../../../styles/components.css', import.meta.url)), 'utf8'),
 );
 
 describe('工具栏：列表控件不进拓扑，动作不跨生命周期', () => {
@@ -159,8 +159,18 @@ describe('连接列表内存边界', () => {
     expect(STYLE).not.toMatch(/\.conn-table \.c-type\s*\{[^}]*width\s*:\s*1px/);
   });
 
-  it('活动/已结束列宽各自完整覆盖 920px，旧样式层不再保留第二套连接表规则', () => {
+  it.each(['active', 'closed'])('%s 列宽各自完整覆盖 920px，覆盖层不重复声明表布局', (view) => {
     expect(LEGACY_STYLES).not.toContain('.conn-table');
+    expect(OVERRIDES).not.toMatch(/\.conn-table\s*\{/);
+    const widths = new Map<string, number>();
+    for (const [, selectors, width] of (STYLE + OVERRIDES).matchAll(/([^{}]+)\{[^{}]*?\bwidth:\s*(\d+)px;[^{}]*\}/g)) {
+      for (const selector of selectors.split(',')) {
+        const column = selector.trim().match(/^\.conn-table(?:-(active|closed))? col\.(c-[\w-]+)$/);
+        if (column && (!column[1] || column[1] === view)) widths.set(column[2], Number(width));
+      }
+    }
+    expect(widths.size).toBe(view === 'active' ? 10 : 9);
+    expect([...widths.values()].reduce((total, width) => total + width, 0)).toBe(920);
   });
 
   it('已结束 topic 走有界增量索引，未变行不重建', () => {

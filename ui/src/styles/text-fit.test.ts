@@ -877,15 +877,12 @@ const grpUpper = /uppercase/.test(dupAgreed('.nav-group', 'text-transform'));
 /** S3 可用宽 = 148 − 10×2 − 9×2 */
 const NAV_GROUP_AVAIL = sideInner - grpPadX;
 
-/** 连接表：语义 table 的 colgroup 定宽列（prototype.css 为唯一连接表布局来源）。 */
-const thPadX = padX(decl('./prototype.css', '.conn-table th', 'padding')); // 12*2 = 24
+/** 连接表：排序箭头放在标签下方，不占同一行的宽度。 */
+const connSortButton = '.conn-table th.sortable > button';
+const thPadX = padX(decl('./index.css', connSortButton, 'padding'));
 const thFont = px(decl('./prototype.css', '.conn-table th', 'font-size')); // 10.5
 const thLs = lsEm(decl('./prototype.css', '.conn-table th', 'letter-spacing'), thFont); // .05em
 const thUpper = /uppercase/.test(decl('./prototype.css', '.conn-table th', 'text-transform'));
-const sortArFont = px(decl('./prototype.css', '.conn-table th .sort-ar', 'font-size')); // 9
-const sortArMl = px(decl('./prototype.css', '.conn-table th .sort-ar', 'margin-left')); // 3
-/** 排序箭头 `▲` 常驻 DOM（未排序时只是 opacity:0，仍占宽）。 */
-const SORT_AR_W = textPx('▲', { fontSize: sortArFont }) + sortArMl;
 /** 列宽：跨全部 CSS 文件找视图专属 `col.c-x`；没有声明返回 null。 */
 function colCapPx(cls: string): number | null {
   let cap: number | null = null;
@@ -1466,11 +1463,11 @@ describe('③ 主窗侧栏（主 + 设置）：nav 标签与组头必须装得�
   });
 });
 
-describe('④ 主窗连接表：colgroup 定宽且长表头有完整 tooltip 兜底', () => {
+describe('④ 主窗连接表：定宽列表头完整显示', () => {
   it('定宽列表头 × 5 语种', () => {
     const cols = connTableFixedCols();
     expect(cols.length).toBeGreaterThanOrEqual(4);
-    const sels = ['.conn-table th, .conn-table td', '.conn-table th'];
+    const sels = [connSortButton];
     const wrap = wraps(sels);
     const over: Over[] = [];
     let gated = 0;
@@ -1480,7 +1477,7 @@ describe('④ 主窗连接表：colgroup 定宽且长表头有完整 tooltip 兜
       gated++;
       const box: Box = {
         where: `S4 ${cls}(${cap}px)`,
-        avail: cap - thPadX - SORT_AR_W,
+        avail: cap - thPadX,
         type: { fontSize: thFont, letterSpacingEm: thLs, uppercase: thUpper },
         wrap,
         breakAnywhere: breaksAnywhere(sels),
@@ -1493,14 +1490,9 @@ describe('④ 主窗连接表：colgroup 定宽且长表头有完整 tooltip 兜
       }
     }
     expect(gated, '一个 colgroup 定宽列都没识别到 —— 连接表列宽声明被删了？').toBeGreaterThanOrEqual(4);
-    expect(
-      decl('./prototype.css', '.conn-table th.sortable > span:first-child', 'text-overflow'),
-      `部分语种表头超过紧凑列宽，必须由省略号承接：\n${fmt(over)}`,
-    ).toBe('ellipsis');
-    expect(
-      src('../components/screens/connections/ConnectionsScreen.tsx'),
-      '省略后的表头必须能悬停查看完整文案',
-    ).toContain('data-tip={label}');
+    expect(wrap).toBe(true);
+    expect(over, `表头溢出：\n${fmt(over)}`).toEqual([]);
+    expect(decl('./index.css', '.conn-table th .sort-ar', 'position')).toBe('absolute');
   });
 });
 

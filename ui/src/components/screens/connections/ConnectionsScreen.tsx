@@ -24,13 +24,15 @@
  *  - 分页：搜索与排序始终覆盖全量数据，每页最多挂载 50 行；切走即卸载整张表 DOM
  */
 
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { RuleSubject } from '@/domain/rules';
 import { api } from '@/ipc';
 import { toast } from '@/lib/error-handler';
 import { useAppStore } from '@/store/app-store';
 import { RuleSubjectMenuItems } from '@/components/RuleSubjectMenuItems';
+import { Modal } from '@/components/dialogs/Modal';
+import { NavConnectionsIcon } from '@/components/Icons';
 import { ListPager, pageWindow } from '@/components/ListPager';
 import { HorizontalScrollArrow, useHorizontalScroll } from '@/components/HorizontalScroll';
 import { clampToWrap } from '@/lib/overlay-position';
@@ -44,7 +46,7 @@ import type {
   ConnectionsClosedUpdate,
 } from '@/contracts/types';
 import { TOPOLOGY_OTHERS_KEY } from '@/contracts/types';
-import { fmtBytes, fmtDuration, fmtRate } from '../shared/format';
+import { fmtBytes, fmtConnectionRule, fmtDuration, fmtRate } from '../shared/format';
 import {
   applyActiveDetailUpdate,
   clearActiveDetailState,
@@ -175,17 +177,19 @@ function staticProjection(
   }
 
   const destinationIP = metadata?.destinationIP;
+  const destinationPort = metadata?.destinationPort;
+  const destinationHost = destinationPort && destinationIP?.includes(':') && !destinationIP.startsWith('[')
+    ? `[${destinationIP}]`
+    : destinationIP;
   const network = metadata?.network ?? '';
   const procFull = metadata?.processPath ?? '';
   const l4Parts = [metadata?.network, metadata?.type].filter(Boolean);
   const projection: ConnStaticProjection = {
     host: metadata?.host || destinationIP || '—',
-    dest: destinationIP
-      ? `${destinationIP}${metadata?.destinationPort ? `:${metadata.destinationPort}` : ''}`
+    dest: destinationHost
+      ? `${destinationHost}${destinationPort ? `:${destinationPort}` : ''}`
       : '—',
-    rule: entry.rule
-      ? `${entry.rule}${entry.rulePayload ? ` ${entry.rulePayload}` : ''}`
-      : '—',
+    rule: fmtConnectionRule(entry.rule, entry.rulePayload) || '—',
     chain: chain ?? '—',
     l4: metadata?.network || metadata?.type || '—',
     l4Title: l4Parts.length ? l4Parts.join('/') : '—',
@@ -246,6 +250,12 @@ function connectionRates(row: ConnRow, activeSequence: number): { up: number; do
 export function ConnectionsScreen() {
   const { t } = useTranslation();
   const privacyMode = useAppStore((s) => s.privacyMode);
+  const detailsTitleId = useId();
+  const [selectedDetails, setSelectedDetails] = useState<{
+    view: 'active' | 'closed';
+    id: string;
+    generation: number | null;
+  } | null>(null);
 
   const [view, setView] = useState<ConnView>('top');
   const [search, setSearch] = useState('');
@@ -254,9 +264,13 @@ export function ConnectionsScreen() {
   const [page, setPage] = useState(0);
 
   const [rows, setRows] = useState<ConnRow[]>([]);
-  const [activeClock, setActiveClock] = useState({ at: 0, sequence: 0 });
+  const [activeClock, setActiveClock] = useState({
+    at: 0,
+    sequence: 0,
+    generation: null as number | null,
+  });
   const [closedEntries, setClosedEntries] = useState<ClosedConnectionEntry[]>([]);
-  const [activeLoaded, setActiveLoaded] = useState(false);
+  const [activeStatus, setActiveStatus] = useState<'loading' | 'loaded' | 'tooLarge'>('loading');
   const [closedLoaded, setClosedLoaded] = useState(false);
   const [aggregate, setAggregate] = useState<ConnectionsAggregate | null>(null);
   const [topN, setTopN] = useState<number>(10);
@@ -311,7 +325,18 @@ export function ConnectionsScreen() {
       activeSyncRef.current,
       update,
     );
-    if (!applied.accepted || applied.snapshotTooLarge) return;
+    if (!applied.accepted) return;
+    if (applied.reset || applied.snapshotTooLarge || applied.removedIds.size > 0) {
+      setSelectedDetails((selection) => selection?.view === 'active' && (
+        selection.generation !== update.generation ||
+        applied.snapshotTooLarge ||
+        applied.removedIds.has(selection.id)
+      ) ? null : selection);
+    }
+    if (applied.snapshotTooLarge) {
+      setActiveStatus('tooLarge');
+      return;
+    }
 
     const prev = prevRef.current;
     const staticCache = activeStaticRef.current;
@@ -373,8 +398,8 @@ export function ConnectionsScreen() {
       nextRows.push(row);
     }
     setRows(nextRows);
-    setActiveClock({ at: now, sequence: update.sequence });
-    setActiveLoaded(true);
+    setActiveClock({ at: now, sequence: update.sequence, generation: update.generation });
+    setActiveStatus('loaded');
   }, []);
 
   useEffect(() => {
@@ -401,8 +426,8 @@ export function ConnectionsScreen() {
     activeStickyRef.current.clear();
     clearActiveDetailState(activeIndexRef.current, activeSyncRef.current);
     setRows([]);
-    setActiveClock({ at: 0, sequence: 0 });
-    setActiveLoaded(false);
+    setActiveClock({ at: 0, sequence: 0, generation: null });
+    setActiveStatus('loading');
   }, [view]);
 
   useEffect(() => {
@@ -416,6 +441,9 @@ export function ConnectionsScreen() {
       },
       (update) => {
         setClosedEntries(applyClosedHistoryUpdate(closedIndexRef.current, update));
+        setSelectedDetails((selection) => selection?.view === 'closed' && (
+          update.reset || update.removedIds?.includes(selection.id) || !closedIndexRef.current.has(selection.id)
+        ) ? null : selection);
         setClosedLoaded(true);
       },
     );
@@ -463,6 +491,11 @@ export function ConnectionsScreen() {
     return next;
   }, [closedEntries]);
 
+  const details = selectedDetails?.view === view && !privacyMode &&
+    (view === 'closed' || selectedDetails.generation === activeClock.generation)
+    ? (view === 'closed' ? closedRowRef : activeRowRef).current.get(selectedDetails.id)?.row
+    : undefined;
+
   /* ── TOP 聚合订阅（切到 top 视图才订，table 视图退订省流）──
    * 同 detail 腿走状态机。这条腿原先连 detail 腿那个 `cancelled` 守卫都没有：tab 连点时 cleanup 跑在
    * `.then()` 之前 → `off` 还是空壳、真监听在 cleanup 之后才注册且**再没人摘**，每点一次漏一个
@@ -484,7 +517,12 @@ export function ConnectionsScreen() {
   useEffect(() => {
     setSort(null);
     setMenu(null);
+    setSelectedDetails(null);
   }, [view]);
+
+  useLayoutEffect(() => {
+    if (privacyMode) setSelectedDetails(null);
+  }, [privacyMode]);
 
   /* ── 暂停切换 ──
    * 只翻标志位；速率记账的清空归订阅腿（恢复订阅时清，见该 effect 内注释）——切回明细视图也是一次
@@ -504,6 +542,7 @@ export function ConnectionsScreen() {
   );
 
   const listRows = view === 'closed' ? closedRows : rows;
+  const listLoaded = view === 'active' ? activeStatus === 'loaded' : closedLoaded;
   const sortAt = sort?.key === 'time' ? activeClock.at : 0;
   const sortSequence = sort?.key === 'rate' ? activeClock.sequence : 0;
 
@@ -667,6 +706,8 @@ export function ConnectionsScreen() {
    */
   const suppressClosing = useCallback((ids: readonly string[]) => {
     for (const id of ids) closingRef.current.add(id);
+    setSelectedDetails((selection) => selection?.view === 'active' && ids.includes(selection.id)
+      ? null : selection);
   }, []);
   const unsuppressClosing = useCallback((ids: readonly string[]) => {
     for (const id of ids) closingRef.current.delete(id);
@@ -733,6 +774,7 @@ export function ConnectionsScreen() {
       closedIndexRef.current.clear();
       closedStaticRef.current.clear();
       closedRowRef.current.clear();
+      setSelectedDetails((selection) => selection?.view === 'closed' ? null : selection);
       setClosedEntries([]);
       setClosedLoaded(true);
       if (snapshot.connections.length === 0) {
@@ -752,18 +794,12 @@ export function ConnectionsScreen() {
   const thSortable = (key: SortKey, label: string, extraClass?: string) => (
     <th
       className={`${extraClass ? extraClass + ' ' : ''}sortable${sort?.key === key ? ' sorted' : ''}`}
-      onClick={() => onSort(key)}
-      onKeyDown={(event) => {
-        if (event.key !== 'Enter' && event.key !== ' ') return;
-        event.preventDefault();
-        onSort(key);
-      }}
-      tabIndex={0}
       aria-sort={sort?.key !== key ? 'none' : sort.dir > 0 ? 'ascending' : 'descending'}
-      data-tip={label}
     >
-      <span>{label}</span>
-      <span className="sort-ar">{sort?.key === key ? (sort.dir > 0 ? '▲' : '▼') : '▲'}</span>
+      <button type="button" onClick={() => onSort(key)}>
+        <span>{label}</span>
+        {sort?.key === key && <span className="sort-ar" aria-hidden="true">{sort.dir > 0 ? '▲' : '▼'}</span>}
+      </button>
     </th>
   );
 
@@ -974,15 +1010,16 @@ export function ConnectionsScreen() {
                 </tr>
               </thead>
               <tbody id="conn-tbody">
-                {privacyMode || !(view === 'active' ? activeLoaded : closedLoaded) || visibleRows.length === 0 ? (
+                {privacyMode || !listLoaded || visibleRows.length === 0 ? (
                   <tr className="conn-empty-row">
                     <td colSpan={view === 'active' ? 10 : 9}>
                       <div className="stub" style={{ border: 0, padding: 30 }}>
                         <h4>
                           {privacyMode
                             ? t('connections.privacyHidden')
-                            : !(view === 'active' ? activeLoaded : closedLoaded)
-                              ? t('connections.loading')
+                            : !listLoaded
+                              ? t(view === 'active' && activeStatus === 'tooLarge'
+                                ? 'connections.snapshotTooLarge' : 'connections.loading')
                               : listRows.length === 0
                                 ? view === 'active'
                                   ? t('connections.noActive')
@@ -1041,15 +1078,27 @@ export function ConnectionsScreen() {
                             {r.l4}
                           </span>
                         </td>
-                        {/* 域名/目标/规则/节点链四列都可能很长（规则条件、机场节点名、长域名），
-                            此前只有域名与进程截断，规则与节点链**没有任何宽度上限** ⇒ 一条长规则
-                            把整表横向撑开、其余列被挤到视口外（陈先生 2026-07-29 真机报）。
-                            统一形态：列定宽 + `.conn-clip` 截断 + `data-tip` 悬停浮窗给全文
-                            （tooltip 引擎自带停留延迟，与 `.conn-proc` 既有做法同款）。 */}
+                        {/* 定宽单元格保留概览，域名按钮为两类连接提供可触达的完整字段。 */}
                         <td className="c-host">
-                          <div className="conn-host" data-tip={r.host !== '—' ? r.host : undefined}>
+                          <button
+                            type="button"
+                            className="conn-host"
+                            aria-haspopup="dialog"
+                            aria-label={r.host === '—'
+                              ? t('mobileHelp.viewDetails', { title: r.dest === '—' ? t('connections.pageTitle') : r.dest })
+                              : undefined}
+                            onClick={() => {
+                              setMenu(null);
+                              setSelectedDetails({
+                                view,
+                                id: r.entry.id,
+                                generation: view === 'active' ? activeClock.generation : null,
+                              });
+                            }}
+                            data-tip={r.host !== '—' ? r.host : undefined}
+                          >
                             {r.host}
-                          </div>
+                          </button>
                           {r.entry.metadata?.sourceIP && !privacyMode && (
                             <div className="conn-sub">{r.entry.metadata.sourceIP}</div>
                           )}
@@ -1175,6 +1224,34 @@ export function ConnectionsScreen() {
           </div>
         )}
       </div>
+      )}
+
+      {details && (
+        <Modal
+          className="conn-details"
+          title={`${t('connections.pageTitle')} · ${t(view === 'closed' ? 'connections.closedTab' : 'connections.activeTab')}`}
+          titleId={detailsTitleId}
+          icon={<NavConnectionsIcon width={16} aria-hidden="true" />}
+          onClose={() => setSelectedDetails(null)}
+          footer={<button type="button" className="btn" onClick={() => setSelectedDetails(null)}>{t('common.close')}</button>}
+        >
+          <dl>
+            <dt>{t('connections.colType')}</dt>
+            <dd dir="auto">{details.l4Title}</dd>
+            <dt>{t('connections.colHost')}</dt>
+            <dd dir="auto">{details.host}</dd>
+            <dt>{t('mobileConnections.sourceIP')}</dt>
+            <dd dir="ltr">{details.entry.metadata?.sourceIP || '—'}</dd>
+            <dt>{t('connections.colDest')}</dt>
+            <dd dir="ltr">{details.dest}</dd>
+            <dt>{t('connections.colRule')}</dt>
+            <dd dir="auto">{details.rule}</dd>
+            <dt>{t('connections.colChain')}</dt>
+            <dd dir="auto">{details.entry.chains?.join(' → ') || details.chain}</dd>
+            <dt>{t('connections.colProcess')}</dt>
+            <dd dir="auto">{details.procFull || details.procName}</dd>
+          </dl>
+        </Modal>
       )}
 
       {/* TOP 拓扑视图 */}

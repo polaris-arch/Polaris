@@ -769,9 +769,13 @@ export function MobileConnectionsScreen(): ReactElement {
      「state 真 ⇒ UI 必在场」，只有这一处能指向一个不在场的目标。
      行内面板（`ConnectionsView` 的 `ActionSheet`）登记得比它晚 ⇒ LIFO 先关面板、再收行。 */
   useDismissableLayer(
-    expandedId !== null && visibleRows.some((row) => row.id === expandedId),
+    !privacyMode && expandedId !== null && visibleRows.some((row) => row.id === expandedId),
     collapseRow,
   );
+
+  useEffect(() => {
+    if (privacyMode) collapseRow();
+  }, [privacyMode, collapseRow]);
 
   useEffect(() => {
     setPage(0);
@@ -1636,8 +1640,10 @@ export function MobileConnectionsScreen(): ReactElement {
       listWindow={listWindow}
       onListPage={setPage}
       clock={clock}
-      expandedId={expandedId}
-      onToggleRow={(id) => setExpandedId((cur) => (cur === id ? null : id))}
+      expandedId={privacyMode ? null : expandedId}
+      onToggleRow={(id) => {
+        if (!privacyMode) setExpandedId((cur) => (cur === id ? null : id));
+      }}
       onRowMenu={(id) => setSheet({ row: id })}
       onCloseRow={onCloseRow}
       sort={sort}

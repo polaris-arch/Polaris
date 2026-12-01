@@ -32,6 +32,29 @@
 :root[dir="rtl"] .horizontal-scroll-arrow svg{ transform:rotate(180deg); }
 :root[dir="rtl"] .horizontal-scroll-arrow.scroll-next svg{ transform:none; }
 .conn-horizontal-nav{ display:flex; flex:none; gap:4px; margin-inline-start:auto; }
+
+/* Connection headings keep their whole labels and sort independently of row actions. */
+.conn-table col.c-time{ width:116px; }
+.conn-table-active col.c-host{ width:115px; }
+.conn-table-active col.c-rule, .conn-table-active col.c-chain{ width:96px; }
+.conn-table-active col.c-proc{ width:113px; }
+.conn-table-closed col.c-host{ width:121px; }
+.conn-table-closed col.c-rule, .conn-table-closed col.c-chain{ width:111px; }
+.conn-table th.sortable{ padding:0; }
+.conn-table th.sortable > button{ display:block; position:relative; width:100%; min-height:34px;
+  padding:8px 8px 11px; border:0; background:none; color:inherit; font:inherit; letter-spacing:inherit;
+  text-align:start; text-transform:inherit; white-space:normal; overflow-wrap:anywhere; cursor:pointer; }
+.conn-table th.sortable > button:focus-visible,
+.conn-table button.conn-host:focus-visible{ outline:2px solid hsl(var(--ring)); outline-offset:-2px; }
+.conn-table th .sort-ar{ position:absolute; inset-inline-end:5px; inset-block-end:1px; line-height:1; }
+.conn-table td.c-host{ padding-block:7px; }
+.conn-table button.conn-host{ display:block; width:100%; min-height:24px; padding:0; border:0; border-radius:2px;
+  background:none; color:inherit; text-align:start; text-decoration:underline; text-underline-offset:2px; cursor:pointer; }
+.conn-details dl{ margin:0; display:grid; grid-template-columns:minmax(0,1fr) minmax(0,3fr); gap:10px 14px; }
+.conn-details dt{ color:hsl(var(--fg-dim)); overflow-wrap:anywhere; }
+.conn-details dd{ margin:0; text-align:start; overflow-wrap:anywhere; user-select:text; }
+.conn-details dd[dir="ltr"]{ text-align:left; }
+
 .nd-name:focus-visible{ outline:2px solid hsl(var(--ring)); outline-offset:-2px; border-radius:var(--r-sm); }
 /* Move a long measurement label below the name before it can consume the row. */
 #s-nodes:not(.nodes-list-view) .nd-top{ flex-wrap:wrap; row-gap:4px; }

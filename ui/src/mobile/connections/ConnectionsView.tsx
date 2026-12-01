@@ -24,7 +24,7 @@ import { SheetHeading } from '../SheetHeading';
 import { MobileInfo } from '../MobileInfo';
 import { revealSiblingGroup, useRevealAfterCommit } from '@/components/reveal';
 import { buildCselRows } from '@/components/dialogs/csel-logic';
-import { fmtBytes, fmtDuration, fmtRate } from '@/components/screens/shared/format';
+import { fmtBytes, fmtConnectionRule, fmtDuration, fmtRate } from '@/components/screens/shared/format';
 import type { SortState } from '@/components/screens/connections/sort-cycle';
 import {
   connRowAge,
@@ -557,7 +557,7 @@ function ConnRow({
         <dl className="mc-det" data-conn-detail={row.id}>
           <DetailRow label={t('connections.colHost')} value={row.host || DASH} />
           <DetailRow label={t('connections.colDest')} value={row.dest || DASH} />
-          <DetailRow label={t('connections.colRule')} value={row.rule || DASH} />
+          <DetailRow label={t('connections.colRule')} value={fmtConnectionRule(row.rule, row.rulePayload) || DASH} />
           <DetailRow label={t('connections.colChain')} value={row.chain || DASH} />
           <DetailRow label={t('connections.colType')} value={row.l4Full || DASH} />
           <DetailRow label={t('connections.colTraffic')} value={totalText} />

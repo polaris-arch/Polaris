@@ -59,6 +59,10 @@ export function fmtRate(bytesPerSec: number | null | undefined): string {
   return fmtBytes(bytesPerSec) + '/s';
 }
 
+export function fmtConnectionRule(rule: string, payload?: string): string {
+  return rule && payload ? `${rule} ${payload}` : rule;
+}
+
 /**
  * 秒 → 时长（连接时长）。<60s 显**整 5 秒档**（floor，不超前），否则 m / h m。
  *
