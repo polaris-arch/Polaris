@@ -4,6 +4,39 @@ import Foundation
 @main
 struct LifecycleTests {
     private final class NativeSettings: NSObject { let value: String; init(_ value: String) { self.value = value } }
+    private static func tailnetRouteSourceAuthorityCases() {
+        let hostInstance = "1800000000000000010"
+        let providerInstance = "1800000000000000020"
+        let source = TailnetRouteSourceProof(instance: hostInstance, revision: "7", digests: ["tailnet-a": "digest"])
+        func snapshot(_ instance: String, revision: String = "7", kind: String = "managed-source",
+                      tag: String = "tailnet-a", digest: String = "digest", closed: Bool = false) -> Data {
+            Data("""
+            {"instance_started_at_unix_nano":"\(instance)","rule_sets":[
+              {"tag":"\(tag)","active_digest":"\(digest)","revision":"\(revision)","watcher_state":"\(kind)","closed":\(closed)}
+            ]}
+            """.utf8)
+        }
+        assert(source.matches(snapshot(hostInstance)))
+        let providerStatus = snapshot(providerInstance)
+        let localProof = source.bindToProvider(providerStatus, appliedRevision: "7")
+        assert(localProof?.instance == providerInstance && localProof?.matches(providerStatus) == true)
+        assert(localProof?.matches(snapshot("1800000000000000030")) == false) // Same bytes, new local instance at commit.
+        assert(source.bindToProvider(providerStatus, appliedRevision: "8") == nil)
+        assert(source.bindToProvider(snapshot(providerInstance, revision: "8"), appliedRevision: "7") == nil)
+        assert(source.bindToProvider(snapshot(providerInstance, tag: "tailnet-b"), appliedRevision: "7") == nil)
+        assert(source.bindToProvider(snapshot(providerInstance, digest: "changed"), appliedRevision: "7") == nil)
+        assert(source.bindToProvider(snapshot(providerInstance, closed: true), appliedRevision: "7") == nil)
+        let missingHost = TailnetRouteSourceProof(instance: "0", revision: "7", digests: source.digests)
+        assert(missingHost.bindToProvider(providerStatus, appliedRevision: "7") == nil)
+
+        let watcher = TailnetRouteSourceProof(instance: hostInstance, revision: nil, digests: source.digests)
+        let watchingStatus = snapshot(providerInstance, revision: "3", kind: "watching")
+        let localWatcher = watcher.bindToProvider(watchingStatus, appliedRevision: "7")
+        assert(localWatcher?.instance == providerInstance && localWatcher?.matches(watchingStatus) == true)
+        assert(source.bindToProvider(watchingStatus, appliedRevision: "7") == nil)
+        assert(watcher.bindToProvider(providerStatus, appliedRevision: "7") == nil)
+    }
+
     private static func nativeTunTransactionCases() throws {
         // The SDK's installed address/mask and the Core's canonical CIDR
         // must describe the same network before any native route replacement.
@@ -598,6 +631,7 @@ struct LifecycleTests {
         assert(!tlsCapabilityImageMatches("/other/PacketTunnel", executable: executable))
         assert(!tlsCapabilityImageMatches("/app/Frameworks/Other.framework/Other", executable: executable))
 
+        tailnetRouteSourceAuthorityCases()
         try nativeTunTransactionCases()
         try suspendedNativeTunLeaseCases()
         try directoryRetirementCases()

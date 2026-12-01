@@ -1047,17 +1047,19 @@ impl ProxyRuntime {
             };
             let request = async {
                 let client = runtime.runtime_management_client(generation).await.ok()?;
+                let is_current = || current() && client.captured_transport_live();
                 let ack = wait_rule_content_ack(
                     &digests,
                     None,
                     true,
                     |tags| client.get_rule_set_status(tags),
-                    || current() && client.captured_transport_live(),
+                    is_current,
                 )
                 .await?;
                 let caps = client.get_runtime_capabilities().await.ok()?;
                 let observed = caps.active?;
-                if !current() || !RuleContentAck::matches_route_graph(Some(ack), &active, &observed)
+                if !is_current()
+                    || !RuleContentAck::matches_route_graph(Some(ack), &active, &observed)
                 {
                     return None;
                 }

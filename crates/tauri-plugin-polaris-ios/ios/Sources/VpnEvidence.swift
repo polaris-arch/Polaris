@@ -29,6 +29,14 @@ struct TailnetRouteSourceProof: Decodable {
     let revision: String?
     let digests: [String: String]
 
+    func bindToProvider(_ document: Data, appliedRevision: String) -> Self? {
+        guard let hostInstance = Int64(instance), hostInstance > 0,
+              revision == nil || revision == appliedRevision,
+              let proof = Self.attest(document, digests: digests, instance: nil),
+              proof.revision == revision else { return nil }
+        return proof
+    }
+
     static func attest(_ document: Data, digests: [String: String], instance: String?) -> Self? {
         guard let snapshot = try? JSONDecoder().decode(Snapshot.self, from: document),
               !digests.isEmpty, snapshot.ruleSets.count == digests.count,

@@ -610,7 +610,8 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
                 outcome = try changeTailnetWriter(writer, routes: routes, server: server,
                                                  generation: generation, ownerIsCurrent: current)
             } else if tailnetWriter == nil {
-                outcome = try submitTailnetRoutes(routes, server: server, generation: generation, ownerIsCurrent: current)
+                outcome = try submitTailnetRoutes(routes, server: server, generation: generation,
+                                                  bindHostSource: true, ownerIsCurrent: current).outcome
             } else {
                 // One writer for a live provider. The host can only change its
                 // admitted intent, never submit individual edits behind it.
@@ -655,19 +656,22 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
                     source: nil, writer: nil)
                 current.stop()
                 let outcome = try submitTailnetRoutes(restore, server: server, generation: generation,
-                                                       ownerIsCurrent: ownerIsCurrent)
+                                                       ownerIsCurrent: ownerIsCurrent).outcome
                 if outcome == .applied { revokeTailnetWriter() }
                 return outcome
             }
             revokedTailnetWriterSequence = max(revokedTailnetWriterSequence, sequence)
-            return try submitTailnetRoutes(routes, server: server, generation: generation, ownerIsCurrent: ownerIsCurrent)
+            return try submitTailnetRoutes(routes, server: server, generation: generation,
+                                           ownerIsCurrent: ownerIsCurrent).outcome
         }
         guard request.action == "activate", tailnetWriter == nil, sequence > revokedTailnetWriterSequence,
-              let proof = routes.source,
+              routes.source != nil,
               let json = request.planner, let planner = TailnetNativePlanner(Data(json.utf8)),
-              Set(routes.expected) == Set(routes.target),
-              try submitTailnetRoutes(routes, server: server, generation: generation, ownerIsCurrent: ownerIsCurrent) == .applied,
-              ownerIsCurrent() else { return .retained }
+              Set(routes.expected) == Set(routes.target) else { return .retained }
+        let submission = try submitTailnetRoutes(routes, server: server, generation: generation,
+                                                  bindHostSource: true, ownerIsCurrent: ownerIsCurrent)
+        guard submission.outcome == .applied, let proof = submission.localProof, ownerIsCurrent()
+        else { return .retained }
         let directory = try sharedDirectory().resolvingSymlinksInPath().appendingPathComponent("tailnet-rules", isDirectory: true)
         let writer = TailnetRouteWriter(generation: generation, sequence: sequence, directory: directory, planner: planner,
                                         source: proof, incarnation: routes.incarnation,
@@ -787,7 +791,7 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
                       current() else { throw tunnelError("The Core did not acknowledge the Tailnet update") }
                 settingsMayHaveChanged = true
                 let outcome = try submitTailnetRoutes(authority, server: server,
-                                                      generation: writer.generation, ownerIsCurrent: current)
+                                                      generation: writer.generation, ownerIsCurrent: current).outcome
                 settingsMayHaveChanged = outcome == .applied
                 guard outcome == .applied else { throw tunnelError("The original VPN routes were retained") }
             } catch {
@@ -838,24 +842,37 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
     }
 
     private func submitTailnetRoutes(_ routes: TailnetRouteExclusions, server: LibboxCommandServer,
-                                     generation: UInt64, ownerIsCurrent: () -> Bool) throws -> TunnelRouteProof {
+                                     generation: UInt64, bindHostSource: Bool = false, ownerIsCurrent: () -> Bool)
+        throws -> (outcome: TunnelRouteProof, localProof: TailnetRouteSourceProof?) {
         // Encode only the tags affected by this transaction, once. The same
         // source/graph predicate is used before installation and publication.
         let request = try routes.source.map { proof in
             try String(decoding: JSONEncoder().encode(["tags": proof.digests.keys.sorted()]), as: UTF8.self)
         }
-        return try platform.updateTailnetRouteExclusions(routes, generation: generation) {
+        // The host API and this CommandServer have separate instance IDs.
+        // Bind the host's evidence once, then pin the provider proof through publication.
+        var localProof = bindHostSource ? nil : routes.source
+        let outcome = try platform.updateTailnetRouteExclusions(routes, generation: generation) {
             guard commandServer === server, ownerIsCurrent() else { return false }
             if let source = routes.source, let request {
                 var error: NSError?
                 let document = server.runtimeRuleSetStatus(request, error: &error)
-                guard error == nil, source.matches(Data(document.utf8)) else { return false }
+                guard error == nil else { return false }
+                let status = Data(document.utf8)
+                if let localProof {
+                    guard localProof.matches(status) else { return false }
+                } else {
+                    guard let proof = source.bindToProvider(status, appliedRevision: routes.appliedRevision)
+                    else { return false }
+                    localProof = proof
+                }
             }
             guard let runtime = try? readRuntimeAdmission(server), let active = runtime.identity,
                   ownerIsCurrent() else { return false }
             return active.incarnation == routes.incarnation && active.appliedRevision == routes.appliedRevision &&
                    active.effectiveDigest == routes.effectiveDigest && runtime.controlRevision == routes.controlRevision
         }
+        return (outcome, outcome == .applied ? localProof : nil)
     }
 
     private struct TunnelRouteObservation: Encodable {
