@@ -127,7 +127,7 @@ it('内容损坏只提示同版受信应用重装，不提供应用内修复', (
 it('未证明的平台能力不把重装当前版本展示成可恢复保证', () => {
   const info = { ...FULL, admission: { state: 'rejected', kind: 'UnsupportedExactObject', recovery: 'reinstallCurrentApp' } } as CoreVersionInfo;
   const markup=renderToStaticMarkup(<CoreInfoCard info={info}/>);
-  expect(markup).toContain('当前版本无法在此环境中安全启动内核。');
+  expect(markup).toContain(translate('helper.coreAdmission.unsupportedExactObject'));
   expect(markup).not.toContain('配套内核核验失败');
   expect(markup).toContain('href="#app-update-card"');
   expect(markup).toContain(translate('coreRecovery.reinstall'));
@@ -136,7 +136,7 @@ it('未证明的平台能力不把重装当前版本展示成可恢复保证', (
 it('缺少能力使用真实检查更新入口，即使收到错误的重装建议也不承诺同版修复', () => {
   const info: CoreVersionInfo = { ...FULL, admission: { state: 'rejected', kind: 'UnsupportedCapability', recovery: 'reinstallCurrentApp', sourceCommit: 'private-source-sha' } };
   const markup=renderToStaticMarkup(<CoreInfoCard info={info}/>);
-  expect(markup).toContain('内核缺少此功能所需的支持，请更新应用。');
+  expect(markup).toContain(translate('helper.coreAdmission.unsupportedCapability'));
   expect(markup).toContain('href="#app-update-card"');
   expect(markup).toContain(translate('settings.about.checkUpdate'));
   expect(markup).not.toContain(translate('settings.update.reinstallCurrent'));
