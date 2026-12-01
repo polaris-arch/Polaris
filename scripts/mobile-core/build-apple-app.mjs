@@ -228,9 +228,9 @@ async function main() {
     const policyBinary = join(policyFramework, TAILNET_POLICY);
     const policyPin = ({ bytes, sha256 }) => ({ bytes, sha256 });
     const { framework, installName, uuid, bridges } = rust.tailnetPolicy;
-    const { binary, info, ...identity } = final.tailnetPolicy;
+    const { binary, info: policyInfo, ...identity } = final.tailnetPolicy;
     demand((lstatSync(policyBinary).mode & 0o111) !== 0 && same(filePin(policyBinary), binary)
-      && same(info, policyPin(framework.info)) && (args['signing-team'] || same(binary, policyPin(framework.binary)))
+      && same(policyInfo, policyPin(framework.info)) && (args['signing-team'] || same(binary, policyPin(framework.binary)))
       && same(identity, { installName, uuid, bridges }),
     'archived PacketTunnel policy differs from compiled Rust');
     if (args['signing-team']) await run(['codesign', '--verify', '--strict', policyFramework], { env });
