@@ -27,6 +27,7 @@
  */
 import type { TFunction } from 'i18next';
 import { api } from '@/ipc';
+import type { SubscriptionCreatePhase, SubscriptionCreateSnapshot } from '@/contracts/subscription-create-operation';
 import type { SubscriptionUpdateProgress } from '@/contracts/subscription-progress';
 import type { SubscriptionRefreshResult } from '@/ipc/api/subscriptions';
 import { toast } from '@/lib/error-handler';
@@ -81,6 +82,26 @@ export function presentSubscriptionRefreshResult(
       t('nodes.subRefreshOk', { count: changed })
     );
     return { ok: true };
+}
+
+const CREATE_PHASE_KEY: Readonly<Record<SubscriptionCreatePhase, string>> = {
+  queued: 'sub.createTaskPhaseQueued',
+  fetching: 'sub.createTaskPhaseFetching',
+  parsing: 'sub.createTaskPhaseParsing',
+  committing: 'sub.createTaskPhaseCommitting',
+  succeeded: 'common.done',
+  failed: 'sub.createTaskFailed',
+  cancelled: 'common.cancel',
+};
+
+export function subscriptionCreateProgressText(snapshot: SubscriptionCreateSnapshot, t: TFunction): string {
+  if (!snapshot.terminal && snapshot.providers?.total != null) {
+    return t('sub.createTaskProviders', {
+      done: snapshot.providers.done ?? 0,
+      total: snapshot.providers.total,
+    });
+  }
+  return t(CREATE_PHASE_KEY[snapshot.phase]);
 }
 
 /** Existing truthful phases, shared by desktop/mobile edit forms. */

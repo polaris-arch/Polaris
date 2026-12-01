@@ -55,7 +55,7 @@ vi.mock('@/ipc', () => ({
   },
 }));
 
-import { isSavedEditProgress, refreshSubscriptionWithToast, presentSubscriptionRefreshResult, subscriptionEditProgressText } from './subscription-refresh';
+import { isSavedEditProgress, refreshSubscriptionWithToast, presentSubscriptionRefreshResult, subscriptionCreateProgressText, subscriptionEditProgressText } from './subscription-refresh';
 
 // ── 假 toast 宿主：记录每一次调用（通道 + 实参）─────────────────────────────────
 interface ToastCall {
@@ -86,6 +86,14 @@ beforeEach(() => {
   nextResult = null;
   nextThrow = null;
   updateServers.mockClear();
+});
+
+it('shows creation provider progress only before a terminal phase', () => {
+  const common = { operationId: 'fixture', revision: 1 };
+  const providers = { done: 1, total: 3 };
+  expect(subscriptionCreateProgressText({ ...common, phase: 'queued', terminal: false }, t)).toBe('sub.createTaskPhaseQueued');
+  expect(subscriptionCreateProgressText({ ...common, phase: 'fetching', terminal: false, providers }, t)).toBe('sub.createTaskProviders({"done":1,"total":3})');
+  expect(subscriptionCreateProgressText({ ...common, phase: 'failed', terminal: true, providers }, t)).toBe('sub.createTaskFailed');
 });
 
 describe('① 桌面侧三态 toast —— 逐条钉住（这几条变了 = 桌面行为变了）', () => {

@@ -2,21 +2,12 @@ import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { toast } from '@/lib/error-handler';
 import { subscriptionErrorDetail } from '@/domain/subscription-error-text';
+import { subscriptionCreateProgressText } from '@/domain/subscription-refresh';
 import { subscriptionCreateIsCancellable, type SubscriptionCreatePhase } from '@/contracts/subscription-create-operation';
 import { useAppStore } from '@/store/app-store';
 import { useSubscriptionCreateOperationStore } from '@/store/subscription-create-operation-store';
 import { Modal } from './Modal';
 import { useDialogStore } from './dialog-store';
-
-const PHASE_KEY: Record<SubscriptionCreatePhase, string> = {
-  queued: 'sub.createTaskPhaseQueued',
-  fetching: 'sub.createTaskPhaseFetching',
-  parsing: 'sub.createTaskPhaseParsing',
-  committing: 'sub.createTaskPhaseCommitting',
-  succeeded: 'common.done',
-  failed: 'sub.createTaskFailed',
-  cancelled: 'common.cancel',
-};
 
 /** `partial` is a stable result flag; never infer it from opaque provider warnings. */
 export function subscriptionCreateSuccessToastKey(partial: boolean | undefined): 'sub.added' | 'sub.addedPartial' {
@@ -181,9 +172,6 @@ export function SubscriptionCreateTaskDialog({ instanceId, operationId }: { inst
   };
 
   if (!snapshot) return null;
-  const progress = snapshot.providers?.total != null
-    ? t('sub.createTaskProviders', { done: snapshot.providers.done ?? 0, total: snapshot.providers.total })
-    : t(PHASE_KEY[snapshot.phase]);
 
   return (
     <Modal
@@ -212,8 +200,8 @@ export function SubscriptionCreateTaskDialog({ instanceId, operationId }: { inst
         )
       }
     >
-      <div className={snapshot.phase === 'failed' ? 'dlg-err' : 'mesh-success'}>
-        <span>{progress}</span>
+      <div role="status" className={snapshot.phase === 'failed' ? 'dlg-err' : 'mesh-success'}>
+        <span>{subscriptionCreateProgressText(snapshot, t)}</span>
       </div>
       {snapshot.phase === 'failed' && (
         <div className="card-sub">{subscriptionErrorDetail(snapshot.error ?? {}, t, 'sub.previewFail')}</div>

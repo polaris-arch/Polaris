@@ -1,6 +1,6 @@
 import { useSubscriptionUserAgent } from '@/hooks/use-subscription-user-agent';
 import { MobileSubscriptionUserAgentHint } from './SubscriptionUserAgentHint';
-import { isSavedEditProgress, presentSubscriptionRefreshResult, subscriptionEditProgressText } from '@/domain/subscription-refresh';
+import { isSavedEditProgress, presentSubscriptionRefreshResult, subscriptionCreateProgressText, subscriptionEditProgressText } from '@/domain/subscription-refresh';
 import { useSubscriptionProgress } from '@/store/use-subscription-progress-store';
 import { useInputRequest } from '@/hooks/use-input-request';
 /**
@@ -29,11 +29,7 @@ import { useEffect, useRef, useState, type ReactElement } from 'react';
 import { useTranslation } from 'react-i18next';
 import { api } from '@/ipc';
 import type { SubscriptionConfig } from '@/contracts/types';
-import {
-  subscriptionCreateIsCancellable,
-  type SubscriptionCreatePhase,
-  type SubscriptionCreateSnapshot,
-} from '@/contracts/subscription-create-operation';
+import { subscriptionCreateIsCancellable } from '@/contracts/subscription-create-operation';
 import { SUBSCRIPTION_ERROR_I18N_KEY } from '@/contracts/subscription-preview';
 import { subscriptionErrorDetail } from '@/domain/subscription-error-text';
 import { resolveSubscriptionViaProxy } from '@/domain/subscription-proxy';
@@ -51,34 +47,6 @@ import { MobileSelect } from '../MobileSelect';
 import { FormSheet } from './FormSheet';
 import { PeriodicGlobalOffHint } from './PeriodicGlobalOffHint';
 import { openMobileSubscriptionCreateRecovery, useMobileFormStore } from './form-store';
-
-/** 各阶段的文案键 —— 逐字同桌面 `SubscriptionCreateTaskDialog#PHASE_KEY`。 */
-const CREATE_PHASE_KEY: Readonly<Record<SubscriptionCreatePhase, string>> = {
-  queued: 'sub.createTaskPhaseQueued',
-  fetching: 'sub.createTaskPhaseFetching',
-  parsing: 'sub.createTaskPhaseParsing',
-  committing: 'sub.createTaskPhaseCommitting',
-  succeeded: 'common.done',
-  failed: 'sub.createTaskFailed',
-  cancelled: 'common.cancel',
-};
-
-/**
- * 创建操作的**进度视图**（一句话）：有提供者扇出计数时报计数，否则报阶段。
- * 表单（`SubFormPanel`）与恢复面（`SubCreateTaskPanel`）读同一份，口径同桌面恢复弹窗。
- */
-export function subscriptionCreateProgressText(
-  snapshot: SubscriptionCreateSnapshot,
-  t: (key: string, vars?: Record<string, unknown>) => string,
-): string {
-  if (!snapshot.terminal && snapshot.providers?.total != null) {
-    return t('sub.createTaskProviders', {
-      done: snapshot.providers.done ?? 0,
-      total: snapshot.providers.total,
-    });
-  }
-  return t(CREATE_PHASE_KEY[snapshot.phase]);
-}
 
 export function SubFormPanel({
   instanceId,

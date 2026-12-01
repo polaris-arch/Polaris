@@ -1,7 +1,7 @@
 import { useSubscriptionUserAgent } from '@/hooks/use-subscription-user-agent';
 import { SubscriptionUserAgentHint } from '@/components/dialogs/SubscriptionUserAgentHint';
 import { FeedbackNotice } from '@/components/screens/settings/Primitives';
-import { isSavedEditProgress, presentSubscriptionRefreshResult, subscriptionEditProgressText } from '@/domain/subscription-refresh';
+import { isSavedEditProgress, presentSubscriptionRefreshResult, subscriptionCreateProgressText, subscriptionEditProgressText } from '@/domain/subscription-refresh';
 import { useSubscriptionProgress } from '@/store/use-subscription-progress-store';
 import { useInputRequest } from '@/hooks/use-input-request';
 /**
@@ -161,6 +161,7 @@ function SubForm({ instanceId, base, focus, onAdded }: SubFormProps) {
   const {
     start: startCreate,
     requestClose: requestOperationClose,
+    activeOperation,
     operationBusy,
     starting,
     cancelling,
@@ -319,6 +320,9 @@ function SubForm({ instanceId, base, focus, onAdded }: SubFormProps) {
       }
     >
       {submitting && isEdit && <p role="status">{subscriptionEditProgressText(editProgress, t)}</p>}
+      {!isEdit && (activeOperation && !activeOperation.terminal ? (
+        <p role="status">{subscriptionCreateProgressText(activeOperation, t)}</p>
+      ) : starting && <p role="status">{t('common.loading')}</p>)}
       <div className="fld">
         <label className="fld-l" htmlFor="sub-name">
           <span>{t('sub.name')}</span> <span className="req-star">*</span>
