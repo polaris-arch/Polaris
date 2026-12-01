@@ -83,6 +83,8 @@ export interface MeshRouteResolution {
 
 export interface MeshRouteReport {
   schemaVersion: 1;
+  /** Older reports omit this field. A null value means D could not be attributed to this emission. */
+  matchingSavedConfigVersion?: string | null;
   snapshot: MeshRouteSnapshot;
   results: MeshRouteResolution[];
   unknownReasons: MeshRouteUnknownReason[];

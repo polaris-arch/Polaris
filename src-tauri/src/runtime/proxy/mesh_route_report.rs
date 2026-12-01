@@ -7,8 +7,8 @@ use std::sync::atomic::Ordering;
 
 use polaris_config_engine::builder::endpoint_routes::{
     resolve_mesh_route_snapshot, ForceRouteLeg, MeshRouteCandidate, MeshRouteConfigSource,
-    MeshRouteEmissionCandidate, MeshRouteFileSnapshot, MeshRouteLoadEvidence, MeshRouteReport,
-    MeshRouteScope, MeshRouteSnapshot, MeshRouteSource, MeshRouteUnknownReason, SourcedCidr,
+    MeshRouteEmissionCandidate, MeshRouteFileSnapshot, MeshRouteLoadEvidence, MeshRouteScope,
+    MeshRouteSnapshot, MeshRouteSource, MeshRouteUnknownReason, SourcedCidr,
     MAX_MESH_ROUTE_REPORT_CANDIDATES, MAX_MESH_ROUTE_REPORT_CIDRS,
     MAX_MESH_ROUTE_REPORT_EVIDENCE_BYTES,
 };
@@ -17,6 +17,9 @@ use polaris_config_engine::singbox::{OneOrMany, SingBoxConfig};
 use polaris_config_engine::user_config::app_config::UserConfig;
 use polaris_config_engine::user_config::cidr::normalize_cidr;
 use polaris_config_engine::user_config::server_config::is_mesh_node;
+
+use crate::commands::config::{MeshRouteConfigBinding, SavedMeshRouteReport};
+use serde_json::Value;
 
 use super::lifecycle::now_ms;
 use super::ProxyRuntime;
@@ -27,6 +30,7 @@ const MAX_CORE_CONFIG_BYTES: usize = 4 * 1024 * 1024;
 
 #[derive(Clone)]
 pub(super) struct MeshRouteRunEvidence {
+    pub(super) config_binding: MeshRouteConfigBinding,
     pub(super) candidates: Vec<MeshRouteEmissionCandidate>,
     pub(super) total_candidate_count: usize,
     pub(super) diagnostics_limited: bool,
@@ -187,6 +191,7 @@ impl ProxyRuntime {
         dns_owner_server_id: Option<String>,
         invalid_nodes: &[InvalidNode],
         original_config: &UserConfig,
+        source_config: &Value,
         core_config: &SingBoxConfig,
         core_config_path: &Path,
         core_config_json: &str,
@@ -199,6 +204,7 @@ impl ProxyRuntime {
             dns_owner_server_id,
             invalid_nodes,
             original_config,
+            source_config,
             core_config,
             core_config_path,
             core_config_json,
@@ -218,6 +224,7 @@ impl ProxyRuntime {
         dns_owner_server_id: Option<String>,
         invalid_nodes: &[InvalidNode],
         original_config: &UserConfig,
+        source_config: &Value,
         core_config: &SingBoxConfig,
         core_config_path: &Path,
         core_config_json: &str,
@@ -391,6 +398,7 @@ impl ProxyRuntime {
             load_evidence = MeshRouteLoadEvidence::FileWrittenUnacknowledged;
         }
         MeshRouteRunEvidence {
+            config_binding: MeshRouteConfigBinding::new(source_config),
             candidates,
             total_candidate_count,
             diagnostics_limited: limited,
@@ -536,6 +544,7 @@ impl ProxyRuntime {
             slot.as_ref().and_then(|current| {
                 (current.run_generation == evidence.run_generation
                     && current.ready_at_ms == evidence.ready_at_ms
+                    && current.config_binding == evidence.config_binding
                     && current.core_config_sha256 == evidence.core_config_sha256
                     && current.file_baselines == evidence.file_baselines
                     && current.write_epoch == evidence.write_epoch)
@@ -557,8 +566,8 @@ impl ProxyRuntime {
         }
     }
 
-    /// 调用方填入与启动快照对应的内容版本；报告读文件值，写代变化即撤销 applied 断言。
-    pub(crate) fn mesh_route_report(&self, config_version: Option<String>) -> MeshRouteReport {
+    /// Attribute the report to its own generation input, including after an in-place commit.
+    pub(crate) fn mesh_route_report(&self, saved: Option<&Value>) -> SavedMeshRouteReport {
         let status = self.status();
         let evidence = self
             .mesh_route_run
@@ -582,10 +591,13 @@ impl ProxyRuntime {
             report
                 .unknown_reasons
                 .push(MeshRouteUnknownReason::RunningArtifactUnavailable);
-            return report;
+            return SavedMeshRouteReport {
+                report,
+                matching_saved_config_version: None,
+            };
         };
         snapshot.config_source = MeshRouteConfigSource::Running;
-        snapshot.config_version = config_version;
+        snapshot.config_version = Some(evidence.config_binding.version.clone());
         snapshot.run_generation = Some(evidence.run_generation);
         snapshot.dns_owner_server_id = evidence.dns_owner_server_id.take();
         snapshot.preceding_exceptions = std::mem::take(&mut evidence.preceding_exceptions);
@@ -707,6 +719,7 @@ impl ProxyRuntime {
                 if let Some(current) = slot.as_mut() {
                     if current.run_generation == evidence.run_generation
                         && current.ready_at_ms == evidence.ready_at_ms
+                        && current.config_binding == evidence.config_binding
                         && current.core_config_sha256 == evidence.core_config_sha256
                         && current.file_baselines == evidence.file_baselines
                         && current.write_epoch == evidence.write_epoch
@@ -741,6 +754,16 @@ impl ProxyRuntime {
             snapshot.snapshot_stale = true;
         }
         let mut report = resolve_mesh_route_snapshot(snapshot);
+        let matching_saved_config_version = if report.snapshot.scope == MeshRouteScope::Applied
+            && !report.snapshot.snapshot_stale
+        {
+            saved
+                .map(MeshRouteConfigBinding::new)
+                .filter(|saved| saved.route_digest == evidence.config_binding.route_digest)
+                .map(|saved| saved.version)
+        } else {
+            None
+        };
         report.total_candidate_count = evidence.total_candidate_count;
         if evidence.diagnostics_limited
             || report.total_candidate_count > report.snapshot.candidates.len()
@@ -749,7 +772,10 @@ impl ProxyRuntime {
                 .unknown_reasons
                 .push(MeshRouteUnknownReason::ResourceLimitExceeded);
         }
-        report
+        SavedMeshRouteReport {
+            report,
+            matching_saved_config_version,
+        }
     }
 }
 

@@ -283,6 +283,14 @@ pub fn endpoint_force_route_report(state: State<'_, AppRuntime>) -> ApiResponse<
     }
 }
 
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SavedMeshRouteReport {
+    #[serde(flatten)]
+    pub(crate) report: polaris_config_engine::builder::endpoint_routes::MeshRouteReport,
+    pub(crate) matching_saved_config_version: Option<String>,
+}
+
 /// 本轮实际生成的 mesh force-route 候选与所引用文件的只读诊断。
 /// 没有同代 ready+文件加载证据时返回 persistedUnknown；文件写入不等于内核 reload ACK。
 #[allow(
@@ -290,34 +298,36 @@ pub fn endpoint_force_route_report(state: State<'_, AppRuntime>) -> ApiResponse<
     reason = "Tauri IPC command owns its deserialized payload across the call"
 )]
 #[tauri::command]
-pub fn mesh_route_report(
-    state: State<'_, AppRuntime>,
-) -> ApiResponse<polaris_config_engine::builder::endpoint_routes::MeshRouteReport> {
-    use polaris_config_engine::builder::endpoint_routes::resolve_mesh_route_snapshot;
+pub fn mesh_route_report(state: State<'_, AppRuntime>) -> ApiResponse<SavedMeshRouteReport> {
+    use polaris_config_engine::builder::endpoint_routes::{
+        resolve_mesh_route_snapshot, MeshRouteConfigSource,
+    };
+    // Keep the lifecycle fence separate from the config that produced the evidence.
     let before = state.proxy().running_config_snapshot();
+    let saved_revision = state.config().saved_revision();
     let status_before = state.proxy().status();
     let generation_before = state.proxy().core_generation();
-    let mut report = state
-        .proxy()
-        .mesh_route_report(before.as_ref().map(config_version));
-    let after = state.proxy().running_config_snapshot();
+    let saved = state.config().current().ok();
+    let mut bound = state.proxy().mesh_route_report(saved.as_ref());
     let status_after = state.proxy().status();
     let generation_after = state.proxy().core_generation();
-    if before != after
+    if before != state.proxy().running_config_snapshot()
+        || saved_revision != state.config().saved_revision()
         || generation_before != generation_after
         || status_before.start_time != status_after.start_time
         || (before.is_none()
-            && report.snapshot.config_source
-                == polaris_config_engine::builder::endpoint_routes::MeshRouteConfigSource::Running)
+            && bound.report.snapshot.config_source == MeshRouteConfigSource::Running)
     {
+        let mut report = bound.report;
         let total = report.total_candidate_count;
         let reasons = report.unknown_reasons;
         report.snapshot.snapshot_stale = true;
-        report = resolve_mesh_route_snapshot(report.snapshot);
-        report.total_candidate_count = total;
-        report.unknown_reasons = reasons;
+        bound.report = resolve_mesh_route_snapshot(report.snapshot);
+        bound.report.total_candidate_count = total;
+        bound.report.unknown_reasons = reasons;
+        bound.matching_saved_config_version = None;
     }
-    ApiResponse::ok(report)
+    ApiResponse::ok(bound)
 }
 
 /// 配置的**内容版本**（spec §2.3.3）：渲染端投影经 `stable_stringify` 后取 FNV-1a 32 位短 hash。
@@ -345,6 +355,43 @@ pub(crate) fn config_version(cfg: &Value) -> String {
     let mut view = cfg.clone();
     apply_frontend_view(&mut view);
     config_content_hash(&view)
+}
+
+/// Freeze both identities at the generation gate. The full version is for diagnostics;
+/// only generator inputs and the two raw mesh policy/ownership records bind the badges.
+#[derive(Clone, PartialEq, Eq)]
+pub(crate) struct MeshRouteConfigBinding {
+    pub(crate) version: String,
+    pub(crate) route_digest: String,
+}
+
+impl MeshRouteConfigBinding {
+    pub(crate) fn new(raw: &Value) -> Self {
+        use polaris_config_engine::user_config::UserConfig;
+        use polaris_store::mesh_guard::{POLICY_KEY, STATE_KEY};
+
+        let mut view = raw.clone();
+        let ledger = view
+            .as_object_mut()
+            .and_then(|fields| fields.remove(STATE_KEY));
+        apply_frontend_view(&mut view);
+        let version = config_content_hash(&view);
+        if let Some(fields) = view.as_object_mut() {
+            fields.retain(|key, _| {
+                key == POLICY_KEY || UserConfig::FIELD_NAMES.contains(&key.as_str())
+            });
+            if let Some(ledger) = ledger {
+                fields.insert(STATE_KEY.into(), ledger);
+            }
+        }
+        let route_digest = polaris_updater::sha256_hex(
+            polaris_config_engine::builder::orchestration::stable_stringify_owned(view).as_bytes(),
+        );
+        Self {
+            version,
+            route_digest,
+        }
+    }
 }
 
 /// 版本函数的**纯哈希那一半**（与前端 `configBaseVersion` 逐位对齐的就是这个函数）。

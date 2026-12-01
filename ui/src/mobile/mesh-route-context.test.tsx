@@ -93,6 +93,12 @@ describe('mobile running report versus visible edit', () => {
     const edited = { ...running, servers: [editedNode, ...running.servers.slice(1)] };
     expect(meshRouteMatchesVisibleConfig(oldReport, edited, { servers: edited.servers })).toBe(false);
     expect(meshRouteMatchesVisibleConfig(oldReport, running, { servers: edited.servers })).toBe(false);
+    const preferences = { ...running, recentServerIds: ['a'] };
+    oldReport.matchingSavedConfigVersion = configBaseVersion(preferences);
+    expect(meshRouteMatchesVisibleConfig(oldReport, preferences, { servers: preferences.servers })).toBe(true);
+    expect(meshRouteMatchesVisibleConfig(oldReport, preferences, { servers: edited.servers })).toBe(false);
+    oldReport.matchingSavedConfigVersion = null;
+    expect(meshRouteMatchesVisibleConfig(oldReport, running)).toBe(false);
     const nextReport = applied(edited);
     expect(meshRouteMatchesVisibleConfig(nextReport, edited, { servers: edited.servers })).toBe(true);
     expect(meshRouteState(nextReport, 'a')).toBe('full');

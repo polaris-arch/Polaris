@@ -85,6 +85,7 @@ async fn final_gate_inline_absorption_keeps_unemitted_request() {
         gate.mesh_route_dns_owner_server_id.clone(),
         &gate.invalid_nodes,
         &config,
+        &raw,
         &gate.config,
         &core_path,
         &gate.config_json,
@@ -98,7 +99,7 @@ async fn final_gate_inline_absorption_keeps_unemitted_request() {
         start_time: Some(9),
         ..Default::default()
     };
-    let report = rt.mesh_route_report(Some("r-version".into()));
+    let report = rt.mesh_route_report(None).report;
     assert_eq!(report.snapshot.scope, MeshRouteScope::Applied);
     assert_eq!(
         report.results[1].coverage,
@@ -126,6 +127,7 @@ async fn final_gate_inline_absorption_keeps_unemitted_request() {
         None,
         &[],
         &config,
+        &raw,
         &gate.config,
         &core_path,
         &gate.config_json,
@@ -137,7 +139,7 @@ async fn final_gate_inline_absorption_keeps_unemitted_request() {
     );
     rt.tailnet_file_write_epoch.fetch_add(1, Ordering::SeqCst);
     rt.publish_mesh_route_run(prepared_during_write, 9);
-    let unacknowledged = rt.mesh_route_report(Some("r-version".into()));
+    let unacknowledged = rt.mesh_route_report(None).report;
     assert_eq!(
         unacknowledged.snapshot.scope,
         MeshRouteScope::PersistedUnknown
@@ -186,6 +188,7 @@ async fn final_gate_external_reads_retained_file_not_new_observation_projection(
         gate.mesh_route_dns_owner_server_id.clone(),
         &gate.invalid_nodes,
         &config,
+        &raw,
         &gate.config,
         &core_path,
         &gate.config_json,
@@ -198,7 +201,7 @@ async fn final_gate_external_reads_retained_file_not_new_observation_projection(
         start_time: Some(11),
         ..Default::default()
     };
-    let report = rt.mesh_route_report(Some("r-version".into()));
+    let report = rt.mesh_route_report(None).report;
     assert_eq!(report.snapshot.scope, MeshRouteScope::Applied);
     assert_eq!(report.snapshot.dns_owner_server_id.as_deref(), Some("ts-a"));
     assert!(!report.results[0]
@@ -211,7 +214,7 @@ async fn final_gate_external_reads_retained_file_not_new_observation_projection(
     assert_eq!(std::fs::read_to_string(&rule_path).unwrap(), rule_before);
 
     std::fs::remove_file(&rule_path).unwrap();
-    let failed = rt.mesh_route_report(Some("r-version".into()));
+    let failed = rt.mesh_route_report(None).report;
     assert_eq!(failed.snapshot.scope, MeshRouteScope::PersistedUnknown);
     assert_eq!(
         failed.snapshot.load_evidence,
@@ -226,6 +229,7 @@ async fn final_gate_external_reads_retained_file_not_new_observation_projection(
         gate.mesh_route_dns_owner_server_id.clone(),
         &[],
         &config,
+        &raw,
         &gate.config,
         &core_path,
         &gate.config_json,
@@ -257,6 +261,7 @@ async fn final_gate_external_reads_retained_file_not_new_observation_projection(
         gate.mesh_route_dns_owner_server_id.clone(),
         &[],
         &config,
+        &raw,
         &gate.config,
         &core_path,
         &gate.config_json,
@@ -308,6 +313,7 @@ async fn dns_owner_exists_without_any_force_route_claimant() {
         gate.mesh_route_dns_owner_server_id,
         &gate.invalid_nodes,
         &config,
+        &raw,
         &gate.config,
         &core_path,
         &gate.config_json,
@@ -319,7 +325,7 @@ async fn dns_owner_exists_without_any_force_route_claimant() {
         start_time: Some(13),
         ..Default::default()
     };
-    let report = rt.mesh_route_report(Some("r-version".into()));
+    let report = rt.mesh_route_report(None).report;
     assert_eq!(report.snapshot.scope, MeshRouteScope::Applied);
     assert_eq!(
         report.snapshot.dns_owner_server_id.as_deref(),
@@ -473,6 +479,9 @@ fn ready_evidence(
     rule_content: &str,
 ) -> MeshRouteRunEvidence {
     MeshRouteRunEvidence {
+        config_binding: crate::commands::config::MeshRouteConfigBinding::new(
+            &serde_json::json!({"servers": []}),
+        ),
         candidates: vec![candidate(rule_path)],
         total_candidate_count: 1,
         diagnostics_limited: false,
@@ -508,7 +517,7 @@ fn startup_ack_is_revoked_even_when_file_content_is_restored() {
         start_time: Some(7),
         ..Default::default()
     };
-    let applied = rt.mesh_route_report(Some("r-version".into()));
+    let applied = rt.mesh_route_report(None).report;
     assert_eq!(applied.snapshot.scope, MeshRouteScope::Applied);
     assert_eq!(
         applied.results[0].effective,
@@ -520,7 +529,7 @@ fn startup_ack_is_revoked_even_when_file_content_is_restored() {
         .unwrap();
     rt.write_tailnet_file_with_epoch(&rule_path, &original, false)
         .unwrap();
-    let restored = rt.mesh_route_report(Some("r-version".into()));
+    let restored = rt.mesh_route_report(None).report;
     assert_eq!(restored.snapshot.scope, MeshRouteScope::PersistedUnknown);
     assert_eq!(
         restored.snapshot.load_evidence,
@@ -530,7 +539,7 @@ fn startup_ack_is_revoked_even_when_file_content_is_restored() {
     assert!(restored.results[0].blocked_by.is_empty());
 
     rt.set_error("synthetic core failure", "TEST");
-    let failed = rt.mesh_route_report(None);
+    let failed = rt.mesh_route_report(None).report;
     assert!(failed.snapshot.candidates.is_empty());
     assert!(failed
         .unknown_reasons
@@ -552,15 +561,13 @@ fn externally_changed_file_cannot_regain_startup_ack_after_restore() {
         ..Default::default()
     };
     assert_eq!(
-        rt.mesh_route_report(Some("r-version".into()))
-            .snapshot
-            .scope,
+        rt.mesh_route_report(None).report.snapshot.scope,
         MeshRouteScope::Applied
     );
 
     let changed = super::super::tailnet_rules::tailnet_rule_file_json(&["10.2.0.0/16".into()]);
     std::fs::write(&rule_path, changed).unwrap();
-    let changed_report = rt.mesh_route_report(Some("r-version".into()));
+    let changed_report = rt.mesh_route_report(None).report;
     assert_eq!(
         changed_report.snapshot.scope,
         MeshRouteScope::PersistedUnknown
@@ -573,7 +580,7 @@ fn externally_changed_file_cannot_regain_startup_ack_after_restore() {
     assert_eq!(rt.tailnet_file_write_epoch.load(Ordering::SeqCst), 0);
 
     std::fs::write(&rule_path, original).unwrap();
-    let restored = rt.mesh_route_report(Some("r-version".into()));
+    let restored = rt.mesh_route_report(None).report;
     assert_eq!(restored.snapshot.scope, MeshRouteScope::PersistedUnknown);
     assert_eq!(
         restored.snapshot.load_evidence,
@@ -597,14 +604,12 @@ fn unreadable_core_artifact_cannot_regain_startup_ack_after_restore() {
         ..Default::default()
     };
     assert_eq!(
-        rt.mesh_route_report(Some("r-version".into()))
-            .snapshot
-            .scope,
+        rt.mesh_route_report(None).report.snapshot.scope,
         MeshRouteScope::Applied
     );
 
     std::fs::remove_file(&core_path).unwrap();
-    let missing = rt.mesh_route_report(Some("r-version".into()));
+    let missing = rt.mesh_route_report(None).report;
     assert_eq!(missing.snapshot.scope, MeshRouteScope::PersistedUnknown);
     assert_eq!(
         missing.snapshot.load_evidence,
@@ -612,7 +617,7 @@ fn unreadable_core_artifact_cannot_regain_startup_ack_after_restore() {
     );
 
     std::fs::write(&core_path, "{}").unwrap();
-    let restored = rt.mesh_route_report(Some("r-version".into()));
+    let restored = rt.mesh_route_report(None).report;
     assert_eq!(restored.snapshot.scope, MeshRouteScope::PersistedUnknown);
     assert_eq!(
         restored.snapshot.load_evidence,
@@ -639,15 +644,13 @@ fn earlier_report_cannot_use_an_ack_revoked_by_another_reader() {
     // Pause the first report just before its final ACK check. A second report
     // observes the external change and revokes the stored claim.
     let old_evidence = rt.mesh_route_run.read().unwrap().as_ref().unwrap().clone();
-    let mut old_snapshot = rt.mesh_route_report(Some("r-version".into())).snapshot;
+    let mut old_snapshot = rt.mesh_route_report(None).report.snapshot;
     assert_eq!(old_snapshot.scope, MeshRouteScope::Applied);
     let initial_snapshot = old_snapshot.clone();
     let changed = super::super::tailnet_rules::tailnet_rule_file_json(&["10.2.0.0/16".into()]);
     std::fs::write(&rule_path, changed).unwrap();
     assert_eq!(
-        rt.mesh_route_report(Some("r-version".into()))
-            .snapshot
-            .scope,
+        rt.mesh_route_report(None).report.snapshot.scope,
         MeshRouteScope::PersistedUnknown
     );
     rt.reconcile_mesh_route_report_ack(&old_evidence, &mut old_snapshot);
@@ -699,7 +702,7 @@ fn absent_prepare_core_baseline_is_unknown_not_a_claim_of_file_write() {
         start_time: Some(7),
         ..Default::default()
     };
-    let report = rt.mesh_route_report(Some("r-version".into()));
+    let report = rt.mesh_route_report(None).report;
     assert_eq!(report.snapshot.scope, MeshRouteScope::PersistedUnknown);
     assert_eq!(
         report.snapshot.load_evidence,
@@ -743,19 +746,72 @@ fn hot_receipt_proves_runtime_without_claiming_old_disk_artifact() {
     let core_path = dir.join("config.json");
     let rule_path = dir.join("tailnet.json");
     let original = super::super::tailnet_rules::tailnet_rule_file_json(&["10.1.0.0/16".into()]);
-    std::fs::write(&core_path, "old startup artifact").unwrap();
+    std::fs::write(&core_path, "{}").unwrap();
     std::fs::write(&rule_path, &original).unwrap();
     *rt.status.write().unwrap() = ProxyStatus {
         running: true,
         start_time: Some(7),
         ..Default::default()
     };
-    let evidence = ready_evidence(&rt, &core_path, &rule_path, &original);
-    rt.publish_mesh_route_runtime_receipt(evidence);
-    let applied = rt.mesh_route_report(Some("receipt-version".into()));
-    assert_eq!(applied.snapshot.scope, MeshRouteScope::Applied);
+    let (mut running, _) = ts_config(&["ts-a", "ts-b"], false);
+    running["selectedServerId"] = serde_json::json!("ts-a");
+    let mut next = running.clone();
+    next["selectedServerId"] = serde_json::json!("ts-b");
+    let mut evidence = ready_evidence(&rt, &core_path, &rule_path, &original);
+    evidence.config_binding = crate::commands::config::MeshRouteConfigBinding::new(&running);
+    let version = crate::commands::config::config_version;
+    rt.publish_mesh_route_run(evidence.clone(), 7);
+    let startup = rt.mesh_route_report(Some(&running));
+    assert_eq!(startup.report.snapshot.scope, MeshRouteScope::Applied);
     assert_eq!(
-        applied.snapshot.load_evidence,
+        startup.matching_saved_config_version,
+        Some(version(&running))
+    );
+    assert!(rt
+        .mesh_route_report(Some(&next))
+        .matching_saved_config_version
+        .is_none());
+    std::fs::write(&core_path, "old startup artifact").unwrap();
+    evidence.config_binding = crate::commands::config::MeshRouteConfigBinding::new(&next);
+    rt.publish_mesh_route_runtime_receipt(evidence);
+    let mut saved = next.clone();
+    saved["recentServerIds"] = serde_json::json!(["ts-b"]);
+    saved["language"] = serde_json::json!("en-US");
+    let applied = rt.mesh_route_report(Some(&saved));
+    assert_ne!(version(&saved), version(&next));
+    assert_eq!(applied.report.snapshot.config_version, Some(version(&next)));
+    assert_eq!(applied.matching_saved_config_version, Some(version(&saved)));
+    for (key, value) in [
+        ("selectedServerId", serde_json::json!("ts-a")),
+        ("trafficRules", serde_json::json!([{"id": "changed"}])),
+        (
+            "meshRouteState",
+            serde_json::json!({"identities": [{"identityEpoch": "different"}]}),
+        ),
+        (
+            "meshRoutePolicy",
+            serde_json::json!({"candidateOrder": ["ts-b", "ts-a"]}),
+        ),
+    ] {
+        let mut edited = saved.clone();
+        edited[key] = value;
+        assert!(
+            rt.mesh_route_report(Some(&edited))
+                .matching_saved_config_version
+                .is_none(),
+            "{key}"
+        );
+    }
+    let mut edited = saved.clone();
+    edited["servers"][0]["tailscaleSettings"]["controlUrl"] =
+        serde_json::json!("https://different.example");
+    assert!(rt
+        .mesh_route_report(Some(&edited))
+        .matching_saved_config_version
+        .is_none());
+    assert_eq!(applied.report.snapshot.scope, MeshRouteScope::Applied);
+    assert_eq!(
+        applied.report.snapshot.load_evidence,
         MeshRouteLoadEvidence::RuntimeCommitted
     );
     assert_eq!(
@@ -764,10 +820,14 @@ fn hot_receipt_proves_runtime_without_claiming_old_disk_artifact() {
     );
     let changed = super::super::tailnet_rules::tailnet_rule_file_json(&["10.2.0.0/16".into()]);
     std::fs::write(&rule_path, changed).unwrap();
-    let unknown = rt.mesh_route_report(Some("receipt-version".into()));
-    assert_eq!(unknown.snapshot.scope, MeshRouteScope::PersistedUnknown);
+    let unknown = rt.mesh_route_report(Some(&saved));
+    assert!(unknown.matching_saved_config_version.is_none());
+    assert_eq!(
+        unknown.report.snapshot.scope,
+        MeshRouteScope::PersistedUnknown
+    );
     assert_ne!(
-        unknown.snapshot.load_evidence,
+        unknown.report.snapshot.load_evidence,
         MeshRouteLoadEvidence::RuntimeCommitted
     );
 }
@@ -830,13 +890,19 @@ fn external_file_order_equal_and_both_containment_directions_remain_honest() {
             start_time: Some(7),
             ..Default::default()
         };
+        let report = rt.mesh_route_report(None).report;
         for version in [None, Some(String::new())] {
+            let mut unbound = report.snapshot.clone();
+            unbound.config_version = version;
             assert_eq!(
-                rt.mesh_route_report(version).snapshot.scope,
+                polaris_config_engine::builder::endpoint_routes::resolve_mesh_route_snapshot(
+                    unbound
+                )
+                .snapshot
+                .scope,
                 MeshRouteScope::PersistedUnknown
             );
         }
-        let report = rt.mesh_route_report(Some("r-version".into()));
         assert_eq!(report.snapshot.scope, MeshRouteScope::Applied);
         assert!(
             report.results[1]
@@ -877,7 +943,7 @@ async fn weak_legacy_remains_retained_and_new_context_cannot_reuse_reload_ack() 
         start_time: Some(7),
         ..Default::default()
     };
-    let report = rt.mesh_route_report(None);
+    let report = rt.mesh_route_report(None).report;
     assert!(report.results[0]
         .requested
         .iter()
@@ -897,7 +963,7 @@ async fn weak_legacy_remains_retained_and_new_context_cannot_reuse_reload_ack() 
             rt.tailnet_bindings(&different, &generated),
         );
     }
-    let report = rt.mesh_route_report(None);
+    let report = rt.mesh_route_report(None).report;
     assert_eq!(report.snapshot.scope, MeshRouteScope::PersistedUnknown);
     assert_ne!(
         report.snapshot.load_evidence,
@@ -927,9 +993,7 @@ async fn rejected_functional_overflow_is_unknown_and_cannot_regain_old_ack() {
         ..Default::default()
     };
     assert_eq!(
-        rt.mesh_route_report(Some("r-version".into()))
-            .snapshot
-            .scope,
+        rt.mesh_route_report(None).report.snapshot.scope,
         MeshRouteScope::Applied
     );
     let update = |ips: Vec<String>| dm::TailscaleStatusUpdate {
@@ -948,7 +1012,7 @@ async fn rejected_functional_overflow_is_unknown_and_cannot_regain_old_ack() {
         context.generation,
         context.token
     ));
-    let limited = rt.mesh_route_report(Some("r-version".into()));
+    let limited = rt.mesh_route_report(None).report;
     assert_eq!(
         limited.snapshot.load_evidence,
         MeshRouteLoadEvidence::Unknown
@@ -966,7 +1030,7 @@ async fn rejected_functional_overflow_is_unknown_and_cannot_regain_old_ack() {
         context.token
     ));
     assert!(!rt.tailnet_routes_limited());
-    let recovered = rt.mesh_route_report(Some("r-version".into()));
+    let recovered = rt.mesh_route_report(None).report;
     assert_eq!(recovered.snapshot.scope, MeshRouteScope::PersistedUnknown);
     assert_ne!(
         recovered.snapshot.load_evidence,
@@ -1014,9 +1078,7 @@ async fn overflow_same_bytes_recovery_revokes_ack_without_poll_and_preserves_new
                 ..Default::default()
             };
             assert_eq!(
-                rt.mesh_route_report(Some("r-version".into()))
-                    .snapshot
-                    .scope,
+                rt.mesh_route_report(None).report.snapshot.scope,
                 MeshRouteScope::Applied
             );
             let oversized = if canonical_overflow {
@@ -1042,9 +1104,7 @@ async fn overflow_same_bytes_recovery_revokes_ack_without_poll_and_preserves_new
             }
             if poll_between {
                 assert_eq!(
-                    rt.mesh_route_report(Some("r-version".into()))
-                        .snapshot
-                        .load_evidence,
+                    rt.mesh_route_report(None).report.snapshot.load_evidence,
                     MeshRouteLoadEvidence::Unknown
                 );
             }
@@ -1053,7 +1113,7 @@ async fn overflow_same_bytes_recovery_revokes_ack_without_poll_and_preserves_new
             assert_eq!(rt.tailnet_context().unwrap().token, context.token);
             assert_eq!(std::fs::read_to_string(&path).unwrap(), original);
             assert_eq!(rt.tailnet_file_write_epoch.load(Ordering::SeqCst), epoch);
-            let recovered = rt.mesh_route_report(Some("r-version".into()));
+            let recovered = rt.mesh_route_report(None).report;
             assert_eq!(recovered.snapshot.scope, MeshRouteScope::PersistedUnknown);
             assert_eq!(
                 recovered.snapshot.load_evidence,
@@ -1063,15 +1123,11 @@ async fn overflow_same_bytes_recovery_revokes_ack_without_poll_and_preserves_new
             // alone was insufficient. This is the production publication seam.
             rt.publish_mesh_route_runtime_receipt(ready_evidence(&rt, &core, &path, &original));
             assert_eq!(
-                rt.mesh_route_report(Some("r-version".into()))
-                    .snapshot
-                    .load_evidence,
+                rt.mesh_route_report(None).report.snapshot.load_evidence,
                 MeshRouteLoadEvidence::RuntimeCommitted
             );
             assert_eq!(
-                rt.mesh_route_report(Some("r-version".into()))
-                    .snapshot
-                    .scope,
+                rt.mesh_route_report(None).report.snapshot.scope,
                 MeshRouteScope::Applied
             );
             // New main generation has a new true context/Ready receipt. Neither
@@ -1088,9 +1144,7 @@ async fn overflow_same_bytes_recovery_revokes_ack_without_poll_and_preserves_new
                 ..Default::default()
             };
             assert_eq!(
-                rt.mesh_route_report(Some("r-version".into()))
-                    .snapshot
-                    .scope,
+                rt.mesh_route_report(None).report.snapshot.scope,
                 MeshRouteScope::Applied
             );
             assert!(!rt.apply_ts_status_frame(
@@ -1104,9 +1158,7 @@ async fn overflow_same_bytes_recovery_revokes_ack_without_poll_and_preserves_new
                 rt.invalidate_tailnet_route_ack(context.generation, Some(context.token));
             }
             assert_eq!(
-                rt.mesh_route_report(Some("r-version".into()))
-                    .snapshot
-                    .scope,
+                rt.mesh_route_report(None).report.snapshot.scope,
                 MeshRouteScope::Applied
             );
             let slot = rt.mesh_route_run.read().unwrap();
@@ -1138,9 +1190,7 @@ async fn preparation_and_defensive_activation_overflow_revoke_stored_ack_immedia
             ..Default::default()
         };
         assert_eq!(
-            rt.mesh_route_report(Some("r-version".into()))
-                .snapshot
-                .scope,
+            rt.mesh_route_report(None).report.snapshot.scope,
             MeshRouteScope::Applied
         );
         let mut oversized = raw.clone();
@@ -1191,7 +1241,7 @@ async fn preparation_and_defensive_activation_overflow_revoke_stored_ack_immedia
         }
         assert_eq!(std::fs::read_to_string(&path).unwrap(), original);
         assert_eq!(rt.tailnet_file_write_epoch.load(Ordering::SeqCst), epoch);
-        let recovered = rt.mesh_route_report(Some("r-version".into()));
+        let recovered = rt.mesh_route_report(None).report;
         assert_ne!(
             recovered.snapshot.load_evidence,
             MeshRouteLoadEvidence::StartupReady

@@ -3375,6 +3375,7 @@ impl ProxyRuntime {
             outcome.mesh_route_dns_owner_server_id,
             &[],
             &typed,
+            &candidate,
             &generated,
             &self.runtime_config_path(),
             &config_content,

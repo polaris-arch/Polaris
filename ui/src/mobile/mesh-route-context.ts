@@ -1,6 +1,7 @@
 import type { MeshRouteReport } from '@/contracts/mesh-route-report';
 import type { Rule, ServerConfig, UserConfig } from '@/contracts/types';
 import { isMeshNode } from '@/domain/endpoint-routes';
+import { reportForSavedConfig } from '@/domain/mesh-route-badges';
 import { meshOverlapRuleIds } from '@/domain/mesh-rule-overlap';
 import { configBaseVersion } from '@/lib/staged-config';
 import { meshRouteIsApplied } from './MobileMeshRouteEvidence';
@@ -13,7 +14,7 @@ export function meshRouteMatchesVisibleConfig(
 ): boolean {
   if (report === null || config === null || report.snapshot.configSource !== 'running' ||
       report.snapshot.configVersion === null) return false;
-  if (report.snapshot.configVersion !== configBaseVersion(config)) return false;
+  if (!reportForSavedConfig(report, config)) return false;
   if (visible.servers !== undefined &&
       configBaseVersion(visible.servers) !== configBaseVersion(config.servers ?? [])) return false;
   if (visible.rules !== undefined && configBaseVersion(visible.rules) !==

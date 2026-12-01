@@ -1682,6 +1682,7 @@ pub(super) fn ts_pending_raw_fixture(rt: &Arc<ProxyRuntime>, raw: Value) -> Pend
         None,
         &[],
         &typed,
+        &raw,
         &generated,
         &rt.runtime_config_path(),
         "{}",

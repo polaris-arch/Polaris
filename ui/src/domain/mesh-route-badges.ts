@@ -15,10 +15,12 @@ function applied(report: MeshRouteReport): boolean {
     && !report.snapshot.snapshotStale;
 }
 
-/** R evidence may decorate D only when its content version equals the saved config. */
+/** A producer can also bind the exact D version when only non-routing preferences changed. */
 export function reportForSavedConfig(report: MeshRouteReport | null, savedConfig: UserConfig | null): MeshRouteReport | null {
-  return report && savedConfig && report.snapshot.configVersion === configBaseVersion(savedConfig)
-    ? report : null;
+  if (!report || !savedConfig) return null;
+  const version = report.matchingSavedConfigVersion === undefined
+    ? report.snapshot.configVersion : report.matchingSavedConfigVersion;
+  return version === configBaseVersion(savedConfig) ? report : null;
 }
 
 /** A staged-only or edited node is not represented by the saved/R identity. */

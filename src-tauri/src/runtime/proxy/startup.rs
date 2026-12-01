@@ -1876,6 +1876,7 @@ impl ProxyRuntime {
                 gate.mesh_route_dns_owner_server_id,
                 &gate.invalid_nodes,
                 &user_config,
+                &config,
                 &singbox_config,
                 &config_path,
                 &gate_config_json,
