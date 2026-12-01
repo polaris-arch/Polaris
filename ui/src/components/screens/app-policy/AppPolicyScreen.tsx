@@ -932,7 +932,7 @@ export function PolicySelector({
       <button
         type="button"
         ref={anchorRef}
-        className={cn('app-pol', view.cls)}
+        className={cn('app-pol', view.cls, (disabledRule || curKind !== 'node') && 'app-pol-action')}
         aria-haspopup="menu"
         aria-expanded={open}
         onClick={toggleMenu}

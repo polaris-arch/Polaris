@@ -456,6 +456,9 @@
   padding:4px 8px; border-radius:7px; background:hsl(var(--flow-weak)); flex:none; max-width:112px; cursor:pointer; }
 .app-pol:hover{ filter:brightness(0.96); }
 .app-pol > span:last-child{ overflow:hidden; text-overflow:ellipsis; white-space:nowrap; min-width:0; }
+/* Translated actions can wrap in a card. The list has room to display them inline. */
+.app-pol.app-pol-action > span:last-child{ white-space:normal; overflow-wrap:anywhere; text-align:start; line-height:1.2; }
+.ap-row .app-pol-action{ max-width:none; }
 .app-pol .dot{ flex:none; }
 /* 已删 .app-disabled-note：全仓零渲染点（AppPolicy 的置灰提示走 .ap-off-note / .mode-warn），
    且 prototype.css:876 另存一份同名规则——这里这份既死又是双真值。 */
