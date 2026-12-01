@@ -500,9 +500,9 @@
 }
 
 .m-form-list li {
-  display: flex;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) fit-content(45%);
   align-items: baseline;
-  justify-content: space-between;
   gap: var(--sp-2);
   font-size: 0.875rem;
 }

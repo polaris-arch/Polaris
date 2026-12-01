@@ -348,6 +348,7 @@ export function ResCatalogDialog({ instanceId }: { instanceId: string }) {
                 <span
                   className={cn('cat-ck', checked && 'on')}
                   role={held ? undefined : 'checkbox'}
+                  aria-label={held ? undefined : it.name}
                   aria-checked={held ? undefined : checked}
                   aria-disabled={held || undefined}
                   tabIndex={held ? undefined : 0}

@@ -525,7 +525,7 @@ export function ImportDialog({ instanceId, onAdded }: { instanceId: string; onAd
           <ul className="imp-list">
             {preview.nodes.map((n, i) => (
               <li key={n.id || `${n.name}-${i}`}>
-                <span className="imp-name" data-tip={n.name}>
+                <span className="imp-name">
                   {n.name}
                 </span>
                 {/* `unsupported` 的后端判据就是 `protocol === 'custom'`

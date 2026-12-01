@@ -239,7 +239,7 @@ export function BackupImportDialog({ instanceId }: { instanceId: string }) {
         </div>
       ) : (
         <>
-          <div className="card-sub">
+          <div className="card-sub" style={{ overflowWrap: 'anywhere' }}>
             {t('backupImport.fileLabel', { name: fileName })}
           </div>
           <div className="fld">
@@ -280,7 +280,7 @@ export function BackupImportDialog({ instanceId }: { instanceId: string }) {
             <div className="rules-note" style={{ margin: 0 }}>
               <span>{t('backupImport.meshRoutingBlocked')}</span>
               {picked.meshRoutingOwnerServerIds.length > 0 ? (
-                <span>{t('backupImport.meshRoutingOwners', { ids: picked.meshRoutingOwnerServerIds.join(', ') })}</span>
+                <span style={{ overflowWrap: 'anywhere' }}>{t('backupImport.meshRoutingOwners', { ids: picked.meshRoutingOwnerServerIds.join(', ') })}</span>
               ) : null}
             </div>
           ) : null}

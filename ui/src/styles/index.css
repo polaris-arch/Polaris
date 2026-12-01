@@ -47,6 +47,7 @@
 
 /* Wrap visually without changing the command string used by the copy buttons. */
 .term-row code{ white-space:pre-wrap; overflow-wrap:anywhere; overflow-x:visible; }
+#tip{ overflow-wrap:anywhere; }
 
 /* “重新下载当前版本”是可逆的恢复动作：用琥珀色与普通检查区分，但不使用危险操作的红色。
  * 安装仍由后续“重启并安装”单独确认，因此这里不制造一次只确认带宽消耗的阻断弹窗。 */
@@ -1005,15 +1006,15 @@ body:has(.pending-bar.show) #toast-stack{
  * 后 @import 的 prototype.css 整条盖掉，读代码时容易误判成 flex），名称列是 1fr、会把整行余量吃满
  * ⇒ 标签虽紧邻名称，视觉上仍被顶到行尾，与「贴着名字」正好相反。
  *
- * 改法：余量从名称列挪到**最后一列**（名称改 `minmax(0,auto)` 按内容宽、超长仍靠 min=0 触发既有
- * 省略号），分类 pill 落末列并右对齐 ⇒ [勾选][名称][标签]……[分类]。
+ * 名称按内容宽度排列，超长时换行。分类占末列并右对齐，状态标签紧跟名称。
  *
  * 两个 `grid-column` 显式钉列不是装饰：标签是**条件渲染**的（未具备的条目没有它），靠自动流放置时
  * 一旦标签缺席，分类 pill 会前移一列、右对齐当场失效。钉死列号后两种形态同一布局。
  *
  * 写这里而非改 components.css/prototype.css：那两者是原型逐字镜像的只读区（判据同本文件 :396 段），
  * 端口侧改动一律走本覆盖层；本段位于全部 @import 之后，同特异性后者胜。 */
-.cat-item{ grid-template-columns:auto minmax(0,auto) auto minmax(0,1fr); }
+.cat-item{ grid-template-columns:auto minmax(0,auto) auto 1fr; }
+.cat-item > .cat-nm, .res-name > .res-title{ white-space:normal; overflow-wrap:anywhere; }
 .cat-item > .cat-badge{ grid-column:3; }
 .cat-item > .cat-meta{ grid-column:4; justify-self:end; }
 
@@ -1729,9 +1730,7 @@ body:has(.pending-bar.show) #toast-stack{
   overflow-y:auto; overflow-x:hidden; border:1px solid hsl(var(--line)); border-radius:var(--r); }
 .imp-list > li{ display:flex; align-items:center; gap:8px; padding:5px 9px; font-size:11.5px; }
 .imp-list > li + li{ border-top:1px solid hsl(var(--line)); }
-/* 名称轨吃掉剩余宽度并允许收缩到 0（`min-width:0` 缺席时 flex item 的 automatic minimum size
- * 是 max-content ⇒ 长名把徽标顶出行外，ellipsis 永远不触发）。 */
-.imp-name{ flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.imp-name{ flex:1; min-width:0; overflow-wrap:anywhere; }
 .imp-proto{ flex:none; font-size:10px; color:hsl(var(--fg-dim)); text-transform:uppercase;
   letter-spacing:.03em; }
 .imp-badge{ flex:none; font-size:10px; padding:0 6px; border-radius:999px;
@@ -1842,3 +1841,5 @@ body:has(.pending-bar.show) #toast-stack{
 
 /* 规则行操作区：20px 开关与 27px 图标按钮同排，原型未设 align-items ⇒ 开关贴顶，比按钮中线高 3.5px。 */
 .rule-acts{ align-items:center; }
+.rule-target{ min-width:0; max-width:40%; overflow-wrap:anywhere; }
+.rule-main > b{ overflow-wrap:anywhere; }
