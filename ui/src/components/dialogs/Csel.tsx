@@ -244,9 +244,11 @@ export function Csel({
       closeMenu();
     };
     const onScroll = (e: Event) => {
-      const t = e.target as Node;
-      if (menuRef.current?.contains(t)) return; // 菜单自身内部滚动（长列表 scrollIntoView）不自关
-      closeMenu();
+      const target = e.target;
+      // Close when the anchor moves. Scrolling menu items or editing a sibling input does not move it.
+      if (target === document || (target instanceof Element && target.contains(triggerRef.current))) {
+        closeMenu();
+      }
     };
     document.addEventListener('pointerdown', onDown, true);
     document.addEventListener('scroll', onScroll, true);

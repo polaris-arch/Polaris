@@ -98,10 +98,23 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1').each([
   it.each(['standalone', 'modal'])('Escape dismisses only the open Csel in %s context', async (mode) => {
     const page = await browser.newPage();
     await page.goto(origin + '/__privacy?mode=' + mode);
-    await page.locator('.csel-trigger').click();
+    const trigger = page.locator('.csel-trigger');
+    await trigger.press('Enter');
     expect(await page.locator('.csel-menu').isVisible()).toBe(true);
+    if (mode === 'modal') {
+      const draft = page.locator('#original-draft');
+      // Editing a long sibling input can deliver its scroll after the selector opens.
+      const scrollLeft = await draft.evaluate((input: HTMLInputElement) => new Promise<number>((resolve) => {
+        input.addEventListener('scroll', () => resolve(input.scrollLeft), { once: true });
+        input.value = 'long draft '.repeat(100);
+        input.scrollLeft = input.scrollWidth;
+      }));
+      expect(scrollLeft).toBeGreaterThan(0);
+      expect(await page.locator('.csel-menu').isVisible()).toBe(true);
+    }
     await page.keyboard.press('Escape');
     expect(await page.locator('.csel-menu').count()).toBe(0);
+    expect(await trigger.evaluate((button) => button === document.activeElement)).toBe(true);
     if (mode === 'modal') {
       expect(await page.locator('#original-draft').isVisible()).toBe(true);
       await page.keyboard.press('Escape');
