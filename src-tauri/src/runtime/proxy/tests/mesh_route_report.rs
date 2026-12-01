@@ -692,10 +692,12 @@ fn startup_ack_is_revoked_even_when_file_content_is_restored() {
 
     rt.set_error("synthetic core failure", "TEST");
     let failed = rt.mesh_route_report(None).report;
-    assert!(failed.snapshot.candidates.is_empty());
-    assert!(failed
-        .unknown_reasons
-        .contains(&MeshRouteUnknownReason::RunningArtifactUnavailable));
+    assert_eq!(
+        failed.snapshot.load_evidence,
+        MeshRouteLoadEvidence::Unknown
+    );
+    assert!(failed.results.is_empty());
+    assert!(failed.unknown_reasons.is_empty());
 }
 
 #[test]

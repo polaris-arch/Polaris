@@ -176,7 +176,7 @@ export function MobileMeshRouteEvidence({ report, serverId, nameOf, previous = f
         ? t('mobileMeshRouteEvidence.dnsUnknown')
         : t('mobileMeshRouteEvidence.dnsOwner', { node: nameOf(s.dnsOwnerServerId) })}</p>
     </section>
-    {results.length === 0 && <p style={line}>{t('mobileMeshRouteEvidence.noResults')}</p>}
+    {results.length === 0 && s.configSource !== 'persisted' && <p style={line}>{t('mobileMeshRouteEvidence.noResults')}</p>}
     {results.map((result: MeshRouteResolution) => {
       const candidate = candidates.get(result.serverId);
       const noPrivateRanges = result.requested.length === 0 && result.effective?.length === 0;

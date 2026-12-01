@@ -127,6 +127,7 @@ describe('mobile running report versus visible edit', () => {
     expect(meshRouteState(report)).toBe('empty');
     expect(meshRouteState(report, 'plain')).toBe('absent');
     expect(meshRouteState(report, 'a')).toBe('absent');
+    expect(details(report, 'a', false)).toContain(translate('mobileMeshRouteEvidence.noResults'));
   });
 
   it('does not label a persisted unknown sample as a running report', () => {
@@ -135,10 +136,18 @@ describe('mobile running report versus visible edit', () => {
     report.snapshot.scope = 'persistedUnknown';
     report.snapshot.configSource = 'persisted';
     report.snapshot.configVersion = null;
+    report.snapshot.runGeneration = null;
+    report.snapshot.loadEvidence = 'unknown';
+    report.snapshot.candidates = [];
+    report.results = [];
+    report.totalCandidateCount = 0;
     expect(meshRouteMatchesVisibleConfig(report, config, { servers: config.servers })).toBe(false);
     expect(meshRouteRuleHints(report, config, config.servers, [], false, true).contextMismatch).toBe(false);
     expect(meshRouteState(report, 'a')).toBe('pending');
-    expect(details(report, 'a', false)).not.toContain(translate('mobileMeshRouteEvidence.scope.unmatchedConfig'));
+    const markup = details(report, 'a', false);
+    expect(markup).not.toContain(translate('mobileMeshRouteEvidence.scope.unmatchedConfig'));
+    expect(markup).toContain(translate('mobileMeshRouteEvidence.load.unknown'));
+    expect(markup).not.toContain(translate('mobileMeshRouteEvidence.noResults'));
   });
 
   it('never badges a current rule with requested CIDRs from a different running version', () => {

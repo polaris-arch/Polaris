@@ -880,12 +880,8 @@ impl ProxyRuntime {
             candidates: Vec::new(),
         };
         let Some(mut evidence) = evidence else {
-            let mut report = resolve_mesh_route_snapshot(snapshot);
-            report
-                .unknown_reasons
-                .push(MeshRouteUnknownReason::RunningArtifactUnavailable);
             return SavedMeshRouteReport {
-                report,
+                report: resolve_mesh_route_snapshot(snapshot),
                 matching_saved_config_version: None,
             };
         };
