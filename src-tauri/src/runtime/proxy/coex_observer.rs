@@ -334,7 +334,6 @@ impl Observer {
         };
         self.dispatch(wire, spawn);
     }
-    #[cfg(any(target_os = "android", target_os = "ios", test))]
     pub(super) fn accepted_config_generation(&self) -> Option<u64> {
         self.lock().binding.config
     }

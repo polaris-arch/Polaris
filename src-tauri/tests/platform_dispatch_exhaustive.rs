@@ -2510,13 +2510,6 @@ const CFG_REGISTRY: &[CfgSite] = &[
         "The reconnect stamp is shared by mobile status and host fixtures.",
     ),
     (
-        "src-tauri/src/runtime/proxy/coex_observer.rs",
-        "any(target_os = \"android\", target_os = \"ios\", test)",
-        1,
-        IosSide::WithAndroid,
-        "Mobile reconnect advice is bound to the currently accepted config stamp.",
-    ),
-    (
         "src-tauri/src/runtime/proxy/runtime_config.rs",
         "any(target_os = \"android\", target_os = \"ios\", test)",
         1,
@@ -5187,8 +5180,8 @@ const IOS_SIDE_CENSUS: &[(&str, usize)] = &[
     // event name (1), app setup (5), and startup observation (2).
     // Both mobile targets now use the same generation-bound Tailnet reconnect projection.
     // The shared mobile route lane adds ten Android/iOS branches.
-    // Mobile rule-source evidence adds thirteen shared Android/iOS branches.
-    ("WithAndroid", 204),
+    // Mobile rule-source evidence adds twelve shared Android/iOS branches.
+    ("WithAndroid", 203),
 ];
 
 /// 「债」的两个格子。同样只写名字，不写 `IosSide::`，理由同 [`IOS_SIDE_CENSUS`]。
