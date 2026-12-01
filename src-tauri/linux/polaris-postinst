@@ -1,0 +1,31 @@
+#!/bin/sh
+
+if [ "${1:-}" != configure ] || [ -n "${DPKG_ROOT:-}" ]; then
+    exit 0
+fi
+
+payload=/usr/lib/Polaris/_up_/resources/linux
+helper=$payload/polaris-helper
+
+protected() {
+    [ ! -L "$1" ] && security=$(/usr/bin/stat -c '%u:%a' -- "$1") || return 1
+    mode=${security#*:}
+    [ "${security%%:*}" = 0 ] && [ "$((0$mode & 022))" -eq 0 ]
+}
+
+register_core() {
+    # Verify top down before executing the utility under dpkg's privileges.
+    for directory in / /usr /usr/lib /usr/lib/Polaris /usr/lib/Polaris/_up_ \
+        /usr/lib/Polaris/_up_/resources "$payload"; do
+        protected "$directory" && [ -d "$directory" ] || return 1
+    done
+    diversion=$(/usr/bin/dpkg-divert --listpackage "$helper") && [ -z "$diversion" ] || return 1
+    protected "$helper" && [ -f "$helper" ] && [ -x "$helper" ] \
+        && [ "$(/usr/bin/stat -c '%h' -- "$helper")" = 1 ] || return 1
+    /usr/bin/env -i "$helper" core-install --from-system-package
+}
+
+if ! register_core; then
+    printf '%s\n' 'Polaris: Core registration with the existing Helper could not be confirmed. The application package was configured.' >&2
+fi
+exit 0

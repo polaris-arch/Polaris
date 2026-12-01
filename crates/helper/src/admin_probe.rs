@@ -2,7 +2,8 @@
 //! with new CLI flags: legacy daemons may interpret unknown flags as serve mode.
 use polaris_helper_client::{HelperClient, InstallPaths};
 use polaris_helper_proto::{
-    LinuxBirthStatus, NativeBirthStatus, Platform, Request, Response, ResponseKind,
+    core_manifest::CoreId, core_protocol::CoreStatus, LinuxBirthStatus, NativeBirthStatus,
+    Platform, Request, Response, ResponseKind,
 };
 use std::io::{self, Read};
 use std::path::Path;
@@ -106,6 +107,21 @@ fn authenticated(support: &Path) -> io::Result<(HelperClient, polaris_helper_pro
     }
 }
 
+#[cfg(target_os = "linux")]
+pub(crate) fn installed_linux_client() -> io::Result<(HelperClient, u32)> {
+    let client = HelperClient::new(
+        Box::new(polaris_helper_client::connector::RootConnector),
+        Platform::current(),
+        "",
+    );
+    match client.send_with_timeout(&Request::Ping, Duration::from_secs(5)) {
+        Ok(Response::Ok(ResponseKind::Pong(pong))) => Ok((client, pong.proto_version)),
+        _ => Err(io::Error::other(
+            "installed root helper handshake unavailable",
+        )),
+    }
+}
+
 /// Atomic close/empty admission. Legacy helpers reject; an empty snapshot is
 /// deliberately insufficient because a start could race a service replacement.
 pub fn upgrade_admission(support: &Path, close: bool) -> io::Result<()> {
@@ -132,19 +148,29 @@ pub fn upgrade_admission(support: &Path, close: bool) -> io::Result<()> {
 
 /// A compatible retained service must actually attest the new selected id;
 /// disk metadata alone cannot establish which daemon owns the live endpoint.
-pub fn retained_ready(
-    support: &Path,
-    id: &polaris_helper_proto::core_manifest::CoreId,
-) -> io::Result<()> {
+pub fn retained_ready(support: &Path, id: &CoreId) -> io::Result<()> {
     let (client, pong) = authenticated(support)?;
     retained_ready_with_client(&client, pong.proto_version, id)
 }
 
-fn retained_ready_with_client(
+fn retained_ready_with_client(client: &HelperClient, protocol: u32, id: &CoreId) -> io::Result<()> {
+    if matches!(
+        retained_core_status(client, protocol, id)?,
+        CoreStatus::Present { .. }
+    ) {
+        Ok(())
+    } else {
+        Err(io::Error::other(
+            "retained helper did not attest selected content",
+        ))
+    }
+}
+
+pub(crate) fn retained_core_status(
     client: &HelperClient,
     protocol: u32,
-    id: &polaris_helper_proto::core_manifest::CoreId,
-) -> io::Result<()> {
+    id: &CoreId,
+) -> io::Result<CoreStatus> {
     if protocol < polaris_helper_proto::proto_version::CURRENT {
         return Err(io::Error::other("retained helper protocol incompatible"));
     }
@@ -154,13 +180,20 @@ fn retained_ready_with_client(
             Duration::from_secs(5),
         )
         .map_err(|_| io::Error::other("retained helper content status unavailable"))?;
-    if matches!(response, Response::Ok(ResponseKind::CoreStatus(polaris_helper_proto::core_protocol::CoreStatus::Present { id: actual, .. })) if actual == *id)
-    {
-        Ok(())
-    } else {
-        Err(io::Error::other(
-            "retained helper did not attest selected content",
-        ))
+    match response {
+        Response::Ok(ResponseKind::CoreStatus(status)) => match &status {
+            CoreStatus::Present { id: actual, .. }
+            | CoreStatus::Absent { id: actual }
+            | CoreStatus::Invalid { id: actual, .. }
+                if actual == id =>
+            {
+                Ok(status)
+            }
+            _ => Err(io::Error::other("retained helper content identity differs")),
+        },
+        _ => Err(io::Error::other(
+            "retained helper content status unconfirmed",
+        )),
     }
 }
 

@@ -137,6 +137,76 @@ pub(crate) const BUNDLED_CORE_DIR: Option<&str> =
 #[cfg(any(test, target_os = "windows"))]
 pub(crate) const BUNDLED_CORE_DIR: Option<&str> = None;
 
+/// The Debian configure hook only seeds an existing compatible Helper's store.
+#[cfg(target_os = "linux")]
+fn install_from_system_package() -> io::Result<Option<String>> {
+    use crate::{admin_probe, core_store::object_present, protected_install_path::ProtectedPath};
+    use polaris_helper_client::InstallPaths;
+    use polaris_helper_proto::core_protocol::CoreStatus;
+    use std::os::fd::AsRawFd;
+
+    if !privileged()? {
+        return Err(io::ErrorKind::PermissionDenied.into());
+    }
+    let paths = InstallPaths::linux();
+    match ProtectedPath::open(&paths.binary, false) {
+        Ok(_) => {}
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
+        Err(error) => return Err(error),
+    }
+
+    // Use the same lease as manual Helper installation, removal and CoreOnly.
+    // An absent lease is not evidence of an intact compatible installation.
+    let support = Path::new("/var/lib/polaris");
+    let lease = ProtectedPath::open(&support.join("helper-install.lease"), false)?;
+    crate::process_lease::apply(&lease.path, lease.file.as_raw_fd(), false)?;
+    if object_present(&support.join("helper-install.lock"))? {
+        return Err(io::Error::other("helper installation recovery required"));
+    }
+    for entry in std::fs::read_dir(support)? {
+        if entry?
+            .file_name()
+            .as_encoded_bytes()
+            .starts_with(b"helper-upgrade.")
+        {
+            return Err(io::Error::other("helper installation recovery required"));
+        }
+    }
+
+    let id = polaris_core_supervisor::selected_core::selected_installer_id(current_platform()?)
+        .map_err(io::Error::other)?;
+    let (client, protocol) = admin_probe::installed_linux_client()?;
+    match admin_probe::retained_core_status(&client, protocol, &id)? {
+        CoreStatus::Present { version, .. } => {
+            return Ok(Some(format!("core-present {} {version}", id.as_str())));
+        }
+        CoreStatus::Absent { .. } => {}
+        CoreStatus::Invalid { .. } => return Err(invalid("selected core store entry is invalid")),
+    }
+
+    let source =
+        PathBuf::from(BUNDLED_CORE_DIR.ok_or_else(|| invalid("no system package source"))?);
+    let _package = ProtectedPath::open(&source, true)?;
+    let _root = ProtectedPath::open(&paths.core_dir, true)?;
+    CoreStore::open(&paths.core_dir, OwnerPolicy::privileged())?;
+    let installed = install(&InstallArgs {
+        root: paths.core_dir,
+        manifest: source.join("core-manifest.json"),
+        source,
+        source_owner: Some(polaris_helper_proto::core_protocol::CallerIdentity::Unix(0)),
+        preserve_existing: true,
+    })?;
+    if !matches!(
+        admin_probe::retained_core_status(&client, protocol, &id)?,
+        CoreStatus::Present { .. }
+    ) {
+        return Err(io::Error::other(
+            "selected core written but helper readback unconfirmed",
+        ));
+    }
+    Ok(Some(installed))
+}
+
 /// IPC installation. Path and hashes never come from the client: only bytes below
 /// a directory whose every ancestor is administrator-owned and not group/other
 /// writable are admitted, under a self-verifying manifest naming the requested id.
@@ -593,14 +663,20 @@ pub fn run(args: &[String]) -> Option<std::process::ExitCode> {
         }
         return None;
     }
-    let result = InstallArgs::parse(args)
-        .map_err(invalid)
-        .and_then(|args| install(&args));
+    let result = match args {
+        #[cfg(target_os = "linux")]
+        [_, mode] if mode == "--from-system-package" => install_from_system_package(),
+        _ => InstallArgs::parse(args)
+            .map_err(invalid)
+            .and_then(|args| install(&args))
+            .map(Some),
+    };
     Some(match result {
-        Ok(line) => {
+        Ok(Some(line)) => {
             println!("OK {line}");
             std::process::ExitCode::SUCCESS
         }
+        Ok(None) => std::process::ExitCode::SUCCESS,
         Err(error) => {
             eprintln!("core-install: {error}");
             std::process::ExitCode::FAILURE
