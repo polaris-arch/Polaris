@@ -4,6 +4,9 @@ import { describe, expect, it } from 'vitest';
 import { setupViteBrowser } from '@/test/vite-browser.test-support';
 
 const root = path.resolve(import.meta.dirname, '../../..');
+const backupName = `fixture-${'ab'.repeat(48)}.polaris-backup`;
+const backupPath = `/tmp/${backupName}`;
+const meshOwner = `owner-${'pk'.repeat(35)}`;
 const entry = `
 import React, { useMemo, useState } from 'react';
 import { createRoot } from 'react-dom/client';
@@ -31,8 +34,9 @@ api.backup.export = async (categories) => {
   control.exportCalls.push(categories);
   return control.exportResult;
 };
-api.backup.importPick = async () => ({ canceled: false, filePath: '/tmp/test.polaris',
-  available: ['manualNodes', 'subscriptions'], counts: { manualNodes: 2, subscriptions: 3 } });
+api.backup.importPick = async () => ({ canceled: false, filePath: ${JSON.stringify(backupPath)},
+  available: ['manualNodes', 'subscriptions', 'meshRouting'], counts: { manualNodes: 2, subscriptions: 3 },
+  blockedCategories: ['meshRouting'], meshRoutingOwnerServerIds: [${JSON.stringify(meshOwner)}] });
 api.backup.importApply = async (filePath, categories) => {
   control.calls.push({ filePath, categories });
   return control.result;
@@ -97,7 +101,19 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile backup feedbac
     try {
       await page.goto(origin + '/__backup-restore');
       await page.getByRole('button', { name: '导入…' }).click();
-      await page.getByText('文件：test.polaris').waitFor();
+      const previewValues = [
+        page.locator('[data-setting="backup-import-file"]').getByText(`文件：${backupName}`, { exact: true }),
+        page.locator('[data-hint="backup-import-meshRouting"]').filter({ hasText: meshOwner }),
+      ];
+      for (const value of previewValues) {
+        expect(await value.evaluate((element) => {
+          const text = document.createRange();
+          text.selectNodeContents(element);
+          const row = element.closest('[data-setting]')!.getBoundingClientRect();
+          const lines = Array.from(text.getClientRects());
+          return lines.length > 1 && lines.every((rect) => rect.left >= row.left && rect.right <= row.right);
+        })).toBe(true);
+      }
       const restore = page.locator('[data-setting="backup-import-actions"]').getByRole('button', { name: '恢复所选' });
       await restore.evaluate((button: HTMLButtonElement) => { button.click(); button.click(); });
       const dialog = page.getByRole('dialog', { name: '确认恢复所选类别？' });
@@ -124,7 +140,7 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile backup feedbac
       expect(await restore.isVisible()).toBe(true);
       expect(await page.locator('.m-toast-ok').count()).toBe(0);
       expect(await page.evaluate(() => (window as any).__backupRestoreTest.calls)).toEqual([
-        { filePath: '/tmp/test.polaris', categories: ['manualNodes'] },
+        { filePath: backupPath, categories: ['manualNodes'] },
       ]);
 
       await page.evaluate(() => { (window as any).__backupRestoreTest.result = { success: true, unavailableInterfaceBindings: 2 }; });

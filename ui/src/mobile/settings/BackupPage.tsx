@@ -61,6 +61,7 @@ const CATEGORY_LABEL_KEYS: Readonly<Record<BackupCategory, string>> = {
 const ACTIONS_ROW = 'backup-actions';
 /** 导入预览里「恢复所选 / 放弃」那一行的 id。 */
 const IMPORT_ROW = 'backup-import-actions';
+const PREVIEW_VALUE_STYLE = { overflowWrap: 'anywhere' } as const;
 
 /** `importPick` 的回执里本页要用到的那几格。 */
 interface PendingImport {
@@ -278,7 +279,7 @@ export function BackupPage({ commit }: { commit: CommitWrite }): ReactElement {
           <SettingsRow
             first
             id="backup-import-file"
-            label={t('backupImport.fileLabel', { name: pending.fileName })}
+            label={<span style={PREVIEW_VALUE_STYLE}>{t('backupImport.fileLabel', { name: pending.fileName })}</span>}
             desc={t('backupImport.replaceWarn')}
             hint={
               pendingUnavailableBindings > 0
@@ -295,7 +296,9 @@ export function BackupPage({ commit }: { commit: CommitWrite }): ReactElement {
                 ? t('backupImport.meshRoutingBlocked')
                 : undefined}
               hint={cat === 'meshRouting' && pending.meshRoutingOwnerServerIds.length > 0
-                ? t('backupImport.meshRoutingOwners', { ids: pending.meshRoutingOwnerServerIds.join(', ') })
+                ? <span style={PREVIEW_VALUE_STYLE}>
+                    {t('backupImport.meshRoutingOwners', { ids: pending.meshRoutingOwnerServerIds.join(', ') })}
+                  </span>
                 : undefined}
               control={
                 <>
