@@ -322,7 +322,7 @@ export function MobileShell({
     }
     onSelect(id);
   };
-  const managed = useIosTabNavigation(active, !locked && (!pushed || rail !== 'none'), handleSelect, uiTheme);
+  const managed = useIosTabNavigation(active, !locked && (!pushed || rail !== 'none'), handleSelect, uiTheme, locked);
   // UIKit's contentLayoutGuide already places the WebView inside the bar.
   // Only the Web fallback contributes a row/rail and moves its Back button.
   const navigationVisible = !managed && (!pushed || rail === 'guide');

@@ -1,7 +1,8 @@
 import { useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { ThemeInput } from '@/components/layout/theme-state';
-import { appApi } from '@/ipc/api/system';
+import { appApi, type IosPageAction } from '@/ipc/api/system';
+import { subscribeLayers, topDismissableKey } from './back-stack';
 import { DESTINATIONS, type DestinationId } from './destinations';
 
 const INTENT = 'polaris:ios-tab-navigation-intent';
@@ -45,12 +46,130 @@ function changesDialog({ type, target, attributeName, oldValue, addedNodes, remo
   return false;
 }
 
+type PageTarget = { button: HTMLButtonElement; key: string; action: Omit<IosPageAction, 'id'> };
+
+declare global {
+  interface Window {
+    __polarisIosPageAction?: {
+      present(id: string): boolean;
+      clear(id: string): void;
+      perform(id: string): void;
+    };
+  }
+}
+
+function readPageTarget(locked: boolean): PageTarget | undefined {
+  const layer = topDismissableKey();
+  const frame = window.__polarisIosViewport?.value;
+  // The original Web header stays in compact layouts without an adaptive bar.
+  // Expanded phone panes can use UIKit's ordinary horizontal navigation bar.
+  const adaptive = frame?.isPad === false && (
+    frame.verticalBarSide === 'left' || frame.verticalBarSide === 'right' ||
+    frame.reservedRegions?.some(region => region.kind === 'division') ||
+    (frame.horizontalSizeClass === 'regular' && frame.verticalSizeClass === 'regular')
+  );
+  if (!adaptive || !layer || locked || document.hidden || !currentDocumentId()) return;
+  const button = document.querySelector<HTMLButtonElement>(`button[data-ios-page-layer="${CSS.escape(layer)}"]`);
+  if (!button || button.closest('[hidden], [inert]')) return;
+  const kind = button.dataset.iosPageAction;
+  const label = button.getAttribute('aria-label');
+  if ((kind !== 'back' && kind !== 'close') || !label) return;
+  // Layers with their own Back key displace the page. A dialog without a key
+  // can also cover a regular pushed page (for example the privacy overlay).
+  if (!button.closest(DIALOG) && document.querySelector(DIALOG)) return;
+  const action: PageTarget['action'] = { kind, label, disabled: button.disabled, rtl: document.documentElement.dir === 'rtl' };
+  return { button, action, key: JSON.stringify([layer, button.dataset.iosPageId, action]) };
+}
+
+/** Keep a Web button in place until UIKit verifies that it can occupy its safe slot. */
+function useIosPageAction(locked: boolean, enabled: boolean, dialogOpen: boolean): IosPageAction | undefined {
+  const lockedRef = useRef(locked);
+  lockedRef.current = locked;
+  const [action, setAction] = useState<IosPageAction>();
+  const serial = useRef(0);
+  const sync = useRef<(() => void) | undefined>(undefined);
+  useLayoutEffect(() => {
+    if (!enabled) return;
+    const root = document.documentElement;
+    let front: { target: PageTarget; id: string } | undefined;
+    let covered: { button: HTMLButtonElement; id: string } | undefined;
+    let frame = 0;
+    let observed: HTMLButtonElement | undefined;
+    const clear = (id?: string): void => {
+      if (!covered || (id !== undefined && covered.id !== id)) return;
+      covered.button.removeAttribute('data-ios-page-action-native');
+      covered = undefined;
+    };
+    const update = (): void => {
+      cancelAnimationFrame(frame);
+      frame = 0;
+      const target = readPageTarget(lockedRef.current);
+      if (target?.button !== observed) {
+        buttonObserver.disconnect();
+        if (target) buttonObserver.observe(target.button, {
+          attributes: true, attributeFilter: ['aria-label', 'disabled', 'data-ios-page-id', 'hidden'],
+        });
+        observed = target?.button;
+      }
+      if (front?.target.button === target?.button && front?.target.key === target?.key) return;
+      clear();
+      front = target ? { target, id: String(++serial.current) } : undefined;
+      setAction(front && { ...front.target.action, id: front.id });
+    };
+    const queue = (): void => { if (!frame) frame = requestAnimationFrame(update); };
+    const targetFor = (id: string): PageTarget | undefined => {
+      if (front?.id !== id) return;
+      const target = readPageTarget(lockedRef.current);
+      return target?.button === front.target.button && target.key === front.target.key ? target : undefined;
+    };
+    const bridge = {
+      present(id: string): boolean {
+        const target = targetFor(id);
+        if (!target) return false;
+        clear();
+        target.button.setAttribute('data-ios-page-action-native', '');
+        covered = { button: target.button, id };
+        return true;
+      },
+      clear,
+      perform(id: string): void {
+        const target = targetFor(id);
+        if (covered?.id === id && target && !target.action.disabled) target.button.click();
+      },
+    };
+    window.__polarisIosPageAction = bridge;
+    sync.current = update;
+    const buttonObserver = new MutationObserver(queue);
+    const directionObserver = new MutationObserver(queue);
+    directionObserver.observe(root, { attributes: true, attributeFilter: ['dir'] });
+    const offLayers = subscribeLayers(queue);
+    const offReadiness = subscribeReadiness(update);
+    window.addEventListener(UNAVAILABLE, clearOnLoss);
+    function clearOnLoss() { clear(); }
+    update();
+    return () => {
+      delete window.__polarisIosPageAction;
+      sync.current = undefined;
+      clear();
+      cancelAnimationFrame(frame);
+      buttonObserver.disconnect();
+      directionObserver.disconnect();
+      offLayers();
+      offReadiness();
+      window.removeEventListener(UNAVAILABLE, clearOnLoss);
+    };
+  }, [enabled]);
+  useLayoutEffect(() => sync.current?.(), [locked, dialogOpen]);
+  return action;
+}
+
 /** Coordinate UIKit tab presentation. */
 export function useIosTabNavigation(
   selected: DestinationId,
   visible: boolean,
   select: (id: DestinationId) => void,
   uiTheme: ThemeInput['uiTheme'],
+  locked: boolean,
 ): boolean {
   const { t } = useTranslation();
   const items = useMemo(() => DESTINATIONS.map(({ id, labelKey }) => ({ id, title: t(labelKey) })), [t]);
@@ -58,6 +177,7 @@ export function useIosTabNavigation(
   const documentId = useSyncExternalStore(subscribeReadiness, currentDocumentId, () => null);
   const [owner, setOwner] = useState<'web' | 'native' | 'unavailable'>('web');
   const [dialogOpen, setDialogOpen] = useState(false);
+  const pageAction = useIosPageAction(locked, owner === 'native', dialogOpen);
   const desired = useRef({ items, selected, visible, select });
   desired.current = { items, selected, visible, select };
   const started = useRef<string | null>(null);
@@ -109,7 +229,7 @@ export function useIosTabNavigation(
   useLayoutEffect(() => {
     const readyToShow = ready === 'ready' && !dialogOpen;
     if (!documentId || owner === 'unavailable' || ready === 'waiting' ||
-        (owner === 'web' && (!readyToShow || uiTheme === undefined))) return;
+        (owner === 'web' && (ready !== 'ready' || uiTheme === undefined))) return;
     let superseded = false;
     // Acquire hidden first. The Web buttons are removed in the commit before UIKit becomes interactive.
     const show = owner === 'native' && visible && readyToShow;
@@ -123,6 +243,7 @@ export function useIosTabNavigation(
         documentId, items, selected,
         uiTheme: uiTheme ?? 'system',
         visible: show && readiness() === 'ready' && !document.querySelector(DIALOG),
+        pageAction: owner === 'native' && !document.hidden ? pageAction : undefined,
       };
       const giveBackToWeb = (): void => {
         if (!canPublish()) return;
@@ -131,7 +252,7 @@ export function useIosTabNavigation(
         setOwner('unavailable');
       };
       const hideBeforeGiveBack = async (): Promise<void> => {
-        const result = await appApi.setTabNavigation({ ...request, visible: false }).catch(() => null);
+        const result = await appApi.setTabNavigation({ ...request, visible: false, pageAction: null }).catch(() => null);
         if (typeof result?.managed === 'boolean') giveBackToWeb();
       };
       if (needsRelease.current) {
@@ -160,7 +281,7 @@ export function useIosTabNavigation(
       if (canPublish()) await hideBeforeGiveBack();
     });
     return () => { superseded = true; };
-  }, [dialogOpen, documentId, items, owner, ready, selected, uiTheme, visible]);
+  }, [dialogOpen, documentId, items, owner, pageAction, ready, selected, uiTheme, visible]);
 
   return owner === 'native';
 }

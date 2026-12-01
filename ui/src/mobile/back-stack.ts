@@ -87,7 +87,7 @@ function notifyLayers(): void {
   });
 }
 
-function subscribeLayers(onChange: () => void): () => void {
+export function subscribeLayers(onChange: () => void): () => void {
   layerListeners.add(onChange);
   return () => {
     layerListeners.delete(onChange);
@@ -146,6 +146,11 @@ export function dismissTop(): boolean {
   return true;
 }
 
+/** The same owner governs both system Back and the native page control. */
+export function topDismissableKey(): string | undefined {
+  return layers[layers.length - 1]?.key;
+}
+
 /** A gesture may only dismiss the layer that owned Back when it began. */
 export function captureTopDismissal(): (() => void) | undefined {
   const top = layers[layers.length - 1];
@@ -195,7 +200,7 @@ export function useDismissableDepth(): number {
  * 以后新弹层复用同一个组件就自动带上，而「忘了登记」的表现降级成
  * 「这一层不吃返回」，不再是「整个 App 退出」。
  */
-export function useDismissableLayer(active: boolean, dismiss: DismissFn, position: 'top' | 'bottom' = 'top'): void {
+export function useDismissableLayer(active: boolean, dismiss: DismissFn, position: 'top' | 'bottom' = 'top'): string {
   const key = useId();
   const latest = useRef(dismiss);
   latest.current = dismiss;
@@ -226,4 +231,5 @@ export function useDismissableLayer(active: boolean, dismiss: DismissFn, positio
       off.current = null;
     };
   }, [active, key, position]);
+  return key;
 }

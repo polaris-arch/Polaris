@@ -145,7 +145,7 @@ const SETTINGS_PAGES: Record<MobileSettingsPageId, (props: MobileSettingsPagePro
 export function MobileSettingsScreen(): ReactElement {
   const { t } = useTranslation();
   const twoPane = useContext(SettingsLayoutContext);
-  const { page, setPage } = useSettingsStack(twoPane);
+  const { page, setPage, pageLayer } = useSettingsStack(twoPane);
   const { config, loading, error, update, reload } = useConfig();
   const { errors, commit, report } = useWriteFeedback(t);
   const appUpdate = useAppUpdateEntry(config);
@@ -233,6 +233,8 @@ export function MobileSettingsScreen(): ReactElement {
           <SettingsHeader
             title={page === null ? t('mobileNav.settings') : titleOf(page)}
             backLabel={t('mobileSettings.back')}
+            pageLayer={pageLayer}
+            pageId={page ?? undefined}
             onBack={twoPane || page === null ? undefined : () => setPage(null)}
           />
           {page !== null && noticeBlock}
@@ -254,6 +256,7 @@ export function MobileSettingsScreen(): ReactElement {
  */
 function useSettingsStack(twoPane: boolean): {
   page: MobileSettingsPageId | null;
+  pageLayer: string;
   setPage: (next: MobileSettingsPageId | null) => void;
 } {
   const raw = usePushedPage('settings');
@@ -268,8 +271,8 @@ function useSettingsStack(twoPane: boolean): {
   /* 系统返回键在二级页上 = 回根页，与页头那颗返回按钮同一个动作、同一个闭包。
      登记在**栈这一层**而不是页头组件上：返回的语义是「退掉这一层」，与页头画不画得出来无关。
      收窄窗口时父导航层可能晚于已有弹层激活，固定从栈底插入，保证先关弹层、再退页。 */
-  useDismissableLayer(page !== null && !twoPane, () => setPage(null), 'bottom');
-  return { page, setPage };
+  const pageLayer = useDismissableLayer(page !== null && !twoPane, () => setPage(null), 'bottom');
+  return { page, setPage, pageLayer };
 }
 
 /**

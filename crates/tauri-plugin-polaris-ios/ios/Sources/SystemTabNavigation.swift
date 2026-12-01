@@ -7,6 +7,16 @@ struct TabNavigationSnapshot: Decodable {
         let title: String
     }
 
+    struct PageAction: Decodable {
+        enum Kind: String, Decodable { case back, close }
+
+        let id: String
+        let kind: Kind
+        let label: String
+        let disabled: Bool
+        let rtl: Bool
+    }
+
     enum Theme: String, Decodable {
         case system, light, dark
 
@@ -24,6 +34,7 @@ struct TabNavigationSnapshot: Decodable {
     let visible: Bool
     let documentId: String
     let uiTheme: Theme
+    let pageAction: PageAction?
 }
 
 @MainActor
@@ -50,6 +61,8 @@ final class SystemTabNavigation: NSObject, UITabBarControllerDelegate {
     private var backgroundObservation: NSKeyValueObservation?
     private var managed = false
     private var applyingSnapshot = false
+    private weak var pageActionNavigation: UINavigationController?
+    private var pageActionID: String?
 
     static func canHost(_ webview: WKWebView) -> Bool {
         guard let window = webview.window, window.windowScene != nil,
@@ -82,9 +95,12 @@ final class SystemTabNavigation: NSObject, UITabBarControllerDelegate {
         // Tao still owns the window's root view controller. UIKit owns the tab
         // bar, and each selected native tab hosts the same existing web view.
         controller.tabs = snapshot.items.map { item in
-            let page = UIViewController()
             let image = Self.symbols[item.id].flatMap { UIImage(systemName: $0) }
-            return UITab(title: item.title, image: image, identifier: item.id) { _ in page }
+            return UITab(title: item.title, image: image, identifier: item.id) { _ in
+                let navigation = UINavigationController(rootViewController: UIViewController())
+                navigation.setNavigationBarHidden(true, animated: false)
+                return navigation
+            }
         }
         controller.setTabBarHidden(!snapshot.visible, animated: false)
         root.addChild(controller)
@@ -124,7 +140,7 @@ final class SystemTabNavigation: NSObject, UITabBarControllerDelegate {
         defer { applyingSnapshot = false }
 
         // A hidden bar can keep hosting the WKWebView after Web navigation returns.
-        let style = snapshot.visible ? snapshot.uiTheme.interfaceStyle : .unspecified
+        let style = snapshot.visible || snapshot.pageAction != nil ? snapshot.uiTheme.interfaceStyle : .unspecified
         if controller.overrideUserInterfaceStyle != style {
             controller.overrideUserInterfaceStyle = style
         }
@@ -142,11 +158,15 @@ final class SystemTabNavigation: NSObject, UITabBarControllerDelegate {
         controller.tabBar.isUserInteractionEnabled = snapshot.visible
         controller.tabBar.accessibilityElementsHidden = !snapshot.visible
 
-        if controller.selectedTab !== selected { controller.selectedTab = selected }
+        if controller.selectedTab !== selected {
+            removePageAction()
+            controller.selectedTab = selected
+        }
         rootView.layoutIfNeeded()
         let guide = controller.contentLayoutGuide
         guard controller.selectedTab === selected, selected.tabBarController === controller,
-              let pageView = selected.viewController?.viewIfLoaded, pageView.window === window,
+              let navigation = selected.viewController as? UINavigationController,
+              let page = navigation.topViewController, let pageView = page.viewIfLoaded, pageView.window === window,
               let guideView = guide.owningView,
               let tabView = controller.viewIfLoaded,
               guideView === tabView || guideView.isDescendant(of: tabView) else { return false }
@@ -161,6 +181,7 @@ final class SystemTabNavigation: NSObject, UITabBarControllerDelegate {
         rootView.layoutIfNeeded()
         managed = webview.window === window && webview.superview === pageView &&
             controller.isTabBarHidden == !snapshot.visible && !guide.layoutFrame.isEmpty
+        placePageAction(managed ? snapshot.pageAction : nil, for: page, in: navigation)
         return managed
     }
 
@@ -180,6 +201,7 @@ final class SystemTabNavigation: NSObject, UITabBarControllerDelegate {
     func detach(notify: Bool = false) {
         let shouldNotify = notify && managed
         managed = false
+        removePageAction()
         backgroundObservation = nil
         controller.delegate = nil
         NSLayoutConstraint.deactivate(contentConstraints)
@@ -218,6 +240,60 @@ final class SystemTabNavigation: NSObject, UITabBarControllerDelegate {
             arguments: ["id": tab.identifier, "documentId": documentId], in: nil, in: .page, completionHandler: { _ in }
         )
         return false
+    }
+
+    private func placePageAction(_ action: TabNavigationSnapshot.PageAction?, for page: UIViewController,
+                                 in navigation: UINavigationController) {
+        guard let action else {
+            removePageAction()
+            return
+        }
+        if pageActionID == action.id, pageActionNavigation === navigation { return }
+        removePageAction()
+
+        // The system coordinates the leading item with the tab bar, signal
+        // region, and this pane's hardware edge, including in Split View.
+        let icon = action.kind == .back ? "chevron.backward" : "xmark"
+        let item = UIBarButtonItem(title: action.label, image: UIImage(systemName: icon), primaryAction: UIAction { [weak self] _ in
+            guard let self, self.pageActionID == action.id, let webview = self.webview, self.hosts(webview) else { return }
+            self.callPageAction("perform", id: action.id)
+        })
+        item.accessibilityLabel = action.label
+        item.isEnabled = !action.disabled
+        page.navigationItem.hidesBackButton = true
+        page.navigationItem.leftItemsSupplementBackButton = false
+        page.navigationItem.leftBarButtonItem = item
+        navigation.navigationBar.semanticContentAttribute = action.rtl ? .forceRightToLeft : .forceLeftToRight
+        pageActionNavigation = navigation
+        pageActionID = action.id
+        callPageAction("present", id: action.id) { [weak self, weak navigation] accepted in
+            guard let self, let navigation, self.pageActionNavigation === navigation,
+                  self.pageActionID == action.id else { return }
+            if accepted, let webview = self.webview, self.hosts(webview) {
+                navigation.setNavigationBarHidden(false, animated: false)
+            } else {
+                self.removePageAction()
+            }
+        }
+    }
+
+    private func removePageAction() {
+        pageActionNavigation?.setNavigationBarHidden(true, animated: false)
+        pageActionNavigation?.topViewController?.navigationItem.leftBarButtonItem = nil
+        pageActionNavigation = nil
+        if let id = pageActionID {
+            pageActionID = nil
+            callPageAction("clear", id: id)
+        }
+    }
+
+    private func callPageAction(_ method: String, id: String, completion: ((Bool) -> Void)? = nil) {
+        guard let webview else { return }
+        webview.callAsyncJavaScript(
+            "return window.__polarisIosViewport?.documentId === documentId && window.__polarisIosPageAction?.[method](id) === true;",
+            arguments: ["documentId": documentId, "id": id, "method": method], in: nil, in: .page,
+            completionHandler: { result in completion?((try? result.get()) as? Bool == true) }
+        )
     }
 
     private static func pin(_ view: UIView, to parent: UIView) -> [NSLayoutConstraint] {

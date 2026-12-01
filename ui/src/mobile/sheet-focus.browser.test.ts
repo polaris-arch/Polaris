@@ -6,6 +6,7 @@ const root = path.resolve(import.meta.dirname, '../..');
 const entry = `
 import React, { StrictMode, useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
+import { useTranslation } from 'react-i18next';
 import { MobileSelect } from '/src/mobile/MobileSelect';
 import { MobileInfo } from '/src/mobile/MobileInfo';
 import { ActionSheet, SelectSheetPanel, SelectSheetTrigger } from '/src/mobile/screens/rules/Primitives';
@@ -15,7 +16,8 @@ import { MobileShell, setPushedPage, usePushedPage } from '/src/mobile/MobileShe
 import { installMobileNavigator, navigateMobile } from '/src/mobile/navigate';
 import { MobileToaster } from '/src/mobile/MobileToaster';
 import { toast } from '/src/lib/error-handler';
-import { dismissTop } from '/src/mobile/back-stack';
+import { dismissTop, useDismissableLayer } from '/src/mobile/back-stack';
+import { SettingsHeader } from '/src/mobile/settings/SettingsChrome';
 import { i18nReady, syncLanguageChoice } from '/src/i18n';
 import '/src/styles/tokens.resolved.css';
 import '/src/mobile/theme.css';
@@ -54,23 +56,37 @@ function DragFixture() {
 function NativeTabsFixture() {
  const [active,setActive]=useState('home');
  const [locked,setLocked]=useState(false);
- const [dialog,setDialog]=useState(false);
+ const pageActionFixture=new URLSearchParams(location.search).has('page-action');
+ const [dialog,setDialog]=useState(pageActionFixture);
+ const {t}=useTranslation();
+ const [confirm,setConfirm]=useState(false);
+ const [closeLocked,setCloseLocked]=useState(false);
+ window.__nativeTabs.closeLocked=setCloseLocked;
  const [theme,setTheme]=useState(location.search.includes('theme-hydration') ? undefined : 'system');
  window.__nativeTabs.theme=setTheme;
  const pushed=usePushedPage(active);
+ const localizedHeader=new URLSearchParams(location.search).has('localized-back');
+ const onBack=()=>setPushedPage(active,null);
+ const pageLayer=useDismissableLayer(localizedHeader && pushed!==null,onBack,'bottom');
  useEffect(()=>installMobileNavigator(setActive),[]);
  return <>
   <MobileShell active={active} onSelect={setActive} locked={locked} uiTheme={theme}
     pendingBar={<button type="button">Apply pending changes</button>}>
    <section style={{minHeight:2000}}>
     <p data-active>{active}{pushed ? '/'+pushed : ''}</p>
-    {pushed && <button onClick={()=>setPushedPage(active,null)}>Back from detail</button>}
+    {pushed && (localizedHeader
+      ? <SettingsHeader title="Settings fixture" onBack={onBack} backLabel={t('mobileSettings.back')} pageLayer={pageLayer} pageId={pushed}/>
+      : <button onClick={onBack}>Back from detail</button>)}
     <button onClick={()=>setDialog(true)}>Open tab-blocking form</button>
     <button onClick={()=>setLocked(value=>!value)}>{locked ? 'Unlock fixture' : 'Lock fixture'}</button>
    </section>
   </MobileShell>
   {dialog && <FormSheet title="Native tabs form" closeLabel="Close native tabs form" cancelLabel="Cancel" submitLabel="Save"
-    onSubmit={()=>{}} onRequestClose={()=>setDialog(false)}><input aria-label="Native tabs text" /></FormSheet>}
+    closeLocked={closeLocked} onSubmit={()=>{}} onRequestClose={()=>pageActionFixture ? setConfirm(true) : setDialog(false)}>
+    <input aria-label="Native tabs text" />
+  </FormSheet>}
+  {confirm && <FormSheet compact title="Discard draft?" closeLabel="Keep editing" cancelLabel="Cancel" submitLabel="Discard"
+    onSubmit={()=>{setConfirm(false);setDialog(false);}} onRequestClose={()=>setConfirm(false)} />}
  </>;
 }
 const root=createRoot(document.getElementById('root'));
@@ -84,13 +100,14 @@ if(location.search.includes('native-tabs')){
  window.__nativeTabs={
   calls,
   failNext(count){failures=count;},
-  viewport(keyboard, identified=true){window.__polarisIosViewport={sequence:++sequence,documentId:identified ? documentId : undefined,value:{
+  viewport(keyboard, identified=true, layout={}){window.__polarisIosViewport={sequence:++sequence,documentId:identified ? documentId : undefined,value:{
    width:390,height:844,keyboardVisibleBottom:keyboard ? 540 : 844,verticalBarSide:'unspecified',reservedRegions:[],
+   isPad:false,horizontalSizeClass:'compact',verticalSizeClass:'regular',...layout,
   }};window.dispatchEvent(new Event('polaris-ios-viewport-change'));},
   intent(id){window.dispatchEvent(new CustomEvent('polaris:ios-tab-navigation-intent',{detail:{id}}));},
   unavailable(){window.dispatchEvent(new Event('polaris:ios-tab-navigation-unavailable'));},
   go(destination,page){return navigateMobile(destination,page);},
-  language(){return syncLanguageChoice('zh-CN');},
+  language(choice='zh-CN'){return syncLanguageChoice(choice);},
   unmount(){root.unmount();},
  };
  window.__TAURI_INTERNALS__={invoke(command,args){
@@ -150,6 +167,90 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('shared sheet focus in
       await page.emulateMedia({ colorScheme: 'dark' });
       await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
       expect(await page.locator('html').getAttribute('data-theme')).toBe('light');
+    } finally { await page.close(); }
+  });
+  it('gives only the foremost full-screen page action to UIKit and restores its Web control on loss', async () => {
+    const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
+    page.setDefaultTimeout(5_000);
+    try {
+      await page.goto(origin + '/__sheet-focus?native-tabs&page-action');
+      const close = page.locator('button[data-ios-page-action][aria-label="Close native tabs form"]');
+      await close.waitFor();
+      expect(await close.isVisible()).toBe(true);
+      await page.evaluate(() => (window as any).__nativeTabs.viewport(false));
+      await page.waitForFunction(() => (window as any).__nativeTabs.calls.length >= 2);
+      expect(await close.isVisible()).toBe(true);
+      expect(await page.evaluate(() => (window as any).__nativeTabs.calls.at(-1)?.pageAction)).toBeUndefined();
+      await page.evaluate(() => (window as any).__nativeTabs.viewport(false, true, { verticalBarSide: 'right' }));
+      const request = (after?: string) => page.waitForFunction(after => {
+        const action = (window as any).__nativeTabs.calls.at(-1)?.pageAction;
+        return action && action.id !== after && action;
+      }, after).then(handle => handle.jsonValue());
+      const present = (id: string) => page.evaluate(id => window.__polarisIosPageAction?.present(id), id);
+      const perform = (id: string) => page.evaluate(id => window.__polarisIosPageAction?.perform(id), id);
+      const full = await request();
+      expect(full).toMatchObject({ kind: 'close', label: 'Close native tabs form', disabled: false });
+      expect(await present(full.id)).toBe(true);
+      expect(await close.isVisible()).toBe(false);
+      await page.getByRole('textbox', { name: 'Native tabs text' }).fill('An unsaved draft');
+      await perform(full.id);
+      const compact = page.getByRole('dialog', { name: 'Discard draft?' });
+      await compact.waitFor();
+      await page.waitForFunction(() => !(window as any).__nativeTabs.calls.at(-1)?.pageAction);
+      expect(await compact.locator('.m-sheet-close').isVisible()).toBe(true);
+      expect(await present(full.id)).toBe(false);
+      await compact.locator('.m-sheet-close').click();
+      const restored = await request(full.id);
+      expect(await page.getByRole('textbox', { name: 'Native tabs text' }).inputValue()).toBe('An unsaved draft');
+
+      await page.evaluate(() => (window as any).__nativeTabs.closeLocked(true));
+      const locked = await request(restored.id);
+      expect(locked.disabled).toBe(true);
+      expect(await present(locked.id)).toBe(true);
+      await perform(locked.id);
+      expect(await compact.count()).toBe(0);
+
+      await page.evaluate(() => {
+        document.documentElement.dir = 'rtl';
+        (window as any).__nativeTabs.closeLocked(false);
+      });
+      const rtl = await request(locked.id);
+      expect(rtl).toMatchObject({ rtl: true, disabled: false });
+      expect(await present(rtl.id)).toBe(true);
+      await page.evaluate(() => (window as any).__nativeTabs.unavailable());
+      await close.waitFor();
+      expect(await present(rtl.id)).toBeUndefined();
+      await close.click();
+      await compact.waitFor();
+    } finally { await page.close(); }
+  });
+  it('passes each localized Settings Back label and direction on an expanded phone', async () => {
+    const page = await browser.newPage({ viewport: { width: 740, height: 900 } });
+    page.setDefaultTimeout(5_000);
+    try {
+      await page.goto(origin + '/__sheet-focus?native-tabs&localized-back');
+      await page.locator('.m-nav').waitFor();
+      await page.evaluate(() => {
+        const tabs = (window as any).__nativeTabs;
+        tabs.viewport(false, true, { horizontalSizeClass: 'regular' });
+        tabs.go('settings', 'update');
+      });
+      for (const [locale, label, rtl] of [
+        ['en-US', 'Back', false], ['zh-CN', '返回', false], ['zh-TW', '返回', false],
+        ['ru', 'Назад', false], ['fa', 'بازگشت', true],
+      ] as const) {
+        await page.evaluate(locale => (window as any).__nativeTabs.language(locale), locale);
+        await page.waitForFunction(({ locale, label, rtl }) => {
+          const action = (window as any).__nativeTabs.calls.at(-1)?.pageAction;
+          return document.documentElement.lang === locale && action?.kind === 'back' && action.label === label && action.rtl === rtl;
+        }, { locale, label, rtl });
+      }
+      await page.evaluate(() => {
+        const id = (window as any).__nativeTabs.calls.at(-1).pageAction.id;
+        if (window.__polarisIosPageAction?.present(id)) window.__polarisIosPageAction.perform(id);
+      });
+      await page.waitForFunction(() => document.querySelector('[data-active]')?.textContent === 'settings');
+      expect(await page.locator('[data-ios-page-action-native]').count()).toBe(0);
     } finally { await page.close(); }
   });
   it('hands the existing routes and safe content to one native tab owner and restores Web on loss', async () => {

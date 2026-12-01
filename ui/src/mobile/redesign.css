@@ -279,6 +279,9 @@
   display: grid; place-items: center; flex: none; width: 44px; min-height: 44px; height: 44px;
   margin: 0; padding: 0; border: 0; border-radius: 6px; background: transparent; color: hsl(var(--fg-dim)); cursor: pointer;
 }
+/* Leave the measured Web slot in layout while its UIKit control is shown. */
+[data-ios-page-action-native] { visibility: hidden; }
+:root[dir="rtl"] [data-ios-page-action="back"] svg { transform: scaleX(-1); }
 .m-sheet-heading > .m-sheet-close svg { width: 18px; height: 18px; }
 .m-sheet-heading > .m-sheet-close:focus-visible { outline: 2px solid hsl(var(--ring)); outline-offset: -2px; }
 .m-select-panel [role='option'], .mr-sel-opt { font-size: .875rem; font-weight: 400; min-height: 44px; white-space: normal; overflow-wrap: anywhere; }

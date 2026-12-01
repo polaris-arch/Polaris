@@ -129,6 +129,7 @@ const isPushedPage = (raw: string): raw is PushedPage =>
  */
 function useRulesStack(): {
   page: PushedPage | null;
+  pageLayer: string;
   setPage: (next: PushedPage | null) => void;
 } {
   const raw = usePushedPage('rules');
@@ -137,8 +138,8 @@ function useRulesStack(): {
   }, []);
   const page = raw !== null && isPushedPage(raw) ? raw : null;
   /* 系统返回键在二级页上 = 回根页，与屏头那颗返回按钮同一个动作、同一个闭包。 */
-  useDismissableLayer(page !== null, () => setPage(null));
-  return { page, setPage };
+  const pageLayer = useDismissableLayer(page !== null, () => setPage(null), 'bottom');
+  return { page, setPage, pageLayer };
 }
 
 const RES_DEL_PREFIX = 'res-del:';
@@ -163,7 +164,7 @@ export function MobileRulesScreen(): ReactElement {
   );
 
   const [segment, setSegment] = useState<Segment>('traffic');
-  const { page, setPage } = useRulesStack();
+  const { page, setPage, pageLayer } = useRulesStack();
   const [sheetRuleId, setSheetRuleId] = useState<string | null>(null);
   const [sheetResId, setSheetResId] = useState<string | null>(null);
   /* 屏头的溢出面板（IA §1.2 + §3.1 #10）：DNS 段 = 服务器 / 分组 / 网络场景三个二级页的入口，
@@ -1624,6 +1625,9 @@ export function MobileRulesScreen(): ReactElement {
             <button
               type="button"
               className="mr-btn ghost icon m-detail-back"
+              data-ios-page-action="back"
+              data-ios-page-layer={pageLayer}
+              data-ios-page-id={page}
               aria-label={tr('mobileRules.back')}
               onClick={() => setPage(null)}
             >
@@ -1680,6 +1684,9 @@ export function MobileRulesScreen(): ReactElement {
             <button
               type="button"
               className="mr-btn ghost icon m-detail-back"
+              data-ios-page-action="back"
+              data-ios-page-layer={pageLayer}
+              data-ios-page-id={page}
               aria-label={tr('mobileRules.back')}
               onClick={() => setPage(null)}
             >

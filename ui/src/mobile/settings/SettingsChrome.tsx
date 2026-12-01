@@ -660,10 +660,14 @@ export function SettingsHeader({
   title,
   onBack,
   backLabel,
+  pageLayer,
+  pageId,
 }: {
   title: string;
   onBack?: () => void;
   backLabel: string;
+  pageLayer?: string;
+  pageId?: string;
 }): ReactElement {
   const titleId = useId();
   return (
@@ -691,6 +695,9 @@ export function SettingsHeader({
           type="button"
           className="m-detail-back"
           data-back="settings"
+          data-ios-page-action="back"
+          data-ios-page-layer={pageLayer}
+          data-ios-page-id={pageId}
           aria-label={backLabel}
           onClick={onBack}
           style={{

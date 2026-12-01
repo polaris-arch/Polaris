@@ -54,7 +54,7 @@ export function FormSheet(props: FormSheetProps): ReactElement {
   /* 本组件只在「这一层开着」时被渲染 ⇒ 恒 `true`（同 `NodesScreenView#Sheet`）。
      🔴 登记必须发生在**渲染期**，理由见 `back-stack.ts` 头注：判据面是 `renderToStaticMarkup`，
      它不跑 effect，登记挪进 effect 会让「这一层吃不吃返回」没有任何门守得住。 */
-  useDismissableLayer(true, () => {
+  const pageLayer = useDismissableLayer(true, () => {
     /* 🔴 锁住时返回 `false`（**不是**裸 `return`）。`dismissTop` 先出栈再调用，裸 `return`
        等于「这一层被静默摘掉、表单还开着」：下一次返回就落到应用级分支（回首页），再一次退出
        App，而那次写操作仍在后端跑、移动端没有恢复面。返回 `false` 让 `dismissTop` 把这一层
@@ -71,13 +71,15 @@ export function FormSheet(props: FormSheetProps): ReactElement {
         type="button"
         className="m-form-scrim"
         aria-label={props.closeLabel}
+        aria-hidden={props.compact !== true || undefined}
+        tabIndex={props.compact !== true ? -1 : undefined}
         disabled={locked}
         onClick={props.onRequestClose}
       />
       <div className="m-form-panel">
         <div className="m-form-grip" aria-hidden />
         <SheetHeading title={props.title} onClose={props.onRequestClose} closeLabel={props.closeLabel} closeDisabled={locked}
-          className="m-form-head" titleClassName="m-form-title" closeClassName="m-form-x" leading={props.titleHelp} />
+          className="m-form-head" titleClassName="m-form-title" closeClassName="m-form-x" leading={props.titleHelp} pageLayer={props.compact === true ? undefined : pageLayer} />
         <div className="m-form-body">{props.children}</div>
         {props.notice !== undefined && (
           props.notice.title ? <section className={`m-form-notice m-form-notice-detailed ${props.notice.tone}`} role="status" aria-label={props.notice.title} tabIndex={0}>
