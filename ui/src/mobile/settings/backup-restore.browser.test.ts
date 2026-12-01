@@ -70,9 +70,17 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile backup feedbac
   });
 
   it('shows export success briefly at the bottom and stays silent when the system picker is canceled', async () => {
-    const page = await browser.newPage({ viewport: { width: 320, height: 740 } });
+    const page = await browser.newPage({ viewport: { width: 920, height: 740 } });
     try {
       await page.goto(origin + '/__backup-restore');
+      const categories = page.locator('.m-backup-categories > [data-setting]');
+      await categories.first().waitFor();
+      const tops = () => categories.evaluateAll(rows => rows.slice(0, 2).map(row => row.getBoundingClientRect().top));
+      const wide = await tops();
+      expect(wide[0]).toBe(wide[1]);
+      await page.setViewportSize({ width: 320, height: 740 });
+      const narrow = await tops();
+      expect(narrow[0]).toBeLessThan(narrow[1]);
       const exportButton = page.getByRole('button', { name: '导出所选' });
       await exportButton.click();
       const success = page.locator('.m-dock .m-toast-ok').getByText('备份已导出');

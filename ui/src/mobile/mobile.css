@@ -216,6 +216,30 @@ body {
   box-sizing: border-box;
 }
 
+/* Independent entries stay in DOM order and use at most two readable columns. */
+.m-item-grid,
+.mr-sel-list[aria-multiselectable='true'] {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, max(18em, calc((100% - var(--sp-2)) / 2))), 1fr));
+  column-gap: var(--sp-2);
+}
+
+.m-item-grid-full,
+.mr-sel-list[aria-multiselectable='true'] > .m-form-hint {
+  grid-column: 1 / -1;
+}
+
+.mr-sel-list[aria-multiselectable='true'] > .mr-sel-opt {
+  text-align: start;
+  overflow-wrap: anywhere;
+}
+
+[data-list-editor] { width: 100%; min-width: 0; row-gap: var(--sp-2); }
+[data-list-editor] .m-list-entry { display: flex; align-items: center; gap: var(--sp-2); }
+[data-list-editor] .m-list-entry > input { min-width: 0; }
+.m-backup-categories { row-gap: 2px; }
+.m-backup-categories > [data-setting='backup-import-meshRouting'] { grid-column: 1 / -1; }
+
 @media (orientation: landscape) {
   .m-page { --m-page-end-gap: var(--sp-3); }
 

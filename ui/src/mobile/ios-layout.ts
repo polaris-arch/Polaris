@@ -294,8 +294,8 @@ function setNativeBarCss(root: HTMLElement, bar: ReturnType<typeof placeNativeBa
   }
 }
 
-const TARGETS = '.m-nav,.m-pending-slot,.m-toast-host,.h-sheet,.mn-sheet,.m-form-panel,.m-select-panel';
-const OWNED = ['--ios-region-left', '--ios-region-top', '--ios-region-bottom', '--ios-region-width', '--ios-region-height', '--ios-region-align'];
+const TARGETS = '.m-nav,.m-pending-slot,.m-toast-host,.h-sheet,.mn-sheet,.m-form-panel,.m-select-panel,.rc-section';
+const OWNED = ['--ios-region-left', '--ios-region-top', '--ios-region-bottom', '--ios-region-width', '--ios-region-height', '--ios-region-align', '--resource-sheet-left'];
 const rectOf = (el: Element): LayoutRect => {
   const r = el.getBoundingClientRect();
   return { x: r.left, y: r.top, width: r.width, height: r.height };
@@ -388,7 +388,7 @@ function installNativeLayout(ios: boolean, onApplied: () => void = () => {}): ()
   };
   const resize = new ResizeObserver(schedule);
   const refreshTargets = (): void => {
-    const next = new Set(document.querySelectorAll<HTMLElement>(ios ? TARGETS : '.m-nav,.m-pending-slot,.m-form-panel,.m-select-panel'));
+    const next = new Set(document.querySelectorAll<HTMLElement>(ios ? TARGETS : '.m-nav,.m-pending-slot,.m-form-panel,.m-select-panel,.rc-section'));
     for (const el of tracked) if (!next.has(el)) { resize.unobserve(el); clear(el); tracked.delete(el); }
     for (const el of next) if (!tracked.has(el)) { tracked.add(el); resize.observe(el); }
   };
@@ -416,6 +416,7 @@ function installNativeLayout(ios: boolean, onApplied: () => void = () => {}): ()
       width: visual?.width ?? window.innerWidth,
       height: Math.max(0, Math.min(visual?.height ?? window.innerHeight, Number.isFinite(nativeBottom) ? nativeBottom / scale : Infinity)), scale };
     const regions = value ? iosRegionsInCss(value, root.clientWidth, viewport) : [];
+    const bookHinge = root.dataset.foldPosture === 'book' ? regions.find((region) => region.kind === 'division') : undefined;
     if (ios) setNativeBarCss(root, placeNativeBar(root, value, rail, viewport, regions));
     const bookFlow = root.dataset.foldPosture === 'book'
       ? document.querySelector<HTMLElement>('.h-flow:has(> .h-home-lane)')
@@ -443,6 +444,21 @@ function installNativeLayout(ios: boolean, onApplied: () => void = () => {}): ()
     for (const el of [...tracked].sort((a, b) => order(a) - order(b))) {
       if (el === bottomNav) continue; // The gesture-band padding is paint only.
       const target = rectOf(el);
+      if (el.matches('.rc-section')) {
+        // Keep each resource group and its action sheet in one usable pane while the page scrolls.
+        const owner = el.closest('.m-screen-viewport');
+        if (!owner || !bookHinge) continue;
+        const horizontal = { ...target, y: bookHinge.y, height: 1 };
+        if (!intersectsReserved(horizontal, bookHinge)) continue;
+        const result = avoidReserved(horizontal, horizontal, [bookHinge], { width: 48, height: 1 });
+        if (!result) continue;
+        const { x, width } = result.frame;
+        el.style.setProperty('--ios-region-left', `${x - target.x}px`);
+        el.style.setProperty('--ios-region-width', `${width}px`);
+        el.style.setProperty('--resource-sheet-left', `${x - rectOf(owner).x}px`);
+        el.dataset.iosReservedAdjusted = 'true';
+        continue;
+      }
       if (!target.width || !target.height || !regions.some((r) => intersectsReserved(target, r))) continue;
       const isNav = el.matches('.m-nav'), isPending = el.matches('.m-pending-slot');
       const rail = isNav && getComputedStyle(el).flexDirection === 'column';

@@ -240,20 +240,22 @@ export function BackupPage({ commit }: { commit: CommitWrite }): ReactElement {
             />
           }
         />
-        {BACKUP_CATEGORIES.map((cat) => (
-          <SettingsRow
-            key={cat}
-            id={`backup-${cat}`}
-            label={t(CATEGORY_LABEL_KEYS[cat])}
-            control={
-              <MobileSwitch
-                checked={selected.has(cat)}
-                ariaLabel={t(CATEGORY_LABEL_KEYS[cat])}
-                onChange={() => setSelected((prev) => toggleBackupCategory(prev, cat))}
-              />
-            }
-          />
-        ))}
+        <div className="m-item-grid m-backup-categories">
+          {BACKUP_CATEGORIES.map((cat) => (
+            <SettingsRow
+              key={cat}
+              id={`backup-${cat}`}
+              label={t(CATEGORY_LABEL_KEYS[cat])}
+              control={
+                <MobileSwitch
+                  checked={selected.has(cat)}
+                  ariaLabel={t(CATEGORY_LABEL_KEYS[cat])}
+                  onChange={() => setSelected((prev) => toggleBackupCategory(prev, cat))}
+                />
+              }
+            />
+          ))}
+        </div>
         {/* 两颗按钮住在一条 `SettingsRow` 里而不是一个裸 `<div>`：`commit` 的行内红字是**按行 id**
             渲染的，留在裸 div 里等于「记了错但没人显示」—— 那正是裁定 #14 要消掉的形态。 */}
         <SettingsRow
@@ -287,38 +289,40 @@ export function BackupPage({ commit }: { commit: CommitWrite }): ReactElement {
                 : undefined
             }
           />
-          {BACKUP_CATEGORIES.filter((cat) => pending.available.includes(cat)).map((cat) => (
-            <SettingsRow
-              key={cat}
-              id={`backup-import-${cat}`}
-              label={t(CATEGORY_LABEL_KEYS[cat])}
-              desc={cat === 'meshRouting' && pending.blockedCategories.includes(cat)
-                ? t('backupImport.meshRoutingBlocked')
-                : undefined}
-              hint={cat === 'meshRouting' && pending.meshRoutingOwnerServerIds.length > 0
-                ? <span style={PREVIEW_VALUE_STYLE}>
-                    {t('backupImport.meshRoutingOwners', { ids: pending.meshRoutingOwnerServerIds.join(', ') })}
-                  </span>
-                : undefined}
-              control={
-                <>
-                  <span style={{ fontFamily: 'var(--mono)', color: 'hsl(var(--fg-dim))' }}>
-                    {pending.counts[cat] ?? '—'}
-                  </span>
-                  <MobileSwitch
-                    checked={importPick.has(cat)}
-                    disabled={pending.blockedCategories.includes(cat)}
-                    ariaLabel={t(CATEGORY_LABEL_KEYS[cat])}
-                    onChange={() =>
-                      setImportPick((prev) =>
-                        toggleBackupCategory(prev, cat, pending.available),
-                      )
-                    }
-                  />
-                </>
-              }
-            />
-          ))}
+          <div className="m-item-grid m-backup-categories">
+            {BACKUP_CATEGORIES.filter((cat) => pending.available.includes(cat)).map((cat) => (
+              <SettingsRow
+                key={cat}
+                id={`backup-import-${cat}`}
+                label={t(CATEGORY_LABEL_KEYS[cat])}
+                desc={cat === 'meshRouting' && pending.blockedCategories.includes(cat)
+                  ? t('backupImport.meshRoutingBlocked')
+                  : undefined}
+                hint={cat === 'meshRouting' && pending.meshRoutingOwnerServerIds.length > 0
+                  ? <span style={PREVIEW_VALUE_STYLE}>
+                      {t('backupImport.meshRoutingOwners', { ids: pending.meshRoutingOwnerServerIds.join(', ') })}
+                    </span>
+                  : undefined}
+                control={
+                  <>
+                    <span style={{ fontFamily: 'var(--mono)', color: 'hsl(var(--fg-dim))' }}>
+                      {pending.counts[cat] ?? '—'}
+                    </span>
+                    <MobileSwitch
+                      checked={importPick.has(cat)}
+                      disabled={pending.blockedCategories.includes(cat)}
+                      ariaLabel={t(CATEGORY_LABEL_KEYS[cat])}
+                      onChange={() =>
+                        setImportPick((prev) =>
+                          toggleBackupCategory(prev, cat, pending.available),
+                        )
+                      }
+                    />
+                  </>
+                }
+              />
+            ))}
+          </div>
           <SettingsRow
             stacked
             id={IMPORT_ROW}

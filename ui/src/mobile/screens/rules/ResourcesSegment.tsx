@@ -161,7 +161,7 @@ export function ResourcesSegment({
               {group.rows.some((row) => row.builtin) && (
                 <p className="rc-group-note">{t('resources.refSystemBaseline')}</p>
               )}
-              <div className="rc-list">
+              <div className="rc-list m-item-grid">
                 {group.rows.map((row) => {
                   const downloading = row.progress !== undefined;
                   const confirming = deleteConfirmingId === row.id;

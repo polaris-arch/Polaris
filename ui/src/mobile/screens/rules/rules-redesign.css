@@ -445,6 +445,16 @@
 .mr-screen .rc-group-title small { padding: 1px 6px; border-radius: 100px; background: hsl(var(--surface-3)); color: var(--rule-muted); font-size: 0.6875rem; }
 .mr-screen .rc-group-note { margin: 0 0 8px 2px; color: var(--rule-muted); font-size: 0.6875rem; line-height: 1.35; }
 .mr-screen .rc-list { border: 1px solid var(--rule-line); border-radius: 10px; background: var(--rule-paper); overflow: visible; }
+.mr-screen .rc-section[data-ios-reserved-adjusted] {
+  width: var(--ios-region-width);
+  margin-left: var(--ios-region-left);
+  margin-right: auto;
+}
+.mr-screen .rc-section[data-ios-reserved-adjusted] .mr-sheet {
+  width: var(--ios-region-width);
+  margin-left: var(--resource-sheet-left);
+  margin-right: auto;
+}
 .mr-screen .rc-row {
   position: relative;
   display: flex;

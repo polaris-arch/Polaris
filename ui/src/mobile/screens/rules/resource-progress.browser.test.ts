@@ -5,10 +5,11 @@ import { setupViteBrowser } from '@/test/vite-browser.test-support';
 
 const root=path.resolve(import.meta.dirname,'../../../..');
 const entry=`
-import React from 'react';
+import React, { useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { ResourcesSegment } from '/src/mobile/screens/rules/ResourcesSegment';
 import { MobileShell } from '/src/mobile/MobileShell';
+import { installAndroidFoldLayout } from '/src/mobile/ios-layout';
 import i18n,{i18nReady} from '/src/i18n';
 import zhCN from '/src/i18n/locales/zh-CN.json';
 import '/src/styles/tokens.resolved.css';
@@ -18,19 +19,29 @@ import '/src/mobile/screens/rules/rules-screen.css';
 import '/src/mobile/redesign.css';
 import '/src/mobile/screens/rules/rules-redesign.css';
 await i18nReady;i18n.addResourceBundle('zh-CN','translation',zhCN,true,true);await i18n.changeLanguage('zh-CN');
+if(new URLSearchParams(location.search).has('fold')){
+ document.documentElement.dataset.mobileOs='android';
+ installAndroidFoldLayout();
+}
 const noop=()=>{};
 const rows=[
  {id:'builtin',name:'智能分流 · 工作服务与备用域名规则资源名称（长名称布局验收）',builtin:true,references:0,size:123456,progress:.47},
  {id:'failed',name:'external-custom-rules-resource-with-a-very-long-name-for-layout-review',builtin:false,references:21,size:123456,failed:true},
  {id:'download',name:'自定义更新中的资源',builtin:false,references:2,size:123456,progress:.83},
 ];
-createRoot(document.getElementById('root')).render(<MobileShell active="rules" onSelect={noop}><div className="mr-screen">
+function Fixture() {
+ const [sheetId,setSheetId]=useState(null);
+ const [cancelled,setCancelled]=useState(null);
+ return <MobileShell active="rules" onSelect={noop}><div className="mr-screen">
  <ResourcesSegment t={(key,vars)=>i18n.t(key,vars)} source="all" onSourceChange={noop} loading={false} error={false}
-  groups={[{key:'Geosite',label:'Geosite',rows}]} updatingAll={false} updatingIds={new Set(['builtin','download'])}
-  onUpdateAll={noop} onResetBuiltin={noop} resetConfirming={false} onUpdateOne={noop} onCancel={noop} onDelete={noop}
+  groups={[{key:'Geosite',label:'Geosite',rows:rows.map(row=>row.id===cancelled?{...row,progress:undefined,cancelled:true}:row)}]} updatingAll={false} updatingIds={new Set(['builtin','download'])}
+  onUpdateAll={noop} onResetBuiltin={noop} resetConfirming={false} onUpdateOne={noop}
+  onCancel={(id)=>{setSheetId(null);setCancelled(id);}} onDelete={noop}
   errorOf={key=>key==='res:failed'?'更新失败，请检查网络后重试。':undefined} deleteConfirmingId={null}
-  sheetId={null} onOpenSheet={noop} onCatalog={noop} onUrlDownload={noop}/>
- </div></MobileShell>);
+  sheetId={sheetId} onOpenSheet={setSheetId} onCatalog={noop} onUrlDownload={noop}/>
+ </div></MobileShell>;
+}
+createRoot(document.getElementById('root')).render(<Fixture/>);
 `;
 let browser:Browser,origin:string;
 describe.runIf(process.env.POLARIS_BROWSER_TESTS==='1')('resource progress layout in real Chromium',()=>{
@@ -43,12 +54,12 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS==='1')('resource progress layou
  });
  it('status badges, errors and progress have separate space; long names and actions stay reachable',async()=>{
   for(const [width,scale] of [[320,1],[390,1],[1040,1],[320,2]]){
-   const page=await browser.newPage({viewport:{width,height:844}});await page.goto(origin+'/__resource-progress');await page.locator('.rc-row').first().waitFor();
+   const page=await browser.newPage({viewport:{width,height:844}});await page.goto(origin+'/__resource-progress'+(width===1040?'?fold':''));await page.locator('.rc-row').first().waitFor();
    await page.evaluate(scale=>{document.documentElement.style.setProperty('--font-scale',String(scale));document.documentElement.dataset.theme='dark';},scale);
    const geometry=await page.locator('.rc-row').evaluateAll(rows=>rows.map(row=>{
     const body=row.querySelector('.rc-row-body')!,status=row.querySelector('.rc-status')!,bar=row.querySelector('.mr-progress'),actions=row.querySelector('.rc-row-actions')!;
     const b=body.getBoundingClientRect(),s=status.getBoundingClientRect(),a=actions.getBoundingClientRect(),p=bar?.getBoundingClientRect();
-    return {gap:p?p.top-s.bottom:null,barHeight:p?.height,barBottom:p?.bottom,bodyBottom:b.bottom,bodyRight:b.right,actionLeft:a.left,rowWidth:row.clientWidth,rowScrollWidth:row.scrollWidth};
+    return {top:row.getBoundingClientRect().top,gap:p?p.top-s.bottom:null,barHeight:p?.height,barBottom:p?.bottom,bodyBottom:b.bottom,bodyRight:b.right,actionLeft:a.left,rowWidth:row.clientWidth,rowScrollWidth:row.scrollWidth};
    }));
    console.log(JSON.stringify({width,scale,geometry}));
    for(const row of geometry){
@@ -59,6 +70,30 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS==='1')('resource progress layou
    expect(await page.locator('.rc-status-item.warn').innerText()).toBe('更新失败');
    expect(await page.locator('.mr-error').innerText()).toContain('更新失败，请检查网络后重试。');
    expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBe(width);
+   if(width===1040){
+    expect(geometry[0].top).toBe(geometry[1].top);
+    const hinge={kind:'division' as const,orientation:'vertical' as const,x:495,y:0,width:40,height:844};
+    await page.evaluate(hinge=>{
+     window.__polarisAndroidViewport={sequence:1,value:{width:innerWidth,height:innerHeight,verticalBarSide:'unspecified',reservedRegions:[hinge]}};
+     window.dispatchEvent(new Event('polaris-android-viewport-change'));
+    },hinge);
+    await page.locator('.rc-section[data-ios-reserved-adjusted]').waitFor();
+    const clearOfHinge=async (selector:string)=>{
+     for(const element of await page.locator(selector).all()){
+      const box=(await element.boundingBox())!;
+      expect(box.x+box.width<=hinge.x||box.x>=hinge.x+hinge.width).toBe(true);
+     }
+    };
+    await clearOfHinge('.rc-row, .rc-more');
+    const active=page.locator('.rc-row').last();
+    await active.locator('.rc-more').click();
+    await clearOfHinge('.mr-sheet');
+    await page.getByRole('dialog').locator('.mr-sheet-item').getByText('取消',{exact:true}).click();
+    await active.getByText('已取消',{exact:true}).waitFor();
+    expect(await active.getByRole('progressbar').count()).toBe(0);
+   } else {
+    expect(geometry[0].top).toBeLessThan(geometry[1].top);
+   }
    if(process.env.POLARIS_RESOURCE_SCREENSHOTS==='1')await page.screenshot({path:path.resolve(root,'test-results/resource-progress-layout-theme-'+width+(scale===2?'-font2':'')+'.png')});
    await page.close();
   }

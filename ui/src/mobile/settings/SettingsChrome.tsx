@@ -526,11 +526,11 @@ export function MobileListEditor({
   }
 
   return (
-    <div data-list-editor={id} data-ios-edge-back-blocked={importDraft.length > 0 ? '' : undefined}
-      style={{ display: 'flex', flexDirection: 'column', gap: '8px', width: '100%' }}>
-      {draft.length === 0 && <span style={ROW_DESC}>{emptyLabel}</span>}
+    <div className="m-item-grid" data-list-editor={id}
+      data-ios-edge-back-blocked={importDraft.length > 0 ? '' : undefined}>
+      {draft.length === 0 && <span className="m-item-grid-full" style={ROW_DESC}>{emptyLabel}</span>}
       {draft.map((entry, index) => (
-        <div key={entryIds === undefined ? index : entry.key} style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+        <div className="m-list-entry" key={entryIds === undefined ? index : entry.key}>
           <MobileTextInput
             mono
             value={entry.value}
@@ -551,12 +551,12 @@ export function MobileListEditor({
           </button>
         </div>
       ))}
-      <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+      <div className="m-item-grid-full" style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
         <MobileButton onClick={() => commit([...draft, listEntryRow('')])}>{addLabel}</MobileButton>
         <MobileButton onClick={() => setImportOpen((v) => !v)}>{importLabel}</MobileButton>
       </div>
       {importOpen && (
-        <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+        <div className="m-item-grid-full" style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
           <textarea
             rows={4}
             value={importDraft}
