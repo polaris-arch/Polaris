@@ -369,12 +369,34 @@ async fn running_sync_never_unlinks_a_mounted_file() {
     assert!(path.exists(), "首次并入删了文件");
     sync_fixture(&rt, &[frame("ts1", &[OBSERVED_V4], vec![])]);
     assert!(path.exists(), "同值腿删了文件");
-    std::fs::write(&path, "{ not json").expect("写坏文件");
+    let canonical = std::fs::read_to_string(&path).unwrap();
+    let equivalent = serde_json::from_str::<serde_json::Value>(&canonical)
+        .unwrap()
+        .to_string();
+    assert_ne!(canonical, equivalent);
+    std::fs::write(&path, equivalent).unwrap();
     sync_fixture(&rt, &[frame("ts1", &[OBSERVED_V4], vec![])]);
-    assert!(
-        path.exists(),
-        "文件内容坏掉时热更腿删了它 —— 运行中删被挂载文件会致 sing-box reload 报错"
-    );
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), canonical);
+    let mut extended = serde_json::from_str::<serde_json::Value>(&canonical).unwrap();
+    extended["rules"][0]["invert"] = serde_json::json!(true);
+    extended["rules"][0]["domain"] = serde_json::json!(["extra.example"]);
+    let extended = extended.to_string();
+    std::fs::write(&path, &extended).unwrap();
+    sync_fixture(&rt, &[frame("ts1", &[OBSERVED_V4], vec![])]);
+    sync_fixture(&rt, &[frame("ts1", &[OBSERVED_V4, OBSERVED_V6], vec![])]);
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), extended);
+    let duplicate = canonical.replacen("\"rules\":", "\"rules\": false, \"rules\":", 1);
+    for invalid in [
+        "{ not json",
+        r#"{"version":1,"rules":[{"ip_cidr":[1]}]}"#,
+        "[1,[]]",
+        r#"{"version":1,"rules":[[["192.0.2.1/32"]]]}"#,
+        &duplicate,
+    ] {
+        std::fs::write(&path, invalid).expect("写坏文件");
+        sync_fixture(&rt, &[frame("ts1", &[OBSERVED_V4], vec![])]);
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), invalid);
+    }
 
     // 源码面：热更腿里不存在任何 unlink。
     let src = module_code("runtime/proxy");

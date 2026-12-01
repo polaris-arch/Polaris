@@ -4239,11 +4239,15 @@ impl ProxyRuntime {
         let instance = wait_rule_content_ack(
             &expected,
             Some(before.instance_started_at_unix_nano),
+            false,
             |tags| api.status(tags),
             || self.selector_operation_is_current(generation, intent),
         )
         .await;
         let applied = instance.is_some_and(|instance| {
+            let RuleContentAck::Watching(instance) = instance else {
+                return false;
+            };
             self.selector_reconcile.with_intent_claim(|current_intent| {
                 if current_intent != intent {
                     return false;
@@ -5934,12 +5938,20 @@ fn custom_rule_file_tag(name: &str) -> Option<String> {
     }
     Some(stem.replace(".dns", "-dns"))
 }
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(super) enum RuleContentAck {
+    Watching(i64),
+    ManagedSource { instance: i64, revision: u64 },
+}
+
 pub(super) async fn wait_rule_content_ack<F, Fut, E>(
     expected: &BTreeMap<String, String>,
     mut instance: Option<i64>,
+    allow_managed_source: bool,
     status: F,
     is_current: impl Fn() -> bool,
-) -> Option<i64>
+) -> Option<RuleContentAck>
 where
     F: Fn(Vec<String>) -> Fut,
     Fut: std::future::Future<
@@ -5954,17 +5966,16 @@ where
             if !is_current() || instance == 0 || status.instance_started_at_unix_nano != instance {
                 return None;
             }
-            if expected
-                .iter()
-                .all(|(tag, digest)| rule_content_acknowledged(&status, tag, digest, instance))
+            if let Some(receipt) =
+                rule_content_ack_response(expected, &status, instance, allow_managed_source)
             {
-                return Some(instance);
+                return Some(receipt);
             }
-            if status
-                .rule_sets
-                .iter()
-                .any(|set| set.closed || set.watcher_state != "watching")
-            {
+            if status.rule_sets.iter().any(|set| {
+                set.closed
+                    || (set.watcher_state != "watching"
+                        && (!allow_managed_source || set.watcher_state != "managed-source"))
+            }) {
                 return None;
             }
             tokio::time::sleep(Duration::from_millis(50)).await;
@@ -5974,6 +5985,39 @@ where
     .await
     .ok()
     .flatten()
+}
+
+pub(super) fn rule_content_ack_response(
+    expected: &BTreeMap<String, String>,
+    status: &polaris_singbox_grpc::daemon::RuleSetStatusResponse,
+    instance: i64,
+    allow_managed_source: bool,
+) -> Option<RuleContentAck> {
+    if expected.is_empty() || instance == 0 || status.instance_started_at_unix_nano != instance {
+        return None;
+    }
+    if expected
+        .iter()
+        .all(|(tag, digest)| rule_content_acknowledged(status, tag, digest, instance))
+    {
+        return Some(RuleContentAck::Watching(instance));
+    }
+    if !allow_managed_source || status.rule_sets.len() != expected.len() {
+        return None;
+    }
+    let revision = status.rule_sets.first()?.revision;
+    (revision > 0
+        && expected.iter().all(|(tag, digest)| {
+            !digest.is_empty()
+                && status.rule_sets.iter().any(|set| {
+                    set.tag == *tag
+                        && set.active_digest == *digest
+                        && set.revision == revision
+                        && set.watcher_state == "managed-source"
+                        && !set.closed
+                })
+        }))
+    .then_some(RuleContentAck::ManagedSource { instance, revision })
 }
 
 fn rule_content_acknowledged(

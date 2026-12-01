@@ -18,6 +18,7 @@ use polaris_config_engine::builder::endpoint_routes::{
     TAILNET_RULES_DIR_NAME,
 };
 use polaris_config_engine::user_config::app_config::UserConfig;
+use polaris_config_engine::user_config::cidr::normalize_cidr;
 use polaris_config_engine::user_config::collections::dedupe_trim;
 use polaris_config_engine::user_config::server_config::{Protocol, ServerConfig};
 
@@ -52,18 +53,12 @@ pub(super) fn notify_tailnet_reconnect_changed() {
 pub(super) fn tailnet_rule_file_json(cidrs: &[String]) -> String {
     // A zero-condition rule is invalid in the Core. Empty knowledge must be a
     // genuine match-none rule set; keep the nonempty canonical bytes unchanged.
-    if cidrs.is_empty() {
-        return serde_json::to_string_pretty(&serde_json::json!({
-            "version": 1,
-            "rules": [],
-        }))
-        .expect("tailnet rule-set JSON 序列化不应失败");
-    }
-    serde_json::to_string_pretty(&serde_json::json!({
-        "version": 1,
-        "rules": [ { "ip_cidr": cidrs } ],
-    }))
-    .expect("tailnet rule-set JSON 序列化不应失败")
+    let source = if cidrs.is_empty() {
+        serde_json::json!({ "version": 1, "rules": [] })
+    } else {
+        serde_json::json!({ "version": 1, "rules": [{ "ip_cidr": cidrs }] })
+    };
+    serde_json::to_string_pretty(&source).expect("tailnet rule-set JSON 序列化不应失败")
 }
 
 /// 读回文件声明的全部 `ip_cidr`（遍历所有 rule，不假设只有一条）。
@@ -76,7 +71,7 @@ pub(super) fn parse_tailnet_rule_file_cidrs(content: &str) -> Option<Vec<String>
     if content.len() > MAX_TAILNET_RULE_BYTES {
         return None;
     }
-    let value: serde_json::Value = serde_json::from_str(content).ok()?;
+    let value: Value = serde_json::from_str(content).ok()?;
     if value.get("version").and_then(Value::as_u64) != Some(1) {
         return None;
     }
@@ -89,11 +84,43 @@ pub(super) fn parse_tailnet_rule_file_cidrs(content: &str) -> Option<Vec<String>
         let list = value.as_array()?;
         for cidr in list {
             let text = cidr.as_str()?;
-            polaris_config_engine::user_config::cidr::normalize_cidr(text)?;
+            normalize_cidr(text)?;
             out.push(text.to_owned());
         }
     }
     Some(out)
+}
+
+// Mounted sources may be rewritten only if they retain the App's generated
+// shape. Typed deserialization rejects duplicate keys and extra conditions.
+#[derive(serde::Deserialize)]
+#[serde(untagged, deny_unknown_fields)]
+enum MountedTailnetSource {
+    Object {
+        version: u8,
+        rules: Vec<MountedTailnetRule>,
+    },
+}
+
+#[derive(serde::Deserialize)]
+#[serde(untagged, deny_unknown_fields)]
+enum MountedTailnetRule {
+    Object { ip_cidr: Vec<String> },
+}
+
+fn is_rewritable_tailnet_source(content: &str) -> bool {
+    let Ok(MountedTailnetSource::Object { version: 1, rules }) =
+        serde_json::from_str::<MountedTailnetSource>(content)
+    else {
+        return false;
+    };
+    match rules.as_slice() {
+        [] => true,
+        [MountedTailnetRule::Object { ip_cidr }] => {
+            !ip_cidr.is_empty() && ip_cidr.iter().all(|cidr| normalize_cidr(cidr).is_some())
+        }
+        _ => false,
+    }
 }
 
 /// 主机位 CIDR（`/32` / `/128`）→ 裸地址；其余（`100.64.0.0/10` 这类段）→ `None`。
@@ -1100,10 +1127,7 @@ impl ProxyRuntime {
         let Some(current) = read_tailnet_file(&path) else {
             return Ok(None);
         };
-        let Some(current_cidrs) = parse_tailnet_rule_file_cidrs(&current) else {
-            return Ok(None);
-        };
-        if Some(current_cidrs) == parse_tailnet_rule_file_cidrs(&content) {
+        if current == content || !is_rewritable_tailnet_source(&current) {
             return Ok(None);
         }
         Ok(Some((path, content)))

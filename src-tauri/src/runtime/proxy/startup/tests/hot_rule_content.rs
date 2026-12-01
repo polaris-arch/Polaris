@@ -63,6 +63,94 @@ fn rule_content_scope_and_ack_are_explicit() {
     ));
 }
 
+#[test]
+fn tailnet_managed_source_ack_is_exact_and_bound_to_one_graph() {
+    use polaris_singbox_grpc::daemon::RuntimeIdentity;
+    let a = polaris_updater::sha256_hex(br#"{"version":1,"rules":[]}"#);
+    let b =
+        polaris_updater::sha256_hex(br#"{"version":1,"rules":[{"ip_cidr":["100.64.0.29/32"]}]}"#);
+    let expected = BTreeMap::from([("tailnet-a".into(), a), ("tailnet-b".into(), b)]);
+    let mut status = RuleSetStatusResponse {
+        instance_started_at_unix_nano: 42,
+        rule_sets: expected
+            .iter()
+            .map(|(tag, digest): (&String, &String)| RuleSetLoadStatus {
+                tag: tag.clone(),
+                active_digest: digest.clone(),
+                revision: 2,
+                watcher_state: "managed-source".into(),
+                ..Default::default()
+            })
+            .collect(),
+    };
+    let ack = rule_content_ack_response(&expected, &status, 42, true).unwrap();
+    assert_eq!(
+        ack,
+        RuleContentAck::ManagedSource {
+            instance: 42,
+            revision: 2,
+        },
+    );
+    assert!(rule_content_ack_response(&expected, &status, 42, false).is_none());
+    assert!(rule_content_ack_response(&expected, &status, 43, true).is_none());
+    let accepted = RuntimeIdentity {
+        incarnation: "current".into(),
+        applied_revision: 1,
+        effective_digest: "same-config".into(),
+    };
+    let mut observed = accepted.clone();
+    observed.applied_revision = 2;
+    assert!(RuleContentAck::matches_route_graph(
+        Some(ack),
+        &accepted,
+        &observed
+    ));
+    assert!(RuleContentAck::matches_route_graph(
+        Some(RuleContentAck::Watching(42)),
+        &accepted,
+        &accepted
+    ));
+    assert!(!RuleContentAck::matches_route_graph(
+        Some(RuleContentAck::Watching(42)),
+        &accepted,
+        &observed
+    ));
+    assert!(!RuleContentAck::matches_route_graph(
+        None, &accepted, &observed
+    ));
+    observed.applied_revision = 3;
+    assert!(!RuleContentAck::matches_route_graph(
+        Some(ack),
+        &accepted,
+        &observed
+    ));
+    observed.applied_revision = 2;
+    observed.incarnation = "other".into();
+    assert!(!RuleContentAck::matches_route_graph(
+        Some(ack),
+        &accepted,
+        &observed
+    ));
+    observed.incarnation = accepted.incarnation.clone();
+    observed.effective_digest = "other-config".into();
+    assert!(!RuleContentAck::matches_route_graph(
+        Some(ack),
+        &accepted,
+        &observed
+    ));
+
+    status.rule_sets[1].revision = 3;
+    assert!(rule_content_ack_response(&expected, &status, 42, true).is_none());
+    status.rule_sets[1].revision = 2;
+    status.rule_sets[1].watcher_state = "inline".into();
+    assert!(rule_content_ack_response(&expected, &status, 42, true).is_none());
+    status.rule_sets[1].watcher_state = "managed-source".into();
+    status.rule_sets[1].active_digest.clear();
+    assert!(rule_content_ack_response(&expected, &status, 42, true).is_none());
+    status.rule_sets.pop();
+    assert!(rule_content_ack_response(&expected, &status, 42, true).is_none());
+}
+
 #[cfg(unix)]
 #[test]
 fn runtime_config_atomic_replacement_is_private_and_preserves_link_targets() {

@@ -1,6 +1,7 @@
 //! The native TUN can stay alive while a watched Tailnet rule set learns peers.
 //! Keep its acknowledged exclusions separate from the accepted Core graph.
 
+use super::super::startup::RuleContentAck;
 use super::*;
 use std::sync::Arc;
 
@@ -56,6 +57,89 @@ impl From<&str> for RouteFailure {
     fn from(message: &str) -> Self {
         message.to_owned().into()
     }
+}
+
+impl RuleContentAck {
+    pub(in crate::runtime::proxy) fn matches_route_graph(
+        receipt: Option<Self>,
+        accepted: &polaris_singbox_grpc::daemon::RuntimeIdentity,
+        observed: &polaris_singbox_grpc::daemon::RuntimeIdentity,
+    ) -> bool {
+        match receipt {
+            Some(Self::ManagedSource { revision, .. }) => {
+                observed.incarnation == accepted.incarnation
+                    && observed.effective_digest == accepted.effective_digest
+                    && observed.applied_revision == revision
+                    && revision >= accepted.applied_revision
+            }
+            _ => observed == accepted,
+        }
+    }
+}
+
+fn route_change_rule_sets(
+    state: &TailnetRouteState,
+    context: Option<&TailnetRouteContext>,
+    peers: &BTreeMap<IpAddr, PeerOwner>,
+) -> Result<BTreeMap<String, String>, RouteFailure> {
+    let applied = &state.mobile_routes.applied;
+    let added = peers
+        .iter()
+        .filter(|(ip, owner)| applied.get(*ip) != Some(*owner))
+        .map(|(_, owner)| (owner, true));
+    let removed = applied
+        .iter()
+        .filter(|(ip, owner)| peers.get(*ip) != Some(*owner))
+        .map(|(_, owner)| (owner, false));
+    let mut rule_sets = BTreeMap::new();
+    // Include still-bound removals, even when no peer remains. Their source
+    // receipt lets us restore exclusions on the newly published managed graph.
+    for (owner, added) in added.chain(removed) {
+        let Some((context, binding)) = context.and_then(|context| {
+            context
+                .bindings
+                .get(&owner.endpoint)
+                .map(|binding| (context, binding))
+        }) else {
+            if added {
+                return Err("Tailnet route binding changed".into());
+            }
+            continue;
+        };
+        let current = &binding.identity;
+        let rotated = current != &owner.identity;
+        if rotated {
+            if added {
+                return Err("Tailnet route binding changed".into());
+            }
+            // A newly observed self on the same source tag can withdraw the
+            // old owner's carve. It cannot certify an addition for that owner.
+            if current.retired
+                || owner.identity.retired
+                || current.authority != owner.identity.authority
+                || current.epoch != owner.identity.epoch
+                || current.stable_id.is_none()
+                || owner.identity.stable_id.is_none()
+            {
+                continue;
+            }
+        }
+        let Some(history) = state.history.get(&owner.endpoint).filter(|history| {
+            history.identity.as_ref() == Some(current)
+                && (!rotated || history.fresh_token == Some(context.token))
+        }) else {
+            if added {
+                return Err("Tailnet route history changed".into());
+            }
+            continue;
+        };
+        let tag = tailnet_rule_file_base(&owner.endpoint);
+        if let std::collections::btree_map::Entry::Vacant(entry) = rule_sets.entry(tag) {
+            let source = canonical_content(&binding.server, &history.hosts)?;
+            entry.insert(polaris_updater::sha256_hex(source.as_bytes()));
+        }
+    }
+    Ok(rule_sets)
 }
 
 pub(super) fn participates(
@@ -343,6 +427,16 @@ impl ProxyRuntime {
     }
 
     #[cfg(test)]
+    pub(in crate::runtime::proxy) fn mobile_tailnet_rule_sets_for_test(
+        &self,
+        generation: u64,
+    ) -> Option<BTreeMap<String, String>> {
+        let state = self.tailnet_routes.lock().unwrap();
+        let submitted = state.mobile_routes.submit(generation)?;
+        route_change_rule_sets(&state, state.active.as_ref(), &submitted).ok()
+    }
+
+    #[cfg(test)]
     pub(in crate::runtime::proxy) fn settle_mobile_tailnet_for_test(
         &self,
         generation: u64,
@@ -558,10 +652,11 @@ impl ProxyRuntime {
                 .tailnet_routes
                 .lock()
                 .map_err(|_| "Tailnet route state poisoned")?;
-            let context = state
-                .active
-                .as_ref()
-                .filter(|context| context.generation == generation && !context.suspended);
+            // Before a TUN change the old binding is suspended for writes,
+            // but its source still belongs to the graph being restored.
+            let context = state.active.as_ref().filter(|context| {
+                context.generation == generation && (!context.suspended || restore_baseline)
+            });
             let current = self
                 .current_config
                 .read()
@@ -588,7 +683,6 @@ impl ProxyRuntime {
                 .collect::<Vec<_>>();
             let mut peers = BTreeMap::new();
             let mut carve = Vec::new();
-            let mut rule_sets = BTreeMap::new();
             for (ip, owner) in submitted.iter() {
                 let ip_text = ip.to_string();
                 if !base.iter().any(|prefix| cidr_contains(prefix, &ip_text))
@@ -598,28 +692,12 @@ impl ProxyRuntime {
                 {
                     continue;
                 }
-                if state.mobile_routes.applied.get(ip) != Some(owner) {
-                    let binding = context
-                        .and_then(|context| context.bindings.get(&owner.endpoint))
-                        .filter(|binding| binding.identity == owner.identity)
-                        .ok_or("Tailnet route binding changed")?;
-                    let history = state
-                        .history
-                        .get(&owner.endpoint)
-                        .filter(|history| history.identity.as_ref() == Some(&owner.identity))
-                        .ok_or("Tailnet route history changed")?;
-                    let tag = tailnet_rule_file_base(&owner.endpoint);
-                    if let std::collections::btree_map::Entry::Vacant(entry) = rule_sets.entry(tag)
-                    {
-                        let source = canonical_content(&binding.server, &history.hosts)?;
-                        entry.insert(polaris_updater::sha256_hex(source.as_bytes()));
-                    }
-                }
                 if let Some(host) = host_to_exclude_cidr(&ip_text) {
                     carve.push(host);
                     peers.insert(*ip, owner.clone());
                 }
             }
+            let rule_sets = route_change_rule_sets(&state, context, &peers)?;
             let active = baseline
                 .observed_active
                 .clone()
@@ -657,25 +735,33 @@ impl ProxyRuntime {
         if !client.captured_transport_live() {
             return Err("Captured Core transport unavailable".into());
         }
-        if !rule_sets.is_empty()
-            && super::super::startup::wait_rule_content_ack(
+        let ack = if rule_sets.is_empty() {
+            None
+        } else {
+            let receipt = super::super::startup::wait_rule_content_ack(
                 &rule_sets,
                 None,
+                true,
                 |tags| client.get_rule_set_status(tags),
                 || self.gate.generation() == generation && client.captured_transport_live(),
             )
             .await
-            .is_none()
-        {
-            return Err("Tailnet rule-set update not acknowledged by Core".into());
-        }
+            .ok_or("Tailnet rule-set update not acknowledged by Core")?;
+            Some(receipt)
+        };
         let caps = client
             .get_runtime_capabilities()
             .await
             .map_err(|e| e.to_string())?;
+        // A managed source can advance the graph without changing its accepted config.
+        // Use the exact revision acknowledged for all of the requested source bytes.
+        let active = caps
+            .active
+            .as_ref()
+            .filter(|observed| RuleContentAck::matches_route_graph(ack, &active, observed))
+            .ok_or("Core graph changed before route update")?;
         if self.gate.generation() != generation
             || !client.captured_transport_live()
-            || caps.active.as_ref() != Some(&active)
             || (!restore_baseline
                 && !self.tailnet_routes.lock().is_ok_and(|state| {
                     state.mobile_routes.generation == generation
@@ -686,7 +772,7 @@ impl ProxyRuntime {
         }
         self.apply_bound_mobile_routes(
             generation,
-            &active,
+            active,
             caps.control_revision,
             &expected,
             &target,

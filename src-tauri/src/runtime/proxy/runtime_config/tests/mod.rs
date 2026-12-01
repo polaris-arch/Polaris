@@ -2792,7 +2792,18 @@ async fn assert_tailnet_reconnect_for_excluded_peer(
     let admit = |update: &daemon::TailscaleStatusUpdate| {
         assert!(rt.apply_ts_status_frame(update, &context.tag_to_id(), generation, context.token));
     };
+    let rule_tag = polaris_config_engine::builder::endpoint_routes::tailnet_rule_file_base("ts");
+    let rule_source = rt.tailnet_rules_dir().join(format!("{rule_tag}.json"));
+    let source_witness = || {
+        let digest = polaris_updater::sha256_hex(&std::fs::read(&rule_source).unwrap());
+        assert_eq!(
+            rt.mobile_tailnet_rule_sets_for_test(generation),
+            Some(BTreeMap::from([(rule_tag.clone(), digest.clone())]))
+        );
+        digest
+    };
     admit(&live);
+    let first_source = source_witness();
     assert!(!rt.tailnet_reconnect_required(generation));
     assert!(rt.settle_mobile_tailnet_for_test(generation, Some(false)));
     assert!(rt.tailnet_reconnect_required(generation));
@@ -2814,6 +2825,16 @@ async fn assert_tailnet_reconnect_for_excluded_peer(
     admit(&live);
     assert!(!rt.tailnet_reconnect_required(generation));
     assert!(!rt.settle_mobile_tailnet_for_test(generation, Some(true)));
+
+    // A complete empty roster can restore the baseline on the same binding.
+    // The mounted rule source still witnesses the graph after the last peer.
+    admit(&frame(None));
+    source_witness();
+    assert!(rt.settle_mobile_tailnet_for_test(generation, Some(true)));
+    assert!(!rt.tailnet_reconnect_required(generation));
+    assert!(!rt.settle_mobile_tailnet_for_test(generation, Some(true)));
+    admit(&live);
+    assert!(rt.settle_mobile_tailnet_for_test(generation, Some(true)));
 
     // Both exact owners claim the same IP. Keep the baseline exclusion until
     // the complete roster proves a single owner, independent of row order.
@@ -2858,9 +2879,33 @@ async fn assert_tailnet_reconnect_for_excluded_peer(
     replacement_offline.endpoints[0].user_groups[0].peers[0].tailscale_i_ps =
         vec!["100.64.0.30".into()];
     admit(&replacement_offline);
+    assert_ne!(source_witness(), first_source);
     assert!(rt.settle_mobile_tailnet_for_test(generation, None));
     assert!(rt.tailnet_reconnect_required(generation));
     assert!(!rt.settle_mobile_tailnet_for_test(generation, Some(true)));
+
+    // Self rotation drops the old history and changes the binding token, but
+    // the new self-only source on the same endpoint witnesses the withdrawal.
+    admit(&live);
+    assert!(rt.settle_mobile_tailnet_for_test(generation, Some(true)));
+    let mut rotated = frame(None);
+    rotated.endpoints[0].self_.as_mut().unwrap().stable_id = "new-self".into();
+    admit(&rotated);
+    let rotated_context = rt.tailnet_context().unwrap();
+    assert_ne!(rotated_context.token, context.token);
+    assert_ne!(source_witness(), first_source);
+    assert!(rt.settle_mobile_tailnet_for_test(generation, Some(true)));
+    assert!(!rt.tailnet_reconnect_required(generation));
+    assert!(!rt.settle_mobile_tailnet_for_test(generation, Some(true)));
+
+    let mut rotated_live = live;
+    rotated_live.endpoints[0].self_ = rotated.endpoints[0].self_.clone();
+    assert!(rt.apply_ts_status_frame(
+        &rotated_live,
+        &rotated_context.tag_to_id(),
+        generation,
+        rotated_context.token
+    ));
 
     let next = rt.bump_generation();
     assert!(!rt.tailnet_reconnect_required(generation));
