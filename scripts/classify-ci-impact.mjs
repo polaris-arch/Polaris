@@ -103,7 +103,7 @@ export function scopeOf(rawPath) {
  * ── 表一：影响打包 ──
  *
  * `kernel` = 必须下载真核跑强制内核门；`platforms` = 必须真出安装包的腿；`why` = 判据。
- * 命中本表即点亮 Android APK 腿；`kernel=false` 且无桌面腿的条目只为它而登记。
+ * 命中本表默认点亮 Android APK 腿；`android=false` 可排除它。
  * key 比 scope 更细的条目（如 `crates/helper/src/platform/windows/`）按最长前缀胜出，
  * 用来把「整棵树四平台」收窄成单腿。
  */
@@ -193,6 +193,12 @@ export const PACKAGE_IMPACT_SCOPES = Object.freeze({
     kernel: false,
     platforms: MACOS,
     why: 'Swift 构建桥接仅用于 Apple 平台；移除旧路径依赖也要验证 macOS 打包，iOS 由 Apple 构建门覆盖。',
+  },
+  'crates/ios-tailnet-policy/': {
+    kernel: false,
+    platforms: NO_LEG,
+    android: false,
+    why: 'Only the iOS PacketTunnel links this static library. The Apple device build gate covers the native archive and its Swift consumer.',
   },
   'crates/config-engine/': {
     kernel: true,
