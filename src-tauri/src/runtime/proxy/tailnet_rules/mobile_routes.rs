@@ -907,13 +907,6 @@ impl ProxyRuntime {
                     && !context.suspended
                     && !context.bindings.is_empty()
             })?;
-            if context.bindings.values().any(|binding| {
-                binding.identity.stable_id.is_none()
-                    || binding.identity.epoch.is_none()
-                    || binding.identity.retired
-            }) {
-                return None;
-            }
             if state.limited
                 || state.mobile_routes.generation != generation
                 || state.mobile_routes.updating
@@ -926,7 +919,9 @@ impl ProxyRuntime {
                 return None;
             }
             let saved = self.current_config.read().ok()?;
-            let typed = serde_json::from_value::<UserConfig>(saved.as_ref()?.clone()).ok()?;
+            let saved = saved.as_ref()?;
+            let initial_hosts = state.ios_handoff_hosts(saved, &self.mesh)?;
+            let typed = serde_json::from_value::<UserConfig>(saved.clone()).ok()?;
             let baseline = self.runtime_config_baseline.read().ok()?;
             let baseline = baseline
                 .as_ref()
@@ -939,7 +934,6 @@ impl ProxyRuntime {
             let mode = selected_mode(&typed);
             let mut endpoints = BTreeMap::new();
             let mut digests = BTreeMap::new();
-            let mut initial_hosts = BTreeMap::new();
             for (id, binding) in &context.bindings {
                 let tag = tailnet_rule_file_base(id);
                 let path = self.tailnet_rules_dir().join(format!("{tag}.json"));
@@ -954,15 +948,10 @@ impl ProxyRuntime {
                 }) {
                     return None;
                 }
-                let hosts = state
-                    .compatible_history(id, &binding.identity)?
-                    .hosts
-                    .clone();
-                let content = canonical_content(&binding.server, &hosts).ok()?;
+                let content = canonical_content(&binding.server, initial_hosts.get(id)?).ok()?;
                 if read_tailnet_file(&path).as_deref() != Some(&content) {
                     return None;
                 }
-                initial_hosts.insert(id.clone(), hosts);
                 digests.insert(tag, polaris_updater::sha256_hex(content.as_bytes()));
                 let explicit_routes = binding
                     .server
@@ -1017,17 +1006,23 @@ impl ProxyRuntime {
             let installed = installed.clone();
             let planner = serde_json::to_string(&intent).ok()?;
             let token = context.token;
+            let scope = MobileRouteScope {
+                generation,
+                token: Some(token),
+                rejection_epoch: state.source_rejection_epoch,
+            };
             let sequence = state.ios_writer_sequence.checked_add(1)?;
             state.ios_writer_sequence = sequence;
             state.ios_writer = Some((generation, token, sequence));
             Some(Some((
-                receipt, active, installed, digests, planner, token, sequence,
+                receipt, active, installed, digests, planner, scope, token, sequence,
             )))
         };
         let Some(request) = capture() else {
             return false;
         };
-        let Some((receipt, active, installed, digests, planner, token, sequence)) = request else {
+        let Some((receipt, active, installed, digests, planner, scope, token, sequence)) = request
+        else {
             return true;
         };
         let runtime = Arc::clone(self);
@@ -1039,10 +1034,7 @@ impl ProxyRuntime {
                             && !state
                                 .ios_writer_pause
                                 .is_some_and(|pause| pause.generation() == generation)
-                            && state
-                                .active
-                                .as_ref()
-                                .is_some_and(|context| context.token == token && !context.suspended)
+                            && scope.is_current(&state)
                     })
             };
             let request = async {

@@ -103,6 +103,16 @@ pub struct IosTailnetRouteIntent {
 impl IosTailnetRouteIntent {
     /// Verify that the handed-off claims reproduce the host's exact table.
     pub fn handoff_exclusions(&self) -> Option<Vec<String>> {
+        if self.endpoints.values().any(|binding| {
+            binding.identity.retired
+                || binding
+                    .identity
+                    .stable_id
+                    .as_deref()
+                    .is_none_or(str::is_empty)
+        }) {
+            return None;
+        }
         for (ip, owner) in &self.initial_applied {
             let binding = self
                 .endpoints
@@ -234,8 +244,9 @@ impl IosTailnetPlanner {
             if identity.retired || retired.contains(&binding.id) {
                 continue;
             }
+            let self_id = frame.self_id.as_deref().filter(|id| !id.is_empty());
             let changed_self =
-                frame.running && frame.self_id.is_some() && frame.self_id != identity.stable_id;
+                frame.running && self_id.is_some() && self_id != identity.stable_id.as_deref();
             if frame.logged_out || changed_self {
                 Arc::make_mut(&mut retired).insert(binding.id.clone());
                 accepted.push((
@@ -250,11 +261,8 @@ impl IosTailnetPlanner {
                 ));
                 continue;
             }
-            if !frame.running || frame.self_id.is_none() {
+            if !frame.running || self_id.is_none() {
                 continue;
-            }
-            if frame.self_id != identity.stable_id || identity.epoch.is_none() {
-                return Err("tailnet self identity changed");
             }
             if !source_addresses_fit(frame.addresses()) {
                 return Err("tailnet input exceeds functional byte limit");
@@ -271,7 +279,7 @@ impl IosTailnetPlanner {
             accepted.push((
                 binding.id.as_str(),
                 EndpointRoster {
-                    self_id: frame.self_id.as_deref(),
+                    self_id,
                     self_addresses: &frame.addresses,
                     running: true,
                     logged_out: false,

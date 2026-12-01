@@ -155,6 +155,12 @@ fn preview_matches_real_build() {
 
 #[test]
 fn ios_exclusion_policy_matches_late_member_addition_and_withdrawal() {
+    for epoch in [Some("birth"), None] {
+        ios_exclusion_handoff(epoch);
+    }
+}
+
+fn ios_exclusion_handoff(epoch: Option<&str>) {
     use crate::builder::ios_tailnet_routes::{
         BoundTailnet, IosNativeRoutePolicy, IosTailnetPlanner, IosTailnetRouteIntent,
         IosTailnetStatus, Peer,
@@ -196,7 +202,7 @@ fn ios_exclusion_policy_matches_late_member_addition_and_withdrawal() {
                 id: "ts1".into(),
                 identity: TailnetIdentity {
                     authority: "private-fixture".into(),
-                    epoch: Some("birth".into()),
+                    epoch: epoch.map(str::to_owned),
                     stable_id: Some("self".into()),
                     retired: false,
                 },
@@ -261,14 +267,25 @@ fn ios_exclusion_policy_matches_late_member_addition_and_withdrawal() {
     let mut stale = handoff.clone();
     stale.endpoints.get_mut("endpoint").unwrap().identity.epoch = Some("other".into());
     assert!(stale.handoff_exclusions().is_none());
+    let mut retired = handoff.clone();
+    retired
+        .endpoints
+        .get_mut("endpoint")
+        .unwrap()
+        .identity
+        .retired = true;
+    assert!(retired.handoff_exclusions().is_none());
+    retired.initial_applied.clear();
+    assert!(retired.handoff_exclusions().is_none());
     let mut incomplete = handoff.clone();
     incomplete.initial_hosts.get_mut("ts1").unwrap().pop();
     assert!(incomplete.handoff_exclusions().is_none());
     let mut user_owned = handoff.clone();
     user_owned.exclusions.explicit.push("100.65.7.8/32".into());
     assert!(user_owned.handoff_exclusions().is_none());
-    let handoff = serde_json::from_slice(&serde_json::to_vec(&handoff).unwrap()).unwrap();
-    let mut provider = IosTailnetPlanner::new(handoff);
+    let handoff: IosTailnetRouteIntent =
+        serde_json::from_slice(&serde_json::to_vec(&handoff).unwrap()).unwrap();
+    let mut provider = IosTailnetPlanner::new(handoff.clone());
     let initial = provider.plan(&[]).unwrap();
     assert!(initial.sources.is_empty());
     assert!(initial.exclusions == installed_with_a);
@@ -279,7 +296,9 @@ fn ios_exclusion_policy_matches_late_member_addition_and_withdrawal() {
         online: true,
     });
     let b = provider.plan(std::slice::from_ref(&frame)).unwrap();
-    assert!(b.sources["tailnet-ts1"].content.contains("fd42::a/128"));
+    for address in ["100.65.7.9/32", "fd42::a/128"] {
+        assert!(b.sources["tailnet-ts1"].content.contains(address));
+    }
     for host in ["100.65.7.8", "fd42::9", "100.65.7.9", "fd42::a"] {
         assert!(!b
             .exclusions
@@ -289,36 +308,41 @@ fn ios_exclusion_policy_matches_late_member_addition_and_withdrawal() {
     b.confirm(&mut provider);
     frame.peers.pop();
     let withdraw_b = provider.plan(std::slice::from_ref(&frame)).unwrap();
-    assert!(!withdraw_b.sources["tailnet-ts1"]
-        .content
-        .contains("fd42::a"));
+    for address in ["100.65.7.9/32", "fd42::a/128"] {
+        assert!(!withdraw_b.sources["tailnet-ts1"].content.contains(address));
+    }
     assert!(withdraw_b.exclusions == installed_with_a);
     assert!(withdraw_b
         .exclusions
         .iter()
         .any(|prefix| cidr_contains(prefix, "10.1.0.4")));
+    for (running, logged_out, self_id) in [
+        (false, true, None),
+        (true, false, Some("replacement".into())),
+    ] {
+        let mut retired = IosTailnetPlanner::new(handoff.clone());
+        let withdrawal = retired
+            .plan(&[IosTailnetStatus {
+                tag: frame.tag.clone(),
+                running,
+                logged_out,
+                self_id,
+                addresses: Vec::new(),
+                peers: Vec::new(),
+            }])
+            .unwrap();
+        assert_eq!(withdrawal.exclusions, base);
+        assert!(!withdrawal.sources["tailnet-ts1"].write);
+        withdrawal.confirm(&mut retired);
+        let replay = retired.plan(std::slice::from_ref(&frame)).unwrap();
+        assert!(replay.sources.is_empty());
+        assert_eq!(replay.exclusions, base);
+    }
     present.confirm(&mut planner);
     frame.peers[0].addresses.clear(); // incomplete evidence must preserve the accepted table
     let incomplete = planner.plan(std::slice::from_ref(&frame)).unwrap();
     assert!(incomplete.sources.is_empty());
     assert_ne!(incomplete.exclusions, base);
-    let mut revoked = IosTailnetStatus {
-        tag: frame.tag.clone(),
-        running: false,
-        logged_out: true,
-        self_id: None,
-        addresses: Vec::new(),
-        peers: Vec::new(),
-    };
-    let logout = planner.plan(std::slice::from_ref(&revoked)).unwrap();
-    assert_eq!(logout.exclusions, base);
-    assert!(!logout.sources["tailnet-ts1"].write);
-    // A proved withdrawal restores the exact native baseline without feeding
-    // the source a replacement identity or another generation's addresses.
-    revoked.running = true;
-    revoked.logged_out = false;
-    revoked.self_id = Some("replacement".into());
-    assert_eq!(planner.plan(&[revoked]).unwrap().exclusions, base);
     frame.peers.clear();
     let withdrawn = planner.plan(&[frame]).unwrap();
     assert_eq!(withdrawn.exclusions, base);

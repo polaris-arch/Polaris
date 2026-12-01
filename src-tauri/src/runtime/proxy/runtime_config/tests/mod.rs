@@ -3053,6 +3053,62 @@ async fn assert_tailnet_reconnect_for_excluded_peer(
         rotated_context.token
     ));
 
+    if platform == Platform::Ios {
+        use super::super::startup::{rule_content_ack_response, RuleContentAck};
+
+        let digest = source_witness();
+        assert!(rt.settle_mobile_tailnet_for_test(generation, Some(true)));
+        let accepted = paired_capabilities().active.unwrap();
+        rt.runtime_config_baseline
+            .write()
+            .unwrap()
+            .as_mut()
+            .unwrap()
+            .observed_active = Some(accepted.clone());
+        let mut observed = accepted.clone();
+        observed.applied_revision += 1;
+        let status = daemon::RuleSetStatusResponse {
+            instance_started_at_unix_nano: 42,
+            rule_sets: vec![daemon::RuleSetLoadStatus {
+                tag: rule_tag.clone(),
+                active_digest: digest,
+                revision: observed.applied_revision,
+                watcher_state: "managed-source".into(),
+                ..Default::default()
+            }],
+        };
+        let mut logout = frame(None);
+        logout.endpoints[0].backend_state = "NeedsLogin".into();
+        logout.endpoints[0].self_ = None;
+        assert!(rt.apply_ts_status_frame(
+            &logout,
+            &rotated_context.tag_to_id(),
+            generation,
+            rotated_context.token
+        ));
+        let expected = rt.mobile_tailnet_rule_sets_for_test(generation).unwrap();
+        let ack = rule_content_ack_response(&expected, &status, 42, true);
+        assert!(
+            RuleContentAck::matches_route_graph(ack, &accepted, &observed),
+            "logout withdrawal needs the prior source proof at the advanced revision"
+        );
+        assert!(rt.settle_mobile_tailnet_for_test(generation, Some(true)));
+        assert!(rt
+            .tailnet_routes
+            .lock()
+            .unwrap()
+            .ios_handoff_hosts(&raw, &rt.mesh)
+            .is_none());
+        let after_logout = rt.tailnet_context().unwrap();
+        assert_ne!(after_logout.token, rotated_context.token);
+        assert!(rt.apply_ts_status_frame(
+            &rotated_live,
+            &after_logout.tag_to_id(),
+            generation,
+            after_logout.token
+        ));
+    }
+
     let next = rt.bump_generation();
     assert!(!rt.tailnet_reconnect_required(generation));
     assert!(!rt.apply_ts_status_frame(

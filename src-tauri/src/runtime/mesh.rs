@@ -377,6 +377,17 @@ impl MeshRuntime {
             .cloned()
     }
 
+    #[cfg(any(target_os = "ios", test))]
+    pub(crate) fn with_ts_status<R>(&self, read: impl FnOnce(&[TailscaleStatusEvent]) -> R) -> R {
+        let guard = self.ts_status.read().ok();
+        read(
+            guard
+                .as_deref()
+                .and_then(Option::as_deref)
+                .unwrap_or_default(),
+        )
+    }
+
     #[cfg(windows)]
     pub(crate) fn directory_in_use(&self, id: &str, main_alive: bool) -> bool {
         self.login_registry.state_in_use(id, main_alive)

@@ -903,16 +903,68 @@ async fn weak_legacy_history_is_planning_only_and_first_frame_replaces_it() {
 #[tokio::test]
 async fn stale_generation_token_and_duplicate_tag_have_zero_commits() {
     use polaris_singbox_grpc::daemon as dm;
-    let (rt, _dir) = test_runtime();
-    prepare_tailnet_fixture(&rt, &ts_user_config()).await;
-    sync_fixture(&rt, &[frame("ts1", &[OBSERVED_V4], vec![])]);
+    let (rt, _dir) = test_runtime_on(Platform::Ios);
+    let raw = ts_config_json();
+    let typed = ts_user_config();
+    prepare_tailnet_fixture(&rt, &typed).await;
+    let handoff_ready = |config: &serde_json::Value| {
+        rt.tailnet_routes
+            .lock()
+            .unwrap()
+            .ios_handoff_hosts(config, &rt.mesh)
+            .is_some()
+    };
+    let mut first_peer = peer("peer-a", &[OBSERVED_PEER_V4, OBSERVED_V6], true);
+    first_peer.stable_id = Some("peer-a".into());
+    let mut running = frame("ts1", &[OBSERVED_V4], vec![first_peer]);
+    sync_fixture(&rt, std::slice::from_ref(&running));
+    assert!(!handoff_ready(&raw));
+    let mut own = peer("self", &[OBSERVED_V4], true);
+    own.stable_id = Some("self".into());
+    running.details.self_peer = Some(own);
+    sync_fixture(&rt, std::slice::from_ref(&running));
+    assert!(handoff_ready(&raw));
+    let source = std::fs::read_to_string(tailnet_file(&rt, "ts1")).unwrap();
+    for cidr in [
+        format!("{OBSERVED_PEER_V4}/32"),
+        format!("{OBSERVED_V6}/128"),
+    ] {
+        assert!(source.contains(&cidr));
+    }
+    let wire: serde_json::Value = serde_json::from_str(&crate::test_support::repo_file(
+        "ui/src/contracts/mesh-route-state.fixture.json",
+    ))
+    .unwrap();
+    let mut managed = identity_raw_fixture();
+    managed["meshRoutePolicy"] = wire["meshRoutePolicy"].clone();
+    let mut other_identity = managed["meshRouteState"]["identities"][0].clone();
+    other_identity["serverId"] = serde_json::json!("another-node");
+    for identities in [serde_json::json!([]), serde_json::json!([other_identity])] {
+        managed["meshRouteState"]["identities"] = identities;
+        assert!(polaris_store::mesh_guard::validate_raw(&managed).unwrap());
+        admit_tailnet_raw(&rt, &managed);
+        assert!(handoff_ready(&raw));
+        assert!(!handoff_ready(&managed));
+    }
+
+    let token = rt.tailnet_context().unwrap().token;
+    let mut starting = running.clone();
+    starting.backend_state = "Starting".into();
+    sync_fixture(&rt, &[starting]);
+    assert!(!handoff_ready(&raw));
+    assert_eq!(rt.tailnet_context().unwrap().token, token);
+    sync_fixture(&rt, std::slice::from_ref(&running));
+    assert!(handoff_ready(&raw));
+
     let context = rt.tailnet_context().unwrap();
     let tags = context.tag_to_id();
     let tag = tags.keys().next().unwrap().clone();
     let endpoint = dm::TailscaleEndpointStatus {
         endpoint_tag: tag,
+        backend_state: "Running".into(),
         self_: Some(dm::TailscalePeer {
             tailscale_i_ps: vec!["32.0.0.77".into()],
+            stable_id: "self".into(),
             ..Default::default()
         }),
         ..Default::default()
@@ -930,12 +982,40 @@ async fn stale_generation_token_and_duplicate_tag_have_zero_commits() {
         endpoints: vec![endpoint.clone(), endpoint],
     };
     assert!(!rt.apply_ts_status_frame(&duplicated, &tags, context.generation, context.token));
-    rt.bump_generation();
-    assert!(!rt.apply_ts_status_frame(&update, &tags, context.generation, context.token));
-    assert_eq!(std::fs::read(path).unwrap(), bytes);
+    assert_eq!(std::fs::read(&path).unwrap(), bytes);
     assert_eq!(rt.tailnet_file_write_epoch.load(Ordering::SeqCst), epoch);
     assert_eq!(rt.observed_tailnet_snapshot(), hosts);
     assert_eq!(rt.mesh.tailscale_status_snapshot(true).statuses, cache);
+
+    let mut logged_out = running.clone();
+    logged_out.backend_state = "NeedsLogin".into();
+    sync_fixture(&rt, &[logged_out]);
+    assert_ne!(rt.tailnet_context().unwrap().token, context.token);
+    assert!(!handoff_ready(&raw));
+    assert!(!rt.apply_ts_status_frame(&update, &tags, context.generation, context.token));
+    sync_fixture(&rt, std::slice::from_ref(&running));
+    assert!(handoff_ready(&raw));
+    assert!(!rt.apply_ts_status_frame(&update, &tags, context.generation, context.token));
+    let context = rt.tailnet_context().unwrap();
+
+    let mut changed_authority = ts_config_json();
+    changed_authority["servers"][0]["tailscaleSettings"]["controlUrl"] =
+        serde_json::json!("https://other.example");
+    let other = serde_json::from_value(changed_authority.clone()).unwrap();
+    prepare_tailnet_fixture(&rt, &other).await;
+    assert!(!handoff_ready(&changed_authority));
+    assert!(!rt.apply_ts_status_frame(&update, &tags, context.generation, context.token));
+    sync_fixture(&rt, &[running]);
+    assert!(handoff_ready(&changed_authority));
+
+    let mut malformed = changed_authority.clone();
+    malformed["meshRouteState"] = serde_json::json!({"identities":42});
+    assert!(!handoff_ready(&malformed));
+
+    let context = rt.tailnet_context().unwrap();
+    rt.bump_generation();
+    assert!(!rt.apply_ts_status_frame(&update, &tags, context.generation, context.token));
+    assert!(!handoff_ready(&changed_authority));
 }
 
 #[tokio::test]
@@ -1002,6 +1082,13 @@ async fn logical_epoch_retirement_and_actual_stable_id_change_do_not_mix_hosts()
     own.stable_id = Some("self-one".into());
     event.details.self_peer = Some(own);
     sync_fixture(&rt, &[event.clone()]);
+    rt.mesh.clear_ts_status();
+    assert!(rt
+        .tailnet_routes
+        .lock()
+        .unwrap()
+        .ios_handoff_hosts(&raw, &rt.mesh)
+        .is_some());
     assert!(rt.observed_tailnet_for_config(&raw).contains_key("ts1"));
     let mut changed_epoch = raw.clone();
     changed_epoch["meshRouteState"]["identities"][0]["identityEpoch"] =
@@ -1022,6 +1109,13 @@ async fn logical_epoch_retirement_and_actual_stable_id_change_do_not_mix_hosts()
     assert_ne!(rt.tailnet_context().unwrap().token, token);
     assert_eq!(rt.observed_tailnet_snapshot()["ts1"], vec!["32.0.0.77"]);
     assert!(rt.observed_tailnet_for_config(&raw).is_empty());
+    admit_tailnet_raw(&rt, &retired);
+    assert!(rt
+        .tailnet_routes
+        .lock()
+        .unwrap()
+        .ios_handoff_hosts(&retired, &rt.mesh)
+        .is_none());
 }
 
 // Functional source admission has a byte budget, not the report's 4096-row cap.

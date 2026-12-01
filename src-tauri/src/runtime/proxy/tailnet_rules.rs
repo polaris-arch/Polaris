@@ -379,6 +379,65 @@ impl TailnetRouteState {
             history.accepts_target(target) && self.active_binding_accepts_target(id, target)
         })
     }
+
+    #[cfg(any(target_os = "ios", test))]
+    pub(in crate::runtime::proxy) fn ios_handoff_hosts(
+        &self,
+        raw: &Value,
+        mesh: &crate::runtime::mesh::MeshRuntime,
+    ) -> Option<ObservedTailnetAddresses> {
+        let context = self
+            .active
+            .as_ref()
+            .filter(|ctx| !ctx.bindings.is_empty())?;
+        let collect_hosts = |events: &[TailscaleStatusEvent]| {
+            let statuses = events
+                .iter()
+                .map(|event| (event.server_id.as_str(), event))
+                .collect::<BTreeMap<_, _>>();
+            context
+                .bindings
+                .iter()
+                .map(|(id, binding)| {
+                    let identity = &binding.identity;
+                    let history = self.compatible_history(id, identity)?;
+                    if identity.stable_id.as_deref().is_none_or(str::is_empty) {
+                        return None;
+                    }
+                    if identity.epoch.is_none() {
+                        // The active binding already matches the emitted control authority.
+                        // Its current token and a qualified Running self prove a legacy node.
+                        let event = statuses.get(id.as_str())?;
+                        if !event.exit_ready()
+                            || !binding.confirms_status_self(event)
+                            || !complete_roster_addresses(
+                                &event.tailscale_ips,
+                                user_group_peers(event),
+                            )
+                            || history.fresh_token != Some(context.token)
+                            || history.identity.as_ref() != Some(identity)
+                        {
+                            return None;
+                        }
+                    }
+                    Some((id.clone(), history.hosts.clone()))
+                })
+                .collect()
+        };
+        if context
+            .bindings
+            .values()
+            .all(|binding| binding.identity.epoch.is_some())
+        {
+            return collect_hosts(&[]);
+        }
+        // Managed documents can contain nodes without an identity record.
+        // Their missing epoch cannot confer the legacy writer authority.
+        if polaris_store::mesh_guard::has_managed_fields(raw) {
+            return None;
+        }
+        mesh.with_ts_status(collect_hosts)
+    }
     fn observed_for_config(&self, raw: &Value, user: &UserConfig) -> ObservedTailnetAddresses {
         let mut result = BTreeMap::new();
         let mut ids = std::collections::BTreeSet::new();
@@ -1199,12 +1258,25 @@ impl ProxyRuntime {
         };
         let mut changed = false;
         for event in events {
-            if valid_hosts(observed_addresses_of_event(event)).is_empty() {
-                continue;
-            }
             let Some(binding) = context.bindings.get_mut(&event.server_id) else {
                 continue;
             };
+            #[cfg(any(target_os = "ios", test))]
+            if binding.identity.epoch.is_none()
+                && self.helper.platform() == polaris_helper_proto::Platform::Ios
+                && crate::runtime::tailscale_status::is_definitive_logged_out(event)
+            {
+                // Revoke the live proof. The installed route may still need
+                // its previous binding and source digest to attest withdrawal.
+                changed |= state
+                    .history
+                    .get(&event.server_id)
+                    .is_some_and(|history| history.fresh_token == Some(context.token));
+                continue;
+            }
+            if valid_hosts(observed_addresses_of_event(event)).is_empty() {
+                continue;
+            }
             let Some(stable) = event
                 .details
                 .self_peer
@@ -1250,6 +1322,13 @@ impl ProxyRuntime {
             let Some(binding) = context.bindings.get(&event.server_id) else {
                 continue;
             };
+            #[cfg(any(target_os = "ios", test))]
+            if binding.identity.epoch.is_none()
+                && self.helper.platform() == polaris_helper_proto::Platform::Ios
+                && crate::runtime::tailscale_status::is_definitive_logged_out(event)
+            {
+                continue;
+            }
             if !event_input_within_limit(event) {
                 return Err("tailnet input exceeds functional byte limit".into());
             }
