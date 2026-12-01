@@ -90,6 +90,12 @@ fn pending_changes_compare_effective_settings_without_losing_active_policy() {
             gate && enabled,
         );
     }
+    check(
+        "app routing enabled",
+        app(false, true, "block", Value::Null),
+        app(true, true, "block", Value::Null),
+        true,
+    );
     let auto = json!({"scope":"global"});
     check(
         "native Auto target",
@@ -121,6 +127,12 @@ fn pending_changes_compare_effective_settings_without_losing_active_policy() {
         doh(true, &["b.example"]),
         true,
     );
+    check(
+        "DoH enabled",
+        doh(false, &["dns.example"]),
+        doh(true, &["dns.example"]),
+        true,
+    );
 
     let optimistic = |enabled| json!({"dnsConfig": {"optimisticCache": enabled}});
     check("DNS default", json!({}), optimistic(false), false);
@@ -141,6 +153,12 @@ fn pending_changes_compare_effective_settings_without_losing_active_policy() {
         "DNS group member",
         dns("DNS", "192.0.2.1", ["resolver"]),
         dns("DNS", "192.0.2.1", ["other"]),
+        true,
+    );
+    check(
+        "DNS address",
+        dns("DNS", "192.0.2.1", ["resolver"]),
+        dns("DNS", "192.0.2.2", ["resolver"]),
         true,
     );
     let profile = |name, cidr| {
