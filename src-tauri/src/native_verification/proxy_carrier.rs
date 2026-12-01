@@ -1,11 +1,14 @@
 //! Explicit acceptance-only normal-library carrier. No cfg(test) fixture or authority injection.
+#[path = "hot_switch.rs"]
+mod hot_switch_fixture;
 use super::auto_switch::*;
 use super::hot_switch::*;
 use super::*;
 use crate::runtime::auto_switch::RuntimeCandidate;
 use crate::runtime::config::Decision;
 use crate::runtime::stats::relay::{build_aggregate, now_ms, signature_changed};
-use futures::{FutureExt, StreamExt};
+use futures::FutureExt;
+use hot_switch_fixture::{counting_listener, drive_traffic_through_proxy};
 use polaris_core_supervisor::Signal;
 use polaris_singbox_grpc::{Endpoint, SingBoxApiClient};
 use std::panic::AssertUnwindSafe;
@@ -131,32 +134,6 @@ pub(in crate::runtime) fn local_only_config(mixed: u16) -> Value {
         "mixedPort": mixed,
         "clashApiSecret": FIXTURE_MANAGEMENT_SECRET,
     })
-}
-
-async fn counting_listener() -> (u16, Arc<std::sync::atomic::AtomicUsize>) {
-    use std::sync::atomic::AtomicUsize;
-    let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let port = l.local_addr().unwrap().port();
-    let hits = Arc::new(AtomicUsize::new(0));
-    let h = hits.clone();
-    tokio::spawn(async move {
-        while let Ok((s, _)) = l.accept().await {
-            h.fetch_add(1, Ordering::SeqCst);
-            drop(s); // 立刻断开：核会报连接失败，但「它拨了我」已被记下。
-        }
-    });
-    (port, hits)
-}
-
-async fn drive_traffic_through_proxy(mixed: u16) {
-    use tokio::io::AsyncWriteExt;
-    if let Ok(mut c) = tokio::net::TcpStream::connect(("127.0.0.1", mixed)).await {
-        let _ = c
-            .write_all(b"GET http://192.0.2.1/ HTTP/1.1\r\nHost: 192.0.2.1\r\n\r\n")
-            .await;
-        let _ = c.flush().await;
-    }
-    tokio::time::sleep(Duration::from_millis(600)).await;
 }
 
 async fn controlled_socks_http_listener(
@@ -724,10 +701,31 @@ async fn real_core_hot_switch_keeps_pid() {
     );
     assert_eq!(hits_b.load(Ordering::SeqCst), 0, "旧出口 B 不得承接新连接");
 
+    let generation = rt.core_generation();
+    let dashboard_http = crate::runtime::http::HttpRuntime::new().unwrap();
+    for enabled in [false, true] {
+        let serving = hot_switch_fixture::apply_dashboard_toggle(
+            &rt,
+            dashboard_http.client(),
+            st.clash_api_port,
+            FIXTURE_MANAGEMENT_SECRET,
+            enabled,
+        )
+        .await;
+        assert_eq!(serving, enabled);
+        assert_eq!(rt.status().pid, pid1);
+        assert_eq!(rt.status().clash_api_port, st.clash_api_port);
+        assert_eq!(rt.core_generation(), generation);
+        hits_a.store(0, Ordering::SeqCst);
+        drive_traffic_through_proxy(mixed).await;
+        assert!(hits_a.load(Ordering::SeqCst) > 0);
+        assert_eq!(hits_b.load(Ordering::SeqCst), 0);
+    }
+
     // Structural edit is deferred first. Only explicit confirmation may change PID.
     let mixed2 = free_port();
     let mut cfg_port = two_node_config_ports(mixed2, "node-b", pa, pb);
-    cfg_port["singboxDashboard"] = true.into();
+    cfg_port["singboxDashboard"] = false.into();
     rt.config
         .update(|current| {
             *current = cfg_port.clone();
@@ -779,6 +777,7 @@ async fn real_core_hot_switch_keeps_pid() {
         mixed2,
         "timer must use the exact confirmed snapshot and commit R only after core readiness"
     );
+    assert!(!rt.verified_dashboard_endpoint().unwrap().3);
     println!("[④] 旧核已退、新核监听 {mixed2} → 重启路径完好 ✓");
 
     rt.stop().await.expect("停核应成功");

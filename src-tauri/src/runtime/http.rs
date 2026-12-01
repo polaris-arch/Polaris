@@ -350,9 +350,12 @@ impl HttpRuntime {
         })
     }
 
-    /// 底层 client（供本模块内适配器共用）。
+    /// Share the product client with the test and native verification carriers.
     #[must_use]
-    #[cfg(test)]
+    #[cfg(any(
+        test,
+        all(desktop, debug_assertions, feature = "native-production-verification")
+    ))]
     pub fn client(&self) -> &reqwest::Client {
         &self.client
     }

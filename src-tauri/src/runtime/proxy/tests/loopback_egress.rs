@@ -317,11 +317,14 @@ const PRIMITIVE_REGISTRY: &[(&str, &str, Option<&str>, &str)] = &[
 #[cfg(target_os = "linux")]
 const NATIVE_OWNER: &str = "src-tauri/src/native_verification/proxy_carrier.rs";
 #[cfg(target_os = "linux")]
-const PRIVATE_NATIVE_PROXY_FUNCTIONS: &[&str] = &[
-    "drive_traffic_through_proxy",
-    "controlled_http_request",
-    "real_core_full_lifecycle",
-    "real_core_aggregate_relay_emits_real_frames",
+const PRIVATE_NATIVE_PROXY_FUNCTIONS: &[(&str, &str)] = &[
+    (
+        "src-tauri/src/native_verification/hot_switch.rs",
+        "drive_traffic_through_proxy",
+    ),
+    (NATIVE_OWNER, "controlled_http_request"),
+    (NATIVE_OWNER, "real_core_full_lifecycle"),
+    (NATIVE_OWNER, "real_core_aggregate_relay_emits_real_frames"),
 ];
 
 // Rust Reference lex.whitespace: exactly Pattern_White_Space token separators.
@@ -793,8 +796,7 @@ fn every_loopback_egress_primitive_is_registered_and_credentialed() {
                 if PRIMITIVE_REGISTRY
                     .iter()
                     .any(|(p, f, _, _)| p == path && *f == func)
-                    || (path == NATIVE_OWNER
-                        && PRIVATE_NATIVE_PROXY_FUNCTIONS.contains(&func.as_str()))
+                    || PRIVATE_NATIVE_PROXY_FUNCTIONS.contains(&(path.as_str(), func.as_str()))
                 {
                     found.push((path.clone(), func));
                 } else {
@@ -826,11 +828,11 @@ fn every_loopback_egress_primitive_is_registered_and_credentialed() {
             );
         }
     }
-    for function in PRIVATE_NATIVE_PROXY_FUNCTIONS {
+    for (owner, function) in PRIVATE_NATIVE_PROXY_FUNCTIONS {
         assert!(
             found
                 .iter()
-                .any(|(path, name)| path == NATIVE_OWNER && name == function),
+                .any(|(path, name)| path == owner && name == function),
             "private native proxy registration must still be present: {function}"
         );
     }

@@ -1,5 +1,8 @@
+#[path = "../../../native_verification/hot_switch.rs"]
+mod hot_switch_fixture;
 use super::*;
 use crate::runtime::config::Decision as ConfigDecision;
+use hot_switch_fixture::{counting_listener, drive_traffic_through_proxy};
 use polaris_config_engine::builder::mesh_mode::DASHBOARD_SELECTOR;
 use polaris_config_engine::user_config::dns_constants::BLOCK_SERVER_ID;
 use polaris_switch_engine::SwitchDecision;
@@ -2229,36 +2232,6 @@ async fn selected_rule_confirmation_failure_restarts_only_the_running_projection
     assert_eq!(projected["logLevel"], running["logLevel"]);
     assert_eq!(rt.config.current().unwrap()["logLevel"], "debug");
     rt.gate.bump_generation(); // Fake runtime must not execute the scheduled restart.
-}
-
-/// 起一个只统计「被连了几次」的本地 TCP 监听器（不说 SS 协议——核**拨过来**这一事实本身
-/// 就是路由证据；握手成不成功无关紧要）。
-async fn counting_listener() -> (u16, Arc<std::sync::atomic::AtomicUsize>) {
-    use std::sync::atomic::AtomicUsize;
-    let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let port = l.local_addr().unwrap().port();
-    let hits = Arc::new(AtomicUsize::new(0));
-    let h = hits.clone();
-    tokio::spawn(async move {
-        while let Ok((s, _)) = l.accept().await {
-            h.fetch_add(1, Ordering::SeqCst);
-            drop(s); // 立刻断开：核会报连接失败，但「它拨了我」已被记下。
-        }
-    });
-    (port, hits)
-}
-
-/// 经混合入站发一个 HTTP 代理请求（目标 192.0.2.1 = RFC 5737 TEST-NET-1：非私网 →
-/// 不命中私网直连规则；IP 字面量 → 不触发 DNS 查询 → 零外部流量）。
-async fn drive_traffic_through_proxy(mixed: u16) {
-    use tokio::io::AsyncWriteExt;
-    if let Ok(mut c) = tokio::net::TcpStream::connect(("127.0.0.1", mixed)).await {
-        let _ = c
-            .write_all(b"GET http://192.0.2.1/ HTTP/1.1\r\nHost: 192.0.2.1\r\n\r\n")
-            .await;
-        let _ = c.flush().await;
-    }
-    tokio::time::sleep(Duration::from_millis(600)).await;
 }
 
 // ══════════════════════════════════════════════════════════════════════════════
@@ -5418,77 +5391,18 @@ async fn real_core_hot_switch_keeps_pid() {
     let generation = rt.core_generation();
     let dashboard_http = crate::runtime::http::HttpRuntime::new().unwrap();
     for enabled in [false, true] {
-        let old_control = SingBoxApiClient::connect_captured(
-            Endpoint::new("127.0.0.1", st.clash_api_port),
-            FIXTURE_MANAGEMENT_SECRET.to_owned(),
+        let serving = hot_switch_fixture::apply_dashboard_toggle(
+            &rt,
+            dashboard_http.client(),
+            st.clash_api_port,
+            FIXTURE_MANAGEMENT_SECRET,
+            enabled,
         )
-        .await
-        .unwrap();
-        old_control.get_runtime_capabilities().await.unwrap();
-        let mut candidate = rt.config.current().unwrap();
-        candidate["singboxDashboard"] = enabled.into();
-        rt.config.save_full(&candidate).unwrap();
-        assert_eq!(
-            rt.verified_dashboard_endpoint().unwrap().3,
-            !enabled,
-            "saving a draft preserves the confirmed serving state"
-        );
-
-        let mut choice = rt.apply_pending_transaction(None).await;
-        assert_eq!(choice.status, "impactConfirmationRequired", "{enabled}");
-        assert!(choice.restart_confirmation.is_none());
-        assert!(choice.host_effect_previews.is_empty());
-        assert!(choice.core_impacts.iter().any(|impact| {
-            impact.path == "services"
-                && impact.reconnect_required
-                && impact
-                    .affected_session_classes
-                    .iter()
-                    .any(|class| class == "api_generation_handoff_v1")
-        }));
-        if enabled {
-            assert_eq!(
-                rt.cancel_runtime_impact_choice(choice.impact_confirmation.as_deref().unwrap())
-                    .status,
-                "cancelled"
-            );
-            assert!(!rt.verified_dashboard_endpoint().unwrap().3);
-            choice = rt.apply_pending_transaction(None).await;
-            assert_eq!(choice.status, "impactConfirmationRequired");
-        }
-        let receipt = rt
-            .confirm_runtime_impact_choice(choice.impact_confirmation.unwrap())
-            .await;
-        assert_eq!(receipt.status, "hotApplied", "{enabled}");
+        .await;
+        assert_eq!(serving, enabled);
         assert_eq!(rt.status().pid, pid1);
         assert_eq!(rt.status().clash_api_port, st.clash_api_port);
         assert_eq!(rt.core_generation(), generation);
-        assert_eq!(rt.verified_dashboard_endpoint().unwrap().3, enabled);
-        assert!(!rt.pending_changes().pending_apply);
-        assert!(old_control.get_runtime_capabilities().await.is_err());
-        let response = dashboard_http
-            .client()
-            .get(format!("http://127.0.0.1:{}/dashboard/", st.clash_api_port))
-            .send()
-            .await
-            .unwrap();
-        if enabled {
-            assert_eq!(response.status(), reqwest::StatusCode::OK);
-            assert_eq!(
-                response.text().await.unwrap(),
-                "<!doctype html><title>controlled fixture</title>"
-            );
-        } else {
-            assert_eq!(response.status(), reqwest::StatusCode::NOT_FOUND);
-        }
-        assert!(!rt
-            .management_api()
-            .await
-            .groups_snapshot()
-            .await
-            .unwrap()
-            .is_empty());
-
         hits_a.store(0, Ordering::SeqCst);
         drive_traffic_through_proxy(mixed).await;
         assert!(hits_a.load(Ordering::SeqCst) > 0);
