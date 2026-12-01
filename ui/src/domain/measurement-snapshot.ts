@@ -13,6 +13,7 @@ export function validMeasurementSnapshot(value: unknown): value is MeasurementSn
     || typeof value.frontendConfigDigest !== 'string' || !/^[a-f0-9]{64}$/.test(value.frontendConfigDigest)
     || value.emissionDigest !== null && (typeof value.emissionDigest !== 'string' || !/^[a-f0-9]{64}$/.test(value.emissionDigest))
     || typeof value.consistent !== 'boolean' || !nullableNumber(value.generation) || !nullableNumber(value.startTime)
+    || value.iosMeasurementEpoch !== undefined && (typeof value.iosMeasurementEpoch !== 'string' || !value.iosMeasurementEpoch)
     || !nullableNumber(value.networkEpoch) || !integer(value.foregroundEpoch) || !integer(value.now)
     || !object(value.schedule) || !['disabled', 'waiting', 'running', 'paused'].includes(String(value.schedule.state))
     || value.schedule.subscriptions !== undefined && !object(value.schedule.subscriptions)

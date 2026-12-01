@@ -23,7 +23,7 @@
   filter: none;
   opacity: .82;
 }
-.m-shell .h-latency-action:active { background: transparent; color: hsl(var(--flow)); }
+.m-shell .h-latency-action:not(:disabled):active { background: hsl(var(--flow-weak)); opacity: 1; }
 .m-shell button.mn-act.primary:active { opacity: 1; }
 .m-shell .mn-act.primary:active::before { background: hsl(var(--flow) / .18); }
 .m-form-layer button.m-form-btn:active { opacity: 1; }
@@ -178,8 +178,7 @@
 .h-latency-value { min-width: 0; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
 .h-latency-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 0 2px; margin-inline-start: auto; }
 .h-latency-action { min-height: 44px; padding: 0 5px; border: 0; background: transparent; color: hsl(var(--flow-hi)); font: inherit; cursor: pointer; }
-.h-latency-action:active { background: hsl(var(--flow-weak)); }
-.h-latency-action:disabled { opacity: .6; }
+.h-latency-action:disabled { color: hsl(var(--fg-dim)); cursor: default; }
 .h-latency-error { margin: 0 0 6px; color: hsl(var(--err)); font-size: .75rem; }
 .h-latency-note { margin: 0 0 6px; color: hsl(var(--fg-dim)); font-size: .75rem; overflow-wrap: anywhere; }
 .h-latency-note.ok { color: hsl(var(--ok)); }
@@ -314,6 +313,10 @@
 .m-form-title { font-size: 1.125rem; }
 .m-form-body { padding: 12px 0 20px; gap: 12px; }
 .m-form-foot { min-height: 58px; align-items: center; padding: 6px 0 calc(6px + var(--m-overlay-safe-b, var(--safe-b))); }
+.m-measurement-consent .m-form-panel { max-width: 28rem; }
+.m-measurement-consent .m-form-head { min-height: var(--tap-min); }
+.m-measurement-consent .m-form-title { font-size: 1rem; }
+.m-measurement-consent .m-form-body { padding-block: var(--sp-2) var(--sp-3); }
 /* Text actions share one 44px hit area and a 36px painted surface. Multiline labels
    grow with their text; the 10px padding keeps every line inside that surface. */
 .m-settings-btn, .m-form-btn, .h-sheetsubmit {

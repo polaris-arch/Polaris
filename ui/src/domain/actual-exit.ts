@@ -10,9 +10,15 @@ export function displayedExitId(status: ProxyStatus | null | undefined, savedId:
 
 import type { UserConfig } from '@/contracts/types';
 import { autoSelectChoice } from './auto-select-choice';
+
+export function iosMeasurementSession(status: ProxyStatus | null | undefined) {
+  return status && !status.running && status.iosSystemVpn === 'ready' ? status.iosMeasurement : undefined;
+}
+
 /** Auto without a running confirmed selection has no actual node to advertise. */
 export function configuredExitId(status: ProxyStatus | null | undefined, config: UserConfig | null | undefined): string | null {
   if (status?.running) return status.actualServerId ?? null;
+  if (status?.iosSystemVpn) return iosMeasurementSession(status)?.serverId ?? null;
   if (config?.selectionIntent?.mode === 'auto') {
     if (config.autoSelectEnabled) return null;
     const intent = config.selectionIntent;

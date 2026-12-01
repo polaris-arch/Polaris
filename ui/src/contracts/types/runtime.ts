@@ -48,12 +48,13 @@ export interface ProxyStatus {
   starting?: boolean;
   /** Android native dual-mode reload was refused; connect again through Polaris. */
   reconnectRequired?: boolean;
-  /** A mobile TUN reconnect is needed to apply routes for newly discovered Tailscale devices. */
+  /** The mobile TUN has pending Tailscale route changes that require a reconnect. */
   tailnetReconnectRequired?: boolean;
   /** Live Android system VPN observation without App-owned route or runtime custody. */
   androidSystemVpn?: 'starting' | 'ready' | 'closing' | 'unavailable';
   /** An iOS system VPN observation without this host's managed Core. */
   iosSystemVpn?: 'starting' | 'ready' | 'closing' | 'unavailable';
+  iosMeasurement?: { serverId: string | null; epoch: string };
 }
 
 // ============================================================================

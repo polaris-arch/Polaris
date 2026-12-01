@@ -215,12 +215,11 @@ describe('mobile measurement in-flight reuse and final intent fences', () => {
     const promise = new Promise<T>((yes, no) => { resolve = yes; reject = no; });
     return { promise, resolve, reject };
   };
-  function start(extra?: Parameters<typeof runMobileSpeedTest>[2]) {
+  function start(extra?: Parameters<typeof runMobileSpeedTest>[2], current = false) {
     const backend = deferred<SpeedTestInvokeResult>();
     vi.spyOn(api.server, 'speedTest').mockReturnValue(backend.promise);
-    const pending = runMobileSpeedTest(['a', 'b'], 'nodes', extra, true);
-    const guard = store.getState().request!.acceptLatency!;
-    return { guard, pending, backend, finish: async () => {
+    const pending = current ? runMobileSpeedTest(['a'], 'current', extra) : runMobileSpeedTest(['a', 'b'], 'nodes', extra);
+    return { get guard() { return store.getState().request!.acceptLatency!; }, pending, backend, finish: async () => {
       backend.resolve(receipt('101', { results: {}, measurementContext: context }));
       await pending;
     } };
@@ -357,7 +356,7 @@ describe('mobile measurement in-flight reuse and final intent fences', () => {
     vi.spyOn(api.proxy, 'getStatus').mockResolvedValue(running);
     vi.spyOn(api.server, 'speedTest').mockResolvedValue(receipt('101', { results: { a: 42 }, measurementContext: context }));
     const write = vi.spyOn(useLatencyStore.getState(), 'applyLatencyResults').mockImplementation(() => {});
-    const pending = runMobileSpeedTest(['a', 'b'], 'nodes', extra, true);
+    const pending = runMobileSpeedTest(['a', 'b'], 'nodes', extra);
     await vi.waitFor(() => expect(extra).toHaveBeenCalledOnce());
     if (change === 'stop') useAppStore.setState({ proxyStatus: { ...running, running: false } });
     if (change === 'generation') useAppStore.setState({ proxyStatus: { ...running, mainGeneration: 3 } });
@@ -372,12 +371,14 @@ describe('mobile measurement in-flight reuse and final intent fences', () => {
     expect(store.getState().task?.appliedResults).toEqual({});
   });
 
-  it('keeps iOS no-context refusal and other-platform legacy fallback without a status read', async () => {
+  it('reads iOS status once for start permission and keeps the no-context refusal', async () => {
     const getStatus = vi.spyOn(api.proxy, 'getStatus').mockResolvedValue(running);
     const extra = vi.fn().mockResolvedValue(true);
     vi.stubGlobal('document', { documentElement: { dataset: { mobileOs: 'ios' } } });
     try {
       const ios = start(extra);
+      await vi.waitFor(() => expect(store.getState().request).not.toBeNull());
+      expect(api.server.speedTest).toHaveBeenCalledWith(['a', 'b'], false, false);
       expect(await ios.guard()).toBe(false);
       expect(extra).not.toHaveBeenCalled();
       await ios.finish();
@@ -385,8 +386,43 @@ describe('mobile measurement in-flight reuse and final intent fences', () => {
       const legacy = start(extra);
       expect(await legacy.guard()).toBe(true);
       expect(extra).toHaveBeenCalledOnce();
-      expect(getStatus).not.toHaveBeenCalled();
+      expect(getStatus).toHaveBeenCalledOnce();
       await legacy.finish();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+  it('binds an observed iOS result to its measured cohort and generation without a hosted main', async () => {
+    const session = { running: false, mainGeneration: 2, iosSystemVpn: 'ready' as const,
+      iosMeasurement: { serverId: 'a', epoch: 'first' } };
+    useAppStore.setState({ proxyStatus: session });
+    const status = vi.spyOn(api.proxy, 'getStatus').mockResolvedValue(session);
+    vi.stubGlobal('document', { documentElement: { dataset: { mobileOs: 'ios' } } });
+    try {
+      expect(await runMobileSpeedTest(['a', 'b'], 'all')).toBeNull();
+      expect(await runMobileSpeedTest(['b'], 'nodes')).toBeNull();
+      const request = start(undefined, true);
+      await vi.waitFor(() => expect(store.getState().request).not.toBeNull());
+      const observed = { ...context, startTime: null, iosMeasurementEpoch: 'first' };
+      expect(await request.guard(observed)).toBe(true);
+      expect(await request.guard({ ...observed, mainGeneration: 3 })).toBe(false);
+      expect(await request.guard({ ...observed, iosMeasurementEpoch: 'successor' })).toBe(false);
+      expect(await request.guard({ ...context, startTime: null })).toBe(false);
+      status.mockResolvedValue({ ...session, iosMeasurement: undefined });
+      expect(await request.guard(observed)).toBe(false);
+      await request.finish();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+  it('does not measure the previous exit when the iOS status read finds another node', async () => {
+    useAppStore.setState({ proxyStatus: { ...running, actualServerId: 'a' } });
+    vi.spyOn(api.proxy, 'getStatus').mockResolvedValue({ ...running, actualServerId: 'b' });
+    const speed = vi.spyOn(api.server, 'speedTest');
+    vi.stubGlobal('document', { documentElement: { dataset: { mobileOs: 'ios' } } });
+    try {
+      expect(await runMobileSpeedTest(['a'], 'current')).toBeNull();
+      expect(speed).not.toHaveBeenCalled();
     } finally {
       vi.unstubAllGlobals();
     }

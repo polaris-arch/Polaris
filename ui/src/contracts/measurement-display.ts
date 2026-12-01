@@ -28,6 +28,7 @@ export interface MeasurementSnapshot {
   emissionDigest: string | null;
   consistent: boolean;
   generation: number | null;
+  iosMeasurementEpoch?: string;
   startTime: number | null;
   networkEpoch: number | null;
   foregroundEpoch: number;

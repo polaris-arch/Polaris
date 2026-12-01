@@ -242,7 +242,7 @@ export const HOME_PARITY: ScreenParityRegister = {
       id: 'MeasurementLabel',
       disposition: {
         kind: 'ported',
-        mobile: { file: 'ui/src/mobile/home/HomeNodePickerList.tsx', mustContain: '<MeasurementLabel serverId={server.id} displayedServer={server} translate={t} />' },
+        mobile: { file: 'ui/src/mobile/home/HomeNodePickerList.tsx', mustContain: '<MeasurementLabel serverId={server.id} displayedServer={server} translate={t} mobileGrade />' },
       },
       note: '节点选择行的测量内容块直接复用同一已验证账本呈现，含不可读/测量目的说明与保存配置资格；首页当前出口另外以 purpose="current" 接同一组件，不将暂存编辑继承旧测量值。',
     },

@@ -1,44 +1,52 @@
 import { useEffect, useRef } from 'react';
 import { useSheetFocus } from './use-sheet-focus';
 import { create } from 'zustand';
+import { api } from '@/ipc';
+import { ProxyErrorCode, type ProxyStatus } from '@/contracts/types';
 import { useTranslation } from 'react-i18next';
-import { useDismissableLayer } from './back-stack';
+import { FormSheet } from './forms/FormSheet';
 
 type ConsentState = { pending: boolean; answer: ((accepted: boolean) => void) | null };
 const consent = create<ConsentState>(() => ({ pending: false, answer: null }));
+let consentEpoch = 0;
 
 export const requiresMeasurementConsent = (): boolean => typeof document !== 'undefined'
   && document.documentElement.dataset.mobileOs === 'ios';
 
-/** One explicit action grant, never persisted or inferred from an earlier measurement. */
-export function requestIOSMeasurementConsent(): Promise<boolean> {
-  if (!requiresMeasurementConsent()) return Promise.resolve(true);
-  if (consent.getState().pending) return Promise.resolve(false);
+/** Only a confirmed prompt allows a new VPN start. A live or uncertain session may only be reused. */
+export async function measurementStartPermission(acceptStatus?: (status: ProxyStatus) => boolean): Promise<boolean | null> {
+  if (!requiresMeasurementConsent()) return false;
+  const before = consentEpoch;
+  const status = await api.proxy.getStatus();
+  if (before !== consentEpoch || consent.getState().pending || acceptStatus?.(status) === false) return null;
+  if (status.running || status.starting || status.iosSystemVpn
+    || status.errorCode === ProxyErrorCode.IOS_PREVIOUS_OPERATION_UNCONFIRMED) return false;
   return new Promise(resolve => consent.setState({ pending: true, answer: accepted => {
-    consent.setState({ pending: false, answer: null }); resolve(accepted);
+    if (accepted) consentEpoch++;
+    consent.setState({ pending: false, answer: null }); resolve(accepted ? true : null);
   } }));
 }
 
-export function cancelMeasurementConsent(): void { consent.getState().answer?.(false); }
+export function cancelMeasurementConsent(): void {
+  consentEpoch++;
+  consent.getState().answer?.(false);
+}
 
 export function MeasurementStartNotice({ disabled = false }: { disabled?: boolean }) {
   const { t } = useTranslation();
   const pending = consent(state => state.pending);
   const panel = useRef<HTMLDivElement>(null);
-  useSheetFocus(panel, pending && !disabled, cancelMeasurementConsent);
-  useDismissableLayer(pending, cancelMeasurementConsent);
+  useSheetFocus(panel, pending && !disabled, cancelMeasurementConsent, { initialFocus: '.m-form-foot .m-form-btn' });
   useEffect(() => () => cancelMeasurementConsent(), []);
   useEffect(() => { if (disabled) cancelMeasurementConsent(); }, [disabled]);
   if (!pending || disabled) return null;
-  return <div ref={panel} tabIndex={-1} role="dialog" aria-modal="true" aria-labelledby="measurement-start-title"
-    style={{ position: 'fixed', inset: 0, zIndex: 10000, display: 'grid', placeItems: 'center', background: '#0008', padding: '1rem' }}>
-    <section style={{ background: 'hsl(var(--bg))', color: 'hsl(var(--text))', borderRadius: '1rem', padding: '1.25rem', maxWidth: '28rem' }}>
-      <h2 id="measurement-start-title">{t('measurement.iosTitle')}</h2>
-      <p>{t('measurement.iosWillStart')}</p>
-      <div style={{ display: 'flex', gap: '1rem' }}>
-        <button type="button" onClick={cancelMeasurementConsent}>{t('common.cancel')}</button>
-        <button type="button" onClick={() => consent.getState().answer?.(true)}>{t('common.confirm')}</button>
-      </div>
-    </section>
-  </div>;
+  return (
+    <div className="m-measurement-consent" ref={panel} tabIndex={-1}>
+      <FormSheet compact title={t('measurement.iosTitle')} onRequestClose={cancelMeasurementConsent}
+        closeLabel={t('common.close')} cancelLabel={t('common.cancel')} submitLabel={t('mobileHome.connect')}
+        onSubmit={() => consent.getState().answer?.(true)}>
+        <p className="m-form-msg">{t('measurement.iosWillStart')}</p>
+      </FormSheet>
+    </div>
+  );
 }

@@ -5,6 +5,7 @@ import { useTranslation } from 'react-i18next';
 import type { ServerConfig } from '@/contracts/types';
 import { getEffectiveConfig, useAppStore } from '@/store/app-store';
 import { isSentinelSelection } from '@/domain/direct-selection';
+import { configuredExitId } from '@/domain/actual-exit';
 import { manualSpeedTestCaps } from '@/domain/endpoint-routes';
 import { stagedOnlyIds } from '@/lib/staged-config';
 import { speedTestBlockReason } from '@/components/screens/nodes/nodes-logic';
@@ -23,9 +24,11 @@ export function useHomeSpeedTest(args: {
   selectedId: string | null;
   running: boolean;
   routing: string;
-}): { view: LatencyCheckVM; runCurrent: (consentGranted?: boolean) => Promise<void> } {
+}): LatencyCheckVM {
   const { t } = useTranslation();
   const globalBusy = useMobileSpeedTestStore(mobileSpeedTestBusy);
+  const proxyStatus = useAppStore(s => s.proxyStatus);
+  const observed = proxyStatus?.running ? undefined : proxyStatus?.iosSystemVpn;
   const [busyKind, setBusyKind] = useState<'current' | 'all' | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<LatencyCheckVM['feedback']>(null);
@@ -40,6 +43,11 @@ export function useHomeSpeedTest(args: {
   const direct = args.routing === 'direct' || isSentinelSelection(args.selectedId);
   const stagedOnly = stagedOnlyIds(args.servers, args.diskServers);
   const caps = manualSpeedTestCaps(args.running);
+  const allIds = useMemo(
+    () => planAllHomeSpeedTest(args.servers, args.diskServers, args.running),
+    [args.servers, args.diskServers, args.running],
+  );
+  const resolveOnClick = observed === 'ready' && !proxyStatus?.iosMeasurement && args.selectedId === null && allIds.length > 0;
   const blocked = direct
     ? t('nodes.speedTestSentinelExit')
     : !args.running && !caps.normalMainRequired
@@ -53,44 +61,45 @@ export function useHomeSpeedTest(args: {
             );
             return reason ? speedTestBlockedMessage(reason, t) : null;
           })()
-        : t('nodes.speedTestNoActiveExit');
-  const allIds = useMemo(
-    () => planAllHomeSpeedTest(args.servers, args.diskServers, args.running),
-    [args.servers, args.diskServers, args.running],
-  );
-  const currentKey = useCallback(() => {
-    const state = useAppStore.getState();
-    return `${state.selectedServerId ?? ''}|${getEffectiveConfig()?.proxyMode ?? 'smart'}`;
-  }, []);
-
-  const runCurrent = useCallback(async (consentGranted = false): Promise<void> => {
-    if (blocked || !selected) {
+        : resolveOnClick ? null : t('nodes.speedTestNoActiveExit');
+  const allUnavailable = observed
+    ? t(observed === 'ready' ? 'nodes.speedTestOnlyActive' : 'nodes.speedTestNotApplicable')
+    : allIds.length === 0 ? t('nodes.noTestableNodes') : null;
+  const runCurrent = useCallback(async (): Promise<void> => {
+    if (blocked || (!selected && !resolveOnClick)) {
       setError(blocked);
       return;
     }
-    const requestKey = currentKey();
+    const isCurrent = () => {
+      const config = getEffectiveConfig();
+      const status = useAppStore.getState().proxyStatus;
+      return (observed === 'ready'
+        ? !status?.running && status?.iosSystemVpn === 'ready'
+        : configuredExitId(status, config) === selected?.id)
+        && (config?.proxyMode ?? 'smart') === args.routing;
+    };
     if (inFlight.current !== null) return;
     inFlight.current = 'current';
     setBusyKind('current');
     setError(null);
     setFeedback(null);
     try {
-      const result = await runMobileSpeedTest([selected.id], 'current', () => currentKey() === requestKey, consentGranted);
-      if (!result || currentKey() !== requestKey) return;
+      const result = await runMobileSpeedTest(selected ? [selected.id] : [], 'current', Object.assign(isCurrent, { isCurrent }));
+      if (!result || !isCurrent()) return;
       const skipped = notInPoolMessage(result, t);
       if (skipped && mounted.current) setError(skipped);
     } catch (cause) {
-      if (currentKey() === requestKey && mounted.current) setError(speedTestErrorMessage(cause, t));
+      if (isCurrent() && mounted.current) setError(speedTestErrorMessage(cause, t));
     } finally {
       inFlight.current = null;
       if (mounted.current) setBusyKind(null);
     }
-  }, [blocked, currentKey, selected, t]);
+  }, [args.routing, blocked, observed, resolveOnClick, selected, t]);
 
   const runAll = useCallback(async (): Promise<void> => {
     if (inFlight.current !== null) return;
-    if (allIds.length === 0) {
-      setFeedback({ tone: 'info', text: t('nodes.noTestableNodes') });
+    if (allUnavailable) {
+      setFeedback({ tone: 'info', text: allUnavailable });
       return;
     }
     inFlight.current = 'all';
@@ -108,20 +117,17 @@ export function useHomeSpeedTest(args: {
       inFlight.current = null;
       if (mounted.current) setBusyKind(null);
     }
-  }, [allIds, t]);
+  }, [allIds, allUnavailable, t]);
 
   return {
-    runCurrent,
-    view: {
-      busyKind,
-      busy: globalBusy,
-      error,
-      feedback,
-      blocked,
-      blockedStatus: !args.running ? t('home.unlockStatus.idle') : t('mobileHome.notApplicable'),
-      allUnavailable: allIds.length === 0 ? t('nodes.noTestableNodes') : null,
-      onRunCurrent: () => void runCurrent(),
-      onRunAll: () => void runAll(),
-    },
+    busyKind,
+    busy: globalBusy,
+    error,
+    feedback,
+    blocked,
+    blockedStatus: !args.running ? t('home.unlockStatus.idle') : t('mobileHome.notApplicable'),
+    allUnavailable,
+    onRunCurrent: () => void runCurrent(),
+    onRunAll: () => void runAll(),
   };
 }

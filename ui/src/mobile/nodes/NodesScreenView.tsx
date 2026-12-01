@@ -317,7 +317,7 @@ function NodeRow({
           {/* Invalid configuration remains directly visible and actionable, rather than hidden in help. */}
           {row.invalidReason !== undefined && <span className="mn-note">{row.invalidReason}</span>}
         </span>
-        <span className={`mn-lat ${lat.level}`} data-numeric={numericLatency ? '' : undefined}>{row.speedTestable ? <MeasurementLabel serverId={row.server.id} displayedServer={row.server} translate={t} /> : lat.text}</span>
+        <span className={`mn-lat ${lat.level}`} data-numeric={numericLatency ? '' : undefined}>{row.speedTestable ? <MeasurementLabel serverId={row.server.id} displayedServer={row.server} translate={t} mobileGrade /> : lat.text}</span>
         {row.sourceLabel && <span data-node-source="">{row.sourceLabel}</span>}
       </button>
       {/* Both secondary controls are outside the exit-selection button. Opening help never selects a node. */}

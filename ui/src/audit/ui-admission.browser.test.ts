@@ -7,7 +7,7 @@ const entry=`
 import React,{useState,useRef} from 'react';
 import {createRoot} from 'react-dom/client';
 import {PolicySelector} from '/src/components/screens/app-policy/AppPolicyScreen';
-import {MeasurementStartNotice,requestIOSMeasurementConsent} from '/src/mobile/MeasurementStartNotice';
+import {MeasurementStartNotice,measurementStartPermission} from '/src/mobile/MeasurementStartNotice';
 import {useSheetFocus} from '/src/mobile/use-sheet-focus';
 import {NodeFormPanel} from '/src/mobile/forms/NodeFormPanel';
 import {useMobileFormStore} from '/src/mobile/forms/form-store';
@@ -29,6 +29,7 @@ window.__keyRequests=[];window.__ids=[];window.__clears=[];window.__announcement
 window.__privateLabel=i18n.t(allFields('tailcat').find(x=>x.k==='privateKey').label);
 window.__generateLabel=i18n.t('node.tcGenerate');window.__deriveLabel=i18n.t('node.tcDerivePublic');
 api.server.tailcatKeypair=(key)=>new Promise((resolve,reject)=>window.__keyRequests.push({key,resolve,reject}));
+api.proxy.getStatus=async()=>({running:false});
 useDialogStore.setState({hasInstance:()=>true,closeInstance:id=>window.__closed.push(id)});
 operations.setState({snapshots:{},start:async(id)=>{
  window.__ids.push(id);const snapshot={operationId:id,revision:3,phase:'failed',terminal:true,error:{code:'REQUEST_FAILED'}};
@@ -40,7 +41,7 @@ function Subscription(){const op=useSubscriptionCreateDialogOperation({instanceI
  return <><button id="attempt" onClick={()=>op.start({name:'fixture',url:'https://example.invalid/sub'}).catch(()=>{})}>Attempt</button><output id="busy">{String(op.operationBusy||op.starting||op.cancelling)}</output></>;}
 function Consent(){const [disabled,setDisabled]=useState(false);const panel=useRef(null);const nested=location.search.includes('nested');useSheetFocus(panel,nested,()=>{});
  window.__lock=()=>{document.getElementById('lock').setAttribute('data-overlay','privacy-lock');document.getElementById('lock-button').focus();setDisabled(true);};
- return <><div ref={panel} tabIndex={-1}><button id="consent-trigger" onClick={()=>{document.documentElement.dataset.mobileOs='ios';requestIOSMeasurementConsent().then(answer=>window.__answer=answer);}}>Measure</button><button>Background control</button></div><div id="lock"><button id="lock-button">Unlock</button></div><MeasurementStartNotice disabled={disabled}/></>;}
+ return <><div ref={panel} tabIndex={-1}><button id="consent-trigger" onClick={()=>{document.documentElement.dataset.mobileOs='ios';measurementStartPermission().then(answer=>window.__answer=answer);}}>Measure</button><button>Background control</button></div><div id="lock"><button id="lock-button">Unlock</button></div><MeasurementStartNotice disabled={disabled}/></>;}
 useMobileFormStore.setState({hasInstance:()=>!window.__formGone});
 function Key(){const [mounted,setMounted]=useState(true);window.__unmount=()=>{window.__formGone=true;setMounted(false);};return mounted?<NodeFormPanel instanceId="key-form" initialProto="tailcat"/>:<p>Unmounted</p>;}
 function App(){if(location.search.includes('consent'))return <Consent/>;if(location.search.includes('key'))return <Key/>;if(location.search.includes('subscription'))return <Subscription/>;
@@ -64,7 +65,7 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS==='1')('UIP01/02/04/05 actual R
   const page=await browser.newPage();try{await page.goto(origin+'/__audit-ui?consent'+(nested?'&nested':''));const trigger=page.locator('#consent-trigger');
    await trigger.click();const dialog=page.getByRole('dialog');await dialog.waitFor();await page.waitForFunction(()=>document.querySelector('[role=dialog]')?.contains(document.activeElement));
    for(const key of ['Tab','Tab','Shift+Tab','Shift+Tab']){await page.keyboard.press(key);expect(await dialog.evaluate(el=>el.contains(document.activeElement))).toBe(true);}
-   await page.keyboard.press('Escape');await dialog.waitFor({state:'detached'});expect(await trigger.evaluate(el=>el===document.activeElement)).toBe(true);expect(await page.evaluate(()=>(window as any).__answer)).toBe(false);
+   await page.keyboard.press('Escape');await dialog.waitFor({state:'detached'});expect(await trigger.evaluate(el=>el===document.activeElement)).toBe(true);expect(await page.evaluate(()=>(window as any).__answer)).toBeNull();
    await trigger.click();await dialog.waitFor();await dialog.locator('button').last().click();await dialog.waitFor({state:'detached'});expect(await page.evaluate(()=>(window as any).__answer)).toBe(true);expect(await trigger.evaluate(el=>el===document.activeElement)).toBe(true);
    await trigger.click();await dialog.waitFor();await page.evaluate(()=>(window as any).__lock());await dialog.waitFor({state:'detached'});expect(await page.locator('#lock-button').evaluate(el=>el===document.activeElement)).toBe(true);
   }finally{await page.close();}

@@ -1,10 +1,12 @@
 import type { IpInfoSnapshot, ProxyStatus } from './types';
 import type { UnlockSnapshot } from './unlock-detection';
+import { iosMeasurementSession } from '../domain/actual-exit';
 
 export interface ManualNetworkCheckContext {
   requestId: string;
   mainGeneration: number;
   startTime?: number;
+  iosMeasurementEpoch?: string;
 }
 
 export interface ManualNetworkCheckResult {
@@ -19,7 +21,9 @@ export function manualNetworkContextMatches(
   requestId: string,
   status: ProxyStatus | null,
 ): boolean {
-  return context.requestId === requestId && Number.isSafeInteger(context.mainGeneration)
-    && status?.running === true && status.mainGeneration === context.mainGeneration
-    && status.startTime === context.startTime;
+  if (!status || context.requestId !== requestId || !Number.isSafeInteger(context.mainGeneration)
+    || status.mainGeneration !== context.mainGeneration || status.startTime !== context.startTime) return false;
+  if (status.running) return context.iosMeasurementEpoch === undefined;
+  return context.iosMeasurementEpoch !== undefined
+    && iosMeasurementSession(status)?.epoch === context.iosMeasurementEpoch;
 }

@@ -8,6 +8,12 @@ html::-webkit-scrollbar { display: none; }
 body::-webkit-scrollbar { display: none; }
 body *::-webkit-scrollbar { display: none; }
 
+[data-mobile-latency='fast'] { color: hsl(var(--ok)); }
+[data-mobile-latency='mid'] { color: hsl(var(--flow-hi)); }
+[data-mobile-latency='slow'] { color: hsl(var(--warn)); }
+[data-mobile-latency='dead'] { color: hsl(var(--err)); }
+[data-mobile-latency='none'] { color: hsl(var(--fg-dim)); }
+
 /*
  * 移动端外壳样式。共享 token 基线来自 `../styles/tokens.resolved.css`，移动暗色由
  * `theme.css` 独立覆盖；`MobileMain.tsx` 显式加载，本文件不写 `@import`，桌面入口不加载它。

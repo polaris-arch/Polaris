@@ -270,7 +270,7 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile explicit manua
       expect(await connect.isDisabled()).toBe(true);
 
       await page.evaluate(() => (window as any).__manual.setIosStatus('ready'));
-      await page.locator('.h-runchip.s-running').filter({ hasText: '系统 VPN 已连接' }).waitFor();
+      await page.locator('.h-runchip.s-running').filter({ hasText: /^\s*已连接\s*$/ }).waitFor();
       expect(await page.getByText('出口未确认', { exact: true }).count()).toBe(1);
       const exit = page.locator('.h-exit-info');
       expect(await exit.innerText()).not.toContain('198.51.100.33');

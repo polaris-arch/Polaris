@@ -1,9 +1,10 @@
-import { requestIOSMeasurementConsent, requiresMeasurementConsent } from './MeasurementStartNotice';
+import { measurementStartPermission, requiresMeasurementConsent } from './MeasurementStartNotice';
 import { create } from 'zustand';
 import { api } from '@/ipc';
 import { isSpeedTestCountProgress, type SpeedTestDonePayload, type SpeedTestInvokeResult, type SpeedTestMeasurementContext, type SpeedTestProgressPayload, type SpeedTestResultPayload } from '@/contracts/speed-test';
 import { useLatencyStore, subscribeLatencyEvents, refreshMeasurementLedger } from '@/store/use-latency-store';
 import { getEffectiveConfig, useAppStore } from '@/store/app-store';
+import { configuredExitId, iosMeasurementSession } from '@/domain/actual-exit';
 
 export type MobileSpeedTestPhase = 'preparingConnection' | 'waitingForReady' | 'running' | 'waiting' | 'completed' | 'interrupted' | 'failed';
 type LatencyGuard = ((context?: SpeedTestMeasurementContext | null) => boolean | Promise<boolean>) & {
@@ -50,10 +51,12 @@ function taskFor(current: MobileSpeedTestTask | null, runId: unknown, request?: 
 function withMeasurementContext(task: MobileSpeedTestTask, context?: SpeedTestMeasurementContext | null): MobileSpeedTestTask | null {
   if (!context) return task.measurementContext ? null : task;
   if (context.runId !== task.runId || !context.requestId || !Number.isSafeInteger(context.mainGeneration)
-    || context.mainGeneration < 0 || (context.startTime !== null && !Number.isFinite(context.startTime))) return null;
+    || context.mainGeneration < 0 || (context.startTime !== null && !Number.isFinite(context.startTime))
+    || (context.iosMeasurementEpoch !== undefined && (typeof context.iosMeasurementEpoch !== 'string' || !context.iosMeasurementEpoch))) return null;
   const bound = task.measurementContext;
   if (bound && (bound.runId !== context.runId || bound.requestId !== context.requestId
-    || bound.mainGeneration !== context.mainGeneration || bound.startTime !== context.startTime)) return null;
+    || bound.mainGeneration !== context.mainGeneration || bound.startTime !== context.startTime
+    || bound.iosMeasurementEpoch !== context.iosMeasurementEpoch)) return null;
   return task.measurementContext ? task : { ...task, measurementContext: context };
 }
 const count = (value: number): boolean => Number.isSafeInteger(value) && value >= 0;
@@ -124,7 +127,8 @@ export const useMobileSpeedTestStore = create<State>((set, get) => ({
     const results = receipt.results;
     const tested = Object.keys(results).length;
     const skipped = new Set([...receipt.notInPool, ...receipt.tsNotReady, ...(receipt.dirty ?? [])]).size;
-    const eligible = Math.max(0, current.request.ids.length - skipped);
+    const requested = current.request.kind === 'current' ? 1 : current.request.ids.length;
+    const eligible = Math.max(0, requested - skipped);
     set({ task: { ...task, phase: receipt.outcome, tested, total: task.total ?? eligible,
       ok: Object.values(results).filter(value => value >= 0).length, results,
       pending: task.pending ?? Math.max(0, eligible - tested), skipped } });
@@ -161,7 +165,7 @@ function configuredIds(): ReadonlySet<string> {
 }
 
 const measurementIdentity = (context: SpeedTestMeasurementContext): string => JSON.stringify([
-  context.runId, context.requestId, context.mainGeneration, context.startTime,
+  context.runId, context.requestId, context.mainGeneration, context.startTime, context.iosMeasurementEpoch,
 ]);
 type ProxyStatus = Awaited<ReturnType<typeof api.proxy.getStatus>>;
 const statusFlights = new WeakMap<object, Map<string, Promise<ProxyStatus>>>();
@@ -182,8 +186,10 @@ function readMeasurementStatus(context: SpeedTestMeasurementContext, intent: obj
   return pending;
 }
 function statusMatches(context: SpeedTestMeasurementContext, status = useAppStore.getState().proxyStatus): boolean {
-  return status?.running === true && status.mainGeneration === context.mainGeneration
-    && (status.startTime ?? null) === context.startTime;
+  if (!status || status.mainGeneration !== context.mainGeneration || (status.startTime ?? null) !== context.startTime) return false;
+  return context.iosMeasurementEpoch === undefined
+    ? status.running
+    : iosMeasurementSession(status)?.epoch === context.iosMeasurementEpoch;
 }
 async function verifyMeasurementContext(context: SpeedTestMeasurementContext, intent: object): Promise<boolean> {
   const before = useAppStore.getState().proxyStatus;
@@ -192,7 +198,7 @@ async function verifyMeasurementContext(context: SpeedTestMeasurementContext, in
     const current = useAppStore.getState().proxyStatus;
     if (current !== before && !statusMatches(context, current)) return false;
     if (!statusMatches(context, status)) return false;
-    useAppStore.setState({ proxyStatus: status });
+    if (current === before) useAppStore.setState({ proxyStatus: status });
     return true;
   } catch {
     return false;
@@ -227,7 +233,7 @@ function latencyGuard(ids: readonly string[], kind: PendingRequest['kind'], extr
     if (extra && !await extra(context)) return false;
     return intentMatches(context) && (!context || statusMatches(context));
   };
-  guard.isCurrent = intentMatches;
+  guard.isCurrent = context => intentMatches(context) && extra?.isCurrent?.(context) !== false;
   return guard;
 }
 
@@ -248,6 +254,8 @@ async function applyTaskLatency(runId: string, results: Record<string, number>):
   if (!allowed || !task || task.runId !== runId || task.measurementContext !== context
     || task.acceptLatency !== before.acceptLatency) return;
   if (context && (measurementIdentity(context) !== identity || !statusMatches(context))) return;
+  if (context?.iosMeasurementEpoch && !Object.keys(results).every(id =>
+    configuredIds().has(id) && id === iosMeasurementSession(useAppStore.getState().proxyStatus)?.serverId)) return;
   if (before.acceptLatency?.isCurrent && !before.acceptLatency.isCurrent(context)) return;
   if (context && !before.acceptLatency && (configProjection() !== config
     || useAppStore.getState().selectedServerId !== selectedId
@@ -304,15 +312,23 @@ export function subscribeMobileSpeedTestProgress(): () => void {
 }
 
 /** One local request lock across screens; a late invocation cannot replace an observed newer run. */
-export async function runMobileSpeedTest(ids: readonly string[], kind: PendingRequest['kind'], acceptLatency?: LatencyGuard, consentGranted = false): Promise<SpeedTestInvokeResult | null> {
+export async function runMobileSpeedTest(ids: readonly string[], kind: PendingRequest['kind'], acceptLatency?: LatencyGuard): Promise<SpeedTestInvokeResult | null> {
   const requestedConfig = configProjection();
   const requestedSelection = useAppStore.getState().selectedServerId;
-  if (!consentGranted && requiresMeasurementConsent() && !await requestIOSMeasurementConsent()) return null;
+  const initial = useAppStore.getState().proxyStatus;
+  const currentOnly = kind === 'current' && !initial?.running && initial?.iosSystemVpn === 'ready';
+  const allowStart = requiresMeasurementConsent() ? await measurementStartPermission(fresh =>
+    currentOnly ? !fresh.running && fresh.iosSystemVpn === 'ready'
+      : kind === 'current' ? ids.length === 1 && configuredExitId(fresh, getEffectiveConfig()) === ids[0]
+      : fresh.running || !fresh.iosSystemVpn,
+  ) : false;
+  if (allowStart === null || acceptLatency?.isCurrent?.() === false) return null;
   if (configProjection() !== requestedConfig || useAppStore.getState().selectedServerId !== requestedSelection) return null;
-  const token = useMobileSpeedTestStore.getState().begin(ids, kind, latencyGuard(ids, kind, acceptLatency));
+  const targets = currentOnly ? [] : [...ids];
+  const token = useMobileSpeedTestStore.getState().begin(targets, kind, latencyGuard(targets, kind, acceptLatency));
   if (token === null) return null;
   try {
-    const receipt = await api.server.speedTest([...ids]);
+    const receipt = await api.server.speedTest(targets, allowStart, currentOnly);
     const accepted = useMobileSpeedTestStore.getState().settle(token, receipt);
     if (accepted) {
       const task = useMobileSpeedTestStore.getState().task!;

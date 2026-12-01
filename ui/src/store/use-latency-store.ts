@@ -35,6 +35,7 @@ import type { ServerConfig, UserConfig } from '@/contracts/types';
 import type { MeasurementProjection, MeasurementSnapshot } from '@/contracts/measurement-display';
 import { projectMeasurement, UNMEASURED_PROJECTION } from '@/domain/measurement-display';
 import { validMeasurementSnapshot } from '@/domain/measurement-snapshot';
+import { iosMeasurementSession } from '@/domain/actual-exit';
 
 /**
  * 「延迟已陈旧」阈值（契约「状态栏」：`当前节点延迟(陈旧>30min 半透明)`）。
@@ -221,10 +222,12 @@ function startMeasurementFeed(pollEnabled: boolean): () => void {
       }
       // Lifecycle/config publications can reach this window after the snapshot.
       // A changing context withdraws old samples without claiming an IPC failure.
+      const iosSession = iosMeasurementSession(currentProxyStatus);
       if (result.configVersion !== version || !result.consistent
-        || currentProxyStatus?.running === true && (result.generation !== currentProxyStatus.mainGeneration
+        || result.iosMeasurementEpoch !== iosSession?.epoch
+        || currentProxyStatus && (currentProxyStatus.running || iosSession) && (result.generation !== currentProxyStatus.mainGeneration
           || result.startTime !== (currentProxyStatus.startTime ?? null))
-        || currentProxyStatus?.running === false && result.generation !== null) {
+        || currentProxyStatus?.running === false && !iosSession && result.generation !== null) {
         useLatencyStore.getState().invalidate(); return;
       }
       if (result.frontendConfigDigest !== digest) {
@@ -295,5 +298,5 @@ function earliestExpiry(snapshot: MeasurementSnapshot, now: number): number {
 }
 
 function connectionKey(status: ReturnType<typeof useAppStore.getState>['proxyStatus']): string {
-  return `${status?.running === true}|${status?.mainGeneration ?? ''}|${status?.startTime ?? ''}`;
+  return `${status?.running === true}|${status?.mainGeneration ?? ''}|${status?.startTime ?? ''}|${iosMeasurementSession(status)?.epoch ?? ''}`;
 }

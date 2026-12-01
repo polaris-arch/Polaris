@@ -143,6 +143,7 @@ export interface SpeedTestMeasurementContext {
   requestId: string;
   mainGeneration: number;
   startTime: number | null;
+  iosMeasurementEpoch?: string;
 }
 
 export interface SpeedTestCountProgress {

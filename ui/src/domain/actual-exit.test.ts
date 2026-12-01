@@ -7,11 +7,14 @@ describe('shared desktop/mobile/tray actual exit identity', () => {
     const status = { running: true, actualServerId } as ProxyStatus;
     expect(displayedExitId(status, 'pending-node')).toBe(actualServerId);
     expect(configuredExitId(status, { selectedServerId: 'pending-node' } as UserConfig)).toBe(actualServerId);
+    expect(configuredExitId({ running: false, iosSystemVpn: 'ready', iosMeasurement: { serverId: actualServerId, epoch: 'live' } },
+      { selectedServerId: 'pending-node' } as UserConfig)).toBe(actualServerId);
   });
   it('unknown readback never falls back to desired Direct/Block', () => {
     for (const selectedServerId of ['__direct__', '__block__']) {
       const status = { running: true, actualServerId: null } as ProxyStatus;
       expect(configuredExitId(status, { selectedServerId } as UserConfig)).toBeNull();
+      expect(configuredExitId({ running: false, iosSystemVpn: 'ready' }, { selectedServerId } as UserConfig)).toBeNull();
     }
   });
 });

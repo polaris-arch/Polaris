@@ -35,11 +35,11 @@ await i18nReady; i18n.addResourceBundle('zh-CN','translation',zhCN,true,true); a
 localStorage.setItem('polaris.language','zh-CN');refreshTrayLang();
 document.documentElement.dataset.mobileOs=mode==='ios'?'ios':'android';
 if(mode==='desktop'||mode==='csel')await import('/src/styles/index.css');
-else {await import('/src/styles/tokens.resolved.css');await import('/src/mobile/mobile.css');await import('/src/mobile/redesign.css');}
+else {await import('/src/styles/tokens.resolved.css');await import('/src/mobile/theme.css');await import('/src/mobile/mobile.css');await import('/src/mobile/forms/forms.css');await import('/src/mobile/redesign.css');}
 const servers=['a','b','c'].map((id,index)=>({id,name:index<2?'同名节点':'自建节点',protocol:'socks',address:'fixture.invalid',port:1,...(index<2?{subscriptionId:index===0?'one':'two'}:{})}));
 const config={selectedServerId:'a',proxyMode:'smart',servers,subscriptions:[{id:'one',name:'Alpha',url:'https://fixture.invalid'},{id:'two',name:'Beta',url:'https://fixture.invalid'},{id:'empty',name:'Empty',url:'https://fixture.invalid'}]};
 let status={running:mode!=='ios',actualServerId:mode==='ios'?null:'a',mainGeneration:7,startTime:10};
-const f=window.__measurement={mounted:false,calls:0,networkCalls:0, reads:0, kind:'success',
+const f=window.__measurement={mounted:false,calls:0,speedCalls:[],networkCalls:0, reads:0, kind:'success',
  state(){return {selected:useAppStore.getState().selectedServerId,latencies:useLatencyStore.getState().latencyMap};},
  publish(kind){f.kind=kind;const snap=measurementFixture(config,{a:40,b:null},String(++f.reads),Date.now());
   if(kind==='expired')snap.rows.a.candidate.state='expired';
@@ -48,6 +48,7 @@ const f=window.__measurement={mounted:false,calls:0,networkCalls:0, reads:0, kin
   if(kind==='disconnected'){snap.rows.a.candidate.disconnected=true;snap.rows.a.candidate.identity.instance={kind:'temp'};snap.rows.a.candidate.identity.context='disconnected';}
   useLatencyStore.getState().applySnapshot(snap,config.servers);},
  actual(serverId){status={...status,actualServerId:serverId};useAppStore.setState({proxyStatus:status});},
+ observed(session){status={running:false,mainGeneration:7,iosSystemVpn:'ready',iosMeasurement:session};useAppStore.setState({proxyStatus:status});},
  editSelected(){useStagedConfigStore.setState({entries:[{id:'server:a',kind:'server',label:'edit',entityPath:['servers','a'],nextValue:{...servers[0],address:'new.invalid'}}]});},
  language:null,
  unmount(){app.unmount();dispose();},
@@ -95,7 +96,7 @@ api.server.speedTestResultSnapshot=async()=>{const snap=measurementFixture(confi
  if(f.kind==='notIncluded')snap.rows.a.notIncluded='notInPool';
  if(f.kind==='disconnected'){snap.rows.a.candidate.disconnected=true;snap.rows.a.candidate.identity.instance={kind:'temp'};snap.rows.a.candidate.identity.context='disconnected';}
  return snap;};
-api.server.speedTest=async()=>{f.calls++;status={...status,running:true,actualServerId:'a'};useAppStore.setState({proxyStatus:status});return {runId:'1',results:{a:40},outcome:'completed',notInPool:[],tsNotReady:[]};};
+api.server.speedTest=async(ids,allowStart,currentOnly)=>{f.calls++;f.speedCalls.push({ids,allowStart,currentOnly});if(allowStart){status={...status,running:true,actualServerId:ids[0]};useAppStore.setState({proxyStatus:status});}if(currentOnly)f.observed({serverId:'b',epoch:'fixture-session'});return {runId:String(f.calls),results:{[currentOnly?'b':ids[0]]:40},outcome:'completed',notInPool:[],tsNotReady:[]};};
 unlockApi.manualCheck=async()=>{f.networkCalls++;throw Error('fixture stops after the authorized invocation');};
 useStagedConfigStore.setState({enabled:false,hydrated:true,entries:[]});
 useAppStore.setState({config,servers,selectedServerId:'a',proxyStatus:status,invalidNodes:[]});
@@ -280,20 +281,79 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('UI01 remaining capabi
     finally {await page.close();}
   });
   it('iOS: cancelling the actual current-measurement prompt issues no server request; confirmation issues one', async () => {
-    const page = await browser.newPage({ viewport:{width:390,height:844} });
+    const page = await browser.newPage({ viewport:{width:320,height:700} });
     try {
       await openFixture(page, 'ios', 'ios-current-consent');
-      await page.locator('.h-latency-action').first().click();
-      await page.getByRole('dialog').waitFor();
+      await page.evaluate(() => { document.documentElement.dataset.theme = 'light'; });
+      const trigger = page.getByRole('button', { name: '当前测速', exact: true });
+      const dialog = page.getByRole('dialog', { name: '连接 VPN？' });
+      const cancel = dialog.getByRole('button', { name: '取消', exact: true });
+      const confirm = dialog.getByRole('button', { name: '连接', exact: true });
+      const actionColors = () => dialog.locator('.m-form-foot button').evaluateAll(els =>
+        els.map(el => getComputedStyle(el, '::before').backgroundColor));
+      await trigger.click();
+      await dialog.waitFor();
       expect(await page.evaluate(() => (window as any).__measurement.calls)).toBe(0);
-      await page.getByRole('dialog').getByRole('button',{name:'取消',exact:true}).click();
+      const light = await actionColors();
+      expect(new Set(light).size).toBe(2);
+      expect(light).not.toContain('rgba(0, 0, 0, 0)');
+      expect(await dialog.getByRole('heading').evaluate(el => getComputedStyle(el).fontSize)).toBe('16px');
+      await expect.poll(() => cancel.evaluate(el => el === document.activeElement)).toBe(true);
+      await page.keyboard.press('Tab');
+      expect(await confirm.evaluate(el => el.matches(':focus-visible') && getComputedStyle(el).outlineWidth === '2px')).toBe(true);
+      await cancel.click();
+      await dialog.waitFor({state: 'detached'});
       expect(await page.evaluate(() => (window as any).__measurement.calls)).toBe(0);
-      await page.locator('.h-latency-action').first().click();
-      await page.getByRole('dialog').getByRole('button',{name:"确认",exact:true}).click();
+
+      await page.setViewportSize({ width: 740, height: 240 });
+      await page.evaluate(() => {
+        const root = document.documentElement;
+        root.dataset.theme = 'dark';
+        root.style.fontSize = '32px';
+        root.style.setProperty('--safe-t', '16px');
+        root.style.setProperty('--safe-b', '24px');
+      });
+      await trigger.click();
+      await dialog.waitFor();
+      const dark = await actionColors();
+      expect(dark.every((color, index) => color !== light[index])).toBe(true);
+      expect(new Set(dark).size).toBe(2);
+      const panel = (await dialog.locator('.m-form-panel').boundingBox())!;
+      const heading = (await dialog.getByRole('heading').boundingBox())!;
+      expect(panel.y).toBeGreaterThanOrEqual(16);
+      expect(panel.y + panel.height).toBeLessThanOrEqual(216);
+      expect(heading.y - panel.y).toBeLessThanOrEqual(24);
+      for (const button of [cancel, confirm]) {
+        const box = (await button.boundingBox())!;
+        expect(Math.min(box.width, box.height)).toBeGreaterThanOrEqual(44);
+      }
+      await confirm.hover();
+      await page.mouse.down();
+      expect(await confirm.evaluate(el => getComputedStyle(el, '::before').borderTopColor)).not.toBe('rgba(0, 0, 0, 0)');
+      await page.mouse.up();
       await expect.poll(() => page.evaluate(() => (window as any).__measurement.calls)).toBe(1);
+      expect(await page.evaluate(() => (window as any).__measurement.speedCalls)).toEqual([{ ids: ['a'], allowStart: true, currentOnly: false }]);
+      await page.evaluate(() => (window as any).__measurement.actual('b'));
+      await trigger.click();
+      await expect.poll(() => page.evaluate(() => (window as any).__measurement.speedCalls.at(-1))).toEqual({ ids: ['b'], allowStart: false, currentOnly: false });
+      expect(await dialog.count()).toBe(0);
+      for (const unavailable of [null, '__direct__', '__block__']) {
+        await page.evaluate(id => (window as any).__measurement.actual(id), unavailable);
+        await expect.poll(() => trigger.isVisible()).toBe(false);
+      }
+      await page.evaluate(() => (window as any).__measurement.observed(undefined));
+      expect(await page.getByRole('button', { name: '全部测速', exact: true }).isDisabled()).toBe(true);
+      await trigger.click();
+      await expect.poll(() => page.evaluate(() => (window as any).__measurement.speedCalls)).toEqual([
+        { ids: ['a'], allowStart: true, currentOnly: false }, { ids: ['b'], allowStart: false, currentOnly: false },
+        { ids: [], allowStart: false, currentOnly: true },
+      ]);
+      expect(await dialog.count()).toBe(0);
+      await page.evaluate(() => (window as any).__measurement.observed({ serverId: '__direct__', epoch: 'fixture-session' }));
+      await expect.poll(() => trigger.isVisible()).toBe(false);
     } catch (error) { await captureFailure(page, error); throw error; }
     finally { await page.close(); }
-  });
+  }, 10_000);
 
   it('iOS: cancelling the actual network-check prompt and leaving its page issue no backend action', async () => {
     const page = await browser.newPage({ viewport:{width:390,height:844} });

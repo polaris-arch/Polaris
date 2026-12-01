@@ -9,8 +9,8 @@ import type { ManualNetworkCheckResult } from '../../contracts/manual-network-ch
 
 export const unlockApi = {
   /** Explicit iOS action: prepare normal main, then check IP and services through that same main. */
-  async manualCheck(requestId: string, force = false): Promise<ManualNetworkCheckResult> {
-    return invoke(IPC_CHANNELS.MANUAL_NETWORK_CHECK, { requestId, force });
+  async manualCheck(requestId: string, force = false, allowStart = false): Promise<ManualNetworkCheckResult> {
+    return invoke(IPC_CHANNELS.MANUAL_NETWORK_CHECK, { requestId, force, allowStart });
   },
   async cancelManualCheck(requestId: string): Promise<void> {
     return invoke(IPC_CHANNELS.MANUAL_NETWORK_CHECK_CANCEL, { requestId });

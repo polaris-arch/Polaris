@@ -112,10 +112,10 @@ import { useHomeSpeedTest } from '/src/mobile/home/use-home-speed-test';
 import { api } from '/src/ipc';
 ${fullHomeEntry.replace(
   "const [query,setQuery]=useState('');const [open,setOpen]=useState(true);",
-  "const [query,setQuery]=useState('');const [open,setOpen]=useState(false);const speed=useHomeSpeedTest({servers,diskServers:servers,selectedId:'sub-a',running:true,routing:'smart'});window.__speedFeedback.view=()=>speed.view;",
+  "const [query,setQuery]=useState('');const [open,setOpen]=useState(false);const speed=useHomeSpeedTest({servers,diskServers:servers,selectedId:'sub-a',running:true,routing:'smart'});window.__speedFeedback.view=()=>speed;",
 ).replace(
   "latencyCheck:{busyKind:null,error:null,feedback:null,blocked:null,blockedStatus:'mobileHome.notApplicable',allUnavailable:null,onRunCurrent:noop,onRunAll:noop}",
-  'latencyCheck:speed.view',
+  'latencyCheck:speed',
 ).replace(
   'function App(){',
   "const pending=[];const control=window.__speedFeedback={calls:0,resolve:receipt=>pending.shift()?.resolve(receipt),view:()=>null};api.server.speedTest=(ids)=>new Promise(resolve=>{control.calls++;pending.push({ids,resolve});});function App(){",
@@ -178,13 +178,17 @@ api.proxy.start=async()=>{net.mainStarts++;};api.proxy.stop=async()=>{net.mainSt
 api.ipInfo.get=async()=>{net.raw.push('ip');if(net.hold)await new Promise(resolve=>{net.pending.ip=resolve;});return ip;};
 unlockApi.run=async()=>{net.raw.push('unlock');if(net.hold)await new Promise(resolve=>{net.pending.unlock=resolve;});return {...unlock,checkedAt:Date.now()};};
 unlockApi.cancelManualCheck=id=>{net.cancels.push(id);return new Promise((_resolve,reject)=>{net.cancelReject=reject;});};
-unlockApi.manualCheck=(requestId,force)=>new Promise(resolve=>{
- net.manual.push({requestId,force});net.requestId=requestId;
- net.finish=(ipError,unlockError)=>resolve({context:{requestId,mainGeneration:7,startTime:123},
+function measurementContext(){return net.status.iosMeasurement
+ ? {mainGeneration:7,iosMeasurementEpoch:net.status.iosMeasurement.epoch}
+ : {mainGeneration:7,startTime:123};}
+unlockApi.manualCheck=(requestId,force,allowStart)=>new Promise(resolve=>{
+ net.manual.push({requestId,force,allowStart});net.requestId=requestId;
+ const context=measurementContext();
+ net.finish=(ipError,unlockError)=>resolve({context:{requestId,...context},
   ipInfo:ipError?{error:{code:ipError}}:{data:ip},unlock:unlockError?{error:{code:unlockError}}:{data:unlock}});
 });
 api.server.speedTest=async ids=>{net.speeds.push(ids);const runId=String(net.speeds.length);if(net.hold)await new Promise(resolve=>{net.pending.speed=resolve;});return {runId,results:{'node-a':24},outcome:'completed',notInPool:[],tsNotReady:[],
- measurementContext:{runId,requestId:'speed-'+runId,mainGeneration:7,startTime:123}};};
+ measurementContext:{runId,requestId:'speed-'+runId,...measurementContext()}};};
 function Host(){const [home,setHome]=React.useState(true);net.leave=()=>setHome(false);return <>{home?(params.get('surface')==='desktop'?<HomeScreen/>:<MobileHomeScreen/>):<p>Other screen</p>}<MobileToaster/><MeasurementStartNotice/></>;}
 createRoot(document.getElementById('root')).render(<Host/>);
 `,
@@ -462,26 +466,34 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile picker and mea
     expect(await page.evaluate(()=>(window as any).__sentinelTest.selected())).toBe('__block__');
     await page.close();
   },30_000);
-  it('iOS explicit network entry holds one request through preparation, preserves partial success and measures only after ready',async()=>{
+  it('iOS confirms a disconnected check, preserves partial results and reuses the connected VPN without testing latency',async()=>{
     const page=await browser.newPage({viewport:{width:390,height:844}});
     try {
       await page.goto(origin+'/__network');
       const button=page.locator('[data-write-control="network-check"]');await button.waitFor();
       expect(await page.evaluate(()=>(window as any).__networkTest.manual)).toEqual([]);
       await button.click();
-      await page.getByRole('dialog').getByRole('button',{name:'确认',exact:true}).click();
+      await page.getByRole('dialog').getByRole('button',{name:'连接',exact:true}).click();
       await page.waitForFunction(()=>(window as any).__networkTest.manual.length===1);
       expect(await button.isDisabled()).toBe(true);
-      for(const action of await page.locator('.h-latency-action').all()) {
-        expect(await action.isDisabled()).toBe(true);
-        await action.evaluate(el=>(el as HTMLButtonElement).click());
-      }
+      expect(await page.evaluate(()=>(window as any).__networkTest.manual[0].allowStart)).toBe(true);
       expect(await page.evaluate(()=>{const n=(window as any).__networkTest;return [n.raw,n.speeds,n.mainStarts,n.mainStops];})).toEqual([[],[],0,0]);
       await page.evaluate(()=>{const n=(window as any).__networkTest;n.setStatus({running:true,mainGeneration:7,startTime:123});n.finish(null,'targetTimedOut');});
       await page.locator('[data-write-error="network-check"]').waitFor();
       expect(await page.locator('[data-write-error="network-check"]').innerText()).toContain('服务可用性未能检测');
-      expect(await page.evaluate(()=>{const n=(window as any).__networkTest;return [n.state().ipInfo.revision,n.speeds,n.cancels,n.mainStops];})).toEqual([5,[['node-a']],[],0]);
-      expect(await button.isDisabled()).toBe(false);
+      expect(await page.evaluate(()=>{const n=(window as any).__networkTest;return [n.state().ipInfo.revision,n.speeds,n.cancels,n.mainStops];})).toEqual([5,[],[],0]);
+      await page.evaluate(()=>{const n=(window as any).__networkTest;
+        n.setStatus({running:false,mainGeneration:7,iosSystemVpn:'ready',iosMeasurement:{serverId:'node-a',epoch:'restored-session'}});
+      });
+      await button.click();
+      await page.waitForFunction(()=>(window as any).__networkTest.manual.length===2);
+      expect(await page.getByRole('dialog').count()).toBe(0);
+      expect(await page.evaluate(()=>(window as any).__networkTest.manual[1].allowStart)).toBe(false);
+      await page.getByRole('button',{name:'当前测速',exact:true}).click();
+      await page.waitForFunction(()=>(window as any).__networkTest.speeds.length===1);
+      expect(await page.getByRole('dialog').count()).toBe(0);
+      await page.evaluate(()=>(window as any).__networkTest.finish(null,null));
+      await expect.poll(()=>page.evaluate(()=>(window as any).__networkTest.state().unlock.checkedAt)).toBe(123);
     } finally {await page.close();}
   },30_000);
   it('iOS network results from a stopped/replaced main or changed selection do not overwrite the current view',async()=>{
@@ -490,7 +502,7 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile picker and mea
       try {
         await page.goto(origin+'/__network');
         const button=page.locator('[data-write-control="network-check"]');await button.click();
-        await page.getByRole('dialog').getByRole('button',{name:'确认',exact:true}).click();
+        await page.getByRole('dialog').getByRole('button',{name:'连接',exact:true}).click();
         await page.waitForFunction(()=>(window as any).__networkTest.manual.length===1);
         await page.evaluate(kind=>{const n=(window as any).__networkTest;
           n.setStatus({running:kind!=='stop',mainGeneration:kind==='generation'?8:7,startTime:123});
@@ -525,27 +537,28 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile picker and mea
       } else {
         await page.getByRole('button',{name:'查看网络检测说明',exact:true}).click();
         const help=page.getByRole('dialog',{name:'网络检测',exact:true});
-        await help.getByText('服务检测冷却中，本次仅测延迟',{exact:true}).waitFor();
+        await help.getByText('检测出口 IP 和服务可用性。两次检测至少间隔 15 秒。',{exact:true}).waitFor();
         await page.keyboard.press('Escape');
         await help.waitFor({state:'detached'});
       }
       for(const background of [false,true]) {
         if(background)await page.evaluate(()=>(window as any).__networkTest.setUnlock({running:true,lastRunAt:null}));
-        expect(await button.isDisabled()).toBe(false);
-        await button.evaluate(el=>{(el as HTMLButtonElement).click();(el as HTMLButtonElement).click();});
-        if(surface==='ios')await page.getByRole('dialog').getByRole('button',{name:'确认',exact:true}).click();
+        const speed=surface==='desktop'?button:page.getByRole('button',{name:'当前测速',exact:true});
+        if(surface!=='desktop')expect(await button.isDisabled()).toBe(true);
+        expect(await speed.isDisabled()).toBe(false);
+        await speed.evaluate(el=>{(el as HTMLButtonElement).click();(el as HTMLButtonElement).click();});
         const count=background?2:1;
         await page.waitForFunction(expected=>(window as any).__networkTest.speeds.length===expected,count);
         if(surface!=='desktop')expect(await page.locator('.h-exit-address').innerText()).toBe('未检测');
         expect(await button.isDisabled()).toBe(true);
         expect(await page.evaluate(()=>{const n=(window as any).__networkTest;return [n.manual,n.raw,n.cancels];})).toEqual([[],[],[]]);
         await page.evaluate(()=>(window as any).__networkTest.release('speed'));
-        await page.waitForFunction(selector=>!(document.querySelector(selector) as HTMLButtonElement).disabled,surface==='desktop'?'#network-check-radar':'[data-write-control="network-check"]');
+        await expect.poll(()=>speed.isDisabled()).toBe(false);
       }
       expect(await page.evaluate(()=>(window as any).__networkTest.state().unlock.running)).toBe(true);
     } finally {await page.close();}
   },30_000);
-  it.each(['desktop','android'])('%s manual network action stays busy until latency, services and IP all settle',async surface=>{
+  it.each(['desktop','android'])('%s network check stays busy for its own requests',async surface=>{
     const page=await browser.newPage({viewport:{width:surface==='desktop'?1100:390,height:844}});
     page.setDefaultTimeout(7000);
     const selector=surface==='desktop'?'#network-check-radar':'[data-write-control="network-check"]';
@@ -554,7 +567,12 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile picker and mea
       const button=page.locator(selector);await button.waitFor();
       await page.evaluate(()=>{const n=(window as any).__networkTest;n.hold=true;n.setStatus({running:true,mainGeneration:7,startTime:123});n.setUnlock({running:false,lastRunAt:Date.now()-15_001});});
       await button.evaluate(el=>{(el as HTMLButtonElement).click();(el as HTMLButtonElement).click();});
-      await page.waitForFunction(()=>{const n=(window as any).__networkTest;return n.raw.length===2&&n.speeds.length===1;});
+      await page.waitForFunction(()=>(window as any).__networkTest.raw.length===2);
+      if(surface==='android') {
+        expect(await page.evaluate(()=>(window as any).__networkTest.speeds)).toEqual([]);
+        await page.getByRole('button',{name:'当前测速',exact:true}).click();
+      }
+      await page.waitForFunction(()=>(window as any).__networkTest.speeds.length===1);
       await page.evaluate(()=>{const n=(window as any).__networkTest;n.release('speed');n.release('unlock');});
       expect(await button.isDisabled()).toBe(true);
       if(surface==='desktop') {
@@ -565,6 +583,11 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile picker and mea
       await button.evaluate(el=>(el as HTMLButtonElement).click());
       expect(await page.evaluate(()=>{const n=(window as any).__networkTest;return [n.raw.length,n.speeds.length,n.cancels.length];})).toEqual([2,1,0]);
       await page.evaluate(()=>(window as any).__networkTest.release('ip'));
+      if(surface==='android') {
+        await expect.poll(()=>page.evaluate(()=>(window as any).__networkTest.state().ipInfo.revision)).toBe(5);
+        expect(await page.getByRole('button',{name:'当前测速',exact:true}).isEnabled()).toBe(true);
+        return;
+      }
       await page.waitForFunction(selector=>!(document.querySelector(selector) as HTMLButtonElement).disabled,selector);
       await button.click();
       await page.waitForFunction(()=>(window as any).__networkTest.speeds.length===2);
@@ -578,7 +601,7 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile picker and mea
     try {
       await page.goto(origin+'/__network');
       await page.locator('[data-write-control="network-check"]').click();
-      await page.getByRole('dialog').getByRole('button',{name:'确认',exact:true}).click();
+      await page.getByRole('dialog').getByRole('button',{name:'连接',exact:true}).click();
       await page.waitForFunction(()=>(window as any).__networkTest.manual.length===1);
       await page.evaluate(()=>(window as any).__networkTest.leave());
       await page.getByText('Other screen',{exact:true}).waitFor();

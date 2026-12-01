@@ -1,7 +1,7 @@
 import { prepareRuleAppend } from '@/lib/use-rule-append';
 import { useQualifiedLatencies } from '../use-qualified-latencies';
-import { requestIOSMeasurementConsent } from '../MeasurementStartNotice';
-import { configuredExitId } from '@/domain/actual-exit';
+import { measurementStartPermission } from '../MeasurementStartNotice';
+import { configuredExitId, iosMeasurementSession } from '@/domain/actual-exit';
 import { unlockCooldownRemaining, useUnlockCooldown } from '@/hooks/use-unlock-cooldown';
 import { SavedAutoSelectControls } from '@/mobile/SavedAutoSelectControls';
 /**
@@ -210,14 +210,16 @@ export function MobileHomeScreen({ trafficHistory }: { trafficHistory?: RefObjec
   const proxyErrorCode = proxyStatus === removedIosProfileFrom
     && proxyStatus?.errorCode === ProxyErrorCode.IOS_PREVIOUS_OPERATION_UNCONFIRMED ? undefined : proxyStatus?.errorCode;
   const systemVpn = proxyStatus?.androidSystemVpn;
-  const hideExit = iosVpnChecking || iosSystemVpn !== undefined || systemVpn !== undefined;
-  const unlockCooldown = useUnlockCooldown(proxyRunning ? unlock.lastRunAt : null);
+  const measurementConnected = proxyRunning || iosMeasurementSession(proxyStatus) !== undefined;
+  const hideExit = iosVpnChecking || (iosSystemVpn !== undefined && !measurementConnected) || systemVpn !== undefined;
+  const displayServerId = hideExit ? undefined : configuredExitId(proxyStatus, config);
+  const unlockCooldown = useUnlockCooldown(measurementConnected ? unlock.lastRunAt : null);
   const routing = (config?.proxyMode ?? 'smart') as ProxyMode;
   const latencyCheck = useHomeSpeedTest({
     servers,
     diskServers,
-    selectedId: selectedServerId,
-    running: proxyRunning,
+    selectedId: displayServerId ?? null,
+    running: measurementConnected,
     routing,
   });
   useEffect(() => {
@@ -302,7 +304,6 @@ export function MobileHomeScreen({ trafficHistory }: { trafficHistory?: RefObjec
   }, [bufRef, knownStopped, proxyRunning]);
 
   /* ── 派生 ────────────────────────────────────────────────────────────────── */
-  const displayServerId = hideExit ? undefined : configuredExitId(proxyStatus, config);
   const currentServer = useMemo(
     () => servers.find((s) => s.id === displayServerId),
     [servers, displayServerId],
@@ -346,7 +347,7 @@ export function MobileHomeScreen({ trafficHistory }: { trafficHistory?: RefObjec
     if (isDirectSelection(displayServerId)) return { kind: 'direct' };
     if (isBlockSelection(displayServerId)) return { kind: 'block' };
     if (currentServer === undefined) return { kind: 'none', pending: !!config?.selectionIntent || proxyRunning };
-    const code = resolveExitNodeFlagCode(proxyRunning, ipInfo?.proxy?.countryCode);
+    const code = resolveExitNodeFlagCode(measurementConnected, ipInfo?.proxy?.countryCode);
     return {
       kind: 'node',
       serverId: currentServer.id,
@@ -357,7 +358,7 @@ export function MobileHomeScreen({ trafficHistory }: { trafficHistory?: RefObjec
       latencyMs: latencyMap[currentServer.id],
       latencyStale: isLatencyStale(testedAt[currentServer.id]),
     };
-  }, [displayServerId, currentServer, latencyMap, testedAt, proxyRunning, ipInfo, config?.selectionIntent]);
+  }, [displayServerId, currentServer, latencyMap, testedAt, proxyRunning, measurementConnected, ipInfo, config?.selectionIntent]);
 
   const tsId = currentServer?.protocol?.toLowerCase() === 'tailscale' ? currentServer.id : undefined;
   const tsLoggedIn = useAppStore((s) => (tsId ? !!s.tailscaleLoginStates[tsId] : false));
@@ -397,7 +398,7 @@ export function MobileHomeScreen({ trafficHistory }: { trafficHistory?: RefObjec
    */
   const directRoute = routing === 'direct' || isDirectSelection(displayServerId);
   const exitRegionRaw = !hideExit
-    ? resolveExitRegion(proxyRunning && !directRoute, ipInfo?.proxy, ipInfo?.direct)
+    ? resolveExitRegion(measurementConnected && !directRoute, ipInfo?.proxy, ipInfo?.direct)
     : { kind: 'none' as const };
   const exitRegion =
     exitRegionRaw.kind === 'text'
@@ -429,7 +430,7 @@ export function MobileHomeScreen({ trafficHistory }: { trafficHistory?: RefObjec
   // A route switch can precede the next unlock frame. Do not label the old proxy's
   // service results as observations of the direct exit.
   const directUnlockCurrent = !!ipInfo?.direct?.ip && unlock.egress?.ip === ipInfo.direct.ip;
-  const visibleUnlockVms = proxyRunning && directRoute && !directUnlockCurrent && !unlock.running
+  const visibleUnlockVms = measurementConnected && directRoute && !directUnlockCurrent && !unlock.running
     ? unlockVms.map((service) => ({ ...service, result: { status: 'idle' as const } }))
     : unlockVms;
 
@@ -598,18 +599,17 @@ export function MobileHomeScreen({ trafficHistory }: { trafficHistory?: RefObjec
    * 只监听事件会在那些路径上永远停在「检测中」（这条逐字取自桌面 `HomeScreen.tsx:774`）。
    */
   const runNetworkCheck = useCallback(() => {
-    if (checkRun.current.busy || latencyCheck.view.busy) return;
+    const { proxyStatus, unlock } = useAppStore.getState();
+    if (checkRun.current.busy || ((proxyStatus?.running || iosMeasurementSession(proxyStatus)) &&
+      (unlock.running || unlockCooldownRemaining(unlock.lastRunAt) > 0))) return;
     checkRun.current.busy = true;
     const generation = ++checkRun.current.generation;
-    const startedRunning = useAppStore.getState().proxyStatus?.running === true;
-    const startedAt = useAppStore.getState().proxyStatus?.startTime;
+    const startedRunning = proxyStatus?.running === true;
+    const startedAt = proxyStatus?.startTime;
     const startedServerId = useAppStore.getState().selectedServerId;
     const startedRouting = getEffectiveConfig()?.proxyMode ?? 'smart';
     const startedConfig = JSON.stringify(getEffectiveConfig());
-    const latestUnlock = useAppStore.getState().unlock;
-    const latencyOnly = startedRunning
-      && (latestUnlock.running || unlockCooldownRemaining(latestUnlock.lastRunAt) > 0);
-    const requestId = normalMainRequired && !latencyOnly ? crypto.randomUUID() : null;
+    const requestId = normalMainRequired ? crypto.randomUUID() : null;
     checkRun.current.requestId = requestId;
     checkRun.current.backendRequested = false;
     setManualCheckBusy(true);
@@ -618,16 +618,13 @@ export function MobileHomeScreen({ trafficHistory }: { trafficHistory?: RefObjec
       && checkRun.current.generation === generation
       && useAppStore.getState().unlock === requestedUnlockState;
     void runWrite('network-check', async () => {
-      if (latencyOnly) {
-        await latencyCheck.runCurrent();
-        return;
-      }
       if (requestId) {
-        if (!await requestIOSMeasurementConsent()) return;
+        const allowStart = await measurementStartPermission();
+        if (allowStart === null) return;
         if (!checkRun.current.alive || checkRun.current.generation !== generation
           || JSON.stringify(getEffectiveConfig()) !== startedConfig || useAppStore.getState().selectedServerId !== startedServerId) return;
         checkRun.current.backendRequested = true;
-        const result = await unlockApi.manualCheck(requestId, true);
+        const result = await unlockApi.manualCheck(requestId, true, allowStart);
         const previous = useAppStore.getState().proxyStatus;
         const current = await api.proxy.getStatus();
         const state = useAppStore.getState();
@@ -636,14 +633,12 @@ export function MobileHomeScreen({ trafficHistory }: { trafficHistory?: RefObjec
           || JSON.stringify(getEffectiveConfig()) !== startedConfig
           || !manualNetworkContextMatches(result.context, requestId, current)
           || (state.proxyStatus !== previous && !manualNetworkContextMatches(result.context, requestId, state.proxyStatus))) return;
-        state.setProxyStatus(current);
+        if (state.proxyStatus === previous) state.setProxyStatus(current);
         if (result.ipInfo.data) setIpInfo(result.ipInfo.data);
         if (ownsUnlockDisplay()) {
           if (result.unlock.data) applyUnlockSnapshot(result.unlock.data);
           else state.setUnlock({ running: false });
         }
-        // The same explicit network action also refreshes the current RTT, after ready.
-        await latencyCheck.runCurrent(true);
         const failures = [result.ipInfo.error && t('prerequisite.ipInfoFailed'),
           result.unlock.error && t('prerequisite.unlockFailed')].filter(Boolean);
         if (failures.length) throw new Error(failures.join(' '));
@@ -654,7 +649,6 @@ export function MobileHomeScreen({ trafficHistory }: { trafficHistory?: RefObjec
       const [ip, services] = await Promise.allSettled([
         api.ipInfo.get(true, true),
         unlockApi.run(true),
-        latencyCheck.runCurrent(),
       ] as const);
       const currentState = useAppStore.getState();
       const current = currentState.proxyStatus;
@@ -677,7 +671,7 @@ export function MobileHomeScreen({ trafficHistory }: { trafficHistory?: RefObjec
       if (requestId && requested && ownsUnlockDisplay()) useAppStore.getState().setUnlock({ running: false });
       if (checkRun.current.alive) setManualCheckBusy(false);
     });
-  }, [runWrite, beginUnlockCheck, applyUnlockSnapshot, setIpInfo, normalMainRequired, latencyCheck, t]);
+  }, [runWrite, beginUnlockCheck, applyUnlockSnapshot, setIpInfo, normalMainRequired, t]);
 
   const onUseAsExit = useCallback(
     (server: ServerConfig) => {
@@ -895,13 +889,10 @@ export function MobileHomeScreen({ trafficHistory }: { trafficHistory?: RefObjec
         ? { pending: iosProfileRemovalPending, onRemove: onRemoveIosVpnProfile, canRecover: offerIosProfileRecovery }
         : undefined}
       onNetworkCheck={runNetworkCheck}
-      networkCheckBusy={manualCheckBusy || latencyCheck.view.busy === true}
-      networkCheckTip={proxyRunning && unlock.running ? t('home.unlockRunningLatencyOnly') : unlockCooldown ? t('home.unlockCooldown') : t('home.networkCheckTip')}
-      latencyCheck={{
-        ...latencyCheck.view,
-        onRunCurrent: () => { if (!checkRun.current.busy) latencyCheck.view.onRunCurrent(); },
-        onRunAll: () => { if (!checkRun.current.busy) latencyCheck.view.onRunAll(); },
-      }}
+      networkCheckBusy={manualCheckBusy || (measurementConnected && unlock.running)}
+      networkCheckCooling={unlockCooldown}
+      networkCheckTip={t('mobileHome.networkCheckHelp')}
+      latencyCheck={latencyCheck}
       tsExitWarning={tsExitWarning}
       onTsExitAction={onTsExitAction}
       pickerOpen={pickerOpen}
@@ -924,9 +915,9 @@ export function MobileHomeScreen({ trafficHistory }: { trafficHistory?: RefObjec
       exitFlagSrc={
         exitRegion.kind === 'flag' ? (countryCodeToFlagAsset(exitRegion.code)?.src ?? null) : null
       }
-      exitIsDirect={!hideExit && (!proxyRunning || directRoute)}
+      exitIsDirect={!hideExit && (!measurementConnected || directRoute)}
       exitProbing={!hideExit && ipInfo?.loading === true}
-      exitIp={hideExit ? null : privacyMode ? '••••' : (proxyRunning && !directRoute ? ipInfo?.proxy?.ip : ipInfo?.direct?.ip) ?? null}
+      exitIp={hideExit ? null : privacyMode ? '••••' : (measurementConnected && !directRoute ? ipInfo?.proxy?.ip : ipInfo?.direct?.ip) ?? null}
       onSetRouting={onSetRouting}
       unlock={visibleUnlockVms}
       unlockCheckedLabel={checkedLabel(t, unlock.checkedAt)}

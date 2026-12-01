@@ -180,6 +180,7 @@ export interface HomeScreenViewProps {
   readonly iosProfileRecovery?: { pending: boolean; onRemove: () => void; canRecover?: boolean };
   readonly onNetworkCheck: () => void;
   readonly networkCheckBusy: boolean;
+  readonly networkCheckCooling?: boolean;
   readonly networkCheckTip: string;
   /** Measured node latency; independent from IP and service reachability. */
   readonly latencyCheck?: LatencyCheckVM;

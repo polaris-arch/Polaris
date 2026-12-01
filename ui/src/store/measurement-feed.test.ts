@@ -116,6 +116,21 @@ describe('one authoritative ledger feed', () => {
     expect(useLatencyStore.getState().latencyMap).toEqual({});
     expect(useLatencyStore.getState().readError).toBe(false);
   });
+  it('displays the matched iOS measurement cohort and withdraws it when replaced', async () => {
+    const session = { running: false, mainGeneration: 7, iosSystemVpn: 'ready' as const,
+      iosMeasurement: { serverId: 'a', epoch: 'first' } };
+    useAppStore.setState({ proxyStatus: session });
+    const snapshot = measurementFixture(config, { a: 120 });
+    snapshot.startTime = null;
+    snapshot.iosMeasurementEpoch = 'first';
+    snapshot.rows.a.candidate!.identity.instance = { kind: 'main', generation: 7, startTime: null };
+    vi.mocked(api.server.speedTestResultSnapshot).mockResolvedValue(snapshot);
+    cleanup = subscribeLatencyEvents(); await tick();
+    expect(useLatencyStore.getState().latencyMap.a).toBe(120);
+    useAppStore.setState({ proxyStatus: { ...session, iosMeasurement: { serverId: 'a', epoch: 'successor' } } });
+    await tick();
+    expect(useLatencyStore.getState().snapshot).toBeNull();
+  });
   it('retains expired values for display while excluding them from latency selection', () => {
     const snapshot = measurementFixture(config, { a: 30, b: null });
     useLatencyStore.getState().applySnapshot(snapshot, config.servers, 2001);

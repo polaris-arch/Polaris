@@ -1,4 +1,4 @@
-import { MeasurementLabel } from '../MeasurementLabel';
+import { MeasurementLabel, mobileLatencyLevel } from '../MeasurementLabel';
 import { MobileSpeedTestProgress } from '../MobileSpeedTestProgress';
 import { HomeNodePickerList } from './HomeNodePickerList';
 import { RuleHitButton } from './RuleHitButton';
@@ -18,7 +18,7 @@ import type {
   WriteControlId,
 } from './view-model';
 import { HOME_CARD_ORDER } from './view-model';
-import { fmtBytes, fmtRate, latLevel } from '@/components/screens/shared/format';
+import { fmtBytes, fmtRate } from '@/components/screens/shared/format';
 import { useNodeSortStore } from '@/store/use-node-sort-store';
 import { timedTrafficPath, scaleMax, trafficObservationLabel } from './traffic-buffer';
 
@@ -639,10 +639,10 @@ export function HomeScreenView(props: HomeScreenViewProps): ReactElement {
   const hasSystemVpn = props.iosSystemVpn !== undefined || props.systemVpn !== undefined;
   const currentLatencyLevel = props.node.kind !== 'node' || props.node.latencyStale ||
     props.latencyCheck?.busyKind === 'current'
-    ? 'none' : latLevel(props.node.latencyMs);
+    ? 'none' : mobileLatencyLevel(props.node.latencyMs);
   const allSpeedTest = latencyCheck && (
     <button type="button" className="h-latency-action" onClick={latencyCheck.onRunAll}
-      disabled={props.networkCheckBusy || latencyCheck.allUnavailable !== null || latencyCheck.busy || latencyCheck.busyKind !== null}
+      disabled={latencyCheck.allUnavailable !== null || latencyCheck.busy || latencyCheck.busyKind !== null}
       aria-busy={latencyCheck.busyKind === 'all'}>
       {t(latencyCheck.busyKind === 'all' ? 'mobileHome.allSpeedTestBusy' : 'mobileHome.allSpeedTest')}
     </button>
@@ -665,7 +665,7 @@ export function HomeScreenView(props: HomeScreenViewProps): ReactElement {
         <div className="h-header-actions">
           <span className={`h-runchip s-${visibleCore}`}>
             <i className="h-dot" aria-hidden="true" />
-            {t(systemVpn === 'ready' ? 'mobileHome.systemVpnReady' : CORE_KEY[visibleCore])}
+            {t(systemVpn === 'ready' && iosSystemVpn === undefined ? 'mobileHome.systemVpnReady' : CORE_KEY[visibleCore])}
           </span>
           <button
             type="button"
@@ -778,7 +778,7 @@ export function HomeScreenView(props: HomeScreenViewProps): ReactElement {
                     : props.node.kind !== 'node'
                       ? props.latencyCheck.blockedStatus
                       : props.node.serverId
-                        ? <MeasurementLabel serverId={props.node.serverId} displayedServer={props.node.displayedServer} purpose="current" translate={t} />
+                        ? <MeasurementLabel serverId={props.node.serverId} displayedServer={props.node.displayedServer} purpose="current" translate={t} mobileGrade />
                       : props.node.latencyMs === undefined
                         ? props.latencyCheck.blocked ? props.latencyCheck.blockedStatus : t('home.unlockStatus.idle')
                         : props.node.latencyMs === null
@@ -791,9 +791,9 @@ export function HomeScreenView(props: HomeScreenViewProps): ReactElement {
                   details={<p>{props.latencyCheck.blocked}</p>} />}
               </span>
               <span className="h-latency-actions">
-                {props.node.kind === 'node' && (
+                {(props.node.kind === 'node' || (props.iosSystemVpn === 'ready' && props.latencyCheck.blocked === null)) && (
                   <button type="button" className="h-latency-action" onClick={props.latencyCheck.onRunCurrent}
-                    disabled={props.networkCheckBusy || props.latencyCheck.blocked !== null || (props.latencyCheck.busy || props.latencyCheck.busyKind !== null)}
+                    disabled={props.latencyCheck.blocked !== null || props.latencyCheck.busy || props.latencyCheck.busyKind !== null}
                     aria-busy={props.latencyCheck.busyKind === 'current'}>
                     {t('mobileHome.currentSpeedTest')}
                   </button>
@@ -936,7 +936,7 @@ export function HomeScreenView(props: HomeScreenViewProps): ReactElement {
                 className="h-check-btn"
                 data-write-control="network-check"
                 onClick={props.onNetworkCheck}
-                disabled={props.networkCheckBusy}
+                disabled={props.networkCheckBusy || props.networkCheckCooling}
                 aria-busy={props.networkCheckBusy}
               >
                 {/* 陈旧结果保留圆点，但时间戳必须**如实变老**，不许悄悄重渲染成刚测过。 */}

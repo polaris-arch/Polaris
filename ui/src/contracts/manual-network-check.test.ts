@@ -6,6 +6,12 @@ describe('manual network receipt binding', () => {
   it('accepts the main prepared by this request, including a stopped-to-ready transition', () => {
     expect(manualNetworkContextMatches(context, 'requested', { running: true, mainGeneration: 7, startTime: 1200 })).toBe(true);
     expect(manualNetworkContextMatches({ ...context, startTime: undefined }, 'requested', { running: true, mainGeneration: 7 })).toBe(true);
+    const restored = { running: false, mainGeneration: 7, iosSystemVpn: 'ready',
+      iosMeasurement: { serverId: 'active', epoch: 'live' } } as const;
+    const receipt = { ...context, startTime: undefined, iosMeasurementEpoch: 'live' };
+    expect(manualNetworkContextMatches(receipt, 'requested', restored)).toBe(true);
+    expect(manualNetworkContextMatches({ ...receipt, iosMeasurementEpoch: 'previous' }, 'requested', restored)).toBe(false);
+    expect(manualNetworkContextMatches(receipt, 'requested', { ...restored, iosMeasurement: undefined })).toBe(false);
   });
   it('rejects a stop, replaced main, unknown status, stale request, or changed start time', () => {
     for (const status of [null, { running: false, mainGeneration: 7, startTime: 1200 },

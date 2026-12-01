@@ -211,8 +211,8 @@ export const serverApi = {
   },
 
   /** 测试指定服务器延迟，不传则测试所有服务器。 */
-  async speedTest(serverIds?: string[]): Promise<SpeedTestInvokeResult> {
-    return invoke(IPC_CHANNELS.SERVER_SPEED_TEST, { serverIds });
+  async speedTest(serverIds?: string[], allowStart = false, currentOnly = false): Promise<SpeedTestInvokeResult> {
+    return invoke(IPC_CHANNELS.SERVER_SPEED_TEST, { serverIds, allowStart, currentOnly });
   },
 
   /** 订阅测速单个节点完成事件（流式增量显示，不等队列）。 */

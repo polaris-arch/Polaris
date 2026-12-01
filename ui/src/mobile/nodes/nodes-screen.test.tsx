@@ -2169,14 +2169,16 @@ describe('⑫ 行内颜色角色：延迟分档色 + 角标族', () => {
     expect(unmeasured).not.toContain('42 ms');
   });
 
-  it('文案与档位色同源：写着「超时」的那一格必须是 dead，不是中性色', () => {
+  it('可见测量结果区分慢速、超时和过期', () => {
+    const slow = render({ rows: [row('x', { latencyMs: 900 })] });
+    expect(slow).toContain('900 ms');
+    expect(slow).toContain('data-mobile-latency="slow"');
     const html = render({ rows: [row('x', { latencyMs: null })] });
     expect(html).toContain('nodes.timeout');
-    expect(html).toContain('class="mn-lat dead"');
-    // 反向对照：陈旧那一格写的是「陈旧」且色退回 none —— 两句话不许互相拆台。
+    expect(html).toContain('data-mobile-latency="dead"');
     const stale = render({ rows: [row('x', { latencyMs: 42, latencyStale: true })] });
     expect(stale).toContain('measurement.expired');
-    expect(stale).toContain('class="mn-lat none"');
+    expect(stale).toContain('data-mobile-latency="none"');
   });
 
   it('CSS 侧五档都有规则，且颜色角色逐条对齐桌面（`--ok`/`--flow-hi`/`--warn`/`--err`/`--fg-faint`）', () => {
