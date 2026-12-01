@@ -1,22 +1,54 @@
 # Polaris
 
-<div align="center">
-
 **简体中文** · [English](README.en.md) · [繁體中文](README.zh-TW.md) · [Русский](README.ru.md) · [فارسی](README.fa.md)
 
-[![release](https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fapi.github.com%2Frepos%2Fpolaris-arch%2FPolaris%2Freleases%2Flatest&query=%24.tag_name&style=flat-square&color=0E98A4&label=release)](https://github.com/polaris-arch/Polaris/releases/latest)
-[![sing-box](https://img.shields.io/badge/sing--box-1.15-0E98A4?style=flat-square)](https://github.com/polaris-arch/sing-box-polaris)
-[![platform](https://img.shields.io/badge/platform-Windows%20%C2%B7%20macOS%20%C2%B7%20Linux%20%C2%B7%20Android-0E98A4?style=flat-square)](#安装)
-[![license](https://img.shields.io/badge/license-MIT-0E98A4?style=flat-square)](LICENSE)
-[![stars](https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fapi.github.com%2Frepos%2Fpolaris-arch%2FPolaris&query=%24.stargazers_count&style=flat-square&color=0E98A4&label=stars)](https://github.com/polaris-arch/Polaris/stargazers)
+**Polaris（北极星）** 是一款基于 [sing-box-polaris](https://github.com/polaris-arch/sing-box-polaris) 的跨平台代理客户端。管理节点和订阅，按规则分流，并查看连接、出口和实时流量。
 
-</div>
+[发布与下载](https://github.com/polaris-arch/Polaris/releases) · [桌面与 Android 构建](docs/build-and-package.md) · [iOS / iPadOS 自行签名](docs/ios-source-build.md) · [使用排障](docs/troubleshooting.md)
 
-**北极星** — 基于 [sing-box-polaris](https://github.com/polaris-arch/sing-box-polaris) 的跨平台网络代理客户端。Tauri 2（Rust + React）。
+## 获取 Polaris
 
-![主页](docs/screenshots/home.png)
+有对应平台安装包时，可从 [GitHub Releases](https://github.com/polaris-arch/Polaris/releases) 下载；以该版本实际提供的附件为准。若暂未提供所需安装包，可按构建文档自行构建。
+
+| 平台 | 获取方式 |
+|---|---|
+| macOS | DMG，按 Apple Silicon / Intel 选择 |
+| Windows | x64 安装版或便携版 |
+| Linux | amd64 DEB 或 AppImage |
+| Android | ARM64、ARMv7 或通用 APK（两种 ARM 架构，不含 x86） |
+| iOS / iPadOS | 自行构建和签名；不提供公开 IPA |
+
+## 界面预览
+
+![桌面首页](docs/screenshots/home.png)
+
+<p align="center">
+<img src="docs/screenshots/mobile-home.png" width="235" alt="移动首页">
+<img src="docs/screenshots/mobile-nodes.png" width="235" alt="节点与订阅">
+<img src="docs/screenshots/mobile-rules.png" width="235" alt="分流规则">
+</p>
+
+界面由 Polaris 前端使用示例数据渲染；移动图展示应用内界面，不包含系统原生控件。
+
+<details>
+<summary>更多桌面界面</summary>
+
+<img src="docs/screenshots/nodes.png" width="46%" alt="节点管理">
+<img src="docs/screenshots/rules.png" width="46%" alt="分流规则">
+<img src="docs/screenshots/connections.png" width="46%" alt="实时连接">
+<img src="docs/screenshots/settings.png" width="46%" alt="设置">
+
+</details>
 
 ## 功能
+
+- **接管与分流**：TUN 接管；桌面支持系统代理和本地端口。提供智能、全局、直连模式和自定义分流规则。
+- **节点与组网**：管理订阅、自建节点及组网连接，支持节点测速。
+- **连接诊断**：查看连接拓扑、规则命中与实时日志，按需检测流媒体和 AI 服务可用性。
+- **DNS 与配置**：支持 FakeIP、DoH / DoT、配置备份与恢复。
+
+<details>
+<summary>完整能力与协议</summary>
 
 | 领域 | 能力 |
 |---|---|
@@ -43,35 +75,11 @@
 
 3. MASQUE 使用 sing-box 自有实现，不支持 Cloudflare 官方的 MASQUE 接入（包括 WARP 的 MASQUE 接入）。此限制仅针对该接入方式。
 
-<table>
-<tr>
-<td width="50%"><img src="docs/screenshots/nodes.png" alt="节点"><br><sub>节点管理与测速</sub></td>
-<td width="50%"><img src="docs/screenshots/rules.png" alt="规则"><br><sub>自定义分流规则</sub></td>
-</tr>
-<tr>
-<td><img src="docs/screenshots/connections.png" alt="连接"><br><sub>实时连接</sub></td>
-<td><img src="docs/screenshots/settings.png" alt="设置"><br><sub>设置</sub></td>
-</tr>
-</table>
+</details>
 
 ## 安装
 
-正式包发布后，可从 [Releases](https://github.com/polaris-arch/Polaris/releases) 下载对应平台安装包；源码或 CI 验证通过不表示已有公开下载。
-
-当前发布流程按 [release-assets.mjs](scripts/release-assets.mjs) 使用以下文件名，`<version>` 为应用版本（不含 `v` 前缀）。macOS 按 Apple Silicon / Intel 分包，Windows 为 x64，Linux 为 amd64；Android 依次为 ARM64、ARMv7 和 universal，universal 仅含这两种 ARM 架构，不含 x86。下载时以所选 Release 的实际附件为准，并用同页 `SHA256SUMS` 核对文件。
-
-| 平台 | 文件 |
-|---|---|
-| macOS | `Polaris_<version>_aarch64-mac.dmg` / `Polaris_<version>_x64-mac.dmg` |
-| Windows | `Polaris_<version>_x64-win-setup.exe` / `Polaris_<version>_x64-win-Portable.zip` |
-| Linux | `Polaris_<version>_amd64-linux.deb` / `Polaris_<version>_amd64-linux.AppImage` |
-| Android | `Polaris_<version>_arm64-v8a-android.apk` / `Polaris_<version>_armeabi-v7a-android.apk` / `Polaris_<version>_universal-android.apk` |
-
-桌面安装包当前不做付费代码签名，首次启动需按平台放行。
-
-Windows 安装器不内嵌 WebView2 Runtime；系统缺失时会联网获取。精简版 / LTSC 或便携版用户若缺少
-Runtime，请先从微软官方下载并安装 [Microsoft Edge WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/)。
-Polaris 不提供离线 WebView2 安装包。
+下载时如有 `SHA256SUMS`，请核对文件摘要。Windows 如缺少 WebView2，请安装[微软官方 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/)。
 
 ### macOS 首次安装
 
@@ -102,28 +110,7 @@ SmartScreen 提示时选择「更多信息」→「仍要运行」。
 
 ## 构建
 
-以下供维护者构建当前源码；源码构建成功不等于已发布安装包通过运行验收。平台依赖、移动端工具链与打包约定见下方构建文档。
-
-源码构建入口：[桌面与 Android](docs/build-and-package.md) · [iOS / iPadOS](docs/ios-source-build.md) · [移动内核与固定工具链](scripts/mobile-core/README.md)。
-
-iOS 目前不提供 IPA 或越狱包，越狱兼容性未验证。非越狱设备自行签名需具备 Network Extension 能力的 Apple Developer Program 账号，以及匹配 App、PacketTunnel 和 App Group 权限的 [provisioning profiles](https://developer.apple.com/documentation/technotes/tn3125-inside-code-signing-provisioning-profiles)；免费 [Personal Team 不支持 NE provider](https://developer.apple.com/forums/thread/128767)，侧载本身不会授予这些权限。编译成功或安装成功均不能替代运行验收。
-
-需要 Rust stable、Node.js 24+（CI 当前使用 Node 26）、pnpm 11.24.0、Go、[Tauri CLI 2](https://v2.tauri.app/)。
-
-请按[完整桌面构建步骤](docs/build-and-package.md#打包出安装包)依次准备工具链与 protoc/PATH、固定内核、helper（Windows 另含 cleaner）及安装身份清单，再编译 App。仅拉内核后运行 `tauri build` 不足以生成可用的完整安装包。
-
-内核不入库，打包前必须拉。平台 `--config` 不可省：缺了会打出**没有内核的包**，且构建期零报错，
-直到运行期才暴露。完整说明、CI 分工、Windows 安装器与更新器选包契约见
-[构建与打包](docs/build-and-package.md)。
-
-开发门禁：
-
-```bash
-cargo fmt --all -- --check
-cargo clippy --workspace --all-targets -- -D warnings
-cargo test --workspace
-cd ui && npx pnpm@11.24.0 test
-```
+完整构建步骤、依赖与打包约定见[桌面与 Android](docs/build-and-package.md)、[iOS / iPadOS](docs/ios-source-build.md)及[移动内核与工具链](scripts/mobile-core/README.md)。iOS 自签需要具备 Network Extension 能力的 Apple Developer Program 账号和匹配的签名配置；免费 Personal Team 不适用。
 
 ## 架构
 
@@ -146,9 +133,6 @@ Android 将 libbox 载入应用进程，采用移动端 VPN 集成，不使用�
 | [docs/architecture.md](docs/architecture.md) | 当前分层、运行事务、DNS/路由、特权边界与大文件判定准则 |
 | [docs/build-and-package.md](docs/build-and-package.md) | 构建、CI、打包不变量、更新器选包契约 |
 | [docs/troubleshooting.md](docs/troubleshooting.md) | MASQUE 兼容限制、不签名说明、白屏 / 花屏 / GPU 崩溃排障 |
-
-截图由 `node scripts/capture-screenshots.mjs` 生成：无头 Chrome 渲染前端构建产物 + 注入桩数据，
-不需要装应用或起内核。
 
 ## 上游
 
@@ -185,13 +169,3 @@ Polaris 自身源码 MIT（见 `LICENSE`）。**但产物的分发条款按平�
   sing-box-for-android。取用 APK 的人得到 GPLv3，只取本仓 MIT 源文件的人仍得到 MIT。
 
 第三方组件与完整论述见 `NOTICE`。
-
-## Star 趋势
-
-<a href="https://www.star-history.com/?repos=polaris-arch%2FPolaris&type=date&legend=top-left">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/chart?repos=polaris-arch/Polaris&type=date&theme=dark&legend=top-left&sealed_token=TJg9RA5l3wyd1IgSMMq05QxhNvxS_OcrWbDJxZuwdUwgs-zVIBeoZz2j6swI3y5BxlztkoJMSkkxL6ZbZtw6oyqaRHZSAv0ZS60aVPPuBMdvm8tkxUjyKN1ttiVtPUwJEKObGpBH7BsPhjr6JwFfl_20UYjxgRVOq_V_Q6gKleib6K8LqP3K3nSwPvIJ" />
-    <source media="(prefers-color-scheme: light)" srcset="https://api.star-history.com/chart?repos=polaris-arch/Polaris&type=date&legend=top-left&sealed_token=TJg9RA5l3wyd1IgSMMq05QxhNvxS_OcrWbDJxZuwdUwgs-zVIBeoZz2j6swI3y5BxlztkoJMSkkxL6ZbZtw6oyqaRHZSAv0ZS60aVPPuBMdvm8tkxUjyKN1ttiVtPUwJEKObGpBH7BsPhjr6JwFfl_20UYjxgRVOq_V_Q6gKleib6K8LqP3K3nSwPvIJ" />
-    <img alt="Polaris Star History Chart" src="https://api.star-history.com/chart?repos=polaris-arch/Polaris&type=date&legend=top-left&sealed_token=TJg9RA5l3wyd1IgSMMq05QxhNvxS_OcrWbDJxZuwdUwgs-zVIBeoZz2j6swI3y5BxlztkoJMSkkxL6ZbZtw6oyqaRHZSAv0ZS60aVPPuBMdvm8tkxUjyKN1ttiVtPUwJEKObGpBH7BsPhjr6JwFfl_20UYjxgRVOq_V_Q6gKleib6K8LqP3K3nSwPvIJ" />
-  </picture>
-</a>

@@ -1,22 +1,54 @@
 # Polaris
 
-<div align="center">
-
 [简体中文](README.md) · [English](README.en.md) · [繁體中文](README.zh-TW.md) · **Русский** · [فارسی](README.fa.md)
 
-[![release](https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fapi.github.com%2Frepos%2Fpolaris-arch%2FPolaris%2Freleases%2Flatest&query=%24.tag_name&style=flat-square&color=0E98A4&label=release)](https://github.com/polaris-arch/Polaris/releases/latest)
-[![sing-box](https://img.shields.io/badge/sing--box-1.15-0E98A4?style=flat-square)](https://github.com/polaris-arch/sing-box-polaris)
-[![platform](https://img.shields.io/badge/platform-Windows%20%C2%B7%20macOS%20%C2%B7%20Linux%20%C2%B7%20Android-0E98A4?style=flat-square)](#установка)
-[![license](https://img.shields.io/badge/license-MIT-0E98A4?style=flat-square)](LICENSE)
-[![stars](https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fapi.github.com%2Frepos%2Fpolaris-arch%2FPolaris&query=%24.stargazers_count&style=flat-square&color=0E98A4&label=stars)](https://github.com/polaris-arch/Polaris/stargazers)
+**Polaris** — кроссплатформенный прокси-клиент на базе [sing-box-polaris](https://github.com/polaris-arch/sing-box-polaris). Управляйте узлами и подписками, задавайте правила маршрутизации и отслеживайте соединения, выходные узлы и трафик.
 
-</div>
+[Релизы и загрузки](https://github.com/polaris-arch/Polaris/releases) · [Сборка для ПК и Android](docs/build-and-package.en.md) · [Сборка и подпись для iOS / iPadOS](docs/ios-source-build.md) · [Устранение неполадок](docs/troubleshooting.ru.md)
 
-**Polaris** — кроссплатформенный клиент сетевого прокси на базе [sing-box-polaris](https://github.com/polaris-arch/sing-box-polaris). Tauri 2 (Rust + React).
+## Как получить Polaris
 
-![Главная](docs/screenshots/home.png)
+Готовые пакеты доступны в [GitHub Releases](https://github.com/polaris-arch/Polaris/releases) после публикации. Ориентируйтесь на файлы выбранного релиза. Если нужного пакета нет, воспользуйтесь инструкцией по сборке.
+
+| Платформа | Варианты установки |
+|---|---|
+| macOS | DMG для Apple Silicon или Intel |
+| Windows | Установщик x64 или портативная версия |
+| Linux | DEB или AppImage для amd64 |
+| Android | APK для ARM64, ARMv7 или универсальный APK (обе архитектуры ARM, без x86) |
+| iOS / iPadOS | Сборка и подпись из исходников; публичного IPA нет |
+
+## Интерфейс
+
+![Главный экран на ПК](docs/screenshots/home.png)
+
+<p align="center">
+<img src="docs/screenshots/mobile-home.png" width="235" alt="Главный экран">
+<img src="docs/screenshots/mobile-nodes.png" width="235" alt="Узлы и подписки">
+<img src="docs/screenshots/mobile-rules.png" width="235" alt="Правила маршрутизации">
+</p>
+
+Снимки сделаны в интерфейсе Polaris с демонстрационными данными. На мобильных снимках показан интерфейс приложения без системных элементов.
+
+<details>
+<summary>Другие экраны на ПК</summary>
+
+<img src="docs/screenshots/nodes.png" width="46%" alt="Управление узлами">
+<img src="docs/screenshots/rules.png" width="46%" alt="Маршрутизация">
+<img src="docs/screenshots/connections.png" width="46%" alt="Текущие соединения">
+<img src="docs/screenshots/settings.png" width="46%" alt="Настройки">
+
+</details>
 
 ## Возможности
+
+- **Перехват и маршрутизация:** TUN, системный прокси и локальные порты на ПК, режимы smart/global/direct и пользовательские правила.
+- **Узлы и частные сети:** подписки, собственные узлы, подключения к частным сетям и измерение задержки.
+- **Диагностика:** топология соединений, срабатывания правил, журналы в реальном времени и проверка доступности стриминговых и ИИ-сервисов.
+- **DNS и настройки:** FakeIP, DoH / DoT, резервное копирование и восстановление конфигурации.
+
+<details>
+<summary>Все возможности и протоколы</summary>
 
 | Область | Функции |
 |---|---|
@@ -43,33 +75,11 @@
 
 3. MASQUE использует собственную реализацию sing-box и не поддерживает подключение к официальному сервису MASQUE Cloudflare, включая WARP через MASQUE. Ограничение относится именно к этому способу подключения.
 
-<table>
-<tr>
-<td width="50%"><img src="docs/screenshots/nodes.png" alt="Узлы"><br><sub>Управление узлами и тесты скорости</sub></td>
-<td width="50%"><img src="docs/screenshots/rules.png" alt="Правила"><br><sub>Свои правила маршрутизации</sub></td>
-</tr>
-<tr>
-<td><img src="docs/screenshots/connections.png" alt="Соединения"><br><sub>Соединения в реальном времени</sub></td>
-<td><img src="docs/screenshots/settings.png" alt="Настройки"><br><sub>Настройки</sub></td>
-</tr>
-</table>
+</details>
 
 ## Установка
 
-После публикации релиза установочные пакеты будут доступны в [Releases](https://github.com/polaris-arch/Polaris/releases). Успешная проверка исходников или CI сама по себе не означает наличия публичных пакетов.
-
-Текущий процесс выпуска использует имена файлов из [release-assets.mjs](scripts/release-assets.mjs); `<version>` — версия приложения без префикса `v`. Для macOS предусмотрены отдельные пакеты Apple Silicon / Intel, для Windows — x64, для Linux — amd64. Пакеты Android перечислены в порядке ARM64, ARMv7 и universal; universal содержит только эти две архитектуры ARM, без x86. Наличие загрузок определяется фактическими файлами выбранного релиза. Проверьте файлы по `SHA256SUMS` на странице релиза.
-
-| Платформа | Файл |
-|---|---|
-| macOS | `Polaris_<version>_aarch64-mac.dmg` / `Polaris_<version>_x64-mac.dmg` |
-| Windows | `Polaris_<version>_x64-win-setup.exe` / `Polaris_<version>_x64-win-Portable.zip` |
-| Linux | `Polaris_<version>_amd64-linux.deb` / `Polaris_<version>_amd64-linux.AppImage` |
-| Android | `Polaris_<version>_arm64-v8a-android.apk` / `Polaris_<version>_armeabi-v7a-android.apk` / `Polaris_<version>_universal-android.apk` |
-
-Настольные пакеты не подписываются платным сертификатом подписи кода; при первом запуске может потребоваться ручное разрешение.
-
-Установщик Windows не содержит встроенного WebView2 Runtime; при его отсутствии в системе он загружается из сети. Если у вас урезанная сборка / LTSC или портативная версия без Runtime, сначала установите [Microsoft Edge WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/) с сайта Microsoft. Polaris не поставляет офлайн-установщик WebView2.
+Если опубликован файл `SHA256SUMS`, проверьте контрольную сумму. При отсутствии WebView2 установите [официальную среду Microsoft](https://developer.microsoft.com/microsoft-edge/webview2/).
 
 ### Первая установка на macOS
 
@@ -109,26 +119,7 @@ macOS может сообщить, что приложение «поврежд�
 
 ## Сборка
 
-Раздел предназначен для разработчиков, собирающих текущий исходный код. Успешная сборка исходного кода не подтверждает проверку работы опубликованных пакетов. Зависимости платформ, мобильные инструменты и правила упаковки описаны в руководствах ниже.
-
-Сборка из исходного кода: [настольные платформы и Android](docs/build-and-package.en.md) · [iOS / iPadOS](docs/ios-source-build.md) · [мобильное ядро и фиксированные инструменты](scripts/mobile-core/README.md).
-
-Для iOS сейчас не публикуются IPA или пакеты для jailbreak; совместимость с jailbreak не проверена. Самостоятельная подпись для устройства без jailbreak требует аккаунта Apple Developer Program с возможностью Network Extension и [профилей provisioning](https://developer.apple.com/documentation/technotes/tn3125-inside-code-signing-provisioning-profiles), соответствующих правам App, PacketTunnel и App Group. Бесплатная [Personal Team не поддерживает NE provider](https://developer.apple.com/forums/thread/128767), а установка вне магазина сама по себе не даёт этих прав. Успешная компиляция или установка не заменяет проверку работы.
-
-Требуются Rust stable, Node.js 24+ (в CI сейчас Node 26), pnpm 11.24.0, Go и [Tauri CLI 2](https://v2.tauri.app/).
-
-Следуйте [полной инструкции сборки](docs/build-and-package.en.md#producing-installers): подготовьте инструменты и protoc/PATH, фиксированное ядро, helper (также cleaner в Windows) и манифест идентичности установки, затем собирайте приложение. Одной загрузки ядра и запуска `tauri build` недостаточно для полноценного установочного пакета.
-
-Ядро не хранится в репозитории и должно быть загружено перед сборкой пакета. Платформенный `--config` обязателен: без него получится **пакет без ядра**, причём во время сборки не будет ни одной ошибки — сбой проявится только во время работы. Полное описание, разделение задач в CI и контракт выбора пакета для установщика Windows и обновлятора — в [Сборка и упаковка](docs/build-and-package.en.md).
-
-Проверки разработки:
-
-```bash
-cargo fmt --all -- --check
-cargo clippy --workspace --all-targets -- -D warnings
-cargo test --workspace
-cd ui && npx pnpm@11.24.0 test
-```
+См. [сборку для ПК и Android](docs/build-and-package.en.md), [сборку для iOS / iPadOS](docs/ios-source-build.md) и [мобильное ядро и инструменты](scripts/mobile-core/README.md). Для подписи iOS нужны учётная запись Apple Developer Program с возможностью Network Extension и подходящие профили подписи. Бесплатной Personal Team недостаточно.
 
 ## Архитектура
 
@@ -150,8 +141,6 @@ resources/   Ядро sing-box + libcronet (загружаются при сбо
 | [docs/architecture.md](docs/architecture.md) | Текущие слои, транзакции выполнения, DNS / маршрутизация, границы привилегий и критерии разделения больших файлов (только на китайском) |
 | [docs/build-and-package.en.md](docs/build-and-package.en.md) | Сборка, CI, инварианты упаковки, контракт выбора пакета обновлятором |
 | [docs/troubleshooting.ru.md](docs/troubleshooting.ru.md) | Ограничения совместимости MASQUE, замечания о неподписанных сборках, белый экран / артефакты отрисовки / сбои GPU |
-
-Скриншоты генерируются командой `node scripts/capture-screenshots.mjs`: headless Chrome отрисовывает собранный фронтенд с подставленными тестовыми данными — устанавливать приложение и запускать ядро не нужно.
 
 ## Апстрим
 
@@ -180,13 +169,3 @@ Polaris — это универсальный клиент сетевого пр
 - **Android: целиком GPLv3.** Там sing-box может работать только как libbox, загружаемый в процесс приложения (дескриптор tun доступен только через внутрипроцессный интерфейс), поэтому mere aggregation неприменима; слой Kotlin к тому же портирован из sing-box-for-android под GPLv3. Получая APK, вы получаете GPLv3; беря только MIT-исходники этого репозитория, вы по-прежнему получаете MIT.
 
 Сторонние компоненты и полное обоснование — в `NOTICE`.
-
-## История звёзд
-
-<a href="https://www.star-history.com/?repos=polaris-arch%2FPolaris&type=date&legend=top-left">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/chart?repos=polaris-arch/Polaris&type=date&theme=dark&legend=top-left&sealed_token=TJg9RA5l3wyd1IgSMMq05QxhNvxS_OcrWbDJxZuwdUwgs-zVIBeoZz2j6swI3y5BxlztkoJMSkkxL6ZbZtw6oyqaRHZSAv0ZS60aVPPuBMdvm8tkxUjyKN1ttiVtPUwJEKObGpBH7BsPhjr6JwFfl_20UYjxgRVOq_V_Q6gKleib6K8LqP3K3nSwPvIJ" />
-    <source media="(prefers-color-scheme: light)" srcset="https://api.star-history.com/chart?repos=polaris-arch/Polaris&type=date&legend=top-left&sealed_token=TJg9RA5l3wyd1IgSMMq05QxhNvxS_OcrWbDJxZuwdUwgs-zVIBeoZz2j6swI3y5BxlztkoJMSkkxL6ZbZtw6oyqaRHZSAv0ZS60aVPPuBMdvm8tkxUjyKN1ttiVtPUwJEKObGpBH7BsPhjr6JwFfl_20UYjxgRVOq_V_Q6gKleib6K8LqP3K3nSwPvIJ" />
-    <img alt="Polaris Star History Chart" src="https://api.star-history.com/chart?repos=polaris-arch/Polaris&type=date&legend=top-left&sealed_token=TJg9RA5l3wyd1IgSMMq05QxhNvxS_OcrWbDJxZuwdUwgs-zVIBeoZz2j6swI3y5BxlztkoJMSkkxL6ZbZtw6oyqaRHZSAv0ZS60aVPPuBMdvm8tkxUjyKN1ttiVtPUwJEKObGpBH7BsPhjr6JwFfl_20UYjxgRVOq_V_Q6gKleib6K8LqP3K3nSwPvIJ" />
-  </picture>
-</a>
