@@ -130,7 +130,7 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile backup feedbac
       await page.evaluate(() => { (window as any).__backupRestoreTest.result = { success: true, unavailableInterfaceBindings: 2 }; });
       await restore.click();
       await dialog.getByRole('button', { name: '恢复所选' }).click();
-      await page.locator('.m-toast-ok').getByText('已恢复备份；其中 2 处本机不存在的网卡绑定已改为自动或继承。').waitFor();
+      await page.locator('.m-toast-ok').getByText('已恢复备份；其中 2 处本机不存在的网卡绑定已改为自动或继承', { exact: true }).waitFor();
       expect(await restore.count()).toBe(0);
       expect(await page.locator('[data-hint="backup-actions"]').count()).toBe(0);
       expect(await page.evaluate(() => (window as any).__backupRestoreTest.calls)).toHaveLength(2);

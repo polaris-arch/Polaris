@@ -230,18 +230,18 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS==='1')('five real mounted Auto 
    await takeover.getByRole('button', { name: '系统', exact: true }).click();
    await expect.poll(readTakeover).toEqual({ mode: 'systemProxy', preview: [], dialog: null,
     requests: [{ mode: 'systemProxy', hotOnly: true }] });
-   await expect.poll(async () => (await state(page)).messages).toContainEqual(['success', '已保存 · 系统']);
+   await expect.poll(async () => (await state(page)).messages).toContainEqual(['success', '系统 · 已保存']);
    expect((await state(page)).config.proxyModeType).toBe('manual');
    await takeover.getByRole('button', { name: '本地', exact: true }).click();
    const reversed = [{ mode: 'systemProxy', hotOnly: true }, { mode: 'manual', hotOnly: true }];
    await expect.poll(readTakeover).toEqual({ mode: 'manual', preview: [], dialog: null, requests: reversed });
-   await expect.poll(async () => (await state(page)).messages).toContainEqual(['success', '已保存 · 本地']);
+   await expect.poll(async () => (await state(page)).messages).toContainEqual(['success', '本地 · 已保存']);
    await takeover.getByRole('button', { name: '本地', exact: true }).click();
    const repeated = [...reversed, { mode: 'manual', hotOnly: true }];
    await expect.poll(readTakeover).toEqual({ mode: 'manual', preview: [], dialog: null, requests: repeated });
    await page.evaluate(() => (window as any).__actions.checkpoint());
    expect((await state(page)).messages.filter(([kind]: string[]) => kind === 'success')).toEqual([
-    ['success', '已保存 · 系统'], ['success', '已保存 · 本地'],
+    ['success', '系统 · 已保存'], ['success', '本地 · 已保存'],
    ]);
    await page.evaluate(() => { (window as any).__actions.takeoverNeedsManual = true; });
    await takeover.getByRole('button', { name: 'TUN', exact: true }).click();

@@ -1,6 +1,7 @@
 import { chromium, type Browser } from '@playwright/test';
 import { createServer, type ViteDevServer } from 'vite';
 import path from 'node:path';
+import zhCN from '@/i18n/locales/zh-CN.json';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 // The app-level IPC feed and the actual mobile panel share a browser instance. Synthetic URLs
@@ -1097,7 +1098,7 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile TS attempt lif
       await page.evaluate(() => { (window as any).__tsTest.failProgress = true; });
       await page.locator('.m-form-foot .primary').click();
       await page.waitForFunction(() => (window as any).__tsTest.starts === 1);
-      const message = page.getByText('暂时无法核对本次授权结果。授权可能仍在进行；返回应用时会重试。');
+      const message = page.getByText(zhCN.ts.loginProgressReadFailed, { exact: true });
       await message.waitFor();
       expect(await page.evaluate(() => (window as any).__tsTest.attempt().phase)).toBe('starting');
       await page.evaluate(() => {

@@ -246,7 +246,7 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile explicit manua
       });
       await remove.waitFor({ state: 'detached' });
       expect(await connect.textContent()).toBe('连接');
-      expect((await snapshot(page)).messages).toEqual([['success', 'VPN 配置已移除。']]);
+      expect((await snapshot(page)).messages).toEqual([['success', 'VPN 配置已移除']]);
       await page.evaluate(() => {
         const fixture = (window as any).__manual;
         fixture.failStatus = false;

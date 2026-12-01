@@ -433,7 +433,7 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile picker and mea
     await allHelp.waitFor();
     expect(await all.isDisabled()).toBe(true);
     for(const [trigger,reason] of [
-      [currentHelp,'直连或阻断时不经过代理节点，无法测量节点延迟。'],
+      [currentHelp,'直连或阻断时不经过代理节点，无法测量节点延迟'],
       [allHelp,'无可测节点'],
     ] as const) {
       const bounds=await trigger.boundingBox();
