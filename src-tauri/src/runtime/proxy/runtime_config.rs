@@ -3113,22 +3113,6 @@ impl ProxyRuntime {
                 deps.subscription_update_in_port.unwrap_or(0),
             );
         }
-        if deps.network_canary_port.is_none()
-            && !typed.network_profiles.is_empty()
-            && self
-                .current_config_snapshot()
-                .and_then(|value| serde_json::from_value::<UserConfig>(value).ok())
-                .is_some_and(|old| old.network_profiles.is_empty())
-        {
-            let result = restart_choice(
-                &candidate,
-                "structuralChange",
-                vec!["inbounds.network-canary.listen_port".into()],
-                generation,
-                intent,
-            );
-            return decline(result);
-        }
         let t_candidate = std::time::Instant::now();
         let generate = || {
             match generate_running_candidate(
@@ -3169,6 +3153,45 @@ impl ProxyRuntime {
                 intent,
             ));
         }
+        // Compare with the current R projection, not startup defaults, which may
+        // have diverged after explicit live selection. Snapshot paths are CAS-bound
+        // by the kernel, including automatic URLTest winners.
+        let t_previous = std::time::Instant::now();
+        let previous_outbounds = {
+            let previous = match previous {
+                Ok(value) => value,
+                Err(_) => return decline(RuntimeApplyResult::status("unconfirmed")),
+            };
+            let previous_outcome = match generate_running_candidate(
+                &previous,
+                &baseline.deps,
+                &previous_bindings,
+                &baseline.generated,
+                baseline.android_mesh_id.as_deref(),
+            ) {
+                Ok(value) => value,
+                Err(_) => return decline(RuntimeApplyResult::status("rejected")),
+            };
+            // Disabled or unresolved profiles need no listener. Only the
+            // first effective probe needs a previously unavailable port.
+            if outcome.network_canary.is_none()
+                && outcome.network_canary_required
+                && !previous_outcome.network_canary_required
+            {
+                return decline(restart_choice(
+                    &candidate,
+                    "structuralChange",
+                    vec!["inbounds.network-canary.listen_port".into()],
+                    generation,
+                    intent,
+                ));
+            }
+            match serde_json::to_value(previous_outcome.config.outbounds) {
+                Ok(value) => value,
+                Err(_) => return decline(RuntimeApplyResult::status("rejected")),
+            }
+        };
+        let previous_ms = t_previous.elapsed().as_millis();
         #[cfg(target_os = "android")]
         let mut regenerate = false;
         // A new writer must join the original Core's stop and login custody.
@@ -3279,31 +3302,8 @@ impl ProxyRuntime {
         if inline_custom_rules(&mut content, &typed, &deps.custom_rules_dir).is_err() {
             return decline(RuntimeApplyResult::status("rejected"));
         }
-        // Compare with the current R projection, not startup defaults, which may
-        // have diverged after explicit live selection. Snapshot paths are CAS-bound
-        // by the kernel, including automatic URLTest winners.
-        let previous = match previous {
-            Ok(value) => value,
-            Err(_) => return decline(RuntimeApplyResult::status("unconfirmed")),
-        };
-        let t_previous = std::time::Instant::now();
-        // Only the serialized outbounds are used below, including custom selector fields.
-        let previous_outbounds = match generate_running_candidate(
-            &previous,
-            &baseline.deps,
-            &previous_bindings,
-            &baseline.generated,
-            baseline.android_mesh_id.as_deref(),
-        )
-        .ok()
-        .and_then(|value| serde_json::to_value(value.config.outbounds).ok())
-        {
-            Some(value) => value,
-            None => return decline(RuntimeApplyResult::status("rejected")),
-        };
         log::debug!(
-            "热应用配置生成耗时：候选构建={candidate_ms}ms，运行配置及出站投影={}ms",
-            t_previous.elapsed().as_millis()
+            "热应用配置生成耗时：候选构建={candidate_ms}ms，运行配置及出站投影={previous_ms}ms"
         );
         // A dormant route is independent of Clash mode. An active split-only
         // route can only switch to direct through the selector-first control path.

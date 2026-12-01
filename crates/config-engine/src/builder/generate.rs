@@ -282,6 +282,8 @@ pub struct GenerateOutcome {
     /// 本次写进配置的网络场景 canary（端口 + 场景 → 查询域名）。`None` = 没有 canary 入站与规则；
     /// 运行时据此探测「当前是否处在该网络」。
     pub network_canary: Option<NetworkCanaryPlan>,
+    /// Has an effective canary candidate, including when no listener port was supplied.
+    pub network_canary_required: bool,
 }
 
 /// [`generate_sing_box_config`] + 剔除报告。
@@ -879,6 +881,7 @@ fn generate_base_config(
     // `network_env`，不能让剪枝把正向规则剔掉而留下兜底（那会把「不知道」报成「不在该网络」）。
     let network_canary =
         apply_network_canaries(&mut singbox, &network_env, deps.network_canary_port);
+    let network_canary_required = network_canary.is_some() || network_env.has_canary_candidates();
     crate::builder::mesh_inbound::apply_mesh_inbound_policies(
         config,
         &id_to_tag_map,
@@ -959,6 +962,7 @@ fn generate_base_config(
             .collect(),
         pruned_env_rules,
         network_canary,
+        network_canary_required,
     })
 }
 

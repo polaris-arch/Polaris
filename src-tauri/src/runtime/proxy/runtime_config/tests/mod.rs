@@ -4014,6 +4014,76 @@ fn cached_kernel_receipt_retains_native_unknown_without_undoing_durable_commit()
 }
 
 #[tokio::test]
+async fn initial_network_canary_requires_a_port_only_for_an_effective_profile() {
+    let (runtime, _dir, _) = crate::runtime::proxy::tests::test_runtime_recording();
+    let mut running = runnable_config_fixture();
+    running["clashApiSecret"] = json!("native-retirement-test");
+    running["proxyMode"] = json!("global");
+    running["proxyModeType"] = json!("manual");
+    runtime.config.save_full(&running).unwrap();
+    let running = runtime.config.current().unwrap();
+    let pending = ts_pending_raw_fixture(&runtime, running.clone());
+    let (rpc, server) = native_retirement_rpc_peer(
+        &runtime,
+        &pending,
+        daemon::RuntimeConfigOperation {
+            active: pending.plan.expected.clone(),
+            control_revision: pending.plan.expected_control_revision,
+            ..Default::default()
+        },
+    )
+    .await;
+    // This paired policy uses the normal compatibility path with no reserved UDP port.
+    assert_eq!(pending.pairing.client_impact_policy_version, 0);
+    assert_eq!(pending.deps.network_canary_port, None);
+    *rpc.selected_group_member.lock().unwrap() = Some("direct".into());
+    *rpc.rejected_apply_transactions.lock().unwrap() = Some(Vec::new());
+    *runtime.current_config.write().unwrap() = Some(running.clone());
+    *runtime.startup_snapshot.write().unwrap() = Some(running.clone());
+    *runtime.switch_snapshot.write().unwrap() = Some(Default::default());
+
+    let profile = |enabled, criteria| {
+        json!({
+            "id": "office", "name": "Office", "enabled": enabled, "probe": "system",
+            "match": {"dnsServerCidrs": criteria}
+        })
+    };
+    for (previously_disabled, enabled, criteria, needs_port) in [
+        (false, false, json!(["10.0.0.0/8"]), false),
+        (false, true, json!([]), false),
+        (false, true, json!(["10.0.0.0/8"]), true),
+        (true, true, json!(["10.0.0.0/8"]), true),
+    ] {
+        let mut previous = running.clone();
+        if previously_disabled {
+            previous["networkProfiles"] = json!([profile(false, json!(["10.0.0.0/8"]))]);
+        }
+        *runtime.current_config.write().unwrap() = Some(previous);
+        let mut candidate = running.clone();
+        candidate["networkProfiles"] = json!([profile(enabled, criteria)]);
+        match runtime
+            .prepare_runtime_candidate(candidate, None, None, false, true)
+            .await
+        {
+            Err(result) if needs_port => {
+                assert_eq!(result.status, "restartRequired");
+                assert_eq!(
+                    result.reasons[0].path,
+                    "inbounds.network-canary.listen_port"
+                );
+            }
+            Ok((_, prepared)) if !needs_port => assert!(prepared.network_canary.is_none()),
+            Err(result) => panic!(
+                "inactive profile should reach normal planning: {}",
+                result.status
+            ),
+            Ok(_) => panic!("the first effective profile requires a listener"),
+        }
+    }
+    server.abort();
+}
+
+#[tokio::test]
 async fn unrelated_hot_publication_preserves_the_running_network_canary() {
     use polaris_config_engine::singbox::RouteRule;
 

@@ -781,6 +781,10 @@ pub struct NetworkCanaryPlan {
 }
 
 impl NetworkEnv {
+    pub(super) fn has_canary_candidates(&self) -> bool {
+        self.canary_candidates().next().is_some()
+    }
+
     /// 能出 canary 的场景：本机可用、且环境项引用的 transport 本次确实生成了（与规则注入同一份预解析，
     /// 第一道防线同源）。按场景 id 排序，输出确定。
     fn canary_candidates(&self) -> impl Iterator<Item = (&String, &[EnvCondition])> {

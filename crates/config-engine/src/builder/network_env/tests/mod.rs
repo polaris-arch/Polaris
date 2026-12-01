@@ -1159,6 +1159,7 @@ const CANARY_PORT: u16 = 53999;
 struct CanaryOut {
     json: Value,
     plan: Option<NetworkCanaryPlan>,
+    required: bool,
 }
 
 fn generate_canary(
@@ -1175,6 +1176,7 @@ fn generate_canary(
     CanaryOut {
         json: serde_json::to_value(&outcome.config).expect("序列化"),
         plan: outcome.network_canary,
+        required: outcome.network_canary_required,
     }
 }
 
@@ -1276,6 +1278,7 @@ fn n4_no_profile_or_no_port_emits_no_canary_byte() {
     let with_port = generate_canary(&plain, "linux", Some(CANARY_PORT), |_| {});
     let without = generate_canary(&plain, "linux", None, |_| {});
     assert!(with_port.plan.is_none());
+    assert!(!with_port.required && !without.required);
     assert_eq!(
         with_port.json, without.json,
         "无场景时 canary 端口不得改动配置"
@@ -1288,6 +1291,7 @@ fn n4_no_profile_or_no_port_emits_no_canary_byte() {
     }));
     let out = generate_canary(&cfg, "linux", None, |_| {});
     assert!(out.plan.is_none());
+    assert!(out.required);
     assert!(canary_inbounds(&out.json).is_empty());
     assert!(!out.json.to_string().contains(NETWORK_CANARY_SUFFIX));
 }
@@ -1328,6 +1332,7 @@ fn n4_dhcp_profile_gets_canary_only_when_netenv_is_emitted_for_rules() {
     let idle = config(json!({"proxyModeType": "tun", "networkProfiles": profiles.clone()}));
     let out = generate_canary(&idle, "linux", Some(CANARY_PORT), |_| {});
     assert!(out.plan.is_none(), "{:?}", out.plan);
+    assert!(!out.required);
     assert!(!out.json.to_string().contains(NETENV_DNS_TAG));
 
     let used = config(json!({
@@ -1336,12 +1341,19 @@ fn n4_dhcp_profile_gets_canary_only_when_netenv_is_emitted_for_rules() {
         "dnsRules": [dns_rule("r-dns", "corp.example", Some("np-dhcp"), domestic())],
     }));
     let out = generate_canary(&used, "linux", Some(CANARY_PORT), |_| {});
+    assert!(out.required);
     let plan = out.plan.expect("规则引用 ⇒ dns-netenv 生成 ⇒ 出 canary");
     assert_eq!(plan.canaries.len(), 1);
     assert_eq!(
         out.json["dns"]["rules"][0]["dns_server_address"],
         json!({"dns-netenv": ["10.0.0.0/8"]})
     );
+
+    let mut disabled = used;
+    disabled.network_profiles[0].enabled = false;
+    let out = generate_canary(&disabled, "linux", Some(CANARY_PORT), |_| {});
+    assert!(!out.required);
+    assert!(out.plan.is_none());
 }
 
 /// 🔴 canary 入站不可借道（Android 回环全设备共享，`direct` 入站没有 `users`；陈先生 2026-09-25 口径）。
