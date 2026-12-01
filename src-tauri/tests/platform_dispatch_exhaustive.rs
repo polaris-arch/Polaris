@@ -189,6 +189,12 @@ const COMPARISON_REGISTRY: &[Comparison] = &[
         1,
         "On iOS the live STATUS self identity must agree with the admitted writer before showing Tailnet reconnect advice. Android retains its existing status predicate.",
     ),
+    (
+        "src-tauri/src/runtime/proxy/tailnet_rules.rs",
+        "#[cfg(any(target_os = , test))] if binding.identity.epoch.is_none() && self.helper.platform() == polaris_helper_proto::Platform::Ios && crate::runtime::tailscale_status::is_definitive_logged_out(event)",
+        2,
+        "On iOS, definitive logout for a binding without an epoch revokes the live handoff proof during identity learning and cannot repopulate it during commit. Managed bindings and other platforms keep their existing relay behavior.",
+    ),
     // R14: exact supported-domain comparisons and bounded negative fixture.
     (
         "crates/system-integration/src/route_ops.rs",
@@ -4449,11 +4455,18 @@ const CFG_REGISTRY: &[CfgSite] = &[
         "Store and honor the same-generation PacketTunnel writer fence without changing the host writer on other platforms.",
     ),
     (
+        "src-tauri/src/runtime/mesh.rs",
+        "any(target_os = \"ios\", test)",
+        1,
+        IosSide::DiffersRight,
+        "Borrow the cached STATUS roster for the iOS handoff proof and its host tests.",
+    ),
+    (
         "src-tauri/src/runtime/proxy/tailnet_rules.rs",
         "any(target_os = \"ios\", test)",
-        6,
+        9,
         IosSide::DiffersRight,
-        "Host tests exercise the real iOS activation and pause owner state.",
+        "Host tests exercise the iOS activation and pause owner state, the same-generation handoff proof, and its two logout guards. Android and desktop production relays do not acquire the iOS writer.",
     ),
     (
         "src-tauri/src/runtime/proxy/ts_exit.rs",
@@ -5203,7 +5216,8 @@ const IOS_SIDE_CENSUS: &[(&str, usize)] = &[
     // PacketTunnel route ownership adds 20 iOS sites and one Android branch.
     // Apple installation-source lookup and app update routing add three iOS-specific sites.
     // The tailnet handoff and pause receipt paths add four iOS-specific sites.
-    ("DiffersRight", 542),
+    // Legacy Tailnet handoff adds four iOS-specific roster, proof and logout sites.
+    ("DiffersRight", 546),
     // Plan-first node edits add two sites whose iOS side needs device evidence:
     // save-only beside pending changes (server.rs) and immediate deferred deletions
     // while stopped, now shared by every offline edit in runtime_config.rs.
