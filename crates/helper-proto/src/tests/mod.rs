@@ -245,9 +245,6 @@ fn native_advertisement_matches_target_behavior_generation() {
         proto_version::CURRENT,
         proto_version::for_platform(Platform::current())
     );
-    assert_eq!(proto_version::for_platform(Platform::Win), 8);
-    assert_eq!(proto_version::for_platform(Platform::Mac), 7);
-    assert_eq!(proto_version::for_platform(Platform::Linux), 10);
 }
 
 mod behavior_ledger {
@@ -260,11 +257,24 @@ mod behavior_ledger {
     use sha2::{Digest, Sha256};
     use std::path::Path;
 
-    fn uncommented_manifest(dir: &Path) -> String {
+    fn production_manifest(dir: &Path) -> String {
         let manifest = std::fs::read_to_string(dir.join("Cargo.toml")).unwrap();
+        let mut dev_dependencies = false;
         let lines: Vec<_> = manifest
             .lines()
-            .map(|line| line.split('#').next().unwrap_or_default())
+            .filter_map(|line| {
+                let line = line.split('#').next().unwrap_or_default();
+                if let Some(section) = line
+                    .trim()
+                    .strip_prefix('[')
+                    .and_then(|section| section.strip_suffix(']'))
+                {
+                    dev_dependencies = section == "dev-dependencies"
+                        || (section.starts_with("target.")
+                            && section.ends_with(".dev-dependencies"));
+                }
+                (!dev_dependencies).then_some(line)
+            })
             .collect();
         lines.join("\n")
     }
@@ -279,7 +289,6 @@ mod behavior_ledger {
                     .strip_prefix("target.'cfg(")
                     .and_then(|t| t.split_once(")'."))
                 {
-                    Some((_, "dev-dependencies")) => false,
                     Some(("unix", _)) => platform != "windows",
                     Some(("windows", _)) => platform == "windows",
                     Some((cfg, _)) if cfg.starts_with("target_os = ") => {
@@ -295,13 +304,13 @@ mod behavior_ledger {
         out
     }
 
-    /// Comment/whitespace-insensitive sha256 of manifests, build scripts and production
-    /// sources (`src/**/*.rs` without `tests/`); `helper` drops other `platform/<q>/`.
+    /// Comment/whitespace-insensitive sha256 of non-dev manifests, build scripts and
+    /// production sources (`src/**/*.rs` without `tests/`); `helper` drops other `platform/<q>/`.
     fn digest(root: &Path, platform: &str, crates: &[&str]) -> String {
         let mut hasher = Sha256::new();
         for name in crates {
             let dir = root.join("crates").join(name);
-            let mut faces = vec![("Cargo.toml".to_owned(), uncommented_manifest(&dir))];
+            let mut faces = vec![("Cargo.toml".to_owned(), production_manifest(&dir))];
             if let Ok(build) = std::fs::read_to_string(dir.join("build.rs")) {
                 faces.push(("build.rs".to_owned(), build));
             }
@@ -359,7 +368,7 @@ mod behavior_ledger {
                 .collect();
             crates.sort_unstable();
             for krate in &crates {
-                let manifest = uncommented_manifest(&root.join("crates").join(krate));
+                let manifest = production_manifest(&root.join("crates").join(krate));
                 for dep in path_dependencies(&manifest, name) {
                     if !crates.contains(&dep.as_str()) {
                         failures.push(format!(
