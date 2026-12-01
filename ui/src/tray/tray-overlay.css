@@ -106,18 +106,15 @@ body {
   margin: 4px 6px;
 }
 
-/* 检查更新结果是该动作的行内回执，不占 `.tray-note` 的新行：菜单高度已受平台工作区上限夹取，
- * 顶部多一条提示会把固定的退出项推入滚动区。主标签允许在极长语种下省略，结果徽标保持完整；
- * aria-live 仍会播报本地化结果。徽标含 padding 后不高于既有 16px 图标，故按钮行高不变。 */
+/* 检查更新的行内回执始终可见。需要时按钮文字换行，菜单按新内容高度重新测量。 */
 .tray-menu .tray-update-label {
   min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
+  white-space: normal;
 }
 .tray-menu .tray-update-result {
   flex: none;
-  margin-left: auto;
+  margin-inline-start: auto;
   max-width: 90px;
   padding: 2px 5px;
   overflow: hidden;

@@ -97,12 +97,13 @@ body {
   flex-direction: column;
   gap: 8px;
   height: 100%;
-  padding: 14px 16px;
+  padding: 12px 16px;
 }
 
 .title {
   font-size: 14px;
   font-weight: 600;
+  padding-inline-end: 24px;
 }
 .title.err {
   color: var(--err);
@@ -157,15 +158,15 @@ body {
   transition: width 0.2s ease;
 }
 
-/* 角标关闭钮（原型 `.ut-x`，`proto:2948`）：每一档恒在的退出口。绝对定位在卡右上角，不占 flex 行，
+/* 角标关闭钮（原型 `.ut-x`，`proto:2948`）：每一档恒在的退出口。绝对定位在卡片行末，不占 flex 行，
  * 故不会把 `.row` 的贴底布局顶掉。与 `.btn` 一样是普通元素、不做拖拽区排除（本窗未用
  * `data-tauri-drag-region`，`body` 那句注释描述的是窗口无边框，不是 CSS app-region 拖拽）。 */
 .ut-x {
   position: absolute;
-  top: 8px;
-  right: 8px;
+  inset-block-start: 8px;
+  inset-inline-end: 8px;
   display: inline-flex;
-  padding: 3px;
+  padding: 6px;
   border: 0;
   border-radius: 5px;
   background: none;
