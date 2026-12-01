@@ -245,9 +245,7 @@ impl MobileTailnetRoutes {
                 .self_peer
                 .as_ref()
                 .and_then(|peer| peer.stable_id.as_deref().filter(|id| !id.is_empty()));
-            let self_confirmed = !event.tailscale_ips.is_empty()
-                && own_stable_id.is_some()
-                && own_stable_id == binding.identity.stable_id.as_deref();
+            let self_confirmed = binding.confirms_status_self(event);
             if !event.logged_in || !event.exit_ready() || (require_self_proof && !self_confirmed) {
                 continue;
             }

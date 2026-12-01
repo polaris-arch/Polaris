@@ -2828,7 +2828,7 @@ async fn assert_tailnet_reconnect_for_excluded_peer(
     // A complete empty roster can restore the baseline on the same binding.
     // The mounted rule source still witnesses the graph after the last peer.
     admit(&frame(None));
-    source_witness();
+    assert_ne!(source_witness(), first_source);
     assert!(rt.settle_mobile_tailnet_for_test(generation, Some(true)));
     assert!(!rt.tailnet_reconnect_required(generation));
     assert!(!rt.settle_mobile_tailnet_for_test(generation, Some(true)));

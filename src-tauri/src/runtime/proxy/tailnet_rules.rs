@@ -1,7 +1,7 @@
 //! Canonical TS route files and local writer admission. Disk-only host routes are
 //! weak LastKnown planning hints, never control-plane identity or membership.
-//! A qualified current frame replaces weak legacy history; compatible known
-//! history can accumulate within its admitted binding. File writes do not attest
+//! A qualified current frame replaces weak legacy history. A complete current
+//! roster can withdraw addresses learned by the same writer. File writes do not attest
 //! core reload or reconfigure the already-applied physical TUN.
 
 use std::collections::BTreeMap;
@@ -261,6 +261,17 @@ pub(super) struct TailnetRouteBinding {
     identity: TailnetIdentity,
 }
 impl TailnetRouteBinding {
+    fn confirms_status_self(&self, event: &TailscaleStatusEvent) -> bool {
+        !event.tailscale_ips.is_empty()
+            && event
+                .details
+                .self_peer
+                .as_ref()
+                .and_then(|peer| peer.stable_id.as_deref())
+                .filter(|id| !id.is_empty())
+                .is_some_and(|id| Some(id) == self.identity.stable_id.as_deref())
+    }
+
     fn same_writer(&self, other: &Self) -> bool {
         self.tag == other.tag
             && self.locator == other.locator
@@ -308,6 +319,15 @@ impl TailnetHistory {
                 .last_binding_identity
                 .as_ref()
                 .is_none_or(|known| known.compatible(target))
+    }
+
+    fn withdraw_missing_observations(&mut self, hosts: &[String]) -> bool {
+        let current: std::collections::BTreeSet<_> = hosts.iter().map(String::as_str).collect();
+        let previous = self.hosts.len();
+        self.hosts.retain(|host| current.contains(host.as_str()));
+        self.fresh_hosts
+            .retain(|host| current.contains(host.as_str()));
+        self.hosts.len() != previous
     }
 }
 #[derive(Clone, Default)]
@@ -416,6 +436,30 @@ fn event_input_within_limit(event: &TailscaleStatusEvent) -> bool {
                 .filter(|bytes| *bytes <= MAX_TAILNET_RULE_BYTES)
         })
         .is_some()
+}
+
+fn complete_roster_addresses(event: &TailscaleStatusEvent) -> bool {
+    let valid = |addresses: &[String]| {
+        !addresses.is_empty()
+            && addresses
+                .iter()
+                .all(|address| address.parse::<IpAddr>().is_ok())
+    };
+    valid(&event.tailscale_ips)
+        && event
+            .details
+            .user_groups
+            .iter()
+            .flat_map(|group| &group.peers)
+            .all(|peer| {
+                if peer.stable_id.as_ref().is_some_and(|id| !id.is_empty()) {
+                    valid(&peer.details.tailscale_ips)
+                } else {
+                    // Core can include WireGuard statistics with no netmap identity
+                    // or addresses. An address-bearing row without identity is incomplete.
+                    peer.details.tailscale_ips.is_empty()
+                }
+            })
 }
 
 impl ProxyRuntime {
@@ -1227,6 +1271,18 @@ impl ProxyRuntime {
             let history = state.history.entry(event.server_id.clone()).or_default();
             #[cfg(any(target_os = "android", target_os = "ios", test))]
             let previous_host_count = history.hosts.len();
+            // Preserve warm observations until this writer has a full roster
+            // for the same identity, including the legitimately self-only case.
+            let _withdrew = history
+                .identity
+                .as_ref()
+                .is_some_and(|prior| prior.compatible(&identity))
+                && history.hosts != hosts
+                && event.logged_in
+                && event.exit_ready()
+                && binding.confirms_status_self(event)
+                && complete_roster_addresses(event)
+                && history.withdraw_missing_observations(&hosts);
             if history
                 .identity
                 .as_ref()
@@ -1246,7 +1302,7 @@ impl ProxyRuntime {
             history.hosts.extend(hosts);
             history.hosts = valid_hosts(std::mem::take(&mut history.hosts));
             #[cfg(any(target_os = "android", target_os = "ios", test))]
-            if history.hosts.len() != previous_host_count {
+            if _withdrew || history.hosts.len() != previous_host_count {
                 state.reconnect = None;
             }
             history.last_binding_identity = Some(binding.identity.clone());

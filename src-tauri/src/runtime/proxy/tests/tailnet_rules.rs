@@ -644,7 +644,12 @@ async fn start_lands_tailnet_rule_files_before_generate() {
 async fn relay_frame_wiring_drives_the_hot_update() {
     use polaris_singbox_grpc::daemon as dm;
     let (rt, _dir) = test_runtime();
-    let config = ts_user_config();
+    let mut config = ts_user_config();
+    config.servers[0]
+        .tailscale_settings
+        .as_mut()
+        .unwrap()
+        .routes = vec!["198.51.100.0/24".into()];
     prepare_tailnet_fixture(&rt, &config).await;
     let path = tailnet_file(&rt, "ts1");
     assert!(
@@ -657,18 +662,20 @@ async fn relay_frame_wiring_drives_the_hot_update() {
     let context = rt.tailnet_context().unwrap();
     let tag_to_id = context.tag_to_id();
     let actual_tag = tag_to_id.keys().next().unwrap().clone();
-    let update = dm::TailscaleStatusUpdate {
+    let mut update = dm::TailscaleStatusUpdate {
         endpoints: vec![dm::TailscaleEndpointStatus {
             endpoint_tag: actual_tag,
             backend_state: "Running".into(),
             self_: Some(dm::TailscalePeer {
                 host_name: "self".into(),
+                stable_id: "self".into(),
                 tailscale_i_ps: vec![OBSERVED_V4.into(), OBSERVED_V6.into()],
                 ..Default::default()
             }),
             user_groups: vec![dm::TailscaleUserGroup {
                 peers: vec![dm::TailscalePeer {
                     host_name: "peer-a".into(),
+                    stable_id: "peer-a".into(),
                     // **离线**：仍在 netmap 里，必须算进来。
                     online: false,
                     tailscale_i_ps: vec![OBSERVED_PEER_V4.into()],
@@ -697,6 +704,66 @@ async fn relay_frame_wiring_drives_the_hot_update() {
             .get("ts1")
             .is_some_and(|v| v.iter().any(|a| a == OBSERVED_PEER_V4)),
         "内存观测面没跟上 ⇒ 下次起核的 TUN 排除面看不见这台离线 peer"
+    );
+
+    let admit = |update: &dm::TailscaleStatusUpdate| {
+        let live = rt.tailnet_context().unwrap();
+        assert!(rt.apply_ts_status_frame(update, &tag_to_id, live.generation, live.token));
+    };
+    let read_source = || std::fs::read_to_string(&path).unwrap();
+    let peer_b = dm::TailscalePeer {
+        stable_id: "peer-b".into(),
+        tailscale_i_ps: vec!["100.64.0.30".into(), "fd7a:115c:a1e0::30".into()],
+        online: true,
+        ..Default::default()
+    };
+    update.endpoints[0].user_groups[0].peers.push(peer_b);
+    admit(&update);
+    let before = read_source();
+    assert!(before.contains("100.64.0.30/32") && before.contains("fd7a:115c:a1e0::30/128"));
+    update.endpoints[0].user_groups[0].peers.reverse();
+    admit(&update);
+    assert_eq!(read_source(), before);
+
+    let mut incomplete = update.clone();
+    incomplete.endpoints[0].user_groups[0].peers[0]
+        .tailscale_i_ps
+        .clear();
+    admit(&incomplete);
+    assert_eq!(read_source(), before);
+    let peers = &mut incomplete.endpoints[0].user_groups[0].peers;
+    peers.remove(0);
+    incomplete.endpoints[0].backend_state = "Starting".into();
+    admit(&incomplete);
+    assert_eq!(read_source(), before);
+    incomplete.endpoints[0].backend_state = "Running".into();
+    incomplete.endpoints[0]
+        .self_
+        .as_mut()
+        .unwrap()
+        .stable_id
+        .clear();
+    admit(&incomplete);
+    assert_eq!(read_source(), before);
+
+    // Replace the online peer with another dual-stack peer without changing
+    // the roster count. The existing offline peer and explicit subnet stay.
+    let replacement = &mut update.endpoints[0].user_groups[0].peers[0];
+    replacement.stable_id = "peer-c".into();
+    replacement.tailscale_i_ps = vec!["100.64.0.31".into(), "fd7a:115c:a1e0::31".into()];
+    admit(&update);
+    let after = read_source();
+    assert!(!after.contains("100.64.0.30/32") && !after.contains("fd7a:115c:a1e0::30/128"));
+    assert!(after.contains("100.64.0.31/32") && after.contains("fd7a:115c:a1e0::31/128"));
+    assert!(after.contains(&format!("{OBSERVED_PEER_V4}/32")));
+    assert!(after.contains("198.51.100.0/24"));
+
+    update.endpoints[0].user_groups.clear();
+    admit(&update);
+    let only_self = read_source();
+    assert!(!only_self.contains(OBSERVED_PEER_V4) && !only_self.contains("100.64.0.31"));
+    assert!(
+        only_self.contains(&format!("{OBSERVED_V4}/32")) && only_self.contains("198.51.100.0/24")
     );
 }
 
@@ -1109,7 +1176,13 @@ async fn known_retained_planning_is_not_promoted_to_current_observation() {
     let (rt, _dir) = test_runtime();
     let config = ts_user_config();
     prepare_tailnet_fixture(&rt, &config).await;
-    sync_fixture(&rt, &[frame("ts1", &[OBSERVED_V4], vec![])]);
+    let mut live = frame("ts1", &[OBSERVED_PEER_V4], vec![]);
+    let mut own = peer("self", &[OBSERVED_PEER_V4], true);
+    own.stable_id = Some("self".into());
+    live.details.self_peer = Some(own);
+    let mut last_run = live.clone();
+    last_run.details.user_groups[0].peers = vec![peer("previous-peer", &[OBSERVED_V4], false)];
+    sync_fixture(&rt, &[last_run]);
     rt.reset_ts_exit_block_state();
     prepare_tailnet_fixture(&rt, &config).await;
     assert!(rt.fresh_tailnet_snapshot(rt.gate.generation()).is_empty());
@@ -1119,7 +1192,13 @@ async fn known_retained_planning_is_not_promoted_to_current_observation() {
         vec![OBSERVED_PEER_V4]
     );
     assert!(rt.observed_tailnet_snapshot()["ts1"].contains(&OBSERVED_V4.into()));
-    assert!(rt.observed_tailnet_snapshot()["ts1"].contains(&OBSERVED_PEER_V4.into()));
+    sync_fixture(&rt, &[live]);
+    assert_eq!(
+        rt.observed_tailnet_snapshot()["ts1"],
+        vec![OBSERVED_PEER_V4]
+    );
+    let content = std::fs::read_to_string(tailnet_file(&rt, "ts1")).unwrap();
+    assert!(!content.contains(OBSERVED_V4));
 }
 
 fn identity_raw_fixture() -> serde_json::Value {
