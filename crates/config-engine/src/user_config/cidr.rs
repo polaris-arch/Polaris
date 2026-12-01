@@ -1,6 +1,6 @@
-//! IPv4/IPv6 CIDR 算术（上游 `shared/ip.ts` parse/overlap/contains/subtract 1:1 移植）。
+//! IPv4/IPv6 CIDR 算术（解析、相交、包含和差集与上游 `shared/ip.ts` 语义一致）。
 //!
-//! v4 用 u32，v6 用 u128（Rust 原生替代 JS BigInt）。差集二分递归（CIDR 天然层级）。
+//! v4 用 u32，v6 用 u128（Rust 原生替代 JS BigInt）。差集按地址区间计算。
 //! 供 tun-route-exclude（Windows bypassLAN carve）+ route-builder（mesh 重叠检测）共用。
 
 #![forbid(unsafe_code)]
@@ -111,27 +111,6 @@ fn fmt_v4(net: u32, prefix: u32) -> String {
         net & 0xFF,
         prefix
     )
-}
-
-/// v4 差集二分：base ∖ carve。上游 `excludeV4`。
-fn exclude_v4(base: (u32, u32), carve: (u32, u32)) -> Vec<(u32, u32)> {
-    if !v4_contains(base, carve) {
-        return if v4_contains(carve, base) {
-            vec![]
-        } else {
-            vec![base]
-        };
-    }
-    if base.1 == carve.1 {
-        return vec![]; // 等价
-    }
-    let child_pfx = base.1 + 1;
-    let block_size = 1u32 << (32 - child_pfx);
-    let left = (base.0, child_pfx);
-    let right = (base.0.wrapping_add(block_size), child_pfx);
-    let mut out = exclude_v4(left, carve);
-    out.extend(exclude_v4(right, carve));
-    out
 }
 
 /// V6_FULL = 2^128 - 1。
@@ -249,68 +228,96 @@ fn fmt_v6(net: u128, prefix: u32) -> String {
     format!("{addr}/{prefix}")
 }
 
-fn exclude_v6(base: (u128, u32), carve: (u128, u32)) -> Vec<(u128, u32)> {
-    if !v6_contains(base, carve) {
-        return if v6_contains(carve, base) {
-            vec![]
-        } else {
-            vec![base]
-        };
+// v4 地址占低 32 位，高 96 位固定为零。两族的排除区间仍分别计算。
+const V4_PREFIX_OFFSET: u32 = u128::BITS - u32::BITS;
+
+fn range_end(net: u128, prefix: u32) -> u128 {
+    net | u128::MAX.checked_shr(prefix).unwrap_or(0)
+}
+
+fn merge_carves(carves: impl Iterator<Item = (u128, u32)>) -> Vec<(u128, u128)> {
+    let mut ranges: Vec<_> = carves
+        .map(|(net, bits)| (net, range_end(net, bits)))
+        .collect();
+    ranges.sort_unstable();
+    // dedup_by 的第一个参数是后一个元素。合并时保留并延伸 previous。
+    ranges.dedup_by(|current, previous| {
+        if current.0 > previous.1.saturating_add(1) {
+            return false;
+        }
+        previous.1 = previous.1.max(current.1);
+        true
+    });
+    ranges
+}
+
+fn emit_cidr_range(mut start: u128, end: u128, emit: &mut impl FnMut(u128, u32)) {
+    loop {
+        // Greedily take the largest aligned block that fits. A full /0 has 2^128 addresses.
+        let width = (end - start).checked_add(1).map_or(u128::BITS, u128::ilog2);
+        let prefix = u128::BITS - start.trailing_zeros().min(width);
+        emit(start, prefix);
+        let last = range_end(start, prefix);
+        if last == end {
+            break;
+        }
+        start = last + 1;
     }
-    if base.1 == carve.1 {
-        return vec![];
+}
+
+fn subtract_cidr(
+    mut start: u128,
+    prefix: u32,
+    carves: &[(u128, u128)],
+    mut emit: impl FnMut(u128, u32),
+) {
+    let end = range_end(start, prefix);
+    // 合并后区间末尾递增，可跳过基网之前的所有排除区间。
+    let first = carves.partition_point(|&(_, last)| last < start);
+    for &(carve_start, carve_end) in &carves[first..] {
+        if carve_start > end {
+            break;
+        }
+        if carve_start > start {
+            emit_cidr_range(start, carve_start - 1, &mut emit);
+        }
+        if carve_end >= end {
+            return;
+        }
+        start = carve_end + 1;
     }
-    let child_pfx = base.1 + 1;
-    let block_size = 1u128 << (128 - child_pfx);
-    let left = (base.0, child_pfx);
-    let right = (base.0.wrapping_add(block_size), child_pfx);
-    let mut out = exclude_v6(left, carve);
-    out.extend(exclude_v6(right, carve));
-    out
+    emit_cidr_range(start, end, &mut emit);
 }
 
 /// CIDR 差集（族感知）：(∪base) ∖ (∪carve)。上游 `subtractCidrs`。
 pub fn subtract_cidrs(base: &[String], carve: &[String]) -> Vec<String> {
-    let carve_v4: Vec<(u32, u32)> = carve.iter().filter_map(|c| parse_ipv4_cidr(c)).collect();
-    let carve_v6: Vec<(u128, u32)> = carve.iter().filter_map(|c| parse_ipv6_cidr(c)).collect();
+    let carve_v4 = merge_carves(
+        carve
+            .iter()
+            .filter_map(|c| parse_ipv4_cidr(c))
+            .map(|(net, bits)| (u128::from(net), bits + V4_PREFIX_OFFSET)),
+    );
+    let carve_v6 = merge_carves(carve.iter().filter_map(|c| parse_ipv6_cidr(c)));
 
     let mut out = Vec::new();
+    // 每个 base 单独处理，保留原顺序以及重叠基网的输出。
     for b in base {
-        if let Some(b4) = parse_ipv4_cidr(b) {
-            let mut pieces = vec![b4];
-            for cv in &carve_v4 {
-                let mut next = Vec::new();
-                for p in pieces {
-                    next.extend(exclude_v4(p, *cv));
-                }
-                pieces = next;
-                if pieces.is_empty() {
-                    break;
-                }
-            }
-            for (net, pfx) in pieces {
-                out.push(fmt_v4(net, pfx));
-            }
-            continue;
+        if let Some((net, bits)) = parse_ipv4_cidr(b) {
+            subtract_cidr(
+                u128::from(net),
+                bits + V4_PREFIX_OFFSET,
+                &carve_v4,
+                |net, bits| {
+                    out.push(fmt_v4(net as u32, bits - V4_PREFIX_OFFSET));
+                },
+            );
+        } else if let Some((net, bits)) = parse_ipv6_cidr(b) {
+            subtract_cidr(net, bits, &carve_v6, |net, bits| {
+                out.push(fmt_v6(net, bits))
+            });
+        } else {
+            out.push(b.clone()); // 无法解析原样保留
         }
-        if let Some(b6) = parse_ipv6_cidr(b) {
-            let mut pieces = vec![b6];
-            for cv in &carve_v6 {
-                let mut next = Vec::new();
-                for p in pieces {
-                    next.extend(exclude_v6(p, *cv));
-                }
-                pieces = next;
-                if pieces.is_empty() {
-                    break;
-                }
-            }
-            for (net, pfx) in pieces {
-                out.push(fmt_v6(net, pfx));
-            }
-            continue;
-        }
-        out.push(b.clone()); // 无法解析原样保留
     }
     out
 }
