@@ -23,7 +23,7 @@ import { useAppPresetsStore } from '/src/store/use-app-presets-store';
 import { configBaseVersion } from '/src/lib/staged-config';
 import { createCommit, WriteErrorsContext } from '/src/mobile/settings/write-feedback';
 import { runAppUpdateCheck } from '/src/mobile/settings/app-update-check';
-import { api, autoStartApi, privacyApi, updateApi, versionApi } from '/src/ipc/api-client';
+import { api, autoStartApi, privacyApi, systemApi, updateApi, versionApi } from '/src/ipc/api-client';
 import i18n, { i18nReady, syncLanguageChoice } from '/src/i18n';
 import '/src/styles/tokens.resolved.css';
 import '/src/mobile/theme.css';
@@ -41,6 +41,7 @@ if (duoDetail && document.documentElement.dataset.mobileOs === 'ios') {
 if (duoDetail && document.documentElement.dataset.mobileOs === 'android') installAndroidFoldLayout();
 const control = window.__platformSettings = { bootReads: 0, bootWrites: [], backupReads: 0,
   passwordReads: [], skipCalls: [], writes: [], boot: true, installedReads: 0, saves: [],
+  updateChecks: 0, updateProgressReads: 0, iosSourceReads: 0, openedUpdateDestinations: [],
   orientation: false, orientationReads: 0, orientationWrites: [], changeLanguage: syncLanguageChoice };
 if (query.has('vpnSettingsBridge')) {
   control.vpnSettingsRequests = [];
@@ -69,10 +70,20 @@ api.systemBackup.getStatus = async () => { control.backupReads++; return false; 
 privacyApi.hasPassword = () => new Promise((resolve, reject) => control.passwordReads.push({ resolve, reject }));
 privacyApi.setPassword = async () => ({ success: true });
 updateApi.onProgress = () => () => {};
-updateApi.getProgress = async () => null;
+updateApi.getProgress = async () => { control.updateProgressReads++; return null; };
+updateApi.check = async () => { control.updateChecks++; return { hasUpdate: false }; };
+updateApi.iosSource = async () => {
+  control.iosSourceReads++;
+  const source = query.get('updateSource') ?? 'unknown';
+  if (source === 'unavailable') throw new Error('No native response');
+  return { source, appStoreId: query.get('storeId') ?? undefined };
+};
+if (query.has('updateSource')) systemApi.openExternal = async url => {
+  control.openedUpdateDestinations.push(url);
+};
 updateApi.skip = version => new Promise((resolve, reject) => control.skipCalls.push({ version, resolve, reject }));
 versionApi.getInfo = async () => ({ appVersion: '1.0.0', coreVersion: '1.15.0', platform: document.documentElement.dataset.mobileOs });
-const initial = { autoPrivacyMode: true, autoConnect: true, autoStart: false, autoCheckUpdate: false,
+const initial = { autoPrivacyMode: true, autoConnect: true, autoStart: false, autoCheckUpdate: query.has('updateSource'),
   servers: [], subscriptions: [], trafficRules: [], dnsRules: [], customAppPresets: [],
   appRules: [{ appId: 'youtube', action: 'direct', enabled: true }] };
 let saved = initial;
@@ -192,7 +203,7 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile platform setti
         }),
       );
       expect(catalogBorders).toEqual([
-        ['app-update-available', '0px', '0px'],
+        ...(os === 'android' ? [['app-update-available', '0px', '0px']] : []),
         ['heading', '0px', '1px'], ['general', '0px', '0px'], ['display', '0px', '0px'],
         ['heading', '0px', '1px'], ['network', '0px', '0px'], ['dns', '0px', '0px'], ['tun', '0px', '0px'],
         ['heading', '0px', '1px'], ['update', '0px', '0px'], ['backup', '0px', '0px'], ['about', '0px', '0px'],
@@ -546,6 +557,51 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile platform setti
       await skip.waitFor({ state: 'detached' });
       expect(await page.locator('[data-write-error="app-update"]').count()).toBe(0);
       expect(await page.evaluate(() => (window as any).__platformSettings.skipCalls.map((call: any) => call.version))).toEqual(['9.8.7', '9.8.7']);
+    } finally { await page.close(); }
+  });
+
+  it.each([
+    ['appStore&storeId=900000001', 'Updates are managed by the App Store', 'View Polaris in the App Store', 'https://apps.apple.com/app/id900000001'],
+    ['appStore', 'Updates are managed by the App Store', null, null],
+    ['testFlight', 'Open TestFlight and select Polaris', 'View TestFlight in the App Store', 'https://apps.apple.com/app/testflight/id899247664'],
+    ['development', 'Install a newer development build', null, null],
+    ['other', 'Check for updates through the source that installed this app', null, null],
+    ['unavailable', 'Couldn’t confirm how this app was installed', null, null],
+  ] as const)('iOS updates use the installation source (%s)', async (source, message, action, url) => {
+    const page = await fixture('os=ios&page=root&updateSource=' + source);
+    try {
+      await page.setViewportSize({ width: 360, height: 780 });
+      const updateEntry = page.locator('[data-push="update"]');
+      await updateEntry.waitFor();
+      expect(await page.locator('[data-push="app-update-available"]').count()).toBe(0);
+      expect(await page.evaluate(() => (window as any).__platformSettings.iosSourceReads)).toBe(0);
+      await updateEntry.click();
+      const updateRow = page.locator('[data-setting="app-update"]');
+      await updateRow.getByText(message, { exact: false }).waitFor();
+      await updateRow.getByText('v1.0.0', { exact: true }).waitFor();
+      expect(await page.locator('[data-setting="update-channel"], [data-setting="auto-download-update"], [data-setting="app-reinstall"]').count()).toBe(0);
+      expect(await updateRow.getByRole('button').count()).toBe(action ? 1 : 0);
+      if (action) await updateRow.getByRole('button', { name: action, exact: true }).click();
+      expect(await page.locator('[data-setting="rule-resource-interval"]').count()).toBe(1);
+      expect(await page.locator('[data-setting="update-interval"]').count()).toBe(1);
+      if (source === 'testFlight') {
+        const status = updateRow.getByRole('status');
+        const messages = new Set<string>();
+        for (const language of ['zh-CN', 'zh-TW', 'ru', 'fa', 'en-US']) {
+          await page.evaluate((next) => (window as any).__platformSettings.changeLanguage(next), language);
+          await page.waitForFunction((next) => document.documentElement.lang === next, language);
+          const text = await status.innerText();
+          expect(text).not.toContain('mobileSettings.update.ios.');
+          messages.add(text);
+          expect(await page.locator('html').getAttribute('dir')).toBe(language === 'fa' ? 'rtl' : 'ltr');
+          expect(await updateRow.getByRole('button').evaluate((button) => button.scrollWidth <= button.clientWidth)).toBe(true);
+        }
+        expect(messages.size).toBe(5);
+      }
+      expect(await page.evaluate(() => {
+        const { updateChecks, updateProgressReads, iosSourceReads, openedUpdateDestinations } = (window as any).__platformSettings;
+        return { updateChecks, updateProgressReads, iosSourceReads, openedUpdateDestinations };
+      })).toEqual({ updateChecks: 0, updateProgressReads: 0, iosSourceReads: 1, openedUpdateDestinations: url ? [url] : [] });
     } finally { await page.close(); }
   });
 

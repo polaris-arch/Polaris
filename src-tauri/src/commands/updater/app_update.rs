@@ -619,6 +619,11 @@ pub async fn update_check(
     include_prerelease: Option<bool>,
     include_current: Option<bool>,
 ) -> Result<ApiResponse<Value>, ()> {
+    if !github_app_updates_supported() {
+        return Ok(ApiResponse::err(
+            "Use your iOS installation source for app updates",
+        ));
+    }
     let include_pre = include_prerelease.unwrap_or(false);
     let include_current = include_current.unwrap_or(false);
 
@@ -633,8 +638,7 @@ pub async fn update_check(
     // 的一个正经变体（选 `Polaris_<版本>_<ABI>-android.apk`），但那条教训原样适用于**没有 APK 的那些 release**：
     // 资产腿说 `NoUpdate` 之后必须再问一次「到底有没有比当前新的 release」，见下面的 Android 分支。
     //
-    // `None` 今天只剩「本仓根本不为它发包的平台」（iOS、各 BSD……）：那些平台上整条自更新腿
-    // 没有对象，如实早退。
+    // 其余没有可选资产的平台仍可检查 GitHub 发布版本。
     let platform = AssetPlatform::from_os(std::env::consts::OS);
     let arch = AssetArch::from_arch(std::env::consts::ARCH);
     // 运行形态（loose vs installed）：
@@ -663,7 +667,7 @@ pub async fn update_check(
         Err(e) => return Ok(ApiResponse::err(format!("update check failed: {e}"))),
     };
 
-    // 本仓不为它发包的平台（iOS、各 BSD……）：没有可选的资产，也没有可下载的东西。
+    // 其余本仓不为它发包的平台：没有可选的资产，也没有可下载的东西。
     // 这一档仍然如实回答「有没有比当前新的 release」—— 绝不因为「拿不到包」就报「已是最新」。
     let Some(platform) = platform else {
         return Ok(release_only_response(
@@ -725,6 +729,25 @@ pub async fn update_check(
         Err(e) => Ok(ApiResponse::err(format!(
             "failed to parse GitHub response: {e}"
         ))),
+    }
+}
+
+pub(crate) const fn github_app_updates_supported() -> bool {
+    !cfg!(target_os = "ios")
+}
+
+#[tauri::command]
+pub async fn update_ios_source() -> ApiResponse<Value> {
+    #[cfg(target_os = "ios")]
+    {
+        match tauri_plugin_polaris_ios::app_update_source().await {
+            Ok(source) => ApiResponse::ok(source),
+            Err(error) => ApiResponse::err(error),
+        }
+    }
+    #[cfg(not(target_os = "ios"))]
+    {
+        ApiResponse::err("The iOS update source is unavailable on this platform")
     }
 }
 
@@ -1859,6 +1882,9 @@ pub(super) fn stored_skip_version(input: &str) -> String {
 )]
 #[tauri::command]
 pub fn update_skip(state: State<'_, AppRuntime>, version: Option<String>) -> ApiResponse<()> {
+    if !github_app_updates_supported() {
+        return ApiResponse::err("Use your iOS installation source for app updates");
+    }
     let Some(v) = version.filter(|s| !s.trim().is_empty()) else {
         return ApiResponse::err("update_skip 需要非空 version");
     };
@@ -1916,6 +1942,9 @@ pub(super) fn releases_url_for(version: Option<&str>) -> String {
 #[tauri::command]
 #[allow(deprecated)]
 pub fn update_open_releases(app: AppHandle, version: Option<String>) -> ApiResponse<()> {
+    if !github_app_updates_supported() {
+        return ApiResponse::err("Use your iOS installation source for app updates");
+    }
     if let Err(e) = app.shell().open(releases_url_for(version.as_deref()), None) {
         return ApiResponse::err(format!("{e}"));
     }

@@ -86,7 +86,9 @@ pub fn should_auto_check_update(config: &Value) -> bool {
 /// 挂上四条启动期延迟任务。在 `lib.rs` setup 内、主窗建好之后调用一次。
 pub fn spawn(app: AppHandle) {
     spawn_auto_connect(app.clone());
-    spawn_auto_check_update(app.clone());
+    if crate::commands::updater::github_app_updates_supported() {
+        spawn_auto_check_update(app.clone());
+    }
     spawn_helper_upgradeable_probe(app.clone());
     spawn_exit_ip_probe(app);
 }

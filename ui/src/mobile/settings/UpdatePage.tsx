@@ -44,7 +44,7 @@
  * **规则资源下载**。订阅与规则资源的自动更新档同理。
  */
 
-import { useEffect, useRef, useState, useSyncExternalStore, type ReactElement } from 'react';
+import { useEffect, useRef, useState, useSyncExternalStore, type ReactElement, type ReactNode } from 'react';
 import { useProgressDisclosure } from '@/lib/use-progress-disclosure';
 import type { TFunction } from 'i18next';
 import { useTranslation } from 'react-i18next';
@@ -57,6 +57,7 @@ import {
   systemApi,
   updateApi,
   versionApi,
+  type IosAppUpdateSource,
   type UpdateProgressManifest,
   type VersionInfo,
 } from '@/ipc/api-client';
@@ -91,6 +92,7 @@ import {
   reinstallTarget,
   runAppUpdateCheck,
   subscribeAppUpdateCheck,
+  usesAppleAppUpdates,
   type AppUpdateCheckState,
 } from './app-update-check';
 import { androidInstallFailureKey, classifyInstallHandoff, classifyInstallPermission } from './app-update-install';
@@ -205,8 +207,63 @@ function hintText(t: TFunction, state: AppUpdateCheckState): string | undefined 
   return hint.version === undefined ? t(hint.key) : t(hint.key, { version: hint.version });
 }
 
+function IosAppUpdate({
+  version,
+  commit,
+}: {
+  version: ReactNode;
+  commit: MobileSettingsPageProps['commit'];
+}): ReactElement {
+  const { t } = useTranslation();
+  const [installation, setInstallation] = useState<IosAppUpdateSource | null>(null);
+  useEffect(() => {
+    let active = true;
+    void updateApi.iosSource().then(
+      (source) => { if (active) setInstallation(source); },
+      () => { if (active) setInstallation({ source: 'unknown' }); },
+    );
+    return () => { active = false; };
+  }, []);
+
+  const source = installation?.source ?? 'identifying';
+  const id = installation?.appStoreId;
+  const hasStorePage = source === 'appStore' && id !== undefined && /^[1-9]\d*$/.test(id);
+  const destination = hasStorePage
+    ? { url: `https://apps.apple.com/app/id${id}`, label: 'mobileSettings.update.ios.openAppStore' }
+    : source === 'testFlight'
+      ? { url: 'https://apps.apple.com/app/testflight/id899247664', label: 'mobileSettings.update.ios.viewTestFlight' }
+      : null;
+  return (
+    <SettingsRow
+      first
+      stacked
+      id="app-update"
+      label={t('mobileSettings.update.appTitle')}
+      hint={<span role="status">{t(`mobileSettings.update.ios.${source}`)}</span>}
+      control={
+        <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', justifyContent: 'flex-end' }}>
+          {version}
+          {destination && (
+            <MobileButton onClick={() => {
+              commit('app-update', systemApi.openExternal(destination.url), (err) =>
+                failureText(t, err, {
+                  withReason: 'mobileSettings.about.openLinkFailedWithReason',
+                  plain: 'mobileSettings.about.openLinkFailed',
+                }),
+              );
+            }}>
+              {t(destination.label)}
+            </MobileButton>
+          )}
+        </div>
+      }
+    />
+  );
+}
+
 export function UpdatePage({ config, update, commit }: MobileSettingsPageProps): ReactElement {
   const { t } = useTranslation();
+  const isIOS = usesAppleAppUpdates();
   const [info, setInfo] = useState<VersionInfo | null>(null);
   const [ghCustom, setGhCustom] = useState(false);
   const check = useAppUpdateCheck();
@@ -240,7 +297,7 @@ export function UpdatePage({ config, update, commit }: MobileSettingsPageProps):
   const [dl, setDl] = useState<DownloadState>(DOWNLOAD_IDLE);
   useEffect(
     () =>
-      wireUpdateProgress({
+      isIOS ? undefined : wireUpdateProgress({
         subscribe: (onFrame) => updateApi.onProgress(onFrame),
         readSnapshot: () => updateApi.getProgress(),
         /* 新一轮下载开始 ⇒ 上一份包的校验结论作废（判据是 `progressResetsIntegrity`）。
@@ -259,7 +316,7 @@ export function UpdatePage({ config, update, commit }: MobileSettingsPageProps):
             integrity: patch.integrity ?? prev.integrity,
           })),
       }),
-    [],
+    [isIOS],
   );
 
   /*
@@ -313,6 +370,22 @@ export function UpdatePage({ config, update, commit }: MobileSettingsPageProps):
   const downloadProblem =
     dl.phase === 'error' ? appUpdateErrText(dl.errorCode, null, t) : undefined;
 
+  const versionBadge = (
+    <span
+      data-status="app-update"
+      style={{
+        alignSelf: 'center',
+        fontSize: '0.75rem',
+        color: 'hsl(var(--fg-dim))',
+        border: '1px solid hsl(var(--line))',
+        borderRadius: 'var(--r-xs)',
+        padding: '4px 8px',
+      }}
+    >
+      {info?.appVersion ? `v${info.appVersion}` : '—'}
+    </span>
+  );
+
   const interval = backgroundIntervalSelectValue(config);
   const ghProxy = ghCustom
     ? 'custom'
@@ -362,6 +435,7 @@ export function UpdatePage({ config, update, commit }: MobileSettingsPageProps):
       </SettingsGroup>
 
       <SettingsGroup header={t('mobileSettings.update.channelBlock')}>
+        {isIOS ? <IosAppUpdate version={versionBadge} commit={commit} /> : <>
         {/* 版本号是真值（`about-info`），拿不到就显示 `—` —— 不编一个「最新」，也不说成「待接线」
             （那是一条腿的状态，不是一个读不到的值；见头注那条 🔴）。
             `hint` 而不是 `problem`：检查结果不是这一行「出错了」，它就是这一行要报告的东西。 */}
@@ -382,19 +456,7 @@ export function UpdatePage({ config, update, commit }: MobileSettingsPageProps):
           problem={downloadProblem}
           control={
             <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', justifyContent: 'flex-end' }}>
-              <span
-                data-status="app-update"
-                style={{
-                  alignSelf: 'center',
-                  fontSize: '0.75rem',
-                  color: 'hsl(var(--fg-dim))',
-                  border: '1px solid hsl(var(--line))',
-                  borderRadius: 'var(--r-xs)',
-                  padding: '4px 8px',
-                }}
-              >
-                {info?.appVersion ? `v${info.appVersion}` : '—'}
-              </span>
+              {versionBadge}
               <MobileButton
                 disabled={check.phase === 'checking' || installing}
                 onClick={() => {
@@ -639,6 +701,7 @@ export function UpdatePage({ config, update, commit }: MobileSettingsPageProps):
             </MobileSelect>
           }
         />
+        </>}
       </SettingsGroup>
 
       <SettingsGroup header={t('settings.update.subBlock')}>

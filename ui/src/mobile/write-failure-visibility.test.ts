@@ -300,6 +300,8 @@ const READ_CALLS: readonly string[] = [
    * 另一条调用点是根页那次**后台**自动检查（挂载时每会话一次），它按定义没有人在等回执。
    */
   'updateApi.check',
+  // Opening the iOS update page reads its installation source; failure shows the original-source guidance.
+  'updateApi.iosSource',
   /*
    * 下载腿的**订阅 / 快照回读**（`UpdatePage.tsx` 的 `wireUpdateProgress` 接线，批 15）。
    *

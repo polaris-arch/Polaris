@@ -26,6 +26,7 @@ import { useTranslation } from 'react-i18next';
 import type { AppVersionInfo } from '@/contracts/types/update';
 import { systemApi, versionApi } from '@/ipc/api-client';
 import { SettingsGroup, SettingsRow } from './SettingsChrome';
+import { usesAppleAppUpdates } from './app-update-check';
 import { failureText, type CommitWrite } from './write-feedback';
 
 /** 仓库根的 LICENSE（MIT，Polaris 本体源码）与 NOTICE（第三方组件 + 按平台的分发条款）。 */
@@ -111,6 +112,7 @@ export function narrowVersionInfo(payload: unknown): AppVersionInfo | null {
 
 export function AboutPage({ commit }: { commit: CommitWrite }): ReactElement {
   const { t } = useTranslation();
+  const isIOS = usesAppleAppUpdates();
   const [info, setInfo] = useState<AppVersionInfo | null>(null);
 
   useEffect(() => {
@@ -165,8 +167,8 @@ export function AboutPage({ commit }: { commit: CommitWrite }): ReactElement {
       </SettingsGroup>
 
       <SettingsGroup>
-        <ExternalRow first id="releases" url={RELEASES_URL} label={t('settings.about.releases')} commit={commit} />
-        <ExternalRow id="issues" url={ISSUES_URL} label={t('settings.about.reportIssue')} commit={commit} />
+        {!isIOS && <ExternalRow first id="releases" url={RELEASES_URL} label={t('settings.about.releases')} commit={commit} />}
+        <ExternalRow first={isIOS} id="issues" url={ISSUES_URL} label={t('settings.about.reportIssue')} commit={commit} />
       </SettingsGroup>
     </>
   );

@@ -229,6 +229,7 @@ export const IPC_CHANNELS = {
 
   // 更新管理
   UPDATE_CHECK: 'update_check',
+  UPDATE_IOS_SOURCE: 'update_ios_source',
   UPDATE_CLEAR_PORTABLE_HANDOFF: 'update_clear_portable_handoff',
   UPDATE_DOWNLOAD: 'update_download',
   // 回读最后一帧 update:progress。更新卡的状态在组件本地，只订阅事件的话组件重挂载后就对在途/已完成的

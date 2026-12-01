@@ -35,6 +35,11 @@ export interface UpdateCheckResult {
   error?: string;
 }
 
+export interface IosAppUpdateSource {
+  source: 'appStore' | 'testFlight' | 'development' | 'other' | 'unknown';
+  appStoreId?: string;
+}
+
 export interface UpdateInfo {
   version: string;
   title: string;
@@ -194,6 +199,9 @@ export interface UpdateProgress {
 }
 
 export const updateApi = {
+  async iosSource(): Promise<IosAppUpdateSource> {
+    return invoke(IPC_CHANNELS.UPDATE_IOS_SOURCE);
+  },
   /** Explicit reminder dismissal, independent of the network check outcome. */
   async clearPortableHandoff(): Promise<void> {
     return invoke(IPC_CHANNELS.UPDATE_CLEAR_PORTABLE_HANDOFF);

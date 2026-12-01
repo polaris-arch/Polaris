@@ -1473,6 +1473,7 @@ pub fn run() {
             // ── 更新（version + app update）与内核信息 ──
             version_get_info,
             update_check,
+            update_ios_source,
             update_clear_portable_handoff,
             update_download,
             // 更新卡重挂载后回读最后一帧进度（切页/窗口重建后不再退回 idle）。

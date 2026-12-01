@@ -3128,6 +3128,16 @@
       "channelBlock": "应用更新",
       "appTitle": "应用更新",
       "appDesc": "Android 版经 GitHub Releases 分发。在这里检查、下载签名 APK 并交给系统安装器；某个版本没有发 APK 时，仍可打开发布页。",
+      "ios": {
+        "identifying": "正在识别安装渠道…",
+        "appStore": "更新由 App Store 管理，也可以在 App Store 的账户页面检查更新。",
+        "testFlight": "打开 TestFlight，选择 Polaris 查看是否有新的测试版本。",
+        "development": "请用原来的开发工具安装更新的开发版本。",
+        "other": "请从原安装渠道检查更新。",
+        "unknown": "无法确认安装渠道，请从原安装渠道检查更新。",
+        "openAppStore": "在 App Store 查看 Polaris",
+        "viewTestFlight": "在 App Store 查看 TestFlight"
+      },
       "ghScopeNote": "这里的加速与自定义域名服务的是规则资源下载。",
       "ruleResourceAutoDesc": "独立控制内置分流数据与外部规则资源，不改变订阅设置。",
       "ruleResourceInterval": "规则资源更新周期",

@@ -110,6 +110,7 @@ import {
   readAppUpdateCheck,
   runAutoAppUpdateCheck,
   subscribeAppUpdateCheck,
+  usesAppleAppUpdates,
 } from './app-update-check';
 import {
   isSettingsPageId,
@@ -298,11 +299,14 @@ function useAppUpdateEntry(config: UserConfig | null): string | null {
        本屏切走再回来的重挂，两档都被它挡住（组件里的 ref 只挡得住前者，见屏头注那条 🔴）。
        失败**不弹任何东西**：这是一次后台检查，没有用户在等它的回执（手动那次在更新页上，
        走的是 `commit` 那条行内红字）。 */
+    if (usesAppleAppUpdates()) return;
     if (!shouldBannerCheckUpdate(config)) return;
     void runAutoAppUpdateCheck(checkAppUpdateViaIpc, config).catch(() => undefined);
   }, [config]);
 
-  return appUpdateEntryVersion(check, skippedAppVersions(), dismissedAppVersions());
+  return usesAppleAppUpdates()
+    ? null
+    : appUpdateEntryVersion(check, skippedAppVersions(), dismissedAppVersions());
 }
 
 /**

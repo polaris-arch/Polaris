@@ -1,8 +1,10 @@
 import CryptoKit
 import Darwin
 import Foundation
+import MarketplaceKit
 import NetworkExtension
 import os
+import StoreKit
 import Tauri
 import WebKit
 import UIKit
@@ -125,6 +127,50 @@ final class VpnPlugin: Plugin {
         DispatchQueue.main.async {
             invoke.resolve(self.measurementDevice.snapshot())
         }
+    }
+
+    @objc func appUpdateSource(_ invoke: Invoke) {
+        Task { @MainActor in
+            let (source, appStoreId) = await Self.currentAppUpdateSource()
+            var response = ["source": source]
+            if let appStoreId {
+                response["appStoreId"] = String(appStoreId)
+            }
+            invoke.resolve(response)
+        }
+    }
+
+    private static func currentAppUpdateSource() async -> (String, UInt64?) {
+        #if targetEnvironment(simulator)
+        return ("development", nil)
+        #else
+        var appStore = false
+        if #available(iOS 17.4, *), let distributor = try? await AppDistributor.current {
+            // The web case was added in 17.5. All other known distributors use their original installation source.
+            switch distributor {
+            case .appStore:
+                appStore = true
+            case .testFlight:
+                return ("testFlight", nil)
+            case .marketplace, .web, .other:
+                return ("other", nil)
+            @unknown default:
+                return ("unknown", nil)
+            }
+        }
+
+        // Sandbox alone does not distinguish TestFlight from development.
+        if case .verified(let transaction)? = try? await AppTransaction.shared,
+           transaction.bundleID == Bundle.main.bundleIdentifier {
+            if transaction.environment == .production {
+                return ("appStore", transaction.appID)
+            }
+            if !appStore, transaction.environment == .xcode {
+                return ("development", nil)
+            }
+        }
+        return (appStore ? "appStore" : "unknown", nil)
+        #endif
     }
 
     @objc func screenOrientation(_ invoke: Invoke) {

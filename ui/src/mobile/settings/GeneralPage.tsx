@@ -115,7 +115,7 @@ export function GeneralPage({ config, update, commit }: MobileSettingsPageProps)
             />
           }
         />
-        <SettingsRow
+        {!isIOS && <SettingsRow
           id="auto-check-update"
           label={t('settings.general.autoCheckUpdate')}
           descDetails={t('settings.general.autoCheckUpdateDesc')}
@@ -126,7 +126,7 @@ export function GeneralPage({ config, update, commit }: MobileSettingsPageProps)
               onChange={(v) => commit('auto-check-update', update({ autoCheckUpdate: v }))}
             />
           }
-        />
+        />}
         {/* 应用自己的开机自动连接（`autoStart` 的 Android 腿）。显示值 = 执行侧真值（见头注）；
             先写执行侧、再落配置镜像：执行侧失败时两者都不动。无论写成败，结束后**重读一次执行侧**
             作显示值 —— 镜像落盘失败时开机行为已经变了，显示必须跟执行侧走，不跟这次写的结局走。

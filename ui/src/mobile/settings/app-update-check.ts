@@ -76,6 +76,10 @@ const listeners = new Set<() => void>();
  */
 let autoChecked = false;
 
+export function usesAppleAppUpdates(): boolean {
+  return typeof document !== 'undefined' && document.documentElement.dataset.mobileOs === 'ios';
+}
+
 function publish(next: AppUpdateCheckState): void {
   state = next;
   for (const listen of [...listeners]) listen();

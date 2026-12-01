@@ -1086,6 +1086,17 @@ pub async fn device_conditions() -> Result<DeviceConditions, String> {
         .map_err(NativeCallFailure::message)
 }
 
+pub async fn app_update_source() -> Result<serde_json::Value, String> {
+    let plugin = PLUGIN.get().ok_or("iOS plugin is not initialized")?;
+    tokio::time::timeout(
+        Duration::from_secs(8),
+        plugin.run_mobile_plugin_async("appUpdateSource", serde_json::json!({})),
+    )
+    .await
+    .map_err(|_| "iOS app update source lookup timed out".to_string())?
+    .map_err(|error| error.to_string())
+}
+
 /// Read or update the host's device-local orientation preference.
 pub async fn screen_orientation(follow_screen_orientation: Option<bool>) -> Result<bool, String> {
     #[derive(serde::Deserialize)]

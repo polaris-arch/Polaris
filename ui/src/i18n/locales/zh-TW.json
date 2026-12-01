@@ -3128,6 +3128,16 @@
       "channelBlock": "應用程式更新",
       "appTitle": "應用程式更新",
       "appDesc": "Android 版經 GitHub Releases 分發。在這裡檢查、下載簽章 APK 並交給系統安裝器；某個版本沒有發 APK 時，仍可開啟發布頁。",
+      "ios": {
+        "identifying": "正在辨識安裝管道…",
+        "appStore": "更新由 App Store 管理，也可以在 App Store 的帳號頁面檢查更新。",
+        "testFlight": "開啟 TestFlight，選擇 Polaris 查看是否有新的測試版本。",
+        "development": "請使用原本的開發工具安裝較新的開發版本。",
+        "other": "請從原安裝管道檢查更新。",
+        "unknown": "無法確認安裝管道，請從原安裝管道檢查更新。",
+        "openAppStore": "在 App Store 查看 Polaris",
+        "viewTestFlight": "在 App Store 查看 TestFlight"
+      },
       "ghScopeNote": "這裡的加速與自訂網域服務的是規則資源下載。",
       "ruleResourceAutoDesc": "獨立控制內建分流資料與外部規則資源，不變更訂閱設定。",
       "ruleResourceInterval": "規則資源更新週期",

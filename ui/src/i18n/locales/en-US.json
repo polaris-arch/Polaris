@@ -3128,6 +3128,16 @@
       "channelBlock": "App updates",
       "appTitle": "App update",
       "appDesc": "The Android build ships through GitHub Releases. Check here, download the signed APK and hand it to the system installer; when a release ships no APK, the release page is still there.",
+      "ios": {
+        "identifying": "Detecting the installation source…",
+        "appStore": "Updates are managed by the App Store. You can also check for updates in your App Store account.",
+        "testFlight": "Open TestFlight and select Polaris to check for a newer beta build.",
+        "development": "Install a newer development build using the tools that installed this one.",
+        "other": "Check for updates through the source that installed this app.",
+        "unknown": "Couldn’t confirm how this app was installed. Check for updates through its original installation source.",
+        "openAppStore": "View Polaris in the App Store",
+        "viewTestFlight": "View TestFlight in the App Store"
+      },
       "ghScopeNote": "This mirror and custom domain serve rule-resource downloads.",
       "ruleResourceAutoDesc": "Controls built-in routing data and external rule resources independently of subscription settings.",
       "ruleResourceInterval": "Rule-resource update interval",

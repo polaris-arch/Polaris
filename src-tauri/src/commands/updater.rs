@@ -36,14 +36,17 @@ mod uninstall_command;
 
 pub use app_update::{
     update_check, update_clear_portable_handoff, update_download, update_get_progress,
-    update_install, update_open_releases, update_popup_action, update_popup_show,
-    update_request_install_permission, update_skip, version_get_info,
+    update_install, update_ios_source, update_open_releases, update_popup_action,
+    update_popup_show, update_request_install_permission, update_skip, version_get_info,
 };
 pub use core_info::core_get_version_info;
 pub use uninstall_command::app_uninstall_all;
 
 // 仅供同 crate 的启动任务复用。
-pub(crate) use app_update::{is_portable_layout, GITHUB_FETCH_TIMEOUT_MS, MAX_GITHUB_JSON_BYTES};
+pub(crate) use app_update::{
+    github_app_updates_supported, is_portable_layout, GITHUB_FETCH_TIMEOUT_MS,
+    MAX_GITHUB_JSON_BYTES,
+};
 pub(crate) use app_update_policy::app_update_channel_is_prerelease;
 use shared::fetch_releases_json;
 #[cfg(test)]

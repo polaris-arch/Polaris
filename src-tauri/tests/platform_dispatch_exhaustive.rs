@@ -2776,7 +2776,7 @@ const CFG_REGISTRY: &[CfgSite] = &[
         "desktop",
         1,
         IosSide::WithAndroid,
-        "Only desktop opens a secondary update window. Both mobile platforms retain their inline update entry, checking and optional automatic download.",
+        "Only desktop opens a secondary update window; Android keeps inline GitHub updates and iOS uses its installation source.",
     ),
     (
         "src-tauri/src/runtime/startup_tasks.rs",
@@ -2880,6 +2880,20 @@ const CFG_REGISTRY: &[CfgSite] = &[
         IosSide::DiffersOnlyInDebug,
         "debugReportAvailable 只表示 Android debug 的原生报告能力；iOS 没有这条桥，\
          release 两平台都返回 false。",
+    ),
+    (
+        "src-tauri/src/commands/updater/app_update.rs",
+        "target_os = \"ios\"",
+        2,
+        IosSide::DiffersRight,
+        "iOS disables GitHub app discovery and reads its Apple installation source through the native plugin.",
+    ),
+    (
+        "src-tauri/src/commands/updater/app_update.rs",
+        "not(target_os = \"ios\")",
+        1,
+        IosSide::DiffersRight,
+        "Other targets retain GitHub app updates and do not expose an Apple installation source.",
     ),
     (
         "src-tauri/src/commands/updater/uninstall.rs",
@@ -5173,7 +5187,8 @@ const IOS_SIDE_CENSUS: &[(&str, usize)] = &[
     // Cold iOS measurement capture/tickets plus the Android visible IP latency policy add 18 sites.
     // Exact native route bridges add four platform-specific branches.
     // PacketTunnel route ownership adds 20 iOS sites and one Android branch.
-    ("DiffersRight", 535),
+    // Apple installation-source lookup and app update routing add three iOS-specific sites.
+    ("DiffersRight", 538),
     // Plan-first node edits add two sites whose iOS side needs device evidence:
     // save-only beside pending changes (server.rs) and immediate deferred deletions
     // while stopped, now shared by every offline edit in runtime_config.rs.
