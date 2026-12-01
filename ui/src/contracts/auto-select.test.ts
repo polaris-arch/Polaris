@@ -145,8 +145,10 @@ describe('自动选择合同与后端一致', () => {
  */
 describe('界面写出口与意图的位置逐处登记', () => {
   const SRC = fileURLToPath(new URL('..', import.meta.url));
+  const pendingSummary = 'components/layout/pending-bar-logic.ts';
   /** 文件 → 写入处数 → 说明。 */
   const REGISTERED: Record<string, [number, string]> = {
+    [pendingSummary]: [1, '待应用摘要用来查译文的字段标签，不提交配置'],
     'components/screens/nodes/NodesScreen.tsx': [
       1,
       '传给节点删除hook的只读参数对象，字段简写也登记；不提交配置',
@@ -175,9 +177,15 @@ describe('界面写出口与意图的位置逐处登记', () => {
   /** Parse object construction and mutation targets; type declarations and destructuring reads do not write.
    * The compiler package exposes no AST API, so the parser is a test-only dependency.
    */
-  function writes(source: string, tsx = false, field = 'selectedServerId'): number {
+  function writes(source: string, tsx = false, field = 'selectedServerId', allowPendingIntentLabel = false): number {
     const ast = parse(source, { sourceType: 'module', plugins: tsx ? ['typescript', 'jsx'] : ['typescript'] });
+    const labels = allowPendingIntentLabel && field === 'selectionIntent'
+      ? ast.program.body.flatMap(statement => statement.type === 'VariableDeclaration' && statement.kind === 'const'
+        ? statement.declarations : []).find(declaration => declaration.id.type === 'Identifier'
+        && declaration.id.name === 'PENDING_FIELD_LABELS' && declaration.init?.type === 'ObjectExpression')
+      : undefined;
     let count = 0;
+    let labelCount = 0;
     function named(key: Record<string, unknown>, computed: unknown): boolean {
       if (['TSAsExpression', 'TSTypeAssertion', 'TSNonNullExpression'].includes(String(key.type))) return named(key.expression as Record<string, unknown>, computed);
       if (key.type === 'TemplateLiteral' && (key.expressions as unknown[]).length === 0) {
@@ -213,14 +221,29 @@ describe('界面写出口与意图的位置逐处登记', () => {
       if (typeof node.type !== 'string') return;
       if ((node.type === 'ObjectProperty' || node.type === 'ObjectMethod') && parent?.type === 'ObjectExpression') {
         const key = node.key as Record<string, unknown>;
-        if (named(key, node.computed)) count += 1;
+        const value = node.value as Record<string, unknown> | undefined;
+        if (named(key, node.computed)) {
+          if (Object.is(parent, labels?.init) && key.type === 'Identifier' && value?.type === 'StringLiteral'
+            && value.value === 'autoSelect.choose') labelCount += 1;
+          else count += 1;
+        }
+      }
+      if (labels && node.type === 'Identifier' && node.name === 'PENDING_FIELD_LABELS' && !Object.is(node, labels.id)) {
+        const property = parent?.property as Record<string, unknown> | undefined;
+        const change = property?.object as Record<string, unknown> | undefined;
+        const field = property?.property as Record<string, unknown> | undefined;
+        // This table is only indexed by the backend's changed-field name for display.
+        if (!(parent?.type === 'MemberExpression' && parent.computed && parent.object === node
+          && property?.type === 'MemberExpression' && !property.computed
+          && change?.type === 'Identifier' && change.name === 'change'
+          && field?.type === 'Identifier' && field.name === 'field')) count += 1;
       }
       if (node.type === 'AssignmentExpression' || node.type === 'ForInStatement' || node.type === 'ForOfStatement') count += target(node.left);
       if (node.type === 'UpdateExpression' || (node.type === 'UnaryExpression' && node.operator === 'delete')) count += target(node.argument);
       for (const child of Object.values(node)) visit(child, node);
     }
     visit(ast);
-    return count;
+    return count + Math.max(0, labelCount - 1);
   }
 
   it('写出口的位置与登记表逐文件相同', () => {
@@ -255,6 +278,15 @@ describe('界面写出口与意图的位置逐处登记', () => {
       expect(writes(`save({ get ${field}() { return next; } });`, false, field)).toBe(1);
       for (const code of [`const value = cfg.${field};`, `const { ${field} } = cfg;`, `interface Config { ${field}: string; }`]) expect(writes(code, false, field), code).toBe(0);
     }
+    const displayLabel = "const PENDING_FIELD_LABELS = { selectionIntent: 'autoSelect.choose' }; t(PENDING_FIELD_LABELS[change.field]);";
+    expect(writes(displayLabel, false, 'selectionIntent')).toBe(1);
+    expect(writes(displayLabel, false, 'selectionIntent', true)).toBe(0);
+    for (const mutation of [
+      displayLabel.replace("'autoSelect.choose'", 'getEffectiveConfig().selectionIntent'),
+      displayLabel.replace("selectionIntent: 'autoSelect.choose'", "selectionIntent: 'autoSelect.choose', selectionIntent: 'autoSelect.choose'"),
+      displayLabel + ' state.selectionIntent = next;',
+      displayLabel + ' save({ ...PENDING_FIELD_LABELS });',
+    ]) expect(writes(mutation, false, 'selectionIntent', true), mutation).toBeGreaterThan(0);
   });
 
   it('键名以字符串形态出现的位置逐文件登记', () => {
@@ -324,7 +356,7 @@ describe('界面写出口与意图的位置逐处登记', () => {
       const code = readFileSync(file, 'utf8')
         .replace(/\/\*[\s\S]*?\*\//g, '')
         .replace(/^\s*\/\/.*$/gm, '');
-      expect(writes(code, file.endsWith('.tsx'), 'selectionIntent'), relative).toBe(0);
+      expect(writes(code, file.endsWith('.tsx'), 'selectionIntent', relative === pendingSummary), relative).toBe(0);
       if (relative !== 'ipc/api/servers.ts' && relative !== 'domain/ipc-channels.ts') {
         expect(code, relative).not.toMatch(/AUTO_SELECT_(ENABLE|SWITCH_NOW|STATUS)\b/);
       }
