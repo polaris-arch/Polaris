@@ -864,9 +864,9 @@ pub struct HelperRuntime {
     /// `start_core` 的测试也必须被结构性禁止连接真实 socket。
     #[cfg(test)]
     never_connect: bool,
-    /// Test-only first and subsequent [`Self::status`] snapshots.
+    /// Test-only first/subsequent [`Self::status`] snapshots and read count.
     #[cfg(test)]
-    status_override: Mutex<[Option<HelperStatusSnapshot>; 2]>,
+    status_override: Mutex<([Option<HelperStatusSnapshot>; 2], usize)>,
     #[cfg(test)]
     trusted_release_override: Option<Result<TrustedReleaseCore, TrustedReleaseRegistrationError>>,
     /// Explicit in-memory daemon transport; never resolves a host socket.
@@ -1008,7 +1008,7 @@ impl HelperRuntime {
     #[cfg(test)]
     pub(crate) fn with_forced_status_for_tests(dir: PathBuf, status: HelperStatusSnapshot) -> Self {
         Self {
-            status_override: Mutex::new([None, Some(status)]),
+            status_override: Mutex::new(([None, Some(status)], 0)),
             ..Self::never_installed_for_tests(dir)
         }
     }
@@ -1023,10 +1023,15 @@ impl HelperRuntime {
     ) -> Self {
         Self {
             platform,
-            status_override: Mutex::new([Some(initial), Some(readback)]),
+            status_override: Mutex::new(([Some(initial), Some(readback)], 0)),
             trusted_release_override: Some(registration),
             ..Self::never_installed_for_tests(dir)
         }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn status_reads_for_tests(&self) -> usize {
+        self.status_override.lock().unwrap().1
     }
 
     #[cfg(all(test, target_os = "linux"))]
@@ -1147,7 +1152,8 @@ impl HelperRuntime {
         // 都会去读系统面，而注入的全部意义就是不读它。
         #[cfg(test)]
         {
-            let [initial, readback] = &mut *self.status_override.lock().unwrap();
+            let ([initial, readback], reads) = &mut *self.status_override.lock().unwrap();
+            *reads += 1;
             if let Some(status) = initial.take().or_else(|| readback.clone()) {
                 return status;
             }

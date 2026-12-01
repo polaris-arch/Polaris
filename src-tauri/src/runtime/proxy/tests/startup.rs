@@ -998,9 +998,14 @@ async fn missing_core_requires_install_and_readback_even_with_an_installed_helpe
         let (rt, _dir) = make_runtime(readback, registration);
         let calls = Arc::new(std::sync::atomic::AtomicUsize::new(0));
         let upgrades = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let weak_runtime = Arc::downgrade(&rt);
         rt.set_error_emitter(Box::new(RecordingErrorEmitter {
             helper_gate_calls: Arc::clone(&calls),
             helper_gate_decision: decision,
+            helper_gate_hook: Some(Arc::new(move || {
+                let rt = weak_runtime.upgrade().unwrap();
+                assert_eq!(rt.helper.status_reads_for_tests(), 1);
+            })),
             helper_upgrade_prompts: Arc::clone(&upgrades),
             ..Default::default()
         }));
@@ -1016,6 +1021,10 @@ async fn missing_core_requires_install_and_readback_even_with_an_installed_helpe
             calls.load(Ordering::SeqCst),
             usize::from(registration == legacy)
         );
+        assert_eq!(
+            rt.helper.status_reads_for_tests(),
+            1 + usize::from(registration == legacy && decision == Proceed),
+        );
         assert_eq!(upgrades.load(Ordering::SeqCst), 0);
         assert!(!rt.status().running);
     }
@@ -1025,6 +1034,7 @@ async fn missing_core_requires_install_and_readback_even_with_an_installed_helpe
         .run_helper_gate(ProxyModeType::Tun, rt.gate.generation())
         .await;
     assert_eq!(result.unwrap_err().code, Some(code::HELPER_CORE_ABSENT));
+    assert_eq!(rt.helper.status_reads_for_tests(), 1);
 
     let calls = Arc::new(std::sync::atomic::AtomicUsize::new(0));
     rt.set_error_emitter(Box::new(RecordingErrorEmitter {
@@ -1036,6 +1046,7 @@ async fn missing_core_requires_install_and_readback_even_with_an_installed_helpe
             .await;
     assert_eq!(result.unwrap_err().code, Some(code::HELPER_CORE_ABSENT));
     assert_eq!(calls.load(Ordering::SeqCst), 0);
+    assert_eq!(rt.helper.status_reads_for_tests(), 2);
 
     let (rt, _dir) = make_runtime(&absent, legacy);
     let events = ErrorEvents::default();
@@ -1357,6 +1368,8 @@ async fn upgradeable_helper_prompts_once_and_never_blocks_the_start_gate() {
     rt.run_helper_gate(ProxyModeType::Tun, rt.gate.generation())
         .await
         .expect("升级提示腿**永不阻断**起核：第一次必须放行");
+    assert_eq!(rt.helper.status_reads_for_tests(), 1);
+    assert!(rt.status().error_code.is_none());
     assert_eq!(
         prompts.load(Ordering::SeqCst),
         1,
@@ -1367,6 +1380,7 @@ async fn upgradeable_helper_prompts_once_and_never_blocks_the_start_gate() {
     rt.run_helper_gate(ProxyModeType::Tun, rt.gate.generation())
         .await
         .expect("第二次同样放行");
+    assert_eq!(rt.helper.status_reads_for_tests(), 2);
     assert_eq!(
         prompts.load(Ordering::SeqCst),
         1,
@@ -1385,6 +1399,7 @@ async fn choosing_upgrade_also_lets_the_start_continue() {
         .await
         .expect("选了「升级并继续」照样放行");
     assert_eq!(prompts.load(Ordering::SeqCst), 1);
+    assert!(rt.status().error_code.is_none());
 }
 
 /// 已装且**是随包那一版** → 零弹框、零开销放行（绝大多数用户的路径）。
@@ -1491,81 +1506,16 @@ async fn upgrade_prompt_is_silent_without_emitter() {
     );
 }
 
-/// **源码级接线门**：升级提示腿确实长在起核汇流点里、四道闸都在、且结构上产不出 `Err`。
-///
-/// 行为门（上面几条）证明的是「mock 下这条腿的表现」；本条证明的是「它长在 `run_helper_gate` 里，
-/// 而不是长在某个没人调的辅助函数里」，以及「快照只取一次」这条无法用 mock 观测的性质
-/// （mock 的 `status()` 没有副作用，取两次与取一次的行为完全相同）。两扇门之间的缝就是生产路径。
+/// The startup mocks do not exercise the native modal or its installer.
 #[test]
-fn helper_upgrade_leg_is_wired_into_the_start_gate() {
+fn native_helper_dialogs_keep_their_blocking_boundary_and_install_mode() {
     let src = crate::test_support::crate_code("runtime/proxy/startup.rs");
-
-    // ── 守卫自检：取材面确实是 startup.rs，且剥注释既没吃空、也确实吃掉了注释 ──
-    assert!(
-        src.len() > 50_000,
-        "取材面只有 {} 字节 —— 扫错文件或被吃空了，门已失去判据",
-        src.len()
-    );
-    assert!(
-        src.contains("pub(super) async fn start_inner("),
-        "取材面里找不到 start_inner —— 扫的不是起核编排模块"
-    );
-    assert!(
-        !src.contains("§K7"),
-        "`§K7` 在本文件只出现在注释里；它还在 = 注释没被剥，正面 contains 断言可被注释充数"
-    );
-
-    // ── 汇流点本体 ──
-    let gate = method_body(&src, "    pub(super) async fn run_helper_gate(");
-    assert!(
-        gate.contains("self.maybe_prompt_helper_upgrade(mode, &status).await"),
-        "已装腿必须调升级提示腿（没有它 = 起核路径上从不读 upgradeable，即真机那条缺陷）：\n{gate}"
-    );
-    assert_eq!(gate.matches("helper.status()").count(), 1);
-    assert!(gate.contains("self.prompt_missing_helper_core(status, generation).await"));
-    let manual_gate = method_body(&src, "    async fn prompt_missing_helper_core(");
-    let (before_confirmation, after_confirmation) = manual_gate
-        .split_once("if decision == HelperGateDecision::Abort")
-        .expect("确认和取消须在复检前分流");
-    assert!(!before_confirmation.contains("helper.status()"));
-    assert_eq!(after_confirmation.matches("helper.status()").count(), 1);
-    // ── 提示腿本体：四道闸 + 阻塞隔离 + 结构上不阻断 ──
     let leg = method_body(&src, "    async fn maybe_prompt_helper_upgrade(");
-    for needle in [
-        "should_prompt_helper_upgrade(mode, self.helper.platform(), status)",
-        "helper_gate_interactive()",
-        "self.error_emitter.get().is_none()",
-        "claim_once(&self.helper_upgrade_prompted)",
-        "tokio::task::spawn_blocking(",
-        "prompt_helper_upgrade(&snapshot)",
-    ] {
-        assert!(
-            leg.contains(needle),
-            "升级提示腿缺了 `{needle}`（四道闸 / 阻塞隔离 / 弹框调用少一样都是缺陷）：\n{leg}"
-        );
-    }
-    // 一次性闸门必须**最后**领：排在抑制腿之前会让崩溃自愈把名额烧掉。
-    let claim_at = leg
-        .find("claim_once(&self.helper_upgrade_prompted)")
-        .expect("上面已断言存在");
-    for earlier in [
-        "helper_gate_interactive()",
-        "self.error_emitter.get().is_none()",
-    ] {
-        assert!(
-            leg.find(earlier).expect("上面已断言存在") < claim_at,
-            "`{earlier}` 必须排在一次性闸门之前，否则被它拦下的那次会把唯一一次名额领走"
-        );
-    }
-    // 永不阻断：本腿体内不得出现任何错误构造 / `?`。
-    assert!(
-        !leg.contains("StartError") && !leg.contains("Err(") && !leg.contains("?;"),
-        "升级提示腿一旦能返回 Err，就会把一次本来能成功的 TUN 启动变成失败：\n{leg}"
-    );
-    assert!(
-        !leg.contains("set_error("),
-        "本腿不是失败路径，落错误码会让前端把它渲染成起核失败：\n{leg}"
-    );
+    let (_, blocking) = leg
+        .split_once("tokio::task::spawn_blocking(move || {")
+        .expect("the native upgrade dialog must run on the blocking pool");
+    let (blocking, _) = blocking.split_once("})").unwrap();
+    assert!(blocking.contains("prompt_helper_upgrade("));
 
     let emitter = crate::test_support::crate_code("runtime/proxy.rs");
     let gate = method_body(
