@@ -1833,32 +1833,36 @@ pub async fn apply_tailnet_route_exclusions(
 
 pub enum TailnetRouteWriterIntent<'a> {
     Activate { planner: &'a str },
-    Pause,
+    Pause { expected: &'a [String] },
     Rebind,
 }
 
 pub async fn update_tailnet_route_writer(
     receipt: &ReadySessionReceipt,
     graph: &TailnetRouteGraph,
-    baseline: &[String],
+    target: &[String],
     source: Option<TailnetRouteSource<'_>>,
     sequence: u64,
     intent: TailnetRouteWriterIntent<'_>,
 ) -> TailnetRouteOutcome {
+    let expected = match &intent {
+        TailnetRouteWriterIntent::Pause { expected } => *expected,
+        _ => target,
+    };
     let writer = match intent {
         TailnetRouteWriterIntent::Activate { planner } => serde_json::json!({
             "action": "activate",
             "sequence": sequence.to_string(),
             "planner": planner,
         }),
-        TailnetRouteWriterIntent::Pause => {
+        TailnetRouteWriterIntent::Pause { .. } => {
             serde_json::json!({"action": "pause", "sequence": sequence.to_string()})
         }
         TailnetRouteWriterIntent::Rebind => {
             serde_json::json!({"action": "rebind", "sequence": sequence.to_string()})
         }
     };
-    use_tailnet_routes(receipt, graph, baseline, baseline, source, Some(writer)).await
+    use_tailnet_routes(receipt, graph, expected, target, source, Some(writer)).await
 }
 
 async fn use_tailnet_routes(

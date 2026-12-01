@@ -4444,9 +4444,16 @@ const CFG_REGISTRY: &[CfgSite] = &[
     (
         "src-tauri/src/runtime/proxy/tailnet_rules.rs",
         "target_os = \"ios\"",
-        5,
+        1,
         IosSide::DiffersRight,
         "Store and honor the same-generation PacketTunnel writer fence without changing the host writer on other platforms.",
+    ),
+    (
+        "src-tauri/src/runtime/proxy/tailnet_rules.rs",
+        "any(target_os = \"ios\", test)",
+        6,
+        IosSide::DiffersRight,
+        "Host tests exercise the real iOS activation and pause owner state.",
     ),
     (
         "src-tauri/src/runtime/proxy/ts_exit.rs",
@@ -4524,6 +4531,13 @@ const CFG_REGISTRY: &[CfgSite] = &[
         7,
         IosSide::DiffersRight,
         "The iOS leg uses only the original Ready PacketTunnel receipt to hand off, pause, restore and rebind the route writer.",
+    ),
+    (
+        "src-tauri/src/runtime/proxy/tailnet_rules/mobile_routes.rs",
+        "any(target_os = \"ios\", test)",
+        1,
+        IosSide::DiffersRight,
+        "Host tests exercise the iOS writer's actual activation and pause settlement.",
     ),
 ];
 
@@ -5188,7 +5202,8 @@ const IOS_SIDE_CENSUS: &[(&str, usize)] = &[
     // Exact native route bridges add four platform-specific branches.
     // PacketTunnel route ownership adds 20 iOS sites and one Android branch.
     // Apple installation-source lookup and app update routing add three iOS-specific sites.
-    ("DiffersRight", 538),
+    // The tailnet handoff and pause receipt paths add four iOS-specific sites.
+    ("DiffersRight", 542),
     // Plan-first node edits add two sites whose iOS side needs device evidence:
     // save-only beside pending changes (server.rs) and immediate deferred deletions
     // while stopped, now shared by every offline edit in runtime_config.rs.

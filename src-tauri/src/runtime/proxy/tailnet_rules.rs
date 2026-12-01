@@ -307,16 +307,33 @@ pub(super) struct TailnetRouteState {
     history: BTreeMap<String, TailnetHistory>,
     // Once an IPC may have reached the extension, the host no longer owns
     // publication for this generation until an acknowledged pause or Stop.
-    #[cfg(target_os = "ios")]
+    #[cfg(any(target_os = "ios", test))]
     ios_writer: Option<(u64, u64, u64)>,
-    #[cfg(target_os = "ios")]
+    #[cfg(any(target_os = "ios", test))]
     ios_writer_sequence: u64,
-    #[cfg(target_os = "ios")]
-    ios_writer_paused: Option<u64>,
+    #[cfg(any(target_os = "ios", test))]
+    ios_writer_pause: Option<IosWriterPause>,
     #[cfg(any(target_os = "android", target_os = "ios", test))]
     reconnect: Option<TailnetReconnect>,
     #[cfg(any(target_os = "android", target_os = "ios", test))]
     mobile_routes: mobile_routes::MobileTailnetRoutes,
+}
+
+#[cfg(any(target_os = "ios", test))]
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum IosWriterPause {
+    Scoped(u64),
+    // The native table may have changed even when activation was retained.
+    Submitted((u64, u64, u64)),
+}
+
+#[cfg(any(target_os = "ios", test))]
+impl IosWriterPause {
+    fn generation(self) -> u64 {
+        match self {
+            Self::Scoped(generation) | Self::Submitted((generation, _, _)) => generation,
+        }
+    }
 }
 
 #[cfg(any(target_os = "android", target_os = "ios", test))]
@@ -330,11 +347,13 @@ struct TailnetReconnect {
 
 impl TailnetRouteState {
     fn host_owns_writes(&self, _generation: u64) -> bool {
-        #[cfg(target_os = "ios")]
+        #[cfg(any(target_os = "ios", test))]
         if self
             .ios_writer
             .is_some_and(|(generation, _, _)| generation == _generation)
-            || self.ios_writer_paused == Some(_generation)
+            || self
+                .ios_writer_pause
+                .is_some_and(|pause| pause.generation() == _generation)
         {
             return false;
         }
@@ -667,9 +686,7 @@ impl ProxyRuntime {
             {
                 active.suspended = false;
                 #[cfg(target_os = "ios")]
-                if state.ios_writer_paused == Some(generation) {
-                    state.ios_writer_paused = None;
-                }
+                state.release_ios_writer_pause(generation);
             }
         }
     }

@@ -358,6 +358,104 @@ impl MobileTailnetRoutes {
     }
 }
 
+#[cfg(any(target_os = "ios", test))]
+impl TailnetRouteState {
+    fn begin_ios_writer_pause(&mut self, generation: u64, base: &[String]) -> Vec<String> {
+        if !self
+            .ios_writer_pause
+            .is_some_and(|pause| pause.generation() == generation)
+        {
+            self.ios_writer_pause = Some(IosWriterPause::Scoped(generation));
+        }
+        self.mobile_routes
+            .exclusions
+            .as_deref()
+            .filter(|_| self.mobile_routes.generation == generation)
+            .map_or_else(|| base.to_vec(), Vec::clone)
+    }
+
+    fn forget_ios_host_routes(&mut self, generation: u64) {
+        if self.mobile_routes.generation == generation {
+            self.mobile_routes = MobileTailnetRoutes {
+                generation,
+                ..Default::default()
+            };
+        }
+    }
+
+    pub(super) fn release_ios_writer_pause(&mut self, generation: u64) {
+        if self.ios_writer_pause == Some(IosWriterPause::Scoped(generation)) {
+            self.ios_writer_pause = None;
+        }
+    }
+
+    fn submit_ios_writer_pause(&mut self, writer: (u64, u64, u64)) -> Option<bool> {
+        if self.ios_writer_sequence != writer.2
+            || self.ios_writer.is_some_and(|active| active != writer)
+        {
+            return None;
+        }
+        let submitted = IosWriterPause::Submitted(writer);
+        match self.ios_writer_pause {
+            Some(previous) if previous == submitted => Some(true),
+            Some(IosWriterPause::Scoped(generation)) if generation == writer.0 => {
+                self.ios_writer_pause = Some(submitted);
+                Some(false)
+            }
+            _ => None,
+        }
+    }
+
+    fn finish_ios_writer_pause(
+        &mut self,
+        writer: (u64, u64, u64),
+        already_unconfirmed: bool,
+        applied: Option<bool>,
+    ) -> bool {
+        if self.ios_writer_pause != Some(IosWriterPause::Submitted(writer))
+            || self.ios_writer_sequence != writer.2
+            || self.ios_writer.is_some_and(|active| active != writer)
+        {
+            return false;
+        }
+        if applied == Some(true) {
+            self.ios_writer_pause = Some(IosWriterPause::Scoped(writer.0));
+            self.ios_writer = None;
+            self.forget_ios_host_routes(writer.0);
+            return true;
+        }
+        // A retry's retained result cannot settle effects of the earlier call.
+        if applied == Some(false) && !already_unconfirmed {
+            self.ios_writer_pause = Some(IosWriterPause::Scoped(writer.0));
+        }
+        false
+    }
+
+    fn finish_ios_writer_activation(
+        &mut self,
+        writer: (u64, u64, u64),
+        applied: Option<bool>,
+    ) -> bool {
+        if self.ios_writer != Some(writer) {
+            return false;
+        }
+        let paused = self
+            .ios_writer_pause
+            .is_some_and(|pause| pause.generation() == writer.0);
+        match applied {
+            Some(false) => {
+                self.ios_writer = None;
+                !paused
+            }
+            Some(true) if !paused => {
+                self.forget_ios_host_routes(writer.0);
+                false
+            }
+            _ => false,
+        }
+    }
+}
+
 impl ProxyRuntime {
     fn finish_mobile_tailnet_routes(
         &self,
@@ -547,10 +645,13 @@ impl ProxyRuntime {
         let capture = || {
             let _publication = self.gate.lock_generation_publication();
             let mut state = self.tailnet_routes.lock().ok()?;
-            let Some((owner, token, sequence)) = state
-                .ios_writer
-                .filter(|(owner, _, _)| *owner == generation)
-            else {
+            let writer = match state.ios_writer_pause {
+                Some(IosWriterPause::Submitted(writer)) if writer.0 == generation => Some(writer),
+                _ => state
+                    .ios_writer
+                    .filter(|(owner, _, _)| *owner == generation),
+            };
+            let Some((owner, token, sequence)) = writer else {
                 return Some(None);
             };
             let context = state
@@ -611,13 +712,13 @@ impl ProxyRuntime {
                 .clone()?;
             let active = baseline.observed_active.clone()?;
             let base = tun.route_exclude_address.clone().unwrap_or_default();
-            state.ios_writer_paused = Some(owner);
-            Some(Some((receipt, active, base, token, sequence)))
+            let expected = state.begin_ios_writer_pause(owner, &base);
+            Some(Some((receipt, active, base, expected, token, sequence)))
         };
         let Some(request) = capture() else {
             return false;
         };
-        let Some((receipt, active, base, token, sequence)) = request else {
+        let Some((receipt, active, base, expected, token, sequence)) = request else {
             return true;
         };
         let Ok(client) = self.runtime_management_client(generation).await else {
@@ -642,35 +743,48 @@ impl ProxyRuntime {
             applied_revision: observed.applied_revision,
             control_revision: caps.control_revision,
         };
-        if !matches!(
-            update_tailnet_route_writer(
-                &receipt,
-                &graph,
-                &base,
-                None,
-                sequence,
-                TailnetRouteWriterIntent::Pause
-            )
-            .await,
-            TailnetRouteOutcome::Applied
-        ) {
-            return false;
-        }
-        let Ok(mut state) = self.tailnet_routes.lock() else {
+        let writer = (generation, token, sequence);
+        let already_unconfirmed = {
+            let _publication = self.gate.lock_generation_publication();
+            if self.gate.generation() != generation {
+                return false;
+            }
+            self.tailnet_routes
+                .lock()
+                .ok()
+                .and_then(|mut state| state.submit_ios_writer_pause(writer))
+        };
+        let Some(already_unconfirmed) = already_unconfirmed else {
             return false;
         };
-        if state.ios_writer == Some((generation, token, sequence)) {
-            state.ios_writer = None;
-            return true;
-        }
-        state.ios_writer.is_none() && self.gate.generation() == generation
+        let applied = match update_tailnet_route_writer(
+            &receipt,
+            &graph,
+            &base,
+            None,
+            sequence,
+            TailnetRouteWriterIntent::Pause {
+                expected: &expected,
+            },
+        )
+        .await
+        {
+            TailnetRouteOutcome::Applied => Some(true),
+            TailnetRouteOutcome::Retained(_) => Some(false),
+            TailnetRouteOutcome::Unconfirmed(_) => None,
+        };
+        let _publication = self.gate.lock_generation_publication();
+        self.gate.generation() == generation
+            && self.tailnet_routes.lock().is_ok_and(|mut state| {
+                state.finish_ios_writer_pause(writer, already_unconfirmed, applied)
+            })
     }
 
     #[cfg(target_os = "ios")]
     pub(in crate::runtime::proxy) fn resume_ios_tailnet_writer(&self, generation: u64) {
         if let Ok(mut state) = self.tailnet_routes.lock() {
-            if state.ios_writer_paused == Some(generation) && state.ios_writer.is_none() {
-                state.ios_writer_paused = None;
+            if state.ios_writer.is_none() {
+                state.release_ios_writer_pause(generation);
             }
         }
     }
@@ -922,6 +1036,9 @@ impl ProxyRuntime {
                 runtime.gate.generation() == generation
                     && runtime.tailnet_routes.lock().is_ok_and(|state| {
                         state.ios_writer == Some((generation, token, sequence))
+                            && !state
+                                .ios_writer_pause
+                                .is_some_and(|pause| pause.generation() == generation)
                             && state
                                 .active
                                 .as_ref()
@@ -973,25 +1090,18 @@ impl ProxyRuntime {
                 )
             }
             .await;
-            let resume_host =
-                request.is_none() || matches!(request, Some(TailnetRouteOutcome::Retained(_)));
-            {
+            let applied = match request {
+                Some(TailnetRouteOutcome::Applied) => Some(true),
+                Some(TailnetRouteOutcome::Unconfirmed(_)) => None,
+                None | Some(TailnetRouteOutcome::Retained(_)) => Some(false),
+            };
+            let resume_host = {
                 let _publication = runtime.gate.lock_generation_publication();
-                if let Ok(mut state) = runtime.tailnet_routes.lock() {
-                    if state.ios_writer == Some((generation, token, sequence)) {
-                        if resume_host {
-                            state.ios_writer = None;
-                        } else if matches!(request, Some(TailnetRouteOutcome::Applied))
-                            && state.mobile_routes.generation == generation
-                        {
-                            state.mobile_routes = MobileTailnetRoutes {
-                                generation,
-                                ..Default::default()
-                            };
-                        }
-                    }
-                }
-            }
+                runtime.gate.generation() == generation
+                    && runtime.tailnet_routes.lock().is_ok_and(|mut state| {
+                        state.finish_ios_writer_activation((generation, token, sequence), applied)
+                    })
+            };
             if resume_host {
                 runtime.schedule_mobile_tailnet_routes(generation);
             }
@@ -1577,6 +1687,62 @@ async fn mobile_tailnet_pending_sources_can_reopen_only_on_new_exact_proof() {
         !routes.needs_update(0) && !routes.source_read_ready(),
         "resuming after a retained handoff cannot requeue unchanged host routes"
     );
+    let writer = (0, 1, 1);
+    let base = ["100.65.7.0/24".into()];
+    let before_pause = || TailnetRouteState {
+        ios_writer: Some(writer),
+        ios_writer_sequence: writer.2,
+        mobile_routes: routes.clone(),
+        ..Default::default()
+    };
+    for activation in [Some(false), Some(true), None] {
+        let mut state = before_pause();
+        assert_eq!(state.begin_ios_writer_pause(0, &base), ["100.65.7.9/32"]);
+        assert_eq!(state.submit_ios_writer_pause(writer), Some(false));
+        assert!(!state.finish_ios_writer_activation(writer, activation));
+        assert_eq!(state.ios_writer.is_none(), activation == Some(false));
+        assert_eq!(state.mobile_routes.applied, routes.applied);
+        assert!(!state.host_owns_writes(0));
+        assert!(state.finish_ios_writer_pause(writer, false, Some(true)));
+        assert!(state.mobile_routes.applied.is_empty() && state.mobile_routes.exclusions.is_none());
+        assert!(!state.finish_ios_writer_activation(writer, Some(true)));
+        state.ios_writer = Some((0, 2, 2));
+        state.ios_writer_sequence = 2;
+        assert!(!state.finish_ios_writer_pause(writer, false, Some(true)));
+        state.ios_writer = None;
+        assert!(!state.finish_ios_writer_pause(writer, false, Some(true)));
+    }
+    for activation_first in [false, true] {
+        let mut unknown = before_pause();
+        unknown.begin_ios_writer_pause(0, &base);
+        assert_eq!(unknown.submit_ios_writer_pause(writer), Some(false));
+        if activation_first {
+            assert!(!unknown.finish_ios_writer_activation(writer, Some(false)));
+        }
+        assert!(!unknown.finish_ios_writer_pause(writer, false, None));
+        if !activation_first {
+            assert!(!unknown.finish_ios_writer_activation(writer, Some(false)));
+        }
+        unknown.release_ios_writer_pause(0);
+        assert!(!unknown.host_owns_writes(0));
+        assert!(unknown.host_owns_writes(1));
+        unknown.begin_ios_writer_pause(0, &base);
+        assert_eq!(unknown.submit_ios_writer_pause(writer), Some(true));
+        assert!(!unknown.finish_ios_writer_pause(writer, true, Some(false)));
+        assert!(unknown.ios_writer_pause == Some(IosWriterPause::Submitted(writer)));
+        assert!(!unknown.host_owns_writes(0));
+        assert_eq!(unknown.submit_ios_writer_pause(writer), Some(true));
+        assert!(unknown.finish_ios_writer_pause(writer, true, Some(true)));
+        assert!(unknown.mobile_routes.applied.is_empty());
+    }
+    let mut retained = before_pause();
+    retained.begin_ios_writer_pause(0, &base);
+    assert_eq!(retained.submit_ios_writer_pause(writer), Some(false));
+    assert!(!retained.finish_ios_writer_pause(writer, false, Some(false)));
+    assert!(!retained.finish_ios_writer_activation(writer, Some(false)));
+    retained.release_ios_writer_pause(0);
+    assert!(retained.host_owns_writes(0));
+    assert_eq!(retained.mobile_routes.applied, routes.applied);
     routes.observe_source_publication();
     assert!(routes.take_source_read().is_none());
     routes.finish(
