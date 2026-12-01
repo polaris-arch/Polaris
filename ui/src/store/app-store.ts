@@ -443,7 +443,7 @@ export interface AppState {
   applyUnlockSnapshot: (snap: UnlockSnapshot) => void;
   beginUnlockCheck: () => void;
   resetUnlock: () => void;
-  refreshPendingChanges: (ownerIsCurrent?: () => boolean) => Promise<void>;
+  refreshPendingChanges: (ownerIsCurrent?: () => boolean) => Promise<boolean>;
   setPendingChanges: (changes: PendingChangesState) => void;
   nativeRetirementEndedBeforeGeneration: number;
   /** Shared proof check; ordinary status snapshots and intent changes cannot clear native debt. */
@@ -805,7 +805,10 @@ export const useAppStore = create<AppState>((set, get) => ({
       const current = read > appliedPendingChangesRead && !generationAdvanced && ownerIsCurrent?.() !== false;
       if (current) appliedPendingChangesRead = read;
       set((state) => pendingChangesUpdate(state, normalizePendingChanges(pending), current));
-    } catch { /* A later push or pull can refresh the pending state. */ }
+      return true;
+    } catch {
+      return false;
+    }
   },
   setPendingChanges: (changes) => {
     appliedPendingChangesRead = ++pendingChangesRead;
@@ -1033,12 +1036,14 @@ export function startPendingChangesSync(register: typeof api.proxy.onPendingChan
     reading = true;
     const store = useAppStore.getState();
     const before = store.proxyStatus?.mainGeneration;
-    void store.refreshPendingChanges(() => live).finally(() => {
+    void store.refreshPendingChanges(() => live).then((loaded) => {
       reading = false;
       const after = useAppStore.getState().proxyStatus?.mainGeneration;
       // The store discarded a snapshot across this boundary. Read again from the new generation.
       if (before !== undefined && after !== undefined && after > before) requested = true;
-      pump();
+      if (requested) pump();
+      // Leave a failed read queued for the next status tick or invalidation.
+      else requested = !loaded;
     });
   };
   const refresh = () => {
@@ -1062,7 +1067,7 @@ export function startPendingChangesSync(register: typeof api.proxy.onPendingChan
     initialRead();
   }, initialRead);
 
-  return { refresh, dispose: () => { live = false; off?.(); } };
+  return { refresh, retry: pump, dispose: () => { live = false; off?.(); } };
 }
 
 // Includes mutation results, staged-store publications and external setState

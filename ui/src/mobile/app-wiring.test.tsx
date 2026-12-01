@@ -994,14 +994,50 @@ describe('⑥.2 登录期出口让位 / 自动换节点：后端改了出口，�
 describe('⑦ 生命周期：兜底轮询在、退订之后一切归零', () => {
   afterEach(() => vi.useRealTimers());
 
-  it('30s 兜底轮询确实在跑（事件面盖不住的边缘态的最后一道网）', async () => {
+  it('30s 连接兜底只重试失败的差集读取，卸载后停止', async () => {
     vi.useFakeTimers();
+    proxyStatus = { running: true, mainGeneration: 7 } as ProxyStatus;
+    const empty = pendingRaw;
     const off = startMobileAppWiring(t);
-    await vi.advanceTimersByTimeAsync(0);
-    const before = getStatusMock.mock.calls.length;
-    await vi.advanceTimersByTimeAsync(MOBILE_STATUS_POLL_MS + 1);
-    expect(getStatusMock.mock.calls.length).toBeGreaterThan(before);
-    off();
+    try {
+      await vi.advanceTimersByTimeAsync(0);
+      const beforeStatus = getStatusMock.mock.calls.length;
+      const beforePending = getPendingMock.mock.calls.length;
+      const debt = { added: ['saved-node'], modified: [], removed: [], restartDeferred: false };
+
+      pendingRaw = debt;
+      getPendingMock.mockRejectedValueOnce(new Error('temporarily unavailable'));
+      emit('pending', debt);
+      await vi.advanceTimersByTimeAsync(MOBILE_STATUS_POLL_MS - 1);
+      expect(getPendingMock).toHaveBeenCalledTimes(beforePending + 1);
+      expect(useAppStore.getState().pendingChanges).toEqual(empty);
+
+      await vi.advanceTimersByTimeAsync(1);
+      expect(getStatusMock.mock.calls.length).toBeGreaterThan(beforeStatus);
+      expect(getPendingMock).toHaveBeenCalledTimes(beforePending + 2);
+      expect(useAppStore.getState().pendingChanges).toEqual(debt);
+      await vi.advanceTimersByTimeAsync(MOBILE_STATUS_POLL_MS);
+      expect(getPendingMock).toHaveBeenCalledTimes(beforePending + 2);
+
+      pendingRaw = empty;
+      getPendingMock.mockRejectedValueOnce(new Error('temporarily unavailable'));
+      emit('pending', empty);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(useAppStore.getState().pendingChanges).toEqual(debt);
+      await vi.advanceTimersByTimeAsync(MOBILE_STATUS_POLL_MS);
+      expect(useAppStore.getState().pendingChanges).toEqual(empty);
+
+      getPendingMock.mockRejectedValueOnce(new Error('temporarily unavailable'));
+      emit('pending', debt);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(registerPendingMock).toHaveBeenCalledTimes(1);
+    } finally {
+      off();
+    }
+    const beforeDispose = getPendingMock.mock.calls.length;
+    await vi.advanceTimersByTimeAsync(MOBILE_STATUS_POLL_MS);
+    expect(getPendingMock).toHaveBeenCalledTimes(beforeDispose);
+    expect(bus.get('pending')?.size).toBe(0);
   });
 
   it('退订前推得动、退订后推不动（负面断言带正面对照）', async () => {

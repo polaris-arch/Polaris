@@ -346,7 +346,10 @@ export default function App() {
   // 主进程崩溃恢复、轻量模式返回、以及任何「后端状态变了但那条腿没 emit」的缺口（本仓刚发现崩溃腿
   // 就不发 proxyStopped）。轮询是这类未知缺口的最后一道网，30s 的代价是每半分钟一次本地 IPC。
   useEffect(() => {
-    const id = setInterval(() => void refreshProxyStatus(), 30_000);
+    const id = setInterval(() => {
+      const pending = pendingSync.current;
+      void refreshProxyStatus().then(pending?.retry);
+    }, 30_000);
     return () => clearInterval(id);
   }, [refreshProxyStatus]);
 

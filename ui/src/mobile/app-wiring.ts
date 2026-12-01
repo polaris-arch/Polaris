@@ -470,7 +470,7 @@ export function startMobileAppWiring(t: WiringT): () => void {
   offs.push(startPrivacyModeSync(api.config, (locked) => store().setPrivacyMode(locked)));
 
   /* ── ③ 30s 兜底轮询 ──────────────────────────────────────────────────────── */
-  const poll = setInterval(() => void store().refreshProxyStatus(), MOBILE_STATUS_POLL_MS);
+  const poll = setInterval(() => void store().refreshProxyStatus().then(pending.retry), MOBILE_STATUS_POLL_MS);
   const onForeground = () => {
     if (document.visibilityState === 'visible') void store().refreshProxyStatus().then(pending.refresh);
   };
