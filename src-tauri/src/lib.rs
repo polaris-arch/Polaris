@@ -1116,15 +1116,17 @@ pub fn run() {
             if main_window_menu_owner(Platform::current())
                 == MainWindowMenuOwner::NativeApplicationMenu
             {
+                use crate::i18n::{app_lang, key, t};
                 use tauri::menu::{Menu, MenuItem, Submenu};
                 let h = app.handle();
                 // 应用菜单在 `setup` 里**只建一次**、不随语言重建（托盘菜单有 30s 汇流点，它没有）。
                 // 改语言后这一项要下次启动才跟上 —— 与 `app_language.rs` 承诺的「改语言重启一次」
                 // 同一档语义，不另立一条更强的承诺。
+                let language = app_lang(h);
                 let quit = MenuItem::with_id(
                     h,
                     "app_quit",
-                    crate::i18n::t(crate::i18n::app_lang(h), crate::i18n::key::TRAY_QUIT),
+                    t(language, key::TRAY_QUIT),
                     true,
                     Some("CmdOrCtrl+Q"),
                 )?;
@@ -1133,7 +1135,7 @@ pub fn run() {
                     use tauri::menu::PredefinedMenuItem;
                     let edit = Submenu::with_items(
                         h,
-                        "Edit",
+                        t(language, key::NATIVE_EDIT_MENU_TITLE),
                         true,
                         &[
                             &PredefinedMenuItem::undo(h, None)?,

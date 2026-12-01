@@ -346,6 +346,9 @@ pub mod key {
     #[cfg(windows)]
     pub const NATIVE_SESSION_CANCEL_FAILED: &str = "native.sessionCancelFailed";
     pub const NATIVE_EXIT_BLOCKED: &str = "native.exitBlocked";
+    /// macOS 应用菜单栏的「编辑」标题。
+    pub const NATIVE_EDIT_MENU_TITLE: &str = "native.editMenuTitle";
+
     // ── 托盘原生菜单（与浮层共用）──
     /// 「连接代理」。
     pub const TRAY_CONNECT: &str = "tray.connect";
