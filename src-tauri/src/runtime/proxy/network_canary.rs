@@ -108,6 +108,10 @@ impl NetworkCanaryState {
         self.lock().matches.get(profile_id).copied().flatten()
     }
 
+    pub(super) fn observes(&self, next: Option<&NetworkCanaryPlan>) -> bool {
+        self.lock().plan.as_ref() == next
+    }
+
     /// `session` 这一代要探的目标：`(轮次代, 端口, canary 表)`；会话已换 / 核已停 ⇒ `None`。
     fn target(&self, session: u64) -> Option<(u64, u16, Vec<NetworkCanary>)> {
         let inner = self.lock();

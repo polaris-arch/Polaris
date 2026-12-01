@@ -4763,6 +4763,64 @@ impl ProxyRuntime {
         })
     }
 
+    fn canary_observation_unchanged(&self, pending: &PendingOperation) -> bool {
+        if pending.network_canary.is_none() {
+            return self.network_canary.observes(None);
+        }
+        // The canary runs in the active graph and uses its real DNS transports.
+        // Conservatively re-probe when any DNS or host network input changed.
+        fn tun_inbounds(
+            graph: &SingBoxConfig,
+        ) -> impl Iterator<Item = &polaris_config_engine::singbox::Inbound> {
+            graph
+                .inbounds
+                .iter()
+                .filter(|inbound| inbound.type_field == "tun")
+        }
+        let Ok(baseline) = self.runtime_config_baseline.read() else {
+            return false;
+        };
+        baseline.as_ref().is_some_and(|previous| {
+            previous.generation == pending.generation
+                && identity_equal(
+                    previous.observed_active.as_ref(),
+                    pending.plan.expected.as_ref(),
+                )
+                && previous.generated.dns.is_some()
+                && previous.generated.dns == pending.generated.dns
+                && (previous.deps.system_dns_takeover_active
+                    == pending.deps.system_dns_takeover_active
+                    || pending.host_plan.as_ref().is_some_and(|plan| {
+                        // This reflects the target, not an accepted host DNS change yet.
+                        plan.effects
+                            .iter()
+                            .any(|effect| effect.kind == host_effects::HostEffectKind::Dns)
+                    }))
+                && previous.deps.lan_resolver_for_dns == pending.deps.lan_resolver_for_dns
+                && previous
+                    .generated
+                    .route
+                    .as_ref()
+                    .and_then(|route| route.auto_detect_interface)
+                    == pending
+                        .generated
+                        .route
+                        .as_ref()
+                        .and_then(|route| route.auto_detect_interface)
+                && tun_inbounds(&previous.generated).eq(tun_inbounds(&pending.generated))
+                && self
+                    .network_canary
+                    .observes(pending.network_canary.as_ref())
+        })
+    }
+
+    fn rearm_published_network_canary(self: &Arc<Self>, pending: &PendingOperation) {
+        let _publication = self.gate.lock_generation_publication();
+        if self.gate.generation() == pending.generation {
+            self.arm_network_canary(pending.generation, pending.network_canary.clone());
+        }
+    }
+
     async fn settle_runtime_operation(
         self: &Arc<Self>,
         pending: &PendingOperation,
@@ -4895,6 +4953,10 @@ impl ProxyRuntime {
                 && self.saved_revision_matches(pending.saved_revision)
         };
         let was_current = still_current();
+        // The runtime writer holds switch_serial through this snapshot and
+        // the successful publication below. Lifecycle changes still fence on generation.
+        let rearm_canary =
+            was_current && !pending.published && !self.canary_observation_unchanged(pending);
         let publication = if !was_current {
             None
         } else if pending.published {
@@ -4993,8 +5055,8 @@ impl ProxyRuntime {
             }
             #[cfg(any(target_os = "android", target_os = "ios"))]
             self.schedule_mobile_tailnet_routes(pending.generation);
-            if !pending.plan.no_op {
-                self.arm_network_canary(pending.generation, pending.network_canary.clone());
+            if rearm_canary {
+                self.rearm_published_network_canary(pending);
             }
             let mut evidence = pending.mesh_evidence.clone();
             evidence.tailnet_token = committed_tailnet_token;
@@ -5150,6 +5212,7 @@ impl ProxyRuntime {
             result.core_state = Some("unchanged");
             return self.remember_runtime_result(result);
         }
+        let rearm_canary = !self.canary_observation_unchanged(&pending);
         let publication = self
             .try_runtime_saved_commit(
                 pending
@@ -5185,6 +5248,9 @@ impl ProxyRuntime {
         self.publish_mesh_route_runtime_receipt(evidence);
         if let Some(execution) = execution {
             self.spawn_runtime_host_effects(execution);
+        }
+        if rearm_canary {
+            self.rearm_published_network_canary(&pending);
         }
         let mut result = RuntimeApplyResult::status("hotApplied");
         result.core_state = Some("unchanged");

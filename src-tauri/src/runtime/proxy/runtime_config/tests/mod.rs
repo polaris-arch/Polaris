@@ -4014,6 +4014,185 @@ fn cached_kernel_receipt_retains_native_unknown_without_undoing_durable_commit()
 }
 
 #[tokio::test]
+async fn unrelated_hot_publication_preserves_the_running_network_canary() {
+    use polaris_config_engine::singbox::RouteRule;
+
+    let (runtime, _dir, _) = crate::runtime::proxy::tests::test_runtime_recording();
+    let mut raw = runnable_config_fixture();
+    raw["clashApiSecret"] = json!("native-retirement-test");
+    raw["networkProfiles"] = json!([
+        {
+            "id": "office-a", "name": "Office A", "enabled": true, "probe": "system",
+            "match": {"dnsServerCidrs": ["10.0.0.0/8"]}
+        },
+        {
+            "id": "office-b", "name": "Office B", "enabled": true, "probe": "system",
+            "match": {"dnsServerCidrs": ["192.168.0.0/16"]}
+        }
+    ]);
+    runtime.config.save_full(&raw).unwrap();
+    let mut pending = ts_pending_raw_fixture(&runtime, raw.clone());
+    let dns = tokio::net::UdpSocket::bind(("127.0.0.1", 0)).await.unwrap();
+    pending.deps.network_canary_port = Some(dns.local_addr().unwrap().port());
+    let dns_task = tokio::spawn(async move {
+        let mut query = [0; 512];
+        loop {
+            let (len, source) = dns.recv_from(&mut query).await.unwrap();
+            let (rcode, answers) = match query.get(12..15).filter(|_| len > 15) {
+                Some(b"\x02p0") => (0, 1),
+                Some(b"\x02p1") => (3, 0),
+                _ => panic!("unexpected canary query"),
+            };
+            let mut reply = [0; 12];
+            reply[..2].copy_from_slice(&query[..2]);
+            reply[2] = 0x80;
+            reply[3] = rcode;
+            reply[7] = answers;
+            dns.send_to(&reply, source).await.unwrap();
+        }
+    });
+    let wait_for_matches = |hit: &'static str, miss: &'static str| {
+        let runtime = Arc::clone(&runtime);
+        async move {
+            tokio::time::timeout(Duration::from_secs(2), async {
+                while runtime.network_profile_matched(hit) != Some(true)
+                    || runtime.network_profile_matched(miss) != Some(false)
+                {
+                    tokio::time::sleep(Duration::from_millis(5)).await;
+                }
+            })
+            .await
+            .unwrap();
+        }
+    };
+    let generate = |pending: &PendingOperation| {
+        generate_running_candidate(
+            &pending.typed,
+            &pending.deps,
+            &BTreeMap::new(),
+            &pending.generated,
+            None,
+        )
+        .unwrap()
+    };
+    let outcome = generate(&pending);
+    pending.generated = outcome.config;
+    pending.network_canary = outcome.network_canary;
+    let (rpc, rpc_task) = native_retirement_rpc_peer(
+        &runtime,
+        &pending,
+        daemon::RuntimeConfigOperation {
+            active: pending.plan.expected.clone(),
+            control_revision: pending.plan.expected_control_revision,
+            ..Default::default()
+        },
+    )
+    .await;
+    runtime
+        .runtime_config_baseline
+        .write()
+        .unwrap()
+        .as_mut()
+        .unwrap()
+        .observed_active = pending.plan.expected.clone();
+    *runtime.current_config.write().unwrap() = Some(raw);
+
+    runtime.arm_network_canary(pending.generation, pending.network_canary.clone());
+    wait_for_matches("office-a", "office-b").await;
+    pending
+        .generated
+        .route
+        .as_mut()
+        .unwrap()
+        .rules
+        .push(RouteRule {
+            domain: Some(vec!["unrelated.example".into()]),
+            action: Some("reject".into()),
+            ..Default::default()
+        });
+    pending.plan.candidate_digest =
+        polaris_updater::sha256_hex(&serde_json::to_vec(&pending.generated).unwrap());
+    let receipt = listener_retirement_receipt(&pending, "DRAINED");
+    let active = receipt.active.clone();
+    let result = runtime.settle_runtime_operation(&pending, receipt).await;
+    assert_eq!(result.status, "hotApplied");
+    assert_eq!(runtime.network_profile_matched("office-a"), Some(true));
+    assert_eq!(runtime.network_profile_matched("office-b"), Some(false));
+
+    // A replacement with the same ID, DNS name and port still changes what
+    // the probe observes and must discard the old network answer.
+    pending.candidate["networkProfiles"][0]["match"]["dnsServerCidrs"] = json!(["172.16.0.0/12"]);
+    pending.typed = UserConfig::deserialize(&pending.candidate).unwrap();
+    let changed = generate(&pending);
+    pending.generated = changed.config;
+    pending.network_canary = changed.network_canary;
+    pending.plan.transaction_id = "update-network-profile".into();
+    pending.plan.expected = active;
+    pending.plan.expected_control_revision = 8;
+    pending.plan.candidate_digest =
+        polaris_updater::sha256_hex(&serde_json::to_vec(&pending.generated).unwrap());
+    let mut receipt = listener_retirement_receipt(&pending, "DRAINED");
+    receipt.control_revision = 9;
+    let active = receipt.active.clone();
+    let result = runtime.settle_runtime_operation(&pending, receipt).await;
+    assert_eq!(result.status, "hotApplied");
+    assert_eq!(runtime.network_profile_matched("office-a"), None);
+    wait_for_matches("office-a", "office-b").await;
+
+    // A/B -> B/C leaves the emitted graph byte-identical but changes which
+    // locally saved IDs are observed by p0 and p1.
+    let running = pending.candidate.clone();
+    pending.candidate["networkProfiles"][0]["id"] = json!("office-b");
+    pending.candidate["networkProfiles"][1]["id"] = json!("office-c");
+    pending.typed = UserConfig::deserialize(&pending.candidate).unwrap();
+    let renamed = generate(&pending);
+    assert_eq!(
+        serde_json::to_vec(&pending.generated).unwrap(),
+        serde_json::to_vec(&renamed.config).unwrap()
+    );
+    pending.generated = renamed.config;
+    pending.network_canary = renamed.network_canary;
+    runtime.config.save_full(&pending.candidate).unwrap();
+    pending.desired = runtime.config.current().unwrap();
+    pending.plan.no_op = true;
+    pending.plan.expected = active.clone();
+    pending.plan.expected_control_revision = 9;
+    pending.plan.expires_at_unix_milli = i64::MAX;
+    pending.host_plan = Some(
+        runtime
+            .prepare_runtime_host_effects(
+                &pending.candidate,
+                &running,
+                pending.generation,
+                pending.intent,
+                false,
+            )
+            .unwrap(),
+    );
+    {
+        let mut caps = rpc.capabilities.lock().unwrap();
+        caps.active = active;
+        caps.control_revision = 9;
+    }
+    let client = runtime
+        .runtime_management_client(pending.generation)
+        .await
+        .unwrap();
+    let result = runtime
+        .execute_runtime_host_only(&client, pending, None)
+        .await;
+    assert_eq!(result.status, "hotApplied");
+    assert_eq!(result.core_state, Some("unchanged"));
+    assert_eq!(runtime.network_profile_matched("office-a"), None);
+    assert_eq!(runtime.network_profile_matched("office-b"), None);
+    wait_for_matches("office-b", "office-c").await;
+    assert_eq!(rpc.mutations.load(Ordering::SeqCst), 0);
+    runtime.disarm_network_canary();
+    dns_task.abort();
+    rpc_task.abort();
+}
+
+#[tokio::test]
 async fn real_settlement_preserves_native_unknown_with_empty_scope_and_no_host_work() {
     let (runtime, _dir, calls) = crate::runtime::proxy::tests::test_runtime_recording();
     runtime

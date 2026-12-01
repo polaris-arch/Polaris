@@ -1429,6 +1429,7 @@ impl ProxyRuntime {
                     }
                 });
             }
+            let mut dns_changed = false;
             if current_owner && verified {
                 // Each OS owner advances independently: a successful DNS write is
                 // still accepted when the proxy failed. Keep the other H inputs.
@@ -1440,6 +1441,7 @@ impl ProxyRuntime {
                         merge_accepted_host_kind(config, &execution.desired, effect.preview.kind);
                     }
                     if effect.preview.kind == HostEffectKind::Dns {
+                        dns_changed |= effect.outcome == HostEffectOutcome::Applied;
                         state.host.dns_policy_unconfirmed = None;
                         let required = serde_json::from_value::<
                             polaris_config_engine::user_config::UserConfig,
@@ -1570,6 +1572,9 @@ impl ProxyRuntime {
                     .retain(execution, receipt, self.helper.platform());
             }
             drop(state);
+            if dns_changed {
+                self.invalidate_network_canary();
+            }
         });
         self.push_pending_changes();
     }
