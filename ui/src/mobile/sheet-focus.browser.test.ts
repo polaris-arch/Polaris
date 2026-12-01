@@ -1,5 +1,4 @@
 import path from 'node:path';
-import { mkdirSync } from 'node:fs';
 import { chromium, type Browser } from '@playwright/test';
 import { createServer, type ViteDevServer } from 'vite';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -341,12 +340,8 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('shared sheet focus in
     const trigger = page.getByRole('button', { name: 'Grouped choice', exact: true }); await trigger.click();
     await page.waitForFunction(() => document.activeElement?.getAttribute('aria-selected') === 'true');
     const panel = page.locator('.mr-sheet'), info = panel.locator('.m-info-trigger');
-    const output = path.resolve(root, '../output/playwright'); mkdirSync(output, { recursive: true });
     await panel.evaluate(el => { el.scrollTop = 0; });
-    await page.evaluate(() => { document.documentElement.dataset.theme = 'light'; });
-    await page.screenshot({ path: path.join(output, 'mobile-info-light-390.png') });
     await page.evaluate(() => { document.documentElement.dataset.theme = 'dark'; });
-    await page.screenshot({ path: path.join(output, 'mobile-info-dark-390.png') });
     await info.click();
     const detail = page.locator('.m-info-layer'); await detail.waitFor();
     await page.evaluate(() => (window as any).__sheetToast());
@@ -368,7 +363,6 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('shared sheet focus in
     expect(await trigger.evaluate(el => el === document.activeElement)).toBe(true); await page.close();
   }, 30_000);
   it('keeps the footer within the visible viewport, with only the remaining gesture inset above IME', async () => {
-    const output = path.resolve(root, '../output/playwright'); mkdirSync(output, { recursive: true });
     for (const [width, height, fontScale] of [[390, 844, 1], [320, 400, 2], [768, 700, 1]] as const) {
       const page = await browser.newPage({ viewport: { width, height }, deviceScaleFactor: 2 });
       await page.goto(origin + '/__sheet-focus');
@@ -396,7 +390,6 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('shared sheet focus in
       expect(normal.paddingBottom, `${width} gesture inset`).toBe(26);
       expect(normal.foot.bottom, `${width} footer within panel`).toBeLessThanOrEqual(normal.panel.bottom + 0.5);
       expect(normal.docWidth, `${width} horizontal overflow`).toBeLessThanOrEqual(width);
-      if (width === 390) await page.screenshot({ path: path.join(output, 'mobile-footer-dark-before-ime-390.png') });
       await page.getByRole('textbox', { name: 'Fixture text' }).focus();
       await page.evaluate(({ height }) => {
         document.documentElement.style.setProperty('--m-vv-height', `${height}px`);
@@ -407,8 +400,6 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('shared sheet focus in
       expect(ime.foot.bottom, `${width} footer in visible panel`).toBeLessThanOrEqual(ime.panel.bottom + 0.5);
       expect(ime.body.height, `${width} scrollable form body`).toBeGreaterThan(0);
       expect(await page.getByRole('textbox', { name: 'Fixture text' }).evaluate(el => el === document.activeElement)).toBe(true);
-      if (width === 390) await page.screenshot({ path: path.join(output, 'mobile-footer-dark-ime-390.png') });
-      if (width === 320) await page.screenshot({ path: path.join(output, 'mobile-footer-dark-font2-320.png') });
       await page.close();
     }
   }, 30_000);
