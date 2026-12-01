@@ -14,9 +14,13 @@ use std::sync::atomic::Ordering;
 use std::sync::PoisonError;
 
 use polaris_config_engine::builder::endpoint_routes::{
-    endpoint_forced_route_cidrs, tailnet_rule_file_base, ObservedTailnetAddresses,
+    tailnet_rule_file_base, tailscale_forced_route_cidrs, ObservedTailnetAddresses,
     TAILNET_RULES_DIR_NAME,
 };
+pub(super) use polaris_config_engine::builder::endpoint_routes::{
+    tailnet_rule_file_json, MAX_TAILNET_RULE_BYTES,
+};
+use polaris_config_engine::builder::tailnet_membership::TailnetIdentity;
 use polaris_config_engine::user_config::app_config::UserConfig;
 use polaris_config_engine::user_config::cidr::normalize_cidr;
 use polaris_config_engine::user_config::collections::dedupe_trim;
@@ -33,32 +37,11 @@ use serde_json::Value;
 #[cfg(any(target_os = "android", target_os = "ios", test))]
 mod mobile_routes;
 
-// Functional source/input byte boundary, independent of report CIDR display caps.
-// Startup, hot preflight and readback share the existing 1 MiB source-file limit.
-pub(super) const MAX_TAILNET_RULE_BYTES: usize = 1024 * 1024;
-
 pub(super) fn notify_tailnet_reconnect_changed() {
     #[cfg(target_os = "android")]
     super::android_bridge::publish_status_invalidation();
     #[cfg(target_os = "ios")]
     tauri_plugin_polaris_ios::notify_vpn_status_changed();
-}
-
-/// 文件内容形态：sing-box headless rule-set 的 **source JSON**（非二进制 `.srs`）。
-///
-/// 与 `custom_rule_files::rule_file_json` 同款 `{version:1, rules:[…]}` + 2 空格缩进
-/// （`to_string_pretty`）——那个函数是 crate 私有的，此处不是第二份形态定义，是同一形态的
-/// 同构写法；**若两边形态哪天分家，读取侧（块 0c 的 `RuleSet{format:"source"}`）会先炸**。
-#[must_use]
-pub(super) fn tailnet_rule_file_json(cidrs: &[String]) -> String {
-    // A zero-condition rule is invalid in the Core. Empty knowledge must be a
-    // genuine match-none rule set; keep the nonempty canonical bytes unchanged.
-    let source = if cidrs.is_empty() {
-        serde_json::json!({ "version": 1, "rules": [] })
-    } else {
-        serde_json::json!({ "version": 1, "rules": [{ "ip_cidr": cidrs }] })
-    };
-    serde_json::to_string_pretty(&source).expect("tailnet rule-set JSON 序列化不应失败")
 }
 
 /// 读回文件声明的全部 `ip_cidr`（遍历所有 rule，不假设只有一条）。
@@ -126,7 +109,7 @@ fn is_rewritable_tailnet_source(content: &str) -> bool {
 /// 主机位 CIDR（`/32` / `/128`）→ 裸地址；其余（`100.64.0.0/10` 这类段）→ `None`。
 ///
 /// 这是 [`polaris_config_engine::builder::helpers::host_to_exclude_cidr`] 的逆向，只用于把盘上文件读回成观测面。**只认主机位**：
-/// 配置期已知段（官方默认两段、用户 `routes`）由 [`endpoint_forced_route_cidrs`] 每次重算，
+/// MagicDNS 和用户声明的 `routes` 由 [`tailscale_forced_route_cidrs`] 每次重算，
 /// 把它们也读回观测面会让用户删掉的 `routes` 永远删不掉。
 #[must_use]
 pub(super) fn bare_addr_of_host_cidr(cidr: &str) -> Option<&str> {
@@ -157,24 +140,6 @@ pub(super) fn observed_addresses_of_event(event: &TailscaleStatusEvent) -> Vec<S
         out.extend(peer.details.tailscale_ips.iter().cloned());
     }
     dedupe_trim(out)
-}
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub(super) struct TailnetIdentity {
-    authority: String,
-    epoch: Option<String>,
-    stable_id: Option<String>,
-    retired: bool,
-}
-
-impl TailnetIdentity {
-    fn compatible(&self, other: &Self) -> bool {
-        !self.retired
-            && !other.retired
-            && self.authority == other.authority
-            && !matches!((&self.epoch, &other.epoch), (Some(a), Some(b)) if a != b)
-            && !matches!((&self.stable_id, &other.stable_id), (Some(a), Some(b)) if a != b)
-    }
 }
 
 fn configured_identity(raw: &Value, server: &ServerConfig) -> Option<TailnetIdentity> {
@@ -402,8 +367,11 @@ fn valid_hosts(addrs: Vec<String>) -> Vec<String> {
 }
 
 pub(super) fn canonical_content(server: &ServerConfig, hosts: &[String]) -> Result<String, String> {
-    let observed = BTreeMap::from([(server.id.clone(), hosts.to_vec())]);
-    let content = tailnet_rule_file_json(&endpoint_forced_route_cidrs(server, &observed));
+    let explicit = server
+        .tailscale_settings
+        .as_ref()
+        .map_or(&[][..], |settings| settings.routes.as_slice());
+    let content = tailnet_rule_file_json(&tailscale_forced_route_cidrs(hosts, explicit));
     if content.len() > MAX_TAILNET_RULE_BYTES {
         return Err("tailnet source exceeds functional byte limit".into());
     }

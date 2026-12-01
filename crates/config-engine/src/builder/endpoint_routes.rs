@@ -61,6 +61,21 @@ pub type ObservedTailnetAddresses = BTreeMap<String, Vec<String>>;
 /// 前缀改了两侧一起改，不会只改一半。
 pub const TAILNET_RULE_FILE_PREFIX: &str = "tailnet-";
 
+/// Functional source/input byte boundary shared by writers and readback.
+pub const MAX_TAILNET_RULE_BYTES: usize = 1024 * 1024;
+
+/// Serialize the exact source rule set to be read back from Core. An empty
+/// prefix list produces a match-none set, since Core rejects a zero-condition rule.
+#[must_use]
+pub fn tailnet_rule_file_json(cidrs: &[String]) -> String {
+    let source = if cidrs.is_empty() {
+        serde_json::json!({ "version": 1, "rules": [] })
+    } else {
+        serde_json::json!({ "version": 1, "rules": [{ "ip_cidr": cidrs }] })
+    };
+    serde_json::to_string_pretty(&source).expect("serialize tailnet source rule set")
+}
+
 /// 该节点的 tailnet rule-set 文件名 base（= rule_set tag）。
 ///
 /// 走 [`rule_file_base_with_prefix`] 而不是裸拼 `format!("tailnet-{id}")`：`ServerConfig::id`
@@ -77,14 +92,24 @@ pub fn tailnet_rule_file_base(server_id: &str) -> String {
 /// 直接丢弃：把一个非法串放进 `route.rules[].ip_cidr` 会让 sing-box `netip.ParsePrefix` 启动 FATAL，
 /// 而观测通道的输入是运行期抓来的、不由本 crate 校验过。丢弃而非报错的理由与 route 侧其余
 /// 静默剔除同档：一条抓歪的地址不该把整个核拦在门外。
-fn observed_tailnet_route_cidrs(addrs: Option<&Vec<String>>) -> Vec<String> {
+fn observed_tailnet_route_cidrs(addrs: &[String]) -> Vec<String> {
     addrs
-        .map(|list| {
-            list.iter()
-                .filter_map(|a| host_to_exclude_cidr(a.trim()))
-                .collect()
-        })
-        .unwrap_or_default()
+        .iter()
+        .filter_map(|a| host_to_exclude_cidr(a.trim()))
+        .collect()
+}
+
+/// Calculate exact Tailscale routes from caller-admitted hosts and explicit
+/// routes. The caller still proves transport, identity, and route ownership.
+#[must_use]
+pub fn tailscale_forced_route_cidrs(hosts: &[String], routes: &[String]) -> Vec<String> {
+    let mut cidrs = observed_tailnet_route_cidrs(hosts);
+    if !cidrs.is_empty() {
+        cidrs.push(TAILNET_MAGICDNS_V4.to_string());
+        cidrs.push(TAILNET_MAGICDNS_V6.to_string());
+    }
+    cidrs.extend(strip_catch_all(routes));
+    dedupe_trim(cidrs)
 }
 
 /// 输入表中该 TS 节点是否有至少一个合法 host（解析后判定，全非法与空值同属无 host）。
@@ -96,7 +121,8 @@ pub fn has_observed_tailnet_cidrs(
     observed: &ObservedTailnetAddresses,
 ) -> bool {
     server.protocol == Protocol::Tailscale
-        && !observed_tailnet_route_cidrs(observed.get(&server.id)).is_empty()
+        && !observed_tailnet_route_cidrs(observed.get(&server.id).map_or(&[], Vec::as_slice))
+            .is_empty()
 }
 
 /// force-route **发射顺序**排序键：有观测的节点排前（`0`），无观测的排后（`1`）。
@@ -173,17 +199,11 @@ pub fn endpoint_forced_route_cidrs(
             let routes = server
                 .tailscale_settings
                 .as_ref()
-                .map(|t| t.routes.clone())
-                .unwrap_or_default();
-            // strict-all：未知地址等待发现，不用官方控制面的配置前缀作隐式 seed。
-            let mut raw = observed_tailnet_route_cidrs(observed.get(&server.id));
-            if !raw.is_empty() {
-                // MagicDNS 服务地址政策保持不变：有合法 host 时补齐，不据此扩大到官方大段。
-                raw.push(TAILNET_MAGICDNS_V4.to_string());
-                raw.push(TAILNET_MAGICDNS_V6.to_string());
-            }
-            raw.extend(strip_catch_all(&routes));
-            raw
+                .map_or(&[][..], |settings| settings.routes.as_slice());
+            return tailscale_forced_route_cidrs(
+                observed.get(&server.id).map_or(&[], Vec::as_slice),
+                routes,
+            );
         }
         // 用户手填的内网段。去 catch-all 与另两支同理：0/0 属「全隧道」意图，由各自的出网开关
         // 表达（OpenVPN 是 `redirect_gateway`），混进 force-route 会绕过那个开关。

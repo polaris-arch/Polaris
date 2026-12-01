@@ -5,7 +5,10 @@
 
 #![forbid(unsafe_code)]
 
-use crate::user_config::cidr::{partition_cidrs_by_overlap, subtract_cidrs};
+use std::net::IpAddr;
+
+use super::helpers::host_to_exclude_cidr;
+use crate::user_config::cidr::{cidr_contains, partition_cidrs_by_overlap, subtract_cidrs};
 use crate::user_config::collections::dedupe;
 // **必须**用 rule_validate 的严格校验（上游 `rules.isValidIpCidr` 的对位移植）：八位组 ≤255 / 禁前导零 /
 // 掩码 v4≤32·v6≤128 / IPv6 结构合法。system_proxy_bypass::is_ip_cidr 是形状粗判（对位 上游 `isIpCidr`，
@@ -37,6 +40,25 @@ pub fn normalize_tun_exclude_cidr(raw: &str) -> Option<String> {
         return None;
     }
     Some(cidr)
+}
+
+/// Return the single host to carve out of the accepted mobile exclusion table.
+/// A user exclusion takes precedence even when the tailnet member is known.
+#[must_use]
+pub fn mobile_tailnet_route_carve(
+    base: &[String],
+    explicit: &[String],
+    member: IpAddr,
+) -> Option<String> {
+    let address = member.to_string();
+    if base.iter().any(|prefix| cidr_contains(prefix, &address))
+        && !explicit
+            .iter()
+            .any(|prefix| cidr_contains(prefix, &address))
+    {
+        return host_to_exclude_cidr(&address);
+    }
+    None
 }
 
 /// 用户排除输入。上游 `UserTunExcludeInput`。
