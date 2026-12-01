@@ -94,11 +94,12 @@ async fn exit_ip_routes_reject_active_switch_and_stale_graphs() {
         .as_mut()
         .unwrap()
         .observed_active = active;
-    *runtime.current_config.write().unwrap() = Some(json!({
+    let running_config = json!({
         "proxyMode": "smart",
         "selectedServerId": "p",
         "servers": [{"id":"p"}],
-    }));
+    });
+    *runtime.current_config.write().unwrap() = Some(running_config.clone());
     *runtime.switch_snapshot.write().unwrap() = Some(super::super::hot_switch::SwitchSnapshot {
         id_to_tag: BTreeMap::from([("p".into(), "leaf".into())]),
         probe_proxy_port: Some(31002),
@@ -118,11 +119,16 @@ async fn exit_ip_routes_reject_active_switch_and_stale_graphs() {
     tokio::pin!(wait);
     assert!(futures::poll!(&mut wait).is_pending());
     drop(switch);
-    assert_eq!(wait.await.unwrap().proxy.port, 31002);
+    let (waited_route, waited_config) = wait.await.unwrap();
+    assert!(waited_route == route);
     assert_eq!(runtime.with_pinned_exit_ip_route(&pinned, || ()), Some(()));
 
     let switch = runtime.switch_serial.try_lock().unwrap();
-    assert_eq!(runtime.with_exit_ip_http_route(&route, || ()), None);
+    assert_eq!(
+        runtime.with_exit_ip_http_route(&waited_route, || runtime.current_config_snapshot()),
+        None
+    );
+    assert_eq!(waited_config, Some(running_config));
     let wait = runtime.wait_for_exit_ip_http_route(generation);
     tokio::pin!(wait);
     assert!(futures::poll!(&mut wait).is_pending());
@@ -136,7 +142,7 @@ async fn exit_ip_routes_reject_active_switch_and_stale_graphs() {
     runtime.gen_changed.notify_waiters();
     assert!(futures::poll!(&mut wait).is_pending());
     drop(switch);
-    let updated_route = wait.await.unwrap();
+    let (updated_route, _) = wait.await.unwrap();
     let failed_snapshot = json!({"proxy": null, "proxyReachability": "unreachable"});
     assert_eq!(
         runtime.with_exit_ip_http_route(&route, || &failed_snapshot),
@@ -176,6 +182,13 @@ async fn exit_ip_routes_reject_active_switch_and_stale_graphs() {
     assert!(wait.await.is_none());
 
     let route = runtime.exit_ip_http_route(generation).unwrap();
+    *runtime.current_config.write().unwrap() = None;
+    let (route_without_config, config) = runtime
+        .wait_for_exit_ip_http_route(generation)
+        .await
+        .unwrap();
+    assert!(route_without_config == route);
+    assert_eq!(config, None);
     runtime.set_login_fallback(true, Some("pending-login".into()));
     assert_eq!(runtime.with_exit_ip_http_route(&route, || ()), None);
     let switch = runtime.switch_serial.try_lock().unwrap();

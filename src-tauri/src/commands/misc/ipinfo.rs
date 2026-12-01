@@ -1072,12 +1072,9 @@ async fn probe_publish_ipinfo(
         if !matches!(&probe_kind, ProxyProbe::PostConnect(_)) {
             return None;
         }
-        let route = runtime
+        runtime
             .wait_for_exit_ip_http_route(inputs.status.main_generation)
-            .await?;
-        let config =
-            runtime.with_exit_ip_http_route(&route, || runtime.current_config_snapshot())?;
-        Some((route, config))
+            .await
     };
     let publish = |mut snap: Value, warm_rtt| {
         if let ProxyProbe::Verified { observed_at, .. } = &probe_kind {

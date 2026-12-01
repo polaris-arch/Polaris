@@ -631,7 +631,7 @@ impl ProxyRuntime {
     pub(crate) async fn wait_for_exit_ip_http_route(
         &self,
         generation: u64,
-    ) -> Option<ExitIpHttpRoute> {
+    ) -> Option<(ExitIpHttpRoute, Option<Value>)> {
         let intent = self.selector_reconcile.intent_generation();
         if !self.selector_operation_is_current(generation, intent) {
             return None;
@@ -642,7 +642,9 @@ impl ProxyRuntime {
             guard = self.switch_serial.lock() => guard,
         };
         self.with_runtime_candidate_claim(false, generation, intent, || {
-            self.snapshot_exit_ip_http_route(generation, intent)
+            let route = self.snapshot_exit_ip_http_route(generation, intent)?;
+            // Capture the running config before another switch can acquire the lock.
+            Some((route, self.current_config_snapshot()))
         })
         .ok()?
     }
