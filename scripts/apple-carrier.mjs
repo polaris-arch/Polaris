@@ -18,6 +18,7 @@ const ELEMENT_WIDTHS = new Map([[3, 4n], [4, 8n], [5, 8n], [14, 16n], [19, 24n]]
 const FIXED_COMMAND_BYTES = new Map([[27, 24], [42, 16], [0x80000028, 24], [44, 24]]);
 const FRAMEWORKS = new Set(['Foundation', 'CFNetwork', 'Security', 'CoreFoundation']);
 const RPATHS = new Set(['/usr/lib/swift', '@executable_path/Frameworks', '@executable_path/../../Frameworks']);
+const MARKETPLACE_KIT = '/System/Library/Frameworks/MarketplaceKit.framework/MarketplaceKit';
 const UTF8 = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true });
 
 function require(condition, reason) {
@@ -116,7 +117,7 @@ function stringEnd(data, limit, start, label) {
 
 const exactInteger = value => value <= BigInt(Number.MAX_SAFE_INTEGER) ? Number(value) : value;
 
-export function macho(data, observeBuildInfo) {
+export function macho(data, observeBuildInfo, { iosDeviceHost = false } = {}) {
   bounds(0, 32, data.length, 'Mach-O header');
   require(startsWith(data, MACHO), 'unsupported Mach-O format');
   const [cpu, subCPU, filetype, count, commandBytes, flags, reserved] = readWords(data, 4, 7);
@@ -291,7 +292,7 @@ export function macho(data, observeBuildInfo) {
         const name = utf8(data.subarray(start, stop), 'weak dylib/rpath');
         Object.assign(row, { name, nameOffset, paddingBytes, payloadHex: data.subarray(offset, commandEnd).toString('hex') });
         if (weak) {
-          require(/^\/usr\/lib\/swift\/libswift[A-Za-z0-9_]{1,64}\.dylib(?![\s\S])/u.test(name),
+          require(name === MARKETPLACE_KIT || /^\/usr\/lib\/swift\/libswift[A-Za-z0-9_]{1,64}\.dylib(?![\s\S])/u.test(name),
             'weak dylib must be an observed system Swift library');
           const [timestamp, currentVersionRaw, compatibilityVersionRaw] = readWords(data, offset + 12, 3);
           require(currentVersionRaw >= compatibilityVersionRaw, 'weak dylib version relationship');
@@ -338,6 +339,13 @@ export function macho(data, observeBuildInfo) {
     for (const index of [0, 2, 4]) bounds(dynamic[index], dynamic[index + 1], symbolCount, 'dynamic symbol index');
   }
   require(platformCommands.length <= 1, 'duplicate platform command');
+  require(!loadCommands.some(row => row.weak && row.name === MARKETPLACE_KIT &&
+    !(iosDeviceHost && cpu === 0x100000c && platformCommands[0]?.platform === 2)),
+    'MarketplaceKit requires a weak link from the arm64 iOS device host');
+  // MarketplaceKit is absent on supported iOS versions below 17.4.
+  require(!iosDeviceHost || platformCommands[0]?.minOSRaw >= (17 << 16 | 4 << 8)
+    || !loadCommands.some(row => row.command === 12 && row.name === MARKETPLACE_KIT),
+    'strong MarketplaceKit link requires iOS 17.4 or later');
   if (codeSignature) {
     require(linkeditSegments.length === 1 && linkeditSegments[0][0] <= codeSignature[0]
       && codeSignature[0] < codeSignature[1] && codeSignature[1] <= linkeditSegments[0][1],
@@ -450,7 +458,7 @@ export function archive(data, observeBuildInfo) {
   return { kind: 'bsd-ar', sha256: sha(data), bytes: data.length, members };
 }
 
-export function container(data, observeBuildInfo) {
+export function container(data, observeBuildInfo, options) {
   if (startsWith(data, FAT)) {
     bounds(0, 8, data.length, 'fat header');
     const count = data.readUInt32BE(4);
@@ -484,6 +492,6 @@ export function container(data, observeBuildInfo) {
     return { kind: 'fat-ar', sha256: sha(data), bytes: data.length, slices };
   }
   if (startsWith(data, AR)) return archive(data, observeBuildInfo);
-  if (startsWith(data, MACHO)) return macho(data, observeBuildInfo);
+  if (startsWith(data, MACHO)) return macho(data, observeBuildInfo, options);
   require(false, 'unsupported container format');
 }

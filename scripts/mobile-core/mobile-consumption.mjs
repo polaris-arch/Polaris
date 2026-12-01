@@ -551,7 +551,7 @@ export async function inspectAppleCarrier({
           equal(info.CFBundleSupportedPlatforms, [simulatorArch ? 'iPhoneSimulator' : 'iPhoneOS']) &&
           appleVersionRaw(info.MinimumOSVersion) === minimum, 'actual device carrier scope differs');
         const raw = archive.member(path + info.CFBundleExecutable);
-        const parsed = container(raw, batch.observe);
+        const parsed = container(raw, batch.observe, { iosDeviceHost: name === 'app' && !simulatorArch });
         demand(parsed.kind === 'Mach-O64' && parsed.cpu === cpu && parsed.filetype === 2,
           'actual App binary target must be the selected thin MH_EXECUTE');
         const [command] = parsed.platformCommands;

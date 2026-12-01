@@ -148,6 +148,45 @@ test('Apple raw executable receipts pin opaque signature bytes only inside the o
   executable.writeBigUInt64LE(BigInt(payload.length - 1), 32 + 48);
   assert.throws(() => container(executable), /code signature outside unique __LINKEDIT segment/);
 });
+
+test('only the arm64 iOS device host may weak-link the exact system MarketplaceKit framework', () => {
+  const marketplaceKit = '/System/Library/Frameworks/MarketplaceKit.framework/MarketplaceKit';
+  const weakLoad = 0x80000018;
+  const executable = ({ name = marketplaceKit, command = weakLoad, platform = 2, filetype = 2 } = {}) => {
+    const version = Buffer.alloc(24);
+    for (const [index, word] of [0x32, version.length, platform, 17 << 16, 27 << 16 | 1 << 8].entries()) {
+      version.writeUInt32LE(word, index * 4);
+    }
+    const load = Buffer.alloc(Math.ceil((25 + Buffer.byteLength(name)) / 8) * 8);
+    for (const [index, word] of [command, load.length, 24, 0, 1 << 16, 1 << 16].entries()) {
+      load.writeUInt32LE(word, index * 4);
+    }
+    load.write(name, 24);
+    const commands = [load, version];
+    return Buffer.concat([appleMachHeader(filetype, commands), ...commands]);
+  };
+  const host = { iosDeviceHost: true };
+  const parse = (raw, options) => container(raw, undefined, options);
+  const [observed] = parse(executable(), host).loadCommands;
+  assert.equal(observed.name, marketplaceKit);
+  assert.equal(observed.weak, true);
+  assert.throws(() => parse(executable()), /requires a weak link from the arm64 iOS device host/);
+  assert.throws(() => parse(executable({ platform: 7 }), host), /arm64 iOS device host/);
+  assert.throws(() => parse(executable({ command: 0x0c }), host), /strong MarketplaceKit link requires iOS 17\.4/);
+  assert.throws(() => parse(executable({ filetype: 1 }), host), /requires linked executable/);
+  const intel = executable();
+  intel.writeUInt32LE(0x1000007, 4);
+  intel.writeUInt32LE(3, 8);
+  assert.throws(() => parse(intel, host), /arm64 iOS device host/);
+  for (const name of [
+    '@rpath/MarketplaceKit.framework/MarketplaceKit',
+    '/System/Library/PrivateFrameworks/MarketplaceKit.framework/MarketplaceKit',
+    marketplaceKit + '.dylib',
+    '/System/Library/Frameworks/StoreKit.framework/StoreKit',
+  ]) assert.throws(() => parse(executable({ name }), host), /observed system Swift library/);
+  assert.equal(parse(executable({ name: '/usr/lib/swift/libswiftCore.dylib' })).loadCommands[0].weak, true);
+});
+
 // Source-derived gomobile v0.1.13 declarations, with the result spelling
 // independently observed in the preserved original Libbox.objc.h.
 const sdkCapability = '- (NSString* _Nonnull)runtimeCapabilities:(NSError* _Nullable* _Nullable)error;';
