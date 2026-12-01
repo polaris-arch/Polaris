@@ -1,6 +1,16 @@
 # Polaris
 
+<div align="center">
+
 [简体中文](README.md) · [English](README.en.md) · [繁體中文](README.zh-TW.md) · **Русский** · [فارسی](README.fa.md)
+
+[![Releases](https://img.shields.io/badge/Releases-GitHub-0E98A4?style=flat-square)](https://github.com/polaris-arch/Polaris/releases)
+[![sing-box](https://img.shields.io/badge/sing--box-1.15-0E98A4?style=flat-square)](https://github.com/polaris-arch/sing-box-polaris)
+[![platform](https://img.shields.io/badge/platform-Windows%20%C2%B7%20macOS%20%C2%B7%20Linux%20%C2%B7%20Android-0E98A4?style=flat-square)](#установка)
+[![license](https://img.shields.io/badge/license-MIT-0E98A4?style=flat-square)](LICENSE)
+[![stars](https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fapi.github.com%2Frepos%2Fpolaris-arch%2FPolaris&query=%24.stargazers_count&style=flat-square&color=0E98A4&label=stars)](https://github.com/polaris-arch/Polaris/stargazers)
+
+</div>
 
 **Polaris** — кроссплатформенный прокси-клиент на базе [sing-box-polaris](https://github.com/polaris-arch/sing-box-polaris). Управляйте узлами и подписками, задавайте правила маршрутизации и отслеживайте соединения, выходные узлы и трафик.
 

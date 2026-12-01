@@ -26,7 +26,7 @@ domain crates / 三平台 helper / sing-box sidecar
 | `ui/src/components` | 交互与可见状态 | 配置生成、路由真值、后端错误文本解析 |
 | `ui/src/store` | 磁盘快照、暂存意图、运行快照的前端投影 | 跨窗口的权威运行态 |
 | `ui/src/domain` | 纯展示派生与稳定码映射 | OS 调用或网络 side effect |
-| `src-tauri/src/commands` | IPC adapter；校验后委托 owner | 重复实现 runtime/domain 逻辑 |
+| `src-tauri/src/commands` | IPC adapter；校验后委托负责模块| 重复实现 runtime/domain 逻辑 |
 | `src-tauri/src/runtime` | 跨 crate 编排、长期任务、运行核事务 | 协议字段的第二份真值 |
 | `crates/config-engine` | `UserConfig` 转 sing-box 配置的唯一生成器 | UI 状态 |
 | `crates/system-integration` | 系统代理、DNS、路由和网卡的平台语义 | App 生命周期决策 |
@@ -53,7 +53,7 @@ Polaris 存在三个不可混同的真值：
 ## 代理运行时
 
 `ProxyRuntime` 保留为跨领域事务 façade。它负责起停、受控重启、配置世代、真实
-selector 切换事务和运行快照提交。以下独立 owner 已从根文件中分离：
+selector 切换事务和运行快照提交。以下独立负责模块已从根文件中分离：
 
 - `runtime/proxy/system_takeover.rs`：系统代理接管、恢复快照、marker 和残留检测。
 - `config-engine::node_dns`：节点 DNS 上游/decoy 的纯规划与内核隔离策略生成，不持有网络任务或监听端口。
@@ -80,7 +80,7 @@ Tailscale 控制/DERP 保留显式 dns-bootstrap，防止启动时递归进入�
 网卡决策顺序为：节点显式绑定 → 订阅策略 → 全局默认 → TUN 会话期特殊逐目的路由 → 内核自动探测。
 TUN 起核前会同时读取节点目的出口与默认出口：两者相同就不写 `bind_interface`，由 sing-box 原生
 `auto_detect_interface` 跟随 Wi-Fi/有线默认路由；只有两者不同时才生成会话级绑定。显式绑定失效时
-fail-closed，不静默换网卡；陈旧会话推断不写回用户配置，可在本轮安全降级到内核自动探测。
+fail-closed，不静默换网卡；陈旧会话推断不写回用户配置，可回退到内核自动探测。
 System Proxy/Manual 在无显式绑定时不下发全局 `auto_detect_interface`，由 OS 每次按目标地址选路。
 
 网络 watcher 只消费外部网络事实：Windows 原生回调按本次 TUN 的接口索引过滤 Polaris 自己批量安装/
@@ -120,21 +120,21 @@ WebView 生产 CSP 的脚本源仅为 `self`，不允许 inline script 或 `unsa
 
 文件长度是复审信号，不是拆分目标。只有同时满足以下条件才继续拆：
 
-1. 存在独立状态、资源或不变式的真实 owner；
+1. 存在独立状态、资源或不变式的职责明确的模块；
 2. 边界不切断一个事务、锁序或 generation guard；
 3. 拆分后不需要反向暴露大量内部状态或制造循环依赖；
 4. 行为门能证明等价，而不是只有源码字符门。
 
-`main.rs`、`commands/{misc,rules,updater}.rs`、`NodesScreen` 与 `ProxyRuntime` 中的上述 owner 已按此准则拆分。
-`ProxyRuntime` 根文件仍然较长，但剩余主体是真实跨域事务和大量就地并发变异测试；为压缩 LOC 强拆会改变
-`switch_serial`、start commit/stop reset 或 helper/marker 等待边界，不属于本轮的安全重构。
+`main.rs`、`commands/{misc,rules,updater}.rs`、`NodesScreen` 与 `ProxyRuntime` 中的上述负责模块已按此准则拆分。
+`ProxyRuntime` 根文件仍然较长，但剩余主体是真实跨域事务及相关并发测试；为压缩 LOC 强拆会改变
+`switch_serial`、start commit/stop reset 或 helper/marker 等待边界，不应仅为缩短文件而调整。
 
-设置更新页同样按 owner 拆分：`SettingsUpdate` 只编排卡片与共享设置，`use-app-update` / `AppUpdateCard`
+设置更新页按职责拆分：`SettingsUpdate` 只编排卡片与共享设置，`use-app-update` / `AppUpdateCard`
 拥有应用更新状态机和呈现，`CoreInfoCard` 只读展示内核信息（现役版本、配套版本、补丁集标识）。
 内核随应用安装包发布，应用内不提供更新、上传或回滚内核的入口。下载进度订阅与安装期包快照仍由
 `use-app-update` 持有，不把异步事务重新散回页面组件。
 App 更新通道的前端归一化位于 `domain/app-update-channel`，宿主侧候选策略位于
-`commands/updater/app_update_policy`；两者只解释持久配置，下载、校验和安装仍由既有 App 更新 owner 单点完成。
+`commands/updater/app_update_policy`；两者只解释持久配置，下载、校验和安装仍统一由应用更新模块处理。
 
 `settings-dns-logic.ts` 只持有 DNS spec 解析、IP/端口校验、race 池额度与稳定 ID 对账、FakeIP 风险判定和
 默认值归一化；它不依赖 React、IPC、store 或配置写入。`SettingsDns` 保留草稿、effect、i18n 预设、确认弹窗
@@ -157,8 +157,8 @@ BCP-47 locale、NSIS/Tauri 固定资源名均保持其协议或工具规定的�
 
 - 纯逻辑与契约：单元测试、golden config、Rust/TypeScript 字段对账、IPC 定义/注册/调用三方对账。
 - 目标平台：三平台 `fmt + clippy + build + test` 与打包契约。
-- 真实 OS side effect：System/TUN/Manual、helper、DNS/路由、强杀恢复、安装升级卸载和网卡路由切换只能由
-  对应平台同一候选 SHA 的真机门证明。
+- 系统级行为：System/TUN/Manual、helper、DNS/路由、强杀恢复、安装升级卸载和网卡路由切换只能由
+  对应平台同一候选 SHA 的真机验证。
 
 默认 ignored 不是免测：不改宿主网络的项目应改为自动化；需要真实内核、接口或网络的项目必须显式提供
 前置条件并实际执行；会改写系统代理、DNS、路由或特权 helper 的项目保留 live gate，并记录基线、回滚和

@@ -1,6 +1,16 @@
 # Polaris
 
+<div align="center">
+
 [简体中文](README.md) · [English](README.en.md) · **繁體中文** · [Русский](README.ru.md) · [فارسی](README.fa.md)
+
+[![Releases](https://img.shields.io/badge/Releases-GitHub-0E98A4?style=flat-square)](https://github.com/polaris-arch/Polaris/releases)
+[![sing-box](https://img.shields.io/badge/sing--box-1.15-0E98A4?style=flat-square)](https://github.com/polaris-arch/sing-box-polaris)
+[![platform](https://img.shields.io/badge/platform-Windows%20%C2%B7%20macOS%20%C2%B7%20Linux%20%C2%B7%20Android-0E98A4?style=flat-square)](#安裝)
+[![license](https://img.shields.io/badge/license-MIT-0E98A4?style=flat-square)](LICENSE)
+[![stars](https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fapi.github.com%2Frepos%2Fpolaris-arch%2FPolaris&query=%24.stargazers_count&style=flat-square&color=0E98A4&label=stars)](https://github.com/polaris-arch/Polaris/stargazers)
+
+</div>
 
 **Polaris（北極星）** 是基於 [sing-box-polaris](https://github.com/polaris-arch/sing-box-polaris) 的跨平台代理用戶端。管理節點與訂閱、依規則分流，並檢視連線、出口和即時流量。
 
@@ -131,8 +141,8 @@ Android 將 libbox 載入應用程式行程，採用行動端 VPN 整合，不�
 | 檔案 | 內容 |
 |---|---|
 | [docs/architecture.md](docs/architecture.md) | 目前分層、執行交易、DNS/路由、特權邊界與大檔案判定準則 |
-| [docs/build-and-package.md](docs/build-and-package.md) | 建置、CI、打包不變量、更新器選檔契約 |
-| [docs/troubleshooting.zh-TW.md](docs/troubleshooting.zh-TW.md) | MASQUE 相容限制、不簽章說明、白畫面 / 花屏 / GPU 當機排障 |
+| [docs/build-and-package.md](docs/build-and-package.md) | 建置、持續整合、打包檢查與更新套件選擇 |
+| [docs/troubleshooting.zh-TW.md](docs/troubleshooting.zh-TW.md) | MASQUE 相容限制、首次安裝提示、白畫面 / 花屏 / GPU 當機排障 |
 
 ## 上游
 

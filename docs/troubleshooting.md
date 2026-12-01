@@ -6,20 +6,9 @@
 
 </div>
 
-## 不签名说明（macOS / Windows）
+## 首次安装提示（macOS / Windows）
 
-Polaris **不进行代码签名**（§I-Q1 用户定调，沿 Polaris 现状）：
-
-- **macOS**：先把 App 拖入「应用程序」；每次从新下载的 DMG 手动安装或替换后执行
-  `xattr -cr /Applications/Polaris.app`。若只是提示「无法验证开发者」，也可右键 App →「打开」→ 确认。
-  该命令会递归清除应用包扩展属性，仅应对可信的 Polaris 发布包执行；更新脚本内置 xattr 清理。
-  DMG 内附一份同内容的五语首次打开引导（`README First.txt`）——
-  用户被 Gatekeeper 拦下时进不了应用、也未必看过本文件，那份引导是他当时唯一能看到的说明。
-- **Windows**：SmartScreen「Windows 已保护你的电脑」→ 「更多信息」→ 「仍要运行」。UAC 提权流
-  （helper 安装 / TUN）照常触发，仅多一次确认。
-
-签名会引入证书成本 + 签名清单信任模型，与现有自定义更新管线（VBS/osascript/pkexec 编排）冲突，
-故显式不做（见 §I-Q1 / `updater` crate 说明）。
+只从 [GitHub Releases](https://github.com/polaris-arch/Polaris/releases) 获取安装包；如有 `SHA256SUMS`，先核对文件摘要。若来源或完整性无法确认，请勿继续。macOS 安装受阻时，见 [README 的首次安装说明](../README.md#macos-首次安装)。
 
 ## 排障：界面白屏 / 花屏 / GPU 进程反复崩溃
 
@@ -57,7 +46,7 @@ webview 的合成层出不了帧，但**代理内核本身不受影响**（照�
 **Linux**：Polaris 刻意不覆盖你已设的同名变量，排障时的临时实验不会被应用打断。
 
 ```bash
-# Linux（WebKitGTK）—— DMABUF 是 NVIDIA 白屏的主修复，COMPOSITING 兜 resize 崩溃
+# Linux（WebKitGTK）—— DMABUF 用于定位 NVIDIA 白屏，COMPOSITING 用于定位调整窗口大小时的崩溃
 WEBKIT_DISABLE_DMABUF_RENDERER=1 WEBKIT_DISABLE_COMPOSITING_MODE=1 polaris
 ```
 
@@ -71,7 +60,7 @@ $env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS="--disable-gpu"; .\Polaris.exe
 需要持久生效，或需要以管理员身份运行时，改用 ① 的配置项——它经 WebView2 API 下发，两种运行方式都生效。
 
 macOS 无对应开关（WKWebView 未提供公开 API，WebKit #26651 长期未实现），故 `hardwareAcceleration`
-在 mac 上是 no-op（应用会如实记一条 warn 日志，不谎称已生效）。mac 上遇到白屏请提 issue 并附日志：
+在 mac 上是 no-op（应用会如实记一条 警告日志）。mac 上遇到白屏请提 issue 并附日志：
 `~/Library/Application Support/com.polaris.app/polaris/logs/`（Linux 为 `~/.config/...`、Windows 为
 `%APPDATA%\...` 下的同名 `logs/` 目录）。
 

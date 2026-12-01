@@ -6,17 +6,9 @@
 
 </div>
 
-## About unsigned builds (macOS / Windows)
+## First-install prompts (macOS / Windows)
 
-Polaris is **not code-signed**:
-
-- **macOS**: drag the app into **Applications** first; after each manual install or replacement from a newly downloaded DMG, run
-  `xattr -cr /Applications/Polaris.app`. If the prompt only says the developer cannot be verified, you can instead right-click the app → **Open** → confirm.
-  That command recursively clears the app bundle's extended attributes, so run it only against a Polaris release you trust; the updater performs the xattr cleanup itself.
-  The DMG ships the same five-language first-launch guide (`README First.txt`) — when Gatekeeper blocks a user, they cannot get into the app and may never have seen this file, so that guide is the only instruction available to them at that moment.
-- **Windows**: SmartScreen "Windows protected your PC" → **More info** → **Run anyway**. UAC elevation (helper install / TUN) still happens as usual; it is just one extra confirmation.
-
-Signing would add certificate costs plus a signature-manifest trust model that conflicts with the existing custom update pipeline (VBS / osascript / pkexec orchestration), so it is explicitly not done (see the `updater` crate notes).
+Download packages from [GitHub Releases](https://github.com/polaris-arch/Polaris/releases) and check `SHA256SUMS` if available. Stop if the source or integrity cannot be verified. For macOS installation prompts, see the [README](../README.en.md).
 
 ## White screen / corrupted rendering / repeated GPU process crashes
 

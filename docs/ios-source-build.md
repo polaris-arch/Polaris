@@ -1,12 +1,10 @@
 # iOS 源码构建（ARM64，自行签名）
 
-项目保留 iOS 源码与编译入口，不在 GitHub Releases 发布 iOS 安装包。以下步骤说明当前源码的设备 ARM64 无签名编译/链接路径，不表示签名、安装、Network Extension 授权或实际 VPN 流量已验收。
+iOS 和 iPadOS 需从源码构建并自行签名。GitHub Releases 不分发 IPA。
 
-在 Mac 上准备仓库固定的 Rust 和 aarch64-apple-ios、Node.js 26、`ui/package.json` 固定的 pnpm，以及 Xcode 27.1 build 27A9275。设备与模拟器 SDK 都须 27.1。Go 版本以 `source-contract.json` 的 `goVersion` 为准。构建入口要求提供 Go 和固定版本的 SagerNet gomobile/gobind 的实际路径。通用 Tauri CLI 版本见 `scripts/tauri-cli.version`。保留固定版本的 gobind。
+在 Mac 上准备 [Rust 工具链](../rust-toolchain.toml)、设备目标 `aarch64-apple-ios`、Node.js 26 和 [前端配置](../ui/package.json) 指定的 pnpm。Go、SagerNet gomobile/gobind、Xcode 和设备／模拟器 SDK 版本见[移动端构建配置](../scripts/mobile-core/source-contract.json)；完整依赖与校验规则见[移动内核构建说明](../scripts/mobile-core/README.md)。
 
-当前内核来源为 [sing-box-polaris](https://github.com/polaris-arch/sing-box-polaris)，移动端固定输入由 source-contract 锁定。来源选择不表示 App 运行验收完成，也不提供已发布 IPA 下载；核心仓的原始组件不能替代 App 构建器生成并核验的组件收据。
-
-核心来源以 [source-contract.json](../scripts/mobile-core/source-contract.json) 为准。`--source` 指向保存对应 tag/commit/tree 的核心 checkout，不是 Polaris应用目录；不应用历史六片补丁。先准备组件所需现行工具/来源，完整约束见 [移动内核构建说明](../scripts/mobile-core/README.md)。移动源构建无需等待桌面公开 Release，但必须核验这个真实 tag/object/commit/tree；实际 ObjC/Swift importer、App 与 PacketTunnel 编译和原始组件/载体收据仍须本次生成。输入合同中的 artifactPins/producerReceipt 继续为 null，所有验收标志保持 false，不能据 source pin 宣称已验收或提供设备运行结果。
+`--source` 指向配置所指定的 [sing-box-polaris](https://github.com/polaris-arch/sing-box-polaris) 源码检出目录，而非 Polaris App 仓库。
 
 构建前还须运行 `node scripts/fetch-protoc.mjs`，将输出的 `bin` 目录加入当前 shell 的 PATH，并核对 `protoc --version`（当前 `libprotoc 35.1`）。本地脚本不自动修改 PATH；Rust 的 `singbox-grpc` 构建需要该工具。仅在修改 `project.yml` 后重新生成工程时需要 XcodeGen。
 
@@ -24,8 +22,8 @@ node scripts/mobile-core/build-apple-app.mjs \
   --work "$APPLE_WORK" --cache "$APPLE_CACHE"
 ```
 
-上述变量须替换/设置成真实明确路径；`DEVELOPER_DIR` 指向选定 Xcode 的 `Contents/Developer`。work/cache 为固定用户自有目录，须位于同一文件系统并满足构建器资源准入；不覆盖已有归档或挪用历史 receipt。入口会生产或重新核验共享组件，再构建并核验设备 App/PacketTunnel；无需额外先跑一次组件构建器。不传 `--signing-team` 即无签名编译/链接。
+将命令中的变量设为实际路径。`DEVELOPER_DIR` 指向 Xcode 的 `Contents/Developer`；工作目录和缓存目录须可写并位于同一文件系统。脚本会生成或核验共享组件，再构建 App 和 PacketTunnel。省略 `--signing-team` 时只编译、链接，不签名。
 
-共享静态组件包含设备与模拟器两个 arm64 slice，最低 iOS 15；App/PacketTunnel最低 iOS 17。默认 Apple托管工作流只要求 device-arm64；模拟器 App 构建是现有手动选项，不由共享双 slice成功自动推出。Intel simulator/macOS/tvOS 不属于本 iOS正式目标。
+共享组件支持 ARM64 真机与 ARM64 模拟器，最低 iOS 15；App 和 PacketTunnel 最低 iOS 17。Apple 工作流默认构建 ARM64 设备目标；模拟器构建需单独启用。
 
-真机安装须另行准备用户自己的 Apple开发签名身份、已注册设备和匹配的 profiles；主 App与 PacketTunnel使用同一 Team及共同App Group，并具备 Packet Tunnel entitlement。选择自己可注册的 Bundle ID，主 App与 Tauri identifier一致，扩展 ID 加 `.PacketTunnel`；修改 `src-tauri/gen/apple/project.yml` 后，在该文件所在目录运行 `xcodegen generate`，并核对两个 target。现有 `--signing-team` 只选择 Team，不能替代这些条件。实际设备授权、连接/停止、DNS/IPv4/IPv6 及后台生命周期需另验。不要提交证书、profiles 或构建产物。
+真机安装需要具备 Network Extension 能力的 Apple Developer Program 账号、已注册设备和匹配的描述文件。主 App 和 PacketTunnel 使用同一 Team、同一 App Group，并配置 Packet Tunnel 权限。主 App 的 Bundle ID 须与 Tauri identifier 一致，扩展 ID 在末尾加 `.PacketTunnel`。修改 `src-tauri/gen/apple/project.yml` 后，在该目录运行 `xcodegen generate` 并核对两个目标。`--signing-team` 只选择 Team，不会生成描述文件。不要提交证书、描述文件或构建产物。
