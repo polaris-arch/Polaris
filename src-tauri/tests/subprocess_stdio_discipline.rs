@@ -275,7 +275,7 @@ const PIPED_SITES: &[PipedSite] = &[
     },
     PipedSite {
         file: "crates/helper/src/legacy_use.rs",
-        anchor: "fn observe_command(",
+        anchor: "fn observe_command_bounded(",
         kind: SiteKind::Sink,
         drain_forms: &["capture("],
     },
@@ -2217,22 +2217,23 @@ fn legacy_capture_wiring_is_complete(owner: &str, reader: &str) -> bool {
     let Some(wait) = first_of(&compact, WAIT_FORMS) else {
         return false;
     };
-    for stream in ["out", "err"] {
-        let handoff = format!("let{stream}=std::thread::spawn(move||capture({stream}));");
+    for (stream, pipe, limit) in [
+        ("out", "stdout", "limit"),
+        ("err", "stderr", "OUTPUT_LIMIT"),
+    ] {
+        let handoff = format!("let{stream}=std::thread::spawn(move||capture({stream},{limit}));");
         if compact.matches(&handoff).count() != 1
             || compact.find(&handoff).is_none_or(|at| at >= wait)
-            || !compact.contains(&format!(
-                "let{stream}=child.{}.take()",
-                if stream == "out" { "stdout" } else { "stderr" }
-            ))
+            || !compact.contains(&format!("let{stream}=child.{pipe}.take()"))
             || !compact.contains(&format!("{stream}.join()"))
         {
             return false;
         }
     }
     let reader: String = reader.chars().filter(|c| !c.is_whitespace()).collect();
-    reader.contains("input.by_ref().take(OUTPUT_LIMIT+1).read_to_end(&mutbytes)?")
-        && reader.contains("ifbytes.len()asu64>OUTPUT_LIMIT")
+    compact.contains("letuntil=Instant::now()+timeout;")
+        && reader.contains("input.by_ref().take(limit+1).read_to_end(&mutbytes)?")
+        && reader.contains("ifbytes.len()asu64>limit")
         && reader.contains("returnErr(")
 }
 
@@ -2241,12 +2242,24 @@ fn legacy_observer_starts_both_bounded_readers_before_waiting_and_joins_them() {
     let surface = scan_surface();
     let index = surface_by_path(&surface);
     let owner = file_of(&index, "crates/helper/src/legacy_use.rs");
-    let run = block_of(owner, "fn observe_command(");
+    let source: String = owner.masked.split_whitespace().collect();
+    assert!(source.contains("constOUTPUT_LIMIT:u64=512*1024;"));
+    let wrapper: String = block_of(owner, "fn observe_command(")
+        .split_whitespace()
+        .collect();
+    assert!(
+        wrapper.ends_with("{observe_command_bounded(command,OUTPUT_LIMIT,Duration::from_secs(3))}")
+    );
+
+    let run = block_of(owner, "fn observe_command_bounded(");
     let reader = block_of(owner, "fn capture(");
     assert!(legacy_capture_wiring_is_complete(run, reader));
     for broken in [
-        run.replace("capture(out)", "ignore(out)"),
-        run.replace("capture(err)", "ignore(err)"),
+        run.replace("capture(out, limit)", "ignore(out)"),
+        run.replace("capture(err, OUTPUT_LIMIT)", "ignore(err)"),
+        run.replace("capture(out, limit)", "capture(out, OUTPUT_LIMIT)"),
+        run.replace("capture(err, OUTPUT_LIMIT)", "capture(err, limit)"),
+        run.replace("+ timeout", "+ Duration::from_secs(3)"),
         run.replace(".join()", ".discard()"),
         format!("child.try_wait();{run}"),
     ] {
@@ -2254,7 +2267,7 @@ fn legacy_observer_starts_both_bounded_readers_before_waiting_and_joins_them() {
     }
     assert!(!legacy_capture_wiring_is_complete(
         run,
-        &reader.replace(".take(OUTPUT_LIMIT + 1)", "")
+        &reader.replace(".take(limit + 1)", "")
     ));
     assert!(!legacy_capture_wiring_is_complete(
         run,
