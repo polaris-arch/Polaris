@@ -1354,6 +1354,59 @@ fn migration_preserves_existing_payload_even_when_unverified() {
     assert_eq!(fs::read_dir(root.path().join(".trash")).unwrap().count(), 0);
 }
 
+#[cfg(unix)]
+#[test]
+fn trusted_release_uses_the_original_stage_and_preserves_other_ids() {
+    use polaris_helper_proto::core_manifest::trusted_release_core_stage_name;
+
+    let (_root, store, uid) = store();
+    let (previous, previous_manifest) = fixture("1.0.0");
+    store
+        .install_preserving(&previous_manifest, previous.path(), Some(uid), None)
+        .unwrap();
+
+    let config = tempfile::tempdir().unwrap();
+    private_mode(config.path(), 0o700).unwrap();
+    let (input, manifest) = fixture("1.0.1");
+    let id = CoreId::parse(&manifest.id).unwrap();
+    let nonce = "a".repeat(32);
+    let stage = config
+        .path()
+        .join(trusted_release_core_stage_name(&id, &nonce).unwrap());
+    fs::create_dir(&stage).unwrap();
+    private_mode(&stage, 0o700).unwrap();
+    for file in &manifest.core.files {
+        fs::copy(input.path().join(&file.name), stage.join(&file.name)).unwrap();
+    }
+    let config_objects = PayloadDir::open(config.path(), Some(uid)).unwrap();
+    let held = config_objects
+        .open_trusted_release_stage(&id, &nonce)
+        .unwrap();
+    assert!(config_objects
+        .open_trusted_release_stage(&id, &"b".repeat(32))
+        .is_err());
+    assert!(config_objects
+        .open_trusted_release_stage(&id, "../config")
+        .is_err());
+    let moved = config.path().join("former-stage");
+    fs::rename(&stage, &moved).unwrap();
+    std::os::unix::fs::symlink(&moved, &stage).unwrap();
+    assert!(config_objects
+        .open_trusted_release_stage(&id, &nonce)
+        .is_err());
+    assert!(matches!(
+        store
+            .install_trusted_release(&manifest, held, None)
+            .unwrap(),
+        InstallOutcome::Installed
+    ));
+    assert!(store
+        .root
+        .join("versions")
+        .join(previous_manifest.id)
+        .is_dir());
+}
+
 #[test]
 fn migration_preserves_orphan_payload_without_manifest() {
     let Some(_completion) = exact_fixture_scope(

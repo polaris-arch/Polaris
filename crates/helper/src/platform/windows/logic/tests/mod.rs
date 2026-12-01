@@ -611,6 +611,16 @@ fn parse_request_uninstall_iface_metric() {
 #[test]
 fn parse_request_unknown_returns_none() {
     assert!(parse_request("bogus", &[][..]).is_none());
+    let command = command::common::INSTALL_TRUSTED_RELEASE_CORE;
+    let id = "a".repeat(64);
+    let nonce = "b".repeat(32);
+    assert!(matches!(
+        parse_request(command, &[&id, &nonce]),
+        Some(Request::InstallTrustedReleaseCore { stage_nonce, .. }) if stage_nonce == nonce
+    ));
+    assert!(parse_request(command, &[&id]).is_none());
+    assert!(parse_request(command, &[&id, "C:/caller/path"]).is_none());
+    assert!(parse_request(command, &[&id, &nonce, "extra/path"]).is_none());
 }
 
 /// D4：`flush-dns` 必须在解码侧被认出来（无参数行）。

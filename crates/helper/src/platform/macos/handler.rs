@@ -335,6 +335,18 @@ pub fn dispatch_from_peer(
                 ))
             }
         }
+        Request::InstallTrustedReleaseCore { id, stage_nonce } => {
+            let Some(uid) = peer_uid else {
+                return Response::Err(ProtoError::new(ErrorCode::Auth));
+            };
+            crate::core_cli::install_trusted_release_response(
+                Path::new(&config.core_dir),
+                Path::new(&config.support_dir),
+                &polaris_helper_proto::core_protocol::CallerIdentity::Unix(uid),
+                id,
+                stage_nonce,
+            )
+        }
         Request::NativeStartPinned(params) => {
             let Some(uid) = peer_uid else {
                 return Response::Err(ProtoError::new(ErrorCode::Auth));

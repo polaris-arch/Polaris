@@ -1,5 +1,5 @@
-//! Core content installation. IPC may only load from the administrator-owned trusted
-//! installation directory; it never installs client-supplied bytes.
+//! Core content installation. Only administrator custody or independently
+//! verified official release identity can authorize protected Core bytes.
 use crate::{
     core_objects::PayloadDir,
     core_store::{CoreStore, OwnerPolicy},
@@ -218,40 +218,222 @@ pub(crate) fn install_bundled(
     id: &CoreId,
     owner: OwnerPolicy,
 ) -> io::Result<String> {
-    let result = (|| {
-        let source = Path::new(source.ok_or_else(|| {
-            io::Error::new(io::ErrorKind::Unsupported, "no administrator installation")
-        })?);
-        // Only an Absent id is loaded: repair and re-verification stay with the
-        // administrator path; a fresh load still applies the shared retention.
-        for stored in [
-            root.join("manifests").join(format!("{}.json", id.as_str())),
-            root.join("versions").join(id.as_str()),
-        ] {
-            if crate::core_store::object_present(&stored)? {
-                return Err(io::Error::new(
-                    io::ErrorKind::AlreadyExists,
-                    "core already stored",
-                ));
-            }
-        }
-        for directory in source.ancestors() {
-            owner.check(directory)?;
-        }
-        let args = InstallArgs {
-            root: root.to_path_buf(),
-            source: source.to_path_buf(),
-            manifest: source.join("core-manifest.json"),
-            source_owner: None,
-            preserve_existing: false,
-        };
-        install_from(&args, owner, owner.uid, Some(id))
-    })();
+    let result = install_bundled_with_preservation(root, source, id, owner, false);
     match &result {
         Ok(line) => log::info!("install-bundled-core -> {line}"),
         Err(error) => log::warn!("install-bundled-core -> fallback: {error}"),
     }
     result
+}
+
+#[cfg(any(target_os = "macos", windows, target_os = "linux", test))]
+fn install_bundled_with_preservation(
+    root: &Path,
+    source: Option<&str>,
+    id: &CoreId,
+    owner: OwnerPolicy,
+    preserve_existing: bool,
+) -> io::Result<String> {
+    let source = Path::new(source.ok_or_else(|| {
+        io::Error::new(io::ErrorKind::Unsupported, "no administrator installation")
+    })?);
+    // Only an Absent id is loaded: repair and re-verification stay with the
+    // administrator path; a fresh load still applies the shared retention.
+    for stored in [
+        root.join("manifests").join(format!("{}.json", id.as_str())),
+        root.join("versions").join(id.as_str()),
+    ] {
+        if crate::core_store::object_present(&stored)? {
+            return Err(io::Error::new(
+                io::ErrorKind::AlreadyExists,
+                "core already stored",
+            ));
+        }
+    }
+    #[cfg(target_os = "macos")]
+    let _protected_manifest = if preserve_existing {
+        Some(crate::protected_install_path::ProtectedPath::open(
+            &source.join("core-manifest.json"),
+            false,
+        )?)
+    } else {
+        None
+    };
+    for directory in source.ancestors() {
+        owner.check(directory)?;
+    }
+    let args = InstallArgs {
+        root: root.to_path_buf(),
+        source: source.to_path_buf(),
+        manifest: source.join("core-manifest.json"),
+        source_owner: None,
+        preserve_existing,
+    };
+    install_from(&args, owner, owner.uid, Some(id))
+}
+
+#[cfg(any(target_os = "macos", windows, test))]
+pub(crate) fn install_trusted_release_response(
+    root: &Path,
+    support: &Path,
+    caller: &polaris_helper_proto::core_protocol::CallerIdentity,
+    id: &CoreId,
+    stage_nonce: &str,
+) -> polaris_helper_proto::Response {
+    use polaris_helper_proto::{Error, ErrorCode, Response, ResponseKind};
+
+    match install_trusted_release(root, support, caller, id, stage_nonce) {
+        Ok(()) => Response::Ok(ResponseKind::Installed),
+        Err(error) => {
+            log::debug!("trusted Core registration deferred: {error}");
+            Response::Err(Error::with_detail(
+                ErrorCode::Other,
+                "trusted-release-core-unavailable",
+            ))
+        }
+    }
+}
+
+#[cfg(any(target_os = "macos", windows, test))]
+fn install_trusted_release(
+    root: &Path,
+    support: &Path,
+    caller: &polaris_helper_proto::core_protocol::CallerIdentity,
+    id: &CoreId,
+    stage_nonce: &str,
+) -> io::Result<()> {
+    use polaris_helper_proto::core_protocol::{CallerIdentity, CoreStatus};
+    static ADMISSION: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+    // A separate admission lock prevents concurrent installs without holding
+    // Start, Stop or network-control locks during the release lookup.
+    let _admission = ADMISSION
+        .try_lock()
+        .map_err(|_| io::ErrorKind::WouldBlock)?;
+    let owner = OwnerPolicy::privileged();
+    match crate::pinned_core::status(Some(root), id) {
+        CoreStatus::Present { .. } => return Ok(()),
+        CoreStatus::Absent { .. } => {}
+        CoreStatus::Invalid { .. } => return Err(invalid("protected Core entry is invalid")),
+    }
+    if BUNDLED_CORE_DIR.is_some()
+        && install_bundled_with_preservation(root, BUNDLED_CORE_DIR, id, owner, true).is_ok()
+    {
+        return Ok(());
+    }
+
+    let store = CoreStore::open(root, owner)?;
+    let source = crate::user_control::open_registered_config(support, caller)?
+        .open_trusted_release_stage(id, stage_nonce)?;
+    let source_sid = match caller {
+        CallerIdentity::Windows(sid) => Some(sid.as_str()),
+        _ => None,
+    };
+    let (file, bytes) = source.open_regular("core-manifest.json")?;
+    #[cfg(windows)]
+    if let Some(sid) = source_sid {
+        use crate::platform::windows::{coreacl, winproc};
+        if !coreacl::is_private_user_config(&source.security()?, sid)
+            || winproc::file_owner(&file)? != sid
+        {
+            return Err(invalid("release stage owner or isolation differs"));
+        }
+    }
+    let mut staged = read_install_manifest(file, bytes)?;
+    let platform = current_platform()?;
+    if staged.id != id.as_str() || staged.core.platform != platform {
+        return Err(invalid("release stage identity differs"));
+    }
+    staged.core = official_core(id, platform, fetch_official_release_contract)?;
+    store.install_trusted_release(&staged, source, source_sid)?;
+    Ok(())
+}
+
+#[cfg(any(target_os = "macos", windows, test))]
+fn official_core(
+    id: &CoreId,
+    platform: &str,
+    fetch: impl FnOnce() -> io::Result<String>,
+) -> io::Result<polaris_helper_proto::core_manifest::CoreManifest> {
+    use crate::core_hash::sha256_hex;
+    use polaris_core_supervisor::selected_core;
+
+    let compiled = selected_core::formal_manifest(platform).map_err(io::Error::other)?;
+    if compiled.id(sha256_hex).map_err(invalid)? == *id {
+        return Ok(compiled);
+    }
+    let raw = fetch()?;
+    let expected =
+        selected_core::formal_manifest_from_contract(&raw, platform).map_err(io::Error::other)?;
+    if expected.id(sha256_hex).map_err(invalid)? != *id {
+        return Err(invalid("Core is not selected by the official release"));
+    }
+    Ok(expected)
+}
+
+#[cfg(any(target_os = "macos", windows, test))]
+fn fetch_official_release_contract() -> io::Result<String> {
+    #[cfg(not(any(target_os = "macos", windows)))]
+    return Err(io::ErrorKind::Unsupported.into());
+
+    #[cfg(any(target_os = "macos", windows))]
+    {
+        use std::{process::Command, time::Duration};
+
+        const URL: &str = "https://api.github.com/repositories/1347028220/contents/scripts/desktop-core/release-contract.json?ref=refs%2Fheads%2Fmain";
+        const LIMIT: u64 = 4 * 1024 * 1024;
+        #[cfg(target_os = "macos")]
+        let mut command = {
+            let mut command = Command::new("/usr/bin/curl");
+            command.current_dir("/").env_clear();
+            command
+        };
+        #[cfg(windows)]
+        let mut command = {
+            use std::os::windows::process::CommandExt;
+            let root = crate::legacy_use::native_windows_root()?;
+            let system = root.join("System32");
+            let mut command = Command::new(system.join("curl.exe"));
+            command
+                .current_dir(&system)
+                .env_clear()
+                .env("SystemRoot", root)
+                .creation_flags(0x0800_0000);
+            command
+        };
+        // The privileged system's HTTPS implementation authenticates the fixed
+        // origin. No App-supplied CA, path, redirect, proxy, .curlrc or credential.
+        command.args([
+            "-q",
+            "--silent",
+            "--fail",
+            "--proto",
+            "=https",
+            "--connect-timeout",
+            "3",
+            "--max-time",
+            "6",
+            "--max-filesize",
+            "4194304",
+            "--header",
+            "Accept: application/vnd.github.raw+json",
+            "--user-agent",
+            "Polaris-Helper",
+            "--write-out",
+            "\n%{http_code}",
+            URL,
+        ]);
+        let (code, mut body, _) = crate::legacy_use::observe_command_bounded(
+            &mut command,
+            LIMIT + 4,
+            Duration::from_secs(7),
+        )?;
+        if code != 0 || !body.ends_with(b"\n200") {
+            return Err(invalid("official release source unavailable"));
+        }
+        body.truncate(body.len() - 4);
+        String::from_utf8(body).map_err(|_| invalid("invalid release source encoding"))
+    }
 }
 
 /// Shared body. `bundled` binds the IPC request id; otherwise the administrator
@@ -270,13 +452,7 @@ fn install_from(
     owner.check(&args.manifest)?;
     let objects = PayloadDir::open(manifest_parent, owner.uid)?;
     let (file, bytes) = objects.open_regular("core-manifest.json")?;
-    if bytes > 64 * 1024 {
-        return Err(invalid("manifest too large"));
-    }
-    let mut raw = Vec::new();
-    file.take(64 * 1024 + 1).read_to_end(&mut raw)?;
-    let manifest =
-        InstalledCoreManifest::parse(&raw, crate::core_hash::sha256_hex).map_err(invalid)?;
+    let manifest = read_install_manifest(file, bytes)?;
     if manifest.core.platform != current_platform()? {
         return Err(invalid("core platform differs from installer"));
     }
@@ -314,6 +490,16 @@ fn install_from(
         "core-installed {} {}",
         manifest.id, manifest.core.version
     ))
+}
+
+fn read_install_manifest(file: std::fs::File, bytes: u64) -> io::Result<InstalledCoreManifest> {
+    const LIMIT: u64 = 64 * 1024;
+    if bytes > LIMIT {
+        return Err(invalid("manifest too large"));
+    }
+    let mut raw = Vec::new();
+    file.take(LIMIT + 1).read_to_end(&mut raw)?;
+    InstalledCoreManifest::parse(&raw, crate::core_hash::sha256_hex).map_err(invalid)
 }
 
 fn hash_file(path: &Path) -> io::Result<String> {

@@ -105,13 +105,10 @@ pub fn payload_use(paths: &[std::path::PathBuf]) -> LegacyUse {
 }
 
 #[cfg(any(target_os = "linux", target_os = "macos", windows))]
-fn capture(mut input: impl Read) -> io::Result<Vec<u8>> {
+fn capture(mut input: impl Read, limit: u64) -> io::Result<Vec<u8>> {
     let mut bytes = Vec::new();
-    input
-        .by_ref()
-        .take(OUTPUT_LIMIT + 1)
-        .read_to_end(&mut bytes)?;
-    if bytes.len() as u64 > OUTPUT_LIMIT {
+    input.by_ref().take(limit + 1).read_to_end(&mut bytes)?;
+    if bytes.len() as u64 > limit {
         return Err(io::Error::other("legacy observation output limit"));
     }
     Ok(bytes)
@@ -119,6 +116,15 @@ fn capture(mut input: impl Read) -> io::Result<Vec<u8>> {
 
 #[cfg(any(target_os = "linux", target_os = "macos", windows))]
 fn observe_command(command: &mut Command) -> io::Result<(i32, Vec<u8>, Vec<u8>)> {
+    observe_command_bounded(command, OUTPUT_LIMIT, Duration::from_secs(3))
+}
+
+#[cfg(any(target_os = "linux", target_os = "macos", windows))]
+pub(crate) fn observe_command_bounded(
+    command: &mut Command,
+    limit: u64,
+    timeout: Duration,
+) -> io::Result<(i32, Vec<u8>, Vec<u8>)> {
     #[cfg(all(test, target_os = "macos"))]
     crate::core_store::observe_test_spawn("legacy-use-observer", "before-spawn", None);
     let mut child = command
@@ -140,9 +146,9 @@ fn observe_command(command: &mut Command) -> io::Result<(i32, Vec<u8>, Vec<u8>)>
         .stderr
         .take()
         .ok_or_else(|| io::Error::other("observer stderr unavailable"))?;
-    let out = std::thread::spawn(move || capture(out));
-    let err = std::thread::spawn(move || capture(err));
-    let until = Instant::now() + Duration::from_secs(3);
+    let out = std::thread::spawn(move || capture(out, limit));
+    let err = std::thread::spawn(move || capture(err, OUTPUT_LIMIT));
+    let until = Instant::now() + timeout;
     let status = loop {
         if let Some(status) = child.try_wait()? {
             break status;
@@ -195,7 +201,7 @@ pub fn classify_unix(code: i32, stdout: &[u8], stderr: &[u8]) -> LegacyUse {
     unsafe_code,
     reason = "read native Windows directory instead of caller environment"
 )]
-fn native_windows_root() -> io::Result<std::path::PathBuf> {
+pub(crate) fn native_windows_root() -> io::Result<std::path::PathBuf> {
     use std::os::windows::ffi::OsStringExt;
     let mut buffer = vec![0u16; 32768];
     // SAFETY: live writable UTF-16 buffer with the supplied capacity; read-only OS query.

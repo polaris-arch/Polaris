@@ -143,8 +143,13 @@ pub fn selected_manifest(platform: &str) -> Result<CoreManifest, String> {
 }
 
 pub fn formal_manifest(platform: &str) -> Result<CoreManifest, String> {
-    let contract: serde_json::Value = serde_json::from_str(RELEASE_CONTRACT)
-        .map_err(|_| "CORE_BUNDLE_MISMATCH: invalid compiled identity")?;
+    formal_manifest_from_contract(RELEASE_CONTRACT, platform)
+}
+
+/// The caller must establish the origin of the contract independently of its contents.
+pub fn formal_manifest_from_contract(raw: &str, platform: &str) -> Result<CoreManifest, String> {
+    let contract: serde_json::Value =
+        serde_json::from_str(raw).map_err(|_| "CORE_BUNDLE_MISMATCH: invalid release identity")?;
     let row = &contract["platforms"][platform];
     let read_file = |value: &serde_json::Value| -> Result<CoreFile, String> {
         Ok(CoreFile {
@@ -171,7 +176,7 @@ pub fn formal_manifest(platform: &str) -> Result<CoreManifest, String> {
             .as_str()
             .ok_or("CORE_BUNDLE_MISMATCH: missing version")?
             .to_string(),
-        provider_fingerprint: formal_provider_fingerprint(RELEASE_CONTRACT, &contract, row)?,
+        provider_fingerprint: formal_provider_fingerprint(raw, &contract, row)?,
         files,
         helper_sha256: None,
         cleaner_sha256: None,

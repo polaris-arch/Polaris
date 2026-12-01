@@ -220,11 +220,21 @@ pub fn token(support: &Path, caller: &CallerIdentity) -> io::Result<String> {
 }
 
 pub fn conf_dir(support: &Path, caller: &CallerIdentity) -> io::Result<PathBuf> {
+    registered_config(support, caller).map(|(path, _)| path)
+}
+
+#[cfg(any(target_os = "macos", windows, test))]
+pub(crate) fn open_registered_config(
+    support: &Path,
+    caller: &CallerIdentity,
+) -> io::Result<PayloadDir> {
+    registered_config(support, caller).map(|(_, objects)| objects)
+}
+
+fn registered_config(support: &Path, caller: &CallerIdentity) -> io::Result<(PathBuf, PayloadDir)> {
     let (path, _) = registration(support, caller)?;
-    match caller {
-        CallerIdentity::Unix(uid) => {
-            let _ = PayloadDir::open(&path, Some(*uid))?;
-        }
+    let directory = match caller {
+        CallerIdentity::Unix(uid) => PayloadDir::open(&path, Some(*uid))?,
         CallerIdentity::Windows(sid) => {
             #[cfg(windows)]
             {
@@ -238,6 +248,7 @@ pub fn conf_dir(support: &Path, caller: &CallerIdentity) -> io::Result<PathBuf> 
                         "user config owner or isolation differs",
                     ));
                 }
+                directory
             }
             #[cfg(not(windows))]
             {
@@ -248,8 +259,8 @@ pub fn conf_dir(support: &Path, caller: &CallerIdentity) -> io::Result<PathBuf> 
                 ));
             }
         }
-    }
-    Ok(path)
+    };
+    Ok((path, directory))
 }
 
 /// Private transaction backup. The single byte discriminator preserves absence

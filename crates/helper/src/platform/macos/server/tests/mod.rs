@@ -224,6 +224,58 @@ fn decoder_rejects_retired_start_and_content_frames() {
     }
 }
 #[test]
+fn trusted_release_request_validates_the_exact_id_and_skips_the_command_lock() {
+    use polaris_helper_proto::command::common::INSTALL_TRUSTED_RELEASE_CORE;
+    use polaris_helper_proto::core_manifest::CoreId;
+    let id = "a".repeat(64);
+    let nonce = "b".repeat(32);
+    assert_eq!(
+        decode_request(
+            INSTALL_TRUSTED_RELEASE_CORE,
+            &mut [id.clone(), nonce.clone()].into_iter()
+        ),
+        Ok(Request::InstallTrustedReleaseCore {
+            id: CoreId::parse(&id).unwrap(),
+            stage_nonce: nonce.clone(),
+        })
+    );
+    for args in [
+        vec![id.clone()],
+        vec![id.clone(), "/caller/path".into()],
+        vec![id.clone(), nonce.clone(), "/extra/path".into()],
+        vec!["x".repeat(64), nonce.clone()],
+    ] {
+        assert!(decode_request(INSTALL_TRUSTED_RELEASE_CORE, &mut args.into_iter()).is_err());
+    }
+
+    let cfg = test_config();
+    let svc = TestServices::new("real");
+    let mu = Mutex::new(());
+    std::thread::scope(|scope| {
+        let guard = mu.lock().unwrap();
+        let (tx, rx) = std::sync::mpsc::channel();
+        let wire = format!("real\n{INSTALL_TRUSTED_RELEASE_CORE}\n{id}\n{nonce}\n");
+        let (svc, cfg, mu) = (&svc, &cfg, &mu);
+        scope.spawn(move || {
+            let mut output = Vec::new();
+            // The cross-platform fixture lacks a native peer, so it can
+            // verify the early Auth without contacting the official source.
+            process_connection(
+                Cursor::new(wire.as_bytes()),
+                &mut output,
+                svc,
+                cfg,
+                Some(mu),
+            );
+            tx.send(output).unwrap();
+        });
+        let reply = rx.recv_timeout(std::time::Duration::from_millis(500));
+        drop(guard);
+        assert_eq!(reply.unwrap(), b"ERR auth\n");
+    });
+}
+
+#[test]
 fn decoder_admits_only_pinned_native_start_shape() {
     let id = "a".repeat(64);
     let mut frame = vec![

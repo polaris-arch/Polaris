@@ -1055,7 +1055,12 @@ impl CoreStore {
         source_uid: Option<u32>,
         source_sid: Option<&str>,
     ) -> io::Result<InstallOutcome> {
-        self.install_with_preservation(manifest, source, source_uid, source_sid, false)
+        self.install_with_preservation(
+            manifest,
+            || PayloadDir::open(source, source_uid),
+            source_sid,
+            false,
+        )
     }
 
     /// Explicit migration may add a new immutable version, but never retires or
@@ -1068,14 +1073,28 @@ impl CoreStore {
         source_uid: Option<u32>,
         source_sid: Option<&str>,
     ) -> io::Result<InstallOutcome> {
-        self.install_with_preservation(manifest, source, source_uid, source_sid, true)
+        self.install_with_preservation(
+            manifest,
+            || PayloadDir::open(source, source_uid),
+            source_sid,
+            true,
+        )
+    }
+
+    #[cfg(any(target_os = "macos", windows, test))]
+    pub(crate) fn install_trusted_release(
+        &self,
+        manifest: &InstalledCoreManifest,
+        sources: PayloadDir,
+        source_sid: Option<&str>,
+    ) -> io::Result<InstallOutcome> {
+        self.install_with_preservation(manifest, || Ok(sources), source_sid, true)
     }
 
     fn install_with_preservation(
         &self,
         manifest: &InstalledCoreManifest,
-        source: &Path,
-        source_uid: Option<u32>,
+        open_sources: impl FnOnce() -> io::Result<PayloadDir>,
         source_sid: Option<&str>,
         preserve_existing: bool,
     ) -> io::Result<InstallOutcome> {
@@ -1176,7 +1195,7 @@ impl CoreStore {
         } else {
             None
         };
-        let sources = PayloadDir::open(source, source_uid)?;
+        let sources = open_sources()?;
         let mut stage = None;
         for _ in 0..128 {
             let path = self.root.join(".staging").join(format!(

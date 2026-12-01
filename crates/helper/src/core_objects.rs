@@ -103,6 +103,28 @@ impl PayloadDir {
         })
     }
 
+    #[cfg(any(target_os = "macos", test))]
+    pub(crate) fn open_trusted_release_stage(
+        &self,
+        id: &polaris_helper_proto::core_manifest::CoreId,
+        stage_nonce: &str,
+    ) -> io::Result<Self> {
+        let directory = self
+            .dir
+            .lock()
+            .map_err(|_| rejected("directory custody poisoned"))?;
+        let name =
+            polaris_helper_proto::core_manifest::trusted_release_core_stage_name(id, stage_nonce)
+                .ok_or_else(|| rejected("invalid release stage nonce"))?;
+        let fd = nix::fcntl::openat(
+            &*directory,
+            name.as_str(),
+            DIR_FLAGS,
+            nix::sys::stat::Mode::empty(),
+        )?;
+        Self::from_fd(fd, self.owner_uid)
+    }
+
     /// 单测：打开目录之后把记下的调用者换掉，单独走到「文件属主不符」那条分支。
     #[cfg(test)]
     pub fn set_owner_uid_for_test(&mut self, owner_uid: u32) {
@@ -302,14 +324,14 @@ impl PayloadDir {
         Ok(names)
     }
 
-    /// 相对持有的目录句柄打开 `name`（不经 Win32 路径解析，不穿越重解析点，目录打不开）。
+    /// 相对持有的目录句柄打开单个对象，不经 Win32 路径解析。
     #[allow(unsafe_code)]
-    fn open_relative(&self, name: &str) -> io::Result<File> {
+    fn open_relative(&self, name: &str, directory: bool) -> io::Result<File> {
         use std::os::windows::io::{AsRawHandle, FromRawHandle};
         use windows_sys::Wdk::Foundation::OBJECT_ATTRIBUTES;
         use windows_sys::Wdk::Storage::FileSystem::{
-            NtCreateFile, FILE_NON_DIRECTORY_FILE, FILE_OPEN, FILE_OPEN_REPARSE_POINT,
-            FILE_SYNCHRONOUS_IO_NONALERT,
+            NtCreateFile, FILE_DIRECTORY_FILE, FILE_NON_DIRECTORY_FILE, FILE_OPEN,
+            FILE_OPEN_REPARSE_POINT, FILE_SYNCHRONOUS_IO_NONALERT,
         };
         use windows_sys::Win32::Foundation::{
             RtlNtStatusToDosError, HANDLE, OBJ_CASE_INSENSITIVE, UNICODE_STRING,
@@ -320,6 +342,11 @@ impl PayloadDir {
         use windows_sys::Win32::System::IO::IO_STATUS_BLOCK;
 
         let wide: Vec<u16> = name.encode_utf16().collect();
+        let object_type = if directory {
+            FILE_DIRECTORY_FILE
+        } else {
+            FILE_NON_DIRECTORY_FILE
+        };
         let byte_len =
             u16::try_from(wide.len() * 2).map_err(|_| rejected("entry name too long"))?;
         let object_name = UNICODE_STRING {
@@ -350,7 +377,7 @@ impl PayloadDir {
                 0,
                 FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
                 FILE_OPEN,
-                FILE_NON_DIRECTORY_FILE | FILE_SYNCHRONOUS_IO_NONALERT | FILE_OPEN_REPARSE_POINT,
+                object_type | FILE_SYNCHRONOUS_IO_NONALERT | FILE_OPEN_REPARSE_POINT,
                 std::ptr::null(),
                 0,
             )
@@ -366,6 +393,25 @@ impl PayloadDir {
         Ok(unsafe { File::from_raw_handle(handle.cast()) })
     }
 
+    pub(crate) fn open_trusted_release_stage(
+        &self,
+        id: &polaris_helper_proto::core_manifest::CoreId,
+        stage_nonce: &str,
+    ) -> io::Result<Self> {
+        use std::os::windows::fs::MetadataExt;
+        use windows_sys::Win32::Storage::FileSystem::FILE_ATTRIBUTE_REPARSE_POINT;
+
+        let name =
+            polaris_helper_proto::core_manifest::trusted_release_core_stage_name(id, stage_nonce)
+                .ok_or_else(|| rejected("invalid release stage nonce"))?;
+        let file = self.open_relative(&name, true)?;
+        let metadata = file.metadata()?;
+        if !metadata.is_dir() || metadata.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0 {
+            return Err(rejected("not a plain release stage directory"));
+        }
+        Ok(Self(file))
+    }
+
     /// 打开源目录里名为 `name` 的**常规文件**，返回句柄与打开时的大小。
     pub fn open_regular(&self, name: &str) -> io::Result<(File, u64)> {
         if name.is_empty()
@@ -377,7 +423,7 @@ impl PayloadDir {
         {
             return Err(rejected("single payload name required"));
         }
-        let file = self.open_relative(name)?;
+        let file = self.open_relative(name, false)?;
         let metadata = file.metadata()?;
         let file_type = metadata.file_type();
         if file_type.is_symlink() {

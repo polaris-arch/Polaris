@@ -205,6 +205,11 @@ pub enum Request {
     InstallBundledCore {
         id: crate::core_manifest::CoreId,
     },
+    /// Install an exact published Core from the registered caller's fixed stage.
+    InstallTrustedReleaseCore {
+        id: crate::core_manifest::CoreId,
+        stage_nonce: String,
+    },
     LinuxStartPinned(crate::core_protocol::PinnedStartParams),
     NativeStartPinned(crate::core_protocol::PinnedStartParams),
     /// `status`（无参数行）。
@@ -307,6 +312,7 @@ impl Request {
             Self::CancelHelperUpgrade => command::common::CANCEL_HELPER_UPGRADE,
             Self::CoreStatus { .. } => command::common::CORE_STATUS,
             Self::InstallBundledCore { .. } => command::common::INSTALL_BUNDLED_CORE,
+            Self::InstallTrustedReleaseCore { .. } => command::common::INSTALL_TRUSTED_RELEASE_CORE,
             Self::LinuxStartPinned(_) => command::linux::START_PINNED_BIRTH,
             Self::NativeStartPinned(_) => command::common::NATIVE_START_PINNED_BIRTH,
             Self::Status => command::common::STATUS,
@@ -351,6 +357,10 @@ impl Request {
         match self {
             Self::CoreStatus { id } | Self::InstallBundledCore { id } => {
                 out.push(id.as_str().to_owned())
+            }
+            Self::InstallTrustedReleaseCore { id, stage_nonce } => {
+                out.push(id.as_str().to_owned());
+                out.push(stage_nonce.clone());
             }
             Self::LinuxStartPinned(params) | Self::NativeStartPinned(params) => {
                 out.push(crate::core_protocol::PINNED_EXECUTION_DISCRIMINATOR.to_owned());

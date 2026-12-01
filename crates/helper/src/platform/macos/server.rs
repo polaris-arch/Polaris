@@ -137,6 +137,18 @@ pub fn decode_request<I: Iterator<Item = String>>(
                 },
             )
         }
+        polaris_helper_proto::command::common::INSTALL_TRUSTED_RELEASE_CORE => {
+            use polaris_helper_proto::core_manifest::{trusted_release_core_stage_name, CoreId};
+            let id = CoreId::parse(&required_line(lines, "core id")?)
+                .map_err(|_| DecodeError::MissingArg("core id"))?;
+            let stage_nonce = required_line(lines, "stage nonce")?;
+            if trusted_release_core_stage_name(&id, &stage_nonce).is_none()
+                || checked_line(lines, None)?.is_some()
+            {
+                return Err(DecodeError::MissingArg("exact trusted release frame"));
+            }
+            Ok(Request::InstallTrustedReleaseCore { id, stage_nonce })
+        }
         polaris_helper_proto::command::common::NATIVE_START_PINNED_BIRTH => {
             let mut args = Vec::new();
             for field in ["execution", "id", "cfg", "log", "fwd"] {
@@ -362,7 +374,11 @@ pub fn process_connection_from_peer<R: Read, W: Write>(
 
     // Freeport's native-slot check and PID-based cleanup share Start's command lock.
     // Otherwise it could observe an empty slot, then kill a newly published owned Child.
-    let _mu_guard = command_mu.map(|m| m.lock().unwrap_or_else(std::sync::PoisonError::into_inner));
+    // Official release admission has its own single-flight guard and store
+    // transaction. A slow HTTPS lookup must not block Start/Stop/network control.
+    let _mu_guard = command_mu
+        .filter(|_| command != polaris_helper_proto::command::common::INSTALL_TRUSTED_RELEASE_CORE)
+        .map(|m| m.lock().unwrap_or_else(std::sync::PoisonError::into_inner));
 
     // 解码命令 + 参数行
     let mut lines_iter = LineIter {

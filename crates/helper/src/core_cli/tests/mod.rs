@@ -103,6 +103,39 @@ fn linux_legacy_administrative_verb_family_is_rejected_on_every_other_platform()
 }
 
 #[test]
+fn trusted_release_requires_the_independent_exact_platform_and_contract() {
+    use crate::core_hash::sha256_hex;
+    use polaris_core_supervisor::selected_core::{self, RELEASE_CONTRACT};
+
+    let compiled = selected_core::formal_manifest("win").unwrap();
+    let compiled_id = compiled.id(sha256_hex).unwrap();
+    assert_eq!(
+        super::official_core(&compiled_id, "win", || panic!(
+            "compiled Core needs no lookup"
+        ))
+        .unwrap(),
+        compiled
+    );
+    // One different authoritative contract with the same members is a
+    // different Core ID. Caller-matching member names alone grant nothing.
+    let newer = format!("{RELEASE_CONTRACT}\n");
+    let expected = selected_core::formal_manifest_from_contract(&newer, "win").unwrap();
+    let requested = expected.id(sha256_hex).unwrap();
+    assert_ne!(compiled_id, requested);
+    assert_eq!(expected.files, compiled.files);
+    assert_eq!(
+        super::official_core(&requested, "win", || Ok(newer.clone())).unwrap(),
+        expected
+    );
+    assert!(super::official_core(&requested, "mac-arm64", || Ok(newer.clone())).is_err());
+    assert!(super::official_core(&requested, "win", || Ok(RELEASE_CONTRACT.to_owned())).is_err());
+    assert!(super::official_core(&requested, "win", || Err(
+        std::io::ErrorKind::TimedOut.into()
+    ))
+    .is_err());
+}
+
+#[test]
 fn administrative_self_hash_cannot_select_a_foreign_core_id() {
     let Ok(platform) = current_platform() else {
         return;

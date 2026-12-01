@@ -458,6 +458,23 @@ where
                     ))
                 },
             ),
+            Request::InstallTrustedReleaseCore { id, stage_nonce } => {
+                let Some(peer) = peer.filter(|peer| {
+                    matches!(
+                        &peer.identity,
+                        polaris_helper_proto::core_protocol::CallerIdentity::Windows(_)
+                    )
+                }) else {
+                    return HandleOutcome::AuthFailed;
+                };
+                HandleOutcome::Respond(crate::core_cli::install_trusted_release_response(
+                    &self.derived_core_dir(),
+                    Path::new(&self.support_dir),
+                    &peer.identity,
+                    &id,
+                    &stage_nonce,
+                ))
+            }
             Request::NativeStartPinned(params) => self.handle_native_pinned(&params, peer),
             Request::HelperLogs => HandleOutcome::Respond(Response::Ok(ResponseKind::HelperLogs(
                 crate::log_ring::read(peer.map(|peer| peer.identity.key()).as_deref()),

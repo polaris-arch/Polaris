@@ -22,6 +22,14 @@ impl CoreId {
     }
 }
 
+pub fn trusted_release_core_stage_name(id: &CoreId, stage_nonce: &str) -> Option<String> {
+    (stage_nonce.len() == 32
+        && stage_nonce
+            .bytes()
+            .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte)))
+    .then(|| format!("core-admission-{}-{stage_nonce}", id.as_str()))
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct CoreFile {
