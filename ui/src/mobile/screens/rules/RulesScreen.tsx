@@ -1686,7 +1686,18 @@ export function MobileRulesScreen(): ReactElement {
               <BackIcon />
             </button>
             <div className="mr-head-tx">
-              <h1 className="mr-title">{tr('rules.networkProfile.title')}</h1>
+              <div className="mr-card-h">
+                <h1 className="mr-title">{tr('rules.networkProfile.title')}</h1>
+                <MobileInfo
+                  title={tr('rules.networkProfile.title')}
+                  details={
+                    <>
+                      <p>{tr('mobileRules.networkProfile.intro')}</p>
+                      <p>{tr('rules.networkProfile.enabledHint')}</p>
+                    </>
+                  }
+                />
+              </div>
             </div>
             <div className="mr-acts">
               {/* 新建场景（桌面列表弹窗脚上那颗「新建场景」）。编辑表单是表单宿主的一层。 */}

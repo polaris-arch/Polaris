@@ -17,7 +17,7 @@ import { MobileInfo } from '../MobileInfo';
  *
  * # 三处与桌面不同的形态（都是触屏事实，不是排版偏好）
  *
- *  1. 地址段 / 搜索域 / 探测方式保留短摘要，完整说明由共用 MobileInfo 展开；
+ *  1. 字段标签旁的 MobileInfo 展开判据和探测说明；
  *  2. 探测方式是 `m-form-seg`（同 WARP / WG 表单），不是原生 select；Android/iOS 不列恒不可用的 DHCP 新选项，旧值仍回显；
  *  3. 不可用原因的**措辞**换成手机上的那一句（`network-profile-copy#mobileReasonKey`，原因码不变）。
  */
@@ -251,11 +251,17 @@ function ProfileForm({
         {error?.kind === 'name' && <p className="m-form-err">{errorText}</p>}
       </div>
 
-      <p className="m-form-hint">{tr('rules.networkProfile.criteriaHint')}</p>
-
       <div className="m-form-row">
-        <span className="m-form-label">{tr('rules.networkProfile.cidrs')}</span>
-        <div className="m-form-hint"><MobileInfo title={tr('rules.networkProfile.cidrs')} summary={tr('mobileHelp.profileCidrs')} details={tr('rules.networkProfile.cidrsHint')} /></div>
+        <MobileInfo
+          title={tr('rules.networkProfile.cidrs')}
+          summary={<span className="m-form-label">{tr('rules.networkProfile.cidrs')}</span>}
+          details={
+            <>
+              <p>{tr('rules.networkProfile.criteriaHint')}</p>
+              <p>{tr('rules.networkProfile.cidrsHint')}</p>
+            </>
+          }
+        />
         <MobileListEditor
           id="mnp-cidrs"
           value={cidrs}
@@ -270,8 +276,11 @@ function ProfileForm({
       </div>
 
       <div className="m-form-row">
-        <span className="m-form-label">{tr('rules.networkProfile.domains')}</span>
-        <p className="m-form-hint">{tr('rules.networkProfile.domainsHint')}</p>
+        <MobileInfo
+          title={tr('rules.networkProfile.domains')}
+          summary={<span className="m-form-label">{tr('rules.networkProfile.domains')}</span>}
+          details={tr('rules.networkProfile.domainsHint')}
+        />
         <MobileListEditor
           id="mnp-domains"
           value={domains}
@@ -287,10 +296,11 @@ function ProfileForm({
       {error !== null && error.kind !== 'name' && <p className="m-form-err">{errorText}</p>}
 
       <div className="m-form-row">
-        <span className="m-form-label" id="mnp-probe">
-          {tr('rules.networkProfile.probe')}
-        </span>
-        <div className="m-form-hint"><MobileInfo title={tr('rules.networkProfile.probe')} summary={tr('mobileHelp.profileProbe')} details={tr('mobileHelp.profileProbeDetails')} /></div>
+        <MobileInfo
+          title={tr('rules.networkProfile.probe')}
+          summary={<span className="m-form-label" id="mnp-probe">{tr('rules.networkProfile.probe')}</span>}
+          details={tr('mobileHelp.profileProbeDetails')}
+        />
         <div className="m-form-seg" role="group" aria-labelledby="mnp-probe">
           {PROBE_CHOICES.filter((choice) => choice.id !== 'dhcp' || legacyDhcp).map((choice) => (
             <button
@@ -321,10 +331,11 @@ function ProfileForm({
 
       <div className="m-form-row m-form-switch">
         <div className="m-form-switch-tx">
-          <span className="m-form-label" id="mnp-enabled">
-            {tr('rules.networkProfile.enabled')}
-          </span>
-          <p className="m-form-hint">{tr('rules.networkProfile.enabledHint')}</p>
+          <MobileInfo
+            title={tr('rules.networkProfile.enabled')}
+            summary={<span className="m-form-label" id="mnp-enabled">{tr('rules.networkProfile.enabled')}</span>}
+            details={tr('rules.networkProfile.enabledHint')}
+          />
         </div>
         <button
           type="button"

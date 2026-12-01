@@ -1022,16 +1022,10 @@ describe('③ §4.12：没有一处解释只挂在 `data-tip` 上', () => {
     ['RuleItem.tsx:462 编辑', 'common.edit', () => trafficMarkup()],
     ['RuleItem.tsx:476 删除', 'common.delete', () => trafficMarkup()],
     [
-      'RulesScreen.tsx:653 系统规则恒优先',
-      'rules.dnsWorkspace.systemRulesAlwaysFirst',
-      () => dnsMarkup(),
-    ],
-    [
       'DnsPolicyWorkspace.tsx:291 内置服务器必须启用',
       'settings.dns.builtinRequired',
       () => dnsResourceMarkup(),
     ],
-    ['AppPolicyScreen.tsx:369 应用分流总开关', 'appPolicy.masterTip', () => appsMarkup()],
     ['ResourcesScreen.tsx:532 取消下载', 'resources.cancel', () => resourcesMarkup('r4')],
     ['ResourcesScreen.tsx:547 更新', 'resources.update', () => resourcesMarkup('r3')],
     ['ResourcesScreen.tsx:547 立即重试', 'resources.retryNow', () => resourcesMarkup('r2')],
@@ -1066,10 +1060,22 @@ describe('③ §4.12：没有一处解释只挂在 `data-tip` 上', () => {
     expect(text).toContain('rules.regionRoutingSmartOnly');
     expect(text).toContain(ERR_TEXT);
   });
+
+  it('规则模式只常驻当前警告与操作，DNS 优先说明随系统规则展开', () => {
+    const traffic = trafficMarkup();
+    expect(traffic).toContain('>rules.modeWarn</span>');
+    expect(traffic).toContain('>rules.backToSmart</button>');
+    expect(traffic).not.toContain('rules.modeNote');
+    const fold = dnsMarkup().match(/<details class="mr-fold">([\s\S]*?)<\/details>/)?.[1] ?? '';
+    const [heading, body] = fold.split('</summary>');
+    expect(heading).toContain('rules.dnsWorkspace.systemRules');
+    expect(heading).not.toContain('rules.dnsWorkspace.systemRulesAlwaysFirst');
+    expect(body).toContain('rules.dnsWorkspace.systemRulesAlwaysFirst');
+  });
 });
 
 describe('④ 内容顺序与 IA §2.2 对拍（DOM 顺序即重要性顺序）', () => {
-  it('流量段：模式警告 → 地区分流 → 两条限定说明 → 规则数 → 有序列表', () => {
+  it('流量段：模式警告 → 地区分流 → 规则数 → 有序列表', () => {
     const html = trafficMarkup();
     const at = (needle: string): number => {
       const i = html.indexOf(needle);
@@ -1079,7 +1085,6 @@ describe('④ 内容顺序与 IA §2.2 对拍（DOM 顺序即重要性顺序）'
     const order = [
       at('rules.modeWarn'),
       at('rules.regionRouting'),
-      at('rules.modeNote'),
       at('rules.priority'),
       at('data-ordered="1"'),
     ];

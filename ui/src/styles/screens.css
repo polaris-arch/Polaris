@@ -451,8 +451,8 @@
 .rule-target-trig:hover{ border-color:hsl(var(--flow)/0.4); }
 .rule-target-trig > span{ flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .rule-target-trig svg{ width:15px; flex:none; color:hsl(var(--fg-faint)); }
-#rules-mode-note, #rules-manual-note{ display:none; }
-#rules-mode-note.show, #rules-manual-note.show{ display:flex; }
+#rules-manual-note{ display:none; }
+#rules-manual-note.show{ display:flex; }
 
 /* ───── APP POLICY：策略 chip .app-pol 基座 + 交互 + 自定义删除 + 图标兜底（原型 L833-838,873-877,1331-1345）
    DOM 迁移已完成：AppPolicyScreen 现渲染原型的 .app-pol 内联 pill + .mini-menu，上方那套 pol-* 三瓦片

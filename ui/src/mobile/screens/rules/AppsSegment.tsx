@@ -273,12 +273,6 @@ export function AppsSegment({
         </span>
       </div>
 
-      {/*
-        总开关的含义。桌面把它挂在开关的 `data-tip` 上（`AppPolicyScreen.tsx:369`），
-        而开关本体在屏头动作里 —— 屏头容不下一行说明，故说明落在这里（§4.12：
-        要的是「常驻可达」，不是「贴在原来那个位置」）。
-      */}
-      <div className="mr-note rc-app-master-note">{t('appPolicy.masterTip')}</div>
       <InlineError text={masterError} />
 
       <div className="mr-note rc-app-platform">

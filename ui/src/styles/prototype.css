@@ -843,8 +843,8 @@ button{ font:inherit; cursor:pointer; color:inherit; border:0; background:none; 
 .rules-note{ font-size:11.5px; color:hsl(var(--fg-dim)); background:hsl(var(--flow-weak)/0.6); border:1px solid hsl(var(--flow)/0.2);
   border-radius:var(--r-sm); padding:9px 12px; margin-bottom:14px; display:flex; gap:8px; align-items:center; }
 /* §RU6 mode-conditional rules-screen hints — hidden by default, shown by updateModeWarn() */
-#rules-mode-note, #rules-manual-note{ display:none; }
-#rules-mode-note.show, #rules-manual-note.show{ display:flex; }
+#rules-manual-note{ display:none; }
+#rules-manual-note.show{ display:flex; }
 /* §4.6 the WFP best-effort note is Windows-only (mirrors .plat-warn's data-os gating); hidden on mac/lin */
 #ap-wfp-note{ display:none; } :root[data-os="win"] #ap-wfp-note{ display:flex; }
 .geo-card{ padding:16px; margin-bottom:16px; }

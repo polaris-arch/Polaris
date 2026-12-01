@@ -230,7 +230,7 @@ export const RULES_PARITY: ScreenParityRegister = {
     /* ── 应用分流段（桌面 `components/screens/app-policy/` 整屏折进本屏）────────── */
     {
       id: 'AppPolicyScreen.tsx|k:appPolicy.masterTip+appPolicy.masterToggleFail+common.saved',
-      disposition: { kind: 'ported', mobile: { file: 'ui/src/mobile/screens/rules/AppsSegment.tsx', mustContain: "t('appPolicy.masterTip')" } },
+      disposition: { kind: 'ported', mobile: { file: 'ui/src/mobile/screens/rules/RulesScreen.tsx', mustContain: "label={tr('appPolicy.masterTip')}" } },
       note: '应用分流总开关。移动端在应用段顶部同名一颗，直接写盘成功后显示已保存的开关状态，失败通过本屏的行内错误位回显。',
     },
     {
@@ -586,7 +586,7 @@ export const RULES_PARITY: ScreenParityRegister = {
     {
       id: 'Field',
       disposition: { kind: 'ported', mobile: { file: 'ui/src/mobile/forms/NetworkProfileFormPanel.tsx', mustContain: '<span className="m-form-req" aria-hidden>' } },
-      note: '字段行（标签 + 必填星 + 说明）。移动端 `m-form-row` 同形；说明不挂 InfoIcon，落成常驻 `m-form-hint`（§4.12）。',
+      note: '字段行保留标签和必填标记，说明在移动端经 MobileInfo 展开。',
     },
     {
       id: 'ProbeLine',

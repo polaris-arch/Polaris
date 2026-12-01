@@ -49,6 +49,7 @@ export interface ModalProps {
   icon: ReactNode;
   /** 标题文案。 */
   title: string;
+  titleHelp?: ReactNode;
   /** aria-labelledby 目标 id（挂在标题 <b> 上）。 */
   titleId: string;
   /** 请求关闭（ESC / scrim / X）。由调用方决定 pop 语义（含脏态确认等）。 */
@@ -93,6 +94,7 @@ function focusFirst(dialog: HTMLDialogElement): void {
 export function Modal({
   icon,
   title,
+  titleHelp,
   titleId,
   onClose,
   closeDisabled = false,
@@ -177,6 +179,7 @@ export function Modal({
         <div className="dlg-head">
           <span className="dlg-ic">{icon}</span>
           <b id={titleId}>{title}</b>
+          {titleHelp}
           <button
             type="button"
             className="dlg-x"

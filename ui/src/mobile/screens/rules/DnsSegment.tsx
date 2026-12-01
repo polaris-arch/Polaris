@@ -113,9 +113,8 @@ export function DnsSegment({
             </>
           }
           count={DNS_SYSTEM_RULE_KEYS.length}
-          /* 桌面把这句放在 `Fold` 的 `tip`（= `data-tip`）里。触屏没有 hover ⇒ 常驻（§4.12）。 */
-          note={t('rules.dnsWorkspace.systemRulesAlwaysFirst')}
         >
+          <div className="mr-note">{t('rules.dnsWorkspace.systemRulesAlwaysFirst')}</div>
           {DNS_SYSTEM_RULE_KEYS.map((key) => (
             <div key={key}>{t(key)}</div>
           ))}

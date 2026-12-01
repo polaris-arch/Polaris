@@ -46,6 +46,7 @@ import { useConfirmTwice } from '@/lib/confirm-twice';
 import { useRuleDelete, useRuleDeleteConfirmation } from '@/lib/use-rule-delete';
 import { useDialogStore } from '@/components/dialogs/dialog-store';
 import { Fold } from '@/components/Fold';
+import { InfoIcon } from '@/components/InfoIcon';
 import { toast } from '@/lib/error-handler';
 import { RuleItem } from './RuleItem';
 import { GeoCard } from './GeoCard';
@@ -610,8 +611,12 @@ export function RulesScreen({ plane = 'route' }: { plane?: 'route' | 'dns' }) {
             <circle cx="12" cy="12" r="9" />
             <path d="M12 8v5M12 16h.01" />
           </svg>
-          <span id="rules-mode-warn-tx">
+          <span id="rules-mode-warn-tx" style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
             {t('rules.modeWarn')}
+            <InfoIcon
+              tip={t('rules.modeNote')}
+              triggerLabel={t('mobileHelp.viewDetails', { title: t('rules.modeWarn') })}
+            />
           </span>
           <button type="button" className="btn ghost sm" onClick={handleBackToSmart}>
             {t('rules.backToSmart')}
@@ -619,34 +624,13 @@ export function RulesScreen({ plane = 'route' }: { plane?: 'route' | 'dns' }) {
         </div>
       )}
 
-      {/* 地区分流卡（原型 L1877，紧随 mode-warn 之后、两条 rules-note 之前） */}
+      {/* 地区分流卡紧随模式警告。 */}
       {plane === 'route' && (
         <GeoCard
           regionRouting={regionRouting}
           onChange={handleRegionChange}
           isSmartMode={isSmartMode}
         />
-      )}
-
-      {/* 全局/直连模式提示（原型 L1903 #rules-mode-note，与 mode-warn 同一 off 条件） */}
-      {plane === 'route' && modeInactive && (
-        <div
-          className="rules-note show"
-          id="rules-mode-note"
-          style={{
-            borderColor: 'hsl(var(--warn)/0.35)',
-            background: 'hsl(var(--warn-weak)/0.6)',
-            color: 'hsl(var(--warn))',
-          }}
-        >
-          <svg viewBox="0 0 24 24" width="15" fill="none" stroke="currentColor" strokeWidth={1.8}>
-            <circle cx="12" cy="12" r="9" />
-            <path d="M12 8v5M12 16h.01" />
-          </svg>
-          <span>
-            {t('rules.modeNote')}
-          </span>
-        </div>
       )}
 
       {/* 手动接管提示（原型 L1904 #rules-manual-note）：仅接管方式为 manual（config.proxyModeType）时展示 */}
@@ -683,9 +667,9 @@ export function RulesScreen({ plane = 'route' }: { plane?: 'route' | 'dns' }) {
               <span className="pill region">{t('settings.dns.builtinTag')}</span>
             </span>
           )}
-          tip={t('rules.dnsWorkspace.systemRulesAlwaysFirst')}
           count={DNS_SYSTEM_RULE_KEYS.length}
         >
+          <div className="card-sub">{t('rules.dnsWorkspace.systemRulesAlwaysFirst')}</div>
           <div className="dns-system-rule-list">
             {DNS_SYSTEM_RULE_KEYS.map((key) => <div key={key}>{t(key)}</div>)}
             <DnsPolicyWorkspace view="system" />

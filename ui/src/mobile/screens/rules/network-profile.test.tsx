@@ -138,14 +138,14 @@ const ROW_OK: NetworkProfileRowModel = {
 };
 
 describe('② 二级页', () => {
-  it('读取态三档：加载中 / 读失败（带重试）/ 就绪（说明 + 列表）', () => {
+  it('读取态三档：加载中 / 读失败（带重试）/ 就绪（列表）', () => {
     expect(page({ loadState: 'loading' })).toContain('common.loading');
     const failed = page({ loadState: 'error' });
     expect(failed).toContain('common.configLoadFail');
     expect(failed).toContain('>common.retry</button>');
-    expect(failed, '读失败时不许画列表（空列表会被读作「没有场景」）').not.toContain('mobileHelp.networkProfiles');
+    expect(failed).not.toContain('rules.networkProfile.empty');
     const ready = page({ rows: [ROW_OK] });
-    expect(ready).toContain('mobileHelp.networkProfiles');
+    expect(ready).not.toContain('rules.networkProfile.enabledHint');
     expect(ready).toContain('公司');
     expect(ready).toContain(ROW_OK.refs);
   });

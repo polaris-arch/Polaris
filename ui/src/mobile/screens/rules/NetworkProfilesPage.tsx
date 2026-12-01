@@ -1,4 +1,3 @@
-import { MobileInfo } from '../../MobileInfo';
 /**
  * 二级页：网络场景（spec §6.1 / §6.2 D13；桌面 `components/screens/rules/NetworkProfilePanel.tsx` 的
  * `NetworkProfilesDialog` + `ProfileList` 那一格）。
@@ -81,7 +80,6 @@ export function NetworkProfilesPage({
   }
   return (
     <>
-      <div className="mr-note"><MobileInfo title={t('rules.networkProfile.title')} summary={t('mobileHelp.networkProfiles')} details={t('mobileRules.networkProfile.intro')} /></div>
       {rows.length === 0 ? (
         <EmptyState text={t('rules.networkProfile.empty')} />
       ) : (
@@ -110,7 +108,6 @@ export function NetworkProfilesPage({
                 <SwitchRow
                   id={`mr-np-${row.id}`}
                   title={t('rules.networkProfile.enabled')}
-                  description={t('rules.networkProfile.enabledHint')}
                   checked={row.enabled}
                   onChange={() => onToggle(row.id, !row.enabled)}
                 />

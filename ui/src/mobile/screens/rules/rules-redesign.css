@@ -274,7 +274,6 @@
 /* App policies keep the production controls, with the platform explanation
  * available on demand and one brief matching-path cue per application. */
 .mr-screen .rc-app-summary { line-height: 1.5; }
-.mr-screen .rc-app-master-note { margin-top: -8px; }
 .mr-screen .rc-app-platform {
   border: 1px solid var(--rule-line);
   border-radius: 9px;

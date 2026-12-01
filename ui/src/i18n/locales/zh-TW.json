@@ -3229,10 +3229,7 @@
     "customAppMatch": "直連可將所選應用排除隧道；其他策略依網域 / IP 命中。",
     "resourceUrl": "類型可自動識別或手動調整；下載沿用 GitHub 加速設定。",
     "tcChain": "前置代理只承載 DERP 中繼；點對點直連不經過它。",
-    "profileCidrs": "每行網段或 IP；目前網路 DNS 位址命中任一條即符合。",
-    "profileProbe": "自動選擇可用方式，或指定系統 DNS。",
     "profileProbeDetails": "自動會依目前網路選擇可用探測；系統 DNS 讀取裝置目前的 DNS 設定。Android 與 iOS 應用無法直接向路由器詢問 DHCP，因此不提供新的 DHCP 選項。跨平台匯入的舊 DHCP 值仍會顯示，可改為自動或系統 DNS。",
-    "networkProfiles": "規則僅在符合的網路生效；離開後自動略過，無需重連。",
     "appRoutingMatch": "應用身分或網域 / IP 匹配；直連排除隧道，指定節點 / 阻斷受系統版本與資源限制。"
   },
   "mobileSpeedTest": {

@@ -639,28 +639,18 @@ export function SearchField({
 export function Fold({
   title,
   count,
-  note,
   children,
 }: {
   title: ReactNode;
   count?: number;
-  /** 桌面 `Fold` 的 `tip` 在这里变成常驻行（§4.12）。 */
-  note?: ReactNode;
   children: ReactNode;
 }): ReactElement {
   return (
     /* `onToggle` 是全仓不变量（`components/reveal.test.ts`）：展开后不把新内容滚进视区，
        用户会以为点了没反应 —— 折叠块越靠近屏底越明显。复用共享实现，不自造第二份。 */
     <details className="mr-fold" onToggle={revealOnToggle}>
-      {/*
-        说明行放在 `summary` **里**，不是 details 的内容里：放内容里等于「展开才看得见」，
-        而 §4.12 要的是常驻可达 —— 折叠态下看不见的解释，和挂在 hover 上没有区别。
-      */}
       <summary>
-        <span className="mr-fold-tx">
-          <span>{title}</span>
-          {note != null && <span className="mr-note">{note}</span>}
-        </span>
+        <span className="mr-fold-tx"><span>{title}</span></span>
         {count != null && <span className="mr-cnt">{count}</span>}
       </summary>
       <div className="mr-fold-body">{children}</div>

@@ -248,6 +248,7 @@ export function NetworkProfilesDialog({ instanceId }: { instanceId: string }) {
         <Modal
           titleId="network-profiles-title"
           title={title}
+          titleHelp={<InfoIcon tip={t('rules.networkProfile.intro')} triggerLabel={t('mobileHelp.viewDetails', { title })} />}
           icon={<ProfileIcon />}
           onClose={close}
           className="entry-form-dlg"
@@ -264,7 +265,6 @@ export function NetworkProfilesDialog({ instanceId }: { instanceId: string }) {
             </>
           }
         >
-          <div className="card-sub" style={{ marginBottom: 12 }}>{t('rules.networkProfile.intro')}</div>
           <ProfileList config={config} update={update} />
         </Modal>
       )}
@@ -285,12 +285,13 @@ function Field({
   required?: boolean;
   children: React.ReactNode;
 }) {
+  const { t } = useTranslation();
   return (
     <div className="fld">
       <span className="fld-l">
         {label}
         {required && <span className="req-star"> *</span>}
-        {tip && <InfoIcon tip={tip} />}
+        {tip && <InfoIcon tip={tip} triggerLabel={t('mobileHelp.viewDetails', { title: label })} />}
       </span>
       {children}
     </div>
@@ -415,9 +416,10 @@ function ProfileForm({
         {error?.kind === 'name' && <div className="err-line">{errorText}</div>}
       </Field>
 
-      <div className="card-sub" style={{ marginBottom: 10 }}>{t('rules.networkProfile.criteriaHint')}</div>
-
-      <Field label={t('rules.networkProfile.cidrs')} tip={t('rules.networkProfile.cidrsHint')}>
+      <Field
+        label={t('rules.networkProfile.cidrs')}
+        tip={`${t('rules.networkProfile.criteriaHint')} ${t('rules.networkProfile.cidrsHint')}`}
+      >
         <ListEditor
           value={cidrs}
           onChange={(next) => {
@@ -470,7 +472,10 @@ function ProfileForm({
         <div className="swt-tx">
           <span className="swt-label">
             <b>{t('rules.networkProfile.enabled')}</b>
-            <InfoIcon tip={t('rules.networkProfile.enabledHint')} />
+            <InfoIcon
+              tip={t('rules.networkProfile.enabledHint')}
+              triggerLabel={t('mobileHelp.viewDetails', { title: t('rules.networkProfile.enabled') })}
+            />
           </span>
         </div>
         <Switch

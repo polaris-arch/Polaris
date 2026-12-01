@@ -88,6 +88,11 @@ describe('① ~ ③ 移动平台 DHCP 恒不支持，但跨平台旧值可纠正
     const autoBtn = html.slice(html.lastIndexOf('<button', html.indexOf(`>${auto}</button>`)), html.indexOf(`>${auto}</button>`));
     expect(autoBtn).not.toContain('disabled');
     expect(html).toContain(`>${esc(en('rules.networkProfile.probeSystem'))}</button>`);
+    for (const key of ['rules.networkProfile.cidrs', 'rules.networkProfile.domains', 'rules.networkProfile.enabled']) {
+      expect(html).toContain(`aria-label="${esc(en('mobileHelp.viewDetails', { title: en(key) }))}" aria-haspopup="dialog"`);
+    }
+    expect(html).not.toContain(esc(en('rules.networkProfile.criteriaHint')));
+    expect(html).not.toContain(esc(en('rules.networkProfile.enabledHint')));
   });
 
   it('② 编辑旧 DHCP 值：回显且可改离，后端不可用原因用手机文案', () => {

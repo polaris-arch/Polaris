@@ -4,9 +4,8 @@
  * 内容顺序逐条对齐桌面 `RulesScreen.tsx`（plane='route'）：
  *  1. `mode-warn`（:573-586）——「下面这些规则现在不决定任何事」，必须先于它们；
  *  2. 地区分流卡（:589-595，`GeoCard.tsx`）—— 一条凌驾于单条规则之上的常设裁决；
- *  3. 两条 `rules-note`（:598-629）—— 限定列表；
- *  4. 规则数与优先级头（:663-689）；
- *  5. 有序规则列表（:691-743）。
+ *  3. 规则数与优先级头；
+ *  4. 有序规则列表。
  *
  * **纯呈现**：所有数据与回调由容器 `RulesScreen.tsx` 注入。这样门可以拿夹具直接渲染它，
  * 不必先把整个 store / IPC 立起来 —— 「测方法体」与「测接线」是两件事，这里被测的是前者。
@@ -62,8 +61,8 @@ export function TrafficSegment({
   return (
     <>
       {/*
-        ①–③ 是**卡片块**，medium/expanded 下按 IA §2.2「Breakpoints」走双列
-        （`Cards`）。④ 的计数头留在外面：它是⑤那条有序列表的头，跟着列表走才对；
+        ①–② 是卡片块，medium/expanded 下可走双列（`Cards`）。
+        ③ 的计数头留在外面，跟着④的列表；
         把它塞进双列会让「自定义规则 N」落到右栏、列表在下面横跨整幅。
       */}
       <Cards>
@@ -71,13 +70,13 @@ export function TrafficSegment({
         {modeInactive && (
           <NoticeBanner
             tone="warn"
-            text={t('rules.modeWarn')}
+            text={<MobileInfo title={t('rules.modeWarn')} summary={t('rules.modeWarn')} details={t('rules.modeNote')} />}
             action={{ label: t('rules.backToSmart'), onClick: onBackToSmart }}
           />
         )}
         <InlineError text={errorOf('proxyMode')} />
 
-        {/* ② 地区分流卡。桌面把它摆在 mode-warn 之后、两条 note 之前，这里同序。 */}
+        {/* ② 地区分流卡紧随模式警告。 */}
         <Card
           className={enabled ? 'mr-geo-card has-options' : 'mr-geo-card'}
           title={
@@ -147,13 +146,6 @@ export function TrafficSegment({
           )}
         </Card>
 
-        {/* ③ 限定说明。桌面 `.rules-note` 有两条，移动端只留分流模式这一条。
-            另一条（`rules.manualNote`「手动接管：把代理指向本地端口…」）**整条不移植**：手动接管在
-            Android 上不存在（`crates/config-engine/src/builder/inbounds.rs` 在 android 下不发 `mixed-in`，
-            那个「本地端口」根本没有人在听），而 `config.proxyModeType` 仍可能被桌面备份导入成
-            `manual` ⇒ 照读它会在移动端弹出一条指向不存在端口的操作指引。能力缺席按整条移除处置，
-            与首页那颗接管方式芯片同一条裁定。 */}
-        {modeInactive && <NoticeBanner tone="warn" text={t('rules.modeNote')} />}
       </Cards>
 
       <div>
@@ -166,7 +158,7 @@ export function TrafficSegment({
         <InlineError text={errorOf('order:route')} />
       </div>
 
-      {/* ⑤ 有序列表。**恒单列** —— 行号就是优先级，双列会让阅读序不再等于求值序。 */}
+      {/* ④ 有序列表。行号就是优先级，保持单列以符合求值顺序。 */}
       {rows.length === 0 ? (
         <EmptyState text={t('rules.empty')} />
       ) : (

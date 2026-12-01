@@ -12,6 +12,7 @@ import { SettingsRow, MobileSwitch } from '/src/mobile/settings/SettingsChrome';
 import { MobileInfo } from '/src/mobile/MobileInfo';
 import { GeoCard } from '/src/components/screens/rules/GeoCard';
 import { TrafficSegment } from '/src/mobile/screens/rules/TrafficSegment';
+import { DnsSegment } from '/src/mobile/screens/rules/DnsSegment';
 import { initTooltips } from '/src/lib/tooltip-engine';
 import zhCN from '/src/i18n/locales/zh-CN.json';
 import i18n, { i18nReady } from '/src/i18n';
@@ -34,7 +35,10 @@ function RegionFixture({ desktop }) {
 }
 const regionFixture = new URLSearchParams(location.search).get('region');
 if (regionFixture === 'desktop') initTooltips();
-createRoot(document.getElementById('root')).render(regionFixture
+createRoot(document.getElementById('root')).render(regionFixture === 'dns'
+  ? <main className="mobile-root"><DnsSegment t={t} rows={[]} defaultActionText="fixture-DNS"
+      errorOf={() => undefined} systemPaneAbsentReason="fixture-system" /></main>
+  : regionFixture
   ? <RegionFixture desktop={regionFixture === 'desktop'} />
   : <main className="mobile-root">
   <MobileField spec={field} value="fixture-pin" t={t} onChange={() => test.changes++} />
@@ -138,7 +142,15 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile authored help 
       expect(await card.innerText()).not.toContain(forwardText);
       expect(await card.innerText()).not.toContain(backHomeText);
       expect(await card.innerText()).toContain('仅智能分流模式生效');
-      if (!desktop) expect(await card.getByRole('alert').innerText()).toBe('地区分流保存失败');
+      if (!desktop) {
+        expect(await card.getByRole('alert').innerText()).toBe('地区分流保存失败');
+        expect(await page.getByRole('button', { name: '切回智能' }).isVisible()).toBe(true);
+        const modeHelp = page.getByRole('button', { name: '查看当前模式下仅流量路由规则不生效说明' });
+        await modeHelp.tap();
+        expect(await help.innerText()).toContain('DNS 解析规则仍会生效');
+        await page.keyboard.press('Escape');
+        await help.waitFor({ state: 'detached' });
+      }
 
       await regionHelp.tap();
       expect(await help.innerText()).toContain(forwardText);
@@ -170,6 +182,24 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile authored help 
       expect(await regionSwitch.getAttribute('aria-checked')).toBe('false');
       expect(await region.count()).toBe(0);
       expect(await changes()).toBe(3);
+    } finally {
+      await page.close();
+    }
+  }, 30_000);
+
+  it('DNS explains system rule precedence only after opening the existing detail', async () => {
+    const page = await browser.newPage({ hasTouch: true, viewport: { width: 390, height: 844 } });
+    try {
+      await page.goto(origin + '/__help?region=dns');
+      const fold = page.locator('.mr-fold');
+      const precedence = fold.getByText('始终优先于自定义规则');
+      await precedence.waitFor({ state: 'attached' });
+      expect(await precedence.isVisible()).toBe(false);
+      await fold.locator('summary').tap();
+      expect(await precedence.isVisible()).toBe(true);
+      await fold.locator('summary').focus();
+      await page.keyboard.press('Space');
+      expect(await precedence.isVisible()).toBe(false);
     } finally {
       await page.close();
     }

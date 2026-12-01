@@ -3229,10 +3229,7 @@
     "customAppMatch": "Direct excludes selected apps from the tunnel; other policies match domains / IPs.",
     "resourceUrl": "Type is detected or set manually; downloads use your GitHub acceleration settings.",
     "tcChain": "Detour carries DERP relay traffic only; peer-to-peer direct traffic bypasses it.",
-    "profileCidrs": "Subnet or IP per line; any matching current-network DNS address selects this profile.",
-    "profileProbe": "Auto selects an available probe, or you can choose system DNS.",
     "profileProbeDetails": "Auto selects an available probe for the current network; system DNS reads the device's DNS settings. Android and iOS apps cannot query the router directly over DHCP, so no new DHCP choice is offered. An imported DHCP setting stays visible until you change it to Auto or system DNS.",
-    "networkProfiles": "Rules apply only on matching networks; leaving skips them automatically without reconnecting.",
     "appRoutingMatch": "Matches app identity or domains / IPs; direct bypasses the tunnel, while node / block matching depends on OS version and resources."
   },
   "mobileSpeedTest": {
