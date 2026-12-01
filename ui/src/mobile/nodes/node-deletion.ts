@@ -26,7 +26,7 @@
  * 本模块不认识 React 之外的 UI：确认与回显都由调用方以闭包传进来，故它在 node 环境下可直测。
  */
 
-import { useCallback } from 'react';
+import { useCallback, useRef } from 'react';
 import type { ServerConfig, SubscriptionConfig } from '@/contracts/types';
 import { api } from '@/ipc';
 import { toast } from '@/lib/error-handler';
@@ -99,6 +99,7 @@ export interface MobileDeletion {
 
 export function useMobileNodeDeletion(deps: MobileDeletionDeps): MobileDeletion {
   const { t, clearNotice, confirm, dismiss, exitBatch, runWrite } = deps;
+  const warpRemoving = useRef(false);
   const servers = useEffectiveServers();
   const diskServers = useAppStore((s) => s.servers);
   const selectedServerId = useAppStore((s) => s.selectedServerId);
@@ -143,17 +144,17 @@ export function useMobileNodeDeletion(deps: MobileDeletionDeps): MobileDeletion 
     [config?.selectedServerId, servers, t],
   );
   const submitServerDeletions = useCallback(
-    (targets: readonly ServerConfig[], removedIds: ReadonlySet<string>, groupId?: string) => {
+    async (targets: readonly ServerConfig[], removedIds: ReadonlySet<string>, groupId?: string) => {
       const [first, ...related] = buildServerDeletionEntries(targets, removedIds, groupId);
-      if (first) void submitEdit(first, ...related);
+      return first ? submitEdit(first, ...related) : 'ignored';
     },
     [buildServerDeletionEntries, submitEdit],
   );
 
   /**
    * 删掉一个节点。`opts` 是**三条成功支共用**的差异面（WARP 那两颗次动作换文案用），缺省
-   * 即原来的「删除成功」。`afterDelete` 只在本地撤销或直写真正完成后跑；暂存删除仍待应用，
-   * 不得先开重新注册表，否则旧 WARP 仍在盘上占用单例槽。
+   * 即原来的「删除成功」。本地撤销、直写和自动保存完成后才跑 `afterDelete`；
+   * 手动待保存时旧 WARP 仍在盘上占用单例槽。
    * 失败那条（`runWrite` 的 catch）自然跑不到 —— 「重新注册」不许在删失败之后还把注册表打开，
    * 那会让用户对着一台**还在**的 WARP 再注册一台。
    */
@@ -177,8 +178,13 @@ export function useMobileNodeDeletion(deps: MobileDeletionDeps): MobileDeletion 
       const routes = partitionNodeDeleteRoutes(diskServers, split.backend, policy);
       if (routes.staged.length > 0) {
         split.revertEntryIds.forEach(revertStaged);
-        submitServerDeletions(routes.staged, new Set([server.id]));
-        done(false);
+        await runWrite(
+          async () => {
+            const result = await submitServerDeletions(routes.staged, new Set([server.id]));
+            if (result !== 'ignored') done(opts !== undefined && result === 'automatic');
+          },
+          () => t('nodes.deleteFail'),
+        );
         return;
       }
       const id = routes.directIds[0];
@@ -239,6 +245,7 @@ export function useMobileNodeDeletion(deps: MobileDeletionDeps): MobileDeletion 
    */
   const removeWarpNode = useCallback(
     (server: ServerConfig, opts: MobileWarpRemovalOptions): void => {
+      if (warpRemoving.current) return;
       const confirmId = confirm({
         title: opts.title,
         message: opts.message,
@@ -246,7 +253,9 @@ export function useMobileNodeDeletion(deps: MobileDeletionDeps): MobileDeletion 
         danger: true,
         onConfirm: () => {
           dismiss(confirmId);
-          void runDeleteOne(server, opts);
+          if (warpRemoving.current) return;
+          warpRemoving.current = true;
+          void runDeleteOne(server, opts).finally(() => { warpRemoving.current = false; });
         },
       });
     },
@@ -293,7 +302,7 @@ export function useMobileNodeDeletion(deps: MobileDeletionDeps): MobileDeletion 
               if (routes.staged.length > 0) {
                 const groupId =
                   routes.staged.length > 1 ? `serverDeleteBatch:${crypto.randomUUID()}` : undefined;
-                submitServerDeletions(routes.staged, ids, groupId);
+                void submitServerDeletions(routes.staged, ids, groupId);
               }
               exitBatch();
               clearNotice();

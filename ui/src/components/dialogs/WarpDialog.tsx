@@ -16,7 +16,7 @@
 import { useCallback, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { toast } from '@/lib/error-handler';
-import { useAppStore, useEffectiveServers } from '@/store/app-store';
+import { getEffectiveConfig, useAppStore, useEffectiveServers } from '@/store/app-store';
 import { useStagedConfigStore } from '@/store/staged-config-store';
 import { useStagingActive } from '@/store/use-staging-active';
 import { editRoute, splitStagedOnly, stagedOnlyIds } from '@/lib/staged-config';
@@ -78,6 +78,7 @@ function WarpForm({ instanceId, editNode, servers }: WarpFormProps) {
   const diskServers = useAppStore((s) => s.servers);
   const stagedOnly = useMemo(() => stagedOnlyIds(servers, diskServers), [servers, diskServers]);
   const isEdit = editNode != null;
+  const pendingRemoval = !findWarpNode(servers) && !!findWarpNode(diskServers);
   const interfaces = useNetworkInterfaces();
 
   // 前置代理候选。此前是「除自身外的全部节点」—— 其中的 WG/TS 节点在生成侧会被
@@ -147,8 +148,12 @@ function WarpForm({ instanceId, editNode, servers }: WarpFormProps) {
     // 本地拦不回来）。接入区卡片只在「打开弹窗那一刻」无 WARP 时才给入口，弹窗停留期间槽位可能被
     // 克隆/导入/WgDialog 抢走 —— 那时先打请求再拦 = 白烧一台孤儿设备。闸不过：toast + 返回 null，零请求。
     return executeWarpRegistration(registration.current, {
-      register: () => registerWarpIfSlotFree(servers, t, () =>
-        api.server.registerWarp(plan === 'plus' ? license.trim() : undefined)),
+      register: () => registerWarpIfSlotFree(
+        async () => (await api.config.get()).servers,
+        () => getEffectiveConfig()?.servers ?? null,
+        t,
+        () => api.server.registerWarp(plan === 'plus' ? license.trim() : undefined),
+      ),
       mintId: () => crypto.randomUUID(),
       build: (draftResp, id) => {
         const settings = settingsOverride({
@@ -228,7 +233,7 @@ function WarpForm({ instanceId, editNode, servers }: WarpFormProps) {
   };
 
   const handleSubmit = async () => {
-    if (submitting) return;
+    if (submitting || pendingRemoval) return;
     if (done) {
       close();
       return;
@@ -287,8 +292,8 @@ function WarpForm({ instanceId, editNode, servers }: WarpFormProps) {
   return (
     <Modal
       titleId="warp-dlg-title"
-      title={isEdit ? t('warp.editTitle') : t('warp.addTitle')}
-      titleHelp={!isEdit && !done && (
+      title={isEdit || pendingRemoval ? t('warp.editTitle') : t('warp.addTitle')}
+      titleHelp={!isEdit && !pendingRemoval && !done && (
         <InfoIcon tip={t('warp.note')} triggerLabel={t('mobileHelp.viewDetails', { title: t('warp.addTitle') })} />
       )}
       onClose={requestClose}
@@ -300,14 +305,14 @@ function WarpForm({ instanceId, editNode, servers }: WarpFormProps) {
           <button type="button" className="btn ghost" disabled={submitting} onClick={requestClose}>
             {t('common.cancel')}
           </button>
-          <button type="button" className="btn flow" onClick={() => void handleSubmit()} disabled={submitting}>
+          {!pendingRemoval && <button type="button" className="btn flow" onClick={() => void handleSubmit()} disabled={submitting}>
             {submitting && <span className="spinner spin-inline" style={{ marginRight: 6 }} />}
             {primaryLabel}
-          </button>
+          </button>}
         </>
       }
     >
-      {!done && (
+      {pendingRemoval ? <p role="status">{t('home.stagedOnlyBlocked')}</p> : !done && (
         <>
           {registration.current.server && <p className="card-sub">{t('warp.registeredLocked')}</p>}
           <fieldset disabled={submitting || !!registration.current.server} style={{ border: 0, padding: 0, margin: 0, minWidth: 0 }}>

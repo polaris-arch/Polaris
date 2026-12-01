@@ -1115,10 +1115,11 @@ describe('⑤ 喂参数那一跳：调用点交给函数的就是那条真腿', 
   it('⑤-f 两道单例闸吃的是真节点列表（喂空数组 = 恒放行，此前全仓无门）', () => {
     const reg = callsTo(WARP_PANEL, 'registerWarpIfSlotFree');
     expect(reg.length, 'WARP 注册没走「先过闸再打远端」那条腿').toBe(1);
-    expect(
-      argIdent(reg[0]!, 0),
-      'WARP 注册闸吃的不是那个 effective 列表 —— 已有 WARP 时会白烧一台 Cloudflare 孤儿设备',
-    ).toBe('servers');
+    const [readSaved, readEffective] = reg[0]!.arguments;
+    expect(readSaved!.getText(), 'WARP 注册前必须重读已保存节点，包含仅在草稿中删除的节点')
+      .toBe('async () => (await api.config.get()).servers');
+    expect(readEffective!.getText(), 'WARP 注册前也要检查有效节点，包含暂存新节点')
+      .toBe('() => getEffectiveConfig()?.servers ?? null');
 
     const blocked = callsTo(WG_PANEL, 'blockedByMeshSingleton');
     expect(blocked.length, 'WgPanel 没过单例闸').toBe(1);

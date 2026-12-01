@@ -2398,11 +2398,11 @@
     "meshEmpty": "尚無組網接入，請從右上角「新增 → 組網接入」開始設定",
     "meshTsLogoutFail": "登出 Tailscale 失敗",
     "meshTsLogoutOk": "已登出 Tailscale",
-    "meshWarpDeregisterMsg": "將向 Cloudflare 註銷此匿名裝置並移除該節點，此操作無法復原。若已綁定 WARP+ 授權，註銷後需要重新綁定到新裝置。",
-    "meshWarpDeregisterOk": "已註銷 WARP 裝置",
+    "meshWarpDeregisterMsg": "套用後會移除本機 WARP 節點，並安排向 Cloudflare 註銷裝置。新裝置需重新綁定原有的 WARP+ 授權。",
+    "meshWarpDeregisterOk": "已移除 WARP 節點",
     "meshWarpDeregisterTitle": "註銷 WARP 裝置",
-    "meshWarpReRegisterMsg": "將先註銷目前的 WARP 裝置（並移除該節點），再開始註冊一台新的匿名裝置。目前裝置的 WARP+ 授權不會轉移到新裝置。",
-    "meshWarpReRegisterOk": "已註銷舊裝置，請繼續註冊",
+    "meshWarpReRegisterMsg": "先移除舊 WARP 節點，再開啟新裝置註冊表。舊裝置的註銷會排入佇列，WARP+ 授權不會轉移。",
+    "meshWarpReRegisterOk": "已移除舊 WARP 節點，可以繼續註冊",
     "meshWarpReRegisterTitle": "重新註冊 WARP",
     "search": {
       "placeholder": "搜尋節點名稱、位址…"

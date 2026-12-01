@@ -72,7 +72,7 @@ import { findWarpNode } from '@/domain/warp';
 import { registerWarpIfSlotFree } from '@/domain/mesh-singleton-guard';
 import { editRoute, splitStagedOnly, stagedOnlyIds } from '@/lib/staged-config';
 import { buildNetworkInterfaceChoices, useNetworkInterfaces } from '@/hooks/use-network-interfaces';
-import { useAppStore, useEffectiveServers } from '@/store/app-store';
+import { getEffectiveConfig, useAppStore, useEffectiveServers } from '@/store/app-store';
 import { useStagedConfigStore } from '@/store/staged-config-store';
 import { useStagingActive } from '@/store/use-staging-active';
 import { useMobileNodeDeletion } from '../nodes/node-deletion';
@@ -103,8 +103,10 @@ export function WarpPanel({
   const interfaces = useNetworkInterfaces();
 
   /* 单例槽：编辑目标由**面板自查**（同桌面 `WarpDialog`），故 `MobileFormDesc` 那一支不带 id。 */
-  const editNode = edit === true ? findWarpNode(servers) : undefined;
+  const warpNode = findWarpNode(servers);
+  const editNode = edit === true ? warpNode : undefined;
   const isEdit = editNode !== undefined;
+  const pendingRemoval = !warpNode && !!findWarpNode(diskServers);
 
   // R1 同步初始化。默认名与草稿缺省取自 `warp-spec`（两端共用，不在这里再写一份）。
   const [name, setName] = useState(editNode?.name ?? WARP_DEFAULT_NAME);
@@ -163,6 +165,7 @@ export function WarpPanel({
         /* 本面板的编辑目标刚被删掉 ⇒ 关掉自己，再开一张注册表。
            不原地切成注册态：那张表的草稿、`done` 收据与这张的生命周期绑在一起，
            原地切会让「刚注销的那台」的字段值留在新注册的草稿里。 */
+        if (!hasInstance(instanceId)) return;
         closeInstance(instanceId);
         open({ kind: 'warp', edit: false });
       },
@@ -238,6 +241,7 @@ export function WarpPanel({
    * 而那道门要抓的正是「失败了但用户看不到任何东西」。判据是对的，是代码不该那么摆。
    */
   const submit = async (): Promise<void> => {
+    if (submitting || pendingRemoval) return;
     if (done) {
       closeInstance(instanceId);
       return;
@@ -328,7 +332,8 @@ export function WarpPanel({
          由 `registerWarpIfSlotFree` 自己弹全局 toast 说明槽位被谁占了。 */
       if (attempt === null) {
         const registered = await registerWarpIfSlotFree(
-          servers,
+          async () => (await api.config.get()).servers,
+          () => getEffectiveConfig()?.servers ?? null,
           t,
           () => api.server.registerWarp(plan === 'plus' ? license.trim() : undefined),
           /* 闸不过时把**同一句**理由也落到面板内（文案仍只有 `meshSingletonMessage` 一份）。
@@ -371,18 +376,18 @@ export function WarpPanel({
 
   return (
     <FormSheet
-      title={isEdit ? t('warp.editTitle') : t('warp.addTitle')}
-      titleHelp={!isEdit && !done && <MobileInfo title={t('warp.addTitle')} details={t('warp.note')} />}
+      title={isEdit || pendingRemoval ? t('warp.editTitle') : t('warp.addTitle')}
+      titleHelp={!isEdit && !pendingRemoval && !done && <MobileInfo title={t('warp.addTitle')} details={t('warp.note')} />}
       onRequestClose={requestClose}
       closeLocked={submitting}
       closeLabel={t('common.close')}
       cancelLabel={t('common.cancel')}
-      submitLabel={done ? t('common.done') : isEdit ? t('common.save') : registration ? t('common.retry') : t('warp.register')}
+      submitLabel={pendingRemoval ? undefined : done ? t('common.done') : isEdit ? t('common.save') : registration ? t('common.retry') : t('warp.register')}
       submitDisabled={submitting}
       onSubmit={() => void submit()}
       notice={notice}
     >
-      {done ? (
+      {pendingRemoval ? <p className="m-form-hint" role="status">{t('home.stagedOnlyBlocked')}</p> : done ? (
         <div className="m-form-row">
           <b>{t('warp.doneTitle')}</b>
           <p className="m-form-hint">{t('warp.doneSub')}</p>

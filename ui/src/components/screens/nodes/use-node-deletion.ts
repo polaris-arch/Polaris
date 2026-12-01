@@ -1,10 +1,10 @@
-import { useCallback } from 'react';
+import { useCallback, useRef } from 'react';
 import type { TFunction } from 'i18next';
-import type { DialogDesc } from '@/components/dialogs/dialog-store';
+import { useDialogStore, type DialogDesc } from '@/components/dialogs/dialog-store';
 import type { ServerConfig } from '@/contracts/types';
 import { api } from '@/ipc';
 import type { ConfirmTwiceCore } from '@/lib/confirm-twice';
-import { splitStagedOnly, type StagedEntry } from '@/lib/staged-config';
+import { splitStagedOnly, type StagedEntry, type SubmitStagedEdit } from '@/lib/staged-config';
 import { toast } from '@/lib/error-handler';
 import { useLatencyStore } from '@/store/use-latency-store';
 import {
@@ -37,15 +37,14 @@ interface Args {
     targets: readonly ServerConfig[],
     removedIds: ReadonlySet<string>,
     groupId?: string
-  ) => void;
+  ) => ReturnType<SubmitStagedEdit>;
   selectedIds: ReadonlySet<string>;
   /** 当前 tab / 搜索 / 协议筛选之后真正在列表里的那批节点 —— 批删的射程上界，见 `selectedVisibleIds`。 */
   visibleServers: readonly ServerConfig[];
   exitBatch: () => void;
   confirmTwice: ConfirmTwiceCore['confirmTwice'];
   t: TFunction;
-  openDialog: (dialog: DialogDesc) => void;
-  closeDialog: () => void;
+  openDialog: (dialog: DialogDesc) => string;
 }
 
 interface WarpRemovalOptions {
@@ -70,8 +69,8 @@ export function useNodeDeletion({
   confirmTwice,
   t,
   openDialog,
-  closeDialog,
 }: Args) {
+  const warpRemoving = useRef(false);
   const deleteNode = useCallback(
     (server: ServerConfig) => {
       confirmTwice(`node-del:${server.id}`, () => {
@@ -95,7 +94,7 @@ export function useNodeDeletion({
         );
         if (routes.staged.length > 0) {
           split.revertEntryIds.forEach(revertStaged);
-          submitServerDeletions(routes.staged, new Set([server.id]));
+          void submitServerDeletions(routes.staged, new Set([server.id]));
           return;
         }
 
@@ -133,64 +132,52 @@ export function useNodeDeletion({
 
   const removeWarpNode = useCallback(
     (node: ServerConfig, opts: WarpRemovalOptions) => {
-      openDialog({
+      if (warpRemoving.current) return;
+      const confirmId = openDialog({
         kind: 'confirm',
         payload: {
           title: opts.title,
           message: opts.message,
           confirmLabel: t('common.confirm'),
           danger: true,
-          onConfirm: () => {
-            closeDialog();
-            const split = splitStagedOnly(
-              'server.delete',
-              [node.id],
-              stagedOnly,
-              stagedEntries,
-              'servers'
-            );
-            split.revertEntryIds.forEach(revertStaged);
-            if (split.backend.length === 0) {
+          onConfirm: async () => {
+            const { hasInstance, closeInstance } = useDialogStore.getState();
+            if (warpRemoving.current || !hasInstance(confirmId)) return;
+            warpRemoving.current = true;
+            try {
+              const split = splitStagedOnly(
+                'server.delete', [node.id], stagedOnly, stagedEntries, 'servers'
+              );
+              split.revertEntryIds.forEach(revertStaged);
+              const routes = partitionNodeDeleteRoutes(diskServers, split.backend, nodeDeletePolicy);
+              if (routes.staged.length > 0) {
+                if (await submitServerDeletions(routes.staged, new Set([node.id])) !== 'automatic') return;
+              } else if (split.backend.length > 0) {
+                const id = routes.directIds[0];
+                if (!id) return;
+                const fallback = fallbackExitAfterDelete(
+                  diskServers, selectedServerId, new Set([...stagedDeleted, node.id]),
+                  useLatencyStore.getState().latencyMap
+                );
+                await api.server.delete(id, fallback);
+              }
               toast.info(opts.okToast);
-              opts.afterDelete?.();
-              return;
-            }
-
-            const routes = partitionNodeDeleteRoutes(
-              diskServers,
-              split.backend,
-              nodeDeletePolicy
-            );
-            if (routes.staged.length > 0) {
-              submitServerDeletions(routes.staged, new Set([node.id]));
-              return;
-            }
-
-            const id = routes.directIds[0];
-            if (!id) return;
-            const removedIds = new Set([...stagedDeleted, node.id]);
-            const fallback = fallbackExitAfterDelete(
-              diskServers,
-              selectedServerId,
-              removedIds,
-              useLatencyStore.getState().latencyMap
-            );
-            void api.server
-              .delete(id, fallback)
-              .then(() => {
-                toast.info(opts.okToast);
+              if (hasInstance(confirmId)) {
+                closeInstance(confirmId);
                 opts.afterDelete?.();
-              })
-              .catch((err) => {
-                console.error('[NodesScreen] warp remove failed:', err);
-                toast.error(t('nodes.deleteFail'));
-              });
+              }
+            } catch (err) {
+              console.error('[NodesScreen] warp remove failed:', err);
+              toast.error(t('nodes.deleteFail'));
+            } finally {
+              closeInstance(confirmId);
+              warpRemoving.current = false;
+            }
           },
         },
       });
     },
     [
-      closeDialog,
       diskServers,
       nodeDeletePolicy,
       openDialog,
@@ -244,7 +231,7 @@ export function useNodeDeletion({
               routes.staged.length > 1
                 ? `serverDeleteBatch:${crypto.randomUUID()}`
                 : undefined;
-            submitServerDeletions(routes.staged, ids, groupId);
+            void submitServerDeletions(routes.staged, ids, groupId);
           }
           exitBatch();
           const completed = routes.directIds.length + split.revertEntryIds.length;

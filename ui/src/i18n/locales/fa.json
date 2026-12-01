@@ -2080,11 +2080,11 @@
     "meshEmpty": "هیچ دسترسی مشی وجود ندارد؛ گزینه «دسترسی مش» را از منوی «افزودن» در بالا سمت راست انتخاب کنید",
     "meshTsLogoutFail": "خروج از Tailscale ناموفق بود",
     "meshTsLogoutOk": "از Tailscale خارج شدید",
-    "meshWarpDeregisterMsg": "ثبت این دستگاه ناشناس نزد Cloudflare لغو و گره آن حذف می‌شود. این کار برگشت‌پذیر نیست. مجوز WARP+ متصل‌شده باید دوباره روی یک دستگاه جدید اعمال شود.",
-    "meshWarpDeregisterOk": "ثبت دستگاه WARP لغو شد",
+    "meshWarpDeregisterMsg": "پس از اعمال تغییر، گره محلی WARP حذف می‌شود و لغو ثبت دستگاه در Cloudflare در صف قرار می‌گیرد. مجوز WARP+ را باید دوباره روی دستگاه جدید اعمال کنید.",
+    "meshWarpDeregisterOk": "گره WARP حذف شد",
     "meshWarpDeregisterTitle": "لغو ثبت دستگاه WARP",
-    "meshWarpReRegisterMsg": "ابتدا ثبت دستگاه WARP فعلی لغو می‌شود (و گره آن حذف می‌گردد)، سپس ثبت یک دستگاه ناشناس جدید آغاز می‌شود. مجوز WARP+ دستگاه فعلی منتقل نمی‌شود.",
-    "meshWarpReRegisterOk": "ثبت دستگاه قدیمی لغو شد — ثبت را ادامه دهید",
+    "meshWarpReRegisterMsg": "گره قدیمی WARP را حذف کنید تا فرم ثبت دستگاه جدید باز شود. لغو ثبت دستگاه قدیمی در صف قرار می‌گیرد. مجوز WARP+ منتقل نمی‌شود.",
+    "meshWarpReRegisterOk": "گره قدیمی WARP حذف شد. می‌توانید ثبت را ادامه دهید.",
     "meshWarpReRegisterTitle": "ثبت دوبارهٔ WARP",
     "search": {
       "placeholder": "جستجوی نام نود، نشانی…"

@@ -145,9 +145,9 @@ export function NodesScreen() {
     [config?.selectedServerId, servers, t]
   );
   const submitServerDeletions = useCallback(
-    (targets: readonly ServerConfig[], removedIds: ReadonlySet<string>, groupId?: string) => {
+    async (targets: readonly ServerConfig[], removedIds: ReadonlySet<string>, groupId?: string) => {
       const [first, ...related] = buildServerDeletionEntries(targets, removedIds, groupId);
-      if (first) void submitEdit(first, ...related);
+      return first ? submitEdit(first, ...related) : 'ignored';
     },
     [buildServerDeletionEntries, submitEdit],
   );
@@ -533,7 +533,7 @@ export function NodesScreen() {
   const nodeDeletion = useNodeDeletion({
     diskServers, selectedServerId, stagedDeleted, stagedOnly, stagedEntries,
     nodeDeletePolicy, revertStaged, submitServerDeletions, selectedIds, visibleServers, exitBatch,
-    confirmTwice, t, openDialog, closeDialog,
+    confirmTwice, t, openDialog,
   });
   const deleteNode = nodeDeletion.deleteNode;
 

@@ -83,12 +83,16 @@ const WARP_REGISTRATION_CANDIDATE: MeshSlotServer = {
  * `register` 注入而非直接调 `api`，使「槽位被占 ⇒ 零远端调用」这条不变量可离线单测（内联闭包测不到）。
  */
 export async function registerWarpIfSlotFree<T>(
-  servers: MeshSlotServer[],
+  readSavedServers: () => Promise<MeshSlotServer[]>,
+  readEffectiveServers: () => MeshSlotServer[] | null,
   t: TFunction,
   register: () => Promise<T>,
   onBlocked?: (message: string) => void
 ): Promise<T | null> {
-  if (blockedByMeshSingleton(WARP_REGISTRATION_CANDIDATE, servers, t, undefined, onBlocked)) {
+  const saved = await readSavedServers();
+  const effective = readEffectiveServers();
+  if (!Array.isArray(saved) || !Array.isArray(effective)) throw new Error(t('common.configLoadFail'));
+  if (blockedByMeshSingleton(WARP_REGISTRATION_CANDIDATE, [...saved, ...effective], t, undefined, onBlocked)) {
     return null;
   }
   return register();

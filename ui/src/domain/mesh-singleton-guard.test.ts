@@ -60,24 +60,24 @@ beforeEach(() => {
 });
 
 describe('registerWarpIfSlotFree —— 槽位被占则零远端调用', () => {
-  it('**已有带 warpDevice 的 WARP → register 一次都不调**（核心不变量：不烧 CF 匿名设备）', async () => {
+  it('磁盘上的 WARP 即使被删除草稿隐藏，也不发注册请求', async () => {
     const register = vi.fn(async () => ({ ok: true }));
-    const out = await registerWarpIfSlotFree([warpTagged('w1')], t, register);
+    const out = await registerWarpIfSlotFree(async () => [warpTagged('w1')], () => [], t, register);
     expect(register).toHaveBeenCalledTimes(0);
     expect(out).toBeNull();
     expect(errors).toHaveLength(1); // 静默拦截 = 用户点了没反应，必须报
   });
 
-  it('已有「旧 WARP」（无 warpDevice，仅端点域名可认）→ 同样零调用', async () => {
+  it('有效配置中的旧 WARP（仅端点域名可认）也占槽', async () => {
     const register = vi.fn(async () => ({ ok: true }));
-    const out = await registerWarpIfSlotFree([warpByDomain('w1')], t, register);
+    const out = await registerWarpIfSlotFree(async () => [], () => [warpByDomain('w1')], t, register);
     expect(register).toHaveBeenCalledTimes(0);
     expect(out).toBeNull();
   });
 
   it('候选判定不依赖用户填的端点：槽位空闲时放行（端点可被改成裸 IP，闸不能挂在域名上）', async () => {
     const register = vi.fn(async () => ({ draft: 1 }));
-    const out = await registerWarpIfSlotFree([], t, register);
+    const out = await registerWarpIfSlotFree(async () => [], () => [], t, register);
     expect(register).toHaveBeenCalledTimes(1);
     expect(out).toEqual({ draft: 1 });
     expect(errors).toHaveLength(0);
@@ -85,7 +85,7 @@ describe('registerWarpIfSlotFree —— 槽位被占则零远端调用', () => {
 
   it('已有普通 WireGuard / 代理节点不占 WARP 槽 → 正常注册', async () => {
     const register = vi.fn(async () => ({ draft: 2 }));
-    const out = await registerWarpIfSlotFree([plainWg('g1'), srv({ id: 'p1' })], t, register);
+    const out = await registerWarpIfSlotFree(async () => [plainWg('g1')], () => [srv({ id: 'p1' })], t, register);
     expect(register).toHaveBeenCalledTimes(1);
     expect(out).toEqual({ draft: 2 });
   });
@@ -93,7 +93,7 @@ describe('registerWarpIfSlotFree —— 槽位被占则零远端调用', () => {
   it('已有 Tailscale 不挡 WARP 注册（两个槽互相独立）', async () => {
     const register = vi.fn(async () => ({ draft: 3 }));
     const ts = srv({ id: 't1', protocol: 'tailscale' });
-    expect(await registerWarpIfSlotFree([ts], t, register)).toEqual({ draft: 3 });
+    expect(await registerWarpIfSlotFree(async () => [ts], () => [ts], t, register)).toEqual({ draft: 3 });
     expect(register).toHaveBeenCalledTimes(1);
   });
 
@@ -101,14 +101,23 @@ describe('registerWarpIfSlotFree —— 槽位被占则零远端调用', () => {
     const register = vi.fn(async () => {
       throw new Error('cf-429');
     });
-    await expect(registerWarpIfSlotFree([], t, register)).rejects.toThrow('cf-429');
+    await expect(registerWarpIfSlotFree(async () => [], () => [], t, register)).rejects.toThrow('cf-429');
     expect(register).toHaveBeenCalledTimes(1);
   });
 
   it('不 mutate 入参 servers', async () => {
     const servers = [plainWg('g1')];
-    await registerWarpIfSlotFree(servers, t, async () => 1);
+    await registerWarpIfSlotFree(async () => servers, () => servers, t, async () => 1);
     expect(servers).toHaveLength(1);
+  });
+
+  it('任一配置视图不可读时不发注册请求', async () => {
+    const register = vi.fn(async () => true);
+    await expect(registerWarpIfSlotFree(async () => { throw new Error('disk read failed'); }, () => [], t, register))
+      .rejects.toThrow('disk read failed');
+    await expect(registerWarpIfSlotFree(async () => [], () => null, t, register))
+      .rejects.toThrow('common.configLoadFail');
+    expect(register).not.toHaveBeenCalled();
   });
 });
 

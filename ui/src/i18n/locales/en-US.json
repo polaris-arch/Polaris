@@ -2398,11 +2398,11 @@
     "meshEmpty": "No mesh access configured — choose “Add → Mesh access” in the top right",
     "meshTsLogoutFail": "Failed to sign out of Tailscale",
     "meshTsLogoutOk": "Signed out of Tailscale",
-    "meshWarpDeregisterMsg": "This anonymous device will be deregistered with Cloudflare and its node removed. This cannot be undone. A bound WARP+ license must be re-applied to a new device.",
-    "meshWarpDeregisterOk": "WARP device deregistered",
+    "meshWarpDeregisterMsg": "Applying the change removes the local WARP node and queues device deregistration with Cloudflare. Reapply any WARP+ license on the new device.",
+    "meshWarpDeregisterOk": "WARP node removed",
     "meshWarpDeregisterTitle": "Deregister WARP device",
-    "meshWarpReRegisterMsg": "The current WARP device will be deregistered (and its node removed) before registering a new anonymous device. A WARP+ license on the current device does not carry over.",
-    "meshWarpReRegisterOk": "Old device deregistered — continue registration",
+    "meshWarpReRegisterMsg": "Remove the old WARP node, then open the registration form for a new device. Deregistration of the old device is queued. The WARP+ license does not transfer.",
+    "meshWarpReRegisterOk": "Old WARP node removed. You can continue registration.",
     "meshWarpReRegisterTitle": "Re-register WARP",
     "search": {
       "placeholder": "Search node name, address…"
