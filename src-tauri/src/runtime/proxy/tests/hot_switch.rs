@@ -15,11 +15,10 @@ fn saved_dashboard_preference_only_changes_the_desktop_runtime() {
     ] {
         let (rt, _dir) = test_runtime_on(platform);
         rt.config
-            .save_full(&two_node_config(7891, "node-a"))
+            .save_full(&polaris_store::default_config())
             .unwrap();
         let running = rt.config.current().unwrap();
         mark_running_with_snapshot(&rt, &running);
-        cover_running_binding_roots(&rt, &running);
         *rt.startup_snapshot.write().unwrap() = Some(running.clone());
 
         let mut saved = running;
