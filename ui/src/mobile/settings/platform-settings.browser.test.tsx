@@ -194,8 +194,8 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile platform setti
       expect(catalogBorders).toEqual([
         ['app-update-available', '0px', '0px'],
         ['heading', '0px', '1px'], ['general', '0px', '0px'], ['display', '0px', '0px'],
-        ['heading', '1px', '1px'], ['network', '0px', '0px'], ['dns', '0px', '0px'], ['tun', '0px', '0px'],
-        ['heading', '1px', '1px'], ['update', '0px', '0px'], ['backup', '0px', '0px'], ['about', '0px', '0px'],
+        ['heading', '0px', '1px'], ['network', '0px', '0px'], ['dns', '0px', '0px'], ['tun', '0px', '0px'],
+        ['heading', '0px', '1px'], ['update', '0px', '0px'], ['backup', '0px', '0px'], ['about', '0px', '0px'],
       ]);
       await categories.locator('[data-push="general"]').click();
       expect(await measureGap(detail)).toBe(gap);

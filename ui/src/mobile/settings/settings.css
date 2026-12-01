@@ -46,7 +46,6 @@
   font-weight: 600;
   letter-spacing: .02em;
 }
-.ms-category-heading ~ .ms-category-heading { border-top: 1px solid hsl(var(--hair)); }
 .ms-layout > section > header { margin-bottom: var(--section-gap); }
 .ms-layout > [hidden] { display: none; }
 .ms-detail [data-back='settings'] { margin: 0 0 0 -10px; background: none; }
