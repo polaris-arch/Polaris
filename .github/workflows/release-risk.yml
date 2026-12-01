@@ -243,16 +243,16 @@ jobs:
           rustup default "$toolchain"
           rustc -Vv
 
-      - name: Fetch pinned protoc for gRPC wire check
+      - name: Fetch pinned protoc for bundled-core gates
         if: needs.classify.outputs.kernel == 'true'
         run: node scripts/fetch-protoc.mjs
 
-      # 只读四平台 core descriptor，不启动 sing-box；REQUIRE 仅作用于本步。
-      # 判据与宿主无关，全 workflow 跑一次即可：package.yml 那侧自 2026-10-07 起也只在它的
-      # `core_wire` job 里跑一次（不再每条打包腿各跑一遍）。本步保留，覆盖「命中内核但没有
-      # 任何打包腿被选中」的情形，并且排在打包之前先给出归因更窄的失败。
+      # 自动选包时，Package 的 core_wire 验证同一提交的四平台 descriptor。
+      # 手动分支验收和没有打包腿的内核改动在预检中执行。
       - name: Bundled core gRPC wire contract (all platforms)
-        if: needs.classify.outputs.kernel == 'true'
+        if: >-
+          needs.classify.outputs.kernel == 'true'
+          && (github.event_name == 'workflow_dispatch' || needs.classify.outputs.has_package != 'true')
         env:
           POLARIS_REQUIRE_KERNEL_GATE: '1'
         run: cargo test -p polaris-singbox-grpc --test bundled_core_wire vendored_proto_matches_every_bundled_core -- --exact
