@@ -165,18 +165,20 @@ test('all desktop screens retain their layout across light/dark and RTL with no 
       if (screen === 'home') {
         const power = page.locator('#connect-btn');
         await expect(power).toBeEnabled();
-        const [connected, hovered] = await power.evaluate(button => {
+        const [connected, hovered, foreground] = await power.evaluate(button => {
           const swatch = button.appendChild(document.createElement('span'));
-          const fills = ['--aurora', '--aurora-hi'].map(token => {
+          const colors = ['--aurora', '--aurora-hi', '--on-aurora'].map(token => {
             swatch.style.color = `hsl(var(${token}))`;
             return getComputedStyle(swatch).color;
           });
           swatch.remove();
-          return fills;
+          return colors;
         });
         await page.evaluate(() => window.__uiLayoutHarness.connection(true));
         await expect(power).toHaveAttribute('aria-pressed', 'true');
         await expect(power).toHaveCSS('background-color', connected!);
+        if (theme === 'dark') expect(foreground).not.toBe('rgb(255, 255, 255)');
+        await expect(power.locator('#connect-ic path').first()).toHaveCSS('stroke', foreground!);
         await power.hover();
         await expect(power).toHaveCSS('background-color', hovered!);
         await page.mouse.move(0, 0);
