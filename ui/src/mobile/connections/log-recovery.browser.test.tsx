@@ -25,16 +25,27 @@ import '/src/mobile/forms/forms.css';
 import '/src/mobile/redesign.css';
 import '/src/mobile/connections/connections-redesign.css';
 await i18nReady; await i18n.changeLanguage('en-US');
+const iosActions = location.search === '?ios-actions';
 if (location.search === '?android') {
   document.documentElement.dataset.mobileOs = 'android';
   installAndroidFoldLayout();
   installMobileVisibleViewport(window, document.documentElement);
-} else if (location.search === '?ios') {
+} else if (location.search === '?ios' || iosActions) {
   document.documentElement.dataset.mobileOs = 'ios';
   document.documentElement.dataset.mobileNavigationRail = 'left';
 }
 const state = window.__mobileLogRecovery = { listeners: [], reads: [], searches: [], unsubscribed: [], diagnosticWrites: [],
   immediateReady: false, immediateReconnectRows: null };
+if (iosActions) {
+  window.__polarisIosViewport = { sequence: 1, documentId: crypto.randomUUID(), value: {
+    width: 678, height: 466, isPad: false, reservedRegions: [], verticalBarSide: 'left',
+    verticalBarLayout: { frame: { x: 0, y: 52, width: 80, height: 414 } },
+  } };
+  api.app.setTabNavigation = async ({ pageAction }) => {
+    state.pageAction = pageAction;
+    return { managed: true };
+  };
+}
 state.setLanguage = syncLanguageChoice;
 state.language = () => i18n.resolvedLanguage;
 api.logs.onReceivedBatchReady = callback => new Promise((resolve, reject) => {
@@ -65,7 +76,7 @@ useAppStore.setState({ config: { logLevel: 'info', servers: [], subscriptions: [
 function App() {
   const [visible, setVisible] = useState(true);
   state.hide = () => setVisible(false); state.show = () => setVisible(true);
-  return visible ? <MobileShell active="connections" onSelect={() => {}} toastHost={<MobileToaster />}>
+  return visible ? <MobileShell active="connections" onSelect={() => {}} uiTheme={iosActions ? 'system' : undefined} toastHost={<MobileToaster />}>
     <MobileConnectionsScreen />
   </MobileShell> : <p>Fixture hidden</p>;
 }
@@ -114,6 +125,36 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile log ownership 
     await page.evaluate(({ index, rows }) => (window as any).__mobileLogRecovery.reads[index].resolve(rows), { index, rows });
     await page.locator('.mc-live').waitFor();
   }
+
+  it('opens each existing connections More sheet from the native button and leaves Overview clear', async () => {
+    const page = await browser.newPage({ viewport: { width: 678, height: 466 } });
+    page.setDefaultTimeout(5_000);
+    try {
+      await page.goto(origin + '/__mobile-log-recovery?ios-actions');
+      const webMore = page.locator('.mc-head button[data-ios-page-action="more"]');
+      await page.getByRole('tab', { name: 'Overview', selected: true }).waitFor();
+      expect(await webMore.count()).toBe(0);
+      for (const [tab, menuItem] of [['Active', 'Pause'], ['Ended', 'Sort'], ['Logs', 'Level and source']]) {
+        await page.getByRole('tab', { name: tab, exact: true }).click();
+        const action = await page.waitForFunction(() => (window as any).__mobileLogRecovery.pageAction)
+          .then(handle => handle.jsonValue());
+        expect(action.items.map((item: { kind: string }) => item.kind)).toEqual(['more']);
+        expect(await webMore.isVisible()).toBe(true);
+        expect(await page.evaluate(id => window.__polarisIosPageAction?.present(id), action.id)).toBe(true);
+        expect(await webMore.isVisible()).toBe(false);
+        await page.evaluate(id => window.__polarisIosPageAction?.perform(id, 'more'), action.id);
+        const sheet = page.getByRole('dialog', { name: 'More', exact: true });
+        await sheet.getByRole('button', { name: menuItem }).waitFor();
+        await expect.poll(() => sheet.locator('.mc-sheet').evaluate(el =>
+          el.parentElement!.getBoundingClientRect().bottom - el.getBoundingClientRect().bottom)).toBeCloseTo(0, 0);
+        await sheet.getByRole('button', { name: 'Cancel', exact: true }).click();
+        await sheet.waitFor({ state: 'detached' });
+        await page.getByRole('tab', { name: 'Overview', exact: true }).click();
+        await page.waitForFunction(() => !(window as any).__mobileLogRecovery.pageAction);
+        expect(await webMore.count()).toBe(0);
+      }
+    } finally { await page.close(); }
+  }, 15_000);
 
   it.each([
     { platform: 'android' as const, width: 923, height: 411, safeTop: 24, keyboard: 142 },

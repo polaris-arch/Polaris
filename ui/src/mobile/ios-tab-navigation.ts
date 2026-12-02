@@ -50,9 +50,10 @@ function changesDialog({ type, target, attributeName, oldValue, addedNodes, remo
 type PageActionKind = IosPageAction['items'][number]['kind'];
 type PageTarget = { slot: HTMLElement; buttons: HTMLButtonElement[]; key: string; action: Omit<IosPageAction, 'id'> };
 
-function pageActionGroup(selected: DestinationId): HTMLElement | null {
-  return selected === 'nodes' || selected === 'rules'
-    ? document.querySelector<HTMLElement>('[data-ios-page-actions]') : null;
+function pageActionSlot(selected: DestinationId, layer?: string): HTMLElement | null {
+  if (layer) return document.querySelector<HTMLElement>(`[data-ios-page-layer="${CSS.escape(layer)}"]`);
+  return selected === 'nodes' || selected === 'rules' || selected === 'connections'
+    ? document.querySelector<HTMLElement>('[data-ios-page-actions]:not([data-ios-page-layer])') : null;
 }
 
 declare global {
@@ -69,9 +70,7 @@ function readPageTarget(locked: boolean, selected: DestinationId): PageTarget | 
   const layer = topDismissableKey();
   const frame = window.__polarisIosViewport?.value;
   if (frame?.isPad !== false || locked || document.hidden || !currentDocumentId()) return;
-  const slot = layer
-    ? document.querySelector<HTMLElement>(`button[data-ios-page-layer="${CSS.escape(layer)}"]`)
-    : pageActionGroup(selected);
+  const slot = pageActionSlot(selected, layer);
   if (!slot || slot.closest('[hidden], [inert]')) return;
   // Layers with their own Back key displace the page. A dialog without a key
   // can also cover a regular pushed page (for example the privacy overlay).
@@ -85,8 +84,10 @@ function readPageTarget(locked: boolean, selected: DestinationId): PageTarget | 
     if (!label || button.hidden || (kind !== 'back' && kind !== 'close' && kind !== 'add' && kind !== 'more')) return;
     items.push({ kind, label, disabled: button.disabled });
   }
-  if (layer ? items.length !== 1 || (items[0].kind !== 'back' && items[0].kind !== 'close')
-    : items.length !== 2 || items[0].kind !== 'more' || items[1].kind !== 'add') return;
+  const kinds = items.map(item => item.kind).join(',');
+  if (layer) {
+    if (kinds !== 'back' && kinds !== 'close' && !(selected === 'rules' && kinds === 'back,add')) return;
+  } else if (kinds !== (selected === 'connections' ? 'more' : 'more,add')) return;
 
   const rtl = document.documentElement.dir === 'rtl';
   const regions = frame.reservedRegions;
@@ -110,12 +111,12 @@ function readPageTarget(locked: boolean, selected: DestinationId): PageTarget | 
     const width = 600;
     const start = frame.left ?? 0, end = frame.width - (frame.right ?? 0);
     if (!expanded || !(aspect > 1 && end - start >= width && safeHeight >= tap)) return;
-    const left = layer ? !rtl : rtl;
-    const header = { x: left ? start : end - width, y: top, width, height: tap };
-    if (regions.some(region => intersectsReserved(header, region))) return;
+    const obstructed = (left: boolean) => regions.some(region =>
+      intersectsReserved({ x: left ? start : end - width, y: top, width, height: tap }, region));
+    if ((layer && obstructed(!rtl)) || ((!layer || items.length === 2) && obstructed(rtl))) return;
   }
 
-  // Web uses More then Add. UIKit orders the group along its reading axis.
+  // UIKit orders the root actions along its reading axis.
   if (!layer) {
     items.reverse();
     buttons.reverse();
@@ -154,8 +155,8 @@ function useIosPageAction(locked: boolean, enabled: boolean, dialogOpen: boolean
       cancelAnimationFrame(frame);
       frame = 0;
       const target = readTarget();
-      // The Rules group survives a segment switch, including segments with no actions.
-      const slot = target?.slot ?? pageActionGroup(context.current.selected) ?? undefined;
+      // Root groups survive switches to segments with no actions.
+      const slot = target?.slot ?? pageActionSlot(context.current.selected, topDismissableKey()) ?? undefined;
       if (slot !== observed) {
         buttonObserver.disconnect();
         if (slot) buttonObserver.observe(slot, {

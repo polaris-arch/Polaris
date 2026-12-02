@@ -423,7 +423,7 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('shared sheet focus in
         return action && action.id !== after && action.items[0]?.kind === first && action;
       }, { after, first }).then(handle => handle.jsonValue());
       const present = (id: string) => page.evaluate(id => window.__polarisIosPageAction?.present(id), id);
-      const perform = (id: string, kind: 'add' | 'more' | 'close') => page.evaluate(
+      const perform = (id: string, kind: 'add' | 'more' | 'close' | 'back') => page.evaluate(
         ({ id, kind }) => window.__polarisIosPageAction?.perform(id, kind), { id, kind },
       );
       const traffic = await request();
@@ -475,6 +475,65 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('shared sheet focus in
       await page.getByRole('tab', { name: 'DNS' }).click();
       const afterApps = await request(afterDnsForm.id);
       expect(await present(afterApps.id)).toBe(true);
+
+      let previous = afterApps.id;
+      for (const [detail, heading, formName] of [
+        ['dns-servers', 'DNS Servers', 'Add DNS server'],
+        ['dns-groups', 'Server Groups', 'Add DNS server group'],
+        ['network-profiles', 'Network profiles', 'New network profile'],
+      ]) {
+        if (detail === 'network-profiles') await page.setViewportSize({ width: 844, height: 460 });
+        await page.evaluate(detail => {
+          const tabs = (window as any).__nativeTabs;
+          if (detail === 'network-profiles') tabs.viewport(false, true, {
+            width: 844, height: 460, keyboardVisibleBottom: 460, horizontalSizeClass: 'regular',
+          });
+          tabs.go('rules', detail);
+        }, detail);
+        const head = page.locator('.mr-head[data-ios-page-layer]');
+        const back = head.locator('[data-ios-page-action="back"]');
+        const add = head.locator('[data-ios-page-action="add"]');
+        await head.getByRole('heading', { name: heading, exact: true }).waitFor();
+        const pair = await request(previous, 'back');
+        expect(pair.items.map((item: { kind: string }) => item.kind)).toEqual(['back', 'add']);
+        expect(await back.isVisible() && await add.isVisible()).toBe(true);
+        expect(await present(pair.id)).toBe(true);
+        expect(await back.isVisible() || await add.isVisible()).toBe(false);
+        expect(await head.getByRole('heading', { name: heading, exact: true }).isVisible()).toBe(true);
+        await perform(pair.id, 'add');
+        const detailForm = page.getByRole('dialog', { name: formName, exact: true });
+        await detailForm.waitFor();
+        const close = await request(pair.id, 'close');
+        if (detail === 'dns-servers') {
+          const name = detailForm.locator('#mdsf-name');
+          await name.fill('DNS draft');
+          expect(await name.evaluate(el => el === document.activeElement)).toBe(true);
+          await perform(pair.id, 'back');
+          expect(await name.inputValue()).toBe('DNS draft');
+        }
+        expect(await present(close.id)).toBe(true);
+        await perform(close.id, 'close');
+        if (detail === 'dns-servers') {
+          await page.getByRole('dialog', { name: 'Discard changes?' })
+            .getByRole('button', { name: 'Discard', exact: true }).click();
+        }
+        await detailForm.waitFor({ state: 'detached' });
+        const restored = await request(close.id, 'back');
+        expect(await present(restored.id)).toBe(true);
+        if (detail === 'network-profiles') {
+          await page.evaluate(() => (window as any).__nativeTabs.viewport(false, true, {
+            verticalBarSide: 'left', verticalBarLayout: { frame: { x: 0, y: 64, width: 80, height: 80 } },
+          }));
+          await back.waitFor();
+          expect(await add.isVisible()).toBe(true);
+          expect(await present(restored.id)).toBe(false);
+          await back.click();
+        } else {
+          await perform(restored.id, 'back');
+        }
+        await head.waitFor({ state: 'detached' });
+        previous = restored.id;
+      }
     } finally { await page.close(); }
   }, 15_000);
   it('hands the existing routes and safe content to one native tab owner and restores Web on loss', async () => {

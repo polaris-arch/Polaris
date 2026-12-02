@@ -35,6 +35,8 @@ struct TabNavigationSnapshot: Decodable {
             guard !id.isEmpty, items.allSatisfy({ !$0.label.isEmpty }) else { return false }
             switch items.map(\.kind) {
             case [.back], [.close]: return true
+            case [.more]: return selected == "connections"
+            case [.back, .add]: return selected == "rules"
             case [.add, .more]: return selected == "nodes" || selected == "rules"
             default: return false
             }
@@ -276,8 +278,7 @@ final class SystemTabNavigation: NSObject, UITabBarControllerDelegate {
         if pageActionID == action.id, pageActionNavigation === navigation { return }
         removePageAction()
 
-        // Let UIKit place the close control and the related node actions in
-        // the pane's safe horizontal or vertical navigation bar.
+        // UIKit lays out the actions in the pane's horizontal or vertical bar.
         let items = action.items.map { command in
             let item = UIBarButtonItem(title: command.label, image: UIImage(systemName: command.kind.symbol), primaryAction: UIAction { [weak self] _ in
                 guard let self, self.pageActionID == action.id, let webview = self.webview, self.hosts(webview) else { return }
@@ -294,11 +295,11 @@ final class SystemTabNavigation: NSObject, UITabBarControllerDelegate {
         let navigationItem = page.navigationItem
         navigationItem.hidesBackButton = true
         navigationItem.leftItemsSupplementBackButton = false
-        if items.count == 2 {
-            // Share UIKit's glass background while keeping two native actions and labels.
-            navigationItem.trailingItemGroups = [UIBarButtonItemGroup(barButtonItems: items, representativeItem: nil)]
-        } else {
-            navigationItem.leftBarButtonItem = items.first
+        let hasLeading = action.items.first?.kind == .back || action.items.first?.kind == .close
+        if hasLeading { navigationItem.leftBarButtonItem = items.first }
+        let trailing = hasLeading ? items.dropFirst() : items[...]
+        if !trailing.isEmpty {
+            navigationItem.trailingItemGroups = [UIBarButtonItemGroup(barButtonItems: Array(trailing), representativeItem: nil)]
         }
         navigation.navigationBar.semanticContentAttribute = action.rtl ? .forceRightToLeft : .forceLeftToRight
         pageActionNavigation = navigation

@@ -1621,13 +1621,11 @@ export function MobileRulesScreen(): ReactElement {
     return (
       <section className="mr-screen" aria-label={tr('mobileNav.rules')}>
         <div className="mr-top">
-          <div className="mr-head">
+          <div className="mr-head" data-ios-page-actions="" data-ios-page-layer={pageLayer} data-ios-page-id={page}>
             <button
               type="button"
               className="mr-btn ghost icon m-detail-back"
               data-ios-page-action="back"
-              data-ios-page-layer={pageLayer}
-              data-ios-page-id={page}
               aria-label={tr('mobileRules.back')}
               onClick={() => setPage(null)}
             >
@@ -1644,6 +1642,7 @@ export function MobileRulesScreen(): ReactElement {
               <button
                 type="button"
                 className="mr-btn flow icon"
+                data-ios-page-action="add"
                 aria-label={tr(isServers ? 'settings.dns.addServer' : 'settings.dns.addGroup')}
                 onClick={() =>
                   openMobileForm(isServers ? { kind: 'dns-server' } : { kind: 'dns-group' })
@@ -1680,13 +1679,11 @@ export function MobileRulesScreen(): ReactElement {
     return (
       <section className="mr-screen" aria-label={tr('mobileNav.rules')}>
         <div className="mr-top">
-          <div className="mr-head">
+          <div className="mr-head" data-ios-page-actions="" data-ios-page-layer={pageLayer} data-ios-page-id={page}>
             <button
               type="button"
               className="mr-btn ghost icon m-detail-back"
               data-ios-page-action="back"
-              data-ios-page-layer={pageLayer}
-              data-ios-page-id={page}
               aria-label={tr('mobileRules.back')}
               onClick={() => setPage(null)}
             >
@@ -1711,6 +1708,7 @@ export function MobileRulesScreen(): ReactElement {
               <button
                 type="button"
                 className="mr-btn flow icon"
+                data-ios-page-action="add"
                 aria-label={tr('rules.networkProfile.add')}
                 onClick={() => openMobileForm({ kind: 'network-profile' })}
               >

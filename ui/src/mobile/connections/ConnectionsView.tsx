@@ -750,16 +750,19 @@ export function ConnectionsView(props: ConnectionsViewProps): ReactElement {
           <h1 className="mc-title" id="mc-title">
             {t('connections.pageTitle')}
           </h1>
-          {props.overflow.length > 0 && (
-            <button
-              type="button"
-              className="mc-btn icon"
-              aria-label={t('mobileConnections.more')}
-              onClick={props.onOverflow}
-            >
-              <MoreIcon />
-            </button>
-          )}
+          <div data-ios-page-actions="" data-ios-page-id={segment} hidden={props.overflow.length === 0}>
+            {props.overflow.length > 0 && (
+              <button
+                type="button"
+                className="mc-btn icon"
+                aria-label={t('mobileConnections.more')}
+                data-ios-page-action="more"
+                onClick={props.onOverflow}
+              >
+                <MoreIcon />
+              </button>
+            )}
+          </div>
         </div>
 
         <div className="mc-seg" role="tablist" aria-label={t('connections.pageTitle')}>

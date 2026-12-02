@@ -276,8 +276,9 @@
   margin: 0; padding: 0; border: 0; border-radius: 6px; background: transparent; color: hsl(var(--fg-dim)); cursor: pointer;
 }
 /* UIKit positions its own action. Keep the Web button wired for dispatch and fallback. */
-[data-ios-page-action-native] { visibility: hidden; }
-[data-ios-page-actions][data-ios-page-action-native] { display: none; }
+[data-ios-page-action-native]:not([data-ios-page-actions][data-ios-page-layer]) { visibility: hidden; }
+[data-ios-page-actions][data-ios-page-action-native]:not([data-ios-page-layer]),
+.mr-head[data-ios-page-action-native] > :is(button[data-ios-page-action], .mr-acts) { display: none; }
 :is(.ms-detail > header, .m-form-head, .mn-sheet-head) > [data-ios-page-action-native] {
   display: none !important; /* Override the Settings Back button's inline Web layout. */
 }
