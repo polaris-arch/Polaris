@@ -1,9 +1,8 @@
-//! 网络场景 N2 运行时接线（spec §11 N2 行）：非致命信号正反两向、R4 起核兜底、接管事实注入、
-//! 「本机解析后的探测源」查询。纯逻辑 + 生成闸门（不带核，不起进程、不碰网络）。
+//! Scene pruning notifications, DHCP startup recovery, and current Wi-Fi status.
 
 use super::*;
 use polaris_config_engine::builder::network_env::{
-    PrunedEnvRule, PRUNE_PROBE_UNAVAILABLE, WARN_DHCP_IPV6_ONLY,
+    PrunedEnvRule, PRUNE_PROBE_UNAVAILABLE, PRUNE_PROFILE_REF_INVALID,
 };
 
 fn pruned(id: &str, reason: &'static str) -> PrunedEnvRule {
@@ -24,17 +23,19 @@ async fn network_profile_signal_appears_on_prune_and_clears_when_fixed() {
 
     rt.warn_network_profile_rules(&[
         pruned("r-dns", PRUNE_PROBE_UNAVAILABLE),
-        pruned("r-v6", WARN_DHCP_IPV6_ONLY),
+        pruned("r-legacy", PRUNE_PROFILE_REF_INVALID),
     ]);
     let got = events.lock().unwrap().clone();
     assert_eq!(got.len(), 1, "剪枝必须发一条 proxyError：{got:?}");
     assert_eq!(got[0].1, code::NETWORK_PROFILE_RULES_PRUNED);
     assert!(
-        got[0].0.contains("1 条规则本次未生成") && got[0].0.contains("1 条规则可能永不命中"),
-        "剔除与告警分开计数：{}",
+        got[0].0.contains("2 条规则本次未生成"),
+        "两种不同原因都属于未生成：{}",
         got[0].0
     );
-    assert!(got[0].0.contains(PRUNE_PROBE_UNAVAILABLE) && got[0].0.contains(WARN_DHCP_IPV6_ONLY));
+    assert!(
+        got[0].0.contains(PRUNE_PROBE_UNAVAILABLE) && got[0].0.contains(PRUNE_PROFILE_REF_INVALID)
+    );
     assert!(rt.status().running, "核确在跑 → 不得标成未运行");
     assert_eq!(
         rt.status().error_code.as_deref(),
@@ -106,7 +107,7 @@ fn r4_suppression_retries_once_and_flows_into_generate_deps() {
     assert!(!rt.suppress_netenv_after_fatal(None));
     assert!(!rt.suppress_netenv_after_fatal(Some(CoreFatalKind::TunAddressUnavailable)));
     assert!(
-        !rt.generate_deps(0, 0, 0, None, &[], &serde_json::json!({}), false)
+        !rt.generate_deps(0, 0, 0, None, &[], &serde_json::json!({}))
             .netenv_dhcp_suppressed
     );
     assert!(rt.suppress_netenv_after_fatal(Some(CoreFatalKind::DhcpMonitorMissing)));
@@ -115,7 +116,7 @@ fn r4_suppression_retries_once_and_flows_into_generate_deps() {
         "只重试一次"
     );
     assert!(
-        rt.generate_deps(0, 0, 0, None, &[], &serde_json::json!({}), false)
+        rt.generate_deps(0, 0, 0, None, &[], &serde_json::json!({}))
             .netenv_dhcp_suppressed
     );
 }
@@ -128,8 +129,8 @@ fn tun_netenv_config() -> Value {
         "proxyModeType": "tun",
         "mixedPort": 17890,
         "configSchemaVersion": 4,
-        "networkProfiles": [{"id": "np", "name": "office", "enabled": true, "probe": "dhcp",
-            "match": {"searchDomains": ["corp.example"]}}],
+        "networkProfiles": [{"id": "np", "name": "office", "enabled": true,
+            "match": {"ssids": ["Office"]}}],
         "dnsRules": [
             {"id": "r-np", "type": "domainSuffix", "values": ["corp.example"], "action": "direct",
              "enabled": true, "networkProfileId": "np",
@@ -163,7 +164,7 @@ async fn r4_regeneration_drops_netenv_and_reports_it() {
             .is_some_and(|d| d.servers.iter().any(|s| s.tag == "dns-netenv"))
     };
 
-    let mut deps = rt.generate_deps(0, 0, 0, None, &[], &cfg, false);
+    let mut deps = rt.generate_deps(0, 0, 0, None, &[], &cfg);
     // Generation-only fixture: no selected Core or Helper DNS ownership.
     deps.linux_resolved_external = false;
     let before = rt
@@ -181,7 +182,7 @@ async fn r4_regeneration_drops_netenv_and_reports_it() {
     );
 
     assert!(rt.suppress_netenv_after_fatal(Some(CoreFatalKind::DhcpMonitorMissing)));
-    let mut deps = rt.generate_deps(0, 0, 0, None, &[], &cfg, false);
+    let mut deps = rt.generate_deps(0, 0, 0, None, &[], &cfg);
     // Generation-only fixture: no selected Core or Helper DNS ownership.
     deps.linux_resolved_external = false;
     let after = rt
@@ -191,18 +192,15 @@ async fn r4_regeneration_drops_netenv_and_reports_it() {
     assert!(!has_netenv(&after));
     let on_disk = std::fs::read_to_string(&path).unwrap();
     assert!(!on_disk.contains("dns-netenv") && !on_disk.contains("d5.example"));
+    assert!(on_disk.contains("wifi_ssid") && on_disk.contains("corp.example"));
     assert_eq!(
         after.pruned_env_rules,
-        vec![
-            pruned("r-np", PRUNE_DHCP_MONITOR_MISSING),
-            pruned("r-d5", PRUNE_DHCP_MONITOR_MISSING)
-        ]
+        vec![pruned("r-d5", PRUNE_DHCP_MONITOR_MISSING)]
     );
 }
 
-/// 接线守卫：R4 判定在 Dead / Timeout 两条失败腿各接一次、入口复位会话态、就绪后按本次报告发信号、
-/// 接管事实由起核腿算好传进 `generate_deps`（不再是 N1 的写死 false）。行为测试够不着
-/// （真起核 + 真 FATAL = 真机门）。
+/// 接线守卫：R4 判定在 Dead / Timeout 两条失败腿各接一次、入口复位会话态、就绪后按本次报告发信号并探测、
+/// 真起核与真 FATAL 另由 native fixture 覆盖。
 #[test]
 fn network_profile_runtime_is_wired_into_start_inner() {
     let body = method_body(
@@ -220,64 +218,30 @@ fn network_profile_runtime_is_wired_into_start_inner() {
     assert!(compact.contains("self.netenv_dhcp_suppressed.store(false,Ordering::SeqCst)"));
     assert!(compact.contains("self.warn_network_profile_rules(&pruned_env_rules)"));
     assert!(
-        compact.contains("&config,takeover_active,)"),
-        "generate_deps 必须拿到起核腿算的接管事实"
-    );
-    let deps = method_body(
-        &module_code("runtime/proxy"),
-        "    ) -> GenerateConfigDeps {",
-    );
-    assert!(
-        !deps.contains("system_dns_takeover_active: false"),
-        "接管事实不得再写死 false"
+        compact.contains("self.arm_network_canary(my_gen,network_canary)"),
+        "SSID 探测必须使用本次起核返回的探针表"
     );
 }
 
-/// 接管事实真值表：只有 mac + TUN + 开关未显式关 为真（与 C7 接管门同一口径）。
 #[test]
-fn system_dns_takeover_active_truth_table() {
-    use super::super::dns_takeover::system_dns_takeover_active as f;
-    assert!(f(Platform::Mac, true, None));
-    assert!(f(Platform::Mac, true, Some(true)));
-    assert!(!f(Platform::Mac, true, Some(false)));
-    assert!(!f(Platform::Mac, false, None));
-    assert!(!f(Platform::Linux, true, None));
-    assert!(!f(Platform::Win, true, None));
-    let (rt, _dir) = test_runtime();
-    assert!(
-        rt.generate_deps(0, 0, 0, None, &[], &serde_json::json!({}), true)
-            .system_dns_takeover_active,
-        "generate_deps 必须原样注入起核腿给的接管事实"
-    );
-}
-
-/// 查询接口：与生成侧同一判据（Linux 主机上：系统代理 + 显式 dhcp ⇒ 不可用；TUN ⇒ 可用；R4 会话态
-/// 置位后 ⇒ `DHCP_MONITOR_MISSING`）。JSON 形状即 IPC 契约。
-#[test]
-fn resolved_sources_query_uses_generation_facts() {
-    if Platform::parse(platform_tag()) != Platform::Linux {
-        return;
-    }
+fn resolved_sources_query_uses_saved_ssids_and_is_independent_of_dhcp() {
     let (rt, _dir) = test_runtime();
     let mut cfg = tun_netenv_config();
+    let status = |cfg: &Value| {
+        serde_json::to_value(rt.network_profile_resolved_sources(cfg).unwrap()).unwrap()
+    };
+    let active = serde_json::json!([{"profileId":"np","probeSource":"wifi",
+        "available":true,"reason":null,"matched":null}]);
+    assert_eq!(status(&cfg), active);
     cfg["proxyModeType"] = serde_json::json!("systemProxy");
-    let got = serde_json::to_value(rt.network_profile_resolved_sources(&cfg).unwrap()).unwrap();
-    assert_eq!(
-        got,
-        serde_json::json!([{"profileId": "np", "probeSource": "dhcp", "available": false,
-            "reason": "dhcpNeedsPrivilege", "matched": null}])
-    );
-    cfg["proxyModeType"] = serde_json::json!("tun");
-    let got = serde_json::to_value(rt.network_profile_resolved_sources(&cfg).unwrap()).unwrap();
-    assert_eq!(
-        got,
-        serde_json::json!([{"profileId": "np", "probeSource": "dhcp", "available": true,
-            "reason": null, "matched": null}])
-    );
     assert!(rt.suppress_netenv_after_fatal(Some(CoreFatalKind::DhcpMonitorMissing)));
-    let got = serde_json::to_value(rt.network_profile_resolved_sources(&cfg).unwrap()).unwrap();
-    assert_eq!(got[0]["reason"], "dhcpMonitorMissing");
-    assert_eq!(got[0]["available"], false);
+    assert_eq!(status(&cfg), active);
+    cfg["networkProfiles"][0]["match"] = serde_json::json!({"searchDomains":["corp.example"]});
+    assert_eq!(
+        status(&cfg),
+        serde_json::json!([{"profileId":"np","probeSource":"wifi",
+        "available":false,"reason":"profileInvalid","matched":null}])
+    );
 }
 
 /// 内置解析器可用性查询：与生成侧同一组本机输入（Linux 系统代理 ⇒ `dhcpNeedsPrivilege`，TUN ⇒ 可用，
@@ -326,13 +290,13 @@ async fn canary_matches_flow_into_resolved_sources_and_reset_on_stop() {
         network_match_changed: Arc::clone(&signals),
         ..Default::default()
     }));
-    // np-sys：system 源（可用）；np-dhcp：linux 系统代理下 dhcp 不可用。
+    // One running SSID scene and a saved legacy scene awaiting SSID selection.
     let cfg = serde_json::json!({
         "servers": [], "selectedServerId": "__direct__", "proxyMode": "smart",
         "proxyModeType": "systemProxy", "configSchemaVersion": 4,
         "networkProfiles": [
-            {"id": "np-sys", "name": "a", "enabled": true, "probe": "system",
-                "match": {"dnsServerCidrs": ["10.0.0.0/8"]}},
+            {"id": "np-wifi", "name": "a", "enabled": true,
+                "match": {"ssids": ["Office"]}},
             {"id": "np-dhcp", "name": "b", "enabled": true, "probe": "dhcp",
                 "match": {"dnsServerCidrs": ["10.0.0.0/8"]}},
         ],
@@ -354,12 +318,13 @@ async fn canary_matches_flow_into_resolved_sources_and_reset_on_stop() {
 
     let plan = NetworkCanaryPlan {
         port: 53999,
-        canaries: ["np-sys", "np-dhcp"]
+        canaries: ["np-wifi", "np-dhcp"]
             .iter()
             .enumerate()
             .map(|(k, id)| NetworkCanary {
                 profile_id: (*id).into(),
                 domain: format!("p{k}.x.invalid"),
+                ssids: vec!["Office".into()],
             })
             .collect(),
     };
@@ -376,7 +341,11 @@ async fn canary_matches_flow_into_resolved_sources_and_reset_on_stop() {
         .await;
     });
     for _ in 0..50 {
-        if rt.network_profile_matched("np-sys").is_some() {
+        if rt
+            .network_canary
+            .matched("np-wifi", &["Office".into()])
+            .is_some()
+        {
             break;
         }
         tokio::task::yield_now().await;
@@ -385,6 +354,14 @@ async fn canary_matches_flow_into_resolved_sources_and_reset_on_stop() {
         matched(&rt),
         vec![Value::Bool(true), Value::Null],
         "可用场景显示内核结果；本机不可用的场景即使运行核里有结果也不显示"
+    );
+
+    let mut edited = cfg.clone();
+    edited["networkProfiles"][0]["match"]["ssids"] = serde_json::json!([" Office "]);
+    assert_eq!(
+        rt.network_profile_resolved_sources(&edited).unwrap()[0].matched,
+        None,
+        "the running observation cannot be shown for edited saved SSIDs"
     );
 
     let before = signals.load(std::sync::atomic::Ordering::SeqCst);
@@ -467,7 +444,7 @@ fn network_canary_port_is_allocated_only_with_profiles_and_avoids_start_ports() 
         "servers": [], "selectedServerId": "__direct__", "configSchemaVersion": 4,
         "mixedPort": 17890,
         "networkProfiles": [{"id": "np", "name": "a", "enabled": true, "probe": "system",
-            "match": {"dnsServerCidrs": ["10.0.0.0/8"]}}],
+            "match": {"ssids": ["Office"]}}],
     }))
     .unwrap();
     let port = rt

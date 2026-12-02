@@ -1728,7 +1728,7 @@ fn ts_pending_fixture(rt: &Arc<ProxyRuntime>, authority: &str) -> PendingOperati
 
 pub(super) fn ts_pending_raw_fixture(rt: &Arc<ProxyRuntime>, raw: Value) -> PendingOperation {
     let typed: UserConfig = serde_json::from_value(raw.clone()).unwrap();
-    let deps = rt.generate_deps(9090, 0, 0, None, &[], &raw, false);
+    let deps = rt.generate_deps(9090, 0, 0, None, &[], &raw);
     let generated =
         polaris_config_engine::builder::generate_sing_box_config(&typed, &BTreeMap::new(), &deps)
             .unwrap();
@@ -2866,7 +2866,7 @@ async fn assert_tailnet_reconnect_for_excluded_peer(
         .unwrap();
 
     let start = |generation, own_lan: Option<&str>| {
-        let mut deps = rt.generate_deps(9090, 0, 0, None, &[], &raw, false);
+        let mut deps = rt.generate_deps(9090, 0, 0, None, &[], &raw);
         deps.platform = tag.into();
         deps.own_lan_cidrs = own_lan.map(str::to_owned).into_iter().collect();
         let generated = generate_sing_box_config(&config, &BTreeMap::new(), &deps).unwrap();
@@ -3381,7 +3381,7 @@ async fn runtime_plan_identity_changes_filter_candidate_without_replacing_previo
     let (rt, _dir, _calls) = crate::runtime::proxy::tests::test_runtime_recording();
     let raw = ts_identity_raw_for_projection();
     let typed: UserConfig = serde_json::from_value(raw.clone()).unwrap();
-    let deps = rt.generate_deps(9090, 0, 0, None, &[], &raw, false);
+    let deps = rt.generate_deps(9090, 0, 0, None, &[], &raw);
     let generated =
         polaris_config_engine::builder::generate_sing_box_config(&typed, &BTreeMap::new(), &deps)
             .unwrap();
@@ -3406,7 +3406,7 @@ async fn runtime_plan_identity_changes_filter_candidate_without_replacing_previo
         context.generation,
         context.token
     ));
-    let accepted = rt.generate_deps(9090, 0, 0, None, &[], &raw, false);
+    let accepted = rt.generate_deps(9090, 0, 0, None, &[], &raw);
     assert_eq!(accepted.observed_tailnet_addresses["ts"], vec!["32.0.0.28"]);
     assert!(rt.apply_ts_status_frame(
         &update("32.0.0.29"),
@@ -3507,7 +3507,7 @@ fn filtered_tailnet_physical_tun_projection_requires_existing_restart_choice() {
     raw["proxyModeType"] = json!("tun");
     raw["tunConfig"] = json!({"inboundExcludeCidrs":["32.0.0.0/24"]});
     let typed: UserConfig = serde_json::from_value(raw.clone()).unwrap();
-    let mut accepted = rt.generate_deps(9090, 0, 0, None, &[], &raw, false);
+    let mut accepted = rt.generate_deps(9090, 0, 0, None, &[], &raw);
     accepted.platform = "darwin".into();
     accepted.observed_tailnet_addresses = BTreeMap::from([("ts".into(), vec!["32.0.0.28".into()])]);
     let previous = polaris_config_engine::builder::generate_sing_box_config(
@@ -4169,19 +4169,24 @@ async fn initial_network_canary_requires_a_port_only_for_an_effective_profile() 
 
     let profile = |enabled, criteria| {
         json!({
-            "id": "office", "name": "Office", "enabled": enabled, "probe": "system",
-            "match": {"dnsServerCidrs": criteria}
+            "id": "office", "name": "Office", "enabled": enabled, "match": criteria
         })
     };
     for (previously_disabled, enabled, criteria, needs_port) in [
-        (false, false, json!(["10.0.0.0/8"]), false),
-        (false, true, json!([]), false),
-        (false, true, json!(["10.0.0.0/8"]), true),
-        (true, true, json!(["10.0.0.0/8"]), true),
+        (false, false, json!({"ssids":["Office"]}), false),
+        (false, true, json!({"ssids":[]}), false),
+        (
+            false,
+            true,
+            json!({"searchDomains":["office.example"]}),
+            false,
+        ),
+        (false, true, json!({"ssids":["Office"]}), true),
+        (true, true, json!({"ssids":["Office"]}), true),
     ] {
         let mut previous = running.clone();
         if previously_disabled {
-            previous["networkProfiles"] = json!([profile(false, json!(["10.0.0.0/8"]))]);
+            previous["networkProfiles"] = json!([profile(false, json!({"ssids":["Office"]}))]);
         }
         *runtime.current_config.write().unwrap() = Some(previous);
         let mut candidate = running.clone();
@@ -4217,12 +4222,12 @@ async fn unrelated_hot_publication_preserves_the_running_network_canary() {
     raw["clashApiSecret"] = json!("native-retirement-test");
     raw["networkProfiles"] = json!([
         {
-            "id": "office-a", "name": "Office A", "enabled": true, "probe": "system",
-            "match": {"dnsServerCidrs": ["10.0.0.0/8"]}
+            "id": "office-a", "name": "Office A", "enabled": true,
+            "match": {"ssids": ["Office A"]}
         },
         {
-            "id": "office-b", "name": "Office B", "enabled": true, "probe": "system",
-            "match": {"dnsServerCidrs": ["192.168.0.0/16"]}
+            "id": "office-b", "name": "Office B", "enabled": true,
+            "match": {"ssids": ["Office B"]}
         }
     ]);
     runtime.config.save_full(&raw).unwrap();
@@ -4246,12 +4251,12 @@ async fn unrelated_hot_publication_preserves_the_running_network_canary() {
             dns.send_to(&reply, source).await.unwrap();
         }
     });
-    let wait_for_matches = |hit: &'static str, miss: &'static str| {
+    let wait_for_matches = |(hit, hit_ssid): (&'static str, &'static str), miss: &'static str| {
         let runtime = Arc::clone(&runtime);
         async move {
             tokio::time::timeout(Duration::from_secs(2), async {
-                while runtime.network_profile_matched(hit) != Some(true)
-                    || runtime.network_profile_matched(miss) != Some(false)
+                while runtime.network_canary.matched(hit, &[hit_ssid.into()]) != Some(true)
+                    || runtime.network_canary.matched(miss, &["Office B".into()]) != Some(false)
                 {
                     tokio::time::sleep(Duration::from_millis(5)).await;
                 }
@@ -4293,7 +4298,7 @@ async fn unrelated_hot_publication_preserves_the_running_network_canary() {
     *runtime.current_config.write().unwrap() = Some(raw);
 
     runtime.arm_network_canary(pending.generation, pending.network_canary.clone());
-    wait_for_matches("office-a", "office-b").await;
+    wait_for_matches(("office-a", "Office A"), "office-b").await;
     pending
         .generated
         .route
@@ -4305,18 +4310,29 @@ async fn unrelated_hot_publication_preserves_the_running_network_canary() {
             action: Some("reject".into()),
             ..Default::default()
         });
+    pending.generated.dns.as_mut().unwrap().strategy = Some("prefer_ipv6".into());
     pending.plan.candidate_digest =
         polaris_updater::sha256_hex(&serde_json::to_vec(&pending.generated).unwrap());
     let receipt = listener_retirement_receipt(&pending, "DRAINED");
     let active = receipt.active.clone();
     let result = runtime.settle_runtime_operation(&pending, receipt).await;
     assert_eq!(result.status, "hotApplied");
-    assert_eq!(runtime.network_profile_matched("office-a"), Some(true));
-    assert_eq!(runtime.network_profile_matched("office-b"), Some(false));
+    assert_eq!(
+        runtime
+            .network_canary
+            .matched("office-a", &["Office A".into()]),
+        Some(true)
+    );
+    assert_eq!(
+        runtime
+            .network_canary
+            .matched("office-b", &["Office B".into()]),
+        Some(false)
+    );
 
-    // A replacement with the same ID, DNS name and port still changes what
-    // the probe observes and must discard the old network answer.
-    pending.candidate["networkProfiles"][0]["match"]["dnsServerCidrs"] = json!(["172.16.0.0/12"]);
+    // Reusing the same scene ID, query name and port with a new SSID clears
+    // the previous observation.
+    pending.candidate["networkProfiles"][0]["match"]["ssids"] = json!(["New Office A"]);
     pending.typed = UserConfig::deserialize(&pending.candidate).unwrap();
     let changed = generate(&pending);
     pending.generated = changed.config;
@@ -4331,8 +4347,13 @@ async fn unrelated_hot_publication_preserves_the_running_network_canary() {
     let active = receipt.active.clone();
     let result = runtime.settle_runtime_operation(&pending, receipt).await;
     assert_eq!(result.status, "hotApplied");
-    assert_eq!(runtime.network_profile_matched("office-a"), None);
-    wait_for_matches("office-a", "office-b").await;
+    assert_eq!(
+        runtime
+            .network_canary
+            .matched("office-a", &["New Office A".into()]),
+        None
+    );
+    wait_for_matches(("office-a", "New Office A"), "office-b").await;
 
     // A/B -> B/C leaves the emitted graph byte-identical but changes which
     // locally saved IDs are observed by p0 and p1.
@@ -4380,9 +4401,19 @@ async fn unrelated_hot_publication_preserves_the_running_network_canary() {
         .await;
     assert_eq!(result.status, "hotApplied");
     assert_eq!(result.core_state, Some("unchanged"));
-    assert_eq!(runtime.network_profile_matched("office-a"), None);
-    assert_eq!(runtime.network_profile_matched("office-b"), None);
-    wait_for_matches("office-b", "office-c").await;
+    assert_eq!(
+        runtime
+            .network_canary
+            .matched("office-a", &["Office A".into()]),
+        None
+    );
+    assert_eq!(
+        runtime
+            .network_canary
+            .matched("office-b", &["Office B".into()]),
+        None
+    );
+    wait_for_matches(("office-b", "New Office A"), "office-c").await;
     assert_eq!(rpc.mutations.load(Ordering::SeqCst), 0);
     runtime.disarm_network_canary();
     dns_task.abort();

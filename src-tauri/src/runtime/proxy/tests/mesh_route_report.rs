@@ -54,7 +54,7 @@ async fn final_gate_inline_absorption_keeps_unemitted_request() {
         server["tailscaleSettings"]["routes"] = serde_json::json!(["10.44.0.0/24"]);
     }
     let config: UserConfig = serde_json::from_value(raw.clone()).unwrap();
-    let mut deps = rt.generate_deps(9090, 0, 0, None, &[], &raw, false);
+    let mut deps = rt.generate_deps(9090, 0, 0, None, &[], &raw);
     // Metadata-only fixture: no selected Core or Helper DNS ownership.
     deps.linux_resolved_external = false;
     let core_path = dir.join("core.json");
@@ -160,7 +160,7 @@ async fn final_gate_external_reads_retained_file_not_new_observation_projection(
     let rule_before = std::fs::read_to_string(&rule_path).unwrap();
     assert!(!rule_before.contains("100.64.0.0/10"));
     assert!(rule_before.contains("32.0.0.28/32"));
-    let mut deps = rt.generate_deps(9090, 0, 0, None, &[], &raw, false);
+    let mut deps = rt.generate_deps(9090, 0, 0, None, &[], &raw);
     // Metadata-only fixture: no selected Core or Helper DNS ownership.
     deps.linux_resolved_external = false;
     let core_path = dir.join("core.json");
@@ -435,7 +435,7 @@ async fn dns_owner_exists_without_any_force_route_claimant() {
     let (mut raw, _) = ts_config(&["ts-dns-only"], true);
     raw["servers"][0]["tailscaleSettings"]["alwaysRouteSubnets"] = serde_json::Value::Bool(false);
     let config: UserConfig = serde_json::from_value(raw.clone()).unwrap();
-    let mut deps = rt.generate_deps(9090, 0, 0, None, &[], &raw, false);
+    let mut deps = rt.generate_deps(9090, 0, 0, None, &[], &raw);
     // Metadata-only fixture: no selected Core or Helper DNS ownership.
     deps.linux_resolved_external = false;
     let core_path = dir.join("core.json");
@@ -492,7 +492,7 @@ async fn dns_only_metadata_gate(
     let (mut raw, _) = ts_config(&["ts-dns-only"], true);
     raw["servers"][0]["tailscaleSettings"]["alwaysRouteSubnets"] = serde_json::Value::Bool(false);
     let config: UserConfig = serde_json::from_value(raw.clone()).unwrap();
-    let mut deps = rt.generate_deps(9090, 0, 0, None, &[], &raw, false);
+    let mut deps = rt.generate_deps(9090, 0, 0, None, &[], &raw);
     // Metadata-only fixture: no selected Core or Helper DNS ownership.
     deps.linux_resolved_external = false;
     rt.generate_and_gate_with_runtime_bindings(
@@ -1119,7 +1119,7 @@ async fn weak_legacy_remains_retained_and_new_context_cannot_reuse_reload_ack() 
     different["servers"][0]["tailscaleSettings"]["controlUrl"] =
         serde_json::json!("https://replacement.example");
     let config = serde_json::from_value(different.clone()).unwrap();
-    let deps = rt.generate_deps(9090, 0, 0, None, &[], &different, false);
+    let deps = rt.generate_deps(9090, 0, 0, None, &[], &different);
     let generated =
         polaris_config_engine::builder::generate_sing_box_config(&config, &BTreeMap::new(), &deps)
             .unwrap();
@@ -1368,7 +1368,7 @@ async fn preparation_and_defensive_activation_overflow_revoke_stored_ack_immedia
             .collect::<Vec<_>>());
         let typed: UserConfig = serde_json::from_value(oversized.clone()).unwrap();
         if activation {
-            let deps = rt.generate_deps(9090, 0, 0, None, &[], &oversized, false);
+            let deps = rt.generate_deps(9090, 0, 0, None, &[], &oversized);
             let generated = polaris_config_engine::builder::generate_sing_box_config(
                 &typed,
                 &BTreeMap::new(),

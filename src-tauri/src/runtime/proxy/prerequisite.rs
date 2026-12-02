@@ -1428,7 +1428,7 @@ impl ProxyRuntime {
             .unwrap();
         let (original, binding) = tests::ready_for_at(&runtime, port, secret);
         let typed: UserConfig = serde_json::from_value(saved.clone()).unwrap();
-        let deps = runtime.generate_deps(port, 0, 0, None, &[], &saved, false);
+        let deps = runtime.generate_deps(port, 0, 0, None, &[], &saved);
         let generated = polaris_config_engine::builder::generate_sing_box_config(
             &typed,
             &BTreeMap::new(),

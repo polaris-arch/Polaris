@@ -14,6 +14,7 @@ fn plan(ids: &[&str]) -> NetworkCanaryPlan {
             .map(|(k, id)| NetworkCanary {
                 profile_id: (*id).to_string(),
                 domain: format!("p{k}.np-canary.polaris.invalid"),
+                ssids: vec!["Office".into()],
             })
             .collect(),
     }
@@ -57,11 +58,19 @@ async fn until(cond: impl Fn() -> bool) {
 #[test]
 fn state_transitions_unknown_on_arm_invalidate_and_disarm() {
     let state = NetworkCanaryState::default();
-    assert_eq!(state.matched("np-a"), None, "从未起核 ⇒ 未知");
+    assert_eq!(
+        state.matched("np-a", &["Office".into()]),
+        None,
+        "从未起核 ⇒ 未知"
+    );
 
     let (session, changed) = state.arm(Some(plan(&["np-a", "np-b"])));
     assert!(changed, "新会话带来新的场景集 ⇒ 对外可见状态变化");
-    assert_eq!(state.matched("np-a"), None, "arm 后探完之前一律未知");
+    assert_eq!(
+        state.matched("np-a", &["Office".into()]),
+        None,
+        "arm 后探完之前一律未知"
+    );
     let (round, port, canaries) = state.target(session).expect("本会话有目标");
     assert_eq!(port, 53999);
     assert_eq!(canaries.len(), 2);
@@ -69,24 +78,24 @@ fn state_transitions_unknown_on_arm_invalidate_and_disarm() {
         round,
         BTreeMap::from([("np-a".into(), Some(true)), ("np-b".into(), Some(false))])
     ));
-    assert_eq!(state.matched("np-a"), Some(true));
-    assert_eq!(state.matched("np-b"), Some(false));
+    assert_eq!(state.matched("np-a", &["Office".into()]), Some(true));
+    assert_eq!(state.matched("np-b", &["Office".into()]), Some(false));
 
     assert!(state.invalidate(), "网络变化：已知结果作废 ⇒ 状态变化");
-    assert_eq!(state.matched("np-a"), None);
-    assert_eq!(state.matched("np-b"), None);
+    assert_eq!(state.matched("np-a", &["Office".into()]), None);
+    assert_eq!(state.matched("np-b", &["Office".into()]), None);
     assert!(
         !state.record(round, BTreeMap::from([("np-a".into(), Some(true))])),
         "网络变化前在飞的那一轮结果不许写回"
     );
-    assert_eq!(state.matched("np-a"), None);
+    assert_eq!(state.matched("np-a", &["Office".into()]), None);
     assert!(
         state.target(session).is_some(),
         "网络变化不换会话，探测任务继续"
     );
 
     assert!(state.disarm(), "核停：清空结果");
-    assert_eq!(state.matched("np-a"), None);
+    assert_eq!(state.matched("np-a", &["Office".into()]), None);
     assert!(
         state.target(session).is_none(),
         "核停 ⇒ 旧会话无目标，探测任务退场"
@@ -117,8 +126,8 @@ async fn probe_loop_reprobes_on_network_change_and_exits_on_stop() {
             .await;
         })
     };
-    until(|| state.matched("np-a") == Some(true)).await;
-    assert_eq!(state.matched("np-b"), Some(false));
+    until(|| state.matched("np-a", &["Office".into()]) == Some(true)).await;
+    assert_eq!(state.matched("np-b", &["Office".into()]), Some(false));
     assert_eq!(changes.load(Ordering::SeqCst), 1, "首轮结果 ⇒ 一次变更信号");
 
     // 网络变化：立即置未知，且**不等周期**就重探出新结果。
@@ -126,9 +135,13 @@ async fn probe_loop_reprobes_on_network_change_and_exits_on_stop() {
     stub.set("p1.np-canary.polaris.invalid", Some(true));
     let asked_before = stub.asked.load(Ordering::SeqCst);
     assert!(state.invalidate());
-    assert_eq!(state.matched("np-a"), None, "网络变化那一刻即为未知");
-    until(|| state.matched("np-b") == Some(true)).await;
-    assert_eq!(state.matched("np-a"), Some(false));
+    assert_eq!(
+        state.matched("np-a", &["Office".into()]),
+        None,
+        "网络变化那一刻即为未知"
+    );
+    until(|| state.matched("np-b", &["Office".into()]) == Some(true)).await;
+    assert_eq!(state.matched("np-a", &["Office".into()]), Some(false));
     assert_eq!(
         stub.asked.load(Ordering::SeqCst),
         asked_before + 2,
@@ -148,18 +161,18 @@ async fn probe_loop_reprobes_on_network_change_and_exits_on_stop() {
     // 核停：结果清空，任务退场。
     assert!(state.disarm());
     until(|| task.is_finished()).await;
-    assert_eq!(state.matched("np-a"), None);
+    assert_eq!(state.matched("np-a", &["Office".into()]), None);
 
     // 重启：新会话从未知开始、重新探测。
     let (session2, _) = state.arm(Some(plan(&["np-a"])));
-    assert_eq!(state.matched("np-a"), None);
+    assert_eq!(state.matched("np-a", &["Office".into()]), None);
     let task2 = {
         let (state, stub) = (Arc::clone(&state), stub.clone());
         tokio::spawn(async move {
             run_canary_probe(&state, session2, CANARY_PROBE_INTERVAL, stub.query(), || {}).await;
         })
     };
-    until(|| state.matched("np-a") == Some(false)).await;
+    until(|| state.matched("np-a", &["Office".into()]) == Some(false)).await;
     state.disarm();
     until(|| task2.is_finished()).await;
 }
@@ -179,7 +192,7 @@ async fn unanswered_query_stays_unknown_not_miss() {
     };
     until(|| stub.asked.load(Ordering::SeqCst) >= 1).await;
     tokio::task::yield_now().await;
-    assert_eq!(state.matched("np-a"), None);
+    assert_eq!(state.matched("np-a", &["Office".into()]), None);
     state.disarm();
     until(|| task.is_finished()).await;
 }
@@ -245,12 +258,12 @@ async fn rearm_retires_previous_session_task() {
             run_canary_probe(&state, old, CANARY_PROBE_INTERVAL, stub.query(), || {}).await;
         })
     };
-    until(|| state.matched("np-a") == Some(true)).await;
+    until(|| state.matched("np-a", &["Office".into()]) == Some(true)).await;
     let (new, _) = state.arm(Some(plan(&["np-a"])));
     assert_ne!(new, old);
     until(|| task.is_finished()).await;
     assert_eq!(
-        state.matched("np-a"),
+        state.matched("np-a", &["Office".into()]),
         None,
         "新会话从未知开始，旧任务没有写回"
     );
@@ -282,14 +295,14 @@ async fn periodic_probe_alone_flips_match_within_one_interval() {
             .await;
         })
     };
-    until(|| state.matched("np-a") == Some(true)).await;
+    until(|| state.matched("np-a", &["Office".into()]) == Some(true)).await;
     let signals = changes.load(Ordering::SeqCst);
 
     // 换了网络，但没有任何人调 invalidate（Android 的真实形态）。
     stub.set("p0.np-canary.polaris.invalid", Some(false));
     let t0 = tokio::time::Instant::now();
     tokio::time::sleep(CANARY_PROBE_INTERVAL).await;
-    until(|| state.matched("np-a") == Some(false)).await;
+    until(|| state.matched("np-a", &["Office".into()]) == Some(false)).await;
     assert!(
         t0.elapsed() <= CANARY_PROBE_INTERVAL,
         "周期探测没在一个周期内翻转：{:?}",

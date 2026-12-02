@@ -17,7 +17,7 @@ use super::core_log::{
     config_log, config_on_degraded, log_axes_from_config, pipe_to_log, settle_start_failure,
     CoreFatalKind, CoreFatalSlot, CoreLogHandoff,
 };
-use super::dns_takeover::{dns_takeover_enabled, system_dns_takeover_active};
+use super::dns_takeover::dns_takeover_enabled;
 use super::lifecycle::{now_ms, sleep_unless_superseded_on};
 use super::platform_contracts::{enumerate_own_lan_cidrs, platform_tag};
 use super::probe_pool_size;
@@ -50,8 +50,8 @@ use polaris_config_engine::builder::inbounds::{
 };
 use polaris_config_engine::builder::mesh_mode::{dashboard_mode_selector, DASHBOARD_SELECTOR};
 use polaris_config_engine::builder::network_env::{
-    builtin_dhcp_status, resolved_probe, BuiltinDhcpStatus, NetworkCanaryPlan, ProbeFacts,
-    PrunedEnvRule, ResolvedProbe,
+    builtin_dhcp_status, effective_ssids, has_effective_ssids, resolved_probe, BuiltinDhcpStatus,
+    NetworkCanaryPlan, ProbeFacts, PrunedEnvRule, ResolvedProbe,
 };
 use polaris_config_engine::builder::outbounds::required_bind_interfaces;
 use polaris_config_engine::builder::system_interfaces::endpoint_requests_system_interface;
@@ -1463,15 +1463,6 @@ impl ProxyRuntime {
         // 会被 move 进 `startup_snapshot`）。三态：`Some(false)` = 用户显式关，其余（缺省 / true / 非布尔）
         // 一律视作开（对齐 上游 `takeoverSystemDns !== false` 与 `validateConfig` 的布尔口径）。
         let dns_takeover = dns_takeover_enabled(&config);
-        // 网络场景 auto 探测源用的「接管生效」事实：与起核尾 C7 接管门同一组输入（平台 + TUN + 开关）。
-        let takeover_active = system_dns_takeover_active(
-            Platform::parse(platform_tag()),
-            user_config
-                .proxy_mode_type
-                .effective_on(Platform::parse(platform_tag()))
-                .is_tun(),
-            dns_takeover,
-        );
         // R4 兜底的会话态每次起核复位：上一次会话剔除过 dhcp，不代表这一次也会失败。
         self.netenv_dhcp_suppressed.store(false, Ordering::SeqCst);
         let preflight_ms = t_preflight.elapsed().as_millis();
@@ -1818,7 +1809,6 @@ impl ProxyRuntime {
                 probe_proxy_port,
                 &pool_ports,
                 &config,
-                takeover_active,
             );
             if dashboard_enabled_on(
                 Platform::parse(&deps.platform),
@@ -3581,11 +3571,10 @@ impl ProxyRuntime {
         let mut reasons: Vec<&str> = report.iter().map(|r| r.reason).collect();
         reasons.sort_unstable();
         reasons.dedup();
-        let warned = report.iter().filter(|r| r.is_warning()).count();
         self.set_nonfatal_error(
             &format!(
-                "网络场景：{} 条规则本次未生成，{warned} 条规则可能永不命中（原因：{}）。请到「规则」页检查网络场景。",
-                report.len() - warned,
+                "网络场景：{} 条规则本次未生成（原因：{}）。请到「规则」页检查网络场景。",
+                report.len(),
                 reasons.join("、")
             ),
             code::NETWORK_PROFILE_RULES_PRUNED,
@@ -4067,7 +4056,7 @@ impl ProxyRuntime {
         update_in_port: u16,
         subscription_update_in_port: u16,
     ) -> Option<u16> {
-        if user_config.network_profiles.is_empty() {
+        if !user_config.network_profiles.iter().any(has_effective_ssids) {
             return None;
         }
         let excl = PortExclusions {
@@ -4400,7 +4389,6 @@ impl ProxyRuntime {
         probe_proxy_port: Option<u16>,
         pool_ports: &[u16],
         config: &Value,
-        system_dns_takeover_active: bool,
     ) -> GenerateConfigDeps {
         let dir = self.config.dir();
         // A2/C13：日志两轴跟随 config（此前硬编码 Info + 不落 disableLogFile）。
@@ -4479,14 +4467,6 @@ impl ProxyRuntime {
             is_valid_srs_fn: is_valid_srs_file,
             // C12：真枚举本机所有非回环接口 CIDR（连入来源排除 guard / bypassLAN carve guard / mesh 重叠告警）。
             own_lan_cidrs: enumerate_own_lan_cidrs(),
-            // 网络场景 auto 探测源的「mac + TUN + 接管系统 DNS 生效」运行期事实，由起核腿用 C7 接管门
-            // 的**同一组输入**算好传进来（[`system_dns_takeover_active`](super::dns_takeover::system_dns_takeover_active)）。
-            //
-            // 刻意**不**在本装配体里读 `dnsConfig.takeoverSystemDns`：spec §4.4 定了它不进 norm 投影
-            // （进投影会改变 `config_generation_norm` 的投影面），而本装配体里读到的每个键都必须对 norm
-            // 可见（`every_generation_input_key_is_visible_to_norm`）。代价：运行中只改接管开关不会让
-            // 场景 auto 源的解析结果进 pending —— 与接管开关本身「下次起核才生效」同一口径。
-            system_dns_takeover_active,
             // R4：本会话 dhcp transport 已被剔除（起核报 `missing monitor for auto DHCP` 后的兜底重试）。
             // 运行时状态，不是配置键；每次 `start_inner` 入口复位。
             netenv_dhcp_suppressed: self.netenv_dhcp_suppressed.load(Ordering::SeqCst),
@@ -4503,24 +4483,22 @@ impl ProxyRuntime {
 
     /// 「本机解析后的探测源」查询（IPC `network_profile_resolved_sources` 的真值，spec §4.4 末条）。
     ///
-    /// 每个场景一项，与生成侧**同一判据**（`network_env::resolved_probe`）、同一组本机输入：平台取
-    /// [`platform_tag`]（与 `generate_deps` 同源）、TUN 取 `raw` 里的代理模式、接管事实走
-    /// [`system_dns_takeover_active`]（与起核腿同一函数）、R4 会话态取本运行时的标志。
-    /// `raw` = 磁盘上的当前配置（即下次起核会用的那份）。
+    /// Report a running observation only for the saved scene's exact SSID set.
     pub(crate) fn network_profile_resolved_sources(
         &self,
         raw: &Value,
     ) -> Result<Vec<ResolvedProbe>, String> {
-        let (user_config, facts) = self.network_probe_facts(raw)?;
+        let user_config: UserConfig = serde_json::from_value(raw.clone())
+            .map_err(|e| format!("配置解析失败（UserConfig）: {e}"))?;
         Ok(user_config
             .network_profiles
             .iter()
             .map(|profile| {
-                let mut probe = resolved_probe(profile, &facts);
-                // 命中态只对「按磁盘配置本机可用」的场景给出：不可用的场景下次起核就没有规则，
-                // 运行核里残留的结果不该再显示成「在该网络」。
+                let mut probe = resolved_probe(profile);
                 if probe.available {
-                    probe.matched = self.network_profile_matched(&profile.id);
+                    probe.matched = self
+                        .network_canary
+                        .matched(&profile.id, &effective_ssids(profile));
                 }
                 probe
             })
@@ -4528,29 +4506,20 @@ impl ProxyRuntime {
     }
 
     /// 内置解析器 `builtin-netenv-dhcp` 在本机本次是否可用（IPC `network_profile_builtin_dhcp_status`）。
-    /// 判据与生成侧 B 同一个函数（`ProbeFacts::dhcp_unavailable`），输入同 [`Self::network_profile_resolved_sources`]。
+    /// Uses the same DHCP availability check as configuration generation.
     pub(crate) fn network_profile_builtin_dhcp_status(
         &self,
         raw: &Value,
     ) -> Result<BuiltinDhcpStatus, String> {
-        let (_, facts) = self.network_probe_facts(raw)?;
-        Ok(builtin_dhcp_status(&facts))
-    }
-
-    /// 两个查询接口共用的本机输入：平台取 [`platform_tag`]（与 `generate_deps` 同源）、TUN 取 `raw`
-    /// 的代理模式、接管事实走 [`system_dns_takeover_active`]（与起核腿同一函数）、R4 会话态取本运行时标志。
-    fn network_probe_facts(&self, raw: &Value) -> Result<(UserConfig, ProbeFacts), String> {
         let user_config: UserConfig = serde_json::from_value(raw.clone())
             .map_err(|e| format!("配置解析失败（UserConfig）: {e}"))?;
         let platform = Platform::parse(platform_tag());
         let tun = user_config.proxy_mode_type.effective_on(platform).is_tun();
-        let facts = ProbeFacts {
+        Ok(builtin_dhcp_status(&ProbeFacts {
             platform,
             tun,
-            takeover_active: system_dns_takeover_active(platform, tun, dns_takeover_enabled(raw)),
             dhcp_suppressed: self.netenv_dhcp_suppressed.load(Ordering::SeqCst),
-        };
-        Ok((user_config, facts))
+        }))
     }
 
     fn kernel_gate_cache_hit(&self, record: &KernelGateCacheRecord) -> bool {

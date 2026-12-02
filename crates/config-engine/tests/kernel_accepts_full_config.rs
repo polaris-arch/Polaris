@@ -478,7 +478,7 @@ fn bundled_core_accepts_android_package_name_app_rules() {
     );
 }
 
-/// 网络场景规则全形态（system/dhcp × DNS/流量 × inline/logical/外化）逐平台生成，完整配置喂 `check`。
+/// Check saved SSID scenes across DNS, inline/logical traffic rules and external rule sets.
 ///
 /// `check` 只 decode + initialize，**拦不住环境项的坏引用**（Start 才解析，spec K3）——那一格归
 /// `network_profile_runtime` 起核门。本门锁的是另一件事：环境项的键名/值形态、外化外层规则、
@@ -509,17 +509,16 @@ fn bundled_core_accepts_network_profile_rules_in_every_shape() {
         }
         rule
     };
-    // (平台, 模式, 接管, 场景 A 的 probe, 场景 B 的 probe, 期望生成 dns-netenv)
     let shapes = [
-        ("linux", "tun", false, "system", "dhcp", true),
-        ("win32", "systemProxy", false, "auto", "system", true),
-        ("darwin", "tun", true, "auto", "system", true),
-        ("darwin", "systemProxy", false, "system", "auto", false),
+        ("linux", "tun", true),
+        ("win32", "systemProxy", false),
+        ("darwin", "tun", false),
+        ("darwin", "systemProxy", false),
     ];
     let Some(core) = core_or_skip("网络场景规则完整配置门") else {
         return;
     };
-    for (platform, mode, takeover, probe_a, probe_b, want_netenv) in shapes {
+    for (platform, mode, want_netenv) in shapes {
         let name = format!("网络场景全形态 {platform}/{mode}");
         let mut rules = Vec::new();
         for (profile, tag) in [("np-a", "a"), ("np-b", "b")] {
@@ -558,10 +557,8 @@ fn bundled_core_accepts_network_profile_rules_in_every_shape() {
             "configSchemaVersion": 4, "servers": [], "selectedServerId": "__direct__",
             "proxyMode": "smart", "proxyModeType": mode,
             "networkProfiles": [
-                {"id": "np-a", "name": "A", "match": {"dnsServerCidrs": ["10.20.0.0/16"],
-                    "searchDomains": ["corp.example"]}, "probe": probe_a},
-                {"id": "np-b", "name": "B", "match": {"dnsServerCidrs": ["10.30.0.0/16", "fd00::/8"],
-                    "searchDomains": ["b.corp.example"]}, "probe": probe_b},
+                {"id": "np-a", "name": "A", "match": {"ssids": ["Office", " Office 2"]}},
+                {"id": "np-b", "name": "B", "match": {"ssids": ["Home"]}},
             ],
             "customRules": rules,
             "dnsRules": dns_rules,
@@ -576,7 +573,6 @@ fn bundled_core_accepts_network_profile_rules_in_every_shape() {
             input,
         };
         let mut deps = full_config_deps(&case, &temp);
-        deps.system_dns_takeover_active = takeover;
         // N4：canary 探针（回环 UDP direct 入站 + hijack-dns + canary DNS 规则）一并过四平台 check。
         deps.network_canary_port = Some(19553);
         let outcome = generate_sing_box_config_with_report(&case.input, &BTreeMap::new(), &deps)
@@ -606,21 +602,20 @@ fn bundled_core_accepts_network_profile_rules_in_every_shape() {
             .as_array()
             .unwrap()
             .iter()
-            .filter(|r| r.to_string().contains("\"dns_se"))
+            .filter(|r| r.to_string().contains("\"wifi_ssid\""))
             .count();
-        // 6 条流量规则 × 2 判据 = 12 条（外化/inline/logical 各 4）。
-        assert_eq!(route_env, 12, "{name}：流量环境规则条数不对");
+        assert_eq!(route_env, 6, "{name}：流量环境规则条数不对");
         let ext_outer = value["route"]["rules"]
             .as_array()
             .unwrap()
             .iter()
             .filter(|r| {
                 r["rule_set"].to_string().contains("custom-rule-")
-                    && r.to_string().contains("\"dns_se")
+                    && r.to_string().contains("\"wifi_ssid\"")
             })
             .count();
         assert_eq!(
-            ext_outer, 4,
+            ext_outer, 2,
             "{name}：外化规则的环境项必须在外层 rule_set 规则上"
         );
         assert!(

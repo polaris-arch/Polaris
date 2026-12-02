@@ -1840,6 +1840,7 @@ fn empty_matcher() -> RouteRule {
         tls_spoof_method: None,
         dns_server_address: None,
         dns_search_domain: None,
+        wifi_ssid: None,
         type_field: None,
         mode: None,
         rules: None,

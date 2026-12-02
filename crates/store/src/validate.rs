@@ -335,7 +335,7 @@ pub fn validate_for_save(value: &Value) -> Result<(), crate::StoreError> {
     }
 
     validate_raw_mesh_inbound_policies(value)?;
-    use polaris_config_engine::user_config::{is_valid_search_domain, BUILTIN_NETENV_DHCP_ID};
+    use polaris_config_engine::user_config::BUILTIN_NETENV_DHCP_ID;
     for key in ["dnsServers", "dnsServerGroups", "networkProfiles"] {
         let squatted = value
             .get(key)
@@ -346,40 +346,6 @@ pub fn validate_for_save(value: &Value) -> Result<(), crate::StoreError> {
         if squatted {
             return Err(crate::StoreError::validation(format!(
                 "{key}: id \"{BUILTIN_NETENV_DHCP_ID}\" is reserved for the built-in DHCP resolver"
-            )));
-        }
-    }
-    for profile in value
-        .get("networkProfiles")
-        .and_then(Value::as_array)
-        .into_iter()
-        .flatten()
-    {
-        let id = profile.get("id").and_then(Value::as_str).unwrap_or("");
-        let values = |field: &str| -> Vec<&str> {
-            profile
-                .get("match")
-                .and_then(|m| m.get(field))
-                .and_then(Value::as_array)
-                .into_iter()
-                .flatten()
-                .filter_map(Value::as_str)
-                .collect()
-        };
-        if let Some(bad) = values("dnsServerCidrs")
-            .into_iter()
-            .find(|v| !is_valid_ip_cidr(v.trim()))
-        {
-            return Err(crate::StoreError::validation(format!(
-                "networkProfiles[{id}].match.dnsServerCidrs: invalid CIDR or IP \"{bad}\""
-            )));
-        }
-        if let Some(bad) = values("searchDomains")
-            .into_iter()
-            .find(|v| !is_valid_search_domain(v))
-        {
-            return Err(crate::StoreError::validation(format!(
-                "networkProfiles[{id}].match.searchDomains: invalid domain \"{bad}\""
             )));
         }
     }
@@ -495,6 +461,35 @@ fn validate_real_query_fallback_reference(
 }
 
 /// 写入前检查原值，不能让安全策略经宽容清洗变成旧的无限制语义。
+pub(crate) fn validate_raw_network_profile_ssids(value: &Value) -> Result<(), crate::StoreError> {
+    use polaris_config_engine::user_config::is_valid_wifi_ssid;
+
+    for profile in value
+        .get("networkProfiles")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+    {
+        let Some(ssids) = profile
+            .get("match")
+            .and_then(|criteria| criteria.get("ssids"))
+        else {
+            continue;
+        };
+        if !ssids.as_array().is_some_and(|ssids| {
+            ssids
+                .iter()
+                .all(|ssid| ssid.as_str().is_some_and(is_valid_wifi_ssid))
+        }) {
+            let id = profile.get("id").and_then(Value::as_str).unwrap_or("");
+            return Err(crate::StoreError::validation(format!(
+                "networkProfiles[{id}].match.ssids must be an array of Wi-Fi SSIDs of 1–32 bytes"
+            )));
+        }
+    }
+    Ok(())
+}
+
 pub(crate) fn validate_raw_mesh_inbound_policies(value: &Value) -> Result<(), crate::StoreError> {
     use polaris_config_engine::user_config::server_config::{
         mesh_inbound_policy_shape_ok, validate_mesh_inbound_policy, ServerConfig,

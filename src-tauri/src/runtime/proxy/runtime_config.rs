@@ -3047,18 +3047,6 @@ impl ProxyRuntime {
         else {
             return decline(RuntimeApplyResult::status("unconfirmed"));
         };
-        if baseline.pairing.client_impact_policy_version == CLIENT_IMPACT_POLICY_VERSION {
-            // Calculation input only. The physical controller snapshot and its
-            // receipt remain separate host authority, checked before Core Apply.
-            deps.system_dns_takeover_active = super::dns_takeover::system_dns_takeover_active(
-                self.helper.platform(),
-                typed
-                    .proxy_mode_type
-                    .effective_on(self.helper.platform())
-                    .is_tun(),
-                super::dns_takeover::dns_takeover_enabled(&candidate),
-            );
-        }
         // Ownership is fixed for this running generation. Host DNS enable/disable
         // is handled by the checked host-effect transaction, never an IPC snapshot.
         deps.linux_resolved_external = baseline.deps.linux_resolved_external;
@@ -3157,7 +3145,10 @@ impl ProxyRuntime {
         let bindings = binding_plan.bindings.clone();
         if baseline.pairing.client_impact_policy_version == CLIENT_IMPACT_POLICY_VERSION
             && deps.network_canary_port.is_none()
-            && !typed.network_profiles.is_empty()
+            && typed
+                .network_profiles
+                .iter()
+                .any(polaris_config_engine::builder::network_env::has_effective_ssids)
         {
             // Reuse the startup UDP allocator/exclusions; Core still reserves
             // and binds the real socket transactionally, including collision rollback.
@@ -3200,11 +3191,10 @@ impl ProxyRuntime {
                 Some((node.reason, "outbounds"))
             } else if !outcome.pruned_rule_set_tags.is_empty() {
                 Some((super::code::RULE_RESOURCES_MISSING, "route.rule_set"))
-            } else if outcome
-                .pruned_env_rules
-                .iter()
-                .any(|rule| !rule.is_warning())
-            {
+            } else if outcome.pruned_env_rules.iter().any(|rule| {
+                rule.reason
+                    != polaris_config_engine::builder::network_env::PRUNE_PROFILE_REF_INVALID
+            }) {
                 Some((super::code::NETWORK_PROFILE_RULES_PRUNED, "networkProfiles"))
             } else {
                 None
@@ -4870,16 +4860,6 @@ impl ProxyRuntime {
         if pending.network_canary.is_none() {
             return self.network_canary.observes(None);
         }
-        // The canary runs in the active graph and uses its real DNS transports.
-        // Conservatively re-probe when any DNS or host network input changed.
-        fn tun_inbounds(
-            graph: &SingBoxConfig,
-        ) -> impl Iterator<Item = &polaris_config_engine::singbox::Inbound> {
-            graph
-                .inbounds
-                .iter()
-                .filter(|inbound| inbound.type_field == "tun")
-        }
         let Ok(baseline) = self.runtime_config_baseline.read() else {
             return false;
         };
@@ -4889,28 +4869,6 @@ impl ProxyRuntime {
                     previous.observed_active.as_ref(),
                     pending.plan.expected.as_ref(),
                 )
-                && previous.generated.dns.is_some()
-                && previous.generated.dns == pending.generated.dns
-                && (previous.deps.system_dns_takeover_active
-                    == pending.deps.system_dns_takeover_active
-                    || pending.host_plan.as_ref().is_some_and(|plan| {
-                        // This reflects the target, not an accepted host DNS change yet.
-                        plan.effects
-                            .iter()
-                            .any(|effect| effect.kind == host_effects::HostEffectKind::Dns)
-                    }))
-                && previous.deps.lan_resolver_for_dns == pending.deps.lan_resolver_for_dns
-                && previous
-                    .generated
-                    .route
-                    .as_ref()
-                    .and_then(|route| route.auto_detect_interface)
-                    == pending
-                        .generated
-                        .route
-                        .as_ref()
-                        .and_then(|route| route.auto_detect_interface)
-                && tun_inbounds(&previous.generated).eq(tun_inbounds(&pending.generated))
                 && self
                     .network_canary
                     .observes(pending.network_canary.as_ref())

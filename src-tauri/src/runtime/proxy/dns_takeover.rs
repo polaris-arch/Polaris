@@ -128,44 +128,6 @@ pub(super) fn merge_runtime_host_projection(
     merged
 }
 
-pub(super) fn dns_effect_requires_precore_snapshot(
-    platform: Platform,
-    before: &UserConfig,
-    after: &UserConfig,
-    before_active: bool,
-    target_active: bool,
-    dhcp_suppressed: bool,
-) -> bool {
-    use polaris_config_engine::builder::network_env::{resolved_probe, ProbeFacts};
-    if platform != Platform::Mac || before_active == target_active {
-        return false;
-    }
-    let before_facts = ProbeFacts {
-        platform,
-        tun: true,
-        takeover_active: before_active,
-        dhcp_suppressed,
-    };
-    let target_facts = ProbeFacts {
-        takeover_active: target_active,
-        ..before_facts
-    };
-    let changed_in = |config: &UserConfig| {
-        let mut seen = std::collections::BTreeSet::new();
-        config
-            .network_profiles
-            .iter()
-            .filter(|profile| !profile.id.trim().is_empty() && seen.insert(profile.id.clone()))
-            .any(|profile| {
-                let before = resolved_probe(profile, &before_facts);
-                let target = resolved_probe(profile, &target_facts);
-                before.available != target.available
-                    || before.available && before.probe_source != target.probe_source
-            })
-    };
-    changed_in(before) || changed_in(after)
-}
-
 pub(super) fn host_result(
     preview: HostEffectPreview,
     expected_operation: &str,
@@ -286,7 +248,7 @@ impl ProxyRuntime {
         if host_epoch & 1 != 0 {
             return Err(Box::new(RuntimeApplyResult::status("conflict")));
         }
-        let mut strategy = if core_changes {
+        let strategy = if core_changes {
             HostEffectStrategy::AfterCoreCommit
         } else {
             HostEffectStrategy::HostOnly
@@ -341,22 +303,6 @@ impl ProxyRuntime {
                 });
                 recipe.linux_dns = Some(prepared);
             } else if platform == Platform::Mac {
-                let before_active = before.proxy_mode_type.effective_on(platform).is_tun()
-                    && dns_takeover_enabled(&old_host) != Some(false);
-                let dhcp_suppressed = self
-                    .runtime_accepted_host_deps(generation)
-                    .ok_or_else(|| RuntimeApplyResult::status("unconfirmed"))?
-                    .netenv_dhcp_suppressed;
-                if dns_effect_requires_precore_snapshot(
-                    platform,
-                    &before,
-                    &after,
-                    before_active,
-                    target_active,
-                    dhcp_suppressed,
-                ) {
-                    strategy = HostEffectStrategy::NeedsSnapshotBeforeCore;
-                }
                 let physical_lan_resolver = self
                     .runtime_accepted_host_deps(generation)
                     .and_then(|deps| deps.lan_resolver_for_dns);
@@ -521,14 +467,14 @@ impl ProxyRuntime {
     ) -> TakeoverReceipt {
         let mut after_restore = false;
         if prepared.needs_prior_restore() {
-            let (owner, restored, changed) = match self.dns_controller.lock() {
+            let (owner, restored) = match self.dns_controller.lock() {
                 Ok(mut controller)
                     if self.runtime_host_execution_is_current(execution)
                         && controller.effect_facts_match(prepared).unwrap_or(false) =>
                 {
                     let owner = controller.exact_marker_operation_id();
-                    let changed = controller.restore_dns_with_change();
-                    (owner, !controller.has_marker(), changed)
+                    controller.restore_dns();
+                    (owner, !controller.has_marker())
                 }
                 _ => {
                     return host_leaf_failure(
@@ -539,7 +485,7 @@ impl ProxyRuntime {
                 }
             };
             if let Some(owner) = &owner {
-                self.record_observed_dns_restore(owner, restored, changed);
+                self.record_runtime_dns_restore_result(owner, restored);
             }
             if !restored {
                 let mut result = host_leaf_failure(
@@ -603,18 +549,14 @@ impl ProxyRuntime {
     ) -> TakeoverReceipt {
         let mut after_restore = false;
         if prepared.needs_prior_restore() {
-            let (owner, restored, changed) = match self.linux_resolved_controller.lock() {
+            let (owner, restored) = match self.linux_resolved_controller.lock() {
                 Ok(mut controller)
                     if self.runtime_host_execution_is_current(execution)
                         && controller.effect_facts_match(prepared).unwrap_or(false) =>
                 {
                     let owner = controller.exact_marker_operation_id();
                     let result = controller.restore_with_change();
-                    (
-                        owner,
-                        result.is_ok() && !controller.has_marker(),
-                        result == Ok(true),
-                    )
+                    (owner, result.is_ok() && !controller.has_marker())
                 }
                 _ => {
                     return host_leaf_failure(
@@ -625,7 +567,7 @@ impl ProxyRuntime {
                 }
             };
             if let Some(owner) = &owner {
-                self.record_observed_dns_restore(owner, restored, changed);
+                self.record_runtime_dns_restore_result(owner, restored);
             }
             if !restored {
                 let mut result = host_leaf_failure(
@@ -1119,7 +1061,7 @@ impl ProxyRuntime {
                 (owner, result, retired)
             };
             if let Some(owner) = owner {
-                self.record_observed_dns_restore(&owner, retired, result == Ok(true));
+                self.record_runtime_dns_restore_result(&owner, retired);
             }
             result?;
             return if retired {
@@ -1128,34 +1070,22 @@ impl ProxyRuntime {
                 Err("Linux DNS restoration marker remains".into())
             };
         }
-        let (owner, retired, changed) = {
+        let (owner, retired) = {
             let mut controller = self
                 .dns_controller
                 .lock()
                 .map_err(|error| format!("DNS controller poisoned: {error}"))?;
             let owner = controller.exact_marker_operation_id();
-            let changed = controller.restore_dns_with_change();
-            (owner, !controller.has_marker(), changed)
+            controller.restore_dns();
+            (owner, !controller.has_marker())
         };
         if let Some(owner) = owner {
-            self.record_observed_dns_restore(&owner, retired, changed);
+            self.record_runtime_dns_restore_result(&owner, retired);
         }
         if !retired {
             return Err("DNS restoration or marker retirement unconfirmed".into());
         }
         Ok(())
-    }
-
-    pub(super) fn record_observed_dns_restore(&self, owner: &str, retired: bool, changed: bool) {
-        let Some(generation) = self.record_runtime_dns_restore_result(owner, retired) else {
-            return;
-        };
-        if changed && !self.gate.is_busy() {
-            let _publication = self.gate.lock_generation_publication();
-            if self.gate.generation() == generation && !self.gate.is_busy() && self.core_running() {
-                self.invalidate_network_canary();
-            }
-        }
     }
 
     /// Strict exit/account retirement must retain any unresolved recovery authority.
@@ -1450,17 +1380,4 @@ pub(super) fn host_dns_takeover_changed(platform: Platform, old: &Value, new: &V
         mode.effective_on(platform).is_tun() && dns_takeover_enabled(config) != Some(false)
     };
     active(old) != active(new)
-}
-
-/// 网络场景 auto 探测源要的运行期事实「macOS + TUN + 接管系统 DNS 生效」（spec §4.4）。
-///
-/// 与起核尾 C7 接管门同一组输入、同一口径（`is_tun && takeover != Some(false)`），只多一个平台前提：
-/// Linux 的接管加在 TUN link 上、不影响物理网卡 link 的 `local` 取值，Windows TUN 下不接管 —— 只有 mac
-/// 的 `networksetup` 接管会让 `local` 看到受控 IP。起核腿与「本机解析后的探测源」查询接口都只调它。
-pub(super) fn system_dns_takeover_active(
-    platform: polaris_helper_proto::Platform,
-    is_tun: bool,
-    takeover: Option<bool>,
-) -> bool {
-    platform == polaris_helper_proto::Platform::Mac && is_tun && takeover != Some(false)
 }

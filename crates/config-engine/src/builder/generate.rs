@@ -198,15 +198,8 @@ pub struct GenerateConfigDeps {
     pub is_valid_srs_fn: fn(&str) -> bool,
     /// 本机所有非回环接口 CIDR（buildInbounds own_lan_cidrs）。Polaris getOwnLanCidrs。
     pub own_lan_cidrs: Vec<String>,
-    /// 运行期事实「macOS + TUN + 接管系统 DNS 生效」（网络场景 `auto` 探测源据此选 dhcp，见
-    /// [`crate::builder::network_env::resolve_probe_source`]）。
-    ///
-    /// **经 deps 注入而不进 `DnsConfig` 投影**：把 `takeoverSystemDns` 加进投影会改变
-    /// `config_generation_norm` 的投影面（额外的行为变化）。无场景规则时本值不影响任何输出。
-    pub system_dns_takeover_active: bool,
     /// 本次会话 dhcp transport（`dns-netenv`）已被运行时剔除：起核报 `missing monitor for auto DHCP`
-    /// 后兜底重试一次时置 `true`（spec R4）。解析为 dhcp 的场景规则与引用内置 `builtin-netenv-dhcp`
-    /// 的 DNS 规则本次都不生成并进报告。无场景/无内置解析器引用时本值不影响任何输出。
+    /// 后兜底重试一次时置 `true`。引用内置 `builtin-netenv-dhcp` 的 DNS 规则不生成并进报告。
     pub netenv_dhcp_suppressed: bool,
     /// 网络场景 canary 探针的回环 UDP 端口（spec §6.3 方案 2）。`None` = 不生成 canary；`Some` 也只在
     /// 有可出 canary 的场景时才生成入站与规则（[`crate::builder::network_env::apply_network_canaries`]），
@@ -641,7 +634,6 @@ fn generate_base_config(
         is_valid_srs_fn: deps.is_valid_srs_fn,
         // ext JSON source 存在性走 existsSync 等价（生产真 FS）。见 RouteConfigDeps 处同款说明。
         exists_fn: crate::builder::custom_rule_files::ext_rule_file_exists,
-        system_dns_takeover_active: deps.system_dns_takeover_active,
         netenv_dhcp_suppressed: deps.netenv_dhcp_suppressed,
     };
     let mut dns = build_dns_config(config, &id_to_tag_map, &dns_deps);
@@ -695,8 +687,6 @@ fn generate_base_config(
         }
     }
 
-    // 网络场景环境项按**已生成的** DNS server 预解析（第一道防线：只引用类型合格、确实生成了的 tag）。
-    // DNS builder 内部以同一函数、同一 server 集自建一份，二者同源。
     let network_env = NetworkEnv::new(
         &config.network_profiles,
         &ProbeFacts {
@@ -708,10 +698,8 @@ fn generate_base_config(
                 .proxy_mode_type
                 .effective_on(Platform::parse(deps.platform.as_str()))
                 .is_tun(),
-            takeover_active: deps.system_dns_takeover_active,
             dhcp_suppressed: deps.netenv_dhcp_suppressed,
         },
-        &dns.servers,
     );
 
     // ── 7. buildInbounds（L3534-3541）───────────────────────────────────────────
@@ -866,19 +854,13 @@ fn generate_base_config(
     let mut pruned_env_rules = builder_skipped_rules(config, &network_env);
     pruned_env_rules.extend(prune_invalid_env_condition_refs(&mut singbox));
     if !pruned_env_rules.is_empty() {
-        let warned = pruned_env_rules.iter().filter(|r| r.is_warning()).count();
         (deps.log)(
             LogLevel::Warn,
-            &format!(
-                "网络场景：{} 条规则因场景失效/探测源不可用/环境引用不合格未生成，{warned} 条带告警照常生成",
-                pruned_env_rules.len() - warned
-            ),
+            &format!("网络场景：本次有 {} 条规则未生成", pruned_env_rules.len()),
         );
     }
 
-    // ── 12c. 网络场景 canary 探针（spec §6.3 方案 2）：回环 UDP 入站 + hijack-dns + dns.rules 最前的
-    // canary 规则。放在后置剪枝**之后**：canary 的环境项来自同一份已按生成 server 集校验过的
-    // `network_env`，不能让剪枝把正向规则剔掉而留下兜底（那会把「不知道」报成「不在该网络」）。
+    // 12c. Observe the running Core Wi-Fi matcher over its isolated DNS inbound.
     let network_canary =
         apply_network_canaries(&mut singbox, &network_env, deps.network_canary_port);
     let network_canary_required = network_canary.is_some() || network_env.has_canary_candidates();

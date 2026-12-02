@@ -12,7 +12,7 @@ use std::collections::BTreeMap;
 use crate::builder::custom_rule_files::{
     cond_matcher_fields, custom_rule_file_base, is_ext_type, plan_custom_rule, RulePlan,
 };
-use crate::builder::network_env::{EnvCondition, NetworkEnv, RuleEnv};
+use crate::builder::network_env::{apply_ssids_to_route_fields, NetworkEnv, RuleEnv};
 use crate::singbox::{RouteRule, RuleSet};
 use crate::user_config::builtin_geo_rulesets::resolve_builtin_rule_set_ref_meta;
 use crate::user_config::log_level::LogLevel;
@@ -461,10 +461,9 @@ pub fn build_custom_rules(
         if !rule.enabled {
             continue;
         }
-        // 网络场景：按判据展开成至多 2 份完整规则序列（每份一种环境项）；引用失效 ⇒ 整条不生成。
-        let env_variants: Vec<Option<EnvCondition>> = match deps.network_env.for_rule(rule) {
-            RuleEnv::Unconditional => vec![None],
-            RuleEnv::Conditions(conditions) => conditions.into_iter().map(Some).collect(),
+        let ssids = match deps.network_env.for_rule(rule) {
+            RuleEnv::Unconditional => None,
+            RuleEnv::Ssids(ssids) => Some(ssids),
             RuleEnv::Skip(reason) => {
                 deps.log_warn(&format!("{reason}:{}", rule.id));
                 continue;
@@ -542,11 +541,11 @@ pub fn build_custom_rules(
                     serde_json::Value::Array(vec![serde_json::Value::from(ext_base.clone())]),
                 );
                 // 环境项只加在外层 `{rule_set}` 规则上，绝不写进 `<base>.json`（headless 不支持，decode 即拒）。
-                emit_route_variants(
+                emit_route_rule(
                     &mut resolve_rules,
                     &mut rules,
                     ext_fields,
-                    &env_variants,
+                    ssids,
                     &resolve_plan,
                     rule,
                     id_to_tag_map,
@@ -659,11 +658,11 @@ pub fn build_custom_rules(
             None => continue,
         };
 
-        emit_route_variants(
+        emit_route_rule(
             &mut resolve_rules,
             &mut rules,
             final_fields,
-            &env_variants,
+            ssids,
             &resolve_plan,
             rule,
             id_to_tag_map,
@@ -679,41 +678,38 @@ pub fn build_custom_rules(
     }
 }
 
-/// 一条用户规则的匹配字段 → 每个环境变体一份「resolve 兼容规则 + 终结动作规则」。
+/// Attach the scene before copying matchers into the resolve and action rules.
 ///
 /// 环境项在 `append_resolve_rule` **之前**注入：v1-v3 resolve 兼容规则复制的是注入后的字段，自动继承。
 #[allow(clippy::too_many_arguments)]
-fn emit_route_variants(
+fn emit_route_rule(
     resolve_rules: &mut Vec<RouteRule>,
     rules: &mut Vec<RouteRule>,
-    fields: RouteFields,
-    env_variants: &[Option<EnvCondition>],
+    mut fields: RouteFields,
+    ssids: Option<&[String]>,
     resolve_plan: &ResolvePlan,
     rule: &Rule,
     id_to_tag_map: &BTreeMap<String, String>,
     selected_server_tag: &str,
     arch: &str,
 ) {
-    for env in env_variants {
-        let mut fields = fields.clone();
-        if let Some(env) = env {
-            env.apply_to_route_fields(&mut fields);
-        }
-        append_resolve_rule(resolve_rules, fields.clone(), resolve_plan);
-        if let Some(action) = rule.route_action() {
-            apply_rule_action(
-                &mut fields,
-                action,
-                rule.route_target_server_id(),
-                id_to_tag_map,
-                selected_server_tag,
-                Some(&rule.id),
-                rule.tls_spoof.as_deref(),
-                rule.tls_spoof_method.as_deref(),
-                arch,
-            );
-            rules.push(fields_to_route_rule(fields));
-        }
+    if let Some(ssids) = ssids {
+        apply_ssids_to_route_fields(&mut fields, ssids);
+    }
+    append_resolve_rule(resolve_rules, fields.clone(), resolve_plan);
+    if let Some(action) = rule.route_action() {
+        apply_rule_action(
+            &mut fields,
+            action,
+            rule.route_target_server_id(),
+            id_to_tag_map,
+            selected_server_tag,
+            Some(&rule.id),
+            rule.tls_spoof.as_deref(),
+            rule.tls_spoof_method.as_deref(),
+            arch,
+        );
+        rules.push(fields_to_route_rule(fields));
     }
 }
 

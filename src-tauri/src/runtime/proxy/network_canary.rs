@@ -1,20 +1,6 @@
-//! 网络场景命中态：内核 canary 探针（spec §6.3 方案 2，N4）。
-//!
-//! 内核没有任何 API 能读出 transport 当前拿到的 DNS 地址或搜索域（spec K9），所以「当前是否处在该网络」
-//! 只能让**内核亲自求值**：生成器给每个可用场景写一组 canary DNS 规则 + 一个只听 127.0.0.1 的 UDP
-//! `direct` 入站（`builder::network_env::apply_network_canaries`），本模块向该入站发 DNS 查询 ——
-//! A 127.0.0.1 = 命中，NXDOMAIN = 未命中，其余（超时 / 核没起 / 应答畸形）= 未知。
-//!
-//! - **不读核日志**：隐私模式把核日志抬到 ≥warn 后照样工作（spec §6.3 方案 3 的缺陷不在这条路上）。
-//! - **周期 + 网络变化即时**：每 [`CANARY_PROBE_INTERVAL`] 探一轮；网络变化先把全部结果置为未知、再立即
-//!   探一轮（[`NetworkCanaryState::invalidate`]）。dhcp 源的首次失败是粘滞的（spec K7 / R1），canary
-//!   如实报「未命中」—— 这正是 R1 要的可见性。
-//! - **运行核为准**：探的是**正在跑的那个核**的配置（起核就绪时 [`NetworkCanaryState::arm`] 换上本次
-//!   生成的 canary 表），不是磁盘上的下一份。核停 / 崩溃 ⇒ [`NetworkCanaryState::disarm`]，全部未知。
-//!
-//! 结果变化时经 `ProxyErrorEmitter::emit_network_profile_match_changed` 发一个**无载荷**信号，渲染端据此
-//! 重拉 `network_profile_resolved_sources`（其 `matched` 字段由 [`NetworkCanaryState::matched`] 填入）——
-//! 与 `onLifecycle` 等既有推送同一约定：事件是变更信号，payload 不复制易过期的快照。
+//! Current Wi-Fi scene observations from the running Core's loopback probe.
+//! A 127.0.0.1 is a match, NXDOMAIN is a confirmed miss, and other replies
+//! (including SERVFAIL, error, or no reply) leave the association unknown.
 
 use std::collections::BTreeMap;
 use std::future::Future;
@@ -104,8 +90,18 @@ impl NetworkCanaryState {
     }
 
     /// 某场景当前的命中态（`None` = 未知 / 本次没有它的 canary）。
-    pub(crate) fn matched(&self, profile_id: &str) -> Option<bool> {
-        self.lock().matches.get(profile_id).copied().flatten()
+    pub(crate) fn matched(&self, profile_id: &str, ssids: &[String]) -> Option<bool> {
+        let inner = self.lock();
+        if !inner
+            .plan
+            .as_ref()?
+            .canaries
+            .iter()
+            .any(|canary| canary.profile_id == profile_id && canary.ssids == ssids)
+        {
+            return None;
+        }
+        inner.matches.get(profile_id).copied().flatten()
     }
 
     pub(super) fn observes(&self, next: Option<&NetworkCanaryPlan>) -> bool {
@@ -268,11 +264,6 @@ impl ProxyRuntime {
         if self.network_canary.invalidate() {
             self.emit_network_profile_match_changed();
         }
-    }
-
-    /// 某场景当前的命中态（`network_profile_resolved_sources` 的 `matched`）。
-    pub(super) fn network_profile_matched(&self, profile_id: &str) -> Option<bool> {
-        self.network_canary.matched(profile_id)
     }
 }
 

@@ -1,7 +1,4 @@
-//! 网络场景的只读查询：「本机解析后的探测源」（spec §4.4 末条 / §6.1 D8 第一期）。
-//!
-//! 场景本身的增删改沿用配置写入路径（`config_patch` 写 `networkProfiles` 整表，store 写入层做逐值
-//! 校验与保留 id 检查）；规则挂场景沿用规则 IPC（`networkProfileId` 字段，`rules_add/update` 校验引用存在）。
+//! Saved scene status and explicit user access to Android Wi-Fi permission.
 
 use tauri::State;
 
@@ -9,26 +6,39 @@ use crate::response::ApiResponse;
 use crate::runtime::AppRuntime;
 use polaris_config_engine::builder::network_env::{BuiltinDhcpStatus, ResolvedProbe};
 
-/// 每个网络场景在本机实际使用的探测源、是否可用、不可用/告警原因码。
-///
-/// 真值与生成侧同一判据（`ProxyRuntime::network_profile_resolved_sources` → `network_env::resolved_probe`），
-/// 渲染端只显示、不重算（两处各算一份会漂移）。读的是磁盘上的当前配置（下次起核会用的那份）。
+/// Read the saved scenes and the matching observations from the running Core.
 #[allow(
     clippy::needless_pass_by_value,
     reason = "Tauri IPC command owns its deserialized payload across the call"
 )]
 #[tauri::command]
-pub fn network_profile_resolved_sources(
+pub async fn network_profile_resolved_sources(
     state: State<'_, AppRuntime>,
-) -> ApiResponse<Vec<ResolvedProbe>> {
-    let cfg = match state.config().load_full() {
-        Ok(c) => c,
-        Err(e) => return ApiResponse::err(format!("{e}")),
+) -> Result<ApiResponse<Vec<ResolvedProbe>>, ()> {
+    let list = {
+        let cfg = match state.config().load_full() {
+            Ok(c) => c,
+            Err(e) => return Ok(ApiResponse::err(format!("{e}"))),
+        };
+        match state.proxy().network_profile_resolved_sources(&cfg) {
+            Ok(list) => list,
+            Err(e) => return Ok(ApiResponse::err(e)),
+        }
     };
-    match state.proxy().network_profile_resolved_sources(&cfg) {
-        Ok(list) => ApiResponse::ok(list),
-        Err(e) => ApiResponse::err(e),
-    }
+    #[cfg(target_os = "android")]
+    let list = {
+        let mut list = list;
+        if list.iter().any(|source| source.available) {
+            let permission = crate::runtime::proxy::android_bridge::wifi_scene_permission()
+                .await
+                .ok();
+            for source in &mut list {
+                source.set_wifi_permission(permission);
+            }
+        }
+        list
+    };
+    Ok(ApiResponse::ok(list))
 }
 
 /// 内置解析器「当前网络 DHCP 下发的 DNS」（`builtin-netenv-dhcp`，D5）在本机是否可用。
@@ -50,4 +60,15 @@ pub fn network_profile_builtin_dhcp_status(
         Ok(status) => ApiResponse::ok(status),
         Err(e) => ApiResponse::err(e),
     }
+}
+
+#[tauri::command]
+pub async fn network_profile_request_wifi_permission() -> ApiResponse<serde_json::Value> {
+    #[cfg(target_os = "android")]
+    return match crate::runtime::proxy::android_bridge::request_wifi_scene_permission().await {
+        Ok(granted) => ApiResponse::ok(serde_json::json!({ "granted": granted })),
+        Err(error) => ApiResponse::err(error),
+    };
+    #[cfg(not(target_os = "android"))]
+    ApiResponse::err("Wi-Fi permission request is only available on Android")
 }

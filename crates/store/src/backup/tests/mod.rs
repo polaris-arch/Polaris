@@ -1381,19 +1381,45 @@ fn import_rule_with_missing_profile_keeps_reference_and_fails_closed() {
     use polaris_config_engine::builder::network_env::{
         NetworkEnv, ProbeFacts, RuleEnv, PRUNE_PROFILE_REF_INVALID,
     };
-    let user: polaris_config_engine::user_config::UserConfig =
-        serde_json::from_value(saved).expect("UserConfig");
     let facts = ProbeFacts {
         platform: polaris_config_engine::builder::Platform::Linux,
         tun: false,
-        takeover_active: false,
         dhcp_suppressed: false,
     };
-    let env = NetworkEnv::new(&user.network_profiles, &facts, &[]);
-    assert_eq!(
-        env.for_rule(&user.effective_traffic_rules()[0]),
-        RuleEnv::Skip(PRUNE_PROFILE_REF_INVALID)
-    );
+    let scope = |value: Value| {
+        let user: polaris_config_engine::user_config::UserConfig =
+            serde_json::from_value(value).expect("UserConfig");
+        let env = NetworkEnv::new(&user.network_profiles, &facts);
+        match env.for_rule(&user.effective_traffic_rules()[0]) {
+            RuleEnv::Skip(PRUNE_PROFILE_REF_INVALID) => None,
+            RuleEnv::Ssids(ssids) => Some(ssids.to_vec()),
+            other => panic!("unexpected scene condition {other:?}"),
+        }
+    };
+    assert_eq!(scope(saved.clone()), None);
+    let backup = json!({
+        "configSchemaVersion": 4,
+        "trafficRules": backup["trafficRules"],
+        "networkProfiles": [{
+            "id":"np-gone", "name":"Office", "enabled":true,
+            "match":{"dnsServerCidrs":["10.20.0.0/16"],"searchDomains":["corp.example"],"ssids":[""]},
+            "probe":"dhcp"
+        }]
+    });
+    let backup = parse_backup_content(&json!({"version": 1, "config": backup}).to_string())
+        .expect("read scene backup")
+        .config;
+    assert_eq!(backup["networkProfiles"][0]["match"]["ssids"], json!([]));
+    let restored = merge_categories(&saved, &backup, &[C::CustomRules]).config;
+    let saved = crate::ConfigStore::canonicalize_for_save(&restored).expect("legacy profile saves");
+    let reopened: Value = serde_json::from_str(&saved.to_string()).expect("reopen");
+    assert_eq!(reopened["networkProfiles"], backup["networkProfiles"]);
+    assert_eq!(reopened["trafficRules"][0]["networkProfileId"], "np-gone");
+    assert_eq!(scope(reopened.clone()), None);
+    let mut configured = reopened;
+    configured["networkProfiles"][0]["match"]["ssids"] = json!([" Office "]);
+    let configured = crate::ConfigStore::canonicalize_for_save(&configured).expect("add SSID");
+    assert_eq!(scope(configured), Some(vec![" Office ".into()]));
 }
 
 #[test]

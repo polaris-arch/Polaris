@@ -13,7 +13,7 @@ fn execution(runtime: &Arc<ProxyRuntime>, id: &str) -> HostEffectExecution {
     let mut desired = polaris_store::default_config();
     desired["mixedPort"] = json!(2080);
     desired["dnsConfig"]["takeoverSystemDns"] = json!(true);
-    let deps = runtime.generate_deps(9090, 0, 0, None, &[], &desired, false);
+    let deps = runtime.generate_deps(9090, 0, 0, None, &[], &desired);
     runtime
         .runtime_config_apply
         .lock()
@@ -1304,15 +1304,6 @@ fn stale_reconcile_and_foreign_restore_cannot_clear_or_rebind_current_dns_owner(
         runtime.host_effect_pending(),
         "running DNS policy is still owed after physical cleanup"
     );
-    let deps = runtime
-        .runtime_accepted_host_deps(execution.generation)
-        .unwrap();
-    assert!(
-        !runtime
-            .runtime_host_dns_generation_deps(execution.generation, &deps)
-            .unwrap()
-            .system_dns_takeover_active
-    );
 }
 
 #[test]
@@ -1351,31 +1342,10 @@ fn generation_uses_only_observed_host_dns_projection_and_preserves_other_core_de
     let mut core = runtime
         .runtime_accepted_host_deps(execution.generation)
         .unwrap();
-    core.system_dns_takeover_active = false;
     core.lan_resolver_for_dns = Some("192.168.1.1".into());
-    {
-        let mut state = runtime.runtime_config_apply.lock().unwrap();
-        state
-            .host
-            .accepted_deps
-            .as_mut()
-            .unwrap()
-            .system_dns_takeover_active = true;
-    }
-    assert!(
-        !runtime
-            .runtime_host_dns_generation_deps(execution.generation, &core)
-            .unwrap()
-            .system_dns_takeover_active
-    );
-    {
-        let mut state = runtime.runtime_config_apply.lock().unwrap();
-        state.host.accepted_dns_takeover = Some(true);
-    }
     let projected = runtime
         .runtime_host_dns_generation_deps(execution.generation, &core)
         .unwrap();
-    assert!(projected.system_dns_takeover_active);
     assert_eq!(projected.lan_resolver_for_dns, core.lan_resolver_for_dns);
     assert!(runtime
         .runtime_host_dns_generation_deps(execution.generation + 1, &core)

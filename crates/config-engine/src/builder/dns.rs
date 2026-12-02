@@ -12,8 +12,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use crate::builder::helpers::probe_pool_inbound_tag;
 use crate::builder::network_env::{
-    netenv_required, EnvCondition, NetworkEnv, ProbeFacts, RuleEnv, NETENV_DNS_TAG,
-    PRUNE_PROFILE_REF_INVALID,
+    netenv_required, NetworkEnv, ProbeFacts, RuleEnv, NETENV_DNS_TAG, PRUNE_PROFILE_REF_INVALID,
 };
 use crate::singbox::endpoint::Endpoint;
 use crate::singbox::DnsConfig;
@@ -489,9 +488,6 @@ pub struct DnsConfigDeps {
     /// **绝不复用 `is_valid_srs_fn`**：JSON 无 SRS 魔数，复用会使「落盘后 DNS ext 分支」100% 不可达。
     /// 生产默认注入 [`crate::builder::custom_rule_files::ext_rule_file_exists`]；对拍 fixture 注入固定值。
     pub exists_fn: fn(&str) -> bool,
-    /// 运行期事实「macOS + TUN + 接管系统 DNS 生效」（网络场景 auto 探测源解析用，见
-    /// [`crate::builder::network_env::resolve_probe_source`]）。
-    pub system_dns_takeover_active: bool,
     /// 本次会话 dhcp transport 已被运行时剔除（spec R4，见
     /// [`crate::builder::network_env::ProbeFacts::dhcp_suppressed`]）。
     pub netenv_dhcp_suppressed: bool,
@@ -507,7 +503,6 @@ impl DnsConfigDeps {
                 .proxy_mode_type
                 .effective_on(Platform::parse(&self.platform))
                 .is_tun(),
-            takeover_active: self.system_dns_takeover_active,
             dhcp_suppressed: self.netenv_dhcp_suppressed,
         }
     }
@@ -742,6 +737,7 @@ pub fn build_dns_config(
     id_to_tag_map: &BTreeMap<String, String>,
     deps: &DnsConfigDeps,
 ) -> DnsConfig {
+    let network_env = NetworkEnv::new(&config.network_profiles, &deps.probe_facts(config));
     let proxy_mode = proxy_mode_str(config);
 
     // 获取用户 DNS 配置，不存在则使用默认值（上游 `userDnsConfig = config.dnsConfig || {...}`）。
@@ -1034,9 +1030,7 @@ pub fn build_dns_config(
     // 独立 tag，**不复用 dns-lan**（dns-lan 一旦存在会改写 .lan/.arpa/captive 的解析路径，spec D9）。
     // 保留 id 被用户资源占用时（写入校验本应拦住，N2）tag 已存在：不再重复 push（重复 tag 会整核 FATAL），
     // 环境项对那个非 dhcp 的同名 transport 由类型判据剔除。
-    if !emitted_resource_tags.contains(NETENV_DNS_TAG)
-        && netenv_required(config, &deps.probe_facts(config))
-    {
+    if !emitted_resource_tags.contains(NETENV_DNS_TAG) && netenv_required(config, &network_env) {
         dns_servers.push(DnsServer {
             tag: NETENV_DNS_TAG.into(),
             type_field: Some("dhcp".into()),
@@ -1498,12 +1492,6 @@ pub fn build_dns_config(
         (!matcher.is_empty()).then_some(matcher)
     };
 
-    // 网络场景环境项：与流量侧同一函数、按本次已生成的 server 集解析（第一道防线）。
-    let network_env = NetworkEnv::new(
-        &config.network_profiles,
-        &deps.probe_facts(config),
-        &dns_config.servers,
-    );
     for rule in config.ordered_dns_rules() {
         if !rule.enabled || rule.effects.is_none() {
             continue;
@@ -1511,9 +1499,9 @@ pub fn build_dns_config(
         let Some(effect) = rule.dns_effect() else {
             continue;
         };
-        let env_variants: Vec<Option<EnvCondition>> = match network_env.for_rule(rule) {
-            RuleEnv::Unconditional => vec![None],
-            RuleEnv::Conditions(conditions) => conditions.into_iter().map(Some).collect(),
+        let ssids = match network_env.for_rule(rule) {
+            RuleEnv::Unconditional => None,
+            RuleEnv::Ssids(ssids) => Some(ssids),
             RuleEnv::Skip(reason) => {
                 deps.log_warn(&format!("{reason}:{}", rule.id));
                 continue;
@@ -1582,34 +1570,36 @@ pub fn build_dns_config(
             } else {
                 conditions.iter().filter_map(matcher_for).collect()
             };
-        // 展开（D2 OR）在规则级：每个环境变体产出一份完整规则序列。group 的 respond 不加环境项——
-        // 它靠 match_response 与本份 evaluate 联动，evaluate 没命中就不会产生该标签。
-        for env in &env_variants {
-            for matcher in &matchers {
-                let start = dns_rules.len();
-                append_dns_policy_action(
-                    &mut dns_rules,
-                    matcher.clone(),
-                    &action,
-                    rule.route_action(),
-                    config.dns_defaults.as_ref(),
-                    &config.dns_server_groups,
-                    &emitted_resource_tags,
-                    enable_fake_ip,
-                    &rule.id,
-                    deps.log,
-                );
-                if let Some(env) = env {
-                    for emitted in &mut dns_rules[start..] {
-                        if emitted.action.as_deref() != Some("respond") {
-                            if let Some(children) = emitted.rules.as_mut() {
-                                let mut condition = DnsRule::default();
-                                env.apply_to_dns_rule(&mut condition);
-                                children.push(condition);
-                            } else {
-                                env.apply_to_dns_rule(emitted);
-                            }
-                        }
+        for matcher in matchers {
+            let start = dns_rules.len();
+            append_dns_policy_action(
+                &mut dns_rules,
+                matcher,
+                &action,
+                rule.route_action(),
+                config.dns_defaults.as_ref(),
+                &config.dns_server_groups,
+                &emitted_resource_tags,
+                enable_fake_ip,
+                &rule.id,
+                deps.log,
+            );
+            if let Some(ssids) = ssids {
+                for emitted in &mut dns_rules[start..] {
+                    if emitted.action.as_deref() == Some("respond") {
+                        // Bound to its gated evaluate rule by the response tag.
+                        continue;
+                    }
+                    if let Some(children) = emitted.rules.as_mut() {
+                        // dns_rule_from_matcher only constructs logical AND. OR
+                        // is expressed as independent complete rule sequences.
+                        debug_assert_eq!(emitted.mode.as_deref(), Some("and"));
+                        children.push(DnsRule {
+                            wifi_ssid: Some(ssids.to_vec()),
+                            ..Default::default()
+                        });
+                    } else {
+                        emitted.wifi_ssid = Some(ssids.to_vec());
                     }
                 }
             }

@@ -783,7 +783,6 @@ fn sanitize_dns_policy(obj: &mut Map<String, Value>) {
 /// 小写，空值丢弃、去重）。值是否合法（CIDR / 域名形状）归写入校验
 /// [`crate::validate::validate_for_save`]，这里不静默吞。
 fn sanitize_network_profiles(obj: &mut Map<String, Value>) {
-    use polaris_config_engine::user_config::network_profile::normalize_search_domain;
     let Some(Value::Array(profiles)) = obj.get_mut("networkProfiles") else {
         return;
     };
@@ -798,25 +797,20 @@ fn sanitize_network_profiles(obj: &mut Map<String, Value>) {
             .is_ok()
     });
     for profile in profiles.iter_mut() {
-        let Some(Value::Array(domains)) = profile
-            .get_mut("match")
-            .and_then(|m| m.get_mut("searchDomains"))
-        else {
-            continue;
-        };
-        let mut normalized: Vec<Value> = Vec::with_capacity(domains.len());
-        for domain in domains
-            .iter()
-            .filter_map(Value::as_str)
-            .filter_map(normalize_search_domain)
-        {
-            let domain = Value::String(domain);
-            if !normalized.contains(&domain) {
-                normalized.push(domain);
-            }
+        if let Some(ssids) = discard_empty_profile_ssids(profile) {
+            let mut seen = std::collections::BTreeSet::new();
+            ssids.retain(|ssid| {
+                ssid.as_str()
+                    .is_some_and(|ssid| seen.insert(ssid.to_owned()))
+            });
         }
-        *domains = normalized;
     }
+}
+
+pub(crate) fn discard_empty_profile_ssids(profile: &mut Value) -> Option<&mut Vec<Value>> {
+    let ssids = profile.get_mut("match")?.get_mut("ssids")?.as_array_mut()?;
+    ssids.retain(|ssid| ssid.as_str() != Some(""));
+    Some(ssids)
 }
 
 /// sanitize rule.conditions（多条件）：非数组删除；逐条件结构校验、过滤非字符串值。

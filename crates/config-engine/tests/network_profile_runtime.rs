@@ -41,13 +41,12 @@ fn canary(name: &str) -> String {
     format!("{name}.{CANARY_SUFFIX}")
 }
 
-fn profile(id: &str, cidrs: &[&str], probe: &str) -> Value {
-    json!({"id": id, "name": id, "enabled": true,
-        "match": {"dnsServerCidrs": cidrs}, "probe": probe})
+fn profile(id: &str, ssid: &str) -> Value {
+    json!({"id": id, "name": id, "enabled": true, "match": {"ssids": [ssid]}})
 }
 
 /// 场景 DNS 规则：命中 ⇒ `predefined` A 127.0.0.1（不经 transport，不出网）。
-fn canary_rule(name: &str, profile_id: &str) -> Value {
+fn canary_rule(name: &str, profile_id: Option<&str>) -> Value {
     let domain = canary(name);
     json!({"id": format!("r-{name}"), "type": "domain", "values": [domain],
         "networkProfileId": profile_id, "action": "direct", "enabled": true,
@@ -116,11 +115,6 @@ fn runtime_config(
         outcome.pruned_env_rules
     );
     let mut value = serde_json::to_value(&outcome.config).expect("序列化");
-    let env_rules = value.to_string().matches("\"dns_server_address\"").count();
-    assert!(
-        env_rules >= 3,
-        "{name} 生成结果里环境项太少（{env_rules}），fixture 没有射程"
-    );
     value["log"] = json!({"level": "info", "timestamp": false});
     value["inbounds"] = json!([{
         "type": "direct", "tag": PROBE_INBOUND, "network": "udp",
@@ -135,6 +129,17 @@ fn runtime_config(
             json!({"inbound": [PROBE_INBOUND], "action": "hijack-dns"}),
         );
     value
+}
+
+fn set_dns_environment_condition(config: &mut Value, name: &str, tag: &str, cidrs: &[&str]) {
+    let name = canary(name);
+    let target = config["dns"]["rules"]
+        .as_array_mut()
+        .unwrap()
+        .iter_mut()
+        .find(|rule| rule["domain"] == json!([name]))
+        .expect("generated DNS fixture rule");
+    target["dns_server_address"] = json!({tag: cidrs});
 }
 
 fn free_udp_port() -> u16 {
@@ -254,18 +259,17 @@ fn system_source_env_rules_start_and_evaluate_on_bundled_core() {
     let port = free_udp_port();
     let input = user_config(
         "systemProxy",
+        json!([]),
         json!([
-            profile("np-any", &["0.0.0.0/0", "::/0"], "system"),
-            profile("np-neg", &["192.0.2.1/32"], "system"),
-        ]),
-        json!([
-            canary_rule("any", "np-any"),
-            canary_rule("neg", "np-neg"),
+            canary_rule("any", None),
+            canary_rule("neg", None),
             canary_fallback()
         ]),
-        traffic_rules("np-any"),
+        json!([]),
     );
-    let value = runtime_config("system 源（linux 系统代理）", "linux", input, &temp, port);
+    let mut value = runtime_config("system 源（linux 系统代理）", "linux", input, &temp, port);
+    set_dns_environment_condition(&mut value, "any", "dns-local", &["0.0.0.0/0", "::/0"]);
+    set_dns_environment_condition(&mut value, "neg", "dns-local", &["192.0.2.1/32"]);
     let path = write_config(&temp, "np-system.json", &value);
     let (ok, diag) = check(&core, &path);
     assert!(ok, "system 源配置被 check 拒绝：{diag}");
@@ -291,7 +295,7 @@ fn system_source_env_rules_start_and_evaluate_on_bundled_core() {
 /// 生成器产出（`GenerateConfigDeps::network_canary_port`），本门只剥掉**其它**入站与 services（不建 TUN、
 /// 不监听别的端口），canary 入站原样保留。隐私模式开着（核日志抬到 ≥warn）：命中态走 DNS 查询，不读日志。
 #[test]
-fn production_canary_answers_hit_and_miss_on_bundled_core_in_privacy_mode() {
+fn production_ssid_canary_answers_an_unassociated_scene_and_refuses_other_queries() {
     if !kernel_run_or_skip("网络场景起核门（生产 canary）") {
         return;
     }
@@ -303,11 +307,11 @@ fn production_canary_answers_hit_and_miss_on_bundled_core_in_privacy_mode() {
     let input = user_config(
         "systemProxy",
         json!([
-            profile("np-any", &["0.0.0.0/0", "::/0"], "system"),
-            profile("np-neg", &["192.0.2.1/32"], "system"),
+            profile("np-a", "Polaris QA scene α"),
+            profile("np-b", "Polaris QA scene β"),
         ]),
-        json!([canary_rule("any", "np-any")]),
-        traffic_rules("np-any"),
+        json!([canary_rule("any", Some("np-a"))]),
+        traffic_rules("np-a"),
     );
     let case = SnapshotCase {
         name: "生产 canary".into(),
@@ -357,16 +361,14 @@ fn production_canary_answers_hit_and_miss_on_bundled_core_in_privacy_mode() {
     let addr = SocketAddr::from(([127, 0, 0, 1], port));
     let started = Instant::now();
     let mut running = run(&core, &path, &temp, "np-canary");
-    wait_answering(&mut running, addr, &domain_of("np-neg"));
-    assert!(
-        hit(addr, &domain_of("np-any")),
-        "正向 canary（dns-local ∈ 0.0.0.0/0,::/0）必须命中：\n{}",
-        running.log()
-    );
-    assert!(
-        !hit(addr, &domain_of("np-neg")),
-        "反向 canary（192.0.2.1/32）不得命中"
-    );
+    wait_answering(&mut running, addr, &domain_of("np-a"));
+    for id in ["np-a", "np-b"] {
+        assert!(
+            matches!(ask(addr, &domain_of(id)), Some((2 | 3, 0))),
+            "expected an unknown or confirmed miss for the synthetic SSID: {}",
+            running.log()
+        );
+    }
     // 不可借道（Android 回环全设备共享，`direct` 入站没有 users）：这个口上的**非 canary** 查询由真核在本地
     // 直接 REFUSED，不落进通用规则 / `dns.final`（那些 server 的 detour 可能是代理）。取 `.invalid` 名：
     // 即便兜底失效，也只会是一次对保留域名的查询，不是可解析的真实域名。
@@ -392,11 +394,12 @@ fn bad_env_ref_bypassing_prune_is_fatal_at_start() {
     let port = free_udp_port();
     let input = user_config(
         "systemProxy",
-        json!([profile("np-any", &["0.0.0.0/0"], "system")]),
-        json!([canary_rule("any", "np-any"), canary_fallback()]),
-        traffic_rules("np-any"),
+        json!([]),
+        json!([canary_rule("any", None), canary_fallback()]),
+        json!([]),
     );
-    let good = runtime_config("反向对照基线", "linux", input, &temp, port);
+    let mut good = runtime_config("反向对照基线", "linux", input, &temp, port);
+    set_dns_environment_condition(&mut good, "any", "dns-local", &["0.0.0.0/0"]);
     let cases = [
         ("dns-np-missing", "DNS server not found"),
         ("dns-remote", "does not support dns_server_address"),
@@ -510,19 +513,22 @@ fn dhcp_source_env_rules_start_and_fail_closed_without_privilege() {
     let port = free_udp_port();
     let input = user_config(
         "tun",
+        json!([]),
         json!([
-            profile("np-dhcp", &["0.0.0.0/0", "::/0"], "dhcp"),
-            profile("np-any", &["0.0.0.0/0", "::/0"], "system"),
-        ]),
-        json!([
-            canary_rule("dhcp", "np-dhcp"),
-            canary_rule("any", "np-any"),
+            canary_rule("dhcp", None),
+            canary_rule("any", None),
+            json!({"id":"dhcp-transport", "type":"domain","values":["explicit-dhcp.invalid"],
+                "action":"direct","enabled":true,"effects":{"dns":{"enabled":true,
+                "resolver":"inherit","answerMode":"real",
+                "action":{"type":"server","serverId":"builtin-netenv-dhcp"}}}}),
             canary_fallback()
         ]),
-        traffic_rules("np-dhcp"),
+        json!([]),
     );
     // TUN 形态只生成、不建 TUN：runtime_config 把 tun 入站连同其它入站一起剥掉。
-    let value = runtime_config("dhcp 源（linux TUN 形态）", "linux", input, &temp, port);
+    let mut value = runtime_config("dhcp 源（linux TUN 形态）", "linux", input, &temp, port);
+    set_dns_environment_condition(&mut value, "dhcp", "dns-netenv", &["0.0.0.0/0", "::/0"]);
+    set_dns_environment_condition(&mut value, "any", "dns-local", &["0.0.0.0/0", "::/0"]);
     let netenv = value["dns"]["servers"]
         .as_array()
         .unwrap()

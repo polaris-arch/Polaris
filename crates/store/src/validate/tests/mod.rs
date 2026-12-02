@@ -229,28 +229,24 @@ fn with_profiles(extra: serde_json::Value) -> serde_json::Value {
 /// 牙：删掉 `validate_for_save` 在 `canonicalize_for_save` 里的调用 → 三条 is_err 转红。
 #[test]
 fn save_rejects_bad_network_profile_values_and_accepts_good_ones() {
-    let good = with_profiles(
-        serde_json::json!({"networkProfiles": [{"id": "np", "name": "office",
-        "enabled": true, "probe": "auto",
-        "match": {"dnsServerCidrs": ["10.20.0.0/16", "192.168.10.1"], "searchDomains": ["Corp.Example."]}}]}),
-    );
-    let saved = crate::ConfigStore::canonicalize_for_save(&good).expect("合法场景必须可写");
+    let good = with_profiles(serde_json::json!({"networkProfiles": [{
+        "id":"np","name":"office","match":{"ssids":["Office"," office ","Office","office"," "]}
+    }]}));
+    let saved = crate::ConfigStore::canonicalize_for_save(&good).expect("valid SSIDs");
     assert_eq!(
-        saved["networkProfiles"][0]["match"]["searchDomains"],
-        serde_json::json!(["corp.example"]),
-        "写入前 sanitize 规范化搜索域"
+        saved["networkProfiles"][0]["match"]["ssids"],
+        serde_json::json!(["Office", " office ", "office", " "])
     );
-    for (field, bad) in [
-        ("dnsServerCidrs", "10.20.0.0/40"),
-        ("dnsServerCidrs", "not-an-ip"),
-        ("searchDomains", "corp example"),
-        ("searchDomains", "*.corp.example"),
+    for bad in [
+        serde_json::json!([""]),
+        serde_json::json!(["网".repeat(11)]),
+        serde_json::json!([42]),
+        serde_json::json!("Office"),
     ] {
         let mut cfg = good.clone();
-        cfg["networkProfiles"][0]["match"][field] = serde_json::json!([bad]);
-        let err = crate::ConfigStore::canonicalize_for_save(&cfg)
-            .expect_err(&format!("{field}={bad} 必须被拒"));
-        assert!(format!("{err}").contains(bad), "错误信息应点名坏值：{err}");
+        cfg["networkProfiles"][0]["match"]["ssids"] = bad;
+        let err = crate::ConfigStore::canonicalize_for_save(&cfg).expect_err("invalid SSID input");
+        assert!(format!("{err}").contains("networkProfiles[np].match.ssids"));
     }
 }
 

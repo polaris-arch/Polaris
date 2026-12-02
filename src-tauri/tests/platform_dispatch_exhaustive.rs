@@ -222,12 +222,6 @@ const COMPARISON_REGISTRY: &[Comparison] = &[
     ),
     (
         "src-tauri/src/runtime/proxy/dns_takeover.rs",
-        "if platform != Platform::Mac || before_active == target_active",
-        1,
-        "dns_effect_requires_precore_snapshot applies Mac service-search-domain probing only when Mac DNS intent changes. Linux uses its per-link adapter without this Mac resolver projection; Win/Android/iOS/Other return false and gain no host DNS capability.",
-    ),
-    (
-        "src-tauri/src/runtime/proxy/dns_takeover.rs",
         "if platform == Platform::Linux",
         1,
         "Live DNS preparation selects Linux checked per-link DNS only on Linux. Mac has the following service-DNS branch; Win/Android/iOS/Other have no checked host DNS write adapter and cannot borrow either receipt.",
@@ -643,18 +637,6 @@ const COMPARISON_REGISTRY: &[Comparison] = &[
     // ── 2026-09-25 基线合并（origin/main N1–N3 网络场景）带进来的两处比较型分派 ──
     // 同批带进来的第三处 `dhcp_privileged`（`matches!(platform, Win | Mac) || tun`）已改成穷举
     // `match` 交给编译器守，不进本表（Android/iOS 的答案写在那个函数的文档里）。
-    (
-        "crates/config-engine/src/builder/network_env.rs",
-        "else if platform == Platform::Win && cidrs.is_empty()",
-        1,
-        "`resolve_probe_source` 里「system 探测源在 Windows 上拿不到搜索域」那条 Win 专属限制         （Windows 系统 API 只给 DNS 服务器地址时无法按搜索域判场景）。Android/iOS → false ⇒ 不报         `SystemNoSearchDomain`，落到 `System`。这一格对移动端的答案是「那条限制是 Windows 的，         与本平台无关」，仅此而已；**system 探测源在 Android/iOS 上是否真能拿到当前网络的 DNS 服务器         与搜索域（libbox 平台接口的供给面）未经真机核验** —— 网络场景面板本身尚未接到移动端         （移动端接线债），核验随那一批做。",
-    ),
-    (
-        "src-tauri/src/runtime/proxy/dns_takeover.rs",
-        "platform == polaris_helper_proto::Platform::Mac && is_tun && takeover != Some(false)",
-        1,
-        "`system_dns_takeover_active`（网络场景 auto 探测源用的「macOS + TUN + 接管系统 DNS 生效」事实）。         Android/iOS → false，正确：与 `dns_ops.rs::takeover_supported`（Android → false）同一个事实 ——         移动端没有可接管的系统解析器（DNS 由核在 tun fd 内自理）。调用方传入的 `is_tun` 已取本平台         生效值（`effective_on`，移动端恒 Tun），但平台合取项先把移动端排除，故生效值不改变这里的答案。",
-    ),
     (
         "src-tauri/src/commands/misc/backup.rs",
         "if platform == polaris_helper_proto::Platform::Android",
@@ -2494,6 +2476,20 @@ enum IosSide {
 /// 加 40 个 iOS 答案而这一轴一句话都不说。
 type CfgSite = (&'static str, &'static str, usize, IosSide, &'static str);
 const CFG_REGISTRY: &[CfgSite] = &[
+    (
+        "src-tauri/src/commands/rules/network_profiles.rs",
+        "target_os = \"android\"",
+        2,
+        IosSide::DiffersRight,
+        "Android reads Wi-Fi permission when an enabled SSID scene can use it, and requests the native permission on a separate user action. Other platforms have no Android location permission.",
+    ),
+    (
+        "src-tauri/src/commands/rules/network_profiles.rs",
+        "not(target_os = \"android\")",
+        1,
+        IosSide::DiffersRight,
+        "The Android-specific permission operation has an explicit unavailable result on iOS and desktop.",
+    ),
     (
         "src-tauri/src/runtime/proxy.rs",
         "any(target_os = \"android\", target_os = \"ios\")",
@@ -5213,7 +5209,7 @@ const IOS_SIDE_CENSUS: &[(&str, usize)] = &[
     // The tailnet handoff and pause receipt paths add four iOS-specific sites.
     // Legacy Tailnet handoff adds four iOS-specific roster, proof and logout sites.
     // A cold iOS host reuses its proved PacketTunnel for stats, logs and exit IP reads.
-    ("DiffersRight", 571),
+    ("DiffersRight", 574),
     // Plan-first node edits add two sites whose iOS side needs device evidence:
     // save-only beside pending changes (server.rs) and immediate deferred deletions
     // while stopped, now shared by every offline edit in runtime_config.rs.

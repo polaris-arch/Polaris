@@ -150,7 +150,7 @@ async fn generation_change_retires_ready_api_relay_before_reading_old_transport(
         ProxyRuntime::ready_api_commit_fixture_for_test(port, "fixture".into());
     let saved = rt.config.current().unwrap();
     let typed: UserConfig = serde_json::from_value(saved.clone()).unwrap();
-    let deps = rt.generate_deps(port, 0, 0, None, &[], &saved, false);
+    let deps = rt.generate_deps(port, 0, 0, None, &[], &saved);
     let generated =
         polaris_config_engine::builder::generate_sing_box_config(&typed, &BTreeMap::new(), &deps)
             .unwrap();
@@ -365,7 +365,7 @@ async fn normal_producer_renews_only_confirmed_same_core_api_view() {
         let old = rt.config.current().unwrap();
         *rt.current_config.write().unwrap() = Some(old.clone());
         let typed: UserConfig = serde_json::from_value(old.clone()).unwrap();
-        let deps = rt.generate_deps(old_port, 0, 0, None, &[], &old, false);
+        let deps = rt.generate_deps(old_port, 0, 0, None, &[], &old);
         let generated = polaris_config_engine::builder::generate_sing_box_config(
             &typed,
             &BTreeMap::new(),
@@ -717,7 +717,7 @@ async fn deferred_native_save_callback_does_not_borrow_and_resumes_with_fresh_co
     let (rt, _, _directory) = ProxyRuntime::ready_api_commit_fixture_for_test(port, "old".into());
     let saved = rt.config.current().unwrap();
     let typed: UserConfig = serde_json::from_value(saved.clone()).unwrap();
-    let deps = rt.generate_deps(port, 0, 0, None, &[], &saved, false);
+    let deps = rt.generate_deps(port, 0, 0, None, &[], &saved);
     let generated =
         polaris_config_engine::builder::generate_sing_box_config(&typed, &BTreeMap::new(), &deps)
             .unwrap();

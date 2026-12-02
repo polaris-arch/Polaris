@@ -170,6 +170,9 @@ pub struct DnsRule {
     /// 环境项：当前网络搜索域精确匹配（1.15；`{<transport tag>: [fqdn]}`）。
     #[serde(skip_serializing_if = "Option::is_none")]
     pub dns_search_domain: Option<BTreeMap<String, Vec<String>>>,
+    /// SSID of any currently associated Wi-Fi link.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub wifi_ssid: Option<Vec<String>>,
 }
 
 /// `dns.fakeip`（`singbox-config-types.ts:64`）。

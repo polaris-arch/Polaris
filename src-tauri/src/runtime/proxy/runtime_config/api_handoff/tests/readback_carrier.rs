@@ -219,7 +219,7 @@ async fn bound_runtime(
         ProxyRuntime::ready_api_commit_fixture_for_test(peer.port, "old".into());
     let saved = rt.config.current().unwrap();
     let typed: UserConfig = serde_json::from_value(saved.clone()).unwrap();
-    let deps = rt.generate_deps(peer.port, 0, 0, None, &[], &saved, false);
+    let deps = rt.generate_deps(peer.port, 0, 0, None, &[], &saved);
     let generated =
         polaris_config_engine::builder::generate_sing_box_config(&typed, &BTreeMap::new(), &deps)
             .unwrap();

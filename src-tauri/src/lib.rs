@@ -1416,6 +1416,7 @@ pub fn run() {
             rules_reorder,
             // ── 网络场景：本机解析后的探测源（只读；场景写入走 config_patch）──
             network_profile_resolved_sources,
+            network_profile_request_wifi_permission,
             network_profile_builtin_dhcp_status,
             // ── 应用分流预设（内置表 Rust SoT 下发）──
             app_presets_list,

@@ -954,17 +954,27 @@ pub fn parse_backup_value(mut parsed: Value) -> Result<ParsedBackup, &'static st
             .map(str::to_owned);
         // Transfer the potentially large tree; do not duplicate it while the input
         // and wrapper are still alive. The truthiness/legacy format rules are unchanged.
-        let config = parsed.get_mut("config").expect("checked config").take();
+        let mut config = parsed.get_mut("config").expect("checked config").take();
+        discard_backup_empty_ssids(&mut config);
         return Ok(ParsedBackup { config, platform });
     }
     if parsed.get("servers").is_some() {
         // 旧版直接导出的 UserConfig（TS 判据 `parsed.servers !== undefined`）
+        discard_backup_empty_ssids(&mut parsed);
         return Ok(ParsedBackup {
             config: parsed,
             platform: None,
         });
     }
     Err("invalid_format")
+}
+
+fn discard_backup_empty_ssids(config: &mut Value) {
+    if let Some(Value::Array(profiles)) = config.get_mut("networkProfiles") {
+        for profile in profiles {
+            crate::sanitize::discard_empty_profile_ssids(profile);
+        }
+    }
 }
 
 /// 一条规则是否含进程匹配条件（processName / processPath）。上游 `ruleHasProcessCondition`。

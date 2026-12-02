@@ -1,4 +1,8 @@
 use super::super::*;
+fn required(config: &UserConfig, facts: &ProbeFacts) -> bool {
+    netenv_required(config, &NetworkEnv::new(&config.network_profiles, facts))
+}
+
 #[test]
 fn default_dns_alone_requires_available_dhcp_resolver() {
     let config: UserConfig = serde_json::from_value(serde_json::json!({"configSchemaVersion":4,"servers":[],"proxyMode":"smart","proxyModeType":"systemProxy","dnsDefaults":{"unmatchedAction":{"type":"server","serverId":"builtin-netenv-dhcp"}}})).unwrap();
@@ -6,18 +10,17 @@ fn default_dns_alone_requires_available_dhcp_resolver() {
     let available = ProbeFacts {
         platform: Platform::Win,
         tun: false,
-        takeover_active: false,
         dhcp_suppressed: false,
     };
-    assert!(netenv_required(&config, &available));
-    assert!(!netenv_required(
+    assert!(required(&config, &available));
+    assert!(!required(
         &config,
         &ProbeFacts {
             dhcp_suppressed: true,
             ..available
         }
     ));
-    assert!(!netenv_required(
+    assert!(!required(
         &config,
         &ProbeFacts {
             platform: Platform::Linux,
@@ -52,11 +55,10 @@ fn fakeip_real_query_fallback_participates_only_when_active() {
     let available = ProbeFacts {
         platform: Platform::Win,
         tun: false,
-        takeover_active: false,
         dhcp_suppressed: false,
     };
-    assert!(netenv_required(&config, &available));
-    assert!(!netenv_required(
+    assert!(required(&config, &available));
+    assert!(!required(
         &config,
         &ProbeFacts {
             dhcp_suppressed: true,

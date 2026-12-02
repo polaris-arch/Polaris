@@ -10,7 +10,7 @@ use crate::builder::generate::{generate_sing_box_config_with_report, GenerateCon
 use crate::singbox::DnsConfig;
 use serde_json::{json, Value};
 
-fn deps(platform: &str, takeover: bool, custom_rules_dir: &str) -> GenerateConfigDeps {
+fn deps(platform: &str, custom_rules_dir: &str) -> GenerateConfigDeps {
     GenerateConfigDeps {
         linux_resolved_external: false,
         platform: platform.into(),
@@ -42,7 +42,6 @@ fn deps(platform: &str, takeover: bool, custom_rules_dir: &str) -> GenerateConfi
         observed_tailnet_addresses: Default::default(),
         is_valid_srs_fn: |_| false,
         own_lan_cidrs: vec![],
-        system_dns_takeover_active: takeover,
         netenv_dhcp_suppressed: false,
         network_canary_port: None,
         log: |_, _| {},
@@ -65,9 +64,8 @@ fn config(extra: Value) -> UserConfig {
     serde_json::from_value(base).expect("UserConfig 反序列化")
 }
 
-fn profile(id: &str, cidrs: &[&str], domains: &[&str], probe: &str) -> Value {
-    json!({"id": id, "name": id, "enabled": true,
-        "match": {"dnsServerCidrs": cidrs, "searchDomains": domains}, "probe": probe})
+fn profile(id: &str, ssids: &[&str]) -> Value {
+    json!({"id": id, "name": id, "enabled": true, "match": {"ssids": ssids}})
 }
 
 fn dns_rule(id: &str, suffix: &str, profile_id: Option<&str>, action: Value) -> Value {
@@ -91,13 +89,6 @@ fn traffic_rule(id: &str, suffix: &str, profile_id: Option<&str>, action: &str) 
     rule
 }
 
-const WIN: ProbeFacts = ProbeFacts {
-    platform: Platform::Win,
-    tun: false,
-    takeover_active: false,
-    dhcp_suppressed: false,
-};
-
 fn domestic() -> Value {
     json!({"type": "server", "serverId": "builtin-domestic"})
 }
@@ -107,14 +98,13 @@ struct Out {
     pruned: Vec<PrunedEnvRule>,
 }
 
-fn generate(cfg: &UserConfig, platform: &str, takeover: bool) -> Out {
-    generate_in(cfg, platform, takeover, "/fake/custom-rules")
+fn generate(cfg: &UserConfig, platform: &str) -> Out {
+    generate_in(cfg, platform, "/fake/custom-rules")
 }
 
-fn generate_in(cfg: &UserConfig, platform: &str, takeover: bool, dir: &str) -> Out {
-    let outcome =
-        generate_sing_box_config_with_report(cfg, &BTreeMap::new(), &deps(platform, takeover, dir))
-            .expect("生成配置");
+fn generate_in(cfg: &UserConfig, platform: &str, dir: &str) -> Out {
+    let outcome = generate_sing_box_config_with_report(cfg, &BTreeMap::new(), &deps(platform, dir))
+        .expect("生成配置");
     Out {
         json: serde_json::to_value(&outcome.config).expect("序列化"),
         pruned: outcome.pruned_env_rules,
@@ -141,152 +131,68 @@ fn server_tags(out: &Out) -> Vec<String> {
 }
 
 fn env_keys(rule: &Value) -> Vec<&str> {
-    ["dns_server_address", "dns_search_domain"]
+    ["wifi_ssid"]
         .into_iter()
         .filter(|k| rule.get(*k).is_some())
         .collect()
 }
 
-// ── U2 ─────────────────────────────────────────────────────────────────────────
-
-#[test]
-fn u2_system_source_address_only_yields_one_dns_rule_on_dns_local() {
-    let cfg = config(json!({
-        "networkProfiles": [profile("np", &["10.20.0.0/16"], &[], "auto")],
-        "dnsRules": [dns_rule("r-dns", "corp.example", Some("np"), domestic())],
-    }));
-    let out = generate(&cfg, "linux", false);
-    let rules = rules_mentioning(&out, "dns", "corp.example");
-    assert_eq!(rules.len(), 1, "只填地址段 ⇒ 恰 1 条：{rules:?}");
-    assert_eq!(
-        rules[0]["dns_server_address"],
-        json!({"dns-local": ["10.20.0.0/16"]})
-    );
-    assert!(rules[0].get("dns_search_domain").is_none());
-    assert!(
-        !server_tags(&out).contains(&NETENV_DNS_TAG.to_string()),
-        "system 源不得生成 dns-netenv"
-    );
-    assert!(out.pruned.is_empty(), "{:?}", out.pruned);
-}
-
 // ── U3 ─────────────────────────────────────────────────────────────────────────
 
 #[test]
-fn u3_address_or_search_expands_to_two_rules_per_plane_in_stable_order() {
+fn u3_ssids_are_alternatives_inside_a_single_rule_on_each_plane() {
     let cfg = config(json!({
-        "networkProfiles": [profile("np", &["10.20.0.0/16"], &["Corp.Example."], "system")],
+        "networkProfiles": [profile("np", &["Office", " office ", "Office", "office"])],
         "dnsRules": [dns_rule("r-dns", "corp.example", Some("np"), domestic())],
         "trafficRules": [traffic_rule("r-rt", "corp.example", Some("np"), "direct")],
     }));
-    let out = generate(&cfg, "linux", false);
+    let out = generate(&cfg, "linux");
     for plane in ["dns", "route"] {
         let rules = rules_mentioning(&out, plane, "corp.example");
-        assert_eq!(rules.len(), 2, "{plane} 平面必须展开成 2 条：{rules:?}");
-        assert_eq!(env_keys(rules[0]), ["dns_server_address"], "{plane}[0]");
-        assert_eq!(env_keys(rules[1]), ["dns_search_domain"], "{plane}[1]");
+        assert_eq!(rules.len(), 1, "{rules:?}");
         assert_eq!(
-            rules[1]["dns_search_domain"],
-            json!({"dns-local": ["corp.example."]}),
-            "搜索域须规范化（小写、去首尾点）并补 FQDN 点"
+            rules[0]["wifi_ssid"],
+            json!([" office ", "Office", "office"])
         );
+        assert!(rules[0].get("dns_server_address").is_none());
+        assert!(rules[0].get("dns_search_domain").is_none());
+        assert!(rules[0].get("network_type").is_none());
     }
-    // 流量侧照旧带动作。
-    let route = rules_mentioning(&out, "route", "corp.example");
-    assert!(route.iter().all(|r| r["outbound"] == "direct"), "{route:?}");
-}
-
-// ── U4 ─────────────────────────────────────────────────────────────────────────
-
-#[test]
-fn u4_win32_search_domain_auto_resolves_dhcp_and_emits_netenv() {
+    let mut or_rule = dns_rule("alternatives", "unused.invalid", Some("np"), domestic());
+    or_rule["combineMode"] = json!("or");
+    or_rule["conditions"] = json!([
+        {"type":"domain", "values":["first.office.invalid"]},
+        {"type":"domainRegex", "values":["^second[.]office[.]invalid$"]}
+    ]);
     let cfg = config(json!({
-        "networkProfiles": [profile("np", &["10.20.0.0/16"], &["corp.example"], "auto")],
-        "dnsRules": [dns_rule("r-dns", "corp.example", Some("np"), domestic())],
+        "networkProfiles": [profile("np", &[" Office "])],
+        "dnsRules": [or_rule]
     }));
-    let out = generate(&cfg, "win32", false);
-    let netenv: Vec<&Value> = out.json["dns"]["servers"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .filter(|s| s["tag"] == NETENV_DNS_TAG)
-        .collect();
-    assert_eq!(netenv.len(), 1, "win32 + 搜索域 + auto ⇒ 生成 dns-netenv");
-    assert_eq!(netenv[0]["type"], "dhcp");
-    let rules = rules_mentioning(&out, "dns", "corp.example");
-    assert_eq!(rules.len(), 2);
-    for rule in rules {
-        let key = env_keys(rule)[0];
-        let tags: Vec<&String> = rule[key].as_object().unwrap().keys().collect();
-        assert_eq!(tags, [NETENV_DNS_TAG], "环境项必须引用 dns-netenv：{rule}");
+    let alternatives = generate(&cfg, "linux");
+    for name in ["first.office.invalid", "^second[.]office[.]invalid$"] {
+        let rules = rules_mentioning(&alternatives, "dns", name);
+        assert_eq!(rules.len(), 1);
+        assert_eq!(rules[0]["wifi_ssid"], json!([" Office "]));
     }
-}
-
-// ── U5 ─────────────────────────────────────────────────────────────────────────
-
-#[test]
-fn u5_darwin_tun_takeover_auto_resolves_dhcp_and_system_without_takeover() {
-    let extra = json!({
-        "proxyModeType": "tun",
-        "networkProfiles": [profile("np", &["10.20.0.0/16"], &[], "auto")],
-        "dnsRules": [dns_rule("r-dns", "corp.example", Some("np"), domestic())],
-    });
-    let cfg = config(extra);
-    for (takeover, tag) in [(true, NETENV_DNS_TAG), (false, LOCAL_DNS_TAG)] {
-        let out = generate(&cfg, "darwin", takeover);
-        let rules = rules_mentioning(&out, "dns", "corp.example");
-        assert_eq!(rules.len(), 1, "takeover={takeover}");
-        assert_eq!(
-            rules[0]["dns_server_address"],
-            json!({tag: ["10.20.0.0/16"]}),
-            "takeover={takeover}"
-        );
-        assert_eq!(
-            server_tags(&out).contains(&NETENV_DNS_TAG.to_string()),
-            takeover,
-            "dns-netenv 只在解析为 dhcp 时生成（takeover={takeover}）"
-        );
-    }
-}
-
-// ── U6 ─────────────────────────────────────────────────────────────────────────
-
-#[test]
-fn u6_linux_system_proxy_explicit_dhcp_is_pruned_as_unavailable() {
-    let cfg = config(json!({
-        "networkProfiles": [profile("np", &["10.20.0.0/16"], &[], "dhcp")],
-        "dnsRules": [dns_rule("r-dns", "corp.example", Some("np"), domestic())],
-        "trafficRules": [traffic_rule("r-rt", "corp.example", Some("np"), "direct")],
-    }));
-    let out = generate(&cfg, "linux", false);
-    assert!(rules_mentioning(&out, "dns", "corp.example").is_empty());
-    assert!(rules_mentioning(&out, "route", "corp.example").is_empty());
     assert!(!server_tags(&out).contains(&NETENV_DNS_TAG.to_string()));
-    for id in ["r-rt", "r-dns"] {
-        assert!(
-            out.pruned.contains(&PrunedEnvRule {
-                rule_id: Some(id.into()),
-                reason: PRUNE_PROBE_UNAVAILABLE,
-            }),
-            "{id} 必须以 PROBE_UNAVAILABLE 入报告：{:?}",
-            out.pruned
-        );
-    }
+    assert!(out.pruned.is_empty());
 }
 
 // ── U7 ─────────────────────────────────────────────────────────────────────────
 
 #[test]
 fn u7_missing_or_disabled_profile_never_degrades_to_unconditional() {
-    let mut disabled = profile("np-off", &["10.20.0.0/16"], &[], "system");
+    let mut disabled = profile("np-off", &["Office"]);
     disabled["enabled"] = json!(false);
     let cases = [
         ("np-missing", vec![]),
         ("np-off", vec![disabled]),
         (
-            "np-empty",
-            vec![profile("np-empty", &["not-a-cidr"], &[" . "], "system")],
+            "np-legacy",
+            vec![json!({"id":"np-legacy", "match":{
+            "dnsServerCidrs":["10.0.0.0/8"],"searchDomains":["corp.example"]}, "probe":"dhcp"})],
         ),
+        ("np-empty", vec![profile("np-empty", &[])]),
     ];
     for (profile_id, profiles) in cases {
         let cfg = config(json!({
@@ -294,7 +200,7 @@ fn u7_missing_or_disabled_profile_never_degrades_to_unconditional() {
             "dnsRules": [dns_rule("r-dns", "corp.example", Some(profile_id), domestic())],
             "trafficRules": [traffic_rule("r-rt", "corp.example", Some(profile_id), "direct")],
         }));
-        let out = generate(&cfg, "linux", false);
+        let out = generate(&cfg, "linux");
         for plane in ["dns", "route"] {
             let leaked = rules_mentioning(&out, plane, "corp.example");
             assert!(
@@ -333,15 +239,15 @@ fn u8_logical_rules_wrap_and_udp443_pairs_carry_env() {
         // udp443 配对只在「有节点」时生成（`block_proxy_quic` 的前提）。
         "servers": [{"id": "s1", "name": "HK", "protocol": "vless",
             "address": "hk.example.com", "port": 443, "uuid": "u", "security": "tls"}],
-        "networkProfiles": [profile("np", &["10.20.0.0/16"], &[], "system")],
+        "networkProfiles": [profile("np", &["Office"])],
         "trafficRules": [
             logical("land", "and"),
             logical("lor", "or"),
             traffic_rule("plain", "plain.example", Some("np"), "proxy"),
         ],
     }));
-    let out = generate(&cfg, "linux", false);
-    let env = json!({"dns-local": ["10.20.0.0/16"]});
+    let out = generate(&cfg, "linux");
+    let env = json!(["Office"]);
     for (id, inner_mode) in [("land", "and"), ("lor", "or")] {
         let rules = rules_mentioning(&out, "route", &format!("{id}.example"));
         assert_eq!(rules.len(), 2, "{id}：udp443 配对 + 本体：{rules:?}");
@@ -351,10 +257,10 @@ fn u8_logical_rules_wrap_and_udp443_pairs_carry_env() {
         assert_eq!(main["rules"][0]["type"], "logical");
         assert_eq!(main["rules"][0]["mode"], inner_mode, "{id} 内层保留原 mode");
         assert!(main["rules"][0].get("action").is_none(), "内层不带 action");
-        assert_eq!(main["rules"][1], json!({"dns_server_address": env}));
+        assert_eq!(main["rules"][1], json!({"wifi_ssid": env}));
         assert_eq!(pair["action"], "reject");
         assert!(
-            pair.to_string().contains("dns_server_address"),
+            pair.to_string().contains("wifi_ssid"),
             "{id} 的 udp443 配对必须同样带环境项（否则在家也拒 QUIC）：{pair}"
         );
     }
@@ -362,7 +268,7 @@ fn u8_logical_rules_wrap_and_udp443_pairs_carry_env() {
     assert_eq!(plain.len(), 2, "{plain:?}");
     for rule in plain {
         assert_eq!(
-            rule["dns_server_address"], env,
+            rule["wifi_ssid"], env,
             "默认规则与其 udp443 配对都带环境项：{rule}"
         );
     }
@@ -375,19 +281,19 @@ fn u9_externalized_rule_carries_env_on_outer_rule_set_rule_only() {
     let dir = tempfile::tempdir().expect("tempdir");
     let dir_str = dir.path().display().to_string();
     let cfg = config(json!({
-        "networkProfiles": [profile("np", &["10.20.0.0/16"], &["corp.example"], "system")],
+        "networkProfiles": [profile("np", &["Office"])],
         "customRules": [traffic_rule("ext1", "corp.example", Some("np"), "direct")],
     }));
     let files = build_custom_rule_files(&cfg);
     assert!(!files.is_empty(), "夹具必须走外化腿，否则本测没有射程");
     for (name, content) in &files {
         assert!(
-            !content.contains("dns_server_address") && !content.contains("dns_search_domain"),
+            !content.contains("wifi_ssid"),
             "落盘的 {name} 里出现了环境键（headless rule-set decode 即拒）：{content}"
         );
         std::fs::write(dir.path().join(name), content).expect("写外化文件");
     }
-    let out = generate_in(&cfg, "linux", false, &dir_str);
+    let out = generate_in(&cfg, "linux", &dir_str);
     let base = custom_rule_file_base("ext1");
     let outer: Vec<&Value> = out.json["route"]["rules"]
         .as_array()
@@ -395,9 +301,8 @@ fn u9_externalized_rule_carries_env_on_outer_rule_set_rule_only() {
         .iter()
         .filter(|r| r["rule_set"] == json!([base]))
         .collect();
-    assert_eq!(outer.len(), 2, "外化规则按判据展开 2 条：{outer:?}");
-    assert_eq!(env_keys(outer[0]), ["dns_server_address"]);
-    assert_eq!(env_keys(outer[1]), ["dns_search_domain"]);
+    assert_eq!(outer.len(), 1, "{outer:?}");
+    assert_eq!(outer[0]["wifi_ssid"], json!(["Office"]));
     let inline = rules_mentioning(&out, "route", "corp.example");
     assert!(
         inline.iter().all(|r| r.get("domain_suffix").is_none()),
@@ -410,13 +315,13 @@ fn u9_externalized_rule_carries_env_on_outer_rule_set_rule_only() {
 #[test]
 fn u10_group_action_env_on_every_evaluate_not_on_respond() {
     let cfg = config(json!({
-        "networkProfiles": [profile("np", &["10.20.0.0/16"], &["corp.example"], "system")],
+        "networkProfiles": [profile("np", &["Office"])],
         "dnsServerGroups": [{"id": "g1", "name": "g1", "enabled": true, "mode": "race",
             "members": ["builtin-domestic", "builtin-remote"]}],
         "dnsRules": [dns_rule("r-g", "corp.example", Some("np"),
             json!({"type": "group", "groupId": "g1"}))],
     }));
-    let out = generate(&cfg, "linux", false);
+    let out = generate(&cfg, "linux");
     let rules = out.json["dns"]["rules"].as_array().unwrap();
     let evaluates: Vec<&Value> = rules
         .iter()
@@ -431,13 +336,13 @@ fn u10_group_action_env_on_every_evaluate_not_on_respond() {
                     .is_some_and(|t| t.starts_with("dns-eval-"))
         })
         .collect();
-    assert_eq!(evaluates.len(), 4, "{rules:?}");
-    assert_eq!(responds.len(), 4, "{rules:?}");
+    assert_eq!(evaluates.len(), 2, "{rules:?}");
+    assert_eq!(responds.len(), 2, "{rules:?}");
     let tags: std::collections::BTreeSet<_> = evaluates
         .iter()
         .map(|e| e["tag"].as_str().unwrap())
         .collect();
-    assert_eq!(tags.len(), 4);
+    assert_eq!(tags.len(), 2);
     for e in evaluates {
         assert!(!env_keys(e).is_empty());
         assert_eq!(
@@ -458,18 +363,15 @@ fn u10_group_action_env_on_every_evaluate_not_on_respond() {
 #[test]
 fn u11_fakeip_action_keeps_query_type_alongside_env() {
     let cfg = config(json!({
-        "networkProfiles": [profile("np", &["10.20.0.0/16"], &[], "system")],
+        "networkProfiles": [profile("np", &["Office"])],
         "dnsRules": [dns_rule("r-f", "corp.example", Some("np"), json!({"type": "fakeIp"}))],
     }));
-    let out = generate(&cfg, "linux", false);
+    let out = generate(&cfg, "linux");
     let rules = rules_mentioning(&out, "dns", "corp.example");
     assert_eq!(rules.len(), 1, "{rules:?}");
     assert_eq!(rules[0]["server"], "fakeip");
     assert_eq!(rules[0]["query_type"], json!(["A", "AAAA"]));
-    assert_eq!(
-        rules[0]["dns_server_address"],
-        json!({"dns-local": ["10.20.0.0/16"]})
-    );
+    assert_eq!(rules[0]["wifi_ssid"], json!(["Office"]));
 }
 
 // ── U12 ────────────────────────────────────────────────────────────────────────
@@ -478,7 +380,7 @@ fn u11_fakeip_action_keeps_query_type_alongside_env() {
 fn u12_post_prune_drops_whole_rules_with_bad_env_refs() {
     let cfg = config(json!({}));
     let outcome =
-        generate_sing_box_config_with_report(&cfg, &BTreeMap::new(), &deps("linux", false, "/x"))
+        generate_sing_box_config_with_report(&cfg, &BTreeMap::new(), &deps("linux", "/x"))
             .expect("生成");
     let mut sb = outcome.config;
     let env = |tag: &str| {
@@ -545,227 +447,17 @@ fn u12_post_prune_drops_whole_rules_with_bad_env_refs() {
 }
 
 /// 第一道防线：builder 只在 tag 已生成且类型合格时注入（与后置剪枝同一判据函数）。
-#[test]
-fn u12b_builder_refuses_env_ref_to_absent_transport() {
-    let profiles =
-        vec![
-            serde_json::from_value::<NetworkProfile>(profile("np", &["10.0.0.0/8"], &[], "dhcp"))
-                .unwrap(),
-        ];
-    let rule = Rule {
-        network_profile_id: Some("np".into()),
-        ..Default::default()
-    };
-    let local = DnsServer {
-        tag: LOCAL_DNS_TAG.into(),
-        type_field: Some("local".into()),
-        server: None,
-        server_port: None,
-        path: None,
-        predefined: None,
-        domain_resolver: None,
-        detour: None,
-        endpoint: None,
-        accept_search_domain: None,
-        accept_default_resolvers: None,
-        neighbor_domain: None,
-        address: None,
-        address_resolver: None,
-        inet4_range: None,
-        inet6_range: None,
-    };
-    let env = NetworkEnv::new(&profiles, &WIN, std::slice::from_ref(&local));
-    assert_eq!(env.for_rule(&rule), RuleEnv::Skip(PRUNE_REF_MISSING));
-    let wrong_type = DnsServer {
-        tag: NETENV_DNS_TAG.into(),
-        type_field: Some("udp".into()),
-        ..local.clone()
-    };
-    let env = NetworkEnv::new(&profiles, &WIN, &[wrong_type]);
-    assert_eq!(
-        env.for_rule(&rule),
-        RuleEnv::Skip(PRUNE_REF_UNSUPPORTED_TYPE)
-    );
-    let ok = DnsServer {
-        tag: NETENV_DNS_TAG.into(),
-        type_field: Some("dhcp".into()),
-        ..local
-    };
-    let env = NetworkEnv::new(&profiles, &WIN, &[ok]);
-    assert!(matches!(env.for_rule(&rule), RuleEnv::Conditions(_)));
-}
-
-// ── U13 ────────────────────────────────────────────────────────────────────────
 
 /// 平台轴的唯一来源：`Platform` 枚举本身。加变体 ⇒ 下面的穷尽 match 编译失败 ⇒ 必须到此补轴。
-fn all_platforms() -> Vec<Platform> {
-    let all = vec![
-        Platform::Mac,
-        Platform::Win,
-        Platform::Linux,
-        Platform::Android,
-        Platform::Ios,
-        Platform::Other,
-    ];
-    for p in &all {
-        match p {
-            Platform::Mac
-            | Platform::Win
-            | Platform::Linux
-            | Platform::Android
-            | Platform::Ios
-            | Platform::Other => {}
-        }
-    }
-    all
-}
-
-fn np(probe: NetworkProbeSource, cidrs: &[&str], domains: &[&str]) -> NetworkProfile {
-    NetworkProfile {
-        id: "np".into(),
-        probe,
-        criteria: crate::user_config::NetworkProfileCriteria {
-            dns_server_cidrs: cidrs.iter().map(|s| s.to_string()).collect(),
-            search_domains: domains.iter().map(|s| s.to_string()).collect(),
-        },
-        ..Default::default()
-    }
-}
-
-#[test]
-fn u13_resolve_probe_source_table() {
-    use NetworkProbeSource::{Auto, Dhcp, System};
-    use ProbeResolution as R;
-    use ProbeUnavailable as U;
-    let both: (&[&str], &[&str]) = (&["10.0.0.0/8"], &["corp.example"]);
-    let addr: (&[&str], &[&str]) = (&["10.0.0.0/8"], &[]);
-    let search: (&[&str], &[&str]) = (&[], &["corp.example"]);
-    // (spec §4.4 行, 平台, tun, 接管, probe, 判据, 期望)
-    let rows = [
-        (
-            "显式 system",
-            Platform::Linux,
-            false,
-            false,
-            System,
-            addr,
-            R::System,
-        ),
-        (
-            "显式 dhcp（TUN 可用）",
-            Platform::Linux,
-            true,
-            false,
-            Dhcp,
-            addr,
-            R::Dhcp,
-        ),
-        (
-            "win32 + 搜索域 → dhcp",
-            Platform::Win,
-            false,
-            false,
-            Auto,
-            both,
-            R::Dhcp,
-        ),
-        (
-            "win32 仅地址 → system",
-            Platform::Win,
-            false,
-            false,
-            Auto,
-            addr,
-            R::System,
-        ),
-        (
-            "darwin+TUN+接管 → dhcp",
-            Platform::Mac,
-            true,
-            true,
-            Auto,
-            addr,
-            R::Dhcp,
-        ),
-        (
-            "darwin+TUN 未接管 → system",
-            Platform::Mac,
-            true,
-            false,
-            Auto,
-            addr,
-            R::System,
-        ),
-        (
-            "darwin 非 TUN（接管位误给）→ system",
-            Platform::Mac,
-            false,
-            true,
-            Auto,
-            addr,
-            R::System,
-        ),
-        (
-            "其余 → system",
-            Platform::Linux,
-            false,
-            false,
-            Auto,
-            both,
-            R::System,
-        ),
-        (
-            "可用性：dhcp 且 linux 非 TUN",
-            Platform::Linux,
-            false,
-            false,
-            Dhcp,
-            addr,
-            R::Unavailable(U::DhcpNeedsPrivilege),
-        ),
-        (
-            "可用性：system 且 win32 且地址段空",
-            Platform::Win,
-            false,
-            false,
-            System,
-            search,
-            R::Unavailable(U::SystemNoSearchDomain),
-        ),
-    ];
-    for (row, platform, tun, takeover, probe, (cidrs, domains), want) in rows {
-        let got = resolve_probe_source(&np(probe, cidrs, domains), platform, tun, takeover);
-        assert_eq!(got, want, "§4.4 行「{row}」");
-    }
-
-    // 平台轴从枚举派生：显式 dhcp 的可用性 = 能绑 UDP 68（Win/Mac 恒可；Linux/未知仅 TUN；
-    // Android/iOS 恒不可 —— 沙箱进程，tun fd 不附带 capability，与 TUN 与否无关）。
-    for platform in all_platforms() {
-        for tun in [false, true] {
-            let got = resolve_probe_source(&np(Dhcp, addr.0, addr.1), platform, tun, false);
-            let privileged = match platform {
-                Platform::Win | Platform::Mac => true,
-                Platform::Linux | Platform::Other => tun,
-                Platform::Android | Platform::Ios => false,
-            };
-            let want = if privileged {
-                R::Dhcp
-            } else {
-                R::Unavailable(U::DhcpNeedsPrivilege)
-            };
-            assert_eq!(got, want, "{platform:?} tun={tun}");
-        }
-    }
-}
 
 /// 不挂场景的规则：无条件（老配置零变化的机制层断言；字节级由金样 U1 兜）。
 #[test]
 fn rule_without_profile_is_unconditional_and_emits_no_netenv() {
     let cfg = config(json!({
-        "networkProfiles": [profile("np", &[], &["corp.example"], "dhcp")],
+        "networkProfiles": [profile("np", &["Office"])],
         "dnsRules": [dns_rule("r-dns", "corp.example", None, domestic())],
     }));
-    let out = generate(&cfg, "win32", false);
+    let out = generate(&cfg, "win32");
     let rules = rules_mentioning(&out, "dns", "corp.example");
     assert_eq!(rules.len(), 1);
     assert!(env_keys(rules[0]).is_empty());
@@ -782,21 +474,18 @@ fn builtin_netenv_dhcp_action_emits_and_targets_dns_netenv() {
         "dnsRules": [dns_rule("r-d5", "corp.example", None,
             json!({"type": "server", "serverId": BUILTIN_NETENV_DHCP_ID}))],
     }));
-    let out = generate(&cfg, "win32", false);
+    let out = generate(&cfg, "win32");
     assert!(server_tags(&out).contains(&NETENV_DNS_TAG.to_string()));
     let rules = rules_mentioning(&out, "dns", "corp.example");
     assert_eq!(rules.len(), 1);
     assert_eq!(rules[0]["server"], NETENV_DNS_TAG);
 }
 
-/// 保留 id `builtin-netenv-dhcp` 被用户 DNS 资源占用（N2 写入校验本应拦住）：不得重复生成
-/// `dns-netenv`（重复 tag 整核 FATAL），环境项引用那个非 dhcp 的同名 transport ⇒ builder 以类型判据剔除。
-///
-/// 这也是后置剪枝在生成链上唯一可构造的射程：删掉 builder 的类型校验时，由后置剪枝兜住（`rule_id=None`）。
+/// A malformed saved DNS resource cannot make a Wi-Fi scene consult DNS.
 #[test]
 fn reserved_netenv_id_collision_never_duplicates_tag_nor_leaks_bad_ref() {
     let mut cfg = config(json!({
-        "networkProfiles": [profile("np", &["10.20.0.0/16"], &["corp.example"], "dhcp")],
+        "networkProfiles": [profile("np", &["Office"])],
         "dnsRules": [dns_rule("r-dns", "corp.example", Some("np"), domestic())],
     }));
     cfg.dns_servers.push(
@@ -804,7 +493,7 @@ fn reserved_netenv_id_collision_never_duplicates_tag_nor_leaks_bad_ref() {
             "type": "udp", "enabled": true, "endpoint": {"host": "10.0.0.53", "port": 53}}))
         .unwrap(),
     );
-    let out = generate(&cfg, "win32", false);
+    let out = generate(&cfg, "win32");
     let netenv: Vec<&Value> = out.json["dns"]["servers"]
         .as_array()
         .unwrap()
@@ -820,20 +509,17 @@ fn reserved_netenv_id_collision_never_duplicates_tag_nor_leaks_bad_ref() {
         !out.json.to_string().contains("\"dns_se"),
         "引用非 dhcp 同名 transport 的环境项漏进了最终配置（Start 会 FATAL）"
     );
+    assert!(out.pruned.is_empty());
     assert_eq!(
-        out.pruned,
-        [PrunedEnvRule {
-            rule_id: Some("r-dns".into()),
-            reason: PRUNE_REF_UNSUPPORTED_TYPE,
-        }],
-        "应由 builder（第一道）以类型判据剔除并带 rule_id"
+        rules_mentioning(&out, "dns", "corp.example")[0]["wifi_ssid"],
+        json!(["Office"])
     );
 }
 
 // ── N2 ─────────────────────────────────────────────────────────────────────────
 
 fn generate_suppressed(cfg: &UserConfig, platform: &str, suppressed: bool) -> Out {
-    let mut d = deps(platform, false, "/fake/custom-rules");
+    let mut d = deps(platform, "/fake/custom-rules");
     d.netenv_dhcp_suppressed = suppressed;
     let outcome =
         generate_sing_box_config_with_report(cfg, &BTreeMap::new(), &d).expect("生成配置");
@@ -849,73 +535,8 @@ fn netenv_action() -> Value {
 
 /// N2-A：dhcp 源 + 地址段只有 IPv6 ⇒ 规则照常生成，但以告警原因码进同一份报告（不是剪枝）。
 /// 反向对照：IPv4 地址段 / system 源的 IPv6 地址段都不告警。
-#[test]
-fn n2a_dhcp_ipv6_only_address_is_reported_as_warning_not_pruned() {
-    let cfg = config(json!({
-        "networkProfiles": [profile("np", &["240e:37a:ad00:b100::1/128"], &[], "dhcp")],
-        "dnsRules": [dns_rule("r-dns", "corp.example", Some("np"), domestic())],
-    }));
-    let out = generate(&cfg, "win32", false);
-    let rules = rules_mentioning(&out, "dns", "corp.example");
-    assert_eq!(rules.len(), 1, "告警不剪枝：规则必须照常生成");
-    assert_eq!(
-        rules[0]["dns_server_address"],
-        json!({NETENV_DNS_TAG: ["240e:37a:ad00:b100::1/128"]})
-    );
-    assert_eq!(
-        out.pruned,
-        [PrunedEnvRule {
-            rule_id: Some("r-dns".into()),
-            reason: WARN_DHCP_IPV6_ONLY,
-        }]
-    );
-    assert!(out.pruned[0].is_warning());
-
-    let v4 = config(json!({
-        "networkProfiles": [profile("np", &["192.168.10.1/32"], &[], "dhcp")],
-        "dnsRules": [dns_rule("r-dns", "corp.example", Some("np"), domestic())],
-    }));
-    assert!(
-        generate(&v4, "win32", false).pruned.is_empty(),
-        "IPv4 地址段不告警"
-    );
-    let system_v6 = config(json!({
-        "networkProfiles": [profile("np", &["240e::/16"], &[], "system")],
-        "dnsRules": [dns_rule("r-dns", "corp.example", Some("np"), domestic())],
-    }));
-    assert!(
-        generate(&system_v6, "linux", false).pruned.is_empty(),
-        "system 源读得到 IPv6 DNS，不告警"
-    );
-}
 
 /// N2-A 的查询接口同判据：available 仍为 true，reason 为告警码。
-#[test]
-fn n2a_resolved_probe_reports_v6_only_warning_as_available() {
-    let facts = ProbeFacts {
-        platform: Platform::Win,
-        ..WIN
-    };
-    let got = resolved_probe(&np(NetworkProbeSource::Dhcp, &["240e::/16"], &[]), &facts);
-    assert_eq!(got.probe_source, ProbeSourceKind::Dhcp);
-    assert!(got.available);
-    assert_eq!(got.reason, Some(ProbeReason::DhcpIpv6Only));
-    let json = serde_json::to_value(&got).unwrap();
-    assert_eq!(
-        json,
-        json!({"profileId": "np", "probeSource": "dhcp", "available": true,
-            "reason": "dhcpIpv6Only", "matched": null})
-    );
-    let clean = resolved_probe(
-        &np(NetworkProbeSource::System, &["10.0.0.0/8"], &[]),
-        &facts,
-    );
-    assert_eq!(
-        serde_json::to_value(&clean).unwrap()["reason"],
-        Value::Null,
-        "可用且无告警时 reason 必须序列化为 null（IPC 契约）"
-    );
-}
 
 /// N2-B：Linux 系统代理（核无特权）下 DNS 规则动作引用内置 `builtin-netenv-dhcp` ⇒ 整条剔除并报
 /// `PROBE_UNAVAILABLE`，不生成 dns-netenv，也不退化到 group 里别的成员。正向对照：Linux TUN 照常生成。
@@ -933,7 +554,7 @@ fn n2b_linux_system_proxy_builtin_netenv_action_is_pruned_not_rerouted() {
     let groups = json!([{"id": "g1", "name": "g1", "enabled": true, "mode": "race",
         "members": [BUILTIN_NETENV_DHCP_ID, "builtin-domestic"]}]);
     let cfg = config(json!({"dnsRules": rules, "dnsServerGroups": groups}));
-    let out = generate(&cfg, "linux", false);
+    let out = generate(&cfg, "linux");
     assert!(!server_tags(&out).contains(&NETENV_DNS_TAG.to_string()));
     assert!(rules_mentioning(&out, "dns", "corp.example").is_empty());
     assert!(
@@ -956,7 +577,7 @@ fn n2b_linux_system_proxy_builtin_netenv_action_is_pruned_not_rerouted() {
 
     let mut tun = cfg.clone();
     tun.proxy_mode_type = crate::user_config::ProxyModeType::Tun;
-    let out = generate(&tun, "linux", false);
+    let out = generate(&tun, "linux");
     assert!(server_tags(&out).contains(&NETENV_DNS_TAG.to_string()));
     assert_eq!(
         rules_mentioning(&out, "dns", "corp.example")[0]["server"],
@@ -975,13 +596,13 @@ fn n2b_follow_route_default_to_builtin_netenv_counts_as_use() {
         "dnsRules": [dns_rule("r-f", "corp.example", None,
             json!({"type": "followRouteDefault"}))],
     }));
-    let out = generate(&cfg, "win32", false);
+    let out = generate(&cfg, "win32");
     assert!(server_tags(&out).contains(&NETENV_DNS_TAG.to_string()));
     assert_eq!(
         rules_mentioning(&out, "dns", "corp.example")[0]["server"],
         NETENV_DNS_TAG
     );
-    let out = generate(&cfg, "linux", false);
+    let out = generate(&cfg, "linux");
     assert_eq!(
         out.pruned,
         [PrunedEnvRule {
@@ -991,37 +612,29 @@ fn n2b_follow_route_default_to_builtin_netenv_counts_as_use() {
     );
 }
 
-/// R4：运行时剔除 dhcp transport 重试（`netenv_dhcp_suppressed`）⇒ dhcp 源场景规则与内置解析器规则
-/// 都以 `DHCP_MONITOR_MISSING` 剔除，dns-netenv 不生成；system 源规则不受影响。反向对照：不剔除时照常。
+/// The explicit DHCP DNS action is independent of Wi-Fi scene matching.
 #[test]
 fn r4_suppressed_dhcp_prunes_netenv_users_and_keeps_system_rules() {
     let cfg = config(json!({
         "networkProfiles": [
-            profile("np-dhcp", &[], &["corp.example"], "auto"),
-            profile("np-sys", &["10.20.0.0/16"], &[], "system"),
+            profile("np-wifi", &["Office"]),
         ],
         "dnsRules": [
-            dns_rule("r-dhcp", "corp.example", Some("np-dhcp"), domestic()),
-            dns_rule("r-sys", "sys.example", Some("np-sys"), domestic()),
+            dns_rule("r-wifi", "corp.example", Some("np-wifi"), domestic()),
             dns_rule("r-d5", "d5.example", None, netenv_action()),
         ],
     }));
     let out = generate_suppressed(&cfg, "win32", true);
     assert!(!server_tags(&out).contains(&NETENV_DNS_TAG.to_string()));
-    assert!(rules_mentioning(&out, "dns", "corp.example").is_empty());
+    assert_eq!(rules_mentioning(&out, "dns", "corp.example").len(), 1);
     assert!(rules_mentioning(&out, "dns", "d5.example").is_empty());
-    assert_eq!(rules_mentioning(&out, "dns", "sys.example").len(), 1);
-    for id in ["r-dhcp", "r-d5"] {
-        assert!(
-            out.pruned.contains(&PrunedEnvRule {
-                rule_id: Some(id.into()),
-                reason: PRUNE_DHCP_MONITOR_MISSING,
-            }),
-            "{id}：{:?}",
-            out.pruned
-        );
-    }
-    assert_eq!(out.pruned.len(), 2, "{:?}", out.pruned);
+    assert_eq!(
+        out.pruned,
+        vec![PrunedEnvRule {
+            rule_id: Some("r-d5".into()),
+            reason: PRUNE_DHCP_MONITOR_MISSING,
+        }]
+    );
 
     let out = generate_suppressed(&cfg, "win32", false);
     assert!(server_tags(&out).contains(&NETENV_DNS_TAG.to_string()));
@@ -1031,46 +644,34 @@ fn r4_suppressed_dhcp_prunes_netenv_users_and_keeps_system_rules() {
 /// IPC `reason` 的全部取值（camelCase，N3 按名映射文案）。牙：改任一变体名 / 去掉 rename_all → 转红。
 #[test]
 fn n2_probe_reason_wire_names_are_camel_case() {
-    let names: Vec<Value> = [
-        ProbeReason::ProfileInvalid,
-        ProbeReason::DhcpNeedsPrivilege,
-        ProbeReason::SystemNoSearchDomain,
-        ProbeReason::DhcpMonitorMissing,
-        ProbeReason::DhcpIpv6Only,
-    ]
-    .iter()
-    .map(|r| serde_json::to_value(r).unwrap())
-    .collect();
+    let cfg =
+        config(json!({"networkProfiles": [profile("office", &["Office"]), profile("empty", &[])]}));
+    let sources = cfg
+        .network_profiles
+        .iter()
+        .map(resolved_probe)
+        .collect::<Vec<_>>();
     assert_eq!(
-        names,
-        [
-            json!("profileInvalid"),
-            json!("dhcpNeedsPrivilege"),
-            json!("systemNoSearchDomain"),
-            json!("dhcpMonitorMissing"),
-            json!("dhcpIpv6Only"),
-        ]
+        serde_json::to_value(sources).unwrap(),
+        json!([
+            {"profileId":"office","probeSource":"wifi","available":true,"reason":null,"matched":null},
+            {"profileId":"empty","probeSource":"wifi","available":false,"reason":"profileInvalid","matched":null}
+        ])
     );
-    let linux = ProbeFacts {
-        platform: Platform::Linux,
-        ..WIN
-    };
-    let dhcp_on_linux = resolved_probe(&np(NetworkProbeSource::Dhcp, &["10.0.0.0/8"], &[]), &linux);
-    assert_eq!(
-        (dhcp_on_linux.probe_source, dhcp_on_linux.reason),
-        (ProbeSourceKind::Dhcp, Some(ProbeReason::DhcpNeedsPrivilege))
-    );
-    let search_only_win = resolved_probe(
-        &np(NetworkProbeSource::System, &[], &["corp.example"]),
-        &WIN,
-    );
-    assert_eq!(
-        (search_only_win.probe_source, search_only_win.reason),
-        (
-            ProbeSourceKind::System,
-            Some(ProbeReason::SystemNoSearchDomain)
-        )
-    );
+    for permission in [None, Some(false), Some(true)] {
+        let mut source = resolved_probe(&cfg.network_profiles[0]);
+        source.matched = Some(true);
+        source.set_wifi_permission(permission);
+        let wire = serde_json::to_value(source).unwrap();
+        assert_eq!(
+            wire["matched"],
+            json!((permission == Some(true)).then_some(true))
+        );
+        assert_eq!(
+            wire.get("wifiPermissionGranted"),
+            permission.map(Value::Bool).as_ref()
+        );
+    }
 }
 
 /// 内置解析器可用性查询与生成侧 B 同判据：不可用 ⇔ 引用它的 DNS 规则被 `dns_action_skip` 剔除；
@@ -1138,12 +739,11 @@ fn n2_builtin_dhcp_status_matches_generation_side_b() {
         let facts = ProbeFacts {
             platform,
             tun,
-            takeover_active: false,
             dhcp_suppressed: suppressed,
         };
         let status = builtin_dhcp_status(&facts);
         assert_eq!(serde_json::to_value(status).unwrap(), want, "{facts:?}");
-        let skipped = NetworkEnv::new(&[], &facts, &[]).dns_action_skip(&rule, &cfg);
+        let skipped = NetworkEnv::new(&[], &facts).dns_action_skip(&rule, &cfg);
         assert_eq!(
             skipped.is_some(),
             !status.available,
@@ -1168,7 +768,7 @@ fn generate_canary(
     port: Option<u16>,
     tweak: impl FnOnce(&mut GenerateConfigDeps),
 ) -> CanaryOut {
-    let mut d = deps(platform, false, "/fake/custom-rules");
+    let mut d = deps(platform, "/fake/custom-rules");
     d.network_canary_port = port;
     tweak(&mut d);
     let outcome =
@@ -1193,10 +793,10 @@ fn canary_inbounds(json: &Value) -> Vec<&Value> {
 fn n4_canary_rules_lead_dns_rules_and_hijack_leads_route_rules() {
     let cfg = config(json!({
         "networkProfiles": [
-            profile("np-a", &["10.20.0.0/16"], &["corp.example"], "system"),
+            profile("np-a", &["Office"]),
             json!({"id": "np-off", "name": "off", "enabled": false,
                 "match": {"dnsServerCidrs": ["10.0.0.0/8"]}, "probe": "system"}),
-            profile("np-dhcp", &["10.0.0.0/8"], &[], "dhcp"),
+            profile("np-empty", &[]),
         ],
         "dnsRules": [dns_rule("r-dns", "corp.example", Some("np-a"), domestic())],
     }));
@@ -1208,52 +808,30 @@ fn n4_canary_rules_lead_dns_rules_and_hijack_leads_route_rules() {
         vec![NetworkCanary {
             profile_id: "np-a".into(),
             domain: format!("p0.{NETWORK_CANARY_SUFFIX}"),
+            ssids: vec!["Office".into()],
         }],
-        "停用场景与本机不可用（linux 系统代理 dhcp）的场景都不出 canary"
+        "disabled and unconfigured scenes have no canary"
     );
     let domain = format!("p0.{NETWORK_CANARY_SUFFIX}");
     let rules = out.json["dns"]["rules"].as_array().expect("dns.rules");
-    let head: Vec<&Value> = rules.iter().take(3).collect();
-    for rule in &head {
-        assert_eq!(rule["domain"], json!([domain]), "{rule}");
-        assert_eq!(
-            rule["inbound"],
-            json!([NETWORK_CANARY_INBOUND_TAG]),
-            "{rule}"
-        );
-        assert_eq!(rule["action"], "predefined", "{rule}");
+    let head = &rules[..2];
+    for rule in head {
+        assert_eq!(rule["domain"], json!([domain]));
+        assert_eq!(rule["query_type"], json!(["A"]));
+        assert_eq!(rule["inbound"], json!([NETWORK_CANARY_INBOUND_TAG]));
+        assert_eq!(rule["action"], "predefined");
     }
+    assert_eq!(head[0]["wifi_ssid"], json!(["Office"]));
+    assert_eq!(head[0]["rcode"], "NOERROR");
     assert_eq!(
-        head[0]["dns_server_address"],
-        json!({"dns-local": ["10.20.0.0/16"]})
+        head[0]["answer"],
+        json!([format!("{domain}. IN A 127.0.0.1")])
     );
+    assert_eq!(head[1]["rcode"], "SERVFAIL");
+    assert!(env_keys(&head[1]).is_empty());
     assert_eq!(
-        head[1]["dns_search_domain"],
-        json!({"dns-local": ["corp.example."]})
-    );
-    for hit in &head[..2] {
-        assert_eq!(hit["rcode"], "NOERROR");
-        assert_eq!(hit["answer"], json!([format!("{domain}. IN A 127.0.0.1")]));
-        assert_eq!(
-            env_keys(hit).len(),
-            1,
-            "每条正向规则只带一种环境项（D2）：{hit}"
-        );
-    }
-    assert_eq!(head[2]["rcode"], "NXDOMAIN");
-    assert!(env_keys(head[2]).is_empty(), "兜底不带环境项：{}", head[2]);
-    assert_eq!(
-        rules[3],
-        json!({"inbound": [NETWORK_CANARY_INBOUND_TAG], "action": "predefined", "rcode": "REFUSED"}),
-        "canary 组之后紧跟入站级兜底：本入站上的非 canary 查询不落进通用规则"
-    );
-    assert_eq!(
-        rules
-            .iter()
-            .filter(|r| r.to_string().contains(NETWORK_CANARY_SUFFIX))
-            .count(),
-        3,
-        "canary 规则只在最前那一组"
+        rules[2],
+        json!({"inbound": [NETWORK_CANARY_INBOUND_TAG], "action": "predefined", "rcode": "REFUSED"})
     );
 
     let inbounds = canary_inbounds(&out.json);
@@ -1287,7 +865,7 @@ fn n4_no_profile_or_no_port_emits_no_canary_byte() {
 
     // 有场景但没端口（分配失败）：同样不生成。
     let cfg = config(json!({
-        "networkProfiles": [profile("np-a", &["10.20.0.0/16"], &[], "system")],
+        "networkProfiles": [profile("np-a", &["Office"])],
     }));
     let out = generate_canary(&cfg, "linux", None, |_| {});
     assert!(out.plan.is_none());
@@ -1300,7 +878,7 @@ fn n4_no_profile_or_no_port_emits_no_canary_byte() {
 fn n4_canary_inbound_stays_loopback_under_allow_lan_and_privacy() {
     let cfg = config(json!({
         "allowLan": true,
-        "networkProfiles": [profile("np-a", &["10.20.0.0/16"], &[], "system")],
+        "networkProfiles": [profile("np-a", &["Office"])],
     }));
     let out = generate_canary(&cfg, "linux", Some(CANARY_PORT), |d| d.privacy_mode = true);
     assert!(
@@ -1325,37 +903,6 @@ fn n4_canary_inbound_stays_loopback_under_allow_lan_and_privacy() {
     );
 }
 
-#[test]
-fn n4_dhcp_profile_gets_canary_only_when_netenv_is_emitted_for_rules() {
-    let profiles = json!([profile("np-dhcp", &["10.0.0.0/8"], &[], "dhcp")]);
-    // linux TUN：dhcp 可用；没有规则引用 ⇒ 不生成 dns-netenv ⇒ 不为显示命中态多绑一次 UDP 68。
-    let idle = config(json!({"proxyModeType": "tun", "networkProfiles": profiles.clone()}));
-    let out = generate_canary(&idle, "linux", Some(CANARY_PORT), |_| {});
-    assert!(out.plan.is_none(), "{:?}", out.plan);
-    assert!(!out.required);
-    assert!(!out.json.to_string().contains(NETENV_DNS_TAG));
-
-    let used = config(json!({
-        "proxyModeType": "tun",
-        "networkProfiles": profiles,
-        "dnsRules": [dns_rule("r-dns", "corp.example", Some("np-dhcp"), domestic())],
-    }));
-    let out = generate_canary(&used, "linux", Some(CANARY_PORT), |_| {});
-    assert!(out.required);
-    let plan = out.plan.expect("规则引用 ⇒ dns-netenv 生成 ⇒ 出 canary");
-    assert_eq!(plan.canaries.len(), 1);
-    assert_eq!(
-        out.json["dns"]["rules"][0]["dns_server_address"],
-        json!({"dns-netenv": ["10.0.0.0/8"]})
-    );
-
-    let mut disabled = used;
-    disabled.network_profiles[0].enabled = false;
-    let out = generate_canary(&disabled, "linux", Some(CANARY_PORT), |_| {});
-    assert!(!out.required);
-    assert!(out.plan.is_none());
-}
-
 /// 🔴 canary 入站不可借道（Android 回环全设备共享，`direct` 入站没有 `users`；陈先生 2026-09-25 口径）。
 ///
 /// 外部应用向该口发 UDP 的全部去向由两处钉死，本测逐条正面断言：
@@ -1367,7 +914,7 @@ fn n4_dhcp_profile_gets_canary_only_when_netenv_is_emitted_for_rules() {
 #[test]
 fn n4_canary_inbound_cannot_be_borrowed_on_android() {
     let cfg = config(json!({
-        "networkProfiles": [profile("np-a", &["10.20.0.0/16"], &["corp.example"], "system")],
+        "networkProfiles": [profile("np-a", &["Office"])],
         "dnsRules": [dns_rule("r-dns", "corp.example", Some("np-a"), domestic())],
     }));
     let out = generate_canary(&cfg, "android", Some(CANARY_PORT), |_| {});
@@ -1428,10 +975,10 @@ fn dns_and_environment_and_fakeip_predicates_are_headless_children() {
         {"type":"domainRegex", "values":["^api\\."]}
     ]);
     let cfg = config(json!({
-        "networkProfiles": [profile("np", &["10.20.0.0/16"], &[], "system")],
+        "networkProfiles": [profile("np", &["Office"])],
         "dnsRules": [rule]
     }));
-    let out = generate(&cfg, "linux", false);
+    let out = generate(&cfg, "linux");
     let rules = rules_mentioning(&out, "dns", "api.corp.example");
     assert_eq!(rules.len(), 1);
     assert_eq!(
@@ -1440,7 +987,7 @@ fn dns_and_environment_and_fakeip_predicates_are_headless_children() {
             "type":"logical", "mode":"and", "action":"route", "server":"fakeip",
             "rules":[
                 {"domain":["api.corp.example"]}, {"domain_regex":["^api\\."]},
-                {"query_type":["A","AAAA"]}, {"dns_server_address":{"dns-local":["10.20.0.0/16"]}}
+                {"query_type":["A","AAAA"]}, {"wifi_ssid":["Office"]}
             ]
         })
     );
@@ -1450,7 +997,7 @@ fn dns_and_environment_and_fakeip_predicates_are_headless_children() {
 fn dns_post_prune_descends_logical_predicates_and_drops_whole_bad_parent() {
     let cfg = config(json!({}));
     let mut generated =
-        generate_sing_box_config_with_report(&cfg, &BTreeMap::new(), &deps("linux", false, "/x"))
+        generate_sing_box_config_with_report(&cfg, &BTreeMap::new(), &deps("linux", "/x"))
             .unwrap()
             .config;
     let rules = generated

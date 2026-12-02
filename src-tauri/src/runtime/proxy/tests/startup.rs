@@ -177,7 +177,7 @@ impl Drop for SelectorRpcServer {
 async fn ticket_at_mock_rpc(runtime: &Arc<ProxyRuntime>, port: u16) -> (ReadyMainTicket, Value) {
     let saved = runtime.config.current().unwrap();
     let effective: UserConfig = serde_json::from_value(saved.clone()).unwrap();
-    let deps = runtime.generate_deps(port, 0, 0, None, &[20_010], &saved, false);
+    let deps = runtime.generate_deps(port, 0, 0, None, &[20_010], &saved);
     let emitted = polaris_config_engine::builder::generate_sing_box_config(
         &effective,
         &BTreeMap::new(),
@@ -593,7 +593,7 @@ fn test_mode_start_refuses_real_core_unless_injected() {
 #[test]
 fn native_dns_generation_needs_no_runtime_listener() {
     let (rt, _dir) = test_runtime();
-    let deps = rt.generate_deps(9090, 0, 0, None, &[], &serde_json::json!({}), false);
+    let deps = rt.generate_deps(9090, 0, 0, None, &[], &serde_json::json!({}));
     assert!(deps.node_dns_decoy_override.is_none());
     // A real selected test node exercises native bootstrap DNS; the resolved-IP
     // map is intentionally empty because generation must need no App listener.
@@ -628,7 +628,6 @@ fn subscription_update_port_is_independent_and_flows_into_generate_deps() {
         ports.probe_proxy,
         &ports.probe_pool,
         &serde_json::json!({}),
-        false,
     );
     assert_eq!(deps.update_in_port, Some(ports.update_in));
     assert_eq!(
@@ -643,7 +642,7 @@ fn decoy_override_file_is_captured_for_native_generation() {
     let resources = rule_resource_dir(rt.config.dir());
     std::fs::create_dir_all(&resources).unwrap();
     std::fs::write(resources.join("gfw-decoy-cidr.txt"), "192.0.2.0/24\n").unwrap();
-    let deps = rt.generate_deps(9090, 0, 0, None, &[], &serde_json::json!({}), false);
+    let deps = rt.generate_deps(9090, 0, 0, None, &[], &serde_json::json!({}));
     assert_eq!(
         deps.node_dns_decoy_override.as_deref(),
         Some("192.0.2.0/24\n")
@@ -3707,7 +3706,7 @@ async fn accepted_kernel_config_cache_survives_runtime_restart_and_misses_on_str
     let user_config: UserConfig = serde_json::from_value(cfg.clone()).unwrap();
     let path = dir.join("gate-cache.json");
 
-    let deps = rt.generate_deps(17601, 0, 0, None, &[], &cfg, false);
+    let deps = rt.generate_deps(17601, 0, 0, None, &[], &cfg);
     let mut peeled = BTreeMap::new();
     let first = rt
         .generate_and_gate(&user_config, &deps, &path, Some(&binary), &mut peeled)
@@ -3740,7 +3739,7 @@ async fn accepted_kernel_config_cache_survives_runtime_restart_and_misses_on_str
 
     let restarted = test_runtime_in(dir.clone());
     install_counting_business_checker(&restarted, &binary, &counter);
-    let restarted_deps = restarted.generate_deps(0, 0, 0, None, &[], &cfg, false);
+    let restarted_deps = restarted.generate_deps(0, 0, 0, None, &[], &cfg);
     let after_restart = restarted
         .generate_and_gate(
             &user_config,
@@ -3779,7 +3778,7 @@ async fn accepted_kernel_config_cache_survives_runtime_restart_and_misses_on_str
     let mut changed_cfg = cfg;
     changed_cfg["mixedPort"] = Value::from(17891);
     let changed_user: UserConfig = serde_json::from_value(changed_cfg.clone()).unwrap();
-    let changed_deps = restarted.generate_deps(0, 0, 0, None, &[], &changed_cfg, false);
+    let changed_deps = restarted.generate_deps(0, 0, 0, None, &[], &changed_cfg);
     let changed = restarted
         .generate_and_gate(
             &changed_user,
@@ -3802,7 +3801,7 @@ async fn android_preflight_keeps_system_restart_source_intact() {
     std::fs::write(&path, last_good).unwrap();
     let cfg = gate_two_node_config();
     let user_config = serde_json::from_value(cfg.clone()).unwrap();
-    let mut deps = runtime.generate_deps(0, 0, 0, None, &[], &cfg, false);
+    let mut deps = runtime.generate_deps(0, 0, 0, None, &[], &cfg);
     deps.platform = "android".into();
     let outcome = runtime
         .generate_and_gate(&user_config, &deps, &path, None, &mut BTreeMap::new())
@@ -3910,7 +3909,7 @@ fn first_android_hot_tailnet_add_uses_a_local_source_in_the_running_generation()
     let assets = AndroidRuleAssets::new(&dir, &runtime.runtime_config_path(), run_id).unwrap();
     let mut raw = polaris_store::default_config();
     raw["selectedServerId"] = serde_json::json!("__direct__");
-    let mut deps = runtime.generate_deps(9090, 0, 0, None, &[], &raw, false);
+    let mut deps = runtime.generate_deps(9090, 0, 0, None, &[], &raw);
     deps.platform = "android".into();
     deps.tailnet_rules_dir = assets.tailnet.to_string_lossy().into_owned();
     let initial = polaris_config_engine::builder::generate_sing_box_config(
@@ -4080,7 +4079,7 @@ async fn kernel_rejected_node_is_regenerated_out_and_reported_through_the_existi
     let (rt, dir) = test_runtime();
     let cfg = gate_two_node_config();
     let user_config: UserConfig = serde_json::from_value(cfg.clone()).unwrap();
-    let deps = rt.generate_deps(0, 0, 0, None, &[], &cfg, false);
+    let deps = rt.generate_deps(0, 0, 0, None, &[], &cfg);
     let path = dir.join("gate-probe.json");
 
     // ① failOpen 腿（无核）：闸门整个跳过 —— 两个节点都在，且**没有**任何剔除上报。
@@ -4144,7 +4143,7 @@ async fn kernel_rejecting_the_selected_node_yields_blocked_not_a_silent_exit_swi
     let (rt, dir) = test_runtime();
     let cfg = gate_two_node_config();
     let user_config: UserConfig = serde_json::from_value(cfg.clone()).unwrap();
-    let deps = rt.generate_deps(0, 0, 0, None, &[], &cfg, false);
+    let deps = rt.generate_deps(0, 0, 0, None, &[], &cfg);
     let path = dir.join("gate-probe.json");
 
     let mut peeled = BTreeMap::new();
@@ -4226,7 +4225,7 @@ async fn peeling_reshuffles_duplicate_name_tags_so_the_gate_hands_back_the_peele
         "mixedPort": 17891,
     });
     let user_config: UserConfig = serde_json::from_value(cfg.clone()).unwrap();
-    let deps = rt.generate_deps(0, 0, 0, None, &[], &cfg, false);
+    let deps = rt.generate_deps(0, 0, 0, None, &[], &cfg);
     let path = dir.join("gate-dup.json");
 
     // 前提对照：未剥之前，两个同名节点确实拿到不同 tag（去重规则还在）。
@@ -4311,7 +4310,7 @@ async fn retry_leg_keeps_reporting_nodes_peeled_by_an_earlier_leg() {
     let (rt, dir) = test_runtime();
     let cfg = gate_two_node_config();
     let user_config: UserConfig = serde_json::from_value(cfg.clone()).unwrap();
-    let deps = rt.generate_deps(0, 0, 0, None, &[], &cfg, false);
+    let deps = rt.generate_deps(0, 0, 0, None, &[], &cfg);
     let path = dir.join("gate-retry.json");
 
     // 假核：marker 已存在 ⇒ 本次 check 一律 rc=0（= 上一腿已把坏节点剥干净的现场）。
@@ -4623,7 +4622,7 @@ fn lan_resolver_flows_from_controller_into_generated_dependencies() {
     *rt.dns_controller.lock().unwrap() = polaris_system_integration::production_dns_controller(
         marker.to_string_lossy().into_owned(),
     );
-    let deps = rt.generate_deps(9090, 0, 0, None, &[], &serde_json::json!({}), false);
+    let deps = rt.generate_deps(9090, 0, 0, None, &[], &serde_json::json!({}));
     assert_eq!(deps.lan_resolver_for_dns.as_deref(), Some("192.168.42.1"));
     std::fs::remove_dir_all(dir).unwrap();
 }
@@ -4699,7 +4698,6 @@ fn probe_pool_generate_deps(slots: u16) -> polaris_config_engine::builder::Gener
         own_lan_cidrs: vec![],
         log: |_, _| {},
         on_degraded: || {},
-        system_dns_takeover_active: false,
         netenv_dhcp_suppressed: false,
         network_canary_port: None,
     }
@@ -4823,7 +4821,7 @@ fn switch_snapshot_carries_endpoint_tags_and_static_detours() {
     let saved = two_node_config(7890, "node-a");
     runtime.config.save_full(&saved).unwrap();
     let effective: UserConfig = serde_json::from_value(saved.clone()).unwrap();
-    let deps = runtime.generate_deps(30_101, 0, 0, None, &[20_010], &saved, false);
+    let deps = runtime.generate_deps(30_101, 0, 0, None, &[20_010], &saved);
     let emitted = polaris_config_engine::builder::generate_sing_box_config(
         &effective,
         &BTreeMap::new(),

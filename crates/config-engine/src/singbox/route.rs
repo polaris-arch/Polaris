@@ -159,6 +159,9 @@ pub struct RouteRule {
     /// 环境项：当前网络搜索域精确匹配（1.15；`{<transport tag>: [fqdn]}`）。
     #[serde(skip_serializing_if = "Option::is_none")]
     pub dns_search_domain: Option<BTreeMap<String, Vec<String>>>,
+    /// SSID of any currently associated Wi-Fi link.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub wifi_ssid: Option<Vec<String>>,
     /// logical 规则（多条件跨维度 OR/AND）：type:'logical' + mode + rules。
     #[serde(skip_serializing_if = "Option::is_none")]
     #[serde(rename = "type")]

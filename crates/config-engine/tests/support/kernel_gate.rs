@@ -188,7 +188,6 @@ pub fn outbound_deps_for(platform: &str) -> GenerateConfigDeps {
         own_lan_cidrs: vec![],
         log: |_, _| {},
         on_degraded: || {},
-        system_dns_takeover_active: false,
         netenv_dhcp_suppressed: false,
         network_canary_port: None,
     }
@@ -248,7 +247,6 @@ pub fn full_config_deps(case: &SnapshotCase, temp: &TempDir) -> GenerateConfigDe
         own_lan_cidrs: vec![],
         log: |_, _| {},
         on_degraded: || {},
-        system_dns_takeover_active: false,
         netenv_dhcp_suppressed: false,
         network_canary_port: None,
     }

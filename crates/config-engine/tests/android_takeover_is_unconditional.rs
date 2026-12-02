@@ -76,7 +76,6 @@ fn deps(platform: &str) -> GenerateConfigDeps {
         observed_tailnet_addresses: Default::default(),
         is_valid_srs_fn: |path| path.ends_with(".srs"),
         own_lan_cidrs: vec![],
-        system_dns_takeover_active: false,
         netenv_dhcp_suppressed: false,
         log: |_, _| {},
         on_degraded: || {},

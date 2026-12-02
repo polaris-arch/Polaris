@@ -159,6 +159,7 @@ impl ConfigStore {
         crate::mesh_guard::validate_raw(config)?;
         // 安全字段不能先 sanitize：显式坏策略若被改成 block 后再校验，写入者会误以为原值已生效。
         crate::validate::validate_raw_mesh_inbound_policies(config)?;
+        crate::validate::validate_raw_network_profile_ssids(config)?;
         // An explicit DNS fallback must never disappear during tolerant sanitization.
         crate::validate::validate_raw_real_query_fallback_action(config)?;
         crate::validate::validate_raw_rule_dns_actions(config)?;

@@ -11,7 +11,7 @@ fn admit_ts_relay_fixture(rt: &Arc<ProxyRuntime>, tags: &BTreeMap<String, String
     }
     let raw = serde_json::json!({ "servers": tags.iter().map(|(tag, id)| serde_json::json!({ "id": id, "name": tag, "protocol": "tailscale", "tailscaleSettings": {} })).collect::<Vec<_>>(), "selectedServerId": "__direct__", "proxyMode": "smart", "proxyModeType": "manual" });
     let config = serde_json::from_value(raw.clone()).unwrap();
-    let deps = rt.generate_deps(9090, 0, 0, None, &[], &raw, false);
+    let deps = rt.generate_deps(9090, 0, 0, None, &[], &raw);
     let generated =
         polaris_config_engine::builder::generate_sing_box_config(&config, &BTreeMap::new(), &deps)
             .unwrap();

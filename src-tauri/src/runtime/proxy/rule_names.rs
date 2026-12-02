@@ -110,14 +110,8 @@ pub(super) fn build_named_rule_snapshot(
                     .proxy_mode_type
                     .effective_on(Platform::parse(deps.platform.as_str()))
                     .is_tun(),
-                takeover_active: deps.system_dns_takeover_active,
                 dhcp_suppressed: deps.netenv_dhcp_suppressed,
             },
-            generated
-                .dns
-                .as_ref()
-                .map(|dns| dns.servers.as_slice())
-                .unwrap_or(&[]),
         ),
     };
     let mut candidates: BTreeMap<String, Vec<RuleIdentity>> = BTreeMap::new();

@@ -11,8 +11,7 @@ fn u14_missing_keys_take_defaults() {
     let p: NetworkProfile = serde_json::from_value(json!({"id": "np"})).unwrap();
     assert_eq!(p.id, "np");
     assert!(p.enabled, "enabled 缺省必须是 true");
-    assert_eq!(p.probe, NetworkProbeSource::Auto);
-    assert!(p.criteria.dns_server_cidrs.is_empty() && p.criteria.search_domains.is_empty());
+    assert!(p.criteria.ssids.is_empty());
 }
 
 #[test]
@@ -30,8 +29,11 @@ fn u14_bad_entries_are_dropped_without_failing_user_config() {
     }))
     .expect("坏条目不得炸掉整份 UserConfig");
     let ids: Vec<&str> = cfg.network_profiles.iter().map(|p| p.id.as_str()).collect();
-    assert_eq!(ids, ["ok"]);
-    assert_eq!(cfg.network_profiles[0].probe, NetworkProbeSource::Dhcp);
+    assert_eq!(ids, ["ok", "bad-probe"]);
+    assert!(cfg
+        .network_profiles
+        .iter()
+        .all(|profile| profile.criteria.ssids.is_empty()));
 
     for junk in [json!("x"), json!(null), json!({"id": "np"})] {
         let cfg: UserConfig = serde_json::from_value(json!({
@@ -47,8 +49,7 @@ fn u14_round_trip_keeps_wire_keys_and_skips_empty() {
     let cfg: UserConfig = serde_json::from_value(json!({
         "servers": [], "selectedServerId": null,
         "networkProfiles": [{"id": "np", "name": "公司", "enabled": false,
-            "match": {"dnsServerCidrs": ["10.20.0.0/16"], "searchDomains": ["corp.example"]},
-            "probe": "system"}],
+            "match": {"ssids": ["Office", " office ", "公司"]}}],
         "trafficRules": [{"id": "r", "type": "domain", "values": ["a.example"],
             "action": "direct", "enabled": true, "networkProfileId": "np"}],
     }))
@@ -57,8 +58,7 @@ fn u14_round_trip_keeps_wire_keys_and_skips_empty() {
     assert_eq!(
         v["networkProfiles"],
         json!([{"id": "np", "name": "公司", "enabled": false,
-            "match": {"dnsServerCidrs": ["10.20.0.0/16"], "searchDomains": ["corp.example"]},
-            "probe": "system"}])
+            "match": {"ssids": ["Office", " office ", "公司"]}}])
     );
     assert_eq!(v["trafficRules"][0]["networkProfileId"], "np");
     let back: UserConfig = serde_json::from_value(v).unwrap();
@@ -72,10 +72,9 @@ fn u14_round_trip_keeps_wire_keys_and_skips_empty() {
 }
 
 #[test]
-fn normalize_search_domain_trims_dots_and_lowercases() {
-    assert_eq!(
-        normalize_search_domain(" .Corp.Example. ").as_deref(),
-        Some("corp.example")
-    );
-    assert_eq!(normalize_search_domain(" . "), None);
+fn ssid_length_counts_original_bytes() {
+    assert!(is_valid_wifi_ssid(" "));
+    assert!(is_valid_wifi_ssid(&"网".repeat(10)));
+    assert!(!is_valid_wifi_ssid(&"网".repeat(11)));
+    assert!(!is_valid_wifi_ssid(""));
 }

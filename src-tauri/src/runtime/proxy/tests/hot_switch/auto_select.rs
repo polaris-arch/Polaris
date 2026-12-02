@@ -2061,7 +2061,7 @@ fn native_runtime_snapshot_excludes_configured_but_unemitted_nodes() {
     raw["autoSelectEnabled"] = serde_json::json!(true);
     raw["selectionIntent"] = polaris_store::auto_select::intent(&AutoSelectTarget::Global);
     let typed: UserConfig = serde_json::from_value(raw.clone()).unwrap();
-    let deps = rt.generate_deps(30_101, 0, 0, None, &[20_010], &raw, false);
+    let deps = rt.generate_deps(30_101, 0, 0, None, &[20_010], &raw);
     let mut emitted =
         polaris_config_engine::builder::generate_sing_box_config(&typed, &BTreeMap::new(), &deps)
             .unwrap();

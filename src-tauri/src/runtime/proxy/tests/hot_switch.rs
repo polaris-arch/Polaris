@@ -2638,7 +2638,7 @@ async fn revert_saved_proxy_settings_restores_policy_dependencies_and_preserves_
     running["routeRuleOrder"] = serde_json::json!(["route-b", "route-a"]);
     running["regionRouting"] = serde_json::json!({"region":"CN", "enabled":true, "reverse":false});
     running["networkProfiles"] = serde_json::json!([
-        {"id":"office", "name":"Office", "match":{"searchDomains":["office.test"]}, "probe":"system"}
+        {"id":"office", "name":"Office", "match":{"ssids":["Office"]}}
     ]);
     running["customAppPresets"] = serde_json::json!([
         {"id":"custom-app", "name":"App", "emoji":"A", "processNames":["app.exe"]}

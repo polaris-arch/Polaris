@@ -111,7 +111,7 @@ pub(super) async fn prepare_tailnet_fixture(rt: &Arc<ProxyRuntime>, config: &Use
     rt.write_tailnet_rule_files_for_generation(config, &raw, rt.gate.generation())
         .await
         .unwrap();
-    let deps = rt.generate_deps(9090, 0, 0, None, &[], &raw, false);
+    let deps = rt.generate_deps(9090, 0, 0, None, &[], &raw);
     let generated = generate_sing_box_config(config, &BTreeMap::new(), &deps).unwrap();
     let bindings = rt.tailnet_bindings(&raw, &generated);
     let _publication = rt.gate.lock_generation_publication();
@@ -262,7 +262,7 @@ async fn observed_frame_reaches_file_route_rules_and_tun_exclusion() {
     );
 
     // ── 消费面 ①：真跑 generate（deps 取自生产装配 `generate_deps`，不是手拼）。
-    let deps = rt.generate_deps(9090, 0, 0, None, &[], &ts_config_json(), false);
+    let deps = rt.generate_deps(9090, 0, 0, None, &[], &ts_config_json());
     assert!(
         deps.observed_tailnet_addresses
             .get("ts1")
@@ -422,7 +422,7 @@ fn running_sync_does_not_create_missing_files() {
     // Admit the real generated endpoint without running file preparation.
     let raw = ts_config_json();
     let config = ts_user_config();
-    let deps = rt.generate_deps(9090, 0, 0, None, &[], &raw, false);
+    let deps = rt.generate_deps(9090, 0, 0, None, &[], &raw);
     let generated = generate_sing_box_config(&config, &BTreeMap::new(), &deps).unwrap();
     {
         let _publication = rt.gate.lock_generation_publication();
@@ -460,7 +460,7 @@ async fn write_failure_falls_back_to_inline_without_fatal() {
     prepare_tailnet_fixture(&rt, &config).await; // 不得 panic
     sync_fixture(&rt, &[frame("ts1", &[OBSERVED_V4], vec![])]); // 不得 panic
 
-    let deps = rt.generate_deps(9090, 0, 0, None, &[], &ts_config_json(), false);
+    let deps = rt.generate_deps(9090, 0, 0, None, &[], &ts_config_json());
     let cfg = generate_sing_box_config(&config, &BTreeMap::new(), &deps).expect("生成配置");
     let route = cfg.route.as_ref().expect("没有 route 段");
     assert!(
@@ -509,7 +509,7 @@ async fn write_failure_on_a_node_without_observation_keeps_bootstrap() {
         "前置：本例的观测面必须是空的，否则测的不是 bootstrap 腿"
     );
 
-    let deps = rt.generate_deps(9090, 0, 0, None, &[], &ts_config_json(), false);
+    let deps = rt.generate_deps(9090, 0, 0, None, &[], &ts_config_json());
     let cfg = generate_sing_box_config(&config, &BTreeMap::new(), &deps).expect("生成配置");
     let route = cfg.route.as_ref().expect("没有 route 段");
     assert!(
@@ -844,7 +844,7 @@ async fn canonical_hot_recompute_preserves_only_current_explicit_broad() {
     let before = rt.tailnet_context().unwrap();
     raw["servers"][0]["tailscaleSettings"]["routes"] = serde_json::json!([]);
     let typed = serde_json::from_value(raw.clone()).unwrap();
-    let deps = rt.generate_deps(9090, 0, 0, None, &[], &raw, false);
+    let deps = rt.generate_deps(9090, 0, 0, None, &[], &raw);
     let generated = generate_sing_box_config(&typed, &BTreeMap::new(), &deps).unwrap();
     {
         let _publication = rt.gate.lock_generation_publication();
@@ -1044,7 +1044,7 @@ async fn known_authority_filters_previews_and_peeled_endpoints_have_no_writer() 
         serde_json::json!("https://controlplane.tailscale.com/other");
     assert!(rt.observed_tailnet_for_config(&raw).is_empty());
     let typed = ts_user_config();
-    let deps = rt.generate_deps(9090, 0, 0, None, &[], &ts_config_json(), false);
+    let deps = rt.generate_deps(9090, 0, 0, None, &[], &ts_config_json());
     let mut generated = generate_sing_box_config(&typed, &BTreeMap::new(), &deps).unwrap();
     generated.endpoints = None;
     assert!(rt
@@ -1071,7 +1071,7 @@ async fn logical_epoch_retirement_and_actual_stable_id_change_do_not_mix_hosts()
     rt.write_tailnet_rule_files_for_generation(&typed, &raw, rt.gate.generation())
         .await
         .unwrap();
-    let deps = rt.generate_deps(9090, 0, 0, None, &[], &raw, false);
+    let deps = rt.generate_deps(9090, 0, 0, None, &[], &raw);
     let generated = generate_sing_box_config(&typed, &BTreeMap::new(), &deps).unwrap();
     {
         let _publication = rt.gate.lock_generation_publication();
@@ -1247,7 +1247,7 @@ async fn declaration_and_magicdns_byte_overflow_refuses_startup_before_import_or
     let generated = generate_sing_box_config(
         &config,
         &BTreeMap::new(),
-        &rt.generate_deps(9090, 0, 0, None, &[], &raw, false),
+        &rt.generate_deps(9090, 0, 0, None, &[], &raw),
     )
     .unwrap();
     let bindings = rt.tailnet_bindings(&raw, &generated);
@@ -1308,7 +1308,7 @@ fn admit_tailnet_raw(
     raw: &serde_json::Value,
 ) -> polaris_config_engine::singbox::SingBoxConfig {
     let typed: UserConfig = serde_json::from_value(raw.clone()).unwrap();
-    let deps = rt.generate_deps(9090, 0, 0, None, &[], raw, false);
+    let deps = rt.generate_deps(9090, 0, 0, None, &[], raw);
     let generated = generate_sing_box_config(&typed, &BTreeMap::new(), &deps).unwrap();
     let _publication = rt.gate.lock_generation_publication();
     rt.activate_tailnet_context(rt.gate.generation(), rt.tailnet_bindings(raw, &generated));

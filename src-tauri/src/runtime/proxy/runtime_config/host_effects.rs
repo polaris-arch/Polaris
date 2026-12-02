@@ -692,14 +692,6 @@ impl ProxyRuntime {
                 if current {
                     state.host.dns_policy_unconfirmed = None;
                     state.host.accepted_dns_takeover = Some(true);
-                    if let Some(deps) = state.host.accepted_deps.as_mut() {
-                        deps.system_dns_takeover_active =
-                            super::super::dns_takeover::system_dns_takeover_active(
-                                self.helper.platform(),
-                                true,
-                                Some(true),
-                            );
-                    }
                 }
             } else if receipt.cleanup_pending {
                 if receipt.marker_id.as_deref() == Some(receipt.operation_id.as_str())
@@ -855,14 +847,6 @@ impl ProxyRuntime {
                 state.host.accepted_dns_takeover = Some(true);
                 if let Some(config) = state.host.accepted_config.as_mut() {
                     merge_accepted_host_kind(config, &running, HostEffectKind::Dns);
-                }
-                if let Some(deps) = state.host.accepted_deps.as_mut() {
-                    deps.system_dns_takeover_active =
-                        super::super::dns_takeover::system_dns_takeover_active(
-                            self.helper.platform(),
-                            true,
-                            Some(true),
-                        );
                 }
             }
         });
@@ -1152,22 +1136,7 @@ impl ProxyRuntime {
         {
             return None;
         }
-        let mut projected = core_deps.clone();
-        if state
-            .host
-            .dns_owner
-            .as_ref()
-            .is_some_and(|owner| owner.generation == generation && owner.restored)
-        {
-            projected.system_dns_takeover_active = false;
-        } else if state.host.accepted_dns_takeover.is_some() {
-            projected.system_dns_takeover_active = state
-                .host
-                .accepted_deps
-                .as_ref()?
-                .system_dns_takeover_active;
-        }
-        Some(projected)
+        Some(core_deps.clone())
     }
 
     pub(crate) fn runtime_accepted_host_deps(&self, generation: u64) -> Option<GenerateConfigDeps> {
@@ -1432,7 +1401,6 @@ impl ProxyRuntime {
                     }
                 });
             }
-            let mut dns_changed = false;
             if current_owner && verified {
                 // Each OS owner advances independently: a successful DNS write is
                 // still accepted when the proxy failed. Keep the other H inputs.
@@ -1444,7 +1412,6 @@ impl ProxyRuntime {
                         merge_accepted_host_kind(config, &execution.desired, effect.preview.kind);
                     }
                     if effect.preview.kind == HostEffectKind::Dns {
-                        dns_changed |= effect.outcome == HostEffectOutcome::Applied;
                         state.host.dns_policy_unconfirmed = None;
                         let required = serde_json::from_value::<
                             polaris_config_engine::user_config::UserConfig,
@@ -1511,24 +1478,6 @@ impl ProxyRuntime {
                             super::super::dns_takeover::dns_takeover_enabled(&execution.desired)
                                 != Some(false),
                         );
-                        if let Ok(typed) = serde_json::from_value::<
-                            polaris_config_engine::user_config::UserConfig,
-                        >(execution.desired.clone())
-                        {
-                            if let Some(deps) = state.host.accepted_deps.as_mut() {
-                                deps.system_dns_takeover_active =
-                                    super::super::dns_takeover::system_dns_takeover_active(
-                                        self.helper.platform(),
-                                        typed
-                                            .proxy_mode_type
-                                            .effective_on(self.helper.platform())
-                                            .is_tun(),
-                                        super::super::dns_takeover::dns_takeover_enabled(
-                                            &execution.desired,
-                                        ),
-                                    );
-                            }
-                        }
                     }
                 }
             }
@@ -1573,10 +1522,6 @@ impl ProxyRuntime {
                 state
                     .host
                     .retain(execution, receipt, self.helper.platform());
-            }
-            drop(state);
-            if dns_changed {
-                self.invalidate_network_canary();
             }
         });
         self.push_pending_changes();

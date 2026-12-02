@@ -438,7 +438,6 @@ fn android_config_actually_contains_the_naive_outbound() {
             tailscale_state_dir_prefix: "/fake/userData/tailscale".into(),
             is_valid_srs_fn: |p| p.ends_with(".srs"),
             own_lan_cidrs: vec![],
-            system_dns_takeover_active: false,
             netenv_dhcp_suppressed: false,
             // 本门问的是「Android 的配置里真有那个 naive 出站没有」，与组网段结算无关：
             // 两条新入参都显式给空值，目录指一个不存在的路径（免得结果取决于跑它那台机器上有什么文件）。
