@@ -131,12 +131,20 @@ function WriteError({
  */
 /* **导出**是为了让返回键那道门能把这一层单独渲染开：本屏三处弹层的开合是容器的 props，
    在门里凑齐整份 `HomeScreenViewProps` 只为验一条登记，代价远大于多一个导出。 */
-export function Scrim({ onClose, label }: { onClose: () => void; label: string }): ReactElement {
+export function Scrim({ onClose, label, renderPanel }: {
+  onClose: () => void;
+  label: string;
+  renderPanel?: (pageLayer: string) => ReactElement;
+}): ReactElement {
   /* 系统返回键关掉的就是这一层。登记落在**背幕组件自己**身上（本屏三处弹层共用它），
      不落在三个调用点上：以后再开第四处弹层复用同一个背幕就自动带上。
      背幕在场 ⇔ 弹层在场 ⇒ 这里恒 `true`，卸载即退订（见 `back-stack.ts`）。 */
-  useDismissableLayer(true, onClose);
-  return <button type="button" className="h-scrim" aria-label={label} onClick={onClose} />;
+  const pageLayer = useDismissableLayer(true, onClose);
+  return <>
+    <button type="button" className="h-scrim" aria-label={renderPanel ? undefined : label}
+      aria-hidden={renderPanel ? true : undefined} tabIndex={renderPanel ? -1 : undefined} onClick={onClose} />
+    {renderPanel?.(pageLayer)}
+  </>;
 }
 
 function HomePickerSheet({ title, closeLabel, onClose, children }: {
@@ -150,26 +158,40 @@ function HomePickerSheet({ title, closeLabel, onClose, children }: {
   </div>;
 }
 
-function BreakdownSheet({ kind, title, t, onClose, children }: {
+function BreakdownSheet({ kind, title, t, onClose, pageLayer, children }: {
   kind: 'rulehits' | 'outbounds';
   title: string;
   t: HomeScreenViewProps['t'];
   onClose: () => void;
+  pageLayer?: string;
   children: ReactNode;
 }): ReactElement {
   const panel = useRef<HTMLDivElement>(null);
-  useSheetFocus(panel, true, onClose);
   const readOnly = kind === 'outbounds';
+  useSheetFocus(panel, true, onClose, { initialFocus: readOnly ? '.h-outbounds-body' : undefined });
   return <div ref={panel} className={'h-sheet h-breakdown-sheet h-' + kind + '-sheet'}
     role="dialog" aria-modal="true" aria-label={title} tabIndex={-1}>
     <SheetHeading title={title} onClose={onClose} closeLabel={t('common.close')}
-      className="h-sheethead" titleClassName="h-sheettitle" />
+      className="h-sheethead" titleClassName="h-sheettitle" pageLayer={pageLayer} />
     <p className="h-breakdown-scope">{t('connections.active')}</p>
     <div className={'h-breakdown-body h-' + kind + '-body'} role={readOnly ? 'region' : undefined}
       aria-label={readOnly ? title : undefined} tabIndex={readOnly ? 0 : undefined}>
       {children}
     </div>
   </div>;
+}
+
+function UnlockDetailSheet({ title, closeLabel, onClose, children }: {
+  title: string; closeLabel: string; onClose: () => void; children: ReactNode;
+}): ReactElement {
+  const panel = useRef<HTMLDivElement>(null);
+  useSheetFocus(panel, true, onClose, { initialFocus: '.h-detailrow' });
+  return <Scrim label={closeLabel} onClose={onClose} renderPanel={pageLayer =>
+    <div ref={panel} className="h-sheet" role="dialog" aria-modal="true" aria-label={title} tabIndex={-1}>
+      <SheetHeading title={title} onClose={onClose} closeLabel={closeLabel}
+        className="h-sheethead" titleClassName="h-sheettitle" pageLayer={pageLayer} />
+      {children}
+    </div>} />;
 }
 
 type RuleHitsProps = Pick<HomeScreenViewProps, 'ruleHits' | 'windowConnections' | 't' | 'onOpenRuleHit'>;
@@ -591,13 +613,11 @@ export function OutboundDistributionCard({ composition, windowBytes, t }: Outbou
         </div>
       )}
     </Card>
-    {open && <>
-      <Scrim onClose={close} label={t('common.close')} />
-      <BreakdownSheet kind="outbounds" title={title} t={t} onClose={close}>
+    {open && <Scrim onClose={close} label={t('common.close')} renderPanel={pageLayer =>
+      <BreakdownSheet kind="outbounds" title={title} t={t} onClose={close} pageLayer={pageLayer}>
         {composition.length === 0 ? <p className="h-empty" role="status">{t('connections.noActive')}</p>
           : <OutboundLegend composition={composition} windowBytes={windowBytes} />}
-      </BreakdownSheet>
-    </>}
+      </BreakdownSheet>} />}
   </>;
 }
 
@@ -975,7 +995,10 @@ export function HomeScreenView(props: HomeScreenViewProps): ReactElement {
                 key={s.id}
                 aria-label={`${s.name}: ${t(`home.unlockStatus.${s.result.status}`)}`}
                 aria-busy={s.result.status === 'checking'}
-                onClick={() => props.onOpenUnlockDetail(s.id)}
+                onClick={(event) => {
+                  event.currentTarget.focus();
+                  props.onOpenUnlockDetail(s.id);
+                }}
               >
                 <span className={`h-badge st-${s.result.status}`}>
                   {s.badgeSrc !== null && <img src={s.badgeSrc} alt="" aria-hidden="true" />}
@@ -999,22 +1022,10 @@ export function HomeScreenView(props: HomeScreenViewProps): ReactElement {
                没有第三个「原因」字段；七态各自的含义就是这里能说的全部。
           */}
           {detail !== null && (
-            <>
-              <Scrim onClose={props.onCloseUnlockDetail} label={t('common.close')} />
-              <div className="h-sheet" role="dialog" aria-label={detail.name}>
-                <div className="h-sheethead">
-                  <span className="h-sheettitle">{detail.name}</span>
-                  <button
-                    type="button"
-                    className="h-sheetclose"
-                    onClick={props.onCloseUnlockDetail}
-                  >
-                    {t('common.close')}
-                  </button>
-                </div>
+            <UnlockDetailSheet title={detail.name} closeLabel={t('common.close')} onClose={props.onCloseUnlockDetail}>
                 {/* 这里**不重复那颗彩色点**：详情层存在的理由就是颜色通道说不清，
                     再画一遍颜色等于把同一条通道说第二遍。 */}
-                <p className="h-detailrow">
+                <p className="h-detailrow" tabIndex={-1}>
                   {t(`home.unlockStatus.${detail.result.status}`)}
                   {props.unlockRunning || detail.result.region === undefined
                     ? ''
@@ -1025,8 +1036,7 @@ export function HomeScreenView(props: HomeScreenViewProps): ReactElement {
                     ? t('home.unlockStatus.checking')
                     : (props.unlockCheckedLabel ?? t('home.unlockStatus.idle'))}
                 </p>
-              </div>
-            </>
+            </UnlockDetailSheet>
           )}
         <Card id="traffic-chart" title={t('mobileHome.trafficChart')} meta={t('mobileHome.trafficWindow')}>
           <TrafficChart samples={props.samples} t={t} />

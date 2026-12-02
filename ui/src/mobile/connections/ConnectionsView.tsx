@@ -757,7 +757,7 @@ export function ConnectionsView(props: ConnectionsViewProps): ReactElement {
           <h1 className="mc-title" id="mc-title">
             {t('connections.pageTitle')}
           </h1>
-          <div data-ios-page-actions="" data-ios-page-id={segment} hidden={props.overflow.length === 0}>
+          <div data-ios-page-actions="" hidden={props.overflow.length === 0}>
             {props.overflow.length > 0 && (
               <button
                 type="button"

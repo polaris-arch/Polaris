@@ -13,6 +13,7 @@ import { MobileShell } from '/src/mobile/MobileShell';
 import { FormSheet } from '/src/mobile/forms/FormSheet';
 import { MobileSelect } from '/src/mobile/MobileSelect';
 import { dismissTop } from '/src/mobile/back-stack';
+import { api } from '/src/ipc/api-client';
 import i18n, { i18nReady } from '/src/i18n';
 import zhCN from '/src/i18n/locales/zh-CN.json';
 import '/src/styles/tokens.resolved.css';
@@ -28,6 +29,18 @@ hits.push({key:'policy:direct',rule:'direct',kind:'policy',policy:'direct',count
 const outbounds=[{key:'Proxy',bytes:50},{key:'Direct',bytes:30},{key:'Relay',bytes:15},
  {key:'Tailnet',bytes:5},{key:'Block',bytes:0}, ...Array.from({length:12},(_,i)=>({key:'Additional '+i,bytes:0}))];
 const fixture=window.__ruleHits={back:dismissTop,picked:null};
+const iosActions = location.search === '?ios-actions';
+if (iosActions) {
+ document.documentElement.dataset.mobileOs = 'ios';
+ window.__polarisIosViewport = { sequence: 1, documentId: crypto.randomUUID(), value: {
+  width: 678, height: 466, isPad: false, reservedRegions: [], verticalBarSide: 'left',
+  verticalBarLayout: { frame: { x: 0, y: 52, width: 80, height: 414 } },
+ } };
+ api.app.setTabNavigation = async ({ pageAction }) => {
+  fixture.pageAction = pageAction;
+  return { managed: true };
+ };
+}
 const activeHosts=Array.from({length:55},(_,i)=>({id:String(i),rule:'final',metadata:{host:'host-'+i+'.example'},
  chains:[i===54?'late-relay':'Direct'],download:55-i}));
 function App(){
@@ -35,13 +48,15 @@ function App(){
  const [hostLimit,setHostLimit]=useState(activeHosts.length); fixture.setHostLimit=setHostLimit; fixture.setMask=setMask;
  const [ruleHits,setHits]=useState(hits), [form,setForm]=useState(false), [composition,setComposition]=useState(outbounds);
  const [routing,onSetRouting]=useState('smart');
+ const [unlockDetailId,setUnlockDetail]=useState(null);
  fixture.setHits=setHits; fixture.setComposition=setComposition; fixture.openForm=()=>setForm(true);
  const props={t:(key,options)=>i18n.t(key,options),writeErrors:{},core:'stopped',connState:'disconnected',node:{kind:'direct'},
   onToggleConnect:noop,onNetworkCheck:noop,networkCheckBusy:false,networkCheckTip:'网络检测',tsExitWarning:'none',onTsExitAction:noop,
   pickerOpen:false,onOpenPicker:noop,onClosePicker:noop,pickerQuery:'',onPickerQuery:noop,pickRows:[],onUseAsExit:noop,onPickSentinel:noop,
   blockDisabledReason:null,routing,reverseRouting:false,onSetRouting,
   exitRegion:{kind:'unknown'},exitFlagSrc:null,exitIsDirect:true,exitProbing:false,exitIp:null,
-  unlock:[],unlockRunning:false,unlockDetailId:null,onOpenUnlockDetail:noop,onCloseUnlockDetail:noop,
+  unlock:[{id:'netflix',name:'Netflix',badgeSrc:null,result:{status:'unlocked',region:'US'}}],
+  unlockRunning:false,unlockDetailId,onOpenUnlockDetail:setUnlockDetail,onCloseUnlockDetail:()=>setUnlockDetail(null),
   samples:[],composition,ruleHits,...hostTopOf(filterByHostQuery(activeHosts.slice(0,hostLimit),hostQuery)),hostsMasked,hostQuery,onHostQuery,
   ruleSubject:subject&&{subject:{type:'domain',value:subject},coveringName:null},ruleSubjectView:'menu',
   onOpenRuleSubject:setSubject,onCloseRuleSubject:()=>setSubject(null),onRuleSubjectView:noop,onQuickRule:noop,
@@ -49,7 +64,7 @@ function App(){
   appendQuery:'',onAppendQuery:noop,appendTargets:[],onAppendToRule:noop,
   windowBytes:composition.reduce((sum,row)=>sum+row.bytes,0),windowConnections:ruleHits.reduce((sum,hit)=>sum+hit.count,0),kernelConnections:0,
   onOpenRuleHit:hit=>fixture.picked=hit};
- return <><MobileShell active="home" onSelect={noop}><HomeScreenView {...props}/></MobileShell>{form&&<FormSheet title="Scroll fixture" closeLabel="Close" cancelLabel="Cancel" onRequestClose={()=>setForm(false)}>
+ return <><MobileShell active="home" onSelect={noop} uiTheme={iosActions ? 'system' : undefined}><HomeScreenView {...props}/></MobileShell>{form&&<FormSheet title="Scroll fixture" closeLabel="Close" cancelLabel="Cancel" onRequestClose={()=>setForm(false)}>
    <MobileSelect aria-label="Scroll choices" value="0" onChange={noop}>{Array.from({length:60},(_,i)=><option key={i} value={String(i)}>Choice {i}</option>)}</MobileSelect>
    <textarea aria-label="Scroll text" style={{height:80}} defaultValue={Array.from({length:60},(_,i)=>'Line '+i).join('\\n')}/>
    {Array.from({length:60},(_,i)=><p key={i}>Field {i}</p>)}
@@ -238,6 +253,54 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('all rule hits in real
     expect(await trigger.count()).toBe(0);
     await page.close();
   },30_000);
+
+  it('closes Home service and outbound details through the native top layer, with Web and focus fallback', async () => {
+    const page = await browser.newPage({ viewport: { width: 678, height: 466 } });
+    try {
+      await page.goto(origin + '/__rule-hits?ios-actions');
+      const request = (after = '') => page.waitForFunction(after => {
+        const action = (window as any).__ruleHits.pageAction;
+        return action && action.id !== after && action.items[0]?.kind === 'close' && action;
+      }, after).then(handle => handle.jsonValue());
+      const present = (id: string) => page.evaluate(id => window.__polarisIosPageAction?.present(id), id);
+      const close = (id: string) => page.evaluate(id => window.__polarisIosPageAction?.perform(id, 'close'), id);
+      const service = page.getByRole('button', { name: /^Netflix:/ });
+      const detail = page.getByRole('dialog', { name: 'Netflix', exact: true });
+      await service.click();
+      const serviceAction = await request();
+      expect(await detail.getByRole('button', { name: '关闭' }).count()).toBe(1);
+      expect(await present(serviceAction.id)).toBe(true);
+      expect(await detail.getByRole('button', { name: '关闭' }).count()).toBe(0);
+      await close(serviceAction.id);
+      await detail.waitFor({ state: 'detached' });
+      expect(await service.evaluate(button => button === document.activeElement)).toBe(true);
+
+      const outbounds = page.locator('.h-outbounds-all');
+      const sheet = page.locator('.h-outbounds-sheet');
+      await outbounds.click();
+      const outboundAction = await request(serviceAction.id);
+      expect(await present(outboundAction.id)).toBe(true);
+      expect(await present(serviceAction.id)).toBe(false);
+      await close(serviceAction.id);
+      expect(await sheet.isVisible()).toBe(true);
+      await page.evaluate(() => (window as any).__ruleHits.openForm());
+      const formAction = await request(outboundAction.id);
+      expect(await present(outboundAction.id)).toBe(false);
+      expect(await present(formAction.id)).toBe(true);
+      await page.evaluate(() => (window as any).__ruleHits.back());
+      await page.getByRole('dialog', { name: 'Scroll fixture' }).waitFor({ state: 'detached' });
+      const resumed = await request(formAction.id);
+      expect(await present(resumed.id)).toBe(true);
+      await close(resumed.id);
+      await sheet.waitFor({ state: 'detached' });
+      expect(await outbounds.evaluate(button => button === document.activeElement)).toBe(true);
+      await page.evaluate(() => window.dispatchEvent(new Event('polaris:ios-tab-navigation-unavailable')));
+      await service.click();
+      await detail.getByRole('button', { name: '关闭' }).click();
+      await detail.waitFor({ state: 'detached' });
+      expect(await service.evaluate(button => button === document.activeElement)).toBe(true);
+    } finally { await page.close(); }
+  }, 30_000);
 
   it('close paths restore focus, updates stay live, and named/fallback keys retain exact identity', async () => {
     const page = await browser.newPage({ viewport: { width: 390, height: 844 } }); await page.goto(origin+'/__rule-hits');

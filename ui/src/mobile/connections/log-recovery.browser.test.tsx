@@ -142,13 +142,25 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile log ownership 
       );
       await page.getByRole('tab', { name: 'Overview', selected: true }).waitFor();
       expect(await webMore.count()).toBe(0);
+      await page.getByRole('tab', { name: 'Active', exact: true }).click();
+      let action = await request('more');
+      expect(action.items.map((item: { kind: string }) => item.kind)).toEqual(['more']);
+      expect(await webMore.isVisible()).toBe(true);
+      expect(await present(action.id)).toBe(true);
       for (const [tab, menuItem] of [['Active', 'Pause'], ['Ended', 'Sort'], ['Logs', 'Level and source']]) {
-        await page.getByRole('tab', { name: tab, exact: true }).click();
-        const action = await request('more');
-        expect(action.items.map((item: { kind: string }) => item.kind)).toEqual(['more']);
-        expect(await webMore.isVisible()).toBe(true);
-        expect(await present(action.id)).toBe(true);
-        expect(await webMore.isVisible()).toBe(false);
+        const frames = await page.getByRole('tab', { name: tab, exact: true }).evaluate(button => {
+          const group = document.querySelector('.mc-head [data-ios-page-actions]')!;
+          const state = () => ({
+            id: (window as any).__mobileLogRecovery.pageAction?.id,
+            hidden: group.getClientRects().length === 0,
+          });
+          (button as HTMLElement).click();
+          return new Promise<ReturnType<typeof state>[]>(done => requestAnimationFrame(() => {
+            const first = state();
+            requestAnimationFrame(() => done([first, state()]));
+          }));
+        });
+        expect(frames).toEqual(Array.from({ length: 2 }, () => ({ id: action.id, hidden: true })));
         await perform(action.id, 'more');
         const sheet = page.getByRole('dialog', { name: 'More', exact: true });
         const first = sheet.getByRole('button', { name: menuItem });
@@ -174,10 +186,21 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile log ownership 
         }
         await perform(close.id, 'close');
         await sheet.waitFor({ state: 'detached' });
-        await page.getByRole('tab', { name: 'Overview', exact: true }).click();
-        await page.waitForFunction(() => !(window as any).__mobileLogRecovery.pageAction);
-        expect(await webMore.count()).toBe(0);
+        action = await request('more', action.id);
+        expect(await present(action.id)).toBe(true);
       }
+      await page.getByRole('tab', { name: 'Overview', exact: true }).click();
+      await page.waitForFunction(() => !(window as any).__mobileLogRecovery.pageAction);
+      expect(await webMore.count()).toBe(0);
+      expect(await present(action.id)).toBe(false);
+      await perform(action.id, 'more');
+      expect(await page.getByRole('dialog', { name: 'More', exact: true }).count()).toBe(0);
+      await page.getByRole('tab', { name: 'Active', exact: true }).click();
+      const next = await request('more');
+      expect(await present(next.id)).toBe(true);
+      await page.evaluate(() => window.dispatchEvent(new Event('polaris:ios-tab-navigation-unavailable')));
+      await webMore.click();
+      await page.getByRole('dialog', { name: 'More', exact: true }).getByRole('button', { name: 'Pause' }).waitFor();
     } finally { await page.close(); }
   }, 15_000);
 
