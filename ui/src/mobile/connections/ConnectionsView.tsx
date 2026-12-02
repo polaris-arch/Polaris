@@ -23,6 +23,7 @@ import { useDismissableLayer } from '../back-stack';
 import { SheetHeading } from '../SheetHeading';
 import { useSheetFocus } from '../use-sheet-focus';
 import { MobileInfo } from '../MobileInfo';
+import { MobileToolbarSearchField, MobileToolbarSearchToggle, useMobileToolbarSearch } from '../MobileToolbarSearch';
 import { revealSiblingGroup, useRevealAfterCommit } from '@/components/reveal';
 import { buildCselRows } from '@/components/dialogs/csel-logic';
 import { fmtBytes, fmtConnectionRule, fmtDuration, fmtRate } from '@/components/screens/shared/format';
@@ -44,16 +45,6 @@ const DASH = '—';
 export type Translate = (key: string, vars?: Record<string, unknown>) => string;
 
 /* ═══════════ 图标 ═══════════ */
-
-/** `action.search` —— 桌面 `NodesToolbar.tsx:74-77`。 */
-function SearchIcon(): ReactElement {
-  return (
-    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8} aria-hidden>
-      <circle cx="11" cy="11" r="7" />
-      <path d="M20 20l-3-3" />
-    </svg>
-  );
-}
 
 /** `action.close` —— 桌面 `ConnectionsScreen.tsx:1027-1029`。 */
 function CloseIcon(): ReactElement {
@@ -745,6 +736,9 @@ export function ConnectionsView(props: ConnectionsViewProps): ReactElement {
   }, [segment]);
   const isList = segment === 'active' || segment === 'closed';
   const showSearch = segment !== 'overview';
+  const listSearch = useMobileToolbarSearch(props.search, props.onSearch, isList);
+  const logSearch = useMobileToolbarSearch(props.search, props.onSearch, segment === 'logs');
+  const search = segment === 'logs' ? logSearch : listSearch;
   const searchLabel = segment === 'logs' ? t('logs.searchPlaceholder') : t('connections.search');
 
   const segments: ReadonlyArray<{ id: ConnSegment; label: string }> = [
@@ -796,19 +790,28 @@ export function ConnectionsView(props: ConnectionsViewProps): ReactElement {
           </div>
         </div>
 
-        <div className="mc-seg" role="tablist" aria-label={t('connections.pageTitle')}>
-          {segments.map((s) => (
-            <button
-              key={s.id}
-              type="button"
-              role="tab"
-              className="mc-seg-item"
-              aria-selected={s.id === segment}
-              onClick={() => props.onSegment(s.id)}
-            >
-              <span>{s.label}</span>
-            </button>
-          ))}
+        <div className="mc-filter-row m-toolbar-search-row" data-conn-search={showSearch ? '1' : undefined}>
+          <div className="mc-seg" role="tablist" aria-label={t('connections.pageTitle')}>
+            {segments.map((s) => (
+              <button
+                key={s.id}
+                type="button"
+                role="tab"
+                className="mc-seg-item"
+                aria-selected={s.id === segment}
+                onClick={() => props.onSegment(s.id)}
+              >
+                <span>{s.label}</span>
+              </button>
+            ))}
+          </div>
+          {showSearch && (
+            <>
+              <MobileToolbarSearchToggle search={search} label={searchLabel} />
+              <MobileToolbarSearchField search={search} label={searchLabel}
+                clearButtonProps={{ 'aria-label': t('mobileConnections.clearSearch') }} />
+            </>
+          )}
         </div>
 
         {isList && props.exactRule != null && (
@@ -818,29 +821,6 @@ export function ConnectionsView(props: ConnectionsViewProps): ReactElement {
               {t('mobileConnections.clearExactRule')}
             </button>
           </div>
-        )}
-
-        {showSearch && (
-          <label className="mc-search" data-conn-search="1">
-            <SearchIcon />
-            <input
-              type="search"
-              value={props.search}
-              aria-label={searchLabel}
-              placeholder={searchLabel}
-              onChange={(e) => props.onSearch(e.target.value)}
-            />
-            {props.search !== '' && (
-              <button
-                type="button"
-                className="mc-btn icon"
-                aria-label={t('mobileConnections.clearSearch')}
-                onClick={() => props.onSearch('')}
-              >
-                <CloseIcon />
-              </button>
-            )}
-          </label>
         )}
 
         {/* 屏头溢出里按下的破坏性动作，失败就回显在按下它的那颗按钮下面。 */}

@@ -55,13 +55,9 @@
 }
 .mc .mc-seg-item[aria-selected='true'] { border-bottom-color: var(--activity-accent); }
 .mc .mc-seg-item:not(:disabled):active { color: var(--activity-accent); opacity: 0.72; }
-.mc .mc-search {
-  min-height: var(--mobile-tool);
-  border-color: var(--activity-line);
-  border-radius: 8px;
-  background: var(--activity-paper);
+.mc-filter-row[data-conn-search] > .mc-seg {
+  max-width: calc(100% - var(--mobile-tap) - var(--m-toolbar-search-gap, 6px));
 }
-.mc .mc-search input { font-size: 1rem; }
 @media (orientation: landscape) {
   .m-screen-viewport:has(.mc-body:is([data-segment='active'], [data-segment='closed'])),
   :root:not([data-fold-posture]) .m-screen-viewport:has(.mc-body[data-segment='logs']) {
@@ -71,43 +67,27 @@
   :root[data-mobile-os='ios']:not([data-fold-posture]) .m-screen-viewport:has(.mc-body[data-segment='logs']) {
     max-height: calc(var(--ios-keyboard-visible-bottom) - var(--safe-t));
   }
-  .mc .mc-top:has(.mc-search) {
-    --activity-search-width: var(--mobile-tap);
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) var(--activity-search-width);
-    align-items: center;
-  }
-  .mc .mc-top:has(.mc-search:focus-within, .mc-search input:not(:placeholder-shown)) {
-    --activity-search-width: min(55%, 18rem);
-  }
-  .mc-top > * { grid-column: 1 / -1; }
-  .mc .mc-seg { grid-area: 2 / 1; }
-  .mc .mc-search { grid-area: 2 / 2; min-width: 0; min-height: var(--mobile-tap); }
-  .mc .mc-search:not(:focus-within):has(input:placeholder-shown) {
-    position: relative;
-    justify-content: center;
-    padding-inline: 0;
-  }
-  .mc-search:not(:focus-within) input:placeholder-shown {
-    position: absolute;
-    inset: 0;
-    width: 100%;
-    height: 100%;
-    opacity: 0;
-  }
-  .mc .mc-search:focus-within { outline: 2px solid hsl(var(--ring)); outline-offset: -2px; }
   /* Leave room for results above the keyboard, and let the screen scroll past the controls. */
   @container mscreen (max-height: 10em) {
     .mc > .mc-top { position: relative; }
-    :root:not([data-fold-posture]) .m-page:has(> .mc .mc-search) { padding-top: 0; }
-    :root:not([data-fold-posture]) .mc:has(.mc-search) { gap: var(--sp-1); }
-    :root:not([data-fold-posture]) .mc .mc-top:has(.mc-search) {
-      grid-template-columns: max-content minmax(0, 1fr) min(var(--activity-search-width), 40%);
+    :root:not([data-fold-posture]) .m-page:has(> .mc [data-conn-search]) { padding-top: 0; }
+    :root:not([data-fold-posture]) .mc:has([data-conn-search]) { gap: var(--sp-1); }
+    :root:not([data-fold-posture]) .mc .mc-top:has([data-conn-search]) {
+      display: grid;
+      grid-template-columns: max-content minmax(0, 1fr);
+      align-items: center;
       padding-block: calc(var(--sp-1) / 2);
     }
+    .mc-top > * { grid-column: 1 / -1; }
     :root:not([data-fold-posture]) .mc .mc-head { grid-area: 1 / 1; }
-    :root:not([data-fold-posture]) .mc .mc-seg { grid-area: 1 / 2; }
-    :root:not([data-fold-posture]) .mc .mc-search { grid-area: 1 / 3; }
+    :root:not([data-fold-posture]) .mc .mc-filter-row {
+      --activity-compact-search-width: 12rem;
+      grid-area: 1 / 2;
+    }
+    :root:not([data-fold-posture]) .mc .mc-filter-row:has(.m-toolbar-search-field) > .mc-seg {
+      max-width: max(5rem, calc(100% - var(--activity-compact-search-width) - var(--mobile-tap) - 2 * var(--m-toolbar-search-gap, 6px)));
+    }
+    :root:not([data-fold-posture]) .mc .m-toolbar-search-field { flex-basis: min(100%, var(--activity-compact-search-width)); }
     :root:not([data-fold-posture]) .mc .mc-row { padding-block: var(--sp-1); }
   }
 }

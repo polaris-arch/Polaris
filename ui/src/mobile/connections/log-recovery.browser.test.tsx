@@ -131,6 +131,14 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile log ownership 
     await page.locator('.mc-live').waitFor();
   }
 
+  async function openSearch(page: Page): Promise<void> {
+    const toggle = page.locator('.mc .m-toolbar-search-toggle');
+    expect(await toggle.getAttribute('aria-expanded')).toBe('false');
+    expect(await page.getByRole('searchbox').count()).toBe(0);
+    await toggle.click();
+    await page.locator('.mc input[type="search"]:focus').waitFor();
+  }
+
   it('opens each existing connections More sheet from the native button and leaves Overview clear', async () => {
     const page = await browser.newPage({ viewport: { width: 678, height: 466 } });
     page.setDefaultTimeout(5_000);
@@ -335,6 +343,7 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile log ownership 
       expect(await present(last.id)).toBe(true);
       expect(await prev.count()).toBe(0);
       expect(await next.count()).toBe(0);
+      await openSearch(page);
       expect(await page.locator('.mc-pager[aria-live="polite"]').isVisible()).toBe(true);
       await step(last.id, 'next');
       expect(await page.locator('[data-log-jump]').count()).toBe(0);
@@ -366,8 +375,9 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile log ownership 
 
   it.each([
     { platform: 'android' as const, width: 923, height: 411, safeTop: 24, keyboard: 142 },
+    { platform: 'android' as const, width: 820, height: 396, safeTop: 24, keyboard: 137 },
     { platform: 'ios' as const, width: 874, height: 402, safeTop: 0, keyboard: 110 },
-  ])('keeps $platform landscape search and results reachable with the keyboard', async ({ platform, width, height, safeTop, keyboard }) => {
+  ])('keeps $platform $width × $height landscape search and results reachable with the keyboard', async ({ platform, width, height, safeTop, keyboard }) => {
     const page = await fixture(platform);
     try {
       await page.setViewportSize({ width, height });
@@ -407,7 +417,10 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile log ownership 
       }).length, keyboard);
       const pager = await page.locator('.mc-pager-status').textContent();
       if (platform === 'android') expect(await dockInset()).toBe('24px');
-      await search.focus();
+      await openSearch(page);
+      const field = (await page.locator('.mc .m-toolbar-search-field').boundingBox())!;
+      const tabs = (await page.getByRole('tablist').boundingBox())!;
+      expect(field.y + field.height / 2).toBeCloseTo(tabs.y + tabs.height / 2);
       await keyboardHeight(keyboard);
       await expect.poll(() => readableRows('.mc-log-line'), { message: 'a complete log line fits inside both scroll clips' }).toBeGreaterThan(0);
       if (platform === 'android') expect(await dockInset()).toBe('0px');
@@ -436,9 +449,17 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile log ownership 
         })),
       }));
       await page.locator('.mc-row-main').first().waitFor();
-      await search.focus();
+      await openSearch(page);
       await keyboardHeight(keyboard);
       await expect.poll(() => readableRows('.mc-row'), { message: 'a complete connection row fits in the visible viewport' }).toBeGreaterThan(0);
+      await search.fill('host0.test');
+      await expect.poll(() => page.locator('.mc-row-main').count()).toBe(1);
+      await page.getByRole('tab', { name: 'Ended', exact: true }).click();
+      expect(await search.inputValue()).toBe('host0.test');
+      await page.getByRole('tab', { name: 'Logs', exact: true }).click();
+      expect(await search.inputValue()).toBe('');
+      await page.getByRole('tab', { name: 'Active', exact: true }).click();
+      expect(await search.inputValue()).toBe('host0.test');
     } finally { await page.close(); }
   });
 
@@ -452,8 +473,8 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile log ownership 
       });
       const rows = Array.from({ length: LOG_PAGE_SIZE * 2 + 1 }, (_, i) => row(i + 1, `fold log ${i + 1}`));
       await hydrate(page, 0, rows);
-      const searchBox = page.locator('.mc-search');
-      const search = page.locator('.mc-search input');
+      const searchToggle = page.locator('.mc .m-toolbar-search-toggle');
+      const search = page.getByRole('searchbox');
       const gutter = (edge: 'left' | 'right') => page.locator('.m-page').evaluate((el, edge) => {
         const rect = el.getBoundingClientRect();
         const style = getComputedStyle(el);
@@ -496,17 +517,17 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile log ownership 
       await checkMenu('left');
       const tabs = page.getByRole('tablist');
       expect((await header.boundingBox())!.x).toBeCloseTo(await gutter('left'));
-      const icon = (await searchBox.boundingBox())!;
+      const icon = (await searchToggle.boundingBox())!;
       const tabBar = (await tabs.boundingBox())!;
       expect(icon.x).toBeGreaterThanOrEqual(tabBar.x + tabBar.width);
       expect(icon.y + icon.height / 2).toBeCloseTo(tabBar.y + tabBar.height / 2);
       expect(await log.evaluate(el => el.getBoundingClientRect().right)).toBeCloseTo(await gutter('right'));
-      expect(await search.evaluate(el => el.getBoundingClientRect().right)).toBeLessThanOrEqual(526);
       expect((await log.boundingBox())!.x).toBeGreaterThanOrEqual(574);
       expect(await logEdgeHit()).toBe('mc-logview');
       expect(await page.locator('.mc-live-dot.on').count()).toBe(1);
-      await searchBox.click();
-      expect((await searchBox.boundingBox())!.width).toBeGreaterThan(icon.width);
+      await openSearch(page);
+      expect((await search.boundingBox())!.width).toBeGreaterThan(icon.width);
+      expect(await search.evaluate(el => el.getBoundingClientRect().right)).toBeLessThanOrEqual(526);
       await search.fill('fold log');
       await page.waitForFunction(() => (window as any).__mobileLogRecovery.searches.length === 1);
       await page.evaluate(rows => (window as any).__mobileLogRecovery.searches[0].resolve(rows), rows);
@@ -536,6 +557,9 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile log ownership 
       await page.setViewportSize({ width: 390, height: 844 });
       await fold(0, 0, 0, 0);
       expect(await search.inputValue()).toBe('fold log');
+      const portraitControl = (await searchToggle.boundingBox())!;
+      const portraitInput = (await search.boundingBox())!;
+      expect(portraitInput.y - (portraitControl.y + portraitControl.height)).toBeCloseTo(6);
       expect(await page.locator('.mc-pager-status').textContent()).toBe(held);
       expect(await log.evaluate((el, node) => el === node, node)).toBe(true);
     } finally { await page.close(); }
@@ -675,6 +699,7 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile log ownership 
       const padding = await page.locator('.m-page').evaluate(el => parseFloat(getComputedStyle(el).paddingBottom));
       expect(pager.y + pager.height).toBeCloseTo(viewport.y + viewport.height - padding);
       await page.evaluate(() => (window as any).__mobileLogRecovery.setLanguage('en-US'));
+      await openSearch(page);
       const search = page.locator('[data-conn-search] input');
       await search.fill('matching');
       await page.waitForFunction(() => (window as any).__mobileLogRecovery.searches.length === 1);
@@ -761,6 +786,7 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile log ownership 
     const page = await fixture();
     try {
       await hydrate(page, 0, [row(1, 'original history')]);
+      await openSearch(page);
       const search = page.locator('[data-conn-search] input');
       await search.fill('alpha');
       await page.waitForFunction(() => (window as any).__mobileLogRecovery.searches.length === 1);
@@ -793,6 +819,7 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile log ownership 
     const page = await fixture();
     try {
       await hydrate(page, 0, [row(1, 'retained history')]);
+      await openSearch(page);
       const search = page.locator('[data-conn-search] input');
       await search.fill('instant');
       await page.waitForFunction(() => (window as any).__mobileLogRecovery.searches.length === 1);
