@@ -595,7 +595,8 @@ test('reviewed source observes every vendor object and enforces the independent 
     const policy = source.sourcePolicy, { metacubex: meta } = policy;
     const vendors = Object.entries(policy.vendors);
     const changedFiles = ['conn.go', 'reality.go'];
-    const metaFiles = [...changedFiles, 'nested.txt', ...Array.from({ length: 352 }, (_, n) => 'nested/' + n)];
+    const metaFiles = [...changedFiles, 'nested.txt',
+      ...Array.from({ length: meta.replacementFileCount - changedFiles.length - 1 }, (_, n) => 'nested/' + n)];
     for (const [name, pin] of vendors) {
       const files = name === meta.module ? metaFiles : ['package.txt'];
       for (const file of files) write(join(pin.replacementPath, file), 'original\n');
@@ -641,7 +642,7 @@ test('reviewed source observes every vendor object and enforces the independent 
     const observe = () => reviewedSource(root, validateMobileSource(source));
     const observation = observe();
     assert.equal(observation.schema, 'polaris-reviewed-source-observation-v2');
-    assert.equal(observation.replacementFileCount, 355);
+    assert.equal(observation.replacementFileCount, metaFiles.length);
     assert.deepEqual(observation.vendors, Object.fromEntries(vendors.map(([name, pin]) =>
       [name, { path: pin.replacementPath, tree: pin.replacementTree, files: pin.replacementFileCount }])));
     await t.test('both hosted platform slots admit the same annotated checkout and canonical receipt', () => {
@@ -753,6 +754,11 @@ process.exit(result.status ?? 94);
       assert.notEqual(canonical, JSON.stringify(source));
     });
     const refuse = reason => assert.throws(observe, reason);
+    meta.replacementFileCount++;
+    policy.vendors[meta.module].replacementFileCount++;
+    refuse(/complete reviewed Meta inventory/);
+    meta.replacementFileCount--;
+    policy.vendors[meta.module].replacementFileCount--;
     const target = 'third_party/sing/package.txt';
     write(target, 'different');
     refuse(/vendor bytes differ/);
@@ -1237,6 +1243,13 @@ test('formal mobile declaration admits the fixed source and rejects platform, po
   const value = JSON.parse(raw);
   assert.equal(validateMobileSource(value), value);
   const meta = 'github.com/metacubex/utls';
+  for (const [version, replacementFileCount] of [['v1.8.8', 355], ['v1.9.0-alpha.1', 374]]) {
+    const candidate = structuredClone(value);
+    const pin = { version, replacementFileCount };
+    Object.assign(candidate.sourcePolicy.metacubex, pin);
+    Object.assign(candidate.sourcePolicy.vendors[meta], pin);
+    assert.equal(validateMobileSource(candidate), candidate);
+  }
   const mutations = [
     [(row) => { row.sourceTag = 'v' + row.version.replace('-alpha.', '-beta.'); }, /source tag\/version differs/],
     [(row) => { row.android.abis.pop(); }, /four-ABI/],
@@ -1247,6 +1260,9 @@ test('formal mobile declaration admits the fixed source and rejects platform, po
     [(row) => { row.AppAccepted = true; }, /cannot issue artifact acceptance/],
     [(row) => { row.sourcePolicy.sourceTree = '0'.repeat(40); }, /reviewed source policy: sourceTree differs/],
     [(row) => { delete row.sourcePolicy.vendors[meta]; }, /exact reviewed vendor names/],
+    [(row) => {
+      row.sourcePolicy.metacubex.version = row.sourcePolicy.vendors[meta].version = 'v9.9.9';
+    }, /exact Meta source declaration/],
     [(row) => { row.sourcePolicy.vendors[meta].replacementFileCount++; }, /Meta and reviewed-vendor declarations disagree/],
   ];
   for (const [mutate, expected] of mutations) {
@@ -1273,6 +1289,7 @@ test('formal mobile declaration admits the fixed source and rejects platform, po
     const valid = versions(limit);
     assert.equal(valid.status, 0, valid.stderr);
     assert.equal(valid.stdout, `${value.goVersion} ${value.version}\n`);
+    const metaCount = `"replacementFileCount": ${value.sourcePolicy.metacubex.replacementFileCount}`;
     const invalid = [
       [raw.replace('{', String.raw`{"\u0067oVersion":"overridden",`), /duplicate mobile contract key/],
       [raw.replace('"sourcePolicy": {', '"sourcePolicy": {"goDirective":"overridden",'), /duplicate mobile contract key/],
@@ -1280,7 +1297,7 @@ test('formal mobile declaration admits the fixed source and rejects platform, po
       [raw.replace('{', '{"extra":1e309,'), /nonfinite/],
       [raw.replace('{', String.raw`{"extra":"\ud800",`), /invalid Unicode/],
       [raw.replace('"sourceOverlay": 0', '"sourceOverlay": 0.0'), /zero-overlay/],
-      [raw.replace('"replacementFileCount": 355', '"replacementFileCount": 355.0'), /exact Meta source declaration/],
+      [raw.replace(metaCount, metaCount + '.0'), /Meta and reviewed-vendor declarations disagree/],
       [raw.replace(`"goVersion": "${value.goVersion}"`, '"goVersion": "1.0.0"'), /formal generator/],
       [raw.replace('"sourceTag": "v', '"sourceTag": "unmatched-v'), /source tag\/version differs/],
     ];

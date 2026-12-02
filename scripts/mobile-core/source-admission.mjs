@@ -61,8 +61,8 @@ function validateSourcePolicy(policy, source) {
   const vendorFields = ['version', 'replacementPath', 'replacementTree', 'replacementFileCount'];
   review(closed(meta, [...vendorFields, 'module', 'bindingPath', 'bindingSha256', 'patchPath', 'patchSha256',
     'upstreamCommit', 'upstreamH1', 'upstreamZipSha256']) &&
-    meta.module === 'github.com/metacubex/utls' && meta.version === 'v1.8.8' &&
-    meta.replacementPath === './third_party/metacubex-utls' && meta.replacementFileCount === 355 &&
+    meta.module === 'github.com/metacubex/utls' && ['v1.8.8', 'v1.9.0-alpha.1'].includes(meta.version) &&
+    meta.replacementPath === './third_party/metacubex-utls' &&
     meta.bindingPath === 'release/dependency-sources/metacubex-utls-replacement.json' &&
     meta.patchPath === 'release/dependency-sources/metacubex-utls-reality-alpn.patch',
   'exact Meta source declaration required');
@@ -654,7 +654,7 @@ export function reviewedSource(root, source) {
     exactList(binding.changedFiles, changed), 'Meta baseline/patch binding differs');
   const inventory = binding.files;
   review(object(inventory) && Object.keys(inventory).length === meta.replacementFileCount,
-    'complete 355-file Meta inventory required');
+    'complete reviewed Meta inventory required');
   for (const [name, pin] of Object.entries(inventory)) {
     review(closed(pin, ['beforeSHA256', 'afterSHA256', 'bytes']) && hex(pin.beforeSHA256, 64) &&
       hex(pin.afterSHA256, 64) && Number.isSafeInteger(pin.bytes) && pin.bytes >= 0, 'Meta file pin differs: ' + name);
