@@ -104,15 +104,17 @@ fn linux_legacy_administrative_verb_family_is_rejected_on_every_other_platform()
 
 #[test]
 fn trusted_release_requires_the_independent_exact_platform_and_contract() {
+    use super::{official_core, ReleaseSource};
     use crate::core_hash::sha256_hex;
     use polaris_core_supervisor::selected_core::{self, RELEASE_CONTRACT};
 
     let compiled = selected_core::formal_manifest("win").unwrap();
     let compiled_id = compiled.id(sha256_hex).unwrap();
+    let version = &compiled.version;
     assert_eq!(
-        super::official_core(&compiled_id, "win", || panic!(
-            "compiled Core needs no lookup"
-        ))
+        official_core(&compiled_id, "win", version, |_| {
+            panic!("compiled Core needs no lookup")
+        })
         .unwrap(),
         compiled
     );
@@ -124,15 +126,80 @@ fn trusted_release_requires_the_independent_exact_platform_and_contract() {
     assert_ne!(compiled_id, requested);
     assert_eq!(expected.files, compiled.files);
     assert_eq!(
-        super::official_core(&requested, "win", || Ok(newer.clone())).unwrap(),
+        official_core(&requested, "win", version, |source| {
+            assert_eq!(source, ReleaseSource::Main);
+            Ok(newer.clone())
+        })
+        .unwrap(),
         expected
     );
-    assert!(super::official_core(&requested, "mac-arm64", || Ok(newer.clone())).is_err());
-    assert!(super::official_core(&requested, "win", || Ok(RELEASE_CONTRACT.to_owned())).is_err());
-    assert!(super::official_core(&requested, "win", || Err(
-        std::io::ErrorKind::TimedOut.into()
+    assert!(official_core(&requested, "mac-arm64", version, |source| Ok(
+        match source {
+            ReleaseSource::Main => newer.clone(),
+            ReleaseSource::History => "[]".into(),
+            ReleaseSource::Commit(_) => unreachable!(),
+        }
     ))
     .is_err());
+    for response in [Ok(String::from("{")), Err(io::ErrorKind::TimedOut.into())] {
+        let mut response = Some(response);
+        assert!(official_core(&requested, "win", version, |source| {
+            assert_eq!(source, ReleaseSource::Main);
+            response.take().unwrap()
+        })
+        .is_err());
+    }
+}
+
+#[test]
+fn trusted_release_history_only_reads_bounded_exact_version_candidates() {
+    use super::{official_core, ReleaseSource};
+    use crate::core_hash::sha256_hex;
+    use polaris_core_supervisor::selected_core::{self, RELEASE_CONTRACT};
+
+    let historical = format!("{RELEASE_CONTRACT}\n");
+    let expected = selected_core::formal_manifest_from_contract(&historical, "win").unwrap();
+    let id = expected.id(sha256_hex).unwrap();
+    let version = "1.15.0-polaris-alpha.12.59";
+    let a = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+    let b = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
+    let history = |first: &str| {
+        serde_json::json!([
+            {"sha": a, "commit": {"message": "build(core): import Polaris 12.599 release"}},
+            {"sha": a, "commit": {"message": "style(core): format\nPolaris 12.59 release"}},
+            {"sha": first, "commit": {"message": "build(core): import Polaris 12.59 release"}},
+            {"sha": b, "commit": {"message": format!("build(core): import {version}")}},
+            {"sha": a, "commit": {"message": "build(core): import Polaris 12.59 release"}},
+        ])
+        .to_string()
+    };
+    for final_match in [false, true] {
+        let mut requests = [
+            ReleaseSource::Main,
+            ReleaseSource::History,
+            ReleaseSource::Commit(a),
+            ReleaseSource::Commit(b),
+        ]
+        .into_iter();
+        let result = official_core(&id, "win", version, |source| {
+            assert_eq!(Some(source), requests.next());
+            Ok(match source {
+                ReleaseSource::History => history(a),
+                ReleaseSource::Commit(sha) if sha == b && final_match => historical.clone(),
+                _ => RELEASE_CONTRACT.into(),
+            })
+        });
+        assert_eq!(result.ok(), final_match.then_some(expected.clone()));
+        assert_eq!(requests.next(), None);
+    }
+    assert!(
+        official_core(&id, "win", version, |source| Ok(match source {
+            ReleaseSource::Main => RELEASE_CONTRACT.into(),
+            ReleaseSource::History => history("main?ref=foreign"),
+            ReleaseSource::Commit(_) => panic!("malformed API SHA must not reach transport"),
+        }))
+        .is_err()
+    );
 }
 
 #[test]
