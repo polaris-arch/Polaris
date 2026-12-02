@@ -418,10 +418,11 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('shared sheet focus in
         await tabs.language('en-US');
         tabs.viewport(false, true, { verticalBarSide: 'left', verticalBarLayout: { frame: { x: 0, y: 64, width: 80, height: 780 } } });
       });
-      const request = (after = '', first = 'add') => page.waitForFunction(({ after, first }) => {
+      const request = (after = '', first = 'add', count?: number) => page.waitForFunction(({ after, first, count }) => {
         const action = (window as any).__nativeTabs.calls.at(-1)?.pageAction;
-        return action && action.id !== after && action.items[0]?.kind === first && action;
-      }, { after, first }).then(handle => handle.jsonValue());
+        return action && action.id !== after && action.items[0]?.kind === first &&
+          (count === undefined || action.items.length === count) && action;
+      }, { after, first, count }).then(handle => handle.jsonValue());
       const present = (id: string) => page.evaluate(id => window.__polarisIosPageAction?.present(id), id);
       const perform = (id: string, kind: 'add' | 'more' | 'close' | 'back') => page.evaluate(
         ({ id, kind }) => window.__polarisIosPageAction?.perform(id, kind), { id, kind },
@@ -505,7 +506,7 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('shared sheet focus in
       const appAdd = page.getByRole('button', { name: 'Add Custom App', exact: true });
       const master = actions.locator('#mr-app-master');
       const appForm = page.getByRole('dialog', { name: 'Add Custom App', exact: true });
-      const apps = await request(afterTrafficForm.id);
+      const apps = await request(afterTrafficForm.id, 'add', 1);
       expect(apps.items).toEqual([{ kind: 'add', label: 'Add Custom App', disabled: false }]);
       expect(await appAdd.count()).toBe(1);
       expect(await actions.getByRole('button', { name: 'Add Custom App', exact: true }).isVisible()).toBe(true);
@@ -559,7 +560,7 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('shared sheet focus in
         verticalBarSide: 'left', verticalBarLayout: { frame: { x: 0, y: 64, width: 80, height: 780 } },
       }));
       await page.getByRole('tab', { name: 'DNS' }).click();
-      const afterApps = await request(afterDnsForm.id);
+      const afterApps = await request(afterDnsForm.id, 'add', 2);
       expect(await present(afterApps.id)).toBe(true);
 
       let previous = afterApps.id;

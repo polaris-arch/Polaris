@@ -64,7 +64,7 @@ function App(){
   appendQuery:'',onAppendQuery:noop,appendTargets:[],onAppendToRule:noop,
   windowBytes:composition.reduce((sum,row)=>sum+row.bytes,0),windowConnections:ruleHits.reduce((sum,hit)=>sum+hit.count,0),kernelConnections:0,
   onOpenRuleHit:hit=>fixture.picked=hit};
- return <><MobileShell active="home" onSelect={noop} uiTheme={iosActions ? 'system' : undefined}><HomeScreenView {...props}/></MobileShell>{form&&<FormSheet title="Scroll fixture" closeLabel="Close" cancelLabel="Cancel" onRequestClose={()=>setForm(false)}>
+ return <><MobileShell active="home" onSelect={noop} uiTheme={iosActions ? 'system' : undefined}><HomeScreenView {...props}/></MobileShell>{form&&<FormSheet compact={iosActions} title="Scroll fixture" closeLabel="Close" cancelLabel="Cancel" onRequestClose={()=>setForm(false)}>
    <MobileSelect aria-label="Scroll choices" value="0" onChange={noop}>{Array.from({length:60},(_,i)=><option key={i} value={String(i)}>Choice {i}</option>)}</MobileSelect>
    <textarea aria-label="Scroll text" style={{height:80}} defaultValue={Array.from({length:60},(_,i)=>'Line '+i).join('\\n')}/>
    {Array.from({length:60},(_,i)=><p key={i}>Field {i}</p>)}
@@ -284,11 +284,13 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('all rule hits in real
       await close(serviceAction.id);
       expect(await sheet.isVisible()).toBe(true);
       await page.evaluate(() => (window as any).__ruleHits.openForm());
+      const form = page.getByRole('dialog', { name: 'Scroll fixture' });
       const formAction = await request(outboundAction.id);
+      expect(await form.getAttribute('data-compact')).toBe('');
       expect(await present(outboundAction.id)).toBe(false);
       expect(await present(formAction.id)).toBe(true);
       await page.evaluate(() => (window as any).__ruleHits.back());
-      await page.getByRole('dialog', { name: 'Scroll fixture' }).waitFor({ state: 'detached' });
+      await form.waitFor({ state: 'detached' });
       const resumed = await request(formAction.id);
       expect(await present(resumed.id)).toBe(true);
       await close(resumed.id);

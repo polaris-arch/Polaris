@@ -65,21 +65,23 @@ export function FormSheet(props: FormSheetProps): ReactElement {
   });
 
   const locked = props.closeLocked === true;
+  // Compact confirmations keep their local Cancel/Confirm context.
+  const pageClose = props.compact !== true || props.submitLabel === undefined;
   return (
     <div className="m-form-layer" data-compact={props.compact === true ? '' : undefined} role="dialog" aria-modal="true" aria-label={props.title}>
       <button
         type="button"
         className="m-form-scrim"
         aria-label={props.closeLabel}
-        aria-hidden={props.compact !== true || undefined}
-        tabIndex={props.compact !== true ? -1 : undefined}
+        aria-hidden={pageClose || undefined}
+        tabIndex={pageClose ? -1 : undefined}
         disabled={locked}
         onClick={props.onRequestClose}
       />
       <div className="m-form-panel">
         <div className="m-form-grip" aria-hidden />
         <SheetHeading title={props.title} onClose={props.onRequestClose} closeLabel={props.closeLabel} closeDisabled={locked}
-          className="m-form-head" titleClassName="m-form-title" closeClassName="m-form-x" leading={props.titleHelp} pageLayer={props.compact === true ? undefined : pageLayer} />
+          className="m-form-head" titleClassName="m-form-title" closeClassName="m-form-x" leading={props.titleHelp} pageLayer={pageClose ? pageLayer : undefined} />
         <div className="m-form-body">{props.children}</div>
         {props.notice !== undefined && (
           props.notice.title ? <section className={`m-form-notice m-form-notice-detailed ${props.notice.tone}`} role="status" aria-label={props.notice.title} tabIndex={0}>
