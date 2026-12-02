@@ -248,7 +248,7 @@ export function NetworkProfilesDialog({ instanceId }: { instanceId: string }) {
         <Modal
           titleId="network-profiles-title"
           title={title}
-          titleHelp={<InfoIcon tip={t('rules.networkProfile.intro')} triggerLabel={t('mobileHelp.viewDetails', { title })} />}
+          titleHelp={<InfoIcon tip={t('rules.networkProfile.intro')} triggerLabel={t('common.viewDetails', { title })} />}
           icon={<ProfileIcon />}
           onClose={close}
           className="entry-form-dlg"
@@ -291,7 +291,7 @@ function Field({
       <span className="fld-l">
         {label}
         {required && <span className="req-star"> *</span>}
-        {tip && <InfoIcon tip={tip} triggerLabel={t('mobileHelp.viewDetails', { title: label })} />}
+        {tip && <InfoIcon tip={tip} triggerLabel={t('common.viewDetails', { title: label })} />}
       </span>
       {children}
     </div>
@@ -474,7 +474,7 @@ function ProfileForm({
             <b>{t('rules.networkProfile.enabled')}</b>
             <InfoIcon
               tip={t('rules.networkProfile.enabledHint')}
-              triggerLabel={t('mobileHelp.viewDetails', { title: t('rules.networkProfile.enabled') })}
+              triggerLabel={t('common.viewDetails', { title: t('rules.networkProfile.enabled') })}
             />
           </span>
         </div>

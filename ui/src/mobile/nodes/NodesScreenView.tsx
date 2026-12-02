@@ -331,7 +331,7 @@ function NodeRow({
       {(hasDetails || !batchMode) && <span className="mn-row-actions">
       {hasDetails && <MobileInfo
         title={t('mobileHelp.nodeDetails', { name: row.server.name })}
-        triggerLabel={t('mobileHelp.viewDetails', { title: row.server.name })}
+        triggerLabel={t('common.viewDetails', { title: row.server.name })}
         details={<>
           {hasMeshRoute && <MobileMeshRouteEvidence report={row.meshRouteReport ?? null}
             serverId={row.server.id} previous={row.meshRoutePrevious} legacy={row.meshRouteLegacy}

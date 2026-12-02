@@ -85,7 +85,7 @@ export function Fold({
           {title}
           {tip && <InfoIcon
             tip={tip}
-            triggerLabel={typeof title === 'string' ? t('mobileHelp.viewDetails', { title }) : tip}
+            triggerLabel={typeof title === 'string' ? t('common.viewDetails', { title }) : tip}
             className="fld-fold-info"
           />}
         </span>

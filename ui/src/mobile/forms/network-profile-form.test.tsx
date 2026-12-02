@@ -89,7 +89,7 @@ describe('① ~ ③ 移动平台 DHCP 恒不支持，但跨平台旧值可纠正
     expect(autoBtn).not.toContain('disabled');
     expect(html).toContain(`>${esc(en('rules.networkProfile.probeSystem'))}</button>`);
     for (const key of ['rules.networkProfile.cidrs', 'rules.networkProfile.domains', 'rules.networkProfile.enabled']) {
-      expect(html).toContain(`aria-label="${esc(en('mobileHelp.viewDetails', { title: en(key) }))}" aria-haspopup="dialog"`);
+      expect(html).toContain(`aria-label="${esc(en('common.viewDetails', { title: en(key) }))}" aria-haspopup="dialog"`);
     }
     expect(html).not.toContain(esc(en('rules.networkProfile.criteriaHint')));
     expect(html).not.toContain(esc(en('rules.networkProfile.enabledHint')));

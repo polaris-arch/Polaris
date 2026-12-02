@@ -198,7 +198,7 @@ export function DnsPolicyWorkspace({ view }: { view: DnsWorkspaceView }) {
               <span>{defaultRuleTitle}</span>
               <InfoIcon
                 tip={`${t('settings.dns.builtinTag')} · ${t('rules.dnsWorkspace.defaultLast')}`}
-                triggerLabel={t('mobileHelp.viewDetails', { title: defaultRuleTitle })}
+                triggerLabel={t('common.viewDetails', { title: defaultRuleTitle })}
               />
             </div>
           </div>

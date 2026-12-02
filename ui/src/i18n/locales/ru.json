@@ -135,6 +135,7 @@
     "retry": "Повторить",
     "loading": "Загрузка...",
     "close": "Закрыть",
+    "viewDetails": "Подробнее: {{title}}",
     "windowMinimize": "Свернуть",
     "windowMaximize": "Развернуть",
     "windowRestore": "Восстановить окно",
@@ -3200,7 +3201,6 @@
     "chooseOption": "Выберите вариант"
   },
   "mobileHelp": {
-    "viewDetails": "Подробнее: {{title}}",
     "nodeDetails": "{{name}} · Описание узла",
     "speedTest": "Проверка скорости",
     "stagedNodeDetails": "Сохраните узел, прежде чем выбрать его или проверить его скорость. Если прокси работает, примените изменения.",

@@ -52,7 +52,7 @@ export function MobileInfo({ title, summary, details, triggerLabel, tone = 'plai
   return (
     <span className={`m-info ${summary === undefined ? 'm-info-icon-only' : 'm-info-with-summary'} ${tone}${className ? ` ${className}` : ''}`}>
       {summary !== undefined && <span className="m-info-summary">{summary}</span>}
-      <button ref={trigger} type="button" className="m-info-trigger" aria-label={triggerLabel ?? t('mobileHelp.viewDetails', { title })}
+      <button ref={trigger} type="button" className="m-info-trigger" aria-label={triggerLabel ?? t('common.viewDetails', { title })}
         aria-haspopup="dialog" aria-expanded={open} aria-controls={open ? dialogId : undefined} onClick={(event) => { event.stopPropagation(); setOpen(true); }}>
         <InfoIcon />
       </button>

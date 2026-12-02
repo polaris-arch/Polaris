@@ -135,6 +135,7 @@
     "retry": "重試",
     "loading": "載入中...",
     "close": "關閉",
+    "viewDetails": "查看{{title}}說明",
     "windowMinimize": "最小化",
     "windowMaximize": "最大化",
     "windowRestore": "還原視窗",
@@ -3200,7 +3201,6 @@
     "chooseOption": "選擇選項"
   },
   "mobileHelp": {
-    "viewDetails": "查看{{title}}說明",
     "nodeDetails": "{{name}} · 節點說明",
     "speedTest": "測速",
     "stagedNodeDetails": "節點尚未儲存，不能選擇或測速。請先儲存節點；代理執行中還需套用變更。",

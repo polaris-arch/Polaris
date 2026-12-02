@@ -1089,7 +1089,7 @@ export function ConnectionsScreen() {
                             className="conn-host"
                             aria-haspopup="dialog"
                             aria-label={r.host === '—'
-                              ? t('mobileHelp.viewDetails', { title: r.dest === '—' ? t('connections.pageTitle') : r.dest })
+                              ? t('common.viewDetails', { title: r.dest === '—' ? t('connections.pageTitle') : r.dest })
                               : undefined}
                             onClick={() => {
                               setMenu(null);

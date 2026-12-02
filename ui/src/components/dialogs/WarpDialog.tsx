@@ -294,7 +294,7 @@ function WarpForm({ instanceId, editNode, servers }: WarpFormProps) {
       titleId="warp-dlg-title"
       title={isEdit || pendingRemoval ? t('warp.editTitle') : t('warp.addTitle')}
       titleHelp={!isEdit && !pendingRemoval && !done && (
-        <InfoIcon tip={t('warp.note')} triggerLabel={t('mobileHelp.viewDetails', { title: t('warp.addTitle') })} />
+        <InfoIcon tip={t('warp.note')} triggerLabel={t('common.viewDetails', { title: t('warp.addTitle') })} />
       )}
       onClose={requestClose}
       closeDisabled={submitting}

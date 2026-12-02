@@ -339,7 +339,7 @@ export function ImportDialog({ instanceId, onAdded }: { instanceId: string; onAd
       titleId="add-dlg-title"
       title={t('import.title')}
       titleHelp={source === 'share' && (
-        <InfoIcon tip={t('import.landHint')} triggerLabel={t('mobileHelp.viewDetails', { title: t('import.title') })} />
+        <InfoIcon tip={t('import.landHint')} triggerLabel={t('common.viewDetails', { title: t('import.title') })} />
       )}
       onClose={requestClose}
       closeDisabled={localImportCloseLocked(importing)}

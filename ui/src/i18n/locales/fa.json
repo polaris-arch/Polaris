@@ -135,6 +135,7 @@
     "retry": "تلاش دوباره",
     "loading": "در حال بارگذاری...",
     "close": "بستن",
+    "viewDetails": "جزئیات {{title}}",
     "windowMinimize": "کوچک‌کردن",
     "windowMaximize": "بزرگ‌کردن",
     "windowRestore": "بازگردانی پنجره",
@@ -3200,7 +3201,6 @@
     "chooseOption": "انتخاب گزینه"
   },
   "mobileHelp": {
-    "viewDetails": "جزئیات {{title}}",
     "nodeDetails": "{{name}} · توضیح گره",
     "speedTest": "آزمایش سرعت",
     "stagedNodeDetails": "پیش از انتخاب گره یا آزمودن سرعت آن، گره را ذخیره کنید. اگر پراکسی فعال است، تغییرات را هم اعمال کنید.",

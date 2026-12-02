@@ -47,7 +47,7 @@ export function GeoCard({ regionRouting, onChange, isSmartMode }: GeoCardProps) 
             {t('rules.regionRouting')}
             <InfoIcon
               tip={t(reverse ? 'rules.regionRoutingSubReverse' : 'rules.regionRoutingSub')}
-              triggerLabel={t('mobileHelp.viewDetails', { title: t('rules.regionRouting') })}
+              triggerLabel={t('common.viewDetails', { title: t('rules.regionRouting') })}
             />
           </div>
           {/* 「仅智能分流模式生效」原先硬编码在上面那句的尾巴上、常显：智能模式（绝大多数时间）下
@@ -131,7 +131,7 @@ export function GeoCard({ regionRouting, onChange, isSmartMode }: GeoCardProps) 
               </button>
               <InfoIcon
                 tip={t('rules.backHomeTip')}
-                triggerLabel={t('mobileHelp.viewDetails', { title: t('rules.backHome') })}
+                triggerLabel={t('common.viewDetails', { title: t('rules.backHome') })}
               />
             </div>
           </div>

@@ -346,7 +346,7 @@ export function AppPolicyScreen() {
           <span id="ap-wfp-note">
             <InfoIcon
               tip={t('appPolicy.wfpNote')}
-              triggerLabel={t('mobileHelp.viewDetails', { title: t('sidebar.appPolicy') })}
+              triggerLabel={t('common.viewDetails', { title: t('sidebar.appPolicy') })}
             />
           </span>
           {/* 统计摘要沿用节点页 `.ph-title` 的同行小字结构，不另占一行；窄窗口时由既有 flex-wrap

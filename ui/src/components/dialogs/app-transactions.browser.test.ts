@@ -2025,7 +2025,7 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('App transaction inter
     const { systemRules, systemRulesAlwaysFirst, systemRuleNode } = copy.rules.dnsWorkspace;
     const fold = page.locator('details.mr-fold');
     const summary = fold.locator('summary');
-    const help = page.getByRole('button', {name: copy.mobileHelp.viewDetails.replace('{{title}}', systemRules), exact: true});
+    const help = page.getByRole('button', {name: copy.common.viewDetails.replace('{{title}}', systemRules), exact: true});
     const dialog = page.getByRole('dialog', {name: systemRules, exact: true});
     expect(await summary.locator('.mr-cnt').textContent()).toBe('3');
     const box = (await help.boundingBox())!;
@@ -2056,7 +2056,7 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('App transaction inter
         ['.policy-default-policy', enUS.settings.dns.defaultUnmatched, defaultLast],
       ]) {
         const section = page.locator(selector);
-        const help = section.getByRole('button', {name: enUS.mobileHelp.viewDetails.replace('{{title}}', title), exact: true});
+        const help = section.getByRole('button', {name: enUS.common.viewDetails.replace('{{title}}', title), exact: true});
         await help.tap();
         await tip.waitFor();
         expect(await tip.innerText()).toBe(`${enUS.settings.dns.builtinTag} · ${precedence}`);

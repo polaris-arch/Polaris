@@ -214,7 +214,7 @@ function Block({
           {t('settings.tun.forceRouteBlock')}
           <InfoIcon
             tip={t('settings.tun.forceRouteHint')}
-            triggerLabel={t('mobileHelp.viewDetails', { title: t('settings.tun.forceRouteBlock') })}
+            triggerLabel={t('common.viewDetails', { title: t('settings.tun.forceRouteBlock') })}
           />
         </span>
         {onRefresh && (

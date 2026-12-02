@@ -105,7 +105,7 @@ export const CONNECTIONS_PARITY: ScreenParityRegister = {
       note: '清空已关闭历史（二次确认）。锚取的是那条真的 IPC 调用，不是按钮文案 —— 文案在、腿没了正是本仓栽过的形态。',
     },
     {
-      id: 'ConnectionsScreen.tsx|k:connections.pageTitle+mobileHelp.viewDetails',
+      id: 'ConnectionsScreen.tsx|k:common.viewDetails+connections.pageTitle',
       disposition: { kind: 'ported', mobile: { file: 'ui/src/mobile/connections/ConnectionsView.tsx', mustContain: 'onClick={() => onToggle(row.id)}' } },
       note: '查看活动或已结束连接详情。桌面点域名打开弹窗，移动端点同一行展开详情。',
     },

@@ -615,7 +615,7 @@ export function RulesScreen({ plane = 'route' }: { plane?: 'route' | 'dns' }) {
             {t('rules.modeWarn')}
             <InfoIcon
               tip={t('rules.modeNote')}
-              triggerLabel={t('mobileHelp.viewDetails', { title: t('rules.modeWarn') })}
+              triggerLabel={t('common.viewDetails', { title: t('rules.modeWarn') })}
             />
           </span>
           <button type="button" className="btn ghost sm" onClick={handleBackToSmart}>

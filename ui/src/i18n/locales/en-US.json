@@ -135,6 +135,7 @@
     "retry": "Retry",
     "loading": "Loading...",
     "close": "Close",
+    "viewDetails": "View details about {{title}}",
     "windowMinimize": "Minimize",
     "windowMaximize": "Maximize",
     "windowRestore": "Restore window",
@@ -3200,7 +3201,6 @@
     "chooseOption": "Choose an option"
   },
   "mobileHelp": {
-    "viewDetails": "View details about {{title}}",
     "nodeDetails": "{{name}} · Node details",
     "speedTest": "Speed test",
     "stagedNodeDetails": "Save this node before selecting it or testing its speed. If connected, also apply changes.",
