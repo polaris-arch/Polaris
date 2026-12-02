@@ -120,6 +120,7 @@ export enum ProxyErrorCode {
   CRONET_LIB_MISSING = 'CRONET_LIB_MISSING', // 'cronet: library not found' / dlopen 失败（naive 出站缺/坏 libcronet → 整核 FATAL，自愈冷路径触发）
   CORE_LIBRARY_LOAD_FAILED = 'CORE_LIBRARY_LOAD_FAILED', // Selected core component failed to load before readiness.
   HELPER_NOT_INSTALLED = 'HELPER_NOT_INSTALLED', // TUN 需提权 helper 但未安装、且引导门内也没能装上 → 渲染端引导去「设置 › Helper」，不抛裸 socket ENOENT
+  HELPER_UPGRADE_REQUIRED = 'HELPER_UPGRADE_REQUIRED',
   HELPER_GATE_ABORTED = 'HELPER_GATE_ABORTED', // TUN 提权引导门弹出后用户点了「取消」→ 中性告知「已取消、未启动」，**不得**复用 HELPER_NOT_INSTALLED 的「去安装」引导（用户刚拒绝过，再催一遍是无视其选择）
   TUN_ROUTE_NOT_CAPTURED = 'TUN_ROUTE_NOT_CAPTURED', // TUN 模式起核就绪后 post-flight 判定「应走代理的公网目的」出口 grace 内始终未从 baseline 切走（其他 VPN 占默认路由 / 我方路由装失败）→ 硬闸拒绝标 connected，避免「假报已连接、连接数 0」（见 runtime/proxy::verify_tun_route_captured）
   TUN_ADDRESS_UNAVAILABLE = 'TUN_ADDRESS_UNAVAILABLE', // #332 核 stderr 的 FATAL 行指明失败发生在「给 TUN 网卡装地址」这一步（地址被残留网卡/其他 VPN 占用）→ 专属真因上屏，替代「起核超时/启动期退出」这种与现场无关的通用失败（判据是 sing-box/sing-tun 源码字面量，不是 errno 文案；见 runtime/proxy::classify_core_fatal_line）

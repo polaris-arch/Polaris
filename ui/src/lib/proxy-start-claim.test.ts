@@ -296,7 +296,7 @@ describe('两条出口成对守卫 —— 事件腿让位的码，await 腿必�
 
   it.each([
     'VISION_TRANSPORT_UNSUPPORTED', 'LAN_GATEWAY_FORWARDING_REQUIRED', 'LAN_GATEWAY_FORWARDING_UNCONFIRMED',
-    'HELPER_CORE_REGISTRATION_UNAVAILABLE',
+    'HELPER_CORE_REGISTRATION_UNAVAILABLE', 'HELPER_UPGRADE_REQUIRED',
   ])(
     '%s：Home 认领的 await 腿使用专属本地化映射并立即返回，事件腿不再重复报错', async (code) => {
       const { routing, home } = await sources();

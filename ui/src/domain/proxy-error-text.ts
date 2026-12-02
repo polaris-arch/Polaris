@@ -40,6 +40,7 @@ export const PROXY_ERROR_TEXT_KEY: Readonly<Record<string, string>> = {
   PROCESS_EXITED: 'home.proxyCrashed',
   AUTO_RESTART_FAILED: 'home.proxyCrashed',
   HELPER_NOT_INSTALLED: 'errors.helperNotInstalledDesc',
+  HELPER_UPGRADE_REQUIRED: 'errors.helperUpgradeRequired',
   ROOT_ORPHAN_BLOCKED: 'errors.rootOrphanBlocked',
   SYSTEM_PROXY_FAILED: 'home.proxyMisdirected',
   SYSTEM_DNS_TAKEOVER_FAILED: 'errors.systemDnsTakeoverFailed',

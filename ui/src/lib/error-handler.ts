@@ -121,6 +121,7 @@ export function proxyErrorCategory(code: unknown): ErrorCategory | null {
     case ProxyErrorCode.SYSTEM_INTERFACE_REQUIRES_HELPER:
     case ProxyErrorCode.MESH_INBOUND_SYSTEM_INTERFACE:
     case ProxyErrorCode.HELPER_NOT_INSTALLED:
+    case ProxyErrorCode.HELPER_UPGRADE_REQUIRED:
     case ProxyErrorCode.HELPER_GATE_ABORTED:
     case ProxyErrorCode.TUN_ROUTE_NOT_CAPTURED:
       return ErrorCategory.System;

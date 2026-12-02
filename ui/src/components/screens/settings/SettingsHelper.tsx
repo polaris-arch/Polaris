@@ -49,15 +49,16 @@ type HelperState =
  * null 出现在「首帧还没拉到」与「getStatus 失败」两种情况，把它们说成「本平台不支持」是编造事实
  * ——每个用户进这一页的第一帧都会看到一句关于自己系统的假话。
  */
-function deriveState(s: HelperStatus | null, cleanupPending = false): HelperState {
+function deriveState(s: HelperStatus | null, trustedRegistration: boolean, cleanupPending = false): HelperState {
   if (!s) return 'checking';
   if (!s.supported) return 'unsupported';
   if (cleanupPending) return 'cleanup-pending';
-  // An outdated Helper can reject the selected Core until the Helper is upgraded.
+  // The service determines whether a Helper protocol upgrade is required.
   if (s.upgradeable) return 'needs-upgrade';
   if (s.selectedCore?.admission && !coreAdmissionIsDamage(s.selectedCore.admission)) return 'admission-unavailable';
   // backgroundDisabled（macOS BTM 登录项被禁）比 needsRepair 更具体，需先判（contract: runtime.ts:167）。
   if (s.backgroundDisabled) return 'needs-btm';
+  if (trustedRegistration && s.installed && !s.pathMismatch && s.selectedCore?.state === 'unavailable') return 'admission-unavailable';
   if (s.needsRepair) return 'needs-repair';
   if (s.installed && s.selectedCore?.state === 'absent') return 'needs-core';
   if (s.ready) return s.installed ? 'installed' : 'needs-repair';
@@ -69,6 +70,8 @@ export default function SettingsHelper() {
   // 卡片正文已全部走 `helper.*`（此前是硬编码中文，en/ru/fa 用户看到的也是中文）：状态标题类接既有键，
   // 步骤/说明/按钮等本页独有的句子本批新立键，五语种齐备。
   const { t } = useTranslation();
+  const platform = shellPlatformFromDataOs();
+  const trustedRegistration = platform === 'mac' || platform === 'win';
   const [status, setStatus] = useState<HelperStatus | null>(null);
   const needsApplicationSupport = ['UnsupportedExactObject', 'UnsupportedCapability', 'LoaderPolicy'].includes(status?.selectedCore?.admission ?? '');
   const [state, setState] = useState<HelperState>('checking');
@@ -89,14 +92,14 @@ export default function SettingsHelper() {
     // newly observed admission refusal.
     const status = currentStatus.current;
     if (status?.installed && status.version != null && !status.upgradeable) return false;
-    const latest = deriveState(status);
+    const latest = deriveState(status, trustedRegistration);
     return latest !== 'checking' && latest !== 'unsupported' && latest !== 'admission-unavailable';
   }
 
   function publishStatus(s: HelperStatus) {
     currentStatus.current = s;
     setStatus(s);
-    setState(deriveState(s, cleanupPending.current));
+    setState(deriveState(s, trustedRegistration, cleanupPending.current));
     if (!migrationAdmissionAvailable() && migrationConfirmation.current) {
       useDialogStore.getState().closeInstance(migrationConfirmation.current);
       migrationConfirmation.current = null;
@@ -377,7 +380,8 @@ export default function SettingsHelper() {
           )}
           {state === 'admission-unavailable' && (
             <div className="helper-state" data-s="admission-unavailable">
-              <FeedbackNotice tone="warning" title={t(coreAdmissionMessageKey(status?.selectedCore?.admission))}
+              <FeedbackNotice tone="warning" title={t(status?.selectedCore?.admission
+                ? coreAdmissionMessageKey(status.selectedCore.admission) : 'helper.coreState.unavailable')}
                 detail={needsApplicationSupport ? t('helper.coreAdmissionSupportHint') : undefined} actions={<>
                   {needsApplicationSupport && <Button variant="ghost" size="sm" onClick={() => useNavStore.getState().setSettingsScreen('update')}>
                     <span>{t('settings.about.checkUpdate')}</span>
@@ -486,7 +490,9 @@ export default function SettingsHelper() {
                   </Pill>
                 )}
               </div>
-              <div className="card-sub">{t(state === 'needs-core' ? 'helper.coreInstallDesc' : 'helper.upgradeDescCard')}</div>
+              <div className="card-sub">{t(state === 'needs-core'
+                ? (trustedRegistration ? 'helper.coreRegisterDesc' : 'helper.coreInstallDesc')
+                : 'helper.upgradeDescCard')}</div>
               <div style={{ display: 'flex', gap: 9, marginTop: 14 }}>
                 <Button variant="flow" size="sm" onClick={state === 'needs-core' ? () => runInstall('coreOnly') : migrationAvailable ? stopAndUpgrade : () => runInstall('upgrade')} disabled={busy}>
                   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8}>

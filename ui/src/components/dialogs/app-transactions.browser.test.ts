@@ -2128,8 +2128,8 @@ if (helperBridge) {
   const repair = { ...status, installed: true, needsRepair: true, version: protocol, expectedProtocolVersion: protocol,
     helperBuildId: 'fixture-helper-earlier', expectedBuildId: 'fixture-current-app',
     installedSingboxPath: '/Users/synthetic-fixture/private/core', diagnostic: 'synthetic raw status detail', selectedCore: { id: 'a'.repeat(64), version: 'fixture-core',
-      providerFingerprint: 'b'.repeat(64), state: 'unavailable' } };
-  const legacy = { ...repair, upgradeable: true, version: protocol - 1 };
+      providerFingerprint: 'b'.repeat(64), state: q.has('core-unavailable') ? 'unavailable' : 'invalid' } };
+  const legacy = { ...repair, upgradeable: true, version: protocol - 1, selectedCore: { ...repair.selectedCore, state: 'absent' } };
   let observedStatus = repair;
   let pendingScreen = recovery === 'seed' || recovery === 'pending' ? 'helper-recovery' : null;
   state.revealTargets = [];
@@ -2414,7 +2414,7 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('feedback presentation
       [zhCN.helper.checkInstallation]: zhCN.helper.checkYes,
       [zhCN.helper.checkReady]: zhCN.helper.checkNo,
       [zhCN.helper.checkLoaded]: zhCN.helper.checkUnknown,
-      [zhCN.helper.selectedCoreState]: zhCN.helper.coreState.unavailable,
+      [zhCN.helper.selectedCoreState]: zhCN.helper.coreState.absent,
     });
     expect(await checks.textContent()).toContain(zhCN.helper.checkScope);
     expect(await page.locator('[data-sec="helper"]').innerText()).not.toContain('fixture-core');
@@ -2431,7 +2431,7 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('feedback presentation
       [zhCN.helper.checkInstallation]: zhCN.helper.checkYes,
       [zhCN.helper.checkReady]: zhCN.helper.checkNo,
       [zhCN.helper.checkLoaded]: zhCN.helper.checkUnknown,
-      [zhCN.helper.selectedCoreState]: zhCN.helper.coreState.unavailable,
+      [zhCN.helper.selectedCoreState]: zhCN.helper.coreState.absent,
       [zhCN.helper.observedBuildId]: 'fixture-helper-earlier',
       [zhCN.helper.expectedBuildId]: 'fixture-current-app',
       [zhCN.helper.observedProtocol]: '6',
@@ -2513,7 +2513,7 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('feedback presentation
     await copy.click();
     await page.waitForFunction('window.__fixtureDiagnosticCopies.length === 1');
     expect(await page.evaluate('JSON.parse(window.__fixtureDiagnosticCopies[0]).selectedCore')).toEqual({
-      id: 'a'.repeat(64), providerFingerprint: 'b'.repeat(64), state: 'unavailable',
+      id: 'a'.repeat(64), providerFingerprint: 'b'.repeat(64), state: 'invalid',
     });
     expect(await diagnostics.innerText()).toContain(zhCN.helper.diagnosticsCopied);
     expect(await page.evaluate('window.__feedback.installModes')).toEqual([]);
@@ -2534,7 +2534,13 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('feedback presentation
         writeText: async (value: string) => { (window as any).__fixtureDiagnosticCopies.push(value); },
       } });
     });
-    await openFixture(page, origin + '/__feedback?helper-bridge');
+    await openFixture(page, origin + '/__feedback?helper-bridge&core-unavailable');
+    const unavailable = page.locator('[data-s="admission-unavailable"]');
+    await unavailable.getByRole('button', { name: zhCN.helper.recheck, exact: true }).click();
+    expect(await unavailable.innerText()).toContain(zhCN.helper.coreState.unavailable);
+    expect(await page.getByRole('button', { name: zhCN.helper.repairAction, exact: true }).count()).toBe(0);
+    expect(await page.getByRole('button', { name: zhCN.helper.upgradeHelperAction, exact: true }).count()).toBe(0);
+    await page.waitForFunction('window.__feedback.forcedChecks === 1');
     await page.locator('[data-testid="helper-checks"]').waitFor({ state: 'attached' });
     const helperDiagnostics = page.locator('[data-testid="helper-diagnostics"]');
     expect(await helperDiagnostics.getAttribute('open')).toBeNull();

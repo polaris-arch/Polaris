@@ -324,6 +324,7 @@ describe('handleProxyErrorEvent（代理错误分腿）', () => {
     ['CORE_ADMISSION_BUSY', 'helper.coreAdmission.busy'],
     ['CORE_ADMISSION_UNAVAILABLE', 'helper.coreAdmission.unavailable'],
     ['HELPER_CORE_REGISTRATION_UNAVAILABLE', 'errors.helperCoreRegistrationUnavailable'],
+    ['HELPER_UPGRADE_REQUIRED', 'errors.helperUpgradeRequired'],
   ])('%s reports its localized failure when no Home action is waiting', (errorCode, body) => {
     handleProxyErrorEvent({ errorCode, message: '/private/native/path diagnostic' }, { t, refreshProxyStatus });
     expect(refreshProxyStatus).toHaveBeenCalledTimes(1);
@@ -393,7 +394,7 @@ describe('handleProxyErrorEvent（代理错误分腿）', () => {
       expect(notifyDesktopMock).not.toHaveBeenCalled();
     });
 
-    it.each(['HELPER_CORE_MISMATCH', 'HELPER_CORE_REGISTRATION_UNAVAILABLE'])(
+    it.each(['HELPER_CORE_MISMATCH', 'HELPER_CORE_REGISTRATION_UNAVAILABLE', 'HELPER_UPGRADE_REQUIRED'])(
       '%s：认领期内事件腿静默，保留连接状态刷新', async (errorCode) => {
       await claimFailedStart();
       handleProxyErrorEvent({ errorCode }, { t, refreshProxyStatus });
