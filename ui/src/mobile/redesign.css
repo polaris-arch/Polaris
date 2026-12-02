@@ -275,8 +275,11 @@
   display: grid; place-items: center; flex: none; width: 44px; min-height: 44px; height: 44px;
   margin: 0; padding: 0; border: 0; border-radius: 6px; background: transparent; color: hsl(var(--fg-dim)); cursor: pointer;
 }
-/* Leave the measured Web slot in layout while its UIKit control is shown. */
+/* UIKit positions its own action. Keep the Web button wired for dispatch and fallback. */
 [data-ios-page-action-native] { visibility: hidden; }
+:is(.ms-detail > header, .m-form-head) > [data-ios-page-action-native] {
+  display: none !important; /* Override the Settings Back button's inline Web layout. */
+}
 :root[dir="rtl"] [data-ios-page-action="back"] svg { transform: scaleX(-1); }
 .m-sheet-heading > .m-sheet-close svg { width: 18px; height: 18px; }
 .m-sheet-heading > .m-sheet-close:focus-visible { outline: 2px solid hsl(var(--ring)); outline-offset: -2px; }

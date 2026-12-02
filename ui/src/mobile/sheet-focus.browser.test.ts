@@ -72,7 +72,7 @@ function NativeTabsFixture() {
  return <>
   <MobileShell active={active} onSelect={setActive} locked={locked} uiTheme={theme}
     pendingBar={<button type="button">Apply pending changes</button>}>
-   <section style={{minHeight:2000}}>
+   <section className={localizedHeader ? 'ms-detail' : undefined} style={{minHeight:2000}}>
     <p data-active>{active}{pushed ? '/'+pushed : ''}</p>
     {pushed && (localizedHeader
       ? <SettingsHeader title="Settings fixture" onBack={onBack} backLabel={t('mobileSettings.back')} pageLayer={pageLayer} pageId={pushed}/>
@@ -192,6 +192,7 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('shared sheet focus in
       expect(full).toMatchObject({ kind: 'close', label: 'Close native tabs form', disabled: false });
       expect(await present(full.id)).toBe(true);
       expect(await close.isVisible()).toBe(false);
+      expect(await close.evaluate(button => button.getClientRects().length)).toBe(0);
       await page.getByRole('textbox', { name: 'Native tabs text' }).fill('An unsaved draft');
       await perform(full.id);
       const compact = page.getByRole('dialog', { name: 'Discard draft?' });
@@ -219,6 +220,7 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('shared sheet focus in
       expect(await present(rtl.id)).toBe(true);
       await page.evaluate(() => (window as any).__nativeTabs.unavailable());
       await close.waitFor();
+      expect(await close.evaluate(button => button.getClientRects().length)).toBe(1);
       expect(await present(rtl.id)).toBeUndefined();
       await close.click();
       await compact.waitFor();
@@ -245,10 +247,15 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('shared sheet focus in
           return document.documentElement.lang === locale && action?.kind === 'back' && action.label === label && action.rtl === rtl;
         }, { locale, label, rtl });
       }
-      await page.evaluate(() => {
-        const id = (window as any).__nativeTabs.calls.at(-1).pageAction.id;
+      const id = await page.evaluate(() => (window as any).__nativeTabs.calls.at(-1).pageAction.id);
+      const back = page.locator('[data-back="settings"]');
+      expect(await page.evaluate(id => window.__polarisIosPageAction?.present(id), id)).toBe(true);
+      expect(await back.evaluate(button => button.getClientRects().length)).toBe(0);
+      await page.evaluate(id => window.__polarisIosPageAction?.clear(id), id);
+      expect(await back.evaluate(button => button.getClientRects().length)).toBe(1);
+      await page.evaluate(id => {
         if (window.__polarisIosPageAction?.present(id)) window.__polarisIosPageAction.perform(id);
-      });
+      }, id);
       await page.waitForFunction(() => document.querySelector('[data-active]')?.textContent === 'settings');
       expect(await page.locator('[data-ios-page-action-native]').count()).toBe(0);
     } finally { await page.close(); }
