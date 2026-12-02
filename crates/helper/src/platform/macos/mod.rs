@@ -70,5 +70,4 @@ pub use server::{decode_request, process_connection, ConnOutcome};
 pub use daemon::daemon_main;
 
 /// Protocol advertised by the macOS handler, including when tested on another host.
-pub const PROTO_VERSION: u32 =
-    polaris_helper_proto::proto_version::for_platform(polaris_helper_proto::Platform::Mac);
+pub const PROTO_VERSION: u32 = polaris_helper_proto::proto_version::MACOS_TRUSTED_RELEASE;
