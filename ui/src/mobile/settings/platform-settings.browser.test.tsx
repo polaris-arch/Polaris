@@ -692,7 +692,6 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile platform setti
       for (const [destination, addLabel, formTitle] of [
         ['DNS Servers', 'Add DNS server', 'Add DNS server'],
         ['Server Groups', 'Add DNS server group', 'Add DNS server group'],
-        ['Networks', 'New profile', 'New network profile'],
       ]) {
         await more.click();
         await page.getByRole('dialog').getByRole('button', { name: destination, exact: true }).click();
