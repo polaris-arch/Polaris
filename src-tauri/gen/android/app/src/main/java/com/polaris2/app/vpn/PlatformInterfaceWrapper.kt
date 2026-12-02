@@ -16,7 +16,6 @@ import android.os.Process
 import android.provider.Settings
 import android.system.OsConstants
 import android.util.Log
-import androidx.annotation.RequiresApi
 import io.nekohasekai.libbox.AutoRedirectHandler
 import io.nekohasekai.libbox.AutoRedirectSession
 import io.nekohasekai.libbox.BridgeOptions
@@ -69,13 +68,6 @@ interface PlatformInterfaceWrapper : PlatformInterface {
     override fun openTun(options: TunOptions): Int = error("android: 该载体不持有 VpnService，无法开 tun")
 
     // ── 连接归因（「连接」屏按应用分组的数据来源）─────────────────────────────────
-    // Android 10 (Q) 起 /proc/net 对所有应用不可读（与 targetSdk 无关），Go 侧的 procfs
-    // 搜索在 Q+ 恒定失败；Q 以下 procfs 仍可用且比跨 JNI 回调便宜。
-    // 注意取值时机：libbox 在 `CommandServer` 构造时**一次性**读走本方法的返回值并缓存
-    // （`experimental/libbox/command_server.go:60`），运行期改不了。
-    override fun useProcFS(): Boolean = Build.VERSION.SDK_INT < Build.VERSION_CODES.Q
-
-    @RequiresApi(Build.VERSION_CODES.Q)
     override fun findConnectionOwner(
         ipProtocol: Int,
         sourceAddress: String,
@@ -83,12 +75,16 @@ interface PlatformInterfaceWrapper : PlatformInterface {
         destinationAddress: String,
         destinationPort: Int,
     ): ConnectionOwner {
-        // 仅在 useProcFS() 为 false 时才会被调到（Go 侧 `experimental/libbox/service.go:193-227` 二选一）。
-        val uid = PolarisApplication.connectivity.getConnectionOwnerUid(
-            ipProtocol,
-            InetSocketAddress(sourceAddress, sourcePort),
-            InetSocketAddress(destinationAddress, destinationPort),
-        )
+        // Android 10 从系统查询 UID；旧版本沿 libbox 的 /proc/net 查询取得同一字段。
+        val uid = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            PolarisApplication.connectivity.getConnectionOwnerUid(
+                ipProtocol,
+                InetSocketAddress(sourceAddress, sourcePort),
+                InetSocketAddress(destinationAddress, destinationPort),
+            )
+        } else {
+            Libbox.findConnectionOwner(ipProtocol, sourceAddress, sourcePort, destinationAddress, destinationPort).userId
+        }
         if (uid == Process.INVALID_UID) error("android: 未找到连接归属 uid")
         val packages = PolarisApplication.application.packageManager.getPackagesForUid(uid)
         return ConnectionOwner().apply {
@@ -182,15 +178,8 @@ interface PlatformInterfaceWrapper : PlatformInterface {
     override fun clearDNSCache() {
     }
 
-    @Suppress("DEPRECATION")
-    override fun readWIFIState(): WIFIState? {
-        val wifiInfo = PolarisApplication.wifi.connectionInfo ?: return null
-        var ssid = wifiInfo.ssid ?: return WIFIState("", "")
-        // 无定位权限时系统返回字面量 "<unknown ssid>"，那不是 SSID，别当成一个网络名传下去。
-        if (ssid == "<unknown ssid>") return WIFIState("", "")
-        if (ssid.startsWith("\"") && ssid.endsWith("\"")) ssid = ssid.substring(1, ssid.length - 1)
-        return WIFIState(ssid, wifiInfo.bssid ?: "")
-    }
+    // Association observations belong exclusively to the main VPN attempt.
+    override fun readWIFIState(): WIFIState? = null
 
     override fun localDNSTransport(): LocalDNSTransport? = LocalResolver
 

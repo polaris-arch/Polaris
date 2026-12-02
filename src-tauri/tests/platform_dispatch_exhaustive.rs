@@ -3087,6 +3087,13 @@ const CFG_REGISTRY: &[CfgSite] = &[
     ),
     (
         "src-tauri/src/runtime/proxy/android_bridge.rs",
+        "target_os = \"android\"",
+        4,
+        IosSide::DiffersRight,
+        "Android alone reads or requests foreground location for SSID scenes through its existing Activity plugin.",
+    ),
+    (
+        "src-tauri/src/runtime/proxy/android_bridge.rs",
         "all(target_os = \"android\", debug_assertions)",
         2,
         IosSide::DiffersOnlyInDebug,
@@ -5209,7 +5216,8 @@ const IOS_SIDE_CENSUS: &[(&str, usize)] = &[
     // The tailnet handoff and pause receipt paths add four iOS-specific sites.
     // Legacy Tailnet handoff adds four iOS-specific roster, proof and logout sites.
     // A cold iOS host reuses its proved PacketTunnel for stats, logs and exit IP reads.
-    ("DiffersRight", 574),
+    // Android adds three scene command sites and four Activity bridge sites for Wi-Fi permission.
+    ("DiffersRight", 578),
     // Plan-first node edits add two sites whose iOS side needs device evidence:
     // save-only beside pending changes (server.rs) and immediate deferred deletions
     // while stopped, now shared by every offline edit in runtime_config.rs.

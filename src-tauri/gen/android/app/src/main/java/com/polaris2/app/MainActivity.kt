@@ -1,5 +1,6 @@
 package com.polaris2.app
 
+import android.Manifest
 import android.content.Intent
 import android.content.pm.ActivityInfo
 import android.content.res.Configuration
@@ -29,6 +30,8 @@ import androidx.webkit.WebMessageCompat
 import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
 import app.tauri.plugin.Invoke
+import com.polaris2.app.vpn.AssociatedWifi
+import com.polaris2.app.vpn.hasPreciseWifiPermission
 import java.util.Locale
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.launch
@@ -281,6 +284,12 @@ private const val THEME_PROBE_JS =
 class MainActivity : TauriActivity() {
   private val backupFilePicker by viewModels<BackupFilePicker>()
   private lateinit var backupFileLauncher: ActivityResultLauncher<Intent>
+  private var pendingWifiPermission: ((Boolean) -> Unit)? = null
+  // Give the scene request its own Activity result so another plugin's permission prompt cannot replace it.
+  private val wifiPermissionLauncher = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
+    AssociatedWifi.hostPermissionChanged()
+    finishWifiPermission(hasPreciseWifiPermission(this))
+  }
   private val appearancePreferences by lazy { getPreferences(MODE_PRIVATE) }
   private val followScreenOrientation
     get() = appearancePreferences.getBoolean("followScreenOrientation", true)
@@ -397,12 +406,35 @@ class MainActivity : TauriActivity() {
   }
 
   override fun onDestroy() {
+    finishWifiPermission(false)
     webViewTarget?.removeOnLayoutChangeListener(foldLayoutListener)
     foldViewportScript?.remove()
     foldViewportScript = null
     foldFeature = null
     webViewTarget = null
     super.onDestroy()
+  }
+
+  internal fun requestWifiScenePermission(complete: (Boolean) -> Unit) {
+    if (pendingWifiPermission != null) {
+      complete(hasPreciseWifiPermission(this))
+      return
+    }
+    pendingWifiPermission = complete
+    try {
+      wifiPermissionLauncher.launch(arrayOf(
+        Manifest.permission.ACCESS_COARSE_LOCATION,
+        Manifest.permission.ACCESS_FINE_LOCATION,
+      ))
+    } catch (_: IllegalStateException) {
+      finishWifiPermission(false)
+    }
+  }
+
+  private fun finishWifiPermission(granted: Boolean) {
+    val complete = pendingWifiPermission
+    pendingWifiPermission = null
+    complete?.invoke(granted)
   }
 
   /**
@@ -460,6 +492,11 @@ class MainActivity : TauriActivity() {
     }
   }
 
+  override fun onStart() {
+    super.onStart()
+    AssociatedWifi.hostStarted(this)
+  }
+
   override fun onResume() {
     super.onResume()
     // 回到前台时重报一次：后台期间用户可能改过导航模式（手势 ↔ 三键，24dp ↔ 48dp）。
@@ -475,6 +512,11 @@ class MainActivity : TauriActivity() {
     // 系统栏外观：`WindowInsetsController` 的这两位不随本 Activity 的生命周期保管，
     // 后台期间被系统重置过就再也回不来 —— 重申一次是最便宜的兜底。
     reapplySystemBarAppearance()
+  }
+
+  override fun onStop() {
+    AssociatedWifi.hostStopped(this)
+    super.onStop()
   }
 
   /**

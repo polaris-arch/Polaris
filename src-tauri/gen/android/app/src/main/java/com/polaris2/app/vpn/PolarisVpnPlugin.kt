@@ -226,6 +226,26 @@ class PollArgs {
  */
 @TauriPlugin
 class PolarisVpnPlugin(private val activity: Activity) : Plugin(activity) {
+    @Command
+    fun wifiScenePermission(invoke: Invoke) {
+        invoke.resolve(JSObject().put("granted", hasPreciseWifiPermission(activity)))
+    }
+
+    @Command
+    fun requestWifiScenePermission(invoke: Invoke) {
+        val host = activity as? MainActivity
+        if (hasPreciseWifiPermission(activity)) {
+            AssociatedWifi.hostPermissionChanged()
+            wifiScenePermission(invoke)
+        } else if (host == null || !installActivityResumed()) {
+            invoke.resolve(JSObject().put("granted", false))
+        } else {
+            host.requestWifiScenePermission { granted ->
+                invoke.resolve(JSObject().put("granted", granted))
+            }
+        }
+    }
+
     /** Scoped TS facts only; ordinary ACK/global ledger state remain unchanged. */
     @Command
     fun tailscaleStoreCustody(invoke: Invoke) {

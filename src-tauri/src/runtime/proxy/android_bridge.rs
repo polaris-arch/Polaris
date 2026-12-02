@@ -1020,6 +1020,51 @@ pub(crate) async fn screen_orientation(
         .map_err(|error| error.to_string())
 }
 
+#[cfg(target_os = "android")]
+#[derive(serde::Deserialize)]
+struct WifiScenePermission {
+    granted: bool,
+}
+
+#[cfg(target_os = "android")]
+pub(crate) async fn wifi_scene_permission() -> Result<bool, String> {
+    let plugin = plugin_handle().map_err(|(message, _)| message)?;
+    call_with_budget::<WifiScenePermission, _>(
+        plugin,
+        "wifiScenePermission",
+        (),
+        Duration::from_secs(3),
+        None,
+    )
+    .await
+    .map(|permission| permission.granted)
+    .map_err(wifi_scene_permission_error)
+}
+
+#[cfg(target_os = "android")]
+pub(crate) async fn request_wifi_scene_permission() -> Result<bool, String> {
+    let plugin = plugin_handle().map_err(|(message, _)| message)?;
+    call_with_budget::<WifiScenePermission, _>(
+        plugin,
+        "requestWifiScenePermission",
+        (),
+        Duration::from_secs(90),
+        None,
+    )
+    .await
+    .map(|permission| permission.granted)
+    .map_err(wifi_scene_permission_error)
+}
+
+#[cfg(target_os = "android")]
+fn wifi_scene_permission_error(error: BridgeCallError) -> String {
+    match error {
+        BridgeCallError::Invoke(error) => error.to_string(),
+        BridgeCallError::TimedOut => "Wi-Fi scene permission request timed out".into(),
+        BridgeCallError::TaskFailed(error) => error,
+    }
+}
+
 #[cfg(all(target_os = "android", debug_assertions))]
 pub(crate) async fn collect_debug_diagnostics() -> Result<String, String> {
     #[derive(serde::Deserialize)]

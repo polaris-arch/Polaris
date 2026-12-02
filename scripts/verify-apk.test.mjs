@@ -1137,8 +1137,7 @@ test('换了 ABI 之后，构建 tag 与剥符号两条判据照样有牙', () =
 // APK 带的是 manifest merger 合并库 manifest 之后的集合。本仓 8 条、合并后 11 条，两者今天就已经不等。
 // 于是「升一版 tauri 插件 ⇒ APK 多一条敏感权限」这一形，在本判据之前没有任何一处会说话。
 //
-// 下面这段是**本机真 aapt2 的真实输出**（build-tools 36.0.0，喂的是由本仓 packaged manifest
-// 现场 link 出来的 APK），逐字记下来当夹具。解析器的形状因此不是从文档抄的：
+// 以下夹具以真 aapt2 36.0.0 输出为底，补齐当前场景授权的两条权限。
 // `permission:`（自己声明的）与 `uses-permission:`（请求的）只差一个词，行首锚定是承重的。
 const AAPT2_DUMP = [
   'package: com.polaris2.app',
@@ -1150,6 +1149,8 @@ const AAPT2_DUMP = [
   "uses-permission: name='android.permission.ACCESS_NETWORK_STATE'",
   "uses-permission: name='android.permission.CHANGE_NETWORK_STATE'",
   "uses-permission: name='android.permission.ACCESS_WIFI_STATE'",
+  "uses-permission: name='android.permission.ACCESS_COARSE_LOCATION'",
+  "uses-permission: name='android.permission.ACCESS_FINE_LOCATION'",
   "uses-permission: name='android.permission.REQUEST_INSTALL_PACKAGES'",
   "uses-permission: name='android.permission.RECEIVE_BOOT_COMPLETED'",
   "uses-permission: name='android.permission.WAKE_LOCK'",
@@ -1230,10 +1231,10 @@ test('NA05 real SDK AAPT2 reads original compiled manifest and permission-only b
   }
 });
 
-test('反向对照：真 aapt2 输出解析出 11 条请求 + 1 条声明，且判据全绿', () => {
+test('反向对照：出厂权限样本解析出 13 条请求 + 1 条声明，且判据全绿', () => {
   const parsed = parseAapt2Permissions(AAPT2_DUMP);
   assert.equal(parsed.packageName, 'com.polaris2.app');
-  assert.equal(parsed.uses.length, 11);
+  assert.equal(parsed.uses.length, 13);
   assert.equal(parsed.declared.length, 1);
   parsed.declaredProtectionLevels = { 'com.polaris2.app.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION': 2 };
   assert.deepEqual(permissionViolations(parsed), []);
@@ -1320,13 +1321,11 @@ test('正面断言有牙：解析器只读到零星几条 ⇒ 红在下限，不
   assert.match(violations[0], /解析口径塌了/);
 });
 
-test('登记表自身：本仓自有恰 9 条、库注入恰 2 条，且每条都写了 from 与 why', () => {
-  // 2026-09-25：RECEIVE_BOOT_COMPLETED 由「库注入」改为本仓自有（开机自动连接真的消费它），8+3 → 9+2。
-  // 「今天 9 + 2」这件事本身要被钉住：把一条自有权限改标成「库注入」来消一个红，
-  // 或反过来把库注入的那三条抹掉当自有的，都会在这里红。
+test('登记表自身：本仓自有恰 11 条、库注入恰 2 条，且每条都写了 from 与 why', () => {
+  // 网络场景增加用户主动申请的粗略和精准位置权限。仍区分本仓声明与依赖注入。
   const self = APK_PERMISSION_REGISTRY.filter((e) => e.from === 'self');
   const injected = APK_PERMISSION_REGISTRY.filter((e) => e.from !== 'self');
-  assert.equal(self.length, 9, '本仓自有 uses-permission 的条数变了 —— 权限画像变了，来这里答一次题');
+  assert.equal(self.length, 11, '本仓自有 uses-permission 的条数变了 —— 权限画像变了，来这里答一次题');
   assert.equal(injected.length, 2, '库注入的条数变了 —— 依赖带进来的权限变了，逐条登记来源与理由');
   for (const entry of [...APK_PERMISSION_REGISTRY, ...APK_DECLARED_PERMISSIONS]) {
     assert.ok(entry.from && entry.from.length > 0, `${entry.name} 没写 from`);

@@ -13,8 +13,10 @@
          成因见 DefaultNetworkMonitor.register() 的注释：用 registerDefaultNetworkCallback
          会把我们自己的 tun 当成默认网络，导致内核出站绕回自己。 -->
     <uses-permission android:name="android.permission.CHANGE_NETWORK_STATE" />
-    <!-- readWIFIState()：内核的 wifi_ssid / wifi_bssid 路由规则要它 -->
+    <!-- 网络场景只读取当前关联的 Wi-Fi 名称。精准权限仅由用户在场景页主动请求。 -->
     <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
+    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
+    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
     <!-- 应用内自更新（W-21）：把 update_download 落到应用私有 cache 的 APK 交给系统安装器。
          没有它，API 26+ 上 canRequestPackageInstalls() 恒 false、那次 ACTION_VIEW 被系统直接拒，
          症状是「点了更新什么都没发生」。本仓经 GitHub Releases 分发、没有商店托管更新，

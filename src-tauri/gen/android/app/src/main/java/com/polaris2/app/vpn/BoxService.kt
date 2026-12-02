@@ -270,8 +270,21 @@ class BoxService(
                         val tunOpener = platformInterface as? PolarisVpnService
                             ?: error("android: 主核没有绑定 attempt 的 TUN 载体")
                         val dnsPlatform = checkNotNull(attempt.dns).bindPlatform(platformInterface)
+                        val wifi = AssociatedWifi { startObservation ->
+                            synchronized(attempt.operationLock) refreshScene@ {
+                                if (attempt.revoked || mainAttempt !== attempt) return@refreshScene false
+                                if (state != ServiceState.Started) return@refreshScene true
+                                val server = commandServer ?: return@refreshScene false
+                                if (!server.needWIFIState()) return@refreshScene false
+                                startObservation()
+                                server.updateWIFIState()
+                                true
+                            }
+                        }
+                        attempt.associatedWifi = wifi
                         val boundPlatform = object : PlatformInterface by dnsPlatform {
                             override fun openTun(options: TunOptions): Int = tunOpener.openTun(attempt, options)
+                            override fun readWIFIState() = if (attempt.revoked) null else wifi.read()
                             override fun startDefaultInterfaceMonitor(listener: io.nekohasekai.libbox.InterfaceUpdateListener) =
                                 checkNotNull(attempt.network).startListener(listener)
                             override fun closeDefaultInterfaceMonitor(listener: io.nekohasekai.libbox.InterfaceUpdateListener) =
@@ -334,6 +347,7 @@ class BoxService(
                 stopService(attempt)
                 return
             }
+            attempt.associatedWifi?.refresh()
             mainHandler.post {
                 synchronized(this) {
                     if (mainAttempt === attempt && MainKernelAttemptRegistry.isCurrent(attempt) &&
@@ -506,26 +520,31 @@ class BoxService(
             override fun persistRuntimeConfiguration(runtimeIncarnation: String, revision: Long,
                                                      effectiveDigest: String, configContent: String) {
                 // Do not acquire operationLock or call Go: Close can be joining this callback.
-                synchronized(this@BoxService) {
-                    fun current() = mainAttempt === attempt && commandServer === server &&
-                        runtimePersistenceEpoch == epoch && !attempt.revoked && state == ServiceState.Started &&
-                        MainKernelAttemptRegistry.isCurrent(attempt)
-                    check(current()) { "runtime persistence owner expired" }
-                    check(runtimeIncarnation.isNotEmpty() && revision >= 0 &&
-                        attempt.runtimeAdmission?.identity?.incarnation == runtimeIncarnation &&
-                        (incarnation == null || incarnation == runtimeIncarnation) &&
-                        revision >= lastRevision && (revision != lastRevision || lastDigest == effectiveDigest)) {
-                        "runtime persistence receipt is stale"
+                try {
+                    synchronized(this@BoxService) {
+                        fun current() = mainAttempt === attempt && commandServer === server &&
+                            runtimePersistenceEpoch == epoch && !attempt.revoked && state == ServiceState.Started &&
+                            MainKernelAttemptRegistry.isCurrent(attempt)
+                        check(current()) { "runtime persistence owner expired" }
+                        check(runtimeIncarnation.isNotEmpty() && revision >= 0 &&
+                            attempt.runtimeAdmission?.identity?.incarnation == runtimeIncarnation &&
+                            (incarnation == null || incarnation == runtimeIncarnation) &&
+                            revision >= lastRevision && (revision != lastRevision || lastDigest == effectiveDigest)) {
+                            "runtime persistence receipt is stale"
+                        }
+                        // Advance the receipt fence even if storage fails; an older retry cannot overwrite it.
+                        incarnation = runtimeIncarnation
+                        lastRevision = revision
+                        lastDigest = effectiveDigest
+                        SystemStart.persistRuntime(service, configContent, effectiveDigest, attempt.systemStartGeneration,
+                            ::current) {
+                            VpnBridge.publishRuntimeConfig(attempt, configContent, effectiveDigest)
+                            true
+                        }
                     }
-                    // Advance the receipt fence even if storage fails; an older retry cannot overwrite it.
-                    incarnation = runtimeIncarnation
-                    lastRevision = revision
-                    lastDigest = effectiveDigest
-                    SystemStart.persistRuntime(service, configContent, effectiveDigest, attempt.systemStartGeneration,
-                        ::current) {
-                        VpnBridge.publishRuntimeConfig(attempt, configContent, effectiveDigest)
-                        true
-                    }
+                } finally {
+                    // Core can publish the new graph before persistence completes.
+                    attempt.associatedWifi?.refresh()
                 }
             }
         }
@@ -735,6 +754,8 @@ class BoxService(
                 var closeStage = "network-monitor"
                 try {
                     attempt.network?.stop()
+                    closeStage = "wifi-observation"
+                    attempt.associatedWifi?.close()
                     closeStage = "speedtest-ownership"
                     TransientSpeedtestHost.closeMain(attempt) {
                         // Start/Reload holds this exact attempt's operationLock. A

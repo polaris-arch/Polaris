@@ -149,6 +149,7 @@ targets:
       path: PacketTunnel/PacketTunnel.entitlements
       properties:
         com.apple.developer.networking.networkextension: [packet-tunnel-provider]
+        com.apple.developer.networking.wifi-info: true
         com.apple.security.application-groups: [$(POLARIS_APP_GROUP)]
     dependencies:
       - framework: $(POLARIS_LIBBOX_GENERATION_ROOT)/Libbox.xcframework

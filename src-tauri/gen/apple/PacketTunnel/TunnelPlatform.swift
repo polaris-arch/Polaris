@@ -125,7 +125,22 @@ final class TunnelPlatform: NSObject, LibboxPlatformInterfaceProtocol, LibboxCom
     func underNetworkExtension() -> Bool { true }
     func includeAllNetworks() -> Bool { provider.protocolConfiguration.includeAllNetworks }
     func localDNSTransport() -> LibboxLocalDNSTransportProtocol? { nil }
-    func readWIFIState() -> LibboxWIFIState? { nil }
+    func readWIFIState() -> LibboxWIFIState? {
+        // The public API completes on the main thread. An unavailable,
+        // expired, or superseded sample must leave the network unknown.
+        guard !Thread.isMainThread, let record = monitors.current(),
+              provider.acceptsSettings(record.generation) else { return nil }
+        let path = record.monitor.currentPath
+        guard path.status == .satisfied else { return nil }
+        let result = TunnelSSIDRead()
+        NEHotspotNetwork.fetchCurrent { network in result.finish(network?.ssid) }
+        guard let ssid = result.wait(), !ssid.isEmpty, ssid.utf8.count <= 32,
+              monitors.current() === record, path == record.monitor.currentPath,
+              provider.acceptsSettings(record.generation),
+              let state = LibboxNewWIFIState(ssid, "") else { return nil }
+        // A single visible association leaves the complete SSID set unknown.
+        return state
+    }
     func registerMyInterface(_ name: String?) {}
 
     func startDefaultInterfaceMonitor(_ listener: LibboxInterfaceUpdateListenerProtocol?) throws {
@@ -368,6 +383,21 @@ final class TunnelPlatform: NSObject, LibboxPlatformInterfaceProtocol, LibboxCom
     func triggerNativeCrash() throws { throw tunnelError("Native crash injection is disabled") }
     func writeDebugMessage(_ message: String?) { if let message { provider.logDebugMessage(message) } }
     func connectSSHAgent(_ ret0_: UnsafeMutablePointer<Int32>?) throws { throw tunnelError("SSH agent forwarding is unavailable on iOS") }
+}
+
+private final class TunnelSSIDRead: @unchecked Sendable {
+    private let completed = DispatchSemaphore(value: 0)
+    private var ssid: String?
+
+    func finish(_ ssid: String?) {
+        self.ssid = ssid
+        completed.signal()
+    }
+
+    func wait() -> String? {
+        guard completed.wait(timeout: .now() + .milliseconds(250)) == .success else { return nil }
+        return ssid
+    }
 }
 
 private final class InterfaceIterator: NSObject, LibboxNetworkInterfaceIteratorProtocol {

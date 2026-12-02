@@ -4,6 +4,16 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class DefaultNetworkObservationTest {
+    @Test fun wifiNamesRetainLiteralUtf8AndRejectRedactedOrUndecodableValues() {
+        assertEquals("  Lab  ", decodeAssociatedSSID("\"  Lab  \""))
+        assertEquals(" ", decodeAssociatedSSID("\" \""))
+        assertEquals("\"Lab\"", decodeAssociatedSSID("\"\"Lab\"\""))
+        assertEquals("网".repeat(10), decodeAssociatedSSID("\"" + "网".repeat(10) + "\""))
+        for (value in listOf(null, "", "<unknown ssid>", "6c6162", "\"\"", "\"" + "网".repeat(11) + "\"")) {
+            assertNull(decodeAssociatedSSID(value))
+        }
+    }
+
     // Equality models Android Network identity; display/interface/cost never enter this ledger.
     private data class Net(val handle: Long)
     private val source = "12345678-1234-4234-9234-123456789abc"
