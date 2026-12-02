@@ -346,6 +346,8 @@ pub mod key {
     #[cfg(windows)]
     pub const NATIVE_SESSION_CANCEL_FAILED: &str = "native.sessionCancelFailed";
     pub const NATIVE_EXIT_BLOCKED: &str = "native.exitBlocked";
+    pub const NATIVE_FILE_MENU_TITLE: &str = "native.fileMenuTitle";
+    pub const NATIVE_CLOSE_WINDOW: &str = "native.closeWindow";
     /// macOS 应用菜单栏的「编辑」标题。
     pub const NATIVE_EDIT_MENU_TITLE: &str = "native.editMenuTitle";
 

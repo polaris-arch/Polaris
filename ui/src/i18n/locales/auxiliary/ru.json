@@ -77,6 +77,8 @@
     "errRecheckFailed": "Не удалось проверить обновления"
   },
   "native": {
+    "fileMenuTitle": "Файл",
+    "closeWindow": "Закрыть окно",
     "editMenuTitle": "Правка",
     "exitBlocked": "Закрытие фоновых соединений не подтверждено. Polaris продолжает работать; повторите выход.",
     "backupExportTitle": "Экспорт резервной копии настроек Polaris",

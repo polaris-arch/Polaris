@@ -77,6 +77,8 @@
     "errRecheckFailed": "Update check failed"
   },
   "native": {
+    "fileMenuTitle": "File",
+    "closeWindow": "Close Window",
     "editMenuTitle": "Edit",
     "exitBlocked": "Background connections have not been confirmed closed. Polaris remains running; retry quitting.",
     "backupExportTitle": "Export Polaris Configuration Backup",

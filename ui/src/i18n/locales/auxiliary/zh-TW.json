@@ -77,6 +77,8 @@
     "errRecheckFailed": "檢查更新失敗"
   },
   "native": {
+    "fileMenuTitle": "檔案",
+    "closeWindow": "關閉視窗",
     "editMenuTitle": "編輯",
     "exitBlocked": "背景連線尚未確認關閉，應用程式保持執行，請重試結束。",
     "backupExportTitle": "匯出 Polaris 設定備份",

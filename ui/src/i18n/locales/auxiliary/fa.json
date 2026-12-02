@@ -77,6 +77,8 @@
     "errRecheckFailed": "بررسی به‌روزرسانی ناموفق بود"
   },
   "native": {
+    "fileMenuTitle": "پرونده",
+    "closeWindow": "بستن پنجره",
     "editMenuTitle": "ویرایش",
     "exitBlocked": "بسته شدن اتصال‌های پس‌زمینه تأیید نشده است. Polaris همچنان اجرا می‌شود؛ خروج را دوباره امتحان کنید.",
     "backupExportTitle": "برون‌بری نسخهٔ پشتیبان پیکربندی Polaris",

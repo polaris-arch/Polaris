@@ -1110,7 +1110,7 @@ pub fn run() {
             //（set_menu 会替换 Tauri 默认 mac 菜单）。Win/Linux 若挂同一棵菜单，GTK/窗口系统会在
             // 自绘主窗内额外生成「Polaris」横栏；故这两个平台根本不创建 app menu，Ctrl+Q 由
             // `AppShell` 复用 `tray_quit` 处理。Linux 原生托盘菜单属于下方 tray 分支，不受此决策影响。
-            // 移动端整段不适用：`tauri::menu` 在 mobile 上不存在，而它承载的 ⌘Q / Edit 子菜单
+            // 移动端整段不适用：`tauri::menu` 在 mobile 上不存在，而它承载的 ⌘Q / 文件 / 编辑菜单
             // 是桌面键盘语义（Android 的文本编辑上下文菜单由系统 TextView 提供，不经应用装配）。
             #[cfg(desktop)]
             if main_window_menu_owner(Platform::current())
@@ -1133,6 +1133,15 @@ pub fn run() {
                 let app_menu = Submenu::with_items(h, "Polaris", true, &[&quit])?;
                 let menu = {
                     use tauri::menu::PredefinedMenuItem;
+                    let file = Submenu::with_items(
+                        h,
+                        t(language, key::NATIVE_FILE_MENU_TITLE),
+                        true,
+                        &[&PredefinedMenuItem::close_window(
+                            h,
+                            Some(&t(language, key::NATIVE_CLOSE_WINDOW)),
+                        )?],
+                    )?;
                     let edit = Submenu::with_items(
                         h,
                         t(language, key::NATIVE_EDIT_MENU_TITLE),
@@ -1147,7 +1156,7 @@ pub fn run() {
                             &PredefinedMenuItem::select_all(h, None)?,
                         ],
                     )?;
-                    Menu::with_items(h, &[&app_menu, &edit])?
+                    Menu::with_items(h, &[&app_menu, &file, &edit])?
                 };
                 h.set_menu(menu)?;
                 h.on_menu_event(|app, event| {
