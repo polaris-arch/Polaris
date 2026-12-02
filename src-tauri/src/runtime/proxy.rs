@@ -432,6 +432,8 @@ pub mod code {
     /// 「装着但太旧、起不了核」也落本码（`startup::birth_capability_error_code`）：助手对起核前的
     /// 能力探测明确回了「不认识这条命令」。用户要做的是同一件事（去同一页装 / 升级），重试同样无用。
     pub const HELPER_NOT_INSTALLED: &str = "HELPER_NOT_INSTALLED";
+    /// The installed desktop Helper cannot register the selected release Core.
+    pub const HELPER_UPGRADE_REQUIRED: &str = "HELPER_UPGRADE_REQUIRED";
     /// **Android**：起核被拒是因为用户没给 VPN 授权（`VpnService.prepare()` 返回非 null）
     /// ——「权限/环境」轴。控制流位置可诚实断言：判定点是 Kotlin 侧起核前的那次 `prepare()`，
     /// 不是猜 message；码经 `invoke.reject(msg, code)` 原样过桥，再经

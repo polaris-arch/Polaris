@@ -21,10 +21,10 @@ const runtime = maskRustComments(moduleSource('src-tauri/src/runtime/helper'));
 const command = maskRustComments(moduleSource('src-tauri/src/commands/helper'));
 
 it('ordinary manager and runtime entries delegate without inventing migration intent', () => {
-  const managerEntry = body(manager, 'pub fn install(', 'pub fn install_with_mode(');
+  const managerEntry = body(manager, 'pub fn install(', '\n    }\n');
   expect(managerEntry).toContain('self.install_with_mode(params, executor, InstallMode::Ordinary)');
   expect(managerEntry).not.toContain('StopAndUpgrade');
-  const runtimeEntry = body(runtime, 'pub fn install(', 'pub fn install_with_mode(');
+  const runtimeEntry = body(runtime, 'pub fn install(', '\n    }\n');
   expect(runtimeEntry).toContain('self.install_with_mode(HelperInstallMode::Ordinary)');
   expect(runtimeEntry).not.toContain('StopAndUpgrade');
 });

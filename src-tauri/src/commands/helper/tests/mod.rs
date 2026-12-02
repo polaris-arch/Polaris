@@ -360,7 +360,8 @@ fn explicit_helper_install_validates_platform_before_stopping_and_preserves_ordi
     assert!(body[core_only..migration].contains("return Ok(match outcome"));
     assert!(body.contains("HelperInstallMode::Ordinary | HelperInstallMode::Upgrade"));
     assert!(
-        body.find("probe.completed_upgrade()").unwrap()
+        body.find("probe.complete_install_without_elevation(mode)")
+            .unwrap()
             < body.find("helper_install_blocked_by_proxy(").unwrap()
     );
     assert!(body.contains("helper_install_blocked_by_proxy("));
@@ -381,7 +382,9 @@ fn explicit_helper_install_validates_platform_before_stopping_and_preserves_ordi
         ),
         "Linux initial synchronization belongs only to an explicit legacy maintenance request"
     );
-    let compatibility = body.find("probe.completed_upgrade()").unwrap();
+    let compatibility = body
+        .find("probe.complete_install_without_elevation(mode)")
+        .unwrap();
     assert!(compatibility < body.find("with_linux_legacy_mutation_guard(").unwrap());
     assert!(
         compatibility

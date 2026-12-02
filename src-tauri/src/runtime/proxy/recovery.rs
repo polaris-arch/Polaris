@@ -770,6 +770,7 @@ pub(super) fn is_unrecoverable_restart_error(err: &StartError) -> bool {
         Some(
             code::HELPER_GATE_ABORTED
                 | code::HELPER_NOT_INSTALLED
+                | code::HELPER_UPGRADE_REQUIRED
                 | code::HELPER_CORE_ABSENT
                 | code::HELPER_CORE_REGISTRATION_UNAVAILABLE
         )

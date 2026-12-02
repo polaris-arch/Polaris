@@ -36,7 +36,11 @@ fn compatible_helpers_survive_app_releases_but_required_fixes_upgrade() {
 #[test]
 fn platform_behavior_fixes_advance_once_then_reuse_compatible_helpers() {
     use polaris_helper_proto::{proto_version, Platform};
-    for (platform, expected) in [(Platform::Win, 8), (Platform::Linux, 10)] {
+    for (platform, expected) in [
+        (Platform::Mac, 8),
+        (Platform::Win, 9),
+        (Platform::Linux, 10),
+    ] {
         let current = proto_version::for_platform(platform);
         assert_eq!(current, expected, "{platform:?}");
         assert_eq!(
@@ -53,15 +57,4 @@ fn platform_behavior_fixes_advance_once_then_reuse_compatible_helpers() {
         );
         assert!(replacement_policy("1.1.0", current - 1, "1.0.0", current).is_err());
     }
-}
-
-#[test]
-fn platform_behavior_fixes_preserve_the_macos_v7_helper() {
-    let required =
-        polaris_helper_proto::proto_version::for_platform(polaris_helper_proto::Platform::Mac);
-    assert_eq!(required, 7);
-    assert_eq!(
-        replacement_policy("1.0.0", 7, "1.1.0", required).unwrap(),
-        "retain"
-    );
 }

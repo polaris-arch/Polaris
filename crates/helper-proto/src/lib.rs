@@ -342,6 +342,9 @@ pub mod proto_version {
     /// Future mandatory behavior fixes advance the affected target requirement;
     /// new App builds or Core payloads alone must not.
     pub const WINDOWS_EXACT_OBJECT: u32 = 8;
+    /// Registration of new official Core IDs delegated to a compatible helper.
+    pub const MACOS_TRUSTED_RELEASE: u32 = 8;
+    pub const WINDOWS_TRUSTED_RELEASE: u32 = 9;
     /// Linux v8 retires DNS ownership after the previous TUN link is gone.
     /// Linux v9 pins the default DNS route before setting the server.
     pub const LINUX_CHECKED_DNS_TAKEOVER: u32 = 9;
@@ -351,9 +354,9 @@ pub mod proto_version {
     /// Required generation for the target platform, including cross-target clients.
     pub const fn for_platform(platform: crate::Platform) -> u32 {
         match platform {
-            crate::Platform::Win => WINDOWS_EXACT_OBJECT,
+            crate::Platform::Win => WINDOWS_TRUSTED_RELEASE,
             crate::Platform::Linux => LINUX_BUNDLED_CORE,
-            crate::Platform::Mac => BASELINE,
+            crate::Platform::Mac => MACOS_TRUSTED_RELEASE,
             // Mobile targets have no privileged desktop helper. Keep the shared
             // wire baseline without claiming Windows native execution support.
             crate::Platform::Android | crate::Platform::Ios => BASELINE,
@@ -364,12 +367,14 @@ pub mod proto_version {
 
     /// Native helper advertisement and installer receipt use the same generation.
     #[cfg(windows)]
-    pub const CURRENT: u32 = WINDOWS_EXACT_OBJECT;
+    pub const CURRENT: u32 = WINDOWS_TRUSTED_RELEASE;
     /// The Linux helper must include the bundled Core installation.
     #[cfg(target_os = "linux")]
     pub const CURRENT: u32 = LINUX_BUNDLED_CORE;
+    #[cfg(target_os = "macos")]
+    pub const CURRENT: u32 = MACOS_TRUSTED_RELEASE;
     /// Unaffected platforms retain the reusable v7 helper generation.
-    #[cfg(not(any(windows, target_os = "linux")))]
+    #[cfg(not(any(windows, target_os = "linux", target_os = "macos")))]
     pub const CURRENT: u32 = BASELINE;
 }
 

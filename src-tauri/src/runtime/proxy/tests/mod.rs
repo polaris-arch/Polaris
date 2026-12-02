@@ -445,14 +445,14 @@ fn test_runtime_gated(
 /// **本机造不出这一格**：`never_installed_for_tests` 的 `SysOps` 替身恒报未装，而换成真
 /// `StdSysOps` 就是让单测去读宿主真实安装态、并连特权 daemon 的 socket。故钉快照。
 fn installed_helper_status(upgradeable: bool) -> crate::runtime::helper::HelperStatusSnapshot {
+    use polaris_helper_proto::proto_version::{BASELINE, CURRENT};
     crate::runtime::helper::HelperStatusSnapshot {
         supported: true,
         installed: true,
         ready: true,
         upgradeable,
-        version: Some(polaris_helper_proto::proto_version::CURRENT),
-        expected_protocol_version: polaris_helper_proto::proto_version::CURRENT,
-        // 旧 helper 缺 build id —— 这本身就是「可升级」的证据形态之一（见 `HelperStatusSnapshot`）。
+        version: Some(if upgradeable { BASELINE - 1 } else { CURRENT }),
+        expected_protocol_version: CURRENT,
         helper_build_id: upgradeable.then(|| "stale-build".to_owned()),
         expected_build_id: polaris_helper_proto::build_identity::current().to_owned(),
         ..Default::default()

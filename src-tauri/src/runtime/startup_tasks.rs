@@ -397,12 +397,15 @@ fn spawn_helper_upgradeable_probe(app: AppHandle) {
         };
         let helper = state.helper.clone();
         use crate::runtime::helper::{
-            uses_trusted_release_registration, HelperInstallMode, TrustedReleaseCore,
+            can_try_trusted_release_registration, uses_trusted_release_registration,
+            TrustedReleaseCore,
         };
         if uses_trusted_release_registration(helper.platform()) {
             let outcome = tokio::task::spawn_blocking(move || {
                 let status = helper.status();
-                if HelperInstallMode::for_install_status(&status) == HelperInstallMode::CoreOnly {
+                if status.selected_core_missing()
+                    && can_try_trusted_release_registration(helper.platform(), &status)
+                {
                     let outcome = helper.prepare_trusted_release_core(true);
                     log::debug!("startup trusted release Core registration: {outcome:?}");
                     return outcome == Ok(TrustedReleaseCore::Registered);

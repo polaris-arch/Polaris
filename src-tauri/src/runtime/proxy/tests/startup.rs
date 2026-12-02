@@ -939,10 +939,15 @@ async fn helper_gate_proceed_without_successful_install_still_blocks() {
 async fn missing_core_requires_install_and_readback_even_with_an_installed_helper() {
     use crate::runtime::helper::{SelectedCoreSnapshot, SelectedCoreState};
     use crate::runtime::helper::{TrustedReleaseCore, TrustedReleaseRegistrationError};
+    use polaris_helper_proto::proto_version::{
+        WINDOWS_EXACT_OBJECT as PREVIOUS, WINDOWS_TRUSTED_RELEASE as CURRENT,
+    };
     use HelperGateDecision::{Abort, Proceed};
 
     let snapshot = |state, ready, upgradeable| HelperStatusSnapshot {
         ready,
+        version: Some(if upgradeable { PREVIOUS } else { CURRENT }),
+        expected_protocol_version: CURRENT,
         selected_core: Some(SelectedCoreSnapshot {
             id: "a".repeat(64),
             version: "1.15.0".into(),
@@ -954,6 +959,10 @@ async fn missing_core_requires_install_and_readback_even_with_an_installed_helpe
     };
     let absent = snapshot(SelectedCoreState::Absent, false, false);
     let old = snapshot(SelectedCoreState::Absent, false, true);
+    let old_unverified = HelperStatusSnapshot {
+        upgradeable: false,
+        ..old.clone()
+    };
     let invalid = snapshot(SelectedCoreState::Invalid, false, false);
     let unavailable = snapshot(SelectedCoreState::Unavailable, false, false);
     let mut busy = unavailable.clone();
@@ -961,32 +970,38 @@ async fn missing_core_requires_install_and_readback_even_with_an_installed_helpe
     let present = snapshot(SelectedCoreState::Present, true, false);
     // The transport tests supply the wire receipts for these outcomes. Here
     // replay them at the gate so every runner exercises desktop policy.
-    let legacy = Ok(TrustedReleaseCore::LegacyHelper);
-    let make_runtime = |readback: &HelperStatusSnapshot, registration| {
-        let dir = fresh_test_dir();
-        let helper = HelperRuntime::with_status_readbacks_for_tests(
-            dir.clone(),
-            Platform::Win,
-            absent.clone(),
-            readback.clone(),
-            registration,
-        );
-        let rt = test_runtime_in_on(dir.clone(), helper);
-        (rt, dir)
+    let legacy = || {
+        Ok(TrustedReleaseCore::LegacyHelper {
+            version: PREVIOUS,
+            build: "stale-build".into(),
+        })
     };
+    let make_runtime =
+        |initial: &HelperStatusSnapshot, readback: &HelperStatusSnapshot, registration| {
+            let dir = fresh_test_dir();
+            let helper = HelperRuntime::with_status_readbacks_for_tests(
+                dir.clone(),
+                Platform::Win,
+                initial.clone(),
+                readback.clone(),
+                registration,
+            );
+            let rt = test_runtime_in_on(dir.clone(), helper);
+            (rt, dir)
+        };
     for (readback, decision, registration, expected_code) in [
-        (&absent, Abort, legacy, Some(code::HELPER_GATE_ABORTED)),
-        (&absent, Proceed, legacy, Some(code::HELPER_CORE_ABSENT)),
-        (&old, Proceed, legacy, Some(code::HELPER_NOT_INSTALLED)),
-        (&invalid, Proceed, legacy, Some(code::HELPER_CORE_INVALID)),
+        (&absent, Abort, legacy(), Some(code::HELPER_GATE_ABORTED)),
+        (&absent, Proceed, legacy(), Some(code::HELPER_CORE_ABSENT)),
+        (&old, Proceed, legacy(), Some(code::HELPER_UPGRADE_REQUIRED)),
+        (&invalid, Proceed, legacy(), Some(code::HELPER_CORE_INVALID)),
         (
             &unavailable,
             Proceed,
-            legacy,
+            legacy(),
             Some(code::CORE_ADMISSION_UNAVAILABLE),
         ),
-        (&busy, Proceed, legacy, Some(code::CORE_ADMISSION_BUSY)),
-        (&present, Proceed, legacy, None),
+        (&busy, Proceed, legacy(), Some(code::CORE_ADMISSION_BUSY)),
+        (&present, Proceed, legacy(), None),
         (&absent, Abort, Ok(TrustedReleaseCore::Registered), None),
         (
             &absent,
@@ -995,7 +1010,7 @@ async fn missing_core_requires_install_and_readback_even_with_an_installed_helpe
             Some(code::HELPER_CORE_REGISTRATION_UNAVAILABLE),
         ),
     ] {
-        let (rt, _dir) = make_runtime(readback, registration);
+        let (rt, _dir) = make_runtime(&old_unverified, readback, registration.clone());
         let calls = Arc::new(std::sync::atomic::AtomicUsize::new(0));
         let upgrades = Arc::new(std::sync::atomic::AtomicUsize::new(0));
         let weak_runtime = Arc::downgrade(&rt);
@@ -1019,36 +1034,43 @@ async fn missing_core_requires_install_and_readback_even_with_an_installed_helpe
         assert_eq!(rt.status().error_code.as_deref(), expected_code);
         assert_eq!(
             calls.load(Ordering::SeqCst),
-            usize::from(registration == legacy)
+            usize::from(registration == legacy())
         );
         assert_eq!(
             rt.helper.status_reads_for_tests(),
-            1 + usize::from(registration == legacy && decision == Proceed),
+            1 + usize::from(registration == legacy() && decision == Proceed),
         );
         assert_eq!(upgrades.load(Ordering::SeqCst), 0);
         assert!(!rt.status().running);
     }
 
-    let (rt, _dir) = make_runtime(&absent, legacy);
-    let result = rt
-        .run_helper_gate(ProxyModeType::Tun, rt.gate.generation())
-        .await;
-    assert_eq!(result.unwrap_err().code, Some(code::HELPER_CORE_ABSENT));
-    assert_eq!(rt.helper.status_reads_for_tests(), 1);
-
+    let (rt, _dir) = make_runtime(&absent, &absent, legacy());
     let calls = Arc::new(std::sync::atomic::AtomicUsize::new(0));
     rt.set_error_emitter(Box::new(RecordingErrorEmitter {
         helper_gate_calls: Arc::clone(&calls),
         ..Default::default()
     }));
-    let result =
-        with_helper_gate_suppressed(rt.run_helper_gate(ProxyModeType::Tun, rt.gate.generation()))
+    for _ in 0..2 {
+        let result = rt
+            .run_helper_gate(ProxyModeType::Tun, rt.gate.generation())
             .await;
-    assert_eq!(result.unwrap_err().code, Some(code::HELPER_CORE_ABSENT));
+        assert_eq!(
+            result.unwrap_err().code,
+            Some(code::HELPER_CORE_REGISTRATION_UNAVAILABLE)
+        );
+    }
     assert_eq!(calls.load(Ordering::SeqCst), 0);
     assert_eq!(rt.helper.status_reads_for_tests(), 2);
 
-    let (rt, _dir) = make_runtime(&absent, legacy);
+    let (rt, _dir) = make_runtime(&old_unverified, &absent, legacy());
+    let error =
+        with_helper_gate_suppressed(rt.run_helper_gate(ProxyModeType::Tun, rt.gate.generation()))
+            .await
+            .unwrap_err();
+    assert_eq!(error.code, Some(code::HELPER_UPGRADE_REQUIRED));
+    assert!(is_unrecoverable_restart_error(&error));
+
+    let (rt, _dir) = make_runtime(&old_unverified, &absent, legacy());
     let events = ErrorEvents::default();
     let weak_runtime = Arc::downgrade(&rt);
     rt.set_error_emitter(Box::new(RecordingErrorEmitter {

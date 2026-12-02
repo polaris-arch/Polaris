@@ -1293,77 +1293,113 @@ fn absent_invalid_unknown_empty_and_wrong_id_never_attest_a_selected_core() {
         assert!(query_core_status(&client, &id).is_err());
     }
 
+    use polaris_helper_proto::proto_version::{
+        WINDOWS_EXACT_OBJECT as PREVIOUS, WINDOWS_TRUSTED_RELEASE as CURRENT,
+    };
     use TrustedReleaseCore::{LegacyHelper, Ready, Registered};
     use TrustedReleaseRegistrationError::Unavailable;
-    let absent = format!("OK core-absent {}\n", id.as_str());
-    let present = format!("OK core-present {} 1.0.0\n", id.as_str());
-    let wrong = format!("OK core-present {} 1.0.0\n", "b".repeat(64));
-    for (status, install, readback, expected) in [
-        (&present, None, None, Ok(Ready)),
-        (&absent, Some("ERR unknown\n"), None, Ok(LegacyHelper)),
+    let absent = "OK core-absent {id}\n";
+    let present = "OK core-present {id} 1.0.0\n";
+    let unknown = Some("ERR unknown\n");
+    let legacy_pong = "OK pong uid=0 v8 build=fixture\n";
+    let replaced_pong = "OK pong uid=0 v8 build=replaced-helper\n";
+    let legacy = Ok(LegacyHelper {
+        version: PREVIOUS,
+        build: "fixture".into(),
+    });
+    let unavailable = Some("ERR trusted-release-core-unavailable\n");
+    let installed = Some("OK installed\n");
+    let wrong = format!("OK core-present {} 1.0.0\n", "d".repeat(64));
+    let cases: [(_, _, _, _, &[&str], _); 10] = [
         (
-            &absent,
-            Some("ERR trusted-release-core-unavailable\n"),
-            None,
+            'a',
+            PREVIOUS,
+            absent,
+            unknown,
+            &[legacy_pong, absent],
+            legacy,
+        ),
+        (
+            'a',
+            PREVIOUS,
+            absent,
+            unknown,
+            &[legacy_pong, present],
+            Ok(Ready),
+        ),
+        (
+            'a',
+            PREVIOUS,
+            absent,
+            unknown,
+            &[replaced_pong],
             Err(Unavailable),
         ),
+        ('a', CURRENT, absent, unknown, &[], Err(Unavailable)),
+        ('a', CURRENT, absent, unavailable, &[], Err(Unavailable)),
         (
-            &absent,
-            Some("OK installed\n"),
-            Some(&wrong),
+            'a',
+            CURRENT,
+            absent,
+            installed,
+            &[wrong.as_str()],
             Err(Unavailable),
         ),
-        (
-            &absent,
-            Some("OK installed\n"),
-            Some(&present),
-            Ok(Registered),
-        ),
-    ] {
+        ('a', CURRENT, absent, installed, &[present], Ok(Registered)),
+        ('a', CURRENT, present, None, &[], Ok(Ready)),
+        ('b', PREVIOUS, absent, installed, &[present], Ok(Registered)),
+        ('b', PREVIOUS, present, None, &[], Ok(Ready)),
+    ];
+    for (digit, version, status, install, readbacks, expected) in cases {
+        let id = polaris_helper_proto::core_manifest::CoreId::parse(&digit.to_string().repeat(64))
+            .unwrap();
         let wire = |reply: &str| {
-            polaris_helper_client::MockStream::with_response(reply.as_bytes().to_vec())
+            polaris_helper_client::MockStream::with_response(
+                reply.replace("{id}", id.as_str()).into_bytes(),
+            )
         };
-        let mut streams = vec![current_version_stream(), wire(status)];
+        let mut streams = vec![
+            wire(&format!("OK pong uid=0 v{version} build=fixture\n")),
+            wire(status),
+        ];
         if let Some(reply) = install {
             streams.push(wire(reply));
         }
-        if let Some(reply) = readback {
-            streams.push(wire(reply));
-        }
+        streams.extend(readbacks.iter().map(|reply| wire(reply)));
         let (client, connects, frames) = stop_test_client_with_frames(Platform::Win, streams);
         let dir = TestDir::new("polaris-trusted-release-");
         let mut attempted = None;
-        assert_eq!(
-            install_trusted_release_core_with_client(&client, &id, |nonce| {
-                let name = polaris_helper_proto::core_manifest::trusted_release_core_stage_name(
-                    &id, nonce,
-                )
-                .unwrap();
-                let directory = dir.as_ref().join(name);
-                std::fs::create_dir(&directory).unwrap();
-                attempted = Some((directory.clone(), nonce.to_owned()));
-                Ok(crate::runtime::core_identity::InstallStage {
-                    directory,
-                    manifest: polaris_helper_proto::core_manifest::InstalledCoreManifest {
-                        schema: "polaris-core-manifest-v1".into(),
-                        app_version: "1.0.0".into(),
-                        id: id.as_str().into(),
-                        core: polaris_helper_proto::core_manifest::CoreManifest {
-                            platform: "win".into(),
-                            version: "1.0.0".into(),
-                            provider_fingerprint: "d".repeat(64),
-                            files: vec![],
-                            helper_sha256: None,
-                            cleaner_sha256: None,
-                        },
+        let stage = |nonce: &str| {
+            let name =
+                polaris_helper_proto::core_manifest::trusted_release_core_stage_name(&id, nonce)
+                    .unwrap();
+            let directory = dir.as_ref().join(name);
+            std::fs::create_dir(&directory).unwrap();
+            attempted = Some((directory.clone(), nonce.to_owned()));
+            Ok(crate::runtime::core_identity::InstallStage {
+                directory,
+                manifest: polaris_helper_proto::core_manifest::InstalledCoreManifest {
+                    schema: "polaris-core-manifest-v1".into(),
+                    app_version: "1.0.0".into(),
+                    id: id.as_str().into(),
+                    core: polaris_helper_proto::core_manifest::CoreManifest {
+                        platform: "win".into(),
+                        version: "1.0.0".into(),
+                        provider_fingerprint: "d".repeat(64),
+                        files: vec![],
+                        helper_sha256: None,
+                        cleaner_sha256: None,
                     },
-                })
-            }),
+                },
+            })
+        };
+        assert_eq!(
+            install_trusted_release_core_with_client(&client, Platform::Win, &id, stage),
             expected
         );
         assert_eq!(
             connects.load(Ordering::SeqCst),
-            2 + usize::from(install.is_some()) + usize::from(readback.is_some())
+            2 + usize::from(install.is_some()) + readbacks.len()
         );
         match attempted {
             Some((path, nonce)) => {
@@ -1377,8 +1413,25 @@ fn absent_invalid_unknown_empty_and_wrong_id_never_attest_a_selected_core() {
                     format!("install-trusted-release-core\n{}\n{nonce}\n", id.as_str());
                 assert!(sent.iter().any(|frame| frame.ends_with(&registration)));
             }
-            None => assert!(install.is_none()),
+            None => assert_eq!(status, present),
         }
+    }
+}
+
+#[test]
+fn offline_desktop_upgrade_does_not_request_elevation() {
+    let dir = TestDir::new("polaris-helper-offline-");
+    for (platform, mode) in [
+        (Platform::Win, HelperInstallMode::Upgrade),
+        (Platform::Mac, HelperInstallMode::StopAndUpgrade),
+    ] {
+        let helper = HelperRuntime {
+            platform,
+            ..HelperRuntime::never_installed_for_tests(dir.as_ref().to_owned())
+        };
+        let outcome = helper.complete_install_without_elevation(mode).unwrap();
+        assert!(!outcome.success);
+        assert_eq!(outcome.error_code, Some(HelperActionErrorCode::NotReady));
     }
 }
 

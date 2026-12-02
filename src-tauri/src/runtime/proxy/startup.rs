@@ -931,7 +931,15 @@ impl ProxyRuntime {
         status: &HelperStatusSnapshot,
         generation: u64,
     ) -> StartError {
-        let (message, code) = if !status.installed || status.upgradeable {
+        let (message, code) = if status.installed
+            && status.upgradeable
+            && crate::runtime::helper::uses_trusted_release_registration(self.helper.platform())
+        {
+            (
+                "需要升级 Helper 才能登记选定的内核",
+                code::HELPER_UPGRADE_REQUIRED,
+            )
+        } else if !status.installed || status.upgradeable {
             (HELPER_NOT_INSTALLED_MSG, code::HELPER_NOT_INSTALLED)
         } else if HelperInstallMode::for_install_status(status) == HelperInstallMode::CoreOnly {
             ("本应用选定的内核尚未安装", code::HELPER_CORE_ABSENT)
@@ -999,19 +1007,18 @@ impl ProxyRuntime {
         // 下面两条腿共用：分两次取不仅多付一次调用，还会让两条腿看到不一致的世界
         // （例如「判未装 → 弹安装框」与「判已装 → 弹升级框」同时成立）。
         let helper = Arc::clone(&self.helper);
-        let status = tokio::task::spawn_blocking(move || helper.status())
+        let mut status = tokio::task::spawn_blocking(move || helper.status())
             .await
             .map_err(|error| format!("helper readiness task failed: {error}"))?;
         if self.gate.generation() != generation {
             return Ok(());
         }
-        let trusted_release =
-            crate::runtime::helper::uses_trusted_release_registration(self.helper.platform());
-        use crate::runtime::helper::HelperInstallMode;
-        if trusted_release
-            && HelperInstallMode::for_install_status(&status) == HelperInstallMode::CoreOnly
-        {
-            use crate::runtime::helper::{TrustedReleaseCore, TrustedReleaseRegistrationError};
+        use crate::runtime::helper::{
+            can_try_trusted_release_registration, TrustedReleaseCore,
+            TrustedReleaseRegistrationError,
+        };
+        let can_register = can_try_trusted_release_registration(self.helper.platform(), &status);
+        if status.selected_core_missing() && can_register {
             let helper = Arc::clone(&self.helper);
             let registration =
                 tokio::task::spawn_blocking(move || helper.prepare_trusted_release_core(false))
@@ -1027,7 +1034,10 @@ impl ProxyRuntime {
             }
             let (message, code) = match registration {
                 Ok(TrustedReleaseCore::Ready | TrustedReleaseCore::Registered) => return Ok(()),
-                Ok(TrustedReleaseCore::LegacyHelper) => {
+                Ok(result @ TrustedReleaseCore::LegacyHelper { .. })
+                    if result.confirms_legacy_helper(&status) =>
+                {
+                    status.upgradeable = true;
                     return self.prompt_missing_helper_core(status, generation).await;
                 }
                 Err(TrustedReleaseRegistrationError::BundleMismatch) => (
@@ -1038,7 +1048,8 @@ impl ProxyRuntime {
                     "protected Core has not passed verification",
                     code::HELPER_CORE_INVALID,
                 ),
-                Err(TrustedReleaseRegistrationError::Unavailable) => (
+                Ok(TrustedReleaseCore::LegacyHelper { .. })
+                | Err(TrustedReleaseRegistrationError::Unavailable) => (
                     "could not verify and register the selected release Core",
                     code::HELPER_CORE_REGISTRATION_UNAVAILABLE,
                 ),
@@ -1046,12 +1057,13 @@ impl ProxyRuntime {
             self.set_error_if_current(generation, message, code);
             return Err(StartError::coded(message, code));
         }
-        // 已装助手不能代签新 Core 已就位。缺失 Core 必须走下面的授权安装与复检。
-        //
-        // 本腿的返回类型是 `()`，结构上产不出 `Err` —— 那正是「永不阻断」这条决策的落点：
-        // 把一次本来能成功的 TUN 起核变成失败，比「继续用旧 helper 起核」这个原缺陷严重得多。
+        // A helper that can launch the current registered Core can continue
+        // using it. Earlier protocol requirements still apply independently.
         if status.installed && !status.selected_core_missing() {
-            self.maybe_prompt_helper_upgrade(mode, &status).await;
+            // A usable registered Core does not require the new registration command.
+            if !can_register {
+                self.maybe_prompt_helper_upgrade(mode, &status).await;
+            }
             return Ok(());
         }
         self.prompt_missing_helper_core(status, generation).await

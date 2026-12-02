@@ -2128,6 +2128,7 @@ fn windows_v7_requires_behavior_upgrade_but_new_build_ids_do_not() {
     let current = polaris_helper_proto::proto_version::for_platform(Platform::Win);
     for (version, build, upgradeable) in [
         (7, "pre-exact-object-fix", true),
+        (8, "pre-registration-generation", true),
         (current, "older-app-build", false),
         (current + 1, "newer-compatible-build", false),
     ] {
@@ -2161,7 +2162,8 @@ fn windows_v7_requires_behavior_upgrade_but_new_build_ids_do_not() {
 #[test]
 fn unix_status_only_offers_required_helper_behavior_upgrade() {
     for (platform, version, upgradeable) in [
-        (Platform::Mac, 7, false),
+        (Platform::Mac, 7, true),
+        (Platform::Mac, 8, false),
         (Platform::Linux, 7, true),
         (Platform::Linux, 8, true),
         (Platform::Linux, 9, true),

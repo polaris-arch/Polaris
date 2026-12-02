@@ -826,18 +826,43 @@ impl Connector for SharedTestConnector {
     }
 }
 
-pub(crate) fn uses_trusted_release_registration(platform: Platform) -> bool {
+fn trusted_release_baseline(platform: Platform) -> Option<u32> {
+    use polaris_helper_proto::proto_version::{BASELINE, WINDOWS_EXACT_OBJECT};
     match platform {
-        Platform::Mac | Platform::Win => true,
-        Platform::Linux | Platform::Android | Platform::Ios | Platform::Other => false,
+        // Some builds shipped the registration command before the protocol advanced.
+        Platform::Mac => Some(BASELINE),
+        Platform::Win => Some(WINDOWS_EXACT_OBJECT),
+        Platform::Linux | Platform::Android | Platform::Ios | Platform::Other => None,
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) fn uses_trusted_release_registration(platform: Platform) -> bool {
+    trusted_release_baseline(platform).is_some()
+}
+
+pub(crate) fn can_try_trusted_release_registration(
+    platform: Platform,
+    status: &HelperStatusSnapshot,
+) -> bool {
+    status.installed
+        && trusted_release_baseline(platform)
+            .zip(status.version)
+            .is_some_and(|(minimum, version)| version >= minimum)
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum TrustedReleaseCore {
     Ready,
     Registered,
-    LegacyHelper,
+    LegacyHelper { version: u32, build: String },
+}
+
+impl TrustedReleaseCore {
+    pub(crate) fn confirms_legacy_helper(&self, status: &HelperStatusSnapshot) -> bool {
+        matches!(self, Self::LegacyHelper {version, build}
+            if status.version == Some(*version)
+                && status.helper_build_id.as_ref() == Some(build))
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -1214,6 +1239,19 @@ impl HelperRuntime {
                     .and_then(|client| query_core_status(&client, &id)),
             )
         };
+        // The preceding protocol may already support registration. Only the
+        // absence of that verb for a missing Core justifies migration.
+        if status.upgradeable && can_try_trusted_release_registration(self.platform, status) {
+            status.upgradeable = state == SelectedCoreState::Absent
+                && self
+                    .trusted_release_registration
+                    .try_lock()
+                    .ok()
+                    .is_some_and(|last| {
+                        matches!(last.as_ref(), Some(Ok(result))
+                        if result.confirms_legacy_helper(status))
+                    });
+        }
         status.selected_core = Some(SelectedCoreSnapshot {
             id: id.as_str().into(),
             version: manifest.version,
@@ -1248,16 +1286,38 @@ impl HelperRuntime {
         self.install_with_mode(HelperInstallMode::Ordinary)
     }
 
-    /// A confirmed upgrade may become redundant before system authorization.
-    pub(crate) fn completed_upgrade(&self) -> Option<HelperActionResult> {
-        let client = self.build_client().ok()?;
-        // Check the service before applying selected Core status. A compatible
-        // Helper can still be missing the App's selected Core.
-        let status = self.manager().compute_status_with_client(&client);
-        if !status.installed || !status.ready || status.upgradeable {
+    /// Revalidate maintenance before opening a system authorization dialog.
+    pub(crate) fn complete_install_without_elevation(
+        &self,
+        mode: HelperInstallMode,
+    ) -> Option<HelperActionResult> {
+        let desktop = uses_trusted_release_registration(self.platform);
+        let explicit_upgrade = matches!(
+            mode,
+            HelperInstallMode::Upgrade | HelperInstallMode::StopAndUpgrade
+        );
+        let status = self
+            .build_client()
+            .ok()
+            .map(|client| self.manager().compute_status_with_client(&client));
+        let Some(status) = status.filter(|status| {
+            status.installed && (status.ready || (desktop && status.version.is_some()))
+        }) else {
+            if desktop && explicit_upgrade {
+                return Some(self.action_failed(
+                    HelperActionErrorCode::NotReady,
+                    "installed helper protocol could not be verified",
+                ));
+            }
+            return None;
+        };
+        let mut snapshot = snapshot_from(&status, true);
+        if can_try_trusted_release_registration(self.platform, &snapshot) {
+            return self.finish_trusted_release_install(mode, Some(&snapshot));
+        }
+        if status.upgradeable {
             return None;
         }
-        let mut snapshot = snapshot_from(&status, true);
         self.apply_selected_core_status(&mut snapshot);
         Some(Self::successful_install(snapshot))
     }
@@ -1326,8 +1386,17 @@ impl HelperRuntime {
     /// StopAndUpgrade requires explicit confirmation covering all sessions managed by this helper.
     #[must_use]
     pub fn install_with_mode(&self, mode: HelperInstallMode) -> HelperActionResult {
-        if mode == HelperInstallMode::Upgrade && mode.supported_on(self.platform) {
-            return self.completed_upgrade().unwrap_or_else(|| self.install());
+        if mode.supported_on(self.platform)
+            && (mode == HelperInstallMode::Upgrade
+                || (uses_trusted_release_registration(self.platform)
+                    && matches!(
+                        mode,
+                        HelperInstallMode::Ordinary | HelperInstallMode::StopAndUpgrade
+                    )))
+        {
+            if let Some(result) = self.complete_install_without_elevation(mode) {
+                return result;
+            }
         }
         self.install_with_linux_original_proxy(mode, None)
     }
@@ -1347,8 +1416,20 @@ impl HelperRuntime {
             return self.action_failed(HelperActionErrorCode::Unsupported, "helper unsupported");
         }
         let core_only = mode == HelperInstallMode::CoreOnly;
-        if core_only && self.install_selected_core_from_system_package() {
-            return Self::successful_install(self.status());
+        if core_only {
+            if uses_trusted_release_registration(self.platform) {
+                return self
+                    .finish_trusted_release_install(mode, None)
+                    .unwrap_or_else(|| {
+                        self.action_failed(
+                            HelperActionErrorCode::NotReady,
+                            "helper must be upgraded",
+                        )
+                    });
+            }
+            if self.install_selected_core_from_system_package() {
+                return Self::successful_install(self.status());
+            }
         }
         let started = std::time::Instant::now();
         let (mut params, _stage) = match self.install_params(core_only) {
@@ -1560,8 +1641,8 @@ impl HelperRuntime {
         background: bool,
     ) -> Result<TrustedReleaseCore, TrustedReleaseRegistrationError> {
         #[cfg(test)]
-        if let Some(outcome) = self.trusted_release_override {
-            return outcome;
+        if let Some(outcome) = &self.trusted_release_override {
+            return outcome.clone();
         }
         use std::sync::TryLockError;
         use TrustedReleaseRegistrationError::{BundleMismatch, Unavailable};
@@ -1573,13 +1654,14 @@ impl HelperRuntime {
                     .trusted_release_registration
                     .lock()
                     .map_err(|_| Unavailable)?
+                    .clone()
                     .unwrap_or(Err(Unavailable));
             }
             Err(TryLockError::Poisoned(_)) => return Err(Unavailable),
         };
         if background {
-            if let Some(result) = *last {
-                return result;
+            if let Some(result) = last.as_ref() {
+                return result.clone();
             }
         }
         let result = (|| {
@@ -1591,7 +1673,7 @@ impl HelperRuntime {
                 .id(polaris_updater::sha256_hex)
                 .map_err(|_| BundleMismatch)?;
             let client = self.trusted_release_client()?;
-            install_trusted_release_core_with_client(&client, &id, |stage_nonce| {
+            install_trusted_release_core_with_client(&client, self.platform, &id, |stage_nonce| {
                 let candidate =
                     crate::runtime::proxy::resolve_core_candidate().map_err(|_| BundleMismatch)?;
                 crate::runtime::core_identity::stage_trusted_release_core(
@@ -1613,9 +1695,55 @@ impl HelperRuntime {
         *last = Some(if result == Ok(TrustedReleaseCore::Registered) {
             Ok(TrustedReleaseCore::Ready)
         } else {
-            result
+            result.clone()
         });
         result
+    }
+
+    fn finish_trusted_release_install(
+        &self,
+        mode: HelperInstallMode,
+        allow_upgrade_for: Option<&HelperStatusSnapshot>,
+    ) -> Option<HelperActionResult> {
+        use TrustedReleaseCore::{LegacyHelper, Ready, Registered};
+        use TrustedReleaseRegistrationError::{BundleMismatch, InvalidStoredCore, Unavailable};
+        let error = match self.prepare_trusted_release_core(false) {
+            Ok(Ready | Registered) => {
+                let status = self.status();
+                if helper_install_reached_expected_build(&status) {
+                    return Some(Self::successful_install(status));
+                }
+                (
+                    HelperActionErrorCode::NotReady,
+                    "registered Core could not be read back",
+                )
+            }
+            Ok(result @ LegacyHelper { .. })
+                if allow_upgrade_for
+                    .is_some_and(|status| result.confirms_legacy_helper(status)) =>
+            {
+                return None;
+            }
+            Ok(LegacyHelper { .. }) => (
+                HelperActionErrorCode::NotReady,
+                "installed helper protocol must be rechecked",
+            ),
+            Err(BundleMismatch) => (
+                HelperActionErrorCode::BundleMismatch,
+                "selected Core does not match the bundled release",
+            ),
+            // Explicit repair retains the existing administrator transaction.
+            Err(InvalidStoredCore) if mode == HelperInstallMode::Ordinary => return None,
+            Err(InvalidStoredCore) => (
+                HelperActionErrorCode::NotReady,
+                "protected Core has not passed verification",
+            ),
+            Err(Unavailable) => (
+                HelperActionErrorCode::Failed,
+                "could not verify and register the selected release Core",
+            ),
+        };
+        Some(self.action_failed(error.0, error.1))
     }
 
     fn trusted_release_client(&self) -> Result<HelperClient, TrustedReleaseRegistrationError> {
@@ -3052,6 +3180,7 @@ mod tests;
 
 fn install_trusted_release_core_with_client(
     client: &HelperClient,
+    platform: Platform,
     id: &polaris_helper_proto::core_manifest::CoreId,
     stage: impl FnOnce(
         &str,
@@ -3073,7 +3202,16 @@ fn install_trusted_release_core_with_client(
             InvalidStoredCore
         }
     };
-    match query_core_status(client, id).map_err(|_| Unavailable)? {
+    let handshake = || match client.probe_framed_transport(Duration::from_millis(1500)) {
+        Ok(Response::Ok(ResponseKind::Pong(pong))) => Ok(pong),
+        _ => Err(Unavailable),
+    };
+    let peer = handshake()?;
+    if peer.proto_version < polaris_helper_proto::proto_version::MIN_TRUSTED_EXECUTION {
+        return Err(Unavailable);
+    }
+    let current = polaris_helper_proto::proto_version::for_platform(platform);
+    match read_core_status(client, id).map_err(|_| Unavailable)? {
         CoreStatus::Present { .. } => return Ok(TrustedReleaseCore::Ready),
         CoreStatus::Invalid { reason, .. } => return Err(invalid(&reason)),
         CoreStatus::Absent { .. } => {}
@@ -3088,8 +3226,22 @@ fn install_trusted_release_core_with_client(
         Duration::from_secs(120),
     ) {
         Ok(Response::Ok(ResponseKind::Installed)) => {}
-        Ok(Response::Err(error)) if is_unknown_command_reply(&error) => {
-            return Ok(TrustedReleaseCore::LegacyHelper);
+        Ok(Response::Err(error))
+            if peer.proto_version < current && is_unknown_command_reply(&error) =>
+        {
+            // The protected endpoint can be replaced between requests.
+            if peer != handshake()? {
+                return Err(Unavailable);
+            }
+            let build = peer.build_identity.ok_or(Unavailable)?;
+            return match read_core_status(client, id).map_err(|_| Unavailable)? {
+                CoreStatus::Present { .. } => Ok(TrustedReleaseCore::Ready),
+                CoreStatus::Invalid { reason, .. } => Err(invalid(&reason)),
+                CoreStatus::Absent { .. } => Ok(TrustedReleaseCore::LegacyHelper {
+                    version: peer.proto_version,
+                    build,
+                }),
+            };
         }
         _ => return Err(Unavailable),
     }

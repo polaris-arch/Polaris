@@ -107,9 +107,13 @@ pub async fn helper_install(
     if matches!(
         mode,
         HelperInstallMode::Upgrade | HelperInstallMode::StopAndUpgrade
-    ) {
+    ) || (mode == HelperInstallMode::Ordinary
+        && crate::runtime::helper::uses_trusted_release_registration(helper.platform()))
+    {
         let probe = helper.clone();
-        match tokio::task::spawn_blocking(move || probe.completed_upgrade()).await {
+        match tokio::task::spawn_blocking(move || probe.complete_install_without_elevation(mode))
+            .await
+        {
             Ok(Some(mut result)) => {
                 if mode == HelperInstallMode::StopAndUpgrade && !result.status.ready {
                     result.success = false;
