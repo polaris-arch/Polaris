@@ -7,7 +7,7 @@
  * 把三选一的判断抽成纯函数再单测，测到的是**方法体**；而缺陷长在**调用点**上 ——
  * 纯函数留着不调用，单测照样全绿。故本门直接读 `ImportDialog.tsx` 的 AST 断言接线。
  *
- * 一批节点只能交一次共享提交，旧直写路径仍只在落盘后发自己的成功回执。
+ * 一批节点只能交一次共享提交，同一 Core 保持运行时旧直写路径才发自己的成功回执。
  */
 
 import { describe, expect, it } from 'vitest';
@@ -64,17 +64,18 @@ function callsTo(root: ts.Node, name: string): ts.CallExpression[] {
 }
 
 describe('导入回执接线', () => {
-  it('routes a node batch through one shared submission and reserves the local success toast for direct saves', () => {
+  it('submits a node batch once and announces only a direct save in the same running core', () => {
     const receipts = callsTo(HANDLE_IMPORT, 'toast.success');
     expect(receipts).toHaveLength(1);
     expect(textOf(receipts[0])).toContain('nodes.importOk');
     const direct = collect(HANDLE_IMPORT, ts.isIfStatement)
-      .find(node => textOf(node.expression) === '!staged');
+      .find(node => textOf(node.expression) === '!staged && canAnnounce()');
     expect(direct && callsTo(direct.thenStatement, 'toast.success')).toEqual(receipts);
 
     const submissions = callsTo(HANDLE_IMPORT, 'submitEdit');
     expect(submissions.map(textOf)).toEqual(['submitEdit(first, ...related)']);
     expect(textOf(HANDLE_IMPORT)).not.toContain('nodes.importStagedOk');
+    expect(callsTo(HANDLE_IMPORT, 'toast.error').map(textOf)).toContain("toast.error(t('import.failed'))");
   });
 
   it('staged 判据只算一次，两处消费同一个值', () => {
