@@ -10,7 +10,7 @@ struct TabNavigationSnapshot: Decodable {
     struct PageAction: Decodable {
         struct Item: Decodable {
             enum Kind: String, Decodable {
-                case back, close, add, more, catalog, url
+                case back, close, add, more, catalog, url, collapse, previous, next
 
                 var symbol: String {
                     switch self {
@@ -20,6 +20,9 @@ struct TabNavigationSnapshot: Decodable {
                     case .more: return "ellipsis"
                     case .catalog: return "books.vertical"
                     case .url: return "link"
+                    case .collapse: return "chevron.up"
+                    case .previous: return "chevron.backward"
+                    case .next: return "chevron.forward"
                     }
                 }
             }
@@ -27,6 +30,7 @@ struct TabNavigationSnapshot: Decodable {
             let kind: Kind
             let label: String
             let disabled: Bool
+            let value: String?
         }
 
         let id: String
@@ -37,11 +41,13 @@ struct TabNavigationSnapshot: Decodable {
             guard !id.isEmpty, items.allSatisfy({ !$0.label.isEmpty }) else { return false }
             switch items.map(\.kind) {
             case [.back], [.close]: return true
-            case [.more]: return selected == "connections"
+            case [.more], [.collapse]: return selected == "connections"
             case [.add]: return selected == "rules"
             case [.back, .add]: return selected == "rules"
             case [.add, .more]: return selected == "nodes" || selected == "rules"
             case [.url, .catalog]: return selected == "rules"
+            case [.more, .next, .previous]:
+                return selected == "connections" && items[1].value?.isEmpty == false && items[1].value == items[2].value
             default: return false
             }
         }
@@ -289,17 +295,18 @@ final class SystemTabNavigation: NSObject, UITabBarControllerDelegate {
                 self.callPageAction("perform", id: action.id, kind: command.kind)
             })
             item.accessibilityLabel = command.label
+            item.accessibilityValue = command.value
             item.isEnabled = !command.disabled
             if #available(iOS 27.1, *) {
                 item.axisBehavior = .verticalPreferred
-                if action.items.count == 2 { item.visibilityPriority = .high }
+                if action.items.count > 1 { item.visibilityPriority = .high }
             }
             return item
         }
         let navigationItem = page.navigationItem
         navigationItem.hidesBackButton = true
         navigationItem.leftItemsSupplementBackButton = false
-        let hasLeading = action.items.first?.kind == .back || action.items.first?.kind == .close
+        let hasLeading = action.items.first.map { [.back, .close, .collapse].contains($0.kind) } ?? false
         if hasLeading { navigationItem.leftBarButtonItem = items.first }
         let trailing = hasLeading ? items.dropFirst() : items[...]
         if !trailing.isEmpty {

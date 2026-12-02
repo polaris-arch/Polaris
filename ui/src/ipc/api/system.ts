@@ -274,9 +274,10 @@ export interface IosPageAction {
   id: string;
   rtl: boolean;
   items: readonly {
-    kind: 'back' | 'close' | 'add' | 'more' | 'catalog' | 'url';
+    kind: 'back' | 'close' | 'add' | 'more' | 'catalog' | 'url' | 'collapse' | 'previous' | 'next';
     label: string;
     disabled: boolean;
+    value?: string;
   }[];
 }
 

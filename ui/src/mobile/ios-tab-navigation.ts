@@ -12,7 +12,9 @@ const VIEWPORT = 'polaris-ios-viewport-change';
 const DIALOG = '[role="dialog"]:not([hidden]), dialog[open]';
 const PAGE_ACTION_SLOTS = '[data-ios-page-actions], [data-ios-page-layer]';
 const STACK_CANDIDATE = `[role="dialog"], dialog, ${PAGE_ACTION_SLOTS}`;
-const PAGE_ACTION_KINDS: ReadonlySet<string> = new Set<PageActionKind>(['back', 'close', 'add', 'more', 'catalog', 'url']);
+const PAGE_ACTION_KINDS: ReadonlySet<string> = new Set<PageActionKind>([
+  'back', 'close', 'add', 'more', 'catalog', 'url', 'collapse', 'previous', 'next',
+]);
 
 function currentDocumentId(): string | null {
   return window.__polarisIosViewport?.documentId || null;
@@ -39,7 +41,7 @@ function subscribeReadiness(update: () => void): () => void {
 function changesPageStack({ type, target, attributeName, oldValue, addedNodes, removedNodes }: MutationRecord): boolean {
   if (type === 'attributes') {
     return (attributeName === 'role' && oldValue === 'dialog') ||
-      attributeName === 'data-ios-page-layer' || attributeName === 'data-ios-page-actions' ||
+      attributeName === 'data-ios-page-layer' || attributeName === 'data-ios-page-actions' || attributeName === 'data-ios-page-action-part' ||
       (target instanceof Element && target.matches(STACK_CANDIDATE));
   }
   for (const nodes of [addedNodes, removedNodes]) {
@@ -51,12 +53,19 @@ function changesPageStack({ type, target, attributeName, oldValue, addedNodes, r
 }
 
 type PageActionKind = IosPageAction['items'][number]['kind'];
-type PageTarget = { slot: HTMLElement; buttons: HTMLButtonElement[]; key: string; action: Omit<IosPageAction, 'id'> };
+type PageTarget = { slots: HTMLElement[]; buttons: HTMLButtonElement[]; key: string; action: Omit<IosPageAction, 'id'> };
 
 function pageActionSlot(selected: DestinationId, layer?: string): HTMLElement | null {
   if (layer) return document.querySelector<HTMLElement>(`[data-ios-page-layer="${CSS.escape(layer)}"]`);
   return selected === 'nodes' || selected === 'rules' || selected === 'connections'
-    ? document.querySelector<HTMLElement>('[data-ios-page-actions]:not([data-ios-page-layer]):has(button[data-ios-page-action])') : null;
+    ? document.querySelector<HTMLElement>('[data-ios-page-actions]:not([data-ios-page-layer], [data-ios-page-action-part]):has(button[data-ios-page-action])') : null;
+}
+
+function logPagerSlot(group: HTMLElement | null, selected: DestinationId, layer?: string): HTMLElement | null {
+  if (layer || selected !== 'connections' || group?.dataset.iosPageId !== 'logs') return null;
+  return group.closest('[data-conn-scope="mobile-connections"]')?.querySelector<HTMLElement>(
+    '[data-ios-page-actions][data-ios-page-action-part="logs"]',
+  ) ?? null;
 }
 
 function isPageActionKind(value: string | undefined): value is PageActionKind {
@@ -73,29 +82,40 @@ declare global {
   }
 }
 
-function readPageTarget(group: HTMLElement | null, selected: DestinationId, layer: string | undefined): PageTarget | undefined {
+function readPageTarget(group: HTMLElement | null, pager: HTMLElement | null, selected: DestinationId, layer: string | undefined): PageTarget | undefined {
   const frame = window.__polarisIosViewport?.value;
   if (!group || frame?.isPad !== false || document.hidden || !currentDocumentId()) return;
   const apps = !layer && selected === 'rules' && group.dataset.iosPageId === 'apps';
   const slot = apps
     ? group.querySelector<HTMLButtonElement>('button[data-ios-page-action="add"]')
     : group;
-  if (!slot || slot.closest('[hidden], [inert]')) return;
-  const buttons = slot instanceof HTMLButtonElement
-    ? [slot] : Array.from(slot.querySelectorAll<HTMLButtonElement>('button[data-ios-page-action]'));
+  if (!slot) return;
+  const slots = pager ? [pager, slot] : [slot];
+  const buttons: HTMLButtonElement[] = [];
   const items: IosPageAction['items'][number][] = [];
-  for (const button of buttons) {
-    const kind = button.dataset.iosPageAction;
-    const label = button.getAttribute('aria-label');
-    if (!label || button.hidden || !isPageActionKind(kind)) return;
-    items.push({ kind, label, disabled: button.disabled });
+  for (const actionSlot of slots) {
+    if (actionSlot.closest('[hidden], [inert]')) return;
+    const candidates = actionSlot instanceof HTMLButtonElement
+      ? [actionSlot] : Array.from(actionSlot.querySelectorAll<HTMLButtonElement>('button[data-ios-page-action]'));
+    const value = actionSlot.dataset.iosPageActionValue;
+    if (actionSlot === pager && (!value || pager.closest('[aria-hidden="true"]'))) return;
+    for (const button of candidates) {
+      const kind = button.dataset.iosPageAction;
+      const label = button.getAttribute('aria-label');
+      if (!label || button.hidden || !isPageActionKind(kind)) return;
+      buttons.push(button);
+      items.push({ kind, label, disabled: button.disabled, ...(value ? { value } : {}) });
+    }
   }
   const kinds = items.map(item => item.kind).join(',');
   if (layer) {
-    if (kinds !== 'back' && kinds !== 'close' && !(selected === 'rules' && kinds === 'back,add')) return;
+    if (kinds !== 'back' && kinds !== 'close' && !(selected === 'rules' && kinds === 'back,add') &&
+        !(selected === 'connections' && kinds === 'collapse')) return;
+  } else if (selected === 'connections') {
+    if (kinds !== (pager ? 'previous,next,more' : 'more')) return;
   } else {
     const resources = selected === 'rules' && group.dataset.iosPageId === 'resources';
-    const expected = resources ? 'catalog,url' : apps ? 'add' : selected === 'connections' ? 'more' : 'more,add';
+    const expected = resources ? 'catalog,url' : apps ? 'add' : 'more,add';
     if (kinds !== expected) return;
   }
 
@@ -132,12 +152,15 @@ function readPageTarget(group: HTMLElement | null, selected: DestinationId, laye
     buttons.reverse();
   }
   const action = { items, rtl };
-  return { slot, buttons, action, key: JSON.stringify([layer, slot.dataset.iosPageId, action]) };
+  // The same More button deliberately follows the current segment.
+  const pageId = selected === 'connections' && !layer && kinds === 'more' ? undefined : slot.dataset.iosPageId;
+  return { slots, buttons, action, key: JSON.stringify([layer, pageId, slot.dataset.iosPageTarget, action]) };
 }
 
 function samePageTarget(previous?: PageTarget, next?: PageTarget): boolean {
   return previous === next || (previous !== undefined && next !== undefined &&
-    previous.slot === next.slot && previous.key === next.key &&
+    previous.key === next.key && previous.slots.length === next.slots.length &&
+    previous.slots.every((slot, index) => slot === next.slots[index]) &&
     previous.buttons.every((button, index) => button === next.buttons[index]));
 }
 
@@ -152,9 +175,10 @@ function useIosPageAction(locked: boolean, enabled: boolean, selected: Destinati
     const root = document.documentElement;
     if (root.dataset.mobileOs !== 'ios') return;
     let front: { target: PageTarget; id: string } | undefined;
-    let covered: { slot: HTMLElement; id: string } | undefined;
+    let covered: { slots: HTMLElement[]; id: string } | undefined;
     let frame = 0;
-    let observed: HTMLElement | undefined;
+    let observedGroup: HTMLElement | null = null;
+    let observedPager: HTMLElement | null = null;
     const readStack = () => {
       const { locked, selected } = context.current;
       const layer = topDismissableKey();
@@ -162,33 +186,41 @@ function useIosPageAction(locked: boolean, enabled: boolean, selected: Destinati
       const group = pageActionSlot(selected, layer);
       // A dialog with no eligible action still displaces the underlying page.
       const foremost = locked || (dialogOpen && !group?.closest(DIALOG)) ? null : group;
-      return { layer, dialogOpen, foremost, obscured: locked || dialogOpen || layer !== undefined, selected, group };
+      return {
+        layer, dialogOpen, foremost, obscured: locked || dialogOpen || layer !== undefined, selected, group,
+        pager: logPagerSlot(foremost, selected, layer),
+      };
     };
     const clear = (id?: string): void => {
       if (!covered || (id !== undefined && covered.id !== id)) return;
-      covered.slot.removeAttribute('data-ios-page-action-native');
+      for (const slot of covered.slots) slot.removeAttribute('data-ios-page-action-native');
       covered = undefined;
     };
     const update = (): void => {
       cancelAnimationFrame(frame);
       frame = 0;
-      const { layer, dialogOpen, foremost, obscured, selected, group } = readStack();
+      const { layer, dialogOpen, foremost, obscured, selected, group, pager } = readStack();
       setDialogOpen(dialogOpen);
       // This is independent of UIKit ownership. A late native clear can only
       // restore the Web control when its own layer is foremost again.
       for (const slot of document.querySelectorAll(PAGE_ACTION_SLOTS)) {
-        slot.toggleAttribute('data-ios-page-action-covered', obscured && slot !== foremost);
+        slot.toggleAttribute('data-ios-page-action-covered', obscured && slot !== foremost && slot !== pager);
       }
-      const target = enabled ? readPageTarget(foremost, selected, layer) : undefined;
+      const target = enabled ? readPageTarget(foremost, pager, selected, layer) : undefined;
       // Keep observing the header when UIKit takes only one of its controls.
-      const slot = enabled ? group ?? undefined : undefined;
-      if (slot !== observed) {
+      const slot = enabled ? group : null;
+      const pagerSlot = enabled ? pager : null;
+      if (slot !== observedGroup || pagerSlot !== observedPager) {
         buttonObserver.disconnect();
-        if (slot) buttonObserver.observe(slot, {
-          subtree: !(slot instanceof HTMLButtonElement), childList: !(slot instanceof HTMLButtonElement),
-          attributes: true, attributeFilter: ['aria-label', 'disabled', 'data-ios-page-id', 'hidden'],
-        });
-        observed = slot;
+        for (const actionSlot of [slot, pagerSlot]) {
+          if (actionSlot) buttonObserver.observe(actionSlot, {
+            subtree: !(actionSlot instanceof HTMLButtonElement), childList: !(actionSlot instanceof HTMLButtonElement),
+            attributes: true,
+            attributeFilter: ['aria-label', 'disabled', 'data-ios-page-id', 'data-ios-page-target', 'data-ios-page-action-value', 'hidden'],
+          });
+        }
+        observedGroup = slot;
+        observedPager = pagerSlot;
       }
       if (samePageTarget(front?.target, target)) return;
       clear();
@@ -198,8 +230,8 @@ function useIosPageAction(locked: boolean, enabled: boolean, selected: Destinati
     const queue = (): void => { if (!frame) frame = requestAnimationFrame(update); };
     const targetFor = (id: string): PageTarget | undefined => {
       if (front?.id !== id) return;
-      const { foremost, selected, layer } = readStack();
-      const target = readPageTarget(foremost, selected, layer);
+      const { foremost, pager, selected, layer } = readStack();
+      const target = readPageTarget(foremost, pager, selected, layer);
       return samePageTarget(front.target, target) ? target : undefined;
     };
     const bridge = {
@@ -207,8 +239,8 @@ function useIosPageAction(locked: boolean, enabled: boolean, selected: Destinati
         const target = targetFor(id);
         if (!target) return false;
         clear();
-        target.slot.setAttribute('data-ios-page-action-native', '');
-        covered = { slot: target.slot, id };
+        for (const slot of target.slots) slot.setAttribute('data-ios-page-action-native', '');
+        covered = { slots: target.slots, id };
         return true;
       },
       clear,
@@ -230,7 +262,7 @@ function useIosPageAction(locked: boolean, enabled: boolean, selected: Destinati
     });
     stackObserver.observe(document.body, {
       subtree: true, childList: true, attributeOldValue: true,
-      attributeFilter: ['hidden', 'open', 'role', 'data-ios-page-layer', 'data-ios-page-actions'],
+      attributeFilter: ['hidden', 'open', 'role', 'data-ios-page-layer', 'data-ios-page-actions', 'data-ios-page-action-part'],
     });
     // Layer notifications run after the commit and before the next paint.
     const offLayers = subscribeLayers(update);

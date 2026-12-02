@@ -30,6 +30,7 @@ import '/src/mobile/redesign.css';
 await i18nReady;
 const NodeScreen=location.search.includes('node-actions') && (await import('/src/mobile/nodes/MobileNodesScreen')).MobileNodesScreen;
 const RulesScreen=location.search.includes('rule-actions') && (await import('/src/mobile/screens/rules/RulesScreen')).MobileRulesScreen;
+const connectionActions=new URLSearchParams(location.search).has('connection-actions');
 const FormHost=(NodeScreen || RulesScreen) && (await import('/src/mobile/forms/MobileFormHost')).MobileFormHost;
 window.__sheetBack=dismissTop;
 window.__sheetToast=()=>toast.info('Visible above details', {dismiss:{label:'Dismiss message'}});
@@ -58,8 +59,41 @@ function DragFixture() {
   error={id==='b'?'Variable height '.repeat(20):undefined}
   onReorder={(rule,to)=>{window.__reorders.push({id:rule.id,to});setRows(old=>{const next=old.filter(id=>id!==rule.id);next.splice(to,0,rule.id);return next;});}} />)}</div>;
 }
+function NativeConnectionActionsFixture() {
+ const [segment,setSegment]=useState('active'),[detail,setDetail]=useState(null);
+ const [page,setPage]=useState(1),[pages,setPages]=useState(3),[menu,setMenu]=useState(false);
+ const closeDetail=()=>setDetail(null);
+ const layer=useDismissableLayer(detail!==null,closeDetail);
+ const description='Page '+page+' of '+pages;
+ const select=next=>{setSegment(next);closeDetail();};
+ return <section data-conn-scope="mobile-connections">
+  <div data-ios-page-actions="" data-ios-page-id={segment}>
+   <button data-ios-page-action="more" aria-label="Connection actions" onClick={()=>setMenu(true)}>More</button>
+  </div>
+  <button onClick={()=>select('active')}>Active connections</button>
+  <button onClick={()=>select('ended')}>Ended connections</button>
+  <button onClick={()=>select('logs')}>Logs</button>
+  {segment==='logs' ? <>
+   <button onClick={()=>{setPage(1);setPages(1);}}>Show one page</button>
+   <span aria-live="polite">{description}</span>
+   {pages>1 && <div data-ios-page-actions="" data-ios-page-action-part="logs" data-ios-page-action-value={description}>
+    <button data-ios-page-action="previous" aria-label="Previous page" disabled={page===1} onClick={()=>setPage(page-1)}>Previous</button>
+    <button data-ios-page-action="next" aria-label="Next page" disabled={page===pages} onClick={()=>setPage(page+1)}>Next</button>
+   </div>}
+  </> : <>
+   <button onClick={()=>setDetail('A')}>Expand A</button>
+   <button onClick={()=>setDetail('B')}>Expand B</button>
+   {detail && <div>
+    <p>Detail {detail}</p>
+    <button data-ios-page-layer={layer} data-ios-page-id={segment+':'+detail} data-ios-page-action="collapse" aria-label="Collapse detail" onClick={closeDetail}>Collapse</button>
+    <button onClick={()=>{document.body.dataset.disconnected='yes';}}>Disconnect</button>
+   </div>}
+  </>}
+  {menu && <FormSheet title="Connections menu" closeLabel="Close menu" cancelLabel="Cancel" submitLabel="Done" onRequestClose={()=>setMenu(false)} onSubmit={()=>setMenu(false)} />}
+ </section>;
+}
 function NativeTabsFixture() {
- const [active,setActive]=useState(NodeScreen?'nodes':RulesScreen?'rules':'home');
+ const [active,setActive]=useState(NodeScreen?'nodes':RulesScreen?'rules':connectionActions?'connections':'home');
  const [locked,setLocked]=useState(false);
  const pageActionFixture=new URLSearchParams(location.search).has('page-action');
  const [dialog,setDialog]=useState(pageActionFixture);
@@ -77,7 +111,7 @@ function NativeTabsFixture() {
  return <>
   <MobileShell active={active} onSelect={setActive} locked={locked} uiTheme={theme}
     pendingBar={<button type="button">Apply pending changes</button>}>
-   {NodeScreen && active==='nodes' ? <NodeScreen /> : RulesScreen && active==='rules' ? <RulesScreen /> : <section className={localizedHeader ? 'ms-detail' : undefined} style={{minHeight:2000}}>
+   {NodeScreen && active==='nodes' ? <NodeScreen /> : RulesScreen && active==='rules' ? <RulesScreen /> : connectionActions && active==='connections' ? <NativeConnectionActionsFixture /> : <section className={localizedHeader ? 'ms-detail' : undefined} style={{minHeight:2000}}>
     <p data-active>{active}{pushed ? '/'+pushed : ''}</p>
     {pushed && (localizedHeader
       ? <SettingsHeader title="Settings fixture" onBack={onBack} backLabel={t('mobileSettings.back')} pageLayer={pageLayer} pageId={pushed}/>
@@ -752,6 +786,94 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('shared sheet focus in
       await fallback.waitFor({ state: 'detached' });
       await gear.click();
       await page.getByText('settings/update', { exact: true }).waitFor();
+    } finally { await page.close(); }
+  }, 20_000);
+  it('takes over the complete log pager and releases old actions on page, detail, and layout changes', async () => {
+    const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
+    page.setDefaultTimeout(5_000);
+    try {
+      await page.goto(origin + '/__sheet-focus?native-tabs&connection-actions');
+      const pager = page.locator('[data-ios-page-action-part="logs"]');
+      const more = page.getByRole('button', { name: 'Connection actions' });
+      const status = page.locator('section [aria-live="polite"]');
+      const go = (segment: string) => page.getByRole('button', { name: segment, exact: true }).click();
+      const side = (height: number) => page.evaluate(height => (window as any).__nativeTabs.viewport(false, true, {
+        verticalBarSide: 'right', verticalBarLayout: { frame: { x: 310, y: 64, width: 80, height } },
+      }), height);
+      const request = (kinds: string, after?: string) => page.waitForFunction(({ kinds, after }) => {
+        const action = (window as any).__nativeTabs.calls.at(-1)?.pageAction;
+        return action && action.id !== after && action.items.map((item: { kind: string }) => item.kind).join(',') === kinds && action;
+      }, { kinds, after }).then(handle => handle.jsonValue());
+      const present = (id: string) => page.evaluate(id => window.__polarisIosPageAction?.present(id), id);
+      const perform = (id: string, kind: 'more' | 'next' | 'previous' | 'collapse') => page.evaluate(
+        ({ id, kind }) => window.__polarisIosPageAction?.perform(id, kind), { id, kind },
+      );
+      await go('Logs');
+      await side(143);
+      await page.waitForFunction(() => (window as any).__nativeTabs.calls.length >= 2);
+      expect(await page.evaluate(() => (window as any).__nativeTabs.calls.at(-1)?.pageAction)).toBeUndefined();
+      expect(await pager.isVisible() && await more.isVisible()).toBe(true);
+      await side(780);
+      const first = await request('more,next,previous');
+      expect(first.items).toEqual([
+        { kind: 'more', label: 'Connection actions', disabled: false },
+        { kind: 'next', label: 'Next page', disabled: false, value: 'Page 1 of 3' },
+        { kind: 'previous', label: 'Previous page', disabled: true, value: 'Page 1 of 3' },
+      ]);
+      expect(await present(first.id)).toBe(true);
+      expect(await more.count() + await pager.evaluate(el => el.getClientRects().length)).toBe(0);
+      expect(await status.textContent()).toBe('Page 1 of 3');
+      await perform(first.id, 'previous');
+      expect(await status.textContent()).toBe('Page 1 of 3');
+      await perform(first.id, 'next');
+      const second = await request('more,next,previous', first.id);
+      expect(second.items.slice(1).map((item: { disabled: boolean; value: string }) => [item.disabled, item.value]))
+        .toEqual([[false, 'Page 2 of 3'], [false, 'Page 2 of 3']]);
+      expect(await present(first.id)).toBe(false);
+      expect(await present(second.id)).toBe(true);
+      await page.evaluate(id => window.__polarisIosPageAction?.clear(id), first.id);
+      expect(await pager.isVisible()).toBe(false);
+      await perform(first.id, 'next');
+      expect(await status.textContent()).toBe('Page 2 of 3');
+      await perform(second.id, 'next');
+      const third = await request('more,next,previous', second.id);
+      expect(third.items[1]).toMatchObject({ disabled: true, value: 'Page 3 of 3' });
+      expect(await present(third.id)).toBe(true);
+      await go('Show one page');
+      const single = await request('more', third.id);
+      expect(await present(third.id)).toBe(false);
+      expect(await present(single.id)).toBe(true);
+      await go('Ended connections');
+      expect(await present(single.id)).toBe(true);
+      expect(await more.isVisible()).toBe(false);
+      await perform(single.id, 'more');
+      const menu = page.getByRole('dialog', { name: 'Connections menu' });
+      await menu.waitFor();
+      await page.evaluate(() => (window as any).__sheetBack());
+      await menu.waitFor({ state: 'detached' });
+
+      await go('Expand A');
+      const detailA = await request('collapse');
+      expect(await present(detailA.id)).toBe(true);
+      await go('Expand B');
+      const detailB = await request('collapse', detailA.id);
+      expect(await present(detailB.id)).toBe(true);
+      await perform(detailA.id, 'collapse');
+      expect(await page.getByText('Detail B').isVisible()).toBe(true);
+      await perform(detailB.id, 'collapse');
+      await page.getByText('Detail B').waitFor({ state: 'detached' });
+      expect(await page.locator('body').getAttribute('data-disconnected')).toBeNull();
+
+      await go('Active connections');
+      await go('Expand A');
+      const active = await request('collapse', detailB.id);
+      await page.evaluate(() => (window as any).__nativeTabs.viewport(false, true, {
+        width: 740, height: 700, keyboardVisibleBottom: 700, windowAspectRatio: 740 / 800, horizontalSizeClass: 'regular',
+      }));
+      expect(await present(active.id)).toBe(false);
+      await go('Collapse detail');
+      await page.getByText('Detail A').waitFor({ state: 'detached' });
+      await more.waitFor();
     } finally { await page.close(); }
   }, 20_000);
   it('hands the existing routes and safe content to one native tab owner and restores Web on loss', async () => {
