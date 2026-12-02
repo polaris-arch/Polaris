@@ -1654,9 +1654,7 @@ describe('⑭ 主机 Top 卡的筛选 + 清空键：能力真的在，且与同�
     /* 逐颗取出带 `home.clear` 的那个 `<button>` 开标签。按颗取而不是整片 slice：规则选择器那张
        弹层**渲染在主机 Top 卡内部**（`RuleSubjectPanel` 就挂在那张 Card 里），按 DOM 区间切
        分不开两颗 —— 只有逐颗看它自己的属性才分得开。 */
-    const clearButtons = [...html.matchAll(/aria-label="home\.clear"/g)].map((m) =>
-      html.slice(html.lastIndexOf('<button', m.index), m.index),
-    );
+    const clearButtons = html.match(/<button\b[^>]*aria-label="home\.clear"[^>]*>/g) ?? [];
     // 两颗都在：`aria-label` 这一面上它们无从区分，故这里数的是**颗数**。
     expect(
       clearButtons.length,

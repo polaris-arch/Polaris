@@ -128,7 +128,6 @@
 
 .mn-act:focus-visible,
 .mn-seg:focus-visible,
-.mn-search-clear:focus-visible,
 .mn-row-main:focus-visible,
 .mn-row-more:focus-visible,
 .mn-sheet-btn:focus-visible {
@@ -220,13 +219,6 @@
 
 /* ═══════════ ④ 工具栏 ═══════════ */
 
-.mn-toolbar {
-  display: flex;
-  align-items: center;
-  gap: var(--sp-2);
-  flex-wrap: wrap;
-}
-
 .mn-view-switch {
   display: flex;
   flex: none;
@@ -257,73 +249,6 @@
 .mn-view-switch svg {
   width: 20px;
   height: 20px;
-}
-
-/*
- * `search-field`（§3.1 第 9 条 touch-adapted）：48 高、**前导字形不变**，外加一颗清除键。
- * 清除键那半条 spec 自己写了理由 —— 触屏没有 Esc；而 `type="search"` 并不兑现它：
- * Android WebView 默认不渲染 `::-webkit-search-cancel-button`，靠属性等于什么都没有。
- *
- * 三段式（容器 flex / 字形 / 裸 input）与 `connections.css` 的 `.mc-search` 同一份：
- * 边框、圆角、背景留在容器上，input 自己不再有框，否则前导字形会被画进一个框中框。
- */
-.mn-search {
-  display: flex;
-  align-items: center;
-  gap: var(--sp-2);
-  flex: 1 1 12rem;
-  min-width: 0;
-  min-height: var(--tap-min);
-  padding: 0 var(--sp-3);
-  border: 1px solid hsl(var(--line));
-  border-radius: var(--r-sm);
-  background: hsl(var(--surface));
-  color: hsl(var(--fg));
-  font-family: inherit;
-  font-size: 0.875rem;
-}
-
-/* 焦点环挂在容器上：input 的原生框被去掉了，不补这条等于键盘用户看不到自己在哪
-   （桌面 `.search-box:focus-within` 同一处置）。 */
-.mn-search:focus-within {
-  outline: 2px solid hsl(var(--ring));
-  outline-offset: -2px;
-}
-
-/* `action.search`（icon-registry 已登记）：一排同样圆角边框的控件里，这颗字形是搜索框的身份标识。 */
-.mn-search svg {
-  width: 16px;
-  height: 16px;
-  flex: none;
-  color: hsl(var(--fg-faint));
-}
-
-.mn-search input {
-  flex: 1;
-  min-width: 0;
-  padding: var(--sp-2) 0;
-  border: 0;
-  background: none;
-  outline: none;
-  font: inherit;
-  color: inherit;
-}
-
-/* 清除键：`layout.touchTargetMin` 的 48，负外边距把它顶到容器边沿 —— 不然右侧会多出 12 的死区。 */
-.mn-search-clear {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  flex: none;
-  width: var(--tap-min);
-  min-height: var(--tap-min);
-  margin-inline-end: calc(-1 * var(--sp-3));
-  padding: 0;
-  border: 0;
-  background: none;
-  color: hsl(var(--fg-dim));
-  cursor: pointer;
-  touch-action: manipulation;
 }
 
 .mn-select {

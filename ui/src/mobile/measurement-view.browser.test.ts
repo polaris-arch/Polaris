@@ -221,10 +221,12 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('UI01 remaining capabi
         await expect.poll(() => page.locator('[data-node-source]').count()).toBe(3);
         expect(await page.locator('[data-node-source]').allTextContents()).toEqual(expect.arrayContaining([expect.stringContaining('Alpha'),expect.stringContaining('Beta'),expect.stringContaining('自建节点')]));
         expect(await page.evaluate(() => (window as any).__measurement.state().selected)).toBe('a');
-        await page.locator(mode === 'desktop' ? '#node-search' : '.mn-search input[type=search]').fill('Beta');
+        if (mode === 'mobile') await page.locator('.mn-toolbar').getByRole('button', { name: '搜索', exact: true }).click();
+        const search = mode === 'desktop' ? page.locator('#node-search') : page.locator('.mn-toolbar').getByRole('searchbox');
+        await search.fill('Beta');
         await expect.poll(() => page.locator('[data-node-source]').count()).toBe(1);
         expect(await page.locator('[data-node-source]').textContent()).toContain('Beta');
-        await page.locator(mode === 'desktop' ? '#node-search' : '.mn-search input[type=search]').fill('');
+        await search.fill('');
         await page.getByRole('button', { name: 'Empty', exact:true }).click();
         expect(await page.evaluate(() => (window as any).__measurement.state().selected)).toBe('a');
       } catch (error) { await captureFailure(page, error); throw error; }

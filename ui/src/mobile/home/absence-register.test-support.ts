@@ -47,7 +47,7 @@ export const HOME_PARITY: ScreenParityRegister = {
       id: 'ConnectionTopology.tsx|k:home.clear',
       disposition: {
         kind: 'ported',
-        mobile: { file: 'ui/src/mobile/home/HomeScreenView.tsx', mustContain: 'data-host-filter="clear"' },
+        mobile: { file: 'ui/src/mobile/home/HomeScreenView.tsx', mustContain: "'data-host-filter': 'clear'" },
       },
       note: '桌面拓扑图**主机筛选框**的清除键。🔴 2026-09-13（批 18）接上：整条筛选维度落在主机 Top 卡内部（首页八张卡由 IA §2.1 定死，不许为它新开一张），筛的是**整个活动连接窗口**再排名取前 5 —— 判据 `filterByHostQuery` 是后端 `project_connections_topology_iter` 那段 filter 的 1:1 转写（host 或 outbound 任一含子串，大小写不敏感），桌面那个框发的 `api.stats.projectTopology` 走的就是它。上一版这条判着 `absent`，理由是「主机 Top 固定 5 行，不构成在大集合里定位的问题」—— 那句话只在「筛已经画出来的那 5 行」的读法下成立；筛完整窗口之后，排在第 30 位的域名才够得着，问题是真的。⚠️ 本屏另有一颗叫 `home.clear` 的清除键（「合并进已有规则」选择器的搜索框），**那不是这一条**：两颗只是恰好同名，服务的是两个对象。故本条的锚指 `data-host-filter="clear"` 而**不指** `aria-label={t(\'home.clear\')}` —— 后者两颗都命中，拿它当锚等于「把规则选择器的搜索删掉这条账照样绿」。正面事实断言在 `home-screen.test.tsx` ⑭（两颗同屏并存、各自认得出）。',
     },

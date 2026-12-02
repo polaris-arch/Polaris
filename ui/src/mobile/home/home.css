@@ -1334,7 +1334,6 @@
 
 /* ═══════════ ⑦ 活动主机流量排行 ═══════════ */
 
-.h-host-search svg { width: 20px; height: 20px; }
 .h-host-meta {
   display: flex;
   align-items: center;

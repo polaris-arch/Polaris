@@ -192,10 +192,18 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile node copy comp
       await rows.first().locator('.mn-row-more').click();
       await page.getByRole('dialog').locator('.mn-sheet-close').click();
       await page.getByRole('dialog').waitFor({ state: 'hidden' });
-      const search = page.locator('.mn-search input');
+      const toggle = page.getByRole('button', { name: 'Search', exact: true });
+      const search = page.getByRole('searchbox', { name: 'Search', exact: true });
+      expect(await search.count()).toBe(0);
+      await toggle.click();
+      await expect.poll(() => search.evaluate(input => input === document.activeElement)).toBe(true);
+      expect((await toggle.boundingBox())!.width).toBeGreaterThanOrEqual(44);
+      expect((await search.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+      expect(Math.abs((await toggle.boundingBox())!.y - (await search.boundingBox())!.y)).toBeLessThan(2);
       await search.fill('Fixture 2');
-      await setWidth(610);
+      await setWidth(320);
       await expect.poll(layout).toBe('block');
+      expect((await search.boundingBox())!.y).toBeGreaterThan((await toggle.boundingBox())!.y);
       expect(await search.evaluate((input) => input === document.activeElement)).toBe(true);
       expect(await search.inputValue()).toBe('Fixture 2');
       expect(await rows.count()).toBe(11);
@@ -206,6 +214,10 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile node copy comp
       await setWidth(760);
       await expect.poll(layout).toBe('grid');
       expect(await choice.getAttribute('aria-pressed')).toBe('true');
+      await search.press('Escape');
+      await search.waitFor({ state: 'detached' });
+      expect(await toggle.evaluate(button => button === document.activeElement)).toBe(true);
+      expect(await rows.count()).toBe(44);
     } finally {
       await page.close();
     }

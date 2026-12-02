@@ -222,10 +222,7 @@
 }
 .mn-sub { padding: 8px 10px; }
 .mn-sub-actions { gap: 2px; }
-.mn-toolbar { gap: 6px; }
-.mn-search { box-sizing: border-box; flex-basis: 9rem; min-width: 8rem; min-height: var(--mobile-tool); font-size: .875rem; }
 .mn-select { min-height: var(--mobile-field); font-size: .875rem; }
-.mn-search-clear { min-height: var(--mobile-tap); width: var(--mobile-tap); }
 .mn-row { border-radius: 0; }
 .mn-row-main { min-height: var(--mobile-tap); padding-block: 6px; gap: 2px; }
 .mn-row-more { width: var(--mobile-tap); min-height: var(--mobile-tap); }

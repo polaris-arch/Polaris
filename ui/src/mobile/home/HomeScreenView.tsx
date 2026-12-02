@@ -2,11 +2,11 @@ import { MeasurementLabel, mobileLatencyLevel } from '../MeasurementLabel';
 import { MobileSpeedTestProgress } from '../MobileSpeedTestProgress';
 import { HomeNodePickerList } from './HomeNodePickerList';
 import { RuleHitButton } from './RuleHitButton';
-import { SearchIcon } from '../screens/rules/Primitives';
 /** Pure mobile home presentation. State, network operations and write semantics stay in MobileHomeScreen. */
-import { useId, useLayoutEffect, useRef, useState, type ReactElement, type ReactNode } from 'react';
+import { useId, useRef, useState, type ReactElement, type ReactNode } from 'react';
 import { useDismissableLayer } from '../back-stack';
 import { MobileInfo } from '../MobileInfo';
+import { MobileToolbarSearchField, MobileToolbarSearchToggle, useMobileToolbarSearch } from '../MobileToolbarSearch';
 import { SheetHeading } from '../SheetHeading';
 import { useSheetFocus } from '../use-sheet-focus';
 import { TS_EXIT_SUMMARY_KEY } from '../ts-exit-help';
@@ -210,6 +210,7 @@ function Card({
   id,
   title,
   meta,
+  headerSearch,
   children,
   scope,
 }: {
@@ -218,15 +219,17 @@ function Card({
   /* `ReactNode` 而不是 `string`：`unlock-detection.md:21` 要求「上次检测」时间戳与标题**同一行**，
      而它在本屏是一颗可点的重测按钮，不是一段文字。 */
   meta?: ReactNode;
+  headerSearch?: ReactElement;
   children: ReactNode;
   scope?: string;
 }): ReactElement {
   return (
     <section className="h-card" data-home-card={id} data-exit-scope={scope}>
       {title !== undefined && (
-        <div className="h-cardhead">
+        <div className={headerSearch ? 'h-cardhead m-toolbar-search-row' : 'h-cardhead'}>
           <h2 className="h-cardtitle">{title}</h2>
           {meta !== undefined && meta !== null && <span className="h-cardmeta">{meta}</span>}
+          {headerSearch}
         </div>
       )}
       {children}
@@ -1054,14 +1057,11 @@ export function HomeScreenView(props: HomeScreenViewProps): ReactElement {
 
 function HostTrafficCard(props: HomeScreenViewProps): ReactElement {
   const { t, hosts, hostCount, hostQuery } = props;
-  const [searchOpen, setSearchOpen] = useState(hostQuery !== '');
+  const search = useMobileToolbarSearch(hostQuery, props.onHostQuery);
   const [rankingOpen, setRankingOpen] = useState(false);
   const [returnHost, setReturnHost] = useState<string | null>(null);
-  const searchToggle = useRef<HTMLButtonElement>(null);
-  const input = useRef<HTMLInputElement>(null);
   const more = useRef<HTMLButtonElement>(null);
   const panel = useRef<HTMLDivElement>(null);
-  const searchId = useId();
   const rankingId = useId();
   const preview = hosts.slice(0, 5);
   const title = t('mobileHome.hostTrafficTitle');
@@ -1070,19 +1070,11 @@ function HostTrafficCard(props: HomeScreenViewProps): ReactElement {
   const closeRanking = () => {
     setRankingOpen(false);
     setReturnHost(null);
-    if (!more.current) requestAnimationFrame(() => searchToggle.current?.focus({ preventScroll: true }));
+    if (!more.current) requestAnimationFrame(() => search.triggerRef.current?.focus({ preventScroll: true }));
   };
   useSheetFocus(panel, rankVisible, closeRanking, {
     restoreFocusTo: more, initialFocus: '[data-host-return]',
   });
-  useLayoutEffect(() => {
-    if (searchOpen) input.current?.focus({ preventScroll: true });
-  }, [searchOpen]);
-  const closeSearch = () => {
-    props.onHostQuery('');
-    setSearchOpen(false);
-    searchToggle.current?.focus({ preventScroll: true });
-  };
 
   const rows = (items: typeof hosts, inRanking = false) => (
     <ol className="h-hosts">
@@ -1113,24 +1105,11 @@ function HostTrafficCard(props: HomeScreenViewProps): ReactElement {
     </ol>
   );
   return (
-    <Card id="host-traffic-top" title={title} meta={
-      <button type="button" ref={searchToggle} className="h-searchclear h-host-search"
-        aria-label={t('home.searchTopology')} aria-expanded={searchOpen} aria-controls={searchOpen ? searchId : undefined}
-        onClick={() => searchOpen ? closeSearch() : setSearchOpen(true)}>
-        <SearchIcon />
-      </button>
-    }>
-      {searchOpen && <div id={searchId} className="h-searchrow">
-        <input ref={input} className="h-search" type="search" data-host-filter="query"
-          value={hostQuery} placeholder={t('home.searchTopology')} aria-label={t('home.searchTopology')}
-          onChange={(e) => props.onHostQuery(e.currentTarget.value)}
-          onKeyDown={(e) => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); closeSearch(); } }} />
-        {hostQuery !== '' && <button type="button" className="h-searchclear" data-host-filter="clear"
-          aria-label={t('home.clear')} onClick={() => { props.onHostQuery(''); input.current?.focus(); }}>
-          <ClearGlyph />
-        </button>}
-        <button type="button" className="h-sheetclose" onClick={closeSearch}>{t('common.cancel')}</button>
-      </div>}
+    <Card id="host-traffic-top" title={title}
+      meta={<MobileToolbarSearchToggle search={search} label={t('home.searchTopology')} className="h-host-search" />}
+      headerSearch={<MobileToolbarSearchField search={search} label={t('home.searchTopology')}
+        inputProps={{ 'data-host-filter': 'query' }}
+        clearButtonProps={{ 'aria-label': t('home.clear'), 'data-host-filter': 'clear' }} />}>
       {hosts.length > 0 && <div className="h-host-meta">
         <span>{t('mobileHome.hostTrafficCount', { shown: preview.length, total: hostCount })} · {t('mobileHome.listedHostsTotal')} {fmtBytes(preview.reduce((sum, h) => sum + h.bytes, 0))}</span>
         {hosts.length > preview.length && <button ref={more} type="button" className="h-sheetclose"

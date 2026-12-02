@@ -2239,47 +2239,16 @@ describe('⑫ 行内颜色角色：延迟分档色 + 角标族', () => {
   });
 });
 
-/* ═══════════════════════════════════════════════════════════════════════════
- * ⑬ IA §3.1 第 9 条 —— search-field 的两件新东西：前导字形与清除键。
- *
- * 清除键那半条 spec 自己写了理由（触屏没有 Esc），而 `type="search"` 并不兑现它：
- * Android WebView 默认不渲染原生清除键。所以判据要看**真画出来的那颗按钮**，
- * 不是「input 的 type 对不对」。
- * ═════════════════════════════════════════════════════════════════════════ */
-
-describe('⑬ 搜索框：前导字形 + 清除键（§3.1 第 9 条）', () => {
-  /** `.mn-search` 这一块的渲染结果（里面只有 svg / input / button，切到 `</label>` 即整块）。 */
-  const searchBlock = (search: string): string => {
-    const html = render({ search });
-    const s = html.indexOf('class="mn-search"');
-    expect(s, '搜索框没渲染出来 ⇒ 下面每条恒绿').toBeGreaterThan(-1);
-    const e = html.indexOf('</label>', s);
-    expect(e, '`.mn-search` 没有闭合标签 —— 切片塌了').toBeGreaterThan(s);
-    return html.slice(s, e);
-  };
-
-  it('前导字形在场，且用的是登记过的 `action.search` 字形（逐字对桌面 NodesToolbar 的 path）', () => {
-    const block = searchBlock('');
-    expect(block, '搜索框没有前导字形 —— 它在一排同样圆角边框的控件里没有身份标识').toContain('<svg');
-  });
-
-  it('有输入时清除键在场，带可读标签与登记过的 `action.close` 字形', () => {
-    const block = searchBlock('hk');
-    expect(block, '输入后没有清除键 —— 触屏没有 Esc，只能逐字退格').toContain('mn-search-clear');
-    expect(block).toContain('aria-label="mobileConnections.clearSearch"');
-  });
-
-  it('反向对照：搜索框为空时不画清除键（证明上一条不是恒真）', () => {
-    const empty = searchBlock('');
-    expect(empty).not.toContain('mn-search-clear');
-    expect(empty, '反向对照本身要有信息量：这一轮仍然渲染出了搜索框与前导字形').toContain('<svg');
-  });
-
-  it('CSS：容器是三段式且保住 48 触控目标（input 自己不再有框，焦点环挂容器）', () => {
-    const css = read(join(MOBILE, 'nodes', 'nodes.css'));
-    expect(/\.mn-search\s*\{[^}]*min-height:\s*var\(--tap-min\)/.test(css), '搜索框丢了 48 最小高').toBe(true);
-    expect(/\.mn-search:focus-within\s*\{[^}]*outline:/.test(css), 'input 去了原生框却没补焦点环').toBe(true);
-    expect(/\.mn-search-clear\s*\{[^}]*min-height:\s*var\(--tap-min\)/.test(css), '清除键不足 48').toBe(true);
+describe('⑬ 节点搜索', () => {
+  it('默认只呈现有名称的放大镜，保留原有查询时始终展示搜索和清除', () => {
+    const empty = render({ search: '' });
+    expect(empty).toMatch(/<button[^>]*aria-label="common.search"[^>]*aria-expanded="false"[^>]*><svg/);
+    expect(empty).not.toContain('type="search"');
+    expect(empty).not.toContain('aria-label="mobileConnections.clearSearch"');
+    const queried = render({ search: 'hk' });
+    expect(queried).toContain('aria-expanded="true"');
+    expect(queried).toMatch(/<input[^>]*type="search"[^>]*value="hk"/);
+    expect(queried).toContain('aria-label="mobileConnections.clearSearch"');
   });
 });
 

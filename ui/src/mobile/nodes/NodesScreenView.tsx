@@ -44,6 +44,7 @@ import { latLevel, type LatLevel } from '@/components/screens/shared/format';
 import { useDismissableLayer } from '../back-stack';
 import { MobileInfo } from '../MobileInfo';
 import { MobileMeshRouteEvidence, MobileObservedTailnetDetails, meshRouteSummaryKey } from '../MobileMeshRouteEvidence';
+import { MobileToolbarSearchField, MobileToolbarSearchToggle, useMobileToolbarSearch } from '../MobileToolbarSearch';
 import { TS_EXIT_SUMMARY_KEY } from '../ts-exit-help';
 import { SheetHeading } from '../SheetHeading';
 import { useSheetFocus } from '../use-sheet-focus';
@@ -81,25 +82,6 @@ function InfoGlyph(): ReactElement {
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.9} aria-hidden>
       <circle cx="12" cy="12" r="9" />
       <path d="M12 7.5v5M12 16h.01" />
-    </svg>
-  );
-}
-
-/** `action.search`（已登记，purpose: Search field leading glyph）：逐字取自桌面 `NodesToolbar.tsx:74-77`。 */
-function SearchGlyph(): ReactElement {
-  return (
-    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8} aria-hidden>
-      <circle cx="11" cy="11" r="7" />
-      <path d="M20 20l-3-3" />
-    </svg>
-  );
-}
-
-/** `action.close`（已登记，purpose: Clear a search field）：逐字取自桌面 `ConnectionsScreen.tsx` 的关闭字形。 */
-function CloseGlyph(): ReactElement {
-  return (
-    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8} aria-hidden>
-      <path d="M5 5l14 14M19 5L5 19" />
     </svg>
   );
 }
@@ -390,6 +372,7 @@ const NODE_CARD_MIN_EM = 20;
 
 export function NodesScreenView(props: NodesScreenViewProps): ReactElement {
   const { t, preferredView } = props;
+  const search = useMobileToolbarSearch(props.search, props.onSearch);
   const sectionRef = useRef<HTMLElement>(null);
   const topRef = useRef<HTMLDivElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
@@ -569,7 +552,7 @@ export function NodesScreenView(props: NodesScreenViewProps): ReactElement {
       )}
 
       {/* ── ④ 工具栏 ───────────────────────────────────────────────────────── */}
-      <div className="mn-toolbar">
+      <div className="mn-toolbar m-toolbar-search-row">
         {cardsFit && (
           <div className="mn-view-switch" role="group" aria-label={t('nodes.view.aria')}>
             <button type="button" aria-pressed={view === 'cards'}
@@ -589,28 +572,7 @@ export function NodesScreenView(props: NodesScreenViewProps): ReactElement {
             </button>
           </div>
         )}
-        {/* §3.1 第 9 条：前导字形（身份标识）+ 清除键（触屏没有 Esc；`type="search"` 在
-            Android WebView 上并不兑现那颗原生键）。整块是 `<label>`，点字形也能聚焦到输入框。 */}
-        <label className="mn-search">
-          <SearchGlyph />
-          <input
-            type="search"
-            value={props.search}
-            placeholder={t('common.search')}
-            aria-label={t('common.search')}
-            onChange={(e) => props.onSearch(e.target.value)}
-          />
-          {props.search !== '' && (
-            <button
-              type="button"
-              className="mn-search-clear"
-              aria-label={t('mobileConnections.clearSearch')}
-              onClick={() => props.onSearch('')}
-            >
-              <CloseGlyph />
-            </button>
-          )}
-        </label>
+        <MobileToolbarSearchToggle search={search} label={t('common.search')} />
         {/* 协议筛选（expanded 内联）与排序（medium 起内联）；compact 下两者都在下面那张 sheet 里。
             **控件在三档都存在**，变的只是排布 —— 这正是 IA §2 前言的 content parity。 */}
         <MobileSelect
@@ -650,6 +612,8 @@ export function NodesScreenView(props: NodesScreenViewProps): ReactElement {
           {visibleTestBlocked !== undefined && <MobileInfo title={t('nodes.testVisible')}
             details={<p>{visibleTestBlocked}</p>} />}
         </span>
+        <MobileToolbarSearchField search={search} label={t('common.search')}
+          clearButtonProps={{ 'aria-label': t('mobileConnections.clearSearch') }} />
       </div>
 
       {/* ── ⑤ 安全注脚：紧贴下面那批能写 exit_node 的控件 ───────────────────── */}
