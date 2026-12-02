@@ -35,8 +35,12 @@
 use serde_json::Value;
 use sha1::{Digest, Sha1};
 
+use crate::user_config::fakeip_filter::default_fakeip_filter_domains;
 use crate::user_config::system_proxy_bypass::ensure_bypass_lan_list;
 use crate::user_config::tun_config::TunModeConfig;
+
+/// Read-only projection. The editable key remains absent until the user changes the list.
+pub const DEFAULT_FAKEIP_FILTER_LIST_VIEW_KEY: &str = "defaultFakeIpFilterList";
 
 /// 本边界保证「前端拿到时必然在场」的字段路径（`.` 分隔嵌套）。
 ///
@@ -48,12 +52,19 @@ pub const INJECTED_FIELD_PATHS: &[&str] = &[
     "bypassLANList",
     "tunConfig",
     "tunConfig.inboundExcludeCidrs",
+    DEFAULT_FAKEIP_FILTER_LIST_VIEW_KEY,
 ];
 
 /// 把配置补成**渲染端可直接消费的生效形**。幂等；已是具体值的字段一律不覆盖。
 pub fn ensure_effective_config(cfg: &mut Value) {
     ensure_bypass_lan_list(cfg);
     ensure_effective_tun_config(cfg);
+    if let Some(object) = cfg.as_object_mut() {
+        object.insert(
+            DEFAULT_FAKEIP_FILTER_LIST_VIEW_KEY.into(),
+            serde_json::json!(default_fakeip_filter_domains()),
+        );
+    }
     project_tailscale_credentials(cfg);
 }
 

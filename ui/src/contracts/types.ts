@@ -825,6 +825,8 @@ export interface UserConfig {
   // FakeIP 例外域名清单（用户可编辑）：undefined=用内置默认（DEFAULT_FAKEIP_FILTER_DOMAINS，与历史字节一致）；
   // 已编辑则存全量。仅 fakeIpFilter 开时生效。内置 captive 域名仍走内网解析器，其余走 dns-domestic（见 singbox-dns-builder）。
   fakeIpFilterList?: string[];
+  /** Defaults from the native config view. Only fakeIpFilterList is a user setting. */
+  readonly defaultFakeIpFilterList?: readonly string[];
   /** 拦截浏览器内置 DoH（Chrome/Firefox「安全 DNS」）总开关；默认关。 */
   blockBrowserDoh?: boolean;
   /** 被拦的 DoH 端点域名清单（domain_suffix 语义）。未编辑=undefined → 用内置起点。 */

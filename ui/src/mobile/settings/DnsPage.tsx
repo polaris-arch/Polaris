@@ -183,7 +183,7 @@ export function DnsPage({ config, update, commit }: MobileSettingsPageProps): Re
    * 开关本身与它的 `desc`，不再常驻一段「描述一张不生效清单」的说明。
    */
   const fakeIpFilterOn = config.fakeIpFilter !== false;
-  const fakeIpFilterList = config.fakeIpFilterList ?? ['time.*.com', 'stun.*.*', 'captive.apple.com'];
+  const fakeIpFilterList = config.fakeIpFilterList ?? config.defaultFakeIpFilterList;
   const browserDohOn = config.blockBrowserDoh === true;
 
   // Inventory and selected IDs stay separate; quota uses shared protocol identities.
@@ -554,7 +554,7 @@ export function DnsPage({ config, update, commit }: MobileSettingsPageProps): Re
             />
           }
         />
-        {fakeIpFilterOn && (
+        {fakeIpFilterOn && fakeIpFilterList && (
           <SettingsListRow
             id="fakeip-filter-list-editor"
             label={t('settings.dns.fakeIpFilterFold')}

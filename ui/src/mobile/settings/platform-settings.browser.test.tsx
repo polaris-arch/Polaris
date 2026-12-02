@@ -94,7 +94,10 @@ const initial = { autoPrivacyMode: true, autoConnect: true, autoStart: false, au
   ...(query.has('dnsFixture') ? {
     dnsServers: DEMO_CONFIG.dnsServers, dnsServerGroups: DEMO_CONFIG.dnsServerGroups,
   } : {}),
-  ...(query.has('listFixture') ? { bypassLAN: true, bypassLANList: ['192.0.2.0/24'], tunConfig: { inboundExcludeCidrs: [] } } : {}),
+  ...(query.has('listFixture') ? {
+    defaultFakeIpFilterList: ['captive.apple.com', 'ntp.org', 'time.android.com'],
+    bypassLAN: true, bypassLANList: ['192.0.2.0/24'], tunConfig: { inboundExcludeCidrs: [] },
+  } : {}),
   appRules: [{ appId: 'youtube', action: 'direct', enabled: true }] };
 let saved = initial;
 let configChanged;

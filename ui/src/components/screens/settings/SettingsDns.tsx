@@ -266,7 +266,7 @@ export default function SettingsDns({
   const fakeIpFilterOn = config.fakeIpFilter !== false;
 
   // 折叠段的条目计数要与编辑器实际渲染的清单是**同一个数组**，否则计数与内容会分叉。
-  const fakeIpFilterList = config.fakeIpFilterList ?? ['time.*.com', 'stun.*.*', 'captive.apple.com'];
+  const fakeIpFilterList = config.fakeIpFilterList ?? config.defaultFakeIpFilterList;
   // 浏览器内置 DoH 拦截：**默认关**（=== true 判定，undefined 不算开）。
   // 与 fakeIpFilter 的 `!== false` 相反 —— 那个是历史默认开，这个是新增能力，默认不替用户做决定。
   const browserDohOn = config.blockBrowserDoh === true;
@@ -675,7 +675,7 @@ export default function SettingsDns({
           </SetRow>
           {/* 关闭时不渲染清单：不生效的可编辑清单是误导（同 SettingsTun 排除网段在总开关关闭时的处理）。
               清单编辑因此不再隐式写 fakeIpFilter:true —— 开关是这个字段的唯一控制点。 */}
-          {fakeIpFilterOn && (
+          {fakeIpFilterOn && fakeIpFilterList && (
             <Fold
               className="set-row-details"
               id="fold-fakeip-filter"

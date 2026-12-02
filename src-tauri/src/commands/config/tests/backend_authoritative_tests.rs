@@ -105,8 +105,22 @@ fn frontend_owned_fields_keep_full_overwrite_delete_semantics() {
     let dir = temp_dir("delete");
     let mgr = ConfigManager::new(dir.clone());
 
+    let mut view = mgr.load_full().unwrap();
+    let base_version = config_version(&view);
+    apply_frontend_view(&mut view);
+    assert_eq!(config_content_hash(&view), base_version);
+    assert_eq!(
+        view[DEFAULT_FAKEIP_FILTER_LIST_VIEW_KEY],
+        json!(polaris_config_engine::user_config::fakeip_filter::default_fakeip_filter_domains())
+    );
+    assert!(view.get("fakeIpFilterList").is_none());
+    view["autoConnect"] = json!(false);
+    config_save_core(&mgr, &mut view, Some(&base_version), false).unwrap();
+
     // 起点：磁盘上有一条自定义规则、一个非空旁路清单、一个自定义应用预设。
     let mut cfg = mgr.load_full().unwrap();
+    assert!(cfg.get(DEFAULT_FAKEIP_FILTER_LIST_VIEW_KEY).is_none());
+    assert!(cfg.get("fakeIpFilterList").is_none());
     cfg["customRules"] = json!([{ "id": "r1", "enabled": true }]);
     cfg["fakeIpFilterList"] = json!(["a.example", "b.example"]);
     cfg["customAppPresets"] = json!([{ "id": "p1", "name": "P" }]);

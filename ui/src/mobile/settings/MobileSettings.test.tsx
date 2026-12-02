@@ -188,6 +188,7 @@ const CONFIG = {
   desktopNotifications: true,
   proxyModeType: 'systemProxy',
   configSchemaVersion: 1,
+  defaultFakeIpFilterList: ['captive.apple.com', 'ntp.org'],
   blockQuic: false,
   tlsFragment: false,
   autoSwitchNode: false,
@@ -1809,6 +1810,10 @@ describe('⑫ DNS：三块能力补齐，清单缺席带常驻理由（§3.3 规
     /* 编辑器同样跟着走：缺省关的那一块连编辑器一起不画。 */
     expect(rows(MARKUP.dns).map((r) => r.id)).toContain('fakeip-filter-list-editor');
     expect(rows(MARKUP.dns).map((r) => r.id)).not.toContain('browser-doh-list-editor');
+    expect(MARKUP.dns).toContain('value="ntp.org"');
+    const cleared = dnsMarkup({}, { fakeIpFilterList: [] });
+    expect(rows(cleared).map((r) => r.id)).toContain('fakeip-filter-list-editor');
+    expect(cleared).not.toContain('value="ntp.org"');
   });
 
   /**

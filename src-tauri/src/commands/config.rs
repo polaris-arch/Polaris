@@ -41,6 +41,7 @@ use crate::runtime::unlock::{
 };
 use crate::runtime::AppRuntime;
 use polaris_config_engine::builder::orchestration::stable_stringify;
+use polaris_config_engine::user_config::effective_view::DEFAULT_FAKEIP_FILTER_LIST_VIEW_KEY;
 use serde::Serialize;
 
 /// DNS dependency diagnostics may contain user-controlled identifiers. IPC gets a stable code only.
@@ -1727,6 +1728,7 @@ fn enforce_backend_authoritative_fields_from(current: &Value, incoming: &mut Val
     let Some(obj) = incoming.as_object_mut() else {
         return;
     };
+    obj.remove(DEFAULT_FAKEIP_FILTER_LIST_VIEW_KEY);
     for key in BACKEND_AUTHORITATIVE_KEYS {
         match current.get(key) {
             Some(v) => {
