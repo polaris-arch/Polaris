@@ -1,15 +1,4 @@
-/**
- * App 级两条腿的单测：`event:proxyError` 分腿路由 + 「提权助手可升级」提示。
- *
- * ⚠️ `handleProxyErrorEvent` 本体 2026-09-06 已迁到 `domain/proxy-error-routing.ts`
- * （移动入口引不进 `App.tsx`，迁出理由见该文件头注）。本文件仍从**那个新位置**取它 ——
- * 判据跟着源码走，不跟着历史位置走。桌面这一侧「订阅真的接着它」由
- * `contracts/proxy-error-key-coverage.test.ts` 的 G3 正面钉住。
- *
- * 只测导出的纯函数（不渲染 App —— vitest `environment: 'node'`，全仓无组件渲染测试）。
- * mock 掉 `./lib/error-handler`（toast）与 `./lib/desktop-notify`（notifyDesktop）——两者是被测函数
- * 唯一的可观察副作用出口，其余只是模块图谱的一部分，无需关心。
- */
+/** 桌面和移动端共用的代理错误提示及启动去重。 */
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 const { toastErrorMock, toastWarningMock, toastInfoMock, notifyDesktopMock } = vi.hoisted(() => ({
@@ -31,18 +20,6 @@ vi.mock('./lib/desktop-notify', () => ({
   setDesktopNotificationsEnabled: vi.fn(),
 }));
 
-/**
- * `<html dir/lang>` 的落点桩。
- *
- * App.tsx 的模块图谱含 `i18n/index.ts`（语言水合腿的调用点），而后者在**模块加载期**就写
- * `document.documentElement`；本仓 vitest 是 node 环境、有意不引 jsdom（`vite.config.ts:74`），
- * 故沿用既有先例（`i18n/language-hydration.test.ts`、`settings/terminal-env-and-fold.test.tsx`）
- * 先立桩、再**动态** import —— 静态 import 会被提升到桩之前，那正是这条腿曾经炸掉的方式。
- */
-(globalThis as unknown as { document: unknown }).document = {
-  documentElement: { dir: '', lang: '' },
-};
-
 // 认领闸门用**真实实现**（不 mock）：本组要验的正是「事件腿与认领闸门的合璧」，mock 掉闸门等于
 // 把被测的接线换成桩，两边各自绿、合起来仍双报。
 //
@@ -53,29 +30,6 @@ vi.mock('./lib/desktop-notify', () => ({
 // 两边不再是同一个闸门，而本组要验的恰恰是它们的合璧。
 let handleProxyErrorEvent: typeof import('./domain/proxy-error-routing')['handleProxyErrorEvent'];
 let withProxyStartClaim: typeof import('./lib/proxy-start-claim')['withProxyStartClaim'];
-
-/**
- * 预热：把 `./App` 的**冷转换**成本挪出 `beforeEach`。
- *
- * 射程说明（2026-09-06）：`handleProxyErrorEvent` 迁走之后，本文件里仍然按用例重取 `./App` 的
- * 只剩下面 `handleHelperUpgradeable` 那一组（它测的函数还住在 `App.tsx`）。预热因此保留 ——
- * 那一组的 `beforeEach` 依旧要付第一次冷转换。
- *
- * `./App` 的静态模块图有 250 个模块 / 3.3MB 源码（AppShell → 全部 screens，含 NodesScreen 一支）。
- * 那套 `vi.resetModules()` + 动态 import 是每条用例都跑一遍，但**只有第一遍**要付 Vite 的
- * 冷转换（隔离实测 2.1s；之后每遍只是重执行已缓存的模块，约 30ms）。而 vitest 的 `hookTimeout`
- * 默认 10s ⇒ 这笔一次性冷转换被记在了**第一条用例的 beforeEach 头上**。
- *
- * 全量跑时 196 个测试文件共用同一条 Vite 转换流水线，冷转换会被别的文件拖长（实测同一棵树上
- * 绿跑 `transform 55s`、红跑 `transform 122s`），偶发越过 10s ⇒ 第一条用例报
- * 「Hook timed out in 10000ms」。隔离跑无争用故恒绿——这不是顺序依赖，是**争用下的资源超时**，
- * 且必然只打第一条用例（后面每条只花 30ms，永远撞不到 10s）。
- *
- * 这里在文件加载期先取一次，把冷转换付在**不受 hookTimeout 管辖**的模块求值阶段；
- * 各用例的隔离性分毫不动——`beforeEach` 照旧 `resetModules()` + 重取，每条仍拿全新的闸门单例。
- * （**不要**改成调大 `hookTimeout` 或加 retry：那是把温度计砸了，冷转换仍在钩子里。）
- */
-await import('./App');
 
 /** 对齐 App.tsx 里 `t(key, fallback)` 的真实用法（第二参恒为字符串兜底）。 */
 const t = vi.fn((key: string, fallback?: unknown) =>

@@ -11,6 +11,7 @@ declare global {
       language(language: string): Promise<void>;
       connection(running: boolean): Promise<void>;
       stats(): Promise<void>;
+      residualSystemProxy(): Promise<void>;
       exitIdentity(running: boolean, actualServerId: string | null, savedServerId: string, auto?: boolean): Promise<void>;
       selection(): string | null;
     };
@@ -27,8 +28,14 @@ async function open(page: Page, unsupported = true) {
   await expect(page.locator('.statusbar')).toBeVisible();
 }
 
-test('warning upgrade action reaches a real actionable Helper state', async ({ page }) => {
+test('Helper upgrades stay in settings while runtime warnings remain visible', async ({ page }) => {
   await open(page, false);
+  await expect(page.locator('.toast.warn')).toHaveCount(0);
+  await page.evaluate(() => window.__uiLayoutHarness.settings('helper'));
+  const helper = page.locator('[data-s="needs-upgrade"]');
+  await expect(helper.getByRole('button', { name: '升级提权助手（需授权）' })).toBeEnabled();
+
+  await page.evaluate(() => window.__uiLayoutHarness.residualSystemProxy());
   const toast = page.locator('.toast.warn');
   await expect(toast).toBeVisible();
   await expect(toast.locator('.toast-status-icon')).toBeVisible();
@@ -53,10 +60,6 @@ test('warning upgrade action reaches a real actionable Helper state', async ({ p
     } finally { probe.remove(); }
   });
   expect(colors.actual).toEqual(colors.expected);
-  await toast.locator('.toast-action').click();
-  await expect(page.locator('[data-s="needs-upgrade"]')).toBeVisible();
-  await expect(page.locator('[data-s="needs-upgrade"] button').first()).toBeEnabled();
-  // Never click installation/migration: this gate only checks the truthful available action.
 });
 
 test('unsupported state uses compact warning, spaced actions, original diagnostics and stable rate slots', async ({ page }, info) => {

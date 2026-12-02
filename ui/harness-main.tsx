@@ -119,6 +119,7 @@ if (uiLayoutFixture) {
       await new Promise<void>(resolve => requestAnimationFrame(() => resolve()));
     },
     selection() { return demoConfig.selectedServerId; },
+    residualSystemProxy() { return emit('event:systemProxyResidual', { proxy: '127.0.0.1:8080' }); },
     async stats() {
       await emit('event:statsUpdated', { uploadSpeed: 512, downloadSpeed: 1024, totalUpload: 0, totalDownload: 0, activeConnections: 3, timestamp: Date.now() });
     },
