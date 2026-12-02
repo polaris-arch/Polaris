@@ -2645,6 +2645,56 @@ async fn hot_config_edit_replans_when_core_publishes_before_plan() {
     *rpc.rejected_apply_transactions.lock().unwrap() = Some(Vec::new());
     let edit = prepare_log_edit(&rt);
 
+    let (_, invalid_resolver) = rt
+        .config
+        .prepare_config_edit(|candidate| {
+            candidate["dnsConfig"]["resolveNodeDomainsAhead"] = json!(true);
+            candidate["dnsConfig"]["nodeResolverPool"] = json!(["private-resolver"]);
+            crate::runtime::config::Decision::Write(())
+        })
+        .unwrap();
+    let HotConfigEditOutcome::Rejected(reasons) = rt
+        .apply_hot_config_edit(&invalid_resolver.unwrap())
+        .await
+        .unwrap()
+    else {
+        panic!("Invalid node resolver must reject before saving")
+    };
+    assert_eq!(
+        serde_json::to_value(reasons).unwrap(),
+        json!([{"code":"NODE_RESOLVER_UNSUPPORTED","path":"dnsConfig.nodeResolverPool"}])
+    );
+    assert_eq!(rt.config.current().unwrap(), running);
+
+    let rejected_plan = daemon::RuntimeConfigPlan {
+        contract_version: 1,
+        client_impact_policy_version: pending.pairing.client_impact_policy_version,
+        errors: vec![
+            daemon::RuntimePlanError {
+                code: "SOURCE_PREPARATION_FAILED".into(),
+                effective_path: "route.rule_set[private-tag]".into(),
+                ..Default::default()
+            },
+            daemon::RuntimePlanError {
+                code: "SOURCE_PREPARATION_FAILED".into(),
+                effective_path: "route.rule_set".into(),
+                message: "private validator text".into(),
+                ..Default::default()
+            },
+        ],
+        ..Default::default()
+    };
+    *rpc.failed_plan_reply.lock().unwrap() = Some(rejected_plan);
+    let HotConfigEditOutcome::Rejected(reasons) = rt.apply_hot_config_edit(&edit).await.unwrap()
+    else {
+        panic!("Unappliable prospective Plan must reject before saving")
+    };
+    assert_eq!(
+        serde_json::to_value(&reasons).unwrap(),
+        json!([{"code":"SOURCE_PREPARATION_FAILED","path":"route.rule_set"}])
+    );
+    assert_eq!(rt.config.current().unwrap(), running);
+
     use polaris_singbox_grpc::tonic::Code;
     // A stale identity is replanned only within the bound; one more would succeed.
     *rpc.failed_plans.lock().unwrap() =
@@ -2674,13 +2724,19 @@ async fn hot_config_edit_replans_when_core_publishes_before_plan() {
     assert_eq!(rt.config.current().unwrap(), running);
 
     *rpc.failed_plans.lock().unwrap() = vec![Code::FailedPrecondition];
-    assert!(matches!(
-        rt.apply_hot_config_edit(&edit).await.unwrap(),
-        HotConfigEditOutcome::Saved {
-            runtime_apply: Some(_),
-            ..
-        },
-    ));
+    let HotConfigEditOutcome::Saved {
+        runtime_apply: Some(receipt),
+        ..
+    } = rt.apply_hot_config_edit(&edit).await.unwrap()
+    else {
+        panic!("The accepted edit must be saved with its subsequent Apply receipt")
+    };
+    assert_eq!(receipt.status, "rejected");
+    assert_eq!(receipt.runtime_generation, Some(rt.gate.generation()));
+    assert_eq!(
+        receipt.selection_intent_generation,
+        Some(rt.selector_reconcile.intent_generation())
+    );
     assert!(rpc.failed_plans.lock().unwrap().is_empty());
     assert_eq!(rt.config.current().unwrap(), edit.candidate);
     server.abort();

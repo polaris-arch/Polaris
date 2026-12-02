@@ -15,7 +15,7 @@ export function restartReasonKeys(reasons: PendingApplyResult['reasons']): strin
       continue;
     }
     // Host-effect planner refusals (dns_takeover.rs host_rejection) arrive with their own codes.
-    if (reason.code === 'HOST_CARRIER_TRANSITION_REQUIRES_RESTART') {
+    if (reason.code === 'HOST_CARRIER_TRANSITION_REQUIRES_RESTART' && reason.path === 'proxyModeType') {
       keys.add('home.restartApplyTun');
       continue;
     }

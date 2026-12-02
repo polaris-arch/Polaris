@@ -7,9 +7,10 @@ import { dispatchSavedApply, useStagedConfigStore, type SavedRuntimeApply } from
 import { toast } from '@/lib/error-handler';
 import { savedEditNotice } from '@/lib/staged-config';
 import type { PendingApplyResult } from '@/contracts/types';
+import { configRejectionText } from '@/domain/action-error-text';
 import type { ProxyErrorTranslate } from '@/domain/proxy-error-text';
 import {
-  applyReceiptState, hostEffectsAccepted, mergeNativeRetirements, nativeRetirementDebts, preserveNativeRetirements, runtimeApplyRejectedKey, runtimeApplyConflictKey, runtimePersistenceRecoveryEnded,
+  applyReceiptState, hasPendingWork, hostEffectsAccepted, mergeNativeRetirements, nativeRetirementDebts, preserveNativeRetirements, runtimeApplyRejectedKey, runtimeApplyConflictKey, runtimePersistenceRecoveryEnded,
   type ApplyState, type RuntimeCoreRecovery,
 } from './pending-bar-logic';
 import { runtimeApplyPollDisposition, runtimeHostPollDisposition, runtimeNativePollDisposition, startRuntimeExecutionPolling } from './runtime-apply-polling';
@@ -34,6 +35,16 @@ function sameCore(state: ApplyState, owner: RuntimeCoreRecovery): boolean {
 function ownsSaveRecovery(save: SavedRuntimeApply | null, owner: RuntimeCoreRecovery): save is SavedRuntimeApply {
   return save?.transactionId === owner.transactionId && save.runtimeGeneration === owner.runtimeGeneration
     && save.selectionIntentGeneration === owner.selectionIntentGeneration;
+}
+
+function currentSavedRejection(save: SavedRuntimeApply): boolean {
+  const { completedSaveRevision, baseVersion } = useStagedConfigStore.getState();
+  const live = useAppStore.getState().proxyStatus;
+  const intent = save.selectionIntentGeneration ?? -1;
+  return live?.running === true && live.mainGeneration === save.runtimeGeneration
+    && Number.isSafeInteger(intent) && intent >= 0
+    && (live.ownedStopContext?.selectionIntentGeneration ?? -1) <= intent
+    && save.saveRevision === completedSaveRevision && save.configVersion === baseVersion;
 }
 
 const LOG_LEVEL_NOTICE_WAIT_MS = 1000;
@@ -119,6 +130,33 @@ export function useRuntimeApplyReconciliation(
     showSavedChanges(save, result, () => mounted.current && attemptRef.current === request ? latest.current : undefined, text);
   };
 
+  const reportSavedRejection = (save: SavedRuntimeApply, result: PendingApplyResult, owner?: RuntimeCoreRecovery) => {
+    const ownsView = (state: ApplyState) => mounted.current && !attemptRef.current
+      && (owner ? sameCore(state, owner) : (state.mainGeneration ?? 0) <= (save.runtimeGeneration ?? 0));
+    const current = () => ownsView(latest.current) && currentSavedRejection(save);
+    const message = () => configRejectionText('home.pendingSavedApplyRejected', result.reasons, text);
+    const report = () => setApply((state) => {
+      if (!ownsView(state)) return state;
+      const currentSave = currentSavedRejection(save);
+      const showRejection = currentSave && hasPendingWork(useAppStore.getState().pendingChanges);
+      if (!currentSave && !owner) return state;
+      return preserveNativeRetirements(mergeNativeRetirements(state, result.nativeRetirements), {
+        phase: showRejection ? 'failed' : 'idle',
+        reason: showRejection ? message() : null,
+        mainGeneration: save.runtimeGeneration,
+        ...(state.host && state.host.phase !== 'settled' ? { host: state.host, hostReconciling: state.hostReconciling } : {}),
+      });
+    });
+    const app = useAppStore.getState();
+    // Pending changes travel separately from the Save reply. Read them before
+    // displaying a failure if the pending feed has not arrived.
+    if (!current() || hasPendingWork(app.pendingChanges)) report();
+    else void app.refreshPendingChanges(current).then((refreshed) => {
+      if (!refreshed && current() && !hasPendingWork(useAppStore.getState().pendingChanges)) toast.error(message());
+      report();
+    });
+  };
+
   // Rust's original-operation observer pushes delayed UNKNOWN even when there are no deleted nodes.
   // This also restores debt on a fresh desktop/mobile mount without manufacturing an Apply owner.
   useEffect(() => {
@@ -136,22 +174,27 @@ export function useRuntimeApplyReconciliation(
     if (attempt?.awaitingReply || apply.phase === 'applying') return;
     if (useStagedConfigStore.getState().savedRuntimeApply !== savedRuntimeApply) return;
     useStagedConfigStore.setState({ savedRuntimeApply: null });
-    savedRecovery.current = null;
     const savedIntent = savedRuntimeApply.selectionIntentGeneration ?? -1;
     const newerIntent = ((attempt?.runtimeGeneration ?? apply.mainGeneration) === generation
         && ((attempt?.intentGeneration ?? -1) > savedIntent
           || savedIntent >= 0 && attempt?.intentGeneration === savedIntent && attempt.precedingSave === savedRuntimeApply))
       || (apply.coreRecovery?.runtimeGeneration === generation
         && (apply.coreRecovery?.selectionIntentGeneration ?? -1) > savedIntent);
-    if (generation === undefined || generation !== observed || !status.running || olderLifecycle || newerIntent) {
+    if (generation === undefined || generation !== observed || !status.running || olderLifecycle || newerIntent
+        || savedRuntimeApply.status === 'rejected' && !currentSavedRejection(savedRuntimeApply)) {
       setApply((state) => mergeNativeRetirements(state, savedRuntimeApply.nativeRetirements));
       return;
     }
     // This Save has its own runtime owner. A prior explicit Apply's terminal or
     // cancelled attempt cannot decide this recovery.
     attemptRef.current = null;
-    if ((savedRuntimeApply.status === 'hotDurabilityPending' || savedRuntimeApply.status === 'unconfirmed')
-        && savedRuntimeApply.transactionId && savedRuntimeApply.changes?.length
+    savedRecovery.current = null;
+    if (savedRuntimeApply.status === 'rejected') {
+      reportSavedRejection(savedRuntimeApply, savedRuntimeApply);
+      return;
+    }
+    if ((savedRuntimeApply.status === 'hotDurabilityPending' && savedRuntimeApply.changes?.length || savedRuntimeApply.status === 'unconfirmed')
+        && savedRuntimeApply.transactionId
         && (savedRuntimeApply.persistenceTransactionId ?? savedRuntimeApply.transactionId) === savedRuntimeApply.transactionId
         && Number.isSafeInteger(savedIntent) && savedIntent >= 0) {
       savedRecovery.current = savedRuntimeApply;
@@ -187,6 +230,12 @@ export function useRuntimeApplyReconciliation(
       || result.configurationDurable === true;
     const save = savedRecovery.current;
     if (ended && ownsSaveRecovery(save, owner)) {
+      if (result.status === 'rejected' && !attemptRef.current) {
+        if (!originalOwner || result.selectionIntentGeneration !== owner.selectionIntentGeneration) return false;
+        savedRecovery.current = null;
+        reportSavedRejection(save, result, owner);
+        return true;
+      }
       // A retry and a poll can complete together. Consume the original Save notice once.
       savedRecovery.current = null;
       if (disposition === 'owned' && !attemptRef.current && mounted.current && sameCore(latest.current, owner)) {

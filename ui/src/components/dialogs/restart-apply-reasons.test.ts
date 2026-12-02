@@ -11,6 +11,7 @@ describe('safe restart reasons and locale parity', () => {
   });
   it('maps host-effect planner restart codes', () => {
     expect(restartReasonKeys([{ code: 'HOST_CARRIER_TRANSITION_REQUIRES_RESTART', path: 'proxyModeType' }])).toEqual(['home.restartApplyTun']);
+    expect(restartReasonKeys([{ code: 'HOST_CARRIER_TRANSITION_REQUIRES_RESTART', path: 'dnsConfig.takeoverSystemDns' }])).toEqual(['home.restartApplyStructural']);
     for (const code of ['HOST_PHYSICAL_BASELINE_UNAVAILABLE', 'LINUX_DNS_EXACT_CAPTURE_UNAVAILABLE', 'HOST_DNS_EXACT_CAPTURE_UNAVAILABLE',
       'HOST_DNS_TAKEOVER_UNSUPPORTED', 'HOST_PROXY_EXACT_CAPTURE_UNAVAILABLE']) {
       expect(restartReasonKeys([{ code, path: 'systemProxy' }])).toEqual(['home.restartApplyHostEffects']);
@@ -54,7 +55,8 @@ describe('safe restart reasons and locale parity', () => {
     const keys = ['restartApplyTitle', 'restartApplyDescription', 'restartApplyConfirm', 'restartApplyKeepConnection',
       'restartApplyUnsupportedCore', 'restartApplyTun', 'restartApplyListener', 'restartApplyNamespace', 'restartApplyServices',
       'restartApplyCache', 'restartApplyDnsAutoSource', 'restartApplyHostEffects', 'restartApplyStructural', 'pendingHotDurabilityPending',
-      'pendingHotConflict', 'pendingHotRejected', 'pendingHotUnconfirmed'];
+      'pendingHotConflict', 'pendingHotRejected', 'pendingSavedApplyRejected', 'pendingApplyPreparationFailed',
+      'pendingTailnetRouteLimit', 'pendingHotUnconfirmed'];
     for (const locale of locales) {
       const home = JSON.parse(readFileSync(new URL(`../../i18n/locales/${locale}.json`, import.meta.url), 'utf8')).home;
       for (const key of keys) expect(typeof home[key], `${locale}:${key}`).toBe('string');

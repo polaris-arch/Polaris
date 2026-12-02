@@ -2679,7 +2679,7 @@ async fn commit_registered_batch(
             HotConfigEditOutcome::Retryable => {
                 return Err("内核暂时无法更新规则资源，请重试".into())
             }
-            HotConfigEditOutcome::Rejected => return Err("内核拒绝了规则资源更新".into()),
+            HotConfigEditOutcome::Rejected(_) => return Err("内核拒绝了规则资源更新".into()),
             HotConfigEditOutcome::Conflict => return Err(conflict()),
         }
     } else {

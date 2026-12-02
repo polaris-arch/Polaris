@@ -1148,7 +1148,7 @@ pub(crate) fn run_menu_action(app: &tauri::AppHandle, action: MenuAction) {
                             Some(
                                 SaveOutcome::Conflict { .. }
                                 | SaveOutcome::Retryable
-                                | SaveOutcome::Rejected,
+                                | SaveOutcome::Rejected { .. },
                             ) => notify_menu_action_error(
                                 &app,
                                 lang,

@@ -37,7 +37,7 @@
 import { create } from 'zustand';
 
 import type { SaveOutcome, UserConfig } from '@/contracts/types';
-import { configSaveErrorText } from '@/domain/action-error-text';
+import { configRejectionText, configSaveErrorText } from '@/domain/action-error-text';
 import i18n from '@/i18n';
 import { api } from '@/ipc';
 import { withConfigWriteLock } from '@/lib/config-write-lock';
@@ -504,7 +504,7 @@ function submitEdit(
         }
         if (outcome.status === 'needsManual') return manualDraft();
         if (outcome.status === 'blockedByPending') return warn(i18n.t('home.pendingEditBlocked'));
-        if (outcome.status === 'rejected') return failed(i18n.t('errors.configEditRejected'), false);
+        if (outcome.status === 'rejected') return failed(configRejectionText('errors.configEditRejected', outcome.reasons, i18n.t), false);
         if (outcome.status !== 'saved') return failed(i18n.t('errors.operationFailed'), true);
         if (queued) queued.committedVersion = outcome.version;
         completeSave(set, get, disk, merged, entries, observedAtDispatch, outcome, false);

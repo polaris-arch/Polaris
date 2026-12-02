@@ -449,8 +449,11 @@ pub enum SaveOutcome {
     BlockedByPending,
     /// Authority was temporarily unavailable before any write.
     Retryable,
-    /// The authenticated planner or a native validation rejected the edit.
-    Rejected,
+    /// The authenticated planner or a native validation rejected the edit before saving.
+    Rejected {
+        #[serde(skip_serializing_if = "Vec::is_empty")]
+        reasons: Vec<RuntimeApplyReason>,
+    },
 }
 
 const CONFIG_BASE_VERSION_REQUIRED: &str = "CONFIG_BASE_VERSION_REQUIRED";
@@ -605,7 +608,9 @@ async fn config_save_hot_only(
             ApiResponse::ok(SaveOutcome::BlockedByPending)
         }
         Ok(HotConfigEditOutcome::Retryable) => ApiResponse::ok(SaveOutcome::Retryable),
-        Ok(HotConfigEditOutcome::Rejected) => ApiResponse::ok(SaveOutcome::Rejected),
+        Ok(HotConfigEditOutcome::Rejected(reasons)) => {
+            ApiResponse::ok(SaveOutcome::Rejected { reasons })
+        }
         Ok(HotConfigEditOutcome::Conflict) => match config.with_current(config_version) {
             Ok(disk_version) => ApiResponse::ok(SaveOutcome::Conflict { disk_version }),
             Err(error) => config_store_error(error),
@@ -1039,7 +1044,7 @@ pub(crate) async fn apply_takeover_edit(
         Ok(HotConfigEditOutcome::Retryable) => {
             return ApiResponse::err("暂时无法切换接管方式，请重试");
         }
-        Ok(HotConfigEditOutcome::Rejected) => {
+        Ok(HotConfigEditOutcome::Rejected(_)) => {
             return ApiResponse::err("内核拒绝了接管方式配置");
         }
         Err(error) => return config_store_error(error),

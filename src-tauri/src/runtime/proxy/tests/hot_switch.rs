@@ -5688,7 +5688,7 @@ async fn real_core_registered_resource_replacement_requires_its_hot_receipt() {
         }
         HotConfigEditOutcome::BlockedByPending => panic!("resource was blocked by pending D"),
         HotConfigEditOutcome::Retryable => panic!("resource received a retryable native result"),
-        HotConfigEditOutcome::Rejected => panic!("Core rejected prospective resource Plan"),
+        HotConfigEditOutcome::Rejected(_) => panic!("Core rejected prospective resource Plan"),
         HotConfigEditOutcome::Conflict => panic!("prospective resource D changed concurrently"),
     };
     assert_eq!(receipt.status, "hotApplied");

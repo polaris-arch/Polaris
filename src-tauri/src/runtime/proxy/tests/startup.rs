@@ -2529,7 +2529,7 @@ fn emit_invalid_nodes_routes_payload_to_emitter() {
     let nodes = vec![InvalidNode {
         id: "x".into(),
         tag: "节点X".into(),
-        reason: "detour-cascade".into(),
+        reason: "detour-cascade",
     }];
     rt.emit_invalid_nodes(&nodes);
     let got = frames.lock().unwrap().clone();
@@ -4125,7 +4125,7 @@ async fn kernel_rejected_node_is_regenerated_out_and_reported_through_the_existi
         vec![InvalidNode {
             id: "n-bad".into(),
             tag: "BAD".into(),
-            reason: INVALID_REASON_KERNEL_REJECTED.to_string(),
+            reason: INVALID_REASON_KERNEL_REJECTED,
         }],
         "剥掉的节点必须带成因上报（节点消失而不告知比报错更坏）"
     );
@@ -4186,7 +4186,7 @@ async fn kernel_rejecting_the_selected_node_yields_blocked_not_a_silent_exit_swi
         vec![InvalidNode {
             id: "n-keep".into(),
             tag: "KEEP".into(),
-            reason: INVALID_REASON_KERNEL_REJECTED.to_string(),
+            reason: INVALID_REASON_KERNEL_REJECTED,
         }],
         "被拒的选中节点必须走同一条通道上报（持久标灰是用户回头修它时唯一还在的线索）"
     );
@@ -4325,7 +4325,7 @@ async fn retry_leg_keeps_reporting_nodes_peeled_by_an_earlier_leg() {
         InvalidNode {
             id: "n-bad".into(),
             tag: "BAD".into(),
-            reason: INVALID_REASON_KERNEL_REJECTED.to_string(),
+            reason: INVALID_REASON_KERNEL_REJECTED,
         },
     );
 
@@ -4348,7 +4348,7 @@ async fn retry_leg_keeps_reporting_nodes_peeled_by_an_earlier_leg() {
         vec![InvalidNode {
             id: "n-bad".into(),
             tag: "BAD".into(),
-            reason: INVALID_REASON_KERNEL_REJECTED.to_string(),
+            reason: INVALID_REASON_KERNEL_REJECTED,
         }],
         "重试腿把剔除上报清空了 ⇒ 前端整表替换后标灰被抹掉，节点消失而用户毫不知情"
     );

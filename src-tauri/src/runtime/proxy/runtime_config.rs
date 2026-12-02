@@ -20,6 +20,7 @@ use polaris_config_engine::builder::helpers::MIXED_INBOUND_TAG;
 use polaris_config_engine::builder::mesh_mode::{
     has_compiled_modes, selected_mode, MESH_DIRECT, NORMAL,
 };
+use polaris_config_engine::builder::outbounds::INVALID_REASON_VISION_TRANSPORT;
 use polaris_config_engine::builder::GenerateConfigDeps;
 use polaris_config_engine::singbox::SingBoxConfig;
 use polaris_config_engine::user_config::auto_select::referenced_targets;
@@ -583,6 +584,40 @@ impl RuntimeApplyResult {
         }
     }
 
+    fn rejected(code: &'static str, path: &'static str) -> Self {
+        let mut result = Self::status("rejected");
+        result.reasons.push(RuntimeApplyReason {
+            code,
+            path: path.into(),
+        });
+        result
+    }
+
+    fn rejected_plan(errors: &[daemon::RuntimePlanError]) -> Self {
+        // Core paths outside this fixed vocabulary may contain user-chosen identifiers.
+        const FIELDS: &[(&str, &str)] = &[
+            ("SOURCE_PREPARATION_FAILED", "route.rule_set"),
+            ("INVALID_SELECTOR_INTENT", "outbounds"),
+            ("STALE_SELECTION", "outbounds"),
+            ("INVALID_DEPENDENCY_GRAPH", "inbounds"),
+            ("CERTIFICATE_PREFLIGHT_FAILED", "certificate_providers"),
+            ("ENDPOINT_PREFLIGHT_FAILED", "endpoints"),
+        ];
+        let mut result = Self::status("rejected");
+        for &(code, path) in FIELDS {
+            if errors
+                .iter()
+                .any(|e| e.code == code && e.effective_path == path)
+            {
+                result.reasons.push(RuntimeApplyReason {
+                    code,
+                    path: path.into(),
+                });
+            }
+        }
+        result
+    }
+
     fn restart_required(code: &'static str, mut paths: Vec<String>) -> Self {
         log::info!("runtime restart required: code={code} paths={paths:?}");
         if paths.is_empty() {
@@ -955,6 +990,13 @@ impl StagedSaveOwner {
         }
     }
 
+    fn bind_rejection(self, result: &mut RuntimeApplyResult) {
+        if result.status == "rejected" {
+            result.runtime_generation = Some(self.generation);
+            result.selection_intent_generation = Some(self.intent);
+        }
+    }
+
     fn is_current(self, runtime: &ProxyRuntime) -> bool {
         runtime.selector_operation_is_current(self.generation, self.intent)
             && runtime.saved_revision_matches(Some(self.revision))
@@ -973,7 +1015,7 @@ pub(crate) enum HotConfigEditOutcome {
     },
     BlockedByPending,
     Retryable,
-    Rejected,
+    Rejected(Vec<RuntimeApplyReason>),
     Conflict,
 }
 
@@ -2221,9 +2263,10 @@ impl ProxyRuntime {
         if current_owner
             && matches!(
                 result.status,
-                "hotApplied" | "hotDurabilityPending" | "nativeCleanupUnknown"
+                "hotApplied" | "hotDurabilityPending" | "nativeCleanupUnknown" | "rejected"
             )
         {
+            owner.bind_rejection(&mut result);
             return Some(result);
         }
         if !current_owner {
@@ -2338,7 +2381,7 @@ impl ProxyRuntime {
                                 reasons: result.reasons,
                             }
                         }
-                        "rejected" => HotConfigEditOutcome::Rejected,
+                        "rejected" => HotConfigEditOutcome::Rejected(result.reasons),
                         _ => HotConfigEditOutcome::Retryable,
                     };
                     return Ok(not_committed(outcome));
@@ -2414,6 +2457,9 @@ impl ProxyRuntime {
         // Execution can return an unconfirmed result after admitting Apply.
         // Carry its exact same-Core recovery independently of a later intent.
         let owner_current = owner.is_current(self);
+        if owner_current {
+            owner.bind_rejection(&mut result);
+        }
         let runtime_apply =
             if owner_current || self.retain_staged_save_recovery_receipt(owner, &mut result) {
                 Some(Box::new(result))
@@ -2957,27 +3003,26 @@ impl ProxyRuntime {
             Err(_) => return decline(RuntimeApplyResult::status("rejected")),
         };
         if !polaris_config_engine::builder::outbounds::vision_route_targets_valid(&typed) {
-            let mut result = RuntimeApplyResult::status("rejected");
-            result.reasons.push(RuntimeApplyReason {
-                code: super::code::VISION_TRANSPORT_UNSUPPORTED,
-                path: "outbounds.vision.transport".into(),
-            });
-            return decline(result);
+            return decline(RuntimeApplyResult::rejected(
+                super::code::VISION_TRANSPORT_UNSUPPORTED,
+                "outbounds.vision.transport",
+            ));
         }
         if !runtime_route_targets_valid(&typed) {
-            let mut result = RuntimeApplyResult::status("rejected");
-            result.reasons.push(RuntimeApplyReason {
-                code: "INVALID_ROUTE_TARGET",
-                path: "route.targetServerId".into(),
-            });
-            return decline(result);
+            return decline(RuntimeApplyResult::rejected(
+                "INVALID_ROUTE_TARGET",
+                "route.targetServerId",
+            ));
         }
         if self
             .validate_required_bind_interfaces(&typed)
             .await
             .is_err()
         {
-            return decline(RuntimeApplyResult::status("rejected"));
+            return decline(RuntimeApplyResult::rejected(
+                super::code::OUTBOUND_INTERFACE_UNAVAILABLE,
+                "outbounds.bind_interface",
+            ));
         }
         let previous_raw = match self.current_config_snapshot() {
             Some(value) => value,
@@ -3126,32 +3171,56 @@ impl ProxyRuntime {
         }
         let t_candidate = std::time::Instant::now();
         let generate = || {
-            match generate_running_candidate(
+            let outcome = match generate_running_candidate(
                 &typed,
                 &deps,
                 &bindings,
                 &baseline.generated,
                 baseline.android_mesh_id.as_deref(),
             ) {
-                Ok(value)
-                    if value.invalid_nodes.iter().all(|node| node.reason == polaris_config_engine::builder::outbounds::INVALID_REASON_VISION_TRANSPORT)
-                        && value.pruned_rule_set_tags.is_empty()
-                        && value.pruned_env_rules.iter().all(|rule| rule.is_warning()) =>
-                {
-                    Ok(value)
+                Ok(outcome) => outcome,
+                Err(error) => {
+                    let result = match error.split_once(':') {
+                        Some((super::code::NODE_RESOLVER_UNSUPPORTED, _)) => {
+                            RuntimeApplyResult::rejected(
+                                super::code::NODE_RESOLVER_UNSUPPORTED,
+                                "dnsConfig.nodeResolverPool",
+                            )
+                        }
+                        _ => RuntimeApplyResult::status("rejected"),
+                    };
+                    return Err(Box::new(result));
                 }
-                _ => Err(Box::new(RuntimeApplyResult::status("rejected"))),
+            };
+            let invalid = outcome
+                .invalid_nodes
+                .iter()
+                .find(|node| node.reason != INVALID_REASON_VISION_TRANSPORT);
+            let rejected = if let Some(node) = invalid {
+                Some((node.reason, "outbounds"))
+            } else if !outcome.pruned_rule_set_tags.is_empty() {
+                Some((super::code::RULE_RESOURCES_MISSING, "route.rule_set"))
+            } else if outcome
+                .pruned_env_rules
+                .iter()
+                .any(|rule| !rule.is_warning())
+            {
+                Some((super::code::NETWORK_PROFILE_RULES_PRUNED, "networkProfiles"))
+            } else {
+                None
+            };
+            if let Some((code, path)) = rejected {
+                return Err(Box::new(RuntimeApplyResult::rejected(code, path)));
             }
+            Ok(outcome)
         };
         let outcome = generate()?;
         let candidate_ms = t_candidate.elapsed().as_millis();
         if let Err(code) = super::lan_gateway::check(&outcome.config, &deps.platform) {
-            let mut result = RuntimeApplyResult::status("rejected");
-            result.reasons.push(RuntimeApplyReason {
+            return decline(RuntimeApplyResult::rejected(
                 code,
-                path: "inbounds.tun.gateway.forwarding".into(),
-            });
-            return decline(result);
+                "inbounds.tun.gateway.forwarding",
+            ));
         }
         if deps.observed_tailnet_addresses != baseline.deps.observed_tailnet_addresses
             && tailnet_tun_projection_changed(&baseline.generated, &outcome.config)
@@ -3477,12 +3546,10 @@ impl ProxyRuntime {
         );
         let tailnet_bindings = self.tailnet_bindings(&candidate, &generated);
         if !self.tailnet_bindings_within_limit(&tailnet_bindings) {
-            let mut result = RuntimeApplyResult::status("rejected");
-            result.reasons.push(RuntimeApplyReason {
-                code: "RESOURCE_LIMIT_EXCEEDED",
-                path: "route.tailnet_source".into(),
-            });
-            return decline(result);
+            return decline(RuntimeApplyResult::rejected(
+                "RESOURCE_LIMIT_EXCEEDED",
+                "route.tailnet_source",
+            ));
         }
         let deletion_scope = if prospective {
             // The candidate has no deferred journal entries until its exact CAS.
@@ -3575,14 +3642,10 @@ impl ProxyRuntime {
             }
             Err(_) => return decline(RuntimeApplyResult::status("unconfirmed")),
         };
-        // Plan errors carry fixed codes and schema paths, never configuration values.
         log::debug!(
-            "runtime config plan timing: groups_ms={groups_ms} plan_ms={} errors={:?}",
+            "runtime config plan timing: groups_ms={groups_ms} plan_ms={} errors={}",
             plan_started_at.elapsed().as_millis(),
-            plan.errors
-                .iter()
-                .map(|error| (&error.code, &error.effective_path))
-                .collect::<Vec<_>>()
+            plan.errors.len()
         );
         if plan.contract_version != 1
             || plan.client_impact_policy_version != baseline.pairing.client_impact_policy_version
@@ -3611,7 +3674,7 @@ impl ProxyRuntime {
                 .map(|i| i.effective_path.clone())
                 .collect();
             let result = if paths.is_empty() {
-                RuntimeApplyResult::status("rejected")
+                RuntimeApplyResult::rejected_plan(&plan.errors)
             } else {
                 restart_choice(&candidate, "structuralChange", paths, generation, intent)
             };

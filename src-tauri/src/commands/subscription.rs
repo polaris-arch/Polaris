@@ -1276,7 +1276,7 @@ async fn commit_subscription_refresh(
         HotConfigEditOutcome::BlockedByPending => Err(update_blocked_by_pending()),
         HotConfigEditOutcome::Conflict => Ok(None),
         HotConfigEditOutcome::Retryable => Err(update_failure("内核暂时无法应用订阅更新，请重试")),
-        HotConfigEditOutcome::Rejected => Err(update_failure("内核拒绝了订阅更新")),
+        HotConfigEditOutcome::Rejected(_) => Err(update_failure("内核拒绝了订阅更新")),
     }
 }
 

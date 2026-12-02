@@ -518,7 +518,13 @@ describe('edit admission before creating a manual draft', () => {
     }
   });
 
-  it('reports that a rejected edit was not saved and offers no retry', async () => {
+  it.each([
+    { reasons: undefined, detail: undefined },
+    { reasons: [{ code: 'INVALID_ROUTE_TARGET', path: 'credential=private' }, { code: 'constructor', path: 'outbounds' }], detail: undefined },
+    { reasons: [{ code: 'INVALID_ROUTE_TARGET', path: 'route.targetServerId' }], detail: 'node.customProbe.unsupportedWithPath', path: 'route.targetServerId' },
+    { reasons: [{ code: 'detour-cascade', path: 'outbounds' }], detail: 'nodes.invalidDetourCascade' },
+    { reasons: [{ code: 'LAN_GATEWAY_FORWARDING_REQUIRED', path: 'inbounds.tun.gateway.forwarding' }], detail: 'errors.lanGatewayForwardingRequired' },
+  ])('reports that a rejected edit was not saved and offers no retry ($detail)', async ({ reasons, detail, path }) => {
     await i18nReady;
     const store = useStagedConfigStore;
     await hydrateStagedConfig(CONFIG);
@@ -526,10 +532,12 @@ describe('edit admission before creating a manual draft', () => {
     const report = vi.fn<typeof import('@/lib/error-handler').toast.error>();
     setToastImpl({ error: report });
     try {
-      const rejected = { status: 'rejected', diagnostic: 'native validation details' } as const;
+      const rejected = { status: 'rejected', reasons, diagnostic: 'native validation details' } as const;
       saveMock.mockResolvedValueOnce(rejected);
       expect(await store.getState().submit(change)).toBe('ignored');
-      expect(report).toHaveBeenCalledExactlyOnceWith(change.label, i18n.t('errors.configEditRejected'), undefined);
+      const summary = i18n.t('errors.configEditRejected');
+      expect(report).toHaveBeenCalledExactlyOnceWith(change.label,
+        detail ? `${summary}\n${i18n.t(detail, { path })}` : summary, undefined);
       expect(store.getState()).toMatchObject({ entries: [], latestSavedConfig: CONFIG });
       expect(fake.getItem(STAGED_STORAGE_KEY)).toBeNull();
       expect(applyMock).not.toHaveBeenCalled();

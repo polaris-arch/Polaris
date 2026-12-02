@@ -1,4 +1,5 @@
 import type { NativeRetirementDebt, PendingApplyResult, PendingNodeChanges, ProxyLifecycleEvent, ServerConfig } from '@/contracts/types';
+import { runtimeApplyRejectionReasonKey } from '@/domain/action-error-text';
 import { nativeRetirementDebts, mergeNativeRetirementDebts, nativeRetirementEndGeneration } from '@/domain/native-retirement';
 import { STAGED_SETTING_LABELS } from '@/components/screens/settings/settings-logic';
 import type { TFunction } from 'i18next';
@@ -180,11 +181,7 @@ export function runtimePersistenceRecoveryEnded(status: ApplyStatus | null | und
 }
 
 export function runtimeApplyRejectedKey(reasons?: PendingApplyResult['reasons']): string {
-  if (reasons?.some(reason => reason.code === 'VISION_TRANSPORT_UNSUPPORTED' && reason.path === 'outbounds.vision.transport')) return 'nodes.invalidVisionTransport';
-  const gateway = reasons?.find(reason => reason.path === 'inbounds.tun.gateway.forwarding' &&
-    (reason.code === 'LAN_GATEWAY_FORWARDING_REQUIRED' || reason.code === 'LAN_GATEWAY_FORWARDING_UNCONFIRMED'));
-  return gateway?.code === 'LAN_GATEWAY_FORWARDING_REQUIRED' ? 'errors.lanGatewayForwardingRequired'
-    : gateway ? 'errors.lanGatewayForwardingUnconfirmed' : 'home.pendingHotRejected';
+  return runtimeApplyRejectionReasonKey(reasons) ?? 'home.pendingHotRejected';
 }
 
 export function applyOutcome(status: ApplyStatus | null | undefined, reasons?: PendingApplyResult['reasons']): ApplyOutcome {

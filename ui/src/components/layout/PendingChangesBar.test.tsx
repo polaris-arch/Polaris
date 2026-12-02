@@ -53,6 +53,9 @@ vi.mock('react-i18next', async () => {
     'home.pendingSavedLogLevel': home.pendingSavedLogLevel,
     'home.pendingSavedLogLevelActive': home.pendingSavedLogLevelActive,
     'home.pendingSavedMoreChanges': home.pendingSavedMoreChanges,
+    'home.pendingApplyFailedReason': 'home.pendingApplyFailedReason {{reason}}',
+    'home.pendingSavedApplyRejected': home.pendingSavedApplyRejected,
+    'home.pendingApplyPreparationFailed': home.pendingApplyPreparationFailed,
     'logs.currentLevel': logs.currentLevel,
   };
   const t = (key: string, values?: Record<string, string | number>) =>
@@ -165,8 +168,13 @@ beforeEach(() => {
   h.app.proxyStatus = { running: true, mainGeneration: 7 };
   h.app.applyRequested = null;
   h.app.refreshPendingChanges.mockImplementation(async (ownerIsCurrent: () => boolean) => {
-    const pending = await h.pendingRead();
-    if (ownerIsCurrent()) h.app.pendingChanges = pending;
+    try {
+      const pending = await h.pendingRead();
+      if (ownerIsCurrent()) h.app.pendingChanges = pending;
+      return true;
+    } catch {
+      return false;
+    }
   });
   h.pendingRead.mockImplementation(async () => h.app.pendingChanges);
   h.lifecycleReady.mockResolvedValue(h.offLifecycle);
@@ -452,6 +460,93 @@ describe('pre-confirmed apply request', () => {
     expect(h.freshApply).toHaveBeenCalledExactlyOnceWith(undefined, owner);
     expect(h.applyNow).toHaveBeenCalledExactlyOnceWith('restart-token', undefined, expect.any(Function));
     expect(h.states[1]).toBeNull();
+  });
+
+  it.each([
+    { path: 'runtime.prepare', detail: 'The core could not prepare the changes.' },
+    { path: 'private=credential', detail: '' },
+  ])('reports the owned automatic Apply rejection once and preserves the saved pending work ($path)', async ({ path, detail }) => {
+    h.completedSaveRevision = 1;
+    h.baseVersion = 'saved-config';
+    const pending = { added: [], modified: [], removed: [], restartDeferred: true };
+    h.app.pendingChanges = { ...pending, restartDeferred: false };
+    h.pendingRead.mockResolvedValueOnce(pending);
+    h.savedRuntimeApply = { ok: false, status: 'rejected', runtimeGeneration: 7, selectionIntentGeneration: 3,
+      saveRevision: 1, configVersion: 'saved-config', pendingApply: true,
+      reasons: [{ code: 'PREPARATION_DEADLINE_EXCEEDED', path }] };
+    renderBar();
+    await microtasks();
+    const summary = 'Changes were saved. Automatic apply was rejected.';
+    const reason = detail ? `${summary}\n${detail}` : summary;
+    expect(markup()).toContain(reason);
+    expect(markup()).not.toContain(path);
+    expect(h.states[0]).toMatchObject({ phase: 'failed', reason, mainGeneration: 7 });
+    expect(h.savedRuntimeApply).toBeNull();
+    expect(h.app.pendingChanges).toEqual(pending);
+    expect(h.pendingRead).toHaveBeenCalledOnce();
+    button('home.pendingRetryBtn');
+    expect(toast.success).not.toHaveBeenCalled();
+    expect(toast.error).not.toHaveBeenCalled();
+  });
+
+  it.each(['empty', 'failed', 'superseded', 'feed'] as const)('reports a saved rejection using the observed pending work (%s)', async outcome => {
+    const emptyPending = { added: [], modified: [], removed: [], restartDeferred: false };
+    h.app.pendingChanges = emptyPending;
+    if (outcome === 'empty') h.pendingRead.mockResolvedValueOnce(emptyPending);
+    else h.pendingRead.mockRejectedValueOnce(new Error('Pending refresh unavailable'));
+    h.savedRuntimeApply = { ok: false, status: 'rejected', runtimeGeneration: 7, selectionIntentGeneration: 3, pendingApply: true,
+      reasons: [{ code: 'PREPARATION_FAILED', path: 'runtime.prepare' }] };
+    renderBar();
+    if (outcome === 'superseded') h.completedSaveRevision = 1;
+    if (outcome === 'feed') h.app.pendingChanges = { ...emptyPending, restartDeferred: true };
+    await microtasks();
+    const message = 'Changes were saved. Automatic apply was rejected.\nThe core could not prepare the changes.';
+    if (outcome === 'feed') {
+      expect(markup()).toContain(message);
+      button('home.pendingRetryBtn');
+    } else {
+      expect(renderBar()).toBeNull();
+      expect(h.states[0]).toMatchObject({ phase: 'idle', reason: null });
+    }
+    expect(h.pendingRead).toHaveBeenCalledOnce();
+    if (outcome === 'failed') {
+      expect(toast.error).toHaveBeenCalledExactlyOnceWith(message);
+    } else expect(toast.error).not.toHaveBeenCalled();
+  });
+
+  it.each(['generation', 'intent', 'version'] as const)('preserves the existing Apply state for a stale Save rejection (%s)', stale => {
+    h.completedSaveRevision = 1;
+    h.baseVersion = 'saved-config';
+    Object.assign(h.app.proxyStatus, { ownedStopContext: { selectionIntentGeneration: 3 } });
+    h.states[0] = { phase: 'failed', reason: 'earlier explicit failure', mainGeneration: 7 } satisfies ApplyState;
+    h.savedRuntimeApply = { ok: false, status: 'rejected', runtimeGeneration: stale === 'generation' ? 6 : 7,
+      selectionIntentGeneration: stale === 'intent' ? 2 : 3,
+      saveRevision: 1, configVersion: stale === 'version' ? 'older' : 'saved-config' };
+    renderBar();
+    expect(h.states[0]).toMatchObject({ phase: 'failed', reason: 'earlier explicit failure', mainGeneration: 7 });
+    expect(h.savedRuntimeApply).toBeNull();
+    expect(h.pendingRead).not.toHaveBeenCalled();
+    expect(toast.error).not.toHaveBeenCalled();
+  });
+
+  it('waits for the exact Core receipt after an unconfirmed Save, then replaces recovery with the saved rejection', async () => {
+    vi.useFakeTimers();
+    const owner = { transactionId: 'save-poll', runtimeGeneration: 7, selectionIntentGeneration: 3 };
+    h.savedRuntimeApply = { ok: false, status: 'unconfirmed', ...owner };
+    renderBar();
+    renderBar();
+    h.coreRead.mockResolvedValueOnce({ ok: false, status: 'rejected', ...owner, selectionIntentGeneration: 2 })
+      .mockResolvedValueOnce({ ok: false, status: 'rejected', ...owner,
+        reasons: [{ code: 'PLAN_PRECONDITION_CHANGED', path: 'runtime.apply' }] });
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(h.states[0]).toMatchObject({ reconciling: true, coreRecovery: owner });
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(markup()).toContain('Changes were saved. Automatic apply was rejected.\nhome.pendingHotConflict');
+    expect(h.states[0]).toMatchObject({ phase: 'failed' });
+    expect((h.states[0] as ApplyState).coreRecovery).toBeUndefined();
+    button('home.pendingRetryBtn');
+    expect(h.coreRead).toHaveBeenCalledTimes(2);
+    expect(toast.error).not.toHaveBeenCalled();
   });
 
   it('keeps a replaced takeover candidate pending without applying the latest saved configuration', async () => {

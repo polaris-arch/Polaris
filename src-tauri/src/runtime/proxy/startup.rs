@@ -2023,7 +2023,7 @@ impl ProxyRuntime {
                         invalid_nodes.push(InvalidNode {
                             id: id.clone(),
                             tag: endpoint.tag.clone(),
-                            reason: system_reason.into(),
+                            reason: system_reason,
                         });
                     }
                 }
@@ -4799,7 +4799,7 @@ impl ProxyRuntime {
                     let blocked = InvalidNode {
                         id,
                         tag,
-                        reason: INVALID_REASON_KERNEL_REJECTED.to_string(),
+                        reason: INVALID_REASON_KERNEL_REJECTED,
                     };
                     return Ok(GateOutcome::assemble(
                         gen_out,
@@ -4823,7 +4823,7 @@ impl ProxyRuntime {
                         InvalidNode {
                             id,
                             tag,
-                            reason: INVALID_REASON_KERNEL_REJECTED.to_string(),
+                            reason: INVALID_REASON_KERNEL_REJECTED,
                         },
                     );
                 }

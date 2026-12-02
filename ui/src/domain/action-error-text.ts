@@ -1,5 +1,7 @@
 /** 用户动作错误的稳定 code → 当前语种文案。诊断永远不直接渲染。 */
 import type { BackupErrorCode, HelperActionErrorCode } from '@/ipc/api-client';
+import type { PendingApplyResult } from '@/contracts/types';
+import { INVALID_NODE_REASON_KEY } from './invalid-node-reason';
 
 type Translate = (key: string) => string;
 
@@ -65,6 +67,73 @@ export function serverSwitchErrorText(
 export function configSaveErrorText(error: unknown, t: Translate): string {
   const code = typeof error === 'object' && error !== null && 'code' in error ? error.code : undefined;
   return t(code === 'DNS_DEPENDENCY_INVALID' ? 'errors.dnsDependencyInvalid' : 'common.saveFailed');
+}
+
+export function runtimeApplyRejectionReasonKey(reasons?: PendingApplyResult['reasons']): string | undefined {
+  if (reasons?.some(reason => reason.code === 'VISION_TRANSPORT_UNSUPPORTED' && reason.path === 'outbounds.vision.transport')) return 'nodes.invalidVisionTransport';
+  const gateway = reasons?.find(reason => reason.path === 'inbounds.tun.gateway.forwarding' &&
+    (reason.code === 'LAN_GATEWAY_FORWARDING_REQUIRED' || reason.code === 'LAN_GATEWAY_FORWARDING_UNCONFIRMED'));
+  return gateway?.code === 'LAN_GATEWAY_FORWARDING_REQUIRED' ? 'errors.lanGatewayForwardingRequired'
+    : gateway ? 'errors.lanGatewayForwardingUnconfirmed' : undefined;
+}
+
+const CONFIG_REJECTED_FIELD = new Map([
+  ['INVALID_ROUTE_TARGET', 'route.targetServerId'],
+  ['RULE_RESOURCES_MISSING', 'route.rule_set'],
+  ['NETWORK_PROFILE_RULES_PRUNED', 'networkProfiles'],
+  ['SOURCE_PREPARATION_FAILED', 'route.rule_set'],
+  ['INVALID_SELECTOR_INTENT', 'outbounds'],
+  ['STALE_SELECTION', 'outbounds'],
+  ['INVALID_DEPENDENCY_GRAPH', 'inbounds'],
+  ['CERTIFICATE_PREFLIGHT_FAILED', 'certificate_providers'],
+  ['ENDPOINT_PREFLIGHT_FAILED', 'endpoints'],
+]);
+
+const RUNTIME_PREPARATION_FAILURES = new Set([
+  'PREPARATION_FAILED',
+  'PREPARATION_PANIC',
+  'PREPARATION_DEADLINE_EXCEEDED',
+  'PREPARATION_CANCELED',
+]);
+
+/** Append a recognized local explanation without displaying IPC text or dynamic paths. */
+export function configRejectionText(
+  summaryKey: 'errors.configEditRejected' | 'home.pendingSavedApplyRejected',
+  reasons: PendingApplyResult['reasons'],
+  t: (key: string, vars?: Record<string, string>) => string,
+): string {
+  const summary = t(summaryKey);
+  const detail = (key: string, vars?: Record<string, string>) => `${summary}\n${t(key, vars)}`;
+  const fieldDetail = (path: string) => detail('node.customProbe.unsupportedWithPath', { path });
+  const saved = summaryKey === 'home.pendingSavedApplyRejected';
+  const specific = runtimeApplyRejectionReasonKey(reasons);
+  // The node editor's Vision copy says the original settings were retained.
+  if (specific === 'nodes.invalidVisionTransport' && saved) return fieldDetail('outbounds.vision.transport');
+  if (specific) return detail(specific);
+  for (const reason of reasons ?? []) {
+    if (reason.code === 'NODE_RESOLVER_UNSUPPORTED' && reason.path === 'dnsConfig.nodeResolverPool') {
+      return detail('errors.nodeResolverUnsupported');
+    }
+    if (reason.code === 'OUTBOUND_INTERFACE_UNAVAILABLE' && reason.path === 'outbounds.bind_interface') {
+      return detail('errors.outboundInterfaceUnavailable');
+    }
+    if (reason.path === 'outbounds' && Object.prototype.hasOwnProperty.call(INVALID_NODE_REASON_KEY, reason.code)) {
+      const key = INVALID_NODE_REASON_KEY[reason.code];
+      return saved && key === 'nodes.invalidVisionTransport' ? fieldDetail('outbounds') : detail(key);
+    }
+    const field = CONFIG_REJECTED_FIELD.get(reason.code);
+    if (field !== undefined && reason.path === field) return fieldDetail(field);
+    if (reason.code === 'PLAN_PRECONDITION_CHANGED' && reason.path === 'runtime.apply') {
+      return detail('home.pendingHotConflict');
+    }
+    if (reason.path === 'runtime.prepare' && RUNTIME_PREPARATION_FAILURES.has(reason.code)) {
+      return detail('home.pendingApplyPreparationFailed');
+    }
+    if (reason.code === 'RESOURCE_LIMIT_EXCEEDED' && reason.path === 'route.tailnet_source') {
+      return detail('home.pendingTailnetRouteLimit');
+    }
+  }
+  return summary;
 }
 
 /** Read only structured codes; native diagnostics may contain private node details. */

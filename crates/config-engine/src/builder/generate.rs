@@ -253,7 +253,7 @@ pub struct InvalidNode {
     /// 该节点在生成集合里本该占的 outbound tag（**剔除前**的 tag，供日志/tooltip 对人可读）。
     pub tag: String,
     /// 成因判别符，取值见 [`crate::builder::outbounds::INVALID_REASON_DETOUR_CASCADE`] 等同级 const。
-    pub reason: String,
+    pub reason: &'static str,
 }
 
 /// [`generate_sing_box_config_with_report`] 的产物：最终 config + 本次 gate 的剔除报告。
@@ -942,7 +942,7 @@ fn generate_base_config(
         .map(|(id, reason)| InvalidNode {
             id: id.clone(),
             tag: id_to_tag_map.get(id).cloned().unwrap_or_default(),
-            reason: (*reason).to_string(),
+            reason,
         })
         .collect();
 

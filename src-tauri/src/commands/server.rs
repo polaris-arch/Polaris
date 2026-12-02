@@ -231,7 +231,7 @@ async fn save_tailscale_login_profile(
                 "readyUnknown",
             );
         }
-        Ok(HotConfigEditOutcome::Rejected) => {
+        Ok(HotConfigEditOutcome::Rejected(_)) => {
             return ApiResponse::err("Tailscale profile was rejected")
         }
         Err(error) => Err(error),
@@ -326,7 +326,7 @@ pub(crate) async fn commit_server_edit<R>(
                 return Err("有待应用的配置变更，请先处理后重试".into());
             }
             HotConfigEditOutcome::Retryable => return Err("内核暂时无法更新节点，请重试".into()),
-            HotConfigEditOutcome::Rejected => return Err("内核拒绝了节点修改".into()),
+            HotConfigEditOutcome::Rejected(_) => return Err("内核拒绝了节点修改".into()),
             HotConfigEditOutcome::Conflict if retries < SERVER_EDIT_CONFLICT_RETRIES => {
                 retries += 1;
                 continue;

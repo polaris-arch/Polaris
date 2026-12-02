@@ -322,7 +322,7 @@ impl ProxyRuntime {
                     tag: invalid.tag.clone(),
                     leg: ForceRouteLeg::Inline,
                     generated: false,
-                    generation_reason: Some(invalid.reason.clone()),
+                    generation_reason: Some(invalid.reason.into()),
                     engaged_reason: "generationFailed".into(),
                     configured_cidrs: Vec::new(),
                     observed_hosts: Vec::new(),
