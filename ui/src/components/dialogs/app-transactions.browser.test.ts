@@ -557,8 +557,9 @@ const [
 await i18nReady;
 const initialGeneration = Number(new URLSearchParams(location.search).get('generation') ?? '10');
 const test = window.__transactions = { writes: 0, release: null, events: null };
-const config = { servers: [], subscriptions: [], trafficRules: [], dnsRules: [], proxyMode: 'smart', routeRuleOrder: [], dnsRuleOrder: [] };
-useAppStore.setState({ config, servers: [], rules: [], dnsRules: [], privacyMode: false, proxyStatus: { running: true, mainGeneration: initialGeneration }, loadConfig: async () => {} });
+const config = { servers: [], subscriptions: [], trafficRules: [], dnsRules: [], proxyMode: 'smart', routeRuleOrder: [], dnsRuleOrder: [],
+  defaultFakeIpFilterList: ['captive.apple.com', 'ntp.org'] };
+useAppStore.setState({ config, servers: [], rules: [], dnsRules: [], privacyMode: false, proxyStatus: { running: !new URLSearchParams(location.search).has('disconnected'), mainGeneration: initialGeneration }, loadConfig: async () => {} });
 useStagedConfigStore.setState({ enabled: true, hydrated: true, baseline: config, entries: [], conflict: null, saveStatus: 'idle' });
 api.config.setStagedPending = async () => {};
 api.config.get = async () => config;
@@ -962,6 +963,19 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('App transaction inter
 
   for (const mode of ['subscription-edit','mobile-subscription-edit']) {
     const urlInput = mode === 'subscription-edit' ? '#sub-url' : '#msf-url';
+    it.for([true, false])(mode + ' announces a plain save only while connected (%s)', async (running, fixtureContext) => runFixtureCase(fixtureContext, browser, async (browser) => {
+      const page = await browser.newPage({ locale: 'en-US' });
+      await openFixture(page, origin + '/__transactions?mode=' + mode + (running ? '' : '&disconnected'));
+      await page.locator(mode === 'subscription-edit' ? '#sub-name' : '#msf-name').fill('Updated subscription name');
+      const save = page.getByRole('button', {name:'Save',exact:true});
+      await save.click();
+      await page.waitForFunction('window.__transactions.writes === 1');
+      await page.evaluate('window.__transactions.release({saved:true,publication:"scheduled",refresh:null})');
+      await save.waitFor({ state: 'hidden' });
+      expect(await page.evaluate('window.__transactions.toasts.map(x=>x.message)')).toEqual(running ? [enUS.sub.updated] : []);
+      expect(await page.evaluate('window.__transactions.writes')).toBe(1);
+      await page.close();
+    }));
     it(mode + ' shows the classified preview failure with a live title and no save', async (fixtureContext) => runFixtureCase(fixtureContext, browser, async (browser) => {
       ownedBrowsers.get(browser)!.round(mode);
       const page = await browser.newPage({ locale: 'en-US' });
@@ -984,8 +998,8 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('App transaction inter
       await page.getByRole('button', {name:'Save',exact:true}).click();
       await page.waitForFunction('window.__transactions.writes === 1');
       await page.evaluate('window.__transactions.release({saved:true,publication:"failed",refresh:null})');
-      await page.waitForFunction('window.__transactions.toasts.length === 2');
-      expect(await page.evaluate('window.__transactions.toasts[1]')).toEqual({channel:'error',message:enUS.feedback.subscriptionSaved,detail:enUS.feedback.followupIncomplete});
+      await page.waitForFunction('window.__transactions.toasts.length === 1');
+      expect(await page.evaluate('window.__transactions.toasts[0]')).toEqual({channel:'error',message:enUS.feedback.subscriptionSaved,detail:enUS.feedback.followupIncomplete});
       expect(await page.evaluate('window.__transactions.writes')).toBe(1);
       expect(await page.evaluate('window.__transactions.refreshCalls')).toBe(0);
       await page.close();
@@ -1017,8 +1031,8 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('App transaction inter
       await page.evaluate('window.__transactions.progress({phase:"fetching"})');
       await page.getByText('Fetching…', {exact:true}).waitFor();
       await page.evaluate('window.__transactions.release({saved:true,publication:"scheduled",refresh:{success:false,addedServers:0,updatedServers:0,deletedServers:0,errorKind:"timeout",generation:1}})');
-      await page.waitForFunction('window.__transactions.toasts.length === 2');
-      expect(await page.evaluate('window.__transactions.toasts.map(x=>x.channel)')).toEqual(['success','error']);
+      await page.waitForFunction('window.__transactions.toasts.length === 1');
+      expect(await page.evaluate('window.__transactions.toasts.map(x=>x.channel)')).toEqual(['error']);
       expect(await page.evaluate('window.__transactions.writes')).toBe(1);
       expect(await page.evaluate('window.__transactions.refreshCalls')).toBe(0);
       await page.close();

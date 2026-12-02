@@ -1,3 +1,4 @@
+import { configWriteFeedback } from '@/store/config-write-feedback';
 import { visionTransportReason } from '@/domain/node-compatibility';
 import { useInputRequest } from '@/hooks/use-input-request';
 import { realityUtlsError } from '@/domain/utls';
@@ -452,6 +453,7 @@ export function NodeFormPanel({
         return;
       }
 
+      const canAnnounce = configWriteFeedback();
       if (isEdit && base !== undefined) {
         await api.server.update(full);
       } else {
@@ -462,7 +464,7 @@ export function NodeFormPanel({
          不刷则本屏列表看不到这次改动 —— 后端广播是慢路径，表单已经关了。 */
       await loadConfig(true);
       closeInstance(instanceId);
-      toast.success(t('common.savedNamedValue', { action: t(isEdit ? 'node.editTitle' : 'node.addTitle'), name: full.name }));
+      if (canAnnounce()) toast.success(t('common.savedNamedValue', { action: t(isEdit ? 'node.editTitle' : 'node.addTitle'), name: full.name }));
     } catch (e) {
       console.error('[mobile-node-form] save failed:', e);
       /* 编解码被拒（证书固定值 / DERP 行 / 扩展 JSON 非法…）⇒ 展开出错字段所在的那一组（同桌面）。 */

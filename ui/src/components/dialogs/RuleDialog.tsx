@@ -1,3 +1,4 @@
+import { configWriteFeedback } from '@/store/config-write-feedback';
 import { useInputRequest } from '@/hooks/use-input-request';
 import { configCanonicalText } from '@/lib/staged-config';
 import { formatConditionValues } from './rule-cond';
@@ -334,6 +335,7 @@ function RuleForm({ instanceId, base: currentRule, isEdit, preset, initialPlane 
      （route 与 DNS 的唯一耦合点即在那里：`effects.route`/`effects.dns` 二选一 + `collectionKey`）。 */
   const handleSubmit = () => {
     if (submitting) return;
+    const canAnnounce = configWriteFeedback();
     return submitRule({
       isCurrent: beginSubmit(),
       t,
@@ -359,7 +361,7 @@ function RuleForm({ instanceId, base: currentRule, isEdit, preset, initialPlane 
       submitEdit,
       close: (outcome) => {
         close();
-        if (outcome === 'saved') {
+        if (outcome === 'saved' && canAnnounce()) {
           const operation = t(isEdit ? 'rules.editTitle' : 'rules.newTitle');
           toast.success(t('common.savedNamedValue', { action: operation, name: name.trim() }));
         }

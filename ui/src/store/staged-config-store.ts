@@ -56,7 +56,6 @@ import {
   remainingEntriesAfterCommit,
   replay,
   revertEntry,
-  savedEditNotice,
   stageEntry,
   type SavedEditChange,
   type StagedEntry,
@@ -700,19 +699,17 @@ function completeSave(
   // Keep their original comparison base; the next save rechecks them conservatively.
   const remainingBaseline = remaining.length > 0 ? current.baseline : latestSaved;
   const saveRevision = current.completedSaveRevision + 1;
-  const changes = entries.flatMap(({ entityPath, label }) => {
-    const before = entitySnapshot(disk, entityPath);
-    const changed = before !== entitySnapshot(merged, entityPath)
-      && before !== entitySnapshot(outcome.config, entityPath);
-    if (!changed || !label.trim()) return [];
-    const level = entityPath.length === 1 && entityPath[0] === 'logLevel' ? outcome.config.logLevel : undefined;
-    return [{ label: label.trim(), ...(typeof level === 'string' ? { logLevel: level.toUpperCase() } : {}) }];
-  });
-  const savedRuntimeApply = outcome.runtimeApply === undefined ? undefined : {
+  const savedRuntimeApply = outcome.savedOffline || outcome.runtimeApply === undefined ? undefined : {
     ...outcome.runtimeApply,
     saveRevision,
     configVersion: outcome.version,
-    changes,
+    changes: entries.flatMap(({ entityPath, label }) => {
+      const before = entitySnapshot(disk, entityPath);
+      if (!label.trim() || before === entitySnapshot(merged, entityPath)
+        || before === entitySnapshot(outcome.config, entityPath)) return [];
+      const level = entityPath.length === 1 && entityPath[0] === 'logLevel' ? outcome.config.logLevel : undefined;
+      return [{ label: label.trim(), ...(typeof level === 'string' ? { logLevel: level.toUpperCase() } : {}) }];
+    }),
   };
   set({
     entries: remaining,
@@ -724,10 +721,6 @@ function completeSave(
     baseline: remainingBaseline,
   });
   if (manualSave) persist(remainingBaseline, remaining);
-  else if (savedRuntimeApply === undefined && (!observedDuringSave || current.baseVersion === outcome.version)) {
-    const notice = savedEditNotice(changes, i18n.t);
-    if (notice) toast.success(notice);
-  }
 }
 
 /**

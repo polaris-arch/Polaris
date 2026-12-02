@@ -27,6 +27,7 @@
  * R1：`key` 绑 TS 节点 id（见导出包装）+ useState 同步初始化。
  */
 
+import { configWriteFeedback } from '@/store/config-write-feedback';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { toast } from '@/lib/error-handler';
@@ -317,10 +318,11 @@ function TsSettingsForm({ instanceId, node }: { instanceId: string; node?: Serve
         close();
         return;
       }
+      const canAnnounce = configWriteFeedback();
       await api.server.update(next);
       await loadConfig(true);
       close();
-      toast.success(t('common.savedNamedValue', { action: t('ts.settingsTitle'), name: next.name }));
+      if (canAnnounce()) toast.success(t('common.savedNamedValue', { action: t('ts.settingsTitle'), name: next.name }));
     } catch (e) {
       console.error('[TsSettingsDialog] save failed');
       toast.error(t(tsCredentialSaveErrorKey(e)));

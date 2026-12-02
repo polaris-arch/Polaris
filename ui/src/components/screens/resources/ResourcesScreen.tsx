@@ -24,6 +24,7 @@
  *   显示「未引用」会误导用户去删（而删不掉）。
  */
 
+import { configWriteFeedback } from '@/store/config-write-feedback';
 import { Fragment, useEffect, useMemo, useState, useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
 import { api } from '@/ipc';
@@ -244,9 +245,10 @@ export function ResourcesScreen() {
         }
         void (async () => {
           try {
+            const canAnnounce = configWriteFeedback();
             await api.ruleResources.delete(item.id, true);
             // 原型 :4217 res-del → notify('资源已删除')（中性 kind，非 'ok'）。
-            toast.info(t('resources.deleteDone'));
+            if (canAnnounce()) toast.info(t('resources.deleteDone'));
           } catch (err) {
             console.error('[ResourcesScreen] delete failed:', err);
             toast.error(t('resources.deleteFail'));
@@ -291,9 +293,10 @@ export function ResourcesScreen() {
         // 传 'geosite' 只命中后端的 geosite 分支 → geoip-cn 等内置 GeoIP 项被静默漏掉，按钮名不副实。
         // 后端 rule_resources_reset_builtin 对无法识别的 tag 走 `_ => None` = 两类全重置，故传 'all'。
         try {
+          const canAnnounce = configWriteFeedback();
           await api.ruleResources.resetBuiltin('all');
           // 原型 :4198 geo-reset → notify('内置资源已重置','ok')。
-          toast.success(t('resources.resetBuiltinDone'));
+          if (canAnnounce()) toast.success(t('resources.resetBuiltinDone'));
         } catch (err) {
           console.error('[ResourcesScreen] resetBuiltin failed:', err);
           toast.error(t('resources.resetBuiltinFailed'));

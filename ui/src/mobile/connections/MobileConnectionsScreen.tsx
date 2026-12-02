@@ -1,3 +1,4 @@
+import { configWriteFeedback } from '@/store/config-write-feedback';
 import { prepareRuleAppend } from '@/lib/use-rule-append';
 /**
  * 移动端「连接」屏 —— 四合一入口（IA spec §1.1 第 7/8 行 + §2.3）。
@@ -1069,8 +1070,9 @@ export function MobileConnectionsScreen(): ReactElement {
         return;
       }
       void runWrite('screen', 'mobileConnections.logs.levelSaveFailed', async () => {
+        const canAnnounce = configWriteFeedback();
         await saveConfig({ logLevel: next });
-        toast.success(trRef.current('home.pendingSavedLogLevel', { level: next.toUpperCase() }));
+        if (canAnnounce()) toast.success(trRef.current('home.pendingSavedLogLevel', { level: next.toUpperCase() }));
         return true;
       });
     },

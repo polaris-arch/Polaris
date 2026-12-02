@@ -1,3 +1,4 @@
+import { configWriteFeedback } from '@/store/config-write-feedback';
 import { MobileInfo } from '../MobileInfo';
 /**
  * 移动端**网络场景**表单（新建 + 编辑；桌面 `components/screens/rules/NetworkProfilePanel.tsx` 的
@@ -187,10 +188,11 @@ function ProfileForm({
     setNotice(undefined);
     void (async () => {
       try {
+        const canAnnounce = configWriteFeedback();
         await update({ networkProfiles: next }, { throwOnError: true });
         closeInstance(instanceId);
         onSaved?.(id);
-        if (editRoute('networkProfiles', stagingEnabled) === 'direct') toast.success(t('common.saved'));
+        if (editRoute('networkProfiles', stagingEnabled) === 'direct' && canAnnounce()) toast.success(t('common.saved'));
       } catch (err) {
         console.error('[mobile-network-profile-form] save failed:', err);
         /* 表单可能已被关掉（异步 continuation）⇒ 先确认宿主还在再落回显。 */

@@ -1,3 +1,4 @@
+import { configWriteFeedback } from '@/store/config-write-feedback';
 import { configuredExitId } from '@/domain/actual-exit';
 import { IdentityRecoveryEntry } from '@/domain/identity-repair/IdentityRecoveryEntry';
 import { useMobileFormStore } from '../forms/form-store';
@@ -496,6 +497,7 @@ export function MobileNodesScreen(): ReactElement {
       void runWrite(
         async () => {
           // 暂存闸门与节点表单同一个 `editRoute`，不在这里另写一条判定。
+          const canAnnounce = configWriteFeedback();
           const staged = editRoute('servers', stagingEnabled) === 'staged';
           if (staged) {
             const entityId = crypto.randomUUID();
@@ -512,7 +514,7 @@ export function MobileNodesScreen(): ReactElement {
           }
           /* 副本落在自建分组；直接写入完成后给短回执，暂存由底部待应用条持续说明。 */
           setNotice(undefined);
-          if (!staged) toast.success(t('nodes.cloneSuccess', { name: cloneName }));
+          if (!staged && canAnnounce()) toast.success(t('nodes.cloneSuccess', { name: cloneName }));
         },
         () => t('nodes.cloneFail'),
       );

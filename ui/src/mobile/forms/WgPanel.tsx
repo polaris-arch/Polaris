@@ -32,6 +32,7 @@
  *     `buildWgServer` 的产物也不会被打出来。
  */
 
+import { configWriteFeedback } from '@/store/config-write-feedback';
 import { useState, type ReactElement } from 'react';
 import { useTranslation } from 'react-i18next';
 import { revealElement, useRevealAfterCommit } from '@/components/reveal';
@@ -243,6 +244,7 @@ export function WgPanel({
         closeInstance(instanceId);
         return;
       }
+      const canAnnounce = configWriteFeedback();
       if (isEdit) {
         await api.server.update(server);
       } else {
@@ -253,7 +255,7 @@ export function WgPanel({
          不刷则本屏列表看不到这次改动 —— 后端广播是慢路径，表单已经关了。 */
       await loadConfig(true);
       closeInstance(instanceId);
-      toast.success(t('common.savedNamedValue', { action: t(isEdit ? 'wg.editTitle' : 'wg.addTitle'), name: server.name }));
+      if (canAnnounce()) toast.success(t('common.savedNamedValue', { action: t(isEdit ? 'wg.editTitle' : 'wg.addTitle'), name: server.name }));
     } catch (e) {
       /* 🔴 只吐错误对象，**绝不吐 `draft` / `server`** —— 里面有私钥（见文件头纪律 ②③）。 */
       console.error('[mobile-wg-form] save failed:', e);

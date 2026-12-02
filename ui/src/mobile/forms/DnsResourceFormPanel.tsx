@@ -1,3 +1,4 @@
+import { configWriteFeedback } from '@/store/config-write-feedback';
 import { MobileSelect as MobileSelect } from '../MobileSelect';
 /**
  * 移动端 **DNS 服务器 / 服务器组** 表单（新建 + 编辑，两张表一个文件，同桌面 `DnsResourceDialog.tsx`）。
@@ -209,9 +210,10 @@ export function DnsServerFormPanel({
     setNotice(undefined);
     void (async () => {
       try {
+        const canAnnounce = configWriteFeedback();
         await update({ dnsServers: nextServers }, { throwOnError: true });
         closeInstance(instanceId);
-        if (editRoute('dnsServers', stagingEnabled) === 'direct') toast.success(tr('common.saved'));
+        if (editRoute('dnsServers', stagingEnabled) === 'direct' && canAnnounce()) toast.success(tr('common.saved'));
       } catch (err) {
         console.error('[mobile-dns-server-form] save failed:', err);
         /* 表单可能已被关掉（异步 continuation）⇒ 先确认宿主还在再落回显。 */
@@ -535,9 +537,10 @@ export function DnsGroupFormPanel({
     setNotice(undefined);
     void (async () => {
       try {
+        const canAnnounce = configWriteFeedback();
         await update({ dnsServerGroups: nextGroups }, { throwOnError: true });
         closeInstance(instanceId);
-        if (editRoute('dnsServerGroups', stagingEnabled) === 'direct') toast.success(tr('common.saved'));
+        if (editRoute('dnsServerGroups', stagingEnabled) === 'direct' && canAnnounce()) toast.success(tr('common.saved'));
       } catch (err) {
         console.error('[mobile-dns-group-form] save failed:', err);
         if (hasInstance(instanceId)) setNotice({ tone: 'err', text: tr('common.saveFailed') });

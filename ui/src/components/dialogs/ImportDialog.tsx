@@ -21,6 +21,7 @@
  * props 签名由 stub 冻结：`ImportDialog()`（无 props，恒新增态）。
  */
 
+import { configWriteFeedback } from '@/store/config-write-feedback';
 import { useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { api } from '@/ipc';
@@ -272,6 +273,7 @@ export function ImportDialog({ instanceId, onAdded }: { instanceId: string; onAd
       // 是**纯 `servers` 写**、无副作用 ⇒ 走默认腿。批量导入 ⇒ 逐节点一条条目：整批一条的话
       // 「逐条撤销」就退化成「要么全留要么全撤」，而这正是导入最需要挑挑拣拣的场景。
       const staged = editRoute('servers', stagingEnabled) === 'staged';
+      const canAnnounce = configWriteFeedback();
       let imported = admitted.length;
       if (staged) {
         const [first, ...related] = admitted.map((node): StagedEntry => {
@@ -304,7 +306,7 @@ export function ImportDialog({ instanceId, onAdded }: { instanceId: string; onAd
             skipped: rejected.length,
           })
         );
-      } else if (!staged) {
+      } else if (!staged && canAnnounce()) {
         toast.success(t('nodes.importOk', { count: imported }));
       }
       onAdded?.();

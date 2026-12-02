@@ -105,7 +105,7 @@ describe('tray proxy mode feedback', () => {
   };
 
   it.each([
-    [{ status: 'saved', savedOffline: true }, [['tray.modeGlobal']]],
+    [{ status: 'saved', savedOffline: true }, []],
     [{ status: 'saved' }, []],
     [{ status: 'saved', runtimeApply: { status: 'hotApplied', configurationDurable: true } }, [['tray.modeGlobal']]],
     [{ status: 'saved', runtimeApply: { status: 'hotApplied', configurationDurable: false } }, []],
@@ -122,7 +122,7 @@ describe('tray proxy mode feedback', () => {
     const firstReceipt = new Promise<void>((resolve) => { finishFirst = resolve; });
     const updateMode = vi.fn(async (mode: string) => {
       if (mode === 'global') await firstReceipt;
-      return { status: 'saved', savedOffline: true };
+      return { status: 'saved', runtimeApply: { status: 'hotApplied', configurationDurable: true } };
     });
     const { change, setNotice, interaction } = modeFixture(updateMode);
     const first = change('global');

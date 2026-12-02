@@ -13,6 +13,7 @@
  * R1：`key` 绑编辑目标 id（见导出包装）+ useState 同步初始化。
  */
 
+import { configWriteFeedback } from '@/store/config-write-feedback';
 import { useCallback, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { toast } from '@/lib/error-handler';
@@ -226,10 +227,11 @@ function WarpForm({ instanceId, editNode, servers }: WarpFormProps) {
       if (result !== 'ignored') close();
       return;
     }
+    const canAnnounce = configWriteFeedback();
     await api.server.update(server);
     void loadConfig(true);
     close();
-    toast.success(t('common.savedNamedValue', { action: t('warp.editTitle'), name: server.name }));
+    if (canAnnounce()) toast.success(t('common.savedNamedValue', { action: t('warp.editTitle'), name: server.name }));
   };
 
   const handleSubmit = async () => {

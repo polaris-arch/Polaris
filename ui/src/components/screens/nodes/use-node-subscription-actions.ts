@@ -1,3 +1,4 @@
+import { configWriteFeedback } from '@/store/config-write-feedback';
 import { useCallback } from 'react';
 import type { TFunction } from 'i18next';
 import type { DialogDesc } from '@/components/dialogs/dialog-store';
@@ -77,9 +78,10 @@ export function useNodeSubscriptionActions({
             const fallback = fallbackExitAfterDelete(
               servers, selectedServerId, removedIds, useLatencyStore.getState().latencyMap
             );
+            const canAnnounce = configWriteFeedback();
             void api.subscription
               .delete(sub.id, fallback)
-              .then(() => toast.info(t('nodes.subDeleteOk', { count })))
+              .then(() => { if (canAnnounce()) toast.info(t('nodes.subDeleteOk', { count })); })
               .catch((err) => {
                 console.error('[NodesScreen] sub delete:', err);
                 toast.error(t('nodes.deleteFail'));

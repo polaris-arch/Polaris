@@ -1,3 +1,4 @@
+import { configWriteFeedback } from '@/store/config-write-feedback';
 import { MobileInfo } from '../MobileInfo';
 import { MobileSelect as MobileSelect } from '../MobileSelect';
 /**
@@ -288,13 +289,14 @@ export function AppAddPanel({ instanceId }: { instanceId: string }): ReactElemen
           closeInstance(instanceId);
           return;
         }
+        const canAnnounce = configWriteFeedback();
         await useAppStore
           .getState()
           .mutateConfigEntities([
             { collection: 'customAppPresets', entityId: preset.id, value: preset },
           ]);
         closeInstance(instanceId);
-        toast.success(tr('common.savedNamedValue', { action: tr('appAdd.title'), name: preset.name }));
+        if (canAnnounce()) toast.success(tr('common.savedNamedValue', { action: tr('appAdd.title'), name: preset.name }));
       } catch (err) {
         console.error('[mobile-app-add] save failed:', err);
         if (hasInstance(instanceId)) setNotice({ tone: 'err', text: tr('common.saveFailed') });

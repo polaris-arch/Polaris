@@ -34,6 +34,7 @@
  * 与渲染的每个文案键，移动端都要有。
  */
 
+import { configWriteFeedback } from '@/store/config-write-feedback';
 import { useRef, useState, type ReactElement } from 'react';
 import { useTranslation } from 'react-i18next';
 import { api } from '@/ipc';
@@ -195,6 +196,7 @@ export function ImportFormPanel({
         return;
       }
       const staged = editRoute('servers', stagingEnabled) === 'staged';
+      const canAnnounce = configWriteFeedback();
       let imported = admitted.length;
       if (staged) {
         const [first, ...related] = admitted.map((node): StagedEntry => {
@@ -221,7 +223,7 @@ export function ImportFormPanel({
         toast.info(
           t('nodes.importSingletonSkipped', { count: imported, skipped: rejected.length }),
         );
-      } else if (!staged) {
+      } else if (!staged && canAnnounce()) {
         toast.success(t('nodes.importOk', { count: imported }));
       }
       generation.current += 1;

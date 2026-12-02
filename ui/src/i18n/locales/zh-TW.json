@@ -518,7 +518,6 @@
     "pendingSaveBtn": "儲存",
     "pendingSaveFailed": "儲存失敗",
     "pendingSaving": "儲存中…",
-    "pendingSkippedNotRunning": "核心未執行，下次啟動生效",
     "pendingStagedAndConfig": "{{count}} 項待儲存 · 另有設定變更待套用",
     "pendingStagedAndPending": "{{staged}} 項待儲存 · 另有 {{pending}} 項待套用",
     "pendingStagedTitle": "{{count}} 項待儲存",

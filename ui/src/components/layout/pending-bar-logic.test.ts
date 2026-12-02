@@ -123,10 +123,10 @@ describe('applyOutcome（spec §2.5 Q8：applied 不再报成功）', () => {
 
   // skipped = 核未运行，没有重启在飞 → 不进 applying（否则条会卡在「应用中…」等一个永不到来的
   // proxyStarted）。变异对照：把 skipped 并进 applied 腿 → 本条转红。
-  it('skipped（核未运行）→ 回 idle + info toast', () => {
+  it('skipped（核未运行）→ 静默回 idle', () => {
     expect(applyOutcome('skipped')).toEqual({
       phase: 'idle',
-      toast: { kind: 'info', key: 'home.pendingSkippedNotRunning' },
+      toast: null,
     });
   });
 

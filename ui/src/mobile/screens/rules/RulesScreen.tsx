@@ -1,3 +1,4 @@
+import { configWriteFeedback } from '@/store/config-write-feedback';
 import { configSaveErrorText } from '@/domain/action-error-text';
 import type { AutoSelectTarget } from '@/contracts/auto-select';
 import { autoSelectChoice, autoSelectTargetLabel } from '@/domain/auto-select-choice';
@@ -434,8 +435,9 @@ export function MobileRulesScreen(): ReactElement {
         return;
       }
       try {
+        const canAnnounce = configWriteFeedback();
         await api.rules.reorder(proposedOrder, plane);
-        toast.success(tr('rules.reorderOk'));
+        if (canAnnounce()) toast.success(tr('rules.reorderOk'));
       } catch (err) {
         // 乐观更新的回滚是**静默**的：行弹回原位与「拖拽功能坏了」完全同形。
         // 排序决定命中优先级，用户以为改了实际没改 = 分流按旧优先级跑。必须报。
@@ -557,9 +559,10 @@ export function MobileRulesScreen(): ReactElement {
           });
           return;
         }
+        const canAnnounce = configWriteFeedback();
         await api.rules.add(payload, plane);
         void loadConfig(true);
-        toast.success(tr('rules.duplicated'));
+        if (canAnnounce()) toast.success(tr('rules.duplicated'));
       } catch (err) {
         console.error('[MobileRulesScreen] duplicate failed:', err);
         toast.error(tr('rules.saveFailed'));
@@ -608,6 +611,7 @@ export function MobileRulesScreen(): ReactElement {
         });
         return;
       }
+      const canAnnounce = configWriteFeedback();
       try {
         await useAppStore.getState().saveConfig({ regionRouting: next });
       } catch (err) {
@@ -618,7 +622,8 @@ export function MobileRulesScreen(): ReactElement {
         return;
       }
       // 按钮的选中态只说「选中了」，说不出「选中意味着什么」——这两条 toast 才是语义。
-      if (regionChanged) {
+      if (!canAnnounce()) return;
+      if (!reverseChanged && regionChanged) {
         const regionName =
           next.region === 'cn'
             ? tr('rules.region.cn')
@@ -639,8 +644,9 @@ export function MobileRulesScreen(): ReactElement {
     if (!getEffectiveConfig()) return;
     clearWriteError('proxyMode');
     try {
+      const canAnnounce = configWriteFeedback();
       if (await useAppStore.getState().updateProxyMode('smart', tr('home.routingSmart')) === 'saved') {
-        toast.success(tr('rules.backToSmartOk'));
+        if (canAnnounce()) toast.success(tr('rules.backToSmartOk'));
       }
     } catch (err) {
       // 失败时那条模式警告仍留在原地 —— 不报的话与「按钮失灵」同形。
@@ -803,8 +809,9 @@ export function MobileRulesScreen(): ReactElement {
       return;
     }
     try {
+      const canAnnounce = configWriteFeedback();
       await useAppStore.getState().saveConfig({ appRoutingEnabled: next });
-      toast.success(tr('common.savedValue', { value: label }));
+      if (canAnnounce()) toast.success(tr('common.savedValue', { value: label }));
     } catch (err) {
       console.error('[MobileRulesScreen] appRoutingEnabled save failed:', err);
       toast.error(tr('appPolicy.masterToggleFail'));
@@ -892,10 +899,11 @@ export function MobileRulesScreen(): ReactElement {
         return;
       }
       try {
+        const canAnnounce = configWriteFeedback();
         await useAppStore
           .getState()
           .mutateConfigEntities([{ collection: 'appRules', entityId: appId, value: next }]);
-        toast.success(tr('common.savedValue', { value: label }));
+        if (canAnnounce()) toast.success(tr('common.savedValue', { value: label }));
       } catch (err) {
         // 写失败时 store 未 patch ⇒ 触发器停在旧档，与「面板点了没反应」同形，必须报。
         console.error('[MobileRulesScreen] appRule save failed:', err);
@@ -958,13 +966,14 @@ export function MobileRulesScreen(): ReactElement {
         }
         void (async () => {
           try {
+            const canAnnounce = configWriteFeedback();
             await useAppStore.getState().mutateConfigEntities([
               { collection: 'customAppPresets', entityId: appId, value: null },
               ...(hasRule
                 ? [{ collection: 'appRules' as const, entityId: appId, value: null }]
                 : []),
             ]);
-            toast.info(tr('common.savedValue', { value: label }));
+            if (canAnnounce()) toast.info(tr('common.savedValue', { value: label }));
           } catch (err) {
             console.error('[MobileRulesScreen] remove custom app failed:', err);
             reportWriteError(`appRule:${appId}`, tr('appPolicy.removeFail'));
@@ -1141,8 +1150,9 @@ export function MobileRulesScreen(): ReactElement {
         }
         void (async () => {
           try {
+            const canAnnounce = configWriteFeedback();
             await api.ruleResources.delete(id, true);
-            toast.info(tr('resources.deleteDone'));
+            if (canAnnounce()) toast.info(tr('resources.deleteDone'));
             setSheetResId(null);
           } catch (err) {
             console.error('[MobileRulesScreen] delete resource failed:', err);
@@ -1175,8 +1185,9 @@ export function MobileRulesScreen(): ReactElement {
     confirmTwice(GEO_RESET_KEY, () => {
       void (async () => {
         try {
+          const canAnnounce = configWriteFeedback();
           await api.ruleResources.resetBuiltin('all');
-          toast.success(tr('resources.resetBuiltinDone'));
+          if (canAnnounce()) toast.success(tr('resources.resetBuiltinDone'));
         } catch (err) {
           console.error('[MobileRulesScreen] resetBuiltin failed:', err);
           toast.error(tr('resources.resetBuiltinFailed'));

@@ -459,6 +459,27 @@ describe('edit admission before creating a manual draft', () => {
     expect(store.getState().entries).toEqual([]);
   });
 
+  it('commits an offline edit without announcing a success or queuing a hot receipt', async () => {
+    const store = useStagedConfigStore;
+    await hydrateStagedConfig(CONFIG);
+    const success = vi.fn();
+    setToastImpl({ success });
+    try {
+      saveMock.mockImplementationOnce(async (candidate) => ({
+        status: 'saved', version: 'offline', config: candidate as UserConfig, savedOffline: true,
+      }));
+      const change = entry('n1', 8443);
+      expect(await store.getState().submit(change)).toBe('automatic');
+      expect(store.getState()).toMatchObject({
+        entries: [], baseVersion: 'offline', latestSavedConfig: { servers: [change.nextValue] }, savedRuntimeApply: null,
+      });
+      expect(success).not.toHaveBeenCalled();
+      expect(applyMock).not.toHaveBeenCalled();
+    } finally {
+      setToastImpl({});
+    }
+  });
+
   it('retries an edit against a concurrent unrelated metadata write', async () => {
     const store = useStagedConfigStore;
     await hydrateStagedConfig(CONFIG);

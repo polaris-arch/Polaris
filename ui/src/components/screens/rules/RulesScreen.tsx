@@ -1,3 +1,4 @@
+import { configWriteFeedback } from '@/store/config-write-feedback';
 import { autoSelectTargetLabel } from '@/domain/auto-select-choice';
 /**
  * RulesScreen —— 自定义规则屏（1:1 提取自原型 polaris-prototype.html L1869-1919 #s-rules）。
@@ -252,12 +253,13 @@ export function RulesScreen({ plane = 'route' }: { plane?: 'route' | 'dns' }) {
         return;
       }
       try {
+        const canAnnounce = configWriteFeedback();
         await api.rules.reorder(proposedOrder, plane);
         // 成功腿此前是**静默**的（只做了失败腿）。原型 `:5201` 在 `#reorder-hint` 上变绿显
         // 「已重排 · 净零，未重启内核」1.6s ——「净零」这半句是专门的安抚语：拖排序会改命中优先级，
         // 用户会担心它像别的结构性改动那样重启内核。本仓没有 `#reorder-hint` 这个宿主，
         // 落到 toast（同 §3 的整体口径：瞬时结果走 toast）。
-        toast.success(t('rules.reorderOk'));
+        if (canAnnounce()) toast.success(t('rules.reorderOk'));
       } catch (err) {
         // 乐观更新的回滚是**静默**的：行拖过去又弹回原位，与「拖拽功能坏了」完全同形。
         // 排序决定命中优先级（首个命中生效），用户以为改了实际没改 = 分流按旧优先级跑。必须报，并透出后端原因。
@@ -394,10 +396,11 @@ export function RulesScreen({ plane = 'route' }: { plane?: 'route' | 'dns' }) {
           });
           return;
         }
+        const canAnnounce = configWriteFeedback();
         await api.rules.add(payload, plane);
         // 与 RuleDialog 同款：直写成功后重拉当前平面磁盘镜像。
         void loadConfig(true);
-        toast.success(t('rules.duplicated'));
+        if (canAnnounce()) toast.success(t('rules.duplicated'));
       } catch (err) {
         console.error('[RulesScreen] duplicate failed:', err);
         toast.error(
@@ -465,6 +468,7 @@ export function RulesScreen({ plane = 'route' }: { plane?: 'route' | 'dns' }) {
         });
         return;
       }
+      const canAnnounce = configWriteFeedback();
       try {
         await useAppStore.getState().saveConfig({ regionRouting: next });
       } catch (err) {
@@ -475,7 +479,8 @@ export function RulesScreen({ plane = 'route' }: { plane?: 'route' | 'dns' }) {
       }
       // 原型 :4103 geo-region → notify('<地区> · 该地区流量直连')（中性）：按钮 .on 只说「选中了」，
       // 说不出「选中意味着什么」，这条 toast 才是语义。
-      if (regionChanged) {
+      if (!canAnnounce()) return;
+      if (!reverseChanged && regionChanged) {
         const regionName =
           next.region === 'cn'
             ? t('rules.region.cn')
@@ -508,8 +513,9 @@ export function RulesScreen({ plane = 'route' }: { plane?: 'route' | 'dns' }) {
   const handleBackToSmart = useCallback(async () => {
     if (!getEffectiveConfig()) return;
     try {
+      const canAnnounce = configWriteFeedback();
       if (await useAppStore.getState().updateProxyMode('smart', t('home.routingSmart')) === 'saved') {
-        toast.success(t('rules.backToSmartOk'));
+        if (canAnnounce()) toast.success(t('rules.backToSmartOk'));
       }
     } catch (err) {
       // 失败时 mode-warn 仍留在原地；同时报出真实原因，避免按钮看似无响应。

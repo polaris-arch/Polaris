@@ -1,3 +1,4 @@
+import { configWriteFeedback } from '@/store/config-write-feedback';
 import { applyOnDemand } from '@/components/dialogs/on-demand-field';
 /**
  * 移动端 **Cloudflare WARP 接入表**（注册 / 编辑）—— 批 3，销掉 `register:mesh-join:warp`。
@@ -320,10 +321,11 @@ export function WarpPanel({
           if (result !== 'ignored') closeInstance(instanceId);
           return;
         }
+        const canAnnounce = configWriteFeedback();
         await api.server.update(next);
         await loadConfig(true);
         closeInstance(instanceId);
-        toast.success(t('common.savedNamedValue', { action: t('warp.editTitle'), name: next.name }));
+        if (canAnnounce()) toast.success(t('common.savedNamedValue', { action: t('warp.editTitle'), name: next.name }));
         return;
       }
 

@@ -1,3 +1,4 @@
+import { configWriteFeedback } from '@/store/config-write-feedback';
 import { applyOnDemand, onDemandDraftValue } from '@/components/dialogs/on-demand-field';
 import { supportsTsAccountActions, tsAccountActionsUseNormalMain, tsLoginErrorReason } from '@/components/dialogs/ts-login-server';
 import { loginFailureReasonKey } from '@/domain/tailscale-login-progress';
@@ -306,10 +307,11 @@ export function TsSettingsPanel({
         closeInstance(instanceId);
         return;
       }
+      const canAnnounce = configWriteFeedback();
       await api.server.update(next);
       await loadConfig(true);
       closeInstance(instanceId);
-      toast.success(t('common.savedNamedValue', { action: t('ts.settingsTitle'), name: next.name }));
+      if (canAnnounce()) toast.success(t('common.savedNamedValue', { action: t('ts.settingsTitle'), name: next.name }));
     } catch (e) {
       console.error('[mobile-ts-settings] save failed');
       setNotice({ tone: 'err', text: t(tsCredentialSaveErrorKey(e)) });

@@ -14,6 +14,7 @@
  * 指针离开恢复检索高亮。常态与检索都由后端在完整活动表上按当前画布槽位投影；绘制预算从不充当
  * 检索数据源，窗口放大也不需要把完整连接数组送进 WebView。
  */
+import { configWriteFeedback } from '@/store/config-write-feedback';
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useStagedConfigStore } from '@/store/staged-config-store';
@@ -272,8 +273,9 @@ function ConnectionTopologyView({ disconnected }: ConnectionTopologyProps) {
             nextValue: { ...rule, id: entityId },
           });
         } else {
+          const canAnnounce = configWriteFeedback();
           await api.rules.add(rule, 'route');
-          toast.success(t('home.ruleAdded', { value: subject.value, action: actionLabel }));
+          if (canAnnounce()) toast.success(t('home.ruleAdded', { value: subject.value, action: actionLabel }));
         }
       } catch {
         toast.error(t('home.ruleAddFail'));

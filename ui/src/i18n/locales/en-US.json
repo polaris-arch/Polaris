@@ -518,7 +518,6 @@
     "pendingSaveBtn": "Save",
     "pendingSaveFailed": "Failed to save",
     "pendingSaving": "Saving…",
-    "pendingSkippedNotRunning": "Core not running — applies on next start",
     "pendingStagedAndConfig": "{{count}} unsaved · a config change is pending apply",
     "pendingStagedAndPending": "{{staged}} unsaved · {{pending}} pending apply",
     "pendingStagedTitle": "{{count}} unsaved change(s)",

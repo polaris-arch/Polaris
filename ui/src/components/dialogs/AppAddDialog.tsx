@@ -22,6 +22,7 @@
  * 追加，避免两个窗口各拿旧数组后整字段覆盖。
  */
 
+import { configWriteFeedback } from '@/store/config-write-feedback';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { toast } from '@/lib/error-handler';
@@ -313,11 +314,12 @@ export function AppAddDialog({ instanceId }: { instanceId: string }) {
         close();
         return;
       }
+      const canAnnounce = configWriteFeedback();
       await useAppStore.getState().mutateConfigEntities([
         { collection: 'customAppPresets', entityId: preset.id, value: preset },
       ]);
       close();
-      toast.success(t('common.savedNamedValue', { action: t('appAdd.title'), name: preset.name }));
+      if (canAnnounce()) toast.success(t('common.savedNamedValue', { action: t('appAdd.title'), name: preset.name }));
     } catch (e) {
       console.error('[AppAddDialog] save failed:', e);
       toast.error(t('common.saveFailed'));

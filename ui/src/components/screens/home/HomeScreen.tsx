@@ -2,6 +2,7 @@ import { needsHelperRecovery, revealHelperRecovery } from '@/domain/helper-recov
 import { proxyErrorReason, proxyErrorText } from '@/domain/proxy-error-text';
 import { useQualifiedLatencies } from '@/mobile/use-qualified-latencies';
 import { serverSwitchErrorCode, serverSwitchErrorText } from '@/domain/action-error-text';
+import { configWriteFeedback } from '@/store/config-write-feedback';
 import { configuredExitId } from '@/domain/actual-exit';
 import { SavedAutoSelectControls } from '@/mobile/SavedAutoSelectControls';
 /**
@@ -837,6 +838,7 @@ export function HomeScreen() {
   const applyIntercept = useCallback(
     async (v: InterceptKind, request: number, expectedOwner?: TakeoverApplyOwner) => {
       if (!diskConfig) return;
+      const canAnnounce = configWriteFeedback();
       try {
         const result = await withConfigWriteLock(async () => {
           if (request === takeoverPreviewRequest.current) {
@@ -858,7 +860,7 @@ export function HomeScreen() {
         }
         if (request !== takeoverPreviewRequest.current) return;
         if (owner) useAppStore.getState().setApplyRequested(owner);
-        if (!expectedOwner && status === 'saved' && changed && !pendingApply) {
+        if (!expectedOwner && status === 'saved' && changed && !pendingApply && !corrected && canAnnounce()) {
           const label = INTERCEPT_OPTS.find((option) => option.v === v)?.labelKey;
           if (label) toast.success(t('common.savedValue', { value: t(label) }));
         }
@@ -920,7 +922,8 @@ export function HomeScreen() {
       setRoutingBusy(true);
       try {
         const label = t(labelKey);
-        if (await updateProxyMode(v, label) === 'saved') toast.success(t('common.savedValue', { value: label }));
+        const canAnnounce = configWriteFeedback();
+        if (await updateProxyMode(v, label) === 'saved' && canAnnounce()) toast.success(t('common.savedValue', { value: label }));
       } catch (err) {
         // seg2 是受控的（跟 config 走）：写失败即按钮弹回原档，用户读作「点不动」而非「没存上」。
         console.error('[home] set routing failed:', err);

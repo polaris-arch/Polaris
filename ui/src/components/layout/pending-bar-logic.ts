@@ -214,7 +214,7 @@ export function applyOutcome(status: ApplyStatus | null | undefined, reasons?: P
         reasons?.some(reason => reason.code === 'CORE_BUNDLE_MISMATCH' && reason.path === 'runtime.protocol')
           ? 'errors.coreBundleMismatch' : 'home.pendingHotUnconfirmed' } };
     case 'skipped':
-      return { phase: 'idle', toast: { kind: 'info', key: 'home.pendingSkippedNotRunning' } };
+      return { phase: 'idle', toast: null };
     default:
       return { phase: 'failed', toast: { kind: 'error', key: 'home.pendingApplyFailed' } };
   }

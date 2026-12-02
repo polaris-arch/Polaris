@@ -540,7 +540,6 @@
     "pendingSaveBtn": "Сохранить",
     "pendingSaveFailed": "Не удалось сохранить",
     "pendingSaving": "Сохранение…",
-    "pendingSkippedNotRunning": "Ядро не запущено — применится при следующем запуске",
     "pendingStagedAndConfig": "Несохранённых: {{count}} · изменение конфигурации ожидает применения",
     "pendingStagedAndPending": "Несохранённых: {{staged}} · ожидают применения: {{pending}}",
     "pendingStagedTitle": "Несохранённых изменений: {{count}}",

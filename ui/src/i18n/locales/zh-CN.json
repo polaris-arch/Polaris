@@ -518,7 +518,6 @@
     "pendingSaveBtn": "保存",
     "pendingSaveFailed": "保存失败",
     "pendingSaving": "保存中…",
-    "pendingSkippedNotRunning": "核未运行，下次启动生效",
     "pendingStagedAndConfig": "{{count}} 项待保存 · 另有配置变更待应用",
     "pendingStagedAndPending": "{{staged}} 项待保存 · 另有 {{pending}} 项待应用",
     "pendingStagedTitle": "{{count}} 项待保存",

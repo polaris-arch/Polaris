@@ -1,3 +1,4 @@
+import { configWriteFeedback } from '@/store/config-write-feedback';
 import { visionTransportReason } from '@/domain/node-compatibility';
 import { useInputRequest } from '@/hooks/use-input-request';
 import { realityUtlsError } from '@/domain/utls';
@@ -394,6 +395,7 @@ function NodeForm({ instanceId, base, serverId, servers, initialProto }: NodeFor
         return;
       }
 
+      const canAnnounce = configWriteFeedback();
       if (isEdit && base) {
         await api.server.update(full);
       } else {
@@ -404,7 +406,7 @@ function NodeForm({ instanceId, base, serverId, servers, initialProto }: NodeFor
       // loadConfig/saveConfig 写，不刷则节点网格、规则弹窗「目标出站」下拉、detour 下拉都看不到本次改动。
       await loadConfig(true);
       closeInstance(instanceId);
-      toast.success(t('common.savedNamedValue', { action: t(isEdit ? 'node.editTitle' : 'node.addTitle'), name: full.name }));
+      if (canAnnounce()) toast.success(t('common.savedNamedValue', { action: t(isEdit ? 'node.editTitle' : 'node.addTitle'), name: full.name }));
     } catch (e) {
       console.error('[NodeDialog] save failed:', e);
       const codecGroup = e instanceof ProtoCodecError && e.field ? nodeFieldGroup(proto, e.field) : null;

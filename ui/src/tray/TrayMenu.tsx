@@ -580,10 +580,7 @@ export default function TrayMenu() {
           noticeActionFailure(t('tray.groupMode'), result.status);
         } else if (result.runtimeApply?.pendingApply) {
           setNotice(t('tray.manageInMain'));
-        } else if (
-          result.savedOffline
-          || (result.runtimeApply?.status === 'hotApplied' && result.runtimeApply.configurationDurable === true)
-        ) {
+        } else if (result.runtimeApply?.status === 'hotApplied' && result.runtimeApply.configurationDurable === true) {
           const label = MODES.find((option) => option.v === mode);
           if (label) setNotice(t(label.k));
         }

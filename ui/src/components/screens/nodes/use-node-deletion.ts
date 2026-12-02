@@ -1,3 +1,4 @@
+import { configWriteFeedback } from '@/store/config-write-feedback';
 import { useCallback, useRef } from 'react';
 import type { TFunction } from 'i18next';
 import { useDialogStore, type DialogDesc } from '@/components/dialogs/dialog-store';
@@ -81,9 +82,10 @@ export function useNodeDeletion({
           stagedEntries,
           'servers'
         );
+        const canAnnounce = configWriteFeedback();
         if (split.backend.length === 0) {
           split.revertEntryIds.forEach(revertStaged);
-          toast.info(t('nodes.deleteSuccess'));
+          if (canAnnounce()) toast.info(t('nodes.deleteSuccess'));
           return;
         }
 
@@ -109,7 +111,7 @@ export function useNodeDeletion({
         );
         void api.server
           .delete(id, fallback)
-          .then(() => toast.info(t('nodes.deleteSuccess')))
+          .then(() => { if (canAnnounce()) toast.info(t('nodes.deleteSuccess')); })
           .catch((err) => {
             console.error('[NodesScreen] delete:', err);
             toast.error(t('nodes.deleteFail'));
@@ -150,6 +152,7 @@ export function useNodeDeletion({
               );
               split.revertEntryIds.forEach(revertStaged);
               const routes = partitionNodeDeleteRoutes(diskServers, split.backend, nodeDeletePolicy);
+              const canAnnounce = configWriteFeedback();
               if (routes.staged.length > 0) {
                 if (await submitServerDeletions(routes.staged, new Set([node.id])) !== 'automatic') return;
               } else if (split.backend.length > 0) {
@@ -161,7 +164,7 @@ export function useNodeDeletion({
                 );
                 await api.server.delete(id, fallback);
               }
-              toast.info(opts.okToast);
+              if (routes.staged.length === 0 && canAnnounce()) toast.info(opts.okToast);
               if (hasInstance(confirmId)) {
                 closeInstance(confirmId);
                 opts.afterDelete?.();
@@ -214,6 +217,7 @@ export function useNodeDeletion({
           split.backend,
           nodeDeletePolicy
         );
+        const canAnnounce = configWriteFeedback();
         try {
           if (routes.directIds.length > 0) {
             const removedIds = new Set([...stagedDeleted, ...ids]);
@@ -235,7 +239,7 @@ export function useNodeDeletion({
           }
           exitBatch();
           const completed = routes.directIds.length + split.revertEntryIds.length;
-          if (completed > 0) toast.info(t('nodes.batchDeleteOk', { count: completed }));
+          if (completed > 0 && routes.staged.length === 0 && canAnnounce()) toast.info(t('nodes.batchDeleteOk', { count: completed }));
         } catch (err) {
           console.error('[NodesScreen] batch delete failed:', err);
           toast.error(t('nodes.deleteFail'));

@@ -39,6 +39,7 @@
  *     无占位 markup；逐字复现故不额外发明空态提示。
  */
 
+import { configWriteFeedback } from '@/store/config-write-feedback';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { api } from '@/ipc';
@@ -536,8 +537,9 @@ export function LogsScreen() {
         return;
       }
       try {
+        const canAnnounce = configWriteFeedback();
         await saveConfig({ logLevel: v });
-        toast.success(t('home.pendingSavedLogLevel', { level: v.toUpperCase() }));
+        if (canAnnounce()) toast.success(t('home.pendingSavedLogLevel', { level: v.toUpperCase() }));
       } catch (err) {
         console.error('[logs] set level failed:', err);
         toast.error(t('common.saveFailed'));

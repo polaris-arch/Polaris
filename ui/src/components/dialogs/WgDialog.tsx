@@ -10,6 +10,7 @@
  * 由 `buildWgServer` 组装。R1：`key` 绑 serverId（见导出包装）+ useState 同步初始化。
  */
 
+import { configWriteFeedback } from '@/store/config-write-feedback';
 import { useCallback, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { toast } from '@/lib/error-handler';
@@ -225,6 +226,7 @@ function WgForm({ instanceId, base }: { instanceId: string; base?: ServerConfig 
         close();
         return;
       }
+      const canAnnounce = configWriteFeedback();
       if (isEdit && base) {
         await api.server.update(server);
       } else {
@@ -233,7 +235,7 @@ function WgForm({ instanceId, base }: { instanceId: string; base?: ServerConfig 
       }
       void loadConfig(true);
       close();
-      toast.success(t('common.savedNamedValue', { action: t(isEdit ? 'wg.editTitle' : 'wg.addTitle'), name: server.name }));
+      if (canAnnounce()) toast.success(t('common.savedNamedValue', { action: t(isEdit ? 'wg.editTitle' : 'wg.addTitle'), name: server.name }));
     } catch (e) {
       console.error('[WgDialog] save failed:', e);
       toast.error(t('common.saveFailed'));

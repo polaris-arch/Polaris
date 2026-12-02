@@ -26,6 +26,7 @@
  * 本模块不认识 React 之外的 UI：确认与回显都由调用方以闭包传进来，故它在 node 环境下可直测。
  */
 
+import { configWriteFeedback } from '@/store/config-write-feedback';
 import { useCallback, useRef } from 'react';
 import type { ServerConfig, SubscriptionConfig } from '@/contracts/types';
 import { api } from '@/ipc';
@@ -161,10 +162,11 @@ export function useMobileNodeDeletion(deps: MobileDeletionDeps): MobileDeletion 
   const runDeleteOne = useCallback(
     async (server: ServerConfig, opts?: MobileWarpRemovalOptions): Promise<void> => {
       const okText = opts?.okText ?? t('nodes.deleteSuccess');
-      const done = (completed: boolean): void => {
+      const canAnnounce = configWriteFeedback();
+      const done = (completed: boolean, direct = true): void => {
         clearNotice();
         if (completed) {
-          toast.success(okText);
+          if (direct && canAnnounce()) toast.success(okText);
           opts?.afterDelete?.();
         }
       };
@@ -181,7 +183,7 @@ export function useMobileNodeDeletion(deps: MobileDeletionDeps): MobileDeletion 
         await runWrite(
           async () => {
             const result = await submitServerDeletions(routes.staged, new Set([server.id]));
-            if (result !== 'ignored') done(opts !== undefined && result === 'automatic');
+            if (result !== 'ignored') done(opts !== undefined && result === 'automatic', false);
           },
           () => t('nodes.deleteFail'),
         );
@@ -288,6 +290,7 @@ export function useMobileNodeDeletion(deps: MobileDeletionDeps): MobileDeletion 
           const routes = partitionNodeDeleteRoutes(diskServers, split.backend, policy);
           void runWrite(
             async () => {
+              const canAnnounce = configWriteFeedback();
               if (routes.directIds.length > 0) {
                 const removedIds = new Set([...stagedDeleted, ...ids]);
                 const fallback = fallbackExitAfterDelete(
@@ -307,7 +310,7 @@ export function useMobileNodeDeletion(deps: MobileDeletionDeps): MobileDeletion 
               exitBatch();
               clearNotice();
               const completed = routes.directIds.length + split.revertEntryIds.length;
-              if (completed > 0) toast.success(t('nodes.batchDeleteOk', { count: completed }));
+              if (completed > 0 && routes.staged.length === 0 && canAnnounce()) toast.success(t('nodes.batchDeleteOk', { count: completed }));
             },
             () => t('nodes.deleteFail'),
           );
@@ -366,9 +369,10 @@ export function useMobileNodeDeletion(deps: MobileDeletionDeps): MobileDeletion 
               const fallback = fallbackExitAfterDelete(
                 latest, selected, removedIds, useLatencyStore.getState().latencyMap,
               );
+              const canAnnounce = configWriteFeedback();
               await api.subscription.delete(sub.id, fallback);
               clearNotice();
-              toast.success(t('nodes.subDeleteOk', { count }));
+              if (canAnnounce()) toast.success(t('nodes.subDeleteOk', { count }));
             },
             () => t('nodes.deleteFail'),
           );

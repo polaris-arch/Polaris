@@ -1,3 +1,4 @@
+import { configWriteFeedback } from '@/store/config-write-feedback';
 import { prepareRuleAppend } from '@/lib/use-rule-append';
 /** `RuleSubjectMenuItems`：连接页与拓扑共用的“把观测对象写入规则”菜单项；追加写入只保留这一条执行腿。 */
 import { useCallback, useMemo } from 'react';
@@ -79,9 +80,10 @@ export function RuleSubjectMenuItems({
             nextValue: next,
           });
         } else {
+          const canAnnounce = configWriteFeedback();
           await api.rules.update(next, 'route', base);
           void loadConfig(true);
-          toast.success(t('rules.appendDone', { value: subject.value, rule: label }));
+          if (canAnnounce()) toast.success(t('rules.appendDone', { value: subject.value, rule: label }));
         }
       } catch {
         toast.error(t('rules.appendFail'));

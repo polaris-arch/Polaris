@@ -540,7 +540,6 @@
     "pendingSaveBtn": "ذخیره",
     "pendingSaveFailed": "ذخیره ناموفق بود",
     "pendingSaving": "در حال ذخیره…",
-    "pendingSkippedNotRunning": "هسته در حال اجرا نیست — در راه‌اندازی بعدی اعمال می‌شود",
     "pendingStagedAndConfig": "{{count}} ذخیره‌نشده · یک تغییر پیکربندی در انتظار اعمال است",
     "pendingStagedAndPending": "{{staged}} ذخیره‌نشده · {{pending}} در انتظار اعمال",
     "pendingStagedTitle": "{{count}} تغییر ذخیره‌نشده",

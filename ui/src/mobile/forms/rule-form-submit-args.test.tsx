@@ -139,20 +139,30 @@ describe('⓪ 自检：两枚探针都是活的（否则下面每条都是空跑
     expect(args.base).toBeUndefined();
   });
 
-  it('reports the named disk save only when the actual submit outcome says saved', () => {
+  it.each([
+    [true, true, 7, true],
+    [false, false, 7, false],
+    [false, true, 8, false],
+    [true, false, 7, false],
+    [true, true, 8, false],
+  ])('reports named save only within the original running session (%s to %s, generation %i)', (running, stillRunning, generation, expected) => {
     const notify = vi.spyOn(toast, 'success').mockImplementation(() => undefined);
     try {
       const name = '存量规则。';
+      useAppStore.setState({ proxyStatus: { running, mainGeneration: 7 } });
       const args = mountAndSubmit(<RuleFormPanel instanceId="outcome" ruleId="r1" initialPlane="route" />, { rules: [ruleOf({ remarks: name })] });
       const close = args.close as (outcome: 'saved' | 'submitted') => void;
       close('submitted');
       expect(notify).not.toHaveBeenCalled();
+      useAppStore.setState({ proxyStatus: { running: stillRunning, mainGeneration: generation } });
       close('saved');
       const message = i18n.t('common.savedNamedValue', { action: i18n.t('rules.editTitle'), name });
       expect(message).toContain(name);
-      expect(notify).toHaveBeenCalledExactlyOnceWith(message);
+      if (expected) expect(notify).toHaveBeenCalledExactlyOnceWith(message);
+      else expect(notify).not.toHaveBeenCalled();
     } finally {
       notify.mockRestore();
+      useAppStore.setState({ proxyStatus: null });
     }
   });
 });

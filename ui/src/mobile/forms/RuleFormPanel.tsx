@@ -1,3 +1,4 @@
+import { configWriteFeedback } from '@/store/config-write-feedback';
 import { useInputRequest } from '@/hooks/use-input-request';
 import { autoSelectChoice, autoSelectTargetLabel } from '@/domain/auto-select-choice';
 import { autoSelectTarget } from '@/domain/auto-select-target';
@@ -413,6 +414,7 @@ export function RuleFormPanel({
   const submit = (): void => {
     if (submitting) return;
     setNotice(undefined);
+    const canAnnounce = configWriteFeedback();
     void submitRule({
       isCurrent: beginSubmit(),
       t,
@@ -444,7 +446,7 @@ export function RuleFormPanel({
       submitEdit,
       close: (outcome) => {
         closeInstance(instanceId);
-        if (outcome === 'saved') {
+        if (outcome === 'saved' && canAnnounce()) {
           const operation = tr(isEdit ? 'rules.editTitle' : 'rules.newTitle');
           toast.success(tr('common.savedNamedValue', { action: operation, name: name.trim() }));
         }

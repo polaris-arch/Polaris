@@ -1,3 +1,4 @@
+import { configWriteFeedback } from '@/store/config-write-feedback';
 import { useSubscriptionUserAgent } from '@/hooks/use-subscription-user-agent';
 import { MobileSubscriptionUserAgentHint } from './SubscriptionUserAgentHint';
 import { isSavedEditProgress, presentSubscriptionRefreshResult, subscriptionCreateProgressText, subscriptionEditProgressText } from '@/domain/subscription-refresh';
@@ -268,13 +269,14 @@ export function SubFormPanel({
         });
         // Unmount while listener registration was pending must not start a mutation.
         if (!isCurrentRequest()) return;
+        const canAnnounce = configWriteFeedback();
         const result = await api.subscription.update(next, editRequestId);
         if (result.saved !== true || result.editRequestId !== editRequestId) throw new Error('subscription-edit-result-invalid');
         saved = true;
         await loadConfig(true);
         // Closing a view never cancels a native save; a stale reply cannot close newer edits.
         if (!isCurrentEdit() || result.publication === 'superseded' || result.refresh?.superseded) return;
-        toast.success(t('sub.updated'));
+        if (result.publication !== 'failed' && !result.refresh && canAnnounce()) toast.success(t('sub.updated'));
         if (result.publication === 'failed') toast.error(t('feedback.subscriptionSaved'), t('feedback.followupIncomplete'));
         if (result.refresh) presentSubscriptionRefreshResult(result.refresh, t);
         closeInstance(instanceId);
