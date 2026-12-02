@@ -463,10 +463,6 @@ const REGISTRY: readonly PromiseRow[] = [
     },
   },
   {
-    snippet: '按平台自动处理局域网 / 组网的路由放行',
-    evidence: { kind: 'config-key', key: 'autoRoute' },
-  },
-  {
     snippet: '每行一个后缀（自动补前导点）',
     evidence: {
       kind: 'anchor',

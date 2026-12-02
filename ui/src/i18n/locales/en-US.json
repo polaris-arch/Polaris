@@ -1127,7 +1127,7 @@
       "switchOnHome": "Switch on the home screen →",
       "takeoverBlock": "TUN takeover",
       "autoRoute": "Auto route",
-      "autoRouteDesc": "Automatically opens LAN and mesh routes for the current platform.",
+      "autoRouteDesc": "Controls whether TUN configures system routes. The routes depend on the platform and your settings.",
       "strictRoute": "Strict route",
       "strictRouteDesc": "Adds restrictions on traffic bypassing TUN. Linux restricts only disabled address families. Try turning it off if LAN, VM or other VPN connections fail.",
       "natType": "NAT type",

@@ -1127,7 +1127,7 @@
       "switchOnHome": "在主頁切換 →",
       "takeoverBlock": "TUN 接管",
       "autoRoute": "自動路由",
-      "autoRouteDesc": "依目前平台自動放行區域網路和組網路由。",
+      "autoRouteDesc": "控制是否由 TUN 設定系統路由。實際路由取決於目前的平台與設定。",
       "strictRoute": "嚴格路由",
       "strictRouteDesc": "額外限制繞過 TUN 的流量。Linux 僅限制未啟用的位址族；區域網路、虛擬機器或其他 VPN 異常時可嘗試關閉。",
       "natType": "NAT 類型",
