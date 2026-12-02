@@ -95,9 +95,8 @@ impl ProxyRuntime {
             return;
         }
         self.revoke_protected_physical_root();
-        // 网络场景命中态：旧网络的结果先作废（未知），canary 探测任务被唤醒立即重探。放在最前：
-        // 下面几条腿可能 await 很久或调度重启，命中态不该在这期间继续显示旧网络的判定。
-        self.invalidate_network_canary();
+        // Wake the Wi-Fi probe before DNS reconciliation or a possible Core restart.
+        self.invalidate_network_canary(&impact);
         let previous = self
             .runtime_binding_state
             .lock()

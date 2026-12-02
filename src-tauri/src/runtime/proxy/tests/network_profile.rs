@@ -365,7 +365,20 @@ async fn canary_matches_flow_into_resolved_sources_and_reset_on_stop() {
     );
 
     let before = signals.load(std::sync::atomic::Ordering::SeqCst);
-    rt.invalidate_network_canary();
+    let default_route = polaris_platform_events::monitor_line_impact(
+        Platform::Linux,
+        "[ROUTE]default via 192.0.2.1",
+        None,
+    )
+    .unwrap();
+    rt.invalidate_network_canary(&default_route);
+    assert_eq!(matched(&rt), vec![Value::Bool(true), Value::Null]);
+    assert_eq!(signals.load(std::sync::atomic::Ordering::SeqCst), before);
+
+    rt.invalidate_network_canary(&polaris_platform_events::NetworkChangeImpact {
+        interface: true,
+        ..default_route
+    });
     assert_eq!(
         matched(&rt),
         vec![Value::Null, Value::Null],
@@ -427,12 +440,12 @@ fn network_canary_is_wired_into_lifecycle_legs() {
     );
     let change = compact("    async fn handle_network_change(");
     let invalidate = change
-        .find("self.invalidate_network_canary();")
-        .expect("网络变化必须作废命中态");
+        .find("self.invalidate_network_canary(&impact);")
+        .expect("网络变化必须重探命中态");
     let first_await = change.find(".await").expect("切片自检：该方法体内有 await");
     assert!(
         invalidate < first_await,
-        "网络变化必须在任何 await 之前作废命中态"
+        "网络变化必须在任何 await 之前唤醒探测"
     );
 }
 

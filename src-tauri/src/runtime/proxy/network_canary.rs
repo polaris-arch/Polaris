@@ -9,6 +9,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
 use polaris_config_engine::builder::network_env::{NetworkCanary, NetworkCanaryPlan};
+use polaris_platform_events::NetworkChangeImpact;
 use tokio::sync::Notify;
 
 use super::ProxyRuntime;
@@ -76,8 +77,20 @@ impl NetworkCanaryState {
         changed
     }
 
-    /// 网络变化：已知结果全部作废（未知），唤醒探测任务立即重探。返回对外可见状态是否变了。
-    pub(super) fn invalidate(&self) -> bool {
+    /// Request a fresh Wi-Fi observation. A default-route change preserves both the displayed
+    /// result and any probe in progress. Events that may change association clear and fence both.
+    fn invalidate(&self, impact: &NetworkChangeImpact) -> bool {
+        if impact.route
+            && !impact.interface
+            && !impact.route_unknown
+            && impact
+                .route_prefixes
+                .iter()
+                .all(|prefix| prefix.prefix_len() == 0)
+        {
+            self.wake.notify_waiters();
+            return false;
+        }
         let mut inner = self.lock();
         inner.round = inner.round.wrapping_add(1);
         let changed = inner.matches.values().any(Option::is_some);
@@ -259,9 +272,9 @@ impl ProxyRuntime {
         }
     }
 
-    /// 网络变化：先把命中态置为未知（不拿旧网络的结果冒充新网络），再由探测任务立即重探。
-    pub(super) fn invalidate_network_canary(&self) {
-        if self.network_canary.invalidate() {
+    /// Request a fresh Wi-Fi observation on desktop network changes.
+    pub(super) fn invalidate_network_canary(&self, impact: &NetworkChangeImpact) {
+        if self.network_canary.invalidate(impact) {
             self.emit_network_profile_match_changed();
         }
     }

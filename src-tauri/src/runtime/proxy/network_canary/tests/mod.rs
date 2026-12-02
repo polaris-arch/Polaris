@@ -81,7 +81,13 @@ fn state_transitions_unknown_on_arm_invalidate_and_disarm() {
     assert_eq!(state.matched("np-a", &["Office".into()]), Some(true));
     assert_eq!(state.matched("np-b", &["Office".into()]), Some(false));
 
-    assert!(state.invalidate(), "网络变化：已知结果作废 ⇒ 状态变化");
+    assert!(
+        state.invalidate(&NetworkChangeImpact {
+            interface: true,
+            ..Default::default()
+        }),
+        "网络变化：已知结果作废 ⇒ 状态变化"
+    );
     assert_eq!(state.matched("np-a", &["Office".into()]), None);
     assert_eq!(state.matched("np-b", &["Office".into()]), None);
     assert!(
@@ -130,11 +136,27 @@ async fn probe_loop_reprobes_on_network_change_and_exits_on_stop() {
     assert_eq!(state.matched("np-b", &["Office".into()]), Some(false));
     assert_eq!(changes.load(Ordering::SeqCst), 1, "首轮结果 ⇒ 一次变更信号");
 
+    let asked_before = stub.asked.load(Ordering::SeqCst);
+    assert!(!state.invalidate(&NetworkChangeImpact {
+        route: true,
+        ..Default::default()
+    }));
+    until(|| stub.asked.load(Ordering::SeqCst) == asked_before + 2).await;
+    assert_eq!(state.matched("np-a", &["Office".into()]), Some(true));
+    assert_eq!(
+        changes.load(Ordering::SeqCst),
+        1,
+        "same results emit no event"
+    );
+
     // 网络变化：立即置未知，且**不等周期**就重探出新结果。
     stub.set("p0.np-canary.polaris.invalid", Some(false));
     stub.set("p1.np-canary.polaris.invalid", Some(true));
     let asked_before = stub.asked.load(Ordering::SeqCst);
-    assert!(state.invalidate());
+    assert!(state.invalidate(&NetworkChangeImpact {
+        interface: true,
+        ..Default::default()
+    }));
     assert_eq!(
         state.matched("np-a", &["Office".into()]),
         None,
@@ -177,24 +199,53 @@ async fn probe_loop_reprobes_on_network_change_and_exits_on_stop() {
     until(|| task2.is_finished()).await;
 }
 
-/// 查询超时 / 应答畸形 ⇒ 未知（不当成「未命中」）。
+/// A probe with no evidence must publish unknown even during repeated default-route events.
 #[tokio::test(start_paused = true)]
 async fn unanswered_query_stays_unknown_not_miss() {
     let state = Arc::new(NetworkCanaryState::default());
     let stub = Stub::default();
-    stub.set("p0.np-canary.polaris.invalid", None);
-    let (session, _) = state.arm(Some(plan(&["np-a"])));
+    let signals = Arc::new(AtomicUsize::new(0));
+    stub.set("p0.np-canary.polaris.invalid", Some(true));
+    let (session, _) = state.arm(Some(plan(&["np-a", "np-b", "np-c"])));
     let task = {
-        let (state, stub) = (Arc::clone(&state), stub.clone());
+        let (state, stub, signals) = (Arc::clone(&state), stub.clone(), Arc::clone(&signals));
         tokio::spawn(async move {
-            run_canary_probe(&state, session, CANARY_PROBE_INTERVAL, stub.query(), || {}).await;
+            run_canary_probe(
+                &state,
+                session,
+                CANARY_PROBE_INTERVAL,
+                |addr, domain| {
+                    let answer = stub.query()(addr, domain);
+                    async move {
+                        tokio::time::sleep(CANARY_QUERY_TIMEOUT).await;
+                        answer.await
+                    }
+                },
+                || {
+                    signals.fetch_add(1, Ordering::SeqCst);
+                },
+            )
+            .await;
         })
     };
-    until(|| stub.asked.load(Ordering::SeqCst) >= 1).await;
-    tokio::task::yield_now().await;
+
+    tokio::time::sleep(Duration::from_secs(3)).await;
+    assert_eq!(state.matched("np-a", &["Office".into()]), Some(true));
+    stub.set("p0.np-canary.polaris.invalid", None);
+    let default_route = NetworkChangeImpact {
+        route: true,
+        ..Default::default()
+    };
+    assert!(!state.invalidate(&default_route));
+    tokio::time::sleep(Duration::from_secs(2)).await;
+    assert!(!state.invalidate(&default_route));
+    assert_eq!(state.matched("np-a", &["Office".into()]), Some(true));
+    tokio::time::sleep(Duration::from_secs(2)).await;
+    assert!(!state.invalidate(&default_route));
     assert_eq!(state.matched("np-a", &["Office".into()]), None);
+    assert_eq!(signals.load(Ordering::SeqCst), 2);
     state.disarm();
-    until(|| task.is_finished()).await;
+    task.await.unwrap();
 }
 
 #[test]
