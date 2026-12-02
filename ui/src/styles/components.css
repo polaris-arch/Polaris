@@ -1138,7 +1138,7 @@ button.info-i[data-tip-activate]{ width:24px; height:24px; padding:0; cursor:poi
 .plat-warn.dns-takeover-warning{ display:flex; flex-direction:column; align-items:stretch; gap:4px; }
 .dns-takeover-warning p{ margin:0; }
 .dns-takeover-warning ul{ display:grid; gap:2px 2em; margin:0; padding-inline-start:1.25em; list-style:disc; user-select:text; }
-.dns-takeover-warning li{ min-inline-size:0; overflow-wrap:anywhere; }
+.dns-takeover-warning li{ min-width:0; overflow-wrap:anywhere; }
 
 /* 生效排除面列表（SettingsTun §3.5）：只读结果，不是可编辑清单 —— 故用无边框紧凑行，
    与上面两个 ListEditor 在视觉上区分开，避免被当成"还能在这里改"。 */
