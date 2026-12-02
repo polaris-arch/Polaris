@@ -390,7 +390,7 @@ pub(super) async fn run_connections_stream(
     let mut last_sig: Option<String> = None;
     let mut offline_sent = false;
     let mut offline_detail_was_open = false;
-    let mut oversized_at: Option<(u64, u64, Option<String>)> = None;
+    let mut oversized_at: Option<((u64, u64), Option<String>)> = None;
     // 每个连接任务出生即欠一帧新代 reset；编号来自跨任务 owner，不随此 future 重建而回退。
     if !begin_detail_generation(&lifecycle, task_epoch, &mut detail_pending) {
         return;
@@ -481,23 +481,17 @@ pub(super) async fn run_connections_stream(
                         .is_some_and(|b| b.is_closed()))
         };
         let snapshot_key = (generation, *gate.state.epoch.borrow());
+        let observed_epoch = target.observed_epoch();
         if oversized_at
             .as_ref()
-            .is_some_and(|(generation, demand, epoch)| {
-                (*generation, *demand) == snapshot_key
-                    && epoch.as_deref() == target.observed_epoch()
-            })
+            .is_some_and(|(key, epoch)| *key == snapshot_key && epoch.as_deref() == observed_epoch)
         {
             tokio::time::sleep(PARK_RECHECK_INTERVAL).await;
             continue;
         }
         let mut park_oversized = |gate: &StreamGate, pending: &mut PendingDetailUpdate| {
             log::warn!("连接流：快照超过传输大小上限");
-            oversized_at = Some((
-                snapshot_key.0,
-                snapshot_key.1,
-                target.observed_epoch().map(str::to_owned),
-            ));
+            oversized_at = Some((snapshot_key, observed_epoch.map(str::to_owned)));
             let demand_epoch = *gate.state.epoch.borrow();
             if demand_epoch != snapshot_key.1
                 || !gate.topic_open(Topic::Detail)
@@ -877,7 +871,11 @@ pub(super) async fn run_connections_stream(
         }
         log::debug!("连接流已断开（待重订阅）");
         #[cfg(target_os = "android")]
-        if awaiting_snapshot && oversized_at != Some(snapshot_key) {
+        if awaiting_snapshot
+            && oversized_at
+                .as_ref()
+                .is_none_or(|(key, _)| *key != snapshot_key)
+        {
             tokio::time::sleep(PARK_RECHECK_INTERVAL).await;
         }
     }
