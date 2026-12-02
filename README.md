@@ -30,15 +30,9 @@
 
 ## 界面预览
 
+### 桌面端
+
 ![桌面首页](docs/screenshots/home.png)
-
-<p align="center">
-<img src="docs/screenshots/mobile-home.png" width="235" alt="移动首页">
-<img src="docs/screenshots/mobile-nodes.png" width="235" alt="节点与订阅">
-<img src="docs/screenshots/mobile-rules.png" width="235" alt="分流规则">
-</p>
-
-界面由 Polaris 前端使用示例数据渲染；移动图展示应用内界面，不包含系统原生控件。
 
 <details>
 <summary>更多桌面界面</summary>
@@ -49,6 +43,25 @@
 <img src="docs/screenshots/settings.png" width="46%" alt="设置">
 
 </details>
+
+### 移动端
+
+**Android 竖屏**
+
+<p align="center">
+<img src="docs/screenshots/mobile-home.png" width="30%" alt="移动首页">
+<img src="docs/screenshots/mobile-nodes.png" width="30%" alt="节点与订阅">
+<img src="docs/screenshots/mobile-rules.png" width="30%" alt="分流规则">
+</p>
+
+<details>
+<summary>iPhone Duo 展开布局（模拟）</summary>
+
+<img src="docs/screenshots/mobile-iphone-duo.png" width="640" alt="iPhone Duo 展开时的活动页，右侧为应用导航。">
+
+</details>
+
+截图使用 Polaris 前端和示例数据渲染。Duo 使用模拟窗口数据，不含 iOS 系统控件。
 
 ## 功能
 

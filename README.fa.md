@@ -32,15 +32,9 @@
 
 ## پیش‌نمایش رابط
 
+### رایانه
+
 ![صفحهٔ اصلی رایانه](docs/screenshots/home.png)
-
-<p align="center">
-<img src="docs/screenshots/mobile-home.png" width="235" alt="صفحهٔ اصلی موبایل">
-<img src="docs/screenshots/mobile-nodes.png" width="235" alt="گره‌ها و اشتراک‌ها">
-<img src="docs/screenshots/mobile-rules.png" width="235" alt="قواعد مسیریابی">
-</p>
-
-رابط Polaris با داده‌های نمونه نمایش داده شده است. تصاویر موبایل رابط درون برنامه را نشان می‌دهند، نه کنترل‌های سیستم‌عامل.
 
 <details>
 <summary>صفحه‌های بیشتر رایانه</summary>
@@ -51,6 +45,25 @@
 <img src="docs/screenshots/settings.png" width="46%" alt="تنظیمات">
 
 </details>
+
+### موبایل
+
+**اندروید در حالت عمودی**
+
+<p align="center">
+<img src="docs/screenshots/mobile-home.png" width="30%" alt="صفحهٔ اصلی موبایل">
+<img src="docs/screenshots/mobile-nodes.png" width="30%" alt="گره‌ها و اشتراک‌ها">
+<img src="docs/screenshots/mobile-rules.png" width="30%" alt="قواعد مسیریابی">
+</p>
+
+<details>
+<summary>چیدمان بازشدهٔ iPhone Duo (شبیه‌سازی)</summary>
+
+<img src="docs/screenshots/mobile-iphone-duo.png" width="640" alt="صفحهٔ فعالیت در حالت بازشدهٔ iPhone Duo، با نوار پیمایش در سمت راست.">
+
+</details>
+
+تصاویر با رابط Polaris و داده‌های نمونه تهیه شده‌اند. در پیش‌نمایش Duo ابعاد پنجره شبیه‌سازی شده‌اند و کنترل‌های سیستمی iOS نمایش داده نمی‌شوند.
 
 ## قابلیت‌ها
 

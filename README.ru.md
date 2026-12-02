@@ -30,15 +30,9 @@
 
 ## Интерфейс
 
+### Компьютер
+
 ![Главный экран на ПК](docs/screenshots/home.png)
-
-<p align="center">
-<img src="docs/screenshots/mobile-home.png" width="235" alt="Главный экран">
-<img src="docs/screenshots/mobile-nodes.png" width="235" alt="Узлы и подписки">
-<img src="docs/screenshots/mobile-rules.png" width="235" alt="Правила маршрутизации">
-</p>
-
-Снимки сделаны в интерфейсе Polaris с демонстрационными данными. На мобильных снимках показан интерфейс приложения без системных элементов.
 
 <details>
 <summary>Другие экраны на ПК</summary>
@@ -49,6 +43,25 @@
 <img src="docs/screenshots/settings.png" width="46%" alt="Настройки">
 
 </details>
+
+### Мобильные устройства
+
+**Android в портретной ориентации**
+
+<p align="center">
+<img src="docs/screenshots/mobile-home.png" width="30%" alt="Главный экран">
+<img src="docs/screenshots/mobile-nodes.png" width="30%" alt="Узлы и подписки">
+<img src="docs/screenshots/mobile-rules.png" width="30%" alt="Правила маршрутизации">
+</p>
+
+<details>
+<summary>iPhone Duo в раскрытом виде (имитация)</summary>
+
+<img src="docs/screenshots/mobile-iphone-duo.png" width="640" alt="Экран активности на раскрытом iPhone Duo с навигацией справа.">
+
+</details>
+
+Снимки сделаны в интерфейсе Polaris с демонстрационными данными. В превью Duo геометрия окна имитируется, системные элементы iOS не показаны.
 
 ## Возможности
 

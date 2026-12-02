@@ -30,15 +30,9 @@
 
 ## 介面預覽
 
+### 桌面版
+
 ![桌面首頁](docs/screenshots/home.png)
-
-<p align="center">
-<img src="docs/screenshots/mobile-home.png" width="235" alt="行動版首頁">
-<img src="docs/screenshots/mobile-nodes.png" width="235" alt="節點與訂閱">
-<img src="docs/screenshots/mobile-rules.png" width="235" alt="分流規則">
-</p>
-
-介面由 Polaris 前端使用範例資料算繪；行動版截圖呈現 App 內介面，不含系統原生控制項。
 
 <details>
 <summary>更多桌面介面</summary>
@@ -49,6 +43,25 @@
 <img src="docs/screenshots/settings.png" width="46%" alt="設定">
 
 </details>
+
+### 行動版
+
+**Android 直向**
+
+<p align="center">
+<img src="docs/screenshots/mobile-home.png" width="30%" alt="行動版首頁">
+<img src="docs/screenshots/mobile-nodes.png" width="30%" alt="節點與訂閱">
+<img src="docs/screenshots/mobile-rules.png" width="30%" alt="分流規則">
+</p>
+
+<details>
+<summary>iPhone Duo 展開版面（模擬）</summary>
+
+<img src="docs/screenshots/mobile-iphone-duo.png" width="640" alt="iPhone Duo 展開時的活動頁面，右側為 App 導覽。">
+
+</details>
+
+截圖以 Polaris 前端和範例資料呈現。Duo 使用模擬視窗資料，不含 iOS 系統控制項。
 
 ## 功能
 

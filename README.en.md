@@ -30,15 +30,9 @@ Download installers from [GitHub Releases](https://github.com/polaris-arch/Polar
 
 ## Interface preview
 
+### Desktop
+
 ![Desktop home](docs/screenshots/home.png)
-
-<p align="center">
-<img src="docs/screenshots/mobile-home.png" width="235" alt="Mobile home">
-<img src="docs/screenshots/mobile-nodes.png" width="235" alt="Nodes and subscriptions">
-<img src="docs/screenshots/mobile-rules.png" width="235" alt="Routing rules">
-</p>
-
-App UI rendered from Polaris frontend code with sample data. Mobile screenshots show the in-app interface, not native system controls.
 
 <details>
 <summary>More desktop screens</summary>
@@ -49,6 +43,25 @@ App UI rendered from Polaris frontend code with sample data. Mobile screenshots 
 <img src="docs/screenshots/settings.png" width="46%" alt="Settings">
 
 </details>
+
+### Mobile
+
+**Android portrait**
+
+<p align="center">
+<img src="docs/screenshots/mobile-home.png" width="30%" alt="Mobile home">
+<img src="docs/screenshots/mobile-nodes.png" width="30%" alt="Nodes and subscriptions">
+<img src="docs/screenshots/mobile-rules.png" width="30%" alt="Routing rules">
+</p>
+
+<details>
+<summary>iPhone Duo unfolded layout (simulated)</summary>
+
+<img src="docs/screenshots/mobile-iphone-duo.png" width="640" alt="Activity screen in the unfolded iPhone Duo layout, with app navigation on the right.">
+
+</details>
+
+Screenshots use the Polaris frontend with sample data. The Duo preview uses simulated window geometry and omits iOS system controls.
 
 ## Features
 
