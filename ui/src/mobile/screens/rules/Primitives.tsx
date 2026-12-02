@@ -843,7 +843,7 @@ export function SelectSheetPanel({
 }): ReactElement {
   /* 系统返回键关掉的就是这一层。本组件由容器**无条件**渲染（面板要落在置灰包裹之外），
      开合靠 `open` ⇒ 登记也跟着 `open` 走，不是恒真。 */
-  useDismissableLayer(open, onClose);
+  const pageLayer = useDismissableLayer(open, onClose);
   const panel = useRef<HTMLDivElement>(null);
   useSheetFocus(panel, open, onClose, { initialFocus: '[aria-selected="true"]:not(:disabled)' });
   const [openGroups, setOpenGroups] = useState<ReadonlySet<string>>(openGroupIds ?? NO_OPEN_GROUPS);
@@ -954,7 +954,7 @@ export function SelectSheetPanel({
         >
           <div ref={panel} className="mr-sheet" tabIndex={-1} onClick={(e) => e.stopPropagation()}>
             <div className="mr-sheet-grip" />
-            <SheetHeading title={label} onClose={onClose} closeLabel={closeLabel} titleClassName="mr-sheet-h" />
+            <SheetHeading title={label} onClose={onClose} closeLabel={closeLabel} titleClassName="mr-sheet-h" pageLayer={pageLayer} />
             {note != null && <div className="mr-note">{note}</div>}
             <div className="mr-sel-list" role="listbox" aria-label={label}>
               {body}
@@ -999,7 +999,6 @@ export function ActionSheet({
   actions,
   onClose,
   closeLabel,
-  nativeClose = false,
 }: {
   title: string;
   /**
@@ -1011,13 +1010,11 @@ export function ActionSheet({
   actions: ReadonlyArray<SheetAction | 'separator'>;
   onClose: () => void;
   closeLabel: string;
-  nativeClose?: boolean;
 }): ReactElement {
-  /* 系统返回键关掉的就是这一层。三个调用点（规则行 / 资源行 / DNS 溢出）都只在打开时才渲染
-     本组件 ⇒ 恒 `true`；登记住在组件里，故第四个调用点自动带上。 */
-  const layer = useDismissableLayer(true, onClose);
+  // System Back and the heading close share the same layer and callback.
+  const pageLayer = useDismissableLayer(true, onClose);
   const panel = useRef<HTMLDivElement>(null);
-  useSheetFocus(panel, true, onClose, { initialFocus: nativeClose ? '.mr-sheet-item:not(:disabled)' : undefined });
+  useSheetFocus(panel, true, onClose, { initialFocus: '.mr-sheet-item:not(:disabled)' });
   return (
     <div
       className="mr-sheet-scrim"
@@ -1030,8 +1027,7 @@ export function ActionSheet({
     >
       <div ref={panel} tabIndex={-1} className="mr-sheet" onClick={(e) => e.stopPropagation()}>
         <div className="mr-sheet-grip" />
-        <SheetHeading title={title} onClose={onClose} closeLabel={closeLabel} titleClassName="mr-sheet-h"
-          pageLayer={nativeClose ? layer : undefined} />
+        <SheetHeading title={title} onClose={onClose} closeLabel={closeLabel} titleClassName="mr-sheet-h" pageLayer={pageLayer} />
         {body != null && <div className="mr-note">{body}</div>}
         {actions.map((action, i) =>
           action === 'separator' ? (

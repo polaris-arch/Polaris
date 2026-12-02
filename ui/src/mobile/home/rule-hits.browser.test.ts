@@ -47,6 +47,7 @@ function App(){
  const [hostQuery,onHostQuery]=useState(''), [subject,setSubject]=useState(null), [hostsMasked,setMask]=useState(false);
  const [hostLimit,setHostLimit]=useState(activeHosts.length); fixture.setHostLimit=setHostLimit; fixture.setMask=setMask;
  const [ruleHits,setHits]=useState(hits), [form,setForm]=useState(false), [composition,setComposition]=useState(outbounds);
+ const [optionsDisabled,setOptionsDisabled]=useState(false); fixture.disableOptions=()=>setOptionsDisabled(true);
  const [routing,onSetRouting]=useState('smart');
  const [unlockDetailId,setUnlockDetail]=useState(null);
  fixture.setHits=setHits; fixture.setComposition=setComposition; fixture.openForm=()=>setForm(true);
@@ -65,7 +66,7 @@ function App(){
   windowBytes:composition.reduce((sum,row)=>sum+row.bytes,0),windowConnections:ruleHits.reduce((sum,hit)=>sum+hit.count,0),kernelConnections:0,
   onOpenRuleHit:hit=>fixture.picked=hit};
  return <><MobileShell active="home" onSelect={noop} uiTheme={iosActions ? 'system' : undefined}><HomeScreenView {...props}/></MobileShell>{form&&<FormSheet compact={iosActions} title="Scroll fixture" closeLabel="Close" cancelLabel="Cancel" onRequestClose={()=>setForm(false)}>
-   <MobileSelect aria-label="Scroll choices" value="0" onChange={noop}>{Array.from({length:60},(_,i)=><option key={i} value={String(i)}>Choice {i}</option>)}</MobileSelect>
+   <MobileSelect aria-label="Scroll choices" value="0" onChange={noop}>{Array.from({length:60},(_,i)=><option key={i} value={String(i)} disabled={optionsDisabled}>Choice {i}</option>)}</MobileSelect>
    <textarea aria-label="Scroll text" style={{height:80}} defaultValue={Array.from({length:60},(_,i)=>'Line '+i).join('\\n')}/>
    {Array.from({length:60},(_,i)=><p key={i}>Field {i}</p>)}
  </FormSheet>}</>;
@@ -258,12 +259,23 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('all rule hits in real
     const page = await browser.newPage({ viewport: { width: 678, height: 466 } });
     try {
       await page.goto(origin + '/__rule-hits?ios-actions');
-      const request = (after = '') => page.waitForFunction(after => {
+      const request = (after = '', label?: string) => page.waitForFunction(({ after, label }) => {
         const action = (window as any).__ruleHits.pageAction;
-        return action && action.id !== after && action.items[0]?.kind === 'close' && action;
-      }, after).then(handle => handle.jsonValue());
+        return action && action.id !== after && action.items[0]?.kind === 'close' &&
+          (label === undefined || action.items[0].label === label) && action;
+      }, { after, label }).then(handle => handle.jsonValue());
       const present = (id: string) => page.evaluate(id => window.__polarisIosPageAction?.present(id), id);
       const close = (id: string) => page.evaluate(id => window.__polarisIosPageAction?.perform(id, 'close'), id);
+      const rotate = async (side: 'left' | 'unspecified') => {
+        const { width, height } = side === 'left' ? { width: 678, height: 466 } : { width: 466, height: 678 };
+        await page.evaluate(({ side, width, height }) => {
+          const frame = window.__polarisIosViewport!;
+          window.__polarisIosViewport = { ...frame, sequence: frame.sequence + 1,
+            value: { ...frame.value, width, height, verticalBarSide: side } };
+          window.dispatchEvent(new Event('polaris-ios-viewport-change'));
+        }, { side, width, height });
+        await page.setViewportSize({ width, height });
+      };
       const service = page.getByRole('button', { name: /^Netflix:/ });
       const detail = page.getByRole('dialog', { name: 'Netflix', exact: true });
       await service.click();
@@ -296,6 +308,50 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('all rule hits in real
       await close(resumed.id);
       await sheet.waitFor({ state: 'detached' });
       expect(await outbounds.evaluate(button => button === document.activeElement)).toBe(true);
+
+      await page.evaluate(() => (window as any).__ruleHits.openForm());
+      const nestedFormAction = await request(resumed.id, 'Close');
+      expect(await present(nestedFormAction.id)).toBe(true);
+      const draft = form.getByRole('textbox', { name: 'Scroll text' });
+      const picker = form.getByRole('combobox', { name: 'Scroll choices' });
+      const choices = page.getByRole('dialog', { name: 'Scroll choices' });
+      await draft.fill('Unsaved form draft');
+      await picker.click();
+      const pickerAction = await request(nestedFormAction.id, '关闭');
+      expect(await present(pickerAction.id)).toBe(true);
+      expect(await present(nestedFormAction.id)).toBe(false);
+      await page.waitForFunction(() => document.activeElement?.matches('.m-select-panel [aria-selected="true"]'));
+      for (const [key, focused] of [['Home', 'Choice 0'], ['ArrowUp', 'Choice 59'], ['ArrowDown', 'Choice 0'], ['End', 'Choice 59']]) {
+        await page.keyboard.press(key);
+        expect(await choices.getByRole('option', { name: focused, exact: true }).evaluate(el => el === document.activeElement)).toBe(true);
+      }
+      expect(await choices.getByRole('button', { name: '关闭' }).count()).toBe(0);
+      await close(pickerAction.id);
+      await choices.waitFor({ state: 'detached' });
+      expect(await picker.evaluate(el => el === document.activeElement)).toBe(true);
+      expect(await picker.innerText()).toContain('Choice 0');
+      expect(await draft.inputValue()).toBe('Unsaved form draft');
+
+      await page.evaluate(() => (window as any).__ruleHits.disableOptions());
+      await picker.click();
+      const rotated = await request(pickerAction.id, '关闭');
+      expect(await present(rotated.id)).toBe(true);
+      await page.waitForFunction(() => document.activeElement?.matches('.m-select-panel [role="listbox"]'));
+      await page.keyboard.press('Tab');
+      expect(await choices.evaluate(el => el === document.activeElement)).toBe(true);
+      await rotate('unspecified');
+      const webClose = choices.getByRole('button', { name: '关闭' });
+      await webClose.waitFor();
+      await close(rotated.id);
+      expect(await choices.isVisible()).toBe(true);
+      await webClose.click();
+      await choices.waitFor({ state: 'detached' });
+      expect(await draft.inputValue()).toBe('Unsaved form draft');
+      await rotate('left');
+      const formResumed = await request(rotated.id, 'Close');
+      expect(await present(formResumed.id)).toBe(true);
+      await close(formResumed.id);
+      await form.waitFor({ state: 'detached' });
       await page.evaluate(() => window.dispatchEvent(new Event('polaris:ios-tab-navigation-unavailable')));
       await service.click();
       await detail.getByRole('button', { name: '关闭' }).click();

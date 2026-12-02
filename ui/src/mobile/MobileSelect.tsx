@@ -6,6 +6,8 @@ import { SheetHeading } from './SheetHeading';
 import { useSheetFocus } from './use-sheet-focus';
 
 type Option = { value: string; label: ReactNode; disabled: boolean; group?: string };
+const ENABLED_OPTION = 'button[role="option"]:not(:disabled)';
+
 function optionsOf(children: ReactNode, group?: string, disabled = false): Option[] {
   return Children.toArray(children).flatMap((child): Option[] => {
     if (!isValidElement<{ value?: string; children?: ReactNode; label?: string; disabled?: boolean }>(child)) return [];
@@ -27,8 +29,10 @@ export function MobileSelect(props: SelectHTMLAttributes<HTMLSelectElement>): Re
   const value = String(props.value ?? props.defaultValue ?? options[0]?.value ?? '');
   const selected = options.find((option) => option.value === value);
   const close = useCallback(() => { setOpen(false); }, []);
-  useDismissableLayer(open, close);
-  useSheetFocus(panel, open, close, { restoreFocusTo: trigger, initialFocus: '[aria-selected="true"]:not(:disabled)' });
+  const pageLayer = useDismissableLayer(open, close);
+  const initialFocus = selected && !selected.disabled ? `${ENABLED_OPTION}[aria-selected="true"]`
+    : options.some(option => !option.disabled) ? ENABLED_OPTION : '[role="listbox"]';
+  useSheetFocus(panel, open, close, { restoreFocusTo: trigger, initialFocus });
   return <>
     <select {...props} id={undefined} ref={native} hidden style={{ ...props.style, display: 'none' }} aria-hidden="true" tabIndex={-1} />
     <button
@@ -44,19 +48,23 @@ export function MobileSelect(props: SelectHTMLAttributes<HTMLSelectElement>): Re
     ><span>{selected?.label ?? value}</span><span aria-hidden="true">⌄</span></button>
     {open && createPortal(
       <div className="m-select-layer" onClick={(event) => { event.stopPropagation(); close(); }}>
-        <div ref={panel} className="m-select-panel" role="dialog" aria-modal="true" aria-label={title}
+        <div ref={panel} className="m-select-panel" role="dialog" aria-modal="true" aria-label={title} tabIndex={-1}
           onClick={(event) => event.stopPropagation()}
           onKeyDown={(event) => {
-            const buttons = [...(panel.current?.querySelectorAll<HTMLButtonElement>('button:not(:disabled)') ?? [])];
+            const { key } = event;
+            if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(key)) return;
+            const buttons = [...event.currentTarget.querySelectorAll<HTMLButtonElement>(ENABLED_OPTION)]
+              .filter(button => button.getClientRects().length > 0);
+            if (buttons.length === 0) return;
+            event.preventDefault();
             const index = buttons.indexOf(document.activeElement as HTMLButtonElement);
-            if (['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) {
-              event.preventDefault();
-              const next = event.key === 'Home' ? 0 : event.key === 'End' ? buttons.length - 1 : (index + (event.key === 'ArrowUp' ? -1 : 1) + buttons.length) % buttons.length;
-              buttons[next]?.focus();
-            }
+            if (key === 'Home' || (index === -1 && key === 'ArrowDown')) buttons[0].focus();
+            else if (key === 'End' || index === -1) buttons[buttons.length - 1].focus();
+            else buttons[(index + (key === 'ArrowUp' ? -1 : 1) + buttons.length) % buttons.length].focus();
           }}>
-          <SheetHeading title={title} onClose={close} closeLabel={t('common.close')} className="m-select-head" closeClassName="m-select-x" />
-          <div id={uid} role="listbox" aria-label={title}>
+          <SheetHeading title={title} onClose={close} closeLabel={t('common.close')} className="m-select-head"
+            closeClassName="m-select-x" pageLayer={pageLayer} />
+          <div id={uid} role="listbox" aria-label={title} tabIndex={-1}>
             {options.map((option, index) => <div key={`${option.value}-${index}`}>
               {option.group && options[index - 1]?.group !== option.group && <p className="m-select-group">{option.group}</p>}
               <button type="button" role="option" aria-selected={option.value === value} disabled={option.disabled}

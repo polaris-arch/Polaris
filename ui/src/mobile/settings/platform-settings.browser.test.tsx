@@ -804,6 +804,11 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile platform setti
       }
       at('verify the fixture Direct policy is selected');
       expect(await policies.getByRole('option', { name: 'Direct', exact: true }).getAttribute('aria-selected')).toBe('true');
+      const close = policies.getByRole('button', { name: 'Close', exact: true });
+      expect(await close.getAttribute('data-ios-page-layer')).toBeTruthy();
+      await close.click();
+      await policies.waitFor({ state: 'detached' });
+      expect(await card.getByRole('button', { name: 'YouTube · Policy', exact: true }).innerText()).toBe('Direct');
     } catch (error) {
       const snapshot = await page.locator('body').evaluate(body => ({
         platform: document.documentElement.dataset.mobileOs,

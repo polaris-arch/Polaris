@@ -93,6 +93,11 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS==='1')('resource progress layou
     const active=page.locator('.rc-row').last();
     await active.locator('.rc-more').click();
     await clearOfHinge('.mr-sheet');
+    const close=page.getByRole('dialog').locator('.m-sheet-heading .m-sheet-close');
+    expect(await close.getAttribute('data-ios-page-layer')).toBeTruthy();
+    await close.click();
+    expect(await active.locator('.rc-more').evaluate(el=>el===document.activeElement)).toBe(true);
+    await active.locator('.rc-more').click();
     await page.getByRole('dialog').locator('.mr-sheet-item').getByText('取消',{exact:true}).click();
     await active.getByText('已取消',{exact:true}).waitFor();
     expect(await active.getByRole('progressbar').count()).toBe(0);

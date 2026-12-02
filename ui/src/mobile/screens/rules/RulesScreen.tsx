@@ -1907,7 +1907,6 @@ export function MobileRulesScreen(): ReactElement {
       {/* 屏头溢出的底部面板：DNS 段三行（服务器 / 分组 / 网络场景），流量段一行（网络场景）。 */}
       {headSheet && (
         <ActionSheet
-          nativeClose
           title={tr(segment === 'dns' ? 'rules.dnsWorkspace.ariaLabel' : 'mobileRules.more')}
           actions={[
             ...(segment === 'dns'
