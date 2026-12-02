@@ -229,6 +229,22 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile log ownership 
       };
       await fold(526, 0, 48, 800);
       const header = page.locator('.mc-top');
+      const more = header.getByRole('button', { name: 'More', exact: true });
+      const panel = page.locator('.mc-sheet');
+      const checkMenu = async (pane: 'left' | 'right' | 'upper') => {
+        await more.click();
+        if (pane !== 'upper') await page.locator('.mc-sheet[data-ios-reserved-adjusted]').waitFor();
+        const geometry = await panel.evaluate(el => {
+          const { left, right, bottom } = el.getBoundingClientRect();
+          return { left, right, bottom, bottomGap: el.parentElement!.getBoundingClientRect().bottom - bottom };
+        });
+        expect(geometry.bottomGap).toBeCloseTo(0, 0);
+        if (pane === 'left') expect(geometry.right).toBeLessThanOrEqual(526);
+        if (pane === 'right') expect(geometry.left).toBeGreaterThanOrEqual(574);
+        if (pane === 'upper') expect(geometry.bottom).toBeLessThanOrEqual(376);
+        await panel.getByRole('button', { name: 'Cancel', exact: true }).click();
+      };
+      await checkMenu('left');
       const tabs = page.getByRole('tablist');
       expect((await header.boundingBox())!.x).toBeCloseTo(await gutter('left'));
       const icon = (await searchBox.boundingBox())!;
@@ -249,6 +265,7 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile log ownership 
       const held = await page.locator('.mc-pager-status').textContent();
       const node = await log.elementHandle();
       await fold(526, 0, 48, 800, 'rtl');
+      await checkMenu('right');
       expect(await header.evaluate(el => el.getBoundingClientRect().right)).toBeCloseTo(await gutter('right'));
       expect((await log.boundingBox())!.x).toBeCloseTo(await gutter('left'));
       expect((await search.boundingBox())!.x).toBeGreaterThanOrEqual(574);
@@ -262,6 +279,7 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile log ownership 
       expect(await log.evaluate((el, node) => el === node, node)).toBe(true);
       expect(await page.locator('.mc-live-dot.off').count()).toBe(1);
       await fold(0, 376, 1100, 48);
+      await checkMenu('upper');
       await next.click();
       expect(await next.isDisabled()).toBe(true);
       await prev.click();
@@ -278,6 +296,8 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile log ownership 
     const page = await fixture();
     try {
       await page.getByRole('button', { name: 'More', exact: true }).click();
+      expect(await page.locator('.mc-sheet').evaluate(el =>
+        el.parentElement!.getBoundingClientRect().bottom - el.getBoundingClientRect().bottom)).toBeCloseTo(0, 0);
       const toggle = page.getByRole('button', { name: /Diagnostic mode/ });
       const toast = page.locator('.m-toast-msg');
       for (const [index, enabled] of [true, false].entries()) {
@@ -290,6 +310,17 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile log ownership 
         await page.evaluate(({ index, enabled }) => (window as any).__mobileLogRecovery.diagnosticWrites[index].resolve(enabled), { index, enabled });
         await toast.filter({ hasText: message }).waitFor();
       }
+      await page.setViewportSize({ width: 820, height: 350 });
+      const panel = page.locator('.mc-sheet');
+      const landscape = await panel.evaluate(el => {
+        const sheet = el.getBoundingClientRect(), pane = el.parentElement!.getBoundingClientRect();
+        return { bottomGap: pane.bottom - sheet.bottom, centerDelta: pane.left + pane.right - sheet.left - sheet.right,
+          scrollable: el.scrollHeight > el.clientHeight };
+      });
+      expect(landscape).toEqual({ bottomGap: 0, centerDelta: 0, scrollable: true });
+      await panel.getByRole('button', { name: new RegExp(en.mobileConnections.logs.filter) }).press('Enter');
+      await panel.getByRole('button', { name: en.mobileActions.back, exact: true }).press('Enter');
+      await toggle.waitFor();
     } finally {
       await page.close();
     }

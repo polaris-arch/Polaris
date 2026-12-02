@@ -840,7 +840,8 @@
   inset: 0;
   z-index: 40;
   display: flex;
-  align-items: flex-end;
+  flex-direction: column;
+  justify-content: flex-end;
   background: hsl(0 0% 0% / 0.45);
 }
 
@@ -857,6 +858,14 @@
   border-radius: var(--r-lg) var(--r-lg) 0 0;
   background: hsl(var(--surface));
   box-shadow: var(--shadow-pop);
+}
+
+.mc-scrim > .mc-sheet[data-ios-reserved-adjusted] {
+  align-self: var(--ios-region-align, start);
+  width: var(--ios-region-width);
+  max-height: min(82%, var(--ios-region-height));
+  margin-left: var(--ios-region-left);
+  margin-bottom: var(--ios-region-bottom);
 }
 
 /* 拖拽提示 —— 桌面 scrim 关闭在触屏的对应物是「手势不能起自内容」。 */

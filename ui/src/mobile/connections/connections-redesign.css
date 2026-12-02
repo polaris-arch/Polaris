@@ -262,7 +262,6 @@
 .mc .mc-notice { border-radius: 8px; font-size: 0.75rem; }
 
 /* Production menus keep the exact actions and concrete export labels. */
-.mc .mc-scrim { justify-content: center; }
 .mc .mc-sheet {
   width: min(100%, 600px);
   gap: 2px;

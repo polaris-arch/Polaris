@@ -294,7 +294,7 @@ function setNativeBarCss(root: HTMLElement, bar: ReturnType<typeof placeNativeBa
   }
 }
 
-const TARGETS = '.m-nav,.m-pending-slot,.m-toast-host,.h-sheet,.mn-sheet,.m-form-panel,.m-select-panel,.rc-section';
+const TARGETS = '.m-nav,.m-pending-slot,.m-toast-host,.h-sheet,.mn-sheet,.m-form-panel,.m-select-panel,.mc-sheet,.rc-section';
 const OWNED = ['--ios-region-left', '--ios-region-top', '--ios-region-bottom', '--ios-region-width', '--ios-region-height', '--ios-region-align', '--resource-sheet-left'];
 const rectOf = (el: Element): LayoutRect => {
   const r = el.getBoundingClientRect();
@@ -388,7 +388,7 @@ function installNativeLayout(ios: boolean, onApplied: () => void = () => {}): ()
   };
   const resize = new ResizeObserver(schedule);
   const refreshTargets = (): void => {
-    const next = new Set(document.querySelectorAll<HTMLElement>(ios ? TARGETS : '.m-nav,.m-pending-slot,.m-form-panel,.m-select-panel,.rc-section'));
+    const next = new Set(document.querySelectorAll<HTMLElement>(ios ? TARGETS : '.m-nav,.m-pending-slot,.m-form-panel,.m-select-panel,.mc-sheet,.rc-section'));
     for (const el of tracked) if (!next.has(el)) { resize.unobserve(el); clear(el); tracked.delete(el); }
     for (const el of next) if (!tracked.has(el)) { tracked.add(el); resize.observe(el); }
   };
@@ -459,16 +459,20 @@ function installNativeLayout(ios: boolean, onApplied: () => void = () => {}): ()
         el.dataset.iosReservedAdjusted = 'true';
         continue;
       }
-      if (!target.width || !target.height || !regions.some((r) => intersectsReserved(target, r))) continue;
+      const connectionSheet = el.matches('.mc-sheet');
+      // The log More action lives with the controls, on either side of a book hinge.
+      const logControls = connectionSheet && bookHinge ? el.closest('.mc[data-log-book]')?.querySelector('.mc-top') : null;
+      if (!target.width || !target.height || (!logControls && !regions.some((r) => intersectsReserved(target, r)))) continue;
       const isNav = el.matches('.m-nav'), isPending = el.matches('.m-pending-slot');
       const rail = isNav && getComputedStyle(el).flexDirection === 'column';
-      const owner = el.matches('.m-form-panel,.mn-sheet,.m-select-panel') ? el.parentElement
+      const owner = connectionSheet || el.matches('.m-form-panel,.mn-sheet,.m-select-panel') ? el.parentElement
         : el.closest<HTMLElement>('.m-scroll') ?? document.querySelector<HTMLElement>('.m-scroll');
       let bounds = owner ? intersectRects(rectOf(owner), viewport) : null;
       const homeLane = el.matches('.h-sheet') ? el.closest('.h-flow[data-home-book] > .h-home-lane') : null;
-      if (bounds && homeLane) {
-        const lane = rectOf(homeLane);
-        bounds = intersectRects(bounds, { ...bounds, x: lane.x, width: lane.width });
+      const pane = homeLane ?? logControls;
+      if (bounds && pane) {
+        const { x, width } = rectOf(pane);
+        bounds = intersectRects(bounds, { ...bounds, x, width });
       }
       if (bounds && el.matches('.mn-sheet')) {
         const scroll = el.closest<HTMLElement>('.m-scroll');
@@ -506,10 +510,11 @@ function installNativeLayout(ios: boolean, onApplied: () => void = () => {}): ()
       const origin = owner ? rectOf(owner) : viewport;
       const leftAnchor = fixedOwner && !homeLane ? target.x - (Number.parseFloat(panelStyle.left) || 0) : origin.x;
       const bottomAnchor = fixedOwner ? bottom(target) + (Number.parseFloat(panelStyle.bottom) || 0) : bottom(origin);
-      el.style.setProperty('--ios-region-left', `${Math.max(0, frame.x - (isNav || isPending ? target.x : leftAnchor))}px`);
+      const panelLeft = connectionSheet ? available.x + (available.width - frame.width) / 2 : frame.x;
+      el.style.setProperty('--ios-region-left', `${Math.max(0, panelLeft - (isNav || isPending ? target.x : leftAnchor))}px`);
       el.style.setProperty('--ios-region-top', `${Math.max(0, frame.y - target.y)}px`);
       const anchorBottom = isNav || isPending ? bottom(target) : panel && ios ? bottom(bounds) : bottomAnchor;
-      el.style.setProperty('--ios-region-bottom', `${Math.max(0, anchorBottom - bottom(frame))}px`);
+      el.style.setProperty('--ios-region-bottom', `${Math.max(0, anchorBottom - bottom(connectionSheet ? available : frame))}px`);
       el.style.setProperty('--ios-region-width', `${frame.width}px`);
       el.style.setProperty('--ios-region-height', `${available.height}px`);
       const shell = el.closest('.m-shell');
