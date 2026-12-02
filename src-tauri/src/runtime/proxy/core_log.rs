@@ -12,9 +12,9 @@ use polaris_singbox_grpc::ReconnectConfig;
 use serde_json::Value;
 use tokio::io::{AsyncBufReadExt, BufReader};
 
-use super::startup::SINGBOX_STARTUP_LOG;
 #[cfg(target_os = "ios")]
-use super::ColdIosMeasurement;
+use super::prerequisite::ColdIosMeasurement;
+use super::startup::SINGBOX_STARTUP_LOG;
 use super::TUN_ADDRESS_UNAVAILABLE_MSG;
 use super::{code, ProxyRuntime};
 
