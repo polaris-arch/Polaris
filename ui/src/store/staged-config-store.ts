@@ -38,6 +38,7 @@ import { create } from 'zustand';
 
 import type { SaveOutcome, UserConfig } from '@/contracts/types';
 import { configRejectionText, configSaveErrorText } from '@/domain/action-error-text';
+import { sameEntries, type ListEditIntent, type ListReadback } from '@/domain/list-entries';
 import i18n from '@/i18n';
 import { api } from '@/ipc';
 import { withConfigWriteLock } from '@/lib/config-write-lock';
@@ -88,6 +89,19 @@ type QueuedEdit = {
   committedVersion?: string;
 };
 let latestQueuedEdit: QueuedEdit | undefined;
+
+type ListEditProgress = { saved?: { snapshot: string; hasReadback: () => boolean }; draft?: StagedEntry };
+const listEditProgress = new WeakMap<object, ListEditProgress>();
+
+type RefreshList = (select: (config: UserConfig) => readonly string[]) => ListReadback;
+
+function listValues(config: UserConfig, { entityPath }: StagedEntry): readonly string[] {
+  switch (entityPath[0]) {
+    case 'fakeIpFilterList': return config.fakeIpFilterList ?? config.defaultFakeIpFilterList ?? [];
+    case 'bypassLANList': return config.bypassLANList ?? [];
+    default: return config.tunConfig?.inboundExcludeCidrs ?? [];
+  }
+}
 
 /**
  * 冲突弹窗的一行：这条条目要改的实体，磁盘侧也被别人改过（Q8-b 第 4 步）。
@@ -240,6 +254,7 @@ export interface StagedConfigState {
   stage: (entry: StagedEntry) => void;
   /** Submit one edit, with any related entries, for native hot admission. */
   submit: (first: StagedEntry, ...related: StagedEntry[]) => Promise<EditSubmission>;
+  submitList: (entry: StagedEntry, intent: ListEditIntent, refresh?: RefreshList) => Promise<EditSubmission>;
   /** 撤销单条（明细 popover 的红叉）。 */
   revert: (id: string) => void;
   /** 「重置」：丢弃全部草稿，从最近一次读到的已保存配置开始下一批。 */
@@ -307,6 +322,23 @@ export const useStagedConfigStore = create<StagedConfigState>((set, get) => ({
     const { enabled, latestSavedConfig: authoredAgainst } = get();
     if (!enabled || !entries.every(isValidStagedEntry)) return Promise.resolve('ignored');
     return submitEdit(set, get, entries, authoredAgainst);
+  },
+
+  submitList: (entry, intent, refresh) => {
+    const { enabled, latestSavedConfig: authoredAgainst } = get();
+    const [field] = entry.entityPath;
+    if (!enabled || !isValidStagedEntry(entry) || !['fakeIpFilterList', 'bypassLANList', 'tunConfig'].includes(field)) {
+      return Promise.resolve('ignored');
+    }
+    // The TUN editor only owns this leaf. Replaying the form's whole object
+    // could undo an independently saved MTU, strict-route or other setting.
+    const listEntry: StagedEntry = field !== 'tunConfig' ? entry : {
+      ...entry, id: `${entry.id}:inboundExcludeCidrs`, entityPath: ['tunConfig', 'inboundExcludeCidrs'],
+      nextValue: (entry.nextValue as UserConfig['tunConfig'])?.inboundExcludeCidrs ?? [],
+    };
+    const progress = listEditProgress.get(intent.source) ?? {};
+    listEditProgress.set(intent.source, progress);
+    return submitEdit(set, get, [listEntry], authoredAgainst, { intent, progress, refresh });
   },
 
   revert: (id) => {
@@ -444,7 +476,8 @@ type SetState = (partial: Partial<StagedConfigState>) => void;
 type GetState = () => StagedConfigState;
 
 function submitEdit(
-  set: SetState, get: GetState, entries: StagedEntry[], authoredAgainst: UserConfig | null
+  set: SetState, get: GetState, entries: StagedEntry[], authoredAgainst: UserConfig | null,
+  list?: { intent: ListEditIntent; progress: ListEditProgress; refresh?: RefreshList },
 ): Promise<EditSubmission> {
   const preceding = latestQueuedEdit;
   const queued: QueuedEdit | undefined = authoredAgainst ? {
@@ -452,6 +485,11 @@ function submitEdit(
     fields: new Set(entries.filter(isScalarAssignment).map(({ entityPath }) => entityPath[0])),
   } : undefined;
   latestQueuedEdit = queued;
+  const entry = entries[0];
+  const isCurrent = () => list?.intent.isCurrent() ?? true;
+  const rememberListReceipt = (config: UserConfig) => {
+    if (list) list.progress.saved = { snapshot: entitySnapshot(config, entry.entityPath), hasReadback: list.intent.hasReadback };
+  };
   const manualDraft = () => {
     const current = get();
     const baseline = current.entries.length > 0
@@ -460,39 +498,67 @@ function submitEdit(
     const next = entries.reduce(stageEntry, current.entries);
     set({ entries: next, baseline, conflict: null, conflictBaseline: null });
     persist(baseline, next);
+    if (list) {
+      list.progress.draft = entry;
+      list.intent.accept(entry.nextValue as string[]);
+    }
     return 'manual' as const;
   };
   const warn = (description: string) => {
-    toast.warning(entries[0].label, { description });
+    if (isCurrent()) toast.warning(entry.label, { description });
     return 'ignored' as const;
   };
   const failed = (description: string, retryable: boolean) => {
-    const label = entries[0].label.trim() || i18n.t('common.saveFailed');
+    if (!isCurrent()) return 'ignored' as const;
+    const label = entry.label.trim() || i18n.t('common.saveFailed');
     toast.error(label, description, retryable ? {
-      key: `config-edit:${entries[0].id}`,
+      key: `config-edit:${entry.id}`,
       sticky: true,
       dismiss: { label: i18n.t('common.close') },
       actions: [{ label: i18n.t('common.retry'), dismissOnClick: true, onClick: () => {
-        void submitEdit(set, get, entries, authoredAgainst);
+        if (list) list.intent.retry();
+        else void submitEdit(set, get, entries, authoredAgainst);
       } }],
     } : undefined);
     return 'ignored' as const;
   };
   return withConfigWriteLock(async () => {
-    if (!get().enabled) return 'ignored' as const;
+    if (!get().enabled || !isCurrent()) return 'ignored' as const;
     if (!authoredAgainst) return warn(i18n.t('home.pendingHotConflict'));
     try {
       let retryOnConflict = true;
       for (;;) {
         const disk = await api.config.get();
-        if (!get().enabled) return 'ignored' as const;
-        if (dependsOnDraft(disk, get().entries, entries)) return warn(i18n.t('home.stagedOnlyBlocked'));
+        if (!get().enabled || !isCurrent()) return 'ignored' as const;
+        const current = get();
+        const ownDraft = list?.progress.draft;
+        if (dependsOnDraft(disk, ownDraft ? current.entries.filter(item => item !== ownDraft) : current.entries, entries)) {
+          return warn(i18n.t('home.stagedOnlyBlocked'));
+        }
         const merged = replay(disk, entries);
         const diskVersion = configBaseVersion(disk);
         const ownPrecedingEdit = preceding?.baseline === authoredAgainst
           && preceding.committedVersion === diskVersion ? preceding : undefined;
         const clashes = changedOnDisk(authoredAgainst, disk, merged, entries);
-        if (clashes.some((entry) => !isScalarAssignment(entry) || !ownPrecedingEdit?.fields.has(entry.entityPath[0]))) {
+        if (list) {
+          const knownDisk = entitySnapshot(disk, entry.entityPath);
+          const replacingOwnDraft = ownDraft !== undefined && current.entries.includes(ownDraft);
+          const receipt = list.progress.saved;
+          const canFollowReceipt = receipt?.snapshot === knownDisk && (replacingOwnDraft || !receipt.hasReadback());
+          const values = listValues(disk, entry);
+          if (sameEntries(entry.nextValue as string[], values)) {
+            if (replacingOwnDraft) current.revert(ownDraft.id);
+            delete list.progress.saved;
+            if (replacingOwnDraft || !list.intent.accept(values, 'unchanged')) {
+              list.intent.accept(values, list.refresh?.(config => listValues(config, entry)));
+            }
+            return 'automatic' as const;
+          }
+          if (!canFollowReceipt && (clashes.length > 0 || !sameEntries(list.intent.baseline, values))) {
+            return warn(i18n.t('home.pendingHotConflict'));
+          }
+          if (replacingOwnDraft) return manualDraft();
+        } else if (clashes.some((entry) => !isScalarAssignment(entry) || !ownPrecedingEdit?.fields.has(entry.entityPath[0]))) {
           return warn(i18n.t('home.pendingHotConflict'));
         }
         const observedAtDispatch = get().latestSavedConfig;
@@ -502,12 +568,22 @@ function submitEdit(
           retryOnConflict = false;
           continue;
         }
-        if (outcome.status === 'needsManual') return manualDraft();
+        if (outcome.status === 'needsManual') {
+          if (!isCurrent()) return 'ignored' as const;
+          rememberListReceipt(disk);
+          return manualDraft();
+        }
         if (outcome.status === 'blockedByPending') return warn(i18n.t('home.pendingEditBlocked'));
-        if (outcome.status === 'rejected') return failed(configRejectionText('errors.configEditRejected', outcome.reasons, i18n.t), false);
+        if (outcome.status === 'rejected') {
+          return failed(configRejectionText('errors.configEditRejected', outcome.reasons, i18n.t), list !== undefined);
+        }
         if (outcome.status !== 'saved') return failed(i18n.t('errors.operationFailed'), true);
         if (queued) queued.committedVersion = outcome.version;
         completeSave(set, get, disk, merged, entries, observedAtDispatch, outcome, false);
+        if (list) {
+          rememberListReceipt(outcome.config);
+          list.intent.accept(listValues(outcome.config, entry), isCurrent() ? list.refresh?.(config => listValues(config, entry)) : undefined);
+        }
         return 'automatic' as const;
       }
     } catch (error) {
@@ -657,7 +733,10 @@ function dependsOnDraft(disk: UserConfig, drafts: StagedEntry[], entries: Staged
     const newEntity = id !== undefined && isAbsentSnapshot(entitySnapshot(disk, entityPath));
     const profileDraft = field === 'networkProfiles' && id === undefined && Array.isArray(draftValue);
     return entries.some(({ entityPath: submitted, nextValue, selectedServerFallback }) => {
-      if (submitted[0] === field && (id === undefined || submitted[1] === undefined || submitted[1] === id)) return true;
+      if (submitted[0] === field && (id === undefined || submitted[1] === undefined || submitted[1] === id
+        // The existing TUN draft is a compound setting. Keep its preexisting
+        // protection even when the new list editor submits just one leaf.
+        || field === 'tunConfig')) return true;
       if (newEntity && (selectedServerFallback === id || refersTo(nextValue, id))) return true;
       if (!profileDraft || !nextValue || typeof nextValue !== 'object' || !('networkProfileId' in nextValue)) return false;
       const { networkProfileId } = nextValue;

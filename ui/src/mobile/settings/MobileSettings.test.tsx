@@ -1590,7 +1590,7 @@ describe('⑩ 写失败必须可见：每一个写操作都有行内回显（裁
 
   it('交给各页的 `update` 是**会抛的那一版**（不抛就没有失败可接）', () => {
     const screen = stripComments(readFileSync(join(HERE, 'MobileSettingsScreen.tsx'), 'utf8'));
-    expect(screen).toMatch(/update\(patch,\s*\{\s*throwOnError:\s*true\s*\}\)/);
+    expect(screen).toMatch(/update\(patch,\s*\{\s*\.\.\.options,\s*throwOnError:\s*true\s*\}\)/);
     expect(screen).toContain('update={strictUpdate}');
   });
 });

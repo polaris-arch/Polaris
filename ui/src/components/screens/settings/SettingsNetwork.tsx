@@ -1,3 +1,4 @@
+import type { UseConfigResult } from './use-config';
 import { isSpeedTestUrl, speedTestUrlInvalid as invalidSpeedUrl, adoptSpeedTestUrlDraft } from '@/domain/periodic-speed-test';
 import { SavedAutoSelectControls } from '@/mobile/SavedAutoSelectControls';
 import { AutoSelectSettingsSwitch } from './AutoSelectSettingsSwitch';
@@ -54,7 +55,7 @@ import { buildNetworkInterfaceChoices, useNetworkInterfaces } from '@/hooks/use-
 
 export interface SettingsNetworkProps {
   config: UserConfig;
-  update: (patch: Partial<UserConfig>) => Promise<void>;
+  update: UseConfigResult['update'];
 }
 
 type WebRTC = 'off' | 'proxy' | 'block';
@@ -432,7 +433,8 @@ export default function SettingsNetwork({ config, update }: SettingsNetworkProps
                 id="le-bypass"
                 keepBlankRowsLocal
                 value={bypassList}
-                onChange={(next) => void update({ bypassLANList: next })}
+                onChange={(next, _ids, _sources, _context, listEdit) =>
+                  update({ bypassLANList: next }, { listEdit, throwOnError: true })}
                 placeholder="localhost · 10.0.0.0/8 · *.example.cn"
                 ariaLabel={t('settings.network.bypassFold')}
                 addLabel={t('common.add')}

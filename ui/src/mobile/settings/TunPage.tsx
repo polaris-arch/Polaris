@@ -1,3 +1,4 @@
+import type { ListEditIntent } from '@/domain/list-entries';
 /**
  * 设置 → TUN（移动端）。桌面对照：`components/screens/settings/SettingsTun.tsx`（四块）。
  *
@@ -105,12 +106,12 @@ export function TunPage({ config, update, commit }: MobileSettingsPageProps): Re
    *    落不住的形态，回读时又变回缺席（界面与磁盘各说各话的经典入口）。
    *  · 与本页 MTU 那条「清空 = 回到自动 ⇒ 删键」同一口径：不在 config.json 里留一条什么都不声明的空项。
    */
-  function commitInboundExclude(next: string[]): void {
+  function commitInboundExclude(next: string[], listEdit?: ListEditIntent) {
     const cleaned = next.map((s) => s.trim()).filter((s) => s !== '');
     const nextTun: TunModeConfig = { ...tun };
     if (cleaned.length === 0) delete nextTun.inboundExcludeCidrs;
     else nextTun.inboundExcludeCidrs = cleaned;
-    commit('tun-inbound-exclude', update({ tunConfig: nextTun }));
+    return commit('tun-inbound-exclude', update({ tunConfig: nextTun }, { listEdit }), undefined, listEdit?.isCurrent);
   }
 
   const bypassLan = bypassLanState(config);
@@ -289,7 +290,9 @@ export function TunPage({ config, update, commit }: MobileSettingsPageProps): Re
                 id="tun-bypass-lan-list"
                 keepBlankRowsLocal
                 value={bypassList}
-                onChange={(next) => commit('tun-bypass-lan-list', update({ bypassLANList: next }))}
+                onChange={(next, _ids, _sources, _context, listEdit) => commit(
+                  'tun-bypass-lan-list', update({ bypassLANList: next }, { listEdit }), undefined, listEdit?.isCurrent,
+                )}
                 placeholder="172.16.0.0/12"
                 ariaLabel={t('settings.network.bypassFold')}
                 addLabel={t('settings.tun.addCidr')}
@@ -316,7 +319,7 @@ export function TunPage({ config, update, commit }: MobileSettingsPageProps): Re
               id="tun-inbound-exclude"
               keepBlankRowsLocal
               value={inboundExcludeCidrs}
-              onChange={commitInboundExclude}
+              onChange={(next, _ids, _sources, _context, listEdit) => commitInboundExclude(next, listEdit)}
               placeholder="100.64.0.0/10"
               ariaLabel="CIDR"
               addLabel={t('settings.tun.addCidr')}

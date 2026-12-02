@@ -85,7 +85,7 @@ export type CommitWrite = (
   write: Promise<void>,
   toText?: (err: unknown) => string,
   isCurrent?: () => boolean,
-) => void;
+) => void | Promise<void>;
 
 /**
  * 纯工厂：只吃一个 `setErrors`（React 的 setState 或判据里的一个普通函数）。
@@ -105,6 +105,7 @@ export function createCommit(
         );
       },
     );
+    return write;
   };
 }
 

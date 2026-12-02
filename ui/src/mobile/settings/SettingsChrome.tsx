@@ -18,7 +18,7 @@ import { MobileSelect as AppSelect } from '../MobileSelect';
 import { useEffect, useId, useRef, useState, type CSSProperties, type PointerEventHandler, type ReactElement, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { revealElement, useRevealAfterCommit } from '@/components/reveal';
-import { listEntryRow, listEntryRows, listEntrySources, sameListEntryRows, nextListEntryDraft, nonBlankListEntryRows, importListEntryRows, listEntryAcceptance, type ListEntryAcceptance, type ListEntrySource, type ListEntryRow } from '@/domain/list-entries';
+import { listEntryRow, listEntryRows, listEntrySources, sameListEntryRows, nextListEntryDraft, nonBlankListEntryRows, listEditReadbackSeed, submitListEdit, importListEntryRows, listEntryAcceptance, type ListEditIntent, type ListEditState, type ListEntryAcceptance, type ListEntrySource, type ListEntryRow } from '@/domain/list-entries';
 import { useWriteError } from './write-feedback';
 
 /* ── 尺度：几何 px（不随 Dynamic Type 缩放），排版 rem（随缩放）── 与 mobile.css 头注同一口径 ── */
@@ -521,7 +521,7 @@ export function MobileListEditor({
   /** Invalidates transient selection provenance after an external selection change. */
   entryContextKey?: string;
   keepBlankRowsLocal?: boolean;
-  onChange: (next: string[], entryIds: readonly (string | undefined)[], sources: readonly ListEntrySource[], context?: unknown) => unknown;
+  onChange: (next: string[], entryIds: readonly (string | undefined)[], sources: readonly ListEntrySource[], context?: unknown, intent?: ListEditIntent) => unknown;
   placeholder?: string;
   ariaLabel: string;
   addLabel: string;
@@ -542,12 +542,17 @@ export function MobileListEditor({
   const continuationRef = useRef<unknown>(undefined);
   const editorRef = useRef<HTMLDivElement>(null);
   const committingAction = useRef(false);
+  const listEdit = useRef<ListEditState>({});
   const contextKeyRef = useRef(entryContextKey);
   useEffect(() => {
     const seed = seeded.current;
     const accepted = acceptedRef.current;
     const matching = accepted && sameListEntryRows(accepted.canonical, incoming);
-    setDraft((cur) => nextListEntryDraft(cur, seed, incoming, accepted, keepBlankRowsLocal));
+    // An intermediate saved snapshot is a new baseline, but must not reopen an in-flight deletion.
+    const readbackSeed = listEditReadbackSeed(listEdit.current, keepBlankRowsLocal ? nonBlankListEntryRows(incoming) : incoming);
+    if (readbackSeed !== null) {
+      setDraft((cur) => nextListEntryDraft(cur, readbackSeed ?? seed, incoming, accepted, keepBlankRowsLocal));
+    }
     if (accepted && matching) {
       continuationRef.current = accepted.contextKey === entryContextKey ? accepted.context : undefined;
       if (acceptedRef.current === accepted) acceptedRef.current = undefined;
@@ -585,7 +590,10 @@ export function MobileListEditor({
     const baseline = keepBlankRowsLocal ? nonBlankListEntryRows(incoming) : incoming;
     const values = submitted.map((row) => row.value);
     onValidate?.(values);
-    if (!sameListEntryRows(submitted, baseline)) {
+    if (keepBlankRowsLocal) {
+      submitListEdit(listEdit.current, submitted, baseline,
+        (intent) => onChange(values, [], [], undefined, intent));
+    } else if (!sameListEntryRows(submitted, baseline)) {
       const result = onChange(values, submitted.map((row) => row.id), listEntrySources(submitted), continuationRef.current);
       accept(result, submitted);
     }

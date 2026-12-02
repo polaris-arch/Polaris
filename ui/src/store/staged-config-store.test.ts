@@ -459,6 +459,105 @@ describe('edit admission before creating a manual draft', () => {
     expect(store.getState().entries).toEqual([]);
   });
 
+  it('lets the originating list editor replace or cancel its own manual draft', async () => {
+    const disk = { ...CONFIG, fakeIpFilterList: [] };
+    await hydrateStagedConfig(disk);
+    getMock.mockResolvedValue(disk);
+    saveMock.mockResolvedValueOnce({ status: 'needsManual' });
+    const intent = { source: {}, baseline: [], isCurrent: () => true, hasReadback: () => false, accept: vi.fn(), retry: vi.fn() };
+    const edit = { id: 'setting:fakeIpFilterList', kind: 'setting', label: 'FakeIP exclusions',
+      entityPath: ['fakeIpFilterList'], nextValue: ['added.example'] } satisfies StagedEntry;
+    const store = useStagedConfigStore.getState();
+    expect(await store.submitList(edit, intent)).toBe('manual');
+    expect(await store.submitList({ ...edit, nextValue: [] }, { ...intent, source: {} })).toBe('ignored');
+    expect(await store.submitList({ ...edit, nextValue: ['replacement.example'] }, intent)).toBe('manual');
+    expect(useStagedConfigStore.getState().entries[0]?.nextValue).toEqual(['replacement.example']);
+    expect(await store.submitList({ ...edit, nextValue: [] }, intent)).toBe('automatic');
+    expect(useStagedConfigStore.getState().entries).toEqual([]);
+    expect(saveMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('preserves other TUN settings and rejects a later edit after an unrelated source changed the list', async () => {
+    let disk: UserConfig = { ...CONFIG, tunConfig: { autoRoute: true, strictRoute: true, mtu: 1500, inboundExcludeCidrs: [] } };
+    await hydrateStagedConfig(disk);
+    getMock.mockImplementation(async () => disk);
+    saveMock.mockImplementation(async (candidate) => {
+      disk = candidate as UserConfig;
+      return { status: 'saved', version: configBaseVersion(disk), config: disk, savedOffline: true };
+    });
+    const store = useStagedConfigStore.getState();
+    const intent = { source: {}, baseline: [], isCurrent: () => true, hasReadback: () => false, accept: vi.fn(), retry: vi.fn() };
+    const edit = { id: 'setting:tunConfig', kind: 'setting', label: 'TUN exclusions', entityPath: ['tunConfig'],
+      nextValue: { mtu: 1500, inboundExcludeCidrs: ['192.0.2.0/24'] } } satisfies StagedEntry;
+    expect(await store.submitList(edit, intent)).toBe('automatic');
+    disk = { ...disk, tunConfig: { ...disk.tunConfig!, mtu: 1600 } };
+    expect(await store.submitList({ ...edit, nextValue: { mtu: 1500 } }, intent)).toBe('automatic');
+    expect(disk.tunConfig).toMatchObject({ mtu: 1600, inboundExcludeCidrs: [] });
+    disk = { ...disk, tunConfig: { ...disk.tunConfig!, inboundExcludeCidrs: ['198.51.100.0/24'] } };
+    expect(await store.submitList(edit, intent)).toBe('ignored');
+    expect(disk.tunConfig?.inboundExcludeCidrs).toEqual(['198.51.100.0/24']);
+    expect(saveMock).toHaveBeenCalledTimes(2);
+  });
+
+  it.each(['readback', 'no-op'])('does not authorize an old list receipt after %s', async (timing) => {
+    const first = { ...CONFIG, fakeIpFilterList: [] };
+    await hydrateStagedConfig(first);
+    let disk: UserConfig = first;
+    getMock.mockImplementation(async () => disk);
+    saveMock.mockImplementation(async (candidate) => {
+      disk = candidate as UserConfig;
+      return { status: 'saved', config: disk, version: configBaseVersion(disk) };
+    });
+    let firstWasVisible = false;
+    const intent = { source: {}, baseline: [], isCurrent: () => true, hasReadback: () => firstWasVisible,
+      accept: vi.fn(), retry: vi.fn() };
+    const edit = { id: 'setting:fakeIpFilterList', kind: 'setting', label: 'FakeIP exclusions',
+      entityPath: ['fakeIpFilterList'], nextValue: ['a.example'] } satisfies StagedEntry;
+    const store = useStagedConfigStore.getState();
+    expect(await store.submitList(edit, intent)).toBe('automatic');
+    const old = disk;
+    if (timing === 'readback') {
+      firstWasVisible = true;
+    } else {
+      disk = first;
+      expect(await store.submitList({ ...edit, nextValue: [] }, intent)).toBe('automatic');
+    }
+    disk = { ...disk, fakeIpFilterList: ['b.example'] };
+    store.hydrate(disk);
+    const later = store.submitList({ ...edit, nextValue: ['c.example'] }, { ...intent, baseline: ['b.example'] });
+    disk = old;
+    expect(await later).toBe('ignored');
+    expect(saveMock).toHaveBeenCalledTimes(1);
+    expect(disk.fakeIpFilterList).toEqual(['a.example']);
+  });
+
+  it('keeps a superseded rejection and its retry from reviving a withdrawn list item', async () => {
+    const disk = { ...CONFIG, fakeIpFilterList: [] };
+    await hydrateStagedConfig(disk);
+    getMock.mockResolvedValue(disk);
+    let finish!: (reply: SaveOutcome) => void;
+    saveMock.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+    const error = vi.fn();
+    setToastImpl({ error });
+    try {
+      let current = true;
+      const intent = { source: {}, baseline: [], isCurrent: () => current, hasReadback: () => false,
+        accept: vi.fn(), retry: vi.fn() };
+      const edit = { id: 'setting:fakeIpFilterList', kind: 'setting', label: 'FakeIP exclusions',
+        entityPath: ['fakeIpFilterList'], nextValue: ['a.example'] } satisfies StagedEntry;
+      const store = useStagedConfigStore.getState();
+      const first = store.submitList(edit, intent);
+      await vi.waitFor(() => expect(saveMock).toHaveBeenCalledTimes(1));
+      current = false;
+      const next = store.submitList({ ...edit, nextValue: [] }, { ...intent, isCurrent: () => true });
+      finish({ status: 'rejected' });
+      expect(await first).toBe('ignored');
+      expect(await next).toBe('automatic');
+      expect(error).not.toHaveBeenCalled();
+      expect(saveMock).toHaveBeenCalledTimes(1);
+    } finally { setToastImpl({}); }
+  });
+
   it('commits an offline edit without announcing a success or queuing a hot receipt', async () => {
     const store = useStagedConfigStore;
     await hydrateStagedConfig(CONFIG);

@@ -159,7 +159,8 @@ export function MobileSettingsScreen(): ReactElement {
    * `lib/config-write-wiring.test.ts` 的 W-a 照常扫得到那六个文件。
    */
   const strictUpdate = useCallback(
-    (patch: Parameters<typeof update>[0]) => update(patch, { throwOnError: true }),
+    (patch: Parameters<typeof update>[0], options?: Parameters<typeof update>[1]) =>
+      update(patch, { ...options, throwOnError: true }),
     [update],
   );
 

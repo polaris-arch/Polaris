@@ -8,17 +8,41 @@ import React, {useLayoutEffect} from 'react';
 import {flushSync} from 'react-dom';
 import { createRoot } from 'react-dom/client';
 import SettingsTun from '/src/components/screens/settings/SettingsTun';
+import { useConfig } from '/src/components/screens/settings/use-config';
 import { useAppStore, useEffectiveConfig } from '/src/store/app-store';
 import { useStagedConfigStore } from '/src/store/staged-config-store';
+import { configBaseVersion } from '/src/lib/staged-config';
 import { api } from '/src/ipc';
 import i18n, { i18nReady } from '/src/i18n';
 await i18nReady; await i18n.changeLanguage('en-US');
 const config={servers:[],trafficRules:[],appRules:[],bypassLANList:[],tunConfig:{inboundExcludeCidrs:[],macFilterList:[],mtu:1500},dnsConfig:{},neighborDomains:[]};
-const test=window.__n1={ready:false,commits:0,calls:[],pending:[],conflictCalls:0,conflictPending:[],writes:[]};
+const test=window.__n1={ready:false,commits:0,calls:[],pending:[],conflictCalls:0,conflictPending:[],writes:[],replies:[],hold:false};
 api.config.tunExclusionPreview=()=>{test.calls.push(structuredClone(useAppStore.getState().config));return new Promise(resolve=>test.pending.push(resolve));};
 api.config.meshRouteReport=async()=>null;api.config.tunnelConflictReport=()=>{test.conflictCalls++;return new Promise((resolve,reject)=>test.conflictPending.push({resolve,reject}));};api.config.coexSnapshot=async()=>null;api.config.setStagedPending=async()=>{};
 useAppStore.setState({config,servers:[],proxyStatus:{running:false},tailscaleStatuses:{}});
 useStagedConfigStore.setState({enabled:true,entries:[],baseline:config});
+let disk=config; let configChanged;
+api.config.get=async()=>{
+  if (test.holdRead) {
+    test.holdRead=false;
+    await new Promise(resolve=>{test.releaseRead=resolve;});
+  }
+  return disk;
+};
+api.config.onChangedReady=async listener=>{configChanged=listener;return ()=>{configChanged=undefined;};};
+api.config.save=async (candidate,deferRestart,baseVersion,autoApply,hotOnly)=>{
+  if (baseVersion!==configBaseVersion(disk)) return {status:'conflict'};
+  if (!hotOnly) throw new Error('Expected native hot admission');
+  test.writes.push(candidate.tunConfig.inboundExcludeCidrs);
+  const outcome=test.hold ? await new Promise(resolve=>test.replies.push(resolve)) : 'saved';
+  if (outcome!=='saved') return {status:outcome};
+  disk=candidate;
+  if (!test.hold) configChanged?.();
+  return {status:'saved',config:disk,version:configBaseVersion(disk),savedOffline:true};
+};
+test.publish=()=>configChanged?.();
+test.disk=()=>disk;
+test.external=(entries)=>{disk={...disk,tunConfig:{...disk.tunConfig,inboundExcludeCidrs:entries}};};
 test.peer=()=>useAppStore.setState({tailscaleStatuses:{mesh:{tailscaleIPs:['100.64.0.1'],details:{userGroups:[{peers:[{details:{tailscaleIPs:['100.64.0.2']}}]}]},peers:[]}}});
 test.stage=()=>flushSync(()=>useStagedConfigStore.getState().stage({id:'selected',kind:'setting',label:'selected',entityPath:['selectedServerId'],nextValue:'mesh'}));
 test.save=()=>{useAppStore.setState({config:{...config,selectedServerId:'mesh'}});useStagedConfigStore.setState({entries:[]});};
@@ -28,14 +52,15 @@ async function update(patch){
   useAppStore.setState(state=>({config:{...state.config,...patch}}));
 }
 function App(){const config=useEffectiveConfig();useLayoutEffect(()=>{test.commits++;test.ready=true;return()=>{test.ready=false;};});return <SettingsTun config={config} update={update}/>;}
-let root=createRoot(document.getElementById('root'));root.render(<App/>);
+function ProductionEditor(){const {config, update, loading}=useConfig();useLayoutEffect(()=>{if (!loading) test.ready=true;},[loading]);return config && <SettingsTun config={config} update={update}/>;}
+let root=createRoot(document.getElementById('root'));root.render(location.search ? <ProductionEditor/> : <App/>);
 test.unmount=()=>root.unmount();
 test.mount=()=>{root=createRoot(document.getElementById('root'));root.render(<App/>);};
 test.restart=(startTime)=>useAppStore.setState({proxyStatus:{running:true,startTime}});
 `;
 let server: ViteDevServer; let browser: Browser; let origin: string;
 
-async function openFixture(page: Page, pageErrors: string[]) {
+async function openFixture(page: Page, pageErrors: string[], query = '') {
   const moduleFailure = new Promise<never>((_resolve, reject) => {
     page.on('pageerror', (error) => { pageErrors.push(error.message); reject(error); });
   });
@@ -43,7 +68,7 @@ async function openFixture(page: Page, pageErrors: string[]) {
   // A module error must fail with its real cause instead of an undefined global.
   await Promise.race([
     (async () => {
-      await page.goto(origin + '/__n1');
+      await page.goto(origin + '/__n1' + query);
       await page.waitForFunction(() => (window as any).__n1?.ready === true);
     })(),
     moduleFailure,
@@ -102,6 +127,64 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('N1 real component tra
       expect(await writes()).toEqual(saved);
     } finally { await page.close(); expect(pageErrors).toEqual([]); }
   });
+
+  it.each(['in-flight', 'before publication'])('keeps the desktop TUN deletion %s', async (timing) => {
+    const page = await browser.newPage();
+    const pageErrors: string[] = [];
+    try {
+      await openFixture(page, pageErrors, '?list');
+      await page.evaluate(() => { (window as any).__n1.hold = true; });
+      const fold = page.locator('#fold-inbound-exclude');
+      await fold.locator('summary').click();
+      await fold.getByRole('button', { name: 'Add subnet' }).click();
+      const row = fold.getByRole('textbox', { name: 'CIDR' });
+      await row.fill('192.0.2.0/24');
+      await row.press('Enter');
+      await page.waitForFunction(() => (window as any).__n1.replies.length === 1);
+      if (timing === 'before publication') {
+        await page.evaluate(() => { const t = (window as any).__n1; t.holdRead = true; t.replies[0]('saved'); });
+        await page.waitForFunction(() => !!(window as any).__n1.releaseRead);
+      }
+      await fold.getByRole('button', { name: 'Delete' }).click();
+      expect(await row.count()).toBe(0);
+      if (timing === 'in-flight') await page.evaluate(() => (window as any).__n1.replies[0]('saved'));
+      await page.waitForFunction(() => (window as any).__n1.replies.length === 2);
+      await page.evaluate(() => { const t = (window as any).__n1; t.publish(); t.releaseRead?.(); });
+      expect(await row.count()).toBe(0);
+      await page.evaluate(() => (window as any).__n1.replies[1]('saved'));
+      await page.waitForFunction(() => (window as any).__n1.disk().tunConfig.inboundExcludeCidrs.length === 0);
+      await page.evaluate(() => (window as any).__n1.publish());
+      expect(await page.evaluate(() => (window as any).__n1.writes)).toEqual([['192.0.2.0/24'], []]);
+      expect(await row.count()).toBe(0);
+    } finally { await page.close(); expect(pageErrors).toEqual([]); }
+  });
+
+  it('takes the first authoritative desktop read even if it already contains an external save', async () => {
+    const page = await browser.newPage();
+    const pageErrors: string[] = [];
+    try {
+      await openFixture(page, pageErrors, '?list');
+      await page.evaluate(() => { (window as any).__n1.hold = true; });
+      const fold = page.locator('#fold-inbound-exclude');
+      await fold.locator('summary').click();
+      await fold.getByRole('button', { name: 'Add subnet' }).click();
+      const row = fold.getByRole('textbox', { name: 'CIDR' });
+      await row.fill('192.0.2.0/24');
+      await row.press('Enter');
+      await page.waitForFunction(() => (window as any).__n1.replies.length === 1);
+      await page.evaluate(() => { const t = (window as any).__n1; t.holdRead = true; t.replies[0]('saved'); });
+      await page.waitForFunction(() => !!(window as any).__n1.releaseRead);
+      expect(await row.inputValue()).toBe('192.0.2.0/24');
+      await page.evaluate(() => {
+        const t = (window as any).__n1;
+        t.external(['198.51.100.0/24']);
+        t.releaseRead();
+      });
+      await page.waitForFunction(() =>
+        document.querySelector<HTMLInputElement>('#fold-inbound-exclude input')?.value === '198.51.100.0/24');
+      expect(await page.evaluate(() => (window as any).__n1.writes)).toEqual([['192.0.2.0/24']]);
+    } finally { await page.close(); expect(pageErrors).toEqual([]); }
+  }, 15_000);
 
   it('peer-only observations and saved inputs invalidate, staged-only edits do not hide the eventual commit',async()=>{
     const page=await browser.newPage();

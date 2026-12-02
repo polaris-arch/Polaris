@@ -300,7 +300,7 @@ describe('identified editor acceptance composed with real inventory transactions
       expect(source).toContain('if (!accepted) return;');
       expect(source).toContain('sameListEntryRows(accepted.canonical, incoming)');
       expect(source).toContain('nextListEntryDraft(cur, incoming, incoming, accepted)');
-      expect(source).toContain('nextListEntryDraft(cur, seed, incoming, accepted, keepBlankRowsLocal)');
+      expect(source).toContain('nextListEntryDraft(cur, readbackSeed ?? seed, incoming, accepted, keepBlankRowsLocal)');
       expect(source).toContain('accepted.contextKey === entryContextKey ? accepted.context : undefined');
       expect(source).toContain('contextKeyRef.current !== entryContextKey');
       expect(source).toContain('accepted.contextKey !== entryContextKey');

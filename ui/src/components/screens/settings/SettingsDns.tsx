@@ -1,3 +1,4 @@
+import type { UseConfigResult } from './use-config';
 /**
  * SettingsDns —— DNS 子页（原型 [data-sec="dns"] L2172-2218）。
  *
@@ -68,7 +69,7 @@ export type { ParsedDnsServer } from './settings-dns-logic';
 
 export interface SettingsDnsProps {
   config: UserConfig;
-  update: (patch: Partial<UserConfig>) => Promise<void>;
+  update: UseConfigResult['update'];
   /** 嵌入 DNS 系统保护规则时不重复 screen/Phead。 */
   embedded?: boolean;
   /** policy 只渲染 FakeIP 例外；runtime 是“设置 → DNS”的全局运行时与节点拨号设置。 */
@@ -685,7 +686,8 @@ export default function SettingsDns({
                 id="fakeip-filter-list"
                 keepBlankRowsLocal
                 value={fakeIpFilterList}
-                onChange={(next) => void update({ fakeIpFilterList: next })}
+                onChange={(next, _ids, _sources, _context, listEdit) =>
+                  update({ fakeIpFilterList: next }, { listEdit, throwOnError: true })}
                 placeholder="example.com"
                 ariaLabel={t('settings.dns.domain')}
                 addLabel={t('settings.dns.addDomain')}

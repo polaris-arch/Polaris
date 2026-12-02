@@ -31,7 +31,7 @@ export interface ListEditorProps {
   entryContextKey?: string;
   /** Leave placeholder rows in the editor until a real entry is committed. */
   keepBlankRowsLocal?: boolean;
-  onChange: (next: string[], entryIds: readonly (string | undefined)[], sources: readonly ListEntrySource[], context?: unknown) => unknown;
+  onChange: (next: string[], entryIds: readonly (string | undefined)[], sources: readonly ListEntrySource[], context?: unknown, intent?: ListEditIntent) => unknown;
   placeholder?: string;
   ariaLabel?: string;
   /** 添加按钮文案 */
@@ -55,7 +55,7 @@ export interface ListEditorProps {
  * `@/domain/list-entries` —— 移动端 TUN 页要用同一套去重与草稿规则，而本文件 import 桌面原语，
  * 移动端 import 不得。搬家的完整理由写在那边的头注上。这里 re-export，既有调用点与两份单测不动。
  */
-import { nextDraft, parseBulkEntries, sameEntries, listEntryRow, listEntryRows, listEntrySources, sameListEntryRows, nextListEntryDraft, nonBlankListEntryRows, importListEntryRows, listEntryAcceptance, type ListEntryAcceptance, type ListEntrySource, type ListEntryRow } from '@/domain/list-entries';
+import { nextDraft, parseBulkEntries, sameEntries, listEntryRow, listEntryRows, listEntrySources, sameListEntryRows, nextListEntryDraft, nonBlankListEntryRows, listEditReadbackSeed, submitListEdit, importListEntryRows, listEntryAcceptance, type ListEditIntent, type ListEditState, type ListEntryAcceptance, type ListEntrySource, type ListEntryRow } from '@/domain/list-entries';
 
 export { nextDraft, parseBulkEntries, sameEntries };
 
@@ -103,12 +103,17 @@ export function ListEditor({
   const continuationRef = useRef<unknown>(undefined);
   const rowsRef = useRef<HTMLDivElement>(null);
   const committingAction = useRef(false);
+  const listEdit = useRef<ListEditState>({});
   const contextKeyRef = useRef(entryContextKey);
   useEffect(() => {
     const seed = seededRef.current;
     const accepted = acceptedRef.current;
     const matching = accepted && sameListEntryRows(accepted.canonical, incoming);
-    setDraft((cur) => nextListEntryDraft(cur, seed, incoming, accepted, keepBlankRowsLocal));
+    // An intermediate saved snapshot is a new baseline, but must not reopen an in-flight deletion.
+    const readbackSeed = listEditReadbackSeed(listEdit.current, keepBlankRowsLocal ? nonBlankListEntryRows(incoming) : incoming);
+    if (readbackSeed !== null) {
+      setDraft((cur) => nextListEntryDraft(cur, readbackSeed ?? seed, incoming, accepted, keepBlankRowsLocal));
+    }
     if (accepted && matching) {
       continuationRef.current = accepted.contextKey === entryContextKey ? accepted.context : undefined;
       if (acceptedRef.current === accepted) acceptedRef.current = undefined;
@@ -143,7 +148,10 @@ export function ListEditor({
     setDraft(next);
     const submitted = keepBlankRowsLocal ? nonBlankListEntryRows(next) : next;
     const baseline = keepBlankRowsLocal ? nonBlankListEntryRows(incoming) : incoming;
-    if (!sameListEntryRows(submitted, baseline)) {
+    if (keepBlankRowsLocal) {
+      submitListEdit(listEdit.current, submitted, baseline,
+        (intent) => onChange(submitted.map((row) => row.value), [], [], undefined, intent));
+    } else if (!sameListEntryRows(submitted, baseline)) {
       const result = onChange(submitted.map((row) => row.value), submitted.map((row) => row.id), listEntrySources(submitted), continuationRef.current);
       accept(result, submitted);
     }

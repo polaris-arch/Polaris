@@ -1,3 +1,4 @@
+import type { UseConfigResult } from './use-config';
 /**
  * SettingsTun —— TUN 子页（原型 [data-sec="tun"] L2221-2266）。
  *
@@ -49,7 +50,7 @@ import { bypassLanState, shellPlatformFromDataOs } from './settings-logic';
 
 export interface SettingsTunProps {
   config: UserConfig;
-  update: (patch: Partial<UserConfig>) => Promise<void>;
+  update: UseConfigResult['update'];
 }
 
 /**
@@ -94,8 +95,8 @@ export default function SettingsTun({ config, update }: SettingsTunProps) {
   // 这里**不许**写 `?? {…}` 兜底：那份兜底就是与内核默认分叉的第二真值源。见 domain/effective-config 模块头。
   const tun = injectedRecord<TunModeConfig>(config.tunConfig, 'tunConfig');
 
-  function patchTun(patch: Partial<TunModeConfig>) {
-    void update({ tunConfig: { ...tun, ...patch } });
+  function patchTun(patch: Partial<TunModeConfig>, options?: Parameters<typeof update>[1]) {
+    return update({ tunConfig: { ...tun, ...patch } }, options);
   }
 
   // 折叠段计数与编辑器清单取同一个数组，防「计数说 3 条、点开是 0 条」的分叉。
@@ -443,7 +444,8 @@ export default function SettingsTun({ config, update }: SettingsTunProps) {
               id="cidr-list"
               keepBlankRowsLocal
               value={bypassList}
-              onChange={(next) => void update({ bypassLANList: next })}
+              onChange={(next, _ids, _sources, _context, listEdit) =>
+                  update({ bypassLANList: next }, { listEdit, throwOnError: true })}
               placeholder="172.16.0.0/12"
               ariaLabel="CIDR"
               addLabel={t('settings.tun.addCidr')}
@@ -482,7 +484,8 @@ export default function SettingsTun({ config, update }: SettingsTunProps) {
             id="inbound-cidr-list"
             keepBlankRowsLocal
             value={inboundExcludeCidrs}
-            onChange={(next) => patchTun({ inboundExcludeCidrs: next })}
+            onChange={(next, _ids, _sources, _context, listEdit) =>
+              patchTun({ inboundExcludeCidrs: next }, { listEdit, throwOnError: true })}
             placeholder="100.64.0.0/10"
             ariaLabel="CIDR"
             addLabel={t('settings.tun.addCidr')}

@@ -15,6 +15,7 @@
  * 判据钉的是「恰好少 `helper` 这一项」，不是「数量等于 8」—— 后者少了别的也照样绿。
  */
 
+import type { UseConfigResult } from '@/components/screens/settings/use-config';
 import type { UserConfig } from '@/contracts/types';
 import type { CommitWrite } from './write-feedback';
 
@@ -98,6 +99,6 @@ export function isSettingsPageId(value: string): value is MobileSettingsPageId {
  */
 export interface MobileSettingsPageProps {
   config: UserConfig;
-  update: (patch: Partial<UserConfig>) => Promise<void>;
+  update: UseConfigResult['update'];
   commit: CommitWrite;
 }

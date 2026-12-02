@@ -14,6 +14,7 @@ import { AboutPage } from '/src/mobile/settings/AboutPage';
 import { UpdatePage } from '/src/mobile/settings/UpdatePage';
 import { MobileSettingsScreen } from '/src/mobile/settings/MobileSettingsScreen';
 import { MobileShell } from '/src/mobile/MobileShell';
+import { MobileToaster } from '/src/mobile/MobileToaster';
 import { installAndroidFoldLayout, installIosLayout } from '/src/mobile/ios-layout';
 import { AppAddPanel } from '/src/mobile/forms/AppAddPanel';
 import { MobileRulesScreen } from '/src/mobile/screens/rules/RulesScreen';
@@ -96,19 +97,41 @@ const initial = { autoPrivacyMode: true, autoConnect: true, autoStart: false, au
   } : {}),
   ...(query.has('listFixture') ? {
     defaultFakeIpFilterList: ['captive.apple.com', 'ntp.org', 'time.android.com'],
+    ...(query.has('listRace') ? { fakeIpFilterList: [] } : {}),
     bypassLAN: true, bypassLANList: ['192.0.2.0/24'], tunConfig: { inboundExcludeCidrs: [] },
   } : {}),
   appRules: [{ appId: 'youtube', action: 'direct', enabled: true }] };
 let saved = initial;
 let configChanged;
-api.config.get = async () => saved;
+if (query.has('listRace')) {
+  control.replies = [];
+  control.readsAfterRejection = 0;
+  control.publish = () => configChanged?.();
+  control.disk = () => saved;
+  control.external = entries => { saved = {...saved, fakeIpFilterList: entries}; control.publish(); };
+}
+api.config.get = async () => {
+  if (control.initialRejected) control.readsAfterRejection++;
+  if (control.holdRead) {
+    control.holdRead = false;
+    await new Promise(resolve => { control.releaseRead = resolve; });
+  }
+  return saved;
+};
 api.config.save = async (candidate, deferRestart, baseVersion, autoApply, hotOnly) => {
   if (baseVersion !== configBaseVersion(saved)) return { status: 'conflict' };
   if (!deferRestart || !autoApply || !hotOnly) throw new Error('Fixture requires native hot admission');
-  saved = candidate;
   control.saves.push(candidate);
-  configChanged?.();
-  return { status: 'saved', config: saved, version: configBaseVersion(saved) };
+  if (control.replies) {
+    const status = await new Promise(resolve => control.replies.push(resolve));
+    if (status !== 'saved') {
+      control.initialRejected = control.replies.length === 1;
+      return { status };
+    }
+  }
+  saved = candidate;
+  if (!control.replies) configChanged?.();
+  return { status: 'saved', config: saved, version: configBaseVersion(saved), savedOffline: true };
 };
 api.config.onChangedReady = async listener => {
   if (query.has('listFixture')) configChanged = listener;
@@ -139,7 +162,7 @@ function App() {
   const update = async patch => { control.writes.push(patch); setConfig(previous => ({ ...previous, ...patch })); };
   const mode = query.get('page');
   return <WriteErrorsContext.Provider value={errors}>{FormHost
-    ? <><MobileShell active={destination} onSelect={setDestination}>
+    ? <><MobileShell active={destination} onSelect={setDestination} toastHost={query.has('listRace') ? <MobileToaster /> : undefined}>
         {destination === 'rules' ? <MobileRulesScreen /> : <MobileSettingsScreen />}
       </MobileShell><FormHost /></>
     : mode === 'root' ? <MobileSettingsScreen />
@@ -245,6 +268,76 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile platform setti
       expect(await inbound.getByRole('textbox').inputValue()).toBe('198.51.100.0/24');
       expect(await inbound.locator('.ms-list-count').textContent()).toMatch(/^1\b/);
       expect((await saves())[2].tunConfig.inboundExcludeCidrs).toEqual(['198.51.100.0/24']);
+    } finally { await page.close(); }
+  }, 15_000);
+
+  it.each(['in-flight', 'before publication', 'after rejection'])('keeps the mobile FakeIP deletion %s', async (timing) => {
+    const page = await fixture('os=android&page=duo-detail&listFixture&listRace');
+    page.setDefaultTimeout(3000);
+    try {
+      await page.locator('[data-push="dns"]').click();
+      const editor = page.locator('[data-setting="fakeip-filter-list-editor"]');
+      await editor.getByRole('button', { name: 'Add domain' }).click();
+      const row = editor.getByRole('textbox');
+      await row.fill('new.example.invalid');
+      await row.press('Enter');
+      await page.waitForFunction(() => (window as any).__platformSettings.replies.length === 1);
+      if (timing === 'before publication') {
+        await page.evaluate(() => { const t = (window as any).__platformSettings; t.holdRead = true; t.replies[0]('saved'); });
+        await page.waitForFunction(() => !!(window as any).__platformSettings.releaseRead);
+      }
+      await editor.getByRole('button', { name: 'Delete' }).click();
+      expect(await row.count()).toBe(0);
+      if (timing === 'after rejection') {
+        await page.evaluate(() => (window as any).__platformSettings.replies[0]('rejected'));
+        await page.waitForFunction(() => (window as any).__platformSettings.readsAfterRejection === 1);
+        await page.evaluate(() => (window as any).__platformSettings.external(['external.example.invalid']));
+        await row.waitFor();
+        expect(await row.inputValue()).toBe('external.example.invalid');
+        expect(await page.evaluate(() => (window as any).__platformSettings.replies.length)).toBe(1);
+        return;
+      }
+      if (timing === 'in-flight') await page.evaluate(() => (window as any).__platformSettings.replies[0]('saved'));
+      await page.waitForFunction(() => (window as any).__platformSettings.replies.length === 2);
+      await page.evaluate(() => { const t = (window as any).__platformSettings; t.publish(); t.releaseRead?.(); });
+      await editor.locator('.ms-list-count').filter({ hasText: /^1\b/ }).waitFor();
+      expect(await row.count()).toBe(0);
+      await page.evaluate(() => (window as any).__platformSettings.replies[1]('saved'));
+      await page.waitForFunction(() => (window as any).__platformSettings.disk().fakeIpFilterList.length === 0);
+      await page.evaluate(() => (window as any).__platformSettings.publish());
+      expect(await page.evaluate(() => (window as any).__platformSettings.saves.map((save: any) => save.fakeIpFilterList)))
+        .toEqual([['new.example.invalid'], []]);
+      expect(await row.count()).toBe(0);
+    } finally { await page.close(); }
+  }, 15_000);
+
+  it('reports a failed deletion and retries that exact mobile list edit from its toast', async () => {
+    const page = await fixture('os=android&page=duo-detail&listFixture&listRace');
+    page.setDefaultTimeout(3000);
+    try {
+      await page.locator('[data-push="dns"]').click();
+      const editor = page.locator('[data-setting="fakeip-filter-list-editor"]');
+      await editor.getByRole('button', { name: 'Add domain' }).click();
+      const row = editor.getByRole('textbox');
+      await row.fill('new.example.invalid');
+      await row.press('Enter');
+      await page.waitForFunction(() => (window as any).__platformSettings.replies.length === 1);
+      await page.evaluate(() => (window as any).__platformSettings.replies[0]('saved'));
+      await page.evaluate(() => (window as any).__platformSettings.publish());
+      await editor.locator('.ms-list-count').filter({ hasText: /^1\b/ }).waitFor();
+      await editor.getByRole('button', { name: 'Delete' }).click();
+      await page.waitForFunction(() => (window as any).__platformSettings.replies.length === 2);
+      await page.evaluate(() => (window as any).__platformSettings.replies[1]('rejected'));
+      const error = editor.locator('[data-write-error]');
+      await error.waitFor();
+      expect(await page.evaluate(() => (window as any).__platformSettings.disk().fakeIpFilterList)).toEqual(['new.example.invalid']);
+      await page.getByRole('button', { name: 'Retry', exact: true }).click();
+      await page.waitForFunction(() => (window as any).__platformSettings.replies.length === 3);
+      await page.evaluate(() => (window as any).__platformSettings.replies[2]('saved'));
+      await page.evaluate(() => (window as any).__platformSettings.publish());
+      await error.waitFor({ state: 'hidden' });
+      expect(await page.evaluate(() => (window as any).__platformSettings.disk().fakeIpFilterList)).toEqual([]);
+      expect(await row.count()).toBe(0);
     } finally { await page.close(); }
   }, 15_000);
 

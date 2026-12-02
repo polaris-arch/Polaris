@@ -72,6 +72,75 @@ export function nextDraft(
 export interface ListEntryValue { value: string; id?: string }
 export interface ListEntryRow extends ListEntryValue { key: string; origins?: readonly string[] }
 export interface ListEntrySource { key: string; origins: readonly string[] }
+export type ListReadback = (visible: readonly string[]) => boolean;
+
+export interface ListEditIntent {
+  readonly source: object;
+  readonly baseline: readonly string[];
+  readonly isCurrent: () => boolean;
+  readonly hasReadback: () => boolean;
+  readonly accept: (values: readonly string[], readback?: ListReadback | 'unchanged') => boolean;
+  readonly retry: () => void;
+}
+export interface ListEditState {
+  latest?: {
+    rows: readonly ListEntryRow[];
+    seen?: readonly string[];
+    accepted?: readonly string[];
+    readback?: ListReadback;
+    acceptedVisible: boolean;
+    failed: boolean;
+  };
+}
+
+/** Hold the local intent until an authoritative publication or a local staged projection is visible. */
+export function listEditReadbackSeed(
+  state: ListEditState, incoming: readonly ListEntryRow[],
+): readonly ListEntryRow[] | null | undefined {
+  const edit = state.latest;
+  if (!edit || edit.acceptedVisible) return undefined;
+  edit.seen = incoming.map(row => row.value);
+  if (edit.accepted === undefined) return null;
+  edit.acceptedVisible = edit.readback ? edit.readback(edit.seen) : sameEntries(edit.accepted, edit.seen);
+  // Compare against the submitted values so an external update replacing a
+  // successful edit remains visible, while later typing stays in the editor.
+  return edit.acceptedVisible ? edit.rows : null;
+}
+
+export function submitListEdit(
+  state: ListEditState,
+  rows: readonly ListEntryRow[],
+  incoming: readonly ListEntryRow[],
+  write: (intent: ListEditIntent) => unknown,
+): void {
+  const latest = state.latest;
+  const baseline = incoming.map(row => row.value);
+  if (!latest?.failed && sameListEntryRows(rows, latest && !latest.acceptedVisible ? latest.rows : incoming)) return;
+  const edit: NonNullable<ListEditState['latest']> = { rows, acceptedVisible: false, failed: false };
+  state.latest = edit;
+  const accept: ListEditIntent['accept'] = (values, readback) => {
+    edit.accepted = values;
+    edit.readback = typeof readback === 'function' ? readback : undefined;
+    edit.acceptedVisible = !edit.readback && (
+      edit.seen !== undefined ? sameEntries(values, edit.seen) : readback === 'unchanged' && sameEntries(values, baseline)
+    );
+    edit.failed = false;
+    return edit.acceptedVisible;
+  };
+  const isCurrent = () => state.latest === edit;
+  const run = () => {
+    edit.failed = false;
+    void Promise.resolve(write({
+      source: state, baseline, isCurrent, accept,
+      hasReadback: () => edit.acceptedVisible,
+      retry: () => { if (isCurrent() && edit.failed) run(); },
+    })).then(() => {
+      if (edit.accepted === undefined) accept(rows.map(row => row.value));
+    }, () => { edit.failed = true; });
+  };
+  run();
+}
+
 export interface ListEntryBinding { key: string; id?: string; primary: boolean }
 export interface ListEntryCommitResult {
   acceptedRows: readonly ListEntryValue[];

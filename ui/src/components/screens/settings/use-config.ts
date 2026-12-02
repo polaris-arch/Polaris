@@ -1,4 +1,5 @@
 import { configSaveErrorText } from '@/domain/action-error-text';
+import { sameEntries, type ListEditIntent } from '@/domain/list-entries';
 /** Shared authoritative feed, instance-local direct intent, then staged projection. */
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -92,7 +93,7 @@ export interface UseConfigResult {
   /** 局部 patch（顶层字段合并）。`throwOnError` 在直写失败或暂存被拒绝时通知调用方。 */
   update: (
     patch: Partial<UserConfig>,
-    options?: { throwOnError?: boolean },
+    options?: { throwOnError?: boolean; listEdit?: ListEditIntent },
   ) => Promise<void>;
   /** 强制重拉（如内核版本变化后） */
   reload: () => Promise<void>;
@@ -133,10 +134,24 @@ function claimRestartKeys(serial: number, keys: AppRestartRequiredKey[]): AppRes
   return fresh;
 }
 
+function refreshList(select: (config: UserConfig) => readonly string[]) {
+  const { barrier, settled } = reconcileConfigMutation();
+  void settled.catch(() => {});
+  // A newer writer may be the first post-save GET. Match the rendered field to
+  // the current authoritative projection, never to the earlier save reply.
+  return (visible: readonly string[]) => {
+    const { config, configPublication } = useAppStore.getState();
+    const effective = effectiveConfigOf(config, useStagedConfigStore.getState().entries);
+    return effective !== null && configPublication !== null && configPublication.epoch >= barrier
+      && sameEntries(visible, select(effective).filter(value => value.trim() !== ''));
+  };
+}
+
 export function useConfig(): UseConfigResult {
   const { t } = useTranslation();
   const stagingEnabled = useStagingActive();
   const submitEdit = useStagedConfigStore((s) => s.submit);
+  const submitList = useStagedConfigStore((s) => s.submitList);
   const stagedEntries = useStagedConfigStore((s) => s.entries);
   const [seed] = useState(() => configFirstFrame(useAppStore.getState().config));
   const [config, setConfig] = useState<UserConfig | null>(seed.config);
@@ -210,7 +225,7 @@ export function useConfig(): UseConfigResult {
     };
   }, [apply, load, seed]);
 
-  const update = useCallback(async (patch: Partial<UserConfig>, options?: { throwOnError?: boolean }) => {
+  const update = useCallback<UseConfigResult['update']>(async (patch, options) => {
     const prev = displayConfig(edits.current);
     if (!prev || !alive.current) return;
     const life = lifecycle.current;
@@ -222,7 +237,10 @@ export function useConfig(): UseConfigResult {
         label: t('home.stagedSetting', { key: labelKey ? t(labelKey) : key }),
         entityPath: [key], nextValue: value };
     });
-    const stagedResult = first ? await submitEdit(first, ...related) : null;
+    const listEdit = options?.listEdit;
+    const stagedResult = first
+      ? await (listEdit ? submitList(first, listEdit, refreshList) : submitEdit(first, ...related))
+      : null;
     const stagedError = options?.throwOnError && stagedResult === 'ignored'
       ? new Error(tRef.current('common.saveFailed'))
       : null;
@@ -288,7 +306,7 @@ export function useConfig(): UseConfigResult {
       if (keys.length) promptAppRestart(keys, tRef.current);
     }
     if (stagedError) throw stagedError;
-  }, [apply, submitEdit, stagingEnabled, t]);
+  }, [apply, submitEdit, submitList, stagingEnabled, t]);
 
   return { config: effectiveConfigOf(config, stagedEntries), loading, error, update, reload };
 }

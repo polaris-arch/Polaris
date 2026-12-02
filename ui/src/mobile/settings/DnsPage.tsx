@@ -565,7 +565,9 @@ export function DnsPage({ config, update, commit }: MobileSettingsPageProps): Re
                 id="fakeip-filter-entries"
                 keepBlankRowsLocal
                 value={fakeIpFilterList}
-                onChange={(next) => commit('fakeip-filter-list-editor', update({ fakeIpFilterList: next }))}
+                onChange={(next, _ids, _sources, _context, listEdit) => commit(
+                  'fakeip-filter-list-editor', update({ fakeIpFilterList: next }, { listEdit }), undefined, listEdit?.isCurrent,
+                )}
                 placeholder="example.com"
                 ariaLabel={t('settings.dns.fakeIpFilterFold')}
                 addLabel={t('settings.dns.addDomain')}
