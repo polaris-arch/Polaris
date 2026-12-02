@@ -207,7 +207,7 @@ export const HOME_PARITY: ScreenParityRegister = {
       id: 'ConnectionTopology.tsx|k:home.recentTarget',
       disposition: {
         kind: 'ported',
-        mobile: { file: 'ui/src/mobile/home/HomeScreenView.tsx', mustContain: 'props.onOpenRuleSubject(host.key)' },
+        mobile: { file: 'ui/src/mobile/home/HomeScreenView.tsx', mustContain: 'className="h-hostrow act"' },
       },
       note: '拓扑图上每个主机的命中区 —— 它承载两件事：悬停出「最近目标」注脚，点击开规则面板。**后者移动端接上了**（主机 Top 的每一行就是那个命中区）；前者两条腿都不成立：触屏没有悬停这一维，而「最近」这一位的数据源是 `aggregate` topic 的 `ConnectionAggHost.recent`，本屏按 `data-contract.json` 的陷阱条明确不订那个 topic（它的 count 是连接条数，按字节排名的卡一条都不能用）。',
     },

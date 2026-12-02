@@ -530,21 +530,41 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile picker and mea
       })).toEqual([[true,false,false],0,0,false]);
     } finally {await page.close();}
   },30_000);
-  it('iOS network results from a stopped/replaced main or changed selection do not overwrite the current view',async()=>{
-    for(const mutation of ['stop','generation','selection']) {
+  it('iOS network results and cleanup stay with their own tunnel and unlock request',async()=>{
+    for(const mutation of ['stop','observed-stop','generation','selection','newer-unlock']) {
       const page=await browser.newPage({viewport:{width:390,height:844}});
       try {
         await page.goto(origin+'/__network');
+        const needsConsent = mutation==='generation' || mutation==='selection';
+        if(!needsConsent) {
+          await page.evaluate(observed=>(window as any).__networkTest.setStatus(observed ? {
+            running:false,mainGeneration:7,iosSystemVpn:'ready',
+            iosMeasurement:{serverId:'node-a',epoch:'observed-before-stop'},
+          } : {running:true,mainGeneration:7,startTime:123}), mutation==='observed-stop');
+        }
         const button=page.locator('[data-write-control="network-check"]');await button.click();
-        await page.getByRole('dialog').getByRole('button',{name:'连接',exact:true}).click();
+        if(needsConsent) await page.getByRole('dialog').getByRole('button',{name:'连接',exact:true}).click();
         await page.waitForFunction(()=>(window as any).__networkTest.manual.length===1);
         await page.evaluate(kind=>{const n=(window as any).__networkTest;
-          n.setStatus({running:kind!=='stop',mainGeneration:kind==='generation'?8:7,startTime:123});
+          const running=kind!=='stop'&&kind!=='observed-stop';
+          n.setStatus({running,mainGeneration:kind==='generation'?8:7,startTime:running?123:undefined});
           if(kind==='selection')n.setSelection('other-node');
+          if(kind==='newer-unlock')n.setUnlock({running:true,results:{netflix:{status:'ok'}}});
           n.finish(null,null);
         },mutation);
-        await page.waitForFunction(()=>document.querySelector('[data-write-control="network-check"]')?.getAttribute('aria-busy')!=='true');
-        expect(await page.evaluate(()=>{const n=(window as any).__networkTest;return [n.state().ipInfo.revision,n.speeds,n.mainStarts,n.mainStops];})).toEqual([0,[],0,0]);
+        if(mutation==='newer-unlock') {
+          await page.waitForFunction(()=>(window as any).__networkTest.state().ipInfo.revision===5);
+          await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
+          expect(await page.evaluate(()=>(window as any).__networkTest.state().unlock)).toMatchObject({
+            running:true,checkedAt:null,results:{netflix:{status:'ok'}},
+          });
+        } else {
+          await page.waitForFunction(()=>document.querySelector('[data-write-control="network-check"]')?.getAttribute('aria-busy')!=='true');
+          expect(await page.evaluate(()=>{const n=(window as any).__networkTest;
+            return [n.state().ipInfo.revision,n.state().unlock.checkedAt,n.speeds,n.mainStarts,n.mainStops];
+          })).toEqual([0,null,[],0,0]);
+          expect(await page.locator('.h-check-time').count()).toBe(0);
+        }
         if(mutation==='selection')expect(await page.evaluate(()=>(window as any).__networkTest.cancels)).toHaveLength(1);
       } finally {await page.close();}
     }

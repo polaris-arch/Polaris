@@ -383,38 +383,12 @@ export const RULES_PARITY: ScreenParityRegister = {
       disposition: { kind: 'ported', mobile: { file: 'ui/src/mobile/forms/NetworkProfileFormPanel.tsx', mustContain: "cancelLabel={t('common.close')}" } },
       note: '「已被删除」那张卡的关闭。移动端脚上唯一一颗（没有提交键）。',
     },
-    /* ── 渲染一跳：桌面弹窗外壳 `Modal` 与清单编辑器 `ListEditor`（网络场景面板 import 进来）──── */
+    /* ── 渲染一跳：网络场景面板的桌面弹窗外壳 ────────────────────────── */
     {
       id: 'Modal.tsx|k:common.close',
       disposition: { kind: 'ported', mobile: { file: 'ui/src/mobile/forms/FormSheet.tsx', mustContain: 'closeClassName="m-form-x"' } },
       note: '弹窗右上角的关闭键。移动端每一层表单都是 `FormSheet`，同一位置同一颗（`m-form-x`），且与返回键 / 遮罩共用同一个关闭出口。',
     },
-    {
-      id: 'ListEditor.tsx|f:add',
-      disposition: { kind: 'ported', mobile: { file: 'ui/src/mobile/settings/SettingsChrome.tsx', mustContain: "<MobileButton onClick={add}>{addLabel}</MobileButton>" } },
-      note: '清单里加一条（场景表单的地址段 / 搜索域）。移动端表单用设置屏的 `MobileListEditor`（去重与草稿规则在 `@/domain/list-entries`，与桌面同一份）；这颗在那个组件身上。',
-    },
-    {
-      id: 'ListEditor.tsx|k:common.delete',
-      disposition: { kind: 'ported', mobile: { file: 'ui/src/mobile/settings/SettingsChrome.tsx', mustContain: 'onClick={() => commitAction(draft.filter((_, i) => i !== index))}' } },
-      note: '删掉清单里的一条。`MobileListEditor` 每行尾那颗叉。',
-    },
-    {
-      id: 'ListEditor.tsx|f:setImportOpen',
-      disposition: { kind: 'ported', mobile: { file: 'ui/src/mobile/settings/SettingsChrome.tsx', mustContain: '<MobileButton onClick={() => setImportOpen((v) => !v)}>{importLabel}</MobileButton>' } },
-      note: '批量导入（一次粘贴多行）。就地展开一块 `textarea`，不另起弹层。',
-    },
-    {
-      id: 'ListEditor.tsx|k:common.confirm',
-      disposition: { kind: 'ported', mobile: { file: 'ui/src/mobile/settings/SettingsChrome.tsx', mustContain: 'commitAction(importListEntryRows(importDraft, draft, undefined, entryIdentity));' } },
-      note: '批量导入的确认。解析与去重走 `@/domain/list-entries#importListEntryRows`，与桌面同一个函数。',
-    },
-    {
-      id: 'ListEditor.tsx|k:common.cancel',
-      disposition: { kind: 'ported', mobile: { file: 'ui/src/mobile/settings/SettingsChrome.tsx', mustContain: '{cancelLabel}' } },
-      note: '批量导入的取消（收起并丢掉草稿）。',
-    },
-
     /* ── 规则资源段（桌面 `components/screens/resources/` 整屏折进本屏）────────── */
     {
       id: 'ResourcesScreen.tsx|k:resources.resetBuiltin+resources.resetBuiltinConfirm',

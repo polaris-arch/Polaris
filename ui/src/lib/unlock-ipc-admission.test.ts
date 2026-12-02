@@ -20,14 +20,4 @@ describe('unlock IPC consumers retain event/disposal admission', () => {
     expect(home).toContain('if (isCurrent()) applyUnlockSnapshot(snapshot)');
     expect(home).toMatch(/catch \(err\) \{\s*if \(!isCurrent\(\)\) return;/);
   });
-
-  it('mobile return/cleanup and hydration retain admission after stop', () => {
-    const home = source('mobile/home/MobileHomeScreen.tsx');
-    expect(home).toContain('useAppStore.getState().unlock === requestedUnlockState');
-    expect(home.match(/if \(ownsUnlockDisplay\(\)\)/g)).toHaveLength(2);
-    expect(home).toContain('requestId && requested && ownsUnlockDisplay()');
-    const wiring = source('mobile/app-wiring.ts');
-    expect(wiring).toContain('unlockFeedRevision !== unlockHydrationRevision');
-    expect(wiring).toMatch(/onStopped\(\(\) => \{\s*unlockFeedRevision \+= 1;\s*store\(\).resetUnlock\(\)/);
-  });
 });

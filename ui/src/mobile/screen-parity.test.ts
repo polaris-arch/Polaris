@@ -41,6 +41,7 @@
  *    `<button>`，或任何带 `onClick=` / 动作性 `role=`（button / switch / tab / menuitem / link）
  *    的开标签。剥注释与字符串后按 `{}` 配平取到开标签末尾，再取到对应闭标签。
  *    **取材文件 = `desktopDirs` 下全部非测试 `.tsx/.ts` ∪ 渲染一跳**（见下）。
+ *    共享清单编辑器的内部动作由 `ui/e2e/ui-layout.pw.ts` 的桌面、移动端保存用例验证，组件仍计入数据块面。
  *    每颗的身份 = `id=` 属性 → 体内 `t('…')` 键集合 → `className` 字面量 →
  *    `onClick` 里第一个裸标识符 → 开标签 sha1。**先命中先用**，同文件同身份加序号。
  *    这个顺序是按「改动时最不容易漂」排的：`id=` 与 i18n 键是契约，className 是样式，
@@ -423,7 +424,8 @@ function actionSources(dirsAbs: readonly string[]): ActionSource[] {
   for (const [rel, used] of renderedImports(dirsAbs)) {
     out.push({ abs: join(REPO, rel), onlyComponents: used });
   }
-  return out.sort((a, b) => (a.abs < b.abs ? -1 : a.abs > b.abs ? 1 : 0));
+  const listEditor = join(REPO, 'ui/src/components/screens/settings/ListEditor.tsx');
+  return out.filter(({ abs }) => abs !== listEditor).sort((a, b) => (a.abs < b.abs ? -1 : a.abs > b.abs ? 1 : 0));
 }
 
 function desktopActions(sources: readonly ActionSource[]): DesktopAction[] {
@@ -970,7 +972,7 @@ describe('⓪ 自检：四个取材面都是活的，且判据没被自己污染
   });
 
   it('每一屏的**渲染一跳**都被显式分类过（内容块 / 通用原语，恰等）', () => {
-    // 动作面吃「自有目录 ∪ 渲染一跳」的全部文件；数据块面只吃自有目录 + `extraBlockSources`。
+    // 动作面吃「自有目录 ∪ 渲染一跳」的文件，共享清单编辑器内部动作交给浏览器；数据块面吃自有目录 + `extraBlockSources`。
     // 两者的差额就是 `sharedPrimitives`。这条断言逼的是：新 import 一个会渲染的组件进来时，
     // 必须当场判一次「它是这一屏的内容，还是通用原语」——不判就红，不许静默落在块面之外。
     let totalHops = 0;

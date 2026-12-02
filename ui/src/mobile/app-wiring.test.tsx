@@ -1844,7 +1844,7 @@ describe('连接后检测由 Rust 排程，应用级事件跨页接收', () => {
     expect(useAppStore.getState().ipInfo?.updatedAt).toBe(103);
   });
 
-  it.each(['progress', 'updated', 'invalidated'] as const)(
+  it.each(['progress', 'updated', 'invalidated', 'stopped'] as const)(
     '迟到的 unlock:get 冷水合不能覆盖 %s 实时事件', async (kind) => {
       let resolveGet!: (snapshot: UnlockSnapshot | null) => void;
       unlockGetMock.mockImplementationOnce(() => new Promise((resolve) => { resolveGet = resolve; }));
@@ -1853,8 +1853,12 @@ describe('连接后检测由 Rust 排程，应用级事件跨页接收', () => {
         emit('unlockProgress', { serviceId: 'netflix', result: { status: 'ok' } });
       } else if (kind === 'updated') {
         emit('unlockUpdated', { results: { netflix: { status: 'ok' } }, checkedAt: 200, egress: null });
-      } else {
+      } else if (kind === 'invalidated') {
         emit('unlockInvalidated', { running: false, exitBlocked: false });
+      } else {
+        useAppStore.getState().setUnlock({ running: true, checkedAt: 200 });
+        emit('stopped', undefined);
+        expect(useAppStore.getState().unlock).toMatchObject({ running: false, checkedAt: null });
       }
       const before = useAppStore.getState().unlock;
       resolveGet({ results: { netflix: { status: 'blocked' } }, checkedAt: 100, egress: null });

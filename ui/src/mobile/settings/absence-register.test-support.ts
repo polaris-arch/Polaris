@@ -412,56 +412,6 @@ export const SETTINGS_PARITY: ScreenParityRegister = {
       },
       note: '收起或重新查看应用检查、下载及重装进度；只改变展示，后台任务与重复操作保护保持。',
     },
-    /* ── 通用清单编辑器（五处复用；整块的处置见 blocks 面 ListEditor 一条）────── */
-    {
-      id: 'ListEditor.tsx|f:add',
-      disposition: {
-        kind: 'ported',
-        mobile: { file: 'ui/src/mobile/settings/SettingsChrome.tsx', mustContain: "<MobileButton onClick={add}>{addLabel}</MobileButton>" },
-      },
-      note:
-        '往清单里加一条。移动端的清单编辑器是 `MobileListEditor`（同屏 `SettingsChrome.tsx`，' +
-        '2026-09-06 随连入来源排除一起落地），这颗「添加」就在它身上，`TunPage.tsx` 的 ' +
-        '`tun-inbound-exclude` 正在用。🔴 上一版写的「移动端一处都没有」说的是**组件不存在**，' +
-        '那句话在那一批之后就为假了 —— 今天真正缺的是「哪几张清单还没接到它上面」，' +
-        '而那是 `field:browserDohList` / `field:fakeIpFilterList` / `field:bypassLANList` ' +
-        '三条各自的账，不是这颗按钮的账。',
-    },
-    {
-      id: 'ListEditor.tsx|k:common.delete',
-      disposition: {
-        kind: 'ported',
-        mobile: { file: 'ui/src/mobile/settings/SettingsChrome.tsx', mustContain: 'onClick={() => commitAction(draft.filter((_, i) => i !== index))}' },
-      },
-      note: '删掉清单里的一条。`MobileListEditor` 每行尾那颗叉，与上一条同一个组件。',
-    },
-    {
-      id: 'ListEditor.tsx|f:setImportOpen',
-      disposition: {
-        kind: 'ported',
-        mobile: { file: 'ui/src/mobile/settings/SettingsChrome.tsx', mustContain: '<MobileButton onClick={() => setImportOpen((v) => !v)}>{importLabel}</MobileButton>' },
-      },
-      note: '批量导入（一次粘贴多行）。移动端是就地展开的一块 `textarea`，不另起弹层（本屏没有弹窗宿主）。',
-    },
-    {
-      id: 'ListEditor.tsx|k:common.confirm',
-      disposition: {
-        kind: 'ported',
-        mobile: { file: 'ui/src/mobile/settings/SettingsChrome.tsx', mustContain: 'commitAction(importListEntryRows(importDraft, draft, undefined, entryIdentity));' },
-      },
-      note:
-        '批量导入的确认。解析与去重走 `@/domain/list-entries` 的 `importListEntryRows` —— ' +
-        '与桌面**同一个函数**，不是第二份实现。',
-    },
-    {
-      id: 'ListEditor.tsx|k:common.cancel',
-      disposition: {
-        kind: 'ported',
-        mobile: { file: 'ui/src/mobile/settings/SettingsChrome.tsx', mustContain: '{cancelLabel}' },
-      },
-      note: '批量导入的取消（收起那块 `textarea` 并丢掉草稿）。与上一条同一跳的另一半。',
-    },
-
     /* ── 原语本身（`Primitives.tsx` 在 primitiveModules 里，但它的**动作**照样进面）──── */
     {
       id: 'Primitives.tsx|f:disabled',
