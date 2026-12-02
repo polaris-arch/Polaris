@@ -5,13 +5,13 @@
   "repository": "polaris-arch/sing-box-polaris",
   "repositoryId": 1421657509,
   "sourceURL": "https://github.com/polaris-arch/sing-box-polaris",
-  "version": "1.15.0-polaris-alpha.12.61",
-  "sourceTag": "v1.15.0-polaris-alpha.12.61",
-  "sourceTagObject": "7e00d94c0d1334ebbfeb2a4bd81ee8df0aa1c8e3",
-  "sourceCommit": "e0668e2fbcb317f998e92e4ece7d78787875c4da",
-  "sourceTree": "c8b3b2add34501bcfd189a0b2a00c108b1e30bf7",
-  "goModSha256": "2cd904091b5ed301661ab2c32cce458364bc59ecff836cc870756cedf6b54cfe",
-  "goSumSha256": "faf13e501da2c8de6a70db1f50a152f37bf875d68717631253e57a8be27cde1a",
+  "version": "1.15.0-polaris-alpha.16.4",
+  "sourceTag": "v1.15.0-polaris-alpha.16.4",
+  "sourceTagObject": "2f3ef4e37bbdfd73eaad34eba68c7743aeb935ce",
+  "sourceCommit": "1aa995f0d6399e688d605a4f25045c499cab8977",
+  "sourceTree": "98c08a10eb7d9ffd02f55816b2a37ae3bf575ea3",
+  "goModSha256": "14f6cd84bcbb20c873ff9d79acec37eb34cd4ec008a538b4b6478af7f1c510ce",
+  "goSumSha256": "ef6d6a1894ca840e59bad891a97d60397598937af6fb25af8f0ef9e1d770420c",
   "goModule": "github.com/sagernet/sing-box",
   "sourceOverlay": 0,
   "patches": [],
@@ -71,7 +71,7 @@
       "ts_omit_synology",
       "ts_omit_bird"
     ],
-    "outputName": "polaris-box-1.15.0-polaris-alpha.12.61-android.aar",
+    "outputName": "polaris-box-1.15.0-polaris-alpha.16.4-android.aar",
     "javaPackage": "io.nekohasekai",
     "libname": "box",
     "legacyAPI21Enabled": false
@@ -120,7 +120,7 @@
     ],
     "libname": "box",
     "frameworkName": "Libbox.xcframework",
-    "outputName": "polaris-box-1.15.0-polaris-alpha.12.61-ios-xcframework.zip",
+    "outputName": "polaris-box-1.15.0-polaris-alpha.16.4-ios-xcframework.zip",
     "linkage": "static; build-time verified App and PacketTunnel link",
     "macOSTvOSIncluded": false
   },
@@ -139,50 +139,50 @@
   },
   "sourcePolicy": {
     "schema": "polaris-reviewed-kernel-source-v4",
-    "sourceCommit": "e0668e2fbcb317f998e92e4ece7d78787875c4da",
-    "sourceTree": "c8b3b2add34501bcfd189a0b2a00c108b1e30bf7",
+    "sourceCommit": "1aa995f0d6399e688d605a4f25045c499cab8977",
+    "sourceTree": "98c08a10eb7d9ffd02f55816b2a37ae3bf575ea3",
     "goVersion": "1.27.4",
-    "goModSha256": "2cd904091b5ed301661ab2c32cce458364bc59ecff836cc870756cedf6b54cfe",
-    "goSumSha256": "faf13e501da2c8de6a70db1f50a152f37bf875d68717631253e57a8be27cde1a",
+    "goModSha256": "14f6cd84bcbb20c873ff9d79acec37eb34cd4ec008a538b4b6478af7f1c510ce",
+    "goSumSha256": "ef6d6a1894ca840e59bad891a97d60397598937af6fb25af8f0ef9e1d770420c",
     "goDirective": "1.27.0",
     "toolchain": "go1.27.4",
     "metacubex": {
       "module": "github.com/metacubex/utls",
-      "version": "v1.8.8",
+      "version": "v1.9.0-alpha.1",
       "replacementPath": "./third_party/metacubex-utls",
-      "replacementTree": "40304faa4cfb50c928732bbbb476e22fb9119735",
-      "replacementFileCount": 355,
+      "replacementTree": "9ca99c64be25499b1ee6b7c36e0a18c2dc6a722d",
+      "replacementFileCount": 374,
       "bindingPath": "release/dependency-sources/metacubex-utls-replacement.json",
-      "bindingSha256": "bb44c0350b1d8ae65f364f986085760c024ccd9c9653bd89cb0e407de850888b",
+      "bindingSha256": "12607fbfd93eb1e8cd634e9b3c7510955ebaddd6cfbdfafd4c1bc8061ec073b0",
       "patchPath": "release/dependency-sources/metacubex-utls-reality-alpn.patch",
-      "patchSha256": "a0f7bcf8429b003e008ac38fa4a4c083f8c8397b4d75f5e3bd992e24d8fcc932",
-      "upstreamCommit": "449a38f8780006758205a60661a0bc374a182ca5",
-      "upstreamH1": "h1:7fiMYahL+tT1I/vG1MWidv88r/3A5NnPrurjzApZGyQ=",
-      "upstreamZipSha256": "2eb4a99f8d7295c16500ac215f912796deac43d8b67054d589d8ed680515747e"
+      "patchSha256": "9fa0fc9517a3176bafe6d90c7f9718f18cf9a6ff67de97bc946c0f726beeada8",
+      "upstreamCommit": "89a07ad380e263f7c3b406a3f7beb2a70dea263c",
+      "upstreamH1": "h1:0tE4Pi5eoGnhEvS+ZZvVhEpZh5Ugo2nDQM+69g4SFaM=",
+      "upstreamZipSha256": "b32303fe55b884381434012686268d8808726a2cf7a704a606a9f91b52a13f05"
     },
     "vendors": {
       "github.com/sagernet/sing-tun": {
-        "version": "v0.9.7-0.20261013140216-9ffa5391a2ad",
+        "version": "v0.9.7-0.20261130054406-f1dd9d4d8bb9",
         "replacementPath": "./third_party/sing-tun",
-        "replacementTree": "4db49f5029168bc40c267f0be90c468ca67f3ecd",
-        "replacementFileCount": 300
+        "replacementTree": "2fdff577a9ea1ec6cd9e29d390f30f0168396af2",
+        "replacementFileCount": 304
       },
       "github.com/sagernet/tailscale": {
-        "version": "v1.102.1-sing-box-1.14-mod.5.0.20260925112514-35e61219dedd",
+        "version": "v1.106.1-sing-box-1.15-mod.1",
         "replacementPath": "./third_party/tailscale",
-        "replacementTree": "2a64a58e8626644ce4175afef637ff59ede9c7f3",
-        "replacementFileCount": 1521
+        "replacementTree": "7b522b2f627278a1af30afe702e6cd9a9e18f948",
+        "replacementFileCount": 1597
       },
       "github.com/metacubex/utls": {
-        "version": "v1.8.8",
+        "version": "v1.9.0-alpha.1",
         "replacementPath": "./third_party/metacubex-utls",
-        "replacementTree": "40304faa4cfb50c928732bbbb476e22fb9119735",
-        "replacementFileCount": 355
+        "replacementTree": "9ca99c64be25499b1ee6b7c36e0a18c2dc6a722d",
+        "replacementFileCount": 374
       },
       "github.com/sagernet/cronet-go": {
-        "version": "v0.0.0-20260929213745-4d18a60dc3a8",
+        "version": "v0.0.0-20261126083600-ccefd17767e7",
         "replacementPath": "./third_party/cronet-go",
-        "replacementTree": "0d7be3c49c3ffd751028170b2100383d15e68eee",
+        "replacementTree": "aa8a5f6ed94ff5813b9ba7d6498d362656bb473d",
         "replacementFileCount": 137
       },
       "github.com/sagernet/fswatch": {
@@ -192,33 +192,33 @@
         "replacementFileCount": 8
       },
       "github.com/sagernet/sing": {
-        "version": "v0.9.7-0.20260929150544-6f21f2425a95",
+        "version": "v0.9.7-0.20261130041551-abc96ebc087c",
         "replacementPath": "./third_party/sing",
-        "replacementTree": "a2015b78131415904c500b2ea3d76bb8aca12fd5",
-        "replacementFileCount": 352
+        "replacementTree": "49790a9f885212faf2c25f24c165a0b18e7f99a3",
+        "replacementFileCount": 353
       },
       "github.com/sagernet/sing-quic": {
-        "version": "v0.7.2-0.20261002084117-75c3ac4fa12b",
+        "version": "v0.7.2-0.20261130062013-fc401f541d5e",
         "replacementPath": "./third_party/sing-quic",
-        "replacementTree": "cfb4c65ae3172fa4a2cfcb5d5c729f739003dc81",
+        "replacementTree": "8e78a910b1f5eb4b7978fa236e08ba5fd415b06d",
         "replacementFileCount": 82
       },
       "github.com/sagernet/wireguard-go": {
-        "version": "v0.0.8-0.20260929150556-ca3bc60c4ce7",
+        "version": "v0.0.8-0.20261126003404-5825d8004736",
         "replacementPath": "./third_party/wireguard-go",
-        "replacementTree": "c121c1873779d4e38e3dd5e1124c7b2ca2998eb3",
-        "replacementFileCount": 85
+        "replacementTree": "ed1b1f0aa53a5334d2a47380ef907a184b427635",
+        "replacementFileCount": 98
       },
       "github.com/database64128/tfo-go/v2": {
-        "version": "v2.3.2",
+        "version": "v2.4.2",
         "replacementPath": "./third_party/tfo-go",
-        "replacementTree": "97b124004140efa84aeb0f57d9bd41d238f0c9b5",
-        "replacementFileCount": 45
+        "replacementTree": "5bd83133b1fd4e33ad98f9cbb672276ef8159cc9",
+        "replacementFileCount": 41
       },
       "github.com/sagernet/sing-vmess": {
-        "version": "v0.2.9-0.20260929152519-9b95ab8c9478",
+        "version": "v0.2.9-0.20261130040717-f97239c0f17e",
         "replacementPath": "./third_party/sing-vmess",
-        "replacementTree": "c06c20c35da9997e56b5f6169143e3c0261da672",
+        "replacementTree": "ccc710a1b4a226ed46c435c35ebf4bc56b55f2b1",
         "replacementFileCount": 36
       },
       "github.com/libp2p/go-nat": {
@@ -234,9 +234,9 @@
         "replacementFileCount": 106
       },
       "github.com/sagernet/netlink": {
-        "version": "v0.0.0-20260814022025-64455d367bbf",
+        "version": "v0.0.0-20261125120807-b006b90aa077",
         "replacementPath": "./third_party/netlink",
-        "replacementTree": "b8298241758006598eb17c3e777f3807f6e076d3",
+        "replacementTree": "db966a6ccbee7eeec3c8ea31068f46426b68063b",
         "replacementFileCount": 125
       }
     }
