@@ -301,16 +301,9 @@
   outline-offset: 2px;
 }
 .mr-screen .mr-ap-body { gap: 9px; }
-.mr-screen .rc-app-controls {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  align-items: center;
-  gap: 7px;
-  min-width: 0;
-}
-.mr-screen .rc-app-controls > .mr-sel-trigger { grid-column: 1; width: 100%; min-width: 0; }
-.mr-screen .rc-app-controls > .mr-search { grid-column: 1 / -1; grid-row: 2; min-width: 0; }
-.mr-screen .rc-app-controls > .mr-geo-regions { grid-column: 2; grid-row: 1; margin: 0; }
+.mr-screen .rc-app-controls { --m-toolbar-search-gap: 7px; }
+.mr-screen .rc-app-controls > .mr-sel-trigger { flex: 1 1 5.5rem; min-width: 0; }
+.mr-screen .rc-app-controls > .mr-geo-regions { margin: 0; }
 .mr-screen .rc-app-controls .mr-geo-regions .mr-btn { padding-inline: 10px; }
 .mr-screen .mr-cards.rc-app-grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; }
 .mr-screen .mr-app-card.rc-app-card {
@@ -354,10 +347,6 @@
 .mr-screen .rc-app-list-row .mr-row-sub { overflow-wrap: anywhere; }
 
 @container mscreen (min-width: 37.5em) {
-  .mr-screen .rc-app-controls { grid-template-columns: minmax(145px, 0.7fr) minmax(0, 1.5fr) auto; }
-  .mr-screen .rc-app-controls > .mr-sel-trigger { grid-column: 1; grid-row: 1; }
-  .mr-screen .rc-app-controls > .mr-search { grid-column: 2; grid-row: 1; }
-  .mr-screen .rc-app-controls > .mr-geo-regions { grid-column: 3; grid-row: 1; }
   .mr-screen .mr-cards.rc-app-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 

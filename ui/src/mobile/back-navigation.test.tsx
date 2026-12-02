@@ -409,6 +409,7 @@ const REGISTRATION_SITES = [
 const REGISTERED = [
   'MobileInfo.tsx::MobileInfoPanel',
   'MobileSelect.tsx::MobileSelect',
+  'MobileToolbarSearch.tsx::useMobileToolbarSearch',
   'connections/ConnectionsView.tsx::ActionSheet',
   'connections/MobileConnectionsScreen.tsx::MobileConnectionsScreen',
   /* 表单宿主那一层（批 2）。登记放在**弹层外壳**身上而不是六个面板各写一处：

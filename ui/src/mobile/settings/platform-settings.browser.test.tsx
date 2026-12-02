@@ -745,6 +745,32 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile platform setti
     } finally { await page.close(); }
   });
 
+  it('opens the app filter inline or on the next row without losing its query', async () => {
+    const page = await browser.newPage({ viewport: { width: 320, height: 800 }, hasTouch: true });
+    try {
+      await page.goto(origin + '/__platform-settings?os=ios&page=apps');
+      await page.getByRole('tab', { name: /^Apps/ }).tap();
+      const tools = page.locator('.rc-app-controls');
+      const toggle = tools.locator('.m-toolbar-search-toggle');
+      const input = tools.getByRole('searchbox');
+      expect(await input.count()).toBe(0);
+      await toggle.tap();
+      expect(await input.evaluate(el => el === document.activeElement)).toBe(true);
+      expect((await input.boundingBox())!.y).toBeGreaterThan((await toggle.boundingBox())!.y);
+      await input.fill('non-matching app');
+      expect(await page.locator('.rc-app-card').count()).toBe(0);
+      await page.setViewportSize({ width: 768, height: 500 });
+      expect(await input.inputValue()).toBe('non-matching app');
+      expect((await input.boundingBox())!.y).toBe((await toggle.boundingBox())!.y);
+      await tools.locator('.m-toolbar-search-clear').tap();
+      await page.locator('.rc-app-card').waitFor();
+      expect(await input.inputValue()).toBe('');
+      await input.press('Escape');
+      expect(await input.count()).toBe(0);
+      expect(await toggle.evaluate(el => el === document.activeElement)).toBe(true);
+    } finally { await page.close(); }
+  }, 10_000);
+
   it('iOS app rows retain all routing policies and describe domain/IP matching without VPN exclusion promises', async () => {
     const page = await browser.newPage();
     const pageErrors: string[] = [];

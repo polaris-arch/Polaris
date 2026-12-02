@@ -51,6 +51,7 @@ import {
 import { FormSheet } from './FormSheet';
 import { useMobileFormStore } from './form-store';
 import { resourceUpdateOutcome } from '@/domain/resource-update-outcome';
+import { MobileToolbarSearchField, MobileToolbarSearchToggle, useMobileToolbarSearch } from '../MobileToolbarSearch';
 
 /**
  * 一次下载的**结果处置**（纯函数，两支共用）。
@@ -97,6 +98,7 @@ export function ResCatalogPanel({ instanceId }: { instanceId: string }): ReactEl
   const [external, setExternal] = useState<RuleResourceCatalogItem[] | null>(null);
   const [downloadedIds, setDownloadedIds] = useState<ReadonlySet<string>>(() => new Set<string>());
   const [query, setQuery] = useState('');
+  const search = useMobileToolbarSearch(query, setQuery);
   const [sel, setSel] = useState<ReadonlySet<string>>(() => new Set<string>());
   const [loading, setLoading] = useState(true);
   const [loadErr, setLoadErr] = useState(false);
@@ -225,7 +227,7 @@ export function ResCatalogPanel({ instanceId }: { instanceId: string }): ReactEl
       onSubmit={submit}
       notice={notice}
     >
-      <div className="m-form-foot">
+      <div className="m-toolbar-search-row">
         <button
           type="button"
           className={tab === 'builtin' ? 'm-form-btn primary' : 'm-form-btn'}
@@ -242,15 +244,8 @@ export function ResCatalogPanel({ instanceId }: { instanceId: string }): ReactEl
         >
           {tr('resCatalog.external')}
         </button>
-      </div>
-
-      <div className="m-form-row">
-        <input
-          className="m-form-input"
-          value={query}
-          placeholder={tr('resCatalog.searchPh')}
-          onChange={(e) => setQuery(e.target.value)}
-        />
+        <MobileToolbarSearchToggle search={search} label={tr('resCatalog.searchPh')} />
+        <MobileToolbarSearchField search={search} label={tr('resCatalog.searchPh')} />
       </div>
 
       {tab === 'external' && (

@@ -16,11 +16,11 @@ import {
   Flow,
   InlineError,
   NoticeBanner,
-  SearchField,
   SelectSheetPanel,
   SelectSheetTrigger,
 } from './Primitives';
 import { isAppPolicyWritable, type AppPolicyWritablePick } from './app-policy-write';
+import { MobileToolbarSearchField, MobileToolbarSearchToggle, useMobileToolbarSearch } from '../../MobileToolbarSearch';
 
 /** 应用列表的两种排布。与桌面 `AppPolicyScreen.tsx:80` 的 `AppView` 同两档。 */
 export type AppView = 'cards' | 'list';
@@ -172,6 +172,8 @@ export function AppsSegment({
 }: AppsSegmentProps): ReactElement {
   const rowCount = groups.reduce((n, g) => n + g.rows.length, 0);
   const matchingLabel = t('mobileRules.matchDetailsLabel');
+  const appSearch = useMobileToolbarSearch(search, onSearchChange);
+  const searchLabel = t('appPolicy.search');
 
   /*
    * 桌面 `AppPolicyScreen.tsx:334` 的 `bodyDimmed`，逐字同义。
@@ -305,19 +307,13 @@ export function AppsSegment({
                一行一张，即一个更高的列表，两种排布收敛到同一个东西」—— 那句话只在 compact 成立：
                `Cards` 在 medium / expanded 下是**双列**（IA §2.2「Breakpoints」），
                与单列的 `Flow` 行不是同一个东西。平板与折叠屏展开态正是这两档。 */}
-        <div className="rc-app-controls">
+        <div className="rc-app-controls m-toolbar-search-row">
           <SelectSheetTrigger
             label={t('appPolicy.categoryFilter')}
             options={categoryOptions}
             value={category}
             open={categorySheetOpen}
             onOpen={onCategorySheetOpen}
-          />
-          <SearchField
-            value={search}
-            onChange={onSearchChange}
-            placeholder={t('appPolicy.search')}
-            clearLabel={t('common.close')}
           />
           <Choice
             label={t('appPolicy.viewAria')}
@@ -328,6 +324,8 @@ export function AppsSegment({
               { id: 'list' as const, label: t('appPolicy.view.list') },
             ]}
           />
+          <MobileToolbarSearchToggle search={appSearch} label={searchLabel} />
+          <MobileToolbarSearchField search={appSearch} label={searchLabel} />
         </div>
 
         {/* ⑦ 分组应用行 / 卡。**无序集合** ⇒ 两种排布都走多列容器；有序列表那条例外只针对规则列表。 */}

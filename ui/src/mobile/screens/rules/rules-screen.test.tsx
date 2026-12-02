@@ -305,6 +305,7 @@ const appsMarkup = (
     categorySheetOpen = false,
     policySheetAppId = null,
     rows = APP_ROWS,
+    search = '',
     errorOf = noErrors,
     view = 'list',
     removeConfirmingId = null,
@@ -315,6 +316,7 @@ const appsMarkup = (
     categorySheetOpen?: boolean;
     policySheetAppId?: string | null;
     rows?: readonly AppRowModel[];
+    search?: string;
     errorOf?: (key: string) => string | undefined;
     view?: 'cards' | 'list';
     removeConfirmingId?: string | null;
@@ -333,7 +335,7 @@ const appsMarkup = (
       categories={APP_CATEGORIES}
       category="all"
       onCategoryChange={() => {}}
-      search=""
+      search={search}
       onSearchChange={() => {}}
       groups={[{ key: 'video', label: 'appPolicy.cat.video', rows }]}
       platformNote="mobileRules.appRoutingMatchNote"
@@ -1516,9 +1518,11 @@ describe('⑩ 总开关关闭 / 非智能模式下，应用段正文整块置灰
     expect(declsOf('.mr-ap-body.dim')).toMatch(/opacity\s*:/);
     // 被灰掉的正文里，行控件本身没有被加上 disabled。
     const dimmed = appsMarkup(undefined, { masterEnabled: false, isSmartMode: false });
-    const search = /<input[^>]*type="search"[^>]*>/.exec(dimmed);
-    expect(search, '搜索框不在灰掉的正文里 —— 判据面塌了').not.toBeNull();
-    expect(search?.[0], '置灰把搜索框也禁用了').not.toContain('disabled');
+    const search = /<button[^>]*class="m-toolbar-search-toggle"[^>]*>/.exec(dimmed);
+    expect(search?.[0]).toContain('aria-expanded="false"');
+    expect(search?.[0]).not.toContain('disabled');
+    expect(dimmed).not.toContain('type="search"');
+    expect(appsMarkup(undefined, { search: 'YouTube' })).toMatch(/<input[^>]*type="search"[^>]*value="YouTube"/);
   });
 
   /*

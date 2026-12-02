@@ -1820,9 +1820,16 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('App transaction inter
     await openFixture(page, origin + '/__transactions?mode=resources');
     await page.getByRole('option').filter({ hasText: 'builtin' }).waitFor();
     expect(await page.getByRole('option').filter({ hasText: 'builtin' }).isDisabled()).toBe(true);
-    await page.locator('.m-form-foot button[aria-pressed=false]').click();
+    await page.locator('.m-toolbar-search-row button[aria-pressed=false]').click();
     const missing = page.getByRole('option').filter({ hasText: 'missing' });
     await missing.waitFor();
+    expect(await missing.isDisabled()).toBe(false);
+    expect(await page.getByRole('option').filter({ hasText: 'present' }).isDisabled()).toBe(true);
+    await page.getByRole('button', { name: 'Search resources…' }).click();
+    const search = page.getByRole('searchbox', { name: 'Search resources…' });
+    await search.fill('missing');
+    expect(await page.getByRole('option').filter({ hasText: 'present' }).count()).toBe(0);
+    await search.press('Escape');
     expect(await missing.isDisabled()).toBe(false);
     expect(await page.getByRole('option').filter({ hasText: 'present' }).isDisabled()).toBe(true);
     await page.close();
