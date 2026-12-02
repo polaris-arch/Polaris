@@ -446,10 +446,6 @@ fn u12_post_prune_drops_whole_rules_with_bad_env_refs() {
     assert_eq!(sb.route.as_ref().unwrap().rules.len(), before_route + 1);
 }
 
-/// 第一道防线：builder 只在 tag 已生成且类型合格时注入（与后置剪枝同一判据函数）。
-
-/// 平台轴的唯一来源：`Platform` 枚举本身。加变体 ⇒ 下面的穷尽 match 编译失败 ⇒ 必须到此补轴。
-
 /// 不挂场景的规则：无条件（老配置零变化的机制层断言；字节级由金样 U1 兜）。
 #[test]
 fn rule_without_profile_is_unconditional_and_emits_no_netenv() {
@@ -532,11 +528,6 @@ fn generate_suppressed(cfg: &UserConfig, platform: &str, suppressed: bool) -> Ou
 fn netenv_action() -> Value {
     json!({"type": "server", "serverId": BUILTIN_NETENV_DHCP_ID})
 }
-
-/// N2-A：dhcp 源 + 地址段只有 IPv6 ⇒ 规则照常生成，但以告警原因码进同一份报告（不是剪枝）。
-/// 反向对照：IPv4 地址段 / system 源的 IPv6 地址段都不告警。
-
-/// N2-A 的查询接口同判据：available 仍为 true，reason 为告警码。
 
 /// N2-B：Linux 系统代理（核无特权）下 DNS 规则动作引用内置 `builtin-netenv-dhcp` ⇒ 整条剔除并报
 /// `PROBE_UNAVAILABLE`，不生成 dns-netenv，也不退化到 group 里别的成员。正向对照：Linux TUN 照常生成。

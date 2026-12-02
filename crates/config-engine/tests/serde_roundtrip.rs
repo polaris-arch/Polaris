@@ -129,10 +129,12 @@ fn one_or_many_serializes_single_as_bare() {
         rules: None,
         dns_search_domain: None,
         dns_server_address: None,
+        wifi_ssid: None,
     };
     let v: serde_json::Value = serde_json::to_value(&r).unwrap();
     assert_eq!(v["rule_set"], json!("geosite-cn"));
     assert_eq!(v["inbound"], json!("mixed-in"));
+    assert!(v.get("wifi_ssid").is_none());
 }
 
 #[test]
@@ -181,9 +183,12 @@ fn one_or_many_serializes_many_as_array() {
         rules: None,
         dns_search_domain: None,
         dns_server_address: None,
+        wifi_ssid: Some(vec!["Office".into(), " Cafe ".into()]),
     };
     let v: serde_json::Value = serde_json::to_value(&r).unwrap();
     assert_eq!(v["rule_set"], json!(["geosite-cn", "geoip-cn"]));
+    assert_eq!(v["wifi_ssid"], json!(["Office", " Cafe "]));
+    assert_eq!(serde_json::from_value::<RouteRule>(v).unwrap(), r);
 }
 
 #[test]
