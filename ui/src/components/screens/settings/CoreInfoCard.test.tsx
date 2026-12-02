@@ -76,8 +76,8 @@ describe('内核信息与只读诊断', () => {
     expect(details[2]).toContain(selectedCore.providerFingerprint);
     expect(markup.replace(details[0], '')).not.toContain(selectedCore.id);
     expect(markup.replace(details[0], '')).not.toContain(selectedCore.providerFingerprint);
-    expect(details[2]).toContain('不是 Git 提交');
-    expect(details[2].match(/<button\b/g)).toHaveLength(1);
+    expect(details[2]).toMatch(/<button class="info-i"[^>]*data-tip="[^"]*不是 Git 提交/);
+    expect(details[2].match(/<button\b/g)).toHaveLength(2);
     expect(markup.replace(details[0], '')).not.toMatch(/<(?:button|a|select|input)\b/);
     expect(markup).not.toMatch(/<select|<input|role="switch"/);
   });
@@ -122,7 +122,7 @@ it('内容损坏只提示同版受信应用重装，不提供应用内修复', (
   const markup=renderToStaticMarkup(<CoreInfoCard info={info}/>);
   expect(markup).toContain('href="#app-update-card"');
   expect(markup).toContain(translate('coreRecovery.reinstall'));
-  expect(markup.match(/<button\b/g)).toHaveLength(1); // only the diagnostics copy button
+  expect(markup.match(/<button\b/g)).toHaveLength(2); // diagnostics help and copy
 });
 it('未证明的平台能力不把重装当前版本展示成可恢复保证', () => {
   const info = { ...FULL, admission: { state: 'rejected', kind: 'UnsupportedExactObject', recovery: 'reinstallCurrentApp' } } as CoreVersionInfo;

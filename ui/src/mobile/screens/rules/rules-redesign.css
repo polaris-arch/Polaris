@@ -127,6 +127,8 @@
   align-items: center;
   column-gap: 5px;
 }
+.mr-screen .mr-list > .mr-row:has(+ .mr-row) { padding-block-end: 7px; }
+.mr-screen .mr-list > .mr-row + .mr-row { padding-block-start: 7px; }
 .mr-screen .mr-list > .mr-row > .mr-pri,
 .mr-screen .mr-list > .mr-row > .mr-grip { grid-column: 1; grid-row: 1; }
 .mr-screen .mr-list > .mr-row > .mr-row-ty { grid-column: 2; grid-row: 1; }

@@ -1,7 +1,7 @@
 /**
  * 「规则 → DNS」分段（IA §2.2「Content order — DNS segment」）+ 它的两个二级页。
  *
- * 内容顺序：优先级链 → 系统保护规则（折叠）→ 自定义规则数 → 有序规则列表 → 未命中默认动作。
+ * 内容顺序：优先级链 → 系统保护规则帮助 → 自定义规则数 → 有序规则列表 → 未命中默认动作。
  * 对应桌面 `RulesScreen.tsx`（plane='dns'）的 :640-745。
  *
  * # 为什么服务器 / 分组是二级页，不是第二层分段条
@@ -13,9 +13,8 @@
  *
  * # 本批做不到的两处，各自在场且带可见理由（IA §3.3 第 2 条）
  *
- * 1. **系统保护规则展开后的那块设置面板**：桌面在这里内嵌 `SettingsDns`（`DnsPolicyWorkspace`
- *    的 `view="system"`）—— 那是设置屏的面（F4 线）。三条系统规则的文字说明照常渲染，
- *    只是不内嵌那块面板。
+ * 1. **系统保护规则设置面板**：桌面在这里内嵌 `SettingsDns`（`DnsPolicyWorkspace` 的
+ *    `view="system"`）。移动端将三条规则的说明和设置入口指引放在标题旁的帮助中。
  * 2. **未命中默认动作的修改**：桌面用 `Csel`，移动端对应物是 `select-sheet`；但它的选项集要
  *    `buildDnsActionGroups` 那整套（服务器 / 分组 / Hosts / 响应动作四个分组），
  *    与「加/改 DNS 服务器」的表单是同一条腿，一起归后续线。**当前值照常显示** ——
@@ -27,7 +26,6 @@ import {
   Cards,
   EmptyState,
   Flow,
-  Fold,
   InlineError,
   OrderedList,
   PriorityFlow,
@@ -74,7 +72,7 @@ export interface DnsSegmentProps {
   /** Effective non-address fallback while the default action is FakeIP. */
   realQueryFallbackText?: string;
   errorOf: (key: string) => string | undefined;
-  /** 桌面在这里内嵌设置面板，移动端不嵌 —— 这句是可见的缺席理由。 */
+  /** 帮助中的设置入口指引。 */
   systemPaneAbsentReason: string;
 }
 
@@ -91,12 +89,6 @@ export function DnsSegment({
   const defaultRuleTitle = t('settings.dns.defaultUnmatched');
   return (
     <>
-      {/*
-        优先级链与系统保护 fold 是**卡片块**，medium/expanded 下按 IA §2.2「Breakpoints」走双列。
-        计数头留在外面（它是下面那条有序列表的头）；「未命中默认动作」那张卡也留在外面 ——
-        它在列表**之后**，单独包一层 `Cards` 只会得到一个 `:only-child`，跨满两列后与现在逐像素相同，
-        是纯噪声。
-      */}
       <Cards>
         <PriorityFlow
           label={t('rules.dnsWorkspace.priority')}
@@ -106,22 +98,17 @@ export function DnsSegment({
             { id: 'default', label: t('rules.chainDefault') },
           ]}
         />
-
-        <Fold
-          title={systemRulesTitle}
-          count={DNS_SYSTEM_RULE_KEYS.length}
-          help={<MobileInfo title={systemRulesTitle} details={
-            <section>
+        <div className="mr-card-h">
+          <span>{systemRulesTitle}</span>
+          <MobileInfo title={systemRulesTitle} details={
+            <>
               <h3>{t('settings.dns.builtinTag')}</h3>
               <p>{t('rules.dnsWorkspace.systemRulesAlwaysFirst')}</p>
-            </section>
-          } />}
-        >
-          {DNS_SYSTEM_RULE_KEYS.map((key) => (
-            <div key={key}>{t(key)}</div>
-          ))}
-          <div className="mr-note">{systemPaneAbsentReason}</div>
-        </Fold>
+              <ul>{DNS_SYSTEM_RULE_KEYS.map(key => <li key={key}>{t(key)}</li>)}</ul>
+              <p>{systemPaneAbsentReason}</p>
+            </>
+          } />
+        </div>
       </Cards>
 
       <div>

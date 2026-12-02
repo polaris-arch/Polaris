@@ -662,13 +662,13 @@ export function RulesScreen({ plane = 'route' }: { plane?: 'route' | 'dns' }) {
         <Fold
           className="dns-system-rules"
           title={t('rules.dnsWorkspace.systemRules')}
-          tip={`${t('settings.dns.builtinTag')} · ${t('rules.dnsWorkspace.systemRulesAlwaysFirst')}`}
-          count={DNS_SYSTEM_RULE_KEYS.length}
+          tip={[
+            t('settings.dns.builtinTag'),
+            t('rules.dnsWorkspace.systemRulesAlwaysFirst'),
+            ...DNS_SYSTEM_RULE_KEYS.map(key => t(key)),
+          ].join(' · ')}
         >
-          <div className="dns-system-rule-list">
-            {DNS_SYSTEM_RULE_KEYS.map((key) => <div key={key}>{t(key)}</div>)}
-            <DnsPolicyWorkspace view="system" />
-          </div>
+          <DnsPolicyWorkspace view="system" />
         </Fold>
       )}
       <div id="rules-body">

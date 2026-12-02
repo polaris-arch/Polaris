@@ -2015,32 +2015,29 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('App transaction inter
     expect(await page.evaluate('window.__transactions.unlockCalls')).toEqual(['synthetic-password']);
     await page.close();
   }));
-  it.for(['en-US', 'fa'] as const)('opens built-in DNS help independently of the %s fold', async (locale, fixtureContext) => runFixtureCase(fixtureContext, browser, async (browser) => {
+  it.for(['en-US', 'fa'] as const)('opens all built-in DNS guidance from one %s help button', async (locale, fixtureContext) => runFixtureCase(fixtureContext, browser, async (browser) => {
     const narrow = locale === 'fa';
     const page = await browser.newPage({ locale, viewport: { width: narrow ? 320 : 390, height: 844 } });
     await openFixture(page, origin + '/__transactions?mode=mobile-dns', locale);
     if (narrow) await page.evaluate(() => document.documentElement.style.setProperty('--font-scale', '2'));
     await page.locator('.mr-seg [role="tab"]').nth(1).click();
     const copy = fixtureCopy[locale];
-    const { systemRules, systemRulesAlwaysFirst, systemRuleNode } = copy.rules.dnsWorkspace;
-    const fold = page.locator('details.mr-fold');
-    const summary = fold.locator('summary');
+    const { systemRules, systemRulesAlwaysFirst, systemRuleNode, systemRuleBootstrap, systemRuleLocal } = copy.rules.dnsWorkspace;
     const help = page.getByRole('button', {name: copy.common.viewDetails.replace('{{title}}', systemRules), exact: true});
     const dialog = page.getByRole('dialog', {name: systemRules, exact: true});
-    expect(await summary.locator('.mr-cnt').textContent()).toBe('3');
+    expect(await page.locator('details.mr-fold').count()).toBe(0);
     const box = (await help.boundingBox())!;
     expect(Math.min(box.width, box.height)).toBeGreaterThanOrEqual(44);
     await help.click();
-    await dialog.getByText(systemRulesAlwaysFirst, {exact: true}).waitFor();
-    expect(await dialog.getByText(copy.settings.dns.builtinTag, {exact: true}).isVisible()).toBe(true);
-    expect(await fold.getAttribute('open')).toBeNull();
+    for (const text of [copy.settings.dns.builtinTag, systemRulesAlwaysFirst, systemRuleNode, systemRuleBootstrap,
+      systemRuleLocal, copy.mobileRules.dnsSystemPaneAbsent]) {
+      expect(await dialog.getByText(text, { exact: true }).isVisible()).toBe(true);
+    }
     await page.keyboard.press('Escape');
     await dialog.waitFor({state: 'hidden'});
-    await summary.press('Enter');
-    await fold.getByText(systemRuleNode, {exact: true}).waitFor();
+    expect(await help.evaluate(node => node === document.activeElement)).toBe(true);
     await help.press('Space');
     await dialog.waitFor();
-    expect(await fold.getAttribute('open')).toBe('');
     await page.close();
   }));
   it.for(['route', 'dns', 'mobile-route', 'mobile-dns'])('staged %s toggle does not mutate disk and revert/reset restores visible value', async (mode, fixtureContext) => runFixtureCase(fixtureContext, browser, async (browser) => {
@@ -2048,27 +2045,30 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('App transaction inter
     await openFixture(page, origin + '/__transactions?mode=' + mode);
     if (mode === 'mobile-dns') await page.locator('.mr-seg [role="tab"]').nth(1).click();
     if (mode === 'dns') {
-      const { systemRules, systemRulesAlwaysFirst, defaultLast } = enUS.rules.dnsWorkspace;
+      const { systemRules, systemRulesAlwaysFirst, defaultLast, systemRuleNode, systemRuleBootstrap, systemRuleLocal } = enUS.rules.dnsWorkspace;
       const fold = page.locator('details.dns-system-rules');
       const tip = page.locator('#tip.show');
-      for (const [selector, title, precedence] of [
-        ['.dns-system-rules', systemRules, systemRulesAlwaysFirst],
-        ['.policy-default-policy', enUS.settings.dns.defaultUnmatched, defaultLast],
-      ]) {
+      for (const [selector, title, description] of [
+        ['.dns-system-rules', systemRules, [systemRulesAlwaysFirst, systemRuleNode, systemRuleBootstrap, systemRuleLocal]],
+        ['.policy-default-policy', enUS.settings.dns.defaultUnmatched, [defaultLast]],
+      ] as const) {
         const section = page.locator(selector);
         const help = section.getByRole('button', {name: enUS.common.viewDetails.replace('{{title}}', title), exact: true});
         await help.tap();
         await tip.waitFor();
-        expect(await tip.innerText()).toBe(`${enUS.settings.dns.builtinTag} · ${precedence}`);
+        expect(await tip.innerText()).toBe([enUS.settings.dns.builtinTag, ...description].join(' · '));
         expect(await fold.getAttribute('open')).toBeNull();
         expect(await section.locator('.fld-fold-t > .pill, .dns-rule-stage-title > .pill').count()).toBe(0);
         await page.keyboard.press('Escape');
         await tip.waitFor({state: 'hidden'});
       }
       const summary = fold.locator(':scope > summary');
+      expect(await summary.locator('.fld-fold-c').count()).toBe(0);
       const help = summary.getByRole('button');
       await summary.press('Enter');
       expect(await fold.getAttribute('open')).toBe('');
+      expect(await fold.locator('#fakeip-filter-swt').isVisible()).toBe(true);
+      expect(await fold.locator('#fold-fakeip-filter .fld-fold-c').isVisible()).toBe(true);
       await page.keyboard.press('Tab');
       expect(await help.evaluate(node => node === document.activeElement)).toBe(true);
       await page.keyboard.press('Enter');
@@ -2112,6 +2112,18 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('App transaction inter
       ['r', 'Newer authoritative value'], ['other', 'Concurrent added rule'],
     ]);
     expect(await page.evaluate('window.__transactions.disk()')).toBe(false);
+    if (mode.startsWith('mobile-')) {
+      const rows = page.locator('.mr-list > .mr-row');
+      await rows.last().waitFor();
+      const spacing = await rows.evaluateAll(items => items.map(row => {
+        const { paddingBlockStart, paddingBlockEnd } = getComputedStyle(row);
+        return [paddingBlockStart, paddingBlockEnd];
+      }));
+      expect(spacing).toEqual([['9px', '7px'], ['7px', '9px']]);
+      const more = rows.first().locator('.mr-row-acts .mr-btn');
+      const hit = (await more.boundingBox())!;
+      expect(Math.min(hit.width, hit.height)).toBeGreaterThanOrEqual(44);
+    }
     await page.close();
   }));
   it.for(['res-url', 'res-catalog', 'network-profile'])('late %s completion closes only its captured instance beneath a new VPN dialog', async (mode, fixtureContext) => runFixtureCase(fixtureContext, browser, async (browser) => {
@@ -2172,6 +2184,7 @@ if (mobile) {
   await import('/src/mobile/settings/settings.css');
   await import('/src/mobile/redesign.css');
 } else await import('/src/styles/index.css');
+if (helperBridge) (await import('/src/lib/tooltip-engine')).initTooltips();
 await i18nReady;
 // Do not call changeLanguage without loading its bundle: production initialization
 // has already selected the explicit navigator locale in this isolated context.
@@ -2491,7 +2504,7 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('feedback presentation
     expect(await diagnostics.locator('dd').first().isVisible()).toBe(false);
     await diagnostics.locator('summary').click();
     expect(await checks.isVisible()).toBe(true);
-    expect(await diagnostics.locator('dt').evaluateAll(rows => Object.fromEntries(rows.map(row => [row.textContent, row.nextElementSibling?.textContent])))).toEqual({
+    expect(await diagnostics.locator('dt').evaluateAll(rows => Object.fromEntries(rows.map(row => [row.textContent?.trim(), row.nextElementSibling?.textContent])))).toEqual({
       [zhCN.helper.checkInstallation]: zhCN.helper.checkYes,
       [zhCN.helper.checkReady]: zhCN.helper.checkNo,
       [zhCN.helper.checkLoaded]: zhCN.helper.checkUnknown,
@@ -2503,7 +2516,10 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('feedback presentation
       [zhCN.helper.selectedCoreId]: 'a'.repeat(64),
       [zhCN.helper.selectedCoreProvider]: 'b'.repeat(64),
     });
-    expect(await diagnostics.innerText()).toContain(zhCN.helper.providerFingerprintTip);
+    expect(await diagnostics.innerText()).not.toContain(zhCN.helper.providerFingerprintTip);
+    await diagnostics.locator('dt .info-i').click();
+    expect(await page.locator('#tip.show').innerText()).toBe(zhCN.helper.providerFingerprintTip);
+    await page.keyboard.press('Escape');
     const primary = page.locator('[data-s="needs-upgrade"]').getByRole('button', { name: zhCN.helper.stopAndUpgradeAction, exact: true });
     await primary.waitFor({ state: 'visible' });
     expect(await repair.getByRole('button', { name: zhCN.helper.repairAction, exact: true }).count()).toBe(0);
@@ -2559,17 +2575,17 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('feedback presentation
     expect(await checks.innerText()).toContain(zhCN.helper.checkScope);
     expect(await diagnostics.locator('details').count()).toBe(0);
     const copy = diagnostics.getByRole('button', { name: zhCN.helper.copyDiagnostics, exact: true });
-    const geometry = await copy.evaluate((button, tip) => {
+    const geometry = await copy.evaluate(button => {
       const disclosure = button.closest('details')!;
-      const paragraph = [...disclosure.querySelectorAll('p')].find(node => node.textContent === tip)!;
+      const fields = disclosure.querySelector('dl:last-of-type')!;
       const actions = button.parentElement!;
       const bounds = disclosure.getBoundingClientRect();
       const buttonBounds = button.getBoundingClientRect();
-      return { topGap: actions.getBoundingClientRect().top - paragraph.getBoundingClientRect().bottom,
+      return { topGap: actions.getBoundingClientRect().top - fields.getBoundingClientRect().bottom,
         buttonFits: buttonBounds.left >= bounds.left && buttonBounds.right <= bounds.right + 1,
         hashesFit: [...disclosure.querySelectorAll<HTMLElement>('dd.mono')].every(node => node.scrollWidth <= node.clientWidth + 1),
         disclosureFits: disclosure.scrollWidth <= disclosure.clientWidth + 1 };
-    }, zhCN.helper.providerFingerprintTip);
+    });
     expect(geometry.topGap).toBeGreaterThanOrEqual(12);
     expect(geometry.buttonFits).toBe(true);
     expect(geometry.hashesFit).toBe(true);
@@ -2650,7 +2666,10 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('feedback presentation
     await coreDiagnostics.locator('summary').click();
     expect(await coreDiagnostics.locator('[data-core-info="selected-id"]').textContent()).toBe('a'.repeat(64));
     expect(await coreDiagnostics.locator('[data-core-info="provider"]').textContent()).toBe('b'.repeat(64));
-    expect(await coreDiagnostics.innerText()).toContain(zhCN.helper.providerFingerprintTip);
+    expect(await coreDiagnostics.innerText()).not.toContain(zhCN.helper.providerFingerprintTip);
+    await coreDiagnostics.locator('dt .info-i').click();
+    expect(await page.locator('#tip.show').innerText()).toBe(zhCN.helper.providerFingerprintTip);
+    await page.keyboard.press('Escape');
     await coreDiagnostics.getByRole('button', { name: zhCN.helper.copyDiagnostics, exact: true }).click();
     await page.waitForFunction('window.__fixtureDiagnosticCopies.length === 2');
     expect(await page.evaluate('JSON.parse(window.__fixtureDiagnosticCopies[1])')).toEqual({

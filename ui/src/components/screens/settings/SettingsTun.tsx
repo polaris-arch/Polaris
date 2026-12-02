@@ -46,7 +46,6 @@ import { CoexSnapshotBlock } from './CoexSnapshotBlock';
 import { createLatestReportLoader, type ReportLoadState } from './latest-report-loader';
 import { ListEditor } from './ListEditor';
 import { bypassLanState, shellPlatformFromDataOs } from './settings-logic';
-import { revealOnToggle } from '@/components/reveal';
 
 export interface SettingsTunProps {
   config: UserConfig;
@@ -298,7 +297,16 @@ export default function SettingsTun({ config, update }: SettingsTunProps) {
             )}
           </div>
         </SetRow>
-        <SetRow label={t('settings.tun.autoRoute')} tip={t('settings.tun.autoRouteDesc')}>
+        <SetRow
+          label={t('settings.tun.autoRoute')}
+          tipLabel={t('common.viewDetails', { title: t('settings.tun.autoRoute') })}
+          tip={[
+            t('settings.tun.autoRouteDesc'),
+            `Windows — ${t('settings.tun.detRouteWin')}`,
+            `macOS — ${t('settings.tun.detRouteMac')}`,
+            `Linux — ${t('settings.tun.detRouteLinux')}`,
+          ].join(' · ')}
+        >
           <Switch checked={tun.autoRoute} onChange={(v) => patchTun({ autoRoute: v })} />
         </SetRow>
         {/* 严格路由：**macOS 上内核根本没有这一支实现**。
@@ -405,19 +413,6 @@ export default function SettingsTun({ config, update }: SettingsTunProps) {
               aria-label={t('settings.general.enableIPv6')}
             />
           </SetRow>
-
-          {/* 三平台机制（原生 <details>，折叠箭头由 CSS [open] 驱动，非自绘按钮态） */}
-          <details className="tun-details" onToggle={revealOnToggle}>
-            <summary>{t('settings.tun.detailsSummary')}</summary>
-            {/* 每条的 `<b>` 里是平台名（macOS·Windows·Linux）—— 跨语种同形，不进 locale；
-                破折号之后的说明才是文案，逐条走键。 */}
-            <div className="tun-details-body">
-              <div className="tun-det-h">{t('settings.tun.detRouteHead')}</div>
-              <div><b>Windows</b> — {t('settings.tun.detRouteWin')}</div>
-              <div><b>macOS</b> — {t('settings.tun.detRouteMac')}</div>
-              <div><b>Linux</b> — {t('settings.tun.detRouteLinux')}</div>
-            </div>
-          </details>
         </SetRowGroup>
       </SetBlock>
 

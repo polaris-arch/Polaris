@@ -10,6 +10,7 @@
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { revealOnToggle } from '@/components/reveal';
+import { InfoIcon } from '@/components/InfoIcon';
 import { coreAdmissionIsDamage, coreAdmissionMessageKey } from '@/domain/core-admission';
 import type { HelperStatus } from '@/contracts/types/runtime';
 import type { CoreVersionInfo } from '@/contracts/types/update';
@@ -83,10 +84,13 @@ export default function CoreInfoCard({ info, selectedCore }: CoreInfoCardProps) 
           <dl className="core-diagnostic-fields">
             <dt>{t('helper.selectedCoreId')}</dt>
             <dd className="mono" data-core-info="selected-id">{diagnostics?.selectedCore.id ?? t('helper.checkUnknown')}</dd>
-            <dt>{t('helper.selectedCoreProvider')}</dt>
+            <dt>
+              {t('helper.selectedCoreProvider')}{' '}
+              <InfoIcon tip={t('helper.providerFingerprintTip')}
+                triggerLabel={t('common.viewDetails', { title: t('helper.selectedCoreProvider') })} />
+            </dt>
             <dd className="mono" data-core-info="provider">{diagnostics?.selectedCore.providerFingerprint ?? t('helper.checkUnknown')}</dd>
           </dl>
-          <p>{t('helper.providerFingerprintTip')}</p>
           <Button variant="ghost" size="sm" onClick={copyDiagnostics} disabled={!diagnostics}>
             <span>{t('helper.copyDiagnostics')}</span>
           </Button>

@@ -244,11 +244,10 @@
 .policy-default-action{ width:min(480px,54%); flex:0 1 480px; }
 .policy-default-detail{ display:flex; align-items:center; justify-content:flex-end; gap:12px; margin-top:10px; padding-top:10px; border-top:1px solid hsl(var(--hair)); color:hsl(var(--fg-dim)); font-size:11.5px; }
 .dns-rule-stage-title{ display:inline-flex; align-items:center; gap:8px; }
-.dns-system-rules{ margin:0 0 20px; }
-.dns-system-rule-list{ display:grid; gap:7px; color:hsl(var(--fg-dim)); font-size:11.5px; }
-.dns-system-rule-list .dns-system-fakeip{ margin-top:3px; border:0; border-top:1px solid hsl(var(--hair)); border-radius:0; background:transparent; box-shadow:none; }
-.dns-system-rule-list .dns-system-fakeip .set-row{ padding-inline:0; }
-.dns-system-rule-list .dns-system-fakeip .set-row-details{ margin-inline:0; }
+.dns-system-rules{ margin:0 0 12px; }
+.dns-system-rules .dns-system-fakeip{ margin:0; border:0; border-radius:0; background:transparent; box-shadow:none; }
+.dns-system-rules .dns-system-fakeip .set-row{ padding-inline:0; }
+.dns-system-rules .dns-system-fakeip .set-row-details{ margin-inline:0; }
 .dns-pane-heading{ display:flex; align-items:flex-start; justify-content:space-between; gap:14px; margin-bottom:12px; }
 .dns-pane-heading .card-sub{ margin-top:4px; max-width:720px; }
 .dns-pane-heading .btn{ flex:0 0 auto; }

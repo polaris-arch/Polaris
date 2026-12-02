@@ -202,7 +202,7 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile authored help 
     const page = await browser.newPage({ hasTouch: true, viewport: { width: 390, height: 844 } });
     try {
       await page.goto(origin + '/__help?region=dns');
-      const fold = page.locator('.mr-fold');
+      expect(await page.locator('.mr-fold').count()).toBe(0);
       for (const [title, precedence] of [
         ['系统保护规则', '始终优先于自定义规则'],
         ['默认规则', '所有自定义规则均未命中后执行'],
@@ -212,7 +212,6 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile authored help 
         const dialog = page.getByRole('dialog', { name: title, exact: true });
         expect(await dialog.getByText('内置', { exact: true }).isVisible()).toBe(true);
         expect(await dialog.getByText(precedence, { exact: true }).isVisible()).toBe(true);
-        expect(await fold.getAttribute('open')).toBeNull();
         await page.keyboard.press('Escape');
         await dialog.waitFor({ state: 'detached' });
       }

@@ -244,14 +244,12 @@ export function AppsSegment({
   );
 
   const matchDetails = (row: AppRowModel): ReactElement => {
-    const copy = isIOS
-      ? { short: t('mobileRules.matchTrafficOnlyShort'), detail: platformNote }
-      : matchCopy(row, t);
+    if (isIOS) return <span className="rc-app-match">{t('mobileRules.matchTrafficOnlyShort')}</span>;
+    const copy = matchCopy(row, t);
     return (
       <details className="rc-app-match" onToggle={revealOnToggle}>
         <summary><span>{copy.short}</span><span className="rc-app-match-link">{matchingLabel}</span></summary>
         <p>{copy.detail}</p>
-        {!isIOS && <p>{platformNote}</p>}
       </details>
     );
   };

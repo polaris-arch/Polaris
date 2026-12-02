@@ -15,6 +15,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { revealOnToggle } from '@/components/reveal';
+import { InfoIcon } from '@/components/InfoIcon';
 import { helperApi, type HelperActionErrorCode, type HelperInstallMode } from '@/ipc/api-client';
 import { useNavStore } from '@/store/nav-store';
 import { toast } from '@/lib/error-handler';
@@ -571,9 +572,13 @@ export default function SettingsHelper() {
               <dt>{t('helper.observedProtocol')}</dt><dd>{diagnostics?.helper.version ?? t('helper.checkUnknown')}</dd>
               <dt>{t('helper.expectedProtocol')}</dt><dd>{diagnostics?.helper.expectedProtocolVersion ?? t('helper.checkUnknown')}</dd>
               <dt>{t('helper.selectedCoreId')}</dt><dd className="mono">{diagnostics?.selectedCore?.id ?? t('helper.checkUnknown')}</dd>
-              <dt>{t('helper.selectedCoreProvider')}</dt><dd className="mono">{diagnostics?.selectedCore?.providerFingerprint ?? t('helper.checkUnknown')}</dd>
+              <dt>
+                {t('helper.selectedCoreProvider')}{' '}
+                <InfoIcon tip={t('helper.providerFingerprintTip')}
+                  triggerLabel={t('common.viewDetails', { title: t('helper.selectedCoreProvider') })} />
+              </dt>
+              <dd className="mono">{diagnostics?.selectedCore?.providerFingerprint ?? t('helper.checkUnknown')}</dd>
             </dl>
-            <p>{t('helper.providerFingerprintTip')}</p>
             <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 8, marginTop: 14 }}>
               <Button variant="ghost" size="sm" onClick={copyDiagnostics} disabled={!diagnostics} style={{ maxWidth: '100%', whiteSpace: 'normal' }}>
                 <span>{t('helper.copyDiagnostics')}</span>

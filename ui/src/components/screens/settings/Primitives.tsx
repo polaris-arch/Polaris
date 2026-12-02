@@ -141,6 +141,7 @@ export function SetRow({
   label,
   desc,
   tip,
+  tipLabel,
   children,
   className,
   style,
@@ -153,6 +154,7 @@ export function SetRow({
   desc?: ReactNode;
   /** 静态解释统一收进信息提示；`desc` 只保留当前状态、校验/平台警告或可操作提示。 */
   tip?: string;
+  tipLabel?: string;
   children?: ReactNode;
   className?: string;
   style?: CSSProperties;
@@ -169,7 +171,7 @@ export function SetRow({
       <div className="sr-tx">
         <span className="sr-title">
           <b id={labelId}>{label}</b>
-          {tip && <InfoIcon tip={tip} />}
+          {tip && <InfoIcon tip={tip} triggerLabel={tipLabel} />}
         </span>
         {desc && <div>{desc}</div>}
       </div>

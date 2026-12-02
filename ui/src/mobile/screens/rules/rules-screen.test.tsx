@@ -796,7 +796,7 @@ describe('② IA 裁定 #7：不得出现「哪些应用走隧道」的入口，
     }
   });
 
-  it('行为面：每一行都有一颗**可开**的策略选择器，且逐行附着同一句平台理由（§4.1）', () => {
+  it('每行仍可选择策略，公用匹配说明集中在标题帮助内', () => {
     const html = appsMarkup();
     // 正面：每一行都真的渲染了一颗 `select-sheet` 触发器（不是只读 span，也不是新造的可点 pill）。
     const triggers = html.match(/class="mr-sel-trigger[^"]*"/g) ?? [];
@@ -807,9 +807,7 @@ describe('② IA 裁定 #7：不得出现「哪些应用走隧道」的入口，
     expect(html.match(/aria-haspopup="listbox"/g)?.length).toBe(APP_ROWS.length + 1);
     // 反面：只读时期那枚 pill 已经没了 —— 留着它就是同一件事有两个载体。
     expect(html, '策略 pill 还在只读态 —— 解禁没落到行上').not.toContain('data-readonly="1"');
-    // 每一行都附着**同一句**平台理由（§4.1 明写 same reason attached）。
-    const notes = html.match(/mobileRules\.appRoutingMatchNote/g) ?? [];
-    expect(notes.length, '每行匹配详情没有附上完整平台理由').toBe(APP_ROWS.length);
+    expect(textNodesOf(html)).not.toContain('mobileRules.appRoutingMatchNote');
     expect(textNodesOf(html)).toContain('mobileHelp.appRoutingMatch');
     expect(html).toContain('class="m-info-trigger"');
   });
@@ -1065,12 +1063,10 @@ describe('③ §4.12：没有一处解释只挂在 `data-tip` 上', () => {
     expect(traffic).toContain('>rules.modeWarn</span>');
     expect(traffic).toContain('>rules.backToSmart</button>');
     expect(traffic).not.toContain('rules.modeNote');
-    const fold = dnsMarkup().match(/<details class="mr-fold">([\s\S]*?)<\/details>/)?.[1] ?? '';
-    const [heading, body] = fold.split('</summary>');
-    expect(heading).toContain('rules.dnsWorkspace.systemRules');
-    expect(heading).not.toContain('settings.dns.builtinTag');
-    expect(body).toContain('rules.dnsWorkspace.systemRuleNode');
-    expect(body).not.toContain('rules.dnsWorkspace.systemRulesAlwaysFirst');
+    const dns = dnsMarkup();
+    expect(dns).toMatch(/>rules\.dnsWorkspace\.systemRules<\/span><span class="m-info [^"]*"><button[^>]*aria-haspopup="dialog"/);
+    expect(dns).not.toContain('<details class="mr-fold">');
+    expect(textNodesOf(dns)).not.toMatch(/settings\.dns\.builtinTag|rules\.dnsWorkspace\.systemRule(?:Node|Bootstrap|Local|sAlwaysFirst)|mobileRules\.dnsSystemPaneAbsent/);
   });
 });
 
