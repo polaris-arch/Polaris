@@ -45,6 +45,8 @@ const activeHosts=Array.from({length:55},(_,i)=>({id:String(i),rule:'final',meta
  chains:[i===54?'late-relay':'Direct'],download:55-i}));
 function App(){
  const [hostQuery,onHostQuery]=useState(''), [subject,setSubject]=useState(null), [hostsMasked,setMask]=useState(false);
+ const [ruleSubjectView,setRuleSubjectView]=useState('menu');
+ const [pickerOpen,setPickerOpen]=useState(false);
  const [hostLimit,setHostLimit]=useState(activeHosts.length); fixture.setHostLimit=setHostLimit; fixture.setMask=setMask;
  const [ruleHits,setHits]=useState(hits), [form,setForm]=useState(false), [composition,setComposition]=useState(outbounds);
  const [optionsDisabled,setOptionsDisabled]=useState(false); fixture.disableOptions=()=>setOptionsDisabled(true);
@@ -53,14 +55,16 @@ function App(){
  fixture.setHits=setHits; fixture.setComposition=setComposition; fixture.openForm=()=>setForm(true);
  const props={t:(key,options)=>i18n.t(key,options),writeErrors:{},core:'stopped',connState:'disconnected',node:{kind:'direct'},
   onToggleConnect:noop,onNetworkCheck:noop,networkCheckBusy:false,networkCheckTip:'网络检测',tsExitWarning:'none',onTsExitAction:noop,
-  pickerOpen:false,onOpenPicker:noop,onClosePicker:noop,pickerQuery:'',onPickerQuery:noop,pickRows:[],onUseAsExit:noop,onPickSentinel:noop,
+  pickerOpen,onOpenPicker:()=>setPickerOpen(true),onClosePicker:()=>setPickerOpen(false),pickerQuery:'',onPickerQuery:noop,
+  pickRows:[],pickerSubscriptions:[],onUseAsExit:noop,onPickSentinel:noop,
   blockDisabledReason:null,routing,reverseRouting:false,onSetRouting,
   exitRegion:{kind:'unknown'},exitFlagSrc:null,exitIsDirect:true,exitProbing:false,exitIp:null,
   unlock:[{id:'netflix',name:'Netflix',badgeSrc:null,result:{status:'unlocked',region:'US'}}],
   unlockRunning:false,unlockDetailId,onOpenUnlockDetail:setUnlockDetail,onCloseUnlockDetail:()=>setUnlockDetail(null),
   samples:[],composition,ruleHits,...hostTopOf(filterByHostQuery(activeHosts.slice(0,hostLimit),hostQuery)),hostsMasked,hostQuery,onHostQuery,
-  ruleSubject:subject&&{subject:{type:'domain',value:subject},coveringName:null},ruleSubjectView:'menu',
-  onOpenRuleSubject:setSubject,onCloseRuleSubject:()=>setSubject(null),onRuleSubjectView:noop,onQuickRule:noop,
+  ruleSubject:subject&&{subject:{type:'domain',value:subject},coveringName:null},ruleSubjectView,
+  onOpenRuleSubject:value=>{setRuleSubjectView('menu');setSubject(value);},onCloseRuleSubject:()=>setSubject(null),
+  onRuleSubjectView:setRuleSubjectView,onQuickRule:noop,
   newRuleAction:'proxy',onNewRuleAction:noop,newRuleRemarks:'',onNewRuleRemarks:noop,ruleRemarksHint:'',onCreateRule:noop,
   appendQuery:'',onAppendQuery:noop,appendTargets:[],onAppendToRule:noop,
   windowBytes:composition.reduce((sum,row)=>sum+row.bytes,0),windowConnections:ruleHits.reduce((sum,hit)=>sum+hit.count,0),kernelConnections:0,
@@ -255,17 +259,18 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('all rule hits in real
     await page.close();
   },30_000);
 
-  it('closes Home service and outbound details through the native top layer, with Web and focus fallback', async () => {
+  it('uses the native top-layer action for Home sheets, with Web and focus fallback', async () => {
     const page = await browser.newPage({ viewport: { width: 678, height: 466 } });
     try {
       await page.goto(origin + '/__rule-hits?ios-actions');
-      const request = (after = '', label?: string) => page.waitForFunction(({ after, label }) => {
+      const request = (after = '', label?: string, kind: 'close' | 'back' = 'close') => page.waitForFunction(({ after, label, kind }) => {
         const action = (window as any).__ruleHits.pageAction;
-        return action && action.id !== after && action.items[0]?.kind === 'close' &&
+        return action && action.id !== after && action.items[0]?.kind === kind &&
           (label === undefined || action.items[0].label === label) && action;
-      }, { after, label }).then(handle => handle.jsonValue());
+      }, { after, label, kind }).then(handle => handle.jsonValue());
       const present = (id: string) => page.evaluate(id => window.__polarisIosPageAction?.present(id), id);
       const close = (id: string) => page.evaluate(id => window.__polarisIosPageAction?.perform(id, 'close'), id);
+      const back = (id: string) => page.evaluate(id => window.__polarisIosPageAction?.perform(id, 'back'), id);
       const rotate = async (side: 'left' | 'unspecified') => {
         const { width, height } = side === 'left' ? { width: 678, height: 466 } : { width: 466, height: 678 };
         await page.evaluate(({ side, width, height }) => {
@@ -309,8 +314,52 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('all rule hits in real
       await sheet.waitFor({ state: 'detached' });
       expect(await outbounds.evaluate(button => button === document.activeElement)).toBe(true);
 
+      const node = page.locator('.h-nodelead');
+      await node.click();
+      const nodes = await request(resumed.id, '关闭');
+      expect(await present(nodes.id)).toBe(true);
+      await close(nodes.id);
+      await page.getByRole('dialog', { name: '节点列表', exact: true }).waitFor({ state: 'detached' });
+      expect(await node.evaluate(el => el === document.activeElement)).toBe(true);
+
+      await page.locator('.h-rulehits-all').click();
+      const rules = await request(nodes.id, '关闭');
+      expect(await present(rules.id)).toBe(true);
+      await close(rules.id);
+      await page.locator('.h-rulehits-sheet').waitFor({ state: 'detached' });
+
+      await page.locator('[data-home-card="host-traffic-top"] [aria-haspopup="dialog"]').click();
+      const rankClose = await request(rules.id, '关闭');
+      expect(await present(rankClose.id)).toBe(true);
+      const ranking = page.getByRole('dialog', { name: '流量 TOP', exact: true });
+      const host = ranking.getByRole('button', { name: /host-49\.example/ });
+      await host.click();
+      const subject = page.getByRole('dialog', { name: 'host-49.example', exact: true });
+      let menu = await request(rankClose.id, '返回', 'back');
+      for (const [button, title] of [['新建规则', '新建规则'], ['加入已有规则…', '加入已有规则']]) {
+        expect(await present(menu.id)).toBe(true);
+        await subject.getByRole('button', { name: button, exact: true }).click();
+        expect(await present(menu.id)).toBe(false);
+        await back(menu.id);
+        expect(await subject.locator('.h-sheettitle').innerText()).toBe(title);
+        const child = await request(menu.id, '返回', 'back');
+        expect(await present(child.id)).toBe(true);
+        expect(await subject.locator('.h-sheetclose').evaluate(el => el.getClientRects().length)).toBe(0);
+        await back(child.id);
+        await subject.getByRole('button', { name: button, exact: true }).waitFor();
+        menu = await request(child.id, '返回', 'back');
+      }
+      expect(await present(menu.id)).toBe(true);
+      await back(menu.id);
+      await ranking.waitFor();
+      await expect.poll(() => host.evaluate(el => el === document.activeElement)).toBe(true);
+      const rankAgain = await request(menu.id, '关闭');
+      expect(await present(rankAgain.id)).toBe(true);
+      await close(rankAgain.id);
+      await ranking.waitFor({ state: 'detached' });
+
       await page.evaluate(() => (window as any).__ruleHits.openForm());
-      const nestedFormAction = await request(resumed.id, 'Close');
+      const nestedFormAction = await request(rankAgain.id, 'Close');
       expect(await present(nestedFormAction.id)).toBe(true);
       const draft = form.getByRole('textbox', { name: 'Scroll text' });
       const picker = form.getByRole('combobox', { name: 'Scroll choices' });

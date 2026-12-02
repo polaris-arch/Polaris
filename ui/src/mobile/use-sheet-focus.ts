@@ -19,7 +19,8 @@ export function useSheetFocus(panel: RefObject<HTMLDivElement | null>, active: b
     const previous = restoreRef?.current ?? (document.activeElement instanceof HTMLElement ? document.activeElement : null);
     const layer = {};
     focusLayers.push(layer);
-    const isTop = (): boolean => focusLayers[focusLayers.length - 1] === layer;
+    const topLayer = () => focusLayers[focusLayers.length - 1];
+    const isTop = (): boolean => topLayer() === layer;
     const locked = (): boolean => document.querySelector('[data-overlay="privacy-lock"]') !== null;
     const targets = (): HTMLElement[] => [...root.querySelectorAll<HTMLElement>(FOCUSABLE)].filter(el => el.getClientRects().length > 0);
     const first = (): HTMLElement => targets()[0] ?? root;
@@ -58,7 +59,21 @@ export function useSheetFocus(panel: RefObject<HTMLDivElement | null>, active: b
       if (index >= 0) focusLayers.splice(index, 1);
       document.removeEventListener('focusin', containFocus);
       document.removeEventListener('keydown', keyboard, true);
-      if (top && previous?.isConnected && !locked()) previous.focus({ preventScroll: true });
+      if (!top || !previous?.isConnected || locked()) return;
+      if (!previous.closest('[data-ios-page-action-covered]')) {
+        previous.focus({ preventScroll: true });
+        return;
+      }
+      // A covered Web trigger becomes visible after the navigation stack updates.
+      const next = topLayer();
+      const active = document.activeElement;
+      if (active !== document.body && !root.contains(active)) return;
+      requestAnimationFrame(() => {
+        if (topLayer() !== next || locked() || document.hidden || !previous.isConnected ||
+          previous.closest('[data-ios-page-action-covered], [data-ios-page-action-native]') ||
+          !previous.getClientRects().length || getComputedStyle(previous).visibility !== 'visible') return;
+        if (document.activeElement === active || document.activeElement === document.body) previous.focus({ preventScroll: true });
+      });
     };
   }, [active, panel, restoreRef, initialFocus]);
 }

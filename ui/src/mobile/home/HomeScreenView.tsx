@@ -131,18 +131,17 @@ function WriteError({
  */
 /* **导出**是为了让返回键那道门能把这一层单独渲染开：本屏三处弹层的开合是容器的 props，
    在门里凑齐整份 `HomeScreenViewProps` 只为验一条登记，代价远大于多一个导出。 */
-export function Scrim({ onClose, label, renderPanel }: {
+export function Scrim({ onClose, label, renderPanel, active = true }: {
   onClose: () => void;
   label: string;
   renderPanel?: (pageLayer: string) => ReactElement;
+  active?: boolean;
 }): ReactElement {
-  /* 系统返回键关掉的就是这一层。登记落在**背幕组件自己**身上（本屏三处弹层共用它），
-     不落在三个调用点上：以后再开第四处弹层复用同一个背幕就自动带上。
-     背幕在场 ⇔ 弹层在场 ⇒ 这里恒 `true`，卸载即退订（见 `back-stack.ts`）。 */
-  const pageLayer = useDismissableLayer(true, onClose);
+  // Ranking keeps its scroll position while the host's rule panel owns Back.
+  const pageLayer = useDismissableLayer(active, onClose);
   return <>
-    <button type="button" className="h-scrim" aria-label={renderPanel ? undefined : label}
-      aria-hidden={renderPanel ? true : undefined} tabIndex={renderPanel ? -1 : undefined} onClick={onClose} />
+    {active && <button type="button" className="h-scrim" aria-label={renderPanel ? undefined : label}
+      aria-hidden={renderPanel ? true : undefined} tabIndex={renderPanel ? -1 : undefined} onClick={onClose} />}
     {renderPanel?.(pageLayer)}
   </>;
 }
@@ -152,10 +151,12 @@ function HomePickerSheet({ title, closeLabel, onClose, children }: {
 }): ReactElement {
   const panel = useRef<HTMLDivElement>(null);
   useSheetFocus(panel, true, onClose, { initialFocus: '.h-pickrow.cur:not(:disabled)' });
-  return <div ref={panel} className="h-sheet h-picker-sheet" role="dialog" aria-modal="true" aria-label={title} tabIndex={-1}>
-    <SheetHeading title={title} onClose={onClose} closeLabel={closeLabel} className="h-sheethead" titleClassName="h-sheettitle" />
-    {children}
-  </div>;
+  return <Scrim onClose={onClose} label={closeLabel} renderPanel={pageLayer =>
+    <div ref={panel} className="h-sheet h-picker-sheet" role="dialog" aria-modal="true" aria-label={title} tabIndex={-1}>
+      <SheetHeading title={title} onClose={onClose} closeLabel={closeLabel}
+        className="h-sheethead" titleClassName="h-sheettitle" pageLayer={pageLayer} />
+      {children}
+    </div>} />;
 }
 
 function BreakdownSheet({ kind, title, t, onClose, pageLayer, children }: {
@@ -196,9 +197,9 @@ function UnlockDetailSheet({ title, closeLabel, onClose, children }: {
 
 type RuleHitsProps = Pick<HomeScreenViewProps, 'ruleHits' | 'windowConnections' | 't' | 'onOpenRuleHit'>;
 
-export function RuleHitsSheet({ ruleHits, windowConnections, t, onClose, onOpenRuleHit }: RuleHitsProps
-  & { readonly onClose: () => void }): ReactElement {
-  return <BreakdownSheet kind="rulehits" title={t('mobileHome.ruleHitsAll')} t={t} onClose={onClose}>
+export function RuleHitsSheet({ ruleHits, windowConnections, t, onClose, onOpenRuleHit, pageLayer }: RuleHitsProps
+  & { readonly onClose: () => void; readonly pageLayer?: string }): ReactElement {
+  return <BreakdownSheet kind="rulehits" title={t('mobileHome.ruleHitsAll')} t={t} onClose={onClose} pageLayer={pageLayer}>
     {ruleHits.length === 0 ? <p className="h-empty" role="status">{t('connections.noActive')}</p>
       : <div className="h-rulehits-grid">{ruleHits.map(hit => <RuleHitButton key={hit.key} hit={hit}
         connections={windowConnections} t={t} onOpen={onOpenRuleHit} />)}</div>}
@@ -266,10 +267,11 @@ function RuleSubjectPanel(props: HomeScreenViewProps & { fromRanking: boolean })
   /* 二级视图的头键是「返回上一层」而不是「关掉」。文案借规则屏那条通用词
      （`mobileRules.back` = 「返回」）—— 本仓已有两份同义的 `*.back`，不再造第三份。 */
   const secondary = props.ruleSubjectView !== 'menu';
+  const action = secondary || props.fromRanking ? 'back' : 'close';
+  const actionLabel = t(action === 'back' ? 'mobileRules.back' : 'common.close');
 
   return (
-    <>
-      <Scrim onClose={props.onCloseRuleSubject} label={t('common.close')} />
+    <Scrim onClose={props.onCloseRuleSubject} label={t('common.close')} renderPanel={pageLayer =>
       <div ref={panel} className="h-sheet" role="dialog" aria-modal="true" aria-label={value} tabIndex={-1}>
         <div className="h-sheethead">
           <span className="h-sheettitle">
@@ -282,11 +284,15 @@ function RuleSubjectPanel(props: HomeScreenViewProps & { fromRanking: boolean })
           <button
             type="button"
             className="h-sheetclose"
+            aria-label={actionLabel}
+            data-ios-page-layer={pageLayer}
+            data-ios-page-action={action}
+            data-ios-page-id={props.ruleSubjectView}
             onClick={
               secondary ? () => props.onRuleSubjectView('menu') : props.onCloseRuleSubject
             }
           >
-            {secondary || props.fromRanking ? t('mobileRules.back') : t('common.close')}
+            {actionLabel}
           </button>
         </div>
 
@@ -435,8 +441,7 @@ function RuleSubjectPanel(props: HomeScreenViewProps & { fromRanking: boolean })
             )}
           </>
         )}
-      </div>
-    </>
+      </div>} />
   );
 }
 
@@ -635,11 +640,9 @@ export function RuleHitsCard({ ruleHits, windowConnections, t, onOpenRuleHit }: 
         </div>
       )}
     </Card>
-    {open && <>
-      <Scrim onClose={close} label={t('common.close')} />
-      <RuleHitsSheet ruleHits={ruleHits} windowConnections={windowConnections} t={t} onClose={close}
-        onOpenRuleHit={onOpenRuleHit && (hit => { close(); onOpenRuleHit(hit); })} />
-    </>}
+    {open && <Scrim onClose={close} label={t('common.close')} renderPanel={pageLayer =>
+      <RuleHitsSheet ruleHits={ruleHits} windowConnections={windowConnections} t={t} onClose={close} pageLayer={pageLayer}
+        onOpenRuleHit={onOpenRuleHit && (hit => { close(); onOpenRuleHit(hit); })} />} />}
   </>;
 }
 
@@ -852,9 +855,6 @@ export function HomeScreenView(props: HomeScreenViewProps): ReactElement {
           )}
 
           {/* 节点选择器。**本屏唯一能写 exit_node 的地方**，故与警示同处一个 scope。 */}
-          {props.pickerOpen && (
-            <Scrim onClose={props.onClosePicker} label={t('common.close')} />
-          )}
           {props.pickerOpen && (
             <HomePickerSheet title={t('home.nodesMenu')} closeLabel={t('common.close')} onClose={props.onClosePicker}>
               <div className="h-picker-search">
@@ -1141,16 +1141,17 @@ function HostTrafficCard(props: HomeScreenViewProps): ReactElement {
       {preview.length ? rows(preview) : <p className="h-empty" role="status">{noResults}</p>}
       {!rankingOpen && <WriteError id="rule-add" errors={props.writeErrors} />}
       {rankingOpen && <div hidden={!rankVisible}>
-        {rankVisible && <Scrim onClose={closeRanking} label={t('common.close')} />}
-        <div ref={panel} id={rankingId} className="h-sheet h-picker-sheet" role="dialog" aria-modal="true" aria-label={title} tabIndex={-1}>
-          <SheetHeading title={title} onClose={closeRanking} closeLabel={t('common.close')}
-            className="h-sheethead" titleClassName="h-sheettitle" />
-          <WriteError id="rule-add" errors={props.writeErrors} />
-          <div className="h-picker-scroll" tabIndex={0} role="region" aria-label={title}>
-            {hosts.length ? <><p className="h-host-meta">{t('mobileHome.hostTrafficCount', { shown: hosts.length, total: hostCount })}</p>{rows(hosts, true)}</>
-              : <p className="h-empty" role="status">{noResults}</p>}
-          </div>
-        </div>
+        <Scrim active={rankVisible} onClose={closeRanking} label={t('common.close')} renderPanel={pageLayer =>
+          <div ref={panel} id={rankingId} className="h-sheet h-picker-sheet" role="dialog" aria-modal="true"
+            aria-label={title} tabIndex={-1} hidden={!rankVisible}>
+            <SheetHeading title={title} onClose={closeRanking} closeLabel={t('common.close')}
+              className="h-sheethead" titleClassName="h-sheettitle" pageLayer={pageLayer} />
+            <WriteError id="rule-add" errors={props.writeErrors} />
+            <div className="h-picker-scroll" tabIndex={0} role="region" aria-label={title}>
+              {hosts.length ? <><p className="h-host-meta">{t('mobileHome.hostTrafficCount', { shown: hosts.length, total: hostCount })}</p>{rows(hosts, true)}</>
+                : <p className="h-empty" role="status">{noResults}</p>}
+            </div>
+          </div>} />
       </div>}
       <RuleSubjectPanel {...props} fromRanking={rankingOpen} />
     </Card>

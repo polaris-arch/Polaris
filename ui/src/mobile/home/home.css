@@ -746,6 +746,10 @@
   color: hsl(var(--flow));
 }
 
+.h-sheethead > .h-sheetclose[data-ios-page-action-native] {
+  display: none;
+}
+
 .h-picklist,
 .h-optlist {
   margin: 0;

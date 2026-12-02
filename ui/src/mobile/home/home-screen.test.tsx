@@ -496,7 +496,9 @@ describe('② 三档断点内容完全一致（Content parity）', () => {
   });
 
   it('B 腿：全文件都没有「默认藏起来」的声明（那是上一条的另一半）', () => {
-    expect(/display\s*:\s*none/.test(HOME_CSS), '出现了 display:none').toBe(false);
+    // This control leaves layout only after UIKit takes over its action.
+    const webCss = HOME_CSS.replace(/\.h-sheethead\s*>\s*\.h-sheetclose\[data-ios-page-action-native\]\s*\{\s*display:\s*none;\s*\}/, '');
+    expect(/display\s*:\s*none/.test(webCss), '出现了 display:none').toBe(false);
     expect(/visibility\s*:\s*hidden/.test(HOME_CSS), '出现了 visibility:hidden').toBe(false);
     expect(/content-visibility\s*:/.test(HOME_CSS), '出现了 content-visibility').toBe(false);
   });

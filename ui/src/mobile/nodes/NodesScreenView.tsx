@@ -46,6 +46,7 @@ import { MobileInfo } from '../MobileInfo';
 import { MobileMeshRouteEvidence, MobileObservedTailnetDetails, meshRouteSummaryKey } from '../MobileMeshRouteEvidence';
 import { TS_EXIT_SUMMARY_KEY } from '../ts-exit-help';
 import { SheetHeading } from '../SheetHeading';
+import { useSheetFocus } from '../use-sheet-focus';
 import { AddIcon, MoreIcon } from '../screens/rules/Primitives';
 import { buildNodeMoreItems, speedTestBlockedReason } from './view-model';
 import type {
@@ -125,11 +126,13 @@ export function Sheet({
      打开时渲染本组件 ⇒ 恒 `true`。**导出**是为了让门能单独把它渲染开 —— 面板的开合是
      `NodesScreenView` 的屏内 `useState`，容器外驱动不动，不导出就只能靠源码扫描代替行为断言。 */
   const pageLayer = useDismissableLayer(true, onClose);
+  const panel = useRef<HTMLDivElement>(null);
+  useSheetFocus(panel, true, onClose, { initialFocus: '.mn-sheet-body button:not(:disabled)' });
   return (
     <div className="mn-sheet-layer" role="dialog" aria-modal="true" aria-label={title}>
       <button type="button" className="mn-sheet-scrim" aria-label={closeLabel} onClick={onClose}
         aria-hidden={nativeClose || undefined} tabIndex={nativeClose ? -1 : undefined} />
-      <div className="mn-sheet">
+      <div ref={panel} className="mn-sheet" tabIndex={-1}>
         <div className="mn-sheet-grip" aria-hidden />
         <SheetHeading title={title} onClose={onClose} closeLabel={closeLabel} className="mn-sheet-head m-menu-heading"
           closeClassName="mn-sheet-close" pageLayer={nativeClose ? pageLayer : undefined} />
@@ -791,7 +794,7 @@ export function NodesScreenView(props: NodesScreenViewProps): ReactElement {
         </Sheet>
       )}
       {sheet?.kind === 'row' && (
-        <Sheet title={sheet.row.server.name} closeLabel={t('common.close')} onClose={closeSheet}>
+        <Sheet title={sheet.row.server.name} closeLabel={t('common.close')} onClose={closeSheet} nativeClose>
           {props.rowItems(sheet.row).map((item) => (
             <SheetRow key={item.id} item={item} onDone={closeSheet}
               stayOpen={item.id === 'copy-link'} busy={item.id === 'copy-link' && props.copyBusy}
@@ -805,6 +808,7 @@ export function NodesScreenView(props: NodesScreenViewProps): ReactElement {
           title={t('nodes.subMenuHeader')}
           closeLabel={t('common.close')}
           onClose={closeSheet}
+          nativeClose
         >
           {props.subItems.map((item) => (
             <SheetRow key={item.id} item={item} onDone={closeSheet}
@@ -818,6 +822,7 @@ export function NodesScreenView(props: NodesScreenViewProps): ReactElement {
           title={t('nodes.mobileFilterSort')}
           closeLabel={t('common.close')}
           onClose={closeSheet}
+          nativeClose
         >
           <div className="mn-sheet-field">
             <span>{t('nodes.mobileProtocolFilter')}</span>

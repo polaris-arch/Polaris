@@ -390,6 +390,10 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('shared sheet focus in
       expect(await present(moreClose.id)).toBe(true);
       await page.evaluate(id => window.__polarisIosPageAction?.clear(id), root.id);
       expect(await close.evaluate(button => button.getClientRects().length)).toBe(0);
+      const menuActions = menu.locator('.mn-sheet-body button:not(:disabled)');
+      await expect.poll(() => menuActions.first().evaluate(button => button === document.activeElement)).toBe(true);
+      await page.keyboard.press('Shift+Tab');
+      expect(await menuActions.last().evaluate(button => button === document.activeElement)).toBe(true);
       await perform(moreClose.id, 'close');
       await menu.waitFor({ state: 'detached' });
 
@@ -436,9 +440,12 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('shared sheet focus in
       expect(await present(restoredRoot.id)).toBe(true);
       await page.evaluate(() => (window as any).__nativeTabs.unavailable());
       await actions.waitFor();
-      await actions.getByRole('button', { name: 'Add', exact: true }).click();
-      await menu.getByRole('button', { name: 'Close', exact: true }).click();
+      const webAdd = actions.getByRole('button', { name: 'Add', exact: true });
+      await webAdd.click();
+      await close.waitFor();
+      await page.keyboard.press('Escape');
       await menu.waitFor({ state: 'detached' });
+      await expect.poll(() => webAdd.evaluate(button => button === document.activeElement)).toBe(true);
     } finally { await page.close(); }
   });
   it('reuses the acknowledged Traffic and DNS actions and hands over different groups safely', async () => {
