@@ -1844,7 +1844,11 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('App transaction inter
     if (kind === 'single') {
       await page.locator('[data-conn-row="a"] .mc-row-x').click();
     } else {
-      if (kind === 'filtered') await page.locator('[data-conn-search] input').fill('example');
+      if (kind === 'filtered') {
+        const searchLabel = enUS.connections.search;
+        await page.getByRole('button', { name: searchLabel, exact: true }).click();
+        await page.getByRole('searchbox', { name: searchLabel, exact: true }).fill('example');
+      }
       await page.locator('.mc-head .mc-btn').click();
       const action = page.locator('.mc-sheet-item').nth(kind === 'all' ? 3 : 2);
       await action.click(); await action.click();
