@@ -97,6 +97,9 @@ export function listEntryRows(values: readonly string[], ids?: readonly (string 
 export function listEntrySources(rows: readonly ListEntryRow[]): ListEntrySource[] {
   return rows.map((row) => ({ key: row.key, origins: row.origins ?? [row.key] }));
 }
+export function nonBlankListEntryRows(rows: readonly ListEntryRow[]): ListEntryRow[] {
+  return rows.filter((row) => row.value.trim() !== '');
+}
 export function sameListEntryRows(a: readonly ListEntryValue[], b: readonly ListEntryValue[]): boolean {
   return a.length === b.length && a.every((row, index) => row.value === b[index].value && row.id === b[index].id);
 }
@@ -137,10 +140,20 @@ function rebaseAcceptedRows(current: readonly ListEntryRow[], accepted: ListEntr
 export function nextListEntryDraft(
   current: readonly ListEntryRow[], seed: readonly ListEntryRow[], incoming: readonly ListEntryRow[],
   accepted?: ListEntryAcceptance,
+  keepBlankRowsLocal = false,
 ): readonly ListEntryRow[] {
   // Same-seed nonblank acceptance must also close duplicate rows. A blank's
   // binding has no persisted ID, so rebase keeps that actual placeholder.
   if (accepted && sameListEntryRows(incoming, accepted.canonical)) return rebaseAcceptedRows(current, accepted);
+  if (keepBlankRowsLocal) {
+    // A local placeholder should not hide subsequent saved updates to all other rows.
+    const savedRows = nonBlankListEntryRows(current);
+    const previousRows = nonBlankListEntryRows(seed);
+    const nextRows = nonBlankListEntryRows(incoming);
+    if (!sameListEntryRows(savedRows, previousRows) || sameListEntryRows(savedRows, nextRows)) return current;
+    const refreshed = nextRows.map((row, index) => savedRows[index]?.value === row.value ? savedRows[index] : row);
+    return [...refreshed, ...current.filter((row) => row.value.trim() === '')];
+  }
   if (sameListEntryRows(seed, incoming) || !sameListEntryRows(current, seed)) return current;
   return incoming.map((row) => ({ ...row, key: row.id === undefined ? row.key : current.find((old) => old.id === row.id)?.key ?? row.key }));
 }

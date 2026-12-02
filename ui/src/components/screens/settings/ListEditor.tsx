@@ -13,7 +13,7 @@
  * （与既有条目及批内互相去重，同 AppAddDialog.handleProcPick 的既定口径），再一次性追加。
  */
 
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type PointerEventHandler, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { revealElement } from '@/components/reveal';
 import { TextInput, Button } from './Primitives';
@@ -29,6 +29,8 @@ export interface ListEditorProps {
   entryIds?: readonly (string | undefined)[];
   /** Invalidates transient selection provenance after an external selection change. */
   entryContextKey?: string;
+  /** Leave placeholder rows in the editor until a real entry is committed. */
+  keepBlankRowsLocal?: boolean;
   onChange: (next: string[], entryIds: readonly (string | undefined)[], sources: readonly ListEntrySource[], context?: unknown) => unknown;
   placeholder?: string;
   ariaLabel?: string;
@@ -53,7 +55,7 @@ export interface ListEditorProps {
  * `@/domain/list-entries` —— 移动端 TUN 页要用同一套去重与草稿规则，而本文件 import 桌面原语，
  * 移动端 import 不得。搬家的完整理由写在那边的头注上。这里 re-export，既有调用点与两份单测不动。
  */
-import { nextDraft, parseBulkEntries, sameEntries, listEntryRow, listEntryRows, listEntrySources, sameListEntryRows, nextListEntryDraft, importListEntryRows, listEntryAcceptance, type ListEntryAcceptance, type ListEntrySource, type ListEntryRow } from '@/domain/list-entries';
+import { nextDraft, parseBulkEntries, sameEntries, listEntryRow, listEntryRows, listEntrySources, sameListEntryRows, nextListEntryDraft, nonBlankListEntryRows, importListEntryRows, listEntryAcceptance, type ListEntryAcceptance, type ListEntrySource, type ListEntryRow } from '@/domain/list-entries';
 
 export { nextDraft, parseBulkEntries, sameEntries };
 
@@ -61,6 +63,7 @@ export function ListEditor({
   value,
   entryIds,
   entryContextKey,
+  keepBlankRowsLocal = false,
   onChange,
   placeholder,
   ariaLabel = 'Entry',
@@ -91,19 +94,21 @@ export function ListEditor({
    * 已改成 draft+onBlur（见那里的头注），只有本组件没跟上 —— 它是 7 个挂点的共同源头
    * （bypassLANList ×2 / tunConfig ×3 / dnsConfig / fakeIpFilterList，全在 29 个核心键内）。
    *
-   * 分工：**打字只动草稿**；blur / Enter 提交。删除 / 添加 / 批量导入是**离散动作**，照旧立即提交，
+   * 分工：**打字只动草稿**；blur / Enter 提交。删除 / 批量导入是**离散动作**，
    * 但一律基于**草稿**而非 `value` —— 基于后者会把另一行里还没提交的编辑一起丢掉。 */
   const incoming = listEntryRows(value, entryIds);
   const [draft, setDraft] = useState<readonly ListEntryRow[]>(incoming);
   const seededRef = useRef<readonly ListEntryRow[]>(incoming);
   const acceptedRef = useRef<ListEntryAcceptance | undefined>(undefined);
   const continuationRef = useRef<unknown>(undefined);
+  const rowsRef = useRef<HTMLDivElement>(null);
+  const committingAction = useRef(false);
   const contextKeyRef = useRef(entryContextKey);
   useEffect(() => {
     const seed = seededRef.current;
     const accepted = acceptedRef.current;
     const matching = accepted && sameListEntryRows(accepted.canonical, incoming);
-    setDraft((cur) => nextListEntryDraft(cur, seed, incoming, accepted));
+    setDraft((cur) => nextListEntryDraft(cur, seed, incoming, accepted, keepBlankRowsLocal));
     if (accepted && matching) {
       continuationRef.current = accepted.contextKey === entryContextKey ? accepted.context : undefined;
       if (acceptedRef.current === accepted) acceptedRef.current = undefined;
@@ -117,7 +122,7 @@ export function ListEditor({
     }
     contextKeyRef.current = entryContextKey;
     seededRef.current = incoming;
-  }, [value, entryIds, entryContextKey]);
+  }, [value, entryIds, entryContextKey, keepBlankRowsLocal]);
 
   const atCap = max !== undefined && draft.length >= max;
 
@@ -136,10 +141,32 @@ export function ListEditor({
 
   function commit(next: readonly ListEntryRow[]) {
     setDraft(next);
-    if (!sameListEntryRows(next, incoming)) {
-      const result = onChange(next.map((row) => row.value), next.map((row) => row.id), listEntrySources(next), continuationRef.current);
-      accept(result, next);
+    const submitted = keepBlankRowsLocal ? nonBlankListEntryRows(next) : next;
+    const baseline = keepBlankRowsLocal ? nonBlankListEntryRows(incoming) : incoming;
+    if (!sameListEntryRows(submitted, baseline)) {
+      const result = onChange(submitted.map((row) => row.value), submitted.map((row) => row.id), listEntrySources(submitted), continuationRef.current);
+      accept(result, submitted);
     }
+  }
+
+  function focusedRowInput() {
+    const active = document.activeElement;
+    return active instanceof HTMLInputElement && rowsRef.current?.contains(active) ? active : null;
+  }
+
+  // A pointer choosing another list action should only submit its final value.
+  // Tab and ordinary blur still commit an edited row.
+  const keepRowFocus: PointerEventHandler<HTMLButtonElement> = (event) => {
+    if (keepBlankRowsLocal && event.button === 0 && focusedRowInput()) event.preventDefault();
+  };
+
+  function commitAction(next: readonly ListEntryRow[]) {
+    if (keepBlankRowsLocal) {
+      committingAction.current = true;
+      focusedRowInput()?.blur();
+      committingAction.current = false;
+    }
+    commit(next);
   }
 
   /** 打字：**只动草稿**，绝不碰父级（这一行就是本次修复的全部要点）。 */
@@ -147,38 +174,40 @@ export function ListEditor({
     setDraft((cur) => cur.map((row, i) => (i === idx ? { ...row, value: next } : row)));
   }
   function remove(idx: number) {
-    commit(draft.filter((_, i) => i !== idx));
+    commitAction(draft.filter((_, i) => i !== idx));
   }
   function add() {
     if (atCap) return;
-    commit([...draft, listEntryRow('')]);
+    const next = [...draft, listEntryRow('')];
+    if (keepBlankRowsLocal) setDraft(next);
+    else commit(next);
   }
 
   function applyImport() {
-    commit(importListEntryRows(importDraft, draft, max, entryIdentity));
+    commitAction(importListEntryRows(importDraft, draft, max, entryIdentity));
     setImportDraft('');
     setImportOpen(false);
   }
 
   return (
     <>
-      <div id={id} className={className ? `cidr-list list-ed ${className}` : 'cidr-list list-ed'}>
+      <div id={id} ref={rowsRef} className={className ? `cidr-list list-ed ${className}` : 'cidr-list list-ed'}>
         {draft.map((entry, idx) => (
-          <div key={entryIds === undefined ? idx : entry.key} className="cidr-row">
+          <div key={entryIds !== undefined || keepBlankRowsLocal ? entry.key : idx} className="cidr-row">
             {/* onChange 只动草稿；onBlur 提交，Enter 触发 blur 即提交（同 SettingsDns 的三个文本框）。 */}
             <TextInput
               value={entry.value}
               onChange={(e) => editRow(idx, e.target.value)}
-              onBlur={() => commit(draft)}
+              onBlur={() => { if (!committingAction.current) commit(draft); }}
               onKeyDown={(e) => {
-                if (e.key === 'Enter') e.currentTarget.blur();
+                if (e.key === 'Enter' && !e.nativeEvent.isComposing && e.keyCode !== 229) e.currentTarget.blur();
               }}
               aria-label={ariaLabel}
               placeholder={placeholder}
               className={mono ? 'mono' : undefined}
             />
             {renderRowEnd?.(entry.value, idx, entry.id)}
-            <button type="button" onClick={() => remove(idx)} aria-label={t('common.delete')} className="cidr-del">
+            <button type="button" onPointerDown={keepRowFocus} onClick={() => remove(idx)} aria-label={t('common.delete')} className="cidr-del">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8}>
                 <path d="M5 5l14 14M19 5L5 19" />
               </svg>
@@ -220,7 +249,7 @@ export function ListEditor({
             aria-label={importLabel}
           />
           <div className="le-imp-acts">
-            <Button variant="flow" size="sm" onClick={applyImport} disabled={!importDraft.trim()}>
+            <Button variant="flow" size="sm" onPointerDown={keepRowFocus} onClick={applyImport} disabled={!importDraft.trim()}>
               <span>{t('common.confirm')}</span>
             </Button>
             <Button

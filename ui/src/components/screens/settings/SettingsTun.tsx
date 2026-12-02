@@ -441,6 +441,7 @@ export default function SettingsTun({ config, update }: SettingsTunProps) {
           >
             <ListEditor
               id="cidr-list"
+              keepBlankRowsLocal
               value={bypassList}
               onChange={(next) => void update({ bypassLANList: next })}
               placeholder="172.16.0.0/12"
@@ -479,6 +480,7 @@ export default function SettingsTun({ config, update }: SettingsTunProps) {
           </div>
           <ListEditor
             id="inbound-cidr-list"
+            keepBlankRowsLocal
             value={inboundExcludeCidrs}
             onChange={(next) => patchTun({ inboundExcludeCidrs: next })}
             placeholder="100.64.0.0/10"

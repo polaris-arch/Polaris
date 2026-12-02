@@ -563,6 +563,7 @@ export function DnsPage({ config, update, commit }: MobileSettingsPageProps): Re
             control={
               <MobileListEditor
                 id="fakeip-filter-entries"
+                keepBlankRowsLocal
                 value={fakeIpFilterList}
                 onChange={(next) => commit('fakeip-filter-list-editor', update({ fakeIpFilterList: next }))}
                 placeholder="example.com"

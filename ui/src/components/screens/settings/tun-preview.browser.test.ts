@@ -14,7 +14,7 @@ import { api } from '/src/ipc';
 import i18n, { i18nReady } from '/src/i18n';
 await i18nReady; await i18n.changeLanguage('en-US');
 const config={servers:[],trafficRules:[],appRules:[],bypassLANList:[],tunConfig:{inboundExcludeCidrs:[],macFilterList:[],mtu:1500},dnsConfig:{},neighborDomains:[]};
-const test=window.__n1={ready:false,commits:0,calls:[],pending:[],conflictCalls:0,conflictPending:[]};
+const test=window.__n1={ready:false,commits:0,calls:[],pending:[],conflictCalls:0,conflictPending:[],writes:[]};
 api.config.tunExclusionPreview=()=>{test.calls.push(structuredClone(useAppStore.getState().config));return new Promise(resolve=>test.pending.push(resolve));};
 api.config.meshRouteReport=async()=>null;api.config.tunnelConflictReport=()=>{test.conflictCalls++;return new Promise((resolve,reject)=>test.conflictPending.push({resolve,reject}));};api.config.coexSnapshot=async()=>null;api.config.setStagedPending=async()=>{};
 useAppStore.setState({config,servers:[],proxyStatus:{running:false},tailscaleStatuses:{}});
@@ -23,7 +23,11 @@ test.peer=()=>useAppStore.setState({tailscaleStatuses:{mesh:{tailscaleIPs:['100.
 test.stage=()=>flushSync(()=>useStagedConfigStore.getState().stage({id:'selected',kind:'setting',label:'selected',entityPath:['selectedServerId'],nextValue:'mesh'}));
 test.save=()=>{useAppStore.setState({config:{...config,selectedServerId:'mesh'}});useStagedConfigStore.setState({entries:[]});};
 test.fake=()=>useAppStore.setState({config:{...useAppStore.getState().config,dnsDefaults:{strategy:'fakeip'},enableFakeIP:true}});
-function App(){const config=useEffectiveConfig();useLayoutEffect(()=>{test.commits++;test.ready=true;return()=>{test.ready=false;};});return <SettingsTun config={config} update={async()=>{}}/>;}
+async function update(patch){
+  test.writes.push(patch.tunConfig?.inboundExcludeCidrs);
+  useAppStore.setState(state=>({config:{...state.config,...patch}}));
+}
+function App(){const config=useEffectiveConfig();useLayoutEffect(()=>{test.commits++;test.ready=true;return()=>{test.ready=false;};});return <SettingsTun config={config} update={update}/>;}
 let root=createRoot(document.getElementById('root'));root.render(<App/>);
 test.unmount=()=>root.unmount();
 test.mount=()=>{root=createRoot(document.getElementById('root'));root.render(<App/>);};
@@ -64,6 +68,40 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('N1 real component tra
   }, 30_000);
   afterAll(async () => { await browser?.close(); await server?.close(); });
 
+  it('submits only the completed desktop TUN list on blur, Enter or delete', async () => {
+    const page = await browser.newPage();
+    const pageErrors: string[] = [];
+    try {
+      await openFixture(page, pageErrors);
+      const fold = page.locator('#fold-inbound-exclude');
+      const rows = fold.getByRole('textbox', { name: 'CIDR' });
+      const add = fold.getByRole('button', { name: 'Add subnet' });
+      const writes = () => page.evaluate(() => (window as any).__n1.writes);
+      await fold.locator('summary').click();
+      await add.click();
+      await add.click();
+      await rows.first().pressSequentially('192.0.2.0/24');
+      await rows.first().dispatchEvent('keydown', { key: 'Enter', isComposing: true });
+      expect(await rows.first().evaluate(input => input === document.activeElement)).toBe(true);
+      expect(await writes()).toHaveLength(0);
+
+      await rows.last().focus();
+      expect(await writes()).toEqual([['192.0.2.0/24']]);
+      await rows.last().fill('198.51.100.0/24');
+      await rows.last().press('Enter');
+      expect(await writes()).toEqual([['192.0.2.0/24'], ['192.0.2.0/24', '198.51.100.0/24']]);
+
+      await rows.last().fill('203.0.113.0/24');
+      await fold.getByRole('button', { name: 'Delete' }).first().click();
+      expect(await writes()).toEqual([
+        ['192.0.2.0/24'], ['192.0.2.0/24', '198.51.100.0/24'], ['203.0.113.0/24'],
+      ]);
+      const saved = await writes();
+      await rows.first().fill('192.0.2.0/24');
+      await page.evaluate(() => (window as any).__n1.unmount());
+      expect(await writes()).toEqual(saved);
+    } finally { await page.close(); expect(pageErrors).toEqual([]); }
+  });
 
   it('peer-only observations and saved inputs invalidate, staged-only edits do not hide the eventual commit',async()=>{
     const page=await browser.newPage();

@@ -417,7 +417,7 @@ export const SETTINGS_PARITY: ScreenParityRegister = {
       id: 'ListEditor.tsx|f:add',
       disposition: {
         kind: 'ported',
-        mobile: { file: 'ui/src/mobile/settings/SettingsChrome.tsx', mustContain: "<MobileButton onClick={() => commit([...draft, listEntryRow('')])}>{addLabel}</MobileButton>" },
+        mobile: { file: 'ui/src/mobile/settings/SettingsChrome.tsx', mustContain: "<MobileButton onClick={add}>{addLabel}</MobileButton>" },
       },
       note:
         '往清单里加一条。移动端的清单编辑器是 `MobileListEditor`（同屏 `SettingsChrome.tsx`，' +
@@ -431,7 +431,7 @@ export const SETTINGS_PARITY: ScreenParityRegister = {
       id: 'ListEditor.tsx|k:common.delete',
       disposition: {
         kind: 'ported',
-        mobile: { file: 'ui/src/mobile/settings/SettingsChrome.tsx', mustContain: 'onClick={() => commit(draft.filter((_, i) => i !== index))}' },
+        mobile: { file: 'ui/src/mobile/settings/SettingsChrome.tsx', mustContain: 'onClick={() => commitAction(draft.filter((_, i) => i !== index))}' },
       },
       note: '删掉清单里的一条。`MobileListEditor` 每行尾那颗叉，与上一条同一个组件。',
     },
@@ -447,7 +447,7 @@ export const SETTINGS_PARITY: ScreenParityRegister = {
       id: 'ListEditor.tsx|k:common.confirm',
       disposition: {
         kind: 'ported',
-        mobile: { file: 'ui/src/mobile/settings/SettingsChrome.tsx', mustContain: 'commit(importListEntryRows(importDraft, draft, undefined, entryIdentity));' },
+        mobile: { file: 'ui/src/mobile/settings/SettingsChrome.tsx', mustContain: 'commitAction(importListEntryRows(importDraft, draft, undefined, entryIdentity));' },
       },
       note:
         '批量导入的确认。解析与去重走 `@/domain/list-entries` 的 `importListEntryRows` —— ' +

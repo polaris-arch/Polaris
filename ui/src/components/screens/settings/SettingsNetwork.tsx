@@ -430,6 +430,7 @@ export default function SettingsNetwork({ config, update }: SettingsNetworkProps
             >
               <ListEditor
                 id="le-bypass"
+                keepBlankRowsLocal
                 value={bypassList}
                 onChange={(next) => void update({ bypassLANList: next })}
                 placeholder="localhost · 10.0.0.0/8 · *.example.cn"

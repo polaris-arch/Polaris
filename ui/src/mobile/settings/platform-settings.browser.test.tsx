@@ -205,9 +205,30 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile platform setti
       expect(await draft.inputValue()).toBe('draft.example.invalid');
       await fakeIp.getByRole('button', { name: 'Cancel' }).click();
 
+      const saves = () => page.evaluate(() => (window as any).__platformSettings.saves);
+      await fakeIp.getByRole('button', { name: 'Add domain' }).click();
+      const addedDomain = fakeIp.getByRole('textbox').last();
+      await addedDomain.pressSequentially('new.example.invalid');
+      await addedDomain.dispatchEvent('keydown', { key: 'Enter', isComposing: true });
+      expect(await addedDomain.evaluate(input => input === document.activeElement)).toBe(true);
+      expect(await saves()).toHaveLength(0);
+      expect(await toggle.locator('.ms-list-count').textContent()).toMatch(/3/);
+      await addedDomain.press('Enter');
+      await page.waitForFunction(() => (window as any).__platformSettings.saves.length === 1);
+      expect((await saves())[0].fakeIpFilterList).toHaveLength(4);
+      await addedDomain.fill('discard.example.invalid');
+      await fakeIp.getByRole('button', { name: 'Delete' }).last().click();
+      await toggle.locator('.ms-list-count').filter({ hasText: /^3\b/ }).waitFor();
+      expect((await saves()).map((save: any) => save.fakeIpFilterList.length)).toEqual([4, 3]);
+
       await page.locator('[data-push="tun"]').click();
       const bypass = page.locator('[data-setting="tun-bypass-lan-list"]');
       expect(await bypass.locator('.ms-list-toggle').getAttribute('aria-expanded')).toBe('false');
+      await bypass.locator('.ms-list-toggle').click();
+      await bypass.getByRole('button', { name: 'Add subnet' }).click();
+      await bypass.getByRole('textbox').last().fill('   ');
+      await bypass.getByRole('textbox').last().press('Tab');
+      expect(await saves()).toHaveLength(2);
 
       const inbound = page.locator('[data-setting="tun-inbound-exclude"]');
       const emptyEditor = await inbound.locator('[data-list-editor]').elementHandle();
@@ -220,6 +241,7 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile platform setti
       expect(await emptyEditor.evaluate(editor => editor.isConnected)).toBe(true);
       expect(await inbound.getByRole('textbox').inputValue()).toBe('198.51.100.0/24');
       expect(await inbound.locator('.ms-list-count').textContent()).toMatch(/^1\b/);
+      expect((await saves())[2].tunConfig.inboundExcludeCidrs).toEqual(['198.51.100.0/24']);
     } finally { await page.close(); }
   }, 15_000);
 

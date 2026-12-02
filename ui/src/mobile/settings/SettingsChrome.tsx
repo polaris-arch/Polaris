@@ -15,10 +15,10 @@ import { MobileSelect as AppSelect } from '../MobileSelect';
  * 错误、禁用原因与动态状态不经过这条折叠通道。
  */
 
-import { useEffect, useId, useRef, useState, type CSSProperties, type ReactElement, type ReactNode } from 'react';
+import { useEffect, useId, useRef, useState, type CSSProperties, type PointerEventHandler, type ReactElement, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { revealElement, useRevealAfterCommit } from '@/components/reveal';
-import { listEntryRow, listEntryRows, listEntrySources, sameListEntryRows, nextListEntryDraft, importListEntryRows, listEntryAcceptance, type ListEntryAcceptance, type ListEntrySource, type ListEntryRow } from '@/domain/list-entries';
+import { listEntryRow, listEntryRows, listEntrySources, sameListEntryRows, nextListEntryDraft, nonBlankListEntryRows, importListEntryRows, listEntryAcceptance, type ListEntryAcceptance, type ListEntrySource, type ListEntryRow } from '@/domain/list-entries';
 import { useWriteError } from './write-feedback';
 
 /* ── 尺度：几何 px（不随 Dynamic Type 缩放），排版 rem（随缩放）── 与 mobile.css 头注同一口径 ── */
@@ -440,7 +440,7 @@ export function MobileTextInput({
       onChange={(e) => onChange(e.currentTarget.value)}
       onBlur={onCommit}
       onKeyDown={(e) => {
-        if (e.key === 'Enter') e.currentTarget.blur();
+        if (e.key === 'Enter' && !e.nativeEvent.isComposing && e.keyCode !== 229) e.currentTarget.blur();
       }}
       style={{
         ...FIELD,
@@ -453,11 +453,13 @@ export function MobileTextInput({
 
 export function MobileButton({
   onClick,
+  onPointerDown,
   children,
   disabled,
   tone = 'plain',
 }: {
   onClick: () => void;
+  onPointerDown?: PointerEventHandler<HTMLButtonElement>;
   children: ReactNode;
   disabled?: boolean;
   tone?: 'plain' | 'primary';
@@ -467,6 +469,7 @@ export function MobileButton({
       type="button"
       className={`m-settings-btn${tone === 'primary' ? ' primary' : ''}`}
       onClick={onClick}
+      onPointerDown={onPointerDown}
       disabled={disabled}
     >
       {children}
@@ -488,7 +491,7 @@ export function MobileButton({
  * # 草稿 + 失焦提交（与本屏三个文本框同一条口径）
  *
  * 打字**只动草稿**：逐键写盘会让中间态真的落进配置，且代理运行时每个字符触发一次整核重启评估。
- * 删除 / 添加 / 批量导入是**离散动作**，立即提交，但一律基于**草稿**而非 `value` ——
+ * 删除 / 批量导入是**离散动作**，立即提交，但一律基于**草稿**而非 `value` ——
  * 基于后者会把另一行里还没提交的编辑一起丢掉（桌面那份的原话，同一个坑）。
  *
  * `nextDraft` 那条守卫也照搬：外部刷新（托盘 / 备份恢复 / 另一屏保存）不许打断正在敲字的人。
@@ -498,6 +501,7 @@ export function MobileListEditor({
   value,
   entryIds,
   entryContextKey,
+  keepBlankRowsLocal = false,
   onChange,
   placeholder,
   ariaLabel,
@@ -516,6 +520,7 @@ export function MobileListEditor({
   entryIds?: readonly (string | undefined)[];
   /** Invalidates transient selection provenance after an external selection change. */
   entryContextKey?: string;
+  keepBlankRowsLocal?: boolean;
   onChange: (next: string[], entryIds: readonly (string | undefined)[], sources: readonly ListEntrySource[], context?: unknown) => unknown;
   placeholder?: string;
   ariaLabel: string;
@@ -535,12 +540,14 @@ export function MobileListEditor({
   const seeded = useRef<readonly ListEntryRow[]>(incoming);
   const acceptedRef = useRef<ListEntryAcceptance | undefined>(undefined);
   const continuationRef = useRef<unknown>(undefined);
+  const editorRef = useRef<HTMLDivElement>(null);
+  const committingAction = useRef(false);
   const contextKeyRef = useRef(entryContextKey);
   useEffect(() => {
     const seed = seeded.current;
     const accepted = acceptedRef.current;
     const matching = accepted && sameListEntryRows(accepted.canonical, incoming);
-    setDraft((cur) => nextListEntryDraft(cur, seed, incoming, accepted));
+    setDraft((cur) => nextListEntryDraft(cur, seed, incoming, accepted, keepBlankRowsLocal));
     if (accepted && matching) {
       continuationRef.current = accepted.contextKey === entryContextKey ? accepted.context : undefined;
       if (acceptedRef.current === accepted) acceptedRef.current = undefined;
@@ -554,7 +561,7 @@ export function MobileListEditor({
     }
     contextKeyRef.current = entryContextKey;
     seeded.current = incoming;
-  }, [value, entryIds, entryContextKey]);
+  }, [value, entryIds, entryContextKey, keepBlankRowsLocal]);
 
   const [importOpen, setImportOpen] = useState(false);
   const [importDraft, setImportDraft] = useState('');
@@ -574,33 +581,60 @@ export function MobileListEditor({
 
   function commit(next: readonly ListEntryRow[]): void {
     setDraft(next);
-    const values = next.map((row) => row.value);
+    const submitted = keepBlankRowsLocal ? nonBlankListEntryRows(next) : next;
+    const baseline = keepBlankRowsLocal ? nonBlankListEntryRows(incoming) : incoming;
+    const values = submitted.map((row) => row.value);
     onValidate?.(values);
-    if (!sameListEntryRows(next, incoming)) {
-      const result = onChange(values, next.map((row) => row.id), listEntrySources(next), continuationRef.current);
-      accept(result, next);
+    if (!sameListEntryRows(submitted, baseline)) {
+      const result = onChange(values, submitted.map((row) => row.id), listEntrySources(submitted), continuationRef.current);
+      accept(result, submitted);
     }
   }
 
+  function focusedRowInput() {
+    const active = document.activeElement;
+    return active instanceof HTMLInputElement && editorRef.current?.contains(active) ? active : null;
+  }
+
+  const keepRowFocus: PointerEventHandler<HTMLButtonElement> = (event) => {
+    if (keepBlankRowsLocal && event.button === 0 && focusedRowInput()) event.preventDefault();
+  };
+
+  function commitAction(next: readonly ListEntryRow[]) {
+    if (keepBlankRowsLocal) {
+      committingAction.current = true;
+      focusedRowInput()?.blur();
+      committingAction.current = false;
+    }
+    commit(next);
+  }
+
+  function add() {
+    const next = [...draft, listEntryRow('')];
+    if (keepBlankRowsLocal) setDraft(next);
+    else commit(next);
+  }
+
   return (
-    <div className="m-item-grid" data-list-editor={id}
+    <div className="m-item-grid" data-list-editor={id} ref={editorRef}
       data-ios-edge-back-blocked={importDraft.length > 0 ? '' : undefined}>
       {draft.length === 0 && <span className="m-item-grid-full" style={ROW_DESC}>{emptyLabel}</span>}
       {draft.map((entry, index) => (
-        <div className="m-list-entry" key={entryIds === undefined ? index : entry.key}>
+        <div className="m-list-entry" key={entryIds !== undefined || keepBlankRowsLocal ? entry.key : index}>
           <MobileTextInput
             mono
             value={entry.value}
             ariaLabel={ariaLabel}
             placeholder={placeholder}
             onChange={(next) => setDraft((cur) => cur.map((row, i) => (i === index ? { ...row, value: next } : row)))}
-            onCommit={() => commit(draft)}
+            onCommit={() => { if (!committingAction.current) commit(draft); }}
           />
           <button
             type="button"
             className="m-settings-list-remove"
             aria-label={removeLabel}
-            onClick={() => commit(draft.filter((_, i) => i !== index))}
+            onPointerDown={keepRowFocus}
+            onClick={() => commitAction(draft.filter((_, i) => i !== index))}
           >
             <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth={1.8} aria-hidden="true">
               <path d="M5 5l14 14M19 5L5 19" />
@@ -609,7 +643,7 @@ export function MobileListEditor({
         </div>
       ))}
       <div className="m-item-grid-full" style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
-        <MobileButton onClick={() => commit([...draft, listEntryRow('')])}>{addLabel}</MobileButton>
+        <MobileButton onClick={add}>{addLabel}</MobileButton>
         <MobileButton onClick={() => setImportOpen((v) => !v)}>{importLabel}</MobileButton>
       </div>
       {importOpen && (
@@ -626,8 +660,9 @@ export function MobileListEditor({
           <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
             <MobileButton
               tone="primary"
+              onPointerDown={keepRowFocus}
               onClick={() => {
-                commit(importListEntryRows(importDraft, draft, undefined, entryIdentity));
+                commitAction(importListEntryRows(importDraft, draft, undefined, entryIdentity));
                 setImportDraft('');
                 setImportOpen(false);
               }}

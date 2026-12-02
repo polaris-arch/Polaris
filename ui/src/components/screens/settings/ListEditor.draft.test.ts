@@ -55,6 +55,12 @@ describe('nextDraft —— 外部改动到达时草稿取什么值', () => {
     const seed = ['10.0.0.0/8'];
     const incoming = ['10.0.0.0/8', '172.16.0.0/12'];
     expect(nextDraft(seed, seed, incoming)).toBe(incoming);
+    const seededRows = listEntryRows(seed);
+    const placeholder = listEntryRow('');
+    const refreshed = nextListEntryDraft([...seededRows, placeholder], seededRows, listEntryRows(incoming), undefined, true);
+    expect(refreshed.map(row => row.value)).toEqual([...incoming, '']);
+    expect(refreshed[0]).toBe(seededRows[0]);
+    expect(refreshed.at(-1)).toBe(placeholder);
   });
 
   // props 身份易变（父级常常每次重渲都新建数组）。内容已相同就必须返回原引用，
@@ -287,18 +293,18 @@ describe('identified editor acceptance composed with real inventory transactions
   it('both editors wire source bindings, same-seed adoption and external selection invalidation identically', () => {
     for (const path of ['./ListEditor.tsx', '../../../mobile/settings/SettingsChrome.tsx']) {
       const source = readFileSync(new URL(path, import.meta.url), 'utf8');
-      expect(source).toContain('next.map((row) => row.id), listEntrySources(next), continuationRef.current');
+      expect(source).toContain('submitted.map((row) => row.id), listEntrySources(submitted), continuationRef.current');
       expect(source).toContain('{ ...row, value: next }');
       expect(source).toContain('if (entryIds === undefined) return;');
       expect(source).toContain('listEntryAcceptance(result, submitted)');
       expect(source).toContain('if (!accepted) return;');
       expect(source).toContain('sameListEntryRows(accepted.canonical, incoming)');
       expect(source).toContain('nextListEntryDraft(cur, incoming, incoming, accepted)');
-      expect(source).toContain('nextListEntryDraft(cur, seed, incoming, accepted)');
+      expect(source).toContain('nextListEntryDraft(cur, seed, incoming, accepted, keepBlankRowsLocal)');
       expect(source).toContain('accepted.contextKey === entryContextKey ? accepted.context : undefined');
       expect(source).toContain('contextKeyRef.current !== entryContextKey');
       expect(source).toContain('accepted.contextKey !== entryContextKey');
-      expect(source).toMatch(/key=\{entryIds === undefined \? (?:idx|index) : entry.key\}/);
+      expect(source).toMatch(/key=\{entryIds !== undefined \|\| keepBlankRowsLocal \? entry.key : (?:idx|index)\}/);
       expect(source).not.toContain('await onChange');
       expect(source).not.toContain('.then(');
     }

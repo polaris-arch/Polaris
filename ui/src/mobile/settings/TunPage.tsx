@@ -287,6 +287,7 @@ export function TunPage({ config, update, commit }: MobileSettingsPageProps): Re
             control={
               <MobileListEditor
                 id="tun-bypass-lan-list"
+                keepBlankRowsLocal
                 value={bypassList}
                 onChange={(next) => commit('tun-bypass-lan-list', update({ bypassLANList: next }))}
                 placeholder="172.16.0.0/12"
@@ -313,6 +314,7 @@ export function TunPage({ config, update, commit }: MobileSettingsPageProps): Re
           control={
             <MobileListEditor
               id="tun-inbound-exclude"
+              keepBlankRowsLocal
               value={inboundExcludeCidrs}
               onChange={commitInboundExclude}
               placeholder="100.64.0.0/10"

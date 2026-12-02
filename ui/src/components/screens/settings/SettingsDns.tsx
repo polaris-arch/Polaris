@@ -685,6 +685,7 @@ export default function SettingsDns({
             >
               <ListEditor
                 id="fakeip-filter-list"
+                keepBlankRowsLocal
                 value={fakeIpFilterList}
                 onChange={(next) => void update({ fakeIpFilterList: next })}
                 placeholder="example.com"
