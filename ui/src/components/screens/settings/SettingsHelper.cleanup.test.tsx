@@ -165,6 +165,7 @@ it.each(['lin', 'mac', 'win'])('%s missing core offers CoreOnly without claiming
   vi.mocked(helperApi.install).mockResolvedValueOnce({ success: false, errorCode, status: missingCore } as never);
   click('helper.installSelectedCoreAction');
   await vi.waitFor(() => expect(h.state[3]).toBe(errorCode));
+  expect(toast.error).toHaveBeenCalledWith('helper.installFail', 'errors.helperCoreRegistrationUnavailable');
   expect(h.state[1]).toBe('needs-core');
   expect(helperApi.install).toHaveBeenCalledExactlyOnceWith('coreOnly');
   vi.mocked(helperApi.getStatus).mockResolvedValue(installed as never);

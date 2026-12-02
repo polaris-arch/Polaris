@@ -1,29 +1,5 @@
 /**
- * 「点击无反应」类的防回潮门（W10 / W14 / W15，2026-08-19 真机首曝后的修复批）。
- *
- * # 它守的是什么
- *
- * 三个真机缺陷同根：**失败被静默吞掉，用户只看到按钮点下去毫无反应**——
- *  - W10：`helper_install` 的 Rust 侧把所有失败（用户取消/脚本失败/二进制缺失）装进
- *    `success:false` 的 ok 应答；前端只读 `r.status` 不读 `r.success` ⇒ 信封永远不 reject，
- *    `catch` 等不到它，失败零反馈。真机取证：连点多次安装，一个 powershell 都没拉起（失败在
- *    早退分支），UI 一声不吭。
- *  - W14：托盘浮层所有动作 `invoke(...).catch(() => {})` 或空 `catch {}`；旧注释的
- *    「错误经主窗呈现」在主窗关闭（托盘常驻）时整条失效——那恰是托盘最常用的形态。
- *  - W15：全部节点视图零节点时内容高度塌缩，菜单「缩成一条」。
- *
- * # 为什么是源扫描而不是组件测试
- *
- * 本仓 vitest 是 node 环境、无 jsdom（既定取舍，见 settings-logic 等纯逻辑测试的组织方式），
- * 组件交互行为测不到；源扫描契约是仓内对这类缺口的既定补偿模式（同 `ci-paths-contract.test.ts`
- * 扫 workflow 文本）。判据全部取**精确字面量**（channel 名 + `.catch(() => {})` 形态、
- * `noticeActionFailure` 计数、`!r.success` 计数），不搞模糊匹配——模糊了就没牙。
- *
- * # 这门抓不到什么（别当成「组件行为已验证」）
- *
- * - handler 是否真的挂在按钮上、notice 是否真的渲染——需要组件/真机验证；
- * - 失败路径「不关浮层」的语义——只钉了 notice 调用存在，没钉控制流。
- * 真机收据由部署批次补（2026-08-19 起真机自动化验证已授权）。
+ * 托盘在主窗关闭时也需独立反馈动作失败。用户提示使用本地化文案，原始诊断留在日志。
  */
 import { describe, expect, it } from 'vitest';
 import { readFileSync, readdirSync } from 'node:fs';
@@ -43,7 +19,6 @@ function productionUiSources(dir: string): string[] {
 }
 
 const TRAY_MENU = 'ui/src/tray/TrayMenu.tsx';
-const SETTINGS_HELPER = 'ui/src/components/screens/settings/SettingsHelper.tsx';
 
 /** 用户可感知的动作 channel——它们的 invoke 失败必须有回显，禁 `.catch(() => {})`。
  * （TRAY_HIDE / TRAY_RESIZE 是窗口管线自检，失败不属于「用户动作失败」，不在射程。） */
@@ -58,7 +33,7 @@ const ACTION_CHANNELS_BANNED_SWALLOWS = [
 const LOCKNOW_AWAIT_NEEDLE = 'await api.config.setPrivacyMode(true);';
 const LOCKNOW_HIDE_NEEDLE = 'hide();';
 
-describe('点击类失败必须可见（W10/W14/W15 防回潮）', () => {
+describe('点击类失败必须可见', () => {
   it('生产 toast 不得把 Error.message/String(error) 作为用户详情直出', () => {
     const rawDetail = /toast\.(?:error|warning|info|success)\([^;]{0,240}(?:err|error)\.(?:message|toString)|toast\.(?:error|warning|info|success)\([^;]{0,240}String\((?:err|error)\)/s;
     const offenders = productionUiSources('ui/src')
@@ -94,20 +69,6 @@ describe('点击类失败必须可见（W10/W14/W15 防回潮）', () => {
     expect(
       awaitAt < hideAt,
       'lockNow 的 hide() 又跑到了 await 之前：失败时浮层已收起、隐私态没进、notice 无处显示',
-    ).toBe(true);
-  });
-
-  it('SettingsHelper 必须消费 helper 信封的 success/errorCode（W10）', () => {
-    const src = read(SETTINGS_HELPER);
-    const count = src.split('!r.success').length - 1;
-    expect(count, 'install 与 uninstall 两条腿各需一处 !r.success 判定').toBe(2);
-    expect(
-      src.includes("toast.error(t('helper.installFail'), helperActionErrorText(r.errorCode, t))"),
-      '安装失败未按稳定 errorCode 走本地化 toast 门面',
-    ).toBe(true);
-    expect(
-      src.includes("toast.error(t('helper.uninstallFail'), helperActionErrorText(r.errorCode, t))"),
-      '卸载失败未按稳定 errorCode 走本地化 toast 门面',
     ).toBe(true);
   });
 
