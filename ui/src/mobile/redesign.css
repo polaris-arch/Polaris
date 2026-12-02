@@ -259,6 +259,14 @@
   background: hsl(var(--mobile-sheet)); color: hsl(var(--fg));
 }
 .mn-sheet, .mr-sheet, .mc-sheet { width: 100%; max-width: 640px; align-self: center; }
+:root[data-mobile-os='ios'] .mr-sheet-scrim > .mr-sheet[data-ios-reserved-adjusted] {
+  align-self: var(--ios-region-align, start);
+  width: var(--ios-region-width);
+  max-height: min(80%, var(--ios-region-height));
+  margin-left: var(--ios-region-left);
+  margin-right: 0;
+  margin-bottom: var(--ios-region-bottom);
+}
 .h-sheet { max-width: 640px; margin-inline: auto; }
 .m-form-scrim, .mn-sheet-scrim, .h-scrim { background: hsl(var(--scrim) / var(--scrim-alpha)); }
 .mr-sheet-scrim, .mc-scrim { background: hsl(var(--scrim) / var(--scrim-alpha)); }
@@ -278,6 +286,10 @@
 .mr-head:is([data-ios-page-action-native], [data-ios-page-action-covered]) > :is(button[data-ios-page-action], .mr-acts) { display: none; }
 :is(.ms-detail > header, .m-form-head, .mn-sheet-head, .m-sheet-heading, .mr-acts) > :is([data-ios-page-action-native], [data-ios-page-action-covered]) {
   display: none !important; /* Override the Settings Back button's inline Web layout. */
+}
+/* Only the read-only pending detail hands its compact heading Close to UIKit. */
+.m-pending > .m-form-layer[data-compact] .m-form-panel:has(> .m-form-head > [data-ios-page-action='close'][data-ios-page-action-native]) > .m-form-foot {
+  display: none;
 }
 :root[dir="rtl"] [data-ios-page-action="back"] svg { transform: scaleX(-1); }
 .m-sheet-heading > .m-sheet-close svg { width: 18px; height: 18px; }

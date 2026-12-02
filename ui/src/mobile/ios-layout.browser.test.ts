@@ -746,6 +746,64 @@ describe('local UIKit reserved-region consumption', () => {
     } finally { await page.close(); }
   });
 
+  it('book sheets follow the physical UIKit bar in RTL and fall back when its pane is blocked', async () => {
+    const page = await fixture({ dir: 'rtl', withForm: true });
+    try {
+      await page.setViewportSize({ width: 1000, height: 700 });
+      await page.locator('.m-page section').evaluate(el => {
+        el.insertAdjacentHTML('beforeend', `
+          <div class="h-flow"><div class="h-home-lane"><div class="h-sheet">Node picker</div></div><div class="h-home-lane">Second lane</div></div>
+          <div class="mc-scrim"><div class="mc-sheet"><button>Log actions</button></div></div>
+          <div class="mn-sheet-layer"><div class="mn-sheet"><button class="mn-sheet-btn">Node actions</button></div></div>
+          <div class="mr-sheet-scrim"><div class="mr-sheet"><button class="mr-sheet-item">Rule actions</button></div></div>`);
+      });
+      await page.locator('body').evaluate(el => el.insertAdjacentHTML('beforeend',
+        '<div class="m-select-layer"><div class="m-select-panel"><button>Choose one</button></div></div>'));
+      await page.locator('#draft').fill('unsaved draft');
+      const hinge: ReservedRegion = { kind: 'division', orientation: 'vertical', x: 485, y: 0, width: 30, height: 700 };
+      const update = async (side: 'left' | 'right', state: 'guided' | 'blocked' | 'no-guide' | 'unfolded' = 'guided') => {
+        await page.evaluate(({ side, state, hinge }) => {
+          const snapshot = window.__polarisIosViewport!;
+          const folded = state !== 'unfolded';
+          Object.assign(snapshot.value, {
+            width: 1000, height: 700, verticalBarSide: side,
+            verticalBarLayout: state === 'guided' || state === 'blocked'
+              ? { frame: { x: side === 'left' ? 0 : 920, y: 0, width: 80, height: 700 } } : undefined,
+          });
+          document.documentElement.dataset.iosVerticalBarSide = folded ? side : 'unspecified';
+          snapshot.value.reservedRegions = folded ? [hinge] : [];
+          if (state === 'blocked') snapshot.value.reservedRegions.push({ kind: 'occlusion', x: 80, y: 0, width: 405, height: 700 });
+          snapshot.sequence += 1;
+          window.dispatchEvent(new Event('polaris-ios-viewport-change'));
+        }, { side, state, hinge });
+        await settle(page);
+      };
+      const sheets = ['.h-sheet', '.mc-sheet', '.mn-sheet', '.m-form-panel', '.m-select-panel', '.mr-sheet'];
+      for (const side of ['left', 'right'] as const) {
+        await update(side);
+        for (const selector of sheets) {
+          const panel = page.locator(selector);
+          const box = (await panel.boundingBox())!;
+          expect(box.x, selector).toBeGreaterThanOrEqual(side === 'left' ? 80 : 515);
+          expect(box.x + box.width, selector).toBeLessThanOrEqual(side === 'left' ? 485 : 920);
+          expect(await panel.getAttribute('data-ios-reserved-unresolved'), selector).toBeNull();
+        }
+      }
+      await update('left', 'blocked');
+      for (const selector of ['.m-form-panel', '.mr-sheet']) {
+        expect((await page.locator(selector).boundingBox())!.x).toBeGreaterThanOrEqual(515);
+      }
+      await update('left', 'no-guide');
+      const home = page.locator('.h-sheet');
+      expect((await home.boundingBox())!.x).toBeGreaterThanOrEqual(515);
+      expect(await home.getAttribute('data-ios-reserved-adjusted')).toBeNull();
+      await update('left', 'unfolded');
+      expect(await page.locator(sheets.join(',')).evaluateAll(panels =>
+        panels.every(panel => !panel.hasAttribute('data-ios-reserved-adjusted')))).toBe(true);
+      expect(await page.locator('#draft').inputValue()).toBe('unsaved draft');
+    } finally { await page.close(); }
+  });
+
   it('an impossible region remains explicitly unresolved without hiding or replacing controls', async () => {
     const page = await fixture({ withForm: true });
     try {

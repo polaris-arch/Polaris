@@ -294,7 +294,8 @@ function setNativeBarCss(root: HTMLElement, bar: ReturnType<typeof placeNativeBa
   }
 }
 
-const TARGETS = '.m-nav,.m-pending-slot,.m-toast-host,.h-sheet,.mn-sheet,.m-form-panel,.m-select-panel,.mc-sheet,.rc-section';
+const BOOK_SHEETS = '.h-sheet,.mc-sheet,.mn-sheet,.m-form-panel,.m-select-panel,[data-fold-posture="book"] .mr-sheet';
+const TARGETS = `.m-nav,.m-pending-slot,.m-toast-host,.rc-section,${BOOK_SHEETS}`;
 const OWNED = ['--ios-region-left', '--ios-region-top', '--ios-region-bottom', '--ios-region-width', '--ios-region-height', '--ios-region-align', '--resource-sheet-left'];
 const rectOf = (el: Element): LayoutRect => {
   const r = el.getBoundingClientRect();
@@ -417,7 +418,16 @@ function installNativeLayout(ios: boolean, onApplied: () => void = () => {}): ()
       height: Math.max(0, Math.min(visual?.height ?? window.innerHeight, Number.isFinite(nativeBottom) ? nativeBottom / scale : Infinity)), scale };
     const regions = value ? iosRegionsInCss(value, root.clientWidth, viewport) : [];
     const bookHinge = root.dataset.foldPosture === 'book' ? regions.find((region) => region.kind === 'division') : undefined;
-    if (ios) setNativeBarCss(root, placeNativeBar(root, value, rail, viewport, regions));
+    const nativeBar = ios ? placeNativeBar(root, value, rail, viewport, regions) : null;
+    if (ios) setNativeBarCss(root, nativeBar);
+    let bookBarPane: LayoutRect | null = null;
+    if (bookHinge && nativeBar) {
+      // The validated UIKit guide reserves space on its physical edge, independent of text direction.
+      const space = nativeBar.css['--ios-nav-space'];
+      const left = rail === 'left' ? viewport.x + space : right(bookHinge);
+      const end = rail === 'left' ? bookHinge.x : right(viewport) - space;
+      if (end > left) bookBarPane = { ...viewport, x: left, width: end - left };
+    }
     const bookFlow = root.dataset.foldPosture === 'book'
       ? document.querySelector<HTMLElement>('.h-flow:has(> .h-home-lane)')
       : null;
@@ -460,20 +470,18 @@ function installNativeLayout(ios: boolean, onApplied: () => void = () => {}): ()
         continue;
       }
       const connectionSheet = el.matches('.mc-sheet');
-      // The log More action lives with the controls, on either side of a book hinge.
+      const rulesSheet = el.matches('.mr-sheet');
+      // Without UIKit placement, the log More sheet stays with its controls.
       const logControls = connectionSheet && bookHinge ? el.closest('.mc[data-log-book]')?.querySelector('.mc-top') : null;
-      if (!target.width || !target.height || (!logControls && !regions.some((r) => intersectsReserved(target, r)))) continue;
+      const barPane = el.matches(BOOK_SHEETS) ? bookBarPane : null;
+      const needsAvoidance = logControls || regions.some((r) => intersectsReserved(target, r));
+      if (!target.width || !target.height || (!barPane && !needsAvoidance)) continue;
       const isNav = el.matches('.m-nav'), isPending = el.matches('.m-pending-slot');
       const rail = isNav && getComputedStyle(el).flexDirection === 'column';
-      const owner = connectionSheet || el.matches('.m-form-panel,.mn-sheet,.m-select-panel') ? el.parentElement
+      const owner = connectionSheet || rulesSheet || el.matches('.m-form-panel,.mn-sheet,.m-select-panel') ? el.parentElement
         : el.closest<HTMLElement>('.m-scroll') ?? document.querySelector<HTMLElement>('.m-scroll');
       let bounds = owner ? intersectRects(rectOf(owner), viewport) : null;
       const homeLane = el.matches('.h-sheet') ? el.closest('.h-flow[data-home-book] > .h-home-lane') : null;
-      const pane = homeLane ?? logControls;
-      if (bounds && pane) {
-        const { x, width } = rectOf(pane);
-        bounds = intersectRects(bounds, { ...bounds, x, width });
-      }
       if (bounds && el.matches('.mn-sheet')) {
         const scroll = el.closest<HTMLElement>('.m-scroll');
         if (scroll) bounds = intersectRects(bounds, rectOf(scroll));
@@ -500,8 +508,21 @@ function installNativeLayout(ios: boolean, onApplied: () => void = () => {}): ()
       const minimumWidth = rail ? target.width : panel ? Math.min(target.width, padding + buttons * 48 + Math.max(0, buttons - 1) * gap)
         : select ? Math.min(target.width, padding + 48) : Math.min(48, target.width);
       const minimumHeight = Math.max(Math.min(48, target.height), Number.parseFloat(panelStyle.minHeight) || 0);
-      const result = avoidReserved(target, bounds, regions, { width: minimumWidth, height: minimumHeight });
-      if (!result) { el.dataset.iosReservedUnresolved = 'true'; continue; }
+      const preferred = barPane && intersectRects(bounds, barPane);
+      let result = preferred && avoidReserved(target, preferred, regions,
+        { width: Math.max(minimumWidth, Math.min(target.width, padding + 48)), height: minimumHeight });
+      if (preferred && result) {
+        bounds = preferred;
+      } else {
+        if (!needsAvoidance) continue;
+        const pane = homeLane ?? logControls;
+        if (pane) {
+          const { x, width } = rectOf(pane);
+          bounds = intersectRects(bounds, { ...bounds, x, width });
+        }
+        result = bounds && avoidReserved(target, bounds, regions, { width: minimumWidth, height: minimumHeight });
+      }
+      if (!bounds || !result) { el.dataset.iosReservedUnresolved = 'true'; continue; }
       const { frame, available } = result;
       // A fixed home sheet may use the viewport rather than m-scroll as its
       // CSS containing block. Its baseline edges and resolved offsets reveal

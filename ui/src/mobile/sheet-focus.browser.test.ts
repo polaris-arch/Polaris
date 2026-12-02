@@ -30,6 +30,11 @@ import '/src/mobile/redesign.css';
 await i18nReady;
 const NodeScreen=location.search.includes('node-actions') && (await import('/src/mobile/nodes/MobileNodesScreen')).MobileNodesScreen;
 const RulesScreen=location.search.includes('rule-actions') && (await import('/src/mobile/screens/rules/RulesScreen')).MobileRulesScreen;
+const PendingBar=location.search.includes('pending-actions') && (await import('/src/mobile/MobilePendingBar')).MobilePendingBar;
+if (PendingBar) {
+ const {useStagedConfigStore}=await import('/src/store/staged-config-store');
+ useStagedConfigStore.setState({entries:[{id:'fixture-draft',label:'Staged fixture change'}]});
+}
 const connectionActions=new URLSearchParams(location.search).has('connection-actions');
 const FormHost=(NodeScreen || RulesScreen) && (await import('/src/mobile/forms/MobileFormHost')).MobileFormHost;
 window.__sheetBack=dismissTop;
@@ -110,7 +115,7 @@ function NativeTabsFixture() {
  useEffect(()=>installMobileNavigator(setActive),[]);
  return <>
   <MobileShell active={active} onSelect={setActive} locked={locked} uiTheme={theme}
-    pendingBar={<button type="button">Apply pending changes</button>}>
+    pendingBar={PendingBar ? <PendingBar /> : <button type="button">Apply pending changes</button>}>
    {NodeScreen && active==='nodes' ? <NodeScreen /> : RulesScreen && active==='rules' ? <RulesScreen /> : connectionActions && active==='connections' ? <NativeConnectionActionsFixture /> : <section className={localizedHeader ? 'ms-detail' : undefined} style={{minHeight:2000}}>
     <p data-active>{active}{pushed ? '/'+pushed : ''}</p>
     {pushed && (localizedHeader
@@ -290,6 +295,8 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('shared sheet focus in
       expect(await duringConfirm.evaluate(probe => probe.frames)).toEqual([true, true]);
       await page.waitForFunction(() => !(window as any).__nativeTabs.calls.at(-1)?.pageAction);
       expect(await compact.locator('.m-sheet-close').isVisible()).toBe(true);
+      expect(await compact.getByRole('button', { name: 'Cancel', exact: true }).isVisible()).toBe(true);
+      expect(await compact.getByRole('button', { name: 'Discard', exact: true }).isVisible()).toBe(true);
       expect(await present(wide.id)).toBe(false);
       await page.evaluate(id => window.__polarisIosPageAction?.clear(id), wide.id);
       expect(await close.evaluate(button => {
@@ -328,6 +335,47 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('shared sheet focus in
       expect(await close.isVisible()).toBe(false);
       await compact.locator('.m-sheet-close').click();
       await close.waitFor();
+    } finally { await page.close(); }
+  });
+  it('only drops the redundant pending detail footer after UIKit presents Close', async () => {
+    const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
+    page.setDefaultTimeout(5_000);
+    try {
+      await page.goto(origin + '/__sheet-focus?native-tabs&pending-actions');
+      const trigger = page.locator('.m-pending-text');
+      await trigger.click();
+      const dialog = page.getByRole('dialog');
+      const close = dialog.locator('.m-sheet-close');
+      const footer = dialog.locator('.m-form-foot');
+      expect(await close.isVisible()).toBe(true);
+      expect(await footer.isVisible()).toBe(true);
+
+      await page.evaluate(() => (window as any).__nativeTabs.viewport(false, true, {
+        verticalBarSide: 'right', verticalBarLayout: {
+          frame: { x: 310, y: 0, width: 80, height: 844 },
+        },
+      }));
+      const action = await page.waitForFunction(() => (window as any).__nativeTabs.calls.at(-1)?.pageAction)
+        .then(handle => handle.jsonValue());
+      expect(action.items).toEqual([{ kind: 'close', label: 'Close', disabled: false }]);
+      expect(await footer.isVisible()).toBe(true);
+      expect(await page.evaluate(id => window.__polarisIosPageAction?.present(id), action.id)).toBe(true);
+      expect(await close.isVisible()).toBe(false);
+      expect(await footer.isVisible()).toBe(false);
+      expect(await dialog.getByText('Staged fixture change').isVisible()).toBe(true);
+
+      await page.evaluate(id => window.__polarisIosPageAction?.perform(id, 'close'), action.id);
+      await dialog.waitFor({ state: 'detached' });
+      await trigger.click();
+      const reopened = await page.waitForFunction(previous => {
+        const next = (window as any).__nativeTabs.calls.at(-1)?.pageAction;
+        return next && next.id !== previous && next;
+      }, action.id).then(handle => handle.jsonValue());
+      expect(await page.evaluate(id => window.__polarisIosPageAction?.present(id), reopened.id)).toBe(true);
+      await page.evaluate(() => (window as any).__nativeTabs.unavailable());
+      await close.waitFor();
+      await footer.getByRole('button', { name: 'Close', exact: true }).click();
+      await dialog.waitFor({ state: 'detached' });
     } finally { await page.close(); }
   });
   it('passes each localized Settings Back label and direction on a wide landscape pane', async () => {
