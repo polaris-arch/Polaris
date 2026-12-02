@@ -162,6 +162,27 @@ test('all desktop screens retain their layout across light/dark and RTL with no 
       await page.evaluate(screen => window.__uiLayoutHarness.main(screen), screen);
       await expect(page.locator('.statusbar')).toBeVisible();
       await expect(page.locator('.main-scroll h1').first()).toBeVisible();
+      if (screen === 'home') {
+        const power = page.locator('#connect-btn');
+        await expect(power).toBeEnabled();
+        const [connected, hovered] = await power.evaluate(button => {
+          const swatch = button.appendChild(document.createElement('span'));
+          const fills = ['--aurora', '--aurora-hi'].map(token => {
+            swatch.style.color = `hsl(var(${token}))`;
+            return getComputedStyle(swatch).color;
+          });
+          swatch.remove();
+          return fills;
+        });
+        await page.evaluate(() => window.__uiLayoutHarness.connection(true));
+        await expect(power).toHaveAttribute('aria-pressed', 'true');
+        await expect(power).toHaveCSS('background-color', connected!);
+        await power.hover();
+        await expect(power).toHaveCSS('background-color', hovered!);
+        await page.mouse.move(0, 0);
+        await page.evaluate(() => window.__uiLayoutHarness.connection(false));
+        await expect(power).toHaveAttribute('aria-pressed', 'false');
+      }
       if (screen === 'apppolicy' && theme === 'light') {
         const actions = page.locator('#s-apppolicy .phead .acts');
         const master = actions.getByRole('switch');
