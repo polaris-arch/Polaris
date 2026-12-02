@@ -727,6 +727,8 @@ fn fakeip_edited_filter_list_splits_captive_and_others() {
     cfg.fake_ip_filter_list = Some(vec![
         "captive.apple.com".into(),  // 内置 captive
         "custom.example.com".into(), // 其它
+        String::new(),               // 已持久化的空编辑行
+        " \t ".into(),
     ]);
     let c = build_dns_config(&cfg, &BTreeMap::new(), &deps_false());
     let rules = c.rules.as_ref().unwrap();
@@ -745,7 +747,12 @@ fn fakeip_edited_filter_list_splits_captive_and_others() {
             .map(|d| d.contains(&"custom.example.com".to_string()))
             .unwrap_or(false)
     });
-    assert!(others.is_some(), "others suffix rule present");
+    let others = others.expect("others suffix rule present");
+    assert_eq!(others.server.as_deref(), Some("dns-domestic"));
+    assert_eq!(
+        others.domain_suffix.as_deref().unwrap(),
+        ["custom.example.com", ".custom.example.com"],
+    );
     // ntp/stun keyword 始终兜底。
     let has_keyword = rules.iter().any(|r| {
         r.domain_keyword
@@ -754,6 +761,14 @@ fn fakeip_edited_filter_list_splits_captive_and_others() {
             .unwrap_or(false)
     });
     assert!(has_keyword, "ntp/stun keyword 始终保留");
+
+    cfg.fake_ip_filter_list = Some(vec![]);
+    let explicitly_empty = build_dns_config(&cfg, &BTreeMap::new(), &deps_false());
+    cfg.fake_ip_filter_list = Some(vec![String::new(), " \t ".into()]);
+    assert_eq!(
+        build_dns_config(&cfg, &BTreeMap::new(), &deps_false()),
+        explicitly_empty
+    );
 }
 
 #[test]

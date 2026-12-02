@@ -1336,7 +1336,8 @@ pub fn build_dns_config(
                     .collect();
                 let others: Vec<String> = fake_ip_filter_list
                     .iter()
-                    .filter(|d| !captive_set.contains(d.as_str()))
+                    // Older saves and imports can contain empty editor rows.
+                    .filter(|d| !d.trim().is_empty() && !captive_set.contains(d.as_str()))
                     .cloned()
                     .collect();
                 if !captive.is_empty() {
