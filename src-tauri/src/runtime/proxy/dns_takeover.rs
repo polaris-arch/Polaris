@@ -637,24 +637,12 @@ impl ProxyRuntime {
                 && recipe.intent == execution.intent
                 && recipe.desired_digest == host_digest(&execution.desired)
         }) && self.runtime_host_execution_is_current(execution)
-            && self.runtime_host_facts_match(&execution.plan)
-            && matches!(
-                execution.plan.strategy,
-                HostEffectStrategy::HostOnly | HostEffectStrategy::AfterCoreCommit
-            );
+            && self.runtime_host_facts_match(&execution.plan);
         for preview in &execution.plan.effects {
-            let blocked_strategy = matches!(
-                execution.plan.strategy,
-                HostEffectStrategy::NeedsSnapshotBeforeCore
-            );
             let mut result = host_leaf_failure(
                 &execution.execution_id,
-                if blocked_strategy {
-                    TakeoverOutcome::Unsupported
-                } else {
-                    TakeoverOutcome::Superseded
-                },
-                "host recipe superseded or requires pre-Core bridge",
+                TakeoverOutcome::Superseded,
+                "host recipe superseded",
             );
             if valid && self.runtime_host_execution_is_current(execution) {
                 if let Some(recipe) = &recipe {

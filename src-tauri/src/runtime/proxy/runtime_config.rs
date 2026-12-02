@@ -2047,35 +2047,6 @@ impl ProxyRuntime {
         self.restart_deferred.store(true, Ordering::SeqCst);
         self.push_pending_changes();
     }
-    fn host_effect_restart_choice(
-        &self,
-        candidate: &Value,
-        plan: &host_effects::HostEffectPlan,
-        generation: u64,
-        intent: u64,
-        saved_revision: Option<u64>,
-    ) -> RuntimeApplyResult {
-        let dns_source_snapshot = matches!(
-            plan.strategy,
-            host_effects::HostEffectStrategy::NeedsSnapshotBeforeCore
-        ) && plan
-            .effects
-            .iter()
-            .any(|effect| effect.kind == host_effects::HostEffectKind::Dns);
-        self.restart_choice_at_revision(
-            candidate,
-            "hostEffectsRequireRestart",
-            vec![if dns_source_snapshot {
-                "dnsConfig.takeoverSystemDns".into()
-            } else {
-                "host.effects".into()
-            }],
-            generation,
-            intent,
-            saved_revision,
-        )
-    }
-
     #[cfg(any(test, feature = "native-production-verification"))]
     fn restart_choice(
         &self,
@@ -3804,22 +3775,6 @@ impl ProxyRuntime {
             }
             Err(result) => return decline(*result),
         };
-        if matches!(
-            host_plan.strategy,
-            host_effects::HostEffectStrategy::NeedsSnapshotBeforeCore
-        ) {
-            return decline(if offer_confirmation {
-                self.host_effect_restart_choice(
-                    &candidate,
-                    &host_plan,
-                    generation,
-                    intent,
-                    saved_revision,
-                )
-            } else {
-                RuntimeApplyResult::restart_required("hostEffectsRequireRestart", vec![])
-            });
-        }
         let pending = PendingOperation {
             host_plan: Some(host_plan),
             api_handoff,

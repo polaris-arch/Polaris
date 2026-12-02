@@ -698,28 +698,30 @@ fn host_dns_restart_fixture() -> (
 }
 
 #[tokio::test]
-async fn host_dns_consent_and_failed_admission_do_not_accept_the_saved_host_effect() {
+async fn host_dns_baseline_rejection_and_wrong_token_preserve_running_config() {
     let (rt, _dir, running, candidate) = host_dns_restart_fixture();
     let generation = rt.gate.generation();
     let intent = rt.register_selector_intent();
-    let host_plan = host_effects::HostEffectPlan {
-        effect_digest: "dns-effect".into(),
-        physical_facts_digest: "dns-facts".into(),
-        host_epoch: 0,
-        effects: vec![host_effects::HostEffectPreview {
-            kind: host_effects::HostEffectKind::Dns,
-            scope_digest: "dns-scope".into(),
-            before_digest: "before".into(),
-            target_digest: "target".into(),
-        }],
-        strategy: host_effects::HostEffectStrategy::NeedsSnapshotBeforeCore,
-        recipe: Value::Null,
+    let Err(rejection) =
+        rt.prepare_runtime_host_effects(&candidate, &running, generation, intent, false)
+    else {
+        panic!("host DNS changes require an accepted physical baseline");
     };
-    let result = rt.host_effect_restart_choice(&candidate, &host_plan, generation, intent, None);
+    assert!(rejection.restart_required);
+    assert_eq!(
+        rejection.reasons[0].code,
+        "HOST_PHYSICAL_BASELINE_UNAVAILABLE"
+    );
+    assert_eq!(rejection.reasons[0].path, "runtime.hostEffects");
+    let result = rt.restart_choice(
+        &candidate,
+        "hostEffectsRequireRestart",
+        vec![rejection.reasons[0].path.clone()],
+        generation,
+        intent,
+    );
     assert_eq!(result.status, "restartRequired");
     assert!(result.restart_confirmation.is_some());
-    assert_eq!(result.reasons[0].code, "hostEffectsRequireRestart");
-    assert_eq!(result.reasons[0].path, "dnsConfig.takeoverSystemDns");
     // Declining confirmation sends no operation: D and its debt remain, R stays old.
     assert_eq!(rt.current_config_snapshot(), Some(running.clone()));
     assert_eq!(rt.config.current().unwrap(), candidate);

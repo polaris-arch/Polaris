@@ -24,7 +24,6 @@ pub(crate) enum HostEffectKind {
 pub(crate) enum HostEffectStrategy {
     HostOnly,
     AfterCoreCommit,
-    NeedsSnapshotBeforeCore,
 }
 
 #[derive(Clone, PartialEq, Eq, Serialize)]
