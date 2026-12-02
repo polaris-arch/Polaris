@@ -391,9 +391,10 @@ pub fn dispatch_from_peer(
         ))),
         Request::Ping => {
             // helper.go:422-423: OK pong uid=<n> v<ver>
-            Response::Ok(ResponseKind::Pong(polaris_helper_proto::Pong::current(
-                services.uid(),
-            )))
+            Response::Ok(ResponseKind::Pong(polaris_helper_proto::Pong {
+                proto_version: crate::platform::macos::PROTO_VERSION,
+                ..polaris_helper_proto::Pong::current(services.uid())
+            }))
         }
         Request::Version => {
             // helper.go:424-425: OK <ver>

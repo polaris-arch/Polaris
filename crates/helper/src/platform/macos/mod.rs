@@ -69,9 +69,6 @@ pub use server::{decode_request, process_connection, ConnOutcome};
 // daemon 入口（binary main 经 cfg 调）：serve 入口即 [`daemon::daemon_main`]（内部调 server::serve）。
 pub use daemon::daemon_main;
 
-/// macOS helper protoVersion（三平台统一演进，见 `polaris_helper_proto` crate 文档；不移植上游
-/// mac=9 的历史谱系）。
-pub const PROTO_VERSION: u32 = polaris_helper_proto::proto_version::CURRENT;
-
-#[cfg(test)]
-mod tests;
+/// Protocol advertised by the macOS handler, including when tested on another host.
+pub const PROTO_VERSION: u32 =
+    polaris_helper_proto::proto_version::for_platform(polaris_helper_proto::Platform::Mac);

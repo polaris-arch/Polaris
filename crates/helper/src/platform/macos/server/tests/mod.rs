@@ -433,7 +433,7 @@ fn process_conn_ping_success() {
         resp,
         format!(
             "OK pong uid=0 v{} build={}\n",
-            crate::platform::macos::PROTO_VERSION,
+            polaris_helper_proto::proto_version::for_platform(polaris_helper_proto::Platform::Mac),
             polaris_helper_proto::build_identity::current()
         )
     );
