@@ -167,7 +167,7 @@ test('all desktop screens retain their layout across light/dark and RTL with no 
         await expect(power).toBeEnabled();
         const [connected, hovered, foreground] = await power.evaluate(button => {
           const swatch = button.appendChild(document.createElement('span'));
-          const colors = ['--aurora', '--aurora-hi', '--on-aurora'].map(token => {
+          const colors = ['--aurora', '--aurora-hi', '--on-flow'].map(token => {
             swatch.style.color = `hsl(var(${token}))`;
             return getComputedStyle(swatch).color;
           });
