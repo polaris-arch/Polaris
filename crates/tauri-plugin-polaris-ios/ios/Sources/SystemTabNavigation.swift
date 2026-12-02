@@ -35,7 +35,7 @@ struct TabNavigationSnapshot: Decodable {
             guard !id.isEmpty, items.allSatisfy({ !$0.label.isEmpty }) else { return false }
             switch items.map(\.kind) {
             case [.back], [.close]: return true
-            case [.more, .add]: return selected == "nodes"
+            case [.add, .more]: return selected == "nodes" || selected == "rules"
             default: return false
             }
         }
@@ -285,8 +285,9 @@ final class SystemTabNavigation: NSObject, UITabBarControllerDelegate {
             })
             item.accessibilityLabel = command.label
             item.isEnabled = !command.disabled
-            if #available(iOS 27.1, *), action.items.count == 2 {
-                item.visibilityPriority = .high
+            if #available(iOS 27.1, *) {
+                item.axisBehavior = .verticalPreferred
+                if action.items.count == 2 { item.visibilityPriority = .high }
             }
             return item
         }
@@ -294,8 +295,8 @@ final class SystemTabNavigation: NSObject, UITabBarControllerDelegate {
         navigationItem.hidesBackButton = true
         navigationItem.leftItemsSupplementBackButton = false
         if items.count == 2 {
-            // UIKit lists trailing items from the outer edge inwards and mirrors them in RTL.
-            navigationItem.rightBarButtonItems = Array(items.reversed())
+            // Share UIKit's glass background while keeping two native actions and labels.
+            navigationItem.trailingItemGroups = [UIBarButtonItemGroup(barButtonItems: items, representativeItem: nil)]
         } else {
             navigationItem.leftBarButtonItem = items.first
         }
@@ -317,7 +318,7 @@ final class SystemTabNavigation: NSObject, UITabBarControllerDelegate {
         pageActionNavigation?.setNavigationBarHidden(true, animated: false)
         if let item = pageActionNavigation?.topViewController?.navigationItem {
             item.leftBarButtonItem = nil
-            item.rightBarButtonItems = nil
+            item.trailingItemGroups = []
         }
         pageActionNavigation = nil
         if let id = pageActionID {

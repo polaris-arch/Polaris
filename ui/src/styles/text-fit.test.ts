@@ -2286,16 +2286,6 @@ function segment(src: string, from: string, to: string, what: string): string {
 const NODES_CSS = '../mobile/nodes/nodes.css' as const;
 const nodesView = () => src('../mobile/nodes/NodesScreenView.tsx');
 
-/**
- * 页头动作簇（`.mn-head-acts`）与标题同排，统计另起一行。
- *
- * `.mn-top` 用「负外边距把 sticky 块拉到滚动区边沿 + 等量内边距把内容推回原位」，
- * 一进一出净零 ⇒ 页头里的内容宽仍是 `.m-page` 的内容宽。
- *
- * 留给标题 56px 与间距 8px；大字或长译文允许动作换行，文字不得越出点击盒。
- */
-const MN_ACTS_TRACK = M_PAGE_CONTENT - 64;
-const mnActsGap = px(resolveShell(decl(NODES_CSS, '.mn-head-acts', 'column-gap'))); // 4
 const mnActPadX = padX(resolveShell(decl(NODES_CSS, '.mn-act', 'padding'))); // 0 var(--sp-2) → 16
 const mnActBorderX = borderX(NODES_CSS, '.mn-act'); // 1*2
 const mnActFont = remPx(decl(REDESIGN_CSS, ':root', '--mobile-control-font')); // 0.8125rem = 13
@@ -2328,9 +2318,12 @@ const mnPillBorderX = borderX(NODES_CSS, '.mn-pill');
 const mnPillFont = remPx(decl(NODES_CSS, '.mn-pill', 'font-size')); // 0.6875rem = 11
 const MN_PILL_AVAIL = MN_ROW_MAIN - mnPillPadX - mnPillBorderX;
 
-/** 页头两颗动作按钮的文案键（新增 + 更多，全部测速在更多动作面）。 */
-const mnHeadActKeys = () =>
-  keysOf(segment(nodesView(), 'className="mn-head-acts"', '</header>', '页头动作簇'), '页头动作键');
+/** 页头是图标按钮，其译文只提供可访问名称。 */
+const mnHeadActionLabels = () => grepAll(
+  segment(nodesView(), 'className="mn-head-acts"', '</header>', '页头动作簇'),
+  /aria-label=\{t\('([\w.]+)'\)\}/g,
+  '页头图标的可访问名称',
+).map((match) => match[1]);
 /** 批量条：`[计数前缀, 计数后缀, 四颗按钮]`。首项 `nodes.batch` 是容器 aria-label，不渲染成文字。 */
 const mnBatchKeys = () =>
   keysOf(segment(nodesView(), 'className="mn-batch"', '── sheets', '批量条'), '批量条文案键')
@@ -2340,14 +2333,12 @@ const mnPillKeys = () =>
   keysOf(segment(nodesView(), 'className="mn-pills"', 'mn-note', '列表行角标'), '角标文案键');
 
 /**
- * 行数棘轮（**棘轮，不是墙**）：三处都是 `flex-wrap: wrap` 的横排簇，纵向自由生长
+ * 行数棘轮（**棘轮，不是墙**）：批量条和角标都是 `flex-wrap: wrap` 的横排簇，纵向自由生长
  * （`.m-scroll{overflow-y:auto}`）。数钉在今天最差的那一格，让「再长一句」自曝。
  *
- *  · `MN_HEAD_ACT_MAX_LINES = 1` —— 页头只放两个短动作，大字由容器布局自然回退。
  *  · `MN_BATCH_MAX_LINES = 3` —— 今天最差 ru 三行（en/fa/zh 两行）。
  *  · `MN_PILL_MAX_LINES = 2` —— 关键影响补到短状态，完整原因移进 i，最长译文自然两行。
  */
-const MN_HEAD_ACT_MAX_LINES = 1;
 const MN_BATCH_MAX_LINES = 3;
 const MN_PILL_MAX_LINES = 2;
 
@@ -2355,15 +2346,12 @@ const MN_PILL_MAX_LINES = 2;
  * S14 移动端「节点」屏（compact 390px 参考视口，五语种）。
  *
  * 量两个槽：
- *  · **页头动作簇** `.mn-act` —— 缺陷③ 的现场。判据两条腿：整簇的**折行数**（棘轮），
- *    以及单颗按钮里最宽的那个**不可断单元**不得超过轨道（`.mn-act` 没有 `overflow:hidden`，
- *    一个比整行还宽的词会画到按钮外）。
+ *  · **批量条** `.mn-batch` —— 计数和带文字的操作随空间折行。
  *  · **行内角标** `.mn-pill` —— 静态 i18n 角标，无 ellipsis、无 `overflow-wrap`、可折行 ⇒
  *    与 S11 `.fld-l` 同形：折行免费，但「一个词比整条行主体还宽」是真溢出。
  */
 describe('S14 移动端「节点」屏（compact 390px 参考视口，五语种）', () => {
   const PILL_SELS = ['.mn-pill'];
-  const ACT_SELS = ['.mn-act'];
 
   it('几何链必须从 CSS 现场解出（这些数变了，下面的行数预算全部要重推）', () => {
     // 标题和动作同排，统计独立占满下一行。
@@ -2381,14 +2369,16 @@ describe('S14 移动端「节点」屏（compact 390px 参考视口，五语种�
   });
 
   it('本节量的键仍真的被 NodesScreenView 消费，且五语种齐备（双向对差，防死键与漏测）', () => {
-    const head = mnHeadActKeys();
+    const head = mnHeadActionLabels();
     const batch = mnBatchKeys();
     const pills = mnPillKeys();
-    // 逐字对着解析结果核：顺序或成员一变，说明 JSX 改了结构，槽位归属必须重判。
-    expect(head, '页头动作簇的文案变了 —— 轨道预算要重推').toEqual([
-      'nodes.add',
+    expect(head, '常规页头的图标必须按更多、添加提供可访问名称').toEqual([
       'nodes.mobileMoreActions',
+      'nodes.add',
     ]);
+    for (const key of head)
+      for (const loc of LOCALES)
+        expect(DICT[loc][key]?.trim(), `${loc} 缺少可访问名称 ${key}`).toBeTruthy();
     expect(batch, '批量条的文案变了 —— 轨道预算要重推').toEqual([
       'nodes.batch',
       'nodes.selectedPrefix',
@@ -2407,7 +2397,7 @@ describe('S14 移动端「节点」屏（compact 390px 参考视口，五语种�
     ]);
     // 判「键在不在」用 `typeof === 'string'` 而不是 `toBeTruthy()`：`nodes.selectedPrefix` 在
     // en-US 里**刻意是空串**（英语的量词在后缀上，「 selected」），空串是有效译文不是缺键。
-    for (const k of [...head, ...batch, ...pills])
+    for (const k of [...batch, ...pills])
       for (const loc of LOCALES)
         expect(typeof DICT[loc][k], `${loc} 缺键 ${k}（i18n 门该先红）`).toBe('string');
     expect(nodesView()).toContain("t('mobileActions.preparing')");
@@ -2415,43 +2405,9 @@ describe('S14 移动端「节点」屏（compact 390px 参考视口，五语种�
       expect(typeof DICT[loc]['mobileActions.preparing'], `${loc} 缺少批量复制忙态文案`).toBe('string');
     // 正面对照：这批键里绝大多数是有内容的（不是「全空串也能过」）。
     expect(
-      [...head, ...batch, ...pills].filter((k) => LOCALES.every((l) => DICT[l][k] !== '')).length,
+      [...batch, ...pills].filter((k) => LOCALES.every((l) => DICT[l][k] !== '')).length,
       '本节的语料几乎全是空串 —— 键映射错了？',
-    ).toBeGreaterThanOrEqual(head.length + pills.length);
-  });
-
-  it('页头动作簇 × 5 语种：整簇折行棘轮 + 单颗按钮的词级不越界', () => {
-    const keys = mnHeadActKeys();
-    const overLines: string[] = [];
-    const overWord: string[] = [];
-    let widestCluster = 0;
-    let n = 0;
-    for (const loc of LOCALES) {
-      n++;
-      const widths = keys.map((k, i) => i === 1 ? 48 : mnActW(DICT[loc][k]));
-      const { lines, maxLine } = packRow(widths, mnActsGap, MN_ACTS_TRACK);
-      widestCluster = Math.max(widestCluster, maxLine);
-      if (lines > MN_HEAD_ACT_MAX_LINES) overLines.push(`${loc} | ${lines} 行 | ${maxLine.toFixed(1)}px`);
-      // 词级：按钮无 `overflow:hidden`，一个比轨道还宽的不可断单元会画到按钮外。
-      for (const k of keys.slice(0, 1)) {
-        const box: Box = {
-          where: 'S14 页头动作按钮',
-          avail: MN_ACTS_TRACK - mnActPadX - mnActBorderX,
-          type: { fontSize: mnActFont },
-          wrap: wraps(ACT_SELS),
-          breakAnywhere: breaksAnywhere(ACT_SELS),
-          maxLines: 99,
-        };
-        if (layout(DICT[loc][k], box.avail, box.type, box).maxLineWidth > box.avail + 0.001)
-          overWord.push(`${loc}|${k}`);
-      }
-    }
-    expect(n).toBe(LOCALES.length);
-    // 正面断言：两颗文字动作与 48px 更多菜单真实占了轨道，没有空语料假绿。
-    expect(widestCluster).toBeGreaterThan(150);
-    expect(widestCluster).toBeLessThanOrEqual(MN_ACTS_TRACK);
-    expect(overWord, '页头按钮里有词比整条轨道还宽 —— 会画到按钮外').toEqual([]);
-    expect(overLines, `页头动作簇折行了（预算 ${MN_HEAD_ACT_MAX_LINES} 行）：\n${overLines.join('\n')}`).toEqual([]);
+    ).toBeGreaterThanOrEqual(pills.length);
   });
 
   it('批量条 × 5 语种：整条折行棘轮（计数 + 五颗按钮）', () => {

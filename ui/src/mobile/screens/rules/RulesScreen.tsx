@@ -1741,7 +1741,7 @@ export function MobileRulesScreen(): ReactElement {
           <div className="mr-head-tx">
             <h1 className="mr-title">{tr('mobileNav.rules')}</h1>
           </div>
-          <div className="mr-acts">
+          <div className="mr-acts" data-ios-page-actions="" data-ios-page-id={segment}>
             {/* 应用分流总开关：桌面也在屏头动作里，位置不变。 */}
             {segment === 'apps' && (
               <Switch
@@ -1751,55 +1751,30 @@ export function MobileRulesScreen(): ReactElement {
                 label={tr('appPolicy.masterTip')}
               />
             )}
-            {/*
-              DNS 分段的溢出：服务器 / 分组两个二级页（IA §1.2「规则 → DNS → **header overflow**」，
-              内容序那节 §2.1 又说了一遍）。
-
-              为什么是一颗 `⋯` 而不是两颗文字按钮：§3.1 #10 给屏头定了上限 ——
-              「Desktop `.acts` carries up to three buttons; **mobile caps at two plus an overflow
-              that opens `action-sheet`**」。摆两颗文字按钮 + 那颗「添加规则」= 三颗，超限；
-              而且 390 宽的屏上，两颗中文文字按钮与标题「规则」挤在一行，读起来像是和标题并列的
-              二级导航，桌面把三个视图收在同一个分段条里的层级关系就丢了。
-            */}
-            {segment === 'dns' && (
-              <button
-                type="button"
-                className="mr-btn ghost icon"
-                aria-haspopup="dialog"
-                aria-expanded={headSheet}
-                aria-label={tr('mobileRules.more')}
-                onClick={() => setHeadSheet(true)}
-              >
-                <MoreIcon />
-              </button>
-            )}
-            {/* 流量段的溢出：只有「网络场景」一项。与 DNS 段那颗是同一个面板状态、进同一页 ——
-                桌面把入口放在两个平面共用的页头（spec §6.1），这里同理不分平面。 */}
-            {segment === 'traffic' && (
-              <button
-                type="button"
-                className="mr-btn ghost icon"
-                aria-haspopup="dialog"
-                aria-expanded={headSheet}
-                aria-label={tr('mobileRules.more')}
-                onClick={() => setHeadSheet(true)}
-              >
-                <MoreIcon />
-              </button>
-            )}
-            {/* 添加规则。按当前分段决定这条规则落在哪个平面 —— 两个平面**不共存**
-                （`rule-submit.ts` 从 `initialPlane` 派生 route/dns，刻意不收一个布尔以免自相矛盾）。 */}
+            {/* 流量与 DNS 共用添加和更多。更多打开网络场景，DNS 另有服务器、分组入口。 */}
             {(segment === 'traffic' || segment === 'dns') && (
-              <button
-                type="button"
-                className="mr-btn flow icon"
-                aria-label={tr('rules.add')}
-                onClick={() =>
-                  openMobileForm({ kind: 'rule', initialPlane: segment === 'dns' ? 'dns' : 'route' })
-                }
-              >
-                <AddIcon />
-              </button>
+              <>
+                <button
+                  type="button"
+                  className="mr-btn ghost icon"
+                  aria-haspopup="dialog"
+                  aria-expanded={headSheet}
+                  aria-label={tr('mobileRules.more')}
+                  data-ios-page-action="more"
+                  onClick={() => setHeadSheet(true)}
+                >
+                  <MoreIcon />
+                </button>
+                <button
+                  type="button"
+                  className="mr-btn flow icon"
+                  aria-label={tr('rules.add')}
+                  data-ios-page-action="add"
+                  onClick={() => openMobileForm({ kind: 'rule', initialPlane: segment === 'dns' ? 'dns' : 'route' })}
+                >
+                  <AddIcon />
+                </button>
+              </>
             )}
           </div>
         </div>

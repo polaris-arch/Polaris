@@ -484,7 +484,7 @@ export function NodesScreenView(props: NodesScreenViewProps): ReactElement {
             <h1 className="mn-title">{t('mobileNav.nodes')}</h1>
             <p className="mn-count">{props.countSummary}</p>
           </div>
-          <div className="mn-head-acts" data-ios-node-actions="">
+          <div className="mn-head-acts" data-ios-page-actions="">
             <button
               type="button"
               className="mn-act more"

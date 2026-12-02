@@ -277,6 +277,7 @@
 }
 /* UIKit positions its own action. Keep the Web button wired for dispatch and fallback. */
 [data-ios-page-action-native] { visibility: hidden; }
+[data-ios-page-actions][data-ios-page-action-native] { display: none; }
 :is(.ms-detail > header, .m-form-head, .mn-sheet-head) > [data-ios-page-action-native] {
   display: none !important; /* Override the Settings Back button's inline Web layout. */
 }

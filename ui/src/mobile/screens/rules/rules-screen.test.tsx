@@ -1626,30 +1626,13 @@ describe('⑪ DNS 段屏头 = 溢出 + 添加，两颗封顶（IA §1.2、§2.1�
     expect(PUSHED_ACTS).toContain("kind: 'dns-group'");
   });
 
-  it('DNS 分支只剩一颗溢出按钮，两个二级页入口移进了 `action-sheet`', () => {
-    /* 只切 dns 专属那一支：它到流量段专属那支（`segment === 'traffic' && (`）为止。 */
-    const from = ACTS.indexOf("{segment === 'dns' && (");
-    expect(from, "dns 专属分支没切出来 —— 判据面塌了").toBeGreaterThan(-1);
-    const trafficFrom = ACTS.indexOf("{segment === 'traffic' && (", from);
-    expect(trafficFrom, '流量段专属那支没切出来 —— 判据面塌了').toBeGreaterThan(from);
-    const to = ACTS.indexOf("{(segment ===", trafficFrom);
-    expect(to, '「添加规则」那支没切出来 —— 判据面塌了').toBeGreaterThan(trafficFrom);
-    const dnsBranch = ACTS.slice(from, trafficFrom);
-    const trafficBranch = ACTS.slice(trafficFrom, to);
-    expect(
-      [...dnsBranch.matchAll(/<button\b/g)].length,
-      'dns 专属分支里不止一颗按钮 —— 加上共用的「添加规则」就超过了 §3.1 #10 的两颗上限',
-    ).toBe(1);
-    /* 流量段同形：网络场景入口（spec §6.1，两个平面同一个入口）也从溢出进，不直接摆上屏头。 */
-    expect(
-      [...trafficBranch.matchAll(/<button\b/g)].length,
-      '流量段专属分支里不止一颗按钮 —— 加上共用的「添加规则」就超过了 §3.1 #10 的两颗上限',
-    ).toBe(1);
-    expect(trafficBranch, '流量段溢出按钮没用 `MoreIcon`').toContain('<MoreIcon />');
+  it('流量和 DNS 分支共用更多及添加按钮，二级页入口由面板提供', () => {
+    expect([...ACTS.matchAll(/<button\b/g)]).toHaveLength(2);
+    expect([...ACTS.matchAll(/<MoreIcon\s*\/>/g)]).toHaveLength(1);
+    expect([...ACTS.matchAll(/<AddIcon\s*\/>/g)]).toHaveLength(1);
     expect(ACTS, '网络场景入口直接摆在了屏头上 —— 它从 header overflow 进').not.toContain(
       'rules.networkProfile.entry',
     );
-    expect(dnsBranch, '溢出按钮没用 `MoreIcon`').toContain('<MoreIcon />');
     expect(
       ACTS,
       '「服务器」「分组」还直接摆在屏头上 —— 规范要的是它们从 header overflow 进',
@@ -1674,7 +1657,7 @@ describe('⑪ DNS 段屏头 = 溢出 + 添加，两颗封顶（IA §1.2、§2.1�
 
   it('渲染面能覆盖的那半：首帧屏头的动作控件不超过两颗', () => {
     const html = renderToStaticMarkup(<MobileRulesScreen />);
-    const acts = /<div class="mr-acts">([\s\S]*?)<\/div><(?:div|nav)/.exec(html);
+    const acts = /<div class="mr-acts"[^>]*>([\s\S]*?)<\/div><(?:div|nav)/.exec(html);
     expect(acts, '首帧没渲染出 `.mr-acts` —— 判据面塌了').not.toBeNull();
     expect(
       [...(acts?.[1] ?? '').matchAll(/<button\b/g)].length,

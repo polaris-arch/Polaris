@@ -4,6 +4,7 @@ import type { ThemeInput } from '@/components/layout/theme-state';
 import { appApi, type IosPageAction } from '@/ipc/api/system';
 import { subscribeLayers, topDismissableKey } from './back-stack';
 import { DESTINATIONS, type DestinationId } from './destinations';
+import { avoidReserved, intersectsReserved } from './ios-layout';
 
 const INTENT = 'polaris:ios-tab-navigation-intent';
 const UNAVAILABLE = 'polaris:ios-tab-navigation-unavailable';
@@ -49,6 +50,11 @@ function changesDialog({ type, target, attributeName, oldValue, addedNodes, remo
 type PageActionKind = IosPageAction['items'][number]['kind'];
 type PageTarget = { slot: HTMLElement; buttons: HTMLButtonElement[]; key: string; action: Omit<IosPageAction, 'id'> };
 
+function pageActionGroup(selected: DestinationId): HTMLElement | null {
+  return selected === 'nodes' || selected === 'rules'
+    ? document.querySelector<HTMLElement>('[data-ios-page-actions]') : null;
+}
+
 declare global {
   interface Window {
     __polarisIosPageAction?: {
@@ -62,17 +68,10 @@ declare global {
 function readPageTarget(locked: boolean, selected: DestinationId): PageTarget | undefined {
   const layer = topDismissableKey();
   const frame = window.__polarisIosViewport?.value;
-  // The original Web header stays in compact layouts without an adaptive bar.
-  // Expanded phone panes can use UIKit's ordinary horizontal navigation bar.
-  const adaptive = frame?.isPad === false && (
-    frame.verticalBarSide === 'left' || frame.verticalBarSide === 'right' ||
-    frame.reservedRegions?.some(region => region.kind === 'division') ||
-    (frame.horizontalSizeClass === 'regular' && frame.verticalSizeClass === 'regular')
-  );
-  if (!adaptive || locked || document.hidden || !currentDocumentId()) return;
+  if (frame?.isPad !== false || locked || document.hidden || !currentDocumentId()) return;
   const slot = layer
     ? document.querySelector<HTMLElement>(`button[data-ios-page-layer="${CSS.escape(layer)}"]`)
-    : selected === 'nodes' ? document.querySelector<HTMLElement>('[data-ios-node-actions]') : null;
+    : pageActionGroup(selected);
   if (!slot || slot.closest('[hidden], [inert]')) return;
   // Layers with their own Back key displace the page. A dialog without a key
   // can also cover a regular pushed page (for example the privacy overlay).
@@ -88,7 +87,40 @@ function readPageTarget(locked: boolean, selected: DestinationId): PageTarget | 
   }
   if (layer ? items.length !== 1 || (items[0].kind !== 'back' && items[0].kind !== 'close')
     : items.length !== 2 || items[0].kind !== 'more' || items[1].kind !== 'add') return;
-  const action = { items, rtl: document.documentElement.dir === 'rtl' };
+
+  const rtl = document.documentElement.dir === 'rtl';
+  const regions = frame.reservedRegions;
+  const tap = 48;
+  const top = frame.top ?? 0;
+  const safeHeight = frame.height - top - (frame.bottom ?? 0);
+  if (frame.verticalBarSide === 'left' || frame.verticalBarSide === 'right') {
+    // UIKit's edge distinguishes a real side bar from a horizontal portrait bar.
+    const bar = frame.verticalBarLayout;
+    const height = buttons.length * tap;
+    if (bar) {
+      const obstacles = bar.statusBar ? [...regions, { ...bar.statusBar, kind: 'occlusion' as const }] : regions;
+      const remaining = avoidReserved(bar.frame, bar.frame, obstacles, { width: tap, height });
+      if (!remaining || remaining.frame.width < tap || remaining.frame.height < height) return;
+    } else if (safeHeight < height) return;
+  } else {
+    const expanded = regions.some(region => region.kind === 'division') ||
+      (frame.horizontalSizeClass === 'regular' && frame.verticalSizeClass === 'regular');
+    const aspect = frame.windowAspectRatio ?? frame.width / frame.height;
+    // Match the mobile wide-chrome breakpoint in the pane that owns the item.
+    const width = 600;
+    const start = frame.left ?? 0, end = frame.width - (frame.right ?? 0);
+    if (!expanded || !(aspect > 1 && end - start >= width && safeHeight >= tap)) return;
+    const left = layer ? !rtl : rtl;
+    const header = { x: left ? start : end - width, y: top, width, height: tap };
+    if (regions.some(region => intersectsReserved(header, region))) return;
+  }
+
+  // Web uses More then Add. UIKit orders the group along its reading axis.
+  if (!layer) {
+    items.reverse();
+    buttons.reverse();
+  }
+  const action = { items, rtl };
   return { slot, buttons, action, key: JSON.stringify([layer, slot.dataset.iosPageId, action]) };
 }
 
@@ -122,13 +154,15 @@ function useIosPageAction(locked: boolean, enabled: boolean, dialogOpen: boolean
       cancelAnimationFrame(frame);
       frame = 0;
       const target = readTarget();
-      if (target?.slot !== observed) {
+      // The Rules group survives a segment switch, including segments with no actions.
+      const slot = target?.slot ?? pageActionGroup(context.current.selected) ?? undefined;
+      if (slot !== observed) {
         buttonObserver.disconnect();
-        if (target) buttonObserver.observe(target.slot, {
-          subtree: target.buttons.length > 1, childList: target.buttons.length > 1,
+        if (slot) buttonObserver.observe(slot, {
+          subtree: !(slot instanceof HTMLButtonElement), childList: !(slot instanceof HTMLButtonElement),
           attributes: true, attributeFilter: ['aria-label', 'disabled', 'data-ios-page-id', 'hidden'],
         });
-        observed = target?.slot;
+        observed = slot;
       }
       if (samePageTarget(front?.target, target)) return;
       clear();

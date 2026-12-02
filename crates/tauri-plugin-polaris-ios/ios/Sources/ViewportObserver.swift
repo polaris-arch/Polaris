@@ -39,6 +39,7 @@ private struct ViewportSnapshot: Encodable, Equatable {
     let y: Double
     let width: Double
     let height: Double
+    let windowAspectRatio: Double?
     let top: Double
     let right: Double
     let bottom: Double
@@ -234,7 +235,7 @@ final class ViewportObserver: UIView {
             self.queued = false
             let force = self.forceQueued
             self.forceQueued = false
-            guard !self.detached, let webview = self.webview, webview.window != nil,
+            guard !self.detached, let webview = self.webview, let window = webview.window,
                   webview.bounds.width > 0, webview.bounds.height > 0 else { return }
             var barEdge = "unspecified", barSide = "unspecified"
             if #available(iOS 27.1, *) {
@@ -279,7 +280,9 @@ final class ViewportObserver: UIView {
             let keyboardVisibleBottom = keyboardIntersection.isNull || keyboardIntersection.isEmpty
                 ? bounds.height
                 : max(0, min(bounds.height, keyboardIntersection.minY - bounds.minY))
+            let windowSize = window.bounds.size
             let snapshot = ViewportSnapshot(x: bounds.minX, y: bounds.minY, width: bounds.width, height: bounds.height,
+                windowAspectRatio: windowSize.height > 0 ? windowSize.width / windowSize.height : nil,
                 top: insets.top, right: insets.right, bottom: insets.bottom, left: insets.left,
                 horizontalSizeClass: Self.sizeClass(webview.traitCollection.horizontalSizeClass),
                 verticalSizeClass: Self.sizeClass(webview.traitCollection.verticalSizeClass),

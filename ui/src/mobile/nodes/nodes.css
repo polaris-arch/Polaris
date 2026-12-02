@@ -67,7 +67,6 @@
 .mn-count { grid-column: 1 / -1; grid-row: 2; }
 .mn-head-acts { grid-column: 2; grid-row: 1; }
 .mn-head:has(> .mn-head-acts[data-ios-page-action-native]) { grid-template-columns: minmax(0, 1fr); }
-.mn-head-acts[data-ios-page-action-native] { display: none; }
 
 .mn-title {
   margin: 0;
