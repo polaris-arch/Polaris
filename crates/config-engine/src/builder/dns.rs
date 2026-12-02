@@ -1329,22 +1329,18 @@ pub fn build_dns_config(
                 // ntp/stun 关键字（裸子串、非域名清单项）始终兜底保留。
                 let captive_set: std::collections::HashSet<&str> =
                     FAKEIP_FILTER_CAPTIVE_DOMAINS.iter().copied().collect();
-                let captive: Vec<String> = fake_ip_filter_list
+                // Older saves and imports can contain whitespace or empty editor rows.
+                let domains = fake_ip_filter_list
                     .iter()
-                    .filter(|d| captive_set.contains(d.as_str()))
-                    .cloned()
-                    .collect();
-                let others: Vec<String> = fake_ip_filter_list
-                    .iter()
-                    // Older saves and imports can contain empty editor rows.
-                    .filter(|d| !d.trim().is_empty() && !captive_set.contains(d.as_str()))
-                    .cloned()
-                    .collect();
+                    .map(|domain| domain.trim())
+                    .filter(|domain| !domain.is_empty());
+                let (captive, others): (Vec<_>, Vec<_>) =
+                    domains.partition(|domain| captive_set.contains(domain));
                 if !captive.is_empty() {
                     dns_rules.push(DnsRule {
                         rule_set: None,
                         query_type: None,
-                        domain: Some(captive),
+                        domain: Some(captive.into_iter().map(str::to_owned).collect()),
                         domain_suffix: None,
                         domain_keyword: None,
                         domain_regex: None,
@@ -1365,9 +1361,7 @@ pub fn build_dns_config(
                         rule_set: None,
                         query_type: None,
                         domain: None,
-                        domain_suffix: Some(
-                            others.iter().flat_map(|d| with_dot_prefix(d)).collect(),
-                        ),
+                        domain_suffix: Some(others.into_iter().flat_map(with_dot_prefix).collect()),
                         domain_keyword: None,
                         domain_regex: None,
                         source_mac_address: None,

@@ -725,9 +725,9 @@ fn fakeip_edited_filter_list_splits_captive_and_others() {
         ..Default::default()
     });
     cfg.fake_ip_filter_list = Some(vec![
-        "captive.apple.com".into(),  // 内置 captive
-        "custom.example.com".into(), // 其它
-        String::new(),               // 已持久化的空编辑行
+        " captive.apple.com\t".into(),  // 内置 captive
+        "\tcustom.example.com ".into(), // 其它
+        String::new(),                  // 已持久化的空编辑行
         " \t ".into(),
     ]);
     let c = build_dns_config(&cfg, &BTreeMap::new(), &deps_false());
