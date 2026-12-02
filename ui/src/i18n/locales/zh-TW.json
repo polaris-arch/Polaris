@@ -1791,7 +1791,7 @@
       "moveFirstFailed": "規則已儲存，但未能移到清單最前，請手動調整順序",
       "matchIn": "目前位於此網路",
       "matchOut": "目前不在此網路",
-      "matchUnknown": "是否位於此網路：未知（代理未執行或正在偵測）"
+      "matchUnknown": "無法確認是否位於此網路"
     },
     "editConflict": "規則已變更或刪除，請重新開啟後儲存",
     "syntaxUnavailable": "暫時無法驗證運算式，請檢查所選核心後重試"

@@ -1791,7 +1791,7 @@
       "moveFirstFailed": "Rule saved, but it could not be moved to the top. Reorder it manually",
       "matchIn": "You're on this network now",
       "matchOut": "Not on this network now",
-      "matchUnknown": "Unknown whether you're on this network (proxy not running or still checking)"
+      "matchUnknown": "Can't confirm whether you're on this network"
     },
     "editConflict": "This rule changed or was deleted. Reopen it before saving",
     "syntaxUnavailable": "Cannot validate this pattern now. Check the selected core and retry"

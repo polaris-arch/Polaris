@@ -1791,7 +1791,7 @@
       "moveFirstFailed": "规则已保存，但没能移到列表最前，请手动调整顺序",
       "matchIn": "当前处在该网络",
       "matchOut": "当前不在该网络",
-      "matchUnknown": "是否处在该网络：未知（代理未运行或正在检测）"
+      "matchUnknown": "无法确认是否在此网络"
     },
     "editConflict": "规则已变更或删除，请重新打开后保存",
     "syntaxUnavailable": "暂时无法验证表达式，请检查所选内核后重试"
