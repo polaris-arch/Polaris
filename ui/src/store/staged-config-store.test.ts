@@ -477,7 +477,47 @@ describe('edit admission before creating a manual draft', () => {
     expect(saveMock).toHaveBeenCalledTimes(1);
   });
 
+  it('lets a reopened TUN editor edit and withdraw only its visible draft', async () => {
+    await i18nReady;
+    let disk: UserConfig = { ...CONFIG, tunConfig: { autoRoute: true, strictRoute: true, mtu: 1500 } };
+    await hydrateStagedConfig(disk);
+    getMock.mockImplementation(async () => disk);
+    saveMock.mockResolvedValueOnce({ status: 'needsManual', restartRequired: true });
+    const store = useStagedConfigStore.getState();
+    const intent = (baseline: string[]) => ({ source: {}, baseline, isCurrent: () => true,
+      hasReadback: () => false, accept: vi.fn(), retry: vi.fn() });
+    const added = '2001:db8::1/128';
+    const replacement = '2001:db8::2/128';
+    const edit = (values?: string[]): StagedEntry => ({ id: 'setting:tunConfig', kind: 'setting',
+      label: 'TUN exclusions', entityPath: ['tunConfig'], nextValue: { inboundExcludeCidrs: values } });
+    expect(await store.submitList(edit([added]), intent([]))).toBe('manual');
+    const otherDraft = entry('n2');
+    store.stage(otherDraft);
+    disk = { ...disk, tunConfig: { ...disk.tunConfig!, mtu: 1600 } };
+    const diskBefore = disk;
+    disk = { ...disk, tunConfig: { ...disk.tunConfig!, inboundExcludeCidrs: ['2001:db8::3/128'] } };
+    expect(await store.submitList(edit([replacement]), intent([added]))).toBe('ignored');
+    disk = diskBefore;
+    expect(await store.submitList(edit([replacement]), intent([added]))).toBe('manual');
+    const detail = vi.fn();
+    expect(await store.submitList(edit(), intent([added]), undefined, detail)).toBe('ignored');
+    expect(detail).toHaveBeenCalledExactlyOnceWith(i18n.t('home.pendingHotConflict'));
+    expect(await store.submitList(edit(), intent([replacement]))).toBe('automatic');
+    expect(useStagedConfigStore.getState().entries).toEqual([otherDraft]);
+    expect(disk.tunConfig).toEqual({ autoRoute: true, strictRoute: true, mtu: 1600 });
+
+    const wholeTunDraft = edit([replacement]);
+    store.stage(wholeTunDraft);
+    detail.mockClear();
+    expect(await store.submitList(edit(), intent([replacement]), undefined, detail)).toBe('ignored');
+    expect(detail).toHaveBeenCalledExactlyOnceWith(i18n.t('home.stagedOnlyBlocked'));
+    expect(useStagedConfigStore.getState().entries).toEqual([otherDraft, wholeTunDraft]);
+    expect(saveMock).toHaveBeenCalledTimes(1);
+    expect(applyMock).not.toHaveBeenCalled();
+  });
+
   it('preserves other TUN settings and rejects a later edit after an unrelated source changed the list', async () => {
+    await i18nReady;
     let disk: UserConfig = { ...CONFIG, tunConfig: { autoRoute: true, strictRoute: true, mtu: 1500, inboundExcludeCidrs: [] } };
     await hydrateStagedConfig(disk);
     getMock.mockImplementation(async () => disk);
@@ -494,9 +534,19 @@ describe('edit admission before creating a manual draft', () => {
     expect(await store.submitList({ ...edit, nextValue: { mtu: 1500 } }, intent)).toBe('automatic');
     expect(disk.tunConfig).toMatchObject({ mtu: 1600, inboundExcludeCidrs: [] });
     disk = { ...disk, tunConfig: { ...disk.tunConfig!, inboundExcludeCidrs: ['198.51.100.0/24'] } };
-    expect(await store.submitList(edit, intent)).toBe('ignored');
+    const detail = vi.fn();
+    expect(await store.submitList(edit, intent, undefined, detail)).toBe('ignored');
+    expect(detail).toHaveBeenCalledExactlyOnceWith(i18n.t('home.pendingHotConflict'));
     expect(disk.tunConfig?.inboundExcludeCidrs).toEqual(['198.51.100.0/24']);
     expect(saveMock).toHaveBeenCalledTimes(2);
+
+    store.hydrate(disk);
+    saveMock.mockResolvedValueOnce({ status: 'rejected', reasons: [{
+      code: 'LAN_GATEWAY_FORWARDING_REQUIRED', path: 'inbounds.tun.gateway.forwarding',
+    }] });
+    const rejected = vi.fn();
+    expect(await store.submitList(edit, { ...intent, baseline: ['198.51.100.0/24'] }, undefined, rejected)).toBe('ignored');
+    expect(rejected).toHaveBeenCalledExactlyOnceWith(i18n.t('errors.lanGatewayForwardingRequired'));
   });
 
   it.each(['readback', 'no-op'])('does not authorize an old list receipt after %s', async (timing) => {

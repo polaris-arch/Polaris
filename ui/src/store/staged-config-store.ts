@@ -254,7 +254,7 @@ export interface StagedConfigState {
   stage: (entry: StagedEntry) => void;
   /** Submit one edit, with any related entries, for native hot admission. */
   submit: (first: StagedEntry, ...related: StagedEntry[]) => Promise<EditSubmission>;
-  submitList: (entry: StagedEntry, intent: ListEditIntent, refresh?: RefreshList) => Promise<EditSubmission>;
+  submitList: (entry: StagedEntry, intent: ListEditIntent, refresh?: RefreshList, onError?: (detail: string) => void) => Promise<EditSubmission>;
   /** 撤销单条（明细 popover 的红叉）。 */
   revert: (id: string) => void;
   /** 「重置」：丢弃全部草稿，从最近一次读到的已保存配置开始下一批。 */
@@ -324,7 +324,7 @@ export const useStagedConfigStore = create<StagedConfigState>((set, get) => ({
     return submitEdit(set, get, entries, authoredAgainst);
   },
 
-  submitList: (entry, intent, refresh) => {
+  submitList: (entry, intent, refresh, onError) => {
     const { enabled, latestSavedConfig: authoredAgainst } = get();
     const [field] = entry.entityPath;
     if (!enabled || !isValidStagedEntry(entry) || !['fakeIpFilterList', 'bypassLANList', 'tunConfig'].includes(field)) {
@@ -338,7 +338,7 @@ export const useStagedConfigStore = create<StagedConfigState>((set, get) => ({
     };
     const progress = listEditProgress.get(intent.source) ?? {};
     listEditProgress.set(intent.source, progress);
-    return submitEdit(set, get, [listEntry], authoredAgainst, { intent, progress, refresh });
+    return submitEdit(set, get, [listEntry], authoredAgainst, { intent, progress, refresh, onError });
   },
 
   revert: (id) => {
@@ -477,7 +477,7 @@ type GetState = () => StagedConfigState;
 
 function submitEdit(
   set: SetState, get: GetState, entries: StagedEntry[], authoredAgainst: UserConfig | null,
-  list?: { intent: ListEditIntent; progress: ListEditProgress; refresh?: RefreshList },
+  list?: { intent: ListEditIntent; progress: ListEditProgress; refresh?: RefreshList; onError?: (detail: string) => void },
 ): Promise<EditSubmission> {
   const preceding = latestQueuedEdit;
   const queued: QueuedEdit | undefined = authoredAgainst ? {
@@ -486,6 +486,12 @@ function submitEdit(
   } : undefined;
   latestQueuedEdit = queued;
   const entry = entries[0];
+  const matchesList = (draft: StagedEntry) => draft.groupId === undefined
+    && draft.id === entry.id && sameEntries(draft.entityPath, entry.entityPath);
+  // A reopened editor has a new source, but may have rendered this exact draft.
+  // Capture the entry before waiting, so a newer draft cannot inherit that intent.
+  const visibleDraft = list && get().entries.find(draft => matchesList(draft)
+    && Array.isArray(draft.nextValue) && sameEntries(draft.nextValue, list.intent.baseline));
   const isCurrent = () => list?.intent.isCurrent() ?? true;
   const rememberListReceipt = (config: UserConfig) => {
     if (list) list.progress.saved = { snapshot: entitySnapshot(config, entry.entityPath), hasReadback: list.intent.hasReadback };
@@ -505,11 +511,15 @@ function submitEdit(
     return 'manual' as const;
   };
   const warn = (description: string) => {
-    if (isCurrent()) toast.warning(entry.label, { description });
+    if (isCurrent()) {
+      list?.onError?.(description);
+      toast.warning(entry.label, { description });
+    }
     return 'ignored' as const;
   };
-  const failed = (description: string, retryable: boolean) => {
+  const failed = (description: string, retryable: boolean, inlineDetail = description) => {
     if (!isCurrent()) return 'ignored' as const;
+    list?.onError?.(inlineDetail);
     const label = entry.label.trim() || i18n.t('common.saveFailed');
     toast.error(label, description, retryable ? {
       key: `config-edit:${entry.id}`,
@@ -531,7 +541,10 @@ function submitEdit(
         const disk = await api.config.get();
         if (!get().enabled || !isCurrent()) return 'ignored' as const;
         const current = get();
-        const ownDraft = list?.progress.draft;
+        const ownDraft = list && current.entries.find(matchesList);
+        if (ownDraft && ownDraft !== visibleDraft && ownDraft !== list?.progress.draft) {
+          return warn(i18n.t('home.pendingHotConflict'));
+        }
         if (dependsOnDraft(disk, ownDraft ? current.entries.filter(item => item !== ownDraft) : current.entries, entries)) {
           return warn(i18n.t('home.stagedOnlyBlocked'));
         }
@@ -542,9 +555,11 @@ function submitEdit(
         const clashes = changedOnDisk(authoredAgainst, disk, merged, entries);
         if (list) {
           const knownDisk = entitySnapshot(disk, entry.entityPath);
-          const replacingOwnDraft = ownDraft !== undefined && current.entries.includes(ownDraft);
+          const replacingOwnDraft = ownDraft !== undefined;
           const receipt = list.progress.saved;
           const canFollowReceipt = receipt?.snapshot === knownDisk && (replacingOwnDraft || !receipt.hasReadback());
+          const canFollowDraft = replacingOwnDraft && current.baseline !== null
+            && entitySnapshot(current.baseline, entry.entityPath) === knownDisk;
           const values = listValues(disk, entry);
           if (sameEntries(entry.nextValue as string[], values)) {
             if (replacingOwnDraft) current.revert(ownDraft.id);
@@ -554,7 +569,7 @@ function submitEdit(
             }
             return 'automatic' as const;
           }
-          if (!canFollowReceipt && (clashes.length > 0 || !sameEntries(list.intent.baseline, values))) {
+          if (!canFollowReceipt && !canFollowDraft && (clashes.length > 0 || !sameEntries(list.intent.baseline, values))) {
             return warn(i18n.t('home.pendingHotConflict'));
           }
           if (replacingOwnDraft) return manualDraft();
@@ -575,7 +590,9 @@ function submitEdit(
         }
         if (outcome.status === 'blockedByPending') return warn(i18n.t('home.pendingEditBlocked'));
         if (outcome.status === 'rejected') {
-          return failed(configRejectionText('errors.configEditRejected', outcome.reasons, i18n.t), list !== undefined);
+          const description = configRejectionText('errors.configEditRejected', outcome.reasons, i18n.t);
+          // The settings row adds its own failure summary and displays only the first line.
+          return failed(description, list !== undefined, list ? description.split('\n')[1] : undefined);
         }
         if (outcome.status !== 'saved') return failed(i18n.t('errors.operationFailed'), true);
         if (queued) queued.committedVersion = outcome.version;

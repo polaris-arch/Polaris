@@ -238,12 +238,15 @@ export function useConfig(): UseConfigResult {
         entityPath: [key], nextValue: value };
     });
     const listEdit = options?.listEdit;
+    let listError: string | undefined;
     const stagedResult = first
-      ? await (listEdit ? submitList(first, listEdit, refreshList) : submitEdit(first, ...related))
+      ? await (listEdit ? submitList(first, listEdit, refreshList, detail => { listError = detail; }) : submitEdit(first, ...related))
       : null;
-    const stagedError = options?.throwOnError && stagedResult === 'ignored'
-      ? new Error(tRef.current('common.saveFailed'))
-      : null;
+    let stagedError: Error | null = null;
+    if (options?.throwOnError && stagedResult === 'ignored') {
+      const summary = tRef.current('common.saveFailed');
+      stagedError = new Error(listEdit ? (listError === summary ? undefined : listError) : summary);
+    }
     if (Object.keys(direct).length === 0) {
       if (stagedError) throw stagedError;
       return;
