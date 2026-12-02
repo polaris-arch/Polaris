@@ -15,10 +15,10 @@ import { MobileSelect as AppSelect } from '../MobileSelect';
  * 错误、禁用原因与动态状态不经过这条折叠通道。
  */
 
-import { useEffect, useId, useRef, useState, type CSSProperties, type PointerEventHandler, type ReactElement, type ReactNode } from 'react';
+import { useEffect, useId, useState, type CSSProperties, type PointerEventHandler, type ReactElement, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { revealElement, useRevealAfterCommit } from '@/components/reveal';
-import { listEntryRow, listEntryRows, listEntrySources, sameListEntryRows, nextListEntryDraft, nonBlankListEntryRows, listEditReadbackSeed, submitListEdit, importListEntryRows, listEntryAcceptance, type ListEditIntent, type ListEditState, type ListEntryAcceptance, type ListEntrySource, type ListEntryRow } from '@/domain/list-entries';
+import { useListEditor, type ListEditorOptions } from '@/components/use-list-editor';
 import { useWriteError } from './write-feedback';
 
 /* ── 尺度：几何 px（不随 Dynamic Type 缩放），排版 rem（随缩放）── 与 mobile.css 头注同一口径 ── */
@@ -416,6 +416,7 @@ export function MobileTextInput({
   inputMode,
   type,
   invalid,
+  describedBy,
   mono,
 }: {
   value: string;
@@ -427,6 +428,7 @@ export function MobileTextInput({
   inputMode?: 'numeric' | 'url' | 'text';
   type?: 'text' | 'password';
   invalid?: boolean;
+  describedBy?: string;
   mono?: boolean;
 }): ReactElement {
   return (
@@ -435,12 +437,16 @@ export function MobileTextInput({
       value={value}
       aria-label={ariaLabel}
       aria-invalid={invalid || undefined}
+      aria-describedby={describedBy}
       placeholder={placeholder}
       inputMode={inputMode}
       onChange={(e) => onChange(e.currentTarget.value)}
       onBlur={onCommit}
       onKeyDown={(e) => {
-        if (e.key === 'Enter' && !e.nativeEvent.isComposing && e.keyCode !== 229) e.currentTarget.blur();
+        if (e.key === 'Enter' && !e.nativeEvent.isComposing && e.keyCode !== 229) {
+          e.preventDefault();
+          e.currentTarget.blur();
+        }
       }}
       style={{
         ...FIELD,
@@ -477,32 +483,9 @@ export function MobileButton({
   );
 }
 
-/**
- * 字符串清单编辑器（移动端）—— 桌面 `screens/settings/ListEditor.tsx` 的对位。
- *
- * # 为什么不 import 桌面那一个
- *
- * 它 import `./Primitives` → `dialogs/Csel`，而那一族的外观**全部**落在 `prototype.css` /
- * `components.css` 上 —— 那是契约 A1 禁止进入移动入口的层叠链。照搬会得到一堆没有样式的裸控件。
- * **但去重与草稿规则一个字都不重写**：`parseBulkEntries` / `sameEntries` / `nextDraft` 三条
- * 2026-09-06 已经搬进 `@/domain/list-entries`，两端读同一份（那正是本仓在 DNS 预设表上
- * 吃过一次的亏 —— 两份实现必然各自漂移）。
- *
- * # 草稿 + 失焦提交（与本屏三个文本框同一条口径）
- *
- * 打字**只动草稿**：逐键写盘会让中间态真的落进配置，且代理运行时每个字符触发一次整核重启评估。
- * 删除 / 批量导入是**离散动作**，立即提交，但一律基于**草稿**而非 `value` ——
- * 基于后者会把另一行里还没提交的编辑一起丢掉（桌面那份的原话，同一个坑）。
- *
- * `nextDraft` 那条守卫也照搬：外部刷新（托盘 / 备份恢复 / 另一屏保存）不许打断正在敲字的人。
- */
+/** Mobile controls for the shared list editing behavior. */
 export function MobileListEditor({
   id,
-  value,
-  entryIds,
-  entryContextKey,
-  keepBlankRowsLocal = false,
-  onChange,
   placeholder,
   ariaLabel,
   addLabel,
@@ -512,16 +495,10 @@ export function MobileListEditor({
   confirmLabel,
   cancelLabel,
   emptyLabel,
-  entryIdentity,
-  onValidate,
-}: {
+  invalidEntryMessage,
+  ...options
+}: ListEditorOptions & {
   id: string;
-  value: readonly string[];
-  entryIds?: readonly (string | undefined)[];
-  /** Invalidates transient selection provenance after an external selection change. */
-  entryContextKey?: string;
-  keepBlankRowsLocal?: boolean;
-  onChange: (next: string[], entryIds: readonly (string | undefined)[], sources: readonly ListEntrySource[], context?: unknown, intent?: ListEditIntent) => unknown;
   placeholder?: string;
   ariaLabel: string;
   addLabel: string;
@@ -530,161 +507,84 @@ export function MobileListEditor({
   removeLabel: string;
   confirmLabel: string;
   cancelLabel: string;
-  /** 空清单时的一句话。**不是缺席声明** —— 清单可编辑，只是现在是空的。 */
   emptyLabel: string;
-  entryIdentity?: (value: string) => string;
-  onValidate?: (value: readonly string[]) => void;
 }): ReactElement {
-  const incoming = listEntryRows(value, entryIds);
-  const [draft, setDraft] = useState<readonly ListEntryRow[]>(incoming);
-  const seeded = useRef<readonly ListEntryRow[]>(incoming);
-  const acceptedRef = useRef<ListEntryAcceptance | undefined>(undefined);
-  const continuationRef = useRef<unknown>(undefined);
-  const editorRef = useRef<HTMLDivElement>(null);
-  const committingAction = useRef(false);
-  const listEdit = useRef<ListEditState>({});
-  const contextKeyRef = useRef(entryContextKey);
-  useEffect(() => {
-    const seed = seeded.current;
-    const accepted = acceptedRef.current;
-    const matching = accepted && sameListEntryRows(accepted.canonical, incoming);
-    // An intermediate saved snapshot is a new baseline, but must not reopen an in-flight deletion.
-    const readbackSeed = listEditReadbackSeed(listEdit.current, keepBlankRowsLocal ? nonBlankListEntryRows(incoming) : incoming);
-    if (readbackSeed !== null) {
-      setDraft((cur) => nextListEntryDraft(cur, readbackSeed ?? seed, incoming, accepted, keepBlankRowsLocal));
-    }
-    if (accepted && matching) {
-      continuationRef.current = accepted.contextKey === entryContextKey ? accepted.context : undefined;
-      if (acceptedRef.current === accepted) acceptedRef.current = undefined;
-    } else if (contextKeyRef.current !== entryContextKey || !sameListEntryRows(seed, incoming)) {
-      continuationRef.current = undefined;
-      // Keep pending identity/selection bindings through older props. A pool
-      // different from the pending result invalidates its selection origins.
-      if (accepted && contextKeyRef.current !== entryContextKey && accepted.contextKey !== entryContextKey) {
-        acceptedRef.current = { ...accepted, context: undefined };
-      }
-    }
-    contextKeyRef.current = entryContextKey;
-    seeded.current = incoming;
-  }, [value, entryIds, entryContextKey, keepBlankRowsLocal]);
-
-  const [importOpen, setImportOpen] = useState(false);
-  const [importDraft, setImportDraft] = useState('');
-
-  function accept(result: unknown, submitted: readonly ListEntryRow[]) {
-    if (entryIds === undefined) return; // Legacy void/async callbacks are unchanged.
-    const accepted = listEntryAcceptance(result, submitted);
-    if (!accepted) return; // A rejected newer commit cannot retire an older valid receipt.
-    if (sameListEntryRows(accepted.canonical, incoming)) {
-      setDraft((cur) => nextListEntryDraft(cur, incoming, incoming, accepted));
-      continuationRef.current = accepted.contextKey === entryContextKey ? accepted.context : undefined;
-      acceptedRef.current = undefined;
-    } else {
-      acceptedRef.current = accepted;
-    }
-  }
-
-  function commit(next: readonly ListEntryRow[]): void {
-    setDraft(next);
-    const submitted = keepBlankRowsLocal ? nonBlankListEntryRows(next) : next;
-    const baseline = keepBlankRowsLocal ? nonBlankListEntryRows(incoming) : incoming;
-    const values = submitted.map((row) => row.value);
-    onValidate?.(values);
-    if (keepBlankRowsLocal) {
-      submitListEdit(listEdit.current, submitted, baseline,
-        (intent) => onChange(values, [], [], undefined, intent));
-    } else if (!sameListEntryRows(submitted, baseline)) {
-      const result = onChange(values, submitted.map((row) => row.id), listEntrySources(submitted), continuationRef.current);
-      accept(result, submitted);
-    }
-  }
-
-  function focusedRowInput() {
-    const active = document.activeElement;
-    return active instanceof HTMLInputElement && editorRef.current?.contains(active) ? active : null;
-  }
-
-  const keepRowFocus: PointerEventHandler<HTMLButtonElement> = (event) => {
-    if (keepBlankRowsLocal && event.button === 0 && focusedRowInput()) event.preventDefault();
-  };
-
-  function commitAction(next: readonly ListEntryRow[]) {
-    if (keepBlankRowsLocal) {
-      committingAction.current = true;
-      focusedRowInput()?.blur();
-      committingAction.current = false;
-    }
-    commit(next);
-  }
-
-  function add() {
-    const next = [...draft, listEntryRow('')];
-    if (keepBlankRowsLocal) setDraft(next);
-    else commit(next);
-  }
+  const { t } = useTranslation();
+  const errorId = useId();
+  const editor = useListEditor(options);
+  const invalidMessage = invalidEntryMessage ?? t('settings.listEntryInvalid');
 
   return (
-    <div className="m-item-grid" data-list-editor={id} ref={editorRef}
-      data-ios-edge-back-blocked={importDraft.length > 0 ? '' : undefined}>
-      {draft.length === 0 && <span className="m-item-grid-full" style={ROW_DESC}>{emptyLabel}</span>}
-      {draft.map((entry, index) => (
-        <div className="m-list-entry" key={entryIds !== undefined || keepBlankRowsLocal ? entry.key : index}>
-          <MobileTextInput
-            mono
-            value={entry.value}
-            ariaLabel={ariaLabel}
-            placeholder={placeholder}
-            onChange={(next) => setDraft((cur) => cur.map((row, i) => (i === index ? { ...row, value: next } : row)))}
-            onCommit={() => { if (!committingAction.current) commit(draft); }}
-          />
-          <button
-            type="button"
-            className="m-settings-list-remove"
-            aria-label={removeLabel}
-            onPointerDown={keepRowFocus}
-            onClick={() => commitAction(draft.filter((_, i) => i !== index))}
-          >
-            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth={1.8} aria-hidden="true">
-              <path d="M5 5l14 14M19 5L5 19" />
-            </svg>
-          </button>
-        </div>
-      ))}
+    <div className="m-item-grid" data-list-editor={id} ref={editor.editorRef}
+      data-ios-edge-back-blocked={editor.importDraft.length > 0 ? '' : undefined}>
+      {editor.draft.length === 0 && <span className="m-item-grid-full" style={ROW_DESC}>{emptyLabel}</span>}
+      {editor.draft.map(entry => {
+        const invalid = editor.errors.has(entry.key);
+        return (
+          <div className="m-item-grid-full" key={entry.key} data-list-row={entry.key}
+            onKeyDown={(event) => {
+              if (event.key === 'Escape' && !event.nativeEvent.isComposing && editor.cancelEdit(entry.key)) event.stopPropagation();
+            }}>
+            <div className="m-list-entry">
+              <MobileTextInput
+                mono
+                value={entry.value}
+                ariaLabel={ariaLabel}
+                placeholder={placeholder}
+                invalid={invalid}
+                describedBy={invalid ? errorId + entry.key : undefined}
+                onChange={(next) => editor.editRow(entry.key, next)}
+                onCommit={() => editor.commitRow(entry)}
+              />
+              <button
+                type="button"
+                className="m-settings-list-remove"
+                aria-label={removeLabel}
+                onPointerDown={editor.keepRowFocus}
+                onClick={() => editor.remove(entry.key)}
+              >
+                <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth={1.8} aria-hidden="true">
+                  <path d="M5 5l14 14M19 5L5 19" />
+                </svg>
+              </button>
+            </div>
+            {invalid && (
+              <div className="m-form-err">
+                <span id={errorId + entry.key} role="alert">
+                  {editor.errors.get(entry.key) === 'duplicate' ? t('settings.listEntryDuplicate')
+                    : entry.value.trim() ? invalidMessage : t('settings.listEntryRequired')}
+                </span>
+                <MobileButton onPointerDown={editor.keepRowFocus} onClick={() => editor.cancelEdit(entry.key)}>{cancelLabel}</MobileButton>
+              </div>
+            )}
+          </div>
+        );
+      })}
       <div className="m-item-grid-full" style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
-        <MobileButton onClick={add}>{addLabel}</MobileButton>
-        <MobileButton onClick={() => setImportOpen((v) => !v)}>{importLabel}</MobileButton>
+        <MobileButton onPointerDown={editor.keepRowFocus} onClick={editor.add} disabled={editor.addDisabled}>{addLabel}</MobileButton>
+        <MobileButton onClick={editor.toggleImport} disabled={editor.importDisabled}>{importLabel}</MobileButton>
       </div>
-      {importOpen && (
+      {editor.importOpen && (
         <div className="m-item-grid-full" style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
           <textarea
+            ref={editor.importRef}
             rows={4}
-            value={importDraft}
+            value={editor.importDraft}
             aria-label={importLabel}
+            aria-invalid={(editor.importError === 'entry' || editor.importError === 'duplicate') || undefined}
+            aria-describedby={editor.importError ? errorId + 'import' : undefined}
             placeholder={placeholder}
-            onChange={(e) => setImportDraft(e.currentTarget.value)}
+            onChange={(e) => editor.changeImport(e.currentTarget.value)}
             style={{ ...FIELD, fontFamily: 'var(--mono)', minHeight: 'auto', resize: 'vertical' }}
           />
           <span style={ROW_DESC}>{importHint}</span>
+          {editor.importError && <span className="m-form-err" id={errorId + 'import'} role="alert">
+            {editor.importError === 'entry' ? invalidMessage
+              : t(editor.importError === 'pending' ? 'settings.listImportPending' : 'settings.listImportDuplicate')}
+          </span>}
           <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
-            <MobileButton
-              tone="primary"
-              onPointerDown={keepRowFocus}
-              onClick={() => {
-                commitAction(importListEntryRows(importDraft, draft, undefined, entryIdentity));
-                setImportDraft('');
-                setImportOpen(false);
-              }}
-            >
-              {confirmLabel}
-            </MobileButton>
-            <MobileButton
-              onClick={() => {
-                setImportDraft('');
-                setImportOpen(false);
-              }}
-            >
-              {cancelLabel}
-            </MobileButton>
+            <MobileButton tone="primary" onClick={editor.applyImport} disabled={!editor.importDraft.trim()}>{confirmLabel}</MobileButton>
+            <MobileButton onClick={editor.cancelImport}>{cancelLabel}</MobileButton>
           </div>
         </div>
       )}

@@ -44,7 +44,7 @@ use polaris_helper_proto::Platform;
 use super::custom_rule_files::{custom_rule_file_base, plan_custom_rule, uses_fake_ip, RulePlan};
 use super::helpers::{
     effective_custom_rules, get_domestic_resolver_tag, get_node_resolver_tag, is_ipv4_host,
-    is_ipv6_host, NodeResolverCtx, DOMESTIC_BANK_AND_STOCK_DOMAINS,
+    is_ipv6_host, normalize_dns_suffix, NodeResolverCtx, DOMESTIC_BANK_AND_STOCK_DOMAINS,
 };
 use crate::user_config::builtin_geo_rulesets::{find_builtin, resolve_builtin_rule_set_ref_meta};
 
@@ -1332,15 +1332,14 @@ pub fn build_dns_config(
                 // Older saves and imports can contain whitespace or empty editor rows.
                 let domains = fake_ip_filter_list
                     .iter()
-                    .map(|domain| domain.trim())
-                    .filter(|domain| !domain.is_empty());
+                    .filter_map(|domain| normalize_dns_suffix(domain));
                 let (captive, others): (Vec<_>, Vec<_>) =
-                    domains.partition(|domain| captive_set.contains(domain));
+                    domains.partition(|domain| captive_set.contains(domain.as_str()));
                 if !captive.is_empty() {
                     dns_rules.push(DnsRule {
                         rule_set: None,
                         query_type: None,
-                        domain: Some(captive.into_iter().map(str::to_owned).collect()),
+                        domain: Some(captive),
                         domain_suffix: None,
                         domain_keyword: None,
                         domain_regex: None,
@@ -1361,7 +1360,18 @@ pub fn build_dns_config(
                         rule_set: None,
                         query_type: None,
                         domain: None,
-                        domain_suffix: Some(others.into_iter().flat_map(with_dot_prefix).collect()),
+                        domain_suffix: Some(
+                            others
+                                .into_iter()
+                                .flat_map(|domain| {
+                                    if domain.starts_with('.') {
+                                        vec![domain]
+                                    } else {
+                                        with_dot_prefix(&domain)
+                                    }
+                                })
+                                .collect(),
+                        ),
                         domain_keyword: None,
                         domain_regex: None,
                         source_mac_address: None,

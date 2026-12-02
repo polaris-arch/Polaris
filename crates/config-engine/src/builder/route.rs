@@ -25,7 +25,8 @@ use crate::builder::endpoint_routes::{
 use crate::builder::helpers::{
     apply_rule_set_prune, effective_app_rules, effective_custom_rules,
     get_custom_domestic_dns_endpoint, get_required_geo_categories, host_to_exclude_cidr,
-    is_ipv4_host, is_ipv6_host, probe_pool_inbound_tag, DOMESTIC_BANK_AND_STOCK_DOMAINS,
+    is_ipv4_host, is_ipv6_host, normalize_dns_suffix, probe_pool_inbound_tag,
+    DOMESTIC_BANK_AND_STOCK_DOMAINS,
 };
 use crate::builder::subscription_guard::subscription_update_route_rules;
 use crate::singbox::{OneOrMany, RouteConfig, RouteRule, RuleSet};
@@ -598,8 +599,7 @@ pub fn build_route_config_with_report(
             // 用户编辑过 → 以用户的为准（空清单 = 用户清空了，等于不拦，尊重之）。
             Some(list) => list
                 .iter()
-                .map(|s| s.trim().to_ascii_lowercase())
-                .filter(|s| !s.is_empty())
+                .filter_map(|suffix| normalize_dns_suffix(suffix))
                 .collect(),
             None => DEFAULT_BROWSER_DOH_SUFFIXES
                 .iter()

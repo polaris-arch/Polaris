@@ -1,30 +1,4 @@
-/**
- * ListEditor 的 draft + onBlur —— 守「逐键落盘」这个缺陷的根因。
- *
- * # 缺陷
- *
- * 旧实现的行输入是受控 `onChange` **立刻回调父级**：`update(idx,v) → onChange(copy)` →
- * `useConfig().update` 漏斗 → `editRoute` → `stage()`。于是**每敲一个字符**跑一遍
- * sanitize+validate、一次原子写盘（tmp+rename）、一次 `broadcast_config_changed` →
- * 一次 `spawn(switch_mode)`。本组件是 7 个挂点的共同源头（`bypassLANList` ×2 /
- * `tunConfig` ×3 / `dnsConfig` / `fakeIpFilterList`，全部落在 29 个核心键内 ⇒ 真进暂存）。
- *
- * `SettingsDns.tsx:235-265` 的三个文本框当初正是这个毛病、已改成 draft+onBlur（那里的头注写着），
- * 本组件是唯一没跟上的。修法**照抄那一套**，不发明第二套。
- *
- * # 射程：为什么这里只测纯函数
- *
- * 本仓 vitest 跑 `environment: 'node'` 且**刻意不装 jsdom / testing-library**
- * （`initial-tab-first-frame.test.tsx` 头注明写「别为这道门破例」）。组件级门的既有手段是
- * `react-dom/server` 的 SSR —— 而 SSR **不跑 effect、也无从派发 onChange/onBlur 事件**，
- * 所以「敲字符不写盘、blur 才写盘」这条交互**在本仓结构上无法单测**。
- *
- * 故这里的分工是：
- *  - 把最容易写错的一格（外部刷新时草稿取什么值）抽成纯函数 `nextDraft`，在此穷举；
- *  - 用下面那组**接线守卫**钉住「行输入的 onChange 不得碰父级、onBlur 必须提交」这个形态；
- *  - 交互本身如实标注为真机确认项（见交付说明），不造一道跑不到那一步的门。
- */
-import { readFileSync } from 'node:fs';
+// The browser exercises edit gestures; these tests cover list readback and inventory transactions.
 import { describe, it, expect } from 'vitest';
 import { nextDraft, sameEntries, type ListEditorProps } from './ListEditor';
 import { editNodeResolverInventory } from './settings-dns-logic';
@@ -75,26 +49,6 @@ describe('nextDraft —— 外部改动到达时草稿取什么值', () => {
     expect(nextDraft(empty, empty, [])).toBe(empty);
     const incoming: string[] = [];
     expect(nextDraft(['a'], ['a'], incoming)).toBe(incoming); // 外部把列表清空了，用户没在编辑 → 跟随
-  });
-});
-
-/**
- * **接线守卫** —— 纯函数对 ≠ 组件真的这么接。交互测不了（见文件头），这组就是替代品：
- * 它钉住的是「打字的那条路上没有父级 onChange」这个**形态**。
- */
-describe('接线：行输入打字不得碰父级，blur 才提交', () => {
-  /** 去注释后再扫：本文件与组件头注都逐字写着旧形态 `onChange(copy)`，扫原文会被说明文字误伤。 */
-  const SRC = readFileSync(new URL('./ListEditor.tsx', import.meta.url), 'utf8')
-    .replace(/\/\*[\s\S]*?\*\//g, '')
-    .replace(/^[ \t]*\/\/.*$/gm, '');
-
-  // `editRow` 是唯一不提交的写入口；它绝不能调 commit/onChange，否则等于没改。
-  it('editRow 内不得出现 commit / onChange', () => {
-    const body = SRC.slice(SRC.indexOf('function editRow('));
-    const end = body.indexOf('\n  }');
-    const editRowBody = body.slice(0, end);
-    expect(editRowBody).not.toContain('commit(');
-    expect(editRowBody).not.toContain('onChange(');
   });
 });
 
@@ -290,23 +244,4 @@ describe('identified editor acceptance composed with real inventory transactions
     }
   });
 
-  it('both editors wire source bindings, same-seed adoption and external selection invalidation identically', () => {
-    for (const path of ['./ListEditor.tsx', '../../../mobile/settings/SettingsChrome.tsx']) {
-      const source = readFileSync(new URL(path, import.meta.url), 'utf8');
-      expect(source).toContain('submitted.map((row) => row.id), listEntrySources(submitted), continuationRef.current');
-      expect(source).toContain('{ ...row, value: next }');
-      expect(source).toContain('if (entryIds === undefined) return;');
-      expect(source).toContain('listEntryAcceptance(result, submitted)');
-      expect(source).toContain('if (!accepted) return;');
-      expect(source).toContain('sameListEntryRows(accepted.canonical, incoming)');
-      expect(source).toContain('nextListEntryDraft(cur, incoming, incoming, accepted)');
-      expect(source).toContain('nextListEntryDraft(cur, readbackSeed ?? seed, incoming, accepted, keepBlankRowsLocal)');
-      expect(source).toContain('accepted.contextKey === entryContextKey ? accepted.context : undefined');
-      expect(source).toContain('contextKeyRef.current !== entryContextKey');
-      expect(source).toContain('accepted.contextKey !== entryContextKey');
-      expect(source).toMatch(/key=\{entryIds !== undefined \|\| keepBlankRowsLocal \? entry.key : (?:idx|index)\}/);
-      expect(source).not.toContain('await onChange');
-      expect(source).not.toContain('.then(');
-    }
-  });
 });

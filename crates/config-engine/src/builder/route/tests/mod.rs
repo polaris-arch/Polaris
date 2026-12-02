@@ -557,12 +557,16 @@ fn browser_doh_block_emits_only_when_switched_on() {
 
     // 开 + 用户自定清单 → 以用户的为准（并归一化）。
     let mut custom = on.clone();
-    custom.browser_doh_list = Some(vec!["  DNS.Google  ".into(), String::new()]);
+    custom.browser_doh_list = Some(vec![
+        "  DNS.Google.  ".into(),
+        " .Resolver.Example. ".into(),
+        String::new(),
+    ]);
     let hits = doh_rules(&custom);
     assert_eq!(hits.len(), 2);
     assert_eq!(
         hits[0].domain_suffix.as_deref(),
-        Some(["dns.google".to_string()].as_slice()),
+        Some(["dns.google".to_string(), ".resolver.example".to_string()].as_slice()),
         "用户清单未被 trim/小写归一化，或没盖过内置起点"
     );
 

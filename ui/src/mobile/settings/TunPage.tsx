@@ -1,4 +1,4 @@
-import type { ListEditIntent } from '@/domain/list-entries';
+import { inboundExcludeIdentity, bypassEntryIdentity, isValidMobileBypassEntry, isValidInboundExcludeEntry, type ListEditIntent } from '@/domain/list-entries';
 /**
  * 设置 → TUN（移动端）。桌面对照：`components/screens/settings/SettingsTun.tsx`（四块）。
  *
@@ -288,6 +288,9 @@ export function TunPage({ config, update, commit }: MobileSettingsPageProps): Re
             control={
               <MobileListEditor
                 id="tun-bypass-lan-list"
+                validateEntry={isValidMobileBypassEntry}
+                entryIdentity={bypassEntryIdentity}
+                invalidEntryMessage={t('settings.tun.bypassEntryInvalid')}
                 keepBlankRowsLocal
                 value={bypassList}
                 onChange={(next, _ids, _sources, _context, listEdit) => commit(
@@ -317,6 +320,9 @@ export function TunPage({ config, update, commit }: MobileSettingsPageProps): Re
           control={
             <MobileListEditor
               id="tun-inbound-exclude"
+              validateEntry={isValidInboundExcludeEntry}
+              entryIdentity={inboundExcludeIdentity}
+              invalidEntryMessage={t('settings.tun.inboundExcludeEntryInvalid')}
               keepBlankRowsLocal
               value={inboundExcludeCidrs}
               onChange={(next, _ids, _sources, _context, listEdit) => commitInboundExclude(next, listEdit)}

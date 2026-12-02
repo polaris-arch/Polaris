@@ -23,11 +23,13 @@ import { MobileInfo } from '../MobileInfo';
  *  3. 不可用原因的**措辞**换成手机上的那一句（`network-profile-copy#mobileReasonKey`，原因码不变）。
  */
 
-import { useState, type ReactElement } from 'react';
+import { useRef, useState, type ReactElement } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { NetworkProbeSource, NetworkProfile, UserConfig } from '@/contracts/types';
+import { isValidIpCidr } from '@/domain/rules';
 import {
   buildNetworkProfile,
+  isValidSearchDomain,
   probeDisplay,
   probeInputsDiffer,
   probeWarningKey,
@@ -135,6 +137,8 @@ function ProfileForm({
   const [name, setName] = useState(base?.name ?? '');
   const [cidrs, setCidrs] = useState<string[]>(() => [...(base?.match.dnsServerCidrs ?? [])]);
   const [domains, setDomains] = useState<string[]>(() => [...(base?.match.searchDomains ?? [])]);
+  const pendingCidrs = useRef<(() => void) | null>(null);
+  const pendingDomains = useRef<(() => void) | null>(null);
   const [probe, setProbe] = useState<NetworkProbeSource>(base?.probe ?? 'auto');
   const [enabled, setEnabled] = useState(base?.enabled ?? true);
   const [dirty, setDirty] = useState(false);
@@ -158,7 +162,7 @@ function ProfileForm({
 
   const requestClose = (): void => {
     if (submitting) return;
-    if (!dirty) {
+    if (!dirty && !pendingCidrs.current && !pendingDomains.current) {
       closeInstance(instanceId);
       return;
     }
@@ -179,6 +183,8 @@ function ProfileForm({
 
   const submit = (): void => {
     if (submitting) return;
+    const focusPending = pendingCidrs.current ?? pendingDomains.current;
+    if (focusPending) { focusPending(); return; }
     const invalid = validateNetworkProfileDraft({ name, cidrs, domains });
     setError(invalid);
     if (invalid !== null) return;
@@ -267,6 +273,8 @@ function ProfileForm({
         <MobileListEditor
           id="mnp-cidrs"
           value={cidrs}
+          validateEntry={isValidIpCidr}
+          onPendingChange={(focus) => { pendingCidrs.current = focus; }}
           onChange={(next) => {
             setCidrs(next);
             touch();
@@ -286,6 +294,8 @@ function ProfileForm({
         <MobileListEditor
           id="mnp-domains"
           value={domains}
+          validateEntry={isValidSearchDomain}
+          onPendingChange={(focus) => { pendingDomains.current = focus; }}
           onChange={(next) => {
             setDomains(next);
             touch();

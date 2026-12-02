@@ -1,3 +1,4 @@
+import { bypassEntryIdentity, isValidBypassEntry } from '@/domain/list-entries';
 import type { UseConfigResult } from './use-config';
 import { isSpeedTestUrl, speedTestUrlInvalid as invalidSpeedUrl, adoptSpeedTestUrlDraft } from '@/domain/periodic-speed-test';
 import { SavedAutoSelectControls } from '@/mobile/SavedAutoSelectControls';
@@ -431,6 +432,9 @@ export default function SettingsNetwork({ config, update }: SettingsNetworkProps
             >
               <ListEditor
                 id="le-bypass"
+                validateEntry={isValidBypassEntry}
+                entryIdentity={bypassEntryIdentity}
+                invalidEntryMessage={t('settings.network.bypassEntryInvalid')}
                 keepBlankRowsLocal
                 value={bypassList}
                 onChange={(next, _ids, _sources, _context, listEdit) =>

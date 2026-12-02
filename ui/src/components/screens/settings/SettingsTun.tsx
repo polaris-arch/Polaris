@@ -1,3 +1,4 @@
+import { inboundExcludeIdentity, bypassEntryIdentity, isValidBypassEntry, isValidInboundExcludeEntry } from '@/domain/list-entries';
 import type { UseConfigResult } from './use-config';
 /**
  * SettingsTun —— TUN 子页（原型 [data-sec="tun"] L2221-2266）。
@@ -442,6 +443,9 @@ export default function SettingsTun({ config, update }: SettingsTunProps) {
           >
             <ListEditor
               id="cidr-list"
+              validateEntry={isValidBypassEntry}
+              entryIdentity={bypassEntryIdentity}
+              invalidEntryMessage={t('settings.network.bypassEntryInvalid')}
               keepBlankRowsLocal
               value={bypassList}
               onChange={(next, _ids, _sources, _context, listEdit) =>
@@ -482,6 +486,9 @@ export default function SettingsTun({ config, update }: SettingsTunProps) {
           </div>
           <ListEditor
             id="inbound-cidr-list"
+            validateEntry={isValidInboundExcludeEntry}
+            entryIdentity={inboundExcludeIdentity}
+            invalidEntryMessage={t('settings.tun.inboundExcludeEntryInvalid')}
             keepBlankRowsLocal
             value={inboundExcludeCidrs}
             onChange={(next, _ids, _sources, _context, listEdit) =>
@@ -577,6 +584,7 @@ export default function SettingsTun({ config, update }: SettingsTunProps) {
             >
               <ListEditor
                 id="neighbor-domain-list"
+                validateEntry={isValidNeighborDomain}
                 value={neighborDomains}
                 onChange={(next) => patchTun({ neighborDomains: next })}
                 placeholder=".lan"
@@ -638,6 +646,7 @@ export default function SettingsTun({ config, update }: SettingsTunProps) {
                 >
                   <ListEditor
                     id="mac-filter-list"
+                    validateEntry={isValidMacAddress}
                     value={macFilterList}
                     onChange={(next) => patchTun({ macFilterList: next })}
                     placeholder="00:11:22:33:44:55"

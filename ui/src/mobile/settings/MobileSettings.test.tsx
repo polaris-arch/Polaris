@@ -2047,58 +2047,6 @@ describe('⑫ter 连入来源排除：配置里在、界面上也看得见了（
     expect(src).toMatch(/filter\(\(s\)\s*=>\s*s\s*!==\s*''\)/);
   });
 
-  /** Follow imported calls inside the actual editor, allowing import aliases.
-   * A helper name in a comment/import without a call does not satisfy this gate. */
-  function sharedEditorCalls(file: string, source: string, component: string): Set<string> {
-    const sf = ts.parseSourceFile(file, source);
-    const imported = new Map<string, string>();
-    for (const node of sf.statements) {
-      if (!ts.isImportDeclaration(node) || !ts.isStringLiteral(node.moduleSpecifier) ||
-          node.moduleSpecifier.text !== '@/domain/list-entries') continue;
-      const bindings = node.importClause?.namedBindings;
-      if (bindings && ts.isNamedImports(bindings)) {
-        for (const binding of bindings.elements) imported.set(binding.name.text, (binding.propertyName ?? binding.name).text);
-      }
-    }
-    const editor = sf.statements.find((node) => ts.isFunctionDeclaration(node) && node.name?.text === component);
-    const calls = new Set<string>();
-    const walk = (node: ts.Node): void => {
-      if (ts.isCallExpression(node) && ts.isIdentifier(node.expression)) {
-        const name = imported.get(node.expression.text);
-        if (name) calls.add(name);
-      }
-      ts.forEachChild(node, walk);
-    };
-    if (editor) walk(editor);
-    return calls;
-  }
-
-  it('🔴 去重与草稿规则不重写：两端实际编辑器调用同一 identified 共享链', () => {
-    const mobileFile = join(HERE, 'SettingsChrome.tsx');
-    const mobileSource = readFileSync(mobileFile, 'utf8');
-    const desktopFile = join(UI_SRC, 'components/screens/settings/ListEditor.tsx');
-    for (const [file, source, component] of [
-      [mobileFile, mobileSource, 'MobileListEditor'],
-      [desktopFile, readFileSync(desktopFile, 'utf8'), 'ListEditor'],
-    ]) {
-      const calls = sharedEditorCalls(file, source, component);
-      for (const helper of ['importListEntryRows', 'nextListEntryDraft', 'listEntrySources']) {
-        expect(calls.has(helper), `${component} 没有实际调用共享 ${helper}`).toBe(true);
-      }
-    }
-    const chrome = stripComments(mobileSource);
-    // 保留移动端不能牵进桌面呈现链的原契约（A1）。
-    expect(chrome).not.toContain('screens/settings/ListEditor');
-    expect(chrome).not.toContain('screens/settings/Primitives');
-  });
-
-  it('反向对照：只留共享 import、拔掉真实导入调用会被接线门识别', () => {
-    const source = readFileSync(join(HERE, 'SettingsChrome.tsx'), 'utf8');
-    const unwired = source.replace('importListEntryRows(importDraft, draft, undefined, entryIdentity)', 'draft');
-    expect(unwired).not.toBe(source);
-    expect(sharedEditorCalls('synthetic-mobile-list-unwired.tsx', unwired, 'MobileListEditor').has('importListEntryRows')).toBe(false);
-  });
-
   it('共享清单链保留普通导入的去重、空占位、max 与未提交编辑', () => {
     const seed = listEntryRows(['Example.com', '']);
     const imported = importListEntryRows('EXAMPLE.COM,new.example,overflow.example', seed, 3);

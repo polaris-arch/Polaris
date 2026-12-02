@@ -28,6 +28,276 @@ async function open(page: Page, unsupported = true) {
   await expect(page.locator('.statusbar')).toBeVisible();
 }
 
+for (const mobile of [false, true]) {
+  test(`settings lists submit only the confirmed values (${mobile ? 'mobile' : 'desktop'})`, async ({ page }) => {
+    await page.route('**/*', route => new URL(route.request().url()).hostname === '127.0.0.1'
+      ? route.continue() : route.abort());
+    await page.setViewportSize(mobile ? { width: 390, height: 844 } : { width: 1280, height: 850 });
+    await page.goto(`/harness.html?settings-list-fixture=${mobile ? 'mobile' : 'desktop&ui-layout-fixture=1'}`);
+    if (mobile) {
+      await page.getByRole('button', { name: 'Settings', exact: true }).click();
+      await page.getByRole('button', { name: 'DNS', exact: true }).click();
+      await page.getByRole('button', { name: /^Domains that skip FakeIP/ }).click();
+    } else {
+      await expect(page.locator('.statusbar')).toBeVisible();
+      await page.evaluate(() => window.__uiLayoutHarness.language('en-US'));
+      await page.getByRole('button', { name: 'DNS', exact: true }).click();
+      await page.getByText('System protection rules', { exact: true }).click();
+      await page.locator('#fold-fakeip-filter summary').click();
+    }
+
+    const editor = mobile ? page.locator('[data-list-editor="fakeip-filter-entries"]')
+      : page.locator('#fold-fakeip-filter');
+    const rows = editor.locator('[data-list-row] input');
+    const add = editor.getByRole('button', { name: 'Add domain' });
+    const input = editor.getByRole('textbox', { name: 'Bulk import' });
+    type ListConfig = {
+      fakeIpFilterList?: string[];
+      bypassLANList?: string[];
+      tunConfig?: { inboundExcludeCidrs?: string[] };
+      dnsConfig?: { nodeResolverCustom?: Array<{ spec: string }> };
+      networkProfiles?: Array<{ name: string; match: { dnsServerCidrs?: string[] } }>;
+    };
+    const calls: Array<{ config: ListConfig; status?: string }> = [];
+    const fakeIpWrites = () => calls.map(({ config, status }) => ({ values: config.fakeIpFilterList, status }));
+    let releaseFirst!: () => void;
+    const firstReceipt = new Promise<void>(resolve => { releaseFirst = resolve; });
+    await page.exposeFunction('observeListSave', async (config: ListConfig, status: string) => {
+      calls.push({ config, status });
+      if (calls.length === 1) await firstReceipt;
+    });
+    await page.evaluate(() => {
+      const fixture = window as unknown as {
+        __TAURI_INTERNALS__: { invoke: (command: string, args?: { config?: ListConfig }) => Promise<{ status: string }> };
+        observeListSave: (config: ListConfig, status: string) => Promise<void>;
+      };
+      const invoke = fixture.__TAURI_INTERNALS__.invoke;
+      fixture.__TAURI_INTERNALS__.invoke = async (command, args) => {
+        const result = await invoke(command, args);
+        if (command === 'config_save' && args?.config) {
+          await fixture.observeListSave(args.config, result.status);
+        }
+        return result;
+      };
+    });
+
+    try {
+      await expect(rows).toHaveCount(1);
+      await add.click();
+      await add.click();
+      await expect(rows).toHaveCount(2);
+      const newRow = rows.nth(1);
+      await expect(newRow).toBeFocused();
+      await expect(newRow).toHaveAttribute('aria-invalid', 'true');
+      await newRow.fill('https://invalid.local');
+      await newRow.press('Enter');
+      await expect(newRow).toHaveAttribute('aria-invalid', 'true');
+      await expect(editor.getByRole('alert')).toHaveText('Enter a domain name or suffix, such as example.com.');
+      await add.click();
+      await expect(newRow).toBeFocused();
+      await expect(rows).toHaveCount(2);
+      await editor.getByRole('button', { name: 'Delete' }).nth(1).click();
+      await expect(rows).toHaveCount(1);
+      await rows.first().fill('');
+      await rows.first().press('Tab');
+      await expect(rows.first()).toHaveAttribute('aria-invalid', 'true');
+      await editor.getByRole('button', { name: 'Cancel', exact: true }).click();
+      await expect(rows.first()).toHaveValue('*.legacy.local');
+
+      await editor.getByRole('button', { name: 'Bulk import' }).click();
+      await input.fill('valid.local, *.local');
+      await editor.getByRole('button', { name: 'Confirm', exact: true }).click();
+      await expect(input).toHaveValue('valid.local, *.local');
+      await expect(input).toHaveAttribute('aria-invalid', 'true');
+      expect(calls).toEqual([]);
+      await editor.getByRole('button', { name: 'Cancel', exact: true }).click();
+
+      await add.click();
+      await newRow.fill('localhost');
+      await add.click();
+      await expect(rows).toHaveCount(3);
+      await expect(rows.nth(2)).toBeFocused();
+      await expect.poll(() => calls.length).toBe(1);
+      await rows.nth(2).fill('BrAnCh.LOCAL.');
+      await rows.nth(2).press('Enter');
+      releaseFirst();
+      await expect.poll(fakeIpWrites).toEqual([
+        { values: ['*.legacy.local', 'localhost'], status: 'saved' },
+        { values: ['*.legacy.local', 'localhost', 'BrAnCh.LOCAL.'], status: 'saved' },
+      ]);
+
+      await add.click();
+      await rows.last().fill('branch.local');
+      await rows.last().press('Enter');
+      await expect(editor.getByRole('alert')).toHaveText('This value is already in the list.');
+      await editor.getByRole('button', { name: 'Delete' }).last().click();
+      await rows.nth(1).fill('BRANCH.local.');
+      await rows.nth(1).press('Enter');
+      await expect(editor.getByRole('alert')).toHaveText('This value is already in the list.');
+      await editor.getByRole('button', { name: 'Cancel', exact: true }).click();
+      await expect(rows.nth(1)).toHaveValue('localhost');
+      await rows.first().fill('');
+      await rows.first().press('Tab');
+      await expect(rows.first()).toHaveAttribute('aria-invalid', 'true');
+      await editor.getByRole('button', { name: 'Bulk import' }).click();
+      await input.fill('branch.local, LOCALHOST.');
+      await editor.getByRole('button', { name: 'Confirm', exact: true }).click();
+      await expect(input).toHaveValue('branch.local\nLOCALHOST.');
+      expect(calls).toHaveLength(2);
+      await input.fill('localhost\nextra.local');
+      await editor.getByRole('button', { name: 'Confirm', exact: true }).click();
+      await expect(rows).toHaveCount(4);
+      await expect.poll(() => calls.length).toBe(3);
+      await expect(editor.getByText('The remaining entries are already in the list.', { exact: true })).toBeVisible();
+      await editor.locator('textarea').locator('..').getByRole('button', { name: 'Cancel', exact: true }).click();
+      await expect(rows.first()).toHaveValue('');
+      await expect(rows.first()).toHaveAttribute('aria-invalid', 'true');
+      await editor.getByRole('button', { name: 'Delete' }).first().click();
+      await expect.poll(fakeIpWrites).toEqual([
+        { values: ['*.legacy.local', 'localhost'], status: 'saved' },
+        { values: ['*.legacy.local', 'localhost', 'BrAnCh.LOCAL.'], status: 'saved' },
+        { values: ['*.legacy.local', 'localhost', 'BrAnCh.LOCAL.', 'extra.local'], status: 'saved' },
+        { values: ['localhost', 'BrAnCh.LOCAL.', 'extra.local'], status: 'saved' },
+      ]);
+    } finally {
+      releaseFirst();
+    }
+
+    if (mobile) {
+      await page.getByRole('button', { name: 'Back', exact: true }).click();
+      await page.getByRole('button', { name: 'TUN', exact: true }).click();
+      await page.getByRole('button', { name: /^Bypass list/ }).click();
+      await page.getByRole('button', { name: /^Exclude inbound subnets/ }).click();
+    } else {
+      await page.evaluate(() => window.__uiLayoutHarness.settings('tun'));
+      await page.locator('#fold-route-exclude summary').click();
+      await page.locator('#fold-inbound-exclude summary').click();
+    }
+    const bypass = mobile ? page.locator('[data-list-editor="tun-bypass-lan-list"]') : page.locator('#fold-route-exclude');
+    const inbound = mobile ? page.locator('[data-list-editor="tun-inbound-exclude"]') : page.locator('#fold-inbound-exclude');
+    const bypassRows = bypass.locator('[data-list-row] input');
+    for (const [index, value] of ['localhost', '*.local', 'fd00::/8'].entries()) {
+      await expect(bypassRows.nth(index)).toHaveValue(value);
+    }
+    await bypass.getByRole('button', { name: 'Add subnet' }).click();
+    const bypassDraft = bypassRows.last();
+    await bypassDraft.fill(mobile ? '::/0' : 'not a host');
+    await bypassDraft.press('Enter');
+    await expect(bypassDraft).toHaveAttribute('aria-invalid', 'true');
+    expect(calls).toHaveLength(4);
+    await bypass.getByRole('button', { name: 'Cancel', exact: true }).click();
+    await bypass.getByRole('button', { name: 'Bulk import' }).click();
+    await bypass.getByRole('textbox', { name: 'Bulk import' }).fill('2001:db8::/32,10.*,192.168.*');
+    await bypass.getByRole('button', { name: 'Confirm', exact: true }).click();
+    await expect.poll(() => calls[4]?.config.bypassLANList).toEqual(['localhost', '*.local', 'fd00::/8', '2001:db8::/32', '10.*', '192.168.*']);
+    expect(calls[4].status).toBe('saved');
+    await bypass.getByRole('button', { name: 'Bulk import' }).click();
+    await bypass.getByRole('textbox', { name: 'Bulk import' }).fill('2001:db8:ffff::/32,*.LOCAL.,10.*');
+    await bypass.getByRole('button', { name: 'Confirm', exact: true }).click();
+    await expect(bypass.getByRole('alert')).toHaveText('The remaining entries are already in the list.');
+    await bypass.getByRole('button', { name: 'Cancel', exact: true }).click();
+    expect(calls).toHaveLength(5);
+
+    const inboundRows = inbound.locator('[data-list-row] input');
+    await inbound.getByRole('button', { name: 'Add subnet' }).click();
+    const inboundDraft = inboundRows.last();
+    for (const value of ['*.local', '2001:db8::/6']) {
+      await inboundDraft.fill(value);
+      await inboundDraft.press('Enter');
+      await expect(inboundDraft).toHaveAttribute('aria-invalid', 'true');
+    }
+    expect(calls).toHaveLength(5);
+    await inboundDraft.fill('fc00::/7');
+    await inboundDraft.press('Enter');
+    await expect.poll(() => calls[5]?.config.tunConfig?.inboundExcludeCidrs).toEqual(['100.64.0.0/10', 'fc00::/7']);
+    expect(calls[5].status).toBe('saved');
+    await inbound.getByRole('button', { name: 'Add subnet' }).click();
+    await inboundRows.last().fill('fc00:0000:ffff::/7');
+    await inboundRows.last().press('Enter');
+    await expect(inbound.getByRole('alert')).toHaveText('This value is already in the list.');
+    await inbound.getByRole('button', { name: 'Cancel', exact: true }).click();
+    expect(calls).toHaveLength(6);
+
+    if (mobile) {
+      await page.getByRole('button', { name: 'Back', exact: true }).click();
+      await page.getByRole('button', { name: 'DNS', exact: true }).click();
+    } else {
+      await page.evaluate(() => window.__uiLayoutHarness.settings('dns'));
+    }
+    const custom = mobile ? page.locator('[data-list-editor="race-custom-entries"]')
+      : page.locator('#dns-custom-list').locator('..');
+    const addCustom = custom.getByRole('button', { name: 'Add custom DNS' });
+    const customRows = custom.locator('[data-list-row] input');
+    await addCustom.click();
+    await addCustom.click();
+    await expect(customRows).toHaveCount(1);
+    await expect(customRows.first()).toHaveAttribute('aria-invalid', 'true');
+    for (const value of ['https://resolver.example/dns-query', 'tls://[2001:db8::53]/dns-query']) {
+      await customRows.first().fill(value);
+      await customRows.first().press('Enter');
+      await addCustom.click();
+      await expect(customRows.first()).toBeFocused();
+      await expect(customRows.first()).toHaveAttribute('aria-invalid', 'true');
+      await expect(customRows).toHaveCount(1);
+    }
+    expect(calls).toHaveLength(6);
+    await customRows.first().fill('https://[2001:db8::53]:443/dns-query');
+    await customRows.first().press('Enter');
+    const dnsWrites = (index: number) => calls[index]?.config.dnsConfig?.nodeResolverCustom?.map(row => row.spec);
+    await expect.poll(() => dnsWrites(6)).toEqual(['https://[2001:db8::53]:443/dns-query']);
+    expect(calls[6].status).toBe('saved');
+    await addCustom.click();
+    await customRows.last().fill('https://[2001:0db8::53]');
+    await customRows.last().press('Enter');
+    await expect(custom.getByRole('alert')).toHaveText('This value is already in the list.');
+    await custom.getByRole('button', { name: 'Cancel', exact: true }).click();
+    await custom.getByRole('button', { name: 'Bulk import' }).click();
+    const customImport = custom.getByRole('textbox', { name: 'Bulk import' });
+    await customImport.fill('tls://9.9.9.9,https://resolver.example/dns-query');
+    await custom.getByRole('button', { name: 'Confirm', exact: true }).click();
+    await expect(customImport).toHaveAttribute('aria-invalid', 'true');
+    expect(calls).toHaveLength(7);
+    await customImport.fill('tls://9.9.9.9,tls://9.9.9.9:853,2001:db8::54');
+    await custom.getByRole('button', { name: 'Confirm', exact: true }).click();
+    await expect.poll(() => dnsWrites(7)).toEqual(['https://[2001:db8::53]:443/dns-query', 'tls://9.9.9.9', '2001:db8::54']);
+    expect(calls[7].status).toBe('saved');
+    await expect(customImport).toHaveValue('tls://9.9.9.9:853');
+    await expect(custom.getByRole('alert')).toHaveText('The remaining entries are already in the list.');
+    await custom.getByRole('button', { name: 'Confirm', exact: true }).click();
+    expect(calls).toHaveLength(8);
+
+    if (mobile) {
+      await page.getByRole('button', { name: 'Back', exact: true }).click();
+      await page.getByRole('button', { name: 'Routing', exact: true }).click();
+      await page.getByRole('button', { name: 'More', exact: true }).first().click();
+    } else {
+      await page.getByRole('button', { name: 'Back to App', exact: true }).click();
+      await page.getByRole('button', { name: 'DNS', exact: true }).click();
+    }
+    await page.getByRole('button', { name: 'Networks', exact: true }).click();
+    await page.getByRole('button', { name: 'New profile', exact: true }).click();
+    const profile = page.getByRole('dialog', { name: 'New network profile' });
+    const profileImport = profile.getByRole('button', { name: 'Bulk import', exact: true }).first();
+    const saveProfile = profile.getByRole('button', { name: 'Add', exact: true }).last();
+    await profile.getByRole('textbox', { name: 'Name', exact: true }).fill('Office');
+    await profileImport.click();
+    const profileText = profile.getByRole('textbox', { name: 'Bulk import' });
+    await profileText.fill('fd00::/8');
+    await saveProfile.click();
+    await expect(profileText).toBeFocused();
+    await expect(profile.getByText('Confirm or cancel the bulk import before saving.')).toBeVisible();
+    expect(calls).toHaveLength(8);
+    await profileText.locator('..').getByRole('button', { name: 'Cancel', exact: true }).click();
+    await profileImport.locator('..').getByRole('button', { name: 'Add', exact: true }).click();
+    await profile.getByRole('textbox', { name: 'DNS server ranges' }).fill('2001:db8::54');
+    await saveProfile.click();
+    await expect.poll(() => calls[8]?.config.networkProfiles?.find(item => item.name === 'Office')?.match.dnsServerCidrs)
+      .toEqual(['2001:db8::54']);
+    expect(calls[8].status).toBe('saved');
+    expect(calls).toHaveLength(9);
+  });
+}
+
 test('Helper upgrades stay in settings while runtime warnings remain visible', async ({ page }) => {
   await open(page, false);
   await expect(page.locator('.toast.warn')).toHaveCount(0);

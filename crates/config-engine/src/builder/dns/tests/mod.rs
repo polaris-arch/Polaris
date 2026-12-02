@@ -725,9 +725,10 @@ fn fakeip_edited_filter_list_splits_captive_and_others() {
         ..Default::default()
     });
     cfg.fake_ip_filter_list = Some(vec![
-        " captive.apple.com\t".into(),  // 内置 captive
-        "\tcustom.example.com ".into(), // 其它
-        String::new(),                  // 已持久化的空编辑行
+        " Captive.APPLE.com.\t".into(),  // 内置 captive
+        "\tCustom.Example.COM. ".into(), // 其它
+        ".Subdomain.Example. ".into(),
+        String::new(), // 已持久化的空编辑行
         " \t ".into(),
     ]);
     let c = build_dns_config(&cfg, &BTreeMap::new(), &deps_false());
@@ -751,7 +752,11 @@ fn fakeip_edited_filter_list_splits_captive_and_others() {
     assert_eq!(others.server.as_deref(), Some("dns-domestic"));
     assert_eq!(
         others.domain_suffix.as_deref().unwrap(),
-        ["custom.example.com", ".custom.example.com"],
+        [
+            "custom.example.com",
+            ".custom.example.com",
+            ".subdomain.example"
+        ],
     );
     // ntp/stun keyword 始终兜底。
     let has_keyword = rules.iter().any(|r| {

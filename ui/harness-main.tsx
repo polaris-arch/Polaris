@@ -78,6 +78,7 @@ let demoConfig = structuredClone(DEMO_CONFIG);
 // Opt-in display/interaction fixture only; excluded from production build inputs.
 // All IPC is the existing mock transport; no installed Helper or user configuration is used.
 const uiLayoutFixture = new URLSearchParams(location.search).has('ui-layout-fixture');
+const settingsListFixture = new URLSearchParams(location.search).get('settings-list-fixture');
 const uiLayoutAdmission = new URLSearchParams(location.search).get('admission') === 'unsupported';
 const uiLayoutVersion = '1.15.0-polaris-alpha.12.7';
 const uiLayoutHelper = {
@@ -87,6 +88,12 @@ const uiLayoutHelper = {
   selectedCore: { id: 'fixture-core', version: uiLayoutVersion, providerFingerprint: 'fixture-provider',
     state: 'unavailable' as const, ...(uiLayoutAdmission ? { admission: 'UnsupportedExactObject' as const } : {}) },
 } satisfies import('./src/contracts/types/runtime').HelperStatus;
+if (settingsListFixture) {
+  demoConfig.fakeIpFilterList = ['*.legacy.local'];
+  demoConfig.bypassLAN = true;
+  demoConfig.bypassLANList = ['localhost', '*.local', 'fd00::/8'];
+  demoConfig.tunConfig = { ...demoConfig.tunConfig, inboundExcludeCidrs: ['100.64.0.0/10'] };
+}
 if (uiLayoutFixture) {
   demoConfig.language = 'zh-CN';
   demoConfig.uiTheme = 'dark';
@@ -249,13 +256,13 @@ mockIPC((cmd, payload) => {
     } : null);
     case 'proxy_get_status': return Promise.resolve(
 
-      meshIngressFixture || coexFixtureEnabled || uiLayoutFixture ? { running: false } : { running: true, startTime: Date.now() - 300_000 },
+      meshIngressFixture || coexFixtureEnabled || uiLayoutFixture || settingsListFixture ? { running: false } : { running: true, startTime: Date.now() - 300_000 },
     );
     case 'stats_subscribe': return Promise.resolve(null);
     case 'stats_unsubscribe': return Promise.resolve(null);
     case 'stats_project_topology': return Promise.resolve(demoTopology(payload));
     case 'renderer_log': return Promise.resolve(null);
-    case 'plugin:os|platform': return Promise.resolve(coexFixtureEnabled ? 'linux' : 'macos');
+    case 'plugin:os|platform': return Promise.resolve(settingsListFixture === 'mobile' ? 'android' : coexFixtureEnabled ? 'linux' : 'macos');
     default: return Promise.resolve(null);
   }
 }, { shouldMockEvents: true }); // 开事件模拟：verify 脚本用 emit() 喂 EVENT_CONNECTIONS_AGGREGATE 等推送事件
@@ -300,6 +307,13 @@ void i18nReady.then(async () => {
     ReactDOM.createRoot(document.getElementById('root')!).render(
       <HarnessPrivacyRoot><DialogHost /></HarnessPrivacyRoot>,
     );
+  } else if (settingsListFixture === 'mobile') {
+    document.documentElement.dataset.mobileOs = 'android';
+    const { MobileApp } = await import('./src/mobile/MobileApp');
+    await import('./src/mobile/theme.css');
+    await import('./src/mobile/mobile.css');
+    await import('./src/mobile/redesign.css');
+    ReactDOM.createRoot(document.getElementById('root')!).render(<MobileApp />);
   } else {
     ReactDOM.createRoot(document.getElementById('root')!).render(
       <React.StrictMode>

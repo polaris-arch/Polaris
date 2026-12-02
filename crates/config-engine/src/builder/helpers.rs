@@ -14,6 +14,14 @@ use crate::user_config::ip::{is_ipv4, is_ipv6_literal};
 use crate::user_config::rule::{Rule, RuleType};
 use crate::user_config::rules::rule_conditions;
 
+/// Match the core's lowercase DNS names without the terminal root dot.
+/// A leading dot remains significant for subdomain-only suffixes.
+pub(super) fn normalize_dns_suffix(raw: &str) -> Option<String> {
+    let value = raw.trim();
+    let suffix = value.strip_suffix('.').unwrap_or(value);
+    (!suffix.is_empty()).then(|| suffix.to_ascii_lowercase())
+}
+
 /// 内置出站/inbound 保留 tag：节点显示名撞这些会致 sing-box tag 冲突 FATAL。
 /// 上游 `RESERVED_OUTBOUND_TAGS`。
 pub const RESERVED_OUTBOUND_TAGS: &[&str] = &[

@@ -82,6 +82,14 @@ function parseIpv6Cidr(cidr: string): [number[], number] | null {
   return [v.map((g, i) => g & groupMask(prefix, i)), prefix];
 }
 
+/** Canonical network bits and prefix used by IP/CIDR list editors. */
+export function ipCidrIdentity(value: string): string | undefined {
+  const v4 = parseIpv4Cidr(value);
+  if (v4) return `v4:${v4[0]}/${v4[1]}`;
+  const v6 = parseIpv6Cidr(value);
+  return v6 ? `v6:${v6[0].join(':')}/${v6[1]}` : undefined;
+}
+
 /** 两个 IPv6 CIDR 是否相交（按较短前缀比对网络地址）。任一非 IPv6 CIDR → false。 */
 export function ipv6CidrsOverlap(a: string, b: string): boolean {
   const pa = parseIpv6Cidr(a);

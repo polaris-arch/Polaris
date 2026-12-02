@@ -741,6 +741,12 @@
         "collectionFailed": "Collection failed."
       }
     },
+    "listEntryRequired": "Enter a value or cancel this edit.",
+    "listEntryInvalid": "Enter a valid value.",
+    "listDomainInvalid": "Enter a domain name or suffix, such as example.com.",
+    "listImportPending": "Confirm or cancel the bulk import before saving.",
+    "listEntryDuplicate": "This value is already in the list.",
+    "listImportDuplicate": "The remaining entries are already in the list.",
     "listImportHint": "One entry per line or comma-separated; duplicates are skipped",
     "nav": {
       "back": "Back to App",
@@ -859,6 +865,7 @@
       "allowLan": "Allow LAN connections",
       "systemProxyBlock": "System proxy",
       "bypassFold": "Bypass list",
+      "bypassEntryInvalid": "Enter a host, domain pattern, IP address or CIDR.",
       "bypassHint": "Domains and CIDRs that skip the system proxy.",
       "sharedListBold": "This is the same list as TUN · Excluded subnets",
       "sharedListRest": "; editing either place changes both.",
@@ -1149,6 +1156,8 @@
       "sharedListRest": " (this page only takes its CIDR entries); editing either place changes both.",
       "addCidr": "Add subnet",
       "inboundExcludeFold": "Exclude inbound subnets",
+      "bypassEntryInvalid": "Enter a host, domain pattern, IP address or CIDR with a nonzero prefix.",
+      "inboundExcludeEntryInvalid": "Enter an IP address or a CIDR with an IPv4 prefix of /8–/32 or an IPv6 prefix of /7–/128.",
       "inboundExcludeHint": "When an exclusion takes effect, traffic from this device to that subnet bypasses TUN, including replies to devices on that subnet.",
       "inboundLinuxNote": "Linux saves this setting but does not apply it. Kernel policy routing handles server replies.",
       "addSuffix": "Add suffix",

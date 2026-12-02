@@ -13,15 +13,17 @@
  * canary 探针的结果，变化时后端发无载荷信号，`useResolvedProbes` 收到即重拉。
  */
 
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { TFunction } from 'i18next';
 import type { NetworkProbeSource, NetworkProfile } from '@/contracts/types';
+import { isValidIpCidr } from '@/domain/rules';
 import { useEffectiveRules } from '@/store/app-store';
 import { useConfirmTwice } from '@/lib/confirm-twice';
 import {
   buildNetworkProfile,
   criteriaSummary,
+  isValidSearchDomain,
   probeDisplay,
   probeInputsDiffer,
   probeWarningKey,
@@ -320,6 +322,8 @@ function ProfileForm({
   const [name, setName] = useState(base?.name ?? '');
   const [cidrs, setCidrs] = useState<string[]>(() => [...(base?.match.dnsServerCidrs ?? [])]);
   const [domains, setDomains] = useState<string[]>(() => [...(base?.match.searchDomains ?? [])]);
+  const pendingCidrs = useRef<(() => void) | null>(null);
+  const pendingDomains = useRef<(() => void) | null>(null);
   const [probe, setProbe] = useState<NetworkProbeSource>(base?.probe ?? 'auto');
   const [enabled, setEnabled] = useState(base?.enabled ?? true);
   const [dirty, setDirty] = useState(false);
@@ -339,7 +343,7 @@ function ProfileForm({
 
   const requestClose = () => {
     if (submitting) return;
-    if (!dirty) {
+    if (!dirty && !pendingCidrs.current && !pendingDomains.current) {
       close();
       return;
     }
@@ -360,6 +364,8 @@ function ProfileForm({
 
   const handleSubmit = async () => {
     if (submitting) return;
+    const focusPending = pendingCidrs.current ?? pendingDomains.current;
+    if (focusPending) { focusPending(); return; }
     const err = validateNetworkProfileDraft({ name, cidrs, domains });
     setError(err);
     if (err) return;
@@ -422,6 +428,8 @@ function ProfileForm({
       >
         <ListEditor
           value={cidrs}
+          validateEntry={isValidIpCidr}
+          onPendingChange={(focus) => { pendingCidrs.current = focus; }}
           onChange={(next) => {
             setCidrs(next);
             touch();
@@ -436,6 +444,8 @@ function ProfileForm({
       <Field label={t('rules.networkProfile.domains')} tip={t('rules.networkProfile.domainsHint')}>
         <ListEditor
           value={domains}
+          validateEntry={isValidSearchDomain}
+          onPendingChange={(focus) => { pendingDomains.current = focus; }}
           onChange={(next) => {
             setDomains(next);
             touch();

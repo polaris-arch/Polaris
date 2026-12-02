@@ -6,7 +6,7 @@ import type { UseConfigResult } from './use-config';
  * 一等 DNS Server / Group / 未命中默认动作已迁到「DNS 规则」工作区，本页不保留第二套资源编辑器。
  */
 
-import type { ListEntrySource } from '@/domain/list-entries';
+import { dnsSuffixIdentity, isValidListDomain, type ListEntrySource } from '@/domain/list-entries';
 import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import type {
@@ -593,6 +593,8 @@ export default function SettingsDns({
               {/* 配置库存不限量；每行开关单独启用；只有加密上游计入 3 个额度。 */}
               <ListEditor
                 id="dns-custom-list"
+                validateEntry={isPureIpDnsSpec}
+                invalidEntryMessage={t('settings.dns.customDohIpOnly')}
                 className="race-custom"
                 value={customUpstreams.map((item) => item.spec)}
                 entryIds={customUpstreams.map((item) => item.id)}
@@ -684,6 +686,9 @@ export default function SettingsDns({
             >
               <ListEditor
                 id="fakeip-filter-list"
+                validateEntry={isValidListDomain}
+                entryIdentity={dnsSuffixIdentity}
+                invalidEntryMessage={t('settings.listDomainInvalid')}
                 keepBlankRowsLocal
                 value={fakeIpFilterList}
                 onChange={(next, _ids, _sources, _context, listEdit) =>
@@ -727,6 +732,9 @@ export default function SettingsDns({
             >
               <ListEditor
                 id="browser-doh-list"
+                validateEntry={isValidListDomain}
+                entryIdentity={dnsSuffixIdentity}
+                invalidEntryMessage={t('settings.listDomainInvalid')}
                 value={browserDohList}
                 onChange={(next) => void update({ browserDohList: next })}
                 placeholder="dns.example.com"

@@ -14,6 +14,52 @@
  * （它们经 re-export 打到这里，搬家不改测试文件）。
  */
 
+import { ipCidrIdentity } from './ip-cidr';
+import { isValidIpCidr, validateRuleValue } from './rules';
+
+const textIdentity = (value: string) => value.trim().toLowerCase();
+
+export function dnsSuffixIdentity(value: string): string {
+  return textIdentity(value).replace(/\.$/, '');
+}
+
+/** DNS suffix fields do not interpret glob patterns. */
+export function isValidListDomain(value: string): boolean {
+  return !value.includes('*') && validateRuleValue('domainSuffix', value.trim().replace(/^\.|\.$/g, ''));
+}
+
+/** System proxy and desktop TUN share the persisted host/CIDR list. */
+export function isValidBypassEntry(raw: string): boolean {
+  const value = raw.trim();
+  if (value === '<local>') return true;
+  if (/[/:]/.test(value) || /^(\d+\.){3}\d+$/.test(value)) return isValidIpCidr(value);
+  // System proxy wildcard patterns also include Windows IPv4 patterns like 10.*.
+  return isValidListDomain(value.replace(/\*/g, 'x'));
+}
+
+/** The mobile TUN bypass builder excludes catch-all ranges from its CIDR subset. */
+export function isValidMobileBypassEntry(value: string): boolean {
+  return isValidBypassEntry(value) && !/\/0+$/.test(value.trim());
+}
+
+/** Match the effective inbound exclusion parser's IPv4 /8 and IPv6 /7 lower bounds. */
+export function isValidInboundExcludeEntry(raw: string): boolean {
+  const value = raw.trim();
+  if (!isValidIpCidr(value)) return false;
+  const prefix = value.split('/')[1];
+  return prefix === undefined || Number(prefix) >= (value.includes(':') ? 7 : 8);
+}
+
+export function inboundExcludeIdentity(value: string): string {
+  return isValidInboundExcludeEntry(value) ? ipCidrIdentity(value) ?? value : value;
+}
+
+export function bypassEntryIdentity(value: string): string {
+  const address = isValidIpCidr(value) ? ipCidrIdentity(value) : undefined;
+  // A bare host exception and a network range can reach different consumers.
+  return address ? `${value.includes('/') ? 'network' : 'host'}:${address}` : dnsSuffixIdentity(value);
+}
+
 /**
  * 批量导入的解析/合并（**纯函数，单测在 ListEditor.bulk-import.test.ts**）：
  * 拆分 `/[,\n]/` → trim → 去空 → 与既有条目及批内互相去重（大小写不敏感）→ 尊重 max 上限。
@@ -27,7 +73,10 @@
  * @param max 上限；达到即停止追加（不报错，与「添加」按钮的 atCap 语义一致）
  * @returns 合并后的**完整**新列表
  */
-export function parseBulkEntries(draft: string, existing: string[], max?: number, entryIdentity: (value: string) => string = (value) => value.trim().toLowerCase()): string[] {
+export function parseBulkEntries(
+  draft: string, existing: string[], max?: number, entryIdentity = textIdentity,
+  onDuplicate?: (value: string) => void,
+): string[] {
   const next = [...existing];
   // 去重基准里剔掉空串：既有的空行不该让粘贴内容里的第一个条目被误判成重复。
   const seen = new Set(next.map(entryIdentity).filter(Boolean));
@@ -35,7 +84,10 @@ export function parseBulkEntries(draft: string, existing: string[], max?: number
     const entry = raw.trim();
     if (!entry) continue;
     const key = entryIdentity(entry);
-    if (seen.has(key)) continue;
+    if (seen.has(key)) {
+      onDuplicate?.(entry);
+      continue;
+    }
     if (max !== undefined && next.length >= max) break;
     seen.add(key);
     next.push(entry);
@@ -248,7 +300,10 @@ export function listEntryAcceptance(result: unknown, submitted: readonly ListEnt
 }
 
 /** Bulk import retains the exact existing row prefix, including transient keys. */
-export function importListEntryRows(text: string, existing: readonly ListEntryRow[], max?: number, identity?: (value: string) => string): ListEntryRow[] {
-  const values = parseBulkEntries(text, existing.map((row) => row.value), max, identity);
+export function importListEntryRows(
+  text: string, existing: readonly ListEntryRow[], max?: number,
+  identity?: (value: string) => string, onDuplicate?: (value: string) => void,
+): ListEntryRow[] {
+  const values = parseBulkEntries(text, existing.map((row) => row.value), max, identity, onDuplicate);
   return [...existing, ...values.slice(existing.length).map((value) => listEntryRow(value))];
 }

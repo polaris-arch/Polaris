@@ -5,7 +5,7 @@
  * DNS 预设与桌面共享，清单在对应功能开启时可编辑。FakeIP 关闭风险在开关开启时直接提示。
  */
 
-import type { ListEntrySource } from '@/domain/list-entries';
+import { dnsSuffixIdentity, isValidListDomain, type ListEntrySource } from '@/domain/list-entries';
 import { useEffect, useRef, useState, type ReactElement } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { DnsConfig, DnsPolicyAction, UserConfig } from '@/contracts/types';
@@ -192,11 +192,9 @@ export function DnsPage({ config, update, commit }: MobileSettingsPageProps): Re
   const validRaceIds = new Set(['ali', 'dnspod', ...customUpstreams.map((u) => u.id)]);
   const activeRacePool = racePool.filter((id) => id === 'system' || validRaceIds.has(id));
 
-  const [invalidCustom, setInvalidCustom] = useState<string[]>([]);
   const [customInventoryError, setCustomInventoryError] = useState<'invalid' | 'quota' | null>(null);
   function commitCustomUpstreams(next: string[], ids: readonly (string | undefined)[], sources: readonly ListEntrySource[], context?: unknown) {
     const edit = editNodeResolverInventory(customUpstreams, racePool, next.map((spec, index) => ({ spec, id: ids[index] })), () => `doh-${crypto.randomUUID()}`, { sources, context });
-    setInvalidCustom(next.filter((spec) => spec.trim() !== '' && !isPureIpDnsSpec(spec)));
     setCustomInventoryError(edit.ok ? null : edit.error);
     if (!edit.ok) return false;
     patchDns('race-custom-list', { nodeResolverCustom: edit.custom, nodeResolverPool: edit.pool });
@@ -507,20 +505,18 @@ export function DnsPage({ config, update, commit }: MobileSettingsPageProps): Re
             <SettingsRow
               stacked
               id="race-custom-list"
-              problem={customInventoryError === 'quota' ? t('settings.dns.raceQuotaReached') : customInventoryError === 'invalid' ? t('settings.dns.customDohIpOnly') : invalidCustom.length > 0 ? `${t('settings.advanced.dnsInvalid')}: ${invalidCustom.join(', ')}` : undefined}
+              problem={customInventoryError === 'quota' ? t('settings.dns.raceQuotaReached') : customInventoryError === 'invalid' ? t('settings.dns.customDohIpOnly') : undefined}
               label={t('settings.dns.addCustomDoh')}
               descDetails={t('settings.dns.customDohIpOnly')}
               control={
                 <MobileListEditor
                   id="race-custom-entries"
+                  validateEntry={isPureIpDnsSpec}
+                  invalidEntryMessage={t('settings.dns.customDohIpOnly')}
                   value={customUpstreams.map((item) => item.spec)}
                   entryIds={customUpstreams.map((item) => item.id)}
                   entryContextKey={JSON.stringify(racePool)}
                   onChange={commitCustomUpstreams}
-                  onValidate={(next) => {
-                    setCustomInventoryError(null);
-                    setInvalidCustom(next.filter((spec) => spec.trim() !== '' && !isPureIpDnsSpec(spec)));
-                  }}
                   entryIdentity={dnsUpstreamIdentity}
                   placeholder="https://1.1.1.1/dns-query"
                   ariaLabel={t('settings.dns.addCustomDoh')}
@@ -563,6 +559,9 @@ export function DnsPage({ config, update, commit }: MobileSettingsPageProps): Re
             control={
               <MobileListEditor
                 id="fakeip-filter-entries"
+                validateEntry={isValidListDomain}
+                entryIdentity={dnsSuffixIdentity}
+                invalidEntryMessage={t('settings.listDomainInvalid')}
                 keepBlankRowsLocal
                 value={fakeIpFilterList}
                 onChange={(next, _ids, _sources, _context, listEdit) => commit(
@@ -608,6 +607,9 @@ export function DnsPage({ config, update, commit }: MobileSettingsPageProps): Re
             control={
               <MobileListEditor
                 id="browser-doh-entries"
+                validateEntry={isValidListDomain}
+                entryIdentity={dnsSuffixIdentity}
+                invalidEntryMessage={t('settings.listDomainInvalid')}
                 value={config.browserDohList ?? [...DEFAULT_BROWSER_DOH_SUFFIXES]}
                 onChange={(next) => commit('browser-doh-list-editor', update({ browserDohList: next }))}
                 placeholder="dns.example.com"

@@ -741,6 +741,12 @@
         "collectionFailed": "采集失败。"
       }
     },
+    "listEntryRequired": "请输入内容，或取消此次编辑。",
+    "listEntryInvalid": "请输入有效内容。",
+    "listDomainInvalid": "请输入域名或域名后缀，例如 example.com。",
+    "listImportPending": "请先确认或取消批量导入，再保存。",
+    "listEntryDuplicate": "清单中已有此项。",
+    "listImportDuplicate": "剩余条目已在清单中。",
     "listImportHint": "每行或逗号分隔一个条目，重复项自动跳过",
     "nav": {
       "back": "返回应用",
@@ -859,6 +865,7 @@
       "allowLan": "允许局域网连接",
       "systemProxyBlock": "系统代理",
       "bypassFold": "旁路列表",
+      "bypassEntryInvalid": "请输入主机名、域名通配、IP 地址或 CIDR。",
       "bypassHint": "跳过系统代理的域名 / CIDR。",
       "sharedListBold": "与「TUN · 排除网段」是同一份清单",
       "sharedListRest": "，在任一处编辑都会同时改另一处。",
@@ -1149,6 +1156,8 @@
       "sharedListRest": "（本页只取其中的 CIDR 条目），在任一处编辑都会同时改另一处。",
       "addCidr": "添加网段",
       "inboundExcludeFold": "排除入网网段",
+      "bypassEntryInvalid": "请输入主机名、域名通配、IP 地址或前缀长度大于 0 的 CIDR。",
+      "inboundExcludeEntryInvalid": "请输入 IP 地址，或使用 IPv4 /8–/32、IPv6 /7–/128 的 CIDR。",
       "inboundExcludeHint": "排除生效后，本机发往这些网段的流量绕过 TUN，包括对这些网段内设备的回复。",
       "inboundLinuxNote": "Linux 会保存此设置，但不会应用。服务端回包由内核策略路由处理。",
       "addSuffix": "添加后缀",

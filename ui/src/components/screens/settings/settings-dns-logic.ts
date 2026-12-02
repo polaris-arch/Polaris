@@ -120,12 +120,12 @@ export function editNodeResolverInventory(
   const representatives = new Map<string, string>();
   const sourceIds = new Set<string>();
   const selectedIds = new Map<string, string>();
-  const previousIds = new Set(previous.map((item) => item.id));
+  const previousById = new Map(previous.map((item) => [item.id, item.spec]));
   for (const [index, row] of rows.entries()) {
     const binding: ListEntryBinding = { key: editorInput?.sources[index].key ?? '', primary: false };
     bindings.push(binding);
     if (row.id !== undefined) {
-      if (!previousIds.has(row.id) || sourceIds.has(row.id)) return { ok: false, error: 'invalid' };
+      if (!previousById.has(row.id) || sourceIds.has(row.id)) return { ok: false, error: 'invalid' };
       sourceIds.add(row.id);
     }
     const spec = trimNodeDnsSpec(row.spec);
@@ -139,21 +139,27 @@ export function editNodeResolverInventory(
     }
     const key = dnsUpstreamIdentity(spec);
     const representative = representatives.get(key);
-    if (representative !== undefined) {
+    // The editor rejects newly added duplicates. An unrelated edit can pass
+    // through the exact historical aliases already present in its inventory.
+    const oldSpec = row.id === undefined ? undefined : previousById.get(row.id);
+    const oldRepresentative = representative === undefined ? undefined : previousById.get(representative);
+    const unchangedAlias = editorInput && oldSpec !== undefined && trimNodeDnsSpec(oldSpec) === spec
+      && oldRepresentative !== undefined && dnsUpstreamIdentity(oldRepresentative) === key;
+    if (representative !== undefined && !unchangedAlias) {
       if (row.id !== undefined) selectedIds.set(row.id, representative);
       binding.id = representative;
       continue;
     }
     const id = row.id ?? createId();
-    if (row.id === undefined && (previousIds.has(id) || isBuiltinNodeResolverId(id) || custom.some((item) => item.id === id))) return { ok: false, error: 'invalid' };
-    representatives.set(key, id);
+    if (row.id === undefined && (previousById.has(id) || isBuiltinNodeResolverId(id) || custom.some((item) => item.id === id))) return { ok: false, error: 'invalid' };
+    if (representative === undefined) representatives.set(key, id);
     if (row.id !== undefined) selectedIds.set(row.id, id);
     custom.push({ id, spec });
     binding.id = id; binding.primary = true;
   }
   let selection: InventoryContinuation['selection'] = [];
   let nextPool = [...new Set(pool.flatMap((id) => {
-    if (isBuiltinNodeResolverId(id) || !previousIds.has(id)) return [id];
+    if (isBuiltinNodeResolverId(id) || !previousById.has(id)) return [id];
     const representative = selectedIds.get(id);
     return representative === undefined ? [] : [representative];
   }))];
@@ -174,7 +180,7 @@ export function editNodeResolverInventory(
       });
     } else {
       selection = pool.flatMap<InventoryContinuation['selection'][number]>((id) => {
-        if (isBuiltinNodeResolverId(id) || !previousIds.has(id)) return [{ literal: id }];
+        if (isBuiltinNodeResolverId(id) || !previousById.has(id)) return [{ literal: id }];
         const index = rows.findIndex((row) => row.id === id);
         return index < 0 ? [] : [{ source: editorInput.sources[index].key }];
       });
