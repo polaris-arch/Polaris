@@ -494,7 +494,7 @@ pub struct DnsConfigDeps {
 }
 
 impl DnsConfigDeps {
-    /// 网络场景探测源判定的本机输入（与 `generate` 步骤 6 同一组字段，二者同源）。
+    /// 判定内置 DHCP DNS 解析器是否可用的本机输入，与 `generate` 同源。
     fn probe_facts(&self, config: &UserConfig) -> ProbeFacts {
         ProbeFacts {
             platform: Platform::parse(&self.platform),

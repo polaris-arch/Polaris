@@ -268,9 +268,8 @@ pub struct GenerateOutcome {
     /// **空 = 规则集完整**。非空 ⟺ 本次生成真的丢了分流规则 → 运行时层据此发用户可见信号
     /// （`RULE_RESOURCES_MISSING`）并收紧出口自证白名单。资源齐全时恒空 ⇒ 不产生噪音。
     pub pruned_rule_set_tags: Vec<String>,
-    /// 网络场景规则的剔除报告：场景不存在/停用、探测源本机不可用（builder 阶段，带 `rule_id`），
-    /// 以及后置剪枝剔除的环境引用不合格规则（`rule_id = None`）；另含「带告警仍生成」的条目
-    /// （[`PrunedEnvRule::is_warning`]，如 dhcp 源只写了 IPv6 地址段）。**空 = 无剔除、无告警**。
+    /// 本次生成时剔除的网络场景规则及原因。构建时跳过的规则带有 `rule_id`，
+    /// 生成后因无效环境引用移除的规则没有 ID。
     pub pruned_env_rules: Vec<PrunedEnvRule>,
     /// 本次写进配置的网络场景 canary（端口 + 场景 → 查询域名）。`None` = 没有 canary 入站与规则；
     /// 运行时据此探测「当前是否处在该网络」。

@@ -29,18 +29,18 @@ pub const NETENV_DNS_TAG: &str = "dns-netenv";
 /// resolved/tailscale/openvpn/openconnect，本仓不作为环境源开放）。
 pub const ENV_CONDITION_TRANSPORT_TYPES: &[&str] = &["local", "dhcp"];
 
-/// 场景不存在 / 已停用 / 判据全空（spec §3.4-2）。
+/// 引用的场景不存在、已停用或没有有效的 Wi-Fi SSID。
 pub const PRUNE_PROFILE_REF_INVALID: &str = "NETWORK_PROFILE_REF_INVALID";
-/// 探测源在本机不可用（spec §4.4 可用性校验）。
+/// 当前平台或模式不具备内置 DHCP DNS 解析器所需的权限。
 pub const PRUNE_PROBE_UNAVAILABLE: &str = "NETWORK_PROFILE_PROBE_UNAVAILABLE";
 /// 环境项引用的 DNS server 未生成。
 pub const PRUNE_REF_MISSING: &str = "NETWORK_ENV_REF_MISSING";
 /// 环境项引用的 DNS server 类型不支持环境项。
 pub const PRUNE_REF_UNSUPPORTED_TYPE: &str = "NETWORK_ENV_REF_UNSUPPORTED_TYPE";
 /// 本次起核因 `missing monitor for auto DHCP` 失败后，运行时剔除 dhcp transport 重试（spec R4）：
-/// 解析为 dhcp 的场景规则与引用内置 `builtin-netenv-dhcp` 的 DNS 规则本次都不生成。
+/// 引用内置 `builtin-netenv-dhcp` 的 DNS 规则本次不生成。
 pub const PRUNE_DHCP_MONITOR_MISSING: &str = "NETWORK_PROFILE_DHCP_MONITOR_MISSING";
-/// 探测源判定的全部本机输入（生成侧与「本机解析后的探测源」查询接口共用同一份，渲染端不重算）。
+/// 生成配置和查询内置 DHCP DNS 解析器可用性共用的本机输入。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ProbeFacts {
     pub platform: Platform,
@@ -52,7 +52,7 @@ pub struct ProbeFacts {
 impl ProbeFacts {
     /// dhcp transport（`dns-netenv`）本机本次不可用的原因；`None` = 可用。
     ///
-    /// dhcp 源场景与 D5 内置解析器 `builtin-netenv-dhcp` 共用这一个判据：二者是同一个 transport。
+    /// 对应内置解析器 `builtin-netenv-dhcp`。
     #[must_use]
     pub fn dhcp_unavailable(&self) -> Option<ProbeReason> {
         if !dhcp_privileged(self.platform, self.tun) {
@@ -84,14 +84,14 @@ pub fn builtin_dhcp_status(facts: &ProbeFacts) -> BuiltinDhcpStatus {
     }
 }
 
-/// 场景 / 探测源的不可用或告警原因。IPC（[`ResolvedProbe::reason`]）按 camelCase 序列化这个枚举；
-/// 生成报告与非致命信号用 [`Self::report_code`] 的原因码（同一原因的两种形态，由本枚举单点映射）。
+/// Wi-Fi 场景无效或内置 DHCP DNS 解析器不可用的原因。IPC 按 camelCase 序列化，
+/// 规则剔除报告使用 [`Self::report_code`] 的原因码。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub enum ProbeReason {
     /// The scene is disabled or has no valid Wi-Fi SSID.
     ProfileInvalid,
-    /// dhcp 需要绑 UDP 68 而核无特权（Linux / 未知平台的非 TUN）。
+    /// 当前平台或模式缺少 DHCP 绑定 UDP 68 所需的权限。
     DhcpNeedsPrivilege,
     /// 本次起核报 `missing monitor for auto DHCP`，运行时已剔除 dhcp transport（spec R4）。
     DhcpMonitorMissing,

@@ -3018,8 +3018,7 @@ impl ProxyRuntime {
         // 命中应由它覆写 status（更贴近用户观感的「走错出口」）。两条都各自 emit 事件，互不遮蔽。
         // 空清单（资源齐全）→ 不发，零噪音。
         self.warn_pruned_rule_resources(&pruned_rule_set_tags);
-        // **网络场景规则告知**：场景失效 / 探测源本机不可用 / R4 剔除 dhcp / dhcp 源只写 IPv6 地址段。
-        // 与上一条同属「核在跑、规则面降级」，各自 emit；报告为空 ⇒ 清掉本码（修好即消失）。
+        // 网络场景规则剔除通过独立告警报告，清单为空时只清除该告警。
         self.warn_network_profile_rules(&pruned_env_rules);
         // **网络场景命中态**（spec §6.3 方案 2）：换上本次运行核的 canary 表并挂探测任务（无表 ⇒ 只复位）。
         self.arm_network_canary(my_gen, network_canary);
@@ -3558,11 +3557,8 @@ impl ProxyRuntime {
 
     /// **网络场景规则告知** → 用户可见非致命信号（`NETWORK_PROFILE_RULES_PRUNED`）。
     ///
-    /// 入参是生成侧交回的报告（`GenerateOutcome::pruned_env_rules`，剔除与告警两类，原因码区分）——
-    /// 不是猜的：没有场景规则出问题时它恒空。**正反两向**：非空 ⇒ 落码 + emit；空 ⇒ 只清**本码**
-    /// （`clear_nonfatal_error_if`，不抹掉并发产生的其它告警），用户修好场景、重连后信号即消失。
-    ///
-    /// 非终态（核确在跑，只是部分场景规则没生成）→ `set_nonfatal_error`。
+    /// 按 `GenerateOutcome::pruned_env_rules` 汇总本次剔除原因，Core 继续运行。
+    /// 报告为空时只清除这条告警，保留其他运行状态。
     pub(super) fn warn_network_profile_rules(&self, report: &[PrunedEnvRule]) {
         if report.is_empty() {
             self.clear_nonfatal_error_if(code::NETWORK_PROFILE_RULES_PRUNED);

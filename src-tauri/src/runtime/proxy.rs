@@ -501,10 +501,8 @@ pub mod code {
     ///
     /// 非终态（核确在跑，只是分流退化），同走 `set_nonfatal_error`。渲染端据此引导去「规则资源」页下载。
     pub const RULE_RESOURCES_MISSING: &str = "RULE_RESOURCES_MISSING";
-    /// **网络场景规则未生成 / 可能永不命中**：本次生成的网络场景报告（`GenerateOutcome::pruned_env_rules`）
-    /// 非空 —— 场景不存在/停用、探测源本机不可用、内置 DHCP 解析器本机不可用、R4 剔除了 dhcp transport，
-    /// 或 dhcp 源只写了 IPv6 地址段（告警，规则仍生成）。判据是生成侧交回的清单，非猜 message；
-    /// **无问题时清单恒空 ⇒ 不发，且清掉本码**（修好即消失）。
+    /// **网络场景规则未生成**：配置生成时发现无效的 Wi-Fi 场景、不可用的内置 DHCP DNS 解析器
+    /// 或无效的 DNS 引用。报告为空时只清除本码。
     ///
     /// 非终态（核确在跑），同走 `set_nonfatal_error`。先例：[`RULE_RESOURCES_MISSING`]。
     pub const NETWORK_PROFILE_RULES_PRUNED: &str = "NETWORK_PROFILE_RULES_PRUNED";
