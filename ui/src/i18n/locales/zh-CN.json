@@ -1771,6 +1771,8 @@
       "ssidsHint": "按设备显示的名称逐项添加，区分大小写，保留空格。符合任一名称即匹配。",
       "ssidPh": "如 Office Wi-Fi",
       "errSsid": "Wi-Fi 名称须为 1–32 字节",
+      "macWifiPermissionHint": "macOS 需要定位服务才能根据已连接的 Wi-Fi 匹配网络场景。",
+      "macWifiPermissionDenied": "请在「系统设置 → 隐私与安全性 → 定位服务」中允许 Polaris，再重试。",
       "wifiPermission": "允许识别 Wi-Fi",
       "wifiPermissionHint": "Android 需要精确位置权限才能读取已连接的 Wi-Fi 名称。Polaris 不扫描 Wi-Fi，也不请求后台定位。",
       "wifiPermissionDenied": "要识别当前 Wi-Fi，请允许精确位置，并在 Android 设置中开启位置信息。",

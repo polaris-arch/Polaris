@@ -1428,7 +1428,7 @@ export function MobileRulesScreen(): ReactElement {
       const { granted } = await api.networkProfile.requestWifiPermission();
       if (granted) setWifiPermissionRevision((revision) => revision + 1);
       else reportWriteError(key, tr('rules.networkProfile.wifiPermissionDenied'));
-      return granted;
+      return granted === true;
     } catch {
       reportWriteError(key, tr('rules.networkProfile.wifiPermissionFailed'));
       return false;

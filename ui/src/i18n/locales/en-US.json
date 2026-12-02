@@ -1771,6 +1771,8 @@
       "ssidsHint": "Add a Wi-Fi name exactly as it appears on the device. Case and spaces matter. Any one of the names can match.",
       "ssidPh": "e.g. Office Wi-Fi",
       "errSsid": "A Wi-Fi name must be 1–32 bytes",
+      "macWifiPermissionHint": "macOS uses Location Services to identify your connected Wi-Fi network for network profiles.",
+      "macWifiPermissionDenied": "To identify the connected Wi-Fi network, allow Polaris under System Settings → Privacy & Security → Location Services, then try again.",
       "wifiPermission": "Allow Wi-Fi recognition",
       "wifiPermissionHint": "Android uses precise location permission to read the name of the connected Wi-Fi. Polaris does not scan or request background location.",
       "wifiPermissionDenied": "To recognize the current Wi-Fi, allow precise location and turn on Location in Android settings.",

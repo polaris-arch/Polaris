@@ -1,4 +1,7 @@
-//! Saved scene status and explicit user access to Android Wi-Fi permission.
+//! Saved scene status and explicit user access to Wi-Fi permission.
+
+#[cfg(target_os = "macos")]
+mod macos_wifi_permission;
 
 use tauri::State;
 
@@ -63,12 +66,42 @@ pub fn network_profile_builtin_dhcp_status(
 }
 
 #[tauri::command]
-pub async fn network_profile_request_wifi_permission() -> ApiResponse<serde_json::Value> {
+pub async fn network_profile_request_wifi_permission(
+    app: tauri::AppHandle,
+    check_only: Option<bool>,
+) -> ApiResponse<serde_json::Value> {
+    #[cfg(not(target_os = "macos"))]
+    drop(app);
+    #[cfg(target_os = "macos")]
+    let result = {
+        let (send, reply) = tokio::sync::oneshot::channel();
+        let request = !check_only.unwrap_or_default();
+        if let Err(error) = app.run_on_main_thread(move || {
+            macos_wifi_permission::check_or_request(request, send);
+        }) {
+            return ApiResponse::err(error.to_string());
+        }
+        match tokio::time::timeout(std::time::Duration::from_secs(120), reply).await {
+            Ok(Ok(granted)) => granted,
+            Ok(Err(error)) => Err(error.to_string()),
+            Err(_) => Ok(None),
+        }
+    };
     #[cfg(target_os = "android")]
-    return match crate::runtime::proxy::android_bridge::request_wifi_scene_permission().await {
+    let result = if check_only.unwrap_or_default() {
+        crate::runtime::proxy::android_bridge::wifi_scene_permission().await
+    } else {
+        crate::runtime::proxy::android_bridge::request_wifi_scene_permission().await
+    }
+    .map(Some);
+    #[cfg(any(target_os = "android", target_os = "macos"))]
+    return match result {
         Ok(granted) => ApiResponse::ok(serde_json::json!({ "granted": granted })),
         Err(error) => ApiResponse::err(error),
     };
-    #[cfg(not(target_os = "android"))]
-    ApiResponse::err("Wi-Fi permission request is only available on Android")
+    #[cfg(not(any(target_os = "android", target_os = "macos")))]
+    {
+        let _ = check_only;
+        ApiResponse::err("Wi-Fi permission request is unavailable on this platform")
+    }
 }

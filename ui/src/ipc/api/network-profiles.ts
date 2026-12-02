@@ -11,8 +11,8 @@ export const networkProfileApi = {
   resolvedSources(): Promise<ResolvedProbe[]> {
     return invoke(IPC_CHANNELS.NETWORK_PROFILE_RESOLVED_SOURCES);
   },
-  requestWifiPermission(): Promise<{ granted: boolean }> {
-    return invoke(IPC_CHANNELS.NETWORK_PROFILE_REQUEST_WIFI_PERMISSION);
+  requestWifiPermission(checkOnly?: boolean): Promise<{ granted: boolean | null }> {
+    return invoke(IPC_CHANNELS.NETWORK_PROFILE_REQUEST_WIFI_PERMISSION, { checkOnly });
   },
   /** 内置解析器 builtin-netenv-dhcp 在本机是否可用（与生成侧同一判据）。 */
   builtinDhcpStatus(): Promise<BuiltinDhcpStatus> {

@@ -89,6 +89,14 @@
       "minimumSystemVersion": "13.0",
       "signingIdentity": null,
       "entitlements": null,
+      "infoPlist": "Info.macos.plist",
+      "files": {
+        "Resources/en.lproj/InfoPlist.strings": "macos-localizations/en.lproj/InfoPlist.strings",
+        "Resources/zh-Hans.lproj/InfoPlist.strings": "macos-localizations/zh-Hans.lproj/InfoPlist.strings",
+        "Resources/zh-Hant.lproj/InfoPlist.strings": "macos-localizations/zh-Hant.lproj/InfoPlist.strings",
+        "Resources/ru.lproj/InfoPlist.strings": "macos-localizations/ru.lproj/InfoPlist.strings",
+        "Resources/fa.lproj/InfoPlist.strings": "macos-localizations/fa.lproj/InfoPlist.strings"
+      },
       "exceptionDomain": "",
       "frameworks": [],
       "providerShortName": null,

@@ -2710,6 +2710,15 @@ function payloadAllowRules(label, coreDir, srsCount, releaseContract) {
       why: 'macOS bundler 自己铺进 Contents/Resources/ 的 app 图标（来自 bundle.icon，不经 bundle.resources），只有 mac 那两棵树里有。',
     },
   ];
+  if (label === 'macos-arm64' || label === 'macos-x64') {
+    rules.push({
+      id: 'macos-localized-info-plist',
+      re: /^(en|zh-Hans|zh-Hant|ru|fa)\.lproj\/InfoPlist\.strings$/,
+      min: 5,
+      max: 5,
+      why: 'macOS network profile location purpose strings mapped by bundle.macOS.files.',
+    });
+  }
   if (label === 'windows') {
     rules.push({
       id: 'native-cleaner',

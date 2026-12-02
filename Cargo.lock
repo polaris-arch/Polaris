@@ -3336,6 +3336,7 @@ dependencies = [
  "nix",
  "objc2",
  "objc2-app-kit",
+ "objc2-core-location",
  "objc2-foundation",
  "polaris-config-engine",
  "polaris-core-supervisor",

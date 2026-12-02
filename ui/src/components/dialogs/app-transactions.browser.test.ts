@@ -691,6 +691,16 @@ if (mode === 'res-url' || mode === 'res-catalog' || mode === 'network-profile') 
   if (mode === 'network-profile') {
     config.networkProfiles = [{ id: 'np', name: '  Original profile  ', enabled: true, probe: 'auto', match: { searchDomains: ['example.invalid'] } }];
     useAppStore.setState({ config: { ...config } });
+    if (new URLSearchParams(location.search).has('mac-wifi')) {
+      document.documentElement.dataset.os = 'mac';
+      test.wifiPermissionCalls = [];
+      let granted = null;
+      api.networkProfile.requestWifiPermission = async (checkOnly) => {
+        test.wifiPermissionCalls.push(checkOnly);
+        if (!checkOnly) granted = false;
+        return { granted };
+      };
+    }
   }
   test.a = useDialogStore.getState().open(mode === 'network-profile' ? { kind: mode, profileId: 'np' } : { kind: mode });
   test.captureConfirm = () => { test.confirm = useDialogStore.getState().stack.at(-1).payload.onConfirm; };
@@ -2194,7 +2204,7 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('App transaction inter
   }));
   it.for(['res-url', 'res-catalog', 'network-profile'])('late %s completion closes only its captured instance beneath a new VPN dialog', async (mode, fixtureContext) => runFixtureCase(fixtureContext, browser, async (browser) => {
     const page = await browser.newPage({ locale: 'en-US' });
-    await openFixture(page, origin + '/__transactions?mode=' + mode);
+    await openFixture(page, origin + '/__transactions?mode=' + mode + (mode === 'network-profile' ? '&mac-wifi' : ''));
     if (mode === 'res-url') await page.locator('#res-url').fill('https://example.invalid/fixture.srs');
     else if (mode === 'res-catalog') {
       await page.locator('.cat-tabs [role="tab"]').nth(1).click();
@@ -2205,6 +2215,12 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('App transaction inter
       const wifi = dialog.getByRole('textbox', { name: 'Wi-Fi names' });
       await wifi.fill('  Office Wi-Fi  ');
       await wifi.press('Enter');
+      const permission = dialog.getByRole('button', { name: 'Allow Wi-Fi recognition' });
+      await permission.waitFor();
+      expect(await page.evaluate('window.__transactions.wifiPermissionCalls')).toEqual([true]);
+      await permission.click();
+      await dialog.getByText('To identify the connected Wi-Fi network', { exact: false }).waitFor();
+      expect(await page.evaluate('window.__transactions.wifiPermissionCalls')).toEqual([true, false]);
     }
     await page.locator('dialog[open] .dlg-foot .flow').click();
     await page.waitForFunction('typeof window.__transactions.release === "function"');

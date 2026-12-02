@@ -369,6 +369,18 @@ export const PACKAGE_IMPACT_SCOPES = Object.freeze({
     platforms: MACOS,
     why: 'macOS bundle 的 Info.plist，只进两条 mac 腿。',
   },
+  'src-tauri/Info.macos.plist': {
+    kernel: false,
+    platforms: MACOS,
+    android: false,
+    why: 'macOS bundle 的 Wi-Fi 权限说明。',
+  },
+  'src-tauri/macos-localizations/': {
+    kernel: false,
+    platforms: MACOS,
+    android: false,
+    why: '由 bundle.macOS.files 安装的权限说明翻译。',
+  },
   'src-tauri/tauri.macos-arm64.conf.json': {
     kernel: false,
     platforms: MACOS,
