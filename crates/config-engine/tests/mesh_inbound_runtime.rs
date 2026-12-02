@@ -523,6 +523,19 @@ impl Listener {
     }
     fn udp_on(dns: bool, ipv6: bool) -> Self {
         let socket = bind_udp(if ipv6 { "[::1]:0" } else { "127.0.0.1:0" }).unwrap();
+        Self::from_udp_socket(socket, dns)
+    }
+    fn masque_udp_echo(ipv6: bool) -> Self {
+        let host = if ipv6 { "::1" } else { "127.0.0.1" };
+        // MASQUE's userspace stack allocates outbound UDP ports in 32768..=60999.
+        // Keep the echo service outside that range so an outbound socket on the
+        // same tunnel address cannot consume the inbound service probe.
+        let socket = (30000..30100)
+            .find_map(|port| bind_udp((host, port)).ok())
+            .expect("available MASQUE UDP echo port below the tunnel's ephemeral range");
+        Self::from_udp_socket(socket, false)
+    }
+    fn from_udp_socket(socket: UdpSocket, dns: bool) -> Self {
         socket
             .set_read_timeout(Some(Duration::from_millis(100)))
             .unwrap();
@@ -1482,9 +1495,9 @@ fn masque_family(core: &Path, ipv6: bool) {
     let family = if ipv6 { "IPv6" } else { "IPv4" };
     let a_tcp = Listener::tcp_on(ipv6);
     let a_denied_tcp = Listener::tcp_on(ipv6);
-    let a_udp = Listener::udp_on(false, ipv6);
+    let a_udp = Listener::masque_udp_echo(ipv6);
     let b_tcp = Listener::tcp_on(ipv6);
-    let b_udp = Listener::udp_on(false, ipv6);
+    let b_udp = Listener::masque_udp_echo(ipv6);
     let upstream = Listener::udp(true);
     for (label, policy, should_allow) in
         policy_cases(source, wrong_source, wide_target, a_tcp.port, a_udp.port)
@@ -1726,9 +1739,11 @@ fn masque_family(core: &Path, ipv6: bool) {
         );
         assert!(
             eventually(|| udp(a_out_udp, &[0x49]) == Some(vec![0x49])),
-            "{family}/{label}: A→B UDP died after MASQUE ingress checks: {} / {}",
+            "{family}/{label}: A→B UDP died after MASQUE ingress checks: {} / {} / {}; listener(before={before_forward_udp}): {}",
             server_core.log(),
-            a_core.log()
+            a_core.log(),
+            b_core.log(),
+            b_udp.diagnostic()
         );
         assert!(
             b_tcp.count() > before_forward_tcp && b_udp.count() > before_forward_udp,
