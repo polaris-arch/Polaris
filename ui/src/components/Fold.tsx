@@ -83,7 +83,11 @@ export function Fold({
       <summary>
         <span className="fld-fold-t">
           {title}
-          {tip && <InfoIcon tip={tip} className="fld-fold-info" />}
+          {tip && <InfoIcon
+            tip={tip}
+            triggerLabel={typeof title === 'string' ? t('mobileHelp.viewDetails', { title }) : tip}
+            className="fld-fold-info"
+          />}
         </span>
         {count !== undefined && (
           <span className="fld-fold-c">{t('common.itemCount', { n: count })}</span>

@@ -2044,20 +2044,43 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('App transaction inter
     await page.close();
   }));
   it.for(['route', 'dns', 'mobile-route', 'mobile-dns'])('staged %s toggle does not mutate disk and revert/reset restores visible value', async (mode, fixtureContext) => runFixtureCase(fixtureContext, browser, async (browser) => {
-    const page = await browser.newPage({ locale: 'en-US' });
+    const page = await browser.newPage({ locale: 'en-US', hasTouch: mode === 'dns' });
     await openFixture(page, origin + '/__transactions?mode=' + mode);
     if (mode === 'mobile-dns') await page.locator('.mr-seg [role="tab"]').nth(1).click();
     if (mode === 'dns') {
-      const { systemRulesAlwaysFirst, defaultLast } = enUS.rules.dnsWorkspace;
-      for (const [selector, precedence] of [['.dns-system-rules', systemRulesAlwaysFirst], ['.policy-default-policy', defaultLast]]) {
+      const { systemRules, systemRulesAlwaysFirst, defaultLast } = enUS.rules.dnsWorkspace;
+      const fold = page.locator('details.dns-system-rules');
+      const tip = page.locator('#tip.show');
+      for (const [selector, title, precedence] of [
+        ['.dns-system-rules', systemRules, systemRulesAlwaysFirst],
+        ['.policy-default-policy', enUS.settings.dns.defaultUnmatched, defaultLast],
+      ]) {
         const section = page.locator(selector);
-        await section.locator('.info-i').first().hover();
-        const tip = page.locator('#tip.show');
+        const help = section.getByRole('button', {name: enUS.mobileHelp.viewDetails.replace('{{title}}', title), exact: true});
+        await help.tap();
         await tip.waitFor();
         expect(await tip.innerText()).toBe(`${enUS.settings.dns.builtinTag} · ${precedence}`);
+        expect(await fold.getAttribute('open')).toBeNull();
         expect(await section.locator('.fld-fold-t > .pill, .dns-rule-stage-title > .pill').count()).toBe(0);
+        await page.keyboard.press('Escape');
+        await tip.waitFor({state: 'hidden'});
       }
-      expect(await page.locator('details.dns-system-rules').getAttribute('open')).toBeNull();
+      const summary = fold.locator(':scope > summary');
+      const help = summary.getByRole('button');
+      await summary.press('Enter');
+      expect(await fold.getAttribute('open')).toBe('');
+      await page.keyboard.press('Tab');
+      expect(await help.evaluate(node => node === document.activeElement)).toBe(true);
+      await page.keyboard.press('Enter');
+      await tip.waitFor();
+      expect(await fold.getAttribute('open')).toBe('');
+      await page.keyboard.press('Escape');
+      await help.click();
+      await tip.waitFor();
+      expect(await fold.getAttribute('open')).toBe('');
+      await page.keyboard.press('Escape');
+      await summary.press('Space');
+      expect(await fold.getAttribute('open')).toBeNull();
     }
     const toggle = page.locator(mode.startsWith('mobile-') ? '#mr-rule-' + (mode.endsWith('dns') ? 'dns' : 'route') + '-r' : '#rule-list [role="switch"]');
     await toggle.click();

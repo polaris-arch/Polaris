@@ -189,20 +189,24 @@ export function DnsPolicyWorkspace({ view }: { view: DnsWorkspaceView }) {
   }
 
   if (view === 'rules') {
+    const defaultRuleTitle = t('settings.dns.defaultUnmatched');
     return (
       <section className="card policy-default-policy" aria-label={t('settings.dns.defaults')}>
         <div className="policy-default-row">
           <div>
             <div className="card-h dns-rule-stage-title">
-              <span>{t('settings.dns.defaultUnmatched')}</span>
-              <InfoIcon tip={`${t('settings.dns.builtinTag')} · ${t('rules.dnsWorkspace.defaultLast')}`} />
+              <span>{defaultRuleTitle}</span>
+              <InfoIcon
+                tip={`${t('settings.dns.builtinTag')} · ${t('rules.dnsWorkspace.defaultLast')}`}
+                triggerLabel={t('mobileHelp.viewDetails', { title: defaultRuleTitle })}
+              />
             </div>
           </div>
           <Csel
             value={defaultActionValue}
             onChange={setDefaultAction}
             options={defaultActionGroups}
-            ariaLabel={t('settings.dns.defaultUnmatched')}
+            ariaLabel={defaultRuleTitle}
             className="policy-default-action"
           />
         </div>

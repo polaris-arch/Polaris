@@ -1318,9 +1318,9 @@ button{ font:inherit; cursor:pointer; color:inherit; border:0; background:none; 
 .fld-fold > summary{ list-style:none; cursor:pointer; display:flex; align-items:center; gap:8px; padding:11px 13px;
   font-size:12px; font-weight:600; color:hsl(var(--fg-dim)); background:hsl(var(--surface-2)/0.5); }
 .fld-fold > summary::-webkit-details-marker{ display:none; }
-.fld-fold > summary svg{ width:15px; margin-left:auto; transition:transform .2s; color:hsl(var(--fg-faint)); }
+.fld-fold > summary > svg{ width:15px; margin-left:auto; transition:transform .2s; color:hsl(var(--fg-faint)); }
 .fld-fold[open] > summary{ color:hsl(var(--fg)); border-bottom:1px solid hsl(var(--line)); }
-.fld-fold[open] > summary svg{ transform:rotate(180deg); }
+.fld-fold[open] > summary > svg{ transform:rotate(180deg); }
 .fld-fold-body{ padding:13px; }
 .fld-fold-body .fld:first-child{ margin-top:0; }
 .swt-row{ display:flex; align-items:center; gap:12px; }
