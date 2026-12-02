@@ -24,6 +24,7 @@ import { configBaseVersion } from '/src/lib/staged-config';
 import { createCommit, WriteErrorsContext } from '/src/mobile/settings/write-feedback';
 import { runAppUpdateCheck } from '/src/mobile/settings/app-update-check';
 import { api, autoStartApi, privacyApi, systemApi, updateApi, versionApi } from '/src/ipc/api-client';
+import { DEMO_CONFIG } from '/harness-fixture';
 import i18n, { i18nReady, syncLanguageChoice } from '/src/i18n';
 import '/src/styles/tokens.resolved.css';
 import '/src/mobile/theme.css';
@@ -33,6 +34,7 @@ await i18nReady; await i18n.changeLanguage('en-US');
 const query = new URLSearchParams(location.search);
 if (query.get('page') === 'apps') {
   await import('/src/mobile/forms/forms.css');
+  if (query.has('dnsFixture')) await import('/src/mobile/screens/rules/rules-screen.css');
   await import('/src/mobile/screens/rules/rules-redesign.css');
 }
 const duoDetail = query.get('page') === 'duo-detail';
@@ -89,6 +91,9 @@ updateApi.skip = version => new Promise((resolve, reject) => control.skipCalls.p
 versionApi.getInfo = async () => ({ appVersion: '1.0.0', coreVersion: '1.15.0', platform: document.documentElement.dataset.mobileOs });
 const initial = { autoPrivacyMode: true, autoConnect: true, autoStart: false, autoCheckUpdate: query.has('updateSource'),
   servers: [], subscriptions: [], trafficRules: [], dnsRules: [], customAppPresets: [],
+  ...(query.has('dnsFixture') ? {
+    dnsServers: DEMO_CONFIG.dnsServers, dnsServerGroups: DEMO_CONFIG.dnsServerGroups,
+  } : {}),
   ...(query.has('listFixture') ? { bypassLAN: true, bypassLANList: ['192.0.2.0/24'], tunConfig: { inboundExcludeCidrs: [] } } : {}),
   appRules: [{ appId: 'youtube', action: 'direct', enabled: true }] };
 let saved = initial;
@@ -136,7 +141,9 @@ function App() {
       </MobileShell><FormHost /></>
     : mode === 'root' ? <MobileSettingsScreen />
     : mode === 'app-add' ? <AppAddPanel instanceId="fixture-app" />
-    : mode === 'apps' ? <MobileRulesScreen /> : mode === 'backup'
+    : mode === 'apps' ? (query.has('dnsFixture')
+      ? <MobileShell active="rules" onSelect={() => {}}><MobileRulesScreen /></MobileShell>
+      : <MobileRulesScreen />) : mode === 'backup'
     ? <BackupPage commit={commit} /> : mode === 'about' ? <AboutPage commit={commit} /> : mode === 'update'
     ? <UpdatePage config={config} update={update} commit={commit} />
     : mode === 'display' ? <DisplayPage config={config} update={update} commit={commit} />
@@ -530,6 +537,42 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile platform setti
         await more.waitFor();
         expect(await back.count()).toBe(0);
       }
+    } finally { await page.close(); }
+  }, 10_000);
+
+  it('DNS resources use two columns only when there is room and a single group spans both', async () => {
+    const page = await browser.newPage({ viewport: { width: 720, height: 820 } });
+    try {
+      await page.goto(origin + '/__platform-settings?os=android&page=apps&dnsFixture');
+      await page.getByRole('tab', { name: /^DNS/ }).click();
+      const more = page.getByRole('button', { name: 'More', exact: true });
+      const resources = page.locator('.mr-dns-resource-screen .mr-flow');
+      const open = async (name: string) => {
+        await more.click();
+        await page.getByRole('dialog').getByRole('button', { name, exact: true }).click();
+        await resources.locator('.mr-row').first().waitFor();
+      };
+      await open('DNS Servers');
+      const rows = resources.locator(':scope > .mr-row');
+      const layout = () => rows.evaluateAll(nodes => nodes.map(node => {
+        const { x, y } = node.getBoundingClientRect();
+        return { x, y };
+      }));
+      const wide = await layout();
+      expect(wide[1].y).toBe(wide[0].y);
+      expect(wide[1].x).toBeGreaterThan(wide[0].x);
+      await page.evaluate(() => document.documentElement.style.setProperty('--font-scale', '2'));
+      const scaled = await layout();
+      expect(scaled[1].x).toBe(scaled[0].x);
+      expect(scaled[1].y).toBeGreaterThan(scaled[0].y);
+      await page.setViewportSize({ width: 320, height: 820 });
+      expect(await resources.evaluate(node => node.scrollWidth)).toBe(await resources.evaluate(node => node.clientWidth));
+      await page.evaluate(() => document.documentElement.style.removeProperty('--font-scale'));
+      await page.setViewportSize({ width: 900, height: 820 });
+      await page.getByRole('button', { name: 'Back', exact: true }).click();
+      await open('Server Groups');
+      expect(await rows.count()).toBe(1);
+      expect((await rows.first().boundingBox())?.width).toBe((await resources.boundingBox())?.width);
     } finally { await page.close(); }
   }, 10_000);
 

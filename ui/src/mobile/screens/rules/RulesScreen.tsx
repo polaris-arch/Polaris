@@ -1619,7 +1619,7 @@ export function MobileRulesScreen(): ReactElement {
   if (page === 'dns-servers' || page === 'dns-groups') {
     const isServers = page === 'dns-servers';
     return (
-      <section className="mr-screen" aria-label={tr('mobileNav.rules')}>
+      <section className="mr-screen mr-dns-resource-screen" aria-label={tr('mobileNav.rules')}>
         <div className="mr-top">
           <div className="mr-head" data-ios-page-actions="" data-ios-page-layer={pageLayer} data-ios-page-id={page}>
             <button

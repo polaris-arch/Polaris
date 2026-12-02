@@ -494,6 +494,26 @@
   .mr-screen .mr-cards { display: flex; flex-direction: column; align-items: stretch; gap: 12px; }
 }
 
+.mr-dns-resource-screen .mr-flow { align-items: stretch; }
+
+@container mscreen (min-width: 42rem) {
+  .mr-screen.mr-dns-resource-screen .mr-flow {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    align-items: start;
+    gap: var(--sp-2);
+    border: 0;
+    background: transparent;
+  }
+  .mr-screen.mr-dns-resource-screen .mr-flow > .mr-row {
+    min-width: 0;
+    border: 1px solid var(--rule-line);
+    border-radius: 10px;
+    background: var(--rule-paper);
+  }
+  .mr-dns-resource-screen .mr-flow > .mr-row:only-child { grid-column: 1 / -1; }
+}
+
 @container mscreen (min-width: 680px) {
   .mr-screen .mr-geo-card.has-options {
     display: grid;
