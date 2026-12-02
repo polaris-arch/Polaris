@@ -27,6 +27,7 @@ export type MainScreen =
   | 'nodes'
   | 'rules'
   | 'dnsrules'
+  | 'networkprofiles'
   | 'apppolicy'
   | 'resources'
   | 'connections'

@@ -52,6 +52,7 @@ export const IPC_CHANNELS = {
   MESH_ROUTE_REPORT: 'mesh_route_report',
   // 网络场景：本机解析后的探测源（只读；场景写入走 CONFIG_PATCH 的 networkProfiles）
   NETWORK_PROFILE_RESOLVED_SOURCES: 'network_profile_resolved_sources',
+  NETWORK_PROFILE_REQUEST_WIFI_PERMISSION: 'network_profile_request_wifi_permission',
   // 内置解析器 builtin-netenv-dhcp 本机是否可用（只读）
   NETWORK_PROFILE_BUILTIN_DHCP_STATUS: 'network_profile_builtin_dhcp_status',
   CONFIG_GET_PRIVACY_MODE: 'config_get_privacy_mode',

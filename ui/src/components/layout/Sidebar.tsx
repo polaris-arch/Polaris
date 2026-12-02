@@ -24,6 +24,7 @@ import {
   NavHomeIcon,
   NavNodesIcon,
   NavRulesIcon,
+  NetworkProfileIcon,
   NavAppPolicyIcon,
   NavResourcesIcon,
   NavConnectionsIcon,
@@ -35,7 +36,7 @@ import {
 interface NavDef {
   key: MainScreen;
   Icon: (p: { className?: string }) => ReactElement;
-  /** i18n key under sidebar.* */
+  /** i18n key for the visible navigation label. */
   labelKey: string;
 }
 
@@ -47,6 +48,7 @@ const NAV_HOME: NavDef[] = [
 const NAV_ROUTING: NavDef[] = [
   { key: 'rules', Icon: NavRulesIcon, labelKey: 'sidebar.rules' },
   { key: 'dnsrules', Icon: NavRulesIcon, labelKey: 'sidebar.dns' },
+  { key: 'networkprofiles', Icon: NetworkProfileIcon, labelKey: 'rules.networkProfile.title' },
   { key: 'apppolicy', Icon: NavAppPolicyIcon, labelKey: 'sidebar.appPolicy' },
   { key: 'resources', Icon: NavResourcesIcon, labelKey: 'sidebar.ruleResources' },
 ];

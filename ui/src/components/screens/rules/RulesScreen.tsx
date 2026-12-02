@@ -149,7 +149,7 @@ export function RulesScreen({ plane = 'route' }: { plane?: 'route' | 'dns' }) {
 
   // 网络场景徽标：场景表取展示面（暂存中的新场景也要认得），探测源取后端解析结果（渲染端不重算）。
   const networkProfiles = useMemo(() => config?.networkProfiles ?? [], [config?.networkProfiles]);
-  const resolvedProbes = useResolvedProbes(config);
+  const { resolved: resolvedProbes } = useResolvedProbes(config);
 
   const dnsGroupNameById = useMemo(
     () => new Map((config?.dnsServerGroups ?? []).map((group) => [group.id, group.name])),
@@ -536,19 +536,6 @@ export function RulesScreen({ plane = 'route' }: { plane?: 'route' | 'dns' }) {
           <h1>{t(plane === 'dns' ? 'sidebar.dns' : 'sidebar.rules')}</h1>
         </div>
         <div className="acts">
-          {/* 网络场景（spec §6.1 D13）：两个平面打开同一个面板，场景同时被流量与 DNS 规则引用。 */}
-          {(plane !== 'dns' || dnsView === 'rules') && (
-            <button
-              type="button"
-              className="btn ghost"
-              onClick={() => openDialog({ kind: 'network-profiles' })}
-            >
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8}>
-                <path d="M5 12.5a10 10 0 0114 0M8.5 16a5 5 0 017 0M12 19.5h.01M2 9a14.5 14.5 0 0120 0" />
-              </svg>
-              <span>{t('rules.networkProfile.entry')}</span>
-            </button>
-          )}
           <button
             type="button"
             className="btn flow"

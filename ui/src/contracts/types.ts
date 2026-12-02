@@ -106,11 +106,9 @@ export type {
   RuleResourceCatalogResult,
   AppRule,
   CustomAppPreset,
-  NetworkProbeSource,
   NetworkProfile,
   ResolvedProbe,
   BuiltinDhcpStatus,
-  ProbeReason,
 } from './types/rules';
 
 // ============================================================================

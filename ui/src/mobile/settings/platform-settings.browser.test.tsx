@@ -101,6 +101,25 @@ const initial = { autoPrivacyMode: true, autoConnect: true, autoStart: false, au
     bypassLAN: true, bypassLANList: ['192.0.2.0/24'], tunConfig: { inboundExcludeCidrs: [] },
   } : {}),
   appRules: [{ appId: 'youtube', action: 'direct', enabled: true }] };
+if (query.has('wifiFixture')) {
+  initial.networkProfiles = [{ id: 'office', name: 'Office', enabled: true, match: { ssids: [' Office Wi-Fi '] } }];
+  control.wifiRequests = 0;
+  control.stageWifiName = () => {
+    useStagedConfigStore.setState({ enabled: true });
+    useStagedConfigStore.getState().stage({
+      id: 'setting:networkProfiles', kind: 'setting', label: 'Edit Wi-Fi name', entityPath: ['networkProfiles'],
+      nextValue: [{ ...initial.networkProfiles[0], match: { ssids: ['New Office Wi-Fi'] } }],
+    });
+  };
+  let wifiGranted = false;
+  api.networkProfile.resolvedSources = async () => [{
+    profileId: 'office', available: true, reason: null, matched: true, wifiPermissionGranted: wifiGranted,
+  }];
+  api.networkProfile.requestWifiPermission = async () => {
+    wifiGranted = ++control.wifiRequests === 2;
+    return { granted: wifiGranted };
+  };
+}
 let saved = initial;
 let configChanged;
 if (query.has('listRace')) {
@@ -541,9 +560,8 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile platform setti
       await general.waitFor({ timeout: 2_000 });
 
       await page.getByRole('button', { name: 'Routing', exact: true }).tap();
-      const more = page.getByRole('button', { name: 'More', exact: true });
-      await more.tap();
-      await page.getByRole('dialog').getByRole('button', { name: 'Networks', exact: true }).tap();
+      const networks = page.getByRole('tab', { name: 'Networks', exact: true });
+      await networks.tap();
       const add = page.getByRole('button', { name: 'New profile', exact: true });
       await page.evaluate(() => { document.documentElement.dir = 'rtl'; });
       await swipe(4, 200, 110);
@@ -563,10 +581,46 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile platform setti
       await confirm.getByRole('button', { name: 'Discard', exact: true }).tap();
       await add.waitFor();
       await swipe(386, 200, -110);
-      await more.waitFor({ timeout: 2_000 });
+      await networks.waitFor({ timeout: 2_000 });
       expect(await add.isVisible()).toBe(false);
     } finally { await page.close(); }
   }, 15_000);
+
+  it('keeps network scenes reachable on a narrow toolbar and requests Android permission only when tapped', async () => {
+    const page = await browser.newPage({ hasTouch: true, isMobile: true, viewport: { width: 320, height: 710 } });
+    try {
+      await page.goto(origin + '/__platform-settings?os=android&page=duo-detail&wifiFixture');
+      await page.getByRole('button', { name: 'Routing', exact: true }).tap();
+      const tabs = page.getByRole('tablist', { name: 'Routing' });
+      await tabs.waitFor();
+      await page.evaluate(() => {
+        document.documentElement.dir = 'rtl';
+        document.documentElement.style.fontSize = '22px';
+      });
+      expect(await tabs.evaluate(element => element.scrollWidth > element.clientWidth)).toBe(true);
+      const networks = tabs.getByRole('tab', { name: 'Networks', exact: true });
+      await networks.tap();
+      const ask = page.getByRole('button', { name: 'Allow Wi-Fi recognition' });
+      await ask.waitFor();
+      await page.getByText("You're on this network now", { exact: true }).waitFor();
+      await page.evaluate('window.__platformSettings.stageWifiName()');
+      await page.getByText('New Office Wi-Fi', { exact: true }).waitFor();
+      await page.getByText('Cannot confirm the current Wi-Fi network', { exact: true }).waitFor();
+      expect(await page.evaluate('window.__platformSettings.wifiRequests')).toBe(0);
+      await ask.tap();
+      await page.getByText('To recognize the current Wi-Fi', { exact: false }).waitFor();
+      expect(await ask.isVisible()).toBe(true);
+      await ask.tap();
+      await ask.waitFor({ state: 'detached' });
+      expect(await page.evaluate('window.__platformSettings.wifiRequests')).toBe(2);
+      await page.getByRole('button', { name: 'Back', exact: true }).tap();
+      await expect.poll(() => networks.evaluate(tab => tab === document.activeElement)).toBe(true);
+      await networks.tap();
+      await page.getByRole('heading', { name: 'Network profiles', exact: true }).waitFor();
+      expect(await ask.count()).toBe(0);
+      expect(await page.evaluate('window.__platformSettings.wifiRequests')).toBe(2);
+    } finally { await page.close(); }
+  });
 
   it('shares the native side guide between pushed Back buttons and the five main destinations', async () => {
     const page = await browser.newPage({ viewport: { width: 466, height: 678 } });

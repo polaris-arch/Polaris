@@ -14,6 +14,8 @@ export interface ListEditorOptions {
   onChange: (next: string[], ids: readonly (string | undefined)[], sources: readonly ListEntrySource[], context?: unknown, intent?: ListEditIntent) => unknown;
   entryIdentity?: (value: string) => string;
   validateEntry?: (value: string) => boolean;
+  /** Treat whitespace as part of the name and use the entered value for validation. */
+  literalEntries?: boolean;
   invalidEntryMessage?: string;
   onPendingChange?: (focus: (() => void) | null) => void;
   max?: number;
@@ -23,7 +25,7 @@ type RowError = 'entry' | 'duplicate';
 
 export function useListEditor({
   value, entryIds, entryContextKey, keepBlankRowsLocal, onChange,
-  entryIdentity, validateEntry, onPendingChange, max,
+  entryIdentity, validateEntry, literalEntries, onPendingChange, max,
 }: ListEditorOptions) {
   const [draft, setDraft] = useState<readonly ListEntryRow[]>(() => listEntryRows(value, entryIds));
   const [errors, setErrors] = useState<ReadonlyMap<string, RowError>>(() => new Map());
@@ -110,7 +112,11 @@ export function useListEditor({
     });
   }
 
-  const isValid = (value: string) => value.trim() !== '' && (validateEntry?.(value.trim()) ?? true);
+  const entryText = (value: string) => literalEntries ? value : value.trim();
+  const isValid = (value: string) => {
+    const text = entryText(value);
+    return text.length > 0 && (validateEntry?.(text) ?? true);
+  };
 
   function persist(next: readonly ListEntryRow[], visible: readonly ListEntryRow[]): boolean {
     if (!sameListEntryRows(next, submitted.current) || listEdit.current.latest?.failed) {
@@ -263,7 +269,7 @@ export function useListEditor({
   }
 
   return {
-    draft, errors, editorRef, add, editRow, remove, cancelEdit, keepRowFocus,
+    draft, errors, editorRef, entryText, add, editRow, remove, cancelEdit, keepRowFocus,
     commitRow: (row: ListEntryRow) => { if (!suppressBlur.current) commitRow(row); },
     addDisabled: max !== undefined && draft.length >= max && pendingRows.length === 0,
     importDisabled: max !== undefined && draft.length >= max,

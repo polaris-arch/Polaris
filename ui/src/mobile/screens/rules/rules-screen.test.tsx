@@ -1626,14 +1626,12 @@ describe('⑪ DNS 段屏头 = 溢出 + 添加，两颗封顶（IA §1.2、§2.1�
     expect(PUSHED_ACTS).toContain("kind: 'dns-group'");
   });
 
-  it('流量和 DNS 分支共用更多及添加按钮，二级页入口由面板提供', () => {
+  it('流量与 DNS 都有添加按钮，只有 DNS 有资源菜单', () => {
     const routing = ACTS.split("(segment === 'traffic' || segment === 'dns')")[1] ?? '';
     expect([...routing.matchAll(/<button\b/g)]).toHaveLength(2);
     expect([...routing.matchAll(/<MoreIcon\s*\/>/g)]).toHaveLength(1);
     expect([...routing.matchAll(/<AddIcon\s*\/>/g)]).toHaveLength(1);
-    expect(ACTS, '网络场景入口直接摆在了屏头上 —— 它从 header overflow 进').not.toContain(
-      'rules.networkProfile.entry',
-    );
+    expect(routing).toContain("segment === 'dns'");
     expect(
       ACTS,
       '「服务器」「分组」还直接摆在屏头上 —— 规范要的是它们从 header overflow 进',
@@ -1651,9 +1649,7 @@ describe('⑪ DNS 段屏头 = 溢出 + 添加，两颗封顶（IA §1.2、§2.1�
     expect(sheet).toContain('rules.dnsWorkspace.groupsTab');
     expect(sheet, '面板条目没有落到推页写路径上').toContain("setPage('dns-servers')");
     expect(sheet).toContain("setPage('dns-groups')");
-    /* 网络场景（spec §6.1）：两个平面同一个入口，进同一页。 */
-    expect(sheet).toContain('rules.networkProfile.entry');
-    expect(sheet, '网络场景入口没有落到推页写路径上').toContain("setPage('network-profiles')");
+    expect(sheet).not.toContain('network-profiles');
   });
 
   it('渲染面能覆盖的那半：首帧屏头的动作控件不超过两颗', () => {

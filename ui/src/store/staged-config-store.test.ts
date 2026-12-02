@@ -721,7 +721,7 @@ describe('edit admission before creating a manual draft', () => {
     const profiles = {
       id: 'setting:networkProfiles', kind: 'setting', label: 'new network profile',
       entityPath: ['networkProfiles'],
-      nextValue: [{ id: 'profile1', name: 'Office', dnsServerCidrs: ['192.0.2.0/24'] }],
+      nextValue: [{ id: 'profile1', name: 'Office', enabled: true, match: { ssids: ['Office'] } }],
     } as const;
     store.getState().stage(profiles);
     expect(await store.getState().submit({

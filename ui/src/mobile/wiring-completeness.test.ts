@@ -1264,13 +1264,6 @@ describe('移动端接线完成度', () => {
         ),
         '④ 运行期显示态（类型注解 + 调用算出来的 reasonKey）又被认成处置表',
       ).toBe(false);
-      /* 反对照落到**真文件**上：network-profile.ts 确实同时含缺席态与 `reasonKey`（否则上一条样本说明不了它），
-         且新判据不认它。 */
-      {
-        const npText = blankComments(readFileSync(join(UI_SRC_DIR, 'domain', 'network-profile.ts'), 'utf8'));
-        expect(ABSENCE_STATE.test(npText) && /\breasonKey\b/.test(npText), 'network-profile.ts 不再同时含缺席态与 reasonKey —— 这条反对照失去了对象').toBe(true);
-        expect(registries, 'network-profile.ts 又被认成处置表').not.toContain('domain/network-profile.ts');
-      }
       for (const named of supportWithDebt) {
         expect(registries, `探测器看不见 ${named} —— 取材面又把 .test-support. 排掉了`).toContain(named);
       }

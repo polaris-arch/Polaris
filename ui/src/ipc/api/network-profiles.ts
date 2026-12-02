@@ -7,16 +7,19 @@ import type { BuiltinDhcpStatus, ResolvedProbe } from '../../contracts/types/rul
  * 规则挂场景走规则 IPC 的 `networkProfileId` 字段。
  */
 export const networkProfileApi = {
-  /** 每个场景在本机实际使用的探测源 / 是否可用 / 原因码（后端与生成侧同一判据）。 */
+  /** 每个场景的可用性与已确认的当前 Wi-Fi 匹配。 */
   resolvedSources(): Promise<ResolvedProbe[]> {
     return invoke(IPC_CHANNELS.NETWORK_PROFILE_RESOLVED_SOURCES);
+  },
+  requestWifiPermission(): Promise<{ granted: boolean }> {
+    return invoke(IPC_CHANNELS.NETWORK_PROFILE_REQUEST_WIFI_PERMISSION);
   },
   /** 内置解析器 builtin-netenv-dhcp 在本机是否可用（与生成侧同一判据）。 */
   builtinDhcpStatus(): Promise<BuiltinDhcpStatus> {
     return invoke(IPC_CHANNELS.NETWORK_PROFILE_BUILTIN_DHCP_STATUS);
   },
   /**
-   * 命中态变更信号（无载荷）：内核 canary 结果变了（起核 / 停核 / 网络变化 / 周期探测翻转）。
+   * 命中态变更信号（无载荷）：当前运行代次或 Wi-Fi 匹配发生变化。
    * 收到即重拉 `resolvedSources()`（其 `matched` 是真值）—— 事件是变更信号，不复制快照。
    */
   onMatchChanged(listener: () => void): () => void {

@@ -169,3 +169,11 @@ export const WinCloseIcon = (p: IconProps) => (
     <path d="M3 3l6 6M9 3l-6 6" />
   </svg>
 );
+
+export function NetworkProfileIcon({ className }: { className?: string }) {
+  return (
+    <svg className={className} aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8}>
+      <path d="M5 12.5a10 10 0 0114 0M8.5 16a5 5 0 017 0M12 19.5h.01M2 9a14.5 14.5 0 0120 0" />
+    </svg>
+  );
+}

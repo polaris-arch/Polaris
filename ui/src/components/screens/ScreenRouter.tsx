@@ -15,6 +15,7 @@ import LogsScreen from './logs/LogsScreen';
 import NodesScreen from './nodes/NodesScreen';
 import ResourcesScreen from './resources/ResourcesScreen';
 import RulesScreen from './rules/RulesScreen';
+import NetworkProfilesScreen from './rules/NetworkProfilePanel';
 import SettingsPage from './settings/SettingsPage';
 
 /* ──────────────────────────────────────────────────────────────────────────────
@@ -74,6 +75,9 @@ export function ScreenRouter() {
       break;
     case 'dnsrules':
       screen = <RulesScreen plane="dns" />;
+      break;
+    case 'networkprofiles':
+      screen = <NetworkProfilesScreen />;
       break;
     case 'apppolicy':
       screen = <AppPolicyScreen />;

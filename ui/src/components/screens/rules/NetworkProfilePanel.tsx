@@ -1,57 +1,31 @@
-/**
- * 网络场景面板（spec §6.1 / §6.2，D13）—— 规则页两个平面共用同一个入口。
- *
- *  - `NetworkProfilesDialog`：场景列表（判据摘要 · 引用计数 · 本机探测源 · 启用开关 · 编辑 · 删除）。
- *  - `NetworkProfileDialog`：单个场景的编辑表单（名称 / DNS 服务器地址段 / 搜索域 / 探测方式 / 启用）。
- *
- * 写入沿用 DNS 资源同一条腿：`useConfig().update({ networkProfiles })`（逐键经 `splitPatchByRoute` →
- * `editRoute` 分流暂存或直落盘，调用点不做 class 判定）；编辑在本地草稿里进行，提交时一次性替换整个集合，
- * 取消不留半份配置（口径同 `DnsResourceDialog`）。
- *
- * 「本机将使用哪种探测、可不可用」由后端算好经 `api.networkProfile.resolvedSources()` 返回，本文件只显示
- * （spec §4.4 末段：渲染端重算必然漂移）。命中态（N4）同样来自后端：`ResolvedProbe.matched` 是运行核
- * canary 探针的结果，变化时后端发无载荷信号，`useResolvedProbes` 收到即重拉。
- */
+/* Desktop network profiles and their existing edit dialog. */
 
 import { useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { TFunction } from 'i18next';
-import type { NetworkProbeSource, NetworkProfile } from '@/contracts/types';
-import { isValidIpCidr } from '@/domain/rules';
+import type { NetworkProfile } from '@/contracts/types';
 import { useEffectiveRules } from '@/store/app-store';
 import { useConfirmTwice } from '@/lib/confirm-twice';
 import {
   buildNetworkProfile,
   criteriaSummary,
-  isValidSearchDomain,
-  probeDisplay,
-  probeInputsDiffer,
-  probeWarningKey,
+  isValidSsid,
   profileRowStatus,
   PROFILE_MATCH_KEYS,
   profileRefCounts,
   validateNetworkProfileDraft,
   type NetworkProfileFormError,
-  type ProbeDisplay,
   type ProfileMatch,
 } from '@/domain/network-profile';
 import { useDialogStore } from '@/components/dialogs/dialog-store';
 import { Modal } from '@/components/dialogs/Modal';
 import { InfoIcon } from '@/components/InfoIcon';
+import { NetworkProfileIcon } from '@/components/Icons';
 import { useConfig, type UseConfigResult } from '../settings/use-config';
 import { ListEditor } from '../settings/ListEditor';
-import { Segmented, Spinner, Switch, TextInput } from '../settings/Primitives';
-// 取数 hook 与「本机将使用」文案住在零 DOM 依赖的 `.ts` 里，移动端规则屏 import 同一份（见那份文件头注）。
-import { probeDisplayText, useResolvedProbes } from './network-profile-probes';
+import { Spinner, Switch, TextInput } from '../settings/Primitives';
+import { useResolvedProbes } from './network-profile-probes';
 import { MatchDot } from './MatchDot';
-
-function ProfileIcon() {
-  return (
-    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8}>
-      <path d="M5 12.5a10 10 0 0114 0M8.5 16a5 5 0 017 0M12 19.5h.01M2 9a14.5 14.5 0 0120 0" />
-    </svg>
-  );
-}
 
 /** 场景列表行的命中态一行（桌面专用排版；圆点本身与移动端共用 `MatchDot`）。 */
 function MatchLine({ match, t }: { match: ProfileMatch; t: TFunction }) {
@@ -64,29 +38,6 @@ function MatchLine({ match, t }: { match: ProfileMatch; t: TFunction }) {
   );
 }
 
-function ProbeLine({ display, t }: { display: ProbeDisplay; t: TFunction }) {
-  const text = probeDisplayText(display, t);
-  return display.kind === 'unavailable' ? (
-    <div className="err-line">{text}</div>
-  ) : (
-    <div className="card-sub" style={{ marginTop: 6 }}>{text}</div>
-  );
-}
-
-/** 后端告警（`available` 仍为 true）：文案键来自 `probeWarningKey`，判据只在后端。 */
-function ProbeWarn({ warningKey, t }: { warningKey: string; t: TFunction }) {
-  return (
-    <div className="warn-line">
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8}>
-        <path d="M12 9v4M12 17h.01M10.3 3.9L2 18a2 2 0 001.7 3h16.6a2 2 0 001.7-3L13.7 3.9a2 2 0 00-3.4 0z" />
-      </svg>
-      <span>{t(warningKey)}</span>
-    </div>
-  );
-}
-
-// ─────────────────────────────── 列表面板 ───────────────────────────────
-
 function ProfileList({ config, update }: { config: NonNullable<UseConfigResult['config']>; update: UseConfigResult['update'] }) {
   const { t } = useTranslation();
   const open = useDialogStore((s) => s.open);
@@ -94,7 +45,7 @@ function ProfileList({ config, update }: { config: NonNullable<UseConfigResult['
   const trafficRules = useEffectiveRules('route');
   const dnsRules = useEffectiveRules('dns');
   const profiles = useMemo(() => config.networkProfiles ?? [], [config.networkProfiles]);
-  const resolved = useResolvedProbes(config);
+  const { resolved } = useResolvedProbes(config);
 
   const commit = (next: NetworkProfile[]) => {
     void update({ networkProfiles: next });
@@ -158,21 +109,12 @@ function ProfileList({ config, update }: { config: NonNullable<UseConfigResult['
                 </button>
               </span>
               <span className="dns-resource-meta" style={{ gridColumn: '1 / -1' }}>
-                {summary.cidrs > 0 && `${t('rules.networkProfile.summaryCidrs')} ×${summary.cidrs}`}
-                {summary.cidrs > 0 && summary.domains > 0 && ' · '}
-                {summary.domains > 0 && `${t('rules.networkProfile.summaryDomains')} ×${summary.domains}`}
-                {summary.sample && ` (${summary.sample})`}
-                {' · '}
+                {summary.count > 0 && <>{t('rules.networkProfile.ssids')} ×{summary.count}{' ('}<bdi style={{ whiteSpace: 'pre-wrap' }}>{summary.sample}</bdi>{') · '}</>}
                 {t('rules.networkProfile.refs', { route: refs.route, dns: refs.dns })}
               </span>
               <span style={{ gridColumn: '1 / -1' }}>
-                {/* 停用的场景只显示「已停用」（标题旁的徽标），不显示探测结果：后端对它恒报
-                    profileInvalid，再画一行红字只是重复同一件事。 */}
-                {status.kind === 'probe' && <ProbeLine display={status.display} t={t} />}
-                {status.kind === 'probe' && status.match && <MatchLine match={status.match} t={t} />}
-                {status.kind === 'probe' && status.warningKey && (
-                  <ProbeWarn warningKey={status.warningKey} t={t} />
-                )}
+                {status.state === 'ok' && <MatchLine match={status.match} t={t} />}
+                {status.state === 'unavailable' && <div className="warn-line">{t(status.messageKey)}</div>}
                 {/* 删除有引用的场景：原地二次点击的武装态里说清后果（spec §6.2「删除有引用的场景时二次确认，
                     并说明这些规则会停止生效」）。规则本身不动 —— 悬空引用按 fail-closed 不生成（§3.4-2）。 */}
                 {confirming && refs.route + refs.dns > 0 && (
@@ -210,7 +152,7 @@ function ConfigShell({
       <Modal
         titleId={titleId}
         title={title}
-        icon={<ProfileIcon />}
+        icon={<NetworkProfileIcon />}
         onClose={close}
         className="entry-form-dlg"
         footer={
@@ -235,46 +177,35 @@ function ConfigShell({
   return <>{render({ ...cfg, config: cfg.config })}</>;
 }
 
-export function NetworkProfilesDialog({ instanceId }: { instanceId: string }) {
+export default function NetworkProfilesScreen() {
   const { t } = useTranslation();
   const open = useDialogStore((s) => s.open);
-  const closeInstance = useDialogStore((s) => s.closeInstance);
-  const close = () => closeInstance(instanceId);
+  const { config, update, loading, error, reload } = useConfig();
   const title = t('rules.networkProfile.title');
   return (
-    <ConfigShell
-      instanceId={instanceId}
-      titleId="network-profiles-title"
-      title={title}
-      render={({ config, update }) => (
-        <Modal
-          titleId="network-profiles-title"
-          title={title}
-          titleHelp={<InfoIcon tip={t('rules.networkProfile.intro')} triggerLabel={t('common.viewDetails', { title })} />}
-          icon={<ProfileIcon />}
-          onClose={close}
-          className="entry-form-dlg"
-          footer={
-            <>
-              <button type="button" className="btn ghost" onClick={close}>{t('common.close')}</button>
-              <button
-                type="button"
-                className="btn flow"
-                onClick={() => open({ kind: 'network-profile' })}
-              >
-                {t('rules.networkProfile.add')}
-              </button>
-            </>
-          }
-        >
-          <ProfileList config={config} update={update} />
-        </Modal>
-      )}
-    />
+    <section className="screen">
+      <div className="phead">
+        <div>
+          <h1>{title} <InfoIcon tip={t('rules.networkProfile.intro')} triggerLabel={t('common.viewDetails', { title })} /></h1>
+        </div>
+        <div className="acts">
+          <button type="button" className="btn flow" disabled={!config || loading || !!error}
+            onClick={() => open({ kind: 'network-profile' })}>
+            {t('rules.networkProfile.add')}
+          </button>
+        </div>
+      </div>
+      {loading ? (
+        <div className="dns-workspace-loading"><Spinner /></div>
+      ) : error || !config ? (
+        <div className="stub">
+          <p>{t('common.configLoadFail')}</p>
+          <button type="button" className="btn flow" onClick={() => void reload()}>{t('common.retry')}</button>
+        </div>
+      ) : <ProfileList config={config} update={update} />}
+    </section>
   );
 }
-
-// ─────────────────────────────── 编辑表单 ───────────────────────────────
 
 function Field({
   label,
@@ -320,30 +251,21 @@ function ProfileForm({
   const isEdit = base != null;
   const [id] = useState(() => base?.id ?? `np-${crypto.randomUUID()}`);
   const [name, setName] = useState(base?.name ?? '');
-  const [cidrs, setCidrs] = useState<string[]>(() => [...(base?.match.dnsServerCidrs ?? [])]);
-  const [domains, setDomains] = useState<string[]>(() => [...(base?.match.searchDomains ?? [])]);
-  const pendingCidrs = useRef<(() => void) | null>(null);
-  const pendingDomains = useRef<(() => void) | null>(null);
-  const [probe, setProbe] = useState<NetworkProbeSource>(base?.probe ?? 'auto');
+  const [ssids, setSsids] = useState<string[]>(() => [...(base?.match?.ssids ?? [])]);
+  const pendingSsid = useRef<(() => void) | null>(null);
   const [enabled, setEnabled] = useState(base?.enabled ?? true);
   const [dirty, setDirty] = useState(false);
   const [error, setError] = useState<NetworkProfileFormError | null>(null);
   const [submitting, setSubmitting] = useState(false);
-  const resolved = useResolvedProbes(config);
-
   const touch = () => {
     setDirty(true);
     setError(null);
   };
-  const draft = buildNetworkProfile({ name, cidrs, domains, enabled, probe }, id);
-  const display = probeDisplay(isEdit ? id : undefined, resolved, probeInputsDiffer(base, draft));
-  // 草稿改了判据 / 探测方式 / 启停 ⇒ 后端结果是旧的，告警也不显示（与「保存后显示」同一口径）。
-  const warningKey =
-    display.kind === 'pending' ? null : probeWarningKey(resolved?.find((r) => r.profileId === id));
+  const draft = buildNetworkProfile({ name, ssids, enabled }, id, base?.name);
 
   const requestClose = () => {
     if (submitting) return;
-    if (!dirty && !pendingCidrs.current && !pendingDomains.current) {
+    if (!dirty && !pendingSsid.current) {
       close();
       return;
     }
@@ -364,9 +286,9 @@ function ProfileForm({
 
   const handleSubmit = async () => {
     if (submitting) return;
-    const focusPending = pendingCidrs.current ?? pendingDomains.current;
+    const focusPending = pendingSsid.current;
     if (focusPending) { focusPending(); return; }
-    const err = validateNetworkProfileDraft({ name, cidrs, domains });
+    const err = validateNetworkProfileDraft({ name, ssids });
     setError(err);
     if (err) return;
     const profiles = config.networkProfiles ?? [];
@@ -383,19 +305,14 @@ function ProfileForm({
     }
   };
 
-  const errorText = (() => {
-    if (!error) return null;
-    if (error.kind === 'name') return t('rules.networkProfile.errName');
-    if (error.kind === 'noCriteria') return t('rules.networkProfile.errNoCriteria');
-    if (error.kind === 'cidr') return t('rules.networkProfile.errCidr', { value: error.value });
-    return t('rules.networkProfile.errDomain', { value: error.value });
-  })();
+  const errorKey = error === 'name' ? 'rules.networkProfile.errName'
+    : error === 'noCriteria' ? 'rules.networkProfile.errNoCriteria' : 'rules.networkProfile.errSsid';
 
   return (
     <Modal
       titleId="network-profile-title"
       title={t(isEdit ? 'rules.networkProfile.editTitle' : 'rules.networkProfile.newTitle')}
-      icon={<ProfileIcon />}
+      icon={<NetworkProfileIcon />}
       onClose={requestClose}
       className="entry-form-dlg"
       footer={
@@ -419,63 +336,26 @@ function ProfileForm({
           placeholder={t('rules.networkProfile.namePh')}
           aria-label={t('rules.networkProfile.name')}
         />
-        {error?.kind === 'name' && <div className="err-line">{errorText}</div>}
+        {error === 'name' && <div className="err-line">{t(errorKey)}</div>}
       </Field>
 
-      <Field
-        label={t('rules.networkProfile.cidrs')}
-        tip={`${t('rules.networkProfile.criteriaHint')} ${t('rules.networkProfile.cidrsHint')}`}
-      >
+      <Field label={t('rules.networkProfile.ssids')} tip={t('rules.networkProfile.ssidsHint')} required>
         <ListEditor
-          value={cidrs}
-          validateEntry={isValidIpCidr}
-          onPendingChange={(focus) => { pendingCidrs.current = focus; }}
+          value={ssids}
+          literalEntries
+          entryIdentity={(ssid) => ssid}
+          validateEntry={isValidSsid}
+          invalidEntryMessage={t('rules.networkProfile.errSsid')}
+          onPendingChange={(focus) => { pendingSsid.current = focus; }}
           onChange={(next) => {
-            setCidrs(next);
+            setSsids(next);
             touch();
           }}
-          placeholder={t('rules.networkProfile.cidrsPh')}
-          ariaLabel={t('rules.networkProfile.cidrs')}
+          placeholder={t('rules.networkProfile.ssidPh')}
+          ariaLabel={t('rules.networkProfile.ssids')}
           addLabel={t('common.add')}
-          importLabel={t('common.bulkImport')}
         />
-      </Field>
-
-      <Field label={t('rules.networkProfile.domains')} tip={t('rules.networkProfile.domainsHint')}>
-        <ListEditor
-          value={domains}
-          validateEntry={isValidSearchDomain}
-          onPendingChange={(focus) => { pendingDomains.current = focus; }}
-          onChange={(next) => {
-            setDomains(next);
-            touch();
-          }}
-          placeholder={t('rules.networkProfile.domainsPh')}
-          ariaLabel={t('rules.networkProfile.domains')}
-          addLabel={t('common.add')}
-          importLabel={t('common.bulkImport')}
-        />
-      </Field>
-      {error && error.kind !== 'name' && <div className="err-line">{errorText}</div>}
-
-      <Field label={t('rules.networkProfile.probe')} tip={t('rules.networkProfile.probeHint')}>
-        <div>
-          <Segmented<NetworkProbeSource>
-            options={[
-              { value: 'auto', label: t('rules.networkProfile.probeAuto') },
-              { value: 'system', label: t('rules.networkProfile.probeSystem') },
-              { value: 'dhcp', label: t('rules.networkProfile.probeDhcp') },
-            ]}
-            value={probe}
-            onChange={(next) => {
-              setProbe(next);
-              touch();
-            }}
-            ariaLabel={t('rules.networkProfile.probe')}
-          />
-        </div>
-        <ProbeLine display={display} t={t} />
-        {warningKey && <ProbeWarn warningKey={warningKey} t={t} />}
+        {error && error !== 'name' && <div className="err-line">{t(errorKey)}</div>}
       </Field>
 
       <div className="fld swt-row">
@@ -526,7 +406,7 @@ export function NetworkProfileDialog({
             <Modal
               titleId="network-profile-title"
               title={title}
-              icon={<ProfileIcon />}
+              icon={<NetworkProfileIcon />}
               onClose={close}
               className="entry-form-dlg"
               footer={<button type="button" className="btn ghost" onClick={close}>{t('common.close')}</button>}

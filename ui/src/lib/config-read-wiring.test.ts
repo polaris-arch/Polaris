@@ -214,6 +214,12 @@ interface Site {
 
 const SITES: readonly Site[] = [
   {
+    file: 'components/screens/rules/network-profile-probes.ts',
+    shape: 'useAppStore((s)=>s.config?.networkProfiles)',
+    route: 'disk',
+    why: '对账类：与保存的场景判据对照，只给相同 Wi-Fi 条件挂后端回执；可编辑列表仍来自 effective 配置。',
+  },
+  {
     file: 'components/dialogs/use-impact-confirmation.ts',
     shape: 'useAppStore((state)=>state.config)',
     route: 'disk', surface: 'operation', operation: 'impact-version-fence',

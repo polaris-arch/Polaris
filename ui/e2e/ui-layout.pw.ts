@@ -56,7 +56,7 @@ for (const mobile of [false, true]) {
       bypassLANList?: string[];
       tunConfig?: { inboundExcludeCidrs?: string[] };
       dnsConfig?: { nodeResolverCustom?: Array<{ spec: string }> };
-      networkProfiles?: Array<{ name: string; match: { dnsServerCidrs?: string[] } }>;
+      networkProfiles?: Array<{ name: string; match: { ssids?: string[] } }>;
     };
     const calls: Array<{ config: ListConfig; status?: string }> = [];
     const fakeIpWrites = () => calls.map(({ config, status }) => ({ values: config.fakeIpFilterList, status }));
@@ -269,30 +269,26 @@ for (const mobile of [false, true]) {
     if (mobile) {
       await page.getByRole('button', { name: 'Back', exact: true }).click();
       await page.getByRole('button', { name: 'Routing', exact: true }).click();
-      await page.getByRole('button', { name: 'More', exact: true }).first().click();
+      await page.getByRole('tab', { name: 'Networks', exact: true }).click();
     } else {
       await page.getByRole('button', { name: 'Back to App', exact: true }).click();
-      await page.getByRole('button', { name: 'DNS', exact: true }).click();
+      await page.getByRole('navigation').getByRole('button', { name: 'Network profiles', exact: true }).click();
     }
-    await page.getByRole('button', { name: 'Networks', exact: true }).click();
     await page.getByRole('button', { name: 'New profile', exact: true }).click();
     const profile = page.getByRole('dialog', { name: 'New network profile' });
-    const profileImport = profile.getByRole('button', { name: 'Bulk import', exact: true }).first();
+    const addRow = profile.getByRole('button', { name: 'Add', exact: true }).first();
     const saveProfile = profile.getByRole('button', { name: 'Add', exact: true }).last();
     await profile.getByRole('textbox', { name: 'Name', exact: true }).fill('Office');
-    await profileImport.click();
-    const profileText = profile.getByRole('textbox', { name: 'Bulk import' });
-    await profileText.fill('fd00::/8');
+    await addRow.click();
+    const wifi = profile.getByRole('textbox', { name: 'Wi-Fi names' });
+    await wifi.fill('  Office Wi-Fi  ');
+    await wifi.press('Enter');
+    await addRow.click();
+    await wifi.last().fill('Office Wi-Fi');
+    await wifi.last().press('Enter');
     await saveProfile.click();
-    await expect(profileText).toBeFocused();
-    await expect(profile.getByText('Confirm or cancel the bulk import before saving.')).toBeVisible();
-    expect(calls).toHaveLength(8);
-    await profileText.locator('..').getByRole('button', { name: 'Cancel', exact: true }).click();
-    await profileImport.locator('..').getByRole('button', { name: 'Add', exact: true }).click();
-    await profile.getByRole('textbox', { name: 'DNS server ranges' }).fill('2001:db8::54');
-    await saveProfile.click();
-    await expect.poll(() => calls[8]?.config.networkProfiles?.find(item => item.name === 'Office')?.match.dnsServerCidrs)
-      .toEqual(['2001:db8::54']);
+    await expect.poll(() => calls[8]?.config.networkProfiles?.find(item => item.name === 'Office')?.match.ssids)
+      .toEqual(['  Office Wi-Fi  ', 'Office Wi-Fi']);
     expect(calls[8].status).toBe('saved');
     expect(calls).toHaveLength(9);
   });

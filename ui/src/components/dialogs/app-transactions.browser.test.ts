@@ -687,9 +687,9 @@ if (mode === 'res-url' || mode === 'res-catalog' || mode === 'network-profile') 
   api.ruleResources.getCatalog = async () => ({ items: [], source: 'builtin', fetchedAt: null });
   api.ruleResources.getCachedCatalog = async () => ({ items: [{ id: 'downloadable', name: 'Downloadable fixture', path: 'fixture.srs', category: 'custom', bundled: false }], source: 'cache', fetchedAt: null });
   api.ruleResources.download = async () => new Promise(resolve => { test.release = () => resolve([{ ok: true, id: 'downloaded' }]); });
-  api.config.patch = async patch => new Promise(resolve => { test.release = () => resolve({ ...config, ...patch }); });
+  api.config.patch = async patch => new Promise(resolve => { test.profilePatch = patch.networkProfiles; test.release = () => resolve({ ...config, ...patch }); });
   if (mode === 'network-profile') {
-    config.networkProfiles = [{ id: 'np', name: 'Original profile', enabled: true, probe: 'auto', match: { searchDomains: ['example.invalid'], dnsServerCidrs: [] } }];
+    config.networkProfiles = [{ id: 'np', name: '  Original profile  ', enabled: true, probe: 'auto', match: { searchDomains: ['example.invalid'] } }];
     useAppStore.setState({ config: { ...config } });
   }
   test.a = useDialogStore.getState().open(mode === 'network-profile' ? { kind: mode, profileId: 'np' } : { kind: mode });
@@ -2199,9 +2199,20 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('App transaction inter
     else if (mode === 'res-catalog') {
       await page.locator('.cat-tabs [role="tab"]').nth(1).click();
       await page.locator('.cat-item [role="checkbox"]').click();
-    } else await page.locator('dialog input').first().fill('Updated profile');
+    } else {
+      const dialog = page.getByRole('dialog', { name: 'Edit network profile' });
+      await dialog.locator('.le-foot button').first().click();
+      const wifi = dialog.getByRole('textbox', { name: 'Wi-Fi names' });
+      await wifi.fill('  Office Wi-Fi  ');
+      await wifi.press('Enter');
+    }
     await page.locator('dialog[open] .dlg-foot .flow').click();
     await page.waitForFunction('typeof window.__transactions.release === "function"');
+    if (mode === 'network-profile') {
+      expect(await page.evaluate('window.__transactions.profilePatch')).toEqual([
+        { id: 'np', name: '  Original profile  ', enabled: true, match: { ssids: ['  Office Wi-Fi  '] } },
+      ]);
+    }
     // Escape while saving must retain the original form; then another auth challenge arrives.
     await page.keyboard.press('Escape');
     expect(await page.evaluate('window.__transactions.stack().some(d => d.instanceId === window.__transactions.a)')).toBe(true);

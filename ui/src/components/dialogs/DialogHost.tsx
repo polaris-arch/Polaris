@@ -34,10 +34,7 @@ import { ResCatalogDialog } from './ResCatalogDialog';
 import { BackupImportDialog } from './BackupImportDialog';
 import { MeshJoinDialog } from './MeshJoinDialog';
 import { DnsGroupDialog, DnsServerDialog } from './DnsResourceDialog';
-import {
-  NetworkProfileDialog,
-  NetworkProfilesDialog,
-} from '../screens/rules/NetworkProfilePanel';
+import { NetworkProfileDialog } from '../screens/rules/NetworkProfilePanel';
 import { VpnAuthDialog } from './VpnAuthDialog';
 
 function renderDialog(desc: DialogEntry) {
@@ -82,8 +79,6 @@ function renderDialog(desc: DialogEntry) {
       return <DnsServerDialog instanceId={desc.instanceId} serverId={desc.serverId} />;
     case 'dns-group':
       return <DnsGroupDialog instanceId={desc.instanceId} groupId={desc.groupId} />;
-    case 'network-profiles':
-      return <NetworkProfilesDialog instanceId={desc.instanceId} />;
     case 'network-profile':
       return <NetworkProfileDialog instanceId={desc.instanceId} profileId={desc.profileId} onSaved={desc.onSaved} />;
     case 'proc-pick':

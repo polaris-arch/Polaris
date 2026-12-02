@@ -1,26 +1,4 @@
-/**
- * 二级页：网络场景（spec §6.1 / §6.2 D13；桌面 `components/screens/rules/NetworkProfilePanel.tsx` 的
- * `NetworkProfilesDialog` + `ProfileList` 那一格）。
- *
- * # 为什么是二级页，不是弹层
- *
- * 桌面是「规则页页头入口 → 列表弹窗 → 编辑弹窗叠在上面」。手机上两层居中弹窗叠在一起，拇指够不到、
- * 键盘一弹就只剩一条边（`forms/FormSheet.tsx` 头注那两条）。与 DNS 服务器 / 分组同一个形态：
- * 列表是规则屏的二级页（屏头溢出进入，两个平面**同一个入口**），编辑是表单宿主的一层
- * （`forms/NetworkProfileFormPanel`）。
- *
- * # 纯呈现
- *
- * 行的每一格都由容器（`RulesScreen.tsx`）算好：判据摘要 / 引用计数走 `domain/network-profile`，
- * 探测结果走后端 IPC（`network-profile-probes#useResolvedProbes`），本文件一条判据都不持有。
- *
- * # §4.12：桌面挂在 tip 上的那几句，这里全是常驻行
- *
- * 「本机将使用 / 不可用（原因）」、告警、停用标记、命中态（圆点 + 文案，N4）都是可见文字；删除的后果（「N 条规则将停止生效」）
- * 写进确认面板的正文，不是悬浮提示。
- */
-
-import type { ReactElement } from 'react';
+import { useState, type ReactElement } from 'react';
 import type { ProfileMatch } from '@/domain/network-profile';
 import { MatchDot } from '@/components/screens/rules/MatchDot';
 import { EmptyState, Flow, InlineError, SwitchRow } from './Primitives';
@@ -29,21 +7,9 @@ export interface NetworkProfileRowModel {
   id: string;
   name: string;
   enabled: boolean;
-  /** 判据摘要（「地址段 ×2 · 搜索域 ×1 (10.0.0.0/8, corp.example)」），容器按桌面同一口径拼好。 */
-  summary: string;
-  /** 引用计数那一句（`rules.networkProfile.refs`）。 */
+  summary: { count: number; sample: string };
   refs: string;
-  /**
-   * 「本机将使用：…」一行。停用的场景**不给**（后端对停用恒报 `profileInvalid`，
-   * 再画一行不可用只是把「已停用」用更吓人的红字重复一遍 —— 同桌面 `profileRowStatus`）。
-   */
-  probe?: { text: string; unavailable: boolean };
-  /** 后端告警（`available` 仍为 true，如 `dhcpIpv6Only`）。 */
-  warning?: string;
-  /**
-   * 命中态（N4，内核 canary 的结果）：圆点 + 常驻文案。只在探测源可用时给（同桌面 `profileRowStatus`
-   * 的 `match`：停用 / 不可用的场景谈不上「是否处在该网络」）。
-   */
+  unavailable?: string;
   match?: { state: ProfileMatch; text: string };
 }
 
@@ -56,6 +22,7 @@ export function NetworkProfilesPage({
   onEdit,
   onDelete,
   errorOf,
+  requestWifiPermission,
 }: {
   t: (key: string, vars?: Record<string, unknown>) => string;
   /** 配置读取态（桌面 `ConfigShell` 那一格）：加载中 / 读失败（带重试）/ 就绪。 */
@@ -66,6 +33,7 @@ export function NetworkProfilesPage({
   onEdit: (id: string) => void;
   onDelete: (id: string) => void;
   errorOf: (key: string) => string | undefined;
+  requestWifiPermission?: () => Promise<boolean>;
 }): ReactElement {
   if (loadState === 'loading') return <EmptyState text={t('common.loading')} />;
   if (loadState === 'error') {
@@ -80,6 +48,9 @@ export function NetworkProfilesPage({
   }
   return (
     <>
+      {requestWifiPermission && (
+        <WifiPermission t={t} requestPermission={requestWifiPermission} error={errorOf('networkProfileWifiPermission')} />
+      )}
       {rows.length === 0 ? (
         <EmptyState text={t('rules.networkProfile.empty')} />
       ) : (
@@ -88,17 +59,19 @@ export function NetworkProfilesPage({
             <div key={row.id} className="mr-row">
               <div className="mr-row-main">
                 <div className="mr-row-title">{row.name}</div>
-                <div className="mr-row-sub">{row.summary}</div>
+                {row.summary.count > 0 && (
+                  <div className="mr-row-sub">
+                    {t('rules.networkProfile.ssids')} ×{row.summary.count}{' ('}
+                    <bdi style={{ whiteSpace: 'pre-wrap' }}>{row.summary.sample}</bdi>{')'}
+                  </div>
+                )}
                 <div className="mr-row-pills">
                   {!row.enabled && (
                     <span className="mr-pill warn">{t('rules.networkProfile.disabledBadge')}</span>
                   )}
                   <span className="mr-pill">{row.refs}</span>
                 </div>
-                {row.probe !== undefined && (
-                  <div className={row.probe.unavailable ? 'mr-note warn' : 'mr-note'}>{row.probe.text}</div>
-                )}
-                {row.warning !== undefined && <div className="mr-note warn">{row.warning}</div>}
+                {row.unavailable && <div className="mr-note warn">{row.unavailable}</div>}
                 {row.match !== undefined && (
                   <div className="mr-note mr-np-match">
                     <MatchDot match={row.match.state} label={row.match.text} />
@@ -128,5 +101,29 @@ export function NetworkProfilesPage({
         </Flow>
       )}
     </>
+  );
+}
+
+function WifiPermission({ t, requestPermission, error }: {
+  t: (key: string) => string;
+  requestPermission: () => Promise<boolean>;
+  error?: string;
+}): ReactElement | null {
+  const [permission, setPermission] = useState<'idle' | 'requesting' | 'granted'>('idle');
+  const request = async () => {
+    setPermission('requesting');
+    setPermission(await requestPermission() ? 'granted' : 'idle');
+  };
+  if (permission === 'granted') return null;
+  return (
+    <div className="mr-row">
+      <div className="mr-row-main">
+        <div className="mr-note">{t('rules.networkProfile.wifiPermissionHint')}</div>
+        <button type="button" className="mr-btn" disabled={permission === 'requesting'} onClick={() => void request()}>
+          {t('rules.networkProfile.wifiPermission')}
+        </button>
+        <InlineError text={error} />
+      </div>
+    </div>
   );
 }

@@ -115,7 +115,8 @@ function readPageTarget(group: HTMLElement | null, pager: HTMLElement | null, se
     if (kinds !== (pager ? 'previous,next,more' : 'more')) return;
   } else {
     const resources = selected === 'rules' && group.dataset.iosPageId === 'resources';
-    const expected = resources ? 'catalog,url' : apps ? 'add' : 'more,add';
+    const traffic = selected === 'rules' && group.dataset.iosPageId === 'traffic';
+    const expected = resources ? 'catalog,url' : apps || traffic ? 'add' : 'more,add';
     if (kinds !== expected) return;
   }
 

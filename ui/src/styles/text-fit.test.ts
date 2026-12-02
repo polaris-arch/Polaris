@@ -3127,40 +3127,17 @@ describe('S18 移动端表单 ζ 批新文案（compact 390px 参考视口，五
   });
 });
 
-// ── ⑩ 网络场景面板与规则弹窗「生效网络」（`rules.networkProfile.*`）：几何链 ─────────────────────
-//
-// 场景列表与场景编辑都是 `entry-form-dlg`（540px ⇒ 内容槽 FLD_AVAIL=502）；规则弹窗是基准 `.dlg`
-// （460px ⇒ BASE_FLD_AVAIL=422）。探测方式是 `.seg2` 分段控件：`inline-flex` + 按钮 `nowrap`
-// ⇒ 三档必须**单行**装进内容槽，超了就是整组按钮画出 `.dlg-body`（横向滚动条，同 S11 硬判据）。
-const seg2GapPx = px(decl('./prototype.css', '.seg2', 'column-gap')); // 3
-const seg2PadX = padX(decl('./prototype.css', '.seg2', 'padding')); // 3*2
-const seg2BorderX = px(decl('./prototype.css', '.seg2', 'border-left-width')) * 2; // 1*2
-const seg2BtnFont = px(decl('./prototype.css', '.seg2 button', 'font-size')); // 12.5
-const seg2BtnPadX = padX(decl('./prototype.css', '.seg2 button', 'padding')); // 15*2
-const errLineFont = px(decl('./components.css', '.err-line', 'font-size')); // 11
-const warnLineFont = px(decl('./components.css', '.warn-line', 'font-size')); // 11
-const warnLineIcon = px(decl('./components.css', '.warn-line svg', 'width')); // 14
-const warnLineGap = px(decl('./components.css', '.warn-line', 'column-gap')); // 7
+// ── ⑩ 网络场景表单与规则弹窗「生效网络」 ──────────────────────────────
+const errLineFont = px(decl('./components.css', '.err-line', 'font-size'));
 
-/**
- * ⑩ 网络场景（N3 新增的两个弹窗 + 规则弹窗新增的一个字段）。
- *
- * 量什么：字段标签（`.fld-l` / 开关标签）、说明行（`.card-sub`）、状态行（`.err-line` / `.warn-line`，
- * 含插值的按模板长度量，射程自曝 b.）、统一信息提示（`#tip`）、探测方式三档（`.seg2` 单行）。
- * 不量：列表行的 `.dns-resource-title/meta`（nowrap + ellipsis，且主体是场景名 / 判据值这些用户数据，
- * 射程自曝 a.）；规则行徽标「仅 {{name}}」（`.pill` 在可折行的 flex 容器里，主体是场景名）。
- *
- * 行数预算是**棘轮**（同 S11：`.dlg-body{overflow-y:auto}`，纵向不裁），钉在今天五语最差那一格。
- */
 describe('⑩ 网络场景面板 / 规则弹窗「生效网络」（五语种）', () => {
   const NP = 'rules.networkProfile.';
-  const LABELS_ENTRY = ['name', 'cidrs', 'domains', 'probe'].map((k) => NP + k);
+  const LABELS_ENTRY = ['name', 'ssids'].map((k) => NP + k);
   const LABEL_RULE = NP + 'ruleField';
   const SWT_LABEL = NP + 'enabled';
-  const CARD_SUB = ['intro', 'criteriaHint', 'probeUses', 'probePending', 'probeUnknown'].map((k) => NP + k);
-  const ERR_LINE = ['errName', 'errNoCriteria', 'errCidr', 'errDomain', 'deleteRefsWarn'].map((k) => NP + k);
-  const TIPS = ['cidrsHint', 'domainsHint', 'probeHint', 'enabledHint', 'ruleFieldHint'].map((k) => NP + k);
-  const SEG = ['probeAuto', 'probeSystem', 'probeDhcp'].map((k) => NP + k);
+  const CARD_SUB = ['intro', 'ssidMissing', 'reasonProfileInvalid'].map((k) => NP + k);
+  const ERR_LINE = ['errName', 'errNoCriteria', 'errSsid', 'deleteRefsWarn'].map((k) => NP + k);
+  const TIPS = ['ssidsHint', 'enabledHint', 'ruleFieldHint'].map((k) => NP + k);
   // N4 命中态行（`.card-sub.np-match`：7px 圆点 + 6px gap + 文案）。
   const MATCH = ['matchIn', 'matchOut', 'matchUnknown'].map((k) => NP + k);
   const MATCH_DOT_AND_GAP =
@@ -3179,39 +3156,21 @@ describe('⑩ 网络场景面板 / 规则弹窗「生效网络」（五语种）
     wrap: labelWrap,
     breakAnywhere: breaksAnywhere(FLD_LABEL_SELS),
   });
-  /** 不可用原因插进 probeUnavailable 模板后的最长那句才是真实最坏值（插值不按模板量）。 */
-  const unavailableTexts = (loc: Locale) =>
-    ['reasonProfileInvalid', 'reasonDhcpNeedsPrivilege', 'reasonSystemNoSearchDomain', 'reasonDhcpMonitorMissing', 'reasonUnknown'].map((r) =>
-      DICT[loc][NP + 'probeUnavailable'].replace('{{reason}}', DICT[loc][NP + r]),
-    );
-  // 棘轮：今天五语最差正好 3 行（模型口径，真机只会更少；实测 2026-09-25：说明行 / 错误行 / 提示行最差均为 3，
-  // 标签 1 行，#tip 6 行）。ru/fa 的原因句最长。
   const CARD_SUB_MAX = 3;
   const ERR_LINE_MAX = 3;
-  const WARN_LINE_MAX = 3;
 
-  it('本节量的键仍真的被消费、且五语齐备（改名 / 删控件后本节不得继续量死键）', () => {
-    // 「本机将使用」一行的文案函数 2026-09-25 搬进零 DOM 依赖的 `network-profile-probes.ts`（移动端规则屏
-    // 共用同一份）——面板仍渲染它，取材面是两份文件的并集，不是换成其中一份。
-    const panel =
-      src('../components/screens/rules/NetworkProfilePanel.tsx') +
-      src('../components/screens/rules/network-profile-probes.ts');
-    expect(
-      src('../components/screens/rules/NetworkProfilePanel.tsx').includes('probeDisplayText('),
-      'NetworkProfilePanel 已不再渲染「本机将使用」一行 —— 取材面并进 probes 模块就不再成立',
-    ).toBe(true);
+  it('从编辑器和规则字段量取实际使用的五语文案', () => {
+    const panel = src('../components/screens/rules/NetworkProfilePanel.tsx') + src('../domain/network-profile.ts');
     const rule = src('../components/dialogs/RuleDialog.tsx');
-    const panelTips = TIPS.filter((k) => k !== NP + 'ruleFieldHint');
-    for (const k of [...LABELS_ENTRY, SWT_LABEL, ...CARD_SUB, ...ERR_LINE, ...panelTips, ...SEG, NP + 'probeUnavailable']) {
-      expect(panel.includes(`'${k}'`), `NetworkProfilePanel 已不再消费 ${k}`).toBe(true);
+    const panelTips = TIPS.filter((key) => key !== NP + 'ruleFieldHint');
+    for (const key of [...LABELS_ENTRY, SWT_LABEL, ...CARD_SUB, ...ERR_LINE, ...panelTips, ...MATCH]) {
+      expect(panel, key).toContain(`'${key}'`);
     }
-    const domain = src('../domain/network-profile.ts');
-    for (const k of ['ipv6DhcpWarn', 'reasonProfileInvalid', 'reasonDhcpNeedsPrivilege', 'reasonSystemNoSearchDomain', 'reasonDhcpMonitorMissing', 'matchIn', 'matchOut', 'matchUnknown'])
-      expect(domain.includes(`'${NP}${k}'`), `domain/network-profile 已不再消费 ${NP}${k}`).toBe(true);
-    expect(rule.includes(`'${LABEL_RULE}'`) && rule.includes(`'${NP}ruleFieldHint'`), 'RuleDialog 不再消费生效网络字段').toBe(true);
+    expect(rule).toContain(`'${LABEL_RULE}'`);
+    expect(rule).toContain(`'${NP}ruleFieldHint'`);
     for (const loc of LOCALES)
-      for (const k of [...LABELS_ENTRY, LABEL_RULE, SWT_LABEL, ...CARD_SUB, ...ERR_LINE, ...TIPS, ...SEG, ...MATCH])
-        expect(DICT[loc][k], `${loc} 缺键 ${k}`).toBeTruthy();
+      for (const key of [...LABELS_ENTRY, LABEL_RULE, SWT_LABEL, ...CARD_SUB, ...ERR_LINE, ...TIPS, ...MATCH])
+        expect(DICT[loc][key], `${loc} 缺键 ${key}`).toBeTruthy();
   });
 
   it('几何链从 CSS 现场解出', () => {
@@ -3234,31 +3193,9 @@ describe('⑩ 网络场景面板 / 规则弹窗「生效网络」（五语种）
       for (const k of MATCH)
         check(over, box('⑩ 命中态行 .card-sub.np-match', FLD_AVAIL - MATCH_DOT_AND_GAP, cardSubFont, CARD_SUB_MAX), loc, k, DICT[loc][k]);
       for (const k of ERR_LINE) check(over, box('⑩ 错误行 .err-line', FLD_AVAIL, errLineFont, ERR_LINE_MAX), loc, k, DICT[loc][k]);
-      for (const text of unavailableTexts(loc))
-        check(over, box('⑩ 不可用行 .err-line', FLD_AVAIL, errLineFont, ERR_LINE_MAX), loc, NP + 'probeUnavailable', text);
-      check(
-        over,
-        box('⑩ IPv6 提示 .warn-line', FLD_AVAIL - warnLineIcon - warnLineGap, warnLineFont, WARN_LINE_MAX),
-        loc,
-        NP + 'ipv6DhcpWarn',
-        DICT[loc][NP + 'ipv6DhcpWarn'],
-      );
       for (const k of TIPS) check(over, box('⑩ 信息提示 #tip', tipAvail, tipFont, FLD_MAX_LINES.TIP), loc, k, DICT[loc][k]);
     }
     expect(over.length, `网络场景文案溢出：\n${fmt(over)}`).toBe(0);
-  });
-
-  it('探测方式三档 × 5 语种单行装进内容槽（.seg2 nowrap，超了整组画出弹窗）', () => {
-    const rowW = (loc: Locale) =>
-      SEG.reduce((sum, k) => sum + textPx(DICT[loc][k], { fontSize: seg2BtnFont }) + seg2BtnPadX, 0) +
-      seg2GapPx * (SEG.length - 1) +
-      seg2PadX +
-      seg2BorderX;
-    const bad = LOCALES.filter((loc) => rowW(loc) > FLD_AVAIL).map((loc) => `${loc} ${rowW(loc).toFixed(1)}px > ${FLD_AVAIL}px`);
-    expect(bad).toEqual([]);
-    // 阳性对照：三档各换成一句话，本判据必须抓到。
-    const fat = 3 * (textPx('Read the current system DNS settings', { fontSize: seg2BtnFont }) + seg2BtnPadX);
-    expect(fat).toBeGreaterThan(FLD_AVAIL);
   });
 
   it('阳性对照：超长说明与超宽不可断串都必须被抓到', () => {
@@ -3271,124 +3208,46 @@ describe('⑩ 网络场景面板 / 规则弹窗「生效网络」（五语种）
 
 // ── S19 移动端网络场景（`rules.networkProfile.*` / `mobileRules.networkProfile.*`）—— 2026-09-25 补 ─────
 //
-// 三处落点：
-//  · **场景表单** `forms/NetworkProfileFormPanel.tsx` 与规则表单「生效网络」一行（`RuleFormPanel.tsx`）——
-//    `.m-form-label` / `.m-form-hint` / `.m-form-err` 全部可折行、纵向自由生长 ⇒ 只有**词级越界**会破版（同 S17）；
-//  · **探测方式三段** `.m-form-seg > button` —— 三颗 `flex:1` 等分面板内容宽，按钮文字可折行。
-//    `.m-form-seg` 是 flex 且不改 `align-items`（缺省 stretch）⇒ 一颗折成两行时三颗一起变高、仍然等高，
-//    不会高低不齐；真正破版的只有词级越界。故词级硬判 + 行数棘轮（钉在今天最差：ru「Системный DNS」两行）；
-//  · **二级页引用计数角标** `.mr-pill`（`NetworkProfilesPage.tsx`，行里没有序号与动作簇 ⇒ 轨道 = 行内宽）——
-//    插值是两个计数，按两位数填进去量（模板比实际短 = 漏报方向）。
-// 插值为运行期用户数据的（`badge` 场景名 / `errCidr`·`errDomain` 的坏值）不测（文件头「射程之外 b.」）。
+// SSID 表单说明、当前匹配状态和引用计数沿用现有卡片与字段布局。
 
-const npForm = () => src('../mobile/forms/NetworkProfileFormPanel.tsx');
 const npSources = () =>
   [
-    npForm(),
+    src('../mobile/forms/NetworkProfileFormPanel.tsx'),
     src('../mobile/forms/RuleFormPanel.tsx'),
     src('../mobile/screens/rules/NetworkProfilesPage.tsx'),
     src('../mobile/screens/rules/RulesScreen.tsx'),
-    src('../mobile/screens/rules/network-profile-copy.ts'),
-    src('../components/screens/rules/network-profile-probes.ts'),
-    // 告警文案键住在共享判据表（`PROBE_WARNING_KEYS`），移动端按后端给的码 `tr(warningKey)` 渲染。
     src('../domain/network-profile.ts'),
   ].join('\n');
 const NPM = 'rules.networkProfile.';
-const NP_FORM_LABELS = ['name', 'cidrs', 'domains', 'probe', 'enabled', 'ruleField'].map((k) => NPM + k);
-const NP_FORM_HINTS = [
-  ...['criteriaHint', 'cidrsHint', 'domainsHint', 'enabledHint', 'ruleFieldHint', 'probePending', 'probeUnknown'].map(
-    (k) => NPM + k,
-  ),
-];
-const NP_FORM_ERRS = ['errName', 'errNoCriteria', 'ipv6DhcpWarn', 'badgeMissingTip'].map((k) => NPM + k);
-const NP_SEG = ['probeAuto', 'probeSystem', 'probeDhcp'].map((k) => NPM + k);
-/** 移动端可能出现的不可用原因（`dhcpNeedsPrivilege` 换成手机上那一句；其余与桌面同源）。 */
-const NP_MOBILE_REASONS = [
-  'mobileRules.networkProfile.reasonDhcpNoPermission',
-  NPM + 'reasonProfileInvalid',
-  NPM + 'reasonDhcpMonitorMissing',
-  NPM + 'reasonUnknown',
-];
-const npSegBorderX = borderX(FORMS_CSS, '.m-form-seg');
-const npSegBtnPadX = padX(resolveShell(decl(FORMS_CSS, '.m-form-seg > button', 'padding'))); // 0 var(--sp-2) → 16
-const npSegBtnFont = remPx(decl(REDESIGN_CSS, ':root', '--mobile-control-font')); // 0.8125rem = 13
-/** 三颗等分（`gap: 0`）后每颗的文字轨。 */
-const NP_SEG_AVAIL = (MF_CONTENT - npSegBorderX) / 3 - npSegBtnPadX;
-/** 棘轮：今天五语最差那一颗的行数（模型口径；ru「Системный DNS」在 ≈102px 的轨里折成两行）。 */
-const NP_SEG_MAX_LINES = 2;
 const NP_PILL_AVAIL = MR_ROW_INNER - mrPillPadX - mrPillBorderX;
 
 describe('S19 移动端网络场景（compact 390px 参考视口，五语种）', () => {
-  it('几何链从 CSS 现场解出', () => {
-    expect(px(resolveShell(decl(FORMS_CSS, '.m-form-seg', 'column-gap')))).toBe(0);
-    // 「折两行也等高」的前提：三颗在同一个 flex 行里、按缺省 stretch 拉齐（改了它，两行预算就要重判）。
-    expect(decl(FORMS_CSS, '.m-form-seg', 'display')).toBe('flex');
-    expect(rulesOf(FORMS_CSS).some((r) => selMatches(r.sel, '.m-form-seg') && /(?:^|;)\s*align-items\s*:/.test(r.body)),
-      '`.m-form-seg` 改了 align-items —— 两行那颗不再与另两颗等高').toBe(false);
-  });
-
-  it('本节量的键真的在移动端源码里被消费、且五语齐备', () => {
-    const all = npSources();
-    for (const k of [...NP_FORM_LABELS, ...NP_FORM_HINTS, ...NP_FORM_ERRS, ...NP_SEG, ...NP_MOBILE_REASONS, NPM + 'probeUses', NPM + 'probeUnavailable', NPM + 'refs', 'mobileRules.networkProfile.intro', 'mobileHelp.profileProbeDetails'])
-      expect(all.includes(`'${k}'`), `移动端已不再消费 ${k} —— 本节在量死键`).toBe(true);
-    // 正面：探测方式三段真的是 `.m-form-seg`（换成别的控件，本节的几何链就量错了对象）。
-    expect(npForm()).toContain('className="m-form-seg"');
-    for (const loc of LOCALES)
-      for (const k of [...NP_FORM_LABELS, ...NP_FORM_HINTS, ...NP_FORM_ERRS, ...NP_SEG, ...NP_MOBILE_REASONS, 'mobileRules.networkProfile.intro', 'mobileRules.networkProfile.listEmpty', 'mobileHelp.profileProbeDetails'])
-        expect(DICT[loc][k], `${loc} 缺键 ${k}`).toBeTruthy();
-  });
-
-  it('表单文案 × 5 语种：词级不越界（含把原因插进「本机不可用」之后的整句）', () => {
-    const overWord: string[] = [];
-    let n = 0;
-    const measure = (loc: Locale, key: string, sel: string, text: string) => {
-      n++;
-      const type = { fontSize: formFont(sel) };
-      const { maxLineWidth } = layout(text, MF_CONTENT, type, { wrap: wraps([sel]), breakAnywhere: breaksAnywhere([sel]) });
-      if (maxLineWidth > MF_CONTENT + 0.001) overWord.push(`${loc}|${key}|${maxLineWidth.toFixed(1)}`);
+  it('SSID 表单与补填说明 × 5 语种：词级不越界', () => {
+    const textBySelector = {
+      '.m-form-label': ['name', 'ssids', 'enabled', 'ruleField'],
+      '.m-info-layer .m-info-body': ['ssidsHint', 'enabledHint', 'ruleFieldHint'],
+      '.m-form-err': ['errName', 'errNoCriteria', 'errSsid'],
+      '.mr-note': ['ssidMissing', 'reasonProfileInvalid'],
     };
-    for (const loc of LOCALES) {
-      for (const k of NP_FORM_LABELS) measure(loc, k, '.m-form-label', DICT[loc][k]);
-      for (const k of NP_FORM_HINTS) measure(loc, k, '.m-form-hint', DICT[loc][k]);
-      for (const k of NP_FORM_ERRS) measure(loc, k, '.m-form-err', DICT[loc][k]);
-      for (const src of ['sourceSystem', 'sourceDhcp'])
-        measure(loc, `${NPM}probeUses/${src}`, '.m-form-hint', DICT[loc][NPM + 'probeUses'].replace('{{source}}', DICT[loc][NPM + src]));
-      for (const r of NP_MOBILE_REASONS) {
-        const tpl = DICT[loc][NPM + 'probeUnavailable'];
-        expect(tpl, `${loc} 的 probeUnavailable 没有 {{reason}} 占位符 —— 插值填不进去会按模板少测`).toContain('{{reason}}');
-        const sentence = tpl.replace('{{reason}}', DICT[loc][r]);
-        measure(loc, `${NPM}probeUnavailable/${r}`, '.m-form-err', sentence);
-        // DHCP 那一档置灰时的说明行：「DHCP · 本机不可用：…」。
-        measure(loc, `dhcpBlocked/${r}`, '.m-form-hint', `${DICT[loc][NPM + 'probeDhcp']} · ${sentence}`);
+    const source = npSources();
+    const over: Over[] = [];
+    for (const [sel, keys] of Object.entries(textBySelector)) {
+      const wrap = wraps([sel]);
+      const breakAnywhere = breaksAnywhere([sel]);
+      expect(wrap, `${sel} 必须支持换行`).toBe(true);
+      for (const key of keys.map((key) => NPM + key)) {
+        expect(source).toContain(`'${key}'`);
+        for (const locale of LOCALES) {
+          expect(DICT[locale][key], `${locale} 缺键 ${key}`).toBeTruthy();
+          check(over, {
+            where: 'S19 SSID', avail: sel === '.mr-note' ? MR_ROW_INNER : MF_CONTENT,
+            type: { fontSize: sel === '.mr-note' ? remPx(decl(RULES_CSS, '.mr-note', 'font-size')) : formFont(sel) },
+            wrap, breakAnywhere, maxLines: 4,
+          }, locale, key, DICT[locale][key]);
+        }
       }
     }
-    expect(n).toBe(LOCALES.length * (NP_FORM_LABELS.length + NP_FORM_HINTS.length + NP_FORM_ERRS.length + 2 + 2 * NP_MOBILE_REASONS.length));
-    for (const sel of ['.m-form-label', '.m-form-hint', '.m-form-err']) expect(wraps([sel]), `${sel} 变成了 nowrap`).toBe(true);
-    expect(overWord, '网络场景表单里有词比面板内容宽还宽 —— 会横着画出面板').toEqual([]);
-  });
-
-  it('探测方式三段 × 5 语种：词级不越界 + 行数棘轮（折行 = 三颗高低不齐）', () => {
-    const over: Over[] = [];
-    let worst = 0;
-    for (const loc of LOCALES)
-      for (const k of NP_SEG) {
-        const opts = { wrap: wraps(['.m-form-seg > button']), breakAnywhere: breaksAnywhere(['.m-form-seg > button']) };
-        const { lines } = layout(DICT[loc][k], NP_SEG_AVAIL, { fontSize: npSegBtnFont }, opts);
-        worst = Math.max(worst, lines);
-        check(
-          over,
-          { where: 'S19 探测方式三段', avail: NP_SEG_AVAIL, type: { fontSize: npSegBtnFont }, ...opts, maxLines: NP_SEG_MAX_LINES },
-          loc,
-          k,
-          DICT[loc][k],
-        );
-      }
-    expect(worst, '三段按钮行数超出预算').toBeLessThanOrEqual(NP_SEG_MAX_LINES);
-    expect(over.length, `探测方式三段装不下：\n${fmt(over)}`).toBe(0);
-    // 阳性对照：一颗换成一句话，本判据必须抓到。
-    const fat: Over[] = [];
-    check(fat, { where: 'S19 阳性对照', avail: NP_SEG_AVAIL, type: { fontSize: npSegBtnFont }, wrap: true, breakAnywhere: false, maxLines: NP_SEG_MAX_LINES }, 'ru', 'probe', 'Читать текущие системные настройки DNS');
-    expect(fat.length, '合成缺陷没被抓到 —— 本节是装饰').toBe(1);
+    expect(over.length, fmt(over)).toBe(0);
   });
 
   it('二级页命中态行（N4）× 5 语种：扣掉圆点与间距后词级不越界', () => {

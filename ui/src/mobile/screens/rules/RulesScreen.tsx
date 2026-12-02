@@ -38,7 +38,7 @@ import { appRuleDisabled } from '@/components/screens/app-policy/app-policy-logi
  * 便于对差。
  */
 
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactElement } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactElement } from 'react';
 import { useDismissableLayer } from '../../back-stack';
 import { setPushedPage, usePushedPage } from '../../MobileShell';
 import { navigateMobile } from '../../navigate';
@@ -59,6 +59,7 @@ import { ruleDnsEffect, ruleRouteEffect } from '@/domain/rules';
 import {
   BUILTIN_NETENV_DHCP_ID,
   criteriaSummary,
+  isValidSsid,
   PROFILE_MATCH_KEYS,
   profileRefCounts,
   profileRowStatus,
@@ -66,7 +67,7 @@ import {
 } from '@/domain/network-profile';
 import { dnsRealQueryFallbackChoice, netenvDnsDisplayName } from '@/components/dialogs/dns-action-options';
 import { DnsGroupIcon, DnsServerIcon } from '@/components/Icons';
-import { probeDisplayText, useResolvedProbes } from '@/components/screens/rules/network-profile-probes';
+import { useResolvedProbes } from '@/components/screens/rules/network-profile-probes';
 import type { MeshRouteReport } from '@/contracts/mesh-route-report';
 import { asMeshRouteReport, meshRouteSummaryKey, MobileMeshRouteEvidence } from '../../MobileMeshRouteEvidence';
 import { meshRouteRuleHints } from '../../mesh-route-context';
@@ -89,7 +90,7 @@ import { appPresetLabel } from '@/components/hover-cards/AppRuleHoverCard';
 import { resourceRefs } from '@/components/hover-cards/ResourceRefsHoverCard';
 import { APP_CATEGORY_ALL, compareLabel, sortAppCategories } from '@/components/screens/app-policy/app-policy-logic';
 import { useConfig } from '@/components/screens/settings/use-config';
-import { ActionSheet, AddIcon, BackIcon, MoreIcon, NetworkProfileIcon, SegmentedTabs, Switch } from './Primitives';
+import { ActionSheet, AddIcon, BackIcon, MoreIcon, SegmentedTabs, Switch } from './Primitives';
 import { TrafficSegment, type RuleRowBinding } from './TrafficSegment';
 import { DnsResourcePage, DnsSegment, type DnsResourceRow } from './DnsSegment';
 import { AppsSegment, type AppRowModel, type AppView } from './AppsSegment';
@@ -103,7 +104,6 @@ import {
 } from '@/components/dialogs/dns-resource-logic';
 import { ResourcesSegment, type ResourceRowModel, type ResourceSource } from './ResourcesSegment';
 import { NetworkProfilesPage, type NetworkProfileRowModel } from './NetworkProfilesPage';
-import { mobileReasonKey } from './network-profile-copy';
 import './rules-screen.css';
 
 type Segment = 'traffic' | 'dns' | 'apps' | 'resources';
@@ -157,7 +157,8 @@ const GEO_RESET_KEY = 'geo-reset';
 const APP_CATEGORY_KEYS = [APP_CATEGORY_ALL, 'video', 'social', 'ai', 'tools', 'game'] as const;
 
 export function MobileRulesScreen(): ReactElement {
-  const isIOS = typeof document !== 'undefined' && document.documentElement.dataset.mobileOs === 'ios';
+  const mobileOs = typeof document === 'undefined' ? undefined : document.documentElement.dataset.mobileOs;
+  const isIOS = mobileOs === 'ios';
   const { t, i18n } = useTranslation();
   /** 薄封装：分段是纯呈现组件，不该各自持有 i18next 实例。 */
   const tr = useCallback(
@@ -167,10 +168,20 @@ export function MobileRulesScreen(): ReactElement {
 
   const [segment, setSegment] = useState<Segment>('traffic');
   const { page, setPage, pageLayer } = useRulesStack();
+  const profileEntry = useRef<HTMLButtonElement>(null);
+  const profileHeading = useRef<HTMLHeadingElement>(null);
+  const restoreProfileFocus = useRef(false);
+  useLayoutEffect(() => {
+    if (!restoreProfileFocus.current) return;
+    if (page === 'network-profiles') profileHeading.current?.focus();
+    if (page === null) {
+      restoreProfileFocus.current = false;
+      profileEntry.current?.focus();
+    }
+  }, [page]);
   const [sheetRuleId, setSheetRuleId] = useState<string | null>(null);
   const [sheetResId, setSheetResId] = useState<string | null>(null);
-  /* 屏头的溢出面板（IA §1.2 + §3.1 #10）：DNS 段 = 服务器 / 分组 / 网络场景三个二级页的入口，
-     流量段 = 网络场景。两个平面进的是同一页（spec §6.1：场景同时被两个平面引用）。 */
+  /* DNS 服务器与分组共用屏头菜单。 */
   const [headSheet, setHeadSheet] = useState(false);
 
   const config = useEffectiveConfig();
@@ -1383,11 +1394,11 @@ export function MobileRulesScreen(): ReactElement {
 
   /*
    * 场景集合的读与写同 DNS 资源那一条腿：`useConfig()` 漏斗（桌面 `NetworkProfilePanel` 同一条），
-   * 展示与 patch 的基准同源。「本机将使用哪种探测、可不可用」由后端与生成器同一个函数算好
-   * （`useResolvedProbes`），这里只翻成文案 —— 渲染端重算必然漂移（spec §4.4 末段）。
+   * 展示与 patch 的基准同源。「当前 Wi-Fi 是否匹配」由后端报告，界面只显示。
    */
   const networkProfiles = useMemo(() => dnsConfig?.networkProfiles ?? [], [dnsConfig?.networkProfiles]);
-  const resolvedProbes = useResolvedProbes(dnsConfig);
+  const [wifiPermissionRevision, setWifiPermissionRevision] = useState(0);
+  const { resolved: resolvedProbes, wifiPermissionGranted } = useResolvedProbes(dnsConfig, wifiPermissionRevision);
 
   const networkProfileRows = useMemo<NetworkProfileRowModel[]>(
     () =>
@@ -1395,34 +1406,34 @@ export function MobileRulesScreen(): ReactElement {
         const refs = profileRefCounts(profile.id, routeRules, dnsRules);
         const summary = criteriaSummary(profile);
         const status = profileRowStatus(profile, resolvedProbes);
-        /* 摘要拼法逐段同桌面 `ProfileList`（地址段 ×n · 搜索域 ×n (样例)）。 */
-        const parts = [
-          summary.cidrs > 0 ? `${tr('rules.networkProfile.summaryCidrs')} ×${summary.cidrs}` : '',
-          summary.domains > 0 ? `${tr('rules.networkProfile.summaryDomains')} ×${summary.domains}` : '',
-        ].filter(Boolean);
         return {
           id: profile.id,
           name: profile.name,
           enabled: profile.enabled,
-          summary: `${parts.join(' · ')}${summary.sample ? ` (${summary.sample})` : ''}`,
+          summary,
           refs: tr('rules.networkProfile.refs', { route: refs.route, dns: refs.dns }),
-          probe:
-            status.kind === 'probe'
-              ? {
-                  text: probeDisplayText(status.display, t, mobileReasonKey),
-                  unavailable: status.display.kind === 'unavailable',
-                }
-              : undefined,
-          warning:
-            status.kind === 'probe' && status.warningKey !== null ? tr(status.warningKey) : undefined,
-          match:
-            status.kind === 'probe' && status.match !== null
-              ? { state: status.match, text: tr(PROFILE_MATCH_KEYS[status.match]) }
-              : undefined,
+          unavailable: status.state === 'unavailable' ? tr(status.messageKey) : undefined,
+          match: status.state === 'ok'
+            ? { state: status.match, text: tr(PROFILE_MATCH_KEYS[status.match]) }
+            : undefined,
         };
       }),
-    [networkProfiles, routeRules, dnsRules, resolvedProbes, tr, t],
+    [networkProfiles, routeRules, dnsRules, resolvedProbes, tr],
   );
+
+  async function requestProfileWifiPermission(): Promise<boolean> {
+    const key = 'networkProfileWifiPermission';
+    clearWriteError(key);
+    try {
+      const { granted } = await api.networkProfile.requestWifiPermission();
+      if (granted) setWifiPermissionRevision((revision) => revision + 1);
+      else reportWriteError(key, tr('rules.networkProfile.wifiPermissionDenied'));
+      return granted;
+    } catch {
+      reportWriteError(key, tr('rules.networkProfile.wifiPermissionFailed'));
+      return false;
+    }
+  }
 
   /** 启停一个场景。与 DNS 资源开关同一条理由：`await` + `throwOnError`，失败落在这一行上。 */
   const toggleNetworkProfile = useCallback(
@@ -1624,6 +1635,7 @@ export function MobileRulesScreen(): ReactElement {
   const segments = [
     { id: 'traffic' as const, label: tr('mobileRules.seg.traffic'), count: trafficRows.length },
     { id: 'dns' as const, label: tr('mobileRules.seg.dns'), count: dnsRows.length },
+    { id: 'network-profiles' as const, label: tr('mobileRules.seg.networkProfiles'), ref: profileEntry },
     { id: 'apps' as const, label: tr('mobileRules.seg.apps'), count: appSummary.total },
     { id: 'resources' as const, label: tr('mobileRules.seg.resources'), count: resItems.length },
   ];
@@ -1703,15 +1715,10 @@ export function MobileRulesScreen(): ReactElement {
             </button>
             <div className="mr-head-tx">
               <div className="mr-card-h">
-                <h1 className="mr-title">{tr('rules.networkProfile.title')}</h1>
+                <h1 className="mr-title" ref={profileHeading} tabIndex={-1}>{tr('rules.networkProfile.title')}</h1>
                 <MobileInfo
                   title={tr('rules.networkProfile.title')}
-                  details={
-                    <>
-                      <p>{tr('mobileRules.networkProfile.intro')}</p>
-                      <p>{tr('rules.networkProfile.enabledHint')}</p>
-                    </>
-                  }
+                  details={tr('rules.networkProfile.intro')}
                 />
               </div>
             </div>
@@ -1732,6 +1739,9 @@ export function MobileRulesScreen(): ReactElement {
         <NetworkProfilesPage
           t={tr}
           loadState={dnsConfig != null ? 'ready' : configError != null ? 'error' : configLoading ? 'loading' : 'error'}
+          requestWifiPermission={mobileOs === 'android' && wifiPermissionGranted === false &&
+            networkProfiles.some((profile) => profile.enabled && profile.match?.ssids?.some(isValidSsid))
+            ? requestProfileWifiPermission : undefined}
           rows={networkProfileRows}
           onRetry={() => void reloadConfig()}
           onToggle={toggleNetworkProfile}
@@ -1751,9 +1761,8 @@ export function MobileRulesScreen(): ReactElement {
           <div className="mr-head-tx">
             <h1 className="mr-title">{tr('mobileNav.rules')}</h1>
           </div>
-          {/* 流量与 DNS 共用同一对 UIKit 动作，切段时只变更点击行为。 */}
           <div className="mr-acts" data-ios-page-actions=""
-            data-ios-page-id={segment === 'traffic' || segment === 'dns' ? 'routing' : segment}>
+            data-ios-page-id={segment}>
             {/* 应用分流总开关和添加入口与桌面一样在屏头。 */}
             {segment === 'apps' && (
               <>
@@ -1769,20 +1778,22 @@ export function MobileRulesScreen(): ReactElement {
                 </button>
               </>
             )}
-            {/* 流量与 DNS 共用添加和更多。更多打开网络场景，DNS 另有服务器、分组入口。 */}
+            {/* 两个规则页可添加规则，DNS 还提供服务器与分组入口。 */}
             {(segment === 'traffic' || segment === 'dns') && (
               <>
-                <button
-                  type="button"
-                  className="mr-btn ghost icon"
-                  aria-haspopup="dialog"
-                  aria-expanded={headSheet}
-                  aria-label={tr('mobileRules.more')}
-                  data-ios-page-action="more"
-                  onClick={() => setHeadSheet(true)}
-                >
-                  <MoreIcon />
-                </button>
+                {segment === 'dns' && (
+                  <button
+                    type="button"
+                    className="mr-btn ghost icon"
+                    aria-haspopup="dialog"
+                    aria-expanded={headSheet}
+                    aria-label={tr('mobileRules.more')}
+                    data-ios-page-action="more"
+                    onClick={() => setHeadSheet(true)}
+                  >
+                    <MoreIcon />
+                  </button>
+                )}
                 <button
                   type="button"
                   className="mr-btn flow icon"
@@ -1800,9 +1811,15 @@ export function MobileRulesScreen(): ReactElement {
           items={segments}
           active={segment}
           onSelect={(id) => {
-            setSegment(id);
+            setHeadSheet(false);
             setSheetRuleId(null);
             setSheetResId(null);
+            if (id === 'network-profiles') {
+              restoreProfileFocus.current = true;
+              setPage(id);
+            } else {
+              setSegment(id);
+            }
           }}
           label={tr('mobileNav.rules')}
         />
@@ -1916,40 +1933,26 @@ export function MobileRulesScreen(): ReactElement {
         />
       )}
 
-      {/* 屏头溢出的底部面板：DNS 段三行（服务器 / 分组 / 网络场景），流量段一行（网络场景）。 */}
-      {headSheet && (
+      {segment === 'dns' && headSheet && (
         <ActionSheet
-          title={tr(segment === 'dns' ? 'rules.dnsWorkspace.ariaLabel' : 'mobileRules.more')}
+          title={tr('rules.dnsWorkspace.ariaLabel')}
           actions={[
-            ...(segment === 'dns'
-              ? [
-                  {
-                    id: 'dns-servers',
-                    label: tr('rules.dnsWorkspace.serversTab'),
-                    icon: <DnsServerIcon />,
-                    onSelect: () => {
-                      setHeadSheet(false);
-                      setPage('dns-servers');
-                    },
-                  },
-                  {
-                    id: 'dns-groups',
-                    label: tr('rules.dnsWorkspace.groupsTab'),
-                    icon: <DnsGroupIcon />,
-                    onSelect: () => {
-                      setHeadSheet(false);
-                      setPage('dns-groups');
-                    },
-                  },
-                ]
-              : []),
             {
-              id: 'network-profiles',
-              label: tr('rules.networkProfile.entry'),
-              icon: <NetworkProfileIcon />,
+              id: 'dns-servers',
+              label: tr('rules.dnsWorkspace.serversTab'),
+              icon: <DnsServerIcon />,
               onSelect: () => {
                 setHeadSheet(false);
-                setPage('network-profiles');
+                setPage('dns-servers');
+              },
+            },
+            {
+              id: 'dns-groups',
+              label: tr('rules.dnsWorkspace.groupsTab'),
+              icon: <DnsGroupIcon />,
+              onSelect: () => {
+                setHeadSheet(false);
+                setPage('dns-groups');
               },
             },
           ]}

@@ -18,8 +18,7 @@ import type { ScreenParityRegister } from '../../parity-registry.test-support';
 
 export const RULES_PARITY: ScreenParityRegister = {
   screen: 'rules',
-  // 🔴 三个桌面目录：移动规则屏用 `SegmentedTabs` 把桌面的 `rules` / `app-policy` / `resources`
-  // 三整屏折成四段（`RulesScreen.tsx` 的 `<AppsSegment>` / `<ResourcesSegment>`）。
+  // 🔴 三个桌面目录：移动规则屏用 `SegmentedTabs` 接入桌面分流、场景、应用和资源的功能。
   // 上一版这里只有第一个，后两个（合计 20 颗动作）不在任何一面上。
   desktopDirs: [
     'ui/src/components/screens/rules',
@@ -42,6 +41,7 @@ export const RULES_PARITY: ScreenParityRegister = {
   ],
   sharedPrimitives: [
     'ui/src/components/Fold.tsx',
+    'ui/src/components/Icons.tsx',
     // 统一信息提示图标（网络场景面板的字段说明挂在它上面）：只渲染传进来的 tip，一句自有文案都没有。
     'ui/src/components/InfoIcon.tsx',
     'ui/src/components/dialogs/Csel.tsx',
@@ -321,24 +321,7 @@ export const RULES_PARITY: ScreenParityRegister = {
       note: '在策略菜单里给这个应用指定一个具体节点。**「指定节点」本来就不是一个档位**，它是节点列表本身 —— 上一版把它压成一个点不动的档位，那一压正是这一跳整条消失的原因。选中后落 `{ action:\'proxy\', targetServerId }`（`appRuleForPick` 的第三参）。',
     },
 
-    /* ── 网络场景（spec §6.1 / §6.2，桌面 `NetworkProfilePanel.tsx` 两层弹窗 + 规则页页头入口）────────
-     * 形态差一句话说完：桌面「页头入口 → 列表弹窗 → 编辑弹窗叠在上面」，移动端「屏头溢出 → 二级页
-     * （`NetworkProfilesPage`）→ 表单宿主一层（`forms/NetworkProfileFormPanel`）」，与 DNS 服务器 / 分组同形。
-     * 判据（校验 / 落盘形态 / 引用计数 / 探测显示态）与后端探测结果两端同一份，见两个文件的头注。
-     * 渲染槽中的子按钮按真实动作登记；ConfigShell/Modal 本身不因槽内 onClick 再算动作。
-     * 原外壳内容证据由 screen-parity 的 slot content 回归继续验证。 */
-    {
-      id: 'RulesScreen.tsx|k:rules.networkProfile.entry',
-      disposition: { kind: 'ported', mobile: { file: 'ui/src/mobile/screens/rules/RulesScreen.tsx', mustContain: "label: tr('rules.networkProfile.entry')," } },
-      note: '规则页的「网络场景」入口（两个平面共用，spec §6.1）。移动端屏头动作封顶两颗（§3.1 #10），入口进溢出面板：流量段与 DNS 段各一颗溢出、进同一张二级页。',
-    },
-    
-    
-    {
-      id: 'NetworkProfilePanel.tsx|k:common.close#2',
-      disposition: { kind: 'ported', mobile: { file: 'ui/src/mobile/screens/rules/RulesScreen.tsx', mustContain: 'onClick={() => setPage(null)}' } },
-      note: '关掉场景列表。移动端是二级页屏头的返回键（与系统返回键同一个动作，`useRulesStack` 登记的那一层）。',
-    },
+    /* 网络场景从桌面侧栏与移动分流分段进入，场景编辑复用原对话框和表单。 */
     {
       id: 'NetworkProfilePanel.tsx|k:rules.networkProfile.add',
       disposition: { kind: 'ported', mobile: { file: 'ui/src/mobile/screens/rules/RulesScreen.tsx', mustContain: "aria-label={tr('rules.networkProfile.add')}" } },
@@ -367,6 +350,11 @@ export const RULES_PARITY: ScreenParityRegister = {
     },
     
     {
+      id: 'NetworkProfilePanel.tsx|k:common.retry#2',
+      disposition: { kind: 'ported', mobile: { file: 'ui/src/mobile/screens/rules/NetworkProfilesPage.tsx', mustContain: 'onClick={onRetry}' } },
+      note: '场景列表读取失败可重试，使用同一配置读取入口。',
+    },
+    {
       id: 'NetworkProfilePanel.tsx|k:common.cancel',
       disposition: { kind: 'ported', mobile: { file: 'ui/src/mobile/forms/NetworkProfileFormPanel.tsx', mustContain: "cancelLabel={tr('common.cancel')}" } },
       note: '表单取消（脏表单先叠一层放弃确认，同桌面）。',
@@ -379,7 +367,7 @@ export const RULES_PARITY: ScreenParityRegister = {
     
     
     {
-      id: 'NetworkProfilePanel.tsx|k:common.close#3',
+      id: 'NetworkProfilePanel.tsx|k:common.close#2',
       disposition: { kind: 'ported', mobile: { file: 'ui/src/mobile/forms/NetworkProfileFormPanel.tsx', mustContain: "cancelLabel={t('common.close')}" } },
       note: '「已被删除」那张卡的关闭。移动端脚上唯一一颗（没有提交键）。',
     },
@@ -545,7 +533,7 @@ export const RULES_PARITY: ScreenParityRegister = {
     {
       id: 'ProfileList',
       disposition: { kind: 'ported', mobile: { file: 'ui/src/mobile/screens/rules/NetworkProfilesPage.tsx', mustContain: 'export function NetworkProfilesPage(' } },
-      note: '场景列表（判据摘要 · 引用计数 · 本机探测源 · 告警 · 启用开关 · 编辑 · 删除）。移动端二级页逐格同；停用的场景只显示「已停用」、不显示探测结果（同桌面 `profileRowStatus`）。',
+      note: '场景列表展示 Wi-Fi 名称、引用、匹配状态、启用开关、编辑和删除。',
     },
     {
       id: 'ProfileForm',
@@ -563,16 +551,6 @@ export const RULES_PARITY: ScreenParityRegister = {
       note: '字段行保留标签和必填标记，说明在移动端经 MobileInfo 展开。',
     },
     {
-      id: 'ProbeLine',
-      disposition: { kind: 'ported', mobile: { file: 'ui/src/mobile/forms/NetworkProfileFormPanel.tsx', mustContain: '{probeDisplayText(display, t, mobileReasonKey)}' } },
-      note: '「本机将使用：… / 不可用（原因）」一行。文案函数与桌面同一个（`network-profile-probes#probeDisplayText`），只把 `dhcpNeedsPrivilege` 的措辞换成手机上那一句（`network-profile-copy`）；二级页每行同一行。',
-    },
-    {
-      id: 'ProbeWarn',
-      disposition: { kind: 'ported', mobile: { file: 'ui/src/mobile/forms/NetworkProfileFormPanel.tsx', mustContain: '{tr(warningKey)}' } },
-      note: '后端告警（`dhcpIpv6Only`：规则照常生成但地址段永不命中）。判据只在后端，移动端按码渲染；二级页每行同一句。',
-    },
-    {
       id: 'MatchDot',
       disposition: { kind: 'ported', mobile: { file: 'ui/src/mobile/screens/rules/RuleRow.tsx', mustContain: '<MatchDot match={badge.match} label={matchText} />' } },
       note: '命中态圆点（N4，内核 canary 的结果；命中 / 未命中 / 未知三态，未知是空心圆）。组件本身两端共用（`components/screens/rules/MatchDot.tsx`），移动端画在规则行徽标里与场景二级页每行的命中态行首；桌面的 `.dot` 样式不进移动链，`rules-screen.css` 限定 `.mr-row` 同值重画。',
@@ -583,11 +561,6 @@ export const RULES_PARITY: ScreenParityRegister = {
       note: '场景列表行的命中态一行（圆点 + 文案）。移动端二级页每行同一行（`mr-note mr-np-match`），取值同桌面 `profileRowStatus(...).match`：只在探测源可用时出现；拿不到后端结果 / 核未运行 / 网络刚变化 ⇒「未知」，不猜。',
     },
     {
-      id: 'ProfileIcon',
-      disposition: { kind: 'ported', mobile: { file: 'ui/src/mobile/screens/rules/Primitives.tsx', mustContain: 'export function NetworkProfileIcon' } },
-      note: '网络场景字形（桌面画在两层弹窗标题与页头入口上）。移动端表单宿主没有标题图标位，字形落在入口那一格（溢出面板里「网络场景」那一行），路径逐字同桌面。',
-    },
-    {
       id: 'NetworkProfilePill',
       disposition: { kind: 'ported', mobile: { file: 'ui/src/mobile/screens/rules/RuleRow.tsx', mustContain: "t('rules.networkProfile.badge', { name: badge.name })" } },
       note: '规则行上的场景徽标（角标⑤，判据同一个 `ruleProfileBadge`）。五档逐档同色；桌面挂在 tip 上的说明，不生效的四档落成行下常驻说明（§4.12），正常那一档跟着溢出面板的详情走。',
@@ -595,7 +568,7 @@ export const RULES_PARITY: ScreenParityRegister = {
     {
       id: 'ListEditor',
       disposition: { kind: 'ported', mobile: { file: 'ui/src/mobile/forms/NetworkProfileFormPanel.tsx', mustContain: '<MobileListEditor' } },
-      note: '清单编辑器整块（地址段 / 搜索域两处）。移动端是设置屏的 `MobileListEditor`（添加 / 删除 / 批量导入 / 确认 / 取消五条腿齐），去重与草稿规则两端同一份。',
+      note: 'Wi-Fi 名称复用设置屏 `MobileListEditor`，两端共享精确键与草稿逻辑。',
     },
 
     /* ── 规则资源段的块 ───────────────────────────────────────────────────── */

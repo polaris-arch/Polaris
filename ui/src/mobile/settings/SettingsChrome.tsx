@@ -418,6 +418,7 @@ export function MobileTextInput({
   invalid,
   describedBy,
   mono,
+  literal,
 }: {
   value: string;
   onChange: (next: string) => void;
@@ -430,6 +431,7 @@ export function MobileTextInput({
   invalid?: boolean;
   describedBy?: string;
   mono?: boolean;
+  literal?: boolean;
 }): ReactElement {
   return (
     <input
@@ -440,6 +442,8 @@ export function MobileTextInput({
       aria-describedby={describedBy}
       placeholder={placeholder}
       inputMode={inputMode}
+      autoCapitalize={literal ? 'none' : undefined}
+      spellCheck={literal ? false : undefined}
       onChange={(e) => onChange(e.currentTarget.value)}
       onBlur={onCommit}
       onKeyDown={(e) => {
@@ -496,6 +500,7 @@ export function MobileListEditor({
   cancelLabel,
   emptyLabel,
   invalidEntryMessage,
+  literalEntries,
   ...options
 }: ListEditorOptions & {
   id: string;
@@ -511,7 +516,7 @@ export function MobileListEditor({
 }): ReactElement {
   const { t } = useTranslation();
   const errorId = useId();
-  const editor = useListEditor(options);
+  const editor = useListEditor({ ...options, literalEntries });
   const invalidMessage = invalidEntryMessage ?? t('settings.listEntryInvalid');
 
   return (
@@ -528,6 +533,7 @@ export function MobileListEditor({
             <div className="m-list-entry">
               <MobileTextInput
                 mono
+                literal={literalEntries}
                 value={entry.value}
                 ariaLabel={ariaLabel}
                 placeholder={placeholder}
@@ -552,7 +558,7 @@ export function MobileListEditor({
               <div className="m-form-err">
                 <span id={errorId + entry.key} role="alert">
                   {editor.errors.get(entry.key) === 'duplicate' ? t('settings.listEntryDuplicate')
-                    : entry.value.trim() ? invalidMessage : t('settings.listEntryRequired')}
+                    : editor.entryText(entry.value) ? invalidMessage : t('settings.listEntryRequired')}
                 </span>
                 <MobileButton onPointerDown={editor.keepRowFocus} onClick={() => editor.cancelEdit(entry.key)}>{cancelLabel}</MobileButton>
               </div>
@@ -562,7 +568,7 @@ export function MobileListEditor({
       })}
       <div className="m-item-grid-full" style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
         <MobileButton onPointerDown={editor.keepRowFocus} onClick={editor.add} disabled={editor.addDisabled}>{addLabel}</MobileButton>
-        <MobileButton onClick={editor.toggleImport} disabled={editor.importDisabled}>{importLabel}</MobileButton>
+        {!literalEntries && <MobileButton onClick={editor.toggleImport} disabled={editor.importDisabled}>{importLabel}</MobileButton>}
       </div>
       {editor.importOpen && (
         <div className="m-item-grid-full" style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>

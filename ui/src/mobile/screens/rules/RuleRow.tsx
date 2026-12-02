@@ -48,7 +48,6 @@ import type { Rule } from '@/contracts/types';
 import { ruleConditions, ruleDnsEffect, ruleRouteEffect } from '@/domain/rules';
 import { PROFILE_MATCH_KEYS, type RuleProfileBadge } from '@/domain/network-profile';
 import { MatchDot } from '@/components/screens/rules/MatchDot';
-import { mobileReasonKey } from './network-profile-copy';
 import {
   ActionSheet,
   DeleteIcon,
@@ -363,15 +362,10 @@ export function RuleRow(props: RuleRowProps): ReactElement {
   else if (badge?.state === 'unavailable')
     notes.push({
       id: 'np',
-      text: t('rules.networkProfile.badgeUnavailableTip', { reason: t(mobileReasonKey(badge.reasonKey)) }),
+      text: t('rules.networkProfile.badgeUnavailableTip', { reason: t(badge.messageKey) }),
       warn: true,
     });
-  else if (badge?.state === 'warning')
-    notes.push({ id: 'np', text: `${t(badge.warningKey)} · ${t(PROFILE_MATCH_KEYS[badge.match])}`, warn: true });
-  /* 命中态（N4）：只有「正常 / 告警」两档谈得上（同桌面 `NetworkProfilePill`）。圆点画在徽标里；
-     文案桌面挂在 tip 上，这里告警档并进上面那条常驻说明，正常档跟着溢出面板的详情走。 */
-  const matchText =
-    badge?.state === 'ok' || badge?.state === 'warning' ? t(PROFILE_MATCH_KEYS[badge.match]) : null;
+  const matchText = badge?.state === 'ok' ? t(PROFILE_MATCH_KEYS[badge.match]) : null;
 
   const sheetActions: Array<SheetAction | 'separator'> = [
     {
@@ -527,7 +521,7 @@ export function RuleRow(props: RuleRowProps): ReactElement {
               <span className="mr-pill warn">{t('rules.networkProfile.badgeMissing')}</span>
             ) : (
               <span className={badge.state === 'ok' ? 'mr-pill' : 'mr-pill warn'}>
-                {(badge.state === 'ok' || badge.state === 'warning') && matchText !== null && (
+                {badge.state === 'ok' && matchText !== null && (
                   <MatchDot match={badge.match} label={matchText} />
                 )}
                 {t('rules.networkProfile.badge', { name: badge.name })}
@@ -609,16 +603,7 @@ export function RuleRow(props: RuleRowProps): ReactElement {
               )}
               {badge?.state === 'ok' && (
                 <div>
-                  {badge.source
-                    ? t('rules.networkProfile.badgeTip', {
-                        name: badge.name,
-                        source: t(
-                          badge.source === 'dhcp'
-                            ? 'rules.networkProfile.sourceDhcp'
-                            : 'rules.networkProfile.sourceSystem',
-                        ),
-                      })
-                    : t('rules.networkProfile.badgeTipNoSource', { name: badge.name })}
+                  {t('rules.networkProfile.badgeTipNoSource', { name: badge.name })}
                   {` · ${matchText}`}
                 </div>
               )}

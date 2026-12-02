@@ -1,38 +1,11 @@
 import { configWriteFeedback } from '@/store/config-write-feedback';
 import { MobileInfo } from '../MobileInfo';
-/**
- * 移动端**网络场景**表单（新建 + 编辑；桌面 `components/screens/rules/NetworkProfilePanel.tsx` 的
- * `NetworkProfileDialog` + `ProfileForm` + `ConfigShell` 那一格，spec §6.2）。
- *
- * # 复用的是判据
- *
- * 校验（`validateNetworkProfileDraft`）、落盘形态（`buildNetworkProfile`：去空行 / 搜索域规范化 / 去重）、
- * 「本机将使用」的显示态（`probeDisplay` / `probeInputsDiffer` / `probeWarningKey`）全部来自
- * `@/domain/network-profile`；后端解析结果与文案来自 `network-profile-probes`（与桌面同一份）。
- * 清单编辑走设置屏的 `MobileListEditor`（去重与草稿规则在 `@/domain/list-entries`，桌面 `ListEditor` 同一份）。
- *
- * # 写路径：同一条 `useConfig().update` 漏斗
- *
- * 与桌面场景面板、与本仓 DNS 资源表单同一条（暂存 / 写盘 / 失败回滚只有一处）。`throwOnError` 不可省：
- * 缺省行为是把失败吞进 toast 并回滚，而本面板要把错误留在**表单上**（理由同 `DnsResourceFormPanel` 头注）。
- *
- * # 三处与桌面不同的形态（都是触屏事实，不是排版偏好）
- *
- *  1. 字段标签旁的 MobileInfo 展开判据和探测说明；
- *  2. 探测方式是 `m-form-seg`（同 WARP / WG 表单），不是原生 select；Android/iOS 不列恒不可用的 DHCP 新选项，旧值仍回显；
- *  3. 不可用原因的**措辞**换成手机上的那一句（`network-profile-copy#mobileReasonKey`，原因码不变）。
- */
-
 import { useRef, useState, type ReactElement } from 'react';
 import { useTranslation } from 'react-i18next';
-import type { NetworkProbeSource, NetworkProfile, UserConfig } from '@/contracts/types';
-import { isValidIpCidr } from '@/domain/rules';
+import type { NetworkProfile, UserConfig } from '@/contracts/types';
 import {
   buildNetworkProfile,
-  isValidSearchDomain,
-  probeDisplay,
-  probeInputsDiffer,
-  probeWarningKey,
+  isValidSsid,
   validateNetworkProfileDraft,
   type NetworkProfileFormError,
 } from '@/domain/network-profile';
@@ -40,17 +13,9 @@ import { useConfig, type UseConfigResult } from '@/components/screens/settings/u
 import { toast } from '@/lib/error-handler';
 import { editRoute } from '@/lib/staged-config';
 import { useStagingActive } from '@/store/use-staging-active';
-import { probeDisplayText, useResolvedProbes } from '@/components/screens/rules/network-profile-probes';
 import { MobileListEditor } from '../settings/SettingsChrome';
-import { mobileReasonKey } from '../screens/rules/network-profile-copy';
 import { FormSheet } from './FormSheet';
 import { useMobileFormStore } from './form-store';
-
-const PROBE_CHOICES: ReadonlyArray<{ id: NetworkProbeSource; key: string }> = [
-  { id: 'auto', key: 'rules.networkProfile.probeAuto' },
-  { id: 'system', key: 'rules.networkProfile.probeSystem' },
-  { id: 'dhcp', key: 'rules.networkProfile.probeDhcp' },
-];
 
 export function NetworkProfileFormPanel({
   instanceId,
@@ -135,34 +100,23 @@ function ProfileForm({
 
   const [id] = useState(() => base?.id ?? `np-${crypto.randomUUID()}`);
   const [name, setName] = useState(base?.name ?? '');
-  const [cidrs, setCidrs] = useState<string[]>(() => [...(base?.match.dnsServerCidrs ?? [])]);
-  const [domains, setDomains] = useState<string[]>(() => [...(base?.match.searchDomains ?? [])]);
-  const pendingCidrs = useRef<(() => void) | null>(null);
-  const pendingDomains = useRef<(() => void) | null>(null);
-  const [probe, setProbe] = useState<NetworkProbeSource>(base?.probe ?? 'auto');
+  const [ssids, setSsids] = useState<string[]>(() => [...(base?.match?.ssids ?? [])]);
+  const pendingSsid = useRef<(() => void) | null>(null);
   const [enabled, setEnabled] = useState(base?.enabled ?? true);
   const [dirty, setDirty] = useState(false);
   const [error, setError] = useState<NetworkProfileFormError | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [notice, setNotice] = useState<{ tone: 'ok' | 'info' | 'err'; text: string } | undefined>();
-  const resolved = useResolvedProbes(config);
-  // Android/iOS cannot bind DHCP's UDP 68 (`network_env.rs::dhcp_privileged`).
-  // Keep a cross-platform saved value visible until the user chooses another source.
-  const legacyDhcp = probe === 'dhcp';
 
   const touch = (): void => {
     setDirty(true);
     setError(null);
   };
-  const draft = buildNetworkProfile({ name, cidrs, domains, enabled, probe }, id);
-  /* 草稿改了判据 / 探测方式 / 启停 ⇒ 后端结果是旧的：说「保存后显示」，告警也不显示（同桌面）。 */
-  const display = probeDisplay(isEdit ? id : undefined, resolved, probeInputsDiffer(base, draft));
-  const warningKey =
-    display.kind === 'pending' ? null : probeWarningKey(resolved?.find((r) => r.profileId === id));
+  const draft = buildNetworkProfile({ name, ssids, enabled }, id, base?.name);
 
   const requestClose = (): void => {
     if (submitting) return;
-    if (!dirty && !pendingCidrs.current && !pendingDomains.current) {
+    if (!dirty && !pendingSsid.current) {
       closeInstance(instanceId);
       return;
     }
@@ -183,9 +137,9 @@ function ProfileForm({
 
   const submit = (): void => {
     if (submitting) return;
-    const focusPending = pendingCidrs.current ?? pendingDomains.current;
+    const focusPending = pendingSsid.current;
     if (focusPending) { focusPending(); return; }
-    const invalid = validateNetworkProfileDraft({ name, cidrs, domains });
+    const invalid = validateNetworkProfileDraft({ name, ssids });
     setError(invalid);
     if (invalid !== null) return;
     const profiles = config.networkProfiles ?? [];
@@ -209,13 +163,8 @@ function ProfileForm({
     })();
   };
 
-  const errorText = ((): string | null => {
-    if (!error) return null;
-    if (error.kind === 'name') return tr('rules.networkProfile.errName');
-    if (error.kind === 'noCriteria') return tr('rules.networkProfile.errNoCriteria');
-    if (error.kind === 'cidr') return tr('rules.networkProfile.errCidr', { value: error.value });
-    return tr('rules.networkProfile.errDomain', { value: error.value });
-  })();
+  const errorKey = error === 'name' ? 'rules.networkProfile.errName'
+    : error === 'noCriteria' ? 'rules.networkProfile.errNoCriteria' : 'rules.networkProfile.errSsid';
 
   const listLabels = {
     addLabel: tr('common.add'),
@@ -256,89 +205,32 @@ function ProfileForm({
             touch();
           }}
         />
-        {error?.kind === 'name' && <p className="m-form-err">{errorText}</p>}
+        {error === 'name' && <p className="m-form-err">{tr(errorKey)}</p>}
       </div>
 
       <div className="m-form-row">
         <MobileInfo
-          title={tr('rules.networkProfile.cidrs')}
-          summary={<span className="m-form-label">{tr('rules.networkProfile.cidrs')}</span>}
-          details={
-            <>
-              <p>{tr('rules.networkProfile.criteriaHint')}</p>
-              <p>{tr('rules.networkProfile.cidrsHint')}</p>
-            </>
-          }
+          title={tr('rules.networkProfile.ssids')}
+          summary={<span className="m-form-label">{tr('rules.networkProfile.ssids')}</span>}
+          details={tr('rules.networkProfile.ssidsHint')}
         />
         <MobileListEditor
-          id="mnp-cidrs"
-          value={cidrs}
-          validateEntry={isValidIpCidr}
-          onPendingChange={(focus) => { pendingCidrs.current = focus; }}
+          id="mnp-ssids"
+          value={ssids}
+          literalEntries
+          entryIdentity={(ssid) => ssid}
+          validateEntry={isValidSsid}
+          invalidEntryMessage={tr('rules.networkProfile.errSsid')}
+          onPendingChange={(focus) => { pendingSsid.current = focus; }}
           onChange={(next) => {
-            setCidrs(next);
+            setSsids(next);
             touch();
           }}
-          placeholder={tr('rules.networkProfile.cidrsPh')}
-          ariaLabel={tr('rules.networkProfile.cidrs')}
+          placeholder={tr('rules.networkProfile.ssidPh')}
+          ariaLabel={tr('rules.networkProfile.ssids')}
           {...listLabels}
         />
-      </div>
-
-      <div className="m-form-row">
-        <MobileInfo
-          title={tr('rules.networkProfile.domains')}
-          summary={<span className="m-form-label">{tr('rules.networkProfile.domains')}</span>}
-          details={tr('rules.networkProfile.domainsHint')}
-        />
-        <MobileListEditor
-          id="mnp-domains"
-          value={domains}
-          validateEntry={isValidSearchDomain}
-          onPendingChange={(focus) => { pendingDomains.current = focus; }}
-          onChange={(next) => {
-            setDomains(next);
-            touch();
-          }}
-          placeholder={tr('rules.networkProfile.domainsPh')}
-          ariaLabel={tr('rules.networkProfile.domains')}
-          {...listLabels}
-        />
-      </div>
-      {error !== null && error.kind !== 'name' && <p className="m-form-err">{errorText}</p>}
-
-      <div className="m-form-row">
-        <MobileInfo
-          title={tr('rules.networkProfile.probe')}
-          summary={<span className="m-form-label" id="mnp-probe">{tr('rules.networkProfile.probe')}</span>}
-          details={tr('mobileHelp.profileProbeDetails')}
-        />
-        <div className="m-form-seg" role="group" aria-labelledby="mnp-probe">
-          {PROBE_CHOICES.filter((choice) => choice.id !== 'dhcp' || legacyDhcp).map((choice) => (
-            <button
-              key={choice.id}
-              type="button"
-              className={probe === choice.id ? 'on' : ''}
-              aria-pressed={probe === choice.id}
-              onClick={() => {
-                setProbe(choice.id);
-                touch();
-              }}
-            >
-              {tr(choice.key)}
-            </button>
-          ))}
-        </div>
-        {legacyDhcp && display.kind !== 'unavailable' && (
-          <p className="m-form-hint">
-            {tr('mobileRules.networkProfile.reasonDhcpNoPermission')}
-          </p>
-        )}
-        {/* 「本机将使用：…」由后端算（同生成器一个函数）；旧DHCP值仍可回显并改离。 */}
-        <p className={display.kind === 'unavailable' ? 'm-form-err' : 'm-form-hint'}>
-          {probeDisplayText(display, t, mobileReasonKey)}
-        </p>
-        {warningKey !== null && <p className="m-form-err">{tr(warningKey)}</p>}
+        {error && error !== 'name' && <p className="m-form-err">{tr(errorKey)}</p>}
       </div>
 
       <div className="m-form-row m-form-switch">

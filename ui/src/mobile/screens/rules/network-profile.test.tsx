@@ -1,15 +1,3 @@
-/**
- * 移动端「网络场景」呈现层的门（spec §6.1 / §6.2；形态与依据见 `NetworkProfilesPage.tsx` / `RuleRow.tsx` 头注）。
- *
- * 守两件**丢了不会有别的门说话**的事：
- *  ① 规则行的场景徽标：五档（正常 / 已删除 / 已停用 / 本机不可用 / 告警）每档都画出来、颜色档位对，
- *     且不生效的四档把桌面挂在 tip 上的那句落成**常驻**说明（§4.12）；本机不可用时原因用手机上的那一句
- *     （`dhcpNeedsPrivilege` 的桌面文案说的是 Linux 系统代理，在手机上是错的）。
- *  ② 二级页：读取态三档、停用的场景不画探测结果、不可用的探测结果用 warn 档、删除 / 编辑 / 启停三颗真的通到容器。
- *
- * 本仓 vitest 是 `environment:'node'`，`renderToStaticMarkup` 不跑 effect —— 这里的组件全是纯呈现，
- * 取数（`useResolvedProbes`）在容器里，不在本门射程内（容器接线由 `screen-parity` 的锚与 `rules-screen.test` 守）。
- */
 import { describe, expect, it } from 'vitest';
 import { renderToStaticMarkup } from 'react-dom/server';
 import type { ReactElement } from 'react';
@@ -63,29 +51,23 @@ describe('① 规则行的场景徽标（角标⑤）', () => {
     expect(row({ state: 'ok', name: '公司', match: 'unknown' })).toContain('rules.networkProfile.badge{&quot;name&quot;:&quot;公司&quot;}');
   });
 
-  it('五档逐档：徽标文案 + 颜色档（正常中性、其余 warn）+ 不生效四档的常驻说明', () => {
+  it('徽标保留正常、停用、已删除、待配置与不可用的规则说明', () => {
     const cases: Array<[RuleProfileBadge, string, boolean, string | null]> = [
-      [{ state: 'ok', name: '公司', source: 'system', match: 'unknown' }, 'rules.networkProfile.badge{"name":"公司"}', false, null],
+      [{ state: 'ok', name: '公司', match: 'unknown' }, 'rules.networkProfile.badge{"name":"公司"}', false, null],
       [{ state: 'missing' }, 'rules.networkProfile.badgeMissing', true, 'rules.networkProfile.badgeMissingTip'],
       [{ state: 'disabled', name: '公司' }, 'rules.networkProfile.badge{"name":"公司"}', true, 'rules.networkProfile.badgeDisabledTip'],
       [
-        { state: 'warning', name: '公司', warningKey: 'rules.networkProfile.ipv6DhcpWarn', match: 'unknown' },
+        { state: 'unavailable', name: '公司', messageKey: 'rules.networkProfile.ssidMissing' },
         'rules.networkProfile.badge{"name":"公司"}',
         true,
-        'rules.networkProfile.ipv6DhcpWarn · rules.networkProfile.matchUnknown',
-      ],
-      [
-        { state: 'unavailable', name: '公司', reasonKey: PROBE_REASON_KEYS.dhcpMonitorMissing! },
-        'rules.networkProfile.badge{"name":"公司"}',
-        true,
-        'rules.networkProfile.badgeUnavailableTip{"reason":"rules.networkProfile.reasonDhcpMonitorMissing"}',
+        'rules.networkProfile.badgeUnavailableTip{"reason":"rules.networkProfile.ssidMissing"}',
       ],
     ];
     for (const [badge, pill, warn, note] of cases) {
       const html = row(badge);
-      // 命中态圆点（N4）只在「正常 / 告警」两档画，且画在徽标文字之前；其余三档徽标里只有文字。
+      // Only applicable profiles have a match indicator.
       const dot =
-        badge.state === 'ok' || badge.state === 'warning'
+        badge.state === 'ok'
           ? '<span class="dot np-unknown" role="img" aria-label="rules.networkProfile.matchUnknown"></span>'
           : '';
       expect(html, `${badge.state}：徽标没画`).toContain(
@@ -101,11 +83,7 @@ describe('① 规则行的场景徽标（角标⑤）', () => {
     }
   });
 
-  it('🔴 本机不可用且原因是 dhcpNeedsPrivilege ⇒ 写手机上的那一句，不写桌面的 Linux 那句', () => {
-    const html = row({ state: 'unavailable', name: '公司', reasonKey: PROBE_REASON_KEYS.dhcpNeedsPrivilege! });
-    expect(html).toContain('mobileRules.networkProfile.reasonDhcpNoPermission');
-    expect(html).not.toContain('rules.networkProfile.reasonDhcpNeedsPrivilege');
-    // 映射只换这一句：表外的键原样透传（正反两侧）。
+  it('keeps the independent DHCP resolver’s mobile wording', () => {
     expect(mobileReasonKey(PROBE_REASON_KEYS.dhcpNeedsPrivilege!)).toBe('mobileRules.networkProfile.reasonDhcpNoPermission');
     expect(mobileReasonKey(PROBE_REASON_KEYS.profileInvalid!)).toBe(PROBE_REASON_KEYS.profileInvalid);
   });
@@ -132,9 +110,8 @@ const ROW_OK: NetworkProfileRowModel = {
   id: 'np-1',
   name: '公司',
   enabled: true,
-  summary: '地址段 ×1 (10.0.0.0/8)',
+  summary: { count: 1, sample: ' Office Wi-Fi ' },
   refs: '2 条流量规则、1 条 DNS 规则在用',
-  probe: { text: 'PROBE-OK', unavailable: false },
 };
 
 describe('② 二级页', () => {
@@ -154,20 +131,16 @@ describe('② 二级页', () => {
     expect(page({ rows: [] })).toContain('rules.networkProfile.empty');
   });
 
-  it('探测结果：可用 ⇒ 中性说明；不可用 ⇒ warn；停用的场景只标「已停用」、不画探测结果', () => {
-    const html = page({
-      rows: [
-        ROW_OK,
-        { ...ROW_OK, id: 'np-2', name: 'B', probe: { text: 'PROBE-BAD', unavailable: true }, warning: 'WARN-IPV6' },
-        { ...ROW_OK, id: 'np-3', name: 'C', enabled: false, probe: undefined },
-      ],
-    });
-    expect(html).toContain('<div class="mr-note">PROBE-OK</div>');
-    expect(html).toContain('<div class="mr-note warn">PROBE-BAD</div>');
-    expect(html).toContain('<div class="mr-note warn">WARN-IPV6</div>');
-    const rowC = html.slice(html.indexOf('>C<'));
-    expect(rowC).toContain('rules.networkProfile.disabledBadge');
-    expect(rowC).not.toContain('PROBE-');
+  it('renders legacy correction and disabled state without inventing matches', () => {
+    const html = page({ rows: [
+      { ...ROW_OK, summary: { count: 0, sample: '' }, unavailable: 'ADD-WIFI-NAME' },
+      { ...ROW_OK, id: 'np-2', name: 'Off', enabled: false },
+    ] });
+    expect(html).toContain('<div class="mr-note warn">ADD-WIFI-NAME</div>');
+    const disabled = html.slice(html.indexOf('>Off<'));
+    expect(disabled).toContain('rules.networkProfile.disabledBadge');
+    expect(disabled).not.toContain('ADD-WIFI-NAME');
+    expect(disabled).toContain(' Office Wi-Fi ');
   });
 
   it('三颗动作真的通到容器（编辑 / 删除 / 启停各带自己那一行的 id）', () => {
@@ -224,18 +197,14 @@ describe('③ 命中态（N4）：三态圆点 + 文案', () => {
     expect(page({ rows: [ROW_OK] })).not.toContain('class="dot');
   });
 
-  it('规则行：正常 / 告警两档的徽标带圆点且按命中态换类；其余三档不画圆点', () => {
+  it('规则行的命中态换圆点；停用、已删除或不可用时无圆点', () => {
     for (const [state, cls] of STATES) {
       expect(row({ state: 'ok', name: '公司', match: state }), state).toContain(`<span class="${cls}" role="img"`);
-      expect(
-        row({ state: 'warning', name: '公司', warningKey: 'W', match: state }),
-        state,
-      ).toContain(`<span class="${cls}" role="img"`);
     }
     for (const badge of [
       { state: 'missing' },
       { state: 'disabled', name: '公司' },
-      { state: 'unavailable', name: '公司', reasonKey: PROBE_REASON_KEYS.profileInvalid! },
+      { state: 'unavailable', name: '公司', messageKey: PROBE_REASON_KEYS.profileInvalid! },
     ] as RuleProfileBadge[])
       expect(row(badge), badge.state).not.toContain('class="dot');
   });

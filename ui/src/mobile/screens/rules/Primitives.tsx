@@ -40,7 +40,7 @@
  * 判据在 `rules-screen.test.tsx`：本目录源码里出现 `data-tip` 即红。
  */
 
-import { useEffect, useRef, useState, type ReactElement, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactElement, type ReactNode, type Ref } from 'react';
 import { useDismissableLayer } from '../../back-stack';
 import { SheetHeading } from '../../SheetHeading';
 import { useSheetFocus } from '../../use-sheet-focus';
@@ -270,14 +270,6 @@ export { InfoIcon } from '../../InfoIcon';
  * 网络场景（spec §6.1）—— 路径数据逐字取自桌面 `NetworkProfilePanel.tsx#ProfileIcon`
  * （与桌面规则页页头那颗入口同一个字形），不另画（契约 D-1 / ⑭ 字形出处门）。
  */
-export function NetworkProfileIcon(): ReactElement {
-  return (
-    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8} aria-hidden>
-      <path d="M5 12.5a10 10 0 0114 0M8.5 16a5 5 0 017 0M12 19.5h.01M2 9a14.5 14.5 0 0120 0" />
-    </svg>
-  );
-}
-
 /**
  * `navigation.chevron` —— 已在注册表里（指向 `Icons.tsx#ChevronLeftIcon`），此处复用作返回箭头。
  * 路径数据逐字取自那份资产：契约 D-1 是「复用现有客户端的资产」，不是「画一个差不多的」。
@@ -453,7 +445,7 @@ export function ProgressBar({ ratio, label }: { ratio: number; label: string }):
 
 /* ═══════════ 分段条 / 二选一 / 开关 / 搜索 ═══════════ */
 
-export type SegmentItem<T extends string> = { id: T; label: string; count?: number };
+export type SegmentItem<T extends string> = { id: T; label: string; count?: number; ref?: Ref<HTMLButtonElement> };
 
 /** `segmented-tabs`（桌面 `.sub-tabs`）：横向可滚，每项 ≥48 高，计数徽标与下划线不变。 */
 export function SegmentedTabs<T extends string>({
@@ -472,6 +464,7 @@ export function SegmentedTabs<T extends string>({
       {items.map((item) => (
         <button
           key={item.id}
+          ref={item.ref}
           type="button"
           role="tab"
           className="mr-seg-item"

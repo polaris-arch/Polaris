@@ -49,11 +49,12 @@ export function ListEditor({
   id,
   renderRowEnd,
   invalidEntryMessage,
+  literalEntries,
   ...options
 }: ListEditorProps) {
   const { t } = useTranslation();
   const errorId = useId();
-  const editor = useListEditor(options);
+  const editor = useListEditor({ ...options, literalEntries });
   const importPanelRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (editor.importOpen && importPanelRef.current) revealElement(importPanelRef.current);
@@ -80,6 +81,8 @@ export function ListEditor({
                 aria-invalid={editor.errors.has(entry.key) || undefined}
                 aria-describedby={editor.errors.has(entry.key) ? errorId + entry.key : undefined}
                 placeholder={placeholder}
+                autoCapitalize={literalEntries ? 'none' : undefined}
+                spellCheck={literalEntries ? false : undefined}
                 className={mono ? 'mono' : undefined}
               />
               {renderRowEnd?.(entry.value, idx, entry.id)}
@@ -93,7 +96,7 @@ export function ListEditor({
               <div className="err-line">
                 <span id={errorId + entry.key} role="alert">
                   {editor.errors.get(entry.key) === 'duplicate' ? t('settings.listEntryDuplicate')
-                    : entry.value.trim() ? invalidMessage : t('settings.listEntryRequired')}
+                    : editor.entryText(entry.value) ? invalidMessage : t('settings.listEntryRequired')}
                 </span>
                 <Button variant="ghost" size="sm" onPointerDown={editor.keepRowFocus} onClick={() => editor.cancelEdit(entry.key)}>{t('common.cancel')}</Button>
               </div>
@@ -108,18 +111,20 @@ export function ListEditor({
           </svg>
           <span>{addLabel}</span>
         </Button>
-        <Button
-          variant="ghost"
-          size="sm"
-          onClick={editor.toggleImport}
-          disabled={editor.importDisabled}
-          aria-expanded={editor.importOpen}
-        >
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8}>
-            <path d="M4 6h13M4 12h8M4 18h8M17 14v7M14 17l3 3 3-3" />
-          </svg>
-          <span>{importLabel}</span>
-        </Button>
+        {!literalEntries && (
+          <Button
+            variant="ghost"
+            size="sm"
+            onClick={editor.toggleImport}
+            disabled={editor.importDisabled}
+            aria-expanded={editor.importOpen}
+          >
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8}>
+              <path d="M4 6h13M4 12h8M4 18h8M17 14v7M14 17l3 3 3-3" />
+            </svg>
+            <span>{importLabel}</span>
+          </Button>
+        )}
       </div>
       {/* 面板类名用原型既有的 .le-imp / .le-imp-acts / .le-imp-hint（prototype.css §S-#2 就是为
           「inline import panel」写的，此前无人渲染 = 死样式），不新造类。textarea 复用 .input.mono
