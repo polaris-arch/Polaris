@@ -31,6 +31,10 @@ import '/src/mobile/mobile.css';
 import '/src/mobile/redesign.css';
 await i18nReady; await i18n.changeLanguage('en-US');
 const query = new URLSearchParams(location.search);
+if (query.get('page') === 'apps') {
+  await import('/src/mobile/forms/forms.css');
+  await import('/src/mobile/screens/rules/rules-redesign.css');
+}
 const duoDetail = query.get('page') === 'duo-detail';
 const FormHost = duoDetail ? (await import('/src/mobile/forms/MobileFormHost')).MobileFormHost : null;
 document.documentElement.dataset.mobileOs = query.get('os') ?? 'ios';
@@ -730,6 +734,12 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile platform setti
       expect(await card.count()).toBe(1);
       at('read the YouTube card title and matching summary');
       expect(await card.locator('.mr-row-title').textContent()).toBe('YouTube');
+      const platformGutters = await page.locator('.rc-app-platform').evaluate(element => {
+        const outer = element.getBoundingClientRect();
+        const info = element.querySelector('.m-info')!.getBoundingClientRect();
+        return [info.left - outer.left, outer.right - info.right];
+      });
+      expect(platformGutters).toEqual([13, 13]);
       const matching = card.locator('.rc-app-match');
       expect(await matching.locator('summary').textContent()).toContain('Domain / IP only');
       expect(await matching.locator('summary').textContent()).not.toContain('VPN exclusion');

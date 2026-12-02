@@ -10,15 +10,15 @@ import { createRoot } from 'react-dom/client';
 import { ResourcesSegment } from '/src/mobile/screens/rules/ResourcesSegment';
 import { MobileShell } from '/src/mobile/MobileShell';
 import { installAndroidFoldLayout } from '/src/mobile/ios-layout';
+import { useConfirmTwice } from '/src/lib/confirm-twice';
 import i18n,{i18nReady} from '/src/i18n';
-import zhCN from '/src/i18n/locales/zh-CN.json';
 import '/src/styles/tokens.resolved.css';
 import '/src/mobile/theme.css';
 import '/src/mobile/mobile.css';
 import '/src/mobile/screens/rules/rules-screen.css';
 import '/src/mobile/redesign.css';
 import '/src/mobile/screens/rules/rules-redesign.css';
-await i18nReady;i18n.addResourceBundle('zh-CN','translation',zhCN,true,true);await i18n.changeLanguage('zh-CN');
+await i18nReady;
 if(new URLSearchParams(location.search).has('fold')){
  document.documentElement.dataset.mobileOs='android';
  installAndroidFoldLayout();
@@ -32,10 +32,15 @@ const rows=[
 function Fixture() {
  const [sheetId,setSheetId]=useState(null);
  const [cancelled,setCancelled]=useState(null);
+ const [updatingAll,setUpdatingAll]=useState(false);
+ const {armed,confirmTwice}=useConfirmTwice();
  return <MobileShell active="rules" onSelect={noop}><div className="mr-screen">
  <ResourcesSegment t={(key,vars)=>i18n.t(key,vars)} source="all" onSourceChange={noop} loading={false} error={false}
-  groups={[{key:'Geosite',label:'Geosite',rows:rows.map(row=>row.id===cancelled?{...row,progress:undefined,cancelled:true}:row)}]} updatingAll={false} updatingIds={new Set(['builtin','download'])}
-  onUpdateAll={noop} onResetBuiltin={noop} resetConfirming={false} onUpdateOne={noop}
+  groups={[{key:'Geosite',label:'Geosite',rows:rows.map(row=>row.id===cancelled?{...row,progress:undefined,cancelled:true}:row)}]} updatingAll={updatingAll} updatingIds={new Set(['builtin','download'])}
+  onUpdateAll={()=>setUpdatingAll(true)} onResetBuiltin={()=>confirmTwice('reset',()=>{document.body.dataset.didReset='true';})}
+  resetConfirming={armed==='reset'} onUpdateOne={noop}
+  autoUpdatePolicy={i18n.t('mobileSettings.update.ruleResourceManual')}
+  onAutoUpdateSettings={()=>{document.body.dataset.openedSettings='true';}}
   onCancel={(id)=>{setSheetId(null);setCancelled(id);}} onDelete={noop}
   errorOf={key=>key==='res:failed'?'更新失败，请检查网络后重试。':undefined} deleteConfirmingId={null}
   sheetId={sheetId} onOpenSheet={setSheetId} onCatalog={noop} onUrlDownload={noop}/>
@@ -54,7 +59,7 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS==='1')('resource progress layou
  });
  it('status badges, errors and progress have separate space; long names and actions stay reachable',async()=>{
   for(const [width,scale] of [[320,1],[390,1],[1040,1],[320,2]]){
-   const page=await browser.newPage({viewport:{width,height:844}});await page.goto(origin+'/__resource-progress'+(width===1040?'?fold':''));await page.locator('.rc-row').first().waitFor();
+   const page=await browser.newPage({locale:'zh-CN',viewport:{width,height:844}});await page.goto(origin+'/__resource-progress'+(width===1040?'?fold':''));await page.locator('.rc-row').first().waitFor();
    await page.evaluate(scale=>{document.documentElement.style.setProperty('--font-scale',String(scale));document.documentElement.dataset.theme='dark';},scale);
    const geometry=await page.locator('.rc-row').evaluateAll(rows=>rows.map(row=>{
     const body=row.querySelector('.rc-row-body')!,status=row.querySelector('.rc-status')!,bar=row.querySelector('.mr-progress'),actions=row.querySelector('.rc-row-actions')!;
@@ -84,7 +89,7 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS==='1')('resource progress layou
       expect(box.x+box.width<=hinge.x||box.x>=hinge.x+hinge.width).toBe(true);
      }
     };
-    await clearOfHinge('.rc-row, .rc-more');
+    await clearOfHinge('.rc-row, .rc-more, .rc-source, .rc-icon');
     const active=page.locator('.rc-row').last();
     await active.locator('.rc-more').click();
     await clearOfHinge('.mr-sheet');
@@ -96,6 +101,45 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS==='1')('resource progress layou
    }
    if(process.env.POLARIS_RESOURCE_SCREENSHOTS==='1')await page.screenshot({path:path.resolve(root,'test-results/resource-progress-layout-theme-'+width+(scale===2?'-font2':'')+'.png')});
    await page.close();
+  }
+ },30_000);
+ it('shares the source row when space allows and keeps localized resource actions reachable',async()=>{
+  for(const locale of ['zh-CN','zh-TW','en-US','ru','fa']){
+   const {resources}=await import(`@/i18n/locales/${locale}.json`).then(module=>module.default);
+   const page=await browser.newPage({locale,viewport:{width:480,height:844}});
+   try{
+    await page.goto(origin+'/__resource-progress');
+    const update=page.getByRole('button',{name:resources.updateAll,exact:true});
+    const reset=page.getByRole('button',{name:resources.resetBuiltin,exact:true});
+    const selected=page.locator('.rc-source[aria-pressed=true]');
+    await update.waitFor();
+    expect(await page.locator('html').getAttribute('dir')).toBe(locale==='fa'?'rtl':'ltr');
+    const centerY=async (button:typeof update)=>button.evaluate(element=>{
+     const box=element.getBoundingClientRect();return box.top+box.height/2;
+    });
+    expect(await centerY(update)).toBe(await centerY(selected));
+    expect(await centerY(reset)).toBe(await centerY(selected));
+    await page.setViewportSize({width:320,height:844});
+    await page.evaluate(()=>document.documentElement.style.setProperty('--font-scale','2'));
+    for(const button of [update,reset]){
+     const {x,width,height}=(await button.boundingBox())!;
+     expect(width).toBeGreaterThanOrEqual(44);
+     expect(height).toBeGreaterThanOrEqual(44);
+     expect(x).toBeGreaterThanOrEqual(0);
+     expect(x+width).toBeLessThanOrEqual(320);
+    }
+    expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBe(320);
+    await page.getByRole('button',{name:resources.autoUpdateSettings,exact:true}).click();
+    expect(await page.locator('body').getAttribute('data-opened-settings')).toBe('true');
+    await update.click();
+    expect(await update.isDisabled()).toBe(true);
+    await reset.click();
+    expect(await page.locator('body').getAttribute('data-did-reset')).toBeNull();
+    const confirm=page.getByRole('button',{name:resources.resetBuiltinConfirm,exact:true});
+    expect(await confirm.innerText()).toBe(resources.resetBuiltinConfirm);
+    await confirm.click();
+    expect(await page.locator('body').getAttribute('data-did-reset')).toBe('true');
+   }finally{await page.close();}
   }
  },30_000);
 });

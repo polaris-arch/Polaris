@@ -1368,7 +1368,7 @@ describe('⑦ 「再点一次确认」的 `.confirming` 契约（跨文件，静
   });
 
   it('重置内置资源：同一条契约（它不在面板里，是屏内一颗按钮）', () => {
-    expect(resourcesMarkup(null, { resetConfirming: true })).toMatch(/class="rc-reset confirming"/);
+    expect(resourcesMarkup(null, { resetConfirming: true })).toMatch(/<button[^>]+\bconfirming\b[^>]+aria-label="resources\.resetBuiltinConfirm"/);
     expect(resourcesMarkup(null)).not.toContain('confirming');
   });
 });

@@ -1,4 +1,5 @@
 import type { ReactElement } from 'react';
+import { NavResourcesIcon } from '@/components/Icons';
 import { fmtBytes } from '@/components/screens/shared/format';
 import { relativeTimeTextIso } from '@/lib/relative-time';
 import {
@@ -40,7 +41,7 @@ export interface ResourcesSegmentProps {
   updatingAll: boolean;
   updatingIds: ReadonlySet<string>;
   onUpdateAll: () => void;
-  /** 重置内置资源（原地二次确认；`resetConfirming` 决定文案与 `.confirming` 类）。 */
+  /** 重置内置资源（原地二次确认）。 */
   onResetBuiltin: () => void;
   resetConfirming: boolean;
   onUpdateOne: (id: string) => void;
@@ -89,6 +90,8 @@ export function ResourcesSegment({
   onAutoUpdateSettings,
 }: ResourcesSegmentProps): ReactElement {
   const rowCount = groups.reduce((count, group) => count + group.rows.length, 0);
+  const updateLabel = t('resources.updateAll');
+  const resetLabel = resetConfirming ? t('resources.resetBuiltinConfirm') : t('resources.resetBuiltin');
   const sources = [
     { id: 'all' as const, label: t('resources.src.all') },
     { id: 'builtin' as const, label: t('resources.src.builtin') },
@@ -112,7 +115,29 @@ export function ResourcesSegment({
               </button>
             ))}
           </div>
-          <span className="rc-count" aria-label={`${t('resources.srcFilter')} ${rowCount}`}>{rowCount}</span>
+          <div className="rc-toolbar-quick">
+            <span className="rc-count" aria-label={`${t('resources.srcFilter')} ${rowCount}`}>{rowCount}</span>
+            <button
+              type="button"
+              className="rc-action rc-icon"
+              aria-label={updateLabel}
+              title={updateLabel}
+              disabled={updatingAll || loading || error || rowCount === 0}
+              onClick={onUpdateAll}
+            >
+              <NavResourcesIcon aria-hidden />
+            </button>
+            <button
+              type="button"
+              className={`rc-action rc-icon rc-reset${resetConfirming ? ' confirming' : ''}`}
+              aria-label={resetLabel}
+              title={resetLabel}
+              onClick={onResetBuiltin}
+            >
+              <RefreshIcon />
+              {resetConfirming && <span>{resetLabel}</span>}
+            </button>
+          </div>
         </div>
         <div className="rc-toolbar-actions">
           <button type="button" className="rc-action" onClick={onAutoUpdateSettings}>
@@ -124,20 +149,9 @@ export function ResourcesSegment({
           <button type="button" className="rc-action" onClick={onUrlDownload}>
             {t('resources.urlDownload')}
           </button>
-          <button type="button" className="rc-action rc-action-update" disabled={updatingAll || loading || error || rowCount === 0} onClick={onUpdateAll}>
-            <RefreshIcon />
-            {t('resources.updateAll')}
-          </button>
         </div>
         <div className="rc-toolbar-foot">
           <span className="rc-group-note">{autoUpdatePolicy}</span>
-          <button
-            type="button"
-            className={`rc-reset${resetConfirming ? ' confirming' : ''}`}
-            onClick={onResetBuiltin}
-          >
-            {resetConfirming ? t('resources.resetBuiltinConfirm') : t('resources.resetBuiltin')}
-          </button>
           <InlineError text={errorOf('res:all')} />
           <InlineError text={errorOf('res:reset')} />
           <InlineError text={errorOf('res:settings')} />
