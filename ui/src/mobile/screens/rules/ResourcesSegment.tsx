@@ -1,5 +1,5 @@
 import type { ReactElement } from 'react';
-import { NavResourcesIcon } from '@/components/Icons';
+import { NavResourcesIcon, NavSettingsIcon } from '@/components/Icons';
 import { fmtBytes } from '@/components/screens/shared/format';
 import { relativeTimeTextIso } from '@/lib/relative-time';
 import {
@@ -117,6 +117,10 @@ export function ResourcesSegment({
           </div>
           <div className="rc-toolbar-quick">
             <span className="rc-count" aria-label={`${t('resources.srcFilter')} ${rowCount}`}>{rowCount}</span>
+            <button type="button" className="rc-action rc-icon" aria-label={t('resources.autoUpdateSettings')}
+              onClick={onAutoUpdateSettings}>
+              <NavSettingsIcon aria-hidden />
+            </button>
             <button
               type="button"
               className="rc-action rc-icon"
@@ -137,14 +141,13 @@ export function ResourcesSegment({
             </button>
           </div>
         </div>
-        <div className="rc-toolbar-actions">
-          <button type="button" className="rc-action" onClick={onAutoUpdateSettings}>
-            {t('resources.autoUpdateSettings')}
-          </button>
-          <button type="button" className="rc-action rc-action-primary" onClick={onCatalog}>
+        <div className="rc-toolbar-actions" data-ios-page-actions="" data-ios-page-id="resources">
+          <button type="button" className="rc-action rc-action-primary" data-ios-page-action="catalog"
+            aria-label={t('resources.catalog')} aria-haspopup="dialog" onClick={onCatalog}>
             {t('resources.catalog')}
           </button>
-          <button type="button" className="rc-action" onClick={onUrlDownload}>
+          <button type="button" className="rc-action" data-ios-page-action="url"
+            aria-label={t('resources.urlDownload')} aria-haspopup="dialog" onClick={onUrlDownload}>
             {t('resources.urlDownload')}
           </button>
         </div>
@@ -247,7 +250,7 @@ export function ResourcesSegment({
                           title={row.name}
                           actions={actions}
                           onClose={() => onOpenSheet(null)}
-                          closeLabel={t('common.cancel')}
+                          closeLabel={t('common.close')}
                         />
                       )}
                     </article>

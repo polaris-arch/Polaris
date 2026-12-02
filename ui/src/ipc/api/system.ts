@@ -274,7 +274,7 @@ export interface IosPageAction {
   id: string;
   rtl: boolean;
   items: readonly {
-    kind: 'back' | 'close' | 'add' | 'more';
+    kind: 'back' | 'close' | 'add' | 'more' | 'catalog' | 'url';
     label: string;
     disabled: boolean;
   }[];

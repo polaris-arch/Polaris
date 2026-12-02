@@ -12,6 +12,7 @@ const VIEWPORT = 'polaris-ios-viewport-change';
 const DIALOG = '[role="dialog"]:not([hidden]), dialog[open]';
 const PAGE_ACTION_SLOTS = '[data-ios-page-actions], [data-ios-page-layer]';
 const STACK_CANDIDATE = `[role="dialog"], dialog, ${PAGE_ACTION_SLOTS}`;
+const PAGE_ACTION_KINDS: ReadonlySet<string> = new Set<PageActionKind>(['back', 'close', 'add', 'more', 'catalog', 'url']);
 
 function currentDocumentId(): string | null {
   return window.__polarisIosViewport?.documentId || null;
@@ -55,7 +56,11 @@ type PageTarget = { slot: HTMLElement; buttons: HTMLButtonElement[]; key: string
 function pageActionSlot(selected: DestinationId, layer?: string): HTMLElement | null {
   if (layer) return document.querySelector<HTMLElement>(`[data-ios-page-layer="${CSS.escape(layer)}"]`);
   return selected === 'nodes' || selected === 'rules' || selected === 'connections'
-    ? document.querySelector<HTMLElement>('[data-ios-page-actions]:not([data-ios-page-layer])') : null;
+    ? document.querySelector<HTMLElement>('[data-ios-page-actions]:not([data-ios-page-layer]):has(button[data-ios-page-action])') : null;
+}
+
+function isPageActionKind(value: string | undefined): value is PageActionKind {
+  return value !== undefined && PAGE_ACTION_KINDS.has(value);
 }
 
 declare global {
@@ -82,13 +87,17 @@ function readPageTarget(group: HTMLElement | null, selected: DestinationId, laye
   for (const button of buttons) {
     const kind = button.dataset.iosPageAction;
     const label = button.getAttribute('aria-label');
-    if (!label || button.hidden || (kind !== 'back' && kind !== 'close' && kind !== 'add' && kind !== 'more')) return;
+    if (!label || button.hidden || !isPageActionKind(kind)) return;
     items.push({ kind, label, disabled: button.disabled });
   }
   const kinds = items.map(item => item.kind).join(',');
   if (layer) {
     if (kinds !== 'back' && kinds !== 'close' && !(selected === 'rules' && kinds === 'back,add')) return;
-  } else if (kinds !== (apps ? 'add' : selected === 'connections' ? 'more' : 'more,add')) return;
+  } else {
+    const resources = selected === 'rules' && group.dataset.iosPageId === 'resources';
+    const expected = resources ? 'catalog,url' : apps ? 'add' : selected === 'connections' ? 'more' : 'more,add';
+    if (kinds !== expected) return;
+  }
 
   const rtl = document.documentElement.dir === 'rtl';
   const regions = frame.reservedRegions;

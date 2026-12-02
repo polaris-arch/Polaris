@@ -10,7 +10,7 @@ struct TabNavigationSnapshot: Decodable {
     struct PageAction: Decodable {
         struct Item: Decodable {
             enum Kind: String, Decodable {
-                case back, close, add, more
+                case back, close, add, more, catalog, url
 
                 var symbol: String {
                     switch self {
@@ -18,6 +18,8 @@ struct TabNavigationSnapshot: Decodable {
                     case .close: return "xmark"
                     case .add: return "plus"
                     case .more: return "ellipsis"
+                    case .catalog: return "books.vertical"
+                    case .url: return "link"
                     }
                 }
             }
@@ -39,6 +41,7 @@ struct TabNavigationSnapshot: Decodable {
             case [.add]: return selected == "rules"
             case [.back, .add]: return selected == "rules"
             case [.add, .more]: return selected == "nodes" || selected == "rules"
+            case [.url, .catalog]: return selected == "rules"
             default: return false
             }
         }
@@ -272,7 +275,7 @@ final class SystemTabNavigation: NSObject, UITabBarControllerDelegate {
 
     private func placePageAction(_ action: TabNavigationSnapshot.PageAction?, for page: UIViewController,
                                  in navigation: UINavigationController) {
-        guard let action else {
+        guard let action, let webview, Self.hasPageActionPosition(for: webview) else {
             removePageAction()
             return
         }
@@ -308,12 +311,22 @@ final class SystemTabNavigation: NSObject, UITabBarControllerDelegate {
         callPageAction("present", id: action.id) { [weak self, weak navigation] accepted in
             guard let self, let navigation, self.pageActionNavigation === navigation,
                   self.pageActionID == action.id else { return }
-            if accepted, let webview = self.webview, self.hosts(webview) {
+            // The device can change presentation while WebKit returns its ACK.
+            if accepted, let webview = self.webview, self.hosts(webview), Self.hasPageActionPosition(for: webview) {
                 navigation.setNavigationBarHidden(false, animated: false)
             } else {
                 self.removePageAction()
             }
         }
+    }
+
+    private static func hasPageActionPosition(for webview: WKWebView) -> Bool {
+        guard let window = webview.window else { return false }
+        if #available(iOS 27.1, *) {
+            let edge = webview.traitCollection.verticalBarEdge
+            if edge == .leading || edge == .trailing { return true }
+        }
+        return window.bounds.width > window.bounds.height
     }
 
     private func removePageAction() {

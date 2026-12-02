@@ -109,6 +109,7 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS==='1')('resource progress layou
    const page=await browser.newPage({locale,viewport:{width:480,height:844}});
    try{
     await page.goto(origin+'/__resource-progress');
+    const gear=page.getByRole('button',{name:resources.autoUpdateSettings,exact:true});
     const update=page.getByRole('button',{name:resources.updateAll,exact:true});
     const reset=page.getByRole('button',{name:resources.resetBuiltin,exact:true});
     const selected=page.locator('.rc-source[aria-pressed=true]');
@@ -117,11 +118,14 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS==='1')('resource progress layou
     const centerY=async (button:typeof update)=>button.evaluate(element=>{
      const box=element.getBoundingClientRect();return box.top+box.height/2;
     });
+    expect(await centerY(gear)).toBe(await centerY(selected));
     expect(await centerY(update)).toBe(await centerY(selected));
     expect(await centerY(reset)).toBe(await centerY(selected));
+    const [gearBox, updateBox] = await Promise.all([gear.boundingBox(), update.boundingBox()]);
+    expect(gearBox!.x < updateBox!.x).toBe(locale !== 'fa');
     await page.setViewportSize({width:320,height:844});
     await page.evaluate(()=>document.documentElement.style.setProperty('--font-scale','2'));
-    for(const button of [update,reset]){
+    for(const button of [gear,update,reset]){
      const {x,width,height}=(await button.boundingBox())!;
      expect(width).toBeGreaterThanOrEqual(44);
      expect(height).toBeGreaterThanOrEqual(44);
@@ -129,8 +133,9 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS==='1')('resource progress layou
      expect(x+width).toBeLessThanOrEqual(320);
     }
     expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBe(320);
-    await page.getByRole('button',{name:resources.autoUpdateSettings,exact:true}).click();
+    await gear.click();
     expect(await page.locator('body').getAttribute('data-opened-settings')).toBe('true');
+    expect(await update.isEnabled()).toBe(true);
     await update.click();
     expect(await update.isDisabled()).toBe(true);
     await reset.click();

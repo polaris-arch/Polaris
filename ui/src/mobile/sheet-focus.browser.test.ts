@@ -216,10 +216,10 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('shared sheet focus in
           statusBar: { x: 310, y: 0, width: 80, height: 72 },
         },
       }));
-      const request = (after?: string) => page.waitForFunction(after => {
+      const request = (after?: string, unlockedRtl = false) => page.waitForFunction(({ after, unlockedRtl }) => {
         const action = (window as any).__nativeTabs.calls.at(-1)?.pageAction;
-        return action && action.id !== after && action;
-      }, after).then(handle => handle.jsonValue());
+        return action && action.id !== after && (!unlockedRtl || (action.rtl && action.items[0]?.disabled === false)) && action;
+      }, { after, unlockedRtl }).then(handle => handle.jsonValue());
       const present = (id: string) => page.evaluate(id => window.__polarisIosPageAction?.present(id), id);
       const perform = (id: string) => page.evaluate(id => window.__polarisIosPageAction?.perform(id, 'close'), id);
       const full = await request();
@@ -281,7 +281,7 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('shared sheet focus in
         document.documentElement.dir = 'rtl';
         (window as any).__nativeTabs.closeLocked(false);
       });
-      const rtl = await request(locked.id);
+      const rtl = await request(locked.id, true);
       expect(rtl.rtl).toBe(true);
       expect(rtl.items[0].disabled).toBe(false);
       expect(await present(rtl.id)).toBe(true);
@@ -663,6 +663,90 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('shared sheet focus in
       }
     } finally { await page.close(); }
   }, 15_000);
+  it('takes over both resource actions together and restores their original Web buttons outside the native layout', async () => {
+    const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
+    page.setDefaultTimeout(5_000);
+    try {
+      await page.goto(origin + '/__sheet-focus?native-tabs&rule-actions');
+      await page.locator('.mr-acts').waitFor();
+      await page.evaluate(() => (window as any).__nativeTabs.language('en-US'));
+      await page.getByRole('tab', { name: /^Resources\b/ }).click();
+      const pair = page.locator('.rc-toolbar-actions');
+      const catalog = pair.getByRole('button', { name: 'Resource Library', exact: true });
+      const url = pair.getByRole('button', { name: 'URL Download', exact: true });
+      const gear = page.locator('.rc-toolbar-quick button').first();
+      await catalog.waitFor();
+      await page.evaluate(() => (window as any).__nativeTabs.viewport(false));
+      await page.waitForFunction(() => (window as any).__nativeTabs.calls.length >= 2);
+      expect(await page.evaluate(() => (window as any).__nativeTabs.calls.at(-1)?.pageAction)).toBeUndefined();
+      expect(await url.isVisible()).toBe(true);
+      const fallbackHeight = await page.locator('.rc-toolbar').evaluate(el => el.getBoundingClientRect().height);
+
+      await page.evaluate(() => (window as any).__nativeTabs.viewport(false, true, {
+        verticalBarSide: 'left', verticalBarLayout: { frame: { x: 0, y: 64, width: 80, height: 780 } },
+      }));
+      const request = (kind: string, after?: string) => page.waitForFunction(({ kind, after }) => {
+        const action = (window as any).__nativeTabs.calls.at(-1)?.pageAction;
+        return action?.id !== after && action?.items[0]?.kind === kind && action;
+      }, { kind, after }).then(handle => handle.jsonValue());
+      const present = (id: string) => page.evaluate(id => window.__polarisIosPageAction?.present(id), id);
+      const perform = (id: string, kind: 'catalog' | 'url' | 'close') => page.evaluate(
+        ({ id, kind }) => window.__polarisIosPageAction?.perform(id, kind), { id, kind },
+      );
+      const actions = await request('url');
+      expect(actions.items).toEqual([
+        { kind: 'url', label: 'URL Download', disabled: false },
+        { kind: 'catalog', label: 'Resource Library', disabled: false },
+      ]);
+      expect(await catalog.isVisible() && await url.isVisible()).toBe(true);
+      expect(await present(actions.id)).toBe(true);
+      expect(await pair.evaluate(el => el.getClientRects().length)).toBe(0);
+      expect(await page.locator('.rc-toolbar').evaluate(el => el.getBoundingClientRect().height)).toBeLessThan(fallbackHeight);
+      expect(await gear.isVisible()).toBe(true);
+
+      let current = actions;
+      for (const [kind, title] of [['catalog', 'Resource Library'], ['url', 'URL Download']] as const) {
+        await perform(current.id, kind);
+        const form = page.getByRole('dialog', { name: title, exact: true });
+        await form.waitFor();
+        expect(await pair.evaluate(el => el.getClientRects().length)).toBe(0);
+        const close = await request('close', current.id);
+        expect(await present(current.id)).toBe(false);
+        expect(await present(close.id)).toBe(true);
+        await perform(close.id, 'close');
+        await form.waitFor({ state: 'detached' });
+        current = await request('url', close.id);
+        expect(await present(current.id)).toBe(true);
+      }
+
+      await page.setViewportSize({ width: 740, height: 800 });
+      const staleAccepted = await page.evaluate(id => {
+        // The pane is wider than tall after insets, but the unfolded window is portrait.
+        (window as any).__nativeTabs.viewport(false, true, {
+          width: 740, height: 700, keyboardVisibleBottom: 700, windowAspectRatio: 740 / 800,
+          horizontalSizeClass: 'regular',
+        });
+        return window.__polarisIosPageAction?.present(id);
+      }, current.id);
+      expect(staleAccepted).toBe(false);
+      await catalog.waitFor();
+      expect(await url.isVisible()).toBe(true);
+      await page.setViewportSize({ width: 844, height: 460 });
+      await page.evaluate(() => (window as any).__nativeTabs.viewport(false, true, {
+        width: 844, height: 460, keyboardVisibleBottom: 460, horizontalSizeClass: 'regular',
+      }));
+      const rotated = await request('url', current.id);
+      expect(await present(rotated.id)).toBe(true);
+      await page.evaluate(() => (window as any).__nativeTabs.unavailable());
+      await catalog.waitFor();
+      await url.click();
+      const fallback = page.getByRole('dialog', { name: 'URL Download', exact: true });
+      await fallback.getByRole('button', { name: 'Close', exact: true }).click();
+      await fallback.waitFor({ state: 'detached' });
+      await gear.click();
+      await page.getByText('settings/update', { exact: true }).waitFor();
+    } finally { await page.close(); }
+  }, 20_000);
   it('hands the existing routes and safe content to one native tab owner and restores Web on loss', async () => {
     const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
     page.setDefaultTimeout(5_000);
