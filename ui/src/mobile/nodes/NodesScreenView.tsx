@@ -46,6 +46,7 @@ import { MobileInfo } from '../MobileInfo';
 import { MobileMeshRouteEvidence, MobileObservedTailnetDetails, meshRouteSummaryKey } from '../MobileMeshRouteEvidence';
 import { TS_EXIT_SUMMARY_KEY } from '../ts-exit-help';
 import { SheetHeading } from '../SheetHeading';
+import { AddIcon, MoreIcon } from '../screens/rules/Primitives';
 import { buildNodeMoreItems, speedTestBlockedReason } from './view-model';
 import type {
   EmptyKind,
@@ -112,22 +113,26 @@ export function Sheet({
   onClose,
   closeLabel,
   children,
+  nativeClose = false,
 }: {
   title: string;
   onClose: () => void;
   closeLabel: string;
   children: ReactNode;
+  nativeClose?: boolean;
 }): ReactElement {
   /* 系统返回键关掉的就是这一层。本屏五处面板（添加 / 更多 / 行动作 / 订阅 / 筛选排序）都只在
      打开时渲染本组件 ⇒ 恒 `true`。**导出**是为了让门能单独把它渲染开 —— 面板的开合是
      `NodesScreenView` 的屏内 `useState`，容器外驱动不动，不导出就只能靠源码扫描代替行为断言。 */
-  useDismissableLayer(true, onClose);
+  const pageLayer = useDismissableLayer(true, onClose);
   return (
     <div className="mn-sheet-layer" role="dialog" aria-modal="true" aria-label={title}>
-      <button type="button" className="mn-sheet-scrim" aria-label={closeLabel} onClick={onClose} />
+      <button type="button" className="mn-sheet-scrim" aria-label={closeLabel} onClick={onClose}
+        aria-hidden={nativeClose || undefined} tabIndex={nativeClose ? -1 : undefined} />
       <div className="mn-sheet">
         <div className="mn-sheet-grip" aria-hidden />
-        <SheetHeading title={title} onClose={onClose} closeLabel={closeLabel} className="mn-sheet-head m-menu-heading" closeClassName="mn-sheet-close" />
+        <SheetHeading title={title} onClose={onClose} closeLabel={closeLabel} className="mn-sheet-head m-menu-heading"
+          closeClassName="mn-sheet-close" pageLayer={nativeClose ? pageLayer : undefined} />
         <div className="mn-sheet-body">{children}</div>
       </div>
     </div>
@@ -479,17 +484,21 @@ export function NodesScreenView(props: NodesScreenViewProps): ReactElement {
             <h1 className="mn-title">{t('mobileNav.nodes')}</h1>
             <p className="mn-count">{props.countSummary}</p>
           </div>
-          <div className="mn-head-acts">
-            <button type="button" className="mn-act primary" onClick={() => setSheet({ kind: 'add' })}>
-              {t('nodes.add')}
-            </button>
+          <div className="mn-head-acts" data-ios-node-actions="">
             <button
               type="button"
               className="mn-act more"
               aria-label={t('nodes.mobileMoreActions')}
+              aria-haspopup="dialog"
+              aria-expanded={sheet?.kind === 'more'}
+              data-ios-page-action="more"
               onClick={() => setSheet({ kind: 'more' })}
             >
-              <span aria-hidden="true">⋯</span>
+              <MoreIcon />
+            </button>
+            <button type="button" className="mn-act primary" aria-label={t('nodes.add')} aria-haspopup="dialog"
+              aria-expanded={sheet?.kind === 'add'} data-ios-page-action="add" onClick={() => setSheet({ kind: 'add' })}>
+              <AddIcon />
             </button>
           </div>
         </header>
@@ -761,7 +770,7 @@ export function NodesScreenView(props: NodesScreenViewProps): ReactElement {
 
       {/* ── sheets ─────────────────────────────────────────────────────────── */}
       {sheet?.kind === 'add' && (
-        <Sheet title={t('nodes.add')} closeLabel={t('common.close')} onClose={closeSheet}>
+        <Sheet title={t('nodes.add')} closeLabel={t('common.close')} onClose={closeSheet} nativeClose>
           {props.addItems.map((item) => (
             <SheetRow key={item.id} item={item} onDone={closeSheet} />
           ))}
@@ -772,6 +781,7 @@ export function NodesScreenView(props: NodesScreenViewProps): ReactElement {
           title={t('nodes.mobileMoreActions')}
           closeLabel={t('common.close')}
           onClose={closeSheet}
+          nativeClose
         >
           {buildNodeMoreItems({
             t, batchMode: props.batchMode, testing: props.testing,

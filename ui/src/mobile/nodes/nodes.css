@@ -66,6 +66,8 @@
 .mn-title { grid-column: 1; grid-row: 1; }
 .mn-count { grid-column: 1 / -1; grid-row: 2; }
 .mn-head-acts { grid-column: 2; grid-row: 1; }
+.mn-head:has(> .mn-head-acts[data-ios-page-action-native]) { grid-template-columns: minmax(0, 1fr); }
+.mn-head-acts[data-ios-page-action-native] { display: none; }
 
 .mn-title {
   margin: 0;
@@ -90,6 +92,8 @@
   flex-wrap: wrap;
   justify-content: flex-end;
 }
+.mn-head-acts > .mn-act { display: grid; place-items: center; width: var(--tap-min); padding: 0; }
+.mn-head-acts > .mn-act svg { width: 18px; height: 18px; }
 
 /*
  * 通用动作按钮。48 的最小触控目标是 `layout.touchTargetMin` 的硬要求 ——
@@ -112,13 +116,6 @@
 .mn-act.primary {
   background: hsl(var(--flow-weak));
   color: hsl(var(--flow-hi));
-}
-
-.mn-act.more {
-  width: var(--tap-min);
-  padding: 0;
-  font-size: 1.375rem;
-  line-height: 1;
 }
 
 .mn-act:active {

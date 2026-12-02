@@ -46,19 +46,20 @@ function changesDialog({ type, target, attributeName, oldValue, addedNodes, remo
   return false;
 }
 
-type PageTarget = { button: HTMLButtonElement; key: string; action: Omit<IosPageAction, 'id'> };
+type PageActionKind = IosPageAction['items'][number]['kind'];
+type PageTarget = { slot: HTMLElement; buttons: HTMLButtonElement[]; key: string; action: Omit<IosPageAction, 'id'> };
 
 declare global {
   interface Window {
     __polarisIosPageAction?: {
       present(id: string): boolean;
       clear(id: string): void;
-      perform(id: string): void;
+      perform(id: string, kind: PageActionKind): void;
     };
   }
 }
 
-function readPageTarget(locked: boolean): PageTarget | undefined {
+function readPageTarget(locked: boolean, selected: DestinationId): PageTarget | undefined {
   const layer = topDismissableKey();
   const frame = window.__polarisIosViewport?.value;
   // The original Web header stays in compact layouts without an adaptive bar.
@@ -68,23 +69,39 @@ function readPageTarget(locked: boolean): PageTarget | undefined {
     frame.reservedRegions?.some(region => region.kind === 'division') ||
     (frame.horizontalSizeClass === 'regular' && frame.verticalSizeClass === 'regular')
   );
-  if (!adaptive || !layer || locked || document.hidden || !currentDocumentId()) return;
-  const button = document.querySelector<HTMLButtonElement>(`button[data-ios-page-layer="${CSS.escape(layer)}"]`);
-  if (!button || button.closest('[hidden], [inert]')) return;
-  const kind = button.dataset.iosPageAction;
-  const label = button.getAttribute('aria-label');
-  if ((kind !== 'back' && kind !== 'close') || !label) return;
+  if (!adaptive || locked || document.hidden || !currentDocumentId()) return;
+  const slot = layer
+    ? document.querySelector<HTMLElement>(`button[data-ios-page-layer="${CSS.escape(layer)}"]`)
+    : selected === 'nodes' ? document.querySelector<HTMLElement>('[data-ios-node-actions]') : null;
+  if (!slot || slot.closest('[hidden], [inert]')) return;
   // Layers with their own Back key displace the page. A dialog without a key
   // can also cover a regular pushed page (for example the privacy overlay).
-  if (!button.closest(DIALOG) && document.querySelector(DIALOG)) return;
-  const action: PageTarget['action'] = { kind, label, disabled: button.disabled, rtl: document.documentElement.dir === 'rtl' };
-  return { button, action, key: JSON.stringify([layer, button.dataset.iosPageId, action]) };
+  if (!slot.closest(DIALOG) && document.querySelector(DIALOG)) return;
+  const buttons = slot instanceof HTMLButtonElement
+    ? [slot] : Array.from(slot.querySelectorAll<HTMLButtonElement>('button[data-ios-page-action]'));
+  const items: IosPageAction['items'][number][] = [];
+  for (const button of buttons) {
+    const kind = button.dataset.iosPageAction;
+    const label = button.getAttribute('aria-label');
+    if (!label || button.hidden || (kind !== 'back' && kind !== 'close' && kind !== 'add' && kind !== 'more')) return;
+    items.push({ kind, label, disabled: button.disabled });
+  }
+  if (layer ? items.length !== 1 || (items[0].kind !== 'back' && items[0].kind !== 'close')
+    : items.length !== 2 || items[0].kind !== 'more' || items[1].kind !== 'add') return;
+  const action = { items, rtl: document.documentElement.dir === 'rtl' };
+  return { slot, buttons, action, key: JSON.stringify([layer, slot.dataset.iosPageId, action]) };
 }
 
-/** Keep a Web button in place until UIKit verifies that it can occupy its safe slot. */
-function useIosPageAction(locked: boolean, enabled: boolean, dialogOpen: boolean): IosPageAction | undefined {
-  const lockedRef = useRef(locked);
-  lockedRef.current = locked;
+function samePageTarget(previous?: PageTarget, next?: PageTarget): boolean {
+  return previous === next || (previous !== undefined && next !== undefined &&
+    previous.slot === next.slot && previous.key === next.key &&
+    previous.buttons.every((button, index) => button === next.buttons[index]));
+}
+
+/** Keep the Web controls in place until UIKit has accepted the whole group. */
+function useIosPageAction(locked: boolean, enabled: boolean, dialogOpen: boolean, selected: DestinationId): IosPageAction | undefined {
+  const context = useRef({ locked, selected });
+  context.current = { locked, selected };
   const [action, setAction] = useState<IosPageAction>();
   const serial = useRef(0);
   const sync = useRef<(() => void) | undefined>(undefined);
@@ -92,26 +109,28 @@ function useIosPageAction(locked: boolean, enabled: boolean, dialogOpen: boolean
     if (!enabled) return;
     const root = document.documentElement;
     let front: { target: PageTarget; id: string } | undefined;
-    let covered: { button: HTMLButtonElement; id: string } | undefined;
+    let covered: { slot: HTMLElement; id: string } | undefined;
     let frame = 0;
-    let observed: HTMLButtonElement | undefined;
+    let observed: HTMLElement | undefined;
+    const readTarget = () => readPageTarget(context.current.locked, context.current.selected);
     const clear = (id?: string): void => {
       if (!covered || (id !== undefined && covered.id !== id)) return;
-      covered.button.removeAttribute('data-ios-page-action-native');
+      covered.slot.removeAttribute('data-ios-page-action-native');
       covered = undefined;
     };
     const update = (): void => {
       cancelAnimationFrame(frame);
       frame = 0;
-      const target = readPageTarget(lockedRef.current);
-      if (target?.button !== observed) {
+      const target = readTarget();
+      if (target?.slot !== observed) {
         buttonObserver.disconnect();
-        if (target) buttonObserver.observe(target.button, {
+        if (target) buttonObserver.observe(target.slot, {
+          subtree: target.buttons.length > 1, childList: target.buttons.length > 1,
           attributes: true, attributeFilter: ['aria-label', 'disabled', 'data-ios-page-id', 'hidden'],
         });
-        observed = target?.button;
+        observed = target?.slot;
       }
-      if (front?.target.button === target?.button && front?.target.key === target?.key) return;
+      if (samePageTarget(front?.target, target)) return;
       clear();
       front = target ? { target, id: String(++serial.current) } : undefined;
       setAction(front && { ...front.target.action, id: front.id });
@@ -119,22 +138,24 @@ function useIosPageAction(locked: boolean, enabled: boolean, dialogOpen: boolean
     const queue = (): void => { if (!frame) frame = requestAnimationFrame(update); };
     const targetFor = (id: string): PageTarget | undefined => {
       if (front?.id !== id) return;
-      const target = readPageTarget(lockedRef.current);
-      return target?.button === front.target.button && target.key === front.target.key ? target : undefined;
+      const target = readTarget();
+      return samePageTarget(front.target, target) ? target : undefined;
     };
     const bridge = {
       present(id: string): boolean {
         const target = targetFor(id);
         if (!target) return false;
         clear();
-        target.button.setAttribute('data-ios-page-action-native', '');
-        covered = { button: target.button, id };
+        target.slot.setAttribute('data-ios-page-action-native', '');
+        covered = { slot: target.slot, id };
         return true;
       },
       clear,
-      perform(id: string): void {
+      perform(id: string, kind: PageActionKind): void {
+        if (covered?.id !== id) return;
         const target = targetFor(id);
-        if (covered?.id === id && target && !target.action.disabled) target.button.click();
+        const index = target?.action.items.findIndex(item => item.kind === kind && !item.disabled) ?? -1;
+        if (index >= 0) target?.buttons[index].click();
       },
     };
     window.__polarisIosPageAction = bridge;
@@ -159,7 +180,7 @@ function useIosPageAction(locked: boolean, enabled: boolean, dialogOpen: boolean
       window.removeEventListener(UNAVAILABLE, clearOnLoss);
     };
   }, [enabled]);
-  useLayoutEffect(() => sync.current?.(), [locked, dialogOpen]);
+  useLayoutEffect(() => sync.current?.(), [locked, dialogOpen, selected]);
   return action;
 }
 
@@ -177,7 +198,7 @@ export function useIosTabNavigation(
   const documentId = useSyncExternalStore(subscribeReadiness, currentDocumentId, () => null);
   const [owner, setOwner] = useState<'web' | 'native' | 'unavailable'>('web');
   const [dialogOpen, setDialogOpen] = useState(false);
-  const pageAction = useIosPageAction(locked, owner === 'native', dialogOpen);
+  const pageAction = useIosPageAction(locked, owner === 'native', dialogOpen, selected);
   const desired = useRef({ items, selected, visible, select });
   desired.current = { items, selected, visible, select };
   const started = useRef<string | null>(null);

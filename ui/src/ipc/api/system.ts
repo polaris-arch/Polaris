@@ -272,10 +272,12 @@ export interface UninstallReport {
 
 export interface IosPageAction {
   id: string;
-  kind: 'back' | 'close';
-  label: string;
-  disabled: boolean;
   rtl: boolean;
+  items: readonly {
+    kind: 'back' | 'close' | 'add' | 'more';
+    label: string;
+    disabled: boolean;
+  }[];
 }
 
 export const appApi = {

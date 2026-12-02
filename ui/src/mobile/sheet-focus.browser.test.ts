@@ -23,9 +23,13 @@ import '/src/styles/tokens.resolved.css';
 import '/src/mobile/theme.css';
 import '/src/mobile/mobile.css';
 import '/src/mobile/forms/forms.css';
+import '/src/mobile/nodes/nodes.css';
 import '/src/mobile/screens/rules/rules-screen.css';
 import '/src/mobile/redesign.css';
 await i18nReady;
+const nodeFixture=location.search.includes('node-actions') && await Promise.all([
+ import('/src/mobile/nodes/MobileNodesScreen'), import('/src/mobile/forms/MobileFormHost'),
+]);
 window.__sheetBack=dismissTop;
 window.__sheetToast=()=>toast.info('Visible above details', {dismiss:{label:'Dismiss message'}});
 const options=Array.from({length:40},(_,index)=>({id:String(index),label:'Option '+index}));
@@ -54,7 +58,9 @@ function DragFixture() {
   onReorder={(rule,to)=>{window.__reorders.push({id:rule.id,to});setRows(old=>{const next=old.filter(id=>id!==rule.id);next.splice(to,0,rule.id);return next;});}} />)}</div>;
 }
 function NativeTabsFixture() {
- const [active,setActive]=useState('home');
+ const [active,setActive]=useState(nodeFixture?'nodes':'home');
+ const NodeScreen=nodeFixture&&nodeFixture[0].MobileNodesScreen;
+ const FormHost=nodeFixture&&nodeFixture[1].MobileFormHost;
  const [locked,setLocked]=useState(false);
  const pageActionFixture=new URLSearchParams(location.search).has('page-action');
  const [dialog,setDialog]=useState(pageActionFixture);
@@ -72,15 +78,16 @@ function NativeTabsFixture() {
  return <>
   <MobileShell active={active} onSelect={setActive} locked={locked} uiTheme={theme}
     pendingBar={<button type="button">Apply pending changes</button>}>
-   <section className={localizedHeader ? 'ms-detail' : undefined} style={{minHeight:2000}}>
+   {NodeScreen && active==='nodes' ? <NodeScreen /> : <section className={localizedHeader ? 'ms-detail' : undefined} style={{minHeight:2000}}>
     <p data-active>{active}{pushed ? '/'+pushed : ''}</p>
     {pushed && (localizedHeader
       ? <SettingsHeader title="Settings fixture" onBack={onBack} backLabel={t('mobileSettings.back')} pageLayer={pageLayer} pageId={pushed}/>
       : <button onClick={onBack}>Back from detail</button>)}
     <button onClick={()=>setDialog(true)}>Open tab-blocking form</button>
     <button onClick={()=>setLocked(value=>!value)}>{locked ? 'Unlock fixture' : 'Lock fixture'}</button>
-   </section>
+   </section>}
   </MobileShell>
+  {FormHost && <FormHost />}
   {dialog && <FormSheet title="Native tabs form" closeLabel="Close native tabs form" cancelLabel="Cancel" submitLabel="Save"
     closeLocked={closeLocked} onSubmit={()=>{}} onRequestClose={()=>pageActionFixture ? setConfirm(true) : setDialog(false)}>
     <input aria-label="Native tabs text" />
@@ -187,9 +194,9 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('shared sheet focus in
         return action && action.id !== after && action;
       }, after).then(handle => handle.jsonValue());
       const present = (id: string) => page.evaluate(id => window.__polarisIosPageAction?.present(id), id);
-      const perform = (id: string) => page.evaluate(id => window.__polarisIosPageAction?.perform(id), id);
+      const perform = (id: string) => page.evaluate(id => window.__polarisIosPageAction?.perform(id, 'close'), id);
       const full = await request();
-      expect(full).toMatchObject({ kind: 'close', label: 'Close native tabs form', disabled: false });
+      expect(full.items).toEqual([{ kind: 'close', label: 'Close native tabs form', disabled: false }]);
       expect(await present(full.id)).toBe(true);
       expect(await close.isVisible()).toBe(false);
       expect(await close.evaluate(button => button.getClientRects().length)).toBe(0);
@@ -206,7 +213,7 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('shared sheet focus in
 
       await page.evaluate(() => (window as any).__nativeTabs.closeLocked(true));
       const locked = await request(restored.id);
-      expect(locked.disabled).toBe(true);
+      expect(locked.items[0].disabled).toBe(true);
       expect(await present(locked.id)).toBe(true);
       await perform(locked.id);
       expect(await compact.count()).toBe(0);
@@ -216,7 +223,8 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('shared sheet focus in
         (window as any).__nativeTabs.closeLocked(false);
       });
       const rtl = await request(locked.id);
-      expect(rtl).toMatchObject({ rtl: true, disabled: false });
+      expect(rtl.rtl).toBe(true);
+      expect(rtl.items[0].disabled).toBe(false);
       expect(await present(rtl.id)).toBe(true);
       await page.evaluate(() => (window as any).__nativeTabs.unavailable());
       await close.waitFor();
@@ -244,7 +252,7 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('shared sheet focus in
         await page.evaluate(locale => (window as any).__nativeTabs.language(locale), locale);
         await page.waitForFunction(({ locale, label, rtl }) => {
           const action = (window as any).__nativeTabs.calls.at(-1)?.pageAction;
-          return document.documentElement.lang === locale && action?.kind === 'back' && action.label === label && action.rtl === rtl;
+          return document.documentElement.lang === locale && action?.items[0]?.kind === 'back' && action.items[0].label === label && action.rtl === rtl;
         }, { locale, label, rtl });
       }
       const id = await page.evaluate(() => (window as any).__nativeTabs.calls.at(-1).pageAction.id);
@@ -254,10 +262,92 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('shared sheet focus in
       await page.evaluate(id => window.__polarisIosPageAction?.clear(id), id);
       expect(await back.evaluate(button => button.getClientRects().length)).toBe(1);
       await page.evaluate(id => {
-        if (window.__polarisIosPageAction?.present(id)) window.__polarisIosPageAction.perform(id);
+        if (window.__polarisIosPageAction?.present(id)) window.__polarisIosPageAction.perform(id, 'back');
       }, id);
       await page.waitForFunction(() => document.querySelector('[data-active]')?.textContent === 'settings');
       expect(await page.locator('[data-ios-page-action-native]').count()).toBe(0);
+    } finally { await page.close(); }
+  });
+  it('hands both Nodes actions over together and restores the foremost Web control between layers', async () => {
+    const page = await browser.newPage({ viewport: { width: 740, height: 900 } });
+    page.setDefaultTimeout(5_000);
+    try {
+      await page.goto(origin + '/__sheet-focus?native-tabs&node-actions');
+      const actions = page.locator('.mn-head-acts');
+      const more = actions.locator('[data-ios-page-action="more"]');
+      const menu = page.locator('.mn-sheet-layer');
+      const close = menu.locator('.mn-sheet-close');
+      await more.waitFor();
+      await page.evaluate(() => (window as any).__nativeTabs.viewport(false));
+      await page.waitForFunction(() => (window as any).__nativeTabs.calls.length >= 2);
+      expect(await page.evaluate(() => (window as any).__nativeTabs.calls.at(-1)?.pageAction)).toBeUndefined();
+      await more.click();
+      await close.click();
+      await menu.waitFor({ state: 'detached' });
+      await page.evaluate(() => (window as any).__nativeTabs.viewport(false, true, { horizontalSizeClass: 'regular' }));
+
+      type Kind = 'add' | 'more' | 'close';
+      const request = (kind: Kind, after = '', label?: string) => page.waitForFunction(({ kind, after, label }) => {
+        const action = (window as any).__nativeTabs.calls.at(-1)?.pageAction;
+        const first = action?.items[0];
+        return action && action.id !== after && first?.kind === kind && (!label || first.label === label) && action;
+      }, { kind, after, label }).then(handle => handle.jsonValue());
+      const present = (id: string) => page.evaluate(id => window.__polarisIosPageAction?.present(id), id);
+      const perform = (id: string, kind: Kind) => page.evaluate(({ id, kind }) => window.__polarisIosPageAction?.perform(id, kind), { id, kind });
+      for (const [locale, moreLabel, addLabel, rtl] of [['fa', 'بیشتر', 'افزودن', true], ['en-US', 'More', 'Add', false]] as const) {
+        await page.evaluate(locale => (window as any).__nativeTabs.language(locale), locale);
+        const root = await request('more', '', moreLabel);
+        expect(root).toMatchObject({ rtl, items: [{ kind: 'more', label: moreLabel }, { kind: 'add', label: addLabel }] });
+        const boxes = await actions.locator('button').evaluateAll(buttons => buttons.map(button => {
+          const { x, width, height } = button.getBoundingClientRect();
+          return { x, width, height };
+        }));
+        expect(boxes.every(box => box.width >= 44 && box.height >= 44)).toBe(true);
+        expect(boxes[0].x > boxes[1].x).toBe(rtl);
+      }
+
+      const root = await request('more');
+      await perform(root.id, 'more');
+      expect(await menu.count()).toBe(0);
+      expect(await present(root.id)).toBe(true);
+      expect(await actions.evaluate(slot => slot.getClientRects().length)).toBe(0);
+      await perform(root.id, 'more');
+      await page.getByRole('dialog', { name: 'More', exact: true }).waitFor();
+      const moreClose = await request('close', root.id, 'Close');
+      expect(await present(root.id)).toBe(false);
+      expect(await close.isVisible()).toBe(true);
+      expect(await present(moreClose.id)).toBe(true);
+      expect(await close.evaluate(button => button.getClientRects().length)).toBe(0);
+      await perform(moreClose.id, 'close');
+      await menu.waitFor({ state: 'detached' });
+
+      const restored = await request('more', root.id);
+      expect(await present(restored.id)).toBe(true);
+      await perform(restored.id, 'add');
+      const menuClose = await request('close', moreClose.id, 'Close');
+      expect(await present(menuClose.id)).toBe(true);
+      await menu.getByRole('button', { name: 'Add proxy node' }).click();
+      const form = page.getByRole('dialog', { name: 'Add Node' });
+      await form.waitFor();
+      const formClose = await request('close', menuClose.id);
+      expect(await present(menuClose.id)).toBe(false);
+      expect(await present(formClose.id)).toBe(true);
+      const draft = form.locator('#mnf-name');
+      await draft.fill('Unsaved test node');
+      await perform(formClose.id, 'close');
+      const confirm = page.getByRole('dialog', { name: 'Discard changes?' });
+      await confirm.waitFor();
+      expect(await present(formClose.id)).toBe(false);
+      expect(await draft.inputValue()).toBe('Unsaved test node');
+      await confirm.getByRole('button', { name: 'Discard', exact: true }).click();
+      await form.waitFor({ state: 'detached' });
+      const restoredRoot = await request('more', restored.id);
+      expect(await present(restoredRoot.id)).toBe(true);
+      await page.evaluate(() => (window as any).__nativeTabs.unavailable());
+      await actions.waitFor();
+      await actions.getByRole('button', { name: 'Add', exact: true }).click();
+      await menu.getByRole('button', { name: 'Close', exact: true }).click();
+      await menu.waitFor({ state: 'detached' });
     } finally { await page.close(); }
   });
   it('hands the existing routes and safe content to one native tab owner and restores Web on loss', async () => {

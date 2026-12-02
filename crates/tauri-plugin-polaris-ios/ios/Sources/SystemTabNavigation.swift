@@ -8,13 +8,37 @@ struct TabNavigationSnapshot: Decodable {
     }
 
     struct PageAction: Decodable {
-        enum Kind: String, Decodable { case back, close }
+        struct Item: Decodable {
+            enum Kind: String, Decodable {
+                case back, close, add, more
+
+                var symbol: String {
+                    switch self {
+                    case .back: return "chevron.backward"
+                    case .close: return "xmark"
+                    case .add: return "plus"
+                    case .more: return "ellipsis"
+                    }
+                }
+            }
+
+            let kind: Kind
+            let label: String
+            let disabled: Bool
+        }
 
         let id: String
-        let kind: Kind
-        let label: String
-        let disabled: Bool
         let rtl: Bool
+        let items: [Item]
+
+        func accepts(on selected: String) -> Bool {
+            guard !id.isEmpty, items.allSatisfy({ !$0.label.isEmpty }) else { return false }
+            switch items.map(\.kind) {
+            case [.back], [.close]: return true
+            case [.more, .add]: return selected == "nodes"
+            default: return false
+            }
+        }
     }
 
     enum Theme: String, Decodable {
@@ -75,7 +99,8 @@ final class SystemTabNavigation: NSObject, UITabBarControllerDelegate {
     static func accepts(_ snapshot: TabNavigationSnapshot) -> Bool {
         let ids = Set(snapshot.items.map(\.id))
         return snapshot.items.count == symbols.count && ids == Set(symbols.keys) &&
-            ids.contains(snapshot.selected) && snapshot.items.allSatisfy { !$0.title.isEmpty }
+            ids.contains(snapshot.selected) && snapshot.items.allSatisfy { !$0.title.isEmpty } &&
+            (snapshot.pageAction?.accepts(on: snapshot.selected) ?? true)
     }
 
     @available(iOS 26.0, *)
@@ -251,18 +276,29 @@ final class SystemTabNavigation: NSObject, UITabBarControllerDelegate {
         if pageActionID == action.id, pageActionNavigation === navigation { return }
         removePageAction()
 
-        // The system coordinates the leading item with the tab bar, signal
-        // region, and this pane's hardware edge, including in Split View.
-        let icon = action.kind == .back ? "chevron.backward" : "xmark"
-        let item = UIBarButtonItem(title: action.label, image: UIImage(systemName: icon), primaryAction: UIAction { [weak self] _ in
-            guard let self, self.pageActionID == action.id, let webview = self.webview, self.hosts(webview) else { return }
-            self.callPageAction("perform", id: action.id)
-        })
-        item.accessibilityLabel = action.label
-        item.isEnabled = !action.disabled
-        page.navigationItem.hidesBackButton = true
-        page.navigationItem.leftItemsSupplementBackButton = false
-        page.navigationItem.leftBarButtonItem = item
+        // Let UIKit place the close control and the related node actions in
+        // the pane's safe horizontal or vertical navigation bar.
+        let items = action.items.map { command in
+            let item = UIBarButtonItem(title: command.label, image: UIImage(systemName: command.kind.symbol), primaryAction: UIAction { [weak self] _ in
+                guard let self, self.pageActionID == action.id, let webview = self.webview, self.hosts(webview) else { return }
+                self.callPageAction("perform", id: action.id, kind: command.kind)
+            })
+            item.accessibilityLabel = command.label
+            item.isEnabled = !command.disabled
+            if #available(iOS 27.1, *), action.items.count == 2 {
+                item.visibilityPriority = .high
+            }
+            return item
+        }
+        let navigationItem = page.navigationItem
+        navigationItem.hidesBackButton = true
+        navigationItem.leftItemsSupplementBackButton = false
+        if items.count == 2 {
+            // UIKit lists trailing items from the outer edge inwards and mirrors them in RTL.
+            navigationItem.rightBarButtonItems = Array(items.reversed())
+        } else {
+            navigationItem.leftBarButtonItem = items.first
+        }
         navigation.navigationBar.semanticContentAttribute = action.rtl ? .forceRightToLeft : .forceLeftToRight
         pageActionNavigation = navigation
         pageActionID = action.id
@@ -279,7 +315,10 @@ final class SystemTabNavigation: NSObject, UITabBarControllerDelegate {
 
     private func removePageAction() {
         pageActionNavigation?.setNavigationBarHidden(true, animated: false)
-        pageActionNavigation?.topViewController?.navigationItem.leftBarButtonItem = nil
+        if let item = pageActionNavigation?.topViewController?.navigationItem {
+            item.leftBarButtonItem = nil
+            item.rightBarButtonItems = nil
+        }
         pageActionNavigation = nil
         if let id = pageActionID {
             pageActionID = nil
@@ -287,11 +326,12 @@ final class SystemTabNavigation: NSObject, UITabBarControllerDelegate {
         }
     }
 
-    private func callPageAction(_ method: String, id: String, completion: ((Bool) -> Void)? = nil) {
+    private func callPageAction(_ method: String, id: String, kind: TabNavigationSnapshot.PageAction.Item.Kind? = nil,
+                                completion: ((Bool) -> Void)? = nil) {
         guard let webview else { return }
         webview.callAsyncJavaScript(
-            "return window.__polarisIosViewport?.documentId === documentId && window.__polarisIosPageAction?.[method](id) === true;",
-            arguments: ["documentId": documentId, "id": id, "method": method], in: nil, in: .page,
+            "return window.__polarisIosViewport?.documentId === documentId && window.__polarisIosPageAction?.[method](id, kind) === true;",
+            arguments: ["documentId": documentId, "id": id, "method": method, "kind": kind?.rawValue ?? ""], in: nil, in: .page,
             completionHandler: { result in completion?((try? result.get()) as? Bool == true) }
         )
     }
