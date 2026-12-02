@@ -426,8 +426,10 @@ jobs:
           key: ${{ runner.os }}-node26-pnpm12.21.0-${{ hashFiles('ui/pnpm-lock.yaml') }}
           restore-keys: ${{ runner.os }}-node26-pnpm12.21.0-
 
+      # Windows tsgo resolves its executable's path before finding its adjacent lib.d.ts.
+      # Copy its package files so the resolved path stays out of the content-addressed store.
       - name: Install UI dependencies
-        run: pnpm --dir ui install --frozen-lockfile
+        run: pnpm --dir ui install --frozen-lockfile ${{ runner.os == 'Windows' && '--package-import-method=copy' || '' }}
 
       - name: Install global Tauri CLI (pinned)
         shell: bash
