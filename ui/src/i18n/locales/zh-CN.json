@@ -3032,6 +3032,7 @@
     },
     "more": "更多",
     "rowMore": "更多操作",
+    "collapseDetails": "收起详情",
     "clearSearch": "清除搜索",
     "sourceIP": "来源 IP",
     "addRule": "加入规则",
@@ -3057,6 +3058,7 @@
       "emptyTitle": "暂无日志",
       "emptyBody": "当前级别与来源下还没有日志。可以调低级别、清空搜索条件，或等待内核输出。",
       "lines": "{{n}} 行",
+      "pagePosition": "第 {{page}} 页，共 {{total}} 页",
       "levelSaveFailed": "保存日志级别失败"
     }
   },

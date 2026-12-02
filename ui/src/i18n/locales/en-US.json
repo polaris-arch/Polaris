@@ -3032,6 +3032,7 @@
     },
     "more": "More",
     "rowMore": "More actions",
+    "collapseDetails": "Collapse details",
     "clearSearch": "Clear search",
     "sourceIP": "Source IP",
     "addRule": "Add rule",
@@ -3057,6 +3058,7 @@
       "emptyTitle": "No logs yet",
       "emptyBody": "Nothing has been logged at the current level and source. Lower the level, clear the search, or wait for core output.",
       "lines": "{{n}} lines",
+      "pagePosition": "Page {{page}} of {{total}}",
       "levelSaveFailed": "Could not save the log level"
     }
   },

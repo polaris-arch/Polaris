@@ -283,6 +283,7 @@ const baseProps = (over: Partial<ConnectionsViewProps> = {}): ConnectionsViewPro
   onListPage: () => {},
   clock: { at: 10_000, sequence: 7 },
   expandedId: null,
+  onCollapseRow: () => {},
   onToggleRow: () => {},
   onRowMenu: () => {},
   onCloseRow: () => {},

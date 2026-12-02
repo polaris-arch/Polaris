@@ -376,15 +376,18 @@ function Pager({
   total,
   onPage,
   reserveSpace = false,
+  logActions = false,
 }: {
   t: Translate;
   window: PageSlice;
   total: number;
   onPage: (page: number) => void;
   reserveSpace?: boolean;
+  logActions?: boolean;
 }): ReactElement | null {
   const paginated = win.pageCount > 1;
   if (!paginated && !reserveSpace) return null;
+  const nativePagination = logActions && paginated;
   return (
     <div
       className="mc-pager"
@@ -395,10 +398,16 @@ function Pager({
       <span className="mc-pager-status">
         {t('common.pageStatus', { start: win.start + 1, end: win.end, total })}
       </span>
-      <div className="mc-pager-acts">
+      <div className="mc-pager-acts"
+        data-ios-page-actions={nativePagination ? '' : undefined}
+        data-ios-page-action-part={nativePagination ? 'logs' : undefined}
+        data-ios-page-action-value={nativePagination ? t('mobileConnections.logs.pagePosition', { page: win.page + 1, total: win.pageCount }) : undefined}
+      >
         <button
           type="button"
           className="mc-btn"
+          aria-label={nativePagination ? t('common.previousPage') : undefined}
+          data-ios-page-action={nativePagination ? 'previous' : undefined}
           disabled={win.page === 0}
           onClick={() => onPage(win.page - 1)}
         >
@@ -407,6 +416,8 @@ function Pager({
         <button
           type="button"
           className="mc-btn"
+          aria-label={nativePagination ? t('common.nextPage') : undefined}
+          data-ios-page-action={nativePagination ? 'next' : undefined}
           disabled={win.page >= win.pageCount - 1}
           onClick={() => onPage(win.page + 1)}
         >
@@ -467,6 +478,8 @@ function ConnRow({
   segment,
   clock,
   expanded,
+  detailLayer,
+  onCollapse,
   onToggle,
   onMenu,
   onClose,
@@ -477,6 +490,8 @@ function ConnRow({
   segment: 'active' | 'closed';
   clock: { at: number; sequence: number };
   expanded: boolean;
+  detailLayer?: string;
+  onCollapse: () => void;
   onToggle: (id: string) => void;
   onMenu: (id: string) => void;
   onClose: (id: string) => void;
@@ -525,6 +540,13 @@ function ConnRow({
             <span className="mc-row-proc">{row.procName}</span>
           </span>
         </button>
+        {expanded && (
+          <button type="button" className="mc-btn icon mc-collapse-detail" aria-label={t('mobileConnections.collapseDetails')}
+            data-ios-page-layer={detailLayer} data-ios-page-id={`connections-detail:${row.id}`}
+            data-ios-page-action={detailLayer === undefined ? undefined : 'collapse'} onClick={onCollapse}>
+            <ChevronIcon />
+          </button>
+        )}
         <span className="mc-row-num">
           {segment === 'active' ? (
             <>
@@ -621,6 +643,8 @@ export interface ConnectionsViewProps {
   onListPage: (page: number) => void;
   clock: { at: number; sequence: number };
   expandedId: string | null;
+  expandedLayer?: string;
+  onCollapseRow: () => void;
   onToggleRow: (id: string) => void;
   onRowMenu: (id: string) => void;
   onCloseRow: (id: string) => void;
@@ -757,7 +781,7 @@ export function ConnectionsView(props: ConnectionsViewProps): ReactElement {
           <h1 className="mc-title" id="mc-title">
             {t('connections.pageTitle')}
           </h1>
-          <div data-ios-page-actions="" hidden={props.overflow.length === 0}>
+          <div data-ios-page-actions="" data-ios-page-id={segment} hidden={props.overflow.length === 0}>
             {props.overflow.length > 0 && (
               <button
                 type="button"
@@ -905,6 +929,8 @@ export function ConnectionsView(props: ConnectionsViewProps): ReactElement {
                   segment={segment}
                   clock={props.clock}
                   expanded={props.expandedId === row.id}
+                  detailLayer={props.expandedId === row.id ? props.expandedLayer : undefined}
+                  onCollapse={props.onCollapseRow}
                   onToggle={props.onToggleRow}
                   onMenu={props.onRowMenu}
                   onClose={props.onCloseRow}
@@ -1011,7 +1037,7 @@ export function ConnectionsView(props: ConnectionsViewProps): ReactElement {
               </span>
             )}
           </div>
-          <Pager t={t} window={props.logWindow} total={props.logTotal} onPage={props.onLogPage} reserveSpace />
+          <Pager t={t} window={props.logWindow} total={props.logTotal} onPage={props.onLogPage} reserveSpace logActions />
         </div>
       )}
 

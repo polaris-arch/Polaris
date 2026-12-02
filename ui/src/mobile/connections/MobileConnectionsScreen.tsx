@@ -768,7 +768,7 @@ export function MobileConnectionsScreen(): ReactElement {
      另外八处登记都不需要这一步：弹层的层住在弹层组件里（卸载即退订），批选态与二级页是
      「state 真 ⇒ UI 必在场」，只有这一处能指向一个不在场的目标。
      行内面板（`ConnectionsView` 的 `ActionSheet`）登记得比它晚 ⇒ LIFO 先关面板、再收行。 */
-  useDismissableLayer(
+  const detailLayer = useDismissableLayer(
     !privacyMode && expandedId !== null && visibleRows.some((row) => row.id === expandedId),
     collapseRow,
   );
@@ -1641,6 +1641,8 @@ export function MobileConnectionsScreen(): ReactElement {
       onListPage={setPage}
       clock={clock}
       expandedId={privacyMode ? null : expandedId}
+      expandedLayer={detailLayer}
+      onCollapseRow={collapseRow}
       onToggleRow={(id) => {
         if (!privacyMode) setExpandedId((cur) => (cur === id ? null : id));
       }}

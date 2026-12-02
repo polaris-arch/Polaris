@@ -3032,6 +3032,7 @@
     },
     "more": "更多",
     "rowMore": "更多操作",
+    "collapseDetails": "收合詳細資料",
     "clearSearch": "清除搜尋",
     "sourceIP": "來源 IP",
     "addRule": "加入規則",
@@ -3057,6 +3058,7 @@
       "emptyTitle": "暫無日誌",
       "emptyBody": "目前等級與來源下還沒有日誌。可以調低等級、清空搜尋條件，或等待核心輸出。",
       "lines": "{{n}} 行",
+      "pagePosition": "第 {{page}} 頁，共 {{total}} 頁",
       "levelSaveFailed": "儲存日誌等級失敗"
     }
   },

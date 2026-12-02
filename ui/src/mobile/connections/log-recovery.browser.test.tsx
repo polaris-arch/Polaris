@@ -230,39 +230,53 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile log ownership 
       const pick = page.getByRole('dialog', { name: en.rules.pickTitle, exact: true });
       const close = { name: en.common.cancel, exact: true };
       const back = { name: en.mobileActions.back, exact: true };
-      const perform = (id: string) => page.evaluate(id => window.__polarisIosPageAction?.perform(id, 'close'), id);
+      const perform = (id: string, kind: 'close' | 'collapse' = 'close') => page.evaluate(
+        ({ id, kind }) => window.__polarisIosPageAction?.perform(id, kind), { id, kind },
+      );
       let previous = '';
-      const presentClose = async (): Promise<string> => {
-        const handle = await page.waitForFunction(previous => {
+      const presentAction = async (kind: 'close' | 'collapse' = 'close'): Promise<string> => {
+        const handle = await page.waitForFunction(({ previous, kind }) => {
           const action = (window as any).__mobileLogRecovery.pageAction;
-          return action?.id !== previous && action?.items.map((item: { kind: string }) => item.kind).join() === 'close' && action.id;
-        }, previous);
+          return action?.id !== previous && action?.items.map((item: { kind: string }) => item.kind).join() === kind && action.id;
+        }, { previous, kind });
         previous = await handle.jsonValue();
         expect(await page.evaluate(id => window.__polarisIosPageAction?.present(id), previous)).toBe(true);
         return previous;
       };
 
+      const summary = page.locator('.mc-row-main');
+      const details = page.locator('[data-conn-detail]');
+      await summary.click();
+      const collapse = await presentAction('collapse');
+      expect(await page.locator('.mc-row-x:visible').count()).toBe(segment === 'Active' ? 1 : 0);
       await menu.click();
-      const rowClose = await presentClose();
+      const rowClose = await presentAction();
+      await perform(collapse, 'collapse');
       expect(await row.getByRole('button', close).count()).toBe(0);
       await row.getByRole('button', { name: en.mobileConnections.addRule }).click();
-      await presentClose();
+      await presentAction();
       await rule.getByRole('button', { name: en.rules.addExisting }).click();
       await pick.getByRole('button', { name: /Existing fixture rule/ }).waitFor();
-      const pickClose = await presentClose();
+      const pickClose = await presentAction();
       await perform(rowClose);
       expect(await pick.isVisible()).toBe(true);
       if (segment === 'Active') {
         await pick.getByRole('button', back).press('Escape');
         await rule.waitFor();
-        await presentClose();
+        await presentAction();
         await rule.getByRole('button', back).click();
         await row.waitFor();
-        await perform(await presentClose());
+        await perform(await presentAction());
       } else {
         await perform(pickClose);
       }
       await page.getByRole('dialog').waitFor({ state: 'detached' });
+      await details.waitFor();
+      await perform(await presentAction('collapse'), 'collapse');
+      await details.waitFor({ state: 'detached' });
+      await summary.waitFor();
+      await summary.click();
+      const beforeChange = await presentAction('collapse');
 
       if (segment === 'Ended') {
         await page.setViewportSize({ width: 700, height: 850 });
@@ -273,13 +287,80 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile log ownership 
           delete document.documentElement.dataset.mobileNavigationRail;
           window.dispatchEvent(new Event('polaris-ios-viewport-change'));
         });
+        await page.getByRole('button', { name: en.mobileConnections.collapseDetails }).click();
+        await details.waitFor({ state: 'detached' });
+        await perform(beforeChange, 'collapse');
         await menu.click();
         const webClose = row.getByRole('button', close);
         await webClose.waitFor();
         await page.waitForFunction(() => !(window as any).__mobileLogRecovery.pageAction);
         await webClose.click();
         await row.waitFor({ state: 'detached' });
+        await page.getByRole('tab', { name: 'Overview', exact: true }).click();
+        await page.waitForFunction(() => !(window as any).__mobileLogRecovery.pageAction);
+      } else {
+        await page.evaluate(() => (window as any).__mobileLogRecovery.detail({ reset: false, generation: 1, sequence: 2,
+          at: Date.now(), connections: [], removedIds: ['fixture-row'] }));
+        await summary.waitFor({ state: 'detached' });
+        await page.waitForFunction(() => (window as any).__mobileLogRecovery.pageAction?.items[0]?.kind === 'more');
+        await perform(beforeChange, 'collapse');
       }
+    } finally { await page.close(); }
+  }, 15_000);
+
+  it('uses native log paging only for a multi-page window and restores Web paging on rotation', async () => {
+    const page = await browser.newPage({ viewport: { width: 678, height: 466 } });
+    page.setDefaultTimeout(5_000);
+    try {
+      await page.goto(origin + '/__mobile-log-recovery?ios-actions');
+      await page.getByRole('tab', { name: 'Logs', exact: true }).click();
+      const actions = async (kinds: string, after?: string) => (await page.waitForFunction(({ kinds, after }) => {
+        const action = (window as any).__mobileLogRecovery.pageAction;
+        return action?.id !== after && action?.items.map((item: { kind: string }) => item.kind).join() === kinds && action;
+      }, { kinds, after })).jsonValue();
+      const present = (id: string) => page.evaluate(id => window.__polarisIosPageAction?.present(id), id);
+      const step = (id: string, kind: 'previous' | 'next') => page.evaluate(
+        ({ id, kind }) => window.__polarisIosPageAction?.perform(id, kind), { id, kind },
+      );
+      const prev = page.getByRole('button', { name: en.common.previousPage, exact: true });
+      const next = page.getByRole('button', { name: en.common.nextPage, exact: true });
+      const one = await actions('more');
+      expect(await present(one.id)).toBe(true);
+      expect(await page.locator('.mc-pager').isVisible()).toBe(false);
+      await hydrate(page, 0, Array.from({ length: LOG_PAGE_SIZE * 2 + 1 }, (_, i) => row(i + 1, `native paging ${i + 1}`)));
+      const last = await actions('more,next,previous', one.id);
+      expect(await prev.isVisible()).toBe(true);
+      expect(last.items.slice(1).map((item: { disabled: boolean; value?: string }) =>
+        [item.disabled, item.value])).toEqual([[true, 'Page 3 of 3'], [false, 'Page 3 of 3']]);
+      expect(await present(last.id)).toBe(true);
+      expect(await prev.count()).toBe(0);
+      expect(await next.count()).toBe(0);
+      expect(await page.locator('.mc-pager[aria-live="polite"]').isVisible()).toBe(true);
+      await step(last.id, 'next');
+      expect(await page.locator('[data-log-jump]').count()).toBe(0);
+      await step(last.id, 'previous');
+      const middle = await actions('more,next,previous', last.id);
+      await page.locator('[data-log-jump]').waitFor();
+      expect(await present(last.id)).toBe(false);
+      expect(await present(middle.id)).toBe(true);
+      await step(middle.id, 'previous');
+      const first = await actions('more,next,previous', middle.id);
+      expect(first.items.slice(1).map((item: { disabled: boolean; value?: string }) =>
+        [item.disabled, item.value])).toEqual([[false, 'Page 1 of 3'], [true, 'Page 1 of 3']]);
+      expect(await present(first.id)).toBe(true);
+
+      await page.setViewportSize({ width: 700, height: 850 });
+      await page.evaluate(() => {
+        window.__polarisIosViewport!.value = { width: 700, height: 850, verticalBarSide: 'unspecified', isPad: false,
+          reservedRegions: [], horizontalSizeClass: 'regular', verticalSizeClass: 'regular' };
+        delete document.documentElement.dataset.mobileNavigationRail;
+        window.dispatchEvent(new Event('polaris-ios-viewport-change'));
+      });
+      await prev.waitFor();
+      expect(await prev.isDisabled()).toBe(true);
+      expect(await present(first.id)).toBe(false);
+      await next.click();
+      expect(await prev.isEnabled()).toBe(true);
     } finally { await page.close(); }
   }, 15_000);
 

@@ -223,6 +223,8 @@
 .mc .mc-row-more:not(:disabled):active { background: hsl(var(--surface-2)); color: var(--activity-accent); }
 .mc .mc-row-x, .mc .mc-row-more { width: 44px; height: 44px; }
 .mc .mc-row-x svg, .mc .mc-row-more svg { width: 17px; height: 17px; }
+.mc .mc-collapse-detail svg { width: 17px; height: 17px; transform: rotate(-90deg); }
+.mc .mc-collapse-detail:is([data-ios-page-action-native], [data-ios-page-action-covered]) { display: none; }
 .mc .mc-det {
   gap: 5px;
   padding: 10px 11px;
@@ -258,6 +260,7 @@
 .mc .mc-log-line:last-child { border-bottom: 0; }
 .mc .mc-log-msg { overflow-wrap: anywhere; }
 .mc .mc-logfoot { color: var(--activity-muted); font-size: 0.6875rem; }
+.mc:has(.mc-head [data-ios-page-action-native]) .mc-body[data-segment='logs'] .mc-pager:not([data-pager]) { display: none; }
 .mc .mc-live-dot.on { background: hsl(var(--ok)); }
 .mc .mc-notice { border-radius: 8px; font-size: 0.75rem; }
 
