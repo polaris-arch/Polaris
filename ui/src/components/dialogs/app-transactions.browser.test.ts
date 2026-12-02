@@ -592,6 +592,9 @@ api.server.identityConflicts = async (): Promise<IdentityConflicts> => {
 };
 
 api.config.onChanged = () => () => {};
+if (mode === 'dns') {
+  api.config.dnsTakeoverReport = async () => ({ displacedResolvers: new URLSearchParams(location.search).getAll('resolver') });
+}
 api.ruleResources.onProgress = () => () => {};
 useAppPresetsStore.setState({ loaded: true, loading: false, presets: [] });
 api.ruleResources.list = async () => [];
@@ -2063,6 +2066,44 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('App transaction inter
     expect(await help.evaluate(node => node === document.activeElement)).toBe(true);
     await help.press('Space');
     await dialog.waitFor();
+    await page.close();
+  }));
+  it.for([
+    { locale: 'fa', width: 850, resolvers: ['192.168.0.1', '10.2.1.4', 'fd00::53'] },
+    { locale: 'en-US', width: 530, resolvers: ['fd00:aaaa:bbbb:cccc:dddd:eeee:ffff:1234', '10.2.1.4'] },
+    { locale: 'zh-CN', width: 850, resolvers: ['fd00::53'] },
+  ] as const)('lays out displaced DNS resolvers for $locale', async ({ locale, width, resolvers }, fixtureContext) => runFixtureCase(fixtureContext, browser, async (browser) => {
+    const page = await browser.newPage({ locale, viewport: { width, height: 740 } });
+    const query = new URLSearchParams({ mode: 'dns' });
+    for (const resolver of resolvers) query.append('resolver', resolver);
+    await openFixture(page, origin + '/__transactions?' + query, locale);
+    await page.locator('details.dns-system-rules > summary').click();
+    const warning = page.locator('.dns-takeover-warning');
+    await warning.getByText(fixtureCopy[locale].settings.dns.displacedResolversNote, { exact: true }).waitFor();
+    const list = warning.getByRole('list');
+    const items = list.getByRole('listitem');
+    expect(await items.allTextContents()).toEqual(resolvers);
+    expect(await items.locator('bdi[dir="ltr"]').count()).toBe(resolvers.length);
+    expect(await list.evaluate(el => {
+      const style = getComputedStyle(el);
+      return [style.listStyleType, style.userSelect, style.direction];
+    })).toEqual(['disc', 'text', locale === 'fa' ? 'rtl' : 'ltr']);
+    if (locale === 'fa') {
+      const first = (await items.nth(0).boundingBox())!;
+      const second = (await items.nth(1).boundingBox())!;
+      expect(first.y).toBeCloseTo(second.y);
+      expect(first.x).toBeGreaterThan(second.x);
+      await list.evaluate(el => { el.style.fontSize = '32px'; });
+      expect((await items.nth(1).boundingBox())!.y).toBeGreaterThan((await items.nth(0).boundingBox())!.y);
+      await list.evaluate(el => { el.style.fontSize = ''; });
+      await page.setViewportSize({ width: 340, height: 740 });
+      expect((await items.nth(1).boundingBox())!.y).toBeGreaterThan((await items.nth(0).boundingBox())!.y);
+    } else if (locale === 'en-US') {
+      expect((await items.nth(1).boundingBox())!.y).toBeGreaterThan((await items.nth(0).boundingBox())!.y);
+    } else {
+      expect((await items.nth(0).boundingBox())!.width).toBeGreaterThan((await list.boundingBox())!.width * 0.9);
+    }
+    expect(await list.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
     await page.close();
   }));
   it.for(['route', 'dns', 'mobile-route', 'mobile-dns'])('staged %s toggle does not mutate disk and revert/reset restores visible value', async (mode, fixtureContext) => runFixtureCase(fixtureContext, browser, async (browser) => {

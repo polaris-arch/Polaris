@@ -1416,7 +1416,7 @@
       "browserDohFold": "DoH 端点清单",
       "browserDohHint": "按域名后缀匹配（填 cloudflare-dns.com 即覆盖其全部子域）。内置的是常用起点，不是全集——DoH 端点可以是任意自建域名，遇到漏网的自行添加。",
       "domain": "域名",
-      "displacedResolversNote": "接管系统 DNS 时覆盖了下列非公网解析器，它们很可能属于本机的其它 VPN / 组网客户端（如 Tailscale 的 MagicDNS）。这些解析器负责的域名在代理开启期间将无法解析，表现为「IP 能连、域名不通」。",
+      "displacedResolversNote": "接管系统 DNS 时替换了非公网解析器。代理运行期间，部分仅由原解析器提供的域名可能无法解析。具体列表如下：",
       "upstreamPreset": "上游预设",
       "raceCustomEmpty": "没有自定义上游",
       "fakeIpFilterEmpty": "无自定义例外；A/AAAA 查询可使用 FakeIP",

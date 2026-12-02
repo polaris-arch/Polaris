@@ -1416,7 +1416,7 @@
       "browserDohFold": "DoH endpoints",
       "browserDohHint": "Matched by domain suffix (cloudflare-dns.com covers all its subdomains). The built-in entries are a starting point, not a complete list — a DoH endpoint can be any self-hosted domain, so add whatever you find missing.",
       "domain": "Domain",
-      "displacedResolversNote": "Taking over system DNS overrode the non-public resolvers below. They most likely belong to another VPN or mesh client on this machine (for example Tailscale MagicDNS). Names served by those resolvers will not resolve while the proxy is on, which looks like \"the IP connects but the hostname does not\".",
+      "displacedResolversNote": "Taking over system DNS replaced non-public resolvers. While the proxy is running, some domains served only by the original resolvers may fail to resolve. Replaced resolvers:",
       "upstreamPreset": "Upstream preset",
       "raceCustomEmpty": "No custom upstreams",
       "fakeIpFilterEmpty": "No custom exceptions; A/AAAA queries can use FakeIP",
