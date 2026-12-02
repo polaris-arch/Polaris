@@ -467,8 +467,7 @@ export default function SettingsTun({ config, update }: SettingsTunProps) {
         )}
       </SetBlock>
 
-      {/* 3. 连入来源排除 */}
-      <SetBlock header={t('settings.tun.inboundExcludeBlock')}>
+      <SetBlock>
         <Fold
           id="fold-inbound-exclude"
           title={t('settings.tun.inboundExcludeFold')}

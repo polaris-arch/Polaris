@@ -1972,10 +1972,10 @@ describe('⑫ter 连入来源排除：配置里在、界面上也看得见了（
       }),
     );
 
-  it('这一块在场：有自己的分组标题与一行清单编辑器', () => {
-    expect(MARKUP.tun, '连入来源排除那一块没画出来').toContain(copy('settings.tun.inboundExcludeBlock'));
-    expect(rows(MARKUP.tun).map((r) => r.id)).toContain('tun-inbound-exclude');
-    expect(MARKUP.tun, '清单编辑器的锚点不在').toContain('data-list-editor="tun-inbound-exclude"');
+  it('排除入网网段只有一个可见标题和一个清单编辑器', () => {
+    const row = rowOf(MARKUP.tun, 'tun-inbound-exclude');
+    expect(row).toContain(copy('settings.tun.inboundExcludeFold'));
+    expect(row).toContain('data-list-editor="tun-inbound-exclude"');
   });
 
   it('连入来源排除的标题旁有帮助入口，说明默认不占行', () => {

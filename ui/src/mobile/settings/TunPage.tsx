@@ -60,6 +60,7 @@ import {
   MobileSwitch,
   MobileTextInput,
   SettingsGroup,
+  SettingsListRow,
   SettingsRow,
 } from './SettingsChrome';
 import { MobileMeshRouteBlock } from './TunReports';
@@ -113,6 +114,8 @@ export function TunPage({ config, update, commit }: MobileSettingsPageProps): Re
   }
 
   const bypassLan = bypassLanState(config);
+  const bypassList = bypassLan.showList ? injectedList(config.bypassLANList, 'bypassLANList') : [];
+  const inboundExcludeCidrs = injectedList(tun.inboundExcludeCidrs, 'tunConfig.inboundExcludeCidrs');
 
   const [mtu, setMtu] = useState(tun.mtu === undefined ? '' : String(tun.mtu));
   const [mtuInvalid, setMtuInvalid] = useState(false);
@@ -276,15 +279,15 @@ export function TunPage({ config, update, commit }: MobileSettingsPageProps): Re
           }
         />
         {bypassLan.showList && (
-          <SettingsRow
-            stacked
+          <SettingsListRow
             id="tun-bypass-lan-list"
             label={t('settings.network.bypassFold')}
+            count={bypassList.length}
             descDetails={t('settings.tun.bypassLanListHint')}
             control={
               <MobileListEditor
                 id="tun-bypass-lan-list"
-                value={injectedList(config.bypassLANList, 'bypassLANList')}
+                value={bypassList}
                 onChange={(next) => commit('tun-bypass-lan-list', update({ bypassLANList: next }))}
                 placeholder="172.16.0.0/12"
                 ariaLabel={t('settings.network.bypassFold')}
@@ -300,22 +303,17 @@ export function TunPage({ config, update, commit }: MobileSettingsPageProps): Re
           />
         )}
       </SettingsGroup>
-      {/*
-        连入来源排除（桌面 `SettingsTun.tsx:383-408` 那一块）。桌面把清单折进 `Fold`，
-        移动端**不折**：这一块只有一张清单，折叠只是在一次点击背后藏一个已经很小的东西，
-        而 §4.12 要的是清单直接可达。说明从清单标题旁打开。
-      */}
-      <SettingsGroup header={t('settings.tun.inboundExcludeBlock')}>
-        <SettingsRow
+      <SettingsGroup>
+        <SettingsListRow
           first
-          stacked
           id="tun-inbound-exclude"
           label={t('settings.tun.inboundExcludeFold')}
+          count={inboundExcludeCidrs.length}
           descDetails={t('settings.tun.inboundExcludeHint')}
           control={
             <MobileListEditor
               id="tun-inbound-exclude"
-              value={injectedList(tun.inboundExcludeCidrs, 'tunConfig.inboundExcludeCidrs')}
+              value={inboundExcludeCidrs}
               onChange={commitInboundExclude}
               placeholder="100.64.0.0/10"
               ariaLabel="CIDR"

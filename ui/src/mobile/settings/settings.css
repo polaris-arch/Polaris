@@ -79,6 +79,28 @@
   break-inside: avoid;
 }
 .ms-card .m-info-icon-only { flex: none; }
+.ms-card span:has(> .ms-list-toggle) { flex: 1; min-width: 0; }
+.ms-list-control { width: 100%; min-width: 0; }
+.ms-list-toggle {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  min-width: 0;
+  min-height: var(--tap-min);
+  gap: var(--sp-2);
+  padding: 0;
+  background: none;
+  border: 0;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+}
+.ms-list-toggle > :first-child { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.ms-list-count { color: hsl(var(--fg-dim)); font-size: .75rem; white-space: nowrap; }
+.ms-list-toggle > svg { flex: none; }
+.ms-list-toggle[aria-expanded='true'] > svg { transform: rotate(90deg); }
+:root[dir='rtl'] .ms-list-toggle[aria-expanded='false'] > svg { transform: rotate(180deg); }
+
 .ms-card .mr-sel-trigger { max-width: 100%; min-width: 0; min-height: var(--tap-min); }
 .ms-card .mr-sel-val { min-width: 0; white-space: normal; overflow-wrap: anywhere; }
 

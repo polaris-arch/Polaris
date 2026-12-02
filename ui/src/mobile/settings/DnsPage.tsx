@@ -54,6 +54,7 @@ import {
   MobileSwitch,
   MobileTextInput,
   SettingsGroup,
+  SettingsListRow,
   SettingsRow,
 } from './SettingsChrome';
 import type { MobileSettingsPageProps } from './settings-pages';
@@ -182,6 +183,7 @@ export function DnsPage({ config, update, commit }: MobileSettingsPageProps): Re
    * 开关本身与它的 `desc`，不再常驻一段「描述一张不生效清单」的说明。
    */
   const fakeIpFilterOn = config.fakeIpFilter !== false;
+  const fakeIpFilterList = config.fakeIpFilterList ?? ['time.*.com', 'stun.*.*', 'captive.apple.com'];
   const browserDohOn = config.blockBrowserDoh === true;
 
   // Inventory and selected IDs stay separate; quota uses shared protocol identities.
@@ -553,32 +555,28 @@ export function DnsPage({ config, update, commit }: MobileSettingsPageProps): Re
           }
         />
         {fakeIpFilterOn && (
-          <>
-            {/* 例外域名清单。缺省值与桌面 `SettingsDns.tsx:261` 逐值同 —— 缺省不同会让同一份配置
-                在两端显示成两张不同的名单，而这张名单决定哪些域名拿到真实 IP。 */}
-            <SettingsRow
-              stacked
-              id="fakeip-filter-list-editor"
-              label={t('settings.dns.fakeIpFilterFold')}
-              descDetails={t('settings.dns.fakeIpFilterHint')}
-              control={
-                <MobileListEditor
-                  id="fakeip-filter-entries"
-                  value={config.fakeIpFilterList ?? ['time.*.com', 'stun.*.*', 'captive.apple.com']}
-                  onChange={(next) => commit('fakeip-filter-list-editor', update({ fakeIpFilterList: next }))}
-                  placeholder="example.com"
-                  ariaLabel={t('settings.dns.fakeIpFilterFold')}
-                  addLabel={t('settings.dns.addDomain')}
-                  importLabel={t('common.bulkImport')}
-                  importHint={t('settings.listImportHint')}
-                  removeLabel={t('common.delete')}
-                  confirmLabel={t('common.confirm')}
-                  cancelLabel={t('common.cancel')}
-                  emptyLabel={t('settings.dns.fakeIpFilterEmpty')}
-                />
-              }
-            />
-          </>
+          <SettingsListRow
+            id="fakeip-filter-list-editor"
+            label={t('settings.dns.fakeIpFilterFold')}
+            count={fakeIpFilterList.length}
+            descDetails={t('settings.dns.fakeIpFilterHint')}
+            control={
+              <MobileListEditor
+                id="fakeip-filter-entries"
+                value={fakeIpFilterList}
+                onChange={(next) => commit('fakeip-filter-list-editor', update({ fakeIpFilterList: next }))}
+                placeholder="example.com"
+                ariaLabel={t('settings.dns.fakeIpFilterFold')}
+                addLabel={t('settings.dns.addDomain')}
+                importLabel={t('common.bulkImport')}
+                importHint={t('settings.listImportHint')}
+                removeLabel={t('common.delete')}
+                confirmLabel={t('common.confirm')}
+                cancelLabel={t('common.cancel')}
+                emptyLabel={t('settings.dns.fakeIpFilterEmpty')}
+              />
+            }
+          />
         )}
       </SettingsGroup>
 

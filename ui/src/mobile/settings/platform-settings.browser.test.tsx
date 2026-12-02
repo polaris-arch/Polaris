@@ -85,17 +85,23 @@ updateApi.skip = version => new Promise((resolve, reject) => control.skipCalls.p
 versionApi.getInfo = async () => ({ appVersion: '1.0.0', coreVersion: '1.15.0', platform: document.documentElement.dataset.mobileOs });
 const initial = { autoPrivacyMode: true, autoConnect: true, autoStart: false, autoCheckUpdate: query.has('updateSource'),
   servers: [], subscriptions: [], trafficRules: [], dnsRules: [], customAppPresets: [],
+  ...(query.has('listFixture') ? { bypassLAN: true, bypassLANList: ['192.0.2.0/24'], tunConfig: { inboundExcludeCidrs: [] } } : {}),
   appRules: [{ appId: 'youtube', action: 'direct', enabled: true }] };
 let saved = initial;
+let configChanged;
 api.config.get = async () => saved;
 api.config.save = async (candidate, deferRestart, baseVersion, autoApply, hotOnly) => {
   if (baseVersion !== configBaseVersion(saved)) return { status: 'conflict' };
   if (!deferRestart || !autoApply || !hotOnly) throw new Error('Fixture requires native hot admission');
   saved = candidate;
   control.saves.push(candidate);
+  configChanged?.();
   return { status: 'saved', config: saved, version: configBaseVersion(saved) };
 };
-api.config.onChangedReady = async () => () => {};
+api.config.onChangedReady = async listener => {
+  if (query.has('listFixture')) configChanged = listener;
+  return () => { configChanged = undefined; };
+};
 api.config.meshRouteReport = async () => null;
 api.system.listInstalledApps = async () => { control.installedReads++; return [{ packageName: 'fixture.app', label: 'Fixture app', system: false }]; };
 api.ruleResources.getCatalog = async () => ({ items: [{ name: 'youtube', category: 'geosite' }] });
@@ -165,6 +171,46 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile platform setti
     await page.locator('[data-setting], [data-push], .m-form-layer, .mr-screen').first().waitFor();
     return page;
   }
+
+  it('collapses configured lists and keeps the editor mounted through resize and first save', async () => {
+    const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
+    page.setDefaultTimeout(4000);
+    try {
+      await page.goto(origin + '/__platform-settings?os=android&page=duo-detail&listFixture');
+      await page.locator('[data-push="dns"]').click();
+      const fakeIp = page.locator('[data-setting="fakeip-filter-list-editor"]');
+      const toggle = fakeIp.locator('.ms-list-toggle');
+      expect(await toggle.getAttribute('aria-expanded')).toBe('false');
+      expect(await toggle.locator('.ms-list-count').textContent()).toMatch(/3/);
+      expect(await fakeIp.getByRole('textbox').count()).toBe(0);
+      await toggle.click();
+      await fakeIp.getByRole('button', { name: 'Bulk import' }).click();
+      const draft = fakeIp.locator('textarea');
+      await draft.fill('draft.example.invalid');
+      await toggle.click();
+      expect(await draft.isVisible()).toBe(false);
+      await page.setViewportSize({ width: 1100, height: 740 });
+      await toggle.click();
+      expect(await draft.inputValue()).toBe('draft.example.invalid');
+      await fakeIp.getByRole('button', { name: 'Cancel' }).click();
+
+      await page.locator('[data-push="tun"]').click();
+      const bypass = page.locator('[data-setting="tun-bypass-lan-list"]');
+      expect(await bypass.locator('.ms-list-toggle').getAttribute('aria-expanded')).toBe('false');
+
+      const inbound = page.locator('[data-setting="tun-inbound-exclude"]');
+      const emptyEditor = await inbound.locator('[data-list-editor]').elementHandle();
+      expect(await inbound.locator('.ms-list-toggle').count()).toBe(0);
+      expect(await inbound.getByRole('button', { name: 'Add subnet' }).isVisible()).toBe(true);
+      await inbound.getByRole('button', { name: 'Bulk import' }).click();
+      await inbound.locator('textarea').fill('198.51.100.0/24');
+      await inbound.getByRole('button', { name: 'Confirm' }).click();
+      await inbound.locator('.ms-list-toggle[aria-expanded="true"]').waitFor();
+      expect(await emptyEditor.evaluate(editor => editor.isConnected)).toBe(true);
+      expect(await inbound.getByRole('textbox').inputValue()).toBe('198.51.100.0/24');
+      expect(await inbound.locator('.ms-list-count').textContent()).toMatch(/^1\b/);
+    } finally { await page.close(); }
+  }, 15_000);
 
   it.each([
     { os: 'ios', width: 440, height: 956, split: false, gap: 12 },

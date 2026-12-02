@@ -16,6 +16,8 @@ import { MobileSelect as AppSelect } from '../MobileSelect';
  */
 
 import { useEffect, useId, useRef, useState, type CSSProperties, type ReactElement, type ReactNode } from 'react';
+import { useTranslation } from 'react-i18next';
+import { revealElement, useRevealAfterCommit } from '@/components/reveal';
 import { listEntryRow, listEntryRows, listEntrySources, sameListEntryRows, nextListEntryDraft, importListEntryRows, listEntryAcceptance, type ListEntryAcceptance, type ListEntrySource, type ListEntryRow } from '@/domain/list-entries';
 import { useWriteError } from './write-feedback';
 
@@ -172,6 +174,52 @@ export function SettingsRow({
         <div style={inlineField ? FIELD_CONTROL : CONTROL_SLOT}>{control}</div>
       )}
     </div>
+  );
+}
+
+export function SettingsListRow({
+  label,
+  count,
+  control,
+  ...row
+}: Pick<SettingsRowProps, 'id' | 'first' | 'descDetails' | 'control'> & {
+  label: string;
+  count: number;
+}): ReactElement {
+  const { t } = useTranslation();
+  const bodyId = useId();
+  const [open, setOpen] = useState(count === 0);
+  const revealAfterCommit = useRevealAfterCommit();
+  useEffect(() => {
+    if (count === 0) setOpen(true);
+  }, [count]);
+
+  return (
+    <SettingsRow
+      {...row}
+      stacked
+      descTitle={label}
+      label={count === 0 ? label : (
+        <button
+          type="button"
+          className="ms-list-toggle"
+          aria-expanded={open}
+          aria-controls={bodyId}
+          onClick={(event) => {
+            if (!open) {
+              const section = event.currentTarget.closest<HTMLElement>('[data-setting]');
+              if (section) revealAfterCommit(() => revealElement(section));
+            }
+            setOpen(!open);
+          }}
+        >
+          <span>{label}</span>
+          <span className="ms-list-count">{t('common.itemCount', { n: count })}</span>
+          <Chevron />
+        </button>
+      )}
+      control={<div id={bodyId} className="ms-list-control" hidden={count > 0 && !open}>{control}</div>}
+    />
   );
 }
 
