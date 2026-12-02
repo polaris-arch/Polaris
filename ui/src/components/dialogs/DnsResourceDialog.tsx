@@ -7,6 +7,7 @@
 
 import { useCallback, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
+import { DnsGroupIcon, DnsServerIcon } from '@/components/Icons';
 import type {
   DnsServerGroup,
   DnsServerKind,
@@ -46,27 +47,6 @@ export {
   type DnsServerFormError,
   type DnsGroupFormError,
 } from './dns-resource-logic';
-
-function ServerIcon() {
-  return (
-    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8}>
-      <rect x="3" y="4" width="18" height="7" rx="1.5" />
-      <rect x="3" y="13" width="18" height="7" rx="1.5" />
-      <path d="M7 7.5h.01M7 16.5h.01M11 7.5h6M11 16.5h6" />
-    </svg>
-  );
-}
-
-function GroupIcon() {
-  return (
-    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8}>
-      <rect x="3" y="3" width="7" height="7" rx="1.5" />
-      <rect x="14" y="3" width="7" height="7" rx="1.5" />
-      <rect x="8.5" y="14" width="7" height="7" rx="1.5" />
-      <path d="M6.5 10v2h11v-2M12 12v2" />
-    </svg>
-  );
-}
 
 function Field({
   label,
@@ -245,7 +225,7 @@ function DnsServerForm({
     <Modal
       titleId="dns-server-title"
       title={t(isEdit ? 'settings.dns.serverEditTitle' : 'settings.dns.serverAddTitle')}
-      icon={<ServerIcon />}
+      icon={<DnsServerIcon />}
       onClose={requestClose}
       className="dns-resource-dlg"
       footer={
@@ -494,7 +474,7 @@ function DnsGroupForm({
     <Modal
       titleId="dns-group-title"
       title={t(isEdit ? 'settings.dns.groupEditTitle' : 'settings.dns.groupAddTitle')}
-      icon={<GroupIcon />}
+      icon={<DnsGroupIcon />}
       onClose={requestClose}
       className="dns-resource-dlg"
       footer={
@@ -667,7 +647,7 @@ function DnsResourceState({
       ? isEdit ? 'settings.dns.serverEditTitle' : 'settings.dns.serverAddTitle'
       : isEdit ? 'settings.dns.groupEditTitle' : 'settings.dns.groupAddTitle',
   );
-  const icon = resource === 'server' ? <ServerIcon /> : <GroupIcon />;
+  const icon = resource === 'server' ? <DnsServerIcon /> : <DnsGroupIcon />;
 
   if (loading) {
     return (

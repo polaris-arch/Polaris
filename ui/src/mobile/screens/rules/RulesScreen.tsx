@@ -65,6 +65,7 @@ import {
   ruleProfileBadge,
 } from '@/domain/network-profile';
 import { dnsRealQueryFallbackChoice, netenvDnsDisplayName } from '@/components/dialogs/dns-action-options';
+import { DnsGroupIcon, DnsServerIcon } from '@/components/Icons';
 import { probeDisplayText, useResolvedProbes } from '@/components/screens/rules/network-profile-probes';
 import type { MeshRouteReport } from '@/contracts/mesh-route-report';
 import { asMeshRouteReport, meshRouteSummaryKey, MobileMeshRouteEvidence } from '../../MobileMeshRouteEvidence';
@@ -1925,6 +1926,7 @@ export function MobileRulesScreen(): ReactElement {
                   {
                     id: 'dns-servers',
                     label: tr('rules.dnsWorkspace.serversTab'),
+                    icon: <DnsServerIcon />,
                     onSelect: () => {
                       setHeadSheet(false);
                       setPage('dns-servers');
@@ -1933,6 +1935,7 @@ export function MobileRulesScreen(): ReactElement {
                   {
                     id: 'dns-groups',
                     label: tr('rules.dnsWorkspace.groupsTab'),
+                    icon: <DnsGroupIcon />,
                     onSelect: () => {
                       setHeadSheet(false);
                       setPage('dns-groups');

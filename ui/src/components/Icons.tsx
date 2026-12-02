@@ -97,6 +97,23 @@ export const NavSettingsIcon = (p: IconProps) => (
   </svg>
 );
 
+export const DnsServerIcon = (p: IconProps) => (
+  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8} aria-hidden="true" focusable="false" {...p}>
+    <rect x="3" y="4" width="18" height="7" rx="1.5" />
+    <rect x="3" y="13" width="18" height="7" rx="1.5" />
+    <path d="M7 7.5h.01M7 16.5h.01M11 7.5h6M11 16.5h6" />
+  </svg>
+);
+
+export const DnsGroupIcon = (p: IconProps) => (
+  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8} aria-hidden="true" focusable="false" {...p}>
+    <rect x="3" y="3" width="7" height="7" rx="1.5" />
+    <rect x="14" y="3" width="7" height="7" rx="1.5" />
+    <rect x="8.5" y="14" width="7" height="7" rx="1.5" />
+    <path d="M6.5 10v2h11v-2M12 12v2" />
+  </svg>
+);
+
 /* ── 状态栏（原型 .statusbar svg，L2433/2438）── */
 
 export const SbNodeIcon = (p: IconProps) => (
