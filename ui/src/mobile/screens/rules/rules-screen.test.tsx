@@ -454,13 +454,13 @@ describe('资源自动更新设置入口', () => {
       autoUpdatePolicy: 'mobileSettings.update.ruleResourceManual',
       onAutoUpdateSettings: onSettings,
     });
-    type Props = { children?: ReactNode; onClick?: () => void };
+    type Props = { children?: ReactNode; 'aria-label'?: string; onClick?: () => void };
     function nodes(node: ReactNode): ReactElement<Props>[] {
       if (Array.isArray(node)) return node.flatMap(nodes);
       if (!isValidElement<Props>(node)) return [];
       return [node, ...nodes(node.props.children)];
     }
-    const button = nodes(tree).find((node) => node.props.children === 'resources.autoUpdateSettings');
+    const button = nodes(tree).find((node) => node.type === 'button' && node.props['aria-label'] === 'resources.autoUpdateSettings');
     expect(button).toBeDefined();
     expect(renderToStaticMarkup(tree)).toContain('mobileSettings.update.ruleResourceManual');
     expect(onUpdate).not.toHaveBeenCalled();
