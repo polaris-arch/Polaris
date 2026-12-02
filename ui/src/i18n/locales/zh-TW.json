@@ -991,9 +991,9 @@
       "ruleResourceAutoStatusManual": "僅手動",
       "formMismatch": "更新包形態與目前安裝形態不符，已交由系統處理",
       "formMismatchNotOpened": "更新包形態與目前安裝形態不符，未開啟該檔案。請到發布頁下載與目前形態對應的更新包。",
-      "portableManualReplace": "可攜版沒有安裝程式，請勿按兩下安裝。更新方式是將壓縮檔內的全部內容解壓縮到程式所在資料夾並選擇覆蓋。\n更新壓縮檔：{{path}}\n程式所在資料夾：{{dir}}\n點擊「結束並開啟資料夾」後，Polaris 會先中斷連線並停止核心，為你開啟上面兩個位置，然後結束。請等 Polaris 結束後再覆蓋：應用程式或核心仍在執行時，被占用的檔案會被略過，資料夾內就會新舊混雜。覆蓋時請保留 portable.marker。",
+      "portableManualReplace": "可攜版沒有安裝程式，請勿按兩下安裝。更新方式是將壓縮檔內的全部內容解壓縮到程式所在資料夾並選擇覆蓋。\n更新壓縮檔：{{path}}\n程式所在資料夾：{{dir}}\n點擊「結束並開啟資料夾」後，Polaris 會先中斷連線並停止核心，開啟更新壓縮檔和程式所在資料夾，然後結束。請等 Polaris 結束後再覆蓋：應用程式或核心仍在執行時，被占用的檔案會被略過，資料夾內就會新舊混雜。覆蓋時請保留 portable.marker。",
       "portableCompletionUnknown": "手動交接完成情況未確認",
-      "portableCompletionUnverified": "Polaris 無法自動確認上次手動交接是否已完成。同版本修復不會改變版本號。若已完成或不再繼續，請點擊「清除此提示並檢查更新」；這只清除交接提示，不刪除壓縮包，也不記錄為已安裝。若尚未覆蓋，可依照下列步驟繼續。",
+      "portableCompletionUnverified": "Polaris 無法自動確認上次手動交接是否已完成。同版本修復不會改變版本號。若已完成或不再繼續，請點擊「清除此提示並檢查更新」；這只清除交接提示，不刪除壓縮包，也不記錄為已安裝。若尚未覆蓋，可依照手動更新步驟繼續。",
       "portableClearAndCheck": "清除此提示並檢查更新",
       "advisory": {
         "continue": "繼續安裝",
@@ -1457,9 +1457,9 @@
       "sourcePort": "每行一條來源連接埠或區間",
       "processName": "每行一個處理程序名（Windows 含 .exe）",
       "processPath": "每行一個處理程序完整路徑",
-      "geosite": "每行一個標籤（如 youtube），或從下方候選中勾選",
-      "geoip": "每行一個標籤（如 cn），或從下方候選中勾選",
-      "ruleSet": "從下方勾選已下載的規則集；手填須為 res:<資源 id>",
+      "geosite": "每行輸入一個標籤（如 youtube），或從候選清單中勾選。",
+      "geoip": "每行輸入一個標籤（如 cn），或從候選清單中勾選。",
+      "ruleSet": "選擇已下載的規則集，或手動輸入 res:<資源 id>。",
       "sourceMac": "每行一個 MAC（00:11:22:33:44:55 / 00-11-22-33-44-55 / 0011.2233.4455）",
       "sourceHostname": "每行一個裝置主機名（來自 DHCP 租約）"
     },
@@ -2312,7 +2312,7 @@
       "ovpnTlsExtraJson": "TLS 擴充（原樣 JSON）",
       "ovpnTlsExtraJsonHint": "只寫入 tls 子物件，例如 peer_fingerprint、server_name。請勿與協定根層進階設定混用。",
       "extraJson": "進階（原樣 JSON）",
-      "extraJsonHint": "本協定未在上方列出的欄位，依 sing-box 鍵名原樣寫成 JSON 物件，儲存時原樣合併進設定。與上方控制項同名時以控制項為準。留空表示無。",
+      "extraJsonHint": "依 sing-box 鍵名填寫協定的補充欄位，格式為 JSON 物件。儲存時合併至設定；同名鍵以表單中的專用欄位為準。不需要補充欄位時留空。",
       "torrc": "torrc 設定",
       "torrcHint": "torrc 原生語法，每行一條 `鍵 值`（如 `ExitNodes {jp}`）。空行與 # 註解不會保存——核心端是鍵值表，承載不了它們。",
       "masqueVersion": "HTTP 版本",
@@ -2373,7 +2373,7 @@
     "currentExit": "當前出口",
     "empty": "暫無節點，點「新增」",
     "emptyFiltered": "沒有符合的節點",
-    "emptySub": "該訂閱目前沒有節點，點上方「重新整理」重新拉取",
+    "emptySub": "此訂閱目前沒有節點，點「重新整理」再次取得。",
     "filter": {
       "allProto": "全部協定",
       "protocol": "協定"
@@ -2940,7 +2940,7 @@
     "reverseMeshHint": "建立真實系統介面，可在對端路由、存取控制和系統防火牆允許時接受對端存取並轉送子網流量；此開關不取代這些授權。需 TUN 模式，Windows 不支援，不滿足時降級為 gVisor 使用者態。開啟後不參與測速。",
     "reverseMeshWarp": "WARP 的 System 接入會與主 TUN 衝突，因此固定使用 gVisor 使用者態。",
     "source": "來源",
-    "pasteHint": "按「解析預覽」後，欄位會直接填進下方的表單，可再逐項修改。"
+    "pasteHint": "按「解析預覽」後，會自動填入表單欄位，可再逐項修改。"
   },
   "meshInbound": {
     "title": "隧道入站連線策略",
@@ -3203,7 +3203,7 @@
     "viewDetails": "查看{{title}}說明",
     "nodeDetails": "{{name}} · 節點說明",
     "speedTest": "測速",
-    "stagedNodeDetails": "節點尚未儲存，不能選擇或測速。請在底部儲存；代理執行中還需套用變更。",
+    "stagedNodeDetails": "節點尚未儲存，不能選擇或測速。請先儲存節點；代理執行中還需套用變更。",
     "tsExitTitle": "Tailscale 出口",
     "tsExitNeedsAuth": "授權未完成，無法經 Tailscale 上網。",
     "tsExitNoDevice": "未選出口裝置，外網仍直連。",
@@ -3220,7 +3220,7 @@
     "tlsFragment": "僅握手被重置時嘗試；增加延遲，部分服務端可能拒絕。",
     "meshRoutes": "每行一個強制路由子網；留空不啟用。",
     "sysIface": "Android VPN 模式不支援系統網卡。若已啟用，請關閉此項再連線。",
-    "extraJson": "填寫協定原生 JSON 物件；同名欄位以上方控制項為準，留空表示無。",
+    "extraJson": "填寫協定原生 JSON 物件。同名鍵以表單中的專用欄位為準。不需要補充欄位時留空。",
     "masqueVersion": "預設 HTTP/3，失敗回落 HTTP/2；HTTP/3 前置代理須支援 UDP。",
     "tcServerPub": "服務端 PublicKey（44 字元 Base64）；可能是准入憑據，請勿公開。",
     "tcPrivateKey": "留空每次隨機產生；服務端或 DERP 驗證用戶端時必填。",

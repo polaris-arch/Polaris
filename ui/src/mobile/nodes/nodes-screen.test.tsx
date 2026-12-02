@@ -1484,7 +1484,7 @@ const TIP_DISPOSITION: Record<string, string> = {
     '桌面固定工具栏新增清筛选并定位卡片的按钮。移动端不渲染该工具栏或按钮，只保留现有当前出口标记；' +
     '定位操作尚无移动端落点，不把本提示误挂到会切换出口的行点击上。此项是明确的界面差异，不声称已移植。',
   'home.stagedOnlyHint':
-    '节点卡的待保存 badge 保留，i 明细使用 mobileHelp.stagedNodeDetails，明确底部保存与运行时应用的区别。',
+    '节点卡的待保存 badge 保留，i 明细使用 mobileHelp.stagedNodeDetails，明确保存与运行时应用的区别。',
   /* 2026-09-06（批 2）：这两条的处置理由**换了**，因为它们原来的理由已经不成立 ——
      删除与订阅编辑都接上了。留在表里是因为移动端**仍然不复用这两句 key**，而不是因为缺口还在。 */
   'common.confirmAgain':

@@ -991,9 +991,9 @@
       "ruleResourceAutoStatusManual": "Manual only",
       "formMismatch": "The update package does not match the current install form; handed to the system",
       "formMismatchNotOpened": "The update package does not match the current install form, so it was not opened. Download the package that matches this install from the releases page.",
-      "portableManualReplace": "The portable build has no installer — do not double-click to install. To update, extract everything in the archive into the program folder and choose to replace existing files.\nUpdate archive: {{path}}\nProgram folder: {{dir}}\nClick \"Quit and open folders\": Polaris disconnects and stops the core, opens both locations above, then quits. Replace the files only after Polaris has quit — while the app or the core is still running, files in use are skipped and the folder ends up with a mix of old and new files. Keep portable.marker in place.",
+      "portableManualReplace": "The portable build has no installer — do not double-click to install. To update, extract everything in the archive into the program folder and choose to replace existing files.\nUpdate archive: {{path}}\nProgram folder: {{dir}}\nClick \"Quit and open folders\": Polaris disconnects and stops the core, opens the update archive and the program folder, then quits. Replace the files only after Polaris has quit — while the app or the core is still running, files in use are skipped and the folder ends up with a mix of old and new files. Keep portable.marker in place.",
       "portableCompletionUnknown": "Manual handoff completion unconfirmed",
-      "portableCompletionUnverified": "Polaris cannot automatically confirm whether the previous manual handoff was completed. Repairing the same version does not change its version number. If you have finished or no longer want to continue, click “Clear this reminder and check for updates”. This clears only the reminder, keeps the archive, and does not mark anything as installed. If you have not replaced the files, follow the steps below.",
+      "portableCompletionUnverified": "Polaris cannot automatically confirm whether the previous manual handoff was completed. Repairing the same version does not change its version number. If you have finished or no longer want to continue, click “Clear this reminder and check for updates”. This clears only the reminder, keeps the archive, and does not mark anything as installed. If you have not replaced the files, follow the manual update steps.",
       "portableClearAndCheck": "Clear this reminder and check for updates",
       "advisory": {
         "continue": "Continue",
@@ -1457,9 +1457,9 @@
       "sourcePort": "One source port or range per line",
       "processName": "One process name per line (Windows includes .exe)",
       "processPath": "One full process path per line",
-      "geosite": "One tag per line (e.g. youtube), or tick one from the candidates below",
-      "geoip": "One tag per line (e.g. cn), or tick one from the candidates below",
-      "ruleSet": "Tick a downloaded rule set below; typed values must be res:<resource id>",
+      "geosite": "Enter one tag per line (for example, youtube), or select tags from the list.",
+      "geoip": "Enter one tag per line (for example, cn), or select tags from the list.",
+      "ruleSet": "Select a downloaded rule set, or enter res:<resource id>.",
       "sourceMac": "One MAC per line (00:11:22:33:44:55 / 00-11-22-33-44-55 / 0011.2233.4455)",
       "sourceHostname": "One device hostname per line (from DHCP leases)"
     },
@@ -2312,7 +2312,7 @@
       "ovpnTlsExtraJson": "TLS extensions (raw JSON)",
       "ovpnTlsExtraJsonHint": "Written only into the tls object, for example peer_fingerprint or server_name. Keep protocol-level extensions separate.",
       "extraJson": "Advanced (raw JSON)",
-      "extraJsonHint": "Fields not listed above, written as a JSON object using sing-box key names; merged verbatim into the config on save. Controls above win on name collision. Leave empty for none.",
+      "extraJsonHint": "Enter extra protocol fields as a JSON object using sing-box keys. They are merged into the configuration when you save. For matching keys, the dedicated form fields take precedence. Leave blank if no extra fields are needed.",
       "torrc": "torrc options",
       "torrcHint": "Native torrc syntax, one `Key Value` per line (e.g. `ExitNodes {jp}`). Blank lines and # comments are not saved — the core side is a key/value map and cannot hold them.",
       "masqueVersion": "HTTP version",
@@ -2373,7 +2373,7 @@
     "currentExit": "Current exit",
     "empty": "No nodes yet — choose “Add”",
     "emptyFiltered": "No matching nodes",
-    "emptySub": "This subscription has no nodes — click “Refresh” above to fetch again",
+    "emptySub": "This subscription has no nodes. Choose “Refresh” to fetch them again.",
     "filter": {
       "allProto": "All protocols",
       "protocol": "Protocol"
@@ -2940,7 +2940,7 @@
     "reverseMeshHint": "Creates a real system interface so peers can reach this device and subnet traffic can be forwarded when peer routes, access controls, and the system firewall allow it. This switch does not replace those permissions. Requires TUN mode; on Windows or without TUN it falls back to the gVisor userspace stack. This node is excluded from speed tests while enabled.",
     "reverseMeshWarp": "WARP System access conflicts with the main TUN, so WARP always uses the gVisor userspace stack.",
     "source": "Source",
-    "pasteHint": "Parsing fills the fields below directly; you can still edit each one."
+    "pasteHint": "Parsing fills in the form fields. You can still edit each one."
   },
   "meshInbound": {
     "title": "Tunnel inbound connection policy",
@@ -3203,7 +3203,7 @@
     "viewDetails": "View details about {{title}}",
     "nodeDetails": "{{name}} · Node details",
     "speedTest": "Speed test",
-    "stagedNodeDetails": "Save this node using the bottom bar before selecting or testing it. If connected, also apply changes.",
+    "stagedNodeDetails": "Save this node before selecting it or testing its speed. If connected, also apply changes.",
     "tsExitTitle": "Tailscale exit",
     "tsExitNeedsAuth": "Authorization is unfinished; internet cannot use Tailscale.",
     "tsExitNoDevice": "No exit device selected; internet still goes direct.",
@@ -3220,7 +3220,7 @@
     "tlsFragment": "Try only for reset handshakes; adds latency and may be rejected by some servers.",
     "meshRoutes": "One forced-route subnet per line; leave empty to disable.",
     "sysIface": "Android VPN mode does not support system interfaces. If enabled, turn this option off before connecting.",
-    "extraJson": "Protocol-native JSON object; controls above override matching keys. Empty means none.",
+    "extraJson": "Enter a protocol-native JSON object. For matching keys, the dedicated form fields take precedence. Leave blank if no extra fields are needed.",
     "masqueVersion": "Defaults to HTTP/3, falling back to HTTP/2; an HTTP/3 detour must support UDP.",
     "tcServerPub": "Server PublicKey (44-character Base64); may be an access credential. Keep private.",
     "tcPrivateKey": "Empty generates a random key each start; required when the server or DERP verifies clients.",

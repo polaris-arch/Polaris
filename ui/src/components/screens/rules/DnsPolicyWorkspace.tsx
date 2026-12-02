@@ -195,7 +195,7 @@ export function DnsPolicyWorkspace({ view }: { view: DnsWorkspaceView }) {
           <div>
             <div className="card-h dns-rule-stage-title">
               <span>{t('settings.dns.defaultUnmatched')}</span>
-              <span className="pill region">{t('settings.dns.builtinTag')}</span>
+              <InfoIcon tip={`${t('settings.dns.builtinTag')} · ${t('rules.dnsWorkspace.defaultLast')}`} />
             </div>
           </div>
           <Csel

@@ -661,15 +661,10 @@ export function RulesScreen({ plane = 'route' }: { plane?: 'route' | 'dns' }) {
       {plane === 'dns' && (
         <Fold
           className="dns-system-rules"
-          title={(
-            <span className="dns-rule-stage-title">
-              <span>{t('rules.dnsWorkspace.systemRules')}</span>
-              <span className="pill region">{t('settings.dns.builtinTag')}</span>
-            </span>
-          )}
+          title={t('rules.dnsWorkspace.systemRules')}
+          tip={`${t('settings.dns.builtinTag')} · ${t('rules.dnsWorkspace.systemRulesAlwaysFirst')}`}
           count={DNS_SYSTEM_RULE_KEYS.length}
         >
-          <div className="card-sub">{t('rules.dnsWorkspace.systemRulesAlwaysFirst')}</div>
           <div className="dns-system-rule-list">
             {DNS_SYSTEM_RULE_KEYS.map((key) => <div key={key}>{t(key)}</div>)}
             <DnsPolicyWorkspace view="system" />

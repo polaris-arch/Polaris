@@ -198,19 +198,24 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile authored help 
     }
   }, 30_000);
 
-  it('DNS explains system rule precedence only after opening the existing detail', async () => {
+  it('DNS explains built-in rule precedence from the system and default help buttons', async () => {
     const page = await browser.newPage({ hasTouch: true, viewport: { width: 390, height: 844 } });
     try {
       await page.goto(origin + '/__help?region=dns');
       const fold = page.locator('.mr-fold');
-      const precedence = fold.getByText('始终优先于自定义规则');
-      await precedence.waitFor({ state: 'attached' });
-      expect(await precedence.isVisible()).toBe(false);
-      await fold.locator('summary').tap();
-      expect(await precedence.isVisible()).toBe(true);
-      await fold.locator('summary').focus();
-      await page.keyboard.press('Space');
-      expect(await precedence.isVisible()).toBe(false);
+      for (const [title, precedence] of [
+        ['系统保护规则', '始终优先于自定义规则'],
+        ['默认规则', '所有自定义规则均未命中后执行'],
+      ]) {
+        const trigger = page.getByRole('button', { name: `查看${title}说明`, exact: true });
+        await trigger.tap();
+        const dialog = page.getByRole('dialog', { name: title, exact: true });
+        expect(await dialog.getByText('内置', { exact: true }).isVisible()).toBe(true);
+        expect(await dialog.getByText(precedence, { exact: true }).isVisible()).toBe(true);
+        expect(await fold.getAttribute('open')).toBeNull();
+        await page.keyboard.press('Escape');
+        await dialog.waitFor({ state: 'detached' });
+      }
     } finally {
       await page.close();
     }

@@ -88,6 +88,7 @@ export function DnsSegment({
   errorOf,
 }: DnsSegmentProps): ReactElement {
   const systemRulesTitle = t('rules.dnsWorkspace.systemRules');
+  const defaultRuleTitle = t('settings.dns.defaultUnmatched');
   return (
     <>
       {/*
@@ -155,9 +156,13 @@ export function DnsSegment({
       {/* 未命中默认动作：桌面 `DnsPolicyWorkspace.tsx:240-267`，位置同样在规则列表之后。 */}
       <section className="mr-card">
         <div className="mr-card-h">
-          <span>{t('settings.dns.defaultUnmatched')}</span>
-          <MobileInfo title={t('settings.dns.defaultUnmatched')} details={t('rules.dnsWorkspace.defaultLast')} />
-          <span className="mr-pill">{t('settings.dns.builtinTag')}</span>
+          <span>{defaultRuleTitle}</span>
+          <MobileInfo title={defaultRuleTitle} details={
+            <section>
+              <h3>{t('settings.dns.builtinTag')}</h3>
+              <p>{t('rules.dnsWorkspace.defaultLast')}</p>
+            </section>
+          } />
         </div>
         <div className="mr-row-title">
           {defaultActionText}

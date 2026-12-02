@@ -121,7 +121,6 @@ export function ResourcesSegment({
               type="button"
               className="rc-action rc-icon"
               aria-label={updateLabel}
-              title={updateLabel}
               disabled={updatingAll || loading || error || rowCount === 0}
               onClick={onUpdateAll}
             >
@@ -131,7 +130,6 @@ export function ResourcesSegment({
               type="button"
               className={`rc-action rc-icon rc-reset${resetConfirming ? ' confirming' : ''}`}
               aria-label={resetLabel}
-              title={resetLabel}
               onClick={onResetBuiltin}
             >
               <RefreshIcon />

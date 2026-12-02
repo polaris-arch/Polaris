@@ -527,6 +527,7 @@ import '/src/mobile/screens/rules/rules-screen.css';
 import '/src/mobile/screens/rules/rules-redesign.css';
 // A fresh context's explicit navigator locale drives the real lazy resource loader.
 const mode = new URLSearchParams(location.search).get('mode');
+if (mode === 'dns') (await import('/src/lib/tooltip-engine')).initTooltips();
 // Keep the original CSS cascade and real component exports, but do not make
 // every fresh page load screens that its existing render branches cannot use.
 const [
@@ -2046,6 +2047,18 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('App transaction inter
     const page = await browser.newPage({ locale: 'en-US' });
     await openFixture(page, origin + '/__transactions?mode=' + mode);
     if (mode === 'mobile-dns') await page.locator('.mr-seg [role="tab"]').nth(1).click();
+    if (mode === 'dns') {
+      const { systemRulesAlwaysFirst, defaultLast } = enUS.rules.dnsWorkspace;
+      for (const [selector, precedence] of [['.dns-system-rules', systemRulesAlwaysFirst], ['.policy-default-policy', defaultLast]]) {
+        const section = page.locator(selector);
+        await section.locator('.info-i').first().hover();
+        const tip = page.locator('#tip.show');
+        await tip.waitFor();
+        expect(await tip.innerText()).toBe(`${enUS.settings.dns.builtinTag} · ${precedence}`);
+        expect(await section.locator('.fld-fold-t > .pill, .dns-rule-stage-title > .pill').count()).toBe(0);
+      }
+      expect(await page.locator('details.dns-system-rules').getAttribute('open')).toBeNull();
+    }
     const toggle = page.locator(mode.startsWith('mobile-') ? '#mr-rule-' + (mode.endsWith('dns') ? 'dns' : 'route') + '-r' : '#rule-list [role="switch"]');
     await toggle.click();
     await page.waitForFunction('window.__transactions.draftCount() === 1');
