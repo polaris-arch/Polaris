@@ -69,10 +69,15 @@ api.stats.onConnectionsDetail = callback => {
   state.detail = callback;
   return () => { state.detail = null; };
 };
-api.stats.onConnectionsClosed = () => () => {};
+api.stats.onConnectionsClosed = callback => {
+  state.closed = callback;
+  return () => { state.closed = null; };
+};
 api.stats.subscribe = async () => {};
 api.stats.unsubscribe = async () => {};
-useAppStore.setState({ config: { logLevel: 'info', servers: [], subscriptions: [], trafficRules: [], dnsRules: [] }, privacyMode: false });
+useAppStore.setState({ config: { logLevel: 'info', servers: [], subscriptions: [], dnsRules: [], trafficRules: [
+  { id: 'fixture-rule', type: 'domain', values: ['existing.test'], remarks: 'Existing fixture rule', enabled: true, outbound: 'direct' },
+] }, privacyMode: false });
 function App() {
   const [visible, setVisible] = useState(true);
   state.hide = () => setVisible(false); state.show = () => setVisible(true);
@@ -201,6 +206,80 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile log ownership 
       await page.evaluate(() => window.dispatchEvent(new Event('polaris:ios-tab-navigation-unavailable')));
       await webMore.click();
       await page.getByRole('dialog', { name: 'More', exact: true }).getByRole('button', { name: 'Pause' }).waitFor();
+    } finally { await page.close(); }
+  }, 15_000);
+
+  it.each(['Active', 'Ended'] as const)('keeps %s connection Back separate from UIKit Close', async (segment) => {
+    const page = await browser.newPage({ viewport: { width: 678, height: 466 } });
+    page.setDefaultTimeout(5_000);
+    try {
+      await page.goto(origin + '/__mobile-log-recovery?ios-actions');
+      await page.getByRole('tab', { name: segment, exact: true }).click();
+      const feed = segment === 'Active' ? 'detail' : 'closed';
+      await page.waitForFunction(feed => !!(window as any).__mobileLogRecovery[feed], feed);
+      await page.evaluate(feed => {
+        const at = Date.now();
+        const entry = { id: 'fixture-row', chains: ['direct'], rule: 'direct', metadata: { host: 'connection.test' } };
+        (window as any).__mobileLogRecovery[feed]({ reset: true, generation: 1, sequence: 1, at,
+          connections: feed === 'detail' ? [entry] : [{ entry, closedAt: at * 1e6 }] });
+      }, feed);
+
+      const menu = page.getByRole('button', { name: en.mobileConnections.rowMore, exact: true });
+      const row = page.getByRole('dialog', { name: 'connection.test', exact: true });
+      const rule = page.getByRole('dialog', { name: en.mobileConnections.addRule, exact: true });
+      const pick = page.getByRole('dialog', { name: en.rules.pickTitle, exact: true });
+      const close = { name: en.common.cancel, exact: true };
+      const back = { name: en.mobileActions.back, exact: true };
+      const perform = (id: string) => page.evaluate(id => window.__polarisIosPageAction?.perform(id, 'close'), id);
+      let previous = '';
+      const presentClose = async (): Promise<string> => {
+        const handle = await page.waitForFunction(previous => {
+          const action = (window as any).__mobileLogRecovery.pageAction;
+          return action?.id !== previous && action?.items.map((item: { kind: string }) => item.kind).join() === 'close' && action.id;
+        }, previous);
+        previous = await handle.jsonValue();
+        expect(await page.evaluate(id => window.__polarisIosPageAction?.present(id), previous)).toBe(true);
+        return previous;
+      };
+
+      await menu.click();
+      const rowClose = await presentClose();
+      expect(await row.getByRole('button', close).count()).toBe(0);
+      await row.getByRole('button', { name: en.mobileConnections.addRule }).click();
+      await presentClose();
+      await rule.getByRole('button', { name: en.rules.addExisting }).click();
+      await pick.getByRole('button', { name: /Existing fixture rule/ }).waitFor();
+      const pickClose = await presentClose();
+      await perform(rowClose);
+      expect(await pick.isVisible()).toBe(true);
+      if (segment === 'Active') {
+        await pick.getByRole('button', back).press('Escape');
+        await rule.waitFor();
+        await presentClose();
+        await rule.getByRole('button', back).click();
+        await row.waitFor();
+        await perform(await presentClose());
+      } else {
+        await perform(pickClose);
+      }
+      await page.getByRole('dialog').waitFor({ state: 'detached' });
+
+      if (segment === 'Ended') {
+        await page.setViewportSize({ width: 700, height: 850 });
+        await page.evaluate(() => {
+          const frame = window.__polarisIosViewport!;
+          frame.value = { width: 700, height: 850, verticalBarSide: 'unspecified', isPad: false, reservedRegions: [],
+            horizontalSizeClass: 'regular', verticalSizeClass: 'regular' };
+          delete document.documentElement.dataset.mobileNavigationRail;
+          window.dispatchEvent(new Event('polaris-ios-viewport-change'));
+        });
+        await menu.click();
+        const webClose = row.getByRole('button', close);
+        await webClose.waitFor();
+        await page.waitForFunction(() => !(window as any).__mobileLogRecovery.pageAction);
+        await webClose.click();
+        await row.waitFor({ state: 'detached' });
+      }
     } finally { await page.close(); }
   }, 15_000);
 
