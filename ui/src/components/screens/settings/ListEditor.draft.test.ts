@@ -60,7 +60,7 @@ describe('nextDraft —— 外部改动到达时草稿取什么值', () => {
     const refreshed = nextListEntryDraft([...seededRows, placeholder], seededRows, listEntryRows(incoming), undefined, true);
     expect(refreshed.map(row => row.value)).toEqual([...incoming, '']);
     expect(refreshed[0]).toBe(seededRows[0]);
-    expect(refreshed.at(-1)).toBe(placeholder);
+    expect(refreshed[refreshed.length - 1]).toBe(placeholder);
   });
 
   // props 身份易变（父级常常每次重渲都新建数组）。内容已相同就必须返回原引用，
