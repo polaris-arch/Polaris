@@ -130,6 +130,29 @@ it.each([
 ])('%s missing core offers CoreOnly without claiming the helper needs an upgrade', async (platform, description) => {
   vi.stubGlobal('document', { documentElement: { getAttribute: () => platform } });
   await mounted();
+  if (platform !== 'lin') {
+    const unavailable = { ...installed, ready: false, needsRepair: true, selectedCore: { state: 'unavailable' } };
+    const actions = () => nodes(render()).filter(n => typeof n.props.onClick === 'function').map(n => text(n.props.children));
+    vi.mocked(helperApi.getStatus).mockResolvedValue({ ...unavailable, version: 8 } as never);
+    h.refresh!();
+    await vi.waitFor(() => expect(h.state[1]).toBe('admission-unavailable'));
+    expect(actions()).not.toContain('helper.repairAction');
+
+    // A missing token and an unsuccessful handshake produce the same status.
+    vi.mocked(helperApi.getStatus).mockResolvedValue({ ...unavailable, version: null } as never);
+    click('helper.recheck');
+    await vi.waitFor(() => expect(actions()).toContain('helper.repairAction'));
+    expect(h.state[1]).toBe('admission-unavailable');
+    expect(actions()).not.toContain('helper.upgradeHelperAction');
+    expect(helperApi.install).not.toHaveBeenCalled();
+
+    vi.mocked(helperApi.getStatus).mockResolvedValue(installed as never);
+    vi.mocked(helperApi.install).mockResolvedValueOnce({ success: true, status: installed } as never);
+    click('helper.repairAction');
+    await vi.waitFor(() => expect(h.state[1]).toBe('installed'));
+    expect(helperApi.install).toHaveBeenCalledExactlyOnceWith();
+    vi.mocked(helperApi.install).mockClear();
+  }
   const missingCore = { ...installed, ready: false, selectedCore: { state: 'absent' } };
   vi.mocked(helperApi.getStatus).mockResolvedValue(missingCore as never);
   h.refresh!();

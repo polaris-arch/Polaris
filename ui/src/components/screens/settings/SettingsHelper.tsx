@@ -387,6 +387,10 @@ export default function SettingsHelper() {
                     <span>{t('settings.about.checkUpdate')}</span>
                   </Button>}
                   <Button variant="ghost" size="sm" onClick={recheck} disabled={busy}><span>{t('helper.recheck')}</span></Button>
+                  {/* An absent handshake may mean lost authorization or a temporary disconnect. */}
+                  {!status?.selectedCore?.admission && status?.needsRepair && status.version == null && (
+                    <Button variant="ghost" size="sm" onClick={install} disabled={busy}><span>{t('helper.repairAction')}</span></Button>
+                  )}
                 </>} />
             </div>
           )}

@@ -650,6 +650,11 @@ export const SETTINGS_PARITY: ScreenParityRegister = {
       note: '修复主按钮在 macOS typed upgradeDeferred 后原位切换至显式确认迁移，否则仍为重装修复。同上，没有被修复的那个对象。',
     },
     {
+      id: 'SettingsHelper.tsx|k:helper.repairAction',
+      disposition: { kind: 'platform-absent', evidence: HELPER_IS_VPN_SERVICE },
+      note: '已安装的桌面助手无法握手时可手动修复。移动端使用系统 VPN 服务。',
+    },
+    {
       id: 'SettingsHelper.tsx|k:helper.uninstall+helper.uninstallConfirmAgain',
       disposition: { kind: 'platform-absent', evidence: HELPER_IS_VPN_SERVICE },
       note: '卸载提权助手（二次确认）。同上：没有那个进程，也就没有可卸载的东西。',
