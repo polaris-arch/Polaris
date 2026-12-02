@@ -161,23 +161,64 @@ fn pending_changes_compare_effective_settings_without_losing_active_policy() {
         dns("DNS", "192.0.2.2", ["resolver"]),
         true,
     );
-    let profile = |name, cidr| {
-        json!({"networkProfiles": [{
-            "id":"office", "name":name, "match":{"dnsServerCidrs":[cidr]}
-        }]})
+    let policies = |profiles| {
+        json!({
+            "networkProfiles": profiles,
+            "trafficRules": [{"id":"route", "type":"domainSuffix", "values":["route.example"],
+                "networkProfileId":"office", "action":"direct", "enabled":true,
+                "effects":{"route":{"enabled":true,"action":"direct"}}}],
+            "dnsRules": [{"id":"dns", "type":"domainSuffix", "values":["dns.example"],
+                "networkProfileId":"office", "action":"direct", "enabled":true,
+                "effects":{"dns":{"enabled":true,"action":{
+                    "type":"predefined","rcode":"NXDOMAIN"
+                }}}}]
+        })
     };
-    check(
-        "scene label",
-        profile("Old", "192.0.2.0/24"),
-        profile("New", "192.0.2.0/24"),
+    let profile = |name, enabled, criteria| {
+        policies(json!([{"id":"office", "name":name, "enabled":enabled, "match":criteria}]))
+    };
+    let wifi = |name, enabled, ssids: [&str; 2]| profile(name, enabled, json!({"ssids":ssids}));
+    let office = wifi("Office", true, ["Office", "Guest"]);
+    let edited = wifi("Office", true, ["office", "Guest"]);
+    let empty = policies(json!([]));
+    let legacy = profile("Office", true, json!({"dnsServerCidrs":["192.0.2.0/24"]}));
+    let check_scene = |case, old: &Value, new: &Value, changed| {
+        check(case, old.clone(), new.clone(), changed);
+        check(case, new.clone(), old.clone(), changed);
+    };
+    for (case, saved, changed) in [
+        (
+            "scene label and order",
+            wifi("Renamed", true, ["Guest", "Office"]),
+            false,
+        ),
+        ("scene match", edited.clone(), true),
+        (
+            "disable scene",
+            wifi("Office", false, ["Office", "Guest"]),
+            true,
+        ),
+        ("delete last effective scene", empty.clone(), true),
+        ("fill legacy scene", legacy.clone(), true),
+    ] {
+        check_scene(case, &office, &saved, changed);
+    }
+    let mut restored = edited;
+    restored["networkProfiles"] = office["networkProfiles"].clone();
+    check("scene restored", office, restored, false);
+    let legacy_edit = profile(
+        "Renamed",
+        true,
+        json!({"dnsServerCidrs":["198.51.100.0/24"]}),
+    );
+    check_scene("edit legacy DNS criteria", &legacy, &legacy_edit, false);
+    check_scene(
+        "disable legacy scene",
+        &legacy,
+        &profile("Office", false, json!({})),
         false,
     );
-    check(
-        "scene match",
-        profile("Office", "192.0.2.0/24"),
-        profile("Office", "198.51.100.0/24"),
-        true,
-    );
+    check_scene("delete legacy scene", &legacy, &empty, false);
 
     let subs = |rows| json!({"subscriptions": rows});
     let (a, b) = (json!({"id":"a"}), json!({"id":"b"}));
@@ -255,7 +296,7 @@ fn pending_details_count_effective_rule_changes_without_exposing_configuration_v
     ]);
     saved["customRules"] = saved["trafficRules"].clone();
     saved["networkProfiles"] = serde_json::json!([
-        {"id": "home", "name": "Home network", "enabled": false, "match": {"dnsServerCidrs": ["192.0.2.0/24"]}}
+        {"id": "home", "name": "Home network", "enabled": true, "match": {"ssids": ["Home"]}}
     ]);
 
     let mut changes = Vec::new();

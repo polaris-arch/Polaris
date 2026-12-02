@@ -790,8 +790,23 @@ fn n4_canary_rules_lead_dns_rules_and_hijack_leads_route_rules() {
             profile("np-empty", &[]),
         ],
         "dnsRules": [dns_rule("r-dns", "corp.example", Some("np-a"), domestic())],
+        "trafficRules": [traffic_rule("r-route", "corp.example", Some("np-a"), "direct")],
     }));
     let out = generate_canary(&cfg, "linux", Some(CANARY_PORT), |_| {});
+    let mut edited = cfg.clone();
+    edited.network_profiles[0].criteria.ssids = vec!["Guest".into()];
+    let updated = generate_canary(&edited, "linux", Some(CANARY_PORT), |_| {});
+    assert_ne!(out.json["route"], updated.json["route"]);
+    assert_ne!(out.json["dns"], updated.json["dns"]);
+    assert_ne!(out.plan, updated.plan);
+
+    edited.network_profiles.remove(0);
+    let placeholders = generate_canary(&edited, "linux", Some(CANARY_PORT), |_| {});
+    edited.network_profiles.clear();
+    let absent = generate_canary(&edited, "linux", Some(CANARY_PORT), |_| {});
+    assert_eq!(placeholders.json, absent.json);
+    assert!(placeholders.plan.is_none());
+
     let plan = out.plan.expect("有可用场景 ⇒ 必须生成 canary");
     assert_eq!(plan.port, CANARY_PORT);
     assert_eq!(

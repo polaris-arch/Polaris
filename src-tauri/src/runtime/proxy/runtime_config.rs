@@ -6614,9 +6614,6 @@ pub(super) fn user_config_for_runtime_comparison(
     for group in &mut config.dns_server_groups {
         group.name.clear();
     }
-    for profile in &mut config.network_profiles {
-        profile.name.clear();
-    }
     config
         .region_routing
         .get_or_insert_with(default_region_routing);

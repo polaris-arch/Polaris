@@ -230,6 +230,13 @@ pub struct NetworkEnv {
 
 impl NetworkEnv {
     pub fn new(profiles: &[NetworkProfile], facts: &ProbeFacts) -> Self {
+        Self {
+            profiles: Self::profile_matchers(profiles),
+            dhcp_unavailable: facts.dhcp_unavailable().map(ProbeReason::report_code),
+        }
+    }
+
+    pub(super) fn profile_matchers(profiles: &[NetworkProfile]) -> BTreeMap<String, Vec<String>> {
         let mut resolved = BTreeMap::new();
         for profile in profiles {
             if !profile.id.trim().is_empty() {
@@ -238,10 +245,8 @@ impl NetworkEnv {
                     .or_insert_with(|| effective_ssids(profile));
             }
         }
-        Self {
-            profiles: resolved,
-            dhcp_unavailable: facts.dhcp_unavailable().map(ProbeReason::report_code),
-        }
+        resolved.retain(|_, ssids| !ssids.is_empty());
+        resolved
     }
 
     pub fn for_rule(&self, rule: &Rule) -> RuleEnv<'_> {
@@ -249,7 +254,7 @@ impl NetworkEnv {
             return RuleEnv::Unconditional;
         };
         match self.profiles.get(profile_id) {
-            Some(ssids) if !ssids.is_empty() => RuleEnv::Ssids(ssids),
+            Some(ssids) => RuleEnv::Ssids(ssids),
             _ => RuleEnv::Skip(PRUNE_PROFILE_REF_INVALID),
         }
     }
@@ -526,7 +531,6 @@ impl NetworkEnv {
     fn canary_candidates(&self) -> impl Iterator<Item = (&String, &[String])> {
         self.profiles
             .iter()
-            .filter(|(_, ssids)| !ssids.is_empty())
             .map(|(id, ssids)| (id, ssids.as_slice()))
     }
 }

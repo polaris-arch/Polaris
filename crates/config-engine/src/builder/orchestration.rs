@@ -198,6 +198,7 @@ pub fn config_generation_norm(
                     | "trafficRules"
                     | "dnsRules"
                     | "appRules"
+                    | "networkProfiles"
                     | "ruleResources"
                     | "servers"
             ) {
@@ -368,6 +369,15 @@ pub fn config_generation_norm(
         serde_json::Value::Array(vec![])
     };
     proj.insert("appRules".into(), app_rules_proj);
+
+    // The generator uses the same SSID sets for rule conditions and canaries.
+    // A name, a disabled scene or a legacy scene without SSIDs has no runtime effect.
+    let profiles: Vec<_> =
+        super::network_env::NetworkEnv::profile_matchers(&config.network_profiles)
+            .into_iter()
+            .map(|(id, ssids)| serde_json::json!({"id": id, "match": {"ssids": ssids}}))
+            .collect();
+    proj.insert("networkProfiles".into(), serde_json::Value::Array(profiles));
 
     // Core 的本地 rule_set 使用被引用资源的路径和格式。重复 id 与生成器一样取首项。
     let mut rule_resources_proj = BTreeMap::new();
