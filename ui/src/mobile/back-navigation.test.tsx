@@ -68,6 +68,7 @@ import {
   clearDismissables,
   dismissTop,
   pushDismissable,
+  topDismissableKey,
   useDismissableDepth,
 } from './back-stack';
 import {
@@ -592,6 +593,16 @@ describe('① 登记表：LIFO / 空栈 / 退订 / 幂等', () => {
     pushDismissable('a', () => undefined);
     expect(dismissTop()).toBe(true);
     expect(dismissTop()).toBe(false);
+  });
+
+  it('内联搜索优先消费返回，但不占用页面原生操作', () => {
+    let searchClosed = false;
+    pushDismissable('details', () => undefined);
+    pushDismissable('search', () => { searchClosed = true; }, 'top', 'inline');
+    expect(topDismissableKey()).toBe('details');
+    expect(dismissTop()).toBe(true);
+    expect(searchClosed).toBe(true);
+    expect(topDismissableKey()).toBe('details');
   });
 
   it('🔴 后登记的先关（LIFO），且**只关一层**', () => {

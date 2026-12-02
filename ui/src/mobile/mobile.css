@@ -1293,3 +1293,56 @@ button.m-pending-text {
 :root[data-mobile-os='ios'][data-fold-posture='tabletop'] .m-shell {
   height: min(calc(var(--ios-form-viewport-height, 100%) + var(--ios-form-viewport-top, 0px)), var(--fold-start));
 }
+
+.m-toolbar-search-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--m-toolbar-search-gap, 6px);
+  min-inline-size: 0;
+}
+.m-toolbar-search-field {
+  flex: 1 1 min(100%, 15rem);
+  min-inline-size: 0;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.m-toolbar-search-field > input {
+  flex: 1 1 0;
+  min-inline-size: 0;
+  min-block-size: 44px;
+  padding-inline: 10px;
+  border: 1px solid hsl(var(--line));
+  border-radius: 8px;
+  background: hsl(var(--surface-2));
+  color: hsl(var(--fg));
+  font: inherit;
+  font-size: max(16px, 1rem);
+}
+.m-toolbar-search-field > input::-webkit-search-cancel-button { appearance: none; }
+.m-toolbar-search-toggle,
+.m-toolbar-search-clear,
+.m-toolbar-search-cancel {
+  flex: none;
+  display: inline-grid;
+  place-items: center;
+  min-inline-size: 44px;
+  min-block-size: 44px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: hsl(var(--fg-dim));
+  font: inherit;
+  touch-action: manipulation;
+}
+.m-toolbar-search-toggle[aria-expanded="true"] {
+  color: hsl(var(--flow));
+  background: hsl(var(--flow-weak));
+}
+:is(.m-toolbar-search-toggle, .m-toolbar-search-clear) > svg { inline-size: 20px; block-size: 20px; }
+:is(.m-toolbar-search-toggle, .m-toolbar-search-clear, .m-toolbar-search-cancel, .m-toolbar-search-field > input):focus-visible {
+  outline: 2px solid hsl(var(--ring));
+  outline-offset: -2px;
+}

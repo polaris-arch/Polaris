@@ -50,6 +50,7 @@ import { useEffect, useId, useRef, useSyncExternalStore } from 'react';
  */
 interface DismissableLayer {
   readonly key: string;
+  readonly kind: 'overlay' | 'inline';
   dismiss: DismissFn;
 }
 
@@ -103,9 +104,10 @@ export function subscribeLayers(onChange: () => void): () => void {
  * 普通弹层按首次激活顺序入栈；父导航层可指定 bottom，在布局变化后才激活时仍位于已有弹层下方。
  * position 只决定新层从哪端插入，同 key 重渲染不重排。
  */
-export function pushDismissable(key: string, dismiss: DismissFn, position: 'top' | 'bottom' = 'top'): () => void {
+export function pushDismissable(key: string, dismiss: DismissFn, position: 'top' | 'bottom' = 'top',
+  kind: DismissableLayer['kind'] = 'overlay'): () => void {
   const existing = layers.find((l) => l.key === key);
-  const layer = existing ?? { key, dismiss };
+  const layer = existing ?? { key, dismiss, kind };
   if (existing !== undefined) {
     existing.dismiss = dismiss;
   } else {
@@ -146,9 +148,12 @@ export function dismissTop(): boolean {
   return true;
 }
 
-/** The same owner governs both system Back and the native page control. */
+/** The native page controls follow the top visual layer. Inline Back actions leave them usable. */
 export function topDismissableKey(): string | undefined {
-  return layers[layers.length - 1]?.key;
+  for (let index = layers.length - 1; index >= 0; index--) {
+    if (layers[index].kind === 'overlay') return layers[index].key;
+  }
+  return undefined;
 }
 
 /** A gesture may only dismiss the layer that owned Back when it began. */
@@ -200,7 +205,8 @@ export function useDismissableDepth(): number {
  * 以后新弹层复用同一个组件就自动带上，而「忘了登记」的表现降级成
  * 「这一层不吃返回」，不再是「整个 App 退出」。
  */
-export function useDismissableLayer(active: boolean, dismiss: DismissFn, position: 'top' | 'bottom' = 'top'): string {
+export function useDismissableLayer(active: boolean, dismiss: DismissFn, position: 'top' | 'bottom' = 'top',
+  kind: DismissableLayer['kind'] = 'overlay'): string {
   const key = useId();
   const latest = useRef(dismiss);
   latest.current = dismiss;
@@ -213,7 +219,7 @@ export function useDismissableLayer(active: boolean, dismiss: DismissFn, positio
 
   // 渲染期登记 / 退订（见文件头注「必须发生在渲染期」）。
   if (active) {
-    off.current = pushDismissable(key, forward.current, position);
+    off.current = pushDismissable(key, forward.current, position, kind);
   } else {
     off.current?.();
     off.current = null;
@@ -224,12 +230,12 @@ export function useDismissableLayer(active: boolean, dismiss: DismissFn, positio
     /* StrictMode 把 effect 跑成 setup → cleanup → setup：第一次 cleanup 会把渲染期登记的那一层摘掉，
        必须由第二次 setup 补回来，否则组件还挂着而层已经不在表上（返回键落空）。
        `pushDismissable` 幂等，故非 StrictMode 下这次调用只是刷新闭包。 */
-    off.current = pushDismissable(key, forward.current as DismissFn, position);
+    off.current = pushDismissable(key, forward.current as DismissFn, position, kind);
     return () => {
       // A dismiss callback can keep the component open and register a new layer.
       off.current?.();
       off.current = null;
     };
-  }, [active, key, position]);
+  }, [active, key, position, kind]);
   return key;
 }
