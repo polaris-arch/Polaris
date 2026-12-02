@@ -27,16 +27,16 @@ export function MobileInfoPanel({ title, children, onClose, closeLabel, restoreF
 }): ReactElement {
   const panel = useRef<HTMLDivElement>(null);
   const titleId = useId();
-  useDismissableLayer(true, onClose);
-  useSheetFocus(panel, true, onClose, { restoreFocusTo });
+  const pageLayer = useDismissableLayer(true, onClose);
+  useSheetFocus(panel, true, onClose, { restoreFocusTo, initialFocus: '.m-info-body' });
   return (
     <div id={dialogId} className="m-form-layer m-info-layer" data-compact="" role="dialog" aria-modal="true" aria-labelledby={titleId}
       onClick={(event) => event.stopPropagation()}>
-      <button type="button" className="m-form-scrim" aria-label={closeLabel} onClick={onClose} tabIndex={-1} />
+      <button type="button" className="m-form-scrim" aria-hidden="true" onClick={onClose} tabIndex={-1} />
       <div ref={panel} className="m-form-panel" tabIndex={-1}>
         <SheetHeading title={title} onClose={onClose} closeLabel={closeLabel} titleId={titleId}
-          className="m-form-head" titleClassName="m-form-title" closeClassName="m-form-x" />
-        <div className="m-form-body m-info-body">{children}</div>
+          className="m-form-head" titleClassName="m-form-title" closeClassName="m-form-x" pageLayer={pageLayer} />
+        <div className="m-form-body m-info-body" tabIndex={-1}>{children}</div>
       </div>
     </div>
   );

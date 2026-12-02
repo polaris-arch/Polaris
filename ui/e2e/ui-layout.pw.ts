@@ -159,6 +159,20 @@ test('all desktop screens retain their layout across light/dark and RTL with no 
       await page.evaluate(screen => window.__uiLayoutHarness.main(screen), screen);
       await expect(page.locator('.statusbar')).toBeVisible();
       await expect(page.locator('.main-scroll h1').first()).toBeVisible();
+      if (screen === 'apppolicy' && theme === 'light') {
+        const actions = page.locator('#s-apppolicy .phead .acts');
+        const master = actions.getByRole('switch');
+        const checked = await master.getAttribute('aria-checked');
+        expect(checked).toMatch(/^(true|false)$/);
+        const add = actions.getByRole('button', { name: '添加自定义应用', exact: true });
+        await expect(add).toHaveText('添加');
+        await expect(page.getByRole('button', { name: '添加自定义应用', exact: true })).toHaveCount(1);
+        await add.click();
+        const form = page.getByRole('dialog', { name: '添加自定义应用', exact: true });
+        await form.getByRole('button', { name: '关闭', exact: true }).click();
+        await expect(form).toBeHidden();
+        await expect(master).toHaveAttribute('aria-checked', checked!);
+      }
       await page.screenshot({ path: info.outputPath(`${theme}-main-${screen}.png`) });
     }
     for (const screen of ['general','display','network','dns','tun','update','backup','helper','about']) {

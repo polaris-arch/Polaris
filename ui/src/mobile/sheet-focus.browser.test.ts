@@ -120,7 +120,7 @@ if(location.search.includes('native-tabs')){
  window.__TAURI_EVENT_PLUGIN_INTERNALS__={unregisterListener(){}};
  window.__TAURI_INTERNALS__={transformCallback(){return ++callback;},invoke(command,args){
   if(command==='plugin:event|listen')return Promise.resolve(++callback);
-  if(command===C.CONFIG_GET)return Promise.resolve({success:true,data:{servers:[],subscriptions:[],rules:[],proxyMode:'smart'}});
+  if(command===C.CONFIG_GET)return Promise.resolve({success:true,data:{servers:[],subscriptions:[],rules:[],proxyMode:'smart',appRoutingEnabled:false}});
   if(command===C.APP_PRESETS_LIST)return Promise.resolve({success:true,data:[]});
   if(command!=='mobile_set_tab_navigation')return Promise.resolve({success:true});
   calls.push({...args,webButtons:document.querySelectorAll('.m-nav button').length});
@@ -406,7 +406,7 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('shared sheet focus in
       await menu.waitFor({ state: 'detached' });
     } finally { await page.close(); }
   });
-  it('uses the same native group for real Traffic and DNS actions and refreshes it on segment changes', async () => {
+  it('reuses the acknowledged Traffic and DNS actions and hands over different groups safely', async () => {
     const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
     page.setDefaultTimeout(5_000);
     try {
@@ -433,10 +433,19 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('shared sheet focus in
       expect(await actions.evaluate(slot => slot.getClientRects().length)).toBe(0);
       await perform(traffic.id, 'more');
       const more = page.getByRole('dialog', { name: 'More', exact: true });
-      await more.getByRole('button', { name: 'Networks' }).waitFor();
-      await more.getByRole('button', { name: 'Close' }).click();
+      const networks = more.getByRole('button', { name: 'Networks' });
+      await networks.waitFor();
+      const moreClose = await request(traffic.id, 'close');
+      expect(await present(traffic.id)).toBe(false);
+      expect(await more.getByRole('button', { name: 'Close' }).isVisible()).toBe(true);
+      expect(await present(moreClose.id)).toBe(true);
+      expect(await more.getByRole('button', { name: 'Close' }).count()).toBe(0);
+      await expect.poll(() => networks.evaluate(button => button === document.activeElement)).toBe(true);
+      await page.keyboard.press('Tab');
+      expect(await more.evaluate(sheet => sheet.contains(document.activeElement))).toBe(true);
+      await perform(moreClose.id, 'close');
       await more.waitFor({ state: 'detached' });
-      const restored = await request(traffic.id);
+      const restored = await request(moreClose.id);
       expect(await present(restored.id)).toBe(true);
       await perform(restored.id, 'add');
       const form = page.getByRole('dialog', { name: 'New Rule' });
@@ -448,16 +457,27 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('shared sheet focus in
 
       const afterForm = await request(formClose.id);
       expect(await present(afterForm.id)).toBe(true);
-      await page.getByRole('tab', { name: 'DNS' }).click();
-      const dns = await request(afterForm.id);
-      expect(await present(afterForm.id)).toBe(false);
-      expect(await present(dns.id)).toBe(true);
-      await perform(dns.id, 'more');
+      const frames = await page.getByRole('tab', { name: 'DNS' }).evaluate(tab => {
+        const header = document.querySelector('.mr-acts')!;
+        const state = () => ({
+          id: (window as any).__nativeTabs.calls.at(-1)?.pageAction?.id,
+          hidden: header.getClientRects().length === 0,
+        });
+        (tab as HTMLElement).click();
+        return new Promise<ReturnType<typeof state>[]>(done => requestAnimationFrame(() => {
+          const first = state();
+          requestAnimationFrame(() => done([first, state()]));
+        }));
+      });
+      expect(frames).toEqual(Array.from({ length: 2 }, () => ({ id: afterForm.id, hidden: true })));
+      await perform(afterForm.id, 'more');
       const dnsMenu = page.getByRole('dialog').filter({ has: page.getByRole('button', { name: 'DNS Servers' }) });
       await dnsMenu.getByRole('button', { name: 'Server Groups' }).waitFor();
-      await dnsMenu.getByRole('button', { name: 'Close' }).click();
+      const dnsMenuClose = await request(afterForm.id, 'close');
+      expect(await present(dnsMenuClose.id)).toBe(true);
+      expect(await page.evaluate(() => (window as any).__sheetBack())).toBe(true);
       await dnsMenu.waitFor({ state: 'detached' });
-      const afterDnsMenu = await request(dns.id);
+      const afterDnsMenu = await request(dnsMenuClose.id);
       expect(await present(afterDnsMenu.id)).toBe(true);
       await perform(afterDnsMenu.id, 'add');
       await form.getByText('DNS resolution', { exact: true }).waitFor();
@@ -468,10 +488,76 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('shared sheet focus in
 
       const afterDnsForm = await request(dnsClose.id);
       expect(await present(afterDnsForm.id)).toBe(true);
+      await page.getByRole('tab', { name: 'Traffic' }).click();
+      await page.getByRole('tab', { name: 'DNS' }).click();
+      await page.getByRole('tab', { name: 'Traffic' }).click();
+      expect(await actions.evaluate(slot => slot.getClientRects().length)).toBe(0);
+      await perform(afterDnsForm.id, 'add');
+      await form.getByText('Traffic routing', { exact: true }).waitFor();
+      const trafficClose = await request(afterDnsForm.id, 'close');
+      expect(await present(trafficClose.id)).toBe(true);
+      await perform(trafficClose.id, 'close');
+      await form.waitFor({ state: 'detached' });
+      const afterTrafficForm = await request(trafficClose.id);
+      expect(await present(afterTrafficForm.id)).toBe(true);
       await page.getByRole('tab', { name: 'Apps' }).click();
+      expect(await present(afterTrafficForm.id)).toBe(false);
+      const appAdd = page.getByRole('button', { name: 'Add Custom App', exact: true });
+      const master = actions.locator('#mr-app-master');
+      const appForm = page.getByRole('dialog', { name: 'Add Custom App', exact: true });
+      const apps = await request(afterTrafficForm.id);
+      expect(apps.items).toEqual([{ kind: 'add', label: 'Add Custom App', disabled: false }]);
+      expect(await appAdd.count()).toBe(1);
+      expect(await actions.getByRole('button', { name: 'Add Custom App', exact: true }).isVisible()).toBe(true);
+      expect(await master.getAttribute('aria-checked')).toBe('false');
+      await perform(afterTrafficForm.id, 'add');
+      expect(await appForm.count()).toBe(0);
+      expect(await present(apps.id)).toBe(true);
+      expect(await appAdd.count()).toBe(0);
+      expect(await master.isVisible()).toBe(true);
+      await perform(apps.id, 'add');
+      await appForm.waitFor();
+      const appClose = await request(apps.id, 'close');
+      expect(await present(appClose.id)).toBe(true);
+      const help = appForm.locator('.m-info-trigger').first();
+      const detail = page.locator('.m-info-layer');
+      await help.click();
+      const detailClose = await request(appClose.id, 'close');
+      const detailButton = detail.locator('.m-sheet-close');
+      expect(await detail.getByRole('button', { name: 'Close', exact: true }).count()).toBe(1);
+      expect(await present(appClose.id)).toBe(false);
+      expect(await present(detailClose.id)).toBe(true);
+      expect(await detail.getByRole('button', { name: 'Close', exact: true }).count()).toBe(0);
+      await perform(appClose.id, 'close');
+      expect(await detail.isVisible()).toBe(true);
+      expect(await appForm.isVisible()).toBe(true);
+      await perform(detailClose.id, 'close');
+      await detail.waitFor({ state: 'detached' });
+      expect(await help.evaluate(button => button === document.activeElement)).toBe(true);
+      const recoveredForm = await request(detailClose.id, 'close');
+      expect(await present(recoveredForm.id)).toBe(true);
+      await perform(recoveredForm.id, 'close');
+      await appForm.waitFor({ state: 'detached' });
+      expect(await master.getAttribute('aria-checked')).toBe('false');
+
+      const portrait = { width: 740, height: 900, keyboardVisibleBottom: 900, horizontalSizeClass: 'regular' };
+      await page.setViewportSize({ width: portrait.width, height: portrait.height });
+      await page.evaluate(portrait => (window as any).__nativeTabs.viewport(false, true, portrait), portrait);
       await page.waitForFunction(() => !(window as any).__nativeTabs.calls.at(-1)?.pageAction);
-      expect(await present(afterDnsForm.id)).toBe(false);
-      expect(await actions.locator('#mr-app-master').isVisible()).toBe(true);
+      expect(await present(apps.id)).toBe(false);
+      await perform(apps.id, 'add');
+      expect(await appForm.count()).toBe(0);
+      await appAdd.click();
+      await help.click();
+      await detailButton.click();
+      await detail.waitFor({ state: 'detached' });
+      expect(await help.evaluate(button => button === document.activeElement)).toBe(true);
+      await appForm.getByRole('button', { name: 'Close', exact: true }).click();
+      await appForm.waitFor({ state: 'detached' });
+      await page.setViewportSize({ width: 390, height: 844 });
+      await page.evaluate(() => (window as any).__nativeTabs.viewport(false, true, {
+        verticalBarSide: 'left', verticalBarLayout: { frame: { x: 0, y: 64, width: 80, height: 780 } },
+      }));
       await page.getByRole('tab', { name: 'DNS' }).click();
       const afterApps = await request(afterDnsForm.id);
       expect(await present(afterApps.id)).toBe(true);

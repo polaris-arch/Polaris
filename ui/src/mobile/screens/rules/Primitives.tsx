@@ -999,6 +999,7 @@ export function ActionSheet({
   actions,
   onClose,
   closeLabel,
+  nativeClose = false,
 }: {
   title: string;
   /**
@@ -1010,12 +1011,13 @@ export function ActionSheet({
   actions: ReadonlyArray<SheetAction | 'separator'>;
   onClose: () => void;
   closeLabel: string;
+  nativeClose?: boolean;
 }): ReactElement {
   /* 系统返回键关掉的就是这一层。三个调用点（规则行 / 资源行 / DNS 溢出）都只在打开时才渲染
      本组件 ⇒ 恒 `true`；登记住在组件里，故第四个调用点自动带上。 */
-  useDismissableLayer(true, onClose);
+  const layer = useDismissableLayer(true, onClose);
   const panel = useRef<HTMLDivElement>(null);
-  useSheetFocus(panel, true, onClose);
+  useSheetFocus(panel, true, onClose, { initialFocus: nativeClose ? '.mr-sheet-item:not(:disabled)' : undefined });
   return (
     <div
       className="mr-sheet-scrim"
@@ -1028,7 +1030,8 @@ export function ActionSheet({
     >
       <div ref={panel} tabIndex={-1} className="mr-sheet" onClick={(e) => e.stopPropagation()}>
         <div className="mr-sheet-grip" />
-        <SheetHeading title={title} onClose={onClose} closeLabel={closeLabel} titleClassName="mr-sheet-h" />
+        <SheetHeading title={title} onClose={onClose} closeLabel={closeLabel} titleClassName="mr-sheet-h"
+          pageLayer={nativeClose ? layer : undefined} />
         {body != null && <div className="mr-note">{body}</div>}
         {actions.map((action, i) =>
           action === 'separator' ? (

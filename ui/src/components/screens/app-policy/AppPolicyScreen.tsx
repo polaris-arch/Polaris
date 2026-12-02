@@ -7,7 +7,7 @@ import { appRuleForPick, appRuleDisabled } from './app-policy-logic';
  *
  * 原型 DOM（class/id/层级顺序对齐，样式全走 src/styles/prototype.css「APP POLICY」段，勿改该文件）：
  *   .screen#s-apppolicy
- *     .phead（标题 + 实验性 pill + .acts：.swt 总开关）
+ *     .phead（标题 + .acts：.swt 总开关与添加自定义应用）
  *     .app-summary（统计：应用数 + 跟随全局/指定节点/直连/阻断，四态用 <b> 非 .as-n）
  *     .rules-note#ap-wfp-note（Windows-only WFP 提示，纯 CSS data-os 门控）
  *     [新增] .mode-warn（预设加载失败兜底，无原型对应——见下）
@@ -20,7 +20,6 @@ import { appRuleForPick, appRuleDisabled } from './app-policy-logic';
  *         但那是禁区文件不删，见 styles/index.css 同题覆盖）
  *       #ap-content
  *         .ap-group（每类目一组，含 .ap-group-head 名称+计数 + .ap-group-body 承载卡片墙/列表）
- *         .ap-add（添加自定义应用）
  *
  * ⚠️ 策略选择控件**回退原型 `.app-pol`**（内联策略 pill，点击弹出 `.mini-menu`：3 个快速策略
  * 「默认代理/直连/阻断」+ 折叠式节点分组）——**弃**此前自造的 `.pol-tile/.pol-sel` 三瓦片
@@ -405,6 +404,17 @@ export function AppPolicyScreen() {
               }
             }}
           />
+          <button
+            type="button"
+            className="btn flow"
+            aria-label={t('appPolicy.addCustom')}
+            onClick={() => openDialog({ kind: 'app-add' })}
+          >
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8} aria-hidden="true">
+              <path d="M12 5v14M5 12h14" />
+            </svg>
+            <span>{t('common.add')}</span>
+          </button>
         </div>
       </div>
 
@@ -580,17 +590,6 @@ export function AppPolicyScreen() {
               );
             })
           )}
-
-          <button
-            type="button"
-            className="ap-add"
-            onClick={() => openDialog({ kind: 'app-add' })}
-          >
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8}>
-              <path d="M12 5v14M5 12h14" />
-            </svg>
-            <span>{t('appPolicy.addCustom')}</span>
-          </button>
         </div>
       </div>
     </section>

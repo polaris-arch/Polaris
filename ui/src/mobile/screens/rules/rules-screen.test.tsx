@@ -349,7 +349,6 @@ const appsMarkup = (
       policyGroups={APP_POLICY_GROUPS}
       policyOpenGroups={policyOpenGroups}
       onPolicyPick={() => {}}
-      onAddCustom={() => {}}
       onRemoveCustom={() => {}}
       removeConfirmingId={removeConfirmingId}
       errorOf={errorOf}
@@ -1628,9 +1627,10 @@ describe('⑪ DNS 段屏头 = 溢出 + 添加，两颗封顶（IA §1.2、§2.1�
   });
 
   it('流量和 DNS 分支共用更多及添加按钮，二级页入口由面板提供', () => {
-    expect([...ACTS.matchAll(/<button\b/g)]).toHaveLength(2);
-    expect([...ACTS.matchAll(/<MoreIcon\s*\/>/g)]).toHaveLength(1);
-    expect([...ACTS.matchAll(/<AddIcon\s*\/>/g)]).toHaveLength(1);
+    const routing = ACTS.split("(segment === 'traffic' || segment === 'dns')")[1] ?? '';
+    expect([...routing.matchAll(/<button\b/g)]).toHaveLength(2);
+    expect([...routing.matchAll(/<MoreIcon\s*\/>/g)]).toHaveLength(1);
+    expect([...routing.matchAll(/<AddIcon\s*\/>/g)]).toHaveLength(1);
     expect(ACTS, '网络场景入口直接摆在了屏头上 —— 它从 header overflow 进').not.toContain(
       'rules.networkProfile.entry',
     );

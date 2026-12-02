@@ -21,6 +21,7 @@
 import { useLayoutEffect, useRef, useState, type ReactElement, type ReactNode } from 'react';
 import { useDismissableLayer } from '../back-stack';
 import { SheetHeading } from '../SheetHeading';
+import { useSheetFocus } from '../use-sheet-focus';
 import { MobileInfo } from '../MobileInfo';
 import { revealSiblingGroup, useRevealAfterCommit } from '@/components/reveal';
 import { buildCselRows } from '@/components/dialogs/csel-logic';
@@ -259,15 +260,19 @@ export function ActionSheet({
   closeLabel,
   onBack,
   backLabel,
+  nativeClose = false,
 }: {
   sheet: SheetVM;
   onBack?: () => void;
   backLabel?: string;
   onClose: () => void;
   closeLabel: string;
+  nativeClose?: boolean;
 }): ReactElement {
   /* 系统返回键关掉的就是这一层。容器只在 `props.sheet !== null` 时渲染本组件 ⇒ 恒 `true`。 */
-  useDismissableLayer(true, onBack ?? onClose);
+  const layer = useDismissableLayer(true, onBack ?? onClose);
+  const panel = useRef<HTMLDivElement>(null);
+  useSheetFocus(panel, nativeClose, onBack ?? onClose, { initialFocus: '.mc-sheet-item:not(:disabled)' });
   const [openGroups, setOpenGroups] = useState<ReadonlySet<string>>(
     () => sheet.openGroups ?? NO_OPEN_GROUPS,
   );
@@ -306,9 +311,10 @@ export function ActionSheet({
          「手势不能起自内容」：点在面板本体上不冒泡到这里。 */
       onClick={onClose}
     >
-      <div className="mc-sheet" onClick={(e) => e.stopPropagation()}>
+      <div ref={panel} tabIndex={nativeClose ? -1 : undefined} className="mc-sheet" onClick={(e) => e.stopPropagation()}>
         <div className="mc-sheet-grip" />
         <SheetHeading title={sheet.title} onClose={onClose} closeLabel={closeLabel} titleClassName="mc-sheet-h"
+          pageLayer={nativeClose ? layer : undefined}
           leading={onBack && <button type="button" className="m-menu-back" onClick={onBack}>{backLabel}</button>} />
         {sheet.body !== undefined && <Note>{sheet.body}</Note>}
         <InlineError text={sheet.error} />
@@ -654,6 +660,7 @@ export interface ConnectionsViewProps {
 
   /** 当前打开的面板；`null` = 没有面板。 */
   sheet: SheetVM | null;
+  nativeSheetClose?: boolean;
   onCloseSheet: () => void;
   onBackSheet?: () => void;
 }
@@ -1013,6 +1020,7 @@ export function ConnectionsView(props: ConnectionsViewProps): ReactElement {
           /* 折叠态按「本次打开」重置（见 `SheetVM.resetKey`）：换面板 = 换 key = 重挂。 */
           key={props.sheet.resetKey ?? props.sheet.title}
           sheet={props.sheet}
+          nativeClose={props.nativeSheetClose}
           onClose={props.onCloseSheet}
           onBack={props.onBackSheet}
           backLabel={t("mobileActions.back")}

@@ -255,10 +255,10 @@ export const RULES_PARITY: ScreenParityRegister = {
       note: '切到列表视图。与上一条是同一颗二选一的另一半，走同一个 `Choice`（桌面那颗二选一按钮组的对位）。',
     },
     {
-      id: 'AppPolicyScreen.tsx|k:appPolicy.addCustom',
+      id: 'AppPolicyScreen.tsx|k:appPolicy.addCustom+common.add',
       disposition: {
         kind: 'ported',
-        mobile: { file: 'ui/src/mobile/screens/rules/AppsSegment.tsx', mustContain: 'onClick={onAddCustom}' },
+        mobile: { file: 'ui/src/mobile/screens/rules/RulesScreen.tsx', mustContain: "openMobileForm({ kind: 'app-add' })" },
       },
       note: '添加自定义应用。开表单宿主的 `app-add` 那一层（`forms/AppAddPanel`）：名称 + 资源标签（geosite 必填，那是这台设备上唯一有效的匹配面）+ emoji + 进程名，写腿走 `mutateConfigEntities` + `customAppPresets` 暂存闸门。',
     },

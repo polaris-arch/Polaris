@@ -1739,15 +1739,23 @@ export function MobileRulesScreen(): ReactElement {
           <div className="mr-head-tx">
             <h1 className="mr-title">{tr('mobileNav.rules')}</h1>
           </div>
-          <div className="mr-acts" data-ios-page-actions="" data-ios-page-id={segment}>
-            {/* 应用分流总开关：桌面也在屏头动作里，位置不变。 */}
+          {/* 流量与 DNS 共用同一对 UIKit 动作，切段时只变更点击行为。 */}
+          <div className="mr-acts" data-ios-page-actions=""
+            data-ios-page-id={segment === 'traffic' || segment === 'dns' ? 'routing' : segment}>
+            {/* 应用分流总开关和添加入口与桌面一样在屏头。 */}
             {segment === 'apps' && (
-              <Switch
-                id="mr-app-master"
-                checked={appMasterEnabled}
-                onChange={() => void toggleAppMaster()}
-                label={tr('appPolicy.masterTip')}
-              />
+              <>
+                <Switch
+                  id="mr-app-master"
+                  checked={appMasterEnabled}
+                  onChange={() => void toggleAppMaster()}
+                  label={tr('appPolicy.masterTip')}
+                />
+                <button type="button" className="mr-btn flow icon" data-ios-page-action="add"
+                  aria-label={tr('appPolicy.addCustom')} onClick={() => openMobileForm({ kind: 'app-add' })}>
+                  <AddIcon />
+                </button>
+              </>
             )}
             {/* 流量与 DNS 共用添加和更多。更多打开网络场景，DNS 另有服务器、分组入口。 */}
             {(segment === 'traffic' || segment === 'dns') && (
@@ -1852,7 +1860,6 @@ export function MobileRulesScreen(): ReactElement {
           onPolicyPick={(appId, pick, targetServerId) =>
             void handleAppPolicyPick(appId, pick, targetServerId)
           }
-          onAddCustom={() => openMobileForm({ kind: 'app-add' })}
           onRemoveCustom={requestRemoveCustomApp}
           removeConfirmingId={
             armed?.startsWith(APP_REMOVE_PREFIX) === true
@@ -1900,6 +1907,7 @@ export function MobileRulesScreen(): ReactElement {
       {/* 屏头溢出的底部面板：DNS 段三行（服务器 / 分组 / 网络场景），流量段一行（网络场景）。 */}
       {headSheet && (
         <ActionSheet
+          nativeClose
           title={tr(segment === 'dns' ? 'rules.dnsWorkspace.ariaLabel' : 'mobileRules.more')}
           actions={[
             ...(segment === 'dns'

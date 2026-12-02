@@ -36,6 +36,7 @@ struct TabNavigationSnapshot: Decodable {
             switch items.map(\.kind) {
             case [.back], [.close]: return true
             case [.more]: return selected == "connections"
+            case [.add]: return selected == "rules"
             case [.back, .add]: return selected == "rules"
             case [.add, .more]: return selected == "nodes" || selected == "rules"
             default: return false

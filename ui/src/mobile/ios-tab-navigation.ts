@@ -70,7 +70,11 @@ function readPageTarget(locked: boolean, selected: DestinationId): PageTarget | 
   const layer = topDismissableKey();
   const frame = window.__polarisIosViewport?.value;
   if (frame?.isPad !== false || locked || document.hidden || !currentDocumentId()) return;
-  const slot = pageActionSlot(selected, layer);
+  const group = pageActionSlot(selected, layer);
+  const apps = !layer && selected === 'rules' && group?.dataset.iosPageId === 'apps';
+  const slot = apps
+    ? group?.querySelector<HTMLButtonElement>('button[data-ios-page-action="add"]')
+    : group;
   if (!slot || slot.closest('[hidden], [inert]')) return;
   // Layers with their own Back key displace the page. A dialog without a key
   // can also cover a regular pushed page (for example the privacy overlay).
@@ -87,7 +91,7 @@ function readPageTarget(locked: boolean, selected: DestinationId): PageTarget | 
   const kinds = items.map(item => item.kind).join(',');
   if (layer) {
     if (kinds !== 'back' && kinds !== 'close' && !(selected === 'rules' && kinds === 'back,add')) return;
-  } else if (kinds !== (selected === 'connections' ? 'more' : 'more,add')) return;
+  } else if (kinds !== (apps ? 'add' : selected === 'connections' ? 'more' : 'more,add')) return;
 
   const rtl = document.documentElement.dir === 'rtl';
   const regions = frame.reservedRegions;
@@ -155,8 +159,8 @@ function useIosPageAction(locked: boolean, enabled: boolean, dialogOpen: boolean
       cancelAnimationFrame(frame);
       frame = 0;
       const target = readTarget();
-      // Root groups survive switches to segments with no actions.
-      const slot = target?.slot ?? pageActionSlot(context.current.selected, topDismissableKey()) ?? undefined;
+      // Keep observing the header when UIKit takes only one of its controls.
+      const slot = pageActionSlot(context.current.selected, topDismissableKey()) ?? undefined;
       if (slot !== observed) {
         buttonObserver.disconnect();
         if (slot) buttonObserver.observe(slot, {

@@ -97,8 +97,6 @@ export interface AppsSegmentProps {
   policyOpenGroups: ReadonlySet<string>;
   /** 落一档策略。`targetServerId` 只在「指定某个节点」时给。 */
   onPolicyPick: (appId: string, pick: AppPolicyWritablePick, targetServerId?: string | AutoSelectTarget) => void;
-  /** 添加一个自定义应用（开表单宿主的 `app-add` 那一层）。 */
-  onAddCustom: () => void;
   /** 删除一个自定义应用（预设 + 它的 appRule 同一事务，二次确认在容器）。 */
   onRemoveCustom: (appId: string) => void;
   /** 处于「再点一次即删」武装态的那个自定义应用（单点持有，同规则行 / 资源行）。 */
@@ -168,7 +166,6 @@ export function AppsSegment({
   policyGroups,
   policyOpenGroups,
   onPolicyPick,
-  onAddCustom,
   onRemoveCustom,
   removeConfirmingId,
   errorOf,
@@ -387,10 +384,6 @@ export function AppsSegment({
           ))
         )}
 
-        {/* ⑧ 添加自定义应用。开表单宿主的 `app-add` 那一层（`forms/AppAddPanel`）。 */}
-        <button type="button" className="mr-btn" onClick={onAddCustom}>
-          {t('appPolicy.addCustom')}
-        </button>
       </div>
 
       {/*

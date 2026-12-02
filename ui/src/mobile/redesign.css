@@ -279,7 +279,7 @@
 [data-ios-page-action-native]:not([data-ios-page-actions][data-ios-page-layer]) { visibility: hidden; }
 [data-ios-page-actions][data-ios-page-action-native]:not([data-ios-page-layer]),
 .mr-head[data-ios-page-action-native] > :is(button[data-ios-page-action], .mr-acts) { display: none; }
-:is(.ms-detail > header, .m-form-head, .mn-sheet-head) > [data-ios-page-action-native] {
+:is(.ms-detail > header, .m-form-head, .mn-sheet-head, .m-sheet-heading, .mr-acts) > [data-ios-page-action-native] {
   display: none !important; /* Override the Settings Back button's inline Web layout. */
 }
 :root[dir="rtl"] [data-ios-page-action="back"] svg { transform: scaleX(-1); }

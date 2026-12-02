@@ -346,9 +346,6 @@
 .ap-row .app-ico{ width:26px; height:26px; font-size:13px; border-radius:7px; }
 .ap-row-tx{ flex:1; min-width:0; display:flex; align-items:baseline; gap:8px; }
 .ap-row-tx b{ font-size:12.5px; font-weight:600; } .ap-row .ap-proc{ font-size:10.5px; color:hsl(var(--fg-faint)); font-family:var(--mono); }
-.ap-add{ display:flex; align-items:center; justify-content:center; gap:7px; width:100%; padding:11px; margin-top:12px;
-  border:1px dashed hsl(var(--hair)); border-radius:var(--r-md); color:hsl(var(--fg-dim)); font-size:12.5px; background:transparent; cursor:pointer; }
-.ap-add:hover{ border-color:hsl(var(--flow)/0.5); color:hsl(var(--flow-hi)); } .ap-add svg{ width:15px; }
 .ap-empty{ padding:24px; text-align:center; font-size:12.5px; color:hsl(var(--fg-faint)); }
 .ap-off-note{ display:flex; align-items:center; gap:8px; font-size:11.5px; color:hsl(var(--fg-dim));
   background:hsl(var(--surface-2)/0.5); border:1px solid hsl(var(--hair)); border-radius:var(--r-sm); padding:9px 12px; margin-bottom:14px; }

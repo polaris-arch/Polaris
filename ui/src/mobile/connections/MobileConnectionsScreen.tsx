@@ -1671,6 +1671,7 @@ export function MobileConnectionsScreen(): ReactElement {
       writeError={writeErrors['screen']}
       rowErrors={rowErrors}
       sheet={sheetVM}
+      nativeSheetClose={typeof sheet === 'string'}
       onCloseSheet={() => setSheet(null)}
       onBackSheet={sheet === null || sheet === 'overflow' || (typeof sheet === 'object' && 'row' in sheet) ? undefined : () => {
         if (typeof sheet === 'object' && 'pick' in sheet) setSheet({ rule: sheet.pick });
