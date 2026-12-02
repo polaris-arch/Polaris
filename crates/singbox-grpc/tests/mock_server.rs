@@ -47,6 +47,7 @@ type FrameScript<T> = Vec<Result<T, Status>>;
 /// mock server 状态：记录收到的调用 + 可配置的流行为。
 #[derive(Default)]
 struct MockState {
+    accepted_connections: AtomicU64,
     clash_mode: Arc<std::sync::Mutex<String>>,
     url_test_calls: Arc<std::sync::Mutex<Vec<String>>>,
     select_calls: Arc<std::sync::Mutex<Vec<(String, String)>>>,
@@ -62,6 +63,7 @@ struct MockState {
     default_log_level: Arc<std::sync::Mutex<Option<i32>>>,
     /// `SubscribeLog` 首帧回放的「核侧历史」（对应真核那 3000 行环）。
     log_history: Arc<std::sync::Mutex<Vec<daemon::log::Message>>>,
+    close_log_streams: std::sync::atomic::AtomicBool,
     /// `ClearLogs` 被调用的次数（验「清空必须两侧一起清」真的发到了核）。
     clear_logs_count: Arc<AtomicU64>,
     /// `SubscribeTaildropInbox` 每次订阅回放的收件箱快照（测试预置）。
@@ -695,6 +697,7 @@ impl StartedService for MockService {
         check_auth(&req, &self.secret)?;
         let (tx, rx) = tokio::sync::mpsc::channel(4);
         let history = self.state.log_history.lock().unwrap().clone();
+        let close = self.state.close_log_streams.load(Ordering::Relaxed);
         tokio::spawn(async move {
             let _ = tx
                 .send(Ok(daemon::Log {
@@ -717,7 +720,9 @@ impl StartedService for MockService {
                     .await;
                 tokio::time::sleep(Duration::from_millis(5)).await;
             }
-            tokio::time::sleep(Duration::from_secs(30)).await;
+            if !close {
+                tokio::time::sleep(Duration::from_secs(30)).await;
+            }
         });
         Ok(Response::new(ReceiverStream::new(rx)))
     }
@@ -773,7 +778,18 @@ async fn spawn_server(
         status_frames: Arc::new(AtomicU64::new(status_frames)),
         ts_status_frames: Arc::new(AtomicU64::new(0)),
     };
-    let incoming = tokio_stream::wrappers::TcpListenerStream::new(listener);
+    let incoming_state = state.clone();
+    let incoming = tokio_stream::StreamExt::map(
+        tokio_stream::wrappers::TcpListenerStream::new(listener),
+        move |connection| {
+            if connection.is_ok() {
+                incoming_state
+                    .accepted_connections
+                    .fetch_add(1, Ordering::Relaxed);
+            }
+            connection
+        },
+    );
     let handle = tokio::spawn(async move {
         let _ = Server::builder()
             .serve_with_incoming(StartedServiceServer::new(svc), incoming)
@@ -1144,6 +1160,60 @@ async fn subscribe_status_delivers_frames() {
         mems.push(s.memory);
     }
     assert_eq!(mems, vec![1000, 1001, 1002]);
+}
+
+#[tokio::test]
+async fn captured_observation_streams_share_the_authenticated_connection() {
+    let (addr, state, _server) = spawn_server(SECRET, 3).await;
+    state.close_log_streams.store(true, Ordering::Relaxed);
+    let client =
+        SingBoxApiClient::connect_captured(Endpoint::new("127.0.0.1", addr.port()), SECRET)
+            .await
+            .unwrap();
+    assert!(client.open_status_stream(1000).await.is_err());
+    assert!(client.open_log_stream().await.is_err());
+    client.first_groups_snapshot().await.unwrap();
+
+    let mut status = client.open_status_stream(1000).await.unwrap();
+    let mut log = client.open_log_stream().await.unwrap();
+    assert_eq!(status.message().await.unwrap().unwrap().memory, 1000);
+    assert!(log.message().await.unwrap().unwrap().reset);
+    tokio::time::timeout(Duration::from_secs(2), async {
+        while log.message().await.unwrap().is_some() {}
+    })
+    .await
+    .unwrap();
+    let mut reopened = client.open_log_stream().await.unwrap();
+    assert!(reopened.message().await.unwrap().unwrap().reset);
+    assert_eq!(state.accepted_connections.load(Ordering::Relaxed), 1);
+}
+
+#[tokio::test]
+async fn captured_observation_cannot_redial_after_its_connection_drops() {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let client = SingBoxApiClient::connect_captured(
+        Endpoint::new("127.0.0.1", listener.local_addr().unwrap().port()),
+        SECRET,
+    )
+    .await
+    .unwrap();
+    let bootstrap = {
+        let client = client.clone();
+        tokio::spawn(async move { client.first_groups_snapshot().await })
+    };
+    let (old_socket, _) = tokio::time::timeout(Duration::from_secs(2), listener.accept())
+        .await
+        .unwrap()
+        .unwrap();
+    drop(old_socket);
+    assert!(bootstrap.await.unwrap().is_err());
+    assert!(client.open_status_stream(1000).await.is_err());
+    assert!(client.open_log_stream().await.is_err());
+    assert!(
+        tokio::time::timeout(Duration::from_millis(100), listener.accept())
+            .await
+            .is_err()
+    );
 }
 
 #[tokio::test]

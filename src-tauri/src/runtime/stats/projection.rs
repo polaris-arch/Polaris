@@ -259,6 +259,7 @@ pub(super) struct ClosedHistory {
     cutoff_ns: i64,
     generation: u64,
     core_generation: Option<u64>,
+    observed_epoch: Option<String>,
     /// 仅同一核的 reset 回放可继承已冻结身份，换核后旧历史仍显示但不作身份来源。
     identity_ids_from_core: HashSet<String>,
 }
@@ -280,6 +281,17 @@ impl ClosedHistory {
         }
     }
 
+    pub(super) fn update_snapshot_for_source(
+        &self,
+        at: u64,
+        observed_epoch: Option<&str>,
+    ) -> ConnectionsClosedUpdate {
+        if self.observed_epoch.as_deref() == observed_epoch {
+            return self.update_snapshot(at);
+        }
+        ClosedHistory::default().update_snapshot(at)
+    }
+
     pub(super) fn clear(&mut self, cutoff_ns: i64) {
         self.entries.clear();
         self.identity_ids_from_core.clear();
@@ -291,6 +303,18 @@ impl ClosedHistory {
         if self.core_generation != Some(generation) {
             self.identity_ids_from_core.clear();
             self.core_generation = Some(generation);
+        }
+    }
+
+    pub(super) fn set_stream_source(&mut self, generation: u64, observed_epoch: Option<&str>) {
+        self.set_core_generation(generation);
+        if self.observed_epoch.as_deref() != observed_epoch {
+            // The provider may outlive multiple host-side proofs in one main
+            // generation. A new proof starts with its own Core replay.
+            self.observed_epoch = observed_epoch.map(str::to_owned);
+            self.entries.clear();
+            self.identity_ids_from_core.clear();
+            self.generation = self.generation.wrapping_add(1);
         }
     }
 

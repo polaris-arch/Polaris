@@ -22,8 +22,10 @@ use crate::runtime::proxy::ProxyRuntime;
 use super::gate::{StreamGate, StreamGateState};
 use super::projection::ClosedHistory;
 use super::relay::{
-    now_ms, now_ns, run_connections_stream, run_stats_stream, ConnectionStreamTaskContext,
+    broadcast_stream_event, now_ms, now_ns, run_connections_stream, run_stats_stream,
+    ConnectionStreamTaskContext,
 };
+use super::source::StreamTarget;
 use super::MAIN_WINDOW_LABEL;
 
 /// 一条运行中的后台 relay 任务（单例槽位的内容物）。
@@ -302,14 +304,14 @@ impl StatsRelay {
         //   **同一条**连接长驻流，见 [`run_connections_stream`]）；
         // - stats → `SubscribeStatus` 长驻流（EVENT_STATS_UPDATED，见 [`run_stats_stream`]）。
         // 全部 topic 必须覆盖：漏一条即对应视图永不收帧。
+        if topic == Topic::Closed {
+            self.emit_closed_snapshot(app, &proxy);
+        }
         match topic {
             Topic::Connections | Topic::Topology | Topic::Detail | Topic::Closed => {
                 self.ensure_connections_stream(app, proxy, config)
             }
             Topic::Stats => self.ensure_stats_stream(app, proxy, config),
-        }
-        if topic == Topic::Closed {
-            self.emit_closed_snapshot(app);
         }
     }
 
@@ -460,20 +462,27 @@ impl StatsRelay {
     }
 
     /// 新 closed 订阅者的即时 reset；读取 snapshot 与 emit 不允许 relay delta 插入其间。
-    fn emit_closed_snapshot(&self, app: &AppHandle) {
+    fn emit_closed_snapshot(&self, app: &AppHandle, proxy: &ProxyRuntime) {
         self.connection_lifecycle.external_commit(|| {
             let at = now_ms();
+            let target = StreamTarget::new(proxy, &proxy.status());
+            let epoch = target.as_ref().and_then(StreamTarget::observed_epoch);
             let update = self
                 .closed_history
                 .lock()
-                .map(|history| history.update_snapshot(at))
+                .map(|history| history.update_snapshot_for_source(at, epoch))
                 .unwrap_or(ConnectionsClosedUpdate {
                     reset: true,
                     connections: Vec::new(),
                     removed_ids: Vec::new(),
                     at,
                 });
-            broadcast(app, EVENT_CONNECTIONS_CLOSED, update);
+            let event = EVENT_CONNECTIONS_CLOSED;
+            if let Some(target) = target {
+                broadcast_stream_event(app, proxy, &target, event, update);
+            } else {
+                broadcast(app, event, update);
+            }
         });
     }
 

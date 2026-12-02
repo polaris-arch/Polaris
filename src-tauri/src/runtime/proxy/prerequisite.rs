@@ -174,9 +174,46 @@ pub(super) struct ReadyMainCore {
 #[cfg(target_os = "ios")]
 mod ios_measurement;
 #[cfg(target_os = "ios")]
+pub(crate) use ios_measurement::ColdIosMeasurement;
+#[cfg(target_os = "ios")]
 pub use ios_measurement::IosMeasurementStatus;
 #[cfg(target_os = "ios")]
-pub(super) use ios_measurement::{ios_measurement_start_capture, ColdIosMeasurement, IosReadyMain};
+pub(super) use ios_measurement::{ios_measurement_start_capture, IosReadyMain};
+
+#[cfg(any(target_os = "ios", test))]
+#[derive(Clone, Default)]
+pub(super) enum ObservedIosReadAttempt {
+    #[default]
+    Idle,
+    InFlight(u64),
+    RetryAfter(u64, std::time::Instant),
+}
+
+#[cfg(any(target_os = "ios", test))]
+impl ObservedIosReadAttempt {
+    pub(super) const RETRY_DELAY: std::time::Duration = std::time::Duration::from_secs(2);
+
+    pub(super) fn begin(&mut self, generation: u64, now: std::time::Instant) -> bool {
+        if matches!(self, Self::InFlight(current) if *current == generation)
+            || matches!(self, Self::RetryAfter(current, after) if *current == generation && *after > now)
+        {
+            return false;
+        }
+        *self = Self::InFlight(generation);
+        true
+    }
+
+    pub(super) fn finish(&mut self, generation: u64, now: std::time::Instant, available: bool) {
+        if !matches!(self, Self::InFlight(current) if *current == generation) {
+            return;
+        }
+        *self = if available {
+            Self::Idle
+        } else {
+            Self::RetryAfter(generation, now + Self::RETRY_DELAY)
+        };
+    }
+}
 
 impl ReadyMainCore {
     pub(super) fn is_committed(&self) -> bool {

@@ -418,9 +418,26 @@ fn core_log_relay_applies_privacy_floor_per_frame_and_guards_reset_history() {
         body.find("if !core_log_admits(level, floor, max) {")
             .expect("预筛锚点消失")
             < body
-                .find("let text = strip_core_log_decoration(")
-                .expect("剥除锚点消失"),
+                .find("forward_core_log_line(level, &m.message)")
+                .expect("转发锚点消失"),
         "级别预筛必须在剥除之前（放到之后 = 每条被丢的行照付两次堆分配，行为测试全绿）"
+    );
+    let source = module_code("runtime/proxy");
+    let forward =
+        crate::commands::guard_scan::top_level_fn_body(&source, "fn forward_core_log_line(");
+    assert!(forward.contains("let text = strip_core_log_decoration(message);"));
+    let observed = method_body(&source, "    pub(crate) fn spawn_observed_ios_core_log(");
+    assert!(observed.contains("proof.open_log_stream()"));
+    assert!(!observed.contains("subscribe_logs"));
+    assert!(observed.contains("while proof.is_observed_owner(&me)"));
+    assert!(observed.contains("if !proof.is_current(&me)"));
+    assert!(observed.contains("take_observed_ios_log_history"));
+    assert!(observed.contains("let floor = core_log_privacy_floor(me.privacy_mode_active());"));
+    assert!(
+        observed.find("core_log_admits(level, floor, max)").unwrap()
+            < observed
+                .find("forward_core_log_line(level, &m.message)")
+                .unwrap()
     );
     assert!(
         body.contains("if frame.reset {") && body.contains("if !history_pending {"),

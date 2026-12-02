@@ -87,8 +87,9 @@ pub fn spawn(app: AppHandle) {
     if crate::commands::updater::github_app_updates_supported() {
         spawn_auto_check_update(app.clone());
     }
-    spawn_helper_core_registration(app.clone());
-    spawn_exit_ip_probe(app);
+    #[cfg(not(target_os = "ios"))]
+    spawn_exit_ip_probe(&app);
+    spawn_helper_core_registration(app);
 }
 
 /// 3s：首次出口 IP 探测（上游 `IpInfoService` 启动腿，错开 2s 自动连接高峰）。
@@ -98,8 +99,8 @@ pub fn spawn(app: AppHandle) {
 /// 无条件跑：**未连核时探到的是本地直连出口**，那正是断开态状态栏该显示的真值（不是「无值」）。
 /// 排程/探测/广播全收在 `commands::misc::schedule_ipinfo_refresh`（与起核/热切/停核三点同一实现），
 /// 本处只负责「睡多久 + 调哪个既有编排」，不复制第二套逻辑。
-fn spawn_exit_ip_probe(app: AppHandle) {
-    crate::commands::misc::schedule_ipinfo_refresh(&app, EXIT_IP_PROBE_DELAY_MS);
+fn spawn_exit_ip_probe(app: &AppHandle) {
+    crate::commands::misc::schedule_ipinfo_refresh(app, EXIT_IP_PROBE_DELAY_MS);
 }
 
 /// 2s：启动时自动连接。走**既有命令** `proxy_start` 而非直接调 `ProxyRuntime::start`——命令层
@@ -119,8 +120,17 @@ fn spawn_auto_connect(app: AppHandle) {
         #[cfg(target_os = "ios")]
         {
             // Always reconcile the cold host, even if automatic Start is disabled.
-            let (can_start, ()) =
-                tokio::join!(state.proxy().reconcile_ios_session_on_startup(), delay);
+            let reconcile = async {
+                let can_start = state.proxy().reconcile_ios_session_on_startup().await;
+                if !state
+                    .proxy
+                    .activate_observed_ios_reads(&app, state.proxy.core_generation())
+                {
+                    spawn_exit_ip_probe(&app);
+                }
+                can_start
+            };
+            let (can_start, ()) = tokio::join!(reconcile, delay);
             if !can_start {
                 return;
             }

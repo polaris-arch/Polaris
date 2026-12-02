@@ -77,6 +77,9 @@ use std::time::Duration;
 use tonic::transport::Channel;
 use tonic::Request;
 
+pub type StatusFrames = tonic::Streaming<daemon::Status>;
+pub type LogFrames = tonic::Streaming<daemon::Log>;
+
 /// unary 调用 deadline：对齐 上游 `UNARY_DEADLINE_MS`（2000ms）。
 /// 核启动中（TCP accept 但 StartedService 方法尚未 serve）或 wedged 时 gRPC 永不返回 →
 /// UI Close/Close-All 按钮永久 spinner；2s deadline 保证必 settle（DEADLINE_EXCEEDED）。
@@ -747,6 +750,23 @@ impl SingBoxApiClient {
         reconnect::subscribe_status(self.target.clone(), self.secret.clone(), interval_ns, cfg)
     }
 
+    /// Open one status stream on this authenticated, captured connection.
+    pub async fn open_status_stream(&self, interval_ns: i64) -> Result<StatusFrames, ClientError> {
+        if !self.captured_transport_live() {
+            return Err(ClientError::Status(tonic::Status::unavailable(
+                "captured API connection is unavailable",
+            )));
+        }
+        let mut client = self.client();
+        let request = self.with_auth(Request::new(daemon::SubscribeStatusRequest {
+            interval: interval_ns,
+        }));
+        Ok(self
+            .unary(client.subscribe_status(request))
+            .await?
+            .into_inner())
+    }
+
     /// clash 等价：订阅 Connection 事件流（NEW/UPDATE/CLOSED 增量 + reset 全量重置）。
     /// 返回一个会**自动重连**的 tokio Stream。
     pub fn subscribe_connections(
@@ -804,6 +824,21 @@ impl SingBoxApiClient {
     /// FATAL）结构性不在本流里，只能从核 stderr 捞。别据本流的沉默判断「核没说过话」。
     pub fn subscribe_logs(&self, cfg: ReconnectConfig) -> ReconnectingStream<daemon::Log> {
         reconnect::subscribe_logs(self.target.clone(), self.secret.clone(), cfg)
+    }
+
+    /// Read this captured connection's log history and live frames without redialing.
+    pub async fn open_log_stream(&self) -> Result<LogFrames, ClientError> {
+        if !self.captured_transport_live() {
+            return Err(ClientError::Status(tonic::Status::unavailable(
+                "captured API connection is unavailable",
+            )));
+        }
+        let mut client = self.client();
+        let request = self.with_auth(Request::new(daemon::Empty {}));
+        Ok(self
+            .unary(client.subscribe_log(request))
+            .await?
+            .into_inner())
     }
 
     /// 清空核侧那 3000 行日志环（`ClearLogs`）。带 [`UNARY_DEADLINE`] deadline 保证必 settle。

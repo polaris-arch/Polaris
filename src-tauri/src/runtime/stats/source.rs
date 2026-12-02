@@ -1,18 +1,14 @@
-//! 两条长驻流的**传输层**，以及它唯一的平台分叉。
+//! 连接事件与状态订阅的传输层。
 //!
 //! `runtime/stats` 的其余部分（活动连接表、已结束历史环、四条 emit 闸门、签名去重、订阅门、
-//! 五条渲染层事件）在两个平台上是**同一份代码**。会分叉的只有「帧从哪来」：
+//! 五条渲染层事件）共用同一套处理。各平台选择以下订阅来源：
 //!
-//! | | 桌面 / iOS | Android |
+//! | 当前宿主已持有运行态 | iOS 冷宿主 | Android |
 //! |---|---|---|
-//! | 传输 | clash 管理 API 上的 daemon gRPC（loopback HTTP/2 + secret） | libbox `CommandClient`（**同进程** unix socket，无端口无 secret） |
-//! | 建流 | `SingBoxApiClient::connect` + `SubscribeConnections` / `SubscribeStatus` | Kotlin `PolarisVpnPlugin` 的 `connectionsOpen` / `statsOpen` |
-//! | 收帧 | 单会话连接事件流 / 自动重连状态流 | `connectionsPoll` / `statsPoll` 长轮询（游标交接） |
-//! | 帧形状 | `daemon::ConnectionEvents` / `daemon::Status` | 逐字段同形的 JSON（见 `BridgeConnection` 的头注） |
+//! | 管理 API gRPC，连接事件流和自动重连的状态流 | NE 会话确认后在已捕获的管理连接上开只读 RPC | libbox `CommandClient`（同进程 unix socket），经 Kotlin 开流和长轮询 |
+//! | `daemon::ConnectionEvents` / `daemon::Status` | 同一套 daemon 帧，事件携带确认代次 | 逐字段同形的 JSON（见 `BridgeConnection` 的头注） |
 //!
-//! 两侧的帧最后都变成同一对纯逻辑类型（`SingBoxConnectionEvents` / `SingBoxStatus`），
-//! 于是 `relay.rs` 的循环体两个平台共用一份 —— 「Android 上重新发明一套数据面」这件事从形态上
-//! 就不成立。
+//! 各来源最后交给 `relay.rs` 同一套逻辑类型：`SingBoxConnectionEvents` 和 `SingBoxStatus`。
 //!
 //! # 🔴 Android 的数据面**不经过管理 API**
 //!
@@ -49,7 +45,11 @@ use polaris_stats_engine::{SingBoxConnectionEvents, SingBoxStatus, StatsAggregat
 
 #[cfg(not(target_os = "android"))]
 use crate::runtime::proxy::runtime_config::api_handoff::{relay_cancelled, ApiRelayBorrow};
+#[cfg(target_os = "ios")]
+use crate::runtime::proxy::ColdIosMeasurement;
 use crate::runtime::proxy::{ProxyRuntime, ProxyStatus};
+#[cfg(target_os = "ios")]
+use std::sync::Arc;
 
 #[cfg(not(target_os = "android"))]
 use polaris_singbox_grpc::{
@@ -150,6 +150,72 @@ pub(super) fn stream_session_current(
     lifecycle_busy: bool,
 ) -> bool {
     stream_generation == current_generation && !lifecycle_busy && stream_still_valid(status, port)
+}
+
+/// The cold iOS host retains a verified read-only transport alongside the ordinary status.
+pub(super) struct StreamTarget {
+    pub(super) port: u16,
+    pub(super) generation: u64,
+    #[cfg(target_os = "ios")]
+    observed: Option<Arc<ColdIosMeasurement>>,
+}
+
+impl StreamTarget {
+    pub(super) fn new(proxy: &ProxyRuntime, status: &ProxyStatus) -> Option<Self> {
+        let _ = proxy;
+        let generation = status.main_generation;
+        if stream_ready(status) {
+            return Some(Self {
+                port: stream_port(status),
+                generation,
+                #[cfg(target_os = "ios")]
+                observed: None,
+            });
+        }
+        #[cfg(target_os = "ios")]
+        if let Some(observed) = proxy.ios_observed_read(generation) {
+            return Some(Self {
+                port: observed.api_port(),
+                generation,
+                observed: Some(observed),
+            });
+        }
+        None
+    }
+
+    pub(super) fn is_current(&self, proxy: &ProxyRuntime) -> bool {
+        #[cfg(target_os = "ios")]
+        if let Some(observed) = &self.observed {
+            return observed.is_current(proxy);
+        }
+        stream_session_current(
+            &proxy.status(),
+            self.port,
+            self.generation,
+            proxy.core_generation(),
+            proxy.core_lifecycle_busy(),
+        )
+    }
+
+    pub(super) fn observed_epoch(&self) -> Option<&str> {
+        #[cfg(target_os = "ios")]
+        if let Some(observed) = &self.observed {
+            return Some(observed.epoch());
+        }
+        None
+    }
+
+    pub(super) fn commit_snapshot<T>(
+        &self,
+        proxy: &ProxyRuntime,
+        apply: impl FnOnce() -> T,
+    ) -> Option<T> {
+        #[cfg(target_os = "ios")]
+        if let Some(observed) = &self.observed {
+            return observed.with_current(proxy, apply);
+        }
+        proxy.with_idle_core_generation(self.generation, apply)
+    }
 }
 
 /// 建流日志里的流标识（桌面 `port=NNNN`；Android 上没有端口这回事，别印一个假的 0）。
@@ -288,11 +354,29 @@ impl StatusFrame {
 /// Status 长驻流（同上）。
 pub(super) struct StatusStream {
     #[cfg(not(target_os = "android"))]
-    inner: ReconnectingStream<daemon::Status>,
+    inner: StatusInput,
     #[cfg(target_os = "android")]
     inner: android::Pump<StatusFrame>,
     #[cfg(not(target_os = "android"))]
     api_borrow: Option<ApiRelayBorrow>,
+}
+
+#[cfg(not(target_os = "android"))]
+enum StatusInput {
+    Reconnecting(ReconnectingStream<daemon::Status>),
+    #[cfg(target_os = "ios")]
+    Captured(polaris_singbox_grpc::tonic::Streaming<daemon::Status>),
+}
+
+#[cfg(not(target_os = "android"))]
+impl StatusInput {
+    async fn recv(&mut self) -> Option<(daemon::Status, bool)> {
+        match self {
+            Self::Reconnecting(stream) => stream.recv_with_reset().await,
+            #[cfg(target_os = "ios")]
+            Self::Captured(stream) => stream.message().await.ok()?.map(|status| (status, false)),
+        }
+    }
 }
 
 impl ConnectionsStream {
@@ -341,7 +425,7 @@ impl StatusStream {
     pub(super) async fn recv(&mut self) -> Option<StatusFrame> {
         #[cfg(not(target_os = "android"))]
         {
-            let (st, reset) = tokio::select! {_ = relay_cancelled(&self.api_borrow)=>None, v=self.inner.recv_with_reset()=>v}?;
+            let (st, reset) = tokio::select! {_ = relay_cancelled(&self.api_borrow)=>None, v=self.inner.recv()=>v}?;
             Some(StatusFrame {
                 status: super::relay::daemon_status_to_engine(&st),
                 observed_at_ms: crate::runtime::proxy::mono_now_ms(),
@@ -359,8 +443,21 @@ impl StatusStream {
 pub(super) async fn subscribe_connections(
     _config: &ConfigManager,
     proxy: &ProxyRuntime,
-    port: u16,
+    target: &StreamTarget,
 ) -> Result<Option<ConnectionsStream>, ConnectionStreamFailure> {
+    #[cfg(target_os = "ios")]
+    if let Some(observed) = &target.observed {
+        return observed
+            .open_connection_event_frames(super::CONNECTIONS_STREAM_INTERVAL_NS)
+            .await
+            .map(|inner| {
+                Some(ConnectionsStream {
+                    inner,
+                    api_borrow: None,
+                })
+            })
+            .map_err(Into::into);
+    }
     #[cfg(not(target_os = "android"))]
     {
         let api_borrow = proxy.runtime_api_relay_borrow();
@@ -371,7 +468,7 @@ pub(super) async fn subscribe_connections(
             biased;
             _ = relay_cancelled(&api_borrow) => return Ok(None),
             opened = async {
-                let client = read_management_client(proxy, port).await?;
+                let client = read_management_client(proxy, target.port).await?;
                 client.open_connection_event_frames(super::CONNECTIONS_STREAM_INTERVAL_NS).await
             } => opened,
         };
@@ -385,7 +482,7 @@ pub(super) async fn subscribe_connections(
     }
     #[cfg(target_os = "android")]
     {
-        let _ = (_config, proxy, port);
+        let _ = (_config, proxy, target);
         Ok(android::open_connections()
             .await
             .map(|inner| ConnectionsStream { inner }))
@@ -396,15 +493,26 @@ pub(super) async fn subscribe_connections(
 pub(super) async fn subscribe_status(
     _config: &ConfigManager,
     proxy: &ProxyRuntime,
-    port: u16,
+    target: &StreamTarget,
 ) -> Option<StatusStream> {
+    #[cfg(target_os = "ios")]
+    if let Some(observed) = &target.observed {
+        let stream = observed
+            .open_status_stream(super::STATS_STREAM_INTERVAL_NS)
+            .await
+            .ok()?;
+        return Some(StatusStream {
+            inner: StatusInput::Captured(stream),
+            api_borrow: None,
+        });
+    }
     #[cfg(not(target_os = "android"))]
     {
         let api_borrow = proxy.runtime_api_relay_borrow();
         if api_borrow.as_ref().is_some_and(|b| b.is_closed()) {
             return None;
         }
-        let client = match tokio::select! {_ = relay_cancelled(&api_borrow)=>return None, c=read_management_client(proxy,port)=>c}
+        let client = match tokio::select! {_ = relay_cancelled(&api_borrow)=>return None, c=read_management_client(proxy,target.port)=>c}
         {
             Ok(c) => c,
             Err(e) => {
@@ -414,13 +522,15 @@ pub(super) async fn subscribe_status(
         };
         Some(StatusStream {
             api_borrow,
-            inner: client
-                .subscribe_status(super::STATS_STREAM_INTERVAL_NS, ReconnectConfig::default()),
+            inner: StatusInput::Reconnecting(
+                client
+                    .subscribe_status(super::STATS_STREAM_INTERVAL_NS, ReconnectConfig::default()),
+            ),
         })
     }
     #[cfg(target_os = "android")]
     {
-        let _ = (_config, proxy, port);
+        let _ = (_config, proxy, target);
         android::open_status()
             .await
             .map(|inner| StatusStream { inner })

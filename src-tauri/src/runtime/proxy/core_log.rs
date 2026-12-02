@@ -13,6 +13,8 @@ use serde_json::Value;
 use tokio::io::{AsyncBufReadExt, BufReader};
 
 use super::startup::SINGBOX_STARTUP_LOG;
+#[cfg(target_os = "ios")]
+use super::ColdIosMeasurement;
 use super::TUN_ADDRESS_UNAVAILABLE_MSG;
 use super::{code, ProxyRuntime};
 
@@ -191,12 +193,7 @@ impl ProxyRuntime {
                                 filtered += 1;
                                 continue;
                             }
-                            let text = strip_core_log_decoration(&m.message);
-                            if text.is_empty() {
-                                continue;
-                            }
-                            log::log!(target: crate::logging::SING_BOX_TARGET, level, "{text}");
-                            forwarded += 1;
+                            forwarded += u64::from(forward_core_log_line(level, &m.message));
                         }
                     }
                     // ReconnectingStream 正常永不返 None（断开即重连）；真返 None = 内部终止 → 退场。
@@ -208,6 +205,73 @@ impl ProxyRuntime {
                     }
                     None => continue,
                 }
+            }
+        });
+    }
+
+    #[cfg(target_os = "ios")]
+    pub(crate) fn spawn_observed_ios_core_log(
+        self: &Arc<Self>,
+        generation: u64,
+        proof: Arc<ColdIosMeasurement>,
+    ) {
+        let me = Arc::clone(self);
+        tauri::async_runtime::spawn(async move {
+            if !proof.logs_enabled() {
+                return;
+            }
+            let invalidated = async {
+                while proof.is_observed_owner(&me) {
+                    tokio::time::sleep(std::time::Duration::from_secs(1)).await;
+                }
+            };
+            let relay = async {
+                let backoff = ReconnectConfig::default().backoff;
+                while proof.is_observed_owner(&me) {
+                    let opened = if proof.is_current(&me) {
+                        proof.open_log_stream().await.ok()
+                    } else {
+                        None
+                    };
+                    if let Some(mut stream) = opened {
+                        while let Ok(Some(frame)) = stream.message().await {
+                            if !proof.is_current(&me) {
+                                if frame.reset {
+                                    break;
+                                }
+                                continue;
+                            }
+                            if frame.reset {
+                                match me.take_observed_ios_log_history(generation, &proof) {
+                                    Some(true) => {}
+                                    Some(false) => continue,
+                                    None => break,
+                                }
+                            }
+                            let floor = core_log_privacy_floor(me.privacy_mode_active());
+                            let max = log::max_level();
+                            for m in &frame.messages {
+                                let level = core_log_level(m.level);
+                                if core_log_admits(level, floor, max) {
+                                    // A history frame can contain many lines.
+                                    // Keep the log sink outside the NE owner locks.
+                                    if !proof.is_current(&me) {
+                                        break;
+                                    }
+                                    forward_core_log_line(level, &m.message);
+                                }
+                            }
+                        }
+                    }
+                    // A new RPC uses the very same captured connection.
+                    tokio::time::sleep(backoff).await;
+                }
+            };
+            tokio::select! {
+                biased;
+                _ = me.wait_for_main_generation_change(generation) => {}
+                () = invalidated => {}
+                () = relay => {}
             }
         });
     }
@@ -278,6 +342,15 @@ impl ProxyRuntime {
         }
         kind
     }
+}
+
+fn forward_core_log_line(level: log::Level, message: &str) -> bool {
+    let text = strip_core_log_decoration(message);
+    if text.is_empty() {
+        return false;
+    }
+    log::log!(target: crate::logging::SING_BOX_TARGET, level, "{text}");
+    true
 }
 
 /// 核 stderr 转发腿 ⇄ `SubscribeLog` 流的交接闸。

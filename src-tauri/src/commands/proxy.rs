@@ -336,8 +336,11 @@ pub async fn proxy_remove_ios_vpn_profile(
 )]
 #[tauri::command]
 pub async fn proxy_get_status(
+    app: AppHandle,
     state: State<'_, AppRuntime>,
 ) -> Result<ApiResponse<ProxyStatus>, ()> {
+    #[cfg(not(target_os = "ios"))]
+    let _ = app;
     Ok(async {
         state.proxy().refresh_native_auto_observation().await;
         #[cfg(target_os = "ios")]
@@ -383,6 +386,9 @@ pub async fn proxy_get_status(
                     if matches!(phase, IosSystemVpnPhase::Ready) {
                         status.ios_measurement =
                             state.proxy().ios_measurement_status(status.main_generation);
+                        state
+                            .proxy
+                            .activate_observed_ios_reads(&app, status.main_generation);
                     }
                     status.ios_system_vpn = Some(phase);
                 }

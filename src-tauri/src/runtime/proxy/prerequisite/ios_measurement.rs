@@ -1,17 +1,24 @@
 //! Read-only measurement authority for an already-running iOS PacketTunnel.
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::sync::{atomic::AtomicBool, Arc, Weak};
+use std::sync::{
+    atomic::{AtomicBool, Ordering},
+    Arc, Weak,
+};
+use std::time::Instant;
 
 use polaris_config_engine::user_config::app_config::UserConfig;
-use polaris_singbox_grpc::{daemon::RuntimeIdentity, Endpoint, SingBoxApiClient};
+use polaris_singbox_grpc::{
+    daemon::RuntimeIdentity, ClientError, ConnectionEventFrames, Endpoint, LogFrames,
+    SingBoxApiClient, StatusFrames,
+};
 use serde_json::Value;
 use tauri_plugin_polaris_ios::{ColdMeasurementStart, ObservedSessionReceipt, ReadySessionReceipt};
 
 use super::super::{ProxyRuntime, ProxyStatus};
 use super::{
     digest, ios_measurement_targets, select_local_http_proxy, ActionBinding, MainPrerequisiteError,
-    NormalMainAction, ReadyMainCore, ReadyMainTicket,
+    NormalMainAction, ObservedIosReadAttempt, ReadyMainCore, ReadyMainTicket,
 };
 
 pub(in crate::runtime::proxy) enum IosReadyMain {
@@ -26,7 +33,7 @@ pub struct IosMeasurementStatus {
     pub(crate) epoch: String,
 }
 
-pub(in crate::runtime::proxy) struct ColdIosMeasurement {
+pub(crate) struct ColdIosMeasurement {
     generation: u64,
     session: ObservedSessionReceipt,
     saved: Weak<Value>,
@@ -39,9 +46,76 @@ pub(in crate::runtime::proxy) struct ColdIosMeasurement {
     probe_port: u16,
     pub(super) actual_id: String,
     pub(super) epoch: String,
+    consumers_started: AtomicBool,
 }
 
 impl ColdIosMeasurement {
+    pub(crate) fn with_current<T>(
+        &self,
+        proxy: &ProxyRuntime,
+        commit: impl FnOnce() -> T,
+    ) -> Option<T> {
+        proxy
+            .with_observed_ios_read(self.generation, |current| {
+                std::ptr::eq(current.as_ref(), self).then(commit)
+            })
+            .flatten()
+    }
+
+    pub(crate) fn is_current(&self, proxy: &ProxyRuntime) -> bool {
+        self.with_current(proxy, || ()).is_some()
+    }
+
+    /// A lease can remain open while an unrelated saved-config writer has the
+    /// commit lock. Every frame still needs the stronger current-proof check.
+    pub(crate) fn is_observed_owner(&self, proxy: &ProxyRuntime) -> bool {
+        proxy.core_generation() == self.generation
+            && self.client.captured_transport_live()
+            && self.saved.strong_count() != 0
+            && proxy.ios_ready_session.read().ok().is_some_and(|slot| {
+                slot.as_ref()
+                    .filter(|owner| owner.stop_target.is_none() && owner.stopped.is_none())
+                    .and_then(|owner| owner.measurement.as_deref())
+                    .is_some_and(|current| std::ptr::eq(current, self))
+            })
+    }
+
+    pub(crate) fn epoch(&self) -> &str {
+        &self.epoch
+    }
+
+    pub(crate) fn api_port(&self) -> u16 {
+        self.api_port
+    }
+
+    pub(crate) async fn open_status_stream(
+        &self,
+        interval_ns: i64,
+    ) -> Result<StatusFrames, ClientError> {
+        self.client.open_status_stream(interval_ns).await
+    }
+
+    pub(crate) async fn open_connection_event_frames(
+        &self,
+        interval_ns: i64,
+    ) -> Result<ConnectionEventFrames, ClientError> {
+        self.client.open_connection_event_frames(interval_ns).await
+    }
+
+    pub(crate) async fn open_log_stream(&self) -> Result<LogFrames, ClientError> {
+        self.client.open_log_stream().await
+    }
+
+    pub(crate) fn logs_enabled(&self) -> bool {
+        self.saved
+            .upgrade()
+            .is_some_and(|saved| !super::super::core_log::log_axes_from_config(&saved).1)
+    }
+
+    pub(crate) fn http_probe(&self) -> Option<super::LocalHttpProxy> {
+        select_local_http_proxy(0, Some(self.probe_port), None)
+    }
+
     fn belongs_to(
         &self,
         generation: u64,
@@ -84,6 +158,48 @@ impl ProxyRuntime {
     ) -> Result<ReadyMainTicket, MainPrerequisiteError> {
         let unknown = || MainPrerequisiteError::ReadyUnknown;
         let saved = self.config.current_snapshot().map_err(|_| unknown())?;
+        if binding.saved_digest != digest(&saved)? {
+            return Err(MainPrerequisiteError::ConfigurationChanged);
+        }
+        let proof = self.capture_observed_ios_read(generation, &saved).await?;
+        if binding.current_ios_exit {
+            binding.target_ids = vec![proof.actual_id.clone()];
+        }
+        if binding.action == NormalMainAction::ManualSpeedTest
+            && !matches!(binding.target_ids.as_slice(), [id] if id == &proof.actual_id && proof.targets.contains_key(id))
+        {
+            return Err(MainPrerequisiteError::TargetMissing);
+        }
+        let ticket = ReadyMainTicket {
+            core: Arc::new(ReadyMainCore {
+                generation,
+                saved_digest: binding.saved_digest.clone(),
+                emission_digest: proof.active.effective_digest.clone(),
+                diagnostic_secret_keys: BTreeSet::new(),
+                targets: Arc::clone(&proof.targets),
+                status: ProxyStatus {
+                    clash_api_port: proof.api_port,
+                    ..ProxyStatus::default()
+                },
+                api_secret: crate::runtime::management_api::clash_api_secret_in(&saved),
+                probe_ports: Vec::new(),
+                local_http_proxy: select_local_http_proxy(0, Some(proof.probe_port), None),
+                committed: AtomicBool::new(true),
+                ios_receipt: IosReadyMain::Observed(proof),
+            }),
+            binding,
+            api_view: None,
+        };
+        self.check_ready_main(&ticket)?;
+        Ok(ticket)
+    }
+
+    async fn capture_observed_ios_read(
+        &self,
+        generation: u64,
+        saved: &Arc<Value>,
+    ) -> Result<Arc<ColdIosMeasurement>, MainPrerequisiteError> {
+        let unknown = || MainPrerequisiteError::ReadyUnknown;
         let cached = self
             .ios_ready_session
             .read()
@@ -92,10 +208,12 @@ impl ProxyRuntime {
         let observation = tauri_plugin_polaris_ios::observe_current_measurement()
             .await
             .map_err(|_| unknown())?;
-        if observation.capture.saved_digest != binding.saved_digest
-            || observation.capture.saved_digest != digest(&saved)?
-        {
+        if observation.capture.saved_digest != digest(saved)? {
             return Err(MainPrerequisiteError::ConfigurationChanged);
+        }
+        let api_secret = crate::runtime::management_api::clash_api_secret_in(saved);
+        if api_secret.is_empty() {
+            return Err(unknown());
         }
         let active = RuntimeIdentity {
             incarnation: observation.incarnation,
@@ -104,18 +222,18 @@ impl ProxyRuntime {
         };
         let api_port = observation.capture.api_port;
         let previous_carrier = cached.as_ref().filter(|proof| {
-            proof.active == active
+            proof.session == observation.session
+                && proof.active == active
                 && proof.api_port == api_port
                 && proof.client.captured_transport_live()
         });
-        let api_secret = crate::runtime::management_api::clash_api_secret_in(&saved);
         let (client, binary_sha256) = if let Some(proof) = previous_carrier {
             (Arc::clone(&proof.client), proof.binary_sha256.clone())
         } else {
             let client = Arc::new(
                 SingBoxApiClient::connect_captured(
                     Endpoint::new("127.0.0.1", api_port),
-                    api_secret.clone(),
+                    api_secret,
                 )
                 .await
                 .map_err(|_| unknown())?,
@@ -139,22 +257,14 @@ impl ProxyRuntime {
             &active,
             observation.control_revision,
             &targets,
-            &saved,
+            saved,
         )
         .await?;
-        if binding.current_ios_exit {
-            binding.target_ids = vec![actual_id.clone()];
-        }
-        if binding.action == NormalMainAction::ManualSpeedTest
-            && !matches!(binding.target_ids.as_slice(), [id] if id == &actual_id && targets.contains_key(id))
-        {
-            return Err(MainPrerequisiteError::TargetMissing);
-        }
-        let proof = self.publish_ios_measurement(
+        self.publish_ios_measurement(
             ColdIosMeasurement {
                 generation,
                 session: observation.session,
-                saved: Arc::downgrade(&saved),
+                saved: Arc::downgrade(saved),
                 targets,
                 client,
                 active,
@@ -164,31 +274,10 @@ impl ProxyRuntime {
                 probe_port: observation.capture.probe_port,
                 actual_id,
                 epoch: uuid::Uuid::new_v4().to_string(),
+                consumers_started: AtomicBool::new(false),
             },
             cached.as_ref(),
-        )?;
-        let ticket = ReadyMainTicket {
-            core: Arc::new(ReadyMainCore {
-                generation,
-                saved_digest: binding.saved_digest.clone(),
-                emission_digest: proof.active.effective_digest.clone(),
-                diagnostic_secret_keys: BTreeSet::new(),
-                targets: Arc::clone(&proof.targets),
-                status: ProxyStatus {
-                    clash_api_port: proof.api_port,
-                    ..ProxyStatus::default()
-                },
-                api_secret,
-                probe_ports: Vec::new(),
-                local_http_proxy: select_local_http_proxy(0, Some(proof.probe_port), None),
-                committed: AtomicBool::new(true),
-                ios_receipt: IosReadyMain::Observed(proof),
-            }),
-            binding,
-            api_view: None,
-        };
-        self.check_ready_main(&ticket)?;
-        Ok(ticket)
+        )
     }
 
     fn publish_ios_measurement(
@@ -237,7 +326,7 @@ impl ProxyRuntime {
         Ok(proof)
     }
 
-    pub(super) async fn recheck_ios_measurement(
+    pub(crate) async fn recheck_ios_measurement(
         &self,
         proof: &Arc<ColdIosMeasurement>,
     ) -> Result<(), MainPrerequisiteError> {
@@ -295,23 +384,142 @@ impl ProxyRuntime {
     }
 
     pub(crate) fn ios_measurement_status(&self, generation: u64) -> Option<IosMeasurementStatus> {
-        self.current_ios_measurement(generation)
+        self.ios_observed_read(generation)
             .map(|proof| IosMeasurementStatus {
                 server_id: Some(proof.actual_id.clone()),
                 epoch: proof.epoch.clone(),
             })
     }
 
-    fn current_ios_measurement(&self, generation: u64) -> Option<Arc<ColdIosMeasurement>> {
+    pub(crate) fn ios_observed_read(&self, generation: u64) -> Option<Arc<ColdIosMeasurement>> {
+        self.with_observed_ios_read(generation, |proof| Arc::clone(proof))
+    }
+
+    fn with_observed_ios_read<T>(
+        &self,
+        generation: u64,
+        read: impl FnOnce(&Arc<ColdIosMeasurement>) -> T,
+    ) -> Option<T> {
         self.with_idle_core_generation(generation, || {
             self.config
                 .try_with_saved_commit(|saved| {
                     let slot = self.ios_ready_session.read().ok()?;
                     let owner = slot.as_ref()?;
+                    if owner.stop_target.is_some() {
+                        return None;
+                    }
                     let proof = owner.measurement.as_ref()?;
                     proof
                         .belongs_to(generation, saved, owner.live_observed_session())
-                        .then(|| Arc::clone(proof))
+                        .then(|| read(proof))
+                })
+                .ok()
+                .flatten()
+        })
+        .flatten()
+    }
+
+    pub(crate) fn activate_observed_ios_reads(
+        self: &Arc<Self>,
+        app: &tauri::AppHandle,
+        generation: u64,
+    ) -> bool {
+        if let Some(proof) = self.ios_observed_read(generation) {
+            if !proof.consumers_started.swap(true, Ordering::Relaxed) {
+                proof.client.on_captured_transport_closed(Arc::new(
+                    tauri_plugin_polaris_ios::notify_vpn_status_changed,
+                ));
+                if proof.logs_enabled() {
+                    self.spawn_observed_ios_core_log(generation, proof);
+                }
+                crate::commands::misc::schedule_ipinfo_refresh(app, 0);
+            }
+            return true;
+        }
+        let claim = self
+            .with_idle_core_generation(generation, || {
+                let mut slot = self.ios_ready_session.write().ok()?;
+                let owner = slot.as_mut().filter(|owner| owner.stop_target.is_none())?;
+                let live = owner.live_observed_session()?.clone();
+                let start = owner
+                    .observed_read_attempt
+                    .begin(generation, Instant::now());
+                Some((live, start))
+            })
+            .flatten();
+        let Some((live, start)) = claim else {
+            return false;
+        };
+        if start {
+            let runtime = Arc::clone(self);
+            let app = app.clone();
+            tauri::async_runtime::spawn(async move {
+                let capture = || async {
+                    let saved = runtime
+                        .config
+                        .current_snapshot()
+                        .map_err(|_| MainPrerequisiteError::ReadyUnknown)?;
+                    runtime.capture_observed_ios_read(generation, &saved).await
+                };
+                let acquire = async {
+                    let result = capture().await;
+                    // One short retry handles transitional Ready observations. Subsequent
+                    // failures wait for the next real Ready refresh, with a cooldown.
+                    if matches!(
+                        result,
+                        Err(MainPrerequisiteError::ReadyUnknown
+                            | MainPrerequisiteError::ApiViewStale)
+                    ) && runtime
+                        .sleep_unless_superseded(generation, ObservedIosReadAttempt::RETRY_DELAY)
+                        .await
+                    {
+                        let _ = capture().await;
+                    }
+                };
+                tokio::select! {
+                    () = runtime.wait_for_main_generation_change(generation) => return,
+                    () = acquire => {}
+                }
+                let available = runtime.ios_observed_read(generation).is_some();
+                let current = runtime.with_idle_core_generation(generation, || {
+                    let mut slot = runtime.ios_ready_session.write().ok()?;
+                    let owner = slot.as_mut()?;
+                    if owner.stop_target.is_some() || owner.live_observed_session() != Some(&live) {
+                        return None;
+                    }
+                    owner
+                        .observed_read_attempt
+                        .finish(generation, Instant::now(), available);
+                    Some(())
+                });
+                if available && current.flatten().is_some() {
+                    runtime.activate_observed_ios_reads(&app, generation);
+                }
+            });
+        }
+        true
+    }
+
+    pub(crate) fn take_observed_ios_log_history(
+        &self,
+        generation: u64,
+        proof: &Arc<ColdIosMeasurement>,
+    ) -> Option<bool> {
+        self.with_idle_core_generation(generation, || {
+            self.config
+                .try_with_saved_commit(|saved| {
+                    let mut slot = self.ios_ready_session.write().ok()?;
+                    let owner = slot.as_mut()?;
+                    if owner.stop_target.is_some()
+                        || !owner.has_measurement(proof)
+                        || !proof.belongs_to(generation, saved, owner.live_observed_session())
+                    {
+                        return None;
+                    }
+                    Some(!std::mem::replace(
+                        &mut owner.observed_log_history_read,
+                        true,
+                    ))
                 })
                 .ok()
                 .flatten()
@@ -321,7 +529,7 @@ impl ProxyRuntime {
 
     pub(crate) fn ios_measurement_display_context(&self) -> Option<(u64, String, String, String)> {
         let generation = self.core_generation();
-        self.current_ios_measurement(generation).map(|proof| {
+        self.ios_observed_read(generation).map(|proof| {
             (
                 generation,
                 proof.epoch.clone(),

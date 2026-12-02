@@ -2637,7 +2637,7 @@ const CFG_REGISTRY: &[CfgSite] = &[
     ("src-tauri/src/commands/proxy.rs", "target_os = \"android\"", 1, IosSide::DiffersRight, "Explicit rule-pattern admission uses Android CheckConfig; iOS has no isolated construction proof and cannot use JNI."),
     ("src-tauri/src/commands/proxy.rs", "target_os = \"ios\"", 1, IosSide::DiffersRight, "Rule-pattern admission explicitly reports unavailable on iOS; Android keeps its actual native checker."),
     ("src-tauri/src/commands/proxy.rs", "target_os = \"ios\"", 1, IosSide::DiffersRight, "Only iOS dispatches the VPN profile removal command to its Network Extension recovery path."),
-    ("src-tauri/src/commands/proxy.rs", "not(target_os = \"ios\")", 1, IosSide::DiffersRight, "Android and desktop keep the shared command registered and report that VPN profile removal is unavailable."),
+    ("src-tauri/src/commands/proxy.rs", "not(target_os = \"ios\")", 2, IosSide::DiffersRight, "Android and desktop report that VPN profile removal is unavailable and use no App handle when reading status."),
     ("src-tauri/src/runtime/proxy/android_bridge.rs", "any(target_os = \"android\", test)", 1, IosSide::DiffersRight, "Android lifecycle_observation is shared by native consumption and host state tests; iOS keeps its own NE lifecycle, not Android observation types."),
     ("src-tauri/src/runtime/proxy/lifecycle.rs", "target_os = \"android\"", 2, IosSide::DiffersRight, "Android core_running and writer_may_be_live add native-running observation and a conservative writer bit; iOS retains its existing NE/host status contract, not a new device proof."),
     ("src-tauri/src/runtime/proxy/lifecycle.rs", "not(target_os = \"android\")", 1, IosSide::DiffersRight, "Non-Android core_running preserves the existing ready-state source. Android adds JNI observation."),
@@ -2794,9 +2794,9 @@ const CFG_REGISTRY: &[CfgSite] = &[
     (
         "src-tauri/src/runtime/startup_tasks.rs",
         "not(target_os = \"ios\")",
-        1,
+        2,
         IosSide::DiffersRight,
-        "Android and desktop retain the original startup delay without Network Extension reconciliation.",
+        "Android and desktop retain the original startup delay and independent IP probe without Network Extension reconciliation.",
     ),
     // ── crates ──
     (
@@ -3114,77 +3114,44 @@ const CFG_REGISTRY: &[CfgSite] = &[
          2026-09-25（系统备份）由 11 增至 13：系统备份开关读/写的非 Android 桩，一律 `Err`、读侧不折成\
          `false`（变异锁 `non_android_system_backup_toggle_fails_honestly`）。",
     ),
-    // ── src-tauri：iOS 落在错的一侧（本批不改，解锁条件见表头）──
-
-
-
-
+    // The Android and iOS statistics transports have separate production entries.
+    // The iOS path still needs verification on a running PacketTunnel.
     (
         "src-tauri/src/runtime/stats/source.rs",
         "target_os = \"android\"",
         11,
-        IosSide::DiffersWrongToday,
-        "🔴 统计数据面的供数通道：Android 侧订 libbox 命令通道（进程内），\
-         非 Android 侧连 clash API 的 gRPC 管理口。iOS 落**非 Android 侧** ⇒ 去连一个\
-         `clash_api_port`，而 iOS 上核在扩展进程内、没有这个端口概念\
-         （`stream_ready` / `stream_port` / `stream_still_valid` 三条判据全部读它）。\
-         结果是五条 topic 全部无数据源，且**不报错**（流建不起来只表现为屏一直空着）。同上，本批不改。",
+        IosSide::DiffersUndecided,
+        "Android reads through the existing libbox commands. iOS uses the PacketTunnel management API from its verified session receipt.",
     ),
     (
         "src-tauri/src/runtime/stats/source.rs",
         "not(target_os = \"android\")",
-        15,
-        IosSide::DiffersWrongToday,
-        "🔴 上一条的孪生侧，含 `use polaris_singbox_grpc::{…}` 这条**导入**。\
-         iOS 落这一侧 ⇒ 编译期就会把整套 gRPC 客户端拖进 iOS 编译单元。新增3点为 relay_cancelled/ApiRelayBorrow 导入及 ConnectionsStream/StatusStream 的 api_borrow 字段，保持同一传输和取消边界；不因此宣称 iOS 供数已实现。同上，本批不改。",
+        19,
+        IosSide::DiffersUndecided,
+        "Desktop and managed iOS retain the gRPC relay borrow. A reopened iOS host instead reads status and connections on the fixed authenticated transport and classifies stream errors through the same gRPC path.",
     ),
     (
         "src-tauri/src/runtime/stats/source.rs",
         "any(target_os = \"android\", test)",
-        3,
-        IosSide::DiffersWrongToday,
-        "🔴 `STATS_LIBBOX_COMMAND` / `CONNECTIONS_LIBBOX_COMMAND` / `TOPIC_SOURCE` 三个常量 ——\
-         「哪条前端 topic 由哪个 libbox 通道供数」的声明。iOS 落**不在场**那一侧 ⇒ \
-         它将来接进程内核时，这张对应表在 iOS 编译单元里根本不存在，而契约门 A6 的双向对拍\
-         也就跟着不覆盖 iOS。同上，本批不改；改时这三条要与上面两条一起动。",
-    ),
-    (
-        "src-tauri/src/runtime/stats/source.rs",
-        "any(target_os = \"android\", test)",
-        2,
-        IosSide::DiffersWrongToday,
-        "🔴 `ConnectionFrame::SnapshotTooLarge` 变体与 `ConnectionFrame::from_native`（解码 Android 桥的 \
-         `snapshot_state` 0–3 分片态）。iOS 落**不在场**那一侧，与上一条三个 libbox 常量同族：\
-         将来接进程内核时这层分片解码在 iOS 编译单元里不存在。延续既有债，本批不改。",
-    ),
-    (
-        "src-tauri/src/runtime/stats/source.rs",
-        "not(target_os = \"android\")",
-        2,
-        IosSide::DiffersWrongToday,
-        "🔴 `ConnectionStreamFailure::Retry` 变体与 `From<ClientError>`（把管理 API 建流 / 收帧错误分成 \
-         `SnapshotTooLarge` 与 `Retry`）。依附同一条 gRPC 传输；iOS 落这一侧，与上面 15 处同族。\
-         不因编译到这一份就宣称 iOS 供数已实现。同上，本批不改。",
+        5,
+        IosSide::DiffersUndecided,
+        "The libbox command names and native connection frame decoder belong to the Android bridge and its host fixtures. iOS receives the corresponding gRPC frames.",
     ),
     (
         "src-tauri/src/runtime/stats/relay.rs",
         "any(target_os = \"android\", test)",
         1,
-        IosSide::DiffersWrongToday,
-        "🔴 `apply_connection_frame` 里消费 Android 桥 `SnapshotTooLarge` 帧的那一臂；非 Android 侧的超限\
-         经 `ConnectionStreamFailure` 报出。iOS 落非 Android 侧 ⇒ 走管理 API gRPC 那一份，\
-         与 `stats/source.rs` 同谓词各条同族：iOS 核在扩展进程内、没有管理端口，统计仍无供数。延续既有债，本批不改。",
+        IosSide::DiffersUndecided,
+        "Android reports oversized snapshots in its native frames. The iOS management API reports them as gRPC failures.",
     ),
     (
         "src-tauri/src/runtime/stats/relay.rs",
         "not(target_os = \"android\")",
         8,
-        IosSide::DiffersWrongToday,
-        "🔴 单会话连接事件流的重试腿：`wait_for_connection_retry` 退避、`retry_current` 复核 relay 借用、\
-         建流期间可被关门打断的 `select!`、`Retry` 两臂，以及 `transport_ended` 三处（同 Core 传输重试期间\
-         保留上一张完整表）。全部依附管理 API gRPC 传输；iOS 落这一侧，与 `stats/source.rs` 的\
-         `not(target_os = \"android\")` 同族。不因编译到这一份就宣称 iOS 供数已实现。同上，本批不改。",
+        IosSide::DiffersUndecided,
+        "The shared gRPC relay reopens streams for the current owner. During a same-owner retry the last complete snapshot stays available.",
     ),
+    // ── src-tauri：iOS 落在错的一侧（本批不改，解锁条件见表头）──
     (
         "src-tauri/src/runtime/stats/relay.rs",
         "target_os = \"android\"",
@@ -3730,7 +3697,7 @@ const CFG_REGISTRY: &[CfgSite] = &[
     ("src-tauri/src/runtime/proxy/prerequisite.rs", "all(test, not(target_os = \"ios\"))", 1, IosSide::WithAndroid, "原registry/mock依赖注入夹具只供host测试核同一个Mesh/Proxy实际gate、原producer和saved CAS。求值器test=false的release/debug两移动端同不编译；不发行iOS NE回执或owner事实。"),
     ("src-tauri/src/runtime/tailscale_login_core.rs", "not(target_os = \"ios\")", 3, IosSide::DiffersRight, "三个原start_attempt_inner非iOS局部分派保PC/Android独立登录路径；activate_pc_credential现另以非iOS且非Android谓词编译，PC仍原TSgate/Main负门/transient实际closure及captured generation/cancel/CAS。Android实际scoped消费者另列，Unknown仍拒写且empty JNI ACK不证明writer终态；iOS保原normal NE custody/Ready/Stop，不借其它producer提供清理证明。"),
     ("src-tauri/src/runtime/tailscale_login_core.rs", "target_os = \"ios\"", 3, IosSide::DiffersRight, "三个原normal-main登录局部只服务iOS已有credential scope的同attempt准入：原origin custody/managed lease与TSgate、真实Main负门/其它attempt关闭后，同captured generation/cancel CAS提交实际文档，原normalStart以实际新digest取得Ready。hot Logout只消费原live Ready而不冷起核，cold先停用旧key再同pipeline启动无key保存文档；Android原JNI temporary producer独立保留。该源码登记不签iOS编译、SDK运行、授权成功或NoOwner。"),
-    ("src-tauri/src/runtime/proxy/prerequisite.rs", "any(target_os = \"ios\", test)", 2, IosSide::DiffersRight, "本次新增的冷测量目标投影在 iOS 起核及 host 用例读取实际入站和出站；Logout入口使用的纯冷/热判据供iOS真实consumer与host测试；test=false release/debug均iOS=true Android=false，host test inclusion不是平台运行证明。原LocalStart未闭合且ready缺失/未committed两种running值都Unknown，不先Stop后伪cold；已committed live沿原ticket/digest/target校验，Observed冷恢复沿原prepare，公共login/replacement producer不改。"),
+    ("src-tauri/src/runtime/proxy/prerequisite.rs", "any(target_os = \"ios\", test)", 4, IosSide::DiffersRight, "iOS 和 host 用例共用冷测量目标、Logout 冷热判据及只读重证的单飞与退避。原 LocalStart 如未确认则仍为 Unknown，正常 Ready 沿原票据校验，重证不赋予启停或写权限。"),
     ("src-tauri/src/runtime/mesh.rs", "target_os = \"android\"", 1, IosSide::DiffersRight, "Android Logout分派到同原Main或Login私有custody、完整writer family与同原Entry target reservation后消费严格认证FileStore退休/CAS；Unknown仍零写，不消费ordinary JNI ACK。iOS命令先return原normal NE/G消费者，PC保持原gate/main-negative/actualchild腿；这里只登记源码平台分派，未签实际Android SDK/运行或NoOwner。"),
     ("src-tauri/src/runtime/tailscale_login_core.rs", "target_os = \"android\"", 2, IosSide::DiffersWrongToday, "新增credential事务在close旧entry/激活之前拒无scoped proof，另一个拒把empty JNI close ACK用于promoted-CAS补偿；逐点两处Android拒绝正确、零FS写/零补偿。相同(file,predicate)旧8站点仍含iOS不适用的桌面独立producer，原组级WrongToday保持，新2仅保守同组计数，并非新增两处iOS运行错误或新架构错误；旧8理由不改，既有iOS正常Main和Androidlegacy login不受此拒绝。真实Androidadapter未交付，守卫不提供NoOwner。"),
     // Keyless account switch: one const decides whether the backend transaction owns identity replacement.
@@ -4387,9 +4354,9 @@ const CFG_REGISTRY: &[CfgSite] = &[
     (
         "src-tauri/src/runtime/proxy.rs",
         "target_os = \"ios\"",
-        2,
+        3,
         IosSide::DiffersRight,
-        "Cold PacketTunnel measurement status has a separate read-only identity.",
+        "Cold PacketTunnel measurement status and its readers share a separate read-only identity.",
     ),
     (
         "src-tauri/src/runtime/proxy/management_api.rs",
@@ -4408,9 +4375,9 @@ const CFG_REGISTRY: &[CfgSite] = &[
     (
         "src-tauri/src/runtime/proxy/prerequisite.rs",
         "target_os = \"ios\"",
-        10,
+        11,
         IosSide::DiffersRight,
-        "A confirmed cold iOS session grants current-node speed and network diagnostics through a native read-only ticket. The ticket grants no Start, Stop, or writer authority.",
+        "A confirmed cold iOS session supplies statistics, log history, the current exit and explicit diagnostics through a read-only proof. It grants no Start, Stop, or writer authority.",
     ),
     (
         "src-tauri/src/runtime/proxy/startup.rs",
@@ -4551,6 +4518,34 @@ const CFG_REGISTRY: &[CfgSite] = &[
         1,
         IosSide::DiffersRight,
         "Host tests exercise the iOS writer's actual activation and pause settlement.",
+    ),
+    (
+        "src-tauri/src/commands/misc/ipinfo.rs",
+        "target_os = \"ios\"",
+        4,
+        IosSide::DiffersRight,
+        "Use the verified surviving PacketTunnel's existing HTTP probe and owner fence when scheduling exit IP reads.",
+    ),
+    (
+        "src-tauri/src/commands/misc/ipinfo.rs",
+        "not(target_os = \"ios\")",
+        1,
+        IosSide::DiffersRight,
+        "Keep the regular scheduled exit IP path on Android and desktop.",
+    ),
+    (
+        "src-tauri/src/runtime/proxy/core_log.rs",
+        "target_os = \"ios\"",
+        2,
+        IosSide::DiffersRight,
+        "An observed PacketTunnel may stream matching log history and increments through its captured connection.",
+    ),
+    (
+        "src-tauri/src/runtime/stats/source.rs",
+        "target_os = \"ios\"",
+        12,
+        IosSide::DiffersRight,
+        "The legacy VPN observation supplies a captured, read-only source and an epoch for iOS traffic and connection events.",
     ),
 ];
 
@@ -5217,18 +5212,20 @@ const IOS_SIDE_CENSUS: &[(&str, usize)] = &[
     // Apple installation-source lookup and app update routing add three iOS-specific sites.
     // The tailnet handoff and pause receipt paths add four iOS-specific sites.
     // Legacy Tailnet handoff adds four iOS-specific roster, proof and logout sites.
-    ("DiffersRight", 546),
+    // A cold iOS host reuses its proved PacketTunnel for stats, logs and exit IP reads.
+    ("DiffersRight", 571),
     // Plan-first node edits add two sites whose iOS side needs device evidence:
     // save-only beside pending changes (server.rs) and immediate deferred deletions
     // while stopped, now shared by every offline edit in runtime_config.rs.
     // Stopped-core Apply and full config switches keep the same Android exception
     // (runtime_config.rs, hot_switch.rs).
-    ("DiffersUndecided", 30),
+    // Live PacketTunnel statistics, selection and stream recovery still need Apple verification.
+    ("DiffersUndecided", 74),
     // Saved temporary-core concurrency adds three group members; no old debt is repaid.
     // Bounded connection snapshots add 15 stats transport sites to the existing stats
     // debt family: relay.rs (1 + 8 + 2) and source.rs (2 + 2). No old debt is repaid
     // and no iOS compile or device evidence is claimed.
-    ("DiffersWrongToday", 155),
+    ("DiffersWrongToday", 113),
     // b84e adds eight explicitly same-side cfg sites (1 + 4 + 2 + 1).
     // TLS presentation adds five more: core_info (1 + 1), core_identity (2),
     // and tls_capabilities (1). eval_cfg checks Android/iOS in release/debug.
@@ -5397,22 +5394,12 @@ const IOS_DEBT_SITES: &[(&str, &str, usize)] = &[
     (
         "src-tauri/src/runtime/stats/source.rs",
         "any(target_os = \"android\", test)",
-        2,
-    ),
-    (
-        "src-tauri/src/runtime/stats/source.rs",
-        "any(target_os = \"android\", test)",
-        3,
+        5,
     ),
     (
         "src-tauri/src/runtime/stats/source.rs",
         "not(target_os = \"android\")",
-        2,
-    ),
-    (
-        "src-tauri/src/runtime/stats/source.rs",
-        "not(target_os = \"android\")",
-        15,
+        19,
     ),
     (
         "src-tauri/src/runtime/stats/source.rs",

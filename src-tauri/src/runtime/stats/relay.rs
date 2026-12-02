@@ -249,16 +249,28 @@ pub(super) fn traffic_availability_changed(prev: Option<bool>, now: bool) -> boo
     prev != Some(now)
 }
 
-/// 起停入口会先推进核世代，`status.running` 则要等停核桥回执才清。
-/// 同时核对两者，避免关闭中的旧帧被当作运行期真值。
-fn stream_session_current(proxy: &ProxyRuntime, port: u16, generation: u64) -> bool {
-    source::stream_session_current(
-        &proxy.status(),
-        port,
-        generation,
-        proxy.core_generation(),
-        proxy.core_lifecycle_busy(),
-    )
+#[derive(Clone, serde::Serialize)]
+struct ObservedEvent<'a, T> {
+    #[serde(rename = "iosMeasurementEpoch")]
+    epoch: &'a str,
+    #[serde(flatten)]
+    payload: T,
+}
+
+pub(super) fn broadcast_stream_event<T: serde::Serialize + Clone>(
+    app: &AppHandle,
+    proxy: &ProxyRuntime,
+    target: &source::StreamTarget,
+    name: &str,
+    payload: T,
+) {
+    if let Some(epoch) = target.observed_epoch() {
+        if target.is_current(proxy) {
+            broadcast(app, name, ObservedEvent { epoch, payload });
+        }
+    } else {
+        broadcast(app, name, payload);
+    }
 }
 
 #[cfg(not(target_os = "android"))]
@@ -378,7 +390,7 @@ pub(super) async fn run_connections_stream(
     let mut last_sig: Option<String> = None;
     let mut offline_sent = false;
     let mut offline_detail_was_open = false;
-    let mut oversized_at = None;
+    let mut oversized_at: Option<(u64, u64, Option<String>)> = None;
     // 每个连接任务出生即欠一帧新代 reset；编号来自跨任务 owner，不随此 future 重建而回退。
     if !begin_detail_generation(&lifecycle, task_epoch, &mut detail_pending) {
         return;
@@ -403,7 +415,7 @@ pub(super) async fn run_connections_stream(
         //    （`aggregate?.hosts ?? []`），且「无连接」正是核停着时的真相；核一起来建流即
         //    `last_sig = None` 自愈。**待真机确认**：`null` 态与空帧态的占位文案/骨架是否真的同形。
         let status = proxy.status();
-        if !source::stream_ready(&status) {
+        let Some(target) = source::StreamTarget::new(&proxy, &status) else {
             if !offline_sent {
                 let Some(sig) = lifecycle.commit(task_epoch, || {
                     let sig = offline_aggregate_frame(&last_sig, now_ms(), |agg| {
@@ -452,34 +464,44 @@ pub(super) async fn run_connections_stream(
             offline_detail_was_open = detail_open;
             tokio::time::sleep(PARK_RECHECK_INTERVAL).await;
             continue;
-        }
+        };
 
-        // ③ 建流（传输层的平台分叉是**唯一**的分叉，见 [`super::source`]：桌面 = 管理 API 上的
-        //    daemon gRPC，Android = 本进程内的 libbox 命令通道。以下整个循环体两个平台共用一份）。
-        let port = source::stream_port(&status);
-        let generation = proxy.core_generation();
-        if !stream_session_current(&proxy, port, generation) {
+        // ③ 按当前的 Core 或原生已确认会话建流，见 [`super::source`]。
+        let generation = target.generation;
+        let still_current = || target.is_current(&proxy);
+        if !still_current() {
             continue;
         }
         #[cfg(not(target_os = "android"))]
         let retry_current = || {
-            stream_session_current(&proxy, port, generation)
-                && !proxy
-                    .runtime_api_relay_borrow()
-                    .is_some_and(|b| b.is_closed())
+            still_current()
+                && (target.observed_epoch().is_some()
+                    || !proxy
+                        .runtime_api_relay_borrow()
+                        .is_some_and(|b| b.is_closed()))
         };
         let snapshot_key = (generation, *gate.state.epoch.borrow());
-        if oversized_at == Some(snapshot_key) {
+        if oversized_at
+            .as_ref()
+            .is_some_and(|(generation, demand, epoch)| {
+                (*generation, *demand) == snapshot_key
+                    && epoch.as_deref() == target.observed_epoch()
+            })
+        {
             tokio::time::sleep(PARK_RECHECK_INTERVAL).await;
             continue;
         }
         let mut park_oversized = |gate: &StreamGate, pending: &mut PendingDetailUpdate| {
             log::warn!("连接流：快照超过传输大小上限");
-            oversized_at = Some(snapshot_key);
+            oversized_at = Some((
+                snapshot_key.0,
+                snapshot_key.1,
+                target.observed_epoch().map(str::to_owned),
+            ));
             let demand_epoch = *gate.state.epoch.borrow();
             if demand_epoch != snapshot_key.1
                 || !gate.topic_open(Topic::Detail)
-                || !stream_session_current(&proxy, port, generation)
+                || !still_current()
                 || !begin_detail_generation(&lifecycle, task_epoch, pending)
             {
                 return;
@@ -490,14 +512,12 @@ pub(super) async fn run_connections_stream(
                 else {
                     return;
                 };
-                if *gate.state.epoch.borrow() == demand_epoch
-                    && stream_session_current(&proxy, port, generation)
-                {
-                    broadcast(&app, EVENT_CONNECTIONS_DETAIL, update);
+                if *gate.state.epoch.borrow() == demand_epoch && still_current() {
+                    broadcast_stream_event(&app, &proxy, &target, EVENT_CONNECTIONS_DETAIL, update);
                 }
             });
         };
-        let open = source::subscribe_connections(&config, &proxy, port);
+        let open = source::subscribe_connections(&config, &proxy, &target);
         #[cfg(not(target_os = "android"))]
         let opened = tokio::select! {
             biased;
@@ -522,7 +542,7 @@ pub(super) async fn run_connections_stream(
                 continue;
             }
         };
-        if !stream_session_current(&proxy, port, generation) {
+        if !still_current() {
             continue;
         }
         // 只在建流时读运行核起核快照；NEW 入表冻结名称。磁盘保存/暂存不会改旧连接。
@@ -537,7 +557,7 @@ pub(super) async fn run_connections_stream(
                 table.set_named_rules(named_rules);
                 drop(table);
                 if let Ok(mut history) = closed_history.lock() {
-                    history.set_core_generation(generation);
+                    history.set_stream_source(generation, target.observed_epoch());
                 }
             })
             .is_none()
@@ -568,14 +588,14 @@ pub(super) async fn run_connections_stream(
         let mut awaiting_snapshot = true;
         #[cfg(not(target_os = "android"))]
         let mut transport_ended = false;
-        log::debug!("连接流已订阅（{}）", source::stream_label(port));
+        log::debug!("连接流已订阅（{}）", source::stream_label(target.port));
 
         // ④ 流循环。
         loop {
             if stop.load(Ordering::Relaxed) {
                 return;
             }
-            if !stream_session_current(&proxy, port, generation) {
+            if !still_current() {
                 break;
             }
             // 下次该醒的时刻：两条 emit 的到期时间与核状态复核周期取最小。
@@ -594,7 +614,7 @@ pub(super) async fn run_connections_stream(
             tokio::select! {
                 frame = stream.recv() => match frame {
                     Ok(Some(frame)) => {
-                        if !stream_session_current(&proxy, port, generation) {
+                        if !still_current() {
                             break;
                         }
                         let Some(change) = lifecycle.commit(task_epoch, || {
@@ -627,7 +647,7 @@ pub(super) async fn run_connections_stream(
                                 )
                             };
                             if finishing {
-                                return proxy.with_idle_core_generation(generation, apply).unwrap_or(Err(()));
+                                return target.commit_snapshot(&proxy, apply).unwrap_or(Err(()));
                             }
                             apply()
                         }) else {
@@ -691,7 +711,7 @@ pub(super) async fn run_connections_stream(
                 () = tokio::time::sleep(due) => {}
             }
 
-            if !stream_session_current(&proxy, port, generation) {
+            if !still_current() {
                 break;
             }
             if awaiting_snapshot {
@@ -736,7 +756,18 @@ pub(super) async fn run_connections_stream(
                         // 搜索态不能拿有损 Top-N 的签名当完整表变更信号：两条隐藏连接一进一出时，
                         // total 与 Top-N 都可能不变。单独发一个小信号，让前端仅在非空查询时重查完整表；
                         // 正常图仍由下方签名去重，不增加 Sankey 重渲。
-                        broadcast(&app, EVENT_CONNECTIONS_TOPOLOGY_CHANGED, now_ms());
+                        let at = now_ms();
+                        if target.observed_epoch().is_some() {
+                            broadcast_stream_event(
+                                &app,
+                                &proxy,
+                                &target,
+                                EVENT_CONNECTIONS_TOPOLOGY_CHANGED,
+                                serde_json::json!({ "at": at }),
+                            );
+                        } else {
+                            broadcast(&app, EVENT_CONNECTIONS_TOPOLOGY_CHANGED, at);
+                        }
                         if agg_open {
                             let agg = active_connections
                                 .lock()
@@ -745,7 +776,13 @@ pub(super) async fn run_connections_stream(
                             // 签名去重（issue #227）：拓扑载荷是 host/出口计数，连接风暴下内容常不变。
                             // 闸门挡的是频率，去重挡的是「频率之内但内容没变」的那些帧，两者不重叠。
                             if let Some(sig) = signature_changed(&agg, &last_sig) {
-                                broadcast(&app, EVENT_CONNECTIONS_AGGREGATE, agg);
+                                broadcast_stream_event(
+                                    &app,
+                                    &proxy,
+                                    &target,
+                                    EVENT_CONNECTIONS_AGGREGATE,
+                                    agg,
+                                );
                                 last_sig = Some(sig);
                             }
                         }
@@ -763,7 +800,13 @@ pub(super) async fn run_connections_stream(
                                 .lock()
                                 .unwrap_or_else(std::sync::PoisonError::into_inner);
                             if let Some(update) = detail_pending.take_update(&table, now_ms()) {
-                                broadcast(&app, EVENT_CONNECTIONS_DETAIL, update);
+                                broadcast_stream_event(
+                                    &app,
+                                    &proxy,
+                                    &target,
+                                    EVENT_CONNECTIONS_DETAIL,
+                                    update,
+                                );
                             }
                         })
                         .is_none()
@@ -785,7 +828,13 @@ pub(super) async fn run_connections_stream(
                             if let Ok(history) = closed_history.lock() {
                                 if let Some(update) = closed_pending.take_update(&history, now_ms())
                                 {
-                                    broadcast(&app, EVENT_CONNECTIONS_CLOSED, update);
+                                    broadcast_stream_event(
+                                        &app,
+                                        &proxy,
+                                        &target,
+                                        EVENT_CONNECTIONS_CLOSED,
+                                        update,
+                                    );
                                 }
                             }
                         })
@@ -801,7 +850,7 @@ pub(super) async fn run_connections_stream(
             }
 
             // 核停 / 换端口（换核、重启动态口）→ 断流重来。
-            if !stream_session_current(&proxy, port, generation) {
+            if !still_current() {
                 break;
             }
         }
@@ -939,7 +988,7 @@ pub(super) async fn run_stats_stream(
         // ② 核未运行 → 不碰 gRPC，推一帧清零态（只在进入该态时推一次；核停着重复推相同空帧
         //    只会让渲染端白重渲）。
         let status = proxy.status();
-        if !source::stream_ready(&status) {
+        let Some(target) = source::StreamTarget::new(&proxy, &status) else {
             if unavailable_running != Some(status.running) {
                 let stats = offline_stats_frame();
                 let event = if status.running {
@@ -956,19 +1005,19 @@ pub(super) async fn run_stats_stream(
             meter.reset(); // 停核 = 旧基线作废（核回来是新的一条生命线，累计从 0 重来）
             tokio::time::sleep(PARK_RECHECK_INTERVAL).await;
             continue;
-        }
+        };
 
         // ③ 建流（平台分叉见 [`super::source`]，理由与连接流那条逐字相同）。
-        let port = source::stream_port(&status);
-        let generation = proxy.core_generation();
-        if !stream_session_current(&proxy, port, generation) {
+        let generation = target.generation;
+        let still_current = || target.is_current(&proxy);
+        if !still_current() {
             continue;
         }
-        let Some(mut stream) = source::subscribe_status(&config, &proxy, port).await else {
+        let Some(mut stream) = source::subscribe_status(&config, &proxy, &target).await else {
             tokio::time::sleep(PARK_RECHECK_INTERVAL).await;
             continue;
         };
-        if !stream_session_current(&proxy, port, generation) {
+        if !still_current() {
             continue;
         }
         // 新流 = 新的一份真相：速率基线在此刻作废。
@@ -978,21 +1027,21 @@ pub(super) async fn run_stats_stream(
         // 上一次见到的 `trafficAvailable`（`None` = 本条流还没见过帧 → 首帧必报一次）。
         // 随流而生、随流而灭：见 [`traffic_availability_changed`]。
         let mut traffic_available: Option<bool> = None;
-        log::debug!("Status 流已订阅（{}）", source::stream_label(port));
+        log::debug!("Status 流已订阅（{}）", source::stream_label(target.port));
 
         // ④ 流循环。
         loop {
             if stop.load(Ordering::Relaxed) {
                 return;
             }
-            if !stream_session_current(&proxy, port, generation) {
+            if !still_current() {
                 break;
             }
             tokio::select! {
                 frame = stream.recv() => match frame {
                     Some(frame) => {
                         let st = &frame.status;
-                        if !stream_session_current(&proxy, port, generation) {
+                        if !still_current() {
                             break;
                         }
                         // 显式判 `trafficAvailable`：核没有 trafficManager 时本流照推、字段安静全 0，
@@ -1015,7 +1064,7 @@ pub(super) async fn run_stats_stream(
                         // 门关的一瞬可能正好收到一帧（`wait_until(false, ..)` 那条腿还没被调度到）→
                         // emit 前再看一次订阅门，别把帧推给已经没人看的窗口。
                         if gate.topic_open(Topic::Stats) {
-                            broadcast(&app, EVENT_STATS_UPDATED, event);
+                            broadcast_stream_event(&app, &proxy, &target, EVENT_STATS_UPDATED, event);
                             if available {
                                 reprime = false;
                             }
@@ -1031,9 +1080,14 @@ pub(super) async fn run_stats_stream(
             }
 
             // 核停 / 换端口（换核、重启动态口）→ 断流重来。ReconnectingStream 自己发现不了这两件事。
-            if !stream_session_current(&proxy, port, generation) {
+            if !still_current() {
                 break;
             }
+        }
+        drop(stream);
+        if target.observed_epoch().is_some() && still_current() {
+            // A captured stream may close cleanly without retiring the transport.
+            tokio::time::sleep(PARK_RECHECK_INTERVAL).await;
         }
         log::debug!("Status 流已断开（待重订阅）");
     }

@@ -190,8 +190,11 @@ fn manual_slot() -> &'static ManualSlot {
 #[async_trait]
 pub(super) trait ManualBindingGuard: Send + Sync {
     fn check(&self) -> Result<(), ManualCheckFailure>;
+    fn measurement_epoch(&self) -> Option<&str> {
+        None
+    }
     fn is_observed_session(&self) -> bool {
-        false
+        self.measurement_epoch().is_some()
     }
     async fn check_io(&self) -> Result<(), ManualCheckFailure> {
         if self.is_observed_session() {
@@ -226,8 +229,8 @@ struct BoundMain {
 
 #[async_trait]
 impl ManualBindingGuard for BoundMain {
-    fn is_observed_session(&self) -> bool {
-        self.ticket.ios_measurement_epoch().is_some()
+    fn measurement_epoch(&self) -> Option<&str> {
+        self.ticket.ios_measurement_epoch()
     }
     fn commit<T>(
         &self,

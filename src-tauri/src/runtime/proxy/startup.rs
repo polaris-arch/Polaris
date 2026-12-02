@@ -2221,6 +2221,9 @@ impl ProxyRuntime {
                                 stop_target: None,
                                 stopped: None,
                                 measurement: None,
+                                observed_read_attempt:
+                                    super::prerequisite::ObservedIosReadAttempt::default(),
+                                observed_log_history_read: false,
                             });
                             Ok(start)
                         })

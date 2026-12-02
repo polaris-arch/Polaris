@@ -398,14 +398,14 @@ fn commit_bound_ipinfo<G: ManualBindingGuard>(
     snapshot: &Value,
     publish: impl FnOnce(&Value),
 ) -> Result<Value, ManualCheckFailure> {
-    guard.commit(|| {
+    let result = guard.commit(|| {
         let mut state = ipinfo_state().lock().unwrap();
         // Main/config/cancel were checked under producer locks. Only local epoch/seq here.
         guard.check_local()?;
-        let result = state.publish(snapshot.clone(), true);
-        publish(&result);
-        Ok(result)
-    })
+        Ok(state.publish(snapshot.clone(), true))
+    })?;
+    publish(&result);
+    Ok(result)
 }
 
 /// Original retry budgets and explicit direct/proxy fields; only the proxy transport can fill proxy.
@@ -449,7 +449,16 @@ pub(in crate::commands) async fn run_bound_ipinfo<G: ManualBindingGuard>(
     main: &G,
 ) -> Result<Value, ManualCheckFailure> {
     main.check()?;
-    let (epoch, seq) = begin_manual_probe();
+    run_claimed_ipinfo(app, direct, local_proxy, main, begin_manual_probe()).await
+}
+
+async fn run_claimed_ipinfo<G: ManualBindingGuard>(
+    app: &AppHandle,
+    direct: &HttpRuntime,
+    local_proxy: &LocalHttpProxy,
+    main: &G,
+    (epoch, seq): (u64, u64),
+) -> Result<Value, ManualCheckFailure> {
     let guard = ManualIpinfoBinding { main, epoch, seq };
     guard.check()?;
     let proxy = HttpRuntime::via_local_proxy(local_proxy.port, local_proxy.auth.as_ref())
@@ -475,11 +484,67 @@ pub(in crate::commands) async fn run_bound_ipinfo<G: ManualBindingGuard>(
     {
         snapshot["dohBlocked"] = json!(notice);
     }
+    if let Some(epoch) = main.measurement_epoch() {
+        snapshot["iosMeasurementEpoch"] = json!(epoch);
+    }
     guard.validate().await?;
     // Background IP probes keep their existing warm RTT path. This explicit action has only IP/unlock.
     commit_bound_ipinfo(&guard, &snapshot, |result| {
         crate::events::broadcast(app, crate::events::channel::EVENT_IP_INFO_UPDATED, result);
     })
+}
+
+#[cfg(target_os = "ios")]
+struct ObservedIosIpinfo<'a> {
+    proxy: &'a crate::runtime::proxy::ProxyRuntime,
+    proof: std::sync::Arc<crate::runtime::proxy::ColdIosMeasurement>,
+}
+
+#[cfg(target_os = "ios")]
+#[async_trait::async_trait]
+impl ManualBindingGuard for ObservedIosIpinfo<'_> {
+    fn measurement_epoch(&self) -> Option<&str> {
+        Some(self.proof.epoch())
+    }
+
+    fn check(&self) -> Result<(), ManualCheckFailure> {
+        self.proof
+            .is_current(self.proxy)
+            .then_some(())
+            .ok_or_else(|| ManualCheckFailure::new("superseded"))
+    }
+
+    fn commit<T>(
+        &self,
+        commit: impl FnOnce() -> Result<T, ManualCheckFailure>,
+    ) -> Result<T, ManualCheckFailure> {
+        self.proof
+            .with_current(self.proxy, commit)
+            .ok_or_else(|| ManualCheckFailure::new("superseded"))?
+    }
+
+    async fn validate(&self) -> Result<(), ManualCheckFailure> {
+        self.check()?;
+        self.proxy.recheck_ios_measurement(&self.proof).await?;
+        self.check()
+    }
+}
+
+#[cfg(target_os = "ios")]
+async fn run_observed_ios_ipinfo(app: &AppHandle, claim: (u64, u64)) -> bool {
+    let Some(state) = app.try_state::<AppRuntime>() else {
+        return false;
+    };
+    let proxy = state.proxy();
+    let generation = proxy.core_generation();
+    let Some(proof) = proxy.ios_observed_read(generation) else {
+        return false;
+    };
+    if let Some(route) = proof.http_probe() {
+        let guard = ObservedIosIpinfo { proxy, proof };
+        let _ = run_claimed_ipinfo(app, state.http(), &route, &guard, claim).await;
+    }
+    true
 }
 
 /// `peek=true` 的零探测读取：原样返回最近一次权威帧，不重新生成时间戳或 revision。
@@ -1543,10 +1608,17 @@ fn schedule_ipinfo_refresh_inner(app: &AppHandle, delay_ms: u64, recheck_unlock_
             .flatten()
         {
             ipinfo_stage!("stage=probe_begin ticket={ticket} epoch={epoch} seq={seq}");
-            if let Some(inputs) = app
-                .try_state::<AppRuntime>()
-                .map(|state| ipinfo_probe_inputs(&state))
-            {
+            #[cfg(target_os = "ios")]
+            let observed = run_observed_ios_ipinfo(&app, (epoch, seq)).await;
+            #[cfg(not(target_os = "ios"))]
+            let observed = false;
+            let inputs = (!observed)
+                .then(|| {
+                    app.try_state::<AppRuntime>()
+                        .map(|state| ipinfo_probe_inputs(&state))
+                })
+                .flatten();
+            if let Some(inputs) = inputs {
                 let has_real_exit = ipinfo_config_has_real_exit(&inputs.config);
                 let probe_kind = if post_connect {
                     ProxyProbe::PostConnect(first_attempt)

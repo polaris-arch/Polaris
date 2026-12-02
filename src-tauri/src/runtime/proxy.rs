@@ -115,6 +115,8 @@ pub use pending_changes::PendingChangesSummary;
 use platform_contracts::enumerate_own_lan_cidrs;
 use platform_contracts::platform_tag;
 #[cfg(target_os = "ios")]
+pub(crate) use prerequisite::ColdIosMeasurement;
+#[cfg(target_os = "ios")]
 pub use prerequisite::IosMeasurementStatus;
 pub(crate) use process_supervision::pid_alive;
 #[cfg(unix)]
@@ -1428,6 +1430,8 @@ struct IosMainCustody {
     stop_target: Option<Arc<tauri_plugin_polaris_ios::StopSessionTarget>>,
     stopped: Option<Arc<tauri_plugin_polaris_ios::StoppedSessionReceipt>>,
     measurement: Option<Arc<prerequisite::ColdIosMeasurement>>,
+    observed_read_attempt: prerequisite::ObservedIosReadAttempt,
+    observed_log_history_read: bool,
 }
 
 #[cfg(target_os = "ios")]
@@ -1458,6 +1462,8 @@ impl IosMainCustody {
             stop_target: None,
             stopped: None,
             measurement: None,
+            observed_read_attempt: prerequisite::ObservedIosReadAttempt::default(),
+            observed_log_history_read: false,
         }
     }
 

@@ -2,6 +2,24 @@ use super::super::tests::post_admission_failure_config;
 use super::*;
 use std::sync::atomic::AtomicUsize;
 
+#[test]
+fn observed_read_retries_on_the_same_owner_without_reopening_a_retired_generation() {
+    let now = std::time::Instant::now();
+    let retry_at = now + ObservedIosReadAttempt::RETRY_DELAY;
+    let mut attempt = ObservedIosReadAttempt::default();
+    assert!(attempt.begin(8, now));
+    assert!(!attempt.begin(8, now));
+    attempt.finish(8, now, false);
+    assert!(!attempt.begin(8, now));
+    assert!(attempt.begin(8, retry_at));
+    attempt.finish(8, retry_at, true);
+    assert!(attempt.begin(8, retry_at));
+
+    assert!(attempt.begin(9, retry_at));
+    attempt.finish(8, retry_at, true);
+    assert!(!attempt.begin(9, retry_at));
+}
+
 fn saved() -> Value {
     let mut config = polaris_store::default_config();
     config["servers"] = serde_json::json!([

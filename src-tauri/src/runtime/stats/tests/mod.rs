@@ -274,6 +274,36 @@ fn clearing_closed_history_blocks_old_reset_replay_but_keeps_new_closes() {
     ));
     assert_eq!(history.entries.len(), 1);
     assert_eq!(history.entries[0].entry.id, "new");
+    assert!(history
+        .update_snapshot_for_source(502, Some("observed"))
+        .connections
+        .is_empty());
+    history.set_stream_source(1, Some("observed"));
+    assert!(history
+        .update_snapshot_for_source(502, Some("observed"))
+        .connections
+        .is_empty());
+    history.apply_events(&events, &StatsAggregator::new());
+    history.set_stream_source(1, Some("observed"));
+    assert_eq!(
+        history
+            .update_snapshot_for_source(502, Some("observed"))
+            .connections
+            .len(),
+        1
+    );
+    assert!(history
+        .update_snapshot_for_source(502, Some("replacement"))
+        .connections
+        .is_empty());
+    assert!(history
+        .update_snapshot_for_source(502, None)
+        .connections
+        .is_empty());
+    history.set_stream_source(1, Some("replacement"));
+    assert!(history.entries.is_empty());
+    history.apply_events(&events, &StatsAggregator::new());
+    assert_eq!(history.entries[0].entry.id, "new");
 }
 
 #[test]
@@ -1129,7 +1159,7 @@ fn closed_reset_and_delta_share_one_lifecycle_commit_boundary() {
 
     let subscription_src = crate_code("runtime/stats/subscription.rs");
     let subscribe = method_body(&subscription_src, "    pub fn subscribe(");
-    assert!(subscribe.contains("self.emit_closed_snapshot(app);"));
+    assert!(subscribe.contains("self.emit_closed_snapshot(app, &proxy);"));
     assert!(!subscribe.contains("EVENT_CONNECTIONS_CLOSED"));
     assert!(!subscribe.contains("broadcast("));
 
@@ -1149,7 +1179,9 @@ fn closed_reset_and_delta_share_one_lifecycle_commit_boundary() {
         );
     };
     let snapshot = method_body(&subscription_src, "    fn emit_closed_snapshot(");
-    assert!(snapshot.contains("broadcast(app, EVENT_CONNECTIONS_CLOSED, update);"));
+    assert!(snapshot.contains("update_snapshot_for_source(at, epoch)"));
+    assert!(snapshot.contains("broadcast_stream_event(app, proxy, &target, event, update);"));
+    assert!(snapshot.contains("broadcast(app, event, update);"));
     assert_inside_external_commit(&snapshot, "subscribe snapshot");
 
     let clear = method_body(&subscription_src, "    pub fn clear_closed_history(");
@@ -2146,7 +2178,7 @@ fn 完整表变化信号不得受top_n签名去重() {
     let body =
         crate::commands::guard_scan::top_level_fn_body(&src, "async fn run_connections_stream(");
     let signal = body
-        .find("broadcast(&app, EVENT_CONNECTIONS_TOPOLOGY_CHANGED, now_ms())")
+        .find("broadcast(&app, EVENT_CONNECTIONS_TOPOLOGY_CHANGED, at)")
         .expect("完整活动表变化必须有独立小信号");
     let lossy_signature = body
         .find("signature_changed(&agg, &last_sig)")
