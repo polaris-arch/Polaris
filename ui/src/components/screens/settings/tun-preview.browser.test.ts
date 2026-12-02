@@ -105,13 +105,17 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('N1 real component tra
       await fold.locator('summary').click();
       await add.click();
       await add.click();
+      expect(await rows.count()).toBe(1);
       await rows.first().pressSequentially('192.0.2.0/24');
       await rows.first().dispatchEvent('keydown', { key: 'Enter', isComposing: true });
       expect(await rows.first().evaluate(input => input === document.activeElement)).toBe(true);
       expect(await writes()).toHaveLength(0);
 
-      await rows.last().focus();
+      await rows.first().press('Tab');
+      expect(await rows.first().evaluate(input => input === document.activeElement)).toBe(false);
       expect(await writes()).toEqual([['192.0.2.0/24']]);
+      await add.click();
+      expect(await rows.count()).toBe(2);
       await rows.last().fill('198.51.100.0/24');
       await rows.last().press('Enter');
       expect(await writes()).toEqual([['192.0.2.0/24'], ['192.0.2.0/24', '198.51.100.0/24']]);
@@ -119,8 +123,9 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('N1 real component tra
       await rows.last().fill('203.0.113.0/24');
       await fold.getByRole('button', { name: 'Delete' }).first().click();
       expect(await writes()).toEqual([
-        ['192.0.2.0/24'], ['192.0.2.0/24', '198.51.100.0/24'], ['203.0.113.0/24'],
+        ['192.0.2.0/24'], ['192.0.2.0/24', '198.51.100.0/24'], ['198.51.100.0/24'],
       ]);
+      expect(await rows.first().inputValue()).toBe('203.0.113.0/24');
       const saved = await writes();
       await rows.first().fill('192.0.2.0/24');
       await page.evaluate(() => (window as any).__n1.unmount());
