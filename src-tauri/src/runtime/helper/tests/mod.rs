@@ -939,7 +939,7 @@ fn install_missing_binary_returns_failure_without_escalation() {
     // 尾部 `r.status.installed` 由替身给定（见 `runtime()`），不再赖「跑测机器没装过」。
     std::env::remove_var("POLARIS_HELPER_PATH");
     let (rt, _d) = runtime();
-    let r = rt.install();
+    let r = rt.install_with_mode(HelperInstallMode::Ordinary);
     assert!(!r.success, "缺二进制必失败");
     assert!(r.error_code.is_some(), "失败结果必须携带稳定错误码");
     assert!(
@@ -959,7 +959,7 @@ fn action_result_serializes_stable_code_diagnostic_and_status() {
         return;
     }
     let (rt, _d) = runtime();
-    let json = serde_json::to_value(rt.install()).unwrap();
+    let json = serde_json::to_value(rt.install_with_mode(HelperInstallMode::Ordinary)).unwrap();
     assert!(json.get("success").is_some());
     assert!(json["errorCode"].is_string());
     assert!(json["diagnostic"].is_string());

@@ -1277,15 +1277,6 @@ impl HelperRuntime {
         }
     }
 
-    /// 安装/修复 helper（上游 `helper:install`）——真流程：HelperManager.install（拷二进制 + 写 root token
-    /// + 播种核 + 写描述符 + bootstrap，经提权跑一次 root 脚本）。返回三态信封。
-    ///
-    /// **真机门**：成功路径触发 osascript/UAC/pkexec 弹框。本机无 bundled helper → 早返「二进制缺失」，不弹框。
-    #[must_use]
-    pub fn install(&self) -> HelperActionResult {
-        self.install_with_mode(HelperInstallMode::Ordinary)
-    }
-
     /// Revalidate maintenance before opening a system authorization dialog.
     pub(crate) fn complete_install_without_elevation(
         &self,

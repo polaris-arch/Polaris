@@ -20,13 +20,10 @@ const manager = maskRustComments(moduleSource('crates/helper-client/src/manager'
 const runtime = maskRustComments(moduleSource('src-tauri/src/runtime/helper'));
 const command = maskRustComments(moduleSource('src-tauri/src/commands/helper'));
 
-it('ordinary manager and runtime entries delegate without inventing migration intent', () => {
+it('ordinary manager entry delegates without inventing migration intent', () => {
   const managerEntry = body(manager, 'pub fn install(', '\n    }\n');
   expect(managerEntry).toContain('self.install_with_mode(params, executor, InstallMode::Ordinary)');
   expect(managerEntry).not.toContain('StopAndUpgrade');
-  const runtimeEntry = body(runtime, 'pub fn install(', '\n    }\n');
-  expect(runtimeEntry).toContain('self.install_with_mode(HelperInstallMode::Ordinary)');
-  expect(runtimeEntry).not.toContain('StopAndUpgrade');
 });
 it('explicit manager mode is rejected before input validation, token writes, and elevation', () => {
   const install = body(manager, 'pub fn install_with_mode(', 'pub fn uninstall(');
