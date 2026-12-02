@@ -690,8 +690,6 @@ export function NodesScreenView(props: NodesScreenViewProps): ReactElement {
       {props.rows.length === 0 && props.autoSelectStatus && <div className="mn-list">{props.autoSelectStatus}</div>}
       {props.rows.length === 0 ? (
         <div className="mn-empty">
-          {/* 桌面那句 `nodes.empty` 指向右上角的「添加」。2026-09-06（W-01）那条路径通了 ⇒
-              此前补的那句「移动端还没有表单层」随之删掉：它现在会把用户从一个能打开的门支走。 */}
           <p>{t(EMPTY_KEY[props.emptyKind])}</p>
         </div>
       ) : (

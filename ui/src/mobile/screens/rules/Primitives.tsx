@@ -639,15 +639,15 @@ export function SearchField({
 export function Fold({
   title,
   count,
+  help,
   children,
 }: {
   title: ReactNode;
   count?: number;
+  help?: ReactNode;
   children: ReactNode;
 }): ReactElement {
-  return (
-    /* `onToggle` 是全仓不变量（`components/reveal.test.ts`）：展开后不把新内容滚进视区，
-       用户会以为点了没反应 —— 折叠块越靠近屏底越明显。复用共享实现，不自造第二份。 */
+  const fold = (
     <details className="mr-fold" onToggle={revealOnToggle}>
       <summary>
         <span className="mr-fold-tx"><span>{title}</span></span>
@@ -656,6 +656,12 @@ export function Fold({
       <div className="mr-fold-body">{children}</div>
     </details>
   );
+  return help ? (
+    <div className="mr-fold-with-help">
+      {fold}
+      {help}
+    </div>
+  ) : fold;
 }
 
 /** `priority-flow`（桌面 `rules/PriorityFlow.tsx`）：静态链，零交互。 */

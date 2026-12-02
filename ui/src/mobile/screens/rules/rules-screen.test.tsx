@@ -1061,7 +1061,7 @@ describe('③ §4.12：没有一处解释只挂在 `data-tip` 上', () => {
     expect(text).toContain(ERR_TEXT);
   });
 
-  it('规则模式只常驻当前警告与操作，DNS 优先说明随系统规则展开', () => {
+  it('规则模式只常驻当前警告与操作，DNS 优先说明移入标题旁帮助', () => {
     const traffic = trafficMarkup();
     expect(traffic).toContain('>rules.modeWarn</span>');
     expect(traffic).toContain('>rules.backToSmart</button>');
@@ -1069,8 +1069,9 @@ describe('③ §4.12：没有一处解释只挂在 `data-tip` 上', () => {
     const fold = dnsMarkup().match(/<details class="mr-fold">([\s\S]*?)<\/details>/)?.[1] ?? '';
     const [heading, body] = fold.split('</summary>');
     expect(heading).toContain('rules.dnsWorkspace.systemRules');
-    expect(heading).not.toContain('rules.dnsWorkspace.systemRulesAlwaysFirst');
-    expect(body).toContain('rules.dnsWorkspace.systemRulesAlwaysFirst');
+    expect(heading).not.toContain('settings.dns.builtinTag');
+    expect(body).toContain('rules.dnsWorkspace.systemRuleNode');
+    expect(body).not.toContain('rules.dnsWorkspace.systemRulesAlwaysFirst');
   });
 });
 

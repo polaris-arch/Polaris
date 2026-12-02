@@ -87,6 +87,7 @@ export function DnsSegment({
   systemPaneAbsentReason,
   errorOf,
 }: DnsSegmentProps): ReactElement {
+  const systemRulesTitle = t('rules.dnsWorkspace.systemRules');
   return (
     <>
       {/*
@@ -106,15 +107,15 @@ export function DnsSegment({
         />
 
         <Fold
-          title={
-            <>
-              <span>{t('rules.dnsWorkspace.systemRules')}</span>
-              <span className="mr-pill">{t('settings.dns.builtinTag')}</span>
-            </>
-          }
+          title={systemRulesTitle}
           count={DNS_SYSTEM_RULE_KEYS.length}
+          help={<MobileInfo title={systemRulesTitle} details={
+            <section>
+              <h3>{t('settings.dns.builtinTag')}</h3>
+              <p>{t('rules.dnsWorkspace.systemRulesAlwaysFirst')}</p>
+            </section>
+          } />}
         >
-          <div className="mr-note">{t('rules.dnsWorkspace.systemRulesAlwaysFirst')}</div>
           {DNS_SYSTEM_RULE_KEYS.map((key) => (
             <div key={key}>{t(key)}</div>
           ))}

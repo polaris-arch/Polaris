@@ -259,11 +259,11 @@ function assertFixtureLocale(snapshot: unknown, language: FixtureLanguage) {
     sample: fixtureCopy[language].feedback.subscriptionSaved });
 }
 
-async function openFixture(page: Page, url: string) {
+async function openFixture(page: Page, url: string, transactionLanguage: FixtureLanguage = 'en-US') {
   const target = new URL(url);
   pageCases.get(page)?.round(target.searchParams.get('mode'), target.searchParams.has('enabled') ? target.searchParams.get('enabled') === 'true' : null);
   const feedback = target.pathname === '/__feedback';
-  const language = (feedback ? target.searchParams.get('lang') || 'zh-CN' : 'en-US') as FixtureLanguage;
+  const language = (feedback ? target.searchParams.get('lang') || 'zh-CN' : transactionLanguage) as FixtureLanguage;
   const key = feedback ? '__feedback' : '__transactions';
   await fixturePhase(page, 'bootstrap-navigation', () => page.goto(url));
   // goto does not await async ES-module evaluation (including lazy locale chunks).
@@ -2012,6 +2012,34 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('App transaction inter
     await page.getByRole('button', {name: enUS.privacy.unlock, exact: true}).click();
     await page.locator('#lock-overlay').waitFor({state: 'detached'});
     expect(await page.evaluate('window.__transactions.unlockCalls')).toEqual(['synthetic-password']);
+    await page.close();
+  }));
+  it.for(['en-US', 'fa'] as const)('opens built-in DNS help independently of the %s fold', async (locale, fixtureContext) => runFixtureCase(fixtureContext, browser, async (browser) => {
+    const narrow = locale === 'fa';
+    const page = await browser.newPage({ locale, viewport: { width: narrow ? 320 : 390, height: 844 } });
+    await openFixture(page, origin + '/__transactions?mode=mobile-dns', locale);
+    if (narrow) await page.evaluate(() => document.documentElement.style.setProperty('--font-scale', '2'));
+    await page.locator('.mr-seg [role="tab"]').nth(1).click();
+    const copy = fixtureCopy[locale];
+    const { systemRules, systemRulesAlwaysFirst, systemRuleNode } = copy.rules.dnsWorkspace;
+    const fold = page.locator('details.mr-fold');
+    const summary = fold.locator('summary');
+    const help = page.getByRole('button', {name: copy.mobileHelp.viewDetails.replace('{{title}}', systemRules), exact: true});
+    const dialog = page.getByRole('dialog', {name: systemRules, exact: true});
+    expect(await summary.locator('.mr-cnt').textContent()).toBe('3');
+    const box = (await help.boundingBox())!;
+    expect(Math.min(box.width, box.height)).toBeGreaterThanOrEqual(44);
+    await help.click();
+    await dialog.getByText(systemRulesAlwaysFirst, {exact: true}).waitFor();
+    expect(await dialog.getByText(copy.settings.dns.builtinTag, {exact: true}).isVisible()).toBe(true);
+    expect(await fold.getAttribute('open')).toBeNull();
+    await page.keyboard.press('Escape');
+    await dialog.waitFor({state: 'hidden'});
+    await summary.press('Enter');
+    await fold.getByText(systemRuleNode, {exact: true}).waitFor();
+    await help.press('Space');
+    await dialog.waitFor();
+    expect(await fold.getAttribute('open')).toBe('');
     await page.close();
   }));
   it.for(['route', 'dns', 'mobile-route', 'mobile-dns'])('staged %s toggle does not mutate disk and revert/reset restores visible value', async (mode, fixtureContext) => runFixtureCase(fixtureContext, browser, async (browser) => {

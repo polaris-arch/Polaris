@@ -268,6 +268,16 @@
 
 .mr-screen .mr-fold > summary,
 .mr-screen .mr-switch-row { min-height: 56px; }
+.mr-screen .mr-fold-with-help { position: relative; min-width: 0; }
+.mr-screen .mr-fold-with-help > .mr-fold > summary {
+  min-height: var(--mobile-tap, 44px);
+  padding-inline-end: var(--mobile-tap, 44px);
+}
+.mr-screen .mr-fold-with-help > .m-info {
+  position: absolute;
+  inset-block-start: 0;
+  inset-inline-end: 0;
+}
 .mr-screen .mr-chain { flex-wrap: wrap; }
 .mr-screen .mr-note + .mr-chain { margin-top: var(--sp-2); }
 .mr-screen .mr-sheet { border-radius: 14px 14px 0 0; }
