@@ -103,7 +103,7 @@ impl PayloadDir {
         })
     }
 
-    #[cfg(any(target_os = "macos", test))]
+    #[cfg(any(target_os = "linux", target_os = "macos", test))]
     pub(crate) fn open_trusted_release_stage(
         &self,
         id: &polaris_helper_proto::core_manifest::CoreId,

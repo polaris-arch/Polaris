@@ -11,7 +11,6 @@
  * 唯一的可观察副作用出口，其余只是模块图谱的一部分，无需关心。
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { HELPER_UPGRADE_TOAST_KEY } from './components/screens/settings/helper-install-session';
 
 const { toastErrorMock, toastWarningMock, toastInfoMock, notifyDesktopMock } = vi.hoisted(() => ({
   toastErrorMock: vi.fn(),
@@ -485,86 +484,5 @@ describe('handleProxyErrorEvent（代理错误分腿）', () => {
       expect(toastErrorMock).toHaveBeenCalledTimes(1);
       expect(notifyDesktopMock).toHaveBeenCalledTimes(1);
     });
-  });
-});
-
-/* ────────────────────────────────────────────────────────────────────────────
- * 腿 B：「提权助手可升级」→ 全局可操作 toast
- *
- * 修的是什么：`EVENT_HELPER_UPGRADEABLE` 的行内契约写的是「渲染端 toast 引导升级」，而全仓唯一的
- * 订阅者是设置›助手页的**页面级**订阅 —— 用户不站在那一页时没有任何人在听。
- * ──────────────────────────────────────────────────────────────────────────── */
-
-describe('handleHelperUpgradeable（提权助手可升级 → 可操作 toast）', () => {
-  let handleHelperUpgradeable: (typeof import('./App'))['handleHelperUpgradeable'];
-  let useNavStore: (typeof import('./store/nav-store'))['useNavStore'];
-
-  beforeEach(async () => {
-    toastWarningMock.mockClear();
-    t.mockClear();
-    // 去重闸门是**模块级单例**（这正是它的判据：挂组件内会随 App 重挂复位），故每条用例都必须
-    // 重取一份干净的模块图。`./App` 与 `./store/nav-store` **必须一起重取** —— 只重取后者会让
-    // App 仍持有旧 store 实例，跳转断言就落在一个没人看的对象上（同本文件上一组的理由）。
-    vi.resetModules();
-    ({ handleHelperUpgradeable } = await import('./App'));
-    ({ useNavStore } = await import('./store/nav-store'));
-  });
-
-  it.each([
-    [{ installed: true, upgradeable: true }, 'helper.statusUpgradeable', 'helper.upgradeToastDesc', 'helper.upgradeToastAction'],
-    [{ installed: true, upgradeable: false, selectedCore: { state: 'absent' } }, 'helper.coreState.absent', 'helper.coreInstallToastDesc', 'helper.installSelectedCoreAction'],
-  ])('shows the matching Helper or Core action for %j', (status, title, body, action) => {
-    expect(handleHelperUpgradeable(status, t)).toBe(true);
-    expect(toastWarningMock).toHaveBeenCalledTimes(1);
-    const [msg, opts] = toastWarningMock.mock.calls[0];
-    expect(msg).toBe(title);
-    expect(opts.description).toBe(body);
-    // 升级成功后由设置页用同 key 的短 toast 顶掉（见 SettingsHelper.migration.test）。
-    expect(opts.key).toBe(HELPER_UPGRADE_TOAST_KEY);
-    // 「可操作」不是形容词：没有 actions 的 toast 是 pointer-events:none 的一次性通知，
-    // 用户看到「该升级了」却无处可点 —— 那与不提示的差别只有一句空话。
-    expect(opts.actions).toHaveLength(1);
-    expect(opts.actions[0].label).toBe(action);
-    opts.actions[0].onClick();
-    expect(useNavStore.getState().settingsScreen).toBe('helper');
-  });
-
-  it.each(['UnsupportedExactObject', 'UnsupportedCapability', 'LoaderPolicy', 'Busy', 'Unknown'])('%s does not hide a required Helper upgrade or invent one for a compatible Helper', (admission) => {
-    expect(handleHelperUpgradeable({ installed: true, upgradeable: false, selectedCore: { admission } }, t)).toBe(false);
-    expect(toastWarningMock).not.toHaveBeenCalled();
-    expect(handleHelperUpgradeable({ installed: true, upgradeable: true, selectedCore: { admission } }, t)).toBe(true);
-    toastWarningMock.mock.calls[0][1].actions[0].onClick();
-    expect(useNavStore.getState().settingsScreen).toBe('helper');
-  });
-
-  it('正面：点动作跳设置›助手页（与 HELPER_NOT_INSTALLED 的「去安装」同一个落点）', () => {
-    expect(useNavStore.getState().scope).toBe('main');
-    handleHelperUpgradeable({ installed: true, upgradeable: true }, t);
-    toastWarningMock.mock.calls[0][1].actions[0].onClick();
-    expect(useNavStore.getState().scope).toBe('settings');
-    expect(useNavStore.getState().settingsScreen).toBe('helper');
-  });
-
-  it('反向对照：同一会话第二次不再弹（两个触发源必然重叠，没闸门就是同一件事弹两条）', () => {
-    expect(handleHelperUpgradeable({ installed: true, upgradeable: true }, t)).toBe(true);
-    // 第二发 = 挂载回读与事件撞上，或 App 因轻量模式返回 / 窗口重建而重挂。
-    expect(handleHelperUpgradeable({ installed: true, upgradeable: true }, t)).toBe(false);
-    expect(handleHelperUpgradeable({ installed: true, upgradeable: true }, t)).toBe(false);
-    expect(toastWarningMock).toHaveBeenCalledTimes(1);
-  });
-
-  it.each([
-    ['已装且是最新', { installed: true, upgradeable: false }],
-    ['未装（那是「去安装」轴，不是本腿的事）', { installed: false, upgradeable: true }],
-    ['空对象', {}],
-    ['null（getStatus 尚未返回）', null],
-    ['undefined', undefined],
-  ])('阴性：%s → 不弹，且**不消耗**一次性名额', (_label, status) => {
-    expect(handleHelperUpgradeable(status, t)).toBe(false);
-    expect(toastWarningMock).not.toHaveBeenCalled();
-    // 名额没被烧掉的证明：紧接着喂一个真命中的状态，仍必须弹得出来。
-    // 少了这一条，「判定为假」与「闸门先被误领走」在上面的断言下长得一模一样。
-    expect(handleHelperUpgradeable({ installed: true, upgradeable: true }, t)).toBe(true);
-    expect(toastWarningMock).toHaveBeenCalledTimes(1);
   });
 });

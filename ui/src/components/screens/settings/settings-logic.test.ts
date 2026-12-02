@@ -22,7 +22,6 @@ import {
   isManualInterval,
   ruleResourceAutoStatus,
   subscriptionAutoUpdateStatus,
-  createOnceGate,
   showsHardwareAccelRow,
   languageDescKey,
   windowEffectsDescKey,
@@ -205,27 +204,6 @@ describe('ruleResourceAutoStatus —— 开关开 ≠ 真会刷新', () => {
     const enabled = { ...disabled, ...ruleResourceAutoUpdatePatch(true) };
     expect(ruleResourceAutoStatus(enabled)).toBe('active');
     expect(ruleResourceAutoStatus({ ...enabled, ruleResourceUpdateIntervalHours: 0 })).toBe('manual');
-  });
-});
-
-describe('createOnceGate —— 每会话一次去重', () => {
-  it('首次调用放行', () => {
-    expect(createOnceGate()()).toBe(true);
-  });
-
-  it('第 2 次及以后调用返回 false（这条正是重构中最易丢掉的行为）', () => {
-    const gate = createOnceGate();
-    expect(gate()).toBe(true);
-    expect(gate()).toBe(false);
-    expect(gate()).toBe(false);
-  });
-
-  it('两个闸门相互独立（工厂而非模块级 let，用例间不污染）', () => {
-    const a = createOnceGate();
-    const b = createOnceGate();
-    expect(a()).toBe(true);
-    expect(a()).toBe(false);
-    expect(b()).toBe(true);
   });
 });
 

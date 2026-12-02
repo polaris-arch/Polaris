@@ -695,8 +695,7 @@ pub(super) fn linux_helper_resolved_owner(platform: Platform, mode: ProxyModeTyp
     }
 }
 
-/// **已装 helper「该不该提示升级」的纯判定**（与 [`should_start_via_helper`] 同层，形态照
-/// `startup_tasks::should_notify_helper_upgradeable`）。
+/// **已装 helper「该不该提示升级」的纯判定**（与 [`should_start_via_helper`] 同层）。
 ///
 /// 判据 = 本次执行路由确实需要 helper **且** helper 已装 **且** 可升级。
 /// 三个合取项各有各的牙：
@@ -705,8 +704,6 @@ pub(super) fn linux_helper_resolved_owner(platform: Platform, mode: ProxyModeTyp
 ///   （用户连点两个框，且第二个框问的是一件此刻无意义的事）；
 /// - 删 `upgradeable` → 每次经 helper 起核都弹，已装且最新的绝大多数用户被恒骚扰。
 ///
-/// `ready` **刻意不再查一遍**（同 `should_notify_helper_upgradeable` 的理由）：`upgradeable` 在
-/// `helper-client::compute_status` 里已经合取 `ready`，在这里重复只会制造「两处判据、改一处漏一处」。
 #[must_use]
 pub(super) fn should_prompt_helper_upgrade(
     mode: ProxyModeType,
@@ -970,7 +967,7 @@ impl ProxyRuntime {
     /// | 非 TUN / 平台无 helper 实现 | `Ok(())` 放行（零弹框、零系统调用） |
     /// | 助手兼容且选定内核已安装 | `Ok(())` 放行（一次 `status()`，零弹框） |
     /// | **已装但可升级，选定内核不缺失** | 温和提示腿（[`maybe_prompt_helper_upgrade`](Self::maybe_prompt_helper_upgrade)），**恒 `Ok(())`** |
-    /// | 助手已装，但选定内核缺失 | 授权安装内核，取消或安装未就绪时阻断 |
+    /// | 助手已装，但选定内核缺失 | 先由现有助手登记并读回；仅确认助手缺少必要能力时提示升级 |
     /// | 需要门但被非交互抑制（崩溃自愈），或 emitter 未接线 | 报告缺失的前置条件 |
     /// | 用户取消 | `Err` + [`code::HELPER_GATE_ABORTED`] |
     /// | 用户确认 → 装上了 | `Ok(())`，**原地继续起核**（不要求用户再点一次连接） |
@@ -1074,7 +1071,10 @@ impl ProxyRuntime {
         status: HelperStatusSnapshot,
         generation: u64,
     ) -> Result<(), StartError> {
-        // 助手未装或选定 Core 缺失：阻断式引导门（确认 → 授权安装 → 复检）。
+        if HelperInstallMode::for_install_status(&status) == HelperInstallMode::CoreOnly {
+            return Err(self.report_helper_gate_failure(&status, generation));
+        }
+        // 首次安装或升级助手：确认 → 授权安装 → 复检。
         // 非交互（崩溃自愈）→ 退回本门引入前的行为：类型化终态，不打扰用户。
         // 读 task-local：只有**当前调用链**被 `with_helper_gate_suppressed` 包住才为真；并发的用户手动
         // 起核跑在另一个任务里，读不到本标记 ⇒ 照常弹引导（A2 修的正是这条）。
@@ -1135,12 +1135,7 @@ impl ProxyRuntime {
     ///
     /// # 修的是什么（根因）
     ///
-    /// 「可升级」此前只有一条出口：`startup_tasks::spawn_helper_upgradeable_probe` 在 T+7s 广播一次
-    /// `event:helperUpgradeable`。而那条事件全仓唯一的消费者是**设置›助手页**的页面级订阅 ——
-    /// 用户不站在那一页时没有任何人在听。真正依赖 helper 的那一刻（TUN 起核）则从头到尾**没读过**
-    /// `upgradeable`。于是真机形态是：TUN 照常用旧 helper 起核，
-    /// 升级这件事只有主动点开设置页才会被发现。**一个状态只以事件形态广播、且唯一消费者是页面级的，
-    /// 就等于没有消费者。**
+    /// 普通启动静默准备。只有实际依赖 Helper 的连接与助手设置页需要呈现升级要求。
     ///
     /// # 返回 `()` 是判据本身，不是省事
     ///

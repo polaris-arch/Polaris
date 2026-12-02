@@ -350,12 +350,14 @@ pub mod proto_version {
     pub const LINUX_CHECKED_DNS_TAKEOVER: u32 = 9;
     /// Linux v10 loads the bundled Core from the administrator-owned deb directory.
     pub const LINUX_BUNDLED_CORE: u32 = 10;
+    /// Linux v11 can register a trusted release Core from an AppImage.
+    pub const LINUX_TRUSTED_RELEASE: u32 = 11;
 
     /// Required generation for the target platform, including cross-target clients.
     pub const fn for_platform(platform: crate::Platform) -> u32 {
         match platform {
             crate::Platform::Win => WINDOWS_TRUSTED_RELEASE,
-            crate::Platform::Linux => LINUX_BUNDLED_CORE,
+            crate::Platform::Linux => LINUX_TRUSTED_RELEASE,
             crate::Platform::Mac => MACOS_TRUSTED_RELEASE,
             // Mobile targets have no privileged desktop helper. Keep the shared
             // wire baseline without claiming Windows native execution support.
@@ -368,9 +370,8 @@ pub mod proto_version {
     /// Native helper advertisement and installer receipt use the same generation.
     #[cfg(windows)]
     pub const CURRENT: u32 = WINDOWS_TRUSTED_RELEASE;
-    /// The Linux helper must include the bundled Core installation.
     #[cfg(target_os = "linux")]
-    pub const CURRENT: u32 = LINUX_BUNDLED_CORE;
+    pub const CURRENT: u32 = LINUX_TRUSTED_RELEASE;
     #[cfg(target_os = "macos")]
     pub const CURRENT: u32 = MACOS_TRUSTED_RELEASE;
     /// Unaffected platforms retain the reusable v7 helper generation.

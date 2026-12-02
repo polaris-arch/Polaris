@@ -71,7 +71,7 @@ export default function SettingsHelper() {
   // 步骤/说明/按钮等本页独有的句子本批新立键，五语种齐备。
   const { t } = useTranslation();
   const platform = shellPlatformFromDataOs();
-  const trustedRegistration = platform === 'mac' || platform === 'win';
+  const trustedRegistration = platform === 'mac' || platform === 'win' || platform === 'lin';
   const [status, setStatus] = useState<HelperStatus | null>(null);
   const needsApplicationSupport = ['UnsupportedExactObject', 'UnsupportedCapability', 'LoaderPolicy'].includes(status?.selectedCore?.admission ?? '');
   const [state, setState] = useState<HelperState>('checking');
@@ -183,7 +183,9 @@ export default function SettingsHelper() {
       // W10：Rust 侧把所有失败（用户取消/脚本失败/二进制缺失）都装进 success:false 的 ok 应答——
       // 不在这里读出来，任何失败都是零反馈的「点击安装无反应」。信封不 reject，catch 永远等不到它。
       if (!r.success) {
-        toast.error(t('helper.installFail'), helperActionErrorText(r.errorCode, t));
+        toast.error(t('helper.installFail'), mode === 'coreOnly' && r.errorCode === 'failed'
+          ? t('errors.helperCoreRegistrationUnavailable')
+          : helperActionErrorText(r.errorCode, t));
       }
     } catch (err) {
       console.error('[SettingsHelper] install failed:', err);
@@ -388,7 +390,7 @@ export default function SettingsHelper() {
                   </Button>}
                   <Button variant="ghost" size="sm" onClick={recheck} disabled={busy}><span>{t('helper.recheck')}</span></Button>
                   {/* An absent handshake may mean lost authorization or a temporary disconnect. */}
-                  {!status?.selectedCore?.admission && status?.needsRepair && status.version == null && (
+                  {platform !== 'lin' && !status?.selectedCore?.admission && status?.needsRepair && status.version == null && (
                     <Button variant="ghost" size="sm" onClick={install} disabled={busy}><span>{t('helper.repairAction')}</span></Button>
                   )}
                 </>} />
@@ -495,7 +497,7 @@ export default function SettingsHelper() {
                 )}
               </div>
               <div className="card-sub">{t(state === 'needs-core'
-                ? (trustedRegistration ? 'helper.coreRegisterDesc' : 'helper.coreInstallDesc')
+                ? 'helper.coreRegisterDesc'
                 : 'helper.upgradeDescCard')}</div>
               <div style={{ display: 'flex', gap: 9, marginTop: 14 }}>
                 <Button variant="flow" size="sm" onClick={state === 'needs-core' ? () => runInstall('coreOnly') : migrationAvailable ? stopAndUpgrade : () => runInstall('upgrade')} disabled={busy}>

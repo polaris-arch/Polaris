@@ -569,7 +569,7 @@ rollback() {{
         ),
         core_id = shell_quote(params.core_id.as_str()),
         identity = shell_quote(&params.user_identity.key()),
-        preserve = if migration {
+        preserve = if migration || mode == InstallMode::Upgrade {
             " --preserve-existing"
         } else {
             ""
@@ -875,6 +875,15 @@ pub(super) fn build_linux_install_script(
     token: &str,
 ) -> String {
     transaction(paths, params, token, false, InstallMode::Ordinary)
+}
+
+pub(super) fn build_unix_helper_upgrade_script(
+    paths: &InstallPaths,
+    params: &InstallParams,
+    token: &str,
+    mac: bool,
+) -> String {
+    transaction(paths, params, token, mac, InstallMode::Upgrade)
 }
 
 /// Explicit, user-confirmed stop-and-upgrade. Ordinary repair never selects it.

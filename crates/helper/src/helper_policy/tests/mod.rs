@@ -39,7 +39,7 @@ fn platform_behavior_fixes_advance_once_then_reuse_compatible_helpers() {
     for (platform, expected) in [
         (Platform::Mac, 8),
         (Platform::Win, 9),
-        (Platform::Linux, 10),
+        (Platform::Linux, 11),
     ] {
         let current = proto_version::for_platform(platform);
         assert_eq!(current, expected, "{platform:?}");

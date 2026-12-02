@@ -13,17 +13,15 @@
 //!
 //! **纯决策 / 副作用分离**（与 `subscription_scheduler` 同纪律）：能判定的全收在
 //! [`decide_auto_connect`] / [`should_auto_check_update`] / [`should_auto_download_update`] /
-//! [`auto_download_applicable`] / [`should_notify_helper_upgradeable`]
-//! 五个纯函数（环境真值由调用方注入，全单测覆盖）；[`spawn`] 只剩「睡多久 + 调哪个既有命令 +
+//! [`auto_download_applicable`]
+//! 四个纯函数（环境真值由调用方注入，全单测覆盖）；[`spawn`] 只剩「睡多久 + 调哪个既有命令 +
 //! 记什么日志」的薄壳。
 
 use std::time::Duration;
 
-use serde_json::{json, Value};
+use serde_json::Value;
 use tauri::{AppHandle, Manager};
 
-use crate::events::channel::EVENT_HELPER_UPGRADEABLE;
-use crate::runtime::helper::HelperStatusSnapshot;
 use crate::runtime::update_install::{decide_install_plan, detect_run_form as decide_run_form};
 use crate::runtime::AppRuntime;
 
@@ -42,8 +40,8 @@ const AUTO_CHECK_UPDATE_DELAY_MS: u64 = 5_000;
 /// 落地顺序的正确性另有保证：`commands::misc` 的世代闸保证「后领世代的腿胜」，本腿在起核腿之前领
 /// 世代，故无论谁先探完，最终落地的都是起核腿那份带代理出口的快照。
 const EXIT_IP_PROBE_DELAY_MS: u64 = 3_000;
-/// helper 可升级探测延迟：错开上面 2s/3s/5s 三个高峰。探测会连一次 helper socket（已装时）。
-const HELPER_UPGRADEABLE_DELAY_MS: u64 = 7_000;
+/// Quiet Core registration runs after the other startup work.
+const HELPER_CORE_REGISTRATION_DELAY_MS: u64 = 7_000;
 
 /// 启动时自动连接决策。
 #[derive(Debug, PartialEq, Eq)]
@@ -89,7 +87,7 @@ pub fn spawn(app: AppHandle) {
     if crate::commands::updater::github_app_updates_supported() {
         spawn_auto_check_update(app.clone());
     }
-    spawn_helper_upgradeable_probe(app.clone());
+    spawn_helper_core_registration(app.clone());
     spawn_exit_ip_probe(app);
 }
 
@@ -372,82 +370,41 @@ fn spawn_auto_download(app: &AppHandle, config: &Value, update_info: Option<Valu
     });
 }
 
-/// 纯决策：是否发 `event:helperUpgradeable`（proto 落后，或同 proto 的 helper build 与随包不一致，
-/// 或助手兼容但本版本配套内核未安装）。
-///
-/// `installed && (upgradeable || selected_core_missing)`，内核缺失口径同起核门（`proxy.rs` 的配套内核安装腿）。`ready` **刻意不再查一遍** —— `helper-client` 的
-/// `compute_status` 里 `upgradeable` 已经合取 `ready`；
-/// 在这里重复只会制造「两处判据、改一处漏一处」。留 `installed` 是给它变异牙齿：
-/// 未装的机器上 `upgradeable` 恒 false，但把判据写成恒真的形态（如直接 `true`）时这条会转红。
-///
-/// 事件语义 = **一次性引导**（前端 `SettingsHelper` 收到就重拉 status 并提示可升级），不是状态推送，
-/// 故只在启动期发一次，不做周期重发。
-#[must_use]
-pub fn should_notify_helper_upgradeable(status: &HelperStatusSnapshot) -> bool {
-    status.installed && (status.upgradeable || status.selected_core_missing())
-}
-
-/// A newly launched macOS or Windows App can register its own Core quietly.
-/// The updater being replaced still has the previous compiled identity.
-fn spawn_helper_upgradeable_probe(app: AppHandle) {
+/// Register a missing desktop Core quietly; a later TUN start or Settings can
+/// act on a confirmed Helper capability shortage.
+fn spawn_helper_core_registration(app: AppHandle) {
     tauri::async_runtime::spawn(async move {
-        tokio::time::sleep(Duration::from_millis(HELPER_UPGRADEABLE_DELAY_MS)).await;
+        use crate::events::channel::{EVENT_HELPER_CORE_REGISTERED, EVENT_HELPER_UPGRADEABLE};
+        use crate::runtime::helper::{can_try_trusted_release_registration, TrustedReleaseCore};
+        tokio::time::sleep(Duration::from_millis(HELPER_CORE_REGISTRATION_DELAY_MS)).await;
         let Some(state) = app.try_state::<AppRuntime>() else {
             return;
         };
         let helper = state.helper.clone();
-        use crate::runtime::helper::{
-            can_try_trusted_release_registration, uses_trusted_release_registration,
-            TrustedReleaseCore,
-        };
-        if uses_trusted_release_registration(helper.platform()) {
-            let outcome = tokio::task::spawn_blocking(move || {
-                let status = helper.status();
-                if status.selected_core_missing()
-                    && can_try_trusted_release_registration(helper.platform(), &status)
-                {
-                    let outcome = helper.prepare_trusted_release_core(true);
-                    log::debug!("startup trusted release Core registration: {outcome:?}");
-                    return outcome == Ok(TrustedReleaseCore::Registered);
-                }
-                false
-            })
-            .await;
-            if matches!(outcome, Ok(true)) {
-                crate::events::emit_to_main(
-                    &app,
-                    crate::events::channel::EVENT_HELPER_CORE_REGISTERED,
-                    (),
-                );
+        if !crate::runtime::helper::uses_trusted_release_registration(helper.platform()) {
+            return;
+        }
+        let Ok(Some((status, outcome))) = tokio::task::spawn_blocking(move || {
+            let status = helper.status();
+            if !status.selected_core_missing()
+                || !can_try_trusted_release_registration(helper.platform(), &status)
+            {
+                return None;
             }
-            return;
-        }
-        let Ok(status) = tokio::task::spawn_blocking(move || helper.status()).await else {
+            let outcome = helper.prepare_trusted_release_core(true);
+            log::debug!("startup trusted release Core registration: {outcome:?}");
+            Some((status, outcome.ok()?))
+        })
+        .await
+        else {
             return;
         };
-        if !should_notify_helper_upgradeable(&status) {
-            return;
+        if outcome == TrustedReleaseCore::Registered {
+            crate::events::emit_to_main(&app, EVENT_HELPER_CORE_REGISTERED, ());
+        } else if outcome.confirms_legacy_helper(&status) {
+            // Only an open Settings page uses this readback signal.
+            crate::events::emit_to_main(&app, EVENT_HELPER_UPGRADEABLE, status);
         }
-        log::info!(
-            "提权 helper 需要处理（可升级={} 配套内核缺失={}，当前 proto {:?}, helper build {:?}, expected build {}）：已通知渲染端引导",
-            status.upgradeable,
-            status.selected_core_missing(),
-            status.version,
-            status.helper_build_id,
-            status.expected_build_id,
-        );
-        crate::events::broadcast(
-            &app,
-            EVENT_HELPER_UPGRADEABLE,
-            json!({
-                "version": status.version,
-                "expectedProtocolVersion": status.expected_protocol_version,
-                "helperBuildId": status.helper_build_id,
-                "expectedBuildId": status.expected_build_id,
-                "installed": status.installed,
-                "ready": status.ready,
-            }),
-        );
     });
 }
 

@@ -8,8 +8,6 @@
 import { invoke } from '@tauri-apps/api/core';
 import { IPC_CHANNELS } from '@/domain/ipc-channels';
 
-// 不复用 settings-logic 的 `createOnceGate`：它是不可逆的一次性闸，而这里 IPC reject 后必须允许补发；
-// 同时 ready 属于最小启动链，不应为一个布尔把设置域逻辑拖进主 bundle。
 let reported = false;
 
 export function reportRendererReady(): void {

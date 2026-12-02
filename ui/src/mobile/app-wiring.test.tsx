@@ -1623,7 +1623,6 @@ describe('⑫ 桌面那批 app 级订阅：要么移植了，要么在表里登�
     ['useSystemProxyLivePolling', '移动端接管方式恒为 TUN（`MobileHomeScreen.MOBILE_TAKEOVER`），systemProxy 档在 Android 上连入站都不发；那条轮询每轮 exec `networksetup`/`gsettings`/`reg`，在这里既无对象也无消费者'],
     ['useIdlePrivacyLock', '隐私锁在移动端不存在：`privacyMode` 在 Android 上三个生产端（托盘「立即锁定」/ idle 计时 / 本窗解锁）一个都不在移动入口上。设置页 `privacyLockAbsent` 那句是它的用户可见面'],
     ['initTooltips', '引擎是 `data-tip` 的 hover 委托，触屏没有 hover。移动端按 IA §4.12 把桌面的 `data-tip` 一律落成常驻行，全树零 `data-tip` ⇒ 挂上它连一个委托目标都没有'],
-    ['createOnceGate', '它是 `initTooltips` / 隐私态水合那几条 effect 的一次性闸门工具，那几条本身都不接 ⇒ 闸门没有可闸的对象。它不是一条能力腿，是它们的实现细节'],
     ['openTrackedSubscriptionCreateRecovery', '它往**桌面** `dialog-store` 的栈里压一个 `sub-create-task` 弹窗，移动端没有那个宿主。同一条判据（按 kind + operationId 去重、只为本机追踪的操作开）落在移动端自己的栈上：`forms/form-store.ts#openMobileSubscriptionCreateRecovery`，开的是 `SubCreateTaskPanel`（2026-09-25 ζ 批 A8）'],
   ];
 

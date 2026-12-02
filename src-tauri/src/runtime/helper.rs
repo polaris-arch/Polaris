@@ -269,12 +269,13 @@ impl HelperInstallMode {
         }
     }
 
-    fn manager_mode(self) -> polaris_helper_client::manager::InstallMode {
+    fn manager_mode(self) -> Option<polaris_helper_client::manager::InstallMode> {
         use polaris_helper_client::manager::InstallMode;
         match self {
-            Self::Ordinary | Self::Upgrade => InstallMode::Ordinary,
-            Self::CoreOnly => InstallMode::CoreOnly,
-            Self::StopAndUpgrade => InstallMode::StopAndUpgrade,
+            Self::Ordinary => Some(InstallMode::Ordinary),
+            Self::CoreOnly => None,
+            Self::Upgrade => Some(InstallMode::Upgrade),
+            Self::StopAndUpgrade => Some(InstallMode::StopAndUpgrade),
         }
     }
 }
@@ -827,12 +828,13 @@ impl Connector for SharedTestConnector {
 }
 
 fn trusted_release_baseline(platform: Platform) -> Option<u32> {
-    use polaris_helper_proto::proto_version::{BASELINE, WINDOWS_EXACT_OBJECT};
+    use polaris_helper_proto::proto_version::{BASELINE, LINUX_BUNDLED_CORE, WINDOWS_EXACT_OBJECT};
     match platform {
         // Some builds shipped the registration command before the protocol advanced.
         Platform::Mac => Some(BASELINE),
         Platform::Win => Some(WINDOWS_EXACT_OBJECT),
-        Platform::Linux | Platform::Android | Platform::Ios | Platform::Other => None,
+        Platform::Linux => Some(LINUX_BUNDLED_CORE),
+        Platform::Android | Platform::Ios | Platform::Other => None,
     }
 }
 
@@ -1406,24 +1408,15 @@ impl HelperRuntime {
         if !self.supported() {
             return self.action_failed(HelperActionErrorCode::Unsupported, "helper unsupported");
         }
-        let core_only = mode == HelperInstallMode::CoreOnly;
-        if core_only {
-            if uses_trusted_release_registration(self.platform) {
-                return self
-                    .finish_trusted_release_install(mode, None)
-                    .unwrap_or_else(|| {
-                        self.action_failed(
-                            HelperActionErrorCode::NotReady,
-                            "helper must be upgraded",
-                        )
-                    });
-            }
-            if self.install_selected_core_from_system_package() {
-                return Self::successful_install(self.status());
-            }
-        }
+        let Some(manager_mode) = mode.manager_mode() else {
+            return self
+                .finish_trusted_release_install(mode, None)
+                .unwrap_or_else(|| {
+                    self.action_failed(HelperActionErrorCode::NotReady, "helper must be upgraded")
+                });
+        };
         let started = std::time::Instant::now();
-        let (mut params, _stage) = match self.install_params(core_only) {
+        let (mut params, _stage) = match self.install_params() {
             Ok(p) => p,
             Err(e) => {
                 log::warn!("helper install assets unavailable: {e}");
@@ -1446,9 +1439,7 @@ impl HelperRuntime {
             return self.action_failed(HelperActionErrorCode::Failed, error);
         }
         let manager = self.manager();
-        match manager.install_with_mode(&params, &StdExecutor, mode.manager_mode()) {
-            // The Core publication receipt is independent of Helper readiness.
-            Ok(EscalationOutcome::Success) if core_only => Self::successful_install(self.status()),
+        match manager.install_with_mode(&params, &StdExecutor, manager_mode) {
             Ok(EscalationOutcome::Success) => {
                 let elevated = started.elapsed();
                 // Service readiness and this App's installed content id are
@@ -1621,7 +1612,21 @@ impl HelperRuntime {
     }
 
     pub(crate) fn legacy_install_mode(&self) -> HelperInstallMode {
-        HelperInstallMode::for_install_status(&self.status())
+        let status = self.status();
+        match self.platform {
+            Platform::Linux
+                if status.selected_core_missing()
+                    && can_try_trusted_release_registration(self.platform, &status) =>
+            {
+                HelperInstallMode::CoreOnly
+            }
+            Platform::Linux
+            | Platform::Mac
+            | Platform::Win
+            | Platform::Android
+            | Platform::Ios
+            | Platform::Other => HelperInstallMode::for_install_status(&status),
+        }
     }
 
     /// One in-flight operation shared by the quiet launch task and TUN starts.
@@ -1664,24 +1669,30 @@ impl HelperRuntime {
                 .id(polaris_updater::sha256_hex)
                 .map_err(|_| BundleMismatch)?;
             let client = self.trusted_release_client()?;
-            install_trusted_release_core_with_client(&client, self.platform, &id, |stage_nonce| {
-                let candidate =
-                    crate::runtime::proxy::resolve_core_candidate().map_err(|_| BundleMismatch)?;
-                crate::runtime::core_identity::stage_trusted_release_core(
-                    &candidate,
-                    &self.dir,
-                    &manifest,
-                    &id,
-                    stage_nonce,
-                )
-                .map_err(|error| {
-                    if error.starts_with("CORE_BUNDLE_MISMATCH:") {
-                        BundleMismatch
-                    } else {
-                        Unavailable
-                    }
-                })
-            })
+            install_trusted_release_core_with_client(
+                &client,
+                self.platform,
+                &id,
+                std::env::var_os("APPIMAGE").is_some(),
+                |stage_nonce| {
+                    let candidate = crate::runtime::proxy::resolve_core_candidate()
+                        .map_err(|_| BundleMismatch)?;
+                    crate::runtime::core_identity::stage_trusted_release_core(
+                        &candidate,
+                        &self.dir,
+                        &manifest,
+                        &id,
+                        stage_nonce,
+                    )
+                    .map_err(|error| {
+                        if error.starts_with("CORE_BUNDLE_MISMATCH:") {
+                            BundleMismatch
+                        } else {
+                            Unavailable
+                        }
+                    })
+                },
+            )
         })();
         *last = Some(if result == Ok(TrustedReleaseCore::Registered) {
             Ok(TrustedReleaseCore::Ready)
@@ -1723,7 +1734,7 @@ impl HelperRuntime {
                 HelperActionErrorCode::BundleMismatch,
                 "selected Core does not match the bundled release",
             ),
-            // Explicit repair retains the existing administrator transaction.
+            // An explicit repair retains the existing administrator transaction.
             Err(InvalidStoredCore) if mode == HelperInstallMode::Ordinary => return None,
             Err(InvalidStoredCore) => (
                 HelperActionErrorCode::NotReady,
@@ -1738,7 +1749,7 @@ impl HelperRuntime {
     }
 
     fn trusted_release_client(&self) -> Result<HelperClient, TrustedReleaseRegistrationError> {
-        #[cfg(test)]
+        #[cfg(any(test, target_os = "linux"))]
         {
             self.build_client()
                 .map_err(|_| TrustedReleaseRegistrationError::Unavailable)
@@ -1749,7 +1760,7 @@ impl HelperRuntime {
                 &self.token_path(),
             )))
         }
-        #[cfg(all(not(test), not(any(target_os = "macos", windows))))]
+        #[cfg(all(not(test), not(any(target_os = "linux", target_os = "macos", windows))))]
         {
             Err(TrustedReleaseRegistrationError::Unavailable)
         }
@@ -1766,57 +1777,9 @@ impl HelperRuntime {
         }
     }
 
-    fn install_selected_core_from_system_package(&self) -> bool {
-        // The old macOS IPC may prune an inactive rollback. The explicit
-        // CoreOnly authorization script below uses --preserve-existing.
-        #[cfg(target_os = "linux")]
-        {
-            use polaris_helper_proto::core_manifest::CoreId;
-            use polaris_helper_proto::core_protocol::CoreStatus;
-
-            let status = self.status();
-            if HelperInstallMode::for_install_status(&status) != HelperInstallMode::CoreOnly {
-                return false;
-            }
-            let Some(id) = status
-                .selected_core
-                .as_ref()
-                .and_then(|core| CoreId::parse(&core.id).ok())
-            else {
-                return false;
-            };
-            #[cfg(not(test))]
-            let client = HelperClient::new(
-                Box::new(polaris_helper_client::connector::RootConnector),
-                self.platform,
-                read_token(&self.token_path()),
-            );
-            #[cfg(test)]
-            let Ok(client) = self.build_client() else {
-                return false;
-            };
-            matches!(
-                client.send_with_timeout(
-                    &Request::InstallBundledCore { id: id.clone() },
-                    Duration::from_secs(120),
-                ),
-                Ok(Response::Ok(ResponseKind::Installed))
-            ) && matches!(
-                client.send(&Request::CoreStatus { id: id.clone() }),
-                Ok(Response::Ok(ResponseKind::CoreStatus(CoreStatus::Present { id: stored, .. })))
-                    if stored == id
-            )
-        }
-        #[cfg(not(target_os = "linux"))]
-        {
-            false
-        }
-    }
-
     /// 组装 [`InstallParams`]（解析 bundled 资源 + 当前 uid）。
     fn install_params(
         &self,
-        core_only: bool,
     ) -> Result<(InstallParams, crate::runtime::core_identity::InstallStage), String> {
         let src_binary = resolve_helper_binary()?;
         // The packaged core and Helper are rehashed against the compiled
@@ -1825,7 +1788,7 @@ impl HelperRuntime {
         let bundled_core = crate::runtime::proxy::resolve_core_candidate()?;
         // A Helper reporting this exact Core as stored is upgraded without
         // restaging it; any other answer, including no Helper, stages it in full.
-        let core = core_only || match self.core_status() {
+        let core = match self.core_status() {
             Ok(polaris_helper_proto::core_protocol::CoreStatus::Present { .. }) => false,
             Ok(polaris_helper_proto::core_protocol::CoreStatus::Invalid { reason, .. }) => {
                 reason
@@ -3173,6 +3136,7 @@ fn install_trusted_release_core_with_client(
     client: &HelperClient,
     platform: Platform,
     id: &polaris_helper_proto::core_manifest::CoreId,
+    appimage: bool,
     stage: impl FnOnce(
         &str,
     ) -> Result<
@@ -3207,8 +3171,18 @@ fn install_trusted_release_core_with_client(
         CoreStatus::Invalid { reason, .. } => return Err(invalid(&reason)),
         CoreStatus::Absent { .. } => {}
     }
+    let stage_payload = match platform {
+        Platform::Linux => appimage,
+        Platform::Mac | Platform::Win => true,
+        Platform::Android | Platform::Ios | Platform::Other => return Err(Unavailable),
+    };
+    if !stage_payload && peer.proto_version < current {
+        // The DEB postinst supports v10 and retains all installed Cores.
+        // The older IPC bundled-install can prune rollback Cores.
+        return Err(Unavailable);
+    }
     let stage_nonce = uuid::Uuid::new_v4().simple().to_string();
-    let _stage = stage(&stage_nonce)?;
+    let _stage = stage_payload.then(|| stage(&stage_nonce)).transpose()?;
     match client.send_with_timeout(
         &Request::InstallTrustedReleaseCore {
             id: id.clone(),
@@ -3218,7 +3192,9 @@ fn install_trusted_release_core_with_client(
     ) {
         Ok(Response::Ok(ResponseKind::Installed)) => {}
         Ok(Response::Err(error))
-            if peer.proto_version < current && is_unknown_command_reply(&error) =>
+            if stage_payload
+                && peer.proto_version < current
+                && is_unknown_command_reply(&error) =>
         {
             // The protected endpoint can be replaced between requests.
             if peer != handshake()? {

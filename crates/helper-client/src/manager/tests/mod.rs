@@ -814,7 +814,18 @@ fn installation_seals_bytes_before_executing_the_administrator_utility() {
 
 #[test]
 fn unix_upgrade_admission_precedes_every_service_replacement() {
-    for script in unix_scripts() {
+    let params = install_params(PathBuf::from("/x"), PathBuf::from("/app/helper"));
+    for (ordinary, (paths, mac)) in unix_scripts()
+        .into_iter()
+        .zip([(InstallPaths::mac(), true), (InstallPaths::linux(), false)])
+    {
+        let script =
+            install_unix::build_unix_helper_upgrade_script(&paths, &params, &"a".repeat(64), mac);
+        let install = script
+            .lines()
+            .find(|line| line.starts_with("admin core-install "));
+        assert!(install.is_some_and(|line| line.ends_with(" --preserve-existing")));
+        assert_eq!(script.replacen(" --preserve-existing", "", 1), ordinary);
         let arm = script.find("trap rollback EXIT").unwrap();
         let admit = script[arm..].find("prepare-upgrade --support").unwrap() + arm;
         let mutate = script[admit..].find("MUTATED=1").unwrap() + admit;
@@ -2160,14 +2171,16 @@ fn windows_v7_requires_behavior_upgrade_but_new_build_ids_do_not() {
 }
 
 #[test]
-fn unix_status_only_offers_required_helper_behavior_upgrade() {
+fn unix_status_reports_protocol_order_without_rejecting_compatible_helpers() {
     for (platform, version, upgradeable) in [
         (Platform::Mac, 7, true),
         (Platform::Mac, 8, false),
         (Platform::Linux, 7, true),
         (Platform::Linux, 8, true),
         (Platform::Linux, 9, true),
-        (Platform::Linux, 10, false),
+        // The App checks selected-content readiness before offering an upgrade.
+        (Platform::Linux, 10, true),
+        (Platform::Linux, 11, false),
     ] {
         let paths = InstallPaths::for_platform(platform);
         let mut sysops = MockSysOps::default();

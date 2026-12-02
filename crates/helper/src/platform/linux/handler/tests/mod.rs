@@ -1190,6 +1190,22 @@ fn unknown_command_returns_err_unknown() {
     let mut conn = MockConn::new(vec!["frobnicate"]);
     handle(&state, &deps, &mut conn);
     assert_eq!(conn.writes(), vec!["ERR unknown"]);
+
+    let id = "a".repeat(64);
+    let nonce = "b".repeat(32);
+    let command = cmd::INSTALL_TRUSTED_RELEASE_CORE;
+    for (frame, response) in [
+        (
+            vec![command, &id, &nonce],
+            "ERR trusted-release-core-unavailable",
+        ),
+        (vec![command, &id, &nonce, "trailing"], "ERR bad-args"),
+        (vec![command, &id, "../stage"], "ERR bad-args"),
+    ] {
+        let mut conn = MockConn::new(frame);
+        handle(&state, &deps, &mut conn);
+        assert_eq!(conn.writes(), [response]);
+    }
 }
 
 // ===== freeport =====
@@ -2130,7 +2146,11 @@ fn real_command_framing_preserves_ping_version_and_authorization() {
             format!("OK {PROTO_VERSION}\n").as_bytes()
         );
     }
-    for frame in [b"status\n".as_slice(), b"\n".as_slice()] {
+    for frame in [
+        b"status\n".as_slice(),
+        b"install-trusted-release-core\n".as_slice(),
+        b"\n".as_slice(),
+    ] {
         let conn = handle_unauthorized_wire(Cursor::new(frame));
         assert_eq!(conn.inner.get_ref().output, b"ERR unauthorized\n");
     }

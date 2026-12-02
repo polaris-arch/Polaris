@@ -1914,7 +1914,7 @@ impl Ops for Installer {
             OsStr::new("--source-owner"),
             OsStr::new(&source_owner),
         ];
-        if self.request.core_only {
+        if self.request.core_only || self.request.preserve_existing_core {
             args.push(OsStr::new("--preserve-existing"));
         }
         let receipt = self.checked(&args)?;

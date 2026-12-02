@@ -223,7 +223,7 @@ pub fn conf_dir(support: &Path, caller: &CallerIdentity) -> io::Result<PathBuf> 
     registered_config(support, caller).map(|(path, _)| path)
 }
 
-#[cfg(any(target_os = "macos", windows, test))]
+#[cfg(any(target_os = "linux", target_os = "macos", windows, test))]
 pub(crate) fn open_registered_config(
     support: &Path,
     caller: &CallerIdentity,

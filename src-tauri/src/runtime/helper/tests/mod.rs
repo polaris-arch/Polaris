@@ -692,76 +692,112 @@ fn protected_core_platforms_are_a_subset_of_helper_platforms() {
     );
 }
 
-#[cfg(target_os = "linux")]
 #[test]
-fn missing_core_falls_back_to_administrator_install_when_helper_rejects_bundled_load() {
-    if crate::test_support::ran_in_isolated_worker(
-        module_path!(),
-        "missing_core_falls_back_to_administrator_install_when_helper_rejects_bundled_load",
-    ) {
-        return;
-    }
-    std::env::remove_var("POLARIS_HELPER_PATH");
-    let dir = TestDir::new("polaris-helper-test-");
-    let id = "a".repeat(64);
-    let status = HelperStatusSnapshot {
-        selected_core: Some(SelectedCoreSnapshot {
-            id: id.clone(),
-            version: "1.15.0-alpha.12".into(),
-            provider_fingerprint: "b".repeat(64),
-            state: SelectedCoreState::Absent,
-            admission: None,
-        }),
-        installed: true,
-        ..Default::default()
+fn linux_core_registration_retains_deb_and_only_needs_upgrade_for_an_appimage_core() {
+    use polaris_helper_proto::proto_version::{
+        LINUX_BUNDLED_CORE as PREVIOUS, LINUX_TRUSTED_RELEASE as CURRENT,
     };
-    for (replies, confirmed) in [
-        (vec!["ERR unknown\n".to_owned()], false),
+    use TrustedReleaseCore::{LegacyHelper, Ready, Registered};
+    use TrustedReleaseRegistrationError::Unavailable;
+
+    let absent = "OK core-absent {id}\n";
+    let present = "OK core-present {id} 1.0.0\n";
+    let installed = "OK installed\n";
+    let unknown = "ERR unknown\n";
+    let old_pong = format!("OK pong uid=0 v{PREVIOUS} build=fixture\n");
+    let cases: [(_, _, _, _, &[&str], _); 8] = [
+        (PREVIOUS, 'a', false, false, &[present], Ok(Ready)),
+        (PREVIOUS, 'a', false, false, &[absent], Err(Unavailable)),
         (
-            vec![
-                "OK installed\n".to_owned(),
-                format!("OK core-present {} 1.15.0-alpha.12\n", "b".repeat(64)),
-            ],
+            CURRENT,
+            'a',
             false,
+            false,
+            &[absent, installed, present],
+            Ok(Registered),
         ),
         (
-            vec![
-                "OK installed\n".to_owned(),
-                format!("OK core-present {id} 1.15.0-alpha.12\n"),
-            ],
+            PREVIOUS,
+            'b',
             true,
+            true,
+            &[absent, unknown, &old_pong, absent],
+            Ok(LegacyHelper {
+                version: PREVIOUS,
+                build: "fixture".into(),
+            }),
         ),
-    ] {
-        let mut expected = vec![format!("install-bundled-core\n{id}\n")];
-        if replies.len() > 1 {
-            expected.push(format!("core-status\n{id}\n"));
-        }
-        let frames = Arc::new(Mutex::new(Vec::new()));
-        let connector = SequenceConnector {
-            streams: Mutex::new(
-                replies
-                    .into_iter()
-                    .map(|reply| {
-                        polaris_helper_client::MockStream::with_response(reply.into_bytes())
-                    })
-                    .collect(),
-            ),
-            connects: Arc::new(std::sync::atomic::AtomicUsize::new(0)),
-            frames: Arc::clone(&frames),
+        (
+            CURRENT,
+            'b',
+            true,
+            true,
+            &[absent, unknown],
+            Err(Unavailable),
+        ),
+        (
+            CURRENT,
+            'b',
+            true,
+            true,
+            &[absent, installed, present],
+            Ok(Registered),
+        ),
+        (CURRENT, 'b', true, false, &[present], Ok(Ready)),
+        (
+            CURRENT,
+            'c',
+            true,
+            true,
+            &[absent, installed, present],
+            Ok(Registered),
+        ),
+    ];
+    for (version, digit, appimage, stage_expected, replies, expected) in cases {
+        let id = polaris_helper_proto::core_manifest::CoreId::parse(&digit.to_string().repeat(64))
+            .unwrap();
+        let pong = format!("OK pong uid=0 v{version} build=fixture\n");
+        let streams = std::iter::once(pong.as_str())
+            .chain(replies.iter().copied())
+            .map(|reply| {
+                polaris_helper_client::MockStream::with_response(
+                    reply.replace("{id}", id.as_str()).into_bytes(),
+                )
+            })
+            .collect();
+        let (client, connects, frames) = stop_test_client_with_frames(Platform::Linux, streams);
+        let dir = TestDir::new("polaris-linux-trusted-release-");
+        let mut staged = false;
+        let stage = |_: &str| {
+            staged = true;
+            Ok(fixture_trusted_release_stage(
+                dir.as_ref().join("stage"),
+                &id,
+                "linux",
+            ))
         };
-        let rt = HelperRuntime::with_test_connector_for_tests(
-            dir.clone(),
-            status.clone(),
-            Arc::new(connector),
+        assert_eq!(
+            install_trusted_release_core_with_client(
+                &client,
+                Platform::Linux,
+                &id,
+                appimage,
+                stage
+            ),
+            expected
         );
-        let mode = rt.legacy_install_mode();
-        assert_eq!(mode, HelperInstallMode::CoreOnly);
-        let result = rt.install_with_mode(mode);
-        assert_eq!(*frames.lock().unwrap(), expected);
-        // On a rejected or mismatched receipt the administrator fallback
-        // fails before elevation because this worker provides no package inputs.
-        assert_eq!(result.success, confirmed);
-        assert_eq!(result.error_code.is_none(), confirmed);
+        assert_eq!(staged, stage_expected);
+        assert_eq!(connects.load(Ordering::SeqCst), replies.len() + 1);
+        let frames = frames.lock().unwrap();
+        assert!(frames
+            .iter()
+            .all(|frame| !frame.starts_with("install-bundled-core\n")));
+        assert_eq!(
+            frames
+                .iter()
+                .any(|frame| frame.starts_with("install-trusted-release-core\n")),
+            replies.len() > 1
+        );
     }
 }
 
@@ -1374,27 +1410,11 @@ fn absent_invalid_unknown_empty_and_wrong_id_never_attest_a_selected_core() {
                 polaris_helper_proto::core_manifest::trusted_release_core_stage_name(&id, nonce)
                     .unwrap();
             let directory = dir.as_ref().join(name);
-            std::fs::create_dir(&directory).unwrap();
             attempted = Some((directory.clone(), nonce.to_owned()));
-            Ok(crate::runtime::core_identity::InstallStage {
-                directory,
-                manifest: polaris_helper_proto::core_manifest::InstalledCoreManifest {
-                    schema: "polaris-core-manifest-v1".into(),
-                    app_version: "1.0.0".into(),
-                    id: id.as_str().into(),
-                    core: polaris_helper_proto::core_manifest::CoreManifest {
-                        platform: "win".into(),
-                        version: "1.0.0".into(),
-                        provider_fingerprint: "d".repeat(64),
-                        files: vec![],
-                        helper_sha256: None,
-                        cleaner_sha256: None,
-                    },
-                },
-            })
+            Ok(fixture_trusted_release_stage(directory, &id, "win"))
         };
         assert_eq!(
-            install_trusted_release_core_with_client(&client, Platform::Win, &id, stage),
+            install_trusted_release_core_with_client(&client, Platform::Win, &id, false, stage),
             expected
         );
         assert_eq!(
@@ -1415,6 +1435,30 @@ fn absent_invalid_unknown_empty_and_wrong_id_never_attest_a_selected_core() {
             }
             None => assert_eq!(status, present),
         }
+    }
+}
+
+fn fixture_trusted_release_stage(
+    directory: std::path::PathBuf,
+    id: &polaris_helper_proto::core_manifest::CoreId,
+    platform: &str,
+) -> crate::runtime::core_identity::InstallStage {
+    std::fs::create_dir(&directory).unwrap();
+    crate::runtime::core_identity::InstallStage {
+        directory,
+        manifest: polaris_helper_proto::core_manifest::InstalledCoreManifest {
+            schema: "polaris-core-manifest-v1".into(),
+            app_version: "1.0.0".into(),
+            id: id.as_str().into(),
+            core: polaris_helper_proto::core_manifest::CoreManifest {
+                platform: platform.into(),
+                version: "1.0.0".into(),
+                provider_fingerprint: "d".repeat(64),
+                files: vec![],
+                helper_sha256: None,
+                cleaner_sha256: None,
+            },
+        },
     }
 }
 

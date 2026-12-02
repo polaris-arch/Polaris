@@ -617,6 +617,7 @@ fn production_order_marks_mutation_and_partial_registration_before_failure() {
 fn request() -> Request {
     Request {
         core_only: false,
+        preserve_existing_core: false,
         stage: r"C:\private\stage".into(),
         original_sid: "S-1-5-21-1-2-3-1000".into(),
         config: r"C:\private\config".into(),
@@ -657,6 +658,19 @@ fn caller_hashes_cannot_redefine_the_bin_only_authority() {
     let raw = serde_json::to_vec(&r).unwrap();
     Request::parse(&raw).unwrap();
     let mut object: serde_json::Value = serde_json::from_slice(&raw).unwrap();
+    object
+        .as_object_mut()
+        .unwrap()
+        .remove("preserve_existing_core");
+    assert!(
+        !Request::parse(&serde_json::to_vec(&object).unwrap())
+            .unwrap()
+            .preserve_existing_core
+    );
+    object["preserve_existing_core"] = true.into();
+    let upgrade = Request::parse(&serde_json::to_vec(&object).unwrap()).unwrap();
+    assert!(upgrade.preserve_existing_core);
+    anchor.admits(&upgrade).unwrap();
     for field in ["service", "root", "executable", "command", "argv", "pid"] {
         object[field] = "caller-controlled".into();
         assert!(Request::parse(&serde_json::to_vec(&object).unwrap()).is_err());

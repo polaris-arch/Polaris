@@ -45,6 +45,8 @@ pub struct Request {
     pub original_sid: String,
     #[serde(default)]
     pub core_only: bool,
+    #[serde(default)]
+    pub preserve_existing_core: bool,
     pub config: String,
     pub core_id: String,
     pub manifest_sha256: String,

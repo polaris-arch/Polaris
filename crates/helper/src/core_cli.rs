@@ -272,7 +272,7 @@ fn install_bundled_with_preservation(
     install_from(&args, owner, owner.uid, Some(id))
 }
 
-#[cfg(any(target_os = "macos", windows, test))]
+#[cfg(any(target_os = "linux", target_os = "macos", windows, test))]
 pub(crate) fn install_trusted_release_response(
     root: &Path,
     support: &Path,
@@ -294,7 +294,7 @@ pub(crate) fn install_trusted_release_response(
     }
 }
 
-#[cfg(any(target_os = "macos", windows, test))]
+#[cfg(any(target_os = "linux", target_os = "macos", windows, test))]
 fn install_trusted_release(
     root: &Path,
     support: &Path,
@@ -349,7 +349,7 @@ fn install_trusted_release(
     Ok(())
 }
 
-#[cfg(any(target_os = "macos", windows, test))]
+#[cfg(any(target_os = "linux", target_os = "macos", windows, test))]
 fn official_core(
     id: &CoreId,
     platform: &str,
@@ -371,18 +371,18 @@ fn official_core(
     Ok(expected)
 }
 
-#[cfg(any(target_os = "macos", windows, test))]
+#[cfg(any(target_os = "linux", target_os = "macos", windows, test))]
 fn fetch_official_release_contract() -> io::Result<String> {
-    #[cfg(not(any(target_os = "macos", windows)))]
+    #[cfg(not(any(target_os = "linux", target_os = "macos", windows)))]
     return Err(io::ErrorKind::Unsupported.into());
 
-    #[cfg(any(target_os = "macos", windows))]
+    #[cfg(any(target_os = "linux", target_os = "macos", windows))]
     {
         use std::{process::Command, time::Duration};
 
         const URL: &str = "https://api.github.com/repositories/1347028220/contents/scripts/desktop-core/release-contract.json?ref=refs%2Fheads%2Fmain";
         const LIMIT: u64 = 4 * 1024 * 1024;
-        #[cfg(target_os = "macos")]
+        #[cfg(any(target_os = "linux", target_os = "macos"))]
         let mut command = {
             let mut command = Command::new("/usr/bin/curl");
             command.current_dir("/").env_clear();

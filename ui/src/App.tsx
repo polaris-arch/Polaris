@@ -23,8 +23,6 @@ import { useTailscaleLoginProgressStore } from '@/store/use-tailscale-login-prog
 import { claimLoginUrl, loginAttemptActive, mainAuthUrlOwner, openLoginUrl } from '@/domain/tailscale-login-progress';
 import { useEffect, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
-import { isTauri } from '@tauri-apps/api/core';
-import { platform } from '@tauri-apps/plugin-os';
 import { startPendingChangesSync, useAppStore, useEffectiveConfig } from './store/app-store';
 import type { UnlockDisplayState } from './store/app-store';
 import { subscribeLatencyEvents, useLatencyStore } from './store/use-latency-store';
@@ -39,7 +37,7 @@ import { useTailscaleLoginCacheStore } from './store/use-tailscale-login-cache-s
 import { subscribeSpeedTestProgressToast } from './lib/speedtest-progress-toast';
 import { useSystemProxyLivePolling } from './store/use-system-proxy-live';
 import { api } from './ipc';
-import { helperApi, unlockApi } from './ipc/api-client';
+import { unlockApi } from './ipc/api-client';
 import { toast } from './lib/error-handler';
 import { useIdlePrivacyLock } from './lib/use-idle-privacy-lock';
 import { initTooltips } from './lib/tooltip-engine';
@@ -49,10 +47,7 @@ import { handleProxyErrorEvent } from './domain/proxy-error-routing';
 import { subscriptionErrorDetail } from './domain/subscription-error-text';
 import { isDefinitiveTsLoginFrame } from './domain/tailscale-conn-state';
 import AppShell from './components/layout/AppShell';
-import { createOnceGate } from './components/screens/settings/settings-logic';
-import { HELPER_UPGRADE_TOAST_KEY } from './components/screens/settings/helper-install-session';
 import { useDialogStore } from './components/dialogs/dialog-store';
-import { useNavStore } from './store/nav-store';
 import { useVpnStatusStore } from './store/use-vpn-status-store';
 import {
   stopSubscriptionCreateOperationSubscription,
@@ -60,14 +55,6 @@ import {
 } from './store/subscription-create-operation-store';
 import { openTrackedSubscriptionCreateRecovery } from './store/subscription-create-recovery';
 
-/**
- * 「提权助手可升级」提示的每会话一次闸门。**必须是模块级单例**：挂在组件内的 `useRef`/`state`
- * 会随 App 重挂 —— 轻量模式返回 / window 重建 —— 复位，等于没去重。
- *
- * 本腿尤其需要它：触发源有**两个**（后端事件 + 挂载回读），二者必然重叠，没有闸门就是同一件事
- * 弹两条 toast。
- */
-const helperUpgradeToastGate = createOnceGate();
 const UNOWNED_TAILSCALE_AUTH_KEY = '__unowned__';
 
 function ensureVpnAuthDialog(protocol: 'openconnect' | 'openvpn', serverId: string): void {
@@ -84,61 +71,12 @@ function ensureVpnAuthDialog(protocol: 'openconnect' | 'openvpn', serverId: stri
   dialogs.open({ kind: 'vpn-auth', protocol, serverId });
 }
 
-
-/**
- * 「提权助手可升级」→ 全局可操作 toast（腿 B 的全部判定与副作用，抽成具名导出供单测直断言，
- * 不必整棵渲染 App —— 同 `handleProxyErrorEvent` 的形态）。
- *
- * # 为什么主窗必须自己有一个消费者
- *
- * `EVENT_HELPER_UPGRADEABLE` 的行内契约写的就是「渲染端 toast 引导升级」，但全仓唯一的订阅者是
- * **设置›助手页**（`SettingsHelper.tsx`）的页面级订阅 —— `ScreenRouter` 是裸 `switch`、无 keep-alive，
- * 用户不站在那一页时组件根本没挂载，没有任何人在听。于是「助手该升级了」这件事只有主动点开那一页
- * 才会被发现（真机反馈）。**一个状态只以事件形态广播、且唯一消费者是页面级的，就等于没有消费者。**
- *
- * # 去重闸门为什么在这里、而不是在 effect 里
- *
- * 触发源有两个（事件 + 挂载回读，见下方 effect 的注释），且 App 可能重挂 ⇒ 判定与去重必须在同一处
- * 收口，否则两条腿各弹一条。闸门是模块级单例 `helperUpgradeToastGate`（见文件顶部）。
- *
- * # toast 形态
- *
- * 复用既有的行内动作组（`ToastOptions.actions`，先例是测速中断态的「继续剩余 / 重新测速」），
- * 点了跳设置›助手页 —— 与 `HomeScreen` 里 `HELPER_NOT_INSTALLED` 的「去安装」同一个落点。
- * **不新造 toast 基础设施**：有动作的 toast 由 `toast-queue.ts` 自动获得较长但有限的停留时间。
- *
- * 返回值 = **这次真的弹了吗**（供单测把「判定为假」与「被去重挡下」区分开；生产侧不消费）。
- */
-export function handleHelperUpgradeable(
-  status: { installed?: boolean; upgradeable?: boolean; selectedCore?: { admission?: string; state?: string } } | null | undefined,
-  t: (key: string) => string
-): boolean {
-  // 判据与后端 `startup_tasks::should_notify_helper_upgradeable` 同口径（已装，且可升级或本版本配套内核未安装）：
-  // 未装是「去安装」轴（归起核门与 HomeScreen 的 HELPER_NOT_INSTALLED 分支），不是本腿的事。
-  // 此启动通知仅由 Linux 桌面使用。
-  const coreMissing = !status?.upgradeable && status?.selectedCore?.state === 'absent';
-  if (!status?.installed || !(status.upgradeable || coreMissing)) return false;
-  if (!helperUpgradeToastGate()) return false;
-  toast.warning(t(coreMissing ? 'helper.coreState.absent' : 'helper.statusUpgradeable'), {
-    key: HELPER_UPGRADE_TOAST_KEY,
-    description: t(coreMissing ? 'helper.coreInstallToastDesc' : 'helper.upgradeToastDesc'),
-    actions: [
-      {
-        label: t(coreMissing ? 'helper.installSelectedCoreAction' : 'helper.upgradeToastAction'),
-        onClick: () => useNavStore.getState().enterSettings('helper'),
-      },
-    ],
-  });
-  return true;
-}
-
 export default function App() {
   const { t, i18n } = useTranslation();
 
   const refreshProxyStatus = useAppStore((s) => s.refreshProxyStatus);
   const servers = useAppStore((s) => s.servers);
   const config = useAppStore((s) => s.config);
-  const privacyMode = useAppStore((s) => s.privacyMode);
   const pendingSync = useRef<ReturnType<typeof startPendingChangesSync> | null>(null);
   /** 每个节点只记最后一个登录 URL，配置对账时同步驱逐，避免长会话按 URL 永久增长。 */
   const tsAuthSeen = useRef<Map<string, string>>(new Map());
@@ -564,21 +502,6 @@ export default function App() {
     );
     return off;
   }, [t]);
-
-  // Linux keeps the launch-time upgrade hint. macOS and Windows register
-  // quietly and only surface requirements from the protected connection.
-  useEffect(() => {
-    if (privacyMode || (isTauri() && platform() !== 'linux')) return;
-    let active = true;
-    const check = () =>
-      void helperApi
-        .getStatus()
-        .then((status) => { if (active) handleHelperUpgradeable(status, t); })
-        .catch(() => undefined);
-    check();
-    const off = helperApi.onUpgradeable(check);
-    return () => { active = false; off(); };
-  }, [privacyMode, t]);
 
   // 订阅后台自动更新失败：scheduler 拉取失败此前**完全静默**（无日志/无事件/无 toast），用户不知订阅已
   // 停更。补一条**仅失败态** toast——对齐 上游 后台更新的静默度（上游 后台失败只入日志、不弹成功、不发系统

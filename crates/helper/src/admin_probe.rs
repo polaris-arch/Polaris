@@ -171,7 +171,11 @@ pub(crate) fn retained_core_status(
     protocol: u32,
     id: &CoreId,
 ) -> io::Result<CoreStatus> {
-    if protocol < polaris_helper_proto::proto_version::CURRENT {
+    #[cfg(target_os = "linux")]
+    let required = polaris_helper_proto::proto_version::LINUX_BUNDLED_CORE;
+    #[cfg(not(target_os = "linux"))]
+    let required = polaris_helper_proto::proto_version::CURRENT;
+    if protocol < required {
         return Err(io::Error::other("retained helper protocol incompatible"));
     }
     let response = client

@@ -195,48 +195,6 @@ fn auto_download_skips_assets_that_could_never_be_installed_here() {
     .is_err());
 }
 
-// ── should_notify_helper_upgradeable ──────────────────────────────────────
-fn helper_status(installed: bool, ready: bool, upgradeable: bool) -> HelperStatusSnapshot {
-    HelperStatusSnapshot {
-        supported: true,
-        installed,
-        ready,
-        upgradeable,
-        ..HelperStatusSnapshot::default()
-    }
-}
-
-#[test]
-fn helper_upgradeable_notified_only_when_installed_and_upgradeable() {
-    assert!(should_notify_helper_upgradeable(&helper_status(
-        true, true, true
-    )));
-    assert!(
-        !should_notify_helper_upgradeable(&helper_status(true, true, false)),
-        "已是最新 → 不发（白发会让前端白拉一次 status）"
-    );
-    assert!(
-        !should_notify_helper_upgradeable(&helper_status(false, false, false)),
-        "未安装 → 不发（该引导用户「安装」而非「升级」）"
-    );
-    assert!(
-        !should_notify_helper_upgradeable(&HelperStatusSnapshot::default()),
-        "缺省态（不支持/未装）一律不发"
-    );
-    let mut core_missing = helper_status(true, true, false);
-    core_missing.selected_core = Some(crate::runtime::helper::SelectedCoreSnapshot {
-        id: "core".to_owned(),
-        version: "1".to_owned(),
-        provider_fingerprint: "fixture".to_owned(),
-        state: crate::runtime::helper::SelectedCoreState::Absent,
-        admission: None,
-    });
-    assert!(
-        should_notify_helper_upgradeable(&core_missing),
-        "助手兼容但配套内核未安装 → 发（引导安装内核）"
-    );
-}
-
 /// 🟡 **四条启动腿必须各占各的时刻**——本文件自己立的错峰约定，此前出口 IP 首探与自动连接
 /// 双双 2s、正面违反。
 ///
@@ -250,7 +208,10 @@ fn startup_leg_delays_are_all_distinct() {
         ("自动连接", AUTO_CONNECT_DELAY_MS),
         ("出口 IP 首探", EXIT_IP_PROBE_DELAY_MS),
         ("自动检查更新", AUTO_CHECK_UPDATE_DELAY_MS),
-        ("helper 可升级探测", HELPER_UPGRADEABLE_DELAY_MS),
+        (
+            "Helper Core registration",
+            HELPER_CORE_REGISTRATION_DELAY_MS,
+        ),
     ];
     for (i, (name_a, a)) in delays.iter().enumerate() {
         for (name_b, b) in &delays[i + 1..] {

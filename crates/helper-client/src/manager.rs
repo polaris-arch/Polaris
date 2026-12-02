@@ -488,6 +488,7 @@ pub enum InstallMode {
     #[default]
     Ordinary,
     CoreOnly,
+    Upgrade,
     StopAndUpgrade,
 }
 
@@ -496,7 +497,9 @@ impl InstallMode {
     pub const fn supported_on(self, platform: Platform) -> bool {
         match self {
             Self::Ordinary => true,
-            Self::CoreOnly => matches!(platform, Platform::Mac | Platform::Win | Platform::Linux),
+            Self::CoreOnly | Self::Upgrade => {
+                matches!(platform, Platform::Mac | Platform::Win | Platform::Linux)
+            }
             Self::StopAndUpgrade => matches!(platform, Platform::Mac | Platform::Linux),
         }
     }
@@ -632,6 +635,7 @@ impl HelperManager {
                     )?,
                     original_sid,
                     core_only: mode == InstallMode::CoreOnly,
+                    preserve_existing_core: mode == InstallMode::Upgrade,
                     config: if mode == InstallMode::CoreOnly {
                         String::new()
                     } else {
@@ -829,6 +833,9 @@ impl HelperManager {
                     install_unix::build_core_install_script(&self.paths, params, true)
                 }
                 InstallMode::Ordinary => build_mac_install_script(&self.paths, params, token),
+                InstallMode::Upgrade => {
+                    install_unix::build_unix_helper_upgrade_script(&self.paths, params, token, true)
+                }
                 InstallMode::StopAndUpgrade => {
                     build_mac_migration_script(&self.paths, params, token)
                 }
@@ -842,6 +849,12 @@ impl HelperManager {
                         install_unix::build_core_install_script(&self.paths, params, false)
                     }
                     InstallMode::Ordinary => build_linux_install_script(&self.paths, params, token),
+                    InstallMode::Upgrade => install_unix::build_unix_helper_upgrade_script(
+                        &self.paths,
+                        params,
+                        token,
+                        false,
+                    ),
                     InstallMode::StopAndUpgrade => {
                         install_unix::build_linux_legacy_install_script(&self.paths, params, token)
                     }

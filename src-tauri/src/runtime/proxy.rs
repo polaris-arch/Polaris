@@ -1186,7 +1186,7 @@ impl ProxyErrorEmitter for AppHandleProxyErrorEmitter {
             let _ = w.set_focus();
         }
 
-        // 分开说明安装 Core、升级助手、修复和首次安装，授权范围与实际动作一致。
+        // 分开说明升级助手、修复和首次安装，授权范围与实际动作一致。
         // **不提供「本次用系统授权启动」**：Polaris 尚无 osascript/UAC/setcap 回退腿，给这个按钮 = 撒谎。
         //
         // 语言从 `config.language` 来（[`crate::i18n::app_lang`]）而**不是**由前端传下来：本门的
@@ -1197,15 +1197,9 @@ impl ProxyErrorEmitter for AppHandleProxyErrorEmitter {
         let install_mode = if status.installed && status.upgradeable {
             HelperInstallMode::Upgrade
         } else {
-            HelperInstallMode::for_install_status(status)
+            HelperInstallMode::Ordinary
         };
-        let (message, detail, confirm) = if install_mode == HelperInstallMode::CoreOnly {
-            (
-                key::NATIVE_CORE_INSTALL_TITLE,
-                key::NATIVE_CORE_INSTALL_BODY,
-                key::NATIVE_CORE_INSTALL_CONFIRM,
-            )
-        } else if install_mode == HelperInstallMode::Upgrade {
+        let (message, detail, confirm) = if install_mode == HelperInstallMode::Upgrade {
             (
                 key::NATIVE_HELPER_UPGRADE_TITLE,
                 key::NATIVE_HELPER_UPGRADE_BODY,

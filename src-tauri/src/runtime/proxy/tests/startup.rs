@@ -1319,7 +1319,7 @@ async fn helper_gate_without_emitter_falls_back_to_typed_terminal() {
 // 钉死 ⇒ 不读宿主安装态、不连特权 daemon socket、不起核、不碰网络。
 // ══════════════════════════════════════════════════════════════════════════════
 
-/// **纯判定穷举**（形态照 `startup_tasks::should_notify_helper_upgradeable`）：三个合取项各有牙。
+/// **纯判定穷举**：三个合取项各有牙。
 ///
 /// 变异有牙：删 `should_start_via_helper` → 非 TUN 那两条转红；删 `installed` → 未装那条转红；
 /// 删 `upgradeable` → 「已是随包版」那条转红；整个写成恒 `true`/恒 `false` → 必有一侧转红。
@@ -1545,8 +1545,7 @@ fn native_helper_dialogs_keep_their_blocking_boundary_and_install_mode() {
         "    fn prompt_helper_gate(&self, status: &HelperStatusSnapshot) -> HelperGateDecision {",
     );
     let (before_dialog, after_dialog) = gate.split_once(".blocking_show()").unwrap();
-    assert!(before_dialog.contains("HelperInstallMode::for_install_status(status)"));
-    assert!(before_dialog.contains("if install_mode == HelperInstallMode::CoreOnly"));
+    assert!(before_dialog.contains("HelperInstallMode::Upgrade"));
     assert!(after_dialog.contains("rt.helper().install_with_mode(install_mode)"));
 }
 

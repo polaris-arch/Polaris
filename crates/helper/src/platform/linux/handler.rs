@@ -244,6 +244,49 @@ pub fn handle<P, S, D, SD>(
         return;
     }
 
+    if command == cmd::INSTALL_TRUSTED_RELEASE_CORE {
+        use polaris_helper_proto::core_manifest::{trusted_release_core_stage_name, CoreId};
+        use polaris_helper_proto::core_protocol::CallerIdentity;
+
+        let (Ok(Some(id)), Ok(Some(nonce)), Ok(None)) = (
+            conn.read_line_strict(),
+            conn.read_line_strict(),
+            conn.read_line_strict(),
+        ) else {
+            let _ = conn.write_line("ERR bad-args");
+            return;
+        };
+        let Ok(id) = CoreId::parse(&id) else {
+            let _ = conn.write_line("ERR bad-args");
+            return;
+        };
+        if trusted_release_core_stage_name(&id, &nonce).is_none() {
+            let _ = conn.write_line("ERR bad-args");
+            return;
+        }
+        let response = match deps.core_dir.zip(deps.auth_file.parent()) {
+            Some((root, support))
+                if state
+                    .lock()
+                    .is_ok_and(|guard| !guard.shutting_down && !guard.upgrade_closed) =>
+            {
+                crate::core_cli::install_trusted_release_response(
+                    root,
+                    support,
+                    &CallerIdentity::Unix(cred.uid),
+                    &id,
+                    &nonce,
+                )
+            }
+            _ => Response::Err(ProtoError::with_detail(
+                ErrorCode::Other,
+                "trusted-release-core-unavailable",
+            )),
+        };
+        let _ = conn.write_line(&response.to_wire_line());
+        return;
+    }
+
     if matches!(
         command.as_str(),
         lcmd::RESOLVED_DNS_SNAPSHOT | lcmd::RESOLVED_DNS_COMPARE
@@ -730,8 +773,8 @@ fn dispatch_locked<P, S, D, SD>(
         }
         lcmd::START_PINNED_BIRTH => handle_start(state, deps, cred, conn),
         // Retired executable-path/content-write commands never dispatch, even
-        // when no child is running. IPC only loads from the administrator-owned
-        // trusted installation directory, never client-supplied bytes.
+        // when no child is running. Registration uses authenticated package
+        // contents or the independently verified official release.
         cmd::START | lcmd::START_REAP_SAFE | lcmd::START_BIRTH_SAFE | lcmd::INSTALL_CORE => {
             let _ = conn.write_line("ERR unknown");
         }

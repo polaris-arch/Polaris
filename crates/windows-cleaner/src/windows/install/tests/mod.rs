@@ -328,6 +328,7 @@ fn source_fixture() -> (tempfile::TempDir, Request) {
     write_source("core-manifest.json", &raw);
     let request = Request {
         core_only: false,
+        preserve_existing_core: false,
         stage: stage.to_str().unwrap().into(),
         original_sid: sid,
         config: stage.to_str().unwrap().into(),

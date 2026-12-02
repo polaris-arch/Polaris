@@ -458,9 +458,6 @@ pub mod key {
     /// 未装 helper：确认按钮。
     pub const NATIVE_HELPER_INSTALL_CONFIRM: &str = "native.helperInstallConfirm";
     /// 兼容助手已在位，仅安装当前选定内核。
-    pub const NATIVE_CORE_INSTALL_TITLE: &str = "native.coreInstallTitle";
-    pub const NATIVE_CORE_INSTALL_BODY: &str = "native.coreInstallBody";
-    pub const NATIVE_CORE_INSTALL_CONFIRM: &str = "native.coreInstallConfirm";
     /// 已装但不可用：标题。
     pub const NATIVE_HELPER_REPAIR_TITLE: &str = "native.helperRepairTitle";
     /// 已装但不可用：正文。

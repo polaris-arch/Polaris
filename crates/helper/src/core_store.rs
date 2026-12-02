@@ -1081,7 +1081,7 @@ impl CoreStore {
         )
     }
 
-    #[cfg(any(target_os = "macos", windows, test))]
+    #[cfg(any(target_os = "linux", target_os = "macos", windows, test))]
     pub(crate) fn install_trusted_release(
         &self,
         manifest: &InstalledCoreManifest,
