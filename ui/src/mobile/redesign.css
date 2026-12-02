@@ -275,11 +275,11 @@
   display: grid; place-items: center; flex: none; width: 44px; min-height: 44px; height: 44px;
   margin: 0; padding: 0; border: 0; border-radius: 6px; background: transparent; color: hsl(var(--fg-dim)); cursor: pointer;
 }
-/* UIKit positions its own action. Keep the Web button wired for dispatch and fallback. */
-[data-ios-page-action-native]:not([data-ios-page-actions][data-ios-page-layer]) { visibility: hidden; }
-[data-ios-page-actions][data-ios-page-action-native]:not([data-ios-page-layer]),
-.mr-head[data-ios-page-action-native] > :is(button[data-ios-page-action], .mr-acts) { display: none; }
-:is(.ms-detail > header, .m-form-head, .mn-sheet-head, .m-sheet-heading, .mr-acts) > [data-ios-page-action-native] {
+/* A page action hidden by UIKit or covered by another layer still has its Web handler for fallback. */
+:is([data-ios-page-action-native], [data-ios-page-action-covered]):not([data-ios-page-actions][data-ios-page-layer]) { visibility: hidden; }
+[data-ios-page-actions]:is([data-ios-page-action-native], [data-ios-page-action-covered]):not([data-ios-page-layer]),
+.mr-head:is([data-ios-page-action-native], [data-ios-page-action-covered]) > :is(button[data-ios-page-action], .mr-acts) { display: none; }
+:is(.ms-detail > header, .m-form-head, .mn-sheet-head, .m-sheet-heading, .mr-acts) > :is([data-ios-page-action-native], [data-ios-page-action-covered]) {
   display: none !important; /* Override the Settings Back button's inline Web layout. */
 }
 :root[dir="rtl"] [data-ios-page-action="back"] svg { transform: scaleX(-1); }

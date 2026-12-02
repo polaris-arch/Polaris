@@ -10,7 +10,8 @@ const INTENT = 'polaris:ios-tab-navigation-intent';
 const UNAVAILABLE = 'polaris:ios-tab-navigation-unavailable';
 const VIEWPORT = 'polaris-ios-viewport-change';
 const DIALOG = '[role="dialog"]:not([hidden]), dialog[open]';
-const DIALOG_CANDIDATE = '[role="dialog"], dialog';
+const PAGE_ACTION_SLOTS = '[data-ios-page-actions], [data-ios-page-layer]';
+const STACK_CANDIDATE = `[role="dialog"], dialog, ${PAGE_ACTION_SLOTS}`;
 
 function currentDocumentId(): string | null {
   return window.__polarisIosViewport?.documentId || null;
@@ -34,14 +35,15 @@ function subscribeReadiness(update: () => void): () => void {
   };
 }
 
-function changesDialog({ type, target, attributeName, oldValue, addedNodes, removedNodes }: MutationRecord): boolean {
+function changesPageStack({ type, target, attributeName, oldValue, addedNodes, removedNodes }: MutationRecord): boolean {
   if (type === 'attributes') {
     return (attributeName === 'role' && oldValue === 'dialog') ||
-      (target instanceof Element && target.matches(DIALOG_CANDIDATE));
+      attributeName === 'data-ios-page-layer' || attributeName === 'data-ios-page-actions' ||
+      (target instanceof Element && target.matches(STACK_CANDIDATE));
   }
   for (const nodes of [addedNodes, removedNodes]) {
     for (const node of nodes) {
-      if (node instanceof Element && (node.matches(DIALOG_CANDIDATE) || node.querySelector(DIALOG_CANDIDATE))) return true;
+      if (node instanceof Element && (node.matches(STACK_CANDIDATE) || node.querySelector(STACK_CANDIDATE))) return true;
     }
   }
   return false;
@@ -66,19 +68,14 @@ declare global {
   }
 }
 
-function readPageTarget(locked: boolean, selected: DestinationId): PageTarget | undefined {
-  const layer = topDismissableKey();
+function readPageTarget(group: HTMLElement | null, selected: DestinationId, layer: string | undefined): PageTarget | undefined {
   const frame = window.__polarisIosViewport?.value;
-  if (frame?.isPad !== false || locked || document.hidden || !currentDocumentId()) return;
-  const group = pageActionSlot(selected, layer);
-  const apps = !layer && selected === 'rules' && group?.dataset.iosPageId === 'apps';
+  if (!group || frame?.isPad !== false || document.hidden || !currentDocumentId()) return;
+  const apps = !layer && selected === 'rules' && group.dataset.iosPageId === 'apps';
   const slot = apps
-    ? group?.querySelector<HTMLButtonElement>('button[data-ios-page-action="add"]')
+    ? group.querySelector<HTMLButtonElement>('button[data-ios-page-action="add"]')
     : group;
   if (!slot || slot.closest('[hidden], [inert]')) return;
-  // Layers with their own Back key displace the page. A dialog without a key
-  // can also cover a regular pushed page (for example the privacy overlay).
-  if (!slot.closest(DIALOG) && document.querySelector(DIALOG)) return;
   const buttons = slot instanceof HTMLButtonElement
     ? [slot] : Array.from(slot.querySelectorAll<HTMLButtonElement>('button[data-ios-page-action]'));
   const items: IosPageAction['items'][number][] = [];
@@ -136,20 +133,28 @@ function samePageTarget(previous?: PageTarget, next?: PageTarget): boolean {
 }
 
 /** Keep the Web controls in place until UIKit has accepted the whole group. */
-function useIosPageAction(locked: boolean, enabled: boolean, dialogOpen: boolean, selected: DestinationId): IosPageAction | undefined {
+function useIosPageAction(locked: boolean, enabled: boolean, selected: DestinationId, setDialogOpen: (open: boolean) => void): IosPageAction | undefined {
   const context = useRef({ locked, selected });
   context.current = { locked, selected };
   const [action, setAction] = useState<IosPageAction>();
   const serial = useRef(0);
   const sync = useRef<(() => void) | undefined>(undefined);
   useLayoutEffect(() => {
-    if (!enabled) return;
     const root = document.documentElement;
+    if (root.dataset.mobileOs !== 'ios') return;
     let front: { target: PageTarget; id: string } | undefined;
     let covered: { slot: HTMLElement; id: string } | undefined;
     let frame = 0;
     let observed: HTMLElement | undefined;
-    const readTarget = () => readPageTarget(context.current.locked, context.current.selected);
+    const readStack = () => {
+      const { locked, selected } = context.current;
+      const layer = topDismissableKey();
+      const dialogOpen = document.querySelector(DIALOG) !== null;
+      const group = pageActionSlot(selected, layer);
+      // A dialog with no eligible action still displaces the underlying page.
+      const foremost = locked || (dialogOpen && !group?.closest(DIALOG)) ? null : group;
+      return { layer, dialogOpen, foremost, obscured: locked || dialogOpen || layer !== undefined, selected, group };
+    };
     const clear = (id?: string): void => {
       if (!covered || (id !== undefined && covered.id !== id)) return;
       covered.slot.removeAttribute('data-ios-page-action-native');
@@ -158,9 +163,16 @@ function useIosPageAction(locked: boolean, enabled: boolean, dialogOpen: boolean
     const update = (): void => {
       cancelAnimationFrame(frame);
       frame = 0;
-      const target = readTarget();
+      const { layer, dialogOpen, foremost, obscured, selected, group } = readStack();
+      setDialogOpen(dialogOpen);
+      // This is independent of UIKit ownership. A late native clear can only
+      // restore the Web control when its own layer is foremost again.
+      for (const slot of document.querySelectorAll(PAGE_ACTION_SLOTS)) {
+        slot.toggleAttribute('data-ios-page-action-covered', obscured && slot !== foremost);
+      }
+      const target = enabled ? readPageTarget(foremost, selected, layer) : undefined;
       // Keep observing the header when UIKit takes only one of its controls.
-      const slot = pageActionSlot(context.current.selected, topDismissableKey()) ?? undefined;
+      const slot = enabled ? group ?? undefined : undefined;
       if (slot !== observed) {
         buttonObserver.disconnect();
         if (slot) buttonObserver.observe(slot, {
@@ -177,7 +189,8 @@ function useIosPageAction(locked: boolean, enabled: boolean, dialogOpen: boolean
     const queue = (): void => { if (!frame) frame = requestAnimationFrame(update); };
     const targetFor = (id: string): PageTarget | undefined => {
       if (front?.id !== id) return;
-      const target = readTarget();
+      const { foremost, selected, layer } = readStack();
+      const target = readPageTarget(foremost, selected, layer);
       return samePageTarget(front.target, target) ? target : undefined;
     };
     const bridge = {
@@ -197,29 +210,42 @@ function useIosPageAction(locked: boolean, enabled: boolean, dialogOpen: boolean
         if (index >= 0) target?.buttons[index].click();
       },
     };
-    window.__polarisIosPageAction = bridge;
+    if (enabled) window.__polarisIosPageAction = bridge;
+    else setAction(undefined);
     sync.current = update;
     const buttonObserver = new MutationObserver(queue);
     const directionObserver = new MutationObserver(queue);
     directionObserver.observe(root, { attributes: true, attributeFilter: ['dir'] });
-    const offLayers = subscribeLayers(queue);
+    const stackObserver = new MutationObserver(records => {
+      if (records.some(changesPageStack)) update();
+    });
+    stackObserver.observe(document.body, {
+      subtree: true, childList: true, attributeOldValue: true,
+      attributeFilter: ['hidden', 'open', 'role', 'data-ios-page-layer', 'data-ios-page-actions'],
+    });
+    // Layer notifications run after the commit and before the next paint.
+    const offLayers = subscribeLayers(update);
     const offReadiness = subscribeReadiness(update);
     window.addEventListener(UNAVAILABLE, clearOnLoss);
     function clearOnLoss() { clear(); }
     update();
     return () => {
-      delete window.__polarisIosPageAction;
+      if (enabled) delete window.__polarisIosPageAction;
       sync.current = undefined;
       clear();
       cancelAnimationFrame(frame);
       buttonObserver.disconnect();
       directionObserver.disconnect();
+      stackObserver.disconnect();
+      for (const slot of document.querySelectorAll('[data-ios-page-action-covered]')) {
+        slot.removeAttribute('data-ios-page-action-covered');
+      }
       offLayers();
       offReadiness();
       window.removeEventListener(UNAVAILABLE, clearOnLoss);
     };
-  }, [enabled]);
-  useLayoutEffect(() => sync.current?.(), [locked, dialogOpen, selected]);
+  }, [enabled, setDialogOpen]);
+  useLayoutEffect(() => sync.current?.(), [locked, selected]);
   return action;
 }
 
@@ -237,7 +263,7 @@ export function useIosTabNavigation(
   const documentId = useSyncExternalStore(subscribeReadiness, currentDocumentId, () => null);
   const [owner, setOwner] = useState<'web' | 'native' | 'unavailable'>('web');
   const [dialogOpen, setDialogOpen] = useState(false);
-  const pageAction = useIosPageAction(locked, owner === 'native', dialogOpen, selected);
+  const pageAction = useIosPageAction(locked, owner === 'native', selected, setDialogOpen);
   const desired = useRef({ items, selected, visible, select });
   desired.current = { items, selected, visible, select };
   const started = useRef<string | null>(null);
@@ -248,14 +274,6 @@ export function useIosTabNavigation(
 
   useLayoutEffect(() => {
     if (document.documentElement.dataset.mobileOs !== 'ios') return;
-    const readDialog = () => setDialogOpen(document.querySelector(DIALOG) !== null);
-    const observer = new MutationObserver(records => {
-      if (records.some(changesDialog)) readDialog();
-    });
-    observer.observe(document.body, {
-      subtree: true, childList: true, attributeOldValue: true, attributeFilter: ['hidden', 'open', 'role'],
-    });
-    readDialog();
     const onIntent = (event: Event): void => {
       const { visible, select } = desired.current;
       if (!acceptsIntent.current || lost.current || !visible || started.current !== currentDocumentId() ||
@@ -273,7 +291,6 @@ export function useIosTabNavigation(
     window.addEventListener(UNAVAILABLE, onUnavailable);
     return () => {
       acceptsIntent.current = false;
-      observer.disconnect();
       window.removeEventListener(INTENT, onIntent);
       window.removeEventListener(UNAVAILABLE, onUnavailable);
       const documentId = started.current;

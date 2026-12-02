@@ -1,5 +1,5 @@
 import path from 'node:path';
-import { chromium, type Browser } from '@playwright/test';
+import { chromium, type Browser, type Locator } from '@playwright/test';
 import { createServer, type ViteDevServer } from 'vite';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 const root = path.resolve(import.meta.dirname, '../..');
@@ -131,6 +131,24 @@ if(location.search.includes('native-tabs')){
 }else root.render(location.search.includes('drag')?<DragFixture/>:<App/>);
 `;
 let server: ViteDevServer; let browser: Browser; let origin: string;
+
+function watchCoveredAction(action: Locator, overlay: string) {
+  return action.evaluateHandle((button, overlay) => ({
+    frames: new Promise<boolean[]>(resolve => {
+      const hidden = () => button.getClientRects().length === 0 || getComputedStyle(button).visibility === 'hidden';
+      const observer = new MutationObserver(() => {
+        if (!document.querySelector(overlay)) return;
+        observer.disconnect();
+        requestAnimationFrame(() => {
+          const first = hidden();
+          requestAnimationFrame(() => resolve([first, hidden()]));
+        });
+      });
+      observer.observe(document.body, { childList: true, subtree: true });
+    }),
+  }), overlay);
+}
+
 describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('shared sheet focus in real Chromium', () => {
   beforeAll(async () => {
     server = await createServer({ root, server: { host: '127.0.0.1', port: 0 }, plugins: [{
@@ -232,13 +250,24 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('shared sheet focus in
       }));
       const wide = await request(full.id);
       expect(await present(wide.id)).toBe(true);
+      const duringConfirm = await watchCoveredAction(close, '[role="dialog"][aria-label="Discard draft?"]');
       await perform(wide.id);
       await compact.waitFor();
+      expect(await duringConfirm.evaluate(probe => probe.frames)).toEqual([true, true]);
       await page.waitForFunction(() => !(window as any).__nativeTabs.calls.at(-1)?.pageAction);
       expect(await compact.locator('.m-sheet-close').isVisible()).toBe(true);
       expect(await present(wide.id)).toBe(false);
+      await page.evaluate(id => window.__polarisIosPageAction?.clear(id), wide.id);
+      expect(await close.evaluate(button => {
+        button.focus();
+        return button.getClientRects().length === 0 && document.activeElement !== button;
+      })).toBe(true);
       await compact.locator('.m-sheet-close').click();
       const restored = await request(wide.id);
+      expect(await close.isVisible()).toBe(true);
+      expect(await present(restored.id)).toBe(true);
+      await page.evaluate(id => window.__polarisIosPageAction?.clear(id), wide.id);
+      expect(await close.isVisible()).toBe(false);
       expect(await draft.inputValue()).toBe('An unsaved draft');
 
       await page.evaluate(() => (window as any).__nativeTabs.closeLocked(true));
@@ -262,6 +291,9 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('shared sheet focus in
       expect(await present(rtl.id)).toBeUndefined();
       await close.click();
       await compact.waitFor();
+      expect(await close.isVisible()).toBe(false);
+      await compact.locator('.m-sheet-close').click();
+      await close.waitFor();
     } finally { await page.close(); }
   });
   it('passes each localized Settings Back label and direction on a wide landscape pane', async () => {
@@ -348,12 +380,15 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('shared sheet focus in
       expect(await menu.count()).toBe(0);
       expect(await present(root.id)).toBe(true);
       expect(await actions.evaluate(slot => slot.getClientRects().length)).toBe(0);
+      const duringMenu = await watchCoveredAction(more, '.mn-sheet-layer');
       await perform(root.id, 'more');
       await page.getByRole('dialog', { name: 'More', exact: true }).waitFor();
+      expect(await duringMenu.evaluate(probe => probe.frames)).toEqual([true, true]);
       const moreClose = await request('close', root.id, 'Close');
       expect(await present(root.id)).toBe(false);
       expect(await close.isVisible()).toBe(true);
       expect(await present(moreClose.id)).toBe(true);
+      await page.evaluate(id => window.__polarisIosPageAction?.clear(id), root.id);
       expect(await close.evaluate(button => button.getClientRects().length)).toBe(0);
       await perform(moreClose.id, 'close');
       await menu.waitFor({ state: 'detached' });
@@ -522,7 +557,10 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('shared sheet focus in
       expect(await present(appClose.id)).toBe(true);
       const help = appForm.locator('.m-info-trigger').first();
       const detail = page.locator('.m-info-layer');
+      const formCloseButton = appForm.locator('button[data-ios-page-action="close"]');
+      const duringHelp = await watchCoveredAction(formCloseButton, '.m-info-layer');
       await help.click();
+      expect(await duringHelp.evaluate(probe => probe.frames)).toEqual([true, true]);
       const detailClose = await request(appClose.id, 'close');
       const detailButton = detail.locator('.m-sheet-close');
       expect(await detail.getByRole('button', { name: 'Close', exact: true }).count()).toBe(1);
@@ -537,6 +575,8 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('shared sheet focus in
       expect(await help.evaluate(button => button === document.activeElement)).toBe(true);
       const recoveredForm = await request(detailClose.id, 'close');
       expect(await present(recoveredForm.id)).toBe(true);
+      await page.evaluate(id => window.__polarisIosPageAction?.clear(id), appClose.id);
+      expect(await formCloseButton.isVisible()).toBe(false);
       await perform(recoveredForm.id, 'close');
       await appForm.waitFor({ state: 'detached' });
       expect(await master.getAttribute('aria-checked')).toBe('false');
