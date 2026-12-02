@@ -8,7 +8,7 @@ import { configApi, windowApi } from '@/ipc/api-client';
 import { toast } from '@/lib/error-handler';
 import type { StagedEntry } from '@/lib/staged-config';
 import { useDialogStore } from '@/components/dialogs/dialog-store';
-import { useAppStore, effectiveConfigOf, acquireConfigSync, refreshConfig, beginConfigMutation, reconcileConfigMutation } from '@/store/app-store';
+import { useAppStore, effectiveConfigOf, getEffectiveConfig, acquireConfigSync, refreshConfig, beginConfigMutation, reconcileConfigMutation } from '@/store/app-store';
 import { useStagedConfigStore } from '@/store/staged-config-store';
 import { useStagingActive } from '@/store/use-staging-active';
 import { withConfigWriteLock } from '@/lib/config-write-lock';
@@ -140,10 +140,10 @@ function refreshList(select: (config: UserConfig) => readonly string[]) {
   // A newer writer may be the first post-save GET. Match the rendered field to
   // the current authoritative projection, never to the earlier save reply.
   return (visible: readonly string[]) => {
-    const { config, configPublication } = useAppStore.getState();
-    const effective = effectiveConfigOf(config, useStagedConfigStore.getState().entries);
-    return effective !== null && configPublication !== null && configPublication.epoch >= barrier
-      && sameEntries(visible, select(effective).filter(value => value.trim() !== ''));
+    const publication = useAppStore.getState().configPublication;
+    if (!publication || publication.epoch < barrier) return false;
+    const effective = getEffectiveConfig();
+    return effective !== null && sameEntries(visible, select(effective).filter(value => value.trim() !== ''));
   };
 }
 
