@@ -159,7 +159,7 @@ useAppStore.setState({config,servers:config.servers,selectedServerId:'node-a',sw
 })});
 createRoot(document.getElementById('root')).render(<MobileHomeScreen/>);
 `;
-const networkEntry = sentinelEntry.replace("import { api } from '/src/ipc';", "import { api, unlockApi } from '/src/ipc';\nimport { HomeScreen } from '/src/components/screens/home/HomeScreen';\nimport { MobileToaster } from '/src/mobile/MobileToaster';\nimport { MeasurementStartNotice } from '/src/mobile/MeasurementStartNotice';").replace(
+const networkEntry = sentinelEntry.replace("import { api } from '/src/ipc';", "import { api, unlockApi } from '/src/ipc';\nimport { HomeScreen } from '/src/components/screens/home/HomeScreen';\nimport { MobileConnectionsScreen } from '/src/mobile/connections/MobileConnectionsScreen';\nimport { MobileToaster } from '/src/mobile/MobileToaster';\nimport { MeasurementStartNotice } from '/src/mobile/MeasurementStartNotice';").replace(
   "createRoot(document.getElementById('root')).render(<MobileHomeScreen/>);",
   `
 const params=new URLSearchParams(location.search);
@@ -169,7 +169,15 @@ const net=window.__networkTest={manual:[],raw:[],speeds:[],cancels:[],mainStarts
  state:()=>useAppStore.getState(),setSelection(id){useAppStore.setState({selectedServerId:id});},cancelReject:null,leave:null,
  hold:false,pending:{},release(kind){net.pending[kind]?.();delete net.pending[kind];},
  setUnlock(patch){useAppStore.getState().setUnlock(patch);},
- setStatus(status){net.status={actualServerId:status.running?'node-a':null,...status};useAppStore.getState().setProxyStatus(net.status);}};
+ setStatus(status){net.status={actualServerId:status.running?'node-a':null,...status};useAppStore.getState().setProxyStatus(net.status);},
+ setIpInfo(snapshot){useAppStore.getState().setIpInfo(snapshot);},
+ topics:{},subscribes:{},closes:[],
+ listen(topic,cb){net.topics[topic]=cb;return()=>{if(net.topics[topic]===cb)delete net.topics[topic];};}};
+api.stats.onStatsUpdated=cb=>net.listen('stats',cb);
+api.stats.onConnectionsDetail=cb=>net.listen('detail',cb);
+api.stats.onConnectionsAggregate=cb=>net.listen('aggregate',cb);
+api.stats.subscribe=async topic=>{net.subscribes[topic]=(net.subscribes[topic]??0)+1;};
+api.connections.close=async id=>{net.closes.push(id);return {ok:true};};
 const ip={revision:5,direct:null,proxy:null,updatedAt:123};
 const unlock={results:{},checkedAt:123,egress:null};
 useAppStore.setState({privacyMode:false,proxyStatus:net.status,ipInfo:{revision:0,direct:null,proxy:null,updatedAt:0}});
@@ -184,12 +192,20 @@ function measurementContext(){return net.status.iosMeasurement
 unlockApi.manualCheck=(requestId,force,allowStart)=>new Promise(resolve=>{
  net.manual.push({requestId,force,allowStart});net.requestId=requestId;
  const context=measurementContext();
- net.finish=(ipError,unlockError)=>resolve({context:{requestId,...context},
-  ipInfo:ipError?{error:{code:ipError}}:{data:ip},unlock:unlockError?{error:{code:unlockError}}:{data:unlock}});
+ net.finish=(ipError,unlockError,settled=context)=>resolve({context:{requestId,...settled},
+  ipInfo:ipError?{error:{code:ipError}}:{data:settled.iosMeasurementEpoch?{...ip,revision:net.manual.length+4,
+   proxy:{ip:'198.51.100.5'},iosMeasurementEpoch:settled.iosMeasurementEpoch}:ip},
+  unlock:unlockError?{error:{code:unlockError}}:{data:unlock}});
 });
 api.server.speedTest=async ids=>{net.speeds.push(ids);const runId=String(net.speeds.length);if(net.hold)await new Promise(resolve=>{net.pending.speed=resolve;});return {runId,results:{'node-a':24},outcome:'completed',notInPool:[],tsNotReady:[],
  measurementContext:{runId,requestId:'speed-'+runId,...measurementContext()}};};
-function Host(){const [home,setHome]=React.useState(true);net.leave=()=>setHome(false);return <>{home?(params.get('surface')==='desktop'?<HomeScreen/>:<MobileHomeScreen/>):<p>Other screen</p>}<MobileToaster/><MeasurementStartNotice/></>;}
+function Host(){
+ const [home,setHome]=React.useState(true);
+ net.leave=()=>setHome(false);
+ const surface=params.get('surface');
+ return <>{home?(surface==='desktop'?<HomeScreen/>:surface==='connections'?<MobileConnectionsScreen/>:<MobileHomeScreen/>)
+  :<p>Other screen</p>}<MobileToaster/><MeasurementStartNotice/></>;
+}
 createRoot(document.getElementById('root')).render(<Host/>);
 `,
 );
@@ -493,7 +509,25 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile picker and mea
       await page.waitForFunction(()=>(window as any).__networkTest.speeds.length===1);
       expect(await page.getByRole('dialog').count()).toBe(0);
       await page.evaluate(()=>(window as any).__networkTest.finish(null,null));
-      await expect.poll(()=>page.evaluate(()=>(window as any).__networkTest.state().unlock.checkedAt)).toBe(123);
+      await page.locator('.h-check-time').waitFor();
+      await page.getByText('198.51.100.5',{exact:true}).waitFor();
+      await page.evaluate(()=>{const n=(window as any).__networkTest;
+        n.setStatus({running:false,mainGeneration:7,iosSystemVpn:'ready',iosMeasurement:{serverId:'node-a',epoch:'replacement'}});
+      });
+      await page.locator('.h-check-time').waitFor({state:'detached'});
+      expect(await page.getByText('198.51.100.5',{exact:true}).count()).toBe(0);
+      await button.click();
+      await page.waitForFunction(()=>(window as any).__networkTest.manual.length===3);
+      await page.evaluate(()=>{const n=(window as any).__networkTest;
+        n.setStatus({running:false,mainGeneration:7,iosSystemVpn:'ready',iosMeasurement:{serverId:'node-a',epoch:'third'}});
+        n.finish(null,null,{mainGeneration:7,iosMeasurementEpoch:'third'});
+      });
+      await page.waitForFunction(()=>document.querySelector('[data-write-control="network-check"]')?.getAttribute('aria-busy')!=='true');
+      expect(await page.locator('.h-check-time').count()).toBe(0);
+      expect(await page.getByText('198.51.100.5',{exact:true}).count()).toBe(0);
+      expect(await page.evaluate(()=>{const n=(window as any).__networkTest;
+        return [n.manual.map((x: { allowStart: boolean })=>x.allowStart),n.mainStarts,n.mainStops,n.state().proxyStatus.running];
+      })).toEqual([[true,false,false],0,0,false]);
     } finally {await page.close();}
   },30_000);
   it('iOS network results from a stopped/replaced main or changed selection do not overwrite the current view',async()=>{
@@ -515,6 +549,82 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile picker and mea
       } finally {await page.close();}
     }
   },30_000);
+  it('iOS home and activity display only frames from the verified read-only session', async () => {
+    for (const surface of ['home', 'connections']) {
+      const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
+      page.setDefaultTimeout(6500);
+      try {
+        await page.goto(origin + '/__network?surface=' + surface);
+        const activity = surface === 'connections';
+        if (activity) await page.getByRole('tab', { name: '活动', exact: true }).click();
+        await page.waitForFunction(() => !!(window as any).__networkTest.topics.detail);
+        const setStatus = (phase: string, epoch?: string) => page.evaluate(({ phase, epoch }) => {
+          const n = (window as any).__networkTest;
+          n.setStatus({ running: phase === 'running', mainGeneration: 7,
+            startTime: phase === 'running' ? 123 : undefined, iosSystemVpn: phase === 'stopped' || phase === 'running' ? undefined : phase,
+            iosMeasurement: epoch === undefined ? undefined : { epoch, serverId: 'node-a' } });
+        }, { phase, epoch });
+        const emit = (name: string, epoch?: string) => page.evaluate(({ name, epoch }) => {
+          const n = (window as any).__networkTest;
+          const at = Date.now();
+          n.topics.detail?.({ iosMeasurementEpoch: epoch, generation: 7, sequence: 1, reset: true, at,
+            connections: [{ id: name, chains: [name], rule: 'proxy', upload: 50, download: 150,
+              metadata: { host: name + '.example' } }] });
+          for (const tick of [1, 2, 3]) n.topics.stats?.({
+            iosMeasurementEpoch: epoch, totalDownload: tick * 1_000, totalUpload: tick * 400, activeConnections: 1,
+            trafficSample: { generation: 7, monotonicMs: tick * 1000, reprime: tick === 1 },
+          });
+        }, { name, epoch });
+        const visible = (name: string) => activity
+          ? page.locator('[data-conn-row="' + name + '"]')
+          : page.locator('.h-legendname').filter({ hasText: name });
+        await setStatus('running');
+        await emit('warm');
+        await visible('warm').waitFor();
+        if (activity) await page.locator('.mc-row-x').waitFor();
+        else await page.locator('.h-series.dn').waitFor({ state: 'attached' });
+
+        await setStatus('unavailable');
+        await visible('warm').waitFor({ state: 'detached' });
+        await emit('stale-warm');
+        expect(await visible('stale-warm').count()).toBe(0);
+        await setStatus('ready', 'epoch-a');
+        await page.waitForFunction(() => (window as any).__networkTest.subscribes.detail >= 2);
+        await emit('other-scope', 'old-epoch');
+        expect(await visible('other-scope').count()).toBe(0);
+        if (!activity) expect(await page.locator('.h-series.dn').count()).toBe(0);
+        await emit('cold-a', 'epoch-a');
+        await visible('cold-a').waitFor();
+        if (activity) {
+          expect(await page.locator('.mc-row-x').count()).toBe(0);
+          await page.locator('.mc-row-more').click();
+          const menu = page.getByRole('dialog');
+          expect(await menu.getByText('关闭连接', { exact: true }).count()).toBe(0);
+          await page.keyboard.press('Escape');
+          expect(await page.evaluate(() => (window as any).__networkTest.closes)).toEqual([]);
+        } else {
+          await page.locator('.h-series.dn').waitFor({ state: 'attached' });
+          expect(await page.locator('.h-hostrow.act').count()).toBe(0);
+          await page.evaluate(() => (window as any).__networkTest.setIpInfo({
+            revision: 1, iosMeasurementEpoch: 'epoch-a', proxy: { ip: '198.51.100.8' }, direct: null, updatedAt: 123,
+          }));
+          await page.getByText('198.51.100.8', { exact: true }).waitFor();
+        }
+        await setStatus('ready', 'epoch-b');
+        await visible('cold-a').waitFor({ state: 'detached' });
+        expect(await page.getByText('198.51.100.8', { exact: true }).count()).toBe(0);
+        await page.waitForFunction(() => (window as any).__networkTest.subscribes.detail >= 3);
+        await emit('late-a', 'epoch-a');
+        expect(await visible('late-a').count()).toBe(0);
+        if (!activity) expect(await page.locator('.h-series.dn').count()).toBe(0);
+        await emit('cold-b', 'epoch-b');
+        await visible('cold-b').waitFor();
+        await setStatus('stopped');
+        await visible('cold-b').waitFor({ state: 'detached' });
+        expect(await page.locator('.h-series.dn').count()).toBe(0);
+      } finally { await page.close(); }
+    }
+  }, 30_000);
   it('Android disconnected manual network entry keeps the existing independent IP/unlock behavior',async()=>{
     const page=await browser.newPage({viewport:{width:390,height:844}});
     try {

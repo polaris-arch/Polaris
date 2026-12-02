@@ -219,6 +219,7 @@ export interface ConnectionCounters {
  * generation 隔离重连/reset 前后的数据集，sequence 拒绝重复或乱序帧。
  */
 export interface ConnectionsDetailUpdate {
+  iosMeasurementEpoch?: string;
   reset: boolean;
   snapshotTooLarge?: boolean;
   generation: number;
@@ -246,6 +247,7 @@ export interface ConnectionsClosedSnapshot {
  * 前端在本地维护最多 1000 条，避免每新结束一条就重复传输/投影全部历史。
  */
 export interface ConnectionsClosedUpdate {
+  iosMeasurementEpoch?: string;
   reset: boolean;
   connections: ClosedConnectionEntry[];
   removedIds?: string[];
@@ -282,6 +284,7 @@ export interface ConnectionAggOutbound {
  * 两者都在后端完整活动表上聚合，IPC 载荷只随绘制预算增长，不随连接总数增长；溢出部分并入 TOPOLOGY_OTHERS_KEY。
  */
 export interface ConnectionsAggregate {
+  iosMeasurementEpoch?: string;
   total: number; // 活跃连接总数
   hosts: ConnectionAggHost[];
   outbounds: ConnectionAggOutbound[];
@@ -370,6 +373,7 @@ export interface LogEntry {
  * `polaris_stats_engine::TrafficStats` 快照字段上附加图表采样元数据。
  */
 export interface TrafficStats {
+  iosMeasurementEpoch?: string;
   /** 上行速率 bytes/s。后端对 totalUpload 做跨帧差分 ÷ 实测 Δt 求得；**每条流的首帧恒为 0**（无基线）。 */
   uploadSpeed: number;
   /** 下行速率 bytes/s，口径同 uploadSpeed。 */
@@ -427,6 +431,7 @@ export type ProxyReachability =
   | 'unknown';
 
 export interface IpInfoSnapshot {
+  iosMeasurementEpoch?: string;
   /** 后端权威可见帧的单调版本；事件、peek、手动 get 对同一帧复用该值。 */
   revision: number;
   /** 本地直连出口（auto_detect_interface 物理网卡），代理未连时也可测。 */

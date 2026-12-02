@@ -293,7 +293,7 @@ export interface HomeScreenViewProps {
   readonly ruleSubject: RuleSubjectVM | null;
   readonly ruleSubjectView: RuleSubjectView;
   /** 主机行被按下 —— 值不合法（既不是域名也不是 IP，例如回落到 `rule` 名）时接线层不开面板。 */
-  readonly onOpenRuleSubject: (host: string) => void;
+  readonly onOpenRuleSubject?: (host: string) => void;
   readonly onCloseRuleSubject: () => void;
   readonly onRuleSubjectView: (view: RuleSubjectView) => void;
   /** 快速规则：零输入直接落一条只含该对象的规则。 */

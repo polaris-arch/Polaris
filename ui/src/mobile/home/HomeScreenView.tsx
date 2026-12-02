@@ -1079,7 +1079,7 @@ function HostTrafficCard(props: HomeScreenViewProps): ReactElement {
   const rows = (items: typeof hosts, inRanking = false) => (
     <ol className="h-hosts">
       {items.map((host, index) => {
-        const ruleable = !props.hostsMasked && ruleSubjectForValue(host.key) !== null;
+        const ruleable = props.onOpenRuleSubject && !props.hostsMasked && ruleSubjectForValue(host.key) !== null;
         const width = hosts[0].bytes > 0 ? (host.bytes / hosts[0].bytes) * 100 : 0;
         const body = <>
           <span className="h-hostline">
@@ -1096,7 +1096,7 @@ function HostTrafficCard(props: HomeScreenViewProps): ReactElement {
             onClick={(event) => {
               event.currentTarget.focus({ preventScroll: true });
               if (inRanking) setReturnHost(host.key);
-              props.onOpenRuleSubject(host.key);
+              props.onOpenRuleSubject?.(host.key);
             }}>
             {body}
           </button>

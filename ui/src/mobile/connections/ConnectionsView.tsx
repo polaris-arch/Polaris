@@ -485,7 +485,7 @@ function ConnRow({
   onCollapse: () => void;
   onToggle: (id: string) => void;
   onMenu: (id: string) => void;
-  onClose: (id: string) => void;
+  onClose?: (id: string) => void;
   error?: string;
   status?: string;
 }): ReactElement {
@@ -548,7 +548,7 @@ function ConnRow({
             <span className="mc-rate">{totalText}</span>
           )}
         </span>
-        {segment === 'active' && (
+        {segment === 'active' && onClose && (
           <button
             type="button"
             className="mc-row-x"
@@ -638,7 +638,7 @@ export interface ConnectionsViewProps {
   onCollapseRow: () => void;
   onToggleRow: (id: string) => void;
   onRowMenu: (id: string) => void;
-  onCloseRow: (id: string) => void;
+  onCloseRow?: (id: string) => void;
   sort: SortState<ConnSortKey> | null;
   paused: boolean;
 

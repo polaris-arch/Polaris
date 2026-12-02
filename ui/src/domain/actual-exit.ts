@@ -15,6 +15,23 @@ export function iosMeasurementSession(status: ProxyStatus | null | undefined) {
   return status && !status.running && status.iosSystemVpn === 'ready' ? status.iosMeasurement : undefined;
 }
 
+export function isObservedIosVpn(status: ProxyStatus | null | undefined): boolean {
+  return !status?.running && status?.iosSystemVpn !== undefined;
+}
+
+/** A cold read must belong to the verified session. A null subscription epoch denotes a warm subscription. */
+export function matchesIosMeasurementEpoch(
+  status: ProxyStatus | null | undefined,
+  epoch: string | undefined,
+  subscriptionEpoch?: string | null,
+): boolean {
+  if (subscriptionEpoch !== undefined && subscriptionEpoch !== (epoch ?? null)) return false;
+  if (isObservedIosVpn(status)) {
+    return epoch !== undefined && iosMeasurementSession(status)?.epoch === epoch;
+  }
+  return epoch === undefined;
+}
+
 /** Auto without a running confirmed selection has no actual node to advertise. */
 export function configuredExitId(status: ProxyStatus | null | undefined, config: UserConfig | null | undefined): string | null {
   if (status?.running) return status.actualServerId ?? null;

@@ -58,6 +58,7 @@ export interface TrafficBuffer {
     readonly breakBefore?: boolean;
   } | null;
   readonly generation?: number;
+  readonly iosMeasurementEpoch?: string;
   readonly lastSeenAt?: number;
 }
 
@@ -76,8 +77,13 @@ export function pushTrafficStats(
     return base === null || base.at === null ? buf : { ...buf, baseline: { ...base, at: null } };
   }
   const { generation, monotonicMs, reprime } = sample;
-  if (buf.generation !== undefined && generation < buf.generation) return buf;
-  const current = generation === buf.generation ? buf : { ...EMPTY_TRAFFIC_BUFFER, generation };
+  const iosMeasurementEpoch = stats.iosMeasurementEpoch;
+  const sameEpoch = iosMeasurementEpoch === buf.iosMeasurementEpoch;
+  if (sameEpoch && buf.generation !== undefined && generation < buf.generation) return buf;
+  const current = sameEpoch && generation === buf.generation ? buf : {
+    ...EMPTY_TRAFFIC_BUFFER, generation,
+    ...(iosMeasurementEpoch !== undefined ? { iosMeasurementEpoch } : {}),
+  };
   if (current.lastSeenAt !== undefined &&
       (monotonicMs < current.lastSeenAt || (monotonicMs === current.lastSeenAt && (resume || !reprime)))) {
     return current;

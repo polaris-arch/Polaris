@@ -40,6 +40,7 @@ import { prepareRuleAppend } from '@/lib/use-rule-append';
 import {
   useCallback,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -57,6 +58,7 @@ import { useLogRedactStore } from '@/store/use-log-redact-store';
 import { editRoute } from '@/lib/staged-config';
 import { useConfirmTwice } from '@/lib/confirm-twice';
 import { createTopicSubscription } from '@/lib/topic-subscription';
+import { iosMeasurementSession, isObservedIosVpn, matchesIosMeasurementEpoch } from '@/domain/actual-exit';
 import { fmtBytes } from '@/components/screens/shared/format';
 import { redactSensitive, shouldRedactLogs } from '@/domain/privacy';
 import { ruleTypeNameKey, type RuleSubject } from '@/domain/rules';
@@ -123,6 +125,7 @@ const CLOSE_ALL_KEY = 'mconn-close-all';
 const CLOSE_FILTERED_KEY = 'mconn-close-filtered';
 const CLEAR_CLOSED_KEY = 'mconn-clear-closed';
 const LOGS_CLEAR_KEY = 'mconn-logs-clear';
+
 
 /** 日志内存结果上限（同桌面 `MAX_BUFFERED_ROWS`）。它不是检索历史上限。 */
 const MAX_BUFFERED_ROWS = 500;
@@ -208,6 +211,9 @@ export function MobileConnectionsScreen(): ReactElement {
   trRef.current = tr;
 
   const privacyMode = useAppStore((s) => s.privacyMode);
+  const proxyStatus = useAppStore((s) => s.proxyStatus);
+  const readEpoch = iosMeasurementSession(proxyStatus)?.epoch;
+  const readOnly = isObservedIosVpn(proxyStatus);
   const config = useEffectiveConfig();
   const diskConfig = useAppStore((s) => s.config);
   const saveConfig = useAppStore((s) => s.saveConfig);
@@ -282,18 +288,20 @@ export function MobileConnectionsScreen(): ReactElement {
 
   const activeFeedRef = useRef(createActiveFeed());
   const closedFeedRef = useRef(createClosedFeed());
+  const [aggregate, setAggregate] = useState<ConnectionsAggregate | null>(null);
   /** 隐私态要参与投影（sourceIP / 进程路径在投影层就被摘掉），故经 ref 供帧回调读最新值。 */
   const privacyRef = useRef(privacyMode);
   privacyRef.current = privacyMode;
 
   const onDetailFrame = useCallback((update: ConnectionsDetailUpdate) => {
+    if (!matchesIosMeasurementEpoch(useAppStore.getState().proxyStatus, update.iosMeasurementEpoch, readEpoch ?? null)) return;
     const frame = applyActiveFrame(activeFeedRef.current, update, privacyRef.current);
     // 被 generation / sequence 守卫拒掉的帧：**原样保留上一批行**，不清空、不合并。
     if (frame === null) return;
     setActiveRows(frame.rows);
     setClock({ at: frame.at, sequence: frame.sequence });
     setActiveStatus(frame.snapshotTooLarge ? 'tooLarge' : 'loaded');
-  }, []);
+  }, [readEpoch]);
 
   useEffect(() => {
     if (paused || segment !== 'active') return;
@@ -340,6 +348,7 @@ export function MobileConnectionsScreen(): ReactElement {
         unsubscribe: () => api.stats.unsubscribe('closed'),
       },
       (update) => {
+        if (!matchesIosMeasurementEpoch(useAppStore.getState().proxyStatus, update.iosMeasurementEpoch, readEpoch ?? null)) return;
         setClosedRows(applyClosedFrame(closedFeedRef.current, update, privacyRef.current));
         setClosedLoaded(true);
       },
@@ -351,11 +360,10 @@ export function MobileConnectionsScreen(): ReactElement {
       setClosedRows([]);
       setClosedLoaded(false);
     };
-  }, [segment]);
+  }, [segment, readEpoch]);
 
   /* ═══════════ 概览：TOP 聚合 ═══════════ */
 
-  const [aggregate, setAggregate] = useState<ConnectionsAggregate | null>(null);
   const [topN, setTopN] = useState(10);
 
   useEffect(() => {
@@ -366,11 +374,27 @@ export function MobileConnectionsScreen(): ReactElement {
         subscribe: () => api.stats.subscribe('aggregate'),
         unsubscribe: () => api.stats.unsubscribe('aggregate'),
       },
-      setAggregate,
+      (value) => {
+        if (matchesIosMeasurementEpoch(useAppStore.getState().proxyStatus, value.iosMeasurementEpoch, readEpoch ?? null)) {
+          setAggregate(value);
+        }
+      },
     );
     sub.setWanted(true);
     return () => sub.dispose();
-  }, [segment]);
+  }, [segment, readEpoch]);
+
+  // Changing the source invalidates retained rows even while the activity list is paused.
+  useLayoutEffect(() => {
+    resetActiveFeed(activeFeedRef.current);
+    resetClosedFeed(closedFeedRef.current);
+    setActiveRows([]);
+    setClosedRows([]);
+    setClock({ at: 0, sequence: 0 });
+    setActiveStatus('loading');
+    setClosedLoaded(false);
+    setAggregate(null);
+  }, [readEpoch, readOnly]);
 
   const hosts: BarVM[] = useMemo(
     () =>
@@ -801,6 +825,7 @@ export function MobileConnectionsScreen(): ReactElement {
 
   const onCloseRow = useCallback(
     (id: string) => {
+      if (isObservedIosVpn(useAppStore.getState().proxyStatus)) return;
       const feed = activeFeedRef.current;
       const snapshot = activeRows;
       const generation = feed.sync.generation;
@@ -811,7 +836,7 @@ export function MobileConnectionsScreen(): ReactElement {
       void runWrite(`row:${id}`, closeFailKey, async () => {
         const res = await api.connections.close(id).catch(() => null);
         if (res?.ok) return true;
-        if (feed.sync.generation === generation) {
+        if (!isObservedIosVpn(useAppStore.getState().proxyStatus) && feed.sync.generation === generation) {
           setActiveRows((rows) => restoreFailedClosingRows(feed, rows, snapshot, [id]));
         }
         return false;
@@ -821,6 +846,7 @@ export function MobileConnectionsScreen(): ReactElement {
   );
 
   const onCloseAll = useCallback(() => {
+    if (isObservedIosVpn(useAppStore.getState().proxyStatus)) return;
     const ids = activeRows.map((r) => r.id);
     const feed = activeFeedRef.current;
     const snapshot = activeRows;
@@ -830,7 +856,7 @@ export function MobileConnectionsScreen(): ReactElement {
     void runWrite('screen', closeFailKey, async () => {
       const res = await api.connections.closeAll().catch(() => null);
       if (res?.ok) return true;
-      if (feed.sync.generation === generation) {
+      if (!isObservedIosVpn(useAppStore.getState().proxyStatus) && feed.sync.generation === generation) {
         setActiveRows((rows) => restoreFailedClosingRows(feed, rows, snapshot, ids));
       }
       return false;
@@ -838,6 +864,7 @@ export function MobileConnectionsScreen(): ReactElement {
   }, [activeRows, runWrite]);
 
   const onCloseFiltered = useCallback(() => {
+    if (isObservedIosVpn(useAppStore.getState().proxyStatus)) return;
     // 射程是**筛选命中的全部**，不是当前页：分页只改 DOM 行数，不得把动作偷偷降级。
     const ids = filteredRows.map((r) => r.id);
     const feed = activeFeedRef.current;
@@ -849,7 +876,7 @@ export function MobileConnectionsScreen(): ReactElement {
       if (results.every((r) => r?.ok)) return true;
       // **只放回失败的那几条**，成功的继续被抑制到删除增量追上为止，否则整批一起闪回。
       const failedIds = ids.filter((_, index) => !results[index]?.ok);
-      if (feed.sync.generation === generation) {
+      if (!isObservedIosVpn(useAppStore.getState().proxyStatus) && feed.sync.generation === generation) {
         setActiveRows((rows) => restoreFailedClosingRows(feed, rows, snapshot, failedIds));
       }
       return false;
@@ -857,8 +884,10 @@ export function MobileConnectionsScreen(): ReactElement {
   }, [filteredRows, activeRows, runWrite]);
 
   const onClearClosed = useCallback(() => {
+    if (isObservedIosVpn(useAppStore.getState().proxyStatus)) return;
     void runWrite('screen', 'connections.clearClosedFailed', async () => {
       const snapshot = await api.stats.clearClosed();
+      if (isObservedIosVpn(useAppStore.getState().proxyStatus)) return true;
       resetClosedFeed(closedFeedRef.current);
       setClosedRows([]);
       setClosedLoaded(true);
@@ -1097,6 +1126,7 @@ export function MobileConnectionsScreen(): ReactElement {
   const onAppendToRule = useCallback(
     (subject: RuleSubject, target: RuleAppendTarget) => {
       setSheet(null);
+      if (isObservedIosVpn(useAppStore.getState().proxyStatus)) return;
       const { base, next, stagingNow: stagingEnabled } = prepareRuleAppend(target, subject);
       if (!next) {
         /* `null` = 无事可做 / 目标漂移 / 目标置灰。三种都不该走写腿，但**必须说话** ——
@@ -1157,7 +1187,7 @@ export function MobileConnectionsScreen(): ReactElement {
           danger: true,
           confirming: armed === CLOSE_FILTERED_KEY,
           // 桌面只在「搜索命中非空」时才显示这颗；这里在场并置灰 + 给理由（IA §3.3 第 2 条）。
-          disabled: (query === '' && exactRule === null) || filteredRows.length === 0,
+          disabled: readOnly || (query === '' && exactRule === null) || filteredRows.length === 0,
           onSelect: () => confirmTwice(CLOSE_FILTERED_KEY, onCloseFiltered),
         },
         {
@@ -1166,7 +1196,7 @@ export function MobileConnectionsScreen(): ReactElement {
           description: tr('connections.closeAllTitle'),
           danger: true,
           confirming: armed === CLOSE_ALL_KEY,
-          disabled: activeRows.length === 0,
+          disabled: readOnly || activeRows.length === 0,
           onSelect: () => confirmTwice(CLOSE_ALL_KEY, onCloseAll),
         },
       ];
@@ -1191,7 +1221,7 @@ export function MobileConnectionsScreen(): ReactElement {
           description: tr('connections.clearClosedTitle'),
           danger: true,
           confirming: armed === CLEAR_CLOSED_KEY,
-          disabled: closedRows.length === 0,
+          disabled: readOnly || closedRows.length === 0,
           onSelect: () => confirmTwice(CLEAR_CLOSED_KEY, onClearClosed),
         },
       ];
@@ -1297,6 +1327,7 @@ export function MobileConnectionsScreen(): ReactElement {
     diagnosticBusy,
     diagnosticMode,
     privacyMode,
+    readOnly,
     redactLogs,
     follow,
     logs.length,
@@ -1551,7 +1582,7 @@ export function MobileConnectionsScreen(): ReactElement {
       busy: copyBusy,
       onSelect: () => onCopyText(`row:${row.id}`, subject.value),
     }));
-    items.push({
+    if (!readOnly) items.push({
       id: 'add-rule',
       label: tr('mobileConnections.addRule'),
       // 逐维两颗（新建 / 加入已有）在下一层，理由见那一支的注释。
@@ -1559,7 +1590,7 @@ export function MobileConnectionsScreen(): ReactElement {
       submenu: true,
       onSelect: () => setSheet({ rule: row.id }),
     });
-    if (segment === 'active') {
+    if (segment === 'active' && !readOnly) {
       items.push('separator');
       items.push({
         id: 'close',
@@ -1584,6 +1615,7 @@ export function MobileConnectionsScreen(): ReactElement {
     sort,
     overflowItems,
     listRows,
+    readOnly,
     rules,
     writeErrors,
     displayLevel,
@@ -1649,7 +1681,7 @@ export function MobileConnectionsScreen(): ReactElement {
         if (!privacyMode) setExpandedId((cur) => (cur === id ? null : id));
       }}
       onRowMenu={(id) => setSheet({ row: id })}
-      onCloseRow={onCloseRow}
+      onCloseRow={readOnly ? undefined : onCloseRow}
       sort={sort}
       paused={paused}
       logRows={logRows}
