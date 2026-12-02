@@ -1416,7 +1416,7 @@
       "browserDohFold": "DoH 端點清單",
       "browserDohHint": "依網域後綴比對（填 cloudflare-dns.com 即涵蓋其全部子網域）。內建的是常用起點，不是全集——DoH 端點可以是任意自建網域，遇到漏網的請自行新增。",
       "domain": "網域",
-      "displacedResolversNote": "接管系統 DNS 時替換了非公網解析器。代理程式運作期間，部分僅由原解析器提供的網域名稱可能無法解析。清單如下：",
+      "displacedResolversNote": "接管系統 DNS 後，僅由以下解析器提供的網域名稱可能無法解析。清單如下：",
       "upstreamPreset": "上游預設",
       "raceCustomEmpty": "沒有自訂上游",
       "fakeIpFilterEmpty": "無自訂例外；A/AAAA 查詢可使用 FakeIP",

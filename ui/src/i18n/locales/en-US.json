@@ -1416,7 +1416,7 @@
       "browserDohFold": "DoH endpoints",
       "browserDohHint": "Matched by domain suffix (cloudflare-dns.com covers all its subdomains). The built-in entries are a starting point, not a complete list — a DoH endpoint can be any self-hosted domain, so add whatever you find missing.",
       "domain": "Domain",
-      "displacedResolversNote": "Taking over system DNS replaced non-public resolvers. While the proxy is running, some domains served only by the original resolvers may fail to resolve. Replaced resolvers:",
+      "displacedResolversNote": "After system DNS takeover, domains served only by the following resolvers may fail to resolve. Resolver list:",
       "upstreamPreset": "Upstream preset",
       "raceCustomEmpty": "No custom upstreams",
       "fakeIpFilterEmpty": "No custom exceptions; A/AAAA queries can use FakeIP",
