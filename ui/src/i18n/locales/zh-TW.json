@@ -1166,7 +1166,6 @@
       "effectiveExcludeNotTun": "此設定未啟用 TUN，排除清單不適用。",
       "effectiveExcludeUnavailable": "暫時無法取得排除預覽。",
       "strictRouteWindowsRisk": "TUN 未設定 IPv6 時會阻擋 IPv6 輸出；啟用 DNS 劫持時還會阻擋其他介面的 53 連接埠流量，可能影響其他 VPN 的 DNS。",
-      "strictRouteMacInert": "macOS 不支援此項，不會增加防繞行保護。",
       "tunnelConflictBlock": "本機其它隧道",
       "tunnelConflictHint": "比較啟動時偵測到的其他隧道網段與本次 TUN 設定；不判斷實際路由優先順序。",
       "tunnelConflictUnavailable": "暫時無法讀取偵測報告。",

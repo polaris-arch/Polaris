@@ -1166,7 +1166,6 @@
       "effectiveExcludeNotTun": "TUN is not enabled in this configuration; exclusions do not apply.",
       "effectiveExcludeUnavailable": "The exclusion preview is unavailable.",
       "strictRouteWindowsRisk": "Blocks outbound IPv6 when TUN has no IPv6 address. With DNS hijacking enabled, it also blocks port 53 on other interfaces and may disrupt another VPN’s DNS.",
-      "strictRouteMacInert": "Unsupported on macOS; this option adds no bypass protection.",
       "tunnelConflictBlock": "Other tunnels on this machine",
       "tunnelConflictHint": "Compares tunnel ranges observed at startup with this TUN configuration; it does not determine the active route priority.",
       "tunnelConflictUnavailable": "The probe report is unavailable.",
