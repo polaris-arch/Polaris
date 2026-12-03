@@ -6620,14 +6620,15 @@ pub(super) fn user_config_for_runtime_comparison(
             .take()
             .filter(|cidrs| !cidrs.is_empty());
     }
-    // Omission already generates this exact list. Keep an explicit empty, edited or reordered list.
-    if config.bypass_lan_list.as_ref().is_some_and(|list| {
-        list.len() == DEFAULT_BYPASS_LAN.len()
-            && list
-                .iter()
+    // The disabled list has no runtime effect. When enabled, omission already generates
+    // the exact default list, while an explicit empty, edited or reordered list matters.
+    if config.bypass_lan == Some(false)
+        || config.bypass_lan_list.as_ref().is_some_and(|list| {
+            list.iter()
                 .map(String::as_str)
                 .eq(DEFAULT_BYPASS_LAN.iter().copied())
-    }) {
+        })
+    {
         config.bypass_lan_list = None;
     }
     let app_routing_enabled = config.app_routing_enabled != Some(false);

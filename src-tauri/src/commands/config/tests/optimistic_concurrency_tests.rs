@@ -188,6 +188,89 @@ fn config_version_is_computed_over_the_frontend_view() {
         .is_none());
 }
 
+#[test]
+fn network_scene_save_preserves_the_lan_bypass_list_when_disabled() {
+    use polaris_config_engine::user_config::system_proxy_bypass::DEFAULT_BYPASS_LAN;
+
+    for stored in [
+        None,
+        Some(Value::Null),
+        Some(json!([])),
+        Some(json!(["192.0.2.0/24"])),
+    ] {
+        let dir = temp_dir("scene-save-with-disabled-bypass");
+        let manager = ConfigManager::new(dir.clone());
+        let mut current = manager.load_full().unwrap();
+        current["bypassLAN"] = false.into();
+        if let Some(list) = stored.as_ref() {
+            current["bypassLANList"] = list.clone();
+        }
+        manager.save_full(&current).unwrap();
+        let current = manager.current().unwrap();
+        let mut submitted = current.clone();
+        apply_frontend_view(&mut submitted);
+        let explicit = stored.as_ref().filter(|list| list.is_array());
+        assert_eq!(
+            submitted["bypassLANList"],
+            explicit.cloned().unwrap_or_else(|| json!([]))
+        );
+        submitted["networkProfiles"] = json!([{
+            "id": "office", "name": "Office", "enabled": false, "match": {"ssids": ["Office Wi-Fi"]}
+        }]);
+        let (outcome, _) = config_save_core(
+            &manager,
+            &mut submitted,
+            Some(&config_version(&current)),
+            false,
+        )
+        .unwrap();
+        let SaveOutcome::Saved {
+            mut config,
+            version,
+            ..
+        } = outcome
+        else {
+            panic!("the unrelated scene should save");
+        };
+        assert_eq!(
+            manager.current().unwrap().get("bypassLANList"),
+            stored.as_ref()
+        );
+        assert_eq!(config["networkProfiles"][0]["id"], "office");
+
+        config["bypassLAN"] = true.into();
+        let (outcome, _) = config_save_core(&manager, &mut config, Some(&version), false).unwrap();
+        let SaveOutcome::Saved {
+            mut config,
+            version,
+            ..
+        } = outcome
+        else {
+            panic!("re-enabling the bypass should save");
+        };
+        assert_eq!(
+            config["bypassLANList"],
+            explicit
+                .cloned()
+                .unwrap_or_else(|| json!(DEFAULT_BYPASS_LAN))
+        );
+        assert_eq!(
+            manager.current().unwrap().get("bypassLANList"),
+            stored.as_ref()
+        );
+        if explicit.is_none() {
+            let edited = if stored.is_none() {
+                json!([])
+            } else {
+                json!(["198.51.100.0/24"])
+            };
+            config["bypassLANList"] = edited.clone();
+            config_save_core(&manager, &mut config, Some(&version), false).unwrap();
+            assert_eq!(manager.current().unwrap()["bypassLANList"], edited);
+        }
+    }
+}
+
 /// **跨语言值锁**：同一组 fixture，Rust `config_content_hash` 与前端 `configBaseVersion`
 /// 必须算出同一个短 hash（fixture 里写死的 `expected` 是双侧共同真值）。
 ///

@@ -43,6 +43,17 @@ fn pending_bypass_list_distinguishes_defaults_from_real_edits() {
                 }])
             );
         }
+
+        applied["bypassLAN"] = false.into();
+        saved["bypassLAN"] = false.into();
+        applied.as_object_mut().unwrap().remove("bypassLANList");
+        saved["bypassLANList"] = serde_json::json!([]);
+        let mut details = Vec::new();
+        assert_eq!(
+            non_node_runtime_debt(&applied, &saved, platform, Some(&mut details)),
+            Some(false)
+        );
+        assert!(details.is_empty());
     }
 }
 
@@ -219,6 +230,15 @@ fn pending_changes_compare_effective_settings_without_losing_active_policy() {
         false,
     );
     check_scene("delete legacy scene", &legacy, &empty, false);
+    let mut missing = empty.clone();
+    missing.as_object_mut().unwrap().remove("networkProfiles");
+    check_scene("absent scene list equals empty", &missing, &empty, false);
+    check_scene(
+        "persist first disabled scene",
+        &missing,
+        &wifi("Office", false, ["Office", "Guest"]),
+        false,
+    );
 
     let subs = |rows| json!({"subscriptions": rows});
     let (a, b) = (json!({"id":"a"}), json!({"id":"b"}));

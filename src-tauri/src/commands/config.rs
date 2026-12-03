@@ -565,11 +565,36 @@ pub async fn config_save(
 }
 
 fn prepare_full_save_candidate(current: &Value, next: &mut Value) -> usize {
+    preserve_implicit_bypass_lan_list(current, next);
     preserve_server_owned_secrets_from(current, next);
     enforce_backend_authoritative_fields_from(current, next);
     crate::commands::server::prune_recent_server_ids_to_existing(next);
     sync_traffic_rules_projection(next);
     invalidate_validators_on_global_ua_change(current, next)
+}
+
+fn preserve_implicit_bypass_lan_list(current: &Value, next: &mut Value) {
+    use polaris_config_engine::user_config::system_proxy_bypass::ensure_bypass_lan_list;
+
+    let key = "bypassLANList";
+    let stored = current.get(key);
+    let Some(next) = next.as_object_mut().filter(|next| {
+        stored.is_none_or(Value::is_null) && next.get(key).is_some_and(Value::is_array)
+    }) else {
+        return;
+    };
+    // Compare with the previous view. Turning bypass back on must not persist the empty
+    // list displayed while it was off, since omission enables the defaults again.
+    let mut previous_view = json!({"bypassLAN": current.get("bypassLAN")});
+    ensure_bypass_lan_list(&mut previous_view);
+    if next.get(key) != previous_view.get(key) {
+        return;
+    }
+    if let Some(value) = stored {
+        next.insert(key.to_owned(), value.clone());
+    } else {
+        next.remove(key);
+    }
 }
 
 async fn config_save_hot_only(
