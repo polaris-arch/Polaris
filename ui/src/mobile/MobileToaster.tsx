@@ -38,6 +38,7 @@
 import { useEffect, useRef, useState, type ReactElement } from 'react';
 import { setToastImpl, type ToastOptions } from '@/lib/error-handler';
 import { ToastStatusIcon } from '@/components/Icons';
+import { MOBILE_TOAST_HOST_ID, returnFocusFromToast } from './use-sheet-focus';
 import {
   autoDismissMs,
   LEAVE_MS,
@@ -83,14 +84,15 @@ export function installMobileToastHost(push: ToastPush): () => void {
   return () => setToastImpl({});
 }
 
-export function MobileToaster(): ReactElement | null {
+export function MobileToaster(): ReactElement {
   const [items, setItems] = useState<ToastEntry[]>([]);
   const seq = useRef(0);
   /** 卸载时清掉全部在飞定时器（StrictMode 双挂载 / 热重载下防泄漏）。 */
   const timers = useRef<Set<ReturnType<typeof setTimeout>>>(new Set());
 
   /** 显式关闭：走与自动消失相同的离场动画，再按本次 entry id 精确移除。 */
-  const dismiss = (id: number): void => {
+  const dismiss = (id: number, control: HTMLButtonElement): void => {
+    if (control.closest('.m-toast')?.contains(document.activeElement)) returnFocusFromToast();
     setItems((prev) => prev.map((it) => (it.id === id ? { ...it, leaving: true } : it)));
     const timer = setTimeout(() => {
       timers.current.delete(timer);
@@ -143,10 +145,8 @@ export function MobileToaster(): ReactElement | null {
     };
   }, []);
 
-  if (items.length === 0) return null;
-
   return (
-    <div className="m-toast-host" role="status" aria-live="polite">
+    <div id={MOBILE_TOAST_HOST_ID} className="m-toast-host" role="status" aria-live="polite">
       {items.map((it) => (
         <div
           /* 不是 `it.id`：同 key 更新会换新 id，用 id 作 React key 等于每次刷新都卸载重挂
@@ -171,8 +171,8 @@ export function MobileToaster(): ReactElement | null {
                   type="button"
                   className="m-toast-action"
                   disabled={action.dismissOnClick && it.leaving}
-                  onClick={() => {
-                    if (action.dismissOnClick) dismiss(it.id);
+                  onClick={(event) => {
+                    if (action.dismissOnClick) dismiss(it.id, event.currentTarget);
                     action.onClick();
                   }}
                 >
@@ -186,7 +186,9 @@ export function MobileToaster(): ReactElement | null {
               type="button"
               className="m-toast-close"
               aria-label={it.dismiss.label}
-              onClick={() => dismiss(it.id)}
+              // Dismissing with a pointer leaves focus in the current form or other notice.
+              onMouseDown={event => event.preventDefault()}
+              onClick={event => dismiss(it.id, event.currentTarget)}
             >
               <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
                 <path d="M18 6 6 18M6 6l12 12" />

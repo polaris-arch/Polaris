@@ -864,6 +864,7 @@ if (mode === 'resources') {
   api.ruleResources.getCachedCatalog = async () => ({ items: ['missing', 'present'].map(id => ({ id, name: id, path: id + '.srs', category: 'custom', bundled: false })) });
   api.ruleResources.list = async () => ['missing', 'present'].map(id => ({ id, tag: id, fileExists: id === 'present' }));
   resourceInstance = useMobileFormStore.getState().open({ kind: 'res-catalog' });
+  test.resourceOpen = () => useMobileFormStore.getState().hasInstance(resourceInstance);
 }
 let editInstance;
 if (mode === 'subscription-edit' || mode === 'mobile-subscription-edit') {
@@ -1857,13 +1858,20 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('App transaction inter
     await missing.waitFor();
     expect(await missing.isDisabled()).toBe(false);
     expect(await page.getByRole('option').filter({ hasText: 'present' }).isDisabled()).toBe(true);
-    await page.getByRole('button', { name: 'Search resources…' }).click();
+    const searchToggle = page.getByRole('button', { name: 'Search resources…' });
+    expect(await page.evaluate('window.__transactions.resourceOpen()')).toBe(true);
+    await searchToggle.click();
     const search = page.getByRole('searchbox', { name: 'Search resources…' });
     await search.fill('missing');
     expect(await page.getByRole('option').filter({ hasText: 'present' }).count()).toBe(0);
     await search.press('Escape');
+    expect(await search.count()).toBe(0);
+    expect(await searchToggle.evaluate(el => el === document.activeElement)).toBe(true);
+    expect(await page.evaluate('window.__transactions.resourceOpen()')).toBe(true);
     expect(await missing.isDisabled()).toBe(false);
     expect(await page.getByRole('option').filter({ hasText: 'present' }).isDisabled()).toBe(true);
+    await searchToggle.press('Escape');
+    expect(await page.evaluate('window.__transactions.resourceOpen()')).toBe(false);
     await page.close();
   }));
   it.for([['single', 'reject'], ['single', 'false'], ['all', 'reject'], ['all', 'false'], ['filtered', 'reject']])('restores only failed mobile close intents after an intervening frame: %s/%s', async ([kind, failure], fixtureContext) => runFixtureCase(fixtureContext, browser, async (browser) => {
@@ -3087,6 +3095,8 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('feedback presentation
     const page = await browser.newPage({ locale: 'zh-CN', viewport: { width: 320, height: 568 } });
     await openFixture(page, origin + '/__feedback?mode=mobile&theme=dark');
     await page.locator('.m-form-notice-detailed').waitFor();
+    const host = page.locator('#mobile-toast-host');
+    expect(await host.evaluate(el => el.childElementCount === 0 && getComputedStyle(el).pointerEvents === 'none')).toBe(true);
     await page.evaluate('window.__feedback.connectionError()');
     const toast = page.locator('.m-toast-dismissible');
     await toast.waitFor();
@@ -3109,17 +3119,36 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('feedback presentation
     await page.mouse.wheel(0, 250);
     await page.waitForFunction('document.querySelector(".m-toast-desc").scrollTop > 0');
     await detail.evaluate(el => { el.scrollTop = 0; });
-    await detail.focus();
+    const save = page.getByRole('button', { name: '保存', exact: true });
+    await save.focus();
+    await page.keyboard.press('Tab');
+    expect(await detail.evaluate(el => el === document.activeElement)).toBe(true);
     await page.keyboard.press('End');
     await page.waitForFunction('document.querySelector(".m-toast-desc").scrollTop > 0');
+    const action = toast.locator('.m-toast-action');
+    await page.keyboard.press('Tab');
+    expect(await action.evaluate(el => el === document.activeElement)).toBe(true);
     const close = toast.getByRole('button', { name: '关闭提示', exact: true });
     const closeBox = await close.boundingBox();
     expect(closeBox!.width).toBeGreaterThanOrEqual(48);
     expect(closeBox!.height).toBeGreaterThanOrEqual(48);
-    await close.focus();
+    await page.keyboard.press('Tab');
     expect(await close.evaluate(el => el === document.activeElement)).toBe(true);
     await page.keyboard.press('Enter');
     await toast.waitFor({ state: 'detached' });
+    expect(await save.evaluate(el => el === document.activeElement)).toBe(true);
+    expect(await host.count()).toBe(1);
+
+    const messages = host.locator('.m-toast-dismissible');
+    await page.evaluate('window.__feedback.connectionError(); window.__feedback.connectionError();');
+    const firstDetail = messages.first().locator('.m-toast-desc');
+    await firstDetail.waitFor({ state: 'visible' });
+    await page.keyboard.press('Tab');
+    expect(await firstDetail.evaluate(el => el === document.activeElement)).toBe(true);
+    const second = messages.nth(1);
+    await second.getByRole('button', { name: '关闭提示', exact: true }).click();
+    await second.waitFor({ state: 'detached' });
+    expect(await firstDetail.evaluate(el => el === document.activeElement)).toBe(true);
     expect(await page.evaluate('window.__feedback.submitted')).toBe(0);
     expect(await page.evaluate('window.__feedback.installs')).toBe(0);
     await page.close();

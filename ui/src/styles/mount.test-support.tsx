@@ -31,6 +31,7 @@ import AppShell from '@/components/layout/AppShell';
 import { DEFAULT_DESTINATION, type DestinationId } from '@/mobile/destinations';
 import { MobileShell } from '@/mobile/MobileShell';
 import { MobileLockOverlay } from '@/mobile/MobileLockOverlay';
+import { MobileToaster } from '@/mobile/MobileToaster';
 import { useAppStore } from '@/store/app-store';
 import type { MountedMarkup } from './css-oracle.test-support';
 
@@ -47,7 +48,7 @@ export function inMobileShell(
   active: DestinationId = DEFAULT_DESTINATION,
 ): MountedMarkup {
   const shell = renderToStaticMarkup(
-    <><MobileShell active={active} onSelect={() => undefined}>
+    <><MobileShell active={active} onSelect={() => undefined} toastHost={<MobileToaster />}>
       <div data-mobile-screen-slot="1" />
     </MobileShell><MobileLockOverlay locked={useAppStore.getInitialState().privacyMode} /></>,
   );

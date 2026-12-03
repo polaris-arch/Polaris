@@ -62,7 +62,7 @@ export function MobileToolbarSearchField({ search, label, placeholder = label, c
   return (
     <div id={search.id} className={`m-toolbar-search-field${className ? ` ${className}` : ''}`}>
       <input enterKeyHint="search" {...inputProps} ref={search.inputRef} type="search" value={search.value} aria-label={label}
-        placeholder={placeholder} onChange={event => search.onChange(event.currentTarget.value)}
+        placeholder={placeholder} data-sheet-escape="local" onChange={event => search.onChange(event.currentTarget.value)}
         onKeyDown={event => {
           inputProps?.onKeyDown?.(event);
           if (event.key !== 'Escape' || event.defaultPrevented) return;

@@ -1,8 +1,13 @@
 import { useLayoutEffect, useRef, type RefObject } from 'react';
-import { topDismissableKey } from './back-stack';
+import { subscribeLayers, topDismissableKey } from './back-stack';
 
 const FOCUSABLE = 'button, a[href], input, select, textarea, summary, [tabindex]';
-const focusLayers: { previous: HTMLElement | null }[] = [];
+export const MOBILE_TOAST_HOST_ID = 'mobile-toast-host';
+const focusLayers: { previous: HTMLElement | null; returnFromToast: () => void }[] = [];
+
+export function returnFocusFromToast(): void {
+  focusLayers[focusLayers.length - 1]?.returnFromToast();
+}
 
 function isVisible(element: HTMLElement): boolean {
   return !element.closest('[aria-hidden="true"], [inert]') && element.getClientRects().length > 0
@@ -14,25 +19,43 @@ export function useSheetFocus(panel: RefObject<HTMLDivElement | null>, active: b
   readonly restoreFocusTo?: RefObject<HTMLButtonElement | null>;
   readonly initialFocus?: string;
   readonly layerKey?: string;
+  readonly allowToast?: boolean;
 }): void {
   const latest = useRef(onClose);
   latest.current = onClose;
   const restoreRef = options?.restoreFocusTo;
   const initialFocus = options?.initialFocus;
   const layerKey = options?.layerKey;
+  const allowToast = options?.allowToast;
   useLayoutEffect(() => {
     if (!active || !panel.current) return;
     const root = panel.current;
     const previous = restoreRef?.current ?? (document.activeElement instanceof HTMLElement ? document.activeElement : null);
-    const layer = { previous };
+    const layer = { previous, returnFromToast };
     focusLayers.push(layer);
     const topLayer = () => focusLayers[focusLayers.length - 1];
     // A form yields to a higher Back layer even when that layer has no focus hook.
     const isTop = (): boolean => topLayer() === layer && (layerKey === undefined || topDismissableKey() === layerKey);
     const locked = (): boolean => document.querySelector('[data-overlay="privacy-lock"]') !== null;
-    const targets = (): HTMLElement[] => [...root.querySelectorAll<HTMLElement>(FOCUSABLE)]
+    const toastHost = () => allowToast ? document.getElementById(MOBILE_TOAST_HOST_ID) : null;
+    const targets = (container: HTMLElement = root): HTMLElement[] => [...container.querySelectorAll<HTMLElement>(FOCUSABLE)]
       .filter(element => element.tabIndex >= 0 && !element.matches(':disabled') && isVisible(element));
     const first = (): HTMLElement => targets()[0] ?? root;
+    let lastInSheet: HTMLElement | null = null;
+    function returnFromToast(): void {
+      if (!isTop() || locked() || !toastHost()?.contains(document.activeElement)) return;
+      const previousTarget = lastInSheet && root.contains(lastInSheet) &&
+        isVisible(lastInSheet) && !lastInSheet.matches(':disabled') ? lastInSheet : first();
+      previousTarget.focus({ preventScroll: true });
+    }
+    // The toast keeps its dock placement, but belongs to the active dialog for assistive technology.
+    const dialog = allowToast ? root.closest('[aria-modal="true"]') : null;
+    const updateToastOwner = (): void => {
+      if (isTop()) dialog?.setAttribute('aria-owns', MOBILE_TOAST_HOST_ID);
+      else dialog?.removeAttribute('aria-owns');
+    };
+    const unsubscribe = dialog ? subscribeLayers(updateToastOwner) : undefined;
+    updateToastOwner();
     // Grouped selectors reset their expanded groups after opening. Wait for that commit
     // before locating the selected option, so focus and reveal use the current group.
     const frame = requestAnimationFrame(() => {
@@ -45,19 +68,35 @@ export function useSheetFocus(panel: RefObject<HTMLDivElement | null>, active: b
       if (initial && initial !== root) initial.scrollIntoView({ block: 'nearest' });
     });
     const containFocus = (event: FocusEvent): void => {
-      if (isTop() && !locked() && event.target instanceof Node && !root.contains(event.target)) first().focus({ preventScroll: true });
+      if (!isTop() || locked() || !(event.target instanceof Node)) return;
+      if (!root.contains(event.target)) {
+        if (!toastHost()?.contains(event.target)) first().focus({ preventScroll: true });
+      } else if (event.target instanceof HTMLElement) {
+        lastInSheet = event.target;
+      }
     };
     const keyboard = (event: KeyboardEvent): void => {
       if (!isTop() || locked()) return;
-      if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); latest.current(); return; }
+      if (event.key === 'Escape') {
+        // Let the focused inline search clear itself before Escape can dismiss its sheet.
+        if (event.target instanceof HTMLElement && root.contains(event.target) &&
+            event.target.dataset.sheetEscape === 'local') return;
+        event.preventDefault();
+        event.stopPropagation();
+        latest.current();
+        return;
+      }
       if (event.key !== 'Tab' || event.altKey || event.ctrlKey || event.metaKey) return;
-      const elements = targets();
+      const toast = toastHost();
+      const elements = toast ? targets().concat(targets(toast)) : targets();
       const head = elements[0];
       const tail = elements[elements.length - 1];
       const current = document.activeElement;
-      if (!head || !elements.some(element => element === current) || current === (event.shiftKey ? head : tail)) {
+      const index = elements.findIndex(element => element === current);
+      const next = elements[index + (event.shiftKey ? -1 : 1)];
+      if (index < 0 || next === undefined || root.contains(next) !== root.contains(current)) {
         event.preventDefault();
-        ((event.shiftKey ? tail : head) ?? root).focus();
+        ((index < 0 ? undefined : next) ?? (event.shiftKey ? tail : head) ?? root).focus();
       }
     };
     document.addEventListener('focusin', containFocus);
@@ -73,6 +112,8 @@ export function useSheetFocus(panel: RefObject<HTMLDivElement | null>, active: b
         if (root.contains(above.previous)) above.previous = layer.previous;
       }
       if (index >= 0) focusLayers.splice(index, 1);
+      unsubscribe?.();
+      dialog?.removeAttribute('aria-owns');
       document.removeEventListener('focusin', containFocus);
       document.removeEventListener('keydown', keyboard, true);
       const previous = layer.previous;
@@ -92,5 +133,5 @@ export function useSheetFocus(panel: RefObject<HTMLDivElement | null>, active: b
         if (document.activeElement === active || document.activeElement === document.body) previous.focus({ preventScroll: true });
       });
     };
-  }, [active, panel, restoreRef, initialFocus, layerKey]);
+  }, [active, panel, restoreRef, initialFocus, layerKey, allowToast]);
 }

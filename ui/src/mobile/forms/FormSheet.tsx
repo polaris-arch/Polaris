@@ -72,6 +72,7 @@ export function FormSheet(props: FormSheetProps): ReactElement {
   useSheetFocus(panel, true, requestClose, {
     layerKey: pageLayer,
     initialFocus: pageClose ? '.m-form-panel' : '.m-form-foot .m-form-btn',
+    allowToast: true,
   });
   return (
     <div className="m-form-layer" data-compact={props.compact === true ? '' : undefined} role="dialog" aria-modal="true" aria-label={props.title}>
