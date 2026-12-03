@@ -1,3 +1,4 @@
+import CryptoKit
 import Darwin
 import Foundation
 
@@ -1723,6 +1724,50 @@ struct LifecycleTests {
         assert(!lifecycle.retainManagedColdStoreCohort("replacement cohort", identity: owner, token: initial))
         assert(lifecycle.complete(initial, phase: "running", stopped: false))
         assert(lifecycle.report().managedColdStoreCohort == cohort)
+        let boot = """
+            {"savedDigest":"\(digest)","targetsDigest":"\(digest)","targets":{"opaque-node":"tag"},"blocksExit":false,
+             "apiPort":9001,"probePort":9002}
+            """
+        let bootMeasurement = TunnelMeasurementCapture.decode(boot)
+        assert(bootMeasurement?.binding?.targets == ["opaque-node": "tag"])
+        assert(bootMeasurement?.binding?.blocksExit == false)
+        let legacyBoot = """
+            {"savedDigest":"\(digest)","targets":{"opaque-node":"tag"},"apiPort":9001,"probePort":9002}
+            """
+        let legacyMeasurement = TunnelMeasurementCapture.decode(legacyBoot)
+        assert(legacyMeasurement?.targets == ["opaque-node": "tag"] && legacyMeasurement?.binding == nil)
+        let reloadedGraph = """
+            {"services":[{"type":"api","listen":"127.0.0.1","listen_port":9011,"secret":"hidden"}],
+             "inbounds":[{"type":"tun","tag":"tun-in"},{"type":"http","tag":"probe-proxy-in",
+              "listen":"127.0.0.1","listen_port":9012,"users":[{"password":"hidden"}]}],
+             "outbounds":[{"type":"selector","tag":"proxy-selector","default":"direct"},
+               {"type":"vless","tag":"new-tag","server":"original.test"}],
+             "route":{"rules":[{"inbound":"probe-proxy-in","action":"route","outbound":"proxy-selector"}]},
+             "endpoints":[{"type":"tailscale","tag":"tailnet"}]}
+            """
+        let hotMeasurement = TunnelHotMeasurement.decode(reloadedGraph)
+        assert(hotMeasurement?.apiPort == 9011 && hotMeasurement?.probePort == 9012)
+        let fingerprint = hotMeasurement?.bindingFingerprint
+        assert(fingerprint != nil)
+        let switched = reloadedGraph.replacingOccurrences(of: "\"default\":\"direct\"", with: "\"default\":\"new-tag\"")
+        assert(TunnelHotMeasurement.decode(switched)?.bindingFingerprint == fingerprint)
+        let alteredNode = reloadedGraph.replacingOccurrences(of: "original.test", with: "replacement.test")
+        assert(TunnelHotMeasurement.decode(alteredNode)?.bindingFingerprint != fingerprint)
+        let alteredProbe = reloadedGraph.replacingOccurrences(of: "\"outbound\":\"proxy-selector\"", with: "\"outbound\":\"direct\"")
+        assert(TunnelHotMeasurement.decode(alteredProbe)?.bindingFingerprint != fingerprint)
+        assert(TunnelHotMeasurement.decode(reloadedGraph.replacingOccurrences(of: "127.0.0.1", with: "0.0.0.0")) == nil)
+        assert(TunnelHotMeasurement.decode(reloadedGraph.replacingOccurrences(of: "probe-proxy-in", with: "mixed-in")) == nil)
+        let compactGraph = #"{"inbounds":[{"type":"http","tag":"probe-proxy-in","listen":"127.0.0.1","listen_port":9012}],"outbounds":[{"type":"direct","tag":"direct"}],"route":{"rules":[{"inbound":"probe-proxy-in","outbound":"direct"}]},"services":[{"type":"api","listen":"127.0.0.1","listen_port":9011,"secret":"quoted \"words\" and spaces"}]}"#
+        let prettyGraph = compactGraph.replacingOccurrences(of: #",""#, with: ",\n  \"")
+        let effectiveDigest = SHA256.hash(data: Data(compactGraph.utf8))
+            .map { String(format: "%02x", $0) }.joined()
+        assert(TunnelHotMeasurement.attestedBoot(prettyGraph, effectiveDigest: effectiveDigest)?.bindingFingerprint != nil)
+        assert(TunnelHotMeasurement.attestedBoot(prettyGraph, effectiveDigest: digest) == nil)
+        let largeGraph = compactGraph + String(repeating: " ", count: TunnelMeasurementCapture.maximumBytes)
+        let largeMeasurement = TunnelHotMeasurement.decode(largeGraph)
+        assert(largeMeasurement?.apiPort == 9011 && largeMeasurement?.probePort == 9012)
+        assert(largeMeasurement?.bindingFingerprint == nil)
+
         let reloaded = try lifecycle.reload()
         assert(lifecycle.report().managedColdStoreCohort == nil)
         assert(!lifecycle.complete(reloaded, phase: "running", stopped: false))

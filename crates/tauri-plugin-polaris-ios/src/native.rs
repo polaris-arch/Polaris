@@ -1353,9 +1353,19 @@ pub async fn start_prepared(custody: &StartSessionCustody) -> Result<ReadySessio
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct ColdMeasurementStart {
     pub saved_digest: String,
+    pub targets_digest: String,
     pub targets: BTreeMap<String, String>,
+    pub blocks_exit: bool,
     pub api_port: u16,
     pub probe_port: u16,
+}
+
+#[derive(Clone, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct ColdMeasurementBinding {
+    pub targets_digest: String,
+    pub targets: BTreeMap<String, String>,
+    pub blocks_exit: bool,
 }
 
 fn expected_directory_source_identity() -> Result<String, String> {
@@ -2005,18 +2015,42 @@ pub async fn refresh_observed_session(
 /// Go management response before using its node or loopback port projection.
 pub struct ObservedMeasurement {
     pub session: ObservedSessionReceipt,
-    pub capture: ColdMeasurementStart,
+    pub targets: MeasurementTargets,
+    pub api_port: u16,
+    pub probe_port: u16,
     pub incarnation: String,
     pub applied_revision: u64,
     pub effective_digest: String,
     pub control_revision: u64,
 }
 
+pub enum MeasurementTargets {
+    Boot(ColdMeasurementBinding),
+    Legacy {
+        saved_digest: String,
+        targets: BTreeMap<String, String>,
+    },
+    Hot(Option<ColdMeasurementBinding>),
+}
+
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct LegacyMeasurementCapture {
+    saved_digest: String,
+    targets: BTreeMap<String, String>,
+    api_port: u16,
+    probe_port: u16,
+}
+
 #[derive(serde::Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct MeasurementObservation {
     generation: u64,
-    capture: ColdMeasurementStart,
+    capture: Option<LegacyMeasurementCapture>,
+    binding: Option<ColdMeasurementBinding>,
+    hot: Option<bool>,
+    api_port: Option<u16>,
+    probe_port: Option<u16>,
     incarnation: String,
     applied_revision: String,
     effective_digest: String,
@@ -2083,20 +2117,48 @@ pub async fn observe_current_measurement() -> Result<ObservedMeasurement, String
             .ok()
             .filter(|revision| revision.to_string() == value)
     };
+    let (targets, api_port, probe_port) = match (
+        view.capture,
+        view.binding,
+        view.hot,
+        view.api_port,
+        view.probe_port,
+    ) {
+        (Some(old), None, None, None, None) if digest(&old.saved_digest) => (
+            MeasurementTargets::Legacy {
+                saved_digest: old.saved_digest,
+                targets: old.targets,
+            },
+            old.api_port,
+            old.probe_port,
+        ),
+        (None, Some(binding), None, Some(api), Some(probe)) if digest(&binding.targets_digest) => {
+            (MeasurementTargets::Boot(binding), api, probe)
+        }
+        (None, binding, Some(true), Some(api), Some(probe))
+            if binding
+                .as_ref()
+                .is_none_or(|value| digest(&value.targets_digest)) =>
+        {
+            (MeasurementTargets::Hot(binding), api, probe)
+        }
+        _ => return Err("ReadyUnknown: The VPN measurement projection is unsupported".into()),
+    };
     if view.generation != session.extension_generation()
         || view.incarnation.trim().is_empty()
         || view.incarnation.len() > 256
         || !digest(&view.effective_digest)
-        || !digest(&view.capture.saved_digest)
-        || view.capture.api_port == 0
-        || view.capture.probe_port == 0
-        || view.capture.api_port == view.capture.probe_port
+        || api_port == 0
+        || probe_port == 0
+        || api_port == probe_port
     {
         return Err("ReadyUnknown: The original VPN measurement observation changed".into());
     }
     Ok(ObservedMeasurement {
         session,
-        capture: view.capture,
+        targets,
+        api_port,
+        probe_port,
         incarnation: view.incarnation,
         applied_revision: revision(&view.applied_revision)
             .filter(|revision| *revision > 0)

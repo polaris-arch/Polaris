@@ -305,7 +305,7 @@ impl ReadyMainTicket {
     pub(crate) fn ios_measurement_server_id(&self) -> Option<&str> {
         #[cfg(target_os = "ios")]
         if let IosReadyMain::Observed(proof) = &self.core.ios_receipt {
-            return Some(&proof.actual_id);
+            return proof.actual_id.as_deref();
         }
         None
     }

@@ -94,15 +94,18 @@ pub(super) fn runtime_exit_id(
     groups: &[Group],
     nodes: &BTreeMap<String, String>,
 ) -> Option<String> {
-    let blocked = |value: &Value| {
-        value.get("selectionIntent").is_none_or(Value::is_null)
-            && value.get("selectedServerId").and_then(Value::as_str) == Some("__block__")
-            && value.get("proxyMode").and_then(Value::as_str) != Some("direct")
-    };
-    if running.is_some_and(blocked) {
-        return startup.is_some_and(blocked).then(|| "__block__".into());
+    if running.is_some_and(blocked_runtime_exit) {
+        return startup
+            .is_some_and(blocked_runtime_exit)
+            .then(|| "__block__".into());
     }
     tcp_leaf("proxy-selector", groups, nodes)
+}
+
+pub(super) fn blocked_runtime_exit(value: &Value) -> bool {
+    value.get("selectionIntent").is_none_or(Value::is_null)
+        && value.get("selectedServerId").and_then(Value::as_str) == Some("__block__")
+        && value.get("proxyMode").and_then(Value::as_str) != Some("direct")
 }
 
 pub(crate) fn native_owned_members(config: &Value) -> BTreeSet<String> {

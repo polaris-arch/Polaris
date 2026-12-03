@@ -580,16 +580,34 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
 
     private func observeMeasurement(identity: TunnelIdentity, nonce: String, expectedGeneration: UInt64?,
                                     reply: ((Data?) -> Void)?) {
-        guard commandIdentity == identity, var measurement, let server = commandServer,
-              expectedGeneration == nil || expectedGeneration == measurement.generation,
-              lifecycle.accepts(measurement.generation),
+        let generation = expectedGeneration ?? lifecycle.report().generation
+        guard commandIdentity == identity, let server = commandServer, lifecycle.accepts(generation),
               let runtime = try? readRuntimeAdmission(server),
-              measurement.matches(runtime),
-              let observed = runningObservation(identity, nonce: nonce, generation: measurement.generation)
+              let active = runtime.identity
         else { reply?(nil); return }
-        measurement.controlRevision = runtime.controlRevision
+        let projection: TunnelMeasurement
+        if var measurement, measurement.generation == generation, measurement.matches(runtime) {
+            measurement.controlRevision = runtime.controlRevision
+            projection = measurement
+        } else {
+            guard let owner = runtimeRestartOwner,
+                  let hot = owner.observedReload(active) else { reply?(nil); return }
+            let binding = measurement.flatMap { old -> TunnelMeasurementBinding? in
+                guard old.generation == generation, old.incarnation == active.incarnation,
+                      let original = owner.bootMeasurementFingerprint(),
+                      let current = hot.bindingFingerprint,
+                      original == current else { return nil }
+                return old.binding
+            }
+            projection = TunnelMeasurement(generation: generation, capture: nil, binding: binding, hot: true,
+                apiPort: hot.apiPort, probePort: hot.probePort,
+                incarnation: active.incarnation, appliedRevision: active.appliedRevision,
+                effectiveDigest: active.effectiveDigest, controlRevision: runtime.controlRevision)
+        }
+        guard let observed = runningObservation(identity, nonce: nonce, generation: generation)
+        else { reply?(nil); return }
         reply?(try? JSONEncoder().encode(TunnelMeasurementObservation(
-            observationNonce: observed.observationNonce, report: observed.report, measurement: measurement)))
+            observationNonce: observed.observationNonce, report: observed.report, measurement: projection)))
     }
 
     private func runningObservation(_ identity: TunnelIdentity, nonce: String, generation: UInt64) -> TunnelObservation? {
@@ -999,9 +1017,14 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
                 throw tunnelError("Runtime protocol admission was superseded")
             }
             if let measurementCapture, let active = admission.identity {
-                measurement = TunnelMeasurement(generation: token, capture: measurementCapture,
+                let binding = measurementCapture.binding
+                measurement = TunnelMeasurement(generation: token,
+                    capture: binding == nil ? measurementCapture : nil, binding: binding, hot: nil,
+                    apiPort: binding.map { _ in measurementCapture.apiPort },
+                    probePort: binding.map { _ in measurementCapture.probePort },
                     incarnation: active.incarnation, appliedRevision: active.appliedRevision,
                     effectiveDigest: active.effectiveDigest, controlRevision: admission.controlRevision)
+                if binding != nil { owner.captureBootMeasurement(config, effectiveDigest: active.effectiveDigest) }
             }
             return cohort
         } catch {
@@ -1200,32 +1223,13 @@ func tunnelError(_ message: String) -> NSError {
     NSError(domain: "PolarisPacketTunnel", code: 1, userInfo: [NSLocalizedDescriptionKey: message])
 }
 
-/// Opaque node IDs joined to the outbound tags emitted by the original host.
-/// Held only in the extension for the admitted boot graph.
-private struct TunnelMeasurementCapture: Codable {
-    let savedDigest: String
-    let targets: [String: String]
-    let apiPort: UInt16
-    let probePort: UInt16
-
-    static func decode(_ json: String?) -> Self? {
-        guard let json, json.utf8.count <= 128 * 1024,
-              let value = try? JSONDecoder().decode(Self.self, from: Data(json.utf8)),
-              value.savedDigest.utf8.count == 64,
-              value.savedDigest.utf8.allSatisfy({ (48...57).contains($0) || (97...102).contains($0) }),
-              value.apiPort != 0, value.probePort != 0, value.apiPort != value.probePort,
-              value.targets.count <= 4096,
-              value.targets.allSatisfy({
-                  (1...512).contains($0.key.utf8.count) && (1...512).contains($0.value.utf8.count)
-              })
-        else { return nil }
-        return value
-    }
-}
-
 private struct TunnelMeasurement: Encodable {
     let generation: UInt64
-    let capture: TunnelMeasurementCapture
+    let capture: TunnelMeasurementCapture?
+    let binding: TunnelMeasurementBinding?
+    let hot: Bool?
+    let apiPort: UInt16?
+    let probePort: UInt16?
     let incarnation: String
     let appliedRevision: String
     let effectiveDigest: String
@@ -1257,6 +1261,8 @@ private final class TunnelRuntimeRestartOwner: NSObject, LibboxRuntimePersistenc
     private var admittedIncarnation: String?
     private var revision: Int64 = -1
     private var effectiveDigest: String?
+    private var reloadMeasurement: TunnelHotMeasurement?
+    private var bootFingerprint: SHA256.Digest?
 
     init(config: String, lifecycle: TunnelLifecycle, token: UInt64) {
         self.content = config
@@ -1271,6 +1277,34 @@ private final class TunnelRuntimeRestartOwner: NSObject, LibboxRuntimePersistenc
         return revoked ? nil : content
     }
 
+    func observedReload(_ active: TunnelRuntimeAdmission.Identity) -> TunnelHotMeasurement? {
+        lock.lock(); defer { lock.unlock() }
+        guard !revoked, incarnation == active.incarnation, effectiveDigest == active.effectiveDigest,
+              revision >= 0, String(revision) == active.appliedRevision else { return nil }
+        return reloadMeasurement
+    }
+
+    func bootMeasurementFingerprint() -> SHA256.Digest? {
+        lock.lock(); defer { lock.unlock() }
+        return revoked ? nil : bootFingerprint
+    }
+
+    // Only optional cross-graph node identity needs this extra parse. Boot
+    // readiness and all reads of the initial graph can proceed independently.
+    func captureBootMeasurement(_ config: String, effectiveDigest: String) {
+        #if arch(arm64)
+        guard config.utf8.count <= TunnelMeasurementCapture.maximumBytes else { return }
+        DispatchQueue.global(qos: .utility).async { [weak self] in
+            var error: NSError?
+            guard let formatted = LibboxFormatConfig(config, &error), error == nil,
+                  let measurement = TunnelHotMeasurement.attestedBoot(formatted.value, effectiveDigest: effectiveDigest),
+                  let self else { return }
+            self.lock.lock(); defer { self.lock.unlock() }
+            if !self.revoked { self.bootFingerprint = measurement.bindingFingerprint }
+        }
+        #endif
+    }
+
     func revoke() { lock.lock(); revoked = true; lock.unlock() }
 
     func bindRuntimeAdmission(_ admission: TunnelRuntimeAdmission) throws {
@@ -1282,10 +1316,14 @@ private final class TunnelRuntimeRestartOwner: NSObject, LibboxRuntimePersistenc
     func persistRuntimeConfiguration(_ incarnation: String?, revision: Int64,
                                      effectiveDigest: String?, configContent: String?) throws {
         guard let incarnation, !incarnation.isEmpty, revision >= 0,
-              let effectiveDigest, let configContent, !configContent.isEmpty,
-              digest(configContent) == effectiveDigest else {
+              let effectiveDigest, let configContent, !configContent.isEmpty else {
             throw tunnelError("Runtime reload receipt identity is invalid")
         }
+        let bytes = Data(configContent.utf8)
+        guard digest(bytes) == effectiveDigest else {
+            throw tunnelError("Runtime reload receipt identity is invalid")
+        }
+        let measurement = TunnelHotMeasurement.decode(bytes)
         lock.lock(); defer { lock.unlock() }
         guard !revoked, self.incarnation == nil || self.incarnation == incarnation,
               admittedIncarnation == incarnation, revision >= self.revision,
@@ -1297,6 +1335,7 @@ private final class TunnelRuntimeRestartOwner: NSObject, LibboxRuntimePersistenc
             self.revision = revision
             self.effectiveDigest = effectiveDigest
             self.content = configContent
+            self.reloadMeasurement = measurement
             return true
         }) else { throw tunnelError("Runtime reload owner was superseded") }
     }

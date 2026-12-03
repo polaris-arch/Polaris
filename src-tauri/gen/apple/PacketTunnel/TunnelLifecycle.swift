@@ -1,3 +1,4 @@
+import CryptoKit
 import Darwin
 import Foundation
 
@@ -571,6 +572,127 @@ struct TunnelRuntimeAdmission {
         // Full-schema support and unknown build-tag metadata never disable a live supported graph.
         return TunnelRuntimeAdmission(manifestDigest: value.implementation_manifest_digest, identity: identity,
             controlRevision: try uint64(value.control_revision), unsupportedPaths: unsupported)
+    }
+}
+
+struct TunnelMeasurementBinding: Codable {
+    let targetsDigest: String
+    let targets: [String: String]
+    let blocksExit: Bool
+
+    var isValid: Bool {
+        targetsDigest.utf8.count == 64 &&
+        targetsDigest.utf8.allSatisfy { (48...57).contains($0) || (97...102).contains($0) } &&
+        targets.count <= 4096 && targets.allSatisfy {
+            (1...512).contains($0.key.utf8.count) && (1...512).contains($0.value.utf8.count)
+        }
+    }
+}
+
+struct TunnelMeasurementCapture: Codable {
+    static let maximumBytes = 128 * 1024
+    let savedDigest: String
+    let targets: [String: String]
+    let targetsDigest: String?
+    let blocksExit: Bool?
+    let apiPort: UInt16
+    let probePort: UInt16
+
+    var binding: TunnelMeasurementBinding? {
+        guard let targetsDigest, let blocksExit else { return nil }
+        return TunnelMeasurementBinding(targetsDigest: targetsDigest, targets: targets, blocksExit: blocksExit)
+    }
+
+    static func decode(_ json: String?) -> Self? {
+        guard let json, json.utf8.count <= maximumBytes,
+              let value = try? JSONDecoder().decode(Self.self, from: Data(json.utf8)),
+              (value.targetsDigest == nil) == (value.blocksExit == nil),
+              TunnelMeasurementBinding(targetsDigest: value.savedDigest, targets: value.targets, blocksExit: false).isValid,
+              value.binding?.isValid != false, value.apiPort != 0, value.probePort != 0,
+              value.apiPort != value.probePort else { return nil }
+        return value
+    }
+}
+
+/// Only the loopback read ports of the exact graph accepted by the provider
+/// leave the extension. The graph contents and fingerprint stay in-process.
+struct TunnelHotMeasurement {
+    let apiPort: UInt16
+    let probePort: UInt16
+    let bindingFingerprint: SHA256.Digest?
+
+    private struct Graph: Decodable {
+        struct Entry: Decodable {
+            let type: String?
+            let tag: String?
+            let listen: String?
+            let listen_port: UInt16?
+        }
+        let services: [Entry]?
+        let inbounds: [Entry]?
+    }
+
+    static func decode(_ bytes: String) -> Self? {
+        guard bytes.utf8.count <= 16 * 1024 * 1024 else { return nil }
+        return decode(Data(bytes.utf8))
+    }
+
+    static func decode(_ bytes: Data) -> Self? {
+        guard bytes.count <= 16 * 1024 * 1024,
+              let graph = try? JSONDecoder().decode(Graph.self, from: bytes) else { return nil }
+        let ports = graph.services?.filter { $0.type == "api" && $0.listen == "127.0.0.1" }
+        let probes = graph.inbounds?.filter { $0.type == "http" && $0.tag == "probe-proxy-in" && $0.listen == "127.0.0.1" }
+        guard ports?.count == 1, probes?.count == 1,
+              let api = ports?.first?.listen_port, let probe = probes?.first?.listen_port,
+              api != 0, probe != 0, api != probe
+        else { return nil }
+        let binding = bytes.count <= TunnelMeasurementCapture.maximumBytes ? fingerprint(bytes) : nil
+        return Self(apiPort: api, probePort: probe, bindingFingerprint: binding)
+    }
+
+    static func attestedBoot(_ formatted: String, effectiveDigest: String) -> Self? {
+        guard formatted.utf8.count <= TunnelMeasurementCapture.maximumBytes else { return nil }
+        // Go FormatConfig indents the encoder's bytes. Remove only JSON
+        // whitespace outside strings so order and escape sequences are intact.
+        var compact = Data()
+        var quoted = false
+        var escaped = false
+        for byte in formatted.utf8 {
+            if quoted {
+                compact.append(byte)
+                if escaped { escaped = false }
+                else if byte == 92 { escaped = true }
+                else if byte == 34 { quoted = false }
+            } else if byte != 9 && byte != 10 && byte != 13 && byte != 32 {
+                compact.append(byte)
+                if byte == 34 { quoted = true }
+            }
+        }
+        guard !quoted, SHA256.hash(data: compact).map({ String(format: "%02x", $0) }).joined() == effectiveDigest
+        else { return nil }
+        return decode(compact)
+    }
+
+    private static func fingerprint(_ bytes: Data) -> SHA256.Digest? {
+        guard let graph = try? JSONSerialization.jsonObject(with: bytes) as? [String: Any],
+              let outbounds = graph["outbounds"] as? [[String: Any]],
+              let route = graph["route"] as? [String: Any],
+              let rules = route["rules"] as? [[String: Any]],
+              let probeIndex = rules.firstIndex(where: {
+                  ($0["inbound"] as? String) == "probe-proxy-in" ||
+                  ($0["inbound"] as? [String]) == ["probe-proxy-in"]
+              }) else { return nil }
+        let endpoints = graph["endpoints"] ?? []
+        // Earlier route rules can change how the loopback probe reaches the
+        // selector. A reused name alone cannot attest the previous node.
+        let concreteOutbounds = outbounds.filter { entry in
+            let kind = entry["type"] as? String
+            return kind != "selector" && kind != "urltest"
+        }
+        let projection: [Any] = [concreteOutbounds, endpoints, Array(rules[...probeIndex])]
+        guard let canonical = try? JSONSerialization.data(withJSONObject: projection, options: [.sortedKeys])
+        else { return nil }
+        return SHA256.hash(data: canonical)
     }
 }
 

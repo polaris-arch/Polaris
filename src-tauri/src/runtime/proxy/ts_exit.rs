@@ -177,16 +177,7 @@ impl ProxyRuntime {
         let scope = tauri_plugin_polaris_ios::observe_current_measurement()
             .await
             .ok()?;
-        if !same_owner(&scope.session) || scope.capture.saved_digest != saved_digest {
-            return None;
-        }
-        let tag_to_id: BTreeMap<_, _> = scope
-            .capture
-            .targets
-            .iter()
-            .map(|(id, tag)| (tag.clone(), id.clone()))
-            .collect();
-        if tag_to_id.is_empty() || tag_to_id.len() != scope.capture.targets.len() {
+        if !same_owner(&scope.session) {
             return None;
         }
 
@@ -199,12 +190,25 @@ impl ProxyRuntime {
         if secret.is_empty() {
             return None;
         }
-        let client = SingBoxApiClient::connect_captured(
-            Endpoint::new("127.0.0.1", scope.capture.api_port),
-            secret,
-        )
-        .await
-        .ok()?;
+        let client =
+            SingBoxApiClient::connect_captured(Endpoint::new("127.0.0.1", scope.api_port), secret)
+                .await
+                .ok()?;
+        let (targets, _) = self
+            .observed_ios_measurement_targets(
+                &client,
+                &active,
+                scope.control_revision,
+                &saved,
+                scope.targets,
+            )
+            .await
+            .ok()?;
+        let target_count = targets.len();
+        let tag_to_id: BTreeMap<_, _> = targets.into_iter().map(|(id, tag)| (tag, id)).collect();
+        if tag_to_id.is_empty() || tag_to_id.len() != target_count {
+            return None;
+        }
         let current_graph = || async {
             client.get_runtime_capabilities().await.is_ok_and(|caps| {
                 caps.active.as_ref() == Some(&active)
