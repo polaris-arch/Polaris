@@ -104,12 +104,12 @@ esac
         return { result, outputs: readFileSync(output, 'utf8') };
       };
 
-      const events = [
+      const events: Record<string, string>[] = [
         { EVENT_NAME: 'workflow_dispatch' },
         { EVENT_NAME: 'pull_request', PR_BASE: 'base', PR_HEAD: 'head' },
         { EVENT_NAME: 'push', PUSH_BASE: 'base', PUSH_HEAD: 'head' },
         { EVENT_NAME: 'merge_group', MERGE_BASE: 'base', MERGE_HEAD: 'head' },
-      ] satisfies Record<string, string>[];
+      ];
       for (const event of events) {
         const known = run(event);
         expect(known.result.status, known.result.stderr).toBe(0);
