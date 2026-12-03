@@ -15,9 +15,12 @@ use polaris_singbox_grpc::daemon;
 use polaris_stats_engine::{
     aggregate_connections_with_topn, aggregate_signature, trim_connection, ConnectionEntry,
     ConnectionEventType, ConnectionsAggregate, EmitGate, SingBoxConnection, SingBoxConnectionEvent,
-    SingBoxConnectionEvents, SingBoxProcessInfo, SingBoxStatus, StatsAggregator, Topic,
-    TrafficStats, CONNECTION_RANKING_LIMIT,
+    SingBoxConnectionEvents, SingBoxProcessInfo, StatsAggregator, Topic, CONNECTION_RANKING_LIMIT,
 };
+#[cfg(any(not(target_os = "ios"), test))]
+use polaris_stats_engine::{SingBoxStatus, TrafficStats};
+#[cfg(target_os = "ios")]
+use tauri_plugin_polaris_ios::{read_traffic_history, IosTrafficHistoryCursor};
 
 use crate::events::{
     broadcast,
@@ -35,7 +38,9 @@ use super::projection::{
     PendingDetailUpdate,
 };
 use super::source;
-use super::source::{ConnectionFrame, ConnectionStreamFailure, StatsEvent};
+#[cfg(not(target_os = "ios"))]
+use super::source::StatsEvent;
+use super::source::{ConnectionFrame, ConnectionStreamFailure};
 use super::subscription::ConnectionStreamLifecycle;
 use super::{
     AGGREGATE_EMIT_MIN_INTERVAL, CLOSED_EMIT_MIN_INTERVAL, DETAIL_EMIT_MIN_INTERVAL,
@@ -210,6 +215,7 @@ pub(super) fn offline_aggregate_frame(
 /// **刻意是个常量帧、不经任何差分状态求值**：清零帧若从聚合器里取，就得先把「停核期的 0」写进
 /// 速率基线，核回来后的首帧便会拿它做差分 → 把核重启后的全部历史累计字节一次性算成瞬时速率
 /// （天文数字尖峰）。调用方另行 `reset()` 聚合器丢基线，两件事各归各位。
+#[cfg(any(not(target_os = "ios"), test))]
 pub(super) fn offline_stats_frame() -> TrafficStats {
     TrafficStats::zeroed()
 }
@@ -218,6 +224,7 @@ pub(super) fn offline_stats_frame() -> TrafficStats {
 ///
 /// 与 [`daemon_conn_to_engine`] 同型的一段纯映射。字段逐条搬，**不在这里做任何口径加工**
 /// （速率推导、可用性判断都在各自该在的层）。
+#[cfg(any(not(target_os = "ios"), test))]
 pub(super) fn daemon_status_to_engine(s: &daemon::Status) -> SingBoxStatus {
     SingBoxStatus {
         memory: s.memory,
@@ -245,6 +252,7 @@ pub(super) fn daemon_status_to_engine(s: &daemon::Status) -> SingBoxStatus {
 /// （生产里它恒为 true——daemon gRPC 走 `needAPIService`，`trafficManager` 必被构造，见 `box.go:245`），
 /// 每帧一条日志就是每秒一条噪音，反而把真信号淹掉；而每次建流后基线复位成 `None`，
 /// 故每条新流的第一帧必报一次。
+#[cfg(any(not(target_os = "ios"), test))]
 pub(super) fn traffic_availability_changed(prev: Option<bool>, now: bool) -> bool {
     prev != Some(now)
 }
@@ -961,6 +969,7 @@ fn mono_ms(origin: Instant) -> u64 {
 /// 内核在建 ticker **之前**就无条件 `Send` 一帧当前状态（`daemon/started_service.go:396`），
 /// 故订阅即出首帧 —— 轮询时代靠「首拍不睡」换来的那条语义，在流下是白送的。
 /// 该帧的速率必然是 0（无基线），累计与连接数即刻真实。
+#[cfg(not(target_os = "ios"))]
 pub(super) async fn run_stats_stream(
     app: AppHandle,
     proxy: Arc<ProxyRuntime>,
@@ -1083,11 +1092,82 @@ pub(super) async fn run_stats_stream(
             }
         }
         drop(stream);
-        if target.observed_epoch().is_some() && still_current() {
-            // A captured stream may close cleanly without retiring the transport.
-            tokio::time::sleep(PARK_RECHECK_INTERVAL).await;
-        }
         log::debug!("Status 流已断开（待重订阅）");
     }
     log::debug!("stats relay 已退出");
+}
+
+#[cfg(target_os = "ios")]
+pub(super) use run_ios_stats_history as run_stats_stream;
+
+/// Read the extension's single status sampler only while a foreground UI is interested.
+#[cfg(target_os = "ios")]
+pub(super) async fn run_ios_stats_history(
+    app: AppHandle,
+    proxy: Arc<ProxyRuntime>,
+    _config: Arc<ConfigManager>,
+    stop: Arc<AtomicBool>,
+    mut gate: StreamGate,
+) {
+    let visible = visibility_source(gate.state.clone(), app.clone());
+    let mut foreground = gate.state.ios_stats_foreground.subscribe();
+    let mut cursor: Option<IosTrafficHistoryCursor> = None;
+    let interval = std::time::Duration::from_nanos(super::STATS_STREAM_INTERVAL_NS as u64);
+
+    while !stop.load(Ordering::Relaxed) {
+        if foreground.wait_for(|visible| *visible).await.is_err() {
+            return;
+        }
+        tokio::select! {
+            biased;
+            _ = foreground.changed() => continue,
+            () = gate.wait_until(true, &visible) => {}
+        }
+        if !*foreground.borrow() || foreground.has_changed().unwrap_or(true) {
+            continue;
+        }
+
+        let status = proxy.status();
+        if let Some(target) = source::StreamTarget::new(&proxy, &status) {
+            if let Some(owner) =
+                target.with_ios_traffic_history_owner(&proxy, std::convert::identity)
+            {
+                // Keep at most one request in flight. A scene transition invalidates the reply
+                // even if it has already returned to the foreground. The next read uses the same cursor.
+                if let Ok(history) = read_traffic_history(&owner, cursor.as_ref()).await {
+                    if history.extension_generation == owner.extension_generation
+                        && gate.topic_open(Topic::Stats)
+                    {
+                        let (update, next) = source::IosTrafficHistoryUpdate::from_read(
+                            target.generation,
+                            history,
+                            cursor.as_ref(),
+                        );
+                        let _ = target.with_ios_traffic_history_owner(&proxy, |current| {
+                            if current != owner || foreground.has_changed().unwrap_or(true) {
+                                return;
+                            }
+                            if let Some(epoch) = target.observed_epoch() {
+                                broadcast(
+                                    &app,
+                                    EVENT_STATS_UPDATED,
+                                    ObservedEvent {
+                                        epoch,
+                                        payload: update,
+                                    },
+                                );
+                            } else {
+                                broadcast(&app, EVENT_STATS_UPDATED, update);
+                            }
+                            cursor = Some(next);
+                        });
+                    }
+                }
+            }
+        }
+        tokio::select! {
+            _ = foreground.changed() => {}
+            () = tokio::time::sleep(interval) => {}
+        }
+    }
 }

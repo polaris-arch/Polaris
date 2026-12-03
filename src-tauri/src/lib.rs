@@ -634,7 +634,16 @@ fn create_main_window(
                 rt.mesh().retire_main_window_tailscale_drafts();
             }
         }
-        tauri::WindowEvent::Focused(_) => {
+        tauri::WindowEvent::Focused(focused) => {
+            // A UIKit interruption can regain active state without entering from background.
+            #[cfg(target_os = "ios")]
+            if *focused {
+                if let Some(stats) = app_handle.try_state::<runtime::stats::StatsRelay>() {
+                    stats.set_ios_stats_foreground(true);
+                }
+            }
+            #[cfg(not(target_os = "ios"))]
+            let _ = focused;
             // **不取 focused 的值**：失焦 ≠ 隐藏。窗口失焦但仍在屏上时依然有 UI 消费者，按 focused
             // 降流会让用户看着的首页拓扑/连接明细直接冻住。Tauri 2 的 `WindowEvent` 又没有 show/hide
             // 变体，故这里只把 Focused 当「显隐可能刚变」的**即时触发器**：真值由 stats 侧回读窗口实况
@@ -1599,6 +1608,10 @@ pub fn run() {
             event: tauri::WindowEvent::Suspended,
             ..
         } if label == "main" => {
+            #[cfg(target_os = "ios")]
+            if let Some(stats) = app_handle.try_state::<runtime::stats::StatsRelay>() {
+                stats.set_ios_stats_foreground(false);
+            }
             if let Some(scheduler) =
                 app_handle.try_state::<Arc<runtime::measurement_scheduler::MeasurementScheduler>>()
             {

@@ -25,6 +25,9 @@ pub(super) struct StreamGateState {
     /// 门变更代次（订阅 / 退订 / 可见性翻转即 +1）。等在门上的 relay 靠 `watch` 立刻醒——
     /// `watch` 记版本而非边沿信号，故「判定为假」与「开始等」之间发生的 bump 不会丢。
     pub(super) epoch: watch::Sender<u64>,
+    /// The iOS scene can leave the foreground while its UIWindow stays visible.
+    #[cfg(any(target_os = "ios", test))]
+    pub(super) ios_stats_foreground: watch::Sender<bool>,
     /// 主窗可见性缓存（relay 只读它，**从不**碰窗口 getter）。
     pub(super) vis: VisibilityCache,
 }
@@ -74,6 +77,8 @@ impl StreamGateState {
         Self {
             registry: Mutex::new(SubscriptionRegistry::new()),
             epoch: watch::channel(0).0,
+            #[cfg(any(target_os = "ios", test))]
+            ios_stats_foreground: watch::channel(true).0,
             vis: VisibilityCache {
                 window_alive: AtomicBool::new(false),
                 visible: AtomicBool::new(true),
@@ -168,6 +173,15 @@ impl StreamGateState {
     /// 门代次 +1 → 唤醒全部等在门上的 relay（无接收者时是纯 no-op）。
     pub(super) fn bump(&self) {
         self.epoch.send_modify(|v| *v = v.wrapping_add(1));
+    }
+
+    #[cfg(any(target_os = "ios", test))]
+    pub(super) fn set_ios_stats_foreground(&self, foreground: bool) {
+        self.ios_stats_foreground.send_if_modified(|visible| {
+            let changed = *visible != foreground;
+            *visible = foreground;
+            changed
+        });
     }
 
     /// 某 topic 此刻是否应 emit（订阅集 × 可见性）。锁毒化 → 保守判否（不做无人消费的 I/O）。

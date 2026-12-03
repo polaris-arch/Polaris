@@ -41,7 +41,9 @@
 //! - 「桥不回应」由 **Kotlin 侧**封顶（`MAX_WAIT_MS` 900ms 必回一帧，可能是空批），
 //!   而不是由 Rust 侧超时。超时判据搬到了不会丢弃 future 的那一侧。
 
-use polaris_stats_engine::{SingBoxConnectionEvents, SingBoxStatus, StatsAggregator, TrafficStats};
+use polaris_stats_engine::SingBoxConnectionEvents;
+#[cfg(any(not(target_os = "ios"), test))]
+use polaris_stats_engine::{SingBoxStatus, StatsAggregator, TrafficStats};
 
 #[cfg(not(target_os = "android"))]
 use crate::runtime::proxy::runtime_config::api_handoff::{relay_cancelled, ApiRelayBorrow};
@@ -51,10 +53,13 @@ use crate::runtime::proxy::{ProxyRuntime, ProxyStatus};
 #[cfg(target_os = "ios")]
 use std::sync::Arc;
 
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+use polaris_singbox_grpc::{daemon, ReconnectConfig, ReconnectingStream};
 #[cfg(not(target_os = "android"))]
-use polaris_singbox_grpc::{
-    daemon, ConnectionEventFrame, ConnectionEventFrames, ReconnectConfig, ReconnectingStream,
-    SingBoxApiClient,
+use polaris_singbox_grpc::{ConnectionEventFrame, ConnectionEventFrames, SingBoxApiClient};
+#[cfg(target_os = "ios")]
+use tauri_plugin_polaris_ios::{
+    IosTrafficHistory, IosTrafficHistoryCursor, IosTrafficHistoryOwner, IosTrafficHistorySample,
 };
 
 use crate::runtime::config::ConfigManager;
@@ -205,6 +210,15 @@ impl StreamTarget {
         None
     }
 
+    #[cfg(target_os = "ios")]
+    pub(super) fn with_ios_traffic_history_owner<T>(
+        &self,
+        proxy: &ProxyRuntime,
+        read: impl FnOnce(IosTrafficHistoryOwner) -> T,
+    ) -> Option<T> {
+        proxy.with_ios_traffic_history_owner(self.generation, self.observed.as_deref(), read)
+    }
+
     pub(super) fn commit_snapshot<T>(
         &self,
         proxy: &ProxyRuntime,
@@ -299,6 +313,7 @@ impl ConnectionFrame {
 
 /// Android timestamps observation before Kotlin queueing. The gRPC transport
 /// timestamps receipt on a process-local clock that survives relay restarts.
+#[cfg(any(not(target_os = "ios"), test))]
 pub(super) struct StatusFrame {
     pub(super) status: SingBoxStatus,
     pub(super) observed_at_ms: u64,
@@ -307,6 +322,7 @@ pub(super) struct StatusFrame {
 
 #[derive(Clone, serde::Serialize)]
 #[serde(untagged)]
+#[cfg(any(not(target_os = "ios"), test))]
 pub(super) enum StatsEvent {
     Snapshot(TrafficStats),
     Timed {
@@ -319,12 +335,66 @@ pub(super) enum StatsEvent {
 
 #[derive(Clone, serde::Serialize)]
 #[serde(rename_all = "camelCase")]
+#[cfg(any(not(target_os = "ios"), test))]
 pub(super) struct TrafficSample {
     monotonic_ms: u64,
     generation: u64,
     reprime: bool,
 }
 
+#[cfg(target_os = "ios")]
+#[derive(Clone, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(super) struct IosTrafficHistoryUpdate {
+    traffic_history: IosTrafficWindow,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    active_connections: Option<u32>,
+}
+
+#[cfg(target_os = "ios")]
+#[derive(Clone, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+struct IosTrafficWindow {
+    generation: u64,
+    source_epoch: String,
+    now_monotonic_ms: u64,
+    samples: Vec<IosTrafficHistorySample>,
+}
+
+#[cfg(target_os = "ios")]
+impl IosTrafficHistoryUpdate {
+    pub(super) fn from_read(
+        generation: u64,
+        history: IosTrafficHistory,
+        cursor: Option<&IosTrafficHistoryCursor>,
+    ) -> (Self, IosTrafficHistoryCursor) {
+        let last = history.samples.last();
+        let active_connections = last.map(|sample| sample.active_connections);
+        let sequence = last.map(|sample| sample.sequence).unwrap_or_else(|| {
+            cursor
+                .filter(|cursor| cursor.source_epoch == history.source_epoch)
+                .map_or(0, |cursor| cursor.sequence)
+        });
+        let next = IosTrafficHistoryCursor {
+            source_epoch: history.source_epoch.clone(),
+            sequence,
+        };
+        (
+            Self {
+                traffic_history: IosTrafficWindow {
+                    generation,
+                    source_epoch: history.source_epoch,
+                    now_monotonic_ms: history.now_monotonic_ms,
+                    samples: history.samples,
+                },
+                active_connections,
+            },
+            next,
+        )
+    }
+}
+
+#[cfg(any(not(target_os = "ios"), test))]
 impl StatusFrame {
     pub(super) fn apply(
         self,
@@ -352,31 +422,14 @@ impl StatusFrame {
 }
 
 /// Status 长驻流（同上）。
+#[cfg(not(target_os = "ios"))]
 pub(super) struct StatusStream {
     #[cfg(not(target_os = "android"))]
-    inner: StatusInput,
+    inner: ReconnectingStream<daemon::Status>,
     #[cfg(target_os = "android")]
     inner: android::Pump<StatusFrame>,
     #[cfg(not(target_os = "android"))]
     api_borrow: Option<ApiRelayBorrow>,
-}
-
-#[cfg(not(target_os = "android"))]
-enum StatusInput {
-    Reconnecting(ReconnectingStream<daemon::Status>),
-    #[cfg(target_os = "ios")]
-    Captured(polaris_singbox_grpc::tonic::Streaming<daemon::Status>),
-}
-
-#[cfg(not(target_os = "android"))]
-impl StatusInput {
-    async fn recv(&mut self) -> Option<(daemon::Status, bool)> {
-        match self {
-            Self::Reconnecting(stream) => stream.recv_with_reset().await,
-            #[cfg(target_os = "ios")]
-            Self::Captured(stream) => stream.message().await.ok()?.map(|status| (status, false)),
-        }
-    }
 }
 
 impl ConnectionsStream {
@@ -420,12 +473,13 @@ impl ConnectionsStream {
     }
 }
 
+#[cfg(not(target_os = "ios"))]
 impl StatusStream {
     /// 下一帧；`None` 的语义同 [`ConnectionsStream::recv`]。
     pub(super) async fn recv(&mut self) -> Option<StatusFrame> {
         #[cfg(not(target_os = "android"))]
         {
-            let (st, reset) = tokio::select! {_ = relay_cancelled(&self.api_borrow)=>None, v=self.inner.recv()=>v}?;
+            let (st, reset) = tokio::select! {_ = relay_cancelled(&self.api_borrow)=>None, v=self.inner.recv_with_reset()=>v}?;
             Some(StatusFrame {
                 status: super::relay::daemon_status_to_engine(&st),
                 observed_at_ms: crate::runtime::proxy::mono_now_ms(),
@@ -490,22 +544,12 @@ pub(super) async fn subscribe_connections(
 }
 
 /// 订阅 Status 流。`None` 的语义同 [`subscribe_connections`]。
+#[cfg(not(target_os = "ios"))]
 pub(super) async fn subscribe_status(
     _config: &ConfigManager,
     proxy: &ProxyRuntime,
     target: &StreamTarget,
 ) -> Option<StatusStream> {
-    #[cfg(target_os = "ios")]
-    if let Some(observed) = &target.observed {
-        let stream = observed
-            .open_status_stream(super::STATS_STREAM_INTERVAL_NS)
-            .await
-            .ok()?;
-        return Some(StatusStream {
-            inner: StatusInput::Captured(stream),
-            api_borrow: None,
-        });
-    }
     #[cfg(not(target_os = "android"))]
     {
         let api_borrow = proxy.runtime_api_relay_borrow();
@@ -522,10 +566,8 @@ pub(super) async fn subscribe_status(
         };
         Some(StatusStream {
             api_borrow,
-            inner: StatusInput::Reconnecting(
-                client
-                    .subscribe_status(super::STATS_STREAM_INTERVAL_NS, ReconnectConfig::default()),
-            ),
+            inner: client
+                .subscribe_status(super::STATS_STREAM_INTERVAL_NS, ReconnectConfig::default()),
         })
     }
     #[cfg(target_os = "android")]

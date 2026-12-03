@@ -1689,6 +1689,23 @@ fn test_stats_gate() -> (Arc<StreamGateState>, StreamGate, Arc<GateFlag>) {
     (state, gate, Arc::new(GateFlag::new(true)))
 }
 
+#[test]
+fn ios_history_reply_is_invalidated_by_a_round_trip_to_inactive() {
+    let (state, _, _) = test_stats_gate();
+    let mut foreground = state.ios_stats_foreground.subscribe();
+    assert!(*foreground.borrow_and_update());
+    state.set_ios_stats_foreground(true);
+    assert!(!foreground.has_changed().unwrap());
+
+    // A scene can re-activate before an earlier provider reply reaches the relay.
+    state.set_ios_stats_foreground(false);
+    state.set_ios_stats_foreground(true);
+    assert!(*foreground.borrow());
+    assert!(foreground.has_changed().unwrap());
+    assert!(*foreground.borrow_and_update());
+    assert!(!foreground.has_changed().unwrap());
+}
+
 /// 门**开着**时 `wait_until(false, ..)` 必须一直不返回（流继续跑），反之亦然。
 /// 用远大于兜底周期的虚拟时限：判定若反了会立刻返回 → 转红。
 async fn assert_gate_holds(gate: &mut StreamGate, want: bool, visible: &Arc<GateFlag>, why: &str) {
@@ -2398,6 +2415,7 @@ fn pollers_never_touch_window_getters_directly() {
     for f in [
         "async fn run_connections_stream(",
         "async fn run_stats_stream(",
+        "async fn run_ios_stats_history(",
     ] {
         let body = crate::commands::guard_scan::top_level_fn_body(&src, f);
         assert!(

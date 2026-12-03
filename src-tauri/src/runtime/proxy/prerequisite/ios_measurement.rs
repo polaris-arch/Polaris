@@ -18,12 +18,12 @@ use polaris_singbox_grpc::{
     daemon::{
         RuntimeConfigStatus, RuntimeConfigStatusRequest, RuntimeIdentity, RuntimeLookupState,
     },
-    ClientError, ConnectionEventFrames, Endpoint, LogFrames, SingBoxApiClient, StatusFrames,
+    ClientError, ConnectionEventFrames, Endpoint, LogFrames, SingBoxApiClient,
 };
 use serde_json::Value;
 use tauri_plugin_polaris_ios::{
-    ColdMeasurementStart, MeasurementTargets, ObservedNetworkCanary, ObservedSessionReceipt,
-    ReadySessionReceipt,
+    ColdMeasurementStart, IosTrafficHistoryOwner, MeasurementTargets, ObservedNetworkCanary,
+    ObservedSessionReceipt, ReadySessionReceipt,
 };
 
 use super::super::native_auto::blocked_runtime_exit;
@@ -114,13 +114,6 @@ impl ColdIosMeasurement {
 
     pub(crate) fn api_port(&self) -> u16 {
         self.api_port
-    }
-
-    pub(crate) async fn open_status_stream(
-        &self,
-        interval_ns: i64,
-    ) -> Result<StatusFrames, ClientError> {
-        self.client.open_status_stream(interval_ns).await
     }
 
     pub(crate) async fn open_connection_event_frames(
@@ -591,6 +584,40 @@ impl ProxyRuntime {
 
     pub(crate) fn ios_observed_read(&self, generation: u64) -> Option<Arc<ColdIosMeasurement>> {
         self.with_observed_ios_read(generation, |proof| Arc::clone(proof))
+    }
+
+    pub(crate) fn with_ios_traffic_history_owner<T>(
+        &self,
+        generation: u64,
+        observed: Option<&ColdIosMeasurement>,
+        read: impl FnOnce(IosTrafficHistoryOwner) -> T,
+    ) -> Option<T> {
+        if let Some(proof) = observed {
+            return proof.with_current(self, || {
+                read(IosTrafficHistoryOwner {
+                    session_id: proof.session.session_id().to_owned(),
+                    request_id: proof.session.request_id().to_owned(),
+                    config_digest: proof.session.config_digest().to_owned(),
+                    extension_generation: proof.session.extension_generation(),
+                })
+            });
+        }
+        self.with_idle_core_generation(generation, || {
+            let slot = self.ios_ready_session.read().ok()?;
+            let owner = slot.as_ref().filter(|owner| {
+                owner.generation == generation
+                    && owner.stop_target.is_none()
+                    && owner.stopped.is_none()
+            })?;
+            let ready = owner.ready.as_ref()?;
+            Some(read(IosTrafficHistoryOwner {
+                session_id: ready.session_id().to_owned(),
+                request_id: ready.request_id().to_owned(),
+                config_digest: ready.config_digest().to_owned(),
+                extension_generation: ready.extension_generation(),
+            }))
+        })
+        .flatten()
     }
 
     fn with_observed_ios_read<T>(

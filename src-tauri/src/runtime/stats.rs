@@ -36,6 +36,8 @@
 //!
 //! `EVENT_STATS_UPDATED`（StatusBar 的上下行速率 + 累计 + 连接数）由 [`run_stats_stream`](relay::run_stats_stream) 供数：
 //! 一条 `SubscribeStatus` 长驻流 → [`StatsAggregator::on_status`](polaris_stats_engine::StatsAggregator::on_status) → emit。
+//! iOS 由活着的 PacketTunnel 持有同一条 Status 上游与有界历史；宿主仅在首页观察时按游标读取，
+//! 使用扩展采样的时间，而非宿主唤醒后的收帧时间。
 //!
 //! **此前是一条 1s 轮询**（每拍拉一次 `first_connection_snapshot` 全量表，对整表的
 //! `uplink_total` 求和再跨拍差分）。换掉它的判据是**口径**不是性能：那个和**不过滤已关闭连接**，

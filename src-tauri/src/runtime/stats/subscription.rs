@@ -405,6 +405,11 @@ impl StatsRelay {
         self.gate.spawn_visibility_refresh(app);
     }
 
+    #[cfg(target_os = "ios")]
+    pub(crate) fn set_ios_stats_foreground(&self, foreground: bool) {
+        self.gate.set_ios_stats_foreground(foreground);
+    }
+
     /// 主窗可见性缓存的**只读**取值（非阻塞：一次原子 load + 顺带投递一次主线程刷新）。
     ///
     /// 降流门之外的第二个消费方：C16 自动轻量模式的后端闲置巡检（`crate::idle_lightweight`）。

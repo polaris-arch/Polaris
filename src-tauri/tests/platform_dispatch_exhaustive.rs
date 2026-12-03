@@ -1997,6 +1997,12 @@ const STRING_DISPATCH_REGISTRY: &[StringDispatch] = &[
         "The connected Android-specific compiler preserves the already applied dual-mode graph. Other targets use the ordinary runtime binding compiler.",
     ),
     (
+        "crates/config-engine/src/user_config/rules.rs",
+        "if platform != \"ios\" || !config .custom_rules .iter() .chain(config.traffic_rules.iter().flatten()) .chain(config.policy_rules.iter().flatten()) .chain(config.dns_rules.iter().flatten()) .any(|r| r.enabled && has_process(r))",
+        1,
+        "Normal iOS PacketTunnel lacks process evidence. Its generated rules drop impossible AND combinations and keep independent OR alternatives without enabling invalid DNS effects. Other platforms preserve the configured rules.",
+    ),
+    (
         "src-tauri/src/runtime/proxy/runtime_config.rs",
         "let android_mesh_id = if deps.platform == \"android\" && generated .experimental .as_ref() .is_some_and(|value| value.clash_api.is_some())",
         1,
@@ -3157,9 +3163,9 @@ const CFG_REGISTRY: &[CfgSite] = &[
     (
         "src-tauri/src/runtime/stats/source.rs",
         "not(target_os = \"android\")",
-        19,
+        17,
         IosSide::DiffersUndecided,
-        "Desktop and managed iOS retain the gRPC relay borrow. A reopened iOS host instead reads status and connections on the fixed authenticated transport and classifies stream errors through the same gRPC path.",
+        "Desktop and iOS retain the gRPC connection relay. A reopened iOS host uses the fixed authenticated transport. Device coverage of the existing connection stream remains independent of the traffic-history sampler.",
     ),
     (
         "src-tauri/src/runtime/stats/source.rs",
@@ -4581,9 +4587,79 @@ const CFG_REGISTRY: &[CfgSite] = &[
     (
         "src-tauri/src/runtime/stats/source.rs",
         "target_os = \"ios\"",
-        12,
+        14,
         IosSide::DiffersRight,
-        "The legacy VPN observation supplies a captured, read-only source and an epoch for iOS traffic and connection events.",
+        "The iOS source retains read-only connection authentication and projects provider traffic history under the matching observation epoch.",
+    ),
+    (
+        "src-tauri/src/lib.rs",
+        "target_os = \"ios\"",
+        2,
+        IosSide::DiffersRight,
+        "The iOS main scene pauses and resumes only the provider-history consumer on its real activity edges.",
+    ),
+    (
+        "src-tauri/src/lib.rs",
+        "not(target_os = \"ios\")",
+        1,
+        IosSide::DiffersRight,
+        "Window focus retains its original visibility-probe semantics on Android and desktop.",
+    ),
+    (
+        "src-tauri/src/runtime/stats/gate.rs",
+        "any(target_os = \"ios\", test)",
+        3,
+        IosSide::DiffersRight,
+        "The iOS foreground watch and its round-trip regression share the same transition.",
+    ),
+    (
+        "src-tauri/src/runtime/stats/relay.rs",
+        "target_os = \"ios\"",
+        3,
+        IosSide::DiffersRight,
+        "Only iOS reads timestamped increments from the PacketTunnel sampler.",
+    ),
+    (
+        "src-tauri/src/runtime/stats/relay.rs",
+        "not(target_os = \"ios\")",
+        2,
+        IosSide::DiffersRight,
+        "Android and desktop keep the live Status relay.",
+    ),
+    (
+        "src-tauri/src/runtime/stats/relay.rs",
+        "any(not(target_os = \"ios\"), test)",
+        4,
+        IosSide::DiffersRight,
+        "Live Status normalization remains available on its producer platforms and in regressions.",
+    ),
+    (
+        "src-tauri/src/runtime/stats/source.rs",
+        "not(target_os = \"ios\")",
+        3,
+        IosSide::DiffersRight,
+        "Status stream opening and receiving stay on the existing non-iOS sources.",
+    ),
+    (
+        "src-tauri/src/runtime/stats/source.rs",
+        "any(not(target_os = \"ios\"), test)",
+        5,
+        IosSide::DiffersRight,
+        "The live Status frame and rate projection remain for Android/desktop and existing tests.",
+    ),
+    (
+        "src-tauri/src/runtime/stats/source.rs",
+        "not(any(target_os = \"android\", target_os = \"ios\"))",
+        1,
+        IosSide::WithAndroid,
+        "Only desktop uses the reconnecting gRPC Status input.",
+    ),
+    (
+        "src-tauri/src/runtime/stats/subscription.rs",
+        "target_os = \"ios\"",
+        1,
+        IosSide::DiffersRight,
+        "Only the iOS history consumer uses the native scene activity gate.",
     ),
 ];
 
@@ -5253,14 +5329,14 @@ const IOS_SIDE_CENSUS: &[(&str, usize)] = &[
     // A cold iOS host reuses its proved PacketTunnel for stats, logs and exit IP reads.
     // Android adds three scene command sites and four Activity bridge sites for Wi-Fi permission.
     // The iOS disconnected Stop cleanup failure has its own status code.
-    ("DiffersRight", 585),
+    ("DiffersRight", 611),
     // Plan-first node edits add two sites whose iOS side needs device evidence:
     // save-only beside pending changes (server.rs) and immediate deferred deletions
     // while stopped, now shared by every offline edit in runtime_config.rs.
     // Stopped-core Apply and full config switches keep the same Android exception
     // (runtime_config.rs, hot_switch.rs).
     // Live PacketTunnel statistics, selection and stream recovery still need Apple verification.
-    ("DiffersUndecided", 74),
+    ("DiffersUndecided", 72),
     // Saved temporary-core concurrency adds three group members; no old debt is repaid.
     // Bounded connection snapshots add 15 stats transport sites to the existing stats
     // debt family: relay.rs (1 + 8 + 2) and source.rs (2 + 2). No old debt is repaid
@@ -5291,7 +5367,7 @@ const IOS_SIDE_CENSUS: &[(&str, usize)] = &[
     // Both mobile targets now use the same generation-bound Tailnet reconnect projection.
     // The shared mobile route lane adds ten Android/iOS branches.
     // Mobile rule-source evidence adds twelve shared Android/iOS branches.
-    ("WithAndroid", 205),
+    ("WithAndroid", 206),
 ];
 
 /// 「债」的两个格子。同样只写名字，不写 `IosSide::`，理由同 [`IOS_SIDE_CENSUS`]。
@@ -5439,7 +5515,7 @@ const IOS_DEBT_SITES: &[(&str, &str, usize)] = &[
     (
         "src-tauri/src/runtime/stats/source.rs",
         "not(target_os = \"android\")",
-        19,
+        17,
     ),
     (
         "src-tauri/src/runtime/stats/source.rs",
