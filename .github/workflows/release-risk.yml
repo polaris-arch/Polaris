@@ -54,7 +54,6 @@ jobs:
       has_package: ${{ steps.impact.outputs.has_package }}
       android: ${{ steps.impact.outputs.android }}
       apple: ${{ steps.impact.outputs.apple }}
-      unregistered: ${{ steps.impact.outputs.unregistered }}
       candidate: ${{ github.event.pull_request.head.sha || github.sha }}
     steps:
       - name: Validate manual Apple simulator scope
@@ -86,32 +85,6 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version: '26'
-
-      - name: Install Node dependencies
-        shell: bash
-        run: |
-          set -euo pipefail
-          npm install --global "$(node -p "require('./ui/package.json').packageManager")"
-          pnpm --dir ui install --frozen-lockfile --ignore-scripts
-
-      - name: Install the pinned Rust toolchain for native custody tests
-        run: |
-          set -euo pipefail
-          toolchain="$(sed -n 's/^channel = "\([^"]*\)"/\1/p' rust-toolchain.toml)"
-          # Install the workspace components before the Node fixtures invoke rustc in parallel.
-          rustup toolchain install "$toolchain" --profile minimal \
-            --component rustfmt --component clippy --no-self-update
-
-      - name: Install SquashFS fixture tools
-        run: |
-          # Azure DNS 曾持续解析不了 azure.archive.ubuntu.com：加公共 DNS 作 resolved 全局解析器并行补位。
-          printf "[Resolve]\nDNS=1.1.1.1 8.8.8.8\n" | sudo install -D -m 644 /dev/stdin /etc/systemd/resolved.conf.d/public-dns.conf
-          sudo systemctl restart systemd-resolved
-          sudo apt-get update
-          sudo apt-get install -y squashfs-tools
-
-      - name: Test release contracts
-        run: node scripts/gate-node-test.mjs
 
       - name: Classify changed paths
         id: impact
@@ -169,6 +142,10 @@ jobs:
             printf 'true\n' > "$apple_result"
           fi
           jq . "$result"
+          # 未登记的范围不能通过发布风险检查。先补登记，不启动打包验证。
+          unregistered="$(jq -c '.unregisteredScopes' "$result")"
+          [ "$unregistered" = '[]' ] || {
+            echo "::error::未登记的影响面 scope：$unregistered"; exit 1; }
           {
             echo "kernel=$(jq -r '.kernel' "$result")"
             echo "platforms=$(jq -c '.platforms' "$result")"
@@ -176,8 +153,33 @@ jobs:
             echo "has_package=$(jq -r '.hasPackage' "$result")"
             echo "android=$(jq -r '.android' "$result")"
             echo "apple=$(cat "$apple_result")"
-            echo "unregistered=$(jq -r '.unregisteredScopes | join(" ")' "$result")"
           } >> "$GITHUB_OUTPUT"
+
+      - name: Install Node dependencies
+        shell: bash
+        run: |
+          set -euo pipefail
+          npm install --global "$(node -p "require('./ui/package.json').packageManager")"
+          pnpm --dir ui install --frozen-lockfile --ignore-scripts
+
+      - name: Install the pinned Rust toolchain for native custody tests
+        run: |
+          set -euo pipefail
+          toolchain="$(sed -n 's/^channel = "\([^"]*\)"/\1/p' rust-toolchain.toml)"
+          # Install the workspace components before the Node fixtures invoke rustc in parallel.
+          rustup toolchain install "$toolchain" --profile minimal \
+            --component rustfmt --component clippy --no-self-update
+
+      - name: Install SquashFS fixture tools
+        run: |
+          # Azure DNS 曾持续解析不了 azure.archive.ubuntu.com：加公共 DNS 作 resolved 全局解析器并行补位。
+          printf "[Resolve]\nDNS=1.1.1.1 8.8.8.8\n" | sudo install -D -m 644 /dev/stdin /etc/systemd/resolved.conf.d/public-dns.conf
+          sudo systemctl restart systemd-resolved
+          sudo apt-get update
+          sudo apt-get install -y squashfs-tools
+
+      - name: Test release contracts
+        run: node scripts/gate-node-test.mjs
 
   preflight:
     name: static packaging + bundled core gate
@@ -362,7 +364,6 @@ jobs:
       APPLE_RESULT: ${{ needs.apple.result }}
       APPLE_DEFERRED: ${{ github.event_name == 'workflow_dispatch' && inputs.defer_apple && 'true' || 'false' }}
       APPLE_INCLUDE_SIMULATOR: ${{ github.event_name == 'workflow_dispatch' && inputs.apple_include_simulator && 'true' || 'false' }}
-      UNREGISTERED: ${{ needs.classify.outputs.unregistered }}
     steps:
       - name: Require every selected release-risk leg
         shell: bash
@@ -374,15 +375,6 @@ jobs:
           fi
           [ "$CLASSIFY_RESULT" = success ] || {
             echo "::error::影响分类失败：$CLASSIFY_RESULT"; exit 1; }
-          # 未登记的影响面（落在 crates/ 或 src-tauri/ 内、两张登记表都查不到的 scope）当场红并点名。
-          # 为什么这条门开在这里，而不是只靠 ui.yml 的 vitest 完备性门：
-          #   1) 独立性 —— ui.yml 挂了、被 skip、或 required check 集合被改，那条门就没牙；
-          #      本 job 是 release risk 的 required check，且 `if: always()`，任何情况下都会执行到这一行。
-          #   2) 惩罚强度 —— 分类器对未登记 scope 已 fail-closed 成「内核门 + 四平台」，
-          #      即默认多花一次全量打包的钱，但 CI 仍是绿的，没人会去补登记。
-          #      这里把它升级成「当场红 + 点名 scope」，让补登记成为合入的前置条件。
-          [ -z "$UNREGISTERED" ] || {
-            echo "::error::未登记的影响面 scope：$UNREGISTERED"; exit 1; }
           if [ "$PREFLIGHT_REQUIRED" = true ] && [ "$PREFLIGHT_RESULT" != success ]; then
             echo "::error::发布预检未通过：$PREFLIGHT_RESULT"
             exit 1

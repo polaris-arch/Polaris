@@ -872,7 +872,7 @@ function main() {
   // 自曝：未登记 scope 已经按内核门 + 四平台处理，但「为什么这次全量」必须能在日志里读出来。
   for (const scope of result.unregisteredScopes) {
     process.stderr.write(
-      `未登记的影响面 scope：${scope} —— 已 fail-closed 为内核门 + 四平台。`
+      `未登记的影响面 scope：${scope} —— 保守分类为内核门 + 四平台。`
         + '请在 scripts/classify-ci-impact.mjs 的 PACKAGE_IMPACT_SCOPES 或 NO_PACKAGE_IMPACT_SCOPES 里显式判定。\n',
     );
   }

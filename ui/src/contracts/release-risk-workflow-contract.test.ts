@@ -40,7 +40,8 @@ const classifyScript = (risk: string) => {
   expect(classifyStep, 'classify 缺路径分类步骤').toBeGreaterThanOrEqual(0);
   const start = lines.indexOf('        run: |', classifyStep);
   expect(start, 'classify 缺 shell 脚本').toBeGreaterThanOrEqual(0);
-  return lines.slice(start + 1).map((line) => line.slice(10)).join('\n');
+  const end = lines.findIndex((line, index) => index > start && line.startsWith('      - '));
+  return lines.slice(start + 1, end === -1 ? undefined : end).map((line) => line.slice(10)).join('\n');
 };
 
 function hasStrictResultGate(body: string, variable: string): boolean {
@@ -65,7 +66,7 @@ describe('合入前发布风险门', () => {
     expect(risk).not.toMatch(/^\s+paths(?:-ignore)?:/m);
   });
 
-  it('手动分类脚本回放分支、tag 拒绝与取证失败', () => {
+  it('分类脚本回放正常范围、未登记范围、手动 tag 拒绝与取证失败', () => {
     const temp = mkdtempSync(join(tmpdir(), 'polaris-release-risk-contract-'));
     try {
       const git = join(temp, 'git');
@@ -75,13 +76,13 @@ case "$1" in
   rev-parse) printf 'expected-head\\n' ;;
   merge-base) printf 'expected-base\\n' ;;
   cat-file) exit 0 ;;
-  diff) printf 'crates/config-engine/src/builder/mesh_inbound.rs\\0' ;;
+  diff) printf '%s\\0' "$CHANGED_PATH" ;;
   *) exit 9 ;;
 esac
 `);
       chmodSync(git, 0o755);
       const script = classifyScript(risk);
-      const run = (ref: string, sha: string, failFetch = false) => {
+      const run = (overrides: Record<string, string> = {}) => {
         const output = join(temp, 'output');
         writeFileSync(output, '');
         const result = spawnSync('bash', ['-c', script], {
@@ -90,9 +91,11 @@ esac
             ...process.env,
             PATH: `${temp}:${process.env.PATH}`,
             EVENT_NAME: 'workflow_dispatch',
-            DISPATCH_REF: ref,
-            DISPATCH_SHA: sha,
-            FAIL_FETCH: failFetch ? '1' : '0',
+            DISPATCH_REF: 'refs/heads/ci/d1-check',
+            DISPATCH_SHA: 'expected-head',
+            CHANGED_PATH: 'crates/config-engine/src/builder/mesh_inbound.rs',
+            FAIL_FETCH: '0',
+            ...overrides,
             RUNNER_TEMP: temp,
             GITHUB_OUTPUT: output,
           },
@@ -101,24 +104,37 @@ esac
         return { result, outputs: readFileSync(output, 'utf8') };
       };
 
-      const branch = run('refs/heads/ci/d1-check', 'expected-head');
-      expect(branch.result.status, branch.result.stderr).toBe(0);
-      expect(branch.outputs).toContain('kernel=true');
-      expect(branch.outputs).toContain('preflight=true');
-      expect(branch.outputs).toContain('unregistered=');
-      expect(branch.result.stdout).not.toContain('无法取得可靠 diff');
+      const events = [
+        { EVENT_NAME: 'workflow_dispatch' },
+        { EVENT_NAME: 'pull_request', PR_BASE: 'base', PR_HEAD: 'head' },
+        { EVENT_NAME: 'push', PUSH_BASE: 'base', PUSH_HEAD: 'head' },
+        { EVENT_NAME: 'merge_group', MERGE_BASE: 'base', MERGE_HEAD: 'head' },
+      ] satisfies Record<string, string>[];
+      for (const event of events) {
+        const known = run(event);
+        expect(known.result.status, known.result.stderr).toBe(0);
+        expect(known.outputs).toContain('kernel=true');
+        expect(known.outputs).toContain('preflight=true');
+        expect(known.result.stdout).not.toContain('无法取得可靠 diff');
 
-      const movedHead = run('refs/heads/ci/d1-check', 'stale-head');
+        const unknown = run({ ...event, CHANGED_PATH: 'crates/unregistered-contract/src/lib.rs' });
+        expect(unknown.result.status).toBe(1);
+        expect(unknown.result.stdout).toContain('::error::未登记的影响面 scope：');
+        expect(unknown.result.stdout).toContain('crates/unregistered-contract/');
+        expect(unknown.outputs).toBe('');
+      }
+
+      const movedHead = run({ DISPATCH_SHA: 'stale-head' });
       expect(movedHead.result.status, movedHead.result.stderr).toBe(0);
       expect(movedHead.result.stdout).toContain('无法取得可靠 diff');
       expect(movedHead.outputs).toContain('android=true');
 
-      const tag = run('refs/tags/v1.0.0', 'expected-head');
+      const tag = run({ DISPATCH_REF: 'refs/tags/v1.0.0' });
       expect(tag.result.status).toBe(1);
       expect(tag.result.stdout).toContain('手动发布风险门只接受 branch ref');
       expect(tag.result.stdout).not.toContain('无法取得可靠 diff');
 
-      const failure = run('refs/heads/ci/d1-check', 'expected-head', true);
+      const failure = run({ FAIL_FETCH: '1' });
       expect(failure.result.status, failure.result.stderr).toBe(0);
       expect(failure.result.stdout).toContain('无法取得可靠 diff');
       expect(failure.outputs).toContain('kernel=true');
@@ -132,22 +148,13 @@ esac
   it('发布合同和路径判据共用 classify，最终 required check 始终验收它的结果', () => {
     const classify = jobSection(risk, 'classify', 'release-risk.yml');
     expect(classify).toContain('node scripts/classify-ci-impact.mjs');
+    expect(classify.indexOf('Classify changed paths')).toBeLessThan(classify.indexOf('Install Node dependencies'));
+    expect(classify.indexOf('Classify changed paths')).toBeLessThan(classify.indexOf('Test release contracts'));
     const gate = risk.slice(risk.indexOf('\n  gate:'));
     expect(gate).toContain('name: release risk gate');
     expect(gate).toContain('if: always()');
     expect(gate).toContain('CLASSIFY_RESULT: ${{ needs.classify.result }}');
     expect(hasStrictResultGate(gate, 'CLASSIFY_RESULT')).toBe(true);
-  });
-
-  it('gate 对「未登记影响面」有牙：分类器自曝的 scope 必须当场红并点名', () => {
-    // 与 ci-impact-coverage-contract 的完备性门**独立**：那条门在 ui.yml 里跑，ui.yml 挂了/被 skip
-    // 就没牙；这条在 release-risk 自己的 required check 里，且 gate 是 `if: always()`。
-    // 缺陷类回放：未登记 scope 此前只被 fail-closed 成「内核门 + 四平台」——多花钱但 CI 全绿，
-    // 没有任何东西会红，登记表就永远补不上。
-    expect(risk).toContain("unregistered=$(jq -r '.unregisteredScopes | join(\" \")' \"$result\")");
-    expect(risk).toMatch(/\n\s+unregistered: \$\{\{ steps\.impact\.outputs\.unregistered \}\}/);
-    expect(risk).toMatch(/\n\s+UNREGISTERED: \$\{\{ needs\.classify\.outputs\.unregistered \}\}/);
-    expect(risk).toMatch(/\[ -z "\$UNREGISTERED" \] \|\| \{\n\s+echo "::error::[^"]*\$UNREGISTERED"; exit 1; \}/);
   });
 
   it('并发组：同一 PR / 分支上新提交取消旧运行，merge queue 不取消，且被取消的腿里没有写 release 的任务', () => {
