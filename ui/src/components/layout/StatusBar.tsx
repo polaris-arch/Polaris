@@ -25,7 +25,7 @@ import { createTopicSubscription } from '@/lib/topic-subscription';
 import { useAppStore, useEffectiveConfig } from '@/store/app-store';
 import { useLatencyStore, isLatencyStale } from '@/store/use-latency-store';
 import { api } from '@/ipc';
-import type { TrafficStats } from '@/contracts/types';
+import type { TrafficStats, TrafficStatsUpdate } from '@/contracts/types';
 import { fmtRate } from '@/components/screens/shared/format';
 import { SbNodeIcon, SbConnsIcon } from '@/components/Icons';
 import { FlagImg } from '@/components/FlagImg';
@@ -132,13 +132,13 @@ export default function StatusBar() {
    *  - cleanup 里的 `off()` 在 `.then()` 未 resolve 时还是空壳 → 真监听在 cleanup 之后注册且再没人摘
    *    （StrictMode 的双挂载每次冷启动都稳定走这条路），漏一个恒活的 onStatsUpdated 监听。 */
   useEffect(() => {
-    const sub = createTopicSubscription<TrafficStats>(
+    const sub = createTopicSubscription<TrafficStatsUpdate>(
       {
         onFrame: (cb) => api.stats.onStatsUpdated(cb),
         subscribe: () => api.stats.subscribe('stats'),
         unsubscribe: () => api.stats.unsubscribe('stats'),
       },
-      (frame) => { if (statsConnection.current) setStats(frame); }
+      (frame) => { if (statsConnection.current && !('trafficHistory' in frame)) setStats(frame); }
     );
     sub.setWanted(true);
     return () => sub.dispose();

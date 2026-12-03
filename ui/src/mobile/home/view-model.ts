@@ -259,6 +259,7 @@ export interface HomeScreenViewProps {
 
   /* ── ④ 流量图 ──────────────────────────────────────────────────────────── */
   readonly samples: readonly RateSample[];
+  readonly trafficWindow?: { endMonotonicMs: number; awaitingRate: boolean };
 
   /* ── ⑤⑥⑦ 三张分析卡（共用**活动连接**这一个窗口）────────────────────── */
   readonly composition: readonly ByteSlice[];

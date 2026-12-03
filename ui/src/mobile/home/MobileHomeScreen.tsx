@@ -21,7 +21,7 @@ import { SavedAutoSelectControls } from '@/mobile/SavedAutoSelectControls';
  *
  * # 事件流：**桌面与 Android 共用同一份 relay 与同一批事件**
  *
- * 本屏订两个 topic：`stats`（`TrafficStats`，喂流量图与诊断行）与 `detail`
+ * 本屏订两个 topic：`stats`（流量图与诊断行）与 `detail`
  * （`ConnectionsDetailUpdate`，喂三张分析卡）。**不订 `aggregate`** —— 那是连接页 Top-N 排名专用，
  * 且它的 `count` 是**连接条数不是字节数**，按字节排名的卡一个都不能用它
  * （`data-contract.json#sources.connections-aggregate.traps`）。
@@ -58,7 +58,7 @@ import {
   type ProxyStatus,
   type RuleAction,
   type ServerConfig,
-  type TrafficStats,
+  type TrafficStatsUpdate,
 } from '@/contracts/types';
 import {
   getEffectiveConfig,
@@ -102,7 +102,7 @@ import { configSaveErrorText } from '@/domain/action-error-text';
 import type { ServiceId, UnlockSnapshot } from '@/contracts/unlock-detection';
 import { UNLOCK_SERVICES, unlockBadgeSrc } from './unlock-services';
 import { createRunWrite, iosVpnProfileRemovalFailure, withoutWriteError, writeErrorsFromProxyStatus } from './write-errors';
-import { EMPTY_TRAFFIC_BUFFER, pushTrafficStats, type TrafficBuffer } from './traffic-buffer';
+import { EMPTY_TRAFFIC_BUFFER, pushIosTrafficHistory, pushTrafficStats, type TrafficBuffer } from './traffic-buffer';
 import {
   applyDetail,
   compositionOf,
@@ -261,7 +261,7 @@ export function MobileHomeScreen({ trafficHistory }: { trafficHistory?: RefObjec
     normalMainRequired ? null : proxyStatus?.startTime, selectedServerId, routing]);
 
   /* ── 事件流：stats + detail ─────────────────────────────────────────────── */
-  const [stats, setStats] = useState<TrafficStats | null>(null);
+  const [stats, setStats] = useState<Pick<TrafficStatsUpdate, 'activeConnections' | 'iosMeasurementEpoch'> | null>(null);
   const [buffer, setBuffer] = useState<TrafficBuffer>(EMPTY_TRAFFIC_BUFFER);
   const [active, setActive] = useState<ActiveTable>(EMPTY_ACTIVE_TABLE);
   const localHistory = useRef(EMPTY_TRAFFIC_BUFFER);
@@ -285,17 +285,31 @@ export function MobileHomeScreen({ trafficHistory }: { trafficHistory?: RefObjec
   useEffect(() => {
     // A newly mounted Home displays no history until it accepts a fresh, timed frame.
     let awaitingSample = true;
-    const sub = createTopicSubscription<TrafficStats>(
+    const sub = createTopicSubscription<TrafficStatsUpdate>(
       {
         onFrame: (cb) => api.stats.onStatsUpdated(cb),
         subscribe: () => api.stats.subscribe('stats'),
         unsubscribe: () => api.stats.unsubscribe('stats'),
       },
       (s) => {
-        const sample = s.trafficSample;
         const live = useAppStore.getState().proxyStatus;
         if (!matchesIosMeasurementEpoch(live, s.iosMeasurementEpoch, readEpoch ?? null)) return;
-        if (sample && (!(live?.running || readEpoch !== undefined) ||
+        const connected = live?.running || readEpoch !== undefined;
+        if ('trafficHistory' in s) {
+          if (!isIos || !connected ||
+              (live?.mainGeneration !== undefined && live.mainGeneration !== s.trafficHistory.generation)) return;
+          const next = pushIosTrafficHistory(bufRef.current, s);
+          if (next !== bufRef.current) setStats({
+            iosMeasurementEpoch: s.iosMeasurementEpoch, activeConnections: s.activeConnections,
+          });
+          bufRef.current = next;
+          setBuffer(next);
+          return;
+        }
+        const sample = s.trafficSample;
+        // Native history and legacy live observations use different clocks.
+        if (isIos && connected && bufRef.current.iosSource && sample !== null) return;
+        if (sample && (!connected ||
             (live?.mainGeneration !== undefined && live.mainGeneration !== sample.generation))) return;
 
         const next = pushTrafficStats(bufRef.current, s, Date.now(), awaitingSample);
@@ -310,7 +324,7 @@ export function MobileHomeScreen({ trafficHistory }: { trafficHistory?: RefObjec
     );
     sub.setWanted(true);
     return () => sub.dispose();
-  }, [bufRef, readEpoch]);
+  }, [bufRef, isIos, readEpoch]);
 
   useEffect(() => {
     const sub = createTopicSubscription<ConnectionsDetailUpdate>(
@@ -928,6 +942,9 @@ export function MobileHomeScreen({ trafficHistory }: { trafficHistory?: RefObjec
     [ruleSubject, runWrite, rules, t, stagingEnabled, submitEdit, loadConfig],
   );
 
+  const shownTraffic = measurementConnected && buffer.iosMeasurementEpoch === readEpoch &&
+    (runningGeneration === undefined || buffer.generation === runningGeneration) ? buffer : EMPTY_TRAFFIC_BUFFER;
+
   return (
     <HomeScreenView
       t={t}
@@ -987,9 +1004,11 @@ export function MobileHomeScreen({ trafficHistory }: { trafficHistory?: RefObjec
       unlockDetailId={unlockDetailId}
       onOpenUnlockDetail={setUnlockDetailId}
       onCloseUnlockDetail={() => setUnlockDetailId(null)}
-      samples={measurementConnected && buffer.iosMeasurementEpoch === readEpoch &&
-        (runningGeneration === undefined || buffer.generation === runningGeneration)
-        ? buffer.samples : EMPTY_TRAFFIC_BUFFER.samples}
+      samples={shownTraffic.samples}
+      trafficWindow={shownTraffic.iosSource && {
+        endMonotonicMs: shownTraffic.iosSource.nowMonotonicMs,
+        awaitingRate: shownTraffic.baseline?.breakBefore === true,
+      }}
       composition={composition}
       ruleHits={ruleHits}
       onOpenRuleHit={(ruleGroup) => { void navigateMobile('connections', undefined, { ruleGroup }); }}

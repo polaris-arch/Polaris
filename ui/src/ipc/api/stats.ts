@@ -2,12 +2,12 @@ import { invoke, listenReady } from '../ipc-client';
 import { IPC_CHANNELS } from '../../domain/ipc-channels';
 import type { StatsTopic } from '../../domain/ipc-channels';
 import { STATS_TOPIC_EVENT } from '../../domain/ipc-channels';
-import type { TrafficStats } from '../../contracts/types';
 import type {
   ConnectionsDetailUpdate,
   ConnectionsAggregate,
   ConnectionsClosedSnapshot,
   ConnectionsClosedUpdate,
+  TrafficStatsUpdate,
 } from '../../contracts/types';
 
 // ============================================================================
@@ -32,8 +32,8 @@ export const statsApi = {
   },
 
   /** stats topic：流量统计推送。 */
-  onStatsUpdated(listener: (data: TrafficStats) => void): Promise<() => void> {
-    return listenReady<TrafficStats>(STATS_TOPIC_EVENT.stats, listener);
+  onStatsUpdated(listener: (data: TrafficStatsUpdate) => void): Promise<() => void> {
+    return listenReady<TrafficStatsUpdate>(STATS_TOPIC_EVENT.stats, listener);
   },
 
   /** aggregate topic：连接导航的有界目标/出口排名。 */

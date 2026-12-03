@@ -133,6 +133,8 @@ export type {
   SystemProxyStatus,
   LogEntry,
   TrafficStats,
+  TrafficStatsUpdate,
+  IosTrafficHistoryUpdate,
   IpInfo,
   IpInfoSnapshot,
   ProxyExitBlock,

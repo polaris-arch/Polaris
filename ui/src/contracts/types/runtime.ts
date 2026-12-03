@@ -406,6 +406,29 @@ export interface TrafficStats {
   } | null;
 }
 
+/** Source observations from one iOS PacketTunnel, sent on the existing stats topic. */
+export interface IosTrafficHistoryUpdate {
+  iosMeasurementEpoch?: string;
+  activeConnections?: number;
+  trafficHistory: {
+    /** App main generation. sourceEpoch additionally identifies the native counter lifetime. */
+    generation: number;
+    sourceEpoch: string;
+    /** PacketTunnel's monotonic clock, including sleep. Matches the samples' time domain. */
+    nowMonotonicMs: number;
+    samples: readonly {
+      sequence: number;
+      monotonicMs: number;
+      observedAtMs: number;
+      totalUpload: number;
+      totalDownload: number;
+      reprime: boolean;
+    }[];
+  };
+}
+
+export type TrafficStatsUpdate = TrafficStats | IosTrafficHistoryUpdate;
+
 // ============================================================================
 // 出口 IP 信息（本地直连出口 / 代理出口）
 // ============================================================================

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import type { TrafficStats } from '@/contracts/types';
-import { EMPTY_TRAFFIC_BUFFER, pushTotals, pushTrafficStats, timedTrafficPath, trafficObservationLabel } from './traffic-buffer';
+import type { IosTrafficHistoryUpdate, TrafficStats } from '@/contracts/types';
+import { EMPTY_TRAFFIC_BUFFER, pushIosTrafficHistory, pushTotals, pushTrafficStats, timedTrafficPath, trafficObservationLabel } from './traffic-buffer';
 
 describe('traffic time axis', () => {
   it('places two seconds at the right edge instead of stretching across sixty', () => {
@@ -132,4 +132,57 @@ it('a stopped stream keeps its last observation timestamp instead of claiming No
   expect(label()).toBe('observed:90000');
   expect(trafficObservationLabel([{ at: 2000, up: 10, down: 20 }], String)).toBe('—');
   expect(trafficObservationLabel([], String)).toBe('—');
+});
+
+const providerSample = (sequence: number, monotonicMs: number, totalUpload: number, reprime = false) => ({
+  sequence, monotonicMs, observedAtMs: 200_000 - monotonicMs,
+  totalUpload, totalDownload: totalUpload * 2, reprime,
+});
+
+const providerFrame = (
+  sourceEpoch: string, nowMonotonicMs: number, samples: IosTrafficHistoryUpdate['trafficHistory']['samples'],
+  generation = 7,
+): IosTrafficHistoryUpdate => ({ trafficHistory: { generation, sourceEpoch, nowMonotonicMs, samples } });
+
+it('recovers iOS background observations, ignores duplicate and reordered samples, and appends live rates', () => {
+  const first = providerSample(11, 1000, 100, true);
+  const second = providerSample(12, 2000, 200);
+  const third = providerSample(13, 3000, 400);
+  let b = pushIosTrafficHistory(EMPTY_TRAFFIC_BUFFER, providerFrame('native', 3100, [first, second, third]));
+  expect(pushIosTrafficHistory(b, providerFrame('native', 3100, [first, second, third]))).toBe(b);
+  b = pushIosTrafficHistory(b, providerFrame('native', 4000, [
+    third, providerSample(14, 2900, 10_000), providerSample(14, 4000, 700),
+  ]));
+  expect(b.samples.map(({ at, observedAt, up, down }) => [at, observedAt, up, down])).toEqual([
+    [2000, 198_000, 100, 200], [3000, 197_000, 200, 400], [4000, 196_000, 300, 600],
+  ]);
+});
+
+it('breaks iOS rates across lost sequences and elapsed gaps, while plotting observed zero rates', () => {
+  const b = pushIosTrafficHistory(EMPTY_TRAFFIC_BUFFER, providerFrame('native', 15_000, [
+    providerSample(1, 1000, 100), providerSample(2, 2000, 200), providerSample(3, 3000, 300),
+    providerSample(6, 4000, 10_000), providerSample(7, 5000, 10_100), providerSample(8, 6000, 10_200),
+    providerSample(9, 13_000, 20_000), providerSample(10, 14_000, 20_000), providerSample(11, 15_000, 20_000),
+  ]));
+  expect(b.samples.map(({ at, up, breakBefore }) => [at, up, breakBefore === true])).toEqual([
+    [2000, 100, false], [3000, 100, false], [5000, 100, true], [6000, 100, false],
+    [14_000, 0, true], [15_000, 0, false],
+  ]);
+  expect(timedTrafficPath(b.samples, 'up', 300, 100, 100).match(/M /g)).toHaveLength(3);
+});
+
+it('clips iOS history by the source clock and retires older source epochs and generations', () => {
+  const observations = Array.from({ length: 65 }, (_, i) => providerSample(i + 1, i * 1000, i * 100));
+  let b = pushIosTrafficHistory(EMPTY_TRAFFIC_BUFFER, providerFrame('old', 64_000, observations));
+  expect(b.samples).toHaveLength(60);
+  b = pushIosTrafficHistory(b, providerFrame('old', 67_000, []));
+  expect(b.samples[0]?.at).toBe(7000);
+  expect(timedTrafficPath(b.samples, 'up', 300, 100, 100, b.iosSource?.nowMonotonicMs)).toMatch(/285.00 0.00$/);
+  b = pushIosTrafficHistory(b, providerFrame('old', 125_000, []));
+  expect(b.samples).toEqual([]);
+  b = pushIosTrafficHistory(b, providerFrame('new', 126_000, []));
+  expect(b.baseline).toBeNull();
+  expect(pushIosTrafficHistory(b, providerFrame('old', 125_000, []))).toBe(b);
+  expect(pushIosTrafficHistory(b, providerFrame('old', 126_000, []))).toBe(b);
+  expect(pushIosTrafficHistory(b, providerFrame('old', 127_000, [], 6))).toBe(b);
 });

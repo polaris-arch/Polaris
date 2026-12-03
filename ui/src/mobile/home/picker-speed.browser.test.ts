@@ -159,7 +159,7 @@ useAppStore.setState({config,servers:config.servers,selectedServerId:'node-a',sw
 })});
 createRoot(document.getElementById('root')).render(<MobileHomeScreen/>);
 `;
-const networkEntry = sentinelEntry.replace("import { api } from '/src/ipc';", "import { api, unlockApi } from '/src/ipc';\nimport { HomeScreen } from '/src/components/screens/home/HomeScreen';\nimport { MobileConnectionsScreen } from '/src/mobile/connections/MobileConnectionsScreen';\nimport { MobileToaster } from '/src/mobile/MobileToaster';\nimport { MeasurementStartNotice } from '/src/mobile/MeasurementStartNotice';").replace(
+const networkEntry = sentinelEntry.replace("import { api } from '/src/ipc';", "import { api, unlockApi } from '/src/ipc';\nimport { HomeScreen } from '/src/components/screens/home/HomeScreen';\nimport { MobileConnectionsScreen } from '/src/mobile/connections/MobileConnectionsScreen';\nimport { MobileToaster } from '/src/mobile/MobileToaster';\nimport { MeasurementStartNotice } from '/src/mobile/MeasurementStartNotice';\nimport { EMPTY_TRAFFIC_BUFFER } from '/src/mobile/home/traffic-buffer';").replace(
   "createRoot(document.getElementById('root')).render(<MobileHomeScreen/>);",
   `
 const params=new URLSearchParams(location.search);
@@ -201,9 +201,11 @@ api.server.speedTest=async ids=>{net.speeds.push(ids);const runId=String(net.spe
  measurementContext:{runId,requestId:'speed-'+runId,...measurementContext()}};};
 function Host(){
  const [home,setHome]=React.useState(true);
+ const trafficHistory=React.useRef(EMPTY_TRAFFIC_BUFFER);
  net.leave=()=>setHome(false);
+ net.reopen=()=>setHome(true);
  const surface=params.get('surface');
- return <>{home?(surface==='desktop'?<HomeScreen/>:surface==='connections'?<MobileConnectionsScreen/>:<MobileHomeScreen/>)
+ return <>{home?(surface==='desktop'?<HomeScreen/>:surface==='connections'?<MobileConnectionsScreen/>:<MobileHomeScreen trafficHistory={trafficHistory}/>)
   :<p>Other screen</p>}<MobileToaster/><MeasurementStartNotice/></>;
 }
 createRoot(document.getElementById('root')).render(<Host/>);
@@ -535,6 +537,7 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile picker and mea
       const page=await browser.newPage({viewport:{width:390,height:844}});
       try {
         await page.goto(origin+'/__network');
+        await page.waitForFunction(() => !!(window as any).__networkTest);
         const needsConsent = mutation==='generation' || mutation==='selection';
         if(!needsConsent) {
           await page.evaluate(observed=>(window as any).__networkTest.setStatus(observed ? {
@@ -643,6 +646,63 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile picker and mea
         await visible('cold-b').waitFor({ state: 'detached' });
         expect(await page.locator('.h-series.dn').count()).toBe(0);
       } finally { await page.close(); }
+    }
+  }, 30_000);
+  it('rehydrates the iOS traffic chart across background gaps and a reopened Home', async () => {
+    const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
+    try {
+      await page.goto(origin + '/__network');
+      await page.waitForFunction(() => !!(window as any).__networkTest.topics.stats);
+      await page.evaluate(() => (window as any).__networkTest.setStatus({ running: true, mainGeneration: 7, startTime: 123 }));
+      const emit = (nowMonotonicMs: number, rows: number[][], sourceEpoch = 'provider-a') =>
+        page.evaluate(({ nowMonotonicMs, rows, sourceEpoch }) => {
+          (window as any).__networkTest.topics.stats({
+            trafficHistory: {
+              generation: 7, sourceEpoch, nowMonotonicMs,
+              samples: rows.map(([sequence, monotonicMs, totalDownload]) => ({
+                sequence, monotonicMs, observedAtMs: 1750000000000 + monotonicMs,
+                totalUpload: totalDownload / 2, totalDownload, reprime: sequence === 1,
+              })),
+            },
+          });
+        }, { nowMonotonicMs, rows, sourceEpoch });
+      const curve = page.locator('.h-series.dn');
+      const rate = (text: string) => page.waitForFunction(text => document.querySelector('.h-rate.dn')?.textContent?.includes(text), text);
+      await emit(12_000, [[1, 10000, 0], [2, 11000, 200], [3, 12000, 400]]);
+      await rate('200 B/s');
+      await emit(15_000, [[3, 12000, 400], [4, 13000, 700], [5, 14000, 1000], [6, 15000, 1300]]);
+      await rate('300 B/s');
+      expect((await curve.getAttribute('d'))?.match(/M /g)).toHaveLength(1);
+
+      await emit(23_000, [[7, 23000, 9000]]);
+      await rate('—');
+      expect(await curve.count()).toBe(1);
+      await emit(25_000, [[8, 24000, 9400], [9, 25000, 9800]]);
+      await rate('400 B/s');
+      const separated = await curve.getAttribute('d');
+      expect(separated?.match(/M /g)).toHaveLength(2);
+      await page.evaluate(() => (window as any).__networkTest.leave());
+      await curve.waitFor({ state: 'detached' });
+      await page.evaluate(() => (window as any).__networkTest.reopen());
+      await page.waitForFunction(() => (window as any).__networkTest.subscribes.stats === 2);
+      await emit(25_000, [[9, 25000, 9800]]);
+      await rate('400 B/s');
+      expect(await curve.getAttribute('d')).toBe(separated);
+
+      await emit(86_000, []);
+      await curve.waitFor({ state: 'detached' });
+      await rate('—');
+      await emit(89_000, [[1, 87000, 0], [2, 88000, 500], [3, 89000, 1000]], 'provider-b');
+      await rate('500 B/s');
+      await page.evaluate(() => (window as any).__networkTest.topics.stats({
+        uploadSpeed: 0, downloadSpeed: 0, totalDownload: 0, totalUpload: 0, trafficSample: null,
+      }));
+      await curve.waitFor({ state: 'detached' });
+      await page.evaluate(() => (window as any).__networkTest.setStatus({ running: false, mainGeneration: 8 }));
+      await curve.waitFor({ state: 'detached' });
+      await rate('—');
+    } finally {
+      await page.close();
     }
   }, 30_000);
   it('Android disconnected manual network entry keeps the existing independent IP/unlock behavior',async()=>{

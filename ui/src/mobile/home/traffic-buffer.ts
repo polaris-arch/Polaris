@@ -24,7 +24,7 @@
  * 处置是**丢掉它并重启缓冲**，不是画一根负的或一根冲天的尖峰 —— 后两者都是在断言一件没发生的事。
  */
 
-import type { TrafficStats } from '@/contracts/types';
+import type { IosTrafficHistoryUpdate, TrafficStats } from '@/contracts/types';
 
 /** 一个采样点：两条序列各一个 bytes/s。 */
 export interface RateSample {
@@ -43,6 +43,7 @@ export const TRAFFIC_WINDOW = 60;
 /** 原生 Status 流的请求周期。 */
 export const TRAFFIC_INTERVAL_MS = 1000;
 const TRAFFIC_MIN_SAMPLE_INTERVAL_MS = TRAFFIC_INTERVAL_MS * 0.75;
+export const TRAFFIC_MAX_SAMPLE_INTERVAL_MS = TRAFFIC_INTERVAL_MS * 2;
 
 /**
  * `baseline` 保留上一次用于差分的累计值。缺帧后暂不再用它的时间，
@@ -60,6 +61,11 @@ export interface TrafficBuffer {
   readonly generation?: number;
   readonly iosMeasurementEpoch?: string;
   readonly lastSeenAt?: number;
+  readonly iosSource?: {
+    readonly epoch: string;
+    readonly nowMonotonicMs: number;
+    readonly lastSequence?: number;
+  };
 }
 
 export const EMPTY_TRAFFIC_BUFFER: TrafficBuffer = { samples: [], baseline: null };
@@ -92,6 +98,37 @@ export function pushTrafficStats(
     { ...current, lastSeenAt: monotonicMs },
     stats.totalUpload, stats.totalDownload, monotonicMs, receivedAt, resume || reprime,
   );
+}
+
+/** Recover and extend the same provider window without using WebView delivery time. */
+export function pushIosTrafficHistory(buf: TrafficBuffer, update: IosTrafficHistoryUpdate): TrafficBuffer {
+  const { iosMeasurementEpoch, trafficHistory: history } = update;
+  const { generation, sourceEpoch, nowMonotonicMs, samples } = history;
+  if (!Number.isSafeInteger(nowMonotonicMs) || nowMonotonicMs < 0) return buf;
+  const sameMeasurement = iosMeasurementEpoch === buf.iosMeasurementEpoch;
+  if (sameMeasurement && buf.generation !== undefined && generation < buf.generation) return buf;
+  const source = sameMeasurement && generation === buf.generation ? buf.iosSource : undefined;
+  const sameSource = source?.epoch === sourceEpoch;
+  if (source && (nowMonotonicMs < source.nowMonotonicMs ||
+      (!sameSource && nowMonotonicMs === source.nowMonotonicMs))) return buf;
+  let next = sameSource ? buf : { ...EMPTY_TRAFFIC_BUFFER, generation, iosMeasurementEpoch };
+  let lastSequence = sameSource ? source.lastSequence : undefined;
+  for (const sample of samples) {
+    const { sequence, monotonicMs, observedAtMs, totalUpload, totalDownload, reprime } = sample;
+    if (monotonicMs > nowMonotonicMs ||
+        (lastSequence !== undefined && sequence <= lastSequence) ||
+        (next.lastSeenAt !== undefined && monotonicMs <= next.lastSeenAt)) continue;
+    const gap = (lastSequence !== undefined && sequence !== lastSequence + 1) ||
+      (next.lastSeenAt !== undefined && monotonicMs - next.lastSeenAt > TRAFFIC_MAX_SAMPLE_INTERVAL_MS);
+    next = pushTotals({ ...next, lastSeenAt: monotonicMs }, totalUpload, totalDownload, monotonicMs, observedAtMs, reprime || gap);
+    lastSequence = sequence;
+  }
+  if (sameSource && next === buf && nowMonotonicMs === source.nowMonotonicMs) return buf;
+  return {
+    ...next,
+    samples: withinWindow(next.samples, nowMonotonicMs),
+    iosSource: { epoch: sourceEpoch, nowMonotonicMs, lastSequence },
+  };
 }
 
 /**
@@ -208,15 +245,17 @@ export function splinePath(
 }
 
 /** Fixed-time axis; reuse the existing clamped spline separately for each observed segment. */
-export function timedTrafficPath(samples: readonly RateSample[], field: 'up' | 'down', width: number, height: number, max: number): string {
-  const end = samples[samples.length - 1]?.at;
+export function timedTrafficPath(
+  samples: readonly RateSample[], field: 'up' | 'down', width: number, height: number, max: number,
+  end = samples[samples.length - 1]?.at,
+): string {
   if (end === undefined || samples.length < 2 || max <= 0) return '';
   const start = end - TRAFFIC_WINDOW * 1000;
   const segments: RateSample[][] = [];
   let previous: number | undefined;
   for (const sample of samples) {
     if (sample.at === undefined || sample.at < start || sample.at > end) continue;
-    if (previous === undefined || sample.breakBefore || sample.at - previous > TRAFFIC_INTERVAL_MS * 2) segments.push([]);
+    if (previous === undefined || sample.breakBefore || sample.at - previous > TRAFFIC_MAX_SAMPLE_INTERVAL_MS) segments.push([]);
     segments[segments.length - 1].push(sample);
     previous = sample.at;
   }

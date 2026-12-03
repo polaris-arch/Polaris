@@ -20,7 +20,7 @@ import type {
 import { HOME_CARD_ORDER } from './view-model';
 import { fmtBytes, fmtRate } from '@/components/screens/shared/format';
 import { useNodeSortStore } from '@/store/use-node-sort-store';
-import { timedTrafficPath, scaleMax, trafficObservationLabel } from './traffic-buffer';
+import { timedTrafficPath, scaleMax, trafficObservationLabel, TRAFFIC_MAX_SAMPLE_INTERVAL_MS } from './traffic-buffer';
 
 /* ═══════════ 小原语（全部 code-rendered；本屏不引任何位图）═══════════ */
 
@@ -1052,7 +1052,7 @@ export function HomeScreenView(props: HomeScreenViewProps): ReactElement {
             </UnlockDetailSheet>
           )}
         <Card id="traffic-chart" title={t('mobileHome.trafficChart')} meta={t('mobileHome.trafficWindow')}>
-          <TrafficChart samples={props.samples} t={t} />
+          <TrafficChart samples={props.samples} trafficWindow={props.trafficWindow} t={t} />
         </Card>
         </div>
         <div className="h-home-lane">
@@ -1159,26 +1159,31 @@ function HostTrafficCard(props: HomeScreenViewProps): ReactElement {
  */
 function TrafficChart({
   samples,
+  trafficWindow,
   t,
 }: {
   samples: HomeScreenViewProps['samples'];
+  trafficWindow?: HomeScreenViewProps['trafficWindow'];
   t: HomeScreenViewProps['t'];
 }): ReactElement {
   const max = scaleMax(samples);
-  const down = timedTrafficPath(samples, 'down', 300, 100, max);
-  const up = timedTrafficPath(samples, 'up', 300, 100, max);
+  const end = trafficWindow?.endMonotonicMs;
+  const down = timedTrafficPath(samples, 'down', 300, 100, max, end);
+  const up = timedTrafficPath(samples, 'up', 300, 100, max, end);
   const last = samples[samples.length - 1];
+  const current = end !== undefined && (trafficWindow?.awaitingRate || last?.at === undefined ||
+    end - last.at > TRAFFIC_MAX_SAMPLE_INTERVAL_MS) ? undefined : last;
   return (
     <>
       <div className="h-rates">
         <span className="h-rate dn">
           <i aria-hidden="true">↓</i> {t('mobileHome.trafficDownload')}{' '}
           {/* 没有样本时**不编一个 0**：那是「还没测到」，不是「测到了 0」。 */}
-          {last === undefined ? '—' : fmtRate(last.down)}
+          {current === undefined ? '—' : fmtRate(current.down)}
         </span>
         <span className="h-rate up">
           <i aria-hidden="true">↑</i> {t('mobileHome.trafficUpload')}{' '}
-          {last === undefined ? '—' : fmtRate(last.up)}
+          {current === undefined ? '—' : fmtRate(current.up)}
         </span>
       </div>
       <div className={`h-plotwrap${down === '' ? ' empty' : ''}`}>
@@ -1216,7 +1221,7 @@ function TrafficChart({
       </div>
       {/* X 轴五个刻度，60 秒窗口。 */}
       {down !== '' && <div className="h-xaxis">
-        {['-60s', '-45s', '-30s', '-15s', trafficObservationLabel(samples, at => new Date(at).toLocaleTimeString())].map((label) => (
+        {['-60s', '-45s', '-30s', '-15s', current === undefined ? '—' : trafficObservationLabel(samples, at => new Date(at).toLocaleTimeString())].map((label) => (
           <span key={label}>{label}</span>
         ))}
       </div>}
