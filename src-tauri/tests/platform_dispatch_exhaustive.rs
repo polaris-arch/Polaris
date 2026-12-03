@@ -3683,6 +3683,13 @@ const CFG_REGISTRY: &[CfgSite] = &[
         "Initialize the iOS system observation independently of host Core status.",
     ),
     (
+        "src-tauri/src/runtime/proxy/startup.rs",
+        "target_os = \"ios\"",
+        1,
+        IosSide::DiffersRight,
+        "In release and debug, iOS prefers scene matches from the authenticated observed VPN. An unknown match from that session stays unknown. The ordinary canary still serves locally started VPNs and all other platforms.",
+    ),
+    (
         "src-tauri/src/runtime/proxy/process_supervision/owner_proof.rs",
         "target_os = \"ios\"",
         2,
@@ -5224,7 +5231,7 @@ const IOS_SIDE_CENSUS: &[(&str, usize)] = &[
     // Legacy Tailnet handoff adds four iOS-specific roster, proof and logout sites.
     // A cold iOS host reuses its proved PacketTunnel for stats, logs and exit IP reads.
     // Android adds three scene command sites and four Activity bridge sites for Wi-Fi permission.
-    ("DiffersRight", 579), // Replace the Android-only fallback with the shared reply and fallback.
+    ("DiffersRight", 580), // Count the iOS-only observed VPN scene lookup above.
     // Plan-first node edits add two sites whose iOS side needs device evidence:
     // save-only beside pending changes (server.rs) and immediate deferred deletions
     // while stopped, now shared by every offline edit in runtime_config.rs.

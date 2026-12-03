@@ -4487,22 +4487,22 @@ impl ProxyRuntime {
     ) -> Result<Vec<ResolvedProbe>, String> {
         let user_config: UserConfig = serde_json::from_value(raw.clone())
             .map_err(|e| format!("配置解析失败（UserConfig）: {e}"))?;
+        let matched = |id: &str, ssids: &[String]| self.network_canary.matched(id, ssids);
         #[cfg(target_os = "ios")]
-        let observed = self.ios_observed_read(self.core_generation());
+        let matched = {
+            let observed = self.ios_observed_read(self.core_generation());
+            move |id: &str, ssids: &[String]| match observed.as_ref() {
+                Some(proof) => proof.canary_match(self, id, ssids),
+                None => matched(id, ssids),
+            }
+        };
         Ok(user_config
             .network_profiles
             .iter()
             .map(|profile| {
                 let mut probe = resolved_probe(profile);
                 if probe.available {
-                    probe.matched = self
-                        .network_canary
-                        .matched(&profile.id, &effective_ssids(profile));
-                    #[cfg(target_os = "ios")]
-                    if let Some(proof) = observed.as_ref() {
-                        probe.matched =
-                            proof.canary_match(self, &profile.id, &effective_ssids(profile));
-                    }
+                    probe.matched = matched(&profile.id, &effective_ssids(profile));
                 }
                 probe
             })
