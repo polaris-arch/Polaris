@@ -1,12 +1,6 @@
 /**
  * SettingsHelper —— 提权助手子页（原型 [data-sec="helper"] L2371-2420）。
  *
- * 两块：
- *  1. helper-card：原型定义 5 态（installed / none / installing / needs-btm / needs-upgrade）+
- *     真实运行时另需的 3 态（checking / unsupported / needs-repair，原型没有对应模板——按同一视觉语言
- *     借用 none/needs-upgrade 的 markup 骨架续写，非另起设计）
- *  2. 回退方案：异常自动恢复（纯说明行，无状态徽章——理由见该段注释）
- *
  * 接 helperApi.getStatus / install / uninstall + helperApi.onUpgradeable。
  * 原型 .hc-plat 平台切换 tab（mac/win/lin）是静态 demo 用来一次性展示三平台外观的道具——
  * 真实 app 只有一个当前平台，不需要「切换看别的平台」，故不搬。
@@ -20,7 +14,7 @@ import { helperApi, type HelperActionErrorCode, type HelperInstallMode } from '@
 import { useNavStore } from '@/store/nav-store';
 import { toast } from '@/lib/error-handler';
 import type { HelperStatus } from '@/contracts/types/runtime';
-import { Phead, SetBlock, SetRow, Pill, Dot, Button, Spinner, FeedbackNotice } from './Primitives';
+import { Phead, Pill, Dot, Button, Spinner, FeedbackNotice } from './Primitives';
 import { useConfirmTwice } from '@/lib/confirm-twice';
 import { helperActionErrorText } from '@/domain/action-error-text';
 import { coreAdmissionIsDamage, coreAdmissionMessageKey } from '@/domain/core-admission';
@@ -40,7 +34,6 @@ type HelperState =
   | 'cleanup-pending'
   | 'installing'
   | 'needs-upgrade'
-  | 'needs-core'
   | 'needs-btm'
   | 'needs-repair'
   | 'admission-unavailable';
@@ -61,7 +54,7 @@ function deriveState(s: HelperStatus | null, trustedRegistration: boolean, clean
   if (s.backgroundDisabled) return 'needs-btm';
   if (trustedRegistration && s.installed && !s.pathMismatch && s.selectedCore?.state === 'unavailable') return 'admission-unavailable';
   if (s.needsRepair) return 'needs-repair';
-  if (s.installed && s.selectedCore?.state === 'absent') return 'needs-core';
+  if (s.installed && s.selectedCore?.state === 'absent') return 'installed';
   if (s.ready) return s.installed ? 'installed' : 'needs-repair';
   if (s.installed) return 'needs-repair';
   return 'none';
@@ -92,7 +85,7 @@ export default function SettingsHelper() {
     // Cleanup debt is a presentation priority, not permission to bypass a
     // newly observed admission refusal.
     const status = currentStatus.current;
-    if (status?.installed && status.version != null && !status.upgradeable) return false;
+    if (status?.installed && !status.upgradeable && (status.version != null || status.selectedCore?.state === 'absent')) return false;
     const latest = deriveState(status, trustedRegistration);
     return latest !== 'checking' && latest !== 'unsupported' && latest !== 'admission-unavailable';
   }
@@ -176,17 +169,13 @@ export default function SettingsHelper() {
       failure = r.success ? null : r.errorCode ?? 'failed';
       if (r.success) cleanupPending.current = false;
       publishStatus(r.status);
-      if (r.success && mode === 'coreOnly') {
-        toast.success(t('helper.coreState.present'));
-      } else if (r.success && r.status.installed && !r.status.upgradeable) {
+      if (r.success && r.status.installed && r.status.ready && !r.status.upgradeable) {
         toast.success(t('helper.statusInstalled'), { key: HELPER_UPGRADE_TOAST_KEY });
       }
       // W10：Rust 侧把所有失败（用户取消/脚本失败/二进制缺失）都装进 success:false 的 ok 应答——
       // 不在这里读出来，任何失败都是零反馈的「点击安装无反应」。信封不 reject，catch 永远等不到它。
       if (!r.success) {
-        toast.error(t('helper.installFail'), mode === 'coreOnly' && r.errorCode === 'failed'
-          ? t('errors.helperCoreRegistrationUnavailable')
-          : helperActionErrorText(r.errorCode, t));
+        toast.error(t('helper.installFail'), helperActionErrorText(r.errorCode, t));
       }
     } catch (err) {
       console.error('[SettingsHelper] install failed:', err);
@@ -370,7 +359,7 @@ export default function SettingsHelper() {
                   <span>{t('helper.recheck')}</span>
                 </Button>
               )}
-              {migrationAvailable && !['none', 'needs-upgrade', 'needs-core', 'needs-repair'].includes(state) && (
+              {migrationAvailable && !['none', 'needs-upgrade', 'needs-repair'].includes(state) && (
                 <Button size="sm" className="danger" disabled={busy} onClick={stopAndUpgrade}>
                   {t('helper.stopAndUpgradeAction')}
                 </Button>
@@ -431,15 +420,15 @@ export default function SettingsHelper() {
           {(state === 'installed' || state === 'cleanup-pending') && (
             <div className="helper-state" data-s={state}>
               <div className="hc-status">
-                <Dot variant={state === 'cleanup-pending' ? 'err' : 'ok'} />
-                <b>{t(state === 'cleanup-pending' ? 'helper.uninstallFail' : 'helper.statusInstalled')}</b>
+                <Dot variant={state === 'cleanup-pending' ? 'err' : status?.ready ? 'ok' : 'idle'} />
+                <b>{t(state === 'cleanup-pending' ? 'helper.uninstallFail' : status?.ready ? 'helper.statusInstalled' : 'helper.checkInstallation')}</b>
               </div>
               {state === 'cleanup-pending' && <div className="card-sub">{t('helper.actionError.partialCleanup')}</div>}
               <div style={{ display: 'flex', gap: 9, marginTop: 14, flexWrap: 'wrap' }}>
                 <Button variant="ghost" size="sm" onClick={recheck} disabled={busy}>
                   <span>{t('helper.recheck')}</span>
                 </Button>
-                {state === 'installed' && <Button variant="ghost" size="sm" onClick={install} disabled={busy}>
+                {state === 'installed' && status?.ready && <Button variant="ghost" size="sm" onClick={install} disabled={busy}>
                   <span>{t('helper.restoreOfflineAction')}</span>
                 </Button>}
                 {uninstallButton}
@@ -486,26 +475,20 @@ export default function SettingsHelper() {
             </div>
           )}
 
-          {(state === 'needs-upgrade' || state === 'needs-core') && (
+          {state === 'needs-upgrade' && (
             <div className="helper-state" data-s={state}>
               <div className="hc-status">
                 <Dot variant="err" style={{ background: 'hsl(var(--warn))' }} />
-                <b style={{ color: 'hsl(var(--warn))' }}>{t(state === 'needs-core' ? 'helper.coreState.absent' : 'helper.statusUpgradeable')}</b>
-                {state === 'needs-upgrade' && (
-                  <Pill variant="warn" style={{ marginLeft: 'auto' }}>
-                    {t('helper.protocolUpgradeNeeded')}
-                  </Pill>
-                )}
+                <b style={{ color: 'hsl(var(--warn))' }}>{t('helper.statusUpgradeable')}</b>
+                <Pill variant="warn" style={{ marginLeft: 'auto' }}>{t('helper.protocolUpgradeNeeded')}</Pill>
               </div>
-              <div className="card-sub">{t(state === 'needs-core'
-                ? 'helper.coreRegisterDesc'
-                : 'helper.upgradeDescCard')}</div>
+              <div className="card-sub">{t('helper.upgradeDescCard')}</div>
               <div style={{ display: 'flex', gap: 9, marginTop: 14 }}>
-                <Button variant="flow" size="sm" onClick={state === 'needs-core' ? () => runInstall('coreOnly') : migrationAvailable ? stopAndUpgrade : () => runInstall('upgrade')} disabled={busy}>
+                <Button variant="flow" size="sm" onClick={migrationAvailable ? stopAndUpgrade : () => runInstall('upgrade')} disabled={busy}>
                   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8}>
                     <path d="M12 6v12M8 14l4 4 4-4" />
                   </svg>
-                  <span>{state === 'needs-core' ? t('helper.installSelectedCoreAction') : migrationAvailable ? t('helper.stopAndUpgradeAction') : t('helper.upgradeHelperAction')}</span>
+                  <span>{migrationAvailable ? t('helper.stopAndUpgradeAction') : t('helper.upgradeHelperAction')}</span>
                 </Button>
               </div>
             </div>
@@ -589,17 +572,6 @@ export default function SettingsHelper() {
         </div>
       </div>
 
-      {/* 右侧此前挂着 `<Pill variant="region">待命</Pill>` —— 纯静态装饰：自动恢复是 Rust
-          core-supervisor 内部行为（crash_recovery.rs 的 auto_restart_enabled），**没有任何 IPC 把它的
-          实时状态发给渲染端**（api-client.ts:120 已记过同类教训：声明了后端从不发的字段）。恒显「待命」
-          的徽章会被读成真状态（"现在是待命，异常时会变别的"），实际永远不变 ⇒ 删掉，宁可无状态也不留假状态。
-          接线那天：由 helperApi 或 proxy 状态事件补真值，再把徽章加回来。 */}
-      <SetBlock header={t('helper.fallbackTitle')}>
-        <SetRow
-          label={t('helper.autoRecover')}
-          tip={t('helper.autoRecoverDesc')}
-        />
-      </SetBlock>
     </section>
   );
 }

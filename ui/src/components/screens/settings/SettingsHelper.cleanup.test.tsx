@@ -102,7 +102,6 @@ it.each([
   ['none', absent],
   ['needs-repair', { ...absent, needsRepair: true }],
   ['needs-upgrade', { ...absent, upgradeable: true }],
-  ['needs-core', { ...installed, ready: false, selectedCore: { state: 'absent' } }],
   ['installed', installed],
   ['needs-btm', { ...installed, backgroundDisabled: true }],
 ] as const)('failed install in %s exposes exactly one status-only recovery action', async (expectedState, resultStatus) => {
@@ -123,7 +122,7 @@ it.each([
   expect(helperApi.uninstall).not.toHaveBeenCalled();
   expect(h.state[3]).toBe('installerFailed');
 });
-it.each(['lin', 'mac', 'win'])('%s missing core offers CoreOnly without claiming the helper needs an upgrade', async (platform) => {
+it.each(['lin', 'mac', 'win'])('%s shows the installed helper while awaiting automatic core registration', async (platform) => {
   vi.stubGlobal('document', { documentElement: { getAttribute: () => platform } });
   await mounted();
   const unavailable = { ...installed, ready: false, needsRepair: true, selectedCore: { state: 'unavailable' } };
@@ -157,20 +156,18 @@ it.each(['lin', 'mac', 'win'])('%s missing core offers CoreOnly without claiming
   const missingCore = { ...installed, ready: false, selectedCore: { state: 'absent' } };
   vi.mocked(helperApi.getStatus).mockResolvedValue(missingCore as never);
   h.refresh!();
-  await vi.waitFor(() => expect(h.state[1]).toBe('needs-core'));
-  expect(text(render())).toContain('helper.coreRegisterDesc');
+  await vi.waitFor(() => expect(h.state[0]).toEqual(missingCore));
+  expect(h.state[1]).toBe('installed');
+  expect(text(render())).toContain('helper.checkInstallation');
+  expect(text(render())).not.toContain('helper.statusInstalled');
   expect(text(render())).not.toContain('helper.statusUpgradeable');
-  expect(text(render())).not.toContain('helper.upgradeHelperAction');
-  const errorCode = 'failed';
-  vi.mocked(helperApi.install).mockResolvedValueOnce({ success: false, errorCode, status: missingCore } as never);
-  click('helper.installSelectedCoreAction');
-  await vi.waitFor(() => expect(h.state[3]).toBe(errorCode));
-  expect(toast.error).toHaveBeenCalledWith('helper.installFail', 'errors.helperCoreRegistrationUnavailable');
-  expect(h.state[1]).toBe('needs-core');
-  expect(helperApi.install).toHaveBeenCalledExactlyOnceWith('coreOnly');
+  expect(actions()).not.toContain('helper.upgradeHelperAction');
+  expect(actions()).not.toContain('helper.restoreOfflineAction');
+  expect(nodes(render()).filter(n => n.props.variant === 'flow')).toHaveLength(0);
+  expect(helperApi.install).not.toHaveBeenCalled();
   vi.mocked(helperApi.getStatus).mockResolvedValue(installed as never);
   h.coreRegistered!();
-  await vi.waitFor(() => expect(h.state[1]).toBe('installed'));
+  await vi.waitFor(() => expect(text(render())).toContain('helper.statusInstalled'));
   expect(helperApi.getStatus).toHaveBeenLastCalledWith(true);
 });
 it('failed status recovery retains the install cause and never retries installation', async () => {
@@ -290,7 +287,9 @@ it('an outdated Helper rejecting the selected Core still offers the normal expli
   vi.mocked(helperApi.getStatus).mockResolvedValue(missingCore as never);
   vi.mocked(helperApi.install).mockResolvedValueOnce({ success: true, status: missingCore } as never);
   click('helper.upgradeHelperAction');
-  await vi.waitFor(() => expect(h.state[1]).toBe('needs-core'));
+  await vi.waitFor(() => expect(h.state[1]).toBe('installed'));
+  expect(text(render())).not.toContain('helper.statusInstalled');
+  expect(toast.success).not.toHaveBeenCalled();
   expect(helperApi.install).toHaveBeenLastCalledWith('upgrade');
 
   // Cleanup debt still takes priority over a required upgrade after status refresh.

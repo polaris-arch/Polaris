@@ -590,9 +590,9 @@ export const SETTINGS_PARITY: ScreenParityRegister = {
       note: '安装主按钮在 macOS typed upgradeDeferred 后原位切换至显式确认迁移；不自动安装/停止。移动端的隧道来自 `VpnService`、权限来自系统授权弹窗，没有可安装的助手进程。',
     },
     {
-      id: 'SettingsHelper.tsx|k:helper.installSelectedCoreAction+helper.stopAndUpgradeAction+helper.upgradeHelperAction',
+      id: 'SettingsHelper.tsx|k:helper.stopAndUpgradeAction+helper.upgradeHelperAction',
       disposition: { kind: 'platform-absent', evidence: HELPER_IS_VPN_SERVICE },
-      note: '升级主按钮按实际 selectedCore.state 显示安装缺失核或升级助手，macOS typed upgradeDeferred 后原位切换至显式确认迁移；移动端没有可安装的提权助手进程，VpnService 另有真实权限入口。',
+      note: '桌面助手报告需要升级时显示升级按钮，升级延后时可显式确认迁移；移动端使用系统 VPN 授权。',
     },
     {
       id: 'SettingsHelper.tsx|k:helper.repairAction+helper.stopAndUpgradeAction',
