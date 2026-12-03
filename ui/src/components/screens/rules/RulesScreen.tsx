@@ -48,6 +48,7 @@ import { useRuleDelete, useRuleDeleteConfirmation } from '@/lib/use-rule-delete'
 import { useDialogStore } from '@/components/dialogs/dialog-store';
 import { Fold } from '@/components/Fold';
 import { InfoIcon } from '@/components/InfoIcon';
+import { PlusIcon } from '@/components/Icons';
 import { toast } from '@/lib/error-handler';
 import { RuleItem } from './RuleItem';
 import { GeoCard } from './GeoCard';
@@ -549,9 +550,7 @@ export function RulesScreen({ plane = 'route' }: { plane?: 'route' | 'dns' }) {
               }
             }}
           >
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8}>
-              <path d="M12 5v14M5 12h14" />
-            </svg>
+            <PlusIcon />
             <span>
               {t(
                 plane !== 'dns' || dnsView === 'rules'

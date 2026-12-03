@@ -115,8 +115,9 @@ function readPageTarget(group: HTMLElement | null, pager: HTMLElement | null, se
     if (kinds !== (pager ? 'previous,next,more' : 'more')) return;
   } else {
     const resources = selected === 'rules' && group.dataset.iosPageId === 'resources';
-    const traffic = selected === 'rules' && group.dataset.iosPageId === 'traffic';
-    const expected = resources ? 'catalog,url' : apps || traffic ? 'add' : 'more,add';
+    const singleAdd = selected === 'rules' &&
+      (apps || group.dataset.iosPageId === 'traffic' || group.dataset.iosPageId === 'network-profiles');
+    const expected = resources ? 'catalog,url' : singleAdd ? 'add' : 'more,add';
     if (kinds !== expected) return;
   }
 

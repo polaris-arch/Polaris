@@ -30,6 +30,9 @@ import '/src/mobile/redesign.css';
 await i18nReady;
 const NodeScreen=location.search.includes('node-actions') && (await import('/src/mobile/nodes/MobileNodesScreen')).MobileNodesScreen;
 const RulesScreen=location.search.includes('rule-actions') && (await import('/src/mobile/screens/rules/RulesScreen')).MobileRulesScreen;
+const networkProfiles=location.search.includes('scene-rows') ? Array.from({length:12},(_,index)=>({
+ id:'scene-'+index,name:'Test network '+(index+1),enabled:true,match:{ssids:['Fixture Wi-Fi '+(index+1)]},
+})) : [];
 const PendingBar=location.search.includes('pending-actions') && (await import('/src/mobile/MobilePendingBar')).MobilePendingBar;
 if (PendingBar) {
  const {useStagedConfigStore}=await import('/src/store/staged-config-store');
@@ -159,7 +162,7 @@ if(location.search.includes('native-tabs')){
  window.__TAURI_EVENT_PLUGIN_INTERNALS__={unregisterListener(){}};
  window.__TAURI_INTERNALS__={transformCallback(){return ++callback;},invoke(command,args){
   if(command==='plugin:event|listen')return Promise.resolve(++callback);
-  if(command===C.CONFIG_GET)return Promise.resolve({success:true,data:{servers:[],subscriptions:[],rules:[],proxyMode:'smart',appRoutingEnabled:false}});
+  if(command===C.CONFIG_GET)return Promise.resolve({success:true,data:{servers:[],subscriptions:[],rules:[],networkProfiles,proxyMode:'smart',appRoutingEnabled:false}});
   if(command===C.APP_PRESETS_LIST)return Promise.resolve({success:true,data:[]});
   if(command!=='mobile_set_tab_navigation')return Promise.resolve({success:true});
   calls.push({...args,webButtons:document.querySelectorAll('.m-nav button').length});
@@ -534,7 +537,7 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('shared sheet focus in
     const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
     page.setDefaultTimeout(5_000);
     try {
-      await page.goto(origin + '/__sheet-focus?native-tabs&rule-actions', { waitUntil: 'domcontentloaded' });
+      await page.goto(origin + '/__sheet-focus?native-tabs&rule-actions&scene-rows', { waitUntil: 'domcontentloaded' });
       const actions = page.locator('.mr-acts[data-ios-page-actions]');
       await actions.waitFor();
       await page.evaluate(async () => {
@@ -686,25 +689,13 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('shared sheet focus in
       for (const [detail, heading, formName] of [
         ['dns-servers', 'DNS Servers', 'Add DNS server'],
         ['dns-groups', 'Server Groups', 'Add DNS server group'],
-        ['network-profiles', 'Network profiles', 'New network profile'],
       ]) {
-        if (detail === 'network-profiles') await page.setViewportSize({ width: 844, height: 460 });
-        await page.evaluate(detail => {
-          const tabs = (window as any).__nativeTabs;
-          if (detail === 'network-profiles') tabs.viewport(false, true, {
-            width: 844, height: 460, keyboardVisibleBottom: 460, horizontalSizeClass: 'regular',
-          });
-          else tabs.go('rules', detail);
-        }, detail);
-        if (detail === 'network-profiles') await networksTab.click();
+        await page.evaluate(detail => (window as any).__nativeTabs.go('rules', detail), detail);
         const head = page.locator('.mr-head[data-ios-page-layer]');
         const back = head.locator('[data-ios-page-action="back"]');
         const add = head.locator('[data-ios-page-action="add"]');
         const pageHeading = head.getByRole('heading', { name: heading, exact: true });
         await pageHeading.waitFor();
-        if (detail === 'network-profiles') {
-          await expect.poll(() => pageHeading.evaluate(h => h === document.activeElement)).toBe(true);
-        }
         const pair = await request(previous, 'back');
         expect(pair.items.map((item: { kind: string }) => item.kind)).toEqual(['back', 'add']);
         expect(await back.isVisible() && await add.isVisible()).toBe(true);
@@ -731,23 +722,58 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('shared sheet focus in
         await detailForm.waitFor({ state: 'detached' });
         const restored = await request(close.id, 'back');
         expect(await present(restored.id)).toBe(true);
-        if (detail === 'network-profiles') {
-          await page.evaluate(() => (window as any).__nativeTabs.viewport(false, true, {
-            verticalBarSide: 'left', verticalBarLayout: { frame: { x: 0, y: 64, width: 80, height: 80 } },
-          }));
-          await back.waitFor();
-          expect(await add.isVisible()).toBe(true);
-          expect(await present(restored.id)).toBe(false);
-          await back.click();
-        } else {
-          await perform(restored.id, 'back');
-        }
+        await perform(restored.id, 'back');
         await head.waitFor({ state: 'detached' });
-        if (detail === 'network-profiles') {
-          await expect.poll(() => networksTab.evaluate(tab => tab === document.activeElement)).toBe(true);
-        }
         previous = restored.id;
       }
+
+      await dnsTab.waitFor();
+      expect(await dnsTab.getAttribute('aria-selected')).toBe('true');
+      await networksTab.click();
+      const scenesAdd = actions.getByRole('button', { name: 'New profile', exact: true });
+      const scenesForm = page.getByRole('dialog', { name: 'New network profile', exact: true });
+      await page.getByText('Network profiles', { exact: true }).first().waitFor();
+      expect(await networksTab.getAttribute('aria-selected')).toBe('true');
+      expect(await dnsTab.getAttribute('aria-selected')).toBe('false');
+      expect(await page.locator('.m-shell').getAttribute('data-navigation')).toBe('native');
+      expect(await page.locator('.mr-head[data-ios-page-layer]').count()).toBe(0);
+      expect(await actions.locator('button').count()).toBe(1);
+      const scenes = await request(previous, 'add', 1);
+      expect(scenes.items).toEqual([{ kind: 'add', label: 'New profile', disabled: false }]);
+      expect(await scenesAdd.count()).toBe(1);
+      expect(await present(scenes.id)).toBe(true);
+      expect(await scenesAdd.count()).toBe(0);
+      await page.getByText('Test network 12', { exact: true }).waitFor();
+      const scroll = page.locator('.m-scroll');
+      const scrollTop = await scroll.evaluate(el => {
+        el.scrollTo({ top: 80, behavior: 'instant' });
+        return el.scrollTop;
+      });
+      expect(scrollTop).toBeGreaterThan(0);
+      await perform(scenes.id, 'add');
+      await scenesForm.waitFor();
+      const scenesClose = await request(scenes.id, 'close');
+      expect(await present(scenesClose.id)).toBe(true);
+      await perform(scenesClose.id, 'close');
+      await scenesForm.waitFor({ state: 'detached' });
+      const restoredScenes = await request(scenesClose.id, 'add', 1);
+      expect(await present(restoredScenes.id)).toBe(true);
+      expect(await networksTab.getAttribute('aria-selected')).toBe('true');
+      expect(await scroll.evaluate(el => el.scrollTop)).toBe(scrollTop);
+
+      await page.setViewportSize({ width: portrait.width, height: portrait.height });
+      await page.evaluate(portrait => (window as any).__nativeTabs.viewport(false, true, portrait), portrait);
+      await scenesAdd.waitFor();
+      expect(await present(restoredScenes.id)).toBe(false);
+      await scenesAdd.click();
+      await scenesForm.getByRole('button', { name: 'Close', exact: true }).click();
+      await scenesForm.waitFor({ state: 'detached' });
+      await scenesAdd.waitFor();
+      expect(await networksTab.getAttribute('aria-selected')).toBe('true');
+      await dnsTab.click();
+      await networksTab.click();
+      expect(await networksTab.getAttribute('aria-selected')).toBe('true');
+      await scenesAdd.waitFor();
     } finally { await page.close(); }
   }, 20_000);
   it('takes over both resource actions together and restores their original Web buttons outside the native layout', async () => {

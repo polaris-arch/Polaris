@@ -114,7 +114,7 @@ const ROW_OK: NetworkProfileRowModel = {
   refs: '2 条流量规则、1 条 DNS 规则在用',
 };
 
-describe('② 二级页', () => {
+describe('② 场景列表', () => {
   it('读取态三档：加载中 / 读失败（带重试）/ 就绪（列表）', () => {
     expect(page({ loadState: 'loading' })).toContain('common.loading');
     const failed = page({ loadState: 'error' });
@@ -187,7 +187,7 @@ describe('③ 命中态（N4）：三态圆点 + 文案', () => {
     ['unknown', 'dot np-unknown', 'UNKNOWN'],
   ] as const;
 
-  it('二级页：给了命中态 ⇒ 圆点（形状/颜色类）+ 常驻文案；没给（停用 / 不可用）⇒ 一个圆点都不画', () => {
+  it('有命中态时显示圆点和文案，停用或不可用时不显示圆点', () => {
     for (const [state, cls, text] of STATES) {
       const html = page({ rows: [{ ...ROW_OK, match: { state, text } }] });
       expect(html, state).toContain(

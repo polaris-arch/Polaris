@@ -11,6 +11,12 @@ import type { ToastKind } from './layout/toast-queue';
 
 type IconProps = SVGProps<SVGSVGElement>;
 
+export const PlusIcon = (p: IconProps) => (
+  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8} aria-hidden="true" focusable="false" {...p}>
+    <path d="M12 5v14M5 12h14" />
+  </svg>
+);
+
 const toastStatusPaths: Record<ToastKind, string> = {
   ok: 'M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0ZM8 12l2.5 2.5L16 9',
   '': 'M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0ZM12 11v5m0-8h.01',
@@ -48,10 +54,11 @@ export const NavHomeIcon = (p: IconProps) => (
 );
 
 export const NavNodesIcon = (p: IconProps) => (
-  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8} {...p}>
-    <rect x="3" y="4" width="18" height="7" rx="1.5" />
-    <rect x="3" y="13" width="18" height="7" rx="1.5" />
-    <path d="M7 7.5h.01M7 16.5h.01" />
+  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8} aria-hidden="true" focusable="false" {...p}>
+    <path d="m7.5 10.5 9-4.5m-9 7.5 9 4.5" />
+    <circle cx="5" cy="12" r="3" />
+    <circle cx="19" cy="5" r="3" />
+    <circle cx="19" cy="19" r="3" />
   </svg>
 );
 

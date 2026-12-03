@@ -5,15 +5,16 @@ import { autoSelectChoice, autoSelectTargetLabel } from '@/domain/auto-select-ch
 import { autoSelectTarget } from '@/domain/auto-select-target';
 import { appRuleDisabled } from '@/components/screens/app-policy/app-policy-logic';
 /**
- * 移动端「规则」屏 —— 四合一入口（IA spec §1.2 / §2.2）。
+ * 移动端「分流」屏（IA spec §1.2 / §2.2）。
  *
- * 它收拢桌面的四个屏：`rules`(流量) + `dnsrules` + `apppolicy` + `resources`。
+ * 流量、DNS、网络场景、应用分流和资源共用这一入口。
  *
- * # 为什么是这四个，而不是「主题相近」
+ * # 各分段的引用关系
  *
- * 四者两两之间存在**双向的、已实现的**引用关系（收敛文档 §1.3）：
+ * 分段之间共享以下配置和引用关系（收敛文档 §1.3）：
  *  · 流量与 DNS **是同一个组件文件**：`RulesScreen.tsx:69` 收 `plane` prop，桌面拆成两个侧栏项
  *    只是因为竖侧栏放得下。折成两个分段是**还原**，不是合并。
+ *  · 流量与 DNS 规则都可引用同一批网络场景。
  *  · 应用分流写 `config.appRules`，而节点屏把 `customRules` 与 `appRules` **合起来**算
  *    「哪些节点被规则指名」；后端 route builder 也是并排消费。
  *  · 资源与规则是同一条引用关系的两端：规则行的「资源缺失」角标由资源集算，
@@ -21,7 +22,7 @@ import { appRuleDisabled } from '@/components/screens/app-policy/app-policy-logi
  *
  * # 容器 / 呈现分离
  *
- * 本文件**只做接线**：读 store、算派生量、发 IPC、持有屏级状态。四个分段是纯呈现组件，
+ * 本文件**只做接线**：读 store、算派生量、发 IPC、持有屏级状态。各分段是纯呈现组件，
  * 门可以拿夹具直接渲染它们 —— 「测方法体」与「测接线」是两件事，分开才各自测得动。
  *
  * # 复用的是逻辑，不是组件
@@ -38,7 +39,7 @@ import { appRuleDisabled } from '@/components/screens/app-policy/app-policy-logi
  * 便于对差。
  */
 
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactElement } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactElement } from 'react';
 import { useDismissableLayer } from '../../back-stack';
 import { setPushedPage, usePushedPage } from '../../MobileShell';
 import { navigateMobile } from '../../navigate';
@@ -106,12 +107,9 @@ import { ResourcesSegment, type ResourceRowModel, type ResourceSource } from './
 import { NetworkProfilesPage, type NetworkProfileRowModel } from './NetworkProfilesPage';
 import './rules-screen.css';
 
-type Segment = 'traffic' | 'dns' | 'apps' | 'resources';
-/**
- * 二级页（IA §1.2：DNS 服务器与分组从屏头溢出进入，不做第二层分段条）。
- * `network-profiles`：网络场景（spec §6.1 D13）—— 流量与 DNS 两个平面**同一个入口**、同一页。
- */
-const PUSHED_PAGES = ['dns-servers', 'dns-groups', 'network-profiles'] as const;
+type Segment = 'traffic' | 'dns' | 'network-profiles' | 'apps' | 'resources';
+/** 二级页（IA §1.2）：DNS 服务器与分组从 DNS 分段的「更多」进入。 */
+const PUSHED_PAGES = ['dns-servers', 'dns-groups'] as const;
 type PushedPage = (typeof PUSHED_PAGES)[number];
 const isPushedPage = (raw: string): raw is PushedPage =>
   (PUSHED_PAGES as readonly string[]).includes(raw);
@@ -168,17 +166,6 @@ export function MobileRulesScreen(): ReactElement {
 
   const [segment, setSegment] = useState<Segment>('traffic');
   const { page, setPage, pageLayer } = useRulesStack();
-  const profileEntry = useRef<HTMLButtonElement>(null);
-  const profileHeading = useRef<HTMLHeadingElement>(null);
-  const restoreProfileFocus = useRef(false);
-  useLayoutEffect(() => {
-    if (!restoreProfileFocus.current) return;
-    if (page === 'network-profiles') profileHeading.current?.focus();
-    if (page === null) {
-      restoreProfileFocus.current = false;
-      profileEntry.current?.focus();
-    }
-  }, [page]);
   const [sheetRuleId, setSheetRuleId] = useState<string | null>(null);
   const [sheetResId, setSheetResId] = useState<string | null>(null);
   /* DNS 服务器与分组共用屏头菜单。 */
@@ -1390,7 +1377,7 @@ export function MobileRulesScreen(): ReactElement {
     [dnsConfig, updateConfig, confirmTwice, tr, clearWriteError, reportWriteError],
   );
 
-  /* ═══════════ 二级页：网络场景（spec §6.1 / §6.2）═══════════ */
+  /* ═══════════ 网络场景（spec §6.1 / §6.2）═══════════ */
 
   /*
    * 场景集合的读与写同 DNS 资源那一条腿：`useConfig()` 漏斗（桌面 `NetworkProfilePanel` 同一条），
@@ -1635,7 +1622,7 @@ export function MobileRulesScreen(): ReactElement {
   const segments = [
     { id: 'traffic' as const, label: tr('mobileRules.seg.traffic'), count: trafficRows.length },
     { id: 'dns' as const, label: tr('mobileRules.seg.dns'), count: dnsRows.length },
-    { id: 'network-profiles' as const, label: tr('mobileRules.seg.networkProfiles'), ref: profileEntry },
+    { id: 'network-profiles' as const, label: tr('mobileRules.seg.networkProfiles') },
     { id: 'apps' as const, label: tr('mobileRules.seg.apps'), count: appSummary.total },
     { id: 'resources' as const, label: tr('mobileRules.seg.resources'), count: resItems.length },
   ];
@@ -1699,63 +1686,9 @@ export function MobileRulesScreen(): ReactElement {
     );
   }
 
-  if (page === 'network-profiles') {
-    return (
-      <section className="mr-screen" aria-label={tr('mobileNav.rules')}>
-        <div className="mr-top">
-          <div className="mr-head" data-ios-page-actions="" data-ios-page-layer={pageLayer} data-ios-page-id={page}>
-            <button
-              type="button"
-              className="mr-btn ghost icon m-detail-back"
-              data-ios-page-action="back"
-              aria-label={tr('mobileRules.back')}
-              onClick={() => setPage(null)}
-            >
-              <BackIcon />
-            </button>
-            <div className="mr-head-tx">
-              <div className="mr-card-h">
-                <h1 className="mr-title" ref={profileHeading} tabIndex={-1}>{tr('rules.networkProfile.title')}</h1>
-                <MobileInfo
-                  title={tr('rules.networkProfile.title')}
-                  details={tr('rules.networkProfile.intro')}
-                />
-              </div>
-            </div>
-            <div className="mr-acts">
-              {/* 新建场景（桌面列表弹窗脚上那颗「新建场景」）。编辑表单是表单宿主的一层。 */}
-              <button
-                type="button"
-                className="mr-btn flow icon"
-                data-ios-page-action="add"
-                aria-label={tr('rules.networkProfile.add')}
-                onClick={() => openMobileForm({ kind: 'network-profile' })}
-              >
-                <AddIcon />
-              </button>
-            </div>
-          </div>
-        </div>
-        <NetworkProfilesPage
-          t={tr}
-          loadState={dnsConfig != null ? 'ready' : configError != null ? 'error' : configLoading ? 'loading' : 'error'}
-          requestWifiPermission={mobileOs === 'android' && wifiPermissionGranted === false &&
-            networkProfiles.some((profile) => profile.enabled && profile.match?.ssids?.some(isValidSsid))
-            ? requestProfileWifiPermission : undefined}
-          rows={networkProfileRows}
-          onRetry={() => void reloadConfig()}
-          onToggle={toggleNetworkProfile}
-          onEdit={(id) => openMobileForm({ kind: 'network-profile', profileId: id })}
-          onDelete={requestDeleteNetworkProfile}
-          errorOf={errorOf}
-        />
-      </section>
-    );
-  }
-
   return (
     <section className="mr-screen" aria-label={tr('mobileNav.rules')}>
-      {/* 固定：屏头 + 吸在它下面的四路分段条（分段条是范围指示器，滚走了下面就读不出属于哪一段）。 */}
+      {/* 屏头与分段条一同吸顶，滚动时仍能看到当前分段。 */}
       <div className="mr-top">
         <div className="mr-head">
           <div className="mr-head-tx">
@@ -1777,6 +1710,17 @@ export function MobileRulesScreen(): ReactElement {
                   <AddIcon />
                 </button>
               </>
+            )}
+            {segment === 'network-profiles' && (
+              <button
+                type="button"
+                className="mr-btn flow icon"
+                data-ios-page-action="add"
+                aria-label={tr('rules.networkProfile.add')}
+                onClick={() => openMobileForm({ kind: 'network-profile' })}
+              >
+                <AddIcon />
+              </button>
             )}
             {/* 两个规则页可添加规则，DNS 还提供服务器与分组入口。 */}
             {(segment === 'traffic' || segment === 'dns') && (
@@ -1814,12 +1758,7 @@ export function MobileRulesScreen(): ReactElement {
             setHeadSheet(false);
             setSheetRuleId(null);
             setSheetResId(null);
-            if (id === 'network-profiles') {
-              restoreProfileFocus.current = true;
-              setPage(id);
-            } else {
-              setSegment(id);
-            }
+            setSegment(id);
           }}
           label={tr('mobileNav.rules')}
         />
@@ -1856,6 +1795,31 @@ export function MobileRulesScreen(): ReactElement {
           systemPaneAbsentReason={tr('mobileRules.dnsSystemPaneAbsent')}
           errorOf={errorOf}
         />
+      )}
+
+      {segment === 'network-profiles' && (
+        <>
+          <div className="mr-card-h">
+            <span>{tr('rules.networkProfile.title')}</span>
+            <MobileInfo
+              title={tr('rules.networkProfile.title')}
+              details={tr('rules.networkProfile.intro')}
+            />
+          </div>
+          <NetworkProfilesPage
+            t={tr}
+            loadState={dnsConfig != null ? 'ready' : configError != null ? 'error' : configLoading ? 'loading' : 'error'}
+            requestWifiPermission={mobileOs === 'android' && wifiPermissionGranted === false &&
+              networkProfiles.some((profile) => profile.enabled && profile.match?.ssids?.some(isValidSsid))
+              ? requestProfileWifiPermission : undefined}
+            rows={networkProfileRows}
+            onRetry={() => void reloadConfig()}
+            onToggle={toggleNetworkProfile}
+            onEdit={(id) => openMobileForm({ kind: 'network-profile', profileId: id })}
+            onDelete={requestDeleteNetworkProfile}
+            errorOf={errorOf}
+          />
+        </>
       )}
 
       {segment === 'apps' && (

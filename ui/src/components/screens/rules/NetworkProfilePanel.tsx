@@ -21,7 +21,7 @@ import {
 import { useDialogStore } from '@/components/dialogs/dialog-store';
 import { Modal } from '@/components/dialogs/Modal';
 import { InfoIcon } from '@/components/InfoIcon';
-import { NetworkProfileIcon } from '@/components/Icons';
+import { NetworkProfileIcon, PlusIcon } from '@/components/Icons';
 import { useConfig, type UseConfigResult } from '../settings/use-config';
 import { ListEditor } from '../settings/ListEditor';
 import { Spinner, Switch, TextInput } from '../settings/Primitives';
@@ -193,7 +193,8 @@ export default function NetworkProfilesScreen() {
         <div className="acts">
           <button type="button" className="btn flow" disabled={!config || loading || !!error}
             onClick={() => open({ kind: 'network-profile' })}>
-            {t('rules.networkProfile.add')}
+              <PlusIcon />
+              <span>{t('common.add')}</span>
           </button>
         </div>
       </div>

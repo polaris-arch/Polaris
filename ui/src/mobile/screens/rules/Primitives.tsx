@@ -40,7 +40,7 @@
  * 判据在 `rules-screen.test.tsx`：本目录源码里出现 `data-tip` 即红。
  */
 
-import { useEffect, useRef, useState, type ReactElement, type ReactNode, type Ref } from 'react';
+import { useEffect, useRef, useState, type ReactElement, type ReactNode } from 'react';
 import { useDismissableLayer } from '../../back-stack';
 import { SheetHeading } from '../../SheetHeading';
 import { useSheetFocus } from '../../use-sheet-focus';
@@ -445,7 +445,7 @@ export function ProgressBar({ ratio, label }: { ratio: number; label: string }):
 
 /* ═══════════ 分段条 / 二选一 / 开关 / 搜索 ═══════════ */
 
-export type SegmentItem<T extends string> = { id: T; label: string; count?: number; ref?: Ref<HTMLButtonElement> };
+export type SegmentItem<T extends string> = { id: T; label: string; count?: number };
 
 /** `segmented-tabs`（桌面 `.sub-tabs`）：横向可滚，每项 ≥48 高，计数徽标与下划线不变。 */
 export function SegmentedTabs<T extends string>({
@@ -464,7 +464,6 @@ export function SegmentedTabs<T extends string>({
       {items.map((item) => (
         <button
           key={item.id}
-          ref={item.ref}
           type="button"
           role="tab"
           className="mr-seg-item"

@@ -1,5 +1,5 @@
 /*
- * 移动端「规则」屏样式（F3）。四合一：流量 · DNS · 应用 · 资源。
+ * 移动端「分流」屏样式（F3）。流量 · DNS · 场景 · 应用 · 资源。
  *
  * 规格：`~/docs/polaris/design/mobile-kit/component-specs/information-architecture.md` §2.2 / §3；
  * 设计文档：`~/docs/polaris/design/polaris-mobile-screen-rules-2026-09-04.md`。
@@ -38,7 +38,7 @@
 }
 
 /*
- * 屏头与分段条共用一个吸顶块。IA §2.2「Fixed / sticky」：屏头固定，四路分段条吸在它下面
+ * 屏头与分段条共用一个吸顶块。IA §2.2「Fixed / sticky」：屏头固定，分段条吸在它下面
  * （它是**范围指示器** —— 分段标签滚走后，下面的内容读不出属于哪一段）。
  *
  * 负外边距把它撑回 `.m-page` 的页边距之外：不撑的话，吸顶时内容会从左右两条缝里穿过去。

@@ -24,6 +24,7 @@ import {
   NavHomeIcon,
   NavNodesIcon,
   NavRulesIcon,
+  DnsServerIcon,
   NetworkProfileIcon,
   NavAppPolicyIcon,
   NavResourcesIcon,
@@ -47,7 +48,7 @@ const NAV_HOME: NavDef[] = [
 ];
 const NAV_ROUTING: NavDef[] = [
   { key: 'rules', Icon: NavRulesIcon, labelKey: 'sidebar.rules' },
-  { key: 'dnsrules', Icon: NavRulesIcon, labelKey: 'sidebar.dns' },
+  { key: 'dnsrules', Icon: DnsServerIcon, labelKey: 'sidebar.dns' },
   { key: 'networkprofiles', Icon: NetworkProfileIcon, labelKey: 'rules.networkProfile.title' },
   { key: 'apppolicy', Icon: NavAppPolicyIcon, labelKey: 'sidebar.appPolicy' },
   { key: 'resources', Icon: NavResourcesIcon, labelKey: 'sidebar.ruleResources' },
@@ -76,6 +77,7 @@ function NavItem({
       type="button"
       onClick={onClick}
       aria-current={active ? 'page' : undefined}
+      aria-label={collapsed ? label : undefined}
       // 折叠态才补 tooltip（展开态文字可见，无需）。**方向锁右**（原型 :3088 `dataset.tipSide='right'`）：
       // 默认的 top 会让 tip 压在侧栏自身的上一个导航项上——折叠态图标间距小，正是原生 title
       // （方向不可控、跟随鼠标）在这里最难受的地方。

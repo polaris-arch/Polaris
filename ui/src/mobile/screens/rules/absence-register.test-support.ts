@@ -338,12 +338,12 @@ export const RULES_PARITY: ScreenParityRegister = {
     {
       id: 'NetworkProfilePanel.tsx|k:rules.networkProfile.add',
       disposition: { kind: 'ported', mobile: { file: 'ui/src/mobile/screens/rules/RulesScreen.tsx', mustContain: "aria-label={tr('rules.networkProfile.add')}" } },
-      note: '新建场景。二级页屏头的 `+`（与 DNS 服务器 / 分组二级页同一位置），开表单宿主的 `network-profile` 那一层。',
+      note: '场景分段屏头的 `+` 打开 `network-profile` 表单。',
     },
     {
       id: 'NetworkProfilePanel.tsx|k:common.edit',
       disposition: { kind: 'ported', mobile: { file: 'ui/src/mobile/screens/rules/RulesScreen.tsx', mustContain: "openMobileForm({ kind: 'network-profile', profileId: id })" } },
-      note: '编辑一个场景。二级页每一行一颗「编辑」，开同一张表单（带 `profileId`）。',
+      note: '场景列表的「编辑」打开同一张表单（带 `profileId`）。',
     },
     {
       id: 'NetworkProfilePanel.tsx|f:confirmTwice',
@@ -359,7 +359,7 @@ export const RULES_PARITY: ScreenParityRegister = {
     {
       id: 'NetworkProfilePanel.tsx|k:common.retry',
       disposition: { kind: 'ported', mobile: { file: 'ui/src/mobile/forms/NetworkProfileFormPanel.tsx', mustContain: '() => void cfg.reload()' } },
-      note: '读取失败后的「重试」。移动端表单那层与二级页各一颗（后者 `NetworkProfilesPage` 的 `onRetry`），都落到 `useConfig().reload`。',
+      note: '读取失败后的「重试」。移动端表单与场景列表各有一颗，都调用 `useConfig().reload`。',
     },
     
     {
@@ -561,7 +561,7 @@ export const RULES_PARITY: ScreenParityRegister = {
     {
       id: 'ConfigShell',
       disposition: { kind: 'ported', mobile: { file: 'ui/src/mobile/forms/NetworkProfileFormPanel.tsx', mustContain: 'if (cfg.config === null) {' } },
-      note: '读取态外壳（加载中 / 读失败带重试）。移动端表单那层与二级页各有一份同形分支。',
+      note: '读取态外壳（加载中 / 读失败带重试）。移动端表单和场景列表都覆盖这两种读取状态。',
     },
     {
       id: 'Field',
@@ -571,12 +571,12 @@ export const RULES_PARITY: ScreenParityRegister = {
     {
       id: 'MatchDot',
       disposition: { kind: 'ported', mobile: { file: 'ui/src/mobile/screens/rules/RuleRow.tsx', mustContain: '<MatchDot match={badge.match} label={matchText} />' } },
-      note: '命中态圆点（N4，内核 canary 的结果；命中 / 未命中 / 未知三态，未知是空心圆）。组件本身两端共用（`components/screens/rules/MatchDot.tsx`），移动端画在规则行徽标里与场景二级页每行的命中态行首；桌面的 `.dot` 样式不进移动链，`rules-screen.css` 限定 `.mr-row` 同值重画。',
+      note: '命中态圆点（N4，内核 canary 的结果；命中 / 未命中 / 未知三态，未知是空心圆）。组件本身两端共用（`components/screens/rules/MatchDot.tsx`），移动端画在规则行徽标里与场景列表的命中态行首；桌面的 `.dot` 样式不进移动链，`rules-screen.css` 限定 `.mr-row` 同值重画。',
     },
     {
       id: 'MatchLine',
       disposition: { kind: 'ported', mobile: { file: 'ui/src/mobile/screens/rules/NetworkProfilesPage.tsx', mustContain: '<MatchDot match={row.match.state} label={row.match.text} />' } },
-      note: '场景列表行的命中态一行（圆点 + 文案）。移动端二级页每行同一行（`mr-note mr-np-match`），取值同桌面 `profileRowStatus(...).match`：只在探测源可用时出现；拿不到后端结果 / 核未运行 / 网络刚变化 ⇒「未知」，不猜。',
+      note: '场景列表的圆点和命中文案位于同一行（`mr-note mr-np-match`），取值同桌面 `profileRowStatus(...).match`：只在探测源可用时出现；拿不到后端结果 / 核未运行 / 网络刚变化 ⇒「未知」，不猜。',
     },
     {
       id: 'NetworkProfilePill',

@@ -22,7 +22,7 @@ import { useTranslation } from 'react-i18next';
 import { useNavStore } from '@/store/nav-store';
 import type { SettingsScreen } from '@/store/nav-store';
 import { cn } from '@/lib/utils';
-import { ChevronLeftIcon, NavNodesIcon } from '@/components/Icons';
+import { ChevronLeftIcon, DnsServerIcon } from '@/components/Icons';
 import type { ReactNode } from 'react';
 
 /** 设置子页导航项定义（对齐原型 .set-nav[data-set]）。 */
@@ -106,7 +106,7 @@ function settingsGroups(
       header: t('settings.nav.groupNetStack'),
       items: [
         { key: 'network', label: t('settings.nav.network'), Icon: IconNetwork },
-        { key: 'dns', label: t('sidebar.dns'), Icon: NavNodesIcon },
+        { key: 'dns', label: t('sidebar.dns'), Icon: DnsServerIcon },
         { key: 'tun', label: 'TUN', Icon: IconTun },
       ],
     },
