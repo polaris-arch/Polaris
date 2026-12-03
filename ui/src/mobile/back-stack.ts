@@ -156,10 +156,10 @@ export function topDismissableKey(): string | undefined {
   return undefined;
 }
 
-/** A gesture may only dismiss the layer that owned Back when it began. */
-export function captureTopDismissal(): (() => void) | undefined {
+/** Capture Back for the current layer, optionally requiring a particular owner. */
+export function captureTopDismissal(owner?: string): (() => void) | undefined {
   const top = layers[layers.length - 1];
-  if (!top) return;
+  if (!top || (owner !== undefined && top.key !== owner)) return;
   return () => {
     if (layers[layers.length - 1] === top) dismissTop();
   };

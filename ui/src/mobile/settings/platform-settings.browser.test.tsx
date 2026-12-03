@@ -1,5 +1,5 @@
 import path from 'node:path';
-import { chromium, type Browser, type Page } from '@playwright/test';
+import { chromium, type Browser, type Locator, type Page } from '@playwright/test';
 import { createServer, type ViteDevServer } from 'vite';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
@@ -516,7 +516,12 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile platform setti
         }
         await input.send('Input.dispatchTouchEvent', { type: cancelled ? 'touchCancel' : 'touchEnd', touchPoints: [] });
       };
-      await page.goto(origin + '/__platform-settings?os=ios&page=duo-detail');
+      const rtlFormEdge = async (form: Locator) => {
+        const header = await form.locator('.m-form-head').boundingBox();
+        if (!header) throw new Error('Expected a visible form header');
+        return () => swipe(386, header.y + header.height / 2, -110);
+      };
+      await page.goto(origin + '/__platform-settings?os=ios&page=duo-detail&listFixture');
       const general = page.locator('[data-push="general"]');
       const back = page.getByRole('button', { name: 'Back', exact: true });
       await general.waitFor();
@@ -559,30 +564,54 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile platform setti
       await swipe(4, 200, 110);
       await general.waitFor({ timeout: 2_000 });
 
+      await page.evaluate(() => { document.documentElement.dir = 'rtl'; });
       await page.getByRole('button', { name: 'Routing', exact: true }).tap();
       const networks = page.getByRole('tab', { name: 'Networks', exact: true });
       await networks.tap();
       const add = page.getByRole('button', { name: 'New profile', exact: true });
-      await page.evaluate(() => { document.documentElement.dir = 'rtl'; });
-      await swipe(4, 200, 110);
-      expect(await add.isVisible()).toBe(true);
-
       await add.tap();
       const form = page.getByRole('dialog', { name: 'New network profile', exact: true });
       const name = form.locator('#mnp-name');
       await name.fill('Keep this draft');
-      const panel = await form.locator('.m-form-panel').boundingBox();
-      expect(panel).not.toBeNull();
-      await swipe(panel!.x + panel!.width - 8, panel!.y + panel!.height / 2, -110);
+      await name.blur();
+      const swipeNetworkForm = await rtlFormEdge(form);
       const confirm = page.getByRole('dialog', { name: 'Discard changes?', exact: true });
-      await confirm.getByRole('button', { name: 'Cancel', exact: true }).tap();
+      const cancel = confirm.getByRole('button', { name: 'Cancel', exact: true });
+      const discard = confirm.getByRole('button', { name: 'Discard', exact: true });
+      await swipeNetworkForm();
+      await confirm.waitFor({ timeout: 2_000 });
+      await swipeNetworkForm();
+      expect(await confirm.count()).toBe(1);
+      expect(await confirm.isVisible()).toBe(true);
+      await cancel.tap();
       expect(await name.inputValue()).toBe('Keep this draft');
-      await form.getByRole('button', { name: 'Cancel', exact: true }).tap();
-      await confirm.getByRole('button', { name: 'Discard', exact: true }).tap();
+      await swipeNetworkForm();
+      await discard.tap();
+      await form.waitFor({ state: 'detached' });
       await add.waitFor();
       await swipe(386, 200, -110);
+      expect(await networks.getAttribute('aria-selected')).toBe('true');
+      expect(await add.isVisible()).toBe(true);
+
+      await page.getByRole('tab', { name: /^DNS/ }).tap();
+      await page.getByRole('button', { name: 'More', exact: true }).tap();
+      await page.getByRole('dialog').getByRole('button', { name: 'DNS Servers', exact: true }).tap();
+      const dnsAdd = page.getByRole('button', { name: 'Add DNS server', exact: true });
+      await dnsAdd.tap();
+      const dnsForm = page.getByRole('dialog', { name: 'Add DNS server', exact: true });
+      const dnsName = dnsForm.locator('#mdsf-name');
+      await dnsName.fill('Keep this DNS draft');
+      await dnsName.blur();
+      const swipeDnsForm = await rtlFormEdge(dnsForm);
+      await swipeDnsForm();
+      await cancel.tap();
+      expect(await dnsName.inputValue()).toBe('Keep this DNS draft');
+      await swipeDnsForm();
+      await discard.tap();
+      await dnsForm.waitFor({ state: 'detached' });
+      expect(await dnsAdd.isVisible()).toBe(true);
+      await swipe(386, 200, -110);
       await networks.waitFor({ timeout: 2_000 });
-      expect(await add.isVisible()).toBe(false);
     } finally { await page.close(); }
   }, 15_000);
 
@@ -613,10 +642,11 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile platform setti
       await ask.tap();
       await ask.waitFor({ state: 'detached' });
       expect(await page.evaluate('window.__platformSettings.wifiRequests')).toBe(2);
-      await page.getByRole('button', { name: 'Back', exact: true }).tap();
-      await expect.poll(() => networks.evaluate(tab => tab === document.activeElement)).toBe(true);
+      await tabs.getByRole('tab', { name: /^Traffic\b/ }).tap();
+      expect(await networks.getAttribute('aria-selected')).toBe('false');
       await networks.tap();
-      await page.getByRole('heading', { name: 'Network profiles', exact: true }).waitFor();
+      expect(await networks.getAttribute('aria-selected')).toBe('true');
+      await page.getByText('New Office Wi-Fi', { exact: true }).waitFor();
       expect(await ask.count()).toBe(0);
       expect(await page.evaluate('window.__platformSettings.wifiRequests')).toBe(2);
     } finally { await page.close(); }

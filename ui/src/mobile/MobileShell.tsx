@@ -129,7 +129,7 @@ function isEdgeSwipeTarget(target: Element): boolean {
   return true;
 }
 
-function listenForIosDetailBack(page: HTMLElement): () => void {
+function listenForIosDetailBack(page: HTMLElement, pushed: boolean): () => void {
   const root = document.documentElement;
   const controller = new AbortController();
   const options = { passive: true, signal: controller.signal };
@@ -155,7 +155,13 @@ function listenForIosDetailBack(page: HTMLElement): () => void {
     if (edge < 0 || edge > 24 || !(target instanceof Element) || !isEdgeSwipeTarget(target)) return;
     const scope = target.closest('[role="dialog"], dialog') ?? page;
     if (hasDraft(scope)) return;
-    const dismiss = captureTopDismissal();
+    let owner: string | undefined;
+    if (!pushed) {
+      if (!scope.matches('.m-form-layer:not([data-compact])') || !target.closest('.m-form-panel')) return;
+      owner = scope.querySelector<HTMLElement>('[data-ios-page-action="close"]')?.dataset.iosPageLayer;
+      if (!owner) return;
+    }
+    const dismiss = captureTopDismissal(owner);
     if (dismiss) start = { touch, dir, scope, dismiss };
   }, options);
   document.addEventListener('touchmove', event => {
@@ -309,7 +315,7 @@ export function MobileShell({
   const pushed = pushedPage !== null && !(active === 'settings' && twoPaneSettings);
   useLayoutEffect(() => {
     const page = pageRef.current;
-    if (page && pushed && !locked && document.documentElement.dataset.mobileOs === 'ios') return listenForIosDetailBack(page);
+    if (page && !locked && document.documentElement.dataset.mobileOs === 'ios') return listenForIosDetailBack(page, pushed);
   }, [active, locked, pushed, pushedPage]);
   const rail = useSyncExternalStore(subscribeNativeRail, nativeRail, () => 'none');
 
