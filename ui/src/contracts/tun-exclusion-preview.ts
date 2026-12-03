@@ -11,6 +11,8 @@ export interface TunExclusionNote {
   /** `warn` / `info` / … —— 前端按它选样式，不解析文案。 */
   level: string;
   message: string;
+  /** Count from the Linux builder's ignored inbound exclusions warning. */
+  linuxIgnoredInboundCount?: number;
 }
 
 export interface TunExclusionPreview {

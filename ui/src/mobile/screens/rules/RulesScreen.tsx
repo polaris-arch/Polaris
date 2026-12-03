@@ -1770,7 +1770,6 @@ export function MobileRulesScreen(): ReactElement {
           modeInactive={modeInactive}
           regionRouting={effectiveRegionRouting(config ?? {})}
           onRegionChange={(next) => void handleRegionChange(next)}
-          isSmartMode={isSmartMode}
           onBackToSmart={() => void handleBackToSmart()}
           rows={trafficRows}
           meshInfo={servers.some(isMeshNode) ? <MobileInfo

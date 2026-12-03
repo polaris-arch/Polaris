@@ -341,7 +341,9 @@ export function RuleRow(props: RuleRowProps): ReactElement {
    * 聚合成一句「本行有 2 个问题」等于把用户又推回去猜是哪两个。
    */
   const notes: Array<{ id: string; text: string; warn?: boolean }> = [];
-  if (routeInactive) notes.push({ id: 'route-inactive', text: t('rules.routeInactiveHint') });
+  const dnsActive = dns != null && rule.enabled !== false && dns.enabled !== false;
+  const routeInactiveHint = routeInactive ? t(dnsActive ? 'rules.routeInactiveHint' : 'rules.modeWarn') : undefined;
+  if (routeInactiveHint && dnsActive) notes.push({ id: 'route-inactive', text: routeInactiveHint });
   if (stagedOnly) notes.push({ id: 'staged', text: t('home.stagedOnlyHint') });
   if (hasMeshOverlap) notes.push({ id: 'mesh', text: t(meshOverlapPrevious
     ? 'mobileMeshRouteEvidence.possibleRuleOverlapPrevious'
@@ -601,6 +603,7 @@ export function RuleRow(props: RuleRowProps): ReactElement {
                     ` → ${targetNodeName ?? t('rules.targetDefaultProxy')}`}
                 </div>
               )}
+              {routeInactiveHint && <div>{routeInactiveHint}</div>}
               {badge?.state === 'ok' && (
                 <div>
                   {t('rules.networkProfile.badgeTipNoSource', { name: badge.name })}

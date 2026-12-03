@@ -14,9 +14,9 @@ vi.mock('react-i18next', () => ({
 
 const { GeoCard } = await import('./GeoCard');
 
-function markup(routing: RegionRoutingConfig, isSmartMode = true): string {
+function markup(routing: RegionRoutingConfig): string {
   return renderToStaticMarkup(
-    <GeoCard regionRouting={routing} onChange={() => {}} isSmartMode={isSmartMode} />
+    <GeoCard regionRouting={routing} onChange={() => {}} />
   );
 }
 
@@ -64,22 +64,5 @@ describe('GeoCard 关态收起', () => {
 
   it('优先级流程条与关态无关，恒在（讲的是全局链，非地区分流参数）', () => {
     expect(markup(off)).toContain('rl-chain-flow');
-  });
-});
-
-describe('GeoCard「仅智能分流生效」提示', () => {
-  const on: RegionRoutingConfig = { enabled: true, region: 'cn', reverse: false };
-
-  it('非智能模式 → 出提示', () => {
-    expect(markup(on, false)).toContain('rules.regionRoutingSmartOnly');
-  });
-
-  it('智能模式 → 不出（恒真的话 = 常驻噪音）', () => {
-    // 变异守卫：去掉 `!isSmartMode &&` 守卫 → 本条转红。
-    expect(markup(on, true)).not.toContain('rules.regionRoutingSmartOnly');
-  });
-
-  it('主说明句里不再硬编码「仅智能分流模式生效」尾巴', () => {
-    expect(tipKeyOf(on)).toBe('rules.regionRoutingSub');
   });
 });

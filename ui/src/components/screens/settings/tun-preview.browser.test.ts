@@ -13,10 +13,11 @@ import { useAppStore, useEffectiveConfig } from '/src/store/app-store';
 import { useStagedConfigStore } from '/src/store/staged-config-store';
 import { configBaseVersion } from '/src/lib/staged-config';
 import { api } from '/src/ipc';
-import i18n, { i18nReady } from '/src/i18n';
+import i18n, { i18nReady, syncLanguageChoice } from '/src/i18n';
 await i18nReady; await i18n.changeLanguage('en-US');
 const config={servers:[],trafficRules:[],appRules:[],bypassLANList:[],tunConfig:{inboundExcludeCidrs:[],macFilterList:[],mtu:1500},dnsConfig:{},neighborDomains:[]};
 const test=window.__n1={ready:false,commits:0,calls:[],pending:[],conflictCalls:0,conflictPending:[],writes:[],replies:[],hold:false};
+test.language=syncLanguageChoice;
 api.config.tunExclusionPreview=()=>{test.calls.push(structuredClone(useAppStore.getState().config));return new Promise(resolve=>test.pending.push(resolve));};
 api.config.meshRouteReport=async()=>null;api.config.tunnelConflictReport=()=>{test.conflictCalls++;return new Promise((resolve,reject)=>test.conflictPending.push({resolve,reject}));};api.config.coexSnapshot=async()=>null;api.config.setStagedPending=async()=>{};
 useAppStore.setState({config,servers:[],proxyStatus:{running:false},tailscaleStatuses:{}});
@@ -92,6 +93,93 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('N1 real component tra
     browser = await chromium.launch({ headless: true, executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH });
   }, 30_000);
   afterAll(async () => { await browser?.close(); await server?.close(); });
+
+  it('shows Linux inbound guidance until the current preview reports the ignored ranges', async () => {
+    const page = await browser.newPage();
+    const pageErrors: string[] = [];
+    try {
+      await openFixture(page, pageErrors);
+      await page.addStyleTag({ path: path.join(root, 'src/styles/components.css') });
+      await page.evaluate(() => {
+        document.documentElement.dataset.os = 'lin';
+        (window as any).__n1.restart(1);
+      });
+      const fold = page.locator('#fold-inbound-exclude');
+      const editorWarning = fold.locator('#inbound-lin-warn');
+      await fold.locator('summary').click();
+      await editorWarning.waitFor({ state: 'visible' });
+
+      await page.waitForFunction(() => (window as any).__n1.pending.length > 0);
+      const emptyPreviewRequests = await page.evaluate(() => {
+        const pending = (window as any).__n1.pending;
+        pending.at(-1)({ tunActive: true, effective: [], notes: [] });
+        return pending.length;
+      });
+      await page.getByText('No ranges are excluded in this preview.', { exact: true }).waitFor();
+      expect(await editorWarning.isVisible()).toBe(true);
+
+      await fold.getByRole('button', { name: 'Add subnet' }).click();
+      const row = fold.getByRole('textbox', { name: 'CIDR' });
+      await row.fill('192.0.2.0/24');
+      await row.press('Enter');
+      await page.waitForFunction(() =>
+        (window as any).__n1.calls.at(-1)?.tunConfig.inboundExcludeCidrs[0] === '192.0.2.0/24');
+      await page.waitForFunction((previous) => (window as any).__n1.pending.length > previous, emptyPreviewRequests);
+      expect(await editorWarning.isVisible()).toBe(true);
+
+      const nextPreview = async (startTime: number) => {
+        const previous = await page.evaluate(() => (window as any).__n1.pending.length);
+        await page.evaluate((time) => (window as any).__n1.restart(time), startTime);
+        await page.waitForFunction((count) => (window as any).__n1.pending.length > count, previous);
+      };
+      const legacy = 'Linux：已忽略 1 条声明段。';
+      const other = 'Another exclusion was dropped';
+      await page.evaluate(([legacy, other]) => (window as any).__n1.pending.at(-1)({
+        tunActive: true, effective: [], notes: [
+          { level: 'warn', message: legacy }, { level: 'warn', message: other },
+        ],
+      }), [legacy, other]);
+      await page.getByText(legacy, { exact: true }).waitFor();
+      expect(await editorWarning.isVisible()).toBe(true);
+
+      await nextPreview(2);
+      await page.evaluate(([legacy, other]) => (window as any).__n1.pending.at(-1)({
+        tunActive: true, effective: [], notes: [
+          { level: 'warn', message: legacy, linuxIgnoredInboundCount: 1 },
+          { level: 'warn', message: other },
+        ],
+      }), [legacy, other]);
+      for (const [language, guidance, count] of [
+        ['en-US', 'Linux saves this setting', 'Configured ranges ignored: 1.'],
+        ['zh-CN', 'Linux 会保存此设置', '已忽略 1 条声明网段。'],
+        ['zh-TW', 'Linux 會儲存此設定', '已忽略 1 條宣告網段。'],
+        ['ru', 'Linux сохраняет эту настройку', 'Число проигнорированных диапазонов: 1.'],
+        ['fa', 'لینوکس این تنظیم را ذخیره می‌کند', 'تعداد محدوده‌های نادیده‌گرفته‌شده: 1.'],
+      ]) {
+        await page.evaluate((locale) => (window as any).__n1.language(locale), language);
+        const localizedWarning = page.getByText(count);
+        await localizedWarning.waitFor();
+        expect(await localizedWarning.textContent()).toContain(guidance);
+        expect(await page.getByText(other, { exact: true }).isVisible()).toBe(true);
+        expect(await page.getByText(legacy, { exact: true }).isVisible()).toBe(false);
+        expect(await editorWarning.isVisible()).toBe(false);
+      }
+      await page.evaluate(() => (window as any).__n1.language('en-US'));
+      const ignored = page.getByText('Configured ranges ignored: 1.');
+      await ignored.waitFor();
+      expect(await row.inputValue()).toBe('192.0.2.0/24');
+      await fold.locator('summary').click();
+      expect(await ignored.isVisible()).toBe(true);
+      await fold.locator('summary').click();
+
+      await nextPreview(3);
+      await editorWarning.waitFor({ state: 'visible' });
+      expect(await ignored.isVisible()).toBe(false);
+      await page.evaluate(() => (window as any).__n1.pending.at(-1)({ tunActive: false, effective: [], notes: [] }));
+      await page.getByText('TUN is not enabled in this configuration; exclusions do not apply.', { exact: true }).waitFor();
+      expect(await editorWarning.isVisible()).toBe(true);
+    } finally { await page.close(); expect(pageErrors).toEqual([]); }
+  }, 10_000);
 
   it('submits only the completed desktop TUN list on blur, Enter or delete', async () => {
     const page = await browser.newPage();

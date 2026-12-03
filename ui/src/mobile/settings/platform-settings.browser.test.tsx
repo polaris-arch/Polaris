@@ -972,7 +972,7 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile platform setti
     } finally { await page.close(); }
   }, 10_000);
 
-  it('iOS app rows retain all routing policies and describe domain/IP matching without VPN exclusion promises', async () => {
+  it('iOS app cards and rows share the platform explanation and keep it available in the policy dialog', async () => {
     const page = await browser.newPage();
     const pageErrors: string[] = [];
     page.on('pageerror', error => { if (pageErrors.length < 12) pageErrors.push(error.message); });
@@ -1002,7 +1002,7 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile platform setti
       await card.waitFor();
       expect(await appsTab.getAttribute('aria-selected')).toBe('true');
       expect(await card.count()).toBe(1);
-      at('read the YouTube card title and matching summary');
+      at('read the YouTube card and the single page-level matching summary');
       expect(await card.locator('.mr-row-title').textContent()).toBe('YouTube');
       const platformGutters = await page.locator('.rc-app-platform').evaluate(element => {
         const outer = element.getBoundingClientRect();
@@ -1010,9 +1010,9 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile platform setti
         return [info.left - outer.left, outer.right - info.right];
       });
       expect(platformGutters).toEqual([13, 13]);
-      const matching = card.locator('.rc-app-match');
-      expect(await matching.textContent()).toBe('Domain / IP only · resource required');
-      expect(await card.locator('details.rc-app-match').count()).toBe(0);
+      const matching = 'Domain / IP only · resource required';
+      expect(await card.locator('.rc-app-match').count()).toBe(0);
+      expect(await page.getByText(matching, { exact: true }).count()).toBe(1);
       at('open the shared iOS matching help');
       await page.locator('.rc-app-platform .m-info-trigger').click();
       const help = page.locator('.m-info-layer');
@@ -1031,11 +1031,29 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile platform setti
       }
       at('verify the fixture Direct policy is selected');
       expect(await policies.getByRole('option', { name: 'Direct', exact: true }).getAttribute('aria-selected')).toBe('true');
+      at('open matching help from inside the policy dialog');
+      expect(await policies.getByText(matching, { exact: true }).count()).toBe(1);
+      await policies.locator('.m-info-trigger').click();
+      await help.waitFor();
+      expect(await help.textContent()).toContain('iOS');
+      await page.keyboard.press('Escape');
+      await help.waitFor({ state: 'detached' });
+      expect(await policies.isVisible()).toBe(true);
       const close = policies.getByRole('button', { name: 'Close', exact: true });
       expect(await close.getAttribute('data-ios-page-layer')).toBeTruthy();
       await close.click();
       await policies.waitFor({ state: 'detached' });
       expect(await card.getByRole('button', { name: 'YouTube · Policy', exact: true }).innerText()).toBe('Direct');
+
+      at('switch to the list and verify the shared summary and row action');
+      await page.locator('.rc-app-controls').getByRole('button', { name: 'List', exact: true }).click();
+      const row = page.locator('.rc-app-list-row').filter({ hasText: 'YouTube' });
+      await row.waitFor();
+      expect(await row.locator('.rc-app-match').count()).toBe(0);
+      expect(await page.getByText(matching, { exact: true }).count()).toBe(1);
+      await row.getByRole('button', { name: 'YouTube · Policy', exact: true }).click();
+      await policies.waitFor();
+      await close.click();
     } catch (error) {
       const snapshot = await page.locator('body').evaluate(body => ({
         platform: document.documentElement.dataset.mobileOs,

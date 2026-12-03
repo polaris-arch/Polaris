@@ -102,6 +102,23 @@ pub const fn loopback_inbounds_require_auth(platform: Platform) -> bool {
 
 /// 生成 sing-box inbounds。上游 `buildInbounds`。
 pub fn build_inbounds(config: &UserConfig, deps: &InboundsDeps) -> Vec<Inbound> {
+    build_inbounds_with_linux_inbound_notice(config, deps, |count| {
+        (deps.log)(LogLevel::Warn, &linux_ignored_inbound_message(count));
+    })
+}
+
+pub(super) fn linux_ignored_inbound_message(count: usize) -> String {
+    format!(
+        "Linux：服务端回包已由内核策略路由天然保护，「连入来源排除」不生效且会重新触发路由表分解引入回归，已忽略 {count} 条声明段。"
+    )
+}
+
+/// The preview receives the ignored count from the same branch that logs it during a normal build.
+pub(super) fn build_inbounds_with_linux_inbound_notice(
+    config: &UserConfig,
+    deps: &InboundsDeps,
+    linux_inbound_ignored: impl FnOnce(usize),
+) -> Vec<Inbound> {
     let mut inbounds: Vec<Inbound> = Vec::new();
     // 🔴 **接管方式取「本平台生效值」，不是磁盘上存的那个**（判据与因果链全在
     // [`ProxyModeType::effective_on`] 的文档注释里，此处不复述）。
@@ -251,7 +268,7 @@ pub fn build_inbounds(config: &UserConfig, deps: &InboundsDeps) -> Vec<Inbound> 
 
     // TUN inbound。Android 上 `is_tun` 恒真（见函数开头那段），故这里是**无条件**发射。
     if is_tun {
-        if let Some(tun) = build_tun_inbound(config, deps) {
+        if let Some(tun) = build_tun_inbound(config, deps, linux_inbound_ignored) {
             inbounds.push(tun);
         }
     }
@@ -373,7 +390,11 @@ pub(super) fn tun_rule_targeted_servers(config: &UserConfig) -> std::collections
     rule_targeted
 }
 
-fn build_tun_inbound(config: &UserConfig, deps: &InboundsDeps) -> Option<Inbound> {
+fn build_tun_inbound(
+    config: &UserConfig,
+    deps: &InboundsDeps,
+    linux_inbound_ignored: impl FnOnce(usize),
+) -> Option<Inbound> {
     let should_bypass_lan = config.bypass_lan != Some(false);
     let fakeip_ranges: Vec<String> = if uses_fake_ip(config) && deps.platform != "linux" {
         let mut r = vec![FAKEIP_INET4_RANGE.to_string()];
@@ -541,13 +562,7 @@ fn build_tun_inbound(config: &UserConfig, deps: &InboundsDeps) -> Option<Inbound
         // Linux 忽略腿也必须**出声**（上游 L304-311 有、移植时丢了）：用户在 UI 里填了段、
         // 生成侧整块跳过，日志里一个字都没有 = 与「填了但没生效」不可区分。与本批「静默剔除必告警」
         // 的其余三类（非法/过宽、组网重叠、macOS 物理 LAN）同档 warn，口径一致。
-        (deps.log)(
-            LogLevel::Warn,
-            &format!(
-                "Linux：服务端回包已由内核策略路由天然保护，「连入来源排除」不生效且会重新触发路由表分解引入回归，已忽略 {} 条声明段。",
-                user_inbound_cidrs.len()
-            ),
-        );
+        linux_inbound_ignored(user_inbound_cidrs.len());
     } else if !user_inbound_cidrs.is_empty() {
         let mut user_exclude = compute_user_tun_exclude(&UserTunExcludeInput {
             platform: &deps.platform,

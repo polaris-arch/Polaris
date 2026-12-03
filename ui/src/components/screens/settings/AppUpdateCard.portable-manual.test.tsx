@@ -24,6 +24,7 @@ const view = vi.hoisted(() => ({
   manualCompletionUnverified: false,
   manualInstallerOpened: false,
   sha256: "a".repeat(64) as string | undefined,
+  isPrerelease: false,
   integrity: "verified" as string,
 }));
 
@@ -40,7 +41,7 @@ vi.mock('./use-app-update', () => ({
   useAppUpdate: () => ({
     appVersionInfo: null,
     us: view.us as AppUpdateState,
-    updateInfo: { version: 'v1.2.3', isPrerelease: false, sha256: view.sha256 },
+    updateInfo: { version: 'v1.2.3', isPrerelease: view.isPrerelease, sha256: view.sha256 },
     progress: 0,
     receivedBytes: null,
     errMsg: view.errMsg,
@@ -96,26 +97,36 @@ describe('AppUpdateCard · 便携版手动覆盖卡', () => {
   it.each(LOCALES)('%s: digest-less release offers manual release page, never automatic download', (lng) => {
     const t = instances.get(lng)!.t;
     view.sha256 = undefined;
+    view.isPrerelease = true;
     try {
       const html = render(lng, 'available', '');
-      expect(html).toContain(t('settings.update.digestMissingBefore'));
+      expect(html.split(t('settings.update.digestMissingBefore'))).toHaveLength(2);
+      expect(html).toContain(t('settings.update.prereleaseTag'));
       expect(html).toContain(t('mobileSettings.update.openReleases'));
       expect(html).not.toContain(`<span>${t('settings.update.download')}</span>`);
-    } finally { view.sha256 = 'a'.repeat(64); }
+    } finally {
+      view.sha256 = 'a'.repeat(64);
+      view.isPrerelease = false;
+    }
   });
 
   it.each(LOCALES)('%s: unverified old download cannot offer install or portable execution', (lng) => {
     const t = instances.get(lng)!.t;
     view.integrity = 'unverified';
+    view.isPrerelease = true;
     try {
       for (const state of ['downloaded', 'manual']) {
         const html = render(lng, state, '');
-        expect(html).toContain(t('settings.update.digestMissingAfter'));
+        expect(html.split(t('settings.update.digestMissingAfter'))).toHaveLength(2);
+        expect(html).toContain(t('settings.update.prereleaseTag'));
         expect(html).toContain(t('mobileSettings.update.openReleases'));
         expect(html).not.toContain(t('settings.update.restartAndInstall'));
         expect(html).not.toContain(t('settings.update.portableQuitAndOpen'));
       }
-    } finally { view.integrity = 'verified'; }
+    } finally {
+      view.integrity = 'verified';
+      view.isPrerelease = false;
+    }
   });
 
   it.each(LOCALES)('%s: opened macOS installer remains explicitly manual, without portable actions', (lng) => {

@@ -1210,9 +1210,9 @@ describe('无摘要明示：接线面 + 五语文案', () => {
     );
   });
 
-  it('三个键在五个语种里都非空，且都点名 sha256（把缺口限定在「摘要」这一级）', async () => {
+  it('下载前和下载后的说明在五个语种里都点名 SHA-256', async () => {
     const fs = await import('node:fs');
-    const keys = ['digestMissingTag', 'digestMissingBefore', 'digestMissingAfter'] as const;
+    const keys = ['digestMissingBefore', 'digestMissingAfter'] as const;
     for (const loc of ['zh-CN', 'zh-TW', 'en-US', 'ru', 'fa']) {
       const json = JSON.parse(
         fs.readFileSync(fileURLToPath(new URL(`../../../i18n/locales/${loc}.json`, import.meta.url)), 'utf8'),
@@ -1220,7 +1220,7 @@ describe('无摘要明示：接线面 + 五语文案', () => {
       for (const k of keys) {
         const v = json.settings.update[k];
         expect(v, `${loc} 缺 settings.update.${k}`).toBeTypeOf('string');
-        expect(v.trim().length, `${loc} 的 ${k} 是空串`).toBeGreaterThan(0);
+        expect(v, `${loc} 的 ${k} 未说明 SHA-256`).toContain('SHA-256');
       }
     }
   });
@@ -1288,32 +1288,6 @@ describe('预发布档次明示：接线面 + 五语文案', () => {
         ),
         `${state} 态的预发布徽标没有挂在 updateInfo.isPrerelease 这个条件上`,
       ).toBe(true);
-    }
-  });
-
-  /**
-   * 两枚徽标同为 `Pill variant="warn"`、会同框出现（一个版本完全可能既是预发布又没带摘要），
-   * 靠**位置**分工：预发布贴在版本号后（限定版本），无摘要留在行尾（限定制品）。都堆到行尾就是
-   * 一坨警告色，读者无从判断谁在说谁。
-   *
-   * 这条论证此前一个字的判据都没有 —— 把预发布 Pill 挪到行尾 digest Pill 旁边，整段论证被推翻
-   * 而门全绿。源码顺序即渲染顺序，故「预发布出现在无摘要之前」同时蕴含了「两者不在同一个槽位」。
-   *
-   * **变异探针**：把预发布 Pill 挪到 `</div>` 之后（行尾槽位，digest Pill 旁）⇒ 转红。
-   */
-  it('两枚徽标按「版本先、制品后」排布，不挤在同一个槽位', async () => {
-    const src = await readTsx();
-    // 三条腿都是两枚 Pill 同框（`downloaded`/`manual` 挂的是 digestMissingAfter 那一档），
-    // 位置约定对三处同样成立 —— 只钉 available 等于给另两处发了免死金牌。
-    for (const state of ['available', 'downloaded', 'manual'] as const) {
-      const block = stateBlock(src, state);
-      const pre = block.indexOf('prereleaseTag');
-      const digest = block.indexOf('digestMissingTag');
-      expect(pre, `${state} 态缺预发布徽标`).toBeGreaterThan(-1);
-      expect(digest, `${state} 态缺无摘要徽标（本门的对照方没了）`).toBeGreaterThan(-1);
-      expect(pre, `${state} 态：预发布徽标必须排在无摘要徽标之前（版本先、制品后）`).toBeLessThan(
-        digest,
-      );
     }
   });
 
@@ -1690,7 +1664,7 @@ describe('预发布档次明示：接线面 + 五语文案', () => {
    *
    * 这是上一条门的对偶方向：那条守「主语里的字段都被写下了」，本条守「屏上要用的事实都进了
    * 主语」。少了本条，`InstallSubject` 漏掉一个事实时上一条门是**恒绿**的 —— 摘要校验结论
-   * （`downloadIntegrity` → `downloadUnverified` → `digestMissingAfter` 正文 + 徽标）当初正是
+   * （`downloadIntegrity` → `downloadUnverified` → `digestMissingAfter` 正文）当初正是
    * 这么漏的：manual 卡把「这份包未经摘要校验」的明示整块吞掉（漏报），反向则凭空造一条警告。
    *
    * 判据两侧都不点名：**落地哪些态**从 `settleInstall(<态>, …)` 的实参反推，**屏上读了哪些事实**

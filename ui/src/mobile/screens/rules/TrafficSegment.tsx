@@ -36,7 +36,6 @@ export interface TrafficSegmentProps {
   modeInactive: boolean;
   regionRouting: RegionRoutingConfig;
   onRegionChange: (next: RegionRoutingConfig) => void;
-  isSmartMode: boolean;
   onBackToSmart: () => void;
   /** 已按优先级排好序的规则；序号即数组下标 + 1。 */
   rows: readonly RuleRowBinding[];
@@ -50,7 +49,6 @@ export function TrafficSegment({
   modeInactive,
   regionRouting,
   onRegionChange,
-  isSmartMode,
   onBackToSmart,
   rows,
   meshInfo,
@@ -97,7 +95,6 @@ export function TrafficSegment({
             </>
           }
         >
-          {!isSmartMode && <div className="mr-note warn">{t('rules.regionRoutingSmartOnly')}</div>}
           <InlineError text={errorOf('regionRouting')} />
 
           {/*

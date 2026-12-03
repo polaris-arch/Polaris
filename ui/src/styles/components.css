@@ -181,12 +181,6 @@ button.info-i[data-tip-activate]{ width:24px; height:24px; padding:0; cursor:poi
 .exit-row .connect-btn{ width:44px; height:44px; }
 /* 分流策略切换在飞：整组置灰（契约 L21 的 routingBusy 反馈）。 */
 .seg2 button:disabled{ opacity:.5; cursor:default; }
-/* phead meta 行的「系统代理未生效」。
-   色阶 = `--warn` 琥珀，与**同一语义**的另两处严格一致：状态栏 `.dot.warn`（StatusBar 对
-   proxy-degraded 取 'warn'）与首页降级横幅。此前这里是 `--err` 红 ⇒ 同一屏上「系统代理未生效」
-   有红有琥珀两种色阶，用户读作两件不同严重程度的事（2026-07-28 复审 LOW）。
-   降级不是错误：核在跑、只是流量没经核，琥珀（需要注意）才是对的量级。 */
-.home-degraded{ color:hsl(var(--warn)); font-weight:640; }
 .exit-flag{ display:flex; align-items:center; flex:none; }
 .flag{ display:inline-block; width:18px; height:12px; border-radius:2px; border:1px solid hsl(var(--hair)); overflow:hidden;
   flex:none; vertical-align:-2px; background:hsl(var(--surface-3)); }

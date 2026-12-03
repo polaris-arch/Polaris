@@ -19,15 +19,9 @@ import { PriorityFlow } from './PriorityFlow';
 export interface GeoCardProps {
   regionRouting: RegionRoutingConfig;
   onChange: (next: RegionRoutingConfig) => void;
-  /**
-   * 当前是否智能分流模式。**唯一用途**是决定要不要挂「仅智能分流模式生效」那条提示：
-   * 智能模式下它恒真、说了等于没说，只是常驻噪音；非智能模式下才是有效信息。
-   * 对齐 上游 `region-routing-card.tsx:97-102`（`{!isSmart && <div className="rl-smartonly">…}`）。
-   */
-  isSmartMode: boolean;
 }
 
-export function GeoCard({ regionRouting, onChange, isSmartMode }: GeoCardProps) {
+export function GeoCard({ regionRouting, onChange }: GeoCardProps) {
   const { t } = useTranslation();
   const { enabled, region, reverse } = regionRouting;
   const routingChain = [
@@ -50,14 +44,6 @@ export function GeoCard({ regionRouting, onChange, isSmartMode }: GeoCardProps) 
               triggerLabel={t('common.viewDetails', { title: t('rules.regionRouting') })}
             />
           </div>
-          {/* 「仅智能分流模式生效」原先硬编码在上面那句的尾巴上、常显：智能模式（绝大多数时间）下
-              它恒真、纯噪音；真正需要它的非智能模式反而被淹在同一行灰字里。拆成独立条件提示，
-              只在真不生效时出现（上游 region-routing-card.tsx:97 同做法）。 */}
-          {!isSmartMode && (
-            <div className="card-sub" style={{ color: 'hsl(var(--warn))' }}>
-              {t('rules.regionRoutingSmartOnly')}
-            </div>
-          )}
         </div>
         <span
           className={cn('swt', enabled && 'on')}

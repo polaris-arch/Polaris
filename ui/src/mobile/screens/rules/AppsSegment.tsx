@@ -69,7 +69,7 @@ export interface AppsSegmentProps {
   onSearchChange: (next: string) => void;
   /** 已筛选、已按分类分好组的行。 */
   groups: ReadonlyArray<{ key: string; label: string; rows: readonly AppRowModel[] }>;
-  /** 这台设备按什么识别应用（平台事实，**不是**缺席声明）。通告条与每一行共用同一句。 */
+  /** 应用识别的平台说明，分段标题和独立策略面板共用。 */
   platformNote: string;
   isIOS?: boolean;
   /** 列表排布。桌面在同一处有这颗二选一，移动端同两档。 */
@@ -245,8 +245,8 @@ export function AppsSegment({
     <span className="rc-app-icon" aria-hidden="true">{brandIcon(row.id) ?? row.emoji}</span>
   );
 
-  const matchDetails = (row: AppRowModel): ReactElement => {
-    if (isIOS) return <span className="rc-app-match">{t('mobileRules.matchTrafficOnlyShort')}</span>;
+  const matchDetails = (row: AppRowModel): ReactElement | null => {
+    if (isIOS) return null;
     const copy = matchCopy(row, t);
     return (
       <details className="rc-app-match" onToggle={revealOnToggle}>

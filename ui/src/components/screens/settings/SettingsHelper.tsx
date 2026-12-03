@@ -14,7 +14,7 @@ import { helperApi, type HelperActionErrorCode, type HelperInstallMode } from '@
 import { useNavStore } from '@/store/nav-store';
 import { toast } from '@/lib/error-handler';
 import type { HelperStatus } from '@/contracts/types/runtime';
-import { Phead, Pill, Dot, Button, Spinner, FeedbackNotice } from './Primitives';
+import { Phead, Dot, Button, Spinner, FeedbackNotice } from './Primitives';
 import { useConfirmTwice } from '@/lib/confirm-twice';
 import { helperActionErrorText } from '@/domain/action-error-text';
 import { coreAdmissionIsDamage, coreAdmissionMessageKey } from '@/domain/core-admission';
@@ -480,7 +480,6 @@ export default function SettingsHelper() {
               <div className="hc-status">
                 <Dot variant="err" style={{ background: 'hsl(var(--warn))' }} />
                 <b style={{ color: 'hsl(var(--warn))' }}>{t('helper.statusUpgradeable')}</b>
-                <Pill variant="warn" style={{ marginLeft: 'auto' }}>{t('helper.protocolUpgradeNeeded')}</Pill>
               </div>
               <div className="card-sub">{t('helper.upgradeDescCard')}</div>
               <div style={{ display: 'flex', gap: 9, marginTop: 14 }}>

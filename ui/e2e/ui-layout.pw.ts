@@ -336,6 +336,9 @@ test('Helper upgrades stay in settings while runtime warnings remain visible', a
   await expect(page.locator('.toast.warn')).toHaveCount(0);
   await page.evaluate(() => window.__uiLayoutHarness.settings('helper'));
   const helper = page.locator('[data-s="needs-upgrade"]');
+  await expect(helper.getByText('需升级', { exact: true })).toBeVisible();
+  await expect(helper.getByText(/助手兼容版本需要更新/)).toHaveCount(0);
+  await expect(helper.getByText(/管理员授权.*配套内核.*正常断开/)).toBeVisible();
   await expect(helper.getByRole('button', { name: '升级提权助手（需授权）' })).toBeEnabled();
 
   await page.evaluate(() => window.__uiLayoutHarness.residualSystemProxy());
@@ -363,6 +366,22 @@ test('Helper upgrades stay in settings while runtime warnings remain visible', a
     } finally { probe.remove(); }
   });
   expect(colors.actual).toEqual(colors.expected);
+
+  await page.evaluate(async () => {
+    await window.__uiLayoutHarness.main('home');
+    const storeModule = '/src/store/app-store.ts';
+    const { useAppStore } = await import(storeModule);
+    useAppStore.setState(({ config }) => ({
+      config: { ...config, proxyModeType: 'systemProxy' },
+      proxyStatus: { running: true, errorCode: 'SYSTEM_PROXY_FAILED' },
+    }));
+  });
+  const degraded = '系统代理未生效';
+  const notice = page.getByRole('alert').filter({ hasText: degraded });
+  await expect(notice).toBeVisible();
+  await expect(notice.getByText(/流量正在直连.*重新连接.*系统网络设置/)).toBeVisible();
+  await expect(page.locator('.statusbar').getByText(degraded, { exact: true })).toBeVisible();
+  await expect(page.locator('.main-scroll').getByText(degraded, { exact: true })).toHaveCount(1);
 });
 
 test('unsupported state uses compact warning, spaced actions, original diagnostics and stable rate slots', async ({ page }, info) => {

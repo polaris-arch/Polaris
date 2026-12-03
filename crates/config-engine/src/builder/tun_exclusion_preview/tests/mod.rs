@@ -1,4 +1,5 @@
 use super::*;
+use crate::builder::inbounds::build_inbounds;
 use crate::user_config::app_config::UserConfig;
 use crate::user_config::proxy_mode::ProxyModeType;
 use crate::user_config::server_config::{Protocol, ServerConfig, TailscaleSettings};
@@ -49,15 +50,13 @@ fn observed_ts1() -> ObservedTailnetAddresses {
 thread_local! {
     /// **真实生成**那一侧的诊断缓冲。与预览用的 `CAPTURED` 分开：同一个缓冲会让两次调用
     /// 互相污染，而本门恰恰要逐条比对两侧的 notes。
-    static REAL_NOTES: RefCell<Vec<PreviewNote>> = const { RefCell::new(Vec::new()) };
+    static REAL_NOTES: RefCell<Vec<(String, String)>> = const { RefCell::new(Vec::new()) };
 }
 
 fn capture_real(level: LogLevel, message: &str) {
     REAL_NOTES.with(|c| {
-        c.borrow_mut().push(PreviewNote {
-            level: format!("{level:?}").to_lowercase(),
-            message: message.to_owned(),
-        });
+        c.borrow_mut()
+            .push((format!("{level:?}").to_lowercase(), message.to_owned()));
     });
 }
 
@@ -67,7 +66,7 @@ fn real_build(
     platform: &str,
     own_lan: Vec<String>,
     observed: ObservedTailnetAddresses,
-) -> (Vec<String>, Vec<PreviewNote>) {
+) -> (Vec<String>, Vec<(String, String)>) {
     REAL_NOTES.with(|c| c.borrow_mut().clear());
     let inbounds = build_inbounds(
         config,
@@ -143,8 +142,13 @@ fn preview_matches_real_build() {
                 );
                 // notes 也必须同源：观测地址进来后会触发新的静默剔除（组网段重叠那支），
                 // 预览若捕不到同样的诊断，用户看到的「为什么没生效」就与实际原因不符。
+                let preview_messages: Vec<_> = preview
+                    .notes
+                    .into_iter()
+                    .map(|note| (note.level, note.message))
+                    .collect();
                 assert_eq!(
-                    preview.notes, real_notes,
+                    preview_messages, real_notes,
                     "{platform}/{label}/{obs_label}：诊断行分叉 —— \
                      用户读到的剔除原因与内核那侧实际发生的不是同一批"
                 );
@@ -499,14 +503,17 @@ fn silent_drops_surface_as_notes() {
 
     // Linux 恒忽略本表，同样必须出声。
     let linux = preview_tun_exclusion(
-        &tun_config_with(vec!["10.0.0.0/8".into()]),
+        &tun_config_with(vec!["10.0.0.0/8".into(), "192.0.2.0/24".into()]),
         "linux",
         vec![],
         no_observation(),
     );
     assert!(linux.effective.is_empty(), "Linux 的 route_exclude 恒空");
     assert!(
-        linux.notes.iter().any(|n| n.message.contains("Linux")),
+        linux
+            .notes
+            .iter()
+            .any(|n| n.level == "warn" && n.linux_ignored_inbound_count == Some(2)),
         "Linux 忽略本表却没有任何诊断：{:?}",
         linux.notes
     );
@@ -560,5 +567,22 @@ fn wire_shape_is_camel_case() {
         keys,
         ["effective", "notes", "tunActive"],
         "线格式键名漂了 —— 前端按这三个键读"
+    );
+
+    let linux = preview_tun_exclusion(
+        &tun_config_with(vec!["10.0.0.0/8".into()]),
+        "linux",
+        vec![],
+        no_observation(),
+    );
+    let json = serde_json::to_value(&linux).expect("serialize Linux preview");
+    assert_eq!(json["notes"][0]["linuxIgnoredInboundCount"], 1);
+    let legacy: PreviewNote =
+        serde_json::from_value(serde_json::json!({"level": "warn", "message": "legacy"}))
+            .expect("read a legacy note");
+    assert_eq!(legacy.linux_ignored_inbound_count, None);
+    assert_eq!(
+        serde_json::to_value(&legacy).expect("serialize legacy-shaped note"),
+        serde_json::json!({"level": "warn", "message": "legacy"})
     );
 }

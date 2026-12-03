@@ -24,7 +24,7 @@ vi.mock('react-i18next', () => ({
   useTranslation: () => ({ t: (key: string) => key, i18n: { language: 'zh-CN' } }),
 }));
 
-const { RuleMetaCounts } = await import('./RuleItem');
+const { RuleItem, RuleMetaCounts } = await import('./RuleItem');
 
 /** 真机样本「券商」的形状：3 个条件、21 个值 —— 正是压垮原实现的那一条。 */
 const BROKER = {
@@ -96,4 +96,16 @@ describe('规则行条件摘要', () => {
     );
     expect(and).toContain('∧');
   });
+});
+
+it('非智能模式保留流量动作的置灰，行内提示只解释混合规则', () => {
+  const traffic = renderToStaticMarkup(<RuleItem rule={SINGLE} index={1} routeInactive />);
+  expect(traffic).toContain('route-inactive');
+  expect(traffic).not.toContain('data-tip="rules.routeInactiveHint"');
+
+  const mixed = { ...SINGLE, bypassFakeIP: true };
+  const inactive = renderToStaticMarkup(<RuleItem rule={mixed} index={1} routeInactive />);
+  expect(inactive).toContain('route-inactive');
+  expect(inactive).toContain('data-tip="rules.routeInactiveHint"');
+  expect(inactive).toContain('rules.dnsPill');
 });

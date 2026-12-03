@@ -8,7 +8,7 @@ import type { UseConfigResult } from './use-config';
  *     + <details> 三平台机制（原生元素，靠 [open] 驱动折叠箭头，非自绘按钮）
  *     没有协议栈选项：TUN stack 随 sing-box 1.15.0-alpha.3 弃用已整体移除，内核一律走 sing-tun 新栈。
  *  2. 排除网段（route_exclude / bypassLANList CIDR）
- *  3. 连入来源排除（inboundExcludeCidrs）+ Linux-only 提示（纯 CSS `:root[data-os="lin"] .plat-warn`门控）
+ *  3. 入网来源排除（inboundExcludeCidrs）+ Linux 提示（当前预览已报告忽略条数时只显示预览告警）
  *  4. 局域网网关（契约 L102）：邻居短名解析 neighborDomains（TUN + Linux/macOS）
  *     + TUN MAC 过滤 macFilterMode/macFilterList（仅 Linux）
  *
@@ -115,7 +115,7 @@ export default function SettingsTun({ config, update }: SettingsTunProps) {
   // 写盘 + 逐键判非法（"4" 越界标红），且中间那几个值都会真的进配置。故本地持草稿，失焦/回车才提交。
   // 生效排除面预览：**跑真 builder 读回**，不在前端另算一份（判据由代码持有）。
   // 依赖键只取真正影响排除面的输入，避免 config 引用每变一次就打一次 IPC。
-  const [preview, setPreview] = useState<TunExclusionPreview | null>(null);
+  const [previewResult, setPreviewResult] = useState<{ key: string; report: TunExclusionPreview } | null>(null);
   const observationKey = useAppStore((s) => JSON.stringify(
     Object.entries(s.tailscaleStatuses).sort(([a], [b]) => a.localeCompare(b)).map(([id, status]) => [id,
       status?.tailscaleIPs ?? null,
@@ -128,16 +128,16 @@ export default function SettingsTun({ config, update }: SettingsTunProps) {
   ]));
   const savedConfig = useAppStore((s) => s.config);
   const previewKey = savedConfig ? tunPreviewIdentity(savedConfig, observationKey, previewGeneration) : 'saved-config-unavailable';
+  const preview = previewResult?.key === previewKey ? previewResult.report : null;
   useEffect(() => {
     let cancelled = false;
     api.config
       .tunExclusionPreview()
       .then((next) => {
-        if (!cancelled) setPreview(next);
+        if (!cancelled) setPreviewResult({ key: previewKey, report: next });
       })
       .catch(() => {
-        // 预览失败不该打断设置页：保留上一次结果（若有），下面按 null 渲染"读不到"。
-        if (!cancelled) setPreview(null);
+        if (!cancelled) setPreviewResult(null);
       });
     return () => {
       cancelled = true;
@@ -233,6 +233,8 @@ export default function SettingsTun({ config, update }: SettingsTunProps) {
   // 根本没有实现（`neighbor_resolver_stub.go` 直接 ErrInvalid）、MAC 过滤发射即 FATAL，错判成可用 =
   // 让用户填一份永不生效的清单，比少显示一个块糟得多（同 RuleDialog 的取向）。
   const platform = shellPlatformFromDataOs();
+  const previewExplainsLinuxInboundExclusion = platform === 'lin' && preview?.tunActive
+    && preview.notes.some((note) => note.linuxIgnoredInboundCount !== undefined);
   const showsLanGateway = isTun && (platform === 'lin' || platform === 'mac');
   const neighborDomains = tun.neighborDomains ?? [];
   const macFilterList = tun.macFilterList ?? [];
@@ -476,14 +478,15 @@ export default function SettingsTun({ config, update }: SettingsTunProps) {
           tip={t('settings.tun.inboundExcludeHint')}
           count={inboundExcludeCidrs.length}
         >
-          {/* plat-warn：默认 display:none，仅 :root[data-os="lin"] 时 CSS 显示——常渲染，不做 JS 平台判断 */}
-          <div id="inbound-lin-warn" className="plat-warn" style={{ margin: 0 }}>
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8}>
-              <circle cx="12" cy="12" r="9" />
-              <path d="M12 8v5M12 16h.01" />
-            </svg>
-            <span>{t('settings.tun.inboundLinuxNote')}</span>
-          </div>
+          {platform === 'lin' && !previewExplainsLinuxInboundExclusion && (
+            <div id="inbound-lin-warn" className="plat-warn" style={{ margin: 0 }}>
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8}>
+                <circle cx="12" cy="12" r="9" />
+                <path d="M12 8v5M12 16h.01" />
+              </svg>
+              <span>{t('settings.tun.inboundLinuxNote')}</span>
+            </div>
+          )}
           <ListEditor
             id="inbound-cidr-list"
             validateEntry={isValidInboundExcludeEntry}
@@ -530,7 +533,11 @@ export default function SettingsTun({ config, update }: SettingsTunProps) {
         {preview !== null && preview.notes.length > 0 && (
           <div className="plat-warn" style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
             {preview.notes.map((note, i) => (
-              <span key={`${note.level}-${i}`}>{note.message}</span>
+              <span key={`${note.level}-${i}`}>
+                {note.linuxIgnoredInboundCount === undefined
+                  ? note.message
+                  : `${t('settings.tun.inboundLinuxNote')} ${t('settings.tun.inboundLinuxIgnoredCount', { n: note.linuxIgnoredInboundCount })}`}
+              </span>
             ))}
           </div>
         )}

@@ -302,6 +302,8 @@ export function RuleItem({
   const route = ruleRouteEffect(rule);
   const dns = ruleDnsEffect(rule);
   const act = route ? actionPill(route.action, t) : null;
+  const dnsActive = dns != null && rule.enabled !== false && dns.enabled !== false;
+  const routeInactiveHint = routeInactive ? t(dnsActive ? 'rules.routeInactiveHint' : 'rules.modeWarn') : undefined;
   const dnsActionText = (() => {
     const action = dns?.action;
     if (!action || action.type === 'fakeIp') return null;
@@ -348,6 +350,7 @@ export function RuleItem({
           onMouseLeave={hc.cardHandlers.onMouseLeave}
         >
           <RuleHoverCardContent rule={rule} targetNodeName={targetNodeName} />
+          {routeInactiveHint && <div className="tc-row">{routeInactiveHint}</div>}
         </HoverCardPanel>
       </div>
       <div className="rule-target">
@@ -355,7 +358,7 @@ export function RuleItem({
           {act && (
             <span
               className={cn(act.cls, routeInactive && 'route-inactive')}
-              data-tip={routeInactive ? t('rules.routeInactiveHint') : undefined}
+              data-tip={dnsActive ? routeInactiveHint : undefined}
             >
               {act.text}
             </span>

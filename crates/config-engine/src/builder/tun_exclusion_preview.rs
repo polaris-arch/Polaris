@@ -36,7 +36,9 @@
 use std::cell::RefCell;
 
 use crate::builder::endpoint_routes::ObservedTailnetAddresses;
-use crate::builder::inbounds::{build_inbounds, InboundsDeps};
+use crate::builder::inbounds::{
+    build_inbounds_with_linux_inbound_notice, linux_ignored_inbound_message, InboundsDeps,
+};
 use crate::user_config::app_config::UserConfig;
 use crate::user_config::LogLevel;
 
@@ -47,10 +49,14 @@ thread_local! {
 
 /// 一条生成期诊断。
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct PreviewNote {
     /// `warn` / `info` / …（`LogLevel` 的字符串形，前端按它选样式）。
     pub level: String,
     pub message: String,
+    /// Present only for the Linux builder's ignored inbound exclusion warning.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub linux_ignored_inbound_count: Option<usize>,
 }
 
 /// 预览结果。
@@ -78,6 +84,7 @@ fn capture(level: LogLevel, message: &str) {
         c.borrow_mut().push(PreviewNote {
             level: format!("{level:?}").to_lowercase(),
             message: message.to_owned(),
+            linux_ignored_inbound_count: None,
         });
     });
 }
@@ -124,7 +131,15 @@ pub fn preview_tun_exclusion(
         // 端口全空 ⇒ 回环入站一个都不发，凭据无处可用（只关心 TUN 排除面）。
         loopback_auth: None,
     };
-    let inbounds = build_inbounds(config, &deps);
+    let inbounds = build_inbounds_with_linux_inbound_notice(config, &deps, |count| {
+        CAPTURED.with(|c| {
+            c.borrow_mut().push(PreviewNote {
+                level: "warn".to_owned(),
+                message: linux_ignored_inbound_message(count),
+                linux_ignored_inbound_count: Some(count),
+            });
+        });
+    });
     let tun = inbounds.iter().find(|i| i.type_field == "tun");
 
     TunExclusionPreview {

@@ -193,7 +193,6 @@ const trafficMarkup = (
       modeInactive
       regionRouting={{ enabled: true, region: 'cn', reverse: false }}
       onRegionChange={() => {}}
-      isSmartMode={false}
       onBackToSmart={() => {}}
       rows={rows}
       errorOf={errorOf}
@@ -302,6 +301,7 @@ const appsMarkup = (
   {
     masterEnabled = false,
     isSmartMode = false,
+    isIOS = false,
     categorySheetOpen = false,
     policySheetAppId = null,
     rows = APP_ROWS,
@@ -313,6 +313,7 @@ const appsMarkup = (
   }: {
     masterEnabled?: boolean;
     isSmartMode?: boolean;
+    isIOS?: boolean;
     categorySheetOpen?: boolean;
     policySheetAppId?: string | null;
     rows?: readonly AppRowModel[];
@@ -338,7 +339,8 @@ const appsMarkup = (
       search={search}
       onSearchChange={() => {}}
       groups={[{ key: 'video', label: 'appPolicy.cat.video', rows }]}
-      platformNote="mobileRules.appRoutingMatchNote"
+      platformNote={isIOS ? 'mobileRules.appRoutingMatchNoteIos' : 'mobileRules.appRoutingMatchNote'}
+      isIOS={isIOS}
       view={view}
       onViewChange={() => {}}
       masterError={masterError}
@@ -976,6 +978,32 @@ describe('② IA 裁定 #7：不得出现「哪些应用走隧道」的入口，
     expect(list, '列表视图没走多列容器').toContain('data-flow="multi"');
   });
 
+  it.each(['cards', 'list'] as const)('Android %s 保留当前应用各自的匹配说明', (view) => {
+    const direct = APP_ROWS.find((row) => row.id === 'telegram')!;
+    const packaged = APP_ROWS.find((row) => row.id === 'youtube')!;
+    const custom = APP_ROWS.find((row) => row.isCustom)!;
+    const noPackage = { ...direct, id: 'epic', name: 'Epic' };
+    for (const [row, short, detail] of [
+      [direct, 'matchDirectShort', 'matchDirectDetail'],
+      [packaged, 'matchPackageShort', 'matchPackageDetail'],
+      [custom, 'matchTrafficOnlyShort', 'matchCustomDetail'],
+      [noPackage, 'matchTrafficOnlyShort', 'matchPresetNoPackageDetail'],
+    ] as const) {
+      const html = appsMarkup(undefined, { view, rows: [row] });
+      const details = html.match(/<details class="rc-app-match"[^>]*>[\s\S]*?<\/details>/)?.[0] ?? '';
+      expect(details).toContain(`mobileRules.${short}`);
+      expect(details).toContain(`mobileRules.${detail}`);
+    }
+  });
+
+  it.each(['cards', 'list'] as const)('iOS %s 只显示一处平台匹配说明', (view) => {
+    const html = appsMarkup(undefined, { view, isIOS: true });
+    expect(html).not.toContain('class="rc-app-match"');
+    expect(html.match(/>mobileRules\.matchTrafficOnlyShort</g)).toHaveLength(1);
+    expect(html.match(/aria-label="[^"]+ · appPolicy\.policy"/g)).toHaveLength(APP_ROWS.length);
+    if (view === 'list') expect(html).toContain('netflix.exe');
+  });
+
   it('正向对照：面板不开时它一个字都不渲染（否则上一条会被「面板恒在」骗过）', () => {
     const closed = appsMarkup();
     expect(closed).not.toContain('role="option"');
@@ -1007,7 +1035,6 @@ describe('③ §4.12：没有一处解释只挂在 `data-tip` 上', () => {
    * §4.12 的验收口径写得很死：per item, not in aggregate —— 一个计数，不是一种印象。
    */
   const RESIDENT: ReadonlyArray<readonly [string, string, () => string]> = [
-    ['RuleItem.tsx:307 路由效果未生效', 'rules.routeInactiveHint', () => trafficMarkup()],
     ['RuleItem.tsx:340 待保存', 'home.stagedOnlyHint', () => trafficMarkup()],
     ['RuleItem.tsx:346 覆盖组网', 'mobileMeshRouteEvidence.possibleRuleOverlapKnown', () => trafficMarkup()],
     ['RuleItem.tsx:352 资源缺失', 'rules.resourceMissingTip', () => trafficMarkup()],
@@ -1051,12 +1078,12 @@ describe('③ §4.12：没有一处解释只挂在 `data-tip` 上', () => {
   });
 
   it('地区分流和回国说明有各自的详情按钮，非智能警告与保存错误仍可见', () => {
-    const html = trafficMarkup(RULE_ROWS, errorOfWith('regionRouting'));
+    const html = trafficMarkup([], errorOfWith('regionRouting'));
     expect(html).toMatch(/>rules\.regionRouting<\/span><span class="m-info [^"]*"><button[^>]*aria-haspopup="dialog"/);
     expect(html).toMatch(/>rules\.backHome<span class="m-info [^"]*"><button[^>]*aria-haspopup="dialog"/);
     const text = textNodesOf(html);
     expect(text).not.toMatch(/rules\.(backHomeTip|regionRoutingSub)/);
-    expect(text).toContain('rules.regionRoutingSmartOnly');
+    expect(text.match(/rules\.modeWarn/g)).toHaveLength(1);
     expect(text).toContain(ERR_TEXT);
   });
 
@@ -1065,6 +1092,14 @@ describe('③ §4.12：没有一处解释只挂在 `data-tip` 上', () => {
     expect(traffic).toContain('>rules.modeWarn</span>');
     expect(traffic).toContain('>rules.backToSmart</button>');
     expect(traffic).not.toContain('rules.modeNote');
+    expect(textNodesOf(traffic)).not.toContain('rules.routeInactiveHint');
+    const rowText = (rule: Rule) =>
+      textNodesOf(trafficMarkup([bindingOf(rule, { routeInactive: true })]));
+    expect(rowText(ruleOf('route'))).not.toContain('rules.routeInactiveHint');
+    expect(rowText(ruleOf('mixed', { bypassFakeIP: true }))).toContain('rules.routeInactiveHint');
+    expect(rowText(ruleOf('mixed-off', { effects: {
+      route: { action: 'proxy' }, dns: { enabled: false, resolver: 'inherit', answerMode: 'real' },
+    } }))).not.toContain('rules.routeInactiveHint');
     const dns = dnsMarkup();
     expect(dns).toMatch(/>rules\.dnsWorkspace\.systemRules<\/span><span class="m-info [^"]*"><button[^>]*aria-haspopup="dialog"/);
     expect(dns).not.toContain('<details class="mr-fold">');

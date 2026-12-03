@@ -150,9 +150,6 @@ export default function AppUpdateCard({ config, update }: AppUpdateCardProps) {
                 </CardSub>
               )}
             </div>
-            {releaseDigestMissing && (
-              <Pill variant="warn">{t('settings.update.digestMissingTag')}</Pill>
-            )}
           </div>
           {updateInfo.releaseNotes && (
             <details className="us-notes" onToggle={revealOnToggle}>
@@ -227,9 +224,6 @@ export default function AppUpdateCard({ config, update }: AppUpdateCardProps) {
                 </CardSub>
               )}
             </div>
-            {downloadUnverified && (
-              <Pill variant="warn">{t('settings.update.digestMissingTag')}</Pill>
-            )}
             {downloadUnverified ? manualReleaseAction : (
             <Button
               variant="flow"
@@ -266,9 +260,6 @@ export default function AppUpdateCard({ config, update }: AppUpdateCardProps) {
                 </CardSub>
               )}
             </div>
-            {downloadUnverified && (
-              <Pill variant="warn">{t('settings.update.digestMissingTag')}</Pill>
-            )}
             <Button variant="ghost" size="sm" disabled={installing || clearingPortable} onClick={discardPortableAndCheck}>
               <span>{t(manualInstallerOpened ? 'settings.about.checkUpdate' : 'settings.update.portableClearAndCheck')}</span>
             </Button>

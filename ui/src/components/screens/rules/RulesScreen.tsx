@@ -527,7 +527,6 @@ export function RulesScreen({ plane = 'route' }: { plane?: 'route' | 'dns' }) {
     }
   }, [t]);
 
-  // 原型 L1903 rules-mode-note 与 L1875 mode-warn 同一「off」条件（proxyMode !== smart）。
   const modeInactive = plane === 'route' && !isSmartMode;
 
   return (
@@ -597,7 +596,7 @@ export function RulesScreen({ plane = 'route' }: { plane?: 'route' | 'dns' }) {
         <>
 
       {/* 模式警告：global/direct 下仅流量路由效果未生效；DNS 效果仍生效。 */}
-      {plane === 'route' && modeInactive && (
+      {modeInactive && (
         <div className="mode-warn show" id="rules-mode-warn">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8}>
             <circle cx="12" cy="12" r="9" />
@@ -621,7 +620,6 @@ export function RulesScreen({ plane = 'route' }: { plane?: 'route' | 'dns' }) {
         <GeoCard
           regionRouting={regionRouting}
           onChange={handleRegionChange}
-          isSmartMode={isSmartMode}
         />
       )}
 

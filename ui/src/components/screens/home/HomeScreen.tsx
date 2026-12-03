@@ -1033,24 +1033,10 @@ export function HomeScreen() {
               t('home.stopped')
             )}
           </span>
-          {/* 系统代理没设上（核在跑但流量在直连）→ 就地说破。运行时长照显（核确实在跑），但必须紧跟一条
-              「未生效」——否则这一行读起来就是「系统 · 智能 · 运行中 12:34」，与真相相反。 */}
-          {connState === 'proxy-degraded' && (
-            <>
-              {' · '}
-              <span className="home-degraded" data-tip={t('home.statusProxyDegradedHint')}>
-                {t('home.statusProxyDegraded')}
-              </span>
-            </>
-          )}
         </div>
       </div>
 
-      {/* 降级横幅：meta 行那句是「一眼扫到」，这里给可操作的解释（去哪查、怎么恢复）。
-          仅 systemProxy 降级时出现；TUN/manual 不存在这条腿（见 connection-state.ts）。 */}
-      {/* 色阶 `--warn`（`.pending-bar` 基线色）而非 `.err` 红：降级不是错误 —— 核在跑、只是流量没经核。
-          同语义的另两处（状态栏 `.dot.warn` / meta 行 `.home-degraded`）都是琥珀，这里留红会让
-          **同一屏上**同一件事出现两种色阶，用户读作两个严重程度（2026-07-28 复审 LOW #7）。 */}
+      {/* 首页说明实际流量与恢复方式，状态栏保留全局连接状态。 */}
       {connState === 'proxy-degraded' && (
         <div className="pending-bar" role="alert">
           <span className="pb-ic" aria-hidden>

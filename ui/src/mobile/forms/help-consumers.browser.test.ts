@@ -31,8 +31,8 @@ function RegionFixture({ desktop }) {
   const [regionRouting, setRegionRouting] = React.useState({ enabled: true, region: 'cn', reverse: false });
   const change = next => { test.changes++; setRegionRouting(next); };
   return desktop
-    ? <GeoCard regionRouting={regionRouting} onChange={change} isSmartMode={false} />
-    : <main className="mobile-root"><TrafficSegment t={t} modeInactive isSmartMode={false}
+    ? <GeoCard regionRouting={regionRouting} onChange={change} />
+    : <main className="mobile-root"><TrafficSegment t={t} modeInactive
         regionRouting={regionRouting} onRegionChange={change} onBackToSmart={() => {}} rows={[]}
         errorOf={key => key === 'regionRouting' ? '地区分流保存失败' : undefined} /></main>;
 }
@@ -152,11 +152,11 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile authored help 
       }
       expect(await card.innerText()).not.toContain(forwardText);
       expect(await card.innerText()).not.toContain(backHomeText);
-      expect(await card.innerText()).toContain('仅智能分流模式生效');
+      expect(await card.innerText()).not.toContain('智能模式');
       if (!desktop) {
         expect(await card.getByRole('alert').innerText()).toBe('地区分流保存失败');
         expect(await page.getByRole('button', { name: '切回智能' }).isVisible()).toBe(true);
-        const modeHelp = page.getByRole('button', { name: '查看当前模式下仅流量路由规则不生效说明' });
+        const modeHelp = page.getByRole('button', { name: '查看流量分流仅在智能模式下生效说明' });
         await modeHelp.tap();
         expect(await help.innerText()).toContain('DNS 解析规则仍会生效');
         await page.keyboard.press('Escape');
