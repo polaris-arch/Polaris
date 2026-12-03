@@ -210,6 +210,7 @@ export function MobileConnectionsScreen(): ReactElement {
   trRef.current = tr;
 
   const privacyMode = useAppStore((s) => s.privacyMode);
+  const showProcess = document.documentElement.dataset.mobileOs !== 'ios';
   const proxyStatus = useAppStore((s) => s.proxyStatus);
   const readEpoch = iosMeasurementSession(proxyStatus)?.epoch;
   const readOnly = isObservedIosVpn(proxyStatus);
@@ -276,7 +277,8 @@ export function MobileConnectionsScreen(): ReactElement {
 
   const [search, setSearch] = useState('');
   const [paused, setPaused] = useState(false);
-  const [sort, setSort] = useState<SortState<ConnSortKey> | null>(null);
+  const [sortPreference, setSort] = useState<SortState<ConnSortKey> | null>(null);
+  const sort = !showProcess && sortPreference?.key === 'proc' ? null : sortPreference;
   const [page, setPage] = useState(0);
 
   const [activeRows, setActiveRows] = useState<ConnRowVM[]>([]);
@@ -1362,7 +1364,7 @@ export function MobileConnectionsScreen(): ReactElement {
       return {
         title: tr('mobileConnections.sort'),
         body: tr('mobileConnections.sortNote'),
-        items: keys.map((key) => ({
+        items: (showProcess ? keys : keys.filter((key) => key !== 'proc')).map((key) => ({
           id: key,
           label: tr(sortLabelKey(key)),
           description:
@@ -1612,6 +1614,7 @@ export function MobileConnectionsScreen(): ReactElement {
     sheet,
     segment,
     sort,
+    showProcess,
     overflowItems,
     listRows,
     readOnly,
@@ -1668,6 +1671,7 @@ export function MobileConnectionsScreen(): ReactElement {
       hosts={hosts}
       outbounds={outbounds}
       rows={visibleRows}
+      showProcess={showProcess}
       listTotal={filteredRows.length}
       listStatus={segment === 'closed' ? (closedLoaded ? 'loaded' : 'loading') : activeStatus}
       listWindow={listWindow}

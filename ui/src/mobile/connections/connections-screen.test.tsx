@@ -277,6 +277,7 @@ const baseProps = (over: Partial<ConnectionsViewProps> = {}): ConnectionsViewPro
   hosts: [{ label: 'a.example', count: 4, aurora: true }],
   outbounds: [{ label: 'node-a', count: 3 }],
   rows: [],
+  showProcess: true,
   listTotal: 0,
   listStatus: 'loaded',
   listWindow: win(0),

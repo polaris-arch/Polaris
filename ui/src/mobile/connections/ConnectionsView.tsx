@@ -466,6 +466,7 @@ function DetailRow({ label, value }: { label: string; value: string }): ReactEle
 function ConnRow({
   t,
   row,
+  showProcess,
   segment,
   clock,
   expanded,
@@ -478,6 +479,7 @@ function ConnRow({
 }: {
   t: Translate;
   row: ConnRowVM;
+  showProcess: boolean;
   segment: 'active' | 'closed';
   clock: { at: number; sequence: number };
   expanded: boolean;
@@ -524,11 +526,10 @@ function ConnRow({
             <span className={`mc-row-chain ${row.chainKind}`}>{chainText}</span>
             {/*
               expanded 断点上行内多出的第三格（IA §2.3「Breakpoints」：expanded 下连接行
-              先长出进程列，再谈展开）。**始终渲染、由容器查询决定可见性** —— 按 JS 断点
-              条件渲染要在屏里再造一份断点真值，而断点的真值源是容器查询本身。
+              先长出进程列，再谈展开）。支持进程归属的平台由容器查询决定此格的可见性。
               隐私态下 `procName` 已在投影层被摘空，这一格于是自然为空。
             */}
-            <span className="mc-row-proc">{row.procName}</span>
+            {showProcess && <span className="mc-row-proc">{row.procName}</span>}
           </span>
         </button>
         {expanded && (
@@ -587,7 +588,7 @@ function ConnRow({
               value={row.endedAt ? new Date(row.endedAt).toLocaleString() : DASH}
             />
           )}
-          <DetailRow label={t('connections.colProcess')} value={row.procFull || DASH} />
+          {showProcess && <DetailRow label={t('connections.colProcess')} value={row.procFull || DASH} />}
           {/* 隐私模式下容器已把 sourceIP 投影成 null ⇒ 这一行整个不存在，而不是画一个空值。 */}
           {row.sourceIP !== null && (
             <DetailRow label={t('mobileConnections.sourceIP')} value={row.sourceIP} />
@@ -628,6 +629,7 @@ export interface ConnectionsViewProps {
 
   /** 列表段。 */
   rows: readonly ConnRowVM[];
+  showProcess: boolean;
   listTotal: number;
   listStatus: 'loading' | 'loaded' | 'tooLarge';
   listWindow: PageSlice;
@@ -906,6 +908,7 @@ export function ConnectionsView(props: ConnectionsViewProps): ReactElement {
                   key={row.id}
                   t={t}
                   row={row}
+                  showProcess={props.showProcess}
                   segment={segment}
                   clock={props.clock}
                   expanded={props.expandedId === row.id}

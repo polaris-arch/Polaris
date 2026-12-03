@@ -139,6 +139,43 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile log ownership 
     await page.locator('.mc input[type="search"]:focus').waitFor();
   }
 
+  it.each(['ios', 'android'] as const)('shows attribution only where supported on %s connections', async (platform) => {
+    const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
+    page.setDefaultTimeout(5_000);
+    try {
+      await page.goto(origin + '/__mobile-log-recovery?' + platform);
+      const process = platform === 'android' ? 'com.example.fixture' : undefined;
+      for (const [tab, feed] of [['Active', 'detail'], ['Ended', 'closed']] as const) {
+        await page.getByRole('tab', { name: tab, exact: true }).click();
+        await page.waitForFunction(feed => !!(window as any).__mobileLogRecovery[feed], feed);
+        await page.evaluate(({ feed, process }) => {
+          const at = Date.now();
+          const entry = { id: 'owner-test-' + feed, chains: ['direct'], rule: 'direct',
+            metadata: { host: 'connection.test', processPath: process } };
+          (window as any).__mobileLogRecovery[feed]({ reset: true, generation: 1, sequence: 1, at,
+            connections: feed === 'detail' ? [entry] : [{ entry, closedAt: at * 1e6 }] });
+        }, { feed, process });
+        await page.locator('.mc-row-main').click();
+        const detail = page.locator('[data-conn-detail]');
+        await detail.waitFor();
+        expect.soft(await detail.getByText(en.connections.colProcess, { exact: true }).count()).toBe(process ? 1 : 0);
+        if (process) expect(await detail.getByText(process, { exact: true }).isVisible()).toBe(true);
+        await page.locator('.mc-row-main').click();
+        await detail.waitFor({ state: 'detached' });
+        await page.locator('.mc-head [data-ios-page-action="more"]').click();
+        await page.getByRole('dialog', { name: 'More', exact: true }).getByRole('button', { name: /^Sort/ }).click();
+        const sorting = page.getByRole('dialog', { name: en.mobileConnections.sort, exact: true });
+        await sorting.waitFor();
+        expect.soft(await sorting.getByRole('button', { name: en.connections.colProcess, exact: true }).count())
+          .toBe(process ? 1 : 0);
+        await page.keyboard.press('Escape');
+        await sorting.waitFor({ state: 'detached' });
+        await page.keyboard.press('Escape');
+        await page.getByRole('dialog', { name: 'More', exact: true }).waitFor({ state: 'detached' });
+      }
+    } finally { await page.close(); }
+  }, 18_000);
+
   it('opens each existing connections More sheet from the native button and leaves Overview clear', async () => {
     const page = await browser.newPage({ viewport: { width: 678, height: 466 } });
     page.setDefaultTimeout(5_000);
