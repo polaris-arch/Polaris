@@ -189,6 +189,11 @@ portable 由 `package.yml` 在 Windows 构建任务中从 `target/release/polari
 `scripts/release-assets.mjs` 定义命名及集合，`verify-packaging.mjs assets --label release-all`
 核对完整集合、版本、体积与逐项摘要，旧名副本与额外文件均拒绝。
 
+需要验收将要公开的原件时，在冻结的 App 提交上创建带 `Release-Draft: true` trailer 的注释标签，例如
+`git tag -a v1.0.0 "$app_sha" -m 'Polaris v1.0.0' -m 'Release-Draft: true'`。推送标签后，Package 构建并核验桌面安装包和正式签名 APK，完成后保留草稿。普通标签核验后自动公开。
+
+从已核验的草稿取包验收，将 Package 摘要中的标签对象、App SHA、草稿 ID 和 `SHA256SUMS` 的 SHA-256 记入验收记录。通过后用 `gh` 复核远端标签对象及指向的提交、同一草稿 ID、清单摘要，以及完整资产集合和逐项摘要。确认一致后用 `gh api --method PATCH "repos/$repo/releases/$release_id" -F draft=false` 公开原草稿，沿用已验原件。
+
 每次发布移动端新包时，Android 的 `bundle.android.versionCode` 与 iOS 的 `CFBundleVersion`
 须分别高于同一应用身份已分发的最高值。Android 在 `src-tauri/tauri.android.conf.json` 设置，
 iOS 在 `src-tauri/tauri.ios.conf.json`、XcodeGen 的 `project.yml`、主 App 和 PacketTunnel 的 Info.plist 保持一致。
@@ -286,7 +291,7 @@ node scripts/verify-packaging.mjs inventory --label linux --root target/release/
   需要保留手动运行时传 `preserve_run`。
 - **`package.yml`** — 发布工程：Linux / Windows / macOS arm64 / macOS x64 分别获取资源、运行 `tauri build` 并校验产物。
   触发 = tag（`v*`）/ 手动 / 被 `release-risk.yml` 调用；内置的 `ci` gate 只在 tag 与 main 上运行。发行构型用于构建可分发安装包；风险门轻量构型只验证打包链。tag 发布时建草稿 release、
-  上传桌面资产，再调用 `android.yml` 上传签名 APK，全量对账后公开。
+  上传桌面资产，再调用 `android.yml` 上传签名 APK。全量对账后按标签决定是否保留草稿验收。
 - **`android.yml`** — 只被调用或手动触发：构建 release-profile APK 并做产物级检查；发布调用时产出三份正式签名 APK。
 - **`apple.yml`** — 由风险门选择或手动触发：默认核验设备 ARM64 App / PacketTunnel 的无签名编译与链接，模拟器 App 为显式选项；不发布 IPA，不证明设备安装、NE 授权或 VPN 运行。若同一构型需要设备和模拟器，首轮就启用模拟器，风险检查用 `apple_include_simulator=true`，直接触发 Apple 用 `include_simulator=true`。完整组件与证据约束见 [移动内核说明](../scripts/mobile-core/README.md)。
 

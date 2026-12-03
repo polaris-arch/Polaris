@@ -19,7 +19,7 @@ name: Package
 # root cause：此前每次 main push 都无差别起 4 平台完整 tauri build，与 CI 并行且不看影响面；
 # 现在 Package 本身保留发布/手动入口，release-risk 通过 workflow_call 只选择受影响的平台且不上传产物。
 # 直接触发仍是「发布/手动」语义：
-#   · push tags v*       —— 标准发布流；platform 输入不存在 ⇒ 取 all ⇒ 四条腿全打 + 发 release。
+#   · push tags v*       —— 标准发布流；platform 输入不存在 ⇒ 取 all ⇒ 四条腿全打。带验收 trailer 时保留草稿。
 #   · workflow_dispatch  —— 手动验证打包链；**也是「已有 tag 手工补发」的唯一入口**
 #     （在 tag ref 上 dispatch，github.ref = refs/tags/v* ⇒ 下面发布 DAG 的条件为真，走完全程）。
 #     ⚠️ 手工补发**必须把 platform 留在默认 all**：选了单平台则 release_desktop 不跑
@@ -139,6 +139,7 @@ jobs:
       include: ${{ steps.resolve.outputs.include }}
       full: ${{ steps.resolve.outputs.full }}
       candidate: ${{ steps.resolve.outputs.candidate }}
+      release_tag_object: ${{ steps.resolve.outputs.release_tag_object }}
     steps:
       - uses: actions/checkout@v7
         id: checkout
@@ -202,6 +203,7 @@ jobs:
           CORE_CANDIDATE: ${{ inputs.core_candidate || github.event.pull_request.head.sha || github.sha }}
           EXPECTED_CANDIDATE: ${{ github.event.pull_request.head.sha || github.sha }}
           VALIDATION_SKIP_QUALITY: ${{ inputs.skip_quality_gates }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           if [ -n "$SYSTEM_CANDIDATE" ]; then
@@ -267,6 +269,13 @@ jobs:
           # 或加一个选两条腿的分组选项，这里都不用改，也不会与真实构建面失配。
           if [ "$count" -eq "$total" ]; then full=true; else full=false; fi
 
+          release_tag_object=''
+          if [[ "$full" = true && "${GITHUB_REF:-}" == refs/tags/v* ]]; then
+            # GitHub 的提交 SHA 不区分指向同一提交的注释标签和轻量标签。
+            release_tag_object="$(gh api "repos/$GITHUB_REPOSITORY/git/ref/${GITHUB_REF#refs/}" --jq .object.sha)"
+            [[ "$release_tag_object" =~ ^[a-f0-9]{40}$ ]]
+          fi
+
           echo "platform=$platform  选中 $count/$total 条腿  full=$full"
           jq -r '.[] | "  · " + .label + " (" + .os + ")"' <<<"$include"
 
@@ -274,6 +283,7 @@ jobs:
             echo "include=$include"
             echo "full=$full"
             echo "candidate=$CORE_CANDIDATE"
+            echo "release_tag_object=$release_tag_object"
           } >> "$GITHUB_OUTPUT"
 
   # work/** 等分支上同 SHA 已有 push 触发的完整 CI（ci.yml），本门只在 tag 与 main 上调用；
@@ -1520,6 +1530,7 @@ jobs:
     outputs:
       release_tag: ${{ steps.release_identity.outputs.tag }}
       release_sha: ${{ steps.release_identity.outputs.sha }}
+      release_tag_object: ${{ steps.release_identity.outputs.tag_object }}
     steps:
       # 只为拿 scripts/verify-packaging.mjs（断言脚本），不构建。
       - uses: actions/checkout@v7
@@ -1623,6 +1634,7 @@ jobs:
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
+          EXPECTED_TAG_OBJECT: ${{ needs.setup.outputs.release_tag_object }}
         run: |
           set -euo pipefail
           tag="${GITHUB_REF_NAME}"
@@ -1633,13 +1645,17 @@ jobs:
             exit 1
           fi
 
-          # 发布身份必须由同一个 tag、同一个 commit 贯穿三段 DAG。只验 tag 名不够：
-          # workflow_dispatch 可以从另一 commit 启动，却仍拿一个旧 tag 当资产目标。
+          # 对拍 setup 固定的远端 tag 对象。换成指向同一提交的标签也可能改变发布意图。
+          tag_ref="refs/tags/$tag"
           verify_remote_tag() {
+            local remote_tag_sha remote_tag_object
             git fetch --force --depth=1 origin "+refs/tags/$tag:refs/tags/$tag"
-            remote_tag_sha="$(git rev-list -n 1 "$tag")"
-            [ "$remote_tag_sha" = "$GITHUB_SHA" ] || {
-              echo "::error::远端 tag $tag 已漂移：remote=$remote_tag_sha expected=$GITHUB_SHA"; exit 1; }
+            remote_tag_sha="$(git rev-list -n 1 "$tag_ref")"
+            remote_tag_object="$(git rev-parse "$tag_ref")"
+            if [[ "$remote_tag_sha" != "$GITHUB_SHA" || "$remote_tag_object" != "$EXPECTED_TAG_OBJECT" ]]; then
+              echo "::error::远端 tag $tag 已漂移：commit=$remote_tag_sha expectedCommit=$GITHUB_SHA object=$remote_tag_object expectedObject=$EXPECTED_TAG_OBJECT"
+              exit 1
+            fi
           }
           verify_remote_tag
           head_sha="$(git rev-parse HEAD)"
@@ -1672,7 +1688,7 @@ jobs:
           #    `gh release view` 探到它而只补资产，坏状态不自愈。
           #    「绝不发半套」此前只对「某条腿挂掉」成立（靠 needs: package），对「建完挂了」不成立。
           #    改成先建草稿：草稿对匿名用户不可见、updater 的 GitHub API 也取不到，
-          #    直到 Android 与最终全量资产/digest 闸门都通过，末段 job 才 `--draft=false` 转公开。
+          #    Android 与最终全量资产/digest 全过后，末段才可 `--draft=false` 转公开。
           if release_json="$(gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json tagName,isDraft,targetCommitish 2>/dev/null)"; then
             actual_tag="$(jq -r .tagName <<<"$release_json")"
             is_draft="$(jq -r .isDraft <<<"$release_json")"
@@ -1704,6 +1720,7 @@ jobs:
 
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
           echo "sha=$GITHUB_SHA" >> "$GITHUB_OUTPUT"
+          echo "tag_object=$EXPECTED_TAG_OBJECT" >> "$GITHUB_OUTPUT"
 
           # --clobber：同名资产覆盖而非追加 `.1` 后缀。追加会让 release 里出现
           # `Polaris_<version>_aarch64-mac.dmg` 与其 `.1` 副本 两个命中，updater 选谁看顺序。
@@ -1910,15 +1927,19 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           EXPECTED_TAG: ${{ needs.release_desktop.outputs.release_tag }}
           EXPECTED_SHA: ${{ needs.release_desktop.outputs.release_sha }}
+          EXPECTED_TAG_OBJECT: ${{ needs.release_desktop.outputs.release_tag_object }}
         run: |
           set -euo pipefail
           tag="$EXPECTED_TAG"
-          git fetch --force --depth=1 origin "+refs/tags/$tag:refs/tags/$tag"
+          tag_ref="refs/tags/$tag"
+          git fetch --force --depth=1 origin "+$tag_ref:$tag_ref"
           head_sha="$(git rev-parse HEAD)"
-          tag_sha="$(git rev-list -n 1 "$tag")"
+          tag_sha="$(git rev-list -n 1 "$tag_ref")"
+          tag_object="$(git rev-parse "$tag_ref")"
           if [ -z "$tag" ] || [ "$EXPECTED_SHA" != "$GITHUB_SHA" ] || \
-             [ "$head_sha" != "$GITHUB_SHA" ] || [ "$tag_sha" != "$GITHUB_SHA" ]; then
-            echo "::error::发布身份在 DAG 中漂移：tag=$tag expected=$EXPECTED_SHA HEAD=$head_sha tagSha=$tag_sha GITHUB_SHA=$GITHUB_SHA"
+             [ "$head_sha" != "$GITHUB_SHA" ] || [ "$tag_sha" != "$GITHUB_SHA" ] || \
+             [ "$tag_object" != "$EXPECTED_TAG_OBJECT" ]; then
+            echo "::error::发布身份在 DAG 中漂移：tag=$tag expected=$EXPECTED_SHA HEAD=$head_sha tagSha=$tag_sha GITHUB_SHA=$GITHUB_SHA object=$tag_object expectedObject=$EXPECTED_TAG_OBJECT"
             exit 1
           fi
           release_json="$(gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json tagName,isDraft,targetCommitish)"
@@ -1931,6 +1952,7 @@ jobs:
           fi
           echo "::notice::release targetCommitish=$target_commitish（仅诊断；SHA 由远端 peeled tag 对拍）"
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          echo "tag_object=$tag_object" >> "$GITHUB_OUTPUT"
 
       # The second consumer needs the original bytes to recompute the combined manifest.
       - name: Download desktop artifacts
@@ -2007,16 +2029,19 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ steps.release_identity.outputs.tag }}
+          EXPECTED_TAG_OBJECT: ${{ steps.release_identity.outputs.tag_object }}
         run: |
           set -euo pipefail
-          # mutation 紧前同时重查远端 peeled tag 与 release tag/draft；targetCommitish 只作诊断。
-          git fetch --force --depth=1 origin "+refs/tags/$TAG:refs/tags/$TAG"
-          remote_tag_sha="$(git rev-list -n 1 "$TAG")"
+          # mutation 紧前重查远端 tag 对象、指向的提交和 release 草稿。
+          tag_ref="refs/tags/$TAG"
+          git fetch --force --depth=1 origin "+$tag_ref:$tag_ref"
+          remote_tag_sha="$(git rev-list -n 1 "$tag_ref")"
+          remote_tag_object="$(git rev-parse "$tag_ref")"
           release_json="$(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json tagName,isDraft,targetCommitish)"
-          if [ "$remote_tag_sha" != "$GITHUB_SHA" ] || \
+          if [ "$remote_tag_sha" != "$GITHUB_SHA" ] || [ "$remote_tag_object" != "$EXPECTED_TAG_OBJECT" ] || \
              [ "$(jq -r .tagName <<<"$release_json")" != "$TAG" ] || \
              [ "$(jq -r .isDraft <<<"$release_json")" != "true" ]; then
-            echo "::error::tag/release 身份漂移，拒绝覆盖 SHA256SUMS（tagSha=$remote_tag_sha）"; exit 1
+            echo "::error::tag/release 身份漂移，拒绝覆盖 SHA256SUMS（tagSha=$remote_tag_sha object=$remote_tag_object expectedObject=$EXPECTED_TAG_OBJECT）"; exit 1
           fi
           echo "::notice::release targetCommitish=$(jq -r .targetCommitish <<<"$release_json")（仅诊断）"
           gh release upload "$TAG" dist-release/SHA256SUMS \
@@ -2060,28 +2085,37 @@ jobs:
           fi
           echo "桌面资产、签名 APK 与 SHA256SUMS 已在草稿上逐项对账"
 
-      # 整个仓库唯一的公开动作。上一步失败、Android job 失败、任何 needs 被取消时，本步都不可达。
+      # 整个仓库唯一的公开动作。显式注明待验收的标签保留通过核验的草稿。
       - name: Promote release to public
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
           PACKAGE_CHECK_REMOTE: 'true'
           TAG: ${{ steps.release_identity.outputs.tag }}
+          EXPECTED_TAG_OBJECT: ${{ steps.release_identity.outputs.tag_object }}
           VERIFIED_ANDROID_APKS: ${{ needs.android_release.outputs.signed_apks }}
         run: |
           set -euo pipefail
           node scripts/assert-pc-runtime-release.mjs
           # 长构建期间 tag 可能被强推；mutation 紧前重新抓远端 ref，不能信 checkout 里的旧 tag。
-          git fetch --force --depth=1 origin "+refs/tags/$TAG:refs/tags/$TAG"
-          remote_tag_sha="$(git rev-list -n 1 "$TAG")"
+          tag_ref="refs/tags/$TAG"
+          git fetch --force --depth=1 origin "+$tag_ref:$tag_ref"
+          remote_tag_sha="$(git rev-list -n 1 "$tag_ref")"
+          remote_tag_object="$(git rev-parse "$tag_ref")"
           release_json="$(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json tagName,isDraft,targetCommitish)"
-          if [ "$remote_tag_sha" != "$GITHUB_SHA" ] || \
+          if [ "$remote_tag_sha" != "$GITHUB_SHA" ] || [ "$remote_tag_object" != "$EXPECTED_TAG_OBJECT" ] || \
              [ "$(jq -r .tagName <<<"$release_json")" != "$TAG" ] || \
              [ "$(jq -r .isDraft <<<"$release_json")" != "true" ]; then
-            echo "::error::公开前 tag/release 身份漂移，拒绝继续（tagSha=$remote_tag_sha）"
+            echo "::error::公开前 tag/release 身份漂移，拒绝继续（tagSha=$remote_tag_sha object=$remote_tag_object expectedObject=$EXPECTED_TAG_OBJECT）"
             exit 1
           fi
           echo "::notice::release targetCommitish=$(jq -r .targetCommitish <<<"$release_json")（仅诊断）"
+
+          draft_intent=''
+          tag_type="$(git cat-file -t "$EXPECTED_TAG_OBJECT")"
+          if [ "$tag_type" = tag ]; then
+            draft_intent="$(git for-each-ref --format='%(trailers:key=Release-Draft,valueonly,unfold)' "$tag_ref")"
+          fi
 
           # 公开 mutation 紧前再次读取**远端**完整集合与 digest。期望侧沿用已生成且验过的清单；
           # APK 那一行还必须等于 Android job 回传的固定已验签 SHA，绝不现场信任新 APK 重算期望。
@@ -2089,10 +2123,11 @@ jobs:
           [ -s "$sums" ] || { echo "::error::公开前本地 SHA256SUMS 丢失"; exit 1; }
           node scripts/release-assets.mjs android-digests "${TAG#v}" "$VERIFIED_ANDROID_APKS" "$sums"
           node scripts/verify-packaging.mjs assets --label release-all --dir dist-release
+          manifest_sha256="$(sha256sum "$sums" | cut -d' ' -f1)"
           expected="$(mktemp)"
           {
             cat "$sums"
-            printf '%s  %s\n' "$(sha256sum "$sums" | cut -d' ' -f1)" 'SHA256SUMS'
+            printf '%s  %s\n' "$manifest_sha256" 'SHA256SUMS'
           } | LC_ALL=C sort -k2 > "$expected"
           api_url="$(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json apiUrl --jq .apiUrl)"
           [ -n "$api_url" ] || { echo "::error::公开紧前取不到 release $TAG 的 apiUrl"; exit 1; }
@@ -2105,5 +2140,18 @@ jobs:
           awk -F'\t' '{ print $1 "  " $3 }' "$raw" | sed 's/^sha256://' | LC_ALL=C sort -k2 > "$actual"
           diff -u "$expected" "$actual" || {
             echo "::error::公开紧前远端资产已被替换，拒绝公开"; exit 1; }
+
+          if grep -Fxq true <<< "${draft_intent:-}"; then
+            release_id="${api_url##*/}"
+            [[ "$release_id" =~ ^[0-9]+$ ]]
+            {
+              printf '### Verified release draft\n\n'
+              printf -- '- Tag `%s` and tag object `%s`\n' "$TAG" "$EXPECTED_TAG_OBJECT"
+              printf -- '- App commit `%s`\n' "$GITHUB_SHA"
+              printf -- '- GitHub release ID `%s`\n' "$release_id"
+              printf -- '- SHA-256 of `SHA256SUMS` `%s`\n' "$manifest_sha256"
+            } >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
           gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --draft=false
           echo "release $TAG 已转为公开"

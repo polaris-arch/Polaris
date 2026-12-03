@@ -194,6 +194,11 @@ below, and `SHA256SUMS`. `scripts/release-assets.mjs` defines the names and inve
 `verify-packaging.mjs assets --label release-all` checks the full set, version, size and every checksum.
 Old-name copies and extra files are rejected.
 
+To test the exact files that will be published, create an annotated tag on the frozen App commit with a `Release-Draft: true` trailer. For example, run
+`git tag -a v1.0.0 "$app_sha" -m 'Polaris v1.0.0' -m 'Release-Draft: true'`. Pushing that tag builds and verifies the desktop installers and release-signed APKs, then leaves the release as a draft. Ordinary tags publish after verification.
+
+Test the assets from the verified draft. Record the tag object, App SHA, draft ID and SHA-256 of `SHA256SUMS` from the Package summary. After acceptance, use `gh` to verify the remote tag object and commit, the same draft ID, the manifest checksum and the full asset inventory with its checksums. Publish the verified draft in place with `gh api --method PATCH "repos/$repo/releases/$release_id" -F draft=false`.
+
 For each new mobile release, increase Android's `bundle.android.versionCode` and iOS's `CFBundleVersion`
 beyond the highest values already distributed for the same app identity. Set Android's code in
 `src-tauri/tauri.android.conf.json`. Keep the iOS build number in sync across `src-tauri/tauri.ios.conf.json`,
@@ -277,7 +282,7 @@ The main workflows divide the work (`.github/workflows/`):
   Manual risk checks run independently of packaging. Use Package’s `platform` input to diagnose a specific desktop installer.
   CI, Package, and Release Risk can run in parallel on the same commit.
   Use direct manual CI when controlled Core lifecycle evidence is required. Pass `preserve_run` to keep a manual run.
-- **`package.yml`** — release engineering: four legs (Linux / Windows / macOS arm64 / macOS x64) running fetch + `tauri build` + artifact verification. Triggered by tags (`v*`), manually, or by a call from `release-risk.yml`; its built-in `ci` gate runs only on tags and main. The release profile produces distributable installers; the light risk profile validates only the packaging chain. On a tag release it creates the draft release, uploads the desktop assets, then calls `android.yml` to upload the signed APK, and publishes after reconciling the full asset set.
+- **`package.yml`** — release engineering: four legs (Linux / Windows / macOS arm64 / macOS x64) running fetch + `tauri build` + artifact verification. Triggered by tags (`v*`), manually, or by a call from `release-risk.yml`; its built-in `ci` gate runs only on tags and main. The release profile produces distributable installers; the light risk profile validates only the packaging chain. For a tag release it creates the draft, uploads the desktop assets and calls `android.yml` to upload the signed APKs. After reconciliation it follows the tag's publication intent.
 - **`android.yml`** — call-only or manual: builds a release-profile APK and runs artifact-level checks; release calls produce three formally signed APKs.
 - **`apple.yml`** — selected by the risk gate or manually dispatched: by default verifies unsigned device-ARM64 App / PacketTunnel compilation and linkage; simulator App compilation is explicit opt-in. It does not publish an IPA or establish device installation, NE authorization or VPN runtime acceptance. When one build profile needs both device and simulator, select both on the first run with `apple_include_simulator=true` in Release Risk or `include_simulator=true` in the direct Apple workflow. See the [mobile core guide](../scripts/mobile-core/README.md) for component and evidence constraints.
 
