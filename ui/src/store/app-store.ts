@@ -19,10 +19,12 @@ import type {
   ServerConfig,
   TakeoverApplyOwner,
 } from '../contracts/types';
+import { ProxyErrorCode } from '../contracts/types';
 import type { UnlockResult, UnlockEgress, UnlockSnapshot } from '../contracts/unlock-detection';
 import type { TailscaleStatusEvent, TailscaleStatusSnapshot } from '../contracts/tailscale-status';
 import type { ServerSwitchReceipt } from '../contracts/server-switch';
 import { api } from '../ipc';
+import { IpcError } from '../ipc/ipc-client';
 import { mergeNativeRetirementDebts, nativeRetirementEndGeneration } from '../domain/native-retirement';
 import { withConfigWriteLock } from '../lib/config-write-lock';
 import { configReadGeneration } from '../lib/config-read-generation';
@@ -369,6 +371,8 @@ export interface AppState {
   proxyStatus: ProxyStatus | null;
   proxyStarting: boolean;
   proxyStopping: boolean;
+  /** A confirmed refusal survives Home remounts until an actual VPN session is ready. */
+  iosLegacyRecoveryRefused: boolean;
 
   // ── 节点 / 订阅 ──
   servers: ServerConfig[];
@@ -530,6 +534,7 @@ export const useAppStore = create<AppState>((set, get) => ({
   proxyStatus: null,
   proxyStarting: false,
   proxyStopping: false,
+  iosLegacyRecoveryRefused: false,
 
   servers: [],
   selectedServerId: null,
@@ -640,6 +645,13 @@ export const useAppStore = create<AppState>((set, get) => ({
       if (iosLegacyRecovery) await api.proxy.start(true);
       else await api.proxy.start();
       await get().refreshProxyStatus();
+    } catch (error) {
+      if (error instanceof IpcError && error.code === ProxyErrorCode.IOS_RETIREMENT_UNKNOWN) {
+        // A read already in flight cannot settle a refusal just reported by Start.
+        appliedProxyStatusRead = proxyStatusRead;
+        set({ iosLegacyRecoveryRefused: true });
+      }
+      throw error;
     } finally {
       set({ proxyStarting: false });
     }
@@ -685,7 +697,12 @@ export const useAppStore = create<AppState>((set, get) => ({
     return configReadGeneration.isCurrent(publicationGeneration) ? receipt ?? null : null;
   },
 
-  setProxyStatus: (status) => set({ proxyStatus: status }),
+  setProxyStatus: (status) => set((state) => ({
+    proxyStatus: status,
+    iosLegacyRecoveryRefused: status?.running || status?.iosSystemVpn === 'ready'
+      ? false
+      : state.iosLegacyRecoveryRefused || status?.errorCode === ProxyErrorCode.IOS_RETIREMENT_UNKNOWN,
+  })),
 
   /** 启停读回与各窗口的生命周期事件共用后端状态。刷新失败留给后续事件补齐。 */
   refreshProxyStatus: async () => {
@@ -695,7 +712,7 @@ export const useAppStore = create<AppState>((set, get) => ({
       // A delayed event read must not overwrite a newer read that already settled.
       if (read <= appliedProxyStatusRead) return;
       appliedProxyStatusRead = read;
-      set({ proxyStatus: status ?? null });
+      get().setProxyStatus(status ?? null);
     } catch (err) {
       console.error('[app-store] refreshProxyStatus failed:', err);
     }
@@ -995,6 +1012,7 @@ export const useAppStore = create<AppState>((set, get) => ({
       proxyStatus: null,
       proxyStarting: false,
       proxyStopping: false,
+      iosLegacyRecoveryRefused: false,
       servers: [],
       selectedServerId: null,
       rules: [],

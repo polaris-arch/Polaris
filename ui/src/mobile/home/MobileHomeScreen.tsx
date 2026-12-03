@@ -187,6 +187,7 @@ export function MobileHomeScreen({ trafficHistory }: { trafficHistory?: RefObjec
   const proxyStatus = useAppStore((s) => s.proxyStatus);
   const proxyStarting = useAppStore((s) => s.proxyStarting);
   const proxyStopping = useAppStore((s) => s.proxyStopping);
+  const iosLegacyRecoveryRefused = useAppStore((s) => s.iosLegacyRecoveryRefused);
   const receivedIpInfo = useAppStore((s) => s.ipInfo);
   const mainUnlock = useAppStore((s) => s.unlock);
   const [coldUnlock, setColdUnlock] = useState<{ epoch: string; snapshot: UnlockSnapshot } | null>(null);
@@ -565,9 +566,10 @@ export function MobileHomeScreen({ trafficHistory }: { trafficHistory?: RefObjec
    * 认领期内事件腿让位，而托盘 / 开机自动连接这些无人 await 的入口不经此处、未认领，照常由事件腿报。
    * **删掉这层包裹即回归双报**（`lib/proxy-start-claim.test.ts` 的消费面守卫钉着它）。
    */
-  const offerIosProfileRecovery = isIos && iosSystemVpn === undefined
+  const offerIosProfileRecovery = isIos && iosSystemVpn === undefined && !iosLegacyRecoveryRefused
     && (core === 'stopped' || core === 'error')
     && proxyErrorCode !== ProxyErrorCode.IOS_SESSION_ACTIVE
+    && proxyErrorCode !== ProxyErrorCode.IOS_RETIREMENT_UNKNOWN
     && (iosPreviousOperationUnconfirmed
       || proxyErrorCode === ProxyErrorCode.IOS_PREVIOUS_OPERATION_UNCONFIRMED);
 
@@ -583,8 +585,13 @@ export function MobileHomeScreen({ trafficHistory }: { trafficHistory?: RefObjec
           else await withProxyStartClaim(() => startProxy());
           setIosPreviousOperationUnconfirmed(false);
         } catch (error) {
-          setIosPreviousOperationUnconfirmed(offerIosProfileRecovery || (error instanceof IpcError
-            && error.code === ProxyErrorCode.IOS_PREVIOUS_OPERATION_UNCONFIRMED));
+          const code = error instanceof IpcError ? error.code : undefined;
+          const recoveryRefused = useAppStore.getState().iosLegacyRecoveryRefused;
+          setIosPreviousOperationUnconfirmed(!recoveryRefused
+            && (offerIosProfileRecovery || code === ProxyErrorCode.IOS_PREVIOUS_OPERATION_UNCONFIRMED));
+          // A refused recovery is shown from shared state, including after a visit to Activity.
+          if (!proxyRunning && iosSystemVpn !== 'ready' && recoveryRefused
+            && (code === ProxyErrorCode.IOS_RETIREMENT_UNKNOWN || code === ProxyErrorCode.IOS_PREVIOUS_OPERATION_UNCONFIRMED)) return;
           throw error;
         }
       },
@@ -603,7 +610,7 @@ export function MobileHomeScreen({ trafficHistory }: { trafficHistory?: RefObjec
         onConfirm: async () => {
           if (!useMobileFormStore.getState().hasInstance(instanceId)) return;
           closeMobileForm(instanceId);
-          if (!mounted.current) return;
+          if (!mounted.current || useAppStore.getState().iosLegacyRecoveryRefused) return;
           setIosProfileRemovalPending(true);
           setWriteErrors((prev) => withoutWriteError(prev, 'remove-ios-vpn-profile'));
           const previousStatus = useAppStore.getState().proxyStatus;
@@ -922,7 +929,12 @@ export function MobileHomeScreen({ trafficHistory }: { trafficHistory?: RefObjec
     <HomeScreenView
       t={t}
       writeErrors={writeErrorsFromProxyStatus(writeErrors, {
-        running: proxyRunning, errorCode: proxyErrorCode, error: proxyStatus?.error, iosSystemVpn,
+        running: proxyRunning,
+        errorCode: iosLegacyRecoveryRefused
+          && (proxyErrorCode === undefined || proxyErrorCode === ProxyErrorCode.IOS_PREVIOUS_OPERATION_UNCONFIRMED)
+          ? ProxyErrorCode.IOS_RETIREMENT_UNKNOWN : proxyErrorCode,
+        error: proxyStatus?.error,
+        iosSystemVpn,
       }, t)}
       core={core}
       systemVpn={systemVpn}

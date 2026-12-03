@@ -42,7 +42,7 @@ let proxyRunning=false;
 let mainGeneration;
 let errorCode=iosRecovery?'IOS_PREVIOUS_OPERATION_UNCONFIRMED':undefined;
 let iosSystemVpn,nativeError;
-const fixture=window.__manual={trace:[],messages:[],proxyActions:[],armed:false,switchStatus:'notRunning',failCommand:false,failRead:false,holdCommand:false,holdRead:false,
+const fixture=window.__manual={trace:[],messages:[],proxyActions:[],legacyStarts:[],armed:false,switchStatus:'notRunning',failCommand:false,failRead:false,holdCommand:false,holdRead:false,
  state:()=>({config:useAppStore.getState().config,selected:useAppStore.getState().selectedServerId}),
  effective:()=>getEffectiveConfig(),disk:()=>disk,releaseCommand:()=>commandGate?.(),releaseRead:()=>readGate?.(),
  releaseProxyAction:error=>proxyActionGate(error),
@@ -86,7 +86,7 @@ const runProxyAction=async(action)=>{
   if(action==='stop') iosSystemVpn=undefined;
  } finally { fixture.pendingProxyAction=null; }
 };
-api.proxy.start=()=>runProxyAction('start');
+api.proxy.start=legacy=>{fixture.legacyStarts.push(legacy===true);return runProxyAction('start');};
 api.proxy.stop=()=>runProxyAction('stop');
 api.proxy.getStatus=async()=>{
  if(fixture.failStatus) throw Error('status refresh unavailable');
@@ -253,6 +253,60 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile explicit manua
         return fixture.setError('IOS_PREVIOUS_OPERATION_UNCONFIRMED');
       });
       await remove.waitFor();
+    } finally { await page.close(); }
+  }, 10_000);
+
+  it('keeps ordinary retry after iOS legacy recovery is refused, including after Home remounts', async () => {
+    const page = await browser.newPage();
+    try {
+      await page.goto(`${origin}/__manual?screen=home&intent=manual&iosRecovery`);
+      const connect = page.locator('[data-write-control="connect"]');
+      const remove = page.getByRole('button', { name: '移除 VPN 配置', exact: true });
+      const warning = page.locator('[data-write-error="connect"]').filter({ hasText: '可在「活动」的「日志」中' });
+      await remove.waitFor();
+      expect(await connect.textContent()).toBe('恢复连接');
+      await connect.click();
+      await page.waitForFunction(() => (window as any).__manual.pendingProxyAction === 'start');
+      await page.evaluate(() => (window as any).__manual.releaseProxyAction({ code: 'IOS_RETIREMENT_UNKNOWN' }));
+      await warning.waitFor();
+      await remove.waitFor({ state: 'detached' });
+      expect(await connect.textContent()).toBe('连接');
+
+      // Neither a clean-looking snapshot nor a Home remount settles the refusal.
+      await page.evaluate(async () => {
+        const fixture = (window as any).__manual;
+        await fixture.setError(undefined);
+        fixture.showScreen('nodes');
+      });
+      await connect.waitFor({ state: 'detached' });
+      await page.evaluate(() => (window as any).__manual.showScreen('home'));
+      await warning.waitFor();
+      await page.evaluate(() => (window as any).__manual.setError('IOS_PREVIOUS_OPERATION_UNCONFIRMED'));
+      expect(await remove.count()).toBe(0);
+      expect(await connect.textContent()).toBe('连接');
+      await connect.click();
+      await page.waitForFunction(() => (window as any).__manual.pendingProxyAction === 'start');
+      await page.evaluate(() => (window as any).__manual.releaseProxyAction({ code: 'IOS_PREVIOUS_OPERATION_UNCONFIRMED' }));
+      await page.waitForFunction(() => (window as any).__manual.pendingProxyAction === null);
+      await warning.waitFor();
+      expect(await page.evaluate(() => (window as any).__manual.legacyStarts)).toEqual([true, false]);
+      expect(await remove.count()).toBe(0);
+
+      // An attested system session can still be stopped. It clears the previous refusal.
+      await page.evaluate(() => (window as any).__manual.setIosStatus('ready'));
+      await page.getByRole('button', { name: '断开', exact: true }).waitFor();
+      await warning.waitFor({ state: 'detached' });
+      await connect.click();
+      await page.waitForFunction(() => (window as any).__manual.pendingProxyAction === 'stop');
+      await page.evaluate(async () => {
+        const fixture = (window as any).__manual;
+        await fixture.setError(undefined);
+        fixture.releaseProxyAction();
+      });
+      await page.getByRole('button', { name: '连接', exact: true }).waitFor();
+      await page.evaluate(() => (window as any).__manual.setError('IOS_PREVIOUS_OPERATION_UNCONFIRMED'));
+      await remove.waitFor();
+      expect(await connect.textContent()).toBe('恢复连接');
     } finally { await page.close(); }
   }, 10_000);
 
