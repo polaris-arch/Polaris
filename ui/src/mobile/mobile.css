@@ -793,7 +793,7 @@ button.m-pending-text {
 .m-select-panel {
   box-sizing: border-box; width: 100%; max-width: 640px; max-height: 82%; overflow-y: auto;
   overscroll-behavior: contain;
-  padding: 12px calc(16px + var(--safe-r)) calc(12px + var(--m-overlay-safe-b, var(--safe-b))) calc(16px + var(--safe-l));
+  padding: 0 calc(16px + var(--safe-r)) calc(12px + var(--m-overlay-safe-b, var(--safe-b))) calc(16px + var(--safe-l));
   border-radius: 16px 16px 0 0;
   background: hsl(var(--surface)); box-shadow: var(--shadow-sheet); overflow-wrap: anywhere;
 }
@@ -804,7 +804,10 @@ button.m-pending-text {
   width: var(--ios-region-width);
   max-height: var(--ios-region-height);
 }
-.m-select-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; }
+.m-select-head {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px;
+  box-sizing: content-box; padding-block-start: 12px;
+}
 .m-select-head h2 { margin: 0; min-width: 0; font-size: 1rem; line-height: 1.35; max-height: 2.7em; overflow-y: auto; overflow-wrap: anywhere; }
 .m-select-panel button {
   box-sizing: border-box; width: 100%; min-height: var(--tap-min); display: flex;

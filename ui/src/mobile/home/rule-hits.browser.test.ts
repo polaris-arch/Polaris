@@ -232,6 +232,11 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('all rule hits in real
     await page.getByRole('combobox',{name:'Scroll choices'}).click(); await page.locator('.m-select-panel').waitFor(); await hidden('.m-select-panel');
     await page.getByRole('option',{name:'Choice 59',exact:true}).focus();
     expect(await page.locator('.m-select-panel').evaluate(el=>el.scrollTop)).toBeGreaterThan(0);
+    expect(await page.locator('.m-select-panel').evaluate(panel => {
+      const bounds = panel.getBoundingClientRect();
+      const topInset = document.elementFromPoint(bounds.x + bounds.width / 2, bounds.top + 6);
+      return panel.querySelector('.m-select-head')!.contains(topInset);
+    })).toBe(true);
     await page.keyboard.press('Escape'); expect(await page.locator('.m-form-panel').count()).toBe(1);
     await page.close();
   },30_000);
