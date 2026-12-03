@@ -708,8 +708,19 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile picker and mea
       await emit(87_000, [], 'provider-a', 'observed-home');
       await curve.waitFor({ state: 'detached' });
       await rate('—');
+      await page.clock.install();
       await emit(89_000, [[1, 87000, 0], [2, 88000, 500], [3, 89000, 1000]], 'provider-b', 'observed-home');
       await rate('500 B/s');
+      // An IPC error delivers no window. Already measured points expire even if
+      // the VPN remains connected throughout the outage.
+      await page.clock.fastForward(3_000);
+      await rate('—');
+      expect(await curve.count()).toBe(1);
+      await page.clock.fastForward(60_000);
+      await curve.waitFor({ state: 'detached', timeout: 3_000 });
+      await emit(155_000, [[4, 153000, 1300], [5, 154000, 1500], [6, 155000, 1700]], 'provider-b', 'observed-home');
+      await rate('200 B/s');
+      expect((await curve.getAttribute('d'))?.match(/M /g)).toHaveLength(1);
       await page.evaluate(() => (window as any).__networkTest.topics.stats({
         uploadSpeed: 0, downloadSpeed: 0, totalDownload: 0, totalUpload: 0, trafficSample: null,
         iosMeasurementEpoch: 'observed-home',

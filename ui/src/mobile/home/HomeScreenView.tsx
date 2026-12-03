@@ -3,7 +3,7 @@ import { MobileSpeedTestProgress } from '../MobileSpeedTestProgress';
 import { HomeNodePickerList } from './HomeNodePickerList';
 import { RuleHitButton } from './RuleHitButton';
 /** Pure mobile home presentation. State, network operations and write semantics stay in MobileHomeScreen. */
-import { useId, useRef, useState, type ReactElement, type ReactNode } from 'react';
+import { useEffect, useId, useRef, useState, type ReactElement, type ReactNode } from 'react';
 import { useDismissableLayer } from '../back-stack';
 import { MobileInfo } from '../MobileInfo';
 import { MobileToolbarSearchField, MobileToolbarSearchToggle, useMobileToolbarSearch } from '../MobileToolbarSearch';
@@ -20,7 +20,7 @@ import type {
 import { HOME_CARD_ORDER } from './view-model';
 import { fmtBytes, fmtRate } from '@/components/screens/shared/format';
 import { useNodeSortStore } from '@/store/use-node-sort-store';
-import { timedTrafficPath, scaleMax, trafficObservationLabel, TRAFFIC_MAX_SAMPLE_INTERVAL_MS } from './traffic-buffer';
+import { timedTrafficPath, scaleMax, trafficObservationLabel, TRAFFIC_INTERVAL_MS, TRAFFIC_MAX_SAMPLE_INTERVAL_MS, TRAFFIC_WINDOW } from './traffic-buffer';
 
 /* ═══════════ 小原语（全部 code-rendered；本屏不引任何位图）═══════════ */
 
@@ -1166,11 +1166,31 @@ function TrafficChart({
   trafficWindow?: HomeScreenViewProps['trafficWindow'];
   t: HomeScreenViewProps['t'];
 }): ReactElement {
-  const max = scaleMax(samples);
-  const end = trafficWindow?.endMonotonicMs;
+  const observedEnd = trafficWindow?.endMonotonicMs;
+  const windowMs = TRAFFIC_WINDOW * TRAFFIC_INTERVAL_MS;
+  const last = samples[samples.length - 1];
+  const lastAt = last?.at;
+  const [silence, setSilence] = useState<{ observed: number; end: number }>();
+  useEffect(() => {
+    if (observedEnd === undefined || lastAt === undefined) return;
+    const lastExpiry = lastAt + windowMs;
+    if (observedEnd > lastExpiry) return;
+    // Advance only the display clock if provider replies stop. New observations
+    // supersede this deadline; rates always come from measured native deltas.
+    const receivedAt = performance.now();
+    const expire = () => {
+      const end = observedEnd + performance.now() - receivedAt;
+      setSilence({ observed: observedEnd, end });
+      if (end <= lastExpiry) timer = window.setTimeout(expire, TRAFFIC_INTERVAL_MS);
+    };
+    const rateExpiresIn = lastAt + TRAFFIC_MAX_SAMPLE_INTERVAL_MS - observedEnd;
+    let timer = window.setTimeout(expire, rateExpiresIn >= 0 ? rateExpiresIn + 1 : TRAFFIC_INTERVAL_MS);
+    return () => window.clearTimeout(timer);
+  }, [observedEnd, lastAt, windowMs]);
+  const end = silence && silence.observed === observedEnd ? silence.end : observedEnd;
+  const max = scaleMax(end === undefined ? samples : samples.filter(s => s.at !== undefined && s.at >= end - windowMs));
   const down = timedTrafficPath(samples, 'down', 300, 100, max, end);
   const up = timedTrafficPath(samples, 'up', 300, 100, max, end);
-  const last = samples[samples.length - 1];
   const current = end !== undefined && (trafficWindow?.awaitingRate || last?.at === undefined ||
     end - last.at > TRAFFIC_MAX_SAMPLE_INTERVAL_MS) ? undefined : last;
   return (
