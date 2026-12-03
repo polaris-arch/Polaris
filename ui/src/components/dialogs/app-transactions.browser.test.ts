@@ -699,11 +699,11 @@ if (mode === 'res-url' || mode === 'res-catalog' || mode === 'network-profile') 
     if (new URLSearchParams(location.search).has('mac-wifi')) {
       document.documentElement.dataset.os = 'mac';
       test.wifiPermissionCalls = [];
-      let granted = null;
+      let wifiPermission = { granted: null, state: 'notDetermined' };
       api.networkProfile.requestWifiPermission = async (checkOnly) => {
         test.wifiPermissionCalls.push(checkOnly);
-        if (!checkOnly) granted = false;
-        return { granted };
+        if (!checkOnly) wifiPermission = { granted: false, state: 'denied' };
+        return wifiPermission;
       };
     }
   }
@@ -2217,6 +2217,8 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('App transaction inter
     } else {
       const dialog = page.getByRole('dialog', { name: 'Edit network profile' });
       const choose = dialog.getByRole('button', { name: 'Choose from this device' });
+      const permission = dialog.getByRole('button', { name: 'Allow Wi-Fi recognition' });
+      await permission.waitFor();
       expect(await page.evaluate('window.__transactions.wifiChoiceReads')).toBe(0);
       await choose.click();
       await dialog.getByRole('status').getByText('Failed to load the list').waitFor();
@@ -2234,7 +2236,7 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('App transaction inter
       })).toBe(true);
       await wifi.fill('  Office Wi-Fi  ');
       await wifi.press('Enter');
-      await dialog.getByRole('button', { name: 'Retry', exact: true }).click();
+      await dialog.getByRole('button', { name: 'Retry', exact: true, expanded: true }).click();
       const connected = dialog.getByRole('group', { name: 'Connected Wi-Fi' });
       const saved = dialog.getByRole('group', { name: 'Saved Wi-Fi' });
       await connected.waitFor();
@@ -2249,11 +2251,9 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('App transaction inter
       await saved.getByRole('button', { name: /café/ }).click();
       await wifi.nth(2).waitFor();
       expect(await wifi.count()).toBe(3);
-      const permission = dialog.getByRole('button', { name: 'Allow Wi-Fi recognition' });
-      await permission.waitFor();
       expect(await page.evaluate('window.__transactions.wifiPermissionCalls')).toEqual([true]);
       await permission.click();
-      await dialog.getByText('To identify the connected Wi-Fi network', { exact: false }).waitFor();
+      await dialog.getByText(enUS.rules.networkProfile.macWifiPermissionDenied, { exact: true }).waitFor();
       expect(await page.evaluate('window.__transactions.wifiPermissionCalls')).toEqual([true, false]);
     }
     await page.locator('dialog[open] .dlg-foot .flow').click();
