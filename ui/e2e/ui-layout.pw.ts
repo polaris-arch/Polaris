@@ -56,7 +56,7 @@ for (const mobile of [false, true]) {
       bypassLANList?: string[];
       tunConfig?: { inboundExcludeCidrs?: string[] };
       dnsConfig?: { nodeResolverCustom?: Array<{ spec: string }> };
-      networkProfiles?: Array<{ name: string; match: { ssids?: string[] } }>;
+      networkProfiles?: Array<{ name: string; enabled: boolean; match: { ssids?: string[] } }>;
     };
     const calls: Array<{ config: ListConfig; status?: string }> = [];
     const fakeIpWrites = () => calls.map(({ config, status }) => ({ values: config.fakeIpFilterList, status }));
@@ -75,7 +75,7 @@ for (const mobile of [false, true]) {
       fixture.__TAURI_INTERNALS__.invoke = async (command, args) => {
         const result = await invoke(command, args);
         if (command === 'config_save' && args?.config) {
-          if (result.status === 'saved' && args.config.networkProfiles?.length) {
+          if (result.status === 'saved' && args.config.networkProfiles !== undefined) {
             // The native save broadcasts this invalidation so the profiles page rereads config.
             await invoke('plugin:event|emit', { event: 'event:configChanged', payload: {} });
           }
@@ -270,12 +270,15 @@ for (const mobile of [false, true]) {
     await custom.getByRole('button', { name: 'Confirm', exact: true }).click();
     expect(calls).toHaveLength(8);
 
+    const networks = page.getByRole('tab', { name: /^Networks(?: \d+)?$/ });
+    const count = networks.locator('.mr-cnt');
     if (mobile) {
       await page.getByRole('button', { name: 'Back', exact: true }).click();
       await page.getByRole('button', { name: 'Routing', exact: true }).click();
-      const networks = page.getByRole('tab', { name: 'Networks', exact: true });
       await networks.click();
       await expect(networks).toHaveAttribute('aria-selected', 'true');
+      await expect(count).toBeVisible();
+      await expect(count).toHaveText('0');
       await page.getByRole('button', { name: 'New profile', exact: true }).click();
     } else {
       await page.getByRole('button', { name: 'Back to App', exact: true }).click();
@@ -304,6 +307,27 @@ for (const mobile of [false, true]) {
     await expect(page.getByText('Office', { exact: true })).toBeVisible();
     expect(calls[8].status).toBe('saved');
     expect(calls).toHaveLength(9);
+
+    if (mobile) {
+      await expect(count).toHaveText('1');
+      const enabled = page.getByRole('switch', { name: 'Enabled', exact: true });
+      await expect(enabled).toHaveAttribute('aria-checked', 'true');
+      await enabled.click();
+      await expect(enabled).toHaveAttribute('aria-checked', 'false');
+      await expect.poll(() => calls[9]).toMatchObject({
+        status: 'saved', config: { networkProfiles: [{ name: 'Office', enabled: false }] },
+      });
+      await expect(count).toHaveText('1');
+
+      await page.getByRole('button', { name: 'Delete', exact: true }).click();
+      const confirm = page.getByRole('dialog', { name: 'Office', exact: true });
+      await confirm.getByRole('button', { name: 'Delete', exact: true }).click();
+      await expect(confirm).toBeHidden();
+      await expect(page.getByText('No network profiles yet', { exact: true })).toBeVisible();
+      await expect(count).toHaveText('0');
+      await expect.poll(() => calls[10]).toMatchObject({ status: 'saved', config: { networkProfiles: [] } });
+      expect(calls).toHaveLength(11);
+    }
   });
 }
 

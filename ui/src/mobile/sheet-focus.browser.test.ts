@@ -569,7 +569,7 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('shared sheet focus in
       const afterForm = await request(formClose.id);
       expect(await present(afterForm.id)).toBe(true);
       const dnsTab = page.getByRole('tab', { name: /^DNS\b/ });
-      const networksTab = page.getByRole('tab', { name: 'Networks', exact: true });
+      const networksTab = page.getByRole('tab', { name: 'Networks 12', exact: true });
       const appsTab = page.getByRole('tab', { name: /^Apps\b/ });
       expect(await networksTab.evaluate(tab => tab.previousElementSibling?.querySelector('span')?.textContent)).toBe('DNS');
       expect(await appsTab.evaluate(tab => tab.previousElementSibling?.querySelector('span')?.textContent)).toBe('Networks');

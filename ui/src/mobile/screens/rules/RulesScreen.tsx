@@ -1622,7 +1622,7 @@ export function MobileRulesScreen(): ReactElement {
   const segments = [
     { id: 'traffic' as const, label: tr('mobileRules.seg.traffic'), count: trafficRows.length },
     { id: 'dns' as const, label: tr('mobileRules.seg.dns'), count: dnsRows.length },
-    { id: 'network-profiles' as const, label: tr('mobileRules.seg.networkProfiles') },
+    { id: 'network-profiles' as const, label: tr('mobileRules.seg.networkProfiles'), count: networkProfiles.length },
     { id: 'apps' as const, label: tr('mobileRules.seg.apps'), count: appSummary.total },
     { id: 'resources' as const, label: tr('mobileRules.seg.resources'), count: resItems.length },
   ];

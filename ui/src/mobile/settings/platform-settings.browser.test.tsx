@@ -566,7 +566,7 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile platform setti
 
       await page.evaluate(() => { document.documentElement.dir = 'rtl'; });
       await page.getByRole('button', { name: 'Routing', exact: true }).tap();
-      const networks = page.getByRole('tab', { name: 'Networks', exact: true });
+      const networks = page.getByRole('tab', { name: 'Networks 0', exact: true });
       await networks.tap();
       const add = page.getByRole('button', { name: 'New profile', exact: true });
       await add.tap();
@@ -627,7 +627,7 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile platform setti
         document.documentElement.style.fontSize = '22px';
       });
       expect(await tabs.evaluate(element => element.scrollWidth > element.clientWidth)).toBe(true);
-      const networks = tabs.getByRole('tab', { name: 'Networks', exact: true });
+      const networks = tabs.getByRole('tab', { name: 'Networks 1', exact: true });
       await networks.tap();
       const ask = page.getByRole('button', { name: 'Allow Wi-Fi recognition' });
       await ask.waitFor();
