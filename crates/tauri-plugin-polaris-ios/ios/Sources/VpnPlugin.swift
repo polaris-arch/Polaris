@@ -36,6 +36,12 @@ private struct ObserveArgs: Decodable {
     let routeExclusions: String?
     var identity: [String: Any] { ["sessionID": sessionID, "requestID": requestID, "configDigest": configDigest] }
 }
+private struct TrafficHistoryArgs: Decodable {
+    struct Cursor: Decodable { let sourceEpoch: String; let sequence: UInt64 }
+    let sessionID: String; let requestID: String; let configDigest: String
+    let extensionGeneration: UInt64; let observationNonce: String; let after: Cursor?
+    var identity: [String: Any] { ["sessionID": sessionID, "requestID": requestID, "configDigest": configDigest] }
+}
 private struct LoadedVpnManager {
     let manager: NETunnelProviderManager?
     let existing: Bool
@@ -115,6 +121,7 @@ final class VpnPlugin: Plugin {
     private let preferenceMutation = VpnPreferenceMutation()
     private let startAdmission = VpnStartAdmission()
     private var submittedStart: VpnStartIntent?
+    private var trafficReadManager: (manager: NETunnelProviderManager, owner: VpnLegacyRecoveryBinding.Identity, generation: UInt64)?
 
     private func groupDirectory(create: Bool = false) throws -> URL {
         guard let group = Bundle.main.object(forInfoDictionaryKey: "PolarisAppGroup") as? String,
@@ -957,6 +964,87 @@ final class VpnPlugin: Plugin {
                 }
             }
         } catch { invoke.reject(error.localizedDescription) }
+    }
+
+    @objc func observeTrafficHistory(_ invoke: Invoke) {
+        do {
+            let args = try invoke.parseArgs(TrafficHistoryArgs.self)
+            guard let owner = VpnLegacyRecoveryBinding.Identity(args.identity),
+                  !args.observationNonce.isEmpty, args.extensionGeneration > 0 else {
+                throw vpnError("Traffic history has no current observation identity")
+            }
+            DispatchQueue.main.async {
+                guard self.operation == nil, !self.preferenceMutation.pending else {
+                    invoke.reject("A VPN operation is in progress"); return
+                }
+                var completed = false
+                let deadline = DispatchWorkItem {
+                    guard !completed else { return }
+                    completed = true
+                    invoke.reject("Reading VPN traffic history timed out")
+                }
+                DispatchQueue.main.asyncAfter(deadline: .now() + 3, execute: deadline)
+                func finish(_ result: Result<[String: Any], Error>) {
+                    guard !completed else { return }
+                    completed = true
+                    deadline.cancel()
+                    switch result {
+                    case .success(let reply): invoke.resolve(reply)
+                    case .failure(let error): invoke.reject(error.localizedDescription)
+                    }
+                }
+                if let cached = self.trafficReadManager, cached.owner == owner, cached.generation == args.extensionGeneration,
+                   cached.manager.connection.status == .connected {
+                    self.readTrafficHistory(cached.manager, args: args, completion: finish)
+                    return
+                }
+                self.trafficReadManager = nil
+                self.loadManager(create: false) { result in
+                    guard !completed else { return }
+                    do {
+                        let preference = try self.readPreferenceIntent()
+                        guard self.operation == nil, self.pendingPreferenceFailure(preference) == nil,
+                              let manager = try result.get().manager, manager.isEnabled,
+                              manager.connection.status == .connected,
+                              vpnIdentityMatches(args.identity, self.runtimeIdentity(manager, preference: preference)),
+                              try vpnRecoveryStopsClear(in: self.groupDirectory(), for: [args.identity])
+                        else { throw vpnError("The original VPN is not available for traffic history") }
+                        self.trafficReadManager = (manager, owner, args.extensionGeneration)
+                        self.readTrafficHistory(manager, args: args, completion: finish)
+                    } catch { finish(.failure(error)) }
+                }
+            }
+        } catch { invoke.reject(error.localizedDescription) }
+    }
+
+    private func readTrafficHistory(_ manager: NETunnelProviderManager, args: TrafficHistoryArgs,
+                                    completion: @escaping (Result<[String: Any], Error>) -> Void) {
+        guard let session = manager.connection as? NETunnelProviderSession else {
+            completion(.failure(vpnError("The original VPN traffic history session is unavailable"))); return
+        }
+        var message = vpnObservationMessage(identity: args.identity, nonce: args.observationNonce,
+                                            expectedGeneration: args.extensionGeneration)
+        message["command"] = "observeTrafficHistory"
+        if let after = args.after {
+            message["after"] = ["sourceEpoch": after.sourceEpoch, "sequence": after.sequence] as [String: Any]
+        }
+        do {
+            try session.sendProviderMessage(JSONSerialization.data(withJSONObject: message)) { data in
+                DispatchQueue.main.async {
+                    guard self.operation == nil, !self.preferenceMutation.pending,
+                          self.trafficReadManager?.manager === manager, manager.connection.status == .connected,
+                          let data, data.count <= 32_768,
+                          let reply = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+                          reply["observationNonce"] as? String == args.observationNonce,
+                          vpnIdentityMatches(args.identity, reply["identity"] as? [String: Any]),
+                          (reply["extensionGeneration"] as? NSNumber)?.uint64Value == args.extensionGeneration
+                    else { completion(.failure(vpnError("The original VPN did not report a matching traffic history"))); return }
+                    completion(.success(reply))
+                }
+            }
+        } catch {
+            completion(.failure(error))
+        }
     }
 
     /// A fresh provider response replaces file evidence for ordinary readiness.

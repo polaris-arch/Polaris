@@ -106,6 +106,87 @@ struct TunnelObservation: Encodable {
     let report: TunnelReport
 }
 
+struct TunnelTrafficWindow {
+    struct Cursor: Decodable {
+        let sourceEpoch: String
+        let sequence: UInt64
+    }
+
+    struct Sample: Encodable {
+        let sequence: UInt64
+        let monotonicMs: UInt64
+        let observedAtMs: UInt64
+        let totalUpload: UInt64
+        let totalDownload: UInt64
+        let activeConnections: UInt32
+        let reprime: Bool
+    }
+
+    struct Snapshot: Encodable {
+        let sourceEpoch: String
+        let nowMonotonicMs: UInt64
+        let samples: [Sample]
+    }
+
+    private var sourceEpoch = UUID().uuidString
+    private var samples: [Sample] = []
+    private var needsBaseline = true
+
+    // Darwin's continuous uptime remains comparable across process restart and sleep.
+    static func now() -> UInt64 { clock_gettime_nsec_np(CLOCK_MONOTONIC_RAW) / 1_000_000 }
+
+    mutating func markGap() { needsBaseline = true }
+
+    mutating func record(at time: UInt64, observedAt: UInt64, upload: UInt64, download: UInt64,
+                         connections: UInt32) {
+        if let last = samples.last {
+            guard time > last.monotonicMs else { return }
+            if upload < last.totalUpload || download < last.totalDownload {
+                sourceEpoch = UUID().uuidString
+                samples.removeAll(keepingCapacity: true)
+                needsBaseline = true
+            } else {
+                // A paused or delayed subscriber can deliver several callbacks in
+                // one burst. Those callbacks cannot establish their own timing.
+                let interval = time - last.monotonicMs
+                if interval < 750 {
+                    needsBaseline = true
+                    return
+                }
+                needsBaseline = needsBaseline || interval > 2_000
+            }
+        }
+        samples.append(Sample(sequence: (samples.last?.sequence ?? 0) + 1,
+                              monotonicMs: time, observedAtMs: observedAt,
+                              totalUpload: upload, totalDownload: download,
+                              activeConnections: connections, reprime: needsBaseline))
+        needsBaseline = false
+        trim(now: time)
+    }
+
+    mutating func snapshot(now: UInt64, after: Cursor?) -> Snapshot {
+        trim(now: now)
+        let cutoff = now - min(now, 60_000)
+        let seen = after?.sourceEpoch == sourceEpoch ? after?.sequence ?? 0 : 0
+        let points = samples.last.map { $0.monotonicMs >= cutoff } == true
+            ? samples.filter { $0.sequence > seen && $0.monotonicMs <= now }
+            : []
+        return Snapshot(sourceEpoch: sourceEpoch, nowMonotonicMs: now, samples: points)
+    }
+
+    private mutating func trim(now: UInt64) {
+        let cutoff = now - min(now, 60_000)
+        if let first = samples.firstIndex(where: { $0.monotonicMs >= cutoff }) {
+            samples.removeFirst(max(first - 1, 0))
+        } else if samples.count > 1 {
+            samples.removeFirst(samples.count - 1)
+        }
+        // A live 1 Hz stream needs at most 62 rows. Keep a hard bound even
+        // when reconnect callbacks are faster than the requested cadence.
+        if samples.count > 84 { samples.removeFirst(samples.count - 84) }
+    }
+}
+
 /// Admission and callback ordering only. Go work is owned by the provider's serial queue.
 final class TunnelLifecycle {
     private let lock = NSLock()
@@ -264,6 +345,12 @@ final class TunnelLifecycle {
     func accepts(_ token: UInt64) -> Bool {
         lock.lock(); defer { lock.unlock() }
         return generation == token && !quarantined && !stopPending
+    }
+
+    func admitsTraffic(identity expected: TunnelIdentity, generation token: UInt64) -> Bool {
+        lock.lock(); defer { lock.unlock() }
+        return identity == expected && generation == token && phase == "running"
+            && runtimeStopped == false && !quarantined && !stopPending && stopSourceGeneration == nil
     }
 
     /// Publish local settings only while this generation is still accepted.

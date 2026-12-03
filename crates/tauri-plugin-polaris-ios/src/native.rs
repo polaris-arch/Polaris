@@ -2230,6 +2230,149 @@ pub async fn observe_current_session() -> Result<ObservedSessionReceipt, String>
         .map(|(session, _)| session)
 }
 
+#[derive(Clone, PartialEq, Eq)]
+pub struct IosTrafficHistoryOwner {
+    pub session_id: String,
+    pub request_id: String,
+    pub config_digest: String,
+    pub extension_generation: u64,
+}
+
+#[derive(Clone, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct IosTrafficHistoryCursor {
+    pub source_epoch: String,
+    pub sequence: u64,
+}
+
+pub struct IosTrafficHistory {
+    pub source_epoch: String,
+    pub extension_generation: u64,
+    pub now_monotonic_ms: u64,
+    pub samples: Vec<IosTrafficHistorySample>,
+}
+
+#[derive(Clone, serde::Deserialize, serde::Serialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct IosTrafficHistorySample {
+    pub sequence: u64,
+    pub monotonic_ms: u64,
+    pub observed_at_ms: u64,
+    pub total_upload: u64,
+    pub total_download: u64,
+    #[serde(skip_serializing)]
+    pub active_connections: u32,
+    pub reprime: bool,
+}
+
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct IosTrafficHistoryReply {
+    observation_nonce: String,
+    identity: IosTrafficHistoryIdentity,
+    extension_generation: u64,
+    history: IosTrafficWindowReply,
+}
+
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct IosTrafficHistoryIdentity {
+    #[serde(rename = "sessionID")]
+    session_id: String,
+    #[serde(rename = "requestID")]
+    request_id: String,
+    config_digest: String,
+}
+
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct IosTrafficWindowReply {
+    source_epoch: String,
+    now_monotonic_ms: u64,
+    samples: Vec<IosTrafficHistorySample>,
+}
+
+/// Read the current extension's own sampling clock and already retained points.
+/// This neither establishes a new VPN owner nor samples the host gRPC stream.
+pub async fn read_traffic_history(
+    owner: &IosTrafficHistoryOwner,
+    after: Option<&IosTrafficHistoryCursor>,
+) -> Result<IosTrafficHistory, String> {
+    let generation = || -> Result<u64, String> {
+        Ok(state()
+            .lock()
+            .map_err(|_| "iOS VPN state lock poisoned")?
+            .generation())
+    };
+    let before = generation()?;
+    let nonce = fresh_request_id()?;
+    let observed: IosTrafficHistoryReply = call(
+        "observeTrafficHistory",
+        serde_json::json!({"sessionID": owner.session_id, "requestID": owner.request_id,
+            "configDigest": owner.config_digest, "extensionGeneration": owner.extension_generation,
+            "observationNonce": nonce, "after": after}),
+        4,
+        None,
+        None,
+    )
+    .await
+    .map_err(NativeCallFailure::message)?;
+    if generation()? != before {
+        return Err("Traffic history observation was superseded".into());
+    }
+    observed.validate(owner, &nonce, after)
+}
+
+impl IosTrafficHistoryReply {
+    fn validate(
+        self,
+        owner: &IosTrafficHistoryOwner,
+        nonce: &str,
+        after: Option<&IosTrafficHistoryCursor>,
+    ) -> Result<IosTrafficHistory, String> {
+        let IosTrafficWindowReply {
+            source_epoch,
+            now_monotonic_ms,
+            samples,
+        } = self.history;
+        let cutoff = now_monotonic_ms.saturating_sub(60_000);
+        if self.observation_nonce != nonce
+            || self.identity.session_id != owner.session_id
+            || self.identity.request_id != owner.request_id
+            || self.identity.config_digest != owner.config_digest
+            || self.extension_generation != owner.extension_generation
+            || source_epoch.is_empty()
+            || source_epoch.len() > 64
+            || samples.len() > 84
+            || samples
+                .last()
+                .is_some_and(|last| last.monotonic_ms < cutoff)
+            || samples.first().is_some_and(|first| {
+                first.sequence == 0
+                    || after.is_some_and(|after| {
+                        after.source_epoch == source_epoch && first.sequence <= after.sequence
+                    })
+            })
+            || samples
+                .iter()
+                .any(|sample| sample.monotonic_ms > now_monotonic_ms)
+            || samples.windows(2).any(|pair| {
+                pair[0].sequence >= pair[1].sequence
+                    || pair[0].monotonic_ms >= pair[1].monotonic_ms
+                    || pair[1].monotonic_ms < cutoff
+            })
+        {
+            return Err("Traffic history did not match the active VPN sample window".into());
+        }
+        Ok(IosTrafficHistory {
+            source_epoch,
+            extension_generation: self.extension_generation,
+            now_monotonic_ms,
+            samples,
+        })
+    }
+}
+
 pub async fn observe_current_measurement(
     include_network_canary: bool,
 ) -> Result<ObservedMeasurement, String> {

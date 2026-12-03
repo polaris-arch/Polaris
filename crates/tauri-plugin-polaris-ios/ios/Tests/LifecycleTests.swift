@@ -700,7 +700,55 @@ struct LifecycleTests {
         assert(!witness.hasNoReaders(at: path))
     }
 
+    private static func trafficHistoryCases() throws {
+        var history = TunnelTrafficWindow()
+        for i: UInt64 in 1...75 {
+            history.record(at: i * 1_000, observedAt: i * 1_001, upload: i * 40, download: i * 100, connections: 2)
+        }
+        let page = history.snapshot(now: 75_000, after: nil)
+        assert(page.samples.count == 62 && page.samples.first?.monotonicMs == 14_000)
+        assert(page.samples.dropFirst().first?.monotonicMs == 15_000)
+        assert(page.samples.last?.observedAtMs == 75_075)
+        let cursor = TunnelTrafficWindow.Cursor(sourceEpoch: page.sourceEpoch, sequence: 75)
+        // A measured zero-throughput interval preserves the two real totals.
+        history.record(at: 76_000, observedAt: 76_080, upload: 3_000, download: 7_500, connections: 2)
+        let live = history.snapshot(now: 76_000, after: cursor)
+        assert(live.samples.count == 1 && live.samples.first?.reprime == false)
+        assert(live.samples.first?.totalUpload == page.samples.last?.totalUpload)
+        history.markGap()
+        history.record(at: 76_250, observedAt: 76_300, upload: 3_010, download: 7_510, connections: 2)
+        history.record(at: 77_000, observedAt: 77_080, upload: 3_020, download: 7_520, connections: 2)
+        let gap = history.snapshot(now: 77_000, after: cursor)
+        assert(gap.samples.map(\.monotonicMs) == [76_000, 77_000])
+        assert(gap.samples.last?.reprime == true)
+        assert(history.snapshot(now: 137_001, after: nil).samples.isEmpty)
+        history.record(at: 138_000, observedAt: 138_080, upload: 3_040, download: 7_550, connections: 1)
+        let resume = history.snapshot(now: 138_000, after: cursor)
+        assert(resume.samples.map(\.sequence) == [77, 78])
+        assert(resume.samples.last?.reprime == true)
+        history.record(at: 139_000, observedAt: 139_080, upload: 10, download: 30, connections: 1)
+        let reset = history.snapshot(now: 139_000, after: cursor)
+        assert(reset.sourceEpoch != page.sourceEpoch && reset.samples.map(\.sequence) == [1])
+        assert(reset.samples.first?.reprime == true)
+
+        let identity = TunnelIdentity(sessionID: "traffic-session", requestID: "start", configDigest: "digest")
+        let lifecycle = TunnelLifecycle()
+        let start = try lifecycle.start(identity)
+        assert(!lifecycle.admitsTraffic(identity: identity, generation: start))
+        try admitRuntimeFixture(lifecycle, generation: start)
+        assert(lifecycle.complete(start, phase: "running", stopped: false))
+        assert(lifecycle.admitsTraffic(identity: identity, generation: start))
+        let reload = try lifecycle.reload()
+        assert(!lifecycle.admitsTraffic(identity: identity, generation: start))
+        try admitRuntimeFixture(lifecycle, generation: reload)
+        assert(lifecycle.complete(reload, phase: "running", stopped: false))
+        assert(lifecycle.admitsTraffic(identity: identity, generation: reload))
+        _ = lifecycle.stop()
+        assert(!lifecycle.admitsTraffic(identity: identity, generation: reload))
+    }
+
     static func main() throws {
+        try trafficHistoryCases()
         try profileReuseCases()
         let exitDigest = String(repeating: "d", count: 64)
         let exitIdentity: [String: Any] = ["sessionID": "exit-session", "requestID": "original-start", "configDigest": exitDigest]

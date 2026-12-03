@@ -18,6 +18,121 @@ private func settleTailnetPlan(_ planner: OpaquePointer, _ confirmed: UInt8)
 @_silgen_name("polaris_ios_tailnet_close")
 private func closeTailnetPlanner(_ planner: OpaquePointer)
 
+private struct TunnelTrafficReply: Encodable {
+    let observationNonce: String
+    let identity: TunnelIdentity
+    let extensionGeneration: UInt64
+    let history: TunnelTrafficWindow.Snapshot
+}
+
+/// One read-only Status stream per live command server. Dial/retry and disconnect
+/// never occupy the provider worker that has to finish a real Stop.
+private final class TunnelTrafficMonitor {
+    private let queue: DispatchQueue
+    private let lifecycle: TunnelLifecycle
+    let identity: TunnelIdentity
+    let generation: UInt64
+    private let lock = NSLock()
+    private var history = TunnelTrafficWindow()
+    private var client: LibboxCommandClient?
+    private var handler: Handler?
+
+    init(queue: DispatchQueue, lifecycle: TunnelLifecycle, identity: TunnelIdentity, generation: UInt64) {
+        self.queue = queue; self.lifecycle = lifecycle
+        self.identity = identity; self.generation = generation
+    }
+
+    func start() {
+        queue.async { [weak self] in self?.connect() }
+    }
+
+    func stop() {
+        queue.async {
+            self.clearHandler()
+            let client = self.client
+            self.client = nil
+            try? client?.disconnect()
+        }
+    }
+
+    private var current: Bool { lifecycle.admitsTraffic(identity: identity, generation: generation) }
+
+    private func connect() {
+        guard current, client == nil else { return }
+        let handler = Handler(self)
+        let options = LibboxCommandClientOptions()
+        options.addCommand(LibboxCommandStatus)
+        options.statusInterval = 1_000_000_000
+        guard let client = LibboxNewCommandClient(handler, options) else { return }
+        lock.lock()
+        self.handler = handler
+        lock.unlock()
+        self.client = client
+        do { try client.connect() }
+        catch { disconnected(handler) }
+    }
+
+    private func disconnected(_ original: Handler) {
+        // Go may call this from inside its receiver. Never close that receiver
+        // recursively or let a cancelled receiver reopen the extension stream.
+        queue.async { [weak self] in
+            guard let self, self.clearHandler(ifCurrent: original) else { return }
+            let client = self.client
+            self.client = nil
+            try? client?.disconnect()
+            guard self.current else { return }
+            self.queue.asyncAfter(deadline: .now() + 1) { [weak self] in self?.connect() }
+        }
+    }
+
+    @discardableResult
+    private func clearHandler(ifCurrent original: Handler? = nil) -> Bool {
+        lock.lock(); defer { lock.unlock() }
+        guard original == nil || handler === original else { return false }
+        handler = nil
+        history.markGap()
+        return true
+    }
+
+    private func record(_ message: LibboxStatusMessage?, from source: Handler) {
+        let time = TunnelTrafficWindow.now()
+        guard current else { return }
+        lock.lock(); defer { lock.unlock() }
+        guard handler === source else { return }
+        guard let message, message.trafficAvailable, message.uplinkTotal >= 0, message.downlinkTotal >= 0
+        else { history.markGap(); return }
+        let observedAt = UInt64(max(0, Date().timeIntervalSince1970 * 1_000))
+        history.record(at: time, observedAt: observedAt, upload: UInt64(message.uplinkTotal),
+                       download: UInt64(message.downlinkTotal), connections: UInt32(max(0, message.connectionsIn)))
+    }
+
+    func read(nonce: String, after: TunnelTrafficWindow.Cursor?) -> TunnelTrafficReply? {
+        guard current else { return nil }
+        lock.lock()
+        let snapshot = history.snapshot(now: TunnelTrafficWindow.now(), after: after)
+        lock.unlock()
+        guard current else { return nil }
+        return TunnelTrafficReply(observationNonce: nonce, identity: identity,
+                                  extensionGeneration: generation, history: snapshot)
+    }
+
+    private final class Handler: NSObject, LibboxCommandClientHandlerProtocol {
+        private weak var owner: TunnelTrafficMonitor?
+        init(_ owner: TunnelTrafficMonitor) { self.owner = owner }
+        func writeStatus(_ message: LibboxStatusMessage?) { owner?.record(message, from: self) }
+        func disconnected(_ message: String?) { owner?.disconnected(self) }
+        func connected() {}
+        func clearLogs() {}
+        func initializeClashMode(_ modeList: LibboxStringIteratorProtocol?, currentMode: String?) {}
+        func setDefaultLogLevel(_ level: Int32) {}
+        func updateClashMode(_ newMode: String?) {}
+        func write(_ events: LibboxConnectionEvents?) {}
+        func writeGroups(_ message: LibboxOutboundGroupIteratorProtocol?) {}
+        func writeLogs(_ messageList: LibboxLogIteratorProtocol?) {}
+        func writeOutbounds(_ message: LibboxOutboundGroupItemIteratorProtocol?) {}
+    }
+}
+
 private final class TailnetStatusProjection: NSObject, LibboxTailscaleStatusHandlerProtocol {
     private struct Frame: Encodable {
         let tag: String
@@ -265,6 +380,7 @@ private final class TailnetRouteWriter {
 final class PacketTunnelProvider: NEPacketTunnelProvider {
     private let worker = DispatchQueue(label: "com.polaris.packet-tunnel")
     private let deadlines = DispatchQueue(label: "com.polaris.packet-tunnel-deadlines")
+    private let trafficQueue = DispatchQueue(label: "com.polaris.packet-tunnel-traffic", qos: .utility)
     private let lifecycle = TunnelLifecycle()
     private lazy var platform = TunnelPlatform(provider: self)
     // These handles and config bytes are only accessed on worker.
@@ -272,6 +388,7 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
     private var commandIdentity: TunnelIdentity?
     private var runtimeRestartOwner: TunnelRuntimeRestartOwner?
     private var measurement: TunnelMeasurement?
+    private var trafficMonitor: TunnelTrafficMonitor?
     private var tailnetWriter: TailnetRouteWriter?
     private var revokedTailnetWriterSequence: UInt64 = 0
     private var managedBootstrap: (identity: TunnelIdentity, token: UInt64, ownerNonce: String,
@@ -352,6 +469,7 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
                     guard self.lifecycle.complete(token, phase: "running", stopped: false) else {
                         throw tunnelError("Tunnel ready publication was superseded")
                     }
+                    self.startTrafficMonitor(identity: identity, generation: token)
                     self.publishReport()
                     completion.finish(nil)
                 } catch {
@@ -400,6 +518,7 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
         }
         runtimeRestartOwner?.revoke()
         measurement = nil
+        stopTrafficMonitor()
         revokeTailnetWriter()
         platform.revokeNativeTun()
         if let commandServer {
@@ -425,6 +544,18 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
         return TunnelCleanupStages(coreClose: coreClose, nativeReset: platform.reset())
     }
 
+    private func startTrafficMonitor(identity: TunnelIdentity, generation: UInt64) {
+        stopTrafficMonitor()
+        let monitor = TunnelTrafficMonitor(queue: trafficQueue, lifecycle: lifecycle, identity: identity, generation: generation)
+        trafficMonitor = monitor
+        monitor.start()
+    }
+
+    private func stopTrafficMonitor() {
+        trafficMonitor?.stop()
+        trafficMonitor = nil
+    }
+
     /// Called by Go's RPC handler. Waiting here would deadlock against Go's service
     /// lock when worker calls back into StartOrReloadService. Success means accepted.
     func enqueueReload() throws {
@@ -440,6 +571,7 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
             do {
                 guard self.lifecycle.accepts(token), let config = self.runtimeRestartOwner?.snapshot(),
                       let server = self.commandServer else { throw tunnelError("Tunnel reload was superseded") }
+                self.stopTrafficMonitor()
                 self.reasserting = true
                 defer { self.reasserting = false }
                 try self.startRuntimeOwnedService(server, config: config, token: token)
@@ -451,6 +583,7 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
                 guard self.lifecycle.complete(token, phase: "running", stopped: false) else {
                     throw tunnelError("Tunnel reload ready publication was superseded")
                 }
+                if let identity = self.commandIdentity { self.startTrafficMonitor(identity: identity, generation: token) }
                 self.publishReport()
             } catch {
                 // Stop/timeout may already own the generation. Never cancel a successor.
@@ -559,6 +692,25 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
                 } else {
                     let observation = lifecycle.observeSession(identity: identity, nonce: nonce, expectedGeneration: generation)
                     completionHandler?(observation.flatMap { try? JSONEncoder().encode($0) })
+                }
+                return
+            }
+            if command == "observeTrafficHistory" {
+                guard messageData.count <= 4_096,
+                      let nonce = object["observationNonce"] as? String, !nonce.isEmpty,
+                      let generation = (object["extensionGeneration"] as? NSNumber)?.uint64Value
+                else { completionHandler?(nil); return }
+                let after = object["after"].flatMap { (raw) -> TunnelTrafficWindow.Cursor? in
+                    guard let fields = raw as? [String: Any],
+                          let epoch = fields["sourceEpoch"] as? String,
+                          let sequence = fields["sequence"] as? NSNumber else { return nil }
+                    return TunnelTrafficWindow.Cursor(sourceEpoch: epoch, sequence: sequence.uint64Value)
+                }
+                worker.async {
+                    guard let monitor = self.trafficMonitor, monitor.identity == identity, monitor.generation == generation,
+                          let result = monitor.read(nonce: nonce, after: after)
+                    else { completionHandler?(nil); return }
+                    completionHandler?(try? JSONEncoder().encode(result))
                 }
                 return
             }
@@ -958,6 +1110,7 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
                   let observation = lifecycle.observeSession(identity: identity, nonce: nonce, expectedGeneration: pending.token) else {
                 throw tunnelError("Managed activation lost its original generation")
             }
+            startTrafficMonitor(identity: identity, generation: pending.token)
             publishReport()
             // Real tunnel settings were applied by StartOrReloadService. Only now
             // may NE and the host observe successful original Start completion.
