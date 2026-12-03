@@ -6,7 +6,7 @@
  *
  * # 一条规则同时产出曲线点与它上面那个数
  *
- * **按秒差分 `TrafficStats.totalUpload` / `totalDownload`，窗口 60 点。**
+ * **按实测间隔差分上下行累计字节，时间轴显示最近 60 秒。**
  * 曲线上的点与卡片上印的当前速率是**同一个值**，故两者结构上不可能互相矛盾 ——
  * 这正是把采样写成一条规则而不是两条的理由。
  *
@@ -37,20 +37,22 @@ export interface RateSample {
   readonly down: number;
 }
 
-/** 60 点窗口（与 -60s / -45s / -30s / -15s / now 这条轴同源）。 */
+/** 时间轴窗口秒数，也是常规状态流的点数上限。 */
 export const TRAFFIC_WINDOW = 60;
 
 /** 原生 Status 流的请求周期。 */
 export const TRAFFIC_INTERVAL_MS = 1000;
 const TRAFFIC_MIN_SAMPLE_INTERVAL_MS = TRAFFIC_INTERVAL_MS * 0.75;
 export const TRAFFIC_MAX_SAMPLE_INTERVAL_MS = TRAFFIC_INTERVAL_MS * 2;
+// An iOS provider window can include both endpoints and samples less than a second apart.
+const IOS_TRAFFIC_SAMPLE_LIMIT = Math.floor(TRAFFIC_WINDOW * 1000 / TRAFFIC_MIN_SAMPLE_INTERVAL_MS) + 1;
 
 /**
  * `baseline` 保留上一次用于差分的累计值。缺帧后暂不再用它的时间，
  * 但下一帧仍可据它识别计数器归零。
  */
 export interface TrafficBuffer {
-  /** 最新在**尾**。长度 ≤ `TRAFFIC_WINDOW`。 */
+  /** 按采样时间排序，最新在尾。 */
   readonly samples: readonly RateSample[];
   readonly baseline: {
     readonly up: number;
@@ -122,7 +124,10 @@ export function pushIosTrafficHistory(buf: TrafficBuffer, update: IosTrafficHist
         (next.lastSeenAt !== undefined && monotonicMs <= next.lastSeenAt)) continue;
     const gap = (lastSequence !== undefined && sequence !== lastSequence + 1) ||
       (next.lastSeenAt !== undefined && monotonicMs - next.lastSeenAt > TRAFFIC_MAX_SAMPLE_INTERVAL_MS);
-    next = pushTotals({ ...next, lastSeenAt: monotonicMs }, totalUpload, totalDownload, monotonicMs, observedAtMs, reprime || gap);
+    next = pushTotals(
+      { ...next, lastSeenAt: monotonicMs }, totalUpload, totalDownload, monotonicMs, observedAtMs, reprime || gap,
+      IOS_TRAFFIC_SAMPLE_LIMIT,
+    );
     lastSequence = sequence;
   }
   if (sameSource && next === buf && nowMonotonicMs === source.nowMonotonicMs) return buf;
@@ -149,6 +154,7 @@ export function pushTotals(
   atMs: number,
   observedAt?: number,
   reprime = false,
+  sampleLimit = TRAFFIC_WINDOW,
 ): TrafficBuffer {
   const base = buf.baseline;
   const baseline = { up: totalUp, down: totalDown, at: atMs };
@@ -178,7 +184,7 @@ export function pushTotals(
   ];
   return {
     ...buf,
-    samples: withinWindow(next, atMs).slice(-TRAFFIC_WINDOW),
+    samples: withinWindow(next, atMs).slice(-sampleLimit),
     baseline,
   };
 }

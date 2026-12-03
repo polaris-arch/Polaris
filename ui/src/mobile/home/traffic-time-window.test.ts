@@ -173,8 +173,10 @@ it('breaks iOS rates across lost sequences and elapsed gaps, while plotting obse
 
 it('clips iOS history by the source clock and retires older source epochs and generations', () => {
   const observations = Array.from({ length: 65 }, (_, i) => providerSample(i + 1, i * 1000, i * 100));
-  let b = pushIosTrafficHistory(EMPTY_TRAFFIC_BUFFER, providerFrame('old', 64_000, observations));
-  expect(b.samples).toHaveLength(60);
+  let b = pushIosTrafficHistory(EMPTY_TRAFFIC_BUFFER, providerFrame('old', 64_000, observations.slice(3)));
+  expect(b.samples).toHaveLength(61);
+  expect(b.samples[0]).toMatchObject({ at: 4000, up: 100, down: 200 });
+  expect(timedTrafficPath(b.samples, 'up', 300, 100, 100, b.iosSource?.nowMonotonicMs)).toMatch(/^M 0\.00 /);
   b = pushIosTrafficHistory(b, providerFrame('old', 67_000, []));
   expect(b.samples[0]?.at).toBe(7000);
   expect(timedTrafficPath(b.samples, 'up', 300, 100, 100, b.iosSource?.nowMonotonicMs)).toMatch(/285.00 0.00$/);
@@ -185,4 +187,12 @@ it('clips iOS history by the source clock and retires older source epochs and ge
   expect(pushIosTrafficHistory(b, providerFrame('old', 125_000, []))).toBe(b);
   expect(pushIosTrafficHistory(b, providerFrame('old', 126_000, []))).toBe(b);
   expect(pushIosTrafficHistory(b, providerFrame('old', 127_000, [], 6))).toBe(b);
+});
+
+it('retains the full iOS window at the shortest accepted observation interval', () => {
+  const observations = Array.from({ length: 82 }, (_, i) => providerSample(i + 1, i * 750, i * 768));
+  const b = pushIosTrafficHistory(EMPTY_TRAFFIC_BUFFER, providerFrame('native', 60_750, observations));
+  expect(b.samples).toHaveLength(81);
+  expect(b.samples[0]).toMatchObject({ at: 750, up: 1024, down: 2048 });
+  expect(b.samples[b.samples.length - 1]?.at).toBe(60_750);
 });
