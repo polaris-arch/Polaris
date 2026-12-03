@@ -213,8 +213,8 @@ esac
       expect(runInNewContext(expression, { needs, always: () => true }), `${job}/${result}`)
         .toBe(result === 'success');
     }
-    // 写 release 的命令只出现在这三个 job 里（package / core_wire 等构建腿一条都没有）。
-    for (const name of ['setup', 'package', 'core_wire'] as const) {
+    // 矩阵准备和安装包构建都不写入 Release。
+    for (const name of ['setup', 'package'] as const) {
       expect(executable(jobSection(pkg, name, 'package.yml')), `package.yml 的 ${name} job 出现了 release 写操作`)
         .not.toMatch(/gh release (?:create|upload|edit|delete)/);
     }

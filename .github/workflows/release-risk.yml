@@ -247,8 +247,8 @@ jobs:
         if: needs.classify.outputs.kernel == 'true'
         run: node scripts/fetch-protoc.mjs
 
-      # 自动选包时，Package 的 core_wire 验证同一提交的四平台 descriptor。
-      # 手动分支验收和没有打包腿的内核改动在预检中执行。
+      # 自动选包时，安装包的 release 构建验证四平台 descriptor。
+      # 手动分支验收和没有打包腿的内核改动在预检中对拍。
       - name: Bundled core gRPC wire contract (all platforms)
         if: >-
           needs.classify.outputs.kernel == 'true'

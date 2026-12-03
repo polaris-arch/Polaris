@@ -20,9 +20,9 @@
 //! | `vendored_proto_matches_every_bundled_core` | 是 | 执行但跳过对拍（**静默**） | vendored proto 与**盘上真核**一致；孤儿核即红 |
 //!
 //! 只有最后一条依赖盘上真核。普通 `ci.yml` 不拉核（只造 `.keep` 占位目录），该测试虽执行，
-//! 但没有 descriptor 可对拍。`package.yml` 与 `release-risk.yml` 在全平台 fetch 后分别以仅限本步的
-//! `POLARIS_REQUIRE_KERNEL_GATE=1` 精确执行该测试：缺任一 manifest 平台即红，对每份盘上核逐个对拍，
-//! 不启动 sing-box。`build.rs` 的 release-only 断言仍守打包构型；无核的机制测试在普通 CI 继续运行。
+//! 但没有 descriptor 可对拍。`package.yml` 先取得全部平台的随包核，再由 release 构建的
+//! `build.rs` 对拍。涉及内核的手动 Release Risk 或未选中打包的 Release Risk 在预检中以
+//! `POLARIS_REQUIRE_KERNEL_GATE=1` 执行本测试，缺任一声明平台即失败，不启动 sing-box。
 //!
 //! # 换核之后会发生什么（这是设计意图，不是维护负担）
 //!
@@ -885,7 +885,7 @@ fn core_platform_enumeration_comes_from_the_manifest() {
 ///   否则报告：开发机 `fetch:core --platform=linux` 只拉一份是常态，在那里硬红只会让人关掉门。
 /// - **一份都没有且未设 REQUIRE** ⇒ 跳过。🔴 **「跳过」是静默的，别把它读成会自曝**：下面那句
 ///   `eprintln!` 归 libtest 捕获，只在测试失败或显式 `--nocapture` 时展示。普通 `ci.yml` 无核时
-///   这条绿只说明「编得过」，没有对拍任何核；Package / Release Risk 的 scoped REQUIRE 会先因缺平台转红。
+///   这条绿只说明「编得过」，没有对拍任何核；Release Risk 预检的严格模式会因缺平台失败。
 #[test]
 fn vendored_proto_matches_every_bundled_core() {
     let survey = proto_wire_check::survey_bundled_cores();
@@ -919,7 +919,7 @@ fn vendored_proto_matches_every_bundled_core() {
             "[skip] 随包内核不在盘上（resources/*/sing-box），本条跳过。\n\
              \x20      普通 ci.yml 不拉核（只造 .keep 占位目录），**不代表契约已验证**。\n\
              \x20      本机要跑它：node scripts/fetch-core.mjs --platform=linux\n\
-             \x20      Package / Release Risk 全平台 fetch 后以 scoped REQUIRE 精确对拍；release build.rs 另守打包构型。"
+             \x20      Package 由 release build.rs 对拍，Release Risk 未走打包时在预检中严格对拍。"
         );
         return;
     }

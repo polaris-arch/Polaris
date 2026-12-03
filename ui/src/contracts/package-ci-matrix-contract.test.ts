@@ -352,9 +352,7 @@ describe('package 全平台前置 CI 的矩阵输入', () => {
     expect(release, '剥注释没生效 —— 块里仍有整行注释').not.toMatch(/^\s*#/m);
 
     // 判据挂在第一次 release mutation 上（桌面草稿 job）；门未过时连草稿都不写。
-    // 2026-10-07：needs 多了 core_wire —— wire 契约从打包腿内的一步变成并行 job，
-    // 「契约不成立就没有安装包」变成「契约不成立就写不进草稿」，判据必须在这里接回（见下）。
-    expect(release).toContain("needs: [setup, ci, ui, package, core_wire]");
+    expect(release).toContain("needs: [setup, ci, ui, package]");
     expect(release).toContain(
       "needs.ci.result == 'success' || needs.ci.result == 'skipped'",
     );
@@ -368,14 +366,6 @@ describe('package 全平台前置 CI 的矩阵输入', () => {
       release,
       'release 的 if 里加了 always() 却没显式要求 package 成功 —— 打包腿全挂也会发布',
     ).toContain("needs.package.result == 'success'");
-    // wire job 同理，且只收 success：它没有「按设计跳过」的形态（凡能走到发布的入口它都必跑）。
-    expect(
-      release,
-      'release 的 if 没有显式要求 core_wire 成功 —— wire 契约不成立也会发布',
-    ).toContain("needs.core_wire.result == 'success'");
-    expect(release).not.toContain("needs.core_wire.result == 'skipped'");
-    expect(pkg).not.toContain("needs.core_wire.result != 'failure'");
-
     // cancelled 也满足「不等于 failure」：全文范围内都不许出现这种放行式判据。
     expect(pkg).not.toContain("needs.ci.result != 'failure'");
     expect(pkg).not.toContain("needs.ui.result != 'failure'");
@@ -390,19 +380,12 @@ describe('package 全平台前置 CI 的矩阵输入', () => {
     expect(pkgJob).toContain("needs.setup.result == 'success'");
     // 状态函数必须是 `!cancelled()`：`always()` 恒真，run 被取消时在途打包腿不会停，
     // 旧提交的四条腿会把并发组占到跑完（Release Risk run 37638779024 实证，见 package.yml 注释）。
-    for (const [name, block] of [['package', pkgJob], ['core_wire', executable(jobBlock(pkg, 'core_wire'))]] as const) {
-      const condition = foldedJobIf(block, name);
-      const prefix = '(';
-      expect(condition.startsWith(prefix) && condition.endsWith(')'), `${name} 保留正常取消与来源绑定条件`).toBe(true);
-      const ordinary = condition.slice(prefix.length, -1);
-      expect(ordinary).toBe("!cancelled() && needs.setup.result == 'success'");
-      expect(condition, `${name} 的 if 里出现了 always() —— 它对取消免疫`).not.toContain('always()');
-      for (const cancelled of [false, true]) {
-        for (const setup of ['success', 'failure', 'cancelled', 'skipped']) {
-          const context = { needs: { setup: { result: setup } }, cancelled: () => cancelled };
-          const expected = !cancelled && setup === 'success';
-          expect(runInNewContext(condition, context), `${name}: ${JSON.stringify({ cancelled, setup })}`).toBe(expected);
-        }
+    const condition = foldedJobIf(pkgJob, 'package');
+    for (const cancelled of [false, true]) {
+      for (const setup of ['success', 'failure', 'cancelled', 'skipped']) {
+        const context = { needs: { setup: { result: setup } }, cancelled: () => cancelled };
+        const expected = !cancelled && setup === 'success';
+        expect(runInNewContext(condition, context), JSON.stringify({ cancelled, setup })).toBe(expected);
       }
     }
     // needs 即等待。package 一旦能读到 needs.ci/needs.ui，就说明它在等两门，并行拓扑已被推翻。

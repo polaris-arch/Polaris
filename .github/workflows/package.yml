@@ -677,10 +677,8 @@ jobs:
           POLARIS_RELEASE_API_TOKEN: ${{ github.token }}
         run: node scripts/fetch-core.mjs
 
-      # 四平台 wire descriptor 对拍（`Bundled core gRPC wire contract`）不在本腿：它与宿主平台无关，
-      # 2026-10-07 起由下面的 `core_wire` job 全 workflow 只跑一次（依据见该 job 头注）。
-      # 本腿仍在 `Build installers` 里经 singbox-grpc 的 release build.rs 对盘上每一份核各对拍一遍。
-      # 强制内核门同样不在本腿：ci.yml 三平台 workspace test、native-dns 候选门与 release-risk preflight 已覆盖。
+      # 安装包构建使用上一步取齐的四份内核。singbox-grpc 的 release build.rs
+      # 与 vendored proto 对拍每份内核的 wire descriptor，任何一份不一致都阻断打包。
 
       - name: Fetch sing-box dashboard
         run: node scripts/fetch-dashboard.mjs
@@ -1454,84 +1452,6 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
-
-  core_wire:
-    name: bundled core gRPC wire contract
-    needs: setup
-    if: >-
-      (!cancelled() && needs.setup.result == 'success')
-    runs-on: ubuntu-22.04
-    timeout-minutes: 120
-    steps:
-      - name: Set absolute release-consumer job deadline
-        shell: bash
-        run: node -e 'require("node:fs").appendFileSync(process.env.GITHUB_ENV, "POLARIS_RELEASE_JOB_DEADLINE_MS=" + (Date.now() + 119 * 60000) + "\n")'
-
-      - uses: actions/checkout@v7
-        with:
-          ref: ${{ needs.setup.outputs.candidate }}
-          persist-credentials: false
-
-      - uses: actions/setup-node@v7
-        with:
-          node-version: '26'
-
-      - name: Install Node dependencies
-        shell: bash
-        run: |
-          set -euo pipefail
-          npm install --global "$(node -p "require('./ui/package.json').packageManager")"
-          pnpm --dir ui install --frozen-lockfile --ignore-scripts
-
-      # 口径同 package job 的同名步（不装组件；判据见 ci.yml 那段）。
-      - name: Install Rust stable (preinstalled rustup)
-        shell: bash
-        run: |
-          set -euo pipefail
-          toolchain="$(sed -n 's/^channel = "\([^"]*\)"/\1/p' rust-toolchain.toml)"
-          rustup toolchain install "$toolchain" --profile minimal --no-self-update
-          rustup default "$toolchain"
-          [ -n "${CARGO_INCREMENTAL+set}" ] || echo 'CARGO_INCREMENTAL=0' >> "$GITHUB_ENV"
-          [ -n "${CARGO_TERM_COLOR+set}" ] || echo 'CARGO_TERM_COLOR=always' >> "$GITHUB_ENV"
-          rustc -Vv
-
-      - name: Install protoc (pinned URL + sha256)
-        run: node scripts/fetch-protoc.mjs
-
-      # 断言的理由同 package job 同名步：安装步静默 no-op 时，这里因 `set -u` 取不到期望值而直接红。
-      - name: Assert pinned tools resolve on PATH
-        shell: bash
-        run: |
-          set -euo pipefail
-          echo "protoc → $(command -v protoc)"
-          got="$(protoc --version)"
-          [ "$got" = "$PROTOC_EXPECT" ] || {
-            echo "::error::protoc on PATH is '$got', expected '$PROTOC_EXPECT'"; exit 1; }
-
-      - name: Read pinned source Go version
-        id: core-go
-        shell: bash
-        run: node --input-type=module -e 'import { readFileSync } from "node:fs"; import { desktopSourceGoVersion } from "./scripts/desktop-core/source-graph.mjs"; console.log("version=" + desktopSourceGoVersion(process.cwd(), JSON.parse(readFileSync("src-tauri/core-manifest.json", "utf8"))))' >> "$GITHUB_OUTPUT"
-
-      - uses: actions/setup-go@v6
-        with:
-          go-version: ${{ steps.core-go.outputs.version }}
-          cache: false
-
-      # 不传 --platform = 四平台全量取得并逐份校验，与打包腿同一条命令。
-      - name: Fetch sing-box core
-        shell: bash
-        env:
-          POLARIS_RELEASE_API_TOKEN: ${{ github.token }}
-        run: node scripts/fetch-core.mjs
-
-      # 四平台 wire descriptor 只读对拍；不启动 sing-box，也不受可选真核运行门控制。
-      # REQUIRE 仅限本步，缺任一 manifest 平台时不能以本机允许的 skip 冒充验证通过。
-      - name: Bundled core gRPC wire contract (all platforms)
-        env:
-          POLARIS_REQUIRE_KERNEL_GATE: '1'
-        run: cargo test -p polaris-singbox-grpc --test bundled_core_wire vendored_proto_matches_every_bundled_core -- --exact
-
   # ══ 发布第一段 ══ 把四个桌面 job 的产物按命名契约汇进**同一个 draft release**。
   #
   # 🔴 为什么这一步不可省：`find_suitable_update_asset` 全靠 **release 资产名** 选包，而
@@ -1568,17 +1488,13 @@ jobs:
     # setup 与 ci/ui 并行、ubuntu 1x，不加长关键路径。
     #
     # 2026-09-04：ci / ui 由 package 的 needs 移到这里 —— 打包与门并行开跑，**草稿写入仍必须等门**。
-    # 2026-10-07：core_wire 同理列入 —— wire 契约从打包腿内的一步变成并行 job 后，「契约不成立
-    # 就没有安装包」变成「契约不成立就写不进草稿」，判据必须在这里显式接回。
-    needs: [setup, ci, ui, package, core_wire]
-    # 六条闸门，缺一不可：
+    needs: [setup, ci, ui, package]
+    # 发布条件：
     #   · `always()` —— **必需的，不是保险**：两门在单平台 dispatch、以及 release-risk.yml 以
     #     `skip_quality_gates: true` 复用本 workflow 时都是 `skipped`，而默认 needs 语义把 skipped
     #     当作「未满足」⇒ 本 job 会被整个跳过，等于该发的 release 不发。
-    #   · `needs.package.result == 'success'` —— 见上面 ③：always() 关掉了默认的「needs 全绿」，
-    #     必须显式写回，否则打包腿挂了也照发。
-    #   · `needs.core_wire.result == 'success'` —— 同上一条的理由；只收 success：本 job 在任何
-    #     能走到发布的入口上都必跑（它没有「按设计跳过」的形态），skipped / cancelled 一律不放行。
+    #   · `needs.package.result == 'success'` —— always() 关掉了默认的「needs 全绿」，
+    #     必须显式要求全部打包腿成功，包括安装包构建内的 wire descriptor 对拍。
     #   · 两门的 allowlist，只放行 success / skipped：success = 全量发布门真跑且绿，
     #     skipped = 按设计复用调用侧门禁。必须用 allowlist，**不能写 `!= 'failure'`** ——
     #     cancelled（手动取消、并发顶替、超时收尾）也满足「不等于 failure」，会在门尚未完成时
@@ -1594,7 +1510,6 @@ jobs:
       && startsWith(github.ref, 'refs/tags/v')
       && needs.setup.outputs.full == 'true'
       && needs.package.result == 'success'
-      && needs.core_wire.result == 'success'
 
       && (needs.ci.result == 'success' || needs.ci.result == 'skipped')
       && (needs.ui.result == 'success' || needs.ui.result == 'skipped'))
