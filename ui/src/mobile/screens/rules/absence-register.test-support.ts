@@ -20,7 +20,7 @@ const MAC_WIFI_PERMISSION = {
   kind: 'platform-absent',
   evidence: {
     file: 'src-tauri/src/commands/rules/network_profiles.rs',
-    mustContain: '#[cfg(target_os = "macos")]\n    let result = {',
+    mustContain: '#[cfg(target_os = "macos")]\nmod macos_wifi_permission;',
   },
 } as const;
 
@@ -43,9 +43,10 @@ export const RULES_PARITY: ScreenParityRegister = {
     'ui/src/components/hover-cards/RuleHoverCard.tsx',
     'ui/src/components/hover-cards/AppRuleHoverCard.tsx',
     'ui/src/components/hover-cards/ResourceRefsHoverCard.tsx',
-    // 网络场景表单里的清单编辑器（地址段 / 搜索域）。它**不是**原语：自己渲染屏级文案
+    // 网络场景表单里的清单编辑器（Wi-Fi 名称）。它**不是**原语：自己渲染屏级文案
     // （`settings.listImportHint`，批量导入的格式说明）⇒ 按 ⓪ 组判据进内容块面，块在 blocks 面逐个判。
     'ui/src/components/screens/settings/ListEditor.tsx',
+    'ui/src/components/NetworkProfileWifiChoices.tsx',
   ],
   sharedPrimitives: [
     'ui/src/components/Fold.tsx',
@@ -331,9 +332,9 @@ export const RULES_PARITY: ScreenParityRegister = {
 
     /* 网络场景从桌面侧栏与移动分流分段进入，场景编辑复用原对话框和表单。 */
     {
-      id: 'NetworkProfilePanel.tsx|c:btn',
+      id: 'NetworkProfilePanel.tsx|c:btn ghost sm',
       disposition: MAC_WIFI_PERMISSION,
-      note: '申请或重新检查 macOS 主 App 的 Wi-Fi 场景定位授权。',
+      note: '申请或重新检查 macOS 主 App 的 Wi-Fi 场景定位授权，或打开系统定位设置。',
     },
     {
       id: 'NetworkProfilePanel.tsx|k:common.add',
@@ -438,6 +439,14 @@ export const RULES_PARITY: ScreenParityRegister = {
       id: 'MacWifiPermission',
       disposition: MAC_WIFI_PERMISSION,
       note: '展示 macOS 主 App 的 Wi-Fi 场景定位授权状态及操作结果。',
+    },
+    {
+      id: 'NetworkProfileWifiChoices',
+      disposition: {
+        kind: 'ported',
+        mobile: { file: 'ui/src/mobile/forms/NetworkProfileFormPanel.tsx', mustContain: '<NetworkProfileWifiChoices mobile ssids={ssids}' },
+      },
+      note: '系统 Wi-Fi 名称选择区。已连接项直接选择，已保存项用桌面 Csel 或移动端 MobileSelect；iOS 只展示已连接项。',
     },
     {
       id: 'DnsPolicyWorkspace',

@@ -10,7 +10,7 @@ import {
   type NetworkProfileFormError,
 } from '@/domain/network-profile';
 import { useConfig, type UseConfigResult } from '@/components/screens/settings/use-config';
-import { NetworkProfileWifiChoices } from '@/components/screens/rules/NetworkProfileWifiChoices';
+import { NetworkProfileWifiChoices } from '@/components/NetworkProfileWifiChoices';
 import { toast } from '@/lib/error-handler';
 import { editRoute } from '@/lib/staged-config';
 import { useStagingActive } from '@/store/use-staging-active';

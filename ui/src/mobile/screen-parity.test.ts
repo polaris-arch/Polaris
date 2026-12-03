@@ -424,8 +424,12 @@ function actionSources(dirsAbs: readonly string[]): ActionSource[] {
   for (const [rel, used] of renderedImports(dirsAbs)) {
     out.push({ abs: join(REPO, rel), onlyComponents: used });
   }
-  const listEditor = join(REPO, 'ui/src/components/screens/settings/ListEditor.tsx');
-  return out.filter(({ abs }) => abs !== listEditor).sort((a, b) => (a.abs < b.abs ? -1 : a.abs > b.abs ? 1 : 0));
+  // 两端场景表单的选择器、授权和重试由 app-transactions / platform-settings 的浏览器用例覆盖。
+  const browserCovered = [
+    join(UI_SRC, 'components/screens/settings/ListEditor.tsx'),
+    join(UI_SRC, 'components/NetworkProfileWifiChoices.tsx'),
+  ];
+  return out.filter(({ abs }) => !browserCovered.includes(abs)).sort((a, b) => (a.abs < b.abs ? -1 : a.abs > b.abs ? 1 : 0));
 }
 
 function desktopActions(sources: readonly ActionSource[]): DesktopAction[] {
@@ -972,7 +976,7 @@ describe('⓪ 自检：四个取材面都是活的，且判据没被自己污染
   });
 
   it('每一屏的**渲染一跳**都被显式分类过（内容块 / 通用原语，恰等）', () => {
-    // 动作面吃「自有目录 ∪ 渲染一跳」的文件，共享清单编辑器内部动作交给浏览器；数据块面吃自有目录 + `extraBlockSources`。
+    // 动作面吃「自有目录 ∪ 渲染一跳」的文件，共享表单控件内部动作交给浏览器；数据块面吃自有目录 + `extraBlockSources`。
     // 两者的差额就是 `sharedPrimitives`。这条断言逼的是：新 import 一个会渲染的组件进来时，
     // 必须当场判一次「它是这一屏的内容，还是通用原语」——不判就红，不许静默落在块面之外。
     let totalHops = 0;

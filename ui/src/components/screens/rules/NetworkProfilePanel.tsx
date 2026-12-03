@@ -29,7 +29,7 @@ import { Spinner, Switch, TextInput } from '../settings/Primitives';
 import { shellPlatformFromDataOs } from '../settings/settings-logic';
 import { useResolvedProbes } from './network-profile-probes';
 import { MatchDot } from './MatchDot';
-import { NetworkProfileWifiChoices } from './NetworkProfileWifiChoices';
+import { NetworkProfileWifiChoices } from '@/components/NetworkProfileWifiChoices';
 
 /** 场景列表行的命中态一行（桌面专用排版；圆点本身与移动端共用 `MatchDot`）。 */
 function MatchLine({ match, t }: { match: ProfileMatch; t: TFunction }) {
