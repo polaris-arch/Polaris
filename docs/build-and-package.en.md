@@ -194,6 +194,12 @@ below, and `SHA256SUMS`. `scripts/release-assets.mjs` defines the names and inve
 `verify-packaging.mjs assets --label release-all` checks the full set, version, size and every checksum.
 Old-name copies and extra files are rejected.
 
+For each new mobile release, increase Android's `bundle.android.versionCode` and iOS's `CFBundleVersion`
+beyond the highest values already distributed for the same app identity. Set Android's code in
+`src-tauri/tauri.android.conf.json`. Keep the iOS build number in sync across `src-tauri/tauri.ios.conf.json`,
+XcodeGen's `project.yml`, and the main app and PacketTunnel Info.plist files.
+The release tag, APK filename and displayed iOS version still use the public version.
+
 ### Mobile source-build prerequisites
 
 Build the mobile bindings with the pinned sing-box-polaris source, Go and gomobile/gobind. Verify the component and its original receipt before the App consumes them. See the [source contract](../scripts/mobile-core/source-contract.json) and the [mobile core build guide](../scripts/mobile-core/README.md) for input versions and full arguments.

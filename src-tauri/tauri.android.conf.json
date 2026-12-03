@@ -3,7 +3,8 @@
   "identifier": "com.polaris2.app",
   "bundle": {
     "android": {
-      "debugApplicationIdSuffix": ".debug"
+      "debugApplicationIdSuffix": ".debug",
+      "versionCode": 1000002
     },
     "resources": [
       "../resources/data/",

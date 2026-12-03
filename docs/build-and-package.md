@@ -189,6 +189,11 @@ portable 由 `package.yml` 在 Windows 构建任务中从 `target/release/polari
 `scripts/release-assets.mjs` 定义命名及集合，`verify-packaging.mjs assets --label release-all`
 核对完整集合、版本、体积与逐项摘要，旧名副本与额外文件均拒绝。
 
+每次发布移动端新包时，Android 的 `bundle.android.versionCode` 与 iOS 的 `CFBundleVersion`
+须分别高于同一应用身份已分发的最高值。Android 在 `src-tauri/tauri.android.conf.json` 设置，
+iOS 在 `src-tauri/tauri.ios.conf.json`、XcodeGen 的 `project.yml`、主 App 和 PacketTunnel 的 Info.plist 保持一致。
+发布标签、APK 名称和 iOS 显示版本仍使用公开版本。
+
 ### 移动端源码构建前置条件
 
 先用固定的 sing-box-polaris 源码、Go 和 gomobile/gobind 生成移动端绑定组件，再通过组件及原始收据的核验供 App 使用。输入版本和完整参数见 [source-contract.json](../scripts/mobile-core/source-contract.json) 和 [移动内核构建说明](../scripts/mobile-core/README.md)。

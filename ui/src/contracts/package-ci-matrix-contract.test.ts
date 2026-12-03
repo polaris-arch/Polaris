@@ -557,8 +557,9 @@ describe('package 全平台前置 CI 的矩阵输入', () => {
     const asset = stepBlock(publish, '改名成 release 资产名');
     const run = asset.split('        run: |\n')[1];
     expect(run).toBeDefined();
-    const good = "package: name='com.polaris2.app' versionCode='1000000' versionName='1.0.0' platformBuildVersionName='16'";
-    const goodProps = 'tauri.android.versionName=1.0.0\ntauri.android.versionCode=1000000\n';
+    const versionCode = '1000002';
+    const good = `package: name='com.polaris2.app' versionCode='${versionCode}' versionName='1.0.0' platformBuildVersionName='16'`;
+    const goodProps = `tauri.android.versionName=1.0.0\ntauri.android.versionCode=${versionCode}\n`;
     // APK contents are identical across metadata/error cases. Generate the
     // three real ZIP inventories once; every case still executes the actual
     // asset script against its own files, manifest probe and Gradle metadata.
@@ -574,18 +575,18 @@ describe('package 全平台前置 CI 的矩阵输入', () => {
     for (const [badging, properties, tag, aaptExit, expected] of [
       [good, goodProps, 'v1.0.0', 0, 0],
       [good.replace("versionName='1.0.0'", "versionName='0.9.0'"), goodProps, 'v1.0.0', 0, 1],
-      [good.replace("versionCode='1000000'", "versionCode='999999'"), goodProps, 'v1.0.0', 0, 1],
+      [good.replace(`versionCode='${versionCode}'`, "versionCode='1000000'"), goodProps, 'v1.0.0', 0, 1],
       [good, goodProps.replace('versionName=1.0.0', 'versionName=0.9.0'), 'v1.0.0', 0, 1],
-      [good, goodProps.replace('versionCode=1000000', 'versionCode=999999'), 'v1.0.0', 0, 1],
+      [good, goodProps.replace(`versionCode=${versionCode}`, 'versionCode=1000000'), 'v1.0.0', 0, 1],
       [good, goodProps + 'tauri.android.versionName=1.0.0\n', 'v1.0.0', 0, 1],
-      [good, goodProps + 'tauri.android.versionCode=1000000\n', 'v1.0.0', 0, 1],
+      [good, goodProps + `tauri.android.versionCode=${versionCode}\n`, 'v1.0.0', 0, 1],
       [good, 'tauri.android.versionName=1.0.0\n', 'v1.0.0', 0, 1],
-      [good, 'tauri.android.versionCode=1000000\n', 'v1.0.0', 0, 1],
+      [good, `tauri.android.versionCode=${versionCode}\n`, 'v1.0.0', 0, 1],
       [good, null, 'v1.0.0', 0, 1],
       ['', goodProps, 'v1.0.0', 0, 1],
       ["package: name='com.polaris2.app'", goodProps, 'v1.0.0', 0, 1],
       [good + '\n' + good, goodProps, 'v1.0.0', 0, 1],
-      [good.replace("versionCode='1000000'", "versionCode='invalid'"), goodProps, 'v1.0.0', 0, 1],
+      [good.replace(`versionCode='${versionCode}'`, "versionCode='invalid'"), goodProps, 'v1.0.0', 0, 1],
       [good, goodProps, 'v1.0.0', 1, 1],
       [good, goodProps, 'v0.9.0', 0, 1],
     ] as const) {
