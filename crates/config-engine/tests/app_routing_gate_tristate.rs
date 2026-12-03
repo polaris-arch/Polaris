@@ -6,7 +6,7 @@
 //!
 //! | 站点 | 本文件里的可观测量 |
 //! |---|---|
-//! | `builder/route.rs`（`build_route_config` 的 `app_rules_eff`） | `route.rules` 里按应用身份命中的应用规则（桌面 `process_name` 两条；Android `package_name` 只 proxy 一条） |
+//! | `builder/route.rs`（`build_route_config` 的 `app_rules_eff`） | 桌面 `process_name`、Android `package_name` 和各平台共用的域名规则集；iOS 只匹配域名规则集 |
 //! | `builder/outbounds.rs`（规则选择器生成） | 出站 `rule-sel-app-<appId>` |
 //! | `builder/inbounds.rs`（`effective_app_rules_proxy`） | Android `exclude_package`；节点 IP 各平台都不进 TUN 排除表 |
 //! | `builder/endpoint_routes.rs`（`engaged_rule_targeted_server_ids`） | 返回集含应用规则的目标节点 |
@@ -83,16 +83,19 @@ fn inbounds_signal(p: Platform) -> InboundsSignal {
 /// 引用实现就成了自证）。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum RouteOwnerKey {
-    /// 桌面三端 / iOS / Other：`process_name`，三档都发。
+    /// 桌面三端 / Other：`process_name`，三档都发。
     ProcessName,
     /// Android：`package_name`，只发 proxy / block；direct 由 `exclude_package` 在系统边界兑现。
     PackageName,
+    /// 普通 iOS PacketTunnel 没有应用身份，只使用域名 / IP 规则集。
+    Unavailable,
 }
 
 fn route_owner_key(p: Platform) -> RouteOwnerKey {
     match p {
         Platform::Android => RouteOwnerKey::PackageName,
-        Platform::Mac | Platform::Win | Platform::Linux | Platform::Ios | Platform::Other => {
+        Platform::Ios => RouteOwnerKey::Unavailable,
+        Platform::Mac | Platform::Win | Platform::Linux | Platform::Other => {
             RouteOwnerKey::ProcessName
         }
     }
@@ -112,7 +115,7 @@ fn config_with_gate(gate: Option<bool>) -> UserConfig {
             {"appId": "custom-direct", "action": "direct", "enabled": true}
         ],
         "customAppPresets": [
-            {"id": "custom-proxy", "name": "P", "emoji": "", "processNames": ["proxyapp"], "packageNames": ["com.example.proxyapp"]},
+            {"id": "custom-proxy", "name": "P", "emoji": "", "processNames": ["proxyapp"], "packageNames": ["com.example.proxyapp"], "geositeTags": ["telegram"]},
             {"id": "custom-direct", "name": "D", "emoji": "", "processNames": ["directapp"], "packageNames": [DIRECT_PACKAGE]}
         ]
     });
@@ -175,7 +178,7 @@ fn str_list(v: &serde_json::Value) -> Vec<String> {
         .unwrap_or_default()
 }
 
-/// `route.rules` 里 `<key> == [name]` 的那条规则的 outbound（`key` = `process_name` / `package_name`）。
+/// `route.rules` 里 `<key> == [name]` 的那条规则的 outbound。
 fn app_route_outbound(out: &serde_json::Value, key: &str, name: &str) -> Option<String> {
     let hits: Vec<&serde_json::Value> = out["route"]["rules"]
         .as_array()
@@ -219,6 +222,12 @@ fn generated_config_follows_the_tristate_gate_on_every_platform() {
                 tags.contains(&PROXY_APP_SELECTOR),
                 on,
                 "{ctx} outbounds.rs 站：{PROXY_APP_SELECTOR} 出站，实得 {tags:?}"
+            );
+
+            assert_eq!(
+                app_route_outbound(&out, "rule_set", "geosite-telegram"),
+                on.then(|| PROXY_APP_SELECTOR.to_owned()),
+                "{ctx} route.rs 站：应用域名规则集的代理出站"
             );
 
             // ── route.rs 站：按应用身份命中的应用规则（键随平台，见 `route_owner_key`）。
@@ -266,6 +275,20 @@ fn generated_config_follows_the_tristate_gate_on_every_platform() {
                         None,
                         "{ctx}"
                     );
+                }
+                RouteOwnerKey::Unavailable => {
+                    for (key, value) in [
+                        ("process_name", "proxyapp"),
+                        ("process_name", "directapp"),
+                        ("package_name", "com.example.proxyapp"),
+                        ("package_name", DIRECT_PACKAGE),
+                    ] {
+                        assert_eq!(
+                            app_route_outbound(&out, key, value),
+                            None,
+                            "{ctx} {key}={value}"
+                        );
+                    }
                 }
             }
 
