@@ -273,6 +273,7 @@ pub fn build_route_config_with_report(
     id_to_tag_map: &BTreeMap<String, String>,
     deps: &RouteConfigDeps<'_>,
 ) -> RouteConfigOutcome {
+    let owner_leg = app_owner_leg(Platform::parse(&deps.platform));
     let mut rules: Vec<RouteRule> = Vec::new();
     let proxy_mode = proxy_mode_str(config);
     let ordered_route_rules: Vec<_> = config
@@ -449,15 +450,17 @@ pub fn build_route_config_with_report(
     }
 
     // 1. 强制放行 sing-box 核心进程：防止流量回流死循环。
-    rules.push(RouteRule {
-        process_name: Some(OneOrMany::Many(vec![
-            "sing-box".to_string(),
-            "sing-box.exe".to_string(),
-        ])),
-        action: Some("route".to_string()),
-        outbound: Some("direct".to_string()),
-        ..empty_matcher()
-    });
+    if owner_leg != AppOwnerLeg::Unavailable {
+        rules.push(RouteRule {
+            process_name: Some(OneOrMany::Many(vec![
+                "sing-box".to_string(),
+                "sing-box.exe".to_string(),
+            ])),
+            action: Some("route".to_string()),
+            outbound: Some("direct".to_string()),
+            ..empty_matcher()
+        });
+    }
 
     // C. 强制引导核心 DNS 直连（必须在 hijack-dns 之前！）。
     let custom_domestic_dns = get_custom_domestic_dns_endpoint(
@@ -503,35 +506,37 @@ pub fn build_route_config_with_report(
         ..empty_matcher()
     });
 
-    rules.push(RouteRule {
-        process_name: Some(OneOrMany::Many(vec![
-            "Surge".to_string(),
-            "Surge 4".to_string(),
-            "Surge 5".to_string(),
-            "Clash".to_string(),
-            "Clash for Windows".to_string(),
-            "ClashX".to_string(),
-            "ClashX Pro".to_string(),
-            "clash-meta".to_string(),
-            "Quantumult X".to_string(),
-            "sing-box".to_string(),
-            "sing-box.exe".to_string(),
-            "mDNSResponder".to_string(),
-            "apsd".to_string(),
-            "nsurlsessiond".to_string(),
-            "airportd".to_string(),
-            "syspolicyd".to_string(),
-            "trustd".to_string(),
-            "ocspd".to_string(),
-            "securityd".to_string(),
-            "taskgated".to_string(),
-            "findmydeviced".to_string(),
-            "cloudd".to_string(),
-        ])),
-        action: Some("route".to_string()),
-        outbound: Some("direct".to_string()),
-        ..empty_matcher()
-    });
+    if owner_leg != AppOwnerLeg::Unavailable {
+        rules.push(RouteRule {
+            process_name: Some(OneOrMany::Many(vec![
+                "Surge".to_string(),
+                "Surge 4".to_string(),
+                "Surge 5".to_string(),
+                "Clash".to_string(),
+                "Clash for Windows".to_string(),
+                "ClashX".to_string(),
+                "ClashX Pro".to_string(),
+                "clash-meta".to_string(),
+                "Quantumult X".to_string(),
+                "sing-box".to_string(),
+                "sing-box.exe".to_string(),
+                "mDNSResponder".to_string(),
+                "apsd".to_string(),
+                "nsurlsessiond".to_string(),
+                "airportd".to_string(),
+                "syspolicyd".to_string(),
+                "trustd".to_string(),
+                "ocspd".to_string(),
+                "securityd".to_string(),
+                "taskgated".to_string(),
+                "findmydeviced".to_string(),
+                "cloudd".to_string(),
+            ])),
+            action: Some("route".to_string()),
+            outbound: Some("direct".to_string()),
+            ..empty_matcher()
+        });
+    }
 
     // 构造 routeConfig 主体（final 在此定）。
     // direct 模式或 smart+地区反向（如「回国」：海外应直连）→ final=direct；否则 → user_exit_tag。
@@ -832,7 +837,7 @@ pub fn build_route_config_with_report(
 
         // 排除进程：兼容旧配置的兜底（新数据已由 ConfigManager 迁移为 customRules 的 processName+direct 规则）。
         if let Some(bypass_processes) = config.bypass_processes.as_deref() {
-            if !bypass_processes.is_empty() {
+            if owner_leg != AppOwnerLeg::Unavailable && !bypass_processes.is_empty() {
                 rules.push(RouteRule {
                     process_name: Some(OneOrMany::Many(bypass_processes.to_vec())),
                     action: Some("route".to_string()),
@@ -843,7 +848,6 @@ pub fn build_route_config_with_report(
         }
 
         // 应用分流规则（真·应用分流：桌面按进程名，Android 按包名）。
-        let owner_leg = app_owner_leg(Platform::parse(&deps.platform));
         for app_rule in &app_rules_eff {
             if !app_rule.enabled {
                 continue;
@@ -870,6 +874,7 @@ pub fn build_route_config_with_report(
 
             // a. 按应用身份的规则（最精准）。匹配键随平台走，判据唯一产地 [`app_owner_leg`]。
             let owner_matcher = match owner_leg {
+                AppOwnerLeg::Unavailable => None,
                 AppOwnerLeg::ProcessName => (!preset.process_names.is_empty()).then(|| RouteRule {
                     process_name: Some(OneOrMany::Many(preset.process_names.clone())),
                     ..empty_matcher()
@@ -1769,6 +1774,8 @@ fn uses_dns_connection_resolution(config: &UserConfig) -> bool {
 /// 应用规则「按应用身份」那条腿用哪一个 sing-box 匹配键。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum AppOwnerLeg {
+    /// 普通 iOS PacketTunnel 无法读取源应用身份。
+    Unavailable,
     /// `process_name`：桌面三端由核自己的进程查询（或平台 finder）回填进程路径。
     ProcessName,
     /// `package_name`：Android 由 `findConnectionOwner` 回填 applicationId。
@@ -1789,14 +1796,11 @@ enum AppOwnerLeg {
 ///   命不中任何连接**（该应用退回 rule_set 那条域名 / IP 腿，方向不反），这是平台给的上界。
 /// - `process_name` 在 Android 上无意义：平台 finder 不回填进程路径（Kotlin 只填 uid / 包名）。
 ///
-/// # iOS 与 Other 保持现状（`process_name`）
-///
-/// iOS 上两个键都没有取过证（本仓构不出 iOS 产物）；本批只回答 Android，不借机改 iOS 的产出。
 fn app_owner_leg(platform: Platform) -> AppOwnerLeg {
     match platform {
         Platform::Mac | Platform::Win | Platform::Linux => AppOwnerLeg::ProcessName,
         Platform::Android => AppOwnerLeg::PackageName,
-        Platform::Ios => AppOwnerLeg::ProcessName,
+        Platform::Ios => AppOwnerLeg::Unavailable,
         Platform::Other => AppOwnerLeg::ProcessName,
     }
 }

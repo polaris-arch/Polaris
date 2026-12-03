@@ -80,6 +80,9 @@ pub(super) fn build_named_rule_snapshot(
     if user.proxy_mode != ProxyMode::Smart {
         return BTreeMap::new();
     }
+    let projected =
+        polaris_config_engine::user_config::rules::project_process_conditions(user, &deps.platform);
+    let user = projected.as_ref();
     let Some(route) = generated.route.as_ref() else {
         return BTreeMap::new();
     };

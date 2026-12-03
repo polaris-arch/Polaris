@@ -5,7 +5,10 @@
 
 #![forbid(unsafe_code)]
 
-use crate::user_config::rule::{Rule, RuleCondition, RuleType};
+use std::borrow::Cow;
+
+use crate::user_config::app_config::UserConfig;
+use crate::user_config::rule::{CombineMode, Rule, RuleCondition, RuleType};
 
 /// 从 Rule 提取 conditions 数组（规范化：有 conditions 用之，否则用首条件镜像 type/values）。
 /// 上游 `ruleConditions`。
@@ -19,6 +22,63 @@ pub fn rule_conditions(rule: &Rule) -> Vec<RuleCondition> {
         type_field: rule.type_field,
         values: rule.values.clone(),
     }]
+}
+
+/// Project imported traffic rules for a normal iOS PacketTunnel without changing the saved
+/// configuration. An unavailable owner makes its AND rule unsatisfiable; an OR rule keeps
+/// only its independent alternatives. The file writer and the router use the same projection.
+pub fn project_process_conditions<'a>(
+    config: &'a UserConfig,
+    platform: &str,
+) -> Cow<'a, UserConfig> {
+    fn process_condition(t: RuleType) -> bool {
+        matches!(t, RuleType::ProcessName | RuleType::ProcessPath)
+    }
+    fn has_process(rule: &Rule) -> bool {
+        rule.conditions
+            .as_deref()
+            .filter(|c| !c.is_empty())
+            .map_or_else(
+                || process_condition(rule.type_field),
+                |c| c.iter().any(|c| process_condition(c.type_field)),
+            )
+    }
+    if platform != "ios"
+        || !config
+            .custom_rules
+            .iter()
+            .chain(config.traffic_rules.iter().flatten())
+            .chain(config.policy_rules.iter().flatten())
+            .chain(config.dns_rules.iter().flatten())
+            .any(|r| r.enabled && has_process(r))
+    {
+        return Cow::Borrowed(config);
+    }
+    let mut projected = config.clone();
+    for rule in projected
+        .custom_rules
+        .iter_mut()
+        .chain(projected.traffic_rules.iter_mut().flatten())
+        .chain(projected.policy_rules.iter_mut().flatten())
+        .chain(projected.dns_rules.iter_mut().flatten())
+        .filter(|r| r.enabled && has_process(r))
+    {
+        let mut conditions = rule_conditions(rule);
+        conditions.retain(|c| !process_condition(c.type_field));
+        if rule.combine_mode == Some(CombineMode::And) || conditions.is_empty() {
+            rule.enabled = false;
+            continue;
+        }
+        // The DNS-effect builder rejects process conditions on every platform. Removing
+        // an OR arm must not activate a previously invalid structured DNS policy.
+        if let Some(effects) = &mut rule.effects {
+            effects.dns = None;
+        }
+        rule.type_field = conditions[0].type_field;
+        rule.values.clone_from(&conditions[0].values);
+        rule.conditions = Some(conditions);
+    }
+    Cow::Owned(projected)
 }
 
 /// 端口 token 校验：`^\d{1,5}(-\d{1,5})?$` + 每段 1..=65535 + 范围 a<=b。

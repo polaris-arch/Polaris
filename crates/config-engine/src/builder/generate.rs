@@ -505,6 +505,8 @@ fn generate_base_config(
     crate::node_dns::upstream::validate_selected_upstreams(config.dns_config.as_ref())?;
     crate::user_config::auto_select::validate_test_url(config.speed_test_url.as_deref())
         .map_err(str::to_owned)?;
+    let projected = crate::user_config::rules::project_process_conditions(config, &deps.platform);
+    let config = projected.as_ref();
 
     // ── 2. selectedServer 校验（L3475-3487）─────────────────────────────────────
     // direct / block 哨兵都不是节点 id：其出口由 proxy-selector 的 default 直接接到内置出站

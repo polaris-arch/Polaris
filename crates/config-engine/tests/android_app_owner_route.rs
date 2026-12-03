@@ -9,7 +9,8 @@
 //! | 平台 | proxy / follow | block | direct |
 //! |---|---|---|---|
 //! | Android | `package_name` → `rule-sel-app-<id>` | `package_name` → `reject`(`no_drop`) | **不进 route**，由 tun `exclude_package` 兑现 |
-//! | 桌面 / iOS / Other | `process_name`（与本批之前逐字节相同，`golden_config_snapshot` 兜） | 同左 | 同左 |
+//! | iOS PacketTunnel | 仅域名 / IP | 仅域名 / IP | 仅域名 / IP |
+//! | 桌面 / Other | `process_name`（与本批之前逐字节相同，`golden_config_snapshot` 兜） | 同左 | 同左 |
 //!
 //! # 判据形态
 //!
@@ -241,7 +242,75 @@ fn android_proxy_pick_pairs_udp443_reject_on_package_name() {
 
 /// 平台轴取自 `Platform::ALL`：只有 Android 发 `package_name`；其余平台发 `process_name`，且全文零 `package_name`。
 #[test]
-fn only_android_emits_package_name_every_other_platform_keeps_process_name() {
+fn ios_imported_owner_conditions_never_expand_an_and_rule() {
+    use polaris_config_engine::builder::custom_rule_files::build_custom_rule_files;
+    use polaris_config_engine::user_config::rules::project_process_conditions;
+    let mut cfg = config_for(&fixture(), vec![], false);
+    cfg.bypass_processes = Some(vec!["legacy-owner".into()]);
+    for (id, ty, mode) in [
+        ("all", "processName", "and"),
+        ("either", "processPath", "or"),
+        ("only", "processName", "or"),
+    ] {
+        let owner = json!({"type":ty,"values":["imported-owner"]});
+        let domain = format!("{id}.example");
+        let mut conditions = vec![owner];
+        if id != "only" {
+            conditions.push(json!({"type":"domain","values":[domain]}));
+            conditions.push(json!({"type":"ipCidr","values":["203.0.113.244/32"]}));
+        }
+        cfg.custom_rules.push(
+            serde_json::from_value(json!({
+                "id":id, "type":ty,"values":["imported-owner"],"conditions":conditions,
+                "combineMode":mode,"action":"block","enabled":true,"bypassFakeIP":true
+            }))
+            .unwrap(),
+        );
+    }
+    let saved = cfg.clone();
+    let ios = generate(&cfg, "ios");
+    let mut equivalent = cfg.clone();
+    equivalent.custom_rules.retain(|r| r.id == "either");
+    let supported = &mut equivalent.custom_rules[0];
+    let conditions = supported.conditions.as_mut().unwrap();
+    conditions.remove(0);
+    supported.type_field = conditions[0].type_field;
+    supported.values.clone_from(&conditions[0].values);
+    let expected = generate(&equivalent, "ios");
+    assert_eq!(ios["route"], expected["route"]);
+    assert_eq!(ios["dns"], expected["dns"]);
+    let wire = ios.to_string();
+    assert!(!wire.contains("process_name") && !wire.contains("process_path"));
+    assert!(
+        !wire.contains("all.example")
+            && !wire.contains("imported-owner")
+            && !wire.contains("legacy-owner")
+    );
+    assert!(any_rule_has(rules(&ios), "domain", "either.example"));
+    assert!(any_rule_has(rules(&ios), "ip_cidr", "203.0.113.244/32"));
+    let ios_files = build_custom_rule_files(&project_process_conditions(&cfg, "ios"));
+    let files = serde_json::to_string(&ios_files).unwrap();
+    assert!(files.contains("either.example") && files.contains("203.0.113.244/32"));
+    assert!(!files.contains("all.example") && !files.contains("imported-owner"));
+    assert_eq!(
+        serde_json::to_value(&cfg).unwrap(),
+        serde_json::to_value(saved).unwrap()
+    );
+    let desktop = generate(&cfg, "darwin");
+    assert!(any_rule_has(
+        rules(&desktop),
+        "process_name",
+        "legacy-owner"
+    ));
+    assert!(any_rule_has(
+        rules(&desktop),
+        "process_path",
+        "imported-owner"
+    ));
+}
+
+#[test]
+fn app_owner_matchers_follow_the_platform_capability() {
     let fx = fixture();
     let cfg = config_for(
         &fx,
@@ -279,6 +348,9 @@ fn only_android_emits_package_name_every_other_platform_keeps_process_name() {
                 !any_rule_has(rules(&out), "process_name", TG_PROCESS),
                 "[{plat}]"
             );
+        } else if p == Platform::Ios {
+            assert!(!raw.contains("process_name") && !raw.contains("package_name"));
+            assert!(any_rule_has(rules(&out), "rule_set", "geosite-telegram"));
         } else {
             assert_eq!(
                 package_name_keys(rules(&out)),
