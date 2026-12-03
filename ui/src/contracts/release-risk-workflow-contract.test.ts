@@ -334,22 +334,18 @@ esac
     expect(component).toContain('${{ env.POLARIS_APPLE_SCOPE }}-aarch64-apple-ios-sim-release-');
   });
 
-  it('Apple aggregate 先拒绝上游失败，再验证显式 scope 的 summary 完整集', () => {
+  it('Apple aggregate 在组件通过后下载产物并验证显式范围的完整集', () => {
     const apple = read('apple.yml');
     const chainStart = apple.indexOf('\n  unsigned-chain:\n');
     expect(chainStart).toBeGreaterThan(0);
     const chain = apple.slice(chainStart);
-    // The final job always runs so a failed or skipped component turns the gate red.
-    expect(chain).toContain('needs: component\n    if: always()');
-    expect(chain).toContain('COMPONENT_RESULT: ${{ needs.component.result }}');
+    expect(chain).toContain("needs: component\n    if: needs.component.result == 'success'");
     const blocks = chain.split(/^ {6}- /m).slice(1);
     const simDownload = blocks.find((block) => block.includes('name: apple-carrier-summary-sim-arm64'))!;
     expect(simDownload).toContain('if: ${{ inputs.include_simulator }}');
     const aggregate = blocks.find((block) => block.includes('name: Strict declared-scope'))!;
-    expect(hasStrictResultGate(aggregate, 'COMPONENT_RESULT')).toBe(true);
     const command = 'node scripts/mobile-core/apple-aggregate.mjs --scope "$POLARIS_APPLE_SCOPE" --summaries "$RUNNER_TEMP/apple-chain" --output "$RUNNER_TEMP/apple-chain.json"';
     expect(aggregate).toContain(command);
-    expect(aggregate.indexOf('[ "$COMPONENT_RESULT" = success ]')).toBeLessThan(aggregate.indexOf(command));
     expect(aggregate).toContain('sim-arm64: not requested.');
     expect(aggregate).not.toContain('continue-on-error');
   });

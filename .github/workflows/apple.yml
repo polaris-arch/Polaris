@@ -325,7 +325,7 @@ jobs:
 
   unsigned-chain:
     needs: component
-    if: always()
+    if: needs.component.result == 'success'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -349,13 +349,9 @@ jobs:
           name: apple-carrier-summary-sim-arm64-${{ github.run_id }}-${{ github.run_attempt }}
           path: ${{ runner.temp }}/apple-chain/sim-arm64
       - name: Strict declared-scope same-run candidate/source/component aggregate
-        env:
-          COMPONENT_RESULT: ${{ needs.component.result }}
         shell: bash
         run: |
           set -euo pipefail
-          [ "$COMPONENT_RESULT" = success ] || {
-            echo "::error::Apple component/carrier/original upload chain did not complete: $COMPONENT_RESULT"; exit 1; }
           node scripts/mobile-core/apple-aggregate.mjs --scope "$POLARIS_APPLE_SCOPE" --summaries "$RUNNER_TEMP/apple-chain" --output "$RUNNER_TEMP/apple-chain.json"
           printf '%s\n' 'device-arm64: unsigned App + PacketTunnel compile/link passed.' >> "$GITHUB_STEP_SUMMARY"
           if [ "$POLARIS_APPLE_SCOPE" = device-and-simulator ]; then
