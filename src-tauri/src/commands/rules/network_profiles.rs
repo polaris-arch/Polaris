@@ -134,9 +134,7 @@ pub async fn network_profile_request_wifi_permission(
             };
         }
         let status = macos_wifi_permission::permission_status(app, check_only == Some(false)).await;
-        return ApiResponse::ok(
-            serde_json::json!({ "granted": status.granted(), "state": status }),
-        );
+        ApiResponse::ok(serde_json::json!({ "granted": status.granted(), "state": status }))
     }
     #[cfg(target_os = "android")]
     let result = if check_only.unwrap_or_default() {
