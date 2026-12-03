@@ -227,6 +227,19 @@ class PollArgs {
 @TauriPlugin
 class PolarisVpnPlugin(private val activity: Activity) : Plugin(activity) {
     @Command
+    fun wifiChoices(invoke: Invoke) {
+        Thread({
+            try {
+                val connected = AssociatedWifi.connectedNames()
+                invoke.resolve(JSObject().put("connected", JSONArray(connected)).put("saved", JSONArray()))
+            } catch (_: InterruptedException) {
+                Thread.currentThread().interrupt()
+                invoke.reject("Wi-Fi list read interrupted")
+            }
+        }, "polaris-wifi-choices").start()
+    }
+
+    @Command
     fun wifiScenePermission(invoke: Invoke) {
         invoke.resolve(JSObject().put("granted", hasPreciseWifiPermission(activity)))
     }

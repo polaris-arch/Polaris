@@ -1086,6 +1086,23 @@ pub async fn device_conditions() -> Result<DeviceConditions, String> {
         .map_err(NativeCallFailure::message)
 }
 
+#[derive(serde::Deserialize)]
+pub struct WifiChoices {
+    pub connected: Vec<String>,
+    pub saved: Vec<String>,
+}
+
+pub async fn wifi_choices() -> Result<WifiChoices, String> {
+    let plugin = PLUGIN.get().ok_or("iOS plugin is not initialized")?;
+    tokio::time::timeout(
+        Duration::from_secs(5),
+        plugin.run_mobile_plugin_async("wifiChoices", serde_json::json!({})),
+    )
+    .await
+    .map_err(|_| "iOS Wi-Fi lookup timed out".to_string())?
+    .map_err(|error| error.to_string())
+}
+
 pub async fn app_update_source() -> Result<serde_json::Value, String> {
     let plugin = PLUGIN.get().ok_or("iOS plugin is not initialized")?;
     tokio::time::timeout(

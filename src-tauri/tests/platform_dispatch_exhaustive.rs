@@ -2477,11 +2477,39 @@ enum IosSide {
 type CfgSite = (&'static str, &'static str, usize, IosSide, &'static str);
 const CFG_REGISTRY: &[CfgSite] = &[
     (
+        "src-tauri/src/commands/rules.rs",
+        "target_os = \"android\"",
+        1,
+        IosSide::DiffersRight,
+        "The Android plugin deserializes the shared Wi-Fi choices reply.",
+    ),
+    (
+        "src-tauri/src/commands/rules/network_profiles.rs",
+        "desktop",
+        1,
+        IosSide::WithAndroid,
+        "Desktop Wi-Fi profile queries run on a blocking worker.",
+    ),
+    (
+        "src-tauri/src/commands/rules/network_profiles.rs",
+        "target_os = \"ios\"",
+        1,
+        IosSide::DiffersRight,
+        "The iOS host reads the current association via Network Extension.",
+    ),
+    (
+        "src-tauri/src/runtime/proxy/android_bridge.rs",
+        "target_os = \"android\"",
+        1,
+        IosSide::DiffersRight,
+        "The Wi-Fi picker reads Android's passive connectivity snapshot.",
+    ),
+    (
         "src-tauri/src/commands/rules/network_profiles.rs",
         "target_os = \"android\"",
-        2,
+        3,
         IosSide::DiffersRight,
-        "Android reads Wi-Fi permission when an enabled SSID scene can use it, and requests the native permission on a separate user action. Other platforms have no Android location permission.",
+        "Android checks and requests its Wi-Fi permission and reads associated SSIDs through its platform bridge.",
     ),
     (
         "src-tauri/src/commands/rules/network_profiles.rs",
@@ -5231,7 +5259,7 @@ const IOS_SIDE_CENSUS: &[(&str, usize)] = &[
     // Legacy Tailnet handoff adds four iOS-specific roster, proof and logout sites.
     // A cold iOS host reuses its proved PacketTunnel for stats, logs and exit IP reads.
     // Android adds three scene command sites and four Activity bridge sites for Wi-Fi permission.
-    ("DiffersRight", 580), // Count the iOS-only observed VPN scene lookup above.
+    ("DiffersRight", 584),
     // Plan-first node edits add two sites whose iOS side needs device evidence:
     // save-only beside pending changes (server.rs) and immediate deferred deletions
     // while stopped, now shared by every offline edit in runtime_config.rs.
@@ -5269,7 +5297,7 @@ const IOS_SIDE_CENSUS: &[(&str, usize)] = &[
     // Both mobile targets now use the same generation-bound Tailnet reconnect projection.
     // The shared mobile route lane adds ten Android/iOS branches.
     // Mobile rule-source evidence adds twelve shared Android/iOS branches.
-    ("WithAndroid", 204),
+    ("WithAndroid", 205),
 ];
 
 /// 「债」的两个格子。同样只写名字，不写 `IosSide::`，理由同 [`IOS_SIDE_CENSUS`]。

@@ -691,6 +691,11 @@ if (mode === 'res-url' || mode === 'res-catalog' || mode === 'network-profile') 
   if (mode === 'network-profile') {
     config.networkProfiles = [{ id: 'np', name: '  Original profile  ', enabled: true, probe: 'auto', match: { searchDomains: ['example.invalid'] } }];
     useAppStore.setState({ config: { ...config } });
+    test.wifiChoiceReads = 0;
+    api.networkProfile.wifiChoices = async () => {
+      if (++test.wifiChoiceReads === 1) throw new Error('Wi-Fi names are unavailable');
+      return { connected: ['  Office Wi-Fi  ', ' Café ', ' Café '], saved: [' Café ', 'café'] };
+    };
     if (new URLSearchParams(location.search).has('mac-wifi')) {
       document.documentElement.dataset.os = 'mac';
       test.wifiPermissionCalls = [];
@@ -2211,10 +2216,39 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('App transaction inter
       await page.locator('.cat-item [role="checkbox"]').click();
     } else {
       const dialog = page.getByRole('dialog', { name: 'Edit network profile' });
+      const choose = dialog.getByRole('button', { name: 'Choose from this device' });
+      expect(await page.evaluate('window.__transactions.wifiChoiceReads')).toBe(0);
+      await choose.click();
+      await dialog.getByRole('status').getByText('Failed to load the list').waitFor();
+      expect(await dialog.getByRole('group', { name: 'Connected Wi-Fi' }).count()).toBe(0);
       await dialog.locator('.le-foot button').first().click();
       const wifi = dialog.getByRole('textbox', { name: 'Wi-Fi names' });
+      await wifi.focus();
+      expect(await wifi.evaluate(input => {
+        const style = getComputedStyle(input);
+        const scrollport = input.closest('.dlg-body')!.getBoundingClientRect();
+        const field = input.getBoundingClientRect();
+        const reach = Math.max(0, parseFloat(style.outlineWidth) + parseFloat(style.outlineOffset));
+        return document.activeElement === input && style.outlineStyle !== 'none' &&
+          field.left - reach >= scrollport.left && field.right + reach <= scrollport.right;
+      })).toBe(true);
       await wifi.fill('  Office Wi-Fi  ');
       await wifi.press('Enter');
+      await dialog.getByRole('button', { name: 'Retry', exact: true }).click();
+      const connected = dialog.getByRole('group', { name: 'Connected Wi-Fi' });
+      const saved = dialog.getByRole('group', { name: 'Saved Wi-Fi' });
+      await connected.waitFor();
+      expect(await connected.locator('bdi').allTextContents()).toEqual(['“  Office Wi-Fi  ”', '“ Café ”']);
+      expect(await saved.locator('bdi').allTextContents()).toEqual(['“café”']);
+      const alreadyAdded = connected.getByRole('button', { name: /Office Wi-Fi.*Already added/ });
+      expect(await alreadyAdded.getAttribute('aria-disabled')).toBe('true');
+      await connected.getByRole('button', { name: /Café/ }).click();
+      const selected = connected.getByRole('button', { name: /Café.*Already added/ });
+      expect(await selected.getAttribute('aria-disabled')).toBe('true');
+      await selected.press('Enter');
+      await saved.getByRole('button', { name: /café/ }).click();
+      await wifi.nth(2).waitFor();
+      expect(await wifi.count()).toBe(3);
       const permission = dialog.getByRole('button', { name: 'Allow Wi-Fi recognition' });
       await permission.waitFor();
       expect(await page.evaluate('window.__transactions.wifiPermissionCalls')).toEqual([true]);
@@ -2226,7 +2260,7 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('App transaction inter
     await page.waitForFunction('typeof window.__transactions.release === "function"');
     if (mode === 'network-profile') {
       expect(await page.evaluate('window.__transactions.profilePatch')).toEqual([
-        { id: 'np', name: '  Original profile  ', enabled: true, match: { ssids: ['  Office Wi-Fi  '] } },
+        { id: 'np', name: '  Original profile  ', enabled: true, match: { ssids: ['  Office Wi-Fi  ', ' Café ', 'café'] } },
       ]);
     }
     // Escape while saving must retain the original form; then another auth challenge arrives.

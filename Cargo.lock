@@ -3381,6 +3381,7 @@ dependencies = [
  "tonic-prost",
  "uuid",
  "window-vibrancy",
+ "windows 0.61.3",
  "windows-sys 0.61.2",
 ]
 

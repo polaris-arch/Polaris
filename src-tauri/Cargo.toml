@@ -127,8 +127,7 @@ block2 = "0.6"
 objc2 = "0.6"
 objc2-app-kit = { version = "0.3", features = ["NSApplication", "NSEvent", "NSResponder", "NSStatusItem", "NSWindow", "block2"] }
 objc2-core-location = { version = "0.3", default-features = false, features = ["std", "CLLocationManager", "CLLocationManagerDelegate"] }
-# objc2-foundation = **唯一**消费点：`app_language::write_apple_languages` 把应用内语言写进本应用
-# UserDefaults 域的 `AppleLanguages`，让 NSOpenPanel 等原生 UI 跟随应用内语言而非系统语言。
+# Foundation supports the app language override and native system Wi-Fi choices.
 #
 # **Cargo.lock 零新增包**——objc2-app-kit 早已把 objc2-foundation 0.3.2 拉进依赖图，此处只是把这条边
 # 显式化（同 tokio-rustls / futures 的处理），lock 里只多一行「polaris 依赖它」，无任何 [[package]] 新增。
@@ -139,14 +138,14 @@ objc2-core-location = { version = "0.3", default-features = false, features = ["
 # removeObjectForKey: 三个方法名各拼错一次，裸 msg_send 版**全部编译通过**（exit 0），
 # 类型化绑定版**全部编译失败**（exit 101）。收益就是这个差值。
 #
-# 不开 default features：只要 NSUserDefaults / NSString / NSArray / NSObject 四项（其余 178 项停用）。
-objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSUserDefaults", "NSString", "NSArray", "NSObject"] }
+objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSUserDefaults", "NSString", "NSArray", "NSData", "NSObject"] }
 
 # W13 托盘图标明暗真值：直读注册表 Personalize（SystemUsesLightTheme）。复用工作区既有 crate
 # （helper 的 win FFI 同源，版本一致、features 并集不新增 lock 包）；仅 cfg(windows) 参与，
 # Linux/mac 编译不拉入（与 helper 同款做法）。Registry + Foundation 供主题探测；
 # WindowsAndMessaging 复用同一依赖，让无装饰托盘窗绕过 TAO `set_inner_size` 的 +20px 正反馈。
 [target.'cfg(windows)'.dependencies]
+windows = { version = "0.61", features = ["Networking_Connectivity", "Win32_System_WinRT"] }
 windows-sys = { version = "0.61", features = [
     "Win32_Foundation",
     "Win32_Security",

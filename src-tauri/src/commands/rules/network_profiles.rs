@@ -1,4 +1,7 @@
-//! Saved scene status and explicit user access to Wi-Fi permission.
+//! Saved scene status and user-initiated Wi-Fi queries.
+
+#[cfg(any(target_os = "windows", target_os = "linux"))]
+mod desktop_wifi_choices;
 
 #[cfg(target_os = "macos")]
 mod macos_wifi_permission;
@@ -8,6 +11,39 @@ use tauri::State;
 use crate::response::ApiResponse;
 use crate::runtime::AppRuntime;
 use polaris_config_engine::builder::network_env::{BuiltinDhcpStatus, ResolvedProbe};
+
+/// Names exposed to the current OS user for configuring a scene.
+#[derive(Debug, Default, serde::Serialize, serde::Deserialize)]
+pub struct WifiChoices {
+    pub(crate) connected: Vec<String>,
+    pub(crate) saved: Vec<String>,
+}
+
+#[tauri::command]
+pub async fn network_profile_wifi_choices() -> ApiResponse<WifiChoices> {
+    #[cfg(any(target_os = "windows", target_os = "linux"))]
+    let read = desktop_wifi_choices::wifi_choices;
+    #[cfg(target_os = "macos")]
+    let read = macos_wifi_permission::wifi_choices;
+    #[cfg(desktop)]
+    let result = tokio::task::spawn_blocking(read)
+        .await
+        .map_err(|error| error.to_string())
+        .and_then(std::convert::identity);
+    #[cfg(target_os = "android")]
+    let result = crate::runtime::proxy::android_bridge::wifi_choices().await;
+    #[cfg(target_os = "ios")]
+    let result = tauri_plugin_polaris_ios::wifi_choices()
+        .await
+        .map(|names| WifiChoices {
+            connected: names.connected,
+            saved: names.saved,
+        });
+    match result {
+        Ok(choices) => ApiResponse::ok(choices),
+        Err(error) => ApiResponse::err(error),
+    }
+}
 
 /// Read the saved scenes and the matching observations from the running Core.
 #[allow(

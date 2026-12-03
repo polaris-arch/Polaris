@@ -104,6 +104,11 @@ const initial = { autoPrivacyMode: true, autoConnect: true, autoStart: false, au
 if (query.has('wifiFixture')) {
   initial.networkProfiles = [{ id: 'office', name: 'Office', enabled: true, match: { ssids: [' Office Wi-Fi '] } }];
   control.wifiRequests = 0;
+  control.wifiChoiceReads = 0;
+  api.networkProfile.wifiChoices = async () => {
+    if (++control.wifiChoiceReads === 1) return { connected: [], saved: [] };
+    return { connected: ['  Current  ', '  Current  '], saved: ['  Current  ', 'current', 'و'.repeat(16), 'x'.repeat(33)] };
+  };
   control.stageWifiName = () => {
     useStagedConfigStore.setState({ enabled: true });
     useStagedConfigStore.getState().stage({
@@ -617,6 +622,7 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile platform setti
 
   it('keeps network scenes reachable on a narrow toolbar and requests Android permission only when tapped', async () => {
     const page = await browser.newPage({ hasTouch: true, isMobile: true, viewport: { width: 320, height: 710 } });
+    page.setDefaultTimeout(3500);
     try {
       await page.goto(origin + '/__platform-settings?os=android&page=duo-detail&wifiFixture');
       await page.getByRole('button', { name: 'Routing', exact: true }).tap();
@@ -649,8 +655,50 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile platform setti
       await page.getByText('New Office Wi-Fi', { exact: true }).waitFor();
       expect(await ask.count()).toBe(0);
       expect(await page.evaluate('window.__platformSettings.wifiRequests')).toBe(2);
+
+      await page.getByRole('button', { name: 'New profile', exact: true }).tap();
+      const form = page.getByRole('dialog', { name: 'New network profile', exact: true });
+      const entries = form.locator('[data-list-editor="mnp-ssids"]');
+      const choose = form.getByRole('button', { name: 'Choose from this device' });
+      expect(await page.evaluate('window.__platformSettings.wifiChoiceReads')).toBe(0);
+      await choose.tap();
+      await form.getByRole('status').getByText('No Wi-Fi names available. You can enter a name manually.').waitFor();
+      await choose.tap();
+      await entries.getByRole('button', { name: 'Add', exact: true }).tap();
+      const wifi = entries.getByRole('textbox', { name: 'Wi-Fi names' });
+      await wifi.focus();
+      for (const direction of ['ltr', 'rtl']) {
+        await page.evaluate(dir => { document.documentElement.dir = dir; }, direction);
+        expect(await wifi.evaluate(input => {
+          const style = getComputedStyle(input);
+          const scrollport = input.closest('.m-form-body')!.getBoundingClientRect();
+          const field = input.getBoundingClientRect();
+          const reach = Math.max(0, parseFloat(style.outlineWidth) + parseFloat(style.outlineOffset));
+          return document.activeElement === input && style.outlineStyle !== 'none' &&
+            field.left - reach >= scrollport.left && field.right + reach <= scrollport.right;
+        })).toBe(true);
+      }
+      await wifi.fill('x'.repeat(33));
+      await choose.tap();
+      expect(await page.evaluate('window.__platformSettings.wifiChoiceReads')).toBe(2);
+      const connected = form.getByRole('group', { name: 'Connected Wi-Fi' });
+      const saved = form.getByRole('group', { name: 'Saved Wi-Fi' });
+      await connected.waitFor();
+      expect(await connected.locator('bdi').allTextContents()).toEqual(['“  Current  ”']);
+      expect(await saved.locator('bdi').allTextContents()).toEqual(['“current”', `“${'و'.repeat(16)}”`]);
+      expect(await saved.evaluate(group => group.scrollWidth <= group.clientWidth)).toBe(true);
+      await connected.getByRole('button', { name: /Current/ }).tap();
+      expect(await entries.locator('[aria-invalid="true"]').inputValue()).toBe('x'.repeat(33));
+      expect(await connected.getByRole('button', { name: /Current.*Already added/ }).isDisabled()).toBe(true);
+      await entries.locator('[aria-invalid="true"]').fill('   ');
+      await entries.getByRole('textbox', { name: 'Wi-Fi names' }).last().press('Enter');
+      await saved.getByRole('button', { name: /current/ }).tap();
+      await wifi.nth(2).waitFor();
+      expect(await wifi.evaluateAll(inputs => inputs.map(input => (input as HTMLInputElement).value)))
+        .toEqual(['  Current  ', '   ', 'current']);
+      expect(await page.evaluate('window.__platformSettings.wifiRequests')).toBe(2);
     } finally { await page.close(); }
-  });
+  }, 12_000);
 
   it('shares the native side guide between pushed Back buttons and the five main destinations', async () => {
     const page = await browser.newPage({ viewport: { width: 466, height: 678 } });

@@ -1027,6 +1027,24 @@ struct WifiScenePermission {
 }
 
 #[cfg(target_os = "android")]
+pub(crate) async fn wifi_choices() -> Result<crate::commands::rules::WifiChoices, String> {
+    let plugin = plugin_handle().map_err(|(message, _)| message)?;
+    call_with_budget::<crate::commands::rules::WifiChoices, _>(
+        plugin,
+        "wifiChoices",
+        (),
+        Duration::from_secs(3),
+        None,
+    )
+    .await
+    .map_err(|error| match error {
+        BridgeCallError::Invoke(error) => error.to_string(),
+        BridgeCallError::TimedOut => "Wi-Fi list read timed out".into(),
+        BridgeCallError::TaskFailed(error) => error,
+    })
+}
+
+#[cfg(target_os = "android")]
 pub(crate) async fn wifi_scene_permission() -> Result<bool, String> {
     let plugin = plugin_handle().map_err(|(message, _)| message)?;
     call_with_budget::<WifiScenePermission, _>(

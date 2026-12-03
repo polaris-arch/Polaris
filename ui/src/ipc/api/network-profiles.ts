@@ -11,6 +11,9 @@ export const networkProfileApi = {
   resolvedSources(): Promise<ResolvedProbe[]> {
     return invoke(IPC_CHANNELS.NETWORK_PROFILE_RESOLVED_SOURCES);
   },
+  wifiChoices(): Promise<{ connected: string[]; saved: string[] }> {
+    return invoke(IPC_CHANNELS.NETWORK_PROFILE_WIFI_CHOICES);
+  },
   requestWifiPermission(checkOnly?: boolean): Promise<{ granted: boolean | null }> {
     return invoke(IPC_CHANNELS.NETWORK_PROFILE_REQUEST_WIFI_PERMISSION, { checkOnly });
   },

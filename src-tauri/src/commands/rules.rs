@@ -12,9 +12,11 @@ mod resources;
 
 pub use crud::{app_presets_list, rules_add, rules_delete, rules_reorder, rules_update};
 pub use icons::{rule_resources_icon_galleries, rule_resources_refresh_icon_galleries};
+#[cfg(target_os = "android")]
+pub(crate) use network_profiles::WifiChoices;
 pub use network_profiles::{
     network_profile_builtin_dhcp_status, network_profile_request_wifi_permission,
-    network_profile_resolved_sources,
+    network_profile_resolved_sources, network_profile_wifi_choices,
 };
 pub(crate) use resources::{
     cached_catalog_fetched_at, remove_builtin_rule_resource_files, remove_rule_resource_file,

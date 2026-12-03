@@ -10,6 +10,7 @@ import {
   type NetworkProfileFormError,
 } from '@/domain/network-profile';
 import { useConfig, type UseConfigResult } from '@/components/screens/settings/use-config';
+import { NetworkProfileWifiChoices } from '@/components/screens/rules/NetworkProfileWifiChoices';
 import { toast } from '@/lib/error-handler';
 import { editRoute } from '@/lib/staged-config';
 import { useStagingActive } from '@/store/use-staging-active';
@@ -214,6 +215,10 @@ function ProfileForm({
           summary={<span className="m-form-label">{tr('rules.networkProfile.ssids')}</span>}
           details={tr('rules.networkProfile.ssidsHint')}
         />
+        <NetworkProfileWifiChoices mobile ssids={ssids} disabled={submitting} onSelect={ssid => {
+          setSsids(current => current.includes(ssid) ? current : [...current, ssid]);
+          touch();
+        }} />
         <MobileListEditor
           id="mnp-ssids"
           value={ssids}

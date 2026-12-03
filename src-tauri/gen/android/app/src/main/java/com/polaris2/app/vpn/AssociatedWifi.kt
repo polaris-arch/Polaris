@@ -17,15 +17,18 @@ import android.net.wifi.WifiInfo
 import android.net.wifi.WifiManager
 import android.os.Build
 import android.os.Process
+import android.os.SystemClock
 import androidx.annotation.RequiresApi
 import androidx.core.content.ContextCompat
 import androidx.core.location.LocationManagerCompat
 import io.nekohasekai.libbox.WIFIState
+import java.util.concurrent.ArrayBlockingQueue
 import java.util.concurrent.CompletableFuture
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicReference
 
-/** Passive observations owned by one main Core. No scan or network request. */
+/** Passive station observations. No scan or network request. */
 internal class AssociatedWifi(private val updateCurrentScene: (startObservation: () -> Unit) -> Boolean) {
     private val context = PolarisApplication.application
     private val connectivity = PolarisApplication.connectivity
@@ -47,7 +50,6 @@ internal class AssociatedWifi(private val updateCurrentScene: (startObservation:
         }
     }
 
-    @Suppress("DEPRECATION")
     fun read(): WIFIState? {
         val first = synchronized(lock) {
             if (closed) return null
@@ -56,6 +58,18 @@ internal class AssociatedWifi(private val updateCurrentScene: (startObservation:
             first
         }
         if (first) refresh()
+        val snapshot = snapshot() ?: return null
+        val firstName = snapshot.names.firstOrNull() ?: return null
+        return WIFIState(firstName, "").apply {
+            snapshot.names.drop(1).forEach(::addSSID)
+            setSSIDComplete(snapshot.complete)
+        }
+    }
+
+    private data class Snapshot(val names: List<String>, val complete: Boolean)
+
+    @Suppress("DEPRECATION")
+    private fun snapshot(): Snapshot? {
         val (owner, seen) = synchronized(lock) {
             if (!hasWifiAccess(context) || !locationEnabled(context)) return null
             (callback ?: return null) to networks.toMap()
@@ -66,20 +80,18 @@ internal class AssociatedWifi(private val updateCurrentScene: (startObservation:
             connectivity.allNetworks.associateWith(connectivity::getNetworkCapabilities)
         }.getOrElse { return null }
         val active = visible.filterValues(::physicalWifi).keys
-        if (active.isEmpty()) return null
         val names = active.map(seen::get)
         val known = names.filterNotNull().distinct().sorted()
         val olderSingle = if (known.isEmpty() && active.size == 1 && seen.containsKey(active.single()) &&
             Build.VERSION.SDK_INT < Build.VERSION_CODES.S) {
             runCatching { PolarisApplication.wifi.connectionInfo }.getOrNull()?.let(::associatedName)
         } else null
-        val ssids = olderSingle?.let(::listOf) ?: known
-        if (ssids.isEmpty() || !hasWifiAccess(context) || !locationEnabled(context) ||
+        if (!hasWifiAccess(context) || !locationEnabled(context) ||
             !synchronized(lock) { callback === owner && networks == seen }) return null
-        return WIFIState(ssids.first(), "").apply {
-            ssids.drop(1).forEach(::addSSID)
-            setSSIDComplete(visible.values.none { it == null } && (olderSingle != null || names.none { it == null }))
-        }
+        return Snapshot(
+            olderSingle?.let(::listOf) ?: known,
+            visible.values.none { it == null } && (olderSingle != null || names.none { it == null }),
+        )
     }
 
     fun permissionChanged() {
@@ -208,6 +220,34 @@ internal class AssociatedWifi(private val updateCurrentScene: (startObservation:
 
     companion object {
         private val visibleHost = AtomicReference<Any?>()
+
+        /** A bounded callback read for the scene editor, independent of the main Core. */
+        fun connectedNames(): List<String> {
+            val context = PolarisApplication.application
+            if (!hasWifiAccess(context) || !locationEnabled(context)) return emptyList()
+            val changed = ArrayBlockingQueue<Unit>(1)
+            val observer = AssociatedWifi {
+                changed.offer(Unit)
+                true
+            }
+            try {
+                synchronized(observer.lock) {
+                    observer.registerLocked()
+                    if (observer.callback == null) return emptyList()
+                }
+                val deadline = SystemClock.elapsedRealtime() + 750
+                while (true) {
+                    val snapshot = observer.snapshot()
+                    if (snapshot?.complete == true) return snapshot.names
+                    val remaining = deadline - SystemClock.elapsedRealtime()
+                    if (remaining <= 0 || changed.poll(remaining, TimeUnit.MILLISECONDS) == null) {
+                        return observer.snapshot()?.names.orEmpty()
+                    }
+                }
+            } finally {
+                observer.close()
+            }
+        }
 
         fun hostStarted(owner: Any) {
             visibleHost.set(owner)

@@ -137,6 +137,18 @@ final class VpnPlugin: Plugin {
         }
     }
 
+    @objc func wifiChoices(_ invoke: Invoke) {
+        Task { @MainActor in
+            var connected: [String] = []
+            if let ssid = await NEHotspotNetwork.fetchCurrent()?.ssid,
+                (1...32).contains(ssid.utf8.count)
+            {
+                connected.append(ssid)
+            }
+            invoke.resolve(["connected": connected, "saved": [String]()])
+        }
+    }
+
     @objc func appUpdateSource(_ invoke: Invoke) {
         Task { @MainActor in
             let (source, appStoreId) = await Self.currentAppUpdateSource()

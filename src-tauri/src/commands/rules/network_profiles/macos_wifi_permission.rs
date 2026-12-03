@@ -1,12 +1,72 @@
 use std::cell::{OnceCell, RefCell};
 
-use objc2::rc::Retained;
-use objc2::runtime::ProtocolObject;
+use objc2::rc::{autoreleasepool, Retained};
+use objc2::runtime::{AnyClass, ProtocolObject};
 use objc2::{define_class, msg_send, DefinedClass, MainThreadMarker, MainThreadOnly};
 use objc2_app_kit::NSApplication;
 use objc2_core_location::{CLAuthorizationStatus, CLLocationManager, CLLocationManagerDelegate};
-use objc2_foundation::{NSObject, NSObjectProtocol};
+use objc2_foundation::{NSArray, NSData, NSObject, NSObjectProtocol};
 use tokio::sync::oneshot;
+
+use super::WifiChoices;
+
+#[link(name = "CoreWLAN", kind = "framework")]
+unsafe extern "C" {
+    #[link_name = "OBJC_CLASS_$_CWWiFiClient"]
+    static WIFI_CLIENT: AnyClass;
+}
+
+// CWInterfaceMode is an NSInteger in the CoreWLAN SDK.
+const CW_INTERFACE_MODE_STATION: isize = 1;
+
+pub(super) fn wifi_choices() -> Result<WifiChoices, String> {
+    // SAFETY: These message signatures are from CoreWLAN and Foundation.
+    // The linked class reference keeps CoreWLAN loaded in release builds.
+    Ok(autoreleasepool(|_| unsafe {
+        let client: Retained<NSObject> = msg_send![&WIFI_CLIENT, sharedWiFiClient];
+        let interfaces: Option<Retained<NSArray<NSObject>>> = msg_send![&*client, interfaces];
+        let mut choices = WifiChoices {
+            connected: Vec::new(),
+            saved: Vec::new(),
+        };
+        let Some(interfaces) = interfaces else {
+            return choices;
+        };
+        for interface in interfaces.to_vec() {
+            let mode: isize = msg_send![&*interface, interfaceMode];
+            if mode == CW_INTERFACE_MODE_STATION {
+                let ssid: Option<Retained<NSData>> = msg_send![&*interface, ssidData];
+                push_ssid(&mut choices.connected, ssid);
+            }
+            let configuration: Option<Retained<NSObject>> = msg_send![&*interface, configuration];
+            let Some(configuration) = configuration else {
+                continue;
+            };
+            let profiles: Option<Retained<NSObject>> = msg_send![&*configuration, networkProfiles];
+            let Some(profiles) = profiles else {
+                continue;
+            };
+            let profiles: Retained<NSArray<NSObject>> = msg_send![&*profiles, array];
+            for profile in profiles.to_vec() {
+                let ssid: Option<Retained<NSData>> = msg_send![&*profile, ssidData];
+                push_ssid(&mut choices.saved, ssid);
+            }
+        }
+        choices
+    }))
+}
+
+fn push_ssid(names: &mut Vec<String>, data: Option<Retained<NSData>>) {
+    let Some(data) = data.filter(|data| (1..=32).contains(&data.len())) else {
+        return;
+    };
+    let Ok(name) = String::from_utf8(data.to_vec()) else {
+        return;
+    };
+    if !names.contains(&name) {
+        names.push(name);
+    }
+}
 
 type Reply = oneshot::Sender<Result<Option<bool>, String>>;
 

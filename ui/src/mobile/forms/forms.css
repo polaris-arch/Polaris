@@ -274,7 +274,8 @@
 }
 
 .m-form-input:focus-visible,
-.m-form-select:focus-visible {
+.m-form-select:focus-visible,
+.m-form-body .m-list-entry > input:focus-visible {
   outline: 2px solid hsl(var(--ring));
   /* Keep the ring inside the field: the scrolling body clips outward outlines. */
   outline-offset: -2px;
