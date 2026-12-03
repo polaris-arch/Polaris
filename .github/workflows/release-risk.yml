@@ -269,7 +269,7 @@ jobs:
           cargo test -p polaris-config-engine \
             --test core_dep_fingerprint \
             --test core_schema_surface \
-            --test core_build_matrix
+            --test core_build_matrix -- --show-output
           cargo test -p polaris-config-engine --test kernel_accepts_outbounds
           cargo test -p polaris-config-engine --test kernel_accepts_full_config
           cargo test -p polaris-mesh --test tailscale_login_kernel_check

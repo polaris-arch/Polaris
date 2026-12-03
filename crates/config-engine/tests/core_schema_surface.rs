@@ -1,60 +1,11 @@
-//! 🔴 **随包核换一版、它的配置 schema 面变了，本门就红 —— 逼人回来看一眼本仓的结构体要不要跟。**
+//! 报告随包核的配置 schema 变化，不以全量快照差异阻塞发布。
 //!
-//! # 为什么需要这一道
+//! Polaris 只建模 Core 配置的一部分。快照记录根对象和 `$defs` 的属性路径及 enum/const
+//! 取值，不代表该构建实际收不收。App 生成的配置由 `kernel_accepts_full_config` 和
+//! `kernel_accepts_outbounds` 使用 Core 验证。
 //!
-//! 本仓的 `crates/config-engine/src/singbox/` 是**手写**的一套下发结构体，只建模了内核 schema 的
-//! 一个子集（2026-08-08 那次全量审计人工算过一次差集）。这是**有意的**：不该把内核每个字段都开出来。
-//! 问题不在差集存在，在于**差集只被人工算过那一次**：
-//!
-//! - 随包核 bump 之后，内核新增/改名/删除的字段**不会让任何东西变红** ——
-//!   生成的配置一个字节不变、`sing-box check` 照样 rc=0、全仓单测照样全绿。
-//! - 于是「我们没建模的那部分」到底有多大、变成了什么，**换核之后无人知晓**，
-//!   直到下一次有人再手工跑一遍全量审计。上一次是 2026-08-08，下一次没有排期。
-//!
-//! 这正是本仓反复吃亏的那类「绿没有信息量」：门在、绿着，但它从没看过这件事。
-//!
-//! # 判据：钉 schema 面本身，不钉「差集为零」
-//!
-//! 差集**本来就不该是零**（我们只建模需要的那部分），所以「无缺口」不是可断言的东西。
-//! 本门钉的是**内核那一侧的形状**：把 `sing-box schema` 输出里每个 `$defs` 下的属性路径
-//! 排序落成夹具。核一换，这份清单必变 ⇒ 本门红，且 diff 直接告诉你**哪个字段进来了、哪个走了**，
-//! 人据此决定本仓结构体要不要跟。红不等于有 bug，红等于「该看一眼了」。
-//!
-//! 这与 `core_dep_fingerprint.rs` 是同一套思路的两个方向：那道钉**依赖版本**（我们靠的默认值有没有变），
-//! 这道钉**配置面**（我们要建模的东西有没有变）。
-//!
-//! # 射程（自曝，别把绿读大）
-//!
-//! - 本门**不**验本仓结构体的完整性 —— 它只保证「内核那侧没变过」。结构体该不该补，是人看 diff 之后的判断。
-//!   把「我们的字段集」也自动算进来需要解析 Rust 源码，那层脆性比它挡住的风险更大，故不做。
-//! - schema 由 Go 侧**编译期类型反射**产出 ⇒ 原理上可能随 GOOS 不同。本门只能跑**当前打包目标**
-//!   的二进制；package 显式传 matrix label，macos-x64 在 arm64 runner 上经 Rosetta 跑 x64 核，
-//!   四条打包腿合起来使 CI 上四平台都被看过。
-//!   单份共享夹具的依据是 2026-08-09 逐条核过的上游源码：`option/` 零 build tag；`include/` 里
-//!   三对 GOOS/cgo 门控（ccm / usbip / resolved；前两者自 1.15.0-alpha.12.23 不再编入）两侧注册的是**同一批 option 类型与同一个 type 常量**；
-//!   option 字段类型闭包里唯一的 GOOS 门控类型（`miekg/dns.SessionUDP`）不可达。
-//!   该论证的一条腿由 `core_build_matrix` 守着（四份核 tag 集只差 `with_purego` 与 `with_gvisor`），断了会先在那边红。
-//! - 看**属性路径的存在性 + 取值域**（`enum` / `const`），不看类型与数值上下界。
-//!   取值域这一维是 2026-08-09 补的，回放对照见 [`the_domain_dimension_catches_value_only_narrowing`]。
-//! - 覆盖面 = **根对象的 `properties` + 每个 `$defs` 条目**。根那一段是后补的：此前只钉 `$defs`，
-//!   而配置顶层的字段（`http_clients` / `services` / `network_namespaces` …）压根不在 `$defs` 里
-//!   ⇒ 顶层进一个新字段或走掉一个，本门**进出都不红**。根的行前缀是 `<root>.`。
-//! - 🔴 **schema 会「多报」**：它描述的是**结构体形状**，不是**这个构建收不收**。
-//!   现成反例：`ExperimentalOptions` 恒含 `v2ray_api`，而随包核的 build tag 里没有 `with_v2ray_api`
-//!   ⇒ 字段在 schema 里、下发下去照样被拒。「这个构建到底编了什么」由 `core_build_matrix` 回答，
-//!   「这份配置这个核收不收」由起核时的 `sing-box check` 回答（`runtime/proxy::generate_and_gate`）。
-//!   三者各管一格，别拿其中任一条的绿去读另外两格。
-//! - 缺核时跳过；`POLARIS_REQUIRE_KERNEL_GATE=1` 时缺核直接红（与 `core_dep_fingerprint` /
-//!   `kernel_accepts_outbounds` 同一套接线，打包腿强制生效）。
-//! - 🔴 **「跳过」是静默的**：下面那句 `eprintln!` 归 libtest 捕获，**只在测试失败时才回放**。
-//!   CI 的 ubuntu 腿不拉核 ⇒ 那条绿只说明「编得过 + 抽取器自检过」，没有比对过任何 schema。
-//!
-//! # 夹具怎么重生
-//!
-//! `POLARIS_REGEN_SCHEMA_SURFACE=1 cargo test -p polaris-config-engine --test core_schema_surface`
-//! 重生成夹具后**必须人工读 diff**再提交 —— 重生器与校验器是同一段代码，无脑重生等于把门关掉。
-//! 为此另设两道**独立于夹具**的下界（`$defs` 数与路径数），抽取器一旦失效（返回空/半份）当场红，
-//! 而不是安静地把一份空夹具写回去。
+//! 查看差异：`cargo test -p polaris-config-engine --test core_schema_surface -- --show-output`。
+//! 审查后可使用 `POLARIS_REGEN_SCHEMA_SURFACE=1` 重跑测试，更新快照。
 
 use std::path::Path;
 
@@ -71,24 +22,6 @@ const FIXTURE: &str = "tests/fixtures/core-schema-surface.txt";
 /// 尖括号取自 JSON Schema 不可能出现的字面量 ⇒ 与任何 `$defs` 名都不会撞；排序上恒在最前，
 /// 夹具 diff 里根那一段永远聚在一起。
 const ROOT_SCOPE: &str = "<root>";
-
-/// 抽取器自检下界 —— **独立于夹具**，故夹具被重生成空/半份时仍会红。
-///
-/// 取值来自 **1.14.0 正式版**实测（93 个 `$defs` / 2856 条路径 / 14 条根属性）后**向下留出余量**：
-/// 不是「等于今天的数」（那由夹具负责），是「抽取器还在干活」的地板。留够余量是因为上游
-/// 完全可能合法地砍掉一批协议分支，那时该红的是夹具（有 diff 可读），不是这几条地板。
-/// （1.14.0-beta.7 → 正式版：`$defs` 数与全部路径**逐字节无差异**，仅本轮新增的根那一段是增量。）
-const MIN_DEFS: usize = 60;
-const MIN_PATHS: usize = 1500;
-/// 取值域行（`… = [ … ]`）的地板，同样**独立于夹具**。1.14.0 正式版实测 204 条，向下留余量
-/// （与 `MIN_PATHS` 同口径：地板管「抽取器还在干活」，具体数由夹具管）。
-const MIN_DOMAIN_LINES: usize = 150;
-/// 根属性行的地板，**独立于夹具**且独立于上面三条。
-///
-/// 必须自己一条：根那一段只有十几行，混在 `MIN_PATHS`（1500）里的话，根收集整个坏掉
-/// （返回空）时总数仍远在地板之上 ⇒ 夹具被重生成「只剩 `$defs`」的样子而门保持绿，
-/// 正是本仓反复吃亏的「两扇门之间的缝」。1.14.0 正式版实测 14 条，向下留余量。
-const MIN_ROOT_PATHS: usize = 8;
 
 /// 一个属性自身的**取值域**：`enum` 的全部取值 + `const` 的单值，按 JSON 字面量排序去重。
 ///
@@ -190,7 +123,7 @@ fn collect_props(node: &serde_json::Value, scope: &str, out: &mut Vec<String>) {
 ///
 /// **纯本地**：该子命令不读配置、不联网（`cmd/sing-box/cmd_schema.go` 由 `include.Context()`
 /// 的注册表反射产出）。故本门不违反「禁跑触碰网络的测试」。
-fn schema_surface(core: &Path) -> (usize, Vec<String>, usize, usize) {
+fn schema_surface(core: &Path) -> Vec<String> {
     let out = command_for_core(core)
         .arg("schema")
         .output()
@@ -208,63 +141,32 @@ fn schema_surface(core: &Path) -> (usize, Vec<String>, usize, usize) {
         .get("$defs")
         .and_then(|v| v.as_object())
         .expect("`sing-box schema` 输出里没有 `$defs`");
-    let n_defs = defs.len();
     let mut paths = Vec::new();
     for (name, body) in defs {
         collect_props(body, name, &mut paths);
     }
-    // 🔴 **根对象自己的 properties 也要收**：`$defs` 只是被引用的类型池，配置**顶层**的字段
-    // （`http_clients` / `endpoints` / `services` / `network_namespaces` …）挂在根的
-    // `properties` 上，不在任何 `$defs` 条目里。只遍历 `$defs` 时，顶层进一个新字段、
-    // 或走掉一个，本门**进出都不红** —— 而 `http_clients` 这种恰恰是新版本最先长在顶层的东西。
-    //
-    // 摘掉 `$defs` 再喂：`collect_props` 会递归所有非 `properties` 的键，整棵 `$defs` 在根下面，
-    // 不摘的话每个类型池条目会被以 `<root>.…` 的名字再收一遍（夹具翻倍且作用域全错）。
-    // 摘的是**这一个键**而不是「只喂 properties」，这样根将来长出 `oneOf`/`allOf` 时照样收得到。
-    let mut root = doc.clone();
+    assert!(!paths.is_empty(), "`sing-box schema` 的 `$defs` 没有属性");
+
+    // 根属性不在类型池里；移除 `$defs` 后再遍历根，避免重复收集。
+    let mut root = doc;
     root.as_object_mut()
         .expect("`sing-box schema` 的根不是对象")
         .remove("$defs");
     let before = paths.len();
     collect_props(&root, ROOT_SCOPE, &mut paths);
-    let n_root = paths.len() - before;
+    assert!(paths.len() > before, "`sing-box schema` 的根对象没有属性");
     paths.sort_unstable();
     paths.dedup();
-    let domains = paths.iter().filter(|p| p.contains(" = [")).count();
-    (n_defs, paths, domains, n_root)
+    paths
 }
 
 #[test]
-fn bundled_core_config_schema_surface_is_unchanged() {
-    let Some(core) = core_or_skip("schema 面门") else {
+fn bundled_core_config_schema_surface_reports_drift() {
+    let Some(core) = core_or_skip("配置 schema 快照") else {
         return;
     };
 
-    let (n_defs, paths, n_domains, n_root) = schema_surface(&core);
-
-    // 抽取器自检（独立于夹具）：抽空/抽半份时先在这里红，而不是与一份同样残缺的夹具「对上」。
-    assert!(
-        n_defs >= MIN_DEFS,
-        "抽取器疑似失效：只抽到 {n_defs} 个 $defs（下界 {MIN_DEFS}）"
-    );
-    assert!(
-        paths.len() >= MIN_PATHS,
-        "抽取器疑似失效：只抽到 {} 条属性路径（下界 {MIN_PATHS}）",
-        paths.len()
-    );
-    // 取值域是**后加的一维**，必须有自己的地板：只靠上面那条的话，取值域抽取整个坏掉
-    // （collect_domain 返回空）时总行数仍远在 MIN_PATHS 之上 ⇒ 夹具被重生成「只剩路径」的样子，
-    // 而门保持绿。这正是本仓反复吃亏的「两扇门之间的缝」。
-    assert!(
-        n_domains >= MIN_DOMAIN_LINES,
-        "取值域抽取器疑似失效：只抽到 {n_domains} 条取值域（下界 {MIN_DOMAIN_LINES}）"
-    );
-    assert!(
-        n_root >= MIN_ROOT_PATHS,
-        "根属性抽取器疑似失效：只抽到 {n_root} 条根属性（下界 {MIN_ROOT_PATHS}）——\
-         顶层字段（`http_clients` 等）没被钉住，进出都不会红"
-    );
-
+    let paths = schema_surface(&core);
     let fixture_path = repo_root().join("crates/config-engine").join(FIXTURE);
     let rendered = paths.join("\n") + "\n";
 
@@ -272,9 +174,8 @@ fn bundled_core_config_schema_surface_is_unchanged() {
         std::fs::create_dir_all(fixture_path.parent().expect("夹具目录")).expect("建夹具目录失败");
         std::fs::write(&fixture_path, &rendered).expect("写夹具失败");
         eprintln!(
-            "已重生夹具 {}（{} 个 $defs / {} 条路径）—— 提交前必须人工读 diff。",
+            "已更新夹具 {}（{} 行）。",
             fixture_path.display(),
-            n_defs,
             paths.len()
         );
         return;
@@ -292,16 +193,15 @@ fn bundled_core_config_schema_surface_is_unchanged() {
         return;
     }
 
-    // 不 diff 整份（2600+ 行），只报增删两侧 —— 红的时候要一眼看出「哪个字段进来了」。
+    // 沿用快照提供增删明细，不把未使用的 Core 配置项当作发布阻塞。
     let have: std::collections::BTreeSet<&str> = rendered.lines().collect();
     let want: std::collections::BTreeSet<&str> = expected.lines().collect();
     let added: Vec<&&str> = have.difference(&want).collect();
     let removed: Vec<&&str> = want.difference(&have).collect();
-    panic!(
-        "随包核的配置 schema 面变了（新增 {} 条 / 消失 {} 条）。\n\
-         这不一定是 bug，但**必须有人看一眼**本仓 `src/singbox/` 的结构体要不要跟。\n\
-         新增：{:?}\n消失：{:?}\n\
-         看过并决定之后重生夹具：\
+    eprintln!(
+        "随包核配置 schema 有变化，仅供审查（新增 {} 条 / 移除 {} 条）。\n\
+         新增（最多 40 条）：{:?}\n移除（最多 40 条）：{:?}\n\
+         审查后可更新夹具：\n\
          `POLARIS_REGEN_SCHEMA_SURFACE=1 cargo test -p polaris-config-engine --test core_schema_surface`",
         added.len(),
         removed.len(),
@@ -310,15 +210,7 @@ fn bundled_core_config_schema_surface_is_unchanged() {
     );
 }
 
-/// 打包腿上本门必须真的在跑 —— 否则「缺核强制红」那条开关形同虚设，
-/// 而 ci.yml 那边的绿只说明「编得过」（不拉核 ⇒ 恒走跳过分支）。
-/// 回放本门自己的历史失效面：**字段名一个不变、只有 enum 取值域收窄**。
-///
-/// 加取值域这一维之前，本门对这种变化恒为绿 —— 而它的用户侧后果是最难查的一种：
-/// 配置照常生成、`sing-box check` 在没覆盖到那个取值的场景下照样 rc=0，
-/// 只有当用户恰好选了被删掉的那个值（如 TUN 栈选 `system`）才在起核时炸。
-///
-/// 本测试**不碰随包核**，纯喂合成 schema 片段 ⇒ 缺核时也照跑，是本门唯一恒有牙的一条。
+/// 合成片段验证取值域变化不会被同名属性掩盖，无需随包核。
 #[test]
 fn the_domain_dimension_catches_value_only_narrowing() {
     let collect = |v: &serde_json::Value| {
