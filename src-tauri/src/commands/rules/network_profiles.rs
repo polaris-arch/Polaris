@@ -105,24 +105,23 @@ pub fn network_profile_builtin_dhcp_status(
 pub async fn network_profile_request_wifi_permission(
     app: tauri::AppHandle,
     check_only: Option<bool>,
+    open_settings: Option<bool>,
 ) -> ApiResponse<serde_json::Value> {
     #[cfg(not(target_os = "macos"))]
-    drop(app);
+    let _ = (app, open_settings);
     #[cfg(target_os = "macos")]
-    let result = {
-        let (send, reply) = tokio::sync::oneshot::channel();
-        let request = !check_only.unwrap_or_default();
-        if let Err(error) = app.run_on_main_thread(move || {
-            macos_wifi_permission::check_or_request(request, send);
-        }) {
-            return ApiResponse::err(error.to_string());
+    {
+        if open_settings == Some(true) {
+            return match macos_wifi_permission::open_location_settings().await {
+                Ok(()) => ApiResponse::ok(serde_json::Value::Null),
+                Err(error) => ApiResponse::err(error),
+            };
         }
-        match tokio::time::timeout(std::time::Duration::from_secs(120), reply).await {
-            Ok(Ok(granted)) => granted,
-            Ok(Err(error)) => Err(error.to_string()),
-            Err(_) => Ok(None),
-        }
-    };
+        let status = macos_wifi_permission::permission_status(app, check_only == Some(false)).await;
+        return ApiResponse::ok(
+            serde_json::json!({ "granted": status.granted(), "state": status }),
+        );
+    }
     #[cfg(target_os = "android")]
     let result = if check_only.unwrap_or_default() {
         crate::runtime::proxy::android_bridge::wifi_scene_permission().await
@@ -130,7 +129,7 @@ pub async fn network_profile_request_wifi_permission(
         crate::runtime::proxy::android_bridge::request_wifi_scene_permission().await
     }
     .map(Some);
-    #[cfg(any(target_os = "android", target_os = "macos"))]
+    #[cfg(target_os = "android")]
     return match result {
         Ok(granted) => ApiResponse::ok(serde_json::json!({ "granted": granted })),
         Err(error) => ApiResponse::err(error),

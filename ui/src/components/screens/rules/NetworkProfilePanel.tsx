@@ -1,12 +1,13 @@
 /* Desktop network profiles and their existing edit dialog. */
 
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { TFunction } from 'i18next';
 import type { NetworkProfile } from '@/contracts/types';
 import { useEffectiveRules } from '@/store/app-store';
 import { useConfirmTwice } from '@/lib/confirm-twice';
 import { api } from '@/ipc';
+import type { MacWifiPermissionState } from '@/ipc/api/network-profiles';
 import {
   buildNetworkProfile,
   criteriaSummary,
@@ -235,45 +236,89 @@ function Field({
   );
 }
 
-function MacWifiPermission() {
+const MAC_WIFI_PERMISSION_HELP = {
+  servicesDisabled: 'rules.networkProfile.macWifiServicesDisabled',
+  notDetermined: 'rules.networkProfile.macWifiPermissionHint',
+  denied: 'rules.networkProfile.macWifiPermissionDenied',
+  restricted: 'rules.networkProfile.macWifiPermissionRestricted',
+  readFailed: 'rules.networkProfile.macWifiPermissionReadFailed',
+  timedOut: 'rules.networkProfile.macWifiPermissionTimedOut',
+} as const;
+
+function MacWifiPermission({ status, onStatus, disabled }: {
+  status?: MacWifiPermissionState;
+  onStatus: (status: MacWifiPermissionState) => void;
+  disabled: boolean;
+}) {
   const { t } = useTranslation();
-  const [granted, setGranted] = useState<boolean | null>();
-  const [busy, setBusy] = useState(false);
-  const [failed, setFailed] = useState(false);
+  const [action, setAction] = useState<'request' | 'settings' | 'retry'>();
+  const [settingsFailed, setSettingsFailed] = useState(false);
+  const attempt = useRef({ id: 0, checking: false, asking: false });
+  const read = useCallback(async (ask: boolean) => {
+    const current = attempt.current;
+    if (current.asking || (!ask && current.checking)) return;
+    const id = ++current.id;
+    current.checking = true;
+    current.asking = ask;
+    try {
+      const result = await api.networkProfile.requestWifiPermission(!ask);
+      if (id === attempt.current.id) onStatus(result?.state ?? 'readFailed');
+    } catch {
+      if (id === attempt.current.id) onStatus('readFailed');
+    } finally {
+      if (id === attempt.current.id) {
+        current.checking = false;
+        current.asking = false;
+      }
+    }
+  }, [onStatus]);
 
   useEffect(() => {
-    let active = true;
-    api.networkProfile.requestWifiPermission(true).then(({ granted }) => {
-      if (active) setGranted(granted);
-    }).catch(() => {
-      if (active) setFailed(true);
-    });
-    return () => { active = false; };
-  }, []);
+    const refresh = () => { if (!document.hidden) void read(false); };
+    refresh();
+    window.addEventListener('focus', refresh);
+    document.addEventListener('visibilitychange', refresh);
+    return () => {
+      attempt.current = { id: attempt.current.id + 1, checking: false, asking: false };
+      window.removeEventListener('focus', refresh);
+      document.removeEventListener('visibilitychange', refresh);
+    };
+  }, [read]);
 
-  const checkOrRequest = async () => {
-    setBusy(true);
-    setFailed(false);
+  if (!status || status === 'authorized') return null;
+  const actionForStatus = status === 'notDetermined' ? 'request'
+    : status === 'servicesDisabled' || status === 'denied' ? 'settings'
+    : status === 'restricted' ? undefined : 'retry';
+  const activate = async () => {
+    if (!actionForStatus || action) return;
+    setAction(actionForStatus);
     try {
-      const result = await api.networkProfile.requestWifiPermission(granted === false);
-      setGranted(result.granted);
+      if (actionForStatus === 'settings') {
+        setSettingsFailed(false);
+        await api.networkProfile.openWifiLocationSettings();
+      } else {
+        await read(actionForStatus === 'request');
+      }
     } catch {
-      setFailed(true);
+      setSettingsFailed(true);
     } finally {
-      setBusy(false);
+      setAction(undefined);
     }
   };
 
-  if (granted === true || (granted === undefined && !failed && !busy)) return null;
   return (
-    <div className="fld">
-      <div className="card-sub" role="status">
-        {t(granted === false ? 'rules.networkProfile.macWifiPermissionDenied' : 'rules.networkProfile.macWifiPermissionHint')}
-      </div>
-      <button type="button" className="btn" disabled={busy} onClick={() => void checkOrRequest()}>
-        {t(granted === false ? 'common.retry' : 'rules.networkProfile.wifiPermission')}
-      </button>
-      {failed && <div className="err-line" role="alert">{t('rules.networkProfile.wifiPermissionFailed')}</div>}
+    <div style={{ display: 'grid', gap: 'var(--sp-1)', marginBlockEnd: 'var(--sp-1)', justifyItems: 'start' }}>
+      <div className="card-sub" role="status">{t(MAC_WIFI_PERMISSION_HELP[status])}</div>
+      {actionForStatus && (
+        <button type="button" className="btn ghost sm" disabled={disabled || !!action}
+          style={{ whiteSpace: 'normal', textAlign: 'start' }}
+          onClick={() => void activate()}>
+          {t(actionForStatus === 'request' ? 'rules.networkProfile.wifiPermission'
+            : actionForStatus === 'settings' ? 'rules.networkProfile.macWifiOpenSettings' : 'common.retry')}
+        </button>
+      )}
+      {actionForStatus === 'settings' && settingsFailed &&
+        <div className="err-line" role="alert">{t('rules.networkProfile.macWifiSettingsManual')}</div>}
     </div>
   );
 }
@@ -299,6 +344,8 @@ function ProfileForm({
   const [id] = useState(() => base?.id ?? `np-${crypto.randomUUID()}`);
   const [name, setName] = useState(base?.name ?? '');
   const [ssids, setSsids] = useState<string[]>(() => [...(base?.match?.ssids ?? [])]);
+  const [macPermission, setMacPermission] = useState<MacWifiPermissionState>();
+  const mac = shellPlatformFromDataOs() === 'mac';
   const pendingSsid = useRef<(() => void) | null>(null);
   const [enabled, setEnabled] = useState(base?.enabled ?? true);
   const [dirty, setDirty] = useState(false);
@@ -387,7 +434,8 @@ function ProfileForm({
       </Field>
 
       <Field label={t('rules.networkProfile.ssids')} tip={t('rules.networkProfile.ssidsHint')} required>
-        <NetworkProfileWifiChoices ssids={ssids} disabled={submitting} onSelect={ssid => {
+        {mac && <MacWifiPermission status={macPermission} onStatus={setMacPermission} disabled={submitting} />}
+        <NetworkProfileWifiChoices ssids={ssids} disabled={submitting} mac={mac} macPermission={macPermission} onSelect={ssid => {
           setSsids(current => current.includes(ssid) ? current : [...current, ssid]);
           touch();
         }} />
@@ -407,7 +455,6 @@ function ProfileForm({
           addLabel={t('common.add')}
         />
         {error && error !== 'name' && <div className="err-line">{t(errorKey)}</div>}
-        {shellPlatformFromDataOs() === 'mac' && enabled && ssids.length > 0 && <MacWifiPermission />}
       </Field>
 
       <div className="fld swt-row">

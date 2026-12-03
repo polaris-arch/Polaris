@@ -1,17 +1,22 @@
-import { useId, useState } from 'react';
+import { useEffect, useId, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { isValidSsid } from '@/domain/network-profile';
 import { api } from '@/ipc';
+import type { MacWifiPermissionState } from '@/ipc/api/network-profiles';
 
-export function NetworkProfileWifiChoices({ ssids, onSelect, disabled, mobile = false }: {
+export function NetworkProfileWifiChoices({ ssids, onSelect, disabled, mobile = false, mac = false, macPermission }: {
   ssids: readonly string[];
   onSelect: (ssid: string) => void;
   disabled: boolean;
   mobile?: boolean;
+  mac?: boolean;
+  macPermission?: MacWifiPermissionState;
 }) {
   const { t } = useTranslation();
   const listId = useId();
   const [choices, setChoices] = useState<Awaited<ReturnType<typeof api.networkProfile.wifiChoices>> | 'loading' | 'failed' | null>(null);
+  const [open, setOpen] = useState(false);
+  const [retry, setRetry] = useState(0);
   const buttonClass = mobile ? 'm-settings-btn' : 'btn ghost sm';
   const available = typeof choices === 'object' ? choices : null;
   const connected = new Set(available?.connected);
@@ -22,29 +27,40 @@ export function NetworkProfileWifiChoices({ ssids, onSelect, disabled, mobile = 
   ].filter(group => group.names.length > 0);
   const status = choices === 'loading' ? t('common.loading')
     : choices === 'failed' ? t('resCatalog.loadFailed')
-    : available && groups.length === 0 ? t('rules.networkProfile.wifiNoChoices') : null;
+    : available && groups.length === 0 && (!mac || macPermission === 'authorized')
+      ? t('rules.networkProfile.wifiNoChoices') : null;
 
-  const toggle = async () => {
-    if (choices === 'loading') return;
-    if (available) {
-      setChoices(null);
-      return;
-    }
+  useEffect(() => {
+    if (!open) return;
+    let active = true;
     setChoices('loading');
-    try {
-      setChoices(await api.networkProfile.wifiChoices());
-    } catch {
-      setChoices('failed');
+    api.networkProfile.wifiChoices().then(result => {
+      if (active) setChoices(result);
+    }).catch(() => {
+      if (active) setChoices('failed');
+    });
+    return () => { active = false; };
+  }, [open, retry, macPermission]);
+
+  const toggle = () => {
+    if (choices === 'loading') return;
+    if (choices === 'failed') {
+      setRetry(current => current + 1);
+    } else if (open) {
+      setOpen(false);
+      setChoices(null);
+    } else {
+      setOpen(true);
     }
   };
 
   return (
     <div>
       <button type="button" className={buttonClass} disabled={disabled} aria-disabled={choices === 'loading' || undefined}
-        aria-expanded={choices !== null} aria-controls={listId} onClick={() => void toggle()}>
+        aria-expanded={open} aria-controls={listId} onClick={toggle}>
         {t(choices === 'failed' ? 'common.retry' : 'rules.networkProfile.wifiChoose')}
       </button>
-      <div id={listId} hidden={choices === null}>
+      <div id={listId} hidden={!open}>
         {status && <p role="status">{status}</p>}
         {groups.map(({ label, names }) => (
           <div key={label} role="group" aria-label={label}>

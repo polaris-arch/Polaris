@@ -2507,16 +2507,9 @@ const CFG_REGISTRY: &[CfgSite] = &[
     (
         "src-tauri/src/commands/rules/network_profiles.rs",
         "target_os = \"android\"",
-        3,
+        4,
         IosSide::DiffersRight,
-        "Android checks and requests its Wi-Fi permission and reads associated SSIDs through its platform bridge.",
-    ),
-    (
-        "src-tauri/src/commands/rules/network_profiles.rs",
-        "any(target_os = \"android\", target_os = \"macos\")",
-        1,
-        IosSide::DiffersRight,
-        "Android and macOS publish replies from their respective native Wi-Fi permission APIs.",
+        "Android checks or requests Wi-Fi permission, replies with its grant state, and reads associated SSIDs through its native bridge. macOS handles its location authorization and settings result separately.",
     ),
     (
         "src-tauri/src/commands/rules/network_profiles.rs",

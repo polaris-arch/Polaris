@@ -18,6 +18,8 @@ import { MobileToaster } from '/src/mobile/MobileToaster';
 import { installAndroidFoldLayout, installIosLayout } from '/src/mobile/ios-layout';
 import { AppAddPanel } from '/src/mobile/forms/AppAddPanel';
 import { MobileRulesScreen } from '/src/mobile/screens/rules/RulesScreen';
+import NetworkProfilesScreen from '/src/components/screens/rules/NetworkProfilePanel';
+import { DialogHost } from '/src/components/dialogs/DialogHost';
 import { useAppStore } from '/src/store/app-store';
 import { useStagedConfigStore } from '/src/store/staged-config-store';
 import { useAppPresetsStore } from '/src/store/use-app-presets-store';
@@ -125,6 +127,27 @@ if (query.has('wifiFixture')) {
     return { granted: wifiGranted };
   };
 }
+if (query.get('page') === 'mac-wifi') {
+  document.documentElement.dataset.os = 'mac';
+  await import('/src/styles/index.css');
+  useAppStore.setState({ privacyMode: false });
+  control.macPermission = 'notDetermined';
+  control.macReads = [];
+  control.macSettings = 0;
+  api.networkProfile.requestWifiPermission = async checkOnly => {
+    control.macReads.push(checkOnly);
+    if (!checkOnly) control.macPermission = 'denied';
+    if (control.macPermission === 'ipcError') throw new Error('Location status read failed');
+    return { state: control.macPermission };
+  };
+  api.networkProfile.openWifiLocationSettings = async () => {
+    control.macSettings++;
+    if (control.macSettings === 1) throw new Error('System Settings is unavailable');
+  };
+  api.networkProfile.wifiChoices = async () => ({
+    connected: control.macNetwork ? [control.macNetwork] : [], saved: [],
+  });
+}
 let saved = initial;
 let configChanged;
 if (query.has('listRace')) {
@@ -189,6 +212,7 @@ function App() {
     ? <><MobileShell active={destination} onSelect={setDestination} toastHost={query.has('listRace') ? <MobileToaster /> : undefined}>
         {destination === 'rules' ? <MobileRulesScreen /> : <MobileSettingsScreen />}
       </MobileShell><FormHost /></>
+    : mode === 'mac-wifi' ? <><NetworkProfilesScreen /><DialogHost /></>
     : mode === 'root' ? <MobileSettingsScreen />
     : mode === 'app-add' ? <AppAddPanel instanceId="fixture-app" />
     : mode === 'apps' ? (query.has('dnsFixture')
@@ -619,6 +643,60 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile platform setti
       await networks.waitFor({ timeout: 2_000 });
     } finally { await page.close(); }
   }, 15_000);
+
+  it('keeps macOS location authorization reachable with an empty Wi-Fi editor and rechecks on return', async () => {
+    const page = await browser.newPage({ viewport: { width: 660, height: 780 } });
+    page.setDefaultTimeout(7_000);
+    try {
+      await page.goto(origin + '/__platform-settings?page=mac-wifi');
+      await page.getByRole('button', { name: 'Add', exact: true }).click();
+      const dialog = page.getByRole('dialog', { name: 'New network profile' });
+      const allow = dialog.getByRole('button', { name: 'Allow Wi-Fi recognition' });
+      const choose = dialog.getByRole('button', { name: 'Choose from this device' });
+      const settings = dialog.getByRole('button', { name: 'Open Location Services settings' });
+      const retry = dialog.getByRole('button', { name: 'Retry', exact: true });
+      const reads = () => page.evaluate(() => (window as any).__platformSettings.macReads as boolean[]);
+      const advance = (state: string, network?: string) => page.evaluate(([next, name]) => {
+        const control = (window as any).__platformSettings;
+        control.macPermission = next;
+        control.macNetwork = name;
+        window.dispatchEvent(new Event('focus'));
+      }, [state, network]);
+      await allow.waitFor();
+      await choose.click();
+      expect((await reads()).every(Boolean)).toBe(true);
+      expect(await dialog.getByText('No Wi-Fi names available.', { exact: false }).count()).toBe(0);
+      await allow.press('Enter');
+      await dialog.getByText('Polaris doesn’t have access', { exact: false }).waitFor();
+      expect((await reads()).filter(value => !value)).toHaveLength(1);
+      await settings.click();
+      await dialog.getByRole('alert').getByText('Couldn’t open System Settings.', { exact: false }).waitFor();
+      await settings.click();
+      expect(await page.evaluate(() => (window as any).__platformSettings.macSettings)).toBe(2);
+      await advance('servicesDisabled');
+      await dialog.getByText('Location Services are off.', { exact: false }).waitFor();
+      expect(await settings.isVisible()).toBe(true);
+      await advance('restricted');
+      await dialog.getByText('contact your device administrator', { exact: false }).waitFor();
+      expect(await settings.count()).toBe(0);
+      await advance('timedOut');
+      await dialog.getByText('didn’t report location access in time', { exact: false }).waitFor();
+      await advance('ipcError');
+      await dialog.getByText('Couldn’t check location access.', { exact: false }).waitFor();
+      expect(await retry.isVisible()).toBe(true);
+      await advance('authorized');
+      await dialog.getByText('No Wi-Fi names available.', { exact: false }).waitFor();
+      expect(await allow.count()).toBe(0);
+      expect(await settings.count()).toBe(0);
+      expect(await retry.count()).toBe(0);
+      await choose.click();
+      await advance('authorized', 'Office Wi-Fi');
+      await choose.click();
+      await dialog.getByRole('button', { name: '“Office Wi-Fi”' }).click();
+      expect(await dialog.getByRole('textbox', { name: 'Wi-Fi names' }).inputValue()).toBe('Office Wi-Fi');
+      expect((await reads()).filter(value => !value)).toHaveLength(1);
+    } finally { await page.close(); }
+  }, 20_000);
 
   it('keeps network scenes reachable on a narrow toolbar and requests Android permission only when tapped', async () => {
     const page = await browser.newPage({ hasTouch: true, isMobile: true, viewport: { width: 320, height: 710 } });

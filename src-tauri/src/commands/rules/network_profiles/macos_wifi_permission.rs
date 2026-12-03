@@ -1,4 +1,5 @@
 use std::cell::{OnceCell, RefCell};
+use std::time::Duration;
 
 use objc2::rc::{autoreleasepool, Retained};
 use objc2::runtime::{AnyClass, ProtocolObject};
@@ -68,7 +69,82 @@ fn push_ssid(names: &mut Vec<String>, data: Option<Retained<NSData>>) {
     }
 }
 
-type Reply = oneshot::Sender<Result<Option<bool>, String>>;
+#[derive(Clone, Copy, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(super) enum Permission {
+    ServicesDisabled,
+    NotDetermined,
+    Denied,
+    Restricted,
+    Authorized,
+    ReadFailed,
+    TimedOut,
+}
+
+impl Permission {
+    pub(super) fn granted(self) -> Option<bool> {
+        match self {
+            Self::Authorized => Some(true),
+            Self::Denied | Self::Restricted | Self::ServicesDisabled => Some(false),
+            Self::NotDetermined | Self::ReadFailed | Self::TimedOut => None,
+        }
+    }
+}
+
+pub(super) async fn permission_status(app: tauri::AppHandle, request: bool) -> Permission {
+    if let Err(status) = check_location_services().await {
+        return status;
+    }
+    let (send, reply) = oneshot::channel();
+    if app
+        .run_on_main_thread(move || check_or_request(request, send))
+        .is_err()
+    {
+        return Permission::ReadFailed;
+    }
+    let deadline = Duration::from_secs(if request { 120 } else { 3 });
+    match tokio::time::timeout(deadline, reply).await {
+        // Core Location also reports Denied when the system-wide switch changes.
+        Ok(Ok(Permission::Denied)) if request => check_location_services()
+            .await
+            .err()
+            .unwrap_or(Permission::Denied),
+        Ok(Ok(status)) => status,
+        Ok(Err(_)) => Permission::ReadFailed,
+        Err(_) => Permission::TimedOut,
+    }
+}
+
+async fn check_location_services() -> Result<(), Permission> {
+    // Core Location may synchronously query the system service. Call off the main thread.
+    let read = tokio::task::spawn_blocking(|| {
+        autoreleasepool(|_| unsafe { CLLocationManager::locationServicesEnabled_class() })
+    });
+    match tokio::time::timeout(Duration::from_secs(3), read).await {
+        Ok(Ok(true)) => Ok(()),
+        Ok(Ok(false)) => Err(Permission::ServicesDisabled),
+        Ok(Err(_)) => Err(Permission::ReadFailed),
+        Err(_) => Err(Permission::TimedOut),
+    }
+}
+
+pub(super) async fn open_location_settings() -> Result<(), String> {
+    const LOCATION_SETTINGS: &str =
+        "x-apple.systempreferences:com.apple.preference.security?Privacy_LocationServices";
+    let mut open = tokio::process::Command::new("/usr/bin/open");
+    let child = open.arg(LOCATION_SETTINGS).kill_on_drop(true).status();
+    let status = tokio::time::timeout(Duration::from_secs(5), child)
+        .await
+        .map_err(|_| "Opening Location Services timed out")?
+        .map_err(|error| error.to_string())?;
+    if status.success() {
+        Ok(())
+    } else {
+        Err("Could not open Location Services".into())
+    }
+}
+
+type Reply = oneshot::Sender<Permission>;
 
 define_class!(
     #[unsafe(super(NSObject))]
@@ -82,10 +158,10 @@ define_class!(
         #[unsafe(method(locationManagerDidChangeAuthorization:))]
         #[allow(non_snake_case, reason = "method name from the Core Location delegate binding")]
         fn locationManagerDidChangeAuthorization(&self, manager: &CLLocationManager) {
-            let granted = authorization(manager);
-            if granted.is_some() {
+            let status = authorization(manager);
+            if status != Permission::NotDetermined {
                 if let Some(reply) = self.ivars().take() {
-                    let _ = reply.send(Ok(granted));
+                    let _ = reply.send(status);
                 }
             }
         }
@@ -98,19 +174,21 @@ thread_local! {
         const { OnceCell::new() };
 }
 
-fn authorization(manager: &CLLocationManager) -> Option<bool> {
+fn authorization(manager: &CLLocationManager) -> Permission {
     match unsafe { manager.authorizationStatus() } {
         CLAuthorizationStatus::AuthorizedAlways | CLAuthorizationStatus::AuthorizedWhenInUse => {
-            Some(true)
+            Permission::Authorized
         }
-        CLAuthorizationStatus::Denied | CLAuthorizationStatus::Restricted => Some(false),
-        _ => None,
+        CLAuthorizationStatus::NotDetermined => Permission::NotDetermined,
+        CLAuthorizationStatus::Denied => Permission::Denied,
+        CLAuthorizationStatus::Restricted => Permission::Restricted,
+        _ => Permission::ReadFailed,
     }
 }
 
-pub(super) fn check_or_request(request: bool, reply: Reply) {
+fn check_or_request(request: bool, reply: Reply) {
     let Some(main) = MainThreadMarker::new() else {
-        let _ = reply.send(Err("Location permission requires the main thread".into()));
+        let _ = reply.send(Permission::ReadFailed);
         return;
     };
     LOCATION.with(|location| {
@@ -122,13 +200,13 @@ pub(super) fn check_or_request(request: bool, reply: Reply) {
             unsafe { manager.setDelegate(Some(ProtocolObject::from_ref(&*delegate))) };
             (manager, delegate)
         });
-        let granted = authorization(manager);
-        if !request || granted.is_some() {
-            let _ = reply.send(Ok(granted));
+        let status = authorization(manager);
+        if !request || status != Permission::NotDetermined {
+            let _ = reply.send(status);
             return;
         }
-        if !NSApplication::sharedApplication(main).isActive() {
-            let _ = reply.send(Err("Location permission requires the foreground app".into()));
+        if !NSApplication::sharedApplication(main).isActive() || reply.is_closed() {
+            let _ = reply.send(Permission::ReadFailed);
             return;
         }
         if delegate
@@ -137,7 +215,7 @@ pub(super) fn check_or_request(request: bool, reply: Reply) {
             .as_ref()
             .is_some_and(|reply| !reply.is_closed())
         {
-            let _ = reply.send(Ok(None));
+            let _ = reply.send(Permission::NotDetermined);
             return;
         }
         delegate.ivars().replace(Some(reply));
