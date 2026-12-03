@@ -1042,7 +1042,14 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile platform setti
       await form.getByText('youtube', { exact: true }).waitFor();
       expect(await page.evaluate(() => (window as any).__platformSettings.installedReads)).toBe(0);
       expect(await page.getByRole('listbox', { name: 'Match by app', exact: true }).count()).toBe(0);
-      expect(await page.locator('.m-form-body').textContent()).toContain('iOS');
+      await form.getByText('Domain / IP only · resource required', { exact: true }).waitFor();
+      await form.getByRole('button', { name: 'View details about Matching details' }).click();
+      const details = page.getByRole('dialog', { name: 'Matching details', exact: true });
+      const guidance = await details.textContent();
+      expect(guidance).toContain('domain or IP address');
+      expect(guidance).toContain('Download the corresponding rule resources');
+      await details.getByRole('button', { name: 'Close', exact: true }).click();
+      await details.waitFor({ state: 'detached' });
       await form.locator('#maa-name').fill('iOS video');
       await form.getByText('youtube', { exact: true }).click();
       await form.getByRole('button', { name: 'Add Custom App', exact: true }).click();
