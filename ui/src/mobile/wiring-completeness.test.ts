@@ -918,22 +918,6 @@ const REPO_DIR = fileURLToPath(new URL('../../../', import.meta.url));
  */
 const DISPOSITIONS: readonly DispositionEntry[] = [
   {
-    id: 'i18n:mobileRules.customAppPackagesUnsupported@mobile/forms/AppAddPanel.tsx#1',
-    face: 'i18n',
-    kind: 'platform-absent',
-    evidence:
-      '这句仅在 iOS 的 Android 包选择区渲染：Android applicationId 枚举由 Android 原生桥提供，' +
-      '非 Android 分支明确拒绝；生成器在 iOS 选择 ProcessName 而非 PackageName。' +
-      '表单在 iOS 不调用该枚举，也不提供 Android 包选择控件，域名/IP 资源配置和保存入口保留。',
-    anchors: [
-      { file: 'src-tauri/src/runtime/proxy/android_bridge.rs', mustContain: '"已装应用枚举只有 Android 腿（桌面的对应物是进程名，见 system_list_processes）"' },
-      { file: 'crates/config-engine/src/builder/route.rs', mustContain: 'Platform::Ios => AppOwnerLeg::ProcessName,' },
-      { file: 'ui/src/mobile/forms/AppAddPanel.tsx', mustContain: "if (isIOS) return;\n    let alive = true;" },
-      { file: 'ui/src/mobile/forms/AppAddPanel.tsx', mustContain: "<p className=\"m-form-hint\">{tr('mobileRules.customAppPackagesUnsupported')}</p>" },
-    ],
-    reviewed: '2026-11-02',
-  },
-  {
     id: 'control:mobile/forms/RuleFormPanel.tsx:const-true-disabled:4a3a57b1#1',
     face: 'control',
     kind: 'platform-absent',

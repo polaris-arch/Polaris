@@ -210,7 +210,8 @@ export function RuleFormPanel({
 
   /* ── 候选池（惰性、按类型键存，排序走快照）───────────────────────────── */
 
-  const pools = useRulePools(conds, t);
+  const nodePlatform = typeof document === 'undefined' ? undefined : document.documentElement.dataset.mobileOs;
+  const pools = useRulePools(conds.filter(cond => isRuleTypePlatformSupported(cond.t, nodePlatform)), t);
 
   /**
    * 切类型：值一律清空（`setCondTypeAt`），**并重建该类型的排序快照**。
@@ -236,14 +237,6 @@ export function RuleFormPanel({
   };
 
   const usedTypes = useMemo(() => new Set(conds.map((c) => c.t)), [conds]);
-  /**
-   * 平台判据：device 类（MAC / 主机名）只有 Linux / macOS 的内核支持。
-   *
-   * 移动端拿不到 `<html data-os>`（那是桌面外壳写的），传 `undefined` ⇒ `isRuleTypePlatformSupported`
-   * 走 **fail-closed** 分支（不支持）。这与「猜一个 android 字符串」的差别是：猜错时会放行一条
-   * 在这台设备上永远不命中的规则，而它在界面上看不出任何异常。
-   */
-  const nodePlatform = undefined;
   const addableType = findAddableRuleType(usedTypes, nodePlatform);
 
   const addCond = (): void => {
@@ -256,25 +249,21 @@ export function RuleFormPanel({
     touch();
   };
 
-  /**
-   * 类型选择器的 5 组。**不带 `id` ⇒ 不可折叠恒展开**，与桌面 `RuleDialog.tsx#typeGroups` 同：
-   * 只有 15 项，折起来只会多一次点击。禁用条件三条逐字同源（已被本规则别的条件占用 /
-   * 平台不支持 / DNS 面不支持），`id !== currentType` 那条豁免保证跨平台打开的存量规则
-   * 仍看得见自己的类型。
-   */
+  // 存量规则仍显示原条件，新条件只提供本平台能执行的类型。
   const typeGroups = (currentType: RuleType): CselGroup[] =>
     RULE_CATEGORY_ORDER.map((cat) => ({
       label: tr(ruleCategoryLabelKey(cat)),
-      options: RULE_TYPE_IDS.filter((id) => RULE_TYPES[id].category === cat).map((id) => ({
+      options: RULE_TYPE_IDS.filter((id) =>
+        RULE_TYPES[id].category === cat && (id === currentType || isRuleTypePlatformSupported(id, nodePlatform))
+      ).map((id) => ({
         value: id,
         label: tr(ruleTypeNameKey(id)),
         disabled:
           id !== currentType
           && (usedTypes.has(id)
-            || !isRuleTypePlatformSupported(id, nodePlatform)
             || (dnsEnabled && !isRuleTypeDnsEffectSupported(id))),
       })),
-    }));
+    })).filter(group => group.options.length > 0);
 
   /* ── 效果：目标出站（route 面）────────────────────────────────────────── */
 
@@ -575,6 +564,7 @@ export function RuleFormPanel({
             t={tr}
             cond={cond}
             index={index}
+            supported={isRuleTypePlatformSupported(cond.t, nodePlatform)}
             canRemove={conds.length > 1}
             typeGroups={typeGroups(cond.t)}
             sheet={sheet}
@@ -830,6 +820,7 @@ function CondEditor({
   cond,
   index,
   canRemove,
+  supported,
   typeGroups,
   sheet,
   setSheet,
@@ -843,6 +834,7 @@ function CondEditor({
   cond: Cond;
   index: number;
   canRemove: boolean;
+  supported: boolean;
   typeGroups: CselGroup[];
   sheet: string | null;
   setSheet: (next: string | null) => void;
@@ -865,7 +857,7 @@ function CondEditor({
   const poolFailed = phase?.failed === true;
 
   /** `free` 类型没有候选面 ⇒ `all` 恒 `null`，右侧一个控件都不渲染（同桌面）。 */
-  const all = src.kind === 'pool' ? (pools.poolOptions.get(cond.t) ?? []) : null;
+  const all = supported && src.kind === 'pool' ? (pools.poolOptions.get(cond.t) ?? []) : null;
   const matched = all ? matchRuleValueOptions(all, query) : null;
   const selected = selectedValueSet(cond.v);
   const groupsPresent =
@@ -912,7 +904,7 @@ function CondEditor({
           open={sheet === sheetId}
           onOpen={() => setSheet(sheetId)}
         />
-        <p className="m-form-hint">{t(ruleTypeHintKey(cond.t))}</p>
+        <p className="m-form-hint">{t(supported ? ruleTypeHintKey(cond.t) : 'rules.conditionUnavailable')}</p>
       </div>
 
       {shownOpts !== null && (
@@ -981,7 +973,9 @@ function CondEditor({
 
       {/* 手填腿**恒在**（五个池类型的 `allowFreeInput` 全为真，理由逐条写在描述符表里）。
           有候选面时收进折叠段，同桌面：它是补充通道，不是主路径。 */}
-      {shownOpts !== null ? (
+      {!supported ? (
+        <p className="m-form-hint mono"><bdi>{cond.v}</bdi></p>
+      ) : shownOpts !== null ? (
         <Fold title={t('rules.manualInput')} count={valueCount}>
           <textarea
             className="m-form-input m-form-area mono"

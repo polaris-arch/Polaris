@@ -734,11 +734,11 @@ export function MobileRulesScreen(): ReactElement {
     for (const preset of allPresets) {
       if (appCategory !== APP_CATEGORY_ALL && preset.category !== appCategory) continue;
       const name = appPresetLabel(t, preset.labelKey, preset.id, !builtinPresetIds.has(preset.id));
-      const processes = preset.processNames?.join(' · ');
+      const packages = mobileOs === 'android' ? preset.packageNames?.join(' · ') : undefined;
       if (
         needle !== '' &&
         !name.toLowerCase().includes(needle) &&
-        !(processes ?? '').toLowerCase().includes(needle)
+        !(packages ?? '').toLowerCase().includes(needle)
       ) {
         continue;
       }
@@ -747,7 +747,7 @@ export function MobileRulesScreen(): ReactElement {
         id: preset.id,
         name,
         emoji: preset.emoji,
-        processes,
+        packages,
         policyText: policy.text,
         policyTone: policy.tone,
         policyValue: policy.value,
@@ -770,7 +770,7 @@ export function MobileRulesScreen(): ReactElement {
         rows: [...list].sort((a, b) => compareLabel(a.name, b.name, i18n.language)),
       }))
       .sort((a, b) => compareLabel(a.label, b.label, i18n.language));
-  }, [allPresets, appCategory, appSearch, appPolicyOf, appRuleById, builtinPresetIds, t, tr, i18n.language]);
+  }, [allPresets, mobileOs, appCategory, appSearch, appPolicyOf, appRuleById, builtinPresetIds, t, tr, i18n.language]);
 
   const appSummary = useMemo(() => {
     let follow = 0;

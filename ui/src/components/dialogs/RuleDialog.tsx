@@ -214,16 +214,17 @@ function RuleForm({ instanceId, base: currentRule, isEdit, preset, initialPlane 
     const used = new Set(conds.map((c) => c.t));
     return RULE_CATEGORY_ORDER.map((cat) => ({
       label: t(ruleCategoryLabelKey(cat)),
-      options: RULE_TYPE_IDS.filter((id) => RULE_TYPES[id].category === cat).map((id) => ({
+      options: RULE_TYPE_IDS.filter((id) =>
+        RULE_TYPES[id].category === cat && (id === currentType || isRuleTypePlatformSupported(id, nodePlatform))
+      ).map((id) => ({
         value: id,
         label: t(ruleTypeNameKey(id)),
         disabled:
           id !== currentType &&
           (used.has(id) ||
-            !isRuleTypePlatformSupported(id, nodePlatform) ||
             (dnsEnabled && !isRuleTypeDnsEffectSupported(id))),
       })),
-    }));
+    })).filter(group => group.options.length > 0);
   };
 
   /* 池条件的候选清单 / 检索 / 分组 / 排序快照——外提到 `use-rule-pools.ts`（判据/头注见该文件）。 */

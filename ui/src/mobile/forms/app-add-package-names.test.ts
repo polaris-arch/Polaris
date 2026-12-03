@@ -116,12 +116,7 @@ describe('自定义应用：包名那一格的装袋', () => {
 
   it('④ 包名与进程名是两条独立的腿，不许由同一个值派生', () => {
     const body = presetLiteral();
-    /* 进程名那一格走 `parseProcessNames(proc)`，包名那一格走 `pkgSel`。两者串台 = 把桌面那条腿的
-       值喂给 Android 那条腿，正是本批接通之前的缺陷形态（只是那时它至少是空的）。 */
-    expect(body, '`processNames` 那一格不见了').toContain('processNames');
-    expect(body, '包名由进程名派生 —— 它们是同一件事的两个平台形态，不是同一个值').not.toContain(
-      'packageNames: processNames',
-    );
+    expect(body).not.toContain('processNames');
     expect(PANEL, '选中集被进程名输入框写过').not.toContain('setPkgSel(parseProcessNames');
   });
 });

@@ -27,6 +27,7 @@ export interface AppPreset {
   geoipTags?: string[];
   /** 用于跨平台（macOS/Windows/Linux）按进程名精准分流 */
   processNames?: string[];
+  packageNames?: string[];
   category: 'video' | 'social' | 'ai' | 'tools' | 'game';
 }
 
@@ -48,6 +49,7 @@ export function customToPreset(c: CustomAppPreset): AppPreset {
     geoipTags: c.geoipTags,
     // 进程名透传给配置生成（与内置预设同一消费点）；自定义应用亦可按进程名精准分流。
     processNames: c.processNames,
+    packageNames: c.packageNames,
     category: (c.category as AppPreset['category']) ?? 'tools',
   };
 }

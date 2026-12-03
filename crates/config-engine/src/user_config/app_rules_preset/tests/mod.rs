@@ -188,6 +188,7 @@ fn dto_keys_are_camel_case_contract() {
             "iconUrl",
             "id",
             "labelKey",
+            "packageNames",
             "processNames"
         ],
         "DTO 键名与前端 AppPreset interface 漂移"
@@ -205,6 +206,7 @@ fn dto_and_routing_projection_share_one_table() {
         assert_eq!(r.id, d.id, "两投影 id 序列不一致 → 数据源分裂");
         assert_eq!(r.geosite_tags, d.geosite_tags);
         assert_eq!(r.geoip_tags, d.geoip_tags);
+        assert_eq!(r.package_names, d.package_names);
         assert_eq!(r.process_names, d.process_names);
         assert_eq!(r.category, d.category);
     }

@@ -28,7 +28,7 @@ pub struct AppPreset {
 /// （`ui/src/shared/app-rules-preset.ts`）逐字段。
 ///
 /// **键名契约**：`rename_all = "camelCase"` 产出 `labelKey`/`iconUrl`/`geositeTags`/`geoipTags`/
-/// `processNames` —— 与 TS interface 一致。改键名 = 破坏前端渲染，且 **tsc 抓不到**（invoke 返回值
+/// `processNames` / `packageNames` —— 与 TS interface 一致。改键名 = 破坏前端渲染，且 **tsc 抓不到**（invoke 返回值
 /// 是 as-cast）。
 ///
 /// `iconUrl` 用 `Option` + `skip_serializing_if`：对齐 TS `iconUrl?: string`（自定义预设可无图标）。
@@ -45,6 +45,7 @@ pub struct AppPresetDto {
     pub geosite_tags: Vec<String>,
     pub geoip_tags: Vec<String>,
     pub process_names: Vec<String>,
+    pub package_names: Vec<String>,
     pub category: String,
 }
 
@@ -114,6 +115,7 @@ pub fn get_app_preset_dto(
             geosite_tags: c.geosite_tags.clone(),
             geoip_tags: c.geoip_tags.clone(),
             process_names: c.process_names.clone().unwrap_or_default(),
+            package_names: c.package_names.clone(),
             category: c.category.clone().unwrap_or_else(|| "tools".to_string()),
         })
 }

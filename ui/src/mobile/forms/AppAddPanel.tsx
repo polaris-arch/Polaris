@@ -42,9 +42,8 @@ import { MobileSelect as MobileSelect } from '../MobileSelect';
  * # 复用
  *
  * 可用标签集走 `@/domain/rule-resource-refs#availableResourceTagSet`（与规则条件的候选池同一份），
- * 进程名归一走 `@/components/dialogs/process-selection#parseProcessNames`，
  * 写腿走 store 的 `mutateConfigEntities` + `editRoute('customAppPresets', …)` 暂存闸门 ——
- * 三样都与桌面同源。
+ * 两者与桌面同源。
  */
 
 import { useEffect, useMemo, useState, type ReactElement } from 'react';
@@ -53,7 +52,6 @@ import { api } from '@/ipc';
 import { toast } from '@/lib/error-handler';
 import type { CustomAppPreset, InstalledApp } from '@/contracts/types';
 import { availableResourceTagSet } from '@/domain/rule-resource-refs';
-import { parseProcessNames } from '@/components/dialogs/process-selection';
 import { editRoute } from '@/lib/staged-config';
 import { useAppStore } from '@/store/app-store';
 import { useStagedConfigStore } from '@/store/staged-config-store';
@@ -78,7 +76,9 @@ type TagKind = 'geosite' | 'geoip';
 export function AppAddPanel({ instanceId }: { instanceId: string }): ReactElement {
   const { t } = useTranslation();
   const tr = (key: string, vars?: Record<string, unknown>): string => t(key, vars ?? {}) as string;
-  const isIOS = typeof document !== 'undefined' && document.documentElement.dataset.mobileOs === 'ios';
+  const mobileOs = typeof document === 'undefined' ? undefined : document.documentElement.dataset.mobileOs;
+  const isIOS = mobileOs === 'ios';
+  const isAndroid = mobileOs === 'android';
   const open = useMobileFormStore((s) => s.open);
   const closeInstance = useMobileFormStore((s) => s.closeInstance);
   const hasInstance = useMobileFormStore((s) => s.hasInstance);
@@ -89,7 +89,6 @@ export function AppAddPanel({ instanceId }: { instanceId: string }): ReactElemen
   const [emoji, setEmoji] = useState<string>(DEFAULT_EMOJI);
   const [category, setCategory] = useState<string>('video');
   const [customCategory, setCustomCategory] = useState('');
-  const [proc, setProc] = useState('');
   const [tagKind, setTagKind] = useState<TagKind>('geosite');
   const [tagQuery, setTagQuery] = useState('');
   const [geositeSel, setGeositeSel] = useState<ReadonlySet<string>>(() => new Set<string>());
@@ -155,7 +154,7 @@ export function AppAddPanel({ instanceId }: { instanceId: string }): ReactElemen
    * 而 Android 上系统包在数量上占大头。`system` 这一列在本表里的全部用途就是这个次序。
    */
   useEffect(() => {
-    if (isIOS) return;
+    if (!isAndroid) return;
     let alive = true;
     void (async () => {
       try {
@@ -180,7 +179,7 @@ export function AppAddPanel({ instanceId }: { instanceId: string }): ReactElemen
     return () => {
       alive = false;
     };
-  }, [isIOS]);
+  }, [isAndroid]);
 
   const filteredApps = useMemo(() => {
     const list = apps ?? [];
@@ -207,7 +206,6 @@ export function AppAddPanel({ instanceId }: { instanceId: string }): ReactElemen
     || geositeSel.size > 0
     || geoipSel.size > 0
     || pkgSel.size > 0
-    || proc.trim() !== ''
     || emoji !== DEFAULT_EMOJI;
 
   const togglePkg = (pkg: string): void => {
@@ -258,7 +256,6 @@ export function AppAddPanel({ instanceId }: { instanceId: string }): ReactElemen
     setErrGeosite(geositeEmpty);
     if (nameEmpty || geositeEmpty) return;
 
-    const processNames = parseProcessNames(proc);
     const preset: CustomAppPreset = {
       id: `custom-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 7)}`,
       name: name.trim(),
@@ -266,7 +263,6 @@ export function AppAddPanel({ instanceId }: { instanceId: string }): ReactElemen
       geositeTags: [...geositeSel],
       category: category === 'custom' ? (customCategory.trim() || 'custom') : category,
       ...(geoipSel.size > 0 ? { geoipTags: [...geoipSel] } : {}),
-      ...(processNames.length > 0 ? { processNames } : {}),
       /* 没挑就不写这个键 —— 与 Rust 侧 `skip_serializing_if = "Vec::is_empty"` 同一口径：
          空表与缺省等价，写一个空数组只会让盘上多一个没有含义的键。 */
       ...(pkgSel.size > 0 ? { packageNames: [...pkgSel] } : {}),
@@ -465,36 +461,12 @@ export function AppAddPanel({ instanceId }: { instanceId: string }): ReactElemen
         {errGeosite && <p className="m-form-err">{tr('appAdd.errGeosite')}</p>}
       </div>
 
-      <div className="m-form-row">
-        <label className="m-form-label" htmlFor="maa-proc">
-          {tr('appAdd.procNames')}
-          <span className="m-form-opt">{tr('common.optional')}</span>
-        </label>
-        <input
-          id="maa-proc"
-          className="m-form-input mono"
-          value={proc}
-          placeholder="chrome.exe, slack"
-          onChange={(e) => setProc(e.target.value)}
-        />
-        {/* 进程名在这台设备上永不命中 —— 它是同一件事的**桌面**那个平台形态，这台设备上的
-            对应物是下面那格包名。留着这一格是因为同一份配置会同步到桌面，那边会用。 */}
-      </div>
-
-      {/*
-        包名（applicationId）—— 进程名在 Android 上的对应物。
-
-        这些包名三档都消费：「直连」发射进 `tun.exclude_package`（整个不进隧道），「指定节点 /
-        阻断」发射进 route 的 `package_name` 规则（Android 10+ 命中，射程见规则屏常驻说明）。
-      */}
-      <div className="m-form-row">
+      {isAndroid && <div className="m-form-row">
         <span className="m-form-label">
           {tr('mobileRules.customAppPackages')}
           <span className="m-form-opt">{tr('common.optional')}</span>
         </span>
-        {isIOS ? (
-          <p className="m-form-hint">{tr('mobileRules.customAppPackagesUnsupported')}</p>
-        ) : apps === null ? (
+        {apps === null ? (
           <p className="m-form-hint">{tr('common.loading')}</p>
         ) : appsFailed ? (
           /* 读不到 ≠ 一个都没有：后端对这条腿的失败是显式的（不返空表），照实说。 */
@@ -536,7 +508,7 @@ export function AppAddPanel({ instanceId }: { instanceId: string }): ReactElemen
             </div>
           </>
         )}
-      </div>
+      </div>}
     </FormSheet>
   );
 }

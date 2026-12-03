@@ -165,7 +165,6 @@ function subjectsOf(row: ConnRowVM): RuleSubject[] {
     metadata: {
       host: row.host,
       destinationIP: row.destIP,
-      processPath: row.procFull,
     },
   });
 }

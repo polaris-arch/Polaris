@@ -220,7 +220,7 @@ const APP_ROWS: AppRowModel[] = [
     id: 'netflix',
     name: 'Netflix',
     emoji: '🎬',
-    processes: 'netflix.exe',
+    packages: 'com.netflix.mediaclient',
     policyText: 'appPolicy.followGlobal',
     policyTone: 'follow',
     policyValue: 'follow',
@@ -230,6 +230,7 @@ const APP_ROWS: AppRowModel[] = [
   {
     id: 'telegram',
     name: 'Telegram',
+    packages: 'org.telegram.messenger',
     emoji: '✈️',
     policyText: 'appPolicy.action.direct',
     policyTone: 'direct',
@@ -240,6 +241,7 @@ const APP_ROWS: AppRowModel[] = [
   {
     id: 'youtube',
     name: 'YouTube',
+    packages: 'com.google.android.youtube',
     emoji: '📺',
     policyText: 'HK-01',
     policyTone: 'proxy',
@@ -969,9 +971,9 @@ describe('② IA 裁定 #7：不得出现「哪些应用走隧道」的入口，
   it('卡片视图与列表视图承载的第二格不同（这是双视图存在的理由）', () => {
     const list = appsMarkup(undefined, { view: 'list' });
     const cards = appsMarkup(undefined, { view: 'cards' });
-    /* 列表行第二格是**进程名**，卡片第二格是**分类** —— 桌面就是这么分的。 */
-    expect(list, '列表行没画进程名').toContain('>netflix.exe</div>');
-    expect(cards, '卡片视图不该画进程名（它的第二格是分类）').not.toContain('>netflix.exe</div>');
+    /* Android 列表显示应用包名，卡片显示分类。 */
+    expect(list, '列表行没画包名').toContain('>com.netflix.mediaclient</div>');
+    expect(cards, '卡片第二格是分类').not.toContain('>com.netflix.mediaclient</div>');
     expect(cards, '卡片没画分类').toContain('mr-app-card');
     /* 两种排布都走多列容器（无序集合）；有序列表那条例外只针对规则列表。 */
     expect(cards, '卡片视图没走多列容器').toContain('data-flow="multi"');
@@ -982,7 +984,7 @@ describe('② IA 裁定 #7：不得出现「哪些应用走隧道」的入口，
     const direct = APP_ROWS.find((row) => row.id === 'telegram')!;
     const packaged = APP_ROWS.find((row) => row.id === 'youtube')!;
     const custom = APP_ROWS.find((row) => row.isCustom)!;
-    const noPackage = { ...direct, id: 'epic', name: 'Epic' };
+    const noPackage = { ...direct, id: 'epic', name: 'Epic', packages: undefined };
     for (const [row, short, detail] of [
       [direct, 'matchDirectShort', 'matchDirectDetail'],
       [packaged, 'matchPackageShort', 'matchPackageDetail'],
@@ -1001,7 +1003,7 @@ describe('② IA 裁定 #7：不得出现「哪些应用走隧道」的入口，
     expect(html).not.toContain('class="rc-app-match"');
     expect(html.match(/>mobileRules\.matchTrafficOnlyShort</g)).toHaveLength(1);
     expect(html.match(/aria-label="[^"]+ · appPolicy\.policy"/g)).toHaveLength(APP_ROWS.length);
-    if (view === 'list') expect(html).toContain('netflix.exe');
+    expect(html).not.toContain('com.netflix.mediaclient');
   });
 
   it('正向对照：面板不开时它一个字都不渲染（否则上一条会被「面板恒在」骗过）', () => {

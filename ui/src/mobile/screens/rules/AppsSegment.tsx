@@ -31,8 +31,8 @@ export interface AppRowModel {
   name: string;
   /** 桌面 `AppIcon` 的第三态兜底 —— 移动端只用这一态，不走图标代理的网络腿。 */
   emoji: string;
-  /** 进程名摘要（桌面 `.ap-proc`）。手机上永不命中，正是上面那条通告条要说的事。 */
-  processes?: string;
+  /** Android 预设实际关联的应用包名。 */
+  packages?: string;
   /** 当前策略的可读文案（跟随全局 / 直连 / 阻断 / 指定节点名）。 */
   policyText: string;
   /** 策略动作，决定 pill 配色，与规则行同一套颜色角色。 */
@@ -117,16 +117,10 @@ const TONE_ACT_CLASS: Record<AppRowModel['policyTone'], string> = {
   block: 'act-block',
 };
 
-/** The Android package leg is absent for custom presets and two built-ins; all
- * variants still require local rule resources for domain/IP matching. */
 function matchCopy(row: AppRowModel, t: AppsSegmentProps['t']): { short: string; detail: string } {
-  if (row.isCustom) return {
+  if (!row.packages) return {
     short: t('mobileRules.matchTrafficOnlyShort'),
-    detail: t('mobileRules.matchCustomDetail'),
-  };
-  if (row.id === 'epic' || row.id === 'riot') return {
-    short: t('mobileRules.matchTrafficOnlyShort'),
-    detail: t('mobileRules.matchPresetNoPackageDetail'),
+    detail: t(row.isCustom ? 'mobileRules.matchCustomDetail' : 'mobileRules.matchPresetNoPackageDetail'),
   };
   if (row.policyTone === 'direct') return {
     short: t('mobileRules.matchDirectShort'),
@@ -366,7 +360,7 @@ export function AppsSegment({
                           <div className="mr-row-title">{row.name}</div>
                           <div className="rc-app-policy">{policyTrigger(row)}</div>
                         </div>
-                        {row.processes != null && <div className="mr-row-sub">{row.processes}</div>}
+                        {!isIOS && row.packages && <div className="mr-row-sub">{row.packages}</div>}
                         {matchDetails(row)}
                         {removeButton(row)}
                         {/* 写失败贴在动手的那一行下面。移动端没有 toast 宿主 ⇒ 不贴就是「点了没反应」。 */}

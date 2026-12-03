@@ -1662,6 +1662,7 @@
     "errInvalidValues": "以下值格式不正確 —— {{detail}}",
     "errInvalidRule": "規則結構不合法，請檢查條件與組合方式",
     "invalidHead": "規則驗證未通過",
+    "conditionUnavailable": "此裝置不支援這項條件，已保留原值",
     "matchType": "符合類型",
     "modeWarn": "流量分流僅在智慧模式下生效",
     "name": "規則名稱",
@@ -3068,7 +3069,7 @@
     "matchDetailsLabel": "比對說明",
     "matchSummary": "Android 依套件名稱或流量特徵比對 · 查看說明",
     "matchTrafficOnlyShort": "僅網域 / IP · 需規則資源",
-    "matchCustomDetail": "自訂應用沒有 Android 套件名稱；直連不會加入系統 VPN 排除清單。僅在對應規則資源可用且流量特徵命中時生效；資源缺失則規則失效。",
+    "matchCustomDetail": "這個自訂應用程式未設定 Android 套件名稱。只能依網域或 IP 比對，所用規則資源須先下載。",
     "matchPresetNoPackageDetail": "此內建預設沒有 Android 套件名稱，無法依套件名稱辨識。僅在對應規則資源可用且網域或 IP 命中時生效。",
     "matchDirectShort": "系統 VPN 排除 · 網域 / IP",
     "matchDirectDetail": "帶套件名稱的內建預設可透過 Android 系統 VPN 排除此應用；對應規則資源可用時，也可依網域 / IP 比對。資源缺失時流量規則失效。",
@@ -3086,14 +3087,13 @@
     "appRoutingMatchNote": "應用分流按兩條腿認應用。一是應用身份：Android 10 及以上，帶套件名稱的應用在「指定節點」與「阻斷」下按套件名稱命中；「直連」由系統 VPN 把它整個排除在隧道外（各版本都有效）。二是流量特徵：該應用已知的網域 / IP，需要對應的規則資源在位。沒有套件名稱的應用（部分內建應用，以及沒有挑應用的自訂應用），以及 Android 9 及以下的「指定節點」「阻斷」，只走網域 / IP 這條腿。",
     "dnsSystemPaneAbsent": "這些規則的參數在「設定 → DNS」裡調整；本畫面只列出它們的執行順序。",
     "dnsServersEmpty": "暫無 DNS 伺服器",
-    "customAppMatch": "自訂應用在這裡有兩條匹配腿：你填的網域 / IP，以及你在下面挑的應用。應用這條腿覆蓋「直連」——它把那些應用整個留在隧道之外；其餘幾檔策略靠網域這條腿命中。",
+    "customAppMatch": "直連會將選取的應用程式排除在 VPN 外。Android 10 以上亦可依應用程式比對封鎖或指定節點。網域和 IP 使用已下載的規則資源比對。",
     "customAppPackages": "按應用匹配",
     "customAppPackagesFailed": "讀不到這台裝置的已安裝應用清單。仍可儲存這個應用，按網域匹配它。",
     "networkProfile": {
       "reasonDhcpNoPermission": "手機上的應用程式無法使用目前網路的 DHCP 解析器",
       "listEmpty": "還沒有填寫"
     },
-    "customAppPackagesUnsupported": "iOS 不支援依 Android 應用程式套件名稱比對，仍可依網域或 IP 設定此應用程式。",
     "customAppMatchIos": "iOS 僅依此應用程式的網域或 IP 比對，且須具備對應規則資源。程序名稱適用於桌面端，Android 套件名稱在 iOS 不會生效。",
     "appRoutingMatchNoteIos": "iOS 應用程式分流依已知網域或 IP 比對，且須具備對應規則資源；無法依應用程式身分或 Android 套件名稱辨識，也不會將應用程式排除於系統 VPN 之外。"
   },

@@ -365,16 +365,14 @@ export const RULE_TYPE_CATEGORY: Record<RuleType, RuleCategory> = Object.fromEnt
 
 export const BYPASS_FAKEIP_TYPES: RuleType[] = ['domain', 'domainSuffix', 'domainKeyword'];
 
-/**
- * 规则类型在指定平台是否受内核支持：device 类别（source_mac_address / source_hostname，sing-box 1.14 邻居
- * 解析）仅 Linux/macOS（真机 check 实证，见 shared/neighbor），其余类别全平台。渲染层据此隐藏不支持的类型
- * 选项、主进程据此 fail-closed 丢弃条件，单一真值（避免 UI 与生成层对平台支持面漂移）。
- */
+// 桌面可以解析进程路径。Android VPN 提供 UID/包名，iOS PacketTunnel 仅提供包流。
 export function isRuleTypePlatformSupported(
   type: RuleType,
   platform: NodeJS.Platform | string | undefined
 ): boolean {
-  return RULE_TYPE_CATEGORY[type] !== 'device' || isSourceDeviceMatchSupported(platform);
+  const category = RULE_TYPE_CATEGORY[type];
+  if (category === 'process') return platform === 'darwin' || platform === 'win32' || platform === 'linux';
+  return category !== 'device' || isSourceDeviceMatchSupported(platform);
 }
 
 /**

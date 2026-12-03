@@ -305,8 +305,7 @@ pub(crate) fn all_presets() -> Vec<AppPreset> {
 
 /// 全列投影：`Vec<AppPresetDto>`（含 UI 列）—— `app_presets_list` command 下发前端。
 ///
-/// **刻意不带 `package_names`**：DTO 的键集是与前端 `AppPreset` interface 的逐字契约，
-/// 而包名当前无任何渲染消费方。加一个前端不读的键只会让契约变松（多出的键谁都不看，漂了也没人知道）。
+/// Android 应用策略的匹配摘要使用与实际路由相同的包名。
 pub fn all_presets_dto() -> Vec<AppPresetDto> {
     PRESETS_RAW
         .iter()
@@ -318,6 +317,7 @@ pub fn all_presets_dto() -> Vec<AppPresetDto> {
             geosite_tags: r.geosite_tags.iter().map(|s| s.to_string()).collect(),
             geoip_tags: r.geoip_tags.iter().map(|s| s.to_string()).collect(),
             process_names: r.process_names.iter().map(|s| s.to_string()).collect(),
+            package_names: r.package_names.iter().map(|s| s.to_string()).collect(),
             category: r.category.to_string(),
         })
         .collect()
