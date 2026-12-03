@@ -313,35 +313,16 @@ export default function SettingsTun({ config, update }: SettingsTunProps) {
         >
           <Switch checked={tun.autoRoute} onChange={(v) => patchTun({ autoRoute: v })} />
         </SetRow>
-        {/* 严格路由：**macOS 上内核根本没有这一支实现**。
-            判据（对 1.15.0-alpha.2 实际 pin 的 sing-tun `98e457e39c90` 逐文件核过）：
-              · `tun.go:94` 只**声明**字段 `StrictRoute bool`，全文件仅此一处、无任何读取；
-              · `tun_darwin.go` / `tun_darwin_gvisor.go` / `monitor_darwin.go` / `redirect.go` /
-                `redirect_server.go`（darwin 会编进去的那批）StrictRoute **零命中**；
-              · 真正读它的四个文件全部编不进 darwin：`tun_linux.go` / `tun_windows.go` 靠文件名
-                后缀自动约束，`redirect_iptables.go` / `redirect_nftables_rules.go` **没有平台后缀**，
-                靠首行 `//go:build linux` 约束 —— 这两个只看文件名会误判成"跨平台编译"，
-                必须看 build 约束才下得了结论。
-            升核时随发布合同复核 sing-tun 的 DNS 模式默认值。
-
-            这不只是「拨了不生效的控件」—— 原文案承诺的是「防止绕行泄漏」，一个**安全保证**。
-            mac 用户开着它，以为自己有防泄漏保护，实际什么都没装。给出不存在的安全保证比给一个
-            死开关严重一档，故走 disabled + tip（同 Switch 文档里「假可用」标记的既定范式），
-            而不是留着让人拨。值本身照常存盘，只禁交互。 */}
-        <SetRow
-          id="set-strict-route"
-          label={t('settings.tun.strictRoute')}
-          tip={t('settings.tun.strictRouteDesc')}
-          desc={platform === 'mac' ? t('settings.tun.strictRouteMacInert')
-            : platform === 'win' && tun.strictRoute ? t('settings.tun.strictRouteWindowsRisk') : undefined}
-        >
-          <Switch
-            checked={tun.strictRoute}
-            onChange={(v) => patchTun({ strictRoute: v })}
-            disabled={platform === 'mac'}
-            tip={platform === 'mac' ? t('settings.tun.strictRouteMacInert') : undefined}
-          />
-        </SetRow>
+        {platform !== 'mac' && (
+          <SetRow
+            id="set-strict-route"
+            label={t('settings.tun.strictRoute')}
+            tip={t('settings.tun.strictRouteDesc')}
+            desc={platform === 'win' && tun.strictRoute ? t('settings.tun.strictRouteWindowsRisk') : undefined}
+          >
+            <Switch checked={tun.strictRoute} onChange={(v) => patchTun({ strictRoute: v })} />
+          </SetRow>
+        )}
         {/* NAT 类型：内核侧是 udp_mapping × udp_filtering 两个字段，这里刻意收成**一颗**下拉。
             两个字段各 3 个取值 = 9 种组合，只有 4 种对应真实 NAT 语义，逐字段暴露等于把 5 个必然无意义
             的格子摆给用户，而用户认得的词是「NAT 类型」不是 udp_mapping。同页 macFilterMode 已是同一

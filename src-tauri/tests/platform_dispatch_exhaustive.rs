@@ -1763,25 +1763,6 @@ const STRING_DISPATCH_REGISTRY: &[StringDispatch] = &[
     ),
     (
         "crates/config-engine/src/builder/inbounds.rs",
-        "let strict_route = if deps.platform == \"android\" || deps.platform == \"ios\"",
-        1,
-        "未知平台 → 走 else，照发用户档位的 `strict_route`（缺省 true）。Android 那一支发 `None`\
-         （一个键都不发），因为该字段在 libbox + `VpnService` tun fd 这条路上**一行代码都不会跑**\
-         ：唯一落点在 `NativeTun::rules()`，只由 `NativeTun::Start()` 调用，而 tun fd 根本不走 \
-         `Start()`；模拟器实测起隧道前后 `iptables -S`/`ip6tables -S` 逐字节相同（正对照：同一时\
-         刻 `ip rule` +14 条 netd 规则，观测手段是有效的）。照发就是在配置里写一句假话，而 UI 侧\
-         已按同一判据撤掉了这个开关。未知平台按桌面口径照发：它若也用 tun fd 而非内核 TUN，这条\
-         就是必须现场重答的题 —— 本表就是让它被看见一次的地方。\n\
-         2026-09-06：**iOS 一并不发**。承重的依据是仓内可查的那条 —— 移动端 UI 是 Android/iOS 共用\
-         的一份（`ui/mobile.html` → `ui/src/mobile/*`，装载面在 `lib.rs` 的 `#[cfg(mobile)]` 那一行，\
-         而 `mobile` = ios|android，见 `tauri-build-2.6.3/src/lib.rs:475-477`），而 \
-         `ui/src/mobile/settings/TunPage.tsx` 里这个开关整个不显示。iOS 照发 `true` 就成了「UI 上没\
-         有这个东西、配置里却写着防绕行已开启」，与 Android 那条要避免的形态逐字相同。\n\
-         **不拿 Android 那条源码链当 iOS 的依据**：那条的落点是 `sing-tun/tun_linux.go`，而 Apple 上\
-         参与编译的是 `tun_darwin.go` —— 本仓没读过它。未知平台在这一格拿到的仍是「照发」。",
-    ),
-    (
-        "crates/config-engine/src/builder/inbounds.rs",
         "if deps.platform == \"win32\"",
         2,
         "两处同形（DNS IP 排除、TUN 接口名）。未知平台 → false：两处都是 Windows 专属（防 DNS 回流\

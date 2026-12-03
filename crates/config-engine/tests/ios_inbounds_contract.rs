@@ -11,7 +11,7 @@
 //! 而同形的三条 Android 答案各有一条专门的金样门（`golden_inbounds_android.rs` 的
 //! `mixed_inbound_is_absent_on_android_and_present_elsewhere` /
 //! `android_tun_route_exclude_carries_lan_but_never_loopback` /
-//! `android_tun_never_carries_strict_route_and_desktop_still_does`）。
+//! `strict_route_is_omitted_without_platform_support`）。
 //! （2026-09-25：`route_exclude_address` 那条答案改为「平台基线恒空 + 开着「绕过局域网」时加局域网段、
 //! 回环前缀一律剔」，与 Android 同做，见下面那条测的头注。）
 //!
@@ -294,69 +294,36 @@ fn ios_tun_route_exclude_carries_lan_but_never_loopback_and_darwin_keeps_loopbac
     );
 }
 
-/// **iOS 的 tun 一个 `strict_route` 键都不发；桌面三平台仍发 `true`。**
-///
-/// # 守的是什么
-///
-/// 承重依据是仓内可查的那条：移动端 UI 是 Android/iOS **共用的一份**
-/// （`ui/mobile.html` → `ui/src/mobile/*`），而 `ui/src/mobile/settings/TunPage.tsx` 里
-/// 这个开关整个不显示。iOS 照发 `true` 就成了「UI 上没有这个东西、配置里却写着防绕行已开启」——
-/// 与 Android 那条要避免的形态逐字相同。
-///
-/// **不拿 Android 那条源码链当依据**：那条的落点是 `sing-tun/tun_linux.go`，
-/// 而 Apple 上参与编译的是 `tun_darwin.go`，本仓没读过它。
-///
-/// # 「不发键」与「发 false」不是一回事
-///
-/// 发 `false` 会把「本平台没有这个能力」与「用户主动关掉了」在配置里写成同一个样子；
-/// 缺席才是诚实的表达。故断言是 `is_none()` 而不是 `== false`。
+/// 不读取严格路由的平台省略字段；Windows/Linux 保留显式开关值。
 #[test]
-fn ios_tun_never_carries_strict_route_and_desktop_still_does() {
+fn strict_route_preserves_user_choice_on_supported_platforms() {
     let cases = cases();
-    let (mut ios_checked, mut desktop_checked) = (0usize, 0usize);
+    assert!(cases.len() >= 6);
     for case in &cases {
-        let out = run(&case.input.config, "ios", &case.input.ports);
-        let tun = tun_of(&out, &format!("ios/{}", case.name));
-        assert!(
-            tun.get("strict_route").is_none(),
-            "[{}] iOS 的 tun 发了 strict_route —— 移动端 UI（Android/iOS 共用的那一份）里\
-             根本没有这个开关，发它等于在配置里写一句界面从未说过的话。实得 {tun}",
-            case.name
-        );
-        ios_checked += 1;
+        let ios_out = run(&case.input.config, "ios", &case.input.ports);
+        assert!(tun_of(&ios_out, &case.name).get("strict_route").is_none());
 
-        // 姊妹腿：`deps.platform == \"android\" || deps.platform == \"ios\"` 的另一半。
-        let android_out = run(
-            &as_tun_mode(&case.input.config),
-            "android",
-            &case.input.ports,
-        );
-        assert!(
-            tun_of(&android_out, "android")
-                .get("strict_route")
-                .is_none(),
-            "[{}] Android 侧的 strict_route 缺席腿被一起改掉了",
-            case.name
-        );
-
-        // 反向对照：桌面仍逐字下发 `true`（防绕行泄漏的开关，缺省 true）。
-        for p in DESKTOP {
-            let out = run(&as_tun_mode(&case.input.config), p, &case.input.ports);
-            let tun = tun_of(&out, &format!("{p}/{}", case.name));
-            assert_eq!(
-                tun.get("strict_route"),
-                Some(&serde_json::json!(true)),
-                "[{}] 桌面（{p}）的 strict_route 不见了 —— 那是防绕行泄漏的开关，\
-                 平台判据写歪会把桌面一起打掉。实得 {tun}",
-                case.name
-            );
-            desktop_checked += 1;
+        let mut cfg = as_tun_mode(&case.input.config);
+        for enabled in [true, false] {
+            cfg["tunConfig"]["strictRoute"] = serde_json::json!(enabled);
+            for (platform, expected) in [
+                ("android", None),
+                ("darwin", None),
+                ("macos", None),
+                ("win32", Some(enabled)),
+                ("linux", Some(enabled)),
+            ] {
+                let out = run(&cfg, platform, &case.input.ports);
+                let tun = tun_of(&out, &format!("{platform}/{}", case.name));
+                assert_eq!(
+                    tun.get("strict_route"),
+                    expected.map(serde_json::Value::Bool).as_ref(),
+                    "[{platform}/{}] {tun}",
+                    case.name
+                );
+            }
         }
     }
-    assert!(
-        ios_checked >= 6 && desktop_checked >= 18,
-        "取材面塌了（ios={ios_checked}, desktop={desktop_checked}）"
-    );
 }
 
 /// **正面断言**：iOS 上三个 `proxy_mode_type` 档位都产出 tun 入站，且三份逐字节相同。

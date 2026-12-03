@@ -51,7 +51,7 @@ describe('Settings UI 使用统一组件与语义分组', () => {
   it('开关行只常驻简短名称，复杂说明统一进入信息提示', () => {
     const violations: string[] = [];
     for (const { name, source } of settingScreens) {
-      // The one platform warning row is covered by actual macOS/Windows/Linux render cases.
+      // The conditional Windows warning is covered by actual platform render cases.
       // All other switch rows still reject permanently expanded static explanations.
       const copy = name === 'SettingsTun.tsx'
         ? source.replace(/<SetRow\s+id="set-strict-route"[\s\S]*?<\/SetRow>/, '') : source;
@@ -65,7 +65,7 @@ describe('Settings UI 使用统一组件与语义分组', () => {
     const allowedDescCounts: Record<string, number> = {
       'SettingsGeneral.tsx': 1, // 密码已设置/未设置
       'SettingsNetwork.tsx': 5, // WebRTC 模式、代理端口、网卡失败、测速并发上限及实际 TLS 指纹能力状态
-      'SettingsTun.tsx': 2, // IPv6/FakeIP组合风险，以及严格路由的平台禁用/启用风险
+      'SettingsTun.tsx': 2, // IPv6/FakeIP组合风险，以及 Windows 严格路由启用风险
     };
     for (const { name, source } of settingScreens) {
       const count = source.match(/\bdesc=/g)?.length ?? 0;

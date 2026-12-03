@@ -670,7 +670,7 @@ fn android_tun_route_exclude_carries_lan_but_never_loopback() {
     );
 }
 
-/// Android 的 tun **一个 `strict_route` 键都不许发**，而桌面照发。
+/// Android 和 macOS 的 TUN 省略 `strict_route`，Windows/Linux 仍按档位下发。
 ///
 /// # 它在 Android 上是彻底的空转（两层证据，都成立）
 ///
@@ -692,44 +692,38 @@ fn android_tun_route_exclude_carries_lan_but_never_loopback() {
 /// # 反向对照写在同一个测里
 ///
 /// 只写「Android 不发」会被「哪个平台都不发」骗过 —— 那是把桌面的防绕行泄漏保护一起删掉，
-/// 却同样满足前半条。后半条钉住桌面仍逐字下发。
+/// 却同样满足前半条。后半条钉住 Windows/Linux 仍逐字下发。
 #[test]
-fn android_tun_never_carries_strict_route_and_desktop_still_does() {
+fn strict_route_is_omitted_without_platform_support() {
     let fixture = load();
-    let (mut android_checked, mut desktop_checked) = (0usize, 0usize);
+    let (mut android_checked, mut mac_checked, mut supported_checked) = (0, 0, 0);
     for case in &fixture.cases {
         let out = run_case(case);
         let Some(tun) = out.iter().find(|v| tag_of(v) == "tun-in") else {
             continue;
         };
-        if case.input.platform == "android" {
-            assert!(
-                tun.get("strict_route").is_none(),
-                "[{}] Android 的 tun 发了 strict_route —— 那个字段在 libbox + VpnService tun fd 这条\
-                 路上一行代码都不会跑（iptables 前后逐字节相同已实证），发它等于在配置里写一句假话。\
-                 实得 {tun}",
-                case.name
-            );
-            android_checked += 1;
-        } else {
-            assert_eq!(
-                tun.get("strict_route"),
-                Some(&serde_json::json!(true)),
-                "[{}] 桌面（{}）的 strict_route 不见了 —— 那是防绕行泄漏的开关，平台判据写歪会把\
-                 桌面一起打掉",
-                case.name,
-                case.input.platform
-            );
-            desktop_checked += 1;
+        match case.input.platform.as_str() {
+            "android" | "darwin" => {
+                assert!(tun.get("strict_route").is_none(), "[{}] {tun}", case.name);
+                if case.input.platform == "android" {
+                    android_checked += 1;
+                } else {
+                    mac_checked += 1;
+                }
+            }
+            "win32" | "linux" => {
+                assert_eq!(
+                    tun.get("strict_route"),
+                    Some(&serde_json::json!(true)),
+                    "[{}] {tun}",
+                    case.name
+                );
+                supported_checked += 1;
+            }
+            platform => panic!("unexpected platform in TUN fixture: {platform}"),
         }
     }
-    // 取材面自检：两侧任一塌掉，对应的断言就恒真、本门退化成恒绿。
-    // 夹具里 6 条 android case **全部**该有 tun（三档同答）；少一条就说明 Android 丢了 tun 入站，
-    // 那正是本批修掉的那个缺陷本身 —— 所以下限取实数 6，不留「少一条也算过」的余量。
-    assert!(
-        android_checked >= 6 && desktop_checked == 3,
-        "取材面塌了（android={android_checked}, desktop={desktop_checked}）"
-    );
+    assert!(android_checked >= 6 && mac_checked == 1 && supported_checked == 2);
 }
 
 /* ══════════════════ 移动端策略选择器 ←→ exclude_package 的**跨语言缝** ══════════════════ */

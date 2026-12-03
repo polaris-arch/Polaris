@@ -5039,7 +5039,6 @@
               ],
               "mtu": 1350,
               "auto_route": true,
-              "strict_route": true,
               "route_exclude_address": [
                 "127.0.0.0/8",
                 "::1/128"

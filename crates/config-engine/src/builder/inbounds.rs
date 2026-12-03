@@ -677,7 +677,8 @@ fn build_tun_inbound(
     // both family AutoRoute guards and SetDNS(family, nil, nil) else branches;
     // unmodified D052 + explicit hijack changes interface DNS. The dependency
     // fingerprint gate remains closed until that source closure is signed.
-    let dns_mode = match Platform::parse(&deps.platform) {
+    let platform = Platform::parse(&deps.platform);
+    let dns_mode = match platform {
         Platform::Linux | Platform::Mac | Platform::Win => {
             if auto_route {
                 None
@@ -688,66 +689,13 @@ fn build_tun_inbound(
         Platform::Android | Platform::Ios | Platform::Other => None,
     };
 
-    // 🔴 `strict_route`：**Android 上一个键都不发**（其余平台逐字下发用户档位）。
-    //
-    // 它在 Android 上是**彻底的空转**，两层证据：
-    //
-    // ① 源码链（sing-box v1.14.0 + sing-tun v0.9.0-beta.4，读源码取证）：
-    //    - `experimental/libbox/service.go:54` 的 `UsePlatformInterface()` 恒 true；
-    //    - 于是 `protocol/tun/inbound.go:428` 走 `platformInterface.OpenInterface`，
-    //      `tun.New()`（`else` 腿，:431）永不执行 ⇒ 没有 `NativeTun`；
-    //    - 而该字段在 Linux/Android 侧的**唯一**落点是 `sing-tun/tun_linux.go:929`，位于
-    //      `NativeTun::rules()`（:686），只由 `setRules()`（:354，`NativeTun::Start()` 内）调用；
-    //    - libbox 虽把它透出为 `TunOptions::GetStrictRoute()`（`experimental/libbox/tun.go:118`），
-    //      官方 Android 客户端全仓大小写不敏感 `strictroute` **零命中** ⇒ 平台侧也没人读。
-    // ② 真机（模拟器）正反双向对照，2026-09-04：起隧道前后 `iptables -S` / `ip6tables -S`
-    //    **逐字节相同**（md5 与行数都不变）⇒ 内核侧一条防绕行规则都没装。正对照是同一时刻
-    //    `ip rule` **+14 条**（全是 Android netd 为 `VpnService` 装的 uidrange 规则）⇒
-    //    观测手段确实看得见「规则被装上」这件事，前一条的相等不是量错了。
-    //
-    // # 为什么是「不发」，而不是照发、也不是发 `false`
-    //
-    // 非 root 机器走 `VpnService` 这条路**不支持**这个能力，处置口径是**能力缺席**：
-    //
-    // - [不选：照发 `true`] 那是在配置里写一句假话。任何读配置排查问题的人（包括未来的我们）
-    //   都会以为防绕行是开着的 —— 而 UI 侧已经按同一条判据把开关**撤掉**了
-    //   （`ui/src/mobile/settings/TunPage.tsx`：一个承诺了「严格锁入 TUN 防止绕行泄漏」却
-    //   一行都不跑的开关比没有更坏），发射面再留着它，就成了「UI 说没有、配置说有」。
-    // - [不选：发 `false`] 同样是假话，只是方向相反：`false` 的语义是「这台设备支持、但我们
-    //   刻意关掉了」，与桌面用户主动关掉它时产出的配置**字面相同** ⇒ 两件完全不同的事在配置里
-    //   长得一模一样。而且它把上游当前的默认值冻进每一份配置（与 `udp_mapping/udp_filtering`
-    //   缺席即不发是同一条判据，见 `singbox::Inbound::udp_mapping`）。
-    // - [选：一个键都不发] `None` 是本文件里「这个平台没有这个东西」的既有形态
-    //   （同 Android 的 `route_exclude_address`、非 darwin 的 `platform.http_proxy`）。
-    //
-    // # 为什么这一处留在字符串轴上，而函数开头的 `is_tun` 收进了 `Platform` 枚举
-    //
-    // 两者不是同一类判据：`is_tun` 那条**跨四个 builder**（入站/路由/日志/DNS）共享同一个答案，
-    // 必须只有一个判断点，故收进 `ProxyModeType::effective_on` 的穷举 `match`，让编译器替新平台
-    // 守着。本条只管**本文件这一个字段的发射**，与紧邻的 `route_exclude_address` / `exclude_package`
-    // 两条 Android 臂同形同轴 —— 把三条里的一条换成枚举反而割裂。字符串轴的守法是登记表：
-    // 本条已录入 `src-tauri/tests/platform_dispatch_exhaustive.rs` 的 `STRING_DISPATCH_REGISTRY`，
-    // 连同「一个本仓从未构建过的平台在这里得到什么」一起写下（新增即红 / 腐烂即红）。
-    //
-    // 🔴 **iOS 同样一个键都不发**（2026-09-06）。两条依据分开记，强弱不同：
-    //
-    // ① **仓内可查、不依赖任何未验证的上游细节（承重的那条）**：移动端 UI 是 Android/iOS
-    //    共用的一份（`ui/mobile.html` → `ui/src/mobile/*`，见 `src-tauri/src/lib.rs` 的
-    //    `#[cfg(mobile)]` 换文档那一行），而 `ui/src/mobile/settings/TunPage.tsx` 里
-    //    `strict_route` 开关**整个不显示**。若 iOS 照发 `true`，就成了「UI 上没有这个东西、
-    //    配置里却写着防绕行已开启」—— 与 Android 那条要避免的形态逐字相同。
-    // ② **推论，未验证**：Android 那条的源码链（libbox `UsePlatformInterface()` 恒 true ⇒
-    //    走 `platformInterface.OpenInterface` ⇒ 没有 `NativeTun` ⇒ 该字段唯一落点
-    //    `sing-tun/tun_linux.go` 的 `NativeTun::rules()` 永不执行）在 iOS 上**只对了一半**：
-    //    NE 扩展同样经 libbox 的 platform interface 拿 fd，但 `tun_linux.go` 在 Apple 上根本
-    //    不参与编译，iOS 侧对应的是 `tun_darwin.go` —— 那份实现本仓没有读过。故不拿这条当依据。
-    //
-    // 处置口径与 Android 同：**能力缺席 ⇒ 一个键都不发**，而不是发 `true`（写一句假话）或
-    // 发 `false`（把「不支持」与「用户主动关掉」在配置里写成同一个样子）。
-    let strict_route = if deps.platform == "android" || deps.platform == "ios" {
-        None
-    } else {
-        Some(tun_cfg.map(|t| t.strict_route).unwrap_or(true))
+    // Linux 的原生规则和 Windows 的 WFP 消费 strict_route。macOS 的 sing-tun
+    // 没有对应实现，Android/iOS 的平台 VPN 也不读取它。只有运行配置省略该字段。
+    let strict_route = match platform {
+        Platform::Mac | Platform::Android | Platform::Ios => None,
+        Platform::Win | Platform::Linux | Platform::Other => {
+            Some(tun_cfg.map(|t| t.strict_route).unwrap_or(true))
+        }
     };
 
     // NAT 类型：**缺席就一个键都不发**（`unwrap_or((None, None))`，不是「缺席回落成全锥」）。
