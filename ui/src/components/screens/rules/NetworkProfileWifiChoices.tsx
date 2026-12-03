@@ -123,21 +123,20 @@ export function NetworkProfileWifiChoices({ ssids, onSelect, disabled, mobile = 
       {available && !hasReadIssue && connected.length === 0 && knownSaved.length === 0 && (!mac || macAuthorized) &&
         <p role="status">{t('rules.networkProfile.wifiNoChoices')}</p>}
       {connected.length > 0 && (
-        <div role="group" aria-label={connectedLabel} style={{ maxInlineSize: '100%' }}>
-          <small>{connectedLabel}</small>
-          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 'var(--sp-1)' }}>
-            {connected.map(ssid => {
-              const added = ssids.includes(ssid);
-              return (
-                <button type="button" className={buttonClass} key={ssid} disabled={disabled}
-                  aria-disabled={added || undefined} onClick={() => { if (!added) onSelect(ssid); }}
-                  style={{ maxWidth: '100%', whiteSpace: 'normal', textAlign: 'start', opacity: added ? 0.6 : undefined }}>
-                  <bdi style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{`“${ssid}”`}</bdi>
-                  {added && <span> {t('rules.networkProfile.wifiAlreadyAdded')}</span>}
-                </button>
-              );
-            })}
-          </div>
+        <div role="group" aria-label={connectedLabel}
+          style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 'var(--sp-1) var(--sp-2)', maxInlineSize: '100%' }}>
+          <span className={mobile ? 'm-form-hint' : 'card-sub'} style={{ overflowWrap: 'anywhere' }}>{connectedLabel}</span>
+          {connected.map(ssid => {
+            const added = ssids.includes(ssid);
+            return (
+              <button type="button" className={buttonClass} key={ssid} disabled={disabled}
+                aria-disabled={added || undefined} onClick={() => { if (!added) onSelect(ssid); }}
+                style={{ maxWidth: '100%', whiteSpace: 'normal', textAlign: 'start', opacity: added ? 0.6 : undefined }}>
+                <bdi style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{`“${ssid}”`}</bdi>
+                {added && <span> {t('rules.networkProfile.wifiAlreadyAdded')}</span>}
+              </button>
+            );
+          })}
         </div>
       )}
       {saved.length > 0 && (mobile ? (

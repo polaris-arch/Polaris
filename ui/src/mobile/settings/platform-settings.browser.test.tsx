@@ -708,6 +708,16 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile platform setti
       await advance('authorized', 'Office Wi-Fi');
       const connected = dialog.getByRole('group', { name: 'Connected Wi-Fi' });
       await connected.waitFor();
+      expect(await connected.evaluate(group => {
+        const caption = group.firstElementChild!;
+        const heading = group.closest('.fld')!.querySelector('.fld-l')!;
+        const button = group.querySelector('button')!.getBoundingClientRect();
+        const captionStyle = getComputedStyle(caption);
+        const headingStyle = getComputedStyle(heading);
+        return parseFloat(captionStyle.fontSize) <= parseFloat(headingStyle.fontSize) &&
+          Number(captionStyle.fontWeight) < Number(headingStyle.fontWeight) &&
+          caption.getBoundingClientRect().bottom > button.top;
+      })).toBe(true);
       expect(await allow.count()).toBe(0);
       expect(await settings.count()).toBe(0);
       expect(await retry.count()).toBe(0);
@@ -831,6 +841,8 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile platform setti
       await connected.getByRole('button', { name: /Current/ }).tap();
       expect(await entries.locator('[aria-invalid="true"]').inputValue()).toBe('x'.repeat(33));
       expect(await connected.getByRole('button', { name: /Current.*Already added/ }).isDisabled()).toBe(true);
+      expect(await connected.evaluate(group => group.scrollWidth <= group.clientWidth &&
+        group.querySelector('button')!.getBoundingClientRect().height >= 44)).toBe(true);
       await entries.locator('[aria-invalid="true"]').fill('   ');
       await entries.getByRole('textbox', { name: 'Wi-Fi names' }).last().press('Enter');
       await saved.tap();
@@ -953,8 +965,16 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile platform setti
       await page.getByRole('tab', { name: 'Networks 1', exact: true }).tap();
       await page.getByRole('button', { name: 'New profile', exact: true }).tap();
       const form = page.getByRole('dialog', { name: 'New network profile', exact: true });
-      const connect = form.getByRole('group', { name: 'Connected Wi-Fi' }).getByRole('button', { name: /Current/ });
+      const connected = form.getByRole('group', { name: 'Connected Wi-Fi' });
+      const connect = connected.getByRole('button', { name: /Current/ });
       await connect.waitFor();
+      expect(await connected.evaluate(group => {
+        const caption = group.firstElementChild!;
+        const heading = group.closest('.m-form-row')!.querySelector('.m-form-label')!;
+        const button = group.querySelector('button')!.getBoundingClientRect();
+        return parseFloat(getComputedStyle(caption).fontSize) <= parseFloat(getComputedStyle(heading).fontSize) &&
+          caption.getBoundingClientRect().bottom > button.top && button.height >= 44;
+      })).toBe(true);
       expect(await form.getByRole('textbox', { name: 'Wi-Fi names' }).count()).toBe(0);
       expect(await form.getByRole('combobox', { name: 'Saved Wi-Fi' }).count()).toBe(0);
       expect(await form.getByRole('button', { name: 'Allow Wi-Fi recognition' }).count()).toBe(0);
