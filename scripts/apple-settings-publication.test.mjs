@@ -447,7 +447,11 @@ test('apply preserves the existing timeout quarantine and never publishes by its
 test('runtime receipt retains the exact owner without pretending memory is crash durability', () => {
   const owner = provider.slice(provider.indexOf('private final class TunnelRuntimeRestartOwner'));
   assert.match(owner, /func runtimePersistenceMode\(\) -> String \{ "app_authoritative_regeneration" \}/);
-  assert.match(owner, /digest\(configContent\) == effectiveDigest/);
+  const persist = owner.slice(owner.indexOf('    func persistRuntimeConfiguration('));
+  const digestGuard = /let (\w+) = Data\(configContent\.utf8\)\s+guard digest\(\1\) == effectiveDigest else \{\s*throw\b/;
+  const checked = persist.search(digestGuard);
+  assert.ok(checked >= 0 && checked < persist.indexOf('lifecycle.publishSettings('),
+    'reject a digest mismatch on the received config bytes before publishing the settings');
   assert.match(owner, /guard !revoked, self\.incarnation == nil \|\| self\.incarnation == incarnation/);
   assert.match(owner, /revision >= self\.revision/);
   assert.match(owner, /lifecycle\.publishSettings\(token, publication:/);
