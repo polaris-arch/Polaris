@@ -145,6 +145,7 @@ objc2-foundation = { version = "0.3", default-features = false, features = ["std
 # Linux/mac 编译不拉入（与 helper 同款做法）。Registry + Foundation 供主题探测；
 # WindowsAndMessaging 复用同一依赖，让无装饰托盘窗绕过 TAO `set_inner_size` 的 +20px 正反馈。
 [target.'cfg(windows)'.dependencies]
+quick-xml = { version = "0.41", features = ["serialize"] }
 windows = { version = "0.61", features = ["Networking_Connectivity", "Win32_System_WinRT"] }
 windows-sys = { version = "0.61", features = [
     "Win32_Foundation",
@@ -156,6 +157,7 @@ windows-sys = { version = "0.61", features = [
     "Win32_Networking_WinInet",
     "Win32_NetworkManagement_IpHelper",
     "Win32_NetworkManagement_Ndis",
+    "Win32_NetworkManagement_WiFi",
     "Win32_Networking_WinSock",
     "Win32_System_Registry",
     "Win32_System_LibraryLoader",

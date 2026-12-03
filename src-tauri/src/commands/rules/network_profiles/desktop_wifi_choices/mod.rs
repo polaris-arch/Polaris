@@ -19,9 +19,9 @@ pub(super) fn wifi_choices() -> WifiChoices {
     choices
 }
 
-fn collect_ssids<T>(
+fn collect_ssids<T, S: IntoIterator<Item = String>>(
     entries: Result<impl IntoIterator<Item = T>, WifiReadIssue>,
-    mut read: impl FnMut(T) -> Result<Option<String>, WifiReadIssue>,
+    mut read: impl FnMut(T) -> Result<S, WifiReadIssue>,
 ) -> (Vec<String>, Option<WifiReadIssue>) {
     let entries = match entries {
         Ok(entries) => entries,
@@ -31,8 +31,7 @@ fn collect_ssids<T>(
     let mut issue = None;
     for entry in entries {
         match read(entry) {
-            Ok(Some(name)) => names.push(name),
-            Ok(None) => {}
+            Ok(ssids) => names.extend(ssids),
             Err(error) => issue = issue.max(Some(error)),
         }
     }
