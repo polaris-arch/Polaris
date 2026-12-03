@@ -806,7 +806,7 @@ button.m-pending-text {
 }
 .m-select-head {
   display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px;
-  box-sizing: content-box; padding-block-start: 12px;
+  box-sizing: content-box; padding-top: 12px;
 }
 .m-select-head h2 { margin: 0; min-width: 0; font-size: 1rem; line-height: 1.35; max-height: 2.7em; overflow-y: auto; overflow-wrap: anywhere; }
 .m-select-panel button {
