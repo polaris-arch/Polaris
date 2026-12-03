@@ -32,6 +32,7 @@ pub(crate) enum WifiReadIssue {
     ReadFailed,
     ServiceUnavailable,
     AccessDenied,
+    LocationDisabled,
 }
 
 #[tauri::command]
@@ -124,7 +125,7 @@ pub async fn network_profile_request_wifi_permission(
     open_settings: Option<bool>,
 ) -> ApiResponse<serde_json::Value> {
     #[cfg(not(target_os = "macos"))]
-    let _ = (app, open_settings);
+    let _ = app;
     #[cfg(target_os = "macos")]
     {
         if open_settings == Some(true) {
@@ -137,20 +138,27 @@ pub async fn network_profile_request_wifi_permission(
         ApiResponse::ok(serde_json::json!({ "granted": status.granted(), "state": status }))
     }
     #[cfg(target_os = "android")]
-    let result = if check_only.unwrap_or_default() {
-        crate::runtime::proxy::android_bridge::wifi_scene_permission().await
-    } else {
-        crate::runtime::proxy::android_bridge::request_wifi_scene_permission().await
+    {
+        use crate::runtime::proxy::android_bridge;
+        if open_settings == Some(true) {
+            return match android_bridge::open_wifi_scene_settings().await {
+                Ok(()) => ApiResponse::ok(serde_json::Value::Null),
+                Err(error) => ApiResponse::err(error),
+            };
+        }
+        let result = if check_only.unwrap_or_default() {
+            android_bridge::wifi_scene_permission().await
+        } else {
+            android_bridge::request_wifi_scene_permission().await
+        };
+        match result {
+            Ok(granted) => ApiResponse::ok(serde_json::json!({ "granted": granted })),
+            Err(error) => ApiResponse::err(error),
+        }
     }
-    .map(Some);
-    #[cfg(target_os = "android")]
-    return match result {
-        Ok(granted) => ApiResponse::ok(serde_json::json!({ "granted": granted })),
-        Err(error) => ApiResponse::err(error),
-    };
     #[cfg(not(any(target_os = "android", target_os = "macos")))]
     {
-        let _ = check_only;
+        let _ = (check_only, open_settings);
         ApiResponse::err("Wi-Fi permission request is unavailable on this platform")
     }
 }

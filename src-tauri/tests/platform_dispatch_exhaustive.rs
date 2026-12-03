@@ -2488,9 +2488,9 @@ const CFG_REGISTRY: &[CfgSite] = &[
     (
         "src-tauri/src/commands/rules/network_profiles.rs",
         "target_os = \"android\"",
-        4,
+        3,
         IosSide::DiffersRight,
-        "Android checks or requests Wi-Fi permission, replies with its grant state, and reads associated SSIDs through its native bridge. macOS handles its location authorization and settings result separately.",
+        "Android reads associated SSIDs and checks or requests Wi-Fi permission or opens the relevant settings. macOS handles its location authorization separately.",
     ),
     (
         "src-tauri/src/commands/rules/network_profiles.rs",
@@ -3097,9 +3097,9 @@ const CFG_REGISTRY: &[CfgSite] = &[
     (
         "src-tauri/src/runtime/proxy/android_bridge.rs",
         "target_os = \"android\"",
-        4,
+        5,
         IosSide::DiffersRight,
-        "Android alone reads or requests foreground location for SSID scenes through its existing Activity plugin.",
+        "Android alone reads or requests foreground location for SSID scenes and opens Android settings through its Activity plugin.",
     ),
     (
         "src-tauri/src/runtime/proxy/android_bridge.rs",

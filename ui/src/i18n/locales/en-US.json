@@ -1785,6 +1785,9 @@
       "wifiPermissionHint": "Android uses precise location permission to read the name of the connected Wi-Fi. Polaris does not scan or request background location.",
       "wifiPermissionDenied": "To recognize the current Wi-Fi, allow precise location and turn on Location in Android settings.",
       "wifiPermissionFailed": "Could not open the permission request. Try again.",
+      "wifiLocationDisabled": "Location is off. Turn it on in Android settings.",
+      "wifiOpenAndroidSettings": "Open Android settings",
+      "wifiSettingsOpenFailed": "Could not open Android settings.",
       "ssidMissing": "Add a Wi-Fi name to use this profile"
     },
     "editConflict": "This rule changed or was deleted. Reopen it before saving",

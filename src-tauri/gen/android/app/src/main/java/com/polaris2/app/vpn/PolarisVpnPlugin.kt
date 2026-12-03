@@ -230,8 +230,9 @@ class PolarisVpnPlugin(private val activity: Activity) : Plugin(activity) {
     fun wifiChoices(invoke: Invoke) {
         Thread({
             try {
-                val connected = AssociatedWifi.connectedNames()
-                invoke.resolve(JSObject().put("connected", JSONArray(connected)).put("saved", JSONArray()))
+                val connected = AssociatedWifi.connectedChoices()
+                invoke.resolve(JSObject().put("connected", JSONArray(connected.names)).put("saved", JSONArray())
+                    .put("connectedIssue", connected.issue))
             } catch (_: InterruptedException) {
                 Thread.currentThread().interrupt()
                 invoke.reject("Wi-Fi list read interrupted")
@@ -256,6 +257,24 @@ class PolarisVpnPlugin(private val activity: Activity) : Plugin(activity) {
             host.requestWifiScenePermission { granted ->
                 invoke.resolve(JSObject().put("granted", granted))
             }
+        }
+    }
+
+    @Command
+    fun openWifiSceneSettings(invoke: Invoke) {
+        val intent = if (wifiLocationEnabled(activity) == false) {
+            Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS)
+        } else {
+            Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS)
+                .setData(Uri.fromParts("package", activity.packageName, null))
+        }
+        try {
+            activity.startActivity(intent)
+            invoke.resolve()
+        } catch (_: ActivityNotFoundException) {
+            invoke.reject("Android location settings are unavailable")
+        } catch (_: SecurityException) {
+            invoke.reject("Android denied access to location settings")
         }
     }
 

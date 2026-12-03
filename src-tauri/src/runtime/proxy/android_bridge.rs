@@ -1075,6 +1075,24 @@ pub(crate) async fn request_wifi_scene_permission() -> Result<bool, String> {
 }
 
 #[cfg(target_os = "android")]
+pub(crate) async fn open_wifi_scene_settings() -> Result<(), String> {
+    let plugin = plugin_handle().map_err(|(message, _)| message)?;
+    call_with_budget::<(), _>(
+        plugin,
+        "openWifiSceneSettings",
+        (),
+        Duration::from_secs(3),
+        None,
+    )
+    .await
+    .map_err(|error| match error {
+        BridgeCallError::Invoke(error) => error.to_string(),
+        BridgeCallError::TimedOut => "Opening Android location settings timed out".into(),
+        BridgeCallError::TaskFailed(error) => error,
+    })
+}
+
+#[cfg(target_os = "android")]
 fn wifi_scene_permission_error(error: BridgeCallError) -> String {
     match error {
         BridgeCallError::Invoke(error) => error.to_string(),

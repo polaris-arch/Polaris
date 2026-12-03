@@ -71,7 +71,7 @@ internal class AssociatedWifi(private val updateCurrentScene: (startObservation:
     @Suppress("DEPRECATION")
     private fun snapshot(): Snapshot? {
         val (owner, seen) = synchronized(lock) {
-            if (!hasWifiAccess(context) || !locationEnabled(context)) return null
+            if (!hasWifiAccess(context) || wifiLocationEnabled(context) != true) return null
             (callback ?: return null) to networks.toMap()
         }
         // The synchronous capabilities read supplies transport and presence only.
@@ -86,7 +86,7 @@ internal class AssociatedWifi(private val updateCurrentScene: (startObservation:
             Build.VERSION.SDK_INT < Build.VERSION_CODES.S) {
             runCatching { PolarisApplication.wifi.connectionInfo }.getOrNull()?.let(::associatedName)
         } else null
-        if (!hasWifiAccess(context) || !locationEnabled(context) ||
+        if (!hasWifiAccess(context) || wifiLocationEnabled(context) != true ||
             !synchronized(lock) { callback === owner && networks == seen }) return null
         return Snapshot(
             olderSingle?.let(::listOf) ?: known,
@@ -150,7 +150,7 @@ internal class AssociatedWifi(private val updateCurrentScene: (startObservation:
                     ContextCompat.registerReceiver(context, locationReceiver, filter, ContextCompat.RECEIVER_NOT_EXPORTED)
                 }.isSuccess
             }
-            if (locationReceiverRegistered && locationEnabled(context)) registerLocked()
+            if (locationReceiverRegistered && wifiLocationEnabled(context) == true) registerLocked()
         }
     }
 
@@ -221,10 +221,12 @@ internal class AssociatedWifi(private val updateCurrentScene: (startObservation:
     companion object {
         private val visibleHost = AtomicReference<Any?>()
 
+        data class ConnectedChoices(val names: List<String> = emptyList(), val issue: String? = null)
+
         /** A bounded callback read for the scene editor, independent of the main Core. */
-        fun connectedNames(): List<String> {
+        fun connectedChoices(): ConnectedChoices {
             val context = PolarisApplication.application
-            if (!hasWifiAccess(context) || !locationEnabled(context)) return emptyList()
+            connectedReadIssue(context)?.let { return ConnectedChoices(issue = it) }
             val changed = ArrayBlockingQueue<Unit>(1)
             val observer = AssociatedWifi {
                 changed.offer(Unit)
@@ -233,20 +235,30 @@ internal class AssociatedWifi(private val updateCurrentScene: (startObservation:
             try {
                 synchronized(observer.lock) {
                     observer.registerLocked()
-                    if (observer.callback == null) return emptyList()
+                    if (observer.callback == null) {
+                        return ConnectedChoices(issue = connectedReadIssue(context) ?: "readFailed")
+                    }
                 }
                 val deadline = SystemClock.elapsedRealtime() + 750
                 while (true) {
                     val snapshot = observer.snapshot()
-                    if (snapshot?.complete == true) return snapshot.names
+                    if (snapshot?.complete == true) return ConnectedChoices(snapshot.names)
                     val remaining = deadline - SystemClock.elapsedRealtime()
                     if (remaining <= 0 || changed.poll(remaining, TimeUnit.MILLISECONDS) == null) {
-                        return observer.snapshot()?.names.orEmpty()
+                        val last = observer.snapshot()
+                        val issue = if (last?.complete == true) null else connectedReadIssue(context) ?: "readFailed"
+                        return ConnectedChoices(last?.names.orEmpty(), issue)
                     }
                 }
             } finally {
                 observer.close()
             }
+        }
+
+        private fun connectedReadIssue(context: Context): String? = when (wifiLocationEnabled(context)) {
+            null -> "serviceUnavailable"
+            false -> "locationDisabled"
+            true -> if (hasWifiAccess(context)) null else "accessDenied"
         }
 
         fun hostStarted(owner: Any) {
@@ -293,5 +305,5 @@ internal fun hasPreciseWifiPermission(context: Context): Boolean =
     ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) ==
         PackageManager.PERMISSION_GRANTED
 
-private fun locationEnabled(context: Context): Boolean =
-    context.getSystemService(LocationManager::class.java)?.let(LocationManagerCompat::isLocationEnabled) == true
+internal fun wifiLocationEnabled(context: Context): Boolean? =
+    context.getSystemService(LocationManager::class.java)?.let(LocationManagerCompat::isLocationEnabled)

@@ -5,7 +5,7 @@ import type { BuiltinDhcpStatus, ResolvedProbe } from '../../contracts/types/rul
 export type MacWifiPermissionState =
   | 'servicesDisabled' | 'notDetermined' | 'denied' | 'restricted' | 'authorized' | 'readFailed' | 'timedOut';
 
-export type WifiReadIssue = 'readFailed' | 'serviceUnavailable' | 'accessDenied';
+export type WifiReadIssue = 'readFailed' | 'serviceUnavailable' | 'accessDenied' | 'locationDisabled';
 
 /**
  * 网络场景的只读查询。场景本身的增删改走 `api.config.patch({ networkProfiles })`；

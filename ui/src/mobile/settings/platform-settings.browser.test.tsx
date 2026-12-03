@@ -127,6 +127,26 @@ if (query.has('wifiFixture')) {
     return { granted: wifiGranted };
   };
 }
+if (query.has('firstWifiProfile')) {
+  control.wifiGranted = false;
+  control.wifiRequests = [];
+  control.wifiChoiceReads = 0;
+  control.wifiSettings = 0;
+  api.networkProfile.requestWifiPermission = async checkOnly => {
+    control.wifiRequests.push(checkOnly);
+    if (!checkOnly && control.allowWifiRequest) control.wifiGranted = true;
+    return { granted: control.wifiGranted };
+  };
+  api.networkProfile.wifiChoices = async () => {
+    control.wifiChoiceReads++;
+    return control.wifiChoices ?? {
+      connected: [], saved: [], ...(control.wifiGranted ? {} : { connectedIssue: 'accessDenied' }),
+    };
+  };
+  api.networkProfile.openWifiLocationSettings = async () => {
+    if (++control.wifiSettings === 1) throw new Error('Android Settings is unavailable');
+  };
+}
 if (query.get('page') === 'desktop-wifi') {
   document.documentElement.dataset.os = query.get('os') ?? 'mac';
   await import('/src/styles/index.css');
@@ -812,6 +832,89 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile platform setti
       expect(await page.evaluate('window.__platformSettings.wifiRequests')).toBe(2);
     } finally { await page.close(); }
   }, 12_000);
+
+  it('offers precise location permission from the first Android network profile without losing the draft', async () => {
+    const page = await browser.newPage({ hasTouch: true, isMobile: true, viewport: { width: 360, height: 750 } });
+    page.setDefaultTimeout(3_500);
+    try {
+      await page.goto(origin + '/__platform-settings?os=android&page=duo-detail&firstWifiProfile');
+      await page.getByRole('button', { name: 'Routing', exact: true }).tap();
+      await page.getByRole('tab', { name: 'Networks 0', exact: true }).tap();
+      const allow = page.getByRole('button', { name: 'Allow Wi-Fi recognition' });
+      expect(await allow.count()).toBe(0);
+      await page.getByRole('button', { name: 'New profile', exact: true }).tap();
+      const form = page.getByRole('dialog', { name: 'New network profile', exact: true });
+      const name = form.locator('#mnp-name');
+      const choose = form.getByRole('button', { name: 'Choose from this device' });
+      const settings = form.getByRole('button', { name: 'Open Android settings' });
+      const empty = form.getByText('No Wi-Fi names available. You can enter a name manually.');
+      await name.fill('Keep this profile');
+      const counts = () => page.evaluate(() => {
+        const control = (window as any).__platformSettings;
+        return { requests: control.wifiRequests as Array<boolean | undefined>, reads: control.wifiChoiceReads as number };
+      });
+      const returnFromSettings = (issue: 'locationDisabled' | 'accessDenied') => page.evaluate(nextIssue => {
+        (window as any).__platformSettings.wifiChoices = { connected: [], saved: [], connectedIssue: nextIssue };
+        window.dispatchEvent(new Event('focus'));
+        document.dispatchEvent(new Event('visibilitychange'));
+      }, issue);
+      expect(await counts()).toEqual({ requests: [], reads: 0 });
+      await choose.tap();
+      await allow.waitFor();
+      expect((await counts()).requests).toEqual([true]);
+      expect(await empty.count()).toBe(0);
+      expect(await settings.count()).toBe(0);
+      await allow.tap();
+      await form.getByText('To recognize the current Wi-Fi', { exact: false }).waitFor();
+      expect(await name.inputValue()).toBe('Keep this profile');
+      await settings.tap();
+      await form.getByRole('alert').getByText('Could not open Android settings.').waitFor();
+      await settings.tap();
+      await returnFromSettings('locationDisabled');
+      await form.getByText('Location is off.', { exact: false }).waitFor();
+      expect(await settings.isVisible()).toBe(true);
+      expect(await allow.count()).toBe(0);
+      expect(await counts()).toEqual({ requests: [true, undefined], reads: 2 });
+
+      await settings.tap();
+      await returnFromSettings('accessDenied');
+      await allow.waitFor();
+      await page.evaluate(() => {
+        const control = (window as any).__platformSettings;
+        control.allowWifiRequest = true;
+        control.wifiChoices = { connected: ['Office Wi-Fi'], saved: [] };
+      });
+      await allow.tap();
+      const office = form.getByRole('button', { name: '“Office Wi-Fi”' });
+      await office.tap();
+      expect(await form.getByRole('textbox', { name: 'Wi-Fi names' }).inputValue()).toBe('Office Wi-Fi');
+      expect(await name.inputValue()).toBe('Keep this profile');
+      expect((await counts()).requests.filter(value => !value)).toHaveLength(2);
+
+      await choose.tap();
+      await page.evaluate(() => {
+        (window as any).__platformSettings.wifiChoices = { connected: [], saved: [], connectedIssue: 'accessDenied' };
+      });
+      await choose.tap();
+      await form.getByText('Access denied by the system.').waitFor();
+      expect(await allow.count()).toBe(0);
+      expect(await settings.count()).toBe(0);
+      expect(await empty.count()).toBe(0);
+      const retry = form.getByRole('button', { name: 'Retry', exact: true });
+      await page.evaluate(() => {
+        (window as any).__platformSettings.wifiChoices = { connected: ['Office Wi-Fi'], saved: [], connectedIssue: 'readFailed' };
+      });
+      await retry.tap();
+      await form.getByText('Could not read this list.').waitFor();
+      await form.getByRole('button', { name: /Office Wi-Fi.*Already added/ }).waitFor();
+      expect(await empty.count()).toBe(0);
+      await page.evaluate(() => { delete (window as any).__platformSettings.wifiChoices; });
+      await retry.tap();
+      await empty.waitFor();
+      expect(await allow.count()).toBe(0);
+      expect(await form.getByRole('textbox', { name: 'Wi-Fi names' }).inputValue()).toBe('Office Wi-Fi');
+    } finally { await page.close(); }
+  }, 15_000);
 
   it('shares the native side guide between pushed Back buttons and the five main destinations', async () => {
     const page = await browser.newPage({ viewport: { width: 466, height: 678 } });

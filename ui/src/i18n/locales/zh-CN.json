@@ -1785,6 +1785,9 @@
       "wifiPermissionHint": "Android 需要精确位置权限才能读取已连接的 Wi-Fi 名称。Polaris 不扫描 Wi-Fi，也不请求后台定位。",
       "wifiPermissionDenied": "要识别当前 Wi-Fi，请允许精确位置，并在 Android 设置中开启位置信息。",
       "wifiPermissionFailed": "无法打开权限请求，请重试。",
+      "wifiLocationDisabled": "系统定位已关闭，请在 Android 设置中开启定位。",
+      "wifiOpenAndroidSettings": "打开 Android 设置",
+      "wifiSettingsOpenFailed": "无法打开 Android 设置。",
       "ssidMissing": "请补填 Wi-Fi 名称以使用此场景"
     },
     "editConflict": "规则已变更或删除，请重新打开后保存",
