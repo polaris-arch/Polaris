@@ -3072,7 +3072,7 @@
     "matchCustomDetail": "這個自訂應用程式未設定 Android 套件名稱。只能依網域或 IP 比對，所用規則資源須先下載。",
     "matchPresetNoPackageDetail": "此內建預設沒有 Android 套件名稱，無法依套件名稱辨識。僅在對應規則資源可用且網域或 IP 命中時生效。",
     "matchDirectShort": "系統 VPN 排除 · 網域 / IP",
-    "matchDirectDetail": "帶套件名稱的內建預設可透過 Android 系統 VPN 排除此應用；對應規則資源可用時，也可依網域 / IP 比對。資源缺失時流量規則失效。",
+    "matchDirectDetail": "使用直連時，可以透過 Android 系統 VPN 排除選取的應用程式。網域或 IP 比對需要已下載的對應規則資源。",
     "matchPackageShort": "套件名稱（Android 10+）· 網域 / IP",
     "matchPackageDetail": "Android 10 以上可依套件名稱辨識指定節點與封鎖；直連也可透過系統 VPN 排除此套件。網域 / IP 比對需對應規則資源可用。",
     "seg": {
@@ -3094,7 +3094,7 @@
       "reasonDhcpNoPermission": "手機上的應用程式無法使用目前網路的 DHCP 解析器",
       "listEmpty": "還沒有填寫"
     },
-    "customAppMatchIos": "iOS 僅依此應用程式的網域或 IP 比對，且須具備對應規則資源。程序名稱適用於桌面端，Android 套件名稱在 iOS 不會生效。",
+    "customAppMatchIos": "依應用程式的網域或 IP 比對。請先下載對應的規則資源。",
     "appRoutingMatchNoteIos": "iOS 應用程式分流依已知網域或 IP 比對，且須具備對應規則資源；無法依應用程式身分或 Android 套件名稱辨識，也不會將應用程式排除於系統 VPN 之外。"
   },
   "mobileSettings": {

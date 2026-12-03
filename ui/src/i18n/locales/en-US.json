@@ -3072,7 +3072,7 @@
     "matchCustomDetail": "This custom app has no Android package name configured. It matches domains or IP addresses using downloaded rule resources.",
     "matchPresetNoPackageDetail": "This built-in preset has no Android package name. Domain/IP matching requires its local rule resource; a missing resource disables that rule.",
     "matchDirectShort": "VPN exclusion · domain / IP",
-    "matchDirectDetail": "A built-in preset with a package name can be excluded through Android VPN. Domain/IP matching also requires its local rule resource; a missing resource disables that traffic rule.",
+    "matchDirectDetail": "Direct can exclude the selected apps from the Android VPN. Domain and IP matching requires the corresponding rule resources to be downloaded.",
     "matchPackageShort": "Package (Android 10+) · domain / IP",
     "matchPackageDetail": "On Android 10+, per-node and Block policies can match the package name. Direct can also exclude the package through system VPN. Domain/IP matching requires its local rule resource.",
     "seg": {
@@ -3094,7 +3094,7 @@
       "reasonDhcpNoPermission": "the current network’s DHCP resolver is unavailable in this app on mobile",
       "listEmpty": "Nothing added yet"
     },
-    "customAppMatchIos": "On iOS, matching uses this app’s domains or IP addresses and requires the corresponding rule resources. Process names apply to desktop; Android package names have no effect on iOS.",
+    "customAppMatchIos": "Matches this app by domain or IP address. Download the corresponding rule resources first.",
     "appRoutingMatchNoteIos": "On iOS, app routing matches known domains or IP addresses and requires the corresponding rule resources. It cannot identify apps or Android package names, or exclude an app from the system VPN."
   },
   "mobileSettings": {

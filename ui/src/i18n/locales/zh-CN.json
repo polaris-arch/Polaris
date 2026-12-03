@@ -3072,7 +3072,7 @@
     "matchCustomDetail": "这项自定义应用未设置 Android 包名。只能按域名或 IP 匹配，所用规则资源需已下载。",
     "matchPresetNoPackageDetail": "此内置预设没有 Android 包名，不能通过包名识别。仅在对应规则资源在位且域名或 IP 命中时生效。",
     "matchDirectShort": "系统 VPN 排除 · 域名 / IP",
-    "matchDirectDetail": "带包名的内置预设可通过 Android 系统 VPN 排除该应用；对应规则资源在位时，还能按域名 / IP 匹配。资源缺失时流量规则失效。",
+    "matchDirectDetail": "直连时，选中的应用可通过 Android 系统 VPN 排除。域名或 IP 匹配需要已下载对应的规则资源。",
     "matchPackageShort": "包名（Android 10+）· 域名 / IP",
     "matchPackageDetail": "Android 10 及以上可按包名识别指定节点和阻断；直连也可通过系统 VPN 排除该包。域名 / IP 匹配需对应规则资源在位。",
     "seg": {
@@ -3094,7 +3094,7 @@
       "reasonDhcpNoPermission": "手机上的应用无法使用当前网络的 DHCP 解析器",
       "listEmpty": "还没有填写"
     },
-    "customAppMatchIos": "iOS 上只按此应用的域名或 IP 匹配；对应规则资源必须在位。进程名供桌面端使用，Android 包名在 iOS 不生效。",
+    "customAppMatchIos": "按应用的域名或 IP 匹配。请先下载对应的规则资源。",
     "appRoutingMatchNoteIos": "iOS 应用分流按已知域名或 IP 匹配，需对应规则资源在位；不能按应用身份或 Android 包名识别，也不将应用排除出系统 VPN。"
   },
   "mobileSettings": {
