@@ -427,7 +427,7 @@ function actionSources(dirsAbs: readonly string[]): ActionSource[] {
   // 两端场景表单的选择器、授权和重试由 app-transactions / platform-settings 的浏览器用例覆盖。
   const browserCovered = [
     join(UI_SRC, 'components/screens/settings/ListEditor.tsx'),
-    join(UI_SRC, 'components/NetworkProfileWifiChoices.tsx'),
+    join(UI_SRC, 'shared/NetworkProfileWifiChoices.tsx'),
   ];
   return out.filter(({ abs }) => !browserCovered.includes(abs)).sort((a, b) => (a.abs < b.abs ? -1 : a.abs > b.abs ? 1 : 0));
 }

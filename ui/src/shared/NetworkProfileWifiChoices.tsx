@@ -1,6 +1,5 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Csel } from '@/components/dialogs/Csel';
 import { isValidSsid } from '@/domain/network-profile';
 import { api } from '@/ipc';
 import type { MacWifiPermissionState, WifiReadIssue } from '@/ipc/api/network-profiles';
@@ -15,13 +14,14 @@ const wifiReadIssueText = {
 
 type WifiChoices = Awaited<ReturnType<typeof api.networkProfile.wifiChoices>> & { canRequestPermission?: boolean };
 
-export function NetworkProfileWifiChoices({ ssids, onSelect, disabled, mobile = false, mac = false, macPermission }: {
+export function NetworkProfileWifiChoices({ ssids, onSelect, disabled, mobile = false, mac = false, macPermission, renderSavedChoices }: {
   ssids: readonly string[];
   onSelect: (ssid: string) => void;
   disabled: boolean;
   mobile?: boolean;
   mac?: boolean;
   macPermission?: MacWifiPermissionState;
+  renderSavedChoices?: (names: readonly string[], label: string, select: (ssid: string) => void) => ReactNode;
 }) {
   const { t } = useTranslation();
   const platform = mobile && typeof document !== 'undefined' ? document.documentElement.dataset.mobileOs : undefined;
@@ -139,15 +139,12 @@ export function NetworkProfileWifiChoices({ ssids, onSelect, disabled, mobile = 
           })}
         </div>
       )}
-      {saved.length > 0 && (mobile ? (
+      {saved.length > 0 && (renderSavedChoices ? renderSavedChoices(saved, savedLabel, selectSaved) : (
         <MobileSelect value="" aria-label={savedLabel} placeholder={savedLabel} className="m-settings-btn np-saved-wifi"
           disabled={disabled} onChange={event => selectSaved(event.currentTarget.value)}>
           {saved.map(ssid => <option key={ssid} value={ssid} dir="auto"
             style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', minInlineSize: 0 }}>{`“${ssid}”`}</option>)}
         </MobileSelect>
-      ) : (
-        <Csel value="" onChange={selectSaved} disabled={disabled} ariaLabel={savedLabel} placeholder={savedLabel}
-          className="np-saved-wifi" options={saved.map(ssid => ({ value: ssid, label: `“${ssid}”` }))} />
       ))}
       {hasReadIssue && (
         <>

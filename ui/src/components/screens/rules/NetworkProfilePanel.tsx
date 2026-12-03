@@ -20,6 +20,7 @@ import {
   type ProfileMatch,
 } from '@/domain/network-profile';
 import { useDialogStore } from '@/components/dialogs/dialog-store';
+import { Csel } from '@/components/dialogs/Csel';
 import { Modal } from '@/components/dialogs/Modal';
 import { InfoIcon } from '@/components/InfoIcon';
 import { NetworkProfileIcon, PlusIcon } from '@/components/Icons';
@@ -29,7 +30,7 @@ import { Spinner, Switch, TextInput } from '../settings/Primitives';
 import { shellPlatformFromDataOs } from '../settings/settings-logic';
 import { useResolvedProbes } from './network-profile-probes';
 import { MatchDot } from './MatchDot';
-import { NetworkProfileWifiChoices } from '@/components/NetworkProfileWifiChoices';
+import { NetworkProfileWifiChoices } from '@/shared/NetworkProfileWifiChoices';
 
 /** 场景列表行的命中态一行（桌面专用排版；圆点本身与移动端共用 `MatchDot`）。 */
 function MatchLine({ match, t }: { match: ProfileMatch; t: TFunction }) {
@@ -435,10 +436,17 @@ function ProfileForm({
 
       <Field label={t('rules.networkProfile.ssids')} tip={t('rules.networkProfile.ssidsHint')} required>
         {mac && <MacWifiPermission status={macPermission} onStatus={setMacPermission} disabled={submitting} />}
-        <NetworkProfileWifiChoices ssids={ssids} disabled={submitting} mac={mac} macPermission={macPermission} onSelect={ssid => {
-          setSsids(current => current.includes(ssid) ? current : [...current, ssid]);
-          touch();
-        }} />
+        <NetworkProfileWifiChoices
+          ssids={ssids} disabled={submitting} mac={mac} macPermission={macPermission}
+          onSelect={ssid => {
+            setSsids(current => current.includes(ssid) ? current : [...current, ssid]);
+            touch();
+          }}
+          renderSavedChoices={(names, label, onChange) => (
+            <Csel value="" onChange={onChange} disabled={submitting} ariaLabel={label} placeholder={label}
+              className="np-saved-wifi" options={names.map(ssid => ({ value: ssid, label: `“${ssid}”` }))} />
+          )}
+        />
         <ListEditor
           value={ssids}
           literalEntries

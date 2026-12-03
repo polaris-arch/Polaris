@@ -493,6 +493,7 @@ const BASELINE: Record<Cat, Set<string>> = {
     'vertical-align',
     'writing-mode', // 48
     'direction',
+    'unicode-bidi', // plaintext: Chrome 48, Safari 11
     'hyphens', // 88
     'tab-size', // 21
     'list-style',

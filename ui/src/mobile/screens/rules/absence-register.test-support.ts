@@ -46,7 +46,7 @@ export const RULES_PARITY: ScreenParityRegister = {
     // 网络场景表单里的清单编辑器（Wi-Fi 名称）。它**不是**原语：自己渲染屏级文案
     // （`settings.listImportHint`，批量导入的格式说明）⇒ 按 ⓪ 组判据进内容块面，块在 blocks 面逐个判。
     'ui/src/components/screens/settings/ListEditor.tsx',
-    'ui/src/components/NetworkProfileWifiChoices.tsx',
+    'ui/src/shared/NetworkProfileWifiChoices.tsx',
   ],
   sharedPrimitives: [
     'ui/src/components/Fold.tsx',
