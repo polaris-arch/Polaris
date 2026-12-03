@@ -10,7 +10,7 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { inflateRawSync } from 'node:zlib';
 import { digest, requireGraph as demand } from './source-graph.mjs';
-import { RELEASE_TARGETS, validateReleaseContract } from './release-consumer.mjs';
+import { publicBytes, RELEASE_TARGETS, validateReleaseContract } from './release-consumer.mjs';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 export const CONTRACT_PATH = 'scripts/desktop-core/release-contract.json';
@@ -89,19 +89,38 @@ export function generated(root = ROOT) {
   return { 'src-tauri/core-manifest.json': manifest, NOTICE: notice };
 }
 
-// Native rows, legal texts and producer come from the native asset index kept in
-// the publisher audit artifact named by the release body; asset identities from
-// the release API; source facts from the tagged tree. App-owned fields stay as committed.
-async function importRelease(tag) {
-  const release = api(`releases/tags/${tag}`);
+const INDEX_NAME = 'polaris-upstream-native-assets.json';
+const INDEX_LIMIT = 32 << 20; // Core publisher's native index size limit.
+
+// Prefer the published index. A present but invalid asset must not fall back.
+export async function readReleaseIndex(release, tag, read = publicBytes, github = gh) {
+  demand(release.draft === false && release.tag_name === tag, 'Expected a published Core release for this tag');
+  const indexes = release.assets.filter((asset) => asset.name === INDEX_NAME);
+  demand(indexes.length <= 1, 'Duplicate Release native asset index');
+  if (indexes.length === 1) {
+    const { state, size, digest: checksum, browser_download_url: url } = indexes[0];
+    demand(state === 'uploaded' && Number.isSafeInteger(size) && size > 0 && size <= INDEX_LIMIT
+      && /^sha256:[a-f0-9]{64}$/.test(checksum)
+      && url === `https://github.com/${REPO}/releases/download/${tag}/${INDEX_NAME}`,
+    'Release native asset index metadata differs');
+    const raw = await read(url, size, true);
+    demand(raw.length === size && `sha256:${digest(raw)}` === checksum, 'Release native asset index bytes differ');
+    return raw;
+  }
+
   const run = /^Audit: https:\/\/github\.com\/polaris-arch\/sing-box-polaris\/actions\/runs\/([0-9]+)$/m.exec(release.body)?.[1];
-  const audit = run && api(`actions/runs/${run}/artifacts`).artifacts.filter((a) => a.name === 'github-release-publication-audit');
+  const audit = run && JSON.parse(github(`actions/runs/${run}/artifacts`)).artifacts
+    .filter((artifact) => artifact.name === 'github-release-publication-audit' && !artifact.expired);
   demand(audit?.length === 1, 'Release publisher audit artifact missing');
-  // Loaded here so verify-packaging's import of generated() keeps its dependency set.
-  const { parseZipEntries } = await import('../verify-apk.mjs'), zip = gh(`actions/artifacts/${audit[0].id}/zip`);
-  const member = parseZipEntries(zip).get('polaris-upstream-native-assets.json');
+  // Keep the legacy ZIP parser lazy for packaging's import of generated().
+  const { parseZipEntries } = await import('../verify-apk.mjs'), zip = github(`actions/artifacts/${audit[0].id}/zip`);
+  const member = parseZipEntries(zip).get(INDEX_NAME);
   demand(member?.method === 8, 'Publisher audit native asset index missing');
-  const raw = inflateRawSync(zip.subarray(member.dataOffset, member.dataOffset + member.compressedSize));
+  return inflateRawSync(zip.subarray(member.dataOffset, member.dataOffset + member.compressedSize), { maxOutputLength: INDEX_LIMIT });
+}
+
+async function importRelease(tag) {
+  const release = api(`releases/tags/${tag}`), raw = await readReleaseIndex(release, tag);
   const index = JSON.parse(raw), { version, tagObject, sourceCommit, sourceTree } = index;
   demand(index.schema === 'polaris-upstream-native-assets-v1' && index.repository === REPO && index.tag === tag,
     'Native asset index differs from the release');

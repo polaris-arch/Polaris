@@ -14,6 +14,7 @@ import { digest, desktopSourceGoVersion } from './source-graph.mjs';
 import { consumeRelease, verifyPackagedRelease, RELEASE_TARGETS, validateReleaseContract, releasePayloadMembers, publicBytes, verifyReleaseCore, releaseSingTunDependency, releaseInstallationContract, UPSTREAM_INSTALLATION_DOMAIN } from './release-consumer.mjs';
 import { selectedCoreManifest } from '../lib/core-identity.mjs';
 import { upstreamMetadata, upstreamPayloadPins, contractPublicAssets } from './upstream-release.mjs';
+import { readReleaseIndex } from './import-release.mjs';
 // Frozen G4 source coordinates, with synthetic payloads only. These tests do
 // not assert that a release exists or that any native artifact has passed.
 const hash = 'a'.repeat(64), commit = '55300c55560bcc604fd9675c5526b5713db81cc1',
@@ -502,4 +503,32 @@ test('patch syntax never substitutes for complete release identity or matching r
     const { contract } = fixture(version); mutate(contract);
     assert.throws(() => validateReleaseContract(contract));
   }
+});
+
+test('Core import prefers the verified Release index and only falls back when absent', async () => {
+  const tag = 'v1.15.0-polaris-alpha.16.5', name = 'polaris-upstream-native-assets.json';
+  const raw = Buffer.from('{"schema":"polaris-upstream-native-assets-v1"}');
+  const url = `https://github.com/polaris-arch/sing-box-polaris/releases/download/${tag}/${name}`;
+  const asset = { name, state: 'uploaded', size: raw.length, digest: `sha256:${digest(raw)}`, browser_download_url: url };
+  const release = { draft: false, tag_name: tag, body: 'Audit: https://github.com/polaris-arch/sing-box-polaris/actions/runs/42', assets: [asset] };
+  const read = async (...args) => {
+    assert.deepEqual(args, [url, raw.length, true]);
+    return raw;
+  };
+  const noAudit = () => assert.fail('a present index must not use Actions audit');
+  assert.deepEqual(await readReleaseIndex(release, tag, read, noAudit), raw);
+  await assert.rejects(readReleaseIndex({ ...release, assets: [asset, asset] }, tag, read, noAudit), /Duplicate/);
+  await assert.rejects(readReleaseIndex(release, tag, async () => Buffer.alloc(raw.length), noAudit), /bytes differ/);
+  await assert.rejects(readReleaseIndex({ ...release, draft: true }, tag, read, noAudit), /published Core release/);
+
+  const paths = [];
+  const github = (path) => {
+    paths.push(path);
+    return path.endsWith('/zip')
+      ? fixtureZip([{ name, data: raw, method: 8 }])
+      : JSON.stringify({ artifacts: [{ name: 'github-release-publication-audit', id: 17, expired: false }] });
+  };
+  const legacy = { ...release, assets: [] };
+  assert.deepEqual(await readReleaseIndex(legacy, tag, () => assert.fail('legacy release has no public index'), github), raw);
+  assert.deepEqual(paths, ['actions/runs/42/artifacts', 'actions/artifacts/17/zip']);
 });
