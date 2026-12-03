@@ -53,6 +53,22 @@ const control = window.__platformSettings = { bootReads: 0, bootWrites: [], back
   passwordReads: [], skipCalls: [], writes: [], boot: true, installedReads: 0, saves: [],
   updateChecks: 0, updateProgressReads: 0, iosSourceReads: 0, openedUpdateDestinations: [],
   orientation: false, orientationReads: 0, orientationWrites: [], changeLanguage: syncLanguageChoice, dismissTop };
+control.resume = () => {
+  window.dispatchEvent(new Event('blur'));
+  Object.defineProperty(document, 'hidden', { configurable: true, value: true });
+  document.dispatchEvent(new Event('visibilitychange'));
+  delete document.hidden;
+  document.dispatchEvent(new Event('visibilitychange'));
+  window.dispatchEvent(new Event('focus'));
+};
+const readWifiChoices = async names => {
+  control.wifiChoiceReads++;
+  if (control.holdWifiRead) {
+    control.holdWifiRead = false;
+    await new Promise(resolve => { control.releaseWifiRead = resolve; });
+  }
+  return names;
+};
 if (query.has('vpnSettingsBridge')) {
   control.vpnSettingsRequests = [];
   window.polarisVpnSettings = {
@@ -108,10 +124,9 @@ if (query.has('wifiFixture')) {
   initial.networkProfiles = [{ id: 'office', name: 'Office', enabled: true, match: { ssids: [' Office Wi-Fi '] } }];
   control.wifiRequests = 0;
   control.wifiChoiceReads = 0;
-  api.networkProfile.wifiChoices = async () => {
-    control.wifiChoiceReads++;
-    return { connected: ['  Current  ', '  Current  '], saved: ['  Current  ', ' current ', 'و'.repeat(16), ' current ', 'x'.repeat(33)] };
-  };
+  api.networkProfile.wifiChoices = () => readWifiChoices(control.wifiChoices ?? {
+    connected: ['  Current  ', '  Current  '], saved: ['  Current  ', ' current ', 'و'.repeat(16), ' current ', 'x'.repeat(33)],
+  });
   control.stageWifiName = () => {
     useStagedConfigStore.setState({ enabled: true });
     useStagedConfigStore.getState().stage({
@@ -138,12 +153,9 @@ if (query.has('firstWifiProfile')) {
     if (!checkOnly && control.allowWifiRequest) control.wifiGranted = true;
     return { granted: control.wifiGranted };
   };
-  api.networkProfile.wifiChoices = async () => {
-    control.wifiChoiceReads++;
-    return control.wifiChoices ?? {
-      connected: [], saved: [], ...(control.wifiGranted ? {} : { connectedIssue: 'accessDenied' }),
-    };
-  };
+  api.networkProfile.wifiChoices = () => readWifiChoices(control.wifiChoices ?? {
+    connected: [], saved: [], ...(control.wifiGranted ? {} : { connectedIssue: 'accessDenied' }),
+  });
   api.networkProfile.openWifiLocationSettings = async () => {
     if (++control.wifiSettings === 1) throw new Error('Android Settings is unavailable');
   };
@@ -155,19 +167,25 @@ if (query.get('page') === 'desktop-wifi') {
   control.macPermission = 'notDetermined';
   control.macReads = [];
   control.macSettings = 0;
+  control.wifiChoiceReads = 0;
   api.networkProfile.requestWifiPermission = async checkOnly => {
     control.macReads.push(checkOnly);
     if (!checkOnly) control.macPermission = 'denied';
     if (control.macPermission === 'ipcError') throw new Error('Location status read failed');
-    return { state: control.macPermission };
+    const state = control.macPermission;
+    if (control.holdMacRead) {
+      control.holdMacRead = false;
+      await new Promise(resolve => { control.releaseMacRead = resolve; });
+    }
+    return { state };
   };
   api.networkProfile.openWifiLocationSettings = async () => {
     control.macSettings++;
     if (control.macSettings === 1) throw new Error('System Settings is unavailable');
   };
-  api.networkProfile.wifiChoices = async () => control.wifiChoices ?? {
+  api.networkProfile.wifiChoices = () => readWifiChoices(control.wifiChoices ?? {
     connected: control.macNetwork ? [control.macNetwork] : [], saved: [],
-  };
+  });
 }
 let saved = initial;
 let configChanged;
@@ -681,7 +699,7 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile platform setti
         const control = (window as any).__platformSettings;
         control.macPermission = next;
         control.macNetwork = name;
-        window.dispatchEvent(new Event('focus'));
+        control.resume();
       }, [state, network]);
       await allow.waitFor();
       expect((await reads()).every(Boolean)).toBe(true);
@@ -723,6 +741,31 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile platform setti
       expect(await retry.count()).toBe(0);
       expect(await dialog.getByRole('textbox', { name: 'Wi-Fi names' }).count()).toBe(0);
       await dialog.getByRole('button', { name: '“Office Wi-Fi”' }).click();
+      expect(await dialog.getByRole('textbox', { name: 'Wi-Fi names' }).inputValue()).toBe('Office Wi-Fi');
+      expect((await reads()).filter(value => !value)).toHaveLength(1);
+
+      await advance('authorized', 'Previous Wi-Fi');
+      const previousWifi = dialog.getByRole('button', { name: '“Previous Wi-Fi”', exact: true });
+      await previousWifi.waitFor();
+      await page.evaluate('window.__platformSettings.holdMacRead = true');
+      await advance('restricted');
+      await page.waitForFunction('window.__platformSettings.releaseMacRead');
+      await previousWifi.click({ force: true });
+      expect(await dialog.getByRole('textbox', { name: 'Wi-Fi names' }).count()).toBe(1);
+      await page.evaluate('window.__platformSettings.holdWifiRead = true');
+      await advance('authorized', 'Earlier Wi-Fi');
+      await page.waitForFunction('window.__platformSettings.releaseWifiRead');
+      await previousWifi.click({ force: true });
+      expect(await dialog.getByRole('textbox', { name: 'Wi-Fi names' }).count()).toBe(1);
+      await advance('authorized', 'Current Wi-Fi');
+      await dialog.getByRole('button', { name: '“Current Wi-Fi”' }).waitFor();
+      await page.evaluate(async () => {
+        (window as any).__platformSettings.releaseWifiRead();
+        (window as any).__platformSettings.releaseMacRead();
+        await new Promise(resolve => requestAnimationFrame(() => resolve(undefined)));
+      });
+      expect(await dialog.getByRole('button', { name: '“Earlier Wi-Fi”' }).count()).toBe(0);
+      expect(await dialog.getByText('contact your device administrator', { exact: false }).count()).toBe(0);
       expect(await dialog.getByRole('textbox', { name: 'Wi-Fi names' }).inputValue()).toBe('Office Wi-Fi');
       expect((await reads()).filter(value => !value)).toHaveLength(1);
     } finally { await page.close(); }
@@ -772,6 +815,13 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile platform setti
       expect(await empty.count()).toBe(0);
       expect(await form.getByRole('textbox', { name: 'Wi-Fi names' }).inputValue()).toBe('Office Wi-Fi');
       expect(await page.evaluate(() => (window as any).__platformSettings.macReads)).toEqual([]);
+      await page.evaluate(() => {
+        const control = (window as any).__platformSettings;
+        control.wifiChoices = { connected: ['After Settings'], saved: [] };
+        control.resume();
+      });
+      await form.getByRole('button', { name: '“After Settings”' }).waitFor();
+      expect(await form.getByRole('textbox', { name: 'Wi-Fi names' }).inputValue()).toBe('Office Wi-Fi');
     } finally { await page.close(); }
   }, 20_000);
 
@@ -848,6 +898,18 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile platform setti
       await saved.tap();
       expect(await sheet.getByRole('option').allTextContents()).toEqual(['“ current ”', `“${'و'.repeat(16)}”`]);
       expect(await sheet.evaluate(group => group.scrollWidth <= group.clientWidth)).toBe(true);
+      await page.evaluate(() => {
+        const control = (window as any).__platformSettings;
+        control.holdWifiRead = true;
+        control.resume();
+      });
+      await page.waitForFunction('window.__platformSettings.releaseWifiRead');
+      expect(await sheet.evaluate(dialog => dialog.contains(document.activeElement))).toBe(true);
+      await page.evaluate(async () => {
+        (window as any).__platformSettings.releaseWifiRead();
+        await new Promise(resolve => requestAnimationFrame(() => resolve(undefined)));
+      });
+      expect(await sheet.evaluate(dialog => dialog.contains(document.activeElement))).toBe(true);
       await page.keyboard.press('Escape');
       await sheet.waitFor({ state: 'detached' });
       expect(await wifi.count()).toBe(2);
@@ -865,12 +927,35 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile platform setti
       expect(await wifi.evaluateAll(inputs => inputs.map(input => (input as HTMLInputElement).value)))
         .toEqual(['  Current  ', '   ', ' current ']);
       await saved.tap();
-      await sheet.getByRole('option', { name: /و/ }).tap();
+      await sheet.getByRole('option', { name: /و/ }).focus();
+      await page.evaluate(() => {
+        const control = (window as any).__platformSettings;
+        control.wifiChoices = { connected: ['  Current  '], saved: [] };
+        control.resume();
+      });
       await sheet.waitFor({ state: 'detached' });
       expect(await saved.count()).toBe(0);
-      await page.waitForFunction(() => document.activeElement?.getAttribute('aria-label') === 'Wi-Fi names');
+      await page.waitForFunction(() => document.activeElement?.getAttribute('role') === 'group' &&
+        document.activeElement?.getAttribute('aria-label') === 'Wi-Fi names');
+      expect(await wifi.count()).toBe(3);
+
+      const name = form.locator('#mnp-name');
+      await name.focus();
+      await page.evaluate(() => {
+        const control = (window as any).__platformSettings;
+        delete control.wifiChoices;
+        control.resume();
+      });
+      await saved.waitFor();
+      await page.evaluate(() => {
+        const control = (window as any).__platformSettings;
+        control.wifiChoices = { connected: ['  Current  '], saved: [] };
+        control.resume();
+      });
+      await saved.waitFor({ state: 'detached' });
+      expect(await name.evaluate(input => input === document.activeElement)).toBe(true);
       expect(await page.evaluate('window.__platformSettings.wifiRequests')).toBe(2);
-      expect(await page.evaluate('window.__platformSettings.wifiChoiceReads')).toBe(1);
+      expect(await page.evaluate('window.__platformSettings.wifiChoiceReads')).toBe(5);
     } finally { await page.close(); }
   }, 12_000);
 
@@ -954,6 +1039,28 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile platform setti
       await empty.waitFor();
       expect(await allow.count()).toBe(0);
       expect(await form.getByRole('textbox', { name: 'Wi-Fi names' }).inputValue()).toBe('Office Wi-Fi');
+      const beforeReturn = await counts();
+      await name.fill('Keep the second draft');
+      await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+      expect(await counts()).toEqual(beforeReturn);
+      await page.evaluate(() => {
+        const control = (window as any).__platformSettings;
+        control.wifiGranted = false;
+        control.wifiChoices = { connected: [], saved: [], connectedIssue: 'accessDenied' };
+        control.resume();
+      });
+      await allow.waitFor();
+      expect(await counts()).toEqual({ reads: beforeReturn.reads + 1, requests: [...beforeReturn.requests, true] });
+      await page.evaluate(() => {
+        const control = (window as any).__platformSettings;
+        control.wifiGranted = true;
+        control.wifiChoices = { connected: ['After external Settings'], saved: [] };
+        control.resume();
+      });
+      await form.getByRole('button', { name: '“After external Settings”' }).waitFor();
+      expect(await counts()).toEqual({ reads: beforeReturn.reads + 2, requests: [...beforeReturn.requests, true] });
+      expect(await name.inputValue()).toBe('Keep the second draft');
+      expect(await form.getByRole('textbox', { name: 'Wi-Fi names' }).inputValue()).toBe('Office Wi-Fi');
     } finally { await page.close(); }
   }, 15_000);
 
@@ -963,11 +1070,26 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile platform setti
       await page.goto(origin + '/__platform-settings?os=ios&page=duo-detail&wifiFixture');
       await page.getByRole('button', { name: 'Routing', exact: true }).tap();
       await page.getByRole('tab', { name: 'Networks 1', exact: true }).tap();
+      await page.evaluate(() => Object.assign((window as any).__platformSettings, {
+        holdWifiRead: true, wifiChoices: { connected: ['Earlier iOS Wi-Fi'], saved: [] },
+      }));
       await page.getByRole('button', { name: 'New profile', exact: true }).tap();
       const form = page.getByRole('dialog', { name: 'New network profile', exact: true });
       const connected = form.getByRole('group', { name: 'Connected Wi-Fi' });
       const connect = connected.getByRole('button', { name: /Current/ });
+      await page.waitForFunction('window.__platformSettings.releaseWifiRead');
+      await page.evaluate(() => {
+        const control = (window as any).__platformSettings;
+        delete control.wifiChoices;
+        control.resume();
+      });
       await connect.waitFor();
+      await page.evaluate(async () => {
+        (window as any).__platformSettings.releaseWifiRead();
+        await new Promise(resolve => requestAnimationFrame(() => resolve(undefined)));
+      });
+      expect(await form.getByRole('button', { name: '“Earlier iOS Wi-Fi”' }).count()).toBe(0);
+      expect(await page.evaluate('window.__platformSettings.wifiChoiceReads')).toBe(2);
       expect(await connected.evaluate(group => {
         const caption = group.firstElementChild!;
         const heading = group.closest('.m-form-row')!.querySelector('.m-form-label')!;

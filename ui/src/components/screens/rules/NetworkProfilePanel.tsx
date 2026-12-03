@@ -30,7 +30,7 @@ import { Spinner, Switch, TextInput } from '../settings/Primitives';
 import { shellPlatformFromDataOs } from '../settings/settings-logic';
 import { useResolvedProbes } from './network-profile-probes';
 import { MatchDot } from './MatchDot';
-import { NetworkProfileWifiChoices } from '@/shared/NetworkProfileWifiChoices';
+import { NetworkProfileWifiChoices, useWifiForegroundRefresh, type MacWifiPermissionRead } from '@/shared/NetworkProfileWifiChoices';
 
 /** 场景列表行的命中态一行（桌面专用排版；圆点本身与移动端共用 `MatchDot`）。 */
 function MatchLine({ match, t }: { match: ProfileMatch; t: TFunction }) {
@@ -248,43 +248,40 @@ const MAC_WIFI_PERMISSION_HELP = {
 
 function MacWifiPermission({ status, onStatus, disabled }: {
   status?: MacWifiPermissionState;
-  onStatus: (status: MacWifiPermissionState) => void;
+  onStatus: (result: MacWifiPermissionRead) => void;
   disabled: boolean;
 }) {
   const { t } = useTranslation();
   const [action, setAction] = useState<'request' | 'settings' | 'retry'>();
   const [settingsFailed, setSettingsFailed] = useState(false);
-  const attempt = useRef({ id: 0, checking: false, asking: false });
+  const attempt = useRef({ id: 0, asking: false });
+  const settingsReturn = useRef(false);
   const read = useCallback(async (ask: boolean) => {
     const current = attempt.current;
-    if (current.asking || (!ask && current.checking)) return;
+    if (current.asking) return;
     const id = ++current.id;
-    current.checking = true;
     current.asking = ask;
+    const isCurrent = () => id === attempt.current.id;
+    let status: MacWifiPermissionState = 'readFailed';
     try {
       const result = await api.networkProfile.requestWifiPermission(!ask);
-      if (id === attempt.current.id) onStatus(result?.state ?? 'readFailed');
+      status = result?.state ?? 'readFailed';
     } catch {
-      if (id === attempt.current.id) onStatus('readFailed');
-    } finally {
-      if (id === attempt.current.id) {
-        current.checking = false;
-        current.asking = false;
-      }
+      // Unavailable authorization status can be retried from the editor.
     }
+    if (!isCurrent()) return;
+    current.asking = false;
+    onStatus({ status, isCurrent });
   }, [onStatus]);
 
+  const recheck = useCallback(() => { void read(false); }, [read]);
   useEffect(() => {
-    const refresh = () => { if (!document.hidden) void read(false); };
-    refresh();
-    window.addEventListener('focus', refresh);
-    document.addEventListener('visibilitychange', refresh);
+    recheck();
     return () => {
-      attempt.current = { id: attempt.current.id + 1, checking: false, asking: false };
-      window.removeEventListener('focus', refresh);
-      document.removeEventListener('visibilitychange', refresh);
+      attempt.current = { id: attempt.current.id + 1, asking: false };
     };
-  }, [read]);
+  }, [recheck]);
+  useWifiForegroundRefresh(recheck, true, settingsReturn);
 
   if (!status || status === 'authorized') return null;
   const actionForStatus = status === 'notDetermined' ? 'request'
@@ -296,11 +293,13 @@ function MacWifiPermission({ status, onStatus, disabled }: {
     try {
       if (actionForStatus === 'settings') {
         setSettingsFailed(false);
+        settingsReturn.current = true;
         await api.networkProfile.openWifiLocationSettings();
       } else {
         await read(actionForStatus === 'request');
       }
     } catch {
+      settingsReturn.current = false;
       setSettingsFailed(true);
     } finally {
       setAction(undefined);
@@ -345,7 +344,7 @@ function ProfileForm({
   const [id] = useState(() => base?.id ?? `np-${crypto.randomUUID()}`);
   const [name, setName] = useState(base?.name ?? '');
   const [ssids, setSsids] = useState<string[]>(() => [...(base?.match?.ssids ?? [])]);
-  const [macPermission, setMacPermission] = useState<MacWifiPermissionState>();
+  const [macPermission, setMacPermission] = useState<MacWifiPermissionRead>();
   const mac = shellPlatformFromDataOs() === 'mac';
   const pendingSsid = useRef<(() => void) | null>(null);
   const [enabled, setEnabled] = useState(base?.enabled ?? true);
@@ -435,7 +434,7 @@ function ProfileForm({
       </Field>
 
       <Field label={t('rules.networkProfile.ssids')} tip={t('rules.networkProfile.ssidsHint')} required>
-        {mac && <MacWifiPermission status={macPermission} onStatus={setMacPermission} disabled={submitting} />}
+        {mac && <MacWifiPermission status={macPermission?.status} onStatus={setMacPermission} disabled={submitting} />}
         <NetworkProfileWifiChoices
           ssids={ssids} disabled={submitting} mac={mac} macPermission={macPermission}
           onSelect={ssid => {

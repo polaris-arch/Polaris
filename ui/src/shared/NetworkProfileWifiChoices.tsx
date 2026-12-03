@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { isValidSsid } from '@/domain/network-profile';
 import { api } from '@/ipc';
@@ -12,7 +12,35 @@ const wifiReadIssueText = {
   locationDisabled: 'rules.networkProfile.wifiLocationDisabled',
 } as const satisfies Record<WifiReadIssue, string>;
 
-type WifiChoices = Awaited<ReturnType<typeof api.networkProfile.wifiChoices>> & { canRequestPermission?: boolean };
+type WifiChoices = Awaited<ReturnType<typeof api.networkProfile.wifiChoices>> & {
+  canRequestPermission?: boolean;
+  isCurrent: () => boolean;
+};
+
+export type MacWifiPermissionRead = { status: MacWifiPermissionState; isCurrent: () => boolean };
+
+export function useWifiForegroundRefresh(refresh: () => void, enabled = true, settingsReturn?: { current: boolean }) {
+  useEffect(() => {
+    if (!enabled) return;
+    let away = document.hidden;
+    const leave = () => { away = true; };
+    const resume = () => {
+      if (document.hidden || (!away && !settingsReturn?.current)) return;
+      away = false;
+      if (settingsReturn) settingsReturn.current = false;
+      refresh();
+    };
+    const visibility = () => { if (document.hidden) leave(); else resume(); };
+    window.addEventListener('blur', leave);
+    window.addEventListener('focus', resume);
+    document.addEventListener('visibilitychange', visibility);
+    return () => {
+      window.removeEventListener('blur', leave);
+      window.removeEventListener('focus', resume);
+      document.removeEventListener('visibilitychange', visibility);
+    };
+  }, [enabled, refresh, settingsReturn]);
+}
 
 export function NetworkProfileWifiChoices({ ssids, onSelect, disabled, mobile = false, mac = false, macPermission, renderSavedChoices }: {
   ssids: readonly string[];
@@ -20,18 +48,25 @@ export function NetworkProfileWifiChoices({ ssids, onSelect, disabled, mobile = 
   disabled: boolean;
   mobile?: boolean;
   mac?: boolean;
-  macPermission?: MacWifiPermissionState;
+  macPermission?: MacWifiPermissionRead;
   renderSavedChoices?: (names: readonly string[], label: string, select: (ssid: string) => void) => ReactNode;
 }) {
   const { t } = useTranslation();
   const platform = mobile && typeof document !== 'undefined' ? document.documentElement.dataset.mobileOs : undefined;
   const android = platform === 'android';
   const [choices, setChoices] = useState<WifiChoices | 'loading' | 'failed'>('loading');
-  const [retry, setRetry] = useState(0);
+  const [revision, setRevision] = useState(0);
+  const requested = useRef(0);
+  const refresh = useCallback(() => setRevision(++requested.current), []);
   const [permissionRequest, setPermissionRequest] = useState<'pending' | 'denied' | 'failed' | null>(null);
   const [settingsFailed, setSettingsFailed] = useState(false);
   const recheckOnReturn = useRef(false);
   const field = useRef<HTMLDivElement>(null);
+  const lastFocused = useRef<Element | null>(null);
+  const focusBeforePublish = useRef<Element | null>(null);
+  const restoreFieldFocus = useCallback(() => {
+    if (document.activeElement === document.body) field.current?.focus({ preventScroll: true });
+  }, []);
   const buttonClass = mobile ? 'm-settings-btn' : 'btn ghost sm';
   const available = typeof choices === 'object' ? choices : null;
   const canRequestPermission = available?.canRequestPermission === true;
@@ -49,48 +84,48 @@ export function NetworkProfileWifiChoices({ ssids, onSelect, disabled, mobile = 
     ? permissionHint : wifiReadIssueText[available.connectedIssue]);
   const savedIssue = platform !== 'ios' && available?.savedIssue;
   const hasReadIssue = choices === 'failed' || connectedIssue || savedIssue;
-  const macAuthorized = macPermission === 'authorized';
-  const macChecked = !mac || macPermission !== undefined;
+  const macAuthorized = macPermission?.status === 'authorized';
+  const macChecked = !mac || macPermission?.status !== undefined;
 
   useEffect(() => {
-    if (mac && macPermission === undefined) return;
+    if (!macChecked) return;
     let active = true;
-    setChoices('loading');
+    const current = () => active && revision === requested.current && (macPermission?.isCurrent() ?? true);
+    if (!current()) return;
+    setChoices(previous => typeof previous === 'object' ? previous : 'loading');
+    const publish = (next: WifiChoices | 'failed') => {
+      const previous = lastFocused.current;
+      focusBeforePublish.current = previous === document.activeElement ? previous : null;
+      setChoices(next);
+    };
     api.networkProfile.wifiChoices().then(async result => {
-      if (!active) return;
+      if (!current()) return;
       if (android && result.connectedIssue === 'accessDenied') {
         const permission = await api.networkProfile.requestWifiPermission(true).catch(() => null);
-        if (active) setChoices({ ...result, canRequestPermission: permission?.granted === false });
+        if (current()) publish({ ...result, canRequestPermission: permission?.granted === false, isCurrent: current });
       } else {
-        setChoices(result);
+        publish({ ...result, isCurrent: current });
       }
     }).catch(() => {
-      if (active) setChoices('failed');
+      if (current()) publish('failed');
     });
     return () => { active = false; };
-  }, [retry, mac, macPermission, android]);
+  }, [revision, macChecked, macPermission, android]);
 
-  useEffect(() => {
-    if (!android) return;
-    const refreshOnReturn = () => {
-      if (!recheckOnReturn.current || document.visibilityState !== 'visible') return;
-      recheckOnReturn.current = false;
-      setRetry(current => current + 1);
-    };
-    window.addEventListener('focus', refreshOnReturn);
-    document.addEventListener('visibilitychange', refreshOnReturn);
-    return () => {
-      window.removeEventListener('focus', refreshOnReturn);
-      document.removeEventListener('visibilitychange', refreshOnReturn);
-    };
-  }, [android]);
+  useLayoutEffect(() => {
+    const previous = focusBeforePublish.current;
+    focusBeforePublish.current = null;
+    if (previous && !previous.isConnected) restoreFieldFocus();
+  }, [choices, restoreFieldFocus]);
+
+  useWifiForegroundRefresh(refresh, !mac, android ? recheckOnReturn : undefined);
 
   const requestPermission = async () => {
     setPermissionRequest('pending');
     try {
       const { granted } = await api.networkProfile.requestWifiPermission();
       setPermissionRequest(granted ? null : 'denied');
-      if (granted) setRetry(current => current + 1);
+      if (granted) refresh();
     } catch {
       setPermissionRequest('failed');
     }
@@ -109,15 +144,15 @@ export function NetworkProfileWifiChoices({ ssids, onSelect, disabled, mobile = 
   };
 
   const selectSaved = (ssid: string) => {
+    if (!available?.isCurrent()) return;
     onSelect(ssid);
     // The last selection removes its trigger. Retain a focus target in the Wi-Fi field.
-    if (saved.length === 1) requestAnimationFrame(() => {
-      if (document.activeElement === document.body) field.current?.focus({ preventScroll: true });
-    });
+    if (saved.length === 1) requestAnimationFrame(restoreFieldFocus);
   };
 
   return (
     <div ref={field} role="group" aria-label={t('rules.networkProfile.ssids')} tabIndex={-1}
+      onFocusCapture={(event) => { lastFocused.current = event.target; }}
       style={{ display: 'grid', justifyItems: 'start', gap: 'var(--sp-1)', minInlineSize: 0 }}>
       {choices === 'loading' && macChecked && <p role="status">{t('common.loading')}</p>}
       {available && !hasReadIssue && connected.length === 0 && knownSaved.length === 0 && (!mac || macAuthorized) &&
@@ -130,7 +165,8 @@ export function NetworkProfileWifiChoices({ ssids, onSelect, disabled, mobile = 
             const added = ssids.includes(ssid);
             return (
               <button type="button" className={buttonClass} key={ssid} disabled={disabled}
-                aria-disabled={added || undefined} onClick={() => { if (!added) onSelect(ssid); }}
+                aria-disabled={added || !available?.isCurrent() || undefined}
+                onClick={() => { if (!added && available?.isCurrent()) onSelect(ssid); }}
                 style={{ maxWidth: '100%', whiteSpace: 'normal', textAlign: 'start', opacity: added ? 0.6 : undefined }}>
                 <bdi style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{`“${ssid}”`}</bdi>
                 {added && <span> {t('rules.networkProfile.wifiAlreadyAdded')}</span>}
@@ -161,7 +197,7 @@ export function NetworkProfileWifiChoices({ ssids, onSelect, disabled, mobile = 
               {t('rules.networkProfile.wifiPermission')}
             </button>
           ) : (
-            <button type="button" className={buttonClass} disabled={disabled} onClick={() => setRetry(current => current + 1)}>
+            <button type="button" className={buttonClass} disabled={disabled} onClick={refresh}>
               {t('common.retry')}
             </button>
           )}
