@@ -65,7 +65,7 @@ describe('内核信息与只读诊断', () => {
     expect(nodes(CoreInfoCard({ info: null })).find(n => typeof n.props.onClick === 'function')?.props.disabled).toBe(true);
   });
   it.each([
-    ['present', '配套内核已核验'], ['absent', '配套内核未安装'],
+    ['present', '配套内核已核验'], ['absent', '尚未在助手中登记'],
     ['invalid', '配套内核核验失败'], ['unavailable', '未能核验配套内核'],
   ] as const)('明确 %s 核验对象，完整身份只出现在默认关闭的诊断内', (state, label) => {
     const markup = renderToStaticMarkup(<CoreInfoCard info={FULL} selectedCore={{ ...selectedCore, state }} />);

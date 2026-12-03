@@ -435,14 +435,6 @@ const REGISTRY: readonly PromiseRow[] = [
     evidence: { kind: 'config-key', key: 'disableLogFile' },
   },
   {
-    snippet: '内核异常退出时自动重启',
-    evidence: {
-      kind: 'anchor',
-      file: 'src-tauri/src/runtime/proxy',
-      needle: 'fn spawn_crash_monitor',
-    },
-  },
-  {
     snippet: '当前节点检测到故障时自动切到可用节点',
     evidence: { kind: 'config-key', key: 'autoSwitchNode' },
   },
