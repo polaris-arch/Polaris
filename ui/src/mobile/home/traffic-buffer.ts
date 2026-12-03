@@ -107,11 +107,13 @@ export function pushIosTrafficHistory(buf: TrafficBuffer, update: IosTrafficHist
   if (!Number.isSafeInteger(nowMonotonicMs) || nowMonotonicMs < 0) return buf;
   const sameMeasurement = iosMeasurementEpoch === buf.iosMeasurementEpoch;
   if (sameMeasurement && buf.generation !== undefined && generation < buf.generation) return buf;
-  const source = sameMeasurement && generation === buf.generation ? buf.iosSource : undefined;
+  // A verified provider source owns the cumulative totals across host attachment changes.
+  const source = buf.iosSource;
   const sameSource = source?.epoch === sourceEpoch;
   if (source && (nowMonotonicMs < source.nowMonotonicMs ||
       (!sameSource && nowMonotonicMs === source.nowMonotonicMs))) return buf;
-  let next = sameSource ? buf : { ...EMPTY_TRAFFIC_BUFFER, generation, iosMeasurementEpoch };
+  let next = sameSource && sameMeasurement && generation === buf.generation
+    ? buf : { ...(sameSource ? buf : EMPTY_TRAFFIC_BUFFER), generation, iosMeasurementEpoch };
   let lastSequence = sameSource ? source.lastSequence : undefined;
   for (const sample of samples) {
     const { sequence, monotonicMs, observedAtMs, totalUpload, totalDownload, reprime } = sample;

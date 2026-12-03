@@ -654,9 +654,10 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile picker and mea
       await page.goto(origin + '/__network');
       await page.waitForFunction(() => !!(window as any).__networkTest.topics.stats);
       await page.evaluate(() => (window as any).__networkTest.setStatus({ running: true, mainGeneration: 7, startTime: 123 }));
-      const emit = (nowMonotonicMs: number, rows: number[][], sourceEpoch = 'provider-a') =>
-        page.evaluate(({ nowMonotonicMs, rows, sourceEpoch }) => {
+      const emit = (nowMonotonicMs: number, rows: number[][], sourceEpoch = 'provider-a', iosMeasurementEpoch?: string) =>
+        page.evaluate(({ nowMonotonicMs, rows, sourceEpoch, iosMeasurementEpoch }) => {
           (window as any).__networkTest.topics.stats({
+            iosMeasurementEpoch,
             trafficHistory: {
               generation: 7, sourceEpoch, nowMonotonicMs,
               samples: rows.map(([sequence, monotonicMs, totalDownload]) => ({
@@ -665,9 +666,9 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile picker and mea
               })),
             },
           });
-        }, { nowMonotonicMs, rows, sourceEpoch });
+        }, { nowMonotonicMs, rows, sourceEpoch, iosMeasurementEpoch });
       const curve = page.locator('.h-series.dn');
-      const rate = (text: string) => page.waitForFunction(text => document.querySelector('.h-rate.dn')?.textContent?.includes(text), text);
+      const rate = (text: string) => page.waitForFunction(text => document.querySelector('.h-rate.dn')?.textContent?.includes(text), text, { timeout: 5_000 });
       await emit(12_000, [[1, 10000, 0], [2, 11000, 200], [3, 12000, 400]]);
       await rate('200 B/s');
       await emit(15_000, [[3, 12000, 400], [4, 13000, 700], [5, 14000, 1000], [6, 15000, 1300]]);
@@ -689,13 +690,29 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile picker and mea
       await rate('400 B/s');
       expect(await curve.getAttribute('d')).toBe(separated);
 
-      await emit(86_000, []);
+      await page.evaluate(() => (window as any).__networkTest.setStatus({
+        running: false, mainGeneration: 7, iosSystemVpn: 'starting',
+      }));
+      await curve.waitFor({ state: 'detached' });
+      await page.evaluate(() => (window as any).__networkTest.setStatus({
+        running: false, mainGeneration: 7, iosSystemVpn: 'ready',
+        iosMeasurement: { epoch: 'observed-home', serverId: 'node-a' },
+      }));
+      await emit(26_000, [[10, 26000, 9900]]);
+      expect(await curve.count()).toBe(0);
+      await emit(26_000, [[10, 26000, 10200]], 'provider-a', 'observed-home');
+      await rate('400 B/s');
+      expect((await curve.getAttribute('d'))?.match(/M /g)).toHaveLength(2);
+      expect(await page.evaluate(() => (window as any).__networkTest.subscribes.stats)).toBe(2);
+
+      await emit(87_000, [], 'provider-a', 'observed-home');
       await curve.waitFor({ state: 'detached' });
       await rate('—');
-      await emit(89_000, [[1, 87000, 0], [2, 88000, 500], [3, 89000, 1000]], 'provider-b');
+      await emit(89_000, [[1, 87000, 0], [2, 88000, 500], [3, 89000, 1000]], 'provider-b', 'observed-home');
       await rate('500 B/s');
       await page.evaluate(() => (window as any).__networkTest.topics.stats({
         uploadSpeed: 0, downloadSpeed: 0, totalDownload: 0, totalUpload: 0, trafficSample: null,
+        iosMeasurementEpoch: 'observed-home',
       }));
       await curve.waitFor({ state: 'detached' });
       await page.evaluate(() => (window as any).__networkTest.setStatus({ running: false, mainGeneration: 8 }));

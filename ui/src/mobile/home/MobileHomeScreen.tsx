@@ -268,15 +268,16 @@ export function MobileHomeScreen({ trafficHistory }: { trafficHistory?: RefObjec
   const bufRef = trafficHistory ?? localHistory;
   const runningGeneration = proxyStatus?.mainGeneration;
   const knownStopped = proxyStatus?.running === false;
+  const trafficStopped = knownStopped && readEpoch === undefined && (!isIos || iosSystemVpn === undefined);
 
   useLayoutEffect(() => {
     setStats(null);
     setBuffer(EMPTY_TRAFFIC_BUFFER);
     setActive(EMPTY_ACTIVE_TABLE);
-    if ((knownStopped && readEpoch === undefined) || bufRef.current.iosMeasurementEpoch !== readEpoch) {
+    if (trafficStopped || (!bufRef.current.iosSource && bufRef.current.iosMeasurementEpoch !== readEpoch)) {
       bufRef.current = EMPTY_TRAFFIC_BUFFER;
     }
-  }, [bufRef, knownStopped, readEpoch]);
+  }, [bufRef, knownStopped, readEpoch, trafficStopped]);
 
   useEffect(() => {
     setColdUnlock((snapshot) => snapshot?.epoch === readEpoch ? snapshot : null);
@@ -293,8 +294,8 @@ export function MobileHomeScreen({ trafficHistory }: { trafficHistory?: RefObjec
       },
       (s) => {
         const live = useAppStore.getState().proxyStatus;
-        if (!matchesIosMeasurementEpoch(live, s.iosMeasurementEpoch, readEpoch ?? null)) return;
-        const connected = live?.running || readEpoch !== undefined;
+        if (!matchesIosMeasurementEpoch(live, s.iosMeasurementEpoch)) return;
+        const connected = live?.running || iosMeasurementSession(live) !== undefined;
         if ('trafficHistory' in s) {
           if (!isIos || !connected ||
               (live?.mainGeneration !== undefined && live.mainGeneration !== s.trafficHistory.generation)) return;
@@ -324,7 +325,7 @@ export function MobileHomeScreen({ trafficHistory }: { trafficHistory?: RefObjec
     );
     sub.setWanted(true);
     return () => sub.dispose();
-  }, [bufRef, isIos, readEpoch]);
+  }, [bufRef, isIos]);
 
   useEffect(() => {
     const sub = createTopicSubscription<ConnectionsDetailUpdate>(
