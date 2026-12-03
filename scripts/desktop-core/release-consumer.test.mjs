@@ -381,6 +381,7 @@ test('actual inventory CLI admits precisely the release members and rejects miss
   for (const name of ['index.html', 'assets/inert.js', 'licenses/inert.txt', 'favicon.ico', 'favicon.svg', 'apple-touch-icon-180x180.png'])
     write(join(f.root, 'resources/dashboard', name), 'inert');
   await consumeRelease(f.root, f.manifest, undefined, f);
+  const appConfig = JSON.parse(readFileSync(join(repo, 'src-tauri', 'tauri.conf.json'), 'utf8'));
   for (const [key, label] of [['linux', 'linux'], ['win', 'windows'], ['mac-arm64', 'macos-arm64'], ['mac-x64', 'macos-x64']]) {
     const conf = `tauri.${key === 'linux' ? 'linux' : key === 'win' ? 'windows' : key === 'mac-arm64' ? 'macos-arm64' : 'macos-x64'}.conf.json`;
     copyFileSync(join(repo, 'src-tauri', conf), join(f.root, 'src-tauri', conf));
@@ -392,6 +393,11 @@ test('actual inventory CLI admits precisely the release members and rejects miss
       : key === 'win' ? [carrier] : [join(carrier, 'macos/Polaris.app/Contents/Resources')];
     for (const scope of scopes) {
       cpSync(join(f.root, 'src-tauri/core-manifest.json'), join(scope, 'core-manifest.json'), { recursive: true });
+      if (label.startsWith('macos-')) {
+        for (const [destination, source] of Object.entries(appConfig.bundle.macOS.files)) {
+          write(join(dirname(scope), destination), readFileSync(join(repo, 'src-tauri', source)));
+        }
+      }
       for (const name of ['LICENSE', 'NOTICE', 'THIRD-PARTY-LICENSES.md', `resources/${key}`, 'resources/data', 'resources/dashboard']) {
         mkdirSync(dirname(join(scope, '_up_', name)), { recursive: true });
         cpSync(join(f.root, name), join(scope, '_up_', name), { recursive: true });
