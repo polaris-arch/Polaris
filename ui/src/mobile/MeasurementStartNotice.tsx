@@ -1,5 +1,4 @@
-import { useEffect, useRef } from 'react';
-import { useSheetFocus } from './use-sheet-focus';
+import { useEffect } from 'react';
 import { create } from 'zustand';
 import { api } from '@/ipc';
 import { ProxyErrorCode, type ProxyStatus } from '@/contracts/types';
@@ -35,13 +34,11 @@ export function cancelMeasurementConsent(): void {
 export function MeasurementStartNotice({ disabled = false }: { disabled?: boolean }) {
   const { t } = useTranslation();
   const pending = consent(state => state.pending);
-  const panel = useRef<HTMLDivElement>(null);
-  useSheetFocus(panel, pending && !disabled, cancelMeasurementConsent, { initialFocus: '.m-form-foot .m-form-btn' });
   useEffect(() => () => cancelMeasurementConsent(), []);
   useEffect(() => { if (disabled) cancelMeasurementConsent(); }, [disabled]);
   if (!pending || disabled) return null;
   return (
-    <div className="m-measurement-consent" ref={panel} tabIndex={-1}>
+    <div className="m-measurement-consent">
       <FormSheet compact title={t('measurement.iosTitle')} onRequestClose={cancelMeasurementConsent}
         closeLabel={t('common.close')} cancelLabel={t('common.cancel')} submitLabel={t('mobileHome.connect')}
         onSubmit={() => consent.getState().answer?.(true)}>

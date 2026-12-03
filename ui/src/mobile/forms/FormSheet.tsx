@@ -24,9 +24,10 @@
  * 否则「按返回」与「点关闭」会在脏态确认这件事上给出两种行为。
  */
 
-import type { ReactElement, ReactNode } from 'react';
+import { useRef, type ReactElement, type ReactNode } from 'react';
 import { useDismissableLayer } from '../back-stack';
 import { SheetHeading } from '../SheetHeading';
+import { useSheetFocus } from '../use-sheet-focus';
 
 export interface FormSheetProps {
   readonly title: string;
@@ -51,22 +52,27 @@ export interface FormSheetProps {
 }
 
 export function FormSheet(props: FormSheetProps): ReactElement {
+  const panel = useRef<HTMLDivElement>(null);
+  const locked = props.closeLocked === true;
   /* 本组件只在「这一层开着」时被渲染 ⇒ 恒 `true`（同 `NodesScreenView#Sheet`）。
      🔴 登记必须发生在**渲染期**，理由见 `back-stack.ts` 头注：判据面是 `renderToStaticMarkup`，
      它不跑 effect，登记挪进 effect 会让「这一层吃不吃返回」没有任何门守得住。 */
-  const pageLayer = useDismissableLayer(true, () => {
+  const requestClose = () => {
     /* 🔴 锁住时返回 `false`（**不是**裸 `return`）。`dismissTop` 先出栈再调用，裸 `return`
        等于「这一层被静默摘掉、表单还开着」：下一次返回就落到应用级分支（回首页），再一次退出
        App，而那次写操作仍在后端跑、移动端没有恢复面。返回 `false` 让 `dismissTop` 把这一层
        压回原位，本次返回仍算被它吃掉 —— 用户看到「按了不关」，那正是「锁住」该有的表现。 */
-    if (props.closeLocked === true) return false;
+    if (locked) return false;
     props.onRequestClose();
     return true;
-  });
-
-  const locked = props.closeLocked === true;
+  };
+  const pageLayer = useDismissableLayer(true, requestClose);
   // Compact confirmations keep their local Cancel/Confirm context.
   const pageClose = props.compact !== true || props.submitLabel === undefined;
+  useSheetFocus(panel, true, requestClose, {
+    layerKey: pageLayer,
+    initialFocus: pageClose ? '.m-form-panel' : '.m-form-foot .m-form-btn',
+  });
   return (
     <div className="m-form-layer" data-compact={props.compact === true ? '' : undefined} role="dialog" aria-modal="true" aria-label={props.title}>
       <button
@@ -76,11 +82,11 @@ export function FormSheet(props: FormSheetProps): ReactElement {
         aria-hidden={pageClose || undefined}
         tabIndex={pageClose ? -1 : undefined}
         disabled={locked}
-        onClick={props.onRequestClose}
+        onClick={requestClose}
       />
-      <div className="m-form-panel">
+      <div className="m-form-panel" ref={panel} tabIndex={-1}>
         <div className="m-form-grip" aria-hidden />
-        <SheetHeading title={props.title} onClose={props.onRequestClose} closeLabel={props.closeLabel} closeDisabled={locked}
+        <SheetHeading title={props.title} onClose={requestClose} closeLabel={props.closeLabel} closeDisabled={locked}
           className="m-form-head" titleClassName="m-form-title" closeClassName="m-form-x" leading={props.titleHelp} pageLayer={pageClose ? pageLayer : undefined} />
         <div className="m-form-body">{props.children}</div>
         {props.notice !== undefined && (
@@ -92,7 +98,7 @@ export function FormSheet(props: FormSheetProps): ReactElement {
           </p>
         )}
         <div className="m-form-foot">
-          <button type="button" className="m-form-btn" disabled={locked} onClick={props.onRequestClose}>
+          <button type="button" className="m-form-btn" disabled={locked} onClick={requestClose}>
             {props.cancelLabel}
           </button>
           {props.submitLabel !== undefined && (

@@ -131,6 +131,9 @@ function NativeTabsFixture() {
   {FormHost && <FormHost />}
   {dialog && <FormSheet title="Native tabs form" closeLabel="Close native tabs form" cancelLabel="Cancel" submitLabel="Save"
     closeLocked={closeLocked} onSubmit={()=>{}} onRequestClose={()=>pageActionFixture ? setConfirm(true) : setDialog(false)}>
+    <button style={{visibility:'hidden'}}>Hidden fixture action</button>
+    <button aria-hidden="true">Decorative fixture action</button>
+    <button tabIndex={-1}>Pointer-only fixture action</button>
     <input aria-label="Native tabs text" />
   </FormSheet>}
   {confirm && <FormSheet compact title="Discard draft?" closeLabel="Keep editing" cancelLabel="Cancel" submitLabel="Discard"
@@ -292,6 +295,9 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('shared sheet focus in
       }));
       const wide = await request(full.id);
       expect(await present(wide.id)).toBe(true);
+      await page.getByRole('dialog', { name: 'Native tabs form' }).getByRole('button', { name: 'Save', exact: true }).focus();
+      await page.keyboard.press('Tab');
+      expect(await draft.evaluate(input => document.activeElement === input)).toBe(true);
       const duringConfirm = await watchCoveredAction(close, '[role="dialog"][aria-label="Discard draft?"]');
       await perform(wide.id);
       await compact.waitFor();
@@ -319,7 +325,10 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('shared sheet focus in
       expect(locked.items[0].disabled).toBe(true);
       expect(await present(locked.id)).toBe(true);
       await perform(locked.id);
+      await page.keyboard.press('Escape');
+      expect(await page.evaluate(() => (window as any).__sheetBack())).toBe(true);
       expect(await compact.count()).toBe(0);
+      expect(await draft.inputValue()).toBe('An unsaved draft');
 
       await page.evaluate(() => {
         document.documentElement.dir = 'rtl';
@@ -774,6 +783,39 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('shared sheet focus in
       await networksTab.click();
       expect(await networksTab.getAttribute('aria-selected')).toBe('true');
       await scenesAdd.waitFor();
+
+      const editScene = page.getByRole('button', { name: 'Edit', exact: true }).first();
+      await editScene.click();
+      const editor = page.getByRole('dialog', { name: 'Edit network profile', exact: true });
+      const save = editor.getByRole('button', { name: 'Save', exact: true });
+      const closeEditor = editor.getByRole('button', { name: 'Close', exact: true });
+      await save.focus();
+      await page.keyboard.press('Tab');
+      expect(await closeEditor.evaluate(button => document.activeElement === button)).toBe(true);
+      await page.keyboard.press('Shift+Tab');
+      expect(await save.evaluate(button => document.activeElement === button)).toBe(true);
+      const sceneHelp = editor.locator('.m-info-trigger').first();
+      await sceneHelp.click();
+      const helpSheet = page.locator('.m-info-layer');
+      await helpSheet.waitFor();
+      await page.keyboard.press('Escape');
+      await helpSheet.waitFor({ state: 'detached' });
+      expect(await sceneHelp.evaluate(button => document.activeElement === button)).toBe(true);
+      const name = editor.locator('#mnp-name');
+      await name.fill('Unsaved scene draft');
+      await page.keyboard.press('Escape');
+      const discard = page.getByRole('dialog', { name: 'Discard changes?', exact: true });
+      await discard.waitFor();
+      await page.waitForFunction(() => document.activeElement?.textContent === 'Cancel' &&
+        document.activeElement.closest('[role="dialog"]')?.getAttribute('aria-label') === 'Discard changes?');
+      await page.keyboard.press('Escape');
+      await discard.waitFor({ state: 'detached' });
+      expect(await name.inputValue()).toBe('Unsaved scene draft');
+      expect(await name.evaluate(input => document.activeElement === input)).toBe(true);
+      expect(await page.evaluate(() => (window as any).__sheetBack())).toBe(true);
+      await discard.getByRole('button', { name: 'Discard', exact: true }).click();
+      await editor.waitFor({ state: 'detached' });
+      expect(await editScene.evaluate(button => document.activeElement === button)).toBe(true);
     } finally { await page.close(); }
   }, 20_000);
   it('takes over both resource actions together and restores their original Web buttons outside the native layout', async () => {
