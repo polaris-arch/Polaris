@@ -264,6 +264,44 @@ fn pending_changes_compare_effective_settings_without_losing_active_policy() {
     for (platform, changed) in [(Platform::Linux, true), (Platform::Android, false)] {
         assert_eq!(has_debt(&old, &new, platform), Some(changed));
     }
+
+    let route = |id, domain| {
+        json!({
+            "id":id, "enabled":true, "action":"proxy", "targetServerId":"node-a",
+            "type":"domain", "values":[domain]
+        })
+    };
+    let a = route("a", "a.example");
+    let b = route("b", "b.example");
+    let process = json!({"type":"processName", "values":["portable"]});
+    let mut mixed = a.clone();
+    mixed["combineMode"] = json!("or");
+    mixed["conditions"] = json!([process, {"type":"domain", "values":["a.example"]}]);
+    let mut dns_process = mixed.clone();
+    dns_process["id"] = json!("legacy");
+    dns_process["effects"] = json!({"dns":{"enabled":true,"answerMode":"real"}});
+    let before = config(json!({"trafficRules":[a, b]}));
+    let mut after = config(json!({
+        "trafficRules":[mixed, b], "routeRuleOrder":["a", "b"],
+        "dnsRules":[dns_process], "dnsRuleOrder":["legacy"]
+    }));
+    assert_eq!(has_debt(&before, &after, Platform::Ios), Some(false));
+    assert_eq!(has_debt(&after, &before, Platform::Ios), Some(false));
+    assert_eq!(has_debt(&before, &after, Platform::Linux), Some(true));
+    after["routeRuleOrder"] = json!(["b", "a"]);
+    assert_eq!(has_debt(&before, &after, Platform::Ios), Some(true));
+    after["routeRuleOrder"] = json!(["a", "b"]);
+    after["trafficRules"][0]["targetServerId"] = json!("node-b");
+    assert_eq!(has_debt(&before, &after, Platform::Ios), Some(true));
+
+    let mut resolver_before = config(dns("DNS", "192.0.2.1", ["resolver"]));
+    resolver_before["dnsRules"] = json!([dns_process]);
+    let mut resolver_after = resolver_before.clone();
+    resolver_after["dnsServers"][0]["endpoint"]["host"] = json!("192.0.2.2");
+    assert_eq!(
+        has_debt(&resolver_before, &resolver_after, Platform::Ios),
+        Some(true)
+    );
 }
 
 #[test]

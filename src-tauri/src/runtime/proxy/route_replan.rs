@@ -9,6 +9,7 @@ use std::time::Duration;
 
 use polaris_config_engine::builder::outbounds::required_bind_interfaces;
 use polaris_config_engine::user_config::app_config::UserConfig;
+use polaris_config_engine::user_config::rules::project_process_conditions;
 use polaris_config_engine::user_config::tun_config::resolve_win_tun_interface_name;
 use polaris_config_engine::user_config::ProxyModeType;
 use polaris_helper_proto::Platform;
@@ -639,7 +640,10 @@ impl ProxyRuntime {
         }
         #[cfg(not(target_os = "android"))]
         {
-            let required = required_bind_interfaces(user_config);
+            let required = required_bind_interfaces(&project_process_conditions(
+                user_config,
+                self.helper.platform(),
+            ));
             if required.is_empty() {
                 return Ok(());
             }
@@ -666,7 +670,10 @@ impl ProxyRuntime {
         &self,
         user_config: &UserConfig,
     ) -> Result<(), String> {
-        let required = required_bind_interfaces(user_config);
+        let required = required_bind_interfaces(&project_process_conditions(
+            user_config,
+            self.helper.platform(),
+        ));
         if required.is_empty() {
             return Ok(());
         }

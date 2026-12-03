@@ -2973,17 +2973,23 @@ impl ProxyRuntime {
             Ok(value) => value,
             Err(_) => return decline(RuntimeApplyResult::status("rejected")),
         };
-        if !polaris_config_engine::builder::outbounds::vision_route_targets_valid(&typed) {
-            return decline(RuntimeApplyResult::rejected(
-                super::code::VISION_TRANSPORT_UNSUPPORTED,
-                "outbounds.vision.transport",
-            ));
-        }
-        if !runtime_route_targets_valid(&typed) {
-            return decline(RuntimeApplyResult::rejected(
-                "INVALID_ROUTE_TARGET",
-                "route.targetServerId",
-            ));
+        {
+            let effective = polaris_config_engine::user_config::rules::project_process_conditions(
+                &typed,
+                self.helper.platform(),
+            );
+            if !polaris_config_engine::builder::outbounds::vision_route_targets_valid(&effective) {
+                return decline(RuntimeApplyResult::rejected(
+                    super::code::VISION_TRANSPORT_UNSUPPORTED,
+                    "outbounds.vision.transport",
+                ));
+            }
+            if !runtime_route_targets_valid(&effective) {
+                return decline(RuntimeApplyResult::rejected(
+                    "INVALID_ROUTE_TARGET",
+                    "route.targetServerId",
+                ));
+            }
         }
         if self
             .validate_required_bind_interfaces(&typed)
@@ -6560,6 +6566,48 @@ pub(super) fn user_config_for_runtime_comparison(
     platform: Platform,
 ) -> serde_json::Result<UserConfig> {
     let mut config: UserConfig = serde_json::from_value(value)?;
+    // Preview and debt describe the running graph. The original document still owns persistence.
+    if let std::borrow::Cow::Owned(projected) =
+        polaris_config_engine::user_config::rules::project_process_conditions(&config, platform)
+    {
+        config = projected;
+    }
+    match platform {
+        Platform::Ios => {
+            config.bypass_processes = None;
+            if !config.route_rule_order.is_empty() {
+                let active_order = |config: &UserConfig| {
+                    config
+                        .ordered_traffic_rules()
+                        .into_iter()
+                        .filter(|rule| rule.enabled && rule.route_action().is_some())
+                        .map(|rule| rule.id.clone())
+                        .collect::<Vec<_>>()
+                };
+                let order = active_order(&config);
+                config.route_rule_order.clear();
+                if order != active_order(&config) {
+                    config.route_rule_order = order;
+                }
+            }
+            if !config.dns_rule_order.is_empty() {
+                let active_order = |config: &UserConfig| {
+                    config
+                        .ordered_dns_rules()
+                        .into_iter()
+                        .filter(|rule| rule.enabled && rule.dns_effect().is_some())
+                        .map(|rule| rule.id.clone())
+                        .collect::<Vec<_>>()
+                };
+                let order = active_order(&config);
+                config.dns_rule_order.clear();
+                if order != active_order(&config) {
+                    config.dns_rule_order = order;
+                }
+            }
+        }
+        Platform::Mac | Platform::Win | Platform::Linux | Platform::Android | Platform::Other => {}
+    }
     config.singbox_dashboard =
         dashboard_enabled_on(platform, config.singbox_dashboard).then_some(true);
     config.proxy_mode_type = config.proxy_mode_type.effective_on(platform);

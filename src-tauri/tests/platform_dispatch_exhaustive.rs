@@ -1978,12 +1978,6 @@ const STRING_DISPATCH_REGISTRY: &[StringDispatch] = &[
         "The connected Android-specific compiler preserves the already applied dual-mode graph. Other targets use the ordinary runtime binding compiler.",
     ),
     (
-        "crates/config-engine/src/user_config/rules.rs",
-        "if platform != \"ios\" || !config .custom_rules .iter() .chain(config.traffic_rules.iter().flatten()) .chain(config.policy_rules.iter().flatten()) .chain(config.dns_rules.iter().flatten()) .any(|r| r.enabled && has_process(r))",
-        1,
-        "Normal iOS PacketTunnel lacks process evidence. Its generated rules drop impossible AND combinations and keep independent OR alternatives without enabling invalid DNS effects. Other platforms preserve the configured rules.",
-    ),
-    (
         "src-tauri/src/runtime/proxy/runtime_config.rs",
         "let android_mesh_id = if deps.platform == \"android\" && generated .experimental .as_ref() .is_some_and(|value| value.clash_api.is_some())",
         1,

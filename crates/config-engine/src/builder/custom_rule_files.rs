@@ -10,6 +10,7 @@
 
 use std::collections::BTreeMap;
 
+use polaris_helper_proto::Platform;
 use sha1::{Digest, Sha1};
 
 use crate::user_config::app_config::UserConfig;
@@ -352,7 +353,7 @@ pub fn uses_fake_ip(enable_fake_ip: Option<bool>) -> bool {
 /// 消费本函数的期望集 + [`is_custom_rule_orphan_file`] 谓词。JSON 缩进 2 空格（对齐 TS `JSON.stringify(x, null, 2)`）。
 pub fn build_custom_rule_files(config: &UserConfig) -> BTreeMap<String, String> {
     let projected =
-        crate::user_config::rules::project_process_conditions(config, std::env::consts::OS);
+        crate::user_config::rules::project_process_conditions(config, Platform::current());
     let config = projected.as_ref();
     let mut out: BTreeMap<String, String> = BTreeMap::new();
     // Polaris: `(config.proxyMode || 'smart').toLowerCase() !== 'smart'` → 空集。

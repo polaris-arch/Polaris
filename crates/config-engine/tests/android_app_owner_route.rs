@@ -288,7 +288,10 @@ fn ios_imported_owner_conditions_never_expand_an_and_rule() {
     );
     assert!(any_rule_has(rules(&ios), "domain", "either.example"));
     assert!(any_rule_has(rules(&ios), "ip_cidr", "203.0.113.244/32"));
-    let ios_files = build_custom_rule_files(&project_process_conditions(&cfg, "ios"));
+    let ios_files = build_custom_rule_files(&project_process_conditions(
+        &cfg,
+        polaris_config_engine::builder::Platform::Ios,
+    ));
     let files = serde_json::to_string(&ios_files).unwrap();
     assert!(files.contains("either.example") && files.contains("203.0.113.244/32"));
     assert!(!files.contains("all.example") && !files.contains("imported-owner"));

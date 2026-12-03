@@ -4216,6 +4216,67 @@ async fn initial_network_canary_requires_a_port_only_for_an_effective_profile() 
 }
 
 #[tokio::test]
+async fn ios_preflights_only_route_targets_that_can_reach_the_core() {
+    let (runtime, _dir) = crate::runtime::proxy::tests::test_runtime_on(Platform::Ios);
+    crate::runtime::geo_seed::seed_builtin_rule_sets_into(
+        runtime.config.dir(),
+        "test startup",
+        &Default::default(),
+    );
+    let mut running = runnable_config_fixture();
+    running["clashApiSecret"] = json!("native-retirement-test");
+    running["proxyMode"] = json!("smart");
+    runtime.config.save_full(&running).unwrap();
+    let running = runtime.config.current().unwrap();
+    let mut pending = ts_pending_raw_fixture(&runtime, running.clone());
+    pending.deps.platform = "ios".into();
+    pending.generated = polaris_config_engine::builder::generate_sing_box_config(
+        &pending.typed,
+        &BTreeMap::new(),
+        &pending.deps,
+    )
+    .unwrap();
+    let (rpc, server) = native_retirement_rpc_peer(
+        &runtime,
+        &pending,
+        daemon::RuntimeConfigOperation {
+            active: pending.plan.expected.clone(),
+            control_revision: pending.plan.expected_control_revision,
+            ..Default::default()
+        },
+    )
+    .await;
+    *rpc.selected_group_member.lock().unwrap() = Some("direct".into());
+    *rpc.rejected_apply_transactions.lock().unwrap() = Some(Vec::new());
+    *runtime.current_config.write().unwrap() = Some(running.clone());
+    *runtime.startup_snapshot.write().unwrap() = Some(running.clone());
+    *runtime.switch_snapshot.write().unwrap() = Some(Default::default());
+
+    for (combine, rejected) in [("and", false), ("or", true)] {
+        let mut candidate = running.clone();
+        candidate["trafficRules"] = json!([{
+            "id":"process", "enabled":true, "type":"processName", "values":["example"],
+            "action":"proxy", "targetServerId":"missing", "combineMode":combine,
+            "conditions":[{"type":"processName","values":["example"]},
+                          {"type":"domain","values":["example.org"]}]
+        }]);
+        let result = runtime
+            .prepare_runtime_candidate(candidate, None, None, false, true)
+            .await;
+        match result {
+            Ok(_) if !rejected => (),
+            Err(result) if rejected => assert_eq!(result.reasons[0].code, "INVALID_ROUTE_TARGET"),
+            Err(result) => panic!(
+                "inert iOS rule failed preflight: {} {:?}",
+                result.status, result.reasons
+            ),
+            Ok(_) => panic!("the remaining OR arm still needs its explicit target"),
+        }
+    }
+    server.abort();
+}
+
+#[tokio::test]
 async fn unrelated_hot_publication_preserves_the_running_network_canary() {
     use polaris_config_engine::singbox::RouteRule;
 

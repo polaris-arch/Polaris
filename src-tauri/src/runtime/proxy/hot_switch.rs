@@ -1135,7 +1135,11 @@ impl ProxyRuntime {
             has_cronet_lib: deps.has_cronet,
             log: deps.log,
         };
-        let rule_target = match build_outbounds(user_config, &mut outbounds_deps) {
+        let effective = polaris_config_engine::user_config::rules::project_process_conditions(
+            user_config,
+            Platform::parse(&deps.platform),
+        );
+        let rule_target = match build_outbounds(&effective, &mut outbounds_deps) {
             Ok(res) => {
                 // live 裁判：真实生成产物里仍在的 selector tag（上游 liveSelectorTags）。
                 let live: BTreeSet<&str> = singbox_config

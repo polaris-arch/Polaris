@@ -7,6 +7,8 @@
 
 use std::borrow::Cow;
 
+use polaris_helper_proto::Platform;
+
 use crate::user_config::app_config::UserConfig;
 use crate::user_config::rule::{CombineMode, Rule, RuleCondition, RuleType};
 
@@ -27,10 +29,7 @@ pub fn rule_conditions(rule: &Rule) -> Vec<RuleCondition> {
 /// Project imported traffic rules for a normal iOS PacketTunnel without changing the saved
 /// configuration. An unavailable owner makes its AND rule unsatisfiable; an OR rule keeps
 /// only its independent alternatives. The file writer and the router use the same projection.
-pub fn project_process_conditions<'a>(
-    config: &'a UserConfig,
-    platform: &str,
-) -> Cow<'a, UserConfig> {
+pub fn project_process_conditions(config: &UserConfig, platform: Platform) -> Cow<'_, UserConfig> {
     fn process_condition(t: RuleType) -> bool {
         matches!(t, RuleType::ProcessName | RuleType::ProcessPath)
     }
@@ -43,14 +42,19 @@ pub fn project_process_conditions<'a>(
                 |c| c.iter().any(|c| process_condition(c.type_field)),
             )
     }
-    if platform != "ios"
-        || !config
-            .custom_rules
-            .iter()
-            .chain(config.traffic_rules.iter().flatten())
-            .chain(config.policy_rules.iter().flatten())
-            .chain(config.dns_rules.iter().flatten())
-            .any(|r| r.enabled && has_process(r))
+    match platform {
+        Platform::Ios => {}
+        Platform::Mac | Platform::Win | Platform::Linux | Platform::Android | Platform::Other => {
+            return Cow::Borrowed(config);
+        }
+    }
+    if !config
+        .custom_rules
+        .iter()
+        .chain(config.traffic_rules.iter().flatten())
+        .chain(config.policy_rules.iter().flatten())
+        .chain(config.dns_rules.iter().flatten())
+        .any(|r| r.enabled && has_process(r))
     {
         return Cow::Borrowed(config);
     }
@@ -76,7 +80,12 @@ pub fn project_process_conditions<'a>(
         }
         rule.type_field = conditions[0].type_field;
         rule.values.clone_from(&conditions[0].values);
-        rule.conditions = Some(conditions);
+        if conditions.len() == 1 {
+            rule.combine_mode = None;
+            rule.conditions = None;
+        } else {
+            rule.conditions = Some(conditions);
+        }
     }
     Cow::Owned(projected)
 }

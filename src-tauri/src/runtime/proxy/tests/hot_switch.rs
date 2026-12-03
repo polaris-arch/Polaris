@@ -4740,6 +4740,64 @@ async fn switch_mode_norm_excluded_field_change_is_noop() {
     assert!(!rt.gate.pending().restart_pending, "NoOp 腿绝不能排程重启");
 }
 
+#[tokio::test]
+async fn ios_ignores_unavailable_process_rules_without_losing_the_saved_policy() {
+    let (rt, _dir) = test_runtime_on(Platform::Ios);
+    let direct = polaris_config_engine::user_config::dns_constants::DIRECT_SERVER_ID;
+    let mut running = two_node_config(7891, direct);
+    running["proxyMode"] = "smart".into();
+    rt.config.save_full(&running).unwrap();
+    let running = rt.config.current().unwrap();
+    mark_running_with_snapshot(&rt, &running);
+    *rt.startup_snapshot.write().unwrap() = Some(running.clone());
+
+    let mut saved = running.clone();
+    saved["trafficRules"] = serde_json::json!([{
+        "id":"process", "enabled":true, "type":"processName", "values":["example"],
+        "action":"proxy", "targetServerId":"node-b"
+    }]);
+    saved["routeRuleOrder"] = serde_json::json!(["process"]);
+    rt.config.save_full(&saved).unwrap();
+    let saved = rt.config.current().unwrap();
+    assert!(!rt.pending_changes().pending_apply);
+    assert_eq!(rt.classify_staged(&saved).decision, "noOp");
+    assert_eq!(rt.switch_mode(saved.clone()).await, SwitchOutcome::NoOp);
+    assert_eq!(
+        rt.config.current().unwrap()["trafficRules"],
+        saved["trafficRules"]
+    );
+    assert_eq!(
+        rt.current_config_snapshot().unwrap()["trafficRules"],
+        saved["trafficRules"]
+    );
+
+    let mut candidate = saved;
+    candidate["trafficRules"][0]["targetServerId"] = "invalid-vision".into();
+    candidate["trafficRules"]
+        .as_array_mut()
+        .unwrap()
+        .push(serde_json::json!({
+            "id":"domain", "enabled":true, "type":"domain", "values":["example.org"],
+            "action":"proxy", "targetServerId":"node-b"
+        }));
+    candidate["servers"]
+        .as_array_mut()
+        .unwrap()
+        .push(serde_json::json!({
+            "id":"invalid-vision", "name":"Invalid Vision", "protocol":"vless",
+            "flow":"xtls-rprx-vision", "network":"ws"
+        }));
+    let mut deps = rt.generate_deps(9090, 0, 0, None, &[], &candidate);
+    deps.platform = "ios".into();
+    let typed: UserConfig = serde_json::from_value(candidate).unwrap();
+    let generated =
+        polaris_config_engine::builder::generate_sing_box_config(&typed, &BTreeMap::new(), &deps)
+            .unwrap();
+    let snapshot = ProxyRuntime::build_switch_snapshot(&typed, &generated, &deps);
+    assert_eq!(snapshot.rule_target["custom:domain"].member_tag, "Node B");
+    assert!(!snapshot.rule_target.contains_key("custom:process"));
+}
+
 /// A new unreferenced node requires graph attestation; missing baseline stays pending.
 #[tokio::test]
 async fn switch_mode_added_unreferenced_node_without_baseline_stays_pending() {
