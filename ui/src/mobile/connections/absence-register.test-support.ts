@@ -139,7 +139,7 @@ export const CONNECTIONS_PARITY: ScreenParityRegister = {
         kind: 'ported',
         mobile: { file: 'ui/src/mobile/connections/MobileConnectionsScreen.tsx', mustContain: 'id: `copy-${subject.kind}`' },
       },
-      note: '右键面板里切换「拿哪一维当规则主体」（域名 / IP / 进程）。移动端不做切换，而是把每一维**各铺一行**到行动作 sheet 里 —— 触屏没有「先选维再点动作」这一跳，铺开反而少一步。',
+      note: '移动端行动作面板分别提供域名和目标 IP。桌面另支持按进程创建规则。',
     },
     {
       id: 'ConnectionsScreen.tsx|k:connections.copySubject',
@@ -173,7 +173,7 @@ export const CONNECTIONS_PARITY: ScreenParityRegister = {
         kind: 'ported',
         mobile: { file: 'ui/src/mobile/connections/MobileConnectionsScreen.tsx', mustContain: "label: tr('mobileConnections.sort')" },
       },
-      note: '按列排序（点表头切换排序键与方向）。移动端没有表头这一层，排序是屏级动作 sheet 里的一项 + 一张九键排序表。上一版的动作面只认 `<button>`，这颗挂在 `<th>` 上的排序整条不可见。',
+      note: '桌面点击表头排序，移动端通过「更多」选择当前分段的排序字段。',
     },
 
     /* ── 渲染一跳带进来的：分页器 / 右键面板的加规则片段 / 自定义下拉 ────────── */

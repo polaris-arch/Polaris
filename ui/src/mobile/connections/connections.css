@@ -466,11 +466,6 @@
   color: hsl(var(--fg-faint));
 }
 
-/* compact / medium 上不占位；expanded 下现身（见文件末尾的断点段）。 */
-.mc-row-proc {
-  display: none;
-}
-
 .mc-row-chain.block {
   color: hsl(var(--err));
 }
@@ -562,7 +557,7 @@
  * 也就是说：这不是「纯粹的模型噪声」，但也不像模型报的那么宽 —— 缺陷成立，规模比模型小。
  *
  * 取 `overflow-wrap: anywhere` 而不是把 `5.5em` 调宽：
- *  · 调宽是拿值列的宽度换标签列的宽度，而值列装的是域名 / 进程名 / 链路 —— 那才是这一行的主体；
+ *  · 调宽是拿值列的宽度换标签列的宽度，而值列装的是域名 / 链路 —— 那才是这一行的主体；
  *  · 调宽只对**今天这批语料**有效，明天多一个语种照样越界，而这条兜底对所有语料一次到位；
  *  · `anywhere` 正是同一条规则块里 `dd` 已经在用的那个值（见下），不新造词汇。
  * 代价写明：越界的那几条长标签会在词内断行（真机实测：ru 那两条各断成 2 行）。
@@ -982,16 +977,5 @@
 
   .mc-det-row dt {
     flex-basis: 7em;
-  }
-}
-
-@container mscreen (min-width: 52.5em) {
-  /* IA §2.3：expanded 下连接行先长出进程这一格，再谈展开。 */
-  .mc-row-proc {
-    display: inline;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-    color: hsl(var(--fg-faint));
   }
 }

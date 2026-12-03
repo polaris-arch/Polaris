@@ -43,11 +43,7 @@ import type { SortState } from '@/components/screens/connections/sort-cycle';
 /** 四个分段。默认 `overview`，对齐桌面 `ConnectionsScreen.tsx:249` 的 `top`。 */
 export type ConnSegment = 'overview' | 'active' | 'closed' | 'logs';
 
-/**
- * 九个可排序键（桌面表里**每个数据列**都在列）。IA §3.1 #22 明文：排序移进面板，
- * 但九个键一个不许少 —— 少一个就是**新造**一处两端不一致。
- * `rate` 只在活动、`ended` 只在已结束，与桌面的列集一致。
- */
+/** 活动连接可按实时速率排序，已结束连接可按结束时间排序。 */
 export type ConnSortKey =
   | 'type'
   | 'host'
@@ -57,8 +53,7 @@ export type ConnSortKey =
   | 'rate'
   | 'total'
   | 'time'
-  | 'ended'
-  | 'proc';
+  | 'ended';
 
 export const ACTIVE_SORT_KEYS: readonly ConnSortKey[] = [
   'type',
@@ -69,7 +64,6 @@ export const ACTIVE_SORT_KEYS: readonly ConnSortKey[] = [
   'rate',
   'total',
   'time',
-  'proc',
 ];
 
 export const CLOSED_SORT_KEYS: readonly ConnSortKey[] = [
@@ -81,7 +75,6 @@ export const CLOSED_SORT_KEYS: readonly ConnSortKey[] = [
   'total',
   'time',
   'ended',
-  'proc',
 ];
 
 /** 一行连接的显示态。**不含任何 i18n**：呈现层拿 `t` 自己翻，投影层只管数据。 */
@@ -106,8 +99,6 @@ export interface ConnRowVM {
   /** L4 完整标签（桌面挂在 `data-tip` 上，这里进展开区）。 */
   l4Full: string;
   udp: boolean;
-  procName: string;
-  procFull: string;
   /** 隐私字段：隐私模式下由投影层置 null，呈现层拿不到就画不出来。 */
   sourceIP: string | null;
   /**
@@ -150,11 +141,6 @@ export const LOG_PAGE_SIZE = 20;
 /** TOP 卡的条数选项，同桌面 `TOP_N_OPTIONS`。 */
 export const TOP_N_OPTIONS: readonly number[] = [5, 10, 15];
 
-function basename(path: string): string {
-  const at = Math.max(path.lastIndexOf('/'), path.lastIndexOf('\\'));
-  return at >= 0 ? path.slice(at + 1) : path;
-}
-
 function chainKindOf(chain: string): ConnRowVM['chainKind'] {
   if (chain === 'block') return 'block';
   if (chain === 'direct') return 'direct';
@@ -164,7 +150,7 @@ function chainKindOf(chain: string): ConnRowVM['chainKind'] {
 /**
  * `ConnectionEntry` → 行的静态部分。速率与时长每秒都在变，不进这里。
  *
- * `privacy` 为真时 **不把 sourceIP 与进程路径带出来**：脱敏发生在投影层而不是渲染层，
+ * `privacy` 为真时 **不把 sourceIP 带出来**：脱敏发生在投影层而不是渲染层，
  * 因为渲染层还有第二个消费者（展开区），两处各写一遍判断就必然有一处漏。
  */
 function projectStatic(
@@ -178,7 +164,6 @@ function projectStatic(
   const chain = entry.chains?.[0] ?? '';
   const network = meta.network ?? '';
   const inbound = meta.type ?? '';
-  const procFull = privacy ? '' : (meta.processPath ?? '');
   return {
     id: entry.id,
     host,
@@ -192,8 +177,6 @@ function projectStatic(
     l4: (network || inbound).toUpperCase(),
     l4Full: [network, inbound].filter(Boolean).join(' · '),
     udp: network.toLowerCase() === 'udp',
-    procName: procFull ? basename(procFull) : '',
-    procFull,
     sourceIP: privacy ? null : (meta.sourceIP ?? null),
     chainKind: chainKindOf(chain),
   };
@@ -364,7 +347,7 @@ export function applyClosedFrame(
 /** 桌面检索字段 + 运行态规则名称；列表显示的名称也必须能搜到。 */
 export function matchConnRow(row: ConnRowVM, query: string): boolean {
   if (!query) return true;
-  return (row.host + row.dest + row.rule + (row.ruleName ?? '') + row.chain + row.procName + row.procFull + row.l4Full)
+  return (row.host + row.dest + row.rule + (row.ruleName ?? '') + row.chain + row.l4Full)
     .toLowerCase()
     .includes(query);
 }
@@ -415,8 +398,6 @@ export function sortConnRows(
         return connRowAge(a, clock.at) - connRowAge(b, clock.at);
       case 'ended':
         return (a.endedAt ?? 0) - (b.endedAt ?? 0);
-      case 'proc':
-        return a.procName.localeCompare(b.procName);
     }
   };
   return [...rows].sort((a, b) => dir * cmp(a, b));

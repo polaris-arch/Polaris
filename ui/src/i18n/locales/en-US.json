@@ -3045,7 +3045,7 @@
     "sourceIP": "Source IP",
     "addRule": "Add rule",
     "sort": "Sort",
-    "sortNote": "All nine data columns are sortable: tap again to flip the direction, a third time to clear the sort.",
+    "sortNote": "Tap a field to sort by it. Tap again to reverse the order and a third time to clear sorting.",
     "sortAsc": "ascending",
     "sortDesc": "descending",
     "sortedBy": "Sorted by {{key}}, {{dir}}",

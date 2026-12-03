@@ -151,7 +151,7 @@ function nextLogSubscriptionId(): string {
 }
 
 /**
- * 一行连接能转成的规则对象（域名 / 目的 IP / 进程）。
+ * 移动连接可用于创建规则的域名与目的 IP。
  *
  * 判据在桌面 `connection-rule-subjects.ts`（**唯一实现点**：`dest` 那一格是拼了端口的串，
  * 喂进去会静默少一条「复制 IP」）。本函数只做「行视图模型 → 那个函数要的形状」这一次投影，
@@ -210,7 +210,6 @@ export function MobileConnectionsScreen(): ReactElement {
   trRef.current = tr;
 
   const privacyMode = useAppStore((s) => s.privacyMode);
-  const showProcess = document.documentElement.dataset.mobileOs !== 'ios';
   const proxyStatus = useAppStore((s) => s.proxyStatus);
   const readEpoch = iosMeasurementSession(proxyStatus)?.epoch;
   const readOnly = isObservedIosVpn(proxyStatus);
@@ -277,8 +276,7 @@ export function MobileConnectionsScreen(): ReactElement {
 
   const [search, setSearch] = useState('');
   const [paused, setPaused] = useState(false);
-  const [sortPreference, setSort] = useState<SortState<ConnSortKey> | null>(null);
-  const sort = !showProcess && sortPreference?.key === 'proc' ? null : sortPreference;
+  const [sort, setSort] = useState<SortState<ConnSortKey> | null>(null);
   const [page, setPage] = useState(0);
 
   const [activeRows, setActiveRows] = useState<ConnRowVM[]>([]);
@@ -290,7 +288,7 @@ export function MobileConnectionsScreen(): ReactElement {
   const activeFeedRef = useRef(createActiveFeed());
   const closedFeedRef = useRef(createClosedFeed());
   const [aggregate, setAggregate] = useState<ConnectionsAggregate | null>(null);
-  /** 隐私态要参与投影（sourceIP / 进程路径在投影层就被摘掉），故经 ref 供帧回调读最新值。 */
+  /** 帧回调读取最新的隐私设置，以便在投影时移除来源 IP。 */
   const privacyRef = useRef(privacyMode);
   privacyRef.current = privacyMode;
 
@@ -1364,7 +1362,7 @@ export function MobileConnectionsScreen(): ReactElement {
       return {
         title: tr('mobileConnections.sort'),
         body: tr('mobileConnections.sortNote'),
-        items: (showProcess ? keys : keys.filter((key) => key !== 'proc')).map((key) => ({
+        items: keys.map((key) => ({
           id: key,
           label: tr(sortLabelKey(key)),
           description:
@@ -1614,7 +1612,6 @@ export function MobileConnectionsScreen(): ReactElement {
     sheet,
     segment,
     sort,
-    showProcess,
     overflowItems,
     listRows,
     readOnly,
@@ -1671,7 +1668,6 @@ export function MobileConnectionsScreen(): ReactElement {
       hosts={hosts}
       outbounds={outbounds}
       rows={visibleRows}
-      showProcess={showProcess}
       listTotal={filteredRows.length}
       listStatus={segment === 'closed' ? (closedLoaded ? 'loaded' : 'loading') : activeStatus}
       listWindow={listWindow}

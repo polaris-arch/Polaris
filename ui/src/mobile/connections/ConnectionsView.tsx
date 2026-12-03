@@ -9,7 +9,7 @@
  *
  * # `data-tip` 在本文件里一次都不出现（IA §4.12）
  *
- * 触屏没有 hover。桌面连接表把域名/目标/规则/链路/进程/L4/结束时间的**全文**、以及四颗破坏性
+ * 触屏没有 hover。桌面连接表把域名/目标/规则/链路/L4/结束时间的**全文**、以及四颗破坏性
  * 按钮的解释全挂在 `data-tip` 上；这里它们分别落成**展开区的常驻明细**与**动作面板条目的第二行**。
  * 判据在 `connections-screen.test.tsx` ⑦：本目录源码里出现 `data-tip` 即红。
  *
@@ -466,7 +466,6 @@ function DetailRow({ label, value }: { label: string; value: string }): ReactEle
 function ConnRow({
   t,
   row,
-  showProcess,
   segment,
   clock,
   expanded,
@@ -479,7 +478,6 @@ function ConnRow({
 }: {
   t: Translate;
   row: ConnRowVM;
-  showProcess: boolean;
   segment: 'active' | 'closed';
   clock: { at: number; sequence: number };
   expanded: boolean;
@@ -524,12 +522,6 @@ function ConnRow({
             <span className="mc-row-rule">{ruleSummary}</span>
             <span className="mc-row-sep">›</span>
             <span className={`mc-row-chain ${row.chainKind}`}>{chainText}</span>
-            {/*
-              expanded 断点上行内多出的第三格（IA §2.3「Breakpoints」：expanded 下连接行
-              先长出进程列，再谈展开）。支持进程归属的平台由容器查询决定此格的可见性。
-              隐私态下 `procName` 已在投影层被摘空，这一格于是自然为空。
-            */}
-            {showProcess && <span className="mc-row-proc">{row.procName}</span>}
           </span>
         </button>
         {expanded && (
@@ -570,7 +562,7 @@ function ConnRow({
       </div>
       {/*
         展开区 = 桌面那张九列表里塞不进两行摘要的其余列，**外加**桌面只靠 `data-tip` 承载的
-        那几处全文（域名 / 目标 / 规则 / 链路 / 进程 / L4 / 结束时间）。§4.12 的落点就是这里：
+        那几处全文（域名 / 目标 / 规则 / 链路 / L4 / 结束时间）。§4.12 的落点就是这里：
         触屏没有 hover，截断的文字必须有一个够得到的地方能读全。
       */}
       {expanded && (
@@ -588,7 +580,6 @@ function ConnRow({
               value={row.endedAt ? new Date(row.endedAt).toLocaleString() : DASH}
             />
           )}
-          {showProcess && <DetailRow label={t('connections.colProcess')} value={row.procFull || DASH} />}
           {/* 隐私模式下容器已把 sourceIP 投影成 null ⇒ 这一行整个不存在，而不是画一个空值。 */}
           {row.sourceIP !== null && (
             <DetailRow label={t('mobileConnections.sourceIP')} value={row.sourceIP} />
@@ -629,7 +620,6 @@ export interface ConnectionsViewProps {
 
   /** 列表段。 */
   rows: readonly ConnRowVM[];
-  showProcess: boolean;
   listTotal: number;
   listStatus: 'loading' | 'loaded' | 'tooLarge';
   listWindow: PageSlice;
@@ -908,7 +898,6 @@ export function ConnectionsView(props: ConnectionsViewProps): ReactElement {
                   key={row.id}
                   t={t}
                   row={row}
-                  showProcess={props.showProcess}
                   segment={segment}
                   clock={props.clock}
                   expanded={props.expandedId === row.id}
@@ -1067,7 +1056,5 @@ export function sortLabelKey(key: ConnSortKey): string {
       return 'connections.colTime';
     case 'ended':
       return 'connections.colEnded';
-    case 'proc':
-      return 'connections.colProcess';
   }
 }

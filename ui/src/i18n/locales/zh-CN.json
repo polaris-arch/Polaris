@@ -3045,7 +3045,7 @@
     "sourceIP": "来源 IP",
     "addRule": "加入规则",
     "sort": "排序",
-    "sortNote": "九个数据列都可排序：再点一次切换升降序，第三次取消排序。",
+    "sortNote": "点选字段排序，再点一次切换升降序，第三次取消排序。",
     "sortAsc": "升序",
     "sortDesc": "降序",
     "sortedBy": "已按「{{key}}」{{dir}}排列",

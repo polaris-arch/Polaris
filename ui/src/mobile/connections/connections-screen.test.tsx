@@ -249,8 +249,6 @@ const row = (id: string, over: Partial<ConnRowVM> = {}): ConnRowVM => ({
   l4: 'TCP',
   l4Full: 'tcp · Tun',
   udp: false,
-  procName: 'app',
-  procFull: '/usr/bin/app',
   sourceIP: '10.0.0.2',
   totalBytes: 4096,
   upRate: 100,
@@ -277,7 +275,6 @@ const baseProps = (over: Partial<ConnectionsViewProps> = {}): ConnectionsViewPro
   hosts: [{ label: 'a.example', count: 4, aurora: true }],
   outbounds: [{ label: 'node-a', count: 3 }],
   rows: [],
-  showProcess: true,
   listTotal: 0,
   listStatus: 'loaded',
   listWindow: win(0),
@@ -817,7 +814,7 @@ describe('⑤ 活动连接的增量协议（data-contract#connections-detail）'
     expect(sorted.map((r) => r.id)).toEqual(['none', 'some']);
   });
 
-  it('隐私态在**投影层**摘掉 sourceIP 与进程路径（渲染层拿不到就画不出来）', () => {
+  it('隐私态在投影层移除来源 IP，移动端不投影进程路径', () => {
     const feed = createActiveFeed();
     const frame = applyActiveFrame(
       feed,
@@ -834,8 +831,7 @@ describe('⑤ 活动连接的增量协议（data-contract#connections-detail）'
       true,
     );
     expect(frame?.rows[0]?.sourceIP).toBeNull();
-    expect(frame?.rows[0]?.procFull).toBe('');
-    expect(frame?.rows[0]?.procName).toBe('');
+    expect(JSON.stringify(frame?.rows[0])).not.toContain('/usr/bin/secret');
   });
 });
 
@@ -877,7 +873,7 @@ describe('⑤b 已结束历史是**有界环**（data-contract#connections-close
   });
 });
 
-describe('⑤c 检索面与九个排序键', () => {
+describe('⑤c 可检索与可排序的连接字段', () => {
   it('列表显示可读规则，点开后才显示内核原始命中条件', () => {
     const item = row('named', {
       rule: 'rule_set=[local-rs-a local-rs-b]',
@@ -891,21 +887,23 @@ describe('⑤c 检索面与九个排序键', () => {
     expect(expanded).toContain(item.rule);
   });
 
-  it('检索面覆盖域名 / 目标 / 规则 / 链路 / 进程 / L4（与桌面同一条）', () => {
-    const r = row('a', { host: 'h.example', dest: 'd', rule: 'RU', chain: 'CH', procName: 'p', procFull: 'pf', l4Full: 'udp' });
-    for (const q of ['h.example', 'd', 'ru', 'ch', 'pf', 'udp']) {
+  it('可检索域名、目标、规则、链路和 L4', () => {
+    const r = row('a', { host: 'h.example', dest: 'd', rule: 'RU', chain: 'CH', l4Full: 'udp' });
+    for (const q of ['h.example', 'd', 'ru', 'ch', 'udp']) {
       expect(matchConnRow(r, q.toLowerCase()), `检索面漏了 ${q}`).toBe(true);
     }
     expect(matchConnRow(r, 'nothing-here')).toBe(false);
     expect(matchConnRow(row('named', { ruleName: '流媒体解锁' }), '流媒体')).toBe(true);
   });
 
-  it('九个键一个不少（少一个就是新造一处两端不一致，IA §3.1 #22）', () => {
+  it('排序选项与当前分段可显示的字段一致', () => {
     // rate 只在活动、ended 只在已结束 —— 与桌面的列集一致。
     expect(ACTIVE_SORT_KEYS).toContain('rate');
     expect(ACTIVE_SORT_KEYS).not.toContain('ended');
     expect(CLOSED_SORT_KEYS).toContain('ended');
     expect(CLOSED_SORT_KEYS).not.toContain('rate');
+    expect(ACTIVE_SORT_KEYS).not.toContain('proc');
+    expect(CLOSED_SORT_KEYS).not.toContain('proc');
   });
 });
 
@@ -1041,7 +1039,7 @@ describe('⑦ 桌面 data-tip 的落点（IA §4.12）', () => {
     expect(opened).toContain('connections.closeAllTitle');
   });
 
-  it('行动作面板的三个规则对象都取得到（喂进拼了端口的串会静默少一条「复制 IP」）', () => {
+  it('行动作面板使用域名与无端口的目的 IP', () => {
     const subjects = connectionRuleSubjects({
       id: 'c1',
       chains: ['node-a'],
@@ -1049,10 +1047,9 @@ describe('⑦ 桌面 data-tip 的落点（IA §4.12）', () => {
       metadata: {
         host: 'a.example',
         destinationIP: '198.51.100.7',
-        processPath: '/usr/bin/app',
       },
     });
-    expect(subjects.map((s) => s.kind)).toEqual(['domain', 'ip', 'process']);
+    expect(subjects.map((s) => s.kind)).toEqual(['domain', 'ip']);
     // 反向对照：把显示串（带端口）喂进去，`ip` 那条当场消失 —— 这就是要挡的那个形态。
     const withPort = connectionRuleSubjects({
       id: 'c1',
@@ -1065,7 +1062,7 @@ describe('⑦ 桌面 data-tip 的落点（IA §4.12）', () => {
     expect(WIRING).toContain('destinationIP: row.destIP');
   });
 
-  it('行展开区是那七处截断全文的落点（桌面靠 hover 看全文，触屏没有）', () => {
+  it('行展开区展示移动连接各字段的完整值', () => {
     const html = render({ segment: 'active', rows: [row('c1')], expandedId: 'c1' });
     expect(html).toContain('data-conn-detail="c1"');
     for (const key of [
@@ -1075,7 +1072,6 @@ describe('⑦ 桌面 data-tip 的落点（IA §4.12）', () => {
       'connections.colChain',
       'connections.colType',
       'connections.colTime',
-      'connections.colProcess',
     ]) {
       expect(html, `展开区缺 ${key}`).toContain(key);
     }
@@ -1267,18 +1263,6 @@ describe('⑨ 分页保留、列表恒单列、暂停是退订', () => {
     // 反向对照：一页装得下时不渲染分页器。
     expect(render({ segment: 'active', rows: [row('a')], listTotal: 1, listWindow: win(1) })).not.toContain(
       'data-pager',
-    );
-  });
-
-  it('expanded 下行内多出进程这一格（IA §2.3 Breakpoints），且由容器查询而非 JS 决定', () => {
-    const html = render({ segment: 'active', rows: [row('c1', { procName: 'chrome' })] });
-    expect(html, '进程那一格根本没渲染 ⇒ 容器查询打开它时也没东西可显示').toContain('mc-row-proc');
-    expect(html).toContain('chrome');
-    // 可见性归 CSS：默认不占位，expanded 断点里现身。
-    expect(CSS).toMatch(/\.mc-row-proc\s*\{[^}]*display:\s*none/);
-    const expanded = CSS.slice(CSS.indexOf('min-width: 52.5em'));
-    expect(expanded, 'expanded 断点里没有打开进程格 —— 那一格于是永远看不见').toMatch(
-      /\.mc-row-proc\s*\{[^}]*display:\s*inline/,
     );
   });
 
