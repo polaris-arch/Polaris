@@ -18,11 +18,11 @@ type RemovalFixture = {
     toasts: string[];
     release: () => void;
     diskCount: () => number;
+    completedSaves: () => number;
     openEditor: (edit: boolean) => void;
     revertDraft: () => void;
     saveDraft: () => Promise<void>;
     registers: number;
-    removalCompleted: number;
   };
 };
 const entry = `
@@ -48,7 +48,7 @@ import '/src/mobile/redesign.css';
 await i18nReady;
 const params = new URLSearchParams(location.search);
 const desktop = params.get('surface') === 'desktop';
-const test = window.__warpTest = { mode: params.get('mode'), registers: 0, adds: 0, refreshes: 0, ids: [], nodes: [], release: undefined, writes: [], toasts: [], deregisters: [], removalCompleted: 0 };
+const test = window.__warpTest = { mode: params.get('mode'), registers: 0, adds: 0, refreshes: 0, ids: [], nodes: [], release: undefined, writes: [], toasts: [], deregisters: [] };
 systemApi.listNetworkInterfaces = async () => [];
 api.server.registerWarp = async () => { test.registers++; return ${JSON.stringify(registered)}; };
 api.server.deregisterWarp = async (deviceId, token) => { test.deregisters.push([deviceId, token]); };
@@ -82,7 +82,7 @@ if (test.mode?.startsWith('edit-') || test.mode?.startsWith('remove-')) {
       }
       if (test.mode === 'remove-late-close') await new Promise(resolve => { test.release = resolve; });
       disk = structuredClone(args.config);
-      return { success: true, data: { status: 'saved', version: configBaseVersion(disk), config: structuredClone(disk) } };
+      return { success: true, data: { status: 'saved', savedOffline: true, version: configBaseVersion(disk), config: structuredClone(disk) } };
     }
     throw new Error('Unexpected IPC: ' + command);
   }, { shouldMockEvents: true });
@@ -96,15 +96,14 @@ if (test.mode?.startsWith('edit-') || test.mode?.startsWith('remove-')) {
     disk = { ...disk, servers: [node] };
   };
   setToastImpl({
-    success: (message) => {
-      test.toasts.push('success');
-      if (message === '已移除旧 WARP 节点，可以继续注册') test.removalCompleted++;
-    },
+    success: () => test.toasts.push('success'),
     error: () => test.toasts.push('error'),
-    info: (message) => { if (message === '删除成功') test.removalCompleted++; },
   });
   await useAppStore.getState().loadConfig();
   useAppStore.getState().setPrivacyMode(false);
+  if (test.mode === 'edit-direct') {
+    useAppStore.setState({ proxyStatus: { running: true, mainGeneration: 1, startTime: 1 } });
+  }
   useStagedConfigStore.setState({ enabled: test.mode !== 'edit-direct' });
   const store = desktop ? useDialogStore : useMobileFormStore;
   const Panel = desktop ? WarpDialog : WarpPanel;
@@ -123,6 +122,8 @@ if (test.mode?.startsWith('edit-') || test.mode?.startsWith('remove-')) {
   };
   test.revertDraft = () => useStagedConfigStore.getState().revert('server:synthetic-warp-node');
   test.diskCount = () => disk.servers.length;
+  test.diskName = () => disk.servers[0]?.name;
+  test.completedSaves = () => useStagedConfigStore.getState().completedSaveRevision;
   const DesktopRemoval = () => {
     const { removeWarpNode } = useNodeDeletion({
       diskServers: disk.servers, stagedOnly: new Set(), stagedDeleted: new Set(), stagedEntries: [],
@@ -202,21 +203,25 @@ afterAll(async () => { await browser?.close(); await server?.close(); });
           if (licenseSaveRefused && surface === 'mobile') await page.locator('.m-form-notice.err').waitFor();
           const snapshot = () => page.evaluate(() => {
             const test = (window as unknown as { __warpTest: {
-              isOpen: () => boolean; drafts: () => string[]; writes: string[][]; toasts: string[]; registers: number; adds: number;
+              isOpen: () => boolean; drafts: () => string[]; diskName: () => string;
+              writes: string[][]; toasts: string[]; registers: number; adds: number;
             } }).__warpTest;
-            return { open: test.isOpen(), drafts: test.drafts(), writes: test.writes, toasts: test.toasts, registers: test.registers, adds: test.adds };
+            return { open: test.isOpen(), drafts: test.drafts(), diskName: test.diskName(), writes: test.writes,
+              toasts: test.toasts, registers: test.registers, adds: test.adds };
           });
           const id = 'synthetic-warp-node';
           const isDirect = outcome === 'direct' || usesLicense;
+          const failed = outcome === 'refused' || licenseSaveRefused;
           await expect.poll(snapshot).toEqual({
-            open: outcome === 'refused' || licenseSaveRefused,
+            open: failed,
             drafts: outcome === 'manual' ? [`server:${id}`] : [],
+            diskName: failed || outcome === 'manual' ? existing.name : 'Updated WARP',
             writes: [
               ...(usesLicense ? [['license', id, 'synthetic-license']] : []),
               [isDirect ? 'update' : 'config_save', id, 'Updated WARP'],
             ],
-            toasts: outcome === 'manual' || (licenseSaveRefused && surface === 'mobile')
-              ? [] : [outcome === 'refused' || licenseSaveRefused ? 'error' : 'success'],
+            toasts: outcome === 'direct' ? ['success']
+              : failed && !(licenseSaveRefused && surface === 'mobile') ? ['error'] : [],
             registers: 0,
             adds: 0,
           });
@@ -244,12 +249,13 @@ afterAll(async () => { await browser?.close(); await server?.close(); });
           }, action);
           expect(await snapshot()).toMatchObject({ kind: 'confirm', writes: [] });
           if (outcome === 'late-close') {
+            const completedSaves = () => page.evaluate(() => (window as unknown as RemovalFixture).__warpTest.completedSaves());
+            const before = await completedSaves();
             await snapshot('confirm-twice');
             await expect.poll(async () => (await snapshot()).writes).toEqual([['config_save', 0]]);
             await snapshot('cancel');
             await page.evaluate(() => (window as unknown as RemovalFixture).__warpTest.release());
-            await expect.poll(() => page.evaluate(() => (window as unknown as RemovalFixture).__warpTest.removalCompleted))
-              .toBe(1);
+            await expect.poll(completedSaves).toBe(before + 1);
             const completed = await snapshot();
             expect(await page.evaluate(() => (window as unknown as RemovalFixture).__warpTest.diskCount())).toBe(0);
             expect(completed.edit).not.toBe(false);
