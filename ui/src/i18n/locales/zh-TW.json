@@ -1875,7 +1875,7 @@
     "lanGatewayForwardingUnconfirmed": "無法確認所需的區域網閘道轉送狀態，已拒絕啟動/套用。請檢查閘道設定。未修改主機網路設定",
     "dnsDependencyInvalid": "DNS 伺服器或群組的參照無效或仍被使用。請檢查 DNS 規則、預設 DNS 和群組參照後重試。",
     "iosSessionActive": "系統已有 Polaris VPN 工作階段，但尚未確認其狀態。請稍後再試。",
-    "iosRetirementUnknown": "上一次連線尚未確認結束。請先點一次中斷連線再連線；如果仍無法連線，請在多工處理畫面完全關閉 Polaris 後重新開啟，再連線。",
+    "iosRetirementUnknown": "尚未確認上一次 VPN 連線已結束，目前無法建立新連線。可在「活動」的「日誌」中查看最近記錄。",
     "iosPreviousOperationUnconfirmed": "上一次 VPN 操作未能確認完成。",
     "iosLegacyRecoveryArmed": "已登記。請重新啟動 iPhone，然後開啟 Polaris 並點「復原連線」。",
     "iosLegacyRecoveryExitUnproven": "無法確認舊 VPN 延伸功能已結束。若已重新啟動，可能是返回 App 太晚。",

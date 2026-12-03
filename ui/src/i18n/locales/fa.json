@@ -1897,7 +1897,7 @@
     "lanGatewayForwardingUnconfirmed": "وضعیت ارسال دروازه LAN قابل تأیید نیست. شروع/اعمال رد شد؛ تنظیمات دروازه را بررسی کنید. تنظیمات شبکه میزبان تغییر نکرد",
     "dnsDependencyInvalid": "ارجاع‌های این سرور یا گروه DNS نامعتبرند یا هنوز استفاده می‌شوند. پیش از ذخیره، قوانین DNS، پیش‌فرض‌ها و ارجاع‌های گروه‌ها را بررسی کنید.",
     "iosSessionActive": "یک نشست Polaris VPN در سیستم وجود دارد، اما وضعیت آن هنوز تأیید نشده است. کمی بعد دوباره تلاش کنید.",
-    "iosRetirementUnknown": "The previous connection has not been confirmed as finished. Disconnect once, then connect again; if it still fails, fully close Polaris from the app switcher, reopen it, and connect.",
+    "iosRetirementUnknown": "هنوز مشخص نیست که اتصال قبلی VPN پایان یافته است، بنابراین فعلاً نمی‌توان اتصال جدیدی برقرار کرد. برای دیدن رویدادهای اخیر، در بخش «فعالیت» زبانهٔ «گزارش‌ها» را باز کنید.",
     "iosPreviousOperationUnconfirmed": "پایان عملیات قبلی وی‌پی‌ان تأیید نشد.",
     "iosLegacyRecoveryArmed": "بازیابی ثبت شد. آیفون را راه‌اندازی مجدد کنید، Polaris را باز کنید و روی «بازیابی وی‌پی‌ان» بزنید.",
     "iosLegacyRecoveryExitUnproven": "خروج افزونه قبلی VPN تأیید نشد. اگر آیفون را راه‌اندازی مجدد کرده‌اید، شاید برنامه را دیر باز کرده‌اید.",

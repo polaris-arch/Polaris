@@ -53,13 +53,16 @@ export function writeErrorsFromProxyStatus(
   t: TFunction,
 ): WriteErrors {
   if (errors.connect || !status || status.running || status.iosSystemVpn === 'ready') return errors;
+  const { errorCode } = status;
+  if (errorCode === ProxyErrorCode.IOS_SESSION_ACTIVE || errorCode === ProxyErrorCode.IOS_RETIREMENT_UNKNOWN
+    || (errorCode === ProxyErrorCode.IOS_PREVIOUS_OPERATION_UNCONFIRMED && status.iosSystemVpn !== 'unavailable')) {
+    return withWriteError(errors, 'connect', proxyErrorText({ errorCode }, (key) => t(key)));
+  }
   if (status.iosSystemVpn === 'unavailable') {
-    if (status.errorCode === 'IOS_SESSION_ACTIVE') return withWriteError(errors, 'connect', t('errors.iosSessionActive'));
     const reason = status.error?.trim() ? writeFailureText(t, status.error) : t('errors.iosPreviousOperationUnconfirmed');
     return withWriteError(errors, 'connect', reason);
   }
-  if (status.errorCode !== 'IOS_SESSION_ACTIVE' && status.errorCode !== 'IOS_PREVIOUS_OPERATION_UNCONFIRMED') return errors;
-  return withWriteError(errors, 'connect', proxyErrorText({ errorCode: status.errorCode }, (key) => t(key)));
+  return errors;
 }
 
 /**

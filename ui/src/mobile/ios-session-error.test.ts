@@ -15,16 +15,29 @@ describe('iOS active system session guidance', () => {
     expect(writeErrorsFromProxyStatus(errors, { running: false, errorCode: ProxyErrorCode.IOS_SESSION_ACTIVE }, t)).toBe(errors);
     expect(writeErrorsFromProxyStatus({}, { running: true, errorCode: ProxyErrorCode.IOS_SESSION_ACTIVE }, t)).toEqual({});
   });
-  it('uses the same recovery warning for startup reconciliation and an awaited connect refusal', () => {
-    const errorCode = ProxyErrorCode.IOS_PREVIOUS_OPERATION_UNCONFIRMED;
-    expect(writeErrorsFromProxyStatus({}, { running: false, errorCode }, t)).toEqual({
-      connect: 'errors.iosPreviousOperationUnconfirmed',
-    });
-    expect(writeFailureText(t, { code: errorCode })).toBe('errors.iosPreviousOperationUnconfirmed');
+  it.each([
+    [ProxyErrorCode.IOS_PREVIOUS_OPERATION_UNCONFIRMED, 'errors.iosPreviousOperationUnconfirmed'],
+    [ProxyErrorCode.IOS_RETIREMENT_UNKNOWN, 'errors.iosRetirementUnknown'],
+  ] as const)('shows %s after startup reconciliation or a connect refusal', (errorCode, message) => {
+    expect(writeErrorsFromProxyStatus({}, { running: false, errorCode }, t)).toEqual({ connect: message });
+    expect(writeFailureText(t, { code: errorCode })).toBe(message);
+  });
+  it('prefers the retirement code to diagnostic text when system status is unavailable', () => {
+    const errorCode = ProxyErrorCode.IOS_RETIREMENT_UNKNOWN;
+    const unavailable = { running: false, iosSystemVpn: 'unavailable', errorCode, error: 'nativeRetirementUnknown' } as const;
+    expect(writeErrorsFromProxyStatus({}, unavailable, t)).toEqual({ connect: 'errors.iosRetirementUnknown' });
+    const errors = { connect: 'awaited failure' };
+    expect(writeErrorsFromProxyStatus(errors, unavailable, t)).toBe(errors);
+    expect(writeErrorsFromProxyStatus({}, { ...unavailable, running: true }, t)).toEqual({});
+    expect(writeErrorsFromProxyStatus({}, { ...unavailable, iosSystemVpn: 'ready' }, t)).toEqual({});
+    expect(writeErrorsFromProxyStatus({}, { ...unavailable, errorCode: ProxyErrorCode.STARTUP_FAILED }, t))
+      .toEqual({ connect: 'mobileHome.actionFailedWithReason' });
   });
   it.each(['en-US', 'zh-CN', 'zh-TW', 'ru', 'fa'])('supplies %s system session, normal first-login and identity-retirement guidance', (locale) => {
     const text = JSON.parse(readFileSync(new URL(`../i18n/locales/${locale}.json`, import.meta.url), 'utf8'));
     expect(text.errors.iosSessionActive).toBeTruthy();
+    expect(text.errors.iosRetirementUnknown).toContain(text.mobileNav.connections);
+    expect(text.errors.iosRetirementUnknown).toContain(text.mobileConnections.seg.logs);
     for (const key of ['iosVpnProfileRemove', 'iosVpnProfileRemoveConfirm', 'iosVpnProfileRemoved', 'iosVpnProfileRemoveFailed',
       'iosVpnProfileRemoveBusy', 'iosVpnProfileRemoveActive', 'iosVpnProfileRemoveUnsettled']) {
       expect(text.mobileHome[key]).toBeTruthy();

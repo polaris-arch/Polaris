@@ -1875,7 +1875,7 @@
     "lanGatewayForwardingUnconfirmed": "Cannot confirm the required LAN gateway forwarding state. Start/Apply was rejected; check the gateway configuration. No host network settings were changed",
     "dnsDependencyInvalid": "This DNS server or group has invalid references or is still in use. Check DNS rules, defaults, and group references before saving.",
     "iosSessionActive": "Polaris found an existing VPN session but couldn’t confirm its status. Try again shortly.",
-    "iosRetirementUnknown": "The previous connection has not been confirmed as finished. Disconnect once, then connect again; if it still fails, fully close Polaris from the app switcher, reopen it, and connect.",
+    "iosRetirementUnknown": "Polaris can’t confirm that the previous VPN connection has ended, so it can’t start a new one yet. To check recent events, open Activity and select Logs.",
     "iosPreviousOperationUnconfirmed": "The previous VPN operation could not be confirmed.",
     "iosLegacyRecoveryArmed": "Recovery registered. Restart your iPhone, then open Polaris and tap Recover VPN.",
     "iosLegacyRecoveryExitUnproven": "The previous VPN extension’s exit could not be confirmed. If you already restarted, the check may have been opened too late.",
