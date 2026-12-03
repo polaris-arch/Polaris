@@ -68,13 +68,17 @@ for (const mobile of [false, true]) {
     });
     await page.evaluate(() => {
       const fixture = window as unknown as {
-        __TAURI_INTERNALS__: { invoke: (command: string, args?: { config?: ListConfig }) => Promise<{ status: string }> };
+        __TAURI_INTERNALS__: { invoke: (command: string, args?: { config?: ListConfig; event?: string; payload?: object }) => Promise<{ status: string }> };
         observeListSave: (config: ListConfig, status: string) => Promise<void>;
       };
       const invoke = fixture.__TAURI_INTERNALS__.invoke;
       fixture.__TAURI_INTERNALS__.invoke = async (command, args) => {
         const result = await invoke(command, args);
         if (command === 'config_save' && args?.config) {
+          if (result.status === 'saved' && args.config.networkProfiles?.length) {
+            // The native save broadcasts this invalidation so the profiles page rereads config.
+            await invoke('plugin:event|emit', { event: 'event:configChanged', payload: {} });
+          }
           await fixture.observeListSave(args.config, result.status);
         }
         return result;
@@ -269,26 +273,35 @@ for (const mobile of [false, true]) {
     if (mobile) {
       await page.getByRole('button', { name: 'Back', exact: true }).click();
       await page.getByRole('button', { name: 'Routing', exact: true }).click();
-      await page.getByRole('tab', { name: 'Networks', exact: true }).click();
+      const networks = page.getByRole('tab', { name: 'Networks', exact: true });
+      await networks.click();
+      await expect(networks).toHaveAttribute('aria-selected', 'true');
+      await page.getByRole('button', { name: 'New profile', exact: true }).click();
     } else {
       await page.getByRole('button', { name: 'Back to App', exact: true }).click();
       await page.getByRole('navigation').getByRole('button', { name: 'Network profiles', exact: true }).click();
+      const header = page.getByRole('main').locator('.phead').filter({
+        has: page.getByRole('heading', { level: 1, name: /^Network profiles\b/ }),
+      });
+      await header.getByRole('button', { name: 'Add', exact: true }).click();
     }
-    await page.getByRole('button', { name: 'New profile', exact: true }).click();
     const profile = page.getByRole('dialog', { name: 'New network profile' });
     const addRow = profile.getByRole('button', { name: 'Add', exact: true }).first();
     const saveProfile = profile.getByRole('button', { name: 'Add', exact: true }).last();
-    await profile.getByRole('textbox', { name: 'Name', exact: true }).fill('Office');
+    await profile.getByRole('textbox', { name: 'Name', exact: true }).pressSequentially('Office');
     await addRow.click();
     const wifi = profile.getByRole('textbox', { name: 'Wi-Fi names' });
-    await wifi.fill('  Office Wi-Fi  ');
+    await wifi.pressSequentially('  Office Wi-Fi  ');
     await wifi.press('Enter');
     await addRow.click();
-    await wifi.last().fill('Office Wi-Fi');
+    await wifi.last().pressSequentially('Office Wi-Fi');
     await wifi.last().press('Enter');
+    expect(calls).toHaveLength(8);
     await saveProfile.click();
     await expect.poll(() => calls[8]?.config.networkProfiles?.find(item => item.name === 'Office')?.match.ssids)
       .toEqual(['  Office Wi-Fi  ', 'Office Wi-Fi']);
+    await expect(profile).toBeHidden();
+    await expect(page.getByText('Office', { exact: true })).toBeVisible();
     expect(calls[8].status).toBe('saved');
     expect(calls).toHaveLength(9);
   });
