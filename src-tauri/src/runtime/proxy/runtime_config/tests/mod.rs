@@ -668,6 +668,48 @@ fn unchanged_tun_and_cache_are_not_restart_reasons() {
     assert!(!structural_runtime_change(&old, &next, Platform::Linux));
     next["tunConfig"]["mtu"] = json!(1400);
     assert!(structural_runtime_change(&old, &next, Platform::Linux));
+
+    let norm = |value: &Value, platform| {
+        let comparison = user_config_for_runtime_comparison(value.clone(), platform).unwrap();
+        polaris_config_engine::builder::orchestration::config_generation_norm(&comparison, None)
+    };
+    old["tunConfig"]["strictRoute"] = json!(true);
+    let mut legacy_edit = old.clone();
+    legacy_edit["tunConfig"]["strictRoute"] = json!(false);
+    for (platform, changes_runtime) in [
+        (Platform::Mac, false),
+        (Platform::Win, true),
+        (Platform::Linux, true),
+    ] {
+        assert_eq!(
+            structural_runtime_change(&old, &legacy_edit, platform),
+            changes_runtime,
+            "strictRoute preflight for {platform:?}"
+        );
+        assert_eq!(
+            norm(&old, platform) != norm(&legacy_edit, platform),
+            changes_runtime,
+            "strictRoute pending debt for {platform:?}"
+        );
+    }
+    assert_eq!(legacy_edit["tunConfig"]["strictRoute"], false);
+    let mut implicit = legacy_edit.clone();
+    implicit["tunConfig"]
+        .as_object_mut()
+        .unwrap()
+        .remove("strictRoute");
+    assert!(!structural_runtime_change(
+        &legacy_edit,
+        &implicit,
+        Platform::Mac
+    ));
+    assert_eq!(
+        norm(&legacy_edit, Platform::Mac),
+        norm(&implicit, Platform::Mac)
+    );
+    legacy_edit["tunConfig"]["mtu"] = json!(1400);
+    assert!(structural_runtime_change(&old, &legacy_edit, Platform::Mac));
+    assert_ne!(norm(&old, Platform::Mac), norm(&legacy_edit, Platform::Mac));
 }
 
 fn host_dns_restart_fixture() -> (

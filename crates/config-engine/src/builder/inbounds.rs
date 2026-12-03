@@ -390,6 +390,16 @@ pub(super) fn tun_rule_targeted_servers(config: &UserConfig) -> std::collections
     rule_targeted
 }
 
+/// Whether the generated TUN inbound sends `strict_route` to the Core.
+pub fn emits_tun_strict_route(platform: Platform) -> bool {
+    // Linux routing and Windows WFP consume the setting. macOS sing-tun and the
+    // Android/iOS platform tunnels do not. Keep the legacy fallback for Other.
+    match platform {
+        Platform::Mac | Platform::Android | Platform::Ios => false,
+        Platform::Win | Platform::Linux | Platform::Other => true,
+    }
+}
+
 fn build_tun_inbound(
     config: &UserConfig,
     deps: &InboundsDeps,
@@ -689,14 +699,8 @@ fn build_tun_inbound(
         Platform::Android | Platform::Ios | Platform::Other => None,
     };
 
-    // Linux 的原生规则和 Windows 的 WFP 消费 strict_route。macOS 的 sing-tun
-    // 没有对应实现，Android/iOS 的平台 VPN 也不读取它。只有运行配置省略该字段。
-    let strict_route = match platform {
-        Platform::Mac | Platform::Android | Platform::Ios => None,
-        Platform::Win | Platform::Linux | Platform::Other => {
-            Some(tun_cfg.map(|t| t.strict_route).unwrap_or(true))
-        }
-    };
+    let strict_route =
+        emits_tun_strict_route(platform).then(|| tun_cfg.map(|t| t.strict_route).unwrap_or(true));
 
     // NAT 类型：**缺席就一个键都不发**（`unwrap_or((None, None))`，不是「缺席回落成全锥」）。
     // 上游两项默认已是 endpoint_independent（全锥），回落写死等价值只会把「当前默认」冻进每一份

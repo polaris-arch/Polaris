@@ -17,6 +17,7 @@ use crate::runtime::route_binding::{
 use polaris_config_engine::builder::custom_rule_files::build_custom_rule_files;
 use polaris_config_engine::builder::generate::{dashboard_enabled_on, generate_running_candidate};
 use polaris_config_engine::builder::helpers::MIXED_INBOUND_TAG;
+use polaris_config_engine::builder::inbounds::emits_tun_strict_route;
 use polaris_config_engine::builder::mesh_mode::{
     has_compiled_modes, selected_mode, MESH_DIRECT, NORMAL,
 };
@@ -6613,6 +6614,7 @@ pub(super) fn user_config_for_runtime_comparison(
     config.proxy_mode_type = config.proxy_mode_type.effective_on(platform);
     config.allow_lan = config.allow_lan.filter(|enabled| *enabled);
     if let Some(tun) = config.tun_config.as_mut() {
+        tun.strict_route = emits_tun_strict_route(platform) && tun.strict_route;
         tun.inbound_exclude_cidrs = tun
             .inbound_exclude_cidrs
             .take()
@@ -6710,11 +6712,11 @@ pub(super) fn structural_runtime_change(old: &Value, new: &Value, platform: Plat
             .any(|key| old.get(*key) != new.get(*key))
         || (dashboard_enabled(old) != dashboard_enabled(new)
             && !api_handoff::only_dashboard_preference_changed(old, new))
-        || structural_tun_change(old.get("tunConfig"), new.get("tunConfig"))
+        || structural_tun_change(old.get("tunConfig"), new.get("tunConfig"), platform)
         || super::dns_takeover::host_dns_takeover_changed(platform, old, new)
 }
 
-fn structural_tun_change(old: Option<&Value>, new: Option<&Value>) -> bool {
+fn structural_tun_change(old: Option<&Value>, new: Option<&Value>, platform: Platform) -> bool {
     if old == new {
         return false;
     }
@@ -6723,6 +6725,12 @@ fn structural_tun_change(old: Option<&Value>, new: Option<&Value>) -> bool {
         polaris_config_engine::user_config::effective_view::ensure_effective_tun_config(
             &mut config,
         );
+        if let Some(tun) = config["tunConfig"]
+            .as_object_mut()
+            .filter(|_| !emits_tun_strict_route(platform))
+        {
+            tun.remove("strictRoute");
+        }
         config["tunConfig"].take()
     };
     effective(old) != effective(new)
