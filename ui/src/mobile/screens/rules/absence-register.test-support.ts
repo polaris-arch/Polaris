@@ -16,6 +16,14 @@
  */
 import type { ScreenParityRegister } from '../../parity-registry.test-support';
 
+const MAC_WIFI_PERMISSION = {
+  kind: 'platform-absent',
+  evidence: {
+    file: 'src-tauri/src/commands/rules/network_profiles.rs',
+    mustContain: '#[cfg(target_os = "macos")]\n    let result = {',
+  },
+} as const;
+
 export const RULES_PARITY: ScreenParityRegister = {
   screen: 'rules',
   // 🔴 三个桌面目录：移动规则屏用 `SegmentedTabs` 接入桌面分流、场景、应用和资源的功能。
@@ -323,6 +331,11 @@ export const RULES_PARITY: ScreenParityRegister = {
 
     /* 网络场景从桌面侧栏与移动分流分段进入，场景编辑复用原对话框和表单。 */
     {
+      id: 'NetworkProfilePanel.tsx|c:btn',
+      disposition: MAC_WIFI_PERMISSION,
+      note: '申请或重新检查 macOS 主 App 的 Wi-Fi 场景定位授权。',
+    },
+    {
       id: 'NetworkProfilePanel.tsx|k:rules.networkProfile.add',
       disposition: { kind: 'ported', mobile: { file: 'ui/src/mobile/screens/rules/RulesScreen.tsx', mustContain: "aria-label={tr('rules.networkProfile.add')}" } },
       note: '新建场景。二级页屏头的 `+`（与 DNS 服务器 / 分组二级页同一位置），开表单宿主的 `network-profile` 那一层。',
@@ -421,6 +434,11 @@ export const RULES_PARITY: ScreenParityRegister = {
   ],
 
   blocks: [
+    {
+      id: 'MacWifiPermission',
+      disposition: MAC_WIFI_PERMISSION,
+      note: '展示 macOS 主 App 的 Wi-Fi 场景定位授权状态及操作结果。',
+    },
     {
       id: 'DnsPolicyWorkspace',
       disposition: {

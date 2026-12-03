@@ -2485,10 +2485,17 @@ const CFG_REGISTRY: &[CfgSite] = &[
     ),
     (
         "src-tauri/src/commands/rules/network_profiles.rs",
-        "not(target_os = \"android\")",
+        "any(target_os = \"android\", target_os = \"macos\")",
         1,
         IosSide::DiffersRight,
-        "The Android-specific permission operation has an explicit unavailable result on iOS and desktop.",
+        "Android and macOS publish replies from their respective native Wi-Fi permission APIs.",
+    ),
+    (
+        "src-tauri/src/commands/rules/network_profiles.rs",
+        "not(any(target_os = \"android\", target_os = \"macos\"))",
+        1,
+        IosSide::DiffersRight,
+        "The host-side Wi-Fi permission command returns unavailable on iOS, Windows and Linux.",
     ),
     (
         "src-tauri/src/runtime/proxy.rs",
@@ -5217,7 +5224,7 @@ const IOS_SIDE_CENSUS: &[(&str, usize)] = &[
     // Legacy Tailnet handoff adds four iOS-specific roster, proof and logout sites.
     // A cold iOS host reuses its proved PacketTunnel for stats, logs and exit IP reads.
     // Android adds three scene command sites and four Activity bridge sites for Wi-Fi permission.
-    ("DiffersRight", 578),
+    ("DiffersRight", 579), // Replace the Android-only fallback with the shared reply and fallback.
     // Plan-first node edits add two sites whose iOS side needs device evidence:
     // save-only beside pending changes (server.rs) and immediate deferred deletions
     // while stopped, now shared by every offline edit in runtime_config.rs.
