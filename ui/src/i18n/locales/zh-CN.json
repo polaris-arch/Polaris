@@ -1764,7 +1764,6 @@
       "ssidsHint": "按设备显示的名称逐项添加，区分大小写，保留空格。符合任一名称即匹配。",
       "ssidPh": "如 Office Wi-Fi",
       "errSsid": "Wi-Fi 名称须为 1–32 字节",
-      "wifiChoose": "从本机选择",
       "wifiConnected": "已连接的 Wi-Fi",
       "wifiSaved": "已保存的 Wi-Fi",
       "wifiAlreadyAdded": "已添加",

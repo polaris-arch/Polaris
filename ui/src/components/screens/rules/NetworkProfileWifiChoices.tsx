@@ -1,8 +1,10 @@
-import { useEffect, useId, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { Csel } from '@/components/dialogs/Csel';
 import { isValidSsid } from '@/domain/network-profile';
 import { api } from '@/ipc';
 import type { MacWifiPermissionState, WifiReadIssue } from '@/ipc/api/network-profiles';
+import { MobileSelect } from '@/mobile/MobileSelect';
 
 const wifiReadIssueText = {
   readFailed: 'rules.networkProfile.wifiReadFailed',
@@ -22,14 +24,14 @@ export function NetworkProfileWifiChoices({ ssids, onSelect, disabled, mobile = 
   macPermission?: MacWifiPermissionState;
 }) {
   const { t } = useTranslation();
-  const listId = useId();
-  const android = mobile && typeof document !== 'undefined' && document.documentElement.dataset.mobileOs === 'android';
-  const [choices, setChoices] = useState<WifiChoices | 'loading' | 'failed' | null>(null);
-  const [open, setOpen] = useState(false);
+  const platform = mobile && typeof document !== 'undefined' ? document.documentElement.dataset.mobileOs : undefined;
+  const android = platform === 'android';
+  const [choices, setChoices] = useState<WifiChoices | 'loading' | 'failed'>('loading');
   const [retry, setRetry] = useState(0);
   const [permissionRequest, setPermissionRequest] = useState<'pending' | 'denied' | 'failed' | null>(null);
   const [settingsFailed, setSettingsFailed] = useState(false);
   const recheckOnReturn = useRef(false);
+  const field = useRef<HTMLDivElement>(null);
   const buttonClass = mobile ? 'm-settings-btn' : 'btn ghost sm';
   const available = typeof choices === 'object' ? choices : null;
   const canRequestPermission = available?.canRequestPermission === true;
@@ -38,28 +40,20 @@ export function NetworkProfileWifiChoices({ ssids, onSelect, disabled, mobile = 
   const busy = choices === 'loading' || permissionRequest === 'pending';
   const permissionHint = permissionRequest === 'denied'
     ? 'rules.networkProfile.wifiPermissionDenied' : 'rules.networkProfile.wifiPermissionHint';
-  const connected = new Set(available?.connected);
-  const saved = new Set(available?.saved.filter(ssid => !connected.has(ssid)));
-  const groups = [
-    {
-      label: t('rules.networkProfile.wifiConnected'),
-      names: [...connected].filter(isValidSsid),
-      issue: available?.connectedIssue && (canRequestPermission ? permissionHint : wifiReadIssueText[available.connectedIssue]),
-    },
-    {
-      label: t('rules.networkProfile.wifiSaved'),
-      names: [...saved].filter(isValidSsid),
-      issue: available?.savedIssue && wifiReadIssueText[available.savedIssue],
-    },
-  ];
-  const hasReadIssue = groups.some(group => group.issue !== undefined);
-  const status = choices === 'loading' ? t('common.loading')
-    : choices === 'failed' ? t('resCatalog.loadFailed')
-    : available && !hasReadIssue && groups.every(group => group.names.length === 0) && (!mac || macPermission === 'authorized')
-      ? t('rules.networkProfile.wifiNoChoices') : null;
+  const connected = [...new Set(available?.connected)].filter(isValidSsid);
+  const knownSaved = platform === 'ios' ? [] : [...new Set(available?.saved)].filter(isValidSsid);
+  const saved = knownSaved.filter(ssid => !connected.includes(ssid) && !ssids.includes(ssid));
+  const connectedLabel = t('rules.networkProfile.wifiConnected');
+  const savedLabel = t('rules.networkProfile.wifiSaved');
+  const connectedIssue = available?.connectedIssue && (canRequestPermission
+    ? permissionHint : wifiReadIssueText[available.connectedIssue]);
+  const savedIssue = platform !== 'ios' && available?.savedIssue;
+  const hasReadIssue = choices === 'failed' || connectedIssue || savedIssue;
+  const macAuthorized = macPermission === 'authorized';
+  const macChecked = !mac || macPermission !== undefined;
 
   useEffect(() => {
-    if (!open) return;
+    if (mac && macPermission === undefined) return;
     let active = true;
     setChoices('loading');
     api.networkProfile.wifiChoices().then(async result => {
@@ -74,10 +68,10 @@ export function NetworkProfileWifiChoices({ ssids, onSelect, disabled, mobile = 
       if (active) setChoices('failed');
     });
     return () => { active = false; };
-  }, [open, retry, macPermission, android]);
+  }, [retry, mac, macPermission, android]);
 
   useEffect(() => {
-    if (!android || !open) return;
+    if (!android) return;
     const refreshOnReturn = () => {
       if (!recheckOnReturn.current || document.visibilityState !== 'visible') return;
       recheckOnReturn.current = false;
@@ -89,22 +83,7 @@ export function NetworkProfileWifiChoices({ ssids, onSelect, disabled, mobile = 
       window.removeEventListener('focus', refreshOnReturn);
       document.removeEventListener('visibilitychange', refreshOnReturn);
     };
-  }, [android, open]);
-
-  const toggle = () => {
-    if (busy) return;
-    if (choices === 'failed') {
-      setRetry(current => current + 1);
-    } else if (open) {
-      setOpen(false);
-      setChoices(null);
-      setPermissionRequest(null);
-      setSettingsFailed(false);
-      recheckOnReturn.current = false;
-    } else {
-      setOpen(true);
-    }
-  };
+  }, [android]);
 
   const requestPermission = async () => {
     setPermissionRequest('pending');
@@ -129,59 +108,73 @@ export function NetworkProfileWifiChoices({ ssids, onSelect, disabled, mobile = 
     }
   };
 
+  const selectSaved = (ssid: string) => {
+    onSelect(ssid);
+    // The last selection removes its trigger. Retain a focus target in the Wi-Fi field.
+    if (saved.length === 1) requestAnimationFrame(() => {
+      if (document.activeElement === document.body) field.current?.focus({ preventScroll: true });
+    });
+  };
+
   return (
-    <div>
-      <button type="button" className={buttonClass} disabled={disabled} aria-disabled={busy || undefined}
-        aria-expanded={open} aria-controls={listId} onClick={toggle}>
-        {t(choices === 'failed' ? 'common.retry' : 'rules.networkProfile.wifiChoose')}
-      </button>
-      <div id={listId} hidden={!open}>
-        {status && <p role="status">{status}</p>}
-        {hasReadIssue && (
-          <>
-            <div role="status">
-              {groups.map(({ label, issue }) => issue && (
-                <p key={label}>{label} — <span>{t(issue)}</span></p>
-              ))}
-              <p>{t('rules.networkProfile.wifiManualEntry')}</p>
-            </div>
-            {permissionRequest === 'failed' && <p role="alert">{t('rules.networkProfile.wifiPermissionFailed')}</p>}
-            {settingsFailed && <p role="alert">{t('rules.networkProfile.wifiSettingsOpenFailed')}</p>}
-            {canRequestPermission ? (
-              <button type="button" className={buttonClass} disabled={disabled || busy}
-                onClick={() => void requestPermission()}>
-                {t('rules.networkProfile.wifiPermission')}
-              </button>
-            ) : (
-              <button type="button" className={buttonClass} disabled={disabled} onClick={() => setRetry(current => current + 1)}>
-                {t('common.retry')}
-              </button>
-            )}
-            {canOpenSettings && <button type="button" className={buttonClass} disabled={disabled || busy}
-              onClick={() => void openSettings()}>
-              {t('rules.networkProfile.wifiOpenAndroidSettings')}
-            </button>}
-          </>
-        )}
-        {groups.filter(group => group.names.length > 0).map(({ label, names }) => (
-          <div key={label} role="group" aria-label={label}>
-            <div>{label}</div>
-            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 'var(--sp-1)' }}>
-              {names.map(ssid => {
-                const added = ssids.includes(ssid);
-                return (
-                  <button type="button" className={buttonClass} key={ssid} disabled={disabled}
-                    aria-disabled={added || undefined} style={{ maxWidth: '100%', opacity: added ? 0.6 : undefined }}
-                    onClick={() => { if (!added) onSelect(ssid); }}>
-                    <bdi style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{`“${ssid}”`}</bdi>
-                    {added && <span style={{ whiteSpace: 'normal' }}> {t('rules.networkProfile.wifiAlreadyAdded')}</span>}
-                  </button>
-                );
-              })}
-            </div>
+    <div ref={field} role="group" aria-label={t('rules.networkProfile.ssids')} tabIndex={-1}
+      style={{ display: 'grid', justifyItems: 'start', gap: 'var(--sp-1)', minInlineSize: 0 }}>
+      {choices === 'loading' && macChecked && <p role="status">{t('common.loading')}</p>}
+      {available && !hasReadIssue && connected.length === 0 && knownSaved.length === 0 && (!mac || macAuthorized) &&
+        <p role="status">{t('rules.networkProfile.wifiNoChoices')}</p>}
+      {connected.length > 0 && (
+        <div role="group" aria-label={connectedLabel} style={{ maxInlineSize: '100%' }}>
+          <small>{connectedLabel}</small>
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 'var(--sp-1)' }}>
+            {connected.map(ssid => {
+              const added = ssids.includes(ssid);
+              return (
+                <button type="button" className={buttonClass} key={ssid} disabled={disabled}
+                  aria-disabled={added || undefined} onClick={() => { if (!added) onSelect(ssid); }}
+                  style={{ maxWidth: '100%', whiteSpace: 'normal', textAlign: 'start', opacity: added ? 0.6 : undefined }}>
+                  <bdi style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{`“${ssid}”`}</bdi>
+                  {added && <span> {t('rules.networkProfile.wifiAlreadyAdded')}</span>}
+                </button>
+              );
+            })}
           </div>
-        ))}
-      </div>
+        </div>
+      )}
+      {saved.length > 0 && (mobile ? (
+        <MobileSelect value="" aria-label={savedLabel} placeholder={savedLabel} className="m-settings-btn np-saved-wifi"
+          disabled={disabled} onChange={event => selectSaved(event.currentTarget.value)}>
+          {saved.map(ssid => <option key={ssid} value={ssid} dir="auto"
+            style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', minInlineSize: 0 }}>{`“${ssid}”`}</option>)}
+        </MobileSelect>
+      ) : (
+        <Csel value="" onChange={selectSaved} disabled={disabled} ariaLabel={savedLabel} placeholder={savedLabel}
+          className="np-saved-wifi" options={saved.map(ssid => ({ value: ssid, label: `“${ssid}”` }))} />
+      ))}
+      {hasReadIssue && (
+        <>
+          <div role="status">
+            {choices === 'failed' && <p>{t('rules.networkProfile.wifiReadFailed')}</p>}
+            {connectedIssue && <p>{connectedLabel} — <span>{t(connectedIssue)}</span></p>}
+            {savedIssue && <p>{savedLabel} — <span>{t(wifiReadIssueText[savedIssue])}</span></p>}
+            <p>{t('rules.networkProfile.wifiManualEntry')}</p>
+          </div>
+          {permissionRequest === 'failed' && <p role="alert">{t('rules.networkProfile.wifiPermissionFailed')}</p>}
+          {settingsFailed && <p role="alert">{t('rules.networkProfile.wifiSettingsOpenFailed')}</p>}
+          {canRequestPermission ? (
+            <button type="button" className={buttonClass} disabled={disabled || busy} onClick={() => void requestPermission()}>
+              {t('rules.networkProfile.wifiPermission')}
+            </button>
+          ) : (
+            <button type="button" className={buttonClass} disabled={disabled} onClick={() => setRetry(current => current + 1)}>
+              {t('common.retry')}
+            </button>
+          )}
+          {canOpenSettings && <button type="button" className={buttonClass} disabled={disabled || busy}
+            onClick={() => void openSettings()}>
+            {t('rules.networkProfile.wifiOpenAndroidSettings')}
+          </button>}
+        </>
+      )}
     </div>
   );
 }

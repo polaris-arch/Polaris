@@ -1,23 +1,31 @@
-import { Children, isValidElement, useCallback, useId, useRef, useState, type ReactElement, type ReactNode, type SelectHTMLAttributes } from 'react';
+import { Children, isValidElement, useCallback, useId, useRef, useState, type OptionHTMLAttributes, type ReactElement, type ReactNode, type SelectHTMLAttributes } from 'react';
 import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
 import { useDismissableLayer } from './back-stack';
 import { SheetHeading } from './SheetHeading';
 import { useSheetFocus } from './use-sheet-focus';
 
-type Option = { value: string; label: ReactNode; disabled: boolean; group?: string };
+type Option = Pick<OptionHTMLAttributes<HTMLOptionElement>, 'dir' | 'style'> & {
+  value: string; label: ReactNode; disabled: boolean; group?: string;
+};
 const ENABLED_OPTION = 'button[role="option"]:not(:disabled)';
 
 function optionsOf(children: ReactNode, group?: string, disabled = false): Option[] {
   return Children.toArray(children).flatMap((child): Option[] => {
-    if (!isValidElement<{ value?: string; children?: ReactNode; label?: string; disabled?: boolean }>(child)) return [];
-    if (child.type === 'option') return [{ value: String(child.props.value ?? child.props.children ?? ''), label: child.props.children, disabled: disabled || child.props.disabled === true, group }];
+    if (!isValidElement<OptionHTMLAttributes<HTMLOptionElement>>(child)) return [];
+    if (child.type === 'option') return [{
+      value: String(child.props.value ?? child.props.children ?? ''),
+      label: child.props.children, disabled: disabled || child.props.disabled === true, group,
+      dir: child.props.dir, style: child.props.style,
+    }];
     return optionsOf(child.props.children, child.type === 'optgroup' ? child.props.label : group, disabled || child.props.disabled === true);
   });
 }
 
 /** Native select retains form/change semantics; the visible picker is an app-themed sheet. */
-export function MobileSelect(props: SelectHTMLAttributes<HTMLSelectElement>): ReactElement {
+export function MobileSelect({ placeholder, ...props }: SelectHTMLAttributes<HTMLSelectElement> & {
+  placeholder?: string;
+}): ReactElement {
   const { t } = useTranslation();
   const uid = useId();
   const native = useRef<HTMLSelectElement>(null);
@@ -45,7 +53,7 @@ export function MobileSelect(props: SelectHTMLAttributes<HTMLSelectElement>): Re
         setTitle(typeof label === 'string' ? label : t('mobileActions.chooseOption'));
         setOpen(true);
       }}
-    ><span>{selected?.label ?? value}</span><span aria-hidden="true">⌄</span></button>
+    ><span>{selected?.label ?? placeholder ?? value}</span><span aria-hidden="true">⌄</span></button>
     {open && createPortal(
       <div className="m-select-layer" onClick={(event) => { event.stopPropagation(); close(); }}>
         <div ref={panel} className="m-select-panel" role="dialog" aria-modal="true" aria-label={title} tabIndex={-1}
@@ -75,7 +83,7 @@ export function MobileSelect(props: SelectHTMLAttributes<HTMLSelectElement>): Re
                   }
                   close();
                 }}>
-                <span>{option.label}</span>{option.value === value && <span className="m-select-check" aria-hidden="true">✓</span>}
+                <span dir={option.dir} style={option.style}>{option.label}</span>{option.value === value && <span className="m-select-check" aria-hidden="true">✓</span>}
               </button>
             </div>)}
           </div>

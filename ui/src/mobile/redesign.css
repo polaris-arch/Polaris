@@ -252,6 +252,7 @@
 .ms-card [data-setting='about-version'] > :last-child > span { overflow-wrap: anywhere; }
 .ms-card [data-setting] input:not([type='checkbox']):not([type='radio']):not([type='range']):not([type='file']):not([type='hidden']) { min-height: var(--mobile-field) !important; }
 .m-select-trigger { min-height: var(--mobile-field) !important; font-size: .875rem; }
+.m-select-trigger.np-saved-wifi { min-height: var(--mobile-action-hit) !important; }
 .m-select-panel button { min-height: var(--mobile-tap); font-size: var(--mobile-control-font); }
 
 /* One menu vocabulary across body portals, screen sheets and read-only details. */

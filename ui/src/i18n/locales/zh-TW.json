@@ -1764,7 +1764,6 @@
       "ssidsHint": "依裝置顯示的名稱逐項新增，區分大小寫並保留空格。符合任一名稱即符合情境。",
       "ssidPh": "例如 Office Wi-Fi",
       "errSsid": "Wi-Fi 名稱須為 1–32 位元組",
-      "wifiChoose": "從此裝置選擇",
       "wifiConnected": "已連線的 Wi-Fi",
       "wifiSaved": "已儲存的 Wi-Fi",
       "wifiAlreadyAdded": "已新增",

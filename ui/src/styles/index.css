@@ -1417,6 +1417,7 @@ body:has(.pending-bar.show) #toast-stack{
 .csel-menu .csel-opt > .csel-lbl{ flex:1; min-width:0; overflow-wrap:anywhere; white-space:normal; }
 .csel-menu .csel-opt > .csel-lbl.has-description{ display:flex; flex-direction:column; gap:2px; white-space:normal; }
 .csel-menu .csel-primary{ min-width:0; white-space:normal; overflow-wrap:anywhere; }
+.np-saved-wifi .csel-primary{ white-space:pre-wrap; unicode-bidi:plaintext; }
 .csel-menu .csel-description{ min-width:0; white-space:normal; overflow-wrap:anywhere; color:hsl(var(--fg-dim)); font-size:10.5px; font-weight:450; }
 /* 托盘色点对齐基准 `.nm-latdot` 的 7px。比 tray-overlay.css 的 `.tray-menu .tray-node-dot`
  * 多一个类 ⇒ (0,3,0) 稳压 (0,2,0)，不依赖导入顺序。 */
