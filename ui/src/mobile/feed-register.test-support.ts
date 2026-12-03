@@ -145,6 +145,12 @@ export const MOBILE_FEEDS: readonly FeedEntry[] = [
 
   /* ── app-store：运行态 ───────────────────────────────────────────────── */
   { id: 'useAppStore.proxyStatus', role: 'state', disposition: fed(PROXY_STATUS_FED), note: '连接态。**唯一**写入口是 refreshProxyStatus（startProxy/stopProxy 故意不写，托盘等别的入口也能启停）。' },
+  {
+    id: 'useAppStore.iosLegacyRecoveryRefused',
+    role: 'state',
+    disposition: fed({ file: 'ui/src/store/app-store.ts', mustContain: "iosLegacyRecoveryRefused: status?.running || status?.iosSystemVpn === 'ready'" }),
+    note: '启动错误与状态读回都可确认旧 VPN 清理未完成。首页保留普通连接并暂隐藏恢复和移除入口。运行中或系统 VPN 就绪的状态读回清除拒绝。',
+  },
   { id: 'useAppStore.proxyStarting', role: 'state', disposition: fed({ file: 'ui/src/store/app-store.ts', mustContain: 'set({ proxyStarting: true })' }), note: '连接操作在途，切回首页时继续显示连接中。' },
   { id: 'useAppStore.proxyStopping', role: 'state', disposition: fed({ file: 'ui/src/store/app-store.ts', mustContain: 'set({ proxyStopping: true })' }), note: '断开操作在途，切回首页时继续显示停止中。' },
   { id: 'useAppStore.pendingChanges', role: 'state', disposition: fed(PENDING_FED), note: '待应用差集。PUSH 帧写，另有三档由 pull 兜底。' },

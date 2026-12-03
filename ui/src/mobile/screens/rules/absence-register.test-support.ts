@@ -336,9 +336,9 @@ export const RULES_PARITY: ScreenParityRegister = {
       note: '申请或重新检查 macOS 主 App 的 Wi-Fi 场景定位授权。',
     },
     {
-      id: 'NetworkProfilePanel.tsx|k:rules.networkProfile.add',
-      disposition: { kind: 'ported', mobile: { file: 'ui/src/mobile/screens/rules/RulesScreen.tsx', mustContain: "aria-label={tr('rules.networkProfile.add')}" } },
-      note: '场景分段屏头的 `+` 打开 `network-profile` 表单。',
+      id: 'NetworkProfilePanel.tsx|k:common.add',
+      disposition: { kind: 'ported', mobile: { file: 'ui/src/mobile/screens/rules/RulesScreen.tsx', mustContain: "onClick={() => openMobileForm({ kind: 'network-profile' })}" } },
+      note: '桌面一级场景页的「添加」和移动场景分段页头的「＋」分别打开各自的场景新增表单。',
     },
     {
       id: 'NetworkProfilePanel.tsx|k:common.edit',

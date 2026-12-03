@@ -1678,7 +1678,7 @@ it('JSX action slots expose their real buttons, not a synthetic presenter action
 
 it('actual render-slot producers retain nested controls without counting their containers', () => {
   const cases = [
-    { file: 'components/screens/rules/NetworkProfilePanel.tsx', containers: ['Modal', 'ConfigShell'], controls: ['k:common.close', 'k:rules.networkProfile.add'] },
+    { file: 'components/screens/rules/NetworkProfilePanel.tsx', containers: ['Modal', 'ConfigShell'], controls: ['k:common.close', 'k:common.add'] },
     { file: 'components/screens/settings/CoexWindowsSources.tsx', containers: ['Field'], controls: ['k:settings.coex.previous', 'k:settings.coex.next'] },
     { file: 'components/screens/settings/MeshRouteEvidenceBlock.tsx', containers: ['SetBlock'], controls: ['k:common.refresh'] },
     { file: 'components/screens/settings/EndpointForceRouteBlock.tsx', containers: ['SetBlock'], controls: ['k:common.refresh+settings.tun.forceRouteLoading'] },
