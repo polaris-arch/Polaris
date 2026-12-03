@@ -59,6 +59,7 @@ private final class VpnOperation {
     var foregroundObservers: [NSObjectProtocol] = []
     var deadline: DispatchWorkItem?
     var stopArgs: StopArgs?
+    var submittedStop: VpnUnconfirmedStop?
     var awaitingStopObservation = false
     var stopObservation: [String: Any]?
     var readingStopped = false
@@ -102,7 +103,10 @@ final class VpnPlugin: Plugin {
     private var operation: VpnOperation?
     private var generation: UInt64 = 0
     private var uncertainSession: String?
-    private var uncertainReason: String?
+    private var unconfirmedStop: VpnUnconfirmedStop?
+    private var uncertainReason: String? {
+        didSet { unconfirmedStop = nil }
+    }
     private let preferenceMutation = VpnPreferenceMutation()
     private let startAdmission = VpnStartAdmission()
     private var submittedStart: VpnStartIntent?
@@ -342,8 +346,13 @@ final class VpnPlugin: Plugin {
                 return
             }
             if op.started || op.kind == "stop" {
-                self.uncertainSession = op.identity?["sessionID"] as? String
-                self.uncertainReason = "A VPN operation timed out; extension completion is unknown. Stop the VPN and inspect its lifecycle report before retrying."
+                let reason = "A VPN operation timed out; extension completion is unknown. Stop the VPN and inspect its lifecycle report before retrying."
+                if op.kind == "stop" {
+                    self.recordStopUncertainty(op, reason: reason)
+                } else {
+                    self.uncertainSession = op.identity?["sessionID"] as? String
+                    self.uncertainReason = reason
+                }
             }
             if op.kind == "start", let intent = op.startIntent, op.started {
                 self.stopSubmittedStart(intent, stopRequestID: freshVpnRequestID("timeout"), automaticFailure: true)
@@ -637,19 +646,22 @@ final class VpnPlugin: Plugin {
                             // No new native stop was submitted. Preserve the prior durable
                             // request/report identity rather than poisoning it with this nonce.
                             let prior = try self.snapshot(manager, includeHostUncertainty: false)
+                            var hostSession = self.uncertainSession
+                            var hostReason = self.uncertainReason
                             guard vpnRecoverRepeatedStop(evidence: prior,
                                 expectedGeneration: args.expectedExtensionGeneration,
-                                uncertainSession: &self.uncertainSession, uncertainReason: &self.uncertainReason)
+                                uncertainSession: &hostSession, uncertainReason: &hostReason)
                             else { throw vpnError("CleanupUnknown: The disconnected session has no matching completed Stop") }
+                            self.uncertainSession = hostSession
+                            self.uncertainReason = hostReason
                             self.finish(op, snapshot: prior)
                             return
                         }
                         try self.writeStopIntent(op)
                         self.prepareStop(op)
                     } catch {
-                        if let sessionID = op.identity?["sessionID"] as? String {
-                            vpnRecordStopFailure(sessionID: sessionID, reason: error.localizedDescription,
-                                uncertainSession: &self.uncertainSession, uncertainReason: &self.uncertainReason)
+                        if op.identity?["sessionID"] is String {
+                            self.recordStopUncertainty(op, reason: error.localizedDescription)
                         }
                         self.finish(op, error: error)
                     }
@@ -1422,9 +1434,22 @@ final class VpnPlugin: Plugin {
             if let failure = vpnStopFailure(evidence: status, profileExists: op.manager != nil) { throw vpnError(failure) }
             finish(op, snapshot: status)
         } catch {
-            uncertainSession = op.identity?["sessionID"] as? String
-            uncertainReason = error.localizedDescription
+            recordStopUncertainty(op, reason: error.localizedDescription)
             finish(op, error: error)
+        }
+    }
+
+    private func recordStopUncertainty(_ op: VpnOperation, reason: String) {
+        let sessionID = op.identity?["sessionID"] as? String
+        let hadNoUncertainty = uncertainSession == nil && uncertainReason == nil
+        guard hadNoUncertainty || uncertainSession == sessionID else { return }
+        let previousStop = unconfirmedStop
+        // An unsuccessful readback retry has not replaced the original durable Stop.
+        if let previousStop, !previousStop.canBeReplaced(by: op.submittedStop) { return }
+        vpnRecordStopFailure(sessionID: sessionID, reason: reason,
+                             uncertainSession: &uncertainSession, uncertainReason: &uncertainReason)
+        if hadNoUncertainty || previousStop != nil {
+            unconfirmedStop = op.submittedStop
         }
     }
 
@@ -1471,6 +1496,12 @@ final class VpnPlugin: Plugin {
             (result["ownership"] as? String == "ownedSessionReported" &&
                 (result["lifecycle"] as? String == "stopping" || report?["stopSourceGeneration"] != nil)) {
             result["stopInFlight"] = true
+        }
+        if includeHostUncertainty, stopRequestID == nil, exists, !preferenceMutation.pending, preferenceError == nil,
+           startOperation.map(current) ?? (operation == nil),
+           let unconfirmedStop, unconfirmedStop.isSettled(evidence: result, managerIdentity: values,
+                                                          stopIntent: expectedStop, report: report) {
+            uncertainSession = nil; uncertainReason = nil
         }
         if includeHostUncertainty, uncertainReason != nil,
            uncertainSession == nil || values["sessionID"] as? String == uncertainSession { result["lastError"] = uncertainReason }
@@ -1566,6 +1597,9 @@ final class VpnPlugin: Plugin {
     }
     private func writeStopIntent(_ op: VpnOperation) throws {
         try writeStopIntent(values: op.identity ?? [:], requestID: op.requestID)
+        if let identity = op.identity, let source = op.stopArgs?.expectedExtensionGeneration {
+            op.submittedStop = VpnUnconfirmedStop(identity: identity, requestID: op.requestID, sourceGeneration: source)
+        }
     }
     private func writeStopIntent(values: [String: Any], requestID: String) throws {
         var values = values

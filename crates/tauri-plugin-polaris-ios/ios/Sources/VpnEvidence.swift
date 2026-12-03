@@ -857,6 +857,28 @@ func vpnIdempotentStopIsConfirmed(evidence: [String: Any], expectedGeneration: U
     return true
 }
 
+struct VpnUnconfirmedStop {
+    let identity: [String: Any]
+    let requestID: String
+    let sourceGeneration: UInt64
+
+    func canBeReplaced(by submittedStop: Self?) -> Bool {
+        guard let submittedStop else { return false }
+        return vpnIdentityMatches(identity, submittedStop.identity)
+    }
+
+    /// A durable terminal report can settle the host observation, but grants no writer retirement receipt.
+    func isSettled(evidence: [String: Any], managerIdentity: [String: Any],
+                   stopIntent: String?, report: [String: Any]?) -> Bool {
+        guard let report, !requestID.isEmpty, sourceGeneration > 0,
+              vpnIdentityMatches(identity, managerIdentity),
+              vpnIdentityMatches(identity, report["identity"] as? [String: Any]),
+              stopIntent == requestID, report["operationRequestID"] as? String == requestID,
+              vpnEvidenceGeneration(report["stopSourceGeneration"]) == sourceGeneration else { return false }
+        return vpnIdempotentStopIsConfirmed(evidence: evidence, expectedGeneration: sourceGeneration)
+    }
+}
+
 /// Called only with a raw session snapshot (host-only uncertainty excluded).
 /// Provider/preference errors remain in that snapshot and cannot be cleared.
 func vpnRecoverRepeatedStop(evidence: [String: Any], expectedGeneration: UInt64?,

@@ -893,6 +893,56 @@ struct LifecycleTests {
         assert(!vpnRecoverRepeatedStop(evidence: wrongProfile, expectedGeneration: 7,
             uncertainSession: &hostSession, uncertainReason: &hostReason))
         assert(hostReason == "host unknown")
+        // A later Status or Start can settle only a recorded host Stop with its exact durable terminal.
+        let timedOutStop = VpnUnconfirmedStop(identity: profile, requestID: "new-stop", sourceGeneration: 7)
+        var lateTerminal = report
+        lateTerminal["generation"] = NSNumber(value: 8)
+        lateTerminal["stopSourceGeneration"] = NSNumber(value: 7)
+        func stopSettled(_ report: [String: Any]?, manager: [String: Any] = profile,
+                         durableStop: String? = "new-stop", active: Bool = false,
+                         stop: VpnUnconfirmedStop = timedOutStop) -> Bool {
+            var evidence = vpnSessionEvidence(profileIdentity: manager, report: report, stopRequestID: durableStop)
+            evidence["active"] = active
+            evidence["running"] = active
+            evidence["status"] = active ? 3 : 1
+            return stop.isSettled(evidence: evidence, managerIdentity: manager,
+                                  stopIntent: durableStop, report: report)
+        }
+        assert(!stopSettled(nil))
+        // A failed Stop B used only to read back A has no submitted intent.
+        assert(!timedOutStop.canBeReplaced(by: nil))
+        assert(stopSettled(lateTerminal))
+        assert(!stopSettled(lateTerminal, active: true))
+        assert(!stopSettled(lateTerminal, durableStop: nil))
+        assert(!stopSettled(lateTerminal, durableStop: "different-stop"))
+        var otherRun = profile
+        otherRun["requestID"] = "later-start"
+        assert(!stopSettled(lateTerminal, manager: otherRun))
+        let unrelatedStop = VpnUnconfirmedStop(identity: otherRun, requestID: "next-stop", sourceGeneration: 7)
+        assert(!timedOutStop.canBeReplaced(by: unrelatedStop))
+        // Once B commits its own intent, the same session still needs B's own terminal.
+        let submittedRetry = VpnUnconfirmedStop(identity: profile, requestID: "next-stop", sourceGeneration: 7)
+        assert(timedOutStop.canBeReplaced(by: submittedRetry))
+        assert(!stopSettled(lateTerminal, durableStop: "next-stop"))
+        assert(!stopSettled(lateTerminal, durableStop: "next-stop", stop: submittedRetry))
+        var retryTerminal = lateTerminal
+        retryTerminal["operationRequestID"] = "next-stop"
+        assert(stopSettled(retryTerminal, durableStop: "next-stop", stop: submittedRetry))
+        assert(!stopSettled(retryTerminal, durableStop: "next-stop"))
+        for (key, value) in ["operationRequestID": "old-stop", "generation": NSNumber(value: 9),
+                             "stopSourceGeneration": NSNumber(value: 8), "cleanupError": "Core or TUN cleanup failed",
+                             "lastError": "provider reported error", "uncertainSettingsGeneration": NSNumber(value: 8),
+                             "runtimeStopped": false] as [String: Any] {
+            var unsuitable = lateTerminal
+            unsuitable[key] = value
+            assert(!stopSettled(unsuitable))
+        }
+        var observedAfterTimeout = vpnSessionEvidence(profileIdentity: profile, report: lateTerminal, stopRequestID: "new-stop")
+        assert(observedAfterTimeout["tailscaleStoreRetirement"] == nil)
+        observedAfterTimeout["lastError"] = "Host Stop deadline expired"
+        assert(vpnIdleFailure(evidence: observedAfterTimeout, profileExists: true, active: false) != nil)
+        assert(vpnIdleFailure(evidence: vpnSessionEvidence(profileIdentity: profile, report: lateTerminal, stopRequestID: "new-stop"),
+                              profileExists: true, active: false) == nil)
         var incompleteStop = successfulStop
         incompleteStop["runtimeStopped"] = false
         assert(vpnStopFailure(evidence: incompleteStop, profileExists: true) != nil)
