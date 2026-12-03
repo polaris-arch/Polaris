@@ -2,7 +2,13 @@ import { useEffect, useId, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { isValidSsid } from '@/domain/network-profile';
 import { api } from '@/ipc';
-import type { MacWifiPermissionState } from '@/ipc/api/network-profiles';
+import type { MacWifiPermissionState, WifiReadIssue } from '@/ipc/api/network-profiles';
+
+const wifiReadIssueText = {
+  readFailed: 'rules.networkProfile.wifiReadFailed',
+  serviceUnavailable: 'rules.networkProfile.wifiServiceUnavailable',
+  accessDenied: 'rules.networkProfile.wifiAccessDenied',
+} as const satisfies Record<WifiReadIssue, string>;
 
 export function NetworkProfileWifiChoices({ ssids, onSelect, disabled, mobile = false, mac = false, macPermission }: {
   ssids: readonly string[];
@@ -22,12 +28,13 @@ export function NetworkProfileWifiChoices({ ssids, onSelect, disabled, mobile = 
   const connected = new Set(available?.connected);
   const saved = new Set(available?.saved.filter(ssid => !connected.has(ssid)));
   const groups = [
-    { label: t('rules.networkProfile.wifiConnected'), names: [...connected].filter(isValidSsid) },
-    { label: t('rules.networkProfile.wifiSaved'), names: [...saved].filter(isValidSsid) },
-  ].filter(group => group.names.length > 0);
+    { label: t('rules.networkProfile.wifiConnected'), names: [...connected].filter(isValidSsid), issue: available?.connectedIssue },
+    { label: t('rules.networkProfile.wifiSaved'), names: [...saved].filter(isValidSsid), issue: available?.savedIssue },
+  ];
+  const hasReadIssue = groups.some(group => group.issue !== undefined);
   const status = choices === 'loading' ? t('common.loading')
     : choices === 'failed' ? t('resCatalog.loadFailed')
-    : available && groups.length === 0 && (!mac || macPermission === 'authorized')
+    : available && !hasReadIssue && groups.every(group => group.names.length === 0) && (!mac || macPermission === 'authorized')
       ? t('rules.networkProfile.wifiNoChoices') : null;
 
   useEffect(() => {
@@ -62,7 +69,20 @@ export function NetworkProfileWifiChoices({ ssids, onSelect, disabled, mobile = 
       </button>
       <div id={listId} hidden={!open}>
         {status && <p role="status">{status}</p>}
-        {groups.map(({ label, names }) => (
+        {hasReadIssue && (
+          <>
+            <div role="status">
+              {groups.map(({ label, issue }) => issue && (
+                <p key={label}>{label} — <span>{t(wifiReadIssueText[issue])}</span></p>
+              ))}
+              <p>{t('rules.networkProfile.wifiManualEntry')}</p>
+            </div>
+            <button type="button" className={buttonClass} disabled={disabled} onClick={() => setRetry(current => current + 1)}>
+              {t('common.retry')}
+            </button>
+          </>
+        )}
+        {groups.filter(group => group.names.length > 0).map(({ label, names }) => (
           <div key={label} role="group" aria-label={label}>
             <div>{label}</div>
             <div style={{ display: 'flex', flexWrap: 'wrap', gap: 'var(--sp-1)' }}>

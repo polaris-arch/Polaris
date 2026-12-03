@@ -26,10 +26,7 @@ pub(super) fn wifi_choices() -> Result<WifiChoices, String> {
     Ok(autoreleasepool(|_| unsafe {
         let client: Retained<NSObject> = msg_send![&WIFI_CLIENT, sharedWiFiClient];
         let interfaces: Option<Retained<NSArray<NSObject>>> = msg_send![&*client, interfaces];
-        let mut choices = WifiChoices {
-            connected: Vec::new(),
-            saved: Vec::new(),
-        };
+        let mut choices = WifiChoices::default();
         let Some(interfaces) = interfaces else {
             return choices;
         };

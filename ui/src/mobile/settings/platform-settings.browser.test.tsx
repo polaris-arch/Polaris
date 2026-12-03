@@ -127,8 +127,8 @@ if (query.has('wifiFixture')) {
     return { granted: wifiGranted };
   };
 }
-if (query.get('page') === 'mac-wifi') {
-  document.documentElement.dataset.os = 'mac';
+if (query.get('page') === 'desktop-wifi') {
+  document.documentElement.dataset.os = query.get('os') ?? 'mac';
   await import('/src/styles/index.css');
   useAppStore.setState({ privacyMode: false });
   control.macPermission = 'notDetermined';
@@ -144,9 +144,9 @@ if (query.get('page') === 'mac-wifi') {
     control.macSettings++;
     if (control.macSettings === 1) throw new Error('System Settings is unavailable');
   };
-  api.networkProfile.wifiChoices = async () => ({
+  api.networkProfile.wifiChoices = async () => control.wifiChoices ?? {
     connected: control.macNetwork ? [control.macNetwork] : [], saved: [],
-  });
+  };
 }
 let saved = initial;
 let configChanged;
@@ -212,7 +212,7 @@ function App() {
     ? <><MobileShell active={destination} onSelect={setDestination} toastHost={query.has('listRace') ? <MobileToaster /> : undefined}>
         {destination === 'rules' ? <MobileRulesScreen /> : <MobileSettingsScreen />}
       </MobileShell><FormHost /></>
-    : mode === 'mac-wifi' ? <><NetworkProfilesScreen /><DialogHost /></>
+    : mode === 'desktop-wifi' ? <><NetworkProfilesScreen /><DialogHost /></>
     : mode === 'root' ? <MobileSettingsScreen />
     : mode === 'app-add' ? <AppAddPanel instanceId="fixture-app" />
     : mode === 'apps' ? (query.has('dnsFixture')
@@ -648,7 +648,7 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile platform setti
     const page = await browser.newPage({ viewport: { width: 660, height: 780 } });
     page.setDefaultTimeout(7_000);
     try {
-      await page.goto(origin + '/__platform-settings?page=mac-wifi');
+      await page.goto(origin + '/__platform-settings?page=desktop-wifi');
       await page.getByRole('button', { name: 'Add', exact: true }).click();
       const dialog = page.getByRole('dialog', { name: 'New network profile' });
       const allow = dialog.getByRole('button', { name: 'Allow Wi-Fi recognition' });
@@ -695,6 +695,41 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile platform setti
       await dialog.getByRole('button', { name: '“Office Wi-Fi”' }).click();
       expect(await dialog.getByRole('textbox', { name: 'Wi-Fi names' }).inputValue()).toBe('Office Wi-Fi');
       expect((await reads()).filter(value => !value)).toHaveLength(1);
+    } finally { await page.close(); }
+  }, 20_000);
+
+  it('distinguishes desktop Wi-Fi source failures from an empty list without losing usable names', async () => {
+    const page = await browser.newPage({ viewport: { width: 980, height: 760 } });
+    try {
+      await page.goto(origin + '/__platform-settings?page=desktop-wifi&os=win');
+      await page.getByRole('button', { name: 'Add', exact: true }).click();
+      const form = page.getByRole('dialog', { name: 'New network profile' });
+      const choose = form.getByRole('button', { name: 'Choose from this device' });
+      const empty = form.getByText('No Wi-Fi names available. You can enter a name manually.');
+      await choose.click();
+      await empty.waitFor();
+      await choose.click();
+      await page.evaluate(() => {
+        (window as any).__platformSettings.wifiChoices = { connected: [], saved: ['Office Wi-Fi'], connectedIssue: 'accessDenied' };
+      });
+      await choose.click();
+      await form.getByText('Access denied by the system.', { exact: true }).waitFor({ timeout: 3000 });
+      expect(await empty.count()).toBe(0);
+      expect(await form.getByRole('button', { name: 'Allow Wi-Fi recognition' }).count()).toBe(0);
+      await form.getByRole('group', { name: 'Saved Wi-Fi' }).getByRole('button', { name: '“Office Wi-Fi”' }).click();
+      expect(await form.getByRole('textbox', { name: 'Wi-Fi names' }).inputValue()).toBe('Office Wi-Fi');
+
+      await page.evaluate(() => {
+        (window as any).__platformSettings.wifiChoices = {
+          connected: [], saved: [], connectedIssue: 'serviceUnavailable', savedIssue: 'readFailed',
+        };
+      });
+      await form.getByRole('button', { name: 'Retry', exact: true }).click();
+      await form.getByText('The system Wi-Fi service is unavailable.', { exact: true }).waitFor();
+      await form.getByText('Could not read this list.', { exact: true }).waitFor();
+      expect(await empty.count()).toBe(0);
+      expect(await form.getByRole('textbox', { name: 'Wi-Fi names' }).inputValue()).toBe('Office Wi-Fi');
+      expect(await page.evaluate(() => (window as any).__platformSettings.macReads)).toEqual([]);
     } finally { await page.close(); }
   }, 20_000);
 

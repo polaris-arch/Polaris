@@ -1,10 +1,11 @@
 use std::collections::HashMap;
 
 use gtk::gio::{self, BusType, Cancellable, DBusCallFlags, DBusConnection};
+use gtk::glib::translate::{from_glib_full, ToGlibPtr};
 use gtk::glib::variant::{FromVariant, ObjectPath, ToVariant};
-use gtk::glib::Variant;
+use gtk::glib::{Error, GString, Variant};
 
-use super::WifiChoices;
+use super::{collect_ssids, WifiChoices, WifiReadIssue};
 
 const NM: &str = "org.freedesktop.NetworkManager";
 const ROOT: &str = "/org/freedesktop/NetworkManager";
@@ -18,10 +19,35 @@ const ACCESS_POINT: &str = "org.freedesktop.NetworkManager.AccessPoint";
 // The D-Bus enums NMDeviceState, NM80211Mode and NMSettingsConnectionFlags.
 const ACTIVATED: u32 = 100;
 const INFRASTRUCTURE: u32 = 2;
+const WIFI_DEVICE: u32 = 2;
 const PROFILE_UNSAVED: u32 = 0x01;
 const PROFILE_GENERATED: u32 = 0x02;
 const PROFILE_VOLATILE: u32 = 0x04;
 const PROFILE_EXTERNAL: u32 = 0x08;
+
+fn read_issue(error: &Error) -> WifiReadIssue {
+    if error.matches(gio::IOErrorEnum::PermissionDenied) {
+        return WifiReadIssue::AccessDenied;
+    }
+    // SAFETY: the error is borrowed and GLib returns an owned optional error name.
+    let name: Option<GString> = unsafe {
+        from_glib_full(gio::ffi::g_dbus_error_get_remote_error(
+            error.to_glib_none().0,
+        ))
+    };
+    match name.as_deref() {
+        Some(
+            "org.freedesktop.DBus.Error.AccessDenied"
+            | "org.freedesktop.NetworkManager.PermissionDenied"
+            | "org.freedesktop.NetworkManager.Settings.PermissionDenied",
+        ) => WifiReadIssue::AccessDenied,
+        Some(
+            "org.freedesktop.DBus.Error.ServiceUnknown"
+            | "org.freedesktop.DBus.Error.NameHasNoOwner",
+        ) => WifiReadIssue::ServiceUnavailable,
+        _ => WifiReadIssue::ReadFailed,
+    }
+}
 
 fn call<T: FromVariant>(
     bus: &DBusConnection,
@@ -29,7 +55,7 @@ fn call<T: FromVariant>(
     interface: &str,
     method: &str,
     args: Option<&Variant>,
-) -> Option<T> {
+) -> Result<T, WifiReadIssue> {
     bus.call_sync(
         Some(NM),
         path,
@@ -41,9 +67,10 @@ fn call<T: FromVariant>(
         1_000,
         Cancellable::NONE,
     )
-    .ok()?
+    .map_err(|error| read_issue(&error))?
     .get::<(T,)>()
     .map(|(value,)| value)
+    .ok_or(WifiReadIssue::ReadFailed)
 }
 
 fn property<T: FromVariant>(
@@ -51,7 +78,7 @@ fn property<T: FromVariant>(
     path: &str,
     interface: &str,
     name: &str,
-) -> Option<T> {
+) -> Result<T, WifiReadIssue> {
     call::<Variant>(
         bus,
         path,
@@ -60,25 +87,32 @@ fn property<T: FromVariant>(
         Some(&(interface, name).to_variant()),
     )?
     .get()
+    .ok_or(WifiReadIssue::ReadFailed)
 }
 
 fn is_connected_station(state: u32, mode: u32) -> bool {
     state == ACTIVATED && mode == INFRASTRUCTURE
 }
 
-fn connected_ssid(bus: &DBusConnection, device: &ObjectPath) -> Option<String> {
+fn connected_ssid(
+    bus: &DBusConnection,
+    device: &ObjectPath,
+) -> Result<Option<String>, WifiReadIssue> {
+    if property::<u32>(bus, device, DEVICE, "DeviceType")? != WIFI_DEVICE {
+        return Ok(None);
+    }
     let state = property(bus, device, DEVICE, "State")?;
     let mode = property(bus, device, WIRELESS, "Mode")?;
     // A device can expose an AP during activation or while running a hotspot.
     if !is_connected_station(state, mode) {
-        return None;
+        return Ok(None);
     }
     let ap: ObjectPath = property(bus, device, WIRELESS, "ActiveAccessPoint")?;
     if ap.as_str() == "/" {
-        return None;
+        return Ok(None);
     }
     let bytes: Vec<u8> = property(bus, &ap, ACCESS_POINT, "Ssid")?;
-    String::from_utf8(bytes).ok()
+    Ok(String::from_utf8(bytes).ok())
 }
 
 type ConnectionSettings = HashMap<String, HashMap<String, Variant>>;
@@ -104,41 +138,50 @@ fn is_saved_profile(unsaved: bool, flags: u32) -> bool {
         && flags & (PROFILE_UNSAVED | PROFILE_GENERATED | PROFILE_VOLATILE | PROFILE_EXTERNAL) == 0
 }
 
-fn saved_ssid(bus: &DBusConnection, path: &ObjectPath) -> Option<String> {
+fn saved_ssid(bus: &DBusConnection, path: &ObjectPath) -> Result<Option<String>, WifiReadIssue> {
     // NetworkManager's GetSettings excludes secrets; the real SSID is a byte
     // array under 802-11-wireless, independent of the user-visible profile name.
     let settings = call(bus, path, PROFILE, "GetSettings", None)?;
-    let ssid = wifi_ssid(&settings)?;
+    let Some(ssid) = wifi_ssid(&settings) else {
+        return Ok(None);
+    };
     let unsaved = property(bus, path, PROFILE, "Unsaved")?;
     let flags = property(bus, path, PROFILE, "Flags")?;
-    is_saved_profile(unsaved, flags).then_some(ssid)
+    Ok(is_saved_profile(unsaved, flags).then_some(ssid))
 }
 
-pub(super) fn wifi_choices() -> Result<WifiChoices, &'static str> {
-    let unavailable = "NetworkManager Wi-Fi information is unavailable";
-    let bus = gio::bus_get_sync(BusType::System, Cancellable::NONE).map_err(|_| unavailable)?;
+pub(super) fn wifi_choices() -> WifiChoices {
+    let bus = match gio::bus_get_sync(BusType::System, Cancellable::NONE) {
+        Ok(bus) => bus,
+        Err(error) => {
+            let issue = Some(match read_issue(&error) {
+                WifiReadIssue::ReadFailed => WifiReadIssue::ServiceUnavailable,
+                issue => issue,
+            });
+            return WifiChoices {
+                connected_issue: issue,
+                saved_issue: issue,
+                ..WifiChoices::default()
+            };
+        }
+    };
     let devices = call::<Vec<ObjectPath>>(&bus, ROOT, NM, "GetDevices", None);
     let profiles = call::<Vec<ObjectPath>>(&bus, SETTINGS_PATH, SETTINGS, "ListConnections", None);
-    if devices.is_none() && profiles.is_none() {
-        return Err(unavailable);
+    let (connected, connected_issue) =
+        collect_ssids(devices, |device| connected_ssid(&bus, &device));
+    let (saved, saved_issue) = collect_ssids(profiles, |path| saved_ssid(&bus, &path));
+    WifiChoices {
+        connected,
+        connected_issue,
+        saved,
+        saved_issue,
     }
-    Ok(WifiChoices {
-        connected: devices
-            .unwrap_or_default()
-            .iter()
-            .filter_map(|device| connected_ssid(&bus, device))
-            .collect(),
-        saved: profiles
-            .unwrap_or_default()
-            .iter()
-            .filter_map(|path| saved_ssid(&bus, path))
-            .collect(),
-    })
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use gtk::glib::translate::ToGlibPtr;
 
     #[test]
     fn saved_name_is_the_wifi_ssid_bytes() {
@@ -193,6 +236,41 @@ mod tests {
         assert!(!is_saved_profile(true, 0));
         for flags in [0x01, 0x02, 0x04, 0x08] {
             assert!(!is_saved_profile(false, flags));
+        }
+    }
+
+    #[test]
+    fn distinguishes_dbus_access_denied_and_missing_service_from_other_errors() {
+        for (name, expected) in [
+            (
+                "org.freedesktop.DBus.Error.AccessDenied",
+                WifiReadIssue::AccessDenied,
+            ),
+            (
+                "org.freedesktop.NetworkManager.Settings.PermissionDenied",
+                WifiReadIssue::AccessDenied,
+            ),
+            (
+                "org.freedesktop.DBus.Error.ServiceUnknown",
+                WifiReadIssue::ServiceUnavailable,
+            ),
+            (
+                "org.freedesktop.DBus.Error.NameHasNoOwner",
+                WifiReadIssue::ServiceUnavailable,
+            ),
+            (
+                "org.freedesktop.DBus.Error.NoReply",
+                WifiReadIssue::ReadFailed,
+            ),
+        ] {
+            // SAFETY: GLib copies both strings and returns an owned error.
+            let error: Error = unsafe {
+                from_glib_full(gio::ffi::g_dbus_error_new_for_dbus_error(
+                    name.to_glib_none().0,
+                    c"fixture".as_ptr(),
+                ))
+            };
+            assert_eq!(read_issue(&error), expected);
         }
     }
 }

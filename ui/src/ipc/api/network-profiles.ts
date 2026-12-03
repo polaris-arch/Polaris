@@ -5,6 +5,8 @@ import type { BuiltinDhcpStatus, ResolvedProbe } from '../../contracts/types/rul
 export type MacWifiPermissionState =
   | 'servicesDisabled' | 'notDetermined' | 'denied' | 'restricted' | 'authorized' | 'readFailed' | 'timedOut';
 
+export type WifiReadIssue = 'readFailed' | 'serviceUnavailable' | 'accessDenied';
+
 /**
  * 网络场景的只读查询。场景本身的增删改走 `api.config.patch({ networkProfiles })`；
  * 规则挂场景走规则 IPC 的 `networkProfileId` 字段。
@@ -14,7 +16,12 @@ export const networkProfileApi = {
   resolvedSources(): Promise<ResolvedProbe[]> {
     return invoke(IPC_CHANNELS.NETWORK_PROFILE_RESOLVED_SOURCES);
   },
-  wifiChoices(): Promise<{ connected: string[]; saved: string[] }> {
+  wifiChoices(): Promise<{
+    connected: string[];
+    saved: string[];
+    connectedIssue?: WifiReadIssue;
+    savedIssue?: WifiReadIssue;
+  }> {
     return invoke(IPC_CHANNELS.NETWORK_PROFILE_WIFI_CHOICES);
   },
   requestWifiPermission(checkOnly?: boolean): Promise<{ granted: boolean | null; state?: MacWifiPermissionState }> {

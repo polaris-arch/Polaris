@@ -14,15 +14,30 @@ use polaris_config_engine::builder::network_env::{BuiltinDhcpStatus, ResolvedPro
 
 /// Names exposed to the current OS user for configuring a scene.
 #[derive(Debug, Default, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct WifiChoices {
     pub(crate) connected: Vec<String>,
     pub(crate) saved: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) connected_issue: Option<WifiReadIssue>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) saved_issue: Option<WifiReadIssue>,
+}
+
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, serde::Serialize, serde::Deserialize,
+)]
+#[serde(rename_all = "camelCase")]
+pub(crate) enum WifiReadIssue {
+    ReadFailed,
+    ServiceUnavailable,
+    AccessDenied,
 }
 
 #[tauri::command]
 pub async fn network_profile_wifi_choices() -> ApiResponse<WifiChoices> {
     #[cfg(any(target_os = "windows", target_os = "linux"))]
-    let read = desktop_wifi_choices::wifi_choices;
+    let read = || Ok(desktop_wifi_choices::wifi_choices());
     #[cfg(target_os = "macos")]
     let read = macos_wifi_permission::wifi_choices;
     #[cfg(desktop)]
@@ -38,6 +53,7 @@ pub async fn network_profile_wifi_choices() -> ApiResponse<WifiChoices> {
         .map(|names| WifiChoices {
             connected: names.connected,
             saved: names.saved,
+            ..WifiChoices::default()
         });
     match result {
         Ok(choices) => ApiResponse::ok(choices),
