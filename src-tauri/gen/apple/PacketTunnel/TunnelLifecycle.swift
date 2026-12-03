@@ -597,6 +597,7 @@ struct TunnelMeasurementCapture: Codable {
     let blocksExit: Bool?
     let apiPort: UInt16
     let probePort: UInt16
+    let networkCanary: TunnelObservedCanary?
 
     var binding: TunnelMeasurementBinding? {
         guard let targetsDigest, let blocksExit else { return nil }
@@ -611,6 +612,68 @@ struct TunnelMeasurementCapture: Codable {
               value.binding?.isValid != false, value.apiPort != 0, value.probePort != 0,
               value.apiPort != value.probePort else { return nil }
         return value
+    }
+}
+
+struct TunnelObservedCanary: Codable {
+    let port: UInt16
+    let mappingDigest: String?
+    let conditionsDigest: String?
+
+    /// The exact graph bytes have already been checked against Core's active digest.
+    static func fromActiveGraph(_ bytes: Data) -> Self? {
+        let tag = "np-probe-in"
+        guard bytes.count <= 16 * 1024 * 1024, bytes.range(of: Data(tag.utf8)) != nil,
+              let graph = (try? JSONSerialization.jsonObject(with: bytes)) as? [String: Any],
+              let inbounds = graph["inbounds"] as? [[String: Any]],
+              let route = graph["route"] as? [String: Any], let routes = route["rules"] as? [[String: Any]],
+              let dns = graph["dns"] as? [String: Any], let dnsRules = dns["rules"] as? [[String: Any]]
+        else { return nil }
+        func strings(_ value: Any?) -> [String]? {
+            (value as? [String]) ?? (value as? String).map { [$0] }
+        }
+        let listeners = inbounds.filter { ($0["tag"] as? String) == tag }
+        guard listeners.count == 1, let listener = listeners.first,
+              listener["type"] as? String == "direct", listener["listen"] as? String == "127.0.0.1",
+              strings(listener["network"]) == ["udp"],
+              let value = listener["listen_port"] as? Int, let port = UInt16(exactly: value), port != 0,
+              routes.filter({ strings($0["inbound"])?.contains(tag) == true }).count == 1,
+              routes.contains(where: { $0.count == 2 && strings($0["inbound"]) == [tag] && $0["action"] as? String == "hijack-dns" })
+        else { return nil }
+        let rules = dnsRules.filter { strings($0["inbound"])?.contains(tag) == true }
+        guard rules.count >= 3, rules.count % 2 == 1,
+              let last = rules.last, last.count == 3, strings(last["inbound"]) == [tag],
+              last["action"] as? String == "predefined", last["rcode"] as? String == "REFUSED"
+        else { return nil }
+        var conditions = Data()
+        for ordinal in 0..<(rules.count / 2) {
+            let domain = "p\(ordinal).np-canary.polaris.invalid"
+            let positive = rules[ordinal * 2]
+            let fallback = rules[ordinal * 2 + 1]
+            for rule in [positive, fallback] {
+                guard strings(rule["inbound"]) == [tag], strings(rule["domain"]) == [domain],
+                      strings(rule["query_type"]) == ["A"], rule["action"] as? String == "predefined"
+                else { return nil }
+            }
+            guard positive.count == 7, fallback.count == 5,
+                  positive["rcode"] as? String == "NOERROR", fallback["rcode"] as? String == "SERVFAIL",
+                  let answers = strings(positive["answer"]), answers.count == 1,
+                  let answer = answers.first?.split(whereSeparator: \.isWhitespace),
+                  answer.last == "127.0.0.1", answer.suffix(3) == ["IN", "A", "127.0.0.1"],
+                  answer.first == "\(domain).", answer.count == 4 || (answer.count == 5 && UInt32(answer[1]) != nil),
+                  let ssids = strings(positive["wifi_ssid"]), !ssids.isEmpty
+            else { return nil }
+            let names = ssids.map { Data($0.utf8) }.sorted { $0.lexicographicallyPrecedes($1) }
+            guard Set(names).count == names.count else { return nil }
+            for name in names {
+                guard (1...32).contains(name.count) else { return nil }
+                conditions.append(UInt8(name.count))
+                conditions.append(name)
+            }
+            conditions.append(0)
+        }
+        return Self(port: port, mappingDigest: nil,
+            conditionsDigest: SHA256.hash(data: conditions).map { String(format: "%02x", $0) }.joined())
     }
 }
 

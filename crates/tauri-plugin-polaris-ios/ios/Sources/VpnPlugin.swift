@@ -24,7 +24,11 @@ private struct RecoveryFenceArgs: Decodable {
     let legacyRecovery: Bool?; let localRequestID: String?
     var identity: [String: Any] { ["sessionID": sessionID, "requestID": requestID, "configDigest": configDigest] }
 }
-private struct CurrentObserveArgs: Decodable { let observationNonce: String; let includeMeasurement: Bool? }
+private struct CurrentObserveArgs: Decodable {
+    let observationNonce: String
+    let includeMeasurement: Bool?
+    let includeNetworkCanary: Bool?
+}
 private struct RevokeArgs: Decodable { let expectedStartRequestID: String; let stopRequestID: String }
 private struct ObserveArgs: Decodable {
     let sessionID: String; let requestID: String; let configDigest: String
@@ -915,7 +919,8 @@ final class VpnPlugin: Plugin {
                             throw vpnError("ReadyUnknown: A Stop is already pending for this VPN session")
                         }
                         self.readLiveSession(manager, expectedIdentity: identity, nonce: args.observationNonce,
-                            forColdAdoption: true, includeMeasurement: args.includeMeasurement == true) { result in
+                            forColdAdoption: true, includeMeasurement: args.includeMeasurement == true,
+                            includeNetworkCanary: args.includeNetworkCanary == true) { result in
                             switch result {
                             case .success(var snapshot):
                                 var response: [String: Any] = ["observationNonce": args.observationNonce]
@@ -935,7 +940,8 @@ final class VpnPlugin: Plugin {
     /// Re-check both the loaded profile and its NE status after the response.
     private func readLiveSession(_ manager: NETunnelProviderManager, expectedIdentity: [String: Any],
                                  nonce: String, expectedGeneration: UInt64? = nil, forColdAdoption: Bool = false,
-                                 includeMeasurement: Bool = false, routeExclusions: String? = nil,
+                                 includeMeasurement: Bool = false, includeNetworkCanary: Bool = false,
+                                 routeExclusions: String? = nil,
                                  completion: @escaping (Result<[String: Any], Error>) -> Void) {
         let values = try? readRuntimeIdentity(manager)
         guard manager.connection.status == .connected, vpnIdentityMatches(expectedIdentity, values),
@@ -952,6 +958,7 @@ final class VpnPlugin: Plugin {
         DispatchQueue.main.asyncAfter(deadline: .now() + (routeExclusions == nil ? 8 : 55), execute: deadline)
         var message = vpnObservationMessage(identity: expectedIdentity, nonce: nonce, expectedGeneration: expectedGeneration)
         if includeMeasurement { message["includeMeasurement"] = true }
+        if includeMeasurement && includeNetworkCanary { message["includeNetworkCanary"] = true }
         if let routeExclusions {
             message["command"] = "applyTailnetRouteExclusions"
             message["routeExclusions"] = routeExclusions

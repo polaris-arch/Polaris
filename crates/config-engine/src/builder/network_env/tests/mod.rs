@@ -808,6 +808,10 @@ fn n4_canary_rules_lead_dns_rules_and_hijack_leads_route_rules() {
     assert!(placeholders.plan.is_none());
 
     let plan = out.plan.expect("有可用场景 ⇒ 必须生成 canary");
+    assert_eq!(
+        NetworkCanaryPlan::for_profiles(&cfg.network_profiles, CANARY_PORT),
+        Some(plan.clone())
+    );
     assert_eq!(plan.port, CANARY_PORT);
     assert_eq!(
         plan.canaries,

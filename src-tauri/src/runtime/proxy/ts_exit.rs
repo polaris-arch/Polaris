@@ -174,7 +174,7 @@ impl ProxyRuntime {
         let same_owner = |candidate: &ObservedSessionReceipt| candidate == &original;
         let saved = self.config.current_snapshot().ok()?;
         let saved_digest = super::prerequisite::digest(&saved).ok()?;
-        let scope = tauri_plugin_polaris_ios::observe_current_measurement()
+        let scope = tauri_plugin_polaris_ios::observe_current_measurement(false)
             .await
             .ok()?;
         if !same_owner(&scope.session) {
@@ -194,7 +194,7 @@ impl ProxyRuntime {
             SingBoxApiClient::connect_captured(Endpoint::new("127.0.0.1", scope.api_port), secret)
                 .await
                 .ok()?;
-        let (targets, _) = self
+        let (targets, _, _) = self
             .observed_ios_measurement_targets(
                 &client,
                 &active,

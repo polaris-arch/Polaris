@@ -828,6 +828,46 @@ fn with_current_projection_matches_current_snapshot() {
     assert_eq!(projected.1.as_deref(), Some("srv-1"));
 }
 
+#[test]
+fn reloading_the_same_saved_revision_preserves_its_snapshot() {
+    let directory = temp_dir("unchanged-read-snapshot");
+    let config = ConfigManager::new(directory.clone());
+    config.load_full().unwrap();
+    let original = config.current_snapshot().unwrap();
+    let original_revision = config.saved_revision();
+
+    assert_eq!(config.load_full().unwrap(), *original);
+    assert_eq!(config.saved_revision(), original_revision);
+    assert!(Arc::ptr_eq(&original, &config.current_snapshot().unwrap()));
+
+    config.save_full(&original).unwrap();
+    let saved = config.current_snapshot().unwrap();
+    assert_eq!(*saved, *original);
+    assert!(config.saved_revision() > original_revision);
+    assert!(!Arc::ptr_eq(&original, &saved));
+
+    let mut changed = saved.as_ref().clone();
+    changed["logLevel"] = serde_json::json!("debug");
+    std::fs::write(
+        directory.join("config.json"),
+        serde_json::to_vec(&changed).unwrap(),
+    )
+    .unwrap();
+    let saved_revision = config.saved_revision();
+    config.load_full().unwrap();
+    let observed = config.current_snapshot().unwrap();
+    assert_eq!(config.saved_revision(), saved_revision);
+    assert_eq!(observed["logLevel"], "debug");
+    assert!(!Arc::ptr_eq(&saved, &observed));
+
+    let reopened = ConfigManager::new(directory.to_path_buf());
+    let first_snapshot = reopened.current_snapshot().unwrap();
+    assert!(Arc::ptr_eq(
+        &first_snapshot,
+        &reopened.current_snapshot().unwrap()
+    ));
+}
+
 /// 缓存已暖时 `with_current` **不得触盘**：把盘上文件删掉后仍能投影出内存里的值。
 ///
 /// 这正是热路径（STATUS 每帧 / 心跳每 tick）走它的前提 —— 若它退化成每次 `load_full`，

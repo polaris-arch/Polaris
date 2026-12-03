@@ -523,6 +523,29 @@ pub struct NetworkCanaryPlan {
     pub canaries: Vec<NetworkCanary>,
 }
 
+impl NetworkCanaryPlan {
+    /// Reconstruct the ordinal map from the complete, authenticated profile source.
+    pub fn for_profiles(profiles: &[NetworkProfile], port: u16) -> Option<Self> {
+        Self::from_matchers(&NetworkEnv::profile_matchers(profiles), port)
+    }
+
+    fn from_matchers(matchers: &BTreeMap<String, Vec<String>>, port: u16) -> Option<Self> {
+        if port == 0 || matchers.is_empty() {
+            return None;
+        }
+        let canaries = matchers
+            .iter()
+            .enumerate()
+            .map(|(index, (profile_id, ssids))| NetworkCanary {
+                profile_id: profile_id.clone(),
+                domain: format!("p{index}.{NETWORK_CANARY_SUFFIX}"),
+                ssids: ssids.clone(),
+            })
+            .collect();
+        Some(Self { port, canaries })
+    }
+}
+
 impl NetworkEnv {
     pub(super) fn has_canary_candidates(&self) -> bool {
         self.canary_candidates().next().is_some()
@@ -541,26 +564,14 @@ pub fn apply_network_canaries(
     env: &NetworkEnv,
     port: Option<u16>,
 ) -> Option<NetworkCanaryPlan> {
-    let port = port.filter(|p| *p > 0)?;
-    let canaries: Vec<NetworkCanary> = env
-        .canary_candidates()
-        .enumerate()
-        .map(|(k, (id, ssids))| NetworkCanary {
-            profile_id: id.clone(),
-            domain: format!("p{k}.{NETWORK_CANARY_SUFFIX}"),
-            ssids: ssids.to_vec(),
-        })
-        .collect();
-    if canaries.is_empty() {
-        return None;
-    }
+    let plan = NetworkCanaryPlan::from_matchers(&env.profiles, port?)?;
     let inbound = || {
         Some(crate::singbox::OneOrMany::Many(vec![
             NETWORK_CANARY_INBOUND_TAG.to_string(),
         ]))
     };
     let mut rules: Vec<DnsRule> = Vec::new();
-    for canary in &canaries {
+    for canary in &plan.canaries {
         let base = DnsRule {
             domain: Some(vec![canary.domain.clone()]),
             query_type: Some(vec!["A".into()]),
@@ -605,7 +616,7 @@ pub fn apply_network_canaries(
     cfg.inbounds
         .push(crate::builder::inbounds::udp_direct_loopback(
             NETWORK_CANARY_INBOUND_TAG,
-            port,
+            plan.port,
         ));
     if let Some(route) = cfg.route.as_mut() {
         route.rules.insert(
@@ -617,7 +628,7 @@ pub fn apply_network_canaries(
             },
         );
     }
-    Some(NetworkCanaryPlan { port, canaries })
+    Some(plan)
 }
 
 #[cfg(test)]

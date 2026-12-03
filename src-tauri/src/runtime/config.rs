@@ -916,9 +916,20 @@ impl ConfigManager {
                     });
                     drafts
                 });
+            let revision = self.saved_revision();
+            // Reads can reload the same document while a running observer holds
+            // its snapshot. Replace that identity only when the document or revision changes.
+            let value = match guard.as_ref() {
+                Some(previous)
+                    if previous.revision == revision && previous.value.as_ref() == &value =>
+                {
+                    Arc::clone(&previous.value)
+                }
+                _ => Arc::new(value),
+            };
             *guard = Some(PublishedConfig {
-                value: Arc::new(value),
-                revision: self.saved_revision(),
+                value,
+                revision,
                 provisional_tailscale_rows,
             });
         }
@@ -1042,7 +1053,13 @@ impl ConfigManager {
                 return Ok(Arc::clone(&c.value));
             }
         }
-        self.load_full().map(Arc::new)
+        let loaded = self.load_full()?;
+        let published = self
+            .cache
+            .read()
+            .ok()
+            .and_then(|guard| guard.as_ref().map(|config| Arc::clone(&config.value)));
+        Ok(published.unwrap_or_else(|| Arc::new(loaded)))
     }
 
     /// currentConfig 缓存的**持锁投影入口**：读锁一直持到 `f` 返回，`f` 只取它真正要的那几个字段。

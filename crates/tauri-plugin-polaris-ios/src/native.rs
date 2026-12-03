@@ -1358,6 +1358,18 @@ pub struct ColdMeasurementStart {
     pub blocks_exit: bool,
     pub api_port: u16,
     pub probe_port: u16,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub network_canary: Option<ObservedNetworkCanary>,
+}
+
+#[derive(Clone, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ObservedNetworkCanary {
+    pub port: u16,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub mapping_digest: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub conditions_digest: Option<String>,
 }
 
 #[derive(Clone, serde::Serialize, serde::Deserialize)]
@@ -2022,6 +2034,7 @@ pub struct ObservedMeasurement {
     pub applied_revision: u64,
     pub effective_digest: String,
     pub control_revision: u64,
+    pub network_canary: Option<ObservedNetworkCanary>,
 }
 
 pub enum MeasurementTargets {
@@ -2055,10 +2068,12 @@ struct MeasurementObservation {
     applied_revision: String,
     effective_digest: String,
     control_revision: String,
+    network_canary: Option<serde_json::Value>,
 }
 
 async fn observe_current_provider(
     include_measurement: bool,
+    include_network_canary: bool,
 ) -> Result<(ObservedSessionReceipt, Option<MeasurementObservation>), String> {
     #[derive(serde::Deserialize)]
     #[serde(rename_all = "camelCase")]
@@ -2077,7 +2092,8 @@ async fn observe_current_provider(
     let nonce = fresh_request_id()?;
     let observed: Observation = call(
         "observeCurrentSession",
-        serde_json::json!({"observationNonce": nonce, "includeMeasurement": include_measurement}),
+        serde_json::json!({"observationNonce": nonce, "includeMeasurement": include_measurement,
+            "includeNetworkCanary": include_network_canary}),
         12,
         None,
         None,
@@ -2097,13 +2113,15 @@ async fn observe_current_provider(
 }
 
 pub async fn observe_current_session() -> Result<ObservedSessionReceipt, String> {
-    observe_current_provider(false)
+    observe_current_provider(false, false)
         .await
         .map(|(session, _)| session)
 }
 
-pub async fn observe_current_measurement() -> Result<ObservedMeasurement, String> {
-    let (session, view) = observe_current_provider(true).await?;
+pub async fn observe_current_measurement(
+    include_network_canary: bool,
+) -> Result<ObservedMeasurement, String> {
+    let (session, view) = observe_current_provider(true, include_network_canary).await?;
     let view = view.ok_or("ReadyUnknown: The original VPN did not attest its measurement graph")?;
     let digest = |value: &str| {
         value.len() == 64
@@ -2166,6 +2184,20 @@ pub async fn observe_current_measurement() -> Result<ObservedMeasurement, String
         effective_digest: view.effective_digest,
         control_revision: revision(&view.control_revision)
             .ok_or("ReadyUnknown: The VPN measurement control revision is invalid")?,
+        network_canary: view
+            .network_canary
+            .and_then(|value| serde_json::from_value::<ObservedNetworkCanary>(value).ok())
+            .filter(|canary| {
+                canary.port != 0
+                    && canary.port != api_port
+                    && canary.port != probe_port
+                    && match (&canary.mapping_digest, &canary.conditions_digest, view.hot) {
+                        (Some(value), None, None) | (None, Some(value), Some(true)) => {
+                            digest(value)
+                        }
+                        _ => false,
+                    }
+            }),
     })
 }
 

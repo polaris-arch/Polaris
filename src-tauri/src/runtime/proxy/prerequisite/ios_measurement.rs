@@ -7,17 +7,29 @@ use std::sync::{
 };
 use std::time::Instant;
 
-use polaris_config_engine::user_config::app_config::UserConfig;
+use polaris_config_engine::{
+    builder::network_env::{has_effective_ssids, NetworkCanaryPlan},
+    user_config::{
+        app_config::UserConfig,
+        network_profile::{deserialize_network_profiles, NetworkProfile},
+    },
+};
 use polaris_singbox_grpc::{
-    daemon::{RuntimeConfigStatusRequest, RuntimeIdentity, RuntimeLookupState},
+    daemon::{
+        RuntimeConfigStatus, RuntimeConfigStatusRequest, RuntimeIdentity, RuntimeLookupState,
+    },
     ClientError, ConnectionEventFrames, Endpoint, LogFrames, SingBoxApiClient, StatusFrames,
 };
 use serde_json::Value;
 use tauri_plugin_polaris_ios::{
-    ColdMeasurementStart, MeasurementTargets, ObservedSessionReceipt, ReadySessionReceipt,
+    ColdMeasurementStart, MeasurementTargets, ObservedNetworkCanary, ObservedSessionReceipt,
+    ReadySessionReceipt,
 };
 
 use super::super::native_auto::blocked_runtime_exit;
+use super::super::network_canary::{
+    query_canary, run_canary_probe, NetworkCanaryState, CANARY_PROBE_INTERVAL,
+};
 use super::super::{ProxyRuntime, ProxyStatus};
 use super::{
     digest, ios_measurement_targets, select_local_http_proxy, ActionBinding, MainPrerequisiteError,
@@ -50,6 +62,8 @@ pub(crate) struct ColdIosMeasurement {
     pub(super) actual_id: Option<String>,
     blocks_exit: Option<bool>,
     pub(super) epoch: String,
+    canary_plan: Option<NetworkCanaryPlan>,
+    canary: NetworkCanaryState,
     consumers_started: AtomicBool,
 }
 
@@ -68,6 +82,16 @@ impl ColdIosMeasurement {
 
     pub(crate) fn is_current(&self, proxy: &ProxyRuntime) -> bool {
         self.with_current(proxy, || ()).is_some()
+    }
+
+    pub(crate) fn canary_match(
+        &self,
+        proxy: &ProxyRuntime,
+        id: &str,
+        ssids: &[String],
+    ) -> Option<bool> {
+        self.with_current(proxy, || self.canary.matched(id, ssids))
+            .flatten()
     }
 
     /// A lease can remain open while an unrelated saved-config writer has the
@@ -145,6 +169,7 @@ pub(in crate::runtime::proxy) fn ios_measurement_start_capture(
     emitted: &polaris_config_engine::singbox::SingBoxConfig,
     api_port: u16,
     probe_port: u16,
+    network_canary: Option<&NetworkCanaryPlan>,
 ) -> Option<ColdMeasurementStart> {
     let targets = ios_measurement_targets(effective, emitted, api_port, probe_port)?;
     Some(ColdMeasurementStart {
@@ -154,7 +179,37 @@ pub(in crate::runtime::proxy) fn ios_measurement_start_capture(
         blocks_exit: blocked_runtime_exit(saved),
         api_port,
         probe_port,
+        network_canary: network_canary.and_then(|plan| {
+            Some(ObservedNetworkCanary {
+                port: plan.port,
+                mapping_digest: Some(canary_mapping_digest(plan)?),
+                conditions_digest: None,
+            })
+        }),
     })
+}
+
+fn canary_mapping_digest(plan: &NetworkCanaryPlan) -> Option<String> {
+    let mapping: Vec<_> = plan
+        .canaries
+        .iter()
+        .map(|entry| (&entry.profile_id, &entry.domain, &entry.ssids))
+        .collect();
+    digest(&serde_json::to_value(mapping).ok()?).ok()
+}
+
+fn canary_conditions_digest(plan: &NetworkCanaryPlan) -> String {
+    // One length byte and the raw SSID bytes, then a zero terminator per scene.
+    // The builder has already sorted and validated each SSID set.
+    let mut bytes = Vec::new();
+    for entry in &plan.canaries {
+        for ssid in &entry.ssids {
+            bytes.push(u8::try_from(ssid.len()).expect("validated SSIDs fit in 32 bytes"));
+            bytes.extend_from_slice(ssid.as_bytes());
+        }
+        bytes.push(0);
+    }
+    polaris_updater::sha256_hex(&bytes)
 }
 
 impl ProxyRuntime {
@@ -216,9 +271,15 @@ impl ProxyRuntime {
             .read()
             .ok()
             .and_then(|slot| slot.as_ref()?.measurement.clone());
-        let observation = tauri_plugin_polaris_ios::observe_current_measurement()
-            .await
-            .map_err(|_| unknown())?;
+        let profiles = saved
+            .get("networkProfiles")
+            .and_then(|value| deserialize_network_profiles(value).ok())
+            .unwrap_or_default();
+        let observation = tauri_plugin_polaris_ios::observe_current_measurement(
+            profiles.iter().any(has_effective_ssids),
+        )
+        .await
+        .map_err(|_| unknown())?;
         let api_secret = crate::runtime::management_api::clash_api_secret_in(saved);
         if api_secret.is_empty() {
             return Err(unknown());
@@ -259,7 +320,7 @@ impl ProxyRuntime {
             }
             (client, sha)
         };
-        let (targets, blocks_exit) = self
+        let (targets, blocks_exit, hot_status) = self
             .observed_ios_measurement_targets(
                 &client,
                 &active,
@@ -277,6 +338,9 @@ impl ProxyRuntime {
             blocks_exit,
         )
         .await?;
+        let canary_plan = self
+            .resolve_observed_canary(saved, &profiles, observation.network_canary, hot_status)
+            .await;
         self.publish_ios_measurement(
             ColdIosMeasurement {
                 generation,
@@ -292,6 +356,8 @@ impl ProxyRuntime {
                 actual_id,
                 blocks_exit,
                 epoch: uuid::Uuid::new_v4().to_string(),
+                canary_plan,
+                canary: NetworkCanaryState::default(),
                 consumers_started: AtomicBool::new(false),
             },
             cached.as_ref(),
@@ -305,7 +371,15 @@ impl ProxyRuntime {
         control_revision: u64,
         saved: &Arc<Value>,
         targets: MeasurementTargets,
-    ) -> Result<(BTreeMap<String, String>, Option<bool>), MainPrerequisiteError> {
+    ) -> Result<
+        (
+            BTreeMap<String, String>,
+            Option<bool>,
+            Option<RuntimeConfigStatus>,
+        ),
+        MainPrerequisiteError,
+    > {
+        let mut hot_status = None;
         let binding = match targets {
             MeasurementTargets::Boot(binding) => Some(binding),
             MeasurementTargets::Legacy {
@@ -315,10 +389,12 @@ impl ProxyRuntime {
                 if saved_digest != digest(saved)? {
                     return Err(MainPrerequisiteError::ConfigurationChanged);
                 }
-                return Ok((targets, Some(blocked_runtime_exit(saved))));
+                return Ok((targets, Some(blocked_runtime_exit(saved)), None));
             }
             MeasurementTargets::Hot(binding) => {
-                Self::verify_hot_measurement_graph(client, active, control_revision).await?;
+                hot_status = Some(
+                    Self::verify_hot_measurement_graph(client, active, control_revision).await?,
+                );
                 // A projected hot candidate can use only part of saved D, and
                 // Core tags are reusable names. Only an attested original
                 // binding can carry App node IDs across a graph change.
@@ -326,7 +402,7 @@ impl ProxyRuntime {
             }
         };
         let Some(binding) = binding else {
-            return Ok((BTreeMap::new(), None));
+            return Ok((BTreeMap::new(), None, hot_status));
         };
         let targets = if binding.targets_digest == digest(&saved["servers"])? {
             binding.targets
@@ -335,7 +411,7 @@ impl ProxyRuntime {
         };
         let blocks_exit =
             (binding.blocks_exit == blocked_runtime_exit(saved)).then_some(binding.blocks_exit);
-        Ok((targets, blocks_exit))
+        Ok((targets, blocks_exit, hot_status))
     }
 
     // Recover the same graph even if the former host died before receiving its
@@ -344,7 +420,7 @@ impl ProxyRuntime {
         client: &SingBoxApiClient,
         active: &RuntimeIdentity,
         control_revision: u64,
-    ) -> Result<(), MainPrerequisiteError> {
+    ) -> Result<RuntimeConfigStatus, MainPrerequisiteError> {
         let stale = || MainPrerequisiteError::ApiViewStale;
         let status = client
             .get_runtime_config_status(RuntimeConfigStatusRequest {
@@ -366,7 +442,39 @@ impl ProxyRuntime {
         {
             return Err(stale());
         }
-        Ok(())
+        Ok(status)
+    }
+
+    async fn resolve_observed_canary(
+        &self,
+        saved: &Arc<Value>,
+        profiles: &[NetworkProfile],
+        canary: Option<ObservedNetworkCanary>,
+        hot_status: Option<RuntimeConfigStatus>,
+    ) -> Option<NetworkCanaryPlan> {
+        let canary = canary?;
+        let plan = NetworkCanaryPlan::for_profiles(profiles, canary.port)?;
+        if let Some(expected) = canary.mapping_digest {
+            return (canary_mapping_digest(&plan)? == expected).then_some(plan);
+        }
+        let status = hot_status?;
+        if canary_conditions_digest(&plan) != canary.conditions_digest? {
+            return None;
+        }
+        // The ordinal conditions alone cannot identify scenes. Core must have
+        // durably acknowledged this exact desired document for this graph.
+        let store = self.config.clone();
+        let saved = Arc::clone(saved);
+        let current = tokio::task::spawn_blocking(move || {
+            store.with_durable_runtime_owner(&saved, |digest, revision| {
+                status.durable_desired_state_digest == digest
+                    && status.durable_desired_state_revision == revision
+            })
+        })
+        .await
+        .ok()?
+        .ok()?;
+        current.then_some(plan)
     }
 
     fn publish_ios_measurement(
@@ -396,6 +504,7 @@ impl ProxyRuntime {
                                 && previous.control_revision == candidate.control_revision
                                 && previous.actual_id == candidate.actual_id
                                 && previous.probe_port == candidate.probe_port
+                                && previous.canary_plan == candidate.canary_plan
                             {
                                 return Ok((Arc::clone(previous), false));
                             }
@@ -519,8 +628,9 @@ impl ProxyRuntime {
                     tauri_plugin_polaris_ios::notify_vpn_status_changed,
                 ));
                 if proof.logs_enabled() {
-                    self.spawn_observed_ios_core_log(generation, proof);
+                    self.spawn_observed_ios_core_log(generation, Arc::clone(&proof));
                 }
+                self.spawn_observed_network_canary(generation, proof);
                 crate::commands::misc::schedule_ipinfo_refresh(app, 0);
             }
             return true;
@@ -587,6 +697,55 @@ impl ProxyRuntime {
             });
         }
         true
+    }
+
+    fn spawn_observed_network_canary(
+        self: &Arc<Self>,
+        generation: u64,
+        proof: Arc<ColdIosMeasurement>,
+    ) {
+        let Some(plan) = proof.canary_plan.clone() else {
+            return;
+        };
+        let (session, _) = proof.canary.arm(Some(plan));
+        let runtime = Arc::clone(self);
+        tokio::spawn(async move {
+            let invalidated = async {
+                while proof.is_observed_owner(&runtime) {
+                    tokio::time::sleep(CANARY_PROBE_INTERVAL).await;
+                }
+            };
+            let observe = run_canary_probe(
+                &proof.canary,
+                session,
+                CANARY_PROBE_INTERVAL,
+                |address, domain| {
+                    let proof = &proof;
+                    let runtime = &runtime;
+                    async move {
+                        if proof.is_current(runtime) {
+                            query_canary(address, domain).await
+                        } else {
+                            None
+                        }
+                    }
+                },
+                || {
+                    if proof.is_current(&runtime) {
+                        runtime.emit_network_profile_match_changed();
+                    }
+                },
+            );
+            tokio::select! {
+                biased;
+                () = runtime.wait_for_main_generation_change(generation) => {}
+                () = invalidated => {}
+                () = observe => {}
+            }
+            if proof.canary.disarm() {
+                runtime.emit_network_profile_match_changed();
+            }
+        });
     }
 
     pub(crate) fn take_observed_ios_log_history(

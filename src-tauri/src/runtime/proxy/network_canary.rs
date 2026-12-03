@@ -229,7 +229,7 @@ fn parse_canary_answer(id: u16, reply: &[u8]) -> Option<bool> {
 
 impl ProxyRuntime {
     /// 发命中态变更信号。未接线（单测 / setup 前）只记日志：发不出事件不影响探测本身。
-    fn emit_network_profile_match_changed(&self) {
+    pub(super) fn emit_network_profile_match_changed(&self) {
         match self.error_emitter.get() {
             Some(e) => e.emit_network_profile_match_changed(),
             None => log::debug!("emitter 未接线 → 跳过 networkProfileMatchChanged"),

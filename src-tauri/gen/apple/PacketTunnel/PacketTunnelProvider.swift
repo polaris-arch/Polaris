@@ -552,6 +552,7 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
                 if object["includeMeasurement"] as? Bool == true {
                     worker.async {
                         self.observeMeasurement(identity: identity, nonce: nonce, expectedGeneration: generation,
+                                                includeNetworkCanary: object["includeNetworkCanary"] as? Bool == true,
                                                 reply: completionHandler)
                     }
                 } else {
@@ -579,6 +580,7 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
     }
 
     private func observeMeasurement(identity: TunnelIdentity, nonce: String, expectedGeneration: UInt64?,
+                                    includeNetworkCanary: Bool,
                                     reply: ((Data?) -> Void)?) {
         let generation = expectedGeneration ?? lifecycle.report().generation
         guard commandIdentity == identity, let server = commandServer, lifecycle.accepts(generation),
@@ -588,10 +590,12 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
         let projection: TunnelMeasurement
         if var measurement, measurement.generation == generation, measurement.matches(runtime) {
             measurement.controlRevision = runtime.controlRevision
+            if !includeNetworkCanary { measurement.networkCanary = nil }
             projection = measurement
         } else {
             guard let owner = runtimeRestartOwner,
-                  let hot = owner.observedReload(active) else { reply?(nil); return }
+                  let (hot, canary) = owner.observedReload(active, includeNetworkCanary: includeNetworkCanary)
+            else { reply?(nil); return }
             let binding = measurement.flatMap { old -> TunnelMeasurementBinding? in
                 guard old.generation == generation, old.incarnation == active.incarnation,
                       let original = owner.bootMeasurementFingerprint(),
@@ -602,7 +606,8 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
             projection = TunnelMeasurement(generation: generation, capture: nil, binding: binding, hot: true,
                 apiPort: hot.apiPort, probePort: hot.probePort,
                 incarnation: active.incarnation, appliedRevision: active.appliedRevision,
-                effectiveDigest: active.effectiveDigest, controlRevision: runtime.controlRevision)
+                effectiveDigest: active.effectiveDigest, controlRevision: runtime.controlRevision,
+                networkCanary: canary)
         }
         guard let observed = runningObservation(identity, nonce: nonce, generation: generation)
         else { reply?(nil); return }
@@ -1023,7 +1028,8 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
                     apiPort: binding.map { _ in measurementCapture.apiPort },
                     probePort: binding.map { _ in measurementCapture.probePort },
                     incarnation: active.incarnation, appliedRevision: active.appliedRevision,
-                    effectiveDigest: active.effectiveDigest, controlRevision: admission.controlRevision)
+                    effectiveDigest: active.effectiveDigest, controlRevision: admission.controlRevision,
+                    networkCanary: measurementCapture.networkCanary)
                 if binding != nil { owner.captureBootMeasurement(config, effectiveDigest: active.effectiveDigest) }
             }
             return cohort
@@ -1234,6 +1240,7 @@ private struct TunnelMeasurement: Encodable {
     let appliedRevision: String
     let effectiveDigest: String
     var controlRevision: String
+    var networkCanary: TunnelObservedCanary?
 
     func matches(_ runtime: TunnelRuntimeAdmission) -> Bool {
         guard let active = runtime.identity else { return false }
@@ -1262,6 +1269,7 @@ private final class TunnelRuntimeRestartOwner: NSObject, LibboxRuntimePersistenc
     private var revision: Int64 = -1
     private var effectiveDigest: String?
     private var reloadMeasurement: TunnelHotMeasurement?
+    private var reloadCanary: (digest: String, value: TunnelObservedCanary?)?
     private var bootFingerprint: SHA256.Digest?
 
     init(config: String, lifecycle: TunnelLifecycle, token: UInt64) {
@@ -1277,11 +1285,27 @@ private final class TunnelRuntimeRestartOwner: NSObject, LibboxRuntimePersistenc
         return revoked ? nil : content
     }
 
-    func observedReload(_ active: TunnelRuntimeAdmission.Identity) -> TunnelHotMeasurement? {
+    func observedReload(_ active: TunnelRuntimeAdmission.Identity, includeNetworkCanary: Bool)
+        -> (TunnelHotMeasurement, TunnelObservedCanary?)? {
+        func matchesActive() -> Bool {
+            !revoked && incarnation == active.incarnation && effectiveDigest == active.effectiveDigest &&
+                revision >= 0 && String(revision) == active.appliedRevision
+        }
+        lock.lock()
+        guard matchesActive(), let measurement = reloadMeasurement else { lock.unlock(); return nil }
+        if !includeNetworkCanary { lock.unlock(); return (measurement, nil) }
+        if let cached = reloadCanary, cached.digest == active.effectiveDigest {
+            lock.unlock()
+            return (measurement, cached.value)
+        }
+        let graph = content
+        lock.unlock()
+        // This copy/parse runs once on demand per graph and outside the reload lock.
+        let canary = graph.utf8.count <= 16 * 1024 * 1024 ? TunnelObservedCanary.fromActiveGraph(Data(graph.utf8)) : nil
         lock.lock(); defer { lock.unlock() }
-        guard !revoked, incarnation == active.incarnation, effectiveDigest == active.effectiveDigest,
-              revision >= 0, String(revision) == active.appliedRevision else { return nil }
-        return reloadMeasurement
+        guard matchesActive() else { return nil }
+        reloadCanary = (active.effectiveDigest, canary)
+        return (measurement, canary)
     }
 
     func bootMeasurementFingerprint() -> SHA256.Digest? {

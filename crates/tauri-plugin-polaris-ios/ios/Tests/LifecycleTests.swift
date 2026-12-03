@@ -1735,7 +1735,8 @@ struct LifecycleTests {
             {"savedDigest":"\(digest)","targets":{"opaque-node":"tag"},"apiPort":9001,"probePort":9002}
             """
         let legacyMeasurement = TunnelMeasurementCapture.decode(legacyBoot)
-        assert(legacyMeasurement?.targets == ["opaque-node": "tag"] && legacyMeasurement?.binding == nil)
+        assert(legacyMeasurement?.targets == ["opaque-node": "tag"] && legacyMeasurement?.binding == nil &&
+            legacyMeasurement?.networkCanary == nil)
         let reloadedGraph = """
             {"services":[{"type":"api","listen":"127.0.0.1","listen_port":9011,"secret":"hidden"}],
              "inbounds":[{"type":"tun","tag":"tun-in"},{"type":"http","tag":"probe-proxy-in",
@@ -1747,6 +1748,26 @@ struct LifecycleTests {
             """
         let hotMeasurement = TunnelHotMeasurement.decode(reloadedGraph)
         assert(hotMeasurement?.apiPort == 9011 && hotMeasurement?.probePort == 9012)
+        assert(TunnelObservedCanary.fromActiveGraph(Data(reloadedGraph.utf8)) == nil)
+        let activeCanaryGraph = """
+            {"inbounds":[{"type":"direct","tag":"np-probe-in","listen":"127.0.0.1","listen_port":9123,"network":"udp"}],
+             "route":{"rules":[{"inbound":"np-probe-in","action":"hijack-dns"}]},
+             "dns":{"rules":[
+               {"inbound":"np-probe-in","domain":"p0.np-canary.polaris.invalid","query_type":"A","wifi_ssid":["Lab","Café"],
+                "action":"predefined","rcode":"NOERROR","answer":"p0.np-canary.polaris.invalid.\\t3600\\tIN\\tA\\t127.0.0.1"},
+               {"inbound":"np-probe-in","domain":"p0.np-canary.polaris.invalid","query_type":"A","action":"predefined","rcode":"SERVFAIL"},
+               {"inbound":"np-probe-in","action":"predefined","rcode":"REFUSED"}]}}
+            """
+        let expectedBytes: [UInt8] = [5, 67, 97, 102, 195, 169, 3, 76, 97, 98, 0]
+        let expectedConditions = SHA256.hash(data: Data(expectedBytes))
+            .map { String(format: "%02x", $0) }.joined()
+        let activeCanary = TunnelObservedCanary.fromActiveGraph(Data(activeCanaryGraph.utf8))
+        assert(activeCanary?.port == 9123 && activeCanary?.conditionsDigest == expectedConditions)
+        for invalidGraph in [activeCanaryGraph.replacingOccurrences(of: "9123", with: "0"),
+            activeCanaryGraph.replacingOccurrences(of: "p0.np-canary", with: "p1.np-canary"),
+            activeCanaryGraph.replacingOccurrences(of: "REFUSED", with: "NXDOMAIN")] {
+            assert(TunnelObservedCanary.fromActiveGraph(Data(invalidGraph.utf8)) == nil)
+        }
         let fingerprint = hotMeasurement?.bindingFingerprint
         assert(fingerprint != nil)
         let switched = reloadedGraph.replacingOccurrences(of: "\"default\":\"direct\"", with: "\"default\":\"new-tag\"")
