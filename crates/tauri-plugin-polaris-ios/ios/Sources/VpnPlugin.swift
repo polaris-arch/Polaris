@@ -57,6 +57,7 @@ private final class VpnOperation {
     var expectedDirectorySourceIdentity: String?
     var managedActivationPending = false
     var legacyRecoveryDigest: String?
+    var failedStopRecovery: VpnFailedStopRecovery?
     var identity: [String: Any]?
     var startIntent: VpnStartIntent?
     var observer: NSObjectProtocol?
@@ -652,10 +653,13 @@ final class VpnPlugin: Plugin {
                         op.identity = values
                         let status = manager.connection.status
                         if args.expectedStartRequestID != nil,
-                           (try? self.readPreferenceIntent()?["legacyRecovery"] as? Bool) == true,
-                           (try? self.fenceSubmittedRecovery(manager, run: values, forRetry: false)) == true {
-                            self.finish(op, error: vpnError("The legacy restart request was cancelled before construction"))
-                            return
+                           let preference = try self.readPreferenceIntent(), preference["predecessorReportDigest"] is String {
+                            let hasStopPredecessor = try self.readLifecycleReport()?.document["stopSourceGeneration"] != nil
+                            if preference["legacyRecovery"] as? Bool == true || hasStopPredecessor,
+                               (try? self.fenceSubmittedRecovery(manager, run: values, forRetry: false)) == true {
+                                self.finish(op, error: vpnError("The restart request was cancelled before construction"))
+                                return
+                            }
                         }
                         if status == .invalid || status == .disconnected {
                             if args.stopOnly == true { self.finishOrdinaryStop(op); return }
@@ -727,9 +731,12 @@ final class VpnPlugin: Plugin {
                 guard let manager = try result.get().manager else { return }
                 let preference = try self.readPreferenceIntent()
                 guard let values = self.runtimeIdentity(manager, preference: preference), intent.mayStop(values) else { return }
-                if (automaticFailure || preference?["legacyRecovery"] as? Bool == true), preference?["predecessorReportDigest"] is String {
-                    if (try? self.fenceSubmittedRecovery(manager, run: values, forRetry: false)) == true { return }
-                    guard intent.mayStop(try self.readRuntimeIdentity(manager)) else { return }
+                if preference?["predecessorReportDigest"] is String {
+                    let hasStopPredecessor = try self.readLifecycleReport()?.document["stopSourceGeneration"] != nil
+                    if automaticFailure || preference?["legacyRecovery"] as? Bool == true || hasStopPredecessor {
+                        if (try? self.fenceSubmittedRecovery(manager, run: values, forRetry: false)) == true { return }
+                        guard intent.mayStop(try self.readRuntimeIdentity(manager)) else { return }
+                    }
                 }
                 try self.writeStopIntent(values: values, requestID: stopRequestID)
                 if let session = manager.connection as? NETunnelProviderSession {
@@ -790,6 +797,10 @@ final class VpnPlugin: Plugin {
                                           vpnIdentityMatches(identity, try self.readRuntimeIdentity(current)),
                                           let actualSession = current.connection as? NETunnelProviderSession,
                                           let config = op.managedConfig else { throw vpnError("Managed activation owner changed") }
+                                    if let recovery = op.failedStopRecovery,
+                                       try !recovery.permitsActivation(in: self.directory(), preference: self.readPreferenceIntent(), run: identity) {
+                                        throw vpnError("The verified predecessor Stop changed before managed activation")
+                                    }
                                     let activationNonce = freshVpnRequestID("g4-activate")
                                     var activation = identity
                                     activation["command"] = "activateManaged"
@@ -1184,9 +1195,9 @@ final class VpnPlugin: Plugin {
               vpnIdentityMatches(run, runtimeIdentity(manager, preference: preference)),
               let saved = try readLifecycleReport(),
               let predecessor = saved.document["identity"] as? [String: Any],
-              try stopIntent(for: run) == nil, try stopIntent(for: predecessor) == nil else { return false }
+              try stopIntent(for: run) == nil else { return false }
         if preference["legacyRecovery"] as? Bool == true {
-            guard !forRetry, let sessionID = run["sessionID"] as? String,
+            guard try stopIntent(for: predecessor) == nil, !forRetry, let sessionID = run["sessionID"] as? String,
                   let candidate = try legacyRecoveryCandidate(manager, preference: preference, fencingSession: sessionID),
                   !candidate.originalIsCurrent, candidate.proofMatches else { return false }
             try fenceRecoveryIntent(preference)
@@ -1196,6 +1207,20 @@ final class VpnPlugin: Plugin {
         let digest = SHA256.hash(data: saved.bytes).map { String(format: "%02x", $0) }.joined()
         guard vpnUnpublishedRecoveryMatches(run: run, preference: preference, predecessor: predecessor, reportDigest: digest)
         else { return false }
+        if try stopIntent(for: predecessor) != nil {
+            let status = manager.connection.status
+            guard let failedStop = VpnFailedStopRecovery(report: saved.document, reportDigest: digest, directory: try directory()),
+                  vpnIdentityMatches(failedStop.predecessor.fields, predecessor),
+                  status == .disconnected || (!forRetry && (status == .connecting || status == .disconnecting))
+            else { return false }
+            // An earlier submission cannot have published this predecessor's
+            // report, and the admission lock still excludes it from doing so.
+            try fenceRecoveryIntent(preference)
+            if uncertainSession == run["sessionID"] as? String {
+                uncertainSession = nil; uncertainReason = nil
+            }
+            return true
+        }
 
         if forRetry {
             let latest = try snapshot(manager)
@@ -1349,7 +1374,15 @@ final class VpnPlugin: Plugin {
             readLiveSession(manager, expectedIdentity: identity, nonce: freshVpnRequestID("start-observe")) { result in
                 guard self.current(op) else { return }
                 switch result {
-                case .success(let observed): self.finish(op, snapshot: observed)
+                case .success(let observed):
+                    if let recovery = op.failedStopRecovery, let unconfirmed = self.unconfirmedStop,
+                       recovery.matches(unconfirmed) {
+                        self.unconfirmedStop = nil
+                        if self.uncertainSession == recovery.predecessor.sessionID {
+                            self.uncertainSession = nil; self.uncertainReason = nil
+                        }
+                    }
+                    self.finish(op, snapshot: observed)
                 case .failure(let error):
                     self.uncertainSession = identity["sessionID"] as? String
                     self.uncertainReason = error.localizedDescription
@@ -1525,6 +1558,27 @@ final class VpnPlugin: Plugin {
         if includeHostUncertainty, uncertainReason != nil,
            uncertainSession == nil || values["sessionID"] as? String == uncertainSession { result["lastError"] = uncertainReason }
         if let preferenceError { result["lastError"] = preferenceError }
+        var failedStopBlocker = "profile-or-host-state"
+        if includeHostUncertainty, stopRequestID == nil, exists, manager?.isEnabled == true, ne == .disconnected,
+           !preferenceMutation.pending, preferenceError == nil, startOperation.map(current) ?? (operation == nil),
+           let saved, saved.document["lifecycle"] as? String == "uncertain",
+           preference?["profileIdentity"] != nil, preference?["unsubmittedIdentity"] == nil {
+            let digest = SHA256.hash(data: saved.bytes).map { String(format: "%02x", $0) }.joined()
+            if let recovery = VpnFailedStopRecovery(report: saved.document, reportDigest: digest,
+                                                   directory: try groupDirectory(), withheld: { failedStopBlocker = $0 }),
+               vpnRecoveryReportMatches(run: values, preference: preference,
+                                        predecessor: recovery.predecessor.fields, reportDigest: digest),
+               uncertainReason == nil || (uncertainSession == recovery.predecessor.sessionID &&
+                  unconfirmedStop.map(recovery.matches) == true) ||
+                  (uncertainSession == values["sessionID"] as? String &&
+                   !vpnIdentityMatches(values, recovery.predecessor.fields) && preference?["recoveryStartFenced"] as? Bool == true) {
+                startOperation?.failedStopRecovery = recovery
+                return recovery.startEvidence(result)
+            }
+        }
+        if includeHostUncertainty, stopRequestID == nil, result["stopCleanupFailed"] as? Bool == true {
+            result["failedStopRecoveryBlocker"] = failedStopBlocker
+        }
         if includeHostUncertainty, expectedStop == nil, exists, manager?.isEnabled == true, ne == .disconnected,
            !preferenceMutation.pending, preferenceError == nil, uncertainReason == nil,
            startOperation.map(current) ?? (operation == nil), let saved,
@@ -1616,11 +1670,14 @@ final class VpnPlugin: Plugin {
     }
     private func writeStopIntent(_ op: VpnOperation) throws {
         try writeStopIntent(values: op.identity ?? [:], requestID: op.requestID)
-        if let identity = op.identity, let source = op.stopArgs?.expectedExtensionGeneration {
-            op.submittedStop = VpnUnconfirmedStop(identity: identity, requestID: op.requestID, sourceGeneration: source)
+        if let identity = op.identity {
+            op.submittedStop = VpnUnconfirmedStop(identity: identity, requestID: op.requestID,
+                                                 sourceGeneration: op.stopArgs?.expectedExtensionGeneration)
         }
     }
     private func writeStopIntent(values: [String: Any], requestID: String) throws {
+        let lock = try lockRecoverySubmission()
+        defer { Darwin.close(lock) }
         var values = values
         values["stopRequestID"] = requestID
         let url = try directory().appendingPathComponent("vpn-stop-intent.json")

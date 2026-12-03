@@ -419,6 +419,8 @@ pub mod code {
     #[cfg(target_os = "ios")]
     pub const IOS_PREVIOUS_OPERATION_UNCONFIRMED: &str = "IOS_PREVIOUS_OPERATION_UNCONFIRMED";
     #[cfg(target_os = "ios")]
+    pub const IOS_STOP_CLEANUP_FAILED: &str = "IOS_STOP_CLEANUP_FAILED";
+    #[cfg(target_os = "ios")]
     pub const IOS_LEGACY_RECOVERY_ARMED: &str = "IOS_LEGACY_RECOVERY_ARMED";
     #[cfg(target_os = "ios")]
     pub const IOS_LEGACY_RECOVERY_EXIT_UNPROVEN: &str = "IOS_LEGACY_RECOVERY_EXIT_UNPROVEN";
@@ -1476,6 +1478,16 @@ impl IosMainCustody {
             && (self.stopped.is_some()
                 || matches!(&self.origin, IosMainOrigin::LocalStart(start)
                 if start.no_store_terminal().is_some_and(|receipt| receipt.belongs_to(start))))
+    }
+    fn can_yield_to_failed_stop_successor(
+        &self,
+        session: &tauri_plugin_polaris_ios::TunnelStatus,
+    ) -> bool {
+        self.main_token.is_none()
+            && self.stopped.is_none()
+            && matches!((&self.origin, self.stop_target.as_deref()),
+                (IosMainOrigin::Observed(observed), Some(target))
+                    if observed.can_yield_to_failed_stop_successor(target, session))
     }
     fn same_origin(&self, other: &Self) -> bool {
         self.generation == other.generation

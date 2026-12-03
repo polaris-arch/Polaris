@@ -1883,6 +1883,7 @@
     "iosLegacyRecoveryArmed": "Recovery registered. Restart your iPhone, then open Polaris and tap Recover VPN.",
     "iosLegacyRecoveryExitUnproven": "The previous VPN extension’s exit could not be confirmed. If you already restarted, the check may have been opened too late.",
     "iosLegacyRecoveryUnavailable": "The current VPN profile is not eligible for recovery.",
+    "iosStopCleanupFailed": "The system VPN is disconnected. The extension failed to clean up when it last stopped, so the connection cannot be restored yet. See Logs under Activity for details.",
     "operationFailed": "Operation failed, please try again later",
     "configEditRejected": "This change did not pass validation and was not saved.",
     "systemDnsTakeoverFailed": "Linux system DNS could not be connected to Polaris. The proxy is still running, but DNS may fail or bypass DNS rules. Check Helper and systemd-resolved, then reconnect",

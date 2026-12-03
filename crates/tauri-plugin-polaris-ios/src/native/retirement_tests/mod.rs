@@ -178,6 +178,106 @@ fn witnessed_failed_start_only_allows_a_successor() {
 }
 
 #[test]
+fn witnessed_failed_stop_can_start_without_receiving_a_successful_stop() {
+    let mut value = stopped();
+    value["cleanupEvidence"] = json!("ProfileReusableAfterFailedStopProviderExit");
+    value["providerRecoveryDigest"] = json!("b".repeat(64));
+    value["lifecycle"] = json!("uncertain");
+    value["cleanupError"] = json!("runtime resource cleanup remains unconfirmed");
+    value["stopCleanupFailed"] = json!(true);
+    let empty_nonce = "2".repeat(64);
+    value["failedStopEmptyRuns"] = json!({(&empty_nonce): digest()});
+    let mut live_run = export()["instances"][1].clone();
+    live_run["terminal"] = json!("Unknown");
+    live_run["censusComplete"] = json!(false);
+    let mut incomplete_scope = export();
+    incomplete_scope["instances"] = json!([live_run.clone()]);
+    value["tailscaleStoreScope"] = incomplete_scope;
+    let failed = receipt(value.clone());
+    assert!(failed.snapshot().permits_start_after_provider_exit());
+    assert!(failed.snapshot().require_idle().is_err());
+    assert!(!failed.snapshot().has_confirmed_stop());
+    assert!(failed.retirement().is_none());
+    assert!(failed.directory_retirement().is_none());
+
+    let mut observed = ObservedSessionReceipt {
+        session_id: "session-a".into(),
+        request_id: "start-a".into(),
+        config_digest: digest(),
+        extension_generation: 7,
+        original_instances: vec![serde_json::from_value(live_run).unwrap()],
+    };
+    let mut target = StopSessionTarget {
+        host_generation: Arc::new(7.into()),
+        cleanup_proof_eligible: Arc::new(false.into()),
+        session_id: observed.session_id.clone(),
+        request_id: observed.request_id.clone(),
+        config_digest: observed.config_digest.clone(),
+        extension_generation: observed.extension_generation,
+        original_instances: observed.original_instances.clone(),
+    };
+    assert!(observed.can_yield_to_failed_stop_successor(&target, failed.snapshot()));
+    assert!(!observed.confirms_ordinary_stop(failed.snapshot()));
+    target.extension_generation = 6;
+    assert!(!observed.can_yield_to_failed_stop_successor(&target, failed.snapshot()));
+    target.extension_generation = 7;
+    target.request_id = "start-b".into();
+    assert!(!observed.can_yield_to_failed_stop_successor(&target, failed.snapshot()));
+    target.request_id = observed.request_id.clone();
+    target.original_instances[0].run_nonce = "c".repeat(64);
+    assert!(!observed.can_yield_to_failed_stop_successor(&target, failed.snapshot()));
+    target
+        .original_instances
+        .clone_from(&observed.original_instances);
+    let mut missing = value.clone();
+    missing
+        .as_object_mut()
+        .unwrap()
+        .remove("failedStopEmptyRuns");
+    assert!(!observed.can_yield_to_failed_stop_successor(&target, receipt(missing).snapshot()));
+    let mut mismatch = value.clone();
+    mismatch["failedStopEmptyRuns"][empty_nonce.as_str()] = json!("e".repeat(64));
+    assert!(!observed.can_yield_to_failed_stop_successor(&target, receipt(mismatch).snapshot()));
+    observed.original_instances[0] =
+        serde_json::from_value(export()["instances"][0].clone()).unwrap();
+    assert!(!observed.can_yield_to_failed_stop_successor(&target, failed.snapshot()));
+
+    for (key, rejection) in [
+        ("active", json!(true)),
+        ("stopInFlight", json!(true)),
+        ("cleanupEvidence", json!("CleanupUnknown")),
+        ("runtimeStopped", json!(false)),
+        ("extensionGeneration", json!(1)),
+        ("uncertainSettingsGeneration", json!(6)),
+        ("cleanupError", json!(null)),
+        ("lastError", json!("A VPN preference write is pending")),
+        ("stopCleanupFailed", json!(false)),
+        ("requestId", json!(null)),
+        ("providerRecoveryDigest", json!(null)),
+        ("providerRecoveryDigest", json!("A".repeat(64))),
+    ] {
+        let mut rejected = value.clone();
+        rejected[key] = rejection;
+        let rejected = receipt(rejected);
+        assert!(
+            !rejected.snapshot().permits_start_after_provider_exit(),
+            "{key}"
+        );
+    }
+
+    let unpublished = receipt(json!({
+        "status":1,"running":false,"active":false,"profileExists":true,
+        "ownership":"profileMatchedUnattested","sessionId":"session-b","requestId":"start-b",
+        "configDigest":digest(),"cleanupEvidence":"ProfileReusableAfterFailedStopProviderExit",
+        "providerRecoveryDigest":"b".repeat(64)
+    }));
+    assert!(unpublished.snapshot().permits_start_after_provider_exit());
+    assert!(unpublished.snapshot().require_idle().is_err());
+    assert!(!unpublished.snapshot().has_confirmed_stop());
+    assert!(!observed.can_yield_to_failed_stop_successor(&target, unpublished.snapshot()));
+}
+
+#[test]
 fn mismatched_session_config_generation_operation_and_failed_stop_are_unknown() {
     for (pointer, value) in [
         ("/sessionId", json!("session-b")),

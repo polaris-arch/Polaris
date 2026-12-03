@@ -652,7 +652,8 @@ export function RuleHitsCard({ ruleHits, windowConnections, t, onOpenRuleHit }: 
 /* ═══════════ 屏 ═══════════ */
 
 export function HomeScreenView(props: HomeScreenViewProps): ReactElement {
-  const { t, writeErrors: err, latencyCheck } = props;
+  const { t, writeErrors: err, latencyCheck, onCheckIosVpn } = props;
+  const [checkingIosVpn, setCheckingIosVpn] = useState(false);
   const sortByLatency = useNodeSortStore(state => state.sortByLatency);
   const toggleSortByLatency = useNodeSortStore(state => state.toggleSortByLatency);
   const connected = props.connState === 'connected';
@@ -693,7 +694,16 @@ export function HomeScreenView(props: HomeScreenViewProps): ReactElement {
             <i className="h-dot" aria-hidden="true" />
             {t(systemVpn === 'ready' && iosSystemVpn === undefined ? 'mobileHome.systemVpnReady' : CORE_KEY[visibleCore])}
           </span>
-          <button
+          {onCheckIosVpn ? (
+            <button type="button" className="h-connect-action is-connect" disabled={checkingIosVpn}
+              aria-busy={checkingIosVpn} onClick={() => {
+                setCheckingIosVpn(true);
+                void onCheckIosVpn().finally(() => setCheckingIosVpn(false));
+              }}>
+              {checkingIosVpn && <ActionBusy />}
+              <span>{t('common.refresh')}</span>
+            </button>
+          ) : <button
             type="button"
             className={`h-connect-action ${willDisconnect ? 'is-disconnect' : 'is-connect'}`}
             data-write-control="connect"
@@ -705,7 +715,7 @@ export function HomeScreenView(props: HomeScreenViewProps): ReactElement {
             <span>{t(systemVpn === 'ready' && iosSystemVpn === undefined ? 'mobileHome.reconnectInApp'
               : willDisconnect ? 'mobileHome.disconnect'
               : props.iosProfileRecovery?.canRecover ? 'mobileHome.iosVpnProfileRecover' : 'mobileHome.connect')}</span>
-          </button>
+          </button>}
         </div>
         {!props.iosProfileRecovery && <WriteError id="connect" errors={err} />}
       </header>

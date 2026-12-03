@@ -1426,6 +1426,18 @@ impl ProxyRuntime {
                     super::code::IOS_PREVIOUS_OPERATION_UNCONFIRMED
                 };
                 if session.permits_start_after_provider_exit() {
+                    if session.permits_start_after_failed_stop() {
+                        let mut slot = self.ios_ready_session.write().map_err(|_| {
+                            StartError::coded("iOS main custody poisoned", code::STARTUP_FAILED)
+                        })?;
+                        if slot
+                            .as_ref()
+                            .is_some_and(|owner| owner.can_yield_to_failed_stop_successor(&session))
+                        {
+                            // Start-only handoff of a read-only observation, never Stop success.
+                            *slot = None;
+                        }
+                    }
                     self.require_ios_successor_custody()?;
                     tauri_plugin_polaris_ios::fence_unpublished_recovery(&session)
                         .await
@@ -1737,6 +1749,23 @@ impl ProxyRuntime {
             .and_then(|slot| slot.as_ref()?.measurement.clone());
         let phase = match tauri_plugin_polaris_ios::status().await {
             Ok(session) if session.is_closing() => Some(Ok(IosSystemVpnPhase::Closing)),
+            Ok(session)
+                if session.status == 1
+                    && !session.active
+                    && session.stop_cleanup_failed
+                    && !(session.permits_start_after_failed_stop()
+                        && self.ios_ready_session.read().is_ok_and(|slot| {
+                            slot.as_ref().is_none_or(|owner| {
+                                owner.allows_successor()
+                                    || owner.can_yield_to_failed_stop_successor(&session)
+                            })
+                        })) =>
+            {
+                Some(Err(StartError::coded(
+                    "The VPN is disconnected, but the extension reported a cleanup failure.",
+                    code::IOS_STOP_CLEANUP_FAILED,
+                )))
+            }
             Ok(session) if !session.active => None,
             Ok(session) => Some(match session.status {
                 2 | 4 => Ok(IosSystemVpnPhase::Starting),
@@ -1942,12 +1971,17 @@ impl ProxyRuntime {
         match observed {
             Ok(session) => {
                 log::info!(
-                    "iOS NE 对账：status={} active={} ownership={} runtimeStopped={:?} cleanupEvidence={}",
+                    "iOS NE 对账：status={} active={} ownership={} runtimeStopped={:?} cleanupEvidence={} lifecycle={:?} generation={:?} stopCleanupFailed={} settingsUncertain={} recoveryBlocker={:?}",
                     session.status,
                     session.active,
                     session.ownership,
                     session.runtime_stopped,
-                    session.cleanup_evidence
+                    session.cleanup_evidence,
+                    session.lifecycle,
+                    session.extension_generation,
+                    session.stop_cleanup_failed,
+                    session.uncertain_settings_generation.is_some(),
+                    session.failed_stop_recovery_blocker
                 );
                 if let Some(reason) = &session.system_disconnect_error {
                     log::warn!("iOS 系统报告 VPN 断开原因：{reason}");

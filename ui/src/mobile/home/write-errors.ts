@@ -52,8 +52,12 @@ export function writeErrorsFromProxyStatus(
   status: Pick<ProxyStatus, 'running' | 'errorCode' | 'error' | 'iosSystemVpn'> | null,
   t: TFunction,
 ): WriteErrors {
-  if (errors.connect || !status || status.running || status.iosSystemVpn === 'ready') return errors;
+  if (!status || status.running || status.iosSystemVpn === 'ready') return errors;
   const { errorCode } = status;
+  if (errorCode === ProxyErrorCode.IOS_STOP_CLEANUP_FAILED && status.iosSystemVpn === undefined) {
+    return withWriteError(errors, 'connect', t('errors.iosStopCleanupFailed'));
+  }
+  if (errors.connect) return errors;
   if (errorCode === ProxyErrorCode.IOS_SESSION_ACTIVE || errorCode === ProxyErrorCode.IOS_RETIREMENT_UNKNOWN
     || (errorCode === ProxyErrorCode.IOS_PREVIOUS_OPERATION_UNCONFIRMED && status.iosSystemVpn !== 'unavailable')) {
     return withWriteError(errors, 'connect', proxyErrorText({ errorCode }, (key) => t(key)));

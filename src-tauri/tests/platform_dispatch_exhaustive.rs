@@ -3426,9 +3426,9 @@ const CFG_REGISTRY: &[CfgSite] = &[
     (
         "src-tauri/src/runtime/proxy.rs",
         "target_os = \"ios\"",
-        10,
+        11,
         IosSide::DiffersRight,
-        "原 iOS 错误常量（含未退役起核与未确认上次操作两个稳定码）/正常 native receipt 槽及构造保留；新增 LocalStart/Observed exactly-one custody 表示与原槽方法。iOS 用自己的原 request/session/config/native 身份，Observed 无外来 MainBirthToken 且未 scoped关闭仍 occupied；Android 保原 JNI producer/booking，不消费 NE 字段。这里区分两端实际 producer 身份，不签 global NoOwner 或实际 iOS 运行验收。",
+        "iOS 错误常量含未退役起核、未确认上次操作和已报告清理失败；native receipt 槽保留 LocalStart/Observed custody。iOS 用自己的原 request/session/config/native 身份，Observed 无外来 MainBirthToken 且未 scoped 关闭仍 occupied；Android 保原 JNI producer/booking，不消费 NE 字段。",
     ),
     (
         "src-tauri/src/runtime/proxy/android_bridge.rs",
@@ -5259,7 +5259,8 @@ const IOS_SIDE_CENSUS: &[(&str, usize)] = &[
     // Legacy Tailnet handoff adds four iOS-specific roster, proof and logout sites.
     // A cold iOS host reuses its proved PacketTunnel for stats, logs and exit IP reads.
     // Android adds three scene command sites and four Activity bridge sites for Wi-Fi permission.
-    ("DiffersRight", 584),
+    // The iOS disconnected Stop cleanup failure has its own status code.
+    ("DiffersRight", 585),
     // Plan-first node edits add two sites whose iOS side needs device evidence:
     // save-only beside pending changes (server.rs) and immediate deferred deletions
     // while stopped, now shared by every offline edit in runtime_config.rs.

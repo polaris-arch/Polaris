@@ -1883,6 +1883,7 @@
     "iosLegacyRecoveryArmed": "已登记。请重启 iPhone，然后打开 Polaris，点「恢复连接」。",
     "iosLegacyRecoveryExitUnproven": "未能确认旧 VPN 扩展已退出。若已重启，可能是返回应用太晚。",
     "iosLegacyRecoveryUnavailable": "当前 VPN 配置不符合恢复条件。",
+    "iosStopCleanupFailed": "系统 VPN 已断开，但上一次停止时扩展清理失败，暂时无法恢复连接。可在「活动」的「日志」中查看详情。",
     "operationFailed": "操作失败，请稍后重试",
     "configEditRejected": "本次更改未通过检查，未保存。",
     "systemDnsTakeoverFailed": "Linux 系统 DNS 未能接入 Polaris。代理仍在运行，但域名解析可能失败或绕过 DNS 规则；请检查 Helper 与 systemd-resolved 后重连",

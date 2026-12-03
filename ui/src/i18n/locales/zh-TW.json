@@ -1883,6 +1883,7 @@
     "iosLegacyRecoveryArmed": "已登記。請重新啟動 iPhone，然後開啟 Polaris 並點「復原連線」。",
     "iosLegacyRecoveryExitUnproven": "無法確認舊 VPN 延伸功能已結束。若已重新啟動，可能是返回 App 太晚。",
     "iosLegacyRecoveryUnavailable": "目前的 VPN 設定不符合復原條件。",
+    "iosStopCleanupFailed": "系統 VPN 已中斷連線，但上一次停止時延伸功能清理失敗，暫時無法復原連線。可在「活動」的「日誌」中查看詳細資訊。",
     "operationFailed": "操作失敗，請稍後重試",
     "configEditRejected": "本次變更未通過檢查，未儲存。",
     "systemDnsTakeoverFailed": "Linux 系統 DNS 未能接入 Polaris。代理仍在執行，但網域解析可能失敗或繞過 DNS 規則；請檢查 Helper 與 systemd-resolved 後重新連線",

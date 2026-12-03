@@ -274,7 +274,8 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
     private var measurement: TunnelMeasurement?
     private var tailnetWriter: TailnetRouteWriter?
     private var revokedTailnetWriterSequence: UInt64 = 0
-    private var managedBootstrap: (identity: TunnelIdentity, token: UInt64, ownerNonce: String, completion: TunnelCompletion<Error?>)?
+    private var managedBootstrap: (identity: TunnelIdentity, token: UInt64, ownerNonce: String,
+                                   completion: TunnelCompletion<Error?>, failedStopRecovery: VpnFailedStopRecovery?)?
     private var reportURL: URL?
     private static let witnessLock = NSLock()
     private static var processWitness: (descriptor: Int32, identity: TunnelProviderWitness)?
@@ -292,7 +293,7 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
                   bootstrap ? supplied == nil : (supplied.map { digest($0) == identity.configDigest } ?? false)
             else { throw tunnelError("The tunnel start options do not identify a profile and configuration") }
             let directory = try sharedDirectory()
-            let token = try admitStart(identity, profile: profile, directory: directory, managed: bootstrap)
+            let (token, failedStopRecovery) = try admitStart(identity, profile: profile, directory: directory, managed: bootstrap)
             deadlines.asyncAfter(deadline: .now() + 35) {
                 if completion.finish(tunnelError("Tunnel start timed out; runtime and cleanup remain uncertain"), before: {
                     self.lifecycle.timeout(token, "Tunnel start timed out; runtime and cleanup remain uncertain")
@@ -340,7 +341,7 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
                     if bootstrap {
                         // No service/run/config exists yet. Keep Start pending until
                         // the host verifies this exact server's ABI/source and activates.
-                        self.managedBootstrap = (identity, token, ownerNonce, completion)
+                        self.managedBootstrap = (identity, token, ownerNonce, completion, failedStopRecovery)
                         return
                     }
                     guard let supplied else { throw tunnelError("Tunnel configuration is absent") }
@@ -925,9 +926,23 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
               capability["participating"] as? Bool == true,
               let config = object["configContent"] as? String, !config.isEmpty,
               digest(config) == identity.configDigest else { reply?(nil); return }
-        // One-shot, before crossing Go: neither a replay nor a late callback may
-        // activate another run under the original bootstrap approval.
-        managedBootstrap = nil
+        // Claim this one-shot activation before crossing into Go. A failed
+        // Stop successor must claim while the durable intents are still exact.
+        if let recovery = pending.failedStopRecovery {
+            do {
+                let directory = try sharedDirectory()
+                let descriptor = open(directory.path, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)
+                guard descriptor >= 0 else { reply?(nil); return }
+                defer { Darwin.close(descriptor) }
+                guard flock(descriptor, LOCK_EX | LOCK_NB) == 0 else { reply?(nil); return }
+                let bytes = try Data(contentsOf: directory.appendingPathComponent("vpn-preference-intent.json"))
+                let preference = try JSONSerialization.jsonObject(with: bytes) as? [String: Any]
+                guard try recovery.permitsActivation(in: directory, preference: preference, run: identity.fields),
+                      lifecycle.accepts(pending.token), lifecycle.report().operationRequestID == identity.requestID
+                else { reply?(nil); return }
+                managedBootstrap = nil
+            } catch { reply?(nil); return }
+        } else { managedBootstrap = nil }
         do {
             try server.activateTailscaleDirectoryDomain(pending.ownerNonce, expectedSourceIdentity: expectedSource)
             guard lifecycle.accepts(pending.token) else { throw tunnelError("Managed activation was superseded") }
@@ -1066,13 +1081,15 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
     }
     /// Serialize the inbox read and first report across providers. This lock
     /// covers only local admission, never NE callbacks or Go work.
-    private func admitStart(_ run: TunnelIdentity, profile: TunnelIdentity, directory: URL, managed: Bool) throws -> UInt64 {
+    private func admitStart(_ run: TunnelIdentity, profile: TunnelIdentity, directory: URL,
+                            managed: Bool) throws -> (UInt64, VpnFailedStopRecovery?) {
         let descriptor = open(directory.path, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)
         defer { if descriptor >= 0 { Darwin.close(descriptor) } }
         let locked = descriptor >= 0 && flock(descriptor, LOCK_EX | LOCK_NB) == 0
         guard locked || errno != EWOULDBLOCK else { throw tunnelError("Another provider is admitting a start") }
         let intentURL = directory.appendingPathComponent("vpn-preference-intent.json")
-        let intent = try JSONDecoder().decode(TunnelStartIntentRecord.self, from: Data(contentsOf: intentURL))
+        let intentBytes = try Data(contentsOf: intentURL)
+        let intent = try JSONDecoder().decode(TunnelStartIntentRecord.self, from: intentBytes)
         guard intent.authorizes(profile: profile, run: run),
               locked || intent.predecessorReportDigest == nil else {
             throw tunnelError("The tunnel start request is no longer the submitted run for this profile")
@@ -1081,6 +1098,7 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
         reportLock.lock(); defer { reportLock.unlock() }
         let witnessPath = directory.appendingPathComponent(TunnelProviderWitness.leafName).path
         var predecessor: TunnelProviderWitness?
+        var failedStopRecovery: VpnFailedStopRecovery?
         var legacy: (proof: VpnLegacyRecoveryProof, previous: VpnLegacyRecoveryProof.Report)?
         do {
             let bytes = try Data(contentsOf: url)
@@ -1114,7 +1132,16 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
                     }
                     legacy = (proof, point)
                 } else {
-                    if previous["lifecycle"] as? String == "failed" {
+                    if previous["stopSourceGeneration"] != nil || previous["lifecycle"] as? String == "uncertain" {
+                        guard managed,
+                              let recovery = VpnFailedStopRecovery(report: previous, reportDigest: expected, directory: directory),
+                              try recovery.permitsActivation(in: directory,
+                                  preference: JSONSerialization.jsonObject(with: intentBytes) as? [String: Any],
+                                  run: run.fields) else {
+                            throw tunnelError("The failed predecessor Stop no longer qualifies for recovery")
+                        }
+                        failedStopRecovery = recovery
+                    } else if previous["lifecycle"] as? String == "failed" {
                         guard managed, let reported = previous["identity"] as? [String: Any],
                               vpnFailedStartHasEmptyInventory(identity: reported, report: previous),
                               try vpnRecoveryStopsClear(in: directory, for: [reported, run.fields]) else {
@@ -1159,7 +1186,7 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
             catch { logger.error("Tunnel lifecycle report could not be saved: \(error.localizedDescription, privacy: .public)") }
         }
         self.reportURL = url
-        return token
+        return (token, failedStopRecovery)
     }
 
     private static func startWitness(at path: String, predecessor: TunnelProviderWitness?) throws -> TunnelProviderWitness? {

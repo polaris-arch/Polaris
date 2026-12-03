@@ -33,6 +33,7 @@ export const PROXY_ERROR_TEXT_KEY: Readonly<Record<string, string>> = {
   IOS_VPN_PERMISSION_DENIED: 'prerequisite.permissionDenied',
   IOS_RETIREMENT_UNKNOWN: 'errors.iosRetirementUnknown',
   IOS_PREVIOUS_OPERATION_UNCONFIRMED: 'errors.iosPreviousOperationUnconfirmed',
+  IOS_STOP_CLEANUP_FAILED: 'errors.iosStopCleanupFailed',
   IOS_LEGACY_RECOVERY_ARMED: 'errors.iosLegacyRecoveryArmed',
   IOS_LEGACY_RECOVERY_EXIT_UNPROVEN: 'errors.iosLegacyRecoveryExitUnproven',
   IOS_LEGACY_RECOVERY_UNAVAILABLE: 'errors.iosLegacyRecoveryUnavailable',

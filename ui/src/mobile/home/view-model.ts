@@ -178,6 +178,7 @@ export interface HomeScreenViewProps {
   readonly node: NodeIdentity;
   readonly observedTailnetDetails?: ReactNode;
   readonly onToggleConnect: () => void;
+  readonly onCheckIosVpn?: () => Promise<void>;
   readonly iosProfileRecovery?: { pending: boolean; onRemove: () => void; canRecover?: boolean };
   readonly onNetworkCheck: () => void;
   readonly networkCheckBusy: boolean;

@@ -3735,6 +3735,13 @@ fn ios_cold_and_pre_ready_consumers_keep_original_custody_and_strict_stop() {
         start.find("self.require_ios_successor_custody()").unwrap()
             < start.find("fence_unpublished_recovery(&session)").unwrap()
     );
+    assert!(
+        start
+            .find("owner.can_yield_to_failed_stop_successor(&session)")
+            .unwrap()
+            < start.find("self.require_ios_successor_custody()").unwrap()
+    );
+    assert!(!observed.contains("can_yield_to_failed_stop_successor"));
     let source = module_code("runtime/proxy/prerequisite");
     let attach = method_body(
         &source,
@@ -3761,6 +3768,7 @@ fn ios_cold_and_pre_ready_consumers_keep_original_custody_and_strict_stop() {
         &module_code("runtime/proxy/process_supervision"),
         "    pub(super) async fn kill_core_and_release_main(",
     );
+    assert!(!stop.contains("can_yield_to_failed_stop_successor"));
     let stop_compact: String = stop.split_whitespace().collect();
     let prepare_observed = stop_compact
         .find("prepare_observed_stop(observed).await?")

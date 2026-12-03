@@ -393,7 +393,9 @@ pub async fn proxy_get_status(
                     status.ios_system_vpn = Some(phase);
                 }
                 Err(error) => {
-                    status.ios_system_vpn = Some(IosSystemVpnPhase::Unavailable);
+                    if error.code != Some(code::IOS_STOP_CLEANUP_FAILED) {
+                        status.ios_system_vpn = Some(IosSystemVpnPhase::Unavailable);
+                    }
                     status.error = Some(error.message);
                     status.error_code = error.code.map(str::to_owned);
                 }

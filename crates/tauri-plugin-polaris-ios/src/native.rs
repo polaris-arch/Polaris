@@ -42,6 +42,10 @@ pub fn init() -> tauri::plugin::TauriPlugin<tauri::Wry> {
                             session.running,
                             session.is_closing(),
                             healthy,
+                            // A failed Stop can become recoverable when the old
+                            // provider exits without another NE status change.
+                            session.stop_cleanup_failed,
+                            session.permits_start_after_provider_exit(),
                             session.session_id,
                             session.request_id,
                             session.config_digest,
@@ -89,12 +93,17 @@ pub struct TunnelStatus {
     pub runtime_stopped: Option<bool>,
     pub cleanup_evidence: String,
     pub cleanup_error: Option<String>,
+    #[serde(default)]
+    pub stop_cleanup_failed: bool,
+    pub failed_stop_recovery_blocker: Option<String>,
     pub last_error: Option<String>,
     pub lifecycle: Option<String>,
     pub extension_generation: Option<u64>,
     pub uncertain_settings_generation: Option<u64>,
     #[serde(default)]
     pub provider_exited_without_stores: bool,
+    provider_recovery_digest: Option<String>,
+    failed_stop_empty_runs: Option<BTreeMap<String, String>>,
     pub system_disconnect_error: Option<String>,
     pub tailscale_store_scope: Option<TailscaleStoreExport>,
     managed_cold_store_cohort: Option<String>,
@@ -839,6 +848,38 @@ impl ObservedSessionReceipt {
             self.original_instances(),
         )
     }
+
+    /// Discard only this old read-only observation before a successor Start.
+    pub fn can_yield_to_failed_stop_successor(
+        &self,
+        target: &StopSessionTarget,
+        snapshot: &TunnelStatus,
+    ) -> bool {
+        snapshot.permits_start_after_failed_stop()
+            && snapshot.ownership == "ownedSessionReported"
+            && snapshot.session_id.as_deref() == Some(self.session_id())
+            && snapshot.request_id.as_deref() == Some(self.request_id())
+            && snapshot.config_digest.as_deref() == Some(self.config_digest())
+            && target.session_id() == self.session_id()
+            && target.request_id() == self.request_id()
+            && target.config_digest() == self.config_digest()
+            && target.extension_generation() >= self.extension_generation()
+            && target.extension_generation().checked_add(1) == snapshot.extension_generation
+            && snapshot
+                .failed_stop_empty_runs
+                .as_ref()
+                .is_some_and(|runs| {
+                    runs.len() == target.original_instances().len()
+                        && [self.original_instances(), target.original_instances()]
+                            .into_iter()
+                            .all(|instances| {
+                                has_no_writer_history(instances)
+                                    && instances.iter().all(|run| {
+                                        runs.get(&run.run_nonce) == Some(&run.config_digest)
+                                    })
+                            })
+                })
+    }
 }
 
 fn has_no_writer_history(instances: &[TailscaleStoreRetirementInstance]) -> bool {
@@ -968,6 +1009,9 @@ impl TunnelStatus {
 
     /// The old provider can no longer write, but its Stop and retirement are unconfirmed.
     pub fn permits_start_after_provider_exit(&self) -> bool {
+        if self.permits_start_after_failed_stop() {
+            return true;
+        }
         self.cleanup_evidence == "ProfileReusableAfterProviderProcessExit"
             && self.status == 1
             && !self.active
@@ -993,6 +1037,57 @@ impl TunnelStatus {
                     self.lifecycle.is_none()
                         && self.runtime_stopped.is_none()
                         && self.extension_generation.is_none()
+                }
+                _ => false,
+            }
+    }
+
+    /// This marker attests to the predecessor from the same profile, without
+    /// promoting its failed Stop into an idle, retirement or deletion receipt.
+    pub fn permits_start_after_failed_stop(&self) -> bool {
+        self.cleanup_evidence == "ProfileReusableAfterFailedStopProviderExit"
+            && self.status == 1
+            && !self.active
+            && !self.running
+            && self.profile_exists
+            && !self.stop_in_flight
+            && !self.provider_exited_without_stores
+            && self.uncertain_settings_generation.is_none()
+            && !self.session_id.as_deref().is_none_or(str::is_empty)
+            && !self.request_id.as_deref().is_none_or(str::is_empty)
+            && !self.config_digest.as_deref().is_none_or(str::is_empty)
+            && self.last_error.is_none()
+            && self
+                .provider_recovery_digest
+                .as_deref()
+                .is_some_and(|digest| {
+                    digest.len() == 64
+                        && digest
+                            .bytes()
+                            .all(|byte| byte.is_ascii_hexdigit() && !byte.is_ascii_uppercase())
+                })
+            && match self.ownership.as_str() {
+                "ownedSessionReported" => {
+                    self.stop_cleanup_failed
+                        && self
+                            .cleanup_error
+                            .as_deref()
+                            .is_some_and(|error| !error.is_empty())
+                        && self.runtime_stopped == Some(true)
+                        && self
+                            .extension_generation
+                            .is_some_and(|generation| generation > 1)
+                        && self.lifecycle.as_deref() == Some("uncertain")
+                }
+                // The same predecessor still owns the report. Swift rechecks
+                // and fences this unpublished successor before we resubmit.
+                "profileMatchedUnattested" => {
+                    !self.stop_cleanup_failed
+                        && self.cleanup_error.is_none()
+                        && self.lifecycle.is_none()
+                        && self.runtime_stopped.is_none()
+                        && self.extension_generation.is_none()
+                        && self.failed_stop_empty_runs.is_none()
                 }
                 _ => false,
             }

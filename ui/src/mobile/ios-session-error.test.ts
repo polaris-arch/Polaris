@@ -38,6 +38,8 @@ describe('iOS active system session guidance', () => {
     expect(text.errors.iosSessionActive).toBeTruthy();
     expect(text.errors.iosRetirementUnknown).toContain(text.mobileNav.connections);
     expect(text.errors.iosRetirementUnknown).toContain(text.mobileConnections.seg.logs);
+    expect(text.errors.iosStopCleanupFailed).toContain(text.mobileNav.connections);
+    expect(text.errors.iosStopCleanupFailed).toContain(text.mobileConnections.seg.logs);
     for (const key of ['iosVpnProfileRemove', 'iosVpnProfileRemoveConfirm', 'iosVpnProfileRemoved', 'iosVpnProfileRemoveFailed',
       'iosVpnProfileRemoveBusy', 'iosVpnProfileRemoveActive', 'iosVpnProfileRemoveUnsettled']) {
       expect(text.mobileHome[key]).toBeTruthy();

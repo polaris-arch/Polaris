@@ -498,6 +498,7 @@ func vpnIdleFailure(evidence: [String: Any], profileExists: Bool, active: Bool) 
 }
 
 let vpnProfileReusableAfterProviderExit = "ProfileReusableAfterProviderProcessExit"
+let vpnProfileReusableAfterFailedStop = "ProfileReusableAfterFailedStopProviderExit"
 
 /// A recovery intent can precede a failed first report. Its predecessor
 /// supplies Start proof only. It does not change the current runtime identity.
@@ -596,17 +597,25 @@ struct VpnLegacyRecoveryProof: Codable {
 }
 
 func vpnRecoveryStopsClear(in directory: URL, for identities: [[String: Any]]) throws -> Bool {
-    let url = directory.appendingPathComponent("vpn-stop-intent.json")
-    let data: Data
-    do { data = try Data(contentsOf: url) }
-    catch let error as CocoaError where error.code == .fileReadNoSuchFile { return true }
-    guard let intent = try JSONSerialization.jsonObject(with: data) as? [String: Any],
-          let stop = VpnLegacyRecoveryBinding.Identity(intent),
+    guard let intent = try vpnReadStopIntent(in: directory) else { return true }
+    guard let stop = VpnLegacyRecoveryBinding.Identity(intent),
           let request = intent["stopRequestID"] as? String, !request.isEmpty else { return false }
     return identities.allSatisfy { fields in
         guard let run = VpnLegacyRecoveryBinding.Identity(fields) else { return false }
         return run.sessionID != stop.sessionID && run.requestID != stop.requestID
     }
+}
+
+private func vpnReadStopIntent(in directory: URL) throws -> [String: Any]? {
+    let url = directory.appendingPathComponent("vpn-stop-intent.json")
+    let data: Data
+    do { data = try Data(contentsOf: url) }
+    catch let error as CocoaError where error.code == .fileReadNoSuchFile { return nil }
+    guard let intent = try JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+        // An existing malformed intent must never be interpreted as absent.
+        return [:]
+    }
+    return intent
 }
 
 #if os(iOS)
@@ -707,14 +716,18 @@ func vpnWitnessedProviderExit(identity: [String: Any], report: [String: Any], di
     guard report["cleanupEvidence"] as? String == "CleanupUnknown",
           report["cleanupStages"] == nil, report["stopOriginalDirectoryScope"] == nil,
           vpnMayReuseProfileAfterProviderExit(identity: identity, report: report)
-              || vpnFailedStartHasEmptyInventory(identity: identity, report: report),
-          let witness = report["providerWitness"] as? [String: Any],
-          let device = vpnEvidenceGeneration(witness["device"]),
-          let inode = vpnEvidenceGeneration(witness["inode"]), inode != 0 else { return false }
+              || vpnFailedStartHasEmptyInventory(identity: identity, report: report) else { return false }
     if report["managedColdStoreCohort"] != nil {
         guard let digest = identity["configDigest"] as? String,
               vpnManagedRecoveryCohortMatches(report: report, digest: digest) else { return false }
     }
+    return vpnProviderWitnessHasExited(report: report, directory: directory)
+}
+
+private func vpnProviderWitnessHasExited(report: [String: Any], directory: URL) -> Bool {
+    guard let witness = report["providerWitness"] as? [String: Any],
+          let device = vpnEvidenceGeneration(witness["device"]),
+          let inode = vpnEvidenceGeneration(witness["inode"]), inode != 0 else { return false }
     let path = directory.appendingPathComponent("provider-liveness.fifo").path
     func matches() -> Bool {
         var info = stat()
@@ -725,6 +738,73 @@ func vpnWitnessedProviderExit(identity: [String: Any], report: [String: Any], di
     let descriptor = open(path, O_WRONLY | O_NONBLOCK | O_NOFOLLOW | O_CLOEXEC)
     if descriptor >= 0 { Darwin.close(descriptor); return false }
     return errno == ENXIO && matches()
+}
+
+/// Evidence for starting a new process only. The old Stop still failed.
+struct VpnFailedStopRecovery {
+    let predecessor: VpnLegacyRecoveryBinding.Identity
+    let requestID: String
+    let sourceGeneration: UInt64
+    let reportDigest: String
+    let emptyRuns: [String: String]
+
+    init?(report: [String: Any], reportDigest: String, directory: URL,
+          withheld: ((String) -> Void)? = nil) {
+        guard vpnHex64(reportDigest), let identity = report["identity"] as? [String: Any],
+              let predecessor = VpnLegacyRecoveryBinding.Identity(identity),
+              let request = report["operationRequestID"] as? String, !request.isEmpty, request != predecessor.requestID,
+              let source = vpnEvidenceGeneration(report["stopSourceGeneration"]), source > 0, source < UInt64.max,
+              vpnEvidenceGeneration(report["generation"]) == source + 1,
+              report["cleanupEvidence"] as? String == "CleanupUnknown",
+              report["lifecycle"] as? String == "uncertain",
+              vpnEvidenceBool(report["runtimeStopped"]) == true,
+              let error = report["cleanupError"] as? String, !error.isEmpty,
+              let stages = report["cleanupStages"] as? [String: Any],
+              let close = stages["coreClose"] as? String, ["returned", "failed"].contains(close),
+              let reset = stages["nativeReset"] as? [String: Any],
+              let tunUncertain = vpnEvidenceBool(reset["tunCustodyUncertain"]), close == "failed" || tunUncertain
+        else { withheld?("terminal-report"); return nil }
+        guard report["uncertainSettingsGeneration"] == nil, vpnEvidenceBool(reset["settingsCallbackPending"]) == false
+        else { withheld?("settings-unconfirmed"); return nil }
+        guard report["lastError"] == nil else { withheld?("terminal-report"); return nil }
+        guard let intent = try? vpnReadStopIntent(in: directory), vpnIdentityMatches(identity, intent),
+              intent["stopRequestID"] as? String == request
+        else { withheld?("stop-intent"); return nil }
+        guard vpnProviderWitnessHasExited(report: report, directory: directory)
+        else { withheld?("provider-exit"); return nil }
+        guard let emptyRuns = vpnFailedStopStoreBoundary(report: report, configDigest: predecessor.configDigest)
+        else { withheld?("store-census"); return nil }
+        self.predecessor = predecessor
+        self.requestID = request
+        self.sourceGeneration = source
+        self.reportDigest = reportDigest
+        self.emptyRuns = emptyRuns
+    }
+
+    func permitsActivation(in directory: URL, preference: [String: Any]?, run: [String: Any]) throws -> Bool {
+        // The successor now owns the FIFO and has replaced the report with its
+        // own admission. Recheck the durable old Stop and digest-bound intent.
+        guard vpnUnpublishedRecoveryMatches(run: run, preference: preference,
+                                            predecessor: predecessor.fields, reportDigest: reportDigest),
+              preference?["recoveryStartFenced"] == nil, preference?["legacyRecovery"] == nil,
+              let intent = try vpnReadStopIntent(in: directory) else { return false }
+        return vpnIdentityMatches(predecessor.fields, intent) && intent["stopRequestID"] as? String == requestID
+    }
+
+    func matches(_ stop: VpnUnconfirmedStop) -> Bool {
+        vpnIdentityMatches(predecessor.fields, stop.identity) &&
+            requestID == stop.requestID && (stop.sourceGeneration == nil || sourceGeneration == stop.sourceGeneration)
+    }
+
+    func startEvidence(_ evidence: [String: Any]) -> [String: Any] {
+        var result = evidence
+        result["cleanupEvidence"] = vpnProfileReusableAfterFailedStop
+        result["providerRecoveryDigest"] = reportDigest
+        result.removeValue(forKey: "lastError")
+        result["failedStopEmptyRuns"] = vpnEvidenceBool(evidence["stopCleanupFailed"]) == true && !emptyRuns.isEmpty
+            ? emptyRuns : nil
+        return result
+    }
 }
 
 /// The original server's retained inventory can be empty after a failed
@@ -823,6 +903,19 @@ func vpnSessionEvidence(profileIdentity: [String: Any]?, report: [String: Any]?,
     let operation = report["operationRequestID"] as? String
     guard stopRequestID == nil || operation == stopRequestID else { return result }
     result["runtimeStopped"] = report["runtimeStopped"]
+    // A failed terminal is useful for display but grants no cleanup authority.
+    if let stopRequestID, !stopRequestID.isEmpty,
+       vpnEvidenceBool(report["runtimeStopped"]) == true,
+       let phase = report["lifecycle"] as? String, phase == "stopped" || phase == "uncertain",
+       let generation = vpnEvidenceGeneration(report["generation"]), generation > 1,
+       vpnEvidenceGeneration(report["stopSourceGeneration"]) == generation - 1,
+       let error = report["cleanupError"] as? String, !error.isEmpty,
+       let stages = report["cleanupStages"] as? [String: Any],
+       let reset = stages["nativeReset"] as? [String: Any],
+       stages["coreClose"] as? String == "failed" || vpnEvidenceBool(reset["settingsCallbackPending"]) == true ||
+           vpnEvidenceBool(reset["tunCustodyUncertain"]) == true {
+        result["stopCleanupFailed"] = true
+    }
     // An exact ordinary Stop may compare the terminal empty census with its
     // original live runs. Only the fresh prepareStop reply carries retirement.
     guard let operation, !operation.isEmpty,
@@ -860,7 +953,7 @@ func vpnIdempotentStopIsConfirmed(evidence: [String: Any], expectedGeneration: U
 struct VpnUnconfirmedStop {
     let identity: [String: Any]
     let requestID: String
-    let sourceGeneration: UInt64
+    let sourceGeneration: UInt64?
 
     func canBeReplaced(by submittedStop: Self?) -> Bool {
         guard let submittedStop else { return false }
@@ -870,7 +963,7 @@ struct VpnUnconfirmedStop {
     /// A durable terminal report can settle the host observation, but grants no writer retirement receipt.
     func isSettled(evidence: [String: Any], managerIdentity: [String: Any],
                    stopIntent: String?, report: [String: Any]?) -> Bool {
-        guard let report, !requestID.isEmpty, sourceGeneration > 0,
+        guard let report, !requestID.isEmpty, let sourceGeneration, sourceGeneration > 0,
               vpnIdentityMatches(identity, managerIdentity),
               vpnIdentityMatches(identity, report["identity"] as? [String: Any]),
               stopIntent == requestID, report["operationRequestID"] as? String == requestID,
@@ -902,7 +995,8 @@ func vpnRecordStopFailure(sessionID: String?, reason: String,
 }
 
 /// Independent directory ABI. Authentication exports are deliberately rejected.
-func vpnTailscaleDirectoryExport(raw: String?, configDigest: String, terminal: Bool) -> [String: Any]? {
+func vpnTailscaleDirectoryExport(raw: String?, configDigest: String, terminal: Bool,
+                                 requireComplete: Bool = true) -> [String: Any]? {
     guard vpnHex64(configDigest), let raw, raw.utf8.count <= 256 * 1024,
           let value = try? JSONSerialization.jsonObject(with: Data(raw.utf8)) as? [String: Any],
           Set(value.keys) == Set(["contractVersion", "globalCleanupEvidence", "instances"]),
@@ -915,7 +1009,7 @@ func vpnTailscaleDirectoryExport(raw: String?, configDigest: String, terminal: B
         guard Set(instance.keys) == Set(["runNonce", "configDigest", "terminal", "censusComplete", "nodes"]),
               let nonce = instance["runNonce"] as? String, vpnHex64(nonce), nonces.insert(nonce).inserted,
               let runDigest = instance["configDigest"] as? String, vpnHex64(runDigest),
-              instance["censusComplete"] as? Bool == true,
+              let complete = vpnEvidenceBool(instance["censusComplete"]), complete || (!terminal && !requireComplete),
               let state = instance["terminal"] as? String,
               ["Unknown", "SealedDrained", "NoDirectoryConstruction"].contains(state),
               let nodes = instance["nodes"] as? [[String: Any]], nodes.count <= 256,
@@ -964,6 +1058,54 @@ private func vpnDirectoryCensus(_ export: [String: Any]) -> Set<Data>? {
         guard let data = try? JSONSerialization.data(withJSONObject: canonical, options: .sortedKeys), result.insert(data).inserted else { return nil }
     }
     return result
+}
+
+private func vpnFailedStopStoreBoundary(report: [String: Any], configDigest: String) -> [String: String]? {
+    // A failed Box close may retain Unknown as a global or per-run disposition.
+    // A complete, paired empty inventory still proves there was no TS writer.
+    guard let auth = vpnTailscaleStoreExport(report: report, configDigest: configDigest, terminal: false),
+          let directories = vpnTailscaleDirectoryExport(raw: report["tailscaleDirectoryScope"] as? String,
+                                                        configDigest: configDigest, terminal: false, requireComplete: false),
+          let authRuns = auth["instances"] as? [[String: Any]],
+          let directoryRuns = directories["instances"] as? [[String: Any]],
+          authRuns.count == directoryRuns.count else { return nil }
+    var empty = true, complete = true
+    var runs: [String: String] = [:]
+    for run in authRuns {
+        guard let nonce = run["runNonce"] as? String, let digest = run["configDigest"] as? String,
+              let authComplete = vpnEvidenceBool(run["censusComplete"]),
+              let authNodes = run["nodes"] as? [[String: Any]],
+              let peer = directoryRuns.first(where: {
+                  $0["runNonce"] as? String == nonce && $0["configDigest"] as? String == digest
+              }), let directoryNodes = peer["nodes"] as? [[String: Any]],
+              let directoryComplete = vpnEvidenceBool(peer["censusComplete"]),
+              authNodes.count == directoryNodes.count else { return nil }
+        if !authNodes.isEmpty {
+            guard authComplete, directoryComplete,
+                  run["terminal"] as? String == "SealedDrained", peer["terminal"] as? String == "SealedDrained"
+            else { return nil }
+        }
+        empty = empty && authNodes.isEmpty
+        complete = complete && authComplete && directoryComplete
+        runs[nonce] = digest
+        for node in authNodes {
+            guard node["writerState"] as? String == "SealedDrained",
+                  node["stateFileState"] as? String != "Unknown", node["profileState"] as? String != "Unknown",
+                  let tag = node["tag"] as? String, let path = node["stateDirectory"] as? String,
+                  directoryNodes.contains(where: {
+                      ($0["tag"] as? String)?.utf8.elementsEqual(tag.utf8) == true &&
+                      ($0["stateDirectory"] as? String)?.utf8.elementsEqual(path.utf8) == true &&
+                      $0["writerState"] as? String == "SealedDrained" && $0["failure"] as? String == ""
+                  }) else { return nil }
+        }
+    }
+    if empty && complete && report["stopOriginalDirectoryScope"] == nil { return runs }
+    // Close can downgrade an empty run's two inventories. Only the original
+    // complete directory census proves the same run had no configured writers.
+    guard let original = vpnTailscaleDirectoryExport(raw: report["stopOriginalDirectoryScope"] as? String,
+                                                     configDigest: configDigest, terminal: false),
+          let census = vpnDirectoryCensus(original), census == vpnDirectoryCensus(directories) else { return nil }
+    return empty ? runs : [:]
 }
 
 /// Only a fresh original prepareStop response can mint this independent field.

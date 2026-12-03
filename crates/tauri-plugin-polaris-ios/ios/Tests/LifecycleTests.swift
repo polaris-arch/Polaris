@@ -472,6 +472,110 @@ struct LifecycleTests {
         try JSONSerialization.data(withJSONObject: sameRunStop).write(to: stopIntent)
         let stopsClear = try vpnRecoveryStopsClear(in: directory, for: [identity])
         assert(!stopsClear)
+        // Match the real Stop worker after the Core close returned an error.
+        let stopOwner = TunnelIdentity(sessionID: identity["sessionID"] as! String,
+                                       requestID: identity["requestID"] as! String, configDigest: identity["configDigest"] as! String)
+        let stoppedLifecycle = TunnelLifecycle()
+        let source = try stoppedLifecycle.start(stopOwner, witness: witness)
+        try admitRuntimeFixture(stoppedLifecycle, generation: source)
+        stoppedLifecycle.retainTailscaleDirectoryScope(report["tailscaleDirectoryScope"] as! String, identity: stopOwner)
+        assert(stoppedLifecycle.complete(source, phase: "running", stopped: false))
+        assert(stoppedLifecycle.prepareStop(identity: stopOwner, requestID: "same-run-stop", expectedGeneration: source))
+        let stopGeneration = stoppedLifecycle.stop()!
+        stoppedLifecycle.retainCleanupFailure(coreClose: "Core close failed", nativeReset: "TUN custody uncertain")
+        func export(_ contract: String, _ run: [String: Any]) throws -> String {
+            String(decoding: try JSONSerialization.data(withJSONObject: [
+                "contractVersion": contract, "globalCleanupEvidence": "CleanupUnknown", "instances": [run]
+            ]), as: UTF8.self)
+        }
+        let directoryContract = "polaris-ts-directory-retirement-v1"
+        let authContract = "polaris-ts-auth-writer-retirement-v1"
+        stoppedLifecycle.retainTailscaleStoreScope(try export(authContract, parentRun), identity: stopOwner)
+        stoppedLifecycle.retainTailscaleDirectoryScope(try export(directoryContract, parentRun), identity: stopOwner, terminal: true)
+        assert(stoppedLifecycle.complete(stopGeneration, phase: "stopped", stopped: true, cleanup:
+            TunnelCleanupStages(coreClose: .failed, nativeReset: TunnelNativeReset(settingsCallbackPending: false, tunCustodyUncertain: true))))
+        let failedStopReport = try JSONSerialization.jsonObject(with: JSONEncoder().encode(stoppedLifecycle.report())) as! [String: Any]
+        let failedStopDigest = String(repeating: "e", count: 64)
+        func proof(_ value: [String: Any]) -> VpnFailedStopRecovery? {
+            VpnFailedStopRecovery(report: value, reportDigest: failedStopDigest, directory: directory)
+        }
+        guard let recover = proof(failedStopReport) else { throw POSIXError(.EIO) }
+        var projected = vpnSessionEvidence(profileIdentity: identity, report: failedStopReport, stopRequestID: "same-run-stop")
+        projected.merge(["status": 1, "active": false, "running": false, "lastError": "old host Stop failed"]) { _, new in new }
+        projected = recover.startEvidence(projected)
+        assert(projected["cleanupEvidence"] as? String == vpnProfileReusableAfterFailedStop)
+        assert(projected["providerRecoveryDigest"] as? String == failedStopDigest && projected["lastError"] == nil)
+        assert(projected["stopCleanupFailed"] as? Bool == true && projected["cleanupError"] is String)
+        assert(projected["tailscaleStoreScope"] == nil)
+        assert(projected["failedStopEmptyRuns"] as? [String: String] == [parentRun["runNonce"] as! String: stopOwner.configDigest])
+        assert(recover.startEvidence(["ownership": "profileMatchedUnattested"])["failedStopEmptyRuns"] == nil)
+        assert(!vpnIdempotentStopIsConfirmed(evidence: projected, expectedGeneration: source))
+        assert(!vpnWitnessedProviderExit(identity: identity, report: failedStopReport, directory: directory))
+
+        var nextOwner = identity
+        nextOwner["sessionID"] = "failed-stop-successor"; nextOwner["requestID"] = "failed-stop-start"
+        var submission = vpnRunIntent(profile: identity, run: nextOwner)
+        submission["predecessorReportDigest"] = failedStopDigest
+        func activates(_ preference: [String: Any]) -> Bool {
+            (try? recover.permitsActivation(in: directory, preference: preference, run: nextOwner)) == true
+        }
+        assert(activates(submission))
+        var changedSubmission = submission
+        changedSubmission["recoveryStartFenced"] = true
+        assert(!activates(changedSubmission))
+        changedSubmission = submission
+        changedSubmission["predecessorReportDigest"] = String(repeating: "f", count: 64)
+        assert(!activates(changedSubmission))
+        var changedStop = sameRunStop
+        changedStop["stopRequestID"] = "different-stop"
+        try JSONSerialization.data(withJSONObject: changedStop).write(to: stopIntent)
+        assert(proof(failedStopReport) == nil && !activates(submission))
+        try JSONSerialization.data(withJSONObject: sameRunStop).write(to: stopIntent)
+        let reader = open(path, O_RDONLY | O_NONBLOCK | O_CLOEXEC)
+        assert(reader >= 0)
+        assert(proof(failedStopReport) == nil && activates(submission))
+        Darwin.close(reader)
+        let invalidStop: [(String, Any?)] = [("stopSourceGeneration", source + 1), ("runtimeStopped", false),
+            ("lastError", "watchdog won"), ("uncertainSettingsGeneration", source),
+            ("cleanupStages", nil), ("stopOriginalDirectoryScope", nil)]
+        for (key, value) in invalidStop {
+            var rejected = failedStopReport
+            rejected[key] = value
+            assert(proof(rejected) == nil, key)
+        }
+        var pendingSettings = failedStopReport
+        pendingSettings["cleanupStages"] = ["coreClose": "failed",
+            "nativeReset": ["settingsCallbackPending": true, "tunCustodyUncertain": true]]
+        var blocker: String?
+        let blockedBySettings = VpnFailedStopRecovery(report: pendingSettings, reportDigest: failedStopDigest,
+                                                     directory: directory, withheld: { blocker = $0 })
+        assert(blockedBySettings == nil && blocker == "settings-unconfirmed")
+
+        var sealedAuth = parentRun, sealedDirectory = parentRun, originalDirectory = parentRun
+        let statePath = "/group/shared-ts"
+        sealedAuth["nodes"] = [["tag": "ts", "stateDirectory": statePath, "stateFile": statePath + "/tailscaled.state",
+                                "writerState": "SealedDrained", "stateFileState": "Missing", "stateFileRevision": "",
+                                "profileState": "None", "profileFingerprint": ""]]
+        let directoryNode: [String: Any] = ["tag": "ts", "stateDirectory": statePath, "directoryIdentity": "unix:1:2:3:4",
+            "incarnation": String(repeating: "1", count: 32), "directoryEpoch": String(repeating: "2", count: 32),
+            "writerState": "SealedDrained", "censusVersion": 1, "failure": ""]
+        sealedDirectory["nodes"] = [directoryNode]
+        originalDirectory["nodes"] = [directoryNode]
+        sealedDirectory["terminal"] = "SealedDrained"; sealedAuth["terminal"] = "SealedDrained"
+        sealedDirectory["censusComplete"] = true; sealedAuth["censusComplete"] = true; originalDirectory["censusComplete"] = true
+        var withStore = failedStopReport
+        withStore["tailscaleStoreScope"] = try export(authContract, sealedAuth)
+        withStore["tailscaleDirectoryScope"] = try export(directoryContract, sealedDirectory)
+        withStore["stopOriginalDirectoryScope"] = try export(directoryContract, originalDirectory)
+        guard let sealedRecovery = proof(withStore) else { throw POSIXError(.EIO) }
+        assert(sealedRecovery.startEvidence(projected)["failedStopEmptyRuns"] == nil)
+        withStore["stopOriginalDirectoryScope"] = report["tailscaleDirectoryScope"]
+        assert(proof(withStore) == nil)
+        withStore["stopOriginalDirectoryScope"] = try export(directoryContract, originalDirectory)
+        sealedDirectory["terminal"] = "Unknown"
+        withStore["tailscaleDirectoryScope"] = try export(directoryContract, sealedDirectory)
+        assert(proof(withStore) == nil)
+
         try FileManager.default.removeItem(at: stopIntent)
         let contradictions: [(String, Any?)] = [
             ("tailscaleStoreScope", nil),
@@ -919,6 +1023,27 @@ struct LifecycleTests {
         var otherRun = profile
         otherRun["requestID"] = "later-start"
         assert(!stopSettled(lateTerminal, manager: otherRun))
+        var failedCleanup = lateTerminal
+        failedCleanup["lifecycle"] = "uncertain"
+        failedCleanup["cleanupError"] = "Core close failed; native TUN custody remains uncertain"
+        failedCleanup["cleanupStages"] = ["coreClose": "failed",
+            "nativeReset": ["settingsCallbackPending": false, "tunCustodyUncertain": true]]
+        func reportsStopFailure(_ report: [String: Any], run: [String: Any] = profile,
+                                request: String? = "new-stop") -> Bool {
+            vpnSessionEvidence(profileIdentity: run, report: report, stopRequestID: request)["stopCleanupFailed"] as? Bool == true
+        }
+        assert(reportsStopFailure(failedCleanup))
+        assert(!stopSettled(failedCleanup))
+        assert(!reportsStopFailure(lateTerminal))
+        assert(!reportsStopFailure(failedCleanup, request: nil))
+        assert(!reportsStopFailure(failedCleanup, request: "different-stop"))
+        assert(!reportsStopFailure(failedCleanup, run: otherRun))
+        for (key, value) in [("cleanupStages", nil), ("cleanupError", nil),
+                             ("stopSourceGeneration", 6), ("runtimeStopped", false), ("lifecycle", "stopping")] as [(String, Any?)] {
+            var unsuitable = failedCleanup
+            unsuitable[key] = value
+            assert(!reportsStopFailure(unsuitable), key)
+        }
         let unrelatedStop = VpnUnconfirmedStop(identity: otherRun, requestID: "next-stop", sourceGeneration: 7)
         assert(!timedOutStop.canBeReplaced(by: unrelatedStop))
         // Once B commits its own intent, the same session still needs B's own terminal.

@@ -566,7 +566,10 @@ export function MobileHomeScreen({ trafficHistory }: { trafficHistory?: RefObjec
    * 认领期内事件腿让位，而托盘 / 开机自动连接这些无人 await 的入口不经此处、未认领，照常由事件腿报。
    * **删掉这层包裹即回归双报**（`lib/proxy-start-claim.test.ts` 的消费面守卫钉着它）。
    */
+  const iosStopCleanupFailed = isIos && core === 'error' && iosSystemVpn === undefined
+    && proxyErrorCode === ProxyErrorCode.IOS_STOP_CLEANUP_FAILED;
   const offerIosProfileRecovery = isIos && iosSystemVpn === undefined && !iosLegacyRecoveryRefused
+    && !iosStopCleanupFailed
     && (core === 'stopped' || core === 'error')
     && proxyErrorCode !== ProxyErrorCode.IOS_SESSION_ACTIVE
     && proxyErrorCode !== ProxyErrorCode.IOS_RETIREMENT_UNKNOWN
@@ -943,6 +946,7 @@ export function MobileHomeScreen({ trafficHistory }: { trafficHistory?: RefObjec
       node={node}
       observedTailnetDetails={observedTailnetDetails.length > 0 ? observedTailnetDetails : undefined}
       onToggleConnect={onToggleConnect}
+      onCheckIosVpn={iosStopCleanupFailed ? useAppStore.getState().refreshProxyStatus : undefined}
       iosProfileRecovery={offerIosProfileRecovery || iosProfileRemovalPending
         ? { pending: iosProfileRemovalPending, onRemove: onRemoveIosVpnProfile, canRecover: offerIosProfileRecovery }
         : undefined}

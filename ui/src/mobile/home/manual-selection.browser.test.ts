@@ -89,6 +89,7 @@ const runProxyAction=async(action)=>{
 api.proxy.start=legacy=>{fixture.legacyStarts.push(legacy===true);return runProxyAction('start');};
 api.proxy.stop=()=>runProxyAction('stop');
 api.proxy.getStatus=async()=>{
+ fixture.statusReads=(fixture.statusReads??0)+1;
  if(fixture.failStatus) throw Error('status refresh unavailable');
  return {running:proxyRunning,mainGeneration,starting:false,errorCode,iosSystemVpn,error:nativeError};
 };
@@ -307,6 +308,45 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile explicit manua
       await page.evaluate(() => (window as any).__manual.setError('IOS_PREVIOUS_OPERATION_UNCONFIRMED'));
       await remove.waitFor();
       expect(await connect.textContent()).toBe('恢复连接');
+    } finally { await page.close(); }
+  }, 10_000);
+
+  it('only refreshes a failed iOS Stop until status allows the normal Start action', async () => {
+    const page = await browser.newPage();
+    const pageErrors: Error[] = [];
+    page.on('pageerror', error => pageErrors.push(error));
+    try {
+      await page.goto(`${origin}/__manual?screen=home&intent=manual&iosRecovery`);
+      const connect = page.locator('[data-write-control="connect"]');
+      await connect.filter({ hasText: '恢复连接' }).waitFor();
+      await page.evaluate(() => (window as any).__manual.setError('IOS_STOP_CLEANUP_FAILED'));
+      await page.locator('[data-write-error="connect"]').filter({ hasText: '系统 VPN 已断开' }).waitFor();
+      await connect.waitFor({ state: 'detached' });
+      expect(await page.getByRole('button', { name: '移除 VPN 配置', exact: true }).count()).toBe(0);
+
+      const readCount = await page.evaluate(() => (window as any).__manual.statusReads);
+      const refresh = page.getByRole('button', { name: '刷新', exact: true });
+      await refresh.click();
+      await page.waitForFunction(count => (window as any).__manual.statusReads === count + 1, readCount);
+      expect(await page.evaluate(() => (window as any).__manual.proxyActions)).toEqual([]);
+
+      await page.evaluate(() => { (window as any).__manual.failStatus = true; });
+      await refresh.click();
+      await page.waitForFunction(count => (window as any).__manual.statusReads === count + 2, readCount);
+      await page.getByRole('button', { name: '刷新', exact: true }).and(page.locator(':enabled')).waitFor();
+      expect(pageErrors).toEqual([]);
+      expect(await page.evaluate(() => (window as any).__manual.proxyActions)).toEqual([]);
+      await page.evaluate(() => { (window as any).__manual.failStatus = false; });
+      await page.evaluate(() => (window as any).__manual.setError('IOS_PREVIOUS_OPERATION_UNCONFIRMED'));
+      await connect.filter({ hasText: '恢复连接' }).waitFor();
+
+      await page.evaluate(() => (window as any).__manual.setError(undefined));
+      await page.getByRole('button', { name: '连接', exact: true }).click();
+      await page.waitForFunction(() => (window as any).__manual.pendingProxyAction === 'start');
+      expect(await page.evaluate(() => (window as any).__manual.proxyActions)).toEqual(['start']);
+      expect(await page.evaluate(() => (window as any).__manual.legacyStarts)).toEqual([false]);
+      await page.evaluate(() => (window as any).__manual.releaseProxyAction());
+      await page.getByRole('button', { name: '断开', exact: true }).waitFor();
     } finally { await page.close(); }
   }, 10_000);
 
