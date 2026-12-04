@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
-import { isValidSsid } from '@/domain/network-profile';
 import { api } from '@/ipc';
 import type { MacWifiPermissionState, WifiReadIssue } from '@/ipc/api/network-profiles';
 import { MobileSelect } from '@/mobile/MobileSelect';
@@ -76,14 +75,14 @@ export function NetworkProfileWifiChoices({ ssids, onSelect, disabled, mobile = 
   const busy = choices === 'loading' || permissionRequest === 'pending';
   const permissionHint = permissionRequest === 'denied'
     ? 'rules.networkProfile.wifiPermissionDenied' : 'rules.networkProfile.wifiPermissionHint';
-  const connected = [...new Set(available?.connected)].filter(isValidSsid);
-  const knownSaved = platform === 'ios' ? [] : [...new Set(available?.saved)].filter(isValidSsid);
+  const connected = available?.connected ?? [];
+  const knownSaved = available?.saved ?? [];
   const saved = knownSaved.filter(ssid => !connected.includes(ssid) && !ssids.includes(ssid));
   const connectedLabel = t('rules.networkProfile.wifiConnected');
   const savedLabel = t('rules.networkProfile.wifiSaved');
   const connectedIssue = available?.connectedIssue && (canRequestPermission
     ? permissionHint : wifiReadIssueText[available.connectedIssue]);
-  const savedIssue = platform !== 'ios' && available?.savedIssue;
+  const savedIssue = available?.savedIssue;
   const hasReadIssue = choices === 'failed' || connectedIssue || savedIssue;
   const macAuthorized = macPermission?.status === 'authorized';
   const macChecked = !mac || macPermission?.status !== undefined;

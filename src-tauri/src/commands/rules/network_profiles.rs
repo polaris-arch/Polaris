@@ -11,6 +11,7 @@ use tauri::State;
 use crate::response::ApiResponse;
 use crate::runtime::AppRuntime;
 use polaris_config_engine::builder::network_env::{BuiltinDhcpStatus, ResolvedProbe};
+use polaris_config_engine::user_config::network_profile::is_valid_wifi_ssid;
 
 /// Names exposed to the current OS user for configuring a scene.
 #[derive(Debug, Default, serde::Serialize, serde::Deserialize)]
@@ -57,7 +58,14 @@ pub async fn network_profile_wifi_choices() -> ApiResponse<WifiChoices> {
             ..WifiChoices::default()
         });
     match result {
-        Ok(choices) => ApiResponse::ok(choices),
+        Ok(mut choices) => {
+            for names in [&mut choices.connected, &mut choices.saved] {
+                names.retain(|ssid| is_valid_wifi_ssid(ssid));
+                names.sort_unstable();
+                names.dedup();
+            }
+            ApiResponse::ok(choices)
+        }
         Err(error) => ApiResponse::err(error),
     }
 }

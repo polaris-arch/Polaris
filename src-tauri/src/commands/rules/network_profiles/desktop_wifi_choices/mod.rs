@@ -5,19 +5,9 @@ mod platform;
 #[path = "windows.rs"]
 mod platform;
 
-use polaris_config_engine::user_config::network_profile::is_valid_wifi_ssid;
+pub(super) use platform::wifi_choices;
 
 use super::{WifiChoices, WifiReadIssue};
-
-pub(super) fn wifi_choices() -> WifiChoices {
-    let mut choices = platform::wifi_choices();
-    for names in [&mut choices.connected, &mut choices.saved] {
-        names.retain(|ssid| is_valid_wifi_ssid(ssid));
-        names.sort_unstable();
-        names.dedup();
-    }
-    choices
-}
 
 fn collect_ssids<T, S: IntoIterator<Item = String>>(
     entries: Result<impl IntoIterator<Item = T>, WifiReadIssue>,

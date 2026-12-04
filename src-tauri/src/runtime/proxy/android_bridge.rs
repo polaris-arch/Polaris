@@ -1037,11 +1037,7 @@ pub(crate) async fn wifi_choices() -> Result<crate::commands::rules::WifiChoices
         None,
     )
     .await
-    .map_err(|error| match error {
-        BridgeCallError::Invoke(error) => error.to_string(),
-        BridgeCallError::TimedOut => "Wi-Fi list read timed out".into(),
-        BridgeCallError::TaskFailed(error) => error,
-    })
+    .map_err(wifi_scene_permission_error)
 }
 
 #[cfg(target_os = "android")]
@@ -1085,11 +1081,7 @@ pub(crate) async fn open_wifi_scene_settings() -> Result<(), String> {
         None,
     )
     .await
-    .map_err(|error| match error {
-        BridgeCallError::Invoke(error) => error.to_string(),
-        BridgeCallError::TimedOut => "Opening Android location settings timed out".into(),
-        BridgeCallError::TaskFailed(error) => error,
-    })
+    .map_err(wifi_scene_permission_error)
 }
 
 #[cfg(target_os = "android")]

@@ -55,13 +55,7 @@ pub(super) fn wifi_choices() -> Result<WifiChoices, String> {
 }
 
 fn push_ssid(names: &mut Vec<String>, data: Option<Retained<NSData>>) {
-    let Some(data) = data.filter(|data| (1..=32).contains(&data.len())) else {
-        return;
-    };
-    let Ok(name) = String::from_utf8(data.to_vec()) else {
-        return;
-    };
-    if !names.contains(&name) {
+    if let Some(Ok(name)) = data.map(|data| String::from_utf8(data.to_vec())) {
         names.push(name);
     }
 }

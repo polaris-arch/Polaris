@@ -265,7 +265,7 @@ fn saved_profile_ssids(text: &str) -> Result<Vec<String>, WifiReadIssue> {
         .collect())
 }
 
-pub(super) fn wifi_choices() -> WifiChoices {
+pub(crate) fn wifi_choices() -> WifiChoices {
     let (connected, connected_issue) = read_connected_ssids();
     let (saved, saved_issue) = WlanHandle::open()
         .and_then(|handle| handle.saved_ssids())

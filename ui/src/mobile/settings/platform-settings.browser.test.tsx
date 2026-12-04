@@ -125,7 +125,7 @@ if (query.has('wifiFixture')) {
   control.wifiRequests = 0;
   control.wifiChoiceReads = 0;
   api.networkProfile.wifiChoices = () => readWifiChoices(control.wifiChoices ?? {
-    connected: ['  Current  ', '  Current  '], saved: ['  Current  ', ' current ', 'و'.repeat(16), ' current ', 'x'.repeat(33)],
+    connected: ['  Current  '], saved: ['  Current  ', ' current ', 'و'.repeat(16)],
   });
   control.stageWifiName = () => {
     useStagedConfigStore.setState({ enabled: true });
@@ -1084,7 +1084,7 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile platform setti
       await page.waitForFunction('window.__platformSettings.releaseWifiRead');
       await page.evaluate(() => {
         const control = (window as any).__platformSettings;
-        delete control.wifiChoices;
+        control.wifiChoices = { connected: ['  Current  '], saved: [] };
         control.resume();
       });
       await connect.waitFor();

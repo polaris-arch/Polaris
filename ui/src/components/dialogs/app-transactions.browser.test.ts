@@ -694,7 +694,7 @@ if (mode === 'res-url' || mode === 'res-catalog' || mode === 'network-profile') 
     test.wifiChoiceReads = 0;
     api.networkProfile.wifiChoices = async () => {
       if (++test.wifiChoiceReads === 1) throw new Error('Wi-Fi names are unavailable');
-      return { connected: ['  Office Wi-Fi  ', ' Café ', ' Café '], saved: [' Café ', 'café'] };
+      return { connected: ['  Office Wi-Fi  ', ' Café '], saved: [' Café ', 'café'] };
     };
     if (new URLSearchParams(location.search).has('mac-wifi')) {
       document.documentElement.dataset.os = 'mac';

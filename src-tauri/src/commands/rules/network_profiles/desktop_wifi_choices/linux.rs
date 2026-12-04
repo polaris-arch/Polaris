@@ -150,7 +150,7 @@ fn saved_ssid(bus: &DBusConnection, path: &ObjectPath) -> Result<Option<String>,
     Ok(is_saved_profile(unsaved, flags).then_some(ssid))
 }
 
-pub(super) fn wifi_choices() -> WifiChoices {
+pub(crate) fn wifi_choices() -> WifiChoices {
     let bus = match gio::bus_get_sync(BusType::System, Cancellable::NONE) {
         Ok(bus) => bus,
         Err(error) => {
