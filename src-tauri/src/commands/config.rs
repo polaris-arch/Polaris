@@ -894,10 +894,7 @@ pub async fn config_patch(
             crate::i18n::key::NATIVE_UNKNOWN_ERROR,
         )));
     };
-    if let Err((message, code)) = privacy_enable_check(state.config(), patch.get("autoPrivacyMode"))
-    {
-        return Ok(ApiResponse::err_with_code(message, code));
-    }
+    let enabling = patch.get("autoPrivacyMode") == Some(&Value::Bool(true));
     let mut previous = Value::Null;
     let capture_previous = patch.keys().any(|key| is_app_patch_key(key));
     let login_fallback_only = patch.len() == 1
@@ -912,11 +909,16 @@ pub async fn config_patch(
         None
     };
     let fallback_generation = login_fallback_only.then(|| state.proxy().core_generation());
-    let result = config_patch_with_previous(
-        state.config(),
-        patch,
-        capture_previous.then_some(&mut previous),
-    );
+    let result = match privacy_enable_check(state.config(), enabling, || {
+        config_patch_with_previous(
+            state.config(),
+            patch,
+            capture_previous.then_some(&mut previous),
+        )
+    }) {
+        Ok(result) => result,
+        Err((message, code)) => return Ok(ApiResponse::err_with_code(message, code)),
+    };
     if let Some(generation) = fallback_generation {
         let confirmed = match (&serial, &result) {
             (Some(guard), Ok((_, saved, _))) => {
@@ -1516,13 +1518,15 @@ pub fn config_set_value(
     key: String,
     value: Value,
 ) -> ApiResponse<()> {
-    if let Err((message, code)) =
-        privacy_enable_check(state.config(), (key == "autoPrivacyMode").then_some(&value))
-    {
-        return ApiResponse::err_with_code(message, code);
-    }
+    let enabling = key == "autoPrivacyMode" && value == Value::Bool(true);
     // 单键写腿同样能改全局订阅 UA → 经 [`set_value_with_ua_invalidation`] 落盘（其余键零行为变化）。
-    match set_value_with_ua_invalidation(state.config(), &key, value) {
+    let written = match privacy_enable_check(state.config(), enabling, || {
+        set_value_with_ua_invalidation(state.config(), &key, value)
+    }) {
+        Ok(written) => written,
+        Err((message, code)) => return ApiResponse::err_with_code(message, code),
+    };
+    match written {
         Ok((old_selected, cfg, changed)) => {
             if changed {
                 broadcast_config_changed(&app, &cfg);
@@ -2278,25 +2282,27 @@ pub async fn config_get_privacy_mode(
         )
     };
     if due() {
-        match has_password_core(config) {
-            Ok(false) => {}
-            Ok(true) => {
-                let Ok(_transition) = PRIVACY_TRANSITION.lock() else {
-                    return Ok(ApiResponse::err_with_code(
-                        "隐私锁状态不可用",
-                        "PRIVACY_STATE_UNAVAILABLE",
-                    ));
-                };
-                // 进锁前可能已解锁并刷新了最后交互时间，临界区内再判一次。
-                if due() && set_privacy_mode_core(&PRIVACY_MODE, true, false) == Ok(true) {
-                    emit_privacy_transition(&app, true);
+        let Ok(_transition) = PRIVACY_TRANSITION.lock() else {
+            return Ok(ApiResponse::err_with_code(
+                "隐私锁状态不可用",
+                "PRIVACY_STATE_UNAVAILABLE",
+            ));
+        };
+        // 进锁前可能已解锁并刷新了最后交互时间，临界区内再判一次。密码也在锁内判，与清除密码互斥（K1）。
+        if due() {
+            match has_password_core(config) {
+                Ok(false) => {}
+                Ok(true) => {
+                    if set_privacy_mode_core(&PRIVACY_MODE, true, false) == Ok(true) {
+                        emit_privacy_transition(&app, true);
+                    }
                 }
-            }
-            Err(e) => {
-                return Ok(ApiResponse::err_with_code(
-                    e,
-                    "PRIVACY_CREDENTIAL_UNAVAILABLE",
-                ))
+                Err(e) => {
+                    return Ok(ApiResponse::err_with_code(
+                        e,
+                        "PRIVACY_CREDENTIAL_UNAVAILABLE",
+                    ))
+                }
             }
         }
     }
@@ -2316,6 +2322,13 @@ pub async fn config_set_privacy_mode(
     state: State<'_, AppRuntime>,
     value: bool,
 ) -> Result<ApiResponse<()>, ()> {
+    let Ok(_transition) = PRIVACY_TRANSITION.lock() else {
+        return Ok(ApiResponse::err_with_code(
+            "隐私锁状态不可用",
+            "PRIVACY_STATE_UNAVAILABLE",
+        ));
+    };
+    // 密码在锁内判，与清除密码互斥（K1：已锁 ⇒ 有密码）。
     if value {
         match has_password_core(state.config()) {
             Ok(false) => {
@@ -2333,12 +2346,6 @@ pub async fn config_set_privacy_mode(
             }
         }
     }
-    let Ok(_transition) = PRIVACY_TRANSITION.lock() else {
-        return Ok(ApiResponse::err_with_code(
-            "隐私锁状态不可用",
-            "PRIVACY_STATE_UNAVAILABLE",
-        ));
-    };
     match set_privacy_mode_core(&PRIVACY_MODE, value, false) {
         Ok(true) => emit_privacy_transition(&app, value),
         Ok(false) => {}
@@ -2598,17 +2605,24 @@ fn no_credential_release_due(
 }
 
 /// §1.3 K1：把隐私锁开关打开（`autoPrivacyMode` 写 `true`）必须已有 Polaris 密码，否则返回
-/// `PRIVACY_PASSWORD_REQUIRED`。只拦单项写入（`config_patch`、`config_set_value`，即设置页开关）；整份保存与
-/// 备份导入带进来的开关由 R2 兜底：没有密码不上锁。
-fn privacy_enable_check(
+/// `PRIVACY_PASSWORD_REQUIRED`、不调 `write`。只拦单项写入（`config_patch`、`config_set_value`，即设置页开关）；
+/// 整份保存与备份导入带进来的开关由 R2 兜底：没有密码不上锁。
+///
+/// 打开时判密码与 `write` 都在 `PRIVACY_TRANSITION` 内，与清除密码（读开关、删文件）互斥，不会造出
+/// 「开关开而无密码」（F4）。不是打开就直接调 `write`。
+fn privacy_enable_check<T>(
     config: &ConfigManager,
-    value: Option<&Value>,
-) -> Result<(), (String, &'static str)> {
-    if value != Some(&Value::Bool(true)) {
-        return Ok(());
+    enabling: bool,
+    write: impl FnOnce() -> T,
+) -> Result<T, (String, &'static str)> {
+    if !enabling {
+        return Ok(write());
     }
+    let _transition = PRIVACY_TRANSITION
+        .lock()
+        .map_err(|_| ("隐私锁状态不可用".to_string(), "PRIVACY_STATE_UNAVAILABLE"))?;
     match has_password_core(config) {
-        Ok(true) => Ok(()),
+        Ok(true) => Ok(write()),
         Ok(false) => Err((
             "请先设置 Polaris 密码".to_string(),
             "PRIVACY_PASSWORD_REQUIRED",

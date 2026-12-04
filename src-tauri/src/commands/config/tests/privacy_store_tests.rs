@@ -275,22 +275,30 @@ fn no_credential_release_rechecks_password_inside_lock() {
     );
 }
 
-/// §1.3 K1：开关开启要求已有 Polaris 密码；开启期间不能清除密码，只能修改。
+/// §1.3 K1：开关开启要求已有 Polaris 密码；开启期间不能清除密码，只能修改。F4：打开时判密码与写入在
+/// `PRIVACY_TRANSITION` 内完成，与清除密码互斥。
 #[test]
 fn enabled_privacy_lock_requires_a_password() {
     let dir = temp_dir("password-required");
     let mgr = ConfigManager::new(dir.clone());
     let on = json!(true);
     assert_eq!(
-        privacy_enable_check(&mgr, Some(&on)).map_err(|(_, code)| code),
+        privacy_enable_check::<()>(&mgr, true, || panic!("没有密码不得写入"))
+            .map_err(|(_, code)| code),
         Err("PRIVACY_PASSWORD_REQUIRED")
     );
-    assert_eq!(privacy_enable_check(&mgr, Some(&json!(false))), Ok(()));
-    assert_eq!(privacy_enable_check(&mgr, None), Ok(()));
+    assert_eq!(privacy_enable_check(&mgr, false, || 1), Ok(1));
 
     set_password_core(&mgr, "pw", false).unwrap();
-    assert_eq!(privacy_enable_check(&mgr, Some(&on)), Ok(()));
-    set_value_with_ua_invalidation(&mgr, "autoPrivacyMode", on).unwrap();
+    let written = privacy_enable_check(&mgr, true, || {
+        // 别的测试可能恰好持锁，这里只会误绿、不会误红。
+        assert!(
+            PRIVACY_TRANSITION.try_lock().is_err(),
+            "判密码与写入必须在同一把锁里"
+        );
+        set_value_with_ua_invalidation(&mgr, "autoPrivacyMode", on)
+    });
+    assert!(matches!(written, Ok(Ok(_))));
     assert!(matches!(
         set_password_core(&mgr, "", false),
         Err(SetPasswordError::PasswordRequired)
