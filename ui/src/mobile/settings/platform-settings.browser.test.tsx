@@ -313,7 +313,7 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile platform setti
       expect(await toggle.locator('.ms-list-count').textContent()).toMatch(/3/);
       expect(await fakeIp.getByRole('textbox').count()).toBe(0);
       await toggle.click();
-      await fakeIp.getByRole('button', { name: 'Bulk import' }).click();
+      await fakeIp.getByRole('button', { name: 'Bulk Import' }).click();
       const draft = fakeIp.locator('textarea');
       await draft.fill('draft.example.invalid');
       await toggle.click();
@@ -324,7 +324,7 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile platform setti
       await fakeIp.getByRole('button', { name: 'Cancel' }).click();
 
       const saves = () => page.evaluate(() => (window as any).__platformSettings.saves);
-      await fakeIp.getByRole('button', { name: 'Add domain' }).click();
+      await fakeIp.getByRole('button', { name: 'Add Domain' }).click();
       const addedDomain = fakeIp.getByRole('textbox').last();
       await addedDomain.pressSequentially('new.example.invalid');
       await addedDomain.dispatchEvent('keydown', { key: 'Enter', isComposing: true });
@@ -343,7 +343,7 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile platform setti
       const bypass = page.locator('[data-setting="tun-bypass-lan-list"]');
       expect(await bypass.locator('.ms-list-toggle').getAttribute('aria-expanded')).toBe('false');
       await bypass.locator('.ms-list-toggle').click();
-      await bypass.getByRole('button', { name: 'Add subnet' }).click();
+      await bypass.getByRole('button', { name: 'Add Subnet' }).click();
       await bypass.getByRole('textbox').last().fill('   ');
       await bypass.getByRole('textbox').last().press('Tab');
       expect(await saves()).toHaveLength(2);
@@ -351,8 +351,8 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile platform setti
       const inbound = page.locator('[data-setting="tun-inbound-exclude"]');
       const emptyEditor = await inbound.locator('[data-list-editor]').elementHandle();
       expect(await inbound.locator('.ms-list-toggle').count()).toBe(0);
-      expect(await inbound.getByRole('button', { name: 'Add subnet' }).isVisible()).toBe(true);
-      await inbound.getByRole('button', { name: 'Bulk import' }).click();
+      expect(await inbound.getByRole('button', { name: 'Add Subnet' }).isVisible()).toBe(true);
+      await inbound.getByRole('button', { name: 'Bulk Import' }).click();
       await inbound.locator('textarea').fill('198.51.100.0/24');
       await inbound.getByRole('button', { name: 'Confirm' }).click();
       await inbound.locator('.ms-list-toggle[aria-expanded="true"]').waitFor();
@@ -369,7 +369,7 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile platform setti
     try {
       await page.locator('[data-push="dns"]').click();
       const editor = page.locator('[data-setting="fakeip-filter-list-editor"]');
-      await editor.getByRole('button', { name: 'Add domain' }).click();
+      await editor.getByRole('button', { name: 'Add Domain' }).click();
       const row = editor.getByRole('textbox');
       await row.fill('new.example.invalid');
       await row.press('Enter');
@@ -409,7 +409,7 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile platform setti
     try {
       await page.locator('[data-push="dns"]').click();
       const editor = page.locator('[data-setting="fakeip-filter-list-editor"]');
-      await editor.getByRole('button', { name: 'Add domain' }).click();
+      await editor.getByRole('button', { name: 'Add Domain' }).click();
       const row = editor.getByRole('textbox');
       await row.fill('new.example.invalid');
       await row.press('Enter');
@@ -512,7 +512,7 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile platform setti
     const page = await fixture('page=display&os=' + os);
     try {
       const row = page.locator('[data-setting="screen-orientation"]');
-      const toggle = row.getByRole('switch', { name: 'Follow screen orientation' });
+      const toggle = row.getByRole('switch', { name: 'Follow Screen Orientation' });
       await toggle.click();
       expect(await toggle.getAttribute('aria-checked')).toBe('false');
       expect(await toggle.isDisabled()).toBe(true);
@@ -540,15 +540,15 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile platform setti
     const page = await browser.newPage();
     try {
       for (const [screen, id, title, details] of [
-        ['display', 'notifications', 'System notifications', /permission is requested.*not controlled by this switch/s],
-        ['backup', 'system-backup', 'Allow system backup of app data', /including node credentials.*Android 9 or later.*screen lock/s],
+        ['display', 'notifications', 'System Notifications', /permission is requested.*not controlled by this switch/s],
+        ['backup', 'system-backup', 'Allow System Backup of App Data', /including node credentials.*Android 9 or later.*screen lock/s],
         ['about', 'about-version', 'Polaris', /Zero telemetry.*uninstalling removes all of this app's data/s],
       ] as const) {
         await page.goto(origin + '/__platform-settings?os=android&page=' + screen);
         const row = page.locator(`[data-setting="${id}"]`);
         if (screen === 'about') await row.getByText('v1.0.0 · sing-box 1.15.0').waitFor();
         expect(await row.innerText()).not.toMatch(details);
-        await row.getByRole('button', { name: `View details about ${title}` }).click();
+        await row.getByRole('button', { name: `View Details About ${title}` }).click();
         expect(await page.getByRole('dialog', { name: title }).innerText()).toMatch(details);
       }
     } finally { await page.close(); }
@@ -559,10 +559,10 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile platform setti
     try {
       await page.goto(origin + '/__platform-settings?os=ios');
       const autoConnect = page.locator('[data-setting="auto-connect"]');
-      const help = autoConnect.getByRole('button', { name: 'View details about Auto-connect on Startup' });
+      const help = autoConnect.getByRole('button', { name: 'View Details About Auto-Connect on Startup' });
       expect(await autoConnect.innerText()).not.toContain('Restore the last exit node');
       await help.tap();
-      const details = page.getByRole('dialog', { name: 'Auto-connect on Startup' });
+      const details = page.getByRole('dialog', { name: 'Auto-Connect on Startup' });
       expect(await details.innerText()).toContain('Restore the last exit node and takeover mode');
       await details.locator('.m-form-x').tap();
       await details.waitFor({ state: 'hidden' });
@@ -610,7 +610,7 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile platform setti
       const passwordRow = page.locator('[data-setting="privacy-password"]');
       await page.waitForFunction(() => (window as any).__platformSettings.passwordReads.length > 0);
       await page.evaluate(() => (window as any).__platformSettings.passwordReads.at(-1).resolve(false));
-      await passwordRow.getByRole('button', { name: 'Set password' }).tap();
+      await passwordRow.getByRole('button', { name: 'Set Password' }).tap();
       const password = passwordRow.locator('input');
       await password.fill('fixture draft');
       await password.blur();
@@ -622,7 +622,7 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile platform setti
 
       await page.locator('[data-push="tun"]').tap();
       const exclusions = page.locator('[data-list-editor="tun-inbound-exclude"]');
-      const bulkImport = exclusions.getByRole('button', { name: 'Bulk import' });
+      const bulkImport = exclusions.getByRole('button', { name: 'Bulk Import' });
       await bulkImport.tap();
       const draft = exclusions.locator('textarea');
       await draft.fill('192.0.2.0/24');
@@ -641,9 +641,9 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile platform setti
       await page.getByRole('button', { name: 'Routing', exact: true }).tap();
       const networks = page.getByRole('tab', { name: 'Networks 0', exact: true });
       await networks.tap();
-      const add = page.getByRole('button', { name: 'New profile', exact: true });
+      const add = page.getByRole('button', { name: 'New Profile', exact: true });
       await add.tap();
-      const form = page.getByRole('dialog', { name: 'New network profile', exact: true });
+      const form = page.getByRole('dialog', { name: 'New Network Profile', exact: true });
       const name = form.locator('#mnp-name');
       await name.fill('Keep this draft');
       await name.blur();
@@ -669,9 +669,9 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile platform setti
       await page.getByRole('tab', { name: /^DNS/ }).tap();
       await page.getByRole('button', { name: 'More', exact: true }).tap();
       await page.getByRole('dialog').getByRole('button', { name: 'DNS Servers', exact: true }).tap();
-      const dnsAdd = page.getByRole('button', { name: 'Add DNS server', exact: true });
+      const dnsAdd = page.getByRole('button', { name: 'Add DNS Server', exact: true });
       await dnsAdd.tap();
-      const dnsForm = page.getByRole('dialog', { name: 'Add DNS server', exact: true });
+      const dnsForm = page.getByRole('dialog', { name: 'Add DNS Server', exact: true });
       const dnsName = dnsForm.locator('#mdsf-name');
       await dnsName.fill('Keep this DNS draft');
       await dnsName.blur();
@@ -694,10 +694,10 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile platform setti
     try {
       await page.goto(origin + '/__platform-settings?page=desktop-wifi');
       await page.getByRole('button', { name: 'Add', exact: true }).click();
-      const dialog = page.getByRole('dialog', { name: 'New network profile' });
+      const dialog = page.getByRole('dialog', { name: 'New Network Profile' });
       const allow = dialog.getByRole('button', { name: 'Recognize Current Wi-Fi' });
       const saved = dialog.getByRole('button', { name: 'Saved Wi-Fi' });
-      const settings = dialog.getByRole('button', { name: 'Open Location Services settings' });
+      const settings = dialog.getByRole('button', { name: 'Open Location Services Settings' });
       const retry = dialog.getByRole('button', { name: 'Retry', exact: true });
       const reads = () => page.evaluate(() => (window as any).__platformSettings.macReads as boolean[]);
       const advance = (state: string, network?: string) => page.evaluate(([next, name]) => {
@@ -744,9 +744,9 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile platform setti
       expect(await allow.count()).toBe(0);
       expect(await settings.count()).toBe(0);
       expect(await retry.count()).toBe(0);
-      expect(await dialog.getByRole('textbox', { name: 'Wi-Fi names' }).count()).toBe(0);
+      expect(await dialog.getByRole('textbox', { name: 'Wi-Fi Names' }).count()).toBe(0);
       await dialog.getByRole('button', { name: '“Office Wi-Fi”' }).click();
-      expect(await dialog.getByRole('textbox', { name: 'Wi-Fi names' }).inputValue()).toBe('Office Wi-Fi');
+      expect(await dialog.getByRole('textbox', { name: 'Wi-Fi Names' }).inputValue()).toBe('Office Wi-Fi');
       expect((await reads()).filter(value => !value)).toHaveLength(1);
 
       await advance('authorized', 'Previous Wi-Fi');
@@ -756,12 +756,12 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile platform setti
       await advance('restricted');
       await page.waitForFunction('window.__platformSettings.releaseMacRead');
       await previousWifi.click({ force: true });
-      expect(await dialog.getByRole('textbox', { name: 'Wi-Fi names' }).count()).toBe(1);
+      expect(await dialog.getByRole('textbox', { name: 'Wi-Fi Names' }).count()).toBe(1);
       await page.evaluate('window.__platformSettings.holdWifiRead = true');
       await advance('authorized', 'Earlier Wi-Fi');
       await page.waitForFunction('window.__platformSettings.releaseWifiRead');
       await previousWifi.click({ force: true });
-      expect(await dialog.getByRole('textbox', { name: 'Wi-Fi names' }).count()).toBe(1);
+      expect(await dialog.getByRole('textbox', { name: 'Wi-Fi Names' }).count()).toBe(1);
       await advance('authorized', 'Current Wi-Fi');
       await dialog.getByRole('button', { name: '“Current Wi-Fi”' }).waitFor();
       await page.evaluate(async () => {
@@ -771,7 +771,7 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile platform setti
       });
       expect(await dialog.getByRole('button', { name: '“Earlier Wi-Fi”' }).count()).toBe(0);
       expect(await dialog.getByText('contact your device administrator', { exact: false }).count()).toBe(0);
-      expect(await dialog.getByRole('textbox', { name: 'Wi-Fi names' }).inputValue()).toBe('Office Wi-Fi');
+      expect(await dialog.getByRole('textbox', { name: 'Wi-Fi Names' }).inputValue()).toBe('Office Wi-Fi');
       expect((await reads()).filter(value => !value)).toHaveLength(1);
     } finally { await page.close(); }
   }, 20_000);
@@ -782,7 +782,7 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile platform setti
       await page.goto(origin + '/__platform-settings?page=desktop-wifi&os=win');
       const add = page.getByRole('button', { name: 'Add', exact: true });
       await add.click();
-      const form = page.getByRole('dialog', { name: 'New network profile' });
+      const form = page.getByRole('dialog', { name: 'New Network Profile' });
       const saved = form.getByRole('button', { name: 'Saved Wi-Fi', exact: true });
       const empty = form.getByText('No Wi-Fi names available. You can enter a name manually.');
       await empty.waitFor();
@@ -802,12 +802,12 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile platform setti
       await page.keyboard.press('Escape');
       await candidate.waitFor({ state: 'detached' });
       expect(await saved.evaluate(button => document.activeElement === button)).toBe(true);
-      expect(await form.getByRole('textbox', { name: 'Wi-Fi names' }).count()).toBe(0);
+      expect(await form.getByRole('textbox', { name: 'Wi-Fi Names' }).count()).toBe(0);
       await saved.press('Enter');
       await candidate.click();
-      expect(await form.getByRole('textbox', { name: 'Wi-Fi names' }).inputValue()).toBe('Office Wi-Fi');
+      expect(await form.getByRole('textbox', { name: 'Wi-Fi Names' }).inputValue()).toBe('Office Wi-Fi');
       expect(await saved.count()).toBe(0);
-      await page.waitForFunction(() => document.activeElement?.getAttribute('aria-label') === 'Wi-Fi names');
+      await page.waitForFunction(() => document.activeElement?.getAttribute('aria-label') === 'Wi-Fi Names');
 
       await page.evaluate(() => {
         (window as any).__platformSettings.wifiChoices = {
@@ -818,7 +818,7 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile platform setti
       await form.getByText('The system Wi-Fi service is unavailable.', { exact: true }).waitFor();
       await form.getByText('Could not read the Wi-Fi list.', { exact: true }).waitFor();
       expect(await empty.count()).toBe(0);
-      expect(await form.getByRole('textbox', { name: 'Wi-Fi names' }).inputValue()).toBe('Office Wi-Fi');
+      expect(await form.getByRole('textbox', { name: 'Wi-Fi Names' }).inputValue()).toBe('Office Wi-Fi');
       expect(await page.evaluate(() => (window as any).__platformSettings.macReads)).toEqual([]);
       await page.evaluate(() => {
         const control = (window as any).__platformSettings;
@@ -826,7 +826,7 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile platform setti
         control.resume();
       });
       await form.getByRole('button', { name: '“After Settings”' }).waitFor();
-      expect(await form.getByRole('textbox', { name: 'Wi-Fi names' }).inputValue()).toBe('Office Wi-Fi');
+      expect(await form.getByRole('textbox', { name: 'Wi-Fi Names' }).inputValue()).toBe('Office Wi-Fi');
     } finally { await page.close(); }
   }, 20_000);
 
@@ -857,11 +857,11 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile platform setti
       expect(await ask.isVisible()).toBe(true);
       // A failed open never left the app, so the next focus must not reread the sources.
       const sourceReads = await page.evaluate('window.__platformSettings.sourceReads');
-      await page.getByRole('button', { name: 'Open Android settings' }).tap();
+      await page.getByRole('button', { name: 'Open Android Settings' }).tap();
       await page.getByText('Could not open Android settings.', { exact: true }).waitFor();
       await page.evaluate(() => window.dispatchEvent(new Event('focus')));
       expect(await page.evaluate('window.__platformSettings.sourceReads')).toBe(sourceReads);
-      await page.getByRole('button', { name: 'Open Android settings' }).tap();
+      await page.getByRole('button', { name: 'Open Android Settings' }).tap();
       expect(await page.evaluate('window.__platformSettings.wifiSettings')).toBe(2);
       await ask.tap();
       await ask.waitFor({ state: 'detached' });
@@ -874,8 +874,8 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile platform setti
       expect(await ask.count()).toBe(0);
       expect(await page.evaluate('window.__platformSettings.wifiRequests')).toBe(2);
 
-      await page.getByRole('button', { name: 'New profile', exact: true }).tap();
-      const form = page.getByRole('dialog', { name: 'New network profile', exact: true });
+      await page.getByRole('button', { name: 'New Profile', exact: true }).tap();
+      const form = page.getByRole('dialog', { name: 'New Network Profile', exact: true });
       const entries = form.locator('[data-list-editor="mnp-ssids"]');
       const connected = form.getByRole('group', { name: 'Connected Wi-Fi' });
       const saved = form.getByRole('combobox', { name: 'Saved Wi-Fi', exact: true });
@@ -886,7 +886,7 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile platform setti
       expect(await sheet.count()).toBe(0);
       expect(await saved.evaluate(button => button.getBoundingClientRect().height)).toBeGreaterThanOrEqual(44);
       await entries.getByRole('button', { name: 'Add', exact: true }).tap();
-      const wifi = entries.getByRole('textbox', { name: 'Wi-Fi names' });
+      const wifi = entries.getByRole('textbox', { name: 'Wi-Fi Names' });
       await wifi.focus();
       for (const direction of ['ltr', 'rtl']) {
         await page.evaluate(dir => { document.documentElement.dir = dir; }, direction);
@@ -907,7 +907,7 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile platform setti
       expect(await connected.evaluate(group => group.scrollWidth <= group.clientWidth &&
         group.querySelector('button')!.getBoundingClientRect().height >= 44)).toBe(true);
       await entries.locator('[aria-invalid="true"]').fill('   ');
-      await entries.getByRole('textbox', { name: 'Wi-Fi names' }).last().press('Enter');
+      await entries.getByRole('textbox', { name: 'Wi-Fi Names' }).last().press('Enter');
       await saved.tap();
       expect(await sheet.getByRole('option').allTextContents()).toEqual(['“ current ”', `“${'و'.repeat(16)}”`]);
       expect(await sheet.evaluate(group => group.scrollWidth <= group.clientWidth)).toBe(true);
@@ -949,7 +949,7 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile platform setti
       await sheet.waitFor({ state: 'detached' });
       expect(await saved.count()).toBe(0);
       await page.waitForFunction(() => document.activeElement?.getAttribute('role') === 'group' &&
-        document.activeElement?.getAttribute('aria-label') === 'Wi-Fi names');
+        document.activeElement?.getAttribute('aria-label') === 'Wi-Fi Names');
       expect(await wifi.count()).toBe(3);
 
       const name = form.locator('#mnp-name');
@@ -981,10 +981,10 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile platform setti
       await page.getByRole('tab', { name: 'Networks 0', exact: true }).tap();
       const allow = page.getByRole('button', { name: 'Recognize Current Wi-Fi' });
       expect(await allow.count()).toBe(0);
-      await page.getByRole('button', { name: 'New profile', exact: true }).tap();
-      const form = page.getByRole('dialog', { name: 'New network profile', exact: true });
+      await page.getByRole('button', { name: 'New Profile', exact: true }).tap();
+      const form = page.getByRole('dialog', { name: 'New Network Profile', exact: true });
       const name = form.locator('#mnp-name');
-      const settings = form.getByRole('button', { name: 'Open Android settings' });
+      const settings = form.getByRole('button', { name: 'Open Android Settings' });
       const empty = form.getByText('No Wi-Fi names available. You can enter a name manually.');
       await name.fill('Keep this profile');
       const counts = () => page.evaluate(() => {
@@ -1023,7 +1023,7 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile platform setti
       await allow.tap();
       const office = form.getByRole('button', { name: '“Office Wi-Fi”' });
       await office.tap();
-      expect(await form.getByRole('textbox', { name: 'Wi-Fi names' }).inputValue()).toBe('Office Wi-Fi');
+      expect(await form.getByRole('textbox', { name: 'Wi-Fi Names' }).inputValue()).toBe('Office Wi-Fi');
       expect(await name.inputValue()).toBe('Keep this profile');
       expect((await counts()).requests.filter(value => !value)).toHaveLength(2);
 
@@ -1034,7 +1034,7 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile platform setti
       await page.evaluate(() => {
         (window as any).__platformSettings.wifiChoices = { connected: [], saved: [], connectedIssue: 'accessDenied' };
       });
-      await page.getByRole('button', { name: 'New profile', exact: true }).tap();
+      await page.getByRole('button', { name: 'New Profile', exact: true }).tap();
       await form.getByText('Access denied by the system.').waitFor();
       expect(await allow.count()).toBe(0);
       expect(await settings.count()).toBe(0);
@@ -1051,7 +1051,7 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile platform setti
       await retry.tap();
       await empty.waitFor();
       expect(await allow.count()).toBe(0);
-      expect(await form.getByRole('textbox', { name: 'Wi-Fi names' }).inputValue()).toBe('Office Wi-Fi');
+      expect(await form.getByRole('textbox', { name: 'Wi-Fi Names' }).inputValue()).toBe('Office Wi-Fi');
       const beforeReturn = await counts();
       await name.fill('Keep the second draft');
       await page.evaluate(() => window.dispatchEvent(new Event('focus')));
@@ -1073,7 +1073,7 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile platform setti
       await form.getByRole('button', { name: '“After external Settings”' }).waitFor();
       expect(await counts()).toEqual({ reads: beforeReturn.reads + 2, requests: [...beforeReturn.requests, true] });
       expect(await name.inputValue()).toBe('Keep the second draft');
-      expect(await form.getByRole('textbox', { name: 'Wi-Fi names' }).inputValue()).toBe('Office Wi-Fi');
+      expect(await form.getByRole('textbox', { name: 'Wi-Fi Names' }).inputValue()).toBe('Office Wi-Fi');
     } finally { await page.close(); }
   }, 15_000);
 
@@ -1086,8 +1086,8 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile platform setti
       await page.evaluate(() => Object.assign((window as any).__platformSettings, {
         holdWifiRead: true, wifiChoices: { connected: ['Earlier iOS Wi-Fi'], saved: [] },
       }));
-      await page.getByRole('button', { name: 'New profile', exact: true }).tap();
-      const form = page.getByRole('dialog', { name: 'New network profile', exact: true });
+      await page.getByRole('button', { name: 'New Profile', exact: true }).tap();
+      const form = page.getByRole('dialog', { name: 'New Network Profile', exact: true });
       const connected = form.getByRole('group', { name: 'Connected Wi-Fi' });
       const connect = connected.getByRole('button', { name: /Current/ });
       await page.waitForFunction('window.__platformSettings.releaseWifiRead');
@@ -1110,11 +1110,11 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile platform setti
         return parseFloat(getComputedStyle(caption).fontSize) <= parseFloat(getComputedStyle(heading).fontSize) &&
           caption.getBoundingClientRect().bottom > button.top && button.height >= 44;
       })).toBe(true);
-      expect(await form.getByRole('textbox', { name: 'Wi-Fi names' }).count()).toBe(0);
+      expect(await form.getByRole('textbox', { name: 'Wi-Fi Names' }).count()).toBe(0);
       expect(await form.getByRole('combobox', { name: 'Saved Wi-Fi' }).count()).toBe(0);
       expect(await form.getByRole('button', { name: 'Recognize Current Wi-Fi' }).count()).toBe(0);
       await connect.tap();
-      expect(await form.getByRole('textbox', { name: 'Wi-Fi names' }).inputValue()).toBe('  Current  ');
+      expect(await form.getByRole('textbox', { name: 'Wi-Fi Names' }).inputValue()).toBe('  Current  ');
       expect(await form.getByRole('button', { name: /Current.*Already added/ }).isDisabled()).toBe(true);
       expect(await page.evaluate('window.__platformSettings.wifiRequests')).toBe(0);
     } finally { await page.close(); }
@@ -1188,8 +1188,8 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile platform setti
       await page.getByRole('tab', { name: /^DNS/ }).click();
       const more = page.getByRole('button', { name: 'More', exact: true });
       for (const [destination, addLabel, formTitle] of [
-        ['DNS Servers', 'Add DNS server', 'Add DNS server'],
-        ['Server Groups', 'Add DNS server group', 'Add DNS server group'],
+        ['DNS Servers', 'Add DNS Server', 'Add DNS Server'],
+        ['Server Groups', 'Add DNS Server Group', 'Add DNS Server Group'],
       ]) {
         await more.click();
         await page.getByRole('dialog').getByRole('button', { name: destination, exact: true }).click();
@@ -1249,8 +1249,8 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile platform setti
     const page = await fixture('os=android&vpnSettingsBridge');
     try {
       const vpn = page.locator('[data-setting="boot-auto-connect"]');
-      await vpn.getByRole('button', { name: 'View details about Always-on VPN (system settings)' }).click();
-      const details = page.getByRole('dialog', { name: 'Always-on VPN (system settings)' });
+      await vpn.getByRole('button', { name: 'View Details About Always-On VPN (System Settings)' }).click();
+      const details = page.getByRole('dialog', { name: 'Always-On VPN (System Settings)' });
       expect(await details.innerText()).toContain('Network & internet → VPN → Polaris → Always-on VPN');
       expect(await page.evaluate(() => (window as any).__platformSettings.vpnSettingsRequests)).toEqual([]);
       await details.locator('.m-form-x').click();
@@ -1298,7 +1298,7 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile platform setti
       await row.getByRole('button', { name: 'Retry', exact: true }).click();
       await page.waitForFunction(() => (window as any).__platformSettings.passwordReads.length === 2);
       await page.evaluate(() => (window as any).__platformSettings.passwordReads[1].resolve(true));
-      await row.getByRole('button', { name: 'Change password', exact: true }).waitFor();
+      await row.getByRole('button', { name: 'Change Password', exact: true }).waitFor();
       expect(await row.textContent()).toContain('password required after idle');
       expect(await page.locator('[data-write-error="privacy-password"]').count()).toBe(0);
     } finally { await page.close(); }
@@ -1307,7 +1307,7 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile platform setti
   it('skip only updates the session after successful void completion; rejected skip stays retryable', async () => {
     const page = await fixture('os=android&page=update');
     try {
-      const skip = page.getByRole('button', { name: 'Skip this version', exact: true });
+      const skip = page.getByRole('button', { name: 'Skip This Version', exact: true });
       await skip.click();
       await page.waitForFunction(() => (window as any).__platformSettings.skipCalls.length === 1);
       await page.evaluate(() => (window as any).__platformSettings.skipCalls[0].reject(new Error()));
@@ -1383,10 +1383,10 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile platform setti
       const form = page.getByRole('dialog', { name: 'Add Custom App', exact: true });
       await form.getByText('youtube', { exact: true }).waitFor();
       expect(await page.evaluate(() => (window as any).__platformSettings.installedReads)).toBe(0);
-      expect(await page.getByRole('listbox', { name: 'Match by app', exact: true }).count()).toBe(0);
+      expect(await page.getByRole('listbox', { name: 'Match by App', exact: true }).count()).toBe(0);
       await form.getByText('Domain / IP only · resource required', { exact: true }).waitFor();
-      await form.getByRole('button', { name: 'View details about Matching details' }).click();
-      const details = page.getByRole('dialog', { name: 'Matching details', exact: true });
+      await form.getByRole('button', { name: 'View Details About Matching Details' }).click();
+      const details = page.getByRole('dialog', { name: 'Matching Details', exact: true });
       const guidance = await details.textContent();
       expect(guidance).toContain('domain or IP address');
       expect(guidance).toContain('Download the corresponding rule resources');
@@ -1407,7 +1407,7 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile platform setti
     const page = await fixture('os=android&page=app-add');
     try {
       const form = page.getByRole('dialog', { name: 'Add Custom App', exact: true });
-      const packages = form.getByRole('listbox', { name: 'Match by app', exact: true });
+      const packages = form.getByRole('listbox', { name: 'Match by App', exact: true });
       await packages.getByRole('option', { name: /Fixture app/ }).waitFor();
       expect(await page.evaluate(() => (window as any).__platformSettings.installedReads)).toBe(1);
       await packages.getByRole('option', { name: /Fixture app/ }).click();
@@ -1500,7 +1500,7 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile platform setti
       at('render the YouTube policy dialog');
       const policies = page.getByRole('dialog', { name: 'YouTube', exact: true });
       await policies.waitFor();
-      for (const name of ['Follow global', 'Direct', 'Block']) {
+      for (const name of ['Follow Global', 'Direct', 'Block']) {
         at('read policy option ' + name);
         expect(await policies.getByRole('option', { name, exact: true }).count()).toBe(1);
       }

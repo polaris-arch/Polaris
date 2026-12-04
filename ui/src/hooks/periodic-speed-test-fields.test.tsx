@@ -138,9 +138,9 @@ describe.each(Object.entries(surfaces))('订阅表单的全局关闭提示（%s�
     expect(html.includes(action())).toBe(shown);
     // 订阅自己的开关始终可操作，显示的是用户的选择。
     expect(html).toMatch(
-      new RegExp(`role="switch"[^>]*aria-checked="${subscription}"[^>]*(msf-periodic-l|Periodic speed test)`),
+      new RegExp(`role="switch"[^>]*aria-checked="${subscription}"[^>]*(msf-periodic-l|Periodic Speed Test)`),
     );
-    expect(html).not.toMatch(/role="switch"[^>]*(msf-periodic-l|Periodic speed test)[^>]*disabled/);
+    expect(html).not.toMatch(/role="switch"[^>]*(msf-periodic-l|Periodic Speed Test)[^>]*disabled/);
   });
 
   it('两个开关都没设过时取后端给的缺省：全局开、订阅关，不提示', () => {

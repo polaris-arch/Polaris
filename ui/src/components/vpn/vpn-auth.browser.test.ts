@@ -86,7 +86,7 @@ it('mobile OpenConnect form choices and browser payload use shared commands; err
   await page.waitForFunction('!document.querySelector(".m-form-foot .primary").disabled');
   expect(errors.join(' ')).not.toContain('DO_NOT_EXPOSE_SYNTHETIC_SECRET');
   await page.evaluate(`window.__vpn.status('openconnect', 'oc', { id: 'browser', kind: 'browser', fields: [], browser: { url: 'https://example.invalid/login', cookieNames: ['session'], headerNames: ['x-auth'], callbackURLPrefixes: [], earlyCookieNames: [] } })`);
-  await page.getByRole('button', { name: 'Open browser', exact: false }).click();
+  await page.getByRole('button', { name: 'Open Browser', exact: false }).click();
   expect(await page.evaluate('window.__vpn.url')).toBe('https://example.invalid/login');
   await page.locator('[id$=\"-vpn-final-url\"]').fill('https://example.invalid/done'); await page.locator('[id$=\"-vpn-cookie-session\"]').fill('fixture-cookie'); await page.locator('[id$=\"-vpn-header-x-auth\"]').fill('one\n two');
   await page.locator('.m-form-foot .primary').click();

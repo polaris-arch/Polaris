@@ -6,7 +6,7 @@ describe('renderer recovery text', () => {
     let language = 'en-US';
     vi.stubGlobal('localStorage', { getItem: () => language });
     try {
-      expect(recoveryText('report')).toBe('Export bug report (Debug)');
+      expect(recoveryText('report')).toBe('Export Bug Report (Debug)');
       language = 'zh-CN';
       expect(recoveryText('report')).toBe('导出故障报告（Debug）');
     } finally {

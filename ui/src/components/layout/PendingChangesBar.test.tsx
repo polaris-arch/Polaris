@@ -215,7 +215,7 @@ it('names saved rule remarks and disabled rules in a batch without claiming they
     changes: [{ label: 'Edit remarks on Example' }, { label: 'Edit disabled rule Old' },
       { label: 'Log level submitted', logLevel: 'DEBUG' }] };
   renderBar();
-  expect(toast.success).toHaveBeenCalledExactlyOnceWith('Edit remarks on Example · Edit disabled rule Old · Log level DEBUG saved');
+  expect(toast.success).toHaveBeenCalledExactlyOnceWith('Edit remarks on Example · Edit disabled rule Old · Log Level DEBUG saved');
   expect(h.runtimeLevel).not.toHaveBeenCalled();
 });
 

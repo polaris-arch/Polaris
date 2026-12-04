@@ -195,7 +195,7 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile log ownership 
       expect(action.items.map((item: { kind: string }) => item.kind)).toEqual(['more']);
       expect(await webMore.isVisible()).toBe(true);
       expect(await present(action.id)).toBe(true);
-      for (const [tab, menuItem] of [['Active', 'Pause'], ['Ended', 'Sort'], ['Logs', 'Level and source']]) {
+      for (const [tab, menuItem] of [['Active', 'Pause'], ['Ended', 'Sort'], ['Logs', 'Level and Source']]) {
         const frames = await page.getByRole('tab', { name: tab, exact: true }).evaluate(button => {
           const group = document.querySelector('.mc-head [data-ios-page-actions]')!;
           const state = () => ({
@@ -466,9 +466,9 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile log ownership 
       await page.mouse.move(box.x + box.width / 2, box.y + 10);
       await page.mouse.wheel(0, start > 0 ? -200 : 200);
       await expect.poll(() => log.evaluate(el => el.scrollTop)).not.toBe(start);
-      await page.getByRole('button', { name: 'Previous page', exact: true }).click();
+      await page.getByRole('button', { name: 'Previous Page', exact: true }).click();
       expect(await page.locator('.mc-pager-status').textContent()).not.toBe(pager);
-      await page.getByRole('button', { name: 'Next page', exact: true }).click();
+      await page.getByRole('button', { name: 'Next Page', exact: true }).click();
       await search.focus();
       await keyboardHeight(height);
       if (platform === 'android') expect(await dockInset()).toBe('24px');
@@ -520,8 +520,8 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile log ownership 
         const rect = el.getBoundingClientRect();
         return document.elementFromPoint(rect.left + 2, rect.top + 8)?.closest('.mc-logview, .mc-top')?.className;
       });
-      const prev = page.getByRole('button', { name: 'Previous page', exact: true });
-      const next = page.getByRole('button', { name: 'Next page', exact: true });
+      const prev = page.getByRole('button', { name: 'Previous Page', exact: true });
+      const next = page.getByRole('button', { name: 'Next Page', exact: true });
       const fold = async (x: number, y: number, width: number, height: number, direction = 'ltr') => {
         await page.evaluate(async ({ x, y, width, height, direction }) => {
           document.documentElement.dir = direction;
@@ -606,7 +606,7 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile log ownership 
       await page.getByRole('button', { name: 'More', exact: true }).click();
       expect(await page.locator('.mc-sheet').evaluate(el =>
         el.parentElement!.getBoundingClientRect().bottom - el.getBoundingClientRect().bottom)).toBeCloseTo(0, 0);
-      const toggle = page.getByRole('button', { name: /Diagnostic mode/ });
+      const toggle = page.getByRole('button', { name: /Diagnostic Mode/ });
       const toast = page.locator('.m-toast-msg');
       for (const [index, enabled] of [true, false].entries()) {
         await toggle.click();
@@ -669,7 +669,7 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile log ownership 
       expect(await error.count()).toBe(0);
       expect(await page.locator('.mc-live').count()).toBe(1);
       expect(await page.evaluate(() => (window as any).__mobileLogRecovery.listeners[1].off)).toBe(1);
-      await page.getByRole('button', { name: 'Previous page', exact: true }).click();
+      await page.getByRole('button', { name: 'Previous Page', exact: true }).click();
       await page.getByText('earlier record 0', { exact: true }).waitFor();
     } finally { await page.close(); }
   });
@@ -679,7 +679,7 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile log ownership 
     try {
       await hydrate(page, 0, [row(1, 'frozen first')]);
       await page.getByRole('button', { name: 'More', exact: true }).click();
-      await page.locator('.mc-sheet-item').filter({ hasText: 'Auto-scroll' }).click();
+      await page.locator('.mc-sheet-item').filter({ hasText: 'Auto-Scroll' }).click();
       await page.getByRole('button', { name: 'Cancel', exact: true }).click();
       await page.evaluate(rows => (window as any).__mobileLogRecovery.listeners[0].callback(rows), [row(2, 'buffered second')]);
       await page.getByRole('tab', { name: 'Overview', exact: true }).click();
@@ -740,7 +740,7 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile log ownership 
       await page.waitForFunction(() => (window as any).__mobileLogRecovery.searches.length === 1);
       await page.evaluate(rows => (window as any).__mobileLogRecovery.searches[0].resolve(rows), rows);
       await page.getByText('481–500 of 500', { exact: true }).waitFor();
-      await page.getByRole('button', { name: 'Previous page', exact: true }).click();
+      await page.getByRole('button', { name: 'Previous Page', exact: true }).click();
       await page.getByText('461–480 of 500', { exact: true }).waitFor();
       const lines = page.locator('.mc-log-line');
       const history = await lines.allTextContents();

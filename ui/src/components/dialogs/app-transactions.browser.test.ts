@@ -1290,10 +1290,10 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('App transaction inter
       expect(await details.count()).toBe(0);
       await page.locator(mobile ? 'button.m-pending-text' : 'button.pb-tx').click();
       expect(await details.innerText()).toContain('Exit Node · Direct → Node One');
-      expect(await details.innerText()).toContain('Mixed port (HTTP + SOCKS) · 7890 → 7891');
+      expect(await details.innerText()).toContain('Mixed Port (HTTP + SOCKS) · 7890 → 7891');
       expect(await details.innerText()).toContain('Routing · Added 1 · Edited 2 (Work routing) · Deleted 1');
-      expect(await details.innerText()).toContain('Network profiles · Added 1 (Home network)');
-      expect(await details.innerText()).toContain('API secret changed');
+      expect(await details.innerText()).toContain('Network Profiles · Added 1 (Home network)');
+      expect(await details.innerText()).toContain('API Secret changed');
       await page.evaluate(`window.__transactions.publishPending(true, [
         { kind: 'setting', field: 'selectedServerId', before: null, after: null },
       ])`);
@@ -1346,7 +1346,7 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('App transaction inter
       await page.waitForFunction('typeof window.__transactions.receipt === "function"');
       await page.evaluate('window.__transactions.receipt({ ok:true,status:"hotDurabilityPending",transactionId:"original",runtimeGeneration:10,selectionIntentGeneration:0 });');
       await page.waitForFunction('typeof window.__transactions.statusReceipt === "function"');
-      await page.getByRole('button', { name: 'Retry persistence', exact: true }).click();
+      await page.getByRole('button', { name: 'Retry Persistence', exact: true }).click();
       await page.waitForFunction('typeof window.__transactions.retryReceipt === "function"');
       expect(await page.evaluate('window.__transactions.persistenceTransactions')).toEqual(['original']);
       expect(await page.evaluate('window.__transactions.applyCalls')).toBe(1);
@@ -1355,9 +1355,9 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('App transaction inter
       await page.evaluate('window.__transactions.statusReceipt({ ok:true,status:"hotApplied",transactionId:"original",runtimeGeneration:10,selectionIntentGeneration:0 });');
       await page.evaluate('window.__transactions.retryReceipt({ ok:true,status:"hotApplied",transactionId:"original",runtimeGeneration:10,selectionIntentGeneration:0 });');
       await page.waitForFunction(() => Array.from(document.querySelectorAll('button'))
-        .some(button => button.textContent?.trim() === 'Apply now' && !button.disabled));
+        .some(button => button.textContent?.trim() === 'Apply Now' && !button.disabled));
       expect(await page.locator(errorBar).count()).toBe(0);
-      expect(await page.getByRole('button', { name: 'Retry persistence', exact: true }).count()).toBe(0);
+      expect(await page.getByRole('button', { name: 'Retry Persistence', exact: true }).count()).toBe(0);
       expect(await page.evaluate('window.__transactions.applyCalls')).toBe(1);
       await page.close();
     }));
@@ -1367,9 +1367,9 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('App transaction inter
       await page.locator(button).click();
       await page.waitForFunction('typeof window.__transactions.receipt === "function"');
       await page.evaluate('window.__transactions.receipt({ ok:true,status:"hotDurabilityPending",transactionId:"original",runtimeGeneration:10,selectionIntentGeneration:0 });');
-      await page.getByRole('button', { name: 'Retry persistence', exact: true }).waitFor();
+      await page.getByRole('button', { name: 'Retry Persistence', exact: true }).waitFor();
       await page.evaluate('window.__transactions.stagePersistenceDraft()');
-      await page.getByRole('button', { name: 'Retry persistence', exact: true }).click();
+      await page.getByRole('button', { name: 'Retry Persistence', exact: true }).click();
       await page.waitForFunction('typeof window.__transactions.retryReceipt === "function"');
       await page.evaluate(value => {
         const test = (window as any).__transactions;
@@ -1377,7 +1377,7 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('App transaction inter
         else test.retryReceipt({ ok:false, status:'unconfirmed', transactionId: value === 'wrong-receipt' ? 'other' : 'original', runtimeGeneration:10, selectionIntentGeneration:0 });
       }, failure);
       await page.locator(errorBar).waitFor();
-      await page.getByRole('button', { name: 'Retry persistence', exact: true }).click();
+      await page.getByRole('button', { name: 'Retry Persistence', exact: true }).click();
       await page.waitForFunction('window.__transactions.persistenceTransactions?.length === 2');
       expect(await page.evaluate('window.__transactions.persistenceTransactions')).toEqual(['original', 'original']);
       expect(await page.evaluate('window.__transactions.applyCalls')).toBe(1);
@@ -1385,9 +1385,9 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('App transaction inter
       expect(await page.evaluate('window.__transactions.draftCount()')).toBe(1);
       await page.evaluate('window.__transactions.retryReceipt({ ok:true,status:"hotApplied",transactionId:"original",runtimeGeneration:10,selectionIntentGeneration:0 });');
       await page.waitForFunction(() => Array.from(document.querySelectorAll('button'))
-        .some(button => button.textContent?.trim() === 'Apply now' && !button.disabled));
+        .some(button => button.textContent?.trim() === 'Apply Now' && !button.disabled));
       expect(await page.locator(errorBar).count()).toBe(0);
-      expect(await page.getByRole('button', { name: 'Retry persistence', exact: true }).count()).toBe(0);
+      expect(await page.getByRole('button', { name: 'Retry Persistence', exact: true }).count()).toBe(0);
       expect(await page.evaluate('window.__transactions.writes')).toBe(0);
       expect(await page.evaluate('window.__transactions.draftCount()')).toBe(1);
       await page.close();
@@ -1403,7 +1403,7 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('App transaction inter
         await page.locator(button).click();
         await page.waitForFunction('typeof window.__transactions.receipt === "function"');
         await page.evaluate('window.__transactions.receipt({ ok:true,status:"hotDurabilityPending",transactionId:"original",runtimeGeneration:10,selectionIntentGeneration:0 });');
-        await page.getByRole('button', { name: 'Retry persistence', exact: true }).waitFor();
+        await page.getByRole('button', { name: 'Retry Persistence', exact: true }).waitFor();
         // Let the committed pending view's passive effects schedule its real poll.
         await page.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
         await page.clock.runFor(RUNTIME_APPLY_POLL_INTERVAL_MS);
@@ -1411,15 +1411,15 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('App transaction inter
         expect(await page.evaluate('window.__transactions.runtimeTransactions')).toEqual(['original']);
         await page.evaluate('window.__transactions.obsoleteStatusReceipt = window.__transactions.statusReceipt');
         await page.evaluate('window.__transactions.stagePersistenceDraft()');
-        await page.getByRole('button', { name: 'Retry persistence', exact: true }).click();
+        await page.getByRole('button', { name: 'Retry Persistence', exact: true }).click();
         await page.waitForFunction('typeof window.__transactions.retryReceipt === "function"');
         if (source === 'poll') {
           await page.evaluate('window.__transactions.retryReceipt({ ok:false,status:"unconfirmed",transactionId:"original",runtimeGeneration:10,selectionIntentGeneration:0 });');
-          await page.getByRole('button', { name: 'Retry persistence', exact: true }).waitFor();
+          await page.getByRole('button', { name: 'Retry Persistence', exact: true }).waitFor();
           // The cancelled attempt cannot settle the new unconfirmed generation.
           await page.evaluate('window.__transactions.obsoleteStatusReceipt({ ok:true,status:"hotApplied",transactionId:"original",runtimeGeneration:10,selectionIntentGeneration:0 });');
           await page.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
-          expect(await page.getByRole('button', { name: 'Retry persistence', exact: true }).count()).toBe(1);
+          expect(await page.getByRole('button', { name: 'Retry Persistence', exact: true }).count()).toBe(1);
           expect(await page.evaluate('window.__transactions.applyCalls')).toBe(1);
           await page.clock.runFor(RUNTIME_APPLY_POLL_INTERVAL_MS);
           await page.waitForFunction('window.__transactions.runtimeStatusReads === 2');
@@ -1428,11 +1428,11 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('App transaction inter
         } else {
           await page.evaluate('window.__transactions.retryReceipt({ ok:false,status:"conflict",transactionId:"original",runtimeGeneration:10,selectionIntentGeneration:0,reasons:[{code:"OWNER_STATE_SUPERSEDED",path:"desired"}] });');
         }
-        await page.getByRole('button', { name: 'Exit recovery', exact: true }).click();
+        await page.getByRole('button', { name: 'Exit Recovery', exact: true }).click();
         expect(await page.evaluate('window.__transactions.applyCalls')).toBe(1);
         expect(await page.evaluate('window.__transactions.writes')).toBe(0);
         expect(await page.evaluate('window.__transactions.draftCount()')).toBe(1);
-        await page.getByRole('button', { name: 'Apply now', exact: true }).click();
+        await page.getByRole('button', { name: 'Apply Now', exact: true }).click();
         await page.waitForFunction('window.__transactions.applyCalls === 2');
         expect(await page.evaluate('window.__transactions.writes')).toBe(1);
         expect(await page.evaluate('window.__transactions.persistenceTransactions')).toEqual(['original']);
@@ -1471,7 +1471,7 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('App transaction inter
       expect(await page.getByRole('dialog').textContent()).not.toContain('private-reason-never-render');
       expect(await page.evaluate('window.__transactions.applyCalls')).toBe(1);
       expect(await page.evaluate('window.__transactions.writes')).toBe(0);
-      await page.getByRole('button', { name: 'Confirm and apply', exact: true }).click();
+      await page.getByRole('button', { name: 'Confirm and Apply', exact: true }).click();
       await page.waitForFunction('window.__transactions.impactTokens?.length === 1');
       expect(await page.evaluate('window.__transactions.impactTokens')).toEqual(['exact-impact']);
       expect(await page.evaluate('window.__transactions.applyCalls')).toBe(1);
@@ -1569,12 +1569,12 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('App transaction inter
       await page.getByRole('dialog').waitFor();
       expect(await page.getByRole('dialog').textContent()).not.toContain('secret-never-render');
       expect(await page.evaluate('window.__transactions.applyCalls')).toBe(1);
-      await page.getByRole('button', { name: 'Keep current connection', exact: true }).click();
+      await page.getByRole('button', { name: 'Keep Current Connection', exact: true }).click();
       expect(await page.evaluate('window.__transactions.applyCalls')).toBe(1);
       await page.locator(button).click();
       await page.waitForFunction('window.__transactions.applyCalls === 2');
       await page.evaluate('window.__transactions.receipt({ ok: false, status: "restartRequired", restartConfirmation: "bound-2", reasons: [{code:"structuralChange",path:"tun"}] });');
-      await page.getByRole('button', { name: 'Restart and apply', exact: true }).click();
+      await page.getByRole('button', { name: 'Restart and Apply', exact: true }).click();
       await page.waitForFunction('window.__transactions.applyCalls === 3');
       expect(await page.evaluate('window.__transactions.applyTokens[2]')).toBe('bound-2');
       await page.evaluate('window.__transactions.receipt({ ok:false, status:"conflict", pendingApply:true });');
@@ -1819,7 +1819,7 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('App transaction inter
       const page = await browser.newPage({ locale: 'en-US' });
       await openFixture(page, origin + '/__transactions?mode=' + mode + '&enabled=' + enabled);
       await fixturePhase(page, 'on-demand-advanced', () => page.locator(mode === 'desktop-warp' ? '.form-field-fold > summary' : '.m-form-group-h').filter({ hasText: 'Advanced' }).click());
-      const toggle = page.getByRole('switch', { name: 'Connect on demand', exact: true });
+      const toggle = page.getByRole('switch', { name: 'Connect on Demand', exact: true });
       expect(await toggle.getAttribute('aria-checked')).toBe(String(enabled));
       await fixturePhase(page, 'on-demand-toggle', () => toggle.click());
       await fixturePhase(page, 'on-demand-save', () => page.locator(mode === 'desktop-warp' ? '.dlg-foot .btn.flow' : '.m-form-foot .primary').last().click());
@@ -2223,14 +2223,14 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('App transaction inter
       await page.locator('.cat-tabs [role="tab"]').nth(1).click();
       await page.locator('.cat-item [role="checkbox"]').click();
     } else {
-      const dialog = page.getByRole('dialog', { name: 'Edit network profile' });
+      const dialog = page.getByRole('dialog', { name: 'Edit Network Profile' });
       const permission = dialog.getByRole('button', { name: 'Recognize Current Wi-Fi' });
       await permission.waitFor();
       await dialog.getByRole('status').getByText(enUS.rules.networkProfile.wifiReadFailed, { exact: true }).waitFor();
       expect(await page.evaluate('window.__transactions.wifiChoiceReads')).toBe(1);
       expect(await dialog.getByRole('group', { name: 'Connected Wi-Fi' }).count()).toBe(0);
       await dialog.locator('.le-foot button').first().click();
-      const wifi = dialog.getByRole('textbox', { name: 'Wi-Fi names' });
+      const wifi = dialog.getByRole('textbox', { name: 'Wi-Fi Names' });
       await wifi.focus();
       expect(await wifi.evaluate(input => {
         const style = getComputedStyle(input);

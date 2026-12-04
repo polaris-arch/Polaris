@@ -118,7 +118,7 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('N1 real component tra
       await page.getByText('No ranges are excluded in this preview.', { exact: true }).waitFor();
       expect(await editorWarning.isVisible()).toBe(true);
 
-      await fold.getByRole('button', { name: 'Add subnet' }).click();
+      await fold.getByRole('button', { name: 'Add Subnet' }).click();
       const row = fold.getByRole('textbox', { name: 'CIDR' });
       await row.fill('192.0.2.0/24');
       await row.press('Enter');
@@ -188,7 +188,7 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('N1 real component tra
       await openFixture(page, pageErrors);
       const fold = page.locator('#fold-inbound-exclude');
       const rows = fold.getByRole('textbox', { name: 'CIDR' });
-      const add = fold.getByRole('button', { name: 'Add subnet' });
+      const add = fold.getByRole('button', { name: 'Add Subnet' });
       const writes = () => page.evaluate(() => (window as any).__n1.writes);
       await fold.locator('summary').click();
       await add.click();
@@ -229,7 +229,7 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('N1 real component tra
       await page.evaluate(() => { (window as any).__n1.hold = true; });
       const fold = page.locator('#fold-inbound-exclude');
       await fold.locator('summary').click();
-      await fold.getByRole('button', { name: 'Add subnet' }).click();
+      await fold.getByRole('button', { name: 'Add Subnet' }).click();
       const row = fold.getByRole('textbox', { name: 'CIDR' });
       await row.fill('192.0.2.0/24');
       await row.press('Enter');
@@ -260,7 +260,7 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('N1 real component tra
       await page.evaluate(() => { (window as any).__n1.hold = true; });
       const fold = page.locator('#fold-inbound-exclude');
       await fold.locator('summary').click();
-      await fold.getByRole('button', { name: 'Add subnet' }).click();
+      await fold.getByRole('button', { name: 'Add Subnet' }).click();
       const row = fold.getByRole('textbox', { name: 'CIDR' });
       await row.fill('192.0.2.0/24');
       await row.press('Enter');

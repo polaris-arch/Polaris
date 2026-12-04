@@ -209,7 +209,7 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile node copy comp
       expect(await search.inputValue()).toBe('Fixture 2');
       expect(await rows.count()).toBe(11);
       await page.locator('.mn-head-acts .more').click();
-      await page.getByRole('dialog').getByRole('button', { name: 'Multi-select', exact: true }).click();
+      await page.getByRole('dialog').getByRole('button', { name: 'Multi-Select', exact: true }).click();
       const choice = rows.first().locator('.mn-row-main');
       await choice.click();
       await setWidth(760);

@@ -37,20 +37,20 @@ for (const mobile of [false, true]) {
     if (mobile) {
       await page.getByRole('button', { name: 'Settings', exact: true }).click();
       await page.getByRole('button', { name: 'DNS', exact: true }).click();
-      await page.getByRole('button', { name: /^Domains that skip FakeIP/ }).click();
+      await page.getByRole('button', { name: /^Domains That Skip FakeIP/ }).click();
     } else {
       await expect(page.locator('.statusbar')).toBeVisible();
       await page.evaluate(() => window.__uiLayoutHarness.language('en-US'));
       await page.getByRole('button', { name: 'DNS', exact: true }).click();
-      await page.getByText('System protection rules', { exact: true }).click();
+      await page.getByText('System Protection Rules', { exact: true }).click();
       await page.locator('#fold-fakeip-filter summary').click();
     }
 
     const editor = mobile ? page.locator('[data-list-editor="fakeip-filter-entries"]')
       : page.locator('#fold-fakeip-filter');
     const rows = editor.locator('[data-list-row] input');
-    const add = editor.getByRole('button', { name: 'Add domain' });
-    const input = editor.getByRole('textbox', { name: 'Bulk import' });
+    const add = editor.getByRole('button', { name: 'Add Domain' });
+    const input = editor.getByRole('textbox', { name: 'Bulk Import' });
     type ListConfig = {
       fakeIpFilterList?: string[];
       bypassLANList?: string[];
@@ -108,7 +108,7 @@ for (const mobile of [false, true]) {
       await editor.getByRole('button', { name: 'Cancel', exact: true }).click();
       await expect(rows.first()).toHaveValue('*.legacy.local');
 
-      await editor.getByRole('button', { name: 'Bulk import' }).click();
+      await editor.getByRole('button', { name: 'Bulk Import' }).click();
       await input.fill('valid.local, *.local');
       await editor.getByRole('button', { name: 'Confirm', exact: true }).click();
       await expect(input).toHaveValue('valid.local, *.local');
@@ -143,7 +143,7 @@ for (const mobile of [false, true]) {
       await rows.first().fill('');
       await rows.first().press('Tab');
       await expect(rows.first()).toHaveAttribute('aria-invalid', 'true');
-      await editor.getByRole('button', { name: 'Bulk import' }).click();
+      await editor.getByRole('button', { name: 'Bulk Import' }).click();
       await input.fill('branch.local, LOCALHOST.');
       await editor.getByRole('button', { name: 'Confirm', exact: true }).click();
       await expect(input).toHaveValue('branch.local\nLOCALHOST.');
@@ -170,8 +170,8 @@ for (const mobile of [false, true]) {
     if (mobile) {
       await page.getByRole('button', { name: 'Back', exact: true }).click();
       await page.getByRole('button', { name: 'TUN', exact: true }).click();
-      await page.getByRole('button', { name: /^Bypass list/ }).click();
-      await page.getByRole('button', { name: /^Exclude inbound subnets/ }).click();
+      await page.getByRole('button', { name: /^Bypass List/ }).click();
+      await page.getByRole('button', { name: /^Exclude Inbound Subnets/ }).click();
     } else {
       await page.evaluate(() => window.__uiLayoutHarness.settings('tun'));
       await page.locator('#fold-route-exclude summary').click();
@@ -183,27 +183,27 @@ for (const mobile of [false, true]) {
     for (const [index, value] of ['localhost', '*.local', 'fd00::/8'].entries()) {
       await expect(bypassRows.nth(index)).toHaveValue(value);
     }
-    await bypass.getByRole('button', { name: 'Add subnet' }).click();
+    await bypass.getByRole('button', { name: 'Add Subnet' }).click();
     const bypassDraft = bypassRows.last();
     await bypassDraft.fill(mobile ? '::/0' : 'not a host');
     await bypassDraft.press('Enter');
     await expect(bypassDraft).toHaveAttribute('aria-invalid', 'true');
     expect(calls).toHaveLength(4);
     await bypass.getByRole('button', { name: 'Cancel', exact: true }).click();
-    await bypass.getByRole('button', { name: 'Bulk import' }).click();
-    await bypass.getByRole('textbox', { name: 'Bulk import' }).fill('2001:db8::/32,10.*,192.168.*');
+    await bypass.getByRole('button', { name: 'Bulk Import' }).click();
+    await bypass.getByRole('textbox', { name: 'Bulk Import' }).fill('2001:db8::/32,10.*,192.168.*');
     await bypass.getByRole('button', { name: 'Confirm', exact: true }).click();
     await expect.poll(() => calls[4]?.config.bypassLANList).toEqual(['localhost', '*.local', 'fd00::/8', '2001:db8::/32', '10.*', '192.168.*']);
     expect(calls[4].status).toBe('saved');
-    await bypass.getByRole('button', { name: 'Bulk import' }).click();
-    await bypass.getByRole('textbox', { name: 'Bulk import' }).fill('2001:db8:ffff::/32,*.LOCAL.,10.*');
+    await bypass.getByRole('button', { name: 'Bulk Import' }).click();
+    await bypass.getByRole('textbox', { name: 'Bulk Import' }).fill('2001:db8:ffff::/32,*.LOCAL.,10.*');
     await bypass.getByRole('button', { name: 'Confirm', exact: true }).click();
     await expect(bypass.getByRole('alert')).toHaveText('The remaining entries are already in the list.');
     await bypass.getByRole('button', { name: 'Cancel', exact: true }).click();
     expect(calls).toHaveLength(5);
 
     const inboundRows = inbound.locator('[data-list-row] input');
-    await inbound.getByRole('button', { name: 'Add subnet' }).click();
+    await inbound.getByRole('button', { name: 'Add Subnet' }).click();
     const inboundDraft = inboundRows.last();
     for (const value of ['*.local', '2001:db8::/6']) {
       await inboundDraft.fill(value);
@@ -215,7 +215,7 @@ for (const mobile of [false, true]) {
     await inboundDraft.press('Enter');
     await expect.poll(() => calls[5]?.config.tunConfig?.inboundExcludeCidrs).toEqual(['100.64.0.0/10', 'fc00::/7']);
     expect(calls[5].status).toBe('saved');
-    await inbound.getByRole('button', { name: 'Add subnet' }).click();
+    await inbound.getByRole('button', { name: 'Add Subnet' }).click();
     await inboundRows.last().fill('fc00:0000:ffff::/7');
     await inboundRows.last().press('Enter');
     await expect(inbound.getByRole('alert')).toHaveText('This value is already in the list.');
@@ -230,7 +230,7 @@ for (const mobile of [false, true]) {
     }
     const custom = mobile ? page.locator('[data-list-editor="race-custom-entries"]')
       : page.locator('#dns-custom-list').locator('..');
-    const addCustom = custom.getByRole('button', { name: 'Add custom DNS' });
+    const addCustom = custom.getByRole('button', { name: 'Add Custom DNS' });
     const customRows = custom.locator('[data-list-row] input');
     await addCustom.click();
     await addCustom.click();
@@ -255,8 +255,8 @@ for (const mobile of [false, true]) {
     await customRows.last().press('Enter');
     await expect(custom.getByRole('alert')).toHaveText('This value is already in the list.');
     await custom.getByRole('button', { name: 'Cancel', exact: true }).click();
-    await custom.getByRole('button', { name: 'Bulk import' }).click();
-    const customImport = custom.getByRole('textbox', { name: 'Bulk import' });
+    await custom.getByRole('button', { name: 'Bulk Import' }).click();
+    const customImport = custom.getByRole('textbox', { name: 'Bulk Import' });
     await customImport.fill('tls://9.9.9.9,https://resolver.example/dns-query');
     await custom.getByRole('button', { name: 'Confirm', exact: true }).click();
     await expect(customImport).toHaveAttribute('aria-invalid', 'true');
@@ -279,21 +279,21 @@ for (const mobile of [false, true]) {
       await expect(networks).toHaveAttribute('aria-selected', 'true');
       await expect(count).toBeVisible();
       await expect(count).toHaveText('0');
-      await page.getByRole('button', { name: 'New profile', exact: true }).click();
+      await page.getByRole('button', { name: 'New Profile', exact: true }).click();
     } else {
       await page.getByRole('button', { name: 'Back to App', exact: true }).click();
-      await page.getByRole('navigation').getByRole('button', { name: 'Network profiles', exact: true }).click();
+      await page.getByRole('navigation').getByRole('button', { name: 'Network Profiles', exact: true }).click();
       const header = page.getByRole('main').locator('.phead').filter({
-        has: page.getByRole('heading', { level: 1, name: /^Network profiles\b/ }),
+        has: page.getByRole('heading', { level: 1, name: /^Network Profiles\b/ }),
       });
       await header.getByRole('button', { name: 'Add', exact: true }).click();
     }
-    const profile = page.getByRole('dialog', { name: 'New network profile' });
+    const profile = page.getByRole('dialog', { name: 'New Network Profile' });
     const addRow = profile.getByRole('button', { name: 'Add', exact: true }).first();
     const saveProfile = profile.getByRole('button', { name: 'Save', exact: true });
     await profile.getByRole('textbox', { name: 'Name', exact: true }).pressSequentially('Office');
     await addRow.click();
-    const wifi = profile.getByRole('textbox', { name: 'Wi-Fi names' });
+    const wifi = profile.getByRole('textbox', { name: 'Wi-Fi Names' });
     await wifi.pressSequentially('  Office Wi-Fi  ');
     await wifi.press('Enter');
     await addRow.click();

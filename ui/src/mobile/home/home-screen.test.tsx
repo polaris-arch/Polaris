@@ -1285,7 +1285,7 @@ describe('⑨–⑫ 出口控制、检测与规则统计的当前呈现契约', 
     const panel = html.slice(html.indexOf('class="h-control-panel"'), html.indexOf('data-home-card="unlock-detection"'));
     expect(panel).toContain('mobileHome.currentSpeedTest');
     expect(panel).toContain('mobileHome.allSpeedTestBusy');
-    expect(panel).toContain('aria-label="View details about mobileHome.latencyLabel"');
+    expect(panel).toContain('aria-label="View Details About mobileHome.latencyLabel"');
     expect(panel).not.toContain('connect first');
     expect(panel).toContain('role="alert"');
   });
@@ -1307,7 +1307,7 @@ describe('⑨–⑫ 出口控制、检测与规则统计的当前呈现契约', 
     const measured = stopped(85);
     expect(measured).toContain('data-measurement-state="success"');
     expect(measured).toContain('85 ms');
-    expect(measured).toContain('aria-label="View details about mobileHome.latencyLabel"');
+    expect(measured).toContain('aria-label="View Details About mobileHome.latencyLabel"');
     expect(measured).toMatch(/<button[^>]*disabled=""[^>]*>mobileHome\.currentSpeedTest<\/button>/);
     expect(stopped(null)).toContain('data-measurement-state="failed"');
     expect(stopped(null)).toContain('nodes.timeout');

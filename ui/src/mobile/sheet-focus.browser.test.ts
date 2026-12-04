@@ -512,7 +512,7 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('shared sheet focus in
       expect(await menu.locator('.mn-sheet').evaluate(sheet =>
         Math.abs(sheet.getBoundingClientRect().bottom - sheet.parentElement!.getBoundingClientRect().bottom),
       )).toBeLessThanOrEqual(1);
-      await menu.getByRole('button', { name: 'Add proxy node' }).click();
+      await menu.getByRole('button', { name: 'Add Proxy Node' }).click();
       const form = page.getByRole('dialog', { name: 'Add Node' });
       await form.waitFor();
       expect(await form.locator('button[data-ios-page-action="close"]').evaluate(button => button.getClientRects().length)).toBe(1);
@@ -569,7 +569,7 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('shared sheet focus in
       expect(await actions.evaluate(slot => slot.getClientRects().length)).toBe(0);
       await perform(traffic.id, 'add');
       const form = page.getByRole('dialog', { name: 'New Rule' });
-      await form.getByText('Traffic routing', { exact: true }).waitFor();
+      await form.getByText('Traffic Routing', { exact: true }).waitFor();
       const formClose = await request(traffic.id, 'close');
       expect(await present(formClose.id)).toBe(true);
       await perform(formClose.id, 'close');
@@ -603,7 +603,7 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('shared sheet focus in
       const afterDnsMenu = await request(dnsMenuClose.id);
       expect(await present(afterDnsMenu.id)).toBe(true);
       await perform(afterDnsMenu.id, 'add');
-      await form.getByText('DNS resolution', { exact: true }).waitFor();
+      await form.getByText('DNS Resolution', { exact: true }).waitFor();
       const dnsClose = await request(afterDnsMenu.id, 'close');
       expect(await present(dnsClose.id)).toBe(true);
       await perform(dnsClose.id, 'close');
@@ -620,7 +620,7 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('shared sheet focus in
       expect(await form.count()).toBe(0);
       expect(await present(trafficAgain.id)).toBe(true);
       await perform(trafficAgain.id, 'add');
-      await form.getByText('Traffic routing', { exact: true }).waitFor();
+      await form.getByText('Traffic Routing', { exact: true }).waitFor();
       const trafficClose = await request(trafficAgain.id, 'close');
       expect(await present(trafficClose.id)).toBe(true);
       await perform(trafficClose.id, 'close');
@@ -696,8 +696,8 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('shared sheet focus in
 
       let previous = afterApps.id;
       for (const [detail, heading, formName] of [
-        ['dns-servers', 'DNS Servers', 'Add DNS server'],
-        ['dns-groups', 'Server Groups', 'Add DNS server group'],
+        ['dns-servers', 'DNS Servers', 'Add DNS Server'],
+        ['dns-groups', 'Server Groups', 'Add DNS Server Group'],
       ]) {
         await page.evaluate(detail => (window as any).__nativeTabs.go('rules', detail), detail);
         const head = page.locator('.mr-head[data-ios-page-layer]');
@@ -739,16 +739,16 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('shared sheet focus in
       await dnsTab.waitFor();
       expect(await dnsTab.getAttribute('aria-selected')).toBe('true');
       await networksTab.click();
-      const scenesAdd = actions.getByRole('button', { name: 'New profile', exact: true });
-      const scenesForm = page.getByRole('dialog', { name: 'New network profile', exact: true });
-      await page.getByText('Network profiles', { exact: true }).first().waitFor();
+      const scenesAdd = actions.getByRole('button', { name: 'New Profile', exact: true });
+      const scenesForm = page.getByRole('dialog', { name: 'New Network Profile', exact: true });
+      await page.getByText('Network Profiles', { exact: true }).first().waitFor();
       expect(await networksTab.getAttribute('aria-selected')).toBe('true');
       expect(await dnsTab.getAttribute('aria-selected')).toBe('false');
       expect(await page.locator('.m-shell').getAttribute('data-navigation')).toBe('native');
       expect(await page.locator('.mr-head[data-ios-page-layer]').count()).toBe(0);
       expect(await actions.locator('button').count()).toBe(1);
       const scenes = await request(previous, 'add', 1);
-      expect(scenes.items).toEqual([{ kind: 'add', label: 'New profile', disabled: false }]);
+      expect(scenes.items).toEqual([{ kind: 'add', label: 'New Profile', disabled: false }]);
       expect(await scenesAdd.count()).toBe(1);
       expect(await present(scenes.id)).toBe(true);
       expect(await scenesAdd.count()).toBe(0);
@@ -786,7 +786,7 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('shared sheet focus in
 
       const editScene = page.getByRole('button', { name: 'Edit Test network 1', exact: true });
       await editScene.click();
-      const editor = page.getByRole('dialog', { name: 'Edit network profile', exact: true });
+      const editor = page.getByRole('dialog', { name: 'Edit Network Profile', exact: true });
       const save = editor.getByRole('button', { name: 'Save', exact: true });
       const closeEditor = editor.getByRole('button', { name: 'Close', exact: true });
       await save.focus();

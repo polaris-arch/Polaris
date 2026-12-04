@@ -48,34 +48,34 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('N1 real component tra
     const page = await browser.newPage();
     try {
       await page.goto(origin + '/__n1');
-      await page.getByRole('button', { name: 'Generate key pair', exact: true }).click();
+      await page.getByRole('button', { name: 'Generate Key Pair', exact: true }).click();
       await page.locator('#nd-f-privateKey').fill('user-edited-private');
-      await page.getByRole('button', { name: 'Show public key', exact: true }).click();
+      await page.getByRole('button', { name: 'Show Public Key', exact: true }).click();
       await page.evaluate(() => (window as any).__n1.requests[1].resolve({ privateKey: 'unused', publicKey: 'new-public' }));
-      await page.waitForFunction(() => (document.querySelector('[aria-label="Client public key"]') as HTMLInputElement)?.value === 'new-public');
+      await page.waitForFunction(() => (document.querySelector('[aria-label="Client Public Key"]') as HTMLInputElement)?.value === 'new-public');
       await page.evaluate(() => {
         (window as any).__n1.requests[0].resolve({ privateKey: 'stale-private', publicKey: 'stale-public' });
         return new Promise(resolve => requestAnimationFrame(() => resolve(null)));
       });
       expect(await page.locator('#nd-f-privateKey').inputValue()).toBe('user-edited-private');
-      expect(await page.getByLabel('Client public key', { exact: true }).inputValue()).toBe('new-public');
+      expect(await page.getByLabel('Client Public Key', { exact: true }).inputValue()).toBe('new-public');
     } finally { await page.close(); }
   });
   it('reset and unmount invalidate the prior draft even if the same protocol reopens', async () => {
     const page = await browser.newPage();
     try {
       await page.goto(origin + '/__n1');
-      await page.getByRole('button', { name: 'Generate key pair', exact: true }).click();
+      await page.getByRole('button', { name: 'Generate Key Pair', exact: true }).click();
       await page.evaluate(() => (window as any).__n1.unmount());
       await page.getByText('Unmounted', { exact: true }).waitFor();
       await page.evaluate(() => (window as any).__n1.reset());
-      await page.getByRole('button', { name: 'Generate key pair', exact: true }).waitFor();
+      await page.getByRole('button', { name: 'Generate Key Pair', exact: true }).waitFor();
       await page.evaluate(() => {
         (window as any).__n1.requests[0].resolve({ privateKey: 'stale-private', publicKey: 'stale-public' });
         return new Promise(resolve => requestAnimationFrame(() => resolve(null)));
       });
       expect(await page.locator('#nd-f-privateKey').inputValue()).toBe('');
-      expect(await page.getByLabel('Client public key', { exact: true }).inputValue()).toBe('');
+      expect(await page.getByLabel('Client Public Key', { exact: true }).inputValue()).toBe('');
     } finally { await page.close(); }
   });
 

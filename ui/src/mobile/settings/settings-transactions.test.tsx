@@ -89,7 +89,7 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('N1 real component tra
     try {
       await page.goto(origin + '/__n1?mode=dns');
       expect(await page.locator('[data-setting="takeover-system-dns"]').count()).toBe(0);
-      const help = page.locator('[data-setting="race-custom-list"]').getByRole('button', { name: /^View details about / });
+      const help = page.locator('[data-setting="race-custom-list"]').getByRole('button', { name: /^View Details About / });
       expect(await page.getByText(invalidUpstream, { exact: true }).count()).toBe(0);
       await help.tap();
       const details = page.getByRole('dialog');
@@ -197,7 +197,7 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('N1 real component tra
     const page=await browser.newPage();
     try{
       await page.goto(origin+'/__n1?mode=update');
-      await page.getByRole('button',{name:'Check for updates',exact:true}).click();
+      await page.getByRole('button',{name:'Check for Updates',exact:true}).click();
       await page.getByRole('button',{name:'Download',exact:true}).click();
       await page.waitForFunction(()=>(window as any).__n1.downloads?.length===1);
       await page.evaluate(()=>{const t=(window as any).__n1;t.downloads[0].reject(new Error('download rejected'));});
