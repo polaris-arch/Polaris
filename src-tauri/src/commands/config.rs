@@ -1605,8 +1605,8 @@ pub(crate) static PRIVACY_MODE: AtomicBool = AtomicBool::new(false);
 // Serializes validation, password replacement, mode transition and its event.
 static PRIVACY_TRANSITION: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
-/// 最后一次用户交互的墙钟时间（Unix 毫秒），闲置上锁据此判定。移动端初值 0，冷启动第一次判定即上锁；
-/// 桌面在 setup 时写为 now（冷启动不上锁）。用 `SystemTime` 不用 `Instant`：后者在设备休眠时停表。
+/// 最后一次用户交互的墙钟时间（Unix 毫秒），闲置上锁据此判定。初值 0：开关已开时五端冷启动第一次判定
+/// 即上锁（P-D1）。用 `SystemTime` 不用 `Instant`：后者在设备休眠时停表。
 pub(crate) static LAST_ACTIVE_MS: AtomicU64 = AtomicU64::new(0);
 
 /// 闲置上锁阈值，与 `ui/src/domain/privacy.ts` 的 `IDLE_PRIVACY_LOCK_MS` 同值，改一处须同步另一处。
@@ -2495,7 +2495,7 @@ pub async fn privacy_auth_method(
     state: State<'_, AppRuntime>,
 ) -> Result<ApiResponse<Value>, ()> {
     let config = state.config();
-    let method = match auth_method(&app, config).await {
+    let mut method = match auth_method(&app, config).await {
         Ok(method) => method,
         Err(e) => {
             return Ok(ApiResponse::err_with_code(
@@ -2511,17 +2511,29 @@ pub async fn privacy_auth_method(
                 "PRIVACY_STATE_UNAVAILABLE",
             ));
         };
-        if PRIVACY_MODE.load(Ordering::Relaxed) {
-            match set_value_with_ua_invalidation(config, "autoPrivacyMode", json!(false)) {
-                Ok((_, cfg, changed)) => {
-                    if changed {
-                        broadcast_config_changed(&app, &cfg);
+        let locked = PRIVACY_MODE.load(Ordering::Relaxed);
+        match no_credential_release_due(config, locked) {
+            Ok(true) => {
+                match set_value_with_ua_invalidation(config, "autoPrivacyMode", json!(false)) {
+                    Ok((_, cfg, changed)) => {
+                        if changed {
+                            broadcast_config_changed(&app, &cfg);
+                        }
                     }
+                    Err(e) => return Ok(config_store_error(e)),
                 }
-                Err(e) => return Ok(config_store_error(e)),
+                if set_privacy_mode_core(&PRIVACY_MODE, false, true) == Ok(true) {
+                    emit_privacy_transition(&app, false);
+                }
             }
-            if set_privacy_mode_core(&PRIVACY_MODE, false, true) == Ok(true) {
-                emit_privacy_transition(&app, false);
+            // 已锁而锁内复核出 App 密码：按 `Password` 返回，遮罩切到密码框。
+            Ok(false) if locked => method = Method::Password,
+            Ok(false) => {}
+            Err(e) => {
+                return Ok(ApiResponse::err_with_code(
+                    e,
+                    "PRIVACY_CREDENTIAL_UNAVAILABLE",
+                ))
             }
         }
     }
@@ -2533,6 +2545,12 @@ pub async fn privacy_auth_method(
     Ok(ApiResponse::ok(
         json!({ "method": method, "biometry": biometry }),
     ))
+}
+
+/// P-R1 在临界区内的复核：已锁，且此刻仍没有 App 密码，才关开关解锁。`method` 在锁外判定，判定期间
+/// 用户可能已设了 App 密码并上锁，不复核就会免密解锁一次。`has_password_core` 只读本地文件，可在锁内调。
+fn no_credential_release_due(config: &ConfigManager, locked: bool) -> Result<bool, String> {
+    Ok(locked && !has_password_core(config)?)
 }
 
 /// `PRIVACY_AUTHENTICATE`：发起系统认证（锁屏解锁与开关认证共用）。`reason` 只是提示文字，结果由
@@ -2547,26 +2565,55 @@ pub async fn privacy_authenticate(
     state: State<'_, AppRuntime>,
     reason: String,
 ) -> Result<ApiResponse<Value>, ()> {
-    if let Err(e) = privacy_auth::authenticate(&app, &reason).await {
-        return Ok(ApiResponse::err_with_code("系统认证未通过", e.code()));
-    }
-    let Ok(_transition) = PRIVACY_TRANSITION.lock() else {
-        return Ok(ApiResponse::err_with_code(
-            "隐私锁状态不可用",
-            "PRIVACY_STATE_UNAVAILABLE",
+    let result = system_unlock_core(
+        state.config(),
+        privacy_auth::available(&app).await,
+        privacy_auth::authenticate(&app, &reason),
+        || emit_privacy_transition(&app, false),
+    )
+    .await;
+    Ok(match result {
+        Ok(()) => ApiResponse::ok(json!({ "ok": true })),
+        Err((message, code)) => ApiResponse::err_with_code(message, code),
+    })
+}
+
+/// [`privacy_authenticate`] 的核心，拆出来便于单测（同 [`password_unlock_core`]）。错误带码返回 `(message, code)`。
+///
+/// 入口先看 `available`（[`privacy_auth::available`] 的结果，即 `method == System`），不可用时直接拒绝：
+/// 不调系统认证、不改锁定态、不删 App 密码。Linux 空密码账户（`passwd -S` 为 `NP`）上 polkit 经 PAM
+/// `nullok` 无需输入即放行，不先判就成了空密码解锁并删掉 App 密码。Windows 空密码账户识别后、移动端与
+/// macOS 没有设备密码时，`available` 同样为 false。`authenticate` 只在可用时才被 await；`on_unlock`
+/// 在临界区内、锁定态确实翻转后调用。
+async fn system_unlock_core(
+    config: &ConfigManager,
+    available: bool,
+    authenticate: impl std::future::Future<Output = Result<(), privacy_auth::AuthError>>,
+    on_unlock: impl FnOnce(),
+) -> Result<(), (&'static str, &'static str)> {
+    if !available {
+        return Err((
+            "系统认证不可用",
+            privacy_auth::AuthError::Unavailable.code(),
         ));
-    };
+    }
+    authenticate
+        .await
+        .map_err(|e| ("系统认证未通过", e.code()))?;
+    let _transition = PRIVACY_TRANSITION
+        .lock()
+        .map_err(|_| ("隐私锁状态不可用", "PRIVACY_STATE_UNAVAILABLE"))?;
     LAST_ACTIVE_MS.store(
         crate::runtime::subscription_scheduler::now_ms(),
         Ordering::Relaxed,
     );
     if set_privacy_mode_core(&PRIVACY_MODE, false, true) == Ok(true) {
-        emit_privacy_transition(&app, false);
+        on_unlock();
     }
-    if let Err(e) = set_password_core(state.config(), "", false) {
+    if let Err(e) = set_password_core(config, "", false) {
         log::warn!("系统认证成功后删除 App 密码失败: {e:?}");
     }
-    Ok(ApiResponse::ok(json!({ "ok": true })))
+    Ok(())
 }
 
 /// `PRIVACY_TOUCH`：前端上报最后交互时间。写入 `max(旧值, min(at_ms, now))`，不接受未来时间。不打日志。

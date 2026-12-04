@@ -76,7 +76,10 @@ async fn check_authorization() -> Result<(), AuthError> {
         )
         .await;
     let (authorized, challenge, details): (bool, bool, HashMap<String, String>) = match reply {
-        Ok(message) => message.body().deserialize().map_err(|_| AuthError::Failed)?,
+        Ok(message) => message
+            .body()
+            .deserialize()
+            .map_err(|_| AuthError::Failed)?,
         // action 未注册（例如 policy 文件被删）：确定性不可用。
         Err(zbus::Error::MethodError(name, Some(description), _))
             if name.as_str() == "org.freedesktop.PolicyKit1.Error.Failed"
@@ -93,9 +96,7 @@ async fn check_authorization() -> Result<(), AuthError> {
     let dismissed = details.contains_key("polkit.dismissed");
     let result = classify_polkit(authorized, challenge, dismissed);
     if result.is_err() {
-        log::warn!(
-            "polkit 认证未通过: challenge={challenge} dismissed={dismissed}"
-        );
+        log::warn!("polkit 认证未通过: challenge={challenge} dismissed={dismissed}");
     }
     result
 }

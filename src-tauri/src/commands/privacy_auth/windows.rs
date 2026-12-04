@@ -18,11 +18,13 @@ use windows_sys::Win32::Security::Credentials::{
     CREDUI_MAX_USERNAME_LENGTH, CRED_PACK_PROTECTED_CREDENTIALS,
 };
 use windows_sys::Win32::Security::{
-    CopySid, EqualSid, GetLengthSid, GetTokenInformation, LogonUserW, LookupAccountNameW, TokenUser,
-    LOGON32_LOGON_INTERACTIVE, LOGON32_PROVIDER_DEFAULT, SID_NAME_USE, TOKEN_QUERY, TOKEN_USER,
+    CopySid, EqualSid, GetLengthSid, GetTokenInformation, LogonUserW, LookupAccountNameW,
+    TokenUser, LOGON32_LOGON_INTERACTIVE, LOGON32_PROVIDER_DEFAULT, SID_NAME_USE, TOKEN_QUERY,
+    TOKEN_USER,
 };
 use windows_sys::Win32::System::Com::CoTaskMemFree;
 use windows_sys::Win32::System::Threading::{GetCurrentProcess, OpenProcessToken};
+use windows_sys::Win32::System::WindowsProgramming::{GetComputerNameW, MAX_COMPUTERNAME_LENGTH};
 
 use super::{classify_hello, classify_logon, AuthError};
 
@@ -78,7 +80,8 @@ fn authenticate_blocking(hwnd: *mut c_void, reason: &str) -> Result<(), AuthErro
     let verification = factory::<UserConsentVerifier, IUserConsentVerifierInterop>()
         .and_then(|interop| unsafe {
             // SAFETY: hwnd 是仍存活的主窗口句柄或空；接口不保存句柄。
-            interop.RequestVerificationForWindowAsync(windows::Win32::Foundation::HWND(hwnd), &message)
+            interop
+                .RequestVerificationForWindowAsync(windows::Win32::Foundation::HWND(hwnd), &message)
         })
         .or_else(|_| UserConsentVerifier::RequestVerificationAsync(&message))
         .and_then(|operation| operation.get());
@@ -133,8 +136,11 @@ fn credential_prompt(hwnd: *mut c_void, reason: &str) -> Result<(), AuthError> {
     let mut user = [0u16; CREDUI_MAX_USERNAME_LENGTH as usize + 1];
     let mut domain = [0u16; CREDUI_MAX_DOMAIN_TARGET_LENGTH as usize + 1];
     let mut password = [0u16; CREDUI_MAX_PASSWORD_LENGTH + 1];
-    let (mut user_len, mut domain_len, mut password_len) =
-        (user.len() as u32, domain.len() as u32, password.len() as u32);
+    let (mut user_len, mut domain_len, mut password_len) = (
+        user.len() as u32,
+        domain.len() as u32,
+        password.len() as u32,
+    );
     // SAFETY: buffer/size 来自上面成功的凭据框调用；三个输出缓冲区的长度如实传入。
     let unpacked = unsafe {
         CredUnPackAuthenticationBufferW(
@@ -161,7 +167,12 @@ fn credential_prompt(hwnd: *mut c_void, reason: &str) -> Result<(), AuthError> {
         Err(AuthError::Failed)
     };
     // SAFETY: password 是本函数的栈数组。
-    unsafe { wipe(password.as_mut_ptr().cast(), std::mem::size_of_val(&password)) };
+    unsafe {
+        wipe(
+            password.as_mut_ptr().cast(),
+            std::mem::size_of_val(&password),
+        )
+    };
     result
 }
 
@@ -210,13 +221,17 @@ fn verify(user: &[u16], domain: &[u16], password: &[u16]) -> Result<(), AuthErro
         Err(unsafe { GetLastError() })
     };
     let current = process_user_sid();
-    let same_user = match logon {
+    let (same_user, local) = match logon {
         Ok(()) => {
             // SAFETY: LogonUserW 成功时 token 是本函数独占的有效句柄。
             let token = unsafe { OwnedHandle::from_raw_handle(token) };
-            sid_matches(current.as_deref(), token_user_sid(token.as_raw_handle()).as_deref())
+            let same_user = sid_matches(
+                current.as_deref(),
+                token_user_sid(token.as_raw_handle()).as_deref(),
+            );
+            (same_user, false)
         }
-        // 空密码被策略拒绝时拿不到令牌，按输入的账户名查 SID 比对。
+        // 空密码被拒时拿不到令牌，按输入的账户名查 SID 比对，并看它是不是本机账户（1327 只对本机账户成立）。
         Err(_) if blank => {
             let account: Vec<u16> = if domain[0] != 0 {
                 let end = |s: &[u16]| s.iter().position(|&c| c == 0).unwrap_or(s.len());
@@ -230,11 +245,16 @@ fn verify(user: &[u16], domain: &[u16], password: &[u16]) -> Result<(), AuthErro
             } else {
                 user.to_vec()
             };
-            sid_matches(current.as_deref(), account_sid(&account).as_deref())
+            let found = account_sid(&account);
+            let same_user = sid_matches(
+                current.as_deref(),
+                found.as_ref().map(|(sid, _)| sid.as_slice()),
+            );
+            (same_user, found.is_some_and(|(_, local)| local))
         }
-        Err(_) => false,
+        Err(_) => (false, false),
     };
-    let result = classify_logon(logon, same_user, blank);
+    let result = classify_logon(logon, same_user, blank, local);
     if let Err(error) = &result {
         log::warn!(
             "Windows 账户密码校验未通过: {:?} {}",
@@ -274,7 +294,16 @@ fn token_user_sid(token: HANDLE) -> Option<Vec<usize>> {
         return None;
     }
     let mut storage = vec![0usize; (size as usize).div_ceil(std::mem::size_of::<usize>())];
-    if unsafe { GetTokenInformation(token, TokenUser, storage.as_mut_ptr().cast(), size, &mut size) } == 0 {
+    if unsafe {
+        GetTokenInformation(
+            token,
+            TokenUser,
+            storage.as_mut_ptr().cast(),
+            size,
+            &mut size,
+        )
+    } == 0
+    {
         return None;
     }
     // 拷出 SID 本身，与 account_sid 的结果同构（TOKEN_USER 里只是指向同一缓冲区的指针）。
@@ -287,7 +316,8 @@ fn token_user_sid(token: HANDLE) -> Option<Vec<usize>> {
     }
 }
 
-fn account_sid(account: &[u16]) -> Option<Vec<usize>> {
+/// 账户名 → (SID, 是否本机账户)。本机账户的引用域就是本机 NetBIOS 名；域账户、取不到本机名时为 false。
+fn account_sid(account: &[u16]) -> Option<(Vec<usize>, bool)> {
     let mut sid = vec![0usize; 16]; // SECURITY_MAX_SID_SIZE = 68 字节
     let mut sid_size = std::mem::size_of_val(sid.as_slice()) as u32;
     let mut domain = [0u16; CREDUI_MAX_DOMAIN_TARGET_LENGTH as usize + 1];
@@ -305,7 +335,15 @@ fn account_sid(account: &[u16]) -> Option<Vec<usize>> {
             &mut kind,
         )
     } != 0;
-    found.then_some(sid)
+    if !found {
+        return None;
+    }
+    let mut computer = [0u16; MAX_COMPUTERNAME_LENGTH as usize + 1];
+    let mut computer_len = computer.len() as u32;
+    // SAFETY: 输出缓冲区长度如实传入；成功时 computer_len 为不含结尾 0 的字符数。
+    let local = unsafe { GetComputerNameW(computer.as_mut_ptr(), &mut computer_len) } != 0
+        && domain[..domain_len as usize] == computer[..computer_len as usize];
+    Some((sid, local))
 }
 
 /// 用 volatile 写清零，免得编译器把「写完不再读」的清零优化掉（`SecureZeroMemory` 的做法）。

@@ -61,9 +61,8 @@ pub(crate) async fn available(app: &AppHandle) -> bool {
 fn macos_available() -> bool {
     use objc2_local_authentication::{LAContext, LAError, LAPolicy};
     // SAFETY: 新建的 LAContext 只在本函数内使用，canEvaluatePolicy 不弹任何界面。
-    let result = unsafe {
-        LAContext::new().canEvaluatePolicy_error(LAPolicy::DeviceOwnerAuthentication)
-    };
+    let result =
+        unsafe { LAContext::new().canEvaluatePolicy_error(LAPolicy::DeviceOwnerAuthentication) };
     result.map_or_else(|error| error.code() != LAError::PasscodeNotSet.0, |()| true)
 }
 
@@ -170,15 +169,23 @@ fn classify_hello(result: i32) -> Result<(), AuthError> {
 /// Windows 第二级：`LogonUserW` 的结果（失败时为 Win32 错误码）→ 认证结果。
 ///
 /// - `same_user`：凭据所属账户与本进程用户的 SID 一致；不一致一律拒绝，防止输入别的账户。
-/// - `blank`：提交的密码为空。当前账户空密码时登录成功，或被「限制空密码登录」策略拒绝
-///   （`ERROR_ACCOUNT_RESTRICTION` 1327），都说明账户没有凭据，判为不可用（§4.0）。
+/// - `blank`：提交的密码为空。当前账户空密码时登录成功，说明账户没有凭据，判为不可用（§4.0）。
+/// - `local`：账户属于本机账户库（不是域账户）。`ERROR_ACCOUNT_RESTRICTION`（1327）是通用的账户限制码，
+///   只有「Limit local account use of blank passwords to console logon only」这条只管本机账户的策略
+///   才能说明是空密码，所以只在本机账户提交空密码时判为不可用，其余按失败处理。
 /// - 其余（`ERROR_LOGON_FAILURE` 1326 密码错等）算失败；不自动重试，每次输错都计入账户锁定。
 #[cfg(any(windows, test))]
-fn classify_logon(logon: Result<(), u32>, same_user: bool, blank: bool) -> Result<(), AuthError> {
+fn classify_logon(
+    logon: Result<(), u32>,
+    same_user: bool,
+    blank: bool,
+    local: bool,
+) -> Result<(), AuthError> {
     const ERROR_ACCOUNT_RESTRICTION: u32 = 1327;
     match logon {
         _ if !same_user => Err(AuthError::Failed),
-        Ok(()) | Err(ERROR_ACCOUNT_RESTRICTION) if blank => Err(AuthError::Unavailable),
+        Ok(()) if blank => Err(AuthError::Unavailable),
+        Err(ERROR_ACCOUNT_RESTRICTION) if blank && local => Err(AuthError::Unavailable),
         Ok(()) => Ok(()),
         Err(_) => Err(AuthError::Failed),
     }

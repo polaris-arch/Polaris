@@ -167,6 +167,43 @@ fn system_method_rejects_password_unlock() {
     );
 }
 
+/// H1：系统认证不可用（如 Linux `NP` 账户，polkit 经 `nullok` 会无输入放行）时直接拒绝：不发起系统认证、
+/// 不删 App 密码、不解锁。
+#[tokio::test]
+async fn unavailable_system_auth_is_rejected_before_authenticating() {
+    let dir = temp_dir("system-unavailable");
+    let mgr = ConfigManager::new(dir.clone());
+    set_password_core(&mgr, "pw", false).unwrap();
+    let called = AtomicBool::new(false);
+    let result = system_unlock_core(
+        &mgr,
+        false,
+        async {
+            called.store(true, Ordering::Relaxed);
+            Ok(())
+        },
+        || panic!("不可用时不得解锁"),
+    )
+    .await;
+    assert_eq!(
+        result.map_err(|(_, code)| code),
+        Err("PRIVACY_SYSTEM_AUTH_UNAVAILABLE")
+    );
+    assert!(!called.load(Ordering::Relaxed), "不可用时不得发起系统认证");
+    assert!(has_password_core(&mgr).unwrap(), "App 密码必须仍在");
+}
+
+/// L3：P-R1 进锁后复核，已锁且此刻没有 App 密码才放行；判定期间设了密码就不免密解锁。
+#[test]
+fn no_credential_release_rechecks_password_inside_lock() {
+    let dir = temp_dir("no-credential-release");
+    let mgr = ConfigManager::new(dir.clone());
+    assert_eq!(no_credential_release_due(&mgr, false), Ok(false));
+    assert_eq!(no_credential_release_due(&mgr, true), Ok(true));
+    set_password_core(&mgr, "pw", false).unwrap();
+    assert_eq!(no_credential_release_due(&mgr, true), Ok(false));
+}
+
 #[test]
 fn scrypt_hash_never_enters_config_object() {
     // 架构级隔离：scrypt 哈希存独立 privacy-lock.json，**从不进 config 对象** → 前端出口天然无从泄漏

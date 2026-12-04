@@ -997,13 +997,6 @@ pub fn run() {
             // 传输层 client 建不起来 = 网络栈残缺 → 报错退出（? 冒泡给 setup），不带病硬跑。
             let app_runtime = AppRuntime::new(config_dir)?;
 
-            // 桌面冷启动不上锁（P-D1）：闲置从进程启动算起。移动端保持 0，冷启动第一次判定即上锁。
-            #[cfg(desktop)]
-            commands::config::LAST_ACTIVE_MS.store(
-                runtime::subscription_scheduler::now_ms(),
-                Ordering::Relaxed,
-            );
-
             // 把现役内核路径注入 UpdaterRuntime（版本读取的探测目标）。Android / iOS 的内核不是
             // 独立可执行文件，没有可探测的对象。这里只取路径，整文件哈希留给首次起核。
             #[cfg(desktop)]

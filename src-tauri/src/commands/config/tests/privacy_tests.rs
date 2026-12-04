@@ -121,7 +121,7 @@ fn resolve_method_table() {
     assert_eq!(resolve_method(false, false), Method::None);
 }
 
-/// 闲置判定：开关开、未锁、满阈值才上锁；移动端初值 0 使冷启动第一次判定即上锁。
+/// 闲置判定：开关开、未锁、满阈值才上锁；初值 0 使五端冷启动第一次判定即上锁（P-D1）。
 #[test]
 fn idle_lock_due_rules() {
     let now = 1_000 * PRIVACY_IDLE_LOCK_MS;
