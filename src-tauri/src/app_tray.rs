@@ -1333,11 +1333,25 @@ pub(crate) fn run_menu_action(app: &tauri::AppHandle, action: MenuAction) {
         }
         MenuAction::Lock => {
             let app = app.clone();
-            tauri::async_runtime::spawn_blocking(move || {
+            tauri::async_runtime::spawn(async move {
                 let lang = i18n::app_lang(&app);
                 let state = app.state::<AppRuntime>();
-                let response = commands::config::config_set_privacy_mode(app.clone(), state, true);
-                notify_menu_response_failure(&app, lang, i18n::key::TRAY_LOCK_NOW, &response);
+                match commands::config::config_set_privacy_mode(app.clone(), state, true).await {
+                    Ok(response) => {
+                        notify_menu_response_failure(
+                            &app,
+                            lang,
+                            i18n::key::TRAY_LOCK_NOW,
+                            &response,
+                        );
+                    }
+                    Err(()) => notify_menu_action_error(
+                        &app,
+                        lang,
+                        i18n::key::TRAY_LOCK_NOW,
+                        &i18n::t(lang, i18n::key::NATIVE_UNKNOWN_ERROR),
+                    ),
+                }
             });
         }
         MenuAction::EnterLightweight => {

@@ -2281,25 +2281,44 @@ pub async fn config_get_privacy_mode(
 ///
 /// 未验证只能进入隐私模式；退出由 `privacy_unlock` 验证后在后端原子提交并广播。
 /// 供 UI（Logs/Connections 脱敏）与 log builder（隐私模式抬日志级别）联动。
-#[allow(
-    clippy::needless_pass_by_value,
-    reason = "Tauri IPC command owns its deserialized payload across the call"
-)]
+///
+/// R2：上锁前判定 `method`，`None` 时返回 `PRIVACY_NEEDS_CREDENTIAL` 不上锁——锁上后谁都解不开，
+/// 下一次 [`privacy_auth_method`] 还会按 R3 解锁并关掉开关。托盘、闲置计时、立即锁定都经这里。
 #[tauri::command]
-pub fn config_set_privacy_mode(
+pub async fn config_set_privacy_mode(
     app: AppHandle,
-    _state: State<'_, AppRuntime>,
+    state: State<'_, AppRuntime>,
     value: bool,
-) -> ApiResponse<()> {
+) -> Result<ApiResponse<()>, ()> {
+    if value {
+        match auth_method(&app, state.config()).await {
+            Ok(Method::None) => {
+                return Ok(ApiResponse::err_with_code(
+                    "需要设置系统锁屏或 Polaris 密码",
+                    "PRIVACY_NEEDS_CREDENTIAL",
+                ))
+            }
+            Ok(_) => {}
+            Err(e) => {
+                return Ok(ApiResponse::err_with_code(
+                    e,
+                    "PRIVACY_CREDENTIAL_UNAVAILABLE",
+                ))
+            }
+        }
+    }
     let Ok(_transition) = PRIVACY_TRANSITION.lock() else {
-        return ApiResponse::err_with_code("隐私锁状态不可用", "PRIVACY_STATE_UNAVAILABLE");
+        return Ok(ApiResponse::err_with_code(
+            "隐私锁状态不可用",
+            "PRIVACY_STATE_UNAVAILABLE",
+        ));
     };
     match set_privacy_mode_core(&PRIVACY_MODE, value, false) {
         Ok(true) => emit_privacy_transition(&app, value),
         Ok(false) => {}
-        Err(code) => return ApiResponse::err_with_code("请通过密码验证解锁", code),
+        Err(code) => return Ok(ApiResponse::err_with_code("请通过密码验证解锁", code)),
     }
-    ok_void()
+    Ok(ok_void())
 }
 
 /// 上游 `PRIVACY_HAS_PASSWORD`：是否设置了隐私密码（scrypt 文件存在或存量 legacy 键非空）。
