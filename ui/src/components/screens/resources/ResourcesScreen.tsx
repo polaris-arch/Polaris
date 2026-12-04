@@ -38,6 +38,7 @@ import { relativeTimeTextIso } from '@/lib/relative-time';
 import { categoryLabel } from '@/domain/rule-resource-catalog';
 import { resourceUpdateFeedback, resourceUpdateOutcome } from '@/domain/resource-update-outcome';
 import { cn } from '@/lib/utils';
+import { ResetIcon } from '@/components/Icons';
 import { toast } from '@/lib/error-handler';
 import { useConfirmTwice } from '@/lib/confirm-twice';
 import { useDialogStore } from '@/components/dialogs/dialog-store';
@@ -317,10 +318,7 @@ export function ResourcesScreen() {
             className={cn('btn ghost', armed === GEO_RESET_KEY && 'confirming')}
             onClick={handleResetBuiltin}
           >
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8}>
-              <path d="M4 4v6h6M20 20v-6h-6" />
-              <path d="M4 10a8 8 0 0114-3M20 14a8 8 0 01-14 3" />
-            </svg>
+            <ResetIcon />
             <span>
               {armed === GEO_RESET_KEY
                 ? t('resources.resetBuiltinConfirm')

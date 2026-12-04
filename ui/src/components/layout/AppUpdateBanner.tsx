@@ -136,7 +136,7 @@ export default function AppUpdateBanner() {
         aria-label={t('settings.update.bannerDismiss')}
       >
         <svg viewBox="0 0 24 24" width={14} fill="none" stroke="currentColor" strokeWidth={1.8}>
-          <path d="M18 6 6 18M6 6l12 12" />
+          <path d="M6 6l12 12M18 6L6 18" />
         </svg>
       </Button>
     </div>

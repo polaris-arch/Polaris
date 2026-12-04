@@ -165,7 +165,7 @@ export function MeshJoinDialogView({ onTsLogout, onWarpReregister, onWarpDeregis
           description={warpNode
             ? t('meshJoin.warpConfigured')
             : t('meshJoin.warpNew')}
-          icon={<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8}><path d="M13 2L4 14h6l-1 8 9-12h-6z" /></svg>}
+          icon={<JoinIcon />}
           onClick={() => go({ kind: 'warp', edit: !!warpNode })}
           actions={warpNode && (
             <>

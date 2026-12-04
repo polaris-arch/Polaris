@@ -926,7 +926,7 @@ export function LogsScreen() {
                 aria-expanded={exportMenuOpen}
               >
                 <svg viewBox="0 0 24 24" width="14" fill="none" stroke="currentColor" strokeWidth="1.8">
-                  <path d="M12 3v11M8 10l4 4 4-4M4 19h16" />
+                  <path d="M12 15V4M8 8l4-4 4 4M4 19h16" />
                 </svg>
                 <span>{t('logs.export')}</span>
                 <svg className="log-export-chevron" viewBox="0 0 24 24" width="12" fill="none" stroke="currentColor" strokeWidth="2">

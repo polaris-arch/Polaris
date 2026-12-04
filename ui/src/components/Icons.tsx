@@ -84,6 +84,13 @@ export const NavResourcesIcon = (p: IconProps) => (
   </svg>
 );
 
+/** Restore to the built-in state: one counterclockwise arrow, apart from the two-arrow refresh/update glyph. */
+export const ResetIcon = (p: IconProps) => (
+  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8} aria-hidden="true" focusable="false" {...p}>
+    <path d="M4 4v6h6M4 10a8 8 0 1 1 2.3 7.7" />
+  </svg>
+);
+
 export const NavConnectionsIcon = (p: IconProps) => (
   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8} {...p}>
     <path d="M3 12h4l3 7 4-14 3 7h4" />

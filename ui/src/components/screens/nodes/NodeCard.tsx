@@ -279,12 +279,7 @@ function NodeCardView({
         )}
         {isCurrent && <span className="nd-cur">{t('nodes.currentExit')}</span>}
         {isExit && !isCurrent && (
-          <span className="nd-cap exit">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.9}>
-              <path d="M9 21H5a2 2 0 01-2-2V5a2 2 0 012-2h4M16 17l5-5-5-5M21 12H9" />
-            </svg>
-            {t('nodes.exitCapableBadge')}
-          </span>
+          <span className="nd-cap exit">{t('nodes.exitCapableBadge')}</span>
         )}
         {/* 角标带上解释：「仅局域网」= 该组网节点没有公网出口（WG/WARP 关了「允许访问外网」/
             TS 没设 exitNode），只承载内网网段。原先这句解释挂在延迟位上且只提 WireGuard，
@@ -425,8 +420,7 @@ function NodeCardView({
               aria-label={t('nodes.clone')}
             >
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8}>
-                <rect x="9" y="9" width="11" height="11" rx="2" />
-                <path d="M5 15V5a2 2 0 012-2h10" />
+                <path d="M9 9h10v10H9zM5 15V5h10" />
               </svg>
             </button>
           )}

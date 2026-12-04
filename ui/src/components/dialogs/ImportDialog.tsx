@@ -348,7 +348,7 @@ export function ImportDialog({ instanceId, onAdded }: { instanceId: string; onAd
       className="entry-form-dlg"
       icon={
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8}>
-          <path d="M12 15V4M8 8l4-4 4 4M4 15v3a2 2 0 002 2h12a2 2 0 002-2v-3" />
+          <path d="M12 3v11M8 10l4 4 4-4M4 15v3a2 2 0 002 2h12a2 2 0 002-2v-3" />
         </svg>
       }
       footer={
@@ -467,7 +467,7 @@ export function ImportDialog({ instanceId, onAdded }: { instanceId: string; onAd
             }}
           >
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8}>
-              <path d="M12 15V4M8 8l4-4 4 4" />
+              <path d="M12 3v11M8 10l4 4 4-4" />
               <path d="M4 15v3a2 2 0 002 2h12a2 2 0 002-2v-3" />
             </svg>
             <div>{t('import.dropHere')}</div>

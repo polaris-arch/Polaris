@@ -121,7 +121,7 @@ export default function SettingsBackup({ config: _config }: SettingsBackupProps)
             disabled={busy || selectedArr.length === 0}
           >
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8}>
-              <path d="M12 3v11M8 10l4 4 4-4M4 19h16" />
+              <path d="M12 15V4M8 8l4-4 4 4M4 19h16" />
             </svg>
             <span>{t('settings.backup.exportSelected')}</span>
           </Button>
@@ -132,7 +132,7 @@ export default function SettingsBackup({ config: _config }: SettingsBackupProps)
             disabled={busy}
           >
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8}>
-              <path d="M12 15V4M8 8l4-4 4 4M4 19h16" />
+              <path d="M12 3v11M8 10l4 4 4-4M4 19h16" />
             </svg>
             <span>{t('settings.backup.import')}</span>
           </Button>

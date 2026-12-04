@@ -317,9 +317,6 @@ function WgForm({ instanceId, base }: { instanceId: string; base?: ServerConfig 
             />
           </div>
           <button type="button" className="btn ghost sm" onClick={onParse}>
-            <svg viewBox="0 0 24 24" width={14} fill="none" stroke="currentColor" strokeWidth={1.8}>
-              <path d="M9 15l6-6M8 8a3 3 0 10-3 3M16 16a3 3 0 103 3" />
-            </svg>
             <span>{t('wg.parse')}</span>
           </button>
           {confErr && <div className="wg-conf-err">{confErr}</div>}

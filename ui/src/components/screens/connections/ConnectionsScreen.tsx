@@ -1202,7 +1202,8 @@ export function ConnectionsScreen() {
                   onClick={() => void copyText(menu.subject!.value)}
                 >
                   <svg viewBox="0 0 24 24" width="15" fill="none" stroke="currentColor" strokeWidth="1.8">
-                    <path d="M9 9h10v10H9zM5 15V5h10" />
+                    <rect x="9" y="9" width="11" height="11" rx="2" />
+                    <path d="M5 15V5a2 2 0 012-2h10" />
                   </svg>
                   {t('connections.copySubject', {
                     type: t(`connections.ruleSubjects.${menu.subject.kind}`),

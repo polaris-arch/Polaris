@@ -1,5 +1,5 @@
 import type { ReactElement } from 'react';
-import { NavResourcesIcon, NavSettingsIcon } from '@/components/Icons';
+import { NavSettingsIcon, ResetIcon } from '@/components/Icons';
 import { fmtBytes } from '@/components/screens/shared/format';
 import { relativeTimeTextIso } from '@/lib/relative-time';
 import {
@@ -128,7 +128,7 @@ export function ResourcesSegment({
               disabled={updatingAll || loading || error || rowCount === 0}
               onClick={onUpdateAll}
             >
-              <NavResourcesIcon aria-hidden />
+              <RefreshIcon />
             </button>
             <button
               type="button"
@@ -136,7 +136,7 @@ export function ResourcesSegment({
               aria-label={resetLabel}
               onClick={onResetBuiltin}
             >
-              <RefreshIcon />
+              <ResetIcon />
               {resetConfirming && <span>{resetLabel}</span>}
             </button>
           </div>
