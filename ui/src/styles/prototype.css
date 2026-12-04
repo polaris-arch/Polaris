@@ -312,7 +312,8 @@ button{ font:inherit; cursor:pointer; color:inherit; border:0; background:none; 
 .btn.flow:active:not(:disabled){ background:hsl(var(--flow-pressed)); }
 .btn:disabled{ opacity:.5; pointer-events:none; }
 .btn.ghost{ border-color:transparent; color:hsl(var(--fg)); background:hsl(var(--surface-3)); }
-.btn.ghost:hover{ background:hsl(var(--surface-2)); }
+.btn.ghost:hover{ background:hsl(var(--fill-hover)); }
+@media (prefers-contrast:more){ .btn.ghost{ border-color:hsl(var(--control-edge)); } }
 .btn.sm{ padding:6px 10px; font-size:11.5px; }
 .btn:focus-visible{ outline:2px solid hsl(var(--ring)); outline-offset:2px; }
 .pill{ display:inline-flex; align-items:center; gap:4px; font-size:10.5px; font-weight:640;
