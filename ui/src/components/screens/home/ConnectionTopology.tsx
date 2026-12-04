@@ -7,7 +7,7 @@
  * 三处边界约束（issue #303 题 2 实证：原型无边界处理，真机下 tooltip/菜单溢出卡片）：
  *  - 右键菜单 clamp 在 .sankey-wrap 内（原型 showCtx:3770-3771 同款 Math.max(8, Math.min(...)) 语义）；
  *  - tooltip 同样 clamp + 近边翻转 —— 故不用原型 .sk-tip 的 transform:translate(-50%,-8px)（它无边界感知）；
- *  - 命中区经 hitBox 与视觉尺寸解耦（条细到 2px 仍可点/可右键）。
+ *  - 命中区经 hitBox 与视觉尺寸解耦（条细到 2px 仍可点/可右键）；节点名按文字自身外框命中。
  * .card 无 overflow:hidden（components.css:42），故 absolute 挂 wrap 即可，无需 Portal。
  *
  * 高亮：hover 与检索共用 collectLinkedIds 的 BFS 焦点集（上游-topology-search.md 选 A）。hover 临时优先，
@@ -174,8 +174,9 @@ function ConnectionTopologyView({ disconnected }: ConnectionTopologyProps) {
     if (hovered) {
       if (hovered.kind === 'node') focus = [hovered.id];
       else {
+        // 只取缎带的目标端：设备端连着每一条缎带，把它当焦点等于悬停整张图。
         const link = links.find((l) => l.id === hovered.id);
-        focus = link ? [link.source, link.target] : [];
+        focus = link ? [link.source === 'source' ? link.target : link.source] : [];
       }
     } else if (searching) {
       focus = searchMatches;
@@ -366,7 +367,10 @@ function ConnectionTopologyView({ disconnected }: ConnectionTopologyProps) {
                   clientY: e.clientY,
                 })
               }
-              onMouseLeave={() => setTip(null)}
+              onMouseLeave={() => {
+                setHovered(null);
+                setTip(null);
+              }}
             />
           ))}
 
@@ -381,6 +385,27 @@ function ConnectionTopologyView({ disconnected }: ConnectionTopologyProps) {
                 key={n.id}
                 className={cn('node', ruleable && 'dnode', n.recent && 'recent', isHl(n.id) && 'hl')}
                 transform={`translate(${n.x}, ${n.y})`}
+                onMouseEnter={() => setHovered({ kind: 'node', id: n.id })}
+                onMouseMove={(e) =>
+                  setTip({
+                    text: `${n.name} · ${n.value}${n.recent ? ` · ${t('home.recentTarget')}` : ''}`,
+                    clientX: e.clientX,
+                    clientY: e.clientY,
+                  })
+                }
+                onMouseLeave={() => {
+                  setHovered(null);
+                  setTip(null);
+                }}
+                onContextMenu={
+                  ruleable
+                    ? (e) => {
+                        e.preventDefault();
+                        openMenu(n.name, e.clientX, e.clientY);
+                      }
+                    : undefined
+                }
+                onClick={ruleable ? (e) => openMenu(n.name, e.clientX, e.clientY) : undefined}
                 {...(ruleable
                   ? {
                       tabIndex: 0,
@@ -410,36 +435,12 @@ function ConnectionTopologyView({ disconnected }: ConnectionTopologyProps) {
                   x={labelLeft ? -7 : NODE_WIDTH + 7}
                   y={n.height / 2 + 4}
                   textAnchor={labelLeft ? 'end' : 'start'}
-                  pointerEvents="none"
+                  pointerEvents="bounding-box"
                 >
                   {n.name}
                 </text>
-                {/* 命中区：透明矩形，尺寸与视觉条解耦（hitBox），覆盖标签侧——标签 pointer-events:none 会穿透 */}
-                <rect
-                  x={hb.x}
-                  y={hb.y}
-                  width={hb.width}
-                  height={hb.height}
-                  fill="transparent"
-                  onMouseEnter={() => setHovered({ kind: 'node', id: n.id })}
-                  onMouseMove={(e) =>
-                    setTip({
-                      text: `${n.name} · ${n.value}${n.recent ? ` · ${t('home.recentTarget')}` : ''}`,
-                      clientX: e.clientX,
-                      clientY: e.clientY,
-                    })
-                  }
-                  onMouseLeave={() => setTip(null)}
-                  onContextMenu={
-                    ruleable
-                      ? (e) => {
-                          e.preventDefault();
-                          openMenu(n.name, e.clientX, e.clientY);
-                        }
-                      : undefined
-                  }
-                  onClick={ruleable ? (e) => openMenu(n.name, e.clientX, e.clientY) : undefined}
-                />
+                {/* 命中区：透明矩形包住条两侧（hitBox），条细到 2px 仍点得中；事件挂在外层 g 上 */}
+                <rect x={hb.x} y={hb.y} width={hb.width} height={hb.height} fill="transparent" />
               </g>
             );
           })}

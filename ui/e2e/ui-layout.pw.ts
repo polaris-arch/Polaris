@@ -504,6 +504,23 @@ test('all desktop screens retain their layout across light/dark and RTL with no 
         await power.hover();
         await expect(power).toHaveCSS('background-color', hovered!);
         await page.mouse.move(0, 0);
+        // Hovering one ribbon lights only its target's path, and the highlight clears over empty canvas.
+        const links = page.locator('#topo-card .sankey .link');
+        await expect(links.first()).toBeAttached();
+        const onRibbon = await links.first().evaluate((path: SVGPathElement) => {
+          for (let f = 0.5; f > 0; f -= 0.05) {
+            const p = path.getPointAtLength(path.getTotalLength() * f).matrixTransform(path.getScreenCTM()!);
+            if (document.elementFromPoint(p.x, p.y) === path) return { x: p.x, y: p.y };
+          }
+          return null;
+        });
+        expect(onRibbon).not.toBeNull();
+        await page.mouse.move(onRibbon!.x, onRibbon!.y);
+        await expect(page.locator('#topo-card .sankey .link.hl')).toHaveCount(2);
+        const canvas = (await page.locator('#topo-card .sankey').boundingBox())!;
+        await page.mouse.move(canvas.x + 2, canvas.y + 2);
+        await expect(page.locator('#topo-card .sankey .link.hl')).toHaveCount(0);
+        await page.mouse.move(0, 0);
         await page.evaluate(() => window.__uiLayoutHarness.connection(false));
         await expect(power).toHaveAttribute('aria-pressed', 'false');
       }

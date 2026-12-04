@@ -116,8 +116,8 @@ function scaledBarHeight(value: number, scale: number): number {
 /* ── 命中区：与视觉尺寸解耦（issue303 题 2·②）── */
 /** 条随连接数反比缩水（50 连接时仅 2.6px），靶子太小右键戳不中 → 命中区不跟随视觉尺寸。 */
 const HIT_MIN_HEIGHT = 18;
-/** 向标签文字侧的横向延伸：标签 pointer-events:none，不覆盖则点域名会穿透。 */
-const HIT_LABEL_REACH = 96;
+/** 条两侧各留的横向余量：8 + 6×2 = 20px，即 macOS 控件最小 20pt；标签由文字自身外框命中（见组件）。 */
+const HIT_PAD_X = 6;
 
 /* ── 配色：原型 renderSankey（:3524-3528）── */
 const COLOR_SOURCE = 'hsl(var(--aurora))';
@@ -162,21 +162,15 @@ function outboundColor(name: string): string {
 
 /**
  * 节点命中区（相对节点 g 原点）：纵向至少 HIT_MIN_HEIGHT，但不超过「条高 + NODE_GAP - 2」——
- * 恒不与相邻节点命中区重叠（同列间距恒为 NODE_GAP）；横向覆盖条 + 标签文字侧。
+ * 恒不与相邻节点命中区重叠（同列间距恒为 NODE_GAP）；横向只包住条本身两侧各 HIT_PAD_X，
+ * 不伸进缎带出发处，也不在标签外留空白（标签按它自己的外框命中）。
  * 防重叠优先于最小高度：2px 条时取 12px，仍是视觉尺寸的 6 倍。
  */
 export function hitBox(node: TopoNode): { x: number; y: number; width: number; height: number } {
   const maxH = node.height + NODE_GAP - 2; // 上界：吃掉间距但留 2px，杜绝相邻重叠
   const height = Math.min(Math.max(node.height, HIT_MIN_HEIGHT), Math.max(maxH, node.height));
   const y = (node.height - height) / 2; // 以条为中心纵向扩展
-  // 标签在 source/host 左侧、outbound 右侧（见组件里 text 的 x 与 textAnchor）
-  const towardLabelLeft = node.type !== 'outbound';
-  return {
-    x: towardLabelLeft ? -HIT_LABEL_REACH : -10,
-    y,
-    width: HIT_LABEL_REACH + NODE_WIDTH + 10,
-    height,
-  };
+  return { x: -HIT_PAD_X, y, width: NODE_WIDTH + HIT_PAD_X * 2, height };
 }
 
 /** 缎带 id：两端节点 id 拼接。节点 id 已含列前缀（`mid-` / `out-`），故 (source,target) 对全图唯一。 */
