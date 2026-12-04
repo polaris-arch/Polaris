@@ -2284,21 +2284,29 @@ impl ProxyRuntime {
         // Android's transport may be temporarily unavailable while an owned
         // Core is still running. Only an already stopped lifecycle is offline.
         let stopped = || self.status.read().is_ok_and(|status| !status.running);
-        if edit.previous == edit.candidate || stopped() {
+        // iOS keeps Ready custody until an explicit Stop, but a provider that NE
+        // reports as not running (e.g. a jetsam kill) cannot take a hot apply.
+        #[cfg(target_os = "ios")]
+        let provider_exited = || tauri_plugin_polaris_ios::observed_running() == Some(false);
+        #[cfg(not(target_os = "ios"))]
+        let provider_exited = || false;
+        if edit.previous == edit.candidate || stopped() || provider_exited() {
             let unchanged = edit.previous == edit.candidate;
             let committed = self.config.commit_prepared_config_edit(
                 edit,
                 || {
                     same_idle_owner()
-                        && (unchanged || self.status.try_read().is_ok_and(|status| !status.running))
+                        && (unchanged
+                            || provider_exited()
+                            || self.status.try_read().is_ok_and(|status| !status.running))
                 },
                 |_| {},
             )?;
             return Ok(match committed {
                 Some(revision) => {
-                    // 停核时磁盘即下次运行态，删除副作用沿用旧落盘腿的即时清理。Android 独立 VPN 可能仍在
-                    // 使用旧来源，journal 留给确认的 Stop 或 Apply（同启动腿）。
-                    if !unchanged && !cfg!(target_os = "android") {
+                    // 停核时磁盘即下次运行态，删除副作用沿用旧落盘腿的即时清理。Android 独立 VPN 与 iOS
+                    // 仍持有 Ready 的已退出 provider，journal 留给确认的 Stop 或 Apply（同启动腿）。
+                    if !unchanged && !cfg!(target_os = "android") && stopped() {
                         self.process_deferred_config_deletions().await;
                     }
                     HotConfigEditOutcome::Saved {
