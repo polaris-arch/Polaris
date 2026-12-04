@@ -147,8 +147,8 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile node copy comp
     try {
       await page.goto(`${origin}/__nodes-toast?mode=responsive-view`);
       const rows = page.locator('.mn-row');
-      const cards = page.locator('.mn-view-switch button').first();
-      const list = page.locator('.mn-view-switch button').last();
+      const cards = page.locator('.m-view-switch button').first();
+      const list = page.locator('.m-view-switch button').last();
       const setWidth = (width: number) => page.locator('.mn').evaluate((section, value) => {
         section.style.width = `${value}px`;
       }, width);
@@ -199,7 +199,8 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile node copy comp
       await expect.poll(() => search.evaluate(input => input === document.activeElement)).toBe(true);
       expect((await toggle.boundingBox())!.width).toBeGreaterThanOrEqual(44);
       expect((await search.boundingBox())!.height).toBeGreaterThanOrEqual(44);
-      expect(Math.abs((await toggle.boundingBox())!.y - (await search.boundingBox())!.y)).toBeLessThan(2);
+      // The group row keeps the toggle at its trailing edge; the field opens on its own line below.
+      expect((await search.boundingBox())!.y).toBeGreaterThan((await toggle.boundingBox())!.y);
       await search.fill('Fixture 2');
       await setWidth(320);
       await expect.poll(layout).toBe('block');

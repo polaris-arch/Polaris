@@ -140,7 +140,8 @@
   border-color: hsl(var(--err-weak));
 }
 
-/* 分组段：横向滚动，每项 ≥48 高（§3.1 第 6 条 segmented-tabs）。 */
+/* 分组段：横向滚动，每项 ≥48 高（§3.1 第 6 条 segmented-tabs）。与工具栏同一行时占满余宽。 */
+.mn-toolbar > .mn-segs { flex: 1 1 12rem; min-width: 0; }
 .mn-segs {
   display: flex;
   gap: var(--sp-2);
@@ -218,38 +219,6 @@
 }
 
 /* ═══════════ ④ 工具栏 ═══════════ */
-
-.mn-view-switch {
-  display: flex;
-  flex: none;
-  border: 1px solid hsl(var(--line));
-  border-radius: var(--r-sm);
-  background: hsl(var(--surface));
-}
-
-.mn-view-switch button {
-  display: grid;
-  place-items: center;
-  width: var(--tap-min);
-  min-height: var(--tap-min);
-  padding: 0;
-  border: 0;
-  border-radius: var(--r-sm);
-  background: transparent;
-  color: hsl(var(--fg-dim));
-  cursor: pointer;
-  touch-action: manipulation;
-}
-
-.mn-view-switch button[aria-pressed='true'] {
-  color: hsl(var(--flow-hi));
-  background: hsl(var(--flow-weak));
-}
-
-.mn-view-switch svg {
-  width: 20px;
-  height: 20px;
-}
 
 .mn-select {
   box-sizing: border-box;

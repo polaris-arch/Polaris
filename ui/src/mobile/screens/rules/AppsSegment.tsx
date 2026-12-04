@@ -11,13 +11,13 @@ import type { CselGroup } from '@/components/dialogs/csel-logic';
 import { brandIcon } from '@/components/brand-icons';
 import { revealOnToggle } from '@/components/reveal';
 import {
-  Choice,
   EmptyState,
   Flow,
   InlineError,
   NoticeBanner,
   SelectSheetPanel,
   SelectSheetTrigger,
+  ViewSwitch,
 } from './Primitives';
 import { isAppPolicyWritable, type AppPolicyWritablePick } from './app-policy-write';
 import { MobileToolbarSearchField, MobileToolbarSearchToggle, useMobileToolbarSearch } from '../../MobileToolbarSearch';
@@ -309,15 +309,8 @@ export function AppsSegment({
             open={categorySheetOpen}
             onOpen={onCategorySheetOpen}
           />
-          <Choice
-            label={t('appPolicy.viewAria')}
-            active={view}
-            onSelect={onViewChange}
-            items={[
-              { id: 'cards' as const, label: t('appPolicy.view.cards') },
-              { id: 'list' as const, label: t('appPolicy.view.list') },
-            ]}
-          />
+          <ViewSwitch view={view} onChange={onViewChange} label={t('appPolicy.viewAria')}
+            cardsLabel={t('appPolicy.view.cards')} listLabel={t('appPolicy.view.list')} />
           <MobileToolbarSearchToggle search={appSearch} label={searchLabel} />
           <MobileToolbarSearchField search={appSearch} label={searchLabel} />
         </div>

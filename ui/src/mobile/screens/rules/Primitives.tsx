@@ -507,6 +507,33 @@ export function Choice<T extends string>({
   );
 }
 
+/** Card/list icon switch shared by Nodes and Apps; glyphs from desktop `NodesToolbar.tsx:58-73`. */
+export function ViewSwitch({ view, onChange, label, cardsLabel, listLabel }: {
+  view: 'cards' | 'list';
+  onChange: (next: 'cards' | 'list') => void;
+  label: string;
+  cardsLabel: string;
+  listLabel: string;
+}): ReactElement {
+  return (
+    <div className="m-view-switch" role="group" aria-label={label}>
+      <button type="button" aria-pressed={view === 'cards'} aria-label={cardsLabel} onClick={() => onChange('cards')}>
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8} aria-hidden>
+          <rect x="3" y="3" width="8" height="8" rx="1.5" />
+          <rect x="13" y="3" width="8" height="8" rx="1.5" />
+          <rect x="3" y="13" width="8" height="8" rx="1.5" />
+          <rect x="13" y="13" width="8" height="8" rx="1.5" />
+        </svg>
+      </button>
+      <button type="button" aria-pressed={view === 'list'} aria-label={listLabel} onClick={() => onChange('list')}>
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8} aria-hidden>
+          <path d="M8 6h13M8 12h13M8 18h13M3.5 6h.01M3.5 12h.01M3.5 18h.01" />
+        </svg>
+      </button>
+    </div>
+  );
+}
+
 /**
  * 开关（IA §3.1 #11）：48×48 命中面包住一个与桌面逐像素相同的视觉。视觉不变，命中面变。
  *

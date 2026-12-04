@@ -322,16 +322,17 @@ describe('⓪ 自检：判据的取材面是活的', () => {
 describe('① IA §2.1 内容序：各块按重要性序出现', () => {
   const html = render({ sub: { name: 'sub-1', nodeCount: 3, autoLabel: 'auto', autoHint: 'hint' } });
 
-  it('DOM 序 = 分组段 → 订阅摘要 → 工具栏 → 列表（顺序即重要性序，不许被断点重排）', () => {
-    const order = ['mn-segs', 'mn-sub', 'mn-toolbar', 'mn-list'];
+  it('DOM 序 = 分组段与工具栏（同一行）→ 订阅摘要 → 列表（顺序即重要性序，不许被断点重排）', () => {
+    const order = ['mn-toolbar', 'mn-segs', 'mn-sub', 'mn-list'];
     const at = order.map((cls) => html.indexOf(cls));
     expect(at.every((i) => i >= 0), `缺块：${order.filter((_, i) => at[i] < 0).join(',')}`).toBe(true);
     expect([...at].sort((x, y) => x - y)).toEqual(at);
   });
 
-  it('页头与分组段同处一块 sticky（`.mn-top`），页头在段之前', () => {
+  it('页头、分组段与工具栏同处一块 sticky（`.mn-top`），页头在段之前', () => {
     expect(html.indexOf('mn-top')).toBeGreaterThanOrEqual(0);
     expect(html.indexOf('mn-head')).toBeLessThan(html.indexOf('mn-segs'));
+    expect(html.indexOf('mn-toolbar')).toBeLessThan(html.indexOf('mn-sub'));
   });
 });
 

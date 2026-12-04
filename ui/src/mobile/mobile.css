@@ -1340,6 +1340,7 @@ button.m-pending-text {
   font: inherit;
   touch-action: manipulation;
 }
+.m-toolbar-search-row > .m-toolbar-search-toggle { margin-inline-start: auto; }
 .m-toolbar-search-toggle[aria-expanded="true"] {
   color: hsl(var(--flow));
   background: hsl(var(--flow-weak));
@@ -1348,4 +1349,35 @@ button.m-pending-text {
 :is(.m-toolbar-search-toggle, .m-toolbar-search-clear, .m-toolbar-search-cancel, .m-toolbar-search-field > input):focus-visible {
   outline: 2px solid hsl(var(--ring));
   outline-offset: -2px;
+}
+.m-view-switch {
+  display: flex;
+  flex: none;
+  border: 1px solid hsl(var(--line));
+  border-radius: var(--r-sm);
+  background: hsl(var(--surface));
+}
+
+.m-view-switch button {
+  display: grid;
+  place-items: center;
+  width: var(--tap-min);
+  min-height: var(--tap-min);
+  padding: 0;
+  border: 0;
+  border-radius: var(--r-sm);
+  background: transparent;
+  color: hsl(var(--fg-dim));
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.m-view-switch button[aria-pressed='true'] {
+  color: hsl(var(--flow-hi));
+  background: hsl(var(--flow-weak));
+}
+
+.m-view-switch svg {
+  width: 20px;
+  height: 20px;
 }

@@ -48,7 +48,7 @@ import { MobileToolbarSearchField, MobileToolbarSearchToggle, useMobileToolbarSe
 import { TS_EXIT_SUMMARY_KEY } from '../ts-exit-help';
 import { SheetHeading } from '../SheetHeading';
 import { useSheetFocus } from '../use-sheet-focus';
-import { AddIcon, MoreIcon } from '../screens/rules/Primitives';
+import { AddIcon, MoreIcon, ViewSwitch } from '../screens/rules/Primitives';
 import { buildNodeMoreItems, speedTestBlockedReason } from './view-model';
 import type {
   EmptyKind,
@@ -488,12 +488,61 @@ export function NodesScreenView(props: NodesScreenViewProps): ReactElement {
             </button>
           </div>
         </header>
-        <GroupSegments
-          groups={props.groups}
-          activeTab={props.activeTab}
-          onSelectTab={props.onSelectTab}
-          t={t}
-        />
+        {/* ── ④ 工具栏：与分组段同一行，随 sticky 头常驻 ─────────────────────── */}
+        <div className="mn-toolbar m-toolbar-search-row">
+          <GroupSegments
+            groups={props.groups}
+            activeTab={props.activeTab}
+            onSelectTab={props.onSelectTab}
+            t={t}
+          />
+          {cardsFit && (
+            <ViewSwitch view={view} onChange={changeView} label={t('nodes.view.aria')}
+              cardsLabel={t('nodes.view.cards')} listLabel={t('nodes.view.list')} />
+          )}
+          {/* 协议筛选（expanded 内联）与排序（medium 起内联）；compact 下两者都在下面那张 sheet 里。
+              **控件在三档都存在**，变的只是排布 —— 这正是 IA §2 前言的 content parity。 */}
+          <MobileSelect
+            className="mn-select mn-only-expanded"
+            value={props.protoFilter}
+            aria-label={t('nodes.mobileProtocolFilter')}
+            onChange={(e) => props.onProtoFilter(e.target.value)}
+          >
+            <option value="">{t('common.all')}</option>
+            {props.protoOptions.map((p) => (
+              <option key={p} value={p}>
+                {p}
+              </option>
+            ))}
+          </MobileSelect>
+          <MobileSelect
+            className="mn-select mn-from-medium"
+            value={props.sortKey}
+            aria-label={t('nodes.sortBy')}
+            onChange={(e) => props.onSortKey(e.target.value as NodesScreenViewProps['sortKey'])}
+          >
+            <option value="default">{t('common.default')}</option>
+            <option value="name">{t('nodes.mobileSortName')}</option>
+            <option value="lat">{t('nodes.mobileSortLatency')}</option>
+            <option value="proto">{t('nodes.mobileSortProtocol')}</option>
+          </MobileSelect>
+          <button
+            type="button"
+            className="mn-act mn-until-expanded"
+            onClick={() => setSheet({ kind: 'filter' })}
+          >
+            {t('nodes.mobileFilterSort')}
+          </button>
+          <span className="mn-only-expanded">
+            <button type="button" className="mn-act" onClick={props.onTestVisible}
+              disabled={visibleTestBlocked !== undefined || props.testing}>{t('nodes.testVisible')}</button>
+            {visibleTestBlocked !== undefined && <MobileInfo title={t('nodes.testVisible')}
+              details={<p>{visibleTestBlocked}</p>} />}
+          </span>
+          <MobileToolbarSearchToggle search={search} label={t('common.search')} />
+          <MobileToolbarSearchField search={search} label={t('common.search')}
+            clearButtonProps={{ 'aria-label': t('mobileConnections.clearSearch') }} />
+        </div>
       </div>
 
 
@@ -550,71 +599,6 @@ export function NodesScreenView(props: NodesScreenViewProps): ReactElement {
           {props.sub.expiry !== undefined && <p className="mn-note">{props.sub.expiry}</p>}
         </div>
       )}
-
-      {/* ── ④ 工具栏 ───────────────────────────────────────────────────────── */}
-      <div className="mn-toolbar m-toolbar-search-row">
-        {cardsFit && (
-          <div className="mn-view-switch" role="group" aria-label={t('nodes.view.aria')}>
-            <button type="button" aria-pressed={view === 'cards'}
-              aria-label={t('nodes.view.cards')} onClick={() => changeView('cards')}>
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8} aria-hidden>
-                <rect x="3" y="3" width="8" height="8" rx="1.5" />
-                <rect x="13" y="3" width="8" height="8" rx="1.5" />
-                <rect x="3" y="13" width="8" height="8" rx="1.5" />
-                <rect x="13" y="13" width="8" height="8" rx="1.5" />
-              </svg>
-            </button>
-            <button type="button" aria-pressed={view === 'list'}
-              aria-label={t('nodes.view.list')} onClick={() => changeView('list')}>
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8} aria-hidden>
-                <path d="M8 6h13M8 12h13M8 18h13M3.5 6h.01M3.5 12h.01M3.5 18h.01" />
-              </svg>
-            </button>
-          </div>
-        )}
-        <MobileToolbarSearchToggle search={search} label={t('common.search')} />
-        {/* 协议筛选（expanded 内联）与排序（medium 起内联）；compact 下两者都在下面那张 sheet 里。
-            **控件在三档都存在**，变的只是排布 —— 这正是 IA §2 前言的 content parity。 */}
-        <MobileSelect
-          className="mn-select mn-only-expanded"
-          value={props.protoFilter}
-          aria-label={t('nodes.mobileProtocolFilter')}
-          onChange={(e) => props.onProtoFilter(e.target.value)}
-        >
-          <option value="">{t('common.all')}</option>
-          {props.protoOptions.map((p) => (
-            <option key={p} value={p}>
-              {p}
-            </option>
-          ))}
-        </MobileSelect>
-        <MobileSelect
-          className="mn-select mn-from-medium"
-          value={props.sortKey}
-          aria-label={t('nodes.sortBy')}
-          onChange={(e) => props.onSortKey(e.target.value as NodesScreenViewProps['sortKey'])}
-        >
-          <option value="default">{t('common.default')}</option>
-          <option value="name">{t('nodes.mobileSortName')}</option>
-          <option value="lat">{t('nodes.mobileSortLatency')}</option>
-          <option value="proto">{t('nodes.mobileSortProtocol')}</option>
-        </MobileSelect>
-        <button
-          type="button"
-          className="mn-act mn-until-expanded"
-          onClick={() => setSheet({ kind: 'filter' })}
-        >
-          {t('nodes.mobileFilterSort')}
-        </button>
-        <span className="mn-only-expanded">
-          <button type="button" className="mn-act" onClick={props.onTestVisible}
-            disabled={visibleTestBlocked !== undefined || props.testing}>{t('nodes.testVisible')}</button>
-          {visibleTestBlocked !== undefined && <MobileInfo title={t('nodes.testVisible')}
-            details={<p>{visibleTestBlocked}</p>} />}
-        </span>
-        <MobileToolbarSearchField search={search} label={t('common.search')}
-          clearButtonProps={{ 'aria-label': t('mobileConnections.clearSearch') }} />
-      </div>
 
       {/* ── ⑤ 安全注脚：紧贴下面那批能写 exit_node 的控件 ───────────────────── */}
       {props.tsExitWarning !== 'none' && (

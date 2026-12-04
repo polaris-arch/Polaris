@@ -1457,22 +1457,22 @@ describe('⑧ 分段控件：当前两层呈现与实际命中面', () => {
 
   it('应用列表/卡片选择仍是互斥双选，选中态有单独可见 surface', () => {
     const html = appsMarkup();
-    expect(html).toContain('class="mr-geo-regions"');
-    const track = html.match(/<div class="mr-geo-regions"[^>]*>([\s\S]*?)<\/div>/)?.[1] ?? '';
+    expect(html).toContain('class="m-view-switch"');
+    const track = html.match(/<div class="m-view-switch"[^>]*>([\s\S]*?)<\/div>/)?.[1] ?? '';
     expect((track.match(/aria-pressed="true"/g) ?? [])).toHaveLength(1);
     expect((track.match(/<button/g) ?? [])).toHaveLength(2);
   });
 
-  it('窄屏浏览器里两个按钮各自可点，选中底只画在有限伪元素上', async () => {
+  it('窄屏浏览器里两个图标按钮各自可点，选中态有底色', async () => {
     const html = inMobileShell(`<div class="mr-screen">${appsMarkup()}</div>`, 'rules');
     const m = await measure({ ctx: 'mobile', html, viewport: { width: 390, height: 844 } }, [
-      { select: '.mr-geo-regions .mr-btn', props: ['min-height', 'background-color'], many: 'all' },
-      { select: '.mr-geo-regions .mr-btn[aria-pressed="true"]', pseudo: '::before', props: ['background-color'] },
+      { select: '.m-view-switch button', props: ['min-height', 'background-color'], many: 'all' },
+      { select: '.m-view-switch button[aria-pressed="true"]', props: ['background-color'] },
     ]);
-    const buttons = m.rectAll('.mr-geo-regions .mr-btn');
+    const buttons = m.rectAll('.m-view-switch button');
     expect(buttons).toHaveLength(2);
-    for (const button of buttons) expect(button.height).toBeGreaterThanOrEqual(44);
-    expect(m.get('.mr-geo-regions .mr-btn[aria-pressed="true"]', 'background-color', '::before'))
+    for (const button of buttons) expect(Math.min(button.width, button.height)).toBeGreaterThanOrEqual(44);
+    expect(m.get('.m-view-switch button[aria-pressed="true"]', 'background-color'))
       .not.toBe('rgba(0, 0, 0, 0)');
   }, 30_000);
 });
