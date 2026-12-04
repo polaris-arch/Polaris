@@ -96,7 +96,7 @@ function closeButton(phase: PopupPhase | undefined): string {
   // 不用原生 `title=`（G10：无 skip-delay / 键盘不可见 / 不跟深色主题）。本窗是独立 Tauri 窗、
   // 没装主窗那套 tooltip 引擎，故只留 `aria-label`——图标含义（×）本身自明，无需悬浮解释。
   return `<button class="ut-x" data-act="${exitActionFor(phase)}" aria-label="${esc(t('updatePopup.close'))}">
-      <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M18 6 6 18M6 6l12 12"/></svg>
+      <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg>
     </button>`;
 }
 
