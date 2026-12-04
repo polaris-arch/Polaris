@@ -452,7 +452,7 @@ export default function SettingsNetwork({ config, update }: SettingsNetworkProps
           label={t('proxy.clearSystemProxy')}
           tip={t('settings.network.clearSystemProxyDesc')}
         >
-          <Button className="danger" variant="ghost" size="sm" onClick={requestClearSystemProxy}>
+          <Button className="danger-text" variant="ghost" size="sm" onClick={requestClearSystemProxy}>
             <span>{t('proxy.clear')}</span>
           </Button>
         </SetRow>
