@@ -201,6 +201,20 @@ export async function readPrivacyAuth(): Promise<PrivacyAuth | null> {
 }
 
 /**
+ * 自动弹系统认证前向后端确认确实已锁（同桌面 C5）：store 的 `privacyMode` 初值为 `true`（fail-closed），
+ * 开关关着时冷启动水合读到真值前遮罩就已出现，不确认就会每次启动都弹一次系统认证。读失败按未锁，不自动弹，
+ * 按钮仍可手动点。
+ */
+export async function confirmPrivacyLocked(): Promise<boolean> {
+  try {
+    return await api.config.getPrivacyMode();
+  } catch (err) {
+    console.error('[mobile] 自动认证前读隐私态失败:', errorCode(err));
+    return false;
+  }
+}
+
+/**
  * 一次认证尝试的结局。各支各有各的界面呈现，**不许折叠**：
  *  · `require-input` —— 密码形态下没输入。本地判定，不打后端（同桌面 `resolveUnlockAttempt`）。
  *  · `rejected` —— 后端说密码不对（`{ok:false}`）。

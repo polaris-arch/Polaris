@@ -78,6 +78,7 @@ import {
   openLockSettings,
   PRIVACY_TOUCH_INTERVAL_MS,
   privacySettingsRows,
+  confirmPrivacyLocked,
   readPrivacyAuth,
   resumePrivacyLock,
   submitPrivacyUnlock,
@@ -680,6 +681,15 @@ describe('B 解锁链：系统认证优先，Polaris 密码回退，前端不翻
     expect(await readPrivacyAuth()).toBeNull();
   });
 
+  it('自动弹系统认证前确认后端已锁：未锁或读失败都不弹', async () => {
+    getPrivacyModeMock.mockImplementationOnce(async () => false);
+    expect(await confirmPrivacyLocked()).toBe(false);
+    getPrivacyModeMock.mockImplementationOnce(async () => { throw new Error('down'); });
+    expect(await confirmPrivacyLocked()).toBe(false);
+    getPrivacyModeMock.mockImplementationOnce(async () => true);
+    expect(await confirmPrivacyLocked()).toBe(true);
+  });
+
   it('🔴 生产那一跳：遮罩把两个入口接在两条认证链上，回车提交，且不自己碰隐私态', () => {
     const sf = parse('mobile/MobileLockOverlay.tsx');
     expect(bodyCalls(sf, 'MobileLockOverlay', 'submitPrivacyUnlock')).toBe(true);
@@ -698,6 +708,8 @@ describe('B 解锁链：系统认证优先，Polaris 密码回退，前端不翻
   it('🔴 `system` 形态每次进入前台最多自动弹一次，认证在途时不复位（防循环）', () => {
     const src = stripComments(readFileSync(join(UI_SRC, 'mobile/MobileLockOverlay.tsx'), 'utf8'));
     expect(src).toMatch(/if \(promptedRef\.current \|\| document\.visibilityState !== 'visible'\) return;/);
+    // 冷启动 store 初值为锁定：开关关着时不能弹，弹之前先问后端（同桌面 C5）。
+    expect(src).toMatch(/confirmPrivacyLocked\(\)\.then\(\(confirmed\) => \{\s*if \(confirmed && !cancelled\) systemUnlock\(\);/);
     expect(src).toMatch(/if \(!busyRef\.current\) promptedRef\.current = false;/);
   });
 });

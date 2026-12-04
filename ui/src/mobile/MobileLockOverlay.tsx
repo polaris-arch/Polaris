@@ -49,6 +49,7 @@ import { useCallback, useEffect, useRef, useState, type ReactElement, type RefOb
 import { useTranslation } from 'react-i18next';
 
 import {
+  confirmPrivacyLocked,
   openLockSettings,
   readPrivacyAuth,
   submitPrivacyUnlock,
@@ -300,14 +301,18 @@ export function MobileLockOverlay({ locked }: { locked: boolean }): ReactElement
     if (locked && (auth !== null || authFailed)) primaryRef.current?.focus();
   }, [locked, auth, authFailed]);
 
-  /* `system` 形态：每次进入前台最多自动弹一次。认证进行中（系统弹窗可能让页面短暂进后台）
-     不复位，免得取消之后立刻又弹一次，形成循环（设计 §10 V-M15）。 */
+  /* `system` 形态：每次进入前台最多自动弹一次，弹之前先向后端确认确实已锁（`locked` 初值为真，见
+     `confirmPrivacyLocked`）。认证进行中（系统弹窗可能让页面短暂进后台）不复位，免得取消之后立刻又弹一次，
+     形成循环（设计 §10 V-M15）。 */
   useEffect(() => {
     if (!locked || auth?.method !== 'system') return undefined;
+    let cancelled = false;
     const autoPrompt = (): void => {
       if (promptedRef.current || document.visibilityState !== 'visible') return;
       promptedRef.current = true;
-      systemUnlock();
+      void confirmPrivacyLocked().then((confirmed) => {
+        if (confirmed && !cancelled) systemUnlock();
+      });
     };
     const onVisibility = (): void => {
       if (document.visibilityState === 'hidden') {
@@ -318,7 +323,10 @@ export function MobileLockOverlay({ locked }: { locked: boolean }): ReactElement
     };
     autoPrompt();
     document.addEventListener('visibilitychange', onVisibility);
-    return () => document.removeEventListener('visibilitychange', onVisibility);
+    return () => {
+      cancelled = true;
+      document.removeEventListener('visibilitychange', onVisibility);
+    };
   }, [locked, auth, systemUnlock]);
 
   if (!locked) return null;
