@@ -10,7 +10,7 @@ polaris-mesh = { path = "../mesh" }
 tauri = { version = "2.12.6", default-features = false, features = ["wry"] }
 serde = { workspace = true }
 serde_json = { workspace = true }
-tokio = { version = "1", features = ["time", "rt"] }
+tokio = { version = "1", features = ["time", "rt", "sync"] }
 
 [build-dependencies]
 tauri-plugin = { version = "2.7.3", features = ["build"] }

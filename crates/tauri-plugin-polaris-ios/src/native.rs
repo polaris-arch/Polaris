@@ -31,10 +31,39 @@ pub fn init() -> tauri::plugin::TauriPlugin<tauri::Wry> {
                 .set(plugin)
                 .map_err(|_| "iOS VPN plugin was registered twice")?;
             // This cache observes NE liveness, never ownership or Go disposal evidence.
+            // NE status changes, provider report writes and App foreground entry
+            // wake it; otherwise it sleeps.
             tauri::async_runtime::spawn(async move {
+                let wake = Arc::new(tokio::sync::Notify::new());
+                let events: tauri::ipc::Channel = {
+                    let wake = wake.clone();
+                    tauri::ipc::Channel::new(move |_| {
+                        wake.notify_one();
+                        Ok(())
+                    })
+                };
+                let _ = call::<serde_json::Value>(
+                    "observeStatusEvents",
+                    serde_json::json!({ "events": events }),
+                    10,
+                    None,
+                    None,
+                )
+                .await;
                 let mut before = None;
+                let mut retry = Duration::from_secs(1);
                 loop {
-                    let current = read_status(false).await.ok().map(|session| {
+                    let session = read_status(false).await;
+                    // A failed Stop or a killed provider becomes recoverable when
+                    // the old provider process exits, which neither NE nor the
+                    // provider reports. Only such blocked or unread states poll.
+                    let settled = session.as_ref().is_ok_and(|session| {
+                        session.active
+                            || !session.profile_exists
+                            || session.require_idle().is_ok()
+                            || session.permits_start_after_provider_exit()
+                    });
+                    let current = session.ok().map(|session| {
                         let healthy = session.require_ready().is_ok();
                         (
                             session.status,
@@ -42,8 +71,6 @@ pub fn init() -> tauri::plugin::TauriPlugin<tauri::Wry> {
                             session.running,
                             session.is_closing(),
                             healthy,
-                            // A failed Stop can become recoverable when the old
-                            // provider exits without another NE status change.
                             session.stop_cleanup_failed,
                             session.permits_start_after_provider_exit(),
                             session.session_id,
@@ -56,7 +83,17 @@ pub fn init() -> tauri::plugin::TauriPlugin<tauri::Wry> {
                         before = current;
                         notify_vpn_status_changed();
                     }
-                    tokio::time::sleep(Duration::from_secs(5)).await;
+                    // Backoff 1..64 s (about two minutes) after each wake, then wait.
+                    if !settled && retry <= Duration::from_secs(64) {
+                        if tokio::time::timeout(retry, wake.notified()).await.is_ok() {
+                            retry = Duration::from_secs(1);
+                        } else {
+                            retry *= 2;
+                        }
+                    } else {
+                        wake.notified().await;
+                        retry = Duration::from_secs(1);
+                    }
                 }
             });
             Ok(())
