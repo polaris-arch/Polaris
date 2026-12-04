@@ -99,7 +99,7 @@ import { useTailscaleLoginCacheStore } from '@/store/use-tailscale-login-cache-s
 import { useTailscaleLoginProgressStore } from '@/store/use-tailscale-login-progress-store';
 import { useVpnStatusStore } from '@/store/use-vpn-status-store';
 import { openMobileSubscriptionCreateRecovery } from './forms/form-store';
-import { armIdlePrivacyLock, shouldLockAfterColdStart } from './privacy-lock';
+import { armIdlePrivacyLock, resumePrivacyLock } from './privacy-lock';
 import { applySecureScreen } from './secure-screen-bridge';
 
 /**
@@ -528,32 +528,18 @@ export function useMobileAppWiring(): void {
     setDesktopNotificationsEnabled(desktopNotifications);
   }, [desktopNotifications]);
 
-  /* 自动隐私锁的闲置计时（W-16）。桌面同一条腿挂在 `App.tsx`（`useIdlePrivacyLock`），
-     移动端挂这里，理由与本文件其余几条一致：各屏是条件渲染，而闲置发生在用户不在任何一屏操作时。
+  /* 自动隐私锁的闲置计时（W-16；2026-12 改为后端判定，设计 §5.2）。桌面同一条腿挂在 `App.tsx`
+     （`useIdlePrivacyLock`），移动端挂这里：各屏是条件渲染，而闲置发生在用户不在任何一屏操作时。
 
-     武装条件走**共享**的 `shouldArmIdleLock`（开了自动隐私锁 且 当前未锁）：已锁再武装 =
-     每 10 分钟重复触发一次 `setPrivacyMode(true)`，而那条命令在同值时不 emit ⇒ 症状是纯浪费、
-     还看不出来。两个平台读同一份判定，不各写一遍。
+     武装条件走**共享**的 `shouldArmIdleLock`（开了自动隐私锁 且 当前未锁）。锁不锁由后端按墙钟判定：
+     这里只上报活动（`privacy_touch`），并在前台计时到点、回到前台时让后端判一次。`method = none`
+     时后端不锁也不报错，所以没有凭据的用户不会每 10 分钟收到一次「没锁上」。
 
-     失败落全局 toast 而不是静默（桌面那份是静默的，这里刻意不照抄）：**没锁上**是一条用户会
-     照着它行动的安全承诺 —— 他以为把手机递出去界面会锁。静默失败在这里等于骗人。 */
+     冷启动不需要单独补锁：进程刚起时后端的最后交互时间为 0，水合那一次读取就会上锁。
+
+     读取失败落全局 toast 而不是静默：**没锁上**是一条用户会照着它行动的安全承诺。 */
   const autoPrivacyMode = useEffectiveConfig((c) => c?.autoPrivacyMode ?? false);
   const privacyMode = useAppStore((s) => s.privacyMode);
-
-  /* 🔴 冷启动补锁（2026-09-06 复审 blocker）。上面那条水合只问后端「现在锁着吗」，而后端那个
-     真值是**进程内的** atomic：Android 上系统回收整个进程是日常，回收之后它复位成 false，
-     闲置计时也随进程一起死 ⇒ 用户再打开时得到一个没有遮罩的解锁界面。**判定**住在
-     `privacy-lock.ts` 的 `shouldLockAfterColdStart`（本进程一次的闸与三条早退的理由都在那里），
-     **翻转**留在这里 —— 与下面闲置计时那条同一个出口，失败一并落全局 toast。
-
-     依赖是 `[autoPrivacyMode]` 而不是 `[]`：`useEffectiveConfig` 在 config 载入前恒返 false，
-     依赖为空的话这条 effect 只在挂载那一帧跑一次、那时必然早退，于是**一次都不会补锁**。 */
-  useEffect(() => {
-    if (!autoPrivacyMode) return;
-    void reportIfFails(async () => {
-      if (await shouldLockAfterColdStart()) await api.config.setPrivacyMode(true);
-    }, i18nRef.current.t('mobileSettings.general.privacyLockFailed'));
-  }, [autoPrivacyMode]);
 
   /* 🔴 `FLAG_SECURE` 跟着**开关**走（2026-09-06 复审 major）。锁上那一刻才置 flag 是没用的：
      Android 的任务快照在 Activity 停止那一刻就拍完了，而闲置锁的典型发生时刻正是「已经在后台」
@@ -572,13 +558,31 @@ export function useMobileAppWiring(): void {
 
   useEffect(() => {
     if (!shouldArmIdleLock(autoPrivacyMode, privacyMode)) return undefined;
-    return armIdlePrivacyLock(window, () => {
-      void reportIfFails(
-        () => api.config.setPrivacyMode(true),
-        i18nRef.current.t('mobileSettings.general.privacyLockFailed'),
-      );
+    return armIdlePrivacyLock(window, {
+      touch: (atMs) => {
+        void api.privacy.touch(atMs).catch((err: unknown) => {
+          console.warn('[mobile] 隐私锁活动上报失败:', (err as { code?: unknown } | null)?.code);
+        });
+      },
+      check: () => {
+        void reportIfFails(async () => {
+          if (await api.config.getPrivacyMode()) useAppStore.getState().setPrivacyMode(true);
+        }, i18nRef.current.t('mobileSettings.general.privacyLockFailed'));
+      },
+      hidden: () => document.visibilityState === 'hidden',
     });
   }, [autoPrivacyMode, privacyMode]);
+
+  /* iOS 原生遮挡层回前台时先调它、等它返回再撤（设计 §5.1，`PrivacyShield.swift`）：
+     后端判定 → 已锁则写 store → 等两帧，遮挡撤掉时锁屏已经画好。开关关着时不注册，原生侧照常撤。 */
+  useEffect(() => {
+    if (!autoPrivacyMode) return undefined;
+    window.__polarisPrivacyResume = () =>
+      resumePrivacyLock(() => useAppStore.getState().setPrivacyMode(true));
+    return () => {
+      delete window.__polarisPrivacyResume;
+    };
+  }, [autoPrivacyMode]);
 
   /* TS 登录态的挂载兜底。跟着节点集走：新增一个 TS 节点后也要查一次。 */
   const servers = useAppStore((s) => s.servers);

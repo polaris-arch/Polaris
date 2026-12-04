@@ -234,23 +234,27 @@ export function MobileApp(): ReactElement {
   const Screen = SCREENS[active];
   return (
     <>
-      <MobileShell
-        active={active}
-        onSelect={onSelect}
-        locked={locked}
-        uiTheme={uiTheme}
-        /* 两件停靠区 chrome 在这里装配、由外壳只管摆位：外壳不认识 store / `api` / `error-handler`。
-           `MobileToaster` 一挂上，移动端生产源码里那 24 处早就写好的 `toast.*` 调用当场从静音变成
-           可见（此前 `setToastImpl` 全仓唯一注入点在桌面 `Toaster.tsx`）。 */
-        pendingBar={<><MobileReconnectNotice /><MobilePendingBar /></>}
-        toastHost={<MobileToaster />}
-      >
-        <Screen trafficHistory={trafficHistory} />
-      </MobileShell>
-      {/* 表单层挂在外壳**之外**（同级兄弟）：它是 `position: fixed` 的全屏层，不参与外壳的
-          滚动区/停靠区排版；放进外壳会被 `overflow` 裁掉，也会逼外壳多认识一个概念。
-          与两件停靠区 chrome 同理由挂在这里：它要 store 与 `api`，而外壳不认识那两样。 */}
-      <MobileFormHost />
+      {/* 锁定期间遮罩后面的一切都 `inert`：读屏、键盘、指针都进不去（设计 §8 第 12 条）。
+          `display:contents` 不生成盒子，外壳与表单层的排版照旧；遮罩是这个包裹的兄弟，不受影响。 */}
+      <div inert={locked} style={{ display: 'contents' }}>
+        <MobileShell
+          active={active}
+          onSelect={onSelect}
+          locked={locked}
+          uiTheme={uiTheme}
+          /* 两件停靠区 chrome 在这里装配、由外壳只管摆位：外壳不认识 store / `api` / `error-handler`。
+             `MobileToaster` 一挂上，移动端生产源码里那 24 处早就写好的 `toast.*` 调用当场从静音变成
+             可见（此前 `setToastImpl` 全仓唯一注入点在桌面 `Toaster.tsx`）。 */
+          pendingBar={<><MobileReconnectNotice /><MobilePendingBar /></>}
+          toastHost={<MobileToaster />}
+        >
+          <Screen trafficHistory={trafficHistory} />
+        </MobileShell>
+        {/* 表单层挂在外壳**之外**（同级兄弟）：它是 `position: fixed` 的全屏层，不参与外壳的
+            滚动区/停靠区排版；放进外壳会被 `overflow` 裁掉，也会逼外壳多认识一个概念。
+            与两件停靠区 chrome 同理由挂在这里：它要 store 与 `api`，而外壳不认识那两样。 */}
+        <MobileFormHost />
+      </div>
       {/* 锁屏遮罩：外壳的**兄弟**（fixed 层压不过它自己所在的层叠上下文，故不能塞进外壳里）。
           锁定态由这里喂进去而不是它自己读 store，理由见 `MobileLockOverlay.tsx` 头注那条 🔴。 */}
       <MobileLockOverlay locked={locked} />

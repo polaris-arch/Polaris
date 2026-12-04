@@ -47,10 +47,14 @@ export function inMobileShell(
   screenHtml: string,
   active: DestinationId = DEFAULT_DESTINATION,
 ): MountedMarkup {
+  const locked = useAppStore.getInitialState().privacyMode;
+  // 同 `MobileApp`：外壳包在锁定期间 `inert` 的 `display:contents` 容器里，遮罩是它的兄弟。
   const shell = renderToStaticMarkup(
-    <><MobileShell active={active} onSelect={() => undefined} toastHost={<MobileToaster />}>
-      <div data-mobile-screen-slot="1" />
-    </MobileShell><MobileLockOverlay locked={useAppStore.getInitialState().privacyMode} /></>,
+    <><div inert={locked} style={{ display: 'contents' }}>
+      <MobileShell active={active} onSelect={() => undefined} toastHost={<MobileToaster />}>
+        <div data-mobile-screen-slot="1" />
+      </MobileShell>
+    </div><MobileLockOverlay locked={locked} /></>,
   );
   const at = shell.indexOf(SLOT);
   if (at < 0)

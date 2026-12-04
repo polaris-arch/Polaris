@@ -771,8 +771,8 @@
       "rememberWindowSize": "Remember Window Size",
       "enableIPv6": "Enable IPv6",
       "autoPrivacyMode": "Auto Privacy Lock",
-      "autoPrivacyModeDesc": "After 10 idle minutes the window locks behind a password so nobody can read over your shoulder; the proxy keeps running",
-      "privacyPassword": "Lock Screen Password",
+      "autoPrivacyModeDesc": "Locks the window after 10 idle minutes; unlock with system verification or your Polaris password. The proxy keeps running",
+      "privacyPassword": "Polaris Password",
       "privacyPasswordPlaceholder": "Leave empty to clear the password",
       "autoConnectDesc": "Restore the last exit node and takeover mode, then connect",
       "autoCheckUpdateDesc": "Notify when a new version is found",
@@ -786,12 +786,18 @@
       "pageSub": "Startup and privacy",
       "groupPrivacy": "Privacy & Security",
       "privacyPasswordSet": "Set — password required after idle",
-      "privacyPasswordUnset": "Not set — anyone can unlock",
+      "privacyPasswordUnset": "Not set — the privacy lock is not active",
       "privacyPasswordChange": "Change Password",
       "privacyPasswordSetBtn": "Set Password",
       "pageTitle": "General",
       "privacyPasswordUnknown": "The lock password status has not been read yet.",
-      "privacyPasswordReadFailed": "Could not read the lock password status. Please retry."
+      "privacyPasswordReadFailed": "Could not read the lock password status. Please retry.",
+      "privacyNeedsCredential": "Not active: set a Polaris password.",
+      "lockNow": "Lock Now",
+      "privacyPasswordCurrent": "Current password",
+      "privacyPasswordNew": "New password",
+      "privacyPasswordRepeat": "Re-enter new password",
+      "privacyPasswordMismatch": "The passwords do not match."
     },
     "restartApp": {
       "title": "Restart Polaris to Apply",
@@ -1940,7 +1946,13 @@
     "enterPassword": "Enter a password",
     "unlockFailed": "The unlock attempt could not be completed. Try again.",
     "passwordStatusUnknown": "The lock password status has not been read yet.",
-    "passwordStatusFailed": "Could not read the lock password status. Please retry."
+    "passwordStatusFailed": "Could not read the lock password status. Please retry.",
+    "subtitleSystem": "Verify your identity to unlock. The proxy keeps running.",
+    "unlockWithFaceId": "Unlock with Face ID",
+    "unlockWithTouchId": "Unlock with Touch ID",
+    "authReasonUnlock": "Verify your identity to unlock Polaris",
+    "authReasonToggle": "Verify your identity to change the privacy lock",
+    "credentialRemoved": "The screen lock was removed. Set up the system screen lock again to unlock."
   },
   "appAdd": {
     "catCustom": "Custom…",
@@ -3115,7 +3127,7 @@
       "bootConnectOpenFailed": "Couldn’t open system settings. Follow the steps in this setting’s help.",
       "privacyLockFailed": "The idle lock did not engage; the screen is still unlocked.",
       "privacyPasswordUnknown": "The lock password status has not been read yet.",
-      "privacyPasswordReadFailed": "Could not read the lock password status. Please retry."
+      "privacyPasswordReadFailed": "Could not read the privacy lock status. Please retry."
     },
     "dns": {
       "fakeIpOffRisk": "Turning this off under TUN makes nodes receive real IPs instead of domains; providers with strict anti-abuse rules may refuse the connection, and the client cannot mitigate that."

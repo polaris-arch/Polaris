@@ -793,8 +793,8 @@
       "rememberWindowSize": "به‌یادسپاری اندازه پنجره",
       "enableIPv6": "فعال‌سازی IPv6",
       "autoPrivacyMode": "قفل خودکار حریم خصوصی",
-      "autoPrivacyModeDesc": "پس از ۱۰ دقیقه بی‌کاری، صفحه با رمز قفل می‌شود تا کسی از روی شانه شما نخواند؛ روی کارکرد پروکسی اثری ندارد",
-      "privacyPassword": "رمز صفحه قفل",
+      "autoPrivacyModeDesc": "پس از ۱۰ دقیقه بی‌کاری صفحه قفل می‌شود؛ با تأیید سیستم یا رمز Polaris باز کنید. روی کارکرد پروکسی اثری ندارد",
+      "privacyPassword": "رمز Polaris",
       "privacyPasswordPlaceholder": "برای پاک‌کردن رمز، خالی بگذارید",
       "autoConnectDesc": "بازیابی آخرین نود خروجی و روش تسلط و سپس اتصال",
       "autoCheckUpdateDesc": "هنگام یافتن نسخهٔ جدید در صفحهٔ درباره اطلاع بده",
@@ -808,12 +808,18 @@
       "pageSub": "راه‌اندازی و حریم خصوصی",
       "groupPrivacy": "حریم خصوصی و امنیت",
       "privacyPasswordSet": "تنظیم‌شده · پس از بی‌کاری رمز لازم است",
-      "privacyPasswordUnset": "تنظیم‌نشده · هرکسی می‌تواند قفل را باز کند",
+      "privacyPasswordUnset": "تنظیم‌نشده · قفل حریم خصوصی فعال نیست",
       "privacyPasswordChange": "تغییر رمز",
       "privacyPasswordSetBtn": "تنظیم رمز",
       "pageTitle": "عمومی",
       "privacyPasswordUnknown": "وضعیت گذرواژهٔ قفل هنوز خوانده نشده است.",
-      "privacyPasswordReadFailed": "وضعیت گذرواژهٔ قفل خوانده نشد. دوباره تلاش کنید."
+      "privacyPasswordReadFailed": "وضعیت گذرواژهٔ قفل خوانده نشد. دوباره تلاش کنید.",
+      "privacyNeedsCredential": "فعال نیست: یک رمز Polaris تنظیم کنید.",
+      "lockNow": "قفل کردن",
+      "privacyPasswordCurrent": "رمز فعلی",
+      "privacyPasswordNew": "رمز جدید",
+      "privacyPasswordRepeat": "تکرار رمز جدید",
+      "privacyPasswordMismatch": "رمزهای واردشده یکسان نیستند."
     },
     "restartApp": {
       "title": "برای اعمال، Polaris باید دوباره راه‌اندازی شود",
@@ -1962,7 +1968,13 @@
     "enterPassword": "رمز را وارد کنید",
     "unlockFailed": "باز کردن قفل کامل نشد. دوباره تلاش کنید.",
     "passwordStatusUnknown": "وضعیت گذرواژهٔ قفل هنوز خوانده نشده است.",
-    "passwordStatusFailed": "وضعیت گذرواژهٔ قفل خوانده نشد. دوباره تلاش کنید."
+    "passwordStatusFailed": "وضعیت گذرواژهٔ قفل خوانده نشد. دوباره تلاش کنید.",
+    "subtitleSystem": "برای باز کردن قفل، هویت خود را تأیید کنید. پروکسی همچنان کار می‌کند.",
+    "unlockWithFaceId": "باز کردن قفل با Face ID",
+    "unlockWithTouchId": "باز کردن قفل با Touch ID",
+    "authReasonUnlock": "برای باز کردن قفل Polaris هویت خود را تأیید کنید",
+    "authReasonToggle": "برای تغییر قفل حریم خصوصی هویت خود را تأیید کنید",
+    "credentialRemoved": "قفل صفحه حذف شده است. برای باز کردن، قفل صفحه سیستم را دوباره تنظیم کنید."
   },
   "appPolicy": {
     "summary": {
@@ -3115,7 +3127,7 @@
       "bootConnectOpenFailed": "تنظیمات سیستم باز نشد. مسیر را در راهنمای این گزینه ببینید و دستی باز کنید.",
       "privacyLockFailed": "قفل خودکار اعمال نشد و صفحه هنوز باز است.",
       "privacyPasswordUnknown": "وضعیت گذرواژهٔ قفل هنوز خوانده نشده است.",
-      "privacyPasswordReadFailed": "وضعیت گذرواژهٔ قفل خوانده نشد. دوباره تلاش کنید."
+      "privacyPasswordReadFailed": "وضعیت قفل حریم خصوصی خوانده نشد. دوباره تلاش کنید."
     },
     "dns": {
       "fakeIpOffRisk": "خاموش کردن آن در حالت TUN باعث می‌شود گره‌ها به‌جای دامنه، IP واقعی دریافت کنند؛ برخی سرویس‌دهنده‌ها با قواعد سخت‌گیرانهٔ ضدسوءاستفاده ممکن است اتصال را رد کنند و کلاینت نمی‌تواند آن را جبران کند."

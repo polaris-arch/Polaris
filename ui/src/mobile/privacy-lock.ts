@@ -1,33 +1,26 @@
 /**
- * 移动端**隐私锁**的全部非呈现逻辑（W-16）。
+ * 移动端**隐私锁**的全部非呈现逻辑（W-16；2026-12 按隐私锁升级设计 C3 重写）。
  *
- * # 它补的缺口
+ * # 解锁方式由后端判定（设计 §3）
  *
- * 到本批为止，移动端的「自动隐私锁」是**一句缺席说明**：`GeneralPage` 上写着「闲置计时与锁屏遮罩
- * 这两条腿还没接」。桌面那两条腿分别住在 `App.tsx`（`useIdlePrivacyLock`）与 `AppShell.tsx`
- * （`<LockOverlay/>`），移动入口一条都够不着 ⇒ 在手机上把开关拨开，配置写进去了，**没有任何东西会锁**。
- * 本文件 + [`MobileLockOverlay`] + `app-wiring.ts` 那条 effect 是那两条腿的移动端对位物。
+ * 后端 `privacy_auth_method` 返回 `system`（系统凭据可用）/ `password`（只剩 Polaris 密码）/
+ * `none`（两者都没有）。遮罩与设置页只用它决定怎么画；每个写类命令在后端各自重新判定，不信前端。
+ * 没有「没设密码就放行」这一档：`none` 时后端既不上锁、也不接受任何解锁。
  *
- * # 🔴 解锁必须走 `privacy_unlock`，不许就地翻标志位（IA §4.11 / 裁定 #10）
+ * # 🔴 退出隐私态只有两个出口，都在后端（设计 §3.3）
  *
- * 后端 `privacy_unlock`（`commands/config.rs:1410`）做三件本层做不到的事：常量时间比对哈希、
- * 失败 300ms 弱限速（`apply_unlock_rate_limit`）、legacy SHA-256 的透明升级。绕过它直接
- * `setPrivacyMode(false)` 的话，遮罩会照常消失 —— 界面看不出任何差别，而**密码从此不再被校验**。
- * 这正是「安全承诺被静默掏空」的形态，故：
- *  · **退出**隐私态（`setPrivacyMode(false)`）全仓只有 [`submitPrivacyUnlock`] 里那一处，且在
- *    `verdict.ok` 之后 —— 判据 D 组正面对拍「设置目录一处 `setPrivacyMode` 都没有」。
- *    **进入**隐私态有两个触发点（闲置计时到点、冷启动补锁），两条都在 `app-wiring.ts` 里、都只
- *    `setPrivacyMode(true)`；进隐私态不经校验本就不需要校验，故它们不构成绕行路；
- *  · [`submitPrivacyUnlock`] 的顺序是**先校验、后翻转**，`ok:false` 直接早退，绝不落到翻转那一步；
- *  · 判据（`privacy-lock.test.tsx` B 组）拿假 IPC 直接驱动它，并对「换成就地 `setPrivacyMode(false)`」
- *    这个变异做过红绿对照。
+ *  · [`submitSystemUnlock`] → `privacy_authenticate`：系统认证成功后，后端在临界区内解锁并广播；
+ *  · [`submitPrivacyUnlock`] → `privacy_unlock`：后端校验哈希通过后解锁并广播。
+ * 本层**不**调 `setPrivacyMode(false)`，也不手改 store：解锁由后端 emit `exitPrivacyMode`，
+ * 经 `startPrivacyModeSync` 收敛进 store ⇒ 遮罩卸载。全移动树里 `setPrivacyMode` 只剩
+ * [`lockPrivacyNow`] 那一处，且只传 `true`（只进不出）。
  *
- * # 为什么翻转走 `config_set_privacy_mode` 而不是直接写 store
+ * # 上锁由后端墙钟判定（设计 §5.2）
  *
- * 逐字同桌面 `LockOverlay` 的既定收敛范式：`privacy_unlock` 只返 `{ok}`，**不翻 `PRIVACY_MODE`、
- * 也不 emit**（`config.rs:1410-1435` 实证）。真正退出隐私态的是 `config_set_privacy_mode(false)`，
- * 它在状态跃迁时 emit `exitPrivacyMode`，由 `app-wiring.ts` 那条订阅收敛进 store ⇒ 遮罩卸载。
- * 在这里手改 store 会多出第二个收敛点，而后端才是那个 atomic 的所有者（跨 WebView 重建存活）。
+ * 后端记最后交互时间，`config_get_privacy_mode` 每次读取都按此刻的时间判定闲置是否满 10 分钟
+ * （后台时间计入，`method = none` 时不锁）。前端只做两件事：[`armIdlePrivacyLock`] 上报活动
+ * （`privacy_touch`），并在前台计时到点、回到前台时让后端判一次。冷启动因此自然成立：进程刚起
+ * 时最后交互时间为 0，水合那一次读取就会上锁，前端不再单独补锁。
  *
  * # 为什么闲置计时抽成一个吃「事件靶子」的普通函数
  *
@@ -37,6 +30,15 @@
 
 import { api } from '@/ipc';
 import { IDLE_PRIVACY_LOCK_MS, resolveUnlockAttempt } from '@/domain/privacy';
+
+declare global {
+  interface Window {
+    /** iOS 原生遮挡层回前台时调用（`PrivacyShield.swift`）；由 `app-wiring.ts` 在开关打开时注册。 */
+    __polarisPrivacyResume?: () => Promise<void>;
+  }
+}
+
+export type PrivacyAuth = Awaited<ReturnType<typeof api.privacy.authMethod>>;
 
 /**
  * 闲置计时监听的用户活动事件。
@@ -82,163 +84,170 @@ export interface IdleTimers {
   clearTimeout(handle: unknown): void;
 }
 
+/** 活动上报的最小间隔：后端只需知道「最后一次活动大约在何时」，不必每次触摸都打一次 IPC。 */
+export const PRIVACY_TOUCH_INTERVAL_MS = 60 * 1000;
+
+/** [`armIdlePrivacyLock`] 与后端之间的三条腿。生产接 `privacy_touch` / `config_get_privacy_mode` / `document`。 */
+export interface IdlePrivacyLockPort {
+  /** 上报最后交互时间（`privacy_touch`）。 */
+  touch(atMs: number): void;
+  /** 让后端按此刻的时间判定一次（`config_get_privacy_mode`，满 10 分钟且 `method ≠ none` 时上锁）。 */
+  check(): void;
+  /** 页面此刻是否在后台。 */
+  hidden(): boolean;
+}
+
 /**
- * 武装闲置计时：`delayMs` 内没有任何用户活动 ⇒ 调 `lock()`；返回拆卸闭包。
+ * 武装闲置计时，返回拆卸闭包。
  *
- * **挂载即起计时**（不是「等第一次活动之后才开始」）：用户可能刚进来就把手机放下。
- * 每次活动重置计时，与桌面同构。
+ *  · 挂载即算一次活动并上报：挂载只发生在后端刚判过「没锁」之后（水合、解锁、拨开开关），
+ *    此后的闲置从这一刻算起；
+ *  · 每次活动重置前台计时，距上次上报满 [`PRIVACY_TOUCH_INTERVAL_MS`] 才再上报一次；
+ *  · 前台计时到点 ⇒ `check()`，由后端决定锁不锁（`method = none` 时后端不锁，也不报错）；
+ *  · 进后台 ⇒ 立即上报最后一次活动的时间；回前台 ⇒ `check()`，并按剩余时间重排计时
+ *    （iOS 后台会冻结 JS 计时器，后台经过的时间只有后端的墙钟算得对）。
  *
- * ⚠️ 调用方负责判「该不该武装」（`shouldArmIdleLock`）—— 已锁时再武装等于重复触发 `setPrivacyMode(true)`。
- * 那条判定住在 `@/domain/privacy`，两个平台读同一份。
+ * ⚠️ 调用方负责判「该不该武装」（`shouldArmIdleLock`）—— 已锁时不武装。
  */
 export function armIdlePrivacyLock(
   target: IdleActivityTarget,
-  lock: () => void,
+  port: IdlePrivacyLockPort,
   delayMs: number = IDLE_PRIVACY_LOCK_MS,
   timers: IdleTimers = globalThis,
+  now: () => number = Date.now,
 ): () => void {
   let handle: unknown;
-  const arm = (): void => {
+  let lastActivityAt = now();
+  let reportedAt = lastActivityAt;
+  port.touch(lastActivityAt);
+  const schedule = (ms: number): void => {
     timers.clearTimeout(handle);
-    handle = timers.setTimeout(lock, delayMs);
+    handle = timers.setTimeout(() => port.check(), ms);
+  };
+  const onActivity = (): void => {
+    lastActivityAt = now();
+    if (lastActivityAt - reportedAt >= PRIVACY_TOUCH_INTERVAL_MS) {
+      reportedAt = lastActivityAt;
+      port.touch(lastActivityAt);
+    }
+    schedule(delayMs);
+  };
+  const onVisibility = (): void => {
+    if (port.hidden()) {
+      reportedAt = lastActivityAt;
+      port.touch(lastActivityAt);
+      return;
+    }
+    port.check();
+    schedule(Math.max(0, lastActivityAt + delayMs - now()));
   };
   for (const event of MOBILE_IDLE_ACTIVITY_EVENTS) {
     /* 🔴 `capture: true` 是 `scroll` 那一条的**成因**（见 `MOBILE_IDLE_ACTIVITY_EVENTS` 头注）：
        元素滚动不冒泡，冒泡相的 window 监听一次都收不到。捕获相从根往下走，收得到。
        其余四条事件本来就冒泡，捕获相对它们只是提前一相到达，不改变语义。 */
-    target.addEventListener(event, arm, { passive: true, capture: true });
+    target.addEventListener(event, onActivity, { passive: true, capture: true });
   }
-  arm();
+  /* `visibilitychange` 派发在 document 上，事件路径经过 window；它不算用户活动，不重置计时。 */
+  target.addEventListener('visibilitychange', onVisibility, { capture: true });
+  schedule(delayMs);
   return () => {
     timers.clearTimeout(handle);
     /* 拆卸的 capture 必须与注册相等（见 [`IdleActivityTarget`] 头注）。 */
     for (const event of MOBILE_IDLE_ACTIVITY_EVENTS) {
-      target.removeEventListener(event, arm, { capture: true });
+      target.removeEventListener(event, onActivity, { capture: true });
     }
+    target.removeEventListener('visibilitychange', onVisibility, { capture: true });
   };
 }
 
-/* ── 冷启动补锁（W-16 复审 blocker）───────────────────────────────────────────── */
-
-/**
- * 本进程做没做过冷启动补锁。模块级而不是组件级 `useRef`：判的是「本进程一次」，
- * 而 React 的 ref 随组件卸载一起死（同一条根因见 `settings/app-update-check.ts` 那把闸）。
- */
-let coldStartLockResolved = false;
-
-/** 判据用：把「本进程已做过冷启动补锁」这一格复位（模块态跨用例存活）。 */
-export function resetColdStartPrivacyLock(): void {
-  coldStartLockResolved = false;
+/** 后端结构化错误码（`IpcError.code`）。日志只记它，不记错误对象本身（设计 §7「日志」）。 */
+export function errorCode(err: unknown): string {
+  const code = (err as { code?: unknown } | null)?.code;
+  return typeof code === 'string' ? code : 'unknown';
 }
 
 /**
- * 冷启动补锁的**判定**：后端说没锁、但已设密码 ⇒ 这一拍该补一次锁（返 `true`）。
- *
- * ⚠️ **它自己不写**。翻转那一跳留在 `app-wiring.ts` 的 `reportIfFails(` 里，与闲置计时那条同一个
- * 出口 —— 「没锁上」是一条用户会照着它行动的安全承诺，失败必须落成全局 toast
- * （`write-failure-visibility.test.ts` 按这条口径把本文件的写腿全部收在 `showOutcome` 辖区内，
- * 一条不带回执的 `setPrivacyMode` 写在这里会被那道门当场判红 —— 那正是它该守的东西）。
- *
- * 「本进程一次」这把闸由**本函数**消费（不是调用方）：判定与闸门分开会让下一个人在别处再调一次。
- *
- * # 它补的是一条真实的绕行路（2026-09-06 复审 blocker）
- *
- * 锁定态的真值是 Rust 进程内的一个 `AtomicBool`（`commands/config.rs:783`，源码里写明「随重启复位」），
- * 全仓没有任何落盘/恢复腿。**桌面上这是合理的**：那里的「重启」是用户显式动作。
- * Android 上不是 —— 应用长期在后台，系统回收**整个进程**是日常且非自愿的，而闲置计时也随进程一起死。
- * 于是原本的形态是：锁上 → 放着 → 系统回收进程 → 用户再打开 → `getPrivacyMode()` 返 false
- * ⇒ **不输密码直接进全部界面**，正是 `autoPrivacyModeDesc`（「用密码锁定界面防偷窥」）要挡的场景。
- * 连带失效的还有 `privacy_set_password` 的锁屏闸（`config.rs:1372` 读的是同一个 flag）——
- * 那一档任何人都能把密码保存成空串（= 删掉这把锁）。
- *
- * # 为什么是「冷启动就锁」，不是「把锁定态存下来」
- *
- * 存标记只能恢复「死之前锁着」这一档，而**进程死在闲置计时跑完之前**的那一档它救不了：
- * 没有活着的进程，那个 10 分钟的计时永远不会到点，标记永远是「未锁」。
- * 「已武装 + 已设密码 ⇒ 冷启动先锁上」把两档一起关掉，且不引入第二个持久真值。
- * 代价是每次冷启动要输一次密码 —— 这正是这个开关承诺的东西。
- *
- * # 三条早退各自的理由
- *
- *  · **本进程已经做过** ⇒ 不重做（StrictMode 下 effect 跑两遍；且这是「冷启动」不是「每次渲染」）；
- *  · **后端说锁着** ⇒ 什么都不做：水合那一拍已经把遮罩挂上了，再调一次 `setPrivacyMode(true)`
- *    在同值时不 emit，纯浪费；
- *  · **没设密码** ⇒ 不锁：那样得到的是一个「随便敲一个字就过」的遮罩（后端 `unlock_core` 对空
- *    哈希恒放行），只有摩擦没有保护。读不到密码状态时 [`readPrivacyHasPassword`] 返 `true`
- *    （保守方向，见它的头注）—— 这一档宁可多锁一次。
+ * 读解锁方式。读不到返 `null`，由调用方显示「没问成」并给重试 —— 不猜一个方式：
+ * 猜成 `password` 会在系统可用时给出一个后端必然拒绝的密码框，猜成 `system` 则反过来。
  */
-export async function shouldLockAfterColdStart(): Promise<boolean> {
-  if (coldStartLockResolved) return false;
-  coldStartLockResolved = true;
-  /* 读不到后端状态时按「没锁」处理，让下面两道闸继续判 —— 反过来（当成已锁）会在这一档
-     什么都不做，而这一档正是要补锁的那一档。 */
-  const backendLocked = await api.config.getPrivacyMode().catch((err: unknown) => {
-    console.error('[mobile] 冷启动读隐私态失败，按「未锁」继续判:', err);
-    return false;
-  });
-  if (backendLocked) return false;
-  return await readPrivacyHasPassword();
-}
-
-/**
- * 一次解锁尝试的结局。四支各有各的界面呈现，**不许折叠**：
- *  · `require-input` —— 设了密码却没输入。本地判定，不打后端（同桌面 `resolveUnlockAttempt`）。
- *  · `rejected` —— 后端说密码不对（`{ok:false}`）。
- *  · `failed` —— 这次调用本身没走通（IPC 断了 / 后端报错）。**与 `rejected` 分开**：
- *    把「没问成」显示成「密码错」会让用户一遍遍重打一个其实正确的密码。
- *  · `unlocked` —— 校验通过且隐私态已翻回去。
- */
-export type UnlockOutcome = 'require-input' | 'unlocked' | 'rejected' | 'failed';
-
-/**
- * 读「有没有设过锁屏密码」。
- *
- * 决定的是**空密码放不放行**：未设密码时后端 `unlock_core` 对空 hash 恒返 `ok:true`（自由解锁），
- * 此时不该拦在本地的「请输入密码」上。读不到一律当**已设密码**（保守方向）——
- * 反过来会在读取失败时放行一次空密码解锁。
- */
-export async function readPrivacyHasPassword(): Promise<boolean> {
+export async function readPrivacyAuth(): Promise<PrivacyAuth | null> {
   try {
-    return await api.privacy.hasPassword();
+    return await api.privacy.authMethod();
   } catch (err) {
-    console.error('[mobile] 读锁屏密码状态失败，按「已设密码」处理:', err);
-    return true;
+    console.error('[mobile] 读隐私锁解锁方式失败:', errorCode(err));
+    return null;
   }
 }
 
 /**
- * 提交一次解锁。**移动端唯一的解锁路径。**
+ * 一次认证尝试的结局。各支各有各的界面呈现，**不许折叠**：
+ *  · `require-input` —— 密码形态下没输入。本地判定，不打后端（同桌面 `resolveUnlockAttempt`）。
+ *  · `rejected` —— 后端说密码不对（`{ok:false}`）。
+ *  · `failed` —— 这次调用本身没走通，或系统认证未通过。**与 `rejected` 分开**：
+ *    把「没问成」显示成「密码错」会让用户一遍遍重打一个其实正确的密码。
+ *  · `canceled` —— 用户取消了系统认证。不提示（设计 §6.2）。
+ *  · `method-changed` —— 后端判定的解锁方式变了（系统凭据被移除，或系统重新可用）。
+ *    调用方重新读 [`readPrivacyAuth`]，界面随之换形态。
+ *  · `unlocked` —— 认证通过。锁屏上它意味着后端已解锁；设置页上它意味着可以改开关。
+ */
+export type UnlockOutcome =
+  | 'require-input'
+  | 'unlocked'
+  | 'rejected'
+  | 'failed'
+  | 'canceled'
+  | 'method-changed';
+
+function failureOutcome(err: unknown): UnlockOutcome {
+  const code = errorCode(err);
+  if (code === 'PRIVACY_AUTH_CANCELED') return 'canceled';
+  if (code === 'PRIVACY_SYSTEM_AUTH_UNAVAILABLE' || code === 'PRIVACY_SYSTEM_AUTH_REQUIRED') {
+    return 'method-changed';
+  }
+  console.error('[mobile] 隐私锁认证失败:', code);
+  return 'failed';
+}
+
+/**
+ * 用 Polaris 密码认证（`method = password`）。锁屏解锁与设置页改开关共用。
  *
- * `showOutcome` 是这一层的用户可见通道（遮罩上那行错误 / 遮罩卸载），
- * 故 `write-failure-visibility.test.ts` 把本文件按 `reporter` 形态登记在它名下：
- * 两条写腿都在 `try` 里，`catch` 真的把失败送进它。
+ * `showOutcome` 是这一层的用户可见通道（遮罩上那行提示 / 设置页那一行红字），
+ * 故 `write-failure-visibility.test.ts` 把本文件按 `reporter` 形态登记在它名下。
  */
 export async function submitPrivacyUnlock(
-  hasPassword: boolean,
   input: string,
   showOutcome: (outcome: UnlockOutcome) => void,
 ): Promise<void> {
-  if (resolveUnlockAttempt(hasPassword, input) === 'require-input') {
+  if (resolveUnlockAttempt(true, input) === 'require-input') {
     showOutcome('require-input');
     return;
   }
   try {
-    /* 🔴 第一步永远是校验。`ok:false` 在这里早退 —— 下面那一跳（真正退出隐私态）不许被绕过去。 */
+    /* 🔴 校验与解锁都在后端：`ok:true` 时后端已翻转并广播，本层不再碰隐私态。 */
     const verdict = await api.privacy.unlock(input);
-    if (!verdict.ok) {
-      showOutcome('rejected');
-      return;
-    }
-    /* 校验通过才翻转。翻转由后端 emit 收敛回 store（见文件头注），本层不碰 store。 */
-    await api.config.setPrivacyMode(false);
-    showOutcome('unlocked');
+    showOutcome(verdict.ok ? 'unlocked' : 'rejected');
   } catch (err) {
-    console.error('[mobile] 隐私解锁失败:', err);
-    showOutcome('failed');
+    showOutcome(failureOutcome(err));
   }
 }
 
-/** 解锁结局 → 遮罩上那行提示的 i18n 键；`null` = 这一支不该显示任何错误。 */
+/**
+ * 用系统凭据认证（`method = system`）。`reason` 只是系统弹窗上的提示文字，结果由后端读系统 API 判定。
+ * 锁屏解锁与设置页改开关共用。
+ */
+export async function submitSystemUnlock(
+  reason: string,
+  showOutcome: (outcome: UnlockOutcome) => void,
+): Promise<void> {
+  try {
+    await api.privacy.authenticate(reason);
+    showOutcome('unlocked');
+  } catch (err) {
+    showOutcome(failureOutcome(err));
+  }
+}
+
+/** 认证结局 → 提示行的 i18n 键；`null` = 这一支不该显示任何文字。 */
 export function unlockOutcomeMessageKey(outcome: UnlockOutcome): string | null {
   switch (outcome) {
     case 'require-input':
@@ -246,10 +255,81 @@ export function unlockOutcomeMessageKey(outcome: UnlockOutcome): string | null {
     case 'rejected':
       return 'privacy.wrongPassword';
     case 'failed':
-      /* 「没问成」不是「密码错」：单独一句，绝不与 `wrongPassword` 共用 —— 共用会让用户
-         一遍遍重打一个其实正确的密码。 */
+      /* 「没问成」不是「密码错」：单独一句，绝不与 `wrongPassword` 共用。 */
       return 'privacy.unlockFailed';
     case 'unlocked':
+    case 'canceled':
+    case 'method-changed':
       return null;
   }
+}
+
+/** 系统认证按钮的文字键：写明认证方式；拿不准具体方式时写「解锁」，不臆测（设计 §8 第 1 条）。 */
+export function systemUnlockLabelKey(biometry: PrivacyAuth['biometry']): string {
+  if (biometry === 'faceId') return 'privacy.unlockWithFaceId';
+  if (biometry === 'touchId') return 'privacy.unlockWithTouchId';
+  return 'privacy.unlock';
+}
+
+/**
+ * 立即锁定：**只进不出**。后端在 `method = none` 时拒绝上锁（`PRIVACY_NEEDS_CREDENTIAL`），
+ * 失败连同原始错误交给 `showOutcome`（设置页落成那一行红字）；成功传 `null`。
+ */
+export async function lockPrivacyNow(showOutcome: (failure: unknown) => void): Promise<void> {
+  try {
+    await api.config.setPrivacyMode(true);
+    showOutcome(null);
+  } catch (err) {
+    console.error('[mobile] 立即锁定失败:', errorCode(err));
+    showOutcome(err);
+  }
+}
+
+/**
+ * 设置页「隐私与安全」组显示哪些行（设计 §6.1，按 §1.3 K1 更正）。开启隐私锁就必须有 Polaris 密码作兜底，
+ * 所以这几行看的是「有没有 Polaris 密码」，不看解锁方式。`hasPassword = null` = 还没读到：
+ * 不藏「立即锁定」（后端按 R2 自行拒绝），只有确认没有密码才显示「未生效」提示。
+ *  · `password` —— Polaris 密码行：开关已开，或正在按 R4 先设密码再打开；
+ *  · `lockNow` —— 开关已开且不是确认没有密码；
+ *  · `needsCredential` —— 开关已开而没有密码（旧版升级上来的用户）：不上锁，提示设置密码。
+ */
+export function privacySettingsRows(
+  autoPrivacyMode: boolean,
+  hasPassword: boolean | null,
+  enabling: boolean,
+): { password: boolean; lockNow: boolean; needsCredential: boolean } {
+  return {
+    password: autoPrivacyMode || enabling,
+    lockNow: autoPrivacyMode && hasPassword !== false,
+    needsCredential: autoPrivacyMode && hasPassword === false,
+  };
+}
+
+/** 回前台时等锁屏画好的上限：两帧没到（WebView 仍未出图）也放行，原生遮挡层不能一直挂着。 */
+const RESUME_FRAME_DEADLINE_MS = 500;
+
+/**
+ * iOS 原生遮挡层撤掉之前的握手（`window.__polarisPrivacyResume`，设计 §5.1）。
+ *
+ * 先让后端按此刻判定；**只在后端确认已锁之后**写 store（方向安全：写 `true` 只会多盖一层）；
+ * 再等两帧，让锁屏先画出来，遮挡层撤掉时看不到锁定前的内容。读失败不写 store，由
+ * `startPrivacyModeSync` 的事件与重试兜底，原生侧照常撤遮挡（fail-open）。
+ */
+export async function resumePrivacyLock(
+  applyLocked: () => void,
+  frame: (callback: () => void) => unknown = (callback) => requestAnimationFrame(callback),
+  timers: IdleTimers = globalThis,
+): Promise<void> {
+  try {
+    if (await api.config.getPrivacyMode()) applyLocked();
+  } catch (err) {
+    console.error('[mobile] 回前台读隐私态失败:', errorCode(err));
+  }
+  await new Promise<void>((resolve) => {
+    const deadline = timers.setTimeout(resolve, RESUME_FRAME_DEADLINE_MS);
+    frame(() => frame(() => {
+      timers.clearTimeout(deadline);
+      resolve();
+    }));
+  });
 }

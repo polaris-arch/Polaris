@@ -275,8 +275,8 @@ const READ_CALLS: readonly string[] = [
    * 没有用户在等回执，也没有可归因的控件可以贴错误。
    *
    * ⚠️ 同一批里**真的会失败又有人等**的那两条并**不**在这张表里：
-   *  · `api.config.setPrivacyMode(true)`（闲置计时那条）罩在 `reportIfFails(` 里落全局 toast；
-   *  · 解锁那两跳住在 `mobile/privacy-lock.ts`，由下面 FEEDBACK 表里「隐私锁」那一行罩着。
+   *  · 闲置到点让后端判定那一次读（`api.config.getPrivacyMode`）罩在 `reportIfFails(` 里落全局 toast；
+   *  · 认证与立即锁定住在 `mobile/privacy-lock.ts`，由下面 FEEDBACK 表里「隐私锁」那一行罩着。
    * 这条分界就是这批放行的边界。
    */
   // Window-lifetime subscriptions are reads; user speedTest invocation remains a guarded write.
@@ -284,14 +284,18 @@ const READ_CALLS: readonly string[] = [
   'api.server.onSpeedTestResult',
   'api.server.onSpeedTestDone',
   'api.config.getPrivacyMode',
-  // 「设没设过密码」的状态回读（遮罩进入锁定态时查一次，决定空密码放不放行）。
-  // 它自带兜底（读不到按「已设密码」处理），失败不需要用户做任何事。
-  'api.privacy.hasPassword',
+  // 解锁方式的状态回读（遮罩进入锁定态时查一次，决定画哪种形态）。读不到时遮罩显示「没问成」与重试。
+  'api.privacy.authMethod',
+  // 活动上报（`privacy_touch`）：没有控件、没有用户在等回执。失败的后果是后端按更早的活动时间判定闲置，
+  // 只会更早上锁，方向安全；失败留 console 证据。
+  'api.privacy.touch',
   // `<域>Api.<方法>` 门面上的读腿（判据面新纳入的那一类，见 `WRITE_CALLS` 头注）。
   'versionApi.getInfo',
   // 锁屏密码那一行的状态回读（「设没设过密码」）。**写**那一侧（`privacyApi.setPassword`）
   // 不在这张表里 —— 它罩在设置屏的 `commit('privacy-password', …)` 里。
   'privacyApi.hasPassword',
+  // 设置页隐私锁组的解锁方式回读（与 `hasPassword` 一起罩在 `commit('auto-privacy-mode', …)` 里）。
+  'privacyApi.authMethod',
   /*
    * 应用更新检查的 IPC 绑定（`settings/app-update-check.ts` 的 `checkAppUpdateViaIpc`）。
    *
@@ -473,8 +477,9 @@ const FEEDBACK: readonly ScreenFeedback[] = [
   /*
    * 第七条同样不是屏：隐私锁的解锁链（W-16，`mobile/privacy-lock.ts`）。
    *
-   * 它的用户可见通道是**遮罩自己那行提示** —— `submitPrivacyUnlock` 不返回错误、也不 throw，
-   * 而是把四种结局逐一交给调用方传进来的 `showOutcome`，由遮罩渲染成那一行字。
+   * 它的用户可见通道是**遮罩自己那行提示**或设置页那一行红字 —— `submitPrivacyUnlock` /
+   * `submitSystemUnlock` / `lockPrivacyNow` 不返回错误、也不 throw，而是把结局交给调用方传进来的
+   * `showOutcome`，由遮罩或设置页渲染成那一行字。
    * 故形态是 `reporter`：两跳写腿都在 `try` 里，`catch` 真的把失败送进它。
    *
    * 为什么不是 `wrapper`：这一层没有「把一个 op 交给机制」的形状 —— 机制就是这个函数本身。

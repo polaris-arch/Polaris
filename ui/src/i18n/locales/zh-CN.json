@@ -771,8 +771,8 @@
       "rememberWindowSize": "记忆窗口大小",
       "enableIPv6": "启用 IPv6",
       "autoPrivacyMode": "自动隐私锁",
-      "autoPrivacyModeDesc": "闲置 10 分钟后用密码锁定界面防偷窥；不影响代理运行",
-      "privacyPassword": "锁屏密码",
+      "autoPrivacyModeDesc": "闲置 10 分钟后锁定界面，用系统验证或 Polaris 密码解锁。不影响代理运行",
+      "privacyPassword": "Polaris 密码",
       "privacyPasswordPlaceholder": "留空清除密码",
       "autoConnectDesc": "恢复上次的出口节点与接管方式并连接",
       "autoCheckUpdateDesc": "发现新版本时提示",
@@ -786,12 +786,18 @@
       "pageSub": "启动与隐私",
       "groupPrivacy": "隐私与安全",
       "privacyPasswordSet": "已设置 · 闲置后需密码",
-      "privacyPasswordUnset": "未设置 · 任何人可解锁",
+      "privacyPasswordUnset": "未设置 · 隐私锁不会生效",
       "privacyPasswordChange": "修改密码",
       "privacyPasswordSetBtn": "设置密码",
       "pageTitle": "通用",
       "privacyPasswordUnknown": "尚未读到锁屏密码状态。",
-      "privacyPasswordReadFailed": "读不到锁屏密码状态，请重试。"
+      "privacyPasswordReadFailed": "读不到锁屏密码状态，请重试。",
+      "privacyNeedsCredential": "未生效：请设置 Polaris 密码。",
+      "lockNow": "立即锁定",
+      "privacyPasswordCurrent": "当前密码",
+      "privacyPasswordNew": "新密码",
+      "privacyPasswordRepeat": "再次输入新密码",
+      "privacyPasswordMismatch": "两次输入的密码不一致。"
     },
     "restartApp": {
       "title": "需重启 Polaris 才能生效",
@@ -1940,7 +1946,13 @@
     "enterPassword": "请输入密码",
     "unlockFailed": "解锁没能完成，请稍后再试。",
     "passwordStatusUnknown": "尚未读到锁屏密码状态。",
-    "passwordStatusFailed": "读不到锁屏密码状态，请重试。"
+    "passwordStatusFailed": "读不到锁屏密码状态，请重试。",
+    "subtitleSystem": "验证身份后解锁。代理仍在运行。",
+    "unlockWithFaceId": "使用面容 ID 解锁",
+    "unlockWithTouchId": "使用触控 ID 解锁",
+    "authReasonUnlock": "验证身份以解锁 Polaris",
+    "authReasonToggle": "验证身份以更改隐私锁设置",
+    "credentialRemoved": "锁屏凭据已被移除。重新设置系统锁屏后即可解锁。"
   },
   "appAdd": {
     "catCustom": "自定义…",
@@ -3115,7 +3127,7 @@
       "bootConnectOpenFailed": "无法打开系统设置。请按此项提示中的路径手动前往。",
       "privacyLockFailed": "自动锁屏没能生效，界面仍是解锁状态。",
       "privacyPasswordUnknown": "尚未读到锁屏密码状态。",
-      "privacyPasswordReadFailed": "读不到锁屏密码状态，请重试。"
+      "privacyPasswordReadFailed": "读不到隐私锁状态，请重试。"
     },
     "dns": {
       "fakeIpOffRisk": "在 TUN 模式下关掉它，节点会收到真实 IP 而不是域名；部分防滥用严格的机场会因此拒绝连接，这个风险客户端缓解不了。"

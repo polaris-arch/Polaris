@@ -415,7 +415,7 @@ const REGISTRY: readonly PromiseRow[] = [
     evidence: { kind: 'config-key', key: 'silentStart' },
   },
   {
-    snippet: '闲置 10 分钟后用密码锁定界面',
+    snippet: '闲置 10 分钟后锁定界面',
     evidence: { kind: 'config-key', key: 'autoPrivacyMode' },
     // 与上一条相反，这个阈值**应该**留在 renderer：它锁的就是这个界面，界面不存在时锁它没意义，
     // 而窗口可见时 renderer 恒不被节流 —— 判断者与被判断者同生共死正是它成立的前提。
@@ -427,7 +427,7 @@ const REGISTRY: readonly PromiseRow[] = [
       kind: 'not-a-promise',
       reason:
         '这是密码**当前状态**的回显（已设置 / 未设置），不是行为承诺；真正的承诺是同屏「自动隐私锁」' +
-        '那行的「闲置 10 分钟后用密码锁定界面」，已单独登记并举证。',
+        '那行的「闲置 10 分钟后锁定界面」，已单独登记并举证。',
     },
   },
   {
@@ -554,7 +554,7 @@ describe('守卫自检：判据面与解析器都真的在工作（防空集合�
     expect(DESCS.filter((d) => d.text.startsWith('<未解析')).map((d) => d.text)).toEqual([]);
     // 三元分支：两侧文案都要被还原出来，否则承诺会从判据面上整条消失（登记表那侧只会表现为孤儿行）。
     expect(
-      DESCS.some((d) => d.text.includes('已设置 · 闲置后需密码') && d.text.includes('未设置 · 任何人可解锁')),
+      DESCS.some((d) => d.text.includes('已设置 · 闲置后需密码') && d.text.includes('未设置 · 隐私锁不会生效')),
       '三元 desc 的两个分支没被还原 —— resolveT 塌了',
     ).toBe(true);
     // 反向：编一个不存在的键，必须原样留着（证明 resolveT 不是「凡 t() 都吞掉」）。

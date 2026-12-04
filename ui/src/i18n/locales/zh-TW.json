@@ -771,8 +771,8 @@
       "rememberWindowSize": "記憶視窗大小",
       "enableIPv6": "啟用 IPv6",
       "autoPrivacyMode": "自動隱私鎖",
-      "autoPrivacyModeDesc": "閒置 10 分鐘後以密碼鎖定介面防偷看；不影響代理執行",
-      "privacyPassword": "鎖定畫面密碼",
+      "autoPrivacyModeDesc": "閒置 10 分鐘後鎖定介面，以系統驗證或 Polaris 密碼解鎖。不影響代理執行",
+      "privacyPassword": "Polaris 密碼",
       "privacyPasswordPlaceholder": "留空清除密碼",
       "autoConnectDesc": "還原上次的出口節點與接管方式並連線",
       "autoCheckUpdateDesc": "發現新版本時提示",
@@ -786,12 +786,18 @@
       "pageSub": "啟動與隱私",
       "groupPrivacy": "隱私與安全",
       "privacyPasswordSet": "已設定 · 閒置後需密碼",
-      "privacyPasswordUnset": "未設定 · 任何人皆可解鎖",
+      "privacyPasswordUnset": "未設定 · 隱私鎖不會生效",
       "privacyPasswordChange": "修改密碼",
       "privacyPasswordSetBtn": "設定密碼",
       "pageTitle": "通用",
       "privacyPasswordUnknown": "尚未讀取鎖定密碼狀態。",
-      "privacyPasswordReadFailed": "無法讀取鎖定密碼狀態，請重試。"
+      "privacyPasswordReadFailed": "無法讀取鎖定密碼狀態，請重試。",
+      "privacyNeedsCredential": "未生效：請設定 Polaris 密碼。",
+      "lockNow": "立即鎖定",
+      "privacyPasswordCurrent": "目前密碼",
+      "privacyPasswordNew": "新密碼",
+      "privacyPasswordRepeat": "再次輸入新密碼",
+      "privacyPasswordMismatch": "兩次輸入的密碼不一致。"
     },
     "restartApp": {
       "title": "需重新啟動 Polaris 才會生效",
@@ -1940,7 +1946,13 @@
     "enterPassword": "請輸入密碼",
     "unlockFailed": "解鎖沒能完成，請稍後再試。",
     "passwordStatusUnknown": "尚未讀取鎖定密碼狀態。",
-    "passwordStatusFailed": "無法讀取鎖定密碼狀態，請重試。"
+    "passwordStatusFailed": "無法讀取鎖定密碼狀態，請重試。",
+    "subtitleSystem": "驗證身分後解鎖。代理仍在執行。",
+    "unlockWithFaceId": "使用 Face ID 解鎖",
+    "unlockWithTouchId": "使用 Touch ID 解鎖",
+    "authReasonUnlock": "驗證身分以解鎖 Polaris",
+    "authReasonToggle": "驗證身分以變更隱私鎖設定",
+    "credentialRemoved": "鎖定畫面憑證已被移除。重新設定系統鎖定畫面後即可解鎖。"
   },
   "appAdd": {
     "catCustom": "自訂…",
@@ -3115,7 +3127,7 @@
       "bootConnectOpenFailed": "無法開啟系統設定。請依此項提示中的路徑手動前往。",
       "privacyLockFailed": "自動鎖屏沒能生效，介面仍是解鎖狀態。",
       "privacyPasswordUnknown": "尚未讀取鎖定密碼狀態。",
-      "privacyPasswordReadFailed": "無法讀取鎖定密碼狀態，請重試。"
+      "privacyPasswordReadFailed": "無法讀取隱私鎖狀態，請重試。"
     },
     "dns": {
       "fakeIpOffRisk": "在 TUN 模式下關掉它，節點會收到真實 IP 而不是網域；部分防濫用嚴格的機場會因此拒絕連線，這個風險用戶端緩解不了。"

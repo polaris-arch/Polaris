@@ -41,23 +41,23 @@
  *    （裁定 #14：点了没反应 = 静默失败）。
  * 判据钉的仍是「它不是 switch」这条不变量（`MobileSettings.test.tsx`），外加桥在/不在两档的形态。
  *
- * # 隐私锁整组：从「如实标注的缺席」变成「真的在跑」（W-16）
+ * # 隐私锁整组（W-16；2026-12 按隐私锁升级设计 C3 重写，设计 §6.1）
  *
- * 本页此前有一句常驻说明：闲置计时与锁屏遮罩两条腿都不在移动入口上，故整组不画 ——
- * 拨开一个锁不住任何东西的开关，是比缺席更坏的安全承诺。三条腿现在都有了：
- *  · 闲置计时 → `app-wiring.ts` 的 `armIdlePrivacyLock`（挂在 `useMobileAppWiring`）；
- *  · 锁屏遮罩 → `MobileLockOverlay.tsx`（挂在 `MobileApp`，外壳的兄弟节点）；
- *  · 后端进隐私态的触发点 → 那条闲置计时调的 `config_set_privacy_mode(true)`
- *    （桌面那侧是托盘菜单，移动端没有托盘 —— 这不是缺一条腿，是同一件事的另一个触发点）。
+ * 开启隐私锁就必须有一个 Polaris 密码作兜底（设计 §1.3 K1，R6 作废）。后端判定的解锁方式只决定
+ * 「用什么认证」，显示哪几行看「有没有 Polaris 密码」（`privacySettingsRows`）：
+ *  · 开关：打开、关闭都先认证（J2）。没有 Polaris 密码时，打开前先展开密码设置（输入两次），保存后
+ *    系统认证可用就再做一次系统认证，再打开（R4）。有密码时，系统认证可用走系统认证，不可用在本行展开
+ *    Polaris 密码确认。用户取消不提示；
+ *  · Polaris 密码行：开关开着就显示；只提供设置与修改，不提供清除；修改先填当前密码（P-X）；
+ *  · 「未生效」提示：开关开着而没有密码（旧版升级上来的用户），后端不上锁（R2）；
+ *  · 立即锁定：开关开着且不是确认没有密码，走 `privacy-lock.ts` 的 `lockPrivacyNow`（只进不出）。
  *
- * # 🔴 本页**只碰密码**，不碰隐私态的翻转
+ * # 🔴 本页不碰隐私态的退出
  *
- * 锁屏密码走 `privacyApi.setPassword`（后端在锁屏中会以 `PRIVACY_LOCKED` 拒绝，`config.rs:1371`）。
- * **进/出隐私态的唯一收敛点在别处**：闲置计时与解锁腿各自调 `config_set_privacy_mode`，
- * 由后端 emit 收敛进 store。本页结构上不含任何 `setPrivacyMode` —— 判据有一条负向断言钉着它
- * （裁定 #10：直接翻标志位会绕过 `privacy_unlock` 的整条校验链）。
+ * 本页结构上不含任何 `setPrivacyMode` —— 判据有一条负向断言钉着它。认证走 `privacy-lock.ts`
+ * 的 `submitSystemUnlock` / `submitPrivacyUnlock`，上锁走 `lockPrivacyNow`，三者都住在那个文件里。
  *
- * 密码行**仅在隐私锁开启时显示**（契约 L111，同桌面 `SettingsGeneral.tsx:146`）：
+ * 密码行**仅在隐私锁开启时显示**（契约 L111，同桌面 `SettingsGeneral.tsx:146`），R4 先设密码再打开那一档除外：
  * 锁关着时密码不参与任何判定，恒显只会让人以为「设了密码就有保护」。
  */
 
@@ -73,7 +73,17 @@ import {
   SettingsRow,
 } from './SettingsChrome';
 import { hasVpnSettingsBridge, openSystemVpnSettings } from './system-settings-bridge';
-import { failureText } from './write-feedback';
+import { failureText, writeFailureText } from './write-feedback';
+import {
+  errorCode,
+  lockPrivacyNow,
+  privacySettingsRows,
+  submitPrivacyUnlock,
+  submitSystemUnlock,
+  unlockOutcomeMessageKey,
+  type PrivacyAuth,
+  type UnlockOutcome,
+} from '../privacy-lock';
 import type { MobileSettingsPageProps } from './settings-pages';
 
 /*
@@ -177,21 +187,7 @@ export function GeneralPage({ config, update, commit }: MobileSettingsPageProps)
       </SettingsGroup>
 
       <SettingsGroup header={t('settings.general.groupPrivacy')}>
-        <SettingsRow
-          first
-          id="auto-privacy-mode"
-          label={t('settings.general.autoPrivacyMode')}
-          descDetails={t('settings.general.autoPrivacyModeDesc')}
-          control={
-            <MobileSwitch
-              checked={autoPrivacyMode}
-              ariaLabel={t('settings.general.autoPrivacyMode')}
-              onChange={(v) => commit('auto-privacy-mode', update({ autoPrivacyMode: v }))}
-            />
-          }
-        />
-        {/* 契约 L111：仅隐私锁开启时显示（同桌面）。锁关着时密码不参与任何判定。 */}
-        {autoPrivacyMode && <PrivacyPasswordRow commit={commit} />}
+        <PrivacyLockRows autoPrivacyMode={autoPrivacyMode} update={update} commit={commit} />
         <SettingsRow
           id="disable-log-file"
           label={t('settings.advanced.disableLogFile')}
@@ -210,51 +206,244 @@ export function GeneralPage({ config, update, commit }: MobileSettingsPageProps)
 }
 
 /**
- * 锁屏密码行：收起态显状态文案 + 「设置/修改密码」按钮，展开态显密码框 + 保存/取消。
+ * 隐私锁的开关、Polaris 密码、未生效提示与立即锁定（见文件头注「隐私锁整组」）。
  *
- * 与桌面同一套语义（`SettingsGeneral.tsx:146-190`）：**留空 = 清除密码**，对齐后端
- * `set_password_core` 对空串的处理（删哈希文件 + 抹 legacy 键）。
- *
- * 写腿走本屏那条 `commit`（不是自己 catch 落 console）：后端在锁屏中会以 `PRIVACY_LOCKED` 拒绝，
- * 那句拒绝必须落到这一行下面的红字上 —— 一个「点了保存、什么都没发生」的密码框，用户会以为设好了。
- * 抽成独立组件是因为它自带三个 state，塞进 `GeneralPage` 会让那三个 state 在密码行不显示时
- * 仍然活着（关掉隐私锁再打开，上一次没保存的草稿还在框里）。
+ * 解锁方式与「有没有 Polaris 密码」一次读齐（同一行回显）；认证失败落在开关那一行的红字上
+ * （同本屏其余写腿的 `commit`）；用户取消不提示。
  */
-function PrivacyPasswordRow({ commit }: { commit: MobileSettingsPageProps['commit'] }): ReactElement {
+function PrivacyLockRows({
+  autoPrivacyMode,
+  update,
+  commit,
+}: {
+  autoPrivacyMode: boolean;
+  update: MobileSettingsPageProps['update'];
+  commit: MobileSettingsPageProps['commit'];
+}): ReactElement {
   const { t } = useTranslation();
+  /** 后端判定的解锁方式。`null` = 还没读到（或读失败，红字落在开关行）。 */
+  const [auth, setAuth] = useState<PrivacyAuth | null>(null);
   const [hasPassword, setHasPassword] = useState<boolean | null>(null);
-  const [passwordReadFailed, setPasswordReadFailed] = useState(false);
-  const [passwordReadAttempt, setPasswordReadAttempt] = useState(0);
-  const [editing, setEditing] = useState(false);
-  const [draft, setDraft] = useState('');
+  const [readFailed, setReadFailed] = useState(false);
+  const [readAttempt, setReadAttempt] = useState(0);
+  /** 等 Polaris 密码确认的目标开关值（系统认证不可用时改开关要先校验，R4 / R5）。 */
+  const [pendingToggle, setPendingToggle] = useState<boolean | null>(null);
+  const [toggleDraft, setToggleDraft] = useState('');
+  /** 没有 Polaris 密码时拨开开关：先展开密码设置，保存后再打开（R4，§1.3 K1）。 */
+  const [enabling, setEnabling] = useState(false);
+  const rows = privacySettingsRows(autoPrivacyMode, hasPassword, enabling);
 
   useEffect(() => {
     let alive = true;
-    setHasPassword(null);
-    setPasswordReadFailed(false);
-    commit('privacy-password', privacyApi.hasPassword().then(
-      (value) => { if (alive) setHasPassword(value); },
+    setReadFailed(false);
+    commit('auto-privacy-mode', Promise.all([privacyApi.authMethod(), privacyApi.hasPassword()]).then(
+      ([nextAuth, nextHasPassword]) => {
+        if (!alive) return;
+        setAuth(nextAuth);
+        setHasPassword(nextHasPassword);
+      },
       (error: unknown) => {
-        if (alive) setPasswordReadFailed(true);
+        if (alive) setReadFailed(true);
         throw error;
       },
     ), () => t('mobileSettings.general.privacyPasswordReadFailed'), () => alive);
     return () => { alive = false; };
-  }, [commit, t, passwordReadAttempt]);
+  }, [commit, t, autoPrivacyMode, readAttempt]);
+
+  /** 认证结局 → 开关行回显：通过才把开关写成 `next`；方式变了就重读；取消不提示。 */
+  const settle = (next: boolean) => (outcome: UnlockOutcome): void => {
+    if (outcome === 'unlocked') {
+      setPendingToggle(null);
+      setToggleDraft('');
+      commit('auto-privacy-mode', update({ autoPrivacyMode: next }));
+      return;
+    }
+    if (outcome === 'method-changed') {
+      setPendingToggle(null);
+      setReadAttempt((attempt) => attempt + 1);
+    }
+    const key = unlockOutcomeMessageKey(outcome);
+    if (key !== null) commit('auto-privacy-mode', Promise.reject(new Error(key)), () => t(key));
+  };
+
+  const toggle = (next: boolean): void => {
+    if (auth === null || hasPassword === null) return;
+    if (next && !hasPassword) {
+      setEnabling(true);
+    } else if (auth.method === 'system') {
+      void submitSystemUnlock(t('privacy.authReasonToggle'), settle(next));
+    } else if (hasPassword) {
+      setToggleDraft('');
+      setPendingToggle(next);
+    } else {
+      commit('auto-privacy-mode', update({ autoPrivacyMode: false }));
+    }
+  };
+
+  const confirm = (): void => {
+    if (pendingToggle === null) return;
+    void submitPrivacyUnlock(toggleDraft, settle(pendingToggle));
+  };
+
+  return (
+    <>
+      <SettingsRow
+        first
+        stacked={pendingToggle !== null}
+        id="auto-privacy-mode"
+        label={t('settings.general.autoPrivacyMode')}
+        descDetails={t('settings.general.autoPrivacyModeDesc')}
+        hint={rows.needsCredential ? t('settings.general.privacyNeedsCredential') : undefined}
+        control={pendingToggle === null ? (
+          <MobileSwitch
+            checked={autoPrivacyMode}
+            disabled={auth === null || hasPassword === null}
+            ariaLabel={t('settings.general.autoPrivacyMode')}
+            onChange={toggle}
+          />
+        ) : (
+          <div data-ios-edge-back-blocked={toggleDraft.length > 0 ? '' : undefined}
+            style={{ display: 'flex', flexDirection: 'column', gap: '8px', width: '100%' }}>
+            <MobileTextInput
+              type="password"
+              value={toggleDraft}
+              ariaLabel={t('settings.general.privacyPasswordCurrent')}
+              placeholder={t('settings.general.privacyPasswordCurrent')}
+              onChange={setToggleDraft}
+              onCommit={confirm}
+            />
+            <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+              <MobileButton tone="primary" onClick={confirm}>
+                {t('common.confirm')}
+              </MobileButton>
+              <MobileButton onClick={() => { setPendingToggle(null); setToggleDraft(''); }}>
+                {t('common.cancel')}
+              </MobileButton>
+            </div>
+          </div>
+        )}
+      />
+      {rows.password && (
+        <PrivacyPasswordRow
+          commit={commit}
+          hasPassword={hasPassword}
+          readFailed={readFailed}
+          startEditing={enabling}
+          onRetry={() => setReadAttempt((attempt) => attempt + 1)}
+          onCancel={() => setEnabling(false)}
+          onSaved={() => {
+            setHasPassword(true);
+            if (!enabling) return;
+            setEnabling(false);
+            /* 刚设好密码：系统认证可用时另做一次系统认证再打开（§1.3 K1），否则直接打开。 */
+            if (auth?.method === 'system') {
+              void submitSystemUnlock(t('privacy.authReasonToggle'), settle(true));
+            } else {
+              commit('auto-privacy-mode', update({ autoPrivacyMode: true }));
+            }
+          }}
+        />
+      )}
+      {rows.lockNow && (
+        <SettingsRow
+          id="privacy-lock-now"
+          label={<span aria-hidden="true">{t('settings.general.lockNow')}</span>}
+          control={
+            <MobileButton
+              onClick={() => {
+                void lockPrivacyNow((failure) => {
+                  commit(
+                    'privacy-lock-now',
+                    failure === null ? Promise.resolve() : Promise.reject(failure),
+                    () => t('mobileSettings.general.privacyLockFailed'),
+                  );
+                });
+              }}
+            >
+              {t('settings.general.lockNow')}
+            </MobileButton>
+          }
+        />
+      )}
+    </>
+  );
+}
+
+/**
+ * Polaris 密码行：收起态显状态文案 + 「设置/修改密码」按钮，展开态显密码框 + 保存/取消。
+ *
+ * 开启隐私锁就必须有 Polaris 密码作兜底（设计 §1.3 K1）：本行只提供设置与修改，**不提供清除**；
+ * 新密码输入两次，不能为空。已有密码时先填当前密码（P-X），后端不对时返回
+ * `PRIVACY_WRONG_PASSWORD`，落成本行红字「密码错误」。
+ *
+ * 写腿走本屏那条 `commit`（不是自己 catch 落 console）：后端在锁屏中会以 `PRIVACY_LOCKED` 拒绝，
+ * 那句拒绝必须落到这一行下面的红字上 —— 一个「点了保存、什么都没发生」的密码框，用户会以为设好了。
+ * 抽成独立组件是因为它自带几个草稿 state，塞进 `GeneralPage` 会让它们在密码行不显示时
+ * 仍然活着（关掉隐私锁再打开，上一次没保存的草稿还在框里）。
+ */
+function PrivacyPasswordRow({
+  commit,
+  hasPassword,
+  readFailed,
+  startEditing,
+  onRetry,
+  onCancel,
+  onSaved,
+}: {
+  commit: MobileSettingsPageProps['commit'];
+  hasPassword: boolean | null;
+  readFailed: boolean;
+  startEditing: boolean;
+  onRetry: () => void;
+  onCancel: () => void;
+  onSaved: () => void;
+}): ReactElement {
+  const { t } = useTranslation();
+  const [editing, setEditing] = useState(startEditing);
+  const [current, setCurrent] = useState('');
+  const [draft, setDraft] = useState('');
+  const [repeat, setRepeat] = useState('');
+
+  function close(): void {
+    setEditing(false);
+    setCurrent('');
+    setDraft('');
+    setRepeat('');
+  }
 
   function save(): void {
+    const local = draft.length === 0 ? 'privacy.enterPassword'
+      : draft !== repeat ? 'settings.general.privacyPasswordMismatch'
+      : null;
+    if (local !== null) {
+      commit('privacy-password', Promise.reject(new Error(local)), () => t(local));
+      return;
+    }
     /* `setPassword` 返 `{success}`，而 `commit` 吃的是 `Promise<void>` —— 这一跳把「后端说没成」
        也折成 reject，否则 `success:false` 会被当成保存成功（红字不出，草稿被清掉）。 */
     commit(
       'privacy-password',
-      privacyApi.setPassword(draft).then((r) => {
+      privacyApi.setPassword(draft, hasPassword ? current : undefined).then((r) => {
         if (!r.success) throw new Error(t('common.saveFailed'));
-        setHasPassword(draft.length > 0);
-        setEditing(false);
-        setDraft('');
+        close();
+        onSaved();
       }),
+      (err) => errorCode(err) === 'PRIVACY_WRONG_PASSWORD'
+        ? t('privacy.wrongPassword')
+        : writeFailureText(t, err),
     );
   }
+
+  const field = (value: string, onChange: (next: string) => void, labelKey: string): ReactElement => (
+    <MobileTextInput
+      type="password"
+      value={value}
+      ariaLabel={t(labelKey)}
+      placeholder={t(labelKey)}
+      onChange={onChange}
+      onCommit={() => undefined}
+    />
+  );
 
   return (
     <SettingsRow
@@ -270,28 +459,23 @@ function PrivacyPasswordRow({ commit }: { commit: MobileSettingsPageProps['commi
       }
       control={
         hasPassword === null ? (
-          <MobileButton disabled={!passwordReadFailed} onClick={() => setPasswordReadAttempt((attempt) => attempt + 1)}>
-            {t(passwordReadFailed ? 'common.retry' : 'common.loading')}
+          <MobileButton disabled={!readFailed} onClick={onRetry}>
+            {t(readFailed ? 'common.retry' : 'common.loading')}
           </MobileButton>
         ) : editing ? (
-          <div data-ios-edge-back-blocked={draft.length > 0 ? '' : undefined}
+          <div data-ios-edge-back-blocked={current.length + draft.length + repeat.length > 0 ? '' : undefined}
             style={{ display: 'flex', flexDirection: 'column', gap: '8px', width: '100%' }}>
-            <MobileTextInput
-              type="password"
-              value={draft}
-              ariaLabel={t('settings.general.privacyPassword')}
-              placeholder={t('settings.general.privacyPasswordPlaceholder')}
-              onChange={setDraft}
-              onCommit={() => undefined}
-            />
+            {hasPassword && field(current, setCurrent, 'settings.general.privacyPasswordCurrent')}
+            {field(draft, setDraft, 'settings.general.privacyPasswordNew')}
+            {field(repeat, setRepeat, 'settings.general.privacyPasswordRepeat')}
             <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
               <MobileButton tone="primary" onClick={save}>
                 {t('common.save')}
               </MobileButton>
               <MobileButton
                 onClick={() => {
-                  setEditing(false);
-                  setDraft('');
+                  close();
+                  onCancel();
                 }}
               >
                 {t('common.cancel')}
@@ -299,12 +483,7 @@ function PrivacyPasswordRow({ commit }: { commit: MobileSettingsPageProps['commi
             </div>
           </div>
         ) : (
-          <MobileButton
-            onClick={() => {
-              setDraft('');
-              setEditing(true);
-            }}
-          >
+          <MobileButton onClick={() => setEditing(true)}>
             {hasPassword
               ? t('settings.general.privacyPasswordChange')
               : t('settings.general.privacyPasswordSetBtn')}

@@ -1202,8 +1202,8 @@ describe('⑩ 写失败必须可见：每一个写操作都有行内回显（裁
    */
   const WRITE_ROWS: Record<string, readonly string[]> = {
     // `boot-auto-connect` = 跳系统 VPN 设置页（W-17，桥在场时那一行是可点的）；
-    // `auto-privacy-mode` / `privacy-password` = 隐私锁整组（W-16）。三条都是**会失败**且
-    // 用户在等回执的写腿：跳不过去、密码在锁屏中被 `PRIVACY_LOCKED` 拒、开关落盘失败，
+    // `auto-privacy-mode` / `privacy-password` / `privacy-lock-now` = 隐私锁整组（W-16、C3）。都是**会失败**且
+    // 用户在等回执的写腿：跳不过去、密码在锁屏中被 `PRIVACY_LOCKED` 拒、开关落盘或认证失败、立即锁定被拒，
     // 每一条都必须落在这一行下面的红字上。
     general: [
       'auto-connect',
@@ -1212,6 +1212,7 @@ describe('⑩ 写失败必须可见：每一个写操作都有行内回显（裁
       'auto-start',
       'boot-auto-connect',
       'disable-log-file',
+      'privacy-lock-now',
       'privacy-password',
     ],
     display: ['theme', 'language', 'screen-orientation', 'notifications'],

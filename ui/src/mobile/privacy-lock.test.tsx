@@ -6,12 +6,12 @@
  *  A. **闲置计时真的在跑**。不守：把 `armIdlePrivacyLock` 的 `setTimeout` 那一句删掉、或让
  *     `useMobileAppWiring` 不再调它 —— 开关照常拨得动、配置照常写进去，而**什么都不会锁**。
  *     那正是本批之前的状态（当时页面上还诚实写着一句缺席说明；接线之后再退回去就是无声的谎）。
- *  B. **解锁走 `privacy_unlock`**（IA §4.11 / 裁定 #10）。不守：把那两跳换成一句
- *     `setPrivacyMode(false)` —— 遮罩照常消失，界面看不出任何差别，而**密码从此不再被校验**
- *     （常量时间比对、300ms 弱限速、legacy 哈希升级全在后端那条命令里）。
- *     这是本文件最要紧的一组，故它有三条腿：函数体行为、生产那一跳、以及变异对照。
+ *  B. **解锁只走后端的两个出口**（设计 §3.3）：系统认证 `privacy_authenticate`，Polaris 密码
+ *     `privacy_unlock`。不守：换成一句 `setPrivacyMode(false)` —— 遮罩照常消失，而**认证从此不再发生**。
+ *     2026-12（C3）起前端一处 `setPrivacyMode(false)` 都没有，解锁后由后端广播收敛进 store。
  *  C. **遮罩绕不过去**。不守：把它登记进 `back-stack`（一按返回就 dismiss = 返回键成了解锁键），
- *     或让它不再盖住底下的内容。
+ *     或让它不再盖住底下的内容。C2 测三种形态（`system` / `password` / `none`）与 `inert`。
+ *  D. 设置页不碰隐私态；立即锁定只进不出。E. 冷启动由后端判定，回前台握手只在后端确认已锁后写 store。
  *
  * # 判据面与它的**边界**（如实标注，不许把这道门说得比实际宽）
  *
@@ -50,15 +50,17 @@ import zhCN from '@/i18n/locales/zh-CN.json';
  * 都是真的那一个。
  */
 const unlockMock = vi.fn(async (_password: string) => ({ ok: true }));
+const authenticateMock = vi.fn(async (_reason: string) => ({ ok: true }));
+const authMethodMock = vi.fn(async () => ({ method: 'system' as const, biometry: null }));
 const setPrivacyModeMock = vi.fn(async (_value: boolean) => undefined);
-const hasPasswordMock = vi.fn(async () => false);
 const getPrivacyModeMock = vi.fn(async () => false);
 
 vi.mock('@/ipc', () => ({
   api: {
     privacy: {
       unlock: (password: string) => unlockMock(password),
-      hasPassword: () => hasPasswordMock(),
+      authenticate: (reason: string) => authenticateMock(reason),
+      authMethod: () => authMethodMock(),
     },
     config: {
       setPrivacyMode: (value: boolean) => setPrivacyModeMock(value),
@@ -69,14 +71,20 @@ vi.mock('@/ipc', () => ({
 
 import {
   armIdlePrivacyLock,
+  lockPrivacyNow,
   MOBILE_IDLE_ACTIVITY_EVENTS,
-  readPrivacyHasPassword,
-  resetColdStartPrivacyLock,
-  shouldLockAfterColdStart,
+  PRIVACY_TOUCH_INTERVAL_MS,
+  privacySettingsRows,
+  readPrivacyAuth,
+  resumePrivacyLock,
   submitPrivacyUnlock,
+  submitSystemUnlock,
+  systemUnlockLabelKey,
   unlockOutcomeMessageKey,
   type IdleActivityTarget,
+  type IdlePrivacyLockPort,
   type IdleTimers,
+  type PrivacyAuth,
   type UnlockOutcome,
 } from './privacy-lock';
 import {
@@ -87,7 +95,7 @@ import {
   SECURE_SCREEN_ON,
 } from './secure-screen-bridge';
 import { maskRustComments } from '@/contracts/rust-source.test-support';
-import { MobileLockOverlay } from './MobileLockOverlay';
+import { LockForm, MobileLockOverlay, type LockFormProps } from './MobileLockOverlay';
 import { dismissTop, pushDismissable, useDismissableDepth, useDismissableLayer } from './back-stack';
 import { useAppStore } from '@/store/app-store';
 import { IDLE_PRIVACY_LOCK_MS } from '@/domain/privacy';
@@ -367,14 +375,14 @@ function fakeTimers(): FakeTimers {
 let i18n: I18n;
 
 beforeEach(async () => {
-  unlockMock.mockClear();
-  setPrivacyModeMock.mockClear();
-  hasPasswordMock.mockClear();
-  getPrivacyModeMock.mockClear();
+  for (const mock of [unlockMock, authenticateMock, authMethodMock, setPrivacyModeMock, getPrivacyModeMock]) {
+    mock.mockReset();
+  }
   unlockMock.mockImplementation(async () => ({ ok: true }));
-  hasPasswordMock.mockImplementation(async () => false);
+  authenticateMock.mockImplementation(async () => ({ ok: true }));
+  authMethodMock.mockImplementation(async () => ({ method: 'system' as const, biometry: null }));
+  setPrivacyModeMock.mockImplementation(async () => undefined);
   getPrivacyModeMock.mockImplementation(async () => false);
-  resetColdStartPrivacyLock();
   useAppStore.getState().setPrivacyMode(false);
   // 排空可关闭层登记表：同一个 `it` 里前面那趟渲染留下的层会一起算进深度（同 `back-navigation` 的 `drain`）。
   let guard = 0;
@@ -474,239 +482,205 @@ describe('⓪ 自检：三块判据面都是活的（否则下面每条都恒绿
 });
 
 // ═══════════════════════════════════════════════════════════════════════════
-describe('A 闲置计时：真的在计时，且移动入口真的挂了它', () => {
-  it('挂载即武装；到点调 lock（阈值取共享常量，不是这里另写一个数）', () => {
+describe('A 闲置计时：上报活动、到点与回前台让后端判定，且移动入口真的挂了它', () => {
+  /** 记录三条腿的假端口；`hidden` 由用例切换。 */
+  function fakePort(): IdlePrivacyLockPort & { touches: number[]; checks: number; setHidden: (v: boolean) => void } {
+    let hidden = false;
+    const port = {
+      touches: [] as number[],
+      checks: 0,
+      touch: (at: number) => void port.touches.push(at),
+      check: () => { port.checks += 1; },
+      hidden: () => hidden,
+      setHidden: (v: boolean) => { hidden = v; },
+    };
+    return port;
+  }
+
+  it('挂载即上报一次并武装；到点让后端判定（阈值取共享常量）', () => {
     const target = fakeTarget();
     const timers = fakeTimers();
-    let locks = 0;
-    armIdlePrivacyLock(target, () => { locks += 1; }, IDLE_PRIVACY_LOCK_MS, timers);
-    expect(timers.arms, '挂载没有立刻起计时 —— 用户一进来就把手机放下的那一档不会锁').toEqual([
-      IDLE_PRIVACY_LOCK_MS,
-    ]);
+    const port = fakePort();
+    armIdlePrivacyLock(target, port, IDLE_PRIVACY_LOCK_MS, timers, () => 1000);
+    expect(port.touches, '挂载没有上报：后端会按更早的时间判定闲置').toEqual([1000]);
+    expect(timers.arms).toEqual([IDLE_PRIVACY_LOCK_MS]);
     expect(timers.fire()).toBe(true);
-    expect(locks, '计时到点却没有去锁').toBe(1);
+    expect(port.checks, '计时到点却没有让后端判定').toBe(1);
   });
 
-  it('每一种用户活动都重置计时（逐个事件对拍，不是「有监听就算」）', () => {
+  it('每一种用户活动都重置计时；上报按 60 秒节流', () => {
     for (const event of MOBILE_IDLE_ACTIVITY_EVENTS) {
       const target = fakeTarget();
       const timers = fakeTimers();
-      armIdlePrivacyLock(target, () => undefined, 1000, timers);
+      armIdlePrivacyLock(target, fakePort(), 1000, timers);
       target.fire(event);
       expect(timers.arms.length, `\`${event}\` 没有重置闲置计时`).toBe(2);
     }
-  });
-
-  /*
-   * 🔴 **`scroll` 必须挂在捕获相**（2026-09-06 复审 minor，已修）。
-   *
-   * 本仓滚动的是内层 `div.m-scroll{overflow-y:auto}`，不是 document；而 `scroll` 在 Element 上
-   * 派发时**不冒泡**（只有 Document 那一发会投到 `window`）。此前这个监听挂在 `window` 的冒泡相，
-   * 于是「用户在应用里滚了半天」这条活动信号**一次都收不到** —— 五个事件里实际只有四个是活的。
-   * 上面那条「每一种用户活动都重置计时」对着假靶子直接 `fire('scroll')`，故它照单全收一个
-   * 恒不触发的事件名：那正是「测了函数本体、没测生产那一跳」的同族形态，这里补上相位这一格。
-   */
-  it('🔴 五条监听全部注册在**捕获相**（`scroll` 在元素上不冒泡，冒泡相恒收不到）', () => {
+    let now = 0;
     const target = fakeTarget();
-    armIdlePrivacyLock(target, () => undefined, 1000, fakeTimers());
-    expect(
-      target.captured(),
-      '有监听没走捕获相 —— `scroll` 那一条会恒不触发（滚动容器是 `.m-scroll`，事件不冒泡到 window）',
-    ).toEqual([...MOBILE_IDLE_ACTIVITY_EVENTS].sort());
+    const port = fakePort();
+    armIdlePrivacyLock(target, port, 1000, fakeTimers(), () => now);
+    now = PRIVACY_TOUCH_INTERVAL_MS - 1;
+    target.fire('touchstart');
+    expect(port.touches, '不到 60 秒就又上报了一次').toEqual([0]);
+    now = PRIVACY_TOUCH_INTERVAL_MS;
+    target.fire('touchstart');
+    expect(port.touches).toEqual([0, PRIVACY_TOUCH_INTERVAL_MS]);
   });
 
-  it('拆卸后：不再计时、也不再监听（否则切开关会叠出好几条计时）', () => {
+  it('🔴 进后台立即上报最后一次活动；回前台让后端判定并按剩余时间重排', () => {
+    let now = 0;
     const target = fakeTarget();
     const timers = fakeTimers();
-    let locks = 0;
-    const off = armIdlePrivacyLock(target, () => { locks += 1; }, 1000, timers);
-    expect(target.listening()).toEqual([...MOBILE_IDLE_ACTIVITY_EVENTS].sort());
+    const port = fakePort();
+    armIdlePrivacyLock(target, port, 1000, timers, () => now);
+    now = 30;
+    target.fire('touchstart');
+    port.setHidden(true);
+    target.fire('visibilitychange');
+    expect(port.touches, '进后台没有上报最后一次活动 —— 后台时间会从更早算起').toEqual([0, 30]);
+    expect(timers.arms.length, '进后台不该算作活动').toBe(2);
+    port.setHidden(false);
+    now = 500;
+    target.fire('visibilitychange');
+    expect(port.checks, '回前台没有让后端判定 —— 后台超过 10 分钟回来不会锁').toBe(1);
+    expect(timers.arms[timers.arms.length - 1], '回前台没有按剩余时间重排计时').toBe(530);
+  });
+
+  it('🔴 监听全部注册在**捕获相**（`scroll` 在元素上不冒泡，冒泡相恒收不到）', () => {
+    const target = fakeTarget();
+    armIdlePrivacyLock(target, fakePort(), 1000, fakeTimers());
+    expect(target.captured()).toEqual([...MOBILE_IDLE_ACTIVITY_EVENTS, 'visibilitychange'].sort());
+  });
+
+  it('拆卸后：不再计时、也不再监听', () => {
+    const target = fakeTarget();
+    const timers = fakeTimers();
+    const port = fakePort();
+    const off = armIdlePrivacyLock(target, port, 1000, timers);
     off();
-    // 拆卸的 capture 必须与注册相等，否则 DOM 认不出那条监听、静默删不掉。
-    expect(
-      target.leaked(),
-      '拆卸时的 capture 与注册不一致 —— DOM 按 `(type, callback, capture)` 三元组匹配，删不掉',
-    ).toEqual([]);
+    expect(target.leaked(), '拆卸时的 capture 与注册不一致').toEqual([]);
     expect(target.listening(), '拆卸之后监听还在').toEqual([]);
-    expect(timers.fire(), '拆卸之后在途计时还在，它到点会锁一次').toBe(false);
-    expect(locks).toBe(0);
+    expect(timers.fire(), '拆卸之后在途计时还在').toBe(false);
+    expect(port.checks).toBe(0);
   });
 
-  it('🔴 `useMobileAppWiring` 的 effect 里真的调了 `armIdlePrivacyLock`，且交回了拆卸闭包', () => {
-    expect(
-      effectInstalls(parse('mobile/app-wiring.ts'), 'useMobileAppWiring', 'armIdlePrivacyLock'),
-      '移动入口不再挂闲置计时 —— 设置页那个开关拨得动、配置写得进去，而**什么都不会锁**。' +
-        '上面 A 组前三条测的是「计时器本身是好的」，它们一条都不会红（本批之前 `useIdlePrivacyLock` ' +
-        '就一直是好的，只是移动端没人调）',
-    ).toBe(true);
-  });
-
-  /*
-   * 🔴 **整条闲置腿按「整次调用」对拍**，不是拆成三条互不相干的「出现过某个词」。
-   *
-   * 三个变异各自都能让锁**从此不再发生**，而上面那些行为断言与 `bodyCalls` 一条都不红
-   * （协调者逐条实测）：
-   *  · 武装条件的 `!` 被去掉 ⇒ 只在**已锁**时武装 ⇒ 从来不锁；
-   *  · `armIdlePrivacyLock` 的 `lock` 回调被掏空（`() => Promise.resolve()`）⇒ 计时到点什么都不做；
-   *  · 靶子从 `window` 换成别的 ⇒ 用户活动重置不了计时（或反过来永远重置）。
-   * 三条都住在同一段 effect 里，故按那一段的整体形态对拍。同 `back-navigation.test.tsx`
-   * 那条 `handleBackPress({…})` 的做法。
-   */
-  it('🔴 武装条件走共享的 `shouldArmIdleLock`，且**取反**（已锁不再武装）', () => {
+  it('🔴 `useMobileAppWiring` 挂了它：靶子是 `window`，武装条件取反，依赖跟着开关与锁定态', () => {
+    const sf = parse('mobile/app-wiring.ts');
     const src = stripComments(readFileSync(join(UI_SRC, 'mobile/app-wiring.ts'), 'utf8'));
-    expect(bodyCalls(parse('mobile/app-wiring.ts'), 'useMobileAppWiring', 'shouldArmIdleLock')).toBe(true);
+    expect(effectInstalls(sf, 'useMobileAppWiring', 'armIdlePrivacyLock')).toBe(true);
+    expect(/if\s*\(\s*!shouldArmIdleLock\(\s*autoPrivacyMode\s*,\s*privacyMode\s*\)\s*\)\s*return undefined;/.test(src)).toBe(true);
+    expect(/return armIdlePrivacyLock\(\s*window\s*,/.test(src)).toBe(true);
+    expect(effectDepsOf(sf, 'useMobileAppWiring', 'armIdlePrivacyLock')).toBe('[autoPrivacyMode, privacyMode]');
+    expect(src, '活动没有上报给后端').toContain('api.privacy.touch(');
     expect(
-      /if\s*\(\s*!shouldArmIdleLock\(\s*autoPrivacyMode\s*,\s*privacyMode\s*\)\s*\)\s*return undefined;/.test(
-        src,
-      ),
-      '武装条件不再是「开了自动隐私锁 且 当前未锁」—— 去掉那个 `!` 就变成「只在已锁时武装」，' +
-        '于是从来不锁，而 A 组其余每一条照样全绿',
+      /reportIfFails\(\s*async\s*\(\)\s*=>\s*\{\s*if\s*\(await api\.config\.getPrivacyMode\(\)\)/.test(src),
+      '到点不再让后端判定，或判定失败静默了',
     ).toBe(true);
+    expect(src).toContain('mobileSettings.general.privacyLockFailed');
   });
 
-  it('🔴 计时靶子是 `window`，到点真的去调 `config_set_privacy_mode(true)`', () => {
+  it('🔴 闲置到点不再由前端直接上锁（`method = none` 时会每 10 分钟报一次「没锁上」）', () => {
     const src = stripComments(readFileSync(join(UI_SRC, 'mobile/app-wiring.ts'), 'utf8'));
-    expect(
-      /return armIdlePrivacyLock\(\s*window\s*,/.test(src),
-      '闲置计时挂错了靶子 —— 用户的触摸/滚动重置不了它（或者它压根收不到任何活动）',
-    ).toBe(true);
-    expect(
-      /reportIfFails\(\s*\(\)\s*=>\s*api\.config\.setPrivacyMode\(true\)\s*,/.test(src),
-      '计时到点了却不去进隐私态 —— 锁腿被掏空，而「effect 里调了 armIdlePrivacyLock」照样成立',
-    ).toBe(true);
-    /*
-     * 🔴 **依赖数组也在射程内**（2026-09-06 复审 major）。上面三条与 `effectInstalls` 全都只看
-     * 回调体。实测把 `}, [autoPrivacyMode, privacyMode]);` 改成 `}, []);` ⇒ 全量 4300 条全绿：
-     * effect 只在挂载那一帧跑一次，而那时 `useEffectiveConfig` 恒返 false ⇒ 早退且永不重跑，
-     * 用户拨开开关之后闲置计时**一次都不武装**。
-     */
-    expect(
-      effectDepsOf(parse('mobile/app-wiring.ts'), 'useMobileAppWiring', 'armIdlePrivacyLock'),
-      '闲置计时那条 effect 的依赖不再跟着开关与锁定态走 —— 依赖空了它就只在挂载那一帧跑一次，' +
-        '而那一帧 config 还没载入、武装条件必假 ⇒ 从此不再武装',
-    ).toBe('[autoPrivacyMode, privacyMode]');
-    // 失败要看得见（裁定 #14）：这一层没有可归因的控件，故落全局 toast。
-    expect(
-      /mobileSettings\.general\.privacyLockFailed/.test(src),
-      '锁失败静默了 —— 用户以为把手机递出去界面会锁',
-    ).toBe(true);
+    expect(src, '前端又直接上锁了').not.toContain('api.config.setPrivacyMode');
+    expect(src, '冷启动补锁应由后端判定（最后交互时间为 0 即锁）').not.toContain('shouldLockAfterColdStart');
   });
 });
 
 // ═══════════════════════════════════════════════════════════════════════════
 /**
- * B 组 —— 本文件最要紧的一组。三条腿缺一条都留着一条绕行路：
- *  ① 函数体：解锁真的先打 `privacy_unlock`，`ok:false` 绝不落到翻转那一步；
- *  ② 生产那一跳：遮罩组件真的调的是这个函数（不是自己另写一段）；
- *  ③ 变异对照：把 ① 换成就地翻标志位，① 必须红（见那条 `it` 里的说明）。
+ * B 组 —— 解锁只有两个出口，都在后端（设计 §3.3）：系统认证走 `privacy_authenticate`，
+ * Polaris 密码走 `privacy_unlock`。前端不调 `setPrivacyMode(false)`，也不手改 store。
  */
-describe('B 解锁链：必须经过 `privacy_unlock`，不许就地翻标志位（裁定 #10）', () => {
+describe('B 解锁链：系统认证优先，Polaris 密码回退，前端不翻隐私态', () => {
   const outcomes: UnlockOutcome[] = [];
   const record = (o: UnlockOutcome): void => {
     outcomes.push(o);
   };
+  const ipcError = (code: string): Error => Object.assign(new Error(code), { code });
 
   beforeEach(() => {
     outcomes.length = 0;
   });
 
-  it('🔴 成功路径：先 `privacy_unlock(密码)`，**校验通过之后**才 `setPrivacyMode(false)`', async () => {
-    await submitPrivacyUnlock(true, 'hunter2', record);
-    expect(unlockMock, '解锁没有经过 `privacy_unlock` —— 密码从此不再被校验').toHaveBeenCalledWith(
-      'hunter2',
-    );
-    expect(setPrivacyModeMock).toHaveBeenCalledWith(false);
+  it('🔴 系统解锁：走 `privacy_authenticate(reason)`，成功即 `unlocked`，前端不碰隐私态', async () => {
+    await submitSystemUnlock('验证身份以解锁 Polaris', record);
+    expect(authenticateMock).toHaveBeenCalledWith('验证身份以解锁 Polaris');
+    expect(setPrivacyModeMock, '前端翻了隐私态 —— 退出只能由后端在认证成功后完成').not.toHaveBeenCalled();
     expect(outcomes).toEqual(['unlocked']);
-    // 顺序：校验在前。两次调用的 invocation 序号对拍，不是「两个都调过」。
-    expect(
-      unlockMock.mock.invocationCallOrder[0] < setPrivacyModeMock.mock.invocationCallOrder[0],
-      '先翻转、后校验 —— 那等于不校验',
-    ).toBe(true);
   });
 
-  it('🔴 密码错：**一次都不许**碰隐私态（这是「变异必须红」的那条判据本体）', async () => {
+  it('系统认证：取消不提示、确定性不可用改读方式、其余算失败', async () => {
+    for (const [code, outcome] of [
+      ['PRIVACY_AUTH_CANCELED', 'canceled'],
+      ['PRIVACY_SYSTEM_AUTH_UNAVAILABLE', 'method-changed'],
+      ['PRIVACY_AUTH_FAILED', 'failed'],
+    ] as const) {
+      authenticateMock.mockImplementationOnce(async () => { throw ipcError(code); });
+      outcomes.length = 0;
+      await submitSystemUnlock('r', record);
+      expect(outcomes, code).toEqual([outcome]);
+      expect(unlockOutcomeMessageKey(outcome) === null, code).toBe(outcome !== 'failed');
+    }
+  });
+
+  it('🔴 密码回退：走 `privacy_unlock(密码)`，校验通过即 `unlocked`，前端不碰隐私态', async () => {
+    await submitPrivacyUnlock('hunter2', record);
+    expect(unlockMock).toHaveBeenCalledWith('hunter2');
+    expect(setPrivacyModeMock).not.toHaveBeenCalled();
+    expect(outcomes).toEqual(['unlocked']);
+  });
+
+  it('密码错 ⇒ `rejected`；空输入本地早退不打后端（没有「空密码放行」）', async () => {
     unlockMock.mockImplementation(async () => ({ ok: false }));
-    await submitPrivacyUnlock(true, 'wrong', record);
-    expect(unlockMock).toHaveBeenCalledWith('wrong');
-    expect(
-      setPrivacyModeMock,
-      '密码错却退出了隐私态 —— 这正是「把校验换成就地 `setPrivacyMode(false)`」那个变异的表现',
-    ).not.toHaveBeenCalled();
-    expect(outcomes).toEqual(['rejected']);
+    await submitPrivacyUnlock('wrong', record);
+    await submitPrivacyUnlock('', record);
+    expect(outcomes).toEqual(['rejected', 'require-input']);
+    expect(unlockMock).toHaveBeenCalledTimes(1);
   });
 
-  it('设了密码却空输入 ⇒ 本地早退，**不打后端**（同桌面 `resolveUnlockAttempt`）', async () => {
-    await submitPrivacyUnlock(true, '', record);
-    expect(unlockMock, '空输入也去打了一次后端 —— 白白吃一次 300ms 弱限速').not.toHaveBeenCalled();
-    expect(setPrivacyModeMock).not.toHaveBeenCalled();
-    expect(outcomes).toEqual(['require-input']);
+  it('系统可用时后端拒绝密码解锁 ⇒ 改读方式；调用本身失败 ⇒ `failed`（不折成「密码错」）', async () => {
+    unlockMock.mockImplementationOnce(async () => { throw ipcError('PRIVACY_SYSTEM_AUTH_REQUIRED'); });
+    unlockMock.mockImplementationOnce(async () => { throw new Error('ipc down'); });
+    await submitPrivacyUnlock('x', record);
+    await submitPrivacyUnlock('x', record);
+    expect(outcomes).toEqual(['method-changed', 'failed']);
+    expect(unlockOutcomeMessageKey('failed')).toBe('privacy.unlockFailed');
+    expect(unlockOutcomeMessageKey('rejected')).toBe('privacy.wrongPassword');
   });
 
-  it('未设密码 + 空输入 ⇒ 照样走后端（自由解锁由 `unlock_core` 判，不在前端预判）', async () => {
-    await submitPrivacyUnlock(false, '', record);
-    expect(unlockMock).toHaveBeenCalledWith('');
-    expect(outcomes).toEqual(['unlocked']);
+  it('按钮写明认证方式；拿不准时写「解锁」（设计 §8 第 1 条）', () => {
+    expect(systemUnlockLabelKey('faceId')).toBe('privacy.unlockWithFaceId');
+    expect(systemUnlockLabelKey('touchId')).toBe('privacy.unlockWithTouchId');
+    expect(systemUnlockLabelKey(null)).toBe('privacy.unlock');
   });
 
-  it('调用本身失败 ⇒ `failed`，且**不**折成「密码错」（否则用户会一遍遍重打正确的密码）', async () => {
-    unlockMock.mockImplementation(async () => {
-      throw new Error('ipc down');
-    });
-    await submitPrivacyUnlock(true, 'hunter2', record);
-    expect(outcomes).toEqual(['failed']);
-    expect(setPrivacyModeMock).not.toHaveBeenCalled();
-    expect(unlockOutcomeMessageKey('failed')).not.toBe(unlockOutcomeMessageKey('rejected'));
+  it('读方式失败 ⇒ `null`（不猜一个方式）', async () => {
+    authMethodMock.mockImplementationOnce(async () => { throw new Error('down'); });
+    expect(await readPrivacyAuth()).toBeNull();
   });
 
-  it('四支各有各的提示键，且 `unlocked` 不说话（枚举全覆盖，少一支会编不过）', () => {
-    const keys = (['require-input', 'rejected', 'failed', 'unlocked'] as const).map(
-      unlockOutcomeMessageKey,
-    );
-    expect(new Set(keys).size, '有两支共用了同一句话').toBe(4);
-    expect(unlockOutcomeMessageKey('unlocked')).toBeNull();
-  });
-
-  it('读密码状态失败 ⇒ 按「已设密码」处理（反过来会放行一次空密码解锁）', async () => {
-    hasPasswordMock.mockImplementation(async () => {
-      throw new Error('nope');
-    });
-    expect(await readPrivacyHasPassword()).toBe(true);
-    hasPasswordMock.mockImplementation(async () => false);
-    expect(await readPrivacyHasPassword(), '正向对照：读得到时如实返回').toBe(false);
-  });
-
-  /*
-   * 🔴 **点得到**（复审同族形态的第二跳）。
-   *
-   * 下一条只证明「组件体里调过那条解锁链」。把提交按钮的 `onClick` 换成 `() => undefined`
-   * （解锁腿整条点不到、组件与函数都原样在场）时，本文件其余每一条**全绿**（协调者实测）。
-   * 故这里逐一钉住两个入口：按钮的 `onClick` 与输入框的 `onKeyDown`（回车提交）。
-   */
-  it('🔴 遮罩上那两个提交入口真的接在同一个提交闭包上（不是惰性的 `() => undefined`）', () => {
+  it('🔴 生产那一跳：遮罩把两个入口接在两条认证链上，回车提交，且不自己碰隐私态', () => {
     const sf = parse('mobile/MobileLockOverlay.tsx');
-    expect(
-      jsxAttrText(sf, 'data-lock-submit', 'onClick'),
-      '「解锁」按钮点了什么都不做 —— 密码框成了摆设',
-    ).toBe('submit');
+    expect(bodyCalls(sf, 'MobileLockOverlay', 'submitPrivacyUnlock')).toBe(true);
+    expect(bodyCalls(sf, 'MobileLockOverlay', 'submitSystemUnlock')).toBe(true);
+    const src = stripComments(readFileSync(join(UI_SRC, 'mobile/MobileLockOverlay.tsx'), 'utf8'));
+    expect(src).toContain('onSubmitPassword={submitPassword}');
+    expect(src).toContain('onSystemUnlock={systemUnlock}');
+    expect(/data-lock-method="system"[\s\S]*?onClick=\{onSystemUnlock\}/.test(src)).toBe(true);
+    expect(/data-lock-method="password"[\s\S]*?onClick=\{onSubmitPassword\}/.test(src)).toBe(true);
     const onKeyDown = jsxAttrText(sf, 'data-lock-input', 'onKeyDown') ?? '';
-    expect(onKeyDown, '密码框里按回车提交不了（触屏软键盘上「完成」是主路径）').toContain('submit(');
-    expect(onKeyDown, '回车没判键名 —— 每敲一个字都会提交一次').toContain("'Enter'");
+    expect(onKeyDown).toContain('onSubmitPassword(');
+    expect(onKeyDown).toContain("'Enter'");
+    expect(/setPrivacyMode/.test(src), '遮罩自己翻了隐私态').toBe(false);
   });
 
-  it('🔴 生产那一跳：遮罩组件真的调 `submitPrivacyUnlock`，且不自己碰隐私态', () => {
-    const sf = parse('mobile/MobileLockOverlay.tsx');
-    expect(
-      bodyCalls(sf, 'MobileLockOverlay', 'submitPrivacyUnlock'),
-      '遮罩不再走那条解锁链 —— 上面每一条行为断言照样全绿（它们测的是那个函数，不是生产在用它）',
-    ).toBe(true);
-    const text = stripComments(readFileSync(join(UI_SRC, 'mobile/MobileLockOverlay.tsx'), 'utf8'));
-    expect(
-      /setPrivacyMode/.test(text),
-      '遮罩自己翻了隐私态 —— 那会绕过 `privacy_unlock` 整条校验链',
-    ).toBe(false);
+  it('🔴 `system` 形态每次进入前台最多自动弹一次，认证在途时不复位（防循环）', () => {
+    const src = stripComments(readFileSync(join(UI_SRC, 'mobile/MobileLockOverlay.tsx'), 'utf8'));
+    expect(src).toMatch(/if \(promptedRef\.current \|\| document\.visibilityState !== 'visible'\) return;/);
+    expect(src).toMatch(/if \(!busyRef\.current\) promptedRef\.current = false;/);
   });
 });
-
 // ═══════════════════════════════════════════════════════════════════════════
 describe('C 遮罩：绕不过去，也盖得住', () => {
   const lockedMarkup = (): string => render(createElement(MobileLockOverlay, { locked: true }));
@@ -812,108 +786,151 @@ describe('C 遮罩：绕不过去，也盖得住', () => {
 });
 
 // ═══════════════════════════════════════════════════════════════════════════
-describe('D 设置页：密码可设，但隐私态的翻转**不在**这一屏', () => {
-  const text = SETTINGS_SOURCES.map((s) => s.text).join('\n');
+describe('C2 遮罩三种形态与焦点（设计 §6.2、§8 第 12 条）', () => {
+  const ref = { current: null };
+  const form = (auth: PrivacyAuth | null, extra: Partial<LockFormProps> = {}): string =>
+    render(createElement(LockForm, {
+      auth,
+      authFailed: false,
+      password: '',
+      busy: false,
+      outcome: null,
+      primaryRef: ref,
+      onPassword: () => undefined,
+      onSubmitPassword: () => undefined,
+      onSystemUnlock: () => undefined,
+      onRetryAuth: () => undefined,
+      ...extra,
+    }));
 
-  it('🔴 设置目录里一处 `setPrivacyMode` 都没有（翻转的唯一收敛点在遮罩与闲置计时那侧）', () => {
-    expect(
-      text.includes('setPrivacyMode'),
-      '设置页碰了隐私态的翻转 —— 那是一条绕过 `privacy_unlock` 的新路',
-    ).toBe(false);
-    // 正向对照：这份取材面确实装着本屏的写腿（否则上面那条否定是对空气说的）。
-    expect(text).toContain('privacyApi.setPassword');
+  it('`system`：一个写明方式的主按钮，没有密码框', () => {
+    const html = form({ method: 'system', biometry: 'faceId' });
+    expect(html).toContain('data-lock-method="system"');
+    expect(html).toContain(zhCN.privacy.unlockWithFaceId);
+    expect(html).toContain(zhCN.privacy.subtitleSystem);
+    expect(html, '系统可用时还给了密码框（R8：后端会拒）').not.toContain('data-lock-input');
   });
 
-  it('🔴 密码设置真的接在 `privacy_set_password` 上，且经本屏那条 `commit`（失败要看得见）', () => {
-    const sf = parse('mobile/settings/GeneralPage.tsx');
-    expect(bodyCalls(sf, 'PrivacyPasswordRow', 'setPassword')).toBe(true);
-    expect(
-      bodyCalls(sf, 'PrivacyPasswordRow', 'commit'),
-      '保存密码不走 `commit` —— 后端在锁屏中会以 `PRIVACY_LOCKED` 拒绝，那句拒绝没人显示',
-    ).toBe(true);
+  it('`password`：Polaris 密码框 + 解锁按钮', () => {
+    const html = form({ method: 'password', biometry: null });
+    expect(html).toContain('data-lock-input="privacy"');
+    expect(html).toContain('data-lock-method="password"');
+    expect(html).toContain(zhCN.privacy.subtitle);
+  });
+
+  it('`none`：只有说明，没有任何解锁入口（不提供「现场设一个密码」）', () => {
+    const html = form({ method: 'none', biometry: null });
+    expect(html).toContain(zhCN.privacy.credentialRemoved);
+    expect(html).not.toContain('data-lock-submit');
+    expect(html).not.toContain('data-lock-input');
+  });
+
+  it('读方式失败：显示「没问成」与重试，不猜一个形态', () => {
+    const html = form(null, { authFailed: true });
+    expect(html).toContain('data-lock-retry="privacy"');
+    expect(html).toContain(zhCN.privacy.unlockFailed);
+    expect(html).not.toContain('data-lock-submit');
+  });
+
+  it('取消不提示，失败提示「没能完成」', () => {
+    expect(form({ method: 'system', biometry: null }, { outcome: 'canceled' })).not.toContain(zhCN.privacy.unlockFailed);
+    expect(form({ method: 'system', biometry: null }, { outcome: 'failed' })).toContain(zhCN.privacy.unlockFailed);
+  });
+
+  it('🔴 锁定期间遮罩后面的内容 `inert`；形态确定后焦点移到主控件', () => {
+    const app = stripComments(readFileSync(join(UI_SRC, 'mobile/MobileApp.tsx'), 'utf8'));
+    expect(app).toMatch(/<div inert=\{locked\}[^>]*>\s*<MobileShell/);
+    expect(app, '表单层不在 inert 包裹里，或遮罩被包了进去').toMatch(/<MobileFormHost \/>\s*<\/div>\s*(\{\s*\}\s*)*<MobileLockOverlay/);
+    const overlay = stripComments(readFileSync(join(UI_SRC, 'mobile/MobileLockOverlay.tsx'), 'utf8'));
+    expect(overlay).toContain('primaryRef.current?.focus()');
   });
 });
 
 // ═══════════════════════════════════════════════════════════════════════════
-/**
- * E 组 —— **冷启动补锁**（复审 blocker）。
- *
- * 被守的事：锁定态的唯一真值是 Rust 进程内的一个 `AtomicBool`（`commands/config.rs:783`，
- * 源码写明「随重启复位」），Android 上系统回收整个进程是日常且非自愿的，闲置计时也随进程一起死。
- * 不补这一拍，「锁着 → 放进口袋 → 系统回收进程 → 再打开」得到的是**没有遮罩的解锁界面**，
- * 而 `settings.general.autoPrivacyModeDesc` 对用户承诺的是「用密码锁定界面防偷窥」。
- */
-describe('E 冷启动补锁：后端说没锁但配置说该锁 ⇒ 先锁上', () => {
-  it('🔴 后端说没锁 + 已设密码 ⇒ 判「该补一次锁」', async () => {
-    getPrivacyModeMock.mockImplementation(async () => false);
-    hasPasswordMock.mockImplementation(async () => true);
-    expect(
-      await shouldLockAfterColdStart(),
-      '进程被系统回收后重开，界面不会锁上 —— 不输密码直接进全部界面',
-    ).toBe(true);
+describe('D 设置页：认证与立即锁定都经 `privacy-lock.ts`，本屏不碰隐私态', () => {
+  const text = SETTINGS_SOURCES.map((s) => s.text).join('\n');
+
+  it('🔴 设置目录里一处 `setPrivacyMode` 都没有', () => {
+    expect(text.includes('setPrivacyMode')).toBe(false);
+    expect(text).toContain('privacyApi.setPassword');
+    expect(text).toContain('lockPrivacyNow(');
   });
 
-  it('🔴 没设密码 ⇒ 不锁（那样得到的是一个随便敲一个字就过的遮罩，只有摩擦没有保护）', async () => {
-    getPrivacyModeMock.mockImplementation(async () => false);
-    hasPasswordMock.mockImplementation(async () => false);
-    expect(await shouldLockAfterColdStart()).toBe(false);
+  it('🔴 立即锁定只进不出：只调 `setPrivacyMode(true)`，失败交给调用方', async () => {
+    const seen: unknown[] = [];
+    await lockPrivacyNow((failure) => void seen.push(failure));
+    expect(setPrivacyModeMock.mock.calls).toEqual([[true]]);
+    expect(seen).toEqual([null]);
+    const refused = Object.assign(new Error('x'), { code: 'PRIVACY_NEEDS_CREDENTIAL' });
+    setPrivacyModeMock.mockImplementationOnce(async () => { throw refused; });
+    await lockPrivacyNow((failure) => void seen.push(failure));
+    expect(seen[seen.length - 1], '失败没有交给设置页那一行').toBe(refused);
+    const src = stripComments(readFileSync(join(UI_SRC, 'mobile/privacy-lock.ts'), 'utf8'));
+    expect(src.match(/setPrivacyMode\(/g), '移动树里出现了第二处翻隐私态').toHaveLength(1);
+    expect(src).toContain('api.config.setPrivacyMode(true)');
   });
 
-  it('后端说锁着 ⇒ 不补（水合那一拍已经把遮罩挂上了，再翻一次是纯浪费）', async () => {
-    getPrivacyModeMock.mockImplementation(async () => true);
-    hasPasswordMock.mockImplementation(async () => true);
-    expect(await shouldLockAfterColdStart()).toBe(false);
-    expect(hasPasswordMock, '后端已经说锁着了却还去问密码状态').not.toHaveBeenCalled();
+  it('设置页各行按「有没有 Polaris 密码」显示（§1.3 K1：开启即须有密码）', () => {
+    expect(privacySettingsRows(true, true, false)).toEqual({ password: true, lockNow: true, needsCredential: false });
+    expect(privacySettingsRows(true, false, false), '旧版升级、开着没密码：未生效提示').toEqual({ password: true, lockNow: false, needsCredential: true });
+    expect(privacySettingsRows(true, null, false)).toEqual({ password: true, lockNow: true, needsCredential: false });
+    expect(privacySettingsRows(false, false, true), '打开前先设密码').toEqual({ password: true, lockNow: false, needsCredential: false });
+    expect(privacySettingsRows(false, true, false)).toEqual({ password: false, lockNow: false, needsCredential: false });
   });
 
-  it('读不到后端状态 ⇒ 按「没锁」继续判（保守方向：这一档正是要补锁的那一档）', async () => {
-    getPrivacyModeMock.mockImplementation(async () => {
-      throw new Error('ipc down');
-    });
-    hasPasswordMock.mockImplementation(async () => true);
-    expect(await shouldLockAfterColdStart()).toBe(true);
+  it('🔴 改开关先认证：系统可用走系统认证，否则校验 Polaris 密码；改密码先填当前密码、不提供清除', () => {
+    const sf = parse('mobile/settings/GeneralPage.tsx');
+    expect(bodyCalls(sf, 'PrivacyLockRows', 'submitSystemUnlock')).toBe(true);
+    expect(bodyCalls(sf, 'PrivacyLockRows', 'submitPrivacyUnlock')).toBe(true);
+    expect(bodyCalls(sf, 'PrivacyPasswordRow', 'setPassword')).toBe(true);
+    expect(bodyCalls(sf, 'PrivacyPasswordRow', 'commit')).toBe(true);
+    const src = stripComments(readFileSync(join(UI_SRC, 'mobile/settings/GeneralPage.tsx'), 'utf8'));
+    expect(src).toContain('privacyApi.setPassword(draft, hasPassword ? current : undefined)');
+    expect(src, '新密码为空也提交了 —— 开启期间不能清除密码').toMatch(/draft\.length === 0 \? 'privacy\.enterPassword'/);
+    expect(src).toContain("'settings.general.privacyPasswordMismatch'");
+    expect(src).not.toContain('privacyPasswordPlaceholder');
+  });
+});
+
+// ═══════════════════════════════════════════════════════════════════════════
+describe('E 冷启动与回前台：后端判定，前端只在后端确认已锁后写 store', () => {
+  it('🔴 回前台握手：先问后端，确认已锁才写 store，再等两帧', async () => {
+    const order: string[] = [];
+    getPrivacyModeMock.mockImplementation(async () => { order.push('get'); return true; });
+    const frames: (() => void)[] = [];
+    const done = resumePrivacyLock(() => order.push('apply'), (cb) => frames.push(cb), fakeTimers());
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(order).toEqual(['get', 'apply']);
+    frames.shift()?.();
+    expect(frames.length, '只等了一帧').toBe(1);
+    frames.shift()?.();
+    await done;
   });
 
-  it('🔴 本进程只做一次（第二次连一条 IPC 都不发；复位之后又能做）', async () => {
-    getPrivacyModeMock.mockImplementation(async () => false);
-    hasPasswordMock.mockImplementation(async () => true);
-    expect(await shouldLockAfterColdStart()).toBe(true);
-    const calls = getPrivacyModeMock.mock.calls.length;
-    expect(await shouldLockAfterColdStart(), '第二次又判了一遍').toBe(false);
-    expect(getPrivacyModeMock.mock.calls.length, '第二次仍然打了后端').toBe(calls);
-    // 正向对照：复位之后它又做得成（证明上面那个 false 不是「这条腿整个坏了」）。
-    resetColdStartPrivacyLock();
-    expect(await shouldLockAfterColdStart()).toBe(true);
+  it('后端说没锁、或读失败 ⇒ 不写 store（方向安全，由事件与重试兜底）', async () => {
+    let applied = 0;
+    const now = (cb: () => void) => cb();
+    getPrivacyModeMock.mockImplementationOnce(async () => false);
+    await resumePrivacyLock(() => { applied += 1; }, now, fakeTimers());
+    getPrivacyModeMock.mockImplementationOnce(async () => { throw new Error('down'); });
+    await resumePrivacyLock(() => { applied += 1; }, now, fakeTimers());
+    expect(applied).toBe(0);
   });
 
-  it('🔴 生产那一跳：挂在 `useMobileAppWiring` 上、依赖跟着开关走、判 true 时真的去锁', () => {
-    const sf = parse('mobile/app-wiring.ts');
-    expect(
-      effectCallsIn(sf, 'useMobileAppWiring', 'shouldLockAfterColdStart'),
-      '移动入口没有挂冷启动补锁 —— 上面五条行为断言测的是那个判定，一条都不会红',
-    ).toBe(true);
-    expect(
-      effectDepsOf(sf, 'useMobileAppWiring', 'shouldLockAfterColdStart'),
-      '依赖不是 `[autoPrivacyMode]` —— 空依赖时它只在挂载那一帧跑一次，而那一帧 config 还没载入、' +
-        '`autoPrivacyMode` 恒 false ⇒ 早退且永不重跑，一次都不会补锁',
-    ).toBe('[autoPrivacyMode]');
+  it('两帧不来也放行（原生遮挡层不能一直挂着）', async () => {
+    const timers = fakeTimers();
+    const done = resumePrivacyLock(() => undefined, () => undefined, timers);
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(timers.fire()).toBe(true);
+    await done;
+  });
+
+  it('🔴 `__polarisPrivacyResume` 随开关注册、关掉时撤销', () => {
     const src = stripComments(readFileSync(join(UI_SRC, 'mobile/app-wiring.ts'), 'utf8'));
-    // 开关关着时不补锁（决定了「没开这把锁的人不会被莫名锁上」）。
-    expect(
-      /if \(!autoPrivacyMode\) return;/.test(src),
-      '没开自动隐私锁的用户也会在冷启动被锁上',
-    ).toBe(true);
-    /*
-     * 🔴 判 `true` 之后**真的去翻**，且那一跳罩在 `reportIfFails(` 里。
-     * 只断言「调了那个判定」拦不住「判完什么都不做」—— 那一档判定的五条行为断言照样全绿，
-     * 而手机上冷启动依然不锁。失败要落全局 toast 的理由同闲置计时那条（没锁上是安全承诺）。
-     */
-    expect(
-      /reportIfFails\(async \(\) => \{\s*if \(await shouldLockAfterColdStart\(\)\) await api\.config\.setPrivacyMode\(true\);\s*\}, i18nRef\.current\.t\('mobileSettings\.general\.privacyLockFailed'\)\)/.test(
-        src,
-      ),
-      '冷启动判「该锁」之后没有真的翻隐私态（或翻了但失败静默）—— 用户以为把手机放下就锁上了',
-    ).toBe(true);
+    expect(src).toMatch(/if \(!autoPrivacyMode\) return undefined;\s*window\.__polarisPrivacyResume = \(\) =>\s*resumePrivacyLock\(/);
+    expect(src).toContain('delete window.__polarisPrivacyResume;');
   });
 });
 
