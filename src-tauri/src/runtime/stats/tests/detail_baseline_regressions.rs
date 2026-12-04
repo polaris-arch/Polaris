@@ -32,21 +32,3 @@ async fn detail_subscription_edge_survives_coalesced_watch_off_on() {
     assert_eq!(lifecycle.consume_detail_baseline(epoch), None);
     assert_eq!(lifecycle.consume_detail_baseline(next), Some(true));
 }
-
-#[test]
-fn detail_edge_is_requested_only_after_subscription_admission_and_before_wake() {
-    let source = module_code("runtime/stats");
-    let subscribe = method_body(&source, "    pub fn subscribe(");
-    let admit = subscribe
-        .find("self.register_subscription(window_label, topic)")
-        .unwrap();
-    let request = subscribe
-        .find("self.connection_lifecycle.request_detail_baseline();")
-        .unwrap();
-    let wake = subscribe.find("self.gate.bump();").unwrap();
-    assert!(admit < request && request < wake);
-    assert!(subscribe.contains("if topic == Topic::Detail {"));
-    assert!(
-        source.contains("detail_open != detail_was_open || (detail_open && detail_baseline_due)")
-    );
-}

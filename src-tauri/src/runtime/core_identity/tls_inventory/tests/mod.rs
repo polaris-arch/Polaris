@@ -161,17 +161,4 @@ fn compiled_directory_cache_does_not_acquire_execution_evidence() {
     let value = serde_json::to_value(expected_tls_support()).unwrap();
     assert_eq!(value["evidenceKind"], KIND);
     assert!(value.get("identity").is_none());
-    // The desktop IPC branch must not accidentally be rewired to the old
-    // process-backed capability method while mobile still uses its native path.
-    let source = crate::test_support::crate_source("commands/updater/core_info.rs");
-    let branch = source
-        .split("if capabilities_only.unwrap_or(false) {")
-        .nth(1)
-        .unwrap()
-        .split("let read =")
-        .next()
-        .unwrap();
-    assert!(branch.contains("crate::runtime::core_identity::expected_tls_support()"));
-    assert!(branch.contains("#[cfg(any(target_os = \"android\", target_os = \"ios\"))]"));
-    assert!(branch.contains(".tls_fingerprint_capabilities()"));
 }

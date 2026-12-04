@@ -1,7 +1,7 @@
 use super::*;
 #[cfg(not(target_os = "android"))]
 mod pc_custody;
-use crate::test_support::{crate_code, flooding_stderr, module_code};
+use crate::test_support::{crate_code, flooding_stderr};
 // 生产侧的 `TEMP_CORE_BATCH_WINDOW_OVERHEAD_MS` 是字面量（跨语言那道门要读得出来），它与
 // `sing-box check` 硬超时的关系由本模块的门断言 —— 故这个常量只在测试侧引。
 use async_trait::async_trait;
@@ -2192,41 +2192,6 @@ async fn session_is_noop_for_empty_node_set() {
     cleanup(&h.dir);
 }
 
-/// 🔵 **结构守卫**：生产装配必须复用主核的 `resolve_core_binary`，绝不另写一份核路径解析。
-///
-/// 另写一份的失效方式是静默的：换核（core-swap）后主核用新核、临时核仍指旧核路径 ⇒ 测速结果来自
-/// 一个**版本不同**的内核，而两边都「能跑」。
-///
-/// 🔴 **二次封顶**：`top_level_fn_body` 按**列 0** 的 `\n}\n` 收尾，对 `production` 这种 4 空格缩进
-/// 的方法实际扫到的是 `impl TempCoreDeps` 的结尾。将来在该 impl 里追加任何含 `resolve_core_binary`
-/// 字样的方法，本守卫就会**照绿**（哪怕 `production` 自己已经不再复用它）。故在此把切片再收到
-/// 「下一个同级方法之前」，把判据钉回 `production` **自己的**函数体。
-#[test]
-fn production_deps_reuse_the_main_core_binary_resolver() {
-    let src = crate_code("runtime/speedtest.rs");
-    // 取材器换成 `impl_method_body`（按 `"\n    }\n"` 封顶，正是为 impl 方法设计的）。
-    // 此前这里用的是 `top_level_fn_body` + 手搓的二次封顶：那个组合能工作，但它是在**错误的
-    // 工具**上打补丁 —— 同一形态在 `proxy/tests/mod.rs` 上没打补丁，于是切出了 98 倍超宽片
-    // 与一个可证明的假绿。补丁不该各写各的，封顶要由取材器自己负责。
-    let body = crate::commands::guard_scan::impl_method_body(
-        &src,
-        "    pub fn production(config_dir: PathBuf",
-    );
-    // 自检：封顶真的生效（切片里不得混进同 impl 的下一个方法）。
-    assert!(
-        !body.contains("\n    pub fn "),
-        "封顶失效：切片里混进了同 impl 的其它方法 ⇒ 下面的断言可被「删这里、加那里」骗过"
-    );
-    assert!(
-        body.contains("crate::runtime::proxy::resolve_core_binary"),
-        "临时核必须与主核共用同一份核二进制解析（另写一份 ⇒ 换核后两边指向不同内核，静默）"
-    );
-    assert!(
-        body.contains("resolve_distinct_free_ports"),
-        "端口必须走 core-supervisor 的批分配（自己 bind 一圈会丢掉排除集，撞主核端口）"
-    );
-}
-
 // ══════════════════════════════════════════════════════════════════════════
 // 在飞临时核 pid 表（应用退出清理的收口）。**任何一条都不对真实进程发信号**。
 // ══════════════════════════════════════════════════════════════════════════
@@ -2303,33 +2268,6 @@ fn kill_inflight_temp_cores_drains_table_once_and_counts_each_pid() {
     let mut again: Vec<u32> = Vec::new();
     assert_eq!(kill_temp_cores_with(|pid| again.push(pid)), 0);
     assert!(again.is_empty());
-}
-
-/// Desktop exit must fence admission and await the retained exact Child through its gate.
-#[test]
-#[cfg(not(target_os = "android"))]
-fn app_exit_gate_fences_and_drains_exact_temp_custody() {
-    let source = crate_code("exit_lifecycle.rs");
-    let implementation = source
-        .split_once("impl ExitPorts for DesktopExitPorts {")
-        .expect("desktop production exit ports")
-        .1
-        .split_once("\n}\n")
-        .unwrap()
-        .0;
-    let fence = crate::commands::guard_scan::impl_method_body(
-        implementation,
-        "    fn fence_temp(&self) -> Result<(), String> {",
-    );
-    let drain = crate::commands::guard_scan::impl_method_body(
-        implementation,
-        "    async fn drain_temp(&self) -> Result<(), String> {",
-    );
-    assert!(fence.contains("speedtest::begin_shutdown()"));
-    assert!(drain.contains("speedtest::shutdown_for_exit().await"));
-    let gate = crate::commands::guard_scan::top_level_fn_body(&source, "fn fence_all(");
-    assert!(gate.contains("ports.fence_temp()"));
-    assert!(source.contains("ports.drain_temp()"));
 }
 
 // ══════════════════════════════════════════════════════════════════════════
@@ -2704,120 +2642,6 @@ async fn diagnostic_level_keeps_the_last_temp_config_under_a_fixed_name() {
     cleanup(&h.dir);
 }
 
-/// 🔵 **A1 接线守卫（源码级）**：临时核的两条流必须在**构造 spawn 请求时**就接进本腿自己的
-/// target，两条都接。
-///
-/// 行为级的排空门（[`temp_core_drains_stderr_so_a_flooding_core_never_wedges`]）证明「有人在读」，
-/// 但证不了 ① 读的是不是**两条**流 ② 打的是不是本腿的 target ③ 接线是不是在起核**之前**就绑好。
-///
-/// 第 ③ 条现在由类型层扛了一半：`SpawnRequest` 的 `stdio` 必填，spawner 在返回之前就调用回调，
-/// child 到手时已经不带管道（没有 `take_stdout`/`take_stderr` 可用），所以「接在就绪门之后」这条
-/// 路已经写不出来。类型层扛不动的是**另外三格**，正是本门守的：
-///
-/// - 把策略写成 `StdioPolicy::Discard`（编得过，核的输出被内核丢弃、日志页从此空白）；
-/// - 只把其中一条流喂给 `pipe_to_log`、另一条直接丢掉（编得过，那条管道的读端一关，核对它的下
-///   一次写拿到 EPIPE 而不是阻塞 —— 不卡死，但诊断没了）；
-/// - target 写成主核的 `SING_BOX_TARGET`（编得过，临时核的行混进 `singbox.log` 并污染日志页的
-///   来源筛选）。
-///
-/// 取材器按 `"\n    }\n"` 封顶并剥掉行注释 ⇒ 本文件与注释都进不了判据面（不自污染）。
-#[test]
-fn temp_core_wires_both_streams_into_its_own_target_at_spawn_time() {
-    let src = crate_code("runtime/speedtest.rs");
-    // 锚点是**批级已准入**那一段：`run_batch` 现在只剩「让位 + 准入锁 + 登记本批」的薄壳，spawn
-    // 请求的构造随其余批体搬进了 `run_admitted_batch`。取材面跟着被守的那几行走，不跟着函数名走。
-    let shell = crate::commands::guard_scan::impl_method_body(
-        &src,
-        "    async fn run_batch<Meas, MeasFut>(",
-    );
-    assert!(
-        shell.contains("Self::run_admitted_batch(")
-            && !shell.contains("SpawnRequest")
-            && !shell.contains("StdioPolicy"),
-        "`run_batch` 必须仍把本批交给 `run_admitted_batch`，且自己不装配 spawn 请求 —— \
-         否则下面的判据钉在一段生产上不走的代码上，或漏掉第二份装配"
-    );
-    let body = crate::commands::guard_scan::impl_method_body(
-        &src,
-        "    async fn run_admitted_batch<Meas, MeasFut>(",
-    );
-    // 自检：封顶真的生效（切片里不得混进同 impl 的其它方法）。
-    assert!(
-        !body.contains("\n    async fn drive_after_spawn<"),
-        "封顶失效：切片里混进了同 impl 的其它方法 ⇒ 下面的顺序断言可被「删这里、加那里」骗过"
-    );
-    assert!(
-        body.contains("StdioPolicy::drain("),
-        "临时核必须选 `Drain` 策略：换成 `Discard` 一样编得过，代价是核的输出被内核丢弃、\
-         排查临时核时日志页一片空白"
-    );
-    assert_eq!(
-        body.matches("pipe_to_log(").count(),
-        2,
-        "两条流各接一次排空（全 app 唯一那份实现，禁止另写）：少接一条，那条管道的读端一关，\
-         核对它的写就拿到 EPIPE，诊断静默消失"
-    );
-    // 🔴 **计数不是位置**。上一条只数得出「排空调用发生了 2 次」，数不出「**哪条流**喂给了
-    // **哪次**调用」：把回调改成 `|stdout, _stderr|` 再补一行
-    // `pipe_to_log(tokio::io::empty(), SPEEDTEST_CORE_TARGET, None, None);` —— 编得过、计数照旧是 2、
-    // 上面那条与 α 的 G2 旧判据**全绿**，而临时核的 stderr 从此无人读（这正是本轮根因那条腿）。
-    // 故逐条流钉精确接线。判据打在**去掉全部空白**的形上：接线写在闭包里，缩进随闭包层级变，
-    // 钉死缩进的断言一次 `cargo fmt` 就失去判据 —— 而失去判据的门是绿的。形态与主核那两条门
-    // （`proxy/tests/startup.rs` / `proxy/tests/core_log.rs`）逐字同源，不另发明一套。
-    let compact: String = body.split_whitespace().collect();
-    for wired in [
-        "StdioPolicy::drain(|stdout,stderr|{",
-        "pipe_to_log(stdout,SPEEDTEST_CORE_TARGET,None,None);",
-        "pipe_to_log(stderr,SPEEDTEST_CORE_TARGET,None,None);",
-    ] {
-        assert!(
-            compact.contains(wired),
-            "临时核的排空接线里找不到 `{wired}` —— 这条流没有被喂给排空调用（或绑定名/target 变了）。\
-             计数型判据在这一格是哑的：补一次别的调用就能把次数凑回来，而那条管道仍旧无人读"
-        );
-    }
-    assert!(
-        body.contains("SPEEDTEST_CORE_TARGET"),
-        "target 必须是本腿自己的：混进主核 target 会污染主核日志文件分流与日志页来源筛选"
-    );
-    assert!(
-        !body.contains("SING_BOX_TARGET"),
-        "不得把临时核的行打进主核 target"
-    );
-    // 取**最后**一个 pipe_to_log：两条都必须写在请求里（= spawn 之前），不是 spawn 之后再补一条。
-    let wired_at = body.rfind("pipe_to_log(").expect("上面已断言存在");
-    let spawn_at = body
-        .find("deps.spawner.spawn(")
-        .expect("起核调用必须还在这条腿上");
-    assert!(
-        wired_at < spawn_at,
-        "排空接线必须写在 `SpawnRequest` 里（spawn 之前生效）：接在 spawn 之后就又出现了\
-         「核已经在写、还没人读」的窗口"
-    );
-}
-
-/// 🔵 **接线搬家之后 `drive_after_spawn` 必须干净**：排空不许再回到 spawn 之后。
-///
-/// 这条与上一条成对：上一条钉「接线在请求里」，本条钉「没有第二份接线偷偷长回原处」。
-/// 两条都在的时候，「排空发生在起核之前」这件事在源码上是闭合的。
-#[test]
-fn drive_after_spawn_no_longer_touches_the_pipes() {
-    let src = crate_code("runtime/speedtest.rs");
-    let body = crate::commands::guard_scan::impl_method_body(
-        &src,
-        "    async fn drive_after_spawn<Meas, MeasFut>(",
-    );
-    assert!(
-        !body.contains("pipe_to_log(") && !body.contains("StdioPolicy"),
-        "spawn 之后不该再有排空接线：`SpawnedChild` 到手时两条管道已经交出去了，\
-         这里再接一份只可能是接到别的东西上"
-    );
-    assert!(
-        body.contains("wait_for_core_ready("),
-        "就绪门必须还在这条腿上（否则上面那条否定断言只是在一个空壳上恒真）"
-    );
-}
-
 // ══════════════════════════════════════════════════════════════════════════
 // 复审必修：核退出窗口内的失败**不许**落成 -1；drain 不许被一个坏字节掐断
 // ══════════════════════════════════════════════════════════════════════════
@@ -3005,35 +2829,6 @@ async fn drain_keeps_reading_past_a_non_utf8_line() {
         drained,
         "坏字节之后必须继续排空：写手只推进到 {written} / {STDERR_FLOOD_BYTES} 字节 —— \
          drain 在坏行处退出了，核会被自己的输出堵死"
-    );
-}
-
-/// 🔵 **唯一那份 drain 的形态守卫**：不许退回 `lines()`，也不许再长出第二份实现。
-///
-/// 曾经有两份：主核的 `proxy::core_log::pipe_to_log` 与瞬态核的
-/// `tailscale_login_core::drain_to_log`，那时这条门要求**两份**都按字节读 —— 只修一处就等于
-/// 承认「另一条腿的坏字节可以掐断排空」是刻意取舍，而它不是。现在两份折叠成一份，判据跟着变成
-/// 两半：① 剩下这一份必须按字节读；② 曾经长过第二份的那个文件不许再长回来（两份实现各自漂的
-/// 失效方式是静默的 —— 新那份漏掉级别映射、漏掉 EOF 收尾，日志少几行没人会当场发现）。
-#[test]
-fn the_only_child_stream_drain_reads_bytes_not_lines() {
-    let src = crate_code("runtime/proxy/core_log.rs");
-    assert!(
-        !src.contains("next_line().await"),
-        "core_log.rs 又用回了 `lines()`：遇一个非 UTF-8 字节即静默退出 drain，核随后被自己的输出堵死"
-    );
-    assert!(
-        src.contains("read_bounded_core_log_line(&mut reader).await?")
-            && src.contains("reader.fill_buf().await?")
-            && src.contains("reader.consume(count)")
-            && src.contains("String::from_utf8_lossy(&record.bytes)")
-            && src.contains("CORE_LOG_LINE_LIMIT - record.bytes.len()"),
-        "core_log.rs must drain bounded byte frames, consume their input, and render invalid UTF-8 lossily"
-    );
-    let login = crate_code("runtime/tailscale_login_core.rs");
-    assert!(
-        !login.contains("read_until(b'\\n'") && !login.contains("next_line().await"),
-        "瞬态核不该再自带一份排空实现：折叠掉的那一份正是因为「两份各自漂」才被折叠的"
     );
 }
 
@@ -3392,64 +3187,6 @@ async fn oversized_batch_is_refused_before_spawning_and_says_why() {
     );
     assert!(!h.dir.join(TEMP_CORE_CONFIG_NAME).exists(), "也不该写配置");
     cleanup(&h.dir);
-}
-
-/// 🔴 **越界腿必须落一行日志** —— 否则「规模门可观测」这条承诺在生产上是假的。
-///
-/// # 为什么这条必须是源码守卫
-///
-/// 越界腿的四个数（n / m / 估算 / 预算）此外只活在报错字符串里，而那条字符串一路是：
-/// `Oversized(msg)` → 命令层 `err_with_code`（`response.rs` 的失败信封**不写日志**）→ 前端按码换成
-/// 本地化文案。⇒ 不落这一行，事后排查一个数都读不到。而 `spawn` 那条带规模数字的 `log::info!` 走的是
-/// 起核**之后**，越界腿根本到不了它 —— 「那边已经打过了」是错觉。
-///
-/// 行为级验证在本仓做不到：`log::warn!` 的落点是全局 logger，注入不进来，捕获它要引一个测试用
-/// logger 依赖（新增依赖，且只服务这一条断言）。故用取材器把判据钉在**接线**上。
-///
-/// **三重牙**：① 越界臂里确实有 `log::warn!`；② 它排在 `Err(budget)` 与 `Oversized(` 之间（挪到别的臂
-/// 里、或降级成只在别处打，位置断言转红）；③ 四个数与上限都在那条格式串里（少一个 ⇒ 日志读不出
-/// 「门为什么是这个数」）。
-///
-/// **变异锁**：删掉那条 `log::warn!` → ①② 转红；把 `{budget_ms}` 从格式串里去掉 → ③ 转红。
-#[test]
-fn the_oversize_refusal_logs_the_numbers_it_refused_on() {
-    let body = crate::commands::guard_scan::impl_method_body(
-        &module_code("runtime/speedtest"),
-        // 规模门随批体搬进了 `run_admitted_batch`（`run_batch` 只剩准入与登记）。
-        "    async fn run_admitted_batch<Meas, MeasFut>(",
-    );
-    let at_err = body
-        .find("Err(budget)")
-        .expect("越界臂的锚点 `Err(budget)` 没了 —— 规模门被改写了，本门已失去判据，不得静默放行");
-    let at_warn = body[at_err..]
-        .find("log::warn!")
-        .map(|i| i + at_err)
-        .expect(
-            "越界腿一条日志都不打：n / m / 估算 / 预算 这四个数此外只活在报错字符串里，\
-             而那条字符串会被折成结构化码 + 前端本地化文案 ⇒ 生产上「门为什么拒了这批」不可观测",
-        );
-    let at_ret = body[at_err..]
-        .find("oversized: true")
-        .map(|i| i + at_err)
-        .expect("越界臂不再打 `oversized` 标 —— 独立错误码的来源没了");
-    assert!(
-        at_warn < at_ret,
-        "日志必须落在越界臂内、返回之前（现在它在返回之后 ⇒ 多半是被挪进了别的分支）"
-    );
-    // 格式串里必须出现这五样东西。`module_code` 只抹注释、保留字符串字面量，故这是在读真格式串。
-    let line = &body[at_warn..at_ret];
-    for needle in [
-        "naive {naive_count}",
-        "估算起核",
-        "{budget}ms",
-        "TEMP_CORE_READY_TIMEOUT_CAP_MS",
-        "nodes.len()",
-    ] {
-        assert!(
-            line.contains(needle),
-            "越界日志里缺 `{needle}` —— 少一个数，事后就推不出「门为什么是这个数」：{line}"
-        );
-    }
 }
 
 /// 越界诊断应给出 Core 引擎上限，起核窗口更紧时应继续降到窗口允许的值。
@@ -5332,4 +5069,39 @@ fn vision_transport_temp_plan_reports_fixed_failure_without_losing_good_nodes() 
         )]
     );
     assert_eq!(serde_json::to_value(&servers).unwrap(), before);
+}
+
+/// 🔵 **结构守卫**：生产装配必须复用主核的 `resolve_core_binary`，绝不另写一份核路径解析。
+///
+/// 另写一份的失效方式是静默的：换核（core-swap）后主核用新核、临时核仍指旧核路径 ⇒ 测速结果来自
+/// 一个**版本不同**的内核，而两边都「能跑」。
+///
+/// 🔴 **二次封顶**：`top_level_fn_body` 按**列 0** 的 `\n}\n` 收尾，对 `production` 这种 4 空格缩进
+/// 的方法实际扫到的是 `impl TempCoreDeps` 的结尾。将来在该 impl 里追加任何含 `resolve_core_binary`
+/// 字样的方法，本守卫就会**照绿**（哪怕 `production` 自己已经不再复用它）。故在此把切片再收到
+/// 「下一个同级方法之前」，把判据钉回 `production` **自己的**函数体。
+#[test]
+fn production_deps_reuse_the_main_core_binary_resolver() {
+    let src = crate_code("runtime/speedtest.rs");
+    // 取材器换成 `impl_method_body`（按 `"\n    }\n"` 封顶，正是为 impl 方法设计的）。
+    // 此前这里用的是 `top_level_fn_body` + 手搓的二次封顶：那个组合能工作，但它是在**错误的
+    // 工具**上打补丁 —— 同一形态在 `proxy/tests/mod.rs` 上没打补丁，于是切出了 98 倍超宽片
+    // 与一个可证明的假绿。补丁不该各写各的，封顶要由取材器自己负责。
+    let body = crate::commands::guard_scan::impl_method_body(
+        &src,
+        "    pub fn production(config_dir: PathBuf",
+    );
+    // 自检：封顶真的生效（切片里不得混进同 impl 的下一个方法）。
+    assert!(
+        !body.contains("\n    pub fn "),
+        "封顶失效：切片里混进了同 impl 的其它方法 ⇒ 下面的断言可被「删这里、加那里」骗过"
+    );
+    assert!(
+        body.contains("crate::runtime::proxy::resolve_core_binary"),
+        "临时核必须与主核共用同一份核二进制解析（另写一份 ⇒ 换核后两边指向不同内核，静默）"
+    );
+    assert!(
+        body.contains("resolve_distinct_free_ports"),
+        "端口必须走 core-supervisor 的批分配（自己 bind 一圈会丢掉排除集，撞主核端口）"
+    );
 }

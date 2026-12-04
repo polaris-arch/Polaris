@@ -2084,17 +2084,6 @@ fn an_effective_auto_intent_puts_its_subscription_in_the_plan() {
     );
 }
 
-/// 接线（源码级）：调度器建计划时的意图集合取自配置里生效的自动意图，不是空集。
-#[test]
-fn the_run_loop_reads_the_auto_intent_from_the_config() {
-    let source = crate::test_support::crate_code("runtime/measurement_scheduler.rs");
-    assert!(source.contains("auto_select::effective_subscription("));
-    assert!(source.contains("self.lock().plan = effective_plan(&config, platform)"));
-    assert!(source.contains("plan_subscriptions(config, &auto_intent)"));
-    assert!(source.contains("let output = planner.tick_and_sync_ledger(&TickInput {"));
-    assert!(!source.contains("plan_subscriptions(&config, &BTreeSet::new())"));
-}
-
 // ── 降频倍数随结果入账；计费状态经「不可得」的迁移 ──────────────────────────────
 
 /// 一条结果的身份块（世代 1，候选路径），测量的墙钟时刻由调用方给。

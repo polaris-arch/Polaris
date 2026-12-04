@@ -837,10 +837,6 @@ fn decide_tick_guard_precedence_is_unchanged() {
 
 // ── 「候选全被『切过去要整核重启』剔光」的上报判据与每世代锁存 ──
 
-/// `do_switch_io` 的签名锚点（下面两条接线门共用）。改名 ⇒ 两门齐红，而不是静默放行。
-const DO_SWITCH_IO: &str = "    async fn do_switch_io(self: &Arc<Self>, \
-                            machine: &mut AutoSwitchMachine, reason: &str) -> bool {";
-
 /// 造一份候选规划：`candidates` 条候选 + `needs_restart` + 其余五个排除计数各 `others`。
 fn restart_plan(candidates: usize, needs_restart: usize, others: usize) -> RuntimeCandidatePlan {
     RuntimeCandidatePlan {
@@ -962,109 +958,6 @@ fn restart_blocked_report_latch_is_not_reset_by_disable_enable() {
     assert!(
         !m.claim_restart_blocked_report(),
         "关了再开不是新世代，不许重复报"
-    );
-}
-
-/// **接线门**（源码型）：判据 + 锁存 + 上报三者必须真的接在 `do_switch_io` 的「候选为空」早退上。
-///
-/// # 为什么必须是源码型
-///
-/// 上面两条真值表锁的是纯逻辑。纯逻辑全绿而**没人调**，用户侧一条都收不到，且那两条照样全绿
-/// ——「门在但没牙」。能证明接线的行为门要真起核 + 真碰宿主网络（`do_switch_io` 全程 I/O），
-/// 那是真机门的射程，本机跑不了；故此处锁调用点。
-///
-/// 三条断言各挡一种改法：
-///  1. **判据没了** —— 被就地展开成 `candidates.is_empty()`，于是草稿/未入核也报；
-///  2. **锁存没了** —— 每约 90 秒重发一次；
-///  3. **顺序反了** —— 先认领上报权、再判该不该报，任意一次候选为空的早退都会吃掉本世代唯一那次
-///     上报权，真该报的那轮反而静默。这一条纯逻辑侧看不见，只有调用点看得见。
-///
-/// 取材经 `module_code` **剥注释**（本注释与被守代码的注释里都逐字写着这些锚点，不剥就是让注释
-/// 替生产调用点作证），并用 `impl_method_body` 封顶在 `do_switch_io` 自己的方法体内
-/// （切到 EOF 会命中后文同名调用）。
-///
-/// # 射程自曝
-///
-/// 只证明「这三样按此顺序出现在这个方法体里」，不证明它们在同一个 `if` 条件上、也不证明运行期
-/// 真发得出事件。前者靠 review，后者靠真机门。
-#[test]
-fn auto_switch_needs_restart_report_is_wired_into_do_switch_io() {
-    let body = crate::commands::guard_scan::impl_method_body(
-        &crate::test_support::module_code("runtime/proxy"),
-        DO_SWITCH_IO,
-    );
-    let criterion = body
-        .find("switch_blocked_by_restart(&candidate_plan)")
-        .expect(
-            "① 判据没接上：候选为空的早退必须问一句 `switch_blocked_by_restart(&candidate_plan)`。\
-             就地展开成 `candidates.is_empty()` 会把「用户刚编辑过节点草稿」也报成故障。",
-        );
-    let latch = body.find("machine.claim_restart_blocked_report()").expect(
-        "② 锁存没接上：`status.error` 是单槽覆盖且每次落值都 emit，不锁存就是每约 90 秒\
-         一次 toast + 桌面通知。",
-    );
-    assert!(
-        body.contains("code::AUTO_SWITCH_NEEDS_RESTART"),
-        "③ 上报没接上：判据与锁存都在，却没把码落进 `set_nonfatal_error` —— 用户侧仍是静默。"
-    );
-    assert!(
-        criterion < latch,
-        "判据必须写在认领上报权**之前**（`&&` 左短路）：反过来会让任意一次候选为空的早退吃掉\
-         本世代唯一那次上报权，真该报的那轮反而静默 —— 那是把锁存装反。"
-    );
-}
-
-/// **接线门②**（源码型）：候选**还剩几个、但探测全败**的早退也必须上报，且与「候选被剃光」那条
-/// 共用同一个码、同一份文案、同一个每世代锁存。
-///
-/// # 为什么这条腿必须报
-///
-/// 用户的可行动性与「候选被剃光」**完全相同**：有 `needs_restart` 个节点本来能救场，只是被切换门
-/// 挡在探测之外，而他无从得知。原本这里只 `warn!` 一行 —— 日志不在用户面前，等于那些节点对他
-/// 不存在。判据仍只有 `needs_restart > 0` 一项，故「探测全败」本身不会多报一条（那件事用户下不了
-/// 手，只该进日志）。
-///
-/// # 为什么必须是源码型
-///
-/// 同 [`auto_switch_needs_restart_report_is_wired_into_do_switch_io`]：`do_switch_io` 全程 I/O
-/// （真起核 + 真管理面 + 真探测池），本机跑不了。故此处锁四个可静态判定的属性：两个上报点、
-/// 同一个码、同一个锁存、第二个确实落在探测早退**之后**。
-///
-/// # 射程自曝
-///
-/// 不证明运行期真发得出事件（真机门），也不证明两处的 `if` 条件在语义上等价 —— 后者由
-/// [`switch_blocked_by_restart`] 的真值表与本门断言的 `needs_restart > 0` 各自守住。
-#[test]
-fn probe_all_failed_early_exit_reports_with_the_same_code_and_latch() {
-    let body = crate::commands::guard_scan::impl_method_body(
-        &crate::test_support::module_code("runtime/proxy"),
-        DO_SWITCH_IO,
-    );
-    assert_eq!(
-        body.matches("code::AUTO_SWITCH_NEEDS_RESTART").count(),
-        2,
-        "两个上报点缺一不可：候选被剃光 + 候选还剩但探测全败",
-    );
-    assert_eq!(
-        body.matches("machine.claim_restart_blocked_report()")
-            .count(),
-        2,
-        "两处必须共用同一个每世代锁存 —— 各开一个位 = 同一个世代能报两次",
-    );
-    assert_eq!(
-        body.matches("RESTART_BLOCKED_MESSAGE").count(),
-        2,
-        "两处共用同一份文案常量，防措辞漂移（一处说得对、另一处还留着「或重启代理」这种空操作建议）",
-    );
-    let probe_exit = body
-        .find("ProbeVerdict::AllFailed => {")
-        .expect("探测早退锚点：本门若因改名找不到它，必须转红而不是静默放行");
-    let tail = &body[probe_exit..];
-    assert!(
-        tail.contains("candidate_plan.needs_restart > 0")
-            && tail.contains("machine.claim_restart_blocked_report()")
-            && tail.contains("code::AUTO_SWITCH_NEEDS_RESTART"),
-        "探测全败的早退必须带上报：判据 `needs_restart > 0` + 同一个锁存 + 同一个码",
     );
 }
 

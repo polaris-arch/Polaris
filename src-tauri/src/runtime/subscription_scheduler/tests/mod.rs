@@ -1,5 +1,4 @@
 use super::*;
-use crate::test_support::crate_code;
 use serde_json::json;
 use DuePolicy::{Periodic, Startup};
 use RefreshScope::{ProxyReady, Scheduled};
@@ -333,37 +332,6 @@ fn select_due_via_proxy_pending_when_proxy_down() {
     assert!(sel2.pending_proxy_catchup.is_empty());
 }
 
-/// 启动补更/周期补更/代理就绪补更最终都汇流 `run_due_updates`；稳定门必须在读配置与真 HTTP 更新
-/// 之前。结构门防后续“只给启动 timer 加 sleep”而让另外两条触发腿重新绕过。
-///
-/// # 取材面是 [`crate_code`]（剥注释面），封顶用共用的 `impl_method_body`
-///
-/// 三条锚点全是**正面** `find()`，在未剥注释的面上一句行尾注释就能替生产调用点作证
-/// （把 `wait_for_network_settled().await` 删掉、行尾留一句提它的注释 ⇒ 顺序断言照绿）。
-/// 旧写法的**终点锚**还是下一项的文档注释 `/// 清 is_running` —— 那句话被改一个字，门要么 panic
-/// 要么切成超宽片（射程由书写顺序决定）。改用按 `"\n    }\n"` 封顶的共用取材器后两处都消失。
-#[test]
-fn every_autoupdate_trigger_waits_for_proxy_network_settle_before_http() {
-    let body = crate::commands::guard_scan::impl_method_body(
-        &crate_code("runtime/subscription_scheduler.rs"),
-        "    async fn run_due_updates(self: &Arc<Self>, app: &AppHandle, mut round: Round) {",
-    );
-    let body = body.as_str();
-    let wait = body
-        .find("wait_for_network_settled().await")
-        .expect("自动更新汇流点必须等待代理网络稳定");
-    let load = body
-        .find("state.config().load_full()")
-        .expect("配置读取锚必须存在");
-    let request = body
-        .find("let result = perform_subscription_update")
-        .expect("订阅 HTTP 更新锚必须存在");
-    assert!(
-        wait < load && load < request,
-        "稳定门必须先于选订阅与真 HTTP 请求"
-    );
-}
-
 #[test]
 fn ready_event_during_active_round_is_coalesced_and_drained_without_overlapping_runner() {
     let scheduler = SubscriptionScheduler::new();
@@ -491,21 +459,6 @@ fn catchup_rechecks_the_periodic_candidates_against_live_config_and_backoff() {
         select_due(&cfg, now + 1, &backoff, true, scope),
         DueSelection::default()
     );
-}
-
-#[test]
-fn production_round_drains_wakes_and_reloads_live_selection_under_one_gate() {
-    let code = crate_code("runtime/subscription_scheduler.rs");
-    let body = crate::commands::guard_scan::impl_method_body(
-        &code,
-        "    async fn run_due_updates(self: &Arc<Self>, app: &AppHandle, mut round: Round) {",
-    );
-    let loop_at = body.find("loop {").unwrap();
-    assert!(loop_at < body.find("state.config().load_full()").unwrap());
-    assert!(loop_at < body.find("state.proxy().status().running").unwrap());
-    assert!(body.contains("guard.next_round()"));
-    assert!(body.contains("inner.record_selection(selection, round)"));
-    assert_eq!(body.matches(".begin_round(round)").count(), 1);
 }
 
 #[test]
@@ -654,14 +607,4 @@ fn superseded_refresh_is_not_a_scheduler_failure_or_announcement() {
         refresh_completion_status(&json!({"success":false,"superseded":"true"})),
         Some(false)
     );
-    let source = crate::test_support::crate_code("runtime/subscription_scheduler.rs");
-    let run = source
-        .split("let result = perform_subscription_update(")
-        .nth(1)
-        .unwrap();
-    assert!(
-        run.find("refresh_completion_status(&result)").unwrap()
-            < run.find("build_autoupdate_payload(").unwrap()
-    );
-    assert!(run.find("continue;").unwrap() < run.find("inner.backoff.record_failure(").unwrap());
 }

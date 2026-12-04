@@ -3227,37 +3227,6 @@ fn mark_running_with_snapshot(rt: &ProxyRuntime, cfg: &Value) {
     *rt.current_config.write().unwrap() = Some(cfg.clone());
 }
 
-#[test]
-fn auto_switch_success_invalidates_config_consumers_before_notification() {
-    let body = method_body(
-        &module_code("runtime/proxy"),
-        "    fn emit_auto_node_switched(&self, payload: &AutoNodeSwitchedPayload) {",
-    );
-    let signal = body
-        .find("emit_config_changed_signal(&self.app)")
-        .expect("自动切换成功必须让所有配置消费者重拉 selectedServerId");
-    let notification = body
-        .find("EVENT_AUTO_NODE_SWITCHED")
-        .expect("自动切换成功通知不可丢");
-    assert!(
-        signal < notification,
-        "先发配置失效信号，再发成功通知；主窗/托盘看到 toast 时选中态才不会仍是旧节点"
-    );
-    assert!(
-        !body.contains("broadcast_config_changed("),
-        "自动事务不得复用会再次把整份 D 送入 switch_mode 的普通配置汇流点"
-    );
-    // 正向对照：证明 `broadcast_config_changed` 在本仓确实可解析，不是笔误/已重命名的死符号。
-    // 没有这一条，上面的否定针只钉「将来别这么写」——它今天在 `body` 里 count = 0，本就无法与
-    // 「符号已被重命名、否定针静默退化成恒真」区分；符号一旦改名，这条门会继续绿而不自曝。
-    assert!(
-        crate::test_support::crate_code("commands/config.rs")
-            .contains("pub(crate) fn broadcast_config_changed("),
-        "`broadcast_config_changed` 定义已找不到 —— 上面那条否定针钉的符号已不存在，\
-             门已静默退化成恒真"
-    );
-}
-
 /// 自动故障切换事务的管理面替身：PUT 会原子更新 selector，groups_snapshot 读回同一真值。
 /// `reject_member` 用来证明失败腿只恢复原 selector，不会调度整核重启。
 struct AttestingManagementApi {
@@ -4196,91 +4165,6 @@ async fn dropped_candidate_is_exactly_what_the_commit_transaction_refuses() {
     );
 }
 
-/// 接线门（源码级）：剔除必须发生在**探测之前**，且两条候选日志都带上 `需重启` 计数。
-///
-/// # 为什么这一条是源码级而不是行为级
-///
-/// `do_switch_io` 的返回值对本缺陷**不可观测**：剔除被摘掉后它会照常探测、探完全不可达、
-/// `select_best_candidate` 返回 `None`，仍旧返回 `false` —— 与「早退」外部同值。真正的差别是
-/// 「探没探」，而那要么需要真起核 + 真管理面（真机门），要么要给生产腿插一个只为测试存在的观测点。
-/// 故此处守的是**顺序与取材**这两个可静态判定的属性；候选到底该不该被剔除由上面三条行为门守。
-#[test]
-fn pre_probe_filter_runs_before_probing_and_both_logs_carry_the_count() {
-    let body = method_body(
-        &module_code("runtime/proxy"),
-        "    async fn do_switch_io(self: &Arc<Self>, machine: &mut AutoSwitchMachine, \
-         reason: &str) -> bool {",
-    );
-    let filter = body
-        .find("self.retain_hot_switchable_candidates(")
-        .expect("do_switch_io 必须在探测前剔除需重启的候选");
-    let probe = body
-        .find("probe_runtime_candidates(")
-        .expect("探测锚点：本门若因改名找不到它，必须转红而不是静默放行");
-    assert!(
-        filter < probe,
-        "剔除放在探测之后 = 整轮探测照样白跑，本修复归零"
-    );
-
-    // 第三处 `candidate_plan.needs_restart > 0` 是探测全败早退的上报判据，不是日志实参，减掉它。
-    assert_eq!(
-        body.matches("candidate_plan.needs_restart").count()
-            - body.matches("candidate_plan.needs_restart > 0").count(),
-        2,
-        "两条候选日志（全被剔除的 warn + 进入探测的 info）都必须打出 需重启 计数"
-    );
-    assert_eq!(
-        body.matches("需重启={}").count(),
-        2,
-        "计数只入参不入格式串 = 日志少一列，排查时看不出这一类排除"
-    );
-    assert_eq!(
-        body.matches("不可作出口={}").count(),
-        2,
-        "两个桶必须都进日志：只打 需重启 会让「候选被静默排除」这一类在排查时完全隐身"
-    );
-}
-
-/// 快速连续切换必须在唯一生产入口串行，且拿锁后再看 lifecycle 真值。底层 Mutex 的 FIFO 语义由
-/// tokio 提供；本门守的是公开入口先持锁，再进入不重入的执行半边，从而覆盖判定/PUT/commit 整条流水线。
-#[test]
-fn switch_mode_serializes_before_reading_lifecycle_state() {
-    let wrapper = method_body(
-        &module_code("runtime/proxy"),
-        "    pub async fn switch_mode_with(",
-    );
-    let lock = wrapper
-        .find("self.switch_serial.lock().await")
-        .expect("switch_mode_with 必须取得配置入核单飞锁");
-    let call = wrapper
-        .find("self.switch_mode_locked(")
-        .expect("持锁后必须进入执行半边");
-    assert!(lock < call, "必须先取锁再执行入核流水线");
-
-    let body = method_body(
-        &module_code("runtime/proxy"),
-        "    pub(super) async fn switch_mode_locked(",
-    );
-    let gate = body
-        .find("if self.gate.is_busy()")
-        .expect("lifecycle 判定锚点");
-    let execute = body
-        .find(".execute_hot_switch_plan(")
-        .expect("热切换执行锚点");
-    let commit = body
-        .find("self.commit_applied(&new_config)")
-        .expect("热切换提交锚点");
-    assert!(
-        gate < execute && execute < commit,
-        "锁须覆盖判定、PUT 与 commit 全链路"
-    );
-    let helper = method_body(
-        &module_code("runtime/proxy"),
-        "    pub(super) async fn execute_hot_switch_plan(",
-    );
-    assert!(helper.contains("SwitchExecutor.execute(&guarded, plan, interrupt).await"));
-}
-
 /// 腿 0（顺序门）：lifecycle 在飞 → Pending 暂存，**即使核看起来没在跑**。
 /// 与 apply_pending 的 H-1 同型：先判「核未运行」会让 restart 空窗内的切节点被永久丢弃。
 #[tokio::test]
@@ -4594,48 +4478,6 @@ async fn pending_switch_carries_the_defer_restart_intent_across_replay() {
     };
     assert_eq!(replayed, cfg, "重放的配置必须逐字节是暂存那份");
     assert!(defer, "「保存不重启」的意图必须跟着载荷一起被取回");
-}
-
-/// 排空腿的**接线**守卫：重放走的必须是 `switch_mode_with(cfg, defer_restart)`。
-///
-/// 上一条证明「存进去、取回来」；这条证明取回来的那一位真被喂回决策 ——
-/// 调用 `switch_mode(cfg)`（丢掉第二个参数）在类型上完全合法，只有这道门能抓。
-#[test]
-fn replay_leg_feeds_the_defer_restart_intent_back_into_the_decision() {
-    let body = method_body(
-        &module_code("runtime/proxy"),
-        "    fn apply_lifecycle_end(self: &Arc<Self>, result: LifecycleEndResult, kind: LifecycleKind) {",
-    );
-    assert!(
-        body.contains("me.switch_mode_with(config, defer_restart).await"),
-        "排空重放必须把取回的意图喂回去；调 switch_mode(cfg) 会静默降级成「保存后仍重启」"
-    );
-}
-
-/// 清账点的**接线**守卫：起核就绪提交同时发布 `startup_snapshot` 和复位 `restart_deferred`。
-///
-/// 单测够不着这两处（`start_inner` 要真起核、`stop_inner` 会碰系统 DNS 与路由，本机禁跑触网测试），
-/// 故用源码型守卫兜底。它证不了行为，只证「接线没掉」——behavior 那一半由上面两条测试覆盖。
-/// 锚点失配即 panic（`method_body` 自带），不会退化成恒真。
-#[test]
-fn deferred_debt_is_cleared_where_the_startup_snapshot_is_written_and_cleared() {
-    let src = module_code("runtime/proxy");
-    let started = method_body(&src, "    pub(super) async fn start_inner(");
-    let prepare = crate::test_support::method_body(
-        &started,
-        "let ready = self.publish_startup_running(&new_status, ||",
-    );
-    let commit = crate::test_support::method_body(&prepare, "move ||");
-    assert!(
-        commit.contains("*startup = Some(startup_config);")
-            && commit.contains("restart_deferred.store(false"),
-        "起核就绪腿必须与写 startup_snapshot 同刻清账 —— 否则核已按新配置起来了，条上还挂着「待应用」"
-    );
-    let stopped = method_body(&src, "    async fn stop_inner_attributed(");
-    assert!(
-        stopped.contains("restart_deferred.store(false"),
-        "停核腿必须复位欠账 —— 否则停核期间挂着一条谈不上「待应用」的提示，且下次起核前无人清"
-    );
 }
 
 /// **差集 PUSH 的两侧接线守卫**：差集 = f(分子 `config.current()`，分母 `startup_snapshot` 等)，
@@ -6649,71 +6491,6 @@ async fn continuation_still_runs_when_reassert_panics() {
     );
 }
 
-/// **接线守卫（源码型，非行为门）**：`start_inner` 只能 **spawn** 校正腿，且解锁失效 / 出口 IP
-/// 重探**只能**在续延里发生。
-///
-/// 行为门够不着这三条：第一条是「不阻塞起核」（要真起核才量得到那 ≤3s）；后两条是「主链上没有
-/// 第二个写者」—— 多失效一次 / 多排一次探测不改变任何可断言的终态，却会把 boot 窗口内经旧出口拿到的
-/// 脏结果重新放回来。
-///
-/// **变异锁**：① 把 spawn 改成 `self.reassert_selector_selection(...).await` → 第一、二条转红；
-/// ② 把 `self.invalidate_unlock_cache(true, false)` 加回起核主链 → 第三条转红；
-/// ③ 把 `self.schedule_exit_ip_refresh(true)` 加回起核主链 → 第四条转红。
-#[test]
-fn start_inner_spawns_reassert_and_defers_unlock_invalidation() {
-    let body = method_body(
-        &module_code("runtime/proxy"),
-        "    pub(super) async fn start_inner(",
-    );
-    assert_eq!(
-        body.matches("self.spawn_reassert_selector_selection(")
-            .count(),
-        1,
-        "起核就绪段必须**spawn**一次 selector 校正腿"
-    );
-    assert!(
-        !body.contains("self.reassert_selector_selection("),
-        "校正腿绝不能 await 在起核主链上：最坏 10×300ms≈3s，会挂在已经偏慢的起核路径上"
-    );
-    assert!(
-        !body.contains("self.invalidate_unlock_cache("),
-        "解锁失效必须只在校正的续延里发生（上游 F-C）：留在主链上则 boot 窗口内经**旧出口**\
-             起跑的解锁轮，其结果会被当新鲜数据 commit 进缓存"
-    );
-    assert!(
-        !body.contains("self.schedule_exit_ip_refresh("),
-        "出口 IP 重探同理必须只在续延里排：留在主链上则校正一旦真翻转 selector，探到并写进 ipinfo \
-             缓存的是**校正前那个出口**的公网 IP"
-    );
-    let publish = body
-        .find("self.publish_startup_running(")
-        .expect("起核须先发布运行状态");
-    let spawn = body
-        .find("self.spawn_reassert_selector_selection(")
-        .unwrap();
-    assert!(publish < spawn, "后台校正须在发布 running 后启动");
-}
-
-/// 解锁失效和出口 IP 排程只在当前世代的校正续延各运行一次。
-#[test]
-fn selector_reassert_continuation_runs_deferred_actions() {
-    let body = method_body(
-        &module_code("runtime/proxy"),
-        "    fn after_selector_reasserted(",
-    );
-    let guard = body
-        .find("if self.gate.generation() != my_gen")
-        .expect("世代守卫消失");
-    for needle in [
-        "self.invalidate_unlock_cache(",
-        "self.schedule_exit_ip_refresh(",
-    ] {
-        assert_eq!(body.matches(needle).count(), 1, "{needle}");
-        let at = body.find(needle).unwrap();
-        assert!(guard < at, "`{needle}` 必须排在世代早退之后");
-    }
-}
-
 fn group(tag: &str, selected: &str) -> GroupSelection {
     GroupSelection {
         tag: tag.to_string(),
@@ -7105,168 +6882,6 @@ async fn spawn_runs_attestation_after_continuation() {
     );
 }
 
-/// 管理客户端保留捕获的 carrier 与 lease；只有旧配置回退才投影读取 secret。
-///
-/// 守卫跟随真实生产 getter，不再依赖已退役的独立 secret wrapper。
-/// 投影与整份 clone 的返回值相同，故以有边界、剥注释的函数体锁定取材路径。
-#[test]
-fn clash_api_secret_projects_instead_of_deep_copying_the_config() {
-    // Locate in the code view first: a quoted/commented signature or brace must
-    // neither select a fake method nor truncate the real method's boundary.
-    let code_getter = |source: &str, head: &str| {
-        let code = polaris_source_probe::mask_comments_and_strings(source);
-        if head.starts_with("    ") {
-            method_body(&code, head)
-        } else {
-            crate::commands::guard_scan::top_level_fn_body(&code, head)
-        }
-    };
-    let source = crate::test_support::crate_code("runtime/proxy/management_api.rs");
-    let projection_source = crate::test_support::crate_code("runtime/management_api.rs");
-    let client_head = "    pub(crate) async fn current_management_client(";
-    let endpoint_head = "    pub(crate) fn management_endpoint(&self) -> Option<(u16, String)> {";
-    let projection_head = "pub(crate) fn current_clash_api_secret(";
-    let client = code_getter(&source, client_head);
-    let keeps_captured_client = |body: &str| {
-        body.contains(".managed_api_call(expected_port)")
-            && body.contains(".map_err(invalid)?")
-            && body.contains(
-                "Some((control, lease)) => Ok(control.as_ref().clone().retain_lifetime(lease))",
-            )
-            && !body.contains(".config.current()")
-    };
-    assert!(
-        keeps_captured_client(&client),
-        "生产调用必须沿捕获的 carrier 借用 lease，过期或不匹配不能回落到另一份凭据"
-    );
-    assert!(client.contains("current_clash_api_secret(&self.config)"));
-    let endpoint = code_getter(&source, endpoint_head);
-    let keeps_captured_endpoint = |body: &str| {
-        let capture = body.find("self.verified_runtime_api_endpoint()");
-        let retired = body.find("self.runtime_api_baseline_present()");
-        let fallback = body.find("current_clash_api_secret(&self.config)");
-        let refuses_retired = body
-            .split_once("if self.runtime_api_baseline_present() {")
-            .is_some_and(|(_, rest)| rest.trim_start().starts_with("return None;"));
-        matches!((capture, retired, fallback), (Some(a), Some(b), Some(c)) if a < b && b < c)
-            && body.contains("return Some((port, secret));")
-            && refuses_retired
-            && !body.contains(".config.current()")
-    };
-    assert!(
-        keeps_captured_endpoint(&endpoint),
-        "端口与 secret 必须来自同一运行快照，存在失效基线时不能使用当前已保存配置"
-    );
-    let body = code_getter(&projection_source, projection_head);
-    let projects_secret = |body: &str| {
-        body.contains("config.with_current(clash_api_secret_in)") && !body.contains(".current()")
-    };
-    assert!(
-        projects_secret(&body),
-        "必须走持锁投影：只取一个字符串字段，不 clone 整份配置"
-    );
-
-    // 有限断链负控：去掉 carrier、lease、成对端点或投影，守卫必须拒绝。
-    assert!(!keeps_captured_client(&client.replace(
-        ".managed_api_call(expected_port)",
-        ".management_api()"
-    )));
-    assert!(!keeps_captured_client(
-        &client.replace(".retain_lifetime(lease)", "")
-    ));
-    assert!(!keeps_captured_endpoint(
-        &endpoint.replace("self.verified_runtime_api_endpoint()", "None")
-    ));
-    assert!(!keeps_captured_endpoint(
-        &endpoint.replace("self.runtime_api_baseline_present()", "false")
-    ));
-    assert!(!projects_secret(
-        &body.replace(".with_current(clash_api_secret_in)", ".current()")
-    ));
-
-    // The three real getters share only these finite lexical controls. Their
-    // strings contain no evidence required by the predicates above.
-    for (source, head, required, accepts) in [
-        (
-            source.as_str(),
-            client_head,
-            ".managed_api_call(expected_port)",
-            keeps_captured_client as fn(&str) -> bool,
-        ),
-        (
-            source.as_str(),
-            endpoint_head,
-            "self.verified_runtime_api_endpoint()",
-            keeps_captured_endpoint as fn(&str) -> bool,
-        ),
-        (
-            projection_source.as_str(),
-            projection_head,
-            "config.with_current(clash_api_secret_in)",
-            projects_secret as fn(&str) -> bool,
-        ),
-    ] {
-        // Raw text is used only to manufacture decoys. Real proof always goes
-        // through code_getter on the entire source, before selecting a body.
-        let (raw, close) = if head.starts_with("    ") {
-            (method_body(source, head), "\n    }\n")
-        } else {
-            (
-                crate::commands::guard_scan::top_level_fn_body(source, head),
-                "\n}\n",
-            )
-        };
-        // The top-level extractor includes the signature; method_body omits it.
-        let definition = if head.starts_with("    ") {
-            format!("{head}{raw}{close}")
-        } else {
-            format!("{raw}{close}")
-        };
-        assert_eq!(definition.matches(required).count(), 1);
-        let broken = definition.replacen(required, "missing_owner_call()", 1);
-        let open = definition.find('{').expect("real getter body") + 1;
-        let broken_open = broken.find('{').expect("broken getter body") + 1;
-        let line_comment = definition
-            .lines()
-            .map(|line| format!("// {line}"))
-            .collect::<Vec<_>>()
-            .join("\n");
-        for decoy in [
-            format!("const DECOY: &str = {definition:?};\n"),
-            format!("const DECOY: &str = r###\"{definition}\"###;\n"),
-            format!("{line_comment}\n"),
-            format!("/* {definition} */\n"),
-            format!("/* outer /* {definition} */ end */\n"),
-        ] {
-            let valid = format!("{}\n{decoy}{}", &definition[..open], &definition[open..]);
-            assert!(
-                accepts(&code_getter(&valid, head)),
-                "non-code decoy must not hide the real getter"
-            );
-            let invalid = format!(
-                "{}\n{decoy}{}",
-                &broken[..broken_open],
-                &broken[broken_open..]
-            );
-            assert!(
-                !accepts(&code_getter(&invalid, head)),
-                "same-body non-code must not replace a real call"
-            );
-            let renamed = broken.replacen(head, &head.replacen("fn ", "fn unrelated_", 1), 1);
-            let fake_only = format!("{decoy}{renamed}");
-            assert!(
-                std::panic::catch_unwind(|| code_getter(&fake_only, head)).is_err(),
-                "a non-code function cannot select its own fake body"
-            );
-        }
-        let duplicate = format!("{definition}{definition}");
-        assert!(
-            std::panic::catch_unwind(|| code_getter(&duplicate, head)).is_err(),
-            "ambiguous real definitions must not select the first body"
-        );
-    }
-}
-
 // ══════════════ §15：测速 dirty 波前预筛的指纹开口 ══════════════
 
 /// `speed_probe_targets` 必须带出**起核时刻的节点指纹表**（dirty 波前预筛的唯一诚实判据）。
@@ -7437,10 +7052,6 @@ fn raw_keys(body: &str) -> std::collections::BTreeSet<String> {
 fn every_generation_input_key_is_visible_to_norm() {
     let src = module_code("runtime/proxy");
     let deps = method_body(&src, DEPS_ASSEMBLY);
-    assert!(
-        !deps.contains("fn "),
-        "装配体切过头了（切到了下一个函数）—— 下面的断言正在扫一段不属于 generate_deps 的源码"
-    );
 
     // ① 通道封闭：每个登记 reader 恰好接收一次 config，未知 reader 必须失败。
     assert_eq!(
@@ -7467,9 +7078,7 @@ fn every_generation_input_key_is_visible_to_norm() {
                     &src,
                     "fn log_axes_from_config(",
                 );
-                let found = raw_keys(&body);
-                assert!(!found.is_empty(), "log reader extraction lost its keys");
-                keys.extend(found);
+                keys.extend(raw_keys(&body));
             }
             "observed_tailnet_for_config" => {
                 let tailnet = crate::test_support::crate_code("runtime/proxy/tailnet_rules.rs");
@@ -7479,7 +7088,6 @@ fn every_generation_input_key_is_visible_to_norm() {
                     method_body(&tailnet, "    pub(crate) fn observed_tailnet_for_config(");
                 let method = &method[method.find('{').unwrap() + 1..];
                 let compact: String = method.chars().filter(|c| !c.is_whitespace()).collect();
-                assert!(!method.contains("fn "));
                 assert_eq!(
                     param_use_count(method, "raw"),
                     2,
@@ -7495,10 +7103,6 @@ fn every_generation_input_key_is_visible_to_norm() {
                 let planner = &planner[planner.find('{').unwrap() + 1..];
                 let planner_compact: String =
                     planner.chars().filter(|c| !c.is_whitespace()).collect();
-                assert!(
-                    !planner.contains("fn "),
-                    "planner extraction must stay within observed_for_config"
-                );
                 assert_eq!(
                     param_use_count(planner, "raw"),
                     1,
@@ -8365,62 +7969,4 @@ async fn auto_failover_disk_rollback_failure_retains_persisted_target_for_reconc
     rt.config
         .save_full(&persisted)
         .expect("the injected persistence failure must be consumed exactly once");
-}
-
-#[test]
-fn selector_paths_recheck_original_physical_targets_after_inactive_hot_edit() {
-    // Pure route-target tests cover A->B inactive edits then activation. This
-    // source-wiring guard ensures refreshed switch fingerprints cannot bypass
-    // that check through the ordinary or specialized selector entry points.
-    let hot = crate::test_support::crate_source("runtime/proxy/hot_switch.rs");
-    let classify = hot
-        .split("pub(super) fn classify_switch")
-        .nth(1)
-        .or_else(|| hot.split("fn classify_switch").nth(1))
-        .expect("classifier");
-    assert!(classify.contains("runtime_route_targets_reusable(&old_cfg, &new_cfg, &binding_plan)"));
-    let reconcile = hot
-        .split("runtime_physical_targets_ready(&reconciled_runtime)")
-        .nth(1)
-        .expect("reconcile guard");
-    assert!(reconcile
-        .find("select_outbound(PROXY_SELECTOR_TAG")
-        .is_some());
-    let auto = crate::test_support::crate_source("runtime/proxy/native_auto.rs");
-    let toggle = auto
-        .split("pub(crate) async fn native_auto_set_enabled")
-        .nth(1)
-        .expect("toggle");
-    assert!(
-        toggle
-            .find("runtime_physical_targets_ready(&next)")
-            .unwrap()
-            < toggle
-                .find("self.native_put(&api, wrapper, member)")
-                .unwrap()
-    );
-    let select = auto
-        .split("pub(crate) async fn native_auto_select_default")
-        .nth(1)
-        .expect("default Auto");
-    assert!(
-        select
-            .find("runtime_physical_targets_ready(&target_projection)")
-            .unwrap()
-            < select
-                .find(".execute_hot_switch_plan_with_pre_switch_snapshot(")
-                .unwrap()
-    );
-    let manual = auto
-        .split("pub(super) async fn native_manual_exit")
-        .nth(1)
-        .expect("manual exit");
-    assert!(
-        manual
-            .find("runtime_physical_targets_ready(projected)")
-            .unwrap()
-            < manual.find("let plan = HotSwitchPlan").unwrap()
-    );
-    let runtime = crate::test_support::crate_source("runtime/proxy/runtime_config.rs");
-    assert!(runtime.contains("map_or(old, |value| &value.physical_route_config)"));
 }

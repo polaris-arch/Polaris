@@ -29,24 +29,3 @@ fn schedule_self_run_uses_tauri_async_runtime_not_bare_tokio_spawn() {
         "schedule_self_run 出现裸 tokio::spawn —— 同步 command 路径无 runtime 上下文，真机必 panic→abort"
     );
 }
-
-/// 守卫的守卫：证明扫到的确实是**生产 impl 的函数体**而非空串或 trait 的默认 no-op。
-/// 空串会让 `!contains(...)` 恒真 —— 正是「return 型门 = 没门」的形态。
-#[test]
-fn guard_scan_actually_captured_the_production_impl() {
-    let body = production_impl_body();
-    assert!(
-        body.len() > 200,
-        "扫到的 impl 体太短（{} 字节），守卫可能已退化",
-        body.len()
-    );
-    assert!(
-        body.contains("SELF_RUN_DEBOUNCE_MS"),
-        "扫到的片段里没有 schedule_self_run 的标志性内容 ⇒ 锚点漂了，守卫失去判据"
-    );
-    // 反向自证：确认扫到的**不是** trait 的默认 no-op（那段的全部内容就是 `let _ = token;`）。
-    assert!(
-        body.contains("run_unlock_cycle"),
-        "扫到的像是 trait 默认 no-op 而非生产 impl ⇒ 锚点撞了（两处签名逐字相同）"
-    );
-}

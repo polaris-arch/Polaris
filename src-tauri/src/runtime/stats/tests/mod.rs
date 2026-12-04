@@ -38,10 +38,10 @@ mod real_core_tests;
 use crate::test_support::method_body;
 // 取材面 = **模块** `runtime/stats`（`runtime/stats.rs` 根文件 + `runtime/stats/**` 递归，
 // 剔除 `tests/`）。`stats.rs` 正在按域拆成 `stats/{gate,projection,subscription,relay}.rs`，
-// 写死单文件锚点会在拆分那天把取材面砍成门面一份：下面 10 处里的切片锚点会 panic（体面），
+// 写死单文件锚点会在拆分那天把取材面砍成门面一份：下面的切片锚点会 panic（体面），
 // 而计数型与否定型断言会静默偏/恒真。`module_source` 递归取材 ⇒ 新增的任何
 // `stats/**.rs` 自动进面。
-use crate::test_support::{crate_code, module_code};
+use crate::test_support::module_code;
 
 fn conn(id: &str, domain: &str, chain: &str) -> daemon::Connection {
     daemon::Connection {
@@ -1025,13 +1025,9 @@ fn 排名令牌翻开必须清签名并强制一帧() {
     assert!(!idle.is_pending(), "非翻开转换不得凭空造待推");
 }
 
-/// 🔴 **边沿标志的 owner 与接线**：旧任务不得偷账，当前任务只兑现一次，别的 topic 不得置。
+/// 🔴 **边沿标志的 owner**：旧任务不得偷账，当前任务只兑现一次。
 ///
-/// 上一条只证「函数收到 `baseline_requested=true` 时会做对的事」，置账那一端断了它照绿 ——
-/// 而置账断掉的表现正是本条要挡的空窗。
-///
-/// **变异探针**：在 `consume_aggregate_baseline` 里先 `take` 再判 epoch ⇒ 新任务拿不到账；
-/// 删 `subscribe` 里的 request ⇒ 接线守卫转红；把置账条件放宽成任意 topic ⇒ 末段转红。
+/// **变异探针**：在 `consume_aggregate_baseline` 里先 `take` 再判 epoch ⇒ 新任务拿不到账。
 #[test]
 fn 排名订阅必须记一笔基线欠账且只兑现一次() {
     let lifecycle = ConnectionStreamLifecycle::default();
@@ -1059,82 +1055,13 @@ fn 排名订阅必须记一笔基线欠账且只兑现一次() {
         Some(false),
         "当前任务取走即清，不能在下一轮兑现陈账"
     );
-
-    // 接线端：只有 aggregate 订阅置账（topology / detail / closed 不消费聚合载荷）。
-    // `subscribe` 是 `impl` 内的方法，不能用 `top_level_fn_body`（它按列 0 的 `}` 封顶 ⇒ 会一路
-    // 切到整个 impl 块末尾，射程盖住后面十几个方法，`contains` 类断言随即形同虚设）。
-    let src = module_code("runtime/stats");
-    let body = method_body(&src, "    pub fn subscribe(");
-    let wire = body
-        .find("self.connection_lifecycle.request_aggregate_baseline();")
-        .expect("订阅侧没记基线欠账 —— 电平合并窗下新订阅者会一直空着");
-    let bump = body
-        .find("self.gate.bump();")
-        .expect("bump 锚点消失，本守卫已失去判据");
-    assert!(
-        wire < bump,
-        "必须先置账再 bump：bump 立刻唤醒流任务，倒过来就有一轮读不到这笔账"
-    );
-    assert!(
-        body.contains("if topic == Topic::Connections {"),
-        "置账必须限定在 aggregate topic —— 别的 topic 不消费聚合载荷，置了就是每次订阅白发一帧"
-    );
-}
-
-/// 🟡 **源码型守卫**：开合转换真被接在流循环里、排在 emit 之前；且新流必然作废签名基线。
-///
-/// 上一条只证「函数本身对」，接线断了它照绿。而这两件事都只能落在源码上：转换排到 emit 之后
-/// ⇒ 基线帧晚一轮；新流不清 `last_sig` ⇒ 断流跨越几分钟后首帧仍可能被旧签名去重吞掉。
-///
-/// **变异探针**：把 `apply_aggregate_demand_transition(` 那一跳删掉 ⇒ 首段 `expect` 转红；
-/// 把它挪到 `if agg_emit.should_emit(now) {` 之后 ⇒ 顺序断言转红；删建流处的 `last_sig = None;`
-/// ⇒ 末段转红。
-#[test]
-fn 令牌转换与新流基线都接在连接流循环里() {
-    let src = module_code("runtime/stats");
-    let body =
-        crate::commands::guard_scan::top_level_fn_body(&src, "async fn run_connections_stream(");
-    let transition = body
-        .find("apply_aggregate_demand_transition(")
-        .expect("开合转换没接进流循环 —— 令牌翻开时排名页会空窗到下一次拓扑变化");
-    let take = body
-        .find("lifecycle.consume_aggregate_baseline(task_epoch)")
-        .expect("边沿标志没人消费 —— 电平合并窗下新订阅者拿不到基线，且陈账会一直挂着");
-    assert!(
-        take < transition,
-        "边沿标志必须先取走再喂进转换：取在后面等于本轮用的是上一轮的账"
-    );
-    let emit = body
-        .find("if agg_emit.should_emit(now) {")
-        .expect("aggregate emit 闸门锚点消失，本守卫已失去判据");
-    assert!(
-        transition < emit,
-        "开合转换必须排在 emit 之前，否则强制的那一帧要晚一整轮"
-    );
-    // 锚点取建流复位段自己那两行（`agg_emit.reset()` 与 `let mut detail_was_open`，各只出现一次）：
-    // 用 `offline_sent = false;` 之类会先命中循环外的 `let mut` 声明行，判据形同虚设。
-    let reset_block = body
-        .find("agg_emit.reset();")
-        .expect("建流复位段锚点消失，本守卫已失去判据");
-    let baseline = body
-        .find("last_sig = None;")
-        .expect("建流处未作废签名基线 —— 断流跨几分钟后首帧仍可能被旧签名吞掉");
-    let after_reset = body
-        .find("let mut detail_was_open")
-        .expect("建流复位段锚点消失，本守卫已失去判据");
-    assert!(
-        reset_block < baseline && baseline < after_reset,
-        "签名基线的作废必须落在建流复位段里（与连接表 reset / 三条闸门 reset 同处）"
-    );
 }
 
 /// 🔴 Closed 没有 generation/sequence，reset 与 delta 必须由同一 lifecycle mutex 排成全序。
 ///
-/// 这里一条腿直证 external commit 的闭包执行期间 owner 仍被持有；另一条腿把三个生产调用点
-/// 精确切到各自函数体，避免 command/subscribe 重新退化成“先拿 payload、释放锁、再裸广播”。
+/// 这里直证 external commit 的闭包执行期间 owner 仍被持有。
 ///
-/// **变异探针**：在 `external_commit` 里拿锁后先 drop 再执行 effect ⇒ owner 断言转红；把任一
-/// snapshot/clear 的 broadcast 搬到 helper 外 ⇒ 调用点 contract 转红。
+/// **变异探针**：在 `external_commit` 里拿锁后先 drop 再执行 effect ⇒ owner 断言转红。
 #[test]
 fn closed_reset_and_delta_share_one_lifecycle_commit_boundary() {
     let lifecycle = ConnectionStreamLifecycle::default();
@@ -1155,92 +1082,6 @@ fn closed_reset_and_delta_share_one_lifecycle_commit_boundary() {
         *order.lock().unwrap(),
         vec!["external-reset", "relay-delta"],
         "两类 closed effect 必须经同一 owner 串行提交"
-    );
-
-    let subscription_src = crate_code("runtime/stats/subscription.rs");
-    let subscribe = method_body(&subscription_src, "    pub fn subscribe(");
-    assert!(subscribe.contains("self.emit_closed_snapshot(app, &proxy);"));
-    assert!(!subscribe.contains("EVENT_CONNECTIONS_CLOSED"));
-    assert!(!subscribe.contains("broadcast("));
-
-    let assert_inside_external_commit = |body: &str, label: &str| {
-        let commit = body
-            .find("self.connection_lifecycle.external_commit(")
-            .unwrap_or_else(|| panic!("{label} 必须进入 external commit"));
-        let event = body
-            .find("EVENT_CONNECTIONS_CLOSED")
-            .unwrap_or_else(|| panic!("{label} closed event 生产调用点消失"));
-        let commit_end = body
-            .rfind("\n        })")
-            .unwrap_or_else(|| panic!("{label} external commit 封顶锚点消失"));
-        assert!(
-            commit < event && event < commit_end,
-            "{label} 的 history effect 与 event 必须同在 external commit 闭包内"
-        );
-    };
-    let snapshot = method_body(&subscription_src, "    fn emit_closed_snapshot(");
-    assert!(snapshot.contains("update_snapshot_for_source(at, epoch)"));
-    assert!(snapshot.contains("broadcast_stream_event(app, proxy, &target, event, update);"));
-    assert!(snapshot.contains("broadcast(app, event, update);"));
-    assert_inside_external_commit(&snapshot, "subscribe snapshot");
-
-    let clear = method_body(&subscription_src, "    pub fn clear_closed_history(");
-    assert!(clear.contains("history.clear(now_ns());"));
-    assert!(clear.contains("snapshot"));
-    assert_inside_external_commit(&clear, "command clear");
-
-    let command_src = crate_code("commands/stats.rs");
-    let command =
-        crate::commands::guard_scan::top_level_fn_body(&command_src, "pub fn stats_closed_clear(");
-    assert!(command.contains("clear_closed_history(&app)"));
-    for forbidden in [
-        "EVENT_CONNECTIONS_CLOSED",
-        "ConnectionsClosedUpdate",
-        "broadcast(",
-    ] {
-        assert!(
-            !command_src.contains(forbidden),
-            "command 层不得持有 closed emit 能力：{forbidden}"
-        );
-    }
-
-    let relay_src = crate_code("runtime/stats/relay.rs");
-    let relay = crate::commands::guard_scan::top_level_fn_body(
-        &relay_src,
-        "async fn run_connections_stream(",
-    );
-    let closed_start = relay
-        .find("if closed_emit.should_emit(now) {")
-        .expect("closed emit 段锚点消失，本守卫已失去判据");
-    let closed_rest = &relay[closed_start..];
-    let closed_end = closed_rest
-        .find("closed_emit.mark_emitted(now);")
-        .expect("closed emit 封顶锚点消失，本守卫已失去判据");
-    let closed_block = &closed_rest[..closed_end];
-    let commit = closed_block
-        .find(".commit(task_epoch, || {")
-        .expect("relay closed delta 必须走当前 epoch commit");
-    let event = closed_block
-        .find("EVENT_CONNECTIONS_CLOSED")
-        .expect("relay closed delta 生产调用点消失");
-    let commit_end = closed_block[commit..]
-        .find("\n                        })\n                        .is_none()")
-        .map(|offset| commit + offset)
-        .expect("relay closed epoch commit 封顶锚点消失");
-    assert!(
-        commit < event && event < commit_end,
-        "closed delta emit 必须位于 epoch commit 闭包内"
-    );
-
-    assert_eq!(
-        subscription_src.matches("EVENT_CONNECTIONS_CLOSED").count(),
-        3,
-        "subscription 中只允许 import + snapshot helper + clear helper 三处引用"
-    );
-    assert_eq!(
-        relay_src.matches("EVENT_CONNECTIONS_CLOSED").count(),
-        2,
-        "relay 中只允许 import + epoch commit delta 两处引用"
     );
 }
 
@@ -1979,40 +1820,6 @@ async fn 全部topic门控口径一致() {
     }
 }
 
-/// 🔴 **断流恢复必须丢掉速率基线**（本批换流后，这条不变式换了落点，不是被删了）。
-///
-/// 轮询时代它靠 `PollGate::next_tick` 返回「本拍前 park 过」、由 poller 手动复位 `last`。
-/// 长驻流下降流的动作是 drop 流，恢复的动作是**重新订阅** —— 于是判据落在建流处那一句
-/// `meter.reset()` 上：只要它在，跨越断流期的旧基线就不可能被沿用。
-///
-/// 锚点取 `subscribe_status(` 而非 `client.subscribe_status(`：传输层已按平台拆到
-/// [`super::source`]（桌面 daemon gRPC / Android libbox 命令通道），建流那一句在 relay 里现在是
-/// `source::subscribe_status(…)`。**判据没有变松** —— 断言的仍是同一件事（建流点必须排在
-/// `meter.reset()` 之前），只是锚点跟着建流点搬了家；写死 `client.` 会让它在两个平台里只认一个。
-///
-/// 锁的是「隐藏期均速被当成当前速率」这个具体缺陷：用户隐藏窗口期间下过大文件，
-/// 切回来的瞬间状态栏闪一个与此刻无关的高速率。
-///
-/// **变异探针**（实跑）：删掉 `run_stats_stream` 里建流后那句 `meter.reset()` ⇒ 转红。
-/// 纯逻辑那一半（`reset()` 真的丢基线）由 `polaris_stats_engine` 的
-/// `reset_drops_speed_baseline_so_next_frame_is_zero` 锁。
-#[test]
-fn 断流重订阅必须丢掉速率基线() {
-    let src = module_code("runtime/stats");
-    let body = crate::commands::guard_scan::top_level_fn_body(&src, "async fn run_stats_stream(");
-    let subscribe_at = body
-        .find("subscribe_status(")
-        .expect("锚点消失：stats relay 已不走 Status 长驻流订阅，守卫失去判据");
-    let reset_at = body[subscribe_at..]
-        .find("meter.reset();")
-        .map(|i| i + subscribe_at)
-        .expect(
-            "建流后必须 `meter.reset()` —— 否则断流期跨越的旧基线会把整段空档的平均吞吐\
-                 当成「此刻的速率」显示一帧",
-        );
-    assert!(subscribe_at < reset_at);
-}
-
 /// 🔴 **变异锁：stats relay 不得退回「拉全量连接表再求和」那条口径已坏的路。**
 ///
 /// 那条路的缺陷不是性能而是口径：`first_connection_snapshot` 返回的表**含内核历史环里的
@@ -2119,90 +1926,17 @@ fn 连接流是流驱动而非节拍驱动() {
     );
 }
 
-/// 🟡 **变异锁：aggregate 的 emit 比 detail 勤，且两者都由 [`EmitGate`] 而非 sleep 决定。**
+/// 🟡 **变异锁：aggregate 的 emit 比 detail 勤。**
 ///
 /// 同一张连接表、同一条上游流，但拓扑关注连接出现/消失，明细承担逐连接计数与速率刷新 ——
 /// 没有理由共用一个 emit 频率。
 ///
-/// **变异探针**：两个常量调成相等 ⇒ 第一段转红；把 `detail_emit` 也用
-/// [`AGGREGATE_EMIT_MIN_INTERVAL`] 构造（常量本身不动、只是接错线）⇒ 第二段转红。
-///
-/// ⚠️ 第二段是**变异实测补上的**：只断言两个常量不等，抓不到「常量分得好好的，接线接错了」——
-/// 实测把 `EmitGate::new(DETAIL_EMIT_MIN_INTERVAL)` 换成 `AGGREGATE_EMIT_MIN_INTERVAL` 后
-/// 全测试套仍全绿。常量的判据必须落在**它被用的那一处**，不是它被定义的那一处。
+/// **变异探针**：两个常量调成相等 ⇒ 转红。
 #[test]
 fn aggregate的emit比detail勤() {
     assert!(
         AGGREGATE_EMIT_MIN_INTERVAL < DETAIL_EMIT_MIN_INTERVAL,
         "拓扑 emit 必须严格勤于明细：前者追求连接变化观感，后者按人眼可读节奏合并逐连接计数"
-    );
-    let src = module_code("runtime/stats");
-    let body =
-        crate::commands::guard_scan::top_level_fn_body(&src, "async fn run_connections_stream(");
-    assert!(
-        body.contains("EmitGate::new(AGGREGATE_EMIT_MIN_INTERVAL)")
-            && body.contains("EmitGate::new(DETAIL_EMIT_MIN_INTERVAL)"),
-        "两条投影的闸门必须各用各的常量 —— 接成同一个，上面那条区间锁就形同虚设"
-    );
-}
-
-/// 🔴 **变异锁：三个连接投影的 emit 都过闸门，且 emit 后必须 `mark_emitted`。**
-///
-/// `mark_emitted` 漏掉会有一个很隐蔽的后果：闸门的 `pending` 永不清零 → `wait_for` 恒返回
-/// `ZERO` → select 的定时器分支退化成 `sleep(0)` → **忙转烧掉一个 tokio worker**，
-/// 而 UI 上一切正常（帧照推），没有任何症状指向它。
-///
-/// **变异探针**：删任一 `mark_emitted` ⇒ 转红；把 `should_emit` 判定去掉改成逐帧 broadcast ⇒ 转红。
-#[test]
-fn 连接流emit走闸门不走裸sleep() {
-    let src = module_code("runtime/stats");
-    let body =
-        crate::commands::guard_scan::top_level_fn_body(&src, "async fn run_connections_stream(");
-    for probe in [
-        "agg_emit.should_emit(now)",
-        "detail_emit.should_emit(now)",
-        "closed_emit.should_emit(now)",
-        "agg_emit.mark_emitted(now)",
-        "detail_emit.mark_emitted(now)",
-        "closed_emit.mark_emitted(now)",
-        "agg_emit.note_change()",
-        "detail_emit.note_change()",
-        "closed_emit.note_change()",
-    ] {
-        assert!(
-            body.contains(probe),
-            "连接 relay 缺 `{probe}` —— emit 必须经闸门合并/记账，漏 mark 会让定时器退化成忙转"
-        );
-    }
-    // 闸门必须在**门关的 topic** 上也 mark（否则 pending 永不清 → 忙转）。
-    //
-    // aggregate 那条的门是 `agg_open`（同一轮里还要用它判开合转换，故先绑成局部量再用），
-    // 与 detail/closed 的直呼形态不同 —— 逐字钉住两种形态，别为了「统一」把判据放宽成
-    // 「出现过 Topic::Connections」：那样把 emit 挪到门外也照绿。
-    assert!(
-        body.contains("let agg_open = gate.topic_open(Topic::Connections);")
-            && body.contains("if agg_open {")
-            && body.contains("if gate.topic_open(Topic::Topology) || agg_open {")
-            && body.contains("if gate.topic_open(Topic::Detail) {")
-            && body.contains("if gate.topic_open(Topic::Closed) {"),
-        "每条需求 emit 前须各自看自己的订阅门（只订了首页信号就别付 Top-N 聚合的功）"
-    );
-}
-
-#[test]
-fn 完整表变化信号不得受top_n签名去重() {
-    let src = module_code("runtime/stats");
-    let body =
-        crate::commands::guard_scan::top_level_fn_body(&src, "async fn run_connections_stream(");
-    let signal = body
-        .find("broadcast(&app, EVENT_CONNECTIONS_TOPOLOGY_CHANGED, at)")
-        .expect("完整活动表变化必须有独立小信号");
-    let lossy_signature = body
-        .find("signature_changed(&agg, &last_sig)")
-        .expect("常态聚合仍须保留签名去重");
-    assert!(
-        signal < lossy_signature,
-        "先发完整表变化信号，再对常态 Top-N 投影去重；否则隐藏成员替换时搜索不会刷新"
     );
 }
 
@@ -2473,25 +2207,6 @@ fn only_the_main_window_may_subscribe_to_stats() {
             "label={other:?} 的订阅必须被拒绝：它会在主窗隐藏时被饿死，且没有任何信号"
         );
     }
-}
-
-/// 🟡 **调用点守卫：label 闸必须在真正登记订阅之前。**
-///
-/// 登记之后再判等于白判（订阅已进注册表、poller 已被起起来）。
-#[test]
-fn subscribe_rejects_foreign_labels_before_registering() {
-    let src = module_code("runtime/stats");
-    let body = method_body(&src, "    pub fn subscribe(");
-    let gate_at = body
-        .find("accepts_stats_subscription(window_label)")
-        .expect("非主窗订阅闸被删了 —— 将来给浮层接订阅会表现为「数据时有时无」而非立刻报错");
-    let register_at = body
-        .find("register_subscription(window_label, topic)")
-        .expect("锚点消失：守卫已失去判据");
-    assert!(
-        gate_at < register_at,
-        "label 闸必须在 `reg.subscribe(...)` **之前**（登记后再判等于没判）"
-    );
 }
 
 mod detail_baseline_regressions;

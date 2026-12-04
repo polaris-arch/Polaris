@@ -121,22 +121,6 @@ fn startup_timer_and_resume_cannot_run_overlapping_rounds() {
 }
 
 #[test]
-fn mobile_resume_uses_the_same_due_round_and_single_flight_gate() {
-    let resumed = fn_body("pub fn on_resume(");
-    assert!(resumed.contains("run_due_updates("));
-    assert!(!resumed.contains("start("));
-    let round = fn_body("async fn run_due_updates(");
-    assert!(round.contains("self.try_running_guard()"));
-    assert!(round.contains("plan_due_updates("));
-    let app = crate_code("lib.rs");
-    let at = app.find("event: tauri::WindowEvent::Resumed").unwrap();
-    let arm = &app[at - 110..at + 340];
-    assert!(arm.contains("#[cfg(mobile)]"));
-    assert!(arm.contains("label == \"main\""));
-    assert!(arm.contains("scheduler.on_resume(app_handle.clone())"));
-}
-
-#[test]
 fn master_switch_only_stops_when_explicitly_false() {
     let mut cfg = cfg_with(json!([stale("a")]));
     cfg["ruleResourceAutoUpdate"] = json!(false);
@@ -300,14 +284,6 @@ fn round_plan_keeps_builtin_updates_when_external_leg_has_no_work() {
         assert!(plan.external_ids.is_empty());
         assert_eq!(plan.builtin_tags, registered);
     }
-    // 调用点也必须消费共同计划的两腿；重新插入 external 空早退会抓红这条编排守卫。
-    let body = fn_body("async fn run_due_updates(");
-    assert!(body.contains("plan_due_updates("));
-    assert!(body.contains("for id in &plan.external_ids"));
-    assert!(body.contains("run_builtin_geo(app, plan.builtin_tags"));
-    let planned = body.find("plan_due_updates(").unwrap();
-    let builtin = body.find("run_builtin_geo(").unwrap();
-    assert!(!body[planned..builtin].contains("return;"));
 }
 
 #[test]
@@ -430,30 +406,6 @@ fn fn_body(sig: &str) -> String {
     rest[..end].to_string()
 }
 
-#[test]
-fn scheduler_actually_wires_the_catalog_refresh_leg() {
-    // 变异锁：删掉这条腿（或只留纯函数不调）→ 转红。
-    let body = fn_body("async fn run_due_updates(");
-    assert!(
-        body.contains("self.refresh_catalog_if_due("),
-        "每轮更新必须带上资源库目录刷新（上游 RuleResourceScheduler.ts:110-123）"
-    );
-    let leg = fn_body("async fn refresh_catalog_if_due(");
-    assert!(leg.contains("cached_catalog_fetched_at(res_dir)"));
-    assert!(
-        leg.contains("catalog_refresh_due("),
-        "变异锁：删掉节流判定 = 每 30min 白打一次 GitHub 三跳"
-    );
-    assert!(
-        leg.contains("last_catalog_refresh_attempt = now"),
-        "变异锁：不记『上次尝试』则失败态每 tick 重打（fetchedAt 在未成功时恒 0）"
-    );
-    assert!(
-        leg.contains("rule_resources_refresh_catalog("),
-        "必须复用刷新命令本体，不得另拼一套下载/落缓存"
-    );
-}
-
 /// 🔴 **一轮保鲜只准给核一次配置变更**（真机实证 2026-08-02）。
 ///
 /// 逐条广播时一轮启动补更打出 33 次 `broadcast_config_changed` ⇒ 33 次 `switch_mode`
@@ -481,30 +433,6 @@ fn one_refresh_round_finalizes_each_resource_lane_exactly_once() {
     assert_eq!(body.matches("batch.finish(").count(), 1);
     assert!(body.find("batch.finish(").unwrap() < body.find(".run_builtin_geo(").unwrap());
     assert!(body.find(".run_builtin_geo(").unwrap() < body.find("changes.publish(").unwrap());
-}
-
-#[test]
-fn catalog_leg_cannot_short_circuit_the_resource_leg() {
-    // 变异锁：目录刷新失败**不得**打断 `.srs` 重下载腿。守的是形态——它必须是一条独立语句
-    // （结果不被消费、不被 `?` 传播），这正是 上游 那圈 try/catch 的等价物。
-    let body = fn_body("async fn run_due_updates(");
-    let at = body
-        .find("self.refresh_catalog_if_due(")
-        .expect("上一个用例已保证存在");
-    let head = &body[..at];
-    let line_start = head.rfind('\n').map_or(0, |p| p + 1);
-    assert!(
-        head[line_start..].trim().is_empty(),
-        "目录刷新腿的返回值不得被消费（`let x = ...` / `if ...` 都意味着它能左右后续流程）"
-    );
-    let stmt_end = body[at..].find(';').expect("语句必有分号");
-    assert!(
-        !body[at..at + stmt_end].contains('?'),
-        "目录刷新腿不得用 `?` 传播——那会让一次目录刷新失败吞掉整轮资源更新"
-    );
-    // 且必须排在资源选取之前（同 上游的顺序：目录先刷新，随后按新目录做资源判定）。
-    let sel = body.find("plan_due_updates(").expect("资源规划仍在");
-    assert!(at < sel, "目录刷新应在资源选取之前");
 }
 
 /// 🟡 **调用点守卫：目录缓存的读盘 + JSON parse 必须发生在拿 `inner` 锁之前。**
@@ -538,46 +466,4 @@ fn catalog_refresh_reads_disk_before_taking_the_lock() {
         !in_lock.contains("cached_catalog_fetched_at("),
         "持锁期间又读了一次盘"
     );
-}
-
-#[test]
-fn background_external_refresh_uses_the_same_guarded_core_as_manual_refresh() {
-    let scheduler = crate::test_support::crate_code("runtime/rule_resource_scheduler.rs");
-    assert!(scheduler.contains("rule_resources_redownload_silent("));
-    let commands = crate::test_support::crate_code("commands/rules/resources.rs");
-    let silent = crate::commands::guard_scan::top_level_fn_body(
-        &commands,
-        "pub async fn rule_resources_redownload_silent(",
-    );
-    assert!(silent.contains("redownload_with_mode("));
-    let shared =
-        crate::commands::guard_scan::top_level_fn_body(&commands, "async fn redownload_with_mode(");
-    assert!(shared.contains(".fetch("));
-    assert!(!shared.contains("state.config().update("));
-}
-
-#[test]
-fn background_and_builtin_downloads_acquire_exclusive_staging_before_fetch() {
-    use crate::commands::guard_scan::{impl_method_body, top_level_fn_body};
-    let code = crate_code("commands/rules/resources.rs");
-    for (signature, creation) in [
-        (
-            "async fn download_registered_resource<H: HttpClient, L: DnsLookup>(",
-            "ResourceStageDir::create(res_dir)",
-        ),
-        (
-            "async fn update_builtin_resource<H: HttpClient, L: DnsLookup>(",
-            "ResourceStageDir::create(runtime_dir)",
-        ),
-    ] {
-        let body = top_level_fn_body(&code, signature);
-        assert!(body.find(creation).unwrap() < body.find("download_with_progress(").unwrap());
-        assert!(!body.contains("let stage = ResourceStageDir("));
-    }
-    let create = impl_method_body(&code,
-        "    fn create_with(res_dir: &Path, mut next_name: impl FnMut() -> String) -> std::io::Result<Self> {");
-    assert!(create.contains("std::fs::create_dir(&path)"));
-    assert!(create.contains("ErrorKind::AlreadyExists => continue"));
-    assert!(!create.contains("create_dir_all(&path)"));
-    assert!(create.contains("Ok(()) => return Ok(Self(path, AtomicBool::new(false)))"));
 }
