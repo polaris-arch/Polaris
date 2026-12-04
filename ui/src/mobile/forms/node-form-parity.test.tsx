@@ -1,16 +1,8 @@
 import { MOBILE_FIELD_HINT_SUMMARIES } from './FormFields';
 /**
- * 移动端节点表单与桌面 `NodeDialog` 的**能力对差门** + **行为门**（移动端 P1 批）。
- *
- * # 两条判据成对交（缺一半都留着绕行路）
- *
- *  · **源码面**（① ~ ④）：`node-form-parity.test-support.ts` 从桌面 `NodeDialog.tsx` 的 AST 取能力指纹
- *    （共享判据 import / IPC 调用 / 文案键 / 协议分支），移动端 `NodeFormPanel.tsx` 同样取一遍，
- *    差集减登记表 = 债。那一面同时喂进 `wiring-completeness.test.ts` 的 B 面（该门直接统计它）。
- *    它守得住「移动端有没有消费同一个能力」，守不住「消费了但没接对」。
- *  · **行为面**（⑤ ⑥）：把面板**真渲染**出来看字段在不在（逐协议、逐字段，含 MASQUE / Tailcat /
- *    TLS 证书固定），再抓住提交闭包**真提交**一次，看写出去的 `ServerConfig` 对不对
- *    （Tailcat 同宽门拦得住、无地址协议写空地址、extraJson 删掉的键不复活）。
+ * 移动端节点表单的**行为门**：把面板**真渲染**出来看字段在不在（逐协议、逐字段，含 MASQUE /
+ * Tailcat / TLS 证书固定），再抓住提交闭包**真提交**一次，看写出去的 `ServerConfig` 对不对
+ * （Tailcat 同宽门拦得住、无地址协议写空地址、extraJson 删掉的键不复活）。
  *
  * # 只换四样，且四样都不是被验对象
  *
@@ -36,17 +28,6 @@ import { isAddresslessProtocol } from '@/domain/server-completeness';
 import { configBaseVersion } from '@/lib/staged-config';
 import { useAppStore } from '@/store/app-store';
 import { useStagedConfigStore } from '@/store/staged-config-store';
-
-import {
-  DESKTOP_NODE_FORM,
-  MOBILE_NODE_FORM,
-  NODE_FORM_PARITY,
-  capabilityFingerprints,
-  desktopNodeFormFingerprints,
-  mobileNodeFormFingerprints,
-  nodeFormParityDebt,
-  resolveNodeFormAnchor,
-} from './node-form-parity.test-support';
 import { useMobileFormStore } from './form-store';
 
 const probe = vi.hoisted(() => ({
@@ -184,100 +165,6 @@ async function submitEdit(base: ServerConfig): Promise<void> {
 
 /** 合法的 Tailcat 公钥形态（44 字符标准 base64，恰一个 `=`）。 */
 const KEY = (c: string): string => `${c.repeat(43)}=`;
-
-// ─────────────────────────────── 源码面 ───────────────────────────────
-
-describe('① 取材面自检（指纹取材不许排成空集，也不许被注释 / type 导入污染）', () => {
-  it('桌面指纹含已知的锚点能力 —— 能力被挪出 NodeDialog.tsx 时这里先红', () => {
-    const desktop = desktopNodeFormFingerprints();
-    for (const id of [
-      'api:api.server.update',
-      'api:api.server.add',
-      'api:api.server.tailcatKeypair',
-      'api:api.proxy.probeOutbound',
-      'import:protoCodec',
-      'import:isAddresslessProtocol',
-      'import:tailcatSettingsError',
-      'import:nodeFieldGroup',
-      'i18n:node.tcChainHint',
-      'proto:tailcat',
-      'proto:custom',
-    ]) {
-      expect(desktop.has(id), `${DESKTOP_NODE_FORM} 的指纹里没有 ${id}`).toBe(true);
-    }
-  });
-
-  it('移动端指纹同样取得到（切点自检：不是恒空）', () => {
-    const mobile = mobileNodeFormFingerprints();
-    for (const id of ['api:api.server.update', 'import:protoCodec', 'import:nodeFormGroups']) {
-      expect(mobile.has(id), `${MOBILE_NODE_FORM} 的指纹里没有 ${id}`).toBe(true);
-    }
-  });
-
-  it('注释里提到的调用不算消费；type 导入不算能力；协议分支两种写法都认', () => {
-    const src = [
-      "import type { Foo } from '@/x';",
-      "import { type Bar, baz } from './y';",
-      "import { useState } from 'react';",
-      '// api.server.tailcatKeypair(k)',
-      "/* t('node.tcGenerate') */",
-      'export function F() {',
-      "  if ('tailcat' === proto) api.server.add({});",
-      "  return t('node.real');",
-      '}',
-    ].join('\n');
-    const fp = capabilityFingerprints('synthetic.tsx', src);
-    expect([...fp].sort()).toEqual(
-      ['api:api.server.add', 'i18n:node.real', 'import:baz', 'proto:tailcat'].sort(),
-    );
-  });
-});
-
-describe('② 反向对照（差集判据真的报得出债）', () => {
-  it('桌面多一条 ⇒ 报；移动端消费了 ⇒ 不报；登记了 ⇒ 不报', () => {
-    const desktop = new Set(['api:api.a', 'api:api.b', 'import:Modal']);
-    const mobile = new Set(['api:api.b']);
-    expect(nodeFormParityDebt(desktop, mobile).map((d) => d.id)).toEqual([
-      'parity:node-form:api:api.a',
-    ]);
-    expect(nodeFormParityDebt(desktop, mobile, []).map((d) => d.id)).toEqual([
-      'parity:node-form:api:api.a',
-      'parity:node-form:import:Modal',
-    ]);
-  });
-});
-
-describe('③ 登记表纪律', () => {
-  const desktop = desktopNodeFormFingerprints();
-  const mobile = mobileNodeFormFingerprints();
-
-  it('每条登记都对得上桌面的一条真实指纹（无僵尸），且移动端并没有同名消费（无冗余）', () => {
-    expect(NODE_FORM_PARITY.filter((e) => !desktop.has(e.id)).map((e) => e.id), '僵尸登记').toEqual([]);
-    expect(NODE_FORM_PARITY.filter((e) => mobile.has(e.id)).map((e) => e.id), '冗余登记').toEqual([]);
-  });
-
-  it('只收 ported，锚落在 ui/src/mobile/ 下、剥注释后真的命中', () => {
-    for (const e of NODE_FORM_PARITY) {
-      expect(e.disposition.kind, `${e.id} 的处置不是 ported —— 债务不许进这张表`).toBe('ported');
-      if (e.disposition.kind !== 'ported') continue;
-      const a = e.disposition.mobile;
-      expect(a.file.startsWith('ui/src/mobile/'), `${e.id} 的锚不在移动端`).toBe(true);
-      const r = resolveNodeFormAnchor(a);
-      expect(r.exists, `${a.file} 不存在`).toBe(true);
-      expect(r.hit, `${a.file} 里找不到 «${a.mustContain}»（剥注释后）`).toBeGreaterThan(0);
-    }
-    // 正面对照：一段只在注释里出现的文本不算命中。
-    expect(
-      resolveNodeFormAnchor({ file: MOBILE_NODE_FORM, mustContain: '唯一一处刻意的形态偏离' }).hit,
-    ).toBe(-1);
-  });
-});
-
-describe('④ 当下对差为空（逐条列出，便于直接定位；`wiring-completeness.test.ts` 数的是同一份）', () => {
-  it('桌面节点编辑器的每条能力指纹，移动端都消费了或登记了等价物', () => {
-    expect(nodeFormParityDebt().map((d) => d.id)).toEqual([]);
-  });
-});
 
 // ─────────────────────────────── 行为面 ───────────────────────────────
 

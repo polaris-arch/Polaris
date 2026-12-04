@@ -1408,8 +1408,7 @@ export function MobileConnectionsScreen(): ReactElement {
     if (sheet === 'export') {
       /* IA §4.15：两种导出都保留（它们回答不同的问题），载体是平台的原生对话框。
          桌面日志工具栏上那颗「日志目录」在 Android 上**没有对应物**（应用私有内部存储没有任何
-         DocumentsProvider 暴露它，本应用能把私有文件交出去的两条路都是单个文件）——
-         处置与证据登记在 `absence-register.test-support.ts` 的 `LogsScreen.tsx|k:logs.openDir…` 一条。
+         DocumentsProvider 暴露它，本应用能把私有文件交出去的两条路都是单个文件）。
 
          🔴 **平台对象：是文件保存器，不是分享面板。** Android 上后端走的
          `app.dialog().file().save_file(...)`（`src-tauri/src/commands/misc/logs.rs`，

@@ -215,6 +215,22 @@ fn mesh_system_supported_is_mac_and_linux_only() {
     );
 }
 
+/// config-engine 按平台串（`std::env::consts::OS` / `process.platform`）答同一个问题，两份逐名同答。
+#[test]
+fn mesh_system_support_agrees_with_the_platform_string_form() {
+    use polaris_config_engine::builder::endpoint_routes::mesh_system_supported_on_platform as by_str;
+    for name in [
+        "darwin", "macos", "win32", "windows", "linux", "android", "ios", "freebsd", "",
+    ] {
+        assert_eq!(
+            mesh_system_supported_on_platform(Platform::parse(name)),
+            by_str(name),
+            "{name}"
+        );
+        assert_eq!(by_str(name), by_str(&name.to_ascii_uppercase()), "{name}");
+    }
+}
+
 #[test]
 fn platform_parse_maps_known() {
     assert_eq!(Platform::parse("darwin"), Platform::Mac);

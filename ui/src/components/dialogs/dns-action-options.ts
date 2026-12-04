@@ -12,7 +12,7 @@ import type {
  * `Csel.tsx` 的 `CselOption` 与这里用到的 `CselOptionLike` 字段逐字相同（前者只是给桌面渲染器的
  * 同形声明，`CselGroup` 本来就是从 `csel-logic` 再导出的），换源零行为改动 —— 换的是**依赖边**：
  * 本模块被移动端规则表单消费，而 `import type ... from './Csel'` 在词法 import 图上是一条真边
- * （`wiring-completeness.test.ts#buildImportGraph` 与 `mobile-entry.test.ts` 的模块图都按字面量取，
+ * （`mobile-entry.test.ts` 的模块图按字面量取，
  * 不区分 type-only），它会把整棵桌面下拉组件树拖进移动端闭包 —— 与「取类型一律从小写
  * `field-spec` 而不是大写 `FieldSpec`」是同一条约束。
  */

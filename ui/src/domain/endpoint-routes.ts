@@ -393,8 +393,8 @@ export function meshUsesSystemInterface(server: ServerConfig): boolean {
  *
  * 改动**零行为差**：今天零调用点。改的是「等它被接上时答的是不是对的」。
  *
- * 三份实现的一致性此前只写在注释里（Rust 两份由 `platform_dispatch_exhaustive.rs` 的
- * `mesh_system_support_agrees_across_enum_and_string_faces` 逐名对拍，**TS 这份不在射程内**）。
+ * 三份实现的一致性此前只写在注释里（Rust 两份由 `crates/mesh/src/exit_route/tests/mod.rs` 的
+ * `mesh_system_support_agrees_with_the_platform_string_form` 逐名对拍，**TS 这份不在射程内**）。
  * 本次补上跨语言那一道：`./endpoint-routes-mesh-parity.test.ts`。
  */
 export function meshSystemSupportedOnPlatform(

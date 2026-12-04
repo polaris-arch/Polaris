@@ -54,7 +54,7 @@ import { subscribeMobileSpeedTestProgress } from './use-mobile-speed-test';
  * | 测速**进度** | **已接** | 窗口级 runId 会话 store 消费 PROGRESS/DONE；跨页保留，计数仅取真实事件与回执。桌面 sticky toast 不复用。 |
  * | 测速**结果**事件（`subscribeMobileSpeedTestProgress`） | **已接** | Rust 在出口 IP 探测成功后自动 fire-and-forget 伴测活跃节点；它没有页面级 await 返回值。必须在窗口生命周期持续接事件，切页仍更新同一 latency store。手动批量仍以 invoke 返回兜底。 |
  * | 系统代理残留 | 不接 | 同 `useSystemProxyLivePolling`（无系统代理这个对象） |
- * | 无效节点（`onInvalidNodes`） | **已接**（2026-09-13，批 18） | ⚠️ 这一行**曾经**写着「不接」，理由是「移动端节点屏没有『标灰无效节点』这一格呈现（`setInvalidNodes` 在移动可达面上零读点）」—— 那句话是假的：`nodes/MobileNodesScreen.tsx` 一直在读 `invalidNodes` 并拿它算 `invalidNodeIndex`，`nodes/NodesScreenView.tsx` 也一直把理由渲染成常驻 `.mn-note`。真实形态是 W-23 那一档：**读点在、写入方一个都没有** ⇒「这个节点已失效」那一格恒不出现，不是坏了，是永远不会亮。这条账 2026-09-06 记在 `feed-register.test-support.ts` 的 `useAppStore.invalidNodes` 上，本批销掉 |
+ * | 无效节点（`onInvalidNodes`） | **已接**（2026-09-13，批 18） | ⚠️ 这一行**曾经**写着「不接」，理由是「移动端节点屏没有『标灰无效节点』这一格呈现（`setInvalidNodes` 在移动可达面上零读点）」—— 那句话是假的：`nodes/MobileNodesScreen.tsx` 一直在读 `invalidNodes` 并拿它算 `invalidNodeIndex`，`nodes/NodesScreenView.tsx` 也一直把理由渲染成常驻 `.mn-note`。真实形态是 W-23 那一档：**读点在、写入方一个都没有** ⇒「这个节点已失效」那一格恒不出现，不是坏了，是永远不会亮。本批接上 |
  * | 出口 IP（`onIpInfoUpdated` + peek） | **已接** | 应用级订阅就绪后读取当前快照，随后持续接收 Rust 起核后探测的结果。手动按钮才调用 force |
  * | 解锁检测三条订阅 + 冷水合 | **已接** | Rust 的 invalidate 会去抖自跑；app 级持续接 progress / updated / invalidated，切页也不丢终态 |
  * | `event:configChanged` → `loadConfig(true)` | **已在别处** | `config-sync.ts` |
@@ -326,11 +326,7 @@ export function startMobileAppWiring(t: WiringT): () => void {
      （桌面把同一句挂在 `data-tip` 上，触屏摸不到 ⇒ IA §4.12 改成常驻行）。
      不接它，那一格**恒不出现** —— 核确实会报无效节点，只是没人接；这正是 W-23 的形状。
 
-     写成长形还是 `store()` 速记都可以：喂数腿门的取材面 2026-09-13 起会先还原本模块的 store 别名
-     （`screen-parity.test.ts#resolveStoreAliases`），两种写法在那张面上等价。此前只认长形，
-     于是经 `store()` 的写入方整批隐形 —— 放宽当天就浮出四条从没被问过「谁写它」的写腿
-     （`refreshProxyStatus` / `setPrivacyMode` / `setTailscaleStatus` / `setTailscaleLoginState`）。
-     这里保留长形只是与桌面 `App.tsx:490` 逐字一致，不再是判据的要求。 */
+     写成长形还是 `store()` 速记都可以；这里保留长形只是与桌面 `App.tsx:490` 逐字一致。 */
   offs.push(api.proxy.onInvalidNodes((nodes) => useAppStore.getState().setInvalidNodes(nodes)));
 
   const authSeen = new Map<string, string>();

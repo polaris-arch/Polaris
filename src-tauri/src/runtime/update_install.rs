@@ -114,8 +114,7 @@ pub fn classify_installer(file_name: &str) -> Option<InstallerKind> {
 /// - **Android：不写具名臂，落 `_ => Installed`，且那个值在 Android 上一次都不会被读**。
 ///   Android 应用只有一种形态（由系统包管理器装的），没有「便携 vs 安装态」这个轴；而
 ///   [`decide_install_plan`] 的 Android 臂根本不看 `run_form`（交系统安装器与运行形态无关）。
-///   为一个不被消费的值新开一条具名臂，只会让 `platform_dispatch_exhaustive` 的字符串轴登记表
-///   多一条没有信息量的记录。**这不是「忘了答」，这就是答案。**
+///   为一个不被消费的值新开一条具名臂没有信息量。**这不是「忘了答」，这就是答案。**
 ///
 /// ⚠️ **已知边界（未解决，如实登记）**：用户手动删掉 `portable.marker` 后判定退回 Installed，
 /// 该用户会重新被推 NSIS 安装器。方向是失败安全的那一侧（安装器能装、不会砸掉便携副本），

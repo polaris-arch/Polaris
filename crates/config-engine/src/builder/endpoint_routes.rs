@@ -333,8 +333,8 @@ pub fn is_mesh_node_unroutable(server: &ServerConfig) -> bool {
 /// 是 `std::env::consts::OS` 直传串、一个是 `Platform` 枚举），两份必须同答，否则会出现「config
 /// 生成侧认为 System 可用、出口路由状态机认为不可用」这种半开状态。2026-09-04 K10 给 Android 补
 /// 禁令时两份一起改，理由（无 `CAP_NET_ADMIN`、只有一个由 `VpnService` 授予的 tun fd）见枚举版
-/// 的函数文档，此处不复述。**两份同答由 `src-tauri/tests/platform_dispatch_exhaustive.rs` 的
-/// `mesh_system_support_agrees_across_enum_and_string_faces` 逐名对拍钉死**，不再靠人记。
+/// 的函数文档，此处不复述。**两份同答由 `crates/mesh/src/exit_route/tests/mod.rs` 的
+/// `mesh_system_support_agrees_with_the_platform_string_form` 逐名对拍钉死**，不再靠人记。
 ///
 /// # 为什么从「禁止清单」改成「允许清单」（2026-09-05）
 ///

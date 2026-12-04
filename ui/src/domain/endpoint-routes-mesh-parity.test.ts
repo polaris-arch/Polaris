@@ -11,8 +11,8 @@
  * | B | `crates/config-engine/src/builder/endpoint_routes.rs` | 字符串**允许清单** |
  * | C | `ui/src/domain/endpoint-routes.ts`（本门守的那份） | 字符串谓词 |
  *
- * A↔B 由 `src-tauri/tests/platform_dispatch_exhaustive.rs` 的
- * `mesh_system_support_agrees_across_enum_and_string_faces` 逐名对拍。**C 在那道门的射程之外** ——
+ * A↔B 由 `crates/mesh/src/exit_route/tests/mod.rs` 的
+ * `mesh_system_support_agrees_with_the_platform_string_form` 逐名对拍。**C 在那道门的射程之外** ——
  * 于是 2026-09-05 把 A、B 从禁止清单改成允许清单那一次，C 被落下了，三份实现在
  * `'ios'` 与未经别名映射的 `'windows'` 上不同答（C 答 true，A/B 答 false），而**没有任何东西会说话**。
  *

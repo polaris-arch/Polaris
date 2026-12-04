@@ -438,8 +438,8 @@ pub mod build_identity {
 /// 具名变体把「答题」搬到编译期：每一个穷举 `match` 都会因缺臂而**编译不过**，作者必须逐处写下
 /// Android 的答案（哪怕答案是「与 Other 相同」——那也是写下来的决定，不是继承来的默认）。
 ///
-/// **编译器只覆盖 `match` 那一半**：`== / != / matches!` 形态的分派点它一个都不报。那一半由
-/// `src-tauri/tests/platform_dispatch_exhaustive.rs` 的登记表守（新增即红、腐烂即红）。
+/// **编译器只覆盖 `match` 那一半**：`== / != / matches!` 形态的分派点它一个都不报，
+/// 新增变体时须逐处复核。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Platform {
     /// macOS：root LaunchDaemon + 0666 unix socket + token 行协议。
@@ -475,12 +475,9 @@ pub enum Platform {
 }
 
 impl Platform {
-    /// 全部变体。门与穷举断言的取材面。
+    /// 全部变体。穷举断言的取材面。
     ///
-    /// **新增变体必须同步这里**：`src-tauri/tests/platform_dispatch_exhaustive.rs` 直接从本文件的
-    /// `enum Platform` 声明里抠变体名，与本数组逐名对拍 —— 漏改即红。写成数组而不是靠 `strum`
-    /// 之类派生：本仓不为一条门引依赖，而对拍门给的强制力与派生等价（且它连「枚举加了、
-    /// 数组没加」这一种漂移都盖得住，派生宏盖不住数组本身不存在的情形）。
+    /// **新增变体必须同步这里**：`tests::platform_all_covers_every_variant` 的穷举 match 逼出漏改。
     pub const ALL: &'static [Self] = &[
         Self::Mac,
         Self::Win,
@@ -498,27 +495,9 @@ impl Platform {
     /// [`Platform::Other`] / [`Platform::Android`] / [`Platform::Ios`] 视同 Linux（无 token 行）：
     /// 三者都无对应 helper 实现，保守按 SO_PEERCRED 类语义处理，避免对未鉴权对端误发 token 行。
     ///
-    /// # 本判据曾在两张登记表的射程之外，**2026-09-06 已收进去**
-    ///
-    /// 它写成 `matches!(self, Self::Mac | Self::Win)` —— `Self::` 而不是 `Platform::`。
-    /// `src-tauri/tests/platform_dispatch_exhaustive.rs` 的比较型扫描器按 `Platform::<Variant>`
-    /// 取材（`find_variant`），此前**扫不到这一处**：25 次比较型分派里没有它，登记表里也没有它。
-    /// 于是新增平台变体时，这里既不会编译错（`matches!` 不是穷举 match），也不会有门变红 ——
-    /// 与 K6b 的成因形态同类，只是这一格的答案恰好是安全的。
-    ///
     /// iOS 落 `false`（不发 token 行）**是对的**：token 行是给 mac/win 那两种 helper 传送凭据用的，
     /// iOS 上根本没有 helper（`runtime::helper::platform_supported(Ios) == false`），
     /// 这条 wire 路径整个不可达；且判错的方向不对称 —— 多发是把凭据发给未鉴权对端，少发只是被拒。
-    ///
-    /// 上一批不改扫描器的理由是「会引入真实的假阳性」，**那条理由复核成立**：
-    /// `crates/updater/src/github.rs`（`AssetPlatform`）、`crates/helper-proto/src/error.rs`、
-    /// `crates/system-integration/src/error.rs`、`src-tauri/src/commands/server.rs` 四处都有
-    /// **别的枚举**的 `Self::Linux` / `Self::Other`，扫描器无法从裸文本判断 `Self` 是谁。
-    /// 故收法不是一刀切，而是**按所在 `impl` 块的自身类型限定**：只有块头 self 类型逐字为
-    /// `Platform` 时，块体里的 `Self::` 才被读成 `Platform::`（`resolve_self_in_platform_impls`）。
-    /// 那四处分别在 `impl AssetPlatform` / `impl ErrorKind` 等块里，一处都不会被改写 ——
-    /// 由该门的 `self_alias_does_not_leak_into_other_enums` 拿这四处**真实源码**正反双向钉住。
-    /// 本函数因此已在 `COMPARISON_REGISTRY` 里有一条自己的登记：判据一改，那条当场腐烂变红。
     ///
     /// **这是 token 行的唯一判据**：[`codec::encode_frame`] 曾另写一份 `platform != Platform::Linux`
     /// —— 同一个问题的第二份答案，且**已经漂了**（那份对 `Other` 判「发 token 行」，与本函数
@@ -538,9 +517,9 @@ impl Platform {
     /// `"macos"`，两条同样互斥），故它与上面的 macos 分支谁先谁后也无语义。
     ///
     /// **本函数是整条链的第一块多米诺**：40 处穷举 `match` 都可以为 `Ios` 写满答案、
-    /// `platform_variants_stay_in_sync_with_all` 也可以照绿，但只要这里少一条 ios 分支，
+    /// `platform_all_covers_every_variant` 也可以照绿，但只要这里少一条 ios 分支，
     /// iOS 上就恒取 [`Platform::Other`]，那 40 个答案一处都走不到 —— 那正是 K6b 的成因形态
-    /// （代价见 `src-tauri/tests/platform_dispatch_exhaustive.rs` 头注：300 秒内起核 69 次）。
+    /// （代价见 [`Platform`] 头注：300 秒内起核 69 次）。
     /// 这条缺失**不会被任何门抓到**（本仓在 Linux 上构不出 iOS 产物，见下方 §射程），
     /// 所以它写在这里而不是靠断言。
     ///
@@ -574,11 +553,6 @@ impl Platform {
     /// "win32"/"windows" 两套写法（各历史调用点传参不一，合并后仍受支持）。iOS 只有一个写法：
     /// Rust 的 `std::env::consts::OS` 与 Node 的 `process.platform` 在 iOS 上都是 `"ios"`，
     /// 没有 darwin/win32 那种双词汇问题。
-    ///
-    /// **加 `"ios"` 这一行不是无代价的**：`src-tauri/tests/platform_dispatch_exhaustive.rs` 的
-    /// 字符串轴取材面正是从本函数体抠字面量派生的，加一个名字就把整个字符串分派面的扫描口径
-    /// 变宽一档，并让本函数自己那条登记（语句原文含全部臂）当场腐烂变红。那是它该有的行为：
-    /// 新平台进字符串轴的入口只有这一处，门在这里逼人重新答一次「未知平台在各分派点得到什么」。
     ///
     /// **生产唯一调用点是 `config-engine/builder/generate.rs`**（把 `deps.platform` 解析给 log
     /// builder），入参是 `std::env::consts::OS` 的直传值 —— Android 上就是 `"android"`，故这里

@@ -24,9 +24,6 @@ import { MobileSelect as MobileSelect } from '../MobileSelect';
  *    / `tailcatSettingsError`（镜像 Rust `tailcat_emit_check`），拒因文案走 `INVALID_NODE_REASON_KEY`；
  *  · 编解码被拒时的出错分组 —— `nodeFieldGroup`；custom 探测判读 —— `describeProbeResult`。
  *
- * 与桌面表单级能力的逐条对差由 `node-form-parity.test.tsx` 从 `NodeDialog.tsx` 源码派生
- * （并喂进 `wiring-completeness.test.ts` 的 B 面）：桌面这里再长一条能力，移动端没跟就红。
- *
  * 重写：呈现层（契约 A1），以及**分组的呈现形态**。
  *
  * # 为什么不用 `nodeFormUsesTabs`（唯一一处刻意的形态偏离）

@@ -958,8 +958,7 @@ describe('⑥ 概览两张卡量的是**连接数**，不是字节数（data-con
 const TIP_DISPOSITION: Record<string, string> = {
   'logs.openDirTip':
     '「日志目录」整颗在 Android 上没有对应物（日志目录 = `activity.dataDir`，应用私有内部存储，' +
-    '没有任何 DocumentsProvider 暴露它），故它的解释也随之不适用 —— 处置码与证据锚登记在 ' +
-    '`absence-register.test-support.ts` 的 `LogsScreen.tsx|k:logs.openDir+logs.openDirTip` 一条；' +
+    '没有任何 DocumentsProvider 暴露它），故它的解释也随之不适用；' +
     '用户「拿到日志」这件事由本屏的两条导出腿承载，那一条另有自己的说明。',
 };
 

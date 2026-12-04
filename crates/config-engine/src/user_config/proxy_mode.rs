@@ -82,8 +82,7 @@ impl ProxyModeType {
     /// # 为什么收在 `Platform` 枚举轴上
     ///
     /// 平台判据写成穷举 `match`，新增平台变体时编译器强制每个调用面重新答题；写成
-    /// `platform == "android"` 字符串比较则对编译器完全透明（成因见
-    /// `src-tauri/tests/platform_dispatch_exhaustive.rs` 的两张登记表）。字符串轴的调用方
+    /// `platform == "android"` 字符串比较则对编译器完全透明。字符串轴的调用方
     /// （`deps.platform` 是 `process.platform` 风格串）经 [`Platform::parse`] 这座**唯一的桥**过来。
     ///
     /// # 射程自曝：调用面是全集，唯一的例外是一个惰性实参
