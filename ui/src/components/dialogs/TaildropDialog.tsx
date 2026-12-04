@@ -292,7 +292,7 @@ export function TaildropDialog({ serverId }: { serverId: string }) {
           />
           <button
             type="button"
-            className="btn"
+            className="btn flow"
             disabled={!peerStableId || sending}
             onClick={() => void onSend()}
           >
@@ -403,7 +403,7 @@ export function TaildropDialog({ serverId }: { serverId: string }) {
           >
             {t('common.refresh')}
           </button>
-          <button type="button" className="btn" disabled={sending} onClick={close}>
+          <button type="button" className="btn ghost" disabled={sending} onClick={close}>
             {t('common.close')}
           </button>
         </>

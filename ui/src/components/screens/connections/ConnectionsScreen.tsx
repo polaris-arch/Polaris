@@ -1238,7 +1238,7 @@ export function ConnectionsScreen() {
           titleId={detailsTitleId}
           icon={<NavConnectionsIcon width={16} aria-hidden="true" />}
           onClose={() => setSelectedDetails(null)}
-          footer={<button type="button" className="btn" onClick={() => setSelectedDetails(null)}>{t('common.close')}</button>}
+          footer={<button type="button" className="btn ghost" onClick={() => setSelectedDetails(null)}>{t('common.close')}</button>}
         >
           <dl>
             <dt>{t('connections.colType')}</dt>

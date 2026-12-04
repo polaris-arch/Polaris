@@ -1111,7 +1111,7 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('App transaction inter
       const probe = document.createElement('meta');
       document.head.appendChild(probe);
       const tone = (token: string) => { probe.style.color = `hsl(var(${token}))`; return getComputedStyle(probe).color; };
-      const colors = { fill: tone('--surface-2'), hover: tone('--surface-3'), text: tone('--fg'), ring: tone('--ring') };
+      const colors = { fill: tone('--surface-3'), hover: tone('--fill-hover'), text: tone('--fg'), ring: tone('--ring') };
       probe.remove();
       return colors;
     });
