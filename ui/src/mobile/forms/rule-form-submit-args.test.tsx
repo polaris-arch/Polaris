@@ -168,6 +168,21 @@ describe('⓪ 自检：两枚探针都是活的（否则下面每条都是空跑
 });
 
 describe('① 装袋：实参袋逐格等于表单当下的取值', () => {
+  it('hands the unchanged Android path draft to submitRule with its exact saved values', () => {
+    vi.stubGlobal('document', { documentElement: { dataset: { mobileOs: 'android' } } });
+    try {
+      const values = [' org.Example.app_2 '];
+      const args = mountAndSubmit(
+        <RuleFormPanel instanceId="android-path" ruleId="r1" initialPlane="route" />,
+        { rules: [ruleOf({ type: 'processPath', values })] },
+      );
+      const original = args.readOnlyConditions as ReadonlyMap<unknown, unknown>;
+      expect(original.get((args.conds as unknown[])[0])).toEqual({ type: 'processPath', values });
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it('🔴 `target` —— 存量规则指着某个节点时，袋里必须是 `node:<id>`，不是写死的档位', () => {
     const rule = ruleOf({
       action: 'proxy',

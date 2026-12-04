@@ -270,6 +270,7 @@ pub fn validate_rule_for_platform(rule: &Rule, platform: Platform) -> RuleValida
 }
 
 pub(super) fn is_android_package_name(value: &str) -> bool {
+    let value = value.trim();
     // The framework package is the exception to the normal application ID format.
     value == "android"
         || value.contains('.')

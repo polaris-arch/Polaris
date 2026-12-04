@@ -160,13 +160,13 @@ export function RuleFormPanel({
 
   /* ── 草稿 ─────────────────────────────────────────────────────────────── */
 
-  const [conds, setConds] = useState<Cond[]>(() => {
-    if (base) {
-      const existing = ruleConditions(base).map((c) => ({ t: c.type, v: formatConditionValues(c.type, c.values) }));
-      return existing.length > 0 ? existing : [{ t: DEFAULT_RULE_TYPE, v: '' }];
-    }
-    return [{ t: preset?.type ?? DEFAULT_RULE_TYPE, v: preset?.value ?? '' }];
-  });
+  const [baseConditions] = useState(() => base ? ruleConditions(base).map((condition) => ({
+    condition,
+    draft: { t: condition.type, v: formatConditionValues(condition.type, condition.values) },
+  })) : []);
+  const [conds, setConds] = useState<Cond[]>(() => baseConditions.length
+    ? baseConditions.map(({ draft }) => draft)
+    : [{ t: preset?.type ?? DEFAULT_RULE_TYPE, v: preset?.value ?? '' }]);
   /** 多条件的合成方式。**默认 `or`** —— 契约、Rust 侧与两端详情卡三处同一个缺省。 */
   const [logic, setLogic] = useState<'and' | 'or'>(base?.combineMode === 'and' ? 'and' : 'or');
   const [name, setName] = useState(base?.remarks ?? preset?.value ?? '');
@@ -408,6 +408,11 @@ export function RuleFormPanel({
       isCurrent: beginSubmit(),
       t,
       conds,
+      readOnlyConditions: nodePlatform === 'android' && routeEnabled
+        ? new Map(baseConditions
+          .filter(({ draft }) => !isRuleTypePlatformSupported(draft.t, nodePlatform))
+          .map(({ draft, condition }) => [draft, condition]))
+        : undefined,
       name,
       setErrName,
       onValidationError: revealValidationSection,

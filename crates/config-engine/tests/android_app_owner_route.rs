@@ -258,7 +258,11 @@ fn mobile_imported_owner_conditions_preserve_match_scope() {
         (
             "alias",
             "processPath",
-            json!(["/opt/imported-owner", "C:worker.exe", "org.example.legacy"]),
+            json!([
+                "/opt/imported-owner",
+                "C:worker.exe",
+                " org.example.legacy "
+            ]),
             "and",
         ),
     ] {
@@ -371,7 +375,7 @@ fn android_rule_writes_accept_existing_package_aliases_as_process_paths() {
         ("org.2example", false),
         ("org..Example", false),
         ("org.example:service", false),
-        (" org.example", false),
+        ("\t org.Example.app_2 ", true),
     ] {
         let rule: Rule = serde_json::from_value(json!({
             "id":"saved-rule", "type":"processPath", "values":[path],

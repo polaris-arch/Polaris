@@ -23,6 +23,8 @@ import { orderWithNewRuleFirst } from '@/domain/network-profile';
 export interface RuleSubmitArgs {
   t: TFunction;
   conds: readonly Cond[];
+  /** Original Android route values, keyed by the unchanged read-only draft object. */
+  readOnlyConditions?: ReadonlyMap<Cond, RuleCondition>;
   name: string;
   setErrName: (v: boolean) => void;
   /** 可选呈现回调：只报告前端已确定的校验失败区域，不改变提交判据。 */
@@ -74,6 +76,7 @@ export async function submitRule(args: RuleSubmitArgs): Promise<void> {
   const {
     t,
     conds,
+    readOnlyConditions,
     name,
     setErrName,
     onValidationError,
@@ -131,7 +134,18 @@ export async function submitRule(args: RuleSubmitArgs): Promise<void> {
     onValidationError?.('basic');
     return;
   }
-  const rconds: RuleCondition[] = filled.map((c) => ({ type: c.t, values: parseConditionValues(c.t, c.v) }));
+  const rconds: RuleCondition[] = [];
+  const editable: RuleCondition[] = [];
+  const editableDrafts: Cond[] = [];
+  for (const c of filled) {
+    const saved = routeEnabled && isEdit && c.t === 'processPath' ? readOnlyConditions?.get(c) : undefined;
+    const condition = saved ?? { type: c.t, values: parseConditionValues(c.t, c.v) };
+    rconds.push(condition);
+    if (!saved) {
+      editable.push(condition);
+      editableDrafts.push(c);
+    }
+  }
   const multi = rconds.length > 1;
   if (dnsEnabled && rconds.some((condition) => !isRuleTypeDnsEffectSupported(condition.type))) {
     toast.error(t('rules.invalidHead'), t('rules.errDnsCondition'));
@@ -147,14 +161,13 @@ export async function submitRule(args: RuleSubmitArgs): Promise<void> {
      **`validateRule` 决定能不能提交，`invalidCondValues` 负责说清哪一个值不对**，不是两道
      重复的门：前者还看 `combineMode` 与镜像 `type`（逐值校验看不到的两项），后者才拿得出
      用户能照着改的信息。后端仍是权威（Rust 写时再校验一次），这层只是把往返省掉。 */
-  const draft = {
-    type: rconds[0].type,
-    values: rconds[0].values,
-    conditions: multi ? rconds : undefined,
+  if (editable.length > 0 && !validateRule({
+    type: editable[0].type,
+    values: editable[0].values,
+    conditions: editable,
     combineMode: multi ? logic : undefined,
-  };
-  if (!validateRule(draft)) {
-    const bad = invalidCondValues(filled);
+  })) {
+    const bad = invalidCondValues(editableDrafts);
     toast.error(
       t('rules.invalidHead'),
       bad.length > 0

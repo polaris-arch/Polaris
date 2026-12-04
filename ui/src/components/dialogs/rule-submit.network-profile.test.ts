@@ -136,6 +136,52 @@ describe('submitRule · validation location', () => {
     await submitRule(args({ onValidationError }).a);
     expect(onValidationError).not.toHaveBeenCalled();
   });
+
+  it.each([['and', false], ['or', true]] as const)(
+    'preserves an unchanged Android path when editing %s rules (staged: %s)',
+    async (logic, stagingEnabled) => {
+      ipc.update.mockClear();
+      const path = { type: 'processPath', values: [' org.Example.app_2 '] } as const;
+      const original = { ...path, values: [...path.values] };
+      const readonlyDraft = { t: path.type, v: formatConditionValues(path.type, path.values) };
+      const saved: Rule = {
+        ...base,
+        conditions: [{ type: base.type, values: base.values }, original],
+        combineMode: 'and',
+      };
+      useAppStore.setState({ rules: [saved] });
+      const editedDomain = { t: 'domainSuffix', v: 'new.example' } as const;
+      const inputs = {
+        base: saved,
+        isEdit: true,
+        name: 'New name',
+        logic,
+        stagingEnabled,
+        readOnlyConditions: new Map([[readonlyDraft, original]]),
+      };
+      const edit = args({ ...inputs, conds: [readonlyDraft, editedDomain] });
+      await submitRule(edit.a);
+      const next = expect.objectContaining({
+        remarks: 'New name',
+        combineMode: logic,
+        conditions: [original, { type: 'domainSuffix', values: ['new.example'] }],
+      });
+      if (stagingEnabled) expect(edit.staged[0].nextValue).toEqual(next);
+      else expect(ipc.update).toHaveBeenCalledExactlyOnceWith(next, 'route', saved);
+
+      ipc.update.mockClear();
+      for (const conds of [
+        [{ ...readonlyDraft, v: 'relative/path' }, editedDomain],
+        [readonlyDraft, { t: 'ipCidr' as const, v: '10.0.0.0/40' }],
+      ]) {
+        const rejected = args({ ...inputs, conds, onValidationError: vi.fn() });
+        await submitRule(rejected.a);
+        expect(rejected.a.onValidationError).toHaveBeenCalledWith('cond');
+        expect(rejected.staged).toHaveLength(0);
+        expect(ipc.update).not.toHaveBeenCalled();
+      }
+    },
+  );
 });
 
 describe('新建带场景的规则插到最前（spec §3.4-4，不改排序协议）', () => {
