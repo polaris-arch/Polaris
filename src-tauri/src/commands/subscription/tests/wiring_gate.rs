@@ -116,3 +116,24 @@ fn every_subscription_fetch_uses_the_guarded_dedicated_inbound() {
         "create 提交前的代理世代复核必须跟踪实际使用的订阅专用端口"
     );
 }
+
+#[test]
+fn preview_treats_renderer_via_proxy_as_preference_not_effective_fact() {
+    let body = fn_body("pub async fn subscription_preview(");
+    let load = body
+        .find("state.config().load_full()")
+        .expect("preview 必须先读取后端配置策略");
+    let resolve = body
+        .find("want_proxy_for_sub(&cfg, &draft)")
+        .expect("preview 必须由后端合并全局 policy 与 draft follow 偏好");
+    let select = body
+        .find("select_fetch_client(state.inner(), &cfg, want_proxy)")
+        .expect("preview 必须让后端配置参与实际 client 选择");
+    let forced = body
+        .find("forced_proxy && !via_effective")
+        .expect("preview 强制代理不可用时必须 fail-closed");
+    let fetch = body
+        .find("preview_core(")
+        .expect("preview 真拉取腿仍在（本断言的锚点）");
+    assert!(load < resolve && resolve < select && select < forced && forced < fetch);
+}

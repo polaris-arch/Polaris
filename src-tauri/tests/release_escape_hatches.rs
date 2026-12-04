@@ -1412,6 +1412,18 @@ fn assert_production_polaris_names_accounted_for(scan: &Scan) {
             "POLARIS_SELECTION_LOCAL_DEVELOPMENT_V1",
             &["crates/core-supervisor/src/selected_core.rs"][..],
         ),
+        (
+            "POLARIS_NATIVE_PREREQUISITE",
+            &["src-tauri/src/native_verification/session.rs"][..],
+        ),
+        (
+            "POLARIS_NATIVE_SESSION",
+            &["src-tauri/src/native_verification/session.rs"][..],
+        ),
+        (
+            "POLARIS_NATIVE_SESSION_TEARDOWN",
+            &["src-tauri/src/native_verification/session.rs"][..],
+        ),
     ] {
         let sites = scan.names.get(name).cloned().unwrap_or_default();
         let mut owners: Vec<_> = sites
