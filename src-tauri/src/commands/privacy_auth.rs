@@ -64,6 +64,12 @@ fn remember(result: Result<(), AuthError>) -> Result<(), AuthError> {
     result
 }
 
+/// 进入新一轮锁定时清掉 [`ENVIRONMENT`]：每轮锁定先试系统认证，上一轮判出的环境性不可用不带过来。
+/// 移动端密码形态没有「改用系统验证」入口，不清的话会一直走密码直到进程退出。
+pub(crate) fn forget_environment() {
+    ENVIRONMENT.store(false, Ordering::Relaxed);
+}
+
 /// 平台判为可用、但上一次认证判出环境性不可用时，按环境性不可用。确无凭据优先。
 fn remembered(availability: Availability) -> Availability {
     if availability == Availability::Available && ENVIRONMENT.load(Ordering::Relaxed) {

@@ -1679,6 +1679,7 @@ fn set_privacy_mode_core(
 
 fn emit_privacy_transition(app: &AppHandle, value: bool) {
     let event = if value {
+        privacy_auth::forget_environment();
         EVENT_ENTER_PRIVACY_MODE
     } else {
         EVENT_EXIT_PRIVACY_MODE
