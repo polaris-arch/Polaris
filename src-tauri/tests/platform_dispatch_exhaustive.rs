@@ -178,6 +178,18 @@ const WILDCARD_ALLOW: &[(&str, &str, &str)] = &[
 type Comparison = (&'static str, &'static str, usize, &'static str);
 const COMPARISON_REGISTRY: &[Comparison] = &[
     (
+        "crates/config-engine/src/user_config/rule_validate.rs",
+        "validate_rule_for_platform(rule, Platform::Other)",
+        1,
+        "The platform-neutral wrapper explicitly selects ordinary validation. It does not inspect the host and never opts into the Android package-name exception.",
+    ),
+    (
+        "crates/config-engine/src/user_config/rule_validate.rs",
+        "let allows_package_name = platform == Platform::Android && cond.type_field == RuleType::ProcessPath",
+        1,
+        "Only Android accepts existing package IDs in the legacy process-path field. Other platforms and all other condition types retain ordinary value validation.",
+    ),
+    (
         "src-tauri/src/runtime/proxy/hot_switch.rs",
         "if platform == Platform::Android && typed.protocol == Protocol::Tailscale",
         1,
@@ -1613,6 +1625,8 @@ const STRING_DISPATCH_FLOOR: usize = 30;
 type StringDispatch = (&'static str, &'static str, usize, &'static str);
 const STRING_DISPATCH_REGISTRY: &[StringDispatch] = &[
 
+    ("crates/config-engine/src/user_config/rule_validate.rs", "value == \"android\" || value.contains('.') && value.split('.').all(|part|", 1,
+     "Here android names the Android framework package. This validates package data independently of the host platform; it is not a platform dispatch."),
     ("src-tauri/src/runtime/core_identity/tls_inventory.rs", "\"linux\" => \"linux/amd64\", \"win\" => \"windows/amd64\", \"mac-x64\" => \"darwin/amd64\", \"mac-arm64\" => \"darwin/arm64\", _ => return Err(reject()),", 1,
      "The compiled selected-support directory binds each of its four desktop rows to the exact target. Android/iOS/unknown platform strings reject rather than inherit a desktop target; the module is desktop-only, and this catalog mapping grants no execution or loaded-container evidence."),
     ("crates/core-supervisor/src/admitted_payload.rs", "if !matches!(platform, \"linux\" | \"win\" | \"mac-arm64\" | \"mac-x64\")", 1,
