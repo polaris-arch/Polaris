@@ -792,6 +792,7 @@
       "privacyPasswordUnknown": "The lock password status has not been read yet.",
       "privacyPasswordReadFailed": "Could not read the lock password status. Please retry.",
       "privacyNeedsCredential": "Not active: set a Polaris password.",
+      "openLockSettings": "Set Up Screen Lock",
       "lockNow": "Lock Now",
       "privacyPasswordCurrent": "Current password",
       "privacyPasswordNew": "New password",

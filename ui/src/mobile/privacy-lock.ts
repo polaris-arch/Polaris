@@ -308,6 +308,30 @@ export async function lockPrivacyNow(showOutcome: (failure: unknown) => void): P
 }
 
 /**
+ * Android：打开系统安全设置让用户设锁屏（设计 §4.2）。跳过去之后，下一次回到前台调 `onReturn`
+ * 重新判定解锁方式。结局交给 `showOutcome`（同 [`lockPrivacyNow`]）：成功传 `null`，失败传原始错误。
+ */
+export async function openLockSettings(
+  onReturn: () => void,
+  showOutcome: (failure: unknown) => void,
+): Promise<void> {
+  try {
+    await api.privacy.openLockSettings();
+  } catch (err) {
+    console.error('[mobile] 打开系统安全设置失败:', errorCode(err));
+    showOutcome(err);
+    return;
+  }
+  showOutcome(null);
+  const onVisible = (): void => {
+    if (document.visibilityState !== 'visible') return;
+    document.removeEventListener('visibilitychange', onVisible);
+    onReturn();
+  };
+  document.addEventListener('visibilitychange', onVisible);
+}
+
+/**
  * 设置页「隐私与安全」组显示哪些行（设计 §6.1，按 §1.3 K1 更正）。开启隐私锁就必须有 Polaris 密码作兜底，
  * 所以这几行看的是「有没有 Polaris 密码」，不看解锁方式。`hasPassword = null` = 还没读到：
  * 不藏「立即锁定」（后端按 R2 自行拒绝），只有确认没有密码才显示「未生效」提示。

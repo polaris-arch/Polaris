@@ -248,6 +248,23 @@ class PolarisVpnPlugin(private val activity: Activity) : Plugin(activity) {
         invoke.resolve(JSObject().put("secure", keyguard?.isDeviceSecure != false))
     }
 
+    /** Privacy lock: open the screen-lock settings, or the Settings home where that page is missing. */
+    @Command
+    fun openSecuritySettings(invoke: Invoke) {
+        try {
+            try {
+                activity.startActivity(Intent(Settings.ACTION_SECURITY_SETTINGS))
+            } catch (_: ActivityNotFoundException) {
+                activity.startActivity(Intent(Settings.ACTION_SETTINGS))
+            }
+            invoke.resolve()
+        } catch (_: ActivityNotFoundException) {
+            invoke.reject("Android settings are unavailable")
+        } catch (_: SecurityException) {
+            invoke.reject("Android denied access to settings")
+        }
+    }
+
     @Command
     fun wifiScenePermission(invoke: Invoke) {
         invoke.resolve(JSObject().put("granted", hasPreciseWifiPermission(activity)))

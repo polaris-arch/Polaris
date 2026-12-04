@@ -50,6 +50,7 @@
  *    Polaris 密码确认。用户取消不提示；
  *  · Polaris 密码行：开关开着就显示；只提供设置与修改，不提供清除；修改先填当前密码（P-X）；
  *  · 「未生效」提示：开关开着而没有密码（旧版升级上来的用户），后端不上锁（R2）；
+ *  · 「设置系统锁屏」：Android 上系统没有锁屏、密码行在显示时，挂在开关行提示处，直达系统安全设置；
  *  · 立即锁定：开关开着且不是确认没有密码，走 `privacy-lock.ts` 的 `lockPrivacyNow`（只进不出）。
  *
  * # 🔴 本页不碰隐私态的退出
@@ -77,6 +78,7 @@ import { failureText, writeFailureText } from './write-feedback';
 import {
   errorCode,
   lockPrivacyNow,
+  openLockSettings,
   privacySettingsRows,
   submitPrivacyUnlock,
   submitSystemUnlock,
@@ -232,6 +234,9 @@ function PrivacyLockRows({
   /** 没有 Polaris 密码时拨开开关：先展开密码设置，保存后再打开（R4，§1.3 K1）。 */
   const [enabling, setEnabling] = useState(false);
   const rows = privacySettingsRows(autoPrivacyMode, hasPassword, enabling);
+  /* 系统没有锁屏时 Android 可直达安全设置（设计 §4.2、§6.1）；iOS 跳不到锁屏设置，不显示。 */
+  const lockSettings = typeof document !== 'undefined' && document.documentElement.dataset.mobileOs === 'android'
+    && rows.password && auth !== null && auth.method !== 'system';
 
   useEffect(() => {
     let alive = true;
@@ -293,7 +298,29 @@ function PrivacyLockRows({
         id="auto-privacy-mode"
         label={t('settings.general.autoPrivacyMode')}
         descDetails={t('settings.general.autoPrivacyModeDesc')}
-        hint={rows.needsCredential ? t('settings.general.privacyNeedsCredential') : undefined}
+        hint={rows.needsCredential || lockSettings ? (
+          <>
+            {rows.needsCredential && t('settings.general.privacyNeedsCredential')}
+            {/* 回到前台重读解锁方式：设好锁屏后按钮消失，开关改走系统认证。 */}
+            {lockSettings && (
+              <span style={{ display: 'block', marginTop: '6px' }}>
+                <MobileButton
+                  onClick={() => {
+                    void openLockSettings(() => setReadAttempt((attempt) => attempt + 1), (failure) => {
+                      commit(
+                        'auto-privacy-mode',
+                        failure === null ? Promise.resolve() : Promise.reject(failure),
+                        () => t('rules.networkProfile.wifiSettingsOpenFailed'),
+                      );
+                    });
+                  }}
+                >
+                  {t('settings.general.openLockSettings')}
+                </MobileButton>
+              </span>
+            )}
+          </>
+        ) : undefined}
         control={pendingToggle === null ? (
           <MobileSwitch
             checked={autoPrivacyMode}

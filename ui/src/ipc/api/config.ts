@@ -189,4 +189,6 @@ export const privacyApi = {
   authenticate: (reason: string): Promise<{ ok: boolean }> =>
     invoke(IPC_CHANNELS.PRIVACY_AUTHENTICATE, { reason }),
   touch: (atMs: number): Promise<void> => invoke(IPC_CHANNELS.PRIVACY_TOUCH, { atMs }),
+  // Android：打开系统安全设置，让用户设锁屏；其它平台后端直接报错。
+  openLockSettings: (): Promise<void> => invoke(IPC_CHANNELS.PRIVACY_OPEN_LOCK_SETTINGS),
 };

@@ -792,6 +792,7 @@
       "privacyPasswordUnknown": "尚未讀取鎖定密碼狀態。",
       "privacyPasswordReadFailed": "無法讀取鎖定密碼狀態，請重試。",
       "privacyNeedsCredential": "未生效：請設定 Polaris 密碼。",
+      "openLockSettings": "設定系統鎖定畫面",
       "lockNow": "立即鎖定",
       "privacyPasswordCurrent": "目前密碼",
       "privacyPasswordNew": "新密碼",

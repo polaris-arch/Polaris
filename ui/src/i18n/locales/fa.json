@@ -814,6 +814,7 @@
       "privacyPasswordUnknown": "وضعیت گذرواژهٔ قفل هنوز خوانده نشده است.",
       "privacyPasswordReadFailed": "وضعیت گذرواژهٔ قفل خوانده نشد. دوباره تلاش کنید.",
       "privacyNeedsCredential": "فعال نیست: یک رمز Polaris تنظیم کنید.",
+      "openLockSettings": "تنظیم قفل صفحه سیستم",
       "lockNow": "قفل کردن",
       "privacyPasswordCurrent": "رمز فعلی",
       "privacyPasswordNew": "رمز جدید",

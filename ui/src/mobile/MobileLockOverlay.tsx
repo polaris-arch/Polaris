@@ -25,8 +25,8 @@
  *  · `system` —— 一个主按钮，文字写明认证方式（面容 ID / 触控 ID，拿不准写「解锁」）。
  *    每次进入前台最多自动弹一次系统认证；取消后不再自动弹，按钮仍可手动点。
  *  · `password` —— Polaris 密码框 + 解锁按钮。
- *  · `none` —— 锁定期间凭据被移除（R3）。只显示说明；后端读方式时会按 P-R1 自行解锁并关开关，
- *    这一形态只在那次写配置失败时停留。
+ *  · `none` —— 锁定期间凭据被移除（R3）。只显示说明，Android 另给「设置系统锁屏」按钮（iOS 跳不到锁屏设置）；
+ *    后端读方式时会按 P-R1 自行解锁并关开关，这一形态只在那次写配置失败时停留。
  *
  * # 🔴 锁定态是 **prop**，不是本组件自己读 store
  *
@@ -49,6 +49,7 @@ import { useCallback, useEffect, useRef, useState, type ReactElement, type RefOb
 import { useTranslation } from 'react-i18next';
 
 import {
+  openLockSettings,
   readPrivacyAuth,
   submitPrivacyUnlock,
   submitSystemUnlock,
@@ -90,6 +91,10 @@ export interface LockFormProps {
   onSubmitPassword: () => void;
   onSystemUnlock: () => void;
   onRetryAuth: () => void;
+  /** `none` 形态下「设置系统锁屏」的入口；`null` = 本平台没有（只有 Android 有）。 */
+  onOpenLockSettings: (() => void) | null;
+  /** 上一次打开系统设置没成功。 */
+  settingsFailed: boolean;
 }
 
 /** 遮罩里的内容（纯渲染，三种形态由 `auth.method` 决定）。拆出来是为了判据能逐形态渲染它。 */
@@ -104,6 +109,8 @@ export function LockForm({
   onSubmitPassword,
   onSystemUnlock,
   onRetryAuth,
+  onOpenLockSettings,
+  settingsFailed,
 }: LockFormProps): ReactElement {
   const { t } = useTranslation();
   const method = auth?.method ?? null;
@@ -112,6 +119,7 @@ export function LockForm({
     : method === 'none' ? 'privacy.credentialRemoved'
     : 'privacy.subtitleSystem';
   const messageKey = authFailed ? 'privacy.unlockFailed'
+    : settingsFailed ? 'rules.networkProfile.wifiSettingsOpenFailed'
     : outcome === null ? null
     : unlockOutcomeMessageKey(outcome);
   const busyStyle = { opacity: busy ? 0.5 : 1, cursor: busy ? 'default' : 'pointer' } as const;
@@ -186,6 +194,17 @@ export function LockForm({
             </button>
           </div>
         )}
+        {method === 'none' && onOpenLockSettings !== null && (
+          <button
+            ref={primaryRef as RefObject<HTMLButtonElement | null>}
+            type="button"
+            data-lock-settings="privacy"
+            onClick={onOpenLockSettings}
+            style={BUTTON_STYLE}
+          >
+            {t('settings.general.openLockSettings')}
+          </button>
+        )}
         {authFailed && (
           <button
             ref={primaryRef as RefObject<HTMLButtonElement | null>}
@@ -219,6 +238,7 @@ export function MobileLockOverlay({ locked }: { locked: boolean }): ReactElement
   const [password, setPassword] = useState('');
   const [outcome, setOutcome] = useState<UnlockOutcome | null>(null);
   const [busy, setBusy] = useState(false);
+  const [settingsFailed, setSettingsFailed] = useState(false);
   const busyRef = useRef(false);
   /** 本次进入前台是否已自动弹过系统认证（设计 §6.2：每次进入前台最多一次）。 */
   const promptedRef = useRef(false);
@@ -229,6 +249,7 @@ export function MobileLockOverlay({ locked }: { locked: boolean }): ReactElement
   useEffect(() => {
     setPassword('');
     setOutcome(null);
+    setSettingsFailed(false);
     promptedRef.current = false;
   }, [locked]);
 
@@ -334,6 +355,12 @@ export function MobileLockOverlay({ locked }: { locked: boolean }): ReactElement
         onSubmitPassword={submitPassword}
         onSystemUnlock={systemUnlock}
         onRetryAuth={() => setAuthAttempt((attempt) => attempt + 1)}
+        onOpenLockSettings={typeof document !== 'undefined' && document.documentElement.dataset.mobileOs === 'android' ? () => {
+          /* 回到前台重读解锁方式：设好锁屏后遮罩换成系统认证（设计 §4.2）。 */
+          void openLockSettings(() => setAuthAttempt((attempt) => attempt + 1),
+            (failure) => setSettingsFailed(failure !== null));
+        } : null}
+        settingsFailed={settingsFailed}
       />
     </div>
   );

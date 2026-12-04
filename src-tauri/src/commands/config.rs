@@ -2684,6 +2684,19 @@ pub fn privacy_touch(at_ms: u64) -> ApiResponse<()> {
     ok_void()
 }
 
+/// `PRIVACY_OPEN_LOCK_SETTINGS`：Android 打开系统安全设置，让用户设锁屏（设计 §4.2）。其它平台没有这一入口。
+#[tauri::command]
+pub async fn privacy_open_lock_settings() -> ApiResponse<()> {
+    #[cfg(target_os = "android")]
+    let result = crate::runtime::proxy::android_bridge::open_security_settings().await;
+    #[cfg(not(target_os = "android"))]
+    let result: Result<(), String> = Err("Lock settings are only available on Android".into());
+    match result {
+        Ok(()) => ok_void(),
+        Err(e) => ApiResponse::err(e),
+    }
+}
+
 /// 广播 event:configChanged（上游 `ipcEventEmitter.sendToAll('event:configChanged', { newValue })`）
 /// **并把变更送进运行核**（上游 `config-change-handler.ts:77` 的 `proxyManager.switchMode(latest)`）。
 ///

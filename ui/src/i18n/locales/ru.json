@@ -814,6 +814,7 @@
       "privacyPasswordUnknown": "Состояние пароля блокировки ещё не прочитано.",
       "privacyPasswordReadFailed": "Не удалось прочитать состояние пароля блокировки. Повторите попытку.",
       "privacyNeedsCredential": "Не работает: задайте пароль Polaris.",
+      "openLockSettings": "Настроить блокировку экрана",
       "lockNow": "Заблокировать",
       "privacyPasswordCurrent": "Текущий пароль",
       "privacyPasswordNew": "Новый пароль",

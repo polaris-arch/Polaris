@@ -1357,6 +1357,7 @@ pub fn run() {
             privacy_auth_method,
             privacy_authenticate,
             privacy_touch,
+            privacy_open_lock_settings,
             // ── 节点类（server:add/update/delete/deleteBatch/switch/generateUrl）──
             server_add,
             server_add_bulk,

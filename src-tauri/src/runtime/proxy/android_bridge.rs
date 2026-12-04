@@ -1046,6 +1046,25 @@ pub(crate) async fn device_secure() -> Result<bool, String> {
         })
 }
 
+/// 隐私锁：打开系统安全设置让用户设锁屏（设计 §4.2）；设备上没有这一页时退到设置首页。
+#[cfg(target_os = "android")]
+pub(crate) async fn open_security_settings() -> Result<(), String> {
+    let plugin = plugin_handle().map_err(|(message, _)| message)?;
+    call_with_budget::<(), _>(
+        plugin,
+        "openSecuritySettings",
+        (),
+        Duration::from_secs(3),
+        None,
+    )
+    .await
+    .map_err(|error| match error {
+        BridgeCallError::Invoke(error) => error.to_string(),
+        BridgeCallError::TimedOut => "Android security settings request timed out".into(),
+        BridgeCallError::TaskFailed(error) => error,
+    })
+}
+
 #[cfg(target_os = "android")]
 pub(crate) async fn wifi_choices() -> Result<crate::commands::rules::WifiChoices, String> {
     let plugin = plugin_handle().map_err(|(message, _)| message)?;

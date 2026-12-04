@@ -792,6 +792,7 @@
       "privacyPasswordUnknown": "尚未读到锁屏密码状态。",
       "privacyPasswordReadFailed": "读不到锁屏密码状态，请重试。",
       "privacyNeedsCredential": "未生效：请设置 Polaris 密码。",
+      "openLockSettings": "设置系统锁屏",
       "lockNow": "立即锁定",
       "privacyPasswordCurrent": "当前密码",
       "privacyPasswordNew": "新密码",

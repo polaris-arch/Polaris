@@ -64,6 +64,7 @@ export const IPC_CHANNELS = {
   PRIVACY_AUTH_METHOD: 'privacy_auth_method',
   PRIVACY_AUTHENTICATE: 'privacy_authenticate',
   PRIVACY_TOUCH: 'privacy_touch',
+  PRIVACY_OPEN_LOCK_SETTINGS: 'privacy_open_lock_settings',
 
   // 服务器管理
   SERVER_SWITCH: 'server_switch',

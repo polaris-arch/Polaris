@@ -54,6 +54,7 @@ const authenticateMock = vi.fn(async (_reason: string) => ({ ok: true }));
 const authMethodMock = vi.fn(async () => ({ method: 'system' as const, biometry: null }));
 const setPrivacyModeMock = vi.fn(async (_value: boolean) => undefined);
 const getPrivacyModeMock = vi.fn(async () => false);
+const openLockSettingsMock = vi.fn(async () => undefined);
 
 vi.mock('@/ipc', () => ({
   api: {
@@ -61,6 +62,7 @@ vi.mock('@/ipc', () => ({
       unlock: (password: string) => unlockMock(password),
       authenticate: (reason: string) => authenticateMock(reason),
       authMethod: () => authMethodMock(),
+      openLockSettings: () => openLockSettingsMock(),
     },
     config: {
       setPrivacyMode: (value: boolean) => setPrivacyModeMock(value),
@@ -73,6 +75,7 @@ import {
   armIdlePrivacyLock,
   lockPrivacyNow,
   MOBILE_IDLE_ACTIVITY_EVENTS,
+  openLockSettings,
   PRIVACY_TOUCH_INTERVAL_MS,
   privacySettingsRows,
   readPrivacyAuth,
@@ -817,6 +820,8 @@ describe('C2 遮罩三种形态与焦点（设计 §6.2、§8 第 12 条）', ()
       onSubmitPassword: () => undefined,
       onSystemUnlock: () => undefined,
       onRetryAuth: () => undefined,
+      onOpenLockSettings: null,
+      settingsFailed: false,
       ...extra,
     }));
 
@@ -840,6 +845,17 @@ describe('C2 遮罩三种形态与焦点（设计 §6.2、§8 第 12 条）', ()
     expect(html).toContain(zhCN.privacy.credentialRemoved);
     expect(html).not.toContain('data-lock-submit');
     expect(html).not.toContain('data-lock-input');
+    expect(html, '没有入口的平台（iOS）也给了「设置系统锁屏」').not.toContain('data-lock-settings');
+  });
+
+  it('`none` 在 Android 上多一个「设置系统锁屏」按钮，跳不过去落在提示行；其它形态不给', () => {
+    const open = (): void => undefined;
+    const html = form({ method: 'none', biometry: null }, { onOpenLockSettings: open });
+    expect(html).toContain('data-lock-settings="privacy"');
+    expect(html).toContain(zhCN.settings.general.openLockSettings);
+    expect(form({ method: 'none', biometry: null }, { onOpenLockSettings: open, settingsFailed: true }))
+      .toContain(zhCN.rules.networkProfile.wifiSettingsOpenFailed);
+    expect(form({ method: 'password', biometry: null }, { onOpenLockSettings: open })).not.toContain('data-lock-settings');
   });
 
   it('读方式失败：显示「没问成」与重试，不猜一个形态', () => {
@@ -885,6 +901,35 @@ describe('D 设置页：认证与立即锁定都经 `privacy-lock.ts`，本屏�
     const src = stripComments(readFileSync(join(UI_SRC, 'mobile/privacy-lock.ts'), 'utf8'));
     expect(src.match(/setPrivacyMode\(/g), '移动树里出现了第二处翻隐私态').toHaveLength(1);
     expect(src).toContain('api.config.setPrivacyMode(true)');
+  });
+
+  it('打开系统安全设置：失败交给调用方；成功后回到前台才重读一次方式', async () => {
+    const seen: unknown[] = [];
+    let returned = 0;
+    const refused = new Error('x');
+    openLockSettingsMock.mockImplementationOnce(async () => { throw refused; });
+    await openLockSettings(() => void (returned += 1), (failure) => void seen.push(failure));
+    expect(seen).toEqual([refused]);
+    const listeners = new Set<() => void>();
+    const doc = {
+      visibilityState: 'visible',
+      addEventListener: (_: string, fn: () => void) => listeners.add(fn),
+      removeEventListener: (_: string, fn: () => void) => listeners.delete(fn),
+    };
+    vi.stubGlobal('document', doc);
+    try {
+      await openLockSettings(() => void (returned += 1), (failure) => void seen.push(failure));
+      expect(seen[seen.length - 1]).toBeNull();
+      doc.visibilityState = 'hidden';
+      listeners.forEach((fn) => fn());
+      expect(returned, '离开时就重读了').toBe(0);
+      doc.visibilityState = 'visible';
+      listeners.forEach((fn) => fn());
+      expect(returned).toBe(1);
+      expect(listeners.size, '回来一次之后监听还挂着').toBe(0);
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   it('设置页各行按「有没有 Polaris 密码」显示（§1.3 K1：开启即须有密码）', () => {
