@@ -36,7 +36,7 @@
     "installingDesc": "If the system asks for authorization, follow its prompt.",
     "upgradeDescCard": "Installation requires administrator approval. Any missing selected core is installed too. If the helper is busy, disconnect normally in the app that owns the connection.",
     "upgradeHelperAction": "Upgrade the Helper (Authorization Required)",
-    "btmTitle": "Background execution blocked (BTM)",
+    "btmTitle": "Background Execution Blocked (BTM)",
     "btmDesc": "Allow the Polaris background item in System Settings › General › Login Items & Extensions to use TUN.",
     "loginItemsPath": "System Settings › General › Login Items & Extensions",
     "btmCopyPath": "Copy the Login Items Path",
@@ -259,19 +259,19 @@
       "body": "The proxy has stopped. Open Polaris for details."
     },
     "proxyMisdirected": {
-      "title": "Polaris traffic not routed as expected",
+      "title": "Polaris Traffic Not Routed as Expected",
       "body": "The proxy is still running, but traffic may not be going through it (possible unencrypted direct connection). Open Polaris for details."
     },
     "systemDnsTakeoverFailed": {
-      "title": "Polaris DNS takeover degraded",
+      "title": "Polaris DNS Takeover Degraded",
       "body": "Linux system DNS could not be connected to Polaris. The proxy is still running, but DNS may fail or bypass DNS rules. Check Helper and systemd-resolved, then reconnect."
     },
     "ruleResourcesMissing": {
-      "title": "Polaris routing rules degraded",
+      "title": "Polaris Routing Rules Degraded",
       "body": "Some rule resources have no local copy, so the routing rules referencing them were skipped. Download them on the Rule Resources page and reconnect to restore."
     },
     "outboundInterfaceUnavailable": {
-      "title": "Polaris outbound interface unavailable",
+      "title": "Polaris Outbound Interface Unavailable",
       "body": "The selected outbound interface is missing or inactive. This connection was not applied to prevent switching to another interface. Open Polaris and choose an available interface."
     },
     "tsLogin": {
@@ -283,47 +283,47 @@
       "body": "FakeIP was enabled automatically for TUN mode (recommended). You can turn it off in Settings → DNS."
     },
     "helperNotInstalled": {
-      "title": "Polaris could not start TUN mode",
+      "title": "Polaris Could Not Start TUN Mode",
       "body": "TUN mode requires the privileged helper, but it isn't installed or the installed version is too old. Open the app and go to Settings › Helper to install or upgrade it, then try again"
     },
     "tunRouteNotCaptured": {
-      "title": "Polaris could not capture the default route",
+      "title": "Polaris Could Not Capture the Default Route",
       "body": "Another VPN is holding the default route, so Polaris couldn't capture traffic. Disconnect the other VPN and try again."
     },
     "rootOrphanBlocked": {
-      "title": "Polaris core startup blocked",
+      "title": "Polaris Core Startup Blocked",
       "body": "A leftover process is holding the cache file. Open Polaris for details."
     },
     "autoSwitchNeedsRestart": {
-      "title": "Polaris could not switch nodes automatically",
+      "title": "Polaris Could Not Switch Nodes Automatically",
       "body": "The current node is unreachable, and some candidate nodes need the core restarted before they can take over. Open Polaris to switch nodes manually."
     },
     "tunAdapterMissing": {
-      "title": "Polaris could not create the TUN adapter",
+      "title": "Polaris Could Not Create the TUN Adapter",
       "body": "sing-box started, but the TUN adapter never appeared, so traffic was not captured. Check whether security software is blocking the wintun driver, then restart and try again."
     },
     "coreNotExecutable": {
-      "title": "Polaris could not start its core",
+      "title": "Polaris Could Not Start Its Core",
       "body": "The core file inside the installed package is not executable, so the connection was not established. Please reinstall the app."
     },
     "helperCoreMismatch": {
-      "title": "Polaris could not start",
+      "title": "Polaris Could Not Start",
       "body": "Polaris could not verify the selected core receipt. Check the protected core and helper status in Settings › Helper."
     },
     "coreBundleMismatch": {
-      "title": "Polaris could not start",
+      "title": "Polaris Could Not Start",
       "body": "The bundled core does not match this app’s content identity. Reinstall Polaris."
     },
     "helperCoreAbsent": {
-      "title": "Polaris could not start",
+      "title": "Polaris Could Not Start",
       "body": "The helper has no record of the selected core. Retry the connection or check Settings › Helper."
     },
     "helperCoreInvalid": {
-      "title": "Polaris could not start",
+      "title": "Polaris Could Not Start",
       "body": "The installed core failed verification. Go to Settings › Helper to repair it."
     },
     "helperCoreOccupied": {
-      "title": "Polaris could not start",
+      "title": "Polaris Could Not Start",
       "body": "The helper is occupied or still finishing its previous core. Disconnect that core in its owning app, then retry. If ownership cannot be confirmed, arrange administrator maintenance."
     }
   },
@@ -797,7 +797,7 @@
       "title": "Restart Polaris to Apply",
       "message": "These settings are saved, but they only take effect after Polaris restarts: {{items}}.",
       "persistNote": "Choosing “Later” discards nothing — the change is already written to your config file. This session keeps running with the old value, and the new one applies the next time Polaris starts.",
-      "proxyNote": "“Restart Now” stops the proxy core first, so the current connection drops; after the restart it comes back according to your “Connect on startup” setting.",
+      "proxyNote": "“Restart Now” stops the proxy core first, so the current connection drops; after the restart it comes back according to your “Auto-Connect on Startup” setting.",
       "confirm": "Restart Now",
       "later": "Later",
       "failed": "Restart failed"
@@ -975,7 +975,7 @@
       "uninstallVerdictComplete": "Fully uninstalled",
       "uninstallVerdictIncomplete": "Partly done — manual steps still required",
       "uninstallVerdictFailed": "Uninstall failed and was aborted",
-      "uninstallResultTitle": "Uninstall result",
+      "uninstallResultTitle": "Uninstall Result",
       "uninstallExitHint": "Configuration or the application itself has been deleted. Please quit Polaris.",
       "uninstallStepAutostart": "Remove launch-at-login entry",
       "uninstallStepCacheDir": "Delete downloaded update packages",
@@ -1344,7 +1344,8 @@
       "serverPath": "DoH Path",
       "serverBootstrap": "Bootstrap Resolver",
       "serverBootstrapRequired": "Select a bootstrap resolver",
-      "hostsPaths": "Hosts File Paths, comma-separated; leave empty for the system default",
+      "hostsPaths": "Hosts File Paths",
+      "hostsPathsPlaceholder": "Comma-separated; leave empty for the system default",
       "hostsInline": "Inline Hosts Records",
       "hostsInlinePlaceholder": "One per line: example.com = 1.2.3.4, ::1",
       "addServer": "Add DNS Server",
@@ -2426,7 +2427,7 @@
     },
     "sortBy": "Sort By",
     "speedTestBlockedCustomEndpoint": "A custom endpoint’s raw JSON gives no reliable egress shape, so its speed-test result cannot be trusted",
-    "speedTestBlockedLanOnly": "This mesh node has “Allow internet access” turned off: it only carries LAN subnets, so an internet speed test would always time out",
+    "speedTestBlockedLanOnly": "This mesh node has “Allow Internet Access” turned off: it only carries LAN subnets, so an internet speed test would always time out",
     "speedTestBlockedStagedOnly": "This node has not been saved to the config file yet: the core does not have it, so latency cannot be measured. Press Save on the bar first.",
     "speedTestBlockedSystem": "This node is bound to a System kernel interface: a speed test would go out via the OS default route and report a fake direct-connection value, so it is not testable",
     "speedTestBlockedTsCoreNotReady": "Connect the proxy before testing Tailscale exit latency",

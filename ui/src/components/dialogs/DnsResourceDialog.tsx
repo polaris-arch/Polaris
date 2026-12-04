@@ -366,7 +366,7 @@ function DnsServerForm({
                 setPaths(event.target.value);
                 touch();
               }}
-              placeholder={t('settings.dns.hostsPaths')}
+              placeholder={t('settings.dns.hostsPathsPlaceholder')}
               aria-label={t('settings.dns.hostsPaths')}
             />
           </Field>

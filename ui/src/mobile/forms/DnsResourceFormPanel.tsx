@@ -421,6 +421,7 @@ export function DnsServerFormPanel({
               id="mdsf-paths"
               className="m-form-input mono"
               value={paths}
+              placeholder={tr('settings.dns.hostsPathsPlaceholder')}
               onChange={(e) => {
                 setPaths(e.target.value);
                 touch();
