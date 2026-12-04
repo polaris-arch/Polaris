@@ -18,7 +18,7 @@ pub(super) fn availability() -> Availability {
     static BLANK_PASSWORD: OnceLock<bool> = OnceLock::new();
     if *BLANK_PASSWORD.get_or_init(blank_password) {
         Availability::NoCredential
-    } else if !std::path::Path::new(POLICY_FILE).exists() {
+    } else if is_root() || !std::path::Path::new(POLICY_FILE).exists() {
         Availability::Environment
     } else {
         Availability::Available
@@ -41,7 +41,16 @@ fn blank_password() -> bool {
         })
 }
 
+/// 以 root（有效 uid 0）运行时 polkit 不经输入直接授权（F3）：不发起认证，按环境性不可用改用 Polaris 密码。
+fn is_root() -> bool {
+    nix::unistd::geteuid().is_root()
+}
+
 pub(super) async fn authenticate() -> Result<(), AuthError> {
+    if is_root() {
+        log::warn!("polkit 认证不可用: root");
+        return Err(AuthError::Environment);
+    }
     check_authorization().await
 }
 
