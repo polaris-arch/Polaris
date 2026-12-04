@@ -1255,6 +1255,22 @@ pub async fn screen_orientation(follow_screen_orientation: Option<bool>) -> Resu
     Ok(result.follow_screen_orientation)
 }
 
+/// Whether the device has a passcode. Only `passcodeNotSet` makes the privacy lock's system
+/// authentication unavailable; biometry state does not matter because the passcode remains.
+pub async fn device_owner_auth_available() -> Result<bool, String> {
+    #[derive(serde::Deserialize)]
+    struct Availability {
+        available: bool,
+    }
+
+    let plugin = PLUGIN.get().ok_or("iOS plugin is not initialized")?;
+    let result: Availability = plugin
+        .run_mobile_plugin_async("deviceOwnerAuthAvailable", serde_json::json!({}))
+        .await
+        .map_err(|error| error.to_string())?;
+    Ok(result.available)
+}
+
 pub async fn set_tab_navigation(payload: serde_json::Value) -> Result<bool, String> {
     #[derive(serde::Deserialize)]
     struct TabNavigationStatus {

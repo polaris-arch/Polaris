@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE policyconfig PUBLIC
+ "-//freedesktop//DTD PolicyKit Policy Configuration 1.0//EN"
+ "http://www.freedesktop.org/standards/PolicyKit/1/policyconfig.dtd">
+<!-- Polaris 隐私锁解锁（src-tauri/src/commands/privacy_auth/linux.rs）。auth_self 每次都要认证，
+     不用 auth_self_keep，免得 5 分钟内的认证被复用。 -->
+<policyconfig>
+  <vendor>Polaris</vendor>
+  <action id="com.polaris.app.privacy-unlock">
+    <description>Unlock Polaris</description>
+    <description xml:lang="zh_CN">解锁 Polaris</description>
+    <description xml:lang="zh_TW">解鎖 Polaris</description>
+    <description xml:lang="ru">Разблокировка Polaris</description>
+    <description xml:lang="fa">باز کردن قفل Polaris</description>
+    <message>Authentication is required to unlock Polaris</message>
+    <message xml:lang="zh_CN">需要验证身份才能解锁 Polaris</message>
+    <message xml:lang="zh_TW">需要驗證身分才能解鎖 Polaris</message>
+    <message xml:lang="ru">Для разблокировки Polaris требуется аутентификация</message>
+    <message xml:lang="fa">برای باز کردن قفل Polaris احراز هویت لازم است</message>
+    <defaults>
+      <allow_any>auth_self</allow_any>
+      <allow_inactive>auth_self</allow_inactive>
+      <allow_active>auth_self</allow_active>
+    </defaults>
+  </action>
+</policyconfig>

@@ -1027,6 +1027,26 @@ struct WifiScenePermission {
 }
 
 #[cfg(target_os = "android")]
+#[derive(serde::Deserialize)]
+struct DeviceSecure {
+    secure: bool,
+}
+
+/// 隐私锁：设备是否设了锁屏（`KeyguardManager.isDeviceSecure`）。没设锁屏才判系统认证不可用。
+#[cfg(target_os = "android")]
+pub(crate) async fn device_secure() -> Result<bool, String> {
+    let plugin = plugin_handle().map_err(|(message, _)| message)?;
+    call_with_budget::<DeviceSecure, _>(plugin, "deviceSecure", (), Duration::from_secs(3), None)
+        .await
+        .map(|device| device.secure)
+        .map_err(|error| match error {
+            BridgeCallError::Invoke(error) => error.to_string(),
+            BridgeCallError::TimedOut => "Android device lock query timed out".into(),
+            BridgeCallError::TaskFailed(error) => error,
+        })
+}
+
+#[cfg(target_os = "android")]
 pub(crate) async fn wifi_choices() -> Result<crate::commands::rules::WifiChoices, String> {
     let plugin = plugin_handle().map_err(|(message, _)| message)?;
     call_with_budget::<crate::commands::rules::WifiChoices, _>(

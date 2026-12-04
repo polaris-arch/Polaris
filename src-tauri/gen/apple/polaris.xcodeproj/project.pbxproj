@@ -32,6 +32,7 @@
 		F087C37718AAC88425232F1C /* MetalKit.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = C0BB6679EF75822907DF4577 /* MetalKit.framework */; };
 		F0ECB8E4625516EA9DF09C0A /* LaunchScreen.storyboard in Resources */ = {isa = PBXBuildFile; fileRef = 1214D7AA2F4B85899CFA6D88 /* LaunchScreen.storyboard */; };
 		FD56B01278B61332C220B885 /* WebKit.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = EFFDABFDD67D9B64A7270140 /* WebKit.framework */; };
+		808B83C6C121AC94962FEDB2 /* InfoPlist.strings in Resources */ = {isa = PBXBuildFile; fileRef = 5629A758C7874284DD7B7592 /* InfoPlist.strings */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -360,6 +361,11 @@
 		FE71880ECCADB75B5C601771 /* warp_drain_tests.rs */ = {isa = PBXFileReference; path = warp_drain_tests.rs; sourceTree = "<group>"; };
 		FF460B44C8BC8DC9438FCE58 /* mod.rs */ = {isa = PBXFileReference; path = mod.rs; sourceTree = "<group>"; };
 		FFCF7C10D5E8EC90229B0B0F /* mod.rs */ = {isa = PBXFileReference; path = mod.rs; sourceTree = "<group>"; };
+		3291D4FD6F76E5D7B88E89FC /* en */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = en; path = en.lproj/InfoPlist.strings; sourceTree = "<group>"; };
+		20453892B6AF3564A2315142 /* zh-Hans */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = "zh-Hans"; path = zh-Hans.lproj/InfoPlist.strings; sourceTree = "<group>"; };
+		9EF414378B20C2EBA4912F0C /* zh-Hant */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = "zh-Hant"; path = zh-Hant.lproj/InfoPlist.strings; sourceTree = "<group>"; };
+		F4FB1D2FB79A6802E0CB5E76 /* ru */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = ru; path = ru.lproj/InfoPlist.strings; sourceTree = "<group>"; };
+		943BD819D69EEE4612977ACB /* fa */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = fa; path = fa.lproj/InfoPlist.strings; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -1905,6 +1911,7 @@
 			children = (
 				E42C59B378F492A902F8D662 /* Info.plist */,
 				0470208751411CE4860AFB1B /* polaris_iOS.entitlements */,
+				5629A758C7874284DD7B7592 /* InfoPlist.strings */,
 			);
 			path = polaris_iOS;
 			sourceTree = "<group>";
@@ -1980,6 +1987,10 @@
 			knownRegions = (
 				Base,
 				en,
+				"zh-Hans",
+				"zh-Hant",
+				ru,
+				fa,
 			);
 			mainGroup = C6C5BD8E04285B083746CE26;
 			minimizedProjectReferenceProxies = 1;
@@ -2001,6 +2012,7 @@
 			files = (
 				5F73E39DD73E19D99593FD0C /* Assets.xcassets in Resources */,
 				F0ECB8E4625516EA9DF09C0A /* LaunchScreen.storyboard in Resources */,
+				808B83C6C121AC94962FEDB2 /* InfoPlist.strings in Resources */,
 				67D7C13087D75201CCB86FE0 /* assets in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
@@ -2094,6 +2106,21 @@
 			targetProxy = 5CA3D842DF98274301FAA3DC /* PBXContainerItemProxy */;
 		};
 /* End PBXTargetDependency section */
+
+/* Begin PBXVariantGroup section */
+		5629A758C7874284DD7B7592 /* InfoPlist.strings */ = {
+			isa = PBXVariantGroup;
+			children = (
+				3291D4FD6F76E5D7B88E89FC /* en */,
+				20453892B6AF3564A2315142 /* zh-Hans */,
+				9EF414378B20C2EBA4912F0C /* zh-Hant */,
+				F4FB1D2FB79A6802E0CB5E76 /* ru */,
+				943BD819D69EEE4612977ACB /* fa */,
+			);
+			name = InfoPlist.strings;
+			sourceTree = "<group>";
+		};
+/* End PBXVariantGroup section */
 
 /* Begin XCBuildConfiguration section */
 		5FD83BF6BB9503B0E9B2C79F /* debug */ = {

@@ -829,6 +829,9 @@ pub fn run() {
     let builder = builder.plugin(commands::misc::android_backup_picker_plugin());
     #[cfg(target_os = "ios")]
     let builder = builder.plugin(tauri_plugin_polaris_ios::init());
+    // 隐私锁系统认证（commands/privacy_auth）。只由 Rust 调用，capabilities 不授予 `biometric:*`。
+    #[cfg(any(target_os = "android", target_os = "ios", target_os = "macos"))]
+    let builder = builder.plugin(tauri_plugin_biometric::init());
     let builder = builder
         .plugin(tauri_plugin_shell::init())
         .plugin(tauri_plugin_dialog::init())

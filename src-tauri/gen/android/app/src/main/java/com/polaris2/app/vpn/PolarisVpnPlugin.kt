@@ -2,6 +2,7 @@
 package com.polaris2.app.vpn
 
 import android.app.Activity
+import android.app.KeyguardManager
 import android.content.ActivityNotFoundException
 import android.content.ClipData
 import android.content.Context
@@ -238,6 +239,13 @@ class PolarisVpnPlugin(private val activity: Activity) : Plugin(activity) {
                 invoke.reject("Wi-Fi list read interrupted")
             }
         }, "polaris-wifi-choices").start()
+    }
+
+    /** Privacy lock: only a device without a screen lock makes system authentication unavailable. */
+    @Command
+    fun deviceSecure(invoke: Invoke) {
+        val keyguard = activity.getSystemService(KeyguardManager::class.java)
+        invoke.resolve(JSObject().put("secure", keyguard?.isDeviceSecure != false))
     }
 
     @Command

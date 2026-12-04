@@ -67,5 +67,7 @@
 		<string>ru</string>
 		<string>fa</string>
 	</array>
+	<key>NSFaceIDUsageDescription</key>
+	<string>Polaris uses Face ID to unlock the app when the privacy lock is on.</string>
 </dict>
 </plist>

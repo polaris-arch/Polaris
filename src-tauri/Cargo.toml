@@ -121,6 +121,12 @@ tauri-plugin-polaris-ios = { path = "../crates/tauri-plugin-polaris-ios" }
 
 [target.'cfg(target_os = "linux")'.dependencies]
 gtk = "0.18.2"
+# 隐私锁系统认证调 polkit（P-D2）。notify-rust 已把 zbus 5 拉进依赖图，这里只是把边显式化，lock 不新增包。
+zbus = "5"
+
+# 隐私锁系统认证（设计 §4.1–4.3）。只在 Rust 侧调用，不授予网页 `biometric:*` capability。
+[target.'cfg(any(target_os = "android", target_os = "ios", target_os = "macos"))'.dependencies]
+tauri-plugin-biometric = "2.5"
 
 [target.'cfg(target_os = "macos")'.dependencies]
 block2 = "0.6"
@@ -138,7 +144,9 @@ objc2-core-location = { version = "0.3", default-features = false, features = ["
 # removeObjectForKey: 三个方法名各拼错一次，裸 msg_send 版**全部编译通过**（exit 0），
 # 类型化绑定版**全部编译失败**（exit 101）。收益就是这个差值。
 #
-objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSUserDefaults", "NSString", "NSArray", "NSData", "NSObject"] }
+objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSUserDefaults", "NSString", "NSArray", "NSData", "NSObject", "NSError"] }
+# 隐私锁判定账户有没有登录密码（`canEvaluatePolicy`）。与 tauri-plugin-biometric 的间接依赖同版本，lock 不新增包。
+objc2-local-authentication = { version = "0.3", default-features = false, features = ["LAContext", "LAError"] }
 
 # W13 托盘图标明暗真值：直读注册表 Personalize（SystemUsesLightTheme）。复用工作区既有 crate
 # （helper 的 win FFI 同源，版本一致、features 并集不新增 lock 包）；仅 cfg(windows) 参与，
@@ -146,11 +154,12 @@ objc2-foundation = { version = "0.3", default-features = false, features = ["std
 # WindowsAndMessaging 复用同一依赖，让无装饰托盘窗绕过 TAO `set_inner_size` 的 +20px 正反馈。
 [target.'cfg(windows)'.dependencies]
 quick-xml = { version = "0.41", features = ["serialize"] }
-windows = { version = "0.61", features = ["Networking_Connectivity", "Win32_System_WinRT"] }
+windows = { version = "0.61", features = ["Networking_Connectivity", "Security_Credentials_UI", "Win32_Foundation", "Win32_System_WinRT"] }
 windows-sys = { version = "0.61", features = [
     "Win32_Foundation",
     "Win32_Security",
     "Win32_Security_Authorization",
+    "Win32_Security_Credentials",
     "Win32_System_IO",
     "Win32_System_WindowsProgramming",
     "Win32_Storage_FileSystem",
@@ -159,6 +168,7 @@ windows-sys = { version = "0.61", features = [
     "Win32_NetworkManagement_Ndis",
     "Win32_NetworkManagement_WiFi",
     "Win32_Networking_WinSock",
+    "Win32_System_Com",
     "Win32_System_Registry",
     "Win32_System_LibraryLoader",
     "Win32_System_Shutdown",

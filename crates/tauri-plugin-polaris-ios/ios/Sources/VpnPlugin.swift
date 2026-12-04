@@ -1,6 +1,7 @@
 import CryptoKit
 import Darwin
 import Foundation
+import LocalAuthentication
 import MarketplaceKit
 import NetworkExtension
 import os
@@ -200,6 +201,15 @@ final class VpnPlugin: Plugin {
         }
         return (appStore ? "appStore" : "unknown", nil)
         #endif
+    }
+
+    /// Only a missing device passcode makes the privacy lock's system authentication
+    /// unavailable; biometry failures still leave the passcode (design §4.0).
+    @objc func deviceOwnerAuthAvailable(_ invoke: Invoke) {
+        var error: NSError?
+        let available = LAContext().canEvaluatePolicy(.deviceOwnerAuthentication, error: &error)
+            || error?.code != LAError.passcodeNotSet.rawValue
+        invoke.resolve(["available": available])
     }
 
     @objc func screenOrientation(_ invoke: Invoke) {

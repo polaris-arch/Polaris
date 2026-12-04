@@ -70,6 +70,9 @@
       "deb": {
         "postInstallScript": "linux/polaris-postinst",
         "preRemoveScript": "linux/polaris-prerm",
+        "files": {
+          "/usr/share/polkit-1/actions/com.polaris.app.privacy.policy": "linux/com.polaris.app.privacy.policy"
+        },
         "recommends": [
           "pkexec | policykit-1"
         ],
