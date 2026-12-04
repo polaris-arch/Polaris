@@ -67,6 +67,7 @@ describe('⓪ 四个层叠上下文', () => {
     expect(context('desktop').files).toEqual([
       'src/styles/fonts.css',
       'src/styles/tokens.css',
+      'src/styles/materials.css',
       'src/styles/components.css',
       'src/styles/screens.css',
       'src/styles/prototype.css',

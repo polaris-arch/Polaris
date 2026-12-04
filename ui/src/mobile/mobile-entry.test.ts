@@ -103,6 +103,8 @@ const ALLOWED_CSS = [
   'src/mobile/screens/rules/rules-redesign.css',
   'src/mobile/settings/settings.css',
   'src/styles/fonts.css',
+  // Paint-only material tokens shared with desktop so the two ends cannot drift (like fonts.css).
+  'src/styles/materials.css',
   'src/styles/tokens.resolved.css',
 ];
 
