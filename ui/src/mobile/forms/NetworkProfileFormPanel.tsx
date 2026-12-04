@@ -16,6 +16,7 @@ import { editRoute } from '@/lib/staged-config';
 import { useStagingActive } from '@/store/use-staging-active';
 import { MobileListEditor } from '../settings/SettingsChrome';
 import { FormSheet } from './FormSheet';
+import { MobileField } from './FormFields';
 import { useMobileFormStore } from './form-store';
 
 export function NetworkProfileFormPanel({
@@ -238,26 +239,15 @@ function ProfileForm({
         {error && error !== 'name' && <p className="m-form-err">{tr(errorKey)}</p>}
       </div>
 
-      <div className="m-form-row m-form-switch">
-        <div className="m-form-switch-tx">
-          <MobileInfo
-            title={tr('rules.networkProfile.enabled')}
-            summary={<span className="m-form-label" id="mnp-enabled">{tr('rules.networkProfile.enabled')}</span>}
-            details={tr('rules.networkProfile.enabledHint')}
-          />
-        </div>
-        <button
-          type="button"
-          role="switch"
-          aria-checked={enabled}
-          aria-labelledby="mnp-enabled"
-          className={`m-form-swt${enabled ? ' on' : ''}`}
-          onClick={() => {
-            setEnabled(!enabled);
-            touch();
-          }}
-        />
-      </div>
+      <MobileField
+        spec={{ k: 'enabled', t: 'switch', label: 'rules.networkProfile.enabled', hint: 'rules.networkProfile.enabledHint' }}
+        value={enabled}
+        onChange={(next) => {
+          setEnabled(next === true);
+          touch();
+        }}
+        t={tr}
+      />
     </FormSheet>
   );
 }

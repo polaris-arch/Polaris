@@ -2224,7 +2224,7 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('App transaction inter
       await page.locator('.cat-item [role="checkbox"]').click();
     } else {
       const dialog = page.getByRole('dialog', { name: 'Edit network profile' });
-      const permission = dialog.getByRole('button', { name: 'Allow Wi-Fi recognition' });
+      const permission = dialog.getByRole('button', { name: 'Recognize Current Wi-Fi' });
       await permission.waitFor();
       await dialog.getByRole('status').getByText(enUS.rules.networkProfile.wifiReadFailed, { exact: true }).waitFor();
       expect(await page.evaluate('window.__transactions.wifiChoiceReads')).toBe(1);

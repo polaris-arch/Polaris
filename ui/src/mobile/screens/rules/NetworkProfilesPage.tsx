@@ -38,7 +38,8 @@ export function NetworkProfilesPage({
   errorOf: (key: string) => string | undefined;
   /** 授权结果：`true` 已允许、`false` 被拒、`null` 请求本身失败（错误经 `errorOf` 落在权限块上）。 */
   requestWifiPermission?: () => Promise<boolean | null>;
-  openWifiSettings: () => void;
+  /** 打开系统设置；`false` = 没打开（错误已落在权限块上）。 */
+  openWifiSettings: () => Promise<boolean>;
   recheckWifiPermission: () => void;
 }): ReactElement {
   if (loadState === 'loading') return <EmptyState text={t('common.loading')} />;
@@ -114,7 +115,7 @@ export function NetworkProfilesPage({
 function WifiPermission({ t, requestPermission, openSettings, recheck, error }: {
   t: (key: string) => string;
   requestPermission: () => Promise<boolean | null>;
-  openSettings: () => void;
+  openSettings: () => Promise<boolean>;
   recheck: () => void;
   error?: string;
 }): ReactElement | null {
@@ -137,7 +138,10 @@ function WifiPermission({ t, requestPermission, openSettings, recheck, error }: 
           {t('rules.networkProfile.wifiPermission')}
         </button>
         {permission === 'denied' && (
-          <button type="button" className="mr-btn" onClick={() => { settingsReturn.current = true; openSettings(); }}>
+          <button type="button" className="mr-btn" onClick={() => {
+            settingsReturn.current = true;
+            void openSettings().then((opened) => { if (!opened) settingsReturn.current = false; });
+          }}>
             {t('rules.networkProfile.wifiOpenAndroidSettings')}
           </button>
         )}

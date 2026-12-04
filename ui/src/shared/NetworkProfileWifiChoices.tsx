@@ -167,7 +167,7 @@ export function NetworkProfileWifiChoices({ ssids, onSelect, disabled, mobile = 
               <button type="button" className={buttonClass} key={ssid} disabled={disabled}
                 aria-disabled={added || !available?.isCurrent() || undefined}
                 onClick={() => { if (!added && available?.isCurrent()) onSelect(ssid); }}
-                style={{ maxWidth: '100%', whiteSpace: 'normal', textAlign: 'start', opacity: added ? 0.6 : undefined }}>
+                style={{ maxWidth: '100%', whiteSpace: 'normal', textAlign: 'start', opacity: added ? 0.5 : undefined }}>
                 <bdi style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{`“${ssid}”`}</bdi>
                 {added && <span> {t('rules.networkProfile.wifiAlreadyAdded')}</span>}
               </button>

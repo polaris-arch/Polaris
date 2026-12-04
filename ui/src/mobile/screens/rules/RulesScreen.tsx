@@ -1426,13 +1426,15 @@ export function MobileRulesScreen(): ReactElement {
     }
   }
 
-  async function openProfileWifiSettings(): Promise<void> {
+  async function openProfileWifiSettings(): Promise<boolean> {
     const key = 'networkProfileWifiPermission';
     clearWriteError(key);
     try {
       await api.networkProfile.openWifiLocationSettings();
+      return true;
     } catch {
       reportWriteError(key, tr('rules.networkProfile.wifiSettingsOpenFailed'));
+      return false;
     }
   }
 
@@ -1822,7 +1824,7 @@ export function MobileRulesScreen(): ReactElement {
             requestWifiPermission={mobileOs === 'android' && wifiPermissionGranted === false &&
               networkProfiles.some((profile) => profile.enabled && profile.match?.ssids?.some(isValidSsid))
               ? requestProfileWifiPermission : undefined}
-            openWifiSettings={() => void openProfileWifiSettings()}
+            openWifiSettings={openProfileWifiSettings}
             recheckWifiPermission={recheckWifiPermission}
             rows={networkProfileRows}
             onRetry={() => void reloadConfig()}

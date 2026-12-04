@@ -135,15 +135,18 @@ if (query.has('wifiFixture')) {
     });
   };
   let wifiGranted = false;
-  api.networkProfile.resolvedSources = async () => [{
+  control.sourceReads = 0;
+  api.networkProfile.resolvedSources = async () => (control.sourceReads++, [{
     profileId: 'office', available: true, reason: null, matched: true, wifiPermissionGranted: wifiGranted,
-  }];
+  }]);
   api.networkProfile.requestWifiPermission = async () => {
     wifiGranted = ++control.wifiRequests === 2;
     return { granted: wifiGranted };
   };
   control.wifiSettings = 0;
-  api.networkProfile.openWifiLocationSettings = async () => { control.wifiSettings++; };
+  api.networkProfile.openWifiLocationSettings = async () => {
+    if (++control.wifiSettings === 1) throw new Error('Android Settings is unavailable');
+  };
 }
 if (query.has('firstWifiProfile')) {
   control.wifiGranted = false;
@@ -692,7 +695,7 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile platform setti
       await page.goto(origin + '/__platform-settings?page=desktop-wifi');
       await page.getByRole('button', { name: 'Add', exact: true }).click();
       const dialog = page.getByRole('dialog', { name: 'New network profile' });
-      const allow = dialog.getByRole('button', { name: 'Allow Wi-Fi recognition' });
+      const allow = dialog.getByRole('button', { name: 'Recognize Current Wi-Fi' });
       const saved = dialog.getByRole('button', { name: 'Saved Wi-Fi' });
       const settings = dialog.getByRole('button', { name: 'Open Location Services settings' });
       const retry = dialog.getByRole('button', { name: 'Retry', exact: true });
@@ -791,7 +794,7 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile platform setti
       await add.click();
       await form.getByText('Access denied by the system.', { exact: true }).waitFor({ timeout: 3000 });
       expect(await empty.count()).toBe(0);
-      expect(await form.getByRole('button', { name: 'Allow Wi-Fi recognition' }).count()).toBe(0);
+      expect(await form.getByRole('button', { name: 'Recognize Current Wi-Fi' }).count()).toBe(0);
       const candidate = form.getByRole('option', { name: '“Office Wi-Fi”' });
       expect(await candidate.count()).toBe(0);
       await saved.press('Enter');
@@ -842,7 +845,7 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile platform setti
       expect(await tabs.evaluate(element => element.scrollWidth > element.clientWidth)).toBe(true);
       const networks = tabs.getByRole('tab', { name: 'Networks 1', exact: true });
       await networks.tap();
-      const ask = page.getByRole('button', { name: 'Allow Wi-Fi recognition' });
+      const ask = page.getByRole('button', { name: 'Recognize Current Wi-Fi' });
       await ask.waitFor();
       await page.getByText('You’re on this network now', { exact: true }).waitFor();
       await page.evaluate('window.__platformSettings.stageWifiName()');
@@ -852,8 +855,14 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile platform setti
       await ask.tap();
       await page.getByText('To recognize the current Wi-Fi', { exact: false }).waitFor();
       expect(await ask.isVisible()).toBe(true);
+      // A failed open never left the app, so the next focus must not reread the sources.
+      const sourceReads = await page.evaluate('window.__platformSettings.sourceReads');
       await page.getByRole('button', { name: 'Open Android settings' }).tap();
-      expect(await page.evaluate('window.__platformSettings.wifiSettings')).toBe(1);
+      await page.getByText('Could not open Android settings.', { exact: true }).waitFor();
+      await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+      expect(await page.evaluate('window.__platformSettings.sourceReads')).toBe(sourceReads);
+      await page.getByRole('button', { name: 'Open Android settings' }).tap();
+      expect(await page.evaluate('window.__platformSettings.wifiSettings')).toBe(2);
       await ask.tap();
       await ask.waitFor({ state: 'detached' });
       expect(await page.evaluate('window.__platformSettings.wifiRequests')).toBe(2);
@@ -970,7 +979,7 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile platform setti
       await page.goto(origin + '/__platform-settings?os=android&page=duo-detail&firstWifiProfile');
       await page.getByRole('button', { name: 'Routing', exact: true }).tap();
       await page.getByRole('tab', { name: 'Networks 0', exact: true }).tap();
-      const allow = page.getByRole('button', { name: 'Allow Wi-Fi recognition' });
+      const allow = page.getByRole('button', { name: 'Recognize Current Wi-Fi' });
       expect(await allow.count()).toBe(0);
       await page.getByRole('button', { name: 'New profile', exact: true }).tap();
       const form = page.getByRole('dialog', { name: 'New network profile', exact: true });
@@ -1103,7 +1112,7 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile platform setti
       })).toBe(true);
       expect(await form.getByRole('textbox', { name: 'Wi-Fi names' }).count()).toBe(0);
       expect(await form.getByRole('combobox', { name: 'Saved Wi-Fi' }).count()).toBe(0);
-      expect(await form.getByRole('button', { name: 'Allow Wi-Fi recognition' }).count()).toBe(0);
+      expect(await form.getByRole('button', { name: 'Recognize Current Wi-Fi' }).count()).toBe(0);
       await connect.tap();
       expect(await form.getByRole('textbox', { name: 'Wi-Fi names' }).inputValue()).toBe('  Current  ');
       expect(await form.getByRole('button', { name: /Current.*Already added/ }).isDisabled()).toBe(true);
