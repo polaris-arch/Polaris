@@ -11,6 +11,7 @@ use polaris_helper_proto::Platform;
 
 use crate::user_config::app_config::UserConfig;
 use crate::user_config::rule::{CombineMode, Rule, RuleCondition, RuleType};
+use crate::user_config::rule_validate::is_android_package_name;
 
 /// 从 Rule 提取 conditions 数组（规范化：有 conditions 用之，否则用首条件镜像 type/values）。
 /// 上游 `ruleConditions`。
@@ -37,9 +38,8 @@ pub fn project_process_conditions(config: &UserConfig, platform: Platform) -> Co
             return Cow::Borrowed(config);
         }
     };
-    // Android's process_path matcher also reads package names. A legacy non-path
-    // value may still match exactly, including when stored alongside a desktop path.
-    let keep_alias = |value: &String| !value.trim().is_empty() && !value.contains(['/', '\\']);
+    // Android's process_path matcher can still match a legacy package name exactly.
+    let keep_alias = |value: &String| is_android_package_name(value);
     let needs_projection = |kind, values: &[String]| match kind {
         RuleType::ProcessName => true,
         RuleType::ProcessPath => !android || values.is_empty() || !values.iter().all(keep_alias),

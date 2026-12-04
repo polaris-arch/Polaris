@@ -251,14 +251,14 @@ fn mobile_imported_owner_conditions_preserve_match_scope() {
         (
             "either",
             "processPath",
-            json!(["/opt/imported-owner"]),
+            json!(["/opt/imported-owner", "C:worker.exe"]),
             "or",
         ),
         ("only", "processName", json!(["imported-owner"]), "or"),
         (
             "alias",
             "processPath",
-            json!(["/opt/imported-owner", "org.example.legacy"]),
+            json!(["/opt/imported-owner", "C:worker.exe", "org.example.legacy"]),
             "and",
         ),
     ] {
@@ -313,8 +313,8 @@ fn mobile_imported_owner_conditions_preserve_match_scope() {
                     true
                 }
                 "alias" if platform == Platform::Android => {
-                    rule.values.remove(0);
-                    rule.conditions.as_mut().unwrap()[0].values.remove(0);
+                    rule.values.drain(..2);
+                    rule.conditions.as_mut().unwrap()[0].values.drain(..2);
                     true
                 }
                 _ => false,
@@ -366,6 +366,7 @@ fn android_rule_writes_accept_existing_package_aliases_as_process_paths() {
         ("android", true),
         ("/usr/bin/example", true),
         ("relative/path", false),
+        ("C:worker.exe", false),
         ("relative", false),
         ("org.2example", false),
         ("org..Example", false),
