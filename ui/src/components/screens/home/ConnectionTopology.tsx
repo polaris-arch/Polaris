@@ -15,7 +15,7 @@
  * 检索数据源，窗口放大也不需要把完整连接数组送进 WebView。
  */
 import { configWriteFeedback } from '@/store/config-write-feedback';
-import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { memo, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useStagedConfigStore } from '@/store/staged-config-store';
 import { useStagingActive } from '@/store/use-staging-active';
@@ -61,6 +61,7 @@ interface ConnectionTopologyProps {
 
 function ConnectionTopologyView({ disconnected }: ConnectionTopologyProps) {
   const { t } = useTranslation();
+  const ribbonId = useId();
   const stagingEnabled = useStagingActive();
   const submitEdit = useStagedConfigStore((s) => s.submit);
 
@@ -354,10 +355,21 @@ function ConnectionTopologyView({ disconnected }: ConnectionTopologyProps) {
             </>
           )}
 
+          <defs>
+            <linearGradient id={`${ribbonId}-incoming`}>
+              <stop stopColor="hsl(var(--flow))" />
+              <stop offset="1" stopColor="hsl(var(--ok))" />
+            </linearGradient>
+            <linearGradient id={`${ribbonId}-outgoing`}>
+              <stop stopColor="hsl(var(--ok))" />
+              <stop offset="1" stopColor="hsl(var(--warn))" />
+            </linearGradient>
+          </defs>
           {links.map((l) => (
             <path
               key={l.id}
               className={cn('link', isHl(l.id) && 'hl')}
+              fill={`url(#${ribbonId}-${l.source === 'source' ? 'incoming' : 'outgoing'})`}
               d={l.path}
               onMouseEnter={() => setHovered({ kind: 'link', id: l.id })}
               onMouseMove={(e) =>

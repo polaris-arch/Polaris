@@ -1214,14 +1214,17 @@ export function HomeScreen() {
                 <button
                   className={`connect-btn ${btnClass}`}
                   id="connect-btn"
+                  data-state={connBtn.kind}
+                  aria-busy={connBtn.busy}
                   onClick={() => void onConnectToggle(connBtn.action)}
                   disabled={connBtn.disabled}
                   data-tip={btnTitle}
                   aria-label={btnTitle}
                   aria-pressed={connected}
                 >
-                  {connBtn.kind === 'error' ? (
-                    // err 态换「!」图标：仅靠底色区分 err/busy（同为暖色）对色觉障碍用户不可辨
+                  {connBtn.busy ? (
+                    <span className="spinner" aria-hidden="true" />
+                  ) : connBtn.kind === 'error' ? (
                     <svg id="connect-ic" viewBox="0 0 24 24" fill="none">
                       <path d="M12 6v7" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
                       <circle cx="12" cy="17" r="1.15" fill="currentColor" />

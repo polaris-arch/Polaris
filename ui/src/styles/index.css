@@ -66,9 +66,18 @@
 #s-nodes input[type='search']::placeholder,
 #s-nodes .nd-top .nd-lat.none,
 #cur-addr{ color:hsl(var(--fg-faint)); }
-.connect-btn.on{ color:hsl(var(--on-flow)); }
 #topo-card .sankey .col-lbl{ fill:hsl(var(--fg-faint)); }
-#topo-card .sankey .link{ fill:hsl(var(--control-edge)); cursor:context-menu; }
+#topo-card .sankey .link{ opacity:.30; cursor:context-menu; }
+#topo-card .sankey.dim .link:not(.hl){ fill:hsl(var(--fg-faint)); opacity:.18; }
+#topo-card .sankey .link.hl{ opacity:.78; }
+#topo-card .sankey .nlabel{ paint-order:stroke; stroke:var(--material-card); stroke-width:2px; }
+#topo-card .sankey.dim .node{ opacity:1; }
+#topo-card .sankey.dim .node:not(.hl) > :is(rect,.recent-mark){ opacity:.28; }
+#topo-card .sankey.dim .node:not(.hl) .nlabel{ fill:hsl(var(--fg-dim)); }
+@media (prefers-contrast:more){
+  #topo-card .sankey .link{ opacity:.6; }
+  #topo-card .sankey .link.hl{ opacity:1; }
+}
 .input, .topo-search, #s-nodes input[type='search']{
   border-color:hsl(var(--control-edge)); background-color:var(--material-field); box-shadow:var(--material-field-shadow);
 }
@@ -77,7 +86,6 @@
   background-color:var(--material-float); border-color:var(--material-edge);
 }
 .mini-menu, .node-menu, .csel-menu{ box-shadow:var(--material-float-shadow); }
-#topo-card .sankey .link:is(:hover,.hl){ fill:hsl(var(--flow-hi)); }
 
 /* Wrap visually without changing the command string used by the copy buttons. */
 .term-row code{ white-space:pre-wrap; overflow-wrap:anywhere; overflow-x:visible; }
@@ -632,23 +640,21 @@ h1[tabindex='-1']:focus-visible { outline: none; }
  * 反馈「下拉宽度没对齐框」）。改为 100%（.node-menu 是 absolute 相对 .node-dd，即触发框容器 → 等宽）。 */
 .node-menu{ width:100%; min-width:280px; }
 
-/* 连接圆钮 err 态（启停失败 → 点击重试）：原型 <style> **没有这一态**，是端口新增，故落本层而非
- * prototype.css（那是原型的逐字移植，唯一权威，不接受端口新增）。
- *
- * 此前这段挂着 `DESIGN-REVIEW(connect-btn-err-color)`「偏离能力契约，待统一复审」的牌，
- * 参照物是 polaris-上游-capability-contract.md L18 的 `off(teal▶)/on(红‖)/err(橘!)`。
- * **2026-07-29 判据切成「原型 ↔ 后端双向对拍」后那张牌已无对象**：原型里根本没有 err 这一态
- * ⇒ 本条不是「偏离契约」，而是「原型无、实现有」的**增补**（处置是回写原型补 err 态，不是改代码）。
- * 故摘牌，理由保留备查：
- *   1) 契约那套配色描述的是 **上游**；Polaris 原型本就改过前两态的映射（off=灰/on=teal），
- *      照搬 err=橘会得到一套「两态按 Polaris、一态按 上游」的混血；
- *   2) --warn(橘) 已被 .connect-btn.busy 占用 → err 用橘会让「进行中」与「已失败」同色不可辨
- *      （这条与偏好无关，是 token 双占导致的可辨性硬冲突）；
- *   3) 全库 .err 修饰类（.pill.err/.dot.err/.pending-bar.err）一律 --err，用红才与本仓一致。
- * 不靠颜色单独承载语义：组件同时渲染 ! 图标（色觉障碍可辨）—— **这条必须保留**。 */
-.connect-btn.err{ background:hsl(var(--err)); box-shadow:0 0 0 4px hsl(var(--err)/0.2); }
-@media (prefers-color-scheme:dark){ :root:not([data-theme="light"]) .connect-btn.err{ box-shadow:0 0 0 3px hsl(var(--err)/0.14); } }
-:root[data-theme="dark"] .connect-btn.err{ box-shadow:0 0 0 3px hsl(var(--err)/0.14); }
+/* Connection colors communicate state, not the action of the button. */
+#connect-btn.on{
+  background:hsl(var(--ok-weak)); color:hsl(var(--ok));
+  border:1px solid hsl(var(--ok)/.42); box-shadow:none;
+}
+#connect-btn.on:hover{ background:hsl(var(--ok)/.16); }
+#connect-btn.busy{
+  background:hsl(var(--warn-weak)); color:hsl(var(--warn));
+  border:1px solid hsl(var(--warn)/.34); box-shadow:none;
+}
+#connect-btn[data-state="starting"]{
+  background:hsl(var(--ok-weak)); color:hsl(var(--ok)); border-color:hsl(var(--ok)/.34);
+}
+#connect-btn .spinner{ width:19px; height:19px; border-color:currentColor; border-top-color:transparent; }
+#connect-btn.err{ background:hsl(var(--err)); color:hsl(var(--on-flow)); box-shadow:0 0 0 3px hsl(var(--err)/.16); }
 
 /* 图标 tile 阴影（应用分流卡图标框 + 解锁徽标框共用同一条规则——用户明确问过「两处白底 tile
  * 融入背景是否可复用」，答案是可以，抽成一条规则而非各写一份）：
@@ -1905,3 +1911,13 @@ body:has(.pending-bar.show) #toast-stack{
     justify-content:flex-end;
   }
 }
+
+/* The node page owns the desktop counterpart of the mobile identity notice. */
+#s-nodes .identity-recovery{
+  display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap;
+  gap:8px 12px; margin:0 0 12px; padding:10px 12px;
+  border:1px solid hsl(var(--line)); border-radius:var(--r-sm);
+  background:var(--material-card); color:hsl(var(--fg)); font-size:13px; line-height:1.5;
+}
+#s-nodes .identity-recovery[role="alert"]{ background:hsl(var(--warn-weak)); border-color:hsl(var(--warn)/.3); }
+#s-nodes .identity-recovery > p{ flex:1 1 180px; margin:0; }
