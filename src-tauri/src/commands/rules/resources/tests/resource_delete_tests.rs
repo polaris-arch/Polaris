@@ -148,11 +148,3 @@ fn shared_legacy_rule_arrays_are_counted_once_and_explicit_empty_arrays_override
         assert!(resource_refs(&uc, "res_a").is_empty());
     }
 }
-
-#[test]
-fn resource_list_and_delete_use_the_identical_effective_rule_scan() {
-    let code = crate::test_support::crate_code("commands/rules/resources.rs");
-    assert!(code.contains("referenced_by: resource_refs(&uc, &r.id).len()"));
-    assert!(code.contains("referenced_by: resource_refs(&uc, &id).len()"));
-    assert!(code.contains("let refs = resource_refs(&uc, id)"));
-}

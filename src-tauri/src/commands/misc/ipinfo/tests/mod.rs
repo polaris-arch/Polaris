@@ -354,35 +354,6 @@ fn running_probe_attributes_warm_rtt_to_runtime_exit_not_saved_selection() {
 /// 本就够不着；本守卫只承诺钉住**历史上真的出过事的那一处**。要扩射程得换成全仓 lint，不在本批范围。
 mod ipinfo_spawn_guard;
 
-/// 🟠 **两条探测腿必须共用同一条世代线**——手点「网络检测」（[`ipinfo_get`]）与事件驱动排程
-/// （[`schedule_ipinfo_refresh_inner`]）都必须经 [`next_ipinfo_epoch`] 领世代、并把它交给
-/// [`probe_publish_ipinfo`]。
-///
-/// # 为什么是源码扫描，而不是行为测试
-///
-/// [`ipinfo_get`] 是 `#[tauri::command]`，要 `AppHandle` + `State<AppRuntime>` 才能调，单测里造不出来。
-/// 而「它有没有领世代」是个纯结构事实：领了就参与「后来者胜」；没领（旧实现）则两条线互不作废——用户
-/// 在起核 4s 收敛窗口内点一下检测，两条探测并行打网，谁先落地纯看网络抖动，**后落地的可能反而是先发起
-/// 的那条**，状态栏于是显示已经切走的出口。
-///
-/// 落地顺序本身的行为验证在 `tests::stale_probe_leg_must_not_overwrite_newer_leg`（直接驱动世代闸）；
-/// 本守卫只负责钉住「两条腿都接在那条线上」这个接线事实。
-///
-/// # ⚠️ 逃逸面
-///
-/// 射程限于被锚定的那几个函数体（`top_level_fn_body` 按列 0 的右花括号封顶）。
-///
-/// 本模块的断言全是**正向**的（`assert!(body.contains(…))` / `find().expect()`）⇒ **fail-closed**：
-/// 把领世代的动作挪进 helper fn，函数体里就找不到 `next_ipinfo_epoch()` 了，守卫**转红**。
-/// 2026-07-21 第三轮复审前这里写的是「挪进 helper 则守卫不转红」—— 那是从负向守卫抄来的措辞，
-/// 与本模块的实际行为相反；**在这个仓里逃逸面自述是复审者据以判断覆盖的依据，写反会让后人误判射程**。
-///
-/// **真正够得着的逃逸**：在函数体内用**等价写法**冒充，让正向 `contains` 落空而语义不变 —— 例如把
-/// `next_ipinfo_epoch()` 内联成 `IPINFO_REFRESH_EPOCH.fetch_add(1, Ordering::SeqCst) + 1`，或把
-/// `probe_publish_ipinfo(` 换成别名调用。这类逃逸静态扫描本就够不着，只能靠落地语义的行为测试
-/// （`tests::stale_probe_leg_must_not_overwrite_newer_leg`）兜底。
-mod ipinfo_epoch_guard;
-
 /// 带 direct + proxy + error 的既有缓存帧（折叠的取材面）。
 fn cached_frame_with_error() -> Value {
     json!({

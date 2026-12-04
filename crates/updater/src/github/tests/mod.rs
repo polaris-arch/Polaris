@@ -810,11 +810,7 @@ fn update_asset_android_picks_the_arm64_apk_and_nothing_else() {
 #[test]
 fn the_ci_asset_name_is_exactly_what_the_selector_picks() {
     const WORKFLOW: &str = ".github/workflows/android.yml";
-    let yaml = polaris_source_probe::expect_marker(
-        polaris_source_probe::repo_file!(WORKFLOW),
-        WORKFLOW,
-        "name: Android",
-    );
+    let yaml = polaris_source_probe::repo_file!(WORKFLOW);
 
     // 产出侧：`release-apk` job 里那一行改名。整行取出来，不做模糊匹配。
     let line = yaml

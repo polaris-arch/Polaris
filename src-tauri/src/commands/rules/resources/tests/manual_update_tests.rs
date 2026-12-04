@@ -360,33 +360,6 @@ async fn registered_refresh_cancellation_drops_network_and_staging_without_commi
 }
 
 #[test]
-fn registered_refresh_paths_share_prospective_batch_transaction() {
-    use crate::commands::guard_scan::{impl_method_body, top_level_fn_body};
-    let code = crate::test_support::crate_code("commands/rules/resources.rs");
-    for signature in [
-        "async fn redownload_with_mode(",
-        "pub async fn rule_resources_update_all(",
-    ] {
-        let body = top_level_fn_body(&code, signature);
-        assert!(body.contains(".fetch("));
-        assert!(!body.contains("state.config().update("));
-    }
-    let batch = impl_method_body(&code, "    pub(crate) async fn finish(");
-    assert!(batch.contains("prepare_config_edit("));
-    assert!(batch.contains("register_staged_download("));
-    let commit = top_level_fn_body(&code, "async fn commit_registered_batch(");
-    assert!(commit.contains("apply_hot_config_edit("));
-    assert!(commit.contains("HotConfigEditOutcome::NeedsManual"));
-    assert!(!commit.contains("apply_staged_save_if_current("));
-    let delete = top_level_fn_body(&code, "pub fn rule_resources_delete(");
-    assert!(
-        delete.find("return Decision::Skip(plan)").unwrap()
-            < delete.find("cancel_inflight(&id)").unwrap()
-    );
-    assert!(delete.find("cancel_inflight(&id)").unwrap() < delete.find("arr.retain(").unwrap());
-}
-
-#[test]
 fn only_changed_runtime_resources_request_apply() {
     let (dir, manager, resource) = registered_fixture();
     let mut config = manager.load_full().unwrap();

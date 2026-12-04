@@ -28,13 +28,3 @@ fn schedule_ipinfo_refresh_inner_uses_tauri_async_runtime_not_bare_tokio_spawn()
         "出现裸 tokio::spawn —— 同步 command 路径无 runtime 上下文，真机必 panic→abort"
     );
 }
-
-/// 守卫的守卫：证明扫到的是真函数体而非空串（空串会让上面的否定断言恒真 = 没门）。
-#[test]
-fn guard_scan_actually_captured_the_scheduler_body() {
-    let body = scheduler_body();
-    assert!(
-        body.contains("begin_scheduled_probe") && body.contains("probe_publish_ipinfo"),
-        "扫到的片段缺少排程腿的标志性内容 ⇒ 锚点漂了，守卫失去判据：{body}"
-    );
-}

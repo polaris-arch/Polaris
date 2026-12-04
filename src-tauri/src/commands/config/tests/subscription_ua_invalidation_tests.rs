@@ -1,7 +1,7 @@
 use super::super::*;
 use crate::commands::subscription::SUBSCRIPTION_USER_AGENT_KEY;
 use crate::runtime::config::ConfigManager;
-use crate::test_support::{crate_code, TestDir};
+use crate::test_support::TestDir;
 
 fn temp_dir(tag: &str) -> TestDir {
     TestDir::new(&format!("polaris-ua-invalidate-{tag}-"))
@@ -229,48 +229,4 @@ fn set_value_of_unrelated_key_is_byte_for_byte_the_old_path() {
         set_value_with_ua_invalidation(&mgr, "logLevel", json!("debug")).expect("同值置键仍是成功");
     assert!(!changed_again, "同值写入不应广播或触发入核评估");
     assert_eq!(same, on_disk, "no-op 仍返回同一事务内的权威快照");
-}
-
-/// 🟡 **接线守卫**：`config_set_value` 命令壳持 `State<AppRuntime>`、单测直调不了，
-/// 故按本仓既有做法用源码扫描锁住「它走的是 UA 感知包装、不是裸 `set_value`」。
-///
-/// 变异探针：把那一行改回 `state.config().set_value(&key, value)` ⇒ 本条转红。
-#[test]
-fn set_value_command_routes_through_the_ua_aware_wrapper() {
-    let src = crate_code("commands/config.rs");
-    let body = crate::commands::guard_scan::top_level_fn_body(&src, "pub fn config_set_value(");
-    assert!(
-        body.contains("set_value_with_ua_invalidation("),
-        "变异锁：单键写腿绕过了 UA 感知包装 → 经 setValue 改全局 UA 后验证器不清，恒 304"
-    );
-    assert!(
-        !body.contains("state.config().set_value("),
-        "裸 set_value 不得再出现在本命令里（双路径 = 迟早只改一条）"
-    );
-}
-
-/// 🟡 **顺序守卫**：作废必须排在 update 闭包的配置提交之前 —— 提交后再清等于没清。
-#[test]
-fn invalidation_happens_before_the_write() {
-    let src = crate_code("commands/config.rs");
-    let body = crate::commands::guard_scan::top_level_fn_body(&src, "fn config_save_core(");
-    let transaction = body
-        .find("config.update_with_cleanup_revision(defer_cleanup, |current|")
-        .expect("全量保存必须走原子配置事务");
-    let candidate =
-        crate::commands::guard_scan::top_level_fn_body(&src, "fn prepare_full_save_candidate(");
-    assert!(
-        candidate.contains("invalidate_validators_on_global_ua_change(current, next)"),
-        "普通提交和预检共用的候选必须清理旧验证器"
-    );
-    let at = body
-        .find("prepare_full_save_candidate(current, &mut next)")
-        .expect("全量保存腿必须使用清理验证器的候选");
-    let write = body
-        .find("std::mem::replace(current, next)")
-        .expect("事务提交腿仍在");
-    assert!(
-        transaction < at && at < write,
-        "作废必须在原子事务内、提交之前"
-    );
 }

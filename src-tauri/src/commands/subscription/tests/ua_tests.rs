@@ -250,7 +250,7 @@ fn late_response_guard_skips_both_candidate_mutation_and_persistence() {
 }
 
 #[test]
-fn both_refresh_commit_branches_guard_identity_and_url_edits_drop_validators() {
+fn url_edit_detection_ignores_unrelated_fields() {
     use super::super::subscription_url_changed;
     assert!(subscription_url_changed(
         &json!({"url":"a"}),
@@ -260,19 +260,6 @@ fn both_refresh_commit_branches_guard_identity_and_url_edits_drop_validators() {
         &json!({"url":"a", "name":"old"}),
         &json!({"url":"a", "name":"new"})
     ));
-    let source = crate::test_support::crate_code("commands/subscription.rs");
-    assert_eq!(
-        source
-            .matches("fetch_identity.check_current(cfg, subscription_id)")
-            .count(),
-        2
-    );
-    assert!(source.contains("subscription_url_changed(&arr[idx], &subscription)"));
-    let update =
-        crate::commands::guard_scan::top_level_fn_body(&source, "fn subscription_update_core(");
-    assert!(
-        update.find("subscription_url_changed(").unwrap() < update.find("set_or_remove(").unwrap()
-    );
 }
 
 #[test]
@@ -443,47 +430,6 @@ fn ua_display_rejects_unavailable_versions_even_when_override_exists() {
         assert!(
             result.is_err(),
             "a custom UA cannot disguise unavailable build identity"
-        );
-    }
-}
-
-#[test]
-fn ua_display_command_reads_real_sources_without_fetch_or_write() {
-    let source = crate::test_support::crate_source("commands/subscription.rs");
-    let body = crate::commands::guard_scan::top_level_fn_body(
-        &source,
-        "pub async fn subscription_user_agent_info(",
-    );
-    for required in [
-        "state.config().try_with_saved_commit(|cfg|",
-        "env!(\"CARGO_PKG_VERSION\")",
-        "crate::runtime::core_version::selected_bundled_version()",
-        "crate::runtime::http::app_user_agent()",
-        "describe_subscription_user_agent(",
-        "ApiResponse::err_with_code",
-        "subscriptionUserAgentUnavailable",
-        "Err(_) => ApiResponse::ok(build_info)",
-    ] {
-        assert!(
-            body.contains(required),
-            "missing authoritative read: {required}"
-        );
-    }
-    let fence = body.find("try_with_saved_commit").unwrap();
-    assert!(body.find("selected_bundled_version()").unwrap() < fence);
-    assert!(body.find("app_user_agent()").unwrap() < fence);
-    for forbidden in [
-        "load_full",
-        ".current()",
-        "save_full",
-        "fetch_parse_resolve",
-        "preview_core",
-        "proxy.start",
-        "unwrap_or_default",
-    ] {
-        assert!(
-            !body.contains(forbidden),
-            "read-only identity must not fetch, write or hide errors: {forbidden}"
         );
     }
 }

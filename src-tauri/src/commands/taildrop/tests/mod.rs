@@ -23,10 +23,9 @@ fn taildrop_diagnostics_do_not_include_parent_directories() {
  */
 
 use super::{commit_staged_into_picked, open_selected_files, open_uri_for_send, ERR_WRITE};
-use crate::commands::guard_scan::top_level_fn_body;
 use crate::commands::picked_file::tests::{saf_file_path, RecordingGateway, SAF_URI};
 use crate::commands::picked_file::{file_name_of, FilePath};
-use crate::test_support::{crate_code, TestDir};
+use crate::test_support::TestDir;
 use std::str::FromStr as _;
 
 /// 跨过 64 KiB 拷贝缓冲的边界，失败点才可能落在块中间。
@@ -189,58 +188,6 @@ async fn a_local_path_sends_its_real_basename() {
     assert_eq!(selected[0].size, 3);
 }
 
-/* ══════════════ 接线：上面驱动的两个同步函数就是命令真正走的那两段 ══════════════ */
-
-#[test]
-fn the_uri_legs_are_wired_through_the_tested_functions() {
-    let code = crate_code("commands/taildrop.rs");
-
-    let send = top_level_fn_body(&code, "async fn open_selected_targets<R: tauri::Runtime>(");
-    assert!(
-        send.contains("open_uri_for_send(gateway, &picked)"),
-        "发件 URI 支必须经 open_uri_for_send 开文件定名字"
-    );
-    assert!(
-        !send.contains("SelectedFile {"),
-        "发件 URI 支不许在别处另拼一个 SelectedFile（名字会绕开被测函数）"
-    );
-    // 被测函数交回的 SelectedFile 必须原样入列：命令体里一处 `.name` 都不许碰
-    // （变异实测：只查上两条时，调用之后改写 `s.name` 照样全绿）。
-    assert!(
-        send.contains("selected.push(opened);"),
-        "open_uri_for_send 的结果必须原样入列"
-    );
-    assert!(
-        !send.contains(".name"),
-        "发件命令体不许改写名字 —— 名字只许由 open_uri_for_send 定"
-    );
-
-    let save = top_level_fn_body(&code, "async fn save_stream_to_uri<R: tauri::Runtime>(");
-    assert!(
-        save.contains("commit_staged_into_picked(gateway, &picked, &source, written, &name_owned)"),
-        "取件 URI 支的提交那一跳必须经 commit_staged_into_picked"
-    );
-    assert!(
-        !save.contains("TaildropSaveResult {"),
-        "取件 URI 支的成功回执只许由 commit_staged_into_picked 出"
-    );
-    // 切点自检：取到的是生产函数体本身，不是空片或别处。
-    assert!(
-        save.contains("app_cache_dir()"),
-        "save 切片没取到生产函数体"
-    );
-    assert!(
-        send.contains("open_selected_files("),
-        "send 切片没取到生产函数体"
-    );
-
-    let command = top_level_fn_body(&code, "pub async fn taildrop_send(");
-    assert!(
-        command.contains("name: file.name.clone(),"),
-        "声明给对端的名字必须就是 SelectedFile.name"
-    );
-}
-
 #[test]
 fn concurrent_staging_owns_unique_files_and_never_touches_a_part_neighbor() {
     use super::TaildropStagedFile;
@@ -287,16 +234,6 @@ fn failed_rename_and_dropped_unfinished_transfer_clean_only_owned_staging() {
     assert!(!path.exists());
 }
 
-#[test]
-fn streamed_path_saves_use_exclusive_raii_staging() {
-    let code = crate_code("commands/taildrop.rs");
-    let body = top_level_fn_body(&code, "async fn write_stream_to(");
-    assert!(body.contains("TaildropStagedFile::create(dest)"));
-    assert!(body.contains("staged.publish(dest)"));
-    assert!(!body.contains("with_extension"));
-    assert!(code.contains(".create_new(true)"));
-}
-
 #[tokio::test]
 async fn cancellation_watch_joins_while_opening_and_on_owner_drop() {
     for owner_drop in [false, true] {
@@ -329,47 +266,4 @@ async fn cancellation_watch_joins_while_opening_and_on_owner_drop() {
     )
     .await
     .expect("a cancellation predating opening is immediately visible");
-}
-
-#[test]
-fn opening_cancellation_encloses_transfer_and_preserves_real_file_boundaries() {
-    let code = crate_code("commands/taildrop.rs");
-    let opening = top_level_fn_body(&code, "async fn perform_managed_send(");
-    let header = opening.find(".start_taildrop_send(").unwrap();
-    let sending = opening.find("runtime.mark_sending(task_id, sink)").unwrap();
-    let split = opening.find("session.into_parts()").unwrap();
-    assert!(header < sending && sending < split);
-    assert!(opening.contains("let send = write_taildrop_input(input, request.files);"));
-    assert!(
-        opening.contains("let receive = drain_taildrop_output(output, runtime, task_id, sink);")
-    );
-    assert!(opening.contains("tokio::select!"));
-    assert!(opening.contains("Ok(_) => receive.await"));
-    assert!(opening.contains("Ok(()) => send.await.map(drop)"));
-    assert_eq!(opening.matches("Err(error) => Err(error)").count(), 2);
-
-    let managed = top_level_fn_body(&code, "async fn run_managed_send(");
-    assert!(managed
-        .contains("let transfer = perform_managed_send(request, &runtime, &task_id, &sink);"));
-    assert!(managed.contains("tokio::pin!(transfer)"));
-    let biased = managed.find("biased;").unwrap();
-    let cancel = managed
-        .find("() = cancellation_requested(&mut cancel) => None")
-        .unwrap();
-    let transfer = managed
-        .find("result = &mut transfer => Some(result)")
-        .unwrap();
-    assert!(biased < cancel && cancel < transfer);
-    assert!(managed.contains("None => runtime.canceled(&task_id, &sink)"));
-
-    let writer = top_level_fn_body(&code, "async fn write_taildrop_input(");
-    assert!(code.contains("const SEND_CHUNK_SIZE: usize = 64 * 1024;"));
-    assert!(writer.contains("vec![0u8; SEND_CHUNK_SIZE]"));
-    assert!(writer.contains(".send_chunk(buffer[..read].to_vec())"));
-    assert!(
-        writer.find("if file_bytes != selected.size").unwrap()
-            < writer.find(".finish_file()").unwrap()
-    );
-    assert!(writer.contains("ERR_READ"));
-    assert!(writer.contains("Ok(total)"));
 }

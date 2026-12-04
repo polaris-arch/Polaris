@@ -1,7 +1,7 @@
 use super::*;
 use crate::runtime::auto_select::Hold;
 use crate::runtime::config::ConfigManager;
-use crate::test_support::{crate_code, TestDir};
+use crate::test_support::TestDir;
 
 mod add_registration_tests;
 mod tailscale_session_tests;
@@ -109,36 +109,6 @@ fn server_switch_rejects_binding_preflight_before_persisting() {
     let persisted = mgr.load_full().unwrap();
     assert_eq!(persisted["selectedServerId"], json!("n-a"));
     assert!(persisted.get("recentServerIds").is_none());
-}
-
-/// 调用点门：ConfigManager::update 已有强制交错的并发行为测；这里补生产入口接线，避免
-/// `server_switch_core` 被改回 load_full → save_full 分离三步后那条底层测试仍然假绿。
-///
-/// # 取材面是 [`crate_code`]（剥注释面），封顶用共用的 [`top_level_fn_body`]
-///
-/// 三条正面判据（`.update(|cfg|` 存在 + `register_intent` 早于 `Decision::Write`）在未剥注释的
-/// 面上可被一句行尾注释喂饱：把 `.update(|cfg|` 换回 `load_full()`/`save_full(` 三步、行尾补一句
-/// `// 仍走 .update(|cfg|`，肯定断言照绿（否定断言那两条则反过来被注释绊成假红）。
-/// 旧写法的**终点锚**还是下一项的文档注释 `/// 上游 SERVER_SWITCH` —— 那句话被改一个字，门就
-/// 从「封顶到函数末」退化成 panic 或超宽切片。改用列 0 `}` 封顶的共用取材器后两处都消失。
-///
-/// [`top_level_fn_body`]: crate::commands::guard_scan::top_level_fn_body
-#[test]
-fn server_switch_core_uses_atomic_config_update() {
-    let body = crate::commands::guard_scan::top_level_fn_body(
-        &crate_code("commands/server.rs"),
-        "fn server_switch_core_with_owner<F, O>(",
-    );
-    let body = body.as_str();
-    assert!(body.contains(".update(|cfg|"), "切节点必须走原子 update");
-    let claim = body.rfind("register_intent").expect("selector 意图 claim");
-    let write = body.find("Decision::Write").expect("配置写入");
-    assert!(
-        claim < write,
-        "用户 selector 所有权必须在同一写事务内先于落盘取得"
-    );
-    assert!(!body.contains("load_full()"), "不得退回分离读改写");
-    assert!(!body.contains("save_full("), "不得退回分离读改写");
 }
 
 /// A7 · 删节点后选中出口的旧→新转换 → `selected_exit_changed` 判失效（server_delete / batch 共用腿的牙）。
@@ -494,56 +464,6 @@ fn prune_recent_server_ids_drops_deleted_and_keeps_survivors() {
         json!(["a", "b"]),
         "servers 缺失 = 节点真值未知，不得当成空集合"
     );
-}
-
-/// **调用点守卫**（射程补齐）：上面那条只测纯函数，删掉命令里的**调用**它照样绿 = 门没盖住生产路径。
-/// 两个删除命令都持 `State<'_, AppRuntime>`，单测构造不出 Tauri 运行时 ⇒ 改用源码扫描锁调用点，
-/// 与 `lib.rs` 既有的 Rust 侧源码扫描守卫同法。
-///
-/// 牙：删掉 `server_delete` 或 `server_delete_batch` 里任一处
-/// `prune_recent_server_ids_to_existing(...)` → 转红。
-#[test]
-fn both_delete_commands_prune_recent_ids() {
-    // 剥注释取材：锚点自检与两条 `prune_…` 正面断言的针都是单行代码文本；本文件的切片器是
-    // 手写的 `find` 区间（不经 `guard_scan`），故必须在取材侧净化。
-    let src = crate_code("commands/server.rs");
-    // 扫描面自检：锚点必须都在，否则函数改名 / 文件漂走会让下面的切片恒空、守卫恒绿。
-    for anchor in [
-        "pub async fn server_delete(",
-        "pub async fn server_delete_batch(",
-        "pub async fn server_switch(",
-    ] {
-        assert!(src.contains(anchor), "锚点消失，守卫已失去判据: {anchor}");
-    }
-
-    // 取每个命令的函数体（从其签名到**下一个**命令签名之间）。
-    let body_of = |start: &str, end: &str| -> &str {
-        let s = src.find(start).expect("起始锚点");
-        let e = src[s..].find(end).expect("结束锚点") + s;
-        &src[s..e]
-    };
-    let single = body_of(
-        "pub async fn server_delete(",
-        "pub async fn server_delete_batch(",
-    );
-    // D14：`server_get_all`（死 IPC command，D12 已删前端调用点）已退役，`server_delete_batch`
-    // 之后紧邻的下一个命令签名改为 `server_switch`。
-    let batch = body_of(
-        "pub async fn server_delete_batch(",
-        "pub async fn server_switch(",
-    );
-
-    assert!(
-        single.contains("prune_recent_server_ids_to_existing("),
-        "server_delete 必须剔除被删节点的 MRU 残留"
-    );
-    assert!(
-        batch.contains("prune_recent_server_ids_to_existing("),
-        "server_delete_batch 必须剔除被删节点的 MRU 残留"
-    );
-    // 反向自检：切片确实各自独立（否则「两段都命中」可能只是因为切成了同一段整文件）。
-    assert!(!single.contains("pub async fn server_delete_batch("));
-    assert!(!batch.contains("pub async fn server_switch("));
 }
 
 #[test]

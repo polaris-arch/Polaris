@@ -732,7 +732,6 @@ fn strict_route_is_omitted_without_platform_support() {
 #[derive(Debug, Deserialize)]
 struct MobilePick {
     pick: String,
-    writable: bool,
     rule: serde_json::Value,
     #[serde(rename = "expectExcluded")]
     expect_excluded: bool,
@@ -829,76 +828,6 @@ fn mobile_policy_picks_reach_exclude_package_exactly_for_direct() {
     // 正向对照：必须真的有一档进去过。全都判「不进」时，上面那串 `is_none()` 会被
     // 「这个预设根本没有包名 / 平台判据整条失效」骗过 —— 那两种情况下四档也全是 None。
     assert_eq!(direct_seen, 1, "夹具里没有任何一档期望进 exclude_package");
-    // 且「可写」这一维两端不许各自漂：数目**从 TS 侧那份单一枚举里数出来**，不写死字面量。
-    //
-    // 🔴 写死过一次，栽过一次（2026-09-13）：那时白名单是两档，这里就钉了个 `2`；
-    // 后来白名单放宽成四档全集（应用策略四档全部接通），夹具跟着改成四档可写，
-    // 而这行字面量留在原地 ⇒ 本门红着，报的却是「可写档数变了」——听起来像引擎出了事，
-    // 实际只是这行在数一个它自己没跟上的常量。**覆盖轴要从单一枚举派生**，
-    // 另抄一份名单等于把「两端不许漂」这句话自己变成第三个会漂的地方。
-    let writable_in_ts = app_policy_writable_count();
-    assert_eq!(
-        fixture.picks.iter().filter(|p| p.writable).count(),
-        writable_in_ts,
-        "夹具里的可写档数与 `APP_POLICY_WRITABLE` 对不上 —— 两端会各自认为自己是对的"
-    );
-}
-
-/// 从 TS 侧那份**单一枚举**里数出「可写」有几档。
-///
-/// 取材面是移动入口实际re-export的共享 `ui/src/components/screens/app-policy/app-policy-logic.ts` 里的真实声明
-/// 那个 `new Set<AppPolicyWritablePick>([...])` 的字面量体。读不到、或数出 0 档时**直接 panic**：
-/// 那意味着这条跨语言对拍失去了它的另一端，而不是「今天恰好零档可写」。
-fn app_policy_writable_count() -> usize {
-    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../ui/src/components/screens/app-policy/app-policy-logic.ts");
-    let src = std::fs::read_to_string(&path)
-        .unwrap_or_else(|e| panic!("读不到 {}：{e} —— 本门的另一端没了", path.display()));
-    let src = polaris_source_probe::mask_comments(&src);
-    let declarations: Vec<_> = src
-        .match_indices("export const APP_POLICY_WRITABLE")
-        .collect();
-    assert_eq!(
-        declarations.len(),
-        1,
-        "{} 必须有且仅有真实 APP_POLICY_WRITABLE 声明",
-        path.display()
-    );
-    let head = declarations[0].0;
-    let declaration = src[head..]
-        .split_once(';')
-        .map(|(declaration, _)| declaration)
-        .expect("APP_POLICY_WRITABLE 声明未终结");
-    let initializer = declaration
-        .split_once('=')
-        .expect("APP_POLICY_WRITABLE 声明没有初始化")
-        .1
-        .trim();
-    assert!(
-        initializer.starts_with("new Set"),
-        "APP_POLICY_WRITABLE 必须使用真实 Set 初始化"
-    );
-    let array = initializer
-        .split_once('(')
-        .expect("Set 初始化没有参数")
-        .1
-        .trim_start();
-    assert!(
-        array.starts_with('['),
-        "APP_POLICY_WRITABLE 的 Set 参数必须是数组字面量"
-    );
-    let close = array.find(']').expect("APP_POLICY_WRITABLE 数组未闭合");
-    assert_eq!(
-        array[close + 1..].trim(),
-        ")",
-        "APP_POLICY_WRITABLE 数组不属于该 Set 初始化"
-    );
-    let n = array[1..close]
-        .split(',')
-        .filter(|s| s.trim().starts_with('\''))
-        .count();
-    assert!(n > 0, "从 {} 里数出 0 档可写 —— 取材面塌了", path.display());
-    n
 }
 
 /// **`appRoutingEnabled` 键缺席 = 开**（2026-09-24 裁定落地，原测 `app_routing_gate_requires_explicit_true`

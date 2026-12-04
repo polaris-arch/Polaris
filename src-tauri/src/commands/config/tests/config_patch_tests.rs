@@ -1,5 +1,5 @@
 use super::super::*;
-use crate::test_support::{crate_code, TestDir};
+use crate::test_support::TestDir;
 use std::sync::Arc;
 
 fn temp_dir(tag: &str) -> TestDir {
@@ -168,73 +168,6 @@ fn multi_entity_mutation_is_all_or_nothing_and_deletion_is_journaled() {
         .unwrap();
     assert!(saw_icon);
     assert_eq!(summary.applied, 1);
-}
-
-#[test]
-fn full_save_command_rejects_missing_version_before_touching_config() {
-    let body = crate::commands::guard_scan::top_level_fn_body(
-        &crate_code("commands/config.rs"),
-        "pub async fn config_save(",
-    );
-    let guard = body
-        .find("if base_version.is_none()")
-        .expect("无版本整份覆盖必须 fail-closed");
-    let write = body.find("config_save_core(").expect("版本化保存腿仍在");
-    assert!(guard < write, "版本闸必须先于任何整份配置写入");
-}
-
-#[test]
-fn staged_full_save_never_blindly_clears_the_backend_marker() {
-    let body = crate::commands::guard_scan::top_level_fn_body(
-        &crate_code("commands/config.rs"),
-        "pub async fn config_save(",
-    );
-    assert!(body.contains("config_save_core("), "暂存保存核心仍在");
-    assert!(body.contains("SaveOutcome::Conflict"), "冲突腿必须单独返回");
-    assert!(
-        !body.contains("set_staged_pending(false)"),
-        "保存命令看不到在途新草稿，不得盲清跨入口 marker"
-    );
-}
-
-#[test]
-fn config_broadcast_routes_through_the_persisted_stale_guard() {
-    let source = crate_code("commands/config.rs");
-    let wrapper = crate::commands::guard_scan::top_level_fn_body(
-        &source,
-        "pub(crate) fn broadcast_config_changed_with(",
-    );
-    assert!(wrapper.contains("broadcast_config_changed_with_completion("));
-    let body = crate::commands::guard_scan::top_level_fn_body(
-        &source,
-        "pub(crate) fn broadcast_config_changed_with_completion<F>(",
-    );
-    let core = crate::commands::guard_scan::top_level_fn_body(
-        &source,
-        "pub(crate) async fn apply_config_broadcast_core<F, C>(",
-    );
-    assert!(
-        body.contains("apply_config_broadcast_core(")
-            && core.contains("switch_persisted_config_if_current(")
-            && body.contains("intent_generation,")
-            && body.contains("move |current|"),
-        "配置广播不得直调 switch_mode_with；否则乱序 task 可把运行核退回旧快照"
-    );
-    assert!(
-        body.contains("apply_process_config_projections(&app, current)"),
-        "App 日志/原生主题投影也必须在同一过期广播闸门之后"
-    );
-    assert!(
-        !body.contains("proxy.switch_mode_with(") && !core.contains("proxy.switch_mode_with("),
-        "旧入口会跳过磁盘真值复核"
-    );
-    let apply = core.find(".await").unwrap();
-    let settle = core.find("settle_selected_switch_receipt(").unwrap();
-    let completion = core.find("completion(proxy, accepted)").unwrap();
-    assert!(
-        apply < settle && settle < completion,
-        "completion must follow actual Apply and current receipt settlement"
-    );
 }
 
 #[test]

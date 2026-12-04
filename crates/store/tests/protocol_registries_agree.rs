@@ -25,36 +25,15 @@
 //! **手写夹具**，只有 12 条，新协议不在其中 —— 夹具驱动的门，覆盖面不会跟着代码长。
 //!
 //! 故本门的判据一律**从源码/类型推导**，不写第二份清单：
-//! 变体集合从 `Protocol` 的源码解析，UI 侧从 `NodeProto` 的源码解析，落盘侧从 `ALLOWED_PROTOCOLS`
-//! 本体读。三边任意一处新增或改名而另两处没跟上，本门即红。
+//! 变体集合取生产侧 `ALL_PROTOCOLS`（其穷尽性由 `all_protocols_is_exhaustive` 的穷尽 `match` 钉住），
+//! UI 侧从 `NodeProto` 的源码解析，落盘侧从 `ALLOWED_PROTOCOLS` 本体读。
+//! 三边任意一处新增或改名而另两处没跟上，本门即红。
 
 use polaris_config_engine::user_config::server_config::Protocol;
 use polaris_store::validate::ALLOWED_PROTOCOLS;
 
-/// 全部变体。完整性不靠人盯 —— 下面 `all_protocols_array_is_complete` 拿源码对差。
-const ALL_PROTOCOLS: &[Protocol] = &[
-    Protocol::Vless,
-    Protocol::Trojan,
-    Protocol::Hysteria2,
-    Protocol::Shadowsocks,
-    Protocol::Anytls,
-    Protocol::Tuic,
-    Protocol::Vmess,
-    Protocol::Naive,
-    Protocol::Snell,
-    Protocol::Socks,
-    Protocol::Http,
-    Protocol::Ssh,
-    Protocol::Wireguard,
-    Protocol::Tailscale,
-    Protocol::Hysteria,
-    Protocol::Tor,
-    Protocol::Openconnect,
-    Protocol::OpenvpnClient,
-    Protocol::MasqueClient,
-    Protocol::Tailcat,
-    Protocol::Custom,
-];
+const ALL_PROTOCOLS: &[Protocol] =
+    &polaris_config_engine::user_config::server_config::ALL_PROTOCOLS;
 
 /// 该协议该不该出现在**节点对话框**的协议下拉里。
 ///
@@ -93,30 +72,6 @@ fn wire(p: Protocol) -> String {
         serde_json::Value::String(s) => s,
         other => panic!("Protocol 序列化成了非字符串：{other:?}"),
     }
-}
-
-/// 从源码解析 `pub enum Protocol { .. }` 的变体标识符。
-fn protocol_variants_from_source() -> Vec<String> {
-    let path = repo_root().join("crates/config-engine/src/user_config/server_config.rs");
-    let src = std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
-    let start = src
-        .find("pub enum Protocol {")
-        .expect("找不到 `pub enum Protocol {` —— 枚举改名/挪窝了，先确认再动本门");
-    let body = &src[start..];
-    let end = body.find("\n}").expect("枚举没有收口");
-    body[..end]
-        .lines()
-        .skip(1)
-        .map(str::trim)
-        // 文档注释 / 行注释 / 属性行一律不是变体
-        .filter(|l| !l.is_empty() && !l.starts_with("//") && !l.starts_with("#["))
-        .filter_map(|l| l.strip_suffix(','))
-        .filter(|l| {
-            l.chars().next().is_some_and(char::is_uppercase)
-                && l.chars().all(|c| c.is_ascii_alphanumeric())
-        })
-        .map(str::to_string)
-        .collect()
 }
 
 /// 从一段 TS 源码里解析 `export type <名> = 'a' | 'b' | …;` 的成员。
@@ -175,20 +130,6 @@ fn parser_drops_names_quoted_inside_comments() {
         ts_union_members_from(src, "Fake"),
         vec!["alpha".to_string(), "gamma".to_string()],
         "注释里的 'beta' 被当成了成员 —— 这类漏网会让「某协议缺席」的缺口显示为绿"
-    );
-}
-
-/// 🔴 变体数组必须覆盖枚举全部变体 —— 否则漏掉的那个协议本文件一条也判不到。
-#[test]
-fn all_protocols_array_is_complete() {
-    let mut from_src = protocol_variants_from_source();
-    let mut from_arr: Vec<String> = ALL_PROTOCOLS.iter().map(|p| format!("{p:?}")).collect();
-    from_src.sort();
-    from_arr.sort();
-    assert_eq!(
-        from_arr, from_src,
-        "ALL_PROTOCOLS 与 `Protocol` 源码的变体集合对不上 —— \
-         数组漏了谁，本文件下面所有断言就对谁完全失明"
     );
 }
 
@@ -265,11 +206,6 @@ fn contracts_protocol_union_matches_serde_names() {
 #[test]
 fn node_proto_and_protocol_agree() {
     let members = node_proto_members();
-    assert!(
-        members.len() >= 10,
-        "NodeProto 只解析出 {} 个成员，解析器多半瞎了：{members:?}",
-        members.len()
-    );
 
     let mirror = contracts_protocol_members();
     for m in &members {

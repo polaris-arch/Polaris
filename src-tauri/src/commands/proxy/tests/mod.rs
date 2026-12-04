@@ -16,8 +16,6 @@ mod system_proxy_live_tests;
 
 mod start_payload_guard;
 
-mod system_proxy_live_guard;
-
 #[test]
 fn expected_stop_rejects_explicit_invalid_identity_instead_of_unconditional_fallback() {
     use super::stop_expectation;

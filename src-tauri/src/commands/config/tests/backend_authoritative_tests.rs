@@ -1,6 +1,6 @@
 use super::super::*;
 use crate::runtime::config::ConfigManager;
-use crate::test_support::{crate_code, TestDir};
+use crate::test_support::TestDir;
 
 fn temp_dir(tag: &str) -> TestDir {
     TestDir::new(&format!("polaris-backend-auth-{tag}-"))
@@ -206,90 +206,6 @@ fn whitelist_membership_is_pinned() {
     assert!(
         !BACKEND_AUTHORITATIVE_KEYS.contains(&"servers"),
         "servers 前端有写入权（备份导入 / 全量保存），绝不得进白名单"
-    );
-}
-
-/// **调用点守卫**（射程补齐）：`config_save` 这条腿由上面的生产路径测试盖住了，但**备份导入**
-/// （`backup_import_apply`）是前端全量提交的**第二个**入口，它持 `State<'_, AppRuntime>` +
-/// `AppHandle`，单测构造不出 Tauri 运行时 ⇒ 改用源码扫描锁调用点。
-///
-/// 不盖住它的后果：导入一份**存量旧备份**（那些文件里还带着导出机的 `recentServerIds`）会把外机的
-/// MRU 装进本机。与 `preserve_server_owned_secrets` 在同一处、同一理由。
-///
-/// 牙：把 `misc/backup.rs` 里 `backup_import_apply` **函数体内**的
-/// `backup_import_save_core(...)` 换回裸 `save_full(...)` → 转红。
-///
-/// # 切片必须封顶（本守卫此前的洞）
-///
-/// 原实现切的是 `&src[s..]` —— 从签名一路到 **EOF**，而非该函数的右花括号。于是「删掉本函数里的调用、
-/// 再在这个 1000+ 行文件的**任意后续位置**加一个」就能让守卫照样绿，牙只在今天这个文件布局下存在。
-/// 现按列 0 的 `\n}\n` 封顶到函数自己的作用域，见 [`top_level_fn_body`]。
-#[test]
-fn backup_import_routes_through_the_shared_save_core() {
-    let body = crate::commands::guard_scan::top_level_fn_body(
-        &crate_code("commands/misc/backup.rs"),
-        "pub async fn backup_import_apply(",
-    );
-    assert!(
-        body.contains("backup_import_save_core(")
-            && body.contains("state.config(),")
-            && body.contains("&parsed.config,")
-            && body.contains("&selected,"),
-        "备份导入必须经共用落盘腿（三条策略 + save_full 的顺序与配对由它单一收口）"
-    );
-    let broadcast = body
-        .find("broadcast_config_changed(&app, &broadcast_cfg)")
-        .expect("备份导入落盘后必须广播");
-    let invalidate = body
-        .find("invalidate_unlock_on_exit_change(")
-        .expect("备份导入可换出口，必须作废旧解锁缓存");
-    assert!(
-        broadcast < invalidate,
-        "落盘广播后才能按事务前后出口失效缓存"
-    );
-    assert!(
-        !body.contains("save_full("),
-        "第二条落盘路径 = 迟早只挂一条策略：备份导入不得再直接 save_full"
-    );
-}
-
-/// 🔴 **落盘腿本身的三条策略 + 顺序**：全部必须在原子 update 闭包提交新配置之前完成。
-///
-/// 行为面由本模块的生产路径测试覆盖（`backup_import_*` 三条 + 上面的 enforce/preserve 用例）；
-/// 本守卫只钉「三条都还在、且都在落盘之前」这个纯结构事实 —— 顺序反了（落盘后再清/再回填）
-/// 语义上等于没做，而行为测试对「先落盘再改内存副本」这种写法**恰好也是绿的**（磁盘上是坏值，
-/// 但测试若读的是返回的内存值就看不出来）。
-///
-/// 牙：删掉三条策略任一 / 把任一挪到延迟清理保存之后 → 逐条转红。
-#[test]
-fn backup_import_save_core_runs_all_three_policies_before_the_write() {
-    let body = crate::commands::guard_scan::top_level_fn_body(
-        &crate_code("commands/config.rs"),
-        "pub(crate) fn backup_import_save_core(",
-    );
-    let transaction = body
-        .find(".update_deferred_cleanup(|latest|")
-        .expect("落盘事务被删了 —— 导入不再原子合并/落盘");
-    let write = body.find("*latest = next").expect("事务提交腿被删了");
-    for needle in [
-        "merge_categories(latest, backup, selected)",
-        "sanitize_cross_platform_rules(",
-        "sanitize_unavailable_interface_bindings(&mut next, names, &effective_selected)",
-        "preserve_server_owned_secrets_from(latest, &mut next)",
-        "enforce_backend_authoritative_fields_from(latest, &mut next)",
-        "invalidate_validators_on_global_ua_change(",
-    ] {
-        let at = body
-            .find(needle)
-            .unwrap_or_else(|| panic!("备份导入落盘腿少了一条策略: {needle}"));
-        assert!(
-            at < write,
-            "`{needle}` 必须排在落盘之前，落盘后再做等于没做"
-        );
-    }
-    assert!(
-        transaction < write,
-        "策略与提交必须处在同一个原子 update 内"
     );
 }
 

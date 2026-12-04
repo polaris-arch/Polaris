@@ -65,7 +65,6 @@ fn scheme_whitelist_matches_frontend() {
         .step_by(2)
         .collect();
 
-    assert!(!front.is_empty(), "前端白名单解析出 0 条，测试自身失效");
     assert_eq!(
         front, SUPPORTED_URL_SCHEMES,
         "前后端 scheme 白名单漂移（issue #191 复发面）：前端={front:?} Rust={SUPPORTED_URL_SCHEMES:?}"

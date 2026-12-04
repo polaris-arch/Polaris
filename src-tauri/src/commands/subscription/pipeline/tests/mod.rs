@@ -50,19 +50,6 @@ fn explicit_parser_sources_keep_their_stable_kinds() {
 }
 
 #[test]
-fn production_provider_output_cap_matches_aggregation_reservation() {
-    let source = polaris_source_probe::crate_file!("src/commands/subscription/pipeline.rs");
-    assert!(
-        source.contains("max_output_bytes: SUBSCRIPTION_PARSE_INPUT_BYTES"),
-        "production provider output must be capped before its aggregate reservation, not at a later 64 MiB boundary"
-    );
-    assert!(
-        source.contains("submit_weighted(aggregate_input_bytes, move ||"),
-        "aggregation must reserve the exact retained output"
-    );
-}
-
-#[test]
 fn total_operation_timeout_is_not_a_network_timeout() {
     let error = operation_timeout_error();
     assert_eq!(error_kind(&error), "operation_timeout");

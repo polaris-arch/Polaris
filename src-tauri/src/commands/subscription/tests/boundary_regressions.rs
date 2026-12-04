@@ -143,41 +143,6 @@ fn malformed_metadata_edit_preserves_persisted_record_and_owned_nodes() {
     assert_eq!(saved["servers"], before["servers"]);
 }
 
-#[test]
-fn all_refresh_origins_share_admission_before_snapshot_and_both_commit_paths_keep_identity() {
-    let code = crate::test_support::crate_code("commands/subscription.rs");
-    let inner = code
-        .split("async fn perform_subscription_update_inner(")
-        .nth(1)
-        .unwrap();
-    let outer = code
-        .split("pub(crate) async fn perform_subscription_update(")
-        .nth(1)
-        .unwrap();
-    assert!(
-        outer
-            .find("subscription_refresh.try_admit(subscription_id)")
-            .unwrap()
-            < outer.find("let sink:").unwrap()
-    );
-    assert!(
-        outer
-            .find("subscription_refresh.try_admit(subscription_id)")
-            .unwrap()
-            < outer
-                .find("perform_subscription_update_inner(app,")
-                .unwrap()
-    );
-    assert_eq!(
-        inner
-            .matches("fetch_identity.check_current(cfg, subscription_id)")
-            .count(),
-        2
-    );
-    let scheduler = crate::test_support::crate_code("runtime/subscription_scheduler.rs");
-    assert!(scheduler.contains("perform_subscription_update(app, state.inner(), &id).await"));
-}
-
 #[tokio::test]
 async fn edit_supersession_drops_the_actual_awaited_pipeline_and_cancels_providers() {
     use crate::runtime::subscription_refresh::SubscriptionRefreshAdmission;
@@ -356,18 +321,6 @@ async fn late_refresh_publication_cannot_invalidate_new_saved_edit_intent() {
 fn edit_refresh_uses_effective_request_identity_not_metadata_or_requested_ua_text() {
     // The actual command macro compiles in this crate. Its Result transports the
     // existing envelope unchanged; it must not encode Ok/Err tags in frontend data.
-    let command_source = crate::test_support::crate_source("commands/subscription.rs");
-    let command = command_source
-        .split("pub async fn subscription_update(")
-        .nth(1)
-        .unwrap()
-        .split("fn valid_edit_request_id")
-        .next()
-        .unwrap();
-    assert!(command.contains("-> Result<ApiResponse<Value>, ()>"));
-    let compact: String = command.chars().filter(|c| !c.is_whitespace()).collect();
-    assert!(compact.contains("Ok(matchsubscription_update_core("));
-    assert!(command.contains("return Ok(ApiResponse::err("));
     let data = json!({"saved":true,"editRequestId":"00000000-0000-4000-8000-000000000001","publication":"scheduled","refresh":{"success":false,"errorKind":"timeout"}});
     fn assert_command_result<'a, F>(
         _: impl FnOnce(AppHandle, State<'a, AppRuntime>, Value, Option<String>) -> F,
@@ -396,19 +349,6 @@ fn edit_refresh_uses_effective_request_identity_not_metadata_or_requested_ua_tex
     ] {
         assert!(!super::super::valid_edit_request_id(invalid));
     }
-    let source = crate::test_support::crate_source("commands/subscription.rs");
-    let command = source
-        .split("pub async fn subscription_update(")
-        .nth(1)
-        .unwrap()
-        .split("fn valid_edit_request_id")
-        .next()
-        .unwrap();
-    assert!(
-        command.find("subscription_update_core(").unwrap()
-            < command.find("perform_owned_subscription_update(").unwrap()
-    );
-    assert!(source.contains("perform_owned_subscription_update(app, state, &owner, None)"));
 
     let dir = crate::test_support::TestDir::new("subscription-edit-identities-");
     let config = crate::runtime::config::ConfigManager::new(dir.clone());

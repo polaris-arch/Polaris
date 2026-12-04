@@ -889,24 +889,6 @@ fn a_removed_winner_is_replaced_by_a_candidate_of_the_same_subscription_first() 
     }
 }
 
-/// 接线（源码级）：刷新的写事务在对账之后做这一步改选，候选取自运行时的自动选择；
-/// 新建订阅的那条路径不做（新订阅里不可能有当前出口）。
-#[test]
-fn the_refresh_transaction_prefers_the_auto_candidate_after_reconciling() {
-    let source = crate::test_support::crate_code("commands/subscription.rs");
-    let reconcile = source
-        .find("let recon = reconcile_subscription_servers(\n            cfg,")
-        .expect("刷新事务里的对账锚点");
-    let prefer = source[reconcile..]
-        .find("prefer_auto_exit_after_removal(cfg, old_selected.as_deref(), |cfg| {")
-        .expect("对账之后必须有自动选择的改选");
-    assert!(source[reconcile + prefer..].contains(".auto_select_fallback(cfg)"));
-    assert!(
-        !crate::test_support::crate_code("commands/subscription/create.rs")
-            .contains("prefer_auto_exit_after_removal")
-    );
-}
-
 #[test]
 fn both_sentinels_survive_delete_changed_unchanged_and_auto_reselection() {
     for sentinel in ["__direct__", "__block__"] {

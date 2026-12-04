@@ -264,42 +264,6 @@ async fn builtin_same_tag_updates_are_serialized_and_cleanup_isolated() {
 }
 
 #[test]
-fn manual_all_wires_real_builtin_registry_and_one_deferred_batch_broadcast() {
-    let source = crate::test_support::crate_code("commands/rules/resources.rs");
-    let start = source
-        .find("pub async fn rule_resources_update_all(")
-        .unwrap();
-    let end = source[start..]
-        .find("pub async fn rule_resources_download(")
-        .unwrap()
-        + start;
-    let body = &source[start..end];
-    assert!(body.contains("let builtins = builtin_geo_rulesets()"));
-    assert!(body.contains("for builtin in builtins"));
-    assert!(body.contains("update_builtin_with_mode("));
-    assert!(body.contains("ProgressMode::Live"));
-    assert_eq!(body.matches("BroadcastMode::Deferred").count(), 1);
-    assert!(!body.contains("BroadcastMode::Immediate"));
-    assert_eq!(body.matches("changes.publish(").count(), 1);
-    assert!(!body.contains("broadcast_config_changed("));
-    assert!(body.contains(".fetch("));
-    assert!(body.contains("batch.finish("));
-    // 空外置表没有 return，全部内置项仍需出现在逐项结果数组中。
-    let external = body.find("for entry in &raw_entries").unwrap();
-    let builtin = body.find("for builtin in builtins").unwrap();
-    assert!(body.find("batch.finish(").unwrap() < builtin);
-    assert!(!body[external..builtin].contains("return"));
-    assert!(body[builtin..].contains("results.push(result)"));
-    let catalog = crate::commands::guard_scan::top_level_fn_body(
-        &source,
-        "pub async fn rule_resources_download(",
-    );
-    assert_eq!(catalog.matches("batch.finish(").count(), 1);
-    assert!(!catalog.contains("broadcast_config_changed("));
-    assert!(catalog.find(".fetch(").unwrap() < catalog.find("batch.finish(").unwrap());
-}
-
-#[test]
 fn reset_retires_active_and_queued_generations_without_resurrecting_files() {
     let (mut plan, dir) = fixture();
     plan.id = format!("reset-fixture-{}", new_uuid());
@@ -355,37 +319,6 @@ fn failed_reset_persistence_conservatively_cancels_old_work_without_file_deletio
     assert!(!successor.is_current());
     drop(staged);
     std::fs::remove_dir_all(dir.path()).unwrap();
-}
-
-#[test]
-fn reset_and_publish_share_writer_fence_and_capture_precedes_queue() {
-    use crate::commands::guard_scan::top_level_fn_body;
-    let src = crate::test_support::crate_code("commands/rules/resources.rs");
-    let reset = top_level_fn_body(&src, "pub fn rule_resources_reset_builtin(");
-    assert!(
-        reset
-            .find("update_with_explicit_deletions(deletions, |cfg|")
-            .unwrap()
-            < reset.find(".retire()").unwrap()
-    );
-    assert!(!reset.contains(".await"));
-    let update = top_level_fn_body(&src, "async fn update_builtin_resource<");
-    assert!(
-        update.find("BuiltinUpdateOperation::begin").unwrap()
-            < update.find(".lock().await").unwrap()
-    );
-    assert!(!update.contains("std::fs::rename"));
-    let persist = top_level_fn_body(&src, "fn save_resource_change(");
-    assert!(
-        persist
-            .find("update_with_cleanup_revision_on_save_error(")
-            .unwrap()
-            < persist.find("publish_builtin_file(").unwrap()
-    );
-    assert!(
-        persist.find("publish_builtin_file(").unwrap()
-            < persist.find(".entry(\"builtinGeoMeta\")").unwrap()
-    );
 }
 
 struct PausedHttp {

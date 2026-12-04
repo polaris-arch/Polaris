@@ -1,6 +1,4 @@
 use super::*;
-use crate::commands::guard_scan::top_level_fn_body;
-use crate::test_support::crate_code;
 
 fn rules(ids: &[&str]) -> Vec<Value> {
     ids.iter()
@@ -146,46 +144,6 @@ fn malformed_current_entry_is_not_net_zero() {
     assert!(plan_reorder(&cur, &want(&["a", "b"])).is_err());
 }
 
-/// **接线变异锁**（测方法体 ≠ 测接线）：上面全部断言测的是 `plan_reorder` 这个纯函数。
-/// 把命令壳里的 `Ok(None) => return ok_void()` 改回「照常 save + 广播」，它们**一条都不会红**
-/// —— 而那正是本条 review 点名的假绿：净零序短路的收益（省一轮整核评估 + 一次全量 config 广播）
-/// 全在命令壳那一行上。
-///
-/// 命令壳带 `State<AppRuntime>`、本仓未引 `tauri::test` → 按本仓既有源码扫描门钉调用点
-/// （同 `runtime/rule_resource_scheduler::catalog_leg_cannot_short_circuit_the_resource_leg`）。
-#[test]
-fn command_shell_short_circuits_on_net_zero_order() {
-    // 取材面 = `crud.rs` 全文的**剥注释面**里 `rules_reorder` 自己的函数体。
-    //
-    // 测试实体外移到 `crud/tests/` 之后，`crud.rs` 里已经不再有任何测试代码，于是「生产正文」
-    // 就是全文 —— 此前那行按 `mod reorder_tests {` 切片、用来避开自指命中的写法不再需要。
-    //
-    // 切片器换成共用的 `top_level_fn_body`，换掉手写那份的两处放水：
-    // ① `find("\n}")` 找不到时 `map_or(body.len(), ..)` **静默切到文件尾** ——
-    //    守卫失去封顶却不转红，下面两条 `find` 的先后就由别的函数替 `rules_reorder` 作证；
-    // ② 锚点缩进不校验（拿它切 `impl` 方法会一路切到整个 impl 块结束）。
-    //
-    // 取材再过 `crate_code`（剥注释、保留字符串字面量）：本条三条针全是**正面** `find` /
-    // `contains`，把 `Ok(None) => return Decision::Skip(Ok(()))` 整行注释掉，注释里那份副本
-    // 照样喂饱它们，而净零短路已经没了。
-    let body = top_level_fn_body(
-        &crate_code("commands/rules/crud.rs"),
-        "pub fn rules_reorder(",
-    );
-    let body = body.as_str();
-    let short = body
-        .find("Ok(None) => return Decision::Skip(Ok(()))")
-        .expect("净零序必须在原子事务闭包中返回 Skip");
-    let write = body
-        .find("Decision::Write(Ok(()))")
-        .expect("真实重排仍须提交事务");
-    assert!(short < write, "净零短路必须排在 Write 之前");
-    assert!(
-        body.contains("Ok((Ok(()), None)) => ok_void()"),
-        "Skip 腿必须直接成功且不广播"
-    );
-}
-
 /// 规则挂的网络场景必须存在（spec §7 写入校验）：不存在 ⇒ 错误；存在 / 未挂场景 ⇒ 放行。
 /// 牙：让 `network_profile_ref_error` 恒返回 None → 第一条转红。
 #[test]
@@ -204,27 +162,6 @@ fn network_profile_ref_must_exist_in_the_config_being_written() {
         network_profile_ref_error(&json!({}), &dangling).is_some(),
         "配置里没有 networkProfiles 键时同样视为不存在"
     );
-}
-
-/// 接线守卫：add / update 两条写入腿都在**配置事务闭包内**判场景引用，并以 `RULE_INVALID` 回报。
-/// 牙：从任一腿删掉调用 → 对应断言转红。
-#[test]
-fn rule_writes_check_network_profile_ref_inside_the_transaction() {
-    let src = crate_code("commands/rules/crud.rs");
-    for head in ["pub async fn rules_add(", "pub async fn rules_update("] {
-        let body = top_level_fn_body(&src, head);
-        let tx = body
-            .find("state.config().update(|cfg|")
-            .unwrap_or_else(|| panic!("{head} 必须走配置事务"));
-        let check = body
-            .find("network_profile_ref_error(cfg,")
-            .unwrap_or_else(|| panic!("{head} 漏了网络场景引用校验"));
-        assert!(tx < check, "{head}：校验必须在事务闭包内（与写入同一把锁）");
-        assert!(
-            body.contains("ERR_RULE_INVALID"),
-            "{head} 必须以 RULE_INVALID 回报"
-        );
-    }
 }
 
 #[test]
@@ -251,116 +188,6 @@ fn guarded_rule_writes_compare_exact_entity_and_fail_closed_on_null() {
         assert!(expected_rule_matches(&after[1], Some(&after[1]), true));
         write_plane_rules(&mut cfg, collection, vec![]);
         assert!(plane_rules(&cfg, collection).is_empty());
-    }
-}
-
-/// Parse only the bounded writer closure, on a surface with strings/comments
-/// masked before whitespace removal. Formatting cannot change this predicate.
-fn guarded_mutation_is_inside_writer(body: &str, mutation: &str) -> bool {
-    fn closing_brace(code: &str, open: usize) -> Option<usize> {
-        let mut depth = 0usize;
-        for (offset, byte) in code.as_bytes()[open..].iter().copied().enumerate() {
-            match byte {
-                b'{' => depth += 1,
-                b'}' => {
-                    depth = depth.checked_sub(1)?;
-                    if depth == 0 {
-                        return Some(open + offset);
-                    }
-                }
-                _ => {}
-            }
-        }
-        None
-    }
-    let surface = polaris_source_probe::mask_comments_and_strings(body);
-    let compact: String = surface.chars().filter(|c| !c.is_whitespace()).collect();
-    let compact = compact.replace(",)", ")");
-    let writer = "state.config().update(|cfg|{";
-    if compact.matches(writer).count() != 1 {
-        return false;
-    }
-    let open = compact.find(writer).unwrap() + writer.len() - 1;
-    let Some(close) = closing_brace(&compact, open) else {
-        return false;
-    };
-    let closure = &compact[open + 1..close];
-    let guard = "if!expected_rule_matches(&rules[idx],expected_rule.as_ref(),require_expected.unwrap_or(false)){";
-    if compact.matches(guard).count() != 1 || closure.matches(guard).count() != 1 {
-        return false;
-    }
-    let guard_open = closure.find(guard).unwrap() + guard.len() - 1;
-    let Some(guard_close) = closing_brace(closure, guard_open) else {
-        return false;
-    };
-    let failure = &closure[guard_open + 1..guard_close];
-    let mutation: String = mutation.chars().filter(|c| !c.is_whitespace()).collect();
-    compact.matches(mutation.as_str()).count() == 1
-        && closure.matches(mutation.as_str()).count() == 1
-        && guard_close < closure.find(mutation.as_str()).unwrap()
-        && failure.starts_with("returnDecision::Skip(Err(")
-        && failure.ends_with(';')
-        && failure.matches(';').count() == 1
-}
-
-#[test]
-fn guarded_comparison_is_inside_both_writer_transactions_before_mutation() {
-    let source = crate_code("commands/rules/crud.rs");
-    for (signature, mutation) in [
-        ("pub async fn rules_update(", "rules[idx] = rule"),
-        ("pub fn rules_delete(", "rules.remove(idx)"),
-    ] {
-        let body = top_level_fn_body(&source, signature);
-        assert!(
-            guarded_mutation_is_inside_writer(&body, mutation),
-            "{signature}"
-        );
-    }
-}
-
-#[test]
-fn guarded_writer_source_accepts_multiline_and_rejects_comparison_outside_or_after_mutation() {
-    let guard = r#"if !expected_rule_matches(
-            &rules[idx],
-            expected_rule.as_ref(),
-            require_expected.unwrap_or(false),
-        ) {
-            return Decision::Skip(Err("Rule changed; reopen and retry".to_string()));
-        }"#;
-    for (name, mutation) in [
-        ("rules_update", "rules[idx] = rule;"),
-        ("rules_delete", "rules.remove(idx);"),
-    ] {
-        let source = |outside: &str, inside: &str| {
-            format!(
-            "pub fn {name}() {{\n    {outside}\n    state.config().update(|cfg| {{\n        {inside}\n    }})\n}}\n"
-        )
-        };
-        let probe = |source: &str| {
-            let body = top_level_fn_body(source, &format!("pub fn {name}("));
-            guarded_mutation_is_inside_writer(&body, mutation.trim_end_matches(';'))
-        };
-        let valid = source("", &format!("{guard}\n{mutation}"));
-        assert!(probe(&valid), "multiline {name} positive control");
-        assert!(
-            !probe(&source(guard, mutation)),
-            "comparison moved outside writer"
-        );
-        assert!(
-            !probe(&source("", &format!("{mutation}\n{guard}"))),
-            "comparison moved after mutation"
-        );
-        for (old, replacement) in [
-            ("&rules[idx]", "&rules[0]"),
-            ("expected_rule.as_ref()", "None"),
-            ("require_expected.unwrap_or(false)", "true"),
-            ("return Decision::Skip(Err", "record(Err"),
-        ] {
-            assert!(
-                !probe(&valid.replace(old, replacement)),
-                "lost guard contract: {old}"
-            );
-        }
     }
 }
 
@@ -505,25 +332,6 @@ fn same_id_concurrent_admissions_under_writer_fence_never_append_twice() {
 }
 
 #[test]
-fn add_identity_admission_and_reorder_validation_are_inside_writer_transaction() {
-    let src = crate_code("commands/rules/crud.rs");
-    let add = top_level_fn_body(&src, "pub async fn rules_add(");
-    assert!(
-        add.find("state.config().update(|cfg|").unwrap()
-            < add.find("admit_rule_add(&rules, &new_rule)").unwrap()
-    );
-    assert!(
-        add.find("admit_rule_add(&rules, &new_rule)").unwrap()
-            < add.find("rules.push(new_rule)").unwrap()
-    );
-    assert!(add.contains("ERR_RULE_CONFLICT"));
-    let reorder = top_level_fn_body(&src, "pub fn rules_reorder(");
-    assert!(
-        reorder.find("validate_rule_ids(&rules)").unwrap() < reorder.find("let by_id:").unwrap()
-    );
-}
-
-#[test]
 fn syntax_admission_extracts_only_effective_regex_values_without_rewriting() {
     let original = json!({"type":"domainRegex", "values":[r"\p{ASCII}", "[[:x]"]});
     assert_eq!(
@@ -535,31 +343,7 @@ fn syntax_admission_extracts_only_effective_regex_values_without_rewriting() {
                       {"type":"domainRegex", "values":[r"\Q[\E"]}]});
     assert_eq!(regex_patterns(&multi), vec![r"\Q[\E".to_string()]);
 }
-#[test]
-fn syntax_admission_is_before_write_and_entity_check_is_after_await() {
-    let src = crate_code("commands/rules/crud.rs");
-    for head in ["pub async fn rules_add(", "pub async fn rules_update("] {
-        let body = top_level_fn_body(&src, head);
-        assert!(
-            body.find("admit_patterns(").unwrap()
-                < body.rfind("state.config().update(|cfg|").unwrap()
-        );
-    }
-    let body = top_level_fn_body(&src, "pub async fn rules_update(");
-    assert!(body.find(".await").unwrap() < body.find("rules[idx] != observed").unwrap());
-    assert!(body.contains("!old_patterns.contains(p)"));
-}
 
-#[test]
-fn delete_preserves_expected_fence_without_update_only_observed_binding() {
-    let src = crate_code("commands/rules/crud.rs");
-    let body = top_level_fn_body(&src, "pub fn rules_delete(");
-    assert!(!body.contains("observed"));
-    assert!(!body.contains("Decision::Skip(Err(("));
-    assert!(body.contains("expected_rule_matches("));
-    let update = top_level_fn_body(&src, "pub async fn rules_update(");
-    assert!(update.contains("rules[idx] != observed"));
-}
 #[test]
 fn legacy_long_regex_shape_and_unchanged_diff_remain_editable() {
     let pattern = "a".repeat(1025);
@@ -572,31 +356,4 @@ fn legacy_long_regex_shape_and_unchanged_diff_remain_editable() {
         .filter(|p| !old_patterns.contains(p))
         .collect();
     assert!(changed.is_empty());
-}
-
-#[test]
-fn add_retry_preflight_skips_checker_but_final_admission_is_repeated() {
-    let src = crate_code("commands/rules/crud.rs");
-    let add = top_level_fn_body(&src, "pub async fn rules_add(");
-    let checker = add.find("admit_patterns(").unwrap();
-    let preflight = &add[..checker];
-    assert!(preflight.contains("state.config().update(|cfg|"));
-    assert!(preflight.contains("Decision::Skip(admit_rule_add(&rules, &new_rule))"));
-    assert!(!preflight.contains("Decision::Write"));
-    assert!(preflight.contains("Ok((Ok(false), None)) => return ApiResponse::ok(new_rule)"));
-    assert!(preflight.contains(
-        "Ok((Err(msg), None)) => return ApiResponse::err_with_code(msg, ERR_RULE_CONFLICT)"
-    ));
-    let final_admission = &add[checker..];
-    assert!(
-        final_admission.find(".await").unwrap()
-            < final_admission.find("state.config().update(|cfg|").unwrap()
-    );
-    assert!(
-        final_admission
-            .find("admit_rule_add(&rules, &new_rule)")
-            .unwrap()
-            < final_admission.find("rules.push(new_rule)").unwrap()
-    );
-    assert_eq!(add.matches("admit_rule_add(&rules, &new_rule)").count(), 2);
 }

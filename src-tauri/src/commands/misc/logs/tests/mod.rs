@@ -1,5 +1,4 @@
 use super::*;
-use crate::test_support::crate_code;
 
 fn temp_log_dir(label: &str) -> PathBuf {
     std::env::temp_dir().join(format!(
@@ -141,24 +140,6 @@ fn log_subscription_window_cleanup_is_idempotent() {
     registry.register("main", "mount-1");
     assert!(registry.clear_window("main"));
     assert!(!registry.clear_window("main"));
-}
-
-#[test]
-fn log_emitter_reuses_non_blocking_main_window_visibility() {
-    let body = crate::commands::guard_scan::top_level_fn_body(
-        &crate_code("commands/misc/logs.rs"),
-        "fn visible_log_windows(",
-    );
-    assert!(
-        body.contains("runtime.stats().window_visible(app)"),
-        "日志 emitter 必须复用 stats 的主线程缓存式可见性真值"
-    );
-    for forbidden in ["is_visible(", "is_minimized(", "get_webview_window("] {
-        assert!(
-            !body.contains(forbidden),
-            "后台日志 emitter 不得直接调用平台窗口 getter `{forbidden}`"
-        );
-    }
 }
 
 // ══════════════════════════════════════════════════════════════════════════

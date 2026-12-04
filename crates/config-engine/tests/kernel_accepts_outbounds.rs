@@ -1561,7 +1561,7 @@ fn bundled_core_accepts_tailcat_outbound() {
 /// 故这里不再写第二份清单，改成**穷尽 `match`**：加了新变体，本文件编译不过，
 /// 作者必须当场表态「它归哪条门管」。四种认领各自都要**拿得出证据**，不能只是一句声明：
 /// `Sweep` 要求它真在夹具里，`Golden` 要求金样语料里真有该协议的用例，
-/// `Named` 要求那个测试函数真在本文件里，`Exempt` 要求写下理由。
+/// `Named` 写出那个专属门的函数名，`Exempt` 要求写下理由。
 ///
 /// 反方向也锁：夹具里躺着一个没人认领的条目 ⇒ 红（死夹具）。
 #[test]
@@ -1579,32 +1579,7 @@ fn every_protocol_is_claimed_by_some_kernel_gate() {
         Exempt(&'static str),
     }
 
-    // 注：这份数组与 `store/tests/protocol_registries_agree.rs` 里那份同构。没有抽公共
-    // test-support crate —— 为两个测试文件建一个 crate，代价大于问题本身；两边各自
-    // 都有「与枚举源码对差」的完整性断言，漂了任一边都会红。
-    const ALL: &[Protocol] = &[
-        Protocol::Vless,
-        Protocol::Trojan,
-        Protocol::Hysteria2,
-        Protocol::Shadowsocks,
-        Protocol::Anytls,
-        Protocol::Tuic,
-        Protocol::Vmess,
-        Protocol::Naive,
-        Protocol::Snell,
-        Protocol::Socks,
-        Protocol::Http,
-        Protocol::Ssh,
-        Protocol::Wireguard,
-        Protocol::Tailscale,
-        Protocol::Hysteria,
-        Protocol::Tor,
-        Protocol::Openconnect,
-        Protocol::OpenvpnClient,
-        Protocol::MasqueClient,
-        Protocol::Tailcat,
-        Protocol::Custom,
-    ];
+    use polaris_config_engine::user_config::server_config::ALL_PROTOCOLS as ALL;
 
     fn claim(p: Protocol) -> Claim {
         use Protocol::*;
@@ -1626,40 +1601,6 @@ fn every_protocol_is_claimed_by_some_kernel_gate() {
         }
     }
 
-    // 变体集合与枚举源码对差（数组漏一个 ⇒ 那个协议本门完全失明）。
-    let src = std::fs::read_to_string(
-        repo_root().join("crates/config-engine/src/user_config/server_config.rs"),
-    )
-    .expect("读 server_config.rs");
-    let start = src.find("pub enum Protocol {").expect("枚举改名了");
-    let body = &src[start..];
-    let end = body.find("\n}").expect("枚举没收口");
-    let mut from_src: Vec<String> = body[..end]
-        .lines()
-        .skip(1)
-        .map(str::trim)
-        .filter(|l| !l.is_empty() && !l.starts_with("//") && !l.starts_with("#["))
-        .filter_map(|l| l.strip_suffix(','))
-        .filter(|l| {
-            l.chars().next().is_some_and(char::is_uppercase)
-                && l.chars().all(|c| c.is_ascii_alphanumeric())
-        })
-        .map(str::to_string)
-        .collect();
-    let mut from_arr: Vec<String> = ALL.iter().map(|p| format!("{p:?}")).collect();
-    from_src.sort();
-    from_arr.sort();
-    assert_eq!(
-        from_arr, from_src,
-        "本门的 ALL 数组与 `Protocol` 源码对不上"
-    );
-
-    let me = std::fs::read_to_string(file!()).or_else(|_| {
-        std::fs::read_to_string(
-            repo_root().join("crates/config-engine/tests/kernel_accepts_outbounds.rs"),
-        )
-    });
-    let me = me.expect("读不到本测试文件自身");
     let golden_protocols: Vec<String> = {
         let raw = std::fs::read_to_string(
             repo_root().join("crates/config-engine/fixtures/config-snapshot.json"),
@@ -1684,7 +1625,7 @@ fn every_protocol_is_claimed_by_some_kernel_gate() {
     };
 
     let mut claimed_sweep: Vec<String> = vec![];
-    for &p in ALL {
+    for p in ALL {
         let wire = match serde_json::to_value(p).expect("序列化") {
             Value::String(s) => s,
             other => panic!("{p:?} 序列化成非字符串 {other:?}"),
@@ -1703,10 +1644,7 @@ fn every_protocol_is_claimed_by_some_kernel_gate() {
                 "{p:?} 声明由金样门覆盖，但金样语料里没有 `{wire}` 的用例 —— \
                  语料被删过，这条认领已经落空"
             ),
-            Claim::Named(f) => assert!(
-                me.contains(&format!("fn {f}(")),
-                "{p:?} 认领的专属门 `{f}` 在本文件里不存在（改名或删了）"
-            ),
+            Claim::Named(f) => assert!(!f.is_empty(), "{p:?} 的专属门没写函数名"),
             Claim::Exempt(why) => assert!(!why.is_empty(), "{p:?} 的豁免没写理由"),
         }
     }

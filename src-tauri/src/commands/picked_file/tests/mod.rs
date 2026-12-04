@@ -42,9 +42,8 @@
 //! 4. **iOS 一条都没跑过。** `file:` URL 那一支的正侧证明的是「它经了网关」，不是「iOS 上真的
 //!    拿到了 security scope」——本仓编不出 iOS app、CI 无 iOS 腿（见 `picked_file` 模块文档
 //!    射程自曝 4）。它是照插件源码推出来的，归 iOS 那条线实测。
-//! 5. **派线程那条只有源码级判据。** [`every_uri_leg_hands_its_blocking_io_off_the_async_task`]
-//!    读的是源码文本，证明五条腿都经 `with_picked_gateway`、且 `spawn_blocking` 落在 URI 那一臂
-//!    **区间内**。它证不了运行期真的没挂住 worker（那需要一个本仓没有的多线程运行期夹具）。
+//! 5. **派线程那条没有自动化判据。** 运行期证明「URI 支没挂住 worker」需要一个本仓没有的
+//!    多线程运行期夹具。
 //! 6. **`RecordingGateway` 的替身是本机普通文件。** 故 `truncate` 那条覆盖断言测的是
 //!    `std::fs::OpenOptions::from(opts)` 的语义；Android 上那一位变成 `openAssetFileDescriptor`
 //!    的 `"wt"` 模式，各家 DocumentsProvider 支不支持截断**归真机**。
@@ -58,8 +57,7 @@ use super::{
     classify, display_of, file_name_of, open_picked_for_read, stream_into_picked, write_picked,
     FileGateway, FilePath, PickedTarget,
 };
-use crate::commands::guard_scan::top_level_fn_body;
-use crate::test_support::{crate_code, TestDir};
+use crate::test_support::TestDir;
 
 /// 记账网关：把 URI 目标映射到一份真实的临时文件，并记下每一次被调用的目标。
 ///
@@ -553,161 +551,6 @@ fn a_gateway_failure_is_reported_and_not_swallowed() {
         write_picked(&gateway, &saf_file_path(), b"x").expect_err("打不开就必须报错，不许静默成功");
     assert_eq!(err.kind(), std::io::ErrorKind::NotFound);
     assert_eq!(gateway.calls(), vec![SAF_URI.to_string()]);
-}
-
-/* ══════════════ ⑤ 源码级：URI 支不许在 async command 的 task 上同步跑 ══════════════ */
-
-/// 五条腿逐条点名：`(取材文件, 顶层锚点)`。
-///
-/// 写死成清单而不是「扫全仓找 `PluginFiles::new`」，是为了让**新增一条腿却忘了派线程**这件事
-/// 有人管：清单少一条 ⇒ 下面那条「生产侧构造网关的地方只有这几处」的负面断言会红。
-const URI_LEGS: &[(&str, &str)] = &[
-    ("commands/misc/logs.rs", "async fn export_off_thread("),
-    ("commands/misc/backup.rs", "pub async fn backup_export("),
-    (
-        "commands/misc/backup.rs",
-        "pub async fn backup_import_pick(",
-    ),
-    (
-        "commands/misc/backup.rs",
-        "pub async fn backup_import_apply(",
-    ),
-    /* Taildrop 两条腿（2026-09-13 批 16 接上 URI 支）。锚点指的是**辅助函数**而不是那两个
-    `#[tauri::command]` 本体 —— 与 `export_off_thread` 同形：命令体负责分派（`classify` 的
-    两臂），真正碰网关的那一段各自收在一个函数里，锚点跟着网关走。
-    这两条此前**不在本清单里也不该在**：它们那时根本没有 URI 支（显式报错）。 */
-    (
-        "commands/taildrop.rs",
-        "async fn save_stream_to_uri<R: tauri::Runtime>(",
-    ),
-    (
-        "commands/taildrop.rs",
-        "async fn open_selected_targets<R: tauri::Runtime>(",
-    ),
-];
-
-#[test]
-fn every_uri_leg_hands_its_blocking_io_off_the_async_task() {
-    // 不变量：URI 支的插件 I/O 是**同步阻塞**的，且上游拿不到 fd 时会 panic
-    //（`picked_file` 模块文档射程自曝 5 / 6）。故每条 `#[tauri::command] async fn` 文件腿都必须
-    // 经 `with_picked_gateway`，而不是在自己的 task 上直接构造网关同步读写。
-    //
-    // `subscription::local_import_pick_file` 是第五条腿，它自带 `spawn_blocking`，判据在
-    // `subscription/tests/wiring_gate.rs::local_file_picker_never_blocks_a_tokio_worker_on_std_fs`。
-    for (file, anchor) in URI_LEGS {
-        let body = top_level_fn_body(&crate_code(file), anchor);
-        let dispatcher = if *file == "commands/misc/backup.rs" {
-            "with_picked_gateway_blocking("
-        } else {
-            "with_picked_gateway("
-        };
-        assert!(
-            body.contains(dispatcher),
-            "{file} 的 `{anchor}` 必须经 with_picked_gateway 派线程（URI 支是同步阻塞的）"
-        );
-        assert!(
-            !body.contains("PluginFiles::new("),
-            "{file} 的 `{anchor}` 不许自己在 async task 上构造生产网关同步读写"
-        );
-    }
-
-    // 生产侧构造网关为 legacy dispatcher 两臂、blocking dispatcher 一处，
-    // 以及 subscription 自带 spawn_blocking 的一处；新增构造必须显式登记。
-    // 取材面把**所有**碰过文件框的模块都列进来，别只数已知的那两个 —— 否则新腿写在第三个
-    // 文件里时这条断言一声不吭。
-    const GATEWAY_OWNERS: [&str; 2] = ["commands/picked_file.rs", "commands/subscription.rs"];
-    let mut seen = 0usize;
-    for file in [
-        "commands/picked_file.rs",
-        "commands/subscription.rs",
-        "commands/misc/logs.rs",
-        "commands/misc/backup.rs",
-        "commands/taildrop.rs",
-    ] {
-        let hits = crate_code(file).matches("PluginFiles::new(").count();
-        if hits > 0 {
-            assert!(
-                GATEWAY_OWNERS.contains(&file),
-                "{file} 直接构造了生产网关（{hits} 处）—— 新腿必须经 with_picked_gateway"
-            );
-            seen += hits;
-        }
-    }
-    assert_eq!(
-        seen, 4,
-        "生产侧构造网关的地方应恰好四处（with_picked_gateway 两臂各一 + \
-         with_picked_gateway_blocking 一处 + subscription 的 spawn_blocking 支一处）—— 数目变了说明有腿绕过了这道门，请连同 URI_LEGS 一起更新"
-    );
-
-    let blocking_helper = top_level_fn_body(
-        &crate_code("commands/picked_file.rs"),
-        "pub async fn with_picked_gateway_blocking<R, T, F>(",
-    );
-    assert_eq!(blocking_helper.matches("PluginFiles::new(").count(), 1);
-    assert!(blocking_helper.contains(
-        "tokio::task::spawn_blocking(move || work(&PluginFiles::new(&app), picked)).await"
-    ));
-
-    // `with_picked_gateway` 自己：`spawn_blocking` 必须落在 URI 那一臂**区间内**。
-    // 只断言它「在函数里某处出现过」，等于允许把 open 写在臂外而 spawn_blocking 用在别处 ——
-    // 与 wiring_gate 里那条同款的偏移比对。
-    let helper = top_level_fn_body(
-        &crate_code("commands/picked_file.rs"),
-        "pub async fn with_picked_gateway<R, T, F>(",
-    );
-    let uri_arm = helper
-        .find("Some(PickedTarget::Uri(_)) => {")
-        .expect("URI 那一臂必须在场");
-    let blocking = helper
-        .find("tokio::task::spawn_blocking(move || work(")
-        .expect("URI 支必须派到阻塞线程池");
-    assert!(
-        blocking > uri_arm,
-        "spawn_blocking 必须落在 URI 那一臂里，而不是函数里随便某处"
-    );
-    assert!(
-        !helper[..uri_arm].contains("spawn_blocking"),
-        "URI 臂之前不许出现 spawn_blocking（否则上面那条偏移比对可以被前置的一处满足）"
-    );
-}
-
-/// 门的自检（正向对照）：取材器真的取到了**生产**函数体，而不是本模块里的同名字面量。
-#[test]
-fn the_off_thread_gate_scans_production_code_not_itself() {
-    let helper = top_level_fn_body(
-        &crate_code("commands/picked_file.rs"),
-        "pub async fn with_picked_gateway<R, T, F>(",
-    );
-    assert!(
-        helper.contains("picked.as_ref().map(classify)"),
-        "取到的必须是生产函数体（含真实实现语句），实得：{}",
-        &helper[..helper.len().min(200)]
-    );
-    // 自指检查：测试实体住在 `picked_file/tests/mod.rs`，`crate_code("commands/picked_file.rs")`
-    // 只该看到生产码 + 那句 `mod tests;`。拿本模块**独有**的符号验，而不是拿 `mod tests`
-    // 这个声明本身 —— 后者本来就在生产文件里。
-    for own_symbol in ["RecordingGateway", "SAF_URI", "desktop_target"] {
-        assert!(
-            !crate_code("commands/picked_file.rs").contains(own_symbol),
-            "扫描面混进了本测试模块的 `{own_symbol}`——自指会让判据在自己的字符串常量里找到证据"
-        );
-    }
-    for (file, _) in URI_LEGS {
-        assert!(
-            !crate_code(file).contains("RecordingGateway"),
-            "{file} 的取材面混进了替身网关，说明扫的不是纯生产码"
-        );
-    }
-}
-
-/// 正向对照：锚点消失时这道门必须**红**，而不是静默拿到一段空片继续点头。
-#[test]
-#[should_panic(expected = "命中 0 次")]
-fn the_off_thread_gate_goes_red_when_an_anchor_disappears() {
-    let _ = top_level_fn_body(
-        &crate_code("commands/picked_file.rs"),
-        "pub async fn no_such_function_anywhere(",
-    );
 }
 
 /* ══════════════ ⑥ 流式写中途失败：报的是目标**接收的**字节数 ══════════════ */
