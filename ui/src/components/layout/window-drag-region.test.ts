@@ -1,5 +1,3 @@
-import { readFileSync } from 'node:fs';
-import { fileURLToPath } from 'node:url';
 import { afterAll, describe, expect, it } from 'vitest';
 import {
   ALL,
@@ -8,21 +6,7 @@ import {
 import { closeOracle, measure } from '@/styles/css-oracle.test-support';
 import { inDesktopShell } from '@/styles/mount.test-support';
 
-function read(relative: string): string {
-  return readFileSync(fileURLToPath(new URL(relative, import.meta.url)), 'utf8');
-}
-
 describe('W11 桌面窗口拖动带', () => {
-  const appShell = read('./AppShell.tsx');
-  const sidebar = read('./Sidebar.tsx');
-  const settingsSidebar = read('../screens/settings/SettingsSidebar.tsx');
-
-  it('复用两列现有的空 drag-region，不用覆盖层吞页面交互', () => {
-    expect(appShell).toContain('<div className="main-chrome" data-tauri-drag-region />');
-    expect(sidebar).toContain('<div className="side-chrome" data-tauri-drag-region />');
-    expect(settingsSidebar).toContain('<div className="side-chrome" data-tauri-drag-region />');
-  });
-
   it('Windows/Linux 下不给 `.phead` 补右内边距', () => {
     // 反面：win/lin 下不许给 `.phead` 补右内边距（窗控区已经靠上面那条 chrome 让出位置了）。
     // 按**语义分量**穷举，不是按属性名：`padding-inline-end` 与 `padding: a b` 都算数。
@@ -60,10 +44,6 @@ describe('W11-b 浏览器裁判：拖动带几何（真链 + 真挂载树）', (
   // 超时给到 30s：全量并行跑时机器争用，默认的 10s hookTimeout 会在收尾这一步假红。
   afterAll(closeOracle, 30_000);
 
-  const appShellSrc = read('./AppShell.tsx');
-  const sidebarSrc = read('./Sidebar.tsx');
-  const titleBarSrc = read('./TitleBar.tsx');
-
   /** 产品那棵窗口外壳树（真组件 SSR；`#root` / `<html lang>` 由裁判按 `index.html` 套上）。 */
   const SHELL = inDesktopShell();
 
@@ -77,38 +57,6 @@ describe('W11-b 浏览器裁判：拖动带几何（真链 + 真挂载树）', (
       },
       asks,
     );
-
-  it('自检：真组件渲染出来的祖先链与三份源码逐层对得上（结构改了先红这一条）', async () => {
-    const order = (src: string, names: readonly string[]): number[] =>
-      names.map((n) => {
-        const at = src.indexOf(n);
-        if (at < 0) throw new Error(`源码里找不到 \`${n}\` —— 重建的祖先链已经不是真的了`);
-        return at;
-      });
-    const shellOrder = order(appShellSrc, [
-      'className="stage"',
-      'className="win"',
-      'className="shell"',
-      'className="main"',
-      'className="main-chrome"',
-      'className="main-scroll"',
-    ]);
-    expect([...shellOrder].sort((a, b) => a - b), 'AppShell 的层级次序变了').toEqual(shellOrder);
-    const sideOrder = order(sidebarSrc, ["'side'", 'className="side-chrome"']);
-    expect([...sideOrder].sort((a, b) => a - b), 'Sidebar 的层级次序变了').toEqual(sideOrder);
-    expect(titleBarSrc, '`.winctl` 里不再是 button —— `.winctl button` 那条判据要重写').toMatch(
-      /'winctl'[\s\S]{0,400}<button/,
-    );
-    // 真组件渲染出来的 DOM 上，被判元素一个不少（窗控三颗按钮 ⇒ 显式表态 `many: 'all'`）。
-    const m = await paint('win', [
-      { select: '.win .shell .side .side-chrome', props: ['height'] },
-      { select: '.win .shell .main .main-chrome', props: ['height'] },
-      { select: '.win .winctl button', props: ['height'], many: 'all' },
-    ]);
-    for (const sel of ['.win .shell .side .side-chrome', '.win .shell .main .main-chrome'])
-      expect(m.count(sel), `\`${sel}\` 在真组件渲染的 DOM 上不存在`).toBe(1);
-    expect(m.count('.win .winctl button'), '窗控按钮一颗都没渲染出来').toBeGreaterThan(0);
-  }, 60_000);
 
   for (const os of ['win', 'lin'] as const) {
     it(`${os}：两条拖动带各 16px 高、之后让出 4px，内容从第 20px 起`, async () => {

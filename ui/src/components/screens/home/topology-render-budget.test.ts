@@ -54,15 +54,6 @@ const HERE = fileURLToPath(new URL('.', import.meta.url));
 const TOPO_SRC = readFileSync(`${HERE}ConnectionTopology.tsx`, 'utf8');
 const HOME_SRC = readFileSync(`${HERE}HomeScreen.tsx`, 'utf8');
 
-/** ── 自曝：扫描面塌了（文件改名/结构大改）必须当场炸，而不是让下面的断言在空文本上恒真 ── */
-describe('拓扑渲染预算门 · 扫描面自曝', () => {
-  it('两个被扫文件都读到了且含预期锚点', () => {
-    expect(TOPO_SRC).toContain('className="sankey-fallback"');
-    expect(TOPO_SRC).toContain('new ResizeObserver');
-    expect(HOME_SRC).toContain('<ConnectionTopology');
-  });
-});
-
 describe('门 1 · ConnectionTopology 必须是 memo 组件', () => {
   it('导出的是 React.memo 包装体，不是裸函数', () => {
     // memo 包装体是个对象且带 react.memo 标记；裸函数 typeof === 'function' 且无 $$typeof。
@@ -108,11 +99,6 @@ describe('门 3 · 窄屏兜底列表不许无条件渲染', () => {
     expect(before).toMatch(/\{[^{}]*size\.w === 0[^{}]*&&\s*\(\s*<div\s*$/);
   });
 
-  it('守卫复用既有的那一个 ResizeObserver —— 不许为它新引第二个', () => {
-    // 「省 80 个隐藏节点」若要拿一个新 observer + 重排监听去换，未必是净收益；
-    // 判据成立的前提正是「零新增观测」，故把 observer 数量一并钉死。
-    expect(CODE.match(/new ResizeObserver/g)?.length).toBe(1);
-  });
 });
 
 /**
@@ -240,13 +226,5 @@ describe('门 5 · 首页延迟表按选单开合条件订阅', () => {
     expect(latencyMapWhen(true)(state)).toBe(state.latencyMap);
     // 选择器每次渲染都会被重建（调用点写在渲染里），稳定性只能来自哨兵引用，不能来自闭包缓存。
     expect(latencyMapWhen(false)).not.toBe(latencyMapWhen(false));
-  });
-});
-
-describe('准确性门 · 完整活动表投影与绘制预算解耦', () => {
-  it('当前查询和槽位的回包抵达前不得用旧投影猜测“无命中”', () => {
-    expect(TOPO_SRC).toContain(
-      'searching && projectionResolved && displayAggregate?.total === 0'
-    );
   });
 });

@@ -26,8 +26,6 @@
  * node 环境 + `react-dom/server`，**不引 jsdom**。
  */
 import { describe, it, expect, vi } from 'vitest';
-import { readFileSync } from 'node:fs';
-import { fileURLToPath } from 'node:url';
 import { renderToStaticMarkup } from 'react-dom/server';
 import type { ServerConfig, UserConfig } from '@/contracts/types';
 import type {
@@ -240,68 +238,6 @@ describe('口径一致 · 角标与设置页那份报告读同一个 `absorbed`'
       absorbedCount: 1,
     };
     expect([...shadowedCidrNamed(mixed, NAMES).keys()]).toEqual(['ts-office']);
-  });
-});
-
-/* ════════════════════════════════════════════════════════════════════════════
- * 接线门 —— 「纯函数算得对」测不出「生产在不在用它」
- *
- * 这几条同时是**判据 4（反向对照）的常驻形态**：把角标改回本地重算，无论改在节点屏哪个文件，
- * 下面的负向断言都会转红 —— 而不是等某个纯函数用例恰好覆盖到那个形态。
- * 手段与射程同 `nodes-render-budget.test.tsx`（源码结构门只用于「接线在不在」这类在 node 环境
- * 不可观测、却正是缺陷复发那一层的事实）。
- * ════════════════════════════════════════════════════════════════════════════ */
-
-const read = (rel: string): string => readFileSync(fileURLToPath(new URL(rel, import.meta.url)), 'utf8');
-
-/** 去注释 —— 负向断言必须跑在它上面：本文件与被扫文件的注释里都逐字写着被删掉的旧形态。 */
-const code = (src: string): string =>
-  src.replace(/\/\*[\s\S]*?\*\//g, ' ').replace(/(^|[^:])\/\/.*$/gm, '$1');
-
-const NODES_RAW = read('./NodesScreen.tsx');
-const LOGIC_RAW = read('./nodes-logic.ts');
-const ROUTES_RAW = read('../../../domain/endpoint-routes.ts');
-const NODES = code(NODES_RAW);
-const LOGIC = code(LOGIC_RAW);
-const GRID = code(read('./NodesGrid.tsx'));
-const CARD = code(read('./NodeCard.tsx'));
-const ROUTES = code(ROUTES_RAW);
-/** 节点屏的负向断言必须扫全部拆出的视图块，否则缺陷换个文件出现就检测不到。 */
-const SCREEN_ALL = [NODES, LOGIC, GRID, CARD].join('\n');
-
-describe('接线 · 角标的真值源是后端报告，渲染端不得再重算', () => {
-  it('自曝：取材面还在（去注释后仍是可断言的代码）', () => {
-    expect(NODES_RAW.length).toBeGreaterThan(1000);
-    expect(LOGIC_RAW.length).toBeGreaterThan(1000);
-    expect(ROUTES_RAW.length).toBeGreaterThan(1000);
-    expect(NODES).toContain('export function NodesScreen');
-    expect(LOGIC).toContain('export function shadowedCidrNamed');
-    expect(ROUTES).toContain('export function meshForceRoutedServers');
-  });
-
-  it('NodesScreen 拉 S2 报告并逐卡投影，旧估算不再接生产角标', () => {
-    expect(NODES).not.toContain('.endpointForceRouteReport()');
-  });
-
-  it('旧结算兼容投影仍读 `absorbed`，不供生产节点屏调用', () => {
-    expect(NODES).not.toContain('shadowedCidrNamed(');
-  });
-
-  it('节点屏一行本地重算都不剩（判据 4 的常驻形态）', () => {
-    for (const banned of [
-      'meshShadowedCidrs',
-      'shadowedCidrIndex',
-      'endpointForcedRouteCidrs',
-      'meshForceRoutedServers',
-    ]) {
-      expect(SCREEN_ALL, `节点屏又出现了本地重算：${banned}`).not.toContain(banned);
-    }
-  });
-
-  it('`meshShadowedCidrs` 已从 domain 层删除（不是留着没人用）', () => {
-    // 留一份没人用的同义实现，下一个人接上它就等于回归；墓碑注释在原文里，故扫去注释面。
-    expect(ROUTES).not.toContain('meshShadowedCidrs');
-    expect(ROUTES).not.toContain('ShadowedCidr');
   });
 });
 

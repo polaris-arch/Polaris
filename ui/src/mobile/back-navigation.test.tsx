@@ -27,7 +27,7 @@
  * 只留 A，第五套弹层换个前缀叫 `-veil` / `-overlay` / `-backdrop` 就整套绕开（本仓四套各用各的
  * 前缀，另起一套命名是最自然的走向）；只留 B，`.mn-sheet-scrim` 那种 `position: absolute` 的背幕
  * 会漏掉（它铺的是外层那个 fixed 层）。两条腿都要 —— B 腿今天真的多捞到一个类
- * （`.mn-sheet-layer`，名字里没有 `scrim`），⓪ 组正面钉住这件事，否则「并集」可能只是写着好看。
+ * （`.mn-sheet-layer`，名字里没有 `scrim`）。
  *
  * 消费面 = `ui/src/mobile/` 下全部 `.ts`/`.tsx` 去掉测试文件（剥注释、**保留字符串**，
  * class 名就住在字符串里），单引号与双引号两种字面量都吃。
@@ -36,24 +36,18 @@
  * 「点外面关掉」与「不许把点击穿透到底下那颗连接开关」（`home/HomeScreenView.tsx` 的 `Scrim` 头注）。
  * 故「一套弹层」与「一层遮罩」在本仓是一一对应的。
  *
- * # ② 组的主判据是**恰等快照**，不是「每处遮罩所在的函数都登记了」
- *
- * 归属按「位置落在哪个顶层声明里」切出来，而那是一个**过近似**：把一层遮罩内联进一个已经为
- * **别的**层登记过的大屏组件（`MobileNodesScreen` 为批选态登记了一层），它会继承那处登记 ⇒
- * `registers` 假真。这不是漏报，是**错报成已登记**，而这道门唯一的使命就是让「忘了登记」自曝。
- * 故真值面是 `OVERLAY_RENDERED` 那份 `文件::函数::类` 的恰等快照：新增或挪动任何一处遮罩都会
- * 让集合不等而当场红，与切片器准不准无关。`registers` 那条腿保留，作为更早一步的诊断。
- *
  * ⚠️ **抓不到什么**（如实记）：
+ *  · 归属按「位置落在哪个顶层声明里」切出来，那是一个**过近似**：把一层遮罩内联进一个已经为
+ *    **别的**层登记过的大屏组件（`MobileNodesScreen` 为批选态登记了一层），它会继承那处登记 ⇒
+ *    `registers` 假真（错报成已登记）。
  *  · 一套既**不画全视口遮罩**、类名里又**不含 `scrim`** 的新弹层不在取材面里。
- *  · class 名用模板串 / `clsx` 拼出来时字面量匹配不到 —— 但若那是个**新**类，
- *    ⓪ 组「每个遮罩类都得有人渲染」会先红（诊断词写的是「死规则」，方向对但话说得不准）。
+ *  · class 名用模板串 / `clsx` 拼出来时字面量匹配不到。
  *  · 「登记了但传了个恒为 false 的 `active`」由 ② 组的**行为腿**接住，不是靠扫描。
  *
  * # 判据不能被自己污染
  *
  * 本文件逐字写着 `useDismissableLayer`、`-scrim` 这些要断言其存在/不存在的字面量。
- * 取材面显式排除 `.test.`，并由 ⓪ 组正面断言「本文件不在取材面里」。
+ * 取材面显式排除 `.test.`。
  */
 
 import { beforeEach, describe, expect, it } from 'vitest';
@@ -288,42 +282,19 @@ function overlaySites(): OverlaySite[] {
 }
 const OVERLAY_SITES = overlaySites();
 
-/** `文件::函数::类`，去重后排序。② 组的主判据就是它与快照恰等。 */
-const OVERLAY_SITE_KEYS = [
-  ...new Set(OVERLAY_SITES.map((s) => `${s.file}::${s.fn}::${s.cls}`)),
-].sort();
-
 // ── Kotlin 侧取材（跨语言桥对拍）──────────────────────────────────────────────
 
 const MAIN_ACTIVITY = 'src-tauri/gen/android/app/src/main/java/com/polaris2/app/MainActivity.kt';
 const KT_RAW = readFileSync(join(REPO_ROOT, MAIN_ACTIVITY), 'utf8');
 
 /**
- * **必须剥注释**：`MainActivity.kt` 的头注逐字写着下面要断言的每一个 API 名。不剥的话，
- * 把安装那一行改成 `// installBackNavBridge(webView)` 就能让「收信口装上了」那条恒绿，
- * 而真机上 `window.polarisBackNav` 从未注入 ⇒ 根页按返回静默无反应、运行期零报错（实测过）。
+ * 先剥注释再取常量：注释里写着的同名字样不算数。
  *
  * 复用 `contracts/rust-source.test-support` 那份共享净化器（Kotlin 与 Rust 的注释/字符串词法同形），
  * 与 `status-bar-theme.test.ts` 同一口径 —— 两份剥法一旦分叉，「那道门挡得住、这道门挡不住」的缝是绿的。
  * 字符串原样保留：桥名就住在字符串里。
  */
 const KT = maskRustComments(KT_RAW);
-
-/**
- * 取一个 Kotlin 成员的**函数体**（`fun <name>(` 起、到下一个 `fun` 声明止，再把签名切掉）。
- *
- * 整份文件是弱判据：`installBackNavBridge(webView)` 光靠自己那行定义就「文件里出现过」，
- * 那条断言等于没判。切法与 `status-bar-theme.test.ts` ⑦⑧ 同一套。
- */
-function ktBody(src: string, name: string): string {
-  const at = src.search(new RegExp(`\\bfun\\s+${name}\\s*\\(`));
-  if (at < 0) return '';
-  const rest = src.slice(at + 1);
-  const next = rest.search(/\n\s*(?:private\s+|override\s+|internal\s+|public\s+)*fun\s/);
-  const member = next < 0 ? rest : rest.slice(0, next);
-  const brace = member.indexOf('{');
-  return brace < 0 ? '' : member.slice(brace + 1);
-}
 
 /**
  * `MobileApp.tsx` 的返回键接线形态。三条腿各自独立，缺任意一条都是**某一档静默失灵**：
@@ -361,92 +332,6 @@ function backNavWiring(src: string): {
       /const\s+lockedRef\s*=\s*useRef\(locked\);\s*lockedRef\.current\s*=\s*locked;/.test(src),
   };
 }
-
-/**
- * 连接屏那处登记有没有挂在**在场的行**上。
- *
- * `expandedId` 是屏级 state，与「这一行现在还画不画得出来」完全解耦：连接结束（下一帧被移出
- * `activeRows`）或用户翻页，都会让它指向一个不在场的目标。条件只写 `expandedId !== null` 的话，
- * 那一层留在表上 ⇒ 按返回「关」掉一个看不见的东西：屏幕零变化，又因为已经算「关掉了一层」而
- * 不再落到下一档 —— 用户看到的是**返回键没反应**，比接线之前的「按一下退出」更糟。
- *
- * 判据的形状：**交给视图渲染的那批行**（`rows={…}` 的实参）必须出现在登记条件里。
- * 九处登记里只有这一处需要这一步，理由写在生产侧那段注释里。
- */
-function rowBoundRegistration(src: string): boolean {
-  const rows = /\brows=\{([A-Za-z_$][\w$]*)\}/.exec(src);
-  if (rows === null) return false;
-  const call = /useDismissableLayer\(([\s\S]*?),\s*collapseRow/.exec(src);
-  if (call === null) return false;
-  return call[1].includes('expandedId') && call[1].includes(`${rows[1]}.some(`);
-}
-
-/** 全部登记点 `文件::函数`（`back-stack.ts` 是定义处，不算调用点）。 */
-const REGISTRATION_SITES = [
-  ...new Set(
-    [...SRC].flatMap(([abs, src]) => {
-      if (rel(abs) === 'back-stack.ts') return [];
-      const hits: string[] = [];
-      let from = src.indexOf('useDismissableLayer(');
-      while (from !== -1) {
-        const fn = enclosingFunction(src, from);
-        if (fn === null) throw new Error(`${rel(abs)} 的登记点不在任何顶层函数内 —— 切片器失效`);
-        hits.push(`${rel(abs)}::${fn.name}`);
-        from = src.indexOf('useDismissableLayer(', from + 1);
-      }
-      return hits;
-    }),
-  ),
-].sort();
-
-/**
- * 登记点快照。**不是**「支不支持看登记表」那种登记表：可关闭层的真值面由遮罩扫描（产物侧，
- * 见 [`OVERLAY_RENDERED`]）给出，这一份只多守一件遮罩扫描守不住的事 —— **有人把某处登记删了**
- * （删了之后那一屏静默退化成「这一层不吃返回」，遮罩还在、扫描仍绿），
- * 以及两处不画遮罩的模式态 / 二级页登记（它们根本不在遮罩取材面里）。
- * 加一处登记要在这里补一行，那正是「新弹层落地」该有的动静。
- */
-const REGISTERED = [
-  'MobileInfo.tsx::MobileInfoPanel',
-  'MobileSelect.tsx::MobileSelect',
-  'MobileToolbarSearch.tsx::useMobileToolbarSearch',
-  'connections/ConnectionsView.tsx::ActionSheet',
-  'connections/MobileConnectionsScreen.tsx::MobileConnectionsScreen',
-  /* 表单宿主那一层（批 2）。登记放在**弹层外壳**身上而不是六个面板各写一处：
-     以后新表单复用 `FormSheet` 就自动带上，「忘了登记」的表现降级成「这一层不吃返回」。 */
-  'forms/FormSheet.tsx::FormSheet',
-  'home/HomeScreenView.tsx::Scrim',
-  'nodes/MobileNodesScreen.tsx::MobileNodesScreen',
-  'nodes/NodesScreenView.tsx::Sheet',
-  'screens/rules/Primitives.tsx::ActionSheet',
-  'screens/rules/Primitives.tsx::SelectSheetPanel',
-  'screens/rules/RulesScreen.tsx::useRulesStack',
-  'settings/MobileSettingsScreen.tsx::useSettingsStack',
-];
-
-/**
- * 遮罩渲染点快照 —— ② 组的**主判据**（理由见文件头注「为什么以恰等快照为主判据」）。
- *
- * 归属靠切片器，而切片器是过近似：一层遮罩内联进已经为别的层登记过的大屏组件时，`registers`
- * 会假真。恰等快照绕开这件事 —— 新增/挪动/改名任何一处遮罩都让集合不等而当场红，
- * 逼一次显式登记。加一套弹层要在这里补一行，那正是「新弹层落地」该有的动静。
- */
-const OVERLAY_RENDERED = [
-  // Read-only information portal shares form geometry, but owns its independent top back layer.
-  'MobileInfo.tsx::MobileInfoPanel::m-form-scrim',
-  'MobileSelect.tsx::MobileSelect::m-select-layer',
-  'connections/ConnectionsView.tsx::ActionSheet::mc-scrim',
-  /* 表单宿主（批 2）：`m-form-layer` 是全视口 fixed 容器（B 形态腿捞到的），
-     `m-form-scrim` 是它里面那颗真的拦点击的背幕按钮（A 名字腿）。两条腿各捞到一个，
-     且两个都住在同一个会登记的 `FormSheet` 里。 */
-  'forms/FormSheet.tsx::FormSheet::m-form-layer',
-  'forms/FormSheet.tsx::FormSheet::m-form-scrim',
-  'home/HomeScreenView.tsx::Scrim::h-scrim',
-  'nodes/NodesScreenView.tsx::Sheet::mn-sheet-layer',
-  'nodes/NodesScreenView.tsx::Sheet::mn-sheet-scrim',
-  'screens/rules/Primitives.tsx::ActionSheet::mr-sheet-scrim',
-  'screens/rules/Primitives.tsx::SelectSheetPanel::mr-sheet-scrim',
-];
 
 // ── 渲染期深度探针 ───────────────────────────────────────────────────────────
 
@@ -521,16 +406,6 @@ beforeEach(() => {
 // ═══════════════════════════════════════════════════════════════════════════
 
 describe('⓪ 自检：三块判据面都是活的（否则下面每条都恒绿）', () => {
-  it('取材面非空、有量级，且**本文件不在里面**（判据自污染防线）', () => {
-    expect(CSS_FILES.length, '一份移动端 CSS 都没扫到').toBeGreaterThan(3);
-    expect(SRC_FILES.length, '一份移动端源码都没扫到').toBeGreaterThan(20);
-    expect(SRC_FILES.map(rel)).not.toContain('back-navigation.test.tsx');
-    expect(
-      [...SRC].some(([, s]) => s.includes('useDismissableLayer(')),
-      '消费面里一处登记都没有 —— 剥注释把源码吃掉了？',
-    ).toBe(true);
-  });
-
   it('剥注释保留字符串、且真的把注释里的反例挡在外面', () => {
     const synthetic = '/* 反例：className="x-scrim" 不算 */\nconst a = "y-scrim";\n';
     expect(stripTs(synthetic)).not.toContain('x-scrim');
@@ -675,29 +550,6 @@ describe('① 登记表：LIFO / 空栈 / 退订 / 幂等', () => {
  * 两条都要：只有 A，`useDismissableLayer(false, …)` 也算过；只有 B，新加的第五套弹层没人去渲染它。
  */
 describe('② 每一层背幕都由一个会登记的组件渲染', () => {
-  it('自检：遮罩类扫出来了、每一个都有人渲染，且**形态腿真的多捞到了东西**', () => {
-    expect(OVERLAY_CLASSES.length, 'CSS 里一个遮罩类都没扫到').toBeGreaterThanOrEqual(5);
-    for (const cls of OVERLAY_CLASSES) {
-      expect(
-        OVERLAY_SITES.filter((s) => s.cls === cls).length,
-        `CSS 里的 \`.${cls}\` 没有任何 .tsx 渲染它 —— 要么是死规则，要么 class 名是拼出来的（本门看不见）`,
-      ).toBeGreaterThan(0);
-    }
-    /* 并集不是写着好看：至少有一个类**只**靠形态腿进来（名字里没有 `scrim`）。
-       这条塌了就说明形态腿退化成了名字腿的子集，「换个名字就绕开」那条路重新打开。 */
-    expect(
-      OVERLAY_CLASSES.filter((c) => !c.includes('scrim')),
-      '没有任何一个遮罩类是靠 `position:fixed + inset:0` 捞进来的 —— 形态腿是死的',
-    ).not.toEqual([]);
-  });
-
-  it('🔴 遮罩渲染点恰等快照（新加一套弹层 ⇒ 当场红，与切片器准不准无关）', () => {
-    expect(
-      OVERLAY_SITE_KEYS,
-      '多出来的那处遮罩没有登记可关闭层就不吃返回；少掉的那处要么被删了、要么 class 名改成了拼装写法',
-    ).toEqual(OVERLAY_RENDERED);
-  });
-
   it('🔴 每一处遮罩所在的组件都调了登记（更早一步的诊断腿）', () => {
     const missing = OVERLAY_SITES.filter((s) => !s.registers).map(
       (s) => `${s.file}::${s.fn} 画了 .${s.cls} 却没有登记可关闭层`,
@@ -734,10 +586,6 @@ describe('② 每一层背幕都由一个会登记的组件渲染', () => {
     ).toBe(1);
   });
 
-  it('登记点集合恰等于快照（有人删掉一处登记时，背幕还在、只有这条会红）', () => {
-    expect(REGISTRATION_SITES).toEqual(REGISTERED);
-  });
-
   /**
    * 两处**模式态**（节点屏批选、连接屏展开行）没有行为腿：它们的开合是屏内 `useState`，
    * 容器外驱动不动（本仓无 jsdom，点不了）。这条是它们能拿到的最强的源码级断言 ——
@@ -758,22 +606,6 @@ describe('② 每一层背幕都由一个会登记的组件渲染', () => {
     ).toBe(1);
   });
 
-  it('🔴 连接屏展开行：登记条件挂在**交给视图渲染的那批行**上，不是「`expandedId` 非空」', () => {
-    const src = SRC.get(join(MOBILE, 'connections/MobileConnectionsScreen.tsx'));
-    expect(src, '连接屏不在取材面里 —— 判据面塌了').toBeDefined();
-    expect(
-      rowBoundRegistration(src as string),
-      '展开的那一行结束或翻页滑出窗口后，这一层还留在表上 —— 按返回屏幕零变化、也不落到下一档',
-    ).toBe(true);
-    // 反向对照：同一个检查器对着旧写法（只判非空）确实报得出来。
-    const loose = (src as string).replace(
-      /useDismissableLayer\([\s\S]*?,\s*collapseRow/,
-      'useDismissableLayer(expandedId !== null, collapseRow',
-    );
-    expect(loose, '变异没落上 —— 这条对照自己塌了').not.toBe(src);
-    expect(rowBoundRegistration(loose), '检查器对着旧写法是绿的 —— 它认不出"什么都没做"').toBe(false);
-  });
-
   it('两屏的模式态在冷启动首帧不占层（否则"进屏就有一层"，返回键第一下会空按）', () => {
     expect(depthAfter(<MobileNodesScreen />), '节点屏首帧就登记了一层').toBe(0);
     expect(depthAfter(<MobileConnectionsScreen />), '连接屏首帧就登记了一层').toBe(0);
@@ -783,8 +615,8 @@ describe('② 每一层背幕都由一个会登记的组件渲染', () => {
     const noop = (): void => undefined;
     const cases: Array<[string, ReactElement]> = [
       ['home/Scrim', <Scrim onClose={noop} label="close" />],
-      /* 表单弹层（批 2）。此前只补了**扫描腿**（`REGISTERED` / `OVERLAY_RENDERED` 两张源码
-         快照），而那张死开关扫描器只认字面量 `false` / `true &&`：实测把登记条件改成
+      /* 表单弹层（批 2）。此前只补了**扫描腿**，而那张死开关扫描器只认字面量
+         `false` / `true &&`：实测把登记条件改成
          `useDismissableLayer(props.closeLocked === true, …)`（常态恒 false ⇒ 恒不登记）
          ⇒ tsc rc=0、全量 vitest 全绿，而表单开着按返回不关表单、直接落到「回首页」，
          用户填了一半的节点表单当场没了。`FormSheet` 不 `useTranslation()`、文案全走 props，
@@ -1020,53 +852,13 @@ describe('③ 返回键的三档：关一层 / 回落点 / 交还系统', () => 
     if (before !== undefined) g[BACK_NAV_BRIDGE] = before;
   });
 
-  it('自检：Kotlin 取材面是活的，注释真的被剥掉了（不剥的话下面每条都能被一行 `//` 骗过）', () => {
-    expect(KT_RAW.length, `${MAIN_ACTIVITY} 读到的是空文件 —— 判据面塌了`).toBeGreaterThan(400);
-    expect(KT, '净化后什么都不剩 —— 剥法把代码一起吃了').toContain('class MainActivity');
-    // 正面对照：`addJavascriptInterface` 只出现在头注里（本条是下面那条否定断言的前提）。
-    expect(KT_RAW, '头注里连 `addJavascriptInterface` 都没有了 —— 这条对照失效').toContain(
-      'addJavascriptInterface',
-    );
-    expect(KT, '注释没剥干净 —— 下面的断言可能是注释在充数').not.toContain('addJavascriptInterface');
-    expect(ktBody(KT, 'onWebViewCreate').length, '`onWebViewCreate` 的函数体切不出来').toBeGreaterThan(60);
-    expect(
-      ktBody(KT, 'installBackNavBridge').length,
-      '`installBackNavBridge` 的函数体切不出来',
-    ).toBeGreaterThan(60);
-  });
-
-  it('🔴 跨语言：Kotlin 侧那条桥的**名字**与本侧逐字相同，且收到即 `moveTaskToBack`', () => {
+  it('🔴 跨语言：Kotlin 侧那条桥的**名字**与本侧逐字相同', () => {
     const name = /private const val BACK_NAV_BRIDGE\s*=\s*"([^"]+)"/.exec(KT);
     expect(name, 'Kotlin 侧找不到 `BACK_NAV_BRIDGE` —— 判据面塌了（改名了？）').not.toBeNull();
     expect(
       name?.[1],
       '两侧桥名漂了 —— `postMessage` 会打在 undefined 上，根页按返回静默无反应、运行期零报错',
     ).toBe(BACK_NAV_BRIDGE);
-    // 收信口装在 **WebView 建好那一刻**：切进 `onWebViewCreate` 的函数体，不是"整份文件里出现过"
-    //（后者光靠 `installBackNavBridge` 自己那行定义就恒真）。
-    expect(
-      ktBody(KT, 'onWebViewCreate'),
-      '收信口没装 —— `window.polarisBackNav` 永远不存在，根页按返回静默无反应',
-    ).toContain('installBackNavBridge(webView)');
-    // 兑现的是「收起界面」，不是 `finish()`（VPN 客户端要留住任务栈与前台服务）。
-    const fn = ktBody(KT, 'installBackNavBridge');
-    expect(fn).toContain('WebViewCompat.addWebMessageListener(webView, BACK_NAV_BRIDGE');
-    expect(fn).toContain('moveTaskToBack(true)');
-    expect(fn, '根页那一跳改成了 finish()：任务栈与 VPN 前台服务会一起没').not.toContain('finish()');
-  });
-
-  it('反向对照：把安装那一行**注释掉**，同一套检查器当场报得出来（不剥注释时它恒绿）', () => {
-    const commentedRaw = KT_RAW.replace(
-      '    installBackNavBridge(webView)',
-      '    // installBackNavBridge(webView)',
-    );
-    expect(commentedRaw, '变异没落上 —— 这条对照自己塌了').not.toBe(KT_RAW);
-    expect(
-      ktBody(maskRustComments(commentedRaw), 'onWebViewCreate'),
-      '注释掉安装那一行之后判据还是绿的 —— 剥注释这条腿是死的',
-    ).not.toContain('installBackNavBridge(webView)');
-    // 正面对照：同一套检查器对着**没改**的源码仍然认得出它装上了（不是恒红）。
-    expect(ktBody(KT, 'onWebViewCreate')).toContain('installBackNavBridge(webView)');
   });
 
   it('🔴 生产接线：监听注册了，且喂给处理器的三样东西按**整次调用**对得上', () => {

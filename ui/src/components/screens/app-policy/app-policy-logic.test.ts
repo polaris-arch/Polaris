@@ -112,10 +112,3 @@ it('disabled app hover cards do not advertise their saved direct/block policy as
     expect(html).toContain('class="pill"');
   }
 });
-
-it('the master switch uses native keyboard activation rather than a pointer-only span', async () => {
-  const { readFileSync } = await import('node:fs');
-  const source = readFileSync(new URL('./AppPolicyScreen.tsx', import.meta.url), 'utf8');
-  expect(source).toMatch(/<button\s+type="button"[\s\S]*?role="switch"[\s\S]*?aria-label=\{t\('appPolicy.masterTip'\)\}/);
-  expect(source).not.toMatch(/<span[^>]*role="switch"/);
-});

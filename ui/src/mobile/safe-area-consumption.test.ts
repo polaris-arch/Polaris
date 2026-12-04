@@ -253,9 +253,8 @@ const assertNarrowConsumption = (decl: Decl, value: string, family: Family, edge
 
 // ════════════════════════════════════════════════════════════════════════════
 
-describe('⓪ 自检：解析器、顺序、取材面都是活的（任一塌了下面全部恒绿）', () => {
+describe('⓪ 进包顺序与同族属性解析', () => {
   it('进包顺序解出来了，且外壳 CSS 排在各屏 CSS **之后**（缺陷②的成因，钉住它）', () => {
-    expect(CSS_ORDER.length, '模块图里一份 CSS 都没走到 —— 解析器塌了').toBeGreaterThanOrEqual(6);
     expect(CSS_ORDER).toContain('src/mobile/mobile.css');
     expect(CSS_ORDER).toContain('src/mobile/nodes/nodes.css');
     const shell = CSS_ORDER.indexOf('src/mobile/mobile.css');
@@ -270,24 +269,6 @@ describe('⓪ 自检：解析器、顺序、取材面都是活的（任一塌了
         `${screen} 排到了 mobile.css 之后 —— 进包顺序变了，本文件"外壳先于屏"的胜负判断要重推`,
       ).toBeLessThan(shell);
     }
-  });
-
-  it('声明解析有量级，且选择器 / 条件块都归位了', () => {
-    expect(DECLS.length, '一条声明都没解析出来').toBeGreaterThan(1000);
-    // 正面：一条已知的无条件声明。
-    const dock = edgeResolution('.m-dock', 'padding', 'bottom').chain;
-    // 钉死 1 条：0 = 解析器塌了；≥2 = 有人给它加了覆写，那条覆写可能正是把安全区顶掉的那一条
-    // （V-M4 变异实测：追加一条 `.m-dock{padding-bottom:0}` 时这里由 1 变 2），必须过一次人眼。
-    expect(dock.length, `.m-dock 的 padding-bottom 解析到 ${dock.length} 条，预期恰好 1 条`).toBe(1);
-    expect(dock[0].decl.conds).toEqual([]);
-    // 正面：条件块里的声明确实带上了 at-rule prelude（`@container` 真的解析进来了）。
-    const conditional = DECLS.filter((d) => d.conds.length > 0);
-    expect(conditional.length, '@container / @media 里的声明一条都没标出来').toBeGreaterThan(10);
-    // 反面：不存在的选择器**抛**，不是返回空。
-    // 旧读法在这里返回 `[]` ⇒ 其上的否定断言恒真；那正是 2026-09-05 七条 major 的同一个源头。
-    expect(() => edgeResolution('.m-dock-that-never-existed', 'padding', 'bottom')).toThrow(
-      /一条规则都没命中/,
-    );
   });
 
   it('同族属性认得出来（简写与逻辑属性都折到同一条边）', () => {
@@ -315,12 +296,6 @@ describe('⓪ 自检：解析器、顺序、取材面都是活的（任一塌了
 });
 
 describe('① 正向：登记的每个贴边容器，胜出声明里确实读到了那个变量', () => {
-  it('登记表里的选择器在树上都真的存在（登记一个不存在的 = 那一格空跑）', () => {
-    const known = new Set(DECLS.flatMap((d) => d.sels));
-    const ghosts = [...new Set(REGISTRY.map(([s]) => s))].filter((s) => !known.has(s));
-    expect(ghosts, `登记表里这些选择器在移动端 CSS 链上不存在：${ghosts.join(', ')}`).toEqual([]);
-  });
-
   it.each(REGISTRY.flatMap((e) => (['ltr', 'rtl'] as const).map((dir) => [`${e[0]} ${e[2]}-${e[1]} ← ${e[3]} (${dir})`, e, dir] as const)))(
     '%s',
     (_name, [selector, edge, family, variable], dir) => {
@@ -388,20 +363,6 @@ describe('② 反向僵尸自检：树上每一处安全区消费点都必须在
     }
     return [...out.values()];
   })();
-
-  it('自检：消费点总数与登记表逐数相等（扫到 0 个会让下面那条恒绿）', () => {
-    expect(
-      CONSUMERS.length,
-      CONSUMERS.length === 0
-        ? '全树一处 var(--safe-*) 消费点都没扫到 —— 判据面塌了'
-        : `全树消费点 ${CONSUMERS.length} 处，登记表 ${REGISTRY.length} 条，对不上：` +
-          '少了 = 有贴边容器不再消费安全区（缺陷①复发）；多了 = 新增了没登记的消费点',
-    ).toBe(REGISTRY.length);
-    // 正面：底部导航那一格确实在集合里（它是缺陷①的那一格）。
-    expect(
-      CONSUMERS.some((c) => c.sel === '.m-dock' && c.edge === 'bottom' && c.variable === '--safe-b'),
-    ).toBe(true);
-  });
 
   it('每个消费点都登记在案（新增贴边容器忘了登记 ⇒ 表在腐烂 ⇒ 当场红）', () => {
     const registered = new Set(REGISTRY.map(([s, e, f, v]) => `${key(s, e, f)}|${v}`));

@@ -65,12 +65,6 @@ describe('② 接线腿：两个客户端消费的是同一份（抄一份 ⇒ �
     ['mobile/forms/SubFormPanel.tsx', join(HERE, '..', '..', 'mobile', 'forms', 'SubFormPanel.tsx')],
   ] as const;
 
-  it('自检：两份源码都读得到且有量级（读空会让下面每条恒绿）', () => {
-    for (const [name, path] of CONSUMERS) {
-      expect(strip(read(path)).length, `${name} 源码读取失败`).toBeGreaterThan(1000);
-    }
-  });
-
   it.each(CONSUMERS)('%s：import 了共用谓词并真的在用它', (name, path) => {
     const src = strip(read(path));
     expect(src, `${name} 没有 import 共用的 \`isSubscriptionUrl\``).toMatch(

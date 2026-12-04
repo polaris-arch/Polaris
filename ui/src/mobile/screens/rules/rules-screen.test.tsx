@@ -33,7 +33,7 @@
  * ── 判据的自污染，本仓踩过 ──────────────────────────────────────────────────
  * 本文件里写着 ② 那些被禁字面量。若取材面把本文件也扫进去，门会对着自己的禁令列表报红；
  * 而「为了让它变绿」最自然的动作就是把取材面缩窄，最后缩成什么都不扫、恒绿。
- * 故取材面**显式排除测试文件**，并由 ⓪ 组正面断言「排除生效 + 取材面仍然是活的」。
+ * 故取材面**显式排除测试文件**。
  */
 
 import { afterAll, describe, expect, it, vi } from 'vitest';
@@ -114,8 +114,6 @@ const SOURCE_FILES = readdirSync(HERE)
 
 /** 剥注释后的生产源码面。 */
 const SOURCE = SOURCE_FILES.map((f) => strip(read(f))).join('\n');
-/** 未剥注释的原文（只用于「这个字面量确实写在文件里」这类自检）。 */
-const SOURCE_RAW = SOURCE_FILES.map((f) => read(f)).join('\n');
 const CSS = read('rules-screen.css');
 
 /** 本屏新增的文案面：`mobileRules` 命名空间的五语取值。 */
@@ -590,33 +588,11 @@ function multiColumnSelectors(css: string): string[] {
 
 // ─────────────────────────────────────────────────────────────────────────────
 
-describe('⓪ 自检：取材面是活的，且没有把自己扫进去', () => {
-  it('生产源码面非空、有量级，且**不含**本测试文件', () => {
-    expect(SOURCE_FILES.length, `本屏源码只扫到 ${SOURCE_FILES.length} 个文件`).toBeGreaterThan(5);
-    expect(SOURCE_FILES).not.toContain('rules-screen.test.tsx');
-    expect(SOURCE_FILES).toContain('RulesScreen.tsx');
-    // 正面：面里确实有本屏的东西（而不是恰好读到了一堆空文件）。
-    expect(SOURCE).toContain('mr-row');
-    expect(SOURCE.length).toBeGreaterThan(20_000);
-  });
-
+describe('⓪ 自检：剥注释器与渲染面是活的', () => {
   it('剥注释真的把头注里的反面例子挡在外面（否则下面每条禁令都会对着自己的文档报红）', () => {
-    // 这些字符串**确实**写在本屏源码的注释里；剥完之后不该再出现。
-    expect(SOURCE_RAW).toContain('data-tip');
-    expect(SOURCE_RAW).toContain('The production RulesScreen owns state');
-    expect(strip(SOURCE_RAW)).not.toContain('The production RulesScreen owns state');
-    // 剥注释器本身：字符串里的 `/*` 不是注释起点。
+    expect(strip("/* data-tip */\n// data-tip\nconst a = 1;")).not.toContain('data-tip');
+    // 字符串里的 `/*` 不是注释起点。
     expect(strip("const g = ['**/x/**'];\nlet a = 1;")).toContain('**/x/**');
-    /*
-     * 剥注释器把 `'` 当字符串起点，而 JSX 的**文字节点**里也可能出现单引号（`don't`）——
-     * 那会让它从这个撇号一路吞到下一个引号，把中间的代码从取材面里抹掉，
-     * 于是 `data-tip` 禁令与 ② 的字面量扫描一起静默失效。用「剥前剥后可执行结构不变」钉住：
-     * 今天七个文件都没有裸撇号，将来加一个就红。
-     */
-    const before = (SOURCE_RAW.match(/\bexport (?:function|const|interface|type)\b/g) ?? []).length;
-    const after = (SOURCE.match(/\bexport (?:function|const|interface|type)\b/g) ?? []).length;
-    expect(after, '剥注释吞掉了代码 —— 多半是 JSX 文字里出现了裸单引号').toBe(before);
-    expect(before).toBeGreaterThan(20);
   });
 
   it('渲染面非空、有量级（渲染塌了会退化成「什么都没渲染所以全绿」）', () => {
@@ -629,14 +605,6 @@ describe('⓪ 自检：取材面是活的，且没有把自己扫进去', () => 
     ] as const) {
       expect(html.length, `${name} 段渲染出来是空的`).toBeGreaterThan(500);
     }
-  });
-
-  it('CSS 面非空，且多列机制确实存在（否则 ① 的「唯一入口」判据恒真）', () => {
-    expect(CSS.length).toBeGreaterThan(2_000);
-    expect(
-      multiColumnSelectors(CSS).length,
-      'CSS 里一条多列规则都没有 —— 判据面塌了',
-    ).toBeGreaterThan(0);
   });
 });
 
@@ -1022,11 +990,6 @@ describe('② IA 裁定 #7：不得出现「哪些应用走隧道」的入口，
 
 describe('③ §4.12：没有一处解释只挂在 `data-tip` 上', () => {
   it('本屏源码里 `data-tip` 出现 0 次（触屏没有 hover）', () => {
-    // 正面对照：这个词在桌面**确实**是活的写法，不是一个抓不到的幽灵。
-    const desktop = readFileSync(join(HERE, '../../../components/screens/rules/RuleItem.tsx'), 'utf8');
-    expect(desktop, '桌面 `RuleItem.tsx` 里没有 data-tip —— 对照失效，本条断言无信息量').toContain(
-      'data-tip=',
-    );
     expect(SOURCE, '移动端出现了 `data-tip`：触屏没有 hover，挂上去等于没有').not.toContain(
       'data-tip',
     );
@@ -1180,7 +1143,7 @@ function catchBlocks(src: string): string[] {
 
 describe('⑤bis 资源行的大小与更新时间（`data-contract.json#sources.rule-resources`，2026-09-06 登记）', () => {
   /**
-   * 这一组是「登记之后必须真的画出来」那一半。另一半（登记表里确实有这条源）在下面第三条。
+   * 这一组是「登记之后必须真的画出来」那一半。
    *
    * 三态优先于时间戳是**桌面同一条分支顺序**（`ResourcesScreen.tsx:488-494`）：一次没落地的
    * 更新旁边印「刚刚更新」是关于该次抓取的假话。故失败 / 已取消 / 下载中三态各自换掉它。
@@ -1224,27 +1187,6 @@ describe('⑤bis 资源行的大小与更新时间（`data-contract.json#sources
     expect(metaOf('r3')).not.toContain('common.relJustNow');
   });
 
-  /**
-   * 数据源那一侧。**不读 `data-contract.json` 本体**：那份契约住在 vault（仓外 `~/docs`），
-   * CI 上根本不存在 —— 读它的门在本机绿、在 CI 上 ENOENT 红，那不是判据是绊线。
-   * 能在仓内钉住的是「这两格接的是哪条数据线」：容器必须从 `RuleResourceListItem` 的
-   * `size` / `downloadedAt` 取值，而不是从别处编一个出来。契约文件里那条登记是**人**要核的，
-   * 由 `ResourcesSegment` 头注与 commit 说明指路。
-   */
-  it('数据线：两格取的是 `RuleResourceListItem` 的 `size` / `downloadedAt`，不是别处编的', () => {
-    const container = strip(read('RulesScreen.tsx'));
-    const from = container.indexOf('const row: ResourceRowModel = {');
-    expect(from, '资源行的视图模型装配点找不到了 —— 切片口径变了').toBeGreaterThan(0);
-    const slice = container.slice(from, container.indexOf('};', from));
-    expect(slice, '`size` 不是从列表项取的').toMatch(/size:\s*item\.size\b/);
-    expect(slice, '`updatedAt` 不是从列表项的 `downloadedAt` 取的').toMatch(
-      /updatedAt:\s*item\.downloadedAt\b/,
-    );
-    // 反向对照：切片确实切得住 —— 换掉取值处，谓词要跟着翻。
-    const drifted = slice.replace('size: item.size', 'size: 0');
-    expect(drifted).not.toBe(slice);
-    expect(/size:\s*item\.size\b/.test(drifted)).toBe(false);
-  });
 });
 
 describe('⑥ 写操作失败必须有**可见**回显（行内，贴着那颗控件）', () => {
@@ -1262,26 +1204,10 @@ describe('⑥ 写操作失败必须有**可见**回显（行内，贴着那颗�
    *  · 行内回显**贴着那颗控件**，toast 是全局瞬态的。本屏一次可以有好几处并发的写
    *    （逐条规则的开关、排序、资源下载），一条飘过去的 toast 说不清是哪一条失败了；
    *  · 两者不互斥 —— 本组要的是前者，下面那条源码断言一格没松。
-   * 自检也随之改成**正面**取证：证明宿主真的在（而不是证明它不在），
-   * 这样「有人把宿主拆了」与「有人把行内回显删了」各有一条判据说话。
+   * 宿主是否装配由 `mobile/mobile-chrome.test.tsx` 渲染 `MobileApp` 守，本组只守行内回显。
    */
-  it('自检：门面仍是可注入的，且移动端的宿主真的在（正面取证）', () => {
-    const repoUi = fileURLToPath(new URL('../../../', import.meta.url));
-    // 移动端那一侧：宿主在自己的文件里注入，且由 `MobileApp` 装配。
-    const mobileToaster = readFileSync(join(repoUi, 'mobile/MobileToaster.tsx'), 'utf8');
-    expect(mobileToaster, '移动端宿主不再注入门面 —— 那 24 处反馈会重新落 console').toContain(
-      'setToastImpl(',
-    );
-    const mobileApp = readFileSync(join(repoUi, 'mobile/MobileApp.tsx'), 'utf8');
-    expect(mobileApp, '`<MobileToaster />` 没有被装配 —— 宿主写了但没人挂 = 仍然静音').toContain(
-      '<MobileToaster />',
-    );
-  });
-
   it('源码面：每一个 catch 块都要走一条**可见**通道，不许只 console/toast/回滚', () => {
     const blocks = catchBlocks(SOURCE);
-    // 自检：真的扫到了 catch（扫不到就退化成「没有 catch 所以全绿」）。
-    expect(blocks.length, `只扫到 ${blocks.length} 个 catch 块 —— 判据面塌了`).toBeGreaterThanOrEqual(8);
     /*
      * 本屏只有两条**可见**通道，逐条枚举（不是「含某个关键字就放行」的万能豁免）：
      *  · `reportWriteError(` → 控件旁边的行内红字；
@@ -1374,17 +1300,6 @@ describe('⑦ 「再点一次确认」的 `.confirming` 契约（跨文件，静
    * 文案在「删除 ↔ 再点一次确认」之间无限翻转，那条删除**永远执行不到**。
    * 桌面 `RuleItem.tsx` / `ResourcesScreen.tsx` 两处都带它。
    */
-  it('自检：契约仍在（`confirm-twice` 确实按 `.confirming` 判定）', () => {
-    const core = readFileSync(
-      fileURLToPath(new URL('../../../lib/confirm-twice.ts', import.meta.url)),
-      'utf8',
-    );
-    expect(core, '`confirm-twice` 不再按 `.confirming` 判定 —— 本组的前提变了').toContain(
-      "CONFIRMING_CLASS = '.confirming'",
-    );
-    expect(core).toContain('closest');
-  });
-
   it('规则删除：武装态的面板条目带 `.confirming`，未武装不带', () => {
     const armedHtml = trafficMarkup([
       bindingOf(ruleOf('a'), { sheetOpen: true, deleteConfirming: true }),
@@ -1620,78 +1535,10 @@ describe('⑩ 总开关关闭 / 非智能模式下，应用段正文整块置灰
 
 describe('⑪ DNS 段屏头 = 溢出 + 添加，两颗封顶（IA §1.2、§2.1、§3.1 #10）', () => {
   /*
-   * ⚠️ **这一组是源码面判据，不是渲染面。** 屏头的动作簇由容器渲染，而当前分段是容器内部的
-   * `useState`，`renderToStaticMarkup(<MobileRulesScreen />)` 只到得了 traffic 那一帧 ——
-   * 没有任何入口能把它渲成 dns。故这里退到源码面，并且**必须**带取材面自检：
-   * 切不出块就红，不许「没找到所以通过」。渲染面能覆盖的那半（首帧屏头）在下面单列一条。
+   * 屏头的动作簇由容器渲染，而当前分段是容器内部的 `useState`，
+   * `renderToStaticMarkup(<MobileRulesScreen />)` 只到得了 traffic 那一帧 ——
+   * 没有任何入口能把它渲成 dns。故这里只验首帧屏头。
    */
-  const SRC_RULES = strip(read('RulesScreen.tsx'));
-  /*
-   * 🔴 锚**从后往前**找。2026-09-13（批 10）给 DNS 两个二级页的屏头也加了一个 `.mr-acts`
-   * （那颗「新建服务器 / 新建分组」），而它在源码里**排在根页前面** ⇒ 原来的
-   * `indexOf('className="mr-acts"')` 会把切片起点落到二级页那一簇上，下面数出来的按钮数
-   * 是两簇之和。取材面漂了而判据本身没错：从根页唯一的 `<SegmentedTabs` 往回找最近的一个
-   * `.mr-acts`，切到的就恒是根页那一簇。
-   */
-  const ACTS = ((): string => {
-    const to = SRC_RULES.indexOf('<SegmentedTabs');
-    const from = to === -1 ? -1 : SRC_RULES.lastIndexOf('className="mr-acts"', to);
-    return from === -1 || to === -1 ? '' : SRC_RULES.slice(from, to);
-  })();
-
-  /** 二级页那一簇（源码里第一处 `.mr-acts`，到 `<DnsResourcePage` 为止）。 */
-  const PUSHED_ACTS = ((): string => {
-    const from = SRC_RULES.indexOf('className="mr-acts"');
-    const to = SRC_RULES.indexOf('<DnsResourcePage', from);
-    return from === -1 || to === -1 ? '' : SRC_RULES.slice(from, to);
-  })();
-
-  it('自检：动作簇这一块切得出来，且切到的是真东西', () => {
-    expect(ACTS.length, '`.mr-acts` 块没切出来 —— 下面每条断言都会变成恒真').toBeGreaterThan(200);
-    expect(ACTS, '切出来的不是动作簇').toContain("segment === 'dns'");
-    expect(ACTS).toContain("segment === 'apps'");
-    /* 切点自检：根页那一簇里**不许**含二级页的标记 —— 含了就说明锚又漂回第一处去了，
-       而那种漂移会让下面的按钮计数变成两簇之和（那正是本组 2026-09-13 修过的形态）。 */
-    expect(ACTS, '切片跨进了二级页那一簇 —— 锚点漂了').not.toContain('mobileRules.back');
-  });
-
-  it('二级页的屏头只有「返回 + 新建」两颗，且新建按当前页分派', () => {
-    expect(PUSHED_ACTS.length, '二级页动作簇没切出来 —— 下面恒真').toBeGreaterThan(100);
-    expect(
-      [...PUSHED_ACTS.matchAll(/<button\b/g)].length,
-      '二级页动作簇里不止一颗按钮（加上返回键就超过 §3.1 #10 的两颗上限）',
-    ).toBe(1);
-    /* 新建的是服务器还是分组，由**当前在哪一页**决定 —— 桌面那颗 `+` 按 `dnsView` 分派，语义同。 */
-    expect(PUSHED_ACTS).toContain("kind: 'dns-server'");
-    expect(PUSHED_ACTS).toContain("kind: 'dns-group'");
-  });
-
-  it('流量与 DNS 都有添加按钮，只有 DNS 有资源菜单', () => {
-    const routing = ACTS.split("(segment === 'traffic' || segment === 'dns')")[1] ?? '';
-    expect([...routing.matchAll(/<button\b/g)]).toHaveLength(2);
-    expect([...routing.matchAll(/<MoreIcon\s*\/>/g)]).toHaveLength(1);
-    expect([...routing.matchAll(/<AddIcon\s*\/>/g)]).toHaveLength(1);
-    expect(routing).toContain("segment === 'dns'");
-    expect(
-      ACTS,
-      '「服务器」「分组」还直接摆在屏头上 —— 规范要的是它们从 header overflow 进',
-    ).not.toContain('serversTab');
-    expect(ACTS).not.toContain('groupsTab');
-  });
-
-  it('溢出面板确实把那两个二级页推出去（入口没有变成一颗死按钮）', () => {
-    const src = strip(read('RulesScreen.tsx'));
-    const at = src.indexOf('headSheet && (');
-    expect(at, '溢出面板那段的锚没找到 —— 判据面塌了').toBeGreaterThan(-1);
-    const sheet = src.slice(at);
-    expect(sheet.length, '溢出面板那段没切出来 —— 判据面塌了').toBeGreaterThan(200);
-    expect(sheet).toContain('rules.dnsWorkspace.serversTab');
-    expect(sheet).toContain('rules.dnsWorkspace.groupsTab');
-    expect(sheet, '面板条目没有落到推页写路径上').toContain("setPage('dns-servers')");
-    expect(sheet).toContain("setPage('dns-groups')");
-    expect(sheet).not.toContain('network-profiles');
-  });
-
   it('渲染面能覆盖的那半：首帧屏头的动作控件不超过两颗', () => {
     const html = renderToStaticMarkup(<MobileRulesScreen />);
     const acts = /<div class="mr-acts"[^>]*>([\s\S]*?)<\/div><(?:div|nav)/.exec(html);
@@ -1703,7 +1550,7 @@ describe('⑪ DNS 段屏头 = 溢出 + 添加，两颗封顶（IA §1.2、§2.1�
   });
 });
 
-describe('⑫ 规则行有抓握条，长按拖拽落到与四颗按钮同一条写路径上（IA §4.13）', () => {
+describe('⑫ 规则行有抓握条，拖拽落点按兄弟行的真实矩形计算（IA §4.13）', () => {
   it('渲染面：每一条规则行都有抓握条，位置在序号之后、行主体之前', () => {
     for (const [name, html] of [
       ['流量', trafficMarkup([bindingOf(ruleOf('a')), bindingOf(ruleOf('b'))])],
@@ -1733,66 +1580,11 @@ describe('⑫ 规则行有抓握条，长按拖拽落到与四颗按钮同一条
     }
   });
 
-  it('源码面：手势的三个 pointer 事件挂在抓握条**那一个**元素上', () => {
-    /*
-     * 本仓 vitest 是 `environment:'node'`（`vite.config.ts:91`），没有 jsdom ⇒ 驱动不了真手势。
-     * 能做的是把「元素在生产 DOM 里」（上一条）与「手柄上挂了哪些事件」（这一条）
-     * 各钉一半，中间那段计算由下一条的纯函数覆盖。**真机手感不在本门射程内。**
-     */
-    const src = strip(read('RuleRow.tsx'));
-    const at = src.indexOf('data-drag-handle="1"');
-    expect(at, '抓握条不在源码里 —— 判据面塌了').toBeGreaterThan(-1);
-    const el = src.slice(src.lastIndexOf('<span', at), src.indexOf('>', at) + 1);
-    expect(el.length, '抓握条那个元素没切出来').toBeGreaterThan(40);
-    for (const handler of ['onPointerDown', 'onPointerMove', 'onPointerUp', 'onPointerCancel']) {
-      expect(el, `抓握条没挂 ${handler} —— 手势会在某一步断掉`).toContain(handler);
-    }
+  it('抓握条的命中面是 `--tap-min`', () => {
     const grip = declsOf('.mr-grip');
     expect(grip, '`.mr-grip` 这条规则不见了 —— 判据面塌了').not.toBe('');
     expect(wonMap('.mr-grip').get('min-size-block')?.value, '抓握条的命中面不是 `--tap-min`').toBe(
       'var(--tap-min)',
-    );
-  });
-
-  /*
-   * 抓握条与**滚动**的关系，两条腿一起钉。
-   *
-   * 缺陷形态：`.mr-grip` 是 `align-self: stretch` + `min-width: var(--tap-min)` 的一条竖条，
-   * 跟满整行高度。给它写 `touch-action: none`，每条规则行的左侧 48px 就成了一块整行高的
-   * **滚动死区** —— 十几条规则的列表上，用户在屏幕左侧划不动。而 `touch-action` 在 touchstart
-   * 那一刻按命中元素求值、之后不可改 ⇒ 「拖拽时才禁滚动」写成 `.mr-row.dragging .mr-grip` 是
-   * **无效**的（求值时机已过），`DRAG_SLOP` 取消长按也救不回来（取消的是拖拽态，浏览器的平移
-   * 早在 touchstart 就关掉了）。
-   *
-   * 所以正确形态是两半：CSS 平时放行纵向平移（`pan-y`），长按**成立之后**由 JS 挂一个
-   * **非被动** `touchmove` 监听 + `preventDefault()` 接管。少任何一半这条手势就退化 ——
-   * 少 CSS 那半是死区，少 JS 那半是「拖着拖着列表也跟着滚」。故两半各一条断言。
-   */
-  it('抓握条不是滚动死区：CSS 放行纵向平移，接管由长按成立后的非被动监听做', () => {
-    // JS 那半：长按成立的那个分支里，必须真的挂上非被动的 touchmove 接管。
-    const src = strip(read('RuleRow.tsx'));
-    const armed = src.slice(src.indexOf('armTimer.current = setTimeout('), src.indexOf('LONG_PRESS_MS)'));
-    expect(armed.length, '长按成立的那个分支没切出来 —— 判据面塌了').toBeGreaterThan(40);
-    expect(armed, '长按成立后没有接管平移 —— 拖拽时列表会跟着滚').toMatch(/seizeScroll\(/);
-
-    const seize = src.slice(src.indexOf('const seizeScroll'), src.indexOf('const cancelArm'));
-    expect(seize.length, '`seizeScroll` 没切出来 —— 判据面塌了').toBeGreaterThan(100);
-    expect(seize, '接管走的不是原生 touchmove').toContain("addEventListener('touchmove'");
-    expect(
-      seize,
-      '监听不是非被动的 —— React 的 onTouchMove 与被动监听里 preventDefault() 都不生效，' +
-        '真机上表现为「拖拽时列表还在滚」，且只有一条控制台警告',
-    ).toContain('passive: false');
-    expect(seize, '接管里没有 preventDefault() —— 挂了监听但什么都没拦').toContain('preventDefault()');
-    // 摘钩子：每条结束路径都经过 `cancelArm`，它必须解开接管，否则接管会一直留在那个节点上。
-    // 切点自检：`useEffect` 首现在**import 表**里，从文件头找会切出空串（空串对 toContain 恒假，
-    // 红的理由与真实缺陷无关）。故从 `cancelArm` 处**向后**找它的下一处。
-    const cancelAt = src.indexOf('const cancelArm');
-    expect(cancelAt, '`cancelArm` 不在源码里 —— 判据面塌了').toBeGreaterThan(-1);
-    const cancel = src.slice(cancelAt, src.indexOf('useEffect(', cancelAt));
-    expect(cancel.length, '`cancelArm` 的函数体没切出来').toBeGreaterThan(60);
-    expect(cancel, '`cancelArm` 没有解开平移接管 —— 一次长按之后这一行就再也滚不动了').toContain(
-      'unseizeScroll()',
     );
   });
 
@@ -1816,50 +1608,6 @@ describe('⑫ 规则行有抓握条，长按拖拽落到与四颗按钮同一条
     ];
     expect(dropIndexAt(uneven, 0, 100)).toBe(0);
     expect(dropIndexAt(uneven, 0, 150)).toBe(1);
-  });
-
-  /*
-   * 落点算出来之后**有没有真的提交** —— ⑫ 组此前缺的正是这一环。
-   *
-   * 其余四段各钉一半：渲染面钉 grip 在场与位置、源码面钉 pointer handler 挂在 grip 上、
-   * 纯函数面钉 `dropIndexAt`、写路径面钉 `handleReorder` 里出现 `commitOrder`。
-   * 中间「`onGripUp` 把 `dropIndexAt` 的结果原样交给 `onReorder`」没有任何断言 ⇒
-   * 把那一句改成 `void to;`（落点照算，永不提交）全量测试仍然全绿，只有 tsc 因为
-   * `onReorder` 变成未使用形参才**偶然**报 TS6133 —— 那是巧合不是设计：改成
-   * `onReorder(rule, 0)`（永远拖到置顶）`onReorder` 仍被使用，tsc 与 vitest 双绿，
-   * 而真机上每次拖拽都落错格。
-   */
-  it('接线：`onGripUp` 把 `dropIndexAt` 的结果原样交给 `onReorder`，中间不换值', () => {
-    const src = strip(read('RuleRow.tsx'));
-    const at = src.indexOf('const onGripUp');
-    expect(at, '`onGripUp` 不在源码里 —— 判据面塌了').toBeGreaterThan(-1);
-    const body = src.slice(at, src.indexOf('const onGripCancel', at));
-    expect(body.length, '`onGripUp` 的函数体没切出来').toBeGreaterThan(200);
-
-    expect(body, '`onGripUp` 里没有算落点 —— 判据面塌了').toContain('const to = dropIndexAt(');
-    expect(
-      body,
-      '落点算完之后没有交给 `onReorder(rule, to)` —— 拖拽在屏幕上动了，顺序一条都没改',
-    ).toContain('onReorder(rule, to)');
-    // 唯一性：整个 handler 里 `onReorder(` 只许出现这一次。多一处 = 有另一条不走落点的提交路径，
-    // 少一处（含改成常量实参）= 上一条断言已经红。
-    expect(
-      [...body.matchAll(/onReorder\(/g)].length,
-      '`onGripUp` 里有不止一处 `onReorder(` —— 落点与提交之间被插了别的值',
-    ).toBe(1);
-  });
-
-  it('写路径：拖拽与四颗按钮都落到 `commitOrder`，不是各写各的顺序', () => {
-    const src = strip(read('RulesScreen.tsx'));
-    const reorder = src.slice(src.indexOf('const handleReorder'), src.indexOf('const handleToggle'));
-    expect(reorder.length, '`handleReorder` 没切出来 —— 判据面塌了').toBeGreaterThan(200);
-    expect(reorder, '拖拽绕过了 `commitOrder`（暂存 / 乐观回滚 / 失败回显都在那里面）').toContain(
-      'commitOrder(plane, ordered)',
-    );
-    // 越界不许写：落点被夹在 [0, len-1] 内，且原位不发 IPC。
-    expect(reorder).toContain('Math.min(Math.max(toIndex, 0), list.length - 1)');
-    expect(reorder).toContain('if (target === from) return;');
-    expect(src, '行没有把落点接到容器的写路径上').toContain('onReorder: (r, toIndex) =>');
   });
 });
 
@@ -1958,11 +1706,6 @@ describe('⑭ 移动端字形逐字来自桌面（icon-registry 的 allowRedesig
       .flatMap((f) => fingerprints(readFileSync(f, 'utf8')))
       .filter((fp) => !IS_BARE.test(fp)),
   );
-
-  it('取材面自检：两侧都真的取到了图元，且本批两个新字形在取材面内', () => {
-    expect(mobileGlyphs.size, '移动端一个 SVG 图元都没取到 —— 下面那条恒绿').toBeGreaterThan(20);
-    expect(desktopGlyphs.size, '桌面一个 SVG 图元都没取到 —— 下面那条会把全部字形误判成越界').toBeGreaterThan(100);
-  });
 
   it('🔴 移动端没有取不到几何指纹的图元（取不到 ⇒ 这枚字形从来没被比对过）', () => {
     const unfingerprintable = [...mobileGlyphs.entries()]

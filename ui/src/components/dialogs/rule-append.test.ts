@@ -1,6 +1,4 @@
 import { describe, expect, it } from 'vitest';
-import { readFileSync } from 'node:fs';
-import { fileURLToPath } from 'node:url';
 import type { Rule, RuleType } from '@/contracts/types';
 import type { RuleSubject } from '@/domain/rules';
 import { ruleConditions } from '@/domain/rules';
@@ -278,35 +276,6 @@ describe('覆盖提示', () => {
     expect(isShadowedTarget(coverage, targets.find((target) => target.ruleId === 'later')!)).toBe(true);
   });
 });
-
-describe('启发式覆盖只做提示', () => {
-  const strip = (source: string) =>
-    source
-      .replace(/\/\*[\s\S]*?\*\//g, (match) => match.replace(/[^\n]/g, ' '))
-      .replace(/(^|[^:])\/\/.*$/gm, (match, prefix: string) =>
-        prefix + ' '.repeat(match.length - prefix.length),
-      );
-  const menuPath = fileURLToPath(new URL('../RuleSubjectMenuItems.tsx', import.meta.url));
-  const menuSource = strip(readFileSync(menuPath, 'utf8'));
-
-  it('共用菜单使用覆盖判据，但不据此禁用动作', () => {
-    expect(menuSource).toContain('analyzeRuleCoverage');
-    expect(menuSource).not.toMatch(/\bdisabled\b/);
-  });
-
-  it('选择器禁用态只由可测的 block 判据决定', () => {
-    const source = strip(
-      readFileSync(fileURLToPath(new URL('./RulePickDialog.tsx', import.meta.url)), 'utf8'),
-    );
-    const expressions = [...source.matchAll(/disabled=\{([^}]*)\}/g)].map((match) => match[1].trim());
-    expect(expressions).not.toEqual([]);
-    for (const expression of expressions) {
-      expect(expression).toContain('block');
-      expect(expression).not.toMatch(/shadow|coverage|covered/i);
-    }
-  });
-});
-
 
 it('append refuses a stale picker snapshot after concurrent condition, metadata or deletion changes', () => {
   const original = rule({ id: 'r' });

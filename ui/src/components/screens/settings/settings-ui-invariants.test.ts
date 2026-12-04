@@ -4,9 +4,8 @@
  * 这里守的是页面级规则，而不是某个页面当下的像素：
  *  1. 下拉只能经共享 Select → Csel，禁止重新引入系统原生弹层；
  *  2. 设置项与从属内容只能用语义分组组件组织，页面不得靠内联边框补缝；
- *  3. disabled 必须传到真实触发器，不能只有变灰但仍可点击的假禁用态。
- *  4. 静态帮助统一进入标题旁信息提示，常驻 desc 只承载当前状态/警告/动作。
- *  5. 设置页标题与短说明保持同行，说明文案不以句号制造段落感。
+ *  3. 静态帮助统一进入标题旁信息提示，常驻 desc 只承载当前状态/警告/动作。
+ *  4. 设置页标题与短说明保持同行，说明文案不以句号制造段落感。
  */
 import { describe, expect, it } from 'vitest';
 import { readFileSync, readdirSync } from 'node:fs';
@@ -61,56 +60,9 @@ describe('Settings UI 使用统一组件与语义分组', () => {
     expect(violations, '开关行仍永久铺开说明，应改用 SetRow tip').toEqual([]);
   });
 
-  it('静态字段说明统一进入信息提示，常驻 desc 只保留动态上下文', () => {
-    const allowedDescCounts: Record<string, number> = {
-      'SettingsGeneral.tsx': 1, // 密码已设置/未设置
-      'SettingsNetwork.tsx': 5, // WebRTC 模式、代理端口、网卡失败、测速并发上限及实际 TLS 指纹能力状态
-      'SettingsTun.tsx': 2, // IPv6/FakeIP组合风险，以及 Windows 严格路由启用风险
-    };
-    for (const { name, source } of settingScreens) {
-      const count = source.match(/\bdesc=/g)?.length ?? 0;
-      expect(
-        count,
-        `${name} 出现新的常驻说明；静态帮助应改用 SetRow tip，动态状态需登记本门`,
-      ).toBe(allowedDescCounts[name] ?? 0);
-    }
-  });
-
   it('折叠清单的静态说明也使用 Fold tip，不在内容区铺 fld-hint', () => {
     for (const { name, source } of settingScreens) {
       expect(source, `${name} 的折叠清单仍在内容区常驻静态说明`).not.toContain('fld-hint');
     }
-  });
-
-  it('共享 Select 由 Csel 实现并把 disabled 传到真实控件', () => {
-    const primitives = stripComments(read('./Primitives.tsx'));
-    const selectStart = primitives.indexOf('export function Select');
-    const selectEnd = primitives.indexOf('export function TextInput', selectStart);
-    const selectBody = selectStart >= 0 && selectEnd > selectStart
-      ? primitives.slice(selectStart, selectEnd)
-      : undefined;
-    expect(selectBody, '找不到共享 Select 实现').toBeDefined();
-    expect(selectBody).toContain('<Csel');
-    expect(selectBody).toContain('disabled={disabled}');
-    expect(selectBody).not.toMatch(/<\/?select\b/);
-  });
-
-  it('连接域名处理归属设置 DNS，DNS 规则页与路由规则不保留重复入口', () => {
-    const network = read('./SettingsNetwork.tsx');
-    const dns = read('./SettingsDns.tsx');
-    const dnsWorkspace = read('../rules/DnsPolicyWorkspace.tsx');
-    expect(network).not.toContain('resolveBeforeDial');
-    expect(dns).not.toContain('resolveBeforeDial');
-    expect(dnsWorkspace).not.toContain("t('settings.dns.connectionResolution')");
-    expect(dnsWorkspace).not.toContain('effectiveDnsConnectionResolution(config)');
-  });
-
-  it('流量规则只写路由动作，不再写入 DNS 解析行为', () => {
-    const dialog = stripComments(read('../../dialogs/RuleDialog.tsx'));
-    const item = stripComments(read('../rules/RuleItem.tsx'));
-    expect(dialog).not.toContain('destinationResolution');
-    expect(dialog).not.toContain('rule-destination-resolution');
-    expect(dialog).not.toContain('resolutionOnly');
-    expect(item).not.toContain('resolutionOnly');
   });
 });

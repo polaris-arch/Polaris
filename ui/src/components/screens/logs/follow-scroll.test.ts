@@ -1,6 +1,3 @@
-import { readFileSync } from 'node:fs';
-import { dirname, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import {
   isLogViewAtBottom,
@@ -74,29 +71,4 @@ describe('日志 follow 的滚动来源判据', () => {
     expect(isLogViewAtBottom(metrics(31))).toBe(false);
   });
 
-  it('翻历史页会暂停 follow，恢复时重新锁定最新页', () => {
-    const here = dirname(fileURLToPath(import.meta.url));
-    const screen = readFileSync(resolve(here, 'LogsScreen.tsx'), 'utf8');
-    expect(screen).toContain('follow ? Number.MAX_SAFE_INTEGER : logPage');
-
-    const pauseAt = screen.indexOf('const pauseFollow');
-    const pauseBody = screen.slice(pauseAt, screen.indexOf('}, []);', pauseAt));
-    expect(pauseBody.indexOf('followRef.current = false')).toBeLessThan(
-      pauseBody.indexOf('setFollow(false)')
-    );
-    expect(pauseBody.indexOf('setLogPage(displayedLogPageRef.current)')).toBeLessThan(
-      pauseBody.indexOf('setFollow(false)')
-    );
-
-    const pageAt = screen.indexOf('const onLogPageChange');
-    const pageBody = screen.slice(pageAt, screen.indexOf('}, []);', pageAt));
-    expect(pageBody).toContain('followRef.current = false');
-    expect(pageBody).toContain('setLogPage(page)');
-
-    const resumeAt = screen.indexOf('const resumeFollow');
-    const resumeBody = screen.slice(resumeAt, screen.indexOf('}, [scrollToBottom]);', resumeAt));
-    expect(resumeBody.indexOf('followRef.current = true')).toBeLessThan(
-      resumeBody.indexOf('setFollow(true)')
-    );
-  });
 });

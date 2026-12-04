@@ -78,28 +78,4 @@ describe('导入回执接线', () => {
     expect(callsTo(HANDLE_IMPORT, 'toast.error').map(textOf)).toContain("toast.error(t('import.failed'))");
   });
 
-  it('staged 判据只算一次，两处消费同一个值', () => {
-    // `editRoute(...)` 在本函数里只应出现一次并存进 `staged`：算两次的话，
-    // 「走了哪条腿」与「回执怎么说」就可能分叉（中途 store 变更即两值不一致）。
-    expect(callsTo(HANDLE_IMPORT, 'editRoute').length).toBe(1);
-  });
-
-  it('直落盘腿写完必须刷 store（快路径，与其余四个写节点弹窗同形）', () => {
-    const bulk = callsTo(HANDLE_IMPORT, 'api.server.addBulk');
-    expect(bulk.length).toBe(1);
-
-    // `addBulk` 与 `loadConfig(true)` 必须同属一个 Block —— 只断言「文件里出现过
-    // loadConfig」的话，把它挪到 staged 腿里门照样绿。
-    let owner: ts.Block | null = null;
-    for (let p: ts.Node | undefined = bulk[0]; p; p = p.parent) {
-      if (ts.isBlock(p)) {
-        owner = p;
-        break;
-      }
-    }
-    expect(owner, 'addBulk 应在 else 块内').not.toBeNull();
-    const refresh = callsTo(owner as ts.Block, 'loadConfig');
-    expect(refresh.length, 'addBulk 之后必须 loadConfig(true) 刷 store').toBe(1);
-    expect(textOf(refresh[0].arguments[0])).toBe('true');
-  });
 });

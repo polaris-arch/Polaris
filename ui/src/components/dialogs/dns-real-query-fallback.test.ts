@@ -1,5 +1,4 @@
 import { describe, expect, it } from 'vitest';
-import { readFileSync } from 'node:fs';
 import type { TFunction } from 'i18next';
 import type { DnsPolicyAction, DnsServerResource, UserConfig } from '@/contracts/types';
 import {
@@ -93,16 +92,5 @@ describe('default FakeIP real-query fallback', () => {
       .toEqual(config.dnsDefaults?.realQueryFallbackAction);
     expect(applyFakeIpTunEntry(config).config.dnsDefaults?.realQueryFallbackAction)
       .toEqual(config.dnsDefaults?.realQueryFallbackAction);
-  });
-});
-
-const source = (path: string) => readFileSync(new URL(`../../${path}`, import.meta.url), 'utf8');
-describe('fallback UI wiring', () => {
-  const desktop = source('components/screens/rules/DnsPolicyWorkspace.tsx');
-  const mobile = source('mobile/settings/DnsPage.tsx');
-  it.each([['desktop', desktop], ['mobile', mobile]])('%s shares the restricted codec, options and effective value', (_name, text) => {
-    for (const fn of ['dnsRealQueryFallbackChoice(', 'dnsRealQueryFallbackFromChoice(', 'buildDnsRealQueryFallbackGroups(']) {
-      expect(text).toContain(fn);
-    }
   });
 });

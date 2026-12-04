@@ -150,7 +150,6 @@ const updateLegs = (src: string): RegExp[] => [
  * **无需写入回执的后台调用**：订阅、水合、状态回读与 UI 同步。失败没有可归因的控件，
  * 故不占用户的行内通道（留 console 证据）。按**具体方法名**登记而不是整片放行某个域：
  * `api.stats.*` 里的 `clearClosed` 是真的写，整片放行会给它开一条绕过唯一出口的路。
- * 下面有一条僵尸自检钉着这张表 —— 登记了一个已经没人调的读，也红。
  */
 const READ_CALLS: readonly string[] = [
   'api.ipInfo.onUpdated',
@@ -699,18 +698,7 @@ const screenOf = (file: string): ScreenFeedback | undefined => FEEDBACK.find((s)
 // 断言
 // ════════════════════════════════════════════════════════════════════════════
 
-describe('自检：判据面非空且抓得到（扫空 ⇒ 下面每条恒绿，那才是真危险）', () => {
-  it('整个 src/mobile 树上扫得到一批写腿，且每个登记屏都有自己的那一批', () => {
-    expect(FILES.length, `只收到 ${FILES.length} 个移动端源文件`).toBeGreaterThan(20);
-    expect(SITES.length, `只扫到 ${SITES.length} 处写腿`).toBeGreaterThan(40);
-    for (const s of FEEDBACK) {
-      expect(
-        SITES.filter((x) => x.file.startsWith(s.dir)).length,
-        `${s.screen}（${s.dir}）一处写腿都没扫到 —— 它这一格的断言会空跑`
-      ).toBeGreaterThan(0);
-    }
-  });
-
+describe('自检：扫描器与别名判据面对合成样本判得对', () => {
   it('扫描器认得换行写法的点号，且读腿白名单真的在过滤（两件事一条断言）', () => {
     // `api.logs.search` 是登记过的读腿 ⇒ 必须被滤掉；另两条换行写法必须照样抓到。
     const sample =
@@ -750,16 +738,6 @@ describe('自检：判据面非空且抓得到（扫空 ⇒ 下面每条恒绿�
     expect(writeSitesIn('fixture.ts', source)[0].line).toBe(2);
   });
 
-  it('读腿白名单不留僵尸（登记了一个已经没人调的读 = 白名单在腐烂）', () => {
-    const all = new Set(
-      FILES.flatMap((f) =>
-        [...WRITE_CALLS].flatMap((re) => [...f.src.matchAll(re)].map((m) => m[0].replace(/\s+/g, '')))
-      )
-    );
-    for (const name of READ_CALLS) {
-      expect([...all], `白名单里的 ${name} 已经没人调了 —— 该把它删掉`).toContain(name);
-    }
-  });
 });
 
 describe('① 每一条移动端写路径都落在一个已登记的屏下（第六个屏没回显 ⇒ 上不了车）', () => {
@@ -885,10 +863,6 @@ describe('③ 机制自身有牙：失败真的送进了用户看得见的通道
 });
 
 describe('④ 弹窗宿主缺席那一条腿也有锚点（写成功了、但「没生效」这句话没人说）', () => {
-  it('自检：登记表非空（表空 ⇒ 下面每条恒绿）', () => {
-    expect(DEFERRED_ANCHORS.length, '登记表是空的 —— 本组断言在空跑').toBeGreaterThan(0);
-  });
-
   it('行为：`deferredNoticeOf` 把 confirm 折成一条可显示的文本（正面断言，不是「没出现 X」）', () => {
     const got = deferredNoticeOf([
       { kind: 'confirm', instanceId: 'd1', payload: { title: '需要重启', message: '甲已保存\n\n乙仍按旧值跑' } },

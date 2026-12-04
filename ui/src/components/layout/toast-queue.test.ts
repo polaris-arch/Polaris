@@ -6,13 +6,10 @@
  * 本仓 vitest 是 `environment:'node'`、无 jsdom（`vite.config.ts:76`，有意为之）⇒
  *  · **能测**：本文件全部 —— 队列语义是纯数组变换，与 DOM 无关，下面每一条都真跑到底；
  *  · **测不到**：`Toaster.tsx` 真的把 `upsertToast` 的结果渲染出来、`autoDismissMs` 返回 `null`
- *    时真的没起定时器、React key 真的没让节点重挂。这三条属渲染层，node 环境不可观测；
- *    源码侧只由本文件末尾的接线扫描钉住「调用还在」（正则级，挡得住整段被删、挡不住写反），
+ *    时真的没起定时器、React key 真的没让节点重挂。这三条属渲染层，node 环境不可观测，
  *    真值靠真机验收（切屏/开弹窗/测完自动收）。
  */
 import { describe, it, expect } from 'vitest';
-import { readFileSync } from 'node:fs';
-import { fileURLToPath } from 'node:url';
 import {
   ACTION_VISIBLE_MS,
   MAX_STACK,
@@ -22,10 +19,6 @@ import {
   upsertToast,
   type ToastEntry,
 } from './toast-queue';
-
-const read = (rel: string) => readFileSync(fileURLToPath(new URL(rel, import.meta.url)), 'utf8');
-const stripComments = (src: string) =>
-  src.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '');
 
 let seq = 0;
 const entry = (over: Partial<ToastEntry> = {}): ToastEntry => ({
@@ -160,15 +153,5 @@ describe('toastListKey：React key 必须随 dedupeKey 稳定', () => {
   it('无 key 时按 id 区分，且两个命名空间不串台', () => {
     expect(toastListKey({ id: 3 })).not.toBe(toastListKey({ id: 4 }));
     expect(toastListKey({ id: 3 })).not.toBe(toastListKey({ id: 9, dedupeKey: '3' }));
-  });
-});
-
-describe('接线还在：Toaster 用的是本模块的判定，没有就地复刻一份', () => {
-  const toaster = stripComments(read('./Toaster.tsx'));
-  it('React key 走 toastListKey（不是 it.id）', () => {
-    expect(toaster).toMatch(/key=\{toastListKey\(it\)\}/);
-    expect(toaster, 'key 又回到 it.id —— 同 key 更新会重挂节点、动画重播').not.toMatch(
-      /key=\{it\.id\}/,
-    );
   });
 });

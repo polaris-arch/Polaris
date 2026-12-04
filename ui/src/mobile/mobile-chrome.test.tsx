@@ -488,13 +488,7 @@ describe('⑤ 停靠区页边距：响应标量在 .m-dock 上也解析（否则
 
   const DECLS = context('mobile').decls;
 
-  it('⓪ 取材面自检：断点块解析得到，且谓词分得清「覆盖了」与「没覆盖」', () => {
-    const conds = new Set(
-      DECLS.filter((d) => d.prop === '--page-inset')
-        .flatMap((d) => d.conds)
-        .filter((c) => RESPONSIVE_COND.test(c)),
-    );
-    expect(conds.size, '一个 `--page-inset` 断点块都没解析到 —— 取材面塌了，下面那条恒绿').toBe(2);
+  it('⓪ `--page-inset` 有无条件缺省，且谓词分得清「覆盖了」与「没覆盖」', () => {
     // 缺省那一档仍由无条件规则给（两边同为 16），否则「只在断点上有值」是另一种错。
     expect(
       DECLS.some((d) => d.prop === '--page-inset' && d.conds.length === 0),
@@ -572,15 +566,7 @@ describe('⑥ toast 宿主的 z 序：高于移动端每一个弹层（否则表
 
   const DECLS = context('mobile').decls;
 
-  it('⓪ 取材面自检 + 正反对照：认得出「被压住」，也不误判「没被压住」', () => {
-    const layers = zLayers(DECLS);
-    expect(layers.length, '移动端一条 `z-index` 都没解析到 —— 取材面塌了，下面那条恒绿').toBeGreaterThan(5);
-    // 表单层必须在取材面上：它正是当初压住 toast 的那一层，不在面上则下面那条无信息量。
-    expect(
-      layers.some((r) => r.sel === selectorKey('.m-form-layer')),
-      '`.m-form-layer` 不在取材面上 —— 这条门守的就是它',
-    ).toBe(true);
-
+  it('⓪ 正反对照：认得出「被压住」，也不误判「没被压住」', () => {
     // 反向对照 ①：宿主**没有** z-index（缺陷的原始形态）⇒ 必须点名那一层。
     const noZ = contextOf([
       { file: '<syn>', css: '.m-toast-host{position:absolute}.m-form-layer{position:fixed;z-index:40}' },

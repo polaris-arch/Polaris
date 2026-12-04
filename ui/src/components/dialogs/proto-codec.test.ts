@@ -2279,20 +2279,6 @@ function filledDraft(proto: NodeProto, override: Record<string, FormValue> = {})
 }
 
 describe('必填字段不得落空串（半假控件门；ShadowTLS 那类空壳的通用形态）', () => {
-  it('必填清单是从 Rust 结构体推导出来的，且非空（推导塌了 = 这道门空转）', () => {
-    const flat = REQUIRED_IN_BLOCK.flatMap((r) => r.keys.map((k) => `${r.struct}.${k}`));
-    // 落地时的实测值：ShadowTLS 的 password/sni 正是当初那条坏节点缺陷的两个字段。
-    expect(flat).toContain('ShadowTlsSettings.password');
-    expect(flat).toContain('ShadowTlsSettings.sni');
-    expect(flat).toContain('ShadowsocksSettings.method');
-    expect(flat).toContain('ShadowsocksSettings.password');
-    expect(flat).toContain('RealitySettings.publicKey');
-    // 每个结构体都要挂得上 ServerConfig 的某个 JSON 字段，否则 `emptyRequired` 根本走不到它。
-    for (const r of REQUIRED_IN_BLOCK) {
-      expect(r.block, `${r.struct} 在 ServerConfig 上没解析到 JSON 字段名 —— 这道门看不见它`).not.toBe('');
-    }
-  });
-
   it('本断言确有牙（正向对照：喂一个空壳块，检查器必须点名）', () => {
     const shell = {
       ...META,

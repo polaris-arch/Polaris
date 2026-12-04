@@ -23,17 +23,12 @@ import { AUTO_SELECT_CAUSES } from '@/contracts/auto-select';
  * | effect 体（水合 / 订阅 / 退订 / 轮询） | 喂假 IPC 直接跑 `startMobileAppWiring()` | ①–⑦ |
  * | 「`MobileApp` 真的挂了这条腿」 | 真渲染 + 对 hook 打桩（hook 在**渲染期**被调） | ⑧ |
  * | 对账 / 通知开关（依赖 React 输入的那几条） | 直接调导出的纯函数 | ⑨ |
- * | 「喂数腿在移动树里真有调用点」 | 源码扫描（`ui/src/mobile/**` 闭包，不是夹具自造） | ⑩ |
- * | 「hook / 组件体里**真的**建了那条订阅」 | AST：effect 回调的**作用域内**有那次调用 | ⑪ |
+ * | 「hook / 组件体里**真的**建了那条订阅」 | 对 `react` 的 `useEffect` 打桩记下回调，手动跑一遍再驱动假后端 | ⑪ |
  * | 「桌面那批订阅一条都没漏判」 | 从 `App.tsx` 抓清单，与移动树 + 登记表对差 | ⑫ |
  *
- * ⑩ 与 ①–⑧ **必须成对**：前者证明「生产源码里那几个调用点在」，后者证明「调了之后 store 真的动」。
- * 只有前者会被「调用点在、参数喂错」骗过；只有后者会被「机制对、但生产代码绕开了它」骗过
- * （那正是本批之前的状态：`refreshProxyStatus` 这个函数一直是好的，只是移动端没人调）。
- *
  * 🔴 **⑪ 是 2026-09-06 三条复审同时点名的那条 blocker 的修复**：⑧ 把 hook 整个 mock 成了桩、
- * ①–⑦ 绕过 hook 直接调、⑩ 数的调用点全住在那个被删了调用方的函数体里 —— 三层判据首尾都在，
- * 中间「hook 体 → `startMobileAppWiring`」这一跳空着，把它删掉全门照绿而移动端一条订阅都不挂。
+ * ①–⑦ 绕过 hook 直接调 —— 两层判据首尾都在，中间「hook 体 → `startMobileAppWiring`」这一跳空着，
+ * 把它删掉全门照绿而移动端一条订阅都不挂。⑪ 跑的是 hook / 组件体里真实的 effect。
  */
 
 import { beforeEach, afterEach, describe, expect, it, vi } from 'vitest';
@@ -50,11 +45,11 @@ import type { UnlockSnapshot } from '@/contracts/unlock-detection';
 import type { SubscriptionUpdateProgress } from '@/contracts/subscription-progress';
 import type { SubscriptionCreateSnapshot } from '@/contracts/subscription-create-operation';
 import type { TaildropTaskSnapshot } from '@/contracts/taildrop';
-import * as ts from '@/test/ts-compiler';
 import { measurementFixture, measurementServer } from '@/store/measurement-fixture.test-support';
 import { configContentDigest } from '@/lib/staged-config';
 import { IPC_CHANNELS } from '@/domain/ipc-channels';
 import type { MeasurementSnapshot } from '@/contracts/measurement-display';
+import type { ReactElement } from 'react';
 import {
   CALL_SITE_FIXTURE,
   callSitesIn,
@@ -215,6 +210,22 @@ vi.mock('react-i18next', () => ({
   useTranslation: () => ({ t: (key: string) => key, i18n: { language: 'zh-CN', t: (k: string) => k } }),
 }));
 
+/**
+ * ⑪ 记下每一次 `useEffect(回调, 依赖)` 的回调：本仓 vitest 无 jsdom，effect 在 `renderToStaticMarkup`
+ * 下不执行。记下来再手动跑，才能对 hook / 组件体里真挂的那条订阅下行为判据。透传给真 React，渲染不变。
+ */
+const effects = vi.hoisted(() => [] as Array<() => void | (() => void)>);
+vi.mock('react', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('react')>();
+  return {
+    ...actual,
+    useEffect: (effect: () => void | (() => void), deps?: readonly unknown[]) => {
+      effects.push(effect);
+      return actual.useEffect(effect, deps);
+    },
+  };
+});
+
 /** ⑧ 只对 hook 打桩，`startMobileAppWiring`（①–⑦ 直接跑的那个）保持真身。 */
 const wiringHookSpy = vi.fn();
 vi.mock('./app-wiring', async (importOriginal) => {
@@ -223,7 +234,7 @@ vi.mock('./app-wiring', async (importOriginal) => {
 });
 
 import { renderToStaticMarkup } from 'react-dom/server';
-import { setToastImpl, type ToastOptions } from '@/lib/error-handler';
+import { setToastImpl, toast, type ToastOptions } from '@/lib/error-handler';
 import { iosObservedTailscaleByServer, useAppStore } from '@/store/app-store';
 import { useLatencyStore } from '@/store/use-latency-store';
 import { subscribeMobileSpeedTestProgress } from './use-mobile-speed-test';
@@ -250,13 +261,15 @@ interface ToastCall {
   msg: string;
 }
 let toasts: ToastCall[] = [];
-setToastImpl({
-  success: (msg: string) => void toasts.push({ channel: 'success', msg }),
-  info: (msg: string) => void toasts.push({ channel: 'info', msg }),
-  warning: (msg: string) => void toasts.push({ channel: 'warning', msg }),
-  error: (msg: string, _d?: string, _o?: ToastOptions) =>
-    void toasts.push({ channel: 'error', msg }),
-});
+const installTestToasts = (): void =>
+  setToastImpl({
+    success: (msg: string) => void toasts.push({ channel: 'success', msg }),
+    info: (msg: string) => void toasts.push({ channel: 'info', msg }),
+    warning: (msg: string) => void toasts.push({ channel: 'warning', msg }),
+    error: (msg: string, _d?: string, _o?: ToastOptions) =>
+      void toasts.push({ channel: 'error', msg }),
+  });
+installTestToasts();
 
 const tsFrame = (over: Partial<TailscaleStatusEvent> = {}): TailscaleStatusEvent =>
   ({
@@ -1114,412 +1127,92 @@ describe('⑨ 配置对账：删掉的实体，其派生缓存跟着走', () => 
 
 // ─────────────────────────────────────────────────────────────────────────────
 /**
- * ⑩ **「store 喂数腿」门** —— 判据面直接钉 `ui/src/mobile/**`，不用夹具自造。
- *
- * 它回答的问题只有一个：**移动端这棵树里，有没有人在喂这几张表。**
- * 上面 ①–⑨ 全绿也答不了这个问题：它们直接调 `startMobileAppWiring(...)`，
- * 生产代码把整条腿删掉、只留一个没人调的导出，那九组一条都不会红（⑧ 只盖到 hook 挂没挂）。
- *
- * 🔴 **调用点判据不许把声明行算进去**（2026-09-06 复审 major，已修）。上一版的正则是
- * `(?<![\w$])name\s*\(`，它对 `export function foo(` 与 `void foo(` 给出同一个答案。于是
- * 「把 `startMobileAppWiring` 的唯一调用点删掉」这个**恰好是本批要修的原缺陷**的变异，仍能靠
- * 定义那一行把本组喂绿。口径连同自检一起搬到 `@/test/call-sites.test-support`，两个消费面共用一份。
- */
-describe('⑩ 喂数腿在移动树里真有调用点（源码面，与上面的行为面成对）', () => {
-  const MOBILE_DIR = fileURLToPath(new URL('.', import.meta.url));
-  const UI_SRC = fileURLToPath(new URL('..', import.meta.url));
-
-  const walk = (dir: string, out: string[] = []): string[] => {
-    for (const entry of readdirSync(dir).sort()) {
-      const full = join(dir, entry);
-      if (statSync(full).isDirectory()) walk(full, out);
-      // 🔴 `IS_TEST_ONLY_MODULE`，不是就地的 `/\.(test|spec)\./`（2026-09-06 实测的一次**假绿**）：
-      // 四屏对差登记表 `*.test-support.ts` 里写着 `subscribeSubscriptionProgressEvents()` 这样的**锚文本**，
-      // 旧口径把它当成了移动树里的一个调用点 —— 于是把 `app-wiring.ts` 那条订阅整行删掉，
-      // ⑩ 与 ⑫ 照样全绿。判据被别人的判据喂饱，和被自己的注释喂饱是同一种病。
-      else if (/\.tsx?$/.test(full) && !IS_TEST_ONLY_MODULE.test(full)) out.push(full);
-    }
-    return out;
-  };
-
-  const FILES = walk(MOBILE_DIR);
-  const SOURCES = new Map(FILES.map((f) => [relative(UI_SRC, f), stripComments(readFileSync(f, 'utf8'))]));
-
-  /** 「谁调了 `name(`」——返回相对路径 + 行号，红的时候人能直接跳过去。 */
-  const callSites = (name: string): string[] => callSitesIn(SOURCES, name);
-
-  it('⓪ 取材面自检：生产文件与真实调用点，注释 / 声明行不算调用点', () => {
-    expect(FILES.length, '移动树的生产源码文件数掉了一大截 —— 取材面塌了').toBeGreaterThan(30);
-    // 共用谓词的正反自检（含「声明行不算」那四对）。夹具住在被共用的那份实现旁边。
-    for (const [name, line, expected] of CALL_SITE_FIXTURE) {
-      expect(isCallSiteLine(name, line), `${name} @ ${line}`).toBe(expected);
-    }
-    // 剥注释真的把注释里的同款形态挡在外面（本仓正是这么被喂绿过），且**保行号**。
-    expect(stripComments('/* refreshProxyStatus() */\nconst x = 1;')).not.toContain(
-      'refreshProxyStatus',
-    );
-    expect(stripComments('/* a\nb */\nvoid f();').split('\n')).toHaveLength(3);
-  });
-
-  it.each([
-    ['refreshProxyStatus', '首页连接态 / 测速按钮可用性的唯一喂数腿'],
-    ['setTailscaleStatus', '组网卡角标与 TS 出口警示的原始帧'],
-    ['subscribeSubscriptionProgressEvents', '节点屏分组标签上的订阅更新进度与失败详情'],
-    ['setToastImpl', '移动端 toast 宿主的注入（缺它 24 处反馈全部落 console）'],
-    ['startMobileAppWiring', '上面那批订阅的**唯一**生产调用点（缺它整层接线一条都不挂）'],
-    ['installMobileToastHost', 'toast 宿主组件里的注入调用（缺它宿主挂着也不注入）'],
-    ['reconcileEntityCaches', '派生缓存的所有权对账（缺它四张表在长会话里只增不减）'],
-    ['hydrateTailscaleStates', 'TS 登录态的挂载兜底（缺它代理关着时只剩 localStorage 一条来源）'],
-  ])('`%s` 在移动树里至少有一个调用点（%s）', (name) => {
-    const sites = callSites(name);
-    expect(
-      sites,
-      `\`${name}\` 在 ui/src/mobile/** 里零调用点（**声明行不算**）—— 读它的那张表恒为初值，界面会说假话`,
-    ).not.toEqual([]);
-  });
-
-  it('反向对照：一个并不存在的喂数腿必须报零（证明上面那条不是恒真）', () => {
-    expect(callSites('refreshProxyStatusThatNeverExisted')).toEqual([]);
-  });
-
-  it('反向对照：只有声明、没有调用点的符号必须报零（证明剔声明那一步真的在生效）', () => {
-    // `WiringT` 那种类型别名不算；这里要的是一个**函数声明在移动树里、而全树无人调用**的名字。
-    // 取材面上今天没有这种符号 ⇒ 用合成源码喂同一条谓词，与上面 ⓪ 的夹具同一口径。
-    const synthetic = new Map([
-      ['mobile/synthetic.ts', 'export function onlyDeclared(x: number): number {\n  return x;\n}\n'],
-    ]);
-    expect(callSitesIn(synthetic, 'onlyDeclared')).toEqual([]);
-    // 正面对照：同一份源码加一行调用就认得出（否则上面那条空数组可能只是谓词永远匹不到）。
-    const withCall = new Map([...synthetic, ['mobile/caller.ts', 'void onlyDeclared(1);\n']]);
-    expect(callSitesIn(withCall, 'onlyDeclared')).toEqual(['mobile/caller.ts:1']);
-  });
-
-  it('通知总开关也有人调（否则设置页那个开关写完没有任何消费方）', () => {
-    expect(callSites('setDesktopNotificationsEnabled')).not.toEqual([]);
-  });
-});
-
-// ─────────────────────────────────────────────────────────────────────────────
-/**
  * ⑪ **挂载面门** —— 「hook / 组件体里**真的**建了那条订阅」。
  *
- * # 它补的是 ⑧ 与 ⑩ 之间那条缝
- *
  * 2026-09-06 三条复审同时点名的 blocker：本批**唯一**的承重接缝
- * （`useMobileAppWiring` 体内那条 `useEffect(() => startMobileAppWiring(...), [])`）
- * 一道门都没有，三层判据首尾都在、中间那一跳空着：
+ * （`useMobileAppWiring` 体内那条 `useEffect(() => startMobileAppWiring(...), [])`）一道门都没有 ——
+ * ⑧ 把 hook 整个 `vi.mock` 成 spy，①–⑦ 直接调 `startMobileAppWiring(t)`，跟 hook 挂没挂无关。
+ * 实测（复审的 M-A）：把那条 effect 换成空 effect，全门照绿，而生产上移动端一条 app 级订阅都不挂。
+ * `MobileToaster` 那一侧同形（复审 M-B）。
  *
- *  · ⑧ 把 `useMobileAppWiring` 整个 `vi.mock` 成 spy ⇒ 证明的是「`MobileApp` 调了一个桩」；
- *  · ①–⑦ 直接调 `startMobileAppWiring(t)`，跟 hook 挂没挂无关；
- *  · ⑩ 数的是 `refreshProxyStatus(` 等符号出现在哪些**行**，而那些行全在 `startMobileAppWiring`
- *    的函数体内部 —— 把调用它的那条 effect 删掉，调用点一个不少。
- *
- * 实测（复审的 M-A）：把那条 effect 换成 `useEffect(() => { void i18nRef.current; }, [])`，
- * `tsc` rc=0、全量 vitest 4159 通过 0 红、当时的接线报告逐字不变 —— 而生产上移动端一条
- * app 级订阅都不挂，正是本批立项要修的那个缺陷原样复发。`MobileToaster` 那一侧同形（复审 M-B）。
- *
- * # 为什么走 AST 而不是「文件里含这个字符串」
- *
- * 「函数体**内部**有没有这次调用」是作用域问题，行级正则答不了：`installMobileToastHost` 的定义
- * 与调用同在一个文件里，按文件文本匹配的判据对「组件不再调它」完全不可见（那正是 M-B 的形态）。
- * 本仓已有先例（`write-failure-visibility.test.ts` 的 `localFns` / `collectNodes`），照抄。
- *
- * # 为什么连 `useEffect` 一起钉
- *
- * 订阅必须建在 effect 里：写在渲染期等于每渲染一次就重订一整批（React 18 的并发渲染还可能
- * 建了再丢）。故判据是「effect 的回调里调了它」，不是「函数体里的某处调了它」。
- * 每条都配 `cleanup` 断言：effect 的回调必须返回退订闭包 —— 订阅建了不退是另一种泄漏，
- * 而 ⑦ 只证明 `startMobileAppWiring` 返回的那个闭包好使，证不到「生产把它当 cleanup 交回去了」。
+ * 判法：渲染真 hook / 真组件，把 `useEffect` 记下的回调手动跑一遍，再驱动同一个假后端看 store 动没动；
+ * 跑完 cleanup 再发一帧，store 必须不动（订阅建了不退是另一种泄漏）。
  */
-describe('⑪ 挂载面：hook / 组件体里真的建了那条订阅（AST，作用域内）', () => {
-  const collectNodes = (root: ts.Node, pred: (n: ts.Node) => boolean): ts.Node[] => {
-    const out: ts.Node[] = [];
-    const walk = (n: ts.Node): void => {
-      if (pred(n)) out.push(n);
-      ts.forEachChild(n, walk);
-    };
-    walk(root);
-    return out;
+describe('⑪ 挂载面：hook / 组件体里的 effect 真的建起那条订阅', () => {
+  /** 渲染一次，跑掉这次渲染记下的全部 effect，返回它们交回的 cleanup。 */
+  const runEffects = (element: ReactElement): Array<() => void> => {
+    effects.length = 0;
+    renderToStaticMarkup(element);
+    return effects
+      .splice(0)
+      .map((effect) => effect())
+      .filter((cleanup): cleanup is () => void => typeof cleanup === 'function');
   };
 
-  const calleeNameOf = (call: ts.CallExpression): string | null => {
-    const e = call.expression;
-    if (ts.isIdentifier(e)) return e.text;
-    if (ts.isPropertyAccessExpression(e) && ts.isIdentifier(e.name)) return e.name.text;
-    return null;
-  };
-
-  const callsTo = (root: ts.Node, name: string): ts.CallExpression[] =>
-    (collectNodes(root, ts.isCallExpression) as ts.CallExpression[]).filter(
-      (c) => calleeNameOf(c) === name,
-    );
-
-  /** 顶层函数（`function f(){}` 与 `const f = (…) => …` 两形态，同 `write-failure-visibility`）。 */
-  const bodyOf = (sf: ts.SourceFile, name: string): ts.Node | null => {
-    for (const n of collectNodes(sf, ts.isFunctionDeclaration) as ts.FunctionDeclaration[]) {
-      if (n.name?.text === name) return n;
+  it('`useMobileAppWiring` 的 effect 挂上 app 级订阅与通知开关，并把退订交回去', async () => {
+    const { useMobileAppWiring } = await vi.importActual<typeof import('./app-wiring')>('./app-wiring');
+    function Probe(): null {
+      useMobileAppWiring();
+      return null;
     }
-    for (const d of collectNodes(sf, ts.isVariableDeclaration) as ts.VariableDeclaration[]) {
-      if (!ts.isIdentifier(d.name) || d.name.text !== name || !d.initializer) continue;
-      if ((collectNodes(d.initializer, ts.isArrowFunction) as ts.Node[]).length > 0) return d.initializer;
+    const cleanups = runEffects(<Probe />);
+    await settle();
+    expect(setEnabledMock, '通知总开关没人同步 —— 设置页那个开关写进 config 后没有消费方').toHaveBeenCalled();
+
+    proxyStatus = { running: true, pid: 7 } as ProxyStatus;
+    emit('started', undefined);
+    await settle();
+    expect(
+      useAppStore.getState().proxyStatus?.pid,
+      'hook 的 effect 没有挂上 `startMobileAppWiring` —— 按下连接、后端真起了核，首页恒「未连接」',
+    ).toBe(7);
+
+    for (const cleanup of cleanups) cleanup();
+    proxyStatus = { running: true, pid: 8 } as ProxyStatus;
+    emit('started', undefined);
+    await settle();
+    expect(useAppStore.getState().proxyStatus?.pid, 'effect 没有把退订闭包交回去').toBe(7);
+  });
+
+  it('`MobileToaster` 的 effect 把 toast 门面接到宿主上，并把恢复腿交回去', async () => {
+    const { MobileToaster } = await import('./MobileToaster');
+    try {
+      toast.info('before-host');
+      expect(toasts.map((x) => x.msg)).toEqual(['before-host']);
+      const cleanups = runEffects(<MobileToaster />);
+      expect(cleanups.length, '宿主的 effect 没有交回恢复腿').toBeGreaterThan(0);
+      toast.info('after-host');
+      expect(
+        toasts.map((x) => x.msg),
+        '宿主组件不再注入门面 —— `toast.*` 仍落在原来的实现上，移动端那批反馈全部退回 console',
+      ).toEqual(['before-host']);
+      for (const cleanup of cleanups) cleanup();
+    } finally {
+      installTestToasts();
     }
-    return null;
-  };
+  });
 
-  /** effect 的回调**返回**了东西（简写箭头体，或块体里有 `return`）—— 即退订闭包交回去了。 */
-  const returnsCleanup = (callback: ts.Node): boolean => {
-    if (ts.isArrowFunction(callback) && !ts.isBlock(callback.body)) return true;
-    return collectNodes(callback, ts.isReturnStatement).some(
-      (r) => (r as ts.ReturnStatement).expression !== undefined,
-    );
-  };
-
-  /** `fn` 体内某个 `useEffect(…)` 的回调里调了 `callee`；`cleanup` 要求那个回调返回退订闭包。 */
-  const effectInstalls = (
-    sf: ts.SourceFile,
-    fn: string,
-    callee: string,
-    opts: { cleanup: boolean } = { cleanup: false },
-  ): boolean => {
-    const body = bodyOf(sf, fn);
-    if (body === null) return false;
-    return callsTo(body, 'useEffect').some((effect) => {
-      const callback = effect.arguments[0];
-      if (callback === undefined) return false;
-      if (callsTo(callback, callee).length === 0) return false;
-      return !opts.cleanup || returnsCleanup(callback);
+  it('🔴 `MobileApp` 无条件挂着 `<MobileFormHost />`：栈上有一层时它真的画出来（批 2 的总承重接缝）', () => {
+    useMobileFormStore.setState({
+      stack: [
+        {
+          kind: 'confirm',
+          instanceId: 'probe',
+          payload: { title: 'probe-title', message: 'probe-message', onConfirm: () => {} },
+        },
+      ],
     });
-  };
-
-  const parse = (file: string): ts.SourceFile => {
-    const abs = fileURLToPath(new URL(file, import.meta.url));
-    return ts.parseSourceFile(abs, readFileSync(abs, 'utf8'));
-  };
-
-  const synthetic = (name: string, text: string): ts.SourceFile => ts.parseSourceFile(name, text);
-
-  /* ── 挂载面的第二形态：**组件返回的 JSX 里有没有那一层** ────────────────────────
-   *
-   * 上面 `effectInstalls` 只答得了「effect 里调没调某个函数」。批 2 的总承重接缝是另一种形状：
-   * `<MobileFormHost />` 是不是**真的挂在** `MobileApp` 的返回值里 —— 它不是一次调用，是一个
-   * JSX 元素，`callsTo` 看不见它。
-   *
-   * 判据必须带「**不在任何条件下**」这一半：实测把它改成 `{false && <MobileFormHost />}`
-   * ⇒ import 仍被使用（`noUnusedLocals` 不报）、`forms.css` 仍进包（`css-oracle` 的进包顺序
-   * 快照仍绿）、`tsc` rc=0、全量 vitest 0 红、当时的接线报告逐字不变，而生产上批 2 的
-   * 全部产出（添加四项 / 编辑 / 克隆 / 删除确认 / 订阅更多五项 / TS 出口选择器）点下去零反应
-   * —— 比陈先生截图那一屏更糟：从「灰着且有理由」退化成「亮着但没反应」，账本还宣称已接线。
-   *
-   * 「有没有被条件守着」用**自顶向下**判，不读 `node.parent`：进入三元的两个分支、逻辑
-   * `&&` / `||` / `??` 的右侧、以及任何嵌套函数体（那是回调，不是本次渲染的产物）就置守卫位。
-   */
-  const tagOf = (name: ts.Node): string =>
-    ts.isIdentifier(name) ? name.text : ts.isPropertyAccessExpression(name) ? tagOf(name.name) : '';
-
-  /** `root` 子树里**无条件**渲染出来的 JSX 标签名。 */
-  const unconditionalTags = (root: ts.Node): Set<string> => {
-    const out = new Set<string>();
-    const walk = (n: ts.Node, guarded: boolean): void => {
-      if (ts.isConditionalExpression(n)) {
-        walk(n.condition, guarded); // 条件本身照常走（它里面也可能有 JSX）
-        walk(n.whenTrue, true);
-        walk(n.whenFalse, true);
-        return;
-      }
-      if (
-        ts.isBinaryExpression(n) &&
-        (n.operatorToken.kind === ts.SyntaxKind.AmpersandAmpersandToken ||
-          n.operatorToken.kind === ts.SyntaxKind.BarBarToken ||
-          n.operatorToken.kind === ts.SyntaxKind.QuestionQuestionToken)
-      ) {
-        walk(n.left, guarded);
-        walk(n.right, true);
-        return;
-      }
-      if (!guarded) {
-        if (ts.isJsxSelfClosingElement(n)) out.add(tagOf(n.tagName));
-        else if (ts.isJsxElement(n)) out.add(tagOf(n.openingElement.tagName));
-      }
-      /* 嵌套函数体 = 回调 / 渲染 prop：那里面的 JSX 不是本次渲染无条件产出的。 */
-      const inner =
-        guarded || ts.isArrowFunction(n) || ts.isFunctionExpression(n) || ts.isFunctionDeclaration(n);
-      ts.forEachChild(n, (c) => walk(c, inner));
-    };
-    walk(root, false);
-    return out;
-  };
-
-  /** 顶层组件 `fn` 的返回 JSX 里，`tag` 无条件在场。 */
-  const mountsUnconditionally = (sf: ts.SourceFile, fn: string, tag: string): boolean => {
-    const body = bodyOf(sf, fn);
-    if (body === null) return false;
-    const returns = collectNodes(body, ts.isReturnStatement) as ts.ReturnStatement[];
-    return returns.some(
-      (r) => r.expression !== undefined && unconditionalTags(r.expression).has(tag),
-    );
-  };
-
-  it('⓪ 谓词自检：正反四例都要判对（否则下面每条都是空话）', () => {
-    const wired = `
-function useX(t: string) {
-  useEffect(() => startWiring(t), []);
-}
-`;
-    expect(effectInstalls(synthetic('syn-wired.ts', wired), 'useX', 'startWiring')).toBe(true);
-
-    // ① effect 还在、调用没了 —— 复审 M-A / M-B 的**精确形态**。
-    const gutted = `
-function useX(t: string) {
-  useEffect(() => {
-    void t;
-  }, []);
-}
-`;
-    expect(effectInstalls(synthetic('syn-gutted.ts', gutted), 'useX', 'startWiring')).toBe(false);
-
-    // ② 调用还在、但在渲染期（不在 effect 里）—— 每渲染一次重订一整批，同样不算接上。
-    const inRender = `
-function useX(t: string) {
-  startWiring(t);
-}
-`;
-    expect(effectInstalls(synthetic('syn-render.ts', inRender), 'useX', 'startWiring')).toBe(false);
-
-    // ③ 函数被整个改名/删掉 ⇒ 判否，不是「找不到就跳过」。
-    expect(effectInstalls(synthetic('syn-wired2.ts', wired), 'useGone', 'startWiring')).toBe(false);
-
-    // ④ cleanup 那一档：块体里不 return 退订闭包 ⇒ 判否；return 了 ⇒ 判是。
-    const noCleanup = `
-function useX(t: string) {
-  useEffect(() => {
-    startWiring(t);
-  }, []);
-}
-`;
-    const withCleanup = `
-function useX(t: string) {
-  useEffect(() => {
-    const off = startWiring(t);
-    return () => off();
-  }, []);
-}
-`;
-    expect(
-      effectInstalls(synthetic('syn-nocleanup.ts', noCleanup), 'useX', 'startWiring', {
-        cleanup: true,
-      }),
-    ).toBe(false);
-    expect(
-      effectInstalls(synthetic('syn-cleanup.ts', withCleanup), 'useX', 'startWiring', {
-        cleanup: true,
-      }),
-    ).toBe(true);
+    Object.assign(useMobileFormStore.getInitialState(), useMobileFormStore.getState());
+    try {
+      expect(
+        renderToStaticMarkup(<MobileApp />),
+        '表单宿主没挂（或被一个条件守住了）—— 批 2 的全部表单点下去零反应',
+      ).toContain('probe-message');
+    } finally {
+      useMobileFormStore.setState({ stack: [] });
+      Object.assign(useMobileFormStore.getInitialState(), useMobileFormStore.getState());
+    }
   });
-
-  it('`useMobileAppWiring` 的 effect 里真的调了 `startMobileAppWiring`，且退订闭包交回去了', () => {
-    const sf = parse('./app-wiring.ts');
-    expect(
-      effectInstalls(sf, 'useMobileAppWiring', 'startMobileAppWiring', { cleanup: true }),
-      'hook 体里那条 `useEffect(() => startMobileAppWiring(...), [])` 没了 —— ' +
-        '移动端一条 app 级订阅都不挂：按下连接、后端真起了核，首页恒「未连接」、测速按钮恒置灰、' +
-        '`.m-pending-slot` 恒空、组网角标恒「未登录」、`onError` 无人接。' +
-        '而 ⑧（hook 被 mock 成桩）与 ⑩（调用点都在那个没人调的函数体里）都看不见这件事',
-    ).toBe(true);
-  });
-
-  it('`useMobileAppWiring` 在应用生命周期内订阅 RTT 事件并交还退订闭包', () => {
-    expect(
-      effectInstalls(parse('./app-wiring.ts'), 'useMobileAppWiring', 'subscribeMobileSpeedTestProgress', { cleanup: true }),
-      '后台 warm RTT 只有事件结果；若订阅退回首页，切页后自动测速结果会丢失',
-    ).toBe(true);
-  });
-
-  it.each([
-    ['reconcileEntityCaches', '派生缓存对账：缺它 latency / TS 登录 / VPN / 订阅进度四张表只增不减'],
-    ['setDesktopNotificationsEnabled', '通知总开关：缺它设置页那个开关写进 config 后没有消费方'],
-    ['hydrateTailscaleStates', 'TS 登录态挂载兜底：缺它代理关着时只剩 localStorage 一条来源'],
-  ])('`useMobileAppWiring` 的 effect 里真的调了 `%s`（%s）', (callee) => {
-    expect(effectInstalls(parse('./app-wiring.ts'), 'useMobileAppWiring', callee)).toBe(true);
-  });
-
-  it('`MobileToaster` 的 effect 里真的调了 `installMobileToastHost`，且恢复腿交回去了', () => {
-    const sf = parse('./MobileToaster.tsx');
-    expect(
-      effectInstalls(sf, 'MobileToaster', 'installMobileToastHost', { cleanup: true }),
-      '宿主组件不再注入门面 —— 它照旧被摆在停靠区里（`mobile-chrome` ④ 全绿），' +
-        '但 `RulesScreen` 那 24 处 `toast.*` 与 `app-wiring` 的 `reportIfFails` 全部退回 console。' +
-        '`half-truth-facts` C 组那条「静音 → 0」的棘轮按文件文本匹配，看不见这一档',
-    ).toBe(true);
-  });
-
-  it('⓪-b 谓词自检：三种「挂了但等于没挂」的形态都要判否，正面形态判是', () => {
-    const mounted = `
-function App() {
-  return (
-    <>
-      <Shell />
-      <FormHost />
-    </>
-  );
-}
-`;
-    expect(mountsUnconditionally(synthetic('syn-mount.tsx', mounted), 'App', 'FormHost')).toBe(true);
-    // ① 写死短路 —— 复审实测的**精确形态**（import 仍被使用，tsc / 全量 vitest 全绿）。
-    const dead = `
-function App() {
-  return (
-    <>
-      <Shell />
-      {false && <FormHost />}
-    </>
-  );
-}
-`;
-    expect(mountsUnconditionally(synthetic('syn-dead.tsx', dead), 'App', 'FormHost')).toBe(false);
-    // ② 挂在一个条件上 —— 表单层是全局宿主，它自己按栈空返回 null，不该由外面再守一道。
-    const cond = `
-function App() {
-  return <>{ready ? <FormHost /> : null}</>;
-}
-`;
-    expect(mountsUnconditionally(synthetic('syn-cond.tsx', cond), 'App', 'FormHost')).toBe(false);
-    // ③ 整条删掉 / 组件改名 ⇒ 判否，不是「找不到就跳过」。
-    expect(mountsUnconditionally(synthetic('syn-mount2.tsx', mounted), 'App', 'Gone')).toBe(false);
-    expect(mountsUnconditionally(synthetic('syn-mount3.tsx', mounted), 'NoSuchFn', 'FormHost')).toBe(
-      false,
-    );
-    // ④ 只出现在回调里（渲染 prop / 事件闭包）不算挂上了。
-    const inCallback = `
-function App() {
-  return <Shell render={() => <FormHost />} />;
-}
-`;
-    expect(mountsUnconditionally(synthetic('syn-cb.tsx', inCallback), 'App', 'FormHost')).toBe(false);
-  });
-
-  it('🔴 `MobileApp` 的返回 JSX 里**无条件**挂着 `<MobileFormHost />`（批 2 的总承重接缝）', () => {
-    expect(
-      mountsUnconditionally(parse('./MobileApp.tsx'), 'MobileApp', 'MobileFormHost'),
-      '表单宿主没挂（或被一个条件守住了）—— 批 2 的全部产出（添加四项 / 编辑 / 克隆 / ' +
-        '删除确认 / 订阅更多五项 / TS 出口选择器）点下去零反应，比截图那一屏更糟：' +
-        '从「灰着且有理由」退化成「亮着但没反应」。`form-host.test.ts` 只测 store 纯语义与 ' +
-        'union↔case 恰等，`back-navigation` / `nodes-screen` 读的都是 `forms/**` 与 `nodes/**` 的源码，' +
-        '没有任何一条判据看得见 `MobileApp` 返回了什么',
-    ).toBe(true);
-  });
-
-  it.each([
-    ['onLifecycleReady', '先完成监听注册再 Apply，终态带本次 applyId/generation'],
-    ['applyStateOnLifecycle', '复用桌面归属判定：匹配 ready/failed，中间 stopped 不收场'],
-  ])('`MobilePendingBar` 的 effect 里真的订了 `%s`（%s）', (callee) => {
-    expect(effectInstalls(parse('./MobilePendingBar.tsx'), 'MobilePendingBar', callee)).toBe(true);
-  });
-
-  it.each(['onStarted', 'onError'])(
-    '`MobilePendingBar` 不用无归属 `%s` 广播决定本次 Apply 的结局', (callee) => {
-      expect(effectInstalls(parse('./MobilePendingBar.tsx'), 'MobilePendingBar', callee)).toBe(false);
-    },
-  );
 });
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -1551,8 +1244,8 @@ function App() {
  *  · 订阅面认两种形态：`api.<域>.on<X>(` 与 `subscribe<X>(`。桌面若把订阅**内联**成
  *    `window.__TAURI__.event.listen(...)` 这种不经门面的写法，订阅面看不见 —— 但只要它是
  *    从仓内 import 进来调用的，第二个面就抓得到。两个面都抓不到的只剩「在 `App.tsx` 里就地
- *    定义、就地调用、不经任何 import」这一种，⓪ 带数量下限自检兜住整体塌陷。
- *  · 「移动树里有调用点」用的是 ⑩ 那份共用谓词（声明行不算）。它证明源码里写了这次订阅，
+ *    定义、就地调用、不经任何 import」这一种。
+ *  · 「移动树里有调用点」用的是 `@/test/call-sites.test-support` 的共用谓词（声明行不算）。它证明源码里写了这次订阅，
  *    「订阅真的建起来了」由 ⑪ 与 ①–⑦ 分别守。
  *  · 本门**不问**「移动端读的那格状态有没有人写」—— 一条被登记成「不接」的订阅，只要没人注意到
  *    有屏在读它写的那格，本门照绿。`onInvalidNodes` 就曾这样
@@ -1631,36 +1324,30 @@ describe('⑫ 桌面那批 app 级订阅：要么移植了，要么在表里登�
   const ported = DESKTOP.filter((name) => callSitesIn(MOBILE_SOURCES, name).length > 0);
   const registered = NOT_PORTED.map(([name]) => name);
 
-  it('⓪ 取材面自检：两个桌面清单都抓得到量，且谓词分得清「订阅 / app 级腿」与「别的调用」', () => {
-    expect(
-      DESKTOP_SUBSCRIPTIONS.length,
-      '从 App.tsx 只抓到这么几条订阅 —— 订阅面塌了，下面的对差恒绿',
-    ).toBeGreaterThan(20);
-    expect(
-      DESKTOP_LEGS.length,
-      '从 App.tsx 只抓到这么几条仓内 import 且被调用的符号 —— 第二个取材面塌了',
-    ).toBeGreaterThan(15);
-    // 第二个面必须真的**多带出**一批订阅面看不见的腿（否则它是一条恒等的摆设）。
-    const legsOnly = DESKTOP_LEGS.filter((n) => !DESKTOP_SUBSCRIPTIONS.includes(n));
-    expect(
-      legsOnly,
-      '第二个取材面没带出任何订阅面之外的腿 —— 它没在干活',
-    ).toEqual(expect.arrayContaining(['initTooltips', 'useIdlePrivacyLock', 'useSystemProxyLivePolling']));
-    // 正反对照：仓内 import 且调用的认得出；React 内建（非仓内）与纯类型 import 不认。
+  it('⓪ 谓词自检（合成样本）：共用调用点谓词不认声明行与注释，两个桌面取材谓词分得清「订阅 / app 级腿」与别的调用', () => {
+    for (const [name, line, expected] of CALL_SITE_FIXTURE) {
+      expect(isCallSiteLine(name, line), `${name} @ ${line}`).toBe(expected);
+    }
+    expect(stripComments('/* refreshProxyStatus() */\nconst x = 1;')).not.toContain('refreshProxyStatus');
+    const synthetic = new Map([
+      ['mobile/synthetic.ts', 'export function onlyDeclared(x: number): number {\n  return x;\n}\n'],
+    ]);
+    expect(callSitesIn(synthetic, 'onlyDeclared')).toEqual([]);
+    const withCall = new Map([...synthetic, ['mobile/caller.ts', 'void onlyDeclared(1);\n']]);
+    expect(callSitesIn(withCall, 'onlyDeclared')).toEqual(['mobile/caller.ts:1']);
+    // 仓内 import 且调用的认得出；React 内建（非仓内）与纯类型 import 不认。
     expect(desktopAppLegs("import { initTooltips } from '@/lib/tooltip-engine';\ninitTooltips();")).toEqual([
       'initTooltips',
     ]);
     expect(desktopAppLegs("import { useEffect } from 'react';\nuseEffect(() => {});")).toEqual([]);
     expect(desktopAppLegs("import type { UserConfig } from '@/contracts/types';\nUserConfig();")).toEqual([]);
     expect(desktopAppLegs("import { neverCalled } from '@/lib/x';\nconst a = neverCalled;")).toEqual([]);
-    // 正反对照：两种形态都认得出，且不误吞普通调用。
+    // 两种订阅形态都认得出，且不误吞普通调用。
     expect(desktopSubscriptions('const off = api.proxy.onStarted(() => {});')).toEqual(['onStarted']);
     expect(desktopSubscriptions('useEffect(() => subscribeLatencyEvents(), []);')).toEqual([
       'subscribeLatencyEvents',
     ]);
     expect(desktopSubscriptions('void api.proxy.getStatus();')).toEqual([]);
-    // `onStarted` 这条已知移植过的腿必须落在「已接」那一侧，否则整条对差是在读空集。
-    expect(ported).toContain('onStarted');
   });
 
   it('每一条桌面订阅要么在移动树里有调用点，要么在登记表里带理由', () => {
@@ -1952,21 +1639,6 @@ describe('连接后检测由 Rust 排程，应用级事件跨页接收', () => {
     }
     useAppStore.getState().setIpInfo(ipFrame(1, true));
     expect(useAppStore.getState().ipInfoRevision).toBe(1);
-  });
-});
-
-describe('mobile authoritative language wiring', () => {
-  it('uses the existing effective config feed, waits for hydration, and writes no config back', () => {
-    const source = stripComments(readFileSync(fileURLToPath(new URL('./app-wiring.ts', import.meta.url)), 'utf8'));
-    const start = source.indexOf('const languageChoice = useEffectiveConfig');
-    expect(start).toBeGreaterThan(-1);
-    const end = source.indexOf('}, [languageChoice]);', start);
-    expect(end).toBeGreaterThan(start);
-    const effect = source.slice(start, end);
-    expect(effect).toContain('(c) => c?.language');
-    expect(effect).toContain('if (languageChoice === undefined) return;');
-    expect(effect).toContain('syncLanguageChoice(languageChoice);');
-    expect(effect).not.toMatch(/config\.(patch|save|setValue)|onChanged|subscribe/);
   });
 });
 

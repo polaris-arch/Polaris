@@ -14,7 +14,7 @@
  * | effect 体（首拉 / 重拉 / 退订） | 喂假 IPC 直接跑 `startConfigSync()` | ①②③ |
  * | 「盘上的值 → 首页芯片」 | `renderToStaticMarkup` 真渲染**接线层** `MobileHomeScreen` | ④ |
  * | 「`MobileApp` 真的挂了这条腿」 | 真渲染 + 对 hook 打桩（hook 在**渲染期**被调，不在 effect 里） | ⑤ |
- * | hook 体那一行 | 源码断言（effect 体在 node 下跑不到，只剩这一条） | ⑥ |
+ * | hook 体那一行 | 对 `react` 的 `useEffect` 打桩记下回调与依赖，再手动跑那条回调 | ⑥ |
  *
  * ── 接线判据必须成对 ────────────────────────────────────────────────────────
  * ①②③④ 全部直接调 `startConfigSync()` / 直接播种 store —— 它们证明的是**机制对**。
@@ -28,9 +28,6 @@
  */
 
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { readFileSync } from 'node:fs';
-import { parse } from '@babel/parser';
-import { fileURLToPath } from 'node:url';
 import type { UserConfig } from '@/contracts/types';
 
 /* ── 假磁盘 ──────────────────────────────────────────────────────────────────
@@ -107,6 +104,22 @@ vi.mock('react-i18next', () => ({
 }));
 
 /**
+ * ⑥ 记下每一次 `useEffect(回调, 依赖)`：effect 在 `renderToStaticMarkup` 下不执行，记下来才能手动跑。
+ * 透传给真 React，渲染行为不变。
+ */
+const effects = vi.hoisted(() => [] as Array<{ effect: () => void | (() => void); deps?: readonly unknown[] }>);
+vi.mock('react', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('react')>();
+  return {
+    ...actual,
+    useEffect: (effect: () => void | (() => void), deps?: readonly unknown[]) => {
+      effects.push({ effect, deps });
+      return actual.useEffect(effect, deps);
+    },
+  };
+});
+
+/**
  * ⑤ 要断言的是「`MobileApp` 在渲染期真的调了这个 hook」，故只对 hook 打桩，
  * `startConfigSync`（①②③ 直接跑的那个）保持真身。
  */
@@ -122,8 +135,6 @@ import { useStagedConfigStore } from '@/store/staged-config-store';
 import { startConfigSync } from './config-sync';
 import { MobileApp } from './MobileApp';
 import { MobileHomeScreen } from './home/MobileHomeScreen';
-
-const HERE = fileURLToPath(new URL('.', import.meta.url));
 
 /* ── SSR 快照的播种 ──────────────────────────────────────────────────────────
    zustand v5 在 `react-dom/server` 下读的是 `getServerState || getInitialState`
@@ -276,118 +287,26 @@ describe('⑤ 接线：MobileApp 真的挂了这条腿（渲染期可观测，�
 
 // ─────────────────────────────────────────────────────────────────────────────
 /**
- * ⑥ hook 体那一行 —— effect 体在 node 下跑不到，这一段只能落在源码上。
- * 取材面先剥注释与字符串：本文件与被测文件的注释里都逐字写着被断言的形态，不剥就是判据自污染。
+ * ⑥ hook 体那一行 —— 渲染真 hook，把它交给 `useEffect` 的回调与依赖记下来，再手动跑那条回调：
+ * 盘上的值必须进 store，交回的 cleanup 必须真的退订。
  */
 describe('⑥ hook 把 startConfigSync 交给了 useEffect，且依赖为空', () => {
-  const SRC = readFileSync(`${HERE}config-sync.ts`, 'utf8');
-
-  /** 剥注释与字符串，两者一遍扫完（分两遍会互相误吞）。 */
-  function strip(src: string): string {
-    let out = '';
-    let i = 0;
-    while (i < src.length) {
-      const c = src[i];
-      const next = src[i + 1];
-      if (c === '/' && next === '*') {
-        const end = src.indexOf('*/', i + 2);
-        i = end === -1 ? src.length : end + 2;
-        out += ' ';
-      } else if (c === '/' && next === '/') {
-        const end = src.indexOf('\n', i);
-        i = end === -1 ? src.length : end;
-        out += ' ';
-      } else if (c === "'" || c === '"' || c === '`') {
-        let j = i + 1;
-        while (j < src.length && src[j] !== c) j += src[j] === '\\' ? 2 : 1;
-        i = j + 1;
-        out += '""';
-      } else {
-        out += c;
-        i += 1;
-      }
+  it('mobile root acquires the same main-scope feed and returns its cleanup', async () => {
+    const { useMobileConfigSync } = await vi.importActual<typeof import('./config-sync')>('./config-sync');
+    function Probe(): null {
+      useMobileConfigSync();
+      return null;
     }
-    return out;
-  }
+    effects.length = 0;
+    renderToStaticMarkup(<Probe />);
+    expect(effects, 'hook 体里没有恰好一条 effect').toHaveLength(1);
+    expect(effects[0].deps, '依赖不为空 —— 每次重渲染都会退订重订').toEqual([]);
 
-  const CODE = strip(SRC).replace(/\s+/g, '');
-
-  it('⓪ 取材面自检：源码非空、剥离器认得注释里的假形态', () => {
-    expect(SRC.length).toBeGreaterThan(200);
-    expect(CODE).toContain('exportfunctionstartConfigSync');
-    expect(CODE).toContain('exportfunctionuseMobileConfigSync');
-    // 注释里的同款形态不得被算进取材面（否则删掉真代码也能靠头注喂饱本判据）。
-    expect(strip('/* useEffect(startConfigSync, []) */\nconst x = 1;').replace(/\s+/g, '')).toBe(
-      'constx=1;',
-    );
-  });
-
-  type Node = { type: string; [key: string]: unknown };
-  const node = (value: unknown): value is Node => typeof value === 'object' && value !== null
-    && 'type' in value && typeof value.type === 'string';
-  const id = (value: unknown, name: string): boolean => node(value) && value.type === 'Identifier' && value.name === name;
-  const literal = (value: unknown, text: string): boolean => node(value) && value.type === 'StringLiteral' && value.value === text;
-  /** Deliberately bounded: the exported root must return the real imported lease directly.
-   * A comment, shadowed import, discarded cleanup, or tray lease cannot satisfy this contract.
-   */
-  function ownsMainLease(source: string): boolean {
-    const ast = parse(source, { sourceType: 'module', plugins: ['typescript'] });
-    const body: Node[] = ast.program.body as unknown as Node[];
-    const imports = body.filter(item => item.type === 'ImportDeclaration' && literal(item.source, '@/store/app-store'));
-    const imported = imports.flatMap(item => Array.isArray(item.specifiers) ? item.specifiers.filter(node) : [])
-      .filter(item => item.type === 'ImportSpecifier' && id(item.imported, 'acquireConfigSync') && id(item.local, 'acquireConfigSync'));
-    const exports = body.filter(item => item.type === 'ExportNamedDeclaration' && node(item.declaration))
-      .map(item => item.declaration).filter(node);
-    const hooks = exports.filter(item => item.type === 'FunctionDeclaration' && id(item.id, 'useMobileConfigSync'));
-    const effects = body.filter(item => item.type === 'ImportDeclaration' && literal(item.source, 'react'))
-      .flatMap(item => Array.isArray(item.specifiers) ? item.specifiers.filter(node) : [])
-      .filter(item => item.type === 'ImportSpecifier' && id(item.imported, 'useEffect') && id(item.local, 'useEffect'));
-    if (effects.length !== 1 || hooks.length !== 1) return false;
-    const hook = hooks[0];
-    if (!Array.isArray(hook.params) || hook.params.length || !node(hook.body) || !Array.isArray(hook.body.body)
-      || hook.body.body.length !== 1) return false;
-    const statement = hook.body.body[0];
-    if (!node(statement) || statement.type !== 'ExpressionStatement' || !node(statement.expression)) return false;
-    const effect = statement.expression;
-    if (effect.type !== 'CallExpression' || !id(effect.callee, 'useEffect') || !Array.isArray(effect.arguments)
-      || effect.arguments.length !== 2 || !id(effect.arguments[0], 'startConfigSync')
-      || !node(effect.arguments[1]) || effect.arguments[1].type !== 'ArrayExpression'
-      || !Array.isArray(effect.arguments[1].elements) || effect.arguments[1].elements.length) return false;
-    const starts = exports.filter(item => item.type === 'FunctionDeclaration' && id(item.id, 'startConfigSync'));
-    if (imported.length !== 1 || starts.length !== 1) return false;
-    const start = starts[0];
-    if (!Array.isArray(start.params) || start.params.length || !node(start.body) || !Array.isArray(start.body.body)) return false;
-    const statements = start.body.body;
-    if (statements.length !== 1 || !node(statements[0]) || statements[0].type !== 'ReturnStatement') return false;
-    const call = statements[0].argument;
-    if (!node(call) || call.type !== 'CallExpression' || !id(call.callee, 'acquireConfigSync')
-      || !Array.isArray(call.arguments) || call.arguments.length !== 1) return false;
-    const options = call.arguments[0];
-    if (!node(options) || options.type !== 'ObjectExpression' || !Array.isArray(options.properties)
-      || options.properties.length !== 1) return false;
-    const scope = options.properties[0];
-    return node(scope) && scope.type === 'ObjectProperty' && scope.computed === false
-      && id(scope.key, 'scope') && literal(scope.value, 'main');
-  }
-
-  it('main lease AST contract rejects wrong scope, missing import and discarded cleanup', () => {
-    const good = "import { useEffect } from 'react'; export function useMobileConfigSync() { useEffect(startConfigSync, []); } import { acquireConfigSync } from '@/store/app-store'; export function startConfigSync() { return acquireConfigSync({scope:'main'}); }";
-    expect(ownsMainLease(good)).toBe(true);
-    expect(ownsMainLease(good.replace('useEffect(startConfigSync, [])', 'useEffect(() => {}, [])'))).toBe(false);
-    expect(ownsMainLease(good.replace('useEffect(startConfigSync, [])', 'useEffect(startConfigSync, [changing])'))).toBe(false);
-    expect(ownsMainLease(good.replace("from 'react'", "from './fake-react'"))).toBe(false);
-    expect(ownsMainLease(good.replace("scope:'main'", "scope:'tray'"))).toBe(false);
-    expect(ownsMainLease(good.replace("'@/store/app-store'", "'./fake'"))).toBe(false);
-    expect(ownsMainLease(good.replace('return acquire', 'acquire'))).toBe(false);
-    expect(ownsMainLease(good.replace("return acquireConfigSync({scope:'main'});", "/* return acquireConfigSync({scope:'main'}); */ return () => {};"))).toBe(false);
-    expect(ownsMainLease(good.replace('startConfigSync()', 'startConfigSync(acquireConfigSync)'))).toBe(false);
-    expect(ownsMainLease(good.replace("return acquireConfigSync({scope:'main'});", "const acquireConfigSync = fake; return acquireConfigSync({scope:'main'});"))).toBe(false);
-  });
-
-  it('mobile root acquires the same main-scope feed and returns its cleanup', () => {
-    expect(ownsMainLease(SRC)).toBe(true);
-    expect(CODE).not.toContain('.onChanged(');
-    expect(CODE).not.toContain('.onChangedReady(');
-    expect(CODE).not.toContain('config.get(');
+    const off = effects[0].effect();
+    expect(typeof off, 'effect 没有交回退订闭包').toBe('function');
+    await vi.waitFor(() => expect(useAppStore.getState().config?.proxyMode).toBe('global'));
+    (off as () => void)();
+    await vi.waitFor(() => expect(offSpy).toHaveBeenCalledTimes(1));
+    expect(listeners.size).toBe(0);
   });
 });

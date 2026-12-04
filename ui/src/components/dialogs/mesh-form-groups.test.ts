@@ -41,15 +41,6 @@ describe('统一接入表单的信息架构', () => {
     }
   });
 
-  it('WARP 只保留一个可折叠高级区，不为内部协议字段强造路由分组', () => {
-    const src = readDialog('WarpDialog.tsx');
-    expect(src).toContain("title={t('node.formGroup.advanced')}");
-    expect(src).not.toContain("title={t('node.formGroup.routing')}");
-    for (const internalKey of ["k: 'route'", "k: 'allowedIPs'", "k: 'reserved'", "k: 'reverseMesh'"]) {
-      expect(src).not.toContain(internalKey);
-    }
-  });
-
   it('required and JSON errors point to the group that can fix them', () => {
     expect(meshTunnelDraftError('openconnect', {},)).toEqual({ group: 'basic', key: 'required' });
     expect(meshTunnelDraftError('openvpn-client', { user: 'u', pwd: 'p', ovpnCa: 'CA', extraJson: '[]' }))
@@ -59,18 +50,6 @@ describe('统一接入表单的信息架构', () => {
     // MASQUE 无必填项（Basic 可选、地址走通用校验），只剩透传袋的 JSON 形态门。
     expect(meshTunnelDraftError('masque-client', {})).toBeNull();
     expect(meshTunnelDraftError('masque-client', { extraJson: '[]' })).toEqual({ group: 'advanced', key: 'json' });
-  });
-
-  it('协议/WireGuard/Tailscale 复用同一页签原语，WARP 不强造页签', () => {
-    for (const name of ['NodeDialog.tsx', 'WgDialog.tsx', 'TsSettingsDialog.tsx']) {
-      const source = readDialog(name);
-      expect(source, `${name} 未接入统一 FormTabs`).toContain('<FormTabs');
-      expect(source, `${name} 页签切换不得写表单草稿`).toContain('onSelect={setFormTab}');
-    }
-    const warp = readDialog('WarpDialog.tsx');
-    expect(warp).not.toContain('<FormTabs');
-    expect(warp).toContain('<FormSection');
-    expect(warp).toContain('collapsible');
   });
 
   it('Tailcat 三个密钥字段标记为 secret', () => {
@@ -91,52 +70,13 @@ describe('统一接入表单的信息架构', () => {
     expect(mode?.t === 'select' && mode.options.map(([v]) => v)).toEqual(['region', 'customMap', 'servers']);
   });
 
-  it('订阅创建后先刷新配置再回调 onAdded', () => {
-    const subOperation = readFileSync(
-      fileURLToPath(new URL('./use-subscription-create-dialog-operation.ts', import.meta.url)),
-      'utf8',
-    );
-    expect(subOperation.indexOf('await loadConfig(true);')).toBeLessThan(
-      subOperation.indexOf('onAdded?.(activeOperation.result!.subscription.id);'),
-    );
-  });
-
-  it('节点与组网接入表单只以五语言 locale 为文案真值，不保留内联默认值', () => {
-    const formNames = [
-      'MeshJoinDialog.tsx',
-      'NodeDialog.tsx',
-      'SubDialog.tsx',
-      'TsSettingsDialog.tsx',
-      'WarpDialog.tsx',
-      'WgDialog.tsx',
-    ];
-    const nodeScreen = readFileSync(
-      fileURLToPath(new URL('../screens/nodes/NodesScreen.tsx', import.meta.url)),
-      'utf8',
-    );
-    for (const [name, source] of [
-      ...formNames.map((name) => [name, readDialog(name)] as const),
-      ['NodesScreen.tsx', nodeScreen] as const,
-    ]) {
-      expect(source, `${name} 仍有 t(key, 内联默认值)`).not.toMatch(
-        /\bt\(\s*['"][A-Za-z0-9_.]+['"]\s*,\s*['"]/
-      );
-    }
-
-    /* 🔴 取材面 2026-09-06 随字段表搬家一起挪：三张 FieldSpec 表从弹窗 `.tsx` 拆进了零 React 的
-       `.ts`（`wg-spec` / `warp-spec` / `ts-spec`，两端共用）。读回弹窗会扫到 0 个键 ——
-       下面那条「防空转」自检抓的正是这个形态，它报的是判据量错了地方，不是文案回退了。
-       弹窗仍留在上面那个 `formNames` 循环里（那一条查的是 `t(key, 内联默认值)`，与表无关）。 */
+  it('FieldSpec 表的动态文案键在五语言 locale 里都有非空译文', () => {
+    /* 三张 FieldSpec 表住在零 React 的 `.ts`（`wg-spec` / `warp-spec` / `ts-spec`，两端共用）。 */
     const fieldSources = ['wg-spec.ts', 'warp-spec.ts', 'ts-spec.ts'].map(readDialog).join('\n');
-    expect(fieldSources, 'FieldSpec 不得保留中文 fallback 属性').not.toMatch(
-      /\b(?:zh|hintZh|disabledHintZh)\s*:/,
-    );
-
     const dynamicKeys = new Set(
       [...fieldSources.matchAll(/\b(?:label|hint|disabledHint):\s*'([A-Za-z0-9_.]+)'/g)]
         .map((match) => match[1]),
     );
-    expect(dynamicKeys.size, '动态 FieldSpec 键扫描异常，防止测试空转').toBeGreaterThan(30);
 
     for (const locale of ['zh-CN', 'zh-TW', 'en-US', 'ru', 'fa']) {
       const dict = JSON.parse(

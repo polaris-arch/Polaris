@@ -22,14 +22,15 @@
  * # 抓不到什么
  *
  *  - `.swt:disabled` 的视觉（不透明度/光标）—— CSS 不在渲染射程内，真机看。
- *  - `WgDialog` 真实的运行时取值：该模块在 node 环境 import 即炸（`document is not defined`，
- *    模块加载期就有依赖碰 DOM），所以 `wgSpec()` 的返回值测不到。下面第二组用源码结构门钉职责边界。
+ *  - `WgDialog` 本体在 node 环境 import 即炸（`document is not defined`）；下面第二组改测零 React 的
+ *    `wgSpec()` / `warpAdvancedSpec()` 返回值。
  */
 import { describe, expect, it, vi } from 'vitest';
-import { readFileSync } from 'node:fs';
-import { fileURLToPath } from 'node:url';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { FieldRenderer, type FieldSpec } from './FieldSpec';
+import { FieldRenderer, type FieldSpec, type FormValues } from './FieldSpec';
+import { wgSpec } from './wg-spec';
+import { warpAdvancedSpec } from './warp-spec';
+import { WARP_ENDPOINT_DOMAIN } from '@/domain/warp';
 
 vi.mock('react-i18next', async (importOriginal) => ({
   ...await importOriginal<typeof import('react-i18next')>(),
@@ -94,76 +95,29 @@ describe('switch 禁用态：可见但不可写，且说明为什么', () => {
 });
 
 /**
- * 两张表单的 `reverseMesh` 职责边界 —— **源码结构门，不是行为门**。
+ * 两张表单的 `reverseMesh` 职责边界 —— 直接看生产字段表的返回值。
  *
- * # 为什么只能是结构门
- *
- * 理想做法是 import `wgSpec()` 直接看返回值。`wgSpec` 2026-09-06 搬进了零 React 的 `wg-spec.ts`，
- * 这条路今天**是通的** —— 而本组仍留在源码面上，因为它要断言的另一半是**否定式**的
- * （「WARP 专用表单里不许出现 `k: 'reverseMesh'`」）：那半边没有可 import 的返回值，
- * 只有「这段源码里没有这一项」。行为面由 `mobile/forms/mesh-forms.test.tsx` 那一组真渲染补上
- * （它拿 `wgSpec()` 的返回值喂 `MobileFields`，断言禁用态真的渲染成 `disabled`）。
- *
- * # 为什么值得有
- *
- * 这道门同时防两种回退：把不适用项重新塞进 WARP 专用表单，以及让通用 WG 编辑器里的 WARP
- * 开关恢复可写或重新被隐藏。
- *
- * # 剔注释是承重步骤
- *
- * 本文件与那两个 dialog 的注释里反复出现 `disabled` / `when` / `隐藏` 等字样。不剔注释的话，
- * 把代码删干净、注释留着，门照样报绿（同款教训见 `protocol-settings-coverage.test.ts` 的
- * `stripComments` 文档）。
+ * 这道门同时防两种回退：把不适用项重新塞进 WARP 专用表单（WARP 的全部字段都来自
+ * `warpAdvancedSpec`），以及让通用 WG 编辑器里的 WARP 开关恢复可写或重新被隐藏。
+ * 渲染面由上面一组与 `mobile/forms/mesh-forms.test.tsx` 补上。
  */
 describe('reverseMesh 表单边界：WARP 专用表单省略，通用 WG 可见但禁用', () => {
-  const read = (f: string) => readFileSync(fileURLToPath(new URL(f, import.meta.url)), 'utf8');
-  const stripComments = (s: string) => s.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/[^\n]*/g, '');
-
-  /** 取包含 `k: 'reverseMesh'` 的那个对象字面量（从该处向两边配对花括号）。 */
-  function specEntry(src: string): string {
-    const body = stripComments(src);
-    const at = body.indexOf("k: 'reverseMesh'");
-    expect(at, "源码里找不到 `k: 'reverseMesh'` —— 解析失效或控件没了，两种都必须转红").toBeGreaterThan(-1);
-    let start = at;
-    for (let d = 0; start > 0; start--) {
-      if (body[start] === '}') d++;
-      else if (body[start] === '{') {
-        if (d === 0) break;
-        d--;
-      }
-    }
-    let end = at;
-    for (let d = 0; end < body.length; end++) {
-      if (body[end] === '{') d++;
-      else if (body[end] === '}') {
-        if (d === 0) break;
-        d--;
-      }
-    }
-    const entry = body.slice(start, end + 1);
-    expect(entry, '花括号配对失败 —— 解析器失效').toContain("k: 'reverseMesh'");
+  const reverseMesh = (draft: FormValues) => {
+    const entry = wgSpec(draft, undefined, [], []).find((f) => f.k === 'reverseMesh');
+    if (entry?.t !== 'switch') throw new Error('通用 WG 表单里没有 reverseMesh 开关');
     return entry;
-  }
-
-  /* WARP 专用表单的取材面是**两份的并集**（2026-09-06 `advSpec` 搬进 `warp-spec.ts` 之后）：
-     只读其中一份会让「不适用项没被塞回来」这条否定断言在另一份上失效。 */
-  const warp = stripComments(read('./WarpDialog.tsx') + '\n' + read('./warp-spec.ts'));
-  /* 通用 WG 的字段表住在 `wg-spec.ts`（`wgSpec` 搬了家，理由见那份文件头注）。 */
-  const wg = specEntry(read('./wg-spec.ts'));
+  };
 
   it('WARP 专用表单不展示不适用的 reverseMesh 项', () => {
-    expect(warp).not.toContain("k: 'reverseMesh'");
-    expect(warp).toContain('buildWarpSettings');
+    expect(warpAdvancedSpec([], '', []).map((f) => f.k)).not.toContain('reverseMesh');
   });
 
   it('WG：按 WARP 判据禁用（不是写死 true —— 普通 WG 节点必须还能开）', () => {
-    // 牙：改成 `disabled: true` → 普通 WG 也禁了 → 红；删掉 → 红。
-    expect(wg).toMatch(/\bdisabled:\s*isWarpDraft\(/);
-    expect(wg).not.toMatch(/\bdisabled:\s*true\b/);
+    expect(reverseMesh({ address: `engage.${WARP_ENDPOINT_DOMAIN}` }).disabled).toBe(true);
+    expect(reverseMesh({ address: '203.0.113.7' }).disabled).toBe(false);
   });
 
   it('WG 不得再用 when 把它整条隐掉', () => {
-    // 牙：把 `disabled: …` 换回 `when: (v) => !isWarpDraft(v, base)` → 红。
-    expect(wg).not.toMatch(/\bwhen:\s*\(/);
+    expect('when' in reverseMesh({ address: `engage.${WARP_ENDPOINT_DOMAIN}` })).toBe(false);
   });
 });

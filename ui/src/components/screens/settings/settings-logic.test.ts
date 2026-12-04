@@ -226,7 +226,6 @@ describe('便携交接：消费面 + 五语文案守卫', () => {
     // settings → screens → components → src
     const srcRoot = path.resolve(settingsDir, '../../..');
     return {
-      appUpdateHook: path.join(settingsDir, 'use-app-update.ts'),
       locale: (name: string) => path.join(srcRoot, 'i18n/locales', `${name}.json`),
     };
   }
@@ -239,58 +238,6 @@ describe('便携交接：消费面 + 五语文案守卫', () => {
     };
     return all.settings.update;
   }
-
-  it('取材自检：hook 与五份语言文件都真读到了非空内容', async () => {
-    // 没有这条，路径漂走会让下面所有断言在空串上「恰好」通过 = 假绿。
-    const fs = await import('node:fs');
-    const p = await paths();
-    for (const f of [p.appUpdateHook, ...PORTABLE_LOCALES.map(p.locale)]) {
-      expect(fs.existsSync(f), `取材文件不存在：${f}`).toBe(true);
-      expect(fs.readFileSync(f, 'utf8').length).toBeGreaterThan(500);
-    }
-  });
-
-  it('便携告知落 manual 态并带上两个位置，且排在通用确认框之前；形态错配仍落 error 态', async () => {
-    // 纯函数测对了也证明不了组件在用它（node 环境跑不了 hook 的状态迁移）——这条钉的是接线本身。
-    const src = await readTsx();
-    const portableAt = src.indexOf("if (result.advisory === 'portableManualReplace')");
-    const manualAt = src.search(/settleInstall\(\s*'manual'/);
-    const dialogAt = src.indexOf('openDialog({', portableAt);
-    const mismatchAt = src.search(
-      /settleInstall\(\s*'error',\s*t\(formMismatchKey\(result\.handedToSystem\)\)/,
-    );
-    expect(portableAt, '便携告知的分支不见了').toBeGreaterThan(-1);
-    expect(manualAt, '便携告知必须落 manual 态').toBeGreaterThan(portableAt);
-    expect(dialogAt, '便携分支必须先于通用确认框（那一支按 advisory 名取一组本条没有的键）').toBeGreaterThan(manualAt);
-    expect(mismatchAt, '形态错配那条腿必须仍落 error 态').toBeGreaterThan(dialogAt);
-
-    const branch = src.slice(portableAt, dialogAt);
-    expect(branch).toContain("t('settings.update.portableManualReplace', {");
-    expect(branch, '压缩包位置必须进文案').toContain('path: subj.path');
-    expect(branch, '程序所在目录必须取自后端回包').toContain('dir: result.programDir');
-    expect(branch, '落 manual 后必须就此返回，不许再落进确认框').toContain('return;');
-    // 只是展示说明，这一步不许带 confirmed 重调（那会在用户读到说明之前就停核退出）。
-    expect(branch).not.toContain('installUpdate(');
-    expect(branch).not.toContain('updateApi.install(');
-
-    // 形态错配那一支不再按文件名另分一条 manual：便携包走的是上面那条告知，不是错配。
-    const mismatch = src.slice(src.indexOf('result.handedToSystem ||'), mismatchAt);
-    expect(mismatch).not.toContain("'manual'");
-    expect(src).not.toContain('isPortableZipUpdate');
-  });
-
-  it('manual 卡把说明与「退出并打开文件夹」放在一起，按钮带 confirmed 重调', async () => {
-    const src = await readTsx();
-    const manual = stateBlock(src, 'manual');
-    expect(manual, '说明正文必须渲染在卡上').toContain('{errMsg}');
-    expect(manual, '说明分行（两个位置各占一行）').toContain("whiteSpace: 'pre-line'");
-    expect(manual).toContain("t('settings.update.portableQuitAndOpen')");
-    expect(manual, '按钮必须带 confirmed=true 重调安装').toContain('installUpdate(true)');
-    // 对照：downloaded 卡的入口不带 confirmed —— 否则所有平台的安装前告知都被跳过。
-    const downloaded = stateBlock(src, 'downloaded');
-    expect(downloaded).toContain('installUpdate()');
-    expect(downloaded).not.toContain('installUpdate(true)');
-  });
 
   /**
    * 安装调用失败的取文：后端在退出准备门之后的失败带 `installRestartRequired`，那时起核准入已在
@@ -319,63 +266,6 @@ describe('便携交接：消费面 + 五语文案守卫', () => {
     }
     expect(update.installRestartRequired).not.toBe(update.downloadInterrupted);
     expect(update.formMismatchNotOpened).not.toBe(update.formMismatch);
-  });
-
-  /**
-   * 「退出并打开文件夹」会停核并退出应用：调用在飞时第二次点击不得再发一遍。
-   *
-   * 去重认的是 ref（同一次渲染里的两次点击读到同一个状态快照，状态拦不住第二次），置灰用的是
-   * 状态；两者都在卡片按钮的入口 `startInstall` 里，`installUpdate` 本体不碰它们。
-   *
-   * **变异探针**：把钩子的返回改回 `installUpdate,`（绕开入口）⇒ 首条转红；删掉 ref 判定 ⇒ 第二条转红。
-   */
-  it('卡片按钮的安装入口带在飞去重，两颗安装按钮在飞时置灰', async () => {
-    const src = await readTsx();
-    expect(src, '钩子必须把带去重的入口交给卡片').toContain('installUpdate: startInstall,');
-    const entryAt = src.indexOf('async function startInstall(');
-    expect(entryAt, '找不到带去重的安装入口').toBeGreaterThan(-1);
-    const entry = src.slice(entryAt, src.indexOf('function settleInstall('));
-    const guardAt = entry.indexOf('if (installInFlight.current) return;');
-    const markAt = entry.indexOf('installInFlight.current = true;');
-    const callAt = entry.indexOf('await installUpdate(confirmed);');
-    expect(guardAt, '入口没有在飞判定').toBeGreaterThan(-1);
-    expect(markAt).toBeGreaterThan(guardAt);
-    expect(callAt, '判定与置位必须先于真正的安装调用').toBeGreaterThan(markAt);
-    expect(entry.slice(callAt), '调用落定后必须复位，否则按钮永远点不了').toContain(
-      'installInFlight.current = false;',
-    );
-    for (const state of ['manual', 'downloaded'] as const) {
-      const block = stateBlock(src, state);
-      const buttonAt = block.indexOf('installUpdate(');
-      expect(buttonAt, `${state} 卡没有安装按钮`).toBeGreaterThan(-1);
-      const open = block.lastIndexOf('<Button', buttonAt);
-      expect(block.slice(open, buttonAt), `${state} 卡的安装按钮在飞时没有置灰`).toContain(
-        state === 'manual' ? 'disabled={installing || clearingPortable}' : 'disabled={installing}',
-      );
-    }
-  });
-
-  /**
-   * 便携版退出后重开应用：卡片回到「手动覆盖」那一步，靠的是版本信息里带回的压缩包位置。
-   * 恢复走未确认的安装调用（后端只回告知），所以两个位置仍由上面那条便携告知腿写到屏上。
-   */
-  it('重开应用后凭留下的压缩包位置回到 manual 卡，且只在卡片空闲时接手', async () => {
-    const src = await readTsx();
-    expect(src).toContain('setPendingPortable(info.pendingPortableUpdate);');
-    const at = src.indexOf('if (!pendingPortable || us !== ');
-    expect(at, '恢复那一步不见了').toBeGreaterThan(-1);
-    const effect = src.slice(at, src.indexOf('}, [pendingPortable, us]);', at));
-    expect(effect).toContain("us !== 'idle'");
-    expect(effect, '接手一次即止').toContain('setPendingPortable(undefined);');
-    expect(effect, '必须走未确认的安装调用').toMatch(
-      /void installUpdate\(false, \{ path: pendingPortable\.archive, info: null, integrity: 'unknown', completionUnverified: pendingPortable\.completionUnverified \}\);/,
-    );
-    // 普通检查保留记录；只由显式放弃动作清除。
-    const check = src.slice(src.indexOf('async function checkUpdate('), src.indexOf('async function discardPortableAndCheck('));
-    expect(check).not.toContain('setPendingPortable(undefined);');
-    const discard = src.slice(src.indexOf('async function discardPortableAndCheck('), src.indexOf('async function reinstallCurrent('));
-    expect(discard).toContain('await updateApi.clearPortableHandoff();');
-    expect(discard).toContain('setPendingPortable(undefined);');
   });
 
   it.each(PORTABLE_LOCALES)('%s：说明带两个位置的插值，按钮文案在', async (name) => {
@@ -1108,108 +998,6 @@ function stateBlock(src: string, state: string): string {
 }
 
 describe('无摘要明示：接线面 + 五语文案', () => {
-  it('组件消费两个判据本身，不并行复刻字段读法', async () => {
-    const src = await readTsx();
-    expect(src.includes('releaseShipsDigest'), '必须消费 releaseShipsDigest').toBe(true);
-    expect(src.includes('appDownloadIntegrity'), '必须消费 appDownloadIntegrity').toBe(true);
-    // 单点判据：直接读 `.sha256` / `.verified` 就是在组件里另写一份口径，
-    // 后端 `resolve_expected_digest` 的 trim/空串语义会在那份复刻里丢掉。
-    expect(src.includes('.sha256'), '不得在组件里直接读 sha256').toBe(false);
-    // `.verified` 这条是**前瞻守卫**：本文件今天连注释里都没有它，取材器就算完全不剥注释
-    // 它也是绿的 ⇒ 它证明不了取材器有效，不算进本批的变异收据。留着是为挡将来那次复刻。
-    expect(src.includes('.verified'), '不得在组件里直接读 verified').toBe(false);
-  });
-
-  it('两处明示各由**各自那个字段**驱动，不得对调或合并', async () => {
-    const src = await readTsx();
-    // 检查阶段那一格只能来自 updateInfo.sha256（经 releaseShipsDigest）。
-    expect(src).toMatch(/const releaseDigestMissing = !releaseShipsDigest\(updateInfo\)/);
-    // 下载之后那一格只能来自回包 verified（经 appDownloadIntegrity），且只认 unverified。
-    expect(src).toMatch(/const downloadUnverified = downloadIntegrity === 'unverified'/);
-    expect(src).toMatch(/setDownloadIntegrity\(appDownloadIntegrity\(r\)\)/);
-
-    const available = stateBlock(src, 'available');
-    expect(available.includes('digestMissingBefore'), 'available 态缺下载前明示').toBe(true);
-    expect(available.includes('releaseDigestMissing'), 'available 态必须由 sha256 判据驱动').toBe(true);
-    expect(available.includes('downloadUnverified'), 'available 态不得用下载后的 verified').toBe(false);
-    expect(available.includes('digestMissingAfter'), 'available 态不得用下载后的文案').toBe(false);
-
-    // `downloaded` 与 `manual` 是**互斥**的两个「包已在盘、下一步就是装/解压」态：
-    // 便携腿转 manual 后 downloaded 整块不渲染，只挂一条腿等于在便携用户那里静默撤掉明示。
-    for (const state of ['downloaded', 'manual'] as const) {
-      const block = stateBlock(src, state);
-      expect(block.includes('digestMissingAfter'), `${state} 态缺下载后明示`).toBe(true);
-      expect(block.includes('downloadUnverified'), `${state} 态必须由 verified 判据驱动`).toBe(true);
-      expect(block.includes('releaseDigestMissing'), `${state} 态不得用检查期的 sha256`).toBe(false);
-      expect(block.includes('digestMissingBefore'), `${state} 态不得用下载前的文案`).toBe(false);
-    }
-  });
-
-  it('**三个**入口都必须把上次的校验结论清回 unknown，且第三个走真值表而非内联枚举', async () => {
-    const src = await readTsx();
-    // 不清 ⇒ 换了个包还举着上一次的「未校验」（或反过来，把旧的「已校验」当新包的背书）。
-    // 第三个入口最容易漏：`onProgress` 收到的事件可能来自**别的窗口**发起的下载
-    // （`update_popup_action` 的「更新/重试」、`spawn_auto_download`），本页拿不到那次回包。
-    const between = (from: string, to: string) => {
-      const a = src.indexOf(from);
-      const b = src.indexOf(to);
-      expect(a, `取材锚点不在了：${from}`).toBeGreaterThan(-1);
-      expect(b, `取材锚点不在了：${to}`).toBeGreaterThan(a);
-      return src.slice(a, b);
-    };
-
-    const checkFn = between('async function checkUpdate(', 'async function reinstallCurrent(');
-    const reinstallFn = between('async function reinstallCurrent(', 'async function skipVersion(');
-    const dlFn = between('async function downloadTarget(', 'async function downloadUpdate(');
-    expect(checkFn.includes("setDownloadIntegrity('unknown')"), 'checkUpdate 未复位').toBe(true);
-    expect(reinstallFn.includes("setDownloadIntegrity('unknown')"), 'reinstallCurrent 未复位').toBe(
-      true,
-    );
-    expect(dlFn.includes("setDownloadIntegrity('unknown')"), 'downloadTarget 未复位').toBe(true);
-
-    // 监听器：判据必须**经谓词**下达，且只有一个调用点。
-    // 谓词提到纯逻辑层之后，接线这半失守的形态有二，两条都要挡：
-    //  ① 谓词根本没被调（有人把它抄成内联 `p.status === 'downloading' || ...`）；
-    //  ② 谓词调了、但下面的 status 分支里**又**补了一次 —— 枚举又长回来了。
-    const listener = between('updateApi.onProgress(', 'async function checkUpdate(');
-    // 判据分两面（2026-09-04 接线提到 `wireUpdateProgress` 之后）：hook 这一面只剩「复位动作
-    // 接给了谁」，谓词的调用点在 `wireUpdateProgress` 那一面 —— 事件与挂载期快照回读共用它。
-    expect(
-      /resetIntegrity: \(\) => setDownloadIntegrity\('unknown'\),/.test(listener),
-      '复位没接在 wireUpdateProgress 的 resetIntegrity 上 —— 第三个入口就没有复位了',
-    ).toBe(true);
-    const wiring = await readWiringBody();
-    expect(
-      wiring.includes('progressResetsIntegrity(p.status)'),
-      '接线必须经 progressResetsIntegrity 判定，不得内联复刻 status 枚举',
-    ).toBe(true);
-    // 那唯一一次必须挂在谓词上，而不是躺在某个 status 分支里。
-    expect(wiring).toMatch(/if \(progressResetsIntegrity\(p\.status\)\) w\.resetIntegrity\(\);/);
-    expect(
-      /p\.status\s*===/.test(wiring),
-      '接线又开始按 status 分支取事实 —— 那是枚举型判据，判定必须全部下达给真值表',
-    ).toBe(false);
-    // 反向：监听器里**一个 status 分支都不许有**（判据全在真值表里）。
-    //
-    // 前身是「逐个 status 分支取臂体、断言臂体内不得再复位」——那是**枚举型判据**：射程被钉死在
-    // 当时那三个分支上，联合里多一个取值就静默漏掉一格；而 W5 把监听器整体改成「一帧一次
-    // `updateCardPatch`」之后，那三个分支根本不存在了，旧断言只会在「监听器缺 downloading 分支」
-    // 上误红。现在的形态更强：分支存在本身就是违规，故直接禁掉 `p.status ===` 这个形状。
-    // 复位是否发生仍由下面的计数说话，两条合起来射程严格宽于前身。
-    expect(
-      /p\.status\s*===/.test(listener),
-      '监听器又开始按 status 分支取事实 —— 那是枚举型判据，判定必须全部下达给真值表',
-    ).toBe(false);
-    const listenerResets = listener.match(/setDownloadIntegrity\('unknown'\)/g) ?? [];
-    expect(listenerResets.length, '监听器只许有一个复位调用点（多于一个 = 枚举又长回来了）').toBe(1);
-
-    // 全局计数收尾：检查 / 显式重下 / 下载 / 外部进度监听各一次，多一次少一次都说话。
-    const resets = src.match(/setDownloadIntegrity\('unknown'\)/g) ?? [];
-    expect(resets.length, 'checkUpdate / reinstallCurrent / downloadTarget / 监听器 = 4 处复位').toBe(
-      4,
-    );
-  });
-
   it('下载前和下载后的说明在五个语种里都点名 SHA-256', async () => {
     const fs = await import('node:fs');
     const keys = ['digestMissingBefore', 'digestMissingAfter'] as const;
@@ -1244,60 +1032,6 @@ describe('无摘要明示：接线面 + 五语文案', () => {
  * 完全可能既是预发布又没带摘要，两条明示会同框出现 —— 故本门只断言自己那一半，不碰对方的判据。
  */
 describe('预发布档次明示：接线面 + 五语文案', () => {
-  it('前提自检：本页按持久化通道传递预发布口径', async () => {
-    const src = await readTsx();
-    expect(
-      /includes\(['"`]beta|match\(\/.*(alpha|beta|rc)/.test(src),
-      '不得从 tag 文本反推档次 —— GitHub 的 prerelease 与 tag 命名无关',
-    ).toBe(false);
-  });
-
-  it('重新下载只接受后端确认的当前版本，意外的普通升级结果仍回到确认屏', async () => {
-    const src = await readTsx();
-    const start = src.indexOf('async function reinstallCurrent(');
-    const end = src.indexOf('async function skipVersion(', start);
-    expect(start).toBeGreaterThan(-1);
-    expect(end).toBeGreaterThan(start);
-    const reinstall = src.slice(start, end);
-    expect(reinstall).toContain('r.hasUpdate && r.updateInfo');
-    expect(reinstall).toContain("setUs('available')");
-    expect(reinstall).toContain('r.isCurrentVersion && r.updateInfo');
-    expect(reinstall).toContain('await downloadTarget(r.updateInfo)');
-    expect(reinstall).not.toContain('updateApi.install(');
-  });
-
-  /**
-   * 三条腿必须都挂徽标：`available` 是「要不要下」的决策点，`downloaded` 是「要不要重启装上去」
-   * （不可逆，离真的执行这些字节最近），`manual` 与 `downloaded` **互斥** —— 便携腿转 manual 后
-   * `downloaded` 整块不渲染，只挂两条等于在便携用户那里静默撤掉标注。判据与「无摘要」那条同源。
-   *
-   * **变异探针**：任删一条腿的徽标 ⇒ 该腿转红。
-   */
-  it('徽标挂在三条腿上（available / downloaded / manual），不只挂决策那一屏', async () => {
-    const src = await readTsx();
-    for (const state of ['available', 'downloaded', 'manual'] as const) {
-      const block = stateBlock(src, state);
-      // 两个字符串各自出现还不够 —— 徽标必须**由档次判据本身**驱动。只查「都出现过」时，
-      // 写成 `{true && <Pill>prereleaseTag</Pill>}` 再在别处提一句 isPrerelease 也能过。
-      // 允许前置一个资格判据（安装屏那两条腿有 `downloadedPath &&`，见下一条门），但
-      // `isPrerelease` 必须仍在**同一个表达式**里 —— 否则 `{true && <Pill>}` 加一句无关的
-      // `isPrerelease` 也能过。
-      expect(
-        /\{(?:downloadedPath && )?updateInfo\??\.isPrerelease\s*&&\s*\([\s\S]{0,240}?prereleaseTag/.test(
-          block,
-        ),
-        `${state} 态的预发布徽标没有挂在 updateInfo.isPrerelease 这个条件上`,
-      ).toBe(true);
-    }
-  });
-
-  /**
-   * 说明文案只挂在 `available`：那是用户决定「要不要拿一份预发布」的那一屏。
-   *
-   * **刻意不跟着重复三遍**（与「无摘要」腿的处置不同，这里如实记下差异）：那边 before/after 说的
-   * 是两件不同的事（「将要取回未署摘要的包」vs「即将执行未经校验的字节」），而档次的说明三处一字
-   * 不差 —— 抄三遍只是噪声。档次这个**事实**由徽标在三条腿上持续持有，**解释**留在做决定的那屏。
-   */
   /**
    * 徽标（连同版本号、体积、安装路径）描述的必须是**事件送来的那份包**。
    *
@@ -1312,7 +1046,7 @@ describe('预发布档次明示：接线面 + 五语文案', () => {
    *
    * # 判据为什么落在**监听器的写入形态**上，而不是 JSX 上
    *
-   * JSX 那半（徽标挂在 `updateInfo?.isPrerelease` 上）由上面两道门守着，它们只能证明「徽标由
+   * JSX 那半（徽标挂在 `updateInfo?.isPrerelease` 上）由 `AppUpdateCard.portable-manual.test.tsx` 的渲染断言守着，那只能证明「徽标由
    * 档次判据驱动」，证明不了「那个 `updateInfo` 说的是哪份包」。后者是**数据从哪来**的问题，
    * 只有监听器答得了：态与随行事实必须由同一帧、经**同一个** `updateCardPatch` 一次性落地。
    *

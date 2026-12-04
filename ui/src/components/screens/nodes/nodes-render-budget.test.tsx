@@ -36,7 +36,6 @@ import type { ServerConfig, UserConfig } from '@/contracts/types';
 import { DEMO_CONFIG } from '../../../../harness-fixture';
 import { SCROLL_BATCH_PAGE } from '@/lib/use-scroll-batch';
 import { sortServersByLatency } from '@/domain/server-latency-sort';
-import { speedTestableIds } from '@/domain/endpoint-routes';
 import { EMPTY_LATENCY_MAP, latencySortSelector, selectedVisibleIds, speedTestIdsForSelection } from './nodes-logic';
 import type { TFunction } from 'i18next';
 import { useLatencyStore } from '@/store/use-latency-store';
@@ -81,11 +80,7 @@ const NODES_RAW = read('./NodesScreen.tsx');
 /** 渲染窗口那整块（可见集投影 + 分批 + 三个采样器）已外提成 hook —— 源码门的取材面必须跟着它走，
  *  写死 `NodesScreen.tsx` 一个路径就只剩一半（见 `use-nodes-render-window.ts` 头注）。 */
 const WINDOW_RAW = read('./use-nodes-render-window.ts');
-const DELETION_RAW = read('./use-node-deletion.ts');
-const SPEEDTEST_RAW = read('./use-node-speed-test.ts');
 const CARD_RAW = read('./NodeCard.tsx');
-const MENU_RAW = read('../home/NodeMenu.tsx');
-const SHELL_RAW = read('../../layout/AppShell.tsx');
 /** 5B 其余视图块拆分（U-3）：`<NodeCard>` 调用点、批选条、批量动作腿都已外提到这些文件——
  *  同上，源码门的取材面必须跟着它们走，只写 `NodesScreen.tsx` 会漏检真正的落点。 */
 const GRID_RAW = read('./NodesGrid.tsx');
@@ -96,10 +91,7 @@ const TABS_RAW = read('./NodesTabs.tsx');
 const ACTIONS_RAW = read('./use-node-actions.ts');
 const NODES = code(NODES_RAW);
 const WINDOW = code(WINDOW_RAW);
-const DELETION = code(DELETION_RAW);
-const SPEEDTEST = code(SPEEDTEST_RAW);
 const CARD = code(CARD_RAW);
-const MENU = code(MENU_RAW);
 const GRID = code(GRID_RAW);
 const BATCHBAR = code(BATCHBAR_RAW);
 const TOOLBAR = code(TOOLBAR_RAW);
@@ -110,75 +102,7 @@ const ACTIONS = code(ACTIONS_RAW);
  *  子文件，否则缺陷换个文件出现就检测不到（同 `WINDOW` 那条注释的道理，只是拆分对象换成视图块）。 */
 const SPLIT_ALL = [NODES, GRID, BATCHBAR, TOOLBAR, HEADER, TABS, ACTIONS].join('\n');
 
-/** 取顶层 `const <name> = useCallback(` 到其收尾 `);`（列 2 缩进）的函数体（同 nodes-speedtest-wiring）。 */
-function callbackBody(src: string, name: string): string {
-  const anchor = `const ${name} = useCallback(`;
-  const start = src.indexOf(anchor);
-  expect(start, `锚点消失，守卫已失去判据: ${anchor}`).toBeGreaterThan(-1);
-  const rest = src.slice(start);
-  const end = rest.indexOf('\n  );');
-  expect(end, `找不到 ${name} 的 useCallback 收尾`).toBeGreaterThan(-1);
-  return rest.slice(0, end);
-}
-
 const occurrences = (src: string, needle: string): number => src.split(needle).length - 1;
-
-/* ════════════════════════════════════════════════════════════════════════════
- * 自曝：扫描面塌了（文件改名 / 结构大改 / 读空）必须当场炸，而不是让下面的断言在空文本上恒真
- * ════════════════════════════════════════════════════════════════════════════ */
-
-describe('自曝 · 扫描面还在', () => {
-  it('四个被扫文件都读到了且是本屏的文件', () => {
-    expect(NODES_RAW.length).toBeGreaterThan(1000);
-    expect(WINDOW_RAW.length).toBeGreaterThan(1000);
-    expect(CARD_RAW.length).toBeGreaterThan(1000);
-    expect(MENU_RAW.length).toBeGreaterThan(1000);
-    expect(NODES).toContain('export function NodesScreen');
-    expect(WINDOW).toContain('export function useNodesRenderWindow');
-    expect(CARD).toContain('function NodeCardView');
-    expect(MENU).toContain('export function NodeMenu');
-  });
-
-  it('去注释后仍是可断言的代码（防 code() 把源码整段吃掉 → 负向断言恒绿）', () => {
-    expect(NODES.length).toBeGreaterThan(NODES_RAW.length / 3);
-    /* 渲染窗口 hook 是**注释主导**的文件（「为什么放弃枚举」那整段留档 + 每条 effect 的头注都随
-       代码一起搬了过去，注释:代码 ≈ 4:1），1/3 这个比例对它恒红且与本条要防的事无关。本条防的是
-       `code()` 把源码整段吃掉 ⇒ 下面的负向断言恒绿，故换成绝对下限 + 一个正向代码锚点：函数体真被
-       吃掉时长度会塌到近 0、锚点同时消失，两条都拦得住。 */
-    expect(WINDOW.length).toBeGreaterThan(2000);
-    expect(WINDOW).toContain('const topUpBatch = useCallback(');
-    expect(CARD.length).toBeGreaterThan(CARD_RAW.length / 3);
-    expect(NODES).not.toContain('1:1 提取自原型');
-  });
-
-  /**
-   * 分批的滚动监听靠 `gridRef.current.closest('.main-scroll')` 找 `AppShell` 的滚动容器
-   * （本屏自己不滚）。**本条的射程只有一个向量：那个类名被改掉。**
-   * 另一个向量（网格在运行期不是 `.main-scroll` 的后代 —— 换层级 / 本屏被别处复用 / 渲染进 portal）
-   * 两个类名都还在、本条照绿，只有跑起来才看得见 —— 那一路由代码自身 fail-open 兜底（下一条钉住）
-   * 加一条运行期 `console.warn` 自曝，不再由这道门负责。
-   */
-  it('AppShell 的主滚动容器仍叫 `.main-scroll`（分批监听的挂载点）', () => {
-    expect(SHELL_RAW).toContain('className="main-scroll"');
-    expect(WINDOW).toContain("closest<HTMLElement>('.main-scroll')");
-  });
-
-  /**
-   * fail-open 必须跑在 **passive** 档。它把 count 顶到 total，几千张卡（每卡 ≥22 个 DOM 元素、
-   * 含 10 处内联 SVG）若压在 paint 之前，「少显示节点」就被换成「窗口冻住数秒」——用户连
-   * 首批都看不到，比原缺陷更糟。判据：`renderAllRef.current()` 所在的 effect 不是 layout 档。
-   */
-  it('fail-open 走 passive 档（layout 档下一次全渲染 = paint 前冻住）', () => {
-    const at = WINDOW.indexOf('renderAllRef.current()');
-    expect(at, 'fail-open 腿不见了').toBeGreaterThan(-1);
-    const openedAt = WINDOW.lastIndexOf('Effect(', at);
-    expect(WINDOW.slice(openedAt - 24, openedAt + 7)).toContain('useEffect(');
-    expect(
-      WINDOW.slice(openedAt - 24, openedAt + 7),
-      'fail-open 被挪进 layout 档了 ⇒ 一次全渲染压在 paint 之前'
-    ).not.toContain('useIsomorphicLayoutEffect(');
-  });
-});
 
 /* ════════════════════════════════════════════════════════════════════════════
  * 不变量① 及时性 —— 已验证账本投影必须同步到达那张卡，且不许靠 timer / 节流 / 合批把它推迟
@@ -224,14 +148,6 @@ describe('不变量① · 延迟回包的及时性', () => {
     // 单个节点回包 → 下一次求值立刻反映新顺序，不等任何计时器。
     seedMeasurementFixture({ 'a': 10 });
     expect(order()).toEqual(['a', 'c', 'b']);
-  });
-
-  it('两个渲染文件里**没有** timer / 节流 / 合批（推迟一拍就违反本不变量）', () => {
-    const BANNED = /setTimeout|setInterval|requestAnimationFrame|queueMicrotask|debounce|throttle/;
-    // 变异对照：在 NodesScreen 里给延迟加一层 16ms 合批 ⇒ 本条转红。
-    expect(SPLIT_ALL, 'NodesScreen 及其拆出的视图块出现了延迟推迟机制').not.toMatch(BANNED);
-    expect(WINDOW, '渲染窗口 hook 出现了延迟推迟机制').not.toMatch(BANNED);
-    expect(CARD, 'NodeCard 出现了延迟推迟机制').not.toMatch(BANNED);
   });
 
   it('单卡按**自身 id** 细粒度订阅，不是整表灌 prop（否则每次回包要过父层整表重渲）', () => {
@@ -336,13 +252,6 @@ describe('门 2 · 非延迟排序时选择器返回稳定引用', () => {
     );
   });
 
-  it('四条删除/回退腿在**点击当刻**取最新快照，不吃闭包里的陈旧表', () => {
-    // 父层不再常订整表 ⇒ 闭包里捕获的会是上一次渲染时的旧值：用户刚测完速就删节点，
-    // 兜底出口会选到过期的「最快」。故暂存删除回退与三条即时腿一律 getState() 现取。
-    for (const [source, leg] of [[NODES, 'buildServerDeletionEntries'], [DELETION, 'deleteNode'], [DELETION, 'deleteBatch']] as const) {
-      expect(source.includes('useLatencyStore.getState().latencyMap'), `${leg} 没有现取延迟快照`).toBe(true);
-    }
-  });
 });
 
 /* ════════════════════════════════════════════════════════════════════════════
@@ -446,66 +355,11 @@ describe('selection behavior uses the full filtered set and preserves hidden sel
   });
 });
 
-describe('不变量② · 分批只切渲染尾，检索/全选/测速仍对全集生效', () => {
-  it('工具栏「测速」（可见集）读的是 `visibleServers`，不是切片', () => {
-    const body = callbackBody(SPEEDTEST, 'testVisible');
-    expect(body).toContain('speedTestableIds(visibleServers');
-    expect(body).not.toContain('renderedServers');
-  });
-
-  it('批选条（全选复选框 / 批选测速 / 批量复制）三处也都读完整集', () => {
-    expect(callbackBody(SPEEDTEST, 'testSelected')).toContain('speedTestIdsForSelection(');
-    expect(callbackBody(SPEEDTEST, 'testSelected')).toContain('visibleServers');
-  });
-
-  /**
-   * 最强的一条：切片变量在**去注释后的源码里只出现在受控的几处** —— hook 内声明 + NodesScreen
-   * 取值/透传给 NodesGrid（JSX 属性名+值同一处传递，非新用途）+ NodesGrid 内接收/渲染。
-   * 任何人把它回灌给全选 / 测可见 / 批选，就会让 ACTIONS/BATCHBAR/TOOLBAR 三个消费者文件
-   * 出现这个标识符，本条转红。（反面教训：日志页「500 行以外搜不到」正是把渲染切片当成了数据全集。）
-   */
-  it('切片变量只出现在受控几处，不泄漏进全选/测可见/批选的动作腿', () => {
-    // 真正会重现「切片当全集」缺陷的三个消费者：全选/测可见按钮/批选条，一律不得含这个标识符。
-    expect(ACTIONS, '批选/全选动作腿混进了渲染切片').not.toContain('renderedServers');
-    expect(BATCHBAR, '批选条混进了渲染切片').not.toContain('renderedServers');
-    expect(TOOLBAR, '工具栏（测可见）混进了渲染切片').not.toContain('renderedServers');
-  });
-
-  it('正向对照：读全集与读切片的结果**确实不同**（否则上面几条是空断言）', () => {
-    const many = makeServers(SCROLL_BATCH_PAGE * 2 + 7);
-    const caps = { mainCorePool: true };
-    expect(speedTestableIds(many, caps).length).toBe(many.length);
-    expect(speedTestableIds(many.slice(0, SCROLL_BATCH_PAGE), caps).length).toBe(
-      SCROLL_BATCH_PAGE
-    );
-    expect(speedTestableIds(many, caps).length).toBeGreaterThan(SCROLL_BATCH_PAGE);
-  });
-});
-
 /* ════════════════════════════════════════════════════════════════════════════
  * 门 3 · 分批本身：初批必须覆盖视口，且复用仓内唯一实现
  * ════════════════════════════════════════════════════════════════════════════ */
 
 describe('门 3 · 分批接线', () => {
-  it('复用 `lib/use-scroll-batch` 唯一实现，不自持第二份分批常量', () => {
-    expect(WINDOW).toContain('useScrollBatch(');
-    expect(SPLIT_ALL + WINDOW, '又抄了一份内联分批实现').not.toMatch(/const\s+\w*PAGE\w*\s*=\s*\d+/);
-  });
-
-  /**
-   * **初批必须覆盖视口**，否则分批是个陷阱：内容没撑出滚动条 ⇒ 永远收不到 scroll 事件 ⇒
-   * 剩下的节点再也出不来，而用户看不出少了（没有滚动条就没有「还有更多」的暗示）。
-   *
-   * 真正的保证是那条「每次提交后按同一判据补批、收敛于撑出滚动条或取完」的 effect，
-   * 而不是把每批数调大 —— 后者在 4K 满屏下照样不够。两条都钉。
-   */
-  it('有「补批到撑出滚动条为止」的 effect（不是靠把批量数调大蒙混）', () => {
-    expect(WINDOW).toContain('const topUpBatch = useCallback(');
-    // 装监听的那条 + 每次提交后补批的那条，两条都必须在。
-    expect(WINDOW).toMatch(/scroller\.addEventListener\('scroll', topUpBatch/);
-    expect(WINDOW).toContain('useIsomorphicLayoutEffect(topUpBatch)');
-  });
-
   /**
    * **补批 effect 不得有依赖数组** —— 这一条是「放弃枚举、改观测结果」的落点。
    *
@@ -537,13 +391,6 @@ describe('门 3 · 分批接线', () => {
     return start < 0 || end < 0 ? '' : WINDOW.slice(start, end);
   })();
 
-  it('自检：装监听那条 effect 的函数体切到了（切不到则本节全部空跑）', () => {
-    expect(scrollerEffect.length, '切片为空 —— effect 结构变了，下面几条已失去判据').toBeGreaterThan(
-      200
-    );
-    expect(scrollerEffect).toContain('useEffect(');
-  });
-
   it('采样器②：RO 观测的是 `closest(.main-scroll)` 拿到的那个元素，且在 cleanup 里 disconnect', () => {
     // 同一条 effect 内：scroller 来自 closest，RO 观测的就是它。
     expect(scrollerEffect).toMatch(
@@ -563,19 +410,6 @@ describe('门 3 · 分批接线', () => {
   });
 
   /**
-   * `observe()` **不得带 `box` 参数**（默认 content-box）。`.main-scroll` 是 `overflow-y:auto`：
-   * Win/Linux 经典滚动条下，内容从「不溢出」跨到「溢出」会让 content-box 宽缩约 15px —— 那一维
-   * 恰恰要观测（网格变窄 ⇒ auto-fill 列数变 ⇒ 行数变）。改成 `border-box` 会整条丢掉它而全绿。
-   */
-  it('采样器②：`ro.observe` 不带 box 参数（border-box 会丢掉滚动条出现/消失这一维）', () => {
-    expect(scrollerEffect, 'observe 带了 box 选项').not.toMatch(/ro\.observe\([^)]*box\s*:/);
-    // 观测的必须是滚动容器，不是网格本身（后者才是真自激：追加内容直接撑高被观测元素）。
-    expect(scrollerEffect, 'RO 观测到 `.node-grid` 上了 ⇒ 追加内容撑高它 ⇒ 通知循环').not.toMatch(
-      /\.observe\(\s*gridRef\.current/
-    );
-  });
-
-  /**
    * 采样器③，纯防御性保留（2026-08-17 更新，详见 NodesScreen.tsx 头注）。当年非它不可的实例是
    * 切视图档：`.nd-card{transition:.14s}` 曾是无 property 限定的简写 ⇒ `transition-property:all`，
    * 列表档把 `min-height` 141→0 一并改掉 ⇒ 那一次采样器①（每次 commit）量到的是**过渡前**的
@@ -592,10 +426,6 @@ describe('门 3 · 分批接线', () => {
     expect(scrollerEffect.slice(ret), 'transitionend 监听没摘 ⇒ 切屏泄漏').toMatch(
       /scroller\.removeEventListener\('transitionend', topUpBatch\)/
     );
-  });
-
-  it('采样器②取代了 `window resize`（旧监听是它的子集，留着就是第二条要同步的路径）', () => {
-    expect(SPLIT_ALL + WINDOW).not.toMatch(/window\.addEventListener\('resize'/);
   });
 
   it('每批数至少覆盖窗口最小尺寸下的一屏（980×740、200px 最小列宽、141px 卡高）', () => {

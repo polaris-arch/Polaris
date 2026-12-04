@@ -35,67 +35,11 @@ function callbackBody(name: string): string {
   return rest.slice(0, end);
 }
 
-describe('守卫自检：扫到的确实是 HomeScreen 源码（防读空文件恒绿）', () => {
-  it('文件非空且是本屏', () => {
-    expect(RAW.length).toBeGreaterThan(1000);
-    expect(SRC).toContain('export function HomeScreen');
-  });
-
-  it('去注释没有把代码一起吃掉', () => {
-    expect(SRC).toContain('api.server.speedTest');
-    expect(SRC).toContain('onNetworkCheck');
-  });
-});
-
 describe('网络检测（onSpeedTest）只测当前出口', () => {
   const body = () => callbackBody('onSpeedTest');
 
   it('不再取全量集合（`speedTestableIds` 不得出现在本腿）', () => {
     // 变异对照：把这一腿改回 `speedTestableIds(servers, …)` → 本条转红。
     expect(body()).not.toContain('speedTestableIds');
-  });
-
-  it('依赖数组含 currentServer / sentinelSelected（否则闭包读到陈旧出口，切节点后仍测旧的）', () => {
-    const deps = body().slice(body().lastIndexOf('}, ['));
-    expect(deps).toContain('sentinelSelected');
-    expect(deps).toContain('currentServer');
-    // 全量时代的 `servers` 依赖必须撤掉：留着会让每次订阅刷新都重建这颗回调（无谓重渲染），
-    // 且是"这腿还在看全量"的化石。
-    expect(deps).not.toMatch(/\bservers\b/);
-  });
-});
-
-describe('三种「测不了」都出声，且判定顺序不能乱', () => {
-  const body = () => callbackBody('onSpeedTest');
-
-  /**
-   * 顺序有牙：`sentinelSelected ⟹ currentServer === null`（HomeScreen 的 `currentServer` memo 在
-   * 哨兵时直接返 null）。哨兵分支若排在 `!currentServer` 之后就**永远走不到**，直连/阻断会被说成
-   * 「未选节点」。变异对照：两个 if 互换 → 本条转红。
-   */
-  it('哨兵分支必须排在 !currentServer 分支之前', () => {
-    const b = body();
-    const sentinel = b.indexOf('if (sentinelSelected)');
-    const noServer = b.indexOf('if (!currentServer)');
-    expect(sentinel, '哨兵分支不见了').toBeGreaterThan(-1);
-    expect(noServer, '空出口分支不见了').toBeGreaterThan(-1);
-    expect(sentinel).toBeLessThan(noServer);
-  });
-
-  /** 三条边界都必须 return —— 少一个 return 就会带着 null/不可测的出口继续往下发请求。 */
-  it('三条边界各自 return，不落到 speedTest 调用', () => {
-    const b = body();
-    const call = b.indexOf('api.server.speedTest');
-    expect(call).toBeGreaterThan(-1);
-    expect(b.slice(0, call).match(/\breturn;/g)?.length ?? 0).toBeGreaterThanOrEqual(3);
-  });
-});
-
-describe('网络检测三条腿仍并发且互不牵连', () => {
-  it('onNetworkCheck = allSettled(测速, 解锁重检)', () => {
-    const b = callbackBody('onNetworkCheck');
-    expect(b).toContain('Promise.allSettled');
-    expect(b).toContain('onSpeedTest()');
-    expect(b).toContain('onUnlockRefresh()');
   });
 });

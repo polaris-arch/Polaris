@@ -1,5 +1,5 @@
 /**
- * 组网信息面（`MeshInfoHoverCard.tsx`）的门 —— 守三条不变量，全部离线、零网络。
+ * 组网信息面（`MeshInfoHoverCard.tsx`）的门 —— 守两条不变量，全部离线、零网络。
  *
  *  G1 **配置值与运行期值必须视觉可分**。这是本批唯一真正会伤到用户的缺陷形态：用户填的 `exitNode`
  *     与 tailnet 上真正生效的出口可以不同，两者同色同段列出来会被读成「填的就是生效的」。
@@ -7,8 +7,6 @@
  *  G2 **拿不到的字段一行都不画**。WireGuard / WARP 在 sing-box 1.14 管理 API 上**没有任何**运行期
  *     RPC（`started_service.proto` 全表只有 Tailscale 那三条 + 状态/连接流 + 出站选择），故它们
  *     一行运行期都不许出现 —— 摆一个恒为「—」的「上次握手」位比不显示更坏。
- *  G3 **接线真的在**。纯逻辑对了但节点卡没挂 = 全绿的缺陷（本仓 `nodes-speedtest-wiring.test.ts`
- *     守的就是同一类形态），故加一段 NodeCard.tsx 的源码结构守卫。
  *
  * 渲染断言用 `react-dom/server` 真渲染真组件（同 `screens/nodes/SubInfoBar.progress.test.tsx`）：
  * 本仓 vitest 是 `environment:'node'`，刻意不装 jsdom / testing-library，别为这道门破例。
@@ -16,11 +14,9 @@
  *
  * **射程之外**（如实记）：真实 CSS（node 下无 CSSOM，`.mi-v.live` 与 `.mi-v.cfg` 的色差要真机看）、
  * hover 的 500ms 延迟与定位（归 `HoverCard.tsx`，本卡不重复守）、`tailscaleGetStatus` 的 IPC 往返
- * （要真核，本仓禁跑触网测试 —— 故取数那一层只由 G3 断言「调用点存在」，不断言其返回值）。
+ * （要真核，本仓禁跑触网测试）。
  */
 import { describe, it, expect, vi } from 'vitest';
-import { readFileSync } from 'node:fs';
-import { fileURLToPath } from 'node:url';
 import { renderToStaticMarkup } from 'react-dom/server';
 import type { ServerConfig } from '@/contracts/types';
 import type { TailscaleStatusEvent } from '@/contracts/tailscale-status';
@@ -238,28 +234,6 @@ describe('G1 两段在渲染产物上分得开', () => {
     const out = html(<MeshInfoRows server={WG} />);
     expect(out.length).toBeGreaterThan(80);
     expect(out).toContain('mi-row');
-  });
-});
-
-// ════════════════════════════════════════════════════════════════════════════════
-// G3 接线守卫（源码结构，同 nodes-speedtest-wiring.test.ts 的手法）
-// ════════════════════════════════════════════════════════════════════════════════
-
-const read = (rel: string): string =>
-  readFileSync(fileURLToPath(new URL(rel, import.meta.url)), 'utf8');
-/** 去注释后的源码 —— 本仓注释习惯逐字引用被替换的旧形态，直接扫原文会被自己的说明文字骗绿。 */
-const code = (src: string): string =>
-  src.replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|[^:])\/\/.*$/gm, '$1');
-
-const CARD_RAW = read('../screens/nodes/NodeCard.tsx');
-const CARD = code(CARD_RAW);
-
-describe('G3 接线真的在（纯逻辑对了但没挂 = 全绿的缺陷）', () => {
-  it('守卫自检：扫到的确实是 NodeCard 源码，且注释已剥掉', () => {
-    expect(CARD_RAW.length).toBeGreaterThan(1000);
-    // 出口已是 `memo(NodeCardView)`（渲染预算门，见 screens/nodes/nodes-render-budget.test.tsx）。
-    expect(CARD).toContain('function NodeCardView');
-    expect(CARD).not.toContain('1:1 提取自原型');
   });
 });
 

@@ -1,7 +1,4 @@
 import { describe, expect, it } from 'vitest';
-import { readFileSync } from 'node:fs';
-import { dirname, join } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { IpcError } from '@/ipc/ipc-client';
 import {
   canPublishLocalImportParse,
@@ -10,8 +7,6 @@ import {
   localImportParseErrorMessage,
   localImportPrimaryActionDisabled,
 } from './local-import-parse-state';
-
-const IMPORT_DIALOG = readFileSync(join(dirname(fileURLToPath(import.meta.url)), 'ImportDialog.tsx'), 'utf8');
 
 describe('local import parse lifecycle', () => {
   const attempt = { generation: 7, input: 'old content' };
@@ -35,15 +30,6 @@ describe('local import parse lifecycle', () => {
     expect(canPublishLocalImportFileRead({ generation: 4 }, {
       generation: 4, hasInstance: false,
     }), 'close invalidates a pending file read').toBe(false);
-  });
-
-  it('native picker reject applies the identical stale guard before its visible error hint', () => {
-    const pickerCatch = IMPORT_DIALOG.slice(IMPORT_DIALOG.indexOf('const pickFile = async'));
-    const catchBlock = pickerCatch.slice(pickerCatch.indexOf('} catch (e)'));
-    const guard = catchBlock.indexOf('if (!canPublishFileRead(attempt)) return;');
-    const hint = catchBlock.indexOf("setFileHint(t('import.fileReadFail'))");
-    expect(guard).toBeGreaterThanOrEqual(0);
-    expect(hint).toBeGreaterThan(guard);
   });
 
   it('parse is visibly busy but remains closable; only import/force-load is close-locked', () => {

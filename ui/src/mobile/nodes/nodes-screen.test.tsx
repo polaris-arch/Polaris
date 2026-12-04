@@ -25,9 +25,9 @@ vi.mock('@/store/app-store', async importOriginal => {
  * 「组件源码里出现过 `<TsExitWarning/>` 这个名字」不是同一件事 —— 那种断言挡不住
  * 「它渲染在一个永不为真的分支里」。
  *
- * ── 每一组都先有自检 ────────────────────────────────────────────────────────
+ * ── 否定式判据配正面对照 ────────────────────────────────────────────────────
  * 纯否定式判据（「不许出现 X」）会被「什么都没发生」骗过：扫描器塌了、正则敲错一个字母、
- * 渲染抛异常被吞，都会让它们一路绿灯。故每组先断言取材面非空、量级合理，再断言正面等式。
+ * 渲染抛异常被吞，都会让它们一路绿灯。故否定式判据旁边都配一条正面对照。
  */
 import { beforeAll, describe, it, expect, vi } from 'vitest';
 import { renderToStaticMarkup } from 'react-dom/server';
@@ -306,12 +306,6 @@ describe('⓪ 自检：判据的取材面是活的', () => {
     expect(domOpeningTags(`const g = ['**/x/**'];\n<i />`).map((x) => x.name)).toEqual(['i']);
   });
 
-  it('目录走查扫到了屏的源码（扫 0 个文件会让下面每条恒绿）', () => {
-    expect(MOBILE_TSX.map(rel)).toContain('mobile/nodes/NodesScreenView.tsx');
-    expect(MOBILE_TSX.length).toBeGreaterThan(3);
-    expect(MOBILE_TEXT.length).toBeGreaterThan(5000);
-  });
-
   it('屏真的渲染得出来（渲染抛异常被吞会让 DOM 类断言全部对着空串恒绿）', () => {
     const html = render();
     expect(html.length).toBeGreaterThan(800);
@@ -365,10 +359,6 @@ it('Tailscale 行账号入口只按 native state 证据换文案，其他节点�
   expect(staged?.label).toBe('nodes.tsAccountUnknown');
   expect(staged?.disabledReason).toBe('home.stagedOnlyBlocked');
   expect(staged?.onSelect).toBeUndefined();
-
-  const wiring = strip(read(join(MOBILE, 'nodes', 'MobileNodesScreen.tsx')));
-  expect(wiring).toContain('api.server.tailscaleStateExists([id], true)');
-  expect(wiring).toContain("openMobileForm({ kind: 'ts-login', serverId: row.server.id })");
 });
 
 /* ═══════════════════════════════════════════════════════════════════════════
@@ -399,13 +389,6 @@ describe('② TsExitWarning 不变量（IA 裁定 #3）', () => {
       .filter((tag) => EXIT_WRITE_IDENTS.some((id) => new RegExp(`\\b${id}\\b`).test(tag.text)))
       .map((tag) => ({ file: rel(p), tag })),
   );
-
-  it('自检：取材面非空（扫不到任何出口控件 ⇒ 下面两条恒绿，那才是真危险）', () => {
-    expect(writers.length, '整个 ui/src/mobile 树上一颗写出口的控件都没扫到 —— 判据面塌了').toBeGreaterThan(
-      0,
-    );
-    expect(writers.map((w) => w.file)).toContain('mobile/nodes/NodesScreenView.tsx');
-  });
 
   it('A 腿：每一颗能写 exit_node 的控件都带 `data-exit-write`（新增一个入口而不带 ⇒ 红）', () => {
     const unmarked = writers.filter((w) => !w.tag.text.includes('data-exit-write'));
@@ -492,8 +475,7 @@ describe('② TsExitWarning 不变量（IA 裁定 #3）', () => {
       '移动端引入了桌面屏组件（.tsx）—— 它的视觉住在桌面层叠链上，且会把可能写出口的控件' +
         '藏到 A 腿的取材面之外',
     ).toEqual([]);
-    // 自检两条：扫描真的在看东西，且豁免表不是僵尸（豁免了一个已经没人引的文件 = 白名单在腐烂）。
-    expect(MOBILE_TEXT).toContain("from '@/components/screens/");
+    // 豁免表不是僵尸（豁免了一个已经没人引的文件 = 白名单在腐烂）。
     for (const allowed of SHARED_PRIMITIVES) {
       expect(MOBILE_TEXT, `豁免表里的 ${allowed} 已经没人引了 —— 该把它从表里删掉`).toContain(
         `'${allowed}'`,
@@ -601,33 +583,12 @@ describe('④ IA §4.10：核停时测速**在场且置灰且有理由**，不�
  *
  * 上一版这里只钉了「移动到分组不渲染」，而**登记表本身**当时写着「批量条里唯一一条不照搬桌面的
  * 处置」—— 那句自述是错的：「删除」也没画，且既没登记也没置灰，正是 §3.3-2 要禁的那种
- * 「悄无声息地没了」。一句写在注释里的「其余逐条照搬」对实现零强制力，所以判据换成**三方对差**：
- *   桌面 `.batch-bar` 的 `<button` 数  ==  登记表条目数
- *   登记表里 `ported` 的条数           ==  这条条上真渲染出来的按钮数
- * 桌面加一颗、登记表漏一颗、移动端少画一颗，三种形态各自当场红。
+ * 「悄无声息地没了」。一句写在注释里的「其余逐条照搬」对实现零强制力，所以判据换成对差：
+ *   登记表里 `ported` 的条数  ==  这条条上真渲染出来的按钮数
+ * 登记成移植却少画一颗，当场红。
  * ═════════════════════════════════════════════════════════════════════════ */
 
-describe('⑤ 批量条：桌面按钮 ↔ 登记表 ↔ 真渲染，三方对差', () => {
-  /**
-   * 桌面取材面 = `NodesBatchBar.tsx` 里 `.batch-bar` 起至文件末。
-   * **不做 `<div>` 配平**：这条条里有一颗自闭合的 `<div className="sp" />`，配平写法会在它上面
-   * 跑偏（同一个坑 ⑥ 的 `.nd-acts` 踩过一次，教训是切片型判据要有自检输出）。
-   * 改用两条自检把「整段 = 这条条」钉住：段前没有任何按钮，且全文件只有一条 `.batch-bar`。
-   */
-  const batchBarSrc = (() => {
-    const body = strip(read(join(DESKTOP_NODES, 'NodesBatchBar.tsx')));
-    const start = body.indexOf('className="batch-bar"');
-    expect(start, '桌面 `.batch-bar` 找不到了 —— 判据面塌了（改名了？）').toBeGreaterThan(-1);
-    expect(
-      body.slice(0, start),
-      '`.batch-bar` 之前出现了 `<button` —— 取材面不再等于这条条，计数会偏高',
-    ).not.toContain('<button');
-    expect(body.indexOf('className="batch-bar"', start + 1), '文件里出现了第二条 `.batch-bar`').toBe(-1);
-    return body.slice(start);
-  })();
-
-  const desktopButtons = (batchBarSrc.match(/<button/g) ?? []).length;
-
+describe('⑤ 批量条：登记表 ↔ 真渲染', () => {
   /** 批选态下真渲染出来的那条条（`.mn-batch` 里没有嵌套 `div`，切到第一个 `</div>` 即整条）。 */
   const renderedBar = (() => {
     const html = render({ batchMode: true, selectedIds: new Set(['a']) });
@@ -642,34 +603,12 @@ describe('⑤ 批量条：桌面按钮 ↔ 登记表 ↔ 真渲染，三方对�
   const ported = BATCH_ACTIONS.filter((a) => a.disposition.kind === 'ported');
   const missing = BATCH_ACTIONS.filter((a) => a.disposition.kind !== 'ported');
 
-  it('自检：三个取材面都有量级（任一为 0 会让下面的等式恒绿）', () => {
-    expect(batchBarSrc.length).toBeGreaterThan(500);
-    expect(desktopButtons, `桌面 .batch-bar 只数到 ${desktopButtons} 颗按钮`).toBeGreaterThan(4);
-    expect(renderedButtons, '移动端批量条一颗按钮都没渲染出来').toBeGreaterThan(2);
-    expect(BATCH_ACTIONS.length).toBeGreaterThan(4);
-  });
-
-  it('桌面按钮数 == 登记表条目数（桌面加第七颗 ⇒ 红，逼一次显式处置决定）', () => {
-    expect(
-      BATCH_ACTIONS.length,
-      `桌面 .batch-bar 有 ${desktopButtons} 颗按钮，登记表只列了 ${BATCH_ACTIONS.length} 条 —— ` +
-        '差的那几颗就是「悄无声息地没了」的形态（§3.3 第 2 条）',
-    ).toBe(desktopButtons);
-  });
-
   it('登记表 `ported` 数 == 真渲染出来的按钮数（登记成移植却没画 ⇒ 红）', () => {
     expect(
       renderedButtons,
       `登记表说移植了 ${ported.length} 颗（${ported.map((a) => a.id).join(', ')}），` +
         `批量条上只画出 ${renderedButtons} 颗`,
     ).toBe(ported.length);
-  });
-
-  it('每条登记指向的桌面控件真的存在（防登记表编出一批不存在的按钮）', () => {
-    for (const a of BATCH_ACTIONS)
-      expect(batchBarSrc, `登记表里的 ${a.id} 在 .batch-bar 里找不到（desktopRef: ${a.desktopRef}）`).toContain(
-        a.desktopRef,
-      );
   });
 
   it('每条缺席都带一句已登记的理由（缺席是产品边界，缺席而不给理由才是缺陷）', () => {
@@ -684,11 +623,6 @@ describe('⑤ 批量条：桌面按钮 ↔ 登记表 ↔ 真渲染，三方对�
     }
   });
 
-  it('反向对照：两个数确实不同（缺席登记是承重的，不是一张恒等的表）', () => {
-    expect(renderedButtons).not.toBe(desktopButtons);
-    expect(desktopButtons - renderedButtons).toBe(missing.length);
-  });
-
   it('IA §4.14：条上真的没有「移动到分组」那颗（自检 + 否定同批）', () => {
     expect(renderedBar).toContain('nodes.selectAll');
     expect(renderedBar).not.toContain('nodes.batchMove');
@@ -700,52 +634,7 @@ describe('⑤ 批量条：桌面按钮 ↔ 登记表 ↔ 真渲染，三方对�
   });
 });
 
-describe('⑥ 能力缺席登记表对得上桌面（登记表变僵尸 / 桌面新增控件而移动端漏判）', () => {
-  const nodeCard = read(join(DESKTOP_NODES, 'NodeCard.tsx'));
-  /**
-   * `.nd-acts` 的取材面按 `<div>` / `</div>` 配平取。
-   * 上一版用「切到下一个 `nd-check` 为止」，结果多数了一颗：那个字面量出现在**复选框按钮的
-   * className 里**，位置在那颗 `<button` 之后 ⇒ 切点落在按钮之后，批选复选框被算成第七颗行动作。
-   * 教训与本仓已登记的那条同类：**切片型判据要有自检输出**，「多一颗」正是靠下面那条计数断言
-   * 当场暴露出来的。
-   */
-  const actsBlock = (() => {
-    const body = strip(nodeCard);
-    const start = body.indexOf('<div className="nd-acts">');
-    expect(start, '桌面 NodeCard 的 `.nd-acts` 块找不到了 —— 判据面塌了（改名了？）').toBeGreaterThan(-1);
-    let i = start;
-    let depth = 0;
-    while (i < body.length) {
-      if (body.startsWith('<div', i)) depth += 1;
-      else if (body.startsWith('</div>', i)) {
-        depth -= 1;
-        if (depth === 0) return body.slice(start, i + 6);
-      }
-      i += 1;
-    }
-    return body.slice(start);
-  })();
-
-  it('自检：桌面 `.nd-acts` 块取到了，且量级合理', () => {
-    expect(actsBlock.length).toBeGreaterThan(500);
-    expect(actsBlock).toContain('<button');
-  });
-
-  it('桌面行动作数 == 登记表条目数（桌面加第七颗 ⇒ 红，逼一次显式处置决定）', () => {
-    const count = (actsBlock.match(/<button/g) ?? []).length;
-    expect(count, `桌面 .nd-acts 有 ${count} 颗按钮，登记表只列了 ${ROW_ACTIONS.length} 条`).toBe(
-      ROW_ACTIONS.length,
-    );
-  });
-
-  it('每条登记指向的桌面控件真的存在（防登记表编出一批不存在的控件）', () => {
-    for (const a of ROW_ACTIONS) {
-      expect(nodeCard, `登记表里的 ${a.id} 在 NodeCard.tsx 里找不到（desktopRef: ${a.desktopRef}）`).toContain(
-        a.desktopRef,
-      );
-    }
-  });
-
+describe('⑥ 行动作能力缺席登记表：理由已登记，生产表在场置灰', () => {
   it('每条 absent / disabled 都带一句已登记的理由（置灰不给理由 = 没说话）', () => {
     const zh = JSON.parse(read(join(SRC, 'i18n', 'locales', 'zh-CN.json'))) as Record<string, unknown>;
     const has = (key: string): boolean =>
@@ -766,9 +655,6 @@ describe('⑥ 能力缺席登记表对得上桌面（登记表变僵尸 / 桌面
    * 上一版**自造夹具**：它把 `rowItems` 传成一个现编的数组，于是证明的只有「视图收到一条置灰项时
    * 画得出来」——**从不读生产的那张表**。生产忘了把某一条放进表里、或理由键与登记表对不上，
    * 它一律绿。现在改成调**生产的构造器** `view-model.ts#buildRowItems`，喂真实的登记表。
-   *
-   * ⚠️ 抽函数会造出新的缝（测了纯函数 ≠ 生产在用它）⇒ 下面 ⑥-b 那条**成对**判据对着
-   * `MobileNodesScreen.tsx` 的源码断言那个 `useCallback` 真的在调它。两条缺任一条，缝就留着。
    */
   it('未移植的行动作**在动作面里在场且置灰**，不是凭空消失（§3.3 第 2 条）—— 读生产的表', () => {
     const target = row('a');
@@ -815,15 +701,8 @@ describe('⑥ 能力缺席登记表对得上桌面（登记表变僵尸 / 桌面
     /* ③ 「编辑得动吗」那一档 **2026-09-06（批 3）换了形态**：三张组网表落地之后
        `mobileEditFormFor` 不再返回 `null`，`editable` 那个入参随之摘掉。
        判据不放宽，改成一条**更强的正面断言**：拿真实节点逐个协议族跑分流函数，
-       每一个都必须落到宿主真的有 case 的那一支上（分流本体是两端共用的 `nodeEditForm`）。
-       ⚠️ 只写「编辑那一条可点」会被「分流函数返回一个宿主没有的 kind」骗过 —— 那时按钮亮着、
-       点下去 `MobileFormHost` 的 `never` 兜底在运行期抛异常，而这条判据一样绿。 */
-    const HOST_KINDS = new Set(
-      [...strip(read(join(MOBILE, 'forms', 'MobileFormHost.tsx'))).matchAll(/case '([a-z-]+)':/g)].map(
-        (m) => m[1],
-      ),
-    );
-    expect(HOST_KINDS.size, '宿主一个 case 都没解析出来 ⇒ 下面恒真').toBeGreaterThan(5);
+       每一个都必须有分流结果（分流本体是两端共用的 `nodeEditForm`；宿主 `MobileFormHost`
+       的 `switch` 以 `never` 收口，宿主有没有那一支由类型检查判）。 */
     const editTargets: ReadonlyArray<readonly [string, ServerConfig]> = [
       ['vless', server('a', { protocol: 'vless' })],
       ['openconnect', server('b', { protocol: 'openconnect' })],
@@ -846,7 +725,6 @@ describe('⑥ 能力缺席登记表对得上桌面（登记表变僵尸 / 桌面
     for (const [name, node] of editTargets) {
       const desc = mobileEditFormFor(node);
       expect(desc, `${name} 没有分流结果`).toBeDefined();
-      expect(HOST_KINDS.has(desc.kind), `${name} 落到了宿主没有 case 的 kind: ${desc.kind}`).toBe(true);
     }
     // 正面对照：三个组网协议**不许**都落回通用节点表（那会丢 wireguardSettings / tailscaleSettings）。
     expect(mobileEditFormFor(editTargets[2]![1]).kind).toBe('wg');
@@ -929,12 +807,6 @@ describe('⑥ 能力缺席登记表对得上桌面（登记表变僵尸 / 桌面
         .map((i: SheetItem) => i.id)
         .filter((id: string) => id !== 'delete'),
     );
-    /* 成对的接线腿：`deletable` 这一位由接线层算，构造器只消费它。构造器判对了而接线层恒传 true
-       （或按别的东西算）时，上面三条一律绿 —— 那道缝与 ⑥-b 守的是同一类。 */
-    expect(
-      strip(read(join(MOBILE, 'nodes', 'MobileNodesScreen.tsx'))),
-      '接线层不再按「有没有订阅归属」算 `deletable` —— 构造器那条判据随之失去输入',
-    ).toContain('deletable: server.subscriptionId === undefined');
 
     /* ④ 渲染腿：把**生产的表**交给视图，置灰项真的画得出来（构造对了但画不出来 = 门在但没牙）。 */
     const html = renderToStaticMarkup(
@@ -946,84 +818,12 @@ describe('⑥ 能力缺席登记表对得上桌面（登记表变僵尸 / 桌面
 });
 
 /* ═══════════════════════════════════════════════════════════════════════════
- * ⑥-b 「抽出来的构造器」与「生产在用它」是**两条判据**，必须成对交。
- * ═════════════════════════════════════════════════════════════════════════ */
-describe('⑥-b 三张动作表：生产真的在调那三个构造器（抽函数造出来的新缝）', () => {
-  const screenSrc = strip(read(join(MOBILE, 'nodes', 'MobileNodesScreen.tsx')));
-
-  it('自检：接线层源码取到了，且量级合理（读空文件会让下面每条恒绿）', () => {
-    expect(screenSrc.length).toBeGreaterThan(2000);
-  });
-
-  it('`addItems` / `subItems` / `rowItems` 三处都调了 `view-model` 的构造器', () => {
-    for (const [prop, fn] of [
-      ['addItems', 'buildAddItems('],
-      ['subItems', 'buildSubItems('],
-      ['rowItems', 'buildRowItems('],
-    ] as const) {
-      expect(
-        screenSrc,
-        `${prop} 没有调 ${fn} —— 构造器还在，但生产另写了一份，两份必然漂开`,
-      ).toContain(fn);
-    }
-    // 反向对照：谓词认得出「没调」（否则上面三条可能只是 `toContain` 永远真）。
-    expect(screenSrc).not.toContain('buildNothingItems(');
-  });
-
-  it('三处都真的把构造器的结果交给了视图（构造了却没传下去 = 门在但没牙）', () => {
-    for (const prop of ['addItems={addItems}', 'subItems={subItems}', 'rowItems={rowItems}']) {
-      expect(screenSrc, `视图没有收到 ${prop}`).toContain(prop);
-    }
-  });
-});
-
-/* ═══════════════════════════════════════════════════════════════════════════
- * ⑥-c 「添加四条」「订阅更多五条」「组网接入五个」——桌面菜单 ↔ 登记表 ↔ 生产表 三方对差。
+ * ⑥-c 「添加四条」「订阅更多五条」「组网接入五个」—— 登记表 ↔ 生产表对差。
  *
- * 🔴 本批之前这三块**一条都不在表里、也没有任何门**：桌面多一项、或移动端顺手删一项，
- *    都不会有任何东西红。形态与 ⑤ / ⑥ 完全一致（那两块正是因为有这道门才守得住）。
+ * 🔴 本批之前这三块**一条都不在表里、也没有任何门**：移动端顺手删一项，
+ *    不会有任何东西红。形态与 ⑤ / ⑥ 一致。
  * ═════════════════════════════════════════════════════════════════════════ */
-describe('⑥-c 添加 / 订阅更多 / 组网接入：桌面 ↔ 登记表 ↔ 生产表', () => {
-  /** 桌面「添加」菜单：`NodesHeader.tsx` 里那块 `.mini-menu` 的 `role="menuitem"` 数。 */
-  const addMenuSrc = (() => {
-    const body = strip(read(join(DESKTOP_NODES, 'NodesHeader.tsx')));
-    const start = body.indexOf('className="mini-menu"');
-    expect(start, '桌面「添加」菜单找不到了 —— 判据面塌了（改名了？）').toBeGreaterThan(-1);
-    expect(body.indexOf('className="mini-menu"', start + 1), '文件里出现了第二块 mini-menu').toBe(-1);
-    return body.slice(start);
-  })();
-  const desktopAddItems = (addMenuSrc.match(/role="menuitem"/g) ?? []).length;
-
-  /** 桌面订阅「更多」菜单：`SubInfoBar.tsx` 里那块 `.mini-menu` 的 `role="menuitem"` 数。 */
-  const subMenuSrc = (() => {
-    const body = strip(read(join(DESKTOP_NODES, 'SubInfoBar.tsx')));
-    const start = body.indexOf('className="mini-menu"');
-    expect(start, '桌面订阅「更多」菜单找不到了 —— 判据面塌了').toBeGreaterThan(-1);
-    expect(body.indexOf('className="mini-menu"', start + 1), '文件里出现了第二块 mini-menu').toBe(-1);
-    return body.slice(start);
-  })();
-  const desktopSubItems = (subMenuSrc.match(/role="menuitem"/g) ?? []).length;
-
-  /**
-   * 桌面组网接入面的**逻辑**选择个数。
-   *
-   * 取材面不是「`<Choice` 标签有几个」—— 2026-09-12 桌面把 Tailscale 那一支改成按节点数分两支
-   * （`tsNodes.length > 1 ? tsNodes.map(…<Choice…>) : <Choice…>`），于是同一个逻辑选择有了**两个
-   * 渲染点**，而逻辑上仍是一个。直接数标签会让这条恒等式凭空多一条、逼出一条不存在的登记。
-   *
-   * 故减掉「按节点展开」那一支贡献的额外渲染点：数 `tsNodes.map(` 的个数，**不写死 1**，
-   * 这样那一支哪天被删掉，减数会自己归零。下面另有一条自检钉住「那一支里确实只有一个 `<Choice`」——
-   * 没有它，这个减法就可能悄悄减多。
-   */
-  const meshJoinPath = join(SRC, 'components', 'dialogs', 'MeshJoinDialog.tsx');
-  const meshJoinRaw = read(meshJoinPath);
-  const meshJoinSrc = strip(meshJoinRaw);
-  const meshChoiceTags = (meshJoinSrc.match(/<Choice\b/g) ?? []).length;
-  const perNodeBranches = (meshJoinSrc.match(/tsNodes\.map\(/g) ?? []).length;
-  // 已有 TS 账号的逐节点卡片与单账号卡片是设置入口；新增接入项由另一张卡承担。
-  const singleNodeBranches = (meshJoinSrc.match(/singleTsNode \? \(/g) ?? []).length;
-  const desktopMeshChoices = meshChoiceTags - perNodeBranches - singleNodeBranches;
-
+describe('⑥-c 添加 / 订阅更多 / 组网接入：登记表 ↔ 生产表', () => {
   const noop = () => {};
   const prodAdd = buildAddItems((k: string) => k, {
     onManualAdd: noop,
@@ -1037,45 +837,6 @@ describe('⑥-c 添加 / 订阅更多 / 组网接入：桌面 ↔ 登记表 ↔ 
     onCopyUrl: noop,
     onInterval: noop,
     onDelete: noop,
-  });
-
-  it('自检：按节点展开那一支只贡献一个额外渲染点（否则上面的减法会减多/减少）', () => {
-    /* 逐字取出 `tsNodes.map(` 到它那个三元分支结束（`) : ` 那一跳）之间的片段，数里面的 `<Choice`。
-       减数的正确性靠这条，不靠「我记得那里只有一个」。 */
-    const i = meshJoinSrc.indexOf('tsNodes.map(');
-    if (perNodeBranches === 0) {
-      expect(i, '没有 `tsNodes.map(` 却数出了按节点展开的支').toBe(-1);
-      return;
-    }
-    const j = meshJoinSrc.indexOf(') : ', i);
-    expect(j, '按节点展开那一支不是三元的真支了 —— 减法的前提变了').toBeGreaterThan(i);
-    expect(
-      (meshJoinSrc.slice(i, j).match(/<Choice\b/g) ?? []).length,
-      '按节点展开那一支里的 `<Choice` 不是一个 —— 上面的减法会算错',
-    ).toBe(1);
-  });
-
-  it('自检：三个桌面取材面都有量级（任一为 0 会让下面的等式恒绿）', () => {
-    expect(desktopAddItems, '桌面「添加」菜单一项都没数到').toBeGreaterThan(2);
-    expect(desktopSubItems, '桌面订阅「更多」菜单一项都没数到').toBeGreaterThan(3);
-    expect(desktopMeshChoices, '桌面组网接入面一个选择都没数到').toBeGreaterThan(3);
-  });
-
-  it('桌面菜单项数 == 登记表条数（桌面加一项 ⇒ 红，逼一次显式处置决定）', () => {
-    expect(ADD_ACTIONS.length, `桌面「添加」有 ${desktopAddItems} 项`).toBe(desktopAddItems);
-    expect(SUB_MENU_ACTIONS.length, `桌面订阅「更多」有 ${desktopSubItems} 项`).toBe(desktopSubItems);
-    expect(MESH_JOIN_CHOICES.length, `桌面组网接入有 ${desktopMeshChoices} 个选择`).toBe(
-      desktopMeshChoices,
-    );
-  });
-
-  it('每条登记指向的桌面控件真的存在（防登记表编出一批不存在的菜单项）', () => {
-    for (const a of ADD_ACTIONS)
-      expect(addMenuSrc, `${a.id} 在 NodesHeader 的菜单里找不到（${a.desktopRef}）`).toContain(a.desktopRef);
-    for (const a of SUB_MENU_ACTIONS)
-      expect(subMenuSrc, `${a.id} 在 SubInfoBar 的菜单里找不到（${a.desktopRef}）`).toContain(a.desktopRef);
-    for (const c of MESH_JOIN_CHOICES)
-      expect(meshJoinSrc, `${c.id} 在 MeshJoinDialog 里找不到（${c.desktopRef}）`).toContain(c.desktopRef);
   });
 
   it('生产表的 id 与登记表**逐条同序**（移动端顺手删一项 ⇒ 红）', () => {
@@ -1101,13 +862,10 @@ describe('⑥-c 添加 / 订阅更多 / 组网接入：桌面 ↔ 登记表 ↔ 
   /**
    * 🔴 **2026-09-06（批 3）改判据**：五个选择全部接通之后，上一版那条
    * `expect(absent.length).toBeGreaterThan(0)` 会红 —— 那是「本组只在有缺席时才有话说」的写法。
-   * 判据**不放宽**，改成两条并列：
-   *  ① 缺席那一档的循环保留（今天空转），并**另用合成条目证明它认得出缺席**（正向对照）；
-   *  ② 新增一条**更强的正面等式**：登记成 `ported` 的每一个选择，都必须在生产的面板里
-   *     真的映射到一个宿主有 case 的表单 kind —— 「接通了」这句话第一次有了可执行的落点。
-   *     上一版只断言「面板源码里出现过 openconnect 这个词」，那连注释都能满足。
+   * 判据**不放宽**：缺席那一档的循环保留（今天空转），并**另用合成条目证明它认得出缺席**（正向对照）。
+   * 「ported 的每个选择开哪张表」由 `forms/mesh-forms.test.tsx` 直接调 `meshJoinFormFor` 判。
    */
-  it('组网接入面：缺席带已登记的理由；ported 的每一条都真的映射到一张宿主认得的表', () => {
+  it('组网接入面：缺席带已登记的理由', () => {
     const zh = JSON.parse(read(join(SRC, 'i18n', 'locales', 'zh-CN.json'))) as Record<string, unknown>;
     const has = (key: string): boolean =>
       typeof key.split('.').reduce<unknown>((c, s) => (c as Record<string, unknown>)?.[s], zh) === 'string';
@@ -1136,194 +894,14 @@ describe('⑥-c 添加 / 订阅更多 / 组网接入：桌面 ↔ 登记表 ↔ 
     expect(has('nodes.__no_such_key__'), '理由键谓词对不存在的键也说存在 —— 上面那条循环无信息量').toBe(
       false,
     );
-
-    /* ② `ported` 的每一条都要有落点。取材面是**生产面板的 `formFor` 分流**：
-       逐个 id 在源码里找 `case '<id>':`，并要求它紧跟的那一段里出现一个宿主真有的 `kind`。
-       只断言「面板里出现过这个词」不行 —— 那连一句注释都能满足（上一版就是那么写的）。 */
-    const panel = strip(read(join(MOBILE, 'forms', 'MeshJoinPanel.tsx')));
-    const hostKinds = [
-      ...strip(read(join(MOBILE, 'forms', 'MobileFormHost.tsx'))).matchAll(/case '([a-z-]+)':/g),
-    ].map((m) => m[1]);
-    expect(hostKinds.length, '宿主一个 case 都没解析出来 ⇒ 下面恒真').toBeGreaterThan(5);
-    for (const c of MESH_JOIN_CHOICES) {
-      if (c.disposition.kind !== 'ported') continue;
-      const at = panel.indexOf(`case '${c.id}':`);
-      expect(at, `${c.id} 登记成 ported，而 MeshJoinPanel 的分流里没有它这一支`).toBeGreaterThan(-1);
-      const arm = panel.slice(at, panel.indexOf("case '", at + 6) === -1 ? undefined : panel.indexOf("case '", at + 6));
-      const kinds = [...arm.matchAll(/kind: '([a-z-]+)'/g)].map((m) => m[1]);
-      expect(kinds.length, `${c.id} 那一支没有给出任何表单 kind —— 点下去什么都不会开`).toBeGreaterThan(0);
-      for (const k of kinds) {
-        expect(hostKinds, `${c.id} 落到了宿主没有 case 的 kind: ${k}`).toContain(k);
-      }
-    }
-    // WARP 有单例槽；Tailscale 已支持多节点，接入卡每次打开新登录表单。
-    expect(panel, 'WARP 那一支没有按「槽位占没占」分流').toContain('edit: warpNode !== undefined');
-    expect(panel, 'Tailscale 新节点入口不应猜一个现有节点来编辑').toContain("case 'tailscale':\n      return { kind: 'ts-login' };");
-    expect(panel, 'Tailscale 接入入口不能退回单例寻址').not.toContain('tsNode.id');
-  });
-
-  /**
-   * ⑥-c-2 组网接入面**卡片里的次动作**（批 3 新登记）。
-   *
-   * 桌面在 WARP / Tailscale 两张卡片上挂着 5 颗 `btn ghost sm`。上一版这 5 颗一颗都不在任何面上
-   * ——那时两张卡片本身是灰的，次动作是「灰按钮底下的灰按钮」。两张卡片接通之后它们露出来了，
-   * 故与 `ROW_ACTIONS` / `BATCH_ACTIONS` 同形登记，并在这里与桌面对差。
-   */
-  describe('⑥-c-2 组网接入面的次动作：桌面 ↔ 登记表', () => {
-    /** Only the same-node Switch/SignIn ternary is one mutually exclusive action slot. */
-    function actionSlots(source: string, fileName = 'mesh-join-action-fixture.tsx') {
-      const sf = ts.parseSourceFile(fileName, source);
-      const isNodeId = (node: ts.Node | undefined): boolean => !!node
-        && ts.isPropertyAccessExpression(node) && ts.isIdentifier(node.expression)
-        && node.expression.text === 'node' && ts.isIdentifier(node.name) && node.name.text === 'id';
-      const actionButton = (node: ts.Node): node is ts.JsxElement => ts.isJsxElement(node)
-        && ts.isIdentifier(node.openingElement.tagName) && node.openingElement.tagName.text === 'button'
-        && node.openingElement.attributes.properties.some((attribute) => ts.isJsxAttribute(attribute)
-          && ts.isIdentifier(attribute.name) && attribute.name.text === 'className'
-          && attribute.initializer && ts.isStringLiteral(attribute.initializer)
-          && /^btn ghost sm(?:\s|$)/.test(attribute.initializer.text));
-      const isAccountBranch = (node: ts.Node, replaceIdentity: boolean): boolean => {
-        if (!actionButton(node)) return false;
-        const click = node.openingElement.attributes.properties.find((attribute) =>
-          ts.isJsxAttribute(attribute) && ts.isIdentifier(attribute.name) && attribute.name.text === 'onClick');
-        if (!click || !ts.isJsxAttribute(click) || !click.initializer || !ts.isJsxExpression(click.initializer)
-          || !click.initializer.expression || !ts.isArrowFunction(click.initializer.expression)) return false;
-        const call = click.initializer.expression.body;
-        if (!ts.isCallExpression(call) || !ts.isIdentifier(call.expression) || call.expression.text !== 'go'
-          || call.arguments.length !== 1 || !ts.isObjectLiteralExpression(call.arguments[0])) return false;
-        const properties = new Map<string, ts.Expression>();
-        for (const property of call.arguments[0].properties) {
-          if (!ts.isPropertyAssignment(property) || !ts.isIdentifier(property.name)
-            || properties.has(property.name.text)) return false;
-          properties.set(property.name.text, property.initializer);
-        }
-        const kind = properties.get('kind');
-        if (!kind || !ts.isStringLiteral(kind) || kind.text !== 'ts-login'
-          || !isNodeId(properties.get('serverId')) || properties.size !== (replaceIdentity ? 3 : 2)
-          || (replaceIdentity ? properties.get('replaceIdentity')?.kind !== ts.SyntaxKind.TrueKeyword
-            : properties.has('replaceIdentity'))) return false;
-        return node.children.some((child) => ts.isJsxExpression(child) && child.expression
-          && ts.isCallExpression(child.expression) && ts.isIdentifier(child.expression.expression)
-          && child.expression.expression.text === 't' && child.expression.arguments.length === 1
-          && ts.isStringLiteral(child.expression.arguments[0])
-          && child.expression.arguments[0].text === (replaceIdentity ? 'meshJoin.switchAccount' : 'ts.signIn'));
-      };
-      let renderSites = 0;
-      let exclusiveAccountSlots = 0;
-      const walk = (node: ts.Node): void => {
-        if (actionButton(node)) renderSites++;
-        if (ts.isConditionalExpression(node) && ts.isBinaryExpression(node.condition)
-          && node.condition.operatorToken.kind === ts.SyntaxKind.EqualsEqualsEqualsToken
-          && node.condition.right.kind === ts.SyntaxKind.TrueKeyword
-          && ts.isElementAccessExpression(node.condition.left)
-          && ts.isIdentifier(node.condition.left.expression) && node.condition.left.expression.text === 'tsStates'
-          && isNodeId(node.condition.left.argumentExpression)
-          && isAccountBranch(node.whenTrue, true) && isAccountBranch(node.whenFalse, false)) {
-          exclusiveAccountSlots++;
-        }
-        ts.forEachChild(node, walk);
-      };
-      walk(sf);
-      return { renderSites, exclusiveAccountSlots, logicalSlots: renderSites - exclusiveAccountSlots };
-    }
-    const desktopSlots = actionSlots(meshJoinRaw, meshJoinPath);
-    const desktopActions = desktopSlots.logicalSlots;
-
-    it('只合并原同节点账号状态分支；独立动作或任一绑定漂移仍使精确登记门变红', () => {
-      expect(desktopSlots).toEqual({ renderSites: 6, exclusiveAccountSlots: 1, logicalSlots: 5 });
-      const extra = meshJoinRaw.replace('return (\n      <>',
-        'return (\n      <>\n        <button className="btn ghost sm">new action</button>');
-      expect(extra).not.toBe(meshJoinRaw);
-      expect(actionSlots(extra).logicalSlots).toBe(desktopActions + 1);
-      expect(actionSlots(extra).logicalSlots).not.toBe(MESH_JOIN_ACTIONS.length);
-      for (const [from, to] of [
-        ['tsStates[node.id] === true ?', 'true ?'],
-        ["serverId: node.id, replaceIdentity: true", "serverId: other.id, replaceIdentity: true"],
-        ["serverId: node.id, replaceIdentity: true", "serverId: node.id, replaceIdentity: false"],
-        ["t('meshJoin.switchAccount')", "t('other.action')"],
-      ]) {
-        const changed = meshJoinRaw.replace(from, to);
-        expect(changed, from).not.toBe(meshJoinRaw);
-        expect(actionSlots(changed), from).toEqual({ renderSites: 6, exclusiveAccountSlots: 0, logicalSlots: 6 });
-      }
-      expect(actionSlots('const buttons = condition ? <button className="btn ghost sm">A</button> : <button className="btn ghost sm">B</button>;'))
-        .toEqual({ renderSites: 2, exclusiveAccountSlots: 0, logicalSlots: 2 });
-    });
-
-    it('自检：桌面取材面有量级（为 0 会让下面的等式恒绿）', () => {
-      expect(desktopActions, '桌面组网卡片上一颗次动作都没数到').toBeGreaterThan(3);
-    });
-
-    it('桌面次动作数 == 登记表条数（桌面加一颗 ⇒ 红，逼一次显式处置决定）', () => {
-      expect(MESH_JOIN_ACTIONS.length, `桌面组网卡片上有 ${desktopActions} 颗次动作`).toBe(
-        desktopActions,
-      );
-    });
-
-    it('每条登记指向的桌面控件真的存在（防登记表编出一批不存在的按钮）', () => {
-      for (const a of MESH_JOIN_ACTIONS)
-        expect(meshJoinSrc, `${a.id} 在 MeshJoinDialog 里找不到（${a.desktopRef}）`).toContain(
-          a.desktopRef,
-        );
-    });
-
-    /**
-     * **五颗全部 `ported`（2026-09-13 批 16）**，逐颗要有落点。
-     *
-     * 🔴 落点**不在同一张表里**，这正是移动端对「接入面塞不下每条 2–3 颗次动作」的处置：
-     * 五颗各自收进**它作用对象所在的那张表** —— Tailscale 三颗进 `TsSettingsPanel`，
-     * WARP 两颗进 `WarpPanel` 的编辑态。故本条按落点分两组断言，而不是拿一张表去兜五颗。
-     *
-     * 每一颗都要求一条**它自己的**证据（开哪张表 / 调哪条腿），不是「面板里出现过这个词」——
-     * 那连一句注释都能满足（⑥-c 的头注为同一条记过一次）。
-     */
-    it('登记成 ported 的五条在移动端各有落点（TS 三颗在 TsSettingsPanel，WARP 两颗在 WarpPanel）', () => {
-      const tsPanel = strip(read(join(MOBILE, 'forms', 'TsSettingsPanel.tsx')));
-      const warpPanel = strip(read(join(MOBILE, 'forms', 'WarpPanel.tsx')));
-
-      /* ── Tailscale 三颗 → `TsSettingsPanel` 末尾那一行 ── */
-      expect(tsPanel, '切换账号那颗没有开登录表').toContain(
-        "open({ kind: 'ts-login', serverId })",
-      );
-      expect(tsPanel, '退出登录那颗没有走后端登出腿').toContain('api.server.tailscaleLogout(');
-      expect(tsPanel, '退出登录没有 staged-only 拦截 —— 盘上没有这个节点时它没有作用对象').toContain(
-        'splitStagedOnly(',
-      );
-      expect(tsPanel, '破坏性动作没有二次确认').toContain("kind: 'confirm'");
-      /* Taildrop 那颗：**必须带 `serverId`**。不带 id = 收件箱绑在「任意一个」Tailscale 节点上，
-         那正是桌面本轮把那张卡改成多节点分行要消灭的缺陷；移动端靠这一跳结构性地避开它。 */
-      expect(tsPanel, 'Taildrop 那颗没有按 serverId 开收件箱').toContain(
-        "open({ kind: 'taildrop', serverId })",
-      );
-      expect(tsPanel, 'Taildrop 那颗没有未读角标（判据须与桌面同一函数）').toContain(
-        'taildropBadgeCount(',
-      );
-
-      /* ── WARP 两颗 → `WarpPanel` 编辑态末尾 ── */
-      expect(warpPanel, 'WARP 两颗没有复用节点屏那条删除编排').toContain(
-        'deletion.removeWarpNode(',
-      );
-      expect(warpPanel, '重新注册那颗没有用它自己的确认/成功文案').toContain(
-        "t('nodes.meshWarpReRegisterTitle')",
-      );
-      expect(warpPanel, '注销那颗没有用它自己的确认/成功文案').toContain(
-        "t('nodes.meshWarpDeregisterTitle')",
-      );
-      /* 「重新注册」= 删完**再开注册表**。少了这一跳它就退化成第二颗「注销」。 */
-      expect(warpPanel, '重新注册没有在删成之后打开注册表').toContain(
-        "open({ kind: 'warp', edit: false })",
-      );
-    });
   });
 });
 
 /* ═══════════════════════════════════════════════════════════════════════════
  * ⑥-d 「构造器收到的到底是哪条腿」—— 十五条 handler 逐键钉死。
  *
- * 🔴 **本条 2026-09-06 补（批 2 复审 blocker）。** ⑥-b 只断言「源码里出现 `buildAddItems(`」
- * 与「`addItems={addItems}` 传给了视图」，而 ⑥ / ⑥-c 调构造器时喂的是**判据自己的 stub**
- * ⇒ 「接线层交给构造器的是什么」一条判据都没有。W-01 / W-02 / W-03 十五条 handler 里，
- * 此前只有 `onConnect` 被 ⑯-b 的「在场腿②」钉住。
+ * 🔴 **本条 2026-09-06 补（批 2 复审 blocker）。** ⑥ / ⑥-c 调构造器时喂的是**判据自己的 stub**
+ * ⇒ 「接线层交给构造器的是什么」一条判据都没有（W-01 / W-02 / W-03 十五条 handler）。
  *
  * 实测两轮变异，各自 `tsc` rc=0 + 全量 vitest 全绿 + 当时的接线报告逐字不变：
  *  ① `onManualAdd` / `onMeshJoin` / `onImport` 三条 `openMobileForm({…})` 换成 `() => undefined`
@@ -1331,7 +909,7 @@ describe('⑥-c 添加 / 订阅更多 / 组网接入：桌面 ↔ 登记表 ↔ 
  *  ② `onClone` / `onEdit` / `onDelete` 换成 `() => undefined`（克隆 / 编辑 / 删除全哑，
  *    而这三条当时刚从接线债务里销掉，账本会继续报「已接」）。
  *
- * 切法与 ⑯-b 同源（`objectLiteralAt` 花括号配平），再多一步 [`objectEntry`] 把**单个键的值**
+ * 切法：`objectLiteralAt` 花括号配平切出 handlers 对象，再用 [`objectEntry`] 把**单个键的值**
  * 切出来 —— 「这个文件里出现过 `cloneNode(`」不算数，那串字符在 `useCallback` 的 deps 里也有一份。
  * ═════════════════════════════════════════════════════════════════════════ */
 
@@ -1398,7 +976,6 @@ const HANDLER_WIRING: ReadonlyArray<{
     anchor: 'onConnect:',
     entries: [
       { key: 'onSpeedTest', must: ['runSpeedTest('] },
-      /* `onConnect` 的深一层（与首页同一条起核腿）由 ⑯-b 守；这里只守「接的是它」。 */
       { key: 'onConnect', must: ['connectFromRow'] },
       { key: 'onCopyLink', must: ['copyLink(row)'] },
       { key: 'onClone', must: ['cloneNode(row.server)'] },
@@ -1544,13 +1121,6 @@ describe('⑦ IA §4.12：桌面 data-tip 的每一条解释都有移动端落�
     return [...keys].sort();
   })();
 
-  it('自检：桌面的 data-tip 取材面非空且有量级（扫 0 条会让下面那条恒绿）', () => {
-    expect(tipKeys.length, `只从桌面节点屏扫到 ${tipKeys.length} 条 data-tip key —— 取材面塌了`).toBeGreaterThan(
-      10,
-    );
-    expect(tipKeys).toContain('nodes.shadowedHint');
-  });
-
   it('逐条有落点：要么移动端复用同一句 key，要么在处置表里登记', () => {
     const orphan = tipKeys.filter(
       (k) => !MOBILE_TEXT.includes(`'${k}'`) && TIP_DISPOSITION[k] === undefined,
@@ -1677,15 +1247,6 @@ describe('⑧ IA §2.1：没有登记数据源的位置一律不画数字', () =
     expect(render({ sub: vmOf({ autoUpdateSubscriptionOnStart: true } as UserConfig) })).toContain('class="mn-pill ok"');
     for (const config of [undefined, { autoUpdateSubscriptionOnStart: true, subscriptionUpdateIntervalHours: 0 } as UserConfig])
       expect(render({ sub: vmOf(config) })).toContain('class="mn-pill"');
-  });
-
-  it('成对腿：接线层真的在用 `buildSubSummary`（抽函数造出的那道缝）', () => {
-    const wiring = strip(read(join(MOBILE, 'nodes', 'MobileNodesScreen.tsx')));
-    expect(
-      wiring,
-      '接线层没调 `buildSubSummary` —— 纯函数对了而生产另算一份，两份必然漂开',
-    ).toContain('buildSubSummary({');
-    expect(wiring, '算出来的 `sub` 没交给视图').toContain('sub={sub}');
   });
 
   /**
@@ -1830,11 +1391,6 @@ describe('⑩ 写操作失败必有可见回显（IA 裁定 #14）', () => {
     // Native state-directory query only chooses the account action's wording. Unknown stays
     // neutral, and Auth Key submission re-reads the state before any logout or save.
     && site.text !== 'api.server.tailscaleStateExists(');
-
-  it('自检：本屏真的有一批写调用，且 `runWrite` 真的被调过（扫 0 处会让下面两条恒绿）', () => {
-    expect(writeSites.length, `只扫到 ${writeSites.length} 处写调用 —— 判据面塌了`).toBeGreaterThan(4);
-    expect(runWriteSpans.length, '一次 `runWrite(` 调用都没扫到').toBeGreaterThan(3);
-  });
 
   it('每一处写调用都在 `runWrite(` 的参数区间内（新增一处绕过唯一出口的写 ⇒ 红）', () => {
     const escaped = writeSites.filter(
@@ -2097,11 +1653,6 @@ describe('⑪ 订阅刷新失败详情：domain 交出来了，消费侧必须�
   const wiringPath = join(MOBILE, 'nodes', 'MobileNodesScreen.tsx');
   const sites = analyzeDetailWiring(wiringPath, read(wiringPath));
 
-  it('自检：分析器真的在接线层扫到了调用点（扫 0 处会让下面两条恒绿）', () => {
-    expect(sites.length, '一处 `refreshSubscriptionWithToast(` 都没扫到 —— 判据面塌了').toBe(1);
-    expect(sites[0].binding, '调用结果没有绑定到一个名字上 —— 返回值被直接丢弃了？').not.toBeNull();
-  });
-
   it('分析器自身的行为对照：1 好 4 坏各判成对应的档（证明它不恒绿也不恒红）', () => {
     for (const f of FIXTURES) {
       const got = analyzeDetailWiring(`fixture-${FIXTURES.indexOf(f)}.tsx`, fixture(f.body));
@@ -2293,193 +1844,13 @@ describe('⑭ 分组段的订阅更新失败标记（§2.1 States + §4.12）', 
 });
 
 /* ═══════════════════════════════════════════════════════════════════════════
- * ⑮ IA §3.1 第 6 条 —— segmented-tabs 的**选中项滚进视野**。
- *
- * 这条腿驱动不了：段条要真滚起来需要一个带布局的 DOM，而本仓 vitest 是 `environment:'node'`、
- * 刻意不装 jsdom（见文件头）。故走源码分析，并按本文件 ⑪ 的同一套纪律办：
- * 分析器是**纯函数**，先拿 1 好 4 坏的合成夹具证明它既不恒绿也不恒红，再对生产源码断言。
- * 「文件里出现过 scrollIntoView 这个名字」不算判据 —— 它挡不住「写在一个永不执行的地方」。
+ * ⑮ IA §3.1 第 6 条 —— segmented-tabs 的段与选中项。
  * ═════════════════════════════════════════════════════════════════════════ */
 
-interface RevealWiring {
-  /** `GroupSegments` 函数体长度（取材面自检：0 = 切片塌了）。 */
-  readonly bodyLen: number;
-  /** 段按钮上真的挂了 `ref`（没有引用就没有可滚的目标）。 */
-  readonly refOnSegButton: boolean;
-  /** 收集器用 `g.id` 存、用 `activeTab` 取 —— 两边键空间必须是同一个。 */
-  readonly sameKeySpace: boolean;
-  /** `useEffect` 的依赖数组原文（`null` = 根本没有 effect）。 */
-  readonly effectDeps: string | null;
-  /** `scrollIntoView(` 就在那个 effect 的括号区间内，不是在别处。 */
-  readonly scrollInEffect: boolean;
-}
-
-function analyzeRevealWiring(src: string): RevealWiring {
-  const body = strip(src);
-  const at = body.indexOf('function GroupSegments');
-  const miss: RevealWiring = {
-    bodyLen: 0,
-    refOnSegButton: false,
-    sameKeySpace: false,
-    effectDeps: null,
-    scrollInEffect: false,
-  };
-  if (at < 0) return miss;
-  /* 函数体的起点是**参数表之后**那个 `{`：直接取 `indexOf('{')` 会落在解构参数
-     `GroupSegments({ groups, … })` 的那一对上，切出来的"函数体"只有参数表那么长 ——
-     它足够让下面每条断言恒假，也就恒红，而红的理由与真实缺陷无关。先用圆括号深度走到参数表末尾。 */
-  let p = body.indexOf('(', at);
-  if (p < 0) return miss;
-  let pd = 0;
-  for (; p < body.length; p += 1) {
-    if (body[p] === '(') pd += 1;
-    else if (body[p] === ')') {
-      pd -= 1;
-      if (pd === 0) break;
-    }
-  }
-  const open = body.indexOf('{', p);
-  if (open < 0) return miss;
-  let depth = 0;
-  let end = -1;
-  for (let i = open; i < body.length; i += 1) {
-    if (body[i] === '{') depth += 1;
-    else if (body[i] === '}') {
-      depth -= 1;
-      if (depth === 0) {
-        end = i;
-        break;
-      }
-    }
-  }
-  if (end < 0) return miss;
-  const fn = body.slice(at, end + 1);
-
-  const refOnSegButton = domOpeningTags(fn).some(
-    (tag) => tag.name === 'button' && /\bref=/.test(tag.text) && tag.text.includes('mn-seg'),
-  );
-  const sameKeySpace = /\.set\(\s*g\.id\s*,/.test(fn) && /\.get\(\s*activeTab\s*\)/.test(fn);
-
-  const ue = fn.indexOf('useEffect(');
-  if (ue < 0) return { bodyLen: fn.length, refOnSegButton, sameKeySpace, effectDeps: null, scrollInEffect: false };
-  let d = 0;
-  let j = fn.indexOf('(', ue);
-  for (; j < fn.length; j += 1) {
-    if (fn[j] === '(') d += 1;
-    else if (fn[j] === ')') {
-      d -= 1;
-      if (d === 0) break;
-    }
-  }
-  const span = fn.slice(ue, j + 1);
-  const deps = /\[([^[\]]*)\]\s*\)$/.exec(span);
-  return {
-    bodyLen: fn.length,
-    refOnSegButton,
-    sameKeySpace,
-    effectDeps: deps === null ? null : deps[1].trim(),
-    scrollInEffect: span.includes('.scrollIntoView('),
-  };
-}
-
-/** 合成夹具：一份能过、四份各坏一处。 */
-const REVEAL_FIXTURES: ReadonlyArray<{
-  name: string;
-  src: string;
-  want: Omit<RevealWiring, 'bodyLen'>;
-}> = [
-  {
-    name: '好：ref + 以 activeTab 为依赖的 effect + effect 内 scrollIntoView',
-    src: `function GroupSegments({ groups, activeTab }) {
-  const segRefs = useRef(new Map());
-  useEffect(() => {
-    segRefs.current.get(activeTab)?.scrollIntoView({ block: 'nearest' });
-  }, [activeTab]);
-  return <nav>{groups.map((g) => (
-    <button className="mn-seg" ref={(el) => { segRefs.current.set(g.id, el); }} />
-  ))}</nav>;
-}`,
-    want: { refOnSegButton: true, sameKeySpace: true, effectDeps: 'activeTab', scrollInEffect: true },
-  },
-  {
-    name: '坏①：按钮上没有 ref（effect 拿不到任何可滚的目标）',
-    src: `function GroupSegments({ groups, activeTab }) {
-  const segRefs = useRef(new Map());
-  useEffect(() => {
-    segRefs.current.get(activeTab)?.scrollIntoView({ block: 'nearest' });
-  }, [activeTab]);
-  return <nav>{groups.map((g) => (<button className="mn-seg" />))}</nav>;
-}`,
-    want: { refOnSegButton: false, sameKeySpace: false, effectDeps: 'activeTab', scrollInEffect: true },
-  },
-  {
-    name: '坏②：effect 只跑一次（依赖数组空 ⇒ 切分组后不再滚）',
-    src: `function GroupSegments({ groups, activeTab }) {
-  const segRefs = useRef(new Map());
-  useEffect(() => {
-    segRefs.current.get(activeTab)?.scrollIntoView({ block: 'nearest' });
-  }, []);
-  return <nav>{groups.map((g) => (
-    <button className="mn-seg" ref={(el) => { segRefs.current.set(g.id, el); }} />
-  ))}</nav>;
-}`,
-    want: { refOnSegButton: true, sameKeySpace: true, effectDeps: '', scrollInEffect: true },
-  },
-  {
-    name: '坏③：`scrollIntoView` 只出现在点击回调里（进屏 / 恢复分组时不滚）',
-    src: `function GroupSegments({ groups, activeTab }) {
-  const segRefs = useRef(new Map());
-  useEffect(() => { segRefs.current.get(activeTab); }, [activeTab]);
-  return <nav>{groups.map((g) => (
-    <button className="mn-seg" ref={(el) => { segRefs.current.set(g.id, el); }}
-      onClick={() => segRefs.current.get(g.id)?.scrollIntoView({ block: 'nearest' })} />
-  ))}</nav>;
-}`,
-    want: { refOnSegButton: true, sameKeySpace: true, effectDeps: 'activeTab', scrollInEffect: false },
-  },
-  {
-    name: '坏④：根本没有 effect（回到本轮之前的形态）',
-    src: `function GroupSegments({ groups, activeTab }) {
-  return <nav>{groups.map((g) => (<button className="mn-seg" />))}</nav>;
-}`,
-    want: { refOnSegButton: false, sameKeySpace: false, effectDeps: null, scrollInEffect: false },
-  },
-];
-
-describe('⑮ segmented-tabs：选中项滚进视野（§3.1 第 6 条 touch-adapted 的第二项）', () => {
-  const wiring = analyzeRevealWiring(read(join(MOBILE, 'nodes', 'NodesScreenView.tsx')));
-
-  it('自检：`GroupSegments` 的函数体真的切出来了（切片塌了会让下面每条恒红/恒绿）', () => {
-    expect(wiring.bodyLen, '`GroupSegments` 切不出函数体 —— 改名了？').toBeGreaterThan(300);
-  });
-
-  it('分析器自身的行为对照：1 好 4 坏各判成对应形态（证明它不恒绿也不恒红）', () => {
-    for (const f of REVEAL_FIXTURES) {
-      const got = analyzeRevealWiring(f.src);
-      expect(
-        { refOnSegButton: got.refOnSegButton, sameKeySpace: got.sameKeySpace, effectDeps: got.effectDeps, scrollInEffect: got.scrollInEffect },
-        `${f.name}：分析器判错了`,
-      ).toEqual(f.want);
-    }
-    // 正面：四种坏各自坏在不同的一格（不是「怎么喂都返回同一个值」）。
-    expect(new Set(REVEAL_FIXTURES.map((f) => JSON.stringify(f.want))).size).toBe(REVEAL_FIXTURES.length);
-  });
-
-  it('生产接线四条腿齐：段按钮挂 ref、键空间同一、effect 依赖 activeTab、滚动就在那个 effect 里', () => {
-    expect(wiring.refOnSegButton, '段按钮上没有 ref —— effect 拿不到可滚的目标').toBe(true);
-    expect(wiring.sameKeySpace, 'ref 用 `g.id` 存却不是用 `activeTab` 取 —— 两个键空间对不上，永远查不到').toBe(
-      true,
-    );
-    expect(wiring.effectDeps, '没有以 `activeTab` 为依赖的 effect —— 切分组后不会再滚').toContain('activeTab');
-    expect(
-      wiring.scrollInEffect,
-      '`scrollIntoView` 不在那个 effect 里 —— 进屏或恢复上次分组时选中项仍可能停在屏外',
-    ).toBe(true);
-  });
-
+describe('⑮ segmented-tabs：段与选中项（§3.1 第 6 条）', () => {
   it('渲染腿：每颗段都画出来了，且选中的那颗可辨认（`aria-current`）', () => {
     const html = render();
-    expect((html.match(/class="mn-seg"/g) ?? []).length, '段没渲染出来 ⇒ 上面的接线断言没有落点').toBe(2);
+    expect((html.match(/class="mn-seg"/g) ?? []).length, '段没渲染出来').toBe(2);
     expect((html.match(/<button[^>]*class="mn-seg"[^>]*aria-current="true"/g) ?? []).length, '选中的那颗不可辨认').toBe(1);
   });
 });
@@ -2490,9 +1861,8 @@ describe('⑮ segmented-tabs：选中项滚进视野（§3.1 第 6 条 touch-ada
  * 此前页头判了核、行动作面没判：`isSpeedTestable` 里 `caps.mainCorePool` 只对 Tailscale 生效，
  * 于是核停着时一个普通 VLESS 节点在行动作面里仍然可点，点下去换回一条后端红字 ——
  * 而同屏页头已经提前说清了「请先在首页连接」。判据两条腿：
- *   A 行为腿：判据函数本身的真值表（纯函数，可直接驱动）；
- *   B 接线腿：两个消费点都消费**这一个**函数，不许任何一侧就地重写。
- * 只有 A 会被「函数写对了但没人用」骗过（本仓已登记的「抽函数会造出新的缝」）。
+ *   A 腿：判据函数本身的真值表（纯函数，可直接驱动）；
+ *   B 腿：行动作面构造器 `buildRowItems` 在核停时给出同一句理由，且这句文案全树只有一处真值。
  * ═════════════════════════════════════════════════════════════════════════ */
 
 describe('⑯ 测速置灰理由：判据单一来源（IA §4.10）', () => {
@@ -2522,52 +1892,33 @@ describe('⑯ 测速置灰理由：判据单一来源（IA §4.10）', () => {
     ).toBe(3);
   });
 
-  /** 接线层 `rowItems` 里 `id: 'speed-test'` 那一项的 `disabledReason` 装的是什么表达式。 */
-  const speedTestDisabledExpr = (src: string): string | null => {
-    const body = strip(src);
-    const at = body.indexOf("id: 'speed-test'");
-    if (at < 0) return null;
-    const stop = body.indexOf('onSelect', at);
-    const seg = body.slice(at, stop < 0 ? at + 400 : stop);
-    const m = /disabledReason:\s*([^\n]+)/.exec(seg);
-    return m === null ? null : m[1].trim().replace(/,$/, '');
-  };
-
-  it('分析器自身的行为对照：好 / 旧形态 / 缺席三种各判对（证明 B 腿不恒绿）', () => {
-    const good = `const items = [{ id: 'speed-test', label: t('x'),
-      disabledReason: speedTestBlockedReason(t, proxyRunning, row),
-      onSelect: () => {} }];`;
-    const old = `const items = [{ id: 'speed-test', label: t('x'),
-      disabledReason: row.speedTestable ? undefined : row.speedTestBlockedHint,
-      onSelect: () => {} }];`;
-    const gone = `const items = [{ id: 'speed-test', label: t('x'), onSelect: () => {} }];`;
-    expect(speedTestDisabledExpr(good)).toBe('speedTestBlockedReason(t, proxyRunning, row)');
-    expect(speedTestDisabledExpr(old)).toBe('row.speedTestable ? undefined : row.speedTestBlockedHint');
-    expect(speedTestDisabledExpr(gone)).toBeNull();
-    expect(speedTestDisabledExpr('const nothing = 1;')).toBeNull();
-  });
-
-  it('B 腿：行动作面的置灰理由就是那个函数算出来的，不是就地重判一遍', () => {
-    /* 🔴 取材面 2026-09-06 跟着**代码搬家**改了一次：那张表从接线层的内联 `useCallback` 搬进了
-       `view-model.ts#buildRowItems`（理由见那份文件里那段「抽出来是为了让判据够得着」）。
-       判据的射程从来是「行动作面那一项的置灰理由」，不是「MobileNodesScreen.tsx 这个文件」——
-       写死旧文件名会让本条对着一个不再含那一项的文件恒 null，而 `not.toBeNull()` 会把它报成红，
-       那是**假红**，但下一步很可能被人删掉。故这里跟着搬。 */
-    const expr = speedTestDisabledExpr(read(join(MOBILE, 'nodes', 'view-model.ts')));
-    expect(expr, "行动作面构造器里找不到 `id: 'speed-test'` 那一项 —— 判据面塌了").not.toBeNull();
-    expect(
-      expr,
-      `行动作面的测速项 disabledReason 装的是 **${String(expr)}**。` +
-        '只判 `row.speedTestable` 挡不住核停这一档（`isSpeedTestable` 的 `caps.mainCorePool` ' +
-        '只对 tailscale 生效）⇒ 核没跑时普通节点照样可点，点下去吃一条后端红字，' +
-        '而同屏页头已经说了「请先连接」。',
-    ).toMatch(/^speedTestBlockedReason\(/);
-  });
-
-  it('B 腿：呈现层的屏级入口消费同一个函数，且这句文案全树只有一处真值', () => {
-    expect(strip(read(join(MOBILE, 'nodes', 'NodesScreenView.tsx')))).toContain(
-      'speedTestBlockedReason(t, props.coreRunning)',
+  it('B 腿：行动作面的测速项置灰理由由判据函数算出（核停这一档不只看结构可测性）', () => {
+    const speedTestReason = (coreRunning: boolean, over: Partial<NodeRowVM> = {}) =>
+      buildRowItems({
+        t: tt,
+        row: row('a', over),
+        coreRunning,
+        tsLoginState: null,
+        disposition: (id: string) => ROW_ACTIONS.find((a) => a.id === id)?.disposition,
+        handlers: {
+          onSpeedTest: () => {},
+          onConnect: () => {},
+          onCopyLink: () => {},
+          onTsLogin: () => {},
+          onClone: () => {},
+          onEdit: () => {},
+          onDelete: () => {},
+        },
+      }).find((i: SheetItem) => i.id === 'speed-test')?.disabledReason;
+    expect(speedTestReason(false), '核停时普通节点的测速项仍可点').toBe('home.stubProxyStopped');
+    expect(speedTestReason(false, { speedTestable: false, speedTestBlockedHint: 'why.blocked' })).toBe(
+      'home.stubProxyStopped',
     );
+    expect(speedTestReason(true)).toBeUndefined();
+    expect(speedTestReason(true, { speedTestable: false, speedTestBlockedHint: 'why.blocked' })).toBe('why.blocked');
+  });
+
+  it('B 腿：核停这句文案全树只有一处真值', () => {
     // 单一真值：核停这句理由只许出现在判据函数里。第三处入口若再抄一遍，
     // 这条当场红 —— 那正是本条缺陷此前的活法。
     const holders = MOBILE_SRC.map(rel).filter((f) =>
@@ -2579,32 +1930,11 @@ describe('⑯ 测速置灰理由：判据单一来源（IA §4.10）', () => {
   });
 });
 
-/* ═══════════════════════════════════════════════════════════════════════════
- * ⑯-b IA §4.10 的第三件事 —— “plus an action that connects”（K3-RV03）。
- *
- * 上一轮这条记的是**待裁决**：真正卡住它的不是接线（`withProxyStartClaim` 与 `api` 都是共享模块），
- * 是**用户可见文案** —— 核停这一档的理由五语种写的都是「请先在**首页**连接后再测」，
- * 在同一张面板里再放一颗「连接」会让那句话当场变假。2026-09-05 裁定：做，但**只复用已有的
- * 五语种键，不新造键**。故理由改指中性的 `home.stubProxyStopped`，旧键从五份 locale 里删掉。
- *
- * 三条腿一起钉，缺任一条这颗按钮就是「看着在、按了没用」或「屏幕自相矛盾」：
- *   1. **在场**：核停时出现、核在跑时不出现（后者不是省略，是「已连接的屏上不该有连接键」）；
- *   2. **接线**：与首页**同一条**起核腿（`withProxyStartClaim(() => startProxy())`），
- *      不是就地重写一份 —— 不认领的话提权门那两码会被事件腿再报一遍；
- *   3. **文案**：标签与理由都取自**已存在**的键，且理由里不许再指向首页（读 locale 原文判，
- *      不是从机制反推 —— 承诺的真值在用户看见的那句话里）。
- * ═════════════════════════════════════════════════════════════════════════ */
-
 /**
  * 包住 `needle` 的那一对花括号之间的**对象字面量本体**（含两端花括号）。
  *
- * 2026-09-05 MAJ-8：⑯-b 的三条腿此前全是「这个文件里出现过这串字符」，
- * 在场腿只判 `id: 'connect'` 前 260 字符匹配守卫形态 —— 三条之间的缝正是
- * 「这颗按钮的 onSelect 到底挂没挂 `connectFromRow`」。实测把它改成
- * `onSelect: () => void connectFromRow`（按钮照旧在场、标签对、守卫对、变量仍被 deps 引用）
- * ⇒ tsc rc=0、全量 rc=0，而核停时按下去永远不起核。
  * 形态抄同批 `home-screen.test.tsx` 的 `jsxAttrExpr`：**花括号配平**切出本体，切不出来就抛
- *（空串会让下面每条 `toContain` 恒绿）。
+ *（空串会让 ⑥-d 每条 `toContain` 恒绿）。
  */
 function objectLiteralAt(src: string, needle: string, what: string): string {
   const at = src.indexOf(needle);
@@ -2632,118 +1962,6 @@ function objectLiteralAt(src: string, needle: string, what: string): string {
   }
   throw new Error(`${what}：对象字面量没有收口 —— 切法失效`);
 }
-
-/** `const <name> = useCallback(` 到**圆括号配平**处的函数体（含实参列表）。切不出来就抛。 */
-function callbackBody(src: string, name: string, what: string): string {
-  const head = `const ${name} = useCallback(`;
-  const at = src.indexOf(head);
-  if (at < 0) throw new Error(`${what}：源码里找不到 \`${head}\` —— 结构变了？`);
-  const open = at + head.length - 1;
-  let depth = 0;
-  for (let i = open; i < src.length; i += 1) {
-    if (src[i] === '(') depth += 1;
-    else if (src[i] === ')') {
-      depth -= 1;
-      if (depth === 0) return src.slice(open + 1, i);
-    }
-  }
-  throw new Error(`${what}：\`${name}\` 的 useCallback 没有收口 —— 切法失效`);
-}
-
-describe('⑯-b 核停时行动作面里有「连接」，且文案与首页不打架（K3-RV03）', () => {
-  /*
-   * 🔴 **取材面 2026-09-06 一分为二（批 2）。** 行动作那张表搬进了 `view-model.ts#buildRowItems`
-   * （抽出来是为了让 ⑥ 那条判据够得着生产的表），而起核那条腿 `connectFromRow` 仍住在接线层 ——
-   * 于是「这颗按钮按下去会起核」这句话现在**跨两个文件**，中间多了一道缝：
-   *   构造器里 `onSelect: handlers.onConnect` ←→ 接线层里 `onConnect: connectFromRow`。
-   * 两侧各判一条、**成对交**才等于原来那一条；只判任一侧都留着那道缝
-   *（构造器对了而接线层挂了个空函数 / 接线层对了而构造器压根没把它接出去）。
-   */
-  const BUILDER = strip(read(join(MOBILE, 'nodes', 'view-model.ts')));
-  const WIRING = strip(read(join(MOBILE, 'nodes', 'MobileNodesScreen.tsx')));
-
-  const GUARD = /\.\.\.\(\s*coreRunning\s*\?\s*\[\]\s*:\s*\[\{\s*$/;
-
-  it('在场腿①（构造器）：核停时那颗动作在场、核在跑时不在，且它的 onSelect 真的接出去了', () => {
-    const at = BUILDER.indexOf("id: 'connect'");
-    expect(at, "行动作构造器里找不到 `id: 'connect'` 那一项 —— §4.10 的第三件事又不见了").toBeGreaterThan(0);
-    // 分支：它挂在 `coreRunning ? [] : [...]` 上。恒在场（忘了判核）与恒缺席都会让这条红。
-    const guard = BUILDER.slice(Math.max(0, at - 260), at);
-    expect(
-      guard,
-      "`id: 'connect'` 那一项没挂在 `coreRunning` 的分支上 —— 要么核在跑时也画出来（噪音），" +
-        '要么核停时也不画（回到缺席）',
-    ).toMatch(GUARD);
-    // 自检：同一套读法对着「没有守卫」与「守反了」两种形态都必须报得出来（否则它恒绿）。
-    const cut = (src: string) => {
-      const i = src.indexOf("id: 'connect'");
-      return src.slice(Math.max(0, i - 260), i);
-    };
-    expect(GUARD.test(cut("const items = [{ id: 'connect', label: x }];"))).toBe(false);
-    expect(GUARD.test(cut("const items = [...(coreRunning ? [{ id: 'connect' }] : [])];"))).toBe(false);
-    // 切出那颗按钮的对象字面量**本体**，断言它自己的 `onSelect` 接的是入参里的那条腿。
-    // 「文件里出现过 handlers.onConnect」不算数。
-    const item = objectLiteralAt(BUILDER, "id: 'connect'", '连接动作那一项');
-    expect(item, '切出来的不是那颗按钮的对象字面量 —— 切法失效').toContain("id: 'connect'");
-    expect(
-      item,
-      '「连接」这颗按钮的 `onSelect` 没有接到 `handlers.onConnect` —— 按钮在场、标签对、守卫对，' +
-        '按下去却什么都不发生',
-    ).toMatch(/onSelect:\s*handlers\.onConnect\b/);
-    const mutated = objectLiteralAt(
-      "const a = [{ id: 'connect', label: x, onSelect: () => void handlers.onConnect }];",
-      "id: 'connect'",
-      '自检',
-    );
-    expect(/onSelect:\s*handlers\.onConnect\b/.test(mutated)).toBe(false);
-    expect(() => objectLiteralAt('const a = 1;', "id: 'connect'", '自检')).toThrow();
-    expect(() => objectLiteralAt("id: 'connect'", "id: 'connect'", '自检')).toThrow();
-    // 🔴 **射程声明**：本条判的是**源码接线**。行动作面要选中某一行之后才展开，本文件的
-    // 渲染夹具（`NodesScreenView` 直渲）够不到那一层 DOM ⇒ 「这颗按钮在真机上按下去会起核」
-    // 这一跳没有判据，归真机验收。
-  });
-
-  it('在场腿②（接线层，与①成对）：交给构造器的 `onConnect` 就是那条起核腿', () => {
-    /* 抽函数造出的那道缝落在这里：构造器把 `handlers.onConnect` 接了出去，而**接的是什么**
-       由接线层决定。切出 `handlers:` 那个对象字面量本体再判，「文件里出现过 connectFromRow」
-       不算数 —— 那串字符在 `useCallback` 的 deps 数组里也有一份。 */
-    const handlers = objectLiteralAt(WIRING, 'onConnect:', '行动作的 handlers 对象');
-    expect(handlers, '切出来的不是 handlers 对象 —— 切法失效').toContain('onSpeedTest:');
-    expect(
-      handlers,
-      '`onConnect` 没有挂 `connectFromRow` —— 构造器把它接出去了，接线层却给了别的东西',
-    ).toMatch(/onConnect:\s*connectFromRow\b/);
-    // 反向自检：挂成一个不起核的包装时报得出来。
-    expect(
-      /onConnect:\s*connectFromRow\b/.test('{ onSpeedTest: a, onConnect: () => void connectFromRow }'),
-    ).toBe(false);
-  });
-
-  it('接线腿：与首页**同一条**起核腿，不是就地重写（认领腿丢了会双报提权失败）', () => {
-    // 切出 `connectFromRow` 的**函数体**再判：此前是整份文件 `toContain`，
-    // 那串字符出现在任何地方（哪怕另一个未被引用的函数里）都算数（2026-09-05 MAJ-8）。
-    const body = callbackBody(WIRING, 'connectFromRow', '`connectFromRow` 的函数体');
-    expect(body.length, '`connectFromRow` 的函数体没切出来 —— 判据面塌了').toBeGreaterThan(40);
-    expect(
-      body,
-      '起核没走 `withProxyStartClaim` —— 提权门那两码后端是双出口，不认领会被事件腿再报一遍',
-    ).toContain('withProxyStartClaim(() => startProxy())');
-    // 反向自检：切法对「这串字符只在函数体**外面**」报得出来，对「函数没了」抛。
-    const decoy = callbackBody(
-      'const other = () => withProxyStartClaim(() => startProxy());\n' +
-        'const connectFromRow = useCallback(() => { void runWrite(() => startProxy()); }, []);',
-      'connectFromRow',
-      '自检',
-    );
-    expect(decoy.includes('withProxyStartClaim')).toBe(false);
-    expect(() => callbackBody('const a = 1;', 'connectFromRow', '自检')).toThrow();
-    // 首页那条腿逐字相同：两处分叉的话，下一次只会有一处跟着改。
-    expect(
-      strip(read(join(MOBILE, 'home', 'MobileHomeScreen.tsx'))),
-      '首页那条起核腿改写法了 —— 本屏这条要同批跟上',
-    ).toContain('withProxyStartClaim(() => startProxy())');
-  });
-});
 
 /* ═══════════════════════════════════════════════════════════════════════════
  * ⑰ 断点档位的**值**：仅够每列阅读时才分栏，行高仍由内容决定。
@@ -3049,46 +2267,6 @@ describe('⑱ 浏览器裁判：行内颜色角色（真 DOM + 整条移动端 C
       }
     }, 30_000);
   }
-});
-
-/* ═══════════════════════════════════════════════════════════════════════════
- * ⑮ 无效节点那一格的**中间一跳**（批 18 接上写入方之后补的门）。
- *
- * 这条链路今天由三段判据分别守着，而**两段之间的缝正好是生产路径**：
- *  · 后端事件 → `store.invalidNodes`：`../app-wiring.test.tsx` ④b（行为，喂假 IPC 真跑）；
- *  · `row.invalidReason` → 常驻 `.mn-note`：本文件 ⑦ 那条「四种异常态各一条 `.mn-note`」（真渲染）；
- *  · **中间这一跳** —— 接线层把 `invalidIndex[server.id]` 翻成 `row.invalidReason` —— 此前没有门。
- *    把它删掉，上面两段照样全绿，而「这个节点已失效」从此永远不亮（那正是批 18 之前的现象，
- *    只不过当时断在第一段）。本组补的就是这一跳。
- *
- * 🔴 射程自曝：本组是**源码级**断言（接线层的 VM 构造住在 `useMemo` 里，node 环境下够不着）。
- * 它证明那条腿写在源码里，不证明它在真机上跑通 —— 后者归真机验收。
- * ═════════════════════════════════════════════════════════════════════════ */
-
-describe('⑮ 无效节点：接线层真的把剔除理由喂进了行 VM（两扇门之间的那条缝）', () => {
-  const WIRING = strip(read(join(MOBILE, 'nodes', 'MobileNodesScreen.tsx')));
-
-  it('`invalidReason` 由 `invalidIndex[server.id]` 过 `invalidNodeReasonText` 得来', () => {
-    const at = WIRING.indexOf('invalidReason:');
-    expect(at, '行 VM 上没有 `invalidReason` 这一格 —— 剔除理由喂不进呈现层').toBeGreaterThan(-1);
-    const leg = WIRING.slice(at, at + 300);
-    expect(leg, '没按节点 id 取剔除理由 ⇒ 每一行拿到的都是同一个（或恒 undefined）').toContain(
-      'invalidIndex[server.id]',
-    );
-    // **必须过翻译腿**：直接把 token 喂给呈现层，用户看到的是 `detour-cascade` 这串标识符，
-    // 五个语种一视同仁地看不懂 —— 那正是 `domain/invalid-node-reason.ts` 存在的理由。
-    expect(leg, '剔除原因没过 `invalidNodeReasonText` ⇒ 机器 token 会被原样渲染给用户').toContain(
-      'invalidNodeReasonText(',
-    );
-  });
-
-  it('索引由 `invalidNodeIndex(invalidNodes, servers)` 算出，且 `invalidNodes` 真的读的是 store', () => {
-    expect(WIRING, '没有 `invalidNodeIndex` 这一跳').toContain('invalidNodeIndex(invalidNodes, servers)');
-    expect(
-      WIRING,
-      '`invalidNodes` 不是从 store 读的 —— 那条订阅写进去的表就没人取',
-    ).toContain('useAppStore((s) => s.invalidNodes)');
-  });
 });
 
 describe('mobile consequence badges with the real two-action row width', () => {

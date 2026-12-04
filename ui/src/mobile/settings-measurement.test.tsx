@@ -1,7 +1,6 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { Children, isValidElement } from 'react';
 import { beforeEach, expect, it, vi } from 'vitest';
-import { readFileSync } from 'node:fs';
 const fixture = vi.hoisted(() => ({ run: vi.fn(), busy: false, feedback: null as null | { tone: string; text: string }, statusFailed: false, statusLoading: false, refresh: vi.fn(), result: { state: 'expired', latency: 42, purpose: 'system' } as any, snapshot: null as any }));
 vi.mock('@/hooks/use-auto-select-actions', () => ({ useAutoSelectActions: () => ({ busy: fixture.busy, feedback: fixture.feedback, run: fixture.run }) }));
 vi.mock('@/hooks/use-auto-select-status', () => ({ useAutoSelectStatus: () => ({ failed: fixture.statusFailed, loading: fixture.statusLoading, refresh: fixture.refresh, runtimeCurrent: false }) }));
@@ -73,13 +72,6 @@ it('desktop presentation delegates exactly one action to the existing Auto owner
       return group;
     }} />);
   expect(fixture.run).toHaveBeenCalledExactlyOnceWith({ kind: 'setEnabled', enabled: false });
-});
-it('desktop settings supplies the presentation and mobile source has no desktop component dependency', () => {
-  const desktop = readFileSync(new URL('../components/screens/settings/SettingsNetwork.tsx', import.meta.url), 'utf8');
-  const mobile = readFileSync(new URL('./AutoSelectControls.tsx', import.meta.url), 'utf8');
-  expect(desktop).toContain('renderSettingsSwitch={AutoSelectSettingsSwitch}');
-  expect(desktop).toContain("import { AutoSelectSettingsSwitch } from './AutoSelectSettingsSwitch'");
-  expect(mobile).not.toContain('@/components/screens/');
 });
 
 

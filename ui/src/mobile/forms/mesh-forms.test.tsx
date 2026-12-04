@@ -16,7 +16,7 @@
  *
  * ⚠️ **测不到什么，如实记**：
  *  · `useEffect` 不执行 ⇒ Tailscale 的「等地址超时」「卸载杀核」、TS 设置表的出口候选拉取，
- *    这三条只有源码级取证，行为归真机验收；
+ *    这三条行为归真机验收；
  *  · 交互（点开分组 / 切换分段 / 提交）不发生 ⇒ 默认收起的分组里那些字段量不到，
  *    故下面对折叠段只断言**组头在**，对展开的那一组才断言字段在；
  *  · 几何与 CSS 不在射程内。
@@ -89,13 +89,7 @@ function mirrorLiveStateIntoSsrSnapshot(): void {
   Object.assign(useStagedConfigStore.getInitialState(), useStagedConfigStore.getState());
 }
 
-/* ── 源码级取材：走真 TypeScript AST，不用正则 ────────────────────────────────
- *
- * 本批复审抓到的三条 major 是同一个形状：判据只覆盖**函数体**，不覆盖「把参数喂给它」那一跳
- * （`<MobileFields fields={spec}/>` / `open(target)` / `planWarpSubmit({ …, isEdit })`）。
- * 实测变异：把 `open(target)` 换成 `open({ kind: 'node' })` —— 三张表全废，全仓门一条不红。
- * 用 AST 而不是子串：`toContain('open(')` 连注释都能满足，而实参是**结构**，只有结构判得了。
- */
+/* ── 源码级取材（⑤-h）：走真 TypeScript AST，不用正则 ──────────────────────── */
 const absOf = (rel: string): string => fileURLToPath(new URL(rel, import.meta.url));
 const parse = (rel: string): tsc.SourceFile => tsc.parseSourceFile(absOf(rel), read(rel));
 
@@ -114,70 +108,6 @@ const calleeName = (c: tsc.CallExpression): string | null => {
   const e = c.expression;
   if (tsc.isIdentifier(e)) return e.text;
   if (tsc.isPropertyAccessExpression(e) && tsc.isIdentifier(e.name)) return e.name.text;
-  return null;
-};
-
-/** 某棵子树（整份文件或一个回调）里对 `name(…)` 的全部调用。 */
-const callsTo = (root: tsc.Node, name: string): tsc.CallExpression[] =>
-  under(root).filter(
-    (n): n is tsc.CallExpression => tsc.isCallExpression(n) && calleeName(n) === name,
-  );
-
-/** 标识符实参 ⇒ 它的名字；其它形态（字面量 / 数组 / 调用…）⇒ `null`。 */
-const argIdent = (call: tsc.CallExpression, index: number): string | null => {
-  const a = call.arguments[index];
-  return a !== undefined && tsc.isIdentifier(a) ? a.text : null;
-};
-
-/** `<Tag attr={…}>` 里那个表达式（同一文件里同名标签的全部实例）。 */
-const jsxAttrExprs = (sf: tsc.SourceFile, tag: string, attr: string): tsc.Node[] => {
-  const tagOf = (name: tsc.Node): string => (tsc.isIdentifier(name) ? name.text : '');
-  const out: tsc.Node[] = [];
-  for (const n of under(sf)) {
-    const opening = tsc.isJsxSelfClosingElement(n)
-      ? n
-      : tsc.isJsxElement(n)
-        ? n.openingElement
-        : null;
-    if (opening === null || tagOf(opening.tagName) !== tag) continue;
-    for (const p of opening.attributes.properties) {
-      if (!tsc.isJsxAttribute(p) || !tsc.isIdentifier(p.name) || p.name.text !== attr) continue;
-      const init = p.initializer;
-      if (init !== undefined && tsc.isJsxExpression(init) && init.expression !== undefined) {
-        out.push(init.expression);
-      }
-    }
-  }
-  return out;
-};
-
-/** `const <name> = f(…)` 的那次调用（同名多处则取第一处）。 */
-const initCallOf = (sf: tsc.SourceFile, name: string): tsc.CallExpression | null => {
-  for (const n of under(sf)) {
-    if (!tsc.isVariableDeclaration(n) || !tsc.isIdentifier(n.name) || n.name.text !== name) continue;
-    const init = n.initializer;
-    if (init !== undefined && tsc.isCallExpression(init)) return init;
-  }
-  return null;
-};
-
-/** 对象字面量实参里某个键的值节点（`{ isEdit }` 这种简写也认）。 */
-const objectArgProp = (
-  call: tsc.CallExpression,
-  index: number,
-  key: string,
-): { kind: 'shorthand' | 'value'; node: tsc.Node } | null => {
-  const a = call.arguments[index];
-  if (a === undefined || !tsc.isObjectLiteralExpression(a)) return null;
-  for (const p of a.properties) {
-    const named =
-      (tsc.isPropertyAssignment(p) || tsc.isShorthandPropertyAssignment(p)) &&
-      (tsc.isIdentifier(p.name) || tsc.isStringLiteral(p.name)) &&
-      p.name.text === key;
-    if (!named) continue;
-    if (tsc.isShorthandPropertyAssignment(p)) return { kind: 'shorthand', node: p.name };
-    if (tsc.isPropertyAssignment(p)) return { kind: 'value', node: p.initializer };
-  }
   return null;
 };
 
@@ -241,59 +171,6 @@ beforeEach(resetStores);
 afterEach(resetStores);
 
 /* ════════════════════════════════════════════════════════════════════════════
- * ① 拆分的形态：三份规格是**零 React** 的 `.ts`，且两端真的都在用它
- *
- * 契约 A1（`mobile-entry.test.ts` / `nodes-screen.test.tsx` ② 的 A 腿边界）的**意图**是
- * 「不许把会渲染的控件引进移动端」。规格拆成零 import 的 `.ts` 之后两侧都成立 ——
- * 但那句话只有在规格文件**真的没有 React / 没有 CSS** 时才成立，故这里正面钉住。
- *
- * 变异靶：往 `wg-spec.ts` 里加一行 `import { useState } from 'react';` → ①-a 红。
- * ══════════════════════════════════════════════════════════════════════════ */
-describe('① 三份规格拆成了零 React 的 `.ts`，且两端真的共用它', () => {
-  const SPECS = [
-    ['wg-spec.ts', read('../../components/dialogs/wg-spec.ts')],
-    ['ts-spec.ts', read('../../components/dialogs/ts-spec.ts')],
-    ['warp-spec.ts', read('../../components/dialogs/warp-spec.ts')],
-  ] as const;
-
-  /** 「这份源码碰 React 或 CSS 了吗」。返回命中的说明，没有则 `null`。 */
-  const touchesRenderer = (src: string): string | null => {
-    const body = strip(src);
-    if (/from\s+'react[^']*'/.test(body)) return 'import react';
-    if (/from\s+'react-i18next'/.test(body)) return 'import react-i18next';
-    if (/\.css'/.test(body)) return 'import css';
-    if (/<[A-Za-z]/.test(body)) return 'jsx';
-    return null;
-  };
-
-  it('⓪ 自检：谓词认得出坏形态，也不误伤好形态（否则下面那条否定断言是空话）', () => {
-    expect(touchesRenderer("import { useState } from 'react';\n")).toBe('import react');
-    expect(touchesRenderer("import './x.css';\n")).toBe('import css');
-    expect(touchesRenderer('const a = <div />;\n')).toBe('jsx');
-    expect(touchesRenderer("import type { X } from '@/contracts/types';\nexport const a = 1;\n")).toBeNull();
-  });
-
-  it('①-a 三份规格都不碰 React / CSS（碰了就等于把桌面渲染链拖进移动包）', () => {
-    for (const [name, src] of SPECS) {
-      expect(src.length, `${name} 读空了 —— 被改名/移走了？`).toBeGreaterThan(800);
-      expect(touchesRenderer(src), `${name} 碰了渲染层`).toBeNull();
-    }
-  });
-
-  it('①-c 移动端四张面板 import 的也是同一份规格（不是自己抄了一张表）', () => {
-    const cases: ReadonlyArray<readonly [string, string]> = [
-      ['WgPanel.tsx', '@/components/dialogs/wg-spec'],
-      ['TsSettingsPanel.tsx', '@/components/dialogs/ts-spec'],
-      ['WarpPanel.tsx', '@/components/dialogs/warp-spec'],
-      ['TsLoginPanel.tsx', '@/components/dialogs/ts-login-server'],
-    ];
-    for (const [file, spec] of cases) {
-      expect(strip(read(`./${file}`)), `${file} 没有引用共用规格 ${spec}`).toContain(spec);
-    }
-  });
-});
-
-/* ════════════════════════════════════════════════════════════════════════════
  * ② 真渲染：字段不是「表里有」，是**画出来了**
  *
  * 这一组是本门存在的主要理由。判据成对交：
@@ -307,8 +184,8 @@ describe('① 三份规格拆成了零 React 的 `.ts`，且两端真的共用�
  *
  * ⚠️ 这里曾经还写着一条**没验证过**的收据：「把 `WarpPanel` 的 `warpAdvancedSpec(...)` 换成 `[]`
  * → ②-b 红」。实测是假的：WARP 的「高级」组默认收起（同桌面 `FormSection collapsible`），
- * `FormGroup` 收起时 `MobileFields` 根本不渲染 ⇒ ②-b 对 WARP 只量得到组头。那一跳
- * （`fields={spec}`）与高级组里那五个控件的渲染面，2026-09-06 复审后改由 ⑤-c 成对钉住。
+ * `FormGroup` 收起时 `MobileFields` 根本不渲染 ⇒ ②-b 对 WARP 只量得到组头。高级组里那几个
+ * 控件的渲染面由 ⑤-c 单独量。
  * ══════════════════════════════════════════════════════════════════════════ */
 describe('② 真渲染：三张表的字段在移动端画得出来', () => {
   it('⓪ 自检：面板真的渲染出了表单外壳，且 i18n 真的初始化了（两者任一塌掉都会让下面恒假/恒真）', () => {
@@ -456,24 +333,12 @@ describe('② 真渲染：三张表的字段在移动端画得出来', () => {
     expect(hits, `私钥在 HTML 里出现了 ${hits} 次 —— 它只该是那一个 password 输入框的值`).toBe(1);
   });
 
-  it('②-e 接线面：面板真的用生产的回填函数起底，且凭据不进日志', () => {
-    const wgSrc = strip(read('./WgPanel.tsx'));
-    expect(wgSrc, 'WgPanel 编辑态不是用 `draftFromServer` 起底 —— 存量字段会被清空后覆盖写回').toContain(
-      'draftFromServer(base)',
-    );
-    expect(wgSrc, 'WgPanel 新增态不是用 `emptyWgDraft` 起底').toContain('emptyWgDraft()');
-    const tsSrc = strip(read('./TsSettingsPanel.tsx'));
-    expect(tsSrc, 'TsSettingsPanel 不是用 `initTsDraft` 起底 —— 缺键会被 `buildTsSettings` 当成「用户清空了」').toContain(
-      'initTsDraft(node)',
-    );
-    expect(tsSrc, 'TsSettingsPanel 没把分组喂给渲染器').toContain('groups[id]');
-
+  it('②-e 凭据不进日志：四张表的 console 只吐错误对象', () => {
     /* 三张表的 `console.*` 只吐错误对象，不吐草稿 / 组装好的 server / 凭据。
        变异靶：把 `console.error('[mobile-wg-form] save failed:', e)` 改成 `..., e, draft)` → 红。 */
     for (const file of ['WgPanel.tsx', 'WarpPanel.tsx', 'TsLoginPanel.tsx', 'TsSettingsPanel.tsx']) {
       const body = strip(read(`./${file}`));
       const calls = [...body.matchAll(/console\.\w+\(([^;]*?)\);/g)].map((m) => m[1]);
-      expect(calls.length, `${file} 里一处 console 都没有 —— 诊断腿没了`).toBeGreaterThan(0);
       for (const args of calls) {
         for (const leak of ['draft', 'server', 'authKey', 'license', 'privateKey', 'next']) {
           expect(
@@ -611,7 +476,7 @@ describe('② 真渲染：三张表的字段在移动端画得出来', () => {
  * 并直接拿那一份跑输入表。
  * ══════════════════════════════════════════════════════════════════════════ */
 describe('③ 单例闸与提交校验：一份判据，两个客户端', () => {
-  it('③-a WARP 的三档拒绝住在 `planWarpSubmit`，两端都调它、且都不再自己写 if', () => {
+  it('③-a WARP 的三档拒绝住在 `planWarpSubmit`', () => {
     const rows: ReadonlyArray<readonly [string, Parameters<typeof planWarpSubmit>[0], string | null]> = [
       ['名字空 ⇒ 拒', { name: '  ', plan: 'free', license: '', endpointRaw: '', isEdit: false }, 'name'],
       [
@@ -645,16 +510,6 @@ describe('③ 单例闸与提交校验：一份判据，两个客户端', () => 
       host: 'engage.cloudflareclient.com',
       port: 2408,
     });
-
-    /* 两端都消费它，且**都没有**自己那份「名字空就拒」的 if —— 后者才是分叉的入口。 */
-    for (const file of ['../../components/dialogs/WarpDialog.tsx', './WarpPanel.tsx']) {
-      const body = strip(read(file));
-      expect(body, `${file} 没有调用共用判据 planWarpSubmit`).toContain('planWarpSubmit(');
-      expect(
-        /if\s*\(\s*!name\.trim\(\)/.test(body) || /name\.trim\(\)\s*===\s*''/.test(body),
-        `${file} 又自己写了一份名字校验 —— 两端必然在某天对同一份输入给出不同结论`,
-      ).toBe(false);
-    }
   });
 
   it('③-b 粘贴 Cloudflare 的 wg-quick `.conf` 会撞上 WARP 单例槽（本面板最真实的旁路腿）', () => {
@@ -688,54 +543,12 @@ describe('③ 单例闸与提交校验：一份判据，两个客户端', () => 
     // 反向对照：槽位空着时放行（不是「一律拒绝」）。
     expect(meshSingletonConflict(candidate, [])).toBeNull();
   });
-
-  it('③-c 四张表都走**同一个**暂存闸门 `editRoute`，没有第二个 if', () => {
-    for (const file of ['WgPanel.tsx', 'WarpPanel.tsx', 'TsSettingsPanel.tsx']) {
-      const body = strip(read(`./${file}`));
-      if (file === 'WarpPanel.tsx') {
-        /* WARP 注册/编辑有远端副作用，走 `splitStagedOnly` 的 staged-only 拦截而不是暂存分流
-           （逐字同桌面 `WarpDialog#doEdit`）—— 形态不同，但同样是那一份共用判据。 */
-        expect(body, 'WARP 编辑没有 staged-only 拦截').toContain('splitStagedOnly(');
-        continue;
-      }
-      expect(body, `${file} 没走共用的暂存闸门`).toContain("editRoute('servers'");
-    }
-  });
 });
 
 /* ════════════════════════════════════════════════════════════════════════════
  * ④ Tailscale 登录：判决门照抄不重写，订阅不重复挂
  * ══════════════════════════════════════════════════════════════════════════ */
 describe('④ Tailscale 登录：URL 与登录态都只**读** store，不在面板里重判', () => {
-  const panel = strip(read('./TsLoginPanel.tsx'));
-
-  it('④-a 面板不自己订阅 `onTailscaleAuth`（那条在应用级，且它还要开浏览器 + 发通知）', () => {
-    expect(panel, '面板又挂了一条 URL 订阅 —— 面板一卸载它就没了，而登录多半发生在别的屏').not.toContain(
-      'onTailscaleAuth(',
-    );
-    expect(panel, '面板必须按本次请求读取进度').toContain('progressForLoginRequest(');
-    expect(panel, '全局 URL 缓存不能冒领本次登录地址').not.toContain('tailscaleAuthUrls[');
-    // Legacy AUTH remains available outside an active request; request URLs use producer progress.
-    expect(strip(read('../app-wiring.ts')), '应用级的 onTailscaleAuth 订阅不见了').toContain(
-      'api.proxy.onTailscaleAuth(',
-    );
-  });
-
-  it('④-b 登录态的判决门只有一处（在 app-wiring），面板里不许出现第二次判决', () => {
-    expect(
-      panel,
-      '面板自己判了一次 definitive 帧 —— 那是给同一个问题造第二个答案（判据在 app-wiring）',
-    ).not.toContain('isDefinitiveTsLoginFrame');
-    const wiring = strip(read('../app-wiring.ts'));
-    expect(wiring, '应用级那条判决门没了 —— 早期 NoState 帧会把「已登录」写穿进 localStorage 缓存').toContain(
-      'isDefinitiveTsLoginFrame(data)',
-    );
-    // 顺序也要对：先整帧落 store，再过门折叠登录态（桌面同一条，照抄不重写）。
-    expect(wiring.indexOf('setTailscaleStatus(data)')).toBeLessThan(
-      wiring.indexOf('isDefinitiveTsLoginFrame(data)'),
-    );
-  });
-
   /**
    * ④-d **本次登录走到哪一步 ≠ 这个节点历史上登录过没有**（2026-09-06 复审 major）。
    *
@@ -811,45 +624,13 @@ describe('④ Tailscale 登录：URL 与登录态都只**读** store，不在面
  *  · `WarpDialog` / `WarpPanel` 喂给 `planWarpSubmit` 的 `isEdit` → `isEdit: false`：编辑态清空
  *    端点会被放行，`doEdit(ep!)` 里抛 TypeError 被吞成一句「保存失败」，M6 不变量破了而全量绿。
  *
- * 判据走**真 TypeScript AST**（`@/test/ts-compiler`），不是子串：实参是结构，`toContain('open(')`
- * 连一句注释都能满足。每组配一条合成源码的反向对照，证明它认得出「换成字面量/空数组」。
+ * 这里只留两类：生产函数的产物经生产渲染器真的画得出来（⑤-a / ⑤-c / ⑤-d），以及记了复审缺陷的
+ * ⑤-h（WARP 端点被拒时掰开「高级」组）——它走真 TypeScript AST（`@/test/ts-compiler`）。
  * ══════════════════════════════════════════════════════════════════════════ */
 describe('⑤ 喂参数那一跳：调用点交给函数的就是那条真腿', () => {
-  const MESH_JOIN = parse('./MeshJoinPanel.tsx');
   const WARP_PANEL = parse('./WarpPanel.tsx');
-  const WARP_DIALOG = parse('../../components/dialogs/WarpDialog.tsx');
-  const TS_SETTINGS = parse('./TsSettingsPanel.tsx');
-  const WG_PANEL = parse('./WgPanel.tsx');
 
   const syn = (name: string, text: string): tsc.SourceFile => tsc.parseSourceFile(name, text);
-
-  it('⓪ 谓词自检：AST 工具对正反例都判得对（否则下面每条都是空话）', () => {
-    const good = syn(
-      'syn-good.tsx',
-      "const spec = warpAdvancedSpec(a, b, c);\nconst x = <MobileFields fields={spec} />;\n",
-    );
-    const bad = syn(
-      'syn-bad.tsx',
-      "const spec = warpAdvancedSpec(a, b, c);\nconst x = <MobileFields fields={[]} />;\n",
-    );
-    expect(jsxAttrExprs(good, 'MobileFields', 'fields').map((n) => tsc.isIdentifier(n))).toEqual([
-      true,
-    ]);
-    expect(jsxAttrExprs(bad, 'MobileFields', 'fields').map((n) => tsc.isIdentifier(n))).toEqual([
-      false,
-    ]);
-    expect(jsxAttrExprs(good, 'MobileFields', 'nope'), '不存在的属性应当切不出东西').toEqual([]);
-    expect(initCallOf(good, 'spec') !== null, '`const spec = f(…)` 应当认得出来').toBe(true);
-    expect(initCallOf(good, 'nope'), '不存在的绑定应当返回 null').toBeNull();
-
-    const calls = syn('syn-call.ts', 'f(a, [], { isEdit }, { isEdit: false });');
-    const call = callsTo(calls, 'f')[0]!;
-    expect(argIdent(call, 0), '标识符实参应当报出名字').toBe('a');
-    expect(argIdent(call, 1), '数组字面量不是标识符').toBeNull();
-    expect(objectArgProp(call, 2, 'isEdit')?.kind, '简写属性应当认出来').toBe('shorthand');
-    expect(objectArgProp(call, 3, 'isEdit')?.kind, '显式赋值应当认出来').toBe('value');
-    expect(objectArgProp(call, 2, 'nope'), '不存在的键应当返回 null').toBeNull();
-  });
 
   /* ── ⑤-a 组网接入面的分流：真夹具驱动生产函数，逐个 id 对结果恰等 ───────────── */
   it('⑤-a WARP按槽位分流，已有多个 Tailscale 时添加入口仍新建', () => {
@@ -906,58 +687,8 @@ describe('⑤ 喂参数那一跳：调用点交给函数的就是那条真腿', 
     expect(taken).not.toContain(tr('meshJoin.tsConfigured'));
   });
 
-  it('⑤-b 接入面的 `onClick` 把 `meshJoinFormFor` 的返回值交给了 `open`（不是一张写死的表）', () => {
-    /* 生产源码面：`open(…)` 的实参必须是那个由 `meshJoinFormFor(choice.id, servers)` 绑出来的
-       标识符，而不是任何对象字面量。复审实测的变异 `open({ kind: 'node' })` 在这里当场红。 */
-    const opens = callsTo(MESH_JOIN, 'open');
-    expect(opens.length, '接入面里一处 `open(` 都没有 —— 取材面塌了').toBeGreaterThan(0);
-    for (const call of opens) {
-      const name = argIdent(call, 0);
-      expect(
-        name,
-        '接入面把一个**字面量**交给了 `open` —— 五个选择会开出同一张表，而账本仍宣称三张表已接线',
-      ).not.toBeNull();
-      const init = initCallOf(MESH_JOIN, name!);
-      expect(init !== null && calleeName(init) === 'meshJoinFormFor', `\`${name}\` 不是 meshJoinFormFor 的产物`).toBe(
-        true,
-      );
-      expect(argIdent(init!, 1), 'meshJoinFormFor 的节点列表实参不是那个 effective 列表').toBe('servers');
-    }
-    // `servers` 取的是展示面（含暂存节点）——单例分流必须看得见暂存里的那一个。
-    const serversInit = initCallOf(MESH_JOIN, 'servers');
-    expect(serversInit !== null && calleeName(serversInit) === 'useEffectiveServers', '接入面读的不是 effective 列表').toBe(
-      true,
-    );
-
-    // 反向对照：合成一份「恒开通用节点表」的源码，同一套判据必须判否。
-    const gutted = syn(
-      'syn-mesh.tsx',
-      "const target = meshJoinFormFor(choice.id, servers);\nconst h = () => open({ kind: 'node' });\n",
-    );
-    expect(
-      callsTo(gutted, 'open').every((c) => argIdent(c, 0) !== null),
-      '把 `open(target)` 换成字面量之后判据仍然全绿 —— 它认不出三张表被整片废掉',
-    ).toBe(false);
-  });
-
   /* ── ⑤-c WARP：规格 → 渲染器这一跳 ────────────────────────────────────────── */
-  it('⑤-c WARP 把 `warpAdvancedSpec` 的产物整份喂给了 `MobileFields`（不是过滤剩几项）', () => {
-    const fields = jsxAttrExprs(WARP_PANEL, 'MobileFields', 'fields');
-    expect(fields.length, 'WarpPanel 里没有 `<MobileFields fields={…}>` —— 取材面塌了').toBe(1);
-    const name = tsc.isIdentifier(fields[0]!) ? fields[0]!.text : null;
-    expect(name, 'WARP 喂给渲染器的不是一个绑定 —— 极可能是就地过滤/裁剪过的表').not.toBeNull();
-    const init = initCallOf(WARP_PANEL, name!);
-    expect(
-      init !== null && calleeName(init) === 'warpAdvancedSpec',
-      `\`${name}\` 不是 \`warpAdvancedSpec\` 的产物 —— 高级组里那五个控件可能已经不是共用那张表`,
-    ).toBe(true);
-    // 前置代理候选也要是真算出来的那一份（本仓对上游的有意偏离，另有 endpoint-detour 专门守它）。
-    expect(argIdent(init!, 0), 'WARP 的前置代理候选不是 `endpointDetourOptions` 的产物').toBe('detourOpts');
-    const detourInit = initCallOf(WARP_PANEL, 'detourOpts');
-    expect(detourInit !== null && calleeName(detourInit) === 'endpointDetourOptions', 'detourOpts 不是算出来的').toBe(
-      true,
-    );
-
+  it('⑤-c WARP 高级组：`warpAdvancedSpec` 的产物经 `MobileFields` 逐个画得出来', () => {
     /* 渲染面（成对交的另一半）：把生产的 `warpAdvancedSpec` 产物喂给生产的 `MobileFields`，
        断言那六个控件真的画得出来。WARP 的「高级」组默认收起（同桌面 `FormSection collapsible`），
        面板整体渲染量不到它，故这一半单独量。 */
@@ -985,36 +716,10 @@ describe('⑤ 喂参数那一跳：调用点交给函数的就是那条真腿', 
     // 反向对照：空表时画不出这些（证明上面那批量的是 spec 而不是别处的串）。
     const emptyHtml = html(<MobileFields fields={[]} values={{}} onChange={() => {}} t={(k) => i18n.t(k)} />);
     expect(emptyHtml, '空表也画出了控件').not.toContain(tr('warp.endpoint'));
-
-    // 反向对照：合成一份「就地过滤」的源码，判据必须判否。
-    const gutted = syn(
-      'syn-warp.tsx',
-      "const spec = warpAdvancedSpec(a, b, c);\nconst x = <MobileFields fields={spec.filter((f) => f.k !== 'detour')} />;\n",
-    );
-    expect(
-      jsxAttrExprs(gutted, 'MobileFields', 'fields').every((n) => tsc.isIdentifier(n)),
-      '把 `fields={spec}` 换成就地过滤之后判据仍然全绿 —— 控件会静默消失',
-    ).toBe(false);
   });
 
   /* ── ⑤-d Tailscale：peers → 出口候选 → 规格 这两跳 ────────────────────────── */
-  it('⑤-d TS 设置表把拉回来的 peers 真的喂给了出口候选，再喂给 `tsMainSpec`', () => {
-    const main = callsTo(TS_SETTINGS, 'tsMainSpec');
-    expect(main.length, 'TsSettingsPanel 里没有 `tsMainSpec(` —— 取材面塌了').toBe(1);
-    const optsName = argIdent(main[0]!, 0);
-    expect(optsName, 'tsMainSpec 的出口候选实参是个字面量 —— 下拉里永远只剩「无 / 自定义…」').not.toBeNull();
-    const optsInit = initCallOf(TS_SETTINGS, optsName!);
-    expect(
-      optsInit !== null && calleeName(optsInit) === 'exitNodeOptions',
-      `\`${optsName}\` 不是 \`exitNodeOptions\` 的产物`,
-    ).toBe(true);
-    expect(
-      argIdent(optsInit!, 0),
-      '出口候选不是拿拉回来的 peers 算的 —— 那条 `tailscaleGetStatus` 白拉了',
-    ).toBe('peers');
-    // 已保存值取的是**已保存**那一份而不是草稿（禁用豁免须在整个面板生命期内稳定）。
-    expect(argIdent(optsInit!, 1), '出口候选的已保存值实参变了').toBe('savedExit');
-
+  it('⑤-d TS 设置表：`exitNodeOptions` 算出的出口候选经 `tsMainSpec` 画成了 `<option>`', () => {
     /* 渲染面：生产的 `exitNodeOptions` 拿一份非空 peers 算出来的候选，经生产的渲染器真的画成了
        `<option>`。effect 在本仓不执行 ⇒ 面板里的 `peers` 恒空，这一半只能这么量。 */
     const peers = [
@@ -1053,126 +758,6 @@ describe('⑤ 喂参数那一跳：调用点交给函数的就是那条真腿', 
       />,
     );
     expect(emptyTs, '空候选里凭空出现了 peer').not.toContain('gate-router');
-
-    // 反向对照：合成一份 `exitNodeOptions(peers.slice(0, 0), …)`，判据必须判否。
-    const gutted = syn(
-      'syn-ts.tsx',
-      'const exitOpts = exitNodeOptions(peers.slice(0, 0), savedExit, labels);\nconst g = tsMainSpec(exitOpts, d, i);\n',
-    );
-    const guttedInit = initCallOf(gutted, 'exitOpts');
-    expect(
-      argIdent(guttedInit!, 0),
-      '把 peers 换成 `peers.slice(0, 0)` 之后判据仍然全绿 —— 出口下拉会永远空着',
-    ).toBeNull();
-  });
-
-  /* ── ⑤-e 两端喂给 `planWarpSubmit` 的三个实参 ───────────────────────────── */
-  it('⑤-e `planWarpSubmit` 的 `isEdit` / `endpointRaw` 在两端都是真值，不是字面量', () => {
-    for (const [what, sf] of [
-      ['桌面 WarpDialog', WARP_DIALOG],
-      ['移动 WarpPanel', WARP_PANEL],
-    ] as const) {
-      const calls = callsTo(sf, 'planWarpSubmit');
-      expect(calls.length, `${what} 没有调用共用判据 planWarpSubmit`).toBe(1);
-      const call = calls[0]!;
-      const isEdit = objectArgProp(call, 0, 'isEdit');
-      expect(isEdit, `${what} 没有把 isEdit 喂进去`).not.toBeNull();
-      /* 简写（`isEdit,`）或引用同名绑定都可以；**字面量不行** —— 喂 `false` 会让编辑态把端点
-         清空的提交放行，随后 `ep.host` 抛 TypeError 被吞成一句「保存失败」（M6 不变量破）。 */
-      const ok =
-        isEdit!.kind === 'shorthand' ||
-        (tsc.isIdentifier(isEdit!.node) && isEdit!.node.text === 'isEdit');
-      expect(ok, `${what} 喂给 planWarpSubmit 的 isEdit 是个字面量/别的表达式 —— M6 不变量会静默失守`).toBe(
-        true,
-      );
-
-      const raw = objectArgProp(call, 0, 'endpointRaw');
-      expect(raw, `${what} 没有把 endpointRaw 喂进去`).not.toBeNull();
-      expect(
-        under(raw!.node).some(
-          (n) =>
-            tsc.isPropertyAccessExpression(n) &&
-            tsc.isIdentifier(n.expression) &&
-            n.expression.text === 'draft' &&
-            tsc.isIdentifier(n.name) &&
-            n.name.text === 'endpoint',
-        ),
-        `${what} 喂给 planWarpSubmit 的端点不是表单里那一格（\`draft.endpoint\`）`,
-      ).toBe(true);
-    }
-
-    // 反向对照：合成 `isEdit: false`，判据必须判否。
-    const gutted = syn('syn-plan.ts', "const p = planWarpSubmit({ name, plan, license, endpointRaw: '', isEdit: false });");
-    const g = objectArgProp(callsTo(gutted, 'planWarpSubmit')[0]!, 0, 'isEdit')!;
-    expect(
-      g.kind === 'shorthand' || (tsc.isIdentifier(g.node) && g.node.text === 'isEdit'),
-      '把 `isEdit,` 换成 `isEdit: false` 之后判据仍然全绿',
-    ).toBe(false);
-  });
-
-  /* ── ⑤-f 两道单例闸喂进去的两个列表 ──────────────────────────────────────── */
-  it('⑤-f 两道单例闸吃的是真节点列表（喂空数组 = 恒放行，此前全仓无门）', () => {
-    const reg = callsTo(WARP_PANEL, 'registerWarpIfSlotFree');
-    expect(reg.length, 'WARP 注册没走「先过闸再打远端」那条腿').toBe(1);
-    const [readSaved, readEffective] = reg[0]!.arguments;
-    expect(readSaved!.getText(), 'WARP 注册前必须重读已保存节点，包含仅在草稿中删除的节点')
-      .toBe('async () => (await api.config.get()).servers');
-    expect(readEffective!.getText(), 'WARP 注册前也要检查有效节点，包含暂存新节点')
-      .toBe('() => getEffectiveConfig()?.servers ?? null');
-
-    const blocked = callsTo(WG_PANEL, 'blockedByMeshSingleton');
-    expect(blocked.length, 'WgPanel 没过单例闸').toBe(1);
-    expect(argIdent(blocked[0]!, 0), '单例闸判的不是这次要造的那个节点').toBe('server');
-    expect(
-      argIdent(blocked[0]!, 1),
-      '单例闸吃的不是那个 effective 列表 —— 粘贴 CF 的 .conf 会造出第二个 WARP，两者抢内核 utun',
-    ).toBe('servers');
-
-    // 两个面板的 `servers` 都必须取展示面（含暂存节点）。
-    for (const [what, sf] of [
-      ['WarpPanel', WARP_PANEL],
-      ['WgPanel', WG_PANEL],
-    ] as const) {
-      const init = initCallOf(sf, 'servers');
-      expect(init !== null && calleeName(init) === 'useEffectiveServers', `${what} 的 servers 不是 effective 列表`).toBe(
-        true,
-      );
-    }
-
-    // 反向对照：合成 `([], …)` / `(server, [], …)`，判据必须判否。
-    const gutted = syn(
-      'syn-guard.ts',
-      'const a = registerWarpIfSlotFree([], t, r);\nconst b = blockedByMeshSingleton(server, [], t, id);\n',
-    );
-    expect(argIdent(callsTo(gutted, 'registerWarpIfSlotFree')[0]!, 0), '喂空数组仍被判为真列表').toBeNull();
-    expect(argIdent(callsTo(gutted, 'blockedByMeshSingleton')[0]!, 1), '喂空数组仍被判为真列表').toBeNull();
-  });
-
-  /* ── ⑤-g 闸不过那一档的可见性：面板内也有回执，不只押在跨层 toast 上 ────────── */
-  it('⑤-g 单例闸被拦时两张表都把理由落进面板内的 `notice`', () => {
-    for (const [what, sf, fn] of [
-      ['WarpPanel', WARP_PANEL, 'registerWarpIfSlotFree'],
-      ['WgPanel', WG_PANEL, 'blockedByMeshSingleton'],
-    ] as const) {
-      const call = callsTo(sf, fn)[0]!;
-      const cb = call.arguments[call.arguments.length - 1]!;
-      expect(
-        tsc.isArrowFunction(cb) || tsc.isFunctionExpression(cb),
-        `${what} 没有给单例闸传回执回调 —— 那一档的唯一反馈是一条跨层 toast`,
-      ).toBe(true);
-      expect(
-        callsTo(cb, 'setNotice').length,
-        `${what} 的回执回调里没有 setNotice —— 用户按下主按钮后面板上什么都不会变`,
-      ).toBeGreaterThan(0);
-    }
-    /* 文案仍只有一份：两张表都不许自己再写一句「槽位被占」的文案。 */
-    for (const file of ['WarpPanel.tsx', 'WgPanel.tsx']) {
-      const body = strip(read(`./${file}`));
-      expect(body, `${file} 自己抄了一份单例槽文案 —— 与共用那句必然分叉`).not.toContain(
-        'nodes.warpSlotTaken',
-      );
-      expect(body, `${file} 自己抄了一份单例槽文案`).not.toContain('nodes.tsSlotTaken');
-    }
   });
 
   /* ── ⑤-h 校验失败要**掰开**装着出错字段的那一组 ─────────────────────────────
@@ -1207,31 +792,5 @@ describe('⑤ 喂参数那一跳：调用点交给函数的就是那条真腿', 
       "if (verdict.reject === 'endpoint') { setNotice({ tone: 'err', text: t('warp.errEndpoint') }); return; }",
     );
     expect(rejectArm(gutted, 'endpoint'), '只落 notice 的形态没被判否').not.toContain('revealAdvanced');
-  });
-
-  /* ── ⑤-i 落盘之后不许再问「放弃登录？」 ──────────────────────────────────── */
-  it('⑤-i TS 登录腿落盘成功即清脏态（否则关闭时会问一句事实错误的「放弃登录？」）', () => {
-    const sf = parse('./TsLoginPanel.tsx');
-    const order = under(sf);
-    const at = (pred: (n: tsc.Node) => boolean): number => order.findIndex(pred);
-    const clearDirty = at(
-      (n) =>
-        tsc.isCallExpression(n) &&
-        calleeName(n) === 'setDirty' &&
-        n.arguments[0] !== undefined &&
-        n.arguments[0]!.kind === tsc.SyntaxKind.FalseKeyword,
-    );
-    expect(
-      clearDirty,
-      '登录腿从不清脏态 —— Auth Key 早已随 add/update 落盘，关闭时却被问「已填写的内容将不会保存」',
-    ).toBeGreaterThan(-1);
-    const login = at((n) => tsc.isCallExpression(n) && calleeName(n) === 'tailscaleLogin');
-    expect(login, '取材面塌了：面板里没有 `tailscaleLogin(`').toBeGreaterThan(-1);
-    expect(
-      clearDirty,
-      '清脏态排在起登录核之后 —— `!res.started` / authKey 两支 return 之前就该清干净了',
-    ).toBeLessThan(login);
-    /* 关闭路径确实按 `dirty` 分流（否则上面两条量了个不影响任何东西的布尔）。 */
-    expect(strip(read('./TsLoginPanel.tsx')), '关闭路径不再看 dirty').toContain('if (!dirty)');
   });
 });

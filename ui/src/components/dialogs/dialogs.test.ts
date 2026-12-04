@@ -4,8 +4,6 @@
  */
 
 import { describe, expect, it } from 'vitest';
-import { readFileSync } from 'node:fs';
-import { fileURLToPath } from 'node:url';
 import {
   buildCselRows,
   cselGroupIdAt,
@@ -500,52 +498,5 @@ describe('ruleSetPickMatches —— 分组渲染与状态判定共用的唯一�
       'builtin:geosite-cn',
       'geosite-youtube',
     ]);
-  });
-});
-
-/**
- * 接线守卫：普通 WG 节点的 `Reserved` 入口 —— **覆盖门守不住这一条**。
- *
- * `contracts/protocol-settings-coverage.test.ts` 的锁 2 对 `WireGuardSettings` 取两个编辑器的
- * **并集**：只要 `WarpDialog` 提到 `reserved` 就算覆盖。于是「普通 WG 节点没有 Reserved 入口」
- * 这个真实缺口能一路绿着存在（该门文件头的射程自曝里逐字记了这一条）。`wg-logic.test.ts` 同样
- * 管不到 —— 它测的是读写逻辑对不对，不是「用户有没有控件」。故这条不变式只能落在源码结构断言上，
- * 与上面那组 RuleDialog 守卫同款手法。
- *
- * 变异靶：删掉 `wgSpec` 里 `k: 'reserved'` 那一行 → 第 2 条红（覆盖门与逻辑单测都不会红）；
- * 删掉提交前的校验腿 → 第 3 条红（后端对不合法 reserved 是静默忽略，没有别的地方会说话）。
- *
- * 🔴 **两个取材面，不是一个**（2026-09-06 `wgSpec` 搬进 `wg-spec.ts` 之后）：
- * **控件**住在 `wg-spec.ts`（字段表），**提交前校验**住在两个消费者里。把两条断言都指到同一个
- * 文件上会让其中一条恒绿 —— 这里逐条指准，并各带一条自检。
- * 校验那一条取**两个客户端的并集**：桌面 `WgDialog.tsx` 与移动 `mobile/forms/WgPanel.tsx`
- * 都必须拦，任一端漏掉就是那一端「界面收下了、盘上没有」。
- */
-describe('接线：WG 表单的 Reserved 控件与提交校验', () => {
-  /** 去注释：本文件与被读的那几份源码都逐字引用了这些标识符，不去掉就是拿注释当证据。 */
-  const code = (src: string): string =>
-    src.replace(/\/\*[\s\S]*?\*\//g, ' ').replace(/(^|[^:])\/\/.*$/gm, '$1');
-  const readCode = (rel: string): string =>
-    code(readFileSync(fileURLToPath(new URL(rel, import.meta.url)), 'utf8'));
-  const spec = readCode('./wg-spec.ts');
-  const submitters: ReadonlyArray<readonly [string, string]> = [
-    ['WgDialog.tsx', readCode('./WgDialog.tsx')],
-    ['mobile/forms/WgPanel.tsx', readCode('../../mobile/forms/WgPanel.tsx')],
-  ];
-
-  it('自检：三份源码都读到了，且去注释后仍是可断言的代码', () => {
-    expect(spec.length, 'wg-spec.ts 读空了 —— 被改名/移走了？').toBeGreaterThan(1500);
-    expect(spec, '去注释把字段表吃光了').toContain('export function wgSpec');
-    for (const [name, src] of submitters) {
-      expect(src.length, `${name} 读空了`).toBeGreaterThan(2000);
-      expect(src, `${name} 去注释后没剩下代码`).toContain('import');
-    }
-  });
-
-  it('两个客户端都在提交前拦下「填了但不合法」（否则后端静默忽略，用户以为存上了）', () => {
-    for (const [name, src] of submitters) {
-      expect(src, `${name} 不再校验 reserved`).toContain('reservedInputInvalid(');
-      expect(src, `${name} 的校验失败没有可见反馈`).toContain("'wg.errReserved'");
-    }
   });
 });

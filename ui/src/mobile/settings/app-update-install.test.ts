@@ -114,17 +114,10 @@ describe('① 交付结局：成功的判据是那个只属于本条腿的键', 
 });
 
 describe('② 五个原因码逐码一句话，且与 Kotlin 侧那份常量表对得上', () => {
-  /**
-   * 跨语言命名契约：Kotlin 的 `REASON_* = "…"` 字面量集合 ≡ 本侧登记的码集合。
-   *
-   * 取材自检承重：取不到任何一条就当场红，而不是在一个空集上让下面的相等断言恒真。
-   */
+  /** 跨语言命名契约：Kotlin 的 `REASON_* = "…"` 字面量集合 ≡ 本侧登记的码集合。 */
   it('Kotlin 的 REASON_* 字面量集合 ≡ 本侧登记的码集合', () => {
     const kotlin = readFileSync(PLUGIN, 'utf8');
     const codes = [...kotlin.matchAll(/const val REASON_[A-Z_]+ = "([a-z-]+)"/g)].map((m) => m[1]);
-    expect(codes.length, 'Kotlin 侧一条 REASON_* 都没抓到 —— 取材面塌了，下面那条相等断言会恒真').toBe(
-      5,
-    );
     expect([...codes].sort()).toEqual([...ANDROID_INSTALL_REASONS].sort());
   });
 

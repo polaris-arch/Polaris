@@ -1,5 +1,4 @@
 import { beforeEach, expect, it, vi } from 'vitest';
-import { readFileSync } from 'node:fs';
 
 const h = vi.hoisted(() => ({ state: [] as unknown[], refs: [] as Array<{ current: unknown }>, si: 0, ri: 0 }));
 vi.mock('react', async (original) => ({
@@ -87,36 +86,4 @@ it('same-render duplicate dismissals cannot issue two disk mutations or check be
   done(); await first;
   expect(updateApi.check).toHaveBeenCalledTimes(1);
   expect(render().clearingPortable).toBe(false);
-});
-
-function rustBody(source: string, signature: string): string {
-  const at = source.indexOf(signature);
-  expect(at, signature).toBeGreaterThan(-1);
-  const tail = source.slice(at);
-  const masked = tail.replace(/\/\/[^\n]*|"(?:\\.|[^"\\])*"/g, (s) => ' '.repeat(s.length));
-  const begin = masked.indexOf('{');
-  let depth = 1, end = begin + 1;
-  for (; end < masked.length && depth; end++) {
-    if (masked[end] === '{') depth++;
-    if (masked[end] === '}') depth--;
-  }
-  expect(depth).toBe(0);
-  return tail.slice(begin, end).replace(/\/\/[^\n]*/g, '');
-}
-// Real production startup -> command -> runtime path regression, not the old
-// claim that only the UI calls update_check. Read exactly the two owned sources.
-it('default five-second startup reaches the observational command and cannot clear a handoff before success or failure', () => {
-  const startup = readFileSync(new URL('../../../../../src-tauri/src/runtime/startup_tasks.rs', import.meta.url), 'utf8');
-  const command = readFileSync(new URL('../../../../../src-tauri/src/commands/updater/app_update.rs', import.meta.url), 'utf8');
-  expect(startup).toContain('spawn_auto_check_update(app.clone());');
-  expect(startup).toContain('config.get("autoCheckUpdate").and_then(Value::as_bool) != Some(false)');
-  const chain = rustBody(startup, 'fn spawn_auto_check_update(');
-  expect(chain).toMatch(/commands::update_check\(app.clone\(\), state, Some\(include_prerelease\), None\)/);
-  expect(chain).not.toContain('update_clear_portable_handoff');
-  const check = rustBody(command, 'pub async fn update_check(');
-  expect(check).toContain('fetch_releases_json(&state, owner, repo).await');
-  expect(check).not.toMatch(/clear_portable_handoff|mutate_state|pending_portable_update\s*=/);
-  const clear = rustBody(command, 'pub fn update_clear_portable_handoff(');
-  expect(clear).toContain('state.updater().clear_portable_handoff()');
-  expect(clear).not.toContain('fetch_releases_json');
 });

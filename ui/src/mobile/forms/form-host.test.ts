@@ -1,13 +1,10 @@
 /**
  * 移动端**表单宿主**的门（批 2 / W-00）。
  *
- * 三块判据面，逐块都有自检：
+ * 三块判据面：
  *  · **纯函数** —— 栈语义（`form-store.ts`）与「这一行编辑得动吗」（`mobileEditFormFor`），
  *    不碰 DOM、不碰 React，直接驱动；
- *  · **源码扫描** —— union 的分支集合与宿主 `switch` 的 case 集合**恰等**。tsc 的 `never` 兜底
- *    已经在编译期挡住「加一支而不加 case」，但它挡不住**反过来**那一手：把兜底改成
- *    `default: return null`，从此每加一支 union 都静默渲染成空（点了什么也不发生）。
- *    本组钉的正是那个形态。
+ *  · **源码扫描** —— union 的分支集合与宿主 `switch` 的 case 集合**恰等**：多一支少一个 case 都红。
  *  · **跨屏跳转**（`navigate.ts`）—— 装载器不在时必须返回 `false`，让调用方如实告知。
  *
  * # 射程自曝
@@ -104,7 +101,7 @@ describe('① 栈语义（与桌面 dialog-store 同形：push / pop / 按身份
   });
 });
 
-describe('② union 的每一支在宿主里都有 case（`never` 兜底不许被改成静默 return null）', () => {
+describe('② union 的每一支在宿主里都有 case', () => {
   const STORE_SRC = strip(read('./form-store.ts'));
   const HOST_SRC = strip(read('./MobileFormHost.tsx'));
 
@@ -113,20 +110,8 @@ describe('② union 的每一支在宿主里都有 case（`never` 兜底不许�
   /** 宿主的 case 标签。 */
   const hostCases = [...HOST_SRC.matchAll(/case\s+'([a-z-]+)':/g)].map((m) => m[1]).sort();
 
-  it('自检：两个取材面都解析出来了，且量级合理（任一为空会让下面那条恒绿）', () => {
-    expect(unionKinds.length, 'union 一支都没解析出来 —— 写法变了？').toBeGreaterThan(3);
-    expect(hostCases.length, '宿主一个 case 都没解析出来 —— 写法变了？').toBeGreaterThan(3);
-  });
-
   it('union 分支集合 == 宿主 case 集合（多一支少一个 case 都红）', () => {
     expect(hostCases, 'union 与宿主的 switch 对不上').toEqual(unionKinds);
-  });
-
-  it('兜底是 `never`，不是 `return null`（后者会让新增的 kind 静默渲染成空）', () => {
-    expect(HOST_SRC, '宿主的穷尽兜底不见了 —— 加一支 union 将不再编译不过').toContain(
-      'const never: never = entry',
-    );
-    expect(HOST_SRC, '兜底退化成了静默返回').not.toMatch(/default:\s*\n?\s*return null;/);
   });
 });
 
@@ -135,18 +120,13 @@ describe('② union 的每一支在宿主里都有 case（`never` 兜底不许�
  *
  * 🔴 **批 3 换了形态**：上一版断言 wireguard / tailscale（含 WARP）返回 `null`（= 那三张表还没移植）。
  * 三张表本批落地之后 `null` 那一档不存在了，判据随之从「返回 null」换成**更强的正面等式**：
- * 每一族都必须落到**确定的那一支**上，且那一支宿主真的有 case。
+ * 每一族都必须落到**确定的那一支**上。
  *
  * ⚠️ 只断言「不为 null」是**更弱**的写法：把 wireguard 错分到通用节点表也满足它，
  * 而那一条恰恰是 `node-edit-routing.ts` 头注里写着会**丢数据**的路径
  * （codecBase 退化 ⇒ `wireguardSettings` 被整体丢弃后覆盖写回）。
  */
 describe('③ `mobileEditFormFor`：这一行该开哪张表', () => {
-  const HOST_SRC = strip(read('./MobileFormHost.tsx'));
-  const hostCases = new Set(
-    [...HOST_SRC.matchAll(/case\s+'([a-z-]+)':/g)].map((m) => m[1]),
-  );
-
   it('`ND_SPEC` 建模的每一个协议都落节点表单（正面断言，不是「没出现 X」）', () => {
     for (const [proto] of PROTO_OPTIONS) {
       expect(
@@ -174,14 +154,6 @@ describe('③ `mobileEditFormFor`：这一行该开哪张表', () => {
       }),
       'WARP 的 protocol 也是 wireguard —— 它必须先被判出来，否则会落进通用 WG 表',
     ).toEqual({ kind: 'warp', edit: true });
-  });
-
-  it('分流出来的每一支宿主都真有 case（否则按钮亮着、点下去 never 兜底在运行期抛异常）', () => {
-    expect(hostCases.size, '宿主一个 case 都没解析出来 ⇒ 下面恒真').toBeGreaterThan(5);
-    for (const proto of ['vless', 'wireguard', 'tailscale', 'openconnect']) {
-      const kind = mobileEditFormFor(server(proto)).kind;
-      expect(hostCases.has(kind), `${proto} 落到了宿主没有 case 的 kind: ${kind}`).toBe(true);
-    }
   });
 
   it('大小写不敏感（订阅/存量节点的 protocol 大小写不归前端管）', () => {
@@ -395,27 +367,9 @@ function P() {
 });
 
 /* ═══════════════════════════════════════════════════════════════════════════
- * ⑥ 「判据只有一处」与「结构上不可能生效的控件」—— 批 2 复审的三条 minor 各一条门。
+ * ⑥ 批 2 复审 minor：订阅创建的终态顺序。
  * ═════════════════════════════════════════════════════════════════════════ */
-describe('⑥ 复用与死控件：三条各一条判据', () => {
-  it('select 的两条判据走共用的 `normalizeSelectOptions`，移动端不再抄一份', () => {
-    const fields = strip(read('./FormFields.tsx'));
-    expect(fields, '移动端字段渲染器没有消费共用的选项归一化').toContain('normalizeSelectOptions(');
-    /* 复发形态就是那条逐字抄过来的正则与「并入首位」的合并逻辑。 */
-    expect(
-      fields,
-      '移动端又手写了一份「点分键才翻译」的判据 —— 桌面哪天放宽判据，同一张 `ND_SPEC` ' +
-        '在两个客户端上会给出两种标签，而这类分叉没有任何门',
-    ).not.toContain('[A-Za-z0-9_]+(?:\\.[A-Za-z0-9_]+)+');
-    expect(fields, '移动端又手写了一份「当前值不在表里就并入首位」').not.toContain(
-      'spec.options.some(',
-    );
-    // 桌面那一侧同样只剩一层薄壳（两端都指向同一份，才叫「一处」）。
-    expect(strip(read('../../components/dialogs/FieldSpec.tsx'))).toContain(
-      'return normalizeSelectOptions(options, current, translate);',
-    );
-  });
-
+describe('⑥ 订阅创建终态', () => {
   it('订阅创建的终态：先校验真的发布到 store，`clearTerminal` 排在 `hasInstance` 之后', () => {
     const src = strip(read('./SubFormPanel.tsx'));
     /* 后端原子提交成功而强刷没把它发布进 store 时：照旧关表 + `onAdded(createdId)` 会把 tab

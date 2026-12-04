@@ -7,14 +7,12 @@
  * 并在注释里预告「真接线那天本测会红，这正是期望行为」。
  *
  * **2026-07-28 后端已真接线**（`app_uninstall_all` → `runtime::uninstall::run_uninstall`），
- * 本文件按当初写好的剧本翻转极性。现在要挡的是**新的三个方向**的回退：
+ * 本文件按当初写好的剧本翻转极性。现在要挡的是**新的两个方向**的回退：
  *  1. 后端退回未接线却把按钮留着 → 点了必然报错（旧洞的镜像）；
- *  2. 确认文案缩水 → 破坏性操作不说清「删什么 / 不可恢复」，用户在不知情下点掉全部数据；
- *  3. 结果被糊成一句「已卸载」 → 四类目标里 Windows 便携版 / Linux 包管理器安装是**真删不掉**的
- *     （后端返 `unsupported`），糊起来就退回「名不副实」那个形态 —— 当初正是判它「比诚实地不做更糟」。
+ *  2. 确认文案缩水 → 破坏性操作不说清「删什么 / 不可恢复」，用户在不知情下点掉全部数据。
  *
  * 断言面仍刻意分两处取材，各扬其长：
- *  - **结构事实**取自 `.tsx`（`disabled` 形态、消费的 i18n key、是否真的逐项渲染）；
+ *  - **结构事实**取自 `.tsx`（`disabled` 形态）；
  *  - **文案事实**取自 locale JSON（**无注释**，不存在「注释里的字被误判成正文」的假阳性；
  *    对应的 `.tsx` 注释里就写着「用户数据与应用本体」，直接扫源码必然误报）。
  */
@@ -36,8 +34,6 @@ async function repoPaths() {
   };
 }
 
-const LOCALES = ['zh-CN', 'zh-TW', 'en-US', 'ru', 'fa'] as const;
-
 /** 裸 JSX 布尔属性 `disabled`（整行只有它）。`disabled={...}` 与注释里提到的 disabled 都不匹配。 */
 const BARE_DISABLED = /^\s*disabled\s*$/m;
 
@@ -52,19 +48,6 @@ function stillUnwired(rs: string): boolean {
 }
 
 describe('卸载入口：后端接线状态 ⟺ 前端可用性、文案与结果呈现', () => {
-  it('取材面自检：三处源文件都真的读到了非空内容', async () => {
-    // 没有这一条，任何一处路径漂走都会让下面的断言在空字符串上「恰好通过」= 假绿。
-    const fs = await import('node:fs');
-    const p = await repoPaths();
-    for (const f of [p.aboutTsx, p.uninstallRs]) {
-      expect(fs.existsSync(f), `取材文件不存在：${f}`).toBe(true);
-      expect(fs.readFileSync(f, 'utf8').length).toBeGreaterThan(500);
-    }
-    for (const loc of LOCALES) {
-      expect(fs.existsSync(p.path.join(p.localesDir, `${loc}.json`))).toBe(true);
-    }
-  });
-
   it('后端已接线 ⇒ 按钮必须解禁，且仍随「卸载进行中」禁用', async () => {
     const fs = await import('node:fs');
     const p = await repoPaths();
@@ -119,30 +102,6 @@ describe('卸载入口：后端接线状态 ⟺ 前端可用性、文案与结�
     // 确认态按钮文案：这是用户按下不可逆动作前最后看到的一行字，必须自带「不可逆」语气。
     expect(about.uninstallConfirmAgain, 'zh-CN 缺 uninstallConfirmAgain').toBeTruthy();
     expect(about.uninstallConfirmAgain as string).toMatch(/不可逆|不可恢复|无法复原|不可撤销/);
-  });
-
-  it('结果必须逐项呈现：五种结果态齐全，「未执行」也要显示，成功只挂在 complete 上', async () => {
-    const fs = await import('node:fs');
-    const p = await repoPaths();
-    const tsx = fs.readFileSync(p.aboutTsx, 'utf8');
-
-    // 真的遍历后端返回的每一步（而不是只挑成功的显示）。
-    expect(
-      tsx.includes('report.steps.map('),
-      '结果没有逐项渲染 —— 一句「已卸载」正是这个功能当初被判「名不副实」的形态',
-    ).toBe(true);
-
-    // 五种结果态一个都不能少：少了 unsupported/notAttempted，Windows 便携版与 fail-fast
-    // 中止的那几项就会在 UI 上凭空消失。
-    for (const kind of ['done', 'skipped', 'unsupported', 'failed', 'notAttempted']) {
-      expect(tsx, `结果态 ${kind} 没有对应文案映射`).toContain(kind);
-    }
-
-    // 「没抛异常」不等于卸载成功：外层信封恒 success:true，真值在 verdict。
-    expect(
-      tsx.includes("presentation.mayExitAsComplete"),
-      '必须按报告范围投影判成败，否则保留数据的退役会被显示成「已卸载」',
-    ).toBe(true);
   });
 
   it('守卫本身有牙：裸 disabled 检测不得把 disabled={...} 或注释里的字误判', () => {

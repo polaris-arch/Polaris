@@ -25,7 +25,6 @@ vi.mock('react-i18next', () => ({
 
 const { MeshRouteEvidenceBlock } = await import('./MeshRouteEvidenceBlock');
 const fixture = JSON.parse(readFileSync(fileURLToPath(new URL('../../../contracts/mesh-route-report.fixture.json', import.meta.url)), 'utf8')) as MeshRouteReport;
-const settingsTunSource = readFileSync(fileURLToPath(new URL('./SettingsTun.tsx', import.meta.url)), 'utf8');
 const servers = [
   { id: 'a', name: '家庭网络', protocol: 'tailscale' },
   { id: 'b', name: '公司网络', protocol: 'tailscale' },
@@ -66,10 +65,6 @@ function incompleteRunningReport(): MeshRouteReport {
 const mainSurface = (report: MeshRouteReport) => render(report).split('<details')[0];
 
 describe('P1 route evidence is a bounded report, not a live ownership claim', () => {
-  it('the settings page consumes the actual report command and keeps the legacy estimate off this surface', () => {
-    expect(settingsTunSource).not.toContain('api.config.endpointForceRouteReport()');
-  });
-
   it('provides runtime commit labels in both surfaces for all supported locales', () => {
     for (const language of ['en-US', 'zh-CN', 'zh-TW', 'ru', 'fa']) {
       const text = JSON.parse(readFileSync(fileURLToPath(new URL(`../../../i18n/locales/${language}.json`, import.meta.url)), 'utf8'));

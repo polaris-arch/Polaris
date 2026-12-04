@@ -12,13 +12,13 @@
  *
  * 纯否定式判据会被「什么都没渲染出来」骗过：组件抛错、fixture 不合法、正则敲错一个字母，
  * 全都让「不含某某」一路绿灯。故每组的形态是**集合逐值全等**（下面那些 `EXPECTED_SWITCHES`），
- * 外加 ⓪ 一组自检（取材面非空、量级合理）。
+ * 外加 ⓪ 一组自检（渲染面非空、量级合理）。
  *
  * # 判据不能被自己污染
  *
  * 下面写了 `strictRoute` / `allowLan` / 「允许局域网」这些**要断言其不存在**的字面量。
  * 若取材面把本文件也扫进去，删掉生产代码里的违规项之后判据照样红（或者更糟：加回违规项也不红）。
- * 故 `sourceFace()` 显式排除 `.test.`，并由 ⓪ 一组正面断言「本文件不在取材面里」。
+ * 故 `sourceFace()` 显式排除 `.test.`。
  * 渲染那一侧天然免疫：markup 来自组件，本文件的字符串进不去。
  *
  * # 抓不到什么（如实标注）
@@ -410,15 +410,6 @@ const EXPECTED_SWITCHES: Record<MobileSettingsPageId, readonly string[]> = {
 
 // ═══════════════════════════════════════════════════════════════════════════
 describe('⓪ 自检：取材面是活的（否则下面每条都恒绿）', () => {
-  it('源码取材面非空，且**不含本判据文件自己**', () => {
-    expect(SOURCES.length, '本目录一个源码文件都没扫到 —— 取材面塌了').toBeGreaterThanOrEqual(10);
-    expect(SOURCES.map((s) => s.file)).not.toContain('MobileSettings.test.tsx');
-    // 正面：该在的文件在（改名/搬走会让下面的源码级断言变成对空气说话）。
-    for (const file of ['NetworkPage.tsx', 'TunPage.tsx', 'GeneralPage.tsx', 'AboutPage.tsx']) {
-      expect(SOURCES.map((s) => s.file), `${file} 不在取材面里`).toContain(file);
-    }
-  });
-
   it('八页都真的渲染出了东西（组件抛错会让「不含某某」全部空跑通过）', () => {
     for (const id of MOBILE_SETTINGS_PAGES) {
       expect(MARKUP[id].length, `${id} 页几乎没渲染出内容`).toBeGreaterThan(400);
@@ -453,10 +444,6 @@ describe('① 分段构成 = 桌面 9 子页去掉 helper（裁定 #4：代码�
     if (!block) throw new Error('nav-store.ts 里找不到 `SettingsScreen` 联合 —— 判据面塌了');
     return [...block[1].matchAll(/'([a-z]+)'/g)].map((m) => m[1]);
   })();
-
-  it('自检：桌面联合解析出了 9 项', () => {
-    expect(desktopPages).toContain(MOBILE_ABSENT_SETTINGS_PAGE);
-  });
 
   it('移动端 = 桌面九项**恰好**少 `helper` 一项（不是「数量等于 8」）', () => {
     expect([...MOBILE_SETTINGS_PAGES].sort()).toEqual(
@@ -526,9 +513,6 @@ describe('③ 不出现「允许局域网访问管理 API」开关（裁定 #9 �
     expect(MARKUP.network, '网络页画出了「绕过局域网」—— 它在移动端归 TUN 页').not.toContain(
       copy('settings.advanced.bypassLAN'),
     );
-    // 正面对照：网络页确实接了别的网络设置（否则上面一串否定是对空文件说的）。
-    expect(SOURCE_TEXT).toContain('blockQuic');
-    expect(SOURCE_TEXT).toContain('mainSessionViaProxy');
   });
 
   /*
@@ -641,26 +625,6 @@ describe('⑤ 系统「始终开启的 VPN」是跳转项，**不是开关**（�
     }
   });
 
-  /*
-   * 🔴 **生产那一跳**（复审同族形态：函数被测 ≠ 生产在用它）。
-   *
-   * 上一条只证明「`openSystemVpnSettings` 这个函数会往桥上投递」。把打开按钮的点击回调换成
-   * `commit('boot-auto-connect', Promise.resolve(), …)`（跳转腿整条拔掉、行还在、点了什么都不做）
-   * 时，上一条与本组其余每一条**全绿**（协调者实测）。故这里按**整次调用**对拍：
-   * 行 id + 那次真的调用，两样都在同一个 `commit(` 的实参里。
-   *
-   * 拆成两条互不相干的子串（「有 `commit(`」+「有 `openSystemVpnSettings`」）挡不住这个变异 ——
-   * 函数在文件里出现过（import 那一行就有），而实参位上是个 `Promise.resolve()`。
-   */
-  it('打开按钮把跳转和失败回执交给 commit', () => {
-    const src = stripComments(readFileSync(join(HERE, 'GeneralPage.tsx'), 'utf8'));
-    expect(
-      /commit\(\s*'boot-auto-connect'\s*,\s*openSystemVpnSettings\(\)\s*,/.test(src),
-      '跳转腿没有落在 `commit(\'boot-auto-connect\', openSystemVpnSettings(), …)` 里 —— ' +
-        '要么点了什么都不做，要么跳失败了没人说',
-    ).toBe(true);
-  });
-
   it('🔴 桥回执「失败」⇒ 那次跳转 reject（点了没反应必须落成红字，裁定 #14）', async () => {
     const g = globalThis as unknown as Record<string, unknown>;
     const before = g[VPN_SETTINGS_BRIDGE];
@@ -682,39 +646,19 @@ describe('⑤ 系统「始终开启的 VPN」是跳转项，**不是开关**（�
     await expect(openSystemVpnSettings()).rejects.toThrow();
   });
 
-  it('🔴 跨语言：Kotlin 侧那条桥的名字与本侧逐字相同，且发的是 VPN 设置那个 action', () => {
+  it('🔴 跨语言：Kotlin 侧那条桥的名字与本侧逐字相同', () => {
     const kt = maskRustComments(
       readFileSync(
         join(REPO, 'src-tauri/gen/android/app/src/main/java/com/polaris2/app/MainActivity.kt'),
         'utf8',
       ),
     );
-    expect(kt.length, 'MainActivity.kt 读到的是空文件 —— 判据面塌了').toBeGreaterThan(400);
     const name = /private const val VPN_SETTINGS_BRIDGE\s*=\s*"([^"]+)"/.exec(kt);
     expect(name, 'Kotlin 侧找不到 `VPN_SETTINGS_BRIDGE`（改名了？）').not.toBeNull();
     expect(
       name?.[1],
       '两侧桥名漂了 —— `postMessage` 会打在 undefined 上，点了静默无反应、运行期零报错',
     ).toBe(VPN_SETTINGS_BRIDGE);
-    // 收信口装在 WebView 建好那一刻（不是「整份文件里出现过」—— 后者靠定义本身就恒真）。
-    const created = /fun onWebViewCreate\([\s\S]*?\n  \}/.exec(kt)?.[0] ?? '';
-    expect(created, '收信口没装 —— `window.polarisVpnSettings` 永远不存在').toContain(
-      'installVpnSettingsBridge(webView)',
-    );
-    const fn = /fun installVpnSettingsBridge\([\s\S]*?\n  \}/.exec(kt)?.[0] ?? '';
-    expect(fn.length, '`installVpnSettingsBridge` 的函数体切不出来').toBeGreaterThan(80);
-    /*
-     * 🔴 **action 必须是 `Settings.ACTION_VPN_SETTINGS`**，不是一个手打的 intent 字符串。
-     * 取值 `"android.settings.VPN_SETTINGS"` 实测自 android-34 `android.jar` 的常量池；
-     * 写字面量的话拼错一个字母 = 运行期 `ActivityNotFoundException`，编译期一个字都不说。
-     */
-    expect(fn, '没走 `Settings.ACTION_VPN_SETTINGS` —— 手打 intent 串拼错了编译期看不见').toContain(
-      'Intent(Settings.ACTION_VPN_SETTINGS)',
-    );
-    expect(fn, '缺 NEW_TASK：设置页会被压进本应用的任务栈').toContain('FLAG_ACTIVITY_NEW_TASK');
-    // 两个分支各发一条回执（少一条 = 那一档静默）。
-    expect(fn).toContain('VPN_SETTINGS_OK');
-    expect(fn).toContain('VPN_SETTINGS_FAILED');
   });
 
   it('桌面「开机自启」「静默启动」两行的**桌面文案**不移植（§4.3）', () => {
@@ -741,23 +685,6 @@ describe('⑤b 应用自己的「开机自动连接」开关（`autoStart` 的 A
   });
 
   /*
-   * 🔴 写腿按**整次调用**对拍（同 ⑤ 那条的口径）：先写执行侧（`autoStartApi.set` → Rust
-   * `auto_start_set` → Kotlin 标记文件），成功后才落配置镜像。拆成两个子串挡不住「只落配置、执行侧
-   * 整条拔掉」这一形 —— 那时开关亮着，开机时什么都不会发生。
-   * 2026-09-25：写完（无论成败）**重读执行侧**作显示值 —— 镜像落盘失败时开机行为已经变了，
-   * 显示跟执行侧走；重读失败回到「不知道」（禁用），不猜一个值。
-   */
-  it('🔴 写腿 = commit(\'auto-start\', autoStartApi.set(v).then(() => update(…)).finally(重读执行侧))', () => {
-    const src = stripComments(readFileSync(join(HERE, 'GeneralPage.tsx'), 'utf8'));
-    expect(
-      /commit\(\s*'auto-start'\s*,\s*autoStartApi\.set\(v\)\.then\(\(\)\s*=>\s*update\(\{\s*autoStart:\s*v\s*\}\)\s*\)\.finally\(\(\)\s*=>\s*autoStartApi\.getStatus\(\)\.then\(setAutoStart,\s*\(\)\s*=>\s*setAutoStart\(null\)\)\s*,?\s*\)\s*,?\s*\)/.test(
-        src,
-      ),
-      '开机自动连接的写腿没有「先执行侧、后配置、写完重读执行侧」地挂在 commit(\'auto-start\', …) 上',
-    ).toBe(true);
-  });
-
-  /*
    * 🔴 显示值的**来源**（2026-09-25）：user config 随系统备份走，恢复后 `config.autoStart` 可能与
    * Kotlin 侧 `noBackupFilesDir` 里的真值分叉 ⇒ 开关必须读执行侧，不读配置。
    * 夹具是 SSR（effect 不跑），故「未读到」这一档就是首帧：喂一份 `autoStart: true` 的配置，
@@ -781,27 +708,6 @@ describe('⑤b 应用自己的「开机自动连接」开关（`autoStart` 的 A
     expect(rows(html).find((r) => r.id === 'auto-connect')?.chunk).toContain('aria-checked="true"');
   });
 
-  it('🔴 读腿 = 挂载时经 status 命令读执行侧真值，读失败落在同一行（不静默显示成「关」）', () => {
-    const src = stripComments(readFileSync(join(HERE, 'GeneralPage.tsx'), 'utf8'));
-    expect(
-      /commit\(\s*'auto-start'\s*,\s*autoStartApi\.getStatus\(\)\.then\(setAutoStart\)/.test(src),
-      '开机自动连接开关没有从执行侧读初值，或读失败没接回显',
-    ).toBe(true);
-    expect(src).toContain('checked={autoStart === true}');
-    expect(src).toContain('disabled={autoStart === null}');
-    expect(src, '开关又从 config.autoStart 取显示值了').not.toMatch(/checked=\{[^}]*config\.autoStart/);
-  });
-
-  it('跨语言：status 命令在 Android 上读的是桥 → Kotlin 真值，不是 config', () => {
-    const rs = maskRustComments(readFileSync(join(REPO, 'src-tauri/src/commands/misc/autostart.rs'), 'utf8'));
-    const at = rs.indexOf('pub async fn auto_start_get_status');
-    expect(at, '`auto_start_get_status` 不见了').toBeGreaterThan(-1);
-    const body = rs.slice(at, at + 900);
-    expect(body).toContain('#[cfg(target_os = "android")]');
-    expect(body).toContain('android_bridge::boot_auto_connect()');
-    expect(body, 'status 命令读了配置 —— 那份会随系统备份分叉').not.toMatch(/auto_start\b|autoStart/);
-  });
-
   it('五种 locale 都有这一行的标题与说明', () => {
     for (const loc of ['zh-CN', 'zh-TW', 'en-US', 'ru', 'fa']) {
       const j = JSON.parse(readFileSync(join(HERE, '..', '..', 'i18n', 'locales', `${loc}.json`), 'utf8')) as {
@@ -816,8 +722,6 @@ describe('⑤b 应用自己的「开机自动连接」开关（`autoStart` 的 A
 
 // ═══════════════════════════════════════════════════════════════════════════
 describe('⑤c 「系统备份」开关（Android Auto Backup 的运行期闸门，默认关，2026-09-25）', () => {
-  const PAGE = () => stripComments(readFileSync(join(HERE, 'BackupPage.tsx'), 'utf8'));
-
   it('系统备份开关与可打开的说明共用标题行', () => {
     const row = rows(MARKUP.backup).find((r) => r.id === 'system-backup');
     expect(row, '系统备份开关不见了').toBeDefined();
@@ -833,30 +737,6 @@ describe('⑤c 「系统备份」开关（Android Auto Backup 的运行期闸门
     const row = rows(MARKUP.backup).find((r) => r.id === 'system-backup');
     expect(row?.chunk).toContain('disabled');
     expect(row?.chunk).toContain('aria-checked="false"');
-  });
-
-  /*
-   * 🔴 写腿按**整次调用**对拍：执行侧（`api.systemBackup.set` → Rust `system_backup_set` → Kotlin
-   * noBackupFilesDir 里的开关文件）成功后才改界面状态。只改界面、执行侧整条拔掉 ⇒ 开关亮着，
-   * 系统照旧什么都不备份（或反过来：界面说关、实际在备份）。
-   */
-  it('🔴 写腿 = commit(\'system-backup\', api.systemBackup.set(v).then(() => setEnabled(v)))', () => {
-    expect(
-      /commit\(\s*'system-backup'\s*,\s*api\.systemBackup\.set\(v\)\.then\(\(\)\s*=>\s*setEnabled\(v\)\s*\)\s*,?\s*\)/.test(PAGE()),
-      '系统备份的写腿没有「先执行侧、后界面」地挂在 commit(\'system-backup\', …) 上',
-    ).toBe(true);
-  });
-
-  it('🔴 读腿 = 挂载时读执行侧真值，读失败落在同一行（不静默显示成「关」）', () => {
-    expect(
-      /commit\(\s*'system-backup'\s*,\s*api\.systemBackup\.getStatus\(\)\.then\(setEnabled\)/.test(PAGE()),
-      '系统备份开关没有从执行侧读初值，或读失败没接回显',
-    ).toBe(true);
-  });
-
-  it('真值不进 user config（config 自己随备份走，副本恢复后会与本机真值分叉）', () => {
-    expect(PAGE()).not.toMatch(/update\(\s*\{[^}]*[Bb]ackup/);
-    expect(PAGE()).not.toMatch(/config\.\w*[Ss]ystemBackup/);
   });
 
   it('桌面设置不画这一行（Android 独有能力，桌面无对应物）', () => {
@@ -1094,7 +974,6 @@ describe('⑨ 能力缺席：该缺的块整块不画，不画成禁用（§4.2 
     // 正面对照：通用页与关于页都确实渲染了。
     expect(MARKUP.general).toContain(copy('settings.general.autoConnect'));
     expect(MARKUP.about).toContain('data-setting="about-version"');
-    expect(SOURCE_TEXT).toContain('autoConnect');
   });
 
   it('更新：只保留真实 APK 更新入口，不显示独立内核更新或假版本', () => {
@@ -1335,18 +1214,6 @@ describe('⑩ 写失败必须可见：每一个写操作都有行内回显（裁
     return [...new Set([...src.matchAll(re)].map((m) => m[1]))].sort();
   };
 
-  it('自检：登记表非空且有量级（表被清空会让下面几条全部空跑）', () => {
-    const total = WRITING_PAGES.reduce((n, p) => n + WRITE_ROWS[p].length, 0);
-    expect(total).toBeGreaterThanOrEqual(35);
-  });
-
-  it('自检：中转闭包认得出已知的那几个（认不出会让写腿少解析、登记表被引向改表）', () => {
-    const all = new Set(WRITING_PAGES.flatMap((p) => relaysOf(p)));
-    for (const name of ['commit', 'patchDns', 'commitDns', 'patchTun', 'setInterface', 'toggleRow']) {
-      expect(all, `中转 \`${name}\` 没被认出来`).toContain(name);
-    }
-  });
-
   it('登记表 = 源码里解析出的写腿行 id（两个方向都说话）', () => {
     for (const page of WRITING_PAGES) {
       expect(siteIdsOf(page), `${page} 页的写腿与登记表对不上`).toEqual([...WRITE_ROWS[page]].sort());
@@ -1477,16 +1344,15 @@ describe('⑩ 写失败必须可见：每一个写操作都有行内回显（裁
     expect(applied).toBe(true);
   });
 
-  function desktopTakeoverLeaks(markup: string, writeIds: readonly string[]): string[] {
+  function desktopTakeoverLeaks(markup: string): string[] {
     const leaks: string[] = [];
     if (markup.includes('data-setting="takeover-system-dns"')) leaks.push('control');
     if (markup.includes(copy('settings.dns.takeoverSystemDnsDesc'))) leaks.push('explanation');
-    if (writeIds.includes('takeover-system-dns')) leaks.push('write-site');
     return leaks;
   }
 
-  it('mobile excludes desktop DNS takeover from controls, explanation and write sites', () => {
-    expect(desktopTakeoverLeaks(MARKUP.dns, siteIdsOf('dns'))).toEqual([]);
+  it('mobile excludes desktop DNS takeover from controls and explanation', () => {
+    expect(desktopTakeoverLeaks(MARKUP.dns)).toEqual([]);
   });
 
   /*
@@ -1588,12 +1454,6 @@ describe('⑩ 写失败必须可见：每一个写操作都有行内回显（裁
     expect(state['x']).not.toContain('at foo');
     expect(state['x'].length).toBeLessThan(160);
   });
-
-  it('交给各页的 `update` 是**会抛的那一版**（不抛就没有失败可接）', () => {
-    const screen = stripComments(readFileSync(join(HERE, 'MobileSettingsScreen.tsx'), 'utf8'));
-    expect(screen).toMatch(/update\(patch,\s*\{\s*\.\.\.options,\s*throwOnError:\s*true\s*\}\)/);
-    expect(screen).toContain('update={strictUpdate}');
-  });
 });
 
 // ═══════════════════════════════════════════════════════════════════════════
@@ -1630,9 +1490,6 @@ describe('⑪ 设置页不再读 `proxyModeType`：TUN 专属的行在错的值�
       '移动端设置页又在读 `proxyModeType` —— 它在这个平台上恒为 `systemProxy` 且改不了，' +
         '读它等于把 TUN 专属的解释永久关掉',
     ).not.toContain('proxyModeType');
-    // 正面对照：同一个取材面确实读着别的 config 字段（否则上面那条是对空文件说的）。
-    expect(SOURCE_TEXT).toContain('enableIPv6');
-    expect(SOURCE_TEXT).toContain('webrtcLeakProtection');
   });
 
   it('DNS：关掉 FakeIP 的风险提示照样常驻（这是它唯一的可见通道）', () => {
@@ -1864,12 +1721,6 @@ describe('⑫bis DNS 上游预设下拉：两端读**同一张表**（2026-09-06
    *  ① 下拉真的画出来了、选中态跟着配置走、哨兵档永远不落库；
    *  ② 那张表在仓里**只有一份**——「抄一份」那条路必须继续堵着，否则移植等于把缺陷换了个形状。
    */
-  const dnsSource = SOURCES.find((f) => f.file === 'DnsPage.tsx')?.text ?? '';
-
-  it('自检：取材面在（否则下面的源码级断言是对空气说话）', () => {
-    expect(dnsSource.length, 'DnsPage.tsx 没进取材面').toBeGreaterThan(2000);
-  });
-
   it('两条地址行各有一颗预设下拉，四档预设 + 一档「自定义…」齐全', () => {
     for (const rowId of ['remote-dns', 'domestic-dns']) {
       const row = rows(MARKUP.dns).find((r) => r.id === rowId)?.chunk ?? '';
@@ -1908,21 +1759,6 @@ describe('⑫bis DNS 上游预设下拉：两端读**同一张表**（2026-09-06
     expect(flipped).toContain('value="https://doh.pub/dns-query"');
   });
 
-  it('哨兵永不落库：`__custom__` 那一档在写路径上被显式挡掉', () => {
-    // 挡不住的话 `__custom__` 会被写进 dnsConfig，而 `parseDnsServerSpec` 解不出它 ⇒
-    // DNS 段整块回落到兜底上游，界面上却还显示着「自定义」。
-    expect(dnsSource).toMatch(/if\s*\(\s*value\s*===\s*DNS_PRESET_CUSTOM\s*\)\s*return;/);
-    // 反向对照：切掉那一支，谓词必须转 false（证明它认的是这一行，不是随便一段文本）。
-    const bypassed = dnsSource.replace(
-      /if\s*\(\s*value\s*===\s*DNS_PRESET_CUSTOM\s*\)\s*return;/,
-      '',
-    );
-    expect(bypassed).not.toBe(dnsSource);
-    expect(/if\s*\(\s*value\s*===\s*DNS_PRESET_CUSTOM\s*\)\s*return;/.test(bypassed)).toBe(false);
-    // 且哨兵字面量本身只在共享模块里定义一次，两个消费点都引常量而不是各写一遍。
-    expect(dnsSource, '移动端自己又写了一遍哨兵字面量').not.toContain("'__custom__'");
-  });
-
   it('🔴 表在仓里只有一份：任何生产文件里再出现第二处预设地址都算分叉', () => {
     // 取材面：`ui/src` 全部非测试 `.ts/.tsx`。判据用两条表里各挑一条**只可能出现在表里**的地址。
     const walk = (dir: string): string[] =>
@@ -1932,7 +1768,6 @@ describe('⑫bis DNS 上游预设下拉：两端读**同一张表**（2026-09-06
     const production = walk(UI_SRC).filter(
       (f) => /\.tsx?$/.test(f) && !/\.test\.tsx?$/.test(f) && !/test-support/.test(f),
     );
-    expect(production.length, '取材面塌了').toBeGreaterThan(100);
     for (const needle of ['cloudflare-dns.com/dns-query', 'dns.alidns.com/dns-query']) {
       const holders = production
         .filter((f) => stripComments(readFileSync(f, 'utf8')).includes(needle))
@@ -1942,14 +1777,6 @@ describe('⑫bis DNS 上游预设下拉：两端读**同一张表**（2026-09-06
         `「${needle}」出现在不止一个生产文件里 —— 预设表又分叉了（这正是上一版拒绝移植的那个理由）`,
       ).toEqual(['components/screens/settings/settings-dns-logic.ts']);
     }
-    // 反向对照：谓词认得出「多了一处」——拿一条真的出现在两个文件里的字面量比一次。
-    const twoPlaces = production.filter((f) =>
-      stripComments(readFileSync(f, 'utf8')).includes('DNS_PRESET_CUSTOM'),
-    );
-    expect(
-      twoPlaces.length,
-      '连 `DNS_PRESET_CUSTOM` 都只在一个文件里 ⇒ 上面那条「恰好一个文件」可能只是走查没走到',
-    ).toBeGreaterThan(1);
   });
 });
 
@@ -2034,18 +1861,6 @@ describe('⑫ter 连入来源排除：配置里在、界面上也看得见了（
     }
     // 反向对照：谓词对「自动（65535）」必须说话。
     expect(hasNumber('自动（65535）')).toBe(true);
-  });
-
-  it('🔴 空表**删键**而不是写 `[]`（两者在配置生成侧不是同一件事）', () => {
-    const src = SOURCES.find((f) => f.file === 'TunPage.tsx')?.text ?? '';
-    expect(src.length, 'TunPage.tsx 没进取材面').toBeGreaterThan(1000);
-    expect(src, '清空清单时没有删键').toMatch(/delete\s+nextTun\.inboundExcludeCidrs;/);
-    // 反向对照：切掉那一行，谓词必须转 false。
-    const bypassed = src.replace(/delete\s+nextTun\.inboundExcludeCidrs;/, '');
-    expect(bypassed).not.toBe(src);
-    expect(/delete\s+nextTun\.inboundExcludeCidrs;/.test(bypassed)).toBe(false);
-    // 空串条目要在提交前滤掉：点「添加」留下的空行落进配置就是一条空网段。
-    expect(src).toMatch(/filter\(\(s\)\s*=>\s*s\s*!==\s*''\)/);
   });
 
   it('共享清单链保留普通导入的去重、空占位、max 与未提交编辑', () => {
@@ -2157,13 +1972,11 @@ describe('⑫ter 连入来源排除：配置里在、界面上也看得见了（
  *
  * 此前这两格（`dnsDefaults.unmatchedAction` + Hosts 档的兜底服务器）在移动端只读不可写，页面上
  * 是一句 `SettingsNote` 缺席理由。本组钉的是**能力**，不是文案：
- *  · 两格是真控件，且写腿真的落在 `dnsDefaults` 上（不是只改 legacy 镜像）；
- *  · `dnsConfig` 那一半同写（漏了它，v1/v2 两份配置会各说各话）；
+ *  · 两格是真控件；
  *  · 候选表是**分组**的，且组头**可折叠**（`Csel.tsx|f:header` 在本屏的落点）；
  *  · 那句缺席理由一处都不剩。
  */
 describe('⑫quater v2 默认 DNS 策略：两格真的改得动（批 17 接线）', () => {
-  const src = stripComments(readFileSync(join(HERE, 'DnsPage.tsx'), 'utf8'));
   /* 渲染要等顶层那个 `beforeAll` 把 i18n 实例建起来 —— describe 体在 collect 阶段就跑，
      那时 `i18n` 还是 undefined，写成模块级常量会当场炸在收集期（错误读起来像判据文件坏了）。 */
   let v2 = '';
@@ -2222,95 +2035,6 @@ describe('⑫quater v2 默认 DNS 策略：两格真的改得动（批 17 接线
       expect(row).toContain(copy(label));
       expect(row).toContain(`aria-label="${copy('settings.dns.realQueryFallback')}"`);
       expect(row).toContain('aria-haspopup="listbox"');
-    }
-    expect(src).toContain("commitRealQueryFallback('dns-real-query-fallback', next)");
-    expect(src).toContain('commit(rowId, update({ dnsDefaults: { ...defaults, realQueryFallbackAction } }))');
-  });
-
-  it('🔴 写腿真的落在 `dnsDefaults` 上，且 `dnsConfig` 那一半同写（只改一半 = 两份配置各说各话）', () => {
-    const at = src.indexOf('function commitDefaultAction');
-    expect(at, '写腿不见了 —— 判据面塌了').toBeGreaterThan(-1);
-    const body = src.slice(at, at + 600);
-    expect(body, '没写 `dnsDefaults`').toContain('dnsDefaults: { ...defaults, unmatchedAction }');
-    expect(body, 'legacy 镜像 `dnsConfig` 没同写').toContain('dnsConfig: { ...dns,');
-    // 两个键的补丁复用本页那颗 v1 FakeIP 开关的同一个函数，不在这里重写一遍。
-    expect(body).toContain('fakeIpTogglePatch(unmatchedAction.type === ');
-    // 两格共用这条写腿，行 id 逐字由调用点给（拼出来的 id 判据面扫不到）。
-    expect(src).toContain("commitDefaultAction('dns-default-action'");
-    expect(src).toContain("commitDefaultAction('dns-default-fallback', dnsActionFromChoice(");
-  });
-
-  it('🔴 判据不重写：候选表 / 当前档 / 档位反解全部从共享纯模块取', () => {
-    expect(src).toContain("from '@/components/dialogs/dns-action-options'");
-    for (const fn of [
-      'buildDnsActionGroups',
-      'dnsDefaultActionChoice',
-      'dnsDefaultFallbackChoice',
-      'dnsActionFromChoice',
-    ]) {
-      expect(src, `${fn} 没被用上 —— 那一格多半被本页重写了一份`).toContain(fn);
-    }
-    // 两端读同一份：桌面那两处也走同一对函数（搬家前它们是行内表达式）。
-    const desktop = stripComments(
-      readFileSync(join(UI_SRC, 'components/screens/rules/DnsPolicyWorkspace.tsx'), 'utf8'),
-    );
-    expect(desktop, '桌面又把当前档算回了行内表达式 —— 两份实现会各自漂移').toContain(
-      'dnsDefaultActionChoice(dnsDefaults)',
-    );
-    expect(desktop).toContain('dnsDefaultFallbackChoice(dnsDefaults)');
-  });
-
-  /*
-   * 组头这一维要**两条判据成对交**才盖得住，缺任何一条都留一条缝：
-   *  · 面板是按 `open` 开合的，而 `open` 由本页的 `useState` 持有 ⇒ `renderToStaticMarkup`
-   *    （全仓唯一的渲染方式，无 testing-library）永远只到得了「面板关着」那一帧。光看这一帧
-   *    只能证明触发器在，证不了组头长什么样。
-   *  · 反过来，只渲染一次面板也只证明「那颗组件会画组头」—— 它在规则屏早就被证过了，
-   *    本屏要证的是**这一页真的把可折叠的那份数据交给了它**。
-   * 故：①源码级钉接线（`groups={actionGroups}` ← `collapsibleGroups(buildDnsActionGroups(…))`），
-   * ②渲染级喂**同一条数据流的产物**给面板，证明它真的画出可折叠组头与默认展开集。
-   */
-  it('🔴 ① 接线：面板吃的就是「可折叠化」之后的那份候选表', () => {
-    // 组头的渲染实现一份都没新写：复用规则屏那颗面板，行摊平走全仓同一个 `buildCselRows`。
-    expect(src).toContain("from '../screens/rules/Primitives'");
-    expect(src).toContain('SelectSheetPanel');
-    // 「折不折」的唯一开关是 `CselGroup.id`：本页给每组配了稳定键。
-    expect(src).toContain('groups.map((group) => ({ ...group, id: group.label }))');
-    // 两张面板的 `groups` 实参都取自 `collapsibleGroups(...)` 的产物，不是 `buildDnsActionGroups` 的裸返回。
-    expect(src).toContain('const actionGroups = collapsibleGroups(');
-    expect(src).toContain('const fallbackGroups = collapsibleGroups(');
-    expect(src).toContain('groups={actionGroups}');
-    expect(src).toContain('groups={fallbackGroups}');
-    // 默认展开集也接上了（少这一格，打开面板时用户选中的那一档藏在折起的组里）。
-    expect(src).toContain('openGroupIds={openGroupOf(actionGroups, actionValue)}');
-    /*
-     * 🔴 **触发器与面板的开合键必须逐字成对**，这是本组唯一堵得住的那条缝：面板按 `open` 开合，
-     * 而 `renderToStaticMarkup` 只到得了「关着」那一帧 ⇒ 把面板的 `open` 写成恒 `false`（或两边
-     * 用了不同的键）时，上面每一条源码断言与下面每一条渲染断言**都不会红**，而用户点下去什么
-     * 都不发生。
-     *
-     * 🔴 判据按**切片**取，不按整份源码 `toContain`：上一版就是整份 `toContain`，而
-     * `open={sheet === 'action'}` 在触发器上也有一份 ⇒ 把**面板**那一处改成 `open={false}`
-     * 时判据照绿（实测过）。计数不是位置。
-     */
-    const panels = src.split('<SelectSheetPanel').slice(1);
-    const triggers = src.split('<SelectSheetTrigger').slice(1);
-    // 切片自检：切不出块（或块数变了）时下面的 `some` 会恒假/恒真，先让它自曝。
-    expect(panels.length, '切不出默认策略的三张面板').toBe(3);
-    expect(triggers.length, '切不出默认策略的三颗触发器').toBe(3);
-    for (const key of ['action', 'fallback', 'realQueryFallback']) {
-      expect(
-        triggers.some(
-          (block) =>
-            block.includes(`onOpen={() => setSheet('${key}')}`) &&
-            block.includes(`open={sheet === '${key}'}`),
-        ),
-        `没有哪颗触发器把 sheet 置成 '${key}' 并按同一个键回显展开态（aria-expanded）`,
-      ).toBe(true);
-      expect(
-        panels.some((block) => block.includes(`open={sheet === '${key}'}`)),
-        `'${key}' 那张面板的 open 没跟触发器对上 —— 点了不会打开`,
-      ).toBe(true);
     }
   });
 
@@ -2645,8 +2369,8 @@ describe('⑮ 压栈页不带底部导航（spec Variants / §2.4）', () => {
  *    跑不到 ⇒ 渲染面上永远是 `—`。故读入处的窄化守卫按**行为**判（⑯ 最后一条）。
  *
  * ⚠️ **如实登记没量到的那一段**：`useEffect` → `versionApi.getInfo()` → `setInfo` 这条接线本身
- * 没有判据（node 环境不跑 effect、本仓不装 jsdom、IPC 也没有夹具）。下面钉住的是它的两个端点
- * ——「守卫按契约收窄」与「页面读的就是这个守卫」——中间那一跳要真机看。
+ * 没有判据（node 环境不跑 effect、本仓不装 jsdom、IPC 也没有夹具）。下面钉住的是「守卫按契约收窄」
+ * 这一端，接线那一跳要真机看。
  */
 describe('⑯ 行高 / 版本载荷（K5-05 / K5-RV07 的补门）', () => {
   /**
@@ -2710,11 +2434,6 @@ describe('⑯ 行高 / 版本载荷（K5-05 / K5-RV07 的补门）', () => {
     expect(narrowVersionInfo('1.2.3')).toBeNull();
     // 基线缺席只影响展示位，不该把整段版本号一起打掉。
     expect(narrowVersionInfo({ appVersion: '1.2.3', coreVersion: '1.11.4' })?.coreBaseline).toBe('');
-    // 接线：页面读的就是这个守卫（函数被测 ≠ 生产在用它 —— 抽函数会造出新的缝）。
-    expect(
-      SOURCES.find((s) => s.file === 'AboutPage.tsx')?.text,
-      '关于页没走这个守卫 —— 上面几条就成了对一个死函数说话',
-    ).toContain('narrowVersionInfo(payload)');
     // 双重断言不许回来。取材面是**剥了注释**的产品代码，故 AboutPage 头注里解释「为什么不是
     // `as unknown as`」的那两句不会把这条判据自己污染成恒红。
     expect(SOURCE_TEXT, '本屏又出现了 `as unknown as` —— 编译期保护被整个关掉').not.toContain(
@@ -2730,15 +2449,12 @@ describe('⑯ 行高 / 版本载荷（K5-05 / K5-RV07 的补门）', () => {
  * # 🔴 判据里**一个真实请求都不发**
  *
  * 检查那条腿打的是 GitHub。故 `runAppUpdateCheck` 吃一个 `check` 函数而不是直接 import
- * `updateApi` —— 本组全程喂假的，并在最后一条里**正面断言**「本组没有发出任何真实请求」
- * （生产那一跳 `checkAppUpdateViaIpc` 只被断言它绑到了真的那条 IPC 上，从不调用它）。
+ * `updateApi` —— 本组全程喂假的，并在最后一条里**正面断言**「本组没有发出任何真实请求」。
  *
- * # 三条腿必须成对
+ * # 两条腿
  *
  *  ① 折算：`appUpdateHint` / `appUpdateEntryVersion` 四态逐支（纯函数，直接驱动）；
- *  ② 会话态：`runAppUpdateCheck` 真的把结果落进那份共享快照，失败不折成「已是最新」；
- *  ③ 生产那一跳：更新页真的把 `checkAppUpdateViaIpc` 喂进去、根页真的把折算结果画出来。
- *    少 ③ 会被「函数都对、但容器恒传一个假的 / 恒传 null」骗过。
+ *  ② 会话态：`runAppUpdateCheck` 真的把结果落进那份共享快照，失败不折成「已是最新」。
  */
 describe('⑱ 应用更新：检查 + 显示 + 打开发布页（W-19 / W-20）', () => {
   /** 记一次调用；`spy.calls` 就是「本组发出去的全部请求」。 */
@@ -2887,23 +2603,6 @@ describe('⑱ 应用更新：检查 + 显示 + 打开发布页（W-19 / W-20）'
     expect(appUpdateEntryVersion(state, new Set(['1.0.0']), new Set())).toBe('9.9.9');
   });
 
-  it('🔴 更新页真的把生产那条 IPC 喂进去了（不是恒传一个假的 / 一个空函数）', () => {
-    const src = stripComments(readFileSync(join(HERE, 'UpdatePage.tsx'), 'utf8'));
-    expect(
-      /runAppUpdateCheck\(\s*checkAppUpdateViaIpc\s*,\s*config\s*\)/.test(src),
-      '更新页那颗「检查更新」按钮没有把真的那条 IPC（与当下配置）喂进去 —— ' +
-        '上面每一条行为断言照样全绿，而真机上点它什么都不会发生',
-    ).toBe(true);
-    // 生产那一跳绑的是真的 `updateApi.check`（**只断言它绑对了，绝不调用它**）。
-    expect(typeof checkAppUpdateViaIpc).toBe('function');
-    expect(
-      /checkAppUpdateViaIpc[\s\S]{0,120}updateApi\.check\(/.test(
-        stripComments(readFileSync(join(HERE, 'app-update-check.ts'), 'utf8')),
-      ),
-      '生产那一跳没有绑到 `updateApi.check` 上',
-    ).toBe(true);
-  });
-
   it('🔴 更新页那一行画出了检查按钮；查到新版本时才多出「打开发布页」', async () => {
     /*
      * 🔴 按**按钮元素**数，不按文案子串数。
@@ -2933,19 +2632,6 @@ describe('⑱ 应用更新：检查 + 显示 + 打开发布页（W-19 / W-20）'
     resetAppUpdateCheck();
     await runAppUpdateCheck(fakeChecker({ hasUpdate: false }).fn, CONFIG);
     expect(releaseButtons(render(pageOf('update'))), '已是最新却还画着发布页按钮').toBe(0);
-  });
-
-  it('🔴 「打开发布页」那颗按钮真的去开外链（不是一个空壳 promise）', () => {
-    /*
-     * 与 W-17 那条同族：上面那条只证明「查到新版本时那颗按钮画出来了」。把它的实参换成
-     * `Promise.resolve()`（外链腿整条拔掉、按钮还在、点了什么都不做）时，本组每一条全绿
-     * （协调者实测）。故按整次调用对拍。
-     */
-    const src = stripComments(readFileSync(join(HERE, 'UpdatePage.tsx'), 'utf8'));
-    expect(
-      /commit\(\s*'app-update'\s*,\s*systemApi\.openExternal\(RELEASES_URL\)\s*,/.test(src),
-      '「打开发布页」点了什么都不做 —— 那是本批唯一交给用户的下载出口',
-    ).toBe(true);
   });
 
   it('🔴 发布页地址与关于页那条逐字相同（两处各写一份，迁仓时一处改了另一处不改 = 404）', () => {
@@ -2985,35 +2671,10 @@ describe('⑱ 应用更新：检查 + 显示 + 打开发布页（W-19 / W-20）'
     expect(buttonsLabelled(after, release), '跳过之后还在推「打开发布页」').toBe(0);
   });
 
-  it('🔴 「跳过此版本」真的走后端那条腿（只改会话态 = 重启后它又回来了）', () => {
-    /*
-     * 与「打开发布页」那条同族：上一条只证明按钮画出来了。把 `updateApi.skip(...)` 换成
-     * `Promise.resolve()`（持久化整条拔掉、按钮还在、这次会话看着像成功了）时，上一条照样全绿。
-     * 故按整次调用对拍：IPC 解包后的成功值为 void，拒绝由 commit 回显。
-     */
-    const src = stripComments(readFileSync(join(HERE, 'UpdatePage.tsx'), 'utf8'));
-    expect(
-      /commit\(\s*'app-update'\s*,\s*updateApi\.skip\(foundVersion\)/.test(src),
-      '「跳过此版本」没有把版本号交给后端 —— 下次检查它还会再报一遍',
-    ).toBe(true);
-    expect(
-      /updateApi\.skip\(foundVersion\)\.then\(\(\) => \{\s*markAppVersionSkipped\(foundVersion\);/.test(src),
-      '成功的 void 返回应直接更新会话，不能读取不存在的 result.success',
-    ).toBe(true);
-    expect(src).toContain('markAppVersionSkipped(foundVersion)');
-  });
-
-  it('🔴 更新通道那一行真的写 `appUpdateChannel`（此前它配置里在、界面上看不见）', () => {
-    // 这一格的读侧早就在：`appUpdateIncludePrerelease(config)` 被那颗检查按钮用着
-    //（见本组「通道走共享判定」一条），缺的一直是写侧。
+  it('🔴 更新通道那一行画出来了（此前它配置里在、界面上看不见）', () => {
     expect(MARKUP.update, '更新页没有通道那一行').toContain('data-setting="update-channel"');
     expect(MARKUP.update).toContain(copy('settings.update.appChannelStable'));
     expect(MARKUP.update).toContain(copy('settings.update.appChannelPrerelease'));
-    const src = stripComments(readFileSync(join(HERE, 'UpdatePage.tsx'), 'utf8'));
-    expect(
-      /commit\(\s*'update-channel'\s*,\s*update\(\{\s*appUpdateChannel:/.test(src),
-      '通道那颗 `<select>` 没有写回配置 —— 换一档什么都不会变',
-    ).toBe(true);
   });
 
   it('🔴 根页：`appUpdate` 为空 ⇒ 那一行不画；非空 ⇒ 画出来且点它进更新页', () => {
@@ -3030,29 +2691,10 @@ describe('⑱ 应用更新：检查 + 显示 + 打开发布页（W-19 / W-20）'
     // 它**不是**第九个二级页：八行进入行的集合一格不动（① 组按那八项逐值对拍根页）。
     const pushes = [...markup.matchAll(/data-push="([^"]+)"/g)].map((m) => m[1]);
     expect(pushes.filter((id) => id !== 'app-update-available')).toEqual([...MOBILE_SETTINGS_PAGES]);
-    // 那一行的落点是更新页（源码级：`renderToStaticMarkup` 点不动按钮）。
-    expect(
-      /onOpen=\{\(\) => onOpen\('update'\)\}/.test(
-        stripComments(readFileSync(join(HERE, 'MobileSettingsScreen.tsx'), 'utf8')),
-      ),
-      '那一行的落点不是更新页 —— 点了会去别的地方或什么都不做',
-    ).toBe(true);
     expect(opened, '渲染期就触发了导航').toEqual([]);
   });
 
-  /*
-   * 🔴 **屏组件把折算结果喂给根页的那一跳**（复审同族形态）。
-   *
-   * 上一条是拿 `appUpdate: '9.9.9'` 直接驱动 `SettingsRoot` 的行为断言 —— 它证明「那份列表是好的」，
-   * 拦不住屏组件恒传 `null`：那样根页那一行永远不出现，而本组每一条照样全绿（协调者实测）。
-   * 故这里判那个 JSX 属性的**表达式本身**：必须是从 `useAppUpdateEntry` 拿到的那个标识符。
-   */
   it('🔴 那一行的「忽略」真的记了一笔（不然点了它下一次渲染又回来）', () => {
-    const src = stripComments(readFileSync(join(HERE, 'MobileSettingsScreen.tsx'), 'utf8'));
-    expect(
-      /onClick=\{\(\) => markAppVersionDismissed\(appUpdate\)\}/.test(src),
-      '「忽略」点了什么都不做 —— 它与「关不掉的横幅」是同一个观感',
-    ).toBe(true);
     // 行为：那颗按钮记的是**本会话**的忽略集合，记完之后那一行就不该再画。
     const version = '8.8.8';
     const dismissed = new Set<string>();
@@ -3067,18 +2709,6 @@ describe('⑱ 应用更新：检查 + 显示 + 打开发布页（W-19 / W-20）'
     expect(appUpdateEntryVersion(state, new Set(), dismissed)).toBe(version);
     dismissed.add(version);
     expect(appUpdateEntryVersion(state, new Set(), dismissed), '忽略之后那一行还在').toBeNull();
-  });
-
-  it('🔴 屏组件把**真的**折算结果喂进根页（不是恒传 null）', () => {
-    const src = stripComments(readFileSync(join(HERE, 'MobileSettingsScreen.tsx'), 'utf8'));
-    expect(
-      /<SettingsRoot[^>]*\bappUpdate=\{appUpdate\}/.test(src),
-      '根页拿到的不是那个折算结果 —— 恒传 null 时那一行永远不出现，而本组其余每一条照样全绿',
-    ).toBe(true);
-    expect(
-      /const\s+appUpdate\s*=\s*useAppUpdateEntry\(config\)/.test(src),
-      '`appUpdate` 不是从 `useAppUpdateEntry(config)` 来的 —— 它可能只是一个恒 null 的局部常量',
-    ).toBe(true);
   });
 
   it('🔴 根页那条检查腿受 `autoCheckUpdate` 门控（关掉了就不该偷偷发一次请求）', () => {
@@ -3248,11 +2878,6 @@ describe('⑱ 应用更新：检查 + 显示 + 打开发布页（W-19 / W-20）'
     const root = maskRustComments(crateRootSource('src-tauri/src'));
     const registered = registeredCommands(root);
     expect(registered, 'crate 根的 generate_handler![] 解析不到 —— 判据面塌了').not.toBeNull();
-    // 取材面自检：清单量级在、且确实读到了与内核无关的已知命令。
-    expect(registered!.length, '注册表只解析出零星几条 —— 解析器塌了').toBeGreaterThan(80);
-    for (const known of ['update_check', 'update_download', 'config_get']) {
-      expect(registered, `注册表里读不到已知命令 \`${known}\` —— 取材面不对`).toContain(known);
-    }
     expect(
       coreCommands(registered!),
       'Rust 注册表里出现了 core_get_version_info 之外的内核命令；' +

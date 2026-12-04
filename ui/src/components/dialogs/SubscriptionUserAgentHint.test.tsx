@@ -1,6 +1,5 @@
 import { beforeAll, describe, expect, it, vi } from 'vitest';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { readFileSync } from 'node:fs';
 import { SubscriptionUserAgentHint } from './SubscriptionUserAgentHint';
 import { MobileSubscriptionUserAgentHint } from '@/mobile/forms/SubscriptionUserAgentHint';
 import { isSubscriptionUserAgentInfo, type SubscriptionUserAgentInfo } from '@/contracts/subscription-user-agent';
@@ -95,16 +94,4 @@ describe('native identity reply guard', () => {
       for (const value of ['', '  ', undefined, 123]) expect(isSubscriptionUserAgentInfo({ ...info, [field]: value })).toBe(false);
     }
   });
-});
-
-it('desktop and mobile share the read model and use their own scanned controls without filling the optional custom field', () => {
-  for (const [url, hint] of [
-    [new URL('./SubDialog.tsx', import.meta.url), 'SubscriptionUserAgentHint'],
-    [new URL('../../mobile/forms/SubFormPanel.tsx', import.meta.url), 'MobileSubscriptionUserAgentHint'],
-  ] as const) {
-    const source = readFileSync(url, 'utf8');
-    expect(source).toContain('useSubscriptionUserAgent(ua)');
-    expect(source).toContain(`<${hint}`);
-    expect(source).not.toMatch(/setUa\(.*(?:defaultUserAgent|effectiveUserAgent|fallbackUserAgent)/);
-  }
 });

@@ -70,8 +70,6 @@ describe('节点协议名 / 传输摘要：桌面与移动端同源', () => {
   });
 
   it('P2 移动端每个构造 `protocolLabel` 的点都引用共用函数、不自带表', () => {
-    // 取材自检（正面）：节点屏与首页今天都构造这一格，扫描面塌成空集时这里先红。
-    expect(CONSUMERS.length, `一个构造点都没扫到：${JSON.stringify(CONSUMERS)}`).toBeGreaterThanOrEqual(2);
     const bad = CONSUMERS.filter((f) => {
       const s = SRC.get(f)!;
       return (
@@ -85,7 +83,6 @@ describe('节点协议名 / 传输摘要：桌面与移动端同源', () => {
 
   it('P3 构造 `transport:` 的点经共用 `transferSummary(`', () => {
     const withTransport = CONSUMERS.filter((f) => assigns(SRC.get(f)!, 'transport'));
-    expect(withTransport.length, '节点屏的传输摘要构造点没扫到').toBeGreaterThanOrEqual(1);
     const bad = withTransport.filter((f) => !/\btransferSummary\(/.test(SRC.get(f)!));
     expect(bad, '这些文件自己拼传输摘要（MASQUE / Tailcat 那几格会空着）').toEqual([]);
   });

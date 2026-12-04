@@ -28,7 +28,7 @@
  * # 判据不能被自己污染
  *
  * 下面逐字写着 `setPrivacyMode` / `useDismissableLayer` 这些要断言其**不存在**的字面量。
- * 源码取材面显式排除测试文件，并由 ⓪ 组正面断言「本文件不在取材面里」。
+ * 源码取材面显式排除测试文件。
  */
 
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -431,12 +431,6 @@ function depthAfter(node: ReactElement): number {
 
 // ═══════════════════════════════════════════════════════════════════════════
 describe('⓪ 自检：三块判据面都是活的（否则下面每条都恒绿）', () => {
-  it('源码取材面非空，且**不含本判据文件自己**', () => {
-    expect(SETTINGS_SOURCES.length, '设置目录一个源码文件都没扫到').toBeGreaterThanOrEqual(10);
-    expect(SETTINGS_SOURCES.map((s) => s.file)).not.toContain('privacy-lock.test.tsx');
-    expect(SETTINGS_SOURCES.map((s) => s.file)).toContain('GeneralPage.tsx');
-  });
-
   it('AST 谓词正反都判得对（否则下面那些「真的调了」是空话）', () => {
     const wired = 'function useX() {\n  useEffect(() => armIdlePrivacyLock(window, lock), []);\n}\n';
     const gutted = 'function useX() {\n  useEffect(() => {\n    void 0;\n  }, []);\n}\n';

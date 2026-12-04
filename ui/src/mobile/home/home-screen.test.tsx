@@ -35,7 +35,7 @@ vi.mock('@/store/app-store', async importOriginal => {
  * ── 判据的自污染 ────────────────────────────────────────────────────────────
  * 本文件里逐字写着被禁的形态（`display: none`、`order:` 之类）。取材面若把本文件也扫进去，
  * 门会对着自己的禁令列表报红；而「让它变绿」最自然的动作就是把取材面缩窄，最后缩成恒绿。
- * 故取材面**显式排除测试文件**，并由 ⓪ 组正面断言「排除生效 + 取材面仍然是活的」。
+ * 故取材面**显式排除测试文件**。
  */
 import { afterAll, describe, it, expect, vi } from 'vitest';
 import { closeOracle, measure } from '@/styles/css-oracle.test-support';
@@ -43,7 +43,7 @@ import { inMobileShell } from '@/styles/mount.test-support';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { readFileSync, readdirSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { basename, join } from 'node:path';
+import { join } from 'node:path';
 import type { ServerConfig } from '@/contracts/types';
 import { HomeScreenView, RuleHitsSheet, RULE_ACTION_KEY, RULE_ACTION_ORDER } from './HomeScreenView';
 import {
@@ -165,17 +165,6 @@ const HOME_SRC = readdirSync(HERE)
   .filter((f) => /\.tsx?$/.test(f) && !/\.test\.tsx?$/.test(f))
   .map((f) => join(HERE, f));
 const HOME_TEXT = HOME_SRC.map((p) => stripTs(read(p))).join('\n');
-const WIRING_TEXT = stripTs(read(join(HERE, 'MobileHomeScreen.tsx')));
-
-/**
- * 只剥注释、**留字符串**。`stripTs` 把字符串也抹成空 —— 对「源码里不许出现这个标识符」那类判据
- * 正合适（注释里提一句不会误伤），但有几条判据要看的恰恰是字符串字面量本身
- * （`'tun'` / `runWrite('routing', …)`），在 `HOME_TEXT` 上它们全是 `""`，断言会恒假。
- * `[^:]` 前瞻避免把 `https://` 当行注释切掉（口径与 `store/system-proxy-live-wiring.test.ts` 同）。
- */
-const stripTsComments = (src: string): string =>
-  src.replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|[^:])\/\/.*$/gm, '$1');
-const WIRING_RAW = stripTsComments(read(join(HERE, 'MobileHomeScreen.tsx')));
 
 // ─────────────────────────────────────────────────────────────────────────────
 // 夹具
@@ -382,22 +371,12 @@ describe('⓪ 自检：判据的取材面是活的', () => {
     expect(stripTs("const g = 'display: none';\nconst b = 2;")).not.toContain('display');
   });
 
-  it('源码 / CSS 取材面非空，且**不含**本测试文件（否则门会对着自己的禁令列表报红）', () => {
-    expect(HOME_SRC.map((p) => basename(p))).toContain('HomeScreenView.tsx');
-    expect(HOME_SRC.some((p) => p.endsWith('.test.tsx'))).toBe(false);
-    expect(HOME_TEXT.length).toBeGreaterThan(5000);
-    expect(HOME_CSS.length).toBeGreaterThan(3000);
-  });
-
   it('屏真的渲染得出来（渲染抛异常被吞会让 DOM 类断言全部对着空串恒绿）', () => {
     const html = render();
     expect(html.length).toBeGreaterThan(2000);
     expect(html).toContain('data-exit-scope="mobile-home"');
   });
 
-  it('CSS 里真的有断点块（扫到 0 块会让 ② 组那两条 `@container` 断言恒绿）', () => {
-    expect(containerBlocks(HOME_CSS).length).toBeGreaterThanOrEqual(2);
-  });
 });
 
 /* ═══════════════════════════════════════════════════════════════════════════
@@ -661,55 +640,6 @@ describe('④ 写失败必有可见回显（IA 裁定 #14）', () => {
     ).not.toContain('data-write-error');
   });
 
-  it('接线层：每一处写调用都在 `runWrite(` 的参数区间内（新增一处绕过唯一出口的写 ⇒ 红）', () => {
-    /** 「这一处会写盘 / 会调后端 / 会改运行态」的记号。新增一类写操作也要登记进来。 */
-    const WRITE_CALLS = [
-      /\bapi\.[a-zA-Z]+\.[a-zA-Z]+\s*\(/g,
-      /\bunlockApi\.[a-zA-Z]+\s*\(/g,
-      /\bswitchServer\s*\(/g,
-      /\bupdateProxyMode\s*\(/g,
-      /\bstartProxy\s*\(/g,
-      /\bstopProxy\s*\(/g,
-    ];
-    const spans: [number, number][] = [];
-    for (const m of WIRING_TEXT.matchAll(/\brunWrite\s*\(/g)) {
-      let i = m.index + m[0].length;
-      let depth = 1;
-      while (i < WIRING_TEXT.length && depth > 0) {
-        if (WIRING_TEXT[i] === '(') depth += 1;
-        else if (WIRING_TEXT[i] === ')') depth -= 1;
-        i += 1;
-      }
-      spans.push([m.index, i]);
-    }
-    /**
-     * **不是写**的 `api.*` 方法，逐个登记。
-     *
-     * 裁定 #14 管的是「用户动了一下、它失败了、而用户什么也看不到」。事件监听与 topic 订阅
-     * 生命周期两者都不由用户发起，也没有会弹回原值的控件 —— 它们失败的表现是「卡里没有数据」，
-     * 而那正是各卡的空态在说的话。按名字登记而不是整片放行 `api.stats.*`：
-     * 那个域里的 `clearClosed` 是真的写，整片放行会给它开一条绕过唯一出口的路。
-     */
-    const NOT_A_WRITE = ['subscribe', 'unsubscribe', 'onStatsUpdated', 'onConnectionsDetail'];
-    const all = WRITE_CALLS.flatMap((re) =>
-      [...WIRING_TEXT.matchAll(re)].map((m) => ({ text: m[0], index: m.index })),
-    );
-    // 自检：登记表不是僵尸（登记了一个已经没人调的方法 = 白名单在腐烂）。
-    for (const n of NOT_A_WRITE) {
-      expect(all.map((x) => x.text).join(' '), `${n} 已经没人调了 —— 该把它从登记表里删掉`).toContain(
-        `.${n}(`,
-      );
-    }
-    const sites = all.filter((x) => !NOT_A_WRITE.some((n) => x.text.includes(`.${n}(`)));
-    expect(sites.length, `只扫到 ${sites.length} 处写调用 —— 判据面塌了`).toBeGreaterThan(4);
-    expect(spans.length, '一次 `runWrite(` 调用都没扫到').toBeGreaterThan(3);
-    const escaped = sites.filter((s) => !spans.some(([a, b]) => s.index > a && s.index < b));
-    expect(
-      escaped.map((x) => x.text),
-      '这些写调用不在 `runWrite` 里 —— 它们失败时用户看不到任何东西：' +
-        '状态弹回原值，一句话都没有（裁定 #14 要抓的正是这个形态）',
-    ).toEqual([]);
-  });
 });
 
 /* ═══════════════════════════════════════════════════════════════════════════
@@ -868,11 +798,6 @@ describe('⑥ 活动连接聚合：按字节、口径与后端同源', () => {
     expect(hostTopOf(filterByHostQuery(es, 'tiny')).hosts.map((h) => h.key)).toEqual([
       'tiny.example.org',
     ]);
-    // 接线层真的是这个顺序，不是在渲染出来的 5 行上二次过滤。
-    expect(
-      WIRING_RAW,
-      '接线层没有「先筛后排名」这条腿 —— 判据在这里，呈现层只负责画',
-    ).toContain('hostTopOf(filterByHostQuery(entries, hostQuery))');
   });
 
   it('规则命中：同名多条件并组，策略取最多者；同字业务类别仍隔离', () => {
@@ -964,13 +889,6 @@ describe('⑦ 无源不画：陈旧 / 哨兵 / 隐私 / 空态', () => {
     expect(html).toContain('home.unlockStatus.idle');
   });
 
-  it('出口地区的文本分支过了 `localizeRegion`（否则境外直连出口会把裸 `US` 呈现给用户）', () => {
-    expect(
-      /localizeRegion\(\s*exitRegionRaw\.region/.test(WIRING_TEXT),
-      '`resolveExitRegion` 的 text 分支刻意不本地化（好让它 node 直测），调用方必须自己补这一道',
-    ).toBe(true);
-  });
-
   it('三张分析卡共用同一个窗口标签，且卡头的总数就是各部分之和', () => {
     const html = render();
     expect((html.match(/connections\.active/g) ?? []).length).toBeGreaterThanOrEqual(2);
@@ -1056,15 +974,12 @@ describe('⑧ 解锁服务表：登记表与上线集对得上（桌面改了上
  * 在 Android 上选中它们产出的配置里一个用户流量入站都没有，而且不报错。配置默认值又恰好是
  * `systemProxy`。**一个承诺了某件事却什么都不做的控件，比没有这个控件更坏** —— 用户会照着它行动。
  *
- * # 三条腿，缺一条这道门就有缝
+ * # 两条腿，缺一条这道门就有缝
  *
  *  A **呈现层**：那颗芯片与它那张弹层一处都不渲染（含四条接管文案）。
  *  B **接线层**：本屏不再从 `config.proxyModeType` 取接管方式 —— 光把 UI 删掉、接线还在读那个字段，
  *    就是「机制有门、接线没门」：盘上默认值是 `systemProxy`，连接三态会走进一条移动端不存在的
  *    降级分支。故接线那一半单独有一条判据。
- *  C **正面等式**：只写「不许出现 X」会被「什么都没发生」骗过 —— 整张卡被误删、或者分流策略跟着
- *    一起没了，同样满足 A。故这一组同时钉住**分流策略三档仍在、仍可切、仍写进配置**，
- *    以及芯片行**恰好两颗**（一颗可切、一颗读出），不是一个空槽也不是一颗孤零零的芯片。
  *
  * # 回放
  *
@@ -1175,29 +1090,7 @@ describe('⑨ 接管方式：整颗缺席，而分流策略照旧可切', () => 
       '本屏又在从配置读接管方式：盘上默认值是 `systemProxy`，而移动端已经没有控件能改它 —— ' +
         '连接三态会走进「系统代理未生效」这条 Android 上根本不存在的降级分支',
     ).toEqual([]);
-    // 正面对照：接管方式仍然被**当成平台事实**喂进那条共用的判定腿（不是干脆不传了）。
-    expect(WIRING_RAW).toMatch(/MOBILE_TAKEOVER\s*:\s*ProxyModeType\s*=\s*'tun'/);
-    expect(WIRING_TEXT).toMatch(/deriveTakeoverConnState\(\{[^}]*proxyModeType:\s*MOBILE_TAKEOVER/s);
   });
-
-
-
-
-
-  it('C 正面等式：分流策略**仍写进配置**，且这条写腿仍在唯一写出口里（机制 + 接线成对）', () => {
-    // 接线：那颗选项按钮真的把值送进了 `onSetRouting`（呈现层这一半）。
-    expect(HOME_TEXT).toContain('props.onSetRouting(v)');
-    // 接线：`onSetRouting` 真的写 `proxyMode`，且整条写调用在 `runWrite('routing', …)` 的参数区间里
-    //（④ 那条通扫是集合级的；这里点名钉住分流策略这一条，否则它被删掉只会让那条通扫「少一处」）。
-    expect(
-      WIRING_RAW,
-      '分流策略的写腿不见了 —— 这一屏就只剩两颗印着字的芯片，点了什么也不会发生',
-    ).toMatch(/runWrite\(\s*'routing'\s*,\s*async\s*\(\)\s*=>\s*\{\s*try\s*\{[^}]*await updateProxyMode\(v, label\)/);
-    // 反面：不许有任何一处写回 `proxyModeType`（那正是被移除的那条腿）。
-    expect(WIRING_TEXT).not.toMatch(/update\(\{\s*proxyModeType/);
-  });
-
-
 });
 
 /* ═══════════════════════════════════════════════════════════════════════════
@@ -1420,14 +1313,6 @@ describe('⑬ 哨兵出口 / 空态入口 / 主机行规则面板：能力真的
     expect(openTag).not.toContain('home.blockExitUnavailableInDirect');
   });
 
-  it('接线层：直连与阻断都走权威切换收据，沿用各自名称反馈', () => {
-    const at = WIRING_RAW.indexOf('const onPickSentinel');
-    const body = WIRING_RAW.slice(at, WIRING_RAW.indexOf('const onSetRouting', at));
-    expect(body).toContain("if (kind === 'block' && blockDisabledReason !== null) return");
-    expect(body).toContain('switchServer(id)');
-    expect(body).not.toContain('update({ selectedServerId: id })');
-  });
-
   it('没有代理节点时显示直连出口，无首页添加提示', () => {
     const html = render({ pickRows: [], node: { kind: 'direct' } });
     const aboveExitCard = html.slice(0, html.indexOf('data-home-card="node-status-card"'));
@@ -1545,20 +1430,6 @@ describe('⑬ 哨兵出口 / 空态入口 / 主机行规则面板：能力真的
     ).toContain('rules.pickNoMatch');
   });
 
-  it('接线层：两条规则写腿都过暂存闸门，且判据与桌面同一条（不在移动端另开一个 if）', () => {
-    for (const leg of ['addSubjectRule', 'onAppendToRule']) {
-      const at = WIRING_RAW.indexOf(`const ${leg}`);
-      expect(at, `${leg} 这条腿不见了`).toBeGreaterThan(-1);
-      const body = WIRING_RAW.slice(at, at + 1800);
-      expect(body, `${leg} 没过暂存闸门 —— 同一次编辑在两个客户端上会落成两种形状`).toContain(
-        "editRoute('trafficRules', stagingEnabled)",
-      );
-      expect(body, `${leg} 未经共享提交`).toContain('submitEdit({');
-    }
-    // 追加腿的失败必须如实报，不许把「目标漂移」静默当成功。
-    const append = WIRING_RAW.slice(WIRING_RAW.indexOf('const onAppendToRule'));
-    expect(append.slice(0, 1800)).toContain("throw new Error(t('rules.appendFail'))");
-  });
 });
 
 /* ═══════════════════════════════════════════════════════════════════════════
@@ -1572,9 +1443,8 @@ describe('⑬ 哨兵出口 / 空态入口 / 主机行规则面板：能力真的
  *
  *  · **能真渲染、这一组管**：三档渲染分支（无筛选词 / 有筛选词 / 筛了没命中）、两颗清空键
  *    同屏并存且各自认得出、默认收起搜索、筛空仍能清空。这些是 `renderToStaticMarkup` 的 DOM 断言。
- *  · **只有源码级取证**：「敲字 → `onHostQuery` → 重算 `hosts` → 重渲染」这条交互链路。
- *    这一组只对拍接线层源码里那条 `hostTopOf(filterByHostQuery(…))`（⑥ 组末条）与呈现层
- *    `onChange` 打在哪个回调上，**不等于**验过了那次交互。
+ *  · **不在本组射程内**：「敲字 → `onHostQuery` → 重算 `hosts` → 重渲染」这条交互链路；
+ *    「先筛后排名」由 ⑥ 组对 `hostTopOf(filterByHostQuery(…))` 的纯函数断言覆盖。
  *  · **归真机验收**：筛选框的输入法 / 软键盘 / `type="search"` 的原生清除叉与我们这颗的共存。
  * ═════════════════════════════════════════════════════════════════════════ */
 

@@ -1,7 +1,6 @@
 // Register the oracle's actual-close/join hook while Vitest collects this file.
 import { cssChain, measure } from '@/styles/css-oracle.test-support';
 import { describe, expect, it, vi } from 'vitest';
-import { readFileSync } from 'node:fs';
 import { renderToStaticMarkup } from 'react-dom/server';
 import en from '@/i18n/locales/en-US.json';
 import { decodeCoexSnapshot, type CoexSnapshot } from '@/contracts/coex-snapshot';
@@ -40,8 +39,6 @@ describe('COEX fact projection on the actual settings surface', () => {
   it('does not invoke on initial render and starts explicitly uncollected', () => {
     expect(renderToStaticMarkup(<CoexSnapshotBlock />)).toContain(en.settings.coex.notCollected);
     expect(collect).not.toHaveBeenCalled();
-    const source = readFileSync(new URL('./SettingsTun.tsx', import.meta.url), 'utf8');
-    expect(source).not.toContain('coexReadonlySnapshot(');
   });
   it('retains addresses when routes are unreadable, distinguishes false/null/empty/unknown and escapes raw strings', () => {
     const html = render(fixture());

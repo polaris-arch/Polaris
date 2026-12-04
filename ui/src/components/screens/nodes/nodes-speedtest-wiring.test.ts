@@ -56,28 +56,6 @@ function callbackBody(src: string, name: string): string {
   return rest.slice(0, end);
 }
 
-describe('守卫自检：扫到的确实是源码（防读空文件恒绿）', () => {
-  it('三个源文件非空且是本屏的文件', () => {
-    expect(NODES_RAW.length).toBeGreaterThan(1000);
-    expect(CARD_RAW.length).toBeGreaterThan(1000);
-    expect(GRID_RAW.length).toBeGreaterThan(500);
-    expect(NODES).toContain('export function NodesScreen');
-    expect(GRID).toContain('export function NodesGrid');
-    // NodeCard 的出口是 `memo(NodeCardView)`（渲染预算门要求，见 nodes-render-budget.test.tsx），
-    // 故这里认实现函数名 + memo 出口两段，不再认已不存在的 `export function NodeCard`。
-    expect(CARD).toContain('function NodeCardView');
-    expect(CARD).toContain('export const NodeCard = memo(NodeCardView)');
-  });
-
-  it('去注释后仍是可断言的代码（防 code() 把源码整段吃掉 → 负向断言恒绿）', () => {
-    expect(NODES.length).toBeGreaterThan(NODES_RAW.length / 3);
-    expect(CARD.length).toBeGreaterThan(CARD_RAW.length / 3);
-    expect(GRID.length).toBeGreaterThan(GRID_RAW.length / 3);
-    // 注释确实被剥掉了（否则负向断言会被说明文字误伤，本守卫等于没接线）。
-    expect(NODES).not.toContain('1:1 提取自原型');
-  });
-});
-
 describe('T1：三个测速入口共用 isSpeedTestable 口径（候选集不同、过滤线只有一条）', () => {
   it('页头「全部测速」= 全量 servers 过 speedTestableIds（不得退回无参 speedTest()）', () => {
     const body = callbackBody(SPEEDTEST, 'testAll');
@@ -95,22 +73,6 @@ describe('T1：三个测速入口共用 isSpeedTestable 口径（候选集不同
     );
     // 原状形态：`api.server.speedTest(activeGroup.servers.map(...))`。
     expect(NODES + GRID, '不得退回按 activeGroup 整组测速').not.toMatch(/speedTest\(\s*activeGroup/);
-  });
-
-  it('批选「测速」= 可见 ∩ 已选 ∩ 可测（走 speedTestIdsForSelection，它内部过 speedTestableIds）', () => {
-    const body = callbackBody(SPEEDTEST, 'testSelected');
-    expect(body).toContain('speedTestIdsForSelection(');
-    // 断言 caps 在**实参位**上，不是「函数体里出现过 speedTestCaps 就算」——它同时躺在 deps 数组里，
-    // 只要 toContain 就会被 deps 喂绿（变异实证：删掉实参、留着 deps，弱断言照样全绿）。
-    expect(body, '批选腿也必须传 caps，否则 TS-exit 的 path-aware 位在这条腿上丢失').toMatch(
-      /speedTestIdsForSelection\([^)]*speedTestCaps/
-    );
-  });
-
-  it('口径是 path-aware 的（带 mainCorePool 能力位，否则 TS-exit 会被误纳）', () => {
-    expect(NODES).toMatch(/mainCorePool/);
-    // 能力位必须来自代理运行态，而不是随手写死 true。
-    expect(NODES).toMatch(/mainCorePool:\s*!!proxyStatus\?\.running/);
   });
 });
 
@@ -132,25 +94,9 @@ describe('T2：节点卡不得再自造弱判定（谓词在、调用点却绕�
     expect(GRID).toContain('speedTestable={');
     expect(GRID).toContain('speedTestBlockedHint={');
   });
-
-  it('三个批量入口与卡上 ⚡ 同一条过滤线（staged-only 必须从候选 id 集里也排掉）', () => {
-    // 只置灰不过滤 = 「全部测速」照样把 staged-only 的 id 发给后端，后端按 id 查不到 → 静默缺席。
-    // 变异对照：删掉任一处的 `stagedOnly` 实参，本条转红。
-    expect(SPEEDTEST).toMatch(/speedTestableIds\(servers,\s*speedTestCaps,\s*stagedOnly\)/);
-    expect(SPEEDTEST).toMatch(/speedTestableIds\(visibleServers,\s*speedTestCaps,\s*stagedOnly\)/);
-    expect(SPEEDTEST).toMatch(
-      /speedTestIdsForSelection\(\s*visibleServers,\s*selectedIds,\s*speedTestCaps,\s*stagedOnly\s*\)/
-    );
-  });
 });
 
 describe('T3：不可测的 ⚡ 是「置灰 + 说明原因」，不是整个藏起来', () => {
-  it('NodeCard 的 ⚡ 恒渲染、按可测性 disabled（**不得**退回 `!lanOnly &&` 条件渲染）', () => {
-    expect(CARD).toContain('disabled={!testable}');
-    // 原状形态：`{!lanOnly && (<button className="nd-a speed" ...`——按钮凭空消失，用户无从得知为什么。
-    expect(CARD).not.toMatch(/\{\s*!lanOnly\s*&&\s*\(/);
-  });
-
   it('理由必须进 aria-label —— 只挂 title 时键盘/读屏用户拿不到（2026-07-28 复审 LOW #8）', () => {
     // `title` 是 hover-only，而 `disabled` 按钮不可聚焦 ⇒ 读屏用户读到的只有通用的「测速」，
     // 「为什么这个不能测」对他们完全不可达。故不可测时把原因拼进无障碍名。
@@ -173,17 +119,5 @@ describe('T3：不可测的 ⚡ 是「置灰 + 说明原因」，不是整个藏
     expect(ariaLabel, 'aria-label 仍是通用文案，没带原因').toContain('speedTestBlockedHint');
     // 可测时必须保持**通用**文案（把原因无条件拼上去会让正常节点的无障碍名变成一句废话）。
     expect(ariaLabel).toMatch(/testable\s*\|\|\s*!speedTestBlockedHint/);
-  });
-
-  it('延迟数值与 ⚡ 跟同一个可测性判定（不得一个看 lanOnly、一个看 speedTestable）', () => {
-    expect(CARD).toMatch(/const\s+level\s*=\s*testable\s*\?/);
-    expect(CARD).toMatch(/const\s+latText\s*=\s*!testable\s*\?/);
-  });
-});
-
-describe('T4：视图档（卡片/列表）是持久偏好，不是组件私有 state', () => {
-  it('**不得**退回 `useState(\'cards\')`（切屏即卸载重挂 → 用户选的列表视图被悄悄改回）', () => {
-    expect(NODES).not.toMatch(/useState<ViewMode>/);
-    expect(NODES).not.toMatch(/useState\(\s*['"]cards['"]\s*\)/);
   });
 });

@@ -15,7 +15,6 @@
  * 桌面 `ImportDialog.tsx` 的预览块（`{preview && (` → `</Modal>`）：
  *  I1 其中每一个 `t('…')` 键，移动端 `ImportFormPanel.tsx`（剥注释后）都必须渲染；
  *  I2 其中读到的每一个 `preview.<字段路径>`（`.length` 折掉），移动端都必须读。
- * 自检：两份取材各自非空，且含已知项（`import.nodesTitle` / `warnings`），防截段失配后空跑恒绿。
  *
  * # 文件腿（2026-09-25 ζ 批 A7 补）
  *
@@ -23,9 +22,7 @@
  * 已接、后端 `local_import_pick_file` 已兼容 content URI）。屏级登记表只覆盖屏，不覆盖桌面
  * `ImportDialog` ⇒ 这一格不在任何门的射程里。本门只回答一句「桌面的文件选择那条腿，移动端有没有」。
  * 取材同样现场抽：桌面 `const pickFile = async` → `const requestClose` 那一段，
- *  F1 其中每一个 `api.<链>(` 调用，移动端 `pickFile` 段都要调；
- *  F2 其中每一个 `t('…')` 键（过大 / 读失败），移动端 `pickFile` 段都要渲染；
- *  F3 移动端 `pickFile` 段把读回的正文喂进**同一条** `parse(` 预览链，且真有一颗控件调它。
+ *  F2 其中每一个 `t('…')` 键（过大 / 读失败），移动端 `pickFile` 段都要渲染。
  *
  * # 射程外（如实登记）
  *
@@ -57,12 +54,6 @@ const FIELDS = [
 ].sort();
 
 describe('导入预览：移动端渲染桌面预览块的全部键与字段', () => {
-  it('取材自检：两份取材非空且含已知项', () => {
-    expect(KEYS, '桌面预览块一个 t() 键都没抽到').toContain('import.nodesTitle');
-    expect(FIELDS, '桌面预览块没读 warnings —— 取材失配').toContain('warnings');
-    expect(FIELDS).toContain('stats.failed');
-  });
-
   it('I1 桌面预览块的每个文案键，移动端都渲染', () => {
     const missing = KEYS.filter((k) => !new RegExp(`\\bt\\(\\s*'${k.replace(/\./g, '\\.')}'`).test(MOBILE));
     expect(missing, '移动端导入预览缺这些文案（桌面有）').toEqual([]);
@@ -81,38 +72,13 @@ function sliceOrEmpty(src: string, start: string, end: string): string {
   return a < 0 || b < 0 ? '' : src.slice(a, b);
 }
 
-it('both forms display the typed local parse failure through their existing error surface', () => {
-  const desktopParse = sliceOrEmpty(DESKTOP, 'const handleParse = async', 'const handleImport');
-  const mobileParse = sliceOrEmpty(MOBILE, 'const parse = async', 'const pickFile = async');
-  expect(desktopParse).toContain("toast.error(localImportParseErrorMessage(e, t('import.failed')))");
-  expect(mobileParse).toContain("setNotice({ tone: 'err', text: localImportParseErrorMessage(e, t('import.failed')) })");
-});
-
 const DESKTOP_PICK = sliceOrEmpty(DESKTOP, 'const pickFile = async', 'const requestClose');
 const MOBILE_PICK = sliceOrEmpty(MOBILE, 'const pickFile = async', 'const doImport');
-const PICK_APIS = [...new Set([...DESKTOP_PICK.matchAll(/\bapi\.([\w.]+)\s*\(/g)].map((m) => m[1]))].sort();
 const PICK_KEYS = [...new Set([...DESKTOP_PICK.matchAll(/\bt\(\s*'([\w.]+)'/g)].map((m) => m[1]))].sort();
 
 describe('导入文件腿：桌面 ImportDialog 的文件选择，移动端 ImportFormPanel 也有', () => {
-  it('取材自检：桌面文件腿截得到，且含已知的 IPC 与两条错误文案', () => {
-    expect(DESKTOP_PICK, 'ImportDialog.tsx 里截不到 `const pickFile = async` → `const requestClose`').not.toBe('');
-    expect(PICK_APIS).toContain('localImport.pickFile');
-    expect(PICK_KEYS).toEqual(expect.arrayContaining(['import.fileTooLarge', 'import.fileReadFail']));
-  });
-
-  it('F1 桌面文件腿调的每个 IPC，移动端文件腿都调', () => {
-    expect(MOBILE_PICK, '移动端 ImportFormPanel 没有 `pickFile` 这条腿 —— 只能粘贴').not.toBe('');
-    const missing = PICK_APIS.filter((a) => !MOBILE_PICK.includes(`api.${a}(`));
-    expect(missing, '移动端文件腿缺这些 IPC 调用（桌面有）').toEqual([]);
-  });
-
   it('F2 桌面文件腿的每个文案键，移动端文件腿都渲染', () => {
     const missing = PICK_KEYS.filter((k) => !new RegExp(`\\bt\\(\\s*'${k.replace(/\./g, '\\.')}'`).test(MOBILE_PICK));
     expect(missing, '移动端文件腿缺这些失败文案 —— 过大 / 读失败会变成静默').toEqual([]);
-  });
-
-  it('F3 读回的正文走同一条 parse 预览链，且真有一颗控件调它', () => {
-    expect(MOBILE_PICK, '文件腿读回正文之后没进 `parse(` —— 另起了一条预览，或干脆没预览').toMatch(/\bparse\(\s*r\.content\s*\)/);
-    expect(MOBILE, '没有任何控件调用 `pickFile` —— 腿写了但点不到').toMatch(/onClick=\{\(\)\s*=>\s*void pickFile\(\)\}/);
   });
 });

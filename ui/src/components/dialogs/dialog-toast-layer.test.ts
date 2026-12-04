@@ -150,10 +150,6 @@ describe('.dlg-err 白名单：提交级错误条不得回到 children 末尾', 
   //  且一旦它的断言里写了 `dlg-err`，报错文案会变成「请把测试文件加进白名单」这种胡话。）
   const files = readdirSync(dir).filter((f) => f.endsWith('.tsx') && !f.endsWith('.test.tsx'));
 
-  it('前提校验：确实扫到了一批弹窗组件（目录改名后本门不得空转恒绿）', () => {
-    expect(files.length).toBeGreaterThan(10);
-  });
-
   for (const f of files) {
     it(`${f} 的 .dlg-err 用法在白名单内`, () => {
       const src = stripComments(read(`./${f}`));

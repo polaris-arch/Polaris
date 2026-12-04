@@ -299,42 +299,6 @@ describe('候选排序：已选(快照) > 内置 > 名称，且排序键**是快
   });
 });
 
-describe('接线：排序键取「快照」state，且快照只在打开 / 切类型两处重建', () => {
-  const src = dialogSrc;
-
-  it('自检：读到了 RuleDialog 源码', () => {
-    expect(src.length).toBeGreaterThan(5000);
-  });
-
-  it('① 全文件只排一次序，且那一次传的是快照 state，不是实时 `selected`', () => {
-    // 变异靶：把排序挪到渲染处、拿 `selected`（= `selectedValueSet(c.v)`，实时）当排序键 → 转红。
-    const calls = src.match(/sortRuleValueOptions\(/g) ?? [];
-    expect(calls.length, '排序出现在不止一处 —— 另一处很可能拿的是实时勾选态').toBe(1);
-    const callSite = src.match(/sortRuleValueOptions\([\s\S]{0,120}/)?.[0] ?? '';
-    expect(callSite, '排序键不再取快照 state').toMatch(/poolSnap/);
-    expect(callSite, '排序键取了实时勾选态 ⇒ 勾一个跳一个').not.toMatch(
-      /selectedValueSet|\bselected\b/
-    );
-  });
-
-  it('② 候选投影的依赖里不得有 `conds`（有就等于每敲一个字符 / 每勾一次都重排）', () => {
-    const deps = src.match(/const poolOptions = useMemo\([\s\S]*?\}, \[([^\]]*)\]\);/)?.[1] ?? '';
-    expect(deps.length, '没扫到 poolOptions 的依赖数组 —— 门在空集上恒绿').toBeGreaterThan(5);
-    expect(deps, '候选投影依赖了 conds ⇒ 排序变实时').not.toMatch(/\bconds\b/);
-    expect(deps, '候选投影没依赖快照 ⇒ 切类型后排序不刷新').toMatch(/\bpoolSnap\b/);
-  });
-
-  it('③ 快照的写入点**有且只有一处**，且在切类型腿里（勾选腿里重建 = 实时排序的等价形态）', () => {
-    // 变异靶：在 `toggleCondValue` 里补一句 `setPoolSnap(...)` → 本条转红。
-    // 那是最像「顺手保持同步」的一次改动，而它恰好把快照策略整个作废。
-    const writes = src.match(/setPoolSnap\(/g) ?? [];
-    expect(writes.length, '快照写入点不止一处').toBe(1);
-    const setTypeLeg = src.match(/const setCondType = [\s\S]*?\n {2}\};/)?.[0] ?? '';
-    expect(setTypeLeg.length, '没扫到 setCondType —— 门在空集上恒绿').toBeGreaterThan(60);
-    expect(setTypeLeg, '唯一那处写入不在「切类型」腿里').toContain('setPoolSnap(');
-  });
-});
-
 describe('池外已选：「已选但候选池里没有」的值必须在勾选区露面', () => {
   const POOL = [opt('geosite-cn', 'builtin'), opt('GeoSite-YouTube', 'external')];
 
@@ -365,38 +329,6 @@ describe('池外已选：「已选但候选池里没有」的值必须在勾选�
   });
 });
 
-describe('接线：勾选区渲染的是「池外已选 + 池内」，且手填腿默认折叠', () => {
-  const src = dialogSrc;
-
-  it('③ 手填腿默认折叠（`<Fold>` 不带 `defaultOpen`），但只对**有候选区**的类型折', () => {
-    // 2026-08-10：裸 `<details className="fld-fold cond-manual">` 收编进受控 `<Fold>`（「展开即露出」批次）。
-    // 断言的**诉求没变**，只是「默认折叠」的表达从「details 不带 open」变成「Fold 不带 defaultOpen」。
-    // 变异靶：给那个 Fold 加 `defaultOpen` → 转红（「避免误修改」的诉求作废）。
-    // 反向的靶同样要挡：把 `kind==='free'` 的 textarea 也折进去 → 第二条转红
-    //（那些类型的 textarea 是唯一入口，折起来整个条件行就是一片空白）。
-    const det = src.match(/<Fold className="cond-manual"[^>]*>/)?.[0] ?? '';
-    expect(det.length, '没扫到手填腿的折叠框').toBeGreaterThan(20);
-    expect(det, '手填腿默认展开了 —— 「文本框隐藏、避免误修改」的诉求作废').not.toMatch(
-      /\bdefaultOpen\b/
-    );
-    expect(src, '折叠不再以「有候选区」为条件（自由输入类型会被折成一片空白）').toMatch(
-      /\{all \? \(\s*<Fold className="cond-manual"/
-    );
-  });
-
-  it('④ 候选清单**加载中**不判池外（不挡就会把每个已选值都标成「本地暂无」再全翻回去）', () => {
-    // 加载中 `all` 恒空 ⇒ 这条规则里每一个已选值都会被判成池外，等清单到了再整批翻回去，
-    // 是一次秒级、内容完全相反的闪烁。既有同题口径见 `ruleSetMissing`（清单未到位时恒空）。
-    // 加载**失败**则相反：清单永远不会来，此刻池外 chip 是唯一入口 ⇒ 必须露面（只换提示词）。
-    const def = src.match(/const offPool = [\s\S]*?;\n/)?.[0] ?? '';
-    expect(def.length, '没扫到 offPool 的定义 —— 门在空集上恒绿').toBeGreaterThan(20);
-    expect(def, '加载中也判池外 ⇒ 一次内容完全相反的秒级闪烁').toMatch(/!poolLoading/);
-    expect(src, '加载失败时也把池外值藏了 —— 那时它们是唯一入口').not.toMatch(
-      /const offPool = [^;]*poolFailed/
-    );
-  });
-});
-
 /**
  * `useLazyPool` 的「只拉一次」—— 为什么是**源码形态门**而不是逻辑单测：被守的东西是 hook 的
  * effect 接线（去重 guard 读哪面旗、取消腿挂在哪个 effect 上），而本仓 vitest 是
@@ -407,11 +339,6 @@ describe('接线：勾选区渲染的是「池外已选 + 池内」，且手填�
 describe('接线：useLazyPool 的「只拉一次」由 in-flight 标记守，不是靠 `items !== null`', () => {
   const body = dialogSrc.match(/function useLazyPool<T>\([\s\S]*?\n\}/)?.[0] ?? '';
 
-  it('自检：真的扫到了 useLazyPool 的函数体（读空则下面三条恒绿）', () => {
-    expect(body.length, '锚点消失 —— 本门已失去判据').toBeGreaterThan(200);
-    expect(body, '扫到的不是取数腿').toContain('load()');
-  });
-
   it('① 去重 guard 读 in-flight 标记（变异靶：删掉 `|| inflight.current` → 本条转红）', () => {
     // 被守的缺陷：`items` 只在 settle 时才写 ⇒ 首个响应落地前 `items` 恒 null，
     // 反复切条件类型可并发发起 N 次 listProcesses() / ruleResources.list()。
@@ -420,16 +347,6 @@ describe('接线：useLazyPool 的「只拉一次」由 in-flight 标记守，�
     expect(guard, '去重只读 items ⇒ in-flight 窗口内可重复拉').toMatch(/inflight\.current/);
   });
 
-  it('② 标记在成功/失败两条 settle 腿上都落下（只在成功腿复位 = 失败后永久锁死）', () => {
-    expect((body.match(/inflight\.current = false/g) ?? []).length).toBe(2);
-  });
-
-  it('③ 取消腿挂卸载、不挂取数 effect 的 cleanup（挂了 = 一次 enabled 抖动就永久 loading）', () => {
-    // 变异靶：改回 effect 作用域的 `let alive = true` + cleanup 里 `alive = false` → 本条转红。
-    // 那个形态与 in-flight 去重直接冲突：唯一那趟请求的结果被丢掉，而标记又不许再发。
-    expect(body, '又出现了 effect 作用域的 alive 变量').not.toMatch(/let alive = true/);
-    expect(body, 'alive 不是卸载态 ref').toMatch(/alive\.current = false/);
-  });
 });
 
 

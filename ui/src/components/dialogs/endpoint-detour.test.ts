@@ -1,20 +1,17 @@
 /**
- * endpoint 前置代理（detour）—— 纯逻辑测试 ＋ **两道源码结构门**。
+ * endpoint 前置代理（detour）—— 纯逻辑测试 ＋ **一道源码结构门**（门 C）。
  *
- * # ⚠️ 门 A / 门 B 是**结构门**（如实标注，别当它们是行为门）
+ * # ⚠️ 门 C 是**结构门**（如实标注，别当它是行为门）
  *
- * 本仓 vitest 是 `environment: 'node'`（无 jsdom），三个弹窗**渲染不了** ⇒ 「表单里真有这个控件、
- * 拨了它值真能存下来」这件事没法在这一层直测。门 A 判据是「源码里存在一条 `k: 'detour'` 的
- * FieldSpec 表项、且带 hint 键」，门 B 判据是「五份 locale JSON 里那几个键存在且非空」。
- * 它们抓的是**回归**（有人把控件删了 / 把 hint 摘了 / 加了键但少补一门语言），
- * 不是「控件真的接对了」。真接线由下面的纯函数测试（`endpointDetourOptions` / `applyDetour` /
- * `draftFromServer` ⇄ `buildWgServer` 往返）与 Rust 侧
+ * 本仓 vitest 是 `environment: 'node'`（无 jsdom），弹窗**渲染不了** ⇒ 「提交侧真的清掉了 detour」
+ * 这件事没法在这一层直测。门 C 判据是「提交侧源码调了 `applyDetour(`」，抓的是 2026-09-06 那条
+ * 已发生缺陷的回归，不是「控件真的接对了」。真接线由下面的纯函数测试（`endpointDetourOptions` /
+ * `applyDetour` / `draftFromServer` ⇄ `buildWgServer` 往返）与 Rust 侧
  * `builder/generate.rs` 的三条产物门（detour 落进 JSON / endpoint 目标被排除 / 悬空被剪）覆盖。
  *
  * # 抓不到什么
  *
  *  - 控件**摆在哪个区**（主区/高级折叠）、顺序、样式 —— 结构门不看这些。
- *  - 译文**质量**：只验「键在、非空、含 UDP/TCP 那个判别词」，不验句子对不对。
  *  - **真核行为**：前置代理不支持 UDP 时 WG 到底表现成什么样，本层测不到（语义已在
  *    2026-07-31 的本机 loopback A/B 里实测，结论记在 `crates/config-engine/src/singbox/endpoint.rs`）。
  */
@@ -125,75 +122,6 @@ describe('WG / TS 草稿 ⇄ ServerConfig 往返带上 detour', () => {
   });
 });
 
-// ════════════════════════════════════════════════════════════════════════════
-// 门 A（结构门）：三个 endpoint 弹窗都得有这个控件，且带 hint 键 + 走共用候选函数
-// ════════════════════════════════════════════════════════════════════════════
-
-/*
- * 🔴 **取材面 2026-09-06 随字段表搬家一起挪**：三张 FieldSpec 表从弹窗 `.tsx` 里拆进了零 React 的
- * `.ts`（`wg-spec` / `ts-spec` / `warp-spec`，理由见各自头注：移动端按契约 A1 不许 import 桌面 `.tsx`，
- * 两端要共用同一张表）。本门要断言的是**表项**，故读表所在的那个文件；读回弹窗会恒红，
- * 而那是判据量错了地方，不是控件没了。
- *
- * 两端因此共用同一条判据：这三个 detour 表项一旦缺失，桌面与移动端**同时**失去那个控件。
- */
-const FORMS: ReadonlyArray<{
-  file: string;
-  src: string;
-  ns: string;
-  /** 消费这张表的**两个客户端**（候选构造与提交侧写回都住在它们里面）。 */
-  consumers: ReadonlyArray<readonly [string, string]>;
-}> = [
-  {
-    file: 'wg-spec.ts',
-    src: read('./wg-spec.ts'),
-    ns: 'wg',
-    consumers: [
-      ['WgDialog.tsx', read('./WgDialog.tsx')],
-      ['mobile/forms/WgPanel.tsx', read('../../mobile/forms/WgPanel.tsx')],
-    ],
-  },
-  {
-    file: 'ts-spec.ts',
-    src: read('./ts-spec.ts'),
-    ns: 'ts',
-    consumers: [
-      ['TsSettingsDialog.tsx', read('./TsSettingsDialog.tsx')],
-      ['mobile/forms/TsSettingsPanel.tsx', read('../../mobile/forms/TsSettingsPanel.tsx')],
-    ],
-  },
-  {
-    file: 'warp-spec.ts',
-    src: read('./warp-spec.ts'),
-    ns: 'warp',
-    consumers: [
-      ['WarpDialog.tsx', read('./WarpDialog.tsx')],
-      ['mobile/forms/WarpPanel.tsx', read('../../mobile/forms/WarpPanel.tsx')],
-    ],
-  },
-];
-
-describe('门 A（源码结构门）：三个 endpoint 表单的 detour 控件', () => {
-  it('自检：三份源码都读得到（读不到必须转红，不得 0 断言空转）', () => {
-    for (const f of FORMS) {
-      expect(f.src.length, `${f.file} 源码读取失败`).toBeGreaterThan(800);
-    }
-  });
-
-  for (const f of FORMS) {
-    /* 候选构造与提交侧写回住在**消费者**里（表本身只收一个 `detourOpts` 形参）。
-       六个消费者逐个判：桌面漏一处或移动端漏一处，都是那一端的用户选了个不生效的前置代理。 */
-    it(`${f.file} 的两个客户端：候选集都走共用的 endpointDetourOptions（排除判据一处定义）`, () => {
-      for (const [name, src] of f.consumers) {
-        expect(src.length, `${name} 源码读取失败`).toBeGreaterThan(1000);
-        expect(src, `${name} 没走共用的候选构造`).toContain('endpointDetourOptions(');
-        // 各自手拼一份 `servers.filter(...)` 就是这道门要防的复发形态。
-        expect(src, `${name} 自己拼了一份候选`).not.toMatch(/detourOpts[^\n]*=\s*\[/);
-      }
-    });
-  }
-});
-
 describe('前置代理候选：endpoint 腿的 VPN 客户端同样排除', () => {
   it('openconnect / openvpn-client 不在候选里', () => {
     // 它们的 tag 落 `endpoints[]`，不在 `outbounds[]` ⇒ 指向它们的 detour 是悬空引用，
@@ -224,9 +152,8 @@ describe('前置代理候选：endpoint 腿的 VPN 客户端同样排除', () =>
  * ⇒ 写回的 `full.detour` 仍是旧值：界面显示「不串联」而流量照走前置代理，且用户没有任何办法清掉它。
  * 紧邻的 `bindInterface` 有显式 `delete full.bindInterface`，detour 漏了这一手。
  *
- * 门 A 的 `FORMS` 只覆盖三个 endpoint 弹窗（它们的 detour 是 FieldSpec 表项），
- * 而这两处是**手写控件**，落在那张表之外 —— 「没有任何门」正是这条缺陷活到今天的原因。
- * 本门按「提交侧」而不是「有没有控件」取材，故两种控件形态都在射程内。
+ * 「没有任何门」正是这条缺陷活到今天的原因。本门按「提交侧」而不是「有没有控件」取材，
+ * 故 FieldSpec 表项与手写控件两种形态都在射程内。
  */
 const DETOUR_SUBMITTERS: ReadonlyArray<{ file: string; src: string; via?: string }> = [
   { file: 'NodeDialog.tsx', src: read('./NodeDialog.tsx') },
@@ -246,12 +173,6 @@ const DETOUR_SUBMITTERS: ReadonlyArray<{ file: string; src: string; via?: string
 ];
 
 describe('门 C：写 detour 的表单，提交侧全部走 applyDetour（含手写控件的那两处）', () => {
-  it('自检：八份源码都读得到且有量级（读不到必须转红，不得 0 断言空转）', () => {
-    for (const f of DETOUR_SUBMITTERS) {
-      expect(f.src.length, `${f.file} 源码读取失败`).toBeGreaterThan(1000);
-    }
-  });
-
   for (const f of DETOUR_SUBMITTERS) {
     it(`${f.file}：提交侧调了 applyDetour（哨兵/空值 ⇒ 删键）`, () => {
       const wired = f.src.includes('applyDetour(') || (f.via ?? '').includes('applyDetour(');

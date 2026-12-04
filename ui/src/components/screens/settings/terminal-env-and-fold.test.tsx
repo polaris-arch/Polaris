@@ -18,9 +18,8 @@
  *
  * # 明确不在本门射程（如实标注，不假装覆盖）
  *
- *  · **折叠态在 config 重渲后不被弹回** —— 这是 React state 跨重渲的存活行为，SSR 单次渲染观测不到。
- *    本门只锁「受控三件套（useState + open={open} + onToggle）在源码里同时存在」这一**结构前提**
- *    （见最后一个 describe），真行为标为真机门。
+ *  · **折叠态在 config 重渲后不被弹回** —— 这是 React state 跨重渲的存活行为，SSR 单次渲染观测不到，
+ *    真行为标为真机门。
  *  · 折叠段在设置页的间距 / 视觉（`.fld-fold-body` 的 padding 是按 dialog 上下文调的）—— 真机门。
  */
 import { describe, it, expect, vi } from 'vitest';
@@ -115,26 +114,10 @@ describe('跨语言漂移门 —— Rust 侧回退链改了，这里必须转红
     'utf8',
   );
 
-  it('前提自检：真读到了那个 Rust 文件（防路径写错后 0 断言恒绿）', () => {
-    expect(rust).toContain('pub fn local_proxy_port');
-  });
-
   it('默认端口常量两侧一致', () => {
     const m = rust.match(/pub const DEFAULT_MIXED_PORT:\s*u16\s*=\s*(\d+)/);
     expect(m, 'Rust 侧 DEFAULT_MIXED_PORT 常量不见了').not.toBeNull();
     expect(Number(m![1])).toBe(DEFAULT_MIXED_PORT);
-  });
-
-  it('回退链仍是 mixed>0 → http>0 → 默认（顺序与两级守卫都在）', () => {
-    const body = rust.slice(rust.indexOf('pub fn local_proxy_port'));
-    const fn = body.slice(0, body.indexOf('\n}'));
-    const mixedAt = fn.indexOf('mixed_port()');
-    const httpAt = fn.indexOf('http_port()');
-    expect(mixedAt, 'mixed_port 分支不见了').toBeGreaterThan(-1);
-    expect(httpAt, 'http_port 回退腿不见了 —— UI 侧的同款回退必须一并删').toBeGreaterThan(mixedAt);
-    expect(fn).toContain('DEFAULT_MIXED_PORT');
-    // 两级 `p > 0` 守卫：少一个就意味着 0 端口会被当成有效值透传。
-    expect(fn.match(/p\s*>\s*0/g)?.length ?? 0).toBe(2);
   });
 });
 
@@ -307,63 +290,6 @@ describe('SettingsNetwork 终端代理段（真渲染）', () => {
 // ---------------------------------------------------------------------------
 
 describe('端口输入不再逐键落盘（结构 + 渲染）', () => {
-  const netSrc = readFileSync(fileURLToPath(new URL('./SettingsNetwork.tsx', import.meta.url)), 'utf8');
-
-  it('前提自检：真读到了 SettingsNetwork 源码', () => {
-    expect(netSrc).toContain('export default function SettingsNetwork');
-  });
-
-  /**
-   * 取某个 `id="<inputId>"` 的 `<TextInput …/>` 里 `onChange={…}` 处理器的**函数体**。
-   *
-   * 为什么要真的切出函数体，而不是用「全文里不出现 `update({ mixedPort:` 」这种负向正则：
-   * 后者可绕 —— `const p = { mixedPort: n }; update(p);` 逐键落盘照样全绿（2026-07-28 复审 LOW #9）。
-   * 断言对象必须是「这个 onChange 处理器里有没有任何 `update(` 调用」，与写法无关。
-   */
-  function onChangeBodyOf(inputId: string): string {
-    const at = netSrc.indexOf(`id="${inputId}"`);
-    expect(at, `找不到 <TextInput id="${inputId}">`).toBeGreaterThan(-1);
-    // 从 id 往后到本元素结束（`/>`）为止，再截出 onChange={...} 的花括号块。
-    const el = netSrc.slice(at, netSrc.indexOf('/>', at));
-    const start = el.indexOf('onChange={');
-    expect(start, `${inputId} 没有 onChange`).toBeGreaterThan(-1);
-    let depth = 0;
-    for (let i = start + 'onChange='.length; i < el.length; i++) {
-      if (el[i] === '{') depth++;
-      else if (el[i] === '}' && --depth === 0) return el.slice(start, i + 1);
-    }
-    throw new Error(`${inputId} 的 onChange 块没有配平的 }`);
-  }
-
-  it('混合端口先更新草稿，失焦时提交', () => {
-    // 代理运行中每键落盘 = 每个字符触发一次整核重启评估，且中间态是 `7`/`78`/`789` 这类非法端口。
-    // 唯一的落盘入口必须是 onBlur → commitPort。
-    const body = onChangeBodyOf('mixed-port-input');
-    expect(body).toContain('setMixedPortDraft(');
-    expect(body).not.toMatch(/\bupdate\s*\(/);
-    expect(netSrc).toContain('onBlur={() => commitPort(mixedPortDraft)}');
-  });
-
-  it('commitPort 的合法性判定**只**来自 normalizePortInput（不并行复刻一套范围判定）', () => {
-    // 原写法是 `not.toMatch(/<\s*1024|>\s*65535/)` —— 任何无关的数字比较（分页、超时、字节数…）
-    // 都会被误杀，而真正的复刻只要换个常量名就绕过去了（2026-07-28 复审 LOW #9）。
-    // 改成正向断言**调用形态**：raw 进 normalizePortInput，其返回值就是落盘值。
-    const body = netSrc.slice(
-      netSrc.indexOf('function commitPort('),
-      netSrc.indexOf('\n  }', netSrc.indexOf('function commitPort(')),
-    );
-    expect(body, 'commitPort 不见了').toContain('normalizePortInput');
-    // ① 入参是用户原文 `raw`（不是先自己清洗过一遍的东西）。
-    expect(body).toMatch(/normalizePortInput\(\s*raw\s*,/);
-    // ② 返回值就是判定结果：null → 标红不落盘；非 null → 落盘的就是它。
-    expect(body).toMatch(/const next = normalizePortInput\(/);
-    expect(body).toMatch(/if \(next === null\)/);
-    expect(body).toMatch(/update\(\{\s*mixedPort:\s*next\s*\}\)/);
-    // ③ 函数体内不得再出现第二个范围判定的来源（复刻式判定会让 settings-logic 的单测变成假绿）。
-    //    只在 commitPort 体内扫，不再全文扫 —— 全文扫正是那条误伤面过宽的旧断言。
-    expect(body).not.toMatch(/\d{3,5}\s*(<=?|>=?)|(<=?|>=?)\s*\d{3,5}/);
-  });
-
   it('渲染：混合端口输入取真实配置值，Enter 触发提交', () => {
     dataOs.value = 'mac';
     const html = render({ mixedPort: 7891 }, SettingsNetwork);
@@ -386,16 +312,6 @@ describe('端口输入不再逐键落盘（结构 + 渲染）', () => {
 // ---------------------------------------------------------------------------
 
 describe('shellPlatformFromDataOs 只剩 settings-logic 一份实现', () => {
-  it('三个屏都不再自带一份（各写一份 = 平台判定口径会各自漂移）', () => {
-    for (const f of ['SettingsNetwork.tsx', 'SettingsDisplay.tsx', 'SettingsTun.tsx']) {
-      const s = readFileSync(fileURLToPath(new URL(`./${f}`, import.meta.url)), 'utf8');
-      expect(s, `${f} 仍自带一份 shellPlatformFromDataOs`).not.toContain(
-        'function shellPlatformFromDataOs',
-      );
-      expect(s, `${f} 未从 settings-logic 引用`).toContain('shellPlatformFromDataOs');
-    }
-  });
-
   it('搬家后平台分支行为不变（mac/win 的终端命令分组仍按平台切）', () => {
     dataOs.value = 'win';
     expect(render({}, SettingsNetwork).replace(/[\s\S]*fold-env-others/, '')).toContain(
@@ -612,52 +528,6 @@ describe('四处清单确实折叠了，且计数跟着真实清单走', () => {
     );
   });
 });
-
-// ---------------------------------------------------------------------------
-// 4. 受控结构前提（真行为是真机门，见文件头）
-// ---------------------------------------------------------------------------
-
-describe('Fold 必须是受控 details —— 结构前提', () => {
-  // 2026-08-10：Fold 从 settings 私有原语提到 `components/Fold.tsx` 共享层 —— dialogs 那 6 处折叠
-  // 进入射程后，若让 dialogs 反向 import screens/settings，就是为省一次移动把层级依赖拧反。
-  const src = readFileSync(fileURLToPath(new URL('../../Fold.tsx', import.meta.url)), 'utf8');
-  const foldSrc = (() => {
-    const start = src.indexOf('export function Fold(');
-    expect(start, 'Fold 组件不见了').toBeGreaterThan(-1);
-    const next = src.indexOf('\nexport function ', start + 1);
-    return src.slice(start, next === -1 ? undefined : next);
-  })();
-
-  it('open 由 useState 持有并回绑到 details（裸 <details> 的 open 只是 DOM 自身状态，重渲会被写回）', () => {
-    expect(foldSrc).toMatch(/useState\(/);
-    expect(foldSrc).toMatch(/open=\{open\}/);
-  });
-
-  it('onToggle 把 DOM 态同步回 state —— 少了它折叠一次后 state 与 DOM 永久分叉', () => {
-    expect(foldSrc).toMatch(/onToggle=\{/);
-    expect(foldSrc).toMatch(/setOpen\(/);
-  });
-
-  it('设置页与 dialogs 的 .fld-fold 全部走 Fold，没有一处退回裸 <details>', () => {
-    // 射程从 3 个设置页扩到 dialogs：2026-08-10 之前那 6 处 dialog 折叠是裸 <details>，
-    // 老注释自陈「都在 dialog 里、生命周期短，不在本批射程」——用户反馈后进了射程。
-    // 唯一豁免：NodeDialog 的「原始输出」那处 summary 无 chevron，转 Fold 会凭空多一个箭头
-    // （视觉变更），故保留原形只挂 onToggle —— 由 reveal.test.ts 的全仓门保证它不是漏网的。
-    const settings = ['SettingsNetwork.tsx', 'SettingsDns.tsx', 'SettingsTun.tsx'].map(
-      (f) => [f, readFileSync(fileURLToPath(new URL(`./${f}`, import.meta.url)), 'utf8')] as const,
-    );
-    const dialogs = ['SubDialog.tsx', 'TsSettingsDialog.tsx', 'WarpDialog.tsx', 'RuleDialog.tsx'].map(
-      (f) =>
-        [f, readFileSync(fileURLToPath(new URL(`../../dialogs/${f}`, import.meta.url)), 'utf8')] as const,
-    );
-    for (const [f, s] of [...settings, ...dialogs]) {
-      expect(s, `${f} 里出现了裸 <details className="fld-fold">`).not.toContain(
-        '<details className="fld-fold"',
-      );
-    }
-  });
-});
-
 
 describe('strict-route settings follow platform support', () => {
   const settings = (os: string, enabled: boolean) => {

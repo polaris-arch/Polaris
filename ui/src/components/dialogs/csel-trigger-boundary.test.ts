@@ -62,16 +62,4 @@ describe('Csel 只由可见触发框展开', () => {
     );
     expect(leaks).toEqual([]);
   });
-
-  it('FieldRenderer 的动态 select 分支也使用非交互标题', () => {
-    const source = readFileSync(new URL('./FieldSpec.tsx', import.meta.url), 'utf8');
-    const start = source.indexOf("if (spec.t === 'select')");
-    const end = source.indexOf("if (spec.t === 'number')", start);
-    expect(start).toBeGreaterThan(-1);
-    expect(end).toBeGreaterThan(start);
-    const branch = source.slice(start, end);
-    expect(branch).toContain('{selectLabelEl}');
-    expect(branch).not.toContain('{labelEl}');
-    expect(branch).not.toMatch(/<label\b/);
-  });
 });

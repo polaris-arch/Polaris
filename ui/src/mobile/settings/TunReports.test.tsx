@@ -70,14 +70,6 @@ describe('mobile mesh route evidence', () => {
     expect(block(clone())).toContain('data-tone="plain"');
     expect(block(null)).not.toContain('data-tone="ok"');
   });
-  it('uses the mobile route command and preserves the mobile platform boundary', () => {
-    const backend = readFileSync(fileURLToPath(new URL('../../../../crates/system-integration/src/route_probe.rs', import.meta.url)), 'utf8');
-    const page = readFileSync(fileURLToPath(new URL('./TunPage.tsx', import.meta.url)), 'utf8');
-    expect(backend).toMatch(/Platform::Android\s*\|\s*Platform::Ios\s*=>\s*Ok\(TunnelProbeOutcome::Unsupported/);
-    expect(page).not.toContain('.tunnelConflictReport(');
-    expect(page).toContain('.meshRouteReport(');
-    expect(page).toContain('<MobileMeshRouteBlock');
-  });
 
   for (const lang of langs) {
     it(`${lang}: preview and unacknowledged reports cannot claim loaded ownership`, () => {

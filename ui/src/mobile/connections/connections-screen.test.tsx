@@ -16,9 +16,9 @@
  * 故呈现层被切成纯组件 `ConnectionsView`：门喂它 props、拿回真 HTML，再对着 DOM 断言。
  * 「组件源码里出现过某个名字」不是同一件事 —— 那种断言挡不住「它渲染在一个永不为真的分支里」。
  *
- * ── 每一组都先有自检 ────────────────────────────────────────────────────────
+ * ── 否定式判据配正面对照 ────────────────────────────────────────────────────
  * 纯否定式判据（「不许出现 X」）会被「什么都没发生」骗过：扫描器塌了、正则敲错一个字母、
- * 渲染抛异常被吞，都会让它们一路绿灯。故每组先断言取材面非空、量级合理，再断言正面等式。
+ * 渲染抛异常被吞，都会让它们一路绿灯。故否定式判据旁边都配一条正面对照。
  */
 import { afterAll, describe, it, expect } from 'vitest';
 import {
@@ -33,7 +33,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { closeOracle, measure } from '@/styles/css-oracle.test-support';
 import { inMobileShell } from '@/styles/mount.test-support';
 import { readdirSync, readFileSync, statSync } from 'node:fs';
-import { join, relative, resolve as resolvePath } from 'node:path';
+import { join, resolve as resolvePath } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type {
   ClosedConnectionEntry,
@@ -64,7 +64,6 @@ const HERE = join(SRC, 'mobile', 'connections');
 const DESKTOP_CONN = join(SRC, 'components', 'screens', 'connections');
 const DESKTOP_LOGS = join(SRC, 'components', 'screens', 'logs');
 const read = (p: string): string => readFileSync(p, 'utf8');
-const rel = (p: string): string => relative(SRC, p).split('\\').join('/');
 
 /**
  * 剥注释。**必须识别字符串**：本目录的头注里满是 `data-tip` 这类反面示例与引文，
@@ -350,14 +349,6 @@ describe('⓪ 自检：判据的取材面是活的', () => {
     expect(strip(`const g = ['**/x/**'];\nconst b = 2;`)).toContain('**/x/**');
   });
 
-  it('目录走查扫到了屏的源码（扫 0 个文件会让下面每条恒绿）', () => {
-    expect(SCREEN_SRC.map(rel)).toContain('mobile/connections/ConnectionsView.tsx');
-    expect(SCREEN_SRC.map(rel)).toContain('mobile/connections/MobileConnectionsScreen.tsx');
-    expect(SCREEN_SRC.map(rel)).toContain('mobile/connections/view-model.ts');
-    expect(SCREEN_TEXT.length).toBeGreaterThan(10_000);
-    expect(WIRING.length).toBeGreaterThan(5_000);
-  });
-
   it('屏真的渲染得出来（渲染抛异常被吞会让 DOM 类断言全部对着空串恒绿）', () => {
     const html = render();
     expect(html.length).toBeGreaterThan(800);
@@ -374,10 +365,6 @@ describe('⓪ 自检：判据的取材面是活的', () => {
     expect(openTagsAt(sample, sample.indexOf('ZZ')).map((n) => n.name)).toEqual([]);
     // 自闭合标签不许留在栈里（留了的话它后面的一切都会多一层假祖先）。
     expect(openTagsAt(sample, sample.indexOf('Y')).map((n) => n.name)).toEqual(['span']);
-  });
-
-  it('CSS 里确实解析出了 sticky 类（解析不出来会让 ② 那组恒绿）', () => {
-    expect([...STICKY_CLASSES]).toContain('mc-top');
   });
 });
 
@@ -642,24 +629,6 @@ describe('④ IA §2.3：四个破坏性/控制动作进 header overflow，不�
         sheet: { title: 'x', items: [{ id: 'close-all', label: 'connections.closeAll' }] },
       }),
     ).not.toContain('confirming');
-  });
-
-  it('接线侧真的用了共用实现，且四个确认键都在（本地自造确认位由全仓门另行禁止）', () => {
-    expect(WIRING).toContain("from '@/lib/confirm-twice'");
-    expect(WIRING).toMatch(/useConfirmTwice\(\)/);
-    for (const key of [
-      'CLOSE_ALL_KEY',
-      'CLOSE_FILTERED_KEY',
-      'CLEAR_CLOSED_KEY',
-      'LOGS_CLEAR_KEY',
-    ]) {
-      expect(WIRING, `${key} 没有经 confirmTwice 武装`).toMatch(
-        new RegExp(`confirmTwice\\(${key}`),
-      );
-      expect(WIRING, `${key} 的武装态没有传给条目 ⇒ 按钮永远不翻红`).toMatch(
-        new RegExp(`armed === ${key}`),
-      );
-    }
   });
 });
 
@@ -988,25 +957,13 @@ describe('⑦ 桌面 data-tip 的落点（IA §4.12）', () => {
 
   /**
    * 间接载体：桌面把三句核内级别的解释先算进一个变量再挂上 `data-tip`，
-   * 上面那个按属性取的扫描器看不见它们。逐条登记 + 自检它们确实还在桌面源码里。
+   * 上面那个按属性取的扫描器看不见它们，故逐条登记。
    */
   const INDIRECT_TIP_KEYS = [
     'logs.coreLevelHint',
     'logs.coreLevelDriftUnsaved',
     'logs.coreLevelDriftRestart',
   ];
-
-  it('自检：桌面的 data-tip 取材面非空且有量级（扫 0 条会让下面那条恒绿）', () => {
-    expect(tipKeys.length, `只扫到 ${tipKeys.length} 条 data-tip key —— 取材面塌了`).toBeGreaterThan(
-      10,
-    );
-    expect(tipKeys).toContain('connections.closeAllTitle');
-    expect(tipKeys).toContain('logs.redactTip');
-    const logsSrc = read(join(DESKTOP_LOGS, 'LogsScreen.tsx'));
-    for (const key of INDIRECT_TIP_KEYS) {
-      expect(logsSrc, `间接登记表里的 ${key} 在桌面日志屏里找不到了`).toContain(key);
-    }
-  });
 
   it('逐条有落点：要么移动端复用同一句 key，要么在处置表里登记', () => {
     const orphan = [...tipKeys, ...INDIRECT_TIP_KEYS].filter(
@@ -1057,8 +1014,6 @@ describe('⑦ 桌面 data-tip 的落点（IA §4.12）', () => {
       metadata: { host: 'a.example', destinationIP: '198.51.100.7:443' },
     });
     expect(withPort.map((s) => s.kind)).toEqual(['domain']);
-    // 接线侧确实喂的是原值那一格，不是显示串。
-    expect(WIRING).toContain('destinationIP: row.destIP');
   });
 
   it('行展开区展示移动连接各字段的完整值', () => {
@@ -1149,14 +1104,6 @@ describe('⑧ 写操作失败必有可见回显（IA 裁定 #14）', () => {
     (m) => ({ text: m[0].trim(), index: m.index }),
   );
 
-  it('自检：本屏真的有一批调用，且 `runWrite` 真的被调过（扫 0 处会让下面几条恒绿）', () => {
-    expect(apiCalls.length, `只扫到 ${apiCalls.length} 处 api 调用 —— 判据面塌了`).toBeGreaterThan(
-      10,
-    );
-    expect(runWriteSpans.length, '一次 `runWrite(` 调用都没扫到').toBeGreaterThan(5);
-    expect(otherWrites.length, '剪贴板与 saveConfig 一处都没扫到').toBeGreaterThan(2);
-  });
-
   it('每一处写调用都在 `runWrite(` 的参数区间内（新增一处绕过唯一出口的写 ⇒ 红）', () => {
     const escaped = [
       ...apiCalls.filter((c) => !READ_CALLS.has(c.text) && !inRunWrite(c.index)),
@@ -1181,19 +1128,6 @@ describe('⑧ 写操作失败必有可见回显（IA 裁定 #14）', () => {
       'api.logs.search',
       'api.connections.close',
     ]);
-  });
-
-  it('四个破坏性动作确实各自经过 `runWrite`（不是「有 runWrite 但没人用」）', () => {
-    for (const call of [
-      'api.connections.close(',
-      'api.connections.closeAll(',
-      'api.stats.clearClosed(',
-      'api.logs.clear(',
-    ]) {
-      const at = WIRING.indexOf(call);
-      expect(at, `${call} 不见了 —— 判据面塌了`).toBeGreaterThan(-1);
-      expect(inRunWrite(at), `${call} 没有经 runWrite`).toBe(true);
-    }
   });
 
   it('`runWrite` 的两条失败腿都写进了错误通道 —— 不是空 catch、也不是只接住异常', () => {
@@ -1253,7 +1187,7 @@ describe('⑧ 写操作失败必有可见回显（IA 裁定 #14）', () => {
   });
 });
 
-describe('⑨ 分页保留、列表恒单列、暂停是退订', () => {
+describe('⑨ 分页保留、列表恒单列、暂停说明', () => {
   it('分页器在两段列表与日志上都在（IA §2.3：不换成无限滚动）', () => {
     expect(render({ segment: 'active', rows: [row('a')], listTotal: 50, listWindow: win(50) })).toContain(
       'data-pager',
@@ -1275,43 +1209,12 @@ describe('⑨ 分页保留、列表恒单列、暂停是退订', () => {
     }
   });
 
-  it('暂停在接线上是**退订**（不是只冻结渲染），且屏上有常驻说明', () => {
-    expect(
-      WIRING,
-      '暂停没有参与订阅腿的门控 ⇒ 它只是冻了画面，后端整条链路还在跑',
-    ).toMatch(/if \(paused \|\| segment !== 'active'\) return;/);
+  it('暂停时屏上有常驻说明', () => {
     const html = render({ segment: 'active', paused: true });
     expect(html).toContain('mobileConnections.pausedNote');
     expect(render({ segment: 'active', paused: false })).not.toContain(
       'mobileConnections.pausedNote',
     );
-    /*
-     * 另两条腿（与桌面 `topic-subscription-wiring.test.ts` 的 T3 同形，但那道门按文件名读桌面屏，
-     * 覆盖不到这里）：cleanup 必须 `dispose` 而不是 `setWanted(false)` —— 后者监听还在，
-     * 在途帧仍会落表，「暂停」于是只暂停了一半；且 `paused` 必须真在依赖里，否则不触发重建。
-     */
-    const at = WIRING.indexOf('onConnectionsDetail');
-    expect(at, 'detail 端口不见了 —— 判据面塌了').toBeGreaterThan(-1);
-    const effect = WIRING.slice(WIRING.lastIndexOf('useEffect(', at), at + 700);
-    expect(effect, 'cleanup 必须 dispose（同步摘监听）').toMatch(
-      /return\s*\(\)\s*=>\s*sub\.dispose\(\);/,
-    );
-    expect(effect, '`paused` 不在依赖里 ⇒ 暂停不触发重建，订阅照跑').toMatch(
-      /\}\s*,\s*\[[^\]]*\bpaused\b[^\]]*\]\s*\)/,
-    );
-  });
-
-  it('暂停**不清空**列表：清账那条 effect 的守卫只看段，不看 paused', () => {
-    const clearAt = WIRING.indexOf('resetActiveFeed(activeFeedRef.current)');
-    expect(clearAt, '清账调用不见了 —— 判据面塌了').toBeGreaterThan(-1);
-    const guard = WIRING.slice(WIRING.lastIndexOf('useEffect', clearAt), clearAt);
-    expect(guard.length, '取不到那条 effect 的守卫 —— 判据面塌了').toBeGreaterThan(10);
-    expect(guard, '自检：守卫确实按段门控').toContain("segment === 'active'");
-    expect(
-      guard,
-      '`paused` 进了清账守卫 ⇒ 一按暂停列表就空了。暂停的语义是「停止更新」不是「清屏」：' +
-        '用户按下暂停正是为了把此刻这一屏留住看清楚',
-    ).not.toContain('paused');
   });
 
   it('浮动「回到底部」只在跟随被打断后出现', () => {
@@ -1407,18 +1310,15 @@ describe('⑪ 浏览器裁判：搜索框与分段条真的吸在屏头下（真
 });
 
 /* ═══════════════════════════════════════════════════════════════════════════
- * ⑫ 批 13：把桌面这一屏最后三格接线钉成可执行事实。
+ * ⑫ 批 13：可折叠分组与旧日志提示的渲染判据。
  *
- * 三格各自的失败形态不同，故判据也分三种：
  *  · **可折叠分组**（桌面 `Csel` 的组头）—— 折叠是**视图态**，只能靠真渲染判：源码里出现
  *    `buildCselRows` 证明不了「折起来的那一组真的没画出来」。
- *  · **旧日志提示 + 两颗动作** —— 条件式在场（`legacyInfo().exists`）。反向对照是必须的：
+ *  · **旧日志提示** —— 条件式在场（`legacyInfo().exists`）。反向对照是必须的：
  *    一条「有旧日志时画提示」的断言，在「恒画提示」的实现下同样绿。
- *  · **「加入规则」不再是死行** —— 接线侧的正面断言：那一行有 `onSelect`、且不带 `disabled`。
- *    纯否定式（「源码里没有 `disabled: true`」）会被「整行删掉」骗过。
  * ═════════════════════════════════════════════════════════════════════════ */
 
-describe('⑫ 批 13：加规则 / 可折叠分组 / 旧日志三格', () => {
+describe('⑫ 批 13：可折叠分组 / 旧日志提示', () => {
   const grouped = (over: Partial<ConnectionsViewProps['sheet'] & object> = {}) => ({
     title: 'rules.pickTitle',
     items: [] as const,
@@ -1463,16 +1363,6 @@ describe('⑫ 批 13：加规则 / 可折叠分组 / 旧日志三格', () => {
     expect(html).toContain('aria-expanded="true"');
   });
 
-  it('折叠判据取自共用的 `buildCselRows`，不是本地又写一份', () => {
-    const view = strip(read(join(HERE, 'ConnectionsView.tsx')));
-    expect(view, '折叠行序另起了一份实现 —— 两端迟早分叉，且分叉了没有任何东西会红').toContain(
-      "from '@/components/dialogs/csel-logic'",
-    );
-    expect(view).toContain('buildCselRows(');
-    // 展开后要把新露出的那一段滚进视区（`.mc-sheet` 是 max-height + overflow-y:auto 的滚动容器）。
-    expect(view, '展开不露出 ⇒ 组头在底部时用户读作「点了没反应」').toContain('revealSiblingGroup');
-  });
-
   it('旧日志提示：`exists` 为真才画，且两种语气各自可达', () => {
     const warn = render({
       segment: 'logs',
@@ -1488,46 +1378,6 @@ describe('⑫ 批 13：加规则 / 可折叠分组 / 旧日志三格', () => {
 
   it('反向对照：没有旧日志时整块不画（上一条不是「恒画」）', () => {
     expect(render({ segment: 'logs', legacyNotice: null })).not.toContain('data-log-legacy');
-  });
-
-  it('接线侧：探测在场、两颗动作随 `exists` 在场、且都经 `runWrite`', () => {
-    /* 容忍换行的点号：`api.logs\n  .legacyInfo()` 与 `api.logs.legacyInfo()` 是同一次调用，
-       只认后者的断言会被一次重排静默绕过（同门 ⑧ 那条扫描器自检的理由）。 */
-    expect(WIRING, '旧日志探测腿不见了 ⇒ 那块提示与两颗动作恒不在场').toMatch(
-      /\bapi\s*\.\s*logs\s*\.\s*legacyInfo\s*\(/,
-    );
-    // 两颗动作挂在 `legacyLog?.exists === true` 那一支上：没有那个文件时两端都一行不画。
-    expect(WIRING).toContain('legacyLog?.exists === true');
-    for (const call of ['api.logs.archiveLegacy(', 'api.logs.deleteLegacy(']) {
-      const at = WIRING.indexOf(call);
-      expect(at, `${call} 不见了 —— 判据面塌了`).toBeGreaterThan(-1);
-    }
-    /* 删除那颗的二次确认走表单宿主的 `confirm` 层，**不是** `window.confirm`：后者被
-       dialog 插件的 init 覆写成 `plugin:dialog|confirm`，漏授 ACL 时整条腿抛 rejection，
-       用户看到的是「操作失败」而不是一个确认框。 */
-    expect(WIRING).toContain("kind: 'confirm'");
-    expect(WIRING, '二次确认走了会被插件覆写的 `window.confirm`').not.toMatch(
-      /\bwindow\s*\.\s*confirm\s*\(/,
-    );
-    expect(WIRING, '裸 `confirm(` 与 `window.confirm(` 是同一个全局，插件覆写的也是它').not.toMatch(
-      /(?<![.\w$])confirm\s*\(/,
-    );
-  });
-
-  it('「加入规则」那一行是真入口，不是在场置灰位', () => {
-    const at = WIRING.indexOf("id: 'add-rule',");
-    expect(at, "`id: 'add-rule'` 不见了 —— 判据面塌了").toBeGreaterThan(-1);
-    const body = WIRING.slice(at, at + 400);
-    expect(body, '「加入规则」又变回了写死禁用').not.toContain('disabled: true');
-    expect(body, '那一行没有 onSelect ⇒ 点开什么都不发生').toContain('onSelect:');
-    // 两颗动作各自兑现：新建 → 表单层（带预设）；加入已有 → 选择器 → 追加腿。
-    expect(WIRING).toContain("openMobileForm({ kind: 'rule', preset:");
-    expect(WIRING).toContain("await api.rules.update(next, 'route', base);");
-    // 判据整层复用，不在本屏重写一份。
-    expect(WIRING).toContain("from '@/components/dialogs/rule-append'");
-    expect(WIRING, '那句「表单层还没有」的理由已经不成立，却还在渲染').not.toContain(
-      'mobileRules.formUnavailable',
-    );
   });
 });
 

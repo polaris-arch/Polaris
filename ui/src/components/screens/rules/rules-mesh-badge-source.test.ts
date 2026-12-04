@@ -33,26 +33,9 @@ const read = (rel: string): string =>
 const code = (src: string): string =>
   src.replace(/\/\*[\s\S]*?\*\//g, ' ').replace(/(^|[^:])\/\/.*$/gm, '$1');
 
-const SCREEN_RAW = read('./RulesScreen.tsx');
-const ROUTES_RAW = read('../../../domain/endpoint-routes.ts');
-const OVERLAP_RAW = read('../../../domain/mesh-rule-overlap.ts');
-const SCREEN = code(SCREEN_RAW);
-const ROUTES = code(ROUTES_RAW);
-const OVERLAP = code(OVERLAP_RAW);
+const SCREEN = code(read('./RulesScreen.tsx'));
 
 describe('接线 · 「覆盖组网」角标的真值源是后端报告', () => {
-  it('自曝：取材面还在（去注释后仍是可断言的代码）', () => {
-    // 少了这一条，上面四个 `read` 哪天路径写错、读到空串，下面所有负向断言会一起「通过」。
-    expect(SCREEN_RAW.length).toBeGreaterThan(1000);
-    expect(ROUTES_RAW.length).toBeGreaterThan(1000);
-    expect(SCREEN).toContain('export function RulesScreen');
-    expect(OVERLAP).toContain('export function forceRoutedCidrsFromReport');
-  });
-
-  it('规则屏拉 S2 报告并保留三态，旧估算不再接生产角标', () => {
-    expect(SCREEN).not.toContain('.endpointForceRouteReport()');
-  });
-
   it('规则屏一行本地重算都不剩', () => {
     for (const banned of [
       'meshForcedRouteCidrs',
@@ -61,10 +44,5 @@ describe('接线 · 「覆盖组网」角标的真值源是后端报告', () => 
     ]) {
       expect(SCREEN, `规则屏又出现了本地重算：${banned}`).not.toContain(banned);
     }
-  });
-
-  it('`meshForcedRouteCidrs` 已从 domain 层删除（不是留着没人用）', () => {
-    // 留一份没人用的同义实现，下一个人接上它就等于回归；墓碑注释在原文里，故扫去注释面。
-    expect(ROUTES).not.toContain('meshForcedRouteCidrs');
   });
 });

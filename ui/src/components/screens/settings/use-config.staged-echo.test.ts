@@ -11,19 +11,12 @@
  * 修法：state 只装**磁盘副本**，对外交出 `effectiveConfigOf(磁盘副本, 条目)`。判断收口在 `useConfig`
  * 一处，**不下放到 9 个设置子页**。
  *
- * # 两半各自证明什么（分开说，不混为一谈）
+ * # 本文件证明什么
  *
- *  - **行为半**（下面第一个 describe）：把「重拉覆盖」这个序列在纯函数上跑一遍 —— 换一份新的磁盘
- *    副本之后，暂存键还在、磁盘侧的新值也进来了。这是真跑出来的，不是结构断言。
- *  - **接线半**（第二个 describe）：`useConfig` 是 hook，vitest 是 `environment: 'node'`（无 jsdom，
- *    有意为之）⇒ **渲染不了，本文件测不到真实的 `setConfig` 时序**。故接线用源码断言钉住三件
- *    结构事实：磁盘副本保持纯净、对外那份经派生、字段补丁不含暂存键。
- *    源码断言证明不了行为 —— 「按下开关后界面上到底显示什么」仍需真机/DOM 验证，已在交接里挂账。
+ * 把「重拉覆盖」这个序列在纯函数上跑一遍 —— 换一份新的磁盘副本之后，暂存键还在、磁盘侧的新值
+ * 也进来了。真 hook 的写盘与暂存时序由 `use-config.browser.test.ts` 在 Chromium 里跑。
  */
 import { describe, it, expect } from 'vitest';
-import { readFileSync } from 'node:fs';
-import { fileURLToPath } from 'node:url';
-
 import type { UserConfig } from '@/contracts/types';
 import type { StagedEntry } from '@/lib/staged-config';
 import { effectiveConfigOf } from '@/store/app-store';
@@ -69,35 +62,5 @@ describe('行为：onChanged 整份重拉之后，暂存值仍在界面上', () 
     // 总开关关着 ⇒ 条目恒空 ⇒ 这条就是设置页今天的全部行为。`toBe` 不可换成 `toEqual`：
     // 等值副本照样过，而副本会让 9 个子页每次回声全量重渲染。
     expect(effectiveConfigOf(DISK_2, [])).toBe(DISK_2);
-  });
-});
-
-describe('接线：三件结构事实（源码断言 —— 证明的是接线，不是行为）', () => {
-  const SRC = readFileSync(fileURLToPath(new URL('./use-config.ts', import.meta.url)), 'utf8')
-    // 去注释保留行号：本文件的注释逐字引用了被禁的旧写法，扫原文会被说明文字误伤。
-    .replace(/\/\*[\s\S]*?\*\//g, (m) => m.replace(/[^\n]/g, ' '))
-    .replace(/(^|[^:])\/\/.*$/gm, (m, p1: string) => p1 + ' '.repeat(m.length - p1.length));
-
-  it('磁盘副本保持纯净：`load` 的回填不经任何重放', () => {
-    // `load` 里若也 replay 一次，暂存值就进了磁盘副本 ⇒ 后续整份事务会把它写进 config.json
-    //（FR-1「零磁盘写」当场破）。故这条腿必须只写 `cfg` 本身。
-    const load = SRC.slice(SRC.indexOf('const load = useCallback'), SRC.indexOf('const reload ='));
-    expect(load.length).toBeGreaterThan(200); // 切片没切空（否则下面两条恒真）
-    expect(load).toContain('refreshConfig(');
-    expect(SRC).toContain('acceptConfig(edits.current, state.config, publication.serial, publication.epoch)');
-    expect(SRC).not.toContain('configApi.get(');
-    expect(load).not.toMatch(/effectiveConfigOf|\breplay\b/);
-  });
-
-  it('落盘只提交 `direct` 字段补丁，乐观副本与后端终态都不混入暂存键', () => {
-    expect(SRC).toContain('beginDirect(edits.current, id, direct)');
-    expect(SRC).toMatch(/configApi\.patch\(direct\)/);
-    expect(SRC).toContain('displayConfig(state)');
-    expect(SRC).toContain('commitDirect(edits.current, id, saved, confirmation.barrier)');
-    expect(SRC).not.toMatch(/setConfig\(saved\)|setConfig\(prev\)/);
-    expect(SRC).not.toMatch(/configApi\.save\(persisted\)/);
-    // 旧写法 `const next = { ...prev, ...patch }` + `setConfig(next)`：把暂存键并进了磁盘副本，
-    // 第二次改一个直落盘键时会把它们一起写盘。该变量已删，复活即红。
-    expect(SRC).not.toMatch(/\.\.\.prev, \.\.\.patch/);
   });
 });

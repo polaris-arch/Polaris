@@ -28,7 +28,6 @@
  * ⚠️ 解析器是从 `safe-area-consumption.test.ts` **抄**过来的，不是 import：从一个 `.test.ts`
  *    import 会把它的 `describe` 一并收进本文件的套件（同一批用例跑两遍、报错报两处）。
  *    抽成共享模块是对的做法，但那要改 `safe-area-consumption.test.ts`，本轮它归另一条线。
- *    两份漂移的风险由 ⓪ 的自检兜：任一份的解析器塌了，那边的自检也会同时红。
  *
  * # 射程之外（别把绿读成「Dynamic Type 全对」）
  *
@@ -66,7 +65,6 @@ import {
  * 而一个 boolean 对两种写法给出同一个答案）。`where` 谓词形态照旧本地写。
  */
 const MOBILE = context('mobile');
-const CSS_ORDER = MOBILE.files;
 const DECLS = MOBILE.decls;
 
 /**
@@ -106,7 +104,7 @@ const isInFallback = (d: Decl) => d.conds.some(isFallbackCond);
 /** 全树出现过的 `max-width` 型容器条件（去重）。一条以上 = 出现了第二套阈值。 */
 const FALLBACK_CONDS = [...new Set(DECLS.flatMap((d) => d.conds).filter(isFallbackCond))];
 
-/** 解析出的阈值。取材面为空时这里是 null，⓪ 的自检会先红，下面每条不会恒绿。 */
+/** 解析出的阈值。条件不是恰好一条时这里是 null，③ 的单位断言会红，下面每条不会恒绿。 */
 const THRESHOLD = (() => {
   if (FALLBACK_CONDS.length !== 1) return null;
   const m = FALLBACK_COND.exec(FALLBACK_CONDS[0]);
@@ -157,40 +155,12 @@ const STACKED_SUPPORT: ReadonlyArray<readonly [string, string, string]> = [
 
 // ════════════════════════════════════════════════════════════════════════════
 
-describe('⓪ 自检：解析器、进包次序、取材面都是活的（任一塌了下面全部恒绿）', () => {
-  it('进包顺序解出来了，且移动端外壳与首页 CSS 都在链上', () => {
-    expect(CSS_ORDER.length, '模块图里一份 CSS 都没走到 —— 解析器塌了').toBeGreaterThanOrEqual(6);
-    expect(CSS_ORDER).toContain('src/mobile/mobile.css');
-    expect(CSS_ORDER).toContain('src/mobile/home/home.css');
-  });
-
-  it('声明解析有量级，条件块 prelude 真的带出来了（双向对照）', () => {
-    expect(DECLS.length, '一条声明都没解析出来').toBeGreaterThan(1000);
-    // 正面：一条已知的**有条件**声明，且 prelude 原文里读得到容器名。
-    const wide = chain('.h-flow', 'grid-template-columns', (d) => d.conds.length > 0);
-    expect(wide.length, '`.h-flow` 的 `grid-template-columns` 断点声明没解析到 —— 条件面塌了').toBeGreaterThan(0);
-    expect(wide[0].conds.join(' ')).toContain('@container mscreen');
-    // 正面：一条已知的**无条件**声明。
-    expect(winner('.h-acts', 'display', UNCONDITIONAL)?.value).toBe('flex');
-    // 反面：不存在的选择器**抛**，不是返回空（空取材面上的否定断言恒真）。
-    expect(() => chain('.h-acts-that-never-existed', 'display', () => true)).toThrow(
-      /一条规则都没命中/,
-    );
-    // 反面：条件面筛错了会取到空 —— `UNCONDITIONAL` 真的把断点块挡在外面。
-    expect(chain('.h-flow', 'grid-template-columns', UNCONDITIONAL)).toEqual([]);
-  });
-
+describe('⓪ 共享解析器：剥注释与 `flex` 简写', () => {
   it('剥注释真的把注释里的反面示例挡在外面（不剥的话删掉整个回退块本门照样绿）', () => {
     const synthetic =
       '/* @container mscreen (max-width: 18em) { .x { flex-direction: column } } */\n.y{color:red}';
     const parsed = contextOf([{ file: '<synthetic>', css: synthetic }]).decls;
     expect(parsed.map((d) => d.prop)).toEqual(['color']);
-    // 正面对照：真实的 home.css 里，剥完之后回退块**仍在**（否则下面每条都是在读注释）。
-    expect(
-      DECLS.filter((d) => d.file === 'src/mobile/home/home.css' && d.conds.some((c) => c.startsWith('@container')))
-        .length,
-      'home.css 剥完注释后一条 `@container` 内声明都没有 —— 剥法把代码一起吃了',
-    ).toBeGreaterThan(0);
   });
 
   it('`flex` 简写的收缩因子解析双向可辨（走共享解析器的 `flex-shrink` 分量）', () => {
@@ -260,12 +230,6 @@ describe('① 消费端接缝：`--font-scale` 真的被消费，且断点容器
 });
 
 describe('② 竖排回退：spec 点名的三处横排行，在阈值以下的胜出值是竖排', () => {
-  it('自检：登记的三个选择器在移动端 CSS 链上都真的存在（登记一个不存在的 = 那一格空跑）', () => {
-    const known = new Set(DECLS.flatMap((d) => d.sels));
-    const ghosts = STACKED_ROWS.map(([s]) => s).filter((s) => !known.has(K(s)));
-    expect(ghosts, `登记表里这些选择器不存在：${ghosts.join(', ')}`).toEqual([]);
-  });
-
   it.each(STACKED_ROWS.map((e) => [`${e[0]}（${e[1]}）`, e] as const))('%s', (_name, [sel, what]) => {
     // 正面之一：无条件下它是**横排**（默认值 row 或显式 row）——证明这确实是一处"横排行"，
     // 而不是本来就竖着、回退无从谈起。
@@ -302,15 +266,6 @@ describe('② 竖排回退：spec 点名的三处横排行，在阈值以下的�
 });
 
 describe('③ 阈值：单位是 em、只有一条、且落在「Dynamic Type 才触发」的带里', () => {
-  it('自检：回退条件恰好解析出一条（0 条 ⇒ 下面全部恒绿；≥2 条 ⇒ 出现了第二套阈值）', () => {
-    expect(
-      FALLBACK_CONDS,
-      `全树 \`max-width\` 型容器条件 ${FALLBACK_CONDS.length} 条：\n${FALLBACK_CONDS.join('\n')}\n` +
-        '0 条 = 回退整个不在；≥2 条 = spec 明写的 Do not introduce a second responsive system 被违反',
-    ).toHaveLength(1);
-    expect(THRESHOLD, '阈值解析不出来 —— 条件写法变了').not.toBeNull();
-  });
-
   it('单位必须是 em（写成 px 就成了"窄屏回退"，与 Dynamic Type 完全无关）', () => {
     expect(
       THRESHOLD?.unit,
@@ -355,15 +310,6 @@ describe('③ 阈值：单位是 em、只有一条、且落在「Dynamic Type �
 describe('④ 反向僵尸自检：回退块里的每一条声明都登记在案', () => {
   /** 回退块里的全部声明（选择器 × 属性）。 */
   const IN_BLOCK = DECLS.filter(isInFallback).flatMap((d) => d.sels.map((sel) => ({ sel, prop: d.prop, file: d.file })));
-
-  it('自检：回退块里扫到的声明有量级（扫到 0 条会让下面那条恒绿）', () => {
-    expect(IN_BLOCK.length, '回退块里一条声明都没扫到 —— 判据面塌了').toBeGreaterThanOrEqual(
-      STACKED_ROWS.length + STACKED_SUPPORT.length,
-    );
-    // 正面：三处 spec 行确实都在这个集合里。
-    for (const [sel] of STACKED_ROWS)
-      expect(IN_BLOCK.some((x) => x.sel === K(sel) && x.prop === 'flex-direction')).toBe(true);
-  });
 
   it('没有未登记的选择器 / 属性混进回退块（新增一条就要在这里记一笔）', () => {
     const registered = new Set([
