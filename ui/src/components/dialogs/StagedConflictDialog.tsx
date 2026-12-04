@@ -68,7 +68,7 @@ export function StagedConflictDialog({
         </>
       }
     >
-      <div className="card-sub" style={{ marginTop: -2, lineHeight: 1.6 }}>
+      <div className="feedback-notice warning">
         {t('home.stagedConflictDesc')}
       </div>
       {conflicts.map((c) => (
@@ -93,6 +93,7 @@ export function StagedConflictDialog({
               磁盘侧实体已被删（`disk === null`）时说「已删除」而不是显示空串 —— 那是两回事。 */}
           <textarea
             className="input mono"
+            aria-label={c.label}
             rows={3}
             readOnly
             value={`${t('home.stagedConflictMine')}: ${c.mine}\n${t('home.stagedConflictDisk')}: ${

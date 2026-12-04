@@ -1891,3 +1891,17 @@ body:has(.pending-bar.show) #toast-stack{
 .rule-acts{ align-items:center; }
 .rule-target{ min-width:0; max-width:40%; overflow-wrap:anywhere; }
 .rule-main > b{ overflow-wrap:anywhere; }
+/* Reserve the title column before the fixed-width rules toolbar can shrink it away. */
+@container mainc (max-width:560px){
+  .rule-item{
+    display:grid;
+    grid-template-columns:auto auto auto minmax(0,1fr) minmax(0,34%);
+    gap:8px;
+  }
+  .rule-item > .rule-target{ max-width:none; }
+  .rule-item > .rule-acts{
+    grid-column:1 / -1;
+    flex-wrap:wrap;
+    justify-content:flex-end;
+  }
+}

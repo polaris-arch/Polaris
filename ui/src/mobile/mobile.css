@@ -612,7 +612,7 @@ button.m-pending-text {
 .m-pending-primary::before { border-color: transparent; background: hsl(var(--mobile-action-fill)); }
 
 .m-pending-revert { color: hsl(var(--warn)); }
-.m-pending-revert::before { border-color: hsl(var(--warn)); background: hsl(var(--warn-weak)); }
+.m-pending-revert::before { border-color: hsl(var(--warn) / .42); background: hsl(var(--warn-weak) / .55); }
 
 /* 武装态：翻实心红 + 换文案（同桌面 `.btn.confirming` 的两条动作）。 */
 .m-pending-confirming {
