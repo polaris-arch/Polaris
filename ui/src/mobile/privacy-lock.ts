@@ -188,15 +188,21 @@ export function errorCode(err: unknown): string {
 }
 
 /**
- * 读解锁方式。读不到返 `null`，由调用方显示「没问成」并给重试 —— 不猜一个方式：
+ * 读解锁方式。读不到时 `auth` 为 `null`、`errorKey` 是提示行的 i18n 键，由调用方显示并给重试 —— 不猜一个方式：
  * 猜成 `password` 会在系统可用时给出一个后端必然拒绝的密码框，猜成 `system` 则反过来。
+ * §1.3 K2：系统认证因环境暂不可用、又没有 Polaris 密码时后端保持锁定（`PRIVACY_SYSTEM_AUTH_ENVIRONMENT`），
+ * 提示怎么恢复，与桌面同一个键；有密码时后端直接返回 `password`，遮罩换成密码框。
  */
-export async function readPrivacyAuth(): Promise<PrivacyAuth | null> {
+export async function readPrivacyAuth(): Promise<{ auth: PrivacyAuth | null; errorKey: string | null }> {
   try {
-    return await api.privacy.authMethod();
+    return { auth: await api.privacy.authMethod(), errorKey: null };
   } catch (err) {
-    console.error('[mobile] 读隐私锁解锁方式失败:', errorCode(err));
-    return null;
+    const code = errorCode(err);
+    console.error('[mobile] 读隐私锁解锁方式失败:', code);
+    return {
+      auth: null,
+      errorKey: code === 'PRIVACY_SYSTEM_AUTH_ENVIRONMENT' ? 'privacy.systemAuthEnvironment' : 'privacy.unlockFailed',
+    };
   }
 }
 

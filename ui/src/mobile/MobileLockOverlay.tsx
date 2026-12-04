@@ -81,9 +81,10 @@ const BUTTON_STYLE = {
 } as const;
 
 export interface LockFormProps {
-  /** 后端判定的解锁方式；`null` = 还没读到（或读失败，见 `authFailed`）。 */
+  /** 后端判定的解锁方式；`null` = 还没读到（或读失败，见 `authError`）。 */
   auth: PrivacyAuth | null;
-  authFailed: boolean;
+  /** 读解锁方式失败时提示行的 i18n 键；非 `null` 时显示重试。 */
+  authError: string | null;
   password: string;
   busy: boolean;
   outcome: UnlockOutcome | null;
@@ -101,7 +102,7 @@ export interface LockFormProps {
 /** 遮罩里的内容（纯渲染，三种形态由 `auth.method` 决定）。拆出来是为了判据能逐形态渲染它。 */
 export function LockForm({
   auth,
-  authFailed,
+  authError,
   password,
   busy,
   outcome,
@@ -119,7 +120,7 @@ export function LockForm({
     method === 'password' ? 'privacy.subtitle'
     : method === 'none' ? 'privacy.credentialRemoved'
     : 'privacy.subtitleSystem';
-  const messageKey = authFailed ? 'privacy.unlockFailed'
+  const messageKey = authError !== null ? authError
     : settingsFailed ? 'rules.networkProfile.wifiSettingsOpenFailed'
     : outcome === null ? null
     : unlockOutcomeMessageKey(outcome);
@@ -206,7 +207,7 @@ export function LockForm({
             {t('settings.general.openLockSettings')}
           </button>
         )}
-        {authFailed && (
+        {authError !== null && (
           <button
             ref={primaryRef as RefObject<HTMLButtonElement | null>}
             type="button"
@@ -234,7 +235,7 @@ export function LockForm({
 export function MobileLockOverlay({ locked }: { locked: boolean }): ReactElement | null {
   const { t } = useTranslation();
   const [auth, setAuth] = useState<PrivacyAuth | null>(null);
-  const [authFailed, setAuthFailed] = useState(false);
+  const [authError, setAuthError] = useState<string | null>(null);
   const [authAttempt, setAuthAttempt] = useState(0);
   const [password, setPassword] = useState('');
   const [outcome, setOutcome] = useState<UnlockOutcome | null>(null);
@@ -259,11 +260,11 @@ export function MobileLockOverlay({ locked }: { locked: boolean }): ReactElement
     if (!locked) return undefined;
     let alive = true;
     setAuth(null);
-    setAuthFailed(false);
+    setAuthError(null);
     void readPrivacyAuth().then((next) => {
       if (!alive) return;
-      setAuth(next);
-      setAuthFailed(next === null);
+      setAuth(next.auth);
+      setAuthError(next.errorKey);
     });
     return () => {
       alive = false;
@@ -298,8 +299,8 @@ export function MobileLockOverlay({ locked }: { locked: boolean }): ReactElement
 
   /* 形态确定后把焦点移到主控件（设计 §8 第 12 条），读屏随之播报新内容。 */
   useEffect(() => {
-    if (locked && (auth !== null || authFailed)) primaryRef.current?.focus();
-  }, [locked, auth, authFailed]);
+    if (locked && (auth !== null || authError !== null)) primaryRef.current?.focus();
+  }, [locked, auth, authError]);
 
   /* `system` 形态：每次进入前台最多自动弹一次，弹之前先向后端确认确实已锁（`locked` 初值为真，见
      `confirmPrivacyLocked`）。认证进行中（系统弹窗可能让页面短暂进后台）不复位，免得取消之后立刻又弹一次，
@@ -354,7 +355,7 @@ export function MobileLockOverlay({ locked }: { locked: boolean }): ReactElement
     >
       <LockForm
         auth={auth}
-        authFailed={authFailed}
+        authError={authError}
         password={password}
         busy={busy}
         outcome={outcome}

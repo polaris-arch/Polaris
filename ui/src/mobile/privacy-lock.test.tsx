@@ -676,9 +676,12 @@ describe('B 解锁链：系统认证优先，Polaris 密码回退，前端不翻
     expect(systemUnlockLabelKey(null)).toBe('privacy.unlock');
   });
 
-  it('读方式失败 ⇒ `null`（不猜一个方式）', async () => {
+  it('读方式失败 ⇒ 不猜一个方式；环境性不可用且没有密码时给出与桌面一致的提示键（K2）', async () => {
     authMethodMock.mockImplementationOnce(async () => { throw new Error('down'); });
-    expect(await readPrivacyAuth()).toBeNull();
+    expect(await readPrivacyAuth()).toEqual({ auth: null, errorKey: 'privacy.unlockFailed' });
+    authMethodMock.mockImplementationOnce(async () => { throw ipcError('PRIVACY_SYSTEM_AUTH_ENVIRONMENT'); });
+    expect(await readPrivacyAuth()).toEqual({ auth: null, errorKey: 'privacy.systemAuthEnvironment' });
+    expect(await readPrivacyAuth()).toEqual({ auth: { method: 'system', biometry: null }, errorKey: null });
   });
 
   it('自动弹系统认证前确认后端已锁：未锁或读失败都不弹', async () => {
@@ -823,7 +826,7 @@ describe('C2 遮罩三种形态与焦点（设计 §6.2、§8 第 12 条）', ()
   const form = (auth: PrivacyAuth | null, extra: Partial<LockFormProps> = {}): string =>
     render(createElement(LockForm, {
       auth,
-      authFailed: false,
+      authError: null,
       password: '',
       busy: false,
       outcome: null,
@@ -871,10 +874,11 @@ describe('C2 遮罩三种形态与焦点（设计 §6.2、§8 第 12 条）', ()
   });
 
   it('读方式失败：显示「没问成」与重试，不猜一个形态', () => {
-    const html = form(null, { authFailed: true });
+    const html = form(null, { authError: 'privacy.unlockFailed' });
     expect(html).toContain('data-lock-retry="privacy"');
     expect(html).toContain(zhCN.privacy.unlockFailed);
     expect(html).not.toContain('data-lock-submit');
+    expect(form(null, { authError: 'privacy.systemAuthEnvironment' })).toContain(zhCN.privacy.systemAuthEnvironment);
   });
 
   it('取消不提示，失败提示「没能完成」', () => {
