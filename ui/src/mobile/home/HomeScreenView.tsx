@@ -90,7 +90,7 @@ function ClearGlyph(): ReactElement {
       strokeWidth="1.8"
       aria-hidden="true"
     >
-      <path d="M6 6l12 12M18 6L6 18" strokeLinecap="round" />
+      <path d="M5 5l14 14M19 5L5 19" strokeLinecap="round" />
     </svg>
   );
 }
