@@ -2194,6 +2194,7 @@ impl ProxyRuntime {
         }
         on_current(&candidate);
         if previous == candidate
+            || self.provider_exited()
             || !self.selector_operation_is_current(owner.generation, owner.intent)
             || self.gate.is_busy()
             || !self
@@ -2284,20 +2285,14 @@ impl ProxyRuntime {
         // Android's transport may be temporarily unavailable while an owned
         // Core is still running. Only an already stopped lifecycle is offline.
         let stopped = || self.status.read().is_ok_and(|status| !status.running);
-        // iOS keeps Ready custody until an explicit Stop, but a provider that NE
-        // reports as not running (e.g. a jetsam kill) cannot take a hot apply.
-        #[cfg(target_os = "ios")]
-        let provider_exited = || tauri_plugin_polaris_ios::observed_running() == Some(false);
-        #[cfg(not(target_os = "ios"))]
-        let provider_exited = || false;
-        if edit.previous == edit.candidate || stopped() || provider_exited() {
+        if edit.previous == edit.candidate || stopped() || self.provider_exited() {
             let unchanged = edit.previous == edit.candidate;
             let committed = self.config.commit_prepared_config_edit(
                 edit,
                 || {
                     same_idle_owner()
                         && (unchanged
-                            || provider_exited()
+                            || self.provider_exited()
                             || self.status.try_read().is_ok_and(|status| !status.running))
                 },
                 |_| {},
@@ -2840,11 +2835,12 @@ impl ProxyRuntime {
         {
             return decline(RuntimeApplyResult::status("conflict"));
         }
-        if !self.core_running() {
+        let provider_exited = self.provider_exited();
+        if !self.core_running() || provider_exited {
             if saved_owner.is_some() {
                 return decline(RuntimeApplyResult::status("conflict"));
             }
-            if offer_confirmation && !cfg!(target_os = "android") {
+            if offer_confirmation && !cfg!(target_os = "android") && !provider_exited {
                 self.process_deferred_config_deletions().await;
             }
             return decline(RuntimeApplyResult::status("skipped"));

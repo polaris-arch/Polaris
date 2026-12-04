@@ -1481,6 +1481,44 @@ async fn selector_reconciliation_alone_preserves_the_save_fence_without_config_d
 }
 
 #[tokio::test]
+async fn exited_provider_saves_for_next_start_without_a_hot_apply() {
+    let (rt, _dir, running, _) = host_dns_restart_fixture();
+    rt.config.save_full(&running).unwrap();
+    let pending = ts_pending_raw_fixture(&rt, running.clone());
+    *rt.switch_snapshot.write().unwrap() = Some(ProxyRuntime::build_switch_snapshot(
+        &pending.typed,
+        &pending.generated,
+        &pending.deps,
+    ));
+    rt.test_provider_exited
+        .store(true, std::sync::atomic::Ordering::SeqCst);
+
+    let mut candidate = running.clone();
+    candidate["logLevel"] = json!("debug");
+    rt.config.save_full(&candidate).unwrap();
+    let candidate = rt.config.current().unwrap();
+    let owner = StagedSaveOwner::capture(&rt, rt.config.saved_revision());
+    assert!(rt
+        .apply_staged_save_if_current(running.clone(), candidate, owner, |_| {})
+        .await
+        .is_none());
+    assert!(rt.runtime_config_apply.lock().unwrap().last.is_none());
+    assert_eq!(rt.apply_pending_transaction(None).await.status, "skipped");
+
+    rt.config.save_full(&running).unwrap();
+    let edit = prepare_log_edit(&rt);
+    assert!(matches!(
+        rt.apply_hot_config_edit(&edit).await.unwrap(),
+        HotConfigEditOutcome::Saved {
+            runtime_apply: None,
+            saved_offline: true,
+            ..
+        },
+    ));
+    assert_eq!(rt.current_config_snapshot(), Some(running));
+}
+
+#[tokio::test]
 async fn staged_save_retains_the_exact_recovery_owner_after_supersession() {
     let (rt, _dir, running, candidate) = host_dns_restart_fixture();
     let mut pending = ts_pending_raw_fixture(&rt, candidate);

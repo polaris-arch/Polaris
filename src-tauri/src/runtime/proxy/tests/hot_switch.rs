@@ -223,6 +223,32 @@ async fn unsupported_host_dns_switch_is_a_real_noop_without_restart_debt() {
 }
 
 #[tokio::test]
+async fn exited_provider_keeps_selection_and_mode_saves_off_the_runtime() {
+    let (rt, _dir, sink, running) = explicit_selection_fixture();
+    let mut selector_only = running.clone();
+    selector_only["selectedServerId"] = serde_json::json!("node-b");
+    // A modified target is not a clean selector member: it would need an additive apply.
+    let mut disk = selector_only.clone();
+    disk["servers"][1]["port"] = serde_json::json!(18003);
+    rt.config.save_full(&disk).unwrap();
+    rt.test_provider_exited.store(true, Ordering::SeqCst);
+    let intent = rt.register_selector_intent();
+
+    assert_eq!(
+        rt.switch_selected_server_if_current("node-b", intent)
+            .await
+            .unwrap(),
+        Some(SwitchOutcome::NotRunning)
+    );
+    assert_eq!(
+        rt.switch_mode_with(selector_only, false).await,
+        SwitchOutcome::NotRunning
+    );
+    assert!(sink.calls().is_empty());
+    assert_eq!(rt.current_config_snapshot(), Some(running));
+}
+
+#[tokio::test]
 async fn block_saved_over_direct_running_mode_is_deferred_without_false_blocking() {
     let (rt, _dir, sink, mut running) = explicit_selection_fixture();
     running["proxyMode"] = serde_json::json!("direct");

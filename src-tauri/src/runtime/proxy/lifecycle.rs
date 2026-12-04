@@ -617,6 +617,25 @@ impl ProxyRuntime {
         }
     }
 
+    /// iOS keeps Ready custody until an explicit Stop, but a provider that NE
+    /// observes as not running (e.g. a jetsam kill) cannot take a hot apply.
+    /// Every write/apply entry then saves for the next Start only; custody and
+    /// the deferred-deletion journal still wait for the confirmed Stop or Start.
+    pub(crate) fn provider_exited(&self) -> bool {
+        #[cfg(target_os = "ios")]
+        {
+            tauri_plugin_polaris_ios::observed_running() == Some(false)
+        }
+        #[cfg(all(test, not(target_os = "ios")))]
+        {
+            self.test_provider_exited.load(Ordering::SeqCst)
+        }
+        #[cfg(not(any(test, target_os = "ios")))]
+        {
+            false
+        }
+    }
+
     pub(crate) fn tailscale_writer_alive(&self) -> bool {
         // Native Unavailable is not a close/custody proof. Keep the original
         // conservative writer bit until the existing explicit teardown clears it.

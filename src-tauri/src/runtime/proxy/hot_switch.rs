@@ -1441,7 +1441,7 @@ impl ProxyRuntime {
             self.queue_selected_switch(server_id, intent_generation);
             return Ok(Some(SwitchOutcome::Pending));
         }
-        if !self.core_running() {
+        if !self.core_running() || self.provider_exited() {
             return Ok(Some(SwitchOutcome::NotRunning));
         }
         let generation = self.gate.generation();
@@ -1637,6 +1637,11 @@ impl ProxyRuntime {
             }
             log::info!("switchMode：lifecycle 在飞（depth>0）→ 暂存，settle 后重放");
             return SwitchOutcome::Pending;
+        }
+        // D is the next Start's input; R and deferred deletions wait for the confirmed Stop/Start.
+        if self.provider_exited() {
+            log::info!("switchMode：iOS provider 已退出 → 仅保存（下次 start 生效）");
+            return SwitchOutcome::NotRunning;
         }
 
         // Graph changes use the additive transaction; ordinary selector/no-op

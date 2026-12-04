@@ -1785,6 +1785,8 @@ pub struct ProxyRuntime {
     test_dns_restore: Mutex<Option<dns_takeover::TestDnsRestore>>,
     #[cfg(test)]
     test_restart_after_claim: Mutex<Option<lifecycle::TestRestartAfterClaim>>,
+    #[cfg(test)]
+    test_provider_exited: AtomicBool,
     /// Linux `systemd-resolved` per-link 生命周期；实际 root 写入全部经共享 helper，marker 独立于 macOS
     /// 物理网卡 DNS 快照，避免两种恢复语义互相污染。
     linux_resolved_controller: Mutex<
@@ -2004,6 +2006,8 @@ impl ProxyRuntime {
             test_dns_restore: Mutex::new(None),
             #[cfg(test)]
             test_restart_after_claim: Mutex::new(None),
+            #[cfg(test)]
+            test_provider_exited: AtomicBool::new(false),
             network_watcher: Mutex::new(None),
             runtime_binding_state: Mutex::new(RuntimeBindingState::default()),
             #[cfg(not(any(target_os = "android", target_os = "ios")))]
