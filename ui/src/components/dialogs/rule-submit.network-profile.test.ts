@@ -148,6 +148,7 @@ describe('submitRule · validation location', () => {
         ...base,
         conditions: [{ type: base.type, values: base.values }, original],
         combineMode: 'and',
+        effects: { route: { action: 'direct', enabled: false } },
       };
       useAppStore.setState({ rules: [saved] });
       const editedDomain = { t: 'domainSuffix', v: 'new.example' } as const;
@@ -165,6 +166,9 @@ describe('submitRule · validation location', () => {
         remarks: 'New name',
         combineMode: logic,
         conditions: [original, { type: 'domainSuffix', values: ['new.example'] }],
+        effects: expect.objectContaining({
+          route: expect.objectContaining({ enabled: false }),
+        }),
       });
       if (stagingEnabled) expect(edit.staged[0].nextValue).toEqual(next);
       else expect(ipc.update).toHaveBeenCalledExactlyOnceWith(next, 'route', saved);

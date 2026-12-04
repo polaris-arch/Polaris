@@ -206,6 +206,7 @@ export async function submitRule(args: RuleSubmitArgs): Promise<void> {
     route: routeEnabled
       ? {
           action: routeAction,
+          ...(base?.effects?.route?.enabled === false ? { enabled: false } : {}),
           targetServerId,
           targetAutoSelect,
         }
