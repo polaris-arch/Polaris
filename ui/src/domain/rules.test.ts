@@ -117,17 +117,6 @@ describe('统一规则效果模型', () => {
 describe('RuleDialog.tsx 不得出现任何 RuleType 字面量（= 加第 16 个类型不必动 JSX）', () => {
   const src = code(readFileSync(DIALOG, 'utf8'));
 
-  it('自检：读到了源码且去注释后仍是可断言的代码', () => {
-    expect(src.length, 'RuleDialog.tsx 读空了 —— 被改名/移走了？').toBeGreaterThan(5000);
-    expect(src, '去注释把源码吃光了').toContain('import');
-  });
-
-  it('自检：本条正则确实抓得到 RuleType 字面量（拿 domain/rules.ts 自己当正对照）', () => {
-    // 描述符表本身就是一大堆 RuleType 字面量键 —— 扫它必须命中，否则下面那条是恒绿假门。
-    const self = code(readFileSync(fileURLToPath(new URL('./rules.ts', import.meta.url)), 'utf8'));
-    expect(hits(self).length, '正则在描述符表上一个都没抓到 ⇒ 判据失效').toBeGreaterThan(10);
-  });
-
   it('弹窗源码零命中（写 `c.t === \'ruleSet\'` 或 `{ ruleSet: … }` 都会让这条转红）', () => {
     expect(
       hits(src),

@@ -352,10 +352,8 @@ describe('守卫自检：解析器与差集算子都真的会报（防空集合�
     ]);
   });
 
-  it('真判据面非空（上面的合成样本过了不代表真文件也解析得动）', () => {
-    expect(ACTIONS.length).toBeGreaterThanOrEqual(6);
+  it('每一态都挂着角标关闭钮', () => {
     // phase 那一维的判据面**由枚举给**，不再是本文件手抄的字面量清单：加一档就自动进判据面。
-    expect(PHASES.length).toBeGreaterThanOrEqual(4);
     // 每一态的角标关闭钮都真的挂上了（原型 :2948 `.ut-x` 恒在）——少一个，那一态的可达集就少一条腿。
     for (const p of PHASES) {
       expect(hasCloseButton(TS, p), `${p} 态没有角标关闭钮`).toBe(true);

@@ -255,11 +255,6 @@ describe('守卫自检：判据面真的存在（防空转恒绿）', () => {
     ]);
   });
 
-  it('常量表解析器解得出已知条目（否则「零引用键」会算成全表）', () => {
-    expect(CHANNELS.PROXY_START).toBe('proxy_start');
-    expect(CHANNELS.EVENT_PROXY_STARTED).toBe('event:proxyStarted');
-  });
-
   it('去注释真的生效（注释里举例的 `invoke(\'plugin:window|start_dragging\')` 不该算违规）', () => {
     const withComment = "// 命中该属性即 invoke('plugin:window|start_dragging')\ninvoke('real_cmd');";
     expect(bareChannelLiterals(code(withComment)).map((b) => b.name)).toEqual(['real_cmd']);

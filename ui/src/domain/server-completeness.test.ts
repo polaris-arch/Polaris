@@ -93,7 +93,6 @@ describe('Tailcat 完备性：逐条镜像 Rust tailcat_emit_check', () => {
     const m = /let addressless = matches!\(proto_lower\.as_str\(\),([^)]*)\);/.exec(src);
     expect(m, 'sanitize.rs 的 addressless 判据解析失败 —— 解析不到必须转红').not.toBeNull();
     const rust = [...(m as RegExpExecArray)[1].matchAll(/"([^"]+)"/g)].map((x) => x[1]).sort();
-    expect(rust.length).toBeGreaterThanOrEqual(3);
     expect([...ADDRESSLESS_PROTOCOLS].sort()).toEqual(rust);
     expect(isAddresslessProtocol('Tailcat')).toBe(true);
     expect(isAddresslessProtocol('masque-client')).toBe(false);

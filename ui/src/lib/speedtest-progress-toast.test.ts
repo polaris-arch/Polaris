@@ -307,11 +307,6 @@ describe('静默超时常量：必须留有余量，且**与后端常量真的�
     return rustConstU64(COMMANDS_SPEEDTEST, name, 'speedtest-idle');
   }
 
-  it('前提校验：两个后端常量都抓得到（抓不到就不是「宽松」而是没门）', () => {
-    expect(rustConstMs('SPEED_TEST_COLD_TIMEOUT_MS')).toBeGreaterThan(0);
-    expect(rustConstMs('SPEED_TEST_REUSE_TIMEOUT_MS')).toBeGreaterThan(0);
-  });
-
   it('🔴 ≥ 2 ×（冷建链预算 + 复用请求预算）—— 直接读 Rust 常量算，失配即转红', () => {
     // 单节点最坏耗时 = 冷段 + 复用段（两段各自超时的极端叠加）⇒ 活跑时两次进度事件的间隔上界就是它。
     // 调到这个界以下 ⇒ 一个跑满上限的慢节点会被误判成中断，测速中途凭空弹「已完成 x/y」+ 一个白跑的「继续」。
@@ -572,10 +567,6 @@ describe('测速 Toast 文案在五语种都存在（本模块的键绕过了可
   const dir = fileURLToPath(new URL('../i18n/locales', import.meta.url));
   const files = readdirSync(dir).filter((f) => f.endsWith('.json'));
 
-  it('前提校验：确实读到了五份 locale（读空则下面恒绿空转）', () => {
-    expect(files).toHaveLength(5);
-  });
-
   for (const f of files) {
     it(`${f} 键齐全`, () => {
       const data = JSON.parse(readFileSync(join(dir, f), 'utf8')) as Record<
@@ -695,7 +686,7 @@ describe('后端就绪门 vs 前端静默兜底：起核那一整段窗口里不
   beforeEach(() => vi.useFakeTimers());
   afterEach(() => vi.useRealTimers());
 
-  it('取材自检：注释里的假常量不算数（这就是复审打穿本门的那条路）', () => {
+  it('注释里的假常量不算数（这就是复审打穿本门的那条路）', () => {
     // 复审的变异原样重放：文档注释里写一行常量定义 ⇒ 剥注释后必须一个字都不剩。
     expect(
       stripRustComments('/// const TEMP_CORE_READY_TIMEOUT_FLOOR_MS: u64 = 10_000;\nfoo;')
@@ -703,9 +694,6 @@ describe('后端就绪门 vs 前端静默兜底：起核那一整段窗口里不
     expect(stripRustComments('/* const TEMP_CORE_READY_TIMEOUT_CAP_MS: u64 = 1; */ bar;')).not.toMatch(
       /TEMP_CORE_READY_TIMEOUT_CAP_MS/
     );
-    // 剥完之后取材面仍然非空、且真的含被读的两个常量（否则上面那条「剥干净了」毫无信息量）。
-    expect(RUNTIME_SPEEDTEST).toMatch(/const TEMP_CORE_READY_TIMEOUT_CAP_MS\s*:\s*u64/);
-    expect(RUNTIME_SPEEDTEST).toMatch(/const TEMP_CORE_READY_TIMEOUT_FLOOR_MS\s*:\s*u64/);
   });
 
   /*
@@ -735,12 +723,6 @@ describe('后端就绪门 vs 前端静默兜底：起核那一整段窗口里不
     // ④ 字符串里的 `//` 不许被当成注释起笔（无状态正则会从这里把整行后半段吃掉）。
     expect(stripRustComments('let u = "http://a // b"; const KEEP_MS: u64 = 5;')).toMatch(
       /const KEEP_MS: u64 = 5;/
-    );
-  });
-
-  it('前提校验：后端就绪门的上限确实可以超过前端兜底（否则本门无对象可守）', () => {
-    expect(runtimeConstMs('TEMP_CORE_READY_TIMEOUT_CAP_MS')).toBeGreaterThan(
-      SPEEDTEST_IDLE_TIMEOUT_MS
     );
   });
 

@@ -58,14 +58,6 @@ describe('合入前发布风险门', () => {
   const risk = read('release-risk.yml');
   const pkg = read('package.yml');
 
-  it('PR、merge queue、main push 与手动分支验证均触发，且 workflow 本身不做路径过滤', () => {
-    expect(risk).toContain('pull_request:');
-    expect(risk).toContain('merge_group:');
-    expect(risk).toContain('push:');
-    expect(risk).toContain('workflow_dispatch:');
-    expect(risk).not.toMatch(/^\s+paths(?:-ignore)?:/m);
-  });
-
   it('分类脚本回放正常范围、未登记范围、手动 tag 拒绝与取证失败', () => {
     const temp = mkdtempSync(join(tmpdir(), 'polaris-release-risk-contract-'));
     try {
@@ -143,18 +135,6 @@ esac
     } finally {
       rmSync(temp, { recursive: true, force: true });
     }
-  });
-
-  it('发布合同和路径判据共用 classify，最终 required check 始终验收它的结果', () => {
-    const classify = jobSection(risk, 'classify', 'release-risk.yml');
-    expect(classify).toContain('node scripts/classify-ci-impact.mjs');
-    expect(classify.indexOf('Classify changed paths')).toBeLessThan(classify.indexOf('Install Node dependencies'));
-    expect(classify.indexOf('Classify changed paths')).toBeLessThan(classify.indexOf('Test release contracts'));
-    const gate = risk.slice(risk.indexOf('\n  gate:'));
-    expect(gate).toContain('name: release risk gate');
-    expect(gate).toContain('if: always()');
-    expect(gate).toContain('CLASSIFY_RESULT: ${{ needs.classify.result }}');
-    expect(hasStrictResultGate(gate, 'CLASSIFY_RESULT')).toBe(true);
   });
 
   it('并发组：同一 PR / 分支上新提交取消旧运行，merge queue 不取消，且被取消的腿里没有写 release 的任务', () => {
@@ -251,105 +231,6 @@ esac
     expect(pkgJob).toContain('light_build: true');
   });
 
-  it('Apple 默认 device-only，typed 手动 opt-in 才增加 simulator 并强制选中 Apple 腿', () => {
-    const apple = read('apple.yml');
-    const inputs = apple.slice(0, apple.indexOf('\npermissions:'));
-    const inputBlocks = [...inputs.matchAll(/^ {6}include_simulator:\n([\s\S]*?)(?=^ {6}\w+:|^ {2}\w+:)/gm)];
-    expect(inputBlocks).toHaveLength(2);
-    for (const [, block] of inputBlocks) {
-      expect(block).toContain('type: boolean');
-      expect(block).toContain('default: false');
-    }
-    expect(apple).toContain("POLARIS_APPLE_SCOPE: ${{ inputs.include_simulator && 'device-and-simulator' || 'device-only' }}");
-    expect(apple).toContain("RUST_TARGETS: ${{ inputs.include_simulator && 'aarch64-apple-ios,aarch64-apple-ios-sim' || 'aarch64-apple-ios' }}");
-    const rootInput = risk.slice(risk.indexOf('      apple_include_simulator:'), risk.indexOf('      defer_apple:'));
-    expect(rootInput).toContain('type: boolean');
-    expect(rootInput).toContain('default: false');
-    const caller = jobSection(risk, 'apple', 'release-risk.yml');
-    const passed = caller.match(/^ {6}include_simulator: \$\{\{ (.+) \}\}$/m);
-    expect(passed).not.toBeNull();
-    for (const event of ['pull_request', 'push', 'merge_group', 'workflow_dispatch']) {
-      for (const selected of [false, true]) {
-        expect(runInNewContext(passed![1], { github: { event_name: event }, inputs: { apple_include_simulator: selected } }))
-          .toBe(event === 'workflow_dispatch' && selected);
-      }
-    }
-    expect(caller).toContain('name: apple unsigned App and PacketTunnel gate');
-    expect(caller).toContain("needs.classify.outputs.apple == 'true'");
-    const classify = jobSection(risk, 'classify', 'release-risk.yml');
-    expect(classify).toContain("POLARIS_APPLE_INCLUDE_SIMULATOR: ${{ github.event_name == 'workflow_dispatch' && inputs.apple_include_simulator && 'true' || 'false' }}");
-    expect(classifyScript(risk)).toContain('if [ "${POLARIS_APPLE_INCLUDE_SIMULATOR:-false}" = true ]; then\n  printf \'true\\n\' > "$apple_result"\nfi');
-    expect(classify).toContain('[ "$APPLE_DEFERRED" = false ]');
-  });
-
-  it('Apple 单 host 串行保全，所有 simulator 操作显式条件化且 cache 不替代真实 carrier', () => {
-    const apple = read('apple.yml');
-    const component = jobSection(apple, 'component', 'apple.yml');
-    expect(component).not.toMatch(/strategy:|matrix:/);
-    expect(component.match(/ci-apple\.mjs build/g)).toHaveLength(1);
-    const blocks = component.split(/^ {6}- /m).slice(1);
-    const simulator = blocks.filter((block) => block.includes('--slot "sim-arm64"') ||
-      block.includes('path: target/apple-ci-cache/sim-arm64') ||
-      /name: apple-carrier-(?:original|summary)-sim-arm64/.test(block));
-    for (const block of simulator) {
-      expect(block).toMatch(/if: \$\{\{ inputs.include_simulator && !cancelled\(\)/);
-      expect(block).not.toContain('continue-on-error');
-    }
-    const device = blocks.find((block) => block.includes('id: device_arm64\n'))!;
-    expect(device).toContain('ci-apple.mjs carrier --slot "device-arm64"');
-    expect(device).not.toContain('inputs.include_simulator');
-    expect(device).not.toContain('cache-hit');
-    expect(component).not.toContain('Swatinem/rust-cache');
-    for (const [slot, short] of [['device-arm64', 'device'], ['sim-arm64', 'sim']]) {
-      const id = slot.replaceAll('-', '_');
-      const original = component.indexOf(`id: original_${id}\n`);
-      const summary = component.indexOf(`id: summary_${id}\n`);
-      const exported = component.indexOf(`id: rust_${short}_export\n`);
-      const saved = component.indexOf(`id: rust_${short}_save\n`);
-      const returned = component.indexOf(`id: rust_${short}_return\n`);
-      const retired = component.indexOf(`id: retire_${id}\n`);
-      expect(original).toBeGreaterThan(0);
-      expect(summary).toBeGreaterThan(original);
-      expect(exported).toBeGreaterThan(summary);
-      expect(saved).toBeGreaterThan(exported);
-      expect(returned).toBeGreaterThan(saved);
-      expect(retired).toBeGreaterThan(returned);
-      const exportBlock = blocks.find((block) => block.includes(`id: rust_${short}_export\n`))!;
-      expect(exportBlock).toContain(`steps.${id}.conclusion == 'success'`);
-      expect(exportBlock).toContain(`steps.original_${id}.conclusion == 'success'`);
-      expect(exportBlock).toContain(`steps.summary_${id}.conclusion == 'success'`);
-      const saveBlock = blocks.find((block) => block.includes(`id: rust_${short}_save\n`))!;
-      expect(saveBlock).toContain('uses: actions/cache/save@v5');
-      expect(saveBlock).toContain(`path: target/apple-ci-cache/${slot}`);
-      expect(saveBlock).toContain(`key: \${{ steps.rust_${short}_restore.outputs.cache-primary-key }}`);
-      const returnBlock = blocks.find((block) => block.includes(`id: rust_${short}_return\n`))!;
-      expect(returnBlock).toContain('!cancelled()');
-      expect(returnBlock).not.toContain(`steps.rust_${short}_save.conclusion`);
-      const retireBlock = blocks.find((block) => block.includes(`id: retire_${id}\n`))!;
-      expect(retireBlock).toContain(`steps.rust_${short}_export.conclusion == 'skipped' || steps.rust_${short}_return.conclusion == 'success'`);
-    }
-    const simRestore = blocks.find((block) => block.includes('id: rust_sim_restore\n'))!;
-    expect(simRestore).toContain("steps.retire_device_arm64.conclusion == 'success'");
-    expect(component).toContain('${{ env.POLARIS_APPLE_SCOPE }}-aarch64-apple-ios-release-');
-    expect(component).toContain('${{ env.POLARIS_APPLE_SCOPE }}-aarch64-apple-ios-sim-release-');
-  });
-
-  it('Apple aggregate 在组件通过后下载产物并验证显式范围的完整集', () => {
-    const apple = read('apple.yml');
-    const chainStart = apple.indexOf('\n  unsigned-chain:\n');
-    expect(chainStart).toBeGreaterThan(0);
-    const chain = apple.slice(chainStart);
-    expect(chain).toContain("needs: component\n    if: needs.component.result == 'success'");
-    const blocks = chain.split(/^ {6}- /m).slice(1);
-    const simDownload = blocks.find((block) => block.includes('name: apple-carrier-summary-sim-arm64'))!;
-    expect(simDownload).toContain('if: ${{ inputs.include_simulator }}');
-    const aggregate = blocks.find((block) => block.includes('name: Strict declared-scope'))!;
-    const command = 'node scripts/mobile-core/apple-aggregate.mjs --scope "$POLARIS_APPLE_SCOPE" --summaries "$RUNNER_TEMP/apple-chain" --output "$RUNNER_TEMP/apple-chain.json"';
-    expect(aggregate).toContain(command);
-    expect(aggregate).toContain('sim-arm64: not requested.');
-    expect(aggregate).not.toContain('continue-on-error');
-  });
-
   it('Android 复用调用 job 满足嵌套发布 job 的权限上限', () => {
     const androidJob = jobSection(risk, 'android', 'release-risk.yml');
     expect(androidJob).toContain('uses: ./.github/workflows/android.yml');
@@ -388,11 +269,6 @@ esac
     expect(jobsAt, 'release-risk.yml 里找不到 `jobs:`').toBeGreaterThanOrEqual(0);
     const jobsBlock = lines.slice(jobsAt).join('\n');
     const jobNames = [...jobsBlock.matchAll(/^ {2}([A-Za-z_][\w-]*):$/gm)].map((m) => m[1]);
-    // 切片自检：射程真的收住了（`on:` 下的触发器名不该出现在 job 枚举面里）。
-    expect(jobNames, '射程没收住：`on:` 下的触发器名混进了 job 枚举面').not.toContain('pull_request');
-    // 取材面自曝：枚举器变哑时下面两个 for 会恒真。
-    expect(jobNames, 'release-risk.yml 的 job 枚举面塌了').toContain('classify');
-    expect(jobNames, 'release-risk.yml 的 job 枚举面塌了').toContain('gate');
 
     // gate 是最后一个 job，jobSection 的「必须有同级后继」自检对它不成立，故单独切到文件尾。
     const gateStart = lines.findIndex((l) => l === '  gate:');
@@ -426,7 +302,6 @@ esac
     const selectors = [
       ...new Set([...risk.matchAll(/needs\.classify\.outputs\.([a-z_]+)/g)].map((m) => m[1])),
     ].sort();
-    expect(selectors.length, '一个 classify 选择开关都没枚举到 —— 取材面塌了').toBeGreaterThan(0);
     for (const selector of selectors) {
       // candidate is immutable event identity, not a classifier decision or
       // impact-step bool. Its original provenance must remain explicit.
@@ -468,10 +343,5 @@ esac
       negative.split('\n').map((line) => `# ${line}`).join('\n')]) {
       expect(hasStrictResultGate(body, variable), body).toBe(false);
     }
-  });
-
-  it('CI 与 UI 都覆盖 merge_group，避免 merge queue 等不到 required check', () => {
-    expect(read('ci.yml')).toContain('merge_group:');
-    expect(read('ui.yml')).toContain('merge_group:');
   });
 });

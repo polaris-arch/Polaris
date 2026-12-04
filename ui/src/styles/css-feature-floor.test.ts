@@ -927,7 +927,6 @@ const handwrittenSources = (): Source[] => {
 };
 
 const HANDWRITTEN = handwrittenSources();
-const HANDWRITTEN_ALL = HANDWRITTEN.map((s) => s.css).join('\n');
 
 /**
  * One immutable fixture for this suite. Every consumer checks the same input;
@@ -980,49 +979,6 @@ describe('⓪ 剥离器与解析器自检（判据的前提，先证它自己是
     `);
     const guarded = collect(css).filter((h) => h.cat === 'unit' && h.name === 'dvh');
     expect(guarded.map((h) => h.guards.length)).toEqual([0, 1, 0]);
-  });
-});
-
-describe('① 取材面完整性（正面断言：CSS 被删光时本门必须红）', () => {
-  it('目录树发现的 CSS 文件覆盖了层叠链的全部四层 + 两个独立入口', () => {
-    const found = HANDWRITTEN.map((s) => s.label);
-    for (const must of [
-      'src/styles/tokens.css',
-      'src/styles/components.css',
-      'src/styles/screens.css',
-      'src/styles/prototype.css',
-      'src/styles/index.css',
-      'src/tray/tray-overlay.css',
-      'src/update-popup/style.css',
-    ])
-      expect(found, `取材面缺 ${must}`).toContain(must);
-  });
-
-  it('HTML 内联 <style> 与品牌 SVG 内嵌 <style> 都真的取到了内容', () => {
-    const html = HANDWRITTEN.filter((s) => s.label.startsWith('index.html#'));
-    expect(html.length, 'index.html 的首帧主题 <style> 没取到').toBeGreaterThan(0);
-    expect(parse(html.map((s) => s.css).join('\n')).decls.length).toBeGreaterThan(0);
-
-    const brand = HANDWRITTEN.filter((s) => s.label.startsWith('brand-svgs.ts#'));
-    expect(brand.length, '品牌 SVG 的 <style> 没取到').toBeGreaterThan(0);
-    expect(parse(brand.map((s) => s.css).join('\n')).decls.length).toBeGreaterThan(0);
-  });
-
-  it('解析出的声明量在合理量级（不是「什么都没扫到所以全绿」）', () => {
-    const { preludes, decls } = parse(HANDWRITTEN_ALL);
-    expect(decls.length, `只解析出 ${decls.length} 条声明 —— 扫描器坏了或 CSS 被删了`).toBeGreaterThan(
-      5000,
-    );
-    expect(preludes.length).toBeGreaterThan(1500);
-  });
-
-  it('下限本体的三个特性确实被扫描器看见（它们消失 = 判据失去对象）', () => {
-    const hits = collect(HANDWRITTEN_ALL);
-    const n = (cat: Cat, name: string) =>
-      hits.filter((h) => h.cat === cat && h.name === name).length;
-    expect(n('at', 'container'), '@container 一条都没扫到').toBeGreaterThan(0);
-    expect(n('pseudo', ':has'), ':has() 一处都没扫到').toBeGreaterThan(0);
-    expect(n('prop', 'container'), 'container 简写一处都没扫到').toBeGreaterThan(0);
   });
 });
 

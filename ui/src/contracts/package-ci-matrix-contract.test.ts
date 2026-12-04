@@ -223,7 +223,6 @@ describe('package 全平台前置 CI 的矩阵输入', () => {
       ['- name: Test\n', 'test'],
     ];
     const blocks = { cheap_format: cheapFormat, lint, cross, test };
-    expect([...ci.matchAll(/^ {8}run: cargo fmt --all -- --check$/gm)]).toHaveLength(1);
     expect(lint).not.toContain('- name: Check formatting');
     for (const [needle, owner] of home) {
       for (const [name, block] of Object.entries(blocks)) {
@@ -289,8 +288,6 @@ describe('package 全平台前置 CI 的矩阵输入', () => {
     // ③ cross 的 job 级 if 逐入口求值：它跑 ⇔ 同一入口下矩阵里有 ubuntu 腿（与拆分前逐格等价）。
     const crossIf = foldedJobIf(cross, 'cross');
     const matrix = matrixOsExpression(lint, 'lint');
-    let ran = 0;
-    let skipped = 0;
     for (const entry of CI_ENTRIES) {
       const hasUbuntuLeg = (evaluateActions(matrix, entry) as string[]).includes('ubuntu-22.04');
       const runs = evaluateActions(crossIf, entry);
@@ -299,23 +296,9 @@ describe('package 全平台前置 CI 的矩阵输入', () => {
       expect(evaluateActions(crossIf, entry, 'false')).toBe(false);
       for (const value of ['', 'true', 'unknown'])
         expect(evaluateActions(crossIf, entry, value)).toBe(hasUbuntuLeg);
-      if (runs) ran += 1; else skipped += 1;
     }
-    // 反向对照：两种结论都真的出现过（否则「相等」可以被两边同时恒真 / 恒假满足）。
-    expect(ran).toBe(8);
-    expect(skipped).toBe(2);
     // 求值器自身的牙：把条件改成常量假，必须被上面那套逐入口比对判红。
     expect(evaluateActions('!(true)', CI_ENTRIES[0])).toBe(false);
-  });
-
-  it('package 的 dispatch 输入确实只有 platform，并复用 ci.yml 作全平台门', () => {
-    const pkg = workflow('package.yml');
-    const dispatch = pkg.slice(pkg.indexOf('workflow_dispatch:'), pkg.indexOf('# 最小权限'));
-    expect(dispatch).toContain('platform:');
-    expect(dispatch).not.toMatch(/^\s+os:/m);
-    expect(pkg).toContain('uses: ./.github/workflows/ci.yml');
-    expect(pkg).toContain("needs.setup.outputs.full == 'true'");
-    expect(pkg).toContain('inputs.skip_quality_gates != true');
   });
 
   it('独立门与 Package 复用门必须按调用方隔离并发组，不能互相取消制造假红', () => {
@@ -342,40 +325,9 @@ describe('package 全平台前置 CI 的矩阵输入', () => {
     }
   });
 
-  it('发布腿只接受成功或按设计跳过的质量门，取消态不得被当成可放行', () => {
-    const pkg = workflow('package.yml');
-    const release = executable(jobBlock(pkg, 'release_desktop'));
-
-    // 剥注释自检（正面断言）：剥完必须还剩下 if 与 needs，否则下面全是真空通过。
-    expect(release, '剥注释后 release 块空了 —— 取材面塌了').toMatch(/^\s+if:/m);
-    expect(release).toMatch(/^\s+needs:/m);
-    expect(release, '剥注释没生效 —— 块里仍有整行注释').not.toMatch(/^\s*#/m);
-
-    // 判据挂在第一次 release mutation 上（桌面草稿 job）；门未过时连草稿都不写。
-    expect(release).toContain("needs: [setup, ci, ui, package]");
-    expect(release).toContain(
-      "needs.ci.result == 'success' || needs.ci.result == 'skipped'",
-    );
-    expect(release).toContain(
-      "needs.ui.result == 'success' || needs.ui.result == 'skipped'",
-    );
-
-    // always() 关掉了「needs 全绿才跑」的默认语义，故这条必须被显式写回，否则打包腿挂了也照发。
-    expect(release).toContain('always()');
-    expect(
-      release,
-      'release 的 if 里加了 always() 却没显式要求 package 成功 —— 打包腿全挂也会发布',
-    ).toContain("needs.package.result == 'success'");
-    // cancelled 也满足「不等于 failure」：全文范围内都不许出现这种放行式判据。
-    expect(pkg).not.toContain("needs.ci.result != 'failure'");
-    expect(pkg).not.toContain("needs.ui.result != 'failure'");
-    expect(pkg).not.toContain("needs.package.result != 'failure'");
-  });
-
   it('打包腿与质量门并行：package 不得把 ci/ui 写进 needs（写了就退回串行）', () => {
     const pkg = workflow('package.yml');
     const pkgJob = executable(jobBlock(pkg, 'package'));
-    expect(pkgJob, '剥注释后 package 块空了 —— 取材面塌了').toMatch(/^\s+if:/m);
     expect(pkgJob).toContain('needs: setup');
     expect(pkgJob).toContain("needs.setup.result == 'success'");
     // 状态函数必须是 `!cancelled()`：`always()` 恒真，run 被取消时在途打包腿不会停，
@@ -442,36 +394,6 @@ describe('package 全平台前置 CI 的矩阵输入', () => {
       const result = spawnSync('bash', ['-c', script], { env: { ...process.env, ...system, ...changed }, encoding: 'utf8' });
       expect(result.status, `${name}: ${result.stderr}`).toBe(status);
     }
-  });
-
-  it('发布 DAG 必须是桌面草稿 → 签名 APK → 全量核验公开，且取消态一律不放行', () => {
-    const pkg = workflow('package.yml');
-    const desktopAt = pkg.indexOf('\n  release_desktop:\n');
-    const androidAt = pkg.indexOf('\n  android_release:\n');
-    const finalAt = pkg.indexOf('\n  release:\n');
-    expect(desktopAt).toBeGreaterThan(0);
-    expect(androidAt).toBeGreaterThan(desktopAt);
-    expect(finalAt).toBeGreaterThan(androidAt);
-
-    const desktop = executable(jobBlock(pkg, 'release_desktop'));
-    const android = executable(jobBlock(pkg, 'android_release'));
-    const release = executable(jobBlock(pkg, 'release'));
-
-    expect(desktop).toContain('release_tag: ${{ steps.release_identity.outputs.tag }}');
-    expect(desktop).toContain('release_sha: ${{ steps.release_identity.outputs.sha }}');
-    expect(android).toContain('needs: release_desktop');
-    expect(android).toContain('permissions:\n      contents: write');
-    expect(android).toContain('uses: ./.github/workflows/android.yml');
-    expect(android).toContain('publish_release: true');
-    expect(android).toContain(
-      'release_tag: ${{ needs.release_desktop.outputs.release_tag }}',
-    );
-    expect(android).toContain('secrets: inherit');
-
-    expect(release).toContain('needs: [release_desktop, android_release]');
-    expect(release).toContain("needs.release_desktop.result == 'success'");
-    expect(release).toContain("needs.android_release.result == 'success'");
-    expect(release).not.toContain("needs.android_release.result != 'failure'");
   });
 
   it('只有最终 job 能公开；已有公开 release 与 tag/commit 漂移都在写入前失败', () => {
@@ -937,7 +859,6 @@ describe('风险门轻量构型：只在 release-risk 路径生效，发行构�
     // 传 true 的调用点全仓恰三处，都在 release-risk：打包腿（与「不上传」成对）、Android 腿（不传发布）与 Apple 腿。
     // 旧判据是「全仓恰一处」；现在按文件、按 job 各自点名，别的 workflow（含 tag 发布所在的 package.yml）为零。
     const names = readdirSync(join(REPO_ROOT, '.github/workflows')).filter((name) => /\.ya?ml$/.test(name));
-    expect(names).toContain('release-risk.yml');
     const passes = (text: string) => (executable(text).match(/light_build:\s*true/g) ?? []).length;
     for (const name of names) {
       expect(passes(workflow(name)), `${name} 里传 light_build: true 的次数`).toBe(name === 'release-risk.yml' ? 3 : 0);

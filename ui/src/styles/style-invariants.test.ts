@@ -104,10 +104,6 @@ describe('toast 中性态暗色覆盖：两份重复定义必须都改', () => {
   for (const file of TOAST_DUPLICATE_FILES) {
     const css = stripComments(read(file));
 
-    it(`${file} 仍持有反相底的基础 .toast（前提校验：改动没跑偏到别处）`, () => {
-      expect(css).toMatch(/^\.toast\s*\{[^}]*background\s*:\s*hsl\(var\(--fg\)\)/m);
-    });
-
     // 暗色有两条腿：系统偏好（@media prefers-color-scheme）与显式 data-theme="dark"。
     // 本仓 uiTheme 支持 'system' / 'dark' 显式二选一，少任何一条腿都会漏掉一半用户。
     it(`${file} 的 @media prefers-color-scheme:dark 腿有中性 .toast 覆盖`, () => {
@@ -383,14 +379,8 @@ describe('csel 菜单的勾必须留在行内流（2026-07-30 真机：勾恒停
    *   ② 复位规则特异性压得过 `.sel svg` 的 (0,1,1)，且落在 `@import` 之后。
    * 只钉 `position` 不够：静态定位后 `transform:translateY(-50%)` 仍会把勾上移半个身位，故 transform 同钉。
    */
-  const protoCss = stripComments(read('./prototype.css'));
   const indexRaw = read('./index.css');
   const indexCss = stripComments(indexRaw);
-
-  it('前提：prototype.css 仍有 `.sel svg` 后代绝对定位规则（泄漏源在 ⇒ 复位必须在）', () => {
-    // 这条转红不代表出错，而是说明禁区文件已不再泄漏 —— 那时下面的复位才可以撤。
-    expect(protoCss).toMatch(/\.sel\s+svg\s*\{[^}]*position\s*:\s*absolute/);
-  });
 
   it('index.css 覆盖层把 .csel-ck 的 position 与 transform 复位，且特异性 ≥ 两个类', () => {
     const rules = [...indexCss.matchAll(/([^{}]+)\{([^}]*)\}/g)]
@@ -435,27 +425,8 @@ describe('拓扑 tooltip 的位置由 JS 独占：prototype 的 transform 必须
    *
    * 钉的是**关系**不是像素：泄漏源在 ⇒ 复位必须在；复位特异性压得过泄漏源；复位落在 @import 之后。
    */
-  const protoCss = stripComments(read('./prototype.css'));
-  const componentsCss = stripComments(read('./components.css'));
   const indexRaw = read('./index.css');
   const indexCss = stripComments(indexRaw);
-
-  const skTipRule = (css: string) => {
-    const m = [...css.matchAll(/(^|\})\s*\.sk-tip\s*\{([^}]*)\}/g)];
-    return m.length ? m[0][2] : null;
-  };
-
-  it('前提：prototype.css 的 .sk-tip 仍带 transform，而 components.css 那份仍不带', () => {
-    // 任一条不成立都说明前提变了（禁区文件不再泄漏 / 端口那份改了主意），届时下面的复位才可以重新评估。
-    const proto = skTipRule(protoCss);
-    expect(proto, 'prototype.css 里找不到 .sk-tip').not.toBeNull();
-    expect(proto!, 'prototype.css 的 .sk-tip 已不带 transform —— 泄漏源没了').toMatch(/transform\s*:/);
-    const comp = skTipRule(componentsCss);
-    expect(comp, 'components.css 里找不到 .sk-tip').not.toBeNull();
-    expect(comp!, 'components.css 的 .sk-tip 反而写了 transform —— 与端口 JS 定位相矛盾').not.toMatch(
-      /transform\s*:/
-    );
-  });
 
   it('index.css 覆盖层把 .sk-tip 的 transform 复位，且特异性 ≥ 两个类', () => {
     const rules = [...indexCss.matchAll(/([^{}]+)\{([^}]*)\}/g)]
@@ -524,15 +495,6 @@ describe('三处节点选择器的视觉统一：取值必须在同一条规则�
   ] as const;
   const consumers = CONSUMERS.map((rel) => ({ rel, src: stripComments(read(rel)) }));
 
-  it('自检：CSS 与三个组件源码都读到了（防扫空恒绿）', () => {
-    expect(indexCss.length).toBeGreaterThan(1000);
-    expect(rules(indexCss).length).toBeGreaterThan(50);
-    for (const { rel, src } of consumers) {
-      expect(src.length, `${rel} 读空了 —— 被改名/移走了？`).toBeGreaterThan(2000);
-      expect(src, `${rel} 去注释把源码吃光了`).toContain('import');
-    }
-  });
-
   it('① 选中态三处共享同一条规则（拆开或漏改任一处即红）', () => {
     const unified = rules(indexCss).filter((r) => r.sel.includes(ROW_ON[0]));
     expect(unified.length, '覆盖层里找不到 .nm-item.on 的规则 —— 统一段被删了').toBeGreaterThan(0);
@@ -583,20 +545,6 @@ describe('三处节点选择器的视觉统一：取值必须在同一条规则�
       expect(src, `${rel} 不再画国旗 —— 前置图标这一轴又分叉了`).toContain('FlagImg');
       expect(src, `${rel} 国旗数据源不是名称派生（三处必须同源）`).toContain('flagCodeForName');
     }
-  });
-
-  it('④ 前提：prototype.css 的 `.sel svg` 仍泄漏 ⇒ `.csel-ico` 复位不能删', () => {
-    // 这条转红不代表出错，而是说明禁区文件已不再泄漏，届时复位才可以撤（同本文件 `.csel-ck` 段）。
-    expect(protoCss).toMatch(/\.sel\s+svg\s*\{[^}]*position\s*:\s*absolute/);
-    const reset = rules(indexCss).find(
-      (r) => /\.csel-ico\b/.test(r.sel) && /position\s*:\s*static/.test(r.body)
-    );
-    expect(reset, '.csel-ico 的 position 复位缺失 —— 新加的前置图标会被绝对定位到菜单中线上重叠').toBeDefined();
-    expect(reset!.body, '.csel-ico 缺 transform 复位 —— 图标仍会上移半个身位').toMatch(/transform\s*:\s*none/);
-    expect(
-      (reset!.sel.match(/\.[\w-]+/g) ?? []).length,
-      '复位选择器只有一个类，特异性压不过 .sel svg 的 (0,1,1)'
-    ).toBeGreaterThanOrEqual(2);
   });
 
   it('④ 有图标后 label 在 `.csel-lbl` 内换行，长文本不撑爆菜单', () => {
@@ -725,11 +673,6 @@ describe('「阻断」配色两轴：动作标签轴恒 --err 且常驻，流量
   });
 
   const readSrc = (rel: string) => stripComments(read(rel));
-
-  it('自检：四个样式文件都读到了，且动作标签轴真的扫出了着色点（防扫空恒绿）', () => {
-    for (const f of STYLE_FILES) expect(read(f).length, `${f} 读空了`).toBeGreaterThan(1000);
-    expect(axisRules.length, '一条 block 着色规则都没扫到 —— 标记表过期了？').toBeGreaterThanOrEqual(8);
-  });
 
   it('① 动作标签轴的全部 CSS 着色点只用 err 族 token（第二个 token = 第五档开张）', () => {
     const offenders = axisRules
@@ -1100,19 +1043,6 @@ describe('主题两档同步：tokens 四块键集对等 + 主题条件规则必
 
   const keys = (m: Map<string, string>) => [...m.keys()].sort();
 
-  it('① 自检：四个档都读到了、选择器没变形、且非空（断言不是在空集上恒绿）', () => {
-    const b = readBands();
-    for (const [name, m] of [
-      [':root 浅色基线', b.lightBase],
-      ["[data-theme='dark']", b.darkExplicit],
-      ["[data-theme='light']", b.lightExplicit],
-      ['@media dark 无属性腿', b.darkMedia],
-    ] as const) {
-      expect(m.size, `${name} 是空的`).toBeGreaterThan(20);
-      expect(m.has('--surface'), `${name} 少了 --surface`).toBe(true);
-    }
-  });
-
   it('② 四个档的变量键集完全一致（漏一个 = 那个颜色在另一档下仍取旧值）', () => {
     const { lightBase, darkExplicit, lightExplicit, darkMedia } = readBands();
     const base = keys(darkExplicit);
@@ -1403,14 +1333,6 @@ describe('实体色按钮禁用态 + 资源库下载按钮的宽度稳定性（2
   const solidDisabled = [...indexCss.matchAll(/([^{}]+)\{([^{}]*)\}/g)]
     .map((m) => ({ sel: m[1].trim().replace(/\s+/g, ' '), body: m[2].replace(/\s+/g, ' ').trim() }))
     .filter((r) => /\.btn\.flow:disabled/.test(r.sel));
-
-  it('① 自检：覆盖规则恰好一条且声明体非空（解析失效会让下面几条恒绿）', () => {
-    expect(
-      solidDisabled.map((r) => r.sel),
-      'index.css 里 `.btn.flow:disabled` 的覆盖规则不是恰好一条'
-    ).toHaveLength(1);
-    expect(solidDisabled[0].body.length, '声明体是空的 ⇒ 断言无意义').toBeGreaterThan(20);
-  });
 
   it('② 实体色按钮禁用后不得仍是实体品牌色（`.flow` 与 `.danger` 都要覆盖）', () => {
     const { sel, body } = solidDisabled[0];

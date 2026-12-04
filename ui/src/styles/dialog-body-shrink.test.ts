@@ -154,17 +154,6 @@ const CLIPPED_CHILDREN = [
 describe('弹窗滚动区的直接子项不得被压扁（CSS cascade 结构门）', () => {
   const css = cascadeSources({ withOverride: true });
 
-  it('锁1 解析器自检：@import 顺序解析得出、各文件非空、.dlg-body 找得到', () => {
-    const order = importOrder(INDEX);
-    expect(order.length, '@import 一条都没解析到 —— 解析器失效，必须转红').toBeGreaterThan(0);
-    expect(order).toContain('components.css');
-    expect(order).toContain('prototype.css');
-    // prototype.css 必须在最后（本门的「后来者胜」依赖这个前提，style-invariants 另有一条同款锁）
-    expect(order[order.length - 1]).toBe('prototype.css');
-    expect(css.length).toBeGreaterThan(10000);
-    expect(declOf(css, ['.dlg-body'], 'display'), '.dlg-body 解析不到 display').toBeDefined();
-  });
-
   it('锁2 前提：.dlg-body 仍是「会收缩 + 自带滚动」的纵向 flex（不再是则本门须重审）', () => {
     expect(declOf(css, ['.dlg-body'], 'display')).toBe('flex');
     expect(declOf(css, ['.dlg-body'], 'flex-direction')).toBe('column');

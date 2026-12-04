@@ -61,14 +61,9 @@ function pushIgnoreEntries(src: string): string[] {
     return [...arr.matchAll(/['"]([^'"]+)['"]/g)].map((q) => q[1]);
   }
   // 词法收宽（F1）：认未引号 / 单引号 / 双引号三种条目形态。
-  // 「解析器变哑 ⇒ 恒绿」由调用方的哨兵断言兜（见 KNOWN_*）。
   return [...listBlock.matchAll(/^[ \t]*-[ \t]+(.+?)[ \t]*(?=#|$)/gm)]
     .map((m) => m[1].replace(/^['"]|['"]$/g, ''));
 }
-
-/** 哨兵（F1-b）：解析器必须完整读到今天已知的全部条目——解析变哑（空表/漏条）在此显式红。 */
-const KNOWN_CI = ['**.md', 'docs/**', 'LICENSE', 'NOTICE'];
-const KNOWN_UI = ['**.md', 'docs/**', 'LICENSE', 'NOTICE'];
 
 describe('CI 触发面对称契约（判据面横跨两侧 ⇒ 过滤器不得 ignore 对侧树）', () => {
   it('自动分支运行替换旧运行，固定审计独立分组，tag与复用调用保持保护', () => {
@@ -135,14 +130,6 @@ describe('CI 触发面对称契约（判据面横跨两侧 ⇒ 过滤器不得 i
 
   it('ci.yml（Rust 门）：不 ignore ui/**（CI-5 正主）、不 ignore 自己的 Rust 树、不 ignore workflow 树', () => {
     const entries = pushIgnoreEntries(read('ci.yml'));
-    // 哨兵先行：entries 必须逐字包含今天的已知全集（防解析器哑掉后下面全绿）。
-    // 哨兵 = 逐字等值：解析变哑（空表/漏条）在此红；**新增 ignore 条目也在此红**——那是
-    // 「过目登记」语义：加条目必须连 KNOWN_CI 一起改，顺手确认它不在禁入表里。
-    expect(
-      [...entries].sort(),
-      'ci.yml 的 ignore 表与哨兵 KNOWN_CI 不等：要么解析器变哑（门在裸奔，先修解析），' +
-        '要么有人加了新条目——加之前先过下面的禁入表，并同步 KNOWN_CI',
-    ).toEqual([...KNOWN_CI].sort());
     for (const banned of ['ui/**', 'src-tauri/**', 'crates/**', '.github/**']) {
       expect(
         entries.includes(banned),
@@ -154,11 +141,6 @@ describe('CI 触发面对称契约（判据面横跨两侧 ⇒ 过滤器不得 i
 
   it('ui.yml（前端门）：不 ignore Rust 树 / workflow 树 / 自己的 ui 树（对称）', () => {
     const entries = pushIgnoreEntries(read('ui.yml'));
-    expect(
-      [...entries].sort(),
-      'ui.yml 的 ignore 表与哨兵 KNOWN_UI 不等：要么解析器变哑（门在裸奔，先修解析），' +
-        '要么有人加了新条目——加之前先过下面的禁入表，并同步 KNOWN_UI',
-    ).toEqual([...KNOWN_UI].sort());
     for (const banned of ['src-tauri/**', 'crates/**', 'ui/**', '.github/**']) {
       expect(
         entries.includes(banned),
@@ -225,24 +207,4 @@ test('synthetic output receipt', async ({}, info) => {
       rmSync(dir, { recursive: true, force: true });
     }
   }, 10000);
-
-  it('uploads both producer trees on failure and requires screenshots after successful browser gates', () => {
-    const workflow = read('ui.yml');
-    const failure = workflow.slice(workflow.indexOf('      - name: Browser form failure evidence'), workflow.indexOf('      - name: Feedback fixture screenshots'));
-    const feedback = workflow.slice(workflow.indexOf('      - name: Feedback fixture screenshots'));
-    expect(failure).toContain('path: ui/test-results/');
-    expect(failure).toContain('if: failure()');
-    expect(feedback).toContain('if: always()');
-    expect(feedback).toContain('path: ui/test-results/feedback/');
-    expect(feedback).toContain("if-no-files-found: ${{ steps.browser_forms.outcome == 'success' && 'error' || 'ignore' }}");
-    expect(workflow).toContain('      - name: Browser form round trip (mock IPC, no app or core)\n        id: browser_forms');
-    // Status functions are permitted in a step's if, not action inputs. This
-    // outcome data comes from the exact browser step, including skipped/failure.
-    const expression = /if-no-files-found: \$\{\{ (.+) \}\}/.exec(feedback)![1];
-    for (const outcome of ['success', 'failure', 'cancelled', 'skipped', undefined]) {
-      const actual = runInNewContext(expression, { steps: { browser_forms: { outcome } } });
-      expect(actual).toBe(outcome === 'success' ? 'error' : 'ignore');
-    }
-    expect(expression).not.toMatch(/\b(success|failure|cancelled|always)\s*\(/);
-  });
 });

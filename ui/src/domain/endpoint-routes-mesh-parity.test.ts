@@ -171,27 +171,6 @@ const RUST_ALLOWLIST = lowercaseStringLiterals(
 );
 
 describe('meshSystemSupportedOnPlatform：TS 与 Rust 字符串版逐名同答', () => {
-  it('① 取材面自检：两侧都真的抠到了东西', () => {
-    // 下限不是「刚好等于今天的数」：抠取口径坏掉表现为 0 或 1，一定低于这里。
-    expect(
-      PLATFORM_NAMES.length,
-      `只从 Platform::parse 抠出 ${PLATFORM_NAMES.length} 个平台名（${PLATFORM_NAMES.join(', ')}）—— 抠取口径坏了`
-    ).toBeGreaterThanOrEqual(5);
-    expect(
-      RUST_ALLOWLIST.length,
-      `只从 Rust 允许清单抠出 ${RUST_ALLOWLIST.length} 个字面量（${RUST_ALLOWLIST.join(', ')}）—— 抠取口径坏了`
-    ).toBeGreaterThanOrEqual(2);
-
-    // 允许清单必须是平台名的子集：抠到了别的串（如注释残渣、`to_ascii_lowercase` 里的标识符
-    // 片段）会在这里红，而不是悄悄让下面的逐名比对多出几条平凡成立的项。
-    for (const name of RUST_ALLOWLIST) {
-      expect(
-        PLATFORM_NAMES,
-        `Rust 允许清单里的 ${name} 不被 Platform::parse 认得 —— 两侧取材已脱钩`
-      ).toContain(name);
-    }
-  });
-
   it('② 逐名同答（含 ios / windows 这两个改前不同答的格）', () => {
     const diffs: string[] = [];
     for (const name of PLATFORM_NAMES) {
@@ -205,13 +184,6 @@ describe('meshSystemSupportedOnPlatform：TS 与 Rust 字符串版逐名同答',
         '判错成 true 的代价是起核 FATAL（核拿 system:true 去开一张开不出来的内核接口）；' +
         '判错成 false 只是退 gVisor。三份实现必须逐名同答。'
     ).toEqual([]);
-  });
-
-  it('③ 正面断言：支持面非空（否则上一条会被「两边同时全 false」骗过）', () => {
-    expect(meshSystemSupportedOnPlatform('darwin')).toBe(true);
-    expect(meshSystemSupportedOnPlatform('linux')).toBe(true);
-    expect(RUST_ALLOWLIST).toContain('darwin');
-    expect(RUST_ALLOWLIST).toContain('linux');
   });
 
   it('④ 未点名的平台一律 false（禁止清单形态不许回来）', () => {

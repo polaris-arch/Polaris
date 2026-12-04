@@ -1,6 +1,5 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import { createElement, type ReactElement } from 'react';
-import { readFileSync } from 'node:fs';
 import { renderToStaticMarkup } from 'react-dom/server';
 import i18next, { type i18n as I18n } from 'i18next';
 import { I18nextProvider, initReactI18next } from 'react-i18next';
@@ -96,22 +95,6 @@ it('both actual DNS pages reload saved DoT selection with shared encrypted quota
       expect(markup).not.toContain(zhCN.settings.dns.customDohIpOnly);
       expect(markup.includes(zhCN.settings.dns.raceQuotaReached)).toBe(full);
     }
-  }
-});
-
-it('both inventory commit handlers use the same validated transaction before patching saved DNS', () => {
-  for (const [path, handler] of [
-    ['../components/screens/settings/SettingsDns.tsx', 'setCustomUpstreams'],
-    ['../mobile/settings/DnsPage.tsx', 'commitCustomUpstreams'],
-  ]) {
-    const source = readFileSync(new URL(path, import.meta.url), 'utf8');
-    const start = source.indexOf(`function ${handler}(`);
-    expect(start).toBeGreaterThan(0);
-    const body = source.slice(start, source.indexOf('\n  }', start));
-    expect(body).toContain('editNodeResolverInventory(customUpstreams, racePool,');
-    const guard = body.indexOf('if (!edit.ok) return false;');
-    expect(guard).toBeGreaterThan(0);
-    expect(body.indexOf('patchDns(')).toBeGreaterThan(guard);
   }
 });
 

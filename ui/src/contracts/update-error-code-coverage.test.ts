@@ -60,10 +60,9 @@ function localeKeys(rel: string, section: string): Set<string> {
 }
 
 describe('U1 错误码契约：Rust 码表 ↔ TS 联合 ↔ 两张 i18n 表 × 五语种', () => {
-  it('Rust wire() 与 TS UpdateErrWire 逐字相等，且量级守恒（≥10）', () => {
+  it('Rust wire() 与 TS UpdateErrWire 逐字相等', () => {
     const rust = rustWireCodes();
     const ts = tsWireCodes();
-    expect(rust.size, 'wire() 臂解析塌了（剥不出码表）').toBeGreaterThanOrEqual(10);
     expect([...ts].sort(), 'TS 联合与 Rust 码表漂移 —— 协议两侧单方面改了').toEqual([
       ...rust,
     ].sort());

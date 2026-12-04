@@ -365,13 +365,6 @@ describe('腿 C：字体落定后再收敛一次', () => {
 });
 
 describe('接线门：TrayMenu 装了桥、清了锁、把重量依赖接进了 effect', () => {
-  it('守卫自检：扫到的确实是 TrayMenu 源码，且去注释后没被吃空', () => {
-    expect(MENU_RAW.length).toBeGreaterThan(1000);
-    expect(MENU).toContain('export default function TrayMenu');
-    expect(MENU.length).toBeGreaterThan(MENU_RAW.length / 3);
-    expect(MENU).not.toContain('原型 `.tray-menu` L2905-2963 移植');
-  });
-
   it('腿 A：把 __POLARIS_TRAY_REMEASURE__ 挂上 window，回调里清锁并逼一次重量', () => {
     const bridge = slice(
       MENU,

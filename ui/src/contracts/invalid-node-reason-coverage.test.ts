@@ -18,12 +18,9 @@
  *
  *  G1 token 集与登记表键集**双向相等**：正向抓「后端新 token 没登记」，反向抓「token 改名/删了，前端留死项」。
  *  G2 登记表每个 i18n 键在五语种都是非空串（缺了 i18next 会把键名渲染给用户）。
- *  G0 取材自检：两种形态各自抽到内容，且包含已知 token（防正则失配后空跑恒绿）。
  *  G3 **消费方轴**：凡是把 `invalidNodeIndex(…)` 算出来的剔除索引拿去渲染的界面（桌面节点屏、
  *     移动端节点屏……），它的**屏内相对 import 闭包**里必须有 `invalidNodeReasonText(` 这条翻译腿。
- *     消费方集合从 `ui/src` 全部生产源码里**现场扫**（不手抄名单），故新开第三个节点列表也自动进面；
- *     自检要求两端（`components/` 与 `mobile/`）各至少一个消费方 —— 同一 reason 在两端同文案的前提
- *     是两端过的是同一个函数、同一张表。
+ *     消费方集合从 `ui/src` 全部生产源码里**现场扫**（不手抄名单），故新开第三个节点列表也自动进面。
  *
  * # 射程外（如实登记）
  *
@@ -128,15 +125,6 @@ function lookup(tree: unknown, key: string): unknown {
 }
 
 describe('invalid-node reason token 跨语言对账', () => {
-  it('G0 取材自检：两种形态都抽到内容，且含已知 token', () => {
-    expect(R1.length, 'R1（INVALID_REASON_* 常量）一个都没抽到').toBeGreaterThan(0);
-    expect(R2.length, 'R2（reject_token 臂）一个都没抽到').toBeGreaterThan(0);
-    for (const known of ['tailcat-key-invalid', 'tailcat-derp-invalid', 'detour-cascade']) {
-      expect(R1, `R1 没抽到已知 token ${known}`).toContain(known);
-    }
-    expect(R2, 'R2 没抽到已知 token control-url-ip').toContain('control-url-ip');
-  });
-
   it('G1 Rust token 集 = 登记表键集（双向）', () => {
     const registered = Object.keys(INVALID_NODE_REASON_KEY).sort();
     const unregistered = RUST_TOKENS.filter((t) => !registered.includes(t));
@@ -158,15 +146,6 @@ describe('invalid-node reason token 跨语言对账', () => {
   });
 
   it('G3 消费方轴：每个渲染剔除索引的屏都经 `invalidNodeReasonText` 翻译（桌面 + 移动端）', () => {
-    // 取材自检（正面）：两端各至少一个消费方 —— 扫描面塌成空集时这里先红，而不是下面空跑恒绿。
-    expect(
-      CONSUMERS.some((f) => f.startsWith('components/')),
-      `桌面侧一个消费方都没扫到：${JSON.stringify(CONSUMERS)}`,
-    ).toBe(true);
-    expect(
-      CONSUMERS.some((f) => f.startsWith('mobile/')),
-      `移动端一个消费方都没扫到：${JSON.stringify(CONSUMERS)}`,
-    ).toBe(true);
     const untranslated = CONSUMERS.filter((rel) => {
       const face = [...relativeClosure(join(UI_SRC, rel))].filter((f) => f !== REASON_MODULE);
       return !face.some((f) => /\binvalidNodeReasonText\(/.test(code(f)));

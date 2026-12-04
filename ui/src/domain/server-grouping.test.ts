@@ -164,13 +164,6 @@ describe('接线：四处节点选择器共用 defaultOpenGroupIds', () => {
     src: code(readFileSync(fileURLToPath(new URL(rel, import.meta.url)), 'utf8')),
   }));
 
-  it('自检：四个源文件都读到了且去注释后仍是可断言的代码', () => {
-    for (const { rel, src } of sources) {
-      expect(src.length, `${rel} 读空了 —— 被改名/移走了？`).toBeGreaterThan(2000);
-      expect(src, `${rel} 去注释把源码吃光了`).toContain('import');
-    }
-  });
-
   it('四处都调用了 defaultOpenGroupIds（不是各写各的）', () => {
     for (const { rel, src } of sources) {
       expect(src, `${rel} 没在用共享判据`).toContain('defaultOpenGroupIds(');

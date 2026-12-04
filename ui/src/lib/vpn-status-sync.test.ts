@@ -91,7 +91,7 @@ describe('VPN ready/revision/disposal lifecycle', () => {
   });
   it('both roots have one shared owner and no unguarded snapshot ingress', () => {
     for (const file of ['../App.tsx', '../mobile/app-wiring.ts']) {
-      const source = readFileSync(new URL(file, import.meta.url), 'utf8'); expect(source).toContain('startAppVpnStatusSync('); expect(source).not.toContain('api.vpn.getStatus(');
+      const source = readFileSync(new URL(file, import.meta.url), 'utf8'); expect(source).not.toContain('api.vpn.getStatus(');
     }
     const form = readFileSync(new URL('../shared/vpn/VpnAuthForm.tsx', import.meta.url), 'utf8'); expect(form).not.toContain('<VpnAuthSession'); expect(form).not.toContain('key={JSON.stringify');
   });

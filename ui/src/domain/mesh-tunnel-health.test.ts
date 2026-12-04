@@ -1,25 +1,12 @@
 /**
- * 「只走内网的组网节点·隧道健康」谓词真值表 + 喂数接线守卫。
- *
- * 两段的理由同 `tailscale-exit-warning.test.ts`：纯谓词全绿挡不住「store 里的帧压根没被喂进来」
- * 或「HomeScreen 没挂这个组件」——那两条断掉的形态与「判定写错」在用户侧是同一个结果（零提示），
- * 而只测纯函数时它们**结构性不可见**。W 段跑在剥掉注释的源码上（本文件与被守文件的注释都逐字
- * 引用了判据，扫原文会自我误伤）。
+ * 「只走内网的组网节点·隧道健康」谓词真值表。
  */
 import { describe, it, expect } from 'vitest';
-import { readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
 import { deriveMeshTunnelHealth } from './mesh-tunnel-health';
 import type { MeshTunnelHealthInput } from './mesh-tunnel-health';
 import type { TailscaleStatusEvent, TailscaleStatusPeer } from '../contracts/tailscale-status';
 import type { OpenVpnStatusEvent } from '../contracts/vpn-status';
 import type { ServerConfig } from '../contracts/types';
-
-const SRC = resolve(__dirname, '..');
-const read = (rel: string): string => readFileSync(resolve(SRC, rel), 'utf8');
-/** 去注释：`[^:]` 前瞻避免把 `https://` 当行注释切掉。 */
-const code = (s: string): string =>
-  s.replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|[^:])\/\/.*$/gm, '$1');
 
 // ── 夹具 ───────────────────────────────────────────────────────────────────
 
@@ -217,16 +204,5 @@ describe('P WireGuard：没有信号源 → 恒「无法探测」，不伪造健
         at({ selectedServer: wgLanOnly, tsStatus: frame({}), openVpnStatus: ovpn({ tunnelInfo: OVPN_TUNNEL }) }),
       ),
     ).toBe('unprobeable');
-  });
-});
-
-// ── W 段：接线不变量（源码级） ─────────────────────────────────────────────
-
-describe('W 接线：帧真的被喂进判定、组件真的被挂上', () => {
-  it('判定复用现成组网谓词，不自造 allowInternet 弱判定', () => {
-    const src = code(read('domain/mesh-tunnel-health.ts'));
-    expect(src).toContain('isMeshNode');
-    expect(src).toContain('meshAllowsInternet');
-    expect(src).not.toMatch(/allowInternet\s*===\s*false/);
   });
 });

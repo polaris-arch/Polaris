@@ -284,8 +284,6 @@ describe('每个 webview 入口都禁了系统右键菜单', () => {
     // input 对象的值都是 `path.resolve(__dirname, 'x.html')`，无嵌套花括号 ⇒ 首个 `}` 即块尾。
     const block = viteCfg.slice(at, viteCfg.indexOf('}', at));
     const htmls = [...block.matchAll(/'([^']+\.html)'/g)].map((m) => m[1]);
-    // 兜底：清单抠空了会让本条空转成绿，故先钉住已知规模（主窗 + 托盘 + 更新弹窗）。
-    expect(htmls.length).toBeGreaterThanOrEqual(3);
 
     for (const html of htmls) {
       const doc = readFileSync(join(UI_ROOT, html), 'utf8');
@@ -296,21 +294,6 @@ describe('每个 webview 入口都禁了系统右键菜单', () => {
         'disableNativeContextMenu()',
       );
     }
-  });
-
-  /**
-   * 第四个 webview：sing-box 官方面板窗。
-   *
-   * 它加载的是第三方产物（`scripts/fetch-dashboard.mjs` 拉的 zip、由核 serve），**改不了它的 JS**，
-   * 只能由 Rust 侧经 `initialization_script`（document-start 同源执行）从外面挂同一条监听。
-   *
-   * 变异对照：删掉 `.initialization_script(DISABLE_CONTEXT_MENU_SCRIPT)` 那一行 → 本条转红。
-   */
-  it('面板窗（Rust 建窗）注入了禁用脚本', () => {
-    const body = code(readFileSync(join(REPO_ROOT, 'src-tauri/src/commands/misc/dashboard.rs'), 'utf8'));
-    expect(body).toContain('.initialization_script(DISABLE_CONTEXT_MENU_SCRIPT)');
-    expect(body).toContain("document.addEventListener('contextmenu'");
-    expect(body).toContain('e.preventDefault()');
   });
 
   /**

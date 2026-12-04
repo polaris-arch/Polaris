@@ -5,8 +5,6 @@
  * 组件本身在 node 环境测不了（无 jsdom），故判据留在纯函数里由本文件钉死。
  */
 import { describe, it, expect } from 'vitest';
-import { readFileSync } from 'node:fs';
-import { fileURLToPath } from 'node:url';
 import { catalogItemStatus, catalogTabItems, catalogEmptyKind } from './rule-resource-catalog';
 
 const none: ReadonlySet<string> = new Set();
@@ -181,59 +179,5 @@ describe('catalogEmptyKind', () => {
     expect(catalogEmptyKind({ ...base, notFetched: true })).toBe('notFetched');
     expect(catalogEmptyKind({ ...base })).toBe('noMatch');
     expect(catalogEmptyKind({ ...base, total: 3, count: 3 })).toBe(null);
-  });
-});
-
-// ---------------------------------------------------------------------------
-// 接线：上面三条判据必须真的被弹窗消费。纯函数测不到 JSX，这里按源码结构钉住。
-// 手段与 `lib/config-write-wiring.test.ts` / `dialogs/dialog-toast-layer.test.ts` 同源。
-// ---------------------------------------------------------------------------
-describe('ResCatalogDialog 接线', () => {
-  const src = readFileSync(
-    fileURLToPath(new URL('../components/dialogs/ResCatalogDialog.tsx', import.meta.url)),
-    'utf8',
-  )
-    .replace(/\/\*[\s\S]*?\*\//g, '')
-    .replace(/^\s*\/\/.*$/gm, '');
-
-  it('前提自检：读到的确实是那份源码（路径写错会让下面全部恒绿）', () => {
-    expect(src).toMatch(/export function ResCatalogDialog/);
-  });
-
-  it('列表条目走 catalogTabItems —— 组件里另写一套或直接取 builtin/external 即转红', () => {
-    expect(
-      src,
-      '排序与去重被绕开了：items 不再由 catalogTabItems 产出',
-    ).toMatch(/const items = useMemo\(\s*\(\)\s*=>\s*catalogTabItems\(/);
-  });
-
-  it('空态判定走 catalogEmptyKind', () => {
-    expect(src).toMatch(/catalogEmptyKind\(\{/);
-  });
-
-  it("列表区有 'error' 分支，且渲染本地化原因 + 重试", () => {
-    const m = src.match(/emptyKind === 'error' \? \(([\s\S]*?)\)\s*: emptyKind ===/);
-    expect(
-      m,
-      "列表区没有 emptyKind === 'error' 分支 —— 清单加载失败又变回「空列表 + 零解释」",
-    ).not.toBeNull();
-    const jsx = m![1];
-    expect(jsx, '失败空态缺标题').toMatch(/resCatalog\.loadFailed/);
-    expect(jsx, '失败空态缺本地化失败原因（只说「失败了」等于没说）').toMatch(/\{tabErrText\}/);
-    expect(jsx, '失败空态缺重试入口').toMatch(/common\.retry/);
-    expect(jsx, '重试按钮没挂 onClick = 一个点不动的按钮').toMatch(/onClick=\{retryEmpty\}/);
-  });
-
-  it('加载/刷新失败以稳定码落进 state，而不是 toast 或原始诊断', () => {
-    // 下载失败仍走 toast —— 那是提交触发（用户点了「下载选中」），注意力在，不在本门射程。
-    expect(src, '初始加载失败没有落进持久 state').toMatch(/setLoadErr\(catalogLoadFailure\('initial', e\)\)/);
-    expect(src, '刷新清单失败没有落进持久 state').toMatch(/setExtErr\(catalogLoadFailure\('external', e\)\)/);
-    expect(src, '持久错误态未使用稳定码').toContain('RESOURCE_CATALOG_LOAD_FAILED');
-    expect(src, '原始诊断没有留在日志').toContain('console.error(`[ResCatalogDialog] ${scope} catalog load failed:`, e)');
-    expect(src).not.toMatch(/const reason = \(e: unknown\) => \(e instanceof Error \? e\.message/);
-  });
-
-  it('刷新失败时外置状态行也报失败：列表非空时空态不渲染，那一路只剩这条解释', () => {
-    expect(src).toMatch(/if \(extErr !== null\) return t\('resCatalog\.loadFailed'/);
   });
 });

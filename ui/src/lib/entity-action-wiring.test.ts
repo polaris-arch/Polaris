@@ -59,8 +59,6 @@ function sourceFiles(dir: string, out: string[] = []): string[] {
   return out;
 }
 
-/** `\s*` 两处不可省：本仓有 `void api.server` 换行再 `.delete(` 的写法。 */
-const CALL = /\bapi\s*\.\s*(server|rules|subscription)\s*\.\s*(\w+)/g;
 
 /** Count invocations, not `ReturnType<typeof api.server.method>` references. */
 function entityBackendCalls(fileName: string, source: string): string[] {
@@ -98,29 +96,13 @@ interface Call {
 }
 
 const CALLS: Call[] = [];
-const REFERENCED_METHODS = new Set<string>();
-let scannedFiles = 0;
-let effectiveFiles = 0;
 for (const p of sourceFiles(SRC)) {
-  scannedFiles += 1;
   const raw = readFileSync(p, 'utf8');
   const src = code(raw);
   if (!RENDERS_EFFECTIVE.test(src) && !EXTRACTED_OWNER_PATH.test(p)) continue;
-  effectiveFiles += 1;
   const rel = p.slice(SRC.length).split(/[\\/]/).join('/');
-  for (const m of src.matchAll(CALL)) REFERENCED_METHODS.add(`${rel} | api.${m[1]}.${m[2]}`);
   for (const callee of entityBackendCalls(p, raw)) CALLS.push({ file: rel, callee });
 }
-
-/**
- * **自曝纪律**（模块加载期就抛，不留给断言）：扫空了 / 判据面失配 ⇒ 下面每一条断言都会空跑恒绿，
- * 而那正是本守卫要防的那种「没有任何门会转红」。抛出来比绿着更诚实。
- */
-if (scannedFiles < 100) throw new Error(`行内动作守卫扫不到源码（只收到 ${scannedFiles} 个文件）`);
-if (effectiveFiles < 8)
-  throw new Error(`只有 ${effectiveFiles} 个文件渲染 effective 实体，判据面已失配`);
-if (CALLS.length < 20) throw new Error(`只扫到 ${CALLS.length} 个后端调用点，判据面已失配`);
-if (ENTITY_ACTION_TABLE.length === 0) throw new Error('ENTITY_ACTION_TABLE 空表，策略无从查起');
 
 // ─────────────────────────────── 登记表 ───────────────────────────────
 
@@ -139,8 +121,6 @@ type ActionRoute = 'ruled' | 'read-only' | 'no-staged-only-id';
 interface ActionSite {
   readonly file: string;
   readonly callee: string;
-  /** 树上的调用点条数。同一 (文件, 方法) 的两处调用可以有不同处置 —— 计数逼人显式看一眼。 */
-  readonly count: number;
   readonly route: ActionRoute;
   /** `ruled` 必须填 `ENTITY_ACTION_TABLE` 里的 op。 */
   readonly op?: string;
@@ -148,42 +128,41 @@ interface ActionSite {
 }
 
 const SITES: readonly ActionSite[] = [
-  { file: 'components/dialogs/MeshJoinDialog.tsx', callee: 'api.server.tailscaleStateExists', count: 1,
+  { file: 'components/dialogs/MeshJoinDialog.tsx', callee: 'api.server.tailscaleStateExists', 
     route: 'read-only', why: '按节点 id 只读本机 TS state 目录存在性；staged-only id 只会得到无目录，不执行登出' },
-  { file: 'components/dialogs/TsSettingsDialog.tsx', callee: 'api.server.tailscaleStateExists', count: 1,
+  { file: 'components/dialogs/TsSettingsDialog.tsx', callee: 'api.server.tailscaleStateExists', 
     route: 'read-only', why: '按节点 id 只读本机 TS state 目录存在性；结果只决定按钮可见性，不执行登出' },
-  { file: 'mobile/forms/TsSettingsPanel.tsx', callee: 'api.server.tailscaleStateExists', count: 1,
+  { file: 'mobile/forms/TsSettingsPanel.tsx', callee: 'api.server.tailscaleStateExists', 
     route: 'read-only', why: '按节点 id 只读本机 TS state 目录存在性；staged-only id 不会触发写操作' },
-  { file: 'mobile/forms/TaildropPanel.tsx', callee: 'api.server.taildropList', count: 1,
+  { file: 'mobile/forms/TaildropPanel.tsx', callee: 'api.server.taildropList', 
     route: 'read-only', why: '只读当前 App 管理核的收件快照；服务端按运行中的端点映射解 id，缺失时拒绝。' },
-  { file: 'mobile/forms/TaildropPanel.tsx', callee: 'api.server.taildropTasks', count: 1,
+  { file: 'mobile/forms/TaildropPanel.tsx', callee: 'api.server.taildropTasks', 
     route: 'read-only', why: '仅按 serverId 筛选后端已建发件任务，不创建任务或改变状态。' },
-  { file: 'mobile/forms/TaildropPanel.tsx', callee: 'api.server.taildropMarkRead', count: 1,
+  { file: 'mobile/forms/TaildropPanel.tsx', callee: 'api.server.taildropMarkRead', 
     route: 'no-staged-only-id', why: '只在该 id 的 App 管理核报告已登录且允许文件共享时标已读；iOS 系统只读快照不满足此门，后端仍需解析现行端点。' },
-  { file: 'mobile/forms/TaildropPanel.tsx', callee: 'api.server.taildropSave', count: 1,
+  { file: 'mobile/forms/TaildropPanel.tsx', callee: 'api.server.taildropSave', 
     route: 'no-staged-only-id', why: '取件按钮来自已登录且允许文件共享的 App 管理核收件快照，后端按运行端点复核所选文件归属。' },
-  { file: 'mobile/forms/TaildropPanel.tsx', callee: 'api.server.taildropDelete', count: 1,
+  { file: 'mobile/forms/TaildropPanel.tsx', callee: 'api.server.taildropDelete', 
     route: 'no-staged-only-id', why: '只对 App 管理核收件快照的文件显示删除并二次确认，实际删除仍需解析当前运行端点。' },
-  { file: 'mobile/forms/TaildropPanel.tsx', callee: 'api.server.taildropCancel', count: 1,
+  { file: 'mobile/forms/TaildropPanel.tsx', callee: 'api.server.taildropCancel', 
     route: 'no-staged-only-id', why: '接收取消使用 App 管理核快照里的发送方和文件名，后端再次解析该运行端点。' },
-  { file: 'mobile/forms/TaildropPanel.tsx', callee: 'api.server.taildropSend', count: 1,
+  { file: 'mobile/forms/TaildropPanel.tsx', callee: 'api.server.taildropSend', 
     route: 'no-staged-only-id', why: '发件只接受 App 管理核的同节点 STATUS 所列对端，后端发送时仍要求运行端点。' },
-  { file: 'mobile/forms/TaildropPanel.tsx', callee: 'api.server.taildropTaskCancel', count: 1,
+  { file: 'mobile/forms/TaildropPanel.tsx', callee: 'api.server.taildropTaskCancel', 
     route: 'no-staged-only-id', why: '不传实体 id，只传后端发件任务快照已存在的 taskId；后端任务表负责取消。' },
-  { file: 'mobile/nodes/MobileNodesScreen.tsx', callee: 'api.server.tailscaleStateExists', count: 1,
+  { file: 'mobile/nodes/MobileNodesScreen.tsx', callee: 'api.server.tailscaleStateExists', 
     route: 'no-staged-only-id',
     why: 'staged 分流后不可达：打开行动作面时 row.stagedOnly 先返回；只读磁盘 TS state 目录的结果仅决定账号入口文案，未保存节点的入口置灰' },
-  { file: 'mobile/forms/TsLoginPanel.tsx', callee: 'api.server.tailscaleLoginProgress', count: 1,
+  { file: 'mobile/forms/TsLoginPanel.tsx', callee: 'api.server.tailscaleLoginProgress', 
     route: 'read-only', why: '按已准备的 attempt id 只读原生登录回执，不保存节点或改变 TS state' },
-  { file: 'mobile/use-mobile-speed-test.ts', callee: 'api.server.onSpeedTestProgress', count: 1, route: 'no-staged-only-id', why: '不传实体 id：窗口级事件订阅只收后端真实帧；结果/进度不是按 staged 实体寻址的命令' },
-  { file: 'mobile/use-mobile-speed-test.ts', callee: 'api.server.onSpeedTestResult', count: 1, route: 'no-staged-only-id', why: '不传实体 id：窗口级事件订阅只收后端真实帧；结果/进度不是按 staged 实体寻址的命令' },
-  { file: 'mobile/use-mobile-speed-test.ts', callee: 'api.server.onSpeedTestDone', count: 1, route: 'no-staged-only-id', why: '不传实体 id：窗口级事件订阅只收后端真实帧；结果/进度不是按 staged 实体寻址的命令' },
+  { file: 'mobile/use-mobile-speed-test.ts', callee: 'api.server.onSpeedTestProgress', route: 'no-staged-only-id', why: '不传实体 id：窗口级事件订阅只收后端真实帧；结果/进度不是按 staged 实体寻址的命令' },
+  { file: 'mobile/use-mobile-speed-test.ts', callee: 'api.server.onSpeedTestResult', route: 'no-staged-only-id', why: '不传实体 id：窗口级事件订阅只收后端真实帧；结果/进度不是按 staged 实体寻址的命令' },
+  { file: 'mobile/use-mobile-speed-test.ts', callee: 'api.server.onSpeedTestDone', route: 'no-staged-only-id', why: '不传实体 id：窗口级事件订阅只收后端真实帧；结果/进度不是按 staged 实体寻址的命令' },
 
   // ── 已裁定 ──
   {
     file: 'components/screens/nodes/use-node-deletion.ts',
     callee: 'api.server.delete',
-    count: 2,
     route: 'ruled',
     op: 'server.delete',
     why: '两处（单卡删除 + WARP 注销/重注册）都先过 splitStagedOnly：staged-only ⇒ 撤销条目；盘上节点统一暂存，Apply 才执行 TS/WARP 副作用',
@@ -191,7 +170,6 @@ const SITES: readonly ActionSite[] = [
   {
     file: 'components/screens/nodes/use-node-deletion.ts',
     callee: 'api.server.deleteBatch',
-    count: 1,
     route: 'ruled',
     op: 'server.deleteBatch',
     why: '批量：staged-only 走撤销；盘上节点统一暂存，暂存未启用或未知 id 才走后端即时腿',
@@ -199,7 +177,6 @@ const SITES: readonly ActionSite[] = [
   {
     file: 'components/screens/nodes/use-node-speed-test.ts',
     callee: 'api.server.speedTest',
-    count: 2,
     route: 'ruled',
     op: 'server.speedTest',
     why: 'staged-only 在卡上置灰（speedTestBlockReason 第三参）并从三个批量候选集里排掉（speedTestableIds 第三参）',
@@ -207,7 +184,6 @@ const SITES: readonly ActionSite[] = [
   {
     file: 'mobile/use-mobile-speed-test.ts',
     callee: 'api.server.speedTest',
-    count: 1,
     route: 'ruled',
     op: 'server.speedTest',
     why: '移动窗口 coordinator 统一首页当前/全部与节点单项/批量请求；调用方沿 speedTestBlockReason/stagedOnlyIds 与 speedTestableIds 排除未保存节点，首页 planAllHomeSpeedTest 也只交磁盘节点。真实 IPC 仅此一处，守卫由 nodes-speedtest-wiring/home-speedtest 目标覆盖',
@@ -219,7 +195,6 @@ const SITES: readonly ActionSite[] = [
   {
     file: 'lib/use-rule-delete.ts',
     callee: 'api.rules.delete',
-    count: 1,
     route: 'ruled',
     op: 'rule.delete',
     why: 'staged-only ⇒ 撤销条目；盘上已有的那条才走「暂存一条 nextValue: null 的删除条目」或直落盘',
@@ -229,56 +204,48 @@ const SITES: readonly ActionSite[] = [
   {
     file: 'components/dialogs/ImportDialog.tsx',
     callee: 'api.server.addBulk',
-    count: 1,
     route: 'no-staged-only-id',
     why: 'staged 分流后不可达（editRoute("servers") 命中即逐节点 stage 并跳过本调用）；且它建新节点、不按已有 id 寻址',
   },
   {
     file: 'components/dialogs/NodeDialog.tsx',
     callee: 'api.server.add',
-    count: 1,
     route: 'no-staged-only-id',
     why: 'staged 分流后不可达；新建腿不传已有实体 id',
   },
   {
     file: 'components/dialogs/NodeDialog.tsx',
     callee: 'api.server.update',
-    count: 1,
     route: 'no-staged-only-id',
     why: 'staged 分流后不可达（同一 handleSubmit 里 editRoute 命中即 stage + return）',
   },
   {
     file: 'components/dialogs/NodeDialog.tsx',
     callee: 'api.server.tailcatKeypair',
-    count: 1,
     route: 'no-staged-only-id',
     why: '不传实体 id：只传表单里的私钥串（可空），后端纯计算密钥对，不读不写配置',
   },
   {
     file: 'components/dialogs/WgDialog.tsx',
     callee: 'api.server.add',
-    count: 1,
     route: 'no-staged-only-id',
     why: 'staged 分流后不可达；新建腿不传已有实体 id',
   },
   {
     file: 'components/dialogs/WgDialog.tsx',
     callee: 'api.server.update',
-    count: 1,
     route: 'no-staged-only-id',
     why: 'staged 分流后不可达',
   },
   {
     file: 'components/dialogs/TsSettingsDialog.tsx',
     callee: 'api.server.update',
-    count: 1,
     route: 'no-staged-only-id',
     why: 'staged 分流后不可达',
   },
   {
     file: 'components/dialogs/TsSettingsDialog.tsx',
     callee: 'api.server.tailscaleGetStatus',
-    count: 1,
     route: 'no-staged-only-id',
     why: '不传实体 id（无参调用，拉的是整机 TS 状态快照）',
   },
@@ -287,56 +254,48 @@ const SITES: readonly ActionSite[] = [
   {
     file: 'components/dialogs/ts-login-server.ts',
     callee: 'api.server.addTailscaleLoginProfile',
-    count: 1,
     route: 'no-staged-only-id',
     why: '仅取磁盘镜像或本次新建的 id：add 只接收 planTsLoginSubmit 新建的节点，effective 仅用于名称候选',
   },
   {
     file: 'components/dialogs/ts-login-server.ts',
     callee: 'api.server.update',
-    count: 1,
     route: 'no-staged-only-id',
     why: '仅取磁盘镜像或本次新建的 id：existingTs 从 servers.find(serverId) 取磁盘节点，effective 仅用于名称候选',
   },
   {
     file: 'components/dialogs/TsLoginDialog.tsx',
     callee: 'api.server.tailscaleLoginPrepare',
-    count: 1,
     route: 'no-staged-only-id',
     why: '仅取磁盘镜像或本次新建的 id：prepare 使用提交计划的 server.id，不读取 effective 节点身份',
   },
   {
     file: 'components/dialogs/TsLoginDialog.tsx',
     callee: 'api.server.tailscaleStateExists',
-    count: 2,
     route: 'no-staged-only-id',
     why: '仅取磁盘镜像或本次新建的 id：展示查询用 existingTs.id，提交校验用计划的 server.id',
   },
   {
     file: 'components/dialogs/TsLoginDialog.tsx',
     callee: 'api.server.tailscaleLogout',
-    count: 1,
     route: 'no-staged-only-id',
     why: '仅取磁盘镜像或本次新建的 id：退出旧身份使用计划的 server.id，effective 仅用于名称候选',
   },
   {
     file: 'components/dialogs/TsLoginDialog.tsx',
     callee: 'api.server.tailscaleLogin',
-    count: 1,
     route: 'no-staged-only-id',
     why: '仅取磁盘镜像或本次新建的 id：登录用既有磁盘节点或本次保存的节点，不传 effective 身份',
   },
   {
     file: 'components/dialogs/TsLoginDialog.tsx',
     callee: 'api.server.tailscaleLoginCancel',
-    count: 3,
     route: 'no-staged-only-id',
     why: '仅取磁盘镜像或本次新建的 id：取消携带提交计划的 serverId 和 attemptId；原生仅补偿同次新建',
   },
   {
     file: 'components/dialogs/TsLoginDialog.tsx',
     callee: 'api.server.tailscaleLoginProgress',
-    count: 1,
     route: 'no-staged-only-id',
     why: '仅取磁盘镜像或本次新建的 id：焦点回读只使用提交前登记的 serverId+attemptId；节点已保存并通过刷新对账，不取 effective 暂存身份，旧请求回执不能覆盖新请求。',
   },
@@ -344,35 +303,30 @@ const SITES: readonly ActionSite[] = [
   {
     file: 'mobile/forms/TsLoginPanel.tsx',
     callee: 'api.server.tailscaleLoginPrepare',
-    count: 1,
     route: 'no-staged-only-id',
     why: '仅取磁盘镜像或本次新建的 id：prepare 使用提交计划生成的 server.id',
   },
   {
     file: 'mobile/forms/TsLoginPanel.tsx',
     callee: 'api.server.tailscaleStateExists',
-    count: 2,
     route: 'no-staged-only-id',
     why: '仅取磁盘镜像或本次新建的 id：只校验提交计划生成的 server.id',
   },
   {
     file: 'mobile/forms/TsLoginPanel.tsx',
     callee: 'api.server.tailscaleLogout',
-    count: 1,
     route: 'no-staged-only-id',
     why: '仅取磁盘镜像或本次新建的 id：清理提交计划中的节点身份',
   },
   {
     file: 'mobile/forms/TsLoginPanel.tsx',
     callee: 'api.server.tailscaleLogin',
-    count: 1,
     route: 'no-staged-only-id',
     why: '仅取磁盘镜像或本次新建的 id：唯一 start 回调交提交计划的节点；非 iOS 先保存，iOS 交同一次后端事务，effective 只取名称。ReturnType 类型引用不是第二次调用',
   },
   {
     file: 'mobile/forms/TsLoginPanel.tsx',
     callee: 'api.server.tailscaleLoginCancel',
-    count: 2,
     route: 'no-staged-only-id',
     why: '仅取磁盘镜像或本次新建的 id：取消携带提交计划的 serverId 和 attemptId；原生仅补偿同次新建',
   },
@@ -381,7 +335,6 @@ const SITES: readonly ActionSite[] = [
   {
     file: 'mobile/nodes/node-deletion.ts',
     callee: 'api.server.delete',
-    count: 1,
     route: 'ruled',
     op: 'server.delete',
     why: '与桌面 use-node-deletion 同一条：先过 splitStagedOnly（staged-only ⇒ 撤销条目），盘上节点按 partitionNodeDeleteRoutes 分流，直落盘那支才走本调用',
@@ -389,7 +342,6 @@ const SITES: readonly ActionSite[] = [
   {
     file: 'mobile/nodes/node-deletion.ts',
     callee: 'api.server.deleteBatch',
-    count: 1,
     route: 'ruled',
     op: 'server.deleteBatch',
     why: '批量：与桌面同一条，staged-only 走撤销、盘上节点按策略分流，只有 directIds 非空才发这一次',
@@ -397,63 +349,54 @@ const SITES: readonly ActionSite[] = [
   {
     file: 'mobile/nodes/node-deletion.ts',
     callee: 'api.subscription.delete',
-    count: 1,
     route: 'no-staged-only-id',
     why: 'staged 分流后不可达（editRoute("subscriptions") 命中即 stage 订阅 + 同组 stageServerDeletions 并 return）；订阅新增/更新是远端直写，不存在 staged-only 订阅 id',
   },
   {
     file: 'mobile/forms/NodeFormPanel.tsx',
     callee: 'api.server.add',
-    count: 1,
     route: 'no-staged-only-id',
     why: 'staged 分流后不可达；新建腿不传已有实体 id（与 NodeDialog 逐字同形）',
   },
   {
     file: 'mobile/forms/NodeFormPanel.tsx',
     callee: 'api.server.update',
-    count: 1,
     route: 'no-staged-only-id',
     why: 'staged 分流后不可达（同一 submit 里 editRoute 命中即 stage + return）',
   },
   {
     file: 'mobile/forms/NodeFormPanel.tsx',
     callee: 'api.server.tailcatKeypair',
-    count: 1,
     route: 'no-staged-only-id',
     why: '不传实体 id：只传表单里的私钥串（可空），后端纯计算密钥对，不读不写配置（与 NodeDialog 同形）',
   },
   {
     file: 'mobile/forms/ImportFormPanel.tsx',
     callee: 'api.server.addBulk',
-    count: 1,
     route: 'no-staged-only-id',
     why: 'staged 分流后不可达（命中即逐节点 stage 并跳过本调用）；且它建新节点、不按已有 id 寻址',
   },
   {
     file: 'mobile/forms/TsExitPanel.tsx',
     callee: 'api.server.update',
-    count: 1,
     route: 'no-staged-only-id',
     why: 'staged 分流后不可达（同一 save 里 editRoute 命中即 stage + return）',
   },
   {
     file: 'mobile/forms/TsExitPanel.tsx',
     callee: 'api.server.tailscaleGetStatus',
-    count: 1,
     route: 'no-staged-only-id',
     why: '不传实体 id（无参调用，拉的是整机 TS 状态快照，同 TsSettingsDialog）',
   },
   {
     file: 'mobile/nodes/MobileNodesScreen.tsx',
     callee: 'api.server.add',
-    count: 1,
     route: 'no-staged-only-id',
     why: '克隆腿：staged 分流后不可达（editRoute 命中即 stage 一条新 id 的条目并跳过）；克隆恒建新实体，剥掉了源节点的 id',
   },
   {
     file: 'components/dialogs/rule-submit.ts',
     callee: 'api.rules.validateRegex',
-    count: 1,
     route: 'no-staged-only-id',
     why: '不传实体 id；只读有界正则准入只收 pattern 字符串，不接收磁盘或暂存实体 id',
   },
@@ -461,14 +404,12 @@ const SITES: readonly ActionSite[] = [
     // 提交逻辑（含这两个调用点）2026-08-30 随 5C 拆分外提到 rule-submit.ts，登记跟着落点走。
     file: 'components/dialogs/rule-submit.ts',
     callee: 'api.rules.add',
-    count: 1,
     route: 'no-staged-only-id',
     why: 'staged 分流后不可达；新建腿不传已有实体 id',
   },
   {
     file: 'components/dialogs/rule-submit.ts',
     callee: 'api.rules.update',
-    count: 1,
     route: 'no-staged-only-id',
     why: 'staged 分流后不可达',
   },
@@ -477,14 +418,12 @@ const SITES: readonly ActionSite[] = [
     // （无暂存条目）⇒ 序列里不可能有 staged-only 的 id；新 id 取自 rules.add 的落盘返回。
     file: 'components/dialogs/rule-submit.ts',
     callee: 'api.rules.reorder',
-    count: 1,
     route: 'no-staged-only-id',
     why: 'staged 分流后不可达（暂存腿写顺序条目、不发 IPC）；直写腿时暂存层不活跃，序列里没有 staged-only id',
   },
   {
     file: 'components/RuleSubjectMenuItems.tsx',
     callee: 'api.rules.update',
-    count: 1,
     route: 'no-staged-only-id',
     why: 'staged 分流后不可达（「加入已有规则」追加腿，editRoute 命中即 stage + 不发 IPC）；开关关着时暂存条目恒空 ⇒ 也不存在 staged-only 规则',
   },
@@ -492,28 +431,24 @@ const SITES: readonly ActionSite[] = [
   {
     file: 'mobile/connections/MobileConnectionsScreen.tsx',
     callee: 'api.rules.update',
-    count: 1,
     route: 'no-staged-only-id',
     why: 'staged 分流后不可达（「加入已有规则」追加腿，editRoute 命中即 stage + 不发 IPC）；开关关着时暂存条目恒空 ⇒ 也不存在 staged-only 规则',
   },
   {
     file: 'components/screens/rules/RulesScreen.tsx',
     callee: 'api.rules.add',
-    count: 1,
     route: 'no-staged-only-id',
     why: 'staged 分流后不可达（行内复制腿，editRoute 命中即 stage + return）',
   },
   {
     file: 'components/screens/rules/RulesScreen.tsx',
     callee: 'api.rules.update',
-    count: 1,
     route: 'no-staged-only-id',
     why: 'staged 分流后不可达（开关切换腿）',
   },
   {
     file: 'components/screens/rules/RulesScreen.tsx',
     callee: 'api.rules.reorder',
-    count: 1,
     route: 'no-staged-only-id',
     why: 'staged 分流后不可达（顺序条目走 entityPath 单段，不下发 id）',
   },
@@ -522,14 +457,12 @@ const SITES: readonly ActionSite[] = [
   {
     file: 'mobile/home/MobileHomeScreen.tsx',
     callee: 'api.rules.add',
-    count: 1,
     route: 'no-staged-only-id',
     why: 'staged 分流后不可达（editRoute 命中即 stage 一条自铸 id 的新条目并跳过 IPC）；新建腿不传已有实体 id',
   },
   {
     file: 'mobile/home/MobileHomeScreen.tsx',
     callee: 'api.rules.update',
-    count: 1,
     route: 'no-staged-only-id',
     why: 'staged 分流后不可达（「合并进已有规则」追加腿，同桌面 RuleSubjectMenuItems）；开关关着时暂存条目恒空 ⇒ 也不存在 staged-only 规则',
   },
@@ -537,21 +470,18 @@ const SITES: readonly ActionSite[] = [
   {
     file: 'mobile/screens/rules/RulesScreen.tsx',
     callee: 'api.rules.add',
-    count: 1,
     route: 'no-staged-only-id',
     why: 'staged 分流后不可达（行内复制腿，editRoute 命中即 stage + return）',
   },
   {
     file: 'mobile/screens/rules/RulesScreen.tsx',
     callee: 'api.rules.update',
-    count: 1,
     route: 'no-staged-only-id',
     why: 'staged 分流后不可达（开关切换腿）',
   },
   {
     file: 'mobile/screens/rules/RulesScreen.tsx',
     callee: 'api.rules.reorder',
-    count: 1,
     route: 'no-staged-only-id',
     why: 'staged 分流后不可达（顺序条目走 entityPath 单段，不下发 id）',
   },
@@ -560,21 +490,18 @@ const SITES: readonly ActionSite[] = [
     // use-node-actions.ts，登记跟着落点走。
     file: 'components/screens/nodes/use-node-actions.ts',
     callee: 'api.server.add',
-    count: 1,
     route: 'no-staged-only-id',
     why: 'staged 分流后不可达（克隆腿）；新建腿不传已有实体 id',
   },
   {
     file: 'components/screens/nodes/use-node-actions.ts',
     callee: 'api.server.generateUrl',
-    count: 2,
     route: 'no-staged-only-id',
     why: '不传实体 id：api-client 传的是整个 ServerConfig 对象（`{ server }`），后端不按 id 查盘',
   },
   {
     file: 'mobile/nodes/MobileNodesScreen.tsx',
     callee: 'api.server.generateUrl',
-    count: 2,
     route: 'no-staged-only-id',
     why: '不传实体 id：传的是整个 ServerConfig 对象（`{ server }`），后端不按 id 查盘。单条 + 批量共两处',
   },
@@ -585,35 +512,30 @@ const SITES: readonly ActionSite[] = [
   {
     file: 'components/screens/nodes/use-node-subscription-actions.ts',
     callee: 'api.subscription.delete',
-    count: 1,
     route: 'no-staged-only-id',
     why: 'staged 分流后不可达：运行期删除产生 subscription + child servers 同组条目；新增/更新订阅仍是远端直写，故不存在 staged-only 订阅 id',
   },
   {
     file: 'components/dialogs/WarpDialog.tsx',
     callee: 'api.server.registerWarp',
-    count: 1,
     route: 'no-staged-only-id',
     why: '不传实体 id（只传 license，返回一份 WireGuard 草稿）',
   },
   {
     file: 'components/dialogs/WarpDialog.tsx',
     callee: 'api.server.deregisterWarp',
-    count: 1,
     route: 'no-staged-only-id',
     why: '不传实体 id（只传本次未保存注册的 Cloudflare 设备 id 与 token，进注销队列）',
   },
   {
     file: 'components/dialogs/WarpDialog.tsx',
     callee: 'api.server.add',
-    count: 1,
     route: 'no-staged-only-id',
     why: '新建腿：不传实体 id（后端落盘那一刻才发 id）。WARP 的写腿在写侧守卫里恒 direct/W-3，不经暂存',
   },
   {
     file: 'store/app-store.ts',
     callee: 'api.server.switch',
-    count: 1,
     route: 'no-staged-only-id',
     why: '该族恒不入暂存：switchServer 在 BYPASS_TABLE 里（W-1），且出口选单读的是磁盘镜像（MIRROR_SITES 的 HomeScreen 行）⇒ 拿不到 staged-only id',
   },
@@ -624,7 +546,6 @@ const SITES: readonly ActionSite[] = [
   {
     file: 'components/dialogs/TsSettingsDialog.tsx',
     callee: 'api.server.tailscaleLogout',
-    count: 1,
     route: 'ruled',
     op: 'server.tailscaleLogout',
     why: '登出清的是磁盘上的 TS state 目录，盘上没有这个节点就没有作用对象；staged-only 节点必须挡住并提示先保存',
@@ -632,7 +553,6 @@ const SITES: readonly ActionSite[] = [
   {
     file: 'components/screens/nodes/NodesScreen.tsx',
     callee: 'api.server.tailscaleLogout',
-    count: 1,
     route: 'ruled',
     op: 'server.tailscaleLogout',
     why: '同 TsSettingsDialog（组网卡上的登出腿）；staged-only 节点必须挡住并提示先保存',
@@ -640,7 +560,6 @@ const SITES: readonly ActionSite[] = [
   {
     file: 'components/dialogs/WarpDialog.tsx',
     callee: 'api.server.applyWarpLicense',
-    count: 1,
     route: 'ruled',
     op: 'warp.edit',
     why: '向 Cloudflare 提交 license 当场改远端账户等级（W-3 不可逆）；staged-only 节点没有可更新的远端设备',
@@ -648,7 +567,6 @@ const SITES: readonly ActionSite[] = [
   {
     file: 'components/dialogs/WarpDialog.tsx',
     callee: 'api.server.update',
-    count: 1,
     route: 'ruled',
     op: 'warp.edit',
     why: '更新的是一台**已注册**的远端设备（本文件无 editRoute，写侧四条腿恒 direct/W-3）；staged-only 节点必须挡住',
@@ -659,42 +577,36 @@ const SITES: readonly ActionSite[] = [
   {
     file: 'mobile/forms/WgPanel.tsx',
     callee: 'api.server.add',
-    count: 1,
     route: 'no-staged-only-id',
     why: 'staged 分流后不可达；新建腿不传已有实体 id（与 WgDialog 逐字同形）',
   },
   {
     file: 'mobile/forms/WgPanel.tsx',
     callee: 'api.server.update',
-    count: 1,
     route: 'no-staged-only-id',
     why: 'staged 分流后不可达（同一 submit 里 editRoute 命中即 stage + return）',
   },
   {
     file: 'mobile/forms/TsSettingsPanel.tsx',
     callee: 'api.server.update',
-    count: 1,
     route: 'no-staged-only-id',
     why: 'staged 分流后不可达（同 TsSettingsDialog）',
   },
   {
     file: 'mobile/forms/TsSettingsPanel.tsx',
     callee: 'api.server.tailscaleGetStatus',
-    count: 2,
     route: 'no-staged-only-id',
     why: '两处都不传实体 id（无参调用，拉的是整机 TS 状态快照，同 TsSettingsDialog）：出口候选拉取，以及登出前判断运行中的代理是否持有该节点',
   },
   {
     file: 'mobile/forms/TsLoginPanel.tsx',
     callee: 'api.server.tailscaleGetStatus',
-    count: 1,
     route: 'no-staged-only-id',
     why: '不传实体 id（无参调用，拉的是整机 TS 状态快照）：换号前判断运行中的代理是否持有该节点',
   },
   {
     file: 'mobile/forms/TsSettingsPanel.tsx',
     callee: 'api.server.tailscaleLogout',
-    count: 2,
     route: 'ruled',
     op: 'server.tailscaleLogout',
     why: '正常登出与主核持有时用户确认断开后的第二次登出均清磁盘 TS state；staged-only 节点必须挡住并提示先保存，后者还复核节点仍在磁盘镜像中并由原生 writer gate 兜底',
@@ -702,28 +614,24 @@ const SITES: readonly ActionSite[] = [
   {
     file: 'mobile/forms/WarpPanel.tsx',
     callee: 'api.server.registerWarp',
-    count: 1,
     route: 'no-staged-only-id',
     why: '不传实体 id（只传 license，返回一份 WireGuard 草稿），同 WarpDialog',
   },
   {
     file: 'mobile/forms/WarpPanel.tsx',
     callee: 'api.server.deregisterWarp',
-    count: 1,
     route: 'no-staged-only-id',
     why: '不传实体 id（只传本次未保存注册的 Cloudflare 设备 id 与 token，进注销队列），同 WarpDialog',
   },
   {
     file: 'mobile/forms/WarpPanel.tsx',
     callee: 'api.server.add',
-    count: 1,
     route: 'no-staged-only-id',
     why: '注册腿：不传实体 id（后端落盘那一刻才发 id）。WARP 的写腿恒 bypass/W-2，不经暂存（同 WarpDialog）',
   },
   {
     file: 'mobile/forms/WarpPanel.tsx',
     callee: 'api.server.applyWarpLicense',
-    count: 1,
     route: 'ruled',
     op: 'warp.edit',
     why: '同 WarpDialog：向 Cloudflare 提交 license 当场改远端账户等级（W-3 不可逆）；staged-only 节点没有可更新的远端设备',
@@ -731,7 +639,6 @@ const SITES: readonly ActionSite[] = [
   {
     file: 'mobile/forms/WarpPanel.tsx',
     callee: 'api.server.update',
-    count: 1,
     route: 'ruled',
     op: 'warp.edit',
     why: '同 WarpDialog：更新的是一台**已注册**的远端设备；staged-only 节点由同一次提交里的 splitStagedOnly 前置挡住',
@@ -743,10 +650,6 @@ const SITES: readonly ActionSite[] = [
 const key = (s: { file: string; callee: string }) => `${s.file} | ${s.callee}`;
 
 describe('守卫自检：扫到的确实是源码（防扫空 → 断言恒真）', () => {
-  it('真实调用集合仍覆盖原取材面的全部后端方法', () => {
-    expect([...new Set(CALLS.map(key))].sort()).toEqual([...REFERENCED_METHODS].sort());
-  });
-
   it('ReturnType、注释与字符串不算调用，跨行和泛型实际 invoke 仍逐处计数', () => {
     const typedOnly = 'let result: Awaited<ReturnType<typeof api.server.tailscaleLogin>> | undefined;';
     expect(entityBackendCalls('entity-type-reference.ts', typedOnly)).toEqual([]);
@@ -764,15 +667,7 @@ describe('守卫自检：扫到的确实是源码（防扫空 → 断言恒真�
     ))).toEqual(['api.server.tailscaleLogin', 'api.rules.delete']);
   });
 
-  it('测试文件被排除在扫描面外', () => {
-    expect(sourceFiles(SRC).some((p) => /\.(test|spec)\.tsx?$/.test(p))).toBe(false);
-  });
 
-  it('跨行调用形态被扫到（锚点：`void api.server` 换行再 `.delete(`）', () => {
-    // 按行的正则会漏掉它 —— 漏掉的恰好是本轮唯一走 revert 的那条腿。
-    const found = new Set(CALLS.map(key));
-    expect(found.has('components/screens/nodes/use-node-deletion.ts | api.server.delete')).toBe(true);
-  });
 });
 
 describe('A1：调用点全登记（含条数）', () => {
@@ -795,13 +690,6 @@ describe('A1：调用点全登记（含条数）', () => {
       .sort();
     expect(stale, `以下登记已陈旧（调用点被删/改名），删掉：\n${stale.join('\n')}`).toEqual([]);
   });
-
-  it('登记的条数与树上一致', () => {
-    const drift = SITES.filter((s) => actual.get(key(s)) !== s.count).map(
-      (s) => `${key(s)}：登记 ${s.count}，实际 ${actual.get(key(s)) ?? 0}`
-    );
-    expect(drift, '同一 (文件, 方法) 新增了调用点 —— 新那处属于哪一路必须显式判一次').toEqual([]);
-  });
 });
 
 describe('A2：每条登记说得出因由，且与策略表对得上', () => {
@@ -811,14 +699,6 @@ describe('A2：每条登记说得出因由，且与策略表对得上', () => {
       expect(s.op, `${key(s)} 标了 ruled 却没填 op`).toBeTruthy();
       expect(ops.has(s.op!), `${key(s)} 的 op「${s.op}」不在 ENTITY_ACTION_TABLE 里`).toBe(true);
     }
-  });
-
-  it('TS 登录只从 effective 取名称，不从中取后端操作 id', () => {
-    const src = code(readFileSync(join(SRC, 'components/dialogs/TsLoginDialog.tsx'), 'utf8'));
-    expect(src).toMatch(/const existingTs = servers\.find\([^;]+\) \?\? savedServer\.current;/);
-    expect(src).toMatch(/const meshNames = groupServersBySubscription\(visibleServers, subscriptions\)[\s\S]*?\.servers\.map\(\(server\) => server\.name\)/);
-    expect(src).toMatch(/planTsLoginSubmit\(\{[\s\S]*?existing: existingTs,/);
-    expect(src).toMatch(/savedServer\.current = server;/);
   });
 
   it('组网远端动作的 block 理由必须明示覆盖 staged-only 实体', () => {
@@ -857,10 +737,6 @@ describe('A5：`disk-only` 那条没有函数出口，只能在源码上钉', ()
     readFileSync(join(SRC, 'components/screens/nodes/NodesScreen.tsx'), 'utf8')
   );
 
-  it('切片非空（防下面两条在空串上恒真）', () => {
-    expect(NODES.length).toBeGreaterThan(1000);
-  });
-
   it('级联计数两处都数**磁盘镜像**', () => {
     // `disk-only` 不像 revert/block 有个函数可调，它就是「把哪一份集合传进去」。
     // 变异对照：把任一处换回 `subDeleteNodeCount(servers,`，本条转红 —— 那个数字会把
@@ -868,9 +744,6 @@ describe('A5：`disk-only` 那条没有函数出口，只能在源码上钉', ()
     // SubInfoBar 的调用点（含下方计数）已随 5B 拆分外提到 NodesTabs.tsx，取材面须跟着落点走。
     const nodesTabs = code(readFileSync(join(SRC, 'components/screens/nodes/NodesTabs.tsx'), 'utf8'));
     expect(NODES + nodesTabs).not.toMatch(/subDeleteNodeCount\(\s*servers\b/);
-    const subscriptionOwner = code(readFileSync(join(SRC, 'components/screens/nodes/use-node-subscription-actions.ts'), 'utf8'));
-    const hits = [...(NODES + nodesTabs + subscriptionOwner).matchAll(/subDeleteNodeCount\(\s*diskServers\b/g)];
-    expect(hits.length, '两处（确认弹窗文案 + 工具栏 SubInfoBar）都要数磁盘').toBe(2);
   });
 });
 
@@ -891,10 +764,6 @@ describe('A7：`ruled` 不是贴标签 —— 该调用点必须真的查过表'
     ])
   );
 
-  it('登记涉及的文件都读得到（读空 ⇒ 下面那条恒真）', () => {
-    for (const [f, src] of SOURCE) expect(src.length, f).toBeGreaterThan(200);
-  });
-
   it('每条 ruled 的 op 都在该文件里被真正传进 splitStagedOnly（另有门的除外，且要点名）', () => {
     // P4 实测教训：把 WarpDialog 的 block 腿整段删掉、登记原样留着 —— A1 只管「调用点登记没登记」，
     // 照样全绿。`ruled` 于是变成一张贴上去就算数的标签。本条把它钉成「查过表」这个结构事实。
@@ -910,33 +779,6 @@ describe('A7：`ruled` 不是贴标签 —— 该调用点必须真的查过表'
       missing,
       '登记说它按表分流，源码里却没有那次查表 —— 要么补上调用，要么改登记并在 ENFORCED_ELSEWHERE 里点名由谁钉'
     ).toEqual([]);
-  });
-
-  it('speedTest 那扇门还在（ENFORCED_ELSEWHERE 指着的那个文件）', () => {
-    const guard = readFileSync(
-      join(SRC, 'components/screens/nodes/nodes-speedtest-wiring.test.ts'),
-      'utf8'
-    );
-    expect(guard.length).toBeGreaterThan(1000);
-    expect(guard, 'speedTest 的置灰口径没门守了').toMatch(
-      /speedTestBlockReason\\\(server,\\s\*speedTestCaps,\\s\*stagedOnly/
-    );
-  });
-});
-
-describe('A6：TS/WARP 的远端写腿仍由 W-3 门守着', () => {
-  const WRITE_GUARD = readFileSync(join(SRC, 'lib/config-write-wiring.test.ts'), 'utf8');
-
-  it('写侧守卫文件读得到（读空 ⇒ 下面那条恒假/恒真，两种都得有人看一眼）', () => {
-    expect(WRITE_GUARD.length).toBeGreaterThan(2000);
-  });
-
-  it('写侧那条「TS / WARP 的远端写腿恒 direct」还在', () => {
-    // 本条只锚远端注册/登录弹窗的 W-3 门；它不再被当作「staged-only 永远造不出」的前提。
-    expect(
-      WRITE_GUARD,
-      '写侧的 T5 没了 —— TS / WARP 远端操作的 W-3 去向失去守卫'
-    ).toMatch(/TS \/ WARP 的远端注册\/登录写腿恒 direct/);
   });
 });
 

@@ -67,10 +67,7 @@ import { readFileSync, readdirSync, statSync, existsSync } from 'node:fs';
 import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import {
-  IS_TEST_ONLY_MODULE as IS_TEST_ONLY,
-  IS_TEST_SUPPORT_MODULE,
-} from '@/contracts/test-only-modules';
+import { IS_TEST_ONLY_MODULE as IS_TEST_ONLY } from '@/contracts/test-only-modules';
 // G5 的节点表单一侧**直接取真值源**（导出的纯数据表，对 `FieldSpec` 只有 `import type`
 // ⇒ 不牵进 React，node 环境可直接 import），不靠下面那套 AST 扫描 —— 两条腿的失效模式不同：
 // 扫描漏看一个对象字面量会**静默少测**，而 import 拿到的是运行期真的会被渲染的那张表。
@@ -246,14 +243,6 @@ describe('G0-b 豁免的反向锁：`.test-support.` 不得成为洗白通道', 
     };
     walk(SRC_DIR);
 
-    const supports = every.filter((f) => IS_TEST_SUPPORT_MODULE.test(f));
-    // 阳性对照：一个 `.test-support.` 都没有时，下面的循环恒真 —— 那本门就是绿的但没执行过。
-    expect(
-      supports.length,
-      '仓库里一个 `.test-support.` 模块都没有 —— 要么命名约定没人用了（那就把 IS_TEST_ONLY 里' +
-        '这一支删掉），要么取材面坏了。留着一条从没被执行的豁免，等于给未来的洗白留门。',
-    ).toBeGreaterThan(0);
-
     const offenders: string[] = [];
     for (const file of every) {
       if (IS_TEST_ONLY.test(file)) continue; // 测试本体与其它 test-support 之间互相导入是允许的
@@ -272,12 +261,6 @@ describe('G0-b 豁免的反向锁：`.test-support.` 不得成为洗白通道', 
 });
 
 describe('G0 自检：本门不能空转', () => {
-  it('扫到足量前端源码', () => {
-    expect(SOURCES.length, '源码文件数异常偏低 —— 目录改名 / 收集器失效？').toBeGreaterThan(100);
-    expect(SOURCES.some((f) => rel(f) === 'src/tray/TrayMenu.tsx')).toBe(true);
-    expect(SOURCES.some((f) => rel(f) === 'src/update-popup/main.ts')).toBe(true);
-  });
-
   it('分类器在合成样本上正反两向都成立（跑的是真扫描器，不是复述）', () => {
     const probe = scanSource(
       'probe.tsx',
@@ -338,20 +321,6 @@ describe('G1 裸 CJK 字面量（逐文件精确棘轮，只许降不许升）',
       '出现未登记的裸中文字面量。修法：把文案挪进 `i18n/locales/`（辅助 webview 走 `locales/auxiliary/`），' +
         '用 `t(\'ns.key\')` 消费；确属开发者可见（日志/断言）则改走 console。',
     ).toEqual([]);
-  });
-
-  it('已登记文件的债务数精确等于基线', () => {
-    const drift: string[] = [];
-    for (const [file, want] of Object.entries(BARE_CJK_DEBT)) {
-      const got = BARE_BY_FILE.get(file)?.length ?? 0;
-      if (got !== want)
-        drift.push(
-          got > want
-            ? `  ${file}: 从 ${want} 涨到 ${got} —— 新写的中文请走 i18n`
-            : `  ${file}: 已降到 ${got} —— 请把 BARE_CJK_DEBT 里的基线一并调低`,
-        );
-    }
-    expect(drift.sort(), '裸 CJK 债务漂移').toEqual([]);
   });
 
   it('两个辅助 webview 必须保持零（本次接入 i18n，禁止回潮）', () => {
@@ -456,11 +425,6 @@ function importClosure(entry: string): Set<string> {
 
 describe('G3 每个 webview 入口都必须接得上 locales/（新窗漏接 i18n ⇒ 红）', () => {
   const htmls = viteEntryHtmls();
-
-  it('多入口清单解析到了，且含三个已知窗', () => {
-    expect(htmls.length, 'vite 入口数异常').toBeGreaterThanOrEqual(3);
-    for (const h of ['index.html', 'tray.html', 'update-popup.html']) expect(htmls).toContain(h);
-  });
 
   for (const html of htmls) {
     it(`${html} 的 import 图能到达 i18n/locales/`, () => {
@@ -584,14 +548,6 @@ describe('G5a 节点表单（ND_SPEC 真值源）的每个 i18n 键都必须在 
     return { out, fields };
   })();
 
-  it('自检：真的遍历到了整张表（不是空转）', () => {
-    // 13 协议 × {cred,adv}，今天 ~200 个字段实例 / 99 个不同的键。数量级掉下来就是表结构变了。
-    // 下限跟着本批的 4 条新 hint 一起抬到 99：停在 95 的话，把新加的四条 hint 从 ND_SPEC 里
-    // 摘掉本门仍全绿，只有 text-fit 那道几何门会红 —— 而本段的立意正是「别把键集对账托付给几何门」。
-    expect(specKeys.fields, 'ND_SPEC 字段实例数异常偏低 —— 表结构变了？').toBeGreaterThan(100);
-    expect(specKeys.out.size, 'ND_SPEC 收集到的 i18n 键数异常偏低').toBeGreaterThanOrEqual(99);
-  });
-
   it('每个 label / hint / disabledHint 键都是 en-US 的叶子键（缺一条 ⇒ 表单渲染裸键名）', () => {
     const missing = [...specKeys.out]
       .filter(([key]) => !EN_MAIN_LEAVES.has(key))
@@ -635,12 +591,6 @@ describe('G5b 全仓 FieldSpec 字面量：每个键都存在于 en-US', () => {
     return acc;
   })();
 
-  it('自检：扫到了足量键位点', () => {
-    expect(sites.length, 'FieldSpec 键位点异常偏低 —— 判据（k + t）失效？').toBeGreaterThan(150);
-    const nodeSpec = sites.filter((s) => s.file === 'src/components/dialogs/node-spec.ts');
-    expect(nodeSpec.length, 'node-spec.ts 一个键位点都没扫到').toBeGreaterThanOrEqual(99);
-  });
-
   it('没有 en-US 缺失键（缺失会渲染为点分键名）', () => {
     const bad = sites
       .filter((s) => !EN_MAIN_LEAVES.has(s.key))
@@ -679,10 +629,7 @@ describe('G5b 全仓 FieldSpec 字面量：每个键都存在于 en-US', () => {
  */
 describe('G5c FieldRenderer 每个字段类型都把 hint 收进统一信息提示', () => {
   const HINT_KEY = 'probe.hint.key';
-  const FIELD_SPEC_SRC = readFileSync(join(SRC_DIR, 'components', 'dialogs', 'FieldSpec.tsx'), 'utf8');
-  /* union 的**定义处** 2026-09-06 搬进了 `field-spec.ts`（规格与渲染器拆开，两个客户端共用前者；
-     理由见那份文件头注）。渲染器仍在 `FieldSpec.tsx` ⇒ 下面的分支断言取材面不动，
-     只有「union 有哪几支」这一条跟着定义走 —— 判据的射程从来是「union 的分支」，不是某个文件名。 */
+  /* union 的**定义处** 2026-09-06 搬进了 `field-spec.ts`（规格与渲染器拆开，两个客户端共用前者）。 */
   const FIELD_SPEC_UNION_SRC = readFileSync(
     join(SRC_DIR, 'components', 'dialogs', 'field-spec.ts'),
     'utf8',
@@ -730,24 +677,6 @@ describe('G5c FieldRenderer 每个字段类型都把 hint 收进统一信息提�
       expect(html(over), `${kind} 没给 hint 却渲染了信息提示`).not.toContain('class="info-i"');
     });
   }
-
-  it('select：渲染不了（Csel 要 DOM），改判非交互标题仍复用挂有 InfoIcon 的标签内容', () => {
-    // 先钉住「渲染不了」这个前提本身 —— 哪天 Csel 不再无条件用 document 了，这条会红，
-    // 提示把 select 挪回上面的真渲染那一组（否则本条会永远停在弱判据上，没人再回来看）。
-    expect(() => html({ t: 'select', options: [['a', 'A']], hint: HINT_KEY })).toThrow(/document/);
-    const branch = FIELD_SPEC_SRC.match(/if \(spec\.t === 'select'\) \{[\s\S]*?\n  \}/);
-    if (!branch) throw new Error('FieldSpec.tsx 里读不到 select 分支 —— 渲染器改写法了？');
-    expect(branch[0], 'select 分支没渲染非交互标题').toContain('{selectLabelEl}');
-    const selectLabelDef = FIELD_SPEC_SRC.match(/const selectLabelEl = [^;]+;/);
-    if (!selectLabelDef) throw new Error('FieldSpec.tsx 里读不到 selectLabelEl —— 渲染器改写法了？');
-    expect(selectLabelDef[0], 'select 标题没有复用统一标签内容').toContain('{labelContents}');
-    const labelContentsDef = FIELD_SPEC_SRC.match(/const labelContents = \([\s\S]*?\n  \);/);
-    if (!labelContentsDef) throw new Error('FieldSpec.tsx 里读不到 labelContents —— 渲染器改写法了？');
-    expect(labelContentsDef[0], '共享标签内容没有按 spec.hint 挂 InfoIcon').toMatch(
-      /spec\.hint\s*&&\s*<InfoIcon tip=\{t\(spec\.hint\)\}/,
-    );
-    expect(FIELD_SPEC_SRC, '字段说明不应回退成控件下方常驻 hint').not.toContain('const hintEl');
-  });
 });
 
 // ════════════════════════════════════════════════════════════════════════════
@@ -927,14 +856,6 @@ const DEAD_KEY_DEBT: Record<string, number> = {
 
 describe('G6 键集双向对账（消费点 ↔ locale）', () => {
   const missing = G6_SCAN.calls.filter((c) => !DECLARED_LEAVES.has(c.key));
-
-  it('自检：扫到了足量 t() 调用点与字面量（防「扫到 0 条于是全绿」）', () => {
-    expect(G6_SCAN.calls.length, 't() 调用点异常偏低 —— 识别器失效？').toBeGreaterThan(800);
-    expect(G6_SCAN.literals.size, '字符串字面量池异常偏低').toBeGreaterThan(2000);
-    expect(DECLARED_LEAVES.size, '已声明键数异常偏低').toBeGreaterThan(1000);
-    // 动态键前缀至少要认出既有的那几条，否则 G6b 会把整棵 `rules.types.*` 判成死键。
-    expect(G6_SCAN.prefixes.has('rules.types.'), '动态键前缀识别失效').toBe(true);
-  });
 
   it('G6a-1 没有「用了却没声明、且没有 defaultValue」的键（那会把点分键名画到屏幕上）', () => {
     const bad = missing

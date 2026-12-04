@@ -21,24 +21,21 @@
  * 这里守的正是「同一份数据被两层各自校验、判据不来自同一个真值源」这类缺陷 ——
  * 门自己再造一份第三副本就自相矛盾了。
  *
- * # 五把锁
+ * # 判据
  *
- *  1. **解析器自检**：四个函数体解析不到就抛错。解析不到必须转红，不得「读不到就跳过」——
+ *  1. **解析器自检**：函数体解析不到就抛错。解析不到必须转红，不得「读不到就跳过」——
  *     那样任一侧改名门就静默消失，「没检查」与「检查通过」的输出不可区分 = 没有这道门。
  *  2. **常量字面量**：两侧 `WARP_ENDPOINT_DOMAIN` / `WARP_MTU` 逐字相等；且
  *     `crates/mesh/src/warp.rs` **不得**重新定义它们（域名只 re-export config-engine 的那份，MTU
  *     完全归生成器所有）—— 防注册草稿、表单和生成器各塞一份默认值。
  *  3. **判据字段集**：两个谓词体读的 ServerConfig 字段集必须逐项相等（归一化后比较，
  *     `wireguard_settings` ≡ `wireguardSettings`）。单侧加/减判据字段即红。
- *  4. **域名兜底腿**：两个谓词体都必须引用 `WARP_ENDPOINT_DOMAIN`。这条单独钉是因为它守的是
- *     **旧 / 导入 / 迁移来的 WARP 节点没有 `warpDevice` 标记**这个事实 —— 少了它，恰好是会 FATAL 的那类节点漏判。
- *  5. **否决接线**：两侧 `meshUsesSystemInterface` / `mesh_uses_system_interface` 体内必须各自调用
- *     WARP 谓词。**这是本缺陷的直接对应锁**：Rust 侧把那一行删掉 → 立刻转红。
+ *  4. **否决行为**：前端 `meshUsesSystemInterface` 对带 `warpDevice` 与仅凭端点域名识别的 WARP 都否决；
+ *     Rust 侧同一三态由 `wg_reverse_mesh_system_vetoed_only_for_warp` 钉住。
  *
  * # 注释必须先剔掉（承重步骤，不是整洁癖）
  *
- * 两侧的 `meshUsesSystemInterface` 注释里都写着 `isWarpServer` / `crate::warp`。不剔注释的话，
- * 锁 5 会被注释「盖绿」—— 把否决那行代码删干净、注释留着，门照样报绿。
+ * 谓词注释里会提到字段名；不剔注释的话，锁 3 的字段集会被注释「盖绿」。
  * （同款教训见 `protocol-settings-coverage.test.ts` 的 `stripComments` 文档。）
  *
  * # 这道门抓不到什么（如实记）
@@ -55,6 +52,8 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
 import { WARP_ENDPOINT_DOMAIN, WARP_MTU } from '../domain/warp';
+import { meshUsesSystemInterface } from '../domain/endpoint-routes';
+import type { ServerConfig } from './types';
 import { moduleSource } from './rust-source.test-support';
 
 function read(rel: string): string {
@@ -62,9 +61,7 @@ function read(rel: string): string {
 }
 
 const TS_WARP = read('../domain/warp.ts');
-const TS_ENDPOINT_ROUTES = read('../domain/endpoint-routes.ts');
 const RUST_WARP = read('../../../crates/config-engine/src/warp.rs');
-const RUST_ENDPOINT_ROUTES = read('../../../crates/config-engine/src/builder/endpoint_routes.rs');
 /**
  * 锁 2 在这份语料上下的是**否定**断言（mesh 不得再写一遍常量字面量），取材面窄一分判据就松一分：
  * 写死 `warp.rs` 时，常量被挪进 `warp/xxx.rs` 这类生产子模块就静默恒真。故取模块生产面
@@ -72,7 +69,7 @@ const RUST_ENDPOINT_ROUTES = read('../../../crates/config-engine/src/builder/end
  */
 const RUST_MESH_WARP = moduleSource('crates/mesh/src/warp');
 
-/** 块注释 + 行注释剔除（Rust 的 `//!` / `///` 同属行注释）。锁 5 全靠这一步，见文件头。 */
+/** 块注释 + 行注释剔除（Rust 的 `//!` / `///` 同属行注释）。锁 3 全靠这一步，见文件头。 */
 function stripComments(src: string): string {
   return src.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/[^\n]*/g, '');
 }
@@ -124,43 +121,9 @@ function canonical(keys: Set<string>): string[] {
 
 const TS_IS_WARP = fnBody(TS_WARP, 'export function isWarpServer(', '前端 isWarpServer');
 const RUST_IS_WARP = fnBody(RUST_WARP, 'pub fn is_warp_server(', 'Rust is_warp_server');
-const TS_MESH_SYSTEM = fnBody(
-  TS_ENDPOINT_ROUTES,
-  'export function meshUsesSystemInterface(',
-  '前端 meshUsesSystemInterface'
-);
-const RUST_MESH_SYSTEM = fnBody(
-  RUST_ENDPOINT_ROUTES,
-  'pub fn mesh_uses_system_interface(',
-  'Rust mesh_uses_system_interface'
-);
 
 describe('解析器自检（解析不到必须自曝，不得让后面的断言恒真）', () => {
-  /**
-   * 判据是「函数体里有字段读」而不是「有 return」（第一版写的是后者，变异实测踩中）：
-   * Rust 的 `mesh_uses_system_interface` 主体是表达式位置的 `match`，**一个 `return` 都没有**——
-   * 拿 `return` 当自检等于把「解析失败」和「合法重构」混成同一个红。
-   *
-   * 「有字段读」则直接钉住本提取器唯一的真实陷阱：`isWarpServer` 的形参是内联对象类型
-   * （`server: { protocol?: string; … }`），取错块就会取到那段类型体 —— 而类型体里
-   * 只有 `protocol?: string;` 这种声明、**没有 `.protocol` 这种读**，`fieldsRead` 恒空。
-   */
-  it('四个函数体都非空、且解析出的确实是代码块（非形参类型体）', () => {
-    for (const [label, body] of [
-      ['前端 isWarpServer', TS_IS_WARP],
-      ['Rust is_warp_server', RUST_IS_WARP],
-      ['前端 meshUsesSystemInterface', TS_MESH_SYSTEM],
-      ['Rust mesh_uses_system_interface', RUST_MESH_SYSTEM],
-    ] as const) {
-      expect(
-        fieldsRead(body).size,
-        `${label} 解析出的块里一个字段读都没有 —— 多半取到了形参类型体`
-      ).toBeGreaterThan(0);
-    }
-  });
-
-  it('剔注释确实生效（否则锁 5 会被注释盖绿）', () => {
-    // 两侧 meshUsesSystemInterface 的注释里都写着 WARP 谓词名；剔干净后仍能匹配到才是真的接线。
+  it('剔注释确实生效（否则锁 3 会把注释里的字段读算进去）', () => {
     expect(stripComments('// isWarpServer(server)\nfoo;')).not.toMatch(/isWarpServer/);
     expect(stripComments('/* is_warp_server */ bar;')).not.toMatch(/is_warp_server/);
   });
@@ -205,25 +168,27 @@ describe('锁 3/4：WARP 判据两侧同源', () => {
   });
 
   /**
-   * 域名兜底腿不得单侧消失 —— 旧 / 导入 / 上游 迁移来的 WARP **没有** `warpDevice` 标记，
-   * 只认标记的话，恰好是会撞 `resource busy` FATAL 的那批节点漏判。
+   * 域名兜底腿不得消失 —— 旧 / 导入 / 上游 迁移来的 WARP **没有** `warpDevice` 标记，
+   * 只认标记的话，恰好是会撞 `resource busy` FATAL 的那批节点漏判。Rust 侧同一三态由
+   * `builder/endpoint_routes` 的 `wg_reverse_mesh_system_vetoed_only_for_warp` 按行为钉住。
    */
-  it('两侧谓词都引用 WARP_ENDPOINT_DOMAIN（域名兜底）', () => {
-    expect(TS_IS_WARP).toMatch(/WARP_ENDPOINT_DOMAIN/);
-    expect(RUST_IS_WARP).toMatch(/WARP_ENDPOINT_DOMAIN/);
-  });
-});
-
-describe('锁 5：system 否决接线两侧都在（本缺陷的直接对应锁）', () => {
-  /** 牙：把 Rust `mesh_uses_system_interface` 里的 `is_warp_server` 判断删掉 → 转红（缺陷复发即红）。 */
-  it('Rust mesh_uses_system_interface 调用 is_warp_server', () => {
-    expect(
-      RUST_MESH_SYSTEM,
-      'Rust 侧 WARP 否决消失 ⇒ 导入/手改/迁移来的 WARP 节点会发 system:true ⇒ resource busy FATAL'
-    ).toMatch(/is_warp_server\s*\(/);
-  });
-
-  it('前端 meshUsesSystemInterface 调用 isWarpServer', () => {
-    expect(TS_MESH_SYSTEM).toMatch(/isWarpServer\s*\(/);
+  it('前端 meshUsesSystemInterface 否决 WARP（凭据标记 / 仅端点域名），普通 WG 照旧', () => {
+    const wg = (address: string, warpDevice?: { deviceId: string; token: string }): ServerConfig => ({
+      id: 'w',
+      name: 'w',
+      protocol: 'wireguard',
+      address,
+      port: 2408,
+      wireguardSettings: {
+        privateKey: 'k',
+        localAddress: ['10.0.0.2/32'],
+        peerPublicKey: 'p',
+        reverseMesh: true,
+        ...(warpDevice ? { warpDevice } : {}),
+      },
+    });
+    expect(meshUsesSystemInterface(wg('vpn.example.com'))).toBe(true);
+    expect(meshUsesSystemInterface(wg('162.159.192.1', { deviceId: 'd', token: 't' }))).toBe(false);
+    expect(meshUsesSystemInterface(wg(`engage.${WARP_ENDPOINT_DOMAIN}`))).toBe(false);
   });
 });

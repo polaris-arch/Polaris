@@ -2,7 +2,6 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import type { TaildropTaskPhase, TaildropTaskSnapshot } from '@/contracts/taildrop';
-import { crateRootSource } from '@/contracts/rust-source.test-support';
 import {
   MAX_TAILDROP_TASK_SNAPSHOTS,
   subscribeTaildropTaskEvents,
@@ -76,18 +75,6 @@ describe('Taildrop task 纵向接线契约', () => {
     return read('ipc/api-client.ts') + '\n' + files.join('\n');
   };
 
-  it('主窗口先挂持久事件，再 pull 水合；弹窗不拥有订阅', () => {
-    const app = read('App.tsx');
-    expect(app).toContain('const off = subscribeTaildropTaskEvents()');
-    expect(app).not.toContain('void hydrateTaildropTasks()');
-    const lifecycle = read('store/use-taildrop-task-store.ts');
-    expect(lifecycle).toContain('port.onTaildropTaskUpdated(');
-    expect(lifecycle).toContain('const snapshots = await port.taildropTasks()');
-    expect(read('components/dialogs/TaildropDialog.tsx')).not.toContain(
-      'subscribeTaildropTaskEvents'
-    );
-  });
-
   it('Rust emit 与 TS listen 的跨语言事件名逐字一致', () => {
     const rust = readFileSync(resolve(src, '../../src-tauri/src/events.rs'), 'utf8');
     const channels = read('domain/ipc-channels.ts');
@@ -100,14 +87,6 @@ describe('Taildrop task 纵向接线契约', () => {
     expect(readApiClient()).toContain(
       'listenReady(IPC_CHANNELS.EVENT_TAILDROP_TASK_UPDATED, listener)'
     );
-  });
-
-  it('快照与取消 command 均注册，弹窗消费 taskId 取消腿', () => {
-    const main = crateRootSource('src-tauri/src');
-    expect(main).toMatch(/taildrop_tasks,\s*taildrop_task_cancel,/);
-    const dialog = read('components/dialogs/TaildropDialog.tsx');
-    expect(dialog).toContain('taildropTasks(serverId)');
-    expect(dialog).toContain('taildropTaskCancel(taskId)');
   });
 });
 

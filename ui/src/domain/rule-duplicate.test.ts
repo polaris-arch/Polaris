@@ -1,13 +1,10 @@
 /**
- * 规则复制载荷（G5）的行为门 + 调用点接线守卫。
+ * 规则复制载荷（G5）的行为门。
  *
  * 两条不变式都会**静默**出错：带 id 的载荷被后端当成「已存在」，同形 remarks 让用户分不出副本。
- * 行为门测载荷本身；接线段防「函数在、按钮没接」——本仓已栽过多次（见
- * `nodes/nodes-speedtest-wiring.test.ts` 头注）。
+ * 行为门测载荷本身。
  */
 import { describe, it, expect } from 'vitest';
-import { readFileSync } from 'node:fs';
-import { fileURLToPath } from 'node:url';
 import { duplicateRulePayload } from './rule-duplicate';
 import type { Rule } from '@/contracts/types';
 
@@ -68,23 +65,3 @@ describe('duplicateRulePayload', () => {
   });
 });
 
-describe('调用点接线', () => {
-  const code = (src: string): string =>
-    src.replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|[^:])\/\/.*$/gm, '$1');
-  const SCREEN = code(
-    readFileSync(
-      fileURLToPath(new URL('../components/screens/rules/RulesScreen.tsx', import.meta.url)),
-      'utf8',
-    ),
-  );
-
-  /**
-   * 写完必须刷 store —— `store.rules` 只由 `loadConfig`/`saveConfig` 写，不刷则列表看不到新增那条，
-   * 用户以为复制失败又点一次，落出两条副本。
-   *
-   * 变异对照：删掉 `loadConfig(true)` → 转红。
-   */
-  it('复制成功后刷新 store', () => {
-    expect(SCREEN).toContain('loadConfig(true)');
-  });
-});

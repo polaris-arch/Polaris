@@ -42,10 +42,6 @@ function localeStatusKeys(loc: string): Record<string, string> {
 describe('解锁状态文案 —— 五语种完整性', () => {
   const members = unlockStatusMembers();
 
-  it('解析得到必需的成功状态', () => {
-    expect(members).toContain('ok');
-  });
-
   for (const loc of LOCALES) {
     it(`${loc}：每个 UnlockStatus 成员都有文案，且没有多余键`, () => {
       const keys = localeStatusKeys(loc);

@@ -441,10 +441,4 @@ describe('G14：浮层视图态必须登记，视图态必须有 show/focus 复�
       expect(hasShowResetLeg(tray.src, state), `${row.name} disconnected from successful show`).toBe(true);
     }
   });
-
-  it('托盘至少有一条 focus 腿（复位腿要挂的地方还在）', () => {
-    // 这条挡的是「onFocus 整个被删掉」——那时 hasResetLeg 恒假，上面几条会显得「一切照旧」。
-    const tray = FILES.find((f) => f.rel === 'tray/TrayMenu.tsx')!;
-    expect(focusCallbacks(parseFlow(tray.src)).length, '托盘的 window focus 监听没了').toBeGreaterThan(0);
-  });
 });

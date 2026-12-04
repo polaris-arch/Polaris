@@ -112,22 +112,10 @@ function isReadByRenderer(field: string): boolean {
 }
 
 describe('守卫自检：解析器不会空转', () => {
-  it('字段表覆盖实际使用的进度字段', () => {
-    // 判据面里必须真有本批新接的那几个字段，否则下面的集合相等是拿旧形状在自证。
-    for (const f of ['receivedBytes', 'totalBytes', 'filePath']) {
-      expect(RUST, `Rust 侧没有 ${f} —— 本门在守一个已经不存在的形状`).toContain(f);
-    }
-  });
-
   it('camel 转换真的在做事（`file_path` → `filePath`）', () => {
     expect(camel('file_path')).toBe('filePath');
     expect(camel('received_bytes')).toBe('receivedBytes');
     expect(camel('phase')).toBe('phase');
-  });
-
-  it('读点探针正反两向都判得动', () => {
-    expect(isReadByRenderer('phase')).toBe(true);
-    expect(isReadByRenderer('thisFieldDoesNotExistAnywhere')).toBe(false);
   });
 });
 

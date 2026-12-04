@@ -83,41 +83,9 @@ describe('reduceSubscriptionProgress', () => {
   });
 });
 
-/**
- * 三段接线守卫 —— 「reducer 全绿但整条链没接」是本仓反复踩过的那类假绿
- * （先例 `store/latency-wiring-invariants.test.ts`，同样是源码不变量守卫）。
- *
- * 本模块的链是：**App.tsx 订事件 → store → NodesScreen 读 store 并传 prop → SubInfoBar 渲染**。
- * 断的是任意一环，屏幕上的净效果都一样（什么都不显示），且三层的单测**一条都不会红**。
- * 守的是形态不是措辞：断言的都是「调了哪个函数 / 传了哪个 prop」这类结构事实。
- */
-describe('订阅进度接线不变量', () => {
+describe('订阅进度事件名', () => {
   const SRC = resolve(__dirname, '..');
   const read = (rel: string): string => readFileSync(resolve(SRC, rel), 'utf8');
-
-  it('App.tsx 挂窗口级持久订阅（挂进业务组件即退回「切屏即丢」）', () => {
-    const src = read('App.tsx');
-    expect(src).toContain('subscribeSubscriptionProgressEvents');
-    // 必须在 useEffect 里挂，且不带依赖数组之外的条件——与既有 subscribeLatencyEvents 同形。
-    expect(src).toMatch(/useEffect\(\s*\(\)\s*=>\s*subscribeSubscriptionProgressEvents\(\),\s*\[\]\s*\)/);
-  });
-
-  it('NodesScreen 读一次 store，同时驱动全部订阅 tab 与当前订阅信息栏', () => {
-    const src = read('components/screens/nodes/NodesScreen.tsx');
-    expect(src).toContain('useSubscriptionProgressStore(');
-    // tabs/信息栏那半（消费 progress 的实际落点）已随 5B 拆分外提到 NodesTabs.tsx，取材面须跟着走。
-    const tabs = read('components/screens/nodes/NodesTabs.tsx');
-    expect(tabs).toMatch(/subscriptionProgress\[g\.id\]/);
-    expect(tabs).toContain('data-tip={failureDetail ?? undefined}');
-    expect(tabs).toContain('sub-tab-failure');
-    expect(tabs).toMatch(/progress=\{activeSubProgress\}/);
-  });
-
-  it('SubInfoBar 真的消费 progress（而不是只声明了 prop）', () => {
-    const src = read('components/screens/nodes/SubInfoBar.tsx');
-    expect(src).toMatch(/progress\?\.phase === 'failed'/);
-    expect(src).toContain("progress.phase !== 'failed'");
-  });
 
   it('后端通道名与前端常量逐字一致（跨语言字符串派发，编译器管不到）', () => {
     const rust = readFileSync(

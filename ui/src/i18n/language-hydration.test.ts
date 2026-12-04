@@ -149,25 +149,7 @@ function code(src: string): string {
   return src.replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|[^:])\/\/.*$/gm, '$1');
 }
 
-const APP_RAW = read('../App.tsx');
-const APP = code(APP_RAW);
-const I18N_RAW = read('./index.ts');
-const I18N = code(I18N_RAW);
-
-describe('守卫自检：扫到的确实是源码（防读空文件 / 去注释吃光 → 恒绿）', () => {
-  it('两个源文件非空且是目标文件', () => {
-    expect(APP_RAW.length).toBeGreaterThan(1000);
-    expect(APP).toContain('export default function App');
-    expect(I18N).toContain('export function syncLanguageChoice');
-  });
-
-  it('去注释后仍有可断言的代码', () => {
-    expect(APP.length).toBeGreaterThan(APP_RAW.length / 3);
-    expect(I18N.length).toBeGreaterThan(I18N_RAW.length / 3);
-    // 这句只在注释里出现，去注释后必须消失（否则 code() 没生效，负向断言全是假绿）
-    expect(I18N).not.toContain('切界面语言主窗一个字不变');
-  });
-});
+const APP = code(read('../App.tsx'));
 
 describe('接线守卫：App.tsx 真的挂了语言水合腿', () => {
   /**

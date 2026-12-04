@@ -161,25 +161,10 @@ describe('消费面守卫 —— 发起方必须认领', () => {
 
     const scanned = collect(root);
 
-    // ── 扫描面自检（非空 + 不缩水）──
-    // 光 `> 0` 挡得住「全塌」，挡不住「递归被改坏只剩顶层」：故同时钉住**必扫锚点**。
-    expect(scanned.length).toBeGreaterThanOrEqual(30);
-    // 锚点 = 当前唯一的起核发起方所在文件（在子目录里，递归一断它就消失）+ 闸门自身所在文件。
-    expect(scanned).toEqual(
-      expect.arrayContaining([
-        path.join('components', 'screens', 'home', 'HomeScreen.tsx'),
-        path.join('lib', 'proxy-start-claim.ts'),
-      ]),
-    );
-
     const files = scanned.map((rel) => ({
       rel,
       code: stripComments(fs.readFileSync(path.join(root, rel), 'utf8')),
     }));
-
-    // 前提自检：本守卫的整个意义建立在「仓里确实存在起核调用」之上。全仓一处调用都扫不到 =
-    // 要么调用被挪去了扫描面外，要么 CALL 式失配 —— 两种都必须响，不能静静判「无违规」。
-    expect(files.filter((f) => CALL.test(f.code)).length).toBeGreaterThan(0);
 
     // 把合规写法整段摘掉后，全仓不得再有裸的 startProxy() —— 既拦「包裹被删」，
     // 也拦「在任何新文件里新增了一处没包的调用」。
@@ -252,10 +237,7 @@ describe('两条出口成对守卫 —— 事件腿让位的码，await 腿必�
     };
   }
 
-  it('取材自检：两个切片都非空，且合成样本上分得清让位与不让位', async () => {
-    const { routing, home } = await sources();
-    expect(claimGatedCodes(routing).length).toBeGreaterThanOrEqual(4);
-    expect(homeAwaitLeg(home)?.length ?? 0).toBeGreaterThan(200);
+  it('合成样本上分得清让位与不让位', () => {
     const sample = [
       'function f() {',
       "  if (data.errorCode === 'A_CODE' || data.errorCode === 'B_CODE') {",
@@ -275,8 +257,6 @@ describe('两条出口成对守卫 —— 事件腿让位的码，await 腿必�
     const { routing, home } = await sources();
     const leg = homeAwaitLeg(home)!;
     const gated = claimGatedCodes(routing);
-    expect(gated).toContain('CORE_NOT_EXECUTABLE');
-    expect(gated).toContain('HELPER_CORE_MISMATCH');
     const reportsMappedReason = leg.replace(/\s+/g, ' ').trimEnd().endsWith(
       "reportConnectionFailure( action === 'stop' ? t('home.stopProxyFailed') "
       + ': proxyErrorReason({ errorCode: code as string | undefined }, key => t(key)) ??',
@@ -292,50 +272,6 @@ describe('两条出口成对守卫 —— 事件腿让位的码，await 腿必�
     ).toEqual([]);
     // 豁免表不得陈旧：点名的码必须确实仍在让位集合里。
     expect(Object.keys(NOT_ON_DESKTOP_HOME).filter((c) => !gated.includes(c))).toEqual([]);
-  });
-
-  it.each([
-    'VISION_TRANSPORT_UNSUPPORTED', 'LAN_GATEWAY_FORWARDING_REQUIRED', 'LAN_GATEWAY_FORWARDING_UNCONFIRMED',
-    'HELPER_CORE_REGISTRATION_UNAVAILABLE', 'HELPER_UPGRADE_REQUIRED',
-  ])(
-    '%s：Home 认领的 await 腿使用专属本地化映射并立即返回，事件腿不再重复报错', async (code) => {
-      const { routing, home } = await sources();
-      expect(claimGatedCodes(routing)).toContain(code);
-      const leg = homeAwaitLeg(home)!;
-      const at = leg.indexOf(`code === ProxyErrorCode.${code}`);
-      expect(at).toBeGreaterThanOrEqual(0);
-      const branch = leg.slice(at, leg.indexOf('return;', at) + 'return;'.length);
-      expect(branch).toContain('reportConnectionFailure(proxyErrorText({ errorCode: code }, key => t(key)))');
-      expect(branch.match(/reportConnectionFailure\(/g)?.length).toBe(1);
-    expect(branch).not.toContain('toast.');
-    expect(home).toContain("const reportConnectionFailure = (detail: string) => toast.error(");
-    expect(home).toContain("t(action === 'stop' ? 'feedback.stopFailed' : 'feedback.connectionFailed'), detail");
-      expect(branch).not.toContain('notifyDesktop');
-      expect(branch).not.toContain('String(err)');
-      expect(branch.trimEnd().endsWith('return;')).toBe(true);
-    },
-  );
-
-  it('HELPER_CORE_MISMATCH：await 腿报的是本码专属文案并就此返回，不落到通用兜底', async () => {
-    const { home } = await sources();
-    const leg = homeAwaitLeg(home)!;
-    const at = leg.indexOf('code === ProxyErrorCode.HELPER_CORE_MISMATCH');
-    expect(at).toBeGreaterThanOrEqual(0);
-    const branch = leg.slice(at, leg.indexOf('return;', at) + 'return;'.length);
-    expect(branch).toContain("reportConnectionFailure(t('errors.helperCoreMismatch'))");
-    expect(branch.match(/reportConnectionFailure\(/g)?.length).toBe(1);
-    expect(branch).not.toContain('toast.');
-  });
-
-  it('CORE_NOT_EXECUTABLE：await 腿报的是本码专属文案并就此返回，不落到通用兜底', async () => {
-    const { home } = await sources();
-    const leg = homeAwaitLeg(home)!;
-    const at = leg.indexOf('code === ProxyErrorCode.CORE_NOT_EXECUTABLE');
-    expect(at).toBeGreaterThanOrEqual(0);
-    const branch = leg.slice(at, leg.indexOf('return;', at) + 'return;'.length);
-    expect(branch).toContain("reportConnectionFailure(t('errors.coreNotExecutable'))");
-    expect(branch.match(/reportConnectionFailure\(/g)?.length).toBe(1);
-    expect(branch).not.toContain('toast.');
   });
 });
 

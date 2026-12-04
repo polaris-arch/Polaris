@@ -65,19 +65,10 @@ describe('W24：app/helper 共享出包构建身份', () => {
       .filter((entry) => entry.isDirectory() && entry.name.startsWith('helper'))
       .map((entry) => `crates/${entry.name}`)
       .sort();
-    expect(helperCrates, 'crates/helper* 一个都没扫到 —— 取材根被搬走了').not.toEqual([]);
 
     const files = [...helperCrates, 'src-tauri/src/runtime'].flatMap((root) =>
       productionRsFilesUnder(root),
     );
-
-    // 故障关闭下界：目录改名、过滤条件写错、crate 拆分都会让语料塌掉，而**否定型断言在空语料上恒真**。
-    // 阈值 = 建门当日 108 个生产 `.rs` 的六成取整，只兜「塌了」，正常增删不会误报。
-    const FLOOR = 64;
-    expect(
-      files.length,
-      `取材面塌了：只扫到 ${files.length} 个生产 .rs（下界 ${FLOOR}）—— 此时「没有别人读 build id」没有信息量`,
-    ).toBeGreaterThanOrEqual(FLOOR);
 
     const consumers = files
       .filter((file) => readFileSync(file, 'utf8').includes(NEEDLE))

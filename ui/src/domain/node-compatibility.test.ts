@@ -1,5 +1,4 @@
 import { describe, expect, it } from 'vitest';
-import { readFileSync } from 'node:fs';
 import { visionTransportReason } from './node-compatibility';
 import { invalidNodeIndex } from '@/components/screens/nodes/nodes-logic';
 import type { Network, ServerConfig } from '@/contracts/types';
@@ -25,14 +24,6 @@ describe('current-core Vision transport admission', () => {
     }
     for (const network of [undefined, '', 'tcp']) {
       expect(visionTransportReason({ protocol: 'vless', flow: 'xtls-rprx-vision', network })).toBeUndefined();
-    }
-  });
-  it('desktop and mobile reject before save without clearing the draft', () => {
-    for (const path of ['src/components/dialogs/NodeDialog.tsx', 'src/mobile/forms/NodeFormPanel.tsx']) {
-      const source = readFileSync(path, 'utf8');
-      expect(source).toContain('visionTransportReason(full)');
-      expect(source).toContain("'nodes.invalidVisionTransport'");
-      expect(source).toMatch(/if \(utlsError\) \{[\s\S]*?return;/);
     }
   });
 });

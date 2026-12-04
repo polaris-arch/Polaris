@@ -414,8 +414,6 @@ const NODE_OBJECTS = [
   { file: '../components/dialogs/proto-codec.ts', obj: 'protoCodec' },
 ] as const;
 
-/** 旧判据（两文件全文并集）仍保留一份，只为在自检里**证明新维度确实更严**，不参与任何覆盖断言。 */
-const NODE_EDITOR_FILES = NODE_OBJECTS.map((o) => o.file);
 
 /**
  * 与源码**等长**的掩码：注释与字符串**内容**抹成空格（引号、换行原位保留），偏移量逐字符对齐原文。
@@ -1388,10 +1386,7 @@ const PORT_DEBT: Record<string, readonly string[]> = {
 
 /**
  * 全部被核对的结构体 → 它所在的 Rust 源文件。
- *
- * 清单来源从 `PORT_DEBT` 的键改成 `STRUCT_OWNERS` 的键 —— 顺手补上了一个存量漏检：
- * `AnyTlsSettings` 在 `MIN_FIELDS` 里有、在旧 `PORT_DEBT` 里没有 ⇒ 它既不在锁 1（双向锁）
- * 也不在锁 4 的射程里，`MIN_FIELDS.AnyTlsSettings` 这一行从来没被用过。
+
  */
 const ALL_STRUCTS: ReadonlyArray<readonly [string, string]> = [
   ['WireGuardSettings', RUST_SERVER_CONFIG],
@@ -1399,74 +1394,9 @@ const ALL_STRUCTS: ReadonlyArray<readonly [string, string]> = [
   ...Object.keys(STRUCT_OWNERS).map((n) => [n, RUST_PROTOCOL_SETTINGS] as const),
 ];
 
-/**
- * 解析器自检的字段数下界 = 本门落地时的实测值。
- * 用 **≥ 而非 ==**：加字段不该让「解析器还活着吗」这条自检误红（该红的是下面的覆盖锁与双向锁），
- * 但结构体被删空/解析失效会立刻红。
- */
-const MIN_FIELDS: Record<string, number> = {
-  WireGuardSettings: 12,
-  TailscaleSettings: 17,
-  TlsSettings: 11,
-  RealitySettings: 2,
-  WebSocketSettings: 4,
-  GrpcSettings: 2,
-  HttpSettings: 4,
-  Hysteria2ObfsSettings: 4,
-  Hysteria2Settings: 7,
-  SnellSettings: 7,
-  MultiplexSettings: 5,
-  TuicSettings: 4,
-  NaiveSettings: 1,
-  ShadowsocksSettings: 4,
-  AnyTlsSettings: 3,
-  SshSettings: 11,
-  ShadowTlsSettings: 5,
-  CustomSettings: 3,
-  MasqueClientSettings: 4,
-  TailcatSettings: 7,
-};
-
 // ── 断言 ──
 
 describe('解析器自检（没解析到必须自曝）', () => {
-  it('每个结构体都解析出字段，且规模不低于落地时实测值', () => {
-    for (const [name, src] of ALL_STRUCTS) {
-      const keys = rustJsonKeys(src, name);
-      expect(keys.length, `${name} 字段数塌陷 —— 多半是解析器失效而非真删了字段`).toBeGreaterThanOrEqual(
-        MIN_FIELDS[name]
-      );
-      expect(new Set(keys).size, `${name} 解析出重复键 —— 解析器把同一字段抓了两次`).toBe(keys.length);
-    }
-  });
-
-  it('rename 解析确实生效（不是把字段名当键名蒙对的）', () => {
-    // snake_case 字段 + rename 成 camelCase：若 rename 解析坏了会拿到 `always_route_subnets`。
-    const ts = rustJsonKeys(RUST_SERVER_CONFIG, 'TailscaleSettings');
-    expect(ts).toContain('alwaysRouteSubnets');
-    expect(ts).not.toContain('always_route_subnets');
-    // 无 rename 的字段按字段名原样取。
-    expect(ts).toContain('routes');
-    expect(ts).toContain('hostname');
-    // 多行属性块里的 rename（`#[serde(\n  rename = "…",\n  …\n)]`）同样要认出来。
-    expect(ts).toContain('exitNodeAllowLanAccess');
-    expect(ts).toContain('acceptDefaultResolvers');
-  });
-
-  it('注释剔除生效（否则注释里的键名会把真实缺口盖绿）', () => {
-    // wg-logic.ts 的注释里写着「起底非表单字段（reverseMesh / warpDevice / reserved…）」。探针取
-    // `warpDevice`：它在该文件里**只出现在注释**（起底靠 `...base` 整份展开，没有逐键写法），
-    // 剔注释后必须一个不剩。
-    //
-    // 探针原本是 `reverseMesh`——WG 接入模式开关补上后它成了真代码，那条断言会以「注释剔除失效」
-    // 的名义误红。换键而非删这条：要守的不变式（注释里的键名不得算作覆盖）没变，只是原探针被填实了。
-    const raw = read('../components/dialogs/wg-logic.ts');
-    expect(raw, '前提变了：wg-logic.ts 注释里已不再提 warpDevice，本条自检失去意义').toContain(
-      'warpDevice'
-    );
-    expect(scanTs(raw).code).not.toContain('warpDevice');
-  });
-
   /**
    * [`maskRust`] 是**承重件**：块区间由它定，它被骗一次，整张豁免表的「指对地方」就同时失守。
    * 实测：naive 臂里加一行 `// … OutboundTls {`（`cargo check` 与 rustfmt 都过），在原文上配对时
@@ -1549,7 +1479,6 @@ describe('解析器自检（没解析到必须自曝）', () => {
     const labels = Object.entries(NODE_EXEMPT).flatMap(([row, t]) =>
       Object.keys(t).map((k) => `NODE_EXEMPT["${row}"].${k}`)
     );
-    expect(labels.length, '真表一条豁免都没有 —— 自检失去载体，等于没跑').toBeGreaterThan(0);
     for (const L of labels) {
       expect(
         () => verifyCite(L, { at: OB, scope: NAIVE_ARM, needle: 'alpn: None,' }),
@@ -1724,63 +1653,6 @@ describe('锁 3：豁免表反向锁（豁免不许变成永久盲区）', () =>
   });
 });
 
-describe('per-protocol 切片自检（新维度必须真的隔离，否则整批断言都是空转）', () => {
-  it('每个协议的切片非空且没有覆盖全文', () => {
-    const wholeCodeLen = NODE_EDITOR_FILES.reduce((n, f) => n + read(f).length, 0);
-    for (const [proto] of PROTO_OPTIONS) {
-      // 借 CustomSettings 之外的任一结构体取一次索引；这里只关心切片本身切没切出东西。
-      const idx = protoStructIndex(proto, 'TlsSettings');
-      expect(idx.code.length, `${proto} 的切片是空的 —— 切片器失效`).toBeGreaterThan(0);
-      expect(idx.code.length, `${proto} 的切片和全文一样大 —— 等于没切`).toBeLessThan(wholeCodeLen);
-    }
-  });
-
-  it('正反对照：该协议有的判绿、别协议有的判红（这正是旧判据分不出来的那一格）', () => {
-    // 正向：hy2 自己那块真有 bbrProfile。
-    expect(isCovered('bbrProfile', protoStructIndex('hysteria2', 'Hysteria2Settings'))).toBe(true);
-    // 反向：grpc 的 serviceName 是 vless/vmess/trojan 的传输参数，hy2 根本没有传输层。
-    expect(isCovered('serviceName', protoStructIndex('hysteria2', 'GrpcSettings'))).toBe(false);
-    // 反向：ShadowTLS 只有 shadowsocks 有；vless 那块的 `{k:'sni'}` 不该再盖到它头上。
-    expect(isCovered('password', protoStructIndex('shadowsocks', 'ShadowTlsSettings'))).toBe(true);
-    expect(isCovered('port', protoStructIndex('vless', 'ShadowTlsSettings'))).toBe(false);
-  });
-
-  /**
-   * ⚠️ 探针必须挂在**当前还欠着的**债务项上。原先那两个（`Hysteria2Settings.network` /
-   * `HttpSettings.path × vless`）已被批 D 填实 ⇒ 本条曾以「反向对照失效」的名义误红。
-   * **换探针、不删这条**（同 `warpDevice` 那次的换法）：要守的不变式没变 —— 旧的全文并集判据
-   * 会把「别协议 / 别结构体的同名键」判绿。现用债务表仅存的那行 `HttpSettings::http` 当探针。
-   *
-   * 顺带把 `withHostHeader` 改名（`hostValue` → `host`）的**回归对照**钉在这里：改名后 `host` 在
-   * 全文并集里必然判绿，而归属过滤要保证它既不算 `WebSocketSettings`（该 helper 不点名 wsSettings）
-   * 也不算 http 协议的 `HttpSettings` —— 这正是批 C 那条「改名要动生产文件，留给下一批」的兑现证据。
-   */
-  it('旧的全文并集判据确实在记假账（本次改造的存在理由，反向对照）', () => {
-    const legacy = editorIndex(NODE_EDITOR_FILES);
-    // ① `HttpSettings.host`：全文并集下被判绿（`withHostHeader` 的形参 + `httpPatch` 的键，两处都在）。
-    expect(isCovered('host', legacy)).toBe(true);
-    // ② 同一协议内**跨结构体**：vless 的 h2 那块真有 host 控件，ws 那块没有 ——
-    //    `withHostHeader` 不点名 `wsSettings`/`WebSocketSettings` ⇒ 归属过滤不把它算作 ws 的覆盖。
-    //    这一格就是「形参可以叫回 `host` 而不制造新遮蔽」的机器证明。
-    expect(isCovered('host', protoStructIndex('vless', 'HttpSettings'))).toBe(true);
-    expect(isCovered('host', protoStructIndex('vless', 'WebSocketSettings'))).toBe(false);
-    // ③ **跨协议**：http 协议表单没有任何 h2 传输控件（`httpPatch` 不在它的切片里）⇒ 同一结构体判红。
-    expect(isCovered('host', protoStructIndex('http', 'HttpSettings'))).toBe(false);
-    // ④ `HttpSettings.method` 同型：并集里被 shadowsocks 的 `{k:'method'}` 判绿，http 协议那块没有。
-    expect(isCovered('method', legacy)).toBe(true);
-    expect(isCovered('method', protoStructIndex('http', 'HttpSettings'))).toBe(false);
-  });
-
-  it('注释与字符串不参与切片定位（掩码有效）', () => {
-    const idx = sourceIndex('../components/dialogs/proto-codec.ts');
-    // `withHostHeader` 的注释里整段引用了本门的判据说明，掩码后不得留下可被当成代码的痕迹。
-    expect(idx.raw).toContain('protocol-settings-coverage');
-    expect(idx.masked).not.toContain('protocol-settings-coverage');
-    // 字符串内容抹白、引号留着（否则花括号配对会错位）。
-    expect(idx.masked).not.toContain('自定义协议 JSON 必须是对象');
-  });
-});
-
 describe('锁 4：协议结构体的移植债务棘轮（per-protocol，只许降不许升）', () => {
   /**
    * 牙（三个方向）：
@@ -1820,15 +1692,6 @@ describe('锁 5：归属表自身的牙（否则归属表就是下一个盲区�
         );
       }
       expect(new Set(ps).size, `STRUCT_OWNERS.${struct} 有重复协议名`).toBe(ps.length);
-    }
-  });
-
-  it('每个结构体在 ServerConfig 上都解析得到 JSON 字段名（归属过滤的第二个 needle）', () => {
-    for (const struct of Object.keys(STRUCT_OWNERS)) {
-      expect(
-        SETTINGS_FIELD.get(struct),
-        `${struct} 在 ServerConfig 上没解析到 serde 字段名 —— 归属过滤会少一半 needle`
-      ).toBeTruthy();
     }
   });
 

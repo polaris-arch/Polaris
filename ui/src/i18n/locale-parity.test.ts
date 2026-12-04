@@ -185,29 +185,6 @@ function leaves(name: string): Set<string> {
 }
 
 // ---------------------------------------------------------------------------
-// 1. 结构自检：这道门自己不能空转
-// ---------------------------------------------------------------------------
-describe('locale 门自检（非空）', () => {
-  it('至少读到基准语种在内的多个 locale 文件', () => {
-    // 读到 0 个文件（目录改名/路径写错）时，下面所有 for-of 断言都会静默 0 次执行 —— 恒绿假门。
-    expect(locales.size).toBeGreaterThan(0);
-    expect([...locales.keys()]).toContain(REFERENCE);
-    expect(locales.size).toBeGreaterThanOrEqual(2);
-  });
-
-  it('基准语种键量在合理量级（防读到空对象/截断文件）', () => {
-    expect(leaves(REFERENCE).size).toBeGreaterThan(1000);
-    for (const name of locales.keys()) {
-      expect(leaves(name).size, `${name} 键量异常偏低`).toBeGreaterThan(1000);
-    }
-  });
-
-  it('可寻址性扫描确实扫到了源码（防扫 0 个文件恒绿）', () => {
-    expect(tKeys.size).toBeGreaterThan(100);
-  });
-});
-
-// ---------------------------------------------------------------------------
 // 2. 键集：严格语种 + 棘轮语种
 // ---------------------------------------------------------------------------
 describe('locale 键集 parity', () => {

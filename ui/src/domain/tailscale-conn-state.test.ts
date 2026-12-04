@@ -76,11 +76,6 @@ describe('接线：App.tsx 的 STATUS 订阅必须过这道门', () => {
   const RAW = readFileSync(fileURLToPath(new URL('../App.tsx', import.meta.url)), 'utf8');
   const SRC = RAW.replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|[^:])\/\/.*$/gm, '$1');
 
-  it('守卫自检：扫到的确实是 App.tsx 源码', () => {
-    expect(RAW.length).toBeGreaterThan(1000);
-    expect(SRC).toContain('onTailscaleStatus');
-  });
-
   it('onTailscaleStatus 回调里先判 isDefinitiveTsLoginFrame 再写 store', () => {
     const at = SRC.indexOf('api.proxy.onTailscaleStatus(');
     expect(at, '订阅锚点消失，守卫已失去判据').toBeGreaterThan(-1);

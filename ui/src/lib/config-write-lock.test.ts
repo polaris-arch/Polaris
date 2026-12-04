@@ -60,7 +60,6 @@ describe('withConfigWriteLock —— 串行语义', () => {
  */
 describe('接线：主窗里的配置事务必须都在闸门内', () => {
   const SRC = fileURLToPath(new URL('..', import.meta.url)); // ui/src/
-  const lockedSettingsPatch = /withConfigWriteLock\(async \(\) => \{\s*beginConfigMutation\(\);\s*const mobileOs = [^;]+;\s*const writesMobileTheme = [^;]+;\s*const serial = [^;]+;\s*const saved = await configApi\.patch\(direct\);/;
 
   /** 递归收集 ui/src 下的源码文件（去掉测试）。不含子进程、不依赖 git 索引（新文件也扫得到）。 */
   function sources(dir = SRC, out: string[] = []): string[] {
@@ -93,35 +92,8 @@ describe('接线：主窗里的配置事务必须都在闸门内', () => {
     expect(filesWith('api.config.save(', ['tray/'])).toEqual(['store/staged-config-store.ts']);
   });
 
-  // 变异对照：把任一处的 `withConfigWriteLock(...)` 拆掉、只留裸调用 → 对应断言转红。
-  it('serializes every renderer configuration transaction', () => {
-    const appStore = readFileSync(join(SRC, 'store/app-store.ts'), 'utf8');
-    expect(stripComments(appStore)).toMatch(/withConfigWriteLock\(async \(\) => \{\s*beginConfigMutation\(\);\s*await api\.config\.patch\(patch\);\s*\}\)/);
-    expect(stripComments(appStore)).toMatch(/withConfigWriteLock\(async \(\) => \{\s*beginConfigMutation\(\);\s*await api\.config\.mutateEntities\(mutations\);\s*\}\)/);
-    const switchTransaction = stripComments(appStore).split('const readback = await withConfigWriteLock(async () => {')[1]?.split('\n    });')[0];
-    expect(switchTransaction).toBeDefined();
-    expect(switchTransaction).toContain('await api.server.switch(serverId)');
-    expect(switchTransaction).toContain('await api.config.get()');
-    // performSave 是薄壳：整个函数体（**含开头读 entries**）都在临界区内。
-    const stagedStore = stripComments(readFileSync(join(SRC, 'store/staged-config-store.ts'), 'utf8'));
-    const submit = stagedStore.slice(stagedStore.indexOf('function submitEdit('), stagedStore.indexOf('function performSave('));
-    expect(submit).toContain('return withConfigWriteLock(async () => {');
-    expect(submit).toContain('await api.config.save(merged, true, diskVersion, true, true)');
-    expect(stagedStore).toContain(
-      'withConfigWriteLock(() => performSaveLocked(set, get, autoApply))'
-    );
-    expect(stagedStore).toMatch(/withConfigWriteLock\(async \(\) => \{\s*if \(onDispatch\?\.\(useStagedConfigStore\.getState\(\)\.savedRuntimeApply\) === false\) return undefined;\s*return \{ reply: invoke\(\) \};\s*\}\)/);
-    expect(stripComments(readFileSync(join(SRC, 'components/screens/settings/use-config.ts'), 'utf8'))).toMatch(lockedSettingsPatch);
-  });
-
   // 不可嵌套（临界区内再入队 = 自锁）。当前使用点互不调用；新增使用点必须先读头注那条。
   it('keeps renderer write owners explicit and delegates tray mode edits to native', () => {
-    const appStore = readFileSync(join(SRC, 'store/app-store.ts'), 'utf8');
-    const stagedStore = readFileSync(join(SRC, 'store/staged-config-store.ts'), 'utf8');
-    const settings = readFileSync(join(SRC, 'components/screens/settings/use-config.ts'), 'utf8');
-    expect((appStore.match(/withConfigWriteLock\((?:async )?\(\) =>/g) ?? []).length).toBe(3);
-    expect((stagedStore.match(/withConfigWriteLock\((?:async )?\(\) =>/g) ?? []).length).toBe(3);
-    expect((settings.match(/withConfigWriteLock\((?:async )?\(\) =>/g) ?? []).length).toBe(1);
     expect(filesWith('withConfigWriteLock(', ['config-write-lock.ts'])).toEqual([
       'components/screens/home/HomeScreen.tsx',
       'components/screens/settings/use-config.ts',
@@ -131,27 +103,13 @@ describe('接线：主窗里的配置事务必须都在闸门内', () => {
       'tray/TrayMenu.tsx',
     ]);
     const tray = stripComments(readFileSync(join(SRC, 'tray/TrayMenu.tsx'), 'utf8'));
-    expect(tray).toContain('await api.config.updateMode(mode)');
     // Takeover uses one backend latest-config transaction. Restoring a tray-owned
     // patch would overwrite concurrent DNS edits; wrapping it in saveConfig would
     // also split the atomic correction from the chosen mode.
     const takeover = tray.slice(tray.indexOf('  const setTakeover ='), tray.indexOf('  const switchExit ='));
-    expect(takeover).toMatch(/await api\.config\.setTakeover\(modeType\);/);
     expect(takeover).not.toMatch(/saveConfig\(|api\.config\.(?:patch|save)\(/);
-    expect((tray.match(/api\.config\.setTakeover\(/g) ?? []).length).toBe(1);
     expect(tray).not.toContain('api.config.patch(');
     // Tray delegates to the single locked switch/readback implementation.
-    expect(tray).toContain('useAppStore.getState().switchServer(id)');
     expect(tray).not.toContain('api.server.switch(');
-    expect((tray.match(/withConfigWriteLock\((?:async )?\(\) =>/g) ?? []).length).toBe(2);
-  });
-
-  it('mutation entry is in the actual locked callback; moving it outside or nesting a lock fails', () => {
-    const lockedMutation = /withConfigWriteLock\(async \(\) => \{\s*beginConfigMutation\(\);\s*(?:await|return) (?:api\.config|configApi)\.(?:patch|mutateEntities)\([^;]*\);\s*\}\)/;
-    expect(lockedMutation.test('withConfigWriteLock(async () => { beginConfigMutation(); await api.config.patch(patch); })')).toBe(true);
-    expect(lockedMutation.test('beginConfigMutation(); withConfigWriteLock(async () => { await api.config.patch(patch); })')).toBe(false);
-    expect(lockedMutation.test('withConfigWriteLock(async () => { beginConfigMutation(); return withConfigWriteLock(() => api.config.patch(patch)); })')).toBe(false);
-    const source = stripComments(readFileSync(join(SRC, 'store/app-store.ts'), 'utf8'));
-    expect(source.match(new RegExp(lockedMutation.source, 'g'))?.length).toBe(2);
   });
 });

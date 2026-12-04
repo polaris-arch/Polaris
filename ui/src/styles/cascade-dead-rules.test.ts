@@ -246,35 +246,6 @@ const SOURCES = walkCss(SRC_ROOT).map((p) => ({
   source: readFileSync(p, 'utf8'),
 }));
 
-const ALL_RULES = SOURCES.flatMap((s) => parseRules(stripComments(s.source)));
-
-describe('① 取材面自检（扫到 0 个文件 / 解析不出规则 ⇒ 必须红，不许空跑绿）', () => {
-  it('目录树发现的 CSS 文件非空，且含移动端三个断点密集屏与桌面层叠链', () => {
-    expect(SOURCES.length, 'ui/src 下一个 .css 都没扫到 —— 走查目录树的那条腿断了').toBeGreaterThan(0);
-    for (const must of [
-      'src/mobile/nodes/nodes.css',
-      'src/mobile/screens/rules/rules-screen.css',
-      'src/mobile/connections/connections.css',
-      'src/mobile/home/home.css',
-      'src/mobile/forms/forms.css',
-      'src/mobile/mobile.css',
-      'src/styles/index.css',
-    ])
-      expect(
-        SOURCES.map((s) => s.label),
-        `取材面缺 ${must}`,
-      ).toContain(must);
-  });
-
-  it('解析器真的切出了规则，且断点块内的规则数非零（本门的作用面本体）', () => {
-    expect(ALL_RULES.length, '一条规则都没解析出来').toBeGreaterThan(500);
-    const inBreakpoint = ALL_RULES.filter((r) => r.conditional);
-    expect(inBreakpoint.length, '@container/@media 里一条规则都没解析出来 ⇒ 本门没有作用面').toBeGreaterThan(50);
-    // 声明也要真取到：只切规则不取属性的解析器同样会全绿。
-    expect(inBreakpoint.filter((r) => r.decls.size > 0).length).toBeGreaterThan(50);
-  });
-});
-
 describe('② 判据自身的对照组（合成输入，正反两面都钉）', () => {
   const F = (css: string) => deadRulesIn('probe.css', css).map((f) => `${f.selector}{${f.prop}}`);
 

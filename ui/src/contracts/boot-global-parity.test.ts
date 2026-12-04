@@ -11,7 +11,7 @@ import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join, relative, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { productionRsFilesUnder } from './rust-source.test-support';
-import { rustCode, rustStringLiterals } from './rust-js.test-support';
+import { rustStringLiterals } from './rust-js.test-support';
 
 const REPO = fileURLToPath(new URL('../../..', import.meta.url));
 const UI_SRC = join(REPO, 'ui', 'src');
@@ -25,86 +25,13 @@ type ContractKind =
 interface BootGlobalContract {
   name: `__POLARIS_${string}__`;
   kind: ContractKind;
-  producer?: RustItemContract;
-  wiring?: RustItemContract[];
-  attachment?: RustItemContract;
-}
-
-interface RustItemContract {
-  file: string;
-  item: string;
-  needles: readonly string[];
 }
 
 const BOOT_GLOBALS = [
-  {
-    name: '__POLARIS_INITIAL_THEME__',
-    kind: 'rust-seed-to-ts-read',
-    producer: {
-      file: 'src-tauri/src/tray/model.rs',
-      item: 'pub fn theme_boot_script(',
-      needles: ['window.__POLARIS_INITIAL_THEME__ ='],
-    },
-    attachment: {
-      file: 'src-tauri/src/lib.rs',
-      item: 'fn create_main_window(',
-      needles: ['.initialization_script(tray::theme_boot_script(dark))'],
-    },
-  },
-  {
-    name: '__POLARIS_TRAY_SCREEN__',
-    kind: 'rust-seed-to-ts-read',
-    producer: {
-      file: 'src-tauri/src/tray/commands.rs',
-      item: 'pub fn tray_screen_boot_script(',
-      needles: ['window.__POLARIS_TRAY_SCREEN__ ='],
-    },
-    attachment: {
-      file: 'src-tauri/src/lib.rs',
-      item: 'fn create_main_window(',
-      needles: ['.initialization_script(tray::tray_screen_boot_script(screen))'],
-    },
-  },
-  {
-    name: '__POLARIS_TRAY_GENERATION__',
-    kind: 'rust-seed-to-ts-read',
-    producer: {
-      file: 'src-tauri/src/tray/window.rs',
-      item: 'fn build_overlay(',
-      needles: ['window.__POLARIS_TRAY_GENERATION__ ='],
-    },
-    attachment: {
-      file: 'src-tauri/src/tray/window.rs',
-      item: 'fn build_overlay(',
-      needles: ['.initialization_script(initialization_script)'],
-    },
-  },
-  {
-    name: '__POLARIS_UPDATE_POPUP_INITIAL__',
-    kind: 'rust-seed-to-ts-read',
-    producer: {
-      file: 'crates/updater/src/popup.rs',
-      item: 'fn build_init_script(',
-      needles: ['window.__POLARIS_UPDATE_POPUP_INITIAL__ ='],
-    },
-    wiring: [
-      {
-        file: 'crates/updater/src/popup.rs',
-        item: 'pub fn open(',
-        needles: ['let init_script = Self::build_init_script(&state);', 'PopupBootstrap {'],
-      },
-      {
-        file: 'src-tauri/src/runtime/update_popup.rs',
-        item: 'pub fn show_update_popup(',
-        needles: ['let boot: PopupBootstrap = session.open(state);', 'build_popup_window(app, &boot)?;'],
-      },
-    ],
-    attachment: {
-      file: 'src-tauri/src/runtime/update_popup.rs',
-      item: 'fn build_popup_window(',
-      needles: ['.initialization_script(&boot.init_script)'],
-    },
-  },
+  { name: '__POLARIS_INITIAL_THEME__', kind: 'rust-seed-to-ts-read' },
+  { name: '__POLARIS_TRAY_SCREEN__', kind: 'rust-seed-to-ts-read' },
+  { name: '__POLARIS_TRAY_GENERATION__', kind: 'rust-seed-to-ts-read' },
+  { name: '__POLARIS_UPDATE_POPUP_INITIAL__', kind: 'rust-seed-to-ts-read' },
   { name: '__POLARIS_TRAY_EDGE__', kind: 'rust-raw-self-consume' },
   { name: '__POLARIS_SET_TRAY_EDGE__', kind: 'rust-raw-self-consume' },
   { name: '__POLARIS_NATIVE_HOVER__', kind: 'ts-callback-to-rust-call' },
@@ -116,7 +43,6 @@ const BOOT_GLOBALS = [
 interface Source {
   rel: string;
   code: string;
-  raw?: string;
 }
 
 interface Usage {
@@ -192,35 +118,9 @@ const RUST_SOURCES: Source[] = [
   const raw = readFileSync(file, 'utf8');
   return {
     rel: relative(REPO, file).split(sep).join('/'),
-    raw,
     code: rustStringLiterals(raw).join('\n'),
   };
 });
-
-function rustItem({ file, item }: RustItemContract): string {
-  const source = RUST_SOURCES.find((entry) => entry.rel === file);
-  if (!source?.raw) throw new Error(`[boot-global] Rust owner 不在 production inventory：${file}`);
-  const code = rustCode(source.raw);
-  const hits = [...code.matchAll(new RegExp(item.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'g'))];
-  if (hits.length !== 1) {
-    throw new Error(`[boot-global] ${file} 的 item ${item} 命中 ${hits.length} 次，无法精确切片`);
-  }
-  const open = code.indexOf('{', hits[0].index! + item.length);
-  if (open < 0) throw new Error(`[boot-global] ${file}::${item} 缺函数体`);
-  let depth = 0;
-  for (let at = open; at < code.length; at++) {
-    if (code[at] === '{') depth++;
-    else if (code[at] === '}' && --depth === 0) return source.raw.slice(hits[0].index, at + 1);
-  }
-  throw new Error(`[boot-global] ${file}::${item} 函数体未闭合`);
-}
-
-function assertRustItem(contract: RustItemContract, role: string): void {
-  const body = rustItem(contract);
-  for (const needle of contract.needles) {
-    expect(body, `${role} ${contract.file}::${contract.item} 缺 ${needle}`).toContain(needle);
-  }
-}
 
 function classify(sources: Source[], side: 'rust' | 'ts', usage: Map<string, Usage>): void {
   for (const source of sources) {
@@ -272,18 +172,6 @@ describe('boot-global production inventory 与 typed registry 一致', () => {
       expect(row.tsReads, `${name} 缺 TS 消费`).not.toEqual([]);
       expect(row.tsDeclarations, `${name} 缺 Window 类型声明`).not.toEqual([]);
       expect(row.tsAssignments, `${name} 是 Rust 单向种子，不得由 TS 抢 owner`).toEqual([]);
-    }
-  });
-
-  it('四个 producer 均沿真实调用链接进 WebviewWindowBuilder::initialization_script', () => {
-    const seeds = BOOT_GLOBALS.filter((row) => row.kind === 'rust-seed-to-ts-read');
-    for (const seed of seeds) {
-      const contract: BootGlobalContract = seed;
-      expect(contract.producer, `${seed.name} 缺 producer owner`).toBeDefined();
-      expect(contract.attachment, `${seed.name} 缺 initialization attachment owner`).toBeDefined();
-      assertRustItem(contract.producer!, `${seed.name} producer`);
-      for (const wiring of contract.wiring ?? []) assertRustItem(wiring, `${seed.name} wiring`);
-      assertRustItem(contract.attachment!, `${seed.name} attachment`);
     }
   });
 

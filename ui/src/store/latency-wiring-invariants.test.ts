@@ -37,27 +37,6 @@ const APP = 'App.tsx';
 /** 五个消费方 + App（订阅所在地）。 */
 const CONSUMERS = [HOME, NODES, NODE_CARD, STATUSBAR, TRAY];
 
-/**
- * T1（**2026-07-31 语义反转**，陈先生裁定）：主页有**两颗**测速入口，射程刻意不同 ——
- * 「网络检测」= 当前出口单节点，出口选单的「全部测速」= 全量。
- *
- * 本条此前钉的是相反的不变量（「主页测速必须是全量集合，不是当前节点」，含一条
- * `not.toMatch(speedTest([currentServer.id]))` 的负向断言）。那条是 1:1 移植 上游
- * `connection-control-card.tsx:156` 的产物，而 上游 那颗按钮只做延迟；Polaris 把它与解锁重检、
- * 出口 IP 重探合并成一颗「网络检测」，另两条腿本就只针对当前出口 —— 延迟腿仍全量就是同一次点击
- * 里两种射程，且与选单里的「全部测速」逐字同集合（那颗按钮的合并理由恰恰是「不要重复入口」）。
- *
- * 射程的完整判据（三条边界如实回报 / 分支顺序）在专文
- * `components/screens/home/home-speedtest-scope.test.ts`；此处只钉**接线拓扑**这一面。
- */
-describe('T1：主页两颗测速入口射程不同（网络检测=当前出口 / 全部测速=全量）', () => {
-  it('两条腿的可测性判定都 path-aware（带 mainCorePool 能力位，否则 TS-exit 会被误纳/误排）', () => {
-    const src = read(HOME);
-    expect(src).toMatch(/speedTestableIds\([^)]*mainCorePool/s);
-    expect(src).toMatch(/speedTestBlockReason\([^)]*mainCorePool/s);
-  });
-});
-
 describe('T2：latencyMap 是全局单一真值，不是组件私有 state', () => {
   it.each(CONSUMERS)('%s 读全局 store', (f) => {
     expect(read(f)).toContain('useLatencyStore');

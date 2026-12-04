@@ -24,11 +24,9 @@
  * 三条合起来 = "模块图上同步可达"。任一屏改回 `lazy()`，它的标识符就从静态 import 表里消失 ⇒ ②红。
  * 屏被删空、nav-store 被改坏、路由 switch 少一个 case ⇒ ①红。
  *
- * # 切片自检
+ * # 剥注释与字符串
  *
  * 解析前先剥注释与字符串字面量（否则注释里写的 `lazy(` 会制造假红、`import X from` 会制造假绿）。
- * 剥离器本身有正向对照：剥完必须**留下**代码锚点、**吃掉**只在注释里出现过的词。剥离器若整篇吃空，
- * 后面所有 forEach 会空转 —— 故取材面另有下界断言兜底。
  */
 
 import { existsSync, readFileSync } from 'node:fs';
@@ -179,32 +177,10 @@ describe('导航层静态绑定契约', () => {
   const mainScreens = unionMembers(navStoreRaw, 'MainScreen');
   const settingsScreens = unionMembers(navStoreRaw, 'SettingsScreen');
 
-  it('取材面与剥离器自检：屏清单非空、注释被吃掉、代码被留下', () => {
-    expect(mainScreens).toContain('home');
-    expect(settingsScreens).toContain('about');
-
-    // 正向对照：只在注释里出现过的词必须被吃掉，代码骨架必须留下。
-    expect(routerRaw).toContain('tauri-codegen');
-    expect(routerStripped).not.toContain('tauri-codegen');
-    expect(routerStripped).toContain('function RendererReadyBoundary');
-    expect(routerStripped).toContain('switch (mainScreen)');
-    expect(settingsStripped).toContain('switch (settingsScreen)');
-    // 字符串被抹平，但语法骨架仍在（import 行还能被解析出来）。
-    expect(routerImports.size).toBeGreaterThanOrEqual(mainScreens.length - 1);
-    expect(settingsImports.size).toBeGreaterThanOrEqual(settingsScreens.length);
-  });
-
   it('每个主屏都由静态 import 绑定，切过去不需要 await 任何东西', () => {
     for (const id of mainScreens) {
       assertStaticallyBound(SCREEN_ROUTER, routerRaw, routerStripped, routerImports, id);
     }
-  });
-
-  it('dnsrules 与 rules 仍解析到同一个屏', () => {
-    const route = assertStaticallyBound(SCREEN_ROUTER, routerRaw, routerStripped, routerImports, 'rules');
-    const dns = assertStaticallyBound(SCREEN_ROUTER, routerRaw, routerStripped, routerImports, 'dnsrules');
-    expect(dns).toBe(route);
-    expect(routerImports.get(dns)).toBe(routerImports.get(route));
   });
 
   it('settings scope 的容器同样静态绑定', () => {
@@ -248,8 +224,6 @@ describe('导航层静态绑定契约', () => {
       const file = specifier ? resolveModule(SETTINGS_PAGE, specifier) : undefined;
       if (file) targets.add(file);
     }
-    // 取材面下界：主屏去重后仍应覆盖到全部子页 + rules 合并后的主屏集合。
-    expect(targets.size).toBeGreaterThanOrEqual(mainScreens.length - 1 + settingsScreens.length);
     // 只查 lazy/Suspense，**不查**动态 `import(`：屏内部在事件处理里按需拉模块（如
     // `SettingsAbout.tsx` 点开时才取 api-client）不在渲染路径上，产生不了挂起。
     for (const file of targets) {

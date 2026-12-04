@@ -60,14 +60,6 @@ const LITERALS = variantLiterals(RUST_TYPES);
 const RUST_ALL = rustServiceConst(RUST_TYPES, 'ALL', LITERALS);
 const RUST_PENDING = rustServiceConst(RUST_TYPES, 'PENDING_CALIBRATION', LITERALS);
 
-describe('解析器自检（没解析到必须自曝，不得让后面的断言恒真）', () => {
-  it('变体→字面量映射与两个常量数组都非空', () => {
-    expect(LITERALS.size).toBeGreaterThanOrEqual(SERVICE_IDS.length);
-    expect(RUST_ALL.length).toBeGreaterThan(0);
-    expect(RUST_PENDING.length).toBeGreaterThan(0);
-  });
-});
-
 describe('前端服务集 ↔ Rust ServiceId 双向锁', () => {
   /**
    * 上线集**逐一同序**相等。

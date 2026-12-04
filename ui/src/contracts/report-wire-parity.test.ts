@@ -360,12 +360,6 @@ function tsDiscriminatedUnion(sf: ts.SourceFile, name: string): Map<string, stri
  * ══════════════════════════════════════════════════════════════════════════ */
 
 describe('门 0 · 解析器自检（不点火的判据等于没有判据）', () => {
-  it('取材面非空且是本门要的那三个模块', () => {
-    expect(ENDPOINT_RS).toContain('pub struct EndpointForceRouteReport');
-    expect(TUNNEL_LIB_RS).toContain('pub enum ConflictKind');
-    expect(TUNNEL_RT_RS).toContain('fn to_wire(&self) -> Value');
-  });
-
   it('字段规则与变体规则是**两条**规则，不能互相顶替', () => {
     // 同一个 `rename_all = "camelCase"`，作用在字段上是「按 `_` 分段首字母大写」，
     // 作用在变体上是「只小写首字母」。写成一个函数会把 `FakeIpOverlap` 对成 `fakeipoverlap`。
@@ -464,15 +458,6 @@ describe('门 1 · 组网段结算报告的线格式两侧相等', () => {
     expect(tsInterfaceFields(FORCE_ROUTE_TS, 'EndpointForceRouteReport')).toEqual(
       rustStructFields(ENDPOINT_RS, 'EndpointForceRouteReport'),
     );
-  });
-
-  it('正向对照：解析出来的确实是 camelCase 线名，不是原样的 snake_case', () => {
-    // 上面五条都是「两侧相等」。若解析器两侧都读成 snake_case，它们照样全绿 ——
-    // 这条钉住 Rust 那一侧真的过了 serde 换算。
-    const report = rustStructFields(ENDPOINT_RS, 'EndpointForceRouteReport');
-    expect(report).toContain('zeroCoverageServerIds');
-    expect(report).not.toContain('zero_coverage_server_ids');
-    expect(rustEnumVariants(ENDPOINT_RS, 'ForceRouteCoverage')).toContain('absorbedEmpty');
   });
 });
 

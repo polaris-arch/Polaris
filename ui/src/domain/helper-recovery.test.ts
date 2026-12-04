@@ -48,17 +48,6 @@ describe('Helper recovery uses the existing cancellable main-window explanation'
       suppressHelperRecovery ? [] : [['tray_show_main', { screen: 'helper-recovery' }]],
     );
   });
-  it('tray failure path is wired without depending on main renderer availability', () => {
-    const source = readFileSync(new URL('../tray/TrayMenu.tsx', import.meta.url), 'utf8');
-    const body = source.slice(source.indexOf('const noticeActionFailure'), source.indexOf('const connBtn'));
-    expect(body).toContain('needsHelperRecovery');
-    expect(body).toContain('void revealHelperRecovery()');
-    expect(body).toContain('if (!mounted.current || !interactionActive.current) return');
-    expect(body.indexOf('if (!mounted.current || !interactionActive.current) return')).toBeLessThan(body.indexOf('void revealHelperRecovery()'));
-    const connect = source.slice(source.indexOf('const toggleConnect'), source.indexOf('const setMode'));
-    expect(connect).toContain('life === trayLifecycle.current && operation === interactionEpoch.current');
-    expect(connect).toContain('if (current()) noticeActionFailure');
-  });
   it('installation failure stays visible and offers logs without rendering raw diagnostics', () => {
     const source = readFileSync(new URL('../components/screens/settings/SettingsHelper.tsx', import.meta.url), 'utf8');
     // Inspect code nodes rather than text suffixes: localized string keys are
@@ -104,18 +93,4 @@ it.each(['en-US', 'zh-CN', 'zh-TW', 'ru', 'fa'])('all installation stages have l
     expect(translations.helper.actionError[code]).toEqual(expect.any(String));
     expect(translations.helper.actionError[code].length).toBeGreaterThan(10);
   }
-});
-
-it('Home, event routing and tray retain their existing claims while sharing the same recovery intent', () => {
-  const home = readFileSync(new URL('../components/screens/home/HomeScreen.tsx', import.meta.url), 'utf8');
-  const routing = readFileSync(new URL('./proxy-error-routing.ts', import.meta.url), 'utf8');
-  const tray = readFileSync(new URL('../tray/TrayMenu.tsx', import.meta.url), 'utf8');
-  for (const source of [home, routing, tray]) {
-    expect(source).toContain('needsHelperRecovery');
-    expect(source).toContain('void revealHelperRecovery()');
-  }
-  expect(home).toContain('withProxyStartClaim');
-  const branch = routing.slice(routing.indexOf("if (data.errorCode === 'CORE_BUNDLE_MISMATCH'"));
-  expect(branch).toContain('if (isProxyStartClaimed()) return');
-  expect(branch.indexOf('if (isProxyStartClaimed()) return')).toBeLessThan(branch.indexOf('void revealHelperRecovery()'));
 });

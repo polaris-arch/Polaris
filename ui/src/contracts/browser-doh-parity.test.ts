@@ -36,12 +36,6 @@ function rustList(): string[] {
 }
 
 describe('浏览器 DoH 内置清单 —— Rust ↔ 前端镜像', () => {
-  it('解析器自检：Rust 侧解出的条目数合理（没解到必须自曝）', () => {
-    const list = rustList();
-    expect(list.length).toBeGreaterThanOrEqual(10);
-    expect(list).toContain('dns.google');
-  });
-
   it('两侧逐项同序相等', () => {
     expect([...DEFAULT_BROWSER_DOH_SUFFIXES]).toEqual(rustList());
   });

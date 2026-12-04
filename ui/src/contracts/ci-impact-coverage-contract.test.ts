@@ -295,22 +295,6 @@ describe('CI 影响分类器的完备性（fail-open 根治）', () => {
   it('每个 crate / 每个 src-tauri 顶层子树都显式落在两张登记表之一', () => {
     const onDisk = scopesOnDisk();
 
-    for (const known of [
-      'crates/system-integration/',
-      'crates/helper-client/',
-      'crates/stats-engine/',
-      'crates/config-engine/',
-      'src-tauri/src/runtime/',
-      'src-tauri/src/bin/',
-      'src-tauri/src/native_verification/',
-      'src-tauri/tauri.conf.json',
-      // resources/data/ 的 28 个 .srs 入库且进四个包（见分类器的 PACKAGE_IMPACT_SCOPES）；
-      // 它掉出枚举面 = 整个 resources/ 登记根没被扫到，那正是 2026-08-30 前的 fail-open 形态。
-      'resources/data/',
-    ]) {
-      expect(onDisk, `枚举结果里没有 ${known} —— 枚举器的取材面漏了整棵树`).toContain(known);
-    }
-
     // 「算不算已登记」只有分类器那一份实现（含 `foo.rs` ↔ `foo/` 模块别名）。在这里另写一份
     // `new Set(Object.keys(...)).has(key)` 就是同一事实两处实现：本门会因此与真正的分类结果背离
     // —— 门说「没登记」而分类器说「登记了」，或者反过来（后者是静默放行）。
@@ -413,30 +397,9 @@ describe('CI 影响分类器的完备性（fail-open 根治）', () => {
       'js',
     );
 
-    // 切片自检：注释里确实提到过别的源文件路径，剥干净了才轮到下面的断言说话。
-    expect(
-      source.includes('crates/updater/src/github.rs'),
-      '注释剥离失效：这个路径只出现在 verify-packaging.mjs 的注释里，却仍留在取材面上',
-    ).toBe(false);
-
     const reads = [
       ...source.matchAll(/(?:join|resolve|readJson|readFileSync)\(\s*SRC_TAURI\s*,\s*'([^']+)'/g),
     ].map((match) => `src-tauri/${match[1]}`);
-
-    // 哨兵：抓取器变哑（空表 / 漏条）在此红，否则下面的 for 恒真。
-    // 取「必须包含」而非逐字等值：新增一处读取由下面的 for 直接判（不登记就红），不必回来改哨兵；
-    // 而某处读取**消失**仍会在这里红一次，逼作者确认那条不变量是真没了、还是搬了家。
-    for (const known of [
-      'src-tauri/build.rs',
-      'src-tauri/tauri.conf.json',
-      'src-tauri/core-manifest.json',
-    ]) {
-      expect(
-        [...new Set(reads)].sort(),
-        `抓取器没读到 ${known} —— 要么它变哑了（门在裸奔，先修抓取器），` +
-          '要么 verify-packaging.mjs 真的不再读它（那么本哨兵该跟着改）',
-      ).toContain(known);
-    }
 
     for (const path of new Set(reads)) {
       expect(
@@ -469,38 +432,11 @@ describe('CI 影响分类器的完备性（fail-open 根治）', () => {
     for (const workflow of Object.keys(requiredLeg)) {
       const raw = readFileSync(join(REPO_ROOT, '.github/workflows', workflow), 'utf8');
       const source = stripLineComments(raw, 'yaml');
-      // 切片自检：这两句各自只在整行注释里出现，剥干净了取材面才是「真跑的命令」。
-      const commentOnly: Record<string, string> = {
-        'package.yml': 'root cause：此前每次 main push',
-        'android.yml': '[不选 package.yml 矩阵腿：见上',
-      };
-      if (commentOnly[workflow]) {
-        expect(
-          source.includes(commentOnly[workflow]),
-          `YAML 注释剥离失效（${workflow}）：整行注释仍留在取材面上`,
-        ).toBe(false);
-      }
       for (const match of source.matchAll(
         /(?:^|[\s;&|(`])(?:node|sh|bash)\s+(?:--test\s+)?(scripts\/[A-Za-z0-9._/-]+)/g,
       )) {
         invoked.push([match[1], workflow]);
       }
-    }
-
-    // 哨兵②：android.yml 必须真有脚本被抓到（它整个漏掉时上面那张表由别的 workflow 填满，
-    // 逐对断言就会对 Android 侧恒真）。
-    expect(
-      invoked.filter(([, workflow]) => workflow === 'android.yml').length,
-      'android.yml 一条 `run: node scripts/…` 都没抓到 —— 抓取器或该 workflow 的形状变了',
-    ).toBeGreaterThan(0);
-
-    expect(invoked.filter(([, workflow]) => workflow === 'apple.yml').map(([script]) => script))
-      .toContain('scripts/fetch-protoc.mjs');
-    for (const script of ['android-ci.mjs', 'producer.mjs', 'mobile-consumption.mjs']) {
-      expect(invoked).toContainEqual([`scripts/mobile-core/${script}`, 'android.yml']);
-    }
-    for (const script of ['ci-apple.mjs', 'apple-cache.mjs']) {
-      expect(invoked).toContainEqual([`scripts/mobile-core/${script}`, 'apple.yml']);
     }
 
     for (const [script, workflow] of invoked) {

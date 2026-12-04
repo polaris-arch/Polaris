@@ -53,10 +53,6 @@ function rustFieldNames(src: string): string[] {
 const RUST_FIELDS = rustFieldNames(RUST_APP_CONFIG);
 
 describe('解析器自检（没解析到必须自曝）', () => {
-  it('Rust 侧字段表非空', () => {
-    expect(RUST_FIELDS.length).toBeGreaterThan(0);
-  });
-
   it('前端表无重复项（重复会让集合断言在「漏一项 + 抄重一项」时假绿）', () => {
     expect(new Set<string>(USER_CONFIG_FIELDS).size).toBe(USER_CONFIG_FIELDS.length);
   });

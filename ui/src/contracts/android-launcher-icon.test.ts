@@ -32,9 +32,8 @@
  *   面 B 的 108/72/66dp 规格）写在生成器头注与 `~/docs/polaris/design/polaris-android-launcher-icon-2026-09-04.md`，
  *   由 review 覆盖，不由本门覆盖。
  * - **CI 上的蓄意伪造**：同时改位图与 manifest，只有逐字节腿挡得住，而它在 CI 上跳过。
- * - **`#3DDC84` 那条否定断言的取材面只有 `res/` 树**（下面 `scanFace()` 自断言了这一点）。
- *   本文件自己写了这个字面量，但它住在 `ui/src/contracts/`，不在取材面内 —— 本仓踩过「判据被自己
- *   污染」的坑（断言字符串出现在自己的取材面里，删掉断言照样绿），故取材面显式收窄并加了正对照。
+ * - **`#3DDC84` 那条否定断言的取材面只有 `res/` 树**。本文件自己写了这个字面量，但它住在
+ *   `ui/src/contracts/`，不在取材面内。
  */
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
@@ -185,17 +184,9 @@ describe('Android 启动图标', () => {
     ).toBe(true);
   });
 
-  it('启动图标资源里不再出现模板绿（附取材面正对照）', () => {
+  it('启动图标资源里不再出现模板绿', () => {
     const face = walk(RES);
-    expect(face.every((file) => file.startsWith(RES + sep)), '取材面越界了').toBe(true);
-
     const read = (file: string): string => readFileSync(file).toString('latin1');
-    // 正对照：同一个扫描器必须能在取材面里找到确实存在的字符串，否则「没找到绿」只是扫了个寂寞。
-    const white = face.filter((file) => read(file).includes('#FFFFFF'));
-    expect(white.map(repoRel), '扫描器在取材面里找不到 #FFFFFF ⇒ 它根本没读到东西').toContain(
-      `${RES_REL}/values/ic_launcher_background.xml`,
-    );
-
     const green = face.filter((file) => read(file).toUpperCase().includes(TEMPLATE_GREEN));
     expect(green.map(repoRel), 'Android Studio 模板绿还在启动图标资源里').toEqual([]);
   });

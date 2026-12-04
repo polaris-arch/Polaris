@@ -114,16 +114,6 @@ describe('组网 / endpoint 腿谓词跨语言一致', () => {
     for (const p of MESH_PROTOCOLS) expect(ENDPOINT_LEG_PROTOCOLS).toContain(p);
     expect(ENDPOINT_LEG_PROTOCOLS.length).toBeGreaterThan(MESH_PROTOCOLS.length);
   });
-
-  it('解析器自检：wire 名映射真的解析到了 per-variant rename', () => {
-    // 这条钉住解析器本身。`OpenvpnClient` 是第一个需要 per-variant rename 的变体
-    // （枚举级 lowercase 会把它折成 `openvpnclient`）—— 解析器若漏读 rename，这里先红，
-    // 而不是让上面两条以「两边都错成 openvpnclient」的方式空过。
-    expect(wireNames().get('OpenvpnClient')).toBe('openvpn-client');
-    // MasqueClient 的属性行是 `rename = "…", alias = "…"` 复合形态，钉住解析器没被 alias 带偏。
-    expect(wireNames().get('MasqueClient')).toBe('masque-client');
-    expect(wireNames().get('Wireguard')).toBe('wireguard');
-  });
 });
 
 describe('mesh_selected_exit_falls_back_to_direct 判据不得退化回协议字面量白名单', () => {

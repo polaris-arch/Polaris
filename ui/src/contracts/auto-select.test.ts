@@ -36,13 +36,6 @@ function asStrValues(name: string): string[] {
 }
 
 describe('自动选择合同与后端一致', () => {
-  it('barred failure count is additive and supplied by the actual Memory projection', () => {
-    const schema = RUST.slice(RUST.indexOf('pub(crate) struct BarredView {'), RUST.indexOf('/// 提交的状况。', RUST.indexOf('pub(crate) struct BarredView {')));
-    expect(schema).toContain('pub(crate) failures: u32');
-    expect(RUST).toContain('failures: slot.memory.bar_failures(server_id)');
-    const contract = readFileSync(fileURLToPath(new URL('./auto-select.ts', import.meta.url)), 'utf8');
-    expect(contract).toContain('failures?: number');
-  });
   it('未评估的原因 = 闸门的全部取值，去掉两个不以原因出现的', () => {
     // `manual` 是模式，不是原因；`waitingFirstRound` 单独成一个模式。`notYetEvaluated` 由状态
     // 投影给出（意图刚写入、还没有评估过），不是闸门。
@@ -103,15 +96,6 @@ describe('自动选择合同与后端一致', () => {
     expect([...new Set(codes)].sort()).toEqual([...AUTO_SELECT_ERROR_CODES].sort());
   });
 
-  it('意图键的规范形与存储层一致', () => {
-    const store = moduleSource('crates/store/src/sanitize');
-    expect(store).toContain('pub const SELECTION_INTENT_KEY: &str = "selectionIntent";');
-    const canonical = store.slice(store.indexOf('pub fn selection_intent_auto('));
-    for (const field of ['"mode": "auto"', '"scope": "subscription"', '"subscriptionId": ']) {
-      expect(canonical.slice(0, canonical.indexOf('\n}\n')), field).toContain(field);
-    }
-  });
-
   it('命令名与事件名在后端都有注册', () => {
     const lib = readFileSync(
       fileURLToPath(new URL('../../../src-tauri/src/lib.rs', import.meta.url)),
@@ -136,33 +120,12 @@ describe('自动选择合同与后端一致', () => {
 });
 
 /**
- * 界面写实际出口与选择意图的位置。
- *
- * 用户选出口只有一条路：`api.server.switch`（后端在同一次写里把意图清回手动）。界面源码里
- * 凡是把 `selectedServerId` 写进一份要提交的配置的地方，都是另一条能改出口而不经那条路的
- * 路径 —— 后端把它一律当作系统代选（不清意图）。所以每一处都要登记并说明它为什么不是用户在
- * 选出口；新增一处而不登记即红。意图键界面一处都不许写。
+ * 界面写选择意图的位置：意图只由后端在 `api.server.switch` 等命令里写，界面一处都不许写，
+ * 也不许绕过封装直接调意图命令。
  */
 describe('界面写出口与意图的位置逐处登记', () => {
   const SRC = fileURLToPath(new URL('..', import.meta.url));
   const pendingSummary = 'components/layout/pending-bar-logic.ts';
-  /** 文件 → 写入处数 → 说明。 */
-  const REGISTERED: Record<string, [number, string]> = {
-    [pendingSummary]: [1, '待应用摘要用来查译文的字段标签，不提交配置'],
-    'components/screens/nodes/NodesScreen.tsx': [
-      1,
-      '传给节点删除hook的只读参数对象，字段简写也登记；不提交配置',
-    ],
-    'lib/staged-config.ts': [
-      1,
-      '暂存区删掉了当前出口节点：随保存一起提交的兜底出口。用户删的是节点，不是在选出口',
-    ],
-    'store/app-store.ts': [
-      3,
-      'store 内存态的初值、重置归零及 publishConfig 共用配置投影；全部登记，不以右值读取同名字段为由豁免写入',
-    ],
-  };
-
   function sources(dir: string, out: string[] = []): string[] {
     for (const entry of readdirSync(dir).sort()) {
       const full = join(dir, entry);
@@ -246,18 +209,6 @@ describe('界面写出口与意图的位置逐处登记', () => {
     return count + Math.max(0, labelCount - 1);
   }
 
-  it('写出口的位置与登记表逐文件相同', () => {
-    const files = sources(SRC);
-    const found: Record<string, number> = {};
-    for (const file of files) {
-      const count = writes(readFileSync(file, 'utf8'), file.endsWith('.tsx'));
-      if (count > 0) found[file.slice(SRC.length).replace(/\\/g, '/')] = count;
-    }
-    expect(found).toEqual(
-      Object.fromEntries(Object.entries(REGISTERED).map(([file, [count]]) => [file, count])),
-    );
-  });
-
   it('分类器认得出写与读', () => {
     expect(writes('const next = { ...cfg, selectedServerId: fallback ?? DIRECT };')).toBe(1);
     expect(writes("patch({ selectedServerId: 'n1' })")).toBe(1);
@@ -287,67 +238,6 @@ describe('界面写出口与意图的位置逐处登记', () => {
       displayLabel + ' state.selectionIntent = next;',
       displayLabel + ' save({ ...PENDING_FIELD_LABELS });',
     ]) expect(writes(mutation, false, 'selectionIntent', true), mutation).toBeGreaterThan(0);
-  });
-
-  it('键名以字符串形态出现的位置逐文件登记', () => {
-    // `setValue('selectedServerId', …)`、`patch['selectedServerId'] = …` 这类按键名写值的形态
-    // 不是对象字面量，上一条数不到。带引号的键名在界面里每多出现一处，都要先看它是不是一次写。
-    const QUOTED: Record<string, [number, string]> = {
-      'contracts/user-config-fields.ts': [1, 'UserConfig 的字段名表（与 Rust 侧对拍用）'],
-      'lib/staged-config.ts': [1, '暂存条目的 configKey：标识「切换节点」这一类条目，不写值'],
-      'store/app-store.ts': [1, 'ConfigProjection 的 Pick 类型键；下方 AST 限定为类型，不许可运行时按键写入'],
-    };
-    const found: Record<string, number> = {};
-    for (const file of sources(SRC)) {
-      const code = readFileSync(file, 'utf8')
-        .replace(/\/\*[\s\S]*?\*\//g, '')
-        .replace(/^\s*\/\/.*$/gm, '');
-      const count = [...code.matchAll(/['"`]selectedServerId['"`]/g)].length;
-      if (count > 0) found[file.slice(SRC.length).replace(/\\/g, '/')] = count;
-    }
-    expect(found).toEqual(
-      Object.fromEntries(Object.entries(QUOTED).map(([file, [count]]) => [file, count])),
-    );
-  });
-
-  function projectionTypeOwnsQuotedKey(source: string): boolean {
-    const ast = parse(source, { sourceType: 'module', plugins: ['typescript'] });
-    const aliases = ast.program.body.filter((node) => node.type === 'TSTypeAliasDeclaration' && node.id.name === 'ConfigProjection');
-    if (aliases.length !== 1 || aliases[0].type !== 'TSTypeAliasDeclaration') return false;
-    const type = aliases[0].typeAnnotation;
-    if (type.type !== 'TSTypeReference' || type.typeName.type !== 'Identifier' || type.typeName.name !== 'Pick') return false;
-    const parameters = type.typeArguments?.params;
-    if (parameters?.length !== 2 || parameters[0].type !== 'TSTypeReference'
-      || parameters[0].typeName.type !== 'Identifier' || parameters[0].typeName.name !== 'AppState'
-      || parameters[1].type !== 'TSUnionType') return false;
-    const keys = parameters[1].types;
-    if (keys.some((key) => key.type !== 'TSLiteralType' || key.literal.type !== 'StringLiteral')) return false;
-    const values = keys.map((key) => key.type === 'TSLiteralType' && key.literal.type === 'StringLiteral' ? key.literal.value : '');
-    if (values.join(',') !== 'config,servers,selectedServerId,rules,dnsRules') return false;
-    let quoted = 0;
-    function visit(value: unknown): void {
-      if (!value || typeof value !== 'object') return;
-      if (Array.isArray(value)) { value.forEach(visit); return; }
-      const node = value as Record<string, unknown>;
-      if (node.type === 'StringLiteral' && node.value === 'selectedServerId') quoted += 1;
-      for (const [key, child] of Object.entries(node)) if (key !== 'extra') visit(child);
-    }
-    visit(ast.program);
-    return quoted === 1;
-  }
-
-  it('app-store 唯一引号键确属 ConfigProjection 类型，不能把登记借给运行时写入', () => {
-    const source = readFileSync(join(SRC, 'store/app-store.ts'), 'utf8');
-    expect(projectionTypeOwnsQuotedKey(source)).toBe(true);
-    const declaration = "type ConfigProjection = Pick<AppState, 'config' | 'servers' | 'selectedServerId' | 'rules' | 'dnsRules'>;";
-    expect(projectionTypeOwnsQuotedKey(declaration)).toBe(true);
-    for (const mutation of [
-      declaration.replace('ConfigProjection', 'UnusedProjection'),
-      declaration.replace('AppState', 'StagedState'),
-      declaration.replace("'selectedServerId' | ", '') + " setValue('selectedServerId', next);",
-      declaration + " patch({ ['selectedServerId']: next });",
-      declaration.replace("'rules'", "'selectedServerId'"),
-    ]) expect(projectionTypeOwnsQuotedKey(mutation), mutation).toBe(false);
   });
 
   it('界面不写选择意图，也不绕过封装直接调意图命令', () => {

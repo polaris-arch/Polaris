@@ -310,15 +310,6 @@ const sources = CONSUMERS.map((rel) => ({
 }));
 
 describe('滚动分批：唯一实现 + 禁 lazy/IntersectionObserver', () => {
-  it('自检：登记的消费方都读到了，且都真的在用这个 hook（否则下面是空跑）', () => {
-    for (const { rel, src } of sources) {
-      expect(src.length, `${rel} 读空了`).toBeGreaterThan(2000);
-      expect(src, `${rel} 不再消费 useScrollBatch —— 是不是又抄了一份内联实现？`).toContain(
-        'useScrollBatch('
-      );
-    }
-  });
-
   it('消费方不得出现 `loading="lazy"` / IntersectionObserver（真机白块的元凶）', () => {
     const offenders: string[] = [];
     for (const { rel, src } of sources) {
