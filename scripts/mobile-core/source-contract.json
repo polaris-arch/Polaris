@@ -164,7 +164,7 @@
       "github.com/sagernet/sing-tun": {
         "version": "v0.9.7-0.20261130054406-f1dd9d4d8bb9",
         "replacementPath": "./third_party/sing-tun",
-        "replacementTree": "2fdff577a9ea1ec6cd9e29d390f30f0168396af2",
+        "replacementTree": "ae0a4c2f917d280bc78eed8633f49527f09bff36",
         "replacementFileCount": 304
       },
       "github.com/sagernet/tailscale": {
