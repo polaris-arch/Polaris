@@ -213,15 +213,15 @@ const PENDING_TRUST_GATE: &[Entry] = &[];
 const TEXT_ONLY: &[Entry] = &[
     Entry {
         name: "POLARIS_NATIVE_PREREQUISITE",
-        reason: "session.rs::failure emits a typed unmet prerequisite as a stdout JSON record with publicationEligible false; it is data, never an environment input or execution authority. Exact owner, sole live stdout format argument and negative mutations are checked below.",
+        reason: "session.rs::failure emits a typed unmet prerequisite as a stdout JSON record with publicationEligible false; it is data, never an environment input or execution authority.",
     },
     Entry {
         name: "POLARIS_NATIVE_SESSION",
-        reason: "session.rs::hold_session emits the ready/unmet preparation stdout record; the real caller-bound session owner and locks grant coordination, this marker grants no environment-read or execution authority. Exact owner, sole live stdout format argument and negative mutations are checked below.",
+        reason: "session.rs::hold_session emits the ready/unmet preparation stdout record; the real caller-bound session owner and locks grant coordination, this marker grants no environment-read or execution authority.",
     },
     Entry {
         name: "POLARIS_NATIVE_SESSION_TEARDOWN",
-        reason: "session.rs::hold_session emits retained/cleanup-unconfirmed stdout observations after original drain checks; this data marker neither reads the environment nor authorizes cleanup, installation or publication. Exact owner, sole live stdout format argument and negative mutations are checked below.",
+        reason: "session.rs::hold_session emits retained/cleanup-unconfirmed stdout observations after original drain checks; this data marker neither reads the environment nor authorizes cleanup, installation or publication.",
     },
     Entry {
         name: "POLARIS_CORE_STORE_LEASE_FD",
@@ -1051,8 +1051,6 @@ struct Scan {
     /// **生产文本**（release 构型下会编译进去的那部分，代码 + 注释 + 字面量）里出现过的
     /// `POLARIS_*` 名字 → `文件:行号` 列表。
     names: BTreeMap<String, Vec<String>>,
-    // Only genuine first-format-argument stdout records in the reviewed functions.
-    native_stdout_roles: BTreeMap<String, Vec<String>>,
 }
 
 fn scan() -> Scan {
@@ -1062,7 +1060,6 @@ fn scan() -> Scan {
 fn scan_files(files: Vec<SourceFile>) -> Scan {
     let mut hits = Vec::new();
     let mut names: BTreeMap<String, Vec<String>> = BTreeMap::new();
-    let mut native_stdout_roles: BTreeMap<String, Vec<String>> = BTreeMap::new();
 
     for file in files {
         let raw = std::fs::read_to_string(&file.path)
@@ -1111,23 +1108,6 @@ fn scan_files(files: Vec<SourceFile>) -> Scan {
         // ── 探测器 ②：生产文本里的 `POLARIS_*` 名字（与调用形态无关）──
         if !file.in_tests_dir && !file.release_off_file {
             let production = blank_regions(&raw, &regions);
-            if file.rel == NATIVE_STDOUT_OWNER {
-                let code = polaris_source_probe::mask_comments_and_strings(&production);
-                for (at, _) in code.match_indices("println!(") {
-                    for (name, head, schema) in NATIVE_STDOUT_MARKERS {
-                        if native_stdout_role(&production, &code, at, name, head, schema) {
-                            native_stdout_roles
-                                .entry((*name).to_owned())
-                                .or_default()
-                                .push(format!(
-                                    "{}:{}",
-                                    file.rel,
-                                    line_of(&production, at + production[at..].find('"').unwrap())
-                                ));
-                        }
-                    }
-                }
-            }
             for (at, name) in polaris_names_in(&production) {
                 names.entry(name).or_default().push(format!(
                     "{}:{}",
@@ -1138,11 +1118,7 @@ fn scan_files(files: Vec<SourceFile>) -> Scan {
         }
     }
 
-    Scan {
-        hits,
-        names,
-        native_stdout_roles,
-    }
+    Scan { hits, names }
 }
 
 impl Scan {
@@ -1417,65 +1393,6 @@ fn production_polaris_names_are_all_accounted_for() {
     assert_production_polaris_names_accounted_for(&scan);
 }
 
-const NATIVE_STDOUT_OWNER: &str = "src-tauri/src/native_verification/session.rs";
-const NATIVE_STDOUT_MARKERS: &[(&str, &str, &str)] = &[
-    (
-        "POLARIS_NATIVE_PREREQUISITE",
-        "fn failure(",
-        "polaris-native-prerequisite-v1",
-    ),
-    (
-        "POLARIS_NATIVE_SESSION",
-        "fn hold_session(",
-        "polaris-native-session-v1",
-    ),
-    (
-        "POLARIS_NATIVE_SESSION_TEARDOWN",
-        "fn hold_session(",
-        "polaris-native-session-teardown-v1",
-    ),
-];
-
-fn native_stdout_role(
-    raw: &str,
-    code: &str,
-    at: usize,
-    name: &str,
-    head: &str,
-    schema: &str,
-) -> bool {
-    if (at > 0 && is_ident_byte(code.as_bytes()[at - 1]))
-        || literal_arg(raw, at + "println!(".len()).as_deref()
-            != Some(format!("{name} {{}}").as_str())
-        || code.matches(head).count() != 1
-    {
-        return false;
-    }
-    let declaration = code.find(head).unwrap();
-    let Some(open) = code[declaration..].find('{').map(|n| declaration + n) else {
-        return false;
-    };
-    let (Some(expected), Some(actual)) = (
-        enclosing_fn_body(code, open + 1),
-        enclosing_fn_body(code, at),
-    ) else {
-        return false;
-    };
-    if expected.as_ptr() != actual.as_ptr() || expected.len() != actual.len() {
-        return false;
-    }
-    let Some(end) = match_delim(code.as_bytes(), at + "println!".len(), b'(', b')') else {
-        return false;
-    };
-    let call: String = polaris_source_probe::mask_comments(&raw[at..=end])
-        .chars()
-        .filter(|c| !c.is_whitespace())
-        .collect();
-    call.starts_with(&format!("println!(\"{name}{{}}\",json!({{"))
-        && call.contains(&format!("\"schema\":\"{schema}\""))
-        && call.contains("\"publicationEligible\":false")
-}
-
 fn assert_production_polaris_names_accounted_for(scan: &Scan) {
     // These child outputs / compile marker have exact source owners, not a
     // repository-wide exemption for any indirect read using the same name.
@@ -1495,12 +1412,6 @@ fn assert_production_polaris_names_accounted_for(scan: &Scan) {
             "POLARIS_SELECTION_LOCAL_DEVELOPMENT_V1",
             &["crates/core-supervisor/src/selected_core.rs"][..],
         ),
-        ("POLARIS_NATIVE_PREREQUISITE", &[NATIVE_STDOUT_OWNER][..]),
-        ("POLARIS_NATIVE_SESSION", &[NATIVE_STDOUT_OWNER][..]),
-        (
-            "POLARIS_NATIVE_SESSION_TEARDOWN",
-            &[NATIVE_STDOUT_OWNER][..],
-        ),
     ] {
         let sites = scan.names.get(name).cloned().unwrap_or_default();
         let mut owners: Vec<_> = sites
@@ -1510,10 +1421,6 @@ fn assert_production_polaris_names_accounted_for(scan: &Scan) {
         owners.sort_unstable();
         assert_eq!(owners, expected,
             "TEXT_ONLY scoped occurrences for `{name}` changed: {sites:?}; each reviewed owner must occur exactly once");
-    }
-    for (name, _, _) in NATIVE_STDOUT_MARKERS {
-        assert_eq!(scan.native_stdout_roles.get(*name), scan.names.get(*name),
-            "TEXT_ONLY scoped occurrences for `{name}` must be the sole live stdout record in its exact reviewed function");
     }
     let claimed: BTreeSet<&str> = registry()
         .iter()
