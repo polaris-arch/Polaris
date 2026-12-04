@@ -502,6 +502,7 @@ pub mod icon;
 pub mod manual_network;
 pub mod misc;
 pub(crate) mod picked_file;
+pub(crate) mod privacy_auth;
 pub mod proxy;
 pub mod rules;
 pub mod server;

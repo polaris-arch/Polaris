@@ -61,8 +61,8 @@ fn clearing_password_still_works_through_its_own_path() {
         "密码已清除（回填没把它填回来）"
     );
     assert!(
-        unlock_core(&mgr2, "anything").unwrap(),
-        "未设密码 → 自由解锁"
+        !unlock_core(&mgr2, "anything").unwrap(),
+        "未设密码 → 不放行"
     );
 }
 
@@ -132,7 +132,7 @@ fn legacy_plaintext_wiped_but_scrypt_file_untouched_on_reload() {
 }
 
 #[test]
-fn clear_password_removes_hash_and_reopens_free_unlock() {
+fn clear_password_removes_hash_and_never_unlocks_without_password() {
     let dir = temp_dir("clear");
     let mgr = ConfigManager::new(dir.clone());
     set_password_core(&mgr, "pw", false).unwrap();
@@ -141,9 +141,29 @@ fn clear_password_removes_hash_and_reopens_free_unlock() {
     set_password_core(&mgr, "", false).unwrap();
     let mgr2 = ConfigManager::new(dir.clone());
     assert!(!has_password_core(&mgr2).unwrap(), "清除后 has=false");
-    assert!(
-        unlock_core(&mgr2, "anything").unwrap(),
-        "未设密码 → 自由解锁"
+    for input in ["", "anything"] {
+        assert!(
+            !unlock_core(&mgr2, input).unwrap(),
+            "空哈希不放行：{input:?}"
+        );
+    }
+}
+
+/// R1 / R8：系统认证可用时 App 密码不能解锁（即便密码正确）；`Password` 照常校验；`None` 一律不放行。
+#[test]
+fn system_method_rejects_password_unlock() {
+    let dir = temp_dir("system-method");
+    let mgr = ConfigManager::new(dir.clone());
+    assert_eq!(password_unlock_core(&mgr, Method::None, ""), Ok(false));
+    set_password_core(&mgr, "pw", false).unwrap();
+    assert_eq!(
+        password_unlock_core(&mgr, Method::System, "pw").map_err(|(_, code)| code),
+        Err("PRIVACY_SYSTEM_AUTH_REQUIRED")
+    );
+    assert_eq!(password_unlock_core(&mgr, Method::Password, "pw"), Ok(true));
+    assert_eq!(
+        password_unlock_core(&mgr, Method::Password, "nope"),
+        Ok(false)
     );
 }
 
@@ -492,5 +512,5 @@ fn ordinary_save_and_patch_cannot_create_privacy_credentials() {
     )
     .unwrap();
     assert!(!config_has_password(&mgr.current().unwrap()));
-    assert!(unlock_core(&mgr, "").unwrap());
+    assert!(!unlock_core(&mgr, "").unwrap());
 }

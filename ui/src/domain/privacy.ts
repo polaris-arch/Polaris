@@ -8,7 +8,7 @@
  *     后端在隐私态抬日志级别是源头脱敏，此为覆盖「切换前已缓冲旧行」的显示层兜底）。
  */
 
-/** 自动隐私锁闲置阈值（原型 Settings「闲置 10 分钟」）。 */
+/** 自动隐私锁闲置阈值（原型 Settings「闲置 10 分钟」）。与 Rust `commands/config.rs` 的 `PRIVACY_IDLE_LOCK_MS` 同值，改一处须同步另一处。 */
 export const IDLE_PRIVACY_LOCK_MS = 10 * 60 * 1000;
 
 /**

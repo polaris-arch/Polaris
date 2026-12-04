@@ -176,9 +176,17 @@ export const configApi = {
 export const privacyApi = {
   // Rust privacy_set_password(_password: String) / privacy_unlock(_password: String) —— 参数袋 key = `password`
   // （**非** `plain`）。裸 { plain } 缺 required key `password` → missing-key 崩。
-  setPassword: (plain: string): Promise<{ success: boolean }> =>
-    invoke(IPC_CHANNELS.PRIVACY_SET_PASSWORD, { password: plain }),
+  // 已设密码时修改或清除须带当前密码 `current`（P-X），不对返回 PRIVACY_WRONG_PASSWORD。
+  setPassword: (plain: string, current?: string): Promise<{ success: boolean }> =>
+    invoke(IPC_CHANNELS.PRIVACY_SET_PASSWORD, { password: plain, current }),
   unlock: (plain: string): Promise<{ ok: boolean }> =>
     invoke(IPC_CHANNELS.PRIVACY_UNLOCK, { password: plain }),
   hasPassword: (): Promise<boolean> => invoke(IPC_CHANNELS.PRIVACY_HAS_PASSWORD),
+  // 后端按平台判定的解锁方式；写类命令各自重新判定，这里只用于画界面。
+  authMethod: (): Promise<{ method: 'system' | 'password' | 'none'; biometry: 'faceId' | 'touchId' | 'windowsHello' | null }> =>
+    invoke(IPC_CHANNELS.PRIVACY_AUTH_METHOD),
+  // 系统认证（解锁与开关认证共用）；reason 只是提示文字，结果由后端判定。
+  authenticate: (reason: string): Promise<{ ok: boolean }> =>
+    invoke(IPC_CHANNELS.PRIVACY_AUTHENTICATE, { reason }),
+  touch: (atMs: number): Promise<void> => invoke(IPC_CHANNELS.PRIVACY_TOUCH, { atMs }),
 };

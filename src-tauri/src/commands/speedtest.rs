@@ -2433,9 +2433,8 @@ async fn run_temp_core_speed_test(
     );
     // 隐私模式读**单一真值**（`commands::config` 的进程状态机），不另存镜像 —— 与主核经
     // `ProxyErrorEmitter::privacy_mode` 取的是同一个值（`runtime/proxy.rs:792-801`）。
-    let privacy_mode = crate::commands::config::config_get_privacy_mode(State::clone(state))
-        .data
-        .unwrap_or(false);
+    let privacy_mode =
+        crate::commands::config::PRIVACY_MODE.load(std::sync::atomic::Ordering::Relaxed);
     #[cfg(target_os = "android")]
     let temp_auth = match crate::commands::config::generate_local_api_secret() {
         Ok(password) => InboundUser {

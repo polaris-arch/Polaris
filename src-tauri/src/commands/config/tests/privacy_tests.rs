@@ -112,7 +112,33 @@ fn strip_privacy_secrets_removes_both_legacy_and_hash_keeps_rest() {
     assert_eq!(cfg["mixedPort"], json!(7890));
 }
 
-/// 契约 L141「解锁失败 sleep(300) 弱限速」：只在失败路径限速，成功/未设密码自由解锁不拖手感。
+/// 方式解析表：系统可用恒为 `System`；否则看有没有 App 密码。
+#[test]
+fn resolve_method_table() {
+    assert_eq!(resolve_method(true, true), Method::System);
+    assert_eq!(resolve_method(true, false), Method::System);
+    assert_eq!(resolve_method(false, true), Method::Password);
+    assert_eq!(resolve_method(false, false), Method::None);
+}
+
+/// 闲置判定：开关开、未锁、满阈值才上锁；移动端初值 0 使冷启动第一次判定即上锁。
+#[test]
+fn idle_lock_due_rules() {
+    let now = 1_000 * PRIVACY_IDLE_LOCK_MS;
+    assert!(idle_lock_due(true, false, now - PRIVACY_IDLE_LOCK_MS, now));
+    assert!(!idle_lock_due(
+        true,
+        false,
+        now - PRIVACY_IDLE_LOCK_MS + 1,
+        now
+    ));
+    assert!(idle_lock_due(true, false, 0, now), "冷启动（初值 0）即锁");
+    assert!(!idle_lock_due(false, false, 0, now), "开关关闭不锁");
+    assert!(!idle_lock_due(true, true, 0, now), "已锁不重复上锁");
+    assert!(!idle_lock_due(true, false, now + 1, now), "时钟回拨不下溢");
+}
+
+/// 契约 L141「解锁失败 sleep(300) 弱限速」：只在失败路径限速，成功解锁不拖手感。
 ///
 /// 打断 `apply_unlock_rate_limit` 里的 `tokio::time::sleep` 调用（或整段 if 分支）→ 第二个
 /// 断言（失败须 ≥300ms）转红。
@@ -122,7 +148,7 @@ async fn rate_limit_delays_only_on_failure() {
     apply_unlock_rate_limit(true).await;
     assert!(
         t_ok.elapsed() < std::time::Duration::from_millis(100),
-        "密码正确 / 未设密码自由解锁：不得限速"
+        "密码正确：不得限速"
     );
 
     let t_fail = std::time::Instant::now();

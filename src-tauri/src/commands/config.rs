@@ -14,7 +14,7 @@
 
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
 use polaris_config_engine::user_config::{ProxyMode, ProxyModeType};
 use polaris_store::backup::{
@@ -26,6 +26,7 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 use tauri::{AppHandle, Emitter, Manager, State};
 
+use crate::commands::privacy_auth;
 use crate::commands::subscription::invalidate_validators_on_global_ua_change;
 use crate::events::channel::{
     EVENT_CONFIG_CHANGED, EVENT_ENTER_PRIVACY_MODE, EVENT_EXIT_PRIVACY_MODE,
@@ -1599,9 +1600,53 @@ pub(crate) fn invalidate_unlock_on_exit_change<S: UnlockEventSink>(
 //     emit `EVENT_ENTER/EXIT_PRIVACY_MODE`。
 
 /// 隐私模式当前状态（进程内；重启复位——对齐前端 app-store 的 `privacyMode: false` 初值）。
-static PRIVACY_MODE: AtomicBool = AtomicBool::new(false);
+/// 日志与测速只读它的当前值，直接 `load`，不走 [`config_get_privacy_mode`] 的闲置判定。
+pub(crate) static PRIVACY_MODE: AtomicBool = AtomicBool::new(false);
 // Serializes validation, password replacement, mode transition and its event.
 static PRIVACY_TRANSITION: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+/// 最后一次用户交互的墙钟时间（Unix 毫秒），闲置上锁据此判定。移动端初值 0，冷启动第一次判定即上锁；
+/// 桌面在 setup 时写为 now（冷启动不上锁）。用 `SystemTime` 不用 `Instant`：后者在设备休眠时停表。
+pub(crate) static LAST_ACTIVE_MS: AtomicU64 = AtomicU64::new(0);
+
+/// 闲置上锁阈值，与 `ui/src/domain/privacy.ts` 的 `IDLE_PRIVACY_LOCK_MS` 同值，改一处须同步另一处。
+const PRIVACY_IDLE_LOCK_MS: u64 = 10 * 60 * 1000;
+
+/// 解锁方式，后端按平台判定；前端只用它决定界面，写类命令各自重新判定。
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+enum Method {
+    /// 系统认证可用（判据见 [`privacy_auth::available`]）。
+    System,
+    /// 系统认证不可用，但设了 App 密码。
+    Password,
+    /// 两者都没有：不上锁，也不接受任何解锁。
+    None,
+}
+
+fn resolve_method(system: bool, has_password: bool) -> Method {
+    if system {
+        Method::System
+    } else if has_password {
+        Method::Password
+    } else {
+        Method::None
+    }
+}
+
+async fn auth_method(app: &AppHandle, config: &ConfigManager) -> Result<Method, String> {
+    let system = privacy_auth::available(app).await;
+    // 系统可用时不读密码文件：残留文件损坏不该挡住系统认证（成功后 R7 会删掉它）。
+    Ok(resolve_method(
+        system,
+        !system && has_password_core(config)?,
+    ))
+}
+
+/// 闲置上锁条件（不含 `method`，调用方另判 R2）：开关已开、未锁、距最后交互满阈值。
+fn idle_lock_due(enabled: bool, locked: bool, last_active_ms: u64, now_ms: u64) -> bool {
+    enabled && !locked && now_ms.saturating_sub(last_active_ms) >= PRIVACY_IDLE_LOCK_MS
+}
 
 fn set_privacy_mode_core(
     mode: &AtomicBool,
@@ -2075,6 +2120,10 @@ fn config_has_password(cfg: &Value) -> bool {
 enum SetPasswordError {
     /// 隐私模式（锁屏）中：契约 L141「锁屏禁改/清密码」，无条件拒绝——不读写存储、不生成新盐。
     Locked,
+    /// R6：系统认证可用时不接受非空 App 密码。
+    SystemAuthAvailable,
+    /// P-X：已设密码时，修改或清除前校验的当前密码不对。
+    WrongPassword,
     /// 非锁屏态下的其它失败。
     Other(String),
 }
@@ -2124,7 +2173,7 @@ fn set_password_core(
     clear_legacy_hash_key(config).map_err(|e| SetPasswordError::Other(format!("{e}")))
 }
 
-/// `privacy:unlock` 核心：已设密码 → 仅匹配返 true；未设 → 自由解锁（true）。
+/// `privacy:unlock` 核心：已设密码 → 仅匹配返 true；未设 → false（不再有空密码放行）。
 ///
 /// 读侧优先级：**scrypt 独立文件**（新真值源）> config.json legacy SHA-256（存量未迁移）> 未设密码。
 /// legacy 分支验过后**透明升级**到 scrypt 文件（拿得到明文的唯一时机）；升级 best-effort，失败不阻断解锁
@@ -2142,7 +2191,7 @@ fn unlock_core(config: &ConfigManager, password: &str) -> Result<bool, String> {
         .and_then(Value::as_str)
         .unwrap_or("");
     if stored.is_empty() {
-        return Ok(true); // 未设密码 → 自由解锁。
+        return Ok(false); // 未设密码 → 没有可校验的凭据，不放行。
     }
     if !verify_password(stored, password) {
         return Ok(false); // 旧格式密码错——不升级、不删旧键（防锁死）。
@@ -2180,9 +2229,52 @@ fn has_password_core(config: &ConfigManager) -> Result<bool, String> {
 }
 
 /// 上游 `CONFIG_GET_PRIVACY_MODE`：隐私模式开关状态（进程内状态机实值）。
+///
+/// **读取带副作用，按此刻的时间求值**：开关已开、未锁、闲置满 [`PRIVACY_IDLE_LOCK_MS`]（后台时间计入）
+/// 且 `method ≠ None`（R2）时，先在 `PRIVACY_TRANSITION` 内上锁并广播，再返回 `true`。
+/// 水合、回前台、WebView 重建、主窗从托盘重开读到的都是判定后的值。
 #[tauri::command]
-pub fn config_get_privacy_mode(_state: State<'_, AppRuntime>) -> ApiResponse<bool> {
-    ApiResponse::ok(PRIVACY_MODE.load(Ordering::Relaxed))
+pub async fn config_get_privacy_mode(
+    app: AppHandle,
+    state: State<'_, AppRuntime>,
+) -> Result<ApiResponse<bool>, ()> {
+    let config = state.config();
+    let enabled = match config.current_snapshot() {
+        Ok(cfg) => cfg.get("autoPrivacyMode").and_then(Value::as_bool) == Some(true),
+        Err(e) => return Ok(config_store_error(e)),
+    };
+    let due = || {
+        idle_lock_due(
+            enabled,
+            PRIVACY_MODE.load(Ordering::Relaxed),
+            LAST_ACTIVE_MS.load(Ordering::Relaxed),
+            crate::runtime::subscription_scheduler::now_ms(),
+        )
+    };
+    if due() {
+        match auth_method(&app, config).await {
+            Ok(Method::None) => {}
+            Ok(_) => {
+                let Ok(_transition) = PRIVACY_TRANSITION.lock() else {
+                    return Ok(ApiResponse::err_with_code(
+                        "隐私锁状态不可用",
+                        "PRIVACY_STATE_UNAVAILABLE",
+                    ));
+                };
+                // 判定 method 期间可能已解锁并刷新了最后交互时间，临界区内再判一次。
+                if due() && set_privacy_mode_core(&PRIVACY_MODE, true, false) == Ok(true) {
+                    emit_privacy_transition(&app, true);
+                }
+            }
+            Err(e) => {
+                return Ok(ApiResponse::err_with_code(
+                    e,
+                    "PRIVACY_CREDENTIAL_UNAVAILABLE",
+                ))
+            }
+        }
+    }
+    Ok(ApiResponse::ok(PRIVACY_MODE.load(Ordering::Relaxed)))
 }
 
 /// 上游 `CONFIG_SET_PRIVACY_MODE`：切换隐私模式（进/出）+ 状态变更时 emit enter/exit 事件。
@@ -2232,31 +2324,65 @@ pub fn privacy_has_password(state: State<'_, AppRuntime>) -> ApiResponse<bool> {
 /// 锁屏门控（契约 L141）：`PRIVACY_MODE` 为 true（隐私模式/锁屏中）时无条件拒绝——改密码、清密码皆算，
 /// 返 `err_with_code(_, "PRIVACY_LOCKED")` 供前端区分。当前隐私遮罩 UI 尚未接线，此路径暂无 UI 触发
 /// （latent），但契约明确点名「不得简化」，故后端闸先落好，UI 落地时直接受益。
-#[allow(
-    clippy::needless_pass_by_value,
-    reason = "Tauri IPC command owns its deserialized payload across the call"
-)]
+///
+/// R6：系统认证可用时拒绝非空密码（`PRIVACY_SYSTEM_AUTH_AVAILABLE`）。P-X：已设密码时，修改或清除前
+/// 先校验 `current`，不对返回 `PRIVACY_WRONG_PASSWORD`，并与解锁失败同样限速。
 #[tauri::command]
-pub fn privacy_set_password(state: State<'_, AppRuntime>, password: String) -> ApiResponse<Value> {
-    let Ok(_transition) = PRIVACY_TRANSITION.lock() else {
-        return ApiResponse::err_with_code("隐私锁状态不可用", "PRIVACY_STATE_UNAVAILABLE");
+pub async fn privacy_set_password(
+    app: AppHandle,
+    state: State<'_, AppRuntime>,
+    password: String,
+    current: Option<String>,
+) -> Result<ApiResponse<Value>, ()> {
+    let config = state.config();
+    let system = !password.is_empty() && privacy_auth::available(&app).await;
+    let result = {
+        let Ok(_transition) = PRIVACY_TRANSITION.lock() else {
+            return Ok(ApiResponse::err_with_code(
+                "隐私锁状态不可用",
+                "PRIVACY_STATE_UNAVAILABLE",
+            ));
+        };
+        let locked = PRIVACY_MODE.load(Ordering::Relaxed);
+        // 锁屏态交 set_password_core 先行拒绝；R6、P-X 只在未锁时判，免得锁屏下多出一条猜密码的入口。
+        (|| {
+            if !locked {
+                if system {
+                    return Err(SetPasswordError::SystemAuthAvailable);
+                }
+                if has_password_core(config).map_err(SetPasswordError::Other)?
+                    && !unlock_core(config, current.as_deref().unwrap_or(""))
+                        .map_err(SetPasswordError::Other)?
+                {
+                    return Err(SetPasswordError::WrongPassword);
+                }
+            }
+            set_password_core(config, &password, locked)
+        })()
     };
-    let locked = PRIVACY_MODE.load(Ordering::Relaxed);
-    match set_password_core(state.config(), &password, locked) {
+    Ok(match result {
         Ok(()) => ApiResponse::ok(json!({ "success": true })),
         Err(SetPasswordError::Locked) => ApiResponse::err_with_code(
             "锁屏状态下禁止修改或清除隐私密码，请先解锁",
             "PRIVACY_LOCKED",
         ),
+        Err(SetPasswordError::SystemAuthAvailable) => ApiResponse::err_with_code(
+            "系统认证可用时不能设置 Polaris 密码",
+            "PRIVACY_SYSTEM_AUTH_AVAILABLE",
+        ),
+        Err(SetPasswordError::WrongPassword) => {
+            apply_unlock_rate_limit(false).await;
+            ApiResponse::err_with_code("当前密码不正确", "PRIVACY_WRONG_PASSWORD")
+        }
         Err(SetPasswordError::Other(e)) => ApiResponse::err(e),
-    }
+    })
 }
 
 /// 解锁失败弱限速时长（契约 L141「解锁失败 sleep(300) 弱限速」）：抑制单进程高速暴力猜密码
 /// （无限速时单进程每秒可猜上万次）。契约给定值，不额外加码。
 const UNLOCK_FAIL_DELAY_MS: u64 = 300;
 
-/// 解锁限速：`ok=false`（密码错）才延时 [`UNLOCK_FAIL_DELAY_MS`]；`ok=true`（密码对 / 未设密码自由解锁）
+/// 解锁限速：`ok=false`（密码错）才延时 [`UNLOCK_FAIL_DELAY_MS`]；`ok=true`（密码对）
 /// 不延时，不拖累正常解锁手感。
 ///
 /// 抽成独立 async helper（不接触 `ConfigManager`/`State`）只为让 300ms 限速本身可单测（`State<'_, AppRuntime>`
@@ -2267,16 +2393,32 @@ async fn apply_unlock_rate_limit(ok: bool) {
     }
 }
 
+/// R1 / R8：App 密码解锁只在 `method ≠ System` 时受理；系统认证可用时必须走 [`privacy_authenticate`]，
+/// 免得还能拿 App 密码暴力猜。`None` 时没有密码，[`unlock_core`] 恒不放行。错误带码返回 `(message, code)`。
+fn password_unlock_core(
+    config: &ConfigManager,
+    method: Method,
+    password: &str,
+) -> Result<bool, (String, &'static str)> {
+    if method == Method::System {
+        return Err((
+            "请通过系统认证解锁".to_string(),
+            "PRIVACY_SYSTEM_AUTH_REQUIRED",
+        ));
+    }
+    unlock_core(config, password).map_err(|e| (e, "PRIVACY_CREDENTIAL_UNAVAILABLE"))
+}
+
 /// `PRIVACY_UNLOCK` 验证密码并在同一后端临界区退出隐私态、广播事件，返回 `{ok:bool}`。
 ///
-/// 已设密码 → 仅哈希匹配返 `true`（scrypt 文件优先，legacy SHA-256 回退+透明升级）；未设密码 → 自由解锁
-/// （`true`，对齐「留空则任何人可解锁」）。
+/// 按 [`password_unlock_core`] 判定：已设密码 → 仅哈希匹配返 `true`（scrypt 文件优先，legacy SHA-256
+/// 回退+透明升级）；未设密码 → `false`；系统认证可用 → `PRIVACY_SYSTEM_AUTH_REQUIRED`。成功时刷新最后交互时间。
 ///
 /// 契约 L141：解锁失败经 [`apply_unlock_rate_limit`] 弱限速 300ms。`async fn` + `tokio::time::sleep`——
 /// **绝不 `std::thread::sleep`**：本 command 跑在 tauri 的 tokio executor 上，`std::thread::sleep`
 /// 会硬阻塞该 worker 线程、冻结同线程上其余并发 IPC；`tokio::time::sleep` 只让出当前 task，executor
 /// 照常调度其余任务（对齐仓内既有用法，如 `runtime/stats.rs`）。验证包含同步文件读取和 KDF，
-/// 限速前先同步跑完拿到 `ok`，`state` 借用不跨随后的 `.await`（本仓 async command 惯例，
+/// 限速前先同步跑完拿到 `ok`，临界区不跨随后的 `.await`（本仓 async command 惯例，
 /// 见 `commands/proxy::system_proxy_disable`）。
 #[tauri::command]
 pub async fn privacy_unlock(
@@ -2286,23 +2428,136 @@ pub async fn privacy_unlock(
 ) -> Result<ApiResponse<Value>, ()> {
     // tauri 硬性要求：async command 若带引用型入参（`State<'_, _>`），返回值必须是 `Result`
     // （否则宏展开报 `AsyncCommandMustReturnResult` / `'static` 借用期不够）——同 `system_proxy_disable`。
-    let result = (|| {
-        let _transition = PRIVACY_TRANSITION
-            .lock()
-            .map_err(|_| "隐私锁状态不可用".to_string())?;
-        let ok = unlock_core(state.config(), &password)?;
-        if ok && set_privacy_mode_core(&PRIVACY_MODE, false, true).map_err(str::to_string)? {
-            emit_privacy_transition(&app, false);
+    let method = match auth_method(&app, state.config()).await {
+        Ok(method) => method,
+        Err(e) => {
+            return Ok(ApiResponse::err_with_code(
+                e,
+                "PRIVACY_CREDENTIAL_UNAVAILABLE",
+            ))
         }
-        Ok::<bool, String>(ok)
+    };
+    let result = (|| {
+        let _transition = PRIVACY_TRANSITION.lock().map_err(|_| {
+            (
+                "隐私锁状态不可用".to_string(),
+                "PRIVACY_CREDENTIAL_UNAVAILABLE",
+            )
+        })?;
+        let ok = password_unlock_core(state.config(), method, &password)?;
+        if ok {
+            LAST_ACTIVE_MS.store(
+                crate::runtime::subscription_scheduler::now_ms(),
+                Ordering::Relaxed,
+            );
+            if set_privacy_mode_core(&PRIVACY_MODE, false, true) == Ok(true) {
+                emit_privacy_transition(&app, false);
+            }
+        }
+        Ok(ok)
     })();
     Ok(match result {
         Ok(ok) => {
             apply_unlock_rate_limit(ok).await;
             ApiResponse::ok(json!({ "ok": ok }))
         }
-        Err(e) => ApiResponse::err_with_code(e, "PRIVACY_CREDENTIAL_UNAVAILABLE"),
+        Err((message, code)) => ApiResponse::err_with_code(message, code),
     })
+}
+
+/// `PRIVACY_AUTH_METHOD`：返回 `{ method, biometry }`，前端据此画开关行、密码行与锁屏。
+///
+/// R3（P-R1）：已锁定而 `method` 判为 `None`（锁定期间系统凭据被移除、又没有 App 密码）时，先关闭
+/// `autoPrivacyMode` 再解锁并广播。`None` 只来自确定性信号（见 [`privacy_auth::available`]），用户取消、
+/// 认证失败不会走到这里。配置写失败则保持锁定。
+#[tauri::command]
+pub async fn privacy_auth_method(
+    app: AppHandle,
+    state: State<'_, AppRuntime>,
+) -> Result<ApiResponse<Value>, ()> {
+    let config = state.config();
+    let method = match auth_method(&app, config).await {
+        Ok(method) => method,
+        Err(e) => {
+            return Ok(ApiResponse::err_with_code(
+                e,
+                "PRIVACY_CREDENTIAL_UNAVAILABLE",
+            ))
+        }
+    };
+    if method == Method::None {
+        let Ok(_transition) = PRIVACY_TRANSITION.lock() else {
+            return Ok(ApiResponse::err_with_code(
+                "隐私锁状态不可用",
+                "PRIVACY_STATE_UNAVAILABLE",
+            ));
+        };
+        if PRIVACY_MODE.load(Ordering::Relaxed) {
+            match set_value_with_ua_invalidation(config, "autoPrivacyMode", json!(false)) {
+                Ok((_, cfg, changed)) => {
+                    if changed {
+                        broadcast_config_changed(&app, &cfg);
+                    }
+                }
+                Err(e) => return Ok(config_store_error(e)),
+            }
+            if set_privacy_mode_core(&PRIVACY_MODE, false, true) == Ok(true) {
+                emit_privacy_transition(&app, false);
+            }
+        }
+    }
+    let biometry = if method == Method::System {
+        privacy_auth::biometry(&app).await
+    } else {
+        None
+    };
+    Ok(ApiResponse::ok(
+        json!({ "method": method, "biometry": biometry }),
+    ))
+}
+
+/// `PRIVACY_AUTHENTICATE`：发起系统认证（锁屏解锁与开关认证共用）。`reason` 只是提示文字，结果由
+/// Rust 读系统 API 或插件返回值决定。成功后才在临界区内解锁、刷新最后交互时间，并删除残留的 App
+/// 密码（R7，复用 `set_password_core(config, "", false)`，删除失败只记日志，不影响本次解锁）。
+///
+/// 失败返回码：`PRIVACY_AUTH_CANCELED`（用户取消，前端不提示）、`PRIVACY_SYSTEM_AUTH_UNAVAILABLE`
+/// （确定性不可用，前端重新取 [`privacy_auth_method`]）、`PRIVACY_AUTH_FAILED`。
+#[tauri::command]
+pub async fn privacy_authenticate(
+    app: AppHandle,
+    state: State<'_, AppRuntime>,
+    reason: String,
+) -> Result<ApiResponse<Value>, ()> {
+    if let Err(e) = privacy_auth::authenticate(&app, &reason).await {
+        return Ok(ApiResponse::err_with_code("系统认证未通过", e.code()));
+    }
+    let Ok(_transition) = PRIVACY_TRANSITION.lock() else {
+        return Ok(ApiResponse::err_with_code(
+            "隐私锁状态不可用",
+            "PRIVACY_STATE_UNAVAILABLE",
+        ));
+    };
+    LAST_ACTIVE_MS.store(
+        crate::runtime::subscription_scheduler::now_ms(),
+        Ordering::Relaxed,
+    );
+    if set_privacy_mode_core(&PRIVACY_MODE, false, true) == Ok(true) {
+        emit_privacy_transition(&app, false);
+    }
+    if let Err(e) = set_password_core(state.config(), "", false) {
+        log::warn!("系统认证成功后删除 App 密码失败: {e:?}");
+    }
+    Ok(ApiResponse::ok(json!({ "ok": true })))
+}
+
+/// `PRIVACY_TOUCH`：前端上报最后交互时间。写入 `max(旧值, min(at_ms, now))`，不接受未来时间。不打日志。
+#[tauri::command]
+pub fn privacy_touch(at_ms: u64) -> ApiResponse<()> {
+    LAST_ACTIVE_MS.fetch_max(
+        at_ms.min(crate::runtime::subscription_scheduler::now_ms()),
+        Ordering::Relaxed,
+    );
+    ok_void()
 }
 
 /// 广播 event:configChanged（上游 `ipcEventEmitter.sendToAll('event:configChanged', { newValue })`）

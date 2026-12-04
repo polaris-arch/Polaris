@@ -1109,14 +1109,9 @@ impl ProxyErrorEmitter for AppHandleProxyErrorEmitter {
     }
 
     fn privacy_mode(&self) -> bool {
-        use tauri::Manager;
-        // 直接读单一真值（`commands::config` 的进程状态机），不镜像。`config_get_privacy_mode` 是普通
-        // `pub fn`（`#[tauri::command]` 只生成旁路 wrapper，不改函数本身），故可直调。
-        // `try_state`：setup 前极早期取不到 → 保守 false（同上方 `invalidate_unlock` 的取态手法）。
-        self.app
-            .try_state::<crate::runtime::AppRuntime>()
-            .and_then(|s| crate::commands::config::config_get_privacy_mode(s).data)
-            .unwrap_or(false)
+        // 直接读单一真值（`commands::config` 的进程状态机），不镜像。只取当前值，不触发
+        // `config_get_privacy_mode` 的闲置判定。setup 前该值即初值 false（保守方向）。
+        crate::commands::config::PRIVACY_MODE.load(std::sync::atomic::Ordering::Relaxed)
     }
 
     fn emit_pending_changes(&self, summary: &PendingChangesSummary) {
