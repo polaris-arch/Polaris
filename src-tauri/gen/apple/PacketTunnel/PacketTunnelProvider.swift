@@ -1324,6 +1324,7 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
                     // reservation proves Go could not have run, even if its first report exists.
                     try VpnLegacyRecoveryStore.reserve(legacy.proof, for: claim)
                     try bytes.write(to: url, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+                    vpnPostStatusNotification()
                     try VpnLegacyRecoveryStore.consume()
                 } else {
                     try report.write(to: url)

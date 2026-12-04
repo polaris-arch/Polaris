@@ -98,6 +98,7 @@ struct TunnelReport: Encodable {
 
     func write(to url: URL) throws {
         try JSONEncoder().encode(self).write(to: url, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+        vpnPostStatusNotification()
     }
 }
 

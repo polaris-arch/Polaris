@@ -47,6 +47,7 @@ private struct LoadedVpnManager {
     let existing: Bool
 }
 private struct StatusArgs: Decodable { let checkDisconnect: Bool? }
+private struct StatusEventsArgs: Decodable { let events: Channel }
 private struct ScreenOrientationArgs: Decodable { let followScreenOrientation: Bool? }
 
 private final class VpnOperation {
@@ -122,6 +123,8 @@ final class VpnPlugin: Plugin {
     private let startAdmission = VpnStartAdmission()
     private var submittedStart: VpnStartIntent?
     private var trafficReadManager: (manager: NETunnelProviderManager, owner: VpnLegacyRecoveryBinding.Identity, generation: UInt64)?
+    // NE posts status changes only to live connections; keep the last one read.
+    private var statusManager: NETunnelProviderManager?
 
     private func groupDirectory(create: Bool = false) throws -> URL {
         guard let group = Bundle.main.object(forInfoDictionaryKey: "PolarisAppGroup") as? String,
@@ -1339,10 +1342,37 @@ final class VpnPlugin: Plugin {
                     guard !completed else { return }; completed = true; deadline.cancel()
                     do { invoke.resolve(try snapshot.get()) } catch { invoke.reject(error.localizedDescription) }
                 }
-                do { self.readSnapshot(try result.get().manager, checkDisconnect: checkDisconnect, completion: finish) }
-                catch { finish(.failure(error)) }
+                do {
+                    let manager = try result.get().manager
+                    self.statusManager = manager
+                    self.readSnapshot(manager, checkDisconnect: checkDisconnect, completion: finish)
+                } catch { finish(.failure(error)) }
             }
         }
+    }
+
+    /// Wakes the Rust status cache on NE status changes, provider report writes
+    /// and foreground entry. Events carry no state; Rust rereads `status`.
+    @objc func observeStatusEvents(_ invoke: Invoke) {
+        do {
+            let events = try invoke.parseArgs(StatusEventsArgs.self).events
+            DispatchQueue.main.async {
+                for name in [Notification.Name.NEVPNStatusDidChange, UIApplication.willEnterForegroundNotification,
+                             UIScene.willEnterForegroundNotification] {
+                    _ = NotificationCenter.default.addObserver(forName: name, object: nil, queue: nil) { _ in
+                        events.send(JsonObject())
+                    }
+                }
+                if let name = vpnStatusNotificationName() {
+                    CFNotificationCenterAddObserver(CFNotificationCenterGetDarwinNotifyCenter(),
+                                                    Unmanaged.passRetained(events).toOpaque(), { _, observer, _, _, _ in
+                        guard let observer else { return }
+                        Unmanaged<Channel>.fromOpaque(observer).takeUnretainedValue().send(JsonObject())
+                    }, name.rawValue, nil, .deliverImmediately)
+                }
+                invoke.resolve()
+            }
+        } catch { invoke.reject(error.localizedDescription) }
     }
 
     private func readSnapshot(_ manager: NETunnelProviderManager?, profileExists: Bool? = nil, checkDisconnect: Bool,

@@ -134,6 +134,18 @@ struct VpnRoutePrefix: Hashable {
     }
 }
 
+/// Posted by the provider after it replaces its lifecycle report. It carries no
+/// state; the App rereads its status snapshot.
+func vpnStatusNotificationName() -> CFNotificationName? {
+    (Bundle.main.object(forInfoDictionaryKey: "PolarisAppGroup") as? String)
+        .map { CFNotificationName("\($0).vpn-status-changed" as CFString) }
+}
+
+func vpnPostStatusNotification() {
+    guard let name = vpnStatusNotificationName() else { return }
+    CFNotificationCenterPostNotification(CFNotificationCenterGetDarwinNotifyCenter(), name, nil, nil, true)
+}
+
 func vpnAppGroupStorageDirectory(in container: URL, create: Bool) throws -> URL {
     // Use the system-assigned container's physical path. Foundation may return
     // the /var alias, which cannot be opened with an all-components no-link policy.
