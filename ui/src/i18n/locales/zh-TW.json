@@ -773,7 +773,6 @@
       "autoPrivacyMode": "自動隱私鎖",
       "autoPrivacyModeDesc": "閒置 10 分鐘後鎖定介面，以系統驗證或 Polaris 密碼解鎖。不影響代理執行",
       "privacyPassword": "Polaris 密碼",
-      "privacyPasswordPlaceholder": "留空清除密碼",
       "autoConnectDesc": "還原上次的出口節點與接管方式並連線",
       "autoCheckUpdateDesc": "發現新版本時提示",
       "rememberWindowSizeDesc": "下次開啟時還原上次的視窗版面",
@@ -1945,14 +1944,16 @@
     "unlock": "解鎖",
     "enterPassword": "請輸入密碼",
     "unlockFailed": "解鎖沒能完成，請稍後再試。",
-    "passwordStatusUnknown": "尚未讀取鎖定密碼狀態。",
-    "passwordStatusFailed": "無法讀取鎖定密碼狀態，請重試。",
     "subtitleSystem": "驗證身分後解鎖。代理仍在執行。",
     "unlockWithFaceId": "使用 Face ID 解鎖",
     "unlockWithTouchId": "使用 Touch ID 解鎖",
     "authReasonUnlock": "驗證身分以解鎖 Polaris",
     "authReasonToggle": "驗證身分以變更隱私鎖設定",
-    "credentialRemoved": "鎖定畫面憑證已被移除。重新設定系統鎖定畫面後即可解鎖。"
+    "credentialRemoved": "鎖定畫面憑證已被移除。重新設定系統鎖定畫面後即可解鎖。",
+    "unlockWithHello": "使用 Windows Hello 解鎖",
+    "useSystemAuth": "改用系統驗證",
+    "systemAuthUnavailable": "系統驗證暫時無法使用，請輸入 Polaris 密碼解鎖。",
+    "systemAuthEnvironment": "系統驗證暫時無法使用。請重新登入，或啟動系統驗證代理程式後再試。"
   },
   "appAdd": {
     "catCustom": "自訂…",

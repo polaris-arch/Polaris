@@ -3,8 +3,16 @@
  *
  * 两块：
  *  1. 启动：开机自启 / 静默启动 / 自动连接 / 启动时检查更新
- *  2. 隐私与安全：自动隐私锁（autoPrivacyMode）+ 锁屏密码（仅隐私锁开启时显示，契约 L111）
- *     + 关闭日志写盘（disableLogFile，隐私 / 省盘）
+ *  2. 隐私与安全：自动隐私锁（autoPrivacyMode）+ Polaris 密码 + 立即锁定 + 关闭日志写盘（disableLogFile，隐私 / 省盘）
+ *
+ * 隐私锁这几行与移动端 `mobile/settings/GeneralPage.tsx` 同一结构（隐私锁升级设计 §6.1，按 §1.3 K1 更正），
+ * 判定与认证共用 `mobile/privacy-lock.ts`：
+ *  · 开关：打开、关闭都先认证（J2）。没有 Polaris 密码时，打开前先展开密码设置（输入两次），保存后系统认证
+ *    可用就再做一次系统认证，再打开（R4）。有密码时，系统认证可用走系统认证，不可用在本行展开当前密码确认；
+ *    用户取消不提示，认证失败落在本行红字上；
+ *  · Polaris 密码行：开关开着就显示；只提供设置与修改，不提供清除；修改先填当前密码（P-X）；
+ *  · 「未生效」提示：开关开着而没有密码（旧版升级上来的用户），后端不上锁（R2）；
+ *  · 立即锁定：开关开着且不是确认没有密码，走 `lockPrivacyNow`（只进不出），失败落本行红字。
  *
  * 「更新与测速」（mainSessionViaProxy + speedTestUrl）上一批曾临时寄放在本页，现已按契约归位到
  * `SettingsNetwork`。
@@ -15,6 +23,16 @@ import { useTranslation } from 'react-i18next';
 import type { UserConfig } from '@/contracts/types';
 import { autoStartApi, privacyApi } from '@/ipc/api-client';
 import { toast } from '@/lib/error-handler';
+import {
+  errorCode,
+  lockPrivacyNow,
+  privacySettingsRows,
+  submitPrivacyUnlock,
+  submitSystemUnlock,
+  unlockOutcomeMessageKey,
+  type PrivacyAuth,
+  type UnlockOutcome,
+} from '@/mobile/privacy-lock';
 import { Phead, SetBlock, SetRow, Switch, Button, TextInput } from './Primitives';
 import { autoCheckUpdateChecked, changeAutoStart } from './settings-logic';
 
@@ -61,21 +79,36 @@ export default function SettingsGeneral({ config, update }: SettingsGeneralProps
     void readAutoStart();
     return () => { alive.current = false; };
   }, []);
-  // 内联密码编辑器（替代简陋 window.prompt）：editing=展开输入行，pwDraft=草稿，pwErr=错误行，saving=提交中。
+  // 内联密码编辑器（替代简陋 window.prompt）：editing=展开输入行，pwCurrent/pwDraft/pwRepeat=当前、新、再次输入，
+  // pwErr=错误行，saving=提交中。
   const [editing, setEditing] = useState(false);
   const [pwDraft, setPwDraft] = useState('');
   const [pwErr, setPwErr] = useState('');
   const [saving, setSaving] = useState(false);
+  const [pwCurrent, setPwCurrent] = useState('');
+  const [pwRepeat, setPwRepeat] = useState('');
+  /** 后端判定的解锁方式，与「有没有密码」一次读齐；只决定开关用什么认证。 */
+  const [auth, setAuth] = useState<PrivacyAuth | null>(null);
+  /** 没有 Polaris 密码时拨开开关：先展开密码设置，保存后再打开（R4，§1.3 K1）。 */
+  const [enabling, setEnabling] = useState(false);
+  /** 等当前密码确认的目标开关值（系统认证不可用时改开关要先校验，R4 / R5）。 */
+  const [pendingToggle, setPendingToggle] = useState<boolean | null>(null);
+  const [toggleDraft, setToggleDraft] = useState('');
+  const [privacyErr, setPrivacyErr] = useState('');
+  const [lockErr, setLockErr] = useState('');
+  const rows = privacySettingsRows(!!config.autoPrivacyMode, hasPassword, enabling);
 
   async function readPassword() {
     const serial = ++passwordReadSerial.current;
     setHasPassword(null);
     setPasswordReadFailed(false);
     try {
-      const value = await privacyApi.hasPassword();
+      const [value, method] = await Promise.all([privacyApi.hasPassword(), privacyApi.authMethod()]);
       if (alive.current && serial === passwordReadSerial.current) {
-        if (typeof value === 'boolean') setHasPassword(value);
-        else setPasswordReadFailed(true);
+        if (typeof value === 'boolean' && method) {
+          setHasPassword(value);
+          setAuth(method);
+        } else setPasswordReadFailed(true);
       }
     } catch (error) {
       if (alive.current && serial === passwordReadSerial.current) setPasswordReadFailed(true);
@@ -108,32 +141,114 @@ export default function SettingsGeneral({ config, update }: SettingsGeneralProps
 
   function openPwEditor() {
     if (hasPassword === null) return;
+    setPwCurrent('');
     setPwDraft('');
+    setPwRepeat('');
     setPwErr('');
     setEditing(true);
   }
 
-  // 保存锁屏密码：留空 = 清除（对齐后端 set_password_core：空串 remove hash）。调 privacy_set_password。
-  // 后端锁屏中拒改（PRIVACY_LOCKED），但 Settings 只在未锁时可达，此路径正常不触发；仍捕获兜底显错。
+  function closePwEditor() {
+    setEditing(false);
+    setEnabling(false);
+    setPwCurrent('');
+    setPwDraft('');
+    setPwRepeat('');
+  }
+
+  /** 认证结局 → 开关行：通过才把开关写成 `next`；方式变了就重读；取消不提示，其余落本行红字。 */
+  const settleToggle = (next: boolean) => (outcome: UnlockOutcome): void => {
+    if (outcome === 'unlocked') {
+      setPendingToggle(null);
+      setToggleDraft('');
+      // 关掉隐私锁时一并收起密码编辑器：密码行随之卸载，留着 editing=true 会让下次开启时直接弹出输入框。
+      if (!next) closePwEditor();
+      void update({ autoPrivacyMode: next });
+      return;
+    }
+    if (outcome === 'method-changed') {
+      setPendingToggle(null);
+      void readPassword();
+    }
+    if (outcome === 'rejected') setToggleDraft('');
+    const key = unlockOutcomeMessageKey(outcome);
+    setPrivacyErr(key === null ? '' : t(key));
+  };
+
+  function togglePrivacy(next: boolean) {
+    if (auth === null || hasPassword === null) return;
+    setPrivacyErr('');
+    if (next && !hasPassword) {
+      setEnabling(true);
+      openPwEditor();
+    } else if (auth.method === 'system') {
+      void submitSystemUnlock(t('privacy.authReasonToggle'), settleToggle(next));
+    } else if (hasPassword) {
+      setToggleDraft('');
+      setPendingToggle(next);
+    } else {
+      void update({ autoPrivacyMode: false });
+    }
+  }
+
+  function confirmToggle() {
+    if (pendingToggle !== null) void submitPrivacyUnlock(toggleDraft, settleToggle(pendingToggle));
+  }
+
+  // 保存 Polaris 密码：开启隐私锁必须有密码兜底（§1.3 K1），只设置与修改、不清除；新密码输入两次，
+  // 已有密码时带上当前密码（P-X），不对时后端返回 PRIVACY_WRONG_PASSWORD。按 R4 先设密码再打开时，
+  // 保存后系统认证可用就再做一次系统认证，否则直接打开。
   async function savePassword() {
     if (saving || hasPassword === null) return;
+    const local = pwDraft.length === 0 ? 'privacy.enterPassword'
+      : pwDraft !== pwRepeat ? 'settings.general.privacyPasswordMismatch'
+      : null;
+    if (local !== null) {
+      setPwErr(t(local));
+      return;
+    }
     setSaving(true);
     setPwErr('');
     try {
-      const r = await privacyApi.setPassword(pwDraft);
-      if (r.success) {
-        setHasPassword(pwDraft.length > 0);
-        setEditing(false);
-        setPwDraft('');
+      const r = await privacyApi.setPassword(pwDraft, hasPassword ? pwCurrent : undefined);
+      if (!r.success) {
+        setPwErr(t('common.saveFailed'));
+        return;
       }
+      setHasPassword(true);
+      const enable = enabling;
+      closePwEditor();
+      if (!enable) return;
+      if (auth?.method === 'system') void submitSystemUnlock(t('privacy.authReasonToggle'), settleToggle(true));
+      else void update({ autoPrivacyMode: true });
     } catch (e) {
       // 后端拒绝细节不进入密码设置 DOM；日志保留它供导出诊断排查。
       console.error('[SettingsGeneral] save privacy password failed:', e);
-      setPwErr(t('common.saveFailed'));
+      setPwErr(errorCode(e) === 'PRIVACY_WRONG_PASSWORD' ? t('privacy.wrongPassword') : t('common.saveFailed'));
     } finally {
       setSaving(false);
     }
   }
+
+  const errLine = (text: string) => (
+    <div role="alert" style={{ fontSize: 11.5, color: 'hsl(var(--err))' }}>{text}</div>
+  );
+  const pwField = (value: string, onChange: (next: string) => void, labelKey: string, autoFocus = false) => (
+    <TextInput
+      type="password"
+      autoComplete="new-password"
+      placeholder={t(labelKey)}
+      aria-label={t(labelKey)}
+      value={value}
+      disabled={saving}
+      autoFocus={autoFocus}
+      onChange={(e) => onChange(e.currentTarget.value)}
+      onKeyDown={(e) => {
+        if (e.key === 'Enter') void savePassword();
+        if (e.key === 'Escape') closePwEditor();
+      }}
+    />
+  );
 
   return (
     <section className="screen" data-sec="general">
@@ -193,22 +308,52 @@ export default function SettingsGeneral({ config, update }: SettingsGeneralProps
         <SetRow
           label={t('settings.general.autoPrivacyMode')}
           tip={t('settings.general.autoPrivacyModeDesc')}
+          desc={privacyErr ? errLine(privacyErr)
+            : rows.needsCredential ? t('settings.general.privacyNeedsCredential') : undefined}
+          align={pendingToggle !== null ? 'start' : undefined}
+          ctrlStyle={{ display: 'flex', gap: 6, alignItems: 'center' }}
         >
-          <Switch
-            checked={!!config.autoPrivacyMode}
-            onChange={(v) => {
-              // 关掉隐私锁时一并收起密码编辑器：下面那行会随之卸载，留着 editing=true 会让下次
-              // 开启隐私锁时直接弹出一个用户没点过的输入框。
-              if (!v) setEditing(false);
-              void update({ autoPrivacyMode: v });
-            }}
-          />
+          {pendingToggle === null ? (
+            <>
+              {passwordReadFailed && !rows.password && (
+                <Button variant="ghost" size="sm" onClick={() => void readPassword()}>
+                  <span>{t('common.retry')}</span>
+                </Button>
+              )}
+              <Switch
+                checked={!!config.autoPrivacyMode}
+                disabled={auth === null || hasPassword === null}
+                onChange={togglePrivacy}
+              />
+            </>
+          ) : (
+            <div style={{ display: 'flex', gap: 6, width: 240 }}>
+              <TextInput
+                type="password"
+                autoComplete="current-password"
+                placeholder={t('settings.general.privacyPasswordCurrent')}
+                aria-label={t('settings.general.privacyPasswordCurrent')}
+                value={toggleDraft}
+                autoFocus
+                onChange={(e) => setToggleDraft(e.currentTarget.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') confirmToggle();
+                  if (e.key === 'Escape') setPendingToggle(null);
+                }}
+                style={{ flex: 1, minWidth: 0 }}
+              />
+              <Button variant="flow" size="sm" onClick={confirmToggle}>
+                <span>{t('common.confirm')}</span>
+              </Button>
+              <Button variant="ghost" size="sm" onClick={() => setPendingToggle(null)}>
+                <span>{t('common.cancel')}</span>
+              </Button>
+            </div>
+          )}
         </SetRow>
-        {/* 锁屏密码：内联编辑器（替代 window.prompt）。收起态显状态文案 + 设置/修改按钮；
-            展开态显密码输入 + 保存/取消（留空清除，对齐后端 set_password_core）。
-            契约 L111：**仅 autoPrivacyMode 开启时显示**（上游 general-settings.tsx:166 同）——
-            隐私锁关闭时密码不参与任何判定，恒显只会让人以为设了密码就有保护。 */}
-        {config.autoPrivacyMode && (
+        {/* Polaris 密码：内联编辑器（替代 window.prompt）。开关开着，或正按 R4 先设密码再打开时显示；
+            隐私锁关闭时密码不参与任何判定，恒显只会让人以为设了密码就有保护（契约 L111）。 */}
+        {rows.password && (
           <SetRow
             label={t('settings.general.privacyPassword')}
             desc={
@@ -224,31 +369,18 @@ export default function SettingsGeneral({ config, update }: SettingsGeneralProps
           >
             {editing ? (
               <div style={{ display: 'flex', flexDirection: 'column', gap: 6, width: 240 }}>
+                {hasPassword && pwField(pwCurrent, setPwCurrent, 'settings.general.privacyPasswordCurrent', true)}
+                {pwField(pwDraft, setPwDraft, 'settings.general.privacyPasswordNew', !hasPassword)}
+                {pwField(pwRepeat, setPwRepeat, 'settings.general.privacyPasswordRepeat')}
                 <div style={{ display: 'flex', gap: 6 }}>
-                  <TextInput
-                    type="password"
-                    autoComplete="new-password"
-                    placeholder={t('settings.general.privacyPasswordPlaceholder')}
-                    value={pwDraft}
-                    disabled={saving}
-                    autoFocus
-                    onChange={(e) => setPwDraft(e.currentTarget.value)}
-                    onKeyDown={(e) => {
-                      if (e.key === 'Enter') void savePassword();
-                      if (e.key === 'Escape') setEditing(false);
-                    }}
-                    style={{ flex: 1, minWidth: 0 }}
-                  />
                   <Button variant="flow" size="sm" disabled={saving} onClick={() => void savePassword()}>
                     <span>{t('common.save')}</span>
                   </Button>
-                  <Button variant="ghost" size="sm" disabled={saving} onClick={() => setEditing(false)}>
+                  <Button variant="ghost" size="sm" disabled={saving} onClick={closePwEditor}>
                     <span>{t('common.cancel')}</span>
                   </Button>
                 </div>
-                {pwErr && (
-                  <div style={{ fontSize: 11.5, color: 'hsl(var(--err))' }}>{pwErr}</div>
-                )}
+                {pwErr && errLine(pwErr)}
               </div>
             ) : (
               <div style={{ display: 'flex', gap: 6 }}>
@@ -264,6 +396,21 @@ export default function SettingsGeneral({ config, update }: SettingsGeneralProps
                 </Button>}
               </div>
             )}
+          </SetRow>
+        )}
+        {rows.lockNow && (
+          <SetRow
+            label={<span aria-hidden="true">{t('settings.general.lockNow')}</span>}
+            desc={lockErr ? errLine(lockErr) : undefined}
+          >
+            <Button size="sm" onClick={() => {
+              setLockErr('');
+              void lockPrivacyNow((failure) => {
+                setLockErr(failure === null ? '' : t('mobileSettings.general.privacyLockFailed'));
+              });
+            }}>
+              <span>{t('settings.general.lockNow')}</span>
+            </Button>
           </SetRow>
         )}
         {/* 关闭日志写盘 → sing-box log.disabled（builder/log.rs:37,51；运行中保存由

@@ -773,7 +773,6 @@
       "autoPrivacyMode": "Auto Privacy Lock",
       "autoPrivacyModeDesc": "Locks the window after 10 idle minutes; unlock with system verification or your Polaris password. The proxy keeps running",
       "privacyPassword": "Polaris Password",
-      "privacyPasswordPlaceholder": "Leave empty to clear the password",
       "autoConnectDesc": "Restore the last exit node and takeover mode, then connect",
       "autoCheckUpdateDesc": "Notify when a new version is found",
       "rememberWindowSizeDesc": "Restore the last window layout the next time you open it",
@@ -1945,14 +1944,16 @@
     "unlock": "Unlock",
     "enterPassword": "Enter a password",
     "unlockFailed": "The unlock attempt could not be completed. Try again.",
-    "passwordStatusUnknown": "The lock password status has not been read yet.",
-    "passwordStatusFailed": "Could not read the lock password status. Please retry.",
     "subtitleSystem": "Verify your identity to unlock. The proxy keeps running.",
     "unlockWithFaceId": "Unlock with Face ID",
     "unlockWithTouchId": "Unlock with Touch ID",
     "authReasonUnlock": "Verify your identity to unlock Polaris",
     "authReasonToggle": "Verify your identity to change the privacy lock",
-    "credentialRemoved": "The screen lock was removed. Set up the system screen lock again to unlock."
+    "credentialRemoved": "The screen lock was removed. Set up the system screen lock again to unlock.",
+    "unlockWithHello": "Unlock with Windows Hello",
+    "useSystemAuth": "Use System Verification Instead",
+    "systemAuthUnavailable": "System verification is unavailable right now. Enter your Polaris password to unlock.",
+    "systemAuthEnvironment": "System verification is unavailable right now. Sign in again, or start the system authentication agent and try again."
   },
   "appAdd": {
     "catCustom": "Custom…",

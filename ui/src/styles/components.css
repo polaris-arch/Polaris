@@ -1032,7 +1032,7 @@ button.info-i[data-tip-activate]{ width:24px; height:24px; padding:0; cursor:poi
 /* ══════════ OVERLAYS：privacy lock（原型 L1173-1185）══════════ */
 .overlay{ position:absolute; inset:0; z-index:100; display:flex; align-items:center; justify-content:center; }
 .overlay[hidden],.modal[hidden],.float-win[hidden],.tray-menu[hidden]{ display:none; }
-#lock-overlay{ background:hsl(var(--shadow)/0.5); backdrop-filter:blur(14px) saturate(1.1); flex-direction:column; }
+#lock-overlay{ background:hsl(var(--bg)); flex-direction:column; }
 .lock-box{ text-align:center; }
 .lock-mk{ width:64px; height:64px; margin:0 auto 18px; border-radius:16px; display:grid; place-items:center;
   background:hsl(var(--logo-tile)); border:1px solid hsl(var(--logo-tile-bd)); box-shadow:0 10px 28px -12px hsl(var(--shadow)/0.34); }

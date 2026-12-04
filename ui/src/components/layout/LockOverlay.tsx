@@ -1,36 +1,55 @@
 /**
- * 隐私锁全屏遮罩 —— 1:1 移植原型 `#lock-overlay`（L2473-2485）。
+ * 隐私锁全屏遮罩 —— 1:1 移植原型 `#lock-overlay`（L2473-2485）；2026-12 按隐私锁升级设计 C5 改为三种形态。
  *
- * `privacyMode === true` 时铺满 `.win` 卡片（`#lock-overlay` id 选择器带 blur backdrop），
- * 品牌星 + 「Polaris 已锁定」+ 密码框 + 解锁按钮 + 错误行。挂 AppShell（主窗唯一 chrome 容器）。
+ * `privacyMode === true` 时以原生 top-layer `<dialog>` 铺满窗口，不透明实底（§6.3：半透明加模糊仍能看出
+ * 底下的布局和颜色）。挂 AppShell（主窗唯一 chrome 容器），遮罩后面的内容另加 `inert`（§8 第 12 条）。
  *
- * # 解锁链（后端 ground-truth，非信 brief）
- * `privacy_unlock` 只校验密码返 `{ok}`，**不翻转 PRIVACY_MODE、也不 emit exit**（config.rs:424-438 实证）。
- * 故 ok:true 后必须显式 `config_set_privacy_mode(false)` 才真正退出隐私态 → 后端 emit exitPrivacyMode
- * → App 全局订阅 `setPrivacyMode(false)` → 本遮罩卸载。**单一收敛点走事件**，不在此手改 store（对齐
- * proxyStarted/configChanged 的收敛范式：本窗与托盘/idle 触发的启停都靠后端事件归一）。
+ * # 三种形态（§6.2，按后端判定的 `method`）
+ *  · `system` —— 一个主按钮，文字写明认证方式（触控 ID / Windows Hello，拿不准写「解锁」）。遮罩出现且
+ *    窗口有焦点时自动弹一次系统认证；取消后不再自动弹，按钮仍可手动点。
+ *  · `password` —— Polaris 密码框 + 解锁按钮。系统认证暂不可用（如 Linux 认证代理一度缺失）时后端判成
+ *    这一形态，系统认证状态只在再次发起认证时重探，所以另给一个次要入口「改用系统验证」（M1）。
+ *  · `none` —— 锁定期间凭据被移除（R3）。只显示说明。
  *
- * 未设密码（hasPassword=false）：空密码 attempt='unlock' → 后端 unlock_core 空 hash 恒 ok → 自由解锁。
- * 失败：后端 `apply_unlock_rate_limit` sleep(300ms) 弱限速，await 期间禁用按钮/输入防连点暴力。
+ * # 解锁链（后端 ground-truth）
+ * 退出隐私态只有两个出口，都在后端：`privacy_authenticate` 系统认证成功、`privacy_unlock` 校验密码通过。
+ * 后端在临界区内解锁并 emit exitPrivacyMode → App 全局订阅 `setPrivacyMode(false)` → 本遮罩卸载。
+ * 本组件不调 `setPrivacyMode(false)`，也不手改 store。认证与结局判定与移动端共用 `mobile/privacy-lock.ts`。
+ *
+ * # 冷启动
+ * store 的 `privacyMode` 初值为 `true`（fail-closed，首帧即显示锁屏），水合读到真值前本遮罩就已出现。
+ * 自动弹系统认证前先向后端确认确实已锁，免得开关关着时每次启动都弹一次认证。
  */
 
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useAppStore } from '@/store/app-store';
 import { api } from '@/ipc';
-import { resolveUnlockAttempt } from '@/domain/privacy';
 import { useDialogTopLayerStore } from '@/components/dialogs/dialog-top-layer';
+import {
+  errorCode,
+  submitPrivacyUnlock,
+  submitSystemUnlock,
+  systemUnlockLabelKey,
+  unlockOutcomeMessageKey,
+  type PrivacyAuth,
+  type UnlockOutcome,
+} from '@/mobile/privacy-lock';
 
 export default function LockOverlay() {
   const { t } = useTranslation();
   const privacyMode = useAppStore((s) => s.privacyMode);
+  const [auth, setAuth] = useState<PrivacyAuth | null>(null);
+  /** 读解锁方式失败时的提示键；非 `null` 时显示重试。 */
+  const [authError, setAuthError] = useState<string | null>(null);
+  const [authAttempt, setAuthAttempt] = useState(0);
   const [pw, setPw] = useState('');
-  const [hasPassword, setHasPassword] = useState<boolean | null>(null);
-  const [passwordRead, setPasswordRead] = useState(0);
-  const [err, setErr] = useState('');
+  const [message, setMessage] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const disabled = busy || hasPassword === null;
-  const inputRef = useRef<HTMLInputElement>(null);
+  const busyRef = useRef(false);
+  /** 本次锁定是否已自动弹过系统认证（§6.2：至多一次）。 */
+  const promptedRef = useRef(false);
+  const primaryRef = useRef<HTMLButtonElement | HTMLInputElement | null>(null);
   const dialogRef = useRef<HTMLDialogElement>(null);
 
   useLayoutEffect(() => {
@@ -44,50 +63,95 @@ export default function LockOverlay() {
     };
   }, [privacyMode]);
 
-  // 进入锁定态：查是否设了密码（决定空密码放行）+ 复位输入/错误 + 聚焦密码框（对齐原型 openLock）。
+  // 进入或退出锁定态：复位输入、提示与「已自动弹过」。
   useEffect(() => {
-    setHasPassword(null);
     setPw('');
-    setErr('');
+    setMessage(null);
+    promptedRef.current = false;
+  }, [privacyMode]);
+
+  // 锁定期间读解锁方式；认证返回「方式变了」或点重试时重读（authAttempt）。
+  useEffect(() => {
+    setAuth(null);
+    setAuthError(null);
     if (!privacyMode) return;
     let cancelled = false;
-    void api.privacy
-      .hasPassword()
-      .then((value) => { if (!cancelled) setHasPassword(value); })
-      .catch(() => { if (!cancelled) setErr(t('privacy.passwordStatusFailed')); });
+    void api.privacy.authMethod().then(
+      (value) => { if (!cancelled) setAuth(value); },
+      (err: unknown) => {
+        if (cancelled) return;
+        // K2：没有 Polaris 密码、系统认证又因环境暂不可用（认证代理缺失）时保持锁定，提示怎么恢复。
+        const code = errorCode(err);
+        console.error('[privacy] 读隐私锁解锁方式失败:', code);
+        setAuthError(code === 'PRIVACY_SYSTEM_AUTH_ENVIRONMENT' ? 'privacy.systemAuthEnvironment' : 'privacy.unlockFailed');
+      },
+    );
     return () => { cancelled = true; };
-  }, [privacyMode, passwordRead, t]);
+  }, [privacyMode, authAttempt]);
 
-  useLayoutEffect(() => {
-    if (privacyMode && !disabled) inputRef.current?.focus();
-  }, [privacyMode, disabled]);
+  /** 同一时刻只允许一次认证在途（`busy` 是状态，闭包里读不到最新值，故另用 ref）。 */
+  const begin = useCallback((): boolean => {
+    if (busyRef.current) return false;
+    busyRef.current = true;
+    setBusy(true);
+    setMessage(null);
+    return true;
+  }, []);
 
-  const submit = useCallback(async () => {
-    if (busy || hasPassword === null) return;
-    if (resolveUnlockAttempt(hasPassword, pw) === 'require-input') {
-      setErr(t('privacy.enterPassword'));
-      inputRef.current?.focus();
+  /** `fallback`：从密码形态点「改用系统验证」发起；那时「方式变了」说明系统认证仍不可用，要说出来。 */
+  const settle = useCallback((outcome: UnlockOutcome, fallback = false): void => {
+    busyRef.current = false;
+    setBusy(false);
+    if (outcome === 'method-changed') {
+      setMessage(fallback ? 'privacy.systemAuthUnavailable' : null);
+      setAuthAttempt((attempt) => attempt + 1);
       return;
     }
-    setBusy(true);
-    setErr('');
-    try {
-      const r = await api.privacy.unlock(pw); // 失败：后端弱限速 sleep(300ms)
-      if (r.ok) {
-        // 真正退出隐私态 → emit exitPrivacyMode → App 订阅卸载本遮罩（不在此手改 store）。
-        await api.config.setPrivacyMode(false);
-      } else {
-        setErr(t('privacy.wrongPassword'));
-        setPw('');
-      }
-    } catch {
-      setErr(t('privacy.wrongPassword'));
-    } finally {
-      setBusy(false);
-    }
-  }, [busy, hasPassword, pw, t]);
+    setMessage(unlockOutcomeMessageKey(outcome));
+    if (outcome === 'rejected') setPw('');
+  }, []);
+
+  const systemUnlock = useCallback((fallback = false): void => {
+    if (begin()) void submitSystemUnlock(t('privacy.authReasonUnlock'), (outcome) => settle(outcome, fallback));
+  }, [begin, settle, t]);
+
+  const submitPassword = (): void => {
+    if (begin()) void submitPrivacyUnlock(pw, (outcome) => settle(outcome));
+  };
+
+  // 形态确定或一次认证结束后把焦点移到主控件（§8 第 11、12 条）：密码形态进密码框，系统形态落在主按钮上，
+  // Return 触发；读屏随之播报。认证在途时控件是禁用的，等 busy 落下再聚焦。
+  useLayoutEffect(() => {
+    if (privacyMode && !busy && (auth !== null || authError !== null)) primaryRef.current?.focus();
+  }, [privacyMode, busy, auth, authError]);
+
+  // system 形态：遮罩出现且窗口有焦点时自动弹一次；没有焦点就等第一次获得焦点。
+  useEffect(() => {
+    if (!privacyMode || auth?.method !== 'system') return undefined;
+    let cancelled = false;
+    const autoPrompt = (): void => {
+      if (promptedRef.current || !document.hasFocus()) return;
+      promptedRef.current = true;
+      void api.config.getPrivacyMode().then(
+        (locked) => { if (locked && !cancelled) systemUnlock(); },
+        (err: unknown) => console.error('[privacy] 自动认证前读隐私态失败:', errorCode(err)),
+      );
+    };
+    autoPrompt();
+    window.addEventListener('focus', autoPrompt);
+    return () => {
+      cancelled = true;
+      window.removeEventListener('focus', autoPrompt);
+    };
+  }, [privacyMode, auth, systemUnlock]);
 
   if (!privacyMode) return null;
+
+  const method = auth?.method ?? null;
+  const subtitleKey = method === 'password' ? 'privacy.subtitle'
+    : method === 'none' ? 'privacy.credentialRemoved'
+    : 'privacy.subtitleSystem';
+  const shownMessage = authError ?? message;
 
   return (
     <dialog ref={dialogRef} className="overlay" id="lock-overlay" aria-label={t('privacy.title')}
@@ -101,44 +165,61 @@ export default function LockOverlay() {
           </svg>
         </div>
         <h3>{t('privacy.title')}</h3>
-        <p>{t('privacy.subtitle')}</p>
-        <div className="lock-field">
-          <input
-            ref={inputRef}
-            className="input"
-            id="lock-pw"
-            type="password"
-            placeholder="••••••••"
-            autoComplete="off"
-            value={pw}
-            disabled={disabled}
-            onChange={(e) => setPw(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter') void submit();
-            }}
-          />
-          <button className="btn flow" disabled={disabled} onClick={() => void submit()}>
+        <p>{t(subtitleKey)}</p>
+        {method === 'system' && auth !== null && (
+          <button ref={primaryRef as RefObject<HTMLButtonElement | null>} id="lock-submit"
+            className="btn flow" disabled={busy} onClick={() => systemUnlock()}>
             {busy ? (
               <span className="spinner spin-inline" role="status" aria-label={t('common.loading')} />
             ) : (
-              <span>{t('privacy.unlock')}</span>
+              <span>{t(systemUnlockLabelKey(auth.biometry))}</span>
             )}
           </button>
-        </div>
+        )}
+        {method === 'password' && (
+          <div className="lock-field">
+            <input
+              ref={primaryRef as RefObject<HTMLInputElement | null>}
+              className="input"
+              id="lock-pw"
+              type="password"
+              placeholder="••••••••"
+              aria-label={t('settings.general.privacyPassword')}
+              autoComplete="off"
+              value={pw}
+              disabled={busy}
+              onChange={(e) => setPw(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') submitPassword();
+              }}
+            />
+            <button id="lock-submit" className="btn flow" disabled={busy} onClick={submitPassword}>
+              {busy ? (
+                <span className="spinner spin-inline" role="status" aria-label={t('common.loading')} />
+              ) : (
+                <span>{t('privacy.unlock')}</span>
+              )}
+            </button>
+          </div>
+        )}
         <div
           id="lock-err"
           role="alert"
-          style={{ fontSize: '11.5px', color: 'hsl(var(--err))', marginTop: 10, height: 14 }}
+          style={{ fontSize: '11.5px', color: 'hsl(var(--err))', marginTop: 10, minHeight: 14 }}
         >
-          {err}
+          {shownMessage === null ? '' : t(shownMessage)}
         </div>
-        {hasPassword === null && (err ? (
-          <button className="btn ghost" onClick={() => setPasswordRead((value) => value + 1)}>
+        {method === 'password' && (
+          <button className="btn ghost" disabled={busy} onClick={() => systemUnlock(true)}>
+            {t('privacy.useSystemAuth')}
+          </button>
+        )}
+        {authError !== null && (
+          <button ref={primaryRef as RefObject<HTMLButtonElement | null>} className="btn ghost"
+            onClick={() => setAuthAttempt((attempt) => attempt + 1)}>
             {t('common.retry')}
           </button>
-        ) : (
-          <p role="status">{t('privacy.passwordStatusUnknown')}</p>
-        ))}
+        )}
       </div>
     </dialog>
   );

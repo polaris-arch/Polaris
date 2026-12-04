@@ -16,10 +16,13 @@ vi.mock('react', async (original) => ({
 vi.mock('react-i18next', async (original) => ({ ...await original<typeof import('react-i18next')>(),
   useTranslation: () => ({ t: (key: string) => key }), }));
 vi.mock('@/ipc/api-client', () => ({ autoStartApi: { getStatus: vi.fn() },
-  privacyApi: { hasPassword: vi.fn(), setPassword: vi.fn() }, }));
+  privacyApi: { hasPassword: vi.fn(), setPassword: vi.fn(), authMethod: vi.fn() }, }));
+vi.mock('@/mobile/privacy-lock', async (original) => ({ ...await original<typeof import('@/mobile/privacy-lock')>(),
+  submitSystemUnlock: vi.fn(), submitPrivacyUnlock: vi.fn(), lockPrivacyNow: vi.fn() }));
 vi.mock('@/lib/error-handler', () => ({ toast: { error: vi.fn() } }));
 await (await import('@/i18n')).i18nReady;
 const { autoStartApi, privacyApi } = await import('@/ipc/api-client');
+const { submitSystemUnlock } = await import('@/mobile/privacy-lock');
 const { default: SettingsGeneral } = await import('./SettingsGeneral');
 
 function render() { h.si = h.ri = 0; h.effects = [];
@@ -37,7 +40,8 @@ function text(node: unknown): string {
 function passwordRow() { return nodes(render()).find(node => node.props.label === 'settings.general.privacyPassword')!; }
 function action(label: string) { return nodes(passwordRow()).find(node => text(node.props.children) === label && typeof node.props.onClick === 'function')!; }
 async function settle() { await Promise.resolve(); await Promise.resolve(); }
-beforeEach(() => { h.state = []; h.refs = []; h.effects = []; vi.resetAllMocks(); vi.mocked(autoStartApi.getStatus).mockResolvedValue(false); });
+beforeEach(() => { h.state = []; h.refs = []; h.effects = []; vi.resetAllMocks(); vi.mocked(autoStartApi.getStatus).mockResolvedValue(false);
+  vi.mocked(privacyApi.authMethod).mockResolvedValue({ method: 'password', biometry: null }); });
 
 it('shows retry only after an autostart read fails and keeps the last OS value on re-entry', async () => {
   const row = () => nodes(render()).find(node => node.props.label === 'settings.general.autoStartTitle')!;
@@ -109,4 +113,41 @@ it.each([undefined, null, 'false'])('a malformed password status %s remains unkn
   expect(passwordRow().props.desc).toBe('settings.general.privacyPasswordReadFailed');
   expect(action('settings.general.privacyPasswordSetBtn').props.disabled).toBe(true);
   expect(privacyApi.setPassword).not.toHaveBeenCalled();
+});
+
+it('K1: enabling without a password asks for it twice, never saves an empty one, then system-authenticates before enabling', async () => {
+  vi.mocked(privacyApi.hasPassword).mockResolvedValue(false);
+  vi.mocked(privacyApi.authMethod).mockResolvedValue({ method: 'system', biometry: null });
+  vi.mocked(privacyApi.setPassword).mockResolvedValue({ success: true });
+  const update = vi.fn(async () => {});
+  const view = () => { h.si = h.ri = 0; h.effects = [];
+    return nodes(SettingsGeneral({ config: { autoPrivacyMode: false } as never, update })); };
+  view(); h.effects.forEach(effect => effect()); await settle();
+  expect(view().some(node => node.props.label === 'settings.general.privacyPassword')).toBe(false);
+  const privacyRow = view().find(node => node.props.label === 'settings.general.autoPrivacyMode')!;
+  const toggle = nodes(privacyRow).find(node => typeof node.props.onChange === 'function')!;
+  expect(toggle.props.disabled).toBe(false);
+  (toggle.props.onChange as (v: boolean) => void)(true);
+  const fields = () => view().filter(node => node.props.type === 'password');
+  expect(fields().map(node => node.props['aria-label']))
+    .toEqual(['settings.general.privacyPasswordNew', 'settings.general.privacyPasswordRepeat']);
+  const save = () => (view().find(node => text(node.props.children) === 'common.save'
+    && typeof node.props.onClick === 'function')!.props.onClick as () => void)();
+  const type = (index: number, value: string) =>
+    (fields()[index].props.onChange as (e: unknown) => void)({ currentTarget: { value } });
+
+  save(); await settle();
+  expect(text(view())).toContain('privacy.enterPassword');
+  type(0, 'secret'); type(1, 'other'); save(); await settle();
+  expect(text(view())).toContain('settings.general.privacyPasswordMismatch');
+  expect(privacyApi.setPassword).not.toHaveBeenCalled();
+
+  type(1, 'secret'); save(); await settle();
+  expect(privacyApi.setPassword).toHaveBeenCalledWith('secret', undefined);
+  expect(update).not.toHaveBeenCalled();
+  expect(submitSystemUnlock).toHaveBeenCalledWith('privacy.authReasonToggle', expect.any(Function));
+  (vi.mocked(submitSystemUnlock).mock.calls[0][1])('canceled');
+  expect(update).not.toHaveBeenCalled();
+  (vi.mocked(submitSystemUnlock).mock.calls[0][1])('unlocked');
+  expect(update).toHaveBeenCalledWith({ autoPrivacyMode: true });
 });

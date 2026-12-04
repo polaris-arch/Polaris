@@ -852,9 +852,10 @@ if (mode === 'desktop-logs') {
   useAppStore.setState({saveConfig: async () => { throw new Error('synthetic save failure'); }});
 }
 if (mode === 'desktop-lock-overlay') {
-  test.passwordReads = []; test.unlockCalls = [];
-  api.privacy.hasPassword = () => new Promise((resolve, reject) => { test.passwordReads.push({resolve, reject}); });
-  api.privacy.unlock = async password => { test.unlockCalls.push(password); return {ok: true}; };
+  test.authReads = []; test.unlockCalls = [];
+  api.privacy.authMethod = () => new Promise((resolve, reject) => { test.authReads.push({resolve, reject}); });
+  // The backend flips the lock after a verified password and emits exit; the store mirrors that here.
+  api.privacy.unlock = async password => { test.unlockCalls.push(password); useAppStore.setState({privacyMode: false}); return {ok: true}; };
   api.config.setPrivacyMode = async value => { useAppStore.setState({privacyMode: value}); };
   test.locked = value => flushSync(() => useAppStore.setState({privacyMode: value}));
   useAppStore.setState({privacyMode: true});
@@ -2024,39 +2025,36 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('App transaction inter
     expect(await level.textContent()).toContain('INFO');
     await page.close();
   }));
-  it('desktop lock keeps failed password status locked until an explicit retry succeeds', async (fixtureContext) => runFixtureCase(fixtureContext, browser, async (browser) => {
+  it('desktop lock keeps a failed unlock-method read locked until an explicit retry succeeds', async (fixtureContext) => runFixtureCase(fixtureContext, browser, async (browser) => {
     const page = await browser.newPage({locale: 'en-US'});
     await openFixture(page, origin + '/__transactions?mode=desktop-lock-overlay');
-    await page.waitForFunction('window.__transactions.passwordReads.length === 1');
-    const unlock = page.getByRole('button', {name: enUS.privacy.unlock, exact: true});
-    expect(await unlock.isDisabled()).toBe(true);
-    await page.evaluate('window.__transactions.passwordReads[0].reject(new Error("synthetic"))');
+    await page.waitForFunction('window.__transactions.authReads.length === 1');
+    expect(await page.locator('#lock-pw').count()).toBe(0);
+    await page.evaluate('window.__transactions.authReads[0].reject(new Error("synthetic"))');
     await page.getByRole('button', {name: enUS.common.retry, exact: true}).waitFor();
-    expect(await page.locator('#lock-err').textContent()).toBe(enUS.privacy.passwordStatusFailed);
-    await page.locator('#lock-pw').dispatchEvent('keydown', {key: 'Enter', bubbles: true});
-    expect(await page.evaluate('window.__transactions.unlockCalls')).toEqual([]);
-    expect(await unlock.isDisabled()).toBe(true);
+    expect(await page.locator('#lock-err').textContent()).toBe(enUS.privacy.unlockFailed);
+    expect(await page.locator('#lock-pw').count()).toBe(0);
     await page.getByRole('button', {name: enUS.common.retry, exact: true}).click();
-    await page.waitForFunction('window.__transactions.passwordReads.length === 2');
-    await page.evaluate('window.__transactions.passwordReads[1].resolve(false)');
-    await page.waitForFunction('!document.querySelector("#lock-pw").disabled');
-    await unlock.click();
+    await page.waitForFunction('window.__transactions.authReads.length === 2');
+    await page.evaluate('window.__transactions.authReads[1].resolve({method: "password", biometry: null})');
+    await page.locator('#lock-pw').fill('synthetic-password');
+    await page.getByRole('button', {name: enUS.privacy.unlock, exact: true}).click();
     await page.locator('#lock-overlay').waitFor({state: 'detached'});
-    expect(await page.evaluate('window.__transactions.unlockCalls')).toEqual(['']);
+    expect(await page.evaluate('window.__transactions.unlockCalls')).toEqual(['synthetic-password']);
     await page.close();
   }));
-  it('desktop lock ignores password-status replies from an earlier lock cycle', async (fixtureContext) => runFixtureCase(fixtureContext, browser, async (browser) => {
+  it('desktop lock ignores unlock-method replies from an earlier lock cycle', async (fixtureContext) => runFixtureCase(fixtureContext, browser, async (browser) => {
     const page = await browser.newPage({locale: 'en-US'});
     await openFixture(page, origin + '/__transactions?mode=desktop-lock-overlay');
-    await page.waitForFunction('window.__transactions.passwordReads.length === 1');
+    await page.waitForFunction('window.__transactions.authReads.length === 1');
     await page.evaluate('window.__transactions.locked(false)');
     await page.locator('#lock-overlay').waitFor({state: 'detached'});
     await page.evaluate('window.__transactions.locked(true)');
-    await page.waitForFunction('window.__transactions.passwordReads.length === 2');
-    await page.evaluate('window.__transactions.passwordReads[1].resolve(true)');
-    await page.waitForFunction('!document.querySelector("#lock-pw").disabled');
-    // The abandoned read claims no password, but must not change the new cycle.
-    await page.evaluate('window.__transactions.passwordReads[0].resolve(false)');
+    await page.waitForFunction('window.__transactions.authReads.length === 2');
+    await page.evaluate('window.__transactions.authReads[1].resolve({method: "password", biometry: null})');
+    await page.locator('#lock-pw').waitFor();
+    // The abandoned read claims the credential was removed, but must not change the new cycle.
+    await page.evaluate('window.__transactions.authReads[0].resolve({method: "none", biometry: null})');
     await page.getByRole('button', {name: enUS.privacy.unlock, exact: true}).click();
     expect(await page.locator('#lock-err').textContent()).toBe(enUS.privacy.enterPassword);
     expect(await page.evaluate('window.__transactions.unlockCalls')).toEqual([]);

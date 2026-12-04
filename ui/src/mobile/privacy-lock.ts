@@ -1,5 +1,6 @@
 /**
  * 移动端**隐私锁**的全部非呈现逻辑（W-16；2026-12 按隐私锁升级设计 C3 重写）。
+ * 桌面（`components/layout/LockOverlay.tsx`、`SettingsGeneral.tsx`、`lib/use-idle-privacy-lock.ts`）复用同一套判定与认证（C5）。
  *
  * # 解锁方式由后端判定（设计 §3）
  *
@@ -87,6 +88,16 @@ export interface IdleTimers {
 /** 活动上报的最小间隔：后端只需知道「最后一次活动大约在何时」，不必每次触摸都打一次 IPC。 */
 export const PRIVACY_TOUCH_INTERVAL_MS = 60 * 1000;
 
+/**
+ * [`armIdlePrivacyLock`] 监听哪些事件。桌面另传一份（`lib/use-idle-privacy-lock.ts`）：活动事件多了鼠标，
+ * 且窗口失焦、获得焦点与进后台、回前台同样处理（桌面窗口失焦时页面仍可见，`visibilitychange` 不发）。
+ * `blur` / `focus` 挂冒泡相：在 `window` 的捕获相上挂会收到每一个元素的焦点变化。
+ */
+export interface IdleListen {
+  events: readonly string[];
+  windowFocus: boolean;
+}
+
 /** [`armIdlePrivacyLock`] 与后端之间的三条腿。生产接 `privacy_touch` / `config_get_privacy_mode` / `document`。 */
 export interface IdlePrivacyLockPort {
   /** 上报最后交互时间（`privacy_touch`）。 */
@@ -105,7 +116,8 @@ export interface IdlePrivacyLockPort {
  *  · 每次活动重置前台计时，距上次上报满 [`PRIVACY_TOUCH_INTERVAL_MS`] 才再上报一次；
  *  · 前台计时到点 ⇒ `check()`，由后端决定锁不锁（`method = none` 时后端不锁，也不报错）；
  *  · 进后台 ⇒ 立即上报最后一次活动的时间；回前台 ⇒ `check()`，并按剩余时间重排计时
- *    （iOS 后台会冻结 JS 计时器，后台经过的时间只有后端的墙钟算得对）。
+ *    （iOS 后台会冻结 JS 计时器，后台经过的时间只有后端的墙钟算得对）。桌面的窗口失焦、获得焦点
+ *    与之相同（见 [`IdleListen`]）。
  *
  * ⚠️ 调用方负责判「该不该武装」（`shouldArmIdleLock`）—— 已锁时不武装。
  */
@@ -115,6 +127,7 @@ export function armIdlePrivacyLock(
   delayMs: number = IDLE_PRIVACY_LOCK_MS,
   timers: IdleTimers = globalThis,
   now: () => number = Date.now,
+  listen: IdleListen = { events: MOBILE_IDLE_ACTIVITY_EVENTS, windowFocus: false },
 ): () => void {
   let handle: unknown;
   let lastActivityAt = now();
@@ -132,16 +145,16 @@ export function armIdlePrivacyLock(
     }
     schedule(delayMs);
   };
-  const onVisibility = (): void => {
-    if (port.hidden()) {
-      reportedAt = lastActivityAt;
-      port.touch(lastActivityAt);
-      return;
-    }
+  const onHide = (): void => {
+    reportedAt = lastActivityAt;
+    port.touch(lastActivityAt);
+  };
+  const onShow = (): void => {
     port.check();
     schedule(Math.max(0, lastActivityAt + delayMs - now()));
   };
-  for (const event of MOBILE_IDLE_ACTIVITY_EVENTS) {
+  const onVisibility = (): void => (port.hidden() ? onHide() : onShow());
+  for (const event of listen.events) {
     /* 🔴 `capture: true` 是 `scroll` 那一条的**成因**（见 `MOBILE_IDLE_ACTIVITY_EVENTS` 头注）：
        元素滚动不冒泡，冒泡相的 window 监听一次都收不到。捕获相从根往下走，收得到。
        其余四条事件本来就冒泡，捕获相对它们只是提前一相到达，不改变语义。 */
@@ -149,14 +162,22 @@ export function armIdlePrivacyLock(
   }
   /* `visibilitychange` 派发在 document 上，事件路径经过 window；它不算用户活动，不重置计时。 */
   target.addEventListener('visibilitychange', onVisibility, { capture: true });
+  if (listen.windowFocus) {
+    target.addEventListener('blur', onHide);
+    target.addEventListener('focus', onShow);
+  }
   schedule(delayMs);
   return () => {
     timers.clearTimeout(handle);
     /* 拆卸的 capture 必须与注册相等（见 [`IdleActivityTarget`] 头注）。 */
-    for (const event of MOBILE_IDLE_ACTIVITY_EVENTS) {
+    for (const event of listen.events) {
       target.removeEventListener(event, onActivity, { capture: true });
     }
     target.removeEventListener('visibilitychange', onVisibility, { capture: true });
+    if (listen.windowFocus) {
+      target.removeEventListener('blur', onHide);
+      target.removeEventListener('focus', onShow);
+    }
   };
 }
 
@@ -204,7 +225,7 @@ function failureOutcome(err: unknown): UnlockOutcome {
   if (code === 'PRIVACY_SYSTEM_AUTH_UNAVAILABLE' || code === 'PRIVACY_SYSTEM_AUTH_REQUIRED') {
     return 'method-changed';
   }
-  console.error('[mobile] 隐私锁认证失败:', code);
+  console.error('[privacy] 隐私锁认证失败:', code);
   return 'failed';
 }
 
@@ -268,6 +289,7 @@ export function unlockOutcomeMessageKey(outcome: UnlockOutcome): string | null {
 export function systemUnlockLabelKey(biometry: PrivacyAuth['biometry']): string {
   if (biometry === 'faceId') return 'privacy.unlockWithFaceId';
   if (biometry === 'touchId') return 'privacy.unlockWithTouchId';
+  if (biometry === 'windowsHello') return 'privacy.unlockWithHello';
   return 'privacy.unlock';
 }
 
@@ -280,7 +302,7 @@ export async function lockPrivacyNow(showOutcome: (failure: unknown) => void): P
     await api.config.setPrivacyMode(true);
     showOutcome(null);
   } catch (err) {
-    console.error('[mobile] 立即锁定失败:', errorCode(err));
+    console.error('[privacy] 立即锁定失败:', errorCode(err));
     showOutcome(err);
   }
 }

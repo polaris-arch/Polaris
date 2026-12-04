@@ -547,6 +547,28 @@ describe('A 闲置计时：上报活动、到点与回前台让后端判定，�
     expect(target.captured()).toEqual([...MOBILE_IDLE_ACTIVITY_EVENTS, 'visibilitychange'].sort());
   });
 
+  it('🔴 桌面档：窗口失焦立即上报，获得焦点让后端判定；`blur`/`focus` 挂冒泡相且拆卸干净', () => {
+    let now = 0;
+    const target = fakeTarget();
+    const timers = fakeTimers();
+    const port = fakePort();
+    const off = armIdlePrivacyLock(target, port, 1000, timers, () => now,
+      { events: ['mousemove', 'scroll'], windowFocus: true });
+    now = 40;
+    target.fire('mousemove');
+    expect(timers.arms.length, '桌面活动事件没有重置计时').toBe(2);
+    target.fire('blur');
+    expect(port.touches, '窗口失焦没有上报最后一次活动 —— 失焦后的闲置会从更早算起').toEqual([0, 40]);
+    now = 600;
+    target.fire('focus');
+    expect(port.checks, '窗口重新获得焦点没有让后端判定').toBe(1);
+    expect(timers.arms[timers.arms.length - 1]).toBe(440);
+    expect(target.captured()).toEqual(['mousemove', 'scroll', 'visibilitychange']);
+    off();
+    expect(target.leaked()).toEqual([]);
+    expect(target.listening()).toEqual([]);
+  });
+
   it('拆卸后：不再计时、也不再监听', () => {
     const target = fakeTarget();
     const timers = fakeTimers();
@@ -646,6 +668,7 @@ describe('B 解锁链：系统认证优先，Polaris 密码回退，前端不翻
   it('按钮写明认证方式；拿不准时写「解锁」（设计 §8 第 1 条）', () => {
     expect(systemUnlockLabelKey('faceId')).toBe('privacy.unlockWithFaceId');
     expect(systemUnlockLabelKey('touchId')).toBe('privacy.unlockWithTouchId');
+    expect(systemUnlockLabelKey('windowsHello')).toBe('privacy.unlockWithHello');
     expect(systemUnlockLabelKey(null)).toBe('privacy.unlock');
   });
 

@@ -18,11 +18,19 @@ import { i18nReady } from '/src/i18n';
 import '/src/styles/index.css';
 await i18nReady;
 const test = window.__lockTest = {};
-api.privacy.hasPassword = () => new Promise((resolve) => setTimeout(() => resolve(true), 100));
-api.privacy.unlock = async (password) => ({ ok: password === 'open' });
+api.privacy.authMethod = () => new Promise((resolve) => setTimeout(() => resolve({ method: 'password', biometry: null }), 100));
+api.privacy.unlock = async (password) => {
+  const ok = password === 'open';
+  if (ok) useAppStore.setState({ privacyMode: false });
+  return { ok };
+};
 api.config.setPrivacyMode = async (value) => useAppStore.setState({ privacyMode: value });
 useAppStore.setState({ privacyMode: false });
 const mode = new URLSearchParams(location.search).get('mode');
+if (mode === 'system') api.privacy.authMethod = async () => ({ method: 'system', biometry: 'windowsHello' });
+test.authCalls = 0;
+api.privacy.authenticate = async () => { test.authCalls++; throw { code: test.authCode ?? 'PRIVACY_AUTH_CANCELED' }; };
+api.config.getPrivacyMode = async () => useAppStore.getState().privacyMode;
 function Select() { return <Csel value="a" onChange={() => {}} options={[{ value: 'a', label: 'Alpha' }, { value: 'b', label: 'Beta' }]} />; }
 function Fixture() {
   const [ids, setIds] = useState(mode === 'standalone' ? [] : ['original']);
@@ -78,7 +86,7 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1').each([
     expect(await page.evaluate('window.__lockTest.layers()')).toEqual(['lock-overlay']);
     await page.evaluate('window.__lockTest.remove("late")');
     await page.locator('#lock-pw').fill('wrong');
-    await page.locator('#lock-overlay button').click();
+    await page.locator('#lock-submit').click();
     await expect.poll(() => page.evaluate('document.activeElement.id')).toBe('lock-pw');
     expect(await page.locator('#lock-pw').inputValue()).toBe('');
     await page.locator('#lock-pw').fill('open');
@@ -92,6 +100,32 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1').each([
     await page.locator('#lock-pw').press('Enter');
     await page.locator('#late-draft').waitFor({ state: 'visible' });
     expect(await page.locator('#original-draft').count()).toBe(0);
+    await page.close();
+  });
+
+  it('system form: opaque, auto-prompts once per lock, and a still-unavailable fallback says so', async () => {
+    const page = await browser.newPage();
+    await page.goto(origin + '/__privacy?mode=system');
+    await page.locator('#background').waitFor();
+    await page.evaluate('window.__lockTest.lock()');
+    await page.locator('#lock-submit').waitFor();
+    expect(await page.locator('#lock-overlay').evaluate((el) => getComputedStyle(el).backdropFilter)).toBe('none');
+    await expect.poll(() => page.evaluate('window.__lockTest.authCalls')).toBe(1);
+    await expect.poll(() => page.evaluate('document.activeElement.id')).toBe('lock-submit');
+    await page.evaluate('window.dispatchEvent(new Event("focus"))');
+    await page.waitForTimeout(100);
+    expect(await page.evaluate('window.__lockTest.authCalls')).toBe(1);
+    await page.keyboard.press('Enter');
+    await expect.poll(() => page.evaluate('window.__lockTest.authCalls')).toBe(2);
+    expect(await page.locator('#lock-err').textContent()).toBe('');
+    await page.goto(origin + '/__privacy');
+    await page.locator('#background').waitFor();
+    await page.evaluate('window.__lockTest.authCode = "PRIVACY_SYSTEM_AUTH_UNAVAILABLE"; window.__lockTest.lock()');
+    await page.locator('#lock-pw').waitFor();
+    await page.locator('#lock-overlay .btn.ghost').click();
+    await page.locator('#lock-pw').waitFor();
+    expect(await page.evaluate('window.__lockTest.authCalls')).toBe(1);
+    expect(await page.locator('#lock-err').textContent()).not.toBe('');
     await page.close();
   });
 

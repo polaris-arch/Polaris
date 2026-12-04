@@ -795,7 +795,6 @@
       "autoPrivacyMode": "قفل خودکار حریم خصوصی",
       "autoPrivacyModeDesc": "پس از ۱۰ دقیقه بی‌کاری صفحه قفل می‌شود؛ با تأیید سیستم یا رمز Polaris باز کنید. روی کارکرد پروکسی اثری ندارد",
       "privacyPassword": "رمز Polaris",
-      "privacyPasswordPlaceholder": "برای پاک‌کردن رمز، خالی بگذارید",
       "autoConnectDesc": "بازیابی آخرین نود خروجی و روش تسلط و سپس اتصال",
       "autoCheckUpdateDesc": "هنگام یافتن نسخهٔ جدید در صفحهٔ درباره اطلاع بده",
       "rememberWindowSizeDesc": "بازیابی چیدمان پنجرهٔ قبلی در دفعهٔ بعدی که باز می‌کنید",
@@ -1967,14 +1966,16 @@
     "unlock": "باز کردن قفل",
     "enterPassword": "رمز را وارد کنید",
     "unlockFailed": "باز کردن قفل کامل نشد. دوباره تلاش کنید.",
-    "passwordStatusUnknown": "وضعیت گذرواژهٔ قفل هنوز خوانده نشده است.",
-    "passwordStatusFailed": "وضعیت گذرواژهٔ قفل خوانده نشد. دوباره تلاش کنید.",
     "subtitleSystem": "برای باز کردن قفل، هویت خود را تأیید کنید. پروکسی همچنان کار می‌کند.",
     "unlockWithFaceId": "باز کردن قفل با Face ID",
     "unlockWithTouchId": "باز کردن قفل با Touch ID",
     "authReasonUnlock": "برای باز کردن قفل Polaris هویت خود را تأیید کنید",
     "authReasonToggle": "برای تغییر قفل حریم خصوصی هویت خود را تأیید کنید",
-    "credentialRemoved": "قفل صفحه حذف شده است. برای باز کردن، قفل صفحه سیستم را دوباره تنظیم کنید."
+    "credentialRemoved": "قفل صفحه حذف شده است. برای باز کردن، قفل صفحه سیستم را دوباره تنظیم کنید.",
+    "unlockWithHello": "باز کردن قفل با Windows Hello",
+    "useSystemAuth": "استفاده از تأیید سیستم",
+    "systemAuthUnavailable": "تأیید سیستم اکنون در دسترس نیست. برای باز کردن قفل، گذرواژه Polaris را وارد کنید.",
+    "systemAuthEnvironment": "تأیید سیستم اکنون در دسترس نیست. دوباره وارد سیستم شوید، یا عامل احراز هویت سیستم را اجرا کنید و دوباره تلاش کنید."
   },
   "appPolicy": {
     "summary": {

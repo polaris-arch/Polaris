@@ -773,7 +773,6 @@
       "autoPrivacyMode": "自动隐私锁",
       "autoPrivacyModeDesc": "闲置 10 分钟后锁定界面，用系统验证或 Polaris 密码解锁。不影响代理运行",
       "privacyPassword": "Polaris 密码",
-      "privacyPasswordPlaceholder": "留空清除密码",
       "autoConnectDesc": "恢复上次的出口节点与接管方式并连接",
       "autoCheckUpdateDesc": "发现新版本时提示",
       "rememberWindowSizeDesc": "下次打开时还原上次的窗口布局",
@@ -1945,14 +1944,16 @@
     "unlock": "解锁",
     "enterPassword": "请输入密码",
     "unlockFailed": "解锁没能完成，请稍后再试。",
-    "passwordStatusUnknown": "尚未读到锁屏密码状态。",
-    "passwordStatusFailed": "读不到锁屏密码状态，请重试。",
     "subtitleSystem": "验证身份后解锁。代理仍在运行。",
     "unlockWithFaceId": "使用面容 ID 解锁",
     "unlockWithTouchId": "使用触控 ID 解锁",
     "authReasonUnlock": "验证身份以解锁 Polaris",
     "authReasonToggle": "验证身份以更改隐私锁设置",
-    "credentialRemoved": "锁屏凭据已被移除。重新设置系统锁屏后即可解锁。"
+    "credentialRemoved": "锁屏凭据已被移除。重新设置系统锁屏后即可解锁。",
+    "unlockWithHello": "使用 Windows Hello 解锁",
+    "useSystemAuth": "改用系统验证",
+    "systemAuthUnavailable": "系统验证暂不可用，请输入 Polaris 密码解锁。",
+    "systemAuthEnvironment": "系统验证暂不可用。请重新登录，或启动系统认证代理后重试。"
   },
   "appAdd": {
     "catCustom": "自定义…",

@@ -214,7 +214,9 @@ export default function AppShell({ children }: AppShellProps) {
       <div className="win">
         {os !== 'mac' && <WinCtl />}
 
-        <div className="shell">
+        {/* 锁定期间遮罩后面的内容 inert：读屏与键盘都进不去（隐私锁设计 §8 第 12 条）。原生 modal dialog
+            本也会让其余内容 inert，这里不依赖 showModal 是否已执行。 */}
+        <div className="shell" inert={privacyMode}>
           {scope === 'settings' ? <SettingsSidebar /> : <Sidebar />}
 
           <main className="main">
