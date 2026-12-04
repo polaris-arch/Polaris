@@ -102,7 +102,6 @@ pub struct TunnelStatus {
     pub uncertain_settings_generation: Option<u64>,
     #[serde(default)]
     pub provider_exited_without_stores: bool,
-    provider_recovery_digest: Option<String>,
     failed_stop_empty_runs: Option<BTreeMap<String, String>>,
     pub system_disconnect_error: Option<String>,
     pub tailscale_store_scope: Option<TailscaleStoreExport>,
@@ -1057,15 +1056,6 @@ impl TunnelStatus {
             && !self.request_id.as_deref().is_none_or(str::is_empty)
             && !self.config_digest.as_deref().is_none_or(str::is_empty)
             && self.last_error.is_none()
-            && self
-                .provider_recovery_digest
-                .as_deref()
-                .is_some_and(|digest| {
-                    digest.len() == 64
-                        && digest
-                            .bytes()
-                            .all(|byte| byte.is_ascii_hexdigit() && !byte.is_ascii_uppercase())
-                })
             && match self.ownership.as_str() {
                 "ownedSessionReported" => {
                     self.stop_cleanup_failed
@@ -2247,7 +2237,6 @@ pub struct IosTrafficHistoryCursor {
 
 pub struct IosTrafficHistory {
     pub source_epoch: String,
-    pub extension_generation: u64,
     pub now_monotonic_ms: u64,
     pub samples: Vec<IosTrafficHistorySample>,
 }
@@ -2335,7 +2324,6 @@ impl IosTrafficHistoryReply {
             now_monotonic_ms,
             samples,
         } = self.history;
-        let cutoff = now_monotonic_ms.saturating_sub(60_000);
         if self.observation_nonce != nonce
             || self.identity.session_id != owner.session_id
             || self.identity.request_id != owner.request_id
@@ -2343,30 +2331,16 @@ impl IosTrafficHistoryReply {
             || self.extension_generation != owner.extension_generation
             || source_epoch.is_empty()
             || source_epoch.len() > 64
-            || samples.len() > 84
-            || samples
-                .last()
-                .is_some_and(|last| last.monotonic_ms < cutoff)
             || samples.first().is_some_and(|first| {
-                first.sequence == 0
-                    || after.is_some_and(|after| {
-                        after.source_epoch == source_epoch && first.sequence <= after.sequence
-                    })
-            })
-            || samples
-                .iter()
-                .any(|sample| sample.monotonic_ms > now_monotonic_ms)
-            || samples.windows(2).any(|pair| {
-                pair[0].sequence >= pair[1].sequence
-                    || pair[0].monotonic_ms >= pair[1].monotonic_ms
-                    || pair[1].monotonic_ms < cutoff
+                after.is_some_and(|after| {
+                    after.source_epoch == source_epoch && first.sequence <= after.sequence
+                })
             })
         {
             return Err("Traffic history did not match the active VPN sample window".into());
         }
         Ok(IosTrafficHistory {
             source_epoch,
-            extension_generation: self.extension_generation,
             now_monotonic_ms,
             samples,
         })

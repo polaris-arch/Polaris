@@ -44,8 +44,6 @@ export const TRAFFIC_WINDOW = 60;
 export const TRAFFIC_INTERVAL_MS = 1000;
 const TRAFFIC_MIN_SAMPLE_INTERVAL_MS = TRAFFIC_INTERVAL_MS * 0.75;
 export const TRAFFIC_MAX_SAMPLE_INTERVAL_MS = TRAFFIC_INTERVAL_MS * 2;
-// An iOS provider window can include both endpoints and samples less than a second apart.
-const IOS_TRAFFIC_SAMPLE_LIMIT = Math.floor(TRAFFIC_WINDOW * 1000 / TRAFFIC_MIN_SAMPLE_INTERVAL_MS) + 1;
 
 /**
  * `baseline` 保留上一次用于差分的累计值。缺帧后暂不再用它的时间，
@@ -106,7 +104,6 @@ export function pushTrafficStats(
 export function pushIosTrafficHistory(buf: TrafficBuffer, update: IosTrafficHistoryUpdate): TrafficBuffer {
   const { iosMeasurementEpoch, trafficHistory: history } = update;
   const { generation, sourceEpoch, nowMonotonicMs, samples } = history;
-  if (!Number.isSafeInteger(nowMonotonicMs) || nowMonotonicMs < 0) return buf;
   const sameMeasurement = iosMeasurementEpoch === buf.iosMeasurementEpoch;
   if (sameMeasurement && buf.generation !== undefined && generation < buf.generation) return buf;
   // A verified provider source owns the cumulative totals across host attachment changes.
@@ -119,14 +116,13 @@ export function pushIosTrafficHistory(buf: TrafficBuffer, update: IosTrafficHist
   let lastSequence = sameSource ? source.lastSequence : undefined;
   for (const sample of samples) {
     const { sequence, monotonicMs, observedAtMs, totalUpload, totalDownload, reprime } = sample;
-    if (monotonicMs > nowMonotonicMs ||
-        (lastSequence !== undefined && sequence <= lastSequence) ||
+    if ((lastSequence !== undefined && sequence <= lastSequence) ||
         (next.lastSeenAt !== undefined && monotonicMs <= next.lastSeenAt)) continue;
     const gap = (lastSequence !== undefined && sequence !== lastSequence + 1) ||
       (next.lastSeenAt !== undefined && monotonicMs - next.lastSeenAt > TRAFFIC_MAX_SAMPLE_INTERVAL_MS);
     next = pushTotals(
       { ...next, lastSeenAt: monotonicMs }, totalUpload, totalDownload, monotonicMs, observedAtMs, reprime || gap,
-      IOS_TRAFFIC_SAMPLE_LIMIT,
+      Infinity, // the provider window is bounded by time only
     );
     lastSequence = sequence;
   }

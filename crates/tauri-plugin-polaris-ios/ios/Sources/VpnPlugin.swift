@@ -1032,10 +1032,7 @@ final class VpnPlugin: Plugin {
                     guard self.operation == nil, !self.preferenceMutation.pending,
                           self.trafficReadManager?.manager === manager, manager.connection.status == .connected,
                           let data, data.count <= 32_768,
-                          let reply = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-                          reply["observationNonce"] as? String == args.observationNonce,
-                          vpnIdentityMatches(args.identity, reply["identity"] as? [String: Any]),
-                          (reply["extensionGeneration"] as? NSNumber)?.uint64Value == args.extensionGeneration
+                          let reply = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
                     else { completion(.failure(vpnError("The original VPN did not report a matching traffic history"))); return }
                     completion(.success(reply))
                 }

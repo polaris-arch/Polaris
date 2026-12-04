@@ -1135,9 +1135,7 @@ pub(super) async fn run_ios_stats_history(
                 // Keep at most one request in flight. A scene transition invalidates the reply
                 // even if it has already returned to the foreground. The next read uses the same cursor.
                 if let Ok(history) = read_traffic_history(&owner, cursor.as_ref()).await {
-                    if history.extension_generation == owner.extension_generation
-                        && gate.topic_open(Topic::Stats)
-                    {
+                    if gate.topic_open(Topic::Stats) {
                         let (update, next) = source::IosTrafficHistoryUpdate::from_read(
                             target.generation,
                             history,

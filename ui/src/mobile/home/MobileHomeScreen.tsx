@@ -308,8 +308,6 @@ export function MobileHomeScreen({ trafficHistory }: { trafficHistory?: RefObjec
           return;
         }
         const sample = s.trafficSample;
-        // Native history and legacy live observations use different clocks.
-        if (isIos && connected && bufRef.current.iosSource && sample !== null) return;
         if (sample && (!connected ||
             (live?.mainGeneration !== undefined && live.mainGeneration !== sample.generation))) return;
 
