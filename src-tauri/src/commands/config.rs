@@ -894,6 +894,10 @@ pub async fn config_patch(
             crate::i18n::key::NATIVE_UNKNOWN_ERROR,
         )));
     };
+    if let Err((message, code)) = privacy_enable_check(state.config(), patch.get("autoPrivacyMode"))
+    {
+        return Ok(ApiResponse::err_with_code(message, code));
+    }
     let mut previous = Value::Null;
     let capture_previous = patch.keys().any(|key| is_app_patch_key(key));
     let login_fallback_only = patch.len() == 1
@@ -1512,6 +1516,11 @@ pub fn config_set_value(
     key: String,
     value: Value,
 ) -> ApiResponse<()> {
+    if let Err((message, code)) =
+        privacy_enable_check(state.config(), (key == "autoPrivacyMode").then_some(&value))
+    {
+        return ApiResponse::err_with_code(message, code);
+    }
     // 单键写腿同样能改全局订阅 UA → 经 [`set_value_with_ua_invalidation`] 落盘（其余键零行为变化）。
     match set_value_with_ua_invalidation(state.config(), &key, value) {
         Ok((old_selected, cfg, changed)) => {
@@ -1616,11 +1625,11 @@ const PRIVACY_IDLE_LOCK_MS: u64 = 10 * 60 * 1000;
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "lowercase")]
 enum Method {
-    /// 系统认证可用（判据见 [`privacy_auth::available`]）。
+    /// 系统认证可用（判据见 [`privacy_auth::availability`]）。
     System,
     /// 系统认证不可用，但设了 App 密码。
     Password,
-    /// 两者都没有：不上锁，也不接受任何解锁。
+    /// 两者都没有：不接受任何解锁。
     None,
 }
 
@@ -1634,12 +1643,17 @@ fn resolve_method(system: bool, has_password: bool) -> Method {
     }
 }
 
-async fn auth_method(app: &AppHandle, config: &ConfigManager) -> Result<Method, String> {
-    let system = privacy_auth::available(app).await;
-    // 系统可用时不读密码文件：残留文件损坏不该挡住系统认证（成功后 R7 会删掉它）。
-    Ok(resolve_method(
-        system,
-        !system && has_password_core(config)?,
+/// 解锁方式，连同系统凭据的可用性（P-R1 按 K2 只认 [`privacy_auth::Availability::NoCredential`]）。
+async fn auth_method(
+    app: &AppHandle,
+    config: &ConfigManager,
+) -> Result<(Method, privacy_auth::Availability), String> {
+    let availability = privacy_auth::availability(app).await;
+    let system = availability == privacy_auth::Availability::Available;
+    // 系统可用时不读密码文件：密码文件损坏不该挡住系统认证。
+    Ok((
+        resolve_method(system, !system && has_password_core(config)?),
+        availability,
     ))
 }
 
@@ -2120,8 +2134,8 @@ fn config_has_password(cfg: &Value) -> bool {
 enum SetPasswordError {
     /// 隐私模式（锁屏）中：契约 L141「锁屏禁改/清密码」，无条件拒绝——不读写存储、不生成新盐。
     Locked,
-    /// R6：系统认证可用时不接受非空 App 密码。
-    SystemAuthAvailable,
+    /// §1.3 K1：隐私锁开关开启期间不能清除 Polaris 密码。
+    PasswordRequired,
     /// P-X：已设密码时，修改或清除前校验的当前密码不对。
     WrongPassword,
     /// 非锁屏态下的其它失败。
@@ -2146,6 +2160,8 @@ enum SetPasswordError {
 /// `locked=true` → 无条件拒绝改 / 清密码（契约 L141），且在**碰存储之前**就返回——这正是此前的洞：
 /// 锁屏状态下传空串会走到清密码路径 = 未验证密码即解锁。对「改」与「清」一视同仁
 /// （`password` 是否为空不影响门控判定）。
+///
+/// §1.3 K1：隐私锁开关开启期间必须保留 Polaris 密码兜底，清除返回 `PasswordRequired`，只能修改。
 fn set_password_core(
     config: &ConfigManager,
     password: &str,
@@ -2156,6 +2172,15 @@ fn set_password_core(
     }
     let path = privacy_lock_path(config);
     if password.is_empty() {
+        let enabled = config
+            .current()
+            .map_err(|e| SetPasswordError::Other(format!("{e}")))?
+            .get("autoPrivacyMode")
+            .and_then(Value::as_bool)
+            == Some(true);
+        if enabled {
+            return Err(SetPasswordError::PasswordRequired);
+        }
         // Clear legacy first: a failed config commit must not resurrect an old password
         // after deleting the authoritative scrypt record.
         clear_legacy_hash_key(config).map_err(|e| SetPasswordError::Other(format!("{e}")))?;
@@ -2231,7 +2256,8 @@ fn has_password_core(config: &ConfigManager) -> Result<bool, String> {
 /// 上游 `CONFIG_GET_PRIVACY_MODE`：隐私模式开关状态（进程内状态机实值）。
 ///
 /// **读取带副作用，按此刻的时间求值**：开关已开、未锁、闲置满 [`PRIVACY_IDLE_LOCK_MS`]（后台时间计入）
-/// 且 `method ≠ None`（R2）时，先在 `PRIVACY_TRANSITION` 内上锁并广播，再返回 `true`。
+/// 且有 Polaris 密码（R2，§1.3 K1：没有密码时开关不生效）时，先在 `PRIVACY_TRANSITION` 内上锁并广播，
+/// 再返回 `true`。
 /// 水合、回前台、WebView 重建、主窗从托盘重开读到的都是判定后的值。
 #[tauri::command]
 pub async fn config_get_privacy_mode(
@@ -2252,16 +2278,16 @@ pub async fn config_get_privacy_mode(
         )
     };
     if due() {
-        match auth_method(&app, config).await {
-            Ok(Method::None) => {}
-            Ok(_) => {
+        match has_password_core(config) {
+            Ok(false) => {}
+            Ok(true) => {
                 let Ok(_transition) = PRIVACY_TRANSITION.lock() else {
                     return Ok(ApiResponse::err_with_code(
                         "隐私锁状态不可用",
                         "PRIVACY_STATE_UNAVAILABLE",
                     ));
                 };
-                // 判定 method 期间可能已解锁并刷新了最后交互时间，临界区内再判一次。
+                // 进锁前可能已解锁并刷新了最后交互时间，临界区内再判一次。
                 if due() && set_privacy_mode_core(&PRIVACY_MODE, true, false) == Ok(true) {
                     emit_privacy_transition(&app, true);
                 }
@@ -2282,8 +2308,8 @@ pub async fn config_get_privacy_mode(
 /// 未验证只能进入隐私模式；退出由 `privacy_unlock` 验证后在后端原子提交并广播。
 /// 供 UI（Logs/Connections 脱敏）与 log builder（隐私模式抬日志级别）联动。
 ///
-/// R2：上锁前判定 `method`，`None` 时返回 `PRIVACY_NEEDS_CREDENTIAL` 不上锁——锁上后谁都解不开，
-/// 下一次 [`privacy_auth_method`] 还会按 R3 解锁并关掉开关。托盘、闲置计时、立即锁定都经这里。
+/// R2（§1.3 K1）：没有 Polaris 密码时返回 `PRIVACY_NEEDS_CREDENTIAL` 不上锁——开启隐私锁必须有密码兜底，
+/// 旧版升级上来没有密码的用户先设密码才生效。托盘、闲置计时、立即锁定都经这里。
 #[tauri::command]
 pub async fn config_set_privacy_mode(
     app: AppHandle,
@@ -2291,14 +2317,14 @@ pub async fn config_set_privacy_mode(
     value: bool,
 ) -> Result<ApiResponse<()>, ()> {
     if value {
-        match auth_method(&app, state.config()).await {
-            Ok(Method::None) => {
+        match has_password_core(state.config()) {
+            Ok(false) => {
                 return Ok(ApiResponse::err_with_code(
-                    "需要设置系统锁屏或 Polaris 密码",
+                    "需要设置 Polaris 密码",
                     "PRIVACY_NEEDS_CREDENTIAL",
                 ))
             }
-            Ok(_) => {}
+            Ok(true) => {}
             Err(e) => {
                 return Ok(ApiResponse::err_with_code(
                     e,
@@ -2344,17 +2370,15 @@ pub fn privacy_has_password(state: State<'_, AppRuntime>) -> ApiResponse<bool> {
 /// 返 `err_with_code(_, "PRIVACY_LOCKED")` 供前端区分。当前隐私遮罩 UI 尚未接线，此路径暂无 UI 触发
 /// （latent），但契约明确点名「不得简化」，故后端闸先落好，UI 落地时直接受益。
 ///
-/// R6：系统认证可用时拒绝非空密码（`PRIVACY_SYSTEM_AUTH_AVAILABLE`）。P-X：已设密码时，修改或清除前
-/// 先校验 `current`，不对返回 `PRIVACY_WRONG_PASSWORD`，并与解锁失败同样限速。
+/// §1.3 K1：系统认证可用时也接受 Polaris 密码（R6 作废）；开关开启期间不能清除（`PRIVACY_PASSWORD_REQUIRED`）。
+/// P-X：已设密码时，修改或清除前先校验 `current`，不对返回 `PRIVACY_WRONG_PASSWORD`，并与解锁失败同样限速。
 #[tauri::command]
 pub async fn privacy_set_password(
-    app: AppHandle,
     state: State<'_, AppRuntime>,
     password: String,
     current: Option<String>,
 ) -> Result<ApiResponse<Value>, ()> {
     let config = state.config();
-    let system = !password.is_empty() && privacy_auth::available(&app).await;
     let result = {
         let Ok(_transition) = PRIVACY_TRANSITION.lock() else {
             return Ok(ApiResponse::err_with_code(
@@ -2363,18 +2387,14 @@ pub async fn privacy_set_password(
             ));
         };
         let locked = PRIVACY_MODE.load(Ordering::Relaxed);
-        // 锁屏态交 set_password_core 先行拒绝；R6、P-X 只在未锁时判，免得锁屏下多出一条猜密码的入口。
+        // 锁屏态交 set_password_core 先行拒绝；P-X 只在未锁时判，免得锁屏下多出一条猜密码的入口。
         (|| {
-            if !locked {
-                if system {
-                    return Err(SetPasswordError::SystemAuthAvailable);
-                }
-                if has_password_core(config).map_err(SetPasswordError::Other)?
-                    && !unlock_core(config, current.as_deref().unwrap_or(""))
-                        .map_err(SetPasswordError::Other)?
-                {
-                    return Err(SetPasswordError::WrongPassword);
-                }
+            if !locked
+                && has_password_core(config).map_err(SetPasswordError::Other)?
+                && !unlock_core(config, current.as_deref().unwrap_or(""))
+                    .map_err(SetPasswordError::Other)?
+            {
+                return Err(SetPasswordError::WrongPassword);
             }
             set_password_core(config, &password, locked)
         })()
@@ -2385,9 +2405,9 @@ pub async fn privacy_set_password(
             "锁屏状态下禁止修改或清除隐私密码，请先解锁",
             "PRIVACY_LOCKED",
         ),
-        Err(SetPasswordError::SystemAuthAvailable) => ApiResponse::err_with_code(
-            "系统认证可用时不能设置 Polaris 密码",
-            "PRIVACY_SYSTEM_AUTH_AVAILABLE",
+        Err(SetPasswordError::PasswordRequired) => ApiResponse::err_with_code(
+            "隐私锁开启期间不能清除 Polaris 密码",
+            "PRIVACY_PASSWORD_REQUIRED",
         ),
         Err(SetPasswordError::WrongPassword) => {
             apply_unlock_rate_limit(false).await;
@@ -2448,7 +2468,7 @@ pub async fn privacy_unlock(
     // tauri 硬性要求：async command 若带引用型入参（`State<'_, _>`），返回值必须是 `Result`
     // （否则宏展开报 `AsyncCommandMustReturnResult` / `'static` 借用期不够）——同 `system_proxy_disable`。
     let method = match auth_method(&app, state.config()).await {
-        Ok(method) => method,
+        Ok((method, _)) => method,
         Err(e) => {
             return Ok(ApiResponse::err_with_code(
                 e,
@@ -2487,16 +2507,17 @@ pub async fn privacy_unlock(
 /// `PRIVACY_AUTH_METHOD`：返回 `{ method, biometry }`，前端据此画开关行、密码行与锁屏。
 ///
 /// R3（P-R1）：已锁定而 `method` 判为 `None`（锁定期间系统凭据被移除、又没有 App 密码）时，先关闭
-/// `autoPrivacyMode` 再解锁并广播。`None` 只来自确定性信号（见 [`privacy_auth::available`]），用户取消、
-/// 认证失败不会走到这里。配置写失败则保持锁定。
+/// `autoPrivacyMode` 再解锁并广播。§1.3 K2：只认账户确实没有凭据（[`privacy_auth::Availability::NoCredential`]）；
+/// 认证代理缺失等环境性不可用保持锁定，返回 `PRIVACY_SYSTEM_AUTH_ENVIRONMENT`，提示重新登录或启动认证代理。
+/// 用户取消、认证失败不会走到这里。配置写失败则保持锁定。
 #[tauri::command]
 pub async fn privacy_auth_method(
     app: AppHandle,
     state: State<'_, AppRuntime>,
 ) -> Result<ApiResponse<Value>, ()> {
     let config = state.config();
-    let mut method = match auth_method(&app, config).await {
-        Ok(method) => method,
+    let (mut method, availability) = match auth_method(&app, config).await {
+        Ok(resolved) => resolved,
         Err(e) => {
             return Ok(ApiResponse::err_with_code(
                 e,
@@ -2512,7 +2533,7 @@ pub async fn privacy_auth_method(
             ));
         };
         let locked = PRIVACY_MODE.load(Ordering::Relaxed);
-        match no_credential_release_due(config, locked) {
+        match no_credential_release_due(config, locked, availability) {
             Ok(true) => {
                 match set_value_with_ua_invalidation(config, "autoPrivacyMode", json!(false)) {
                     Ok((_, cfg, changed)) => {
@@ -2526,9 +2547,24 @@ pub async fn privacy_auth_method(
                     emit_privacy_transition(&app, false);
                 }
             }
-            // 已锁而锁内复核出 App 密码：按 `Password` 返回，遮罩切到密码框。
-            Ok(false) if locked => method = Method::Password,
-            Ok(false) => {}
+            Ok(false) if !locked => {}
+            // 锁内复核出 App 密码（L3）：按 `Password` 返回，遮罩切到密码框。没有密码只剩环境性不可用（K2）：
+            // 保持锁定。
+            Ok(false) => match has_password_core(config) {
+                Ok(true) => method = Method::Password,
+                Ok(false) => {
+                    return Ok(ApiResponse::err_with_code(
+                        "系统认证暂不可用，请重新登录或启动认证代理",
+                        "PRIVACY_SYSTEM_AUTH_ENVIRONMENT",
+                    ))
+                }
+                Err(e) => {
+                    return Ok(ApiResponse::err_with_code(
+                        e,
+                        "PRIVACY_CREDENTIAL_UNAVAILABLE",
+                    ))
+                }
+            },
             Err(e) => {
                 return Ok(ApiResponse::err_with_code(
                     e,
@@ -2547,27 +2583,52 @@ pub async fn privacy_auth_method(
     ))
 }
 
-/// P-R1 在临界区内的复核：已锁，且此刻仍没有 App 密码，才关开关解锁。`method` 在锁外判定，判定期间
-/// 用户可能已设了 App 密码并上锁，不复核就会免密解锁一次。`has_password_core` 只读本地文件，可在锁内调。
-fn no_credential_release_due(config: &ConfigManager, locked: bool) -> Result<bool, String> {
-    Ok(locked && !has_password_core(config)?)
+/// P-R1 在临界区内的判定：已锁、账户确实没有系统凭据（K2：环境性不可用不算），且此刻仍没有 App 密码，
+/// 才关开关解锁。`method` 在锁外判定，判定期间用户可能已设了 App 密码并上锁，不复核就会免密解锁一次（L3）。
+/// `has_password_core` 只读本地文件，可在锁内调。
+fn no_credential_release_due(
+    config: &ConfigManager,
+    locked: bool,
+    availability: privacy_auth::Availability,
+) -> Result<bool, String> {
+    Ok(locked
+        && availability == privacy_auth::Availability::NoCredential
+        && !has_password_core(config)?)
+}
+
+/// §1.3 K1：把隐私锁开关打开（`autoPrivacyMode` 写 `true`）必须已有 Polaris 密码，否则返回
+/// `PRIVACY_PASSWORD_REQUIRED`。只拦单项写入（`config_patch`、`config_set_value`，即设置页开关）；整份保存与
+/// 备份导入带进来的开关由 R2 兜底：没有密码不上锁。
+fn privacy_enable_check(
+    config: &ConfigManager,
+    value: Option<&Value>,
+) -> Result<(), (String, &'static str)> {
+    if value != Some(&Value::Bool(true)) {
+        return Ok(());
+    }
+    match has_password_core(config) {
+        Ok(true) => Ok(()),
+        Ok(false) => Err((
+            "请先设置 Polaris 密码".to_string(),
+            "PRIVACY_PASSWORD_REQUIRED",
+        )),
+        Err(e) => Err((e, "PRIVACY_CREDENTIAL_UNAVAILABLE")),
+    }
 }
 
 /// `PRIVACY_AUTHENTICATE`：发起系统认证（锁屏解锁与开关认证共用）。`reason` 只是提示文字，结果由
-/// Rust 读系统 API 或插件返回值决定。成功后才在临界区内解锁、刷新最后交互时间，并删除残留的 App
-/// 密码（R7，复用 `set_password_core(config, "", false)`，删除失败只记日志，不影响本次解锁）。
+/// Rust 读系统 API 或插件返回值决定。成功后才在临界区内解锁、刷新最后交互时间；Polaris 密码保留作兜底
+/// （§1.3 K1，R7 作废）。
 ///
 /// 失败返回码：`PRIVACY_AUTH_CANCELED`（用户取消，前端不提示）、`PRIVACY_SYSTEM_AUTH_UNAVAILABLE`
 /// （确定性不可用，前端重新取 [`privacy_auth_method`]）、`PRIVACY_AUTH_FAILED`。
 #[tauri::command]
 pub async fn privacy_authenticate(
     app: AppHandle,
-    state: State<'_, AppRuntime>,
     reason: String,
 ) -> Result<ApiResponse<Value>, ()> {
     let result = system_unlock_core(
-        state.config(),
-        privacy_auth::available(&app).await,
+        privacy_auth::availability(&app).await,
         privacy_auth::authenticate(&app, &reason),
         || emit_privacy_transition(&app, false),
     )
@@ -2580,18 +2641,18 @@ pub async fn privacy_authenticate(
 
 /// [`privacy_authenticate`] 的核心，拆出来便于单测（同 [`password_unlock_core`]）。错误带码返回 `(message, code)`。
 ///
-/// 入口先看 `available`（[`privacy_auth::available`] 的结果，即 `method == System`），不可用时直接拒绝：
-/// 不调系统认证、不改锁定态、不删 App 密码。Linux 空密码账户（`passwd -S` 为 `NP`）上 polkit 经 PAM
-/// `nullok` 无需输入即放行，不先判就成了空密码解锁并删掉 App 密码。Windows 空密码账户识别后、移动端与
-/// macOS 没有设备密码时，`available` 同样为 false。`authenticate` 只在可用时才被 await；`on_unlock`
-/// 在临界区内、锁定态确实翻转后调用。
+/// 入口先看 `availability`（[`privacy_auth::availability`]），账户确实没有凭据（`NoCredential`）时直接拒绝：
+/// 不调系统认证、不改锁定态。Linux 空密码账户（`passwd -S` 为 `NP`）上 polkit 经 PAM `nullok` 无需输入即放行，
+/// 不先判就成了空密码解锁。Windows 空密码账户识别后、移动端与 macOS 没有设备密码时同样落在这一类。
+/// 环境性不可用（`Environment`，如上次没有认证代理）照常发起认证：账户有凭据，polkit 只能经代理收密码才放行，
+/// 这一次就是重新探测，代理起来了就回到 `Available`（M1）。`authenticate` 只在放行时才被 await；
+/// `on_unlock` 在临界区内、锁定态确实翻转后调用。
 async fn system_unlock_core(
-    config: &ConfigManager,
-    available: bool,
+    availability: privacy_auth::Availability,
     authenticate: impl std::future::Future<Output = Result<(), privacy_auth::AuthError>>,
     on_unlock: impl FnOnce(),
 ) -> Result<(), (&'static str, &'static str)> {
-    if !available {
+    if availability == privacy_auth::Availability::NoCredential {
         return Err((
             "系统认证不可用",
             privacy_auth::AuthError::Unavailable.code(),
@@ -2609,9 +2670,6 @@ async fn system_unlock_core(
     );
     if set_privacy_mode_core(&PRIVACY_MODE, false, true) == Ok(true) {
         on_unlock();
-    }
-    if let Err(e) = set_password_core(config, "", false) {
-        log::warn!("系统认证成功后删除 App 密码失败: {e:?}");
     }
     Ok(())
 }

@@ -35,8 +35,24 @@ impl AuthError {
     }
 }
 
-/// 系统凭据是否可用。只认确定性的不可用信号；拿不准时按可用处理，由认证结果再修正。
-pub(crate) async fn available(app: &AppHandle) -> bool {
+/// 系统凭据的可用性（§4.0、§1.3 K2）。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Availability {
+    Available,
+    /// 账户确实没有配置凭据：iOS / macOS `passcodeNotSet`、Android 无锁屏、Linux `passwd -S` 为 `NP`、
+    /// Windows 本机空密码账户。只有这一类会触发 P-R1。
+    NoCredential,
+    /// 环境性不可用（Linux 没有认证代理、action 未注册、policy 文件缺失、连不上 system bus）：账户有凭据，
+    /// 只是此刻弹不出认证，不触发 P-R1。
+    #[cfg_attr(
+        not(target_os = "linux"),
+        allow(dead_code, reason = "只有 Linux 会判出环境性不可用")
+    )]
+    Environment,
+}
+
+/// 系统凭据的可用性。只认确定性的不可用信号；拿不准时按可用处理，由认证结果再修正。
+pub(crate) async fn availability(app: &AppHandle) -> Availability {
     let _ = app;
     #[cfg(target_os = "ios")]
     let available = tauri_plugin_polaris_ios::device_owner_auth_available()
@@ -51,8 +67,15 @@ pub(crate) async fn available(app: &AppHandle) -> bool {
     #[cfg(windows)]
     let available = windows::available();
     #[cfg(target_os = "linux")]
-    let available = linux::available();
-    available
+    let availability = linux::availability();
+    // Linux 以外的不可用信号都表示账户没有凭据。
+    #[cfg(not(target_os = "linux"))]
+    let availability = if available {
+        Availability::Available
+    } else {
+        Availability::NoCredential
+    };
+    availability
 }
 
 /// macOS：只有账户没有登录密码（`passcodeNotSet`）才判不可用；生物识别未录入等错误时登录密码仍可用。

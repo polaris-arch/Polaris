@@ -7,21 +7,25 @@ use std::sync::OnceLock;
 
 use zbus::zvariant::Value;
 
-use super::{classify_polkit, AuthError};
+use super::{classify_polkit, AuthError, Availability};
 
 const ACTION_ID: &str = "com.polaris.app.privacy-unlock";
 /// deb 安装的 action 文件（`tauri.conf.json` 的 `bundle.linux.deb.files`）；AppImage 没有它。
 const POLICY_FILE: &str = "/usr/share/polkit-1/actions/com.polaris.app.privacy.policy";
 
-/// 第一次认证时才能识别的不可用（没有认证代理、action 未注册、连不上 system bus）。进程内缓存，
-/// 重启后重新判定，覆盖用户后来装上代理的情况。
+/// 上一次认证识别到的环境性不可用（没有认证代理、action 未注册、连不上 system bus）。只记到下一次认证：
+/// 每次认证重新探测并覆盖它，登录时代理比 Polaris 晚起、代理崩溃后重启，都能回到 `Available`。
 static UNAVAILABLE: AtomicBool = AtomicBool::new(false);
 
-pub(super) fn available() -> bool {
+pub(super) fn availability() -> Availability {
     static BLANK_PASSWORD: OnceLock<bool> = OnceLock::new();
-    !UNAVAILABLE.load(Ordering::Relaxed)
-        && std::path::Path::new(POLICY_FILE).exists()
-        && !*BLANK_PASSWORD.get_or_init(blank_password)
+    if *BLANK_PASSWORD.get_or_init(blank_password) {
+        Availability::NoCredential
+    } else if UNAVAILABLE.load(Ordering::Relaxed) || !std::path::Path::new(POLICY_FILE).exists() {
+        Availability::Environment
+    } else {
+        Availability::Available
+    }
 }
 
 /// 当前账户是否空密码：`passwd -S` 第二列为 `NP`（P-D4：普通用户可查自己，状态 `P`）。
@@ -42,9 +46,7 @@ fn blank_password() -> bool {
 
 pub(super) async fn authenticate() -> Result<(), AuthError> {
     let result = check_authorization().await;
-    if result == Err(AuthError::Unavailable) {
-        UNAVAILABLE.store(true, Ordering::Relaxed);
-    }
+    UNAVAILABLE.store(result == Err(AuthError::Unavailable), Ordering::Relaxed);
     result
 }
 

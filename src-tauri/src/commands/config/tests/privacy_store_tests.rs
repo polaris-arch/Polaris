@@ -167,41 +167,109 @@ fn system_method_rejects_password_unlock() {
     );
 }
 
-/// H1：系统认证不可用（如 Linux `NP` 账户，polkit 经 `nullok` 会无输入放行）时直接拒绝：不发起系统认证、
-/// 不删 App 密码、不解锁。
+/// H1：账户确实没有系统凭据（如 Linux `NP` 账户，polkit 经 `nullok` 会无输入放行）时直接拒绝：不发起
+/// 系统认证、不解锁。M1：环境性不可用（如上次没有认证代理）照常发起认证，即重新探测。
+/// K1：系统认证成功后 Polaris 密码仍在（R7 作废）。
 #[tokio::test]
-async fn unavailable_system_auth_is_rejected_before_authenticating() {
-    let dir = temp_dir("system-unavailable");
+async fn system_unlock_gates_on_credential_and_keeps_the_password() {
+    use crate::commands::privacy_auth::{AuthError, Availability};
+    let dir = temp_dir("system-unlock");
     let mgr = ConfigManager::new(dir.clone());
     set_password_core(&mgr, "pw", false).unwrap();
     let called = AtomicBool::new(false);
-    let result = system_unlock_core(
-        &mgr,
-        false,
-        async {
+    let authenticate = |result: Result<(), AuthError>| {
+        let called = &called;
+        async move {
             called.store(true, Ordering::Relaxed);
-            Ok(())
-        },
-        || panic!("不可用时不得解锁"),
+            result
+        }
+    };
+
+    let result = system_unlock_core(Availability::NoCredential, authenticate(Ok(())), || {
+        panic!("没有凭据时不得解锁")
+    })
+    .await;
+    assert_eq!(
+        result.map_err(|(_, code)| code),
+        Err("PRIVACY_SYSTEM_AUTH_UNAVAILABLE")
+    );
+    assert!(
+        !called.load(Ordering::Relaxed),
+        "没有凭据时不得发起系统认证"
+    );
+
+    let result = system_unlock_core(
+        Availability::Environment,
+        authenticate(Err(AuthError::Unavailable)),
+        || panic!("认证未通过不得解锁"),
     )
     .await;
     assert_eq!(
         result.map_err(|(_, code)| code),
         Err("PRIVACY_SYSTEM_AUTH_UNAVAILABLE")
     );
-    assert!(!called.load(Ordering::Relaxed), "不可用时不得发起系统认证");
-    assert!(has_password_core(&mgr).unwrap(), "App 密码必须仍在");
+    assert!(
+        called.swap(false, Ordering::Relaxed),
+        "环境性不可用要重新探测"
+    );
+
+    assert_eq!(
+        system_unlock_core(Availability::Available, authenticate(Ok(())), || {}).await,
+        Ok(())
+    );
+    assert!(called.load(Ordering::Relaxed));
+    assert!(has_password_core(&mgr).unwrap(), "Polaris 密码必须仍在");
 }
 
-/// L3：P-R1 进锁后复核，已锁且此刻没有 App 密码才放行；判定期间设了密码就不免密解锁。
+/// P-R1 的临界区判定。L3：判定期间设了密码就不免密解锁。K2：环境性不可用（如没有认证代理）不触发。
 #[test]
 fn no_credential_release_rechecks_password_inside_lock() {
+    use crate::commands::privacy_auth::Availability;
     let dir = temp_dir("no-credential-release");
     let mgr = ConfigManager::new(dir.clone());
-    assert_eq!(no_credential_release_due(&mgr, false), Ok(false));
-    assert_eq!(no_credential_release_due(&mgr, true), Ok(true));
+    assert_eq!(
+        no_credential_release_due(&mgr, false, Availability::NoCredential),
+        Ok(false)
+    );
+    assert_eq!(
+        no_credential_release_due(&mgr, true, Availability::NoCredential),
+        Ok(true)
+    );
+    assert_eq!(
+        no_credential_release_due(&mgr, true, Availability::Environment),
+        Ok(false),
+        "认证代理缺失不触发 P-R1"
+    );
     set_password_core(&mgr, "pw", false).unwrap();
-    assert_eq!(no_credential_release_due(&mgr, true), Ok(false));
+    assert_eq!(
+        no_credential_release_due(&mgr, true, Availability::NoCredential),
+        Ok(false)
+    );
+}
+
+/// §1.3 K1：开关开启要求已有 Polaris 密码；开启期间不能清除密码，只能修改。
+#[test]
+fn enabled_privacy_lock_requires_a_password() {
+    let dir = temp_dir("password-required");
+    let mgr = ConfigManager::new(dir.clone());
+    let on = json!(true);
+    assert_eq!(
+        privacy_enable_check(&mgr, Some(&on)).map_err(|(_, code)| code),
+        Err("PRIVACY_PASSWORD_REQUIRED")
+    );
+    assert_eq!(privacy_enable_check(&mgr, Some(&json!(false))), Ok(()));
+    assert_eq!(privacy_enable_check(&mgr, None), Ok(()));
+
+    set_password_core(&mgr, "pw", false).unwrap();
+    assert_eq!(privacy_enable_check(&mgr, Some(&on)), Ok(()));
+    set_value_with_ua_invalidation(&mgr, "autoPrivacyMode", on).unwrap();
+    assert!(matches!(
+        set_password_core(&mgr, "", false),
+        Err(SetPasswordError::PasswordRequired)
+    ));
+    assert!(has_password_core(&mgr).unwrap(), "开启期间密码不得被清除");
+    set_password_core(&mgr, "new", false).unwrap();
+    assert!(unlock_core(&mgr, "new").unwrap(), "开启期间可以修改");
 }
 
 #[test]
