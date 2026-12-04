@@ -185,6 +185,7 @@ vi.mock('@/ipc', async () => ({
       taildropTasks: (serverId?: string) => taildropTasksMock(serverId),
     },
     system: { openExternal: (url: string) => openExternalMock(url) },
+    app: { setPrivacyShield: async () => false },
     config: {
       onChanged: () => () => undefined,
       // 隐私锁（W-16）：首帧水合 + 进/出两条事件。水合的返回值由每条用例自己摆布
