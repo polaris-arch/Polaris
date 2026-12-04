@@ -233,7 +233,7 @@ button{ font:inherit; cursor:pointer; color:inherit; border:0; background:none; 
 .main{ flex:1; min-width:0; overflow:hidden; background:hsl(var(--bg)/0.55);
   display:flex; flex-direction:column; container:mainc / inline-size;
   position:relative; z-index:1; border-radius:var(--r-lg) 0 0 0;
-  box-shadow:-12px 0 30px -20px hsl(var(--shadow)/0.5); backdrop-filter:blur(7px); }
+  box-shadow:-12px 0 30px -20px hsl(var(--shadow)/0.5); }
 /* RTL mirrors the sidebar/main seam. When native window effects are off (or unavailable on Linux),
    keep the two solid surfaces distinguishable with a direction-aware one-pixel boundary. */
 :root[dir="rtl"] .main{ border-radius:0 var(--r-lg) 0 0;
