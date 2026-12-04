@@ -86,8 +86,8 @@ const ROW_DESC: CSSProperties = {
 const CONTROL_SLOT: CSSProperties = { flex: '0 0 auto', display: 'flex', alignItems: 'center', gap: '8px', maxWidth: '100%' };
 
 // Size fields against their own card, including when it occupies a single fold pane.
-const FIELD_LABEL: CSSProperties = { ...ROW_TEXT, flex: '1 1 6.5rem', maxWidth: '14rem', overflowWrap: 'anywhere' };
-const FIELD_CONTROL: CSSProperties = { ...CONTROL_SLOT, flex: '1 1 8rem', maxWidth: '20rem', minWidth: 0 };
+const FIELD_LABEL: CSSProperties = { ...ROW_TEXT, flex: '1 1 6.5rem', overflowWrap: 'anywhere' };
+const FIELD_CONTROL: CSSProperties = { ...CONTROL_SLOT, minWidth: 0, marginInlineStart: 'auto' };
 
 /** 控件放不进标题行时的整行堆叠（spec「compact」第二条）。 */
 const ROW_STACKED: CSSProperties = { ...ROW, flexDirection: 'column', alignItems: 'stretch' };
@@ -400,7 +400,7 @@ export function MobileSelect({
       aria-label={ariaLabel}
       disabled={disabled}
       onChange={(e) => onChange(e.currentTarget.value)}
-      style={FIELD}
+      style={{ ...FIELD, width: 'auto' }}
     >
       {children}
     </AppSelect>
