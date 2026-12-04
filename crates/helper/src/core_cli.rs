@@ -394,11 +394,11 @@ fn official_core(
         return Ok(expected);
     }
 
-    // The staged version only narrows the search. An exact Core ID derived from
-    // the official contract bytes is still required before admitting any data.
+    // Release titles use the short number, alpha suffix, version or tag.
+    // These words only narrow the search; admission still requires the full ID.
     let short_version = staged_version
         .split_once("-polaris-alpha.")
-        .map_or(staged_version, |(_, version)| version);
+        .map(|(_, version)| version);
     let history = fetch(ReleaseSource::History)?;
     let changes: Vec<Change> =
         serde_json::from_str(&history).map_err(|_| invalid("invalid official release history"))?;
@@ -412,7 +412,13 @@ fn official_core(
                 .next()
                 .unwrap_or_default()
                 .split_ascii_whitespace()
-                .any(|word| word == short_version || word == staged_version)
+                .any(|word| {
+                    word == staged_version
+                        || word.strip_prefix('v') == Some(staged_version)
+                        || short_version.is_some_and(|version| {
+                            word == version || word.strip_prefix("alpha.") == Some(version)
+                        })
+                })
         })
         .take(2)
     {

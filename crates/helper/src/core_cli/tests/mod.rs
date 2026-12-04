@@ -157,49 +157,68 @@ fn trusted_release_history_only_reads_bounded_exact_version_candidates() {
     use crate::core_hash::sha256_hex;
     use polaris_core_supervisor::selected_core::{self, RELEASE_CONTRACT};
 
-    let historical = format!("{RELEASE_CONTRACT}\n");
-    let expected = selected_core::formal_manifest_from_contract(&historical, "win").unwrap();
-    let id = expected.id(sha256_hex).unwrap();
-    let version = "1.15.0-polaris-alpha.12.59";
     let a = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
     let b = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
-    let history = |first: &str| {
-        serde_json::json!([
-            {"sha": a, "commit": {"message": "build(core): import Polaris 12.599 release"}},
-            {"sha": a, "commit": {"message": "style(core): format\nPolaris 12.59 release"}},
-            {"sha": first, "commit": {"message": "build(core): import Polaris 12.59 release"}},
-            {"sha": b, "commit": {"message": format!("build(core): import {version}")}},
-            {"sha": a, "commit": {"message": "build(core): import Polaris 12.59 release"}},
-        ])
-        .to_string()
-    };
-    for final_match in [false, true] {
-        let mut requests = [
-            ReleaseSource::Main,
-            ReleaseSource::History,
-            ReleaseSource::Commit(a),
-            ReleaseSource::Commit(b),
-        ]
-        .into_iter();
-        let result = official_core(&id, "win", version, |source| {
-            assert_eq!(Some(source), requests.next());
-            Ok(match source {
-                ReleaseSource::History => history(a),
-                ReleaseSource::Commit(sha) if sha == b && final_match => historical.clone(),
-                _ => RELEASE_CONTRACT.into(),
-            })
-        });
-        assert_eq!(result.ok(), final_match.then_some(expected.clone()));
-        assert_eq!(requests.next(), None);
+    let c = "cccccccccccccccccccccccccccccccccccccccc";
+    let mut contract: serde_json::Value = serde_json::from_str(RELEASE_CONTRACT).unwrap();
+    for (short, title) in [
+        ("16.4", "build(core): Import Polaris Alpha 16.4"),
+        (
+            "16.5",
+            "build(release): pin Polaris Core v1.15.0-polaris-alpha.16.5",
+        ),
+        ("16.6", "chore(core): import Polaris alpha.16.6 release"),
+    ] {
+        let version = format!("1.15.0-polaris-alpha.{short}");
+        contract["version"] = serde_json::json!(version);
+        let historical = format!("{contract}\n");
+        let expected = selected_core::formal_manifest_from_contract(&historical, "win").unwrap();
+        let id = expected.id(sha256_hex).unwrap();
+        let history = |first: &str| {
+            serde_json::json!([
+                {"sha": a, "commit": {"message": format!("build(core): import {short}0")}},
+                {"sha": a, "commit": {"message": format!("build(core): import alpha.{short}0")}},
+                {"sha": a, "commit": {"message": format!("build(core): import v{version}0")}},
+                {"sha": a, "commit": {"message": format!("build(core): import v1.16.0-polaris-alpha.{short}")}},
+                {"sha": a, "commit": {"message": format!("style(core): format\n{title}")}},
+                {"sha": first, "commit": {"message": format!("build(core): import {version}")}},
+                {"sha": b, "commit": {"message": title}},
+                {"sha": c, "commit": {"message": title}},
+            ])
+            .to_string()
+        };
+        for final_match in [false, true] {
+            let mut requests = [
+                ReleaseSource::Main,
+                ReleaseSource::History,
+                ReleaseSource::Commit(a),
+                ReleaseSource::Commit(b),
+            ]
+            .into_iter();
+            let result = official_core(&id, "win", &version, |source| {
+                assert_eq!(Some(source), requests.next(), "{title}");
+                Ok(match source {
+                    ReleaseSource::History => history(a),
+                    ReleaseSource::Commit(sha) if sha == b && final_match => historical.clone(),
+                    _ => RELEASE_CONTRACT.into(),
+                })
+            });
+            assert_eq!(
+                result.ok(),
+                final_match.then_some(expected.clone()),
+                "{title}"
+            );
+            assert_eq!(requests.next(), None, "{title}");
+        }
+        assert!(
+            official_core(&id, "win", &version, |source| Ok(match source {
+                ReleaseSource::Main => RELEASE_CONTRACT.into(),
+                ReleaseSource::History => history("main?ref=foreign"),
+                ReleaseSource::Commit(_) => panic!("malformed API SHA must not reach transport"),
+            }))
+            .is_err()
+        );
     }
-    assert!(
-        official_core(&id, "win", version, |source| Ok(match source {
-            ReleaseSource::Main => RELEASE_CONTRACT.into(),
-            ReleaseSource::History => history("main?ref=foreign"),
-            ReleaseSource::Commit(_) => panic!("malformed API SHA must not reach transport"),
-        }))
-        .is_err()
-    );
 }
 
 #[test]
