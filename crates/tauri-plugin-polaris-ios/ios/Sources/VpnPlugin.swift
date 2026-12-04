@@ -50,6 +50,7 @@ private struct LoadedVpnManager {
 private struct StatusArgs: Decodable { let checkDisconnect: Bool? }
 private struct StatusEventsArgs: Decodable { let events: Channel }
 private struct ScreenOrientationArgs: Decodable { let followScreenOrientation: Bool? }
+private struct PrivacyShieldArgs: Decodable { let enabled: Bool }
 
 private final class VpnOperation {
     let invoke: Invoke
@@ -86,11 +87,13 @@ final class VpnPlugin: Plugin {
     private let viewportObservers = NSMapTable<WKWebView, ViewportObserver>(keyOptions: .weakMemory, valueOptions: .strongMemory)
     private var systemTabNavigation: SystemTabNavigation?
     private var retiredTabDocumentId: String?
+    private var privacyShield: PrivacyShield?
 
     override func load(webview: WKWebView) {
         super.load(webview: webview)
         DispatchQueue.main.async { [weak self, weak webview] in
             guard let self, let webview else { return }
+            if self.privacyShield == nil { self.privacyShield = PrivacyShield(webview: webview) }
             if let observer = self.viewportObservers.object(forKey: webview), observer.observes(webview) {
                 observer.refresh(force: true)
                 return
@@ -210,6 +213,16 @@ final class VpnPlugin: Plugin {
         let available = LAContext().canEvaluatePolicy(.deviceOwnerAuthentication, error: &error)
             || error?.code != LAError.passcodeNotSet.rawValue
         invoke.resolve(["available": available])
+    }
+
+    @objc func setPrivacyShield(_ invoke: Invoke) {
+        do {
+            let args = try invoke.parseArgs(PrivacyShieldArgs.self)
+            DispatchQueue.main.async {
+                self.privacyShield?.enabled = args.enabled
+                invoke.resolve(["shielded": self.privacyShield != nil])
+            }
+        } catch { invoke.reject(error.localizedDescription) }
     }
 
     @objc func screenOrientation(_ invoke: Invoke) {

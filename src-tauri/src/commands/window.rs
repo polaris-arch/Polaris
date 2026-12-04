@@ -175,6 +175,21 @@ pub async fn mobile_set_tab_navigation(
     ApiResponse::ok(json!({ "managed": false }))
 }
 
+/// Covers the iOS main window while its scene is inactive and the privacy lock is on.
+/// Returns whether a shield exists; `false` elsewhere.
+#[tauri::command]
+pub async fn mobile_set_privacy_shield(window: WebviewWindow, enabled: bool) -> ApiResponse<bool> {
+    #[cfg(target_os = "ios")]
+    if window.label() == "main" {
+        return ApiResponse::from_result(
+            tauri_plugin_polaris_ios::set_privacy_shield(enabled).await,
+        );
+    }
+
+    let _ = (window, enabled);
+    ApiResponse::ok(false)
+}
+
 /// `app:restart`：必须先确认所有本地 owner 已关闭，才设置重启意图并 request_restart。
 /// Tauri 的 RESTART_EXIT_CODE 忽略 prevent_exit，故不能把准备工作留给 ExitRequested。
 /// 准备失败不置 QuitState/RestartState；本地 custody 留在原进程，用户可重试。

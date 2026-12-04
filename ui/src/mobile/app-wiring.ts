@@ -559,11 +559,15 @@ export function useMobileAppWiring(): void {
      Android 的任务快照在 Activity 停止那一刻就拍完了，而闲置锁的典型发生时刻正是「已经在后台」
      ⇒ 最近任务里那张缩略图仍是锁定前的一屏，节点名/订阅名可读、全程不要密码。理由与两条腿
      （置上/清掉）的必要性见 `secure-screen-bridge.ts` 头注。
-     桥不在（浏览器调试档）时它返 false，只落一行日志：这一档本就没有系统快照这个对象。 */
+     iOS 没有这座桥，改由原生遮挡层在 App 失去活跃时盖住窗口（多任务卡片与后台快照）。
+     两者都不在（浏览器调试档）时只落一行日志：这一档本就没有系统快照这个对象。 */
   useEffect(() => {
-    if (!applySecureScreen(autoPrivacyMode) && autoPrivacyMode) {
-      console.warn('[mobile] FLAG_SECURE 桥缺席，隐私锁开着但系统快照/截图没有被禁掉');
-    }
+    if (applySecureScreen(autoPrivacyMode)) return;
+    void api.app.setPrivacyShield(autoPrivacyMode).catch(() => false).then((shielded) => {
+      if (!shielded && autoPrivacyMode) {
+        console.warn('[mobile] FLAG_SECURE 桥与 iOS 遮挡层都缺席，隐私锁开着但系统快照没有被遮住');
+      }
+    });
   }, [autoPrivacyMode]);
 
   useEffect(() => {

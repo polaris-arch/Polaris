@@ -1271,6 +1271,24 @@ pub async fn device_owner_auth_available() -> Result<bool, String> {
     Ok(result.available)
 }
 
+/// Turns the privacy shield on or off; returns whether the shield is installed.
+pub async fn set_privacy_shield(enabled: bool) -> Result<bool, String> {
+    #[derive(serde::Deserialize)]
+    struct PrivacyShieldStatus {
+        shielded: bool,
+    }
+
+    let plugin = PLUGIN.get().ok_or("iOS plugin is not initialized")?;
+    let result: PrivacyShieldStatus = plugin
+        .run_mobile_plugin_async(
+            "setPrivacyShield",
+            serde_json::json!({ "enabled": enabled }),
+        )
+        .await
+        .map_err(|error| error.to_string())?;
+    Ok(result.shielded)
+}
+
 pub async fn set_tab_navigation(payload: serde_json::Value) -> Result<bool, String> {
     #[derive(serde::Deserialize)]
     struct TabNavigationStatus {

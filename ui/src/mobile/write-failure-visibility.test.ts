@@ -221,6 +221,8 @@ const READ_CALLS: readonly string[] = [
   'api.server.taildropMarkRead',
   // UIKit tabs mirror the current WebView presentation. Release/fallback handles IPC failure locally.
   'appApi.setTabNavigation',
+  // iOS privacy shield follows the setting with no control to attach an error to; a missing shield is logged.
+  'api.app.setPrivacyShield',
   'api.ruleResources.onProgress',
   /*
    * 全局接线层（`mobile/app-wiring.ts`，批 1 / W-22~W-24）的订阅与状态回读面。

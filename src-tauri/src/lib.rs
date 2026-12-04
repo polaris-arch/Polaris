@@ -1529,6 +1529,7 @@ pub fn run() {
             window_is_maximized,
             mobile_screen_orientation,
             mobile_set_tab_navigation,
+            mobile_set_privacy_shield,
             app_restart,
             app_startup_config_flags,
             app_take_clean_exit_flag,

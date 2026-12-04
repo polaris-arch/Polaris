@@ -369,6 +369,7 @@ export const IPC_CHANNELS = {
   WINDOW_IS_MAXIMIZED: 'window_is_maximized',
   MOBILE_SCREEN_ORIENTATION: 'mobile_screen_orientation',
   MOBILE_SET_TAB_NAVIGATION: 'mobile_set_tab_navigation',
+  MOBILE_SET_PRIVACY_SHIELD: 'mobile_set_privacy_shield',
   // 最大化态变更（main -> 渲染）：标题栏 max/restore 图标跟随 WM 双击/拖顶等非按钮操作同步
   EVENT_WINDOW_MAXIMIZE_CHANGED: 'event:windowMaximizeChanged',
   // 重启应用本体（U-7 第三类重启）：改了「进程启动期才读」的设置后，用户在确认弹窗里点「立即重启」。

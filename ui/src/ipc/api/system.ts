@@ -298,6 +298,11 @@ export const appApi = {
     return invoke(IPC_CHANNELS.MOBILE_SET_TAB_NAVIGATION, { documentId, items, selected, visible, uiTheme, pageAction });
   },
 
+  /** iOS: covers the app while the scene is inactive (App Switcher, snapshot). False elsewhere. */
+  async setPrivacyShield(enabled: boolean): Promise<boolean> {
+    return invoke(IPC_CHANNELS.MOBILE_SET_PRIVACY_SHIELD, { enabled });
+  },
+
   /**
    * B6：完全卸载 Polaris（提权 helper / 受保护目录内核 / 用户配置 / 应用本体）。
    *
