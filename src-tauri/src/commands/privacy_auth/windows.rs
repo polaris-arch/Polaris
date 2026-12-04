@@ -1,5 +1,5 @@
 //! Windows：Hello（人脸 / 指纹 / PIN）优先；Hello 未配置时弹系统凭据框，用 `LogonUserW` 校验当前账户
-//! 密码并比对 SID（设计 §4.4）。只有当前账户是空密码时才判为不可用。
+//! 密码并比对 SID（设计 §4.4）。只有当前账户是空密码时才判为确无凭据；接口出错按环境性不可用。
 
 use std::ffi::c_void;
 use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
@@ -63,7 +63,7 @@ pub(super) async fn authenticate(app: &AppHandle, reason: &str) -> Result<(), Au
         authenticate_blocking(hwnd as *mut c_void, &reason)
     })
     .await
-    .unwrap_or(Err(AuthError::Failed));
+    .unwrap_or(Err(AuthError::Environment));
     if result == Err(AuthError::Unavailable) {
         BLANK_PASSWORD.store(true, Ordering::Relaxed);
     }
@@ -90,8 +90,8 @@ fn authenticate_blocking(hwnd: *mut c_void, reason: &str) -> Result<(), AuthErro
             log::warn!("Windows Hello 认证未通过: {}", result.0);
         }),
         Err(error) => {
-            log::warn!("Windows Hello 认证失败: {:#x}", error.code().0);
-            Err(AuthError::Failed)
+            log::warn!("Windows Hello 认证不可用: {:#x}", error.code().0);
+            Err(AuthError::Environment)
         }
     }
 }
@@ -129,8 +129,8 @@ fn credential_prompt(hwnd: *mut c_void, reason: &str) -> Result<(), AuthError> {
         ERROR_SUCCESS => {}
         ERROR_CANCELLED => return Err(AuthError::Canceled),
         code => {
-            log::warn!("Windows 凭据框失败: {code}");
-            return Err(AuthError::Failed);
+            log::warn!("Windows 凭据框不可用: {code}");
+            return Err(AuthError::Environment);
         }
     }
     let mut user = [0u16; CREDUI_MAX_USERNAME_LENGTH as usize + 1];
@@ -163,6 +163,7 @@ fn credential_prompt(hwnd: *mut c_void, reason: &str) -> Result<(), AuthError> {
     let result = if unpacked {
         verify(&user, &domain, &password)
     } else {
+        // 多半是输入超出缓冲区长度，由输入决定，按失败处理（不能让超长输入把系统认证降成密码）。
         log::warn!("Windows 凭据解包失败: {}", unsafe { GetLastError() });
         Err(AuthError::Failed)
     };
@@ -231,8 +232,9 @@ fn verify(user: &[u16], domain: &[u16], password: &[u16]) -> Result<(), AuthErro
             );
             (same_user, false)
         }
-        // 空密码被拒时拿不到令牌，按输入的账户名查 SID 比对，并看它是不是本机账户（1327 只对本机账户成立）。
-        Err(_) if blank => {
+        // 登录失败时拿不到令牌，按输入的账户名查 SID 比对（只有当前账户的错误才可能算环境性不可用），
+        // 并看它是不是本机账户（1327 只对本机账户成立）。
+        Err(_) => {
             let account: Vec<u16> = if domain[0] != 0 {
                 let end = |s: &[u16]| s.iter().position(|&c| c == 0).unwrap_or(s.len());
                 domain[..end(domain)]
@@ -252,7 +254,6 @@ fn verify(user: &[u16], domain: &[u16], password: &[u16]) -> Result<(), AuthErro
             );
             (same_user, found.is_some_and(|(_, local)| local))
         }
-        Err(_) => (false, false),
     };
     let result = classify_logon(logon, same_user, blank, local);
     if let Err(error) = &result {

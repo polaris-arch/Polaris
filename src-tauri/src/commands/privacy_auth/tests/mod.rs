@@ -1,12 +1,88 @@
-use super::{classify_hello, classify_logon, classify_polkit, AuthError};
+use super::{
+    classify_hello, classify_logon, classify_plugin_code, classify_polkit, remember, remembered,
+    AuthError, Availability,
+};
 
 #[test]
 fn privacy_auth_hello_result_classification() {
     assert_eq!(classify_hello(0), Ok(()));
     assert_eq!(classify_hello(6), Err(AuthError::Canceled));
-    // 设备忙、重试用尽不算不可用。
-    assert_eq!(classify_hello(4), Err(AuthError::Failed));
+    // 重试用尽是反复验证没通过：失败，不能借此降级。
     assert_eq!(classify_hello(5), Err(AuthError::Failed));
+    // 设备不在、未配置、策略禁用、设备忙，以及没见过的值：环境性不可用。
+    for result in [1, 2, 3, 4, 7] {
+        assert_eq!(classify_hello(result), Err(AuthError::Environment));
+    }
+}
+
+/// 插件错误码（iOS / Android / macOS）：取消、确无凭据、失败各有明确的码，其余一律环境性不可用。
+#[test]
+fn privacy_auth_plugin_code_classification() {
+    for code in [
+        "userCancel",
+        "systemCancel",
+        "appCancel",
+        "userFallback",
+        "notInteractive",
+    ] {
+        assert_eq!(
+            classify_plugin_code(Some(code)),
+            AuthError::Canceled,
+            "{code}"
+        );
+    }
+    assert_eq!(
+        classify_plugin_code(Some("passcodeNotSet")),
+        AuthError::Unavailable
+    );
+    for code in ["authenticationFailed", "biometryLockout"] {
+        assert_eq!(
+            classify_plugin_code(Some(code)),
+            AuthError::Failed,
+            "{code}"
+        );
+    }
+    for code in [
+        Some("biometryNotAvailable"),
+        Some("biometryNotEnrolled"),
+        Some("invalidContext"),
+        Some("somethingNew"),
+        None,
+    ] {
+        assert_eq!(
+            classify_plugin_code(code),
+            AuthError::Environment,
+            "{code:?}"
+        );
+    }
+}
+
+/// 环境性不可用记到下一次认证为止；确无凭据优先，不被它盖掉。
+#[test]
+fn privacy_auth_environment_lasts_until_next_authentication() {
+    assert_eq!(
+        remember(Err(AuthError::Environment)),
+        Err(AuthError::Environment)
+    );
+    assert_eq!(
+        remembered(Availability::Available),
+        Availability::Environment
+    );
+    assert_eq!(
+        remembered(Availability::NoCredential),
+        Availability::NoCredential
+    );
+    // 失败、取消、成功都清掉：只有环境性错误才降级。
+    for result in [
+        Err(AuthError::Failed),
+        Err(AuthError::Canceled),
+        Err(AuthError::Unavailable),
+        Ok(()),
+    ] {
+        remember(Err(AuthError::Environment)).ok();
+        remember(result).ok();
+        assert_eq!(remembered(Availability::Available), Availability::Available);
+    }
 }
 
 #[test]
@@ -39,9 +115,13 @@ fn privacy_auth_logon_classification() {
         classify_logon(Err(1327), true, true, false),
         Err(AuthError::Failed)
     );
-    // 密码错、非空密码遇到账户限制：失败，不改判。
+    // 密码错、非空密码遇到账户限制、连续输错被锁：失败，不改判。
     assert_eq!(
         classify_logon(Err(1326), true, false, true),
+        Err(AuthError::Failed)
+    );
+    assert_eq!(
+        classify_logon(Err(1909), true, false, true),
         Err(AuthError::Failed)
     );
     assert_eq!(
@@ -50,6 +130,19 @@ fn privacy_auth_logon_classification() {
     );
     assert_eq!(
         classify_logon(Err(1327), true, false, true),
+        Err(AuthError::Failed)
+    );
+    // 当前账户的其余错误不是用户造成的：环境性不可用。
+    for code in [1311, 1314, 1385, 5] {
+        assert_eq!(
+            classify_logon(Err(code), true, false, false),
+            Err(AuthError::Environment),
+            "{code}"
+        );
+    }
+    // 别的账户（例如填一个停用账户）不能借此降级。
+    assert_eq!(
+        classify_logon(Err(1331), false, false, true),
         Err(AuthError::Failed)
     );
 }
@@ -61,9 +154,10 @@ fn privacy_auth_polkit_classification() {
         classify_polkit(false, false, true),
         Err(AuthError::Canceled)
     );
+    // 没有认证代理：环境性不可用。
     assert_eq!(
         classify_polkit(false, true, false),
-        Err(AuthError::Unavailable)
+        Err(AuthError::Environment)
     );
     // 用户关框优先于 challenge：取消不算不可用。
     assert_eq!(classify_polkit(false, true, true), Err(AuthError::Canceled));

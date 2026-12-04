@@ -1643,17 +1643,17 @@ fn resolve_method(system: bool, has_password: bool) -> Method {
     }
 }
 
-/// 解锁方式，连同系统凭据的可用性（P-R1 按 K2 只认 [`privacy_auth::Availability::NoCredential`]）。
-async fn auth_method(
-    app: &AppHandle,
+/// 按系统凭据的可用性（[`privacy_auth::availability`]）定解锁方式。环境性不可用与确无凭据一样不是 `System`：
+/// 有 Polaris 密码就是 `Password`（R8 随之放行密码），没有就是 `None`。
+fn auth_method(
+    availability: privacy_auth::Availability,
     config: &ConfigManager,
-) -> Result<(Method, privacy_auth::Availability), String> {
-    let availability = privacy_auth::availability(app).await;
+) -> Result<Method, String> {
     let system = availability == privacy_auth::Availability::Available;
     // 系统可用时不读密码文件：密码文件损坏不该挡住系统认证。
-    Ok((
-        resolve_method(system, !system && has_password_core(config)?),
-        availability,
+    Ok(resolve_method(
+        system,
+        !system && has_password_core(config)?,
     ))
 }
 
@@ -2467,8 +2467,8 @@ pub async fn privacy_unlock(
 ) -> Result<ApiResponse<Value>, ()> {
     // tauri 硬性要求：async command 若带引用型入参（`State<'_, _>`），返回值必须是 `Result`
     // （否则宏展开报 `AsyncCommandMustReturnResult` / `'static` 借用期不够）——同 `system_proxy_disable`。
-    let method = match auth_method(&app, state.config()).await {
-        Ok((method, _)) => method,
+    let method = match auth_method(privacy_auth::availability(&app).await, state.config()) {
+        Ok(method) => method,
         Err(e) => {
             return Ok(ApiResponse::err_with_code(
                 e,
@@ -2516,8 +2516,9 @@ pub async fn privacy_auth_method(
     state: State<'_, AppRuntime>,
 ) -> Result<ApiResponse<Value>, ()> {
     let config = state.config();
-    let (mut method, availability) = match auth_method(&app, config).await {
-        Ok(resolved) => resolved,
+    let availability = privacy_auth::availability(&app).await;
+    let mut method = match auth_method(availability, config) {
+        Ok(method) => method,
         Err(e) => {
             return Ok(ApiResponse::err_with_code(
                 e,
@@ -2621,7 +2622,7 @@ fn privacy_enable_check(
 /// （§1.3 K1，R7 作废）。
 ///
 /// 失败返回码：`PRIVACY_AUTH_CANCELED`（用户取消，前端不提示）、`PRIVACY_SYSTEM_AUTH_UNAVAILABLE`
-/// （确定性不可用，前端重新取 [`privacy_auth_method`]）、`PRIVACY_AUTH_FAILED`。
+/// （确无凭据或环境性不可用，前端重新取 [`privacy_auth_method`]）、`PRIVACY_AUTH_FAILED`。
 #[tauri::command]
 pub async fn privacy_authenticate(
     app: AppHandle,

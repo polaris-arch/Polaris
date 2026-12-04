@@ -200,7 +200,7 @@ async fn system_unlock_gates_on_credential_and_keeps_the_password() {
 
     let result = system_unlock_core(
         Availability::Environment,
-        authenticate(Err(AuthError::Unavailable)),
+        authenticate(Err(AuthError::Environment)),
         || panic!("认证未通过不得解锁"),
     )
     .await;
@@ -219,6 +219,34 @@ async fn system_unlock_gates_on_credential_and_keeps_the_password() {
     );
     assert!(called.load(Ordering::Relaxed));
     assert!(has_password_core(&mgr).unwrap(), "Polaris 密码必须仍在");
+}
+
+/// F2 / K2：环境性不可用只让解锁改走 Polaris 密码：有密码时 `method` 为 `Password`、R8 放行密码；没有密码时
+/// 为 `None`，不触发 P-R1，保持锁定（`privacy_auth_method` 据此返回 `PRIVACY_SYSTEM_AUTH_ENVIRONMENT`）。
+#[test]
+fn environment_falls_back_to_password_or_stays_locked() {
+    use crate::commands::privacy_auth::Availability;
+    let dir = temp_dir("environment");
+    let mgr = ConfigManager::new(dir.clone());
+    assert_eq!(
+        auth_method(Availability::Environment, &mgr),
+        Ok(Method::None)
+    );
+    assert_eq!(
+        no_credential_release_due(&mgr, true, Availability::Environment),
+        Ok(false),
+        "没有密码也不得解锁或关开关"
+    );
+
+    set_password_core(&mgr, "pw", false).unwrap();
+    assert_eq!(
+        auth_method(Availability::Available, &mgr),
+        Ok(Method::System)
+    );
+    let method = auth_method(Availability::Environment, &mgr).unwrap();
+    assert_eq!(method, Method::Password);
+    assert_eq!(password_unlock_core(&mgr, method, "pw"), Ok(true));
+    assert_eq!(password_unlock_core(&mgr, method, "nope"), Ok(false));
 }
 
 /// P-R1 的临界区判定。L3：判定期间设了密码就不免密解锁。K2：环境性不可用（如没有认证代理）不触发。
