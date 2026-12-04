@@ -837,7 +837,7 @@ pub fn build_route_config_with_report(
 
         // 排除进程：兼容旧配置的兜底（新数据已由 ConfigManager 迁移为 customRules 的 processName+direct 规则）。
         if let Some(bypass_processes) = config.bypass_processes.as_deref() {
-            if owner_leg != AppOwnerLeg::Unavailable && !bypass_processes.is_empty() {
+            if !bypass_processes.is_empty() {
                 rules.push(RouteRule {
                     process_name: Some(OneOrMany::Many(bypass_processes.to_vec())),
                     action: Some("route".to_string()),

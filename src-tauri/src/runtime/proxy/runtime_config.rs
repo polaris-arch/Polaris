@@ -6575,7 +6575,6 @@ pub(super) fn user_config_for_runtime_comparison(
     }
     match platform {
         Platform::Ios => {
-            config.bypass_processes = None;
             if !config.route_rule_order.is_empty() {
                 let active_order = |config: &UserConfig| {
                     config

@@ -54,11 +54,10 @@ pub fn project_process_conditions(config: &UserConfig, platform: Platform) -> Co
                 |c| c.iter().any(|c| needs_projection(c.type_field, &c.values)),
             )
     };
-    let skip_bypass = android
-        && config
-            .bypass_processes
-            .as_ref()
-            .is_some_and(|p| !p.is_empty());
+    let skip_bypass = config
+        .bypass_processes
+        .as_ref()
+        .is_some_and(|p| !p.is_empty());
     if !skip_bypass
         && !config
             .custom_rules
