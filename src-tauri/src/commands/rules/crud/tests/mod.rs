@@ -566,7 +566,7 @@ fn legacy_long_regex_shape_and_unchanged_diff_remain_editable() {
     let mut original = json!({"id":"legacy", "type":"domainRegex", "values":[pattern], "action":"direct", "enabled":true});
     let old_patterns = regex_patterns(&original);
     original["remarks"] = json!("renamed");
-    assert!(validate_rule_payload(&original).is_ok());
+    assert!(validate_rule_payload(&original, "route").is_ok());
     let changed: Vec<_> = regex_patterns(&original)
         .into_iter()
         .filter(|p| !old_patterns.contains(p))

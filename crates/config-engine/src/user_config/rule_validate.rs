@@ -15,7 +15,9 @@
 
 #![forbid(unsafe_code)]
 
-use crate::user_config::rule::Rule;
+use polaris_helper_proto::Platform;
+
+use crate::user_config::rule::{Rule, RuleType};
 use crate::user_config::rules::{is_valid_port_value, rule_conditions};
 use crate::user_config::{is_valid_mac_address, is_valid_source_hostname};
 
@@ -217,6 +219,12 @@ pub struct RuleValidation {
 /// Rust 由类型保证，故此处不再重复），本函数只判各条件的值。
 #[must_use]
 pub fn validate_rule(rule: &Rule) -> RuleValidation {
+    validate_rule_for_platform(rule, Platform::Other)
+}
+
+/// Android traffic rule edits can preserve exact package names in the legacy processPath field.
+#[must_use]
+pub fn validate_rule_for_platform(rule: &Rule, platform: Platform) -> RuleValidation {
     let mut errors = Vec::new();
     let conditions = rule_conditions(rule);
     if let Some(effects) = &rule.effects {
@@ -236,6 +244,8 @@ pub fn validate_rule(rule: &Rule) -> RuleValidation {
     }
     for cond in conditions {
         let type_id = cond.type_field.as_id();
+        let allows_package_name =
+            platform == Platform::Android && cond.type_field == RuleType::ProcessPath;
         let non_empty: Vec<&String> = cond
             .values
             .iter()
@@ -246,7 +256,9 @@ pub fn validate_rule(rule: &Rule) -> RuleValidation {
             continue;
         }
         for v in non_empty {
-            if !validate_rule_value(type_id, v) {
+            if !(validate_rule_value(type_id, v)
+                || allows_package_name && is_android_package_name(v))
+            {
                 errors.push(format!("{type_id}: 非法值 \"{}\"", v.trim()));
             }
         }
@@ -255,6 +267,17 @@ pub fn validate_rule(rule: &Rule) -> RuleValidation {
         valid: errors.is_empty(),
         errors,
     }
+}
+
+fn is_android_package_name(value: &str) -> bool {
+    // The framework package is the exception to the normal application ID format.
+    value == "android"
+        || value.contains('.')
+            && value.split('.').all(|part| {
+                let mut bytes = part.bytes();
+                bytes.next().is_some_and(|b| b.is_ascii_alphabetic())
+                    && bytes.all(|b| b.is_ascii_alphanumeric() || b == b'_')
+            })
 }
 
 #[cfg(test)]

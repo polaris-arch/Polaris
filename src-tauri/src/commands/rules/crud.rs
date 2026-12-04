@@ -8,8 +8,9 @@ use crate::response::ApiResponse;
 use crate::runtime::config::Decision;
 use crate::runtime::AppRuntime;
 use polaris_config_engine::user_config::rule::Rule;
-use polaris_config_engine::user_config::AppPresetDto;
-use polaris_config_engine::user_config::{all_presets_dto, validate_rule};
+use polaris_config_engine::user_config::rule_validate::validate_rule_for_platform;
+use polaris_config_engine::user_config::{all_presets_dto, validate_rule, AppPresetDto};
+use polaris_helper_proto::Platform;
 
 /// 规则兜底校验失败错误码（上游 `assertValidRule`）。前端据此把「规则非法」与「保存失败」分流：
 /// 前者提示用户改表单、不重试；后者是 IO/写盘失败、可重试。D4 提交门权威即 add/update 的本校验。
@@ -28,14 +29,18 @@ fn expected_rule_matches(current: &Value, expected: Option<&Value>, required: bo
 /// 服务端权威规则校验（上游 `validateRule`）：结构须能反序列化为 `Rule`，且每个条件有 ≥1 个
 /// 非空值、全部值按类型合法。成功 `Ok(())`；失败返错误串（分号连接各条件错误），调用方包 `RULE_INVALID` 信封。
 ///
-/// 单一真值在 config-engine `user_config::rule_validate::validate_rule`；前端 rule-dialog 只保留
+/// 单一真值在 config-engine `user_config::rule_validate`；前端 rule-dialog 只保留
 /// `isValidIpCidr` 做输入内联提示，提交门以此为准。
-fn validate_rule_payload(rule: &Value) -> Result<(), String> {
+fn validate_rule_payload(rule: &Value, plane: &str) -> Result<(), String> {
     polaris_store::auto_select::validate_raw(&json!({"trafficRules":[rule]}))
         .map_err(|error| error.to_string())?;
     let parsed: Rule =
         serde_json::from_value(rule.clone()).map_err(|e| format!("规则结构非法: {e}"))?;
-    let result = validate_rule(&parsed);
+    let result = if plane == "route" {
+        validate_rule_for_platform(&parsed, Platform::current())
+    } else {
+        validate_rule(&parsed)
+    };
     if result.valid {
         Ok(())
     } else {
@@ -213,7 +218,7 @@ pub async fn rules_add(
             obj.insert("id".to_string(), json!(id));
         }
         // 提交门权威校验（Polaris assertValidRule）：非法规则不入盘。
-        if let Err(msg) = validate_rule_payload(&new_rule) {
+        if let Err(msg) = validate_rule_payload(&new_rule, &plane) {
             return ApiResponse::err_with_code(msg, ERR_RULE_INVALID);
         }
         if let Err(msg) = validate_rule_plane(&new_rule, &plane) {
@@ -292,7 +297,7 @@ pub async fn rules_update(
             None => return ApiResponse::err("rule.id required"),
         };
         // 提交门权威校验（Polaris assertValidRule）：非法规则不入盘。
-        if let Err(msg) = validate_rule_payload(&rule) {
+        if let Err(msg) = validate_rule_payload(&rule, &plane) {
             return ApiResponse::err_with_code(msg, ERR_RULE_INVALID);
         }
         if let Err(msg) = validate_rule_plane(&rule, &plane) {

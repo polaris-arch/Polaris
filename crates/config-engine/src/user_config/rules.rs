@@ -26,50 +26,75 @@ pub fn rule_conditions(rule: &Rule) -> Vec<RuleCondition> {
     }]
 }
 
-/// Project imported traffic rules for a normal iOS PacketTunnel without changing the saved
-/// configuration. An unavailable owner makes its AND rule unsatisfiable; an OR rule keeps
-/// only its independent alternatives. The file writer and the router use the same projection.
+/// Project imported process conditions for the ordinary mobile VPN without changing saved
+/// rules. An unavailable condition makes AND unsatisfiable; OR keeps independent alternatives.
+/// The file writer and the router use the same projection.
 pub fn project_process_conditions(config: &UserConfig, platform: Platform) -> Cow<'_, UserConfig> {
-    fn process_condition(t: RuleType) -> bool {
-        matches!(t, RuleType::ProcessName | RuleType::ProcessPath)
-    }
-    fn has_process(rule: &Rule) -> bool {
+    let android = match platform {
+        Platform::Android => true,
+        Platform::Ios => false,
+        Platform::Mac | Platform::Win | Platform::Linux | Platform::Other => {
+            return Cow::Borrowed(config);
+        }
+    };
+    // Android's process_path matcher also reads package names. A legacy non-path
+    // value may still match exactly, including when stored alongside a desktop path.
+    let keep_alias = |value: &String| !value.trim().is_empty() && !value.contains(['/', '\\']);
+    let needs_projection = |kind, values: &[String]| match kind {
+        RuleType::ProcessName => true,
+        RuleType::ProcessPath => !android || values.is_empty() || !values.iter().all(keep_alias),
+        _ => false,
+    };
+    let project_rule = |rule: &Rule| {
         rule.conditions
             .as_deref()
             .filter(|c| !c.is_empty())
             .map_or_else(
-                || process_condition(rule.type_field),
-                |c| c.iter().any(|c| process_condition(c.type_field)),
+                || needs_projection(rule.type_field, &rule.values),
+                |c| c.iter().any(|c| needs_projection(c.type_field, &c.values)),
             )
-    }
-    match platform {
-        Platform::Ios => {}
-        Platform::Mac | Platform::Win | Platform::Linux | Platform::Android | Platform::Other => {
-            return Cow::Borrowed(config);
-        }
-    }
-    if !config
-        .custom_rules
-        .iter()
-        .chain(config.traffic_rules.iter().flatten())
-        .chain(config.policy_rules.iter().flatten())
-        .chain(config.dns_rules.iter().flatten())
-        .any(|r| r.enabled && has_process(r))
+    };
+    let skip_bypass = android
+        && config
+            .bypass_processes
+            .as_ref()
+            .is_some_and(|p| !p.is_empty());
+    if !skip_bypass
+        && !config
+            .custom_rules
+            .iter()
+            .chain(config.traffic_rules.iter().flatten())
+            .chain(config.policy_rules.iter().flatten())
+            .chain(config.dns_rules.iter().flatten())
+            .any(|r| r.enabled && project_rule(r))
     {
         return Cow::Borrowed(config);
     }
     let mut projected = config.clone();
+    if skip_bypass {
+        projected.bypass_processes = None;
+    }
     for rule in projected
         .custom_rules
         .iter_mut()
         .chain(projected.traffic_rules.iter_mut().flatten())
         .chain(projected.policy_rules.iter_mut().flatten())
         .chain(projected.dns_rules.iter_mut().flatten())
-        .filter(|r| r.enabled && has_process(r))
+        .filter(|r| r.enabled && project_rule(r))
     {
         let mut conditions = rule_conditions(rule);
-        conditions.retain(|c| !process_condition(c.type_field));
-        if rule.combine_mode == Some(CombineMode::And) || conditions.is_empty() {
+        let original_len = conditions.len();
+        conditions.retain_mut(|condition| match condition.type_field {
+            RuleType::ProcessPath if android => {
+                condition.values.retain(keep_alias);
+                !condition.values.is_empty()
+            }
+            RuleType::ProcessName | RuleType::ProcessPath => false,
+            _ => true,
+        });
+        if conditions.is_empty()
+            || (conditions.len() < original_len && rule.combine_mode == Some(CombineMode::And))
+        {
             rule.enabled = false;
             continue;
         }

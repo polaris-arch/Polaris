@@ -240,19 +240,29 @@ fn android_proxy_pick_pairs_udp443_reject_on_package_name() {
     );
 }
 
-/// 平台轴取自 `Platform::ALL`：只有 Android 发 `package_name`；其余平台发 `process_name`，且全文零 `package_name`。
 #[test]
-fn ios_imported_owner_conditions_never_expand_an_and_rule() {
+fn mobile_imported_owner_conditions_preserve_match_scope() {
     use polaris_config_engine::builder::custom_rule_files::build_custom_rule_files;
     use polaris_config_engine::user_config::rules::project_process_conditions;
     let mut cfg = config_for(&fixture(), vec![], false);
     cfg.bypass_processes = Some(vec!["legacy-owner".into()]);
-    for (id, ty, mode) in [
-        ("all", "processName", "and"),
-        ("either", "processPath", "or"),
-        ("only", "processName", "or"),
+    for (id, ty, values, mode) in [
+        ("all", "processName", json!(["imported-owner"]), "and"),
+        (
+            "either",
+            "processPath",
+            json!(["/opt/imported-owner"]),
+            "or",
+        ),
+        ("only", "processName", json!(["imported-owner"]), "or"),
+        (
+            "alias",
+            "processPath",
+            json!(["/opt/imported-owner", "org.example.legacy"]),
+            "and",
+        ),
     ] {
-        let owner = json!({"type":ty,"values":["imported-owner"]});
+        let owner = json!({"type":ty,"values":values});
         let domain = format!("{id}.example");
         let mut conditions = vec![owner];
         if id != "only" {
@@ -261,40 +271,72 @@ fn ios_imported_owner_conditions_never_expand_an_and_rule() {
         }
         cfg.custom_rules.push(
             serde_json::from_value(json!({
-                "id":id, "type":ty,"values":["imported-owner"],"conditions":conditions,
+                "id":id, "type":ty,"values":values,"conditions":conditions,
                 "combineMode":mode,"action":"block","enabled":true,"bypassFakeIP":true
             }))
             .unwrap(),
         );
     }
+    let invalid_dns = json!({
+        "id":"dns-only", "type":"processName", "values":["imported-owner"],
+        "conditions":[{"type":"processName","values":["imported-owner"]},
+            {"type":"domain","values":["invalid-dns.example"]}],
+        "action":"direct", "enabled":true,
+        "effects":{"dns":{"resolver":"direct","answerMode":"real"}}
+    });
+    let mut valid_dns = invalid_dns.clone();
+    valid_dns["id"] = json!("valid-dns");
+    valid_dns["type"] = json!("domain");
+    valid_dns["values"] = json!(["valid-dns.example"]);
+    valid_dns.as_object_mut().unwrap().remove("conditions");
+    cfg.dns_rules = Some(vec![
+        serde_json::from_value(invalid_dns).unwrap(),
+        serde_json::from_value(valid_dns).unwrap(),
+    ]);
     let saved = cfg.clone();
-    let ios = generate(&cfg, "ios");
-    let mut equivalent = cfg.clone();
-    equivalent.custom_rules.retain(|r| r.id == "either");
-    let supported = &mut equivalent.custom_rules[0];
-    let conditions = supported.conditions.as_mut().unwrap();
-    conditions.remove(0);
-    supported.type_field = conditions[0].type_field;
-    supported.values.clone_from(&conditions[0].values);
-    let expected = generate(&equivalent, "ios");
-    assert_eq!(ios["route"], expected["route"]);
-    assert_eq!(ios["dns"], expected["dns"]);
-    let wire = ios.to_string();
-    assert!(!wire.contains("process_name") && !wire.contains("process_path"));
-    assert!(
-        !wire.contains("all.example")
-            && !wire.contains("imported-owner")
-            && !wire.contains("legacy-owner")
-    );
-    assert!(any_rule_has(rules(&ios), "domain", "either.example"));
-    assert!(any_rule_has(rules(&ios), "ip_cidr", "203.0.113.244/32"));
-    let ios_files = build_custom_rule_files(&project_process_conditions(
-        &cfg,
-        polaris_config_engine::builder::Platform::Ios,
-    ));
-    let files = serde_json::to_string(&ios_files).unwrap();
-    assert!(files.contains("either.example") && files.contains("203.0.113.244/32"));
-    assert!(!files.contains("all.example") && !files.contains("imported-owner"));
+    for (platform, name) in [(Platform::Ios, "ios"), (Platform::Android, "android")] {
+        let mut equivalent = cfg.clone();
+        equivalent.bypass_processes = None;
+        equivalent
+            .dns_rules
+            .as_mut()
+            .unwrap()
+            .retain(|rule| rule.id == "valid-dns");
+        equivalent
+            .custom_rules
+            .retain_mut(|rule| match rule.id.as_str() {
+                "either" => {
+                    let conditions = rule.conditions.as_mut().unwrap();
+                    conditions.remove(0);
+                    rule.type_field = conditions[0].type_field;
+                    rule.values.clone_from(&conditions[0].values);
+                    true
+                }
+                "alias" if platform == Platform::Android => {
+                    rule.values.remove(0);
+                    rule.conditions.as_mut().unwrap()[0].values.remove(0);
+                    true
+                }
+                _ => false,
+            });
+        let out = generate(&cfg, name);
+        let expected = generate(&equivalent, name);
+        assert_eq!(out["route"], expected["route"], "{name}");
+        assert_eq!(out["dns"], expected["dns"], "{name}");
+        assert!(any_rule_has(
+            out["dns"]["rules"].as_array().unwrap(),
+            "domain",
+            "valid-dns.example"
+        ));
+        assert!(any_rule_has(rules(&out), "domain", "either.example"));
+        assert!(any_rule_has(rules(&out), "ip_cidr", "203.0.113.244/32"));
+        assert_eq!(
+            any_rule_has(rules(&out), "process_path", "org.example.legacy"),
+            platform == Platform::Android
+        );
+        let files = build_custom_rule_files(&project_process_conditions(&cfg, platform));
+        assert_eq!(files, build_custom_rule_files(&equivalent), "{name}");
+    }
     assert_eq!(
         serde_json::to_value(&cfg).unwrap(),
         serde_json::to_value(saved).unwrap()
@@ -308,8 +350,45 @@ fn ios_imported_owner_conditions_never_expand_an_and_rule() {
     assert!(any_rule_has(
         rules(&desktop),
         "process_path",
-        "imported-owner"
+        "/opt/imported-owner"
     ));
+}
+
+#[test]
+fn android_rule_writes_accept_existing_package_aliases_as_process_paths() {
+    use polaris_config_engine::user_config::rule::Rule;
+    use polaris_config_engine::user_config::rule_validate::{
+        validate_rule, validate_rule_for_platform,
+    };
+
+    for (path, accepted) in [
+        ("org.Example.app_2", true),
+        ("android", true),
+        ("/usr/bin/example", true),
+        ("relative/path", false),
+        ("relative", false),
+        ("org.2example", false),
+        ("org..Example", false),
+        ("org.example:service", false),
+        (" org.example", false),
+    ] {
+        let rule: Rule = serde_json::from_value(json!({
+            "id":"saved-rule", "type":"processPath", "values":[path],
+            "action":"block", "enabled":false
+        }))
+        .unwrap();
+        assert_eq!(
+            validate_rule_for_platform(&rule, Platform::Android).valid,
+            accepted,
+            "{path:?}"
+        );
+        assert_eq!(
+            validate_rule(&rule).valid,
+            path.starts_with('/'),
+            "{path:?}"
+        );
+        assert_eq!(rule.values, [path]);
+    }
 }
 
 #[test]
