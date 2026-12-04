@@ -14,6 +14,8 @@
  * 行号注释指向原型 polaris-prototype.html 的源行，便于后续对照修订。
  */
 
+@import './materials.css';
+
 /* ═══════════ screen shell（L238-263）═══════════ */
 .screen{ padding:var(--sp-5) var(--sp-6) 13px; flex:1 0 auto; display:block; }
 .screen[hidden]{ display:none; }

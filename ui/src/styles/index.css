@@ -69,7 +69,14 @@
 .connect-btn.on{ color:hsl(var(--on-flow)); }
 #topo-card .sankey .col-lbl{ fill:hsl(var(--fg-faint)); }
 #topo-card .sankey .link{ fill:hsl(var(--control-edge)); cursor:context-menu; }
-.input, .topo-search, #s-nodes input[type='search']{ border-color:hsl(var(--control-edge)); }
+.input, .topo-search, #s-nodes input[type='search']{
+  border-color:hsl(var(--control-edge)); background-color:var(--material-field); box-shadow:var(--material-field-shadow);
+}
+.csel-trigger, .sel select{ background-color:var(--material-trigger); border-color:hsl(var(--control-edge)); }
+.dlg, .mini-menu, .node-menu, .csel-menu{
+  background-color:var(--material-float); border-color:var(--material-edge);
+}
+.mini-menu, .node-menu, .csel-menu{ box-shadow:var(--material-float-shadow); }
 #topo-card .sankey .link:is(:hover,.hl){ fill:hsl(var(--flow-hi)); }
 
 /* Wrap visually without changing the command string used by the copy buttons. */
@@ -618,7 +625,7 @@ h1[tabindex='-1']:focus-visible { outline: none; }
 
 /* 首页出口节点选择器（.node-trigger）加可见框：原型该触发器是无框文字态（border:0/background:none），
  * 真机看不出是「可点的下拉框」（用户反馈「下拉没有一个框」）。补一圈边框 + 底色，做成明确的下拉框态。 */
-.node-trigger{ border:1px solid hsl(var(--line)); background:hsl(var(--surface-2)/0.4); border-radius:var(--r-md); padding:8px 11px; margin:0; }
+.node-trigger{ border:1px solid hsl(var(--control-edge)); background:var(--material-trigger); border-radius:var(--r-md); padding:8px 11px; margin:0; }
 .node-trigger:hover{ border-color:hsl(var(--flow)/0.5); }
 .node-dd.open .node-trigger{ border-color:hsl(var(--flow)); }
 /* 出口节点选单宽度对齐触发框：原型 .node-menu 固定 width:360px，与 flex:1 撑满的触发框不等宽（用户
@@ -674,8 +681,7 @@ h1[tabindex='-1']:focus-visible { outline: none; }
 .legacy-log-actions{ margin-inline-start:auto; display:flex; align-items:center; gap:8px; flex:none; }
 
 /* 卡片统一观感：深描边（--hair）+ 轻阴影（--shadow-card），两档主题同一原则（用户拍板）。
- * 范围 = 承载内容 / 可点选的成块容器：`.card`（首页连接卡/拓扑、路由 geo、DNS 策略与资源卡、日志工具条、
- * 连接页、设置分组/Helper/更新/关于）、节点卡 `.nd-card`、节点列表档容器、订阅信息条 `.sub-info`、
+ * 普通内容卡与首页连接卡按材料分层。其余成块容器保持现有观感：节点卡 `.nd-card`、节点列表档容器、订阅信息条 `.sub-info`、
  * 应用分流 `.ap-group`/`.app-card`、添加接入选择卡 `.mesh-col`。输入框、分段控件、出口节点框等
  * 「凹陷输入槽」与浮层（菜单/弹窗/#tip，后者自带 ID 级 border/box-shadow）不在此列。
  * 只写 (0,1,0) 基础态：`.nd-card:hover/.cur`、`.mesh-col:hover` 等 (0,2,0) 高亮态照旧胜出，不被压平；
@@ -684,8 +690,10 @@ h1[tabindex='-1']:focus-visible { outline: none; }
 :root{ --shadow-card:0 1px 3px hsl(var(--shadow)/0.16); }
 @media (prefers-color-scheme:dark){ :root:not([data-theme="light"]){ --shadow-card:0 1px 3px hsl(var(--shadow)/0.6); } }
 :root[data-theme="dark"]{ --shadow-card:0 1px 3px hsl(var(--shadow)/0.6); }
-.card, .nd-card, .sub-info, .app-card, .ap-group, .mesh-col,
+.nd-card, .sub-info, .app-card, .ap-group, .mesh-col,
 #s-nodes.nodes-list-view .node-grid{ border-color:hsl(var(--hair)); box-shadow:var(--shadow-card); }
+.card{ background-color:var(--material-card); border-color:var(--material-edge); box-shadow:var(--material-card-shadow); }
+.card.conn-card{ background-color:var(--material-primary-card); box-shadow:var(--material-primary-shadow); }
 
 /* 浅色：卡片一律白底（--surface）。原本灰底的两处——`.mesh-col`（--surface-2/0.5，在白弹窗上读成
  * 「凹陷/禁用的输入槽」）与 `.ap-group`（--surface-2/0.16）——回到白底，靠描边 + 阴影成卡；分组头保留

@@ -1,4 +1,5 @@
 /* Mobile presentation geometry. Colors inherit the desktop light/dark token values. */
+@import '../styles/materials.css';
 :root {
   /* Mobile role-based density: the hit box stays separate from the painted control. */
   --mobile-control-font: .8125rem;
@@ -77,18 +78,22 @@
 .h-card { padding: 12px 15px; border-radius: 14px; box-shadow: none; }
 /* Content containers share the desktop card finish; inner sections stay flat. */
 .mn-sub, .mn-list, .m-shell .mr-screen .mr-card, .mr-screen .mr-list, .mr-screen .mr-flow,
-.mc .mc-body[data-segment='overview'], .mc .mc-logview,
-.ms-flow .ms-card { box-shadow: var(--shadow-card); }
-@media (prefers-color-scheme: light) {
-  :root:not([data-theme='dark']) :is(.h-control-panel, .h-home-lane > .h-card,
-    .mn-sub, .mn-list, .mr-screen .mr-card, .mr-screen .mr-list, .mr-screen .mr-flow,
-    .mc .mc-body[data-segment='overview'], .mc .mc-logview) { border-color: hsl(var(--hair)); }
-  :root:not([data-theme='dark']) .ms-flow .ms-card { border-color: hsl(var(--hair)) !important; }
+.mc .mc-body[data-segment='overview'], .mc .mc-logview { box-shadow: var(--shadow-card); }
+.h-home-lane > .h-card {
+  background-color: var(--material-card); border-color: var(--material-edge); box-shadow: var(--material-card-shadow);
 }
-:root[data-theme='light'] :is(.h-control-panel, .h-home-lane > .h-card,
-  .mn-sub, .mn-list, .mr-screen .mr-card, .mr-screen .mr-list, .mr-screen .mr-flow,
+/* SettingsGroup supplies the base color and border inline. Keep its geometry intact. */
+.ms-flow .ms-card {
+  background-color: var(--material-card) !important;
+  border-color: var(--material-edge) !important;
+  box-shadow: var(--material-card-shadow);
+}
+@media (prefers-color-scheme: light) {
+  :root:not([data-theme='dark']) :is(.mn-sub, .mn-list, .mr-screen .mr-card, .mr-screen .mr-list, .mr-screen .mr-flow,
+    .mc .mc-body[data-segment='overview'], .mc .mc-logview) { border-color: hsl(var(--hair)); }
+}
+:root[data-theme='light'] :is(.mn-sub, .mn-list, .mr-screen .mr-card, .mr-screen .mr-list, .mr-screen .mr-flow,
   .mc .mc-body[data-segment='overview'], .mc .mc-logview) { border-color: hsl(var(--hair)); }
-:root[data-theme='light'] .ms-flow .ms-card { border-color: hsl(var(--hair)) !important; }
 .h-cardhead { margin-bottom: 8px; }
 .h-cardtitle { font-size: 1rem; font-weight: 650; }
 .h-flag { width: 34px; height: 34px; border-radius: 8px; }
@@ -167,7 +172,7 @@
 .h-rulehits-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 4rem), 1fr)); gap: 4px; }
 .h-card[data-home-card='diagnostic-list'] { padding-block: 2px; }
 
-.h-control-panel { min-width: 0; border: 1px solid hsl(var(--line)); border-radius: 14px; background: hsl(var(--surface)); }
+.h-control-panel { min-width: 0; border: 1px solid var(--material-edge); border-radius: 14px; background: var(--material-primary-card); box-shadow: var(--material-primary-shadow); }
 .h-control-panel > .h-card { border: 0; border-radius: inherit; background: transparent; }
 .h-control-panel .h-cardhead { flex-wrap: wrap; margin-bottom: 0; }
 .h-control-panel .h-card[data-home-card='node-status-card'] { padding-bottom: 6px; }
@@ -250,15 +255,23 @@
 .ms-card [data-setting='about-version'] { flex-direction: column !important; align-items: stretch !important; gap: 4px !important; }
 .ms-card [data-setting='about-version'] > :last-child { min-width: 0; width: 100%; flex: 0 1 auto; }
 .ms-card [data-setting='about-version'] > :last-child > span { overflow-wrap: anywhere; }
-.ms-card [data-setting] input:not([type='checkbox']):not([type='radio']):not([type='range']):not([type='file']):not([type='hidden']) { min-height: var(--mobile-field) !important; }
+.ms-card [data-setting] input:not([type='checkbox']):not([type='radio']):not([type='range']):not([type='file']):not([type='hidden']) {
+  min-height: var(--mobile-field) !important;
+  background-color: var(--material-field) !important;
+  box-shadow: var(--material-field-shadow);
+}
+.ms-card :is(.m-select-trigger, .mr-sel-trigger) {
+  background-color: var(--material-trigger) !important;
+}
 .m-select-trigger { min-height: var(--mobile-field) !important; font-size: .875rem; }
 .m-select-trigger.np-saved-wifi { min-height: var(--mobile-action-hit) !important; }
 .m-select-panel button { min-height: var(--mobile-tap); font-size: var(--mobile-control-font); }
 
 /* One menu vocabulary across body portals, screen sheets and read-only details. */
 .m-select-panel, .mn-sheet, .mr-sheet, .mc-sheet, .h-sheet, .m-form-panel {
-  background: hsl(var(--mobile-sheet)); color: hsl(var(--fg));
+  background: var(--material-float); color: hsl(var(--fg));
 }
+.m-select-panel, .mn-sheet, .mr-sheet, .mc-sheet, .h-sheet { box-shadow: var(--material-float-shadow); }
 .mn-sheet, .mr-sheet, .mc-sheet { width: 100%; max-width: 640px; align-self: center; }
 :root[data-mobile-os='ios'] .mr-sheet-scrim > .mr-sheet[data-ios-reserved-adjusted] {
   align-self: var(--ios-region-align, start);
@@ -271,7 +284,7 @@
 .h-sheet { max-width: 640px; margin-inline: auto; }
 .m-form-scrim, .mn-sheet-scrim, .h-scrim { background: hsl(var(--scrim) / var(--scrim-alpha)); }
 .mr-sheet-scrim, .mc-scrim { background: hsl(var(--scrim) / var(--scrim-alpha)); }
-.m-sheet-heading { display: flex; align-items: center; gap: 8px; min-height: 44px; flex: none; position: sticky; top: 0; z-index: 1; background: hsl(var(--mobile-sheet)); }
+.m-sheet-heading { display: flex; align-items: center; gap: 8px; min-height: 44px; flex: none; position: sticky; top: 0; z-index: 1; background: var(--material-float); }
 .m-sheet-heading > h2.m-sheet-title {
   flex: 1; min-width: 0; margin: 0; padding: 0; color: hsl(var(--fg));
   font-size: 1rem; font-weight: 600; line-height: 1.35; letter-spacing: normal;
@@ -372,8 +385,11 @@
 .m-form-btn.danger::before { border-color: transparent; background: hsl(var(--err)); }
 .m-form-row { gap: 4px; }
 .m-form-label { font-size: .75rem; }
-.m-form-input:not(.m-form-area), .m-form-select { min-height: var(--mobile-field); padding-inline: 10px; border-color: hsl(var(--control-edge)); background: hsl(var(--surface)); font-size: .875rem; }
-.m-form-area { border-color: hsl(var(--control-edge)); background: hsl(var(--surface)); font-size: .875rem; }
+.m-form-input:not(.m-form-area), .m-form-select { min-height: var(--mobile-field); padding-inline: 10px; border-color: hsl(var(--control-edge)); font-size: .875rem; }
+.m-form-input { background: var(--material-field); box-shadow: var(--material-field-shadow); }
+.m-form-select { background: var(--material-trigger); }
+.m-form-area { border-color: hsl(var(--control-edge)); font-size: .875rem; }
+.m-form-panel .m-form-foot { background: var(--material-float); }
 .m-form-group { border: 0; border-top: 1px solid hsl(var(--hair)); border-radius: 0; }
 .m-form-group-h { padding-inline: 0; font-size: .8125rem; }
 .m-form-group-b { border-top: 0; padding: 4px 0 12px; gap: 10px; }
@@ -390,6 +406,8 @@
   .m-form-layer[data-compact] .m-form-panel { height: auto; }
   .m-form-body { padding: 16px 0 24px; }
 }
+
+.m-form-layer[data-compact] .m-form-panel { box-shadow: var(--material-float-shadow); }
 
 /* The fixed rail sits outside the screen scroll and leaves the lower dock
    available for pending actions and the gesture inset. */
