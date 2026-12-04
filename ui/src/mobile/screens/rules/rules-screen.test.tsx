@@ -1467,11 +1467,14 @@ describe('⑧ 分段控件：当前两层呈现与实际命中面', () => {
     const html = inMobileShell(`<div class="mr-screen">${appsMarkup()}</div>`, 'rules');
     const m = await measure({ ctx: 'mobile', html, viewport: { width: 390, height: 844 } }, [
       { select: '.m-view-switch button', props: ['min-height', 'background-color'], many: 'all' },
+      { select: '.m-view-switch button', pseudo: '::before', props: ['height'], many: 'all' },
       { select: '.m-view-switch button[aria-pressed="true"]', props: ['background-color'] },
     ]);
     const buttons = m.rectAll('.m-view-switch button');
     expect(buttons).toHaveLength(2);
-    for (const button of buttons) expect(Math.min(button.width, button.height)).toBeGreaterThanOrEqual(44);
+    // 视觉框与同行下拉同高；命中区由 `::before` 外扩到触控下限。
+    for (const button of buttons) expect(button.width).toBeGreaterThanOrEqual(44);
+    for (const hit of m.getAll('.m-view-switch button', 'height', '::before')) expect(parseFloat(hit)).toBeGreaterThanOrEqual(44);
     expect(m.get('.m-view-switch button[aria-pressed="true"]', 'background-color'))
       .not.toBe('rgba(0, 0, 0, 0)');
   }, 30_000);

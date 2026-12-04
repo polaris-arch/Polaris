@@ -1330,8 +1330,8 @@ button.m-pending-text {
   flex: none;
   display: inline-grid;
   place-items: center;
-  min-width: 44px;
-  min-height: 44px;
+  min-width: var(--mobile-tap);
+  min-height: var(--mobile-tap);
   padding: 0 8px;
   border: 0;
   border-radius: 8px;
@@ -1358,11 +1358,13 @@ button.m-pending-text {
   background: hsl(var(--surface));
 }
 
+/* 视觉框与同行的下拉、分组段同为 40（含外框）；命中区仍按 `MobileSwitch` 同法外扩到触控下限。 */
 .m-view-switch button {
+  position: relative;
   display: grid;
   place-items: center;
   width: var(--tap-min);
-  min-height: var(--tap-min);
+  min-height: calc(var(--mobile-field) - 2px);
   padding: 0;
   border: 0;
   border-radius: var(--r-sm);
@@ -1370,6 +1372,12 @@ button.m-pending-text {
   color: hsl(var(--fg-dim));
   cursor: pointer;
   touch-action: manipulation;
+}
+
+.m-view-switch button::before {
+  content: '';
+  position: absolute;
+  inset: calc((100% - var(--tap-min)) / 2) 0;
 }
 
 .m-view-switch button[aria-pressed='true'] {

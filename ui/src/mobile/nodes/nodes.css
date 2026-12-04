@@ -51,6 +51,11 @@
   border-bottom: 1px solid hsl(var(--hair));
 }
 
+/* 横屏手机这类矮视口：头部随列表滚走，不把近一半高度钉在顶上；底部标签栏仍常驻。 */
+@media (max-height: 30em) {
+  .mn-top { position: relative; }
+}
+
 /*
  * 标题与短动作共一行，统计独占下一行；大字时动作可自然换行，统计不会被挤窄。
  */
@@ -140,8 +145,14 @@
   border-color: hsl(var(--err-weak));
 }
 
-/* 分组段：横向滚动，每项 ≥48 高（§3.1 第 6 条 segmented-tabs）。与工具栏同一行时占满余宽。 */
-.mn-toolbar > .mn-segs { flex: 1 1 12rem; min-width: 0; }
+/* 分组段：横向滚动，每项 ≥48 高（§3.1 第 6 条 segmented-tabs）。与工具栏同一行时先按内容伸展，
+ * 放不下就让工具控件换到第二行并贴行尾，超过整行才横滑。 */
+.mn-toolbar { justify-content: flex-end; }
+/* 整组工具贴尾，搜索仍是最后一颗；不用共享的 auto 外边距，否则换行后其余工具会被留在行首。 */
+.mn-toolbar.m-toolbar-search-row > .m-toolbar-search-toggle { margin-inline-start: 0; }
+/* 展开的搜索框总在工具下方独占一行，不与换行后的搜索按钮挤在同一行。 */
+.mn-toolbar > .m-toolbar-search-field { flex-basis: 100%; }
+.mn-toolbar > .mn-segs { flex: 1 0 auto; max-width: 100%; }
 .mn-segs {
   display: flex;
   gap: var(--sp-2);
@@ -831,11 +842,10 @@
 }
 
 
-/* Keep the iOS reading order stable as the available space changes. An active
- * inline control stays visible until focus leaves; filtering remains reachable
- * through the same sheet entry at every size. Android retains its existing flow.
+/* Keep the iOS reading order stable as the available space changes: an active
+ * inline control stays visible until focus leaves. Like Android, the filter sheet
+ * entry hides once the inline filter and sort controls are shown.
  */
-:root[data-mobile-os='ios'] .mn-until-expanded,
 :root[data-mobile-os='ios'] .mn-toolbar .mn-select:focus-within,
 :root[data-mobile-os='ios'] .mn-toolbar .mn-act:focus-within {
   display: inline-block;
