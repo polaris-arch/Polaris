@@ -320,6 +320,8 @@ export const APK_PERMISSION_REGISTRY = Object.freeze([
   { name: 'android.permission.REQUEST_INSTALL_PACKAGES', from: 'self', why: 'W-21 应用内自更新：把下载好的 APK 交给系统安装器。本仓经 GitHub Releases 分发、没有商店托管更新。射程只有「请求安装一个包」，每次仍由系统弹确认框。' },
   { name: 'android.permission.RECEIVE_BOOT_COMPLETED', from: 'self', why: '设置 → 通用「开机自动连接」：vpn.BootReceiver 开机后判准入再起核。normal 级、不弹窗。tauri-plugin-notification 也注入同一条（合并后仍是一条），但它现在是本仓自己声明且真的消费的。' },
   { name: 'android.permission.WAKE_LOCK', from: 'tauri-plugin-notification:2.3.3', why: '库注入（tauri-plugin-notification 为通知投递持锁声明）。本仓不消费它。' },
+  { name: 'android.permission.USE_BIOMETRIC', from: 'androidx.biometric:biometric:1.1.0', why: '库注入（tauri-plugin-biometric 2.5.0 依赖它）。隐私锁在 API 28+ 用 BiometricPrompt 做系统认证解锁；缺它弹窗直接报错，锁屏只能退回 Polaris 密码。normal 级、不弹授权框。' },
+  { name: 'android.permission.USE_FINGERPRINT', from: 'androidx.biometric:biometric:1.1.0', why: '库注入（同上）。minSdk 24，API 24–27 上 androidx.biometric 退回 FingerprintManager 才要它；缺它这些系统上指纹解锁不可用。normal 级、不弹授权框。' },
   { name: 'com.polaris2.app.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION', from: 'androidx.core:core:1.13.1', why: '库注入的**自建**权限（不是平台权限）：androidx 用它保护 ContextCompat.registerReceiver 注册的动态广播接收器，protectionLevel=signature ⇒ 只有同签名应用能拿到。射程只在本应用内，不向系统要任何东西。' },
 ]);
 
