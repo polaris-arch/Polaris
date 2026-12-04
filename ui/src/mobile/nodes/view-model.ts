@@ -126,6 +126,8 @@ export interface SubSummaryVM {
   readonly nodeCount: number;
   /** 自动更新徽标文案（已本地化）。 */
   readonly autoLabel: string;
+  /** 调度器会按周期刷新（同桌面 `SubInfoBar` 的 `.pill.ok` 档）。 */
+  readonly autoActive?: boolean;
   /** 自动更新被全局暂停或只在启动时检查时的可操作提示；常态由短状态说明。 */
   readonly autoHint?: string;
   /** 正在更新（含阶段文案）。为 `undefined` 表示不在更新中。 */
@@ -496,6 +498,7 @@ export function buildSubSummary(args: {
     name: sub.name,
     nodeCount,
     autoLabel,
+    autoActive: status === 'active',
     autoHint,
     updatingLabel: updating ? t('nodes.subUpdating') : undefined,
     failureDetail: progress?.phase === 'failed' ? subscriptionErrorDetail(progress, t) : undefined,

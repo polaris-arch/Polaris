@@ -599,6 +599,11 @@
   color: hsl(var(--flow-hi));
 }
 
+.mn-pill.ok {
+  background: hsl(var(--ok-weak));
+  color: hsl(var(--ok));
+}
+
 .mn-pill.warn {
   background: hsl(var(--warn-weak));
   color: hsl(var(--warn));

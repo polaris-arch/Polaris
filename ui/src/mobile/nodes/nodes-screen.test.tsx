@@ -1669,6 +1669,16 @@ describe('⑧ IA §2.1：没有登记数据源的位置一律不画数字', () =
     }
   });
 
+  it('自动更新徽标只在调度器真会按周期刷新时用 ok 色（同桌面 `.pill.ok`）', () => {
+    const vmOf = (config: UserConfig | undefined) => buildSubSummary({
+      t, sub: { id: 's1', name: 'sub-1', url: 'https://e/x', autoUpdate: true } as SubscriptionConfig,
+      nodeCount: 3, progress: undefined, config,
+    });
+    expect(render({ sub: vmOf({ autoUpdateSubscriptionOnStart: true } as UserConfig) })).toContain('class="mn-pill ok"');
+    for (const config of [undefined, { autoUpdateSubscriptionOnStart: true, subscriptionUpdateIntervalHours: 0 } as UserConfig])
+      expect(render({ sub: vmOf(config) })).toContain('class="mn-pill"');
+  });
+
   it('成对腿：接线层真的在用 `buildSubSummary`（抽函数造出的那道缝）', () => {
     const wiring = strip(read(join(MOBILE, 'nodes', 'MobileNodesScreen.tsx')));
     expect(
@@ -2224,19 +2234,20 @@ describe('⑫ 行内颜色角色：延迟分档色 + 角标族', () => {
     for (const [sel, tokens] of [
       ['.mn-pill.proto', ['--flow-weak', '--flow-hi']],
       ['.mn-pill.exit', ['--aurora-weak', '--aurora-hi']],
+      ['.mn-pill.ok', ['--ok-weak', '--ok']],
     ] as const) {
       for (const token of tokens)
         expect(won(sel), `${sel} 没有落到 ${token}`).toContain(`var(${token})`);
     }
     // 基础态那句中性底也在射程内：删掉它，`.mn-pill.warn`/`.err` 之外的角标会退成透明底。
     expect(won('.mn-pill'), '角标基础态丢了 surface-3 底').toContain('var(--surface-3)');
-    // 更窄覆写钉成**具名清单**：基础态本来就被这五个变体压着（那是设计），
-    // 但多出第六个（或少一个）都必须当场红 —— 否则「基础态是中性底」这句话在那一档不成立。
+    // 更窄覆写钉成**具名清单**：基础态本来就被这六个变体压着（那是设计），
+    // 但多出第七个（或少一个）都必须当场红 —— 否则「基础态是中性底」这句话在那一档不成立。
     expect(
       narrowerOf('.mn-pill'),
       '`.mn-pill` 的更窄覆写清单变了 —— 上面几条基础态断言的射程跟着变了',
-    ).toEqual(['.mn-pill.cur', '.mn-pill.err', '.mn-pill.exit', '.mn-pill.proto', '.mn-pill.warn']);
-    for (const sel of ['.mn-pill.cur', '.mn-pill.proto', '.mn-pill.exit'])
+    ).toEqual(['.mn-pill.cur', '.mn-pill.err', '.mn-pill.exit', '.mn-pill.ok', '.mn-pill.proto', '.mn-pill.warn']);
+    for (const sel of ['.mn-pill.cur', '.mn-pill.proto', '.mn-pill.exit', '.mn-pill.ok'])
       expect(narrowerOf(sel), `${sel} 被更窄的选择器压了 —— 上面的角色色断言在那一档不成立`).toEqual(
         [],
       );

@@ -551,7 +551,7 @@ export function NodesScreenView(props: NodesScreenViewProps): ReactElement {
         <div className="mn-sub" role="group" aria-label={props.sub.name}>
           <div className="mn-sub-head">
             <div className="mn-sub-status">
-              <span className={`mn-pill${props.sub.updatingLabel !== undefined || props.refreshBusy ? ' warn' : ''}`}>
+              <span className={`mn-pill${props.sub.updatingLabel !== undefined || props.refreshBusy ? ' warn' : props.sub.autoActive ? ' ok' : ''}`}>
                 {props.sub.updatingLabel ?? (props.refreshBusy ? t('mobileActions.preparing') : props.sub.autoLabel)}
               </span>
               {props.sub.lastUpdated !== undefined && <span className="mn-sub-last">{props.sub.lastUpdated}</span>}
