@@ -10,6 +10,7 @@ import android.content.Intent
 import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
 import android.content.pm.ResolveInfo
+import android.hardware.biometrics.BiometricManager
 import android.net.ConnectivityManager
 import android.net.Uri
 import android.net.VpnService
@@ -251,14 +252,26 @@ class PolarisVpnPlugin(private val activity: Activity) : Plugin(activity) {
     /** Privacy lock: open the screen-lock settings, or the Settings home where that page is missing. */
     @Command
     fun openSecuritySettings(invoke: Invoke) {
+        // API 30+ enrollment sets up a PIN, pattern or password first when none exists.
+        // Without biometric hardware it has nothing to enroll, so start at the security page.
+        val enroll = Build.VERSION.SDK_INT >= Build.VERSION_CODES.R &&
+            activity.getSystemService(BiometricManager::class.java)
+                ?.canAuthenticate(BiometricManager.Authenticators.BIOMETRIC_WEAK)
+                .let { it != BiometricManager.BIOMETRIC_ERROR_NO_HARDWARE && it != BiometricManager.BIOMETRIC_ERROR_HW_UNAVAILABLE }
+        val intents = listOfNotNull(
+            if (enroll) Settings.ACTION_BIOMETRIC_ENROLL else null,
+            Settings.ACTION_SECURITY_SETTINGS,
+            Settings.ACTION_SETTINGS,
+        )
         try {
-            try {
-                activity.startActivity(Intent(Settings.ACTION_SECURITY_SETTINGS))
-            } catch (_: ActivityNotFoundException) {
-                activity.startActivity(Intent(Settings.ACTION_SETTINGS))
+            for (action in intents) {
+                try {
+                    activity.startActivity(Intent(action))
+                    invoke.resolve()
+                    return
+                } catch (_: ActivityNotFoundException) {
+                }
             }
-            invoke.resolve()
-        } catch (_: ActivityNotFoundException) {
             invoke.reject("Android settings are unavailable")
         } catch (_: SecurityException) {
             invoke.reject("Android denied access to settings")
