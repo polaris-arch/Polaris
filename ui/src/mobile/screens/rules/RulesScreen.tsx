@@ -1398,7 +1398,9 @@ export function MobileRulesScreen(): ReactElement {
           name: profile.name,
           enabled: profile.enabled,
           summary,
-          refs: tr('rules.networkProfile.refs', { route: refs.route, dns: refs.dns }),
+          refs: refs.route + refs.dns > 0
+            ? tr('rules.networkProfile.refs', { route: refs.route, dns: refs.dns })
+            : tr('resources.unreferenced'),
           unavailable: status.state === 'unavailable' ? tr(status.messageKey) : undefined,
           match: status.state === 'ok'
             ? { state: status.match, text: tr(PROFILE_MATCH_KEYS[status.match]) }
@@ -1408,17 +1410,29 @@ export function MobileRulesScreen(): ReactElement {
     [networkProfiles, routeRules, dnsRules, resolvedProbes, tr],
   );
 
-  async function requestProfileWifiPermission(): Promise<boolean> {
+  const recheckWifiPermission = useCallback(() => setWifiPermissionRevision((revision) => revision + 1), []);
+
+  /** 被拒不算异常：权限块自己换成提醒与「打开 Android 设置」；这里只回报真正的失败。 */
+  async function requestProfileWifiPermission(): Promise<boolean | null> {
     const key = 'networkProfileWifiPermission';
     clearWriteError(key);
     try {
       const { granted } = await api.networkProfile.requestWifiPermission();
-      if (granted) setWifiPermissionRevision((revision) => revision + 1);
-      else reportWriteError(key, tr('rules.networkProfile.wifiPermissionDenied'));
+      if (granted) recheckWifiPermission();
       return granted === true;
     } catch {
       reportWriteError(key, tr('rules.networkProfile.wifiPermissionFailed'));
-      return false;
+      return null;
+    }
+  }
+
+  async function openProfileWifiSettings(): Promise<void> {
+    const key = 'networkProfileWifiPermission';
+    clearWriteError(key);
+    try {
+      await api.networkProfile.openWifiLocationSettings();
+    } catch {
+      reportWriteError(key, tr('rules.networkProfile.wifiSettingsOpenFailed'));
     }
   }
 
@@ -1443,7 +1457,7 @@ export function MobileRulesScreen(): ReactElement {
 
   /**
    * 删除一个场景。叠一层确认面板，正文说清后果：有规则在用 ⇒「N 条规则将停止生效」
-   * （spec §6.2；规则本身不动，悬空引用按 fail-closed 不生成，§3.4-2）；没人用 ⇒ 引用计数那一句（0 / 0）。
+   * （spec §6.2；规则本身不动，悬空引用按 fail-closed 不生成，§3.4-2）；没人用 ⇒「未引用」（同 DNS 资源口径）。
    */
   const requestDeleteNetworkProfile = useCallback(
     (id: string) => {
@@ -1455,11 +1469,8 @@ export function MobileRulesScreen(): ReactElement {
       const confirmId = openMobileForm({
         kind: 'confirm',
         payload: {
-          title: profile.name,
-          message:
-            inUse > 0
-              ? tr('rules.networkProfile.deleteRefsWarn', { count: inUse })
-              : tr('rules.networkProfile.refs', { route: refs.route, dns: refs.dns }),
+          title: `${tr('common.delete')} ${profile.name}`,
+          message: inUse > 0 ? tr('rules.networkProfile.deleteRefsWarn', { count: inUse }) : tr('resources.unreferenced'),
           confirmLabel: tr('common.delete'),
           danger: true,
           onConfirm: () => {
@@ -1811,6 +1822,8 @@ export function MobileRulesScreen(): ReactElement {
             requestWifiPermission={mobileOs === 'android' && wifiPermissionGranted === false &&
               networkProfiles.some((profile) => profile.enabled && profile.match?.ssids?.some(isValidSsid))
               ? requestProfileWifiPermission : undefined}
+            openWifiSettings={() => void openProfileWifiSettings()}
+            recheckWifiPermission={recheckWifiPermission}
             rows={networkProfileRows}
             onRetry={() => void reloadConfig()}
             onToggle={toggleNetworkProfile}

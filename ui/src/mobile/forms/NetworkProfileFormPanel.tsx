@@ -184,7 +184,7 @@ function ProfileForm({
       closeLocked={submitting}
       closeLabel={tr('common.close')}
       cancelLabel={tr('common.cancel')}
-      submitLabel={tr(isEdit ? 'common.save' : 'common.add')}
+      submitLabel={tr('common.save')}
       submitDisabled={submitting}
       onSubmit={submit}
       notice={notice}

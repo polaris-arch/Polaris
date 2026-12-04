@@ -401,7 +401,7 @@ function RuleForm({ instanceId, base: currentRule, isEdit, preset, initialPlane 
             onClick={() => void handleSubmit()}
             disabled={submitting}
           >
-            {isEdit ? t('common.save') : t('rules.add')}
+            {t('common.save')}
           </button>
         </>
       }

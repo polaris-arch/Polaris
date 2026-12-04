@@ -489,7 +489,7 @@ export function RuleFormPanel({
       closeLocked={submitting}
       closeLabel={tr('common.close')}
       cancelLabel={tr('common.cancel')}
-      submitLabel={isEdit ? tr('common.save') : tr('rules.add')}
+      submitLabel={tr('common.save')}
       submitDisabled={submitting}
       onSubmit={submit}
       notice={notice}

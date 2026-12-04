@@ -28,7 +28,7 @@ describe('network profiles use exact Wi-Fi names', () => {
       ...profile,
       match: { ssids: ssids.slice(0, 4) },
     });
-    expect(criteriaSummary({ ...profile, match: { ssids } })).toEqual({ count: 6, sample: 'Office, office' });
+    expect(criteriaSummary({ ...profile, match: { ssids } })).toEqual({ count: 6, sample: 'Office, office…' });
   });
 
   it('keeps a legacy profile and its references visible with a clear correction', () => {

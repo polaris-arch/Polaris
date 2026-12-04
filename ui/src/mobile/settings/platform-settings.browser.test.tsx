@@ -142,6 +142,8 @@ if (query.has('wifiFixture')) {
     wifiGranted = ++control.wifiRequests === 2;
     return { granted: wifiGranted };
   };
+  control.wifiSettings = 0;
+  api.networkProfile.openWifiLocationSettings = async () => { control.wifiSettings++; };
 }
 if (query.has('firstWifiProfile')) {
   control.wifiGranted = false;
@@ -811,7 +813,7 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile platform setti
       });
       await form.getByRole('button', { name: 'Retry', exact: true }).click();
       await form.getByText('The system Wi-Fi service is unavailable.', { exact: true }).waitFor();
-      await form.getByText('Could not read this list.', { exact: true }).waitFor();
+      await form.getByText('Could not read the Wi-Fi list.', { exact: true }).waitFor();
       expect(await empty.count()).toBe(0);
       expect(await form.getByRole('textbox', { name: 'Wi-Fi names' }).inputValue()).toBe('Office Wi-Fi');
       expect(await page.evaluate(() => (window as any).__platformSettings.macReads)).toEqual([]);
@@ -842,14 +844,16 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile platform setti
       await networks.tap();
       const ask = page.getByRole('button', { name: 'Allow Wi-Fi recognition' });
       await ask.waitFor();
-      await page.getByText("You're on this network now", { exact: true }).waitFor();
+      await page.getByText('You’re on this network now', { exact: true }).waitFor();
       await page.evaluate('window.__platformSettings.stageWifiName()');
-      await page.getByText('New Office Wi-Fi', { exact: true }).waitFor();
+      await page.getByText('New Office Wi-Fi').waitFor();
       await page.getByText('Cannot confirm the current Wi-Fi network', { exact: true }).waitFor();
       expect(await page.evaluate('window.__platformSettings.wifiRequests')).toBe(0);
       await ask.tap();
       await page.getByText('To recognize the current Wi-Fi', { exact: false }).waitFor();
       expect(await ask.isVisible()).toBe(true);
+      await page.getByRole('button', { name: 'Open Android settings' }).tap();
+      expect(await page.evaluate('window.__platformSettings.wifiSettings')).toBe(1);
       await ask.tap();
       await ask.waitFor({ state: 'detached' });
       expect(await page.evaluate('window.__platformSettings.wifiRequests')).toBe(2);
@@ -857,7 +861,7 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile platform setti
       expect(await networks.getAttribute('aria-selected')).toBe('false');
       await networks.tap();
       expect(await networks.getAttribute('aria-selected')).toBe('true');
-      await page.getByText('New Office Wi-Fi', { exact: true }).waitFor();
+      await page.getByText('New Office Wi-Fi').waitFor();
       expect(await ask.count()).toBe(0);
       expect(await page.evaluate('window.__platformSettings.wifiRequests')).toBe(2);
 
@@ -1031,7 +1035,7 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile platform setti
         (window as any).__platformSettings.wifiChoices = { connected: ['Office Wi-Fi'], saved: [], connectedIssue: 'readFailed' };
       });
       await retry.tap();
-      await form.getByText('Could not read this list.').waitFor();
+      await form.getByText('Could not read the Wi-Fi list.').waitFor();
       await form.getByRole('button', { name: '“Office Wi-Fi”' }).tap();
       expect(await empty.count()).toBe(0);
       await page.evaluate(() => { delete (window as any).__platformSettings.wifiChoices; });

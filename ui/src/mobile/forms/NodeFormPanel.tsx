@@ -506,7 +506,7 @@ export function NodeFormPanel({
       closeLocked={submitting}
       closeLabel={t('common.close')}
       cancelLabel={t('common.cancel')}
-      submitLabel={isEdit ? t('common.save') : t('node.add')}
+      submitLabel={t('common.save')}
       submitDisabled={submitting}
       onSubmit={() => void submit()}
       notice={notice}

@@ -505,21 +505,21 @@ describe('② 真渲染：三张表的字段在移动端画得出来', () => {
       'SSR 快照没跟上实时状态 —— 下面每条都在空 store 上渲染，恒绿',
     ).toEqual(['wg-1']);
 
-    /* ① WireGuard 编辑态：存量值真的回填进了输入框，标题与主按钮也切到编辑那一档。 */
+    /* ① WireGuard 编辑态：存量值真的回填进了输入框，标题也切到编辑那一档。 */
     const wgEdit = html(<WgPanel instanceId="i1" serverId="wg-1" />);
     expect(wgEdit, '编辑态没回填对端地址 —— 面板没找到基准，这是一张空白新建表').toContain(
       'value="203.0.113.7"',
     );
     expect(wgEdit, '编辑态没回填端口').toContain('value="51820"');
     expect(wgEdit, '编辑态没回填对端公钥').toContain('value="PEER-PUB="');
-    expect(wgEdit, '编辑态的主按钮不是「保存」').toContain(tr('common.save'));
+    expect(wgEdit, '编辑态的标题不是「编辑」').toContain(tr('wg.editTitle'));
     /* 反向对照：同一个 `serverId` 在空 store 上必须画不出这些值（证明上面几条量的是 store）。 */
     useAppStore.setState({ servers: [] });
     mirrorLiveStateIntoSsrSnapshot();
     const wgOrphan = html(<WgPanel instanceId="i1" serverId="wg-1" />);
     expect(wgOrphan, '基准不在时凭空带出了存量值').not.toContain('value="203.0.113.7"');
-    expect(wgOrphan, '基准不在时主按钮仍是「保存」—— 那会走 update 打一个不存在的 id').toContain(
-      tr('wg.add'),
+    expect(wgOrphan, '基准不在时标题仍是「编辑」—— 那会走 update 打一个不存在的 id').toContain(
+      tr('wg.addTitle'),
     );
 
     /* ② WARP 编辑态：`edit` 经 `findWarpNode` 落到那台已注册设备上。 */

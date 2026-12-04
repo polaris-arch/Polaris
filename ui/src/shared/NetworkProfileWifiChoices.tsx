@@ -68,6 +68,7 @@ export function NetworkProfileWifiChoices({ ssids, onSelect, disabled, mobile = 
     if (document.activeElement === document.body) field.current?.focus({ preventScroll: true });
   }, []);
   const buttonClass = mobile ? 'm-settings-btn' : 'btn ghost sm';
+  const hintClass = mobile ? 'm-form-hint' : undefined;
   const available = typeof choices === 'object' ? choices : null;
   const canRequestPermission = available?.canRequestPermission === true;
   const canOpenSettings = android && (available?.connectedIssue === 'locationDisabled' ||
@@ -154,9 +155,9 @@ export function NetworkProfileWifiChoices({ ssids, onSelect, disabled, mobile = 
     <div ref={field} role="group" aria-label={t('rules.networkProfile.ssids')} tabIndex={-1}
       onFocusCapture={(event) => { lastFocused.current = event.target; }}
       style={{ display: 'grid', justifyItems: 'start', gap: 'var(--sp-1)', minInlineSize: 0 }}>
-      {choices === 'loading' && macChecked && <p role="status">{t('common.loading')}</p>}
+      {choices === 'loading' && macChecked && <p role="status" className={hintClass}>{t('common.loading')}</p>}
       {available && !hasReadIssue && connected.length === 0 && knownSaved.length === 0 && (!mac || macAuthorized) &&
-        <p role="status">{t('rules.networkProfile.wifiNoChoices')}</p>}
+        <p role="status" className={hintClass}>{t('rules.networkProfile.wifiNoChoices')}</p>}
       {connected.length > 0 && (
         <div role="group" aria-label={connectedLabel}
           style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 'var(--sp-1) var(--sp-2)', maxInlineSize: '100%' }}>
@@ -185,13 +186,13 @@ export function NetworkProfileWifiChoices({ ssids, onSelect, disabled, mobile = 
       {hasReadIssue && (
         <>
           <div role="status">
-            {choices === 'failed' && <p>{t('rules.networkProfile.wifiReadFailed')}</p>}
-            {connectedIssue && <p>{connectedLabel} — <span>{t(connectedIssue)}</span></p>}
-            {savedIssue && <p>{savedLabel} — <span>{t(wifiReadIssueText[savedIssue])}</span></p>}
-            <p>{t('rules.networkProfile.wifiManualEntry')}</p>
+            {choices === 'failed' && <p className={hintClass}>{t('rules.networkProfile.wifiReadFailed')}</p>}
+            {connectedIssue && <p className={hintClass}>{connectedLabel} — <span>{t(connectedIssue)}</span></p>}
+            {savedIssue && <p className={hintClass}>{savedLabel} — <span>{t(wifiReadIssueText[savedIssue])}</span></p>}
+            <p className={hintClass}>{t('rules.networkProfile.wifiManualEntry')}</p>
           </div>
-          {permissionRequest === 'failed' && <p role="alert">{t('rules.networkProfile.wifiPermissionFailed')}</p>}
-          {settingsFailed && <p role="alert">{t('rules.networkProfile.wifiSettingsOpenFailed')}</p>}
+          {permissionRequest === 'failed' && <p role="alert" className={mobile ? 'm-form-err' : undefined}>{t('rules.networkProfile.wifiPermissionFailed')}</p>}
+          {settingsFailed && <p role="alert" className={mobile ? 'm-form-err' : undefined}>{t('rules.networkProfile.wifiSettingsOpenFailed')}</p>}
           {canRequestPermission ? (
             <button type="button" className={buttonClass} disabled={disabled || busy} onClick={() => void requestPermission()}>
               {t('rules.networkProfile.wifiPermission')}

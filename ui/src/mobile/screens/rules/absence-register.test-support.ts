@@ -365,7 +365,7 @@ export const RULES_PARITY: ScreenParityRegister = {
     
     {
       id: 'NetworkProfilePanel.tsx|k:common.retry#2',
-      disposition: { kind: 'ported', mobile: { file: 'ui/src/mobile/screens/rules/NetworkProfilesPage.tsx', mustContain: 'onClick={onRetry}' } },
+      disposition: { kind: 'ported', mobile: { file: 'ui/src/mobile/screens/rules/NetworkProfilesPage.tsx', mustContain: 'onClick: onRetry' } },
       note: '场景列表读取失败可重试，使用同一配置读取入口。',
     },
     {
@@ -374,8 +374,8 @@ export const RULES_PARITY: ScreenParityRegister = {
       note: '表单取消（脏表单先叠一层放弃确认，同桌面）。',
     },
     {
-      id: 'NetworkProfilePanel.tsx|c:btn flow',
-      disposition: { kind: 'ported', mobile: { file: 'ui/src/mobile/forms/NetworkProfileFormPanel.tsx', mustContain: "submitLabel={tr(isEdit ? 'common.save' : 'common.add')}" } },
+      id: 'NetworkProfilePanel.tsx|k:common.save',
+      disposition: { kind: 'ported', mobile: { file: 'ui/src/mobile/forms/NetworkProfileFormPanel.tsx', mustContain: "submitLabel={tr('common.save')}" } },
       note: '表单提交。校验与落盘形态走同一组 `validateNetworkProfileDraft` / `buildNetworkProfile`，写腿同一条 `useConfig().update`；带 `onSaved` 打开时（规则表单「新建场景…」）建完回填。',
     },
     

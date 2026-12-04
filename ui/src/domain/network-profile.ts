@@ -131,7 +131,7 @@ export function ruleProfileBadge(
 
 export function criteriaSummary(profile: NetworkProfile): { count: number; sample: string } {
   const ssids = profile.match?.ssids ?? [];
-  return { count: ssids.length, sample: ssids.slice(0, 2).join(', ') };
+  return { count: ssids.length, sample: ssids.slice(0, 2).join(', ') + (ssids.length > 2 ? '…' : '') };
 }
 
 /**

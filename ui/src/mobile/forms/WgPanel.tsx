@@ -272,7 +272,7 @@ export function WgPanel({
       closeLocked={submitting}
       closeLabel={t('common.close')}
       cancelLabel={t('common.cancel')}
-      submitLabel={isEdit ? t('common.save') : t('wg.add')}
+      submitLabel={t('common.save')}
       submitDisabled={submitting}
       onSubmit={() => void submit()}
       notice={notice}

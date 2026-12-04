@@ -314,7 +314,7 @@ export function SubFormPanel({
       closeLocked={busy || operationBusy}
       closeLabel={t('common.close')}
       cancelLabel={t('common.cancel')}
-      submitLabel={isEdit ? t('common.save') : t('sub.add')}
+      submitLabel={t('common.save')}
       submitDisabled={(busy && (!isEdit || savePending.current !== null || activeEdit.current())) || previewing || operationBusy}
       onSubmit={() => void submit()}
       notice={busy && isEdit ? { tone: 'info', text: subscriptionEditProgressText(editProgress, t) } : progress !== undefined ? { tone: 'info', text: progress } : notice}

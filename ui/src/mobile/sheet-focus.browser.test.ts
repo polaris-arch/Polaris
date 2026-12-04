@@ -784,7 +784,7 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('shared sheet focus in
       expect(await networksTab.getAttribute('aria-selected')).toBe('true');
       await scenesAdd.waitFor();
 
-      const editScene = page.getByRole('button', { name: 'Edit', exact: true }).first();
+      const editScene = page.getByRole('button', { name: 'Edit Test network 1', exact: true });
       await editScene.click();
       const editor = page.getByRole('dialog', { name: 'Edit network profile', exact: true });
       const save = editor.getByRole('button', { name: 'Save', exact: true });

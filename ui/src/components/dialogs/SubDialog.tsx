@@ -316,7 +316,7 @@ function SubForm({ instanceId, base, focus, onAdded }: SubFormProps) {
             {t('common.cancel')}
           </button>
           <button type="button" className="btn flow" onClick={() => void handleSubmit()} disabled={(submitting && (!isEdit || savePending.current !== null || activeEdit.current())) || starting || cancelling || operationBusy}>
-            {isEdit ? t('common.save') : t('sub.add')}
+            {t('common.save')}
           </button>
         </>
       }

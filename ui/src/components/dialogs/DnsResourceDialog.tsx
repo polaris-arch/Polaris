@@ -234,7 +234,7 @@ function DnsServerForm({
             {t('common.cancel')}
           </button>
           <button type="button" className="btn flow" onClick={() => void handleSubmit()} disabled={submitting}>
-            {t(isEdit ? 'common.save' : 'common.add')}
+            {t('common.save')}
           </button>
         </>
       }
@@ -483,7 +483,7 @@ function DnsGroupForm({
             {t('common.cancel')}
           </button>
           <button type="button" className="btn flow" onClick={() => void handleSubmit()} disabled={submitting}>
-            {t(isEdit ? 'common.save' : 'common.add')}
+            {t('common.save')}
           </button>
         </>
       }

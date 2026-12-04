@@ -113,8 +113,8 @@ function ProfileList({ config, update }: { config: NonNullable<UseConfigResult['
                   {t(confirming ? 'common.confirmAgain' : 'common.delete')}
                 </button>
               </span>
-              <span className="dns-resource-meta" style={{ gridColumn: '1 / -1' }}>
-                {summary.count > 0 && <>{t('rules.networkProfile.ssids')} ×{summary.count}{' ('}<bdi style={{ whiteSpace: 'pre-wrap' }}>{summary.sample}</bdi>{') · '}</>}
+              <span className="dns-resource-meta" style={{ gridColumn: '1 / -1', whiteSpace: 'pre-wrap' }}>
+                {summary.count > 0 && <>{t('rules.networkProfile.ssidSummary', { count: summary.count, names: `\u2068${summary.sample}\u2069` })}{' · '}</>}
                 {t('rules.networkProfile.refs', { route: refs.route, dns: refs.dns })}
               </span>
               <span style={{ gridColumn: '1 / -1' }}>
@@ -415,7 +415,7 @@ function ProfileForm({
             {t('common.cancel')}
           </button>
           <button type="button" className="btn flow" onClick={() => void handleSubmit()} disabled={submitting}>
-            {t(isEdit ? 'common.save' : 'common.add')}
+            {t('common.save')}
           </button>
         </>
       }

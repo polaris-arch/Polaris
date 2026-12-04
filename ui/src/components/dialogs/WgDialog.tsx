@@ -260,7 +260,7 @@ function WgForm({ instanceId, base }: { instanceId: string; base?: ServerConfig 
             {t('common.cancel')}
           </button>
           <button type="button" className="btn flow" onClick={() => void handleSubmit()} disabled={submitting}>
-            {isEdit ? t('common.save') : t('wg.add')}
+            {t('common.save')}
           </button>
         </>
       }

@@ -290,7 +290,7 @@ for (const mobile of [false, true]) {
     }
     const profile = page.getByRole('dialog', { name: 'New network profile' });
     const addRow = profile.getByRole('button', { name: 'Add', exact: true }).first();
-    const saveProfile = profile.getByRole('button', { name: 'Add', exact: true }).last();
+    const saveProfile = profile.getByRole('button', { name: 'Save', exact: true });
     await profile.getByRole('textbox', { name: 'Name', exact: true }).pressSequentially('Office');
     await addRow.click();
     const wifi = profile.getByRole('textbox', { name: 'Wi-Fi names' });
@@ -310,7 +310,7 @@ for (const mobile of [false, true]) {
 
     if (mobile) {
       await expect(count).toHaveText('1');
-      const enabled = page.getByRole('switch', { name: 'Enabled', exact: true });
+      const enabled = page.getByRole('switch', { name: 'Enabled Office', exact: true });
       await expect(enabled).toHaveAttribute('aria-checked', 'true');
       await enabled.click();
       await expect(enabled).toHaveAttribute('aria-checked', 'false');
@@ -319,11 +319,11 @@ for (const mobile of [false, true]) {
       });
       await expect(count).toHaveText('1');
 
-      await page.getByRole('button', { name: 'Delete', exact: true }).click();
-      const confirm = page.getByRole('dialog', { name: 'Office', exact: true });
+      await page.getByRole('button', { name: 'Delete Office', exact: true }).click();
+      const confirm = page.getByRole('dialog', { name: 'Delete Office', exact: true });
       await confirm.getByRole('button', { name: 'Delete', exact: true }).click();
       await expect(confirm).toBeHidden();
-      await expect(page.getByText('No network profiles yet', { exact: true })).toBeVisible();
+      await expect(page.getByText('No network profiles yet. Choose “+” to create one.', { exact: true })).toBeVisible();
       await expect(count).toHaveText('0');
       await expect.poll(() => calls[10]).toMatchObject({ status: 'saved', config: { networkProfiles: [] } });
       expect(calls).toHaveLength(11);

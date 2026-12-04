@@ -230,6 +230,7 @@
 .mr-screen .mr-btn:where(:not(.flow, .ghost, .icon, .danger))::before {
   background: hsl(var(--mobile-action-neutral));
 }
+.mr-screen .mr-btn.danger { color: hsl(var(--err)); }
 
 .mr-screen .mr-btn.flow {
   background: transparent;

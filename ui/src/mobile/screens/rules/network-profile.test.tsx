@@ -100,6 +100,8 @@ function page(over: Partial<Parameters<typeof NetworkProfilesPage>[0]> = {}): st
       onEdit={noop}
       onDelete={noop}
       errorOf={() => undefined}
+      openWifiSettings={noop}
+      recheckWifiPermission={noop}
       {...over}
     />
   );
@@ -154,6 +156,8 @@ describe('② 场景列表', () => {
       onEdit: (id) => seen.push(`edit:${id}`),
       onDelete: (id) => seen.push(`delete:${id}`),
       errorOf: () => undefined,
+      openWifiSettings: noop,
+      recheckWifiPermission: noop,
     });
     /* 纯函数组件：从返回的元素树里找到三颗的 onClick / onChange 直接调（node 环境点不了按钮）。 */
     const walk = (node: unknown): void => {
@@ -167,7 +171,7 @@ describe('② 场景列表', () => {
       if (typeof props.onClick === 'function' && typeof props.children === 'string') {
         if (props.children === 'common.edit' || props.children === 'common.delete') (props.onClick as () => void)();
       }
-      if (typeof props.onChange === 'function' && props.title === 'rules.networkProfile.enabled') (props.onChange as () => void)();
+      if (typeof props.onChange === 'function' && props.label === 'rules.networkProfile.enabled 公司') (props.onChange as () => void)();
       walk(props.children);
     };
     walk(el);

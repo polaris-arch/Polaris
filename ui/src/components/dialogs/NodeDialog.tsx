@@ -546,7 +546,7 @@ function NodeForm({ instanceId, base, serverId, servers, initialProto }: NodeFor
             onClick={() => void handleSubmit()}
             disabled={submitting}
           >
-            {isEdit ? t('common.save') : t('node.add')}
+            {t('common.save')}
           </button>
         </>
       }
