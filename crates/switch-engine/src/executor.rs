@@ -210,35 +210,34 @@ impl SwitchExecutor {
             }
         };
         let mut outcome = select_connections_to_close(&snapshot, &pairs);
-        // No spawned tasks: cancellation drops all pending close futures. Already-issued RPCs
-        // cannot be undone. Record acknowledgements separately from selected attempts.
-        let mut acknowledged = vec![false; outcome.selected_ids.len()];
-        let mut closes = futures::stream::iter(outcome.selected_ids.iter().cloned().enumerate())
-            .map(|(index, id)| async move {
-                let (_, success) = close_selected_connection(api, id).await;
-                (index, success)
-            })
-            .buffer_unordered(CLOSE_CONCURRENCY);
-        while let Some((index, success)) = closes.next().await {
-            acknowledged[index] = success;
-        }
-        drop(closes);
-        for (id, success) in outcome.selected_ids.iter().zip(acknowledged) {
-            if success {
-                outcome.closed_ids.push(id.clone());
-            } else {
-                outcome.failed_ids.push(id.clone());
-            }
-        }
-
+        close_selected_connections(api, &mut outcome).await;
         outcome
     }
 }
 
+/// 有界并发逐条关闭 `outcome.selected_ids`：RPC 确认的记入 `closed_ids`，其余记入 `failed_ids`。
 /// 沿用收到的 API（含上层 generation/intent gate）；单项失败不阻断其余选中 ID。
-async fn close_selected_connection(api: &dyn ManagementApi, id: String) -> (String, bool) {
-    let success = api.close_connection(&id).await.is_ok();
-    (id, success)
+/// No spawned tasks: cancellation drops all pending close futures. Already-issued RPCs
+/// cannot be undone. Record acknowledgements separately from selected attempts.
+pub async fn close_selected_connections(
+    api: &dyn ManagementApi,
+    outcome: &mut PrecisionDisconnectOutcome,
+) {
+    let mut acknowledged = vec![false; outcome.selected_ids.len()];
+    let mut closes = futures::stream::iter(outcome.selected_ids.iter().cloned().enumerate())
+        .map(|(index, id)| async move { (index, api.close_connection(&id).await.is_ok()) })
+        .buffer_unordered(CLOSE_CONCURRENCY);
+    while let Some((index, success)) = closes.next().await {
+        acknowledged[index] = success;
+    }
+    drop(closes);
+    for (id, success) in outcome.selected_ids.iter().zip(acknowledged) {
+        if success {
+            outcome.closed_ids.push(id.clone());
+        } else {
+            outcome.failed_ids.push(id.clone());
+        }
+    }
 }
 
 /// 测试用 mock 管理 API：可预设 PUT 成功/失败 + 连接快照。

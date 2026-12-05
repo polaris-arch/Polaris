@@ -51,7 +51,9 @@ use crate::runtime::node_fingerprints::measurement_table_json;
 use crate::runtime::subscription_scheduler::now_ms;
 use crate::runtime::tailscale_status::TailscaleStatusEvent;
 
-use super::hot_switch::{selected_server_present, ClassifiedSwitch, RuntimeSelectionApi};
+use super::hot_switch::{
+    selected_server_present, ClassifiedSwitch, PendingLogicalExitDisconnect, RuntimeSelectionApi,
+};
 use super::lifecycle::monotonic_now_ms;
 use super::{code, ProxyRuntime};
 
@@ -562,6 +564,7 @@ impl ProxyRuntime {
         };
         let interrupt = new_cfg.interrupt_connections_on_switch == Some(true);
         let mut applied_disconnects = 0;
+        let mut captured = None;
         let target_acknowledged = if let Some(scope) = &guarded {
             if !self.selector_operation_is_current(generation, intent_generation) {
                 return AutoHotSwitchOutcome::Superseded;
@@ -579,9 +582,11 @@ impl ProxyRuntime {
                 }
             }
         } else {
-            match SwitchExecutor.execute(api, &hot_plan, interrupt).await {
-                HotSwitchOutcome::Applied { disconnect } => {
-                    applied_disconnects = log_auto_switch_disconnect(disconnect);
+            // Capture old-member IDs before PUT; close them only after readback commits.
+            let pending = PendingLogicalExitDisconnect::capture(api, &hot_plan, interrupt).await;
+            match SwitchExecutor.execute(api, &hot_plan, false).await {
+                HotSwitchOutcome::Applied { .. } => {
+                    captured = Some(pending);
                     true
                 }
                 other => {
@@ -671,6 +676,9 @@ impl ProxyRuntime {
                 }
             } else {
                 self.commit_applied(&new_runtime);
+                if let Some(captured) = captured {
+                    applied_disconnects = log_auto_switch_disconnect(captured.close(api).await);
+                }
             }
             self.reconcile_emitted_exit_route(generation).await;
             if !self.selector_operation_is_current(generation, intent_generation) {

@@ -46,8 +46,9 @@ use polaris_helper_proto::Platform;
 use polaris_stats_engine::RuleIdentity;
 use polaris_switch_engine::ConnectionSnapshot;
 use polaris_switch_engine::{
-    decide, select_connections_to_close, switched_pairs_from_puts, DecisionInput, HotSwitchOutcome,
-    ManagementApi, ManagementError, PrecisionDisconnectOutcome, SwitchDecision, SwitchExecutor,
+    close_selected_connections, decide, select_connections_to_close, switched_pairs_from_puts,
+    DecisionInput, HotSwitchOutcome, ManagementApi, ManagementError, PrecisionDisconnectOutcome,
+    SwitchDecision, SwitchExecutor,
 };
 
 use crate::commands::speedtest::current_server_fingerprints;
@@ -369,7 +370,7 @@ pub(super) struct PendingLogicalExitDisconnect {
 }
 
 impl PendingLogicalExitDisconnect {
-    async fn capture(
+    pub(super) async fn capture(
         api: &dyn ManagementApi,
         plan: &polaris_config_engine::builder::hotswitch::HotSwitchPlan,
         interrupt: bool,
@@ -393,29 +394,10 @@ impl PendingLogicalExitDisconnect {
         Self { outcome }
     }
 
-    async fn close(self, api: &dyn ManagementApi) -> Option<PrecisionDisconnectOutcome> {
-        use futures::StreamExt;
+    pub(super) async fn close(self, api: &dyn ManagementApi) -> Option<PrecisionDisconnectOutcome> {
         let mut outcome = self.outcome?;
-        // Same bounded, cancellation-safe per-ID close strategy as SwitchExecutor.
         // Snapshot errors carry no IDs; they never trigger a late replacement read.
-        let mut acknowledged = vec![false; outcome.selected_ids.len()];
-        let mut closes = futures::stream::iter(outcome.selected_ids.iter().cloned().enumerate())
-            .map(|(index, id)| async move {
-                let success = api.close_connection(&id).await.is_ok();
-                (index, success)
-            })
-            .buffer_unordered(16);
-        while let Some((index, success)) = closes.next().await {
-            acknowledged[index] = success;
-        }
-        drop(closes);
-        for (id, success) in outcome.selected_ids.iter().zip(acknowledged) {
-            if success {
-                outcome.closed_ids.push(id.clone());
-            } else {
-                outcome.failed_ids.push(id.clone());
-            }
-        }
+        close_selected_connections(api, &mut outcome).await;
         if let Some(error) = &outcome.snapshot_error {
             log::warn!("logical exit disconnect skipped: {error}");
         }
@@ -2026,11 +2008,17 @@ impl ProxyRuntime {
                     plan.kind,
                     plan.puts.len()
                 );
-                match self
-                    .execute_hot_switch_plan(&plan, interrupt, switch_generation, intent_generation)
-                    .await
-                {
-                    HotSwitchOutcome::Applied { disconnect } => {
+                // Capture old-member IDs before PUT; close them only after readback commits.
+                let (outcome, captured) = self
+                    .execute_hot_switch_plan_with_pre_switch_snapshot(
+                        &plan,
+                        interrupt,
+                        switch_generation,
+                        intent_generation,
+                    )
+                    .await;
+                match outcome {
+                    HotSwitchOutcome::Applied { .. } => {
                         // Leaving split-only TS: select a usable public exit first, then make
                         // normal route/DNS rules live. Strict mode readback is the commit gate.
                         if mode_change.is_some()
@@ -2212,6 +2200,13 @@ impl ProxyRuntime {
                         // C5：热切换可能切换了全局出口节点（到/离 TS System 全隧道出口）→ 对齐出口路由。
                         // 重启腿的出口路由由重启后 start_inner 的就绪后 reconcile 覆盖，故仅热切腿需在此显式对齐。
                         self.reconcile_emitted_exit_route(switch_generation).await;
+                        let disconnect = self
+                            .finish_logical_exit_disconnect(
+                                captured,
+                                switch_generation,
+                                intent_generation,
+                            )
+                            .await;
                         if let Some(error) = disconnect
                             .as_ref()
                             .and_then(|d| d.snapshot_error.as_deref())

@@ -41,7 +41,9 @@ pub use debounced_restart::{
     DebouncedHandle, DebouncedOutcome, DebouncedRestart, RESTART_DEBOUNCE,
 };
 pub use decision::{decide, DecisionInput, SwitchDecision};
-pub use executor::{HotSwitchOutcome, ManagementApi, ManagementError, SwitchExecutor};
+pub use executor::{
+    close_selected_connections, HotSwitchOutcome, ManagementApi, ManagementError, SwitchExecutor,
+};
 pub use precision_disconnect::{
     connection_matches_switched_pairs, select_connections_to_close, switched_pairs_from_puts,
     ConnectionSnapshot, PrecisionDisconnectOutcome, SwitchedMemberPair,

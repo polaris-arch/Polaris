@@ -1609,6 +1609,68 @@ async fn explicit_selection_requires_runtime_readback_and_keeps_staged_d_out_of_
 }
 
 #[tokio::test]
+async fn manual_hot_switch_closes_captured_connections_only_after_readback() {
+    for case in ["off", "readback-fail", "confirmed"] {
+        let (rt, _dir) = test_runtime();
+        let mut running = two_node_config(7891, "node-a");
+        running["interruptConnectionsOnSwitch"] = serde_json::json!(case != "off");
+        rt.config.save_full(&running).expect("seed D");
+        mark_running_with_snapshot(&rt, &running);
+        *rt.startup_snapshot.write().unwrap() = Some(running.clone());
+        let sink = Arc::new(TestPutSink::default());
+        *rt.management_api_stub.lock().unwrap() = Some(Arc::clone(&sink));
+        let connection = |id: &str, chains: &[&str]| polaris_switch_engine::ConnectionSnapshot {
+            id: id.into(),
+            chains: chains.iter().map(|tag| (*tag).into()).collect(),
+            closed_at: 0,
+        };
+        *sink.connections.lock().unwrap() = vec![
+            connection("old", &["Node A", PROXY_SELECTOR_TAG]),
+            connection("other", &["Node C", PROXY_SELECTOR_TAG]),
+        ];
+        let at_put = Arc::clone(&sink);
+        *sink.on_put.lock().unwrap() = Some(Box::new(move || {
+            // Created after the pre-PUT capture: never part of this switch's close set.
+            at_put
+                .connections
+                .lock()
+                .unwrap()
+                .push(connection("after-put", &["Node A", PROXY_SELECTOR_TAG]));
+        }));
+        let readback = if case == "readback-fail" {
+            "Node A"
+        } else {
+            "Node B"
+        };
+        *sink.groups.lock().unwrap() = Some(vec![group(PROXY_SELECTOR_TAG, readback)]);
+        let mut disk = running.clone();
+        disk["selectedServerId"] = serde_json::json!("node-b");
+        rt.config.save_full(&disk).unwrap();
+        let intent = rt.register_selector_intent();
+
+        let outcome = rt
+            .switch_selected_server_if_current("node-b", intent)
+            .await
+            .unwrap();
+
+        let expected: Vec<String> = if case == "confirmed" {
+            vec!["old".into()]
+        } else {
+            Vec::new()
+        };
+        assert_eq!(*sink.closed_ids.lock().unwrap(), expected, "{case}");
+        assert_eq!(
+            outcome == Some(SwitchOutcome::HotSwitched),
+            case != "readback-fail",
+            "{case}: {outcome:?}"
+        );
+        if case == "off" {
+            assert_eq!(sink.connection_snapshot_calls.load(Ordering::SeqCst), 0);
+        }
+    }
+}
+
+#[tokio::test]
 async fn explicit_direct_sentinel_is_a_clean_runtime_member() {
     let (rt, _dir, sink, running) = explicit_selection_fixture();
     let mut disk = running;
@@ -3229,12 +3291,16 @@ fn mark_running_with_snapshot(rt: &ProxyRuntime, cfg: &Value) {
 
 /// 自动故障切换事务的管理面替身：PUT 会原子更新 selector，groups_snapshot 读回同一真值。
 /// `reject_member` 用来证明失败腿只恢复原 selector，不会调度整核重启。
+#[derive(Default)]
 struct AttestingManagementApi {
     selected: Mutex<String>,
     reject_member: Option<String>,
     reject_all: bool,
     puts: Mutex<Vec<(String, String)>>,
     on_first_select: Mutex<Option<Box<dyn FnOnce() + Send>>>,
+    connections: Vec<polaris_switch_engine::ConnectionSnapshot>,
+    closed: Mutex<Vec<String>>,
+    readback_fails: bool,
 }
 
 impl AttestingManagementApi {
@@ -3245,6 +3311,7 @@ impl AttestingManagementApi {
             reject_all: false,
             puts: Mutex::new(Vec::new()),
             on_first_select: Mutex::new(None),
+            ..Default::default()
         }
     }
 
@@ -3255,6 +3322,7 @@ impl AttestingManagementApi {
             reject_all: false,
             puts: Mutex::new(Vec::new()),
             on_first_select: Mutex::new(None),
+            ..Default::default()
         }
     }
 
@@ -3265,6 +3333,7 @@ impl AttestingManagementApi {
             reject_all: true,
             puts: Mutex::new(Vec::new()),
             on_first_select: Mutex::new(None),
+            ..Default::default()
         }
     }
 
@@ -3297,20 +3366,24 @@ impl ManagementApi for AttestingManagementApi {
         Ok(())
     }
 
-    async fn close_connection(&self, _id: &str) -> Result<(), ManagementError> {
+    async fn close_connection(&self, id: &str) -> Result<(), ManagementError> {
+        self.closed.lock().unwrap().push(id.to_string());
         Ok(())
     }
 
     async fn first_connection_snapshot(
         &self,
     ) -> Result<Vec<polaris_switch_engine::ConnectionSnapshot>, ManagementError> {
-        Ok(Vec::new())
+        Ok(self.connections.clone())
     }
 }
 
 #[async_trait::async_trait]
 impl RuntimeSelectionApi for AttestingManagementApi {
     async fn groups_snapshot(&self) -> Result<Vec<GroupSelection>, ManagementError> {
+        if self.readback_fails {
+            return Err(ManagementError::SnapshotTimeout);
+        }
         Ok(vec![GroupSelection {
             tag: "proxy-selector".to_string(),
             selected: self.selected.lock().unwrap().clone(),
@@ -3364,6 +3437,61 @@ async fn auto_failover_hot_switch_preserves_saved_but_unapplied_config() {
         *api.puts.lock().unwrap(),
         vec![("proxy-selector".to_string(), "Node B".to_string())]
     );
+}
+
+#[tokio::test]
+async fn auto_failover_compat_leg_closes_captured_connections_only_after_readback() {
+    for case in ["off", "readback-fail", "confirmed"] {
+        let (rt, _dir) = test_runtime();
+        let mut config = two_node_config(7890, "node-a");
+        config["interruptConnectionsOnSwitch"] = serde_json::json!(case != "off");
+        rt.config.save_full(&config).expect("seed D");
+        mark_running_with_snapshot(&rt, &config);
+        let candidate = RuntimeCandidate {
+            id: "node-b".to_string(),
+            name: "Node B".to_string(),
+            tag: "Node B".to_string(),
+        };
+        let fingerprint = crate::runtime::node_fingerprints::measurement_table_json(&config)
+            .remove("node-b")
+            .expect("candidate fingerprint");
+        let connection = |id: &str, chains: &[&str]| polaris_switch_engine::ConnectionSnapshot {
+            id: id.into(),
+            chains: chains.iter().map(|tag| (*tag).into()).collect(),
+            closed_at: 0,
+        };
+        let api = AttestingManagementApi {
+            connections: vec![
+                connection("old", &["Node A", PROXY_SELECTOR_TAG]),
+                connection("other", &["Node C", PROXY_SELECTOR_TAG]),
+            ],
+            readback_fails: case == "readback-fail",
+            ..AttestingManagementApi::new("Node A")
+        };
+
+        let outcome = rt
+            .auto_hot_switch_transaction_with_api(
+                rt.core_generation(),
+                "node-a",
+                &candidate,
+                &fingerprint,
+                None,
+                &api,
+            )
+            .await;
+
+        let expected: Vec<String> = if case == "confirmed" {
+            vec!["old".into()]
+        } else {
+            Vec::new()
+        };
+        assert_eq!(*api.closed.lock().unwrap(), expected, "{case}");
+        assert_eq!(
+            outcome == AutoHotSwitchOutcome::Applied,
+            case != "readback-fail",
+            "{case}: {outcome:?}"
+        );
+    }
 }
 
 #[test]
