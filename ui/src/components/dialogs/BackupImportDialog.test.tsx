@@ -69,6 +69,7 @@ const { BackupImportDialog } = await import('./BackupImportDialog');
 
 const picked = {
   filePath: '/tmp/backup.json',
+  previewDigest: 'preview-digest',
   available: ['manualNodes', 'subscriptions', 'generalSettings'] as BackupCategory[],
   blockedCategories: [] as BackupCategory[],
   counts: { manualNodes: 2, subscriptions: 1, generalSettings: 1 },
@@ -196,7 +197,7 @@ describe('BackupImportDialog restore feedback', () => {
     expect(api.backup.importApply).toHaveBeenCalledTimes(1);
     expect(api.backup.importApply).toHaveBeenCalledWith('/tmp/backup.json', [
       'manualNodes', 'subscriptions',
-    ]);
+    ], 'preview-digest');
     expect(toast.success).toHaveBeenCalledExactlyOnceWith('backupImport.restoreSuccess');
     expect(toast.warning).not.toHaveBeenCalled();
     expect(h.closed).toEqual(['confirm-1', 'backup-1']);

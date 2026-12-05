@@ -36,11 +36,11 @@ api.backup.export = async (categories) => {
   control.exportCalls.push(categories);
   return control.exportResult;
 };
-api.backup.importPick = async () => ({ canceled: false, ...control.pickedFile,
+api.backup.importPick = async () => ({ canceled: false, ...control.pickedFile, previewDigest: 'preview-digest',
   available: ['manualNodes', 'subscriptions', 'meshRouting'], counts: { manualNodes: 2, subscriptions: 3 },
   blockedCategories: ['meshRouting'], meshRoutingOwnerServerIds: [${JSON.stringify(meshOwner)}] });
-api.backup.importApply = async (filePath, categories) => {
-  control.calls.push({ filePath, categories });
+api.backup.importApply = async (filePath, categories, previewDigest) => {
+  control.calls.push({ filePath, categories, previewDigest });
   return control.result;
 };
 function App() {
@@ -168,7 +168,7 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile backup feedbac
       expect(await restore.isVisible()).toBe(true);
       expect(await page.locator('.m-toast-ok').count()).toBe(0);
       expect(await page.evaluate(() => (window as any).__backupRestoreTest.calls)).toEqual([
-        { filePath: backupPath, categories: ['manualNodes'] },
+        { filePath: backupPath, categories: ['manualNodes'], previewDigest: 'preview-digest' },
       ]);
 
       await page.evaluate(() => { (window as any).__backupRestoreTest.result = { success: true, unavailableInterfaceBindings: 2 }; });

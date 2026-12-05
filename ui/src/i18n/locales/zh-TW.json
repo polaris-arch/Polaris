@@ -2071,6 +2071,7 @@
       "writeFailed": "無法寫入備份檔案",
       "readFailed": "無法讀取備份檔案",
       "fileTooLarge": "備份檔案超過 16 MiB 上限",
+      "changedSincePreview": "備份檔案已變更，請重新預覽",
       "busy": "另一個備份操作正在進行，請在操作完成後重試。",
       "invalidFormat": "這不是有效的 Polaris 備份檔案",
       "invalidArgs": "請至少選擇一個要復原的類別",

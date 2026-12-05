@@ -285,10 +285,12 @@ enum ImportSource {
     Cancelled,
     /// 交给现有备份错误提示的稳定错误码。
     Failed(&'static str),
-    /// 已解析备份，外加回给前端的目标标识（`backup_import_apply` 拿它二次打开同一个文档）。
+    /// 已解析备份，外加回给前端的目标标识（`backup_import_apply` 拿它二次打开同一个文档）
+    /// 与预览时原始字节的 SHA-256（apply 据此拒绝预览后被替换的内容）。
     Loaded {
         parsed: polaris_store::backup::ParsedBackup,
         file_path: String,
+        preview_digest: String,
     },
 }
 
@@ -298,9 +300,10 @@ fn read_import_source(gateway: &dyn FileGateway, picked: Option<FilePath>) -> Im
         return ImportSource::Cancelled;
     };
     match read_backup(gateway, &target) {
-        Ok(parsed) => ImportSource::Loaded {
+        Ok((parsed, preview_digest)) => ImportSource::Loaded {
             parsed,
             file_path: display_of(&target),
+            preview_digest,
         },
         Err(code) => ImportSource::Failed(code),
     }
@@ -321,12 +324,19 @@ fn read_import_source(gateway: &dyn FileGateway, picked: Option<FilePath>) -> Im
 /// 这道缝同时钉住桌面侧唯一没被断言过的分流点：`FilePath::from_str` 把**单字母 scheme** 留给
 /// Windows 盘符（`C:\…` ⇒ `Path`，`tauri-plugin-fs-2.5.1/src/file_path.rs:189-196`），
 /// Unix 绝对路径则因 `Url::parse` 直接失败而落 `Path`。
+///
+/// 重读的原始字节摘要须与预览回执一致；不一致即 `changedSincePreview`，调用方据此零写入返回。
 fn read_apply_source(
     gateway: &dyn FileGateway,
     file_path: &str,
+    preview_digest: &str,
 ) -> Result<polaris_store::backup::ParsedBackup, &'static str> {
     let source = FilePath::from_str(file_path).expect("FilePath::from_str 是 Infallible");
-    read_backup(gateway, &source)
+    let (parsed, digest) = read_backup(gateway, &source)?;
+    if digest != preview_digest {
+        return Err("changedSincePreview");
+    }
+    Ok(parsed)
 }
 
 /// 上游 `BACKUP_EXPORT`：选择性导出（按 categories）。
@@ -428,18 +438,37 @@ async fn import_interface_names_from(
     }
 }
 
+/// Hashes exactly the bytes handed to the parser.
+struct DigestReader<R> {
+    inner: R,
+    hasher: polaris_updater::verify::Sha256Stream,
+}
+
+impl<R: Read> Read for DigestReader<R> {
+    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        let read = self.inner.read(buf)?;
+        self.hasher.update(&buf[..read]);
+        Ok(read)
+    }
+}
+
 // Both import legs run this on the existing blocking dispatcher. Decode from
 // the file instead of retaining an additional full UTF-8 input alongside the tree.
+// Returns the parsed backup and the SHA-256 of the raw bytes it was parsed from;
+// a successful parse has consumed the input through EOF (serde_json rejects trailing data).
 fn read_backup(
     gateway: &dyn FileGateway,
     target: &FilePath,
-) -> Result<polaris_store::backup::ParsedBackup, &'static str> {
+) -> Result<(polaris_store::backup::ParsedBackup, String), &'static str> {
     let file = open_picked_for_read(gateway, target).map_err(|_| "readFailed")?;
     // The additional byte detects oversized documents from both files and SAF,
     // even when the provider reports no size or the source grows during parsing.
-    let mut input = BufReader::new(file.take(MAX_BACKUP_BYTES + 1));
+    let mut input = BufReader::new(DigestReader {
+        inner: file.take(MAX_BACKUP_BYTES + 1),
+        hasher: polaris_updater::verify::Sha256Stream::new(),
+    });
     let value = serde_json::from_reader(&mut input);
-    if input.get_ref().limit() == 0 {
+    if input.get_ref().inner.limit() == 0 {
         return Err("fileTooLarge");
     }
     let value = value.map_err(|error| {
@@ -449,7 +478,9 @@ fn read_backup(
             "invalidFormat"
         }
     })?;
-    parse_backup_value(value).map_err(|_| "invalidFormat")
+    let digest = input.into_inner().hasher.finish();
+    let parsed = parse_backup_value(value).map_err(|_| "invalidFormat")?;
+    Ok((parsed, digest))
 }
 
 /// 上游 `BACKUP_IMPORT_PICK`：弹文件框 + 解析 → 返回含哪些类 + 各类数量（**不 apply**）。
@@ -474,14 +505,18 @@ pub async fn backup_import_pick(app: AppHandle) -> Result<ApiResponse<Value>, ()
         log::warn!("[backup] import pick task join failed: {e}");
         ImportSource::Failed("readFailed")
     });
-    let (mut parsed, file_path) = match source {
+    let (mut parsed, file_path, preview_digest) = match source {
         ImportSource::Cancelled => return Ok(ApiResponse::ok(json!({ "canceled": true }))),
         ImportSource::Failed(code) => {
             return Ok(ApiResponse::ok(
                 json!({ "canceled": false, "errorCode": code }),
             ))
         }
-        ImportSource::Loaded { parsed, file_path } => (parsed, file_path),
+        ImportSource::Loaded {
+            parsed,
+            file_path,
+            preview_digest,
+        } => (parsed, file_path, preview_digest),
     };
     let available = detect_categories(&parsed.config);
     let blocked_categories: Vec<BackupCategory> = available
@@ -519,6 +554,8 @@ pub async fn backup_import_pick(app: AppHandle) -> Result<ApiResponse<Value>, ()
         // 桌面上这仍是路径字符串（逐字不变）；Android 上是 content URI ——
         // 它是那个文档唯一能被二次打开的句柄，`backup_import_apply` 拿的就是它。
         "filePath": file_path,
+        // 预览所见原始字节的 SHA-256；apply 必须原样带回，内容变了就拒绝。
+        "previewDigest": preview_digest,
         "available": available,
         "blockedCategories": blocked_categories,
         "meshRoutingOwnerServerIds": mesh_routing_owner_server_ids,
@@ -545,6 +582,7 @@ pub async fn backup_import_apply(
     app: AppHandle,
     state: State<'_, AppRuntime>,
     file_path: String,
+    preview_digest: String,
     categories: Vec<String>,
 ) -> Result<ApiResponse<Value>, ()> {
     let selected: Vec<BackupCategory> = categories
@@ -565,7 +603,7 @@ pub async fn backup_import_apply(
     let read_operation = Arc::clone(&operation);
     let parsed = match with_picked_gateway_blocking(&app, Some(target), move |gateway, _| {
         let _operation = read_operation;
-        let parsed = read_apply_source(gateway, &file_path)?;
+        let parsed = read_apply_source(gateway, &file_path, &preview_digest)?;
         if restore_mesh
             && (parsed.config.get("meshRouting").is_some()
                 || parsed.config.get("meshRoutePolicy").is_some())

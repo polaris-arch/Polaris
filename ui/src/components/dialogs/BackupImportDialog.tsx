@@ -38,6 +38,7 @@ const CATEGORY_LABEL_KEYS: Record<BackupCategory, string> = {
 
 interface Picked {
   filePath: string;
+  previewDigest: string;
   available: BackupCategory[];
   blockedCategories: BackupCategory[];
   meshRoutingOwnerServerIds: string[];
@@ -73,12 +74,13 @@ export function BackupImportDialog({ instanceId }: { instanceId: string }) {
       const r = await api.backup.importPick();
       if (!hasInstance(instanceId)) return;
       if (r.canceled) return;
-      if (!r.filePath || !r.available) {
+      if (!r.filePath || !r.previewDigest || !r.available) {
         toast.error(t('backupImport.errParse'), backupErrorText(r.errorCode, t));
         return;
       }
       setPicked({
         filePath: r.filePath,
+        previewDigest: r.previewDigest,
         available: r.available,
         blockedCategories: r.blockedCategories ?? [],
         meshRoutingOwnerServerIds: r.meshRoutingOwnerServerIds ?? [],
@@ -129,12 +131,12 @@ export function BackupImportDialog({ instanceId }: { instanceId: string }) {
     }
   };
 
-  const applySelection = async (filePath: string, categories: BackupCategory[]) => {
+  const applySelection = async (filePath: string, previewDigest: string, categories: BackupCategory[]) => {
     if (inFlight.current || !hasInstance(instanceId)) return;
     inFlight.current = true;
     setBusy(true);
     try {
-      const r = await api.backup.importApply(filePath, categories);
+      const r = await api.backup.importApply(filePath, categories, previewDigest);
       if (!hasInstance(instanceId)) return;
       if (!r.success) {
         toast.error(t('backupImport.errApply'), backupErrorText(r.errorCode, t));
@@ -162,6 +164,7 @@ export function BackupImportDialog({ instanceId }: { instanceId: string }) {
     if (!picked || selected.size === 0 || inFlight.current || pendingConfirmId.current || !hasInstance(instanceId)) return;
     const categories = BACKUP_CATEGORIES.filter((cat) => selected.has(cat));
     const filePath = picked.filePath;
+    const previewDigest = picked.previewDigest;
     const confirmId = open({
       kind: 'confirm',
       payload: {
@@ -178,7 +181,7 @@ export function BackupImportDialog({ instanceId }: { instanceId: string }) {
           if (pendingConfirmId.current !== confirmId || !hasInstance(confirmId)) return;
           pendingConfirmId.current = null;
           closeInstance(confirmId);
-          return applySelection(filePath, categories);
+          return applySelection(filePath, previewDigest, categories);
         },
       },
     });

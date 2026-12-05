@@ -202,6 +202,7 @@ fn importing_from_a_content_uri_is_not_reported_as_cancelled_and_really_reads() 
         ImportSource::Loaded {
             parsed: parse_backup_content("{\"version\":\"1.1\",\"config\":{}}").unwrap(),
             file_path: SAF_URI.to_string(),
+            preview_digest: polaris_updater::sha256_hex(b"{\"version\":\"1.1\",\"config\":{}}"),
         },
         "URI 目标必须真的读到正文，且回执是能二次打开的那个 URI"
     );
@@ -221,6 +222,7 @@ fn importing_from_a_local_path_still_goes_through_std_fs() {
         ImportSource::Loaded {
             parsed: parse_backup_content("{\"version\":\"1.0\",\"config\":{}}").unwrap(),
             file_path: src.to_string_lossy().into_owned(),
+            preview_digest: polaris_updater::sha256_hex(b"{\"version\":\"1.0\",\"config\":{}}"),
         }
     );
     assert!(gateway.calls().is_empty(), "桌面导入必须仍走 std::fs 原路");
@@ -257,7 +259,12 @@ fn reapplying_a_content_uri_goes_through_the_gateway_and_really_reads() {
     assert_eq!(echoed, SAF_URI, "前提：pick 回给前端的就是这个字符串");
 
     assert_eq!(
-        read_apply_source(&gateway, &echoed).expect("content URI 必须读得出来"),
+        read_apply_source(
+            &gateway,
+            &echoed,
+            &polaris_updater::sha256_hex(b"{\"version\":\"1.1\",\"config\":{}}")
+        )
+        .expect("content URI 必须读得出来"),
         parse_backup_content("{\"version\":\"1.1\",\"config\":{}}").unwrap()
     );
     assert_eq!(
@@ -278,7 +285,12 @@ fn reapplying_a_desktop_path_never_touches_the_gateway() {
     let echoed = crate::commands::picked_file::display_of(&desktop_target(&src));
     assert_eq!(echoed, src.to_string_lossy().as_ref());
     assert_eq!(
-        read_apply_source(&gateway, &echoed).expect("桌面路径必须读得出来"),
+        read_apply_source(
+            &gateway,
+            &echoed,
+            &polaris_updater::sha256_hex(b"{\"version\":\"1.0\",\"config\":{}}")
+        )
+        .expect("桌面路径必须读得出来"),
         parse_backup_content("{\"version\":\"1.0\",\"config\":{}}").unwrap()
     );
     assert!(
@@ -296,7 +308,7 @@ fn reapplying_a_windows_drive_letter_is_a_path_not_a_url() {
     let gateway = RecordingGateway::new(dir.path().join("must-stay-untouched"));
 
     // 本机读不到这个路径（这里不是要它成功），要的是**它一次都不许碰网关**。
-    let outcome = read_apply_source(&gateway, "C:\\Users\\chen\\polaris.polaris-backup");
+    let outcome = read_apply_source(&gateway, "C:\\Users\\chen\\polaris.polaris-backup", "");
 
     assert!(
         outcome.is_err(),
@@ -315,7 +327,7 @@ fn a_reapply_read_failure_is_reported_and_not_swallowed() {
     let dir = TestDir::new("polaris-backup-apply-negative");
     let gateway = RecordingGateway::new(dir.path().join("no-such-dir").join("doc"));
 
-    assert!(read_apply_source(&gateway, SAF_URI).is_err());
+    assert!(read_apply_source(&gateway, SAF_URI, "").is_err());
     assert_eq!(
         gateway.calls(),
         vec![SAF_URI.to_string()],
@@ -423,12 +435,19 @@ fn backup_stream_parser_preserves_formats_and_errors() {
         std::fs::write(&path, raw).unwrap();
         let expected = parse_backup_content(raw).map_err(|_| "invalidFormat");
         for target in [desktop_target(&path), saf_file_path()] {
-            assert_eq!(read_backup(&gateway, &target), expected);
+            let digest = polaris_updater::sha256_hex(raw.as_bytes());
+            assert_eq!(
+                read_backup(&gateway, &target).map(|(parsed, actual)| {
+                    assert_eq!(actual, digest);
+                    parsed
+                }),
+                expected
+            );
         }
     }
     std::fs::write(&path, [0xff]).unwrap();
     assert_eq!(
-        read_backup(&gateway, &desktop_target(&path)),
+        read_backup(&gateway, &desktop_target(&path)).map(|(parsed, _)| parsed),
         Err("invalidFormat")
     );
 }
@@ -490,7 +509,7 @@ fn backup_import_rejects_one_byte_over_the_limit_for_path_and_saf() {
         ImportSource::Failed("fileTooLarge")
     );
     assert_eq!(
-        read_apply_source(&gateway, path.to_str().unwrap()).unwrap_err(),
+        read_apply_source(&gateway, path.to_str().unwrap(), "").unwrap_err(),
         "fileTooLarge"
     );
 }

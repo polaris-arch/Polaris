@@ -270,6 +270,7 @@ fn all_legacy_categories_survive_export_preview_apply_and_reopen() {
     let ImportSource::Loaded {
         parsed: preview,
         file_path,
+        preview_digest,
     } = read_import_source(&gateway, Some(desktop_target(&backup_path)))
     else {
         panic!("exported document must be readable for preview");
@@ -281,7 +282,7 @@ fn all_legacy_categories_survive_export_preview_apply_and_reopen() {
             "{category:?}"
         );
     }
-    let parsed = read_apply_source(&gateway, &file_path).unwrap();
+    let parsed = read_apply_source(&gateway, &file_path, &preview_digest).unwrap();
     let saved = crate::commands::config::backup_import_save_core(
         &target_manager,
         &parsed.config,
@@ -316,6 +317,42 @@ fn all_legacy_categories_survive_export_preview_apply_and_reopen() {
             "local {excluded} must survive"
         );
     }
+}
+
+#[test]
+fn apply_rejects_backup_content_changed_since_preview() {
+    let dir = TestDir::new("polaris-backup-changed-since-preview");
+    let manager = ConfigManager::new(dir.clone());
+    seeded_config(&manager, "target");
+    let disk_before = std::fs::read(manager.path()).unwrap();
+    let backup_path = dir.path().join("synthetic.polaris-backup");
+    let gateway = RecordingGateway::new(dir.path().join("unused-gateway"));
+    let previewed = r#"{"version":"1.2","config":{"logLevel":"debug"}}"#;
+    std::fs::write(&backup_path, previewed).unwrap();
+    let ImportSource::Loaded {
+        file_path,
+        preview_digest,
+        ..
+    } = read_import_source(&gateway, Some(desktop_target(&backup_path)))
+    else {
+        panic!("backup must be readable for preview");
+    };
+
+    // Same length and still valid: only the content binding can tell them apart.
+    std::fs::write(
+        &backup_path,
+        r#"{"version":"1.2","config":{"logLevel":"error"}}"#,
+    )
+    .unwrap();
+    assert_eq!(
+        read_apply_source(&gateway, &file_path, &preview_digest).unwrap_err(),
+        "changedSincePreview"
+    );
+    assert_eq!(std::fs::read(manager.path()).unwrap(), disk_before);
+
+    std::fs::write(&backup_path, previewed).unwrap();
+    let parsed = read_apply_source(&gateway, &file_path, &preview_digest).unwrap();
+    assert_eq!(parsed.config["logLevel"], "debug");
 }
 
 #[test]

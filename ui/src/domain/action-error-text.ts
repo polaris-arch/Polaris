@@ -42,6 +42,7 @@ export function backupErrorText(
     case 'fileTooLarge': return t('backupImport.error.fileTooLarge');
     case 'invalidFormat': return t('backupImport.error.invalidFormat');
     case 'invalidArgs': return t('backupImport.error.invalidArgs');
+    case 'changedSincePreview': return t('backupImport.error.changedSincePreview');
     case 'sharedDependencyConflict': return t('backupImport.error.sharedDependencyConflict');
     case 'saveFailed': return t('backupImport.error.saveFailed');
     case 'meshRoutingRequiresTrustedRestore': return t('backupImport.error.meshRoutingRequiresTrustedRestore');

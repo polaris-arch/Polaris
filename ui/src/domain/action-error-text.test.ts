@@ -41,6 +41,10 @@ it('maps shared dependency conflicts to actionable localized backup copy', () =>
   expect(backupErrorText('sharedDependencyConflict', t)).toBe('translated:backupImport.error.sharedDependencyConflict');
 });
 
+it('asks for a fresh preview when the backup changed after preview', () => {
+  expect(backupErrorText('changedSincePreview', t)).toBe('translated:backupImport.error.changedSincePreview');
+});
+
 it.each(["invalidInstallation", "tokenWriteFailed", "scriptWriteFailed", "authorizationLaunchFailed", "installerFailed", "upgradeDeferred"])('preserves Helper installation stage %s', code => {
   expect(helperActionErrorText(code as Parameters<typeof helperActionErrorText>[0], t)).toBe(`translated:helper.actionError.${code}`);
 });

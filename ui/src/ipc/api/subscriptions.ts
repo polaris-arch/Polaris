@@ -20,6 +20,7 @@ export type BackupErrorCode =
   | 'fileTooLarge'
   | 'invalidFormat'
   | 'invalidArgs'
+  | 'changedSincePreview'
   | 'sharedDependencyConflict'
   | 'saveFailed'
   | 'meshRoutingRequiresTrustedRestore'
@@ -213,6 +214,8 @@ export const backupApi = {
     filePath?: string;
     /** Provider metadata for display; use filePath to reopen the file. */
     displayName?: string;
+    /** 预览所见原始字节的 SHA-256；importApply 必须原样带回。 */
+    previewDigest?: string;
     available?: BackupCategory[];
     blockedCategories?: BackupCategory[];
     meshRoutingOwnerServerIds?: string[];
@@ -228,7 +231,8 @@ export const backupApi = {
   /** 导入②：按所选类整类替换 + 空跳过 + 保存。skipped=选了但备份为空被跳过的类。 */
   async importApply(
     filePath: string,
-    categories: BackupCategory[]
+    categories: BackupCategory[],
+    previewDigest: string
   ): Promise<{
     success: boolean;
     info?: BackupInfo;
@@ -238,7 +242,7 @@ export const backupApi = {
     /** 后端诊断数据，禁止直接呈现给用户。 */
     diagnostic?: string;
   }> {
-    return invoke(IPC_CHANNELS.BACKUP_IMPORT_APPLY, { filePath, categories });
+    return invoke(IPC_CHANNELS.BACKUP_IMPORT_APPLY, { filePath, previewDigest, categories });
   },
 
   async getInfo(): Promise<BackupInfo> {

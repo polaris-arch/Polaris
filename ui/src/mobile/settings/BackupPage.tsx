@@ -82,6 +82,7 @@ const PREVIEW_VALUE_STYLE = { overflowWrap: 'anywhere' } as const;
 /** `importPick` 的回执里本页要用到的那几格。 */
 interface PendingImport {
   readonly filePath: string;
+  readonly previewDigest: string;
   readonly fileName: string | null;
   readonly available: readonly BackupCategory[];
   readonly blockedCategories: readonly BackupCategory[];
@@ -148,13 +149,14 @@ export function BackupPage({ commit }: { commit: CommitWrite }): ReactElement {
         try {
           const res = await api.backup.importPick();
           if (res.canceled) return;
-          if (res.errorCode !== undefined || res.filePath === undefined) {
+          if (res.errorCode !== undefined || res.filePath === undefined || res.previewDigest === undefined) {
             throw new BackupOperationError(res.errorCode);
           }
           const available = res.available ?? [];
           const blockedCategories = res.blockedCategories ?? [];
           setPending({
             filePath: res.filePath,
+            previewDigest: res.previewDigest,
             fileName: displayName(res.filePath, res.displayName),
             available,
             blockedCategories,
@@ -179,7 +181,7 @@ export function BackupPage({ commit }: { commit: CommitWrite }): ReactElement {
       IMPORT_ROW,
       (async () => {
         try {
-          const res = await api.backup.importApply(source.filePath, [...categories]);
+          const res = await api.backup.importApply(source.filePath, [...categories], source.previewDigest);
           if (!res.success) throw new BackupOperationError(res.errorCode);
           const fallback = res.unavailableInterfaceBindings ?? 0;
           setPending(null);
