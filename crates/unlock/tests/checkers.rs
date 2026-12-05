@@ -97,6 +97,33 @@ async fn chatgpt_one_dirty_is_partial() {
     assert_eq!(r.status, UnlockStatus::Partial);
 }
 
+/// ios 端点对数据中心出口回的 403 JSON（2026-12 实测）。
+fn ios_datacenter_denial() -> UnlockResponse {
+    UnlockResponse::ok(
+        403,
+        r#"{"cf_details":"Request is not allowed. Please try again later.", "type":"dc"}"#,
+    )
+}
+
+#[tokio::test]
+async fn chatgpt_ios_datacenter_denial_defers_to_cookie() {
+    // 同出口真机 App 可对话：这条 403 不是 App 不可用的证据，结论只看 r1。
+    let clean = ScriptedHttp::new()
+        .on("chat.openai.com/cdn-cgi/trace", UnlockResponse::ok(200, ""))
+        .on("api.openai.com", UnlockResponse::ok(200, "{}"))
+        .on("ios.chat.openai.com", ios_datacenter_denial());
+    assert_eq!(check_chatgpt(&clean).await.status, UnlockStatus::Ok);
+
+    let dirty = ScriptedHttp::new()
+        .on("chat.openai.com/cdn-cgi/trace", UnlockResponse::ok(200, ""))
+        .on(
+            "api.openai.com",
+            UnlockResponse::ok(200, r#"{"error":"unsupported_country"}"#),
+        )
+        .on("ios.chat.openai.com", ios_datacenter_denial());
+    assert_eq!(check_chatgpt(&dirty).await.status, UnlockStatus::Blocked);
+}
+
 #[tokio::test]
 async fn chatgpt_ios_unreachable_is_timeout() {
     let http = ScriptedHttp::new()
@@ -188,6 +215,24 @@ async fn gemini_available_marker_is_ok() {
     );
     let r = check_gemini(&http).await;
     assert_eq!(r.status, UnlockStatus::Ok);
+}
+
+#[tokio::test]
+async fn gemini_object_flag_marker_is_ok() {
+    // 2026-12 实测页面形态：开关在内嵌的转义 JSON 对象里。
+    let body = r#"stuff,2,1,200,"JPN",more \"45692685\":true,\"45631641\":true,\"45841483\":true"#;
+    let http = ScriptedHttp::new().on("gemini.google.com", UnlockResponse::ok(200, body));
+    let r = check_gemini(&http).await;
+    assert_eq!(r.status, UnlockStatus::Ok);
+    assert_eq!(r.region.as_deref(), Some("JPN"));
+}
+
+#[tokio::test]
+async fn gemini_object_flag_false_is_blocked() {
+    let body = r#"more \"45631641\":false,\"45841483\":true"#;
+    let http = ScriptedHttp::new().on("gemini.google.com", UnlockResponse::ok(200, body));
+    let r = check_gemini(&http).await;
+    assert_eq!(r.status, UnlockStatus::Blocked);
 }
 
 #[tokio::test]

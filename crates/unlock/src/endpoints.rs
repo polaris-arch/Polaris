@@ -64,6 +64,11 @@ impl ChatgptEndpoints {
     pub const COOKIE_BLOCK_MARKER: &'static str = "unsupported_country";
     /// r2（ios 首页）body 命中即「VPN/代理被识别」（对齐 check.sh：r2 只查 VPN）。
     pub const IOS_BLOCK_MARKER: &'static str = "VPN";
+    /// r2 对数据中心出口的 403 JSON（2026-12 实测，真 Chrome 同样拿到）：
+    /// `{"cf_details":"Request is not allowed. Please try again later.", "type":"dc"}`。
+    /// 同一出口下真机 iOS App 可以正常对话，故它只说明首页拒绝裸请求，不是 App 不可用的证据：
+    /// r2 无结论，只按 r1 判定。只在 403 时认。
+    pub const IOS_DATACENTER_MARKER: &'static str = "\"cf_details\"";
 }
 
 // ----------------------------------------------------------------------------
@@ -89,8 +94,13 @@ pub struct GeminiEndpoints;
 
 impl GeminiEndpoints {
     pub const HOME_URL: &'static str = "https://gemini.google.com/";
-    /// 可用性 marker（社区经验值，脆弱）。命中 -> ok，缺失 -> blocked（对齐 check.sh WebTest_Gemini）。
-    pub const AVAILABLE_MARKER: &'static str = "45631641,null,true";
+    /// 可用性 marker（社区经验值，脆弱）。命中任一 -> ok，全缺 -> blocked（对齐 check.sh WebTest_Gemini）。
+    /// 旧页把开关写成数组 `45631641,null,true`；2026-12 实测改成内嵌转义 JSON 对象 `\"45631641\":true`。
+    pub const AVAILABLE_MARKERS: &'static [&'static str] = &[
+        "45631641,null,true",
+        r#"\"45631641\":true"#,
+        r#""45631641":true"#,
+    ];
 
     /// region（仅展示，可缺）：body 里 `,2,1,200,"XXX"` 提 3 字母地区码。上游 `GEMINI.regionRe`。
     pub fn region_re() -> &'static Regex {

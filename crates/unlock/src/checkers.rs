@@ -106,10 +106,22 @@ pub async fn check_chatgpt<H: UnlockHttp + ?Sized>(http: &H) -> UnlockResult {
 
     let cookie_dirty = has_ci(&cookie.body, ChatgptEndpoints::COOKIE_BLOCK_MARKER);
     let ios_dirty = has_ci(&ios.body, ChatgptEndpoints::IOS_BLOCK_MARKER);
+    // 数据中心出口的 ios 403 JSON 不代表 App 不可用（同出口真机可对话）：r2 无结论，只按 r1 判。
+    let ios_inconclusive = !ios_dirty
+        && ios.status == 403
+        && ios.body.contains(ChatgptEndpoints::IOS_DATACENTER_MARKER);
     if (!cookie_dirty && !(200..300).contains(&cookie.status))
-        || (!ios_dirty && !(200..300).contains(&ios.status))
+        || (!ios_dirty && !ios_inconclusive && !(200..300).contains(&ios.status))
     {
         return UnlockResult::with_region(UnlockStatus::Timeout, region);
+    }
+    if ios_inconclusive {
+        let status = if cookie_dirty {
+            UnlockStatus::Blocked
+        } else {
+            UnlockStatus::Ok
+        };
+        return UnlockResult::with_region(status, region);
     }
     match (cookie_dirty, ios_dirty) {
         (false, false) => UnlockResult::with_region(UnlockStatus::Ok, region), // 两净
@@ -208,7 +220,7 @@ pub async fn check_gemini<H: UnlockHttp + ?Sized>(http: &H) -> UnlockResult {
     let region = GeminiEndpoints::region_re()
         .captures(&res.body)
         .and_then(|c| c.get(1).map(|m| m.as_str().to_string()));
-    // 挑战识别在 marker 判定**前**短路（设计 §2.5 正确性修复）：挑战页缺 AVAILABLE_MARKER → 会**误 Blocked**。
+    // 挑战识别在 marker 判定**前**短路（设计 §2.5 正确性修复）：挑战页缺 AVAILABLE_MARKERS → 会**误 Blocked**。
     // 命中 CF 挑战/1020 → Restricted（风控拦截，非地区不可用）。
     if any_challenged(&[&res]) {
         return UnlockResult::with_region(UnlockStatus::Restricted, region);
@@ -216,7 +228,10 @@ pub async fn check_gemini<H: UnlockHttp + ?Sized>(http: &H) -> UnlockResult {
     if !(200..300).contains(&res.status) {
         return UnlockResult::with_region(UnlockStatus::Timeout, region);
     }
-    if res.body.contains(GeminiEndpoints::AVAILABLE_MARKER) {
+    if GeminiEndpoints::AVAILABLE_MARKERS
+        .iter()
+        .any(|marker| res.body.contains(marker))
+    {
         UnlockResult::with_region(UnlockStatus::Ok, region)
     } else {
         UnlockResult::with_region(UnlockStatus::Blocked, region)

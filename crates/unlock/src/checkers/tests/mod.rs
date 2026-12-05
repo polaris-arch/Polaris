@@ -129,7 +129,7 @@ async fn chatgpt_challenge_yields_restricted_not_ok() {
 
 #[tokio::test]
 async fn gemini_challenge_yields_restricted_not_blocked() {
-    // 现状 bug：挑战页缺 AVAILABLE_MARKER → 误 Blocked。接入后（marker 判定前短路）→ Restricted。
+    // 现状 bug：挑战页缺 AVAILABLE_MARKERS → 误 Blocked。接入后（marker 判定前短路）→ Restricted。
     let http = MockHttp(vec![("gemini.google.com", challenge_resp())]);
     let r = check_gemini(&http).await;
     assert_eq!(r.status, UnlockStatus::Restricted);
