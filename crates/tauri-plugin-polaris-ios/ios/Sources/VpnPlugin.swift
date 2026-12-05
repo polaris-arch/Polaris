@@ -127,8 +127,24 @@ final class VpnPlugin: Plugin {
     private let startAdmission = VpnStartAdmission()
     private var submittedStart: VpnStartIntent?
     private var trafficReadManager: (manager: NETunnelProviderManager, owner: VpnLegacyRecoveryBinding.Identity, generation: UInt64)?
-    // NE posts status changes only to live connections; keep the last one read.
-    private var statusManager: NETunnelProviderManager?
+    // Status reads reuse one loaded manager: each load makes a new NE connection
+    // whose session setup posts NEVPNStatusDidChange, so a load per wake would
+    // wake Rust again. Only this connection's status changes wake Rust; a
+    // configuration change, preference write or foreground entry drops it.
+    private var statusManager: NETunnelProviderManager? {
+        didSet {
+            guard statusManager !== oldValue else { return }
+            if statusManager == nil { statusEpoch &+= 1 } // a load begun before the drop must not refill it
+            if let statusObserver { NotificationCenter.default.removeObserver(statusObserver) }
+            statusObserver = statusManager.map {
+                NotificationCenter.default.addObserver(forName: .NEVPNStatusDidChange, object: $0.connection,
+                                                       queue: .main) { [weak self] _ in self?.statusEvents?.send(JsonObject()) }
+            }
+        }
+    }
+    private var statusObserver: NSObjectProtocol?
+    private var statusEpoch: UInt64 = 0
+    private var statusEvents: Channel?
 
     private func groupDirectory(create: Bool = false) throws -> URL {
         guard let group = Bundle.main.object(forInfoDictionaryKey: "PolarisAppGroup") as? String,
@@ -579,6 +595,7 @@ final class VpnPlugin: Plugin {
                         op.deadline?.cancel()
                         manager.saveToPreferences { error in
                             DispatchQueue.main.async {
+                                self.statusManager = nil
                                 if self.preferenceMutation.finish(op.requestID) {
                                     do {
                                         let saved = !existing && error == nil ? vpnRunIntent(profile: anchor, run: run, unsubmitted: true) : previous
@@ -634,6 +651,7 @@ final class VpnPlugin: Plugin {
                     guard self.preferenceMutation.begin(op.requestID) else { throw vpnError("Another VPN preference write is pending") }
                     manager.removeFromPreferences { error in
                         DispatchQueue.main.async {
+                            self.statusManager = nil
                             // A late terminal can reconcile its own intent, but cannot
                             // publish success or release a newer write.
                             func complete(_ profileExists: Result<Bool, Error>) {
@@ -1359,15 +1377,19 @@ final class VpnPlugin: Plugin {
                 invoke.reject("Reading system VPN preferences timed out; state is unknown")
             }
             DispatchQueue.main.asyncAfter(deadline: .now() + 10, execute: deadline)
+            let finish: (Result<[String: Any], Error>) -> Void = { snapshot in
+                guard !completed else { return }; completed = true; deadline.cancel()
+                do { invoke.resolve(try snapshot.get()) } catch { invoke.reject(error.localizedDescription) }
+            }
+            if let manager = self.statusManager {
+                self.readSnapshot(manager, checkDisconnect: checkDisconnect, completion: finish); return
+            }
+            let epoch = self.statusEpoch
             self.loadManager(create: false) { result in
                 guard !completed else { return }
-                let finish: (Result<[String: Any], Error>) -> Void = { snapshot in
-                    guard !completed else { return }; completed = true; deadline.cancel()
-                    do { invoke.resolve(try snapshot.get()) } catch { invoke.reject(error.localizedDescription) }
-                }
                 do {
                     let manager = try result.get().manager
-                    self.statusManager = manager
+                    if self.statusEpoch == epoch { self.statusManager = manager }
                     self.readSnapshot(manager, checkDisconnect: checkDisconnect, completion: finish)
                 } catch { finish(.failure(error)) }
             }
@@ -1380,20 +1402,25 @@ final class VpnPlugin: Plugin {
         do {
             let events = try invoke.parseArgs(StatusEventsArgs.self).events
             DispatchQueue.main.async {
-                for name in [Notification.Name.NEVPNStatusDidChange, UIApplication.willEnterForegroundNotification,
+                // Observers are registered once per process; a later call only replaces the channel.
+                defer { self.statusEvents = events; invoke.resolve() }
+                guard self.statusEvents == nil else { return }
+                for name in [Notification.Name.NEVPNConfigurationChange, UIApplication.willEnterForegroundNotification,
                              UIScene.willEnterForegroundNotification] {
-                    _ = NotificationCenter.default.addObserver(forName: name, object: nil, queue: nil) { _ in
-                        events.send(JsonObject())
+                    _ = NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+                        guard let self else { return }
+                        self.statusManager = nil
+                        self.statusEvents?.send(JsonObject())
                     }
                 }
                 if let name = vpnStatusNotificationName() {
                     CFNotificationCenterAddObserver(CFNotificationCenterGetDarwinNotifyCenter(),
-                                                    Unmanaged.passRetained(events).toOpaque(), { _, observer, _, _, _ in
+                                                    Unmanaged.passRetained(self).toOpaque(), { _, observer, _, _, _ in
                         guard let observer else { return }
-                        Unmanaged<Channel>.fromOpaque(observer).takeUnretainedValue().send(JsonObject())
+                        let plugin = Unmanaged<VpnPlugin>.fromOpaque(observer).takeUnretainedValue()
+                        DispatchQueue.main.async { plugin.statusEvents?.send(JsonObject()) }
                     }, name.rawValue, nil, .deliverImmediately)
                 }
-                invoke.resolve()
             }
         } catch { invoke.reject(error.localizedDescription) }
     }
