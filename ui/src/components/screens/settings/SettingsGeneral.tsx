@@ -10,7 +10,8 @@
  *  · 开关：打开、关闭都先认证（J2）。没有 Polaris 密码时，打开前先展开密码设置（输入两次），保存后系统认证
  *    可用就再做一次系统认证，再打开（R4）。有密码时，系统认证可用走系统认证，不可用在本行展开当前密码确认；
  *    用户取消不提示，认证失败落在本行红字上；
- *  · Polaris 密码行：开关开着就显示；只提供设置与修改，不提供清除；修改先填当前密码（P-X）；
+ *  · Polaris 密码行：开关开着时提供设置与修改；开关关着且有密码时只提供清除（开着时后端拒绝清除）；
+ *    修改、清除都先填当前密码（P-X）；
  *  · 「未生效」提示：开关开着而没有密码（旧版升级上来的用户），后端不上锁（R2）；
  *  · 立即锁定：开关开着且不是确认没有密码，走 `lockPrivacyNow`（只进不出），失败落本行红字。
  *
@@ -161,8 +162,8 @@ export default function SettingsGeneral({ config, update }: SettingsGeneralProps
     if (outcome === 'unlocked') {
       setPendingToggle(null);
       setToggleDraft('');
-      // 关掉隐私锁时一并收起密码编辑器：密码行随之卸载，留着 editing=true 会让下次开启时直接弹出输入框。
-      if (!next) closePwEditor();
+      // 开关一变，密码行就在「设置/修改」与「清除」之间换形态，展开着的编辑器一并收起。
+      closePwEditor();
       void update({ autoPrivacyMode: next });
       return;
     }
@@ -195,12 +196,14 @@ export default function SettingsGeneral({ config, update }: SettingsGeneralProps
     if (pendingToggle !== null) void submitPrivacyUnlock(toggleDraft, settleToggle(pendingToggle));
   }
 
-  // 保存 Polaris 密码：开启隐私锁必须有密码兜底（§1.3 K1），只设置与修改、不清除；新密码输入两次，
-  // 已有密码时带上当前密码（P-X），不对时后端返回 PRIVACY_WRONG_PASSWORD。按 R4 先设密码再打开时，
-  // 保存后系统认证可用就再做一次系统认证，否则直接打开。
+  // 保存 Polaris 密码：开启隐私锁必须有密码兜底（§1.3 K1），开关开着只设置与修改；开关关着且有密码时
+  // 本函数改做清除（传空串）。新密码输入两次，已有密码时带上当前密码（P-X），不对时后端返回
+  // PRIVACY_WRONG_PASSWORD。按 R4 先设密码再打开时，保存后系统认证可用就再做一次系统认证，否则直接打开。
   async function savePassword() {
     if (saving || hasPassword === null) return;
-    const local = pwDraft.length === 0 ? 'privacy.enterPassword'
+    const clearing = rows.clearPassword;
+    const local = clearing ? (pwCurrent.length === 0 ? 'privacy.enterPassword' : null)
+      : pwDraft.length === 0 ? 'privacy.enterPassword'
       : pwDraft !== pwRepeat ? 'settings.general.privacyPasswordMismatch'
       : null;
     if (local !== null) {
@@ -210,12 +213,12 @@ export default function SettingsGeneral({ config, update }: SettingsGeneralProps
     setSaving(true);
     setPwErr('');
     try {
-      const r = await privacyApi.setPassword(pwDraft, hasPassword ? pwCurrent : undefined);
+      const r = await privacyApi.setPassword(clearing ? '' : pwDraft, hasPassword ? pwCurrent : undefined);
       if (!r.success) {
         setPwErr(t('common.saveFailed'));
         return;
       }
-      setHasPassword(true);
+      setHasPassword(!clearing);
       const enable = enabling;
       closePwEditor();
       if (!enable) return;
@@ -352,8 +355,9 @@ export default function SettingsGeneral({ config, update }: SettingsGeneralProps
           )}
         </SetRow>
         {/* Polaris 密码：内联编辑器（替代 window.prompt）。开关开着，或正按 R4 先设密码再打开时显示；
-            隐私锁关闭时密码不参与任何判定，恒显只会让人以为设了密码就有保护（契约 L111）。 */}
-        {rows.password && (
+            隐私锁关闭时密码不参与任何判定，恒显只会让人以为设了密码就有保护（契约 L111），
+            所以关着时只在确有密码时显示，且只给「清除密码」。 */}
+        {(rows.password || rows.clearPassword) && (
           <SetRow
             label={t('settings.general.privacyPassword')}
             desc={
@@ -361,20 +365,22 @@ export default function SettingsGeneral({ config, update }: SettingsGeneralProps
                 ? t('settings.general.privacyPasswordReadFailed')
                 : hasPassword === null
                   ? t('settings.general.privacyPasswordUnknown')
-                  : hasPassword
-                    ? t('settings.general.privacyPasswordSet')
-                    : t('settings.general.privacyPasswordUnset')
+                  : rows.clearPassword
+                    ? t('settings.general.privacyPasswordClearHint')
+                    : hasPassword
+                      ? t('settings.general.privacyPasswordSet')
+                      : t('settings.general.privacyPasswordUnset')
             }
             align={editing ? 'start' : undefined}
           >
             {editing ? (
               <div style={{ display: 'flex', flexDirection: 'column', gap: 6, width: 240 }}>
                 {hasPassword && pwField(pwCurrent, setPwCurrent, 'settings.general.privacyPasswordCurrent', true)}
-                {pwField(pwDraft, setPwDraft, 'settings.general.privacyPasswordNew', !hasPassword)}
-                {pwField(pwRepeat, setPwRepeat, 'settings.general.privacyPasswordRepeat')}
+                {!rows.clearPassword && pwField(pwDraft, setPwDraft, 'settings.general.privacyPasswordNew', !hasPassword)}
+                {!rows.clearPassword && pwField(pwRepeat, setPwRepeat, 'settings.general.privacyPasswordRepeat')}
                 <div style={{ display: 'flex', gap: 6 }}>
                   <Button variant="flow" size="sm" disabled={saving} onClick={() => void savePassword()}>
-                    <span>{t('common.save')}</span>
+                    <span>{t(rows.clearPassword ? 'settings.general.privacyPasswordClear' : 'common.save')}</span>
                   </Button>
                   <Button variant="ghost" size="sm" disabled={saving} onClick={closePwEditor}>
                     <span>{t('common.cancel')}</span>
@@ -386,9 +392,11 @@ export default function SettingsGeneral({ config, update }: SettingsGeneralProps
               <div style={{ display: 'flex', gap: 6 }}>
                 <Button variant="ghost" size="sm" disabled={hasPassword === null} onClick={openPwEditor}>
                   <span>
-                    {hasPassword
-                      ? t('settings.general.privacyPasswordChange')
-                      : t('settings.general.privacyPasswordSetBtn')}
+                    {rows.clearPassword
+                      ? t('settings.general.privacyPasswordClear')
+                      : hasPassword
+                        ? t('settings.general.privacyPasswordChange')
+                        : t('settings.general.privacyPasswordSetBtn')}
                   </span>
                 </Button>
                 {passwordReadFailed && <Button variant="ghost" size="sm" onClick={() => void readPassword()}>

@@ -788,6 +788,8 @@
       "privacyPasswordUnset": "Not set — the privacy lock is not active",
       "privacyPasswordChange": "Change Password",
       "privacyPasswordSetBtn": "Set Password",
+      "privacyPasswordClear": "Clear Password",
+      "privacyPasswordClearHint": "Set — unused while the privacy lock is off; after clearing, set a new one to turn the lock on",
       "pageTitle": "General",
       "privacyPasswordUnknown": "The lock password status has not been read yet.",
       "privacyPasswordReadFailed": "Could not read the lock password status. Please retry.",

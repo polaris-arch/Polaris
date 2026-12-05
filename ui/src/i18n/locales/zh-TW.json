@@ -788,6 +788,8 @@
       "privacyPasswordUnset": "未設定 · 隱私鎖不會生效",
       "privacyPasswordChange": "修改密碼",
       "privacyPasswordSetBtn": "設定密碼",
+      "privacyPasswordClear": "清除密碼",
+      "privacyPasswordClearHint": "已設定 · 隱私鎖關閉時不生效，清除後再開啟需重新設定",
       "pageTitle": "通用",
       "privacyPasswordUnknown": "尚未讀取鎖定密碼狀態。",
       "privacyPasswordReadFailed": "無法讀取鎖定密碼狀態，請重試。",

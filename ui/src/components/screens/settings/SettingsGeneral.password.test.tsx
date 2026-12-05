@@ -151,3 +151,30 @@ it('K1: enabling without a password asks for it twice, never saves an empty one,
   (vi.mocked(submitSystemUnlock).mock.calls[0][1])('unlocked');
   expect(update).toHaveBeenCalledWith({ autoPrivacyMode: true });
 });
+
+it('with the lock off, only an existing password gets a clear action that sends the current password with an empty one', async () => {
+  vi.mocked(privacyApi.hasPassword).mockResolvedValue(true);
+  const view = () => { h.si = h.ri = 0; h.effects = [];
+    return nodes(SettingsGeneral({ config: { autoPrivacyMode: false } as never, update: vi.fn(async () => {}) })); };
+  const row = () => view().find(node => node.props.label === 'settings.general.privacyPassword');
+  view(); h.effects.forEach(effect => effect());
+  expect(row(), 'unknown status must not offer clearing').toBeUndefined();
+  await settle();
+  expect(row()!.props.desc).toBe('settings.general.privacyPasswordClearHint');
+  const clear = () => (nodes(row()).find(node => text(node.props.children) === 'settings.general.privacyPasswordClear'
+    && typeof node.props.onClick === 'function')!.props.onClick as () => void)();
+  clear();
+  const fields = () => view().filter(node => node.props.type === 'password');
+  expect(fields().map(node => node.props['aria-label'])).toEqual(['settings.general.privacyPasswordCurrent']);
+  (fields()[0].props.onChange as (e: unknown) => void)({ currentTarget: { value: 'bad' } });
+  vi.mocked(privacyApi.setPassword).mockRejectedValueOnce(Object.assign(new Error('x'), { code: 'PRIVACY_WRONG_PASSWORD' }));
+  clear(); await settle();
+  expect(privacyApi.setPassword).toHaveBeenLastCalledWith('', 'bad');
+  expect(text(row())).toContain('privacy.wrongPassword');
+
+  (fields()[0].props.onChange as (e: unknown) => void)({ currentTarget: { value: 'right' } });
+  vi.mocked(privacyApi.setPassword).mockResolvedValueOnce({ success: true });
+  clear(); await settle();
+  expect(privacyApi.setPassword).toHaveBeenLastCalledWith('', 'right');
+  expect(row(), 'cleared: the row goes away, enabling falls back to set-then-enable').toBeUndefined();
+});

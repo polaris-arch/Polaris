@@ -48,7 +48,8 @@
  *  · 开关：打开、关闭都先认证（J2）。没有 Polaris 密码时，打开前先展开密码设置（输入两次），保存后
  *    系统认证可用就再做一次系统认证，再打开（R4）。有密码时，系统认证可用走系统认证，不可用在本行展开
  *    Polaris 密码确认。用户取消不提示；
- *  · Polaris 密码行：开关开着就显示；只提供设置与修改，不提供清除；修改先填当前密码（P-X）；
+ *  · Polaris 密码行：开关开着时提供设置与修改；开关关着且有密码时只提供清除（开着时后端拒绝清除）；
+ *    修改、清除都先填当前密码（P-X）；
  *  · 「未生效」提示：开关开着而没有密码（旧版升级上来的用户），后端不上锁（R2）；
  *  · 「设置系统锁屏」：Android 上系统没有锁屏、密码行在显示时，挂在开关行提示处，直达系统安全设置；
  *  · 立即锁定：开关开着且不是确认没有密码，走 `privacy-lock.ts` 的 `lockPrivacyNow`（只进不出）。
@@ -59,7 +60,7 @@
  * 的 `submitSystemUnlock` / `submitPrivacyUnlock`，上锁走 `lockPrivacyNow`，三者都住在那个文件里。
  *
  * 密码行**仅在隐私锁开启时显示**（契约 L111，同桌面 `SettingsGeneral.tsx:146`），R4 先设密码再打开那一档除外：
- * 锁关着时密码不参与任何判定，恒显只会让人以为「设了密码就有保护」。
+ * 锁关着时密码不参与任何判定，恒显只会让人以为「设了密码就有保护」；锁关着且确有密码时只给「清除密码」。
  */
 
 import { useEffect, useState, type ReactElement } from 'react';
@@ -346,16 +347,18 @@ function PrivacyLockRows({
           </div>
         )}
       />
-      {rows.password && (
+      {(rows.password || rows.clearPassword) && (
         <PrivacyPasswordRow
+          key={rows.clearPassword ? 'clear' : 'edit'}
           commit={commit}
           hasPassword={hasPassword}
+          clearOnly={rows.clearPassword}
           readFailed={readFailed}
           startEditing={enabling}
           onRetry={() => setReadAttempt((attempt) => attempt + 1)}
           onCancel={() => setEnabling(false)}
           onSaved={() => {
-            setHasPassword(true);
+            setHasPassword(!rows.clearPassword);
             if (!enabling) return;
             setEnabling(false);
             /* 刚设好密码：系统认证可用时另做一次系统认证再打开（§1.3 K1），否则直接打开。 */
@@ -395,9 +398,9 @@ function PrivacyLockRows({
 /**
  * Polaris 密码行：收起态显状态文案 + 「设置/修改密码」按钮，展开态显密码框 + 保存/取消。
  *
- * 开启隐私锁就必须有 Polaris 密码作兜底（设计 §1.3 K1）：本行只提供设置与修改，**不提供清除**；
- * 新密码输入两次，不能为空。已有密码时先填当前密码（P-X），后端不对时返回
- * `PRIVACY_WRONG_PASSWORD`，落成本行红字「密码错误」。
+ * 开启隐私锁就必须有 Polaris 密码作兜底（设计 §1.3 K1）：锁开着时本行只提供设置与修改；锁关着且有密码时
+ * （`clearOnly`）只提供清除：填当前密码后再按一次「清除密码」，传空串。新密码输入两次，不能为空。
+ * 已有密码时先填当前密码（P-X），后端不对时返回 `PRIVACY_WRONG_PASSWORD`，落成本行红字「密码错误」。
  *
  * 写腿走本屏那条 `commit`（不是自己 catch 落 console）：后端在锁屏中会以 `PRIVACY_LOCKED` 拒绝，
  * 那句拒绝必须落到这一行下面的红字上 —— 一个「点了保存、什么都没发生」的密码框，用户会以为设好了。
@@ -407,6 +410,7 @@ function PrivacyLockRows({
 function PrivacyPasswordRow({
   commit,
   hasPassword,
+  clearOnly,
   readFailed,
   startEditing,
   onRetry,
@@ -415,6 +419,7 @@ function PrivacyPasswordRow({
 }: {
   commit: MobileSettingsPageProps['commit'];
   hasPassword: boolean | null;
+  clearOnly: boolean;
   readFailed: boolean;
   startEditing: boolean;
   onRetry: () => void;
@@ -435,7 +440,8 @@ function PrivacyPasswordRow({
   }
 
   function save(): void {
-    const local = draft.length === 0 ? 'privacy.enterPassword'
+    const local = clearOnly ? (current.length === 0 ? 'privacy.enterPassword' : null)
+      : draft.length === 0 ? 'privacy.enterPassword'
       : draft !== repeat ? 'settings.general.privacyPasswordMismatch'
       : null;
     if (local !== null) {
@@ -446,7 +452,7 @@ function PrivacyPasswordRow({
        也折成 reject，否则 `success:false` 会被当成保存成功（红字不出，草稿被清掉）。 */
     commit(
       'privacy-password',
-      privacyApi.setPassword(draft, hasPassword ? current : undefined).then((r) => {
+      privacyApi.setPassword(clearOnly ? '' : draft, hasPassword ? current : undefined).then((r) => {
         if (!r.success) throw new Error(t('common.saveFailed'));
         close();
         onSaved();
@@ -476,6 +482,8 @@ function PrivacyPasswordRow({
       desc={
         hasPassword === null
           ? t('mobileSettings.general.privacyPasswordUnknown')
+          : clearOnly
+          ? t('settings.general.privacyPasswordClearHint')
           : hasPassword
           ? t('settings.general.privacyPasswordSet')
           : t('settings.general.privacyPasswordUnset')
@@ -489,11 +497,11 @@ function PrivacyPasswordRow({
           <div data-ios-edge-back-blocked={current.length + draft.length + repeat.length > 0 ? '' : undefined}
             style={{ display: 'flex', flexDirection: 'column', gap: '8px', width: '100%' }}>
             {hasPassword && field(current, setCurrent, 'settings.general.privacyPasswordCurrent')}
-            {field(draft, setDraft, 'settings.general.privacyPasswordNew')}
-            {field(repeat, setRepeat, 'settings.general.privacyPasswordRepeat')}
+            {!clearOnly && field(draft, setDraft, 'settings.general.privacyPasswordNew')}
+            {!clearOnly && field(repeat, setRepeat, 'settings.general.privacyPasswordRepeat')}
             <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
               <MobileButton tone="primary" onClick={save}>
-                {t('common.save')}
+                {t(clearOnly ? 'settings.general.privacyPasswordClear' : 'common.save')}
               </MobileButton>
               <MobileButton
                 onClick={() => {
@@ -507,7 +515,9 @@ function PrivacyPasswordRow({
           </div>
         ) : (
           <MobileButton onClick={() => setEditing(true)}>
-            {hasPassword
+            {clearOnly
+              ? t('settings.general.privacyPasswordClear')
+              : hasPassword
               ? t('settings.general.privacyPasswordChange')
               : t('settings.general.privacyPasswordSetBtn')}
           </MobileButton>

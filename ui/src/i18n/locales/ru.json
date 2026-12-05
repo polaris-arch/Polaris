@@ -810,6 +810,8 @@
       "privacyPasswordUnset": "Не задан — блокировка приватности не работает",
       "privacyPasswordChange": "Изменить пароль",
       "privacyPasswordSetBtn": "Задать пароль",
+      "privacyPasswordClear": "Удалить пароль",
+      "privacyPasswordClearHint": "Задан — не действует, пока блокировка выключена; после удаления для включения нужно задать новый",
       "pageTitle": "Общие",
       "privacyPasswordUnknown": "Состояние пароля блокировки ещё не прочитано.",
       "privacyPasswordReadFailed": "Не удалось прочитать состояние пароля блокировки. Повторите попытку.",

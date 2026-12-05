@@ -810,6 +810,8 @@
       "privacyPasswordUnset": "تنظیم‌نشده · قفل حریم خصوصی فعال نیست",
       "privacyPasswordChange": "تغییر رمز",
       "privacyPasswordSetBtn": "تنظیم رمز",
+      "privacyPasswordClear": "پاک کردن رمز",
+      "privacyPasswordClearHint": "تنظیم‌شده · تا قفل خاموش است به کار نمی‌رود؛ پس از پاک کردن، برای روشن کردن قفل باید رمز تازه تنظیم کنید",
       "pageTitle": "عمومی",
       "privacyPasswordUnknown": "وضعیت گذرواژهٔ قفل هنوز خوانده نشده است.",
       "privacyPasswordReadFailed": "وضعیت گذرواژهٔ قفل خوانده نشد. دوباره تلاش کنید.",

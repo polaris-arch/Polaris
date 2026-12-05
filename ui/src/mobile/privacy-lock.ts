@@ -357,17 +357,19 @@ export async function openLockSettings(
  * 不藏「立即锁定」（后端按 R2 自行拒绝），只有确认没有密码才显示「未生效」提示。
  *  · `password` —— Polaris 密码行：开关已开，或正在按 R4 先设密码再打开；
  *  · `lockNow` —— 开关已开且不是确认没有密码；
- *  · `needsCredential` —— 开关已开而没有密码（旧版升级上来的用户）：不上锁，提示设置密码。
+ *  · `needsCredential` —— 开关已开而没有密码（旧版升级上来的用户）：不上锁，提示设置密码；
+ *  · `clearPassword` —— 开关已关且确认有密码：密码行只给「清除密码」（开着时后端拒绝清除）。
  */
 export function privacySettingsRows(
   autoPrivacyMode: boolean,
   hasPassword: boolean | null,
   enabling: boolean,
-): { password: boolean; lockNow: boolean; needsCredential: boolean } {
+): { password: boolean; lockNow: boolean; needsCredential: boolean; clearPassword: boolean } {
   return {
     password: autoPrivacyMode || enabling,
     lockNow: autoPrivacyMode && hasPassword !== false,
     needsCredential: autoPrivacyMode && hasPassword === false,
+    clearPassword: !autoPrivacyMode && !enabling && hasPassword === true,
   };
 }
 

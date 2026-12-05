@@ -949,21 +949,23 @@ describe('D 设置页：认证与立即锁定都经 `privacy-lock.ts`，本屏�
   });
 
   it('设置页各行按「有没有 Polaris 密码」显示（§1.3 K1：开启即须有密码）', () => {
-    expect(privacySettingsRows(true, true, false)).toEqual({ password: true, lockNow: true, needsCredential: false });
-    expect(privacySettingsRows(true, false, false), '旧版升级、开着没密码：未生效提示').toEqual({ password: true, lockNow: false, needsCredential: true });
-    expect(privacySettingsRows(true, null, false)).toEqual({ password: true, lockNow: true, needsCredential: false });
-    expect(privacySettingsRows(false, false, true), '打开前先设密码').toEqual({ password: true, lockNow: false, needsCredential: false });
-    expect(privacySettingsRows(false, true, false)).toEqual({ password: false, lockNow: false, needsCredential: false });
+    expect(privacySettingsRows(true, true, false)).toEqual({ password: true, lockNow: true, needsCredential: false, clearPassword: false });
+    expect(privacySettingsRows(true, false, false), '旧版升级、开着没密码：未生效提示').toEqual({ password: true, lockNow: false, needsCredential: true, clearPassword: false });
+    expect(privacySettingsRows(true, null, false)).toEqual({ password: true, lockNow: true, needsCredential: false, clearPassword: false });
+    expect(privacySettingsRows(false, false, true), '打开前先设密码').toEqual({ password: true, lockNow: false, needsCredential: false, clearPassword: false });
+    expect(privacySettingsRows(false, true, false), '关着且有密码：只给清除').toEqual({ password: false, lockNow: false, needsCredential: false, clearPassword: true });
+    expect(privacySettingsRows(false, false, false).clearPassword, '关着没密码').toBe(false);
+    expect(privacySettingsRows(false, null, false).clearPassword, '还没读到').toBe(false);
   });
 
-  it('🔴 改开关先认证：系统可用走系统认证，否则校验 Polaris 密码；改密码先填当前密码、不提供清除', () => {
+  it('🔴 改开关先认证：系统可用走系统认证，否则校验 Polaris 密码；改密码先填当前密码；只有锁关着才给清除（传空串）', () => {
     const sf = parse('mobile/settings/GeneralPage.tsx');
     expect(bodyCalls(sf, 'PrivacyLockRows', 'submitSystemUnlock')).toBe(true);
     expect(bodyCalls(sf, 'PrivacyLockRows', 'submitPrivacyUnlock')).toBe(true);
     expect(bodyCalls(sf, 'PrivacyPasswordRow', 'setPassword')).toBe(true);
     expect(bodyCalls(sf, 'PrivacyPasswordRow', 'commit')).toBe(true);
     const src = stripComments(readFileSync(join(UI_SRC, 'mobile/settings/GeneralPage.tsx'), 'utf8'));
-    expect(src).toContain('privacyApi.setPassword(draft, hasPassword ? current : undefined)');
+    expect(src).toContain("privacyApi.setPassword(clearOnly ? '' : draft, hasPassword ? current : undefined)");
     expect(src, '新密码为空也提交了 —— 开启期间不能清除密码').toMatch(/draft\.length === 0 \? 'privacy\.enterPassword'/);
     expect(src).toContain("'settings.general.privacyPasswordMismatch'");
     expect(src).not.toContain('privacyPasswordPlaceholder');

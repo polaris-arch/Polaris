@@ -788,6 +788,8 @@
       "privacyPasswordUnset": "未设置 · 隐私锁不会生效",
       "privacyPasswordChange": "修改密码",
       "privacyPasswordSetBtn": "设置密码",
+      "privacyPasswordClear": "清除密码",
+      "privacyPasswordClearHint": "已设置 · 隐私锁关闭时不生效，清除后再开启需重新设置",
       "pageTitle": "通用",
       "privacyPasswordUnknown": "尚未读到锁屏密码状态。",
       "privacyPasswordReadFailed": "读不到锁屏密码状态，请重试。",
