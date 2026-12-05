@@ -547,6 +547,69 @@ async fn browser_headers_reach_the_wire() {
     );
 }
 
+/// 回显 server：把收到的请求原样写回 body，返回线上头名（小写，按发送顺序，不含 `host`）。
+async fn wire_header_names(profile: polaris_unlock::RequestProfile) -> (Vec<String>, String) {
+    let listener = TcpListener::bind("127.0.0.1:0").expect("bind");
+    let addr = listener.local_addr().unwrap();
+    thread::spawn(move || {
+        if let Ok((mut sock, _)) = listener.accept() {
+            let mut buf = [0u8; 16384];
+            let n = sock.read(&mut buf).unwrap_or(0);
+            let raw = String::from_utf8_lossy(&buf[..n]).to_string();
+            let _ = sock.write_all(&http_response("200 OK", &[], raw.as_bytes()));
+        }
+    });
+    let req = browser_get(&format!("http://{addr}/probe"), profile);
+    let wire = UnlockClient::direct()
+        .expect("建 client")
+        .request(&req)
+        .await
+        .body
+        .to_lowercase();
+    let names = wire
+        .lines()
+        .skip(1)
+        .filter_map(|l| l.split_once(':').map(|(k, _)| k.trim().to_string()))
+        .filter(|k| k != "host")
+        .collect();
+    (names, wire)
+}
+
+#[tokio::test]
+async fn api_headers_reach_the_wire_in_chrome_order() {
+    // wreq-util 0.2 的 Chrome 默认头是导航形态；fetch 请求若照吃，线上会多出
+    // `upgrade-insecure-requests: 1` + `sec-fetch-user: ?1`，与 `sec-fetch-mode: cors` 自相矛盾。
+    // 变异验证：删掉 `request_fresh_guarded` 里的 `.default_headers(false)` → 第一条断言转红；
+    // 删掉 `.orig_headers(order)` → 线上按 BTreeMap 字典序发，第二条断言转红。
+    let (api, wire) = wire_header_names(polaris_unlock::RequestProfile::Api).await;
+    for leaked in ["upgrade-insecure-requests", "sec-fetch-user"] {
+        assert!(
+            !api.iter().any(|k| k == leaked),
+            "fetch 请求线上不应有 `{leaked}`，实收:\n{wire}"
+        );
+    }
+    assert_eq!(
+        api, FETCH_HEADER_ORDER,
+        "fetch 请求头集或顺序不符，实收:\n{wire}"
+    );
+
+    // 顺序表是手抄的模板顺序：导航请求的顺序直接来自 emulation 模板，两者在共有头上必须同序。
+    // `accept-encoding` 除外：`emulation-compression` 没开，导航请求里它是追加在末尾的请求头。
+    let (navigate, _) = wire_header_names(polaris_unlock::RequestProfile::Navigate).await;
+    let shared: Vec<&String> = navigate
+        .iter()
+        .filter(|k| *k != "accept-encoding" && FETCH_HEADER_ORDER.contains(&k.as_str()))
+        .collect();
+    let expected: Vec<&str> = FETCH_HEADER_ORDER
+        .into_iter()
+        .filter(|k| *k != "accept-encoding")
+        .collect();
+    assert_eq!(
+        shared, expected,
+        "FETCH_HEADER_ORDER 与 emulation 模板顺序漂移"
+    );
+}
+
 // ── α 批：经本机 http 代理入站的凭据（Android 上 probe-proxy-in 要求本次起核的一次性凭据）─────────
 
 /// 起一个极小 http 代理：收首个请求并原样回传，然后回 200。

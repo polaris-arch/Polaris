@@ -33,24 +33,24 @@
 //! | 项 | 结论 |
 //! |---|---|
 //! | `rquest` | **已弃**。crates.io `max_version = 0.0.0`（全撤），最后真实版本 5.2.0 停在 2025-07-11；上游仓已归档为 `rquest-deprecated`。**不可用**。 |
-//! | `wreq` **6.0.0-rc.31** | 当前可与指纹模板配套的最新版本。稳定版 0.16.1 已发布，但唯一模板包 `wreq-util` 3.0.0-rc.14 仍声明 `wreq = ^6.0.0-rc`；单升稳定版会形成两套不兼容的 `IntoEmulation` 类型并失去 Chrome 指纹，属于实际功能退化，故等待两者发布兼容稳定组合。 |
-//! | `wreq-util` **3.0.0-rc.14** | 浏览器指纹模板，其 `wreq` 约束是 `^6.0.0-rc` ⇒ **与上面绑定升**（升 util 必然把 wreq 拖到 RC）。Chrome 模板覆盖 100~**149**，本 crate 按 [`CHROME_MAJOR`] const 派生选用（与 [`UA`](polaris_unlock::endpoints::UA) **精确同版**）。 |
+//! | `wreq` **0.16.5** | 上游 2026-08-18 发完 6.0.0-rc.31 后停发 RC，改发正式版线 0.16.x（同一维护者、同一仓库，重置版本基线）。相对 rc.31 公开 API 只删了本 crate 未用的 `ClientBuilder::timer/executor`。 |
+//! | `wreq-util` **0.2.1** | 浏览器指纹模板，其 `wreq` 约束是 `^0.16.0` ⇒ **与上面绑定升**。Chrome 模板覆盖 100~**149**（TLS/H2 模板与 3.0.0-rc.14 逐字一致），本 crate 按 [`CHROME_MAJOR`] const 派生选用（与 [`UA`](polaris_unlock::endpoints::UA) **精确同版**）。 |
 //! | Tauri WebView | **不选**。mac/Linux 是 WebKit 非 Chromium → 配 Chrome UA 反成**更强** bot 信号（比现状更糟）；另有 macOS 14+ / `macos-proxy` 门槛与远程源 IPC 安全面。 |
 //! | cronet | **不选**。仓内 `libcronet.*` 只是随 sing-box 内核分发的 so/dylib，**无任何 Rust 绑定**；复用成本 = 从零写 FFI，换来的能力与 `wreq` 同级（指纹，无 JS）。严格劣于 `wreq`。 |
 //!
-//! **敢钉 RC 的前提 = 爆炸半径已封死**：`wreq`/`wreq-util` 只被本 crate 依赖（由
+//! **爆炸半径已封死**：`wreq`/`wreq-util` 只被本 crate 依赖（由
 //! `wreq_is_declared_only_by_this_crate` 门守）；主代理数据面是 sing-box 外部进程 + hyper/tonic gRPC 控制面，
 //! 其余 HTTP（订阅拉取 / 更新检查 / 规则资源）走 `src-tauri` 的 reqwest+rustls。**都不经过 `wreq`**
-//! ⇒ RC 引擎出问题的后果是「解锁徽章不准」，不是「代理不通」。
+//! ⇒ 指纹引擎出问题的后果是「解锁徽章不准」，不是「代理不通」。
 //!
 //! **构建链代价（三平台 CI 必读）**：`wreq` 6 的 TLS 后端从 `boring2`/`boring-sys2`/`tokio-boring2`
 //! 换成 `btls`/`btls-sys`/`tokio-btls`（同为 **vendored BoringSSL**），HTTP/2 从 `hyper2` 换成
-//! `http2`+`wreq-proto`+`wreq-rt`。构建前置**没变**：`cmake` + C 工具链 + `libclang`（`bindgen`）。
+//! `http2`+`wreq-proto`+`wreq-rt`。0.16.x 沿用同一组（`btls`/`btls-sys` 0.5.6）。构建前置**没变**：`cmake` + C 工具链 + `libclang`（`bindgen`）。
 //! 本机实测：缺 `cmake` 直接失败；缺 clang builtin headers 报 `'stddef.h' file not found`，
 //! 需 `BINDGEN_EXTRA_CLANG_ARGS` 指向 gcc include 目录。
 //! **交叉编译（Windows/macOS 产物）须重新验**——这是本依赖最大的落地风险面。
 //!
-//! # 6.x / 3.x 的破坏性变更（本 crate 逐条跟进过的）
+//! # 6.x / 3.x（及 0.16 / 0.2 正式版）的破坏性变更（本 crate 逐条跟进过的）
 //!
 //! | 变更 | 处理 |
 //! |---|---|
@@ -61,6 +61,7 @@
 //! | `wreq-util` 的 `emulation` feature 不再转发 `wreq/gzip\|brotli\|deflate\|zstd` | 四个压缩 feature 改由本 crate **直接**声明（漏声明 = 解压静默失效 = marker 全落空的静默误判） |
 //! | `wreq` 默认 feature 集变化（`charset`/`macos-system-configuration` 出，`tokio-rt` 入） | 无影响：body 一律 `from_utf8_lossy` 不走 charset；代理由 `.proxy()`/`.no_proxy()` 显式指定 |
 //! | `Policy::none()` 语义 | **未变**（仍是「一跳都不跟」），逐跳 `redirect_chain` 仍由本实现自己跑 |
+//! | wreq-util 0.2 的 Chrome 默认头改成完整导航形态：新增 `upgrade-insecure-requests: 1`、`sec-fetch-user: ?1` | 导航请求本就自带这两条，无影响；fetch 请求（`Sec-Fetch-Mode` 非 navigate）逐请求 `default_headers(false)`，再用 `orig_headers` 按模板补回发送顺序（见 `FETCH_HEADER_ORDER`），否则线上会带着这两条去打 cors 请求 |
 //!
 //! # 模板漂移风险 / 三处身份的同源约束
 //!
@@ -125,11 +126,30 @@ const fn chrome_emulation(major: u32) -> wreq_util::Profile {
         148 => wreq_util::Profile::Chrome148,
         149 => wreq_util::Profile::Chrome149,
         _ => panic!(
-            "wreq-util 3.0.0-rc.14 无此 Chrome 指纹模板（其 Chrome 模板止于 149）——\
+            "wreq-util 0.2.1 无此 Chrome 指纹模板（其 Chrome 模板止于 149）——\
              升 CHROME_MAJOR 前须先确认 wreq-util 已支持该版本并在此表补行"
         ),
     }
 }
+
+/// fetch/XHR 请求的头发送顺序：Chrome 149 模板（`wreq-util-0.2.1/src/emulate/profile/chrome/header.rs`
+/// 的 `header_initializer_with_zstd_priority` + `macros.rs` 的 `header_chrome_*` 宏）原序，去掉 fetch 不发的
+/// `upgrade-insecure-requests` / `sec-fetch-user`。`accept-encoding` 取模板里的位置（`emulation-compression`
+/// 关着时模板不插它，但位置在源码里）。不在表里的头（`origin`、`cookie`、`content-type` 等）排在后面。
+/// 升 [`CHROME_MAJOR`] 时照新模板核对；`api_headers_reach_the_wire_in_chrome_order` 会比对导航请求的线上顺序。
+const FETCH_HEADER_ORDER: [&str; 11] = [
+    "sec-ch-ua",
+    "sec-ch-ua-mobile",
+    "sec-ch-ua-platform",
+    "user-agent",
+    "accept",
+    "sec-fetch-site",
+    "sec-fetch-mode",
+    "sec-fetch-dest",
+    "accept-encoding",
+    "accept-language",
+    "priority",
+];
 
 /// 本 client 使用的指纹模板 —— 由 [`CHROME_MAJOR`] 派生，**不是**独立可改的第二处版本钉子。
 const EMULATION: wreq_util::Profile = chrome_emulation(CHROME_MAJOR);
@@ -360,7 +380,7 @@ impl UnlockClient {
     /// （其 doc 注释仍写 replaced，**以代码为准**）。本实现仍然安全，靠两条：
     /// ① [`UnlockRequest::headers`] 是 `BTreeMap` ⇒ 单次请求里每个头名只会被 `header()` 设**一次**；
     /// ② 客户端层合并默认头走 `replace_headers`（请求头**按名整体替换**掉 emulation 的默认值，
-    ///    见 `wreq-6.0.0-rc.31/src/client/layer/config.rs`）。
+    ///    见 `wreq-0.16.5/src/client/layer/config.rs`）。
     /// 二者叠加后净效果与 5.x 的覆盖一致。**但这是隐式的**，故 `browser_headers_reach_the_wire`
     /// 里加了一条「线上同名头不得出现两次」的断言——真退化成 append 时（例如日后有人给同一名字
     /// 大小写各设一次）会立刻转红，而不是安静地发出两个自相矛盾的 UA。
@@ -395,6 +415,22 @@ impl UnlockClient {
                 HttpMethod::Get => self.client.get(&hop_req.url),
                 HttpMethod::Post => self.client.post(&hop_req.url),
             };
+            // fetch/XHR（`Sec-Fetch-Mode` 非 navigate）不吃 emulation 默认头：wreq-util 0.2 起默认头集
+            // 是地址栏导航形态（多了 `upgrade-insecure-requests` / `sec-fetch-user`），逐请求覆盖删不掉
+            // 多出来的头。关掉后由 `FETCH_HEADER_ORDER` 补回 Chrome 发送顺序；TLS/H2 模板不受影响
+            // （`default_headers` 只管 `wreq-0.16.5/src/client/layer/config.rs` 的默认头合并）。
+            if hop_req
+                .headers
+                .iter()
+                .any(|(k, v)| k.eq_ignore_ascii_case("sec-fetch-mode") && v != "navigate")
+            {
+                let mut order =
+                    wreq::header::OrigHeaderMap::with_capacity(FETCH_HEADER_ORDER.len());
+                for name in FETCH_HEADER_ORDER {
+                    order.insert(name);
+                }
+                builder = builder.default_headers(false).orig_headers(order);
+            }
             for (k, v) in &hop_req.headers {
                 builder = builder.header(k.as_str(), v.as_str());
             }

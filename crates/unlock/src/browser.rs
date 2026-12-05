@@ -49,7 +49,7 @@ use crate::http::HttpMethod;
 
 /// `Accept-Encoding`：= Chrome 真机值（131~**149** 各版一致 —— 这批模板共用同一个
 /// `header_initializer_with_zstd_priority` → `header_chrome_accept!(zstd, …)`，该 arm 的字面量在
-/// `wreq-util-3.0.0-rc.14/src/emulate/macros.rs:124`），且**每种编码传输层都真能解压**。
+/// `wreq-util-0.2.1/src/emulate/macros.rs:130`，0.2 起该宏更名 `header_chrome_accept_encoding!`），且**每种编码传输层都真能解压**。
 ///
 /// 由 `polaris-unlock-transport` 的 `wreq` 四个压缩 feature（`gzip`/`deflate`/`brotli`/`zstd`）落实，
 /// 并由该 crate 的**回环解压门**逐编码钉死（见 `crates/unlock-transport/src/lib.rs` 的
@@ -75,7 +75,7 @@ pub const ACCEPT_LANGUAGE: &str = "en-US,en;q=0.9";
 /// 升 `CHROME_MAJOR` 时必须照该文件对应 `mod_generator!(vNNN, …)` 行的 **Windows** 条目手动同步这一段
 /// （无自动门：GREASE 品牌按规范本就是任意串，测不出「对错」，只能对模板）。
 ///
-/// 本行的 149 值逐字抄自 `wreq-util-3.0.0-rc.14/src/emulate/profile/chrome.rs:1787`
+/// 本行的 149 值逐字抄自 `wreq-util-0.2.1/src/emulate/profile/chrome.rs:1787`
 /// （`mod_generator!(v149, …)` 的 `Windows` 条目；同版 UA 在下一行 :1788）。
 /// 品牌**顺序**也照模板：`Google Chrome` → `Chromium` → GREASE（v137 同序；注意 v138/v148 等版本
 /// 模板里的顺序与品牌名都不同，不可跨版照抄）。
@@ -89,7 +89,7 @@ pub const SEC_CH_UA_MOBILE: &str = "?0";
 pub const SEC_CH_UA_PLATFORM: &str = "\"Windows\"";
 
 /// 顶层文档导航的 `Accept`（Chrome 真机值，逐字；131~**149** 未变 —— 同上，v137 与 v149 的模板都走
-/// `header_chrome_accept!(zstd, …)`，该字面量在 `wreq-util-3.0.0-rc.14/src/emulate/macros.rs:121`）。
+/// `header_chrome_accept!`，该字面量在 `wreq-util-0.2.1/src/emulate/macros.rs:113`）。
 pub const ACCEPT_NAVIGATE: &str = "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,image/apng,*/*;q=0.8,application/signed-exchange;v=b3;q=0.7";
 
 /// fetch/XHR 的 `Accept`。

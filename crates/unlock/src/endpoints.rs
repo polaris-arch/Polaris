@@ -21,14 +21,14 @@ use std::sync::LazyLock;
 /// 升级流程：改本常量 → 同步 [`UA`] 与 `SEC_CH_UA` 的版本号（含 `sec-ch-ua` 的 GREASE 品牌串，
 /// 每版不同，见 `SEC_CH_UA` 文档）→ 跑 `cargo test --workspace`。任一处漏改必红。
 ///
-/// **上限由 `wreq-util` 的模板集决定**（3.0.0-rc.14 的 Chrome 模板止于 149）。升过头 = 编译期报错，
+/// **上限由 `wreq-util` 的模板集决定**（0.2.1 的 Chrome 模板止于 149）。升过头 = 编译期报错，
 /// 绝不会静默退回旧模板。
 pub const CHROME_MAJOR: u32 = 149;
 
 /// 统一 UA（社区常用桌面 Chrome UA；对端按 UA 分流时保持一致）。上游 `UA`。
 ///
 /// 主版本号必须 = [`CHROME_MAJOR`]（单测钉死）。逐字对齐 `wreq-util` Chrome149 模板的 **Windows 行**
-/// （`wreq-util-3.0.0-rc.14/src/emulate/profile/chrome.rs:1788`）——emulation 与 UA 同源才不自相矛盾。
+/// （`wreq-util-0.2.1/src/emulate/profile/chrome.rs:1788`）——emulation 与 UA 同源才不自相矛盾。
 pub const UA: &str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/149.0.0.0 Safari/537.36";
 
 /// 出口 trace（缓存 key 用）：apex 域 cdn-cgi/trace，与 上游 `IpInfoService.EP_CF_TRACE` 同源。
