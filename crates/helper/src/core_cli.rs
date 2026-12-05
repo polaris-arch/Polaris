@@ -218,6 +218,7 @@ pub(crate) fn install_bundled(
     id: &CoreId,
     owner: OwnerPolicy,
 ) -> io::Result<String> {
+    finish_interrupted_retirement(root, id, owner);
     let result = install_bundled_with_preservation(root, source, id, owner, false);
     match &result {
         Ok(line) => log::info!("install-bundled-core -> {line}"),
@@ -272,6 +273,17 @@ fn install_bundled_with_preservation(
     install_from(&args, owner, owner.uid, Some(id))
 }
 
+/// An id left Invalid by an interrupted retirement is finished before its
+/// admission; a busy id or any failure leaves it for the store checks to judge.
+#[cfg(any(target_os = "linux", target_os = "macos", windows, test))]
+fn finish_interrupted_retirement(root: &Path, id: &CoreId, owner: OwnerPolicy) {
+    if let Ok(store) = CoreStore::open(root, owner) {
+        if let Err(error) = store.finish_retirement(id) {
+            log::warn!("core {} retirement not finished: {error}", id.as_str());
+        }
+    }
+}
+
 #[cfg(any(target_os = "linux", target_os = "macos", windows, test))]
 pub(crate) fn install_trusted_release_response(
     root: &Path,
@@ -311,6 +323,7 @@ fn install_trusted_release(
         .try_lock()
         .map_err(|_| io::ErrorKind::WouldBlock)?;
     let owner = OwnerPolicy::privileged();
+    finish_interrupted_retirement(root, id, owner);
     match crate::pinned_core::status(Some(root), id) {
         CoreStatus::Present { .. } => return Ok(()),
         CoreStatus::Absent { .. } => {}

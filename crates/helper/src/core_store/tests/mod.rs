@@ -956,12 +956,25 @@ fn retention_finishes_orphan_versions_past_failed_ids_and_clears_trash() {
     std::os::unix::fs::DirBuilderExt::mode(&mut fs::DirBuilder::new(), 0o700)
         .create(&residue)
         .unwrap();
+    // Names the helper never gives are kept.
+    let foreign = ["foreign", &format!("{}-1-x", orphan_id.as_str())]
+        .map(|name| store.root.join(".trash").join(name));
+    for path in &foreign {
+        std::os::unix::fs::DirBuilderExt::mode(&mut fs::DirBuilder::new(), 0o700)
+            .create(path)
+            .unwrap();
+    }
+    // Failed install candidates do not count as pending repairs.
+    for n in 0..=recovery_transaction::MAX_REPAIR_ENTRIES {
+        fs::create_dir(store.root.join(".staging").join(format!("1-{n}"))).unwrap();
+    }
     assert_eq!(
         store.retain_only(std::slice::from_ref(&kept_id)).unwrap(),
         vec![orphan_id.clone()]
     );
     assert!(broken.is_file());
     assert!(!residue.exists());
+    assert!(foreign.iter().all(|path| path.is_dir()));
     assert!(!store
         .root
         .join("versions")

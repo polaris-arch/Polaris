@@ -640,12 +640,16 @@ impl CoreStore {
     fn pending_repair_ids(&self) -> io::Result<Vec<CoreId>> {
         let mut directory = PayloadDir::open(&self.root.join(".staging"), self.owner.uid)?;
         let mut ids = Vec::new();
-        for entry in directory.entry_names(recovery_transaction::MAX_REPAIR_ENTRIES)? {
+        // Only journals count toward the bound; failed install candidates stay.
+        for entry in directory.entry_names(usize::MAX)? {
             let name = entry
                 .to_str()
                 .ok_or_else(|| invalid("unrepresentable staging entry"))?;
             if let Some(id) = name.strip_prefix("repair-") {
                 ids.push(CoreId::parse(id).map_err(invalid)?);
+                if ids.len() > recovery_transaction::MAX_REPAIR_ENTRIES {
+                    return Err(invalid("too many pending core repairs"));
+                }
             }
         }
         Ok(ids)
@@ -1309,9 +1313,10 @@ impl CoreStore {
             return Ok(outcome);
         }
         // No prior selected objects exist. Create and hold the exact new lease
-        // before publishing any version, then retain partial objects on error.
-        // A later explicit retry uses the existing orphan/repair path; unknown
-        // replacements are never deleted by a legacy best-effort cleanup.
+        // before publishing any version, then leave partial objects on error.
+        // A later explicit retry uses the existing orphan/repair path; a
+        // version without its manifest is an interrupted retirement that the
+        // next retention, or an App admission of this id, retires.
         let result = (|| {
             use recovery_transaction::{checkpoint, Point};
             let mut options = OpenOptions::new();
@@ -1370,8 +1375,8 @@ impl CoreStore {
             }
             Ok(InstallOutcome::Installed)
         })();
-        // Failure is not a rollback receipt. Retain the candidate/version,
-        // lease and receipt exactly as they stand for replay or diagnosis.
+        // Failure is not a rollback receipt. The candidate/version, lease and
+        // receipt stay as they stand until a retry or the next retention.
         result
     }
 
@@ -1399,6 +1404,7 @@ impl CoreStore {
                 continue;
             }
             self.owner.check(&entry.path())?;
+            recovery_transaction::check_store(self, &mutation)?;
             if let Err(e) = self.retire(
                 &id,
                 None,
@@ -1415,8 +1421,9 @@ impl CoreStore {
 
     /// Retire one id under the store mutation lock: exclusive lease, Windows
     /// occupancy guard and repair barriers, then manifest, version, marker and
-    /// lease. A busy id stays; a kept one only replays its barriers. An error
-    /// concerns this id alone and leaves the rest for the next run.
+    /// lease. A busy id stays; a kept one only replays its barriers. Store and
+    /// lease identity are checked before anything is deleted, and callers check
+    /// the store before each id, so an error here leaves only this id behind.
     fn retire(
         &self,
         id: &CoreId,
@@ -1442,14 +1449,21 @@ impl CoreStore {
             return Ok(());
         }
         let version = self.root.join("versions").join(id.as_str());
-        if manifest.is_some() || object_present(&version)? {
-            if let Some(manifest) = manifest {
-                // Removing the manifest first makes an interrupted cleanup ineligible
-                // to start. The next retention finishes that orphan version.
-                fs::remove_file(manifest)?;
-            }
+        let version_present = object_present(&version)?;
+        if version_present {
             self.owner.check(&version)?;
+        }
+        recovery_transaction::check_retirement(self, id, mutation, &lease)?;
+        let retired = manifest.is_some() || version_present;
+        if let Some(manifest) = manifest {
+            // Removing the manifest first makes an interrupted cleanup ineligible
+            // to start. The next retention, or admission of this id, finishes it.
+            fs::remove_file(manifest)?;
+        }
+        if version_present {
             self.trash_version(id, &version)?;
+        }
+        if retired {
             removed.push(id.clone());
         }
         #[cfg(windows)]
@@ -1464,6 +1478,7 @@ impl CoreStore {
     pub fn retain_only(&self, keep: &[CoreId]) -> io::Result<Vec<CoreId>> {
         let mutation = self.mutation_lock()?;
         self.require_no_pending_repair()?;
+        recovery_transaction::check_store(self, &mutation)?;
         let mut manifests = Vec::new();
         for entry in fs::read_dir(self.root.join("manifests"))? {
             let entry = entry?;
@@ -1483,15 +1498,18 @@ impl CoreStore {
             manifests.push((id, Some(entry.path())));
         }
         manifests.sort();
-        // Failed or interrupted deletes leave unnamed trash. Only repair-
-        // records mean anything, and this mutation lock excludes every writer.
+        // Failed or interrupted deletes leave `<id>-<pid>-<n>` trash (version
+        // or forgotten record); repair- records stay for replay. The store
+        // check above covers `.trash` itself, and this mutation lock excludes
+        // every writer. Any other name is not ours to delete.
         for entry in fs::read_dir(self.root.join(".trash"))? {
             let path = entry?.path();
-            if path
-                .file_name()
-                .and_then(|name| name.to_str())
-                .is_some_and(|name| name.starts_with("repair-"))
-            {
+            let name = path.file_name().and_then(|name| name.to_str());
+            if name.is_some_and(|name| name.starts_with("repair-")) {
+                continue;
+            }
+            if !name.is_some_and(is_trash_residue) {
+                log::warn!("unknown core trash entry kept: {}", path.display());
                 continue;
             }
             if let Err(e) = self
@@ -1542,6 +1560,7 @@ impl CoreStore {
         let mut removed = Vec::new();
         for (id, manifest) in manifests {
             let keep = keep.contains(&id);
+            recovery_transaction::check_store(self, &mutation)?;
             if let Err(e) = self.retire(
                 &id,
                 manifest,
@@ -1583,6 +1602,34 @@ impl CoreStore {
         Ok(removed)
     }
 
+    /// An App admission of `id` first finishes a retirement interrupted after
+    /// its manifest or version went: `status` calls that shape Invalid and
+    /// only the next retention would reach it. A busy id stays as it is.
+    pub fn finish_retirement(&self, id: &CoreId) -> io::Result<()> {
+        let mutation = self.mutation_lock()?;
+        let manifest = self
+            .root
+            .join("manifests")
+            .join(format!("{}.json", id.as_str()));
+        let manifest_present = object_present(&manifest)?;
+        if manifest_present == object_present(&self.root.join("versions").join(id.as_str()))? {
+            return Ok(());
+        }
+        // A pending repair may hold the version; it is resumed, not retired.
+        self.require_no_pending_repair()?;
+        if manifest_present {
+            self.owner.check(&manifest)?;
+        }
+        self.retire(
+            id,
+            manifest_present.then_some(manifest),
+            false,
+            LockRole::RetainExclusive,
+            &mutation,
+            &mut Vec::new(),
+        )
+    }
+
     fn trash_version(&self, id: &CoreId, version: &Path) -> io::Result<()> {
         self.require_no_pending_repair()?;
         let destination = self.root.join(".trash").join(format!(
@@ -1594,6 +1641,18 @@ impl CoreStore {
         fs::rename(version, &destination)?;
         fs::remove_dir_all(destination)
     }
+}
+
+/// The `<id>-<pid>-<n>` names `trash_version` and record forgetting give.
+fn is_trash_residue(name: &str) -> bool {
+    let mut parts = name.splitn(3, '-');
+    let (Some(id), Some(pid), Some(counter)) = (parts.next(), parts.next(), parts.next()) else {
+        return false;
+    };
+    CoreId::parse(id).is_ok()
+        && [pid, counter]
+            .iter()
+            .all(|part| !part.is_empty() && part.bytes().all(|b| b.is_ascii_digit()))
 }
 
 pub(crate) fn object_present(path: &Path) -> io::Result<bool> {

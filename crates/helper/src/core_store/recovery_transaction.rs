@@ -1155,12 +1155,24 @@ impl Transaction<'_, '_> {
     }
 }
 
-fn check_scope(
-    ns: &Namespace<'_>,
+/// Store identity under the held mutation lock: root and its ancestors, the
+/// object directories (`.trash` included) and `.core-store.lock`. Retention
+/// checks it before each id, so a changed namespace stops the whole run.
+pub(super) fn check_store(store: &CoreStore, mutation: &MutationLock) -> io::Result<()> {
+    check_mutation(&Namespace::open(store)?, mutation)
+}
+
+/// Retirement checks its store and lease scope before deleting anything.
+pub(super) fn check_retirement(
+    store: &CoreStore,
     selected: &CoreId,
     mutation: &MutationLock,
     lease: &File,
 ) -> io::Result<()> {
+    check_scope(&Namespace::open(store)?, selected, mutation, lease)
+}
+
+fn check_mutation(ns: &Namespace<'_>, mutation: &MutationLock) -> io::Result<()> {
     let lock = mutation
         .file
         .as_ref()
@@ -1168,18 +1180,31 @@ fn check_scope(
     if mutation.owner_pid != std::process::id()
         || objects::identity(lock)?
             != ns.identity_at(&ns.store.root.join(".core-store.lock"), false)?
-        || objects::identity(lease)?
-            != ns.identity_at(
-                &ns.store
-                    .root
-                    .join("leases")
-                    .join(format!("{}.lock", selected.as_str())),
-                false,
-            )?
     {
         return Err(invalid("repair scope object or owner differs"));
     }
     ns.check()
+}
+
+fn check_scope(
+    ns: &Namespace<'_>,
+    selected: &CoreId,
+    mutation: &MutationLock,
+    lease: &File,
+) -> io::Result<()> {
+    check_mutation(ns, mutation)?;
+    if objects::identity(lease)?
+        != ns.identity_at(
+            &ns.store
+                .root
+                .join("leases")
+                .join(format!("{}.lock", selected.as_str())),
+            false,
+        )?
+    {
+        return Err(invalid("repair scope object or owner differs"));
+    }
+    Ok(())
 }
 
 fn verify_selected(directory: &Directory, manifest: &InstalledCoreManifest) -> io::Result<()> {

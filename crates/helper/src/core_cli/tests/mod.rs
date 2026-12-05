@@ -239,6 +239,28 @@ fn bundled_install_admits_only_the_requested_id_from_a_trusted_directory() {
         .unwrap()
         .starts_with("core-installed "));
     assert!(receipt.exists());
+    // A retirement interrupted after the manifest went (orphan version) or
+    // after only the version went blocks the App's preserving admission until
+    // that admission first finishes it.
+    let version = root.join("versions").join(id.as_str());
+    let preserving = InstallArgs {
+        preserve_existing: true,
+        ..args
+    };
+    let interrupted: [&dyn Fn(); 2] = [&|| std::fs::remove_file(&receipt).unwrap(), &|| {
+        std::fs::set_permissions(&version, std::fs::Permissions::from_mode(0o700)).unwrap();
+        std::fs::remove_dir_all(&version).unwrap();
+    }];
+    for interrupt in interrupted {
+        interrupt();
+        assert!(install_from(&preserving, owner, owner.uid, Some(&id)).is_err());
+        finish_interrupted_retirement(&root, &id, owner);
+        assert!(!receipt.exists() && !version.exists());
+        assert!(install_from(&preserving, owner, owner.uid, Some(&id))
+            .unwrap()
+            .starts_with("core-installed "));
+        assert!(receipt.is_file() && version.is_dir());
+    }
 }
 
 /// Every ancestor of the trusted directory is checked. A link placed above the
