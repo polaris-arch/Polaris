@@ -811,7 +811,7 @@ button.m-pending-text {
 .m-select-panel {
   box-sizing: border-box; width: 100%; max-width: 640px; max-height: 82%; overflow-y: auto;
   overscroll-behavior: contain;
-  padding: 0 calc(16px + max(0px, var(--safe-r) - var(--m-sheet-outside, 0px))) calc(12px + var(--m-overlay-safe-b, var(--safe-b))) calc(16px + max(0px, var(--safe-l) - var(--m-sheet-outside, 0px)));
+  padding: 0 calc(16px + max(0px, var(--safe-r) - var(--m-sheet-outside, 0px))) calc(12px + var(--m-sheet-scroll-padding, var(--m-overlay-safe-b, var(--safe-b)))) calc(16px + max(0px, var(--safe-l) - var(--m-sheet-outside, 0px)));
   border-radius: 16px 16px 0 0;
   background: hsl(var(--surface)); box-shadow: var(--shadow-sheet); overflow-wrap: anywhere;
 }

@@ -980,7 +980,7 @@
   max-height: 80%;
   overflow-y: auto;
   overscroll-behavior: contain;
-  padding: var(--sp-2) calc(var(--sp-3) + max(0px, var(--safe-r) - var(--m-sheet-outside, 0px))) calc(var(--sp-4) + var(--m-overlay-safe-b, var(--safe-b))) calc(var(--sp-3) + max(0px, var(--safe-l) - var(--m-sheet-outside, 0px)));
+  padding: var(--sp-2) calc(var(--sp-3) + max(0px, var(--safe-r) - var(--m-sheet-outside, 0px))) calc(var(--sp-4) + var(--m-sheet-scroll-padding, var(--m-overlay-safe-b, var(--safe-b)))) calc(var(--sp-3) + max(0px, var(--safe-l) - var(--m-sheet-outside, 0px)));
   border-radius: var(--r-lg) var(--r-lg) 0 0;
   background: hsl(var(--surface));
   box-shadow: var(--shadow-pop);

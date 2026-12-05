@@ -566,7 +566,7 @@
   overflow-y: auto;
   overscroll-behavior: contain;
   padding: var(--sp-4);
-  padding-bottom: calc(var(--sp-4) + var(--m-overlay-safe-b, var(--safe-b)));
+  padding-bottom: calc(var(--sp-4) + var(--m-sheet-scroll-padding, var(--m-overlay-safe-b, var(--safe-b))));
   padding-left: calc(var(--sp-4) + max(0px, var(--safe-l) - var(--m-sheet-outside, 0px)));
   padding-right: calc(var(--sp-4) + max(0px, var(--safe-r) - var(--m-sheet-outside, 0px)));
   box-sizing: border-box;

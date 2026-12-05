@@ -268,6 +268,13 @@
   box-shadow: var(--material-float-shadow);
 }
 :is(.m-select-panel, .mn-sheet, .mr-sheet, .mc-sheet, .h-sheet):is([data-ios-reserved-adjusted], [data-ios-reserved-unresolved]) { --m-sheet-outside: 0px; }
+/* Reserve the Android system bar outside the scrollport. Border-box paint still
+   reaches the physical edge; the viewport token excludes keyboard occlusion. */
+:root[data-mobile-os='android'] :is(.m-select-panel, .mn-sheet, .mr-sheet, .mc-sheet, .h-sheet) {
+  --m-sheet-scroll-padding: 0px;
+  border-bottom: 0 solid transparent;
+  border-bottom-width: var(--m-overlay-safe-b, var(--safe-b));
+}
 .mn-sheet, .mr-sheet, .mc-sheet { width: 100%; max-width: 640px; align-self: center; }
 :root[data-mobile-os='ios'] .mr-sheet-scrim > .mr-sheet[data-ios-reserved-adjusted] {
   align-self: var(--ios-region-align, start);

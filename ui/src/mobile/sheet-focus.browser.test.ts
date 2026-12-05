@@ -1129,6 +1129,63 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('shared sheet focus in
       expect(await active.textContent()).toBe('home');
     } finally { await page.close(); }
   }, 30_000);
+  it.each([{ width: 920, height: 412, inset: 24 }, { width: 390, height: 780, inset: 48 }])(
+    'keeps the Android dropdown scrollport above a $inset px system navigation strip',
+    async ({ width, height, inset }) => {
+      const page = await browser.newPage({ viewport: { width, height }, hasTouch: true });
+      try {
+        await page.goto(origin + '/__sheet-focus');
+        await page.evaluate(({ inset, width }) => {
+          const root = document.documentElement;
+          root.dataset.mobileOs = 'android';
+          root.dataset.theme = width < 400 ? 'dark' : 'light';
+          root.dir = width < 400 ? 'rtl' : 'ltr';
+          root.style.setProperty('--safe-b', `${inset}px`);
+        }, { inset, width });
+        await page.getByRole('combobox', { name: 'Simple choice' }).click();
+        const panel = page.locator('.m-select-panel');
+        const geometry = await panel.evaluate((sheet, inset) => {
+          const rect = sheet.getBoundingClientRect();
+          const options = [...sheet.querySelectorAll('button[role="option"]')];
+          const midpoint = rect.left + rect.width / 2;
+          // At an intermediate scroll position this point crosses an option,
+          // unless the system navigation strip is outside the scrollport.
+          const y = rect.bottom - inset / 2;
+          const option = options[10]!;
+          sheet.scrollTop += option.getBoundingClientRect().top + option.getBoundingClientRect().height / 2 - y;
+          const hit = document.elementFromPoint(midpoint, y);
+          const hitsOptionInStrip = Boolean(hit?.closest('button[role="option"]'));
+          sheet.scrollTop = sheet.scrollHeight;
+          return { hitsOptionInStrip, bottom: rect.bottom, lastBottom: options[options.length - 1]!.getBoundingClientRect().bottom };
+        }, inset);
+        expect(geometry.bottom).toBeCloseTo(height, 0);
+        expect(geometry.hitsOptionInStrip).toBe(false);
+        expect(geometry.lastBottom).toBeLessThanOrEqual(height - inset);
+      } finally { await page.close(); }
+    },
+  );
+  it('protects the Android node action menu without adding room above the keyboard', async () => {
+    const page = await browser.newPage({ viewport: { width: 920, height: 320 }, hasTouch: true });
+    try {
+      await page.goto(origin + '/__sheet-focus?native-tabs&android-theme&node-actions');
+      await page.evaluate(() => document.documentElement.style.setProperty('--safe-b', '24px'));
+      await page.locator('.mn-head-acts .mn-act.primary').click();
+      const panel = page.locator('.mn-sheet');
+      const option = panel.getByRole('button', { name: 'Add Proxy Node' });
+      await expect.poll(() => panel.evaluate(sheet => parseFloat(getComputedStyle(sheet).borderBottomWidth))).toBe(24);
+      const lastInBounds = await panel.evaluate(sheet => {
+        sheet.scrollTop = sheet.scrollHeight;
+        const buttons = sheet.querySelectorAll('.mn-sheet-body button');
+        const last = buttons[buttons.length - 1];
+        return last !== undefined && last.getBoundingClientRect().bottom <= sheet.getBoundingClientRect().bottom - 24;
+      });
+      expect(lastInBounds).toBe(true);
+      await page.evaluate(() => document.documentElement.style.setProperty('--m-vv-occluded-bottom', '160px'));
+      await expect.poll(() => panel.evaluate(sheet => parseFloat(getComputedStyle(sheet).borderBottomWidth))).toBe(0);
+      await option.click();
+      expect(await page.getByRole('dialog', { name: 'Add Node' }).isVisible()).toBe(true);
+    } finally { await page.close(); }
+  });
   it('keeps the dark canvas while a dropdown backdrop is in flight and the viewport rotates', async () => {
     const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
     page.setDefaultTimeout(5000);
