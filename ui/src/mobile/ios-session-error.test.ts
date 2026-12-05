@@ -31,7 +31,9 @@ describe('iOS active system session guidance', () => {
     expect(writeErrorsFromProxyStatus({}, { ...unavailable, running: true }, t)).toEqual({});
     expect(writeErrorsFromProxyStatus({}, { ...unavailable, iosSystemVpn: 'ready' }, t)).toEqual({});
     expect(writeErrorsFromProxyStatus({}, { ...unavailable, errorCode: ProxyErrorCode.STARTUP_FAILED }, t))
-      .toEqual({ connect: 'mobileHome.actionFailedWithReason' });
+      .toEqual({ connect: 'errors.startupFailed' });
+    expect(writeErrorsFromProxyStatus({}, { ...unavailable, errorCode: undefined }, t))
+      .toEqual({ connect: 'errors.iosPreviousOperationUnconfirmed' });
   });
   it.each(['en-US', 'zh-CN', 'zh-TW', 'ru', 'fa'])('supplies %s system session, normal first-login and identity-retirement guidance', (locale) => {
     const text = JSON.parse(readFileSync(new URL(`../i18n/locales/${locale}.json`, import.meta.url), 'utf8'));

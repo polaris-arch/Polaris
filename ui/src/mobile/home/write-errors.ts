@@ -63,7 +63,9 @@ export function writeErrorsFromProxyStatus(
     return withWriteError(errors, 'connect', proxyErrorText({ errorCode }, (key) => t(key)));
   }
   if (status.iosSystemVpn === 'unavailable') {
-    const reason = status.error?.trim() ? writeFailureText(t, status.error) : t('errors.iosPreviousOperationUnconfirmed');
+    // The status message is native diagnostic text. Prefer actionable localized guidance.
+    const reason = proxyErrorReason({ errorCode }, (key) => t(key))
+      ?? t('errors.iosPreviousOperationUnconfirmed');
     return withWriteError(errors, 'connect', reason);
   }
   return errors;
