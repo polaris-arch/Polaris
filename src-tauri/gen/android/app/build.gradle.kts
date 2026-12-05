@@ -13,24 +13,32 @@ plugins {
 // Rust 侧 reqwest/rustls 在 Android 上的服务端证书校验器是
 // `rustls_platform_verifier::Verifier`，它把校验动作转交给 Kotlin 类
 // `org.rustls.platformverifier.CertificateVerifier`（经 ClassLoader 反射加载 + JNI 调用）。
-// 那个类**不在** crates.io 的 Rust 代码里，而是由 `rustls-platform-verifier-android` crate
-// 以预编译 `.aar` 随 crate 分发（上游的取舍见该 crate 的 lib.rs 文档：AGP 版本无法跨项目同步，
-// 源码分发不可行；Maven Central 又解决不了「aar 版本跟着 crate 版本走」）。
+// 那个类**不在** crates.io 的 Rust 代码里，而是上游预编译成 `.aar` 单独分发。
 //
 // 少了这一行的后果**不是编译失败**，而是运行期每次 TLS 握手都报证书错（`load_class` 抛
 // ClassNotFoundException → 校验器返 Err）—— 比 panic 更难查。Rust 侧 `src/android_tls.rs`
 // 的模块文档记着这条。
 //
-// 路径由 `cargo metadata` 反查而不是写死：crate 版本一变，maven 目录也跟着变，写死等于
-// 悄悄用回旧 aar 或直接找不到。下面的 `single()` 让「目录里不是恰好一个 aar」当场报错，
-// 而不是随便挑一个。
+// 分发形态（`rustls-platform-verifier-android` 0.2.0 起）：crate 里不再带 aar 与本地 Maven 仓，
+// aar 只发在上游 GitHub 的 `maven-archive` 分支（坐标 `org.rustls:rustls-platform-verifier`）。
+// 本仓的三道锁：
+//   ① 版本：由 `cargo metadata` 反查 `rustls-platform-verifier-android` 的版本（Cargo.lock 定死），
+//      aar 版本与 Rust 侧永远同号；不写死、不用 `latest.release`。
+//   ② 来源：下面的 `exclusiveContent` —— 该坐标**只**从那个仓库取，那个仓库也**只**供该坐标；
+//      仓库 URL 钉在 `maven-archive` 的一个提交上（2026-09-22「Bump Maven release to 0.2.0」），
+//      分支以后被改写也影响不到本构建。
+//   ③ 内容：`gradle/verification-metadata.xml` 钉 aar 与 pom 的 sha256。版本一升、哈希不在表里，
+//      Gradle 当场拒绝 —— 升版必须人工核对一次新 aar（尤其它带的 manifest）再登记。
 //
-// 为什么不用上游 README 的 `maven { url = ... }` + `implementation("rustls:...:latest.release")`：
-// 那条路要 `maven-metadata.xml` 才能解析 `latest.release`，而 crate 里带的是
-// `maven-metadata-local.xml`（mavenLocal 的形态）；固定版本号又把版本写死回来了。
-// 直接指 aar 文件与本文件已有的 `implementation(files("libs/libbox.aar"))` 同一形态。
+// 0.2.0 的 aar 自带一份库 manifest，会被 AGP 合并进本应用：`INTERNET`（本仓已有，合并后仍一条）、
+// 以及 `<application android:networkSecurityConfig="@xml/network_security_config">` —— 全局禁明文，
+// 只对 CCADB 登记的 CA 吊销列表（CRL）主机放开 HTTP。成因：Let's Encrypt 等 CA 的证书已不带 OCSP
+// 地址，Android 的吊销检查只能回落去抓 CRL，而 CRL 按惯例走 http://；抓不到时上游 Kotlin 校验器把它
+// 报成「证书已吊销」，所有 Let's Encrypt 站点的 HTTPS 全挂。注意 Android 7+ 上一旦有
+// networkSecurityConfig，`android:usesCleartextTraffic` 即被忽略（debug 的放行见
+// `src/debug/res/xml/network_security_config.xml`）。
 @Suppress("UnstableApiUsage")
-fun rustlsPlatformVerifierAar(): File {
+fun rustlsPlatformVerifierVersion(): String {
     // rootDir = gen/android ⇒ 上跳三层是 workspace 根（与本文件底部 `rust { rootDirRel }` 同一基准）。
     val workspaceManifest = File(project.rootDir, "../../../Cargo.toml").canonicalFile
     val metadata = providers.exec {
@@ -40,20 +48,32 @@ fun rustlsPlatformVerifierAar(): File {
     @Suppress("UNCHECKED_CAST")
     val packages = groovy.json.JsonSlurper().parseText(metadata)
         .let { it as Map<String, Any> }["packages"] as List<Map<String, Any>>
-    val manifestPath = packages
-        .firstOrNull { it["name"] == "rustls-platform-verifier-android" }
-        ?.get("manifest_path") as String?
-        ?: throw GradleException(
-            "cargo metadata 里没有 rustls-platform-verifier-android —— " +
+    val versions = packages
+        .filter { it["name"] == "rustls-platform-verifier-android" }
+        .map { it["version"] as String }
+    if (versions.size != 1) {
+        throw GradleException(
+            "cargo metadata 里 rustls-platform-verifier-android 应恰好一个版本，实得 $versions —— " +
                 "它本该由 reqwest 的 rustls-no-provider feature 传递引入，" +
                 "见 src-tauri/src/android_tls.rs 模块文档",
         )
-    val mavenDir = File(File(manifestPath).parentFile, "maven")
-    val aars = mavenDir.walkTopDown().filter { it.isFile && it.extension == "aar" }.toList()
-    if (aars.size != 1) {
-        throw GradleException("期望 $mavenDir 下恰好一个 .aar，实得 ${aars.size}: $aars")
     }
-    return aars.single()
+    return versions.single()
+}
+
+repositories {
+    exclusiveContent {
+        forRepository {
+            maven {
+                name = "rustlsPlatformVerifierArchive"
+                url = uri(
+                    "https://raw.githubusercontent.com/rustls/rustls-platform-verifier/" +
+                        "1aa691352a5e0c215210dfc9a3c2f2078639dc91/android-release-support/maven/",
+                )
+            }
+        }
+        filter { includeModule("org.rustls", "rustls-platform-verifier") }
+    }
 }
 
 val tauriProperties = Properties().apply {
@@ -261,8 +281,8 @@ dependencies {
     // 由 node scripts/mobile-core/producer.mjs android 按 scripts/mobile-core/source-contract.json 现场构建。
     // aar 本体 112 MiB，不入库（gitignore 在 app/.gitignore）。
     implementation(files("libs/libbox.aar"))
-    // rustls-platform-verifier 的 Kotlin 校验器（见上方 rustlsPlatformVerifierAar 注释）。
-    implementation(files(rustlsPlatformVerifierAar()))
+    // rustls-platform-verifier 的 Kotlin 校验器（见上方 rustlsPlatformVerifierVersion 注释）。
+    implementation("org.rustls:rustls-platform-verifier:${rustlsPlatformVerifierVersion()}@aar")
     implementation("androidx.webkit:webkit:1.14.0")
     implementation("androidx.appcompat:appcompat:1.7.1")
     implementation("androidx.activity:activity-ktx:1.10.1")

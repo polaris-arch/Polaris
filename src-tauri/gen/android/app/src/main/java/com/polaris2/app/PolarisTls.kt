@@ -35,8 +35,8 @@ import android.content.Context
  * # 另外半边：Kotlin 校验器实现来自 AAR
  *
  * 真正做校验的 `org.rustls.platformverifier.CertificateVerifier` 由
- * `rustls-platform-verifier-android` crate 以 `.aar` 分发，装配见
- * `gen/android/app/build.gradle.kts` 的 `rustlsPlatformVerifierAar()`。
+ * 上游以 `.aar` 单独分发（版本与 `rustls-platform-verifier-android` crate 同号），装配见
+ * `gen/android/app/build.gradle.kts` 的 `rustlsPlatformVerifierVersion()`。
  * 少了它，症状会从 panic 变成「每次握手都报证书错」—— 一样不能用，还更难查。
  */
 object PolarisTls {

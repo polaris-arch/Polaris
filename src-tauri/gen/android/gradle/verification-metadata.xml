@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- 只钉一个坐标：org.rustls:rustls-platform-verifier（rustls-platform-verifier 的 Kotlin 半边）。
+     它是本工程唯一一个不走 google() / mavenCentral() 的依赖，来源是上游 GitHub 仓库的 raw 文件，
+     见 app/build.gradle.kts 的 rustlsPlatformVerifierVersion() 注释。其余 group 一律 trust（维持原状）。
+     哈希取证（2026-12-05）：maven-archive@1aa691352a5e0c215210dfc9a3c2f2078639dc91 下载，
+     sha1 与同目录 .sha1 一致；该提交下的 0.1.1 aar 与 crates.io 上 rustls-platform-verifier-android 0.1.1
+     随 crate 附带的 aar 逐字节相同（sha256 667292ca…30fd）。
+     升版流程：Cargo.lock 里 rustls-platform-verifier-android 换版本 ⇒ 本表缺条目 ⇒ Gradle 拒绝解析；
+     核对新 aar 的 AndroidManifest.xml / res / classes.jar 后再登记新版本的 sha256。 -->
+<verification-metadata xmlns="https://schema.gradle.org/dependency-verification" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="https://schema.gradle.org/dependency-verification https://schema.gradle.org/dependency-verification/dependency-verification-1.3.xsd">
+   <configuration>
+      <verify-metadata>true</verify-metadata>
+      <verify-signatures>false</verify-signatures>
+      <trusted-artifacts>
+         <trust group="^(?!org[.]rustls$).*$" regex="true"/>
+      </trusted-artifacts>
+   </configuration>
+   <components>
+      <component group="org.rustls" name="rustls-platform-verifier" version="0.2.0">
+         <artifact name="rustls-platform-verifier-0.2.0.aar">
+            <sha256 value="aa021794230fbc2f0be355999e2cf67398dd563de066a2e17001ffbd0b69101b" origin="maven-archive@1aa69135, checked 2026-12-05"/>
+         </artifact>
+         <artifact name="rustls-platform-verifier-0.2.0.pom">
+            <sha256 value="78dcb69a1a20e91e72017de9a67104bba1874a7ecc8e6dcdfb2fe1a85de6b362" origin="maven-archive@1aa69135, checked 2026-12-05"/>
+         </artifact>
+      </component>
+   </components>
+</verification-metadata>

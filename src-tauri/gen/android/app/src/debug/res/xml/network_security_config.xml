@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 只进 debug 变体：同名覆盖 rustls-platform-verifier-android 0.2.0 aar 里的
+     res/xml/network_security_config.xml（库 manifest 把它挂到了 <application> 上）。
+     Android 7+ 上有了 networkSecurityConfig，usesCleartextTraffic 即被忽略；本文件让 debug 维持
+     原来 build.gradle.kts 里 usesCleartextTraffic=true 的语义（全局允许明文，CRL 抓取自然也允许）。
+     release 不覆盖，用库自带那份：全局禁明文，只放开 CA 的 CRL 主机。 -->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="true" />
+</network-security-config>

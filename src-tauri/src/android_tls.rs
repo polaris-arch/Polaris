@@ -67,9 +67,9 @@
 //! ## Kotlin 侧还需要一个 AAR
 //!
 //! 校验动作本体在 `org.rustls.platformverifier.CertificateVerifier`（Kotlin），由
-//! `rustls-platform-verifier-android` crate 以 `.aar` 形态随 crate 分发。**只做本文件这半边
+//! 上游以 `.aar` 单独分发（版本与 `rustls-platform-verifier-android` crate 同号）。**只做本文件这半边
 //! 而不装 AAR，症状会从「panic」变成「每次握手都报证书错」——一样不能用，还更难查**。
-//! 装配在 `gen/android/app/build.gradle.kts`（`rustlsPlatformVerifierAar()`），
+//! 装配在 `gen/android/app/build.gradle.kts`（`rustlsPlatformVerifierVersion()`），
 //! R8 的 keep 规则在 `gen/android/app/proguard-rules.pro`。
 //!
 //! # 判据

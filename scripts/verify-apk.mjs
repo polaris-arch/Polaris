@@ -308,7 +308,7 @@ export const REQUIRED_ELF_SECTIONS = Object.freeze(['.text', '.dynamic', '.dynsy
  * `'self'` = 本仓 `AndroidManifest.xml` 自己写的；其余取值 = 注入它的那个库的坐标。
  */
 export const APK_PERMISSION_REGISTRY = Object.freeze([
-  { name: 'android.permission.INTERNET', from: 'self', why: '内核出站与所有 HTTPS（订阅拉取、更新检查、测速）。没有它这个应用不存在。' },
+  { name: 'android.permission.INTERNET', from: 'self', why: '内核出站与所有 HTTPS（订阅拉取、更新检查、测速）。没有它这个应用不存在。org.rustls:rustls-platform-verifier:0.2.0 的库 manifest 也注入同一条（合并后仍是一条）；它同时带进 networkSecurityConfig，只对 CA 的 CRL 主机放开明文，见 app/build.gradle.kts 的 rustlsPlatformVerifierVersion() 注释。' },
   { name: 'android.permission.FOREGROUND_SERVICE', from: 'self', why: '隧道由 PolarisVpnService（前台服务）承载；Android 8+ 上缺它 startForegroundService 抛 SecurityException。' },
   { name: 'android.permission.FOREGROUND_SERVICE_SYSTEM_EXEMPTED', from: 'self', why: 'Android 14+ 要求前台服务声明类型化权限；VPN 是 systemExempted 的合法用例。缺它在 14+ 上起前台服务即抛。' },
   { name: 'android.permission.POST_NOTIFICATIONS', from: 'self', why: '前台服务的常驻通知在 Android 13+ 需要运行期授权；那条通知是用户唯一能看见「隧道在跑」的地方。' },

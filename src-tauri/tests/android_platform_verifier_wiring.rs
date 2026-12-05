@@ -54,10 +54,10 @@ const MANIFEST: &str = "src-tauri/gen/android/app/src/main/AndroidManifest.xml";
 /// # 为什么是一条登记，而不是从某个仓内文件提取
 ///
 /// 这个名字的真值住在两处，都不在本仓：
-///   · `rustls-platform-verifier-0.7.0/src/verification/android.rs:20` ——
+///   · `rustls-platform-verifier-0.7.1/src/verification/android.rs:20` ——
 ///     `CachedClass::new(jni_str!("org.rustls.platformverifier.CertificateVerifier"))`；
-///   · 随 `rustls-platform-verifier-android` crate 分发的那份 `.aar` —— `classes.jar` 里
-///     恰好四个类，`org/rustls/platformverifier/CertificateVerifier.class` 是其一。
+///   · 上游 `maven-archive` 分发的那份 `.aar`（0.2.0）—— `classes.jar` 里
+///     恰好三个类，`org/rustls/platformverifier/CertificateVerifier.class` 是其一。
 /// 两处都是 cargo registry 里的第三方内容：Android 侧依赖不进 Linux 主机的编译取材面，
 /// 裸 checkout 上不保证在场，去提取它只会把本门变成一条会随机缺席的假门。
 /// 故登记在这里并写清取证来源（2026-09-05 本机实测）。
@@ -402,20 +402,22 @@ fn the_kotlin_verifier_aar_and_keep_rules_are_wired() {
         "implementation(files(\"libs/libbox.aar\"))",
     ));
     assert!(
-        gradle.contains("fun rustlsPlatformVerifierAar()"),
-        "{GRADLE_APP}：没有 `rustlsPlatformVerifierAar()` —— \
+        gradle.contains("fun rustlsPlatformVerifierVersion()"),
+        "{GRADLE_APP}：没有 `rustlsPlatformVerifierVersion()` —— \
          `org.rustls.platformverifier.CertificateVerifier` 不在包里，\
          Rust 侧 `load_class` 会抛 ClassNotFoundException，每次 TLS 握手都返证书错。"
     );
     assert!(
-        gradle.contains("implementation(files(rustlsPlatformVerifierAar()))"),
-        "{GRADLE_APP}：`rustlsPlatformVerifierAar()` 定义了却没有被 `dependencies` 消费 —— \
+        gradle.contains(
+            "implementation(\"org.rustls:rustls-platform-verifier:${rustlsPlatformVerifierVersion()}@aar\")"
+        ),
+        "{GRADLE_APP}：`rustlsPlatformVerifierVersion()` 定义了却没有被 `dependencies` 消费 —— \
          这正是「机制有门、接线没门」的同一个形状。"
     );
     assert!(
         gradle.contains("rustls-platform-verifier-android"),
-        "{GRADLE_APP}：AAR 的定位没有走 `cargo metadata` 里那个包名 —— \
-         写死路径会在 crate 升版后悄悄用回旧 aar。"
+        "{GRADLE_APP}：AAR 的版本没有走 `cargo metadata` 里那个包名 —— \
+         写死版本会在 crate 升版后悄悄用回旧 aar。"
     );
 
     let keeps = strip_hash_comments(&polaris_source_probe::expect_marker(
