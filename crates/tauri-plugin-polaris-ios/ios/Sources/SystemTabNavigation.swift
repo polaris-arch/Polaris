@@ -107,10 +107,19 @@ private final class SheetBackdropTabBarController: UITabBarController {
         repaintBackdrop()
     }
 
+    func canvasColor(for webview: WKWebView) -> UIColor {
+        let traits = overrideUserInterfaceStyle == .unspecified
+            ? traitCollection : UITraitCollection(userInterfaceStyle: overrideUserInterfaceStyle)
+        return (webview.themeColor ?? .systemBackground).resolvedColor(with: traits)
+    }
+
     func repaintBackdrop() {
         guard let view = viewIfLoaded, let webview else { return }
         if footerLayer.superlayer == nil { view.layer.insertSublayer(footerLayer, at: 0) }
-        view.backgroundColor = sheet.map { Self.color($0.dimmed) } ?? webview.themeColor ?? .systemBackground
+        let background = sheet.map { Self.color($0.dimmed) } ?? canvasColor(for: webview)
+        if view.backgroundColor != background {
+            UIView.performWithoutAnimation { view.backgroundColor = background }
+        }
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         defer { CATransaction.commit() }
@@ -217,6 +226,7 @@ final class SystemTabNavigation: NSObject, UITabBarControllerDelegate {
                 return navigation
             }
         }
+        controller.overrideUserInterfaceStyle = snapshot.uiTheme.interfaceStyle
         controller.setTabBarHidden(!snapshot.visible, animated: false)
         root.addChild(controller)
         let tabView = controller.view
@@ -225,12 +235,14 @@ final class SystemTabNavigation: NSObject, UITabBarControllerDelegate {
             controller.removeFromParent()
             return nil
         }
-        // The page publishes its canvas color because the transparent WebView may report the launch color as its under-page background.
-        controller.setBackdrop(nil, for: webview)
+        // Seed the transition surfaces before inserting the native host.
+        paintTransitionCanvas(webview)
+        controller.setBackdrop(snapshot.sheetBackdrop, for: webview)
         backgroundObservation = webview.observe(\.themeColor, options: .new) { [weak self] _, _ in
-            DispatchQueue.main.async { [weak self] in
-                guard let self, self.managed else { return }
-                self.controller.repaintBackdrop()
+            if Thread.isMainThread {
+                MainActor.assumeIsolated { self?.refreshTransitionCanvas() }
+            } else {
+                DispatchQueue.main.async { [weak self] in self?.refreshTransitionCanvas() }
             }
         }
         tabView.translatesAutoresizingMaskIntoConstraints = false
@@ -254,11 +266,15 @@ final class SystemTabNavigation: NSObject, UITabBarControllerDelegate {
         applyingSnapshot = true
         defer { applyingSnapshot = false }
 
-        // A hidden bar can keep hosting the WKWebView after Web navigation returns.
-        let style = snapshot.visible || snapshot.pageAction != nil ? snapshot.uiTheme.interfaceStyle : .unspecified
+        // Hiding the bar for a sheet is not a theme change. Keep the canvas
+        // dark even before the WebView sends the sheet paint or rotates.
+        let style = snapshot.uiTheme.interfaceStyle
         if controller.overrideUserInterfaceStyle != style {
             controller.overrideUserInterfaceStyle = style
         }
+        paintTransitionCanvas(webview)
+        controller.setBackdrop(snapshot.visible ? nil : snapshot.sheetBackdrop, for: webview)
+
         let orderedTabs = snapshot.items.compactMap { item -> UITab? in
             guard let tab = byID[item.id] else { return nil }
             if tab.title != item.title { tab.title = item.title }
@@ -305,9 +321,29 @@ final class SystemTabNavigation: NSObject, UITabBarControllerDelegate {
         rootView.layoutIfNeeded()
         managed = webview.window === window && webview.superview === pageView &&
             controller.isTabBarHidden == !snapshot.visible && !guide.layoutFrame.isEmpty
-        controller.setBackdrop(managed ? snapshot.sheetBackdrop : nil, for: webview)
+        controller.repaintBackdrop()
         placePageAction(managed ? snapshot.pageAction : nil, for: page, in: navigation)
         return managed
+    }
+
+    private func refreshTransitionCanvas() {
+        guard managed, hasRoot, let webview else { return }
+        paintTransitionCanvas(webview)
+        controller.repaintBackdrop()
+    }
+
+    private func paintTransitionCanvas(_ webview: WKWebView) {
+        let color = controller.canvasColor(for: webview)
+        // The same opaque canvas covers each surface UIKit or WebKit can
+        // expose between layout passes. Do not put the sheet's dim on these
+        // layers: the WebView already draws its own scrim over this base.
+        let surfaces: [UIView?] = [window, rootView, webview, webview.scrollView]
+        UIView.performWithoutAnimation {
+            for surface in surfaces {
+                if let surface, surface.backgroundColor != color { surface.backgroundColor = color }
+            }
+            if webview.underPageBackgroundColor != color { webview.underPageBackgroundColor = color }
+        }
     }
 
     private var hasRoot: Bool {

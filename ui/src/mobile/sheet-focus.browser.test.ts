@@ -126,6 +126,9 @@ function NativeTabsFixture() {
       ? <SettingsHeader title="Settings fixture" onBack={onBack} backLabel={t('mobileSettings.back')} pageLayer={pageLayer} pageId={pushed}/>
       : <button onClick={onBack}>Back from detail</button>)}
     <button onClick={()=>setDialog(true)}>Open tab-blocking form</button>
+    {location.search.includes('delayed-backdrop') && <MobileSelect aria-label="Theme test choice" value="32" onChange={()=>{}}>
+      {options.map(option=><option key={option.id} value={option.id}>{option.label}</option>)}
+    </MobileSelect>}
     <button onClick={()=>setLocked(value=>!value)}>{locked ? 'Unlock fixture' : 'Lock fixture'}</button>
    </section>}
   </MobileShell>
@@ -147,12 +150,16 @@ if(location.search.includes('native-tabs')){
  document.documentElement.dataset.theme=location.search.includes('android-theme')?'light':'dark';
  let sequence=0;
  let failures=0;
+ let heldReply;
+ let holdNextBackdrop=false;
  let callback=0;
  const documentId=crypto.randomUUID();
  const calls=[];
  window.__nativeTabs={
   calls,
   failNext(count){failures=count;},
+  holdBackdrop(){holdNextBackdrop=true;},
+  releaseBackdrop(){heldReply?.();},
   viewport(keyboard, identified=true, layout={}){window.__polarisIosViewport={sequence:++sequence,documentId:identified ? documentId : undefined,value:{
    width:390,height:844,keyboardVisibleBottom:keyboard ? 540 : 844,verticalBarSide:'unspecified',reservedRegions:[],
    isPad:false,horizontalSizeClass:'compact',verticalSizeClass:'regular',...layout,
@@ -171,6 +178,10 @@ if(location.search.includes('native-tabs')){
   if(command!=='mobile_set_tab_navigation')return Promise.resolve({success:true});
   calls.push({...args,webButtons:document.querySelectorAll('.m-nav button').length});
   if(failures>0){failures--;return Promise.reject(new Error('Tabs transport unavailable'));}
+  if(args.sheetBackdrop&&holdNextBackdrop){
+   holdNextBackdrop=false;
+   return new Promise(resolve=>{heldReply=()=>{heldReply=undefined;resolve({success:true,data:{managed:true}});};});
+  }
   return Promise.resolve({success:true,data:{managed:!location.search.includes('unsupported')}});
  }};
  root.render(<StrictMode><NativeTabsFixture/></StrictMode>);
@@ -1118,6 +1129,55 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('shared sheet focus in
       expect(await active.textContent()).toBe('home');
     } finally { await page.close(); }
   }, 30_000);
+  it('keeps the dark canvas while a dropdown backdrop is in flight and the viewport rotates', async () => {
+    const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
+    page.setDefaultTimeout(5000);
+    try {
+      await page.goto(origin + '/__sheet-focus?native-tabs&delayed-backdrop');
+      const trigger = page.getByRole('combobox', { name: 'Theme test choice' });
+      await trigger.waitFor();
+      await page.evaluate(() => {
+        (window as any).__nativeTabs.theme('dark');
+        (window as any).__nativeTabs.viewport(false);
+      });
+      await page.waitForFunction(() => {
+        const state = (window as any).__nativeTabs.calls.at(-1);
+        return state?.visible && state.uiTheme === 'dark';
+      });
+      const canvas = () => page.locator('meta[name="theme-color"]').getAttribute('content');
+      const settled = await canvas();
+      expect(settled).toMatch(/^rgb/);
+      await page.evaluate(() => (window as any).__nativeTabs.holdBackdrop());
+      await trigger.click();
+      await page.waitForFunction(() => {
+        const state = (window as any).__nativeTabs.calls.at(-1);
+        return state?.sheetBackdrop && !state.visible && state.uiTheme === 'dark';
+      });
+      await page.setViewportSize({ width: 844, height: 390 });
+      await page.evaluate(() => (window as any).__nativeTabs.viewport(false, true, { width: 844, height: 390, keyboardVisibleBottom: 390 }));
+      await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+      expect(await canvas()).toBe(settled);
+      expect(await page.locator('.m-select-panel').isVisible()).toBe(true);
+      await page.evaluate(() => (window as any).__nativeTabs.releaseBackdrop());
+      await page.waitForFunction(() => {
+        const state = (window as any).__nativeTabs.calls.at(-1);
+        const footer = state?.sheetBackdrop?.footer;
+        return state?.uiTheme === 'dark' && footer?.left > 0 && footer.right < 1;
+      });
+      await page.keyboard.press('Escape');
+      await page.waitForFunction(() => {
+        const state = (window as any).__nativeTabs.calls.at(-1);
+        return state?.visible && state.uiTheme === 'dark' && !state.sheetBackdrop;
+      });
+      expect(await canvas()).toBe(settled);
+      await page.evaluate(() => (window as any).__nativeTabs.unmount());
+      await page.waitForFunction(() => {
+        const state = (window as any).__nativeTabs.calls.at(-1);
+        return !state?.visible && state?.uiTheme === 'dark' && !state.sheetBackdrop;
+      });
+    } finally { await page.close(); }
+  }, 20_000);
+
   it('extends a landscape sheet only across its own width, above a separate full-window dimmed canvas', async () => {
     const page = await browser.newPage({ viewport: { width: 844, height: 390 } });
     try {

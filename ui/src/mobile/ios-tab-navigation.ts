@@ -371,8 +371,8 @@ export function useIosTabNavigation(
   const [dialogOpen, setDialogOpen] = useState(false);
   const [sheetBackdrop, setSheetBackdrop] = useState<IosSheetBackdrop>();
   const pageAction = useIosPageAction(locked, owner === 'native', selected, setDialogOpen, setSheetBackdrop);
-  const desired = useRef({ items, selected, visible, select });
-  desired.current = { items, selected, visible, select };
+  const desired = useRef({ items, selected, visible, select, uiTheme });
+  desired.current = { items, selected, visible, select, uiTheme };
   const started = useRef<string | null>(null);
   const lost = useRef(false);
   const acceptsIntent = useRef(false);
@@ -402,10 +402,10 @@ export function useIosTabNavigation(
       window.removeEventListener(UNAVAILABLE, onUnavailable);
       const documentId = started.current;
       if (!documentId || lost.current) return;
-      const { items, selected } = desired.current;
+      const { items, selected, uiTheme } = desired.current;
       pending.current = pending.current.then(async () => {
         if (currentDocumentId() !== documentId) return;
-        await appApi.setTabNavigation({ documentId, items, selected, visible: false, uiTheme: 'system' }).catch(() => {});
+        await appApi.setTabNavigation({ documentId, items, selected, visible: false, uiTheme: uiTheme ?? 'system' }).catch(() => {});
       });
     };
   }, []);
