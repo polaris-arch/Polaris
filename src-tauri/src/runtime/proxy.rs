@@ -1776,7 +1776,7 @@ pub struct ProxyRuntime {
     /// 紧邻的 `linux_resolved_controller` 负责。
     /// `set_dns`/`restore_dns` 是 `&mut self` 同步 API（mac 会 exec `networksetup`/`scutil`），故 `Mutex` 护、
     /// async 里经 `spawn_blocking` 持锁调用、绝不跨 await。接管/恢复经 [`Self::set_system_dns_locked`] /
-    /// [`Self::restore_system_dns_locked`]，由 TUN 起核/停核生命周期驱动（marker 单一真值）。
+    /// [`Self::restore_system_dns_confirmed`]，由 TUN 起核/停核生命周期驱动（marker 单一真值）。
     ///
     /// **真机门**：真正的 mac `networksetup` 与 Linux helper→`resolvectl` 都触碰宿主 DNS，只能在明确
     /// 授权后真机验证；普通 gate 只跑 mock/只读检查。

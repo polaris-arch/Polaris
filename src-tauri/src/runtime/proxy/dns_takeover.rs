@@ -1015,16 +1015,6 @@ impl ProxyRuntime {
     }
 
     /// C7：系统 DNS 还原的同步核（持锁 → `restore_dns` → 报告 marker 是否已清）。
-    pub(crate) fn restore_system_dns_locked(&self) -> bool {
-        match self.restore_system_dns_confirmed_locked() {
-            Ok(()) => true,
-            Err(error) => {
-                log::error!("系统 DNS 恢复未确认: {error}");
-                false
-            }
-        }
-    }
-
     fn restore_system_dns_confirmed_locked(&self) -> Result<(), String> {
         #[cfg(test)]
         {
@@ -1146,17 +1136,10 @@ impl ProxyRuntime {
     }
 
     pub(super) async fn restore_system_dns_checked(self: &Arc<Self>) -> bool {
-        let this = Arc::clone(self);
-        let blocking_lease = self.config.retain_active_legacy_start_lease();
-        match tokio::task::spawn_blocking(move || {
-            let _blocking_lease = blocking_lease;
-            this.restore_system_dns_locked()
-        })
-        .await
-        {
-            Ok(restored) => restored,
+        match self.restore_system_dns_confirmed().await {
+            Ok(()) => true,
             Err(error) => {
-                log::error!("系统 DNS 还原 spawn_blocking join 失败: {error}");
+                log::error!("系统 DNS 恢复未确认: {error}");
                 false
             }
         }
