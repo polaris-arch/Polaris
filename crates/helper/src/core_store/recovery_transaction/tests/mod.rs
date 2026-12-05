@@ -1359,9 +1359,14 @@ mod filesystem {
             assert_eq!(fs::read(audit.join("plan")).unwrap(), plan);
             drop(failure);
             assert_eq!(reopened(&f).gc(&[]).unwrap(), vec![f.selected.clone()]);
-            assert!(audit.is_dir());
+            assert!(!audit.exists());
             assert!(!version_path(&f.store, &f.selected).exists());
-            assert_eq!(lease_identity(&f), lease);
+            assert!(!f
+                .store
+                .root
+                .join("leases")
+                .join(format!("{}.lock", f.selected.as_str()))
+                .exists());
         }
     }
 
@@ -1418,8 +1423,14 @@ mod filesystem {
                 reopened(&f).retain_only(&newer).unwrap(),
                 vec![f.selected.clone()]
             );
-            assert!(audit.is_dir());
+            assert!(!audit.exists());
             assert!(!manifest_path(&f.store, &f.selected).exists());
+            assert!(!f
+                .store
+                .root
+                .join("leases")
+                .join(format!("{}.lock", f.selected.as_str()))
+                .exists());
         }
     }
 
@@ -1520,7 +1531,9 @@ mod filesystem {
             .identity_at(&version_path(&f.store, &f.selected), true)
             .unwrap();
         assert_ne!(current, first_plan.candidate.identity);
-        assert_eq!(archived_names(&f.store).unwrap().len(), 2);
+        // The first audit replayed (and was forgotten) before the second repair.
+        assert!(!first.exists());
+        assert_eq!(archived_names(&f.store).unwrap().len(), 1);
         assert_eq!(
             reopened(&f)
                 .install(
@@ -1532,7 +1545,7 @@ mod filesystem {
                 .unwrap(),
             super::super::super::InstallOutcome::AlreadyPresent
         );
-        assert!(first.join("plan").exists());
+        assert!(archived_names(&f.store).unwrap().is_empty());
         f.assert_active();
     }
 }

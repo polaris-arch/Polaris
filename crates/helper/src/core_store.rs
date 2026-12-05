@@ -659,6 +659,7 @@ impl CoreStore {
         // Never manufacture a replacement lock for an old or journaled object.
         let lease = self.lease_file(id)?;
         acquire_lock(&lease, LockRole::RepairExclusive)?;
+        recovery_transaction::lease_named(self, id, &lease)?;
         #[cfg(windows)]
         let _execution = self.execution_maintenance_guard(id)?;
         self.resume_under_lease(id, mutation, &lease)
@@ -703,6 +704,7 @@ impl CoreStore {
         };
         let lease = self.lease_file(id).map_err(store_admission_failure)?;
         acquire_lock(&lease, LockRole::StartShared).map_err(store_admission_failure)?;
+        recovery_transaction::lease_named(self, id, &lease).map_err(store_admission_failure)?;
         // Recheck after taking the lease: a different process may have repaired
         // the namespace between the diagnostic read and this Start request.
         if cached.manifest.id != id.as_str()
@@ -929,6 +931,7 @@ impl CoreStore {
     fn verify_objects(&self, id: &CoreId, hash: bool) -> io::Result<VerifiedCore> {
         let lease = self.lease_file(id)?;
         acquire_lock(&lease, LockRole::StartShared)?;
+        recovery_transaction::lease_named(self, id, &lease)?;
         self.verify_objects_under_lease(id, hash, lease)
     }
     // Only internal callers already holding this exact occupancy lease use it;
@@ -1185,6 +1188,7 @@ impl CoreStore {
                     LockRole::OrphanExclusive
                 },
             )?;
+            recovery_transaction::lease_named(self, &id, &lease)?;
             Some(lease)
         } else {
             None
@@ -1388,6 +1392,7 @@ impl CoreStore {
             if !optional_lock_result(&lease, LockRole::GcExclusive, lease.try_lock())? {
                 continue;
             }
+            recovery_transaction::lease_named(self, &id, &lease)?;
             #[cfg(windows)]
             let _execution = match self.execution_maintenance_guard(&id) {
                 Ok(guard) => guard,
@@ -1396,6 +1401,7 @@ impl CoreStore {
             };
             self.finish_retirement_barriers(&id, &mutation, &lease)?;
             self.trash_version(&id, &entry.path())?;
+            recovery_transaction::remove_lease(self, &id, &mutation, &lease)?;
             removed.push(id);
         }
         Ok(removed)
@@ -1424,15 +1430,44 @@ impl CoreStore {
                 continue;
             }
             self.owner.check(&entry.path())?;
-            manifests.push((id, entry.path()));
+            manifests.push((id, Some(entry.path())));
         }
         manifests.sort();
+        // Then sweep leases that older or interrupted retirements left without
+        // any object, and replay (thereby forget) completed audits of kept ids.
+        // Orphan versions keep their lease for GC.
+        for entry in fs::read_dir(self.root.join("leases"))? {
+            let Some(id) = entry?
+                .file_name()
+                .to_str()
+                .and_then(|name| name.strip_suffix(".lock"))
+                .and_then(|name| CoreId::parse(name).ok())
+            else {
+                continue;
+            };
+            if keep.contains(&id) {
+                if !recovery_transaction::has_records(self, &id)? {
+                    continue;
+                }
+            } else if object_present(&self.root.join("versions").join(id.as_str()))?
+                || object_present(
+                    &self
+                        .root
+                        .join("manifests")
+                        .join(format!("{}.json", id.as_str())),
+                )?
+            {
+                continue;
+            }
+            manifests.push((id, None));
+        }
         let mut removed = Vec::new();
         for (id, manifest) in manifests {
             let lease = self.lease_file(&id)?;
             if !optional_lock_result(&lease, LockRole::RetainExclusive, lease.try_lock())? {
                 continue;
             }
+            recovery_transaction::lease_named(self, &id, &lease)?;
             #[cfg(windows)]
             let _execution = match self.execution_maintenance_guard(&id) {
                 Ok(guard) => guard,
@@ -1440,13 +1475,19 @@ impl CoreStore {
                 Err(e) => return Err(e),
             };
             self.finish_retirement_barriers(&id, &mutation, &lease)?;
-            // Removing the manifest first makes an interrupted cleanup ineligible
-            // to start. GC can finish that orphan on a later administrative run.
-            fs::remove_file(manifest)?;
-            let version = self.root.join("versions").join(id.as_str());
-            self.owner.check(&version)?;
-            self.trash_version(&id, &version)?;
-            removed.push(id);
+            if keep.contains(&id) {
+                continue;
+            }
+            if let Some(manifest) = manifest {
+                // Removing the manifest first makes an interrupted cleanup ineligible
+                // to start. GC can finish that orphan on a later administrative run.
+                fs::remove_file(manifest)?;
+                let version = self.root.join("versions").join(id.as_str());
+                self.owner.check(&version)?;
+                self.trash_version(&id, &version)?;
+                removed.push(id.clone());
+            }
+            recovery_transaction::remove_lease(self, &id, &mutation, &lease)?;
         }
         Ok(removed)
     }

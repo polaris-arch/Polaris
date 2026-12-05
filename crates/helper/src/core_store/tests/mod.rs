@@ -833,6 +833,7 @@ fn busy_lease_fixture_body(nonce: &str) {
         fs::read_dir(root.path().join("versions")).unwrap().count(),
         5
     );
+    assert_eq!(fs::read_dir(root.path().join("leases")).unwrap().count(), 5);
     drop(inherited_leases);
     eprintln!("busy-lease stage=retire-after-drop held_leases=0");
     lock_diagnostics::lease_stage_origin(
@@ -855,6 +856,103 @@ fn busy_lease_fixture_body(nonce: &str) {
         fs::read_dir(root.path().join("versions")).unwrap().count(),
         0
     );
+    assert_eq!(fs::read_dir(root.path().join("leases")).unwrap().count(), 0);
+}
+
+#[test]
+fn retention_sweeps_bare_leases_and_retired_ids_reinstall() {
+    use std::os::unix::fs::OpenOptionsExt;
+    // Isolated: a concurrent test's fork could inherit an install lease lock.
+    let Some(_fixture) = exact_fixture_scope(
+        module_path!(),
+        "retention_sweeps_bare_leases_and_retired_ids_reinstall",
+    ) else {
+        return;
+    };
+    let (_root, store, uid) = store();
+    let (kept_source, kept) = fixture("1.0.0");
+    let (bare_source, bare) = fixture("2.0.0");
+    let kept_id = CoreId::parse(&kept.id).unwrap();
+    let bare_id = CoreId::parse(&bare.id).unwrap();
+    store
+        .install(&kept, kept_source.path(), Some(uid), None)
+        .unwrap();
+    let lease = |id: &CoreId| {
+        store
+            .root
+            .join("leases")
+            .join(format!("{}.lock", id.as_str()))
+    };
+    // A lease left behind by a retirement before leases were removed.
+    OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .mode(0o600)
+        .open(lease(&bare_id))
+        .unwrap();
+    assert!(store
+        .retain_only(std::slice::from_ref(&kept_id))
+        .unwrap()
+        .is_empty());
+    assert!(!lease(&bare_id).exists());
+    assert!(lease(&kept_id).is_file());
+    // Retirement removes the lease too; both ids then install fresh again.
+    assert_eq!(
+        store
+            .install(&bare, bare_source.path(), Some(uid), None)
+            .unwrap(),
+        InstallOutcome::Installed
+    );
+    assert_eq!(
+        store.retain_only(std::slice::from_ref(&bare_id)).unwrap(),
+        vec![kept_id.clone()]
+    );
+    assert!(!lease(&kept_id).exists());
+    assert_eq!(
+        store
+            .install(&kept, kept_source.path(), Some(uid), None)
+            .unwrap(),
+        InstallOutcome::Installed
+    );
+    assert_eq!(fs::read_dir(store.root.join(".trash")).unwrap().count(), 0);
+}
+
+#[test]
+fn lease_lock_on_a_removed_or_replaced_name_is_absent() {
+    use std::os::unix::fs::OpenOptionsExt;
+    // Isolated: a concurrent test's fork could inherit an install lease lock.
+    let Some(_fixture) = exact_fixture_scope(
+        module_path!(),
+        "lease_lock_on_a_removed_or_replaced_name_is_absent",
+    ) else {
+        return;
+    };
+    let (_root, store, uid) = store();
+    let (source, manifest) = fixture("1.0.0");
+    let id = CoreId::parse(&manifest.id).unwrap();
+    store
+        .install(&manifest, source.path(), Some(uid), None)
+        .unwrap();
+    let path = store
+        .root
+        .join("leases")
+        .join(format!("{}.lock", id.as_str()));
+    let stale = store.lease_file(&id).unwrap();
+    fs::remove_file(&path).unwrap();
+    stale.try_lock_shared().unwrap();
+    let absent = recovery_transaction::lease_named(&store, &id, &stale).unwrap_err();
+    assert_eq!(absent.kind(), io::ErrorKind::NotFound);
+    OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .mode(0o600)
+        .open(&path)
+        .unwrap();
+    let replaced = recovery_transaction::lease_named(&store, &id, &stale).unwrap_err();
+    assert_eq!(replaced.kind(), io::ErrorKind::NotFound);
+    let current = store.lease_file(&id).unwrap();
+    recovery_transaction::lease_named(&store, &id, &current).unwrap();
+    store.verify_objects(&id, true).unwrap();
 }
 
 #[test]

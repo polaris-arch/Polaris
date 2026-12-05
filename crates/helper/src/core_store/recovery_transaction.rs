@@ -466,10 +466,50 @@ pub(super) fn has_records(store: &CoreStore, selected: &CoreId) -> io::Result<bo
         || archived_names(store)?.iter().any(|(id, _)| id == selected))
 }
 
+/// Retirement removes a lease name under its exclusive lock, and a lock held
+/// on a name that was since removed or replaced excludes nobody. Every lease
+/// holder confirms after locking that the name still denotes its descriptor.
+pub(super) fn lease_named(store: &CoreStore, selected: &CoreId, lease: &File) -> io::Result<()> {
+    if objects::identity(&store.lease_file(selected)?)? != objects::identity(lease)? {
+        return Err(io::Error::new(
+            io::ErrorKind::NotFound,
+            "core lease was removed or replaced",
+        ));
+    }
+    Ok(())
+}
+
+/// Last retirement step, under the store mutation lock and this exclusive
+/// lease. Install never manufactures a lease for surviving objects and archived
+/// audits bind the lease identity, so the name goes only after both are durably
+/// gone. Any interruption leaves at most a bare lease for the next retention.
+pub(super) fn remove_lease(
+    store: &CoreStore,
+    selected: &CoreId,
+    mutation: &MutationLock,
+    lease: &File,
+) -> io::Result<()> {
+    let versions = store.root.join("versions");
+    let manifests = store.root.join("manifests");
+    if has_records(store, selected)?
+        || objects::exists(&versions.join(selected.as_str()))?
+        || objects::exists(&manifests.join(format!("{}.json", selected.as_str())))?
+    {
+        return Err(invalid("retired core objects still bind its lease"));
+    }
+    let ns = Namespace::open(store)?;
+    check_scope(&ns, selected, mutation, lease)?;
+    ns.sync(&versions)?;
+    ns.sync(&manifests)?;
+    let leases = store.root.join("leases");
+    ns.remove_held_lease(&leases.join(format!("{}.lock", selected.as_str())), lease)?;
+    ns.sync(&leases)
+}
+
 /// An archived journal can be a completed audit or a rename whose directory
 /// barrier failed. Both have exactly plan+commit and no retained data objects.
-/// Replay the bounded barriers every administrative retry; this needs no new
-/// permanent marker and does not bind historical candidate inodes forever.
+/// Replay the bounded barriers on the next administrative run under the
+/// exclusive lease, then forget the verified record; no permanent marker.
 fn replay_archived(
     store: &CoreStore,
     selected: &CoreId,
@@ -484,7 +524,7 @@ fn replay_archived(
     })?;
     for (_, name) in records.into_iter().filter(|(id, _)| id == selected) {
         let path = store.root.join(".trash").join(&name);
-        let verify = || -> io::Result<Namespace<'_>> {
+        let verify = || -> io::Result<(Namespace<'_>, Identity)> {
             let mut ns = Namespace::open(store)?;
             check_scope(&ns, selected, mutation, lease)?;
             ns.anchor(&path)?;
@@ -517,9 +557,9 @@ fn replay_archived(
             {
                 return Err(invalid("archived repair binding differs"));
             }
-            Ok(ns)
+            Ok((ns, plan.transaction))
         };
-        let ns = verify().map_err(|cause| RepairError {
+        let (ns, transaction) = verify().map_err(|cause| RepairError {
             cause,
             recovery: RecoveryState::Unknown,
             journal: Some(path.clone()),
@@ -542,6 +582,29 @@ fn replay_archived(
                     journal: Some(path),
                 });
             }
+            return Ok(RepairOutcome::InstalledRetirementPending {
+                journal: path,
+                cause,
+            });
+        }
+        // The barriers now hold, so the audit has no further use; kept, it
+        // would pin this lease identity and force an exclusive lease on every
+        // reinstall. Leave the record name first: a partial removal must never
+        // read as a tampered record. A failure keeps or merely renames it.
+        drop(ns);
+        let forget = (|| -> io::Result<()> {
+            let ns = Namespace::open(store)?;
+            check_scope(&ns, selected, mutation, lease)?;
+            let forgotten = store.root.join(".trash").join(format!(
+                "{}-{}-{}",
+                selected.as_str(),
+                std::process::id(),
+                super::STAGE_COUNTER.fetch_add(1, Ordering::Relaxed)
+            ));
+            ns.rename(&path, &forgotten, &transaction, true)?;
+            fs::remove_dir_all(forgotten)
+        })();
+        if let Err(cause) = forget {
             return Ok(RepairOutcome::InstalledRetirementPending {
                 journal: path,
                 cause,

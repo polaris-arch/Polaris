@@ -400,6 +400,21 @@ impl<'a> Namespace<'a> {
         self.check()
     }
 
+    /// Unlink the exact held lease name. The caller holds the store mutation
+    /// lock and this exclusive lease, so nobody else can replace the name.
+    pub fn remove_held_lease(&self, path: &Path, lease: &File) -> io::Result<()> {
+        self.check()?;
+        let expected = identity(lease)?;
+        if self.identity_at(path, false)? != expected {
+            return Err(invalid("retired lease changed before removal"));
+        }
+        #[cfg(not(windows))]
+        fs::remove_file(path)?;
+        #[cfg(windows)]
+        posix_delete(path, &expected)?;
+        self.check()
+    }
+
     pub fn release_anchor(&mut self, path: &Path) -> io::Result<()> {
         self.check()?;
         let index = self
@@ -616,6 +631,41 @@ pub(super) fn identity(file: &File) -> io::Result<Identity> {
         "w{:x}-{:x}-{:x}",
         value.dwVolumeSerialNumber, value.nFileIndexHigh, value.nFileIndexLow
     )))
+}
+
+// POSIX semantics drop the name at once. A legacy delete-pending name would
+// refuse the next same-id create_new while any other handle stays open.
+// Helper openers share DELETE; the issuer's data lease does not, so an issuer
+// open racing this one fails it with a sharing violation and the lease stays.
+#[cfg(windows)]
+#[allow(unsafe_code, reason = "POSIX-delete one verified store HANDLE")]
+fn posix_delete(path: &Path, expected: &Identity) -> io::Result<()> {
+    use std::os::windows::{fs::OpenOptionsExt, io::AsRawHandle};
+    use windows_sys::Win32::Storage::FileSystem::*;
+    let file = OpenOptions::new()
+        .access_mode(DELETE | FILE_READ_ATTRIBUTES)
+        .share_mode(FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE)
+        .custom_flags(FILE_FLAG_OPEN_REPARSE_POINT)
+        .open(path)?;
+    if identity(&file)? != *expected {
+        return Err(invalid("retired lease delete handle differs"));
+    }
+    let disposition = FILE_DISPOSITION_INFO_EX {
+        Flags: FILE_DISPOSITION_FLAG_DELETE | FILE_DISPOSITION_FLAG_POSIX_SEMANTICS,
+    };
+    // SAFETY: File owns the live HANDLE; the input is an exactly sized local.
+    if unsafe {
+        SetFileInformationByHandle(
+            file.as_raw_handle().cast(),
+            FileDispositionInfoEx,
+            (&raw const disposition).cast(),
+            std::mem::size_of::<FILE_DISPOSITION_INFO_EX>() as u32,
+        )
+    } == 0
+    {
+        return Err(io::Error::last_os_error());
+    }
+    Ok(())
 }
 
 #[cfg(windows)]
