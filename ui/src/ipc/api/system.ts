@@ -272,6 +272,12 @@ export interface UninstallReport {
   requiresExit: boolean;
 }
 
+/** Paint only: packed sRGB colors and a footer span in normalized WebView coordinates. */
+export interface IosSheetBackdrop {
+  readonly dimmed: number;
+  readonly footer?: { readonly color: number; readonly left: number; readonly right: number };
+}
+
 export interface IosPageAction {
   id: string;
   rtl: boolean;
@@ -289,15 +295,16 @@ export const appApi = {
     return invoke(IPC_CHANNELS.MOBILE_SCREEN_ORIENTATION, { followScreenOrientation });
   },
 
-  async setTabNavigation({ documentId, items, selected, visible, uiTheme, pageAction }: {
+  async setTabNavigation({ documentId, items, selected, visible, uiTheme, pageAction, sheetBackdrop }: {
     documentId: string;
     items: readonly { id: string; title: string; indicator?: IosTabIndicator }[];
     selected: string;
     visible: boolean;
     uiTheme: 'system' | 'light' | 'dark';
     pageAction?: IosPageAction | null;
+    sheetBackdrop?: IosSheetBackdrop | null;
   }): Promise<{ managed: boolean }> {
-    return invoke(IPC_CHANNELS.MOBILE_SET_TAB_NAVIGATION, { documentId, items, selected, visible, uiTheme, pageAction });
+    return invoke(IPC_CHANNELS.MOBILE_SET_TAB_NAVIGATION, { documentId, items, selected, visible, uiTheme, pageAction, sheetBackdrop });
   },
 
   /** iOS: covers the app while the scene is inactive (App Switcher, snapshot). False elsewhere. */

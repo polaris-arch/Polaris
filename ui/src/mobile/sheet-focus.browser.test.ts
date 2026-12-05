@@ -1074,20 +1074,27 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('shared sheet focus in
       await page.getByRole('button', { name: 'Back from detail' }).click();
       await page.getByRole('button', { name: 'Open tab-blocking form' }).click();
       await presentation(false, 'settings');
-      const painted = () => page.waitForFunction(() => {
-        const panel = document.querySelector('.m-form-panel');
-        const color = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]')?.content;
-        return panel && color === getComputedStyle(panel).backgroundColor &&
-          color !== getComputedStyle(document.body).backgroundColor;
-      });
+      const painted = async (expectedDark = false) => {
+        await page.waitForFunction(expectedDark => {
+          const snapshot = (window as any).__nativeTabs.calls.at(-1);
+          const footer = snapshot?.sheetBackdrop?.footer;
+          return footer && (expectedDark ? footer.color < 0x555555 : footer.color > 0xaaaaaa);
+        }, expectedDark);
+        const paint = await page.evaluate(() => (window as any).__nativeTabs.calls.at(-1).sheetBackdrop);
+        expect(paint.footer.left).toBe(0);
+        expect(paint.footer.right).toBe(1);
+        expect(paint.dimmed).not.toBe(paint.footer.color);
+        await checkTheme(expectedDark ? 'dark' : 'light', expectedDark ? 'dark' : 'light');
+      };
       await painted();
       await page.evaluate(() => (window as any).__nativeTabs.theme('dark'));
       await page.waitForFunction(() => document.documentElement.dataset.theme === 'dark');
-      await painted();
+      await painted(true);
       await page.evaluate(() => (window as any).__nativeTabs.intent('home'));
       expect(await active.textContent()).toBe('settings');
       await page.locator('.m-form-panel').getByRole('button', { name: 'Close native tabs form' }).click();
       await presentation(true, 'settings');
+      expect(await page.evaluate(() => (window as any).__nativeTabs.calls.at(-1).sheetBackdrop)).toBeUndefined();
       await checkTheme('dark', 'dark');
       await page.evaluate(() => (window as any).__nativeTabs.viewport(true));
       await presentation(false, 'settings');
@@ -1111,6 +1118,69 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('shared sheet focus in
       expect(await active.textContent()).toBe('home');
     } finally { await page.close(); }
   }, 30_000);
+  it('extends a landscape sheet only across its own width, above a separate full-window dimmed canvas', async () => {
+    const page = await browser.newPage({ viewport: { width: 844, height: 390 } });
+    try {
+      await page.goto(origin + '/__sheet-focus?native-tabs');
+      await page.getByRole('button', { name: 'Open tab-blocking form' }).waitFor();
+      await page.evaluate(() => {
+        (window as any).__nativeTabs.viewport(false, true, { width: 844, height: 390, keyboardVisibleBottom: 390 });
+      });
+      await page.waitForFunction(() => (window as any).__nativeTabs.calls.at(-1)?.visible === true);
+      await page.getByRole('button', { name: 'Open tab-blocking form' }).click();
+      const footerReady = () => page.waitForFunction(() => (window as any).__nativeTabs.calls.at(-1)?.sheetBackdrop?.footer);
+      await footerReady();
+      const metrics = () => page.evaluate(() => {
+        const { sheetBackdrop, visible } = (window as any).__nativeTabs.calls.at(-1);
+        const { left, right } = document.querySelector('.m-form-panel')!.getBoundingClientRect();
+        const canvas = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]')?.content;
+        return { visible, sheetBackdrop, left: left / innerWidth, right: right / innerWidth,
+          canvas, page: getComputedStyle(document.body).backgroundColor };
+      });
+      let actual = await metrics();
+      expect(actual.visible).toBe(false);
+      expect(actual.canvas).toBe(actual.page);
+      expect(actual.sheetBackdrop.footer.color).not.toBe(actual.sheetBackdrop.dimmed);
+      expect(actual.sheetBackdrop.footer.left).toBeGreaterThan(0);
+      expect(actual.sheetBackdrop.footer.right).toBeLessThan(1);
+      expect(actual.sheetBackdrop.footer.left).toBeCloseTo(actual.left, 3);
+      expect(actual.sheetBackdrop.footer.right).toBeCloseTo(actual.right, 3);
+
+      // Simulate the visual viewport lifting the card above the screen bottom.
+      await page.locator('.m-form-panel').evaluate(panel => {
+        (panel as HTMLElement).style.translate = '0 -24px';
+        window.dispatchEvent(new Event('polaris-ios-viewport-change'));
+      });
+      await page.waitForFunction(() => {
+        const { sheetBackdrop } = (window as any).__nativeTabs.calls.at(-1);
+        return sheetBackdrop && !sheetBackdrop.footer;
+      });
+      await page.locator('.m-form-panel').evaluate(panel => {
+        (panel as HTMLElement).style.removeProperty('translate');
+        window.dispatchEvent(new Event('polaris-ios-viewport-change'));
+      });
+      await footerReady();
+
+      await page.setViewportSize({ width: 390, height: 844 });
+      await page.evaluate(() => {
+        document.documentElement.dir = 'rtl';
+        (window as any).__nativeTabs.viewport(false);
+      });
+      await page.waitForFunction(() => {
+        const footer = (window as any).__nativeTabs.calls.at(-1)?.sheetBackdrop?.footer;
+        return footer?.left === 0 && footer.right === 1;
+      });
+      actual = await metrics();
+      expect(actual.sheetBackdrop.footer.left).toBe(0);
+      expect(actual.sheetBackdrop.footer.right).toBe(1);
+      await page.getByRole('button', { name: 'Close native tabs form' }).click();
+      await page.waitForFunction(() => {
+        const state = (window as any).__nativeTabs.calls.at(-1);
+        return state?.visible && !state.sheetBackdrop;
+      });
+    } finally { await page.close(); }
+  }, 20_000);
+
   it('leaves unsupported iOS on Web tabs and releases the native bar on unmount', async () => {
     const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
     try {

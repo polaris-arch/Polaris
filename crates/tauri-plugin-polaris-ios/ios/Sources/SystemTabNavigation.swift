@@ -56,6 +56,17 @@ struct TabNavigationSnapshot: Decodable {
         }
     }
 
+    struct SheetBackdrop: Decodable {
+        struct Footer: Decodable {
+            let color: UInt32
+            let left: Double
+            let right: Double
+        }
+
+        let dimmed: UInt32
+        let footer: Footer?
+    }
+
     enum Theme: String, Decodable {
         case system, light, dark
 
@@ -74,6 +85,57 @@ struct TabNavigationSnapshot: Decodable {
     let documentId: String
     let uiTheme: Theme
     let pageAction: PageAction?
+    let sheetBackdrop: SheetBackdrop?
+}
+
+// Two paint layers beneath the WebView: the dimmed window canvas and the
+// card's continuation under its own span. Neither owns layout or hit testing.
+@MainActor
+private final class SheetBackdropTabBarController: UITabBarController {
+    private let footerLayer = CALayer()
+    private weak var webview: WKWebView?
+    private var sheet: TabNavigationSnapshot.SheetBackdrop?
+
+    override func viewDidLayoutSubviews() {
+        super.viewDidLayoutSubviews()
+        repaintBackdrop()
+    }
+
+    func setBackdrop(_ sheet: TabNavigationSnapshot.SheetBackdrop?, for webview: WKWebView) {
+        self.webview = webview
+        self.sheet = sheet
+        repaintBackdrop()
+    }
+
+    func repaintBackdrop() {
+        guard let view = viewIfLoaded, let webview else { return }
+        if footerLayer.superlayer == nil { view.layer.insertSublayer(footerLayer, at: 0) }
+        view.backgroundColor = sheet.map { Self.color($0.dimmed) } ?? webview.themeColor ?? .systemBackground
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        defer { CATransaction.commit() }
+        guard let footer = sheet?.footer, webview.isDescendant(of: view),
+              footer.left >= 0, footer.right <= 1, footer.left < footer.right else {
+            footerLayer.isHidden = true
+            return
+        }
+        let content = webview.convert(webview.bounds, to: view)
+        let bottom = CGRect(
+            x: content.minX + content.width * CGFloat(footer.left), y: content.maxY,
+            width: content.width * CGFloat(footer.right - footer.left),
+            height: max(0, view.bounds.maxY - content.maxY)
+        ).intersection(view.bounds)
+        footerLayer.isHidden = bottom.isEmpty
+        if !bottom.isEmpty {
+            footerLayer.frame = bottom
+            footerLayer.backgroundColor = Self.color(footer.color).cgColor
+        }
+    }
+
+    private static func color(_ rgb: UInt32) -> UIColor {
+        UIColor(red: CGFloat((rgb >> 16) & 255) / 255, green: CGFloat((rgb >> 8) & 255) / 255,
+                blue: CGFloat(rgb & 255) / 255, alpha: 1)
+    }
 }
 
 @MainActor
@@ -99,7 +161,7 @@ final class SystemTabNavigation: NSObject, UITabBarControllerDelegate {
     }()
     private var homeConnected = false
 
-    private let controller = UITabBarController()
+    private let controller = SheetBackdropTabBarController()
     let documentId: String
     private weak var webview: WKWebView?
     private weak var window: UIWindow?
@@ -164,11 +226,11 @@ final class SystemTabNavigation: NSObject, UITabBarControllerDelegate {
             return nil
         }
         // The page publishes its canvas color because the transparent WebView may report the launch color as its under-page background.
-        tabView.backgroundColor = webview.themeColor ?? .systemBackground
+        controller.setBackdrop(nil, for: webview)
         backgroundObservation = webview.observe(\.themeColor, options: .new) { [weak self] _, _ in
             DispatchQueue.main.async { [weak self] in
-                guard let self, self.managed, let webview = self.webview else { return }
-                self.controller.viewIfLoaded?.backgroundColor = webview.themeColor ?? .systemBackground
+                guard let self, self.managed else { return }
+                self.controller.repaintBackdrop()
             }
         }
         tabView.translatesAutoresizingMaskIntoConstraints = false
@@ -243,6 +305,7 @@ final class SystemTabNavigation: NSObject, UITabBarControllerDelegate {
         rootView.layoutIfNeeded()
         managed = webview.window === window && webview.superview === pageView &&
             controller.isTabBarHidden == !snapshot.visible && !guide.layoutFrame.isEmpty
+        controller.setBackdrop(managed ? snapshot.sheetBackdrop : nil, for: webview)
         placePageAction(managed ? snapshot.pageAction : nil, for: page, in: navigation)
         return managed
     }

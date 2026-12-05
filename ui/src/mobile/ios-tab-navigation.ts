@@ -1,7 +1,7 @@
 import { useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { ThemeInput } from '@/components/layout/theme-state';
-import { appApi, type IosPageAction, type IosTabIndicator } from '@/ipc/api/system';
+import { appApi, type IosPageAction, type IosTabIndicator, type IosSheetBackdrop } from '@/ipc/api/system';
 import { subscribeLayers, topDismissableKey } from './back-stack';
 import { DESTINATIONS, type DestinationId } from './destinations';
 import { avoidReserved, intersectsReserved } from './ios-layout';
@@ -11,6 +11,7 @@ const UNAVAILABLE = 'polaris:ios-tab-navigation-unavailable';
 const VIEWPORT = 'polaris-ios-viewport-change';
 const DIALOG = '[role="dialog"]:not([hidden], [hidden] *), dialog[open]:not([hidden] *)';
 const SHEET_SURFACE = ':is(.m-select-panel,.mn-sheet,.mr-sheet,.mc-sheet,.h-sheet,.m-form-panel):not([hidden], [hidden] *)';
+const SHEET_SCRIM = '.m-form-scrim,.mn-sheet-scrim,.mr-sheet-scrim,.mc-scrim,.m-select-layer,.h-scrim';
 const PAGE_ACTION_SLOTS = '[data-ios-page-actions], [data-ios-page-layer]';
 const STACK_CANDIDATE = `[role="dialog"], dialog, ${PAGE_ACTION_SLOTS}`;
 const PAGE_ACTION_KINDS: ReadonlySet<string> = new Set<PageActionKind>([
@@ -167,8 +168,40 @@ function samePageTarget(previous?: PageTarget, next?: PageTarget): boolean {
     previous.buttons.every((button, index) => button === next.buttons[index]));
 }
 
+/** Sample the same canvas, scrim and surface colors the WebView is already painting. */
+function readSheetBackdrop(panels: readonly HTMLElement[], context: CanvasRenderingContext2D): IosSheetBackdrop | undefined {
+  const top = panels[panels.length - 1];
+  if (!top) return;
+  const fill = (color: string): void => {
+    context.fillStyle = color;
+    context.fillRect(0, 0, 1, 1);
+  };
+  const readColor = (): number => {
+    const [r, g, b] = context.getImageData(0, 0, 1, 1).data;
+    return (r << 16) | (g << 8) | b;
+  };
+  context.clearRect(0, 0, 1, 1);
+  fill(getComputedStyle(document.body).backgroundColor);
+  for (const panel of panels) {
+    const dialog = panel.closest(DIALOG);
+    const previous = panel.previousElementSibling;
+    const scrim = panel.closest(SHEET_SCRIM) ?? dialog?.querySelector(SHEET_SCRIM) ??
+      (previous?.matches(SHEET_SCRIM) ? previous : null);
+    if (scrim) fill(getComputedStyle(scrim).backgroundColor);
+  }
+  const dimmed = readColor();
+  const { left, right, bottom, width } = top.getBoundingClientRect();
+  // A floating card or a card lifted by the keyboard must not paint a detached strip.
+  if (width <= 0 || bottom < window.innerHeight - 1 || window.innerWidth <= 0) return { dimmed };
+  const normalized = (x: number): number => Math.round(Math.min(1, Math.max(0, x / window.innerWidth)) * 10000) / 10000;
+  fill(getComputedStyle(top).backgroundColor);
+  return { dimmed, footer: { color: readColor(), left: normalized(left), right: normalized(right) } };
+}
+
 /** Keep the Web controls in place until UIKit has accepted the whole group. */
-function useIosPageAction(locked: boolean, enabled: boolean, selected: DestinationId, setDialogOpen: (open: boolean) => void): IosPageAction | undefined {
+function useIosPageAction(locked: boolean, enabled: boolean, selected: DestinationId,
+  setDialogOpen: (open: boolean) => void, setSheetBackdrop: (backdrop: IosSheetBackdrop | undefined) => void,
+): IosPageAction | undefined {
   const context = useRef({ locked, selected });
   context.current = { locked, selected };
   const [action, setAction] = useState<IosPageAction>();
@@ -182,20 +215,26 @@ function useIosPageAction(locked: boolean, enabled: boolean, selected: Destinati
     let frame = 0;
     let observedGroup: HTMLElement | null = null;
     let observedPager: HTMLElement | null = null;
-    let sheetColorPublished = false;
-    // UIKit paints the backing view outside the WebView's content guide from
-    // WKWebView.themeColor. During a sheet use its actual computed CSS paint,
-    // not a second native palette or a shadow cast past the WebView's bounds.
-    const updateUnderlay = (showSheet: boolean): void => {
-      const meta = document.head.querySelector<HTMLMetaElement>('meta[name="theme-color"]');
-      if (!meta) return;
-      const panel = showSheet && !window.__polarisIosViewport?.value.isPad
-        ? [...document.querySelectorAll<HTMLElement>(SHEET_SURFACE)].reverse().find(el => el.closest(DIALOG))
-        : undefined;
-      if (!panel && !sheetColorPublished) return;
-      const color = getComputedStyle(panel ?? document.body).backgroundColor;
-      if (meta.content !== color) meta.content = color;
-      sheetColorPublished = panel !== undefined;
+    let observedSheet: HTMLElement | undefined;
+    let lastBackdropKey = '';
+    const swatch = document.createElement('canvas');
+    swatch.width = swatch.height = 1;
+    const colorContext = swatch.getContext('2d', { willReadFrequently: true });
+    const publishBackdrop = (show: boolean): void => {
+      const panels = show && enabled && !document.hidden
+        ? [...document.querySelectorAll<HTMLElement>(SHEET_SURFACE)].filter(panel => panel.closest(DIALOG)) : [];
+      const top = panels[panels.length - 1];
+      if (observedSheet !== top) {
+        sheetObserver.disconnect();
+        if (top) sheetObserver.observe(top);
+        observedSheet = top;
+      }
+      const backdrop = colorContext ? readSheetBackdrop(panels, colorContext) : undefined;
+      const key = backdrop ? JSON.stringify(backdrop) : '';
+      if (key !== lastBackdropKey) {
+        lastBackdropKey = key;
+        setSheetBackdrop(backdrop);
+      }
     };
     const readStack = () => {
       const { locked, selected } = context.current;
@@ -219,7 +258,7 @@ function useIosPageAction(locked: boolean, enabled: boolean, selected: Destinati
       frame = 0;
       const { layer, dialogOpen, foremost, obscured, selected, group, pager } = readStack();
       setDialogOpen(dialogOpen);
-      updateUnderlay(dialogOpen && !context.current.locked);
+      publishBackdrop(dialogOpen && !context.current.locked);
       // This is independent of UIKit ownership. A late native clear can only
       // restore the Web control when its own layer is foremost again.
       for (const slot of document.querySelectorAll(PAGE_ACTION_SLOTS)) {
@@ -273,21 +312,23 @@ function useIosPageAction(locked: boolean, enabled: boolean, selected: Destinati
     if (enabled) window.__polarisIosPageAction = bridge;
     else setAction(undefined);
     sync.current = update;
+    const sheetObserver = new ResizeObserver(queue);
     const buttonObserver = new MutationObserver(queue);
     const directionObserver = new MutationObserver(queue);
     directionObserver.observe(root, { attributes: true, attributeFilter: ['dir', 'data-theme'] });
     const stackObserver = new MutationObserver(records => {
       if (records.some(changesPageStack)) update();
+      else if (records.some(record => record.target === observedSheet)) queue();
     });
     stackObserver.observe(document.body, {
       subtree: true, childList: true, attributeOldValue: true,
-      attributeFilter: ['hidden', 'open', 'role', 'data-ios-page-layer', 'data-ios-page-actions', 'data-ios-page-action-part'],
+      attributeFilter: ['hidden', 'open', 'role', 'data-ios-page-layer', 'data-ios-page-actions', 'data-ios-page-action-part', 'data-ios-reserved-adjusted'],
     });
     // Layer notifications run after the commit and before the next paint.
     const offLayers = subscribeLayers(update);
     const offReadiness = subscribeReadiness(update);
     window.addEventListener(UNAVAILABLE, clearOnLoss);
-    function clearOnLoss() { clear(); }
+    function clearOnLoss() { clear(); publishBackdrop(false); }
     update();
     return () => {
       if (enabled) delete window.__polarisIosPageAction;
@@ -297,7 +338,8 @@ function useIosPageAction(locked: boolean, enabled: boolean, selected: Destinati
       buttonObserver.disconnect();
       directionObserver.disconnect();
       stackObserver.disconnect();
-      updateUnderlay(false);
+      publishBackdrop(false);
+      sheetObserver.disconnect();
       for (const slot of document.querySelectorAll('[data-ios-page-action-covered]')) {
         slot.removeAttribute('data-ios-page-action-covered');
       }
@@ -305,7 +347,7 @@ function useIosPageAction(locked: boolean, enabled: boolean, selected: Destinati
       offReadiness();
       window.removeEventListener(UNAVAILABLE, clearOnLoss);
     };
-  }, [enabled, setDialogOpen]);
+  }, [enabled, setDialogOpen, setSheetBackdrop]);
   useLayoutEffect(() => sync.current?.(), [locked, selected]);
   return action;
 }
@@ -327,7 +369,8 @@ export function useIosTabNavigation(
   const documentId = useSyncExternalStore(subscribeReadiness, currentDocumentId, () => null);
   const [owner, setOwner] = useState<'web' | 'native' | 'unavailable'>('web');
   const [dialogOpen, setDialogOpen] = useState(false);
-  const pageAction = useIosPageAction(locked, owner === 'native', selected, setDialogOpen);
+  const [sheetBackdrop, setSheetBackdrop] = useState<IosSheetBackdrop>();
+  const pageAction = useIosPageAction(locked, owner === 'native', selected, setDialogOpen, setSheetBackdrop);
   const desired = useRef({ items, selected, visible, select });
   desired.current = { items, selected, visible, select };
   const started = useRef<string | null>(null);
@@ -385,6 +428,7 @@ export function useIosTabNavigation(
         uiTheme: uiTheme ?? 'system',
         visible: show && readiness() === 'ready' && !document.querySelector(DIALOG),
         pageAction: owner === 'native' && !document.hidden ? pageAction : undefined,
+        sheetBackdrop: owner === 'native' && !locked && !document.hidden && document.querySelector(DIALOG) ? sheetBackdrop : undefined,
       };
       const giveBackToWeb = (): void => {
         if (!canPublish()) return;
@@ -393,7 +437,7 @@ export function useIosTabNavigation(
         setOwner('unavailable');
       };
       const hideBeforeGiveBack = async (): Promise<void> => {
-        const result = await appApi.setTabNavigation({ ...request, visible: false, pageAction: null }).catch(() => null);
+        const result = await appApi.setTabNavigation({ ...request, visible: false, pageAction: null, sheetBackdrop: null }).catch(() => null);
         if (typeof result?.managed === 'boolean') giveBackToWeb();
       };
       if (needsRelease.current) {
@@ -422,7 +466,7 @@ export function useIosTabNavigation(
       if (canPublish()) await hideBeforeGiveBack();
     });
     return () => { superseded = true; };
-  }, [dialogOpen, documentId, items, owner, pageAction, ready, selected, uiTheme, visible]);
+  }, [dialogOpen, documentId, items, locked, owner, pageAction, ready, selected, sheetBackdrop, uiTheme, visible]);
 
   return owner === 'native';
 }
