@@ -37,7 +37,7 @@ const networkProfiles=location.search.includes('scene-rows') ? Array.from({lengt
 const PendingBar=location.search.includes('pending-actions') && (await import('/src/mobile/MobilePendingBar')).MobilePendingBar;
 if (PendingBar) {
  const {useStagedConfigStore}=await import('/src/store/staged-config-store');
- useStagedConfigStore.setState({entries:[{id:'fixture-draft',label:'Staged fixture change'}]});
+ useStagedConfigStore.setState({entries:Array.from({length:location.search.includes('long-pending') ? 20 : 1},(_,i)=>({id:i===0?'fixture-draft':'fixture-draft-'+i,label:i===0?'Staged fixture change':'Change '+i}))});
 }
 const connectionActions=new URLSearchParams(location.search).has('connection-actions');
 const FormHost=(NodeScreen || RulesScreen) && (await import('/src/mobile/forms/MobileFormHost')).MobileFormHost;
@@ -400,6 +400,28 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('shared sheet focus in
     } finally { await page.close(); }
   });
 
+  it('keeps the Android pending details below the backdrop without losing the footer', async () => {
+    const page = await browser.newPage({ viewport: { width: 844, height: 390 }, hasTouch: true });
+    try {
+      await page.goto(origin + '/__sheet-focus?native-tabs&android-theme&pending-actions&long-pending');
+      await page.locator('.m-pending-text').click();
+      const dialog = page.locator('.m-pending [data-compact][role="dialog"]');
+      const panel = dialog.locator('.m-form-panel');
+      await panel.waitFor();
+      const paint = await panel.evaluate(el => {
+        const rect = el.getBoundingClientRect();
+        const body = el.querySelector('.m-form-body')!;
+        return { top: rect.top, bottom: rect.bottom, scrollable: body.scrollHeight > body.clientHeight };
+      });
+      expect(paint.top).toBeGreaterThanOrEqual(60);
+      expect(paint.bottom).toBeCloseTo(390, 0);
+      expect(paint.scrollable).toBe(true);
+      const footerClose = dialog.locator('.m-form-foot button');
+      await footerClose.click();
+      await dialog.waitFor({ state: 'detached' });
+      await expect.poll(() => page.locator('.m-pending-text').evaluate(button => button === document.activeElement)).toBe(true);
+    } finally { await page.close(); }
+  });
   it('only drops the redundant pending detail footer after UIKit presents Close', async () => {
     const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
     page.setDefaultTimeout(5_000);

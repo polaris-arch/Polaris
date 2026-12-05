@@ -329,6 +329,58 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile node copy comp
     }
   }, 15_000);
 
+  it.each([
+    { width: 390, height: 844, theme: 'light' },
+    { width: 844, height: 390, theme: 'dark' },
+  ])('covers the Android node details and action backdrop at $width px in $theme', async ({ width, height, theme }) => {
+    const page = await browser.newPage({ viewport: { width, height }, locale: 'zh-CN', hasTouch: true });
+    page.setDefaultTimeout(8_000);
+    try {
+      await page.goto(`${origin}/__nodes-toast?mode=ts-mesh-report`);
+      await page.evaluate(({ theme }) => {
+        document.documentElement.dataset.mobileOs = 'android';
+        document.documentElement.dataset.theme = theme;
+        document.documentElement.style.setProperty('--safe-t', '24px');
+        document.documentElement.style.setProperty('--safe-b', '24px');
+      }, { theme });
+      await page.locator('.mn-seg').filter({ hasText: '组网' }).click();
+      const select = page.locator('button.mn-toolbar-select').first();
+      await select.tap();
+      const picker = page.locator('.m-select-layer');
+      const pickerPaint = await picker.evaluate(el => getComputedStyle(el).backgroundColor);
+      await page.mouse.click(width / 2, 2);
+      await picker.waitFor({ state: 'detached' });
+      for (const [trigger, scrim] of [
+        [page.getByRole('button', { name: '查看Tailscale说明' }), '.m-info-layer .m-form-scrim'],
+        [page.locator('.mn-row-more'), '.mn-sheet-scrim'],
+      ] as const) {
+        await trigger.tap();
+        const backdrop = page.locator(scrim);
+        await backdrop.waitFor();
+        const hit = await backdrop.evaluate((el) => {
+          const bounds = el.getBoundingClientRect();
+          const owner = el.parentElement!.getBoundingClientRect();
+          return {
+            spansLayer: ['left', 'top', 'right', 'bottom'].every((edge) =>
+              Math.abs(bounds[edge as 'left' | 'top' | 'right' | 'bottom'] - owner[edge as 'left' | 'top' | 'right' | 'bottom']) < 1),
+            topHit: document.elementFromPoint(owner.left + owner.width / 2, owner.top + 2) === el,
+            paint: getComputedStyle(el).backgroundColor,
+            top: owner.top,
+            panelTop: el.nextElementSibling!.getBoundingClientRect().top,
+          };
+        });
+        expect(hit.spansLayer).toBe(true);
+        expect(hit.panelTop - hit.top, JSON.stringify({ scrim, hit })).toBeGreaterThanOrEqual(height * 0.15);
+        expect(hit.topHit, JSON.stringify({ scrim, hit })).toBe(true);
+        expect(hit.paint).toMatch(/^rgba/);
+        expect(hit.paint).toBe(pickerPaint);
+        await page.mouse.click(width / 2, 2);
+        await backdrop.waitFor({ state: 'detached' });
+        await expect.poll(() => trigger.evaluate(el => document.activeElement === el)).toBe(true);
+      }
+    } finally { await page.close(); }
+  }, 15_000);
+
   it('shows verified running evidence across an unrelated pending edit and refreshes on evidence or generation changes', async () => {
     const page = await browser.newPage({ viewport: { width: 390, height: 844 }, locale: 'zh-CN' });
     try {

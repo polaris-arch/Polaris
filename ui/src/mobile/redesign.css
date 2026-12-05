@@ -285,8 +285,8 @@
   margin-bottom: var(--ios-region-bottom);
 }
 .h-sheet { max-width: 640px; margin-inline: auto; }
-.m-form-scrim, .mn-sheet-scrim, .h-scrim { background: hsl(var(--scrim) / var(--scrim-alpha)); }
-.mr-sheet-scrim, .mc-scrim { background: hsl(var(--scrim) / var(--scrim-alpha)); }
+.m-form-scrim, .mn-sheet-scrim, .h-scrim, .mr-sheet-scrim, .mc-scrim,
+:root[data-mobile-os='android'] .m-select-layer { background: hsl(var(--scrim) / var(--scrim-alpha)); }
 .m-sheet-heading { display: flex; align-items: center; gap: 8px; min-height: 44px; flex: none; position: sticky; top: 0; z-index: 1; background: var(--m-sheet-surface); }
 .m-sheet-heading > h2.m-sheet-title {
   flex: 1; min-width: 0; margin: 0; padding: 0; color: hsl(var(--fg));
@@ -336,6 +336,11 @@
 /* Long forms: a single scrolling body between stable header and footer. */
 .m-form-panel { --m-form-shadow: 0 0 transparent; width: min(100%, 760px); max-width: 760px; max-height: min(100%, 900px); height: 100%; padding: 0 16px; border-radius: 0; box-shadow: var(--m-form-shadow); }
 .m-form-layer[data-compact] .m-form-panel { height: auto; }
+/* Tall details and confirmations are still sheets, not full-screen forms.
+   Keep the same visible backdrop above them as the Android picker. */
+:root[data-mobile-os='android'] .m-form-layer[data-compact] > .m-form-panel:not([data-ios-reserved-adjusted], [data-ios-reserved-unresolved]) {
+  max-height: var(--m-compact-sheet-max-height);
+}
 .m-form-grip { display: none; }
 .m-form-head { min-height: 52px; padding: 0; }
 .m-form-title { font-size: 1.125rem; }
