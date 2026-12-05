@@ -592,10 +592,10 @@ test('Windows package producer preserves the exact bundle transform, argv, and f
   const header = Buffer.from([0x4d, 0x5a, 0x00, 0x80, 0xff]);
   const other = Buffer.from(prefix + 'MSI');
   const source = Buffer.concat([header, token, other, patched]);
-  assert.deepEqual(expectedWindowsApp(source, 'zip', '2.12.5'), source);
-  assert.deepEqual(expectedWindowsApp(source, 'nsis', '2.12.5'), Buffer.concat([header, patched, other, patched]));
+  assert.deepEqual(expectedWindowsApp(source, 'zip', '2.13.0'), source);
+  assert.deepEqual(expectedWindowsApp(source, 'nsis', '2.13.0'), Buffer.concat([header, patched, other, patched]));
   for (const invalid of [header, Buffer.concat([header, patched]), Buffer.concat([header, other]), Buffer.concat([source, token])]) {
-    assert.throws(() => expectedWindowsApp(invalid, 'nsis', '2.12.5'), /unique unpatched bundle token/);
+    assert.throws(() => expectedWindowsApp(invalid, 'nsis', '2.13.0'), /unique unpatched bundle token/);
   }
   for (const kind of ['zip', 'nsis']) {
     assert.throws(() => expectedWindowsApp(source, kind, '2.11.4'), /unreviewed Tauri CLI/);

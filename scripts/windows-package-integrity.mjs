@@ -18,7 +18,7 @@ const script = fileURLToPath(import.meta.url);
 const root = dirname(dirname(script));
 const MAX_FILE = 512 * 1024 ** 2, MAX_TOTAL = 2 * 1024 ** 3, MAX_MEMBERS = 10_000;
 const MAX_UNINSTALLER = 64 * 1024 ** 2, EXTRACT_TIMEOUT = 180_000;
-const TAURI_CLI_VERSION = '2.12.5';
+const TAURI_CLI_VERSION = '2.13.0';
 const BUNDLE_UNK = Buffer.from('__TAURI_BUNDLE_TYPE_VAR_UNK'), BUNDLE_NSS = Buffer.from('__TAURI_BUNDLE_TYPE_VAR_NSS');
 const MARKER = 'Polaris portable edition marker - DO NOT DELETE.\n'
   + 'Polaris 便携版标记文件，请勿删除。\n\n'
@@ -637,14 +637,19 @@ function carrierExpected(state, raw, kind) {
 }
 
 async function nsisPlugins(api) {
-  const cache = join(process.env.LOCALAPPDATA, 'tauri/NSIS');
-  const plugins = join(cache, 'Plugins/x86-unicode'), result = {};
-  for (const name of ['System.dll', 'nsDialogs.dll', 'StartMenu.dll', 'NSISdl.dll', 'LangDLL.dll', 'nsExec.dll', 'nsis_tauri_utils.dll']) {
-    result['$PLUGINSDIR/' + name] = await api.facts(join(plugins, name === 'nsis_tauri_utils.dll' ? 'additional/' + name : name));
+  // tauri-bundler 2.11 (CLI 2.13): built-in plugins and UI resources come from the NSIS_PATH toolset
+  // pinned by package.yml; downloaded plugins live under <cache>/tauri/NSIS-plugins/<name>-<version>.
+  const nsis = process.env.NSIS_PATH;
+  demand(typeof nsis === 'string' && isAbsolute(nsis), 'pinned absolute NSIS_PATH required');
+  const plugins = join(nsis, 'Plugins/x86-unicode'), result = {};
+  for (const name of ['System.dll', 'nsDialogs.dll', 'StartMenu.dll', 'NSISdl.dll', 'LangDLL.dll', 'nsExec.dll']) {
+    result['$PLUGINSDIR/' + name] = await api.facts(join(plugins, name));
   }
+  result['$PLUGINSDIR/nsis_tauri_utils.dll'] = await api.facts(join(process.env.LOCALAPPDATA,
+    'tauri/NSIS-plugins/nsis_tauri_utils-0.6.1/Plugins/x86-unicode/nsis_tauri_utils.dll'));
   const conf = (await api.jsonFile(join(root, 'src-tauri/tauri.conf.json'))).bundle.windows.nsis;
   demand(conf.headerImage === null && conf.sidebarImage === null && conf.template === null, 'unreviewed NSIS UI resource mapping');
-  result['$PLUGINSDIR/modern-wizard.bmp'] = await api.facts(join(cache, 'Contrib/Graphics/Wizard/win.bmp'));
+  result['$PLUGINSDIR/modern-wizard.bmp'] = await api.facts(join(nsis, 'Contrib/Graphics/Wizard/win.bmp'));
   return result;
 }
 

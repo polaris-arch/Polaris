@@ -928,6 +928,27 @@ jobs:
           args: ${{ matrix.tauri_args }}
           retryAttempts: 0
 
+      # Tauri CLI 2.13 (tauri-bundler 2.11.0) picks NSIS_PATH, then any makensis on PATH (the runner
+      # image preinstalls one), and only then downloads its own toolset. Pin NSIS_PATH to that default:
+      # NSIS_URL in tauri-bundler 2.11.0 src/bundle/windows/nsis/mod.rs. The bundler pins only
+      # SHA-1 DB14F8AF2EA346B786C6AE19343F61AAF5E09B8E; this SHA-256 is of the same archive.
+      - name: Pin NSIS toolset to the Tauri bundler default
+        if: runner.os == 'Windows'
+        shell: pwsh
+        env:
+          NSIS_URL: https://github.com/tauri-apps/binary-releases/releases/download/nsis-3.13/nsis-3.13.zip
+          NSIS_SHA256: BA63DFFC4410EE89193E1CB5A41989991BD77C61068DA17E3156D136B7B0B3D8
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $zip = Join-Path $env:RUNNER_TEMP 'nsis-3.13.zip'
+          Invoke-WebRequest -Uri $env:NSIS_URL -OutFile $zip
+          if ((Get-FileHash -Algorithm SHA256 -LiteralPath $zip).Hash -ne $env:NSIS_SHA256) { throw 'NSIS archive sha256 mismatch' }
+          $root = Join-Path $env:RUNNER_TEMP 'nsis'
+          Expand-Archive -LiteralPath $zip -DestinationPath $root
+          $nsis = Join-Path $root 'nsis-3.13'
+          if (-not (Test-Path -LiteralPath (Join-Path $nsis 'makensis.exe') -PathType Leaf)) { throw 'pinned makensis.exe missing' }
+          "NSIS_PATH=$nsis" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+
       - name: Build Windows installers with first Cargo evidence
         if: runner.os == 'Windows'
         shell: pwsh
