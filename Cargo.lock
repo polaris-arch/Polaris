@@ -3379,7 +3379,7 @@ name = "polaris-core-supervisor"
 version = "1.0.0"
 dependencies = [
  "find-msvc-tools",
- "libloading 0.8.9",
+ "libloading 0.9.1",
  "log",
  "nix 0.32.0",
  "polaris-helper-client",
