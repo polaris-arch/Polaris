@@ -345,8 +345,10 @@ fn native_source_preserves_message_modes_and_exact_joined_thread_custody() {
     assert!(compact.contains("complete: false"));
     assert!(compact.contains("CancelSynchronousIo(thread.as_raw_handle())"));
     assert!(!compact.contains("CancelIoEx"));
-    let duplicate = compact.find("DuplicateHandle(").unwrap();
-    let spawn = compact.find("Builder::new().spawn").unwrap();
+    // Anchored in the I/O watchdog: other threads in this file (pipe loops) are spawned too.
+    let guard = compact.find("impl IoTimeoutGuard").unwrap();
+    let duplicate = guard + compact[guard..].find("DuplicateHandle(").unwrap();
+    let spawn = guard + compact[guard..].find("Builder::new().spawn").unwrap();
     assert!(duplicate < spawn);
     assert!(compact[duplicate..spawn].contains("GetCurrentThread()"));
     let drop = compact.find("impl Drop for IoTimeoutGuard").unwrap();
