@@ -485,7 +485,7 @@ pub(super) struct CreateFetchInputs {
     /// Raw route inputs behind `route_uses_proxy`, so switching the exit also rejects.
     proxy_mode: Option<Value>,
     selection_intent: Option<Value>,
-    selected_server_id: Option<Value>,
+    selected_server: Option<Value>,
 }
 
 impl CreateFetchInputs {
@@ -497,7 +497,7 @@ impl CreateFetchInputs {
             route_uses_proxy: backend_subscription_route_uses_proxy(config),
             proxy_mode: config.get("proxyMode").cloned(),
             selection_intent: config.get("selectionIntent").cloned(),
-            selected_server_id: config.get("selectedServerId").cloned(),
+            selected_server: config.get("selectedServerId").cloned(),
         }
     }
 
