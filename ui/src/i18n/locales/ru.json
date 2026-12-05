@@ -119,6 +119,9 @@
     "clearSystemProxyConfirmDesc": "Будут удалены обнаруженные Polaris остаточные настройки системного прокси. Зависящие от него соединения могут прерваться."
   },
   "common": {
+    "closeSearch": "Закрыть поиск",
+    "expandActions": "Развернуть быстрые действия",
+    "collapseActions": "Свернуть быстрые действия",
     "cancel": "Отмена",
     "delete": "Удалить",
     "edit": "Изменить",
@@ -154,6 +157,7 @@
     "unknown": "Неизвестно",
     "bulkImport": "Массовый импорт",
     "relJustNow": "Только что",
+    "relMinutesAgo": "{{count}} мин назад",
     "relHoursAgo": "{{count}} ч назад",
     "relYesterday": "Вчера",
     "relDaysAgo": "{{count}} дн. назад",
@@ -2276,6 +2280,7 @@
     "locateCurrentHint": "Сбросить фильтры и найти текущий узел"
   },
   "resources": {
+    "resetShort": "Сбросить",
     "updateInterval": "Интервал обновления ресурсов правил",
     "updateIntervalDesc": "Меняет только интервал ресурсов правил, не затрагивая подписки. 0 означает ручной режим.",
     "autoUpdateSettings": "Настройки автообновления",
@@ -3053,9 +3058,6 @@
     "noSamples": "Пока нет измерений",
     "noNodeSelected": "Узел не выбран",
     "noMatchingNode": "Подходящих узлов нет",
-    "checkedJustNow": "Проверено только что",
-    "checkedMinutesAgo": "Проверено {{n}} мин назад",
-    "checkedHoursAgo": "Проверено {{n}} ч назад",
     "actionFailed": "Не удалось выполнить",
     "ruleHitsViewAll": "Все ({{count}})",
     "ruleHitsAll": "Все совпадения правил"
@@ -3110,7 +3112,7 @@
     "matchPackageShort": "Пакет (Android 10+) · домен / IP",
     "matchPackageDetail": "Начиная с Android 10, правила выбора узла и блокировки могут сопоставлять имя пакета. Direct также может исключить пакет через системный VPN. Для домена/IP нужен локальный ресурс правил.",
     "seg": {
-      "traffic": "Трафик",
+      "traffic": "Маршрутизация",
       "dns": "DNS",
       "apps": "Приложения",
       "resources": "Ресурсы",

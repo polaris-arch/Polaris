@@ -1,3 +1,4 @@
+import { FloatingActions } from '@/shared/FloatingActions';
 /**
  * ResourcesScreen —— 规则资源屏（1:1 提取自原型 polaris-prototype.html L1941-1973 #s-resources）。
  *
@@ -312,19 +313,10 @@ export function ResourcesScreen() {
     <section id="s-resources" className="screen">
       <div className="phead">
         <h1>{t('sidebar.ruleResources')}</h1>
-        <div className="acts">
-          <button
-            type="button"
-            className={cn('btn ghost', armed === GEO_RESET_KEY && 'confirming')}
-            onClick={handleResetBuiltin}
-          >
-            <ResetIcon />
-            <span>
-              {armed === GEO_RESET_KEY
-                ? t('resources.resetBuiltinConfirm')
-                : t('resources.resetBuiltin')}
-            </span>
-          </button>
+      </div>
+
+      <FloatingActions>
+        <div className="floating-action-grid">
           <button
             type="button"
             className="btn ghost"
@@ -337,22 +329,38 @@ export function ResourcesScreen() {
           </button>
           <button
             type="button"
-            className="btn flow"
+            className="btn ghost"
             onClick={() => openDialog({ kind: 'res-url' })}
           >
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8}>
-              <path d="M9 15l6-6M8 8a3 3 0 10-3 3" />
+              <path d="M12 3v12m-4-4 4 4 4-4M5 16v4h14v-4" />
             </svg>
-            <span>{t('resources.urlDownload')}</span>
+            <span>{t('resources.download')}</span>
+          </button>
+          <button type="button" className="btn ghost sm" disabled={updatingAll || updatingIds.size > 0 || loading || error || items.length === 0} onClick={handleUpdateAll}>
+            <svg viewBox="0 0 24 24" width={14} fill="none" stroke="currentColor" strokeWidth={1.8}>
+              <path d="M4 4v6h6M20 20v-6h-6" />
+              <path d="M4 10a8 8 0 0114-3M20 14a8 8 0 01-14 3" />
+            </svg>
+            <span>{t('resources.update')}</span>
+          </button>
+          <button
+            type="button"
+            className={cn('btn ghost', armed === GEO_RESET_KEY && 'confirming')}
+            aria-label={t(armed === GEO_RESET_KEY ? 'resources.resetBuiltinConfirm' : 'resources.resetBuiltin')}
+            onClick={handleResetBuiltin}
+          >
+            <ResetIcon />
+            <span>
+              {armed === GEO_RESET_KEY
+                ? t('resources.resetBuiltinConfirm')
+                : t('resources.resetShort')}
+            </span>
           </button>
         </div>
-      </div>
+      </FloatingActions>
 
-      <div className="card-h" style={{ marginBottom: 12 }}>
-        {t('resources.downloaded')}
-      </div>
-
-      {/* 源过滤 + 全部更新（原型同排） */}
+      {/* 资源来源过滤保留在列表旁 */}
       <div
         style={{
           display: 'flex',
@@ -384,13 +392,7 @@ export function ResourcesScreen() {
             </button>
           ))}
         </div>
-        <button type="button" className="btn ghost sm" style={{ flex: 'none' }} disabled={updatingAll || updatingIds.size > 0 || loading || error || items.length === 0} onClick={handleUpdateAll}>
-          <svg viewBox="0 0 24 24" width={14} fill="none" stroke="currentColor" strokeWidth={1.8}>
-            <path d="M4 4v6h6M20 20v-6h-6" />
-            <path d="M4 10a8 8 0 0114-3M20 14a8 8 0 01-14 3" />
-          </svg>
-          <span>{t('resources.updateAll')}</span>
-        </button>
+
       </div>
 
       {/* 资源表 */}

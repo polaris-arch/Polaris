@@ -37,7 +37,7 @@ export function GeoCard({ regionRouting, onChange }: GeoCardProps) {
     <div className="card geo-card">
       <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
         <div style={{ flex: 1 }}>
-          <div className="card-h" style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+          <div className="card-h card-h-info">
             {t('rules.regionRouting')}
             <InfoIcon
               tip={t(reverse ? 'rules.regionRoutingSubReverse' : 'rules.regionRoutingSub')}

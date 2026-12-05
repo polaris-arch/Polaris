@@ -119,6 +119,9 @@
     "clearSystemProxyConfirmDesc": "This removes the system proxy residue detected by Polaris and may interrupt connections that depend on it."
   },
   "common": {
+    "closeSearch": "Close search",
+    "expandActions": "Expand quick actions",
+    "collapseActions": "Collapse quick actions",
     "cancel": "Cancel",
     "delete": "Delete",
     "edit": "Edit",
@@ -154,6 +157,7 @@
     "unknown": "Unknown",
     "bulkImport": "Bulk Import",
     "relJustNow": "Just now",
+    "relMinutesAgo": "{{count}} min ago",
     "relHoursAgo": "{{count}}h ago",
     "relYesterday": "Yesterday",
     "relDaysAgo": "{{count}}d ago",
@@ -2622,6 +2626,7 @@
     "downloadAllFailed": "Download failed"
   },
   "resources": {
+    "resetShort": "Reset",
     "updateInterval": "Rule-Resource Update Interval",
     "updateIntervalDesc": "Changes only the rule-resource interval, leaving subscriptions unchanged. 0 means manual only.",
     "autoUpdateSettings": "Auto-Update Settings",
@@ -3053,9 +3058,6 @@
     "noSamples": "No samples yet",
     "noNodeSelected": "No node selected",
     "noMatchingNode": "No matching node",
-    "checkedJustNow": "Checked just now",
-    "checkedMinutesAgo": "Checked {{n}} min ago",
-    "checkedHoursAgo": "Checked {{n}} h ago",
     "actionFailed": "Action failed",
     "ruleHitsViewAll": "View All ({{count}})",
     "ruleHitsAll": "All Rule Hits"
@@ -3110,7 +3112,7 @@
     "matchPackageShort": "Package (Android 10+) · domain / IP",
     "matchPackageDetail": "On Android 10+, per-node and Block policies can match the package name. Direct can also exclude the package through system VPN. Domain/IP matching requires its local rule resource.",
     "seg": {
-      "traffic": "Traffic",
+      "traffic": "Routing",
       "dns": "DNS",
       "apps": "Apps",
       "resources": "Resources",

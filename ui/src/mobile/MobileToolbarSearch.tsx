@@ -35,12 +35,13 @@ type SearchControlProps = {
 };
 
 export function MobileToolbarSearchToggle({ search, label, className }: SearchControlProps) {
+  const { t } = useTranslation();
   return (
     <button type="button" ref={search.triggerRef}
       className={`m-toolbar-search-toggle${className ? ` ${className}` : ''}`}
-      aria-label={label} aria-expanded={search.open} aria-controls={search.open ? search.id : undefined}
+      aria-label={search.open ? t('common.closeSearch') : label} aria-expanded={search.open} aria-controls={search.open ? search.id : undefined}
       onClick={search.toggle}>
-      <SearchIcon />
+      {search.open ? <CloseIcon /> : <SearchIcon />}
     </button>
   );
 }
@@ -52,9 +53,8 @@ type SearchDataProps = {
 type SearchInputProps = Omit<ComponentPropsWithoutRef<'input'>, 'aria-label' | 'onChange' | 'placeholder' | 'type' | 'value'> & SearchDataProps;
 type ClearButtonProps = Pick<ComponentPropsWithoutRef<'button'>, 'aria-label'> & SearchDataProps;
 
-export function MobileToolbarSearchField({ search, label, placeholder = label, className, inputProps, clearButtonProps, showCancel = true }: SearchControlProps & {
+export function MobileToolbarSearchField({ search, label, placeholder = label, className, inputProps, clearButtonProps }: SearchControlProps & {
   placeholder?: string;
-  showCancel?: boolean;
   inputProps?: SearchInputProps;
   clearButtonProps?: ClearButtonProps;
 }) {
@@ -77,7 +77,6 @@ export function MobileToolbarSearchField({ search, label, placeholder = label, c
           <CloseIcon />
         </button>
       )}
-      {showCancel && <button type="button" className="m-toolbar-search-cancel" onClick={search.close}>{t('common.cancel')}</button>}
     </div>
   );
 }

@@ -119,6 +119,9 @@
     "clearSystemProxyConfirmDesc": "将移除 Polaris 检测到的系统代理残留，依赖该代理的网络连接可能会中断。"
   },
   "common": {
+    "closeSearch": "关闭搜索",
+    "expandActions": "展开快捷操作",
+    "collapseActions": "收起快捷操作",
     "cancel": "取消",
     "delete": "删除",
     "edit": "编辑",
@@ -154,6 +157,7 @@
     "unknown": "未知",
     "bulkImport": "批量导入",
     "relJustNow": "刚刚",
+    "relMinutesAgo": "{{count}} 分钟前",
     "relHoursAgo": "{{count}} 小时前",
     "relYesterday": "昨天",
     "relDaysAgo": "{{count}} 天前",
@@ -2622,6 +2626,7 @@
     "downloadAllFailed": "下载失败"
   },
   "resources": {
+    "resetShort": "重置",
     "updateInterval": "规则资源更新周期",
     "updateIntervalDesc": "仅改变规则资源周期，不改变订阅设置；0 表示仅手动。",
     "autoUpdateSettings": "自动更新设置",
@@ -3053,9 +3058,6 @@
     "noSamples": "暂无采样",
     "noNodeSelected": "未选择节点",
     "noMatchingNode": "没有匹配的节点",
-    "checkedJustNow": "刚刚检测",
-    "checkedMinutesAgo": "{{n}} 分钟前检测",
-    "checkedHoursAgo": "{{n}} 小时前检测",
     "actionFailed": "操作失败",
     "ruleHitsViewAll": "查看全部（{{count}}）",
     "ruleHitsAll": "全部规则命中"
@@ -3110,7 +3112,7 @@
     "matchPackageShort": "包名（Android 10+）· 域名 / IP",
     "matchPackageDetail": "Android 10 及以上可按包名识别指定节点和阻断；直连也可通过系统 VPN 排除该包。域名 / IP 匹配需对应规则资源在位。",
     "seg": {
-      "traffic": "流量",
+      "traffic": "路由",
       "dns": "DNS",
       "apps": "应用",
       "resources": "资源",

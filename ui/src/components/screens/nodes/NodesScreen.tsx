@@ -1,3 +1,4 @@
+import { FloatingActions } from '@/shared/FloatingActions';
 import { configuredExitId } from '@/domain/actual-exit';
 import { IdentityRecoveryEntry } from '@/domain/identity-repair/IdentityRecoveryEntry';
 /**
@@ -597,7 +598,8 @@ export function NodesScreen() {
         subscriptionActions={subscriptionActions}
       />
 
-      <NodesToolbar
+      <FloatingActions>
+        <NodesToolbar
         t={t}
         view={view}
         setView={setView}
@@ -615,7 +617,8 @@ export function NodesScreen() {
         batchMode={batchMode}
         setBatchMode={setBatchMode}
         exitBatch={exitBatch}
-      />
+        />
+      </FloatingActions>
 
       {batchMode && (
         <NodesBatchBar

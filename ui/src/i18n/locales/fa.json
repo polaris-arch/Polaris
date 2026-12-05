@@ -119,6 +119,9 @@
     "clearSystemProxyConfirmDesc": "تنظیمات باقی‌ماندهٔ پروکسی سیستم که Polaris شناسایی کرده حذف می‌شود و ممکن است اتصال‌های وابسته به آن قطع شوند."
   },
   "common": {
+    "closeSearch": "بستن جستجو",
+    "expandActions": "گسترش اقدامات سریع",
+    "collapseActions": "جمع کردن اقدامات سریع",
     "cancel": "لغو",
     "delete": "حذف",
     "edit": "ویرایش",
@@ -154,6 +157,7 @@
     "unknown": "نامشخص",
     "bulkImport": "واردکردن گروهی",
     "relJustNow": "همین الان",
+    "relMinutesAgo": "{{count}} دقیقه پیش",
     "relHoursAgo": "{{count}} ساعت پیش",
     "relYesterday": "دیروز",
     "relDaysAgo": "{{count}} روز پیش",
@@ -2276,6 +2280,7 @@
     "locateCurrentHint": "پاک کردن فیلترها و یافتن گره فعلی"
   },
   "resources": {
+    "resetShort": "بازنشانی",
     "updateInterval": "بازهٔ به‌روزرسانی منابع قواعد",
     "updateIntervalDesc": "فقط بازهٔ منابع قواعد را تغییر می‌دهد و اشتراک‌ها را دست‌نخورده می‌گذارد. ۰ یعنی فقط دستی.",
     "autoUpdateSettings": "تنظیمات به‌روزرسانی خودکار",
@@ -3053,9 +3058,6 @@
     "noSamples": "هنوز نمونه‌ای نیست",
     "noNodeSelected": "گرهی انتخاب نشده",
     "noMatchingNode": "گره منطبقی نیست",
-    "checkedJustNow": "همین حالا بررسی شد",
-    "checkedMinutesAgo": "{{n}} دقیقه پیش بررسی شد",
-    "checkedHoursAgo": "{{n}} ساعت پیش بررسی شد",
     "actionFailed": "عملیات ناموفق بود",
     "ruleHitsViewAll": "نمایش همه ({{count}})",
     "ruleHitsAll": "همهٔ تطبیق‌های قوانین"
@@ -3110,7 +3112,7 @@
     "matchPackageShort": "بسته (Android 10+) · دامنه / IP",
     "matchPackageDetail": "در Android 10 به بعد، انتخاب گره و مسدودسازی می‌توانند نام بسته را تطبیق دهند. حالت مستقیم نیز می‌تواند بسته را از VPN سیستم مستثنا کند. تطبیق دامنه/IP به منبع قانون محلی نیاز دارد.",
     "seg": {
-      "traffic": "ترافیک",
+      "traffic": "مسیریابی",
       "dns": "DNS",
       "apps": "برنامه‌ها",
       "resources": "منابع",

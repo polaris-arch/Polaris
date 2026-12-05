@@ -43,6 +43,7 @@
  * 控件旁边随时插得进一条警示，这就是它需要的全部结构条件。
  */
 
+import { FloatingActionDock } from '@/shared/FloatingActions';
 import { createContext, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactElement, type ReactNode } from 'react';
 import { resolveTheme } from '@/components/layout/theme-state';
 import type { UserConfig } from '@/contracts/types';
@@ -335,6 +336,33 @@ export function MobileShell({
   // UIKit's contentLayoutGuide already places the WebView inside the bar.
   // Only the Web fallback contributes a row/rail and moves its Back button.
   const navigationVisible = !managed && (!pushed || rail === 'guide');
+  const [actionDock, setActionDock] = useState<HTMLDivElement | null>(null);
+  const [canDockActions, setCanDockActions] = useState(false);
+  useLayoutEffect(() => {
+    const viewport = viewportRef.current;
+    if (!viewport || !navigationVisible) return;
+    const root = document.documentElement;
+    const measure = () => {
+      const box = viewport.getBoundingClientRect();
+      const keyboard = window.visualViewport && root.clientHeight - window.visualViewport.height > 128;
+      const editingPanel = Boolean(document.activeElement?.closest('.floating-actions-panel'));
+      // The bottom-bar host is valid only when it can fit five targets and its independent sixth slot.
+      // The iOS native attachment and side/hinged placements have a separate host.
+      setCanDockActions(!root.dataset.mobileNavigationRail && !root.dataset.foldPosture &&
+        box.width >= 320 && (editingPanel || (!keyboard && box.height >= 360)));
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(viewport);
+    const layout = new MutationObserver(measure);
+    layout.observe(root, { attributes: true, attributeFilter: ['data-mobile-navigation-rail', 'data-fold-posture'] });
+    window.visualViewport?.addEventListener('resize', measure);
+    return () => {
+      observer.disconnect();
+      layout.disconnect();
+      window.visualViewport?.removeEventListener('resize', measure);
+    };
+  }, [navigationVisible]);
 
   return (
     <SettingsLayoutContext.Provider value={twoPaneSettings}>
@@ -343,7 +371,9 @@ export function MobileShell({
         {/* 不滚动的边界承接断点和屏内 fixed 弹层；内层只滚动正文。字号继续继承根缩放。 */}
         <div className="m-screen-viewport" ref={viewportRef}>
           <div className="m-scroll" ref={scrollRef}>
-            <div className="m-page" ref={pageRef}>{children}</div>
+            <FloatingActionDock.Provider value={navigationVisible && canDockActions && !locked ? actionDock : null}>
+              <div className="m-page" ref={pageRef}>{children}</div>
+            </FloatingActionDock.Provider>
           </div>
         </div>
         {/* 停靠区（不滚）：待应用条槽位在上、底部导航在下。 */}
@@ -365,6 +395,7 @@ export function MobileShell({
             {pendingBar}
           </div>
           {navigationVisible && <BottomNavigation active={active} onSelect={handleSelect} homeIndicator={homeIndicator} />}
+          {navigationVisible && <div ref={setActionDock} className="floating-action-dock" />}
         </div>
       </div>
     </SettingsLayoutContext.Provider>

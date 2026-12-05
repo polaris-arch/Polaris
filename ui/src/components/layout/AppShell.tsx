@@ -1,3 +1,4 @@
+import { FloatingActionDock } from '@/shared/FloatingActions';
 /**
  * AppShell —— 980×740 窗口容器 + flex(shell) 布局（原型 .win / .shell L104-236）。
  *
@@ -76,6 +77,7 @@ export default function AppShell({ children }: AppShellProps) {
   const mainScreen = useNavStore((s) => s.mainScreen);
   const settingsScreen = useNavStore((s) => s.settingsScreen);
   const mainScrollRef = useRef<HTMLDivElement>(null);
+  const [actionDock, setActionDock] = useState<HTMLDivElement | null>(null);
   /** 首帧不抢焦点（原型 `route()` 里的 `st.booted` 门）：启动时把焦点摁到 h1 上会盖掉别的初始焦点。 */
   const routedOnce = useRef(false);
 
@@ -230,7 +232,10 @@ export default function AppShell({ children }: AppShellProps) {
                 `.main-scroll` **之外**：放里面会随内容滚走，"常驻"就名不副实。无更新 / 已跳过 /
                 已关闭时组件 return null，零 DOM、零高度，对既有布局无影响。 */}
             <AppUpdateBanner />
-            <div ref={mainScrollRef} className="main-scroll">{children ?? <ScreenRouter />}</div>
+            <FloatingActionDock.Provider value={actionDock}>
+              <div ref={mainScrollRef} className="main-scroll">{children ?? <ScreenRouter />}</div>
+            </FloatingActionDock.Provider>
+            <div ref={setActionDock} className="floating-action-dock" />
             {/* 待应用差集条：docked 于状态栏正上方（原型 L2447「a MAIN child ⇒ structurally cannot span
                 the sidebar」）。与 `AppUpdateBanner` 分居 `main` flex 列两端 —— 横幅在顶、本条在底，
                 中间 `.main-scroll` 吸收剩余高度，两者互不挤压。差集为空时组件 return null，零 DOM 零高度。

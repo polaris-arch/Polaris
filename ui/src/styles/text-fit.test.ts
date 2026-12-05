@@ -2320,7 +2320,7 @@ const MN_PILL_AVAIL = MN_ROW_MAIN - mnPillPadX - mnPillBorderX;
 
 /** 页头是图标按钮，其译文只提供可访问名称。 */
 const mnHeadActionLabels = () => grepAll(
-  segment(nodesView(), 'className="mn-head-acts"', '</header>', '页头动作簇'),
+  segment(nodesView(), 'className="mn-head-acts"', 'const toolbarActions', '页头动作簇'),
   /(?:aria-label|label)=\{t\('([\w.]+)'\)\}/g,
   '页头图标的可访问名称',
 ).map((match) => match[1]);

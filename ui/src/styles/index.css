@@ -1672,7 +1672,7 @@ body:has(.pending-bar.show) #toast-stack{
 .set-row-section{ margin-top:12px; border-top:1px solid hsl(var(--hair)); }
 .set-row-section > .set-row:last-child{ border-bottom:0; }
 .rule-resource-auto-control{ display:flex; align-items:center; gap:9px; }
-.card-h-info{ display:flex; align-items:center; gap:6px; }
+.card-h-info{ display:flex; align-items:center; gap:var(--info-leading-inset); }
 
 /* 标题与复杂说明：名称常驻，解释收进可聚焦的统一信息提示。 */
 .sr-title,
@@ -1920,3 +1920,16 @@ body:has(.pending-bar.show) #toast-stack{
 }
 #s-nodes .identity-recovery[role="alert"]{ background:hsl(var(--warn-weak)); border-color:hsl(var(--warn)/.3); }
 #s-nodes .identity-recovery > p{ flex:1 1 180px; margin:0; }
+
+/* Zero-height dock between the scroll area and the persistent bars, inside .main. */
+.main > .floating-action-dock { position:relative; flex:none; height:0; z-index:22; }
+.main > .floating-action-dock > .floating-actions { position:absolute; inset-inline-end:12px; inset-block-end:10px; }
+.main .floating-actions-panel .node-toolbar {
+  position:static; display:grid; grid-template-columns:repeat(2,minmax(0,1fr));
+  gap:8px; align-items:stretch; padding:0; margin:0; background:none; width:290px;
+  max-width:calc(100vw - 40px);
+}
+.main .floating-actions-panel .node-toolbar .nh-search { grid-column:1 / -1; width:auto; min-width:0; }
+.main .floating-actions-panel .node-toolbar > :is(.nt-proto,.nh-sort) { min-width:0; max-width:none; width:100%; }
+.main .floating-actions-panel .node-toolbar .floating-action-grid { grid-column:1 / -1; }
+.main .floating-actions-panel .floating-action-grid .btn { overflow-wrap:anywhere; }

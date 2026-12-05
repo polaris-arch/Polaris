@@ -119,6 +119,9 @@
     "clearSystemProxyConfirmDesc": "將移除 Polaris 偵測到的系統代理殘留，依賴該代理的網路連線可能會中斷。"
   },
   "common": {
+    "closeSearch": "關閉搜尋",
+    "expandActions": "展開快捷操作",
+    "collapseActions": "收起快捷操作",
     "cancel": "取消",
     "delete": "刪除",
     "edit": "編輯",
@@ -154,6 +157,7 @@
     "unknown": "未知",
     "bulkImport": "批次匯入",
     "relJustNow": "剛剛",
+    "relMinutesAgo": "{{count}} 分鐘前",
     "relHoursAgo": "{{count}} 小時前",
     "relYesterday": "昨天",
     "relDaysAgo": "{{count}} 天前",
@@ -2622,6 +2626,7 @@
     "downloadAllFailed": "下載失敗"
   },
   "resources": {
+    "resetShort": "重設",
     "updateInterval": "規則資源更新週期",
     "updateIntervalDesc": "只變更規則資源週期，不變更訂閱設定；0 代表僅手動。",
     "autoUpdateSettings": "自動更新設定",
@@ -3053,9 +3058,6 @@
     "noSamples": "尚無取樣",
     "noNodeSelected": "未選擇節點",
     "noMatchingNode": "沒有符合的節點",
-    "checkedJustNow": "剛剛檢測",
-    "checkedMinutesAgo": "{{n}} 分鐘前檢測",
-    "checkedHoursAgo": "{{n}} 小時前檢測",
     "actionFailed": "操作失敗",
     "ruleHitsViewAll": "查看全部（{{count}}）",
     "ruleHitsAll": "全部規則命中"
@@ -3110,7 +3112,7 @@
     "matchPackageShort": "套件名稱（Android 10+）· 網域 / IP",
     "matchPackageDetail": "Android 10 以上可依套件名稱辨識指定節點與封鎖；直連也可透過系統 VPN 排除此套件。網域 / IP 比對需對應規則資源可用。",
     "seg": {
-      "traffic": "流量",
+      "traffic": "路由",
       "dns": "DNS",
       "apps": "應用",
       "resources": "資源",

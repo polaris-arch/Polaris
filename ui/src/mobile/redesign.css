@@ -101,7 +101,14 @@
    heading gap contain its extra 6px above and below without crowding content. */
 .h-check-btn { min-height: 44px; margin-block: -6px; padding: 7px 8px; border: 0; background: transparent; color: hsl(var(--flow-hi)); }
 .h-exit-info { margin-bottom: 8px; }
-.h-card[data-home-card='unlock-detection'] .h-cardhead { flex-wrap: wrap; }
+/* Keep the help next to its label and reflow the action group only when it cannot fit. */
+.h-card[data-home-card='unlock-detection'] .h-cardhead { flex-wrap:wrap; gap:0 var(--sp-1); }
+.h-cardtitle-group { display:flex; align-items:center; min-width:0; }
+.h-cardtitle-group .h-cardtitle { flex:0 1 auto; min-width:0; overflow-wrap:anywhere; }
+.h-cardtitle-group .m-info { flex:none; }
+.h-card[data-home-card='unlock-detection'] .h-cardmeta { flex:0 1 auto; }
+.h-card[data-home-card='unlock-detection'] .h-check-time { white-space:nowrap; }
+.h-card[data-home-card='unlock-detection'] .h-check-btn { min-width:var(--tap-min); }
 .h-card[data-home-card='unlock-detection'] .h-cardmeta { min-width: 0; margin-inline-start: auto; cursor: auto; }
 /* Wrapped timestamps need room for the check button's extended hit area. */
 .h-check-meta { display: flex; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: 8px 4px; }
@@ -556,4 +563,39 @@
 @media (max-width: 359px) {
   .h-control-panel .h-act { min-width: 48px; }
   .m-form-panel { padding-inline: 12px; }
+}
+
+/* Independent companion to the Web bottom nav. Hidden native/side hosts retain inline controls. */
+.m-dock > .floating-action-dock:empty { display:none; }
+.m-dock:has(> .floating-action-dock:not(:empty)) {
+  --m-action-gap:var(--sp-2);
+  --m-action-margin:max(var(--sp-3), var(--safe-l), var(--safe-r));
+  --m-dock-content-width:min(calc(100% - 2 * var(--m-action-margin)), 520px);
+}
+.m-dock:has(> .floating-action-dock:not(:empty)) > .m-nav {
+  width:calc(var(--m-dock-content-width) - var(--tap-min) - var(--m-action-gap));
+  margin-inline:auto;
+  transform:translateX(calc((var(--tap-min) + var(--m-action-gap)) / -2));
+  box-sizing:border-box;
+}
+:root[dir='rtl'] .m-dock:has(> .floating-action-dock:not(:empty)) > .m-nav {
+  transform:translateX(calc((var(--tap-min) + var(--m-action-gap)) / 2));
+}
+.m-dock:has(> .floating-action-dock:not(:empty)) > .m-nav .m-nav-item { min-width:var(--tap-min); }
+.m-dock > .floating-action-dock:not(:empty) {
+  position:absolute; inset-inline-end:calc((100% - var(--m-dock-content-width)) / 2);
+  inset-block-end:calc(var(--m-dock-safe-b, var(--safe-b)) + (var(--nav-h) - var(--tap-min)) / 2);
+  z-index:32; --action-dock-size:var(--tap-min);
+}
+.m-dock .floating-actions-panel {
+  width:min(300px, calc(100vw - 2 * var(--m-action-margin)));
+  box-sizing:border-box;
+}
+.m-dock .floating-actions-panel .mn-head-acts { justify-content:flex-end; }
+.m-dock .floating-actions-panel .mn-toolbar-actions { justify-content:flex-start; flex-wrap:wrap; }
+.m-dock .floating-actions-panel .mn-toolbar { margin:0; padding:0; }
+
+:root:has(.m-screen-viewport [role='dialog'][aria-modal='true']:not([hidden])) .m-dock > .floating-action-dock,
+:root:has(.m-form-layer[role='dialog'][aria-modal='true']) .m-dock > .floating-action-dock {
+  visibility:hidden; pointer-events:none;
 }

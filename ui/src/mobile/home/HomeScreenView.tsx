@@ -191,6 +191,7 @@ function Card({
   id,
   title,
   meta,
+  titleAccessory,
   headerSearch,
   children,
   scope,
@@ -200,6 +201,7 @@ function Card({
   /* `ReactNode` 而不是 `string`：`unlock-detection.md:21` 要求「上次检测」时间戳与标题**同一行**，
      而它在本屏是一颗可点的重测按钮，不是一段文字。 */
   meta?: ReactNode;
+  titleAccessory?: ReactElement;
   headerSearch?: ReactElement;
   children: ReactNode;
   scope?: string;
@@ -208,7 +210,9 @@ function Card({
     <section className="h-card" data-home-card={id} data-exit-scope={scope}>
       {title !== undefined && (
         <div className={headerSearch ? 'h-cardhead m-toolbar-search-row' : 'h-cardhead'}>
-          <h2 className="h-cardtitle">{title}</h2>
+          {titleAccessory
+            ? <div className="h-cardtitle-group"><h2 className="h-cardtitle">{title}</h2>{titleAccessory}</div>
+            : <h2 className="h-cardtitle">{title}</h2>}
           {meta !== undefined && meta !== null && <span className="h-cardmeta">{meta}</span>}
           {headerSearch}
         </div>
@@ -925,6 +929,7 @@ export function HomeScreenView(props: HomeScreenViewProps): ReactElement {
         <Card
           id="unlock-detection"
           title={t('mobileHome.networkCheck')}
+          titleAccessory={<MobileInfo title={t('mobileHome.networkCheck')} details={props.networkCheckTip} />}
           meta={
             <span className="h-check-meta">
               {props.unlockCheckedLabel !== null && <span className="h-check-time">{props.unlockCheckedLabel}</span>}
@@ -941,7 +946,6 @@ export function HomeScreenView(props: HomeScreenViewProps): ReactElement {
                   ? t('home.unlockStatus.checking')
                   : t('mobileHome.checkNow')}
               </button>
-              <MobileInfo title={t('mobileHome.networkCheck')} details={props.networkCheckTip} />
             </span>
           }
         >

@@ -35,7 +35,7 @@ import { unlockApi, ipInfoApi } from '@/ipc/api-client';
 import { toast } from '@/lib/error-handler';
 import { withConfigWriteLock } from '@/lib/config-write-lock';
 import { cn } from '@/lib/utils';
-import { relativeTimeText } from '@/lib/relative-time';
+import { detectionRelativeTime } from '@/lib/relative-time';
 import { useDialogStore } from '@/components/dialogs/dialog-store';
 import { InfoIcon } from '@/components/InfoIcon';
 import {
@@ -1012,7 +1012,7 @@ export function HomeScreen() {
           ? // 契约要求**相对时间**（「3 小时前」），不是绝对时钟。绝对时刻要用户自己拿当前时间去减
             // 才知道新旧，而这一栏的全部用途就是回答「这个结论还新鲜吗」。档位与节点页订阅栏的
             // 「上次更新」共用同一份实现（`lib/relative-time.ts`），阈值不会两边分叉。
-            relativeTimeText(unlock.checkedAt, t)
+            detectionRelativeTime(unlock.checkedAt, t)
           : '—';
 
   return (

@@ -251,7 +251,7 @@ const baseProps = (over: Partial<HomeScreenViewProps> = {}): HomeScreenViewProps
     badgeSrc: null,
     result: { status: 'ok' as const },
   })),
-  unlockCheckedLabel: 'mobileHome.checkedJustNow',
+  unlockCheckedLabel: 'common.relJustNow',
   unlockRunning: false,
   unlockDetailId: null,
   onOpenUnlockDetail: () => {},

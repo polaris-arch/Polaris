@@ -34,6 +34,13 @@ export function relativeTimeText(at: number, t: Translate, now: number = Date.no
   return t('common.relDaysAgo', { count: Math.floor(diffH / 24) });
 }
 
+/** Detection results benefit from minute precision; older results use the shared age buckets. */
+export function detectionRelativeTime(at: number, t: Translate, now: number = Date.now()): string {
+  const minutes = Math.floor((now - at) / 60_000);
+  if (minutes >= 1 && minutes < 60) return t('common.relMinutesAgo', { count: minutes });
+  return relativeTimeText(at, t, now);
+}
+
 /** ISO 串版本：解析失败（含 `undefined`）返回空串 —— 调用点按「没有这个时间」渲染。 */
 export function relativeTimeTextIso(iso: string | undefined, t: Translate, now?: number): string {
   if (!iso) return '';

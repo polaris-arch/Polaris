@@ -1,3 +1,4 @@
+import { FloatingActions, FloatingActionDock } from '@/shared/FloatingActions';
 import { selectedDeletableIds } from '@/components/screens/nodes/nodes-logic';
 import { MeasurementLabel } from '../MeasurementLabel';
 import { MobileSpeedTestProgress } from '../MobileSpeedTestProgress';
@@ -35,7 +36,7 @@ import { MobileSelect as MobileSelect } from '../MobileSelect';
  * ── §4.12：hover 承载的解释全部换常驻通道 ──────────────────────────────────
  * 触屏没有 hover。说明随行内状态、动作行或同一控件旁的详情入口呈现。
  */
-import { useCallback, useLayoutEffect, useRef, useState, type ReactElement, type ReactNode } from 'react';
+import { useCallback, useContext, useLayoutEffect, useRef, useState, type ReactElement, type ReactNode } from 'react';
 import { NodeSpeedIcon } from '@/icons/NodeSpeedIcon';
 import type { NodeViewMode } from '@/store/use-node-view-store';
 /* 延迟分档取桌面**已有**的那条腿，不在这里另写阈值：同一个 42ms 在两个客户端上必须读成同一档，
@@ -489,6 +490,7 @@ export function NodesScreenView(props: NodesScreenViewProps): ReactElement {
     | null
   >(null);
   const closeSheet = (): void => setSheet(null);
+  const actionDock = useContext(FloatingActionDock);
 
   // §4.10: keep the existing action visible and show the block reason only on activation.
   const coreBlocked = speedTestBlockedReason(t, props.coreRunning);
@@ -506,6 +508,54 @@ export function NodesScreenView(props: NodesScreenViewProps): ReactElement {
       ? undefined : t('nodes.noTestableNodes'));
   const deletableCount = selectedDeletableIds(props.rows.filter(row=>row.deletable).map(row=>row.server),props.selectedIds).length;
 
+  const headerActions = (
+    <div className="mn-head-acts">
+      <MobileActionReasonButton className="mn-act mn-test-all" label={t('nodes.testAll')}
+        reason={speedTestBlocked} disabled={props.testing} onClick={props.onTestAll}>
+        <NodeSpeedIcon /><span>{t('common.all')}</span>
+      </MobileActionReasonButton>
+      <button type="button" className="mn-act primary" aria-label={t('nodes.add')} aria-haspopup="dialog"
+        aria-expanded={sheet?.kind === 'add'} onClick={() => setSheet({ kind: 'add' })}>
+        <AddIcon />
+      </button>
+    </div>
+  );
+  const toolbarActions = (
+    <div className="mn-toolbar m-toolbar-search-row">
+    <div className="mn-toolbar-actions" data-search-open={search.open || undefined}>
+      <MobileToolbarSearchToggle search={search} label={t('common.search')} />
+      <MobileToolbarSearchField search={search} label={t('common.search')}
+        clearButtonProps={{ 'aria-label': t('mobileConnections.clearSearch') }} />
+      {cardsFit && (
+        <ViewSwitch view={view} onChange={changeView} label={t('nodes.view.aria')}
+          cardsLabel={t('nodes.view.cards')} listLabel={t('nodes.view.list')} />
+      )}
+      <MobileSelect className="mn-select mn-toolbar-select"
+        leadingIcon={<NodeToolIcon kind="filter" />} value={props.protoFilter}
+        data-adjusted={props.protoFilter !== '' || undefined}
+        aria-label={t('nodes.mobileProtocolFilter')} onChange={(e) => props.onProtoFilter(e.target.value)}>
+        <option value="">{t('nodes.filter.allProto')}</option>
+        {props.protoOptions.map((p) => <option key={p} value={p}>{p}</option>)}
+      </MobileSelect>
+      <MobileSelect className="mn-select mn-toolbar-select"
+        leadingIcon={<NodeToolIcon kind="sort" />} value={props.sortKey}
+        data-adjusted={props.sortKey !== 'default' || undefined}
+        aria-label={t('nodes.sortBy')}
+        onChange={(e) => props.onSortKey(e.target.value as NodesScreenViewProps['sortKey'])}>
+        <option value="default">{t('common.default')}</option>
+        <option value="name">{t('nodes.mobileSortName')}</option>
+        <option value="lat">{t('nodes.mobileSortLatency')}</option>
+        <option value="proto">{t('nodes.mobileSortProtocol')}</option>
+      </MobileSelect>
+      <MobileActionReasonButton className="mn-tool-icon" label={t('nodes.testVisible')}
+        reason={visibleTestBlocked} aria-description={t('nodes.testVisibleHint')}
+        onClick={props.onTestVisible} disabled={props.testing}><NodeSpeedIcon /></MobileActionReasonButton>
+      <button type="button" className="mn-tool-icon" aria-label={t('nodes.batch')}
+        aria-pressed={props.batchMode} onClick={props.onToggleBatchMode}><NodeToolIcon kind="batch" /></button>
+    </div>
+        </div>
+  );
+
   return (
     <section ref={sectionRef} className="mn" aria-label={t('mobileNav.nodes')} data-exit-scope="mobile-nodes">
       {/* ── ①② 页头 + 分组段：一块 sticky ─────────────────────────────────── */}
@@ -515,51 +565,15 @@ export function NodesScreenView(props: NodesScreenViewProps): ReactElement {
             <h1 className="mn-title">{t('mobileNav.nodes')}</h1>
             <p className="mn-count">{props.countSummary}</p>
           </div>
-          <div className="mn-head-acts">
-            <MobileActionReasonButton className="mn-act mn-test-all" label={t('nodes.testAll')}
-              reason={speedTestBlocked} disabled={props.testing} onClick={props.onTestAll}>
-              <NodeSpeedIcon /><span>{t('common.all')}</span>
-            </MobileActionReasonButton>
-            <button type="button" className="mn-act primary" aria-label={t('nodes.add')} aria-haspopup="dialog"
-              aria-expanded={sheet?.kind === 'add'} onClick={() => setSheet({ kind: 'add' })}>
-              <AddIcon />
-            </button>
-          </div>
+          {!actionDock && headerActions}
         </header>
         <GroupSegments groups={props.groups} activeTab={props.activeTab} onSelectTab={props.onSelectTab} t={t} />
-        <div className="mn-toolbar m-toolbar-search-row">
-          <div className="mn-toolbar-actions" data-search-open={search.open || undefined}>
-            <MobileToolbarSearchToggle search={search} label={t('common.search')} />
-            <MobileToolbarSearchField search={search} label={t('common.search')} showCancel={false}
-              clearButtonProps={{ 'aria-label': t('mobileConnections.clearSearch') }} />
-            {cardsFit && (
-              <ViewSwitch view={view} onChange={changeView} label={t('nodes.view.aria')}
-                cardsLabel={t('nodes.view.cards')} listLabel={t('nodes.view.list')} />
-            )}
-            <MobileSelect className="mn-select mn-toolbar-select"
-              leadingIcon={<NodeToolIcon kind="filter" />} value={props.protoFilter}
-              data-adjusted={props.protoFilter !== '' || undefined}
-              aria-label={t('nodes.mobileProtocolFilter')} onChange={(e) => props.onProtoFilter(e.target.value)}>
-              <option value="">{t('nodes.filter.allProto')}</option>
-              {props.protoOptions.map((p) => <option key={p} value={p}>{p}</option>)}
-            </MobileSelect>
-            <MobileSelect className="mn-select mn-toolbar-select"
-              leadingIcon={<NodeToolIcon kind="sort" />} value={props.sortKey}
-              data-adjusted={props.sortKey !== 'default' || undefined}
-              aria-label={t('nodes.sortBy')}
-              onChange={(e) => props.onSortKey(e.target.value as NodesScreenViewProps['sortKey'])}>
-              <option value="default">{t('common.default')}</option>
-              <option value="name">{t('nodes.mobileSortName')}</option>
-              <option value="lat">{t('nodes.mobileSortLatency')}</option>
-              <option value="proto">{t('nodes.mobileSortProtocol')}</option>
-            </MobileSelect>
-            <MobileActionReasonButton className="mn-tool-icon" label={t('nodes.testVisible')}
-              reason={visibleTestBlocked} aria-description={t('nodes.testVisibleHint')}
-              onClick={props.onTestVisible} disabled={props.testing}><NodeSpeedIcon /></MobileActionReasonButton>
-            <button type="button" className="mn-tool-icon" aria-label={t('nodes.batch')}
-              aria-pressed={props.batchMode} onClick={props.onToggleBatchMode}><NodeToolIcon kind="batch" /></button>
+        {actionDock ? <FloatingActions>
+          <div className="mn-page-actions">
+            {headerActions}
+            {toolbarActions}
           </div>
-        </div>
+        </FloatingActions> : toolbarActions}
       </div>
 
 
