@@ -1126,6 +1126,7 @@
       "catDnsResources": "DNS Servers, Server Groups, and Resolution Defaults",
       "catMeshRouting": "Mesh Routing Policy",
       "exportSelected": "Export Selected",
+      "sensitiveExportHint": "The selected content includes node or subscription credentials, and the backup file is not encrypted. Keep it safe and do not share it or upload it to a public location.",
       "import": "Import…"
     },
     "tun": {

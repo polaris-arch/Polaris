@@ -1126,6 +1126,7 @@
       "catDnsResources": "DNS 伺服器、伺服器群組與預設解析策略",
       "catMeshRouting": "組網路由策略",
       "exportSelected": "匯出所選",
+      "sensitiveExportHint": "所選內容包含節點或訂閱憑據，備份檔案未加密。請妥善保管，不要分享或上傳到公開位置。",
       "import": "匯入…"
     },
     "tun": {

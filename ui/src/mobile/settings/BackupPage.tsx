@@ -33,6 +33,7 @@ import { useEffect, useMemo, useRef, useState, type ReactElement } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
   BACKUP_CATEGORIES,
+  hasSensitiveBackupCategory,
   normalizeBackupSelection,
   toggleBackupCategory,
   type BackupCategory,
@@ -263,6 +264,7 @@ export function BackupPage({ commit }: { commit: CommitWrite }): ReactElement {
           id={ACTIONS_ROW}
           label={t('settings.nav.backup')}
           descDetails={t('mobileSettings.backup.pickerNote')}
+          hint={hasSensitiveBackupCategory(selected) ? t('settings.backup.sensitiveExportHint') : undefined}
           control={
             <div style={{ display: 'flex', gap: '8px' }}>
               <MobileButton disabled={busy || selectedArr.length === 0} onClick={doExport}>

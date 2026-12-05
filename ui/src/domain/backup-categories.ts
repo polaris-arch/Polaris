@@ -65,6 +65,22 @@ export const BACKUP_CATEGORIES: readonly BackupCategory[] = [
 ];
 
 /**
+ * 导出时需提示明文风险的类别：备份是未加密 JSON，这三类含订阅地址（常带 token）、服务器密码、私钥或认证密钥。
+ * 桌面与移动端共用，勿各写一份。
+ */
+export const SENSITIVE_BACKUP_CATEGORIES: readonly BackupCategory[] = [
+  'manualNodes',
+  'meshNodes',
+  'subscriptions',
+];
+
+/** 所选类别是否含敏感类别。 */
+export function hasSensitiveBackupCategory(selected: Iterable<BackupCategory>): boolean {
+  const set = new Set(selected);
+  return SENSITIVE_BACKUP_CATEGORIES.some((cat) => set.has(cat));
+}
+
+/**
  * 策略规则可引用 DNS Server / Group，因此选择规则时把 DNS 资源纳入同一个依赖闭包。
  * `allowed` 用于导入旧备份：1.0 没有 dnsResources 类时不虚构一个不可见选项。
  */
