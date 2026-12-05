@@ -148,7 +148,10 @@ fn native_case(cancel: bool, load_sidecar: bool) {
         assert_eq!(code, 0);
     }
     // Real native wait, then and only then does the inherited deny-write guard end.
-    assert!(maintenance_file(&root, &id).unwrap().is_some());
+    // Retirement unlinks the exact marker; the id then issues a fresh one.
+    remove_marker(maintenance_file(&root, &id).unwrap().unwrap()).unwrap();
+    assert!(maintenance_file(&root, &id).unwrap().is_none());
+    File::create_new(&marker).unwrap();
     let reopened = fs::OpenOptions::new()
         .read(true)
         .write(true)

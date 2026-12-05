@@ -160,9 +160,10 @@ fn occupancy_path(root: &Path, id: &CoreId) -> PathBuf {
 }
 pub(super) fn maintenance_file(root: &Path, id: &CoreId) -> io::Result<Option<File>> {
     let path = occupancy_path(root, id);
+    // DELETE lets retirement unlink this exact marker. Neither the issuer nor
+    // an inherited child guard shares DELETE, so live occupancy still blocks.
     let opened = fs::OpenOptions::new()
-        .read(true)
-        .write(true)
+        .access_mode(GENERIC_READ | GENERIC_WRITE | DELETE)
         .share_mode(FILE_SHARE_READ | FILE_SHARE_WRITE)
         .custom_flags(FILE_FLAG_OPEN_REPARSE_POINT)
         .open(&path);
@@ -178,6 +179,22 @@ pub(super) fn maintenance_file(root: &Path, id: &CoreId) -> io::Result<Option<Fi
         )),
         Err(e) => Err(e),
     }
+}
+/// POSIX-delete the marker held by `maintenance_file`: the name goes when this
+/// handle closes, so the next issue of the id creates a fresh marker.
+pub(super) fn remove_marker(file: File) -> io::Result<()> {
+    let disposition = FILE_DISPOSITION_INFO_EX {
+        Flags: FILE_DISPOSITION_FLAG_DELETE | FILE_DISPOSITION_FLAG_POSIX_SEMANTICS,
+    };
+    // SAFETY: File owns the live HANDLE; the input is an exactly sized local.
+    check(unsafe {
+        SetFileInformationByHandle(
+            file.as_raw_handle(),
+            FileDispositionInfoEx,
+            (&raw const disposition).cast(),
+            mem::size_of::<FILE_DISPOSITION_INFO_EX>() as u32,
+        )
+    })
 }
 fn final_path(f: &File) -> io::Result<PathBuf> {
     let mut buf = vec![0u16; 32768];

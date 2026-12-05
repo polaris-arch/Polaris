@@ -626,6 +626,17 @@ impl CoreStore {
             &self.root, id,
         )
     }
+    /// The retired id's marker goes with its lease; a failure keeps it for the
+    /// next retention sweep and never fails the retirement.
+    #[cfg(windows)]
+    fn remove_execution_marker(
+        id: &CoreId,
+        guard: Option<polaris_core_supervisor::admitted_payload::WindowsMaintenanceGuard>,
+    ) {
+        if let Some(Err(e)) = guard.map(|guard| guard.remove()) {
+            log::warn!("retired core {} execution marker kept: {e}", id.as_str());
+        }
+    }
     fn pending_repair_ids(&self) -> io::Result<Vec<CoreId>> {
         let mut directory = PayloadDir::open(&self.root.join(".staging"), self.owner.uid)?;
         let mut ids = Vec::new();
@@ -1394,13 +1405,15 @@ impl CoreStore {
             }
             recovery_transaction::lease_named(self, &id, &lease)?;
             #[cfg(windows)]
-            let _execution = match self.execution_maintenance_guard(&id) {
+            let execution = match self.execution_maintenance_guard(&id) {
                 Ok(guard) => guard,
                 Err(e) if e.kind() == io::ErrorKind::WouldBlock => continue,
                 Err(e) => return Err(e),
             };
             self.finish_retirement_barriers(&id, &mutation, &lease)?;
             self.trash_version(&id, &entry.path())?;
+            #[cfg(windows)]
+            Self::remove_execution_marker(&id, execution);
             recovery_transaction::remove_lease(self, &id, &mutation, &lease)?;
             removed.push(id);
         }
@@ -1436,9 +1449,20 @@ impl CoreStore {
         // Then sweep leases that older or interrupted retirements left without
         // any object, and replay (thereby forget) completed audits of kept ids.
         // Orphan versions keep their lease for GC.
+        #[cfg(windows)]
+        let mut markers = Vec::new();
         for entry in fs::read_dir(self.root.join("leases"))? {
-            let Some(id) = entry?
-                .file_name()
+            let name = entry?.file_name();
+            #[cfg(windows)]
+            if let Some(id) = name
+                .to_str()
+                .and_then(|name| name.strip_suffix(".execution"))
+                .and_then(|name| CoreId::parse(name).ok())
+            {
+                markers.push(id);
+                continue;
+            }
+            let Some(id) = name
                 .to_str()
                 .and_then(|name| name.strip_suffix(".lock"))
                 .and_then(|name| CoreId::parse(name).ok())
@@ -1469,7 +1493,7 @@ impl CoreStore {
             }
             recovery_transaction::lease_named(self, &id, &lease)?;
             #[cfg(windows)]
-            let _execution = match self.execution_maintenance_guard(&id) {
+            let execution = match self.execution_maintenance_guard(&id) {
                 Ok(guard) => guard,
                 Err(e) if e.kind() == io::ErrorKind::WouldBlock => continue,
                 Err(e) => return Err(e),
@@ -1487,7 +1511,36 @@ impl CoreStore {
                 self.trash_version(&id, &version)?;
                 removed.push(id.clone());
             }
+            #[cfg(windows)]
+            Self::remove_execution_marker(&id, execution);
             recovery_transaction::remove_lease(self, &id, &mutation, &lease)?;
+        }
+        // A marker whose lease is gone, under this mutation lock, has no data
+        // lease to issue from; a still running child's guard keeps it busy.
+        #[cfg(windows)]
+        for id in markers {
+            if keep.contains(&id)
+                || object_present(
+                    &self
+                        .root
+                        .join("leases")
+                        .join(format!("{}.lock", id.as_str())),
+                )?
+                || object_present(&self.root.join("versions").join(id.as_str()))?
+                || object_present(
+                    &self
+                        .root
+                        .join("manifests")
+                        .join(format!("{}.json", id.as_str())),
+                )?
+            {
+                continue;
+            }
+            match self.execution_maintenance_guard(&id) {
+                Ok(guard) => Self::remove_execution_marker(&id, guard),
+                Err(e) if e.kind() == io::ErrorKind::WouldBlock => {}
+                Err(e) => return Err(e),
+            }
         }
         Ok(removed)
     }

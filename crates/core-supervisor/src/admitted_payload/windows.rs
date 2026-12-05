@@ -16,11 +16,16 @@ mod pe;
 /// A child's inherited READ/share-READ guard rejects this mandatory RW open,
 /// even when a read-only caller could acquire an unrelated LockFileEx lock.
 pub struct WindowsMaintenanceGuard {
-    _file: File,
+    file: File,
 }
 impl WindowsMaintenanceGuard {
     pub fn for_store(root: &Path, id: &CoreId) -> std::io::Result<Option<Self>> {
-        issuer::maintenance_file(root, id).map(|f| f.map(|f| Self { _file: f }))
+        issuer::maintenance_file(root, id).map(|f| f.map(|file| Self { file }))
+    }
+    /// Retirement only, under the store mutation lock and with no live data
+    /// lease of this id: unlink exactly this held marker.
+    pub fn remove(self) -> std::io::Result<()> {
+        issuer::remove_marker(self.file)
     }
 }
 
