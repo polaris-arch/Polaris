@@ -204,7 +204,7 @@ async fn gemini_supported_region_is_ok() {
     let http = ScriptedHttp::new().on("gemini.google.com", UnlockResponse::ok(200, body));
     let r = check_gemini(&http).await;
     assert_eq!(r.status, UnlockStatus::Ok);
-    assert_eq!(r.region.as_deref(), Some("JPN"));
+    assert_eq!(r.region.as_deref(), Some("JP"));
 }
 
 #[tokio::test]
@@ -213,7 +213,7 @@ async fn gemini_unsupported_region_is_blocked() {
     let http = ScriptedHttp::new().on("gemini.google.com", UnlockResponse::ok(200, body));
     let r = check_gemini(&http).await;
     assert_eq!(r.status, UnlockStatus::Blocked);
-    assert_eq!(r.region.as_deref(), Some("CHN"));
+    assert_eq!(r.region.as_deref(), Some("CN"));
 }
 
 #[tokio::test]

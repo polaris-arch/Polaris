@@ -177,7 +177,7 @@ fn all_ok_mock() -> MockHttp {
             ok(200, "ip=1.1.1.1\nloc=US\n"),
         )
         .on("api.openai.com", ok(200, "{}"))
-        .on("ios.chat.openai.com", ok(200, "<html>welcome</html>"))
+        .on("chatgpt.com", ok(200, "<html>welcome</html>"))
         .on(
             "claude.ai/",
             UnlockResponse {
@@ -193,7 +193,7 @@ fn all_ok_mock() -> MockHttp {
             },
         )
         .on("claude.ai/cdn-cgi/trace", ok(200, "ip=1.1.1.1\nloc=US\n"))
-        .on("gemini.google.com", ok(200, "blah 45631641,null,true blah"))
+        .on("gemini.google.com", ok(200, r#"blah,2,1,200,"USA",blah"#))
         // grok：**当前不在上线集**（`ServiceId::PENDING_CALIBRATION`，待真机哨兵标定）→ 本轮不会被请求。
         // 仍预置脚本：开关一翻（`types.rs` 把 Grok 移回 `ServiceId::ALL`）这批测试不会因为「mock 漏脚本
         // → Timeout → 走 TIMEOUT_TTL/settle-retry」莫名转红。trace 须排首页脚本**之前**（首个子串匹配即返回）。
@@ -214,7 +214,10 @@ fn all_ok_mock() -> MockHttp {
             "tiktok.com/passport/web/store_region/",
             ok(200, r#"{"data":{"store_region":"us"},"message":"success"}"#),
         )
-        .on("www.tiktok.com/", ok(200, "<html>feed</html>"))
+        .on(
+            "www.tiktok.com/",
+            ok(200, r#"<html>{"region":"US"} feed</html>"#),
+        )
         .on(
             "spotify.com",
             ok(

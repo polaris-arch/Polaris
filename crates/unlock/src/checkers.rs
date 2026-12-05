@@ -198,7 +198,7 @@ fn hostname_of(url: &str) -> Option<String> {
 ///
 /// 按序短路：网络失败 -> Timeout；CF 挑战 -> Restricted；403 -> Restricted（MediaUnlockTest 的 Banned）；
 /// 非 2xx -> Timeout；无地区码 -> Timeout（无法判断，不判受限）；地区码在清单 -> Ok，不在 -> Blocked。
-/// region 为页面的 3 字母码（`JPN`）。
+/// 判定用页面的 3 字母码（`JPN`），展示换成与其它服务一致的 2 字母码（`JP`）。
 pub async fn check_gemini<H: UnlockHttp + ?Sized>(http: &H) -> UnlockResult {
     let res = http
         .request(&get_req(
@@ -209,9 +209,10 @@ pub async fn check_gemini<H: UnlockHttp + ?Sized>(http: &H) -> UnlockResult {
     if !res.reachable() {
         return UnlockResult::timeout();
     }
-    let region = GeminiEndpoints::region_re()
+    let code = GeminiEndpoints::region_re()
         .captures(&res.body)
         .and_then(|c| c.get(1).map(|m| m.as_str().to_string()));
+    let region = code.as_deref().map(GeminiEndpoints::display_region);
     // 挑战识别先于状态码判定：CF 挑战页也是 403，归风控拦截。
     if any_challenged(&[&res]) || res.status == 403 {
         return UnlockResult::with_region(UnlockStatus::Restricted, region);
@@ -219,7 +220,7 @@ pub async fn check_gemini<H: UnlockHttp + ?Sized>(http: &H) -> UnlockResult {
     if !(200..300).contains(&res.status) {
         return UnlockResult::with_region(UnlockStatus::Timeout, region);
     }
-    let status = match region.as_deref() {
+    let status = match code.as_deref() {
         None => UnlockStatus::Timeout,
         Some(code) if GeminiEndpoints::SUPPORTED_REGIONS.contains(&code) => UnlockStatus::Ok,
         Some(_) => UnlockStatus::Blocked,
