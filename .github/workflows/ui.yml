@@ -73,7 +73,7 @@ jobs:
         id: pnpm
         shell: bash
         env:
-          PNPM_VERSION: '12.21.0'
+          PNPM_VERSION: '12.26.0'
         run: |
           set -euo pipefail
           npm install -g --prefix "$RUNNER_TEMP/pnpm" "pnpm@${PNPM_VERSION}"
@@ -88,8 +88,8 @@ jobs:
         uses: actions/cache@v6
         with:
           path: ${{ steps.pnpm.outputs.store_path }}
-          key: ${{ runner.os }}-node26-pnpm12.21.0-${{ hashFiles('ui/pnpm-lock.yaml') }}
-          restore-keys: ${{ runner.os }}-node26-pnpm12.21.0-
+          key: ${{ runner.os }}-node26-pnpm12.26.0-${{ hashFiles('ui/pnpm-lock.yaml') }}
+          restore-keys: ${{ runner.os }}-node26-pnpm12.26.0-
 
       - name: Install dependencies
         run: pnpm install --frozen-lockfile

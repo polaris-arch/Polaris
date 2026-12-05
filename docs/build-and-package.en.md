@@ -16,7 +16,7 @@ Build and packaging guide for maintainers. See the [README](../README.en.md) for
 |---|---|---|
 | Rust | 1.100.0 ([toolchain configuration](../rust-toolchain.toml)) | Build the backend and Rust workspace |
 | Node.js | 24 or later (CI uses Node.js 26) | Frontend builds, download scripts, mobile component builds and receipt verification |
-| pnpm | 12.21.0 (pinned by `ui/package.json`) | Frontend package management (`ui/`). The `beforeBuildCommand` of `tauri build` calls `pnpm` directly, so it must be on PATH |
+| pnpm | 12.26.0 (pinned by `ui/package.json`) | Frontend package management (`ui/`). The `beforeBuildCommand` of `tauri build` calls `pnpm` directly, so it must be on PATH |
 | Go | `goVersion` in the source manifest for the selected build path | Source builds and binary build-information inspection; desktop and mobile inputs are separate |
 | [Tauri CLI 2](https://v2.tauri.app/) | Pinned by `scripts/tauri-cli.version` | `tauri build` packaging with the global CLI |
 
@@ -57,13 +57,13 @@ Local tests skip cases that start the bundled Core. CI runs those cases. See
 ### Frontend toolchain and AST tests
 
 The frontend currently uses React 19, TypeScript 7, Vite 8, Vitest 4, and Tailwind CSS 4.
-Install, build, and test with `pnpm@12.21.0`, as specified in `ui/package.json`:
+Install, build, and test with `pnpm@12.26.0`, as specified in `ui/package.json`:
 
 ```bash
 cd ui
-npx pnpm@12.21.0 install --frozen-lockfile
-npx pnpm@12.21.0 run build
-npx pnpm@12.21.0 test
+npx pnpm@12.26.0 install --frozen-lockfile
+npx pnpm@12.26.0 run build
+npx pnpm@12.26.0 test
 ```
 
 TypeScript 7 no longer uses the legacy

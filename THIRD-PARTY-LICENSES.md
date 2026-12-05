@@ -7,7 +7,7 @@
 
 vendor 进仓、随产物分发、但不由包管理器管理的第三方资产（如随包字体）生态列标 `vendored`。
 
-本文件由 `scripts/gen-third-party-licenses.mjs` 生成，请勿手改。共 583 个包，
+本文件由 `scripts/gen-third-party-licenses.mjs` 生成，请勿手改。共 585 个包，
 237 份互不相同的许可文本（多数包共用逐字相同的文本，故按文本分组，每份只出现一次）。
 
 ## 清单
@@ -20,13 +20,13 @@ vendor 进仓、随产物分发、但不由包管理器管理的第三方资产�
 | clsx | 2.1.1 | npm | MIT |
 | html-parse-stringify | 4.0.1 | npm | MIT |
 | i18next | 26.4.0 | npm | MIT |
-| react | 19.2.8 | npm | MIT |
-| react-dom | 19.2.8 | npm | MIT |
+| react | 19.3.1 | npm | MIT |
+| react-dom | 19.3.1 | npm | MIT |
 | react-i18next | 17.0.12 | npm | MIT |
-| scheduler | 0.27.0 | npm | MIT |
-| tailwind-merge | 3.6.0 | npm | MIT |
+| scheduler | 0.28.0 | npm | MIT |
+| tailwind-merge | 3.7.3 | npm | MIT |
 | use-sync-external-store | 1.6.0 | npm | MIT |
-| zustand | 5.0.15 | npm | MIT |
+| zustand | 5.1.0 | npm | MIT |
 | adler2 | 2.0.1 | Rust | 0BSD OR MIT OR Apache-2.0 |
 | aho-corasick | 1.1.4 | Rust | Unlicense OR MIT |
 | alloc-no-stdlib | 3.0.0 | Rust | BSD-3-Clause |
@@ -289,6 +289,7 @@ vendor 进仓、随产物分发、但不由包管理器管理的第三方资产�
 | objc2-exception-helper | 0.1.1 | Rust | Zlib OR Apache-2.0 OR MIT |
 | objc2-foundation | 0.3.2 | Rust | MIT |
 | objc2-io-surface | 0.3.2 | Rust | Zlib OR Apache-2.0 OR MIT |
+| objc2-local-authentication | 0.3.2 | Rust | Zlib OR Apache-2.0 OR MIT |
 | objc2-quartz-core | 0.3.2 | Rust | Zlib OR Apache-2.0 OR MIT |
 | objc2-security | 0.3.2 | Rust | Zlib OR Apache-2.0 OR MIT |
 | objc2-service-management | 0.3.2 | Rust | Zlib OR Apache-2.0 OR MIT |
@@ -428,6 +429,7 @@ vendor 进仓、随产物分发、但不由包管理器管理的第三方资产�
 | tauri-codegen | 2.7.5 | Rust | Apache-2.0 OR MIT |
 | tauri-macros | 2.7.5 | Rust | Apache-2.0 OR MIT |
 | tauri-plugin-autostart | 2.7.0 | Rust | Apache-2.0 OR MIT |
+| tauri-plugin-biometric | 2.5.0 | Rust | Apache-2.0 OR MIT |
 | tauri-plugin-dialog | 2.8.4 | Rust | Apache-2.0 OR MIT |
 | tauri-plugin-fs | 2.7.1 | Rust | Apache-2.0 OR MIT |
 | tauri-plugin-notification | 2.8.1 | Rust | Apache-2.0 OR MIT |
@@ -517,29 +519,29 @@ vendor 进仓、随产物分发、但不由包管理器管理的第三方资产�
 | window-vibrancy | 0.8.1 | Rust | Apache-2.0 OR MIT |
 | windows | 0.62.2 | Rust | MIT OR Apache-2.0 |
 | windows | 0.61.3 | Rust | MIT OR Apache-2.0 |
-| windows_aarch64_gnullvm | 0.53.1 | Rust | MIT OR Apache-2.0 |
 | windows_aarch64_gnullvm | 0.42.2 | Rust | MIT OR Apache-2.0 |
 | windows_aarch64_gnullvm | 0.52.6 | Rust | MIT OR Apache-2.0 |
-| windows_aarch64_msvc | 0.53.1 | Rust | MIT OR Apache-2.0 |
+| windows_aarch64_gnullvm | 0.53.1 | Rust | MIT OR Apache-2.0 |
 | windows_aarch64_msvc | 0.42.2 | Rust | MIT OR Apache-2.0 |
 | windows_aarch64_msvc | 0.52.6 | Rust | MIT OR Apache-2.0 |
-| windows_i686_gnu | 0.53.1 | Rust | MIT OR Apache-2.0 |
+| windows_aarch64_msvc | 0.53.1 | Rust | MIT OR Apache-2.0 |
 | windows_i686_gnu | 0.42.2 | Rust | MIT OR Apache-2.0 |
 | windows_i686_gnu | 0.52.6 | Rust | MIT OR Apache-2.0 |
-| windows_i686_gnullvm | 0.53.1 | Rust | MIT OR Apache-2.0 |
+| windows_i686_gnu | 0.53.1 | Rust | MIT OR Apache-2.0 |
 | windows_i686_gnullvm | 0.52.6 | Rust | MIT OR Apache-2.0 |
-| windows_i686_msvc | 0.53.1 | Rust | MIT OR Apache-2.0 |
+| windows_i686_gnullvm | 0.53.1 | Rust | MIT OR Apache-2.0 |
 | windows_i686_msvc | 0.42.2 | Rust | MIT OR Apache-2.0 |
 | windows_i686_msvc | 0.52.6 | Rust | MIT OR Apache-2.0 |
-| windows_x86_64_gnu | 0.53.1 | Rust | MIT OR Apache-2.0 |
+| windows_i686_msvc | 0.53.1 | Rust | MIT OR Apache-2.0 |
 | windows_x86_64_gnu | 0.42.2 | Rust | MIT OR Apache-2.0 |
 | windows_x86_64_gnu | 0.52.6 | Rust | MIT OR Apache-2.0 |
-| windows_x86_64_gnullvm | 0.53.1 | Rust | MIT OR Apache-2.0 |
+| windows_x86_64_gnu | 0.53.1 | Rust | MIT OR Apache-2.0 |
 | windows_x86_64_gnullvm | 0.42.2 | Rust | MIT OR Apache-2.0 |
 | windows_x86_64_gnullvm | 0.52.6 | Rust | MIT OR Apache-2.0 |
-| windows_x86_64_msvc | 0.53.1 | Rust | MIT OR Apache-2.0 |
+| windows_x86_64_gnullvm | 0.53.1 | Rust | MIT OR Apache-2.0 |
 | windows_x86_64_msvc | 0.42.2 | Rust | MIT OR Apache-2.0 |
 | windows_x86_64_msvc | 0.52.6 | Rust | MIT OR Apache-2.0 |
+| windows_x86_64_msvc | 0.53.1 | Rust | MIT OR Apache-2.0 |
 | windows-collections | 0.3.2 | Rust | MIT OR Apache-2.0 |
 | windows-collections | 0.2.0 | Rust | MIT OR Apache-2.0 |
 | windows-core | 0.62.2 | Rust | MIT OR Apache-2.0 |
@@ -558,12 +560,12 @@ vendor 进仓、随产物分发、但不由包管理器管理的第三方资产�
 | windows-strings | 0.5.1 | Rust | MIT OR Apache-2.0 |
 | windows-strings | 0.4.2 | Rust | MIT OR Apache-2.0 |
 | windows-sys | 0.61.2 | Rust | MIT OR Apache-2.0 |
-| windows-sys | 0.60.2 | Rust | MIT OR Apache-2.0 |
 | windows-sys | 0.45.0 | Rust | MIT OR Apache-2.0 |
 | windows-sys | 0.52.0 | Rust | MIT OR Apache-2.0 |
-| windows-targets | 0.53.5 | Rust | MIT OR Apache-2.0 |
+| windows-sys | 0.60.2 | Rust | MIT OR Apache-2.0 |
 | windows-targets | 0.42.2 | Rust | MIT OR Apache-2.0 |
 | windows-targets | 0.52.6 | Rust | MIT OR Apache-2.0 |
+| windows-targets | 0.53.5 | Rust | MIT OR Apache-2.0 |
 | windows-threading | 0.2.1 | Rust | MIT OR Apache-2.0 |
 | windows-threading | 0.1.0 | Rust | MIT OR Apache-2.0 |
 | windows-version | 0.1.7 | Rust | MIT OR Apache-2.0 |
@@ -631,6 +633,7 @@ vendor 进仓、随产物分发、但不由包管理器管理的第三方资产�
 - objc2-exception-helper 0.1.1 — Zlib OR Apache-2.0 OR MIT
 - objc2-foundation 0.3.2 — MIT
 - objc2-io-surface 0.3.2 — Zlib OR Apache-2.0 OR MIT
+- objc2-local-authentication 0.3.2 — Zlib OR Apache-2.0 OR MIT
 - objc2-quartz-core 0.3.2 — Zlib OR Apache-2.0 OR MIT
 - objc2-security 0.3.2 — Zlib OR Apache-2.0 OR MIT
 - objc2-service-management 0.3.2 — Zlib OR Apache-2.0 OR MIT
@@ -1021,9 +1024,9 @@ SOFTWARE.
 
 <details><summary>包清单</summary>
 
-- react 19.2.8 — https://github.com/react/react.git
-- react-dom 19.2.8 — https://github.com/react/react.git
-- scheduler 0.27.0 — https://github.com/facebook/react.git
+- react 19.3.1 — https://github.com/react/react.git
+- react-dom 19.3.1 — https://github.com/react/react.git
+- scheduler 0.28.0 — https://github.com/react/react.git
 - use-sync-external-store 1.6.0 — https://github.com/facebook/react.git
 
 </details>
@@ -1088,7 +1091,7 @@ SOFTWARE.
 
 <details><summary>包清单</summary>
 
-- tailwind-merge 3.6.0 — https://github.com/dcastil/tailwind-merge.git
+- tailwind-merge 3.7.3 — https://github.com/dcastil/tailwind-merge.git
 
 </details>
 
@@ -1120,7 +1123,7 @@ SOFTWARE.
 
 <details><summary>包清单</summary>
 
-- zustand 5.0.15 — git+https://github.com/pmndrs/zustand.git
+- zustand 5.1.0 — git+https://github.com/pmndrs/zustand.git
 
 </details>
 
@@ -33842,11 +33845,12 @@ PackageDownloadLocation: git+ssh://github.com/tauri-apps/tao.git
 Creator: Person: Daniel Thompson-Yvetot
 ```
 
-### 194. 适用于 8 个包
+### 194. 适用于 9 个包
 
 <details><summary>包清单</summary>
 
 - tauri-plugin-autostart 2.7.0 — https://github.com/tauri-apps/plugins-workspace
+- tauri-plugin-biometric 2.5.0 — https://github.com/tauri-apps/plugins-workspace
 - tauri-plugin-dialog 2.8.4 — https://github.com/tauri-apps/plugins-workspace
 - tauri-plugin-fs 2.7.1 — https://github.com/tauri-apps/plugins-workspace
 - tauri-plugin-notification 2.8.1 — https://github.com/tauri-apps/plugins-workspace
@@ -38674,29 +38678,29 @@ Creator: Person: Daniel Thompson-Yvetot
 
 - windows 0.62.2 — https://github.com/microsoft/windows-rs
 - windows 0.61.3 — https://github.com/microsoft/windows-rs
-- windows_aarch64_gnullvm 0.53.1 — https://github.com/microsoft/windows-rs
 - windows_aarch64_gnullvm 0.42.2 — https://github.com/microsoft/windows-rs
 - windows_aarch64_gnullvm 0.52.6 — https://github.com/microsoft/windows-rs
-- windows_aarch64_msvc 0.53.1 — https://github.com/microsoft/windows-rs
+- windows_aarch64_gnullvm 0.53.1 — https://github.com/microsoft/windows-rs
 - windows_aarch64_msvc 0.42.2 — https://github.com/microsoft/windows-rs
 - windows_aarch64_msvc 0.52.6 — https://github.com/microsoft/windows-rs
-- windows_i686_gnu 0.53.1 — https://github.com/microsoft/windows-rs
+- windows_aarch64_msvc 0.53.1 — https://github.com/microsoft/windows-rs
 - windows_i686_gnu 0.42.2 — https://github.com/microsoft/windows-rs
 - windows_i686_gnu 0.52.6 — https://github.com/microsoft/windows-rs
-- windows_i686_gnullvm 0.53.1 — https://github.com/microsoft/windows-rs
+- windows_i686_gnu 0.53.1 — https://github.com/microsoft/windows-rs
 - windows_i686_gnullvm 0.52.6 — https://github.com/microsoft/windows-rs
-- windows_i686_msvc 0.53.1 — https://github.com/microsoft/windows-rs
+- windows_i686_gnullvm 0.53.1 — https://github.com/microsoft/windows-rs
 - windows_i686_msvc 0.42.2 — https://github.com/microsoft/windows-rs
 - windows_i686_msvc 0.52.6 — https://github.com/microsoft/windows-rs
-- windows_x86_64_gnu 0.53.1 — https://github.com/microsoft/windows-rs
+- windows_i686_msvc 0.53.1 — https://github.com/microsoft/windows-rs
 - windows_x86_64_gnu 0.42.2 — https://github.com/microsoft/windows-rs
 - windows_x86_64_gnu 0.52.6 — https://github.com/microsoft/windows-rs
-- windows_x86_64_gnullvm 0.53.1 — https://github.com/microsoft/windows-rs
+- windows_x86_64_gnu 0.53.1 — https://github.com/microsoft/windows-rs
 - windows_x86_64_gnullvm 0.42.2 — https://github.com/microsoft/windows-rs
 - windows_x86_64_gnullvm 0.52.6 — https://github.com/microsoft/windows-rs
-- windows_x86_64_msvc 0.53.1 — https://github.com/microsoft/windows-rs
+- windows_x86_64_gnullvm 0.53.1 — https://github.com/microsoft/windows-rs
 - windows_x86_64_msvc 0.42.2 — https://github.com/microsoft/windows-rs
 - windows_x86_64_msvc 0.52.6 — https://github.com/microsoft/windows-rs
+- windows_x86_64_msvc 0.53.1 — https://github.com/microsoft/windows-rs
 - windows-collections 0.3.2 — https://github.com/microsoft/windows-rs
 - windows-collections 0.2.0 — https://github.com/microsoft/windows-rs
 - windows-core 0.62.2 — https://github.com/microsoft/windows-rs
@@ -38715,12 +38719,12 @@ Creator: Person: Daniel Thompson-Yvetot
 - windows-strings 0.5.1 — https://github.com/microsoft/windows-rs
 - windows-strings 0.4.2 — https://github.com/microsoft/windows-rs
 - windows-sys 0.61.2 — https://github.com/microsoft/windows-rs
-- windows-sys 0.60.2 — https://github.com/microsoft/windows-rs
 - windows-sys 0.45.0 — https://github.com/microsoft/windows-rs
 - windows-sys 0.52.0 — https://github.com/microsoft/windows-rs
-- windows-targets 0.53.5 — https://github.com/microsoft/windows-rs
+- windows-sys 0.60.2 — https://github.com/microsoft/windows-rs
 - windows-targets 0.42.2 — https://github.com/microsoft/windows-rs
 - windows-targets 0.52.6 — https://github.com/microsoft/windows-rs
+- windows-targets 0.53.5 — https://github.com/microsoft/windows-rs
 - windows-threading 0.2.1 — https://github.com/microsoft/windows-rs
 - windows-threading 0.1.0 — https://github.com/microsoft/windows-rs
 - windows-version 0.1.7 — https://github.com/microsoft/windows-rs

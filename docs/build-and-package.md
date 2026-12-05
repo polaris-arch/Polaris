@@ -16,7 +16,7 @@
 |---|---|---|
 | Rust | 1.100.0（[工具链配置](../rust-toolchain.toml)） | 编译后端和 Rust 工作区 |
 | Node.js | 24 或更高版本（CI 使用 Node.js 26） | 前端构建、下载脚本、移动组件构建与收据核验 |
-| pnpm | 12.21.0（见 `ui/package.json`） | 前端包管理（`ui/`）。`tauri build` 的 `beforeBuildCommand` 直接调用 `pnpm`，须在 PATH 上 |
+| pnpm | 12.26.0（见 `ui/package.json`） | 前端包管理（`ui/`）。`tauri build` 的 `beforeBuildCommand` 直接调用 `pnpm`，须在 PATH 上 |
 | Go | 所选构建路径源码清单的 `goVersion` | 源码构建与二进制构建信息检查；桌面、移动端输入分开维护 |
 | [Tauri CLI 2](https://v2.tauri.app/) | 见 `scripts/tauri-cli.version` | 全局 CLI 执行 `tauri build` 打包 |
 
@@ -57,13 +57,13 @@ cargo fmt --all -- --check     # 格式
 ### 前端工具链与 AST 测试
 
 前端当前使用 React 19、TypeScript 7、Vite 8、Vitest 4 与 Tailwind CSS 4。安装、构建和测试统一使用
-`ui/package.json` 的 `packageManager` 字段指定的 pnpm 12.21.0：
+`ui/package.json` 的 `packageManager` 字段指定的 pnpm 12.26.0：
 
 ```bash
 cd ui
-npx pnpm@12.21.0 install --frozen-lockfile
-npx pnpm@12.21.0 run build
-npx pnpm@12.21.0 test
+npx pnpm@12.26.0 install --frozen-lockfile
+npx pnpm@12.26.0 run build
+npx pnpm@12.26.0 test
 ```
 
 TypeScript 7 不再沿用旧的 `createSourceFile(..., ScriptTarget, ..., ScriptKind)` 测试入口。

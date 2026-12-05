@@ -415,7 +415,7 @@ jobs:
         id: pnpm
         shell: bash
         env:
-          PNPM_VERSION: '12.21.0'
+          PNPM_VERSION: '12.26.0'
         run: |
           set -euo pipefail
           npm install -g "pnpm@${PNPM_VERSION}"
@@ -433,8 +433,8 @@ jobs:
         uses: actions/cache@v6
         with:
           path: ${{ steps.pnpm-store.outputs.store_path }}
-          key: ${{ runner.os }}-node26-pnpm12.21.0-${{ hashFiles('ui/pnpm-lock.yaml') }}
-          restore-keys: ${{ runner.os }}-node26-pnpm12.21.0-
+          key: ${{ runner.os }}-node26-pnpm12.26.0-${{ hashFiles('ui/pnpm-lock.yaml') }}
+          restore-keys: ${{ runner.os }}-node26-pnpm12.26.0-
 
       # Windows tsgo resolves its executable's path before finding its adjacent lib.d.ts.
       # Copy its package files so the resolved path stays out of the content-addressed store.
