@@ -2730,6 +2730,15 @@ function payloadAllowRules(label, coreDir, srsCount, releaseContract) {
   }
   // Cronet 只随 linux/windows 出货（macOS 已静态集成）：mac 侧多一份 libcronet 就是纯死重，
   // 故那两个 label **不登记这条规则** ⇒ 真出现了会以「未登记」判红，而不是被一条宽规则放行。
+  if (label === 'linux') {
+    rules.push({
+      id: 'tauri-asset-gstreamer-plugin',
+      re: /^gstreamer-1\.0\/libgsttauriasset\.so$/,
+      min: 0,
+      max: 1,
+      why: 'tauri-bundler 2.11 always copies its asset:// GStreamer plugin (tauri-gstreamer-plugin v0.0.2, Apache-2.0, SHA-256 pinned by the bundler) into the deb with no opt-out. Polaris plays no media through asset://, so the file is inert; NOTICE lists it.',
+    });
+  }
   if (label === 'linux' || label === 'windows') {
     rules.push({
       id: 'cronet-sidecar',

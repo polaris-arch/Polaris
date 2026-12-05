@@ -25,6 +25,7 @@ next to this file as LICENSE.
   - cronet-go               — https://github.com/SagerNet/cronet-go     （NaiveProxy 核心，libcronet 动态库）
   - sing-box-dashboard      — https://github.com/SagerNet/sing-box-dashboard（面板 UI，桌面专属）
   - meta-rules-dat          — https://github.com/MetaCubeX/meta-rules-dat（规则集 / 地理数据 .srs）
+  - tauri-gstreamer-plugin  — https://github.com/tauri-apps/tauri-gstreamer-plugin（Apache-2.0；Linux deb 内由 Tauri 打包器附带的 asset:// 媒体插件 libgsttauriasset.so，Polaris 不使用）
 
 桌面内核选择记录在 `src-tauri/core-manifest.json` 的 `desktopRelease`（合同路径与 SHA-256），
 正式消费合同为 `scripts/desktop-core/release-contract.json`；四平台保持原公开包的完整身份与字节。
