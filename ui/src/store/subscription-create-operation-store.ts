@@ -304,7 +304,10 @@ export interface SubscriptionCreateStatusReconcileOptions {
   maxDelayMs?: number;
 }
 
-/** Starts one non-overlapping, bounded status fallback loop. Returns the renderer cleanup. */
+/**
+ * Starts one non-overlapping, bounded status fallback loop. It only keeps a timer while a tracked
+ * nonterminal operation exists and re-arms when the store changes. Returns the renderer cleanup.
+ */
 export function startSubscriptionCreateStatusReconcile(
   { delayMs = STATUS_RECONCILE_DELAY_MS, maxDelayMs = STATUS_RECONCILE_MAX_DELAY_MS }:
     SubscriptionCreateStatusReconcileOptions = {},
@@ -316,7 +319,12 @@ export function startSubscriptionCreateStatusReconcile(
   let cursor = 0;
 
   const schedule = () => {
-    if (disposed || timer !== null) return;
+    if (disposed || timer !== null || inFlight) return;
+    const { trackedOperationIds, snapshots } = useSubscriptionCreateOperationStore.getState();
+    if (selectTrackedSubscriptionCreateStatusBatch(trackedOperationIds, snapshots, 0).operationIds.length === 0) {
+      nextDelay = delayMs;
+      return;
+    }
     timer = setTimeout(() => {
       timer = null;
       void tick();
@@ -337,9 +345,11 @@ export function startSubscriptionCreateStatusReconcile(
     }
   };
 
+  const unsubscribe = useSubscriptionCreateOperationStore.subscribe(schedule);
   schedule();
   return () => {
     disposed = true;
+    unsubscribe();
     if (timer !== null) clearTimeout(timer);
     timer = null;
   };

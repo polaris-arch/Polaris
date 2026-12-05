@@ -413,6 +413,26 @@ describe('subscription create status reconcile fallback', () => {
     expect(afterMutation.operationIds.every(Boolean)).toBe(true);
   });
 
+  it('schedules nothing while idle and resumes when an operation enters the store', async () => {
+    mocks.createStatus.mockImplementation(async (operationId) => snapshot(operationId, 2, 'fetching'));
+    const stop = startSubscriptionCreateStatusReconcile({ delayMs: 10 });
+    expect(vi.getTimerCount()).toBe(0);
+    await vi.advanceTimersByTimeAsync(100);
+    expect(mocks.createStatus).not.toHaveBeenCalled();
+
+    const store = useSubscriptionCreateOperationStore.getState();
+    store.track('late');
+    store.accept(snapshot('late', 1, 'fetching'));
+    expect(vi.getTimerCount()).toBe(1);
+    await vi.advanceTimersByTimeAsync(10);
+    expect(mocks.createStatus).toHaveBeenCalledWith('late');
+
+    store.accept(snapshot('late', 3, 'cancelled'));
+    await vi.advanceTimersByTimeAsync(10);
+    expect(vi.getTimerCount()).toBe(0);
+    stop();
+  });
+
   it('renderer cleanup stops both the event subscription and scheduled status fallback', async () => {
     const off = vi.fn();
     const stopReconcile = vi.fn();
