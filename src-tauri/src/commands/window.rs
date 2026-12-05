@@ -138,6 +138,8 @@ pub struct MobileTabNavigationItem {
 }
 
 /// Synchronize the iOS main window's system tab bar with the current renderer state.
+// Each parameter is a top-level IPC field of the renderer call.
+#[allow(clippy::too_many_arguments)]
 #[tauri::command]
 pub async fn mobile_set_tab_navigation(
     window: WebviewWindow,
