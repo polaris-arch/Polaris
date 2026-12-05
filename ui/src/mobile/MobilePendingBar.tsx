@@ -93,8 +93,8 @@ const ACTION_LABEL: Record<BarActionId, string> = {
   checkNative: 'home.pendingCheckNativeBtn',
 };
 
-/** 主按钮（实心）：断流的那颗永远是主按钮，与桌面同口径。 */
-const PRIMARY_ACTIONS: ReadonlySet<BarActionId> = new Set<BarActionId>(['apply', 'retryApply', 'retryPersistence', 'retryHost']);
+// Visual priority only: keep Apply prominent when both Save and Apply are offered.
+const PRIMARY_ACTIONS: readonly BarActionId[] = ['retryApply', 'apply', 'retryPersistence', 'retryHost', 'retrySave', 'save'];
 
 /** 「重置」的原地二次确认 key（同桌面 `PendingChangesBar` 的 `RESET_KEY`）。 */
 const RESET_KEY = 'mobile-reset-pending';
@@ -500,10 +500,21 @@ export function MobilePendingBar(): ReactElement | null {
     }
   };
 
+  const confirming = view.actions.find(({ id }) => id === 'reset' && armed === RESET_KEY
+    || id === 'revertSaved' && armed === REVERT_SAVED_KEY + pending.savedSettingsRevertToken)?.id;
+  const primary = !confirming && PRIMARY_ACTIONS.find(id => view.actions.some(action => action.id === id && !action.disabled));
+
   // 文字区：有可列的明细时是入口（按钮），否则只是说明（不给一颗点了也打不开的按钮）。
   const text = (
     <>
-      <b>{armed === RESET_KEY ? t('home.pendingResetShortConfirm') : t(view.titleKey, view.titleVars)}</b>
+      <span className="m-pending-title">
+        <b>{armed === RESET_KEY ? t('home.pendingResetShortConfirm') : t(view.titleKey, view.titleVars)}</b>
+        {detail && (
+          <svg className="m-pending-caret" aria-hidden="true" viewBox="0 0 16 16" fill="none">
+            <path d="m4 6 4 4 4-4" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
+          </svg>
+        )}
+      </span>
       {view.accountDetailKeys?.map(key => <span className="m-pending-detail" key={key}>{t(key)}</span>)}
       {view.detailKey !== '' && (apply.nativeRetirements?.length || pending.nativeRetirements?.length || apply.host && apply.host.phase !== 'settled') ? (
         <span className="m-pending-detail">{t(view.detailKey)}</span>
@@ -532,14 +543,13 @@ export function MobilePendingBar(): ReactElement | null {
       ) : <div className="m-pending-text">{text}</div>}
       <div className="m-pending-acts" data-revert-pair={view.actions.length === 2 && view.actions[0].id === 'revertSaved'}>
         {view.actions.map((a) => {
-          const arming = (a.id === 'reset' && armed === RESET_KEY)
-            || (a.id === 'revertSaved' && armed === REVERT_SAVED_KEY + pending.savedSettingsRevertToken);
+          const arming = a.id === confirming;
           return (
             <button
               key={a.id}
               type="button"
-              className={`m-pending-btn${PRIMARY_ACTIONS.has(a.id) ? ' m-pending-primary' : ''}${
-                a.id === 'revertSaved' ? ' m-pending-revert' : ''
+              className={`m-pending-btn${a.id === primary ? ' m-pending-primary' : ''}${
+                a.id === 'revertSaved' ? ' m-pending-revert' : a.id === 'reset' ? ' m-pending-reset' : ''
               }${
                 arming ? ' m-pending-confirming confirming' : ''
               }`}

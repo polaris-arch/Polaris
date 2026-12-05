@@ -498,13 +498,13 @@ body {
   align-items: center;
   gap: 2px var(--sp-2);
   padding: 2px var(--page-inset);
-  border-bottom: 1px solid hsl(var(--line));
-  background: hsl(var(--surface-2));
+  border-top: 1px solid hsl(var(--line));
+  background: var(--material-float, hsl(var(--surface-2)));
   box-sizing: border-box;
 }
 
 .m-pending-err {
-  border-bottom-color: hsl(var(--err) / 0.45);
+  border-top-color: hsl(var(--err) / 0.45);
   background: hsl(var(--err-weak));
 }
 
@@ -516,7 +516,9 @@ body {
   color: hsl(var(--fg));
 }
 
-.m-pending-text b { color: hsl(var(--warn)); }
+.m-pending-title { display: flex; align-items: center; gap: var(--sp-1); }
+.m-pending-title b { min-width: 0; overflow-wrap: anywhere; color: hsl(var(--warn)); }
+.m-pending-caret { flex: none; width: 14px; height: 14px; color: hsl(var(--fg-dim)); }
 .m-pending-err .m-pending-text b { color: hsl(var(--err)); }
 
 .m-pending-detail {
@@ -610,6 +612,9 @@ button.m-pending-text {
   color: hsl(var(--on-flow));
 }
 .m-pending-primary::before { border-color: transparent; background: hsl(var(--mobile-action-fill)); }
+
+.m-pending-reset:not(.m-pending-confirming)::before { border-color: transparent; background: transparent; }
+.m-pending-reset:active:not(.m-pending-confirming):not(:disabled)::before { background: hsl(var(--surface-3)); }
 
 .m-pending-revert { color: hsl(var(--warn)); }
 .m-pending-revert::before { border-color: hsl(var(--warn) / .42); background: hsl(var(--warn-weak) / .55); }

@@ -21,6 +21,7 @@ import { dismissTop, useDismissableLayer } from '/src/mobile/back-stack';
 import { SettingsHeader } from '/src/mobile/settings/SettingsChrome';
 import { i18nReady, syncLanguageChoice } from '/src/i18n';
 import '/src/styles/tokens.resolved.css';
+import '/src/styles/materials.css';
 import '/src/mobile/theme.css';
 import '/src/mobile/mobile.css';
 import '/src/mobile/forms/forms.css';
@@ -349,6 +350,45 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('shared sheet focus in
       await close.waitFor();
     } finally { await page.close(); }
   });
+  it.each(['light', 'dark'] as const)('shows one compact primary action and a detail affordance in %s', async (colorScheme) => {
+    const page = await browser.newPage({ viewport: { width: 390, height: 844 }, colorScheme });
+    try {
+      await page.goto(origin + '/__sheet-focus?native-tabs&pending-actions');
+      await page.evaluate(theme => { document.documentElement.dataset.theme = theme; }, colorScheme);
+      const pending = page.locator('.m-pending');
+      const detail = pending.locator('button.m-pending-text');
+      const primary = pending.locator('.m-pending-primary');
+      const reset = pending.locator('.m-pending-reset');
+      await primary.waitFor({ timeout: 5_000 });
+      expect(await primary.count()).toBe(1);
+      expect(await primary.textContent()).toBe('Save');
+      expect(await reset.textContent()).toBe('Reset');
+      expect(await detail.locator('.m-pending-caret').getAttribute('aria-hidden')).toBe('true');
+      const appearance = await pending.evaluate((el) => {
+        const primary = el.querySelector('.m-pending-primary')!;
+        const reset = el.querySelector('.m-pending-reset')!;
+        const caption = el.querySelector('.m-pending-text')!;
+        return {
+          surface: getComputedStyle(el).backgroundColor,
+          primary: getComputedStyle(primary, '::before').backgroundColor,
+          secondary: getComputedStyle(reset, '::before').backgroundColor,
+          primaryHeight: primary.getBoundingClientRect().height,
+          secondaryHeight: reset.getBoundingClientRect().height,
+          captionBottom: caption.getBoundingClientRect().bottom,
+          actionTop: primary.getBoundingClientRect().top,
+        };
+      });
+      expect(appearance.surface).toBe(colorScheme === 'light' ? 'rgb(255, 255, 255)' : 'rgb(38, 53, 71)');
+      expect(appearance.primary).not.toBe('rgba(0, 0, 0, 0)');
+      expect(appearance.secondary).toBe('rgba(0, 0, 0, 0)');
+      expect(appearance.primaryHeight).toBe(appearance.secondaryHeight);
+      expect(appearance.primaryHeight).toBeGreaterThanOrEqual(44);
+      expect(appearance.captionBottom).toBeGreaterThan(appearance.actionTop);
+      await detail.click();
+      expect(await page.getByRole('dialog').getByText('Staged fixture change').isVisible()).toBe(true);
+    } finally { await page.close(); }
+  });
+
   it('only drops the redundant pending detail footer after UIKit presents Close', async () => {
     const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
     page.setDefaultTimeout(5_000);
