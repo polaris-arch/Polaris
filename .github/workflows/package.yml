@@ -992,7 +992,11 @@ jobs:
       - name: Harden AppImage host graphics compatibility
         if: runner.os == 'Linux'
         shell: bash
-        run: node scripts/postprocess-appimage.mjs --root target/release/bundle/appimage --tool "$HOME/.cache/tauri/linuxdeploy-plugin-appimage-x86_64/linuxdeploy-plugin-appimage.AppImage" --arch x86_64
+        run: |
+          node scripts/postprocess-appimage.mjs --root target/release/bundle/appimage --tool "$HOME/.cache/tauri/linuxdeploy-plugin-appimage-x86_64/linuxdeploy-plugin-appimage.AppImage" --arch x86_64
+          # tauri-bundler 2.11 把 linuxdeploy 工具副本留在 bundle/appimage/tools（*.AppImage），
+          # 会被资产改名与上传的 *.AppImage 匹配误收；它只是打包中间件，重封后删除。
+          rm -rf target/release/bundle/appimage/tools
 
       # ── PKG-3 门：crt-static 生效性断言（2026-08-19）──
       # .cargo/config.toml 给 msvc 目标开了 +crt-static；本步逐字节断言两个自家 exe 的导入表里
