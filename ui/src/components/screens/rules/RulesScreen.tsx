@@ -1,3 +1,4 @@
+import { FloatingActions } from '@/shared/FloatingActions';
 import { configWriteFeedback } from '@/store/config-write-feedback';
 import { autoSelectTargetLabel } from '@/domain/auto-select-choice';
 /**
@@ -535,10 +536,11 @@ export function RulesScreen({ plane = 'route' }: { plane?: 'route' | 'dns' }) {
         <div>
           <h1>{t(plane === 'dns' ? 'sidebar.dns' : 'sidebar.rules')}</h1>
         </div>
-        <div className="acts">
+        <FloatingActions direct={
           <button
             type="button"
-            className="btn flow"
+            className="floating-actions-trigger"
+            aria-label={t(plane !== 'dns' || dnsView === 'rules' ? 'rules.add' : dnsView === 'servers' ? 'settings.dns.addServer' : 'settings.dns.addGroup')}
             onClick={() => {
               if (plane !== 'dns' || dnsView === 'rules') {
                 openDialog({ kind: 'rule', initialPlane: plane });
@@ -550,17 +552,9 @@ export function RulesScreen({ plane = 'route' }: { plane?: 'route' | 'dns' }) {
             }}
           >
             <PlusIcon />
-            <span>
-              {t(
-                plane !== 'dns' || dnsView === 'rules'
-                  ? 'rules.add'
-                  : dnsView === 'servers'
-                    ? 'settings.dns.addServer'
-                    : 'settings.dns.addGroup',
-              )}
-            </span>
+
           </button>
-        </div>
+        } />
       </div>
 
       {plane === 'dns' && (

@@ -1933,3 +1933,13 @@ body:has(.pending-bar.show) #toast-stack{
 .main .floating-actions-panel .node-toolbar > :is(.nt-proto,.nh-sort) { min-width:0; max-width:none; width:100%; }
 .main .floating-actions-panel .node-toolbar .floating-action-grid { grid-column:1 / -1; }
 .main .floating-actions-panel .floating-action-grid .btn { overflow-wrap:anywhere; }
+
+.floating-actions-panel .connection-page-actions > :is(.input, #conn-close-filtered) { grid-column:1 / -1; }
+.floating-actions-panel .connection-page-actions input { min-width:0; }
+.floating-actions-panel .log-toolbar {
+  padding:0; margin:0; border:0; border-radius:0; background:none; box-shadow:none;
+  min-width:min(320px,calc(100vw - 48px));
+}
+.floating-actions-panel .log-toolbar :is(.log-tb-primary,.log-tb-main,.log-primary-actions,.log-tb-actions) { flex-wrap:wrap; }
+.floating-actions-panel .log-primary-actions { justify-content:flex-start; }
+.floating-actions-panel .log-tb-search { flex:1 1 100%; min-width:0; }

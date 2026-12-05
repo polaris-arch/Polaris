@@ -1,10 +1,11 @@
+import { FloatingActions, FloatingActionDock } from '@/shared/FloatingActions';
 import { MobilePowerGlyph } from '../mobile-power';
 import { MeasurementLabel, mobileLatencyLevel } from '../MeasurementLabel';
 import { MobileSpeedTestProgress } from '../MobileSpeedTestProgress';
 import { HomeNodePickerList } from './HomeNodePickerList';
 import { RuleHitButton } from './RuleHitButton';
 /** Pure mobile home presentation. State, network operations and write semantics stay in MobileHomeScreen. */
-import { useEffect, useId, useRef, useState, type ReactElement, type ReactNode } from 'react';
+import { useContext, useEffect, useId, useRef, useState, type ReactElement, type ReactNode } from 'react';
 import { useDismissableLayer } from '../back-stack';
 import { MobileInfo } from '../MobileInfo';
 import { MobileActionReasonButton } from '../MobileActionReasonButton';
@@ -638,6 +639,7 @@ export function RuleHitsCard({ ruleHits, windowConnections, t, onOpenRuleHit }: 
 
 export function HomeScreenView(props: HomeScreenViewProps): ReactElement {
   const { t, writeErrors: err, latencyCheck, onCheckIosVpn } = props;
+  const actionDock = useContext(FloatingActionDock);
   const [checkingIosVpn, setCheckingIosVpn] = useState(false);
   const sortByLatency = useNodeSortStore(state => state.sortByLatency);
   const toggleSortByLatency = useNodeSortStore(state => state.toggleSortByLatency);
@@ -667,8 +669,35 @@ export function HomeScreenView(props: HomeScreenViewProps): ReactElement {
      存快照会让弹层停在旧结论上。找不到（服务已下线）就当没开，不画一个空壳。 */
   const detail = props.unlock.find((s) => s.id === props.unlockDetailId) ?? null;
 
+  const routingChoices = (
+    <div className="h-routing" role="group" aria-label={t('home.routingStrategy')}>
+      {(['smart', 'global', 'direct'] as const).map((v) => (
+        <button
+          type="button"
+          key={v}
+          className="h-route-option"
+          data-write-control="routing"
+          aria-pressed={props.routing === v}
+          onClick={() => props.onSetRouting(v)}
+        >
+          {t(ROUTING_KEY[v])}
+        </button>
+      ))}
+    </div>
+  );
+
   return (
     <div className="h-screen">
+      {actionDock && (
+        <FloatingActions triggerLabel={t('home.routingStrategy')} triggerIcon={
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8}
+            strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+            <path d="M4 12h4c4 0 4-6 8-6h4m-3-3 3 3-3 3M8 12c4 0 4 6 8 6h4m-3-3 3 3-3 3" />
+          </svg>
+        }>
+          {routingChoices}
+        </FloatingActions>
+      )}
       <div className="h-flow">
         <div className="h-home-lane">
         {/* ① 节点状态卡（动作行已并入本卡）。整卡 = 出口 scope。 */}
@@ -901,21 +930,9 @@ export function HomeScreenView(props: HomeScreenViewProps): ReactElement {
             </HomePickerSheet>
           )}
         </Card>
-          <Card id="mode-chips" title={t('home.routingStrategy')}>
-          <div className="h-routing" role="group" aria-label={t('home.routingStrategy')}>
-            {(['smart', 'global', 'direct'] as const).map((v) => (
-              <button
-                type="button"
-                key={v}
-                className="h-route-option"
-                data-write-control="routing"
-                aria-pressed={props.routing === v}
-                onClick={() => props.onSetRouting(v)}
-              >
-                {t(ROUTING_KEY[v])}
-              </button>
-            ))}
-          </div>
+          {(!actionDock || props.reverseRouting || err?.routing) && (
+          <Card id="mode-chips" title={actionDock ? undefined : t('home.routingStrategy')}>
+          {!actionDock && routingChoices}
           {props.reverseRouting && (
             <div className="h-revrow">
               <span className="h-pill warn">{t('home.reverseRoutingBadge')}</span>
@@ -925,6 +942,7 @@ export function HomeScreenView(props: HomeScreenViewProps): ReactElement {
           )}
           <WriteError id="routing" errors={err} />
         </Card>
+          )}
         </div>
         <Card
           id="unlock-detection"

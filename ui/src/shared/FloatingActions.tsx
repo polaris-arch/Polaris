@@ -5,7 +5,12 @@ import { useTranslation } from 'react-i18next';
 export const FloatingActionDock = createContext<HTMLElement | null>(null);
 
 /** Keeps the original controls and state; only their presentation moves to the shell dock. */
-export function FloatingActions({ children, direct }: { children?: ReactNode; direct?: ReactNode }) {
+export function FloatingActions({ children, direct, triggerLabel, triggerIcon }: {
+  children?: ReactNode;
+  direct?: ReactNode;
+  triggerLabel?: string;
+  triggerIcon?: ReactNode;
+}) {
   const dock = useContext(FloatingActionDock);
   const { t } = useTranslation();
   const id = useId();
@@ -31,7 +36,7 @@ export function FloatingActions({ children, direct }: { children?: ReactNode; di
   if (!dock) return <>{direct ?? children}</>;
   if (direct) return createPortal(<div className="floating-actions">{direct}</div>, dock);
 
-  const label = t(expanded ? 'common.collapseActions' : 'common.expandActions');
+  const label = triggerLabel ?? t(expanded ? 'common.collapseActions' : 'common.expandActions');
   return createPortal(
     <div className="floating-actions" ref={root} onKeyDown={(event) => {
       if (event.key !== 'Escape' || !expanded || event.defaultPrevented) return;
@@ -42,9 +47,9 @@ export function FloatingActions({ children, direct }: { children?: ReactNode; di
     }}>
       <button ref={toggle} type="button" className="floating-actions-trigger" aria-controls={id}
         aria-expanded={expanded} aria-label={label} data-tip={label} onClick={() => setOpen(!expanded)}>
-        <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+        {triggerIcon ?? <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
           <circle cx="5" cy="12" r="1.5" /><circle cx="12" cy="12" r="1.5" /><circle cx="19" cy="12" r="1.5" />
-        </svg>
+        </svg>}
       </button>
       <div id={id} className="floating-actions-panel" data-expanded={expanded} inert={!expanded}>{children}</div>
     </div>,

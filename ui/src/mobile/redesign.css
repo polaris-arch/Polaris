@@ -599,3 +599,32 @@
 :root:has(.m-form-layer[role='dialog'][aria-modal='true']) .m-dock > .floating-action-dock {
   visibility:hidden; pointer-events:none;
 }
+
+.m-dock .floating-actions > [data-ios-page-actions] > .mc-btn {
+  width:var(--action-dock-size); min-height:var(--action-dock-size);
+  border:1px solid var(--material-edge); border-radius:var(--r-md);
+  background:var(--material-float); box-shadow:var(--material-float-shadow);
+}
+.m-dock .floating-actions-panel > .mr-acts { display:flex; justify-content:center; gap:var(--sp-2); }
+.m-dock .floating-actions > .mr-acts > .mr-btn {
+  width:var(--action-dock-size); min-height:var(--action-dock-size);
+  border:1px solid var(--material-edge); border-radius:var(--r-md);
+  background:var(--material-float); box-shadow:var(--material-float-shadow); color:hsl(var(--fg));
+}
+.m-dock .floating-actions-panel > .h-routing { display:grid; }
+.m-dock .floating-actions-panel .h-route-option {
+  border:1px solid var(--material-edge); border-radius:var(--r-sm);
+  background:var(--material-card); color:hsl(var(--fg));
+}
+.m-dock .floating-actions-panel .h-route-option[aria-pressed='true'] {
+  color:hsl(var(--flow-hi)); background:hsl(var(--flow-weak));
+}
+.rc-floating-actions > .rc-action {
+  display:flex; align-items:center; justify-content:center; gap:var(--sp-1);
+  min-height:var(--tap-min); padding:4px 6px;
+  color:hsl(var(--fg)); background:var(--material-card); border:1px solid var(--material-edge);
+  border-radius:var(--r-sm); font:inherit; cursor:pointer;
+}
+.rc-floating-actions > .rc-action svg { width:16px; height:16px; flex:none; }
+.rc-floating-actions > .rc-action:disabled { color:hsl(var(--fg-disabled)); cursor:default; }
+.rc-floating-actions > .rc-action.confirming { color:hsl(var(--err)); border-color:hsl(var(--err)); }

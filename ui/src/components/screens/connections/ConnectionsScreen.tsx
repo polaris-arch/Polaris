@@ -1,3 +1,4 @@
+import { FloatingActions } from '@/shared/FloatingActions';
 /**
  * Connections 屏（逐元素复现原型 polaris-prototype.html #s-connections L2000-2040 +
  * 动态行模板 renderConn/renderTopN L5037-5047/3765-3771，rebuild-plan B3）。
@@ -876,7 +877,8 @@ export function ConnectionsScreen() {
           搜索词与暂停态**不随隐藏清空**，判据见 `search`/`paused` 声明处。
         */}
         {(view === 'active' || view === 'closed') && (
-          <>
+          <FloatingActions key={view}>
+            <div className="floating-action-grid connection-page-actions">
             {/* 搜索 */}
             <label className="input" style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '0 11px', cursor: 'text' }}>
               <svg viewBox="0 0 24 24" width="15" fill="none" stroke="currentColor" strokeWidth="1.8" style={{ color: 'hsl(var(--fg-faint))', flex: 'none' }}>
@@ -965,7 +967,8 @@ export function ConnectionsScreen() {
                 </span>
               </button>
             )}
-          </>
+            </div>
+          </FloatingActions>
         )}
         {view !== 'top' && tableNavigation.overflow && (
           <div className="conn-horizontal-nav">

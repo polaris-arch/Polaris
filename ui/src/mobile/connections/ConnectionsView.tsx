@@ -1,3 +1,4 @@
+import { FloatingActions } from '@/shared/FloatingActions';
 /**
  * 「连接」屏的呈现层（IA spec §2.3）。业务数据由 props 提供，零 IPC、零 store。
  *
@@ -767,6 +768,7 @@ export function ConnectionsView(props: ConnectionsViewProps): ReactElement {
           <h1 className="mc-title" id="mc-title">
             {t('connections.pageTitle')}
           </h1>
+          {props.overflow.length > 0 && <FloatingActions direct={
           <div data-ios-page-actions="" data-ios-page-id={segment} hidden={props.overflow.length === 0}>
             {props.overflow.length > 0 && (
               <button
@@ -780,6 +782,7 @@ export function ConnectionsView(props: ConnectionsViewProps): ReactElement {
               </button>
             )}
           </div>
+          } />}
         </div>
 
         <div className="mc-filter-row m-toolbar-search-row" data-conn-search={showSearch ? '1' : undefined}>

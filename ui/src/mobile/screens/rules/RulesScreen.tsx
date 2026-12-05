@@ -1,3 +1,4 @@
+import { FloatingActions } from '@/shared/FloatingActions';
 import { configWriteFeedback } from '@/store/config-write-feedback';
 import { configSaveErrorText } from '@/domain/action-error-text';
 import type { AutoSelectTarget } from '@/contracts/auto-select';
@@ -1699,6 +1700,47 @@ export function MobileRulesScreen(): ReactElement {
     );
   }
 
+  const headActions = segment === 'resources' ? null : (
+    <div className="mr-acts" data-ios-page-actions="" data-ios-page-id={segment}>
+      {segment === 'apps' && (
+        <>
+          <Switch
+            id="mr-app-master"
+            checked={appMasterEnabled}
+            onChange={() => void toggleAppMaster()}
+            label={tr('appPolicy.masterTip')}
+          />
+          <button type="button" className="mr-btn flow icon" data-ios-page-action="add"
+            aria-label={tr('appPolicy.addCustom')} onClick={() => openMobileForm({ kind: 'app-add' })}>
+            <AddIcon />
+          </button>
+        </>
+      )}
+      {segment === 'network-profiles' && (
+        <button type="button" className="mr-btn flow icon" data-ios-page-action="add"
+          aria-label={tr('rules.networkProfile.add')} onClick={() => openMobileForm({ kind: 'network-profile' })}>
+          <AddIcon />
+        </button>
+      )}
+      {(segment === 'traffic' || segment === 'dns') && (
+        <>
+          {segment === 'dns' && (
+            <button type="button" className="mr-btn ghost icon" aria-haspopup="dialog"
+              aria-expanded={headSheet} aria-label={tr('mobileRules.more')} data-ios-page-action="more"
+              onClick={() => setHeadSheet(true)}>
+              <MoreIcon />
+            </button>
+          )}
+          <button type="button" className="mr-btn flow icon" aria-label={tr('rules.add')}
+            data-ios-page-action="add"
+            onClick={() => openMobileForm({ kind: 'rule', initialPlane: segment === 'dns' ? 'dns' : 'route' })}>
+            <AddIcon />
+          </button>
+        </>
+      )}
+    </div>
+  );
+
   return (
     <section className="mr-screen" aria-label={tr('mobileNav.rules')}>
       {/* 屏头与分段条一同吸顶，滚动时仍能看到当前分段。 */}
@@ -1707,62 +1749,9 @@ export function MobileRulesScreen(): ReactElement {
           <div className="mr-head-tx">
             <h1 className="mr-title">{tr('mobileNav.rules')}</h1>
           </div>
-          <div className="mr-acts" data-ios-page-actions=""
-            data-ios-page-id={segment}>
-            {/* 应用分流总开关和添加入口与桌面一样在屏头。 */}
-            {segment === 'apps' && (
-              <>
-                <Switch
-                  id="mr-app-master"
-                  checked={appMasterEnabled}
-                  onChange={() => void toggleAppMaster()}
-                  label={tr('appPolicy.masterTip')}
-                />
-                <button type="button" className="mr-btn flow icon" data-ios-page-action="add"
-                  aria-label={tr('appPolicy.addCustom')} onClick={() => openMobileForm({ kind: 'app-add' })}>
-                  <AddIcon />
-                </button>
-              </>
-            )}
-            {segment === 'network-profiles' && (
-              <button
-                type="button"
-                className="mr-btn flow icon"
-                data-ios-page-action="add"
-                aria-label={tr('rules.networkProfile.add')}
-                onClick={() => openMobileForm({ kind: 'network-profile' })}
-              >
-                <AddIcon />
-              </button>
-            )}
-            {/* 两个规则页可添加规则，DNS 还提供服务器与分组入口。 */}
-            {(segment === 'traffic' || segment === 'dns') && (
-              <>
-                {segment === 'dns' && (
-                  <button
-                    type="button"
-                    className="mr-btn ghost icon"
-                    aria-haspopup="dialog"
-                    aria-expanded={headSheet}
-                    aria-label={tr('mobileRules.more')}
-                    data-ios-page-action="more"
-                    onClick={() => setHeadSheet(true)}
-                  >
-                    <MoreIcon />
-                  </button>
-                )}
-                <button
-                  type="button"
-                  className="mr-btn flow icon"
-                  aria-label={tr('rules.add')}
-                  data-ios-page-action="add"
-                  onClick={() => openMobileForm({ kind: 'rule', initialPlane: segment === 'dns' ? 'dns' : 'route' })}
-                >
-                  <AddIcon />
-                </button>
-              </>
-            )}
-          </div>
+          {segment === 'apps' || segment === 'dns'
+            ? <FloatingActions key={segment}>{headActions}</FloatingActions>
+            : headActions && <FloatingActions direct={headActions} />}
         </div>
         <SegmentedTabs
           items={segments}

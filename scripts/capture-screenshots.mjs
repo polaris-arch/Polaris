@@ -69,7 +69,17 @@ const STUB = {
     language: 'zh-CN',
     theme: 'dark',
   },
-  proxy_get_status: { running: true, mode: 'smart', uptimeMs: 4_512_000 },
+  proxy_get_status: { running: true, actualServerId: 's1', mainGeneration: 1, startTime: Date.now() - 4_512_000 },
+  server_identity_conflicts: { version: 'screenshot-fixture', groups: [] },
+  unlock_get: {
+    checkedAt: Date.now() - 4 * 60_000,
+    egress: { ip: '203.0.113.24', region: 'HK' },
+    results: {
+      chatgpt: { status: 'ok', region: 'HK' }, claude: { status: 'restricted' },
+      gemini: { status: 'ok', region: 'HK' }, netflix: { status: 'partial', region: 'HK' },
+      disney: { status: 'ok', region: 'HK' }, spotify: { status: 'ok', region: 'HK' },
+    },
+  },
   config_get_privacy_mode: false,
   system_proxy_get_status: { enabled: false },
   app_get_version: '1.0.0',
