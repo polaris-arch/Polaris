@@ -125,4 +125,22 @@ describe('desktop subscription create terminal announcement across two mounted s
     expect(toast.success).toHaveBeenCalledTimes(1);
     expect(useSubscriptionCreateOperationStore.getState().trackedOperationIds).toEqual([]);
   });
+
+  it('reports a partial import from the form surface', async () => {
+    useSubscriptionCreateOperationStore.getState().accept({
+      ...completed, revision: 9, result: { ...completed.result!, partial: true },
+    });
+    harness.surface = 'form';
+    harness.stateIndex = 0;
+    useSubscriptionCreateDialogOperation({
+      instanceId: 'form-instance', requestFormClose: vi.fn(), externalCloseLocked: false,
+    });
+
+    harness.effects.form?.();
+    harness.published = true;
+    harness.refreshes[0]();
+    await vi.waitFor(() => expect(harness.closeInstance).toHaveBeenCalledWith('form-instance'));
+
+    expect(toast.success).toHaveBeenCalledExactlyOnceWith('sub.addedPartial');
+  });
 });

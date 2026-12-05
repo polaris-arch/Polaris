@@ -7,6 +7,7 @@ import { subscriptionErrorDetail } from '@/domain/subscription-error-text';
 import { useAppStore } from '@/store/app-store';
 import { useSubscriptionCreateOperationStore } from '@/store/subscription-create-operation-store';
 import { useDialogStore } from './dialog-store';
+import { subscriptionCreateSuccessToastKey } from './SubscriptionCreateTaskDialog';
 import {
   clearSubscriptionCreateOperationIdAfterTerminal,
   retainSubscriptionCreateOperationIdAfterStartError,
@@ -122,7 +123,7 @@ export function useSubscriptionCreateDialogOperation({
       const shouldToast = claimTerminalAnnouncement(activeOperation.operationId, activeOperation.revision);
       clearTerminal(activeOperation.operationId);
       closeInstance(instanceId);
-      if (shouldToast) toast.success(t('sub.added'));
+      if (shouldToast) toast.success(t(subscriptionCreateSuccessToastKey(activeOperation.result!.partial)));
     })().catch((error) => {
       console.error('[subscription-create] completion refresh failed:', error);
       setCompletionFailed(true);
