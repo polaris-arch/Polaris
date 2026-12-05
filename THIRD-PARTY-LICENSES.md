@@ -358,8 +358,8 @@ vendor 进仓、随产物分发、但不由包管理器管理的第三方资产�
 | rustls | 0.23.43 | Rust | Apache-2.0 OR ISC OR MIT |
 | rustls-native-certs | 0.8.4 | Rust | Apache-2.0 OR ISC OR MIT |
 | rustls-pki-types | 1.15.0 | Rust | MIT OR Apache-2.0 |
-| rustls-platform-verifier | 0.7.0 | Rust | MIT OR Apache-2.0 |
-| rustls-platform-verifier-android | 0.1.1 | Rust | MIT OR Apache-2.0 |
+| rustls-platform-verifier | 0.7.1 | Rust | MIT OR Apache-2.0 |
+| rustls-platform-verifier-android | 0.2.0 | Rust | MIT OR Apache-2.0 |
 | rustls-webpki | 0.103.13 | Rust | ISC |
 | rustversion | 1.0.23 | Rust | MIT OR Apache-2.0 |
 | ryu | 1.0.23 | Rust | Apache-2.0 OR BSL-1.0 |
@@ -640,7 +640,7 @@ vendor 进仓、随产物分发、但不由包管理器管理的第三方资产�
 - objc2-web-kit 0.3.2 — Zlib OR Apache-2.0 OR MIT
 - r-efi 6.0.0 — MIT OR Apache-2.0 OR LGPL-2.1-or-later
 - r-efi 5.3.0 — MIT OR Apache-2.0 OR LGPL-2.1-or-later
-- rustls-platform-verifier-android 0.1.1 — MIT OR Apache-2.0
+- rustls-platform-verifier-android 0.2.0 — MIT OR Apache-2.0
 - selectors 0.38.0 — MPL-2.0
 - selectors 0.41.0 — MPL-2.0
 - tonic-prost 0.14.6 — MIT
@@ -28772,7 +28772,7 @@ DEALINGS IN THE SOFTWARE.
 
 <details><summary>包清单</summary>
 
-- rustls-platform-verifier 0.7.0 — https://github.com/rustls/rustls-platform-verifier
+- rustls-platform-verifier 0.7.1 — https://github.com/rustls/rustls-platform-verifier
 
 </details>
 
