@@ -7,7 +7,7 @@
 
 vendor 进仓、随产物分发、但不由包管理器管理的第三方资产（如随包字体）生态列标 `vendored`。
 
-本文件由 `scripts/gen-third-party-licenses.mjs` 生成，请勿手改。共 573 个包，
+本文件由 `scripts/gen-third-party-licenses.mjs` 生成，请勿手改。共 574 个包，
 232 份互不相同的许可文本（多数包共用逐字相同的文本，故按文本分组，每份只出现一次）。
 
 ## 清单
@@ -332,6 +332,7 @@ vendor 进仓、随产物分发、但不由包管理器管理的第三方资产�
 | prost-derive | 0.14.6 | Rust | Apache-2.0 |
 | pxfm | 0.1.30 | Rust | BSD-3-Clause OR Apache-2.0 |
 | quick-xml | 0.41.0 | Rust | MIT |
+| quick-xml | 0.42.0 | Rust | MIT |
 | quote | 1.0.47 | Rust | MIT OR Apache-2.0 |
 | r-efi | 6.0.0 | Rust | MIT OR Apache-2.0 OR LGPL-2.1-or-later |
 | r-efi | 5.3.0 | Rust | MIT OR Apache-2.0 OR LGPL-2.1-or-later |
@@ -26392,11 +26393,12 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### 148. 适用于 1 个包
+### 148. 适用于 2 个包
 
 <details><summary>包清单</summary>
 
 - quick-xml 0.41.0 — https://github.com/tafia/quick-xml
+- quick-xml 0.42.0 — https://github.com/tafia/quick-xml
 
 </details>
 
