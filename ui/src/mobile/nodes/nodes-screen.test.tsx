@@ -1822,7 +1822,6 @@ describe('⑬ 节点搜索', () => {
     const queried = render({ search: 'hk' });
     expect(queried).toContain('aria-expanded="true"');
     expect(queried).toMatch(/<input[^>]*type="search"[^>]*value="hk"/);
-    expect(queried).toContain('aria-label="common.closeSearch"');
     expect(queried).not.toContain('m-toolbar-search-clear');
   });
 });

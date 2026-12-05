@@ -62,6 +62,10 @@ try {
     const group = panel.getByRole('button', { name: zh.nodes.speedScope.groupAction });
     if (mobile) await panel.getByRole('button', { name: zh.common.search }).click();
     await panel.getByRole('searchbox').fill('Alpha');
+    if (mobile) {
+      await panel.getByRole('button', { name: zh.common.closeSearch, exact: true }).waitFor();
+      assert.equal(await panel.locator('.m-toolbar-search-clear').count(), 0);
+    }
     await group.click();
     await page.waitForFunction(() => window.speedCalls.length === 1);
     assert.deepEqual((await page.evaluate(() => window.speedCalls[0])).sort(), ['alpha', 'bravo']);
