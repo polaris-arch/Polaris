@@ -3156,7 +3156,7 @@ impl LoginCoreRegistry {
     /// The gate prevents new prepare/reserve/spawn admissions. A supervisor can remove an entry
     /// outside the gate after confirmed close or after_exit; that only clears local ownership.
     /// Each std mutex is read and released separately.
-    #[allow(dead_code, reason = "reserved for cross-registry owner reconciliation")]
+    #[cfg(test)]
     pub(crate) fn owner_state_under_gate(
         &self,
         server_id: &str,
