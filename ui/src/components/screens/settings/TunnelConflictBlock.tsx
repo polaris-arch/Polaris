@@ -39,6 +39,7 @@
 import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { TFunction } from 'i18next';
+import { revealOnToggle } from '@/components/reveal';
 import { InfoIcon } from '@/components/InfoIcon';
 
 import type {
@@ -104,7 +105,10 @@ export function TunnelConflictBlock({ report, headerAction }: TunnelConflictBloc
       ) : report.status === 'probeFailed' ? (
         <Warn>
           <span>{t('settings.tun.tunnelConflictFailed')}</span>
-          <span className="mono">{report.error}</span>
+          <details className="tun-details" onToggle={revealOnToggle}>
+            <summary>{t('settings.coex.reason')}</summary>
+            <div className="tun-details-body mono">{report.error}</div>
+          </details>
         </Warn>
       ) : report.conflicts.length === 0 ? (
         // 唯一一句断言，分两种说法 —— 因为**最常见的那一种是展示面为零**：任何一台有 utun 的

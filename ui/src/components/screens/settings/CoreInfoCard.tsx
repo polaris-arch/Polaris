@@ -10,11 +10,12 @@
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { revealOnToggle } from '@/components/reveal';
+import { DiagnosticRow, DiagnosticStatus, coreVerificationTone } from '@/shared/DiagnosticFields';
 import { InfoIcon } from '@/components/InfoIcon';
 import { coreAdmissionIsDamage, coreAdmissionMessageKey } from '@/domain/core-admission';
 import type { HelperStatus } from '@/contracts/types/runtime';
 import type { CoreVersionInfo } from '@/contracts/types/update';
-import { Button, SetBlock, SetRow, FeedbackNotice, Pill } from './Primitives';
+import { Button, SetBlock, SetRow, FeedbackNotice } from './Primitives';
 
 export interface CoreInfoCardProps {
   /** `null` = 还没读到（或读取失败）：两个版本格显示占位。 */
@@ -74,22 +75,24 @@ export default function CoreInfoCard({ info, selectedCore }: CoreInfoCardProps) 
         <span className="mono" data-core-info="selected-version">{selectedCore?.version || '—'}</span>
       </SetRow>
       <SetRow label={t('helper.selectedCoreState')} tip={t('helper.checkScope')}>
-        <Pill variant={observedState === 'present' ? 'ok' : observedState === 'invalid' ? 'err' : observedState ? 'warn' : 'default'}><span data-core-info="installed-state">
+        <DiagnosticStatus tone={coreVerificationTone(observedState)}><span data-core-info="installed-state">
           {observedState ? t(`helper.coreState.${observedState}`) : t('helper.checkUnknown')}
-        </span></Pill>
+        </span></DiagnosticStatus>
       </SetRow>
       <div className="card-sub core-card-note">
         <details data-testid="core-diagnostics" onToggle={revealOnToggle}>
           <summary>{t('helper.coreDiagnosticsTitle')}</summary>
-          <dl className="core-diagnostic-fields">
-            <dt>{t('helper.selectedCoreId')}</dt>
-            <dd className="mono" data-core-info="selected-id">{diagnostics?.selectedCore.id ?? t('helper.checkUnknown')}</dd>
-            <dt>
-              {t('helper.selectedCoreProvider')}{' '}
+          <dl className="core-diagnostic-fields diagnostic-fields">
+            <DiagnosticRow label={t('helper.selectedCoreId')}>
+              <span data-core-info="selected-id">{diagnostics?.selectedCore.id
+                ? <code dir="ltr">{diagnostics.selectedCore.id}</code> : t('helper.checkUnknown')}</span>
+            </DiagnosticRow>
+            <DiagnosticRow label={<>{t('helper.selectedCoreProvider')}{' '}
               <InfoIcon tip={t('helper.providerFingerprintTip')}
-                triggerLabel={t('common.viewDetails', { title: t('helper.selectedCoreProvider') })} />
-            </dt>
-            <dd className="mono" data-core-info="provider">{diagnostics?.selectedCore.providerFingerprint ?? t('helper.checkUnknown')}</dd>
+                triggerLabel={t('common.viewDetails', { title: t('helper.selectedCoreProvider') })} /></>}>
+              <span data-core-info="provider">{diagnostics?.selectedCore.providerFingerprint
+                ? <code dir="ltr">{diagnostics.selectedCore.providerFingerprint}</code> : t('helper.checkUnknown')}</span>
+            </DiagnosticRow>
           </dl>
           <Button variant="ghost" size="sm" onClick={copyDiagnostics} disabled={!diagnostics}>
             <span>{t('helper.copyDiagnostics')}</span>

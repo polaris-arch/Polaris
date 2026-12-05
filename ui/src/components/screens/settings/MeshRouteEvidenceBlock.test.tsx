@@ -251,7 +251,7 @@ it('cross-platform mesh warnings are computed-visible without exposing Linux-onl
   report.snapshot.snapshotStale = true;
   report.totalCandidateCount = 5;
   report.unknownReasons = ['resourceLimitExceeded'];
-  const status = '.set-block > .card-sub';
+  const status = '.set-block > .card-sub, [data-mesh-route-context] > .diagnostic-row';
   const help = '.info-i[role="img"][tabindex="0"][aria-label][data-tip]';
   for (const os of ['win', 'mac', 'lin']) {
     const actual = await measure({ css, html: render(report) + '<div class="plat-warn control-linux-only">Linux only</div>', rootAttrs: { 'data-os': os } }, [
@@ -264,9 +264,9 @@ it('cross-platform mesh warnings are computed-visible without exposing Linux-onl
     expect(actual.count('.mesh-route-warning')).toBe(3);
     expect(actual.getAll('.mesh-route-warning', 'display').every(display => display !== 'none')).toBe(true);
     expect(actual.rectAll('.mesh-route-warning').every(rect => rect.height > 0)).toBe(true);
-    // Combined scope/load/sample context, DNS owner and actual preceding exceptions stay visible; truncated count is in its warning.
-    expect(actual.count(status)).toBe(3);
-    expect(actual.getAll(status, 'visibility')).toEqual(Array(3).fill('visible'));
+    // Scope/load, sample time, DNS owner and actual preceding exceptions stay visible.
+    expect(actual.count(status)).toBe(4);
+    expect(actual.getAll(status, 'visibility')).toEqual(Array(4).fill('visible'));
     expect(actual.rectAll(status).every(rect => rect.height > 0)).toBe(true);
     expect(actual.count(help)).toBe(1);
     expect(actual.rect(help).height).toBeGreaterThan(0);

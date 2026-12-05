@@ -37,3 +37,31 @@
     --material-float-shadow: 0 8px 24px hsl(var(--shadow) / .42);
   }
 }
+
+/* Structured diagnostic facts, shared by desktop settings and mobile evidence. */
+.diagnostic-fields{ margin:0; min-width:0; color:hsl(var(--fg)); }
+.diagnostic-row{
+  display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr);
+  align-items:baseline; gap:4px 12px; padding-block:7px;
+  border-bottom:1px solid hsl(var(--line)); overflow-wrap:anywhere;
+}
+.diagnostic-row dt{ color:hsl(var(--fg-dim)); }
+.diagnostic-row dd{ min-width:0; margin:0; text-align:end; }
+.diagnostic-fields code,.diagnostic-matrix code{ font:inherit; font-family:var(--mono); overflow-wrap:anywhere; }
+.diagnostic-status{
+  display:inline-flex; align-items:center; gap:4px; border-radius:var(--r-sm); padding:2px 7px; text-align:start;
+  background:hsl(var(--surface-2)); color:hsl(var(--fg-dim)); font-weight:620;
+}
+.diagnostic-status svg{ flex:none; }
+.diagnostic-status[data-tone=ok]{ color:hsl(var(--ok)); background:hsl(var(--ok-weak)); }
+.diagnostic-status[data-tone=warn]{ color:hsl(var(--warn)); background:hsl(var(--warn-weak)); }
+.diagnostic-status[data-tone=err]{ color:hsl(var(--err)); background:hsl(var(--err-weak)); }
+.diagnostic-fold{ margin-block:10px; min-width:0; }
+.diagnostic-fold > summary{ cursor:pointer; padding-block:8px; font-weight:620; color:hsl(var(--fg)); }
+.diagnostic-matrix{ width:100%; table-layout:fixed; border-collapse:collapse; }
+.diagnostic-matrix th,.diagnostic-matrix td{
+  border-bottom:1px solid hsl(var(--line)); padding:7px 6px; text-align:start; overflow-wrap:anywhere;
+}
+.diagnostic-matrix thead th{ color:hsl(var(--fg-dim)); font-weight:620; }
+.diagnostic-matrix thead th:first-child{ width:26%; }
+.diagnostic-raw{ display:block; width:100%; resize:vertical; min-height:8em; font-family:var(--mono); }

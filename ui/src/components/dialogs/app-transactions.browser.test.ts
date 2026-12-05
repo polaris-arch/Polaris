@@ -2636,21 +2636,24 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('feedback presentation
     expect(await page.locator('[data-sec="helper"]').innerText()).not.toContain(zhCN.helper.checkScope);
     expect(await page.locator('[data-testid="helper-install-failure"]').isVisible()).toBe(true);
     expect(await diagnostics.locator('dd').first().isVisible()).toBe(false);
-    await diagnostics.locator('summary').click();
+    await diagnostics.locator(':scope > summary').click();
     expect(await checks.isVisible()).toBe(true);
     expect(await diagnostics.locator('dt').evaluateAll(rows => Object.fromEntries(rows.map(row => [row.textContent?.trim(), row.nextElementSibling?.textContent])))).toEqual({
       [zhCN.helper.checkInstallation]: zhCN.helper.checkYes,
       [zhCN.helper.checkReady]: zhCN.helper.checkNo,
       [zhCN.helper.checkLoaded]: zhCN.helper.checkUnknown,
       [zhCN.helper.selectedCoreState]: zhCN.helper.coreState.absent,
-      [zhCN.helper.observedBuildId]: 'fixture-helper-earlier',
-      [zhCN.helper.expectedBuildId]: 'fixture-current-app',
-      [zhCN.helper.observedProtocol]: '6',
-      [zhCN.helper.expectedProtocol]: '7',
       [zhCN.helper.selectedCoreId]: 'a'.repeat(64),
       [zhCN.helper.selectedCoreProvider]: 'b'.repeat(64),
     });
     expect(await diagnostics.innerText()).not.toContain(zhCN.helper.providerFingerprintTip);
+    const identity = diagnostics.getByTestId('helper-diagnostic-identity');
+    expect(await identity.locator('table').isVisible()).toBe(false);
+    await identity.locator('summary').click();
+    expect(await identity.locator('tbody tr').evaluateAll(rows => rows.map(row =>
+      Array.from(row.querySelectorAll('td'), cell => cell.textContent)))).toEqual([
+      ['6', '7'], ['fixture-helper-earlier', 'fixture-current-app'],
+    ]);
     await diagnostics.locator('dt .info-i').click();
     expect(await page.locator('#tip.show').innerText()).toBe(zhCN.helper.providerFingerprintTip);
     await page.keyboard.press('Escape');
@@ -2702,22 +2705,28 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('feedback presentation
     expect(await helper.innerText()).not.toContain(zhCN.helper.checkScope);
     expect(await helper.getByRole('button', { name: zhCN.helper.repairAction, exact: true }).isVisible()).toBe(true);
     await evidence(page, `helper-diagnostics-${width}-closed`, '[data-sec="helper"]');
-    await diagnostics.locator('summary').click();
+    await diagnostics.locator(':scope > summary').click();
     expect(await checks.isVisible()).toBe(true);
     expect(await checks.locator('dt').count()).toBe(4);
     expect(await checks.innerText()).toContain(zhCN.helper.checkUnknown);
     expect(await checks.innerText()).toContain(zhCN.helper.checkScope);
-    expect(await diagnostics.locator('details').count()).toBe(0);
+    const identity = diagnostics.getByTestId('helper-diagnostic-identity');
+    const json = diagnostics.getByTestId('helper-diagnostic-json');
+    expect(await identity.getAttribute('open')).toBeNull();
+    expect(await json.getAttribute('open')).toBeNull();
+    expect(await checks.locator('[data-tone="neutral"]').innerText()).toBe(zhCN.helper.checkUnknown);
+    expect(await checks.locator('[data-tone="err"]').innerText()).toBe(zhCN.helper.coreState.invalid);
+    await identity.locator('summary').click();
     const copy = diagnostics.getByRole('button', { name: zhCN.helper.copyDiagnostics, exact: true });
     const geometry = await copy.evaluate(button => {
       const disclosure = button.closest('details')!;
-      const fields = disclosure.querySelector('dl:last-of-type')!;
+      const fields = disclosure.querySelector('[data-testid="helper-diagnostic-identity"]')!;
       const actions = button.parentElement!;
       const bounds = disclosure.getBoundingClientRect();
       const buttonBounds = button.getBoundingClientRect();
       return { topGap: actions.getBoundingClientRect().top - fields.getBoundingClientRect().bottom,
         buttonFits: buttonBounds.left >= bounds.left && buttonBounds.right <= bounds.right + 1,
-        hashesFit: [...disclosure.querySelectorAll<HTMLElement>('dd.mono')].every(node => node.scrollWidth <= node.clientWidth + 1),
+        hashesFit: [...disclosure.querySelectorAll<HTMLElement>('.diagnostic-fields dd')].every(node => node.scrollWidth <= node.clientWidth + 1),
         disclosureFits: disclosure.scrollWidth <= disclosure.clientWidth + 1 };
     });
     expect(geometry.topGap).toBeGreaterThanOrEqual(12);
@@ -2731,8 +2740,11 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('feedback presentation
     });
     expect(await diagnostics.innerText()).toContain(zhCN.helper.diagnosticsCopied);
     expect(await page.evaluate('window.__feedback.installModes')).toEqual([]);
+    await json.locator('summary').click();
+    expect(await json.locator('textarea').inputValue()).toBe(await page.evaluate('window.__fixtureDiagnosticCopies[0]'));
+    await json.locator('summary').click();
     await evidence(page, `helper-diagnostics-${width}-open`, '[data-testid="helper-diagnostics"]');
-    await diagnostics.locator('summary').click();
+    await diagnostics.locator(':scope > summary').click();
     expect(await checks.isVisible()).toBe(false);
     expect(await helper.innerText()).not.toContain(zhCN.helper.checkScope);
     await page.close();
@@ -2759,7 +2771,7 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('feedback presentation
     const helperDiagnostics = page.locator('[data-testid="helper-diagnostics"]');
     expect(await helperDiagnostics.getAttribute('open')).toBeNull();
     expect(await helperDiagnostics.locator('[data-testid="helper-checks"]').isVisible()).toBe(false);
-    await helperDiagnostics.locator('summary').click();
+    await helperDiagnostics.locator(':scope > summary').click();
     expect(await helperDiagnostics.locator('[data-testid="helper-checks"]').isVisible()).toBe(true);
     expect(await helperDiagnostics.innerText()).toContain(zhCN.helper.checkScope);
     await helperDiagnostics.getByRole('button', { name: zhCN.helper.copyDiagnostics, exact: true }).click();

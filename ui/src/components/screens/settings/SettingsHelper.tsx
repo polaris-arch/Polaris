@@ -9,6 +9,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { revealOnToggle } from '@/components/reveal';
+import { DiagnosticRow, DiagnosticStatus, coreVerificationTone } from '@/shared/DiagnosticFields';
 import { InfoIcon } from '@/components/InfoIcon';
 import { helperApi, type HelperActionErrorCode, type HelperInstallMode } from '@/ipc/api-client';
 import { useNavStore } from '@/store/nav-store';
@@ -538,35 +539,75 @@ export default function SettingsHelper() {
             {status && (
               <div data-testid="helper-checks" style={{ marginTop: 12 }}>
                 <b>{t('helper.checksTitle')}</b>
-                <dl>
-                  <dt>{t('helper.checkInstallation')}</dt><dd>{booleanText(status.installed)}</dd>
-                  <dt>{t('helper.checkReady')}</dt><dd>{booleanText(status.ready)}</dd>
-                  <dt>{t('helper.checkLoaded')}</dt><dd>{booleanText(status.loaded)}</dd>
-                  <dt>{t('helper.selectedCoreState')}</dt><dd>{observedCoreState ? t(`helper.coreState.${observedCoreState}`) : t('helper.checkUnknown')}</dd>
+                <dl className="diagnostic-fields">
+                  {([
+                    ['checkInstallation', status.installed],
+                    ['checkReady', status.ready],
+                    ['checkLoaded', status.loaded],
+                  ] as const).map(([key, value]) => (
+                    <DiagnosticRow key={key} label={t(`helper.${key}`)}>
+                      <DiagnosticStatus tone={value === true ? 'ok' : value === false ? 'warn' : 'neutral'}>
+                        {booleanText(value)}
+                      </DiagnosticStatus>
+                    </DiagnosticRow>
+                  ))}
+                  <DiagnosticRow label={t('helper.selectedCoreState')}>
+                    <DiagnosticStatus tone={coreVerificationTone(observedCoreState)}>
+                      {observedCoreState ? t(`helper.coreState.${observedCoreState}`) : t('helper.checkUnknown')}
+                    </DiagnosticStatus>
+                  </DiagnosticRow>
                 </dl>
                 <p>{t('helper.checkScope')}</p>
               </div>
             )}
-            <p>{t('helper.diagnosticsScope')}</p>
-            <dl style={{ overflowWrap: 'anywhere' }}>
-              <dt>{t('helper.observedBuildId')}</dt><dd className="mono">{diagnostics?.helper.helperBuildId ?? t('helper.checkUnknown')}</dd>
-              <dt>{t('helper.expectedBuildId')}</dt><dd className="mono">{diagnostics?.helper.expectedBuildId ?? t('helper.checkUnknown')}</dd>
-              <dt>{t('helper.observedProtocol')}</dt><dd>{diagnostics?.helper.version ?? t('helper.checkUnknown')}</dd>
-              <dt>{t('helper.expectedProtocol')}</dt><dd>{diagnostics?.helper.expectedProtocolVersion ?? t('helper.checkUnknown')}</dd>
-              <dt>{t('helper.selectedCoreId')}</dt><dd className="mono">{diagnostics?.selectedCore?.id ?? t('helper.checkUnknown')}</dd>
-              <dt>
-                {t('helper.selectedCoreProvider')}{' '}
-                <InfoIcon tip={t('helper.providerFingerprintTip')}
-                  triggerLabel={t('common.viewDetails', { title: t('helper.selectedCoreProvider') })} />
-              </dt>
-              <dd className="mono">{diagnostics?.selectedCore?.providerFingerprint ?? t('helper.checkUnknown')}</dd>
-            </dl>
+            <details className="diagnostic-fold tun-details" data-testid="helper-diagnostic-identity" onToggle={revealOnToggle}>
+              <summary>{t('helper.diagnosticIdentity')}</summary>
+              <div className="tun-details-body">
+                <table className="diagnostic-matrix">
+                  <thead><tr>
+                    <td></td>
+                    <th scope="col">{t('helper.diagnosticObserved')}</th>
+                    <th scope="col">{t('helper.diagnosticExpected')}</th>
+                  </tr></thead>
+                  <tbody>
+                    <tr>
+                      <th scope="row">{t('helper.diagnosticProtocol')}</th>
+                      <td><code>{diagnostics?.helper.version ?? t('helper.checkUnknown')}</code></td>
+                      <td><code>{diagnostics?.helper.expectedProtocolVersion ?? t('helper.checkUnknown')}</code></td>
+                    </tr>
+                    <tr>
+                      <th scope="row">{t('helper.diagnosticBuild')}</th>
+                      <td><code dir="ltr">{diagnostics?.helper.helperBuildId ?? t('helper.checkUnknown')}</code></td>
+                      <td><code dir="ltr">{diagnostics?.helper.expectedBuildId ?? t('helper.checkUnknown')}</code></td>
+                    </tr>
+                  </tbody>
+                </table>
+                <dl className="diagnostic-fields">
+                  <DiagnosticRow label={t('helper.selectedCoreId')}>
+                    {diagnostics?.selectedCore?.id ? <code dir="ltr">{diagnostics.selectedCore.id}</code> : t('helper.checkUnknown')}
+                  </DiagnosticRow>
+                  <DiagnosticRow label={<>{t('helper.selectedCoreProvider')}{' '}
+                    <InfoIcon tip={t('helper.providerFingerprintTip')}
+                      triggerLabel={t('common.viewDetails', { title: t('helper.selectedCoreProvider') })} /></>}>
+                    {diagnostics?.selectedCore?.providerFingerprint
+                      ? <code dir="ltr">{diagnostics.selectedCore.providerFingerprint}</code> : t('helper.checkUnknown')}
+                  </DiagnosticRow>
+                </dl>
+              </div>
+            </details>
             <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 8, marginTop: 14 }}>
               <Button variant="ghost" size="sm" onClick={copyDiagnostics} disabled={!diagnostics} style={{ maxWidth: '100%', whiteSpace: 'normal' }}>
                 <span>{t('helper.copyDiagnostics')}</span>
               </Button>
               {copyState !== 'idle' && <p role="status">{t(copyState === 'copied' ? 'helper.diagnosticsCopied' : 'helper.diagnosticsCopyFailed')}</p>}
             </div>
+            {diagnostics && <details className="diagnostic-fold" data-testid="helper-diagnostic-json" onToggle={revealOnToggle}>
+              <summary>{t('helper.diagnosticViewJson')}</summary>
+              <p id="helper-diagnostic-scope">{t('helper.diagnosticsScope')}</p>
+              <textarea className="input diagnostic-raw" dir="ltr" readOnly spellCheck={false}
+                aria-label={t('helper.diagnosticViewJson')} aria-describedby="helper-diagnostic-scope"
+                value={JSON.stringify(diagnostics, null, 2)} />
+            </details>}
           </details>
         </div>
       </div>

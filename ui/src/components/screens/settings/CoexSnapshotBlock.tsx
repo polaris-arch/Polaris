@@ -7,6 +7,7 @@ import { CoexSnapshotDecodeError, type CoexSnapshot, type Fact } from '@/contrac
 import { SetBlock } from './Primitives';
 import { CoexUnconfirmedContext, CoexWindowsSources } from './CoexWindowsSources';
 import { revealOnToggle } from '@/components/reveal';
+import { DiagnosticStatus } from '@/shared/DiagnosticFields';
 import { InfoIcon } from '@/components/InfoIcon';
 
 type Text = (key: string) => string;
@@ -181,7 +182,9 @@ export function CoexSnapshotBlock() {
       </button>
     </div>}>
       <div className="card-sub" role="status" aria-live="polite">
-        {error ? t('settings.coex.unavailable') : state ? t(`settings.coex.${state.freshness}`) : t('settings.coex.notCollected')}
+        <DiagnosticStatus tone={error || state?.freshness === 'stale' ? 'warn' : 'neutral'}>
+          {error ? t('settings.coex.unavailable') : state ? t(`settings.coex.${state.freshness}`) : t('settings.coex.notCollected')}
+        </DiagnosticStatus>
         {state && state.activity !== 'idle' ? ` · ${t('settings.coex.busy')}` : null}
         {state?.pending.status === 'known' ? ` · ${t('settings.coex.queued')}` : null}
       </div>

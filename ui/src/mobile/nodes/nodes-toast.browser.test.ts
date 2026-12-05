@@ -19,6 +19,7 @@ import meshFixture from '/src/contracts/mesh-route-report.fixture.json';
 import { configBaseVersion } from '/src/lib/staged-config';
 import { i18nReady } from '/src/i18n';
 import '/src/styles/tokens.resolved.css';
+import '/src/styles/materials.css';
 import '/src/mobile/theme.css';
 import '/src/mobile/mobile.css';
 import '/src/mobile/nodes/nodes.css';
@@ -392,6 +393,9 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile node copy comp
       await details.click();
       const report = page.locator('[data-mesh-route-scope="unmatchedConfig"]');
       await report.waitFor();
+      expect(await report.locator('.diagnostic-fields .diagnostic-row').count()).toBe(2);
+      expect(await report.locator('.diagnostic-status').getAttribute('data-tone')).toBe('neutral');
+      expect(await report.evaluate(panel => panel.scrollWidth <= panel.clientWidth + 1)).toBe(true);
       await report.getByText('ts-1', { exact: true }).click();
       await report.getByText(/运行配置报告的结果/).waitFor();
       await page.keyboard.press('Escape');

@@ -1,5 +1,6 @@
 import type { CSSProperties, ReactElement } from 'react';
 import { useTranslation } from 'react-i18next';
+import { DiagnosticRow, DiagnosticStatus } from '@/shared/DiagnosticFields';
 import { revealOnToggle } from '@/components/reveal';
 import { meshInfoRowText, meshRuntimeRows } from '@/domain/mesh-route-evidence';
 import type { MeshRouteReport, MeshRouteResolution, MeshRouteUnknownReason, SourcedCidr } from '@/contracts/mesh-route-report';
@@ -24,10 +25,12 @@ export function MobileObservedTailnetDetails({ server, status, showName }: {
   return <section>
     <h3>{showName ? server.name : t('nodes.meshInfoAria')}</h3>
     <p>{t('nodes.meshInfoStale')}</p>
-    {meshRuntimeRows(server, status).map((row) => {
-      const { label, value } = meshInfoRowText(row, t);
-      return <p key={row.id}><strong>{label}</strong> {value}</p>;
-    })}
+    <dl className="diagnostic-fields">
+      {meshRuntimeRows(server, status).map((row) => {
+        const { label, value } = meshInfoRowText(row, t);
+        return <DiagnosticRow key={row.id} label={label}><bdi>{value}</bdi></DiagnosticRow>;
+      })}
+    </dl>
   </section>;
 }
 
@@ -166,15 +169,21 @@ export function MobileMeshRouteEvidence({ report, serverId, nameOf, previous = f
   return <div data-mesh-route-scope={scopeKey}>
     <section style={section}>
       <h3 style={heading}>{t('mobileMeshRouteEvidence.scopeTitle')}</h3>
-      <p style={line}>{t(`mobileMeshRouteEvidence.scope.${scopeKey}`)}</p>
-      <p style={line}>{t(`mobileMeshRouteEvidence.load.${s.loadEvidence}`)}</p>
-      <p style={line}>{t('mobileMeshRouteEvidence.sampledAt', { time: new Date(s.sampledAtMs).toLocaleString() })}</p>
+      <div><DiagnosticStatus tone={scopeKey === 'previous' ? 'warn' : 'neutral'}>
+        {t(`mobileMeshRouteEvidence.scope.${scopeKey}`)}
+      </DiagnosticStatus></div>
       {incomplete && <p style={line}>{t('mobileMeshRouteEvidence.incomplete')}</p>}
       {report.unknownReasons.length > 0 && <ul style={list}>{report.unknownReasons.map((reason) =>
         <li key={reason}>{reasonText(t, reason)}</li>)}</ul>}
-      <p style={line}>{s.dnsOwnerServerId === null
-        ? t('mobileMeshRouteEvidence.dnsUnknown')
-        : t('mobileMeshRouteEvidence.dnsOwner', { node: nameOf(s.dnsOwnerServerId) })}</p>
+      <dl className="diagnostic-fields" style={line}>
+        <DiagnosticRow label={t('settings.tun.meshEvidence.sampledAt')}>
+          <bdi>{new Date(s.sampledAtMs).toLocaleString()}</bdi>
+        </DiagnosticRow>
+        <DiagnosticRow label={t('settings.tun.meshEvidence.dnsOwner')}>
+          {s.dnsOwnerServerId === null ? t('settings.tun.meshEvidence.notRecorded') : <bdi>{nameOf(s.dnsOwnerServerId)}</bdi>}
+        </DiagnosticRow>
+      </dl>
+      <p style={line}>{t(`mobileMeshRouteEvidence.load.${s.loadEvidence}`)}</p>
     </section>
     {results.length === 0 && s.configSource !== 'persisted' && <p style={line}>{t('mobileMeshRouteEvidence.noResults')}</p>}
     {results.map((result: MeshRouteResolution) => {

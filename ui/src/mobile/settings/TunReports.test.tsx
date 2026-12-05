@@ -99,7 +99,7 @@ describe('mobile mesh route evidence', () => {
       for (const value of ['10.20.1.0/24', translate('mobileMeshRouteEvidence.scope.applied'),
         translate('mobileMeshRouteEvidence.source.declared'), translate('mobileMeshRouteEvidence.zeroEffective'),
         translate('mobileMeshRouteEvidence.blockedConfirmed', { node: '家里' }),
-        translate('mobileMeshRouteEvidence.dnsOwner', { node: '家里' }),
+        translate('settings.tun.meshEvidence.dnsOwner'),
         translate('mobileMeshRouteEvidence.customRule'), translate('mobileMeshRouteEvidence.appRule'),
         translate('mobileMeshRouteEvidence.layerBoundary')]) expect(markup).toContain(value);
     });

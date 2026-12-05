@@ -53,6 +53,9 @@ function text(node: unknown): string {
   if (isValidElement<Record<string, unknown>>(node)) return text(node.props.children);
   return typeof node === 'string' ? node : '';
 }
+function checkValue(checks: ReactElement<Record<string, unknown>>, key: string) {
+  return nodes(checks).find(n => n.props.label === key)?.props.children;
+}
 function click(label: string) {
   const button = nodes(render()).find((n) => typeof n.props.onClick === 'function' && text(n.props.children) === label);
   expect(button, label).toBeDefined();
@@ -196,9 +199,9 @@ it('service checks describe installation and selected content; identities are fo
   const tree = render();
   const all = nodes(tree);
   const checks = all.find(n => n.props['data-testid'] === 'helper-checks')!;
-  expect(text(checks)).toContain('helper.checkInstallationhelper.checkYes');
-  expect(text(checks)).toContain('helper.checkLoadedhelper.checkUnknown');
-  expect(text(checks)).toContain('helper.selectedCoreStatehelper.coreState.present');
+  expect(text(checkValue(checks, 'helper.checkInstallation'))).toBe('helper.checkYes');
+  expect(text(checkValue(checks, 'helper.checkLoaded'))).toBe('helper.checkUnknown');
+  expect(text(checkValue(checks, 'helper.selectedCoreState'))).toBe('helper.coreState.present');
   expect(text(checks)).toContain('helper.checkScope');
   const details = all.find(n => n.props['data-testid'] === 'helper-diagnostics')!;
   expect(details.type).toBe('details');
@@ -241,7 +244,7 @@ it('malformed identity fields never copy raw paths or logs and unknown core stat
     selectedCore: { id: '/Users/private/core', providerFingerprint: 'raw log\nsecret', state: 'future' },
   } as never);
   const checks = nodes(render()).find(n => n.props['data-testid'] === 'helper-checks')!;
-  expect(text(checks)).toContain('helper.selectedCoreStatehelper.checkUnknown');
+  expect(text(checkValue(checks, 'helper.selectedCoreState'))).toBe('helper.checkUnknown');
   expect(text(render())).not.toMatch(/private|secret/);
   click('helper.copyDiagnostics');
   await vi.waitFor(() => expect(writeText).toHaveBeenCalledTimes(1));
@@ -266,7 +269,7 @@ it('a responding channel alone does not claim service files are installed', asyn
   render(); h.cleanup = h.effect!();
   await vi.waitFor(() => expect(h.state[1]).toBe('needs-repair'));
   const checks = nodes(render()).find(n => n.props['data-testid'] === 'helper-checks')!;
-  expect(text(checks)).toContain('helper.checkInstallationhelper.checkNo');
+  expect(text(checkValue(checks, 'helper.checkInstallation'))).toBe('helper.checkNo');
   expect(text(render())).not.toContain('helper.statusInstalled');
 });
 

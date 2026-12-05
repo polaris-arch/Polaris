@@ -6,6 +6,7 @@ import { meshRouteEvidenceRows } from '@/domain/mesh-route-evidence';
 import { meshNodeRouteBadge } from '@/domain/mesh-route-badges';
 import { invalidNodeReasonText } from '@/domain/invalid-node-reason';
 import { revealOnToggle } from '@/components/reveal';
+import { DiagnosticRow, DiagnosticStatus } from '@/shared/DiagnosticFields';
 import { InfoIcon } from '@/components/InfoIcon';
 import { SetBlock } from './Primitives';
 
@@ -114,18 +115,24 @@ export function MeshRouteEvidenceBlock({
         </div>
       ) : (
         <>
-          <div className="card-sub" data-mesh-route-context>
-            {meshText(`scope.${report.snapshot.scope}`)} · {meshText(`load.${report.snapshot.loadEvidence}`)}
+          <dl className="diagnostic-fields" data-mesh-route-context>
+            <DiagnosticRow label={meshText('sampledAt')}>
+              <bdi>{sampledAt(report.snapshot.sampledAtMs) ?? meshText('notRecorded')}</bdi>
+            </DiagnosticRow>
+            <DiagnosticRow label={meshText('dnsOwner')}>
+              {report.snapshot.dnsOwnerServerId
+                ? <bdi>{nameOf(report.snapshot.dnsOwnerServerId)}</bdi> : meshText('notRecorded')}
+            </DiagnosticRow>
+          </dl>
+          <div className="card-sub">
+            <DiagnosticStatus tone={report.snapshot.snapshotStale ? 'warn' : 'neutral'}>
+              {meshText(`scope.${report.snapshot.scope}`)}
+            </DiagnosticStatus>
+            {' '}{meshText(`load.${report.snapshot.loadEvidence}`)}
             {!(report.snapshot.scope === 'applied' && report.snapshot.configSource === 'running') &&
               <> · {meshText(`configSource.${report.snapshot.configSource}`)}</>}
-            {' · '}{meshText('sampledAt')}: {sampledAt(report.snapshot.sampledAtMs) ?? meshText('notRecorded')}
           </div>
           {report.snapshot.snapshotStale && <div className="plat-warn mesh-route-warning">{meshText('stale')}</div>}
-          <div className="card-sub">
-            {meshText('dnsOwner')}: {report.snapshot.dnsOwnerServerId
-              ? nameOf(report.snapshot.dnsOwnerServerId)
-              : meshText('notRecorded')}
-          </div>
           {report.snapshot.precedingExceptions.length > 0 && <div className="card-sub">
             {meshText('precedingExceptions')}: {report.snapshot.precedingExceptions.map((exception) => {
                 if (exception === 'customRuleMayOverride') return meshText('customException');
@@ -140,7 +147,8 @@ export function MeshRouteEvidenceBlock({
           )}
           {report.unknownReasons.length > 0 && (
             <div className="plat-warn mesh-route-warning">{meshText('reportUnknown')}: {' '}
-              {[...new Set(report.unknownReasons)].map((reason) => meshText(unknownKey(reason))).join(' · ')}
+              <ul className="cidr-eff-list">{[...new Set(report.unknownReasons.map(unknownKey))].map((key) =>
+                <li key={key}>{meshText(key)}</li>)}</ul>
             </div>
           )}
           {summaries.length > 0 && (
