@@ -1217,7 +1217,11 @@ impl<Ops: SystemDnsOps, Fs: MarkerFs> SystemDnsController<Ops, Fs> {
                     all_ok = false;
                     continue;
                 }
-                changed |= &current != ips;
+                // Already restored: no write, and the debt is settled for this service.
+                if &current == ips {
+                    continue;
+                }
+                changed = true;
             }
             if self.ops.apply_dns(target, ips).is_err()
                 || effect.is_some()

@@ -1269,6 +1269,74 @@ fn live_dns_original_dhcp_and_physical_lan_resolver_have_separate_custody() {
     assert!(c.original_lan_resolver.is_none());
 }
 
+#[test]
+fn live_dns_restore_skips_already_restored_values_and_clears_marker() {
+    let mut c = live_dns_controller();
+    let plan = c.prepare_effect(true).unwrap();
+    assert_eq!(
+        c.apply_effect(&plan, "restored-owner").outcome,
+        TakeoverOutcome::Applied
+    );
+    *c.ops.dns_state.borrow_mut() = plan.before.clone();
+    c.ops.apply_fail_targets = vec!["A".into(), "B".into()];
+    c.ops.apply_calls.borrow_mut().clear();
+    assert!(!c.restore_dns_with_change());
+    assert!(c.ops.apply_calls.borrow().is_empty());
+    assert!(!c.has_marker());
+    assert!(c.original.is_none());
+    assert_eq!(*c.ops.dns_state.borrow(), plan.before);
+}
+
+#[test]
+fn live_dns_restore_with_one_foreign_value_preserves_every_value_and_marker() {
+    let mut c = live_dns_controller();
+    let plan = c.prepare_effect(true).unwrap();
+    assert_eq!(
+        c.apply_effect(&plan, "foreign-owner").outcome,
+        TakeoverOutcome::Applied
+    );
+    c.ops
+        .dns_state
+        .borrow_mut()
+        .insert("A".into(), plan.before["A"].clone());
+    c.ops
+        .dns_state
+        .borrow_mut()
+        .insert("B".into(), vec!["9.9.9.9".into()]);
+    let raw = c.marker.fs.read_marker(c.marker.path()).unwrap();
+    c.ops.apply_calls.borrow_mut().clear();
+    assert!(!c.restore_dns_with_change());
+    assert!(c.ops.apply_calls.borrow().is_empty());
+    assert_eq!(c.ops.dns_state.borrow()["A"], plan.before["A"]);
+    assert_eq!(c.ops.dns_state.borrow()["B"], vec!["9.9.9.9"]);
+    assert_eq!(
+        c.marker.fs.read_marker(c.marker.path()).as_deref(),
+        Some(raw.as_str())
+    );
+}
+
+#[test]
+fn live_dns_restore_writes_and_reads_back_only_unrestored_values() {
+    let mut c = live_dns_controller();
+    let plan = c.prepare_effect(true).unwrap();
+    assert_eq!(
+        c.apply_effect(&plan, "partial-owner").outcome,
+        TakeoverOutcome::Applied
+    );
+    c.ops
+        .dns_state
+        .borrow_mut()
+        .insert("A".into(), plan.before["A"].clone());
+    c.ops.apply_calls.borrow_mut().clear();
+    assert!(c.restore_dns_with_change());
+    assert_eq!(
+        *c.ops.apply_calls.borrow(),
+        vec![("B".to_string(), plan.before["B"].clone())]
+    );
+    assert!(!c.has_marker());
+    assert_eq!(*c.ops.dns_state.borrow(), plan.before);
+}
+
 struct LockedOutDnsFs(MemFs);
 impl MarkerFs for LockedOutDnsFs {
     fn write_marker(&self, path: &str, data: &str) -> std::io::Result<()> {
