@@ -1,3 +1,4 @@
+import { MobileGlobalPower } from '../mobile-power';
 /**
  * 「连接」屏的呈现层（IA spec §2.3）。业务数据由 props 提供，零 IPC、零 store。
  *
@@ -767,6 +768,7 @@ export function ConnectionsView(props: ConnectionsViewProps): ReactElement {
           <h1 className="mc-title" id="mc-title">
             {t('connections.pageTitle')}
           </h1>
+          <MobileGlobalPower slot="header" />
           <div data-ios-page-actions="" data-ios-page-id={segment} hidden={props.overflow.length === 0}>
             {props.overflow.length > 0 && (
               <button

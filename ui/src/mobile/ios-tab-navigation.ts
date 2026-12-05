@@ -9,7 +9,8 @@ import { avoidReserved, intersectsReserved } from './ios-layout';
 const INTENT = 'polaris:ios-tab-navigation-intent';
 const UNAVAILABLE = 'polaris:ios-tab-navigation-unavailable';
 const VIEWPORT = 'polaris-ios-viewport-change';
-const DIALOG = '[role="dialog"]:not([hidden]), dialog[open]';
+const DIALOG = '[role="dialog"]:not([hidden], [hidden] *), dialog[open]:not([hidden] *)';
+const SHEET_SURFACE = ':is(.m-select-panel,.mn-sheet,.mr-sheet,.mc-sheet,.h-sheet,.m-form-panel):not([hidden], [hidden] *)';
 const PAGE_ACTION_SLOTS = '[data-ios-page-actions], [data-ios-page-layer]';
 const STACK_CANDIDATE = `[role="dialog"], dialog, ${PAGE_ACTION_SLOTS}`;
 const PAGE_ACTION_KINDS: ReadonlySet<string> = new Set<PageActionKind>([
@@ -181,6 +182,21 @@ function useIosPageAction(locked: boolean, enabled: boolean, selected: Destinati
     let frame = 0;
     let observedGroup: HTMLElement | null = null;
     let observedPager: HTMLElement | null = null;
+    let sheetColorPublished = false;
+    // UIKit paints the backing view outside the WebView's content guide from
+    // WKWebView.themeColor. During a sheet use its actual computed CSS paint,
+    // not a second native palette or a shadow cast past the WebView's bounds.
+    const updateUnderlay = (showSheet: boolean): void => {
+      const meta = document.head.querySelector<HTMLMetaElement>('meta[name="theme-color"]');
+      if (!meta) return;
+      const panel = showSheet && !window.__polarisIosViewport?.value.isPad
+        ? [...document.querySelectorAll<HTMLElement>(SHEET_SURFACE)].reverse().find(el => el.closest(DIALOG))
+        : undefined;
+      if (!panel && !sheetColorPublished) return;
+      const color = getComputedStyle(panel ?? document.body).backgroundColor;
+      if (meta.content !== color) meta.content = color;
+      sheetColorPublished = panel !== undefined;
+    };
     const readStack = () => {
       const { locked, selected } = context.current;
       const layer = topDismissableKey();
@@ -203,6 +219,7 @@ function useIosPageAction(locked: boolean, enabled: boolean, selected: Destinati
       frame = 0;
       const { layer, dialogOpen, foremost, obscured, selected, group, pager } = readStack();
       setDialogOpen(dialogOpen);
+      updateUnderlay(dialogOpen && !context.current.locked);
       // This is independent of UIKit ownership. A late native clear can only
       // restore the Web control when its own layer is foremost again.
       for (const slot of document.querySelectorAll(PAGE_ACTION_SLOTS)) {
@@ -258,7 +275,7 @@ function useIosPageAction(locked: boolean, enabled: boolean, selected: Destinati
     sync.current = update;
     const buttonObserver = new MutationObserver(queue);
     const directionObserver = new MutationObserver(queue);
-    directionObserver.observe(root, { attributes: true, attributeFilter: ['dir'] });
+    directionObserver.observe(root, { attributes: true, attributeFilter: ['dir', 'data-theme'] });
     const stackObserver = new MutationObserver(records => {
       if (records.some(changesPageStack)) update();
     });
@@ -280,6 +297,7 @@ function useIosPageAction(locked: boolean, enabled: boolean, selected: Destinati
       buttonObserver.disconnect();
       directionObserver.disconnect();
       stackObserver.disconnect();
+      updateUnderlay(false);
       for (const slot of document.querySelectorAll('[data-ios-page-action-covered]')) {
         slot.removeAttribute('data-ios-page-action-covered');
       }

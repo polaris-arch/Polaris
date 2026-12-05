@@ -1,3 +1,4 @@
+import { MobileGlobalPower } from '../mobile-power';
 import { selectedDeletableIds } from '@/components/screens/nodes/nodes-logic';
 import { MeasurementLabel } from '../MeasurementLabel';
 import { MobileSpeedTestProgress } from '../MobileSpeedTestProgress';
@@ -44,6 +45,7 @@ import type { NodeViewMode } from '@/store/use-node-view-store';
 import { latLevel, type LatLevel } from '@/components/screens/shared/format';
 import { useDismissableLayer } from '../back-stack';
 import { MobileInfo } from '../MobileInfo';
+import { MobileActionReasonButton } from '../MobileActionReasonButton';
 import { MobileMeshRouteEvidence, MobileObservedTailnetDetails, meshRouteSummaryKey } from '../MobileMeshRouteEvidence';
 import { MobileToolbarSearchField, MobileToolbarSearchToggle, useMobileToolbarSearch } from '../MobileToolbarSearch';
 import { TS_EXIT_SUMMARY_KEY } from '../ts-exit-help';
@@ -137,35 +139,26 @@ export function Sheet({
   );
 }
 
-/** Disabled actions stay visible alongside their explanation. */
-function SheetRow({ item, onDone, busy = false, busyLabel, stayOpen = false, speedTestHelp = false }: {
-  item: SheetItem; onDone: () => void; busy?: boolean; busyLabel?: string; stayOpen?: boolean; speedTestHelp?: boolean;
+/** Blocked actions stay in place and explain why on demand. */
+function SheetRow({ item, onDone, busy = false, busyLabel, stayOpen = false }: {
+  item: SheetItem; onDone: () => void; busy?: boolean; busyLabel?: string; stayOpen?: boolean;
 }): ReactElement {
-  const disabled = item.disabledReason !== undefined || busy;
-  const action = (
-    <button
-      type="button"
-      className="mn-sheet-btn"
-      disabled={disabled}
-      aria-busy={busy}
-      onClick={() => {
-        item.onSelect?.();
-        if (!stayOpen) onDone();
-      }}
-    >
-      {busy ? busyLabel : item.label}
-    </button>
-  );
   return (
     <div className={`mn-sheet-row${item.danger === true ? ' danger' : ''}`}>
-      {speedTestHelp && (item.note || item.disabledReason) ? <MobileInfo title={item.label} summary={action} details={<>
-        {item.note && <p>{item.note}</p>}
-        {item.disabledReason && <p>{item.disabledReason}</p>}
-      </>} /> : <>
-        {action}
-        {item.note !== undefined && <p className="mn-note">{item.note}</p>}
-        {disabled && <p className="mn-note">{item.disabledReason}</p>}
-      </>}
+      <MobileActionReasonButton
+        className="mn-sheet-btn"
+        label={busy ? busyLabel ?? item.label : item.label}
+        reason={item.disabledReason}
+        disabled={busy}
+        aria-busy={busy}
+        onClick={() => {
+          item.onSelect?.();
+          if (!stayOpen) onDone();
+        }}
+      >
+        {busy ? busyLabel : item.label}
+      </MobileActionReasonButton>
+      {item.note !== undefined && <p className="mn-note">{item.note}</p>}
     </div>
   );
 }
@@ -498,10 +491,7 @@ export function NodesScreenView(props: NodesScreenViewProps): ReactElement {
   >(null);
   const closeSheet = (): void => setSheet(null);
 
-  /* §4.10：核没跑 ⇒ 测速**置灰并给理由**，绝不隐藏。移动端不会另起临时测速内核，
-     这与桌面「临时核」那条腿的差异必须说出来，否则用户只会反复点。
-     核这一档对**所有**测速入口都成立 —— 判据住在 `view-model.ts#speedTestBlockedReason`，
-     行动作面那一侧（接线层 `rowItems`）消费的是同一个函数，不许在任何一侧就地重写。 */
+  // §4.10: keep the existing action visible and show the block reason only on activation.
   const coreBlocked = speedTestBlockedReason(t, props.coreRunning);
   /* 两个射程分开：「全部测速」问的是全量，「测可见 / 批量」问的是当前可见集。
      混用会在「当前分组恰好没有可测节点」时把「全部测速」也锁死。 */
@@ -512,6 +502,9 @@ export function NodesScreenView(props: NodesScreenViewProps): ReactElement {
     (props.rows.some((r) => r.speedTestable) ? undefined : t('nodes.noTestableNodes'));
 
   const selectedCount = props.selectedIds.size;
+  const selectedTestBlocked = coreBlocked ??
+    (props.rows.some((row) => props.selectedIds.has(row.server.id) && row.speedTestable)
+      ? undefined : t('nodes.noTestableNodes'));
   const deletableCount = selectedDeletableIds(props.rows.filter(row=>row.deletable).map(row=>row.server),props.selectedIds).length;
 
   return (
@@ -524,11 +517,11 @@ export function NodesScreenView(props: NodesScreenViewProps): ReactElement {
             <p className="mn-count">{props.countSummary}</p>
           </div>
           <div className="mn-head-acts">
-            <button type="button" className="mn-act mn-test-all" aria-label={t('nodes.testAll')}
-              aria-describedby={speedTestBlocked ? 'mn-all-blocked' : undefined}
-              disabled={speedTestBlocked !== undefined || props.testing} onClick={props.onTestAll}>
+            <MobileGlobalPower slot="header" />
+            <MobileActionReasonButton className="mn-act mn-test-all" label={t('nodes.testAll')}
+              reason={speedTestBlocked} disabled={props.testing} onClick={props.onTestAll}>
               <NodeSpeedIcon /><span>{t('common.all')}</span>
-            </button>
+            </MobileActionReasonButton>
             <button type="button" className="mn-act primary" aria-label={t('nodes.add')} aria-haspopup="dialog"
               aria-expanded={sheet?.kind === 'add'} onClick={() => setSheet({ kind: 'add' })}>
               <AddIcon />
@@ -562,16 +555,14 @@ export function NodesScreenView(props: NodesScreenViewProps): ReactElement {
               <option value="lat">{t('nodes.mobileSortLatency')}</option>
               <option value="proto">{t('nodes.mobileSortProtocol')}</option>
             </MobileSelect>
-            <button type="button" className="mn-tool-icon" aria-label={t('nodes.testVisible')}
-              aria-describedby="mn-visible-description" onClick={props.onTestVisible}
-              disabled={visibleTestBlocked !== undefined || props.testing}><NodeSpeedIcon /></button>
+            <MobileActionReasonButton className="mn-tool-icon" label={t('nodes.testVisible')}
+              reason={visibleTestBlocked} aria-describedby={visibleTestBlocked ? undefined : 'mn-visible-description'}
+              onClick={props.onTestVisible} disabled={props.testing}><NodeSpeedIcon /></MobileActionReasonButton>
             <button type="button" className="mn-tool-icon" aria-label={t('nodes.batch')}
               aria-pressed={props.batchMode} onClick={props.onToggleBatchMode}><NodeToolIcon kind="batch" /></button>
           </div>
         </div>
-        {speedTestBlocked && <p id="mn-all-blocked" className="mn-tool-hint">{speedTestBlocked}</p>}
-        <p id="mn-visible-description" className={visibleTestBlocked && visibleTestBlocked !== speedTestBlocked
-          ? 'mn-tool-hint' : 'sr-only'}>{visibleTestBlocked ?? t('nodes.testVisibleHint')}</p>
+        <p id="mn-visible-description" className="sr-only">{t('nodes.testVisibleHint')}</p>
       </div>
 
 
@@ -706,14 +697,15 @@ export function NodesScreenView(props: NodesScreenViewProps): ReactElement {
           <button type="button" className="mn-act" onClick={props.onSelectAll}>
             {t('nodes.selectAll')}
           </button>
-          <button
-            type="button"
+          <MobileActionReasonButton
             className="mn-act"
-            disabled={selectedCount === 0 || visibleTestBlocked !== undefined || props.testing}
+            label={t('nodes.testGroup')}
+            reason={selectedTestBlocked}
+            disabled={selectedCount === 0 || props.testing}
             onClick={props.onBatchSpeedTest}
           >
             {t('nodes.testGroup')}
-          </button>
+          </MobileActionReasonButton>
           <button
             type="button"
             className="mn-act"
@@ -759,7 +751,6 @@ export function NodesScreenView(props: NodesScreenViewProps): ReactElement {
           {props.rowItems(sheet.row).map((item) => (
             <SheetRow key={item.id} item={item} onDone={closeSheet}
               stayOpen={item.id === 'copy-link'} busy={item.id === 'copy-link' && props.copyBusy}
-              speedTestHelp={item.id === 'speed-test'}
               busyLabel={t('mobileActions.preparing')} />
           ))}
         </Sheet>

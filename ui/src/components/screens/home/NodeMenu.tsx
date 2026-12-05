@@ -249,7 +249,8 @@ function OpenNodeMenu({
         type="button"
         className={cn('mi', 'danger', 'act-block-txt', blockOn && 'on', blockDisabledReason && 'disabled')}
         onClick={blockDisabledReason ? undefined : onPickBlock}
-        disabled={!!blockDisabledReason}
+        aria-disabled={!!blockDisabledReason || undefined}
+        aria-description={blockDisabledReason ?? undefined}
         data-tip={blockDisabledReason ?? undefined}
       >
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8}>

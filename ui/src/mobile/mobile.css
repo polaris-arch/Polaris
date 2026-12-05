@@ -177,9 +177,10 @@ body {
   min-height: 0;
 }
 
-/* The rail already clears its physical safe edge for the adjacent screen. */
-:root[data-mobile-navigation-rail='left'] .m-shell[data-navigation='visible'] > .m-screen-viewport { --safe-l: 0px; }
-:root[data-mobile-navigation-rail='right'] .m-shell[data-navigation='visible'] > .m-screen-viewport { --safe-r: 0px; }
+/* The rail clears its physical safe edge except while a blocking sheet owns
+   the viewport instead. In that case the sheet consumes the real inset. */
+:root[data-mobile-navigation-rail='left'] .m-shell[data-navigation='visible'] > .m-screen-viewport:not(:has([role='dialog'][aria-modal='true']:not([hidden], [hidden] *))) { --safe-l: 0px; }
+:root[data-mobile-navigation-rail='right'] .m-shell[data-navigation='visible'] > .m-screen-viewport:not(:has([role='dialog'][aria-modal='true']:not([hidden], [hidden] *))) { --safe-r: 0px; }
 
 .m-scroll {
   height: 100%;
@@ -798,7 +799,7 @@ button.m-pending-text {
 .m-select-panel {
   box-sizing: border-box; width: 100%; max-width: 640px; max-height: 82%; overflow-y: auto;
   overscroll-behavior: contain;
-  padding: 0 calc(16px + var(--safe-r)) calc(12px + var(--m-overlay-safe-b, var(--safe-b))) calc(16px + var(--safe-l));
+  padding: 0 calc(16px + max(0px, var(--safe-r) - var(--m-sheet-outside, 0px))) calc(12px + var(--m-overlay-safe-b, var(--safe-b))) calc(16px + max(0px, var(--safe-l) - var(--m-sheet-outside, 0px)));
   border-radius: 16px 16px 0 0;
   background: hsl(var(--surface)); box-shadow: var(--shadow-sheet); overflow-wrap: anywhere;
 }
@@ -819,6 +820,8 @@ button.m-pending-text {
   align-items: center; justify-content: space-between; gap: 8px; padding: 10px 12px;
   border: 0; border-radius: var(--r-sm); background: transparent; color: inherit; font: inherit; text-align: start;
 }
+.m-select-panel button[role='option'] { display: grid; grid-template-columns: minmax(0, 1fr) auto; }
+.m-select-panel button[role='option'] > span:first-child { min-width: 0; overflow-wrap: anywhere; }
 .m-select-panel button[aria-selected="true"] { background: hsl(var(--flow-weak)); color: hsl(var(--flow-hi)); }
 .m-select-panel button:disabled { opacity: 0.45; }
 .m-select-panel button:focus-visible { outline: 2px solid hsl(var(--ring)); outline-offset: -2px; }

@@ -120,6 +120,7 @@ import { useHomeSpeedTest } from './use-home-speed-test';
 import { beginSwitchToast } from '@/components/screens/shared/switch-receipt-feedback';
 import { toast } from '@/lib/error-handler';
 import { navigateMobile } from '../navigate';
+import { mobileCoreLifecycle } from '../mobile-power';
 import type {
   AppendTargetVM,
   CoreLifecycle,
@@ -373,18 +374,7 @@ export function MobileHomeScreen({ trafficHistory }: { trafficHistory?: RefObjec
    * 全局 store 的启停标记覆盖保存、命令和状态读回，在切页重挂载时也有效。
    * `errorCode` 排在 `running` 之后：成功起核会清空它，跑着的时候那个码是上一轮的陈旧记录。
    */
-  const core: CoreLifecycle =
-    proxyStatus?.starting === true || proxyStarting
-      ? 'starting'
-      : proxyStopping
-        ? 'stopping'
-        : proxyRunning
-          ? 'running'
-          : iosVpnChecking
-            ? 'checking'
-            : proxyErrorCode !== undefined
-              ? 'error'
-              : 'stopped';
+  const core: CoreLifecycle = mobileCoreLifecycle(proxyStatus, proxyStarting, proxyStopping, iosVpnChecking, proxyErrorCode);
 
   /** 哨兵选择**不是节点** —— 必须在碰 `currentServer` 之前分支，否则卡片会渲染出一个空名字。 */
   const node: NodeIdentity = useMemo(() => {

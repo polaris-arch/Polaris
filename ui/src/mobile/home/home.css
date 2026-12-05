@@ -643,8 +643,8 @@
   overscroll-behavior: contain;
   padding: var(--sp-4);
   padding-bottom: calc(var(--sp-4) + var(--m-overlay-safe-b, var(--safe-b)));
-  padding-left: calc(var(--sp-4) + var(--safe-l));
-  padding-right: calc(var(--sp-4) + var(--safe-r));
+  padding-left: calc(var(--sp-4) + max(0px, var(--safe-l) - var(--m-sheet-outside, 0px)));
+  padding-right: calc(var(--sp-4) + max(0px, var(--safe-r) - var(--m-sheet-outside, 0px)));
   box-sizing: border-box;
   background: hsl(var(--surface));
   border-top: 1px solid hsl(var(--line));
@@ -829,7 +829,8 @@
   overflow-wrap: anywhere;
 }
 
-.h-opt:disabled {
+.h-opt:is(:disabled, [data-disabled-reason]),
+.h-pickrow[data-disabled-reason] {
   opacity: 0.45;
   cursor: default;
 }
@@ -840,17 +841,6 @@
 .h-pickname.blk,
 .h-opt.blk {
   color: hsl(var(--err));
-}
-
-/* 哨兵行「阻断」在直连模式下的置灰原因，贴在标签右边。 */
-.h-pickwhy {
-  flex: 1 1 auto;
-  min-width: 0;
-  font-size: 0.75rem;
-  line-height: 1.3;
-  text-align: end;
-  color: hsl(var(--fg-faint));
-  overflow-wrap: anywhere;
 }
 
 /* 弹层里的一句说明（已被哪条规则覆盖 / 这次要写的对象 / 选择提示）。 */

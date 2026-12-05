@@ -101,6 +101,10 @@ const iosBottomNav = ios('.m-shell[data-navigation="visible"] .m-nav', '[data-io
 const iosWidePhoneBottomNav = ios('.m-shell[data-navigation="visible"] .m-nav',
   '[data-ios-bottom-nav-edge]:not([data-ios-pad], [data-mobile-navigation-rail], [data-fold-posture])');
 const fullWidthConnectionsHeader = selectorKey(':where(.mc:not([data-log-book])) > .mc-top');
+const iosScreenModal = (selector: string) => selectorKey(
+  `:root:has(.m-screen-viewport [role="dialog"][aria-modal="true"]:not([hidden], [hidden] *))[data-mobile-os="ios"] ${selector}`,
+);
+const iosFlatForm = (selector: string) => ios(selector, ':not([data-fold-posture="book"], [data-fold-posture="tabletop"])');
 
 // ════════════════════════════════════════════════════════════════════════════
 // ② 登记表：(贴边容器, 边, 盒属性族, 必须消费的变量)
@@ -156,6 +160,7 @@ const REGISTRY: ReadonlyArray<readonly [string, Edge, Family, string]> = [
   ['.mc-sheet', 'bottom', 'padding', '--safe-b'],
   ['.mc-sheet', 'left', 'padding', '--safe-l'],
   ['.mc-sheet', 'right', 'padding', '--safe-r'],
+  ['.mr-sheet', 'bottom', 'padding', '--safe-b'],
   ['.mr-sheet', 'left', 'padding', '--safe-l'],
   ['.mr-sheet', 'right', 'padding', '--safe-r'],
   /* 表单宿主的脚（2026-09-06 批 2）。吃安全区的是**脚**而不是面板本身：面板是三段式，
@@ -178,6 +183,8 @@ const REGISTRY: ReadonlyArray<readonly [string, Edge, Family, string]> = [
   // iOS-specific consumers: the shell owns bottom, panels own side insets.
   [ios('.mn-sheet'), 'left', 'padding', '--safe-l'],
   [ios('.mn-sheet'), 'right', 'padding', '--safe-r'],
+  [iosScreenModal('.mn-sheet'), 'bottom', 'padding', '--safe-b'],
+  [iosFlatForm('.m-form-layer > .m-form-panel'), 'bottom', 'padding', '--ios-form-safe-bottom'],
   [ios('.m-form-panel'), 'left', 'padding', '--safe-l'],
   [ios('.m-form-panel'), 'right', 'padding', '--safe-r'],
   [ios('.m-shell'), 'bottom', 'padding', '--safe-b'],
@@ -185,6 +192,11 @@ const REGISTRY: ReadonlyArray<readonly [string, Edge, Family, string]> = [
   [ios('.m-pending-slot'), 'right', 'padding', '--safe-r'],
   [ios('.m-nav'), 'left', 'padding', '--safe-l'],
   [ios('.m-nav'), 'right', 'padding', '--safe-r'],
+  [ios('.m-nav-power-row'), 'left', 'margin', '--safe-l'],
+  [ios('.m-nav-power-row'), 'right', 'margin', '--safe-r'],
+  [ios('.m-nav-power-row > .m-global-power', '[data-ios-bottom-nav-edge]'), 'bottom', 'margin', '--safe-b'],
+  [selectorKey(':root[data-mobile-os="android"][data-mobile-navigation-rail] .m-shell[data-power-placement="rail"] .m-nav'),
+    'bottom', 'padding', '--safe-b'],
   [iosBottomNav, 'bottom', 'padding', '--safe-b'],
   [iosBottomNav, 'bottom', 'margin', '--safe-b'],
   [iosWidePhoneBottomNav, 'bottom', 'padding', '--safe-b'],
@@ -216,6 +228,11 @@ for (const edge of ['left', 'right']) {
   transfer(guidedRail, `padding-${edge}`, '0', guidedRail, `margin-${edge}`, `--ios-nav-${edge}`);
 }
 transfer(iosBottomNavShell, 'padding-bottom', '0', iosBottomNav, 'padding-bottom', '--safe-b');
+// Blocking screen sheets paint through the former dock and now reserve the system strip themselves.
+transfer(iosScreenModal('.m-shell'), 'padding-bottom', '0', iosScreenModal('.mn-sheet'), 'padding-bottom', '--safe-b');
+// For a flat form the card itself extends to the edge and clears the controls inside it.
+transfer(iosFlatForm('.m-form-layer'), 'padding-bottom', '0', iosFlatForm('.m-form-layer > .m-form-panel'),
+  'padding-bottom', '--ios-form-safe-bottom');
 transfer(ios('.mn-sheet'), 'padding-bottom', 'var(--card-padding)', ios('.m-shell'), 'padding-bottom', '--safe-b');
 transfer(ios('.m-form-layer'), 'padding-top', 'var(--ios-form-safe-top)', ios('.m-form-layer'), '--ios-form-safe-top', '--safe-t');
 for (const [edge, variable] of [['left', '--safe-l'], ['right', '--safe-r']] as const) {

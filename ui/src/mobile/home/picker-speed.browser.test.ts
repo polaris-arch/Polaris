@@ -439,17 +439,24 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile picker and mea
     expect(await page.evaluate(()=>(window as any).__sentinelTest.calls)).toEqual(['__direct__','__block__']);
     expect(await page.evaluate(()=>(window as any).__sentinelTest.messages.at(-1))).toEqual(['info','阻断 · 已保存，正在应用连接更改']);
     await page.evaluate(()=>(window as any).__sentinelTest.setRouting('direct'));
-    await open();expect(await block.isDisabled()).toBe(true);
-    expect(await block.innerText()).toContain('当前为直连模式：全部流量都不经过代理出口，阻断不会生效');
+    await open();
+    expect(await block.getAttribute('data-disabled-reason')).toBe('');
+    expect(await block.innerText()).not.toContain('当前为直连模式');
+    await block.click();
+    const blockHelp=page.locator('.m-info-layer');
+    await blockHelp.waitFor();
+    expect(await blockHelp.innerText()).toContain('当前为直连模式：全部流量都不经过代理出口，阻断不会生效');
     expect(await page.evaluate(()=>(window as any).__sentinelTest.calls)).toHaveLength(2);
+    await page.keyboard.press('Escape');
+    await blockHelp.waitFor({state:'detached'});
     await page.keyboard.press('Escape');
     await page.locator('.h-picker-sheet').waitFor({state:'detached'});
     await page.evaluate(()=>(window as any).__sentinelTest.clearServers());
     const all=page.getByRole('button',{name:'全部测速',exact:true});
     const currentHelp=page.locator('.h-latency-summary .m-info-trigger');
-    const allHelp=page.locator('.h-latency-actions .m-info-trigger');
+    const allHelp=all;
     await allHelp.waitFor();
-    expect(await all.isDisabled()).toBe(true);
+    expect(await all.getAttribute('data-disabled-reason')).toBe('');
     for(const [trigger,reason] of [
       [currentHelp,'直连或阻断时不经过代理节点，无法测量节点延迟'],
       [allHelp,'无可测节点'],

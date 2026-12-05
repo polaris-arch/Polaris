@@ -128,7 +128,7 @@ describe('local UIKit reserved-region consumption', () => {
         await page.locator('.m-form-layer').evaluate((el, value) => el.toggleAttribute('data-compact', value), compact);
         const panel = (await page.locator('.m-form-panel').boundingBox())!;
         const button = (await page.locator('.m-form-btn.primary').boundingBox())!;
-        expect(panel.y + panel.height).toBeCloseTo(922, 0);
+        expect(panel.y + panel.height).toBeCloseTo(956, 0);
         expect(button.y + button.height).toBeLessThanOrEqual(922);
 
         const strip = await page.screenshot({ clip: { x: 3, y: 920, width: 1, height: 36 } });
@@ -147,6 +147,69 @@ describe('local UIKit reserved-region consumption', () => {
         }, strip.toString('base64'));
         expect(pixels.bottom).toEqual(pixels.material);
       }
+    } finally { await page.close(); }
+  });
+
+  it.each([
+    [390, 844, 'ltr', 'light'],
+    [390, 844, 'rtl', 'dark'],
+    [844, 390, 'ltr', 'dark'],
+    [844, 390, 'rtl', 'light'],
+  ] as const)('docks Android dialogs and option sheets at %d × %d (%s %s)', async (width, height, dir, theme) => {
+    const page = await fixture({ platform: 'android', dir });
+    try {
+      await page.setViewportSize({ width, height });
+      await page.evaluate(({ theme, width, height, form }) => {
+        const root = document.documentElement;
+        root.dataset.theme = theme;
+        root.style.setProperty('--safe-l', width > height ? '48px' : '0px');
+        root.style.setProperty('--safe-r', '0px');
+        root.style.setProperty('--safe-b', '24px');
+        document.querySelector('.m-dock')!.insertAdjacentHTML('beforeend', '<button class="m-global-power">Power</button>');
+        document.body.insertAdjacentHTML('beforeend', form);
+        const layer = document.querySelector('.m-form-layer')!;
+        layer.setAttribute('data-compact', '');
+        layer.setAttribute('role', 'dialog');
+        layer.setAttribute('aria-modal', 'true');
+      }, { theme, width, height, form });
+      const nav = page.locator('.m-nav');
+      const power = page.locator('.m-global-power');
+      expect(await nav.isVisible()).toBe(false);
+      expect(await power.isVisible()).toBe(false);
+      const panel = (await page.locator('.m-form-panel').boundingBox())!;
+      expect(panel.y + panel.height).toBeCloseTo(height, 0);
+      const footerBottom = await page.locator('.m-form-btn.primary').evaluate(el => el.getBoundingClientRect().bottom);
+      expect(footerBottom).toBeLessThanOrEqual(height - 24);
+      await page.locator('.m-form-layer').evaluate(el => el.remove());
+      expect(await nav.isVisible()).toBe(true);
+      expect(await power.isVisible()).toBe(true);
+
+      // In-screen node menus also consume the area released by the hidden dock.
+      await page.locator('.m-page').evaluate(el => el.insertAdjacentHTML('beforeend',
+        '<div class="mn-sheet-layer" role="dialog" aria-modal="true"><div class="mn-sheet"><button>Choose</button></div></div>'));
+      const node = (await page.locator('.mn-sheet').boundingBox())!;
+      expect(node.y + node.height).toBeCloseTo(height, 0);
+      expect(Math.abs(node.x - (width - node.width) / 2)).toBeLessThan(2);
+      await page.locator('.mn-sheet-layer').evaluate(el => el.remove());
+
+      await page.locator('body').evaluate(el => el.insertAdjacentHTML('beforeend',
+        `<div class="m-select-layer"><div class="m-select-panel" role="dialog" aria-modal="true"><div role="listbox">
+          <button role="option" aria-selected="true"><span>نام بسیار طولانی AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA</span><span aria-hidden="true">✓</span></button></div></div></div>`));
+      const layout = await page.locator('.m-select-panel').evaluate(panel => {
+        const style = getComputedStyle(panel);
+        const list = panel.querySelector('[role="listbox"]')!;
+        const row = list.querySelector('[role="option"]')!;
+        const box = panel.getBoundingClientRect();
+        return { bottom: box.bottom, x: box.x, width: box.width, leftPadding: style.paddingLeft, rightPadding: style.paddingRight,
+          rowWidth: row.getBoundingClientRect().width, listWidth: list.getBoundingClientRect().width,
+          textAlign: getComputedStyle(row).textAlign, overflows: row.scrollWidth > row.clientWidth };
+      });
+      expect(layout.bottom).toBeCloseTo(height, 0);
+      expect(layout.x).toBeCloseTo((width - layout.width) / 2, 0);
+      expect(layout.leftPadding).toBe(layout.rightPadding);
+      expect(layout.rowWidth).toBeCloseTo(layout.listWidth, 0);
+      expect(layout.textAlign).toBe('start');
+      expect(layout.overflows).toBe(false);
     } finally { await page.close(); }
   });
 

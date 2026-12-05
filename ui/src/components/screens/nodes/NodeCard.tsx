@@ -367,23 +367,14 @@ function NodeCardView({
           <button
             type="button"
             className="nd-a speed"
-            disabled={!testable}
+            disabled={!testable && !speedTestBlockedHint}
+            aria-disabled={!testable || undefined}
             style={!testable ? { opacity: 0.35, cursor: 'default' } : undefined}
             onClick={(e) => {
               e.stopPropagation();
-              onSpeedTest?.(server);
+              if (testable) onSpeedTest?.(server);
             }}
             data-tip={testable ? t('nodes.speedTest') : speedTestBlockedHint}
-            /* 不可测时把**原因并进 aria-label**。这条**不是**原生 title 的遗留绕行，迁到引擎后依然必要：
-               `disabled` 的按钮不可聚焦，引擎的键盘腿（focusin + :focus-visible）到不了它，
-               `aria-describedby` 也就挂不上 ⇒ 「为什么这个不能测」对键盘/读屏用户仍然不可达
-               （2026-07-28 复审 LOW #8）。视觉侧则已由引擎覆盖：`.nd-acts` 作用域没有
-               `pointer-events:none`（`.rule-acts .nd-a:disabled` 是别的作用域），hover 收得到。
-
-               真正的根治是把 `disabled` 换成 `aria-disabled` + 保持可聚焦，让引擎接管这条解释。
-               **本批不做**：那会给节点列表里每张卡新增一个 Tab 停靠点，是可聚焦性/键盘遍历的
-               语义变更，射程超出「tooltip 形态迁移」，需单独定夺。在那之前 aria-label 这条腿不能拆——
-               拆了就是无障碍净倒退。 */
             aria-label={
               testable || !speedTestBlockedHint
                 ? t('nodes.speedTest')

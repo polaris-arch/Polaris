@@ -25,10 +25,10 @@
  *
  *  · **视觉**：颜色、间距、触控目标的实际像素要真机看，本批看不了（模拟器归 K5 线）。
  *  · **交互**：点击后的状态迁移需要 jsdom/真机；这里只看首帧静态输出。
- *  · **iOS**：本批 iOS 不在射程内，关于页的产物许可按 Android 写死，判据也只对 Android 口径。
+ *  · **原生辅助技术**：此处只覆盖 Web 语义；VoiceOver / TalkBack 仍需真机验收。
  */
 
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { IS_TEST_ONLY_MODULE } from '@/contracts/test-only-modules';
 import { createElement, type ReactElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
@@ -755,7 +755,7 @@ describe('⑤c 「系统备份」开关（Android Auto Backup 的运行期闸门
 });
 
 // ═══════════════════════════════════════════════════════════════════════════
-describe('⑥ 关于页的许可文案按平台给对（Android 产物 = GPLv3）', () => {
+describe('⑥ 关于页保留 Android 产物许可，iOS 使用通用许可说明', () => {
 
   it('五语种：产物那行必须说 GPLv3，且**不得**说 MIT', () => {
     for (const lang of LOCALES) {
@@ -778,6 +778,23 @@ describe('⑥ 关于页的许可文案按平台给对（Android 产物 = GPLv3�
   it('关于页把两行都画出来了', () => {
     expect(MARKUP.about).toContain(copy('mobileSettings.about.licenseSourceValue'));
     expect(MARKUP.about).toContain(copy('mobileSettings.about.licenseArtifactValue'));
+  });
+
+  it('iOS references NOTICE without applying the Android artifact license', () => {
+    for (const lang of LOCALES) {
+      const value = leaf(localeJson(lang), 'mobileSettings.about.licenseArtifactNotice');
+      expect(value, lang).toMatch(/NOTICE/);
+      expect(value, lang).not.toMatch(/GPLv3|libbox/);
+    }
+    vi.stubGlobal('document', { documentElement: { dataset: { mobileOs: 'ios' } } });
+    try {
+      const markup = render(pageOf('about'));
+      expect(rowOf(markup, 'license-source')).toContain(copy('mobileSettings.about.licenseSourceValue'));
+      expect(rowOf(markup, 'license-artifact')).toContain(copy('mobileSettings.about.licenseArtifactNotice'));
+      expect(markup).not.toContain(copy('mobileSettings.about.licenseArtifactValue'));
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   it('About 只提供系统卸载的说明入口', () => {
@@ -1588,8 +1605,8 @@ describe('⑫ DNS：三块能力补齐，清单缺席带常驻理由（§3.3 规
       nodeResolverPool: ['c1', 'c2', 'c3'],
       nodeResolverCustom: custom,
     });
-    expect(rowOf(full, 'race-pool-ali')).toContain('disabled=""');
-    expect(rowOf(full, 'race-pool-ali')).toContain(copy('settings.dns.raceQuotaReached'));
+    expect(rowOf(full, 'race-pool-ali')).toContain('data-disabled-reason=""');
+    expect(rowOf(full, 'race-pool-ali')).toContain(`aria-description="${copy('settings.dns.raceQuotaReached')}"`);
     // 兜底层不占额度 ⇒ 满额也不该被禁。
     expect(rowOf(full, 'race-pool-system')).not.toContain('disabled=""');
     // 反向对照：额度没满时不禁（否则上面那条对任何输入都成立）。
@@ -1669,14 +1686,7 @@ describe('⑫ DNS：三块能力补齐，清单缺席带常驻理由（§3.3 规
     expect(cleared).not.toContain('value="ntp.org"');
   });
 
-  /**
-   * 额度用满的那句话**不是错误态**（K5-RV06）。
-   *
-   * 桌面把同一句放在 `Switch` 的 `tip` 里（`SettingsDns.tsx:564/576`），非错误。移动端此前走
-   * `SettingsRow` 的 `problem` 槽 ⇒ 渲染成 `hsl(var(--err))` 红字，与同页「DNS 地址非法」
-   * 「超时值越界」同一视觉等级：桌面加满 3 条自定义 DoH 的用户打开手机会以为配置坏了。
-   */
-  it('🔴 满额提示走非错误色（与「DNS 地址非法」不是同一视觉等级）', () => {
+  it('竞速满额只在点开置灰动作时解释，真实配置告警仍然可见', () => {
     const custom = ['c1', 'c2', 'c3'].map((id) => ({ id, spec: `https://10.0.0.${id.slice(1)}/dns-query` }));
     const full = dnsMarkup({
       resolveNodeDomainsAhead: true,
@@ -1684,18 +1694,15 @@ describe('⑫ DNS：三块能力补齐，清单缺席带常驻理由（§3.3 规
       nodeResolverCustom: custom,
     });
     const quota = copy('settings.dns.raceQuotaReached');
-    const span = /<span data-hint="race-pool-ali" style="([^"]*)">([^<]*)<\/span>/.exec(full);
-    expect(span, '满额提示不在 `hint` 槽里 —— 它要么没渲染，要么又回到了 `problem`').not.toBeNull();
-    expect(span?.[2]).toBe(quota);
-    expect(span?.[1], '满额提示被画成了错误色').not.toContain('--err');
-    expect(span?.[1]).toContain('color:hsl(var(--fg-dim))');
-    // 正面对照：`problem` 槽本身仍然画红（同页的 FakeIP 风险提示走的就是它）——
-    // 否则上面那条只证明了「这一页压根没有红字」。
+    const switchRow = rowOf(full, 'race-pool-ali');
+    expect(switchRow).toContain('aria-haspopup="dialog"');
+    expect(switchRow).toContain(`aria-description="${quota}"`);
+    expect(full.replace(/<[^>]*>/g, '')).not.toContain(quota);
     expect(MARKUP.dns).toContain('color:hsl(var(--err))');
     expect(MARKUP.dns).toContain(copy('mobileSettings.dns.fakeIpOffRisk'));
-    // 反向对照：额度没满时这一格整个不渲染。
-    expect(dnsMarkup({ resolveNodeDomainsAhead: true })).not.toContain('data-hint="race-pool-ali"');
+    expect(rowOf(dnsMarkup({ resolveNodeDomainsAhead: true }), 'race-pool-ali')).not.toContain('data-disabled-reason');
   });
+
 });
 
 // ═══════════════════════════════════════════════════════════════════════════

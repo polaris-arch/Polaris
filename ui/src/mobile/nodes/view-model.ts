@@ -148,7 +148,7 @@ export interface SubSummaryVM {
 /** 空态四档（IA §2.1 States 表的前四行）。 */
 export type EmptyKind = 'filtered' | 'sub' | 'mesh' | 'all';
 
-/** 行上的次级动作（进 action-sheet）。`disabledReason` 非空 ⇒ 在场但置灰 + 常驻理由。 */
+/** 行上的次级动作（进 action-sheet）。`disabledReason` 非空 ⇒ 在场置灰，点击查看理由。 */
 export interface SheetItem {
   readonly id: string;
   readonly label: string;

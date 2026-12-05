@@ -1,11 +1,13 @@
+import { GlobalPowerPlacement, MobilePowerGlyph } from '../mobile-power';
 import { MeasurementLabel, mobileLatencyLevel } from '../MeasurementLabel';
 import { MobileSpeedTestProgress } from '../MobileSpeedTestProgress';
 import { HomeNodePickerList } from './HomeNodePickerList';
 import { RuleHitButton } from './RuleHitButton';
 /** Pure mobile home presentation. State, network operations and write semantics stay in MobileHomeScreen. */
-import { useEffect, useId, useRef, useState, type ReactElement, type ReactNode } from 'react';
+import { useContext, useEffect, useId, useRef, useState, type ReactElement, type ReactNode } from 'react';
 import { useDismissableLayer } from '../back-stack';
 import { MobileInfo } from '../MobileInfo';
+import { MobileActionReasonButton } from '../MobileActionReasonButton';
 import { MobileToolbarSearchField, MobileToolbarSearchToggle, useMobileToolbarSearch } from '../MobileToolbarSearch';
 import { SheetHeading } from '../SheetHeading';
 import { useSheetFocus } from '../use-sheet-focus';
@@ -51,7 +53,7 @@ function BrandMark(): ReactElement {
 }
 
 /* 连接与切换节点按钮沿用同一套描边。 */
-function ActionGlyph({ shape }: { shape: 'power' | 'nodes' }): ReactElement {
+function ActionGlyph(): ReactElement {
   return (
     <svg
       className="h-acticon"
@@ -61,19 +63,9 @@ function ActionGlyph({ shape }: { shape: 'power' | 'nodes' }): ReactElement {
       strokeWidth="1.8"
       aria-hidden="true"
     >
-      {shape === 'power' && (
-        <>
-          <path d="M12 3v9" strokeLinecap="round" />
-          <path d="M6.5 6.8a7 7 0 108.9 0" strokeLinecap="round" />
-        </>
-      )}
-      {shape === 'nodes' && (
-        <>
-          <rect x="3" y="4" width="18" height="7" rx="1.5" />
-          <rect x="3" y="13" width="18" height="7" rx="1.5" />
-          <path d="M7 7.5h.01M7 16.5h.01" />
-        </>
-      )}
+      <rect x="3" y="4" width="18" height="7" rx="1.5" />
+      <rect x="3" y="13" width="18" height="7" rx="1.5" />
+      <path d="M7 7.5h.01M7 16.5h.01" />
     </svg>
   );
 }
@@ -484,11 +476,11 @@ function AppendRow({
               : t(ruleTypeNameKey(target.type));
   return (
     <li>
-      <button
-        type="button"
+      <MobileActionReasonButton
         className="h-opt col"
+        label={identity}
+        reason={target.block !== null ? why : undefined}
         data-write-control="rule-add"
-        disabled={target.block !== null}
         onClick={() => onPick(target)}
       >
         <span className="h-optname">
@@ -496,8 +488,8 @@ function AppendRow({
           {!target.enabled && <span className="h-pill">{t('rules.pickDisabledTag')}</span>}
           {row.shadowed && <span className="h-pill warn">{t('rules.pickShadowTag')}</span>}
         </span>
-        <span className="h-optwhy">{why}</span>
-      </button>
+        {target.block === null && <span className="h-optwhy">{why}</span>}
+      </MobileActionReasonButton>
     </li>
   );
 }
@@ -653,6 +645,7 @@ export function RuleHitsCard({ ruleHits, windowConnections, t, onOpenRuleHit }: 
 
 export function HomeScreenView(props: HomeScreenViewProps): ReactElement {
   const { t, writeErrors: err, latencyCheck, onCheckIosVpn } = props;
+  const powerPlacement = useContext(GlobalPowerPlacement);
   const [checkingIosVpn, setCheckingIosVpn] = useState(false);
   const sortByLatency = useNodeSortStore(state => state.sortByLatency);
   const toggleSortByLatency = useNodeSortStore(state => state.toggleSortByLatency);
@@ -668,11 +661,11 @@ export function HomeScreenView(props: HomeScreenViewProps): ReactElement {
     props.latencyCheck?.busyKind === 'current'
     ? 'none' : mobileLatencyLevel(props.node.latencyMs);
   const allSpeedTest = latencyCheck && (
-    <button type="button" className="h-latency-action" onClick={latencyCheck.onRunAll}
-      disabled={latencyCheck.allUnavailable !== null || latencyCheck.busy || latencyCheck.busyKind !== null}
-      aria-busy={latencyCheck.busyKind === 'all'}>
+    <MobileActionReasonButton className="h-latency-action" label={t('mobileHome.allSpeedTest')}
+      reason={latencyCheck.allUnavailable} onClick={latencyCheck.onRunAll}
+      disabled={latencyCheck.busy || latencyCheck.busyKind !== null} aria-busy={latencyCheck.busyKind === 'all'}>
       {t(latencyCheck.busyKind === 'all' ? 'mobileHome.allSpeedTestBusy' : 'mobileHome.allSpeedTest')}
-    </button>
+    </MobileActionReasonButton>
   );
   /* 详情弹层看的是**当下**那条结果，不是打开那一刻的快照：检测在飞时结果整体被替换，
      存快照会让弹层停在旧结论上。找不到（服务已下线）就当没开，不画一个空壳。 */
@@ -707,11 +700,13 @@ export function HomeScreenView(props: HomeScreenViewProps): ReactElement {
             type="button"
             className={`h-connect-action ${willDisconnect ? 'is-disconnect' : 'is-connect'}`}
             data-write-control="connect"
+            hidden={(powerPlacement === 'bottom' || powerPlacement === 'rail') && !hasSystemVpn && !props.iosProfileRecovery && !onCheckIosVpn}
+            data-global-power-home
             onClick={props.onToggleConnect}
             disabled={coreBusy || systemVpn === 'unavailable' || props.iosProfileRecovery?.pending}
             aria-busy={coreBusy}
           >
-            {coreBusy ? <ActionBusy /> : <ActionGlyph shape="power" />}
+            {coreBusy ? <ActionBusy /> : <MobilePowerGlyph stop={willDisconnect} />}
             <span>{t(systemVpn === 'ready' && iosSystemVpn === undefined ? 'mobileHome.reconnectInApp'
               : willDisconnect ? 'mobileHome.disconnect'
               : props.iosProfileRecovery?.canRecover ? 'mobileHome.iosVpnProfileRecover' : 'mobileHome.connect')}</span>
@@ -749,7 +744,7 @@ export function HomeScreenView(props: HomeScreenViewProps): ReactElement {
                 data-write-control="switch-node"
                 onClick={(event) => { event.currentTarget.focus({ preventScroll: true }); props.onOpenPicker(); }}
               >
-                <ActionGlyph shape="nodes" />
+                <ActionGlyph />
                 <span className="h-actlabel">{t('home.switchNodeTip')}</span>
               </button>
             </span>
@@ -831,14 +826,14 @@ export function HomeScreenView(props: HomeScreenViewProps): ReactElement {
               </span>
               <span className="h-latency-actions">
                 {(props.node.kind === 'node' || (props.iosSystemVpn === 'ready' && props.latencyCheck.blocked === null)) && (
-                  <button type="button" className="h-latency-action" onClick={props.latencyCheck.onRunCurrent}
-                    disabled={props.latencyCheck.blocked !== null || props.latencyCheck.busy || props.latencyCheck.busyKind !== null}
+                  <MobileActionReasonButton className="h-latency-action" label={t('mobileHome.currentSpeedTest')}
+                    reason={props.latencyCheck.blocked} onClick={props.latencyCheck.onRunCurrent}
+                    disabled={props.latencyCheck.busy || props.latencyCheck.busyKind !== null}
                     aria-busy={props.latencyCheck.busyKind === 'current'}>
                     {t('mobileHome.currentSpeedTest')}
-                  </button>
+                  </MobileActionReasonButton>
                 )}
-                {props.latencyCheck.allUnavailable ? <MobileInfo title={t('mobileHome.allSpeedTest')}
-                  summary={allSpeedTest} details={<p>{props.latencyCheck.allUnavailable}</p>} /> : allSpeedTest}
+                {allSpeedTest}
               </span>
             </div>
           )}
@@ -911,21 +906,17 @@ export function HomeScreenView(props: HomeScreenViewProps): ReactElement {
                   </button>
                 </li>
                 <li>
-                  {/* 直连模式下「阻断」是一次静默 no-op（`route.final` 恒 = direct，没有流量经过
-                      proxy-selector）⇒ **在场置灰 + 把原因写在旁边**，不留一颗按下去什么也不发生的选项。 */}
-                  <button
-                    type="button"
+                  {/* Direct mode bypasses the proxy selector; activation explains rather than changing the route. */}
+                  <MobileActionReasonButton
                     className={`h-pickrow${props.node.kind === 'block' ? ' cur' : ''}`}
+                    label={t('home.routingBlock')}
                     aria-current={props.node.kind === 'block' ? 'true' : undefined}
                     data-exit-write="home-sentinel-block"
                     onClick={() => props.onPickSentinel('block')}
-                    disabled={props.blockDisabledReason !== null}
+                    reason={props.blockDisabledReason}
                   >
                     <span className="h-pickname blk">{t('home.routingBlock')}</span>
-                    {props.blockDisabledReason !== null && (
-                      <span className="h-pickwhy">{props.blockDisabledReason}</span>
-                    )}
-                  </button>
+                  </MobileActionReasonButton>
                 </li>
               </ul>
               <hr className="auto-choice-divider" />

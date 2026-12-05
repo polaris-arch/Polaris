@@ -78,6 +78,7 @@ import { MobileReconnectNotice } from './MobileReconnectNotice';
 import { MobileToaster } from './MobileToaster';
 import { DEFAULT_DESTINATION, type DestinationId } from './destinations';
 import { MobileShell } from './MobileShell';
+import { GlobalPowerButton } from './MobileGlobalPower';
 import { selectMobileUiTheme, useAppStore } from '@/store/app-store';
 import { SCREENS } from './Screens';
 import { EMPTY_TRAFFIC_BUFFER } from './home/traffic-buffer';
@@ -242,6 +243,7 @@ export function MobileApp(): ReactElement {
           onSelect={onSelect}
           locked={locked}
           uiTheme={uiTheme}
+          powerAction={<GlobalPowerButton />}
           /* 两件停靠区 chrome 在这里装配、由外壳只管摆位：外壳不认识 store / `api` / `error-handler`。
              `MobileToaster` 一挂上，移动端生产源码里那 24 处早就写好的 `toast.*` 调用当场从静音变成
              可见（此前 `setToastImpl` 全仓唯一注入点在桌面 `Toaster.tsx`）。 */

@@ -1,3 +1,4 @@
+import { MobileActionReasonButton } from '../MobileActionReasonButton';
 import { useTlsFingerprints } from '@/hooks/use-tls-fingerprints';
 import { isSavedUtlsSelection, isUtlsField, nativeUtlsUnsupported, nodeUtlsOptions, tlsFingerprintStatus } from '@/domain/utls';
 import { MobileInfo } from '../MobileInfo';
@@ -14,7 +15,7 @@ import { MobileSelect as MobileSelect } from '../MobileSelect';
  *
  * # 三处**必须**与桌面不同（不是排版偏好）
  *
- *  1. 字段说明通过标签旁的信息按钮访问。禁用原因和需要当场处理的安全警示仍完整显示。
+ *  1. 字段说明通过标签旁的信息按钮访问。点置灰控件查看原因，需要当场处理的安全警示仍完整显示。
  *  2. Select fields share the app-themed MobileSelect sheet. Disabled options remain visible;
  *     native select is retained only for standard form and change-event semantics.
  *  3. **`secret` 不做「◉/◎ 切换」那颗小按钮**，改成整行下方一颗有文字标签的按钮：44px 触控目标
@@ -41,11 +42,11 @@ export interface MobileFieldProps {
   readonly tlsEngine?: unknown;
   readonly value: FormValue;
   readonly onChange: (value: FormValue) => void;
-  /** 已本地化的取词器（本组件不 import i18next：呈现层要能在 node 环境下被真渲染）。 */
+  /** 已本地化的字段取词器。 */
   readonly t: (key: string) => string;
 }
 
-/** Reviewed opt-ins only: format/risk stays in the authored summary; disabled reasons never fold. */
+/** Reviewed opt-ins only: format and risk stay in the authored summary. */
 export const MOBILE_FIELD_HINT_SUMMARIES: Readonly<Record<string, string>> = {
   'node.field.certPinHint': 'mobileHelp.certPin',
   'node.field.noParrotHint': 'mobileHelp.noParrot',
@@ -97,7 +98,7 @@ export function MobileField({ spec, value, onChange, t, reality = false, tlsEngi
   const disabled = spec.t === 'switch' && spec.disabled === true;
   const hint = spec.t === 'switch' && disabled ? spec.disabledHint ?? spec.hint : spec.hint;
   const explanation = hint === undefined ? '' : t(hint);
-  const visible = disabled || (hint !== undefined && VISIBLE_FIELD_HINTS.has(hint));
+  const visible = hint !== undefined && VISIBLE_FIELD_HINTS.has(hint);
   const summary = hint === undefined ? undefined : MOBILE_FIELD_HINT_SUMMARIES[hint];
   const labelEl = spec.t === 'switch' ? (
     <span className="m-form-label" id={fid}>{label}</span>
@@ -109,11 +110,11 @@ export function MobileField({ spec, value, onChange, t, reality = false, tlsEngi
   );
   const labelDetails = spec.t === 'select' && isUtlsField(spec.k)
     ? t('node.utls.description')
-    : !visible && summary === undefined ? explanation : '';
+    : !disabled && !visible && summary === undefined ? explanation : '';
   const fieldLabel = labelDetails === '' ? labelEl : (
     <MobileInfo title={label} summary={labelEl} details={labelDetails} />
   );
-  const fieldHint = explanation !== '' && (visible ? <p className="m-form-hint">{explanation}</p> : summary !== undefined && (
+  const fieldHint = !disabled && explanation !== '' && (visible ? <p className="m-form-hint">{explanation}</p> : summary !== undefined && (
     <div className="m-form-hint"><MobileInfo title={label} summary={t(summary)} details={explanation} /></div>
   ));
 
@@ -126,15 +127,14 @@ export function MobileField({ spec, value, onChange, t, reality = false, tlsEngi
             {fieldLabel}
             {fieldHint}
           </div>
-          {/* 原生 `disabled`（而非 `aria-disabled` + 自行拦截）：它连点击事件都不派发 ⇒
-              `onChange` 结构上不可达，而不是「拦得住就好」。同桌面那条理由。 */}
-          <button
-            type="button"
+          <MobileActionReasonButton
+            label={label}
             role="switch"
             aria-checked={on}
             aria-labelledby={fid}
             className={`m-form-swt${on ? ' on' : ''}`}
-            disabled={disabled}
+            reason={disabled ? explanation : undefined}
+            disabled={disabled && !explanation}
             onClick={() => onChange(!on)}
           />
         </div>

@@ -392,7 +392,7 @@
   background: hsl(var(--flow));
 }
 
-.m-form-swt:disabled {
+.m-form-swt:is(:disabled, [data-disabled-reason]) {
   opacity: 0.45;
   cursor: default;
 }
@@ -489,7 +489,7 @@
   cursor: pointer;
 }
 
-.m-form-choice-btn:disabled {
+.m-form-choice-btn:is(:disabled, [data-disabled-reason]) {
   opacity: 0.5;
   cursor: default;
 }
@@ -673,9 +673,11 @@
 }
 
 :root[data-mobile-os='ios'] .m-form-foot {
-  /* The layer already reserves the bottom inset. */
+  /* iOS reserves this inset on the panel or its folded viewport instead. */
   padding-bottom: var(--sp-2);
 }
+/* Information cards have no footer; the iOS layout still owns their inset. */
+:root[data-mobile-os='ios'] .m-info-layer { --m-overlay-safe-b: 0px; }
 
 /* Normal fixed chrome (~142px) plus a 48px field and body padding requires
  * ~233px with the 92% cap. Below 15em, scroll the same panel so its header can

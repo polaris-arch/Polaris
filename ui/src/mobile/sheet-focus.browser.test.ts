@@ -1074,10 +1074,21 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('shared sheet focus in
       await page.getByRole('button', { name: 'Back from detail' }).click();
       await page.getByRole('button', { name: 'Open tab-blocking form' }).click();
       await presentation(false, 'settings');
+      const painted = () => page.waitForFunction(() => {
+        const panel = document.querySelector('.m-form-panel');
+        const color = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]')?.content;
+        return panel && color === getComputedStyle(panel).backgroundColor &&
+          color !== getComputedStyle(document.body).backgroundColor;
+      });
+      await painted();
+      await page.evaluate(() => (window as any).__nativeTabs.theme('dark'));
+      await page.waitForFunction(() => document.documentElement.dataset.theme === 'dark');
+      await painted();
       await page.evaluate(() => (window as any).__nativeTabs.intent('home'));
       expect(await active.textContent()).toBe('settings');
       await page.locator('.m-form-panel').getByRole('button', { name: 'Close native tabs form' }).click();
       await presentation(true, 'settings');
+      await checkTheme('dark', 'dark');
       await page.evaluate(() => (window as any).__nativeTabs.viewport(true));
       await presentation(false, 'settings');
       await page.evaluate(() => (window as any).__nativeTabs.viewport(false));

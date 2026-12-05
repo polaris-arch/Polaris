@@ -3036,6 +3036,7 @@
     "reconnectInApp": "Reconnect in Polaris",
     "systemVpnExitUnknown": "Exit unconfirmed",
     "disconnect": "Disconnect",
+    "confirmDisconnect": "Disconnecting stops VPN protection on this device.",
     "networkCheck": "Network Check",
     "networkCheckHelp": "Checks the exit IP and service availability. You can repeat the check after 15 seconds.",
     "checkNow": "Check",
@@ -3206,6 +3207,7 @@
       "licenseSourceValue": "MIT — Polaris's own source is released under it.",
       "licenseArtifact": "License of This Build",
       "licenseArtifactValue": "GPLv3 — on Android the core is loaded into the app process as libbox rather than a separate subprocess, so the artifact as a whole is distributed under GPLv3.",
+      "licenseArtifactNotice": "See NOTICE for third-party components and their licenses.",
       "uninstallNote": "Uninstall through the system's app manager; uninstalling removes all of this app's data.",
       "openLinkFailed": "Couldn't open the link"
     }

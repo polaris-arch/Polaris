@@ -93,6 +93,14 @@ api.app.screenOrientation = enabled => {
 autoStartApi.getStatus = async () => { control.bootReads++; return control.boot; };
 autoStartApi.set = async enabled => { control.bootWrites.push(enabled); control.boot = enabled; };
 api.systemBackup.getStatus = async () => { control.backupReads++; return false; };
+api.systemBackup.set = async value => { control.systemBackupSetting = value; };
+if (query.has('backupSwitches')) {
+  api.backup.importPick = async () => ({
+    canceled: false, filePath: '/tmp/fixture.polaris-backup',
+    available: ['manualNodes', 'meshRouting'], blockedCategories: ['meshRouting'],
+  });
+}
+
 privacyApi.hasPassword = () => new Promise((resolve, reject) => control.passwordReads.push({ resolve, reject }));
 privacyApi.setPassword = async () => ({ success: true });
 updateApi.onProgress = () => () => {};
@@ -1270,6 +1278,54 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile platform setti
       expect(await toggle.getAttribute('aria-checked')).toBe('false');
       expect(await page.evaluate(() => (window as any).__platformSettings.bootWrites)).toEqual([false]);
       expect(await page.evaluate(() => (window as any).__platformSettings.writes)).toEqual([{ autoStart: false }]);
+    } finally { await page.close(); }
+  });
+
+  it.each(['ios', 'android'])('%s shows the appropriate artifact license guidance in About', async (os) => {
+    const page = await fixture(`os=${os}&page=about`);
+    try {
+      const source = page.locator('[data-setting="license-source"]');
+      const artifact = page.locator('[data-setting="license-artifact"]');
+      expect(await source.innerText()).toContain('MIT');
+      if (os === 'ios') {
+        expect(await artifact.innerText()).toContain('See NOTICE for third-party components');
+        expect(await artifact.innerText()).not.toMatch(/Android|libbox|GPLv3/);
+      } else {
+        expect(await artifact.innerText()).toMatch(/GPLv3.*Android.*libbox/);
+      }
+      expect(await page.locator('[data-external="license"]').getAttribute('type')).toBe('button');
+      expect(await page.locator('[data-external="notice"]').getAttribute('type')).toBe('button');
+    } finally { await page.close(); }
+  });
+
+  it.each(['ios', 'android'])('%s exposes backup switches with row names and checked states', async (os) => {
+    const page = await fixture(`os=${os}&page=backup&backupSwitches`);
+    try {
+      const row = (id: string) => page.locator(`[data-setting="${id}"]`);
+      const sw = (id: string, name: string, checked: boolean) => row(id).getByRole('switch', { name, exact: true, checked });
+      const toggle = sw('backup-select-all', 'Select All', true);
+      await toggle.click();
+      await sw('backup-manualNodes', 'Manual Nodes', false).waitFor();
+      await sw('backup-manualNodes', 'Manual Nodes', false).click();
+      await sw('backup-manualNodes', 'Manual Nodes', true).waitFor();
+      if (os === 'android') {
+        const system = sw('system-backup', 'Allow System Backup of App Data', false);
+        await system.click();
+        await sw('system-backup', 'Allow System Backup of App Data', true).waitFor();
+        expect(await page.evaluate(() => (window as any).__platformSettings.systemBackupSetting)).toBe(true);
+      }
+      await row('backup-actions').getByRole('button', { name: /import/i }).click();
+      await sw('backup-import-manualNodes', 'Manual Nodes', true).waitFor();
+      const blocked = sw('backup-import-meshRouting', 'Mesh Routing Policy', false);
+      expect(await blocked.getAttribute('aria-haspopup')).toBe('dialog');
+      expect(await row('backup-import-meshRouting').innerText()).not.toContain('cannot be restored');
+      await blocked.click();
+      const reason = page.getByRole('dialog', { name: 'Mesh Routing Policy' });
+      expect(await reason.innerText()).toContain('Mesh routing policy cannot be restored');
+      await reason.getByRole('button', { name: 'Close', exact: true }).click();
+      expect(await blocked.getAttribute('aria-checked')).toBe('false');
+      await sw('backup-import-manualNodes', 'Manual Nodes', true).click();
+      await sw('backup-import-manualNodes', 'Manual Nodes', false).waitFor();
     } finally { await page.close(); }
   });
 

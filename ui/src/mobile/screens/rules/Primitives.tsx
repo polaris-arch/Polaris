@@ -1,3 +1,4 @@
+import { MobileActionReasonButton } from '../../MobileActionReasonButton';
 /**
  * 「规则」屏用到的移动端呈现原语（IA spec §3.1 增量表的落地）。
  *
@@ -545,6 +546,7 @@ export function Switch({
   onChange,
   label,
   disabled,
+  disabledReason,
   id,
   describedBy,
 }: {
@@ -552,19 +554,20 @@ export function Switch({
   onChange: () => void;
   label: string;
   disabled?: boolean;
+  disabledReason?: string;
   id: string;
   describedBy?: string;
 }): ReactElement {
   return (
-    <button
-      type="button"
+    <MobileActionReasonButton
       id={id}
+      label={label}
+      reason={disabled ? disabledReason : undefined}
       className="mr-switch"
       role="switch"
       aria-checked={checked}
-      aria-label={label}
       aria-describedby={describedBy}
-      disabled={disabled}
+      disabled={disabled && !disabledReason}
       onClick={onChange}
     />
   );
@@ -573,7 +576,7 @@ export function Switch({
 /**
  * 带标题与说明的开关行（桌面 `settings-row`，IA §3.1 #8）。
  *
- * `description` 是 §4.12 的主要落点之一：桌面把「这个开关管什么 / 为什么不能动」挂在 `data-tip` 上，
+ * `description` 是 §4.12 的主要落点之一：桌面把「这个开关管什么」挂在 `data-tip` 上，
  * 触屏没有 hover ⇒ 这里它是**常驻可见的第二行**，并经 `aria-describedby` 与开关绑定
  * （给读屏用户的是同一句，不是另写一份）。
  */
@@ -585,6 +588,7 @@ export function SwitchRow({
   checked,
   onChange,
   disabled,
+  disabledReason,
 }: {
   id: string;
   title: string;
@@ -593,6 +597,7 @@ export function SwitchRow({
   checked: boolean;
   onChange: () => void;
   disabled?: boolean;
+  disabledReason?: string;
 }): ReactElement {
   const descId = description != null ? `${id}-desc` : undefined;
   return (
@@ -611,6 +616,7 @@ export function SwitchRow({
         onChange={onChange}
         label={title}
         disabled={disabled}
+        disabledReason={disabledReason}
         describedBy={descId}
       />
     </div>

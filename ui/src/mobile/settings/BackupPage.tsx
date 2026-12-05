@@ -29,7 +29,7 @@
  * `MobileToaster` 的短 toast，不常驻占设置行。导入成功时预览会一并收起。
  */
 
-import { useEffect, useMemo, useRef, useState, type ReactElement } from 'react';
+import { useEffect, useId, useMemo, useRef, useState, type ReactElement } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
   BACKUP_CATEGORIES,
@@ -98,6 +98,7 @@ function displayName(filePath: string, providerName?: string): string | null {
 
 export function BackupPage({ commit }: { commit: CommitWrite }): ReactElement {
   const { t } = useTranslation();
+  const labelPrefix = useId();
   const isIOS = typeof document !== 'undefined' && document.documentElement.dataset.mobileOs === 'ios';
   const [selected, setSelected] = useState<Set<BackupCategory>>(() => new Set(BACKUP_CATEGORIES));
   const [busy, setBusy] = useState(false);
@@ -232,10 +233,12 @@ export function BackupPage({ commit }: { commit: CommitWrite }): ReactElement {
           first
           id="backup-select-all"
           label={t('settings.advanced.backup.selectAll')}
+          labelId={`${labelPrefix}-select-all`}
           control={
             <MobileSwitch
               checked={allOn}
               ariaLabel={t('settings.advanced.backup.selectAll')}
+              ariaLabelledBy={`${labelPrefix}-select-all`}
               onChange={() => setSelected(allOn ? new Set() : new Set(BACKUP_CATEGORIES))}
             />
           }
@@ -246,10 +249,12 @@ export function BackupPage({ commit }: { commit: CommitWrite }): ReactElement {
               key={cat}
               id={`backup-${cat}`}
               label={t(CATEGORY_LABEL_KEYS[cat])}
+              labelId={`${labelPrefix}-export-${cat}`}
               control={
                 <MobileSwitch
                   checked={selected.has(cat)}
                   ariaLabel={t(CATEGORY_LABEL_KEYS[cat])}
+                  ariaLabelledBy={`${labelPrefix}-export-${cat}`}
                   onChange={() => setSelected((prev) => toggleBackupCategory(prev, cat))}
                 />
               }
@@ -298,9 +303,7 @@ export function BackupPage({ commit }: { commit: CommitWrite }): ReactElement {
                 key={cat}
                 id={`backup-import-${cat}`}
                 label={t(CATEGORY_LABEL_KEYS[cat])}
-                desc={cat === 'meshRouting' && pending.blockedCategories.includes(cat)
-                  ? t('backupImport.meshRoutingBlocked')
-                  : undefined}
+                labelId={`${labelPrefix}-import-${cat}`}
                 hint={cat === 'meshRouting' && pending.meshRoutingOwnerServerIds.length > 0
                   ? <span style={PREVIEW_VALUE_STYLE}>
                       {t('backupImport.meshRoutingOwners', { ids: pending.meshRoutingOwnerServerIds.join(', ') })}
@@ -314,7 +317,11 @@ export function BackupPage({ commit }: { commit: CommitWrite }): ReactElement {
                     <MobileSwitch
                       checked={importPick.has(cat)}
                       disabled={pending.blockedCategories.includes(cat)}
+                      disabledReason={cat === 'meshRouting' && pending.blockedCategories.includes(cat)
+                        ? t('backupImport.meshRoutingBlocked')
+                        : undefined}
                       ariaLabel={t(CATEGORY_LABEL_KEYS[cat])}
+                      ariaLabelledBy={`${labelPrefix}-import-${cat}`}
                       onChange={() =>
                         setImportPick((prev) =>
                           toggleBackupCategory(prev, cat, pending.available),
@@ -371,6 +378,7 @@ export function BackupPage({ commit }: { commit: CommitWrite }): ReactElement {
  */
 function SystemBackupGroup({ commit }: { commit: CommitWrite }): ReactElement {
   const { t } = useTranslation();
+  const labelId = useId();
   /** `null` = 还没读到（或读失败）。 */
   const [enabled, setEnabled] = useState<boolean | null>(null);
 
@@ -385,12 +393,14 @@ function SystemBackupGroup({ commit }: { commit: CommitWrite }): ReactElement {
         first
         id="system-backup"
         label={t('mobileSettings.backup.systemBackupTitle')}
+        labelId={labelId}
         descDetails={t('mobileSettings.backup.systemBackupDesc')}
         control={
           <MobileSwitch
             checked={enabled === true}
             disabled={enabled === null}
             ariaLabel={t('mobileSettings.backup.systemBackupTitle')}
+            ariaLabelledBy={labelId}
             onChange={(v) =>
               commit(
                 'system-backup',

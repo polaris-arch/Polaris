@@ -1466,7 +1466,7 @@ body:has(.pending-bar.show) #toast-stack{
  *    展示当前对象，长值截断并由全局 tooltip 给全文。
  * 2) `.ctx-note` —— 右键菜单项尾部的次要说明（先命中该对象的规则名）。`.ctx-i` 本身是 flex 行，
  *    故靠 `margin-left:auto` 右推；封顶 + 省略号防长规则名把菜单撑爆（菜单 min-width 只有 210px）。
- * 3) `.proc-pick-row:disabled` —— 目标已包含该值时那一行不可点。`.proc-pick-row` 基线写死了
+ * 3) `.proc-pick-row[aria-disabled="true"]` —— 目标已包含该值时那一行不可点。`.proc-pick-row` 基线写死了
  *    `cursor:pointer` 且 `:hover` 有底色，不复位的话「不可点」在视觉上与可点的完全一样。
  *    选择器带伪类 (0,2,0) 压过基线 (0,1,0)，不依赖导入顺序。
  * 4) 行尾状态标签**复用 `.pill`**（`.pill.region` 中性 / `.pill.warn` 提示），故这里只补一条
@@ -1488,10 +1488,9 @@ body:has(.pending-bar.show) #toast-stack{
   text-overflow:ellipsis; white-space:nowrap; font:11px var(--mono); color:hsl(var(--fg-dim)); }
 .ctx-i .ctx-note{ margin-left:auto; padding-left:10px; max-width:120px; overflow:hidden;
   text-overflow:ellipsis; white-space:nowrap; font-size:11px; color:hsl(var(--fg-faint)); }
-.proc-pick-row:disabled{ cursor:default; }
-.proc-pick-row:disabled:hover{ background:none; }
-.proc-pick-row:disabled .pp-nm{ color:hsl(var(--fg-dim)); }
-.proc-pick-row:disabled .pp-path{ white-space:normal; }
+.proc-pick-row[aria-disabled="true"]{ cursor:default; }
+.proc-pick-row[aria-disabled="true"]:hover{ background:none; }
+.proc-pick-row[aria-disabled="true"] .pp-nm{ color:hsl(var(--fg-dim)); }
 .proc-pick-row[aria-checked="true"] .pp-path{ white-space:normal; overflow-wrap:anywhere; }
 .proc-pick-row > .pill{ flex:none; }
 
@@ -1660,7 +1659,7 @@ body:has(.pending-bar.show) #toast-stack{
  * 只压**控件**，不压 `.swt-tx` 里的标签与信息提示：禁用原因仍须可读。
  * 不透明度取 .42，与既有禁用语汇同档（components.css:421 `.csel-opt.disabled`）。
  * 纯状态样式，浅色深色同一份，不需要 `[data-theme]` 分支。 */
-.swt:disabled{ opacity:.42; cursor:not-allowed; }
+.swt:is(:disabled, [aria-disabled="true"]){ opacity:.42; cursor:not-allowed; }
 
 /* 设置项与其从属内容按一个整体分组：组内不画线，完整设置项之间统一画线。 */
 .screen[data-sec] .set-block .set-row{ flex-wrap:wrap; gap:4px 10px; padding-block:8px; }

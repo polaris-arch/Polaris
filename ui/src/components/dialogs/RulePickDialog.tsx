@@ -65,7 +65,7 @@ export function RulePickDialog({
     close(); // pop 本弹窗（同 ProcPickDialog）
   };
 
-  /** 置灰行第二行的原因文案 —— 每条都带出路，不用笼统的「不可追加」。 */
+  /** 置灰行的悬浮原因文案 —— 每条都带出路，不用笼统的「不可追加」。 */
   const whyText = (target: RuleAppendTarget): string | null => {
     switch (target.block) {
       case 'andMode':
@@ -75,6 +75,8 @@ export function RulePickDialog({
           value: subject.value,
           type: t(ruleTypeNameKey(subject.type)),
         });
+      case 'contains':
+        return t('rules.subjectAlreadyInRule', { value: subject.value });
       default:
         return null;
     }
@@ -158,27 +160,23 @@ export function RulePickDialog({
               key={`${target.ruleId}#${target.condIndex}`}
               type="button"
               className="proc-pick-row"
-              disabled={target.block !== null}
-              onClick={() => pick(target)}
+              aria-disabled={target.block !== null || undefined}
+              aria-description={why ?? undefined}
+              data-tip={why ?? undefined}
+              onClick={target.block === null ? () => pick(target) : undefined}
             >
               <span className="pp-main">
                 <span className="pp-nm">{target.remarks || identity}</span>
-                <span className="pp-path">
-                  {why ??
-                    (target.condIndex < 0
-                      ? t('rules.pickNewCond', {
-                          type: typeName,
-                        })
+                {target.block === null && (
+                  <span className="pp-path">
+                    {target.condIndex < 0
+                      ? t('rules.pickNewCond', { type: typeName })
                       : target.values.length > 0
                         ? `${typeName}: ${target.values.join(', ')}`
-                        : typeName)}
-                </span>
+                        : typeName}
+                  </span>
+                )}
               </span>
-              {target.block === 'contains' && (
-                <span className="pill region">
-                  {t('rules.subjectAlreadyInRule', { value: subject.value })}
-                </span>
-              )}
               {!target.enabled && (
                 <span className="pill region">{t('rules.pickDisabledTag')}</span>
               )}

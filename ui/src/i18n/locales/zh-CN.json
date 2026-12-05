@@ -3036,6 +3036,7 @@
     "reconnectInApp": "在 Polaris 中重连",
     "systemVpnExitUnknown": "出口未确认",
     "disconnect": "断开",
+    "confirmDisconnect": "断开后，此设备将停止由 Polaris 接管网络。",
     "networkCheck": "网络检测",
     "networkCheckHelp": "检测出口 IP 和服务可用性。两次检测至少间隔 15 秒。",
     "checkNow": "检测",
@@ -3206,6 +3207,7 @@
       "licenseSourceValue": "MIT —— Polaris 自身的源码按此发布。",
       "licenseArtifact": "本产物许可",
       "licenseArtifactValue": "GPLv3 —— Android 上内核以 libbox 形态载入应用进程、不是独立子进程，故整份产物按 GPLv3 分发。",
+      "licenseArtifactNotice": "本安装包所含第三方组件及许可见 NOTICE。",
       "uninstallNote": "卸载请经系统的应用管理进行；卸载会一并移除本应用的全部数据。",
       "openLinkFailed": "打开链接失败"
     }

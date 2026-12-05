@@ -294,15 +294,11 @@ export function DnsPage({ config, update, commit }: MobileSettingsPageProps): Re
         id={rowId}
         label={label}
         desc={desc}
-        /* `hint` 而不是 `problem`：额度用满是**配置的正常状态**（用户在桌面端加满了 3 条自定义
-           DoH），不是这一屏出了错。走 `problem` 会把它画成 `--err` 红字，与同页「DNS 地址非法」
-           「超时值越界」同一视觉等级 —— 桌面把同一句放在 `Switch` 的 `tip` 里，非错误态。 */
-        problem={unsupported ? t('settings.dns.customDohIpOnly') : undefined}
-        hint={blocked && !unsupported ? t('settings.dns.raceQuotaReached') : undefined}
         control={
           <MobileSwitch
             checked={on}
             disabled={blocked}
+            disabledReason={blocked ? t(unsupported ? 'settings.dns.customDohIpOnly' : 'settings.dns.raceQuotaReached') : undefined}
             ariaLabel={label}
             onChange={(v) => { if (!v || !unsupported) patchDns(rowId, { nodeResolverPool: nextRacePool(activeRacePool, id, v, customUpstreams) }); }}
           />

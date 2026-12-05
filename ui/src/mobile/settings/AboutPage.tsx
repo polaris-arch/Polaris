@@ -1,18 +1,8 @@
 /**
  * 设置 → 关于（移动端）。桌面对照：`components/screens/settings/SettingsAbout.tsx`。
  *
- * # 🔴 许可文案必须按平台给对
- *
- * 桌面那句写的是「LICENSE（MIT，Polaris 本体）」。对**源码**它仍然准确，但 **Android 产物整体按
- * GPLv3 分发** —— 内核在 Android 上不是独立 sidecar 子进程，而是以 libbox 形态载入应用进程
- * （`PlatformInterface.OpenTun` 是拿 tun 描述符的唯一通道，`TunInboundOptions` 没有接收已开 fd 的
- * 字段），mere-aggregation 在这里不成立；且本仓 Android 侧的 Kotlin 实现移植自 GPLv3 的
- * sing-box-for-android。口径的真值源是**仓根 `NOTICE` 的「按平台的许可形态」一节**，本页照它写。
- *
- * 照抄桌面那一句 = 在产物里说了一句假话（对拿到 APK 的人，他拿到的是 GPLv3）。故这里拆成两行：
- * **源码许可**（MIT）与**本产物许可**（GPLv3），两件事本来就不是一件事。
- * `MobileSettings.test.tsx` 对这两行有一条与 `NOTICE` 对账的判据：产物那行必须含 GPLv3、
- * 且**不得**含 MIT。
+ * 源码许可与产物条款分开显示。仓根 NOTICE 明确了 Android APK 的 GPLv3
+ * 分发方式，未在同一节给 iOS 产物下结论。iOS 只指向随附许可说明。
  *
  * # 完全卸载：一句话，不是一个动作（IA §4.9）
  *
@@ -154,7 +144,9 @@ export function AboutPage({ commit }: { commit: CommitWrite }): ReactElement {
         <SettingsRow
           id="license-artifact"
           label={t('mobileSettings.about.licenseArtifact')}
-          desc={t('mobileSettings.about.licenseArtifactValue')}
+          desc={t(isIOS
+            ? 'mobileSettings.about.licenseArtifactNotice'
+            : 'mobileSettings.about.licenseArtifactValue')}
         />
         {/* 链接标签用**文件名**而不是桌面那句「开源许可 · MIT」：后者紧挨着上面「本产物 GPLv3」
             那一行时会读成互相打架，而它其实只是「链到哪个文件」。文件名跨语种同形，不进 locale。 */}

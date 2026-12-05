@@ -216,11 +216,12 @@ export function Switch({
     <span
       id={id}
       role="switch"
-      tabIndex={disabled ? -1 : 0}
+      tabIndex={disabled && !tip ? -1 : 0}
       aria-checked={indeterminate ? 'mixed' : checked}
       aria-label={ariaLabel}
       aria-labelledby={ariaLabel ? undefined : labelledBy}
       aria-disabled={disabled || undefined}
+      aria-description={disabled ? tip : undefined}
       data-tip={tip}
       onClick={() => !disabled && onChange(!checked)}
       onKeyDown={(e) => {

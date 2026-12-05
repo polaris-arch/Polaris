@@ -118,11 +118,11 @@ export function useSheetFocus(panel: RefObject<HTMLDivElement | null>, active: b
       document.removeEventListener('keydown', keyboard, true);
       const previous = layer.previous;
       if (!top || !previous?.isConnected || locked()) return;
-      if (!previous.closest('[data-ios-page-action-covered]')) {
-        if (isVisible(previous)) previous.focus({ preventScroll: true });
+      if (!previous.closest('[data-ios-page-action-covered]') && isVisible(previous)) {
+        previous.focus({ preventScroll: true });
         return;
       }
-      // A covered Web trigger becomes visible after the navigation stack updates.
+      // Covered page or dock controls become visible after the layer unmounts.
       const next = topLayer();
       const active = document.activeElement;
       if (active !== document.body && !root.contains(active)) return;

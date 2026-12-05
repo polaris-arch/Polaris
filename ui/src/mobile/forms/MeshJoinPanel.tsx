@@ -1,3 +1,4 @@
+import { MobileActionReasonButton } from '../MobileActionReasonButton';
 import { MobileInfo } from '../MobileInfo';
 /**
  * 移动端**组网接入选择器**（「添加」四项里的第二项）。
@@ -92,16 +93,14 @@ export function MeshJoinPanel({ instanceId }: { instanceId: string }): ReactElem
       {MESH_JOIN_CHOICES.map((choice) => {
         const disposition = choice.disposition;
         const target = meshJoinFormFor(choice.id, servers);
-        /* 登记成缺席 ⇒ **在场置灰 + 理由**（§3.3 第 2 条）。今天五支全是 `ported`，
-           这一支因此是空转的 —— 留着不是装饰：桌面加第六个选择时，登记表逼一次显式处置决定，
-           而那一条落进来时这里已经有画法了，不必再改一次呈现层。 */
-        const blocked = disposition.kind !== 'ported' || target === null;
+        const reason = disposition.kind !== 'ported' ? t(disposition.reasonKey) : undefined;
         return (
           <div key={choice.id} className="m-form-choice">
-            <button
-              type="button"
+            <MobileActionReasonButton
               className="m-form-choice-btn"
-              disabled={blocked}
+              label={choice.label}
+              reason={reason}
+              disabled={!reason && target === null}
               onClick={() => {
                 if (target === null) return;
                 closeInstance(instanceId);
@@ -110,11 +109,7 @@ export function MeshJoinPanel({ instanceId }: { instanceId: string }): ReactElem
             >
               <b>{choice.label}</b>
               <span className="m-form-hint">{t(descKeyFor(choice.id, choice.descKey))}</span>
-            </button>
-            {/* 置灰的理由**常驻**，不挂在按钮上：`disabled` 的按钮触屏根本碰不到。 */}
-            {disposition.kind !== 'ported' && (
-              <p className="m-form-hint">{t(disposition.reasonKey)}</p>
-            )}
+            </MobileActionReasonButton>
           </div>
         );
       })}

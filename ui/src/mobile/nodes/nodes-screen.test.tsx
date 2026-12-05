@@ -552,15 +552,20 @@ describe('④ IA §4.10：核停时测速**在场且置灰且有理由**，不�
   it('keeps all-node speed testing available when the active group has no eligible nodes', () => {
     const html = render({ coreRunning: true, testableTotal: 2, rows: [] });
     expect(button(html, 'nodes.testAll')).not.toContain('disabled');
-    expect(button(html, 'nodes.testVisible')).toContain('disabled');
+    expect(button(html, 'nodes.testVisible')).toContain('data-disabled-reason');
     expect(button(html, 'nodes.batch')).toBeDefined();
   });
-  it('keeps both disabled controls and the explanation when Core is stopped', () => {
+  it('keeps both muted controls without a persistent reason line when Core is stopped', () => {
     const html = render({ coreRunning: false });
-    expect(button(html, 'nodes.testAll')).toContain('disabled');
-    expect(button(html, 'nodes.testVisible')).toContain('disabled');
-    expect(html).toContain('id="mn-all-blocked"');
-    expect(html).toContain(speedTestBlockedReason(t, false));
+    const reason = speedTestBlockedReason(t, false);
+    for (const label of ['nodes.testAll', 'nodes.testVisible']) {
+      const tag = button(html, label);
+      expect(tag).toContain('data-disabled-reason=""');
+      expect(tag).not.toMatch(/\sdisabled=/);
+      expect(tag).toContain('aria-haspopup="dialog"');
+      expect(tag).toContain(`aria-description="${reason}"`);
+    }
+    expect(html.replace(/<[^>]*>/g, '')).not.toContain(reason);
   });
 });
 

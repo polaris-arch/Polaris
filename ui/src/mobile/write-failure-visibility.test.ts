@@ -473,6 +473,14 @@ const FEEDBACK: readonly ScreenFeedback[] = [
     },
     why: '事件驱动的副作用没有可归因的控件 ⇒ 失败落全局 toast（`toast.warning`），另留 console.error 作诊断',
   },
+  {
+    screen: '全局启停',
+    dir: 'mobile/MobileGlobalPower.tsx',
+    shape: 'reporter',
+    mechanism: 'toast.error',
+    teeth: { file: 'mobile/MobileGlobalPower.tsx', decl: 'runMobilePower', channel: 'error', needsCatch: true },
+    why: '启停跨页面：失败在当前页面由全局 toast 显示，按钮保留重试。',
+  },
   /*
    * 第七条同样不是屏：隐私锁的解锁链（W-16，`mobile/privacy-lock.ts`）。
    *

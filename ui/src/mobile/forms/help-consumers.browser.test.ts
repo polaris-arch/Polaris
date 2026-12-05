@@ -96,8 +96,18 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile authored help 
     expect(await page.locator('label button, p .m-info-trigger, button button').count()).toBe(0);
     const disabled = page.locator('.m-form-switch');
     expect(await disabled.locator('.m-info-trigger').count()).toBe(0);
-    expect(await disabled.innerText()).toContain('WARP');
-    expect(await disabled.getByRole('switch').isDisabled()).toBe(true);
+    expect(await disabled.innerText()).not.toContain('WARP');
+    const switchHelp = disabled.getByRole('switch');
+    expect(await switchHelp.getAttribute('data-disabled-reason')).toBe('');
+    await switchHelp.focus();
+    await switchHelp.press('Space');
+    await dialog.waitFor();
+    expect(await dialog.innerText()).toContain('WARP');
+    expect(await switchHelp.getAttribute('aria-checked')).toBe('false');
+    expect(await page.evaluate(() => (window as any).__helpTest.changes)).toBe(0);
+    await page.keyboard.press('Escape');
+    await dialog.waitFor({ state: 'detached' });
+    expect(await switchHelp.evaluate(node => node === document.activeElement)).toBe(true);
     await page.close();
   }, 30_000);
 

@@ -24,7 +24,7 @@
   filter: none;
   opacity: .82;
 }
-.m-shell .h-latency-action:not(:disabled):active { background: hsl(var(--flow-weak)); opacity: 1; }
+.m-shell .h-latency-action:not(:disabled, [data-disabled-reason]):active { background: hsl(var(--flow-weak)); opacity: 1; }
 .m-shell button.mn-act.primary:active { opacity: 1; }
 .m-shell .mn-act.primary:active::before { background: hsl(var(--flow) / .18); }
 .m-form-layer button.m-form-btn:active { opacity: 1; }
@@ -183,7 +183,7 @@
 .h-latency-value { min-width: 0; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
 .h-latency-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 0 2px; margin-inline-start: auto; }
 .h-latency-action { min-height: 44px; padding: 0 5px; border: 0; background: transparent; color: hsl(var(--flow-hi)); font: inherit; cursor: pointer; }
-.h-latency-action:disabled { color: hsl(var(--fg-dim)); cursor: default; }
+.h-latency-action:is(:disabled, [data-disabled-reason]) { color: hsl(var(--fg-dim)); cursor: default; }
 .h-latency-error { margin: 0 0 6px; color: hsl(var(--err)); font-size: .75rem; }
 .h-latency-note { margin: 0 0 6px; color: hsl(var(--fg-dim)); font-size: .75rem; overflow-wrap: anywhere; }
 .h-latency-note.ok { color: hsl(var(--ok)); }
@@ -269,9 +269,15 @@
 
 /* One menu vocabulary across body portals, screen sheets and read-only details. */
 .m-select-panel, .mn-sheet, .mr-sheet, .mc-sheet, .h-sheet, .m-form-panel {
-  background: var(--material-float); color: hsl(var(--fg));
+  background: var(--m-sheet-surface); color: hsl(var(--fg));
 }
-.m-select-panel, .mn-sheet, .mr-sheet, .mc-sheet, .h-sheet { box-shadow: var(--material-float-shadow); }
+/* A centered wide card can already clear a side inset outside its box.
+   Count only the portion that still overlaps the card's inner content. */
+.m-select-panel, .mn-sheet, .mr-sheet, .mc-sheet, .h-sheet {
+  --m-sheet-outside: max(0px, calc((100% - 640px) / 2));
+  box-shadow: var(--material-float-shadow);
+}
+:is(.m-select-panel, .mn-sheet, .mr-sheet, .mc-sheet, .h-sheet):is([data-ios-reserved-adjusted], [data-ios-reserved-unresolved]) { --m-sheet-outside: 0px; }
 .mn-sheet, .mr-sheet, .mc-sheet { width: 100%; max-width: 640px; align-self: center; }
 :root[data-mobile-os='ios'] .mr-sheet-scrim > .mr-sheet[data-ios-reserved-adjusted] {
   align-self: var(--ios-region-align, start);
@@ -284,7 +290,7 @@
 .h-sheet { max-width: 640px; margin-inline: auto; }
 .m-form-scrim, .mn-sheet-scrim, .h-scrim { background: hsl(var(--scrim) / var(--scrim-alpha)); }
 .mr-sheet-scrim, .mc-scrim { background: hsl(var(--scrim) / var(--scrim-alpha)); }
-.m-sheet-heading { display: flex; align-items: center; gap: 8px; min-height: 44px; flex: none; position: sticky; top: 0; z-index: 1; background: var(--material-float); }
+.m-sheet-heading { display: flex; align-items: center; gap: 8px; min-height: 44px; flex: none; position: sticky; top: 0; z-index: 1; background: var(--m-sheet-surface); }
 .m-sheet-heading > h2.m-sheet-title {
   flex: 1; min-width: 0; margin: 0; padding: 0; color: hsl(var(--fg));
   font-size: 1rem; font-weight: 600; line-height: 1.35; letter-spacing: normal;
@@ -331,9 +337,7 @@
 @media (prefers-reduced-motion: reduce) { .m-speedtest-spinner { animation: none; } }
 
 /* Long forms: a single scrolling body between stable header and footer. */
-.m-form-layer { justify-content: center; }
 .m-form-panel { --m-form-shadow: 0 0 transparent; width: min(100%, 760px); max-width: 760px; max-height: min(100%, 900px); height: 100%; padding: 0 16px; border-radius: 0; box-shadow: var(--m-form-shadow); }
-.m-form-layer[data-compact] { justify-content: flex-end; }
 .m-form-layer[data-compact] .m-form-panel { height: auto; }
 .m-form-grip { display: none; }
 .m-form-head { min-height: 52px; padding: 0; }
@@ -389,7 +393,7 @@
 .m-form-input { background: var(--material-field); box-shadow: var(--material-field-shadow); }
 .m-form-select { background: var(--material-trigger); }
 .m-form-area { border-color: hsl(var(--control-edge)); font-size: .875rem; }
-.m-form-panel .m-form-foot { background: var(--material-float); }
+.m-form-panel .m-form-foot { background: var(--m-sheet-surface); }
 .m-form-group { border: 0; border-top: 1px solid hsl(var(--hair)); border-radius: 0; }
 .m-form-group-h { padding-inline: 0; font-size: .8125rem; }
 .m-form-group-b { border-top: 0; padding: 4px 0 12px; gap: 10px; }
@@ -401,22 +405,50 @@
 .m-form-input:focus-visible, .m-form-select:focus-visible { outline: 2px solid hsl(var(--ring)); outline-offset: -2px; }
 
 @media (min-width: 600px) {
-  .m-form-panel { height: min(92%, 860px); border: 1px solid hsl(var(--line)); border-radius: 12px; --m-form-shadow: var(--shadow-pop); }
-  .m-form-layer[data-compact] { justify-content: center; }
-  .m-form-layer[data-compact] .m-form-panel { height: auto; }
+  .m-form-panel { height: min(92%, 860px); border: 1px solid hsl(var(--line)); border-bottom: 0; border-radius: var(--r-lg) var(--r-lg) 0 0; --m-form-shadow: var(--shadow-pop); }
   .m-form-body { padding: 16px 0 24px; }
 }
 
 .m-form-layer[data-compact] .m-form-panel { --m-form-shadow: var(--material-float-shadow); }
 
-/* The iOS layer keeps controls above the gesture inset. Extend only the
-   phone sheet's paint into that strip, without changing its hit bounds. */
+/* The card, not a shadow, paints the entire iOS WebView through the
+   gesture inset. Folded panes keep the existing layer-owned safe geometry. */
+:root[data-mobile-os='ios']:not([data-fold-posture='book'], [data-fold-posture='tabletop']) .m-form-layer {
+  padding-bottom: 0;
+}
+:root[data-mobile-os='ios']:not([data-fold-posture='book'], [data-fold-posture='tabletop']) .m-form-layer > .m-form-panel {
+  padding-bottom: var(--ios-form-safe-bottom);
+}
 @media (width < 600px) {
   :root[data-mobile-os='ios']:not([data-fold-posture='book'], [data-fold-posture='tabletop'])
     .m-form-layer > .m-form-panel:not([data-ios-reserved-adjusted], [data-ios-reserved-unresolved]) {
     max-height: 100%;
-    box-shadow: 0 var(--ios-form-safe-bottom) 0 var(--material-float), var(--m-form-shadow);
   }
+}
+
+/* Modal navigation policy mirrors the native tab bar. Pushed pages and
+   the system gesture area are not application modals. Keep a pending detail
+   mounted when it owns the open sheet. */
+:root:has([role='dialog'][aria-modal='true']:not([hidden], [hidden] *, [data-overlay='privacy-lock']))
+  .m-shell :is(.m-nav, .m-nav-power-row, .m-global-power, .m-pending-slot:not(:has([aria-modal='true']))) {
+  visibility: hidden;
+  pointer-events: none;
+}
+/* Screen-owned sheets need the dock's space; viewport portals already cover
+   it and leave the resting layout untouched. */
+:root:has(.m-screen-viewport [role='dialog'][aria-modal='true']:not([hidden], [hidden] *)) .m-dock {
+  display: contents;
+}
+:root:has(.m-screen-viewport [role='dialog'][aria-modal='true']:not([hidden], [hidden] *))
+  .m-dock :is(.m-nav, .m-nav-power-row, .m-global-power, .m-pending-slot:not(:has([aria-modal='true']))) {
+  display: none;
+}
+:root:has(.m-screen-viewport [role='dialog'][aria-modal='true']:not([hidden], [hidden] *))[data-mobile-os='ios']
+  .m-shell {
+  padding-bottom: 0;
+}
+:root:has(.m-screen-viewport [role='dialog'][aria-modal='true']:not([hidden], [hidden] *))[data-mobile-os='ios'] .mn-sheet {
+  padding-bottom: calc(var(--card-padding) + var(--m-overlay-safe-b, var(--safe-b)));
 }
 
 /* The fixed rail sits outside the screen scroll and leaves the lower dock
@@ -424,6 +456,8 @@
 :root:where([data-mobile-os='android'][data-mobile-navigation-rail]) { --nav-icon: 18px; --nav-indicator-w: 2px; }
 :root:where([data-mobile-os='android'][data-mobile-navigation-rail='left']) .m-shell[data-navigation='visible'] { padding-left: calc(var(--m-navigation-rail-width) + var(--safe-l)); }
 :root:where([data-mobile-os='android'][data-mobile-navigation-rail='right']) .m-shell[data-navigation='visible'] { padding-right: calc(var(--m-navigation-rail-width) + var(--safe-r)); }
+:root[data-mobile-os='android'][data-mobile-navigation-rail]:has(.m-screen-viewport [role='dialog'][aria-modal='true']:not([hidden], [hidden] *))
+  .m-shell[data-navigation='visible'] { padding-inline: 0; }
 @media (orientation: landscape) {
   /* The keyboard already covers any gesture inset outside the visual viewport. */
   :root:where([data-mobile-os='android'][data-mobile-navigation-rail]:not([data-fold-posture])) .m-dock {
@@ -520,4 +554,67 @@
 @media (max-width: 359px) {
   .h-control-panel .h-act { min-width: 48px; }
   .m-form-panel { padding-inline: 12px; }
+}
+
+/* Global connection is an action beside the navigation, never a sixth tab. */
+.m-global-power {
+  flex: none;
+  width: 48px;
+  min-height: 48px;
+  align-self: center;
+  display: inline-grid;
+  place-items: center;
+  padding: 0;
+  border: 1px solid hsl(var(--line));
+  border-radius: var(--r);
+  background: hsl(var(--surface-2));
+  color: hsl(var(--fg));
+  touch-action: manipulation;
+}
+.m-global-power .h-acticon { width: 23px; height: 23px; }
+.m-global-power[data-power-state='running'],
+.m-global-power[aria-busy='true'] { background: hsl(var(--flow-weak)); color: hsl(var(--flow-hi)); }
+.m-global-power[data-power-state='error'] { color: hsl(var(--err)); }
+.m-global-power[data-disabled-reason] { color: hsl(var(--fg-dim)); }
+.m-settings-global-power { margin-inline-start: auto; }
+.m-settings-global-power:empty, [data-global-power-home][hidden] { display: none; }
+.mc-head > .m-global-power { margin-inline-start: auto; }
+.m-nav-power-row {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding-inline: 8px;
+}
+.m-shell[data-power-placement='bottom'] .m-nav-power-row .m-nav {
+  min-width: calc(5 * var(--nav-item-min));
+  max-width: calc(5 * var(--nav-item-max));
+  flex: 1;
+  margin-inline: 0;
+}
+:root[data-mobile-os='ios'] .m-nav-power-row {
+  grid-area: 3 / 1;
+  margin-left: var(--safe-l);
+  margin-right: var(--safe-r);
+  gap: 12px;
+}
+:root[data-mobile-os='ios'] .m-shell[data-power-placement='bottom'] .m-nav-power-row .m-nav {
+  padding-inline: 0;
+}
+:root[data-mobile-os='ios'][data-ios-bottom-nav-edge] .m-nav-power-row > .m-global-power {
+  margin-bottom: var(--safe-b);
+}
+:root[data-mobile-os='android'][data-mobile-navigation-rail] .m-shell[data-power-placement='rail'] .m-nav {
+  padding-bottom: calc(var(--safe-b) + 64px);
+}
+:root[data-mobile-os='android'][data-mobile-navigation-rail] .m-shell[data-power-placement='rail'] .m-dock > .m-global-power {
+  position: fixed;
+  z-index: 30;
+  top: calc(var(--m-vv-top, 0px) + var(--m-vv-height, 100%) - var(--safe-b) - 56px);
+}
+:root[data-mobile-os='android'][data-mobile-navigation-rail='left'] .m-shell[data-power-placement='rail'] .m-dock > .m-global-power {
+  left: calc(var(--m-vv-left, 0px) + var(--safe-l) + (var(--m-navigation-rail-width) - 48px) / 2);
+}
+:root[data-mobile-os='android'][data-mobile-navigation-rail='right'] .m-shell[data-power-placement='rail'] .m-dock > .m-global-power {
+  right: calc(100% - var(--m-vv-left, 0px) - var(--m-vv-width, 100%) + var(--safe-r) + (var(--m-navigation-rail-width) - 48px) / 2);
 }

@@ -34,6 +34,7 @@ export function NodesBatchBar({
   exitBatch,
 }: Props) {
   const saved = useAppStore(state => state.servers);
+  const moveUnavailable = !canMoveToGroup();
   const selectedCount = selectedVisibleIds(visibleServers, selectedIds).length;
   const deletable = selectedDeletableIds(visibleServers, selectedIds, saved).length;
   return (
@@ -84,8 +85,9 @@ export function NodesBatchBar({
           type="button"
           id="batch-move"
           className="btn ghost sm"
-          disabled={!canMoveToGroup()}
-          data-tip={t('nodes.batchMoveUnavailable')}
+          aria-disabled={moveUnavailable || undefined}
+          style={moveUnavailable ? { opacity: 0.5 } : undefined}
+          data-tip={moveUnavailable ? t('nodes.batchMoveUnavailable') : undefined}
         >
           {t('nodes.batchMove')}
         </button>

@@ -80,25 +80,26 @@ export function FieldRenderer({ spec, value, onChange, reality = false, tlsEngin
     const on = value === true;
     const off = spec.disabled === true;
     const hintKey = off && spec.disabledHint ? spec.disabledHint : spec.hint;
+    const blockReason = off && hintKey ? t(hintKey) : undefined;
     return (
       <div className="fld swt-row">
         <div className="swt-tx">
           <span className="swt-label">
             <b>{label}</b>
-            {hintKey && <InfoIcon tip={t(hintKey)} />}
+            {!off && hintKey && <InfoIcon tip={t(hintKey)} />}
           </span>
         </div>
-        {/* 原生 `disabled`（而非 `aria-disabled` + 自行拦截）：它连点击事件都不派发 ⇒ `onChange`
-            结构上不可达，而不是「拦得住就好」。禁用的开关是「结构上永远不能开」的语义载体，
-            这一层不能只做视觉。视觉见 index.css 的 `.swt:disabled`。 */}
         <button
           type="button"
           role="switch"
           aria-checked={on}
           aria-label={label}
           className={`swt${on ? ' on' : ''}`}
-          disabled={off}
-          onClick={() => onChange(!on)}
+          disabled={off && !blockReason}
+          aria-disabled={off || undefined}
+          aria-description={blockReason}
+          data-tip={blockReason}
+          onClick={off ? undefined : () => onChange(!on)}
         />
       </div>
     );

@@ -688,7 +688,7 @@
   transform: translateX(7px);
 }
 
-.mr-switch:disabled {
+.mr-switch:is(:disabled, [data-disabled-reason]) {
   opacity: 0.45;
   cursor: default;
 }
@@ -950,7 +950,7 @@
  * 只有容器与位置变了。
  *
  * 外壳不滚动的 `.m-screen-viewport` 显式 contain:layout，承接屏内 fixed 层。
- * 面板覆盖正文可见范围，底部停靠区仍在外面；页面滚动不会改变弹层锚点。
+ * 打开阻断卡片时外壳让出停靠区；页面滚动不改变弹层的贴底锚点。
  */
 .mr-sheet-scrim {
   position: fixed;
@@ -980,7 +980,7 @@
   max-height: 80%;
   overflow-y: auto;
   overscroll-behavior: contain;
-  padding: var(--sp-2) calc(var(--sp-3) + var(--safe-r)) var(--sp-4) calc(var(--sp-3) + var(--safe-l));
+  padding: var(--sp-2) calc(var(--sp-3) + max(0px, var(--safe-r) - var(--m-sheet-outside, 0px))) calc(var(--sp-4) + var(--m-overlay-safe-b, var(--safe-b))) calc(var(--sp-3) + max(0px, var(--safe-l) - var(--m-sheet-outside, 0px)));
   border-radius: var(--r-lg) var(--r-lg) 0 0;
   background: hsl(var(--surface));
   box-shadow: var(--shadow-pop);
@@ -1022,7 +1022,7 @@
   font-family: inherit;
   font-size: 0.9375rem;
   font-weight: 500;
-  text-align: left;
+  text-align: start;
   cursor: pointer;
   appearance: none;
   -webkit-appearance: none;
@@ -1179,7 +1179,7 @@
   font-family: inherit;
   font-size: 0.9375rem;
   font-weight: 500;
-  text-align: left;
+  text-align: start;
   cursor: pointer;
   appearance: none;
   -webkit-appearance: none;
@@ -1232,7 +1232,7 @@
   border-radius: var(--r-md);
   background: none;
   font-family: inherit;
-  text-align: left;
+  text-align: start;
   cursor: pointer;
   appearance: none;
   -webkit-appearance: none;

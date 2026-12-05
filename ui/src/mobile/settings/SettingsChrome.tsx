@@ -1,4 +1,6 @@
+import { MobileGlobalPower } from '../mobile-power';
 import { MobileInfo } from '../MobileInfo';
+import { MobileActionReasonButton } from '../MobileActionReasonButton';
 import { MobileSelect as AppSelect } from '../MobileSelect';
 /**
  * 移动端设置屏的呈现原语（F4）。
@@ -12,7 +14,7 @@ import { MobileSelect as AppSelect } from '../MobileSelect';
  * # `data-tip` 债在这里还（IA §4.12）
  *
  * 桌面把大量「为什么不能」的解释挂在 `InfoIcon` 的悬浮提示上。触屏没有 hover ⇒ 移动端保留关键约束与当前影响的常驻摘要；明确 opt-in 的静态机制说明可通过 i 打开全文。
- * 错误、禁用原因与动态状态不经过这条折叠通道。
+ * 错误和动态状态保留原呈现；置灰原因由该控件点按后显示。
  */
 
 import { useEffect, useId, useState, type CSSProperties, type PointerEventHandler, type ReactElement, type ReactNode } from 'react';
@@ -96,6 +98,8 @@ export interface SettingsRowProps {
   /** 稳定标识：判据按它定位一行，不靠文案（文案会被翻译）。 */
   id: string;
   label: ReactNode;
+  /** ID of the visible label when a control references it with aria-labelledby. */
+  labelId?: string;
   /** 常驻的状态、约束或简短决策摘要。 */
   desc?: ReactNode;
   /** Static explanation opened by tapping the title's info icon or the icon next to desc. */
@@ -129,6 +133,7 @@ export interface SettingsRowProps {
 export function SettingsRow({
   id,
   label,
+  labelId,
   desc,
   descDetails,
   descTitle,
@@ -149,8 +154,8 @@ export function SettingsRow({
     <div style={style} data-setting={id}>
       <div style={inlineField ? FIELD_LABEL : ROW_TEXT}>
         {desc === undefined && info ? (
-          <span style={{ ...ROW_LABEL, display: 'flex', alignItems: 'center' }}><span>{label}</span>{info}</span>
-        ) : <span style={ROW_LABEL}>{label}</span>}
+          <span style={{ ...ROW_LABEL, display: 'flex', alignItems: 'center' }}><span id={labelId}>{label}</span>{info}</span>
+        ) : <span id={labelId} style={ROW_LABEL}>{label}</span>}
         {desc !== undefined && (info ? <div style={ROW_DESC}>{info}</div> : <span style={ROW_DESC}>{desc}</span>)}
         {/* 顺序刻意是 `hint` 在前、`problem` 在后：两条并存时，红字是更急的那一条，压在最下面
             紧贴控件。`data-hint` 只是判据的定位锚，不进 `rows()` 的切行标记表（它不是一行）。 */}
@@ -306,20 +311,25 @@ export function MobileSwitch({
   checked,
   onChange,
   ariaLabel,
+  ariaLabelledBy,
   disabled,
+  disabledReason,
 }: {
   checked: boolean;
   onChange: (next: boolean) => void;
   ariaLabel: string;
+  ariaLabelledBy?: string;
   disabled?: boolean;
+  disabledReason?: string;
 }): ReactElement {
   return (
-    <button
-      type="button"
+    <MobileActionReasonButton
+      label={ariaLabel}
+      reason={disabled ? disabledReason : undefined}
       role="switch"
       aria-checked={checked}
-      aria-label={ariaLabel}
-      disabled={disabled}
+      aria-labelledby={ariaLabelledBy}
+      disabled={disabled && !disabledReason}
       onClick={() => onChange(!checked)}
       style={{
         minWidth: 'var(--tap-min)',
@@ -364,7 +374,7 @@ export function MobileSwitch({
           }}
         />
       </span>
-    </button>
+    </MobileActionReasonButton>
   );
 }
 
@@ -668,12 +678,14 @@ export function SettingsHeader({
   backLabel,
   pageLayer,
   pageId,
+  showPower = false,
 }: {
   title: string;
   onBack?: () => void;
   backLabel: string;
   pageLayer?: string;
   pageId?: string;
+  showPower?: boolean;
 }): ReactElement {
   const titleId = useId();
   return (
@@ -745,6 +757,7 @@ export function SettingsHeader({
       >
         {title}
       </h1>
+      {showPower && <span className="m-settings-global-power"><MobileGlobalPower slot="header" /></span>}
     </header>
   );
 }

@@ -819,7 +819,7 @@
   display: flex;
   flex-direction: column;
   gap: var(--sp-1);
-  padding: var(--sp-2) calc(var(--page-inset) + var(--safe-r)) calc(var(--sp-4) + var(--m-overlay-safe-b, var(--safe-b))) calc(var(--page-inset) + var(--safe-l));
+  padding: var(--sp-2) calc(var(--page-inset) + max(0px, var(--safe-r) - var(--m-sheet-outside, 0px))) calc(var(--sp-4) + var(--m-overlay-safe-b, var(--safe-b))) calc(var(--page-inset) + max(0px, var(--safe-l) - var(--m-sheet-outside, 0px)));
   border-radius: var(--r-lg) var(--r-lg) 0 0;
   background: hsl(var(--surface));
   box-shadow: var(--shadow-pop);
@@ -869,7 +869,7 @@
   -webkit-appearance: none;
   color: inherit;
   font: inherit;
-  text-align: left;
+  text-align: start;
   cursor: pointer;
   touch-action: manipulation;
 }
@@ -934,7 +934,7 @@
   font: inherit;
   font-size: 0.75rem;
   font-weight: 600;
-  text-align: left;
+  text-align: start;
   letter-spacing: 0.02em;
 }
 
@@ -956,7 +956,7 @@
 
 /* 组内条数 —— 折叠态下唯一能看出「这组有多少条」的信号，故不随折叠隐藏。 */
 .mc-sheet-grp-c {
-  margin-left: auto;
+  margin-inline-start: auto;
   color: hsl(var(--fg-faint));
   font-variant-numeric: tabular-nums;
 }

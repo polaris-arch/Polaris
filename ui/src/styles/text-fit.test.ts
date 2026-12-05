@@ -2321,7 +2321,7 @@ const MN_PILL_AVAIL = MN_ROW_MAIN - mnPillPadX - mnPillBorderX;
 /** 页头是图标按钮，其译文只提供可访问名称。 */
 const mnHeadActionLabels = () => grepAll(
   segment(nodesView(), 'className="mn-head-acts"', '</header>', '页头动作簇'),
-  /aria-label=\{t\('([\w.]+)'\)\}/g,
+  /(?:aria-label|label)=\{t\('([\w.]+)'\)\}/g,
   '页头图标的可访问名称',
 ).map((match) => match[1]);
 /** 批量条：`[计数前缀, 计数后缀, 四颗按钮]`。首项 `nodes.batch` 是容器 aria-label，不渲染成文字。 */

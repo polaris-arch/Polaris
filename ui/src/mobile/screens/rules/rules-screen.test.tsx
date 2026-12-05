@@ -1012,11 +1012,7 @@ describe('③ §4.12：没有一处解释只挂在 `data-tip` 上', () => {
     ['RuleItem.tsx:449 复制', 'rules.duplicate', () => trafficMarkup()],
     ['RuleItem.tsx:462 编辑', 'common.edit', () => trafficMarkup()],
     ['RuleItem.tsx:476 删除', 'common.delete', () => trafficMarkup()],
-    [
-      'DnsPolicyWorkspace.tsx:291 内置服务器必须启用',
-      'settings.dns.builtinRequired',
-      () => dnsResourceMarkup(),
-    ],
+
     ['ResourcesScreen.tsx:532 取消下载', 'resources.cancel', () => resourcesMarkup('r4')],
     ['ResourcesScreen.tsx:547 更新', 'resources.update', () => resourcesMarkup('r3')],
     ['ResourcesScreen.tsx:547 立即重试', 'resources.retryNow', () => resourcesMarkup('r2')],
@@ -1033,6 +1029,13 @@ describe('③ §4.12：没有一处解释只挂在 `data-tip` 上', () => {
      */
     const text = textNodesOf(render());
     expect(text, `${key} 在移动端没有任何**可见**的常驻落点（只在属性里不算）`).toContain(key);
+  });
+
+  it('keeps built-in DNS enablement locked with a tappable explanation, not another text row', () => {
+    const html = dnsResourceMarkup();
+    expect(html).toContain('aria-description="settings.dns.builtinRequired"');
+    expect(html).toContain('data-disabled-reason=""');
+    expect(textNodesOf(html)).not.toContain('settings.dns.builtinRequired');
   });
 
   it('流量和 DNS 规则的优先级说明都有详情入口', () => {

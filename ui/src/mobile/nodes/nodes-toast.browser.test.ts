@@ -22,6 +22,7 @@ import '/src/styles/tokens.resolved.css';
 import '/src/mobile/theme.css';
 import '/src/mobile/mobile.css';
 import '/src/mobile/nodes/nodes.css';
+import '/src/mobile/forms/forms.css';
 import '/src/mobile/redesign.css';
 await i18nReady;
 const mode = new URLSearchParams(location.search).get('mode');
@@ -29,6 +30,8 @@ const node = { id: 'node-a', name: '测试节点', protocol: 'vless', address: '
 const warp = { id: 'warp-1', name: 'WARP', protocol: 'wireguard', address: 'engage.cloudflareclient.com', port: 2408 };
 const tailscale = { id: 'ts-1', name: 'Tailscale', protocol: 'tailscale', address: '', port: 0, tailscaleSettings: {} };
 const test = window.__nodeToastTest = { failCopy: true, writes: [], opened: 0, deleted: 0, switched: [], hotOnlyDeletes: 0, meshReads: 0 };
+test.speedTests = 0;
+api.server.speedTest = async () => { test.speedTests++; throw Error("blocked speed test executed"); };
 test.entries = () => useStagedConfigStore.getState().entries;
 test.forms = () => useMobileFormStore.getState().stack.map(form => ({kind: form.kind, serverId: form.serverId}));
 test.selected = () => useAppStore.getState().selectedServerId;
@@ -146,6 +149,34 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile node copy comp
     browser = await chromium.launch({ headless: true, executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH });
   }, 30_000);
   afterAll(async () => { await browser?.close(); await server?.close(); });
+
+  it('explains disabled node speed tests on touch/keyboard and never starts a test', async () => {
+    const page = await browser.newPage({ viewport: { width: 390, height: 844 }, locale: 'zh-CN', hasTouch: true });
+    page.setDefaultTimeout(8_000);
+    try {
+      await page.goto(origin + '/__nodes-toast');
+      const all = page.locator('.mn-test-all');
+      const visible = page.locator('.mn-toolbar [data-disabled-reason]');
+      const card = page.locator('.m-info-layer');
+      await all.waitFor();
+      expect(await all.getAttribute('data-disabled-reason')).toBe('');
+      const reason = await all.getAttribute('aria-description');
+      expect(reason).toBeTruthy();
+      expect(await page.locator('.mn').innerText()).not.toContain(reason);
+      for (const control of [all, visible]) {
+        if (control === all) await control.tap();
+        else { await control.focus(); await control.press('Enter'); }
+        await card.waitFor();
+        expect(await card.innerText()).toContain(reason);
+        await page.keyboard.press('Escape');
+        await card.waitFor({ state: 'detached' });
+        expect(await control.evaluate(el => el === document.activeElement)).toBe(true);
+      }
+      expect(await page.evaluate(() => (window as any).__nodeToastTest.speedTests)).toBe(0);
+    } finally {
+      await page.close();
+    }
+  });
 
   it.each([[320, 'ltr'], [390, 'ltr'], [390, 'rtl']] as const)(
     'keeps search and filters inline and makes every subscription reachable at %spx %s',

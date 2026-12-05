@@ -630,9 +630,6 @@ export default function SettingsDns({
                   );
                 }}
               />
-              {dohRaceCount >= MAX_DOH_RACE_UPSTREAMS && (
-                <div className="card-sub">{t('settings.dns.raceQuotaReached')}</div>
-              )}
               {customInventoryError && (
                 <div className="err-line">{t(customInventoryError === 'quota' ? 'settings.dns.raceQuotaReached' : 'settings.dns.customDohIpOnly')}</div>
               )}

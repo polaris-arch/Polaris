@@ -125,7 +125,7 @@
   opacity: 0.7;
 }
 
-.mn-act:disabled {
+.mn-act:is(:disabled, [data-disabled-reason]) {
   opacity: 0.4;
   cursor: default;
 }
@@ -316,7 +316,7 @@
 .mn .mn-toolbar-actions .mn-tool-icon {
   color: hsl(var(--fg-dim)); background: transparent; border: 0; border-radius: var(--r-sm);
 }
-.mn .mn-toolbar-actions .mn-tool-icon:disabled { opacity: .4; cursor: default; }
+.mn .mn-toolbar-actions .mn-tool-icon:is(:disabled, [data-disabled-reason]) { opacity: .4; cursor: default; }
 .mn .mn-toolbar-actions .mn-tool-icon:focus-visible { outline: 2px solid hsl(var(--ring)); outline-offset: -2px; }
 .mn .mn-toolbar-actions .mn-tool-icon[aria-pressed="true"] { color: hsl(var(--flow)); background: hsl(var(--flow-weak)); }
 .mn .mn-toolbar-actions svg { width: 18px; height: 18px; }
@@ -336,7 +336,6 @@
 }
 .mn .mn-toolbar-select .m-select-value { display: none; }
 .mn .mn-toolbar-select:is([data-adjusted], [aria-expanded="true"]) { color: hsl(var(--flow)); }
-.mn .mn-tool-hint { margin: 0; color: hsl(var(--fg-dim)); font-size: .75rem; }
 .mn .mn-head-acts .mn-test-all {
   display: inline-flex;
   align-items: center;
@@ -788,9 +787,8 @@
 /*
  * fixed 的包含块是外壳不滚动的 `.m-screen-viewport`，其显式 layout containment
  * 不依赖浏览器对 container-type 的隐含行为，也不会让面板随正文滚动。
- * 于是这张表停在**滚动区**的边界内，也就是底部导航之上、状态栏安全区之下。
- * 这不是将就：底部导航在移动端是常驻 chrome，一张盖住它的表会让「退出这一屏」这件事没有出口。
- * 底部停靠区在这个包含块之外。
+ * 打开阻断卡片时，外壳隐藏应用导航，屏内边界扩展到可见视口底部。
+ * 面板自己的内边距保护系统手势区，关闭卡片仍走页头按钮或系统返回。
  */
 .mn-sheet-layer {
   position: fixed;
@@ -817,7 +815,7 @@
   max-height: 80%;
   overflow-y: auto;
   overscroll-behavior: contain;
-  padding: var(--sp-2) calc(var(--card-padding) + var(--safe-r)) calc(var(--card-padding) + var(--m-overlay-safe-b, var(--safe-b))) calc(var(--card-padding) + var(--safe-l));
+  padding: var(--sp-2) calc(var(--card-padding) + max(0px, var(--safe-r) - var(--m-sheet-outside, 0px))) calc(var(--card-padding) + var(--m-overlay-safe-b, var(--safe-b))) calc(var(--card-padding) + max(0px, var(--safe-l) - var(--m-sheet-outside, 0px)));
   border-top-left-radius: var(--r-lg);
   border-top-right-radius: var(--r-lg);
   background: hsl(var(--surface));
@@ -876,7 +874,7 @@
   touch-action: manipulation;
 }
 
-.mn-sheet-btn:disabled {
+.mn-sheet-btn:is(:disabled, [data-disabled-reason]) {
   opacity: 0.45;
   cursor: default;
 }
@@ -937,8 +935,8 @@
  * insets; border-box keeps its padding inside the percentage height cap.
  */
 :root[data-mobile-os='ios'] .mn-sheet {
-  padding-left: calc(var(--card-padding) + var(--safe-l));
-  padding-right: calc(var(--card-padding) + var(--safe-r));
+  padding-left: calc(var(--card-padding) + max(0px, var(--safe-l) - var(--m-sheet-outside, 0px)));
+  padding-right: calc(var(--card-padding) + max(0px, var(--safe-r) - var(--m-sheet-outside, 0px)));
   padding-bottom: var(--card-padding);
   box-sizing: border-box;
 }

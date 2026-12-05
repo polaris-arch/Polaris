@@ -218,11 +218,11 @@ export function DnsResourcePage({
                 </span>
               </div>
               {/* 桌面把「内置服务器必须保持启用」挂在开关的 `data-tip` 上
-                  （`DnsPolicyWorkspace.tsx:291`）。这里是常驻的第二行（§4.12）。 */}
+                  （`DnsPolicyWorkspace.tsx`）。移动端点置灰开关查看。 */}
               <SwitchRow
                 id={`mr-dnsres-${row.id}`}
                 title={t('settings.dns.serverEnabled')}
-                description={row.builtin === true ? t('settings.dns.builtinRequired') : undefined}
+                disabledReason={row.builtin === true ? t('settings.dns.builtinRequired') : undefined}
                 checked={row.enabled}
                 onChange={() => onToggle(row.id, !row.enabled)}
                 disabled={row.builtin === true}
