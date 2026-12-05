@@ -413,8 +413,8 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile explicit manua
         { action: 'stop', busy: 'stopping', settled: 'stopped' },
       ]) {
         await connect.click();
-        if (action === 'stop') await page.getByRole('dialog').getByRole('button', { name: '断开', exact: true }).click();
         await page.waitForFunction(action => (window as any).__manual.pendingProxyAction === action, action);
+        if (action === 'stop') expect(await page.getByRole('dialog').count()).toBe(0);
         await page.locator(`.h-runchip.s-${busy}`).waitFor();
 
         await page.evaluate(() => (window as any).__manual.showScreen('nodes'));
@@ -477,8 +477,8 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile explicit manua
       expect(await nav.locator('[aria-current=page]').innerText()).toBe('节点');
       await nav.getByRole('button', { name: '首页，已连接', exact: true }).click();
       await power.click();
-      await page.getByRole('dialog').getByRole('button', { name: '断开', exact: true }).click();
       await page.waitForFunction(() => (window as any).__manual.pendingProxyAction === 'stop');
+      expect(await page.getByRole('dialog').count()).toBe(0);
       await page.evaluate(() => (window as any).__manual.releaseProxyAction());
       await mark.waitFor({ state: 'detached' });
       expect(await page.evaluate(() => (window as any).__manual.proxyActions)).toEqual(['start', 'stop']);
@@ -506,8 +506,8 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile explicit manua
       expect(await page.locator('[data-write-control="connect"]').count()).toBe(0);
       await page.evaluate(() => (window as any).__manual.nativeSelect('home'));
       await page.locator('[data-write-control="connect"]').click();
-      await page.getByRole('dialog').getByRole('button', { name: '断开', exact: true }).click();
       await page.waitForFunction(() => (window as any).__manual.pendingProxyAction === 'stop');
+      expect(await page.getByRole('dialog').count()).toBe(0);
       await page.evaluate(() => (window as any).__manual.releaseProxyAction());
       await snapshotMatches({ page: 'home' });
     } finally { await page.close(); }

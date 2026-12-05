@@ -3038,7 +3038,6 @@
     "reconnectInApp": "在 Polaris 中重连",
     "systemVpnExitUnknown": "出口未确认",
     "disconnect": "断开",
-    "confirmDisconnect": "断开后，此设备将停止由 Polaris 接管网络。",
     "networkCheck": "网络检测",
     "networkCheckHelp": "检测出口 IP 和服务可用性。两次检测至少间隔 15 秒。",
     "checkNow": "检测",

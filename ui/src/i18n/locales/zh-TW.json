@@ -3038,7 +3038,6 @@
     "reconnectInApp": "在 Polaris 中重新連線",
     "systemVpnExitUnknown": "出口尚未確認",
     "disconnect": "中斷",
-    "confirmDisconnect": "中斷連線後，此裝置將停止由 Polaris 接管網路。",
     "networkCheck": "網路檢測",
     "networkCheckHelp": "檢測出口 IP 和服務可用性。兩次檢測至少間隔 15 秒。",
     "checkNow": "檢測",

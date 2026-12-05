@@ -618,24 +618,7 @@ export function MobileHomeScreen({ trafficHistory }: { trafficHistory?: RefObjec
       const draft = useStagedConfigStore.getState();
       if (!useAppStore.getState().config || draft.entries.length > 0 || draft.saveStatus === 'saving') return;
     }
-    if (!proxyRunning) {
-      toggleConnection();
-      return;
-    }
-    const generation = runtime.proxyStatus?.mainGeneration;
-    const instance = openMobileForm({
-      kind: 'confirm',
-      payload: {
-        title: t('mobileHome.disconnect'), message: t('mobileHome.confirmDisconnect'),
-        confirmLabel: t('mobileHome.disconnect'), danger: true,
-        onConfirm: async () => {
-          closeMobileForm(instance);
-          const current = useAppStore.getState();
-          if (mounted.current && !current.privacyMode && !current.proxyStopping && current.proxyStatus?.running
-            && (generation === undefined || current.proxyStatus.mainGeneration === generation)) toggleConnection();
-        },
-      },
-    });
+    toggleConnection();
   };
 
   const onRemoveIosVpnProfile = () => {

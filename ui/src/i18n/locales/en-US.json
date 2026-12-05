@@ -3038,7 +3038,6 @@
     "reconnectInApp": "Reconnect in Polaris",
     "systemVpnExitUnknown": "Exit unconfirmed",
     "disconnect": "Disconnect",
-    "confirmDisconnect": "Disconnecting stops VPN protection on this device.",
     "networkCheck": "Network Check",
     "networkCheckHelp": "Checks the exit IP and service availability. You can repeat the check after 15 seconds.",
     "checkNow": "Check",
