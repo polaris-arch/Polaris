@@ -500,7 +500,7 @@ pub fn begin_show_probe(app: &AppHandle, cold: bool) {
         *probe
     });
     if let Some(probe) = snapshot {
-        log::info!(
+        log::debug!(
             "主窗唤出时延: stage=request, cold={}, elapsed_ms={}, requests={}",
             probe.cold,
             probe.started.elapsed().as_millis(),
@@ -519,7 +519,14 @@ pub fn log_show_probe(app: &AppHandle, stage: &str, finish: bool) {
             .and_then(|mut slot| if finish { slot.take() } else { *slot })
     });
     if let Some(probe) = probe {
-        log::info!(
+        // Latency is a debug diagnostic; failed reveals stay visible at the default level.
+        let level = if stage.ends_with("failed") {
+            log::Level::Warn
+        } else {
+            log::Level::Debug
+        };
+        log::log!(
+            level,
             "主窗唤出时延: stage={stage}, cold={}, elapsed_ms={}, requests={}",
             probe.cold,
             probe.started.elapsed().as_millis(),
