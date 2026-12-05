@@ -15,7 +15,7 @@ const SHEET_SCRIM = '.m-form-scrim,.mn-sheet-scrim,.mr-sheet-scrim,.mc-scrim,.m-
 const PAGE_ACTION_SLOTS = '[data-ios-page-actions], [data-ios-page-layer]';
 const STACK_CANDIDATE = `[role="dialog"], dialog, ${PAGE_ACTION_SLOTS}`;
 const PAGE_ACTION_KINDS: ReadonlySet<string> = new Set<PageActionKind>([
-  'back', 'close', 'add', 'more', 'catalog', 'url', 'collapse', 'previous', 'next',
+  'back', 'close', 'add', 'more', 'catalog', 'url', 'collapse', 'previous', 'next', 'routing', 'commands',
 ]);
 
 function currentDocumentId(): string | null {
@@ -59,7 +59,7 @@ type PageTarget = { slots: HTMLElement[]; buttons: HTMLButtonElement[]; key: str
 
 function pageActionSlot(selected: DestinationId, layer?: string): HTMLElement | null {
   if (layer) return document.querySelector<HTMLElement>(`[data-ios-page-layer="${CSS.escape(layer)}"]`);
-  return selected === 'nodes' || selected === 'rules' || selected === 'connections'
+  return selected === 'home' || selected === 'nodes' || selected === 'rules' || selected === 'connections'
     ? document.querySelector<HTMLElement>('[data-ios-page-actions]:not([data-ios-page-layer], [data-ios-page-action-part]):has(button[data-ios-page-action])') : null;
 }
 
@@ -87,7 +87,8 @@ declare global {
 function readPageTarget(group: HTMLElement | null, pager: HTMLElement | null, selected: DestinationId, layer: string | undefined): PageTarget | undefined {
   const frame = window.__polarisIosViewport?.value;
   if (!group || frame?.isPad !== false || document.hidden || !currentDocumentId()) return;
-  const apps = !layer && selected === 'rules' && group.dataset.iosPageId === 'apps';
+  const commandSlot = group.classList.contains('m-native-commands-bridge');
+  const apps = !commandSlot && !layer && selected === 'rules' && group.dataset.iosPageId === 'apps';
   const slot = apps
     ? group.querySelector<HTMLButtonElement>('button[data-ios-page-action="add"]')
     : group;
@@ -113,6 +114,12 @@ function readPageTarget(group: HTMLElement | null, pager: HTMLElement | null, se
   if (layer) {
     if (kinds !== 'back' && kinds !== 'close' && !(selected === 'rules' && kinds === 'back,add') &&
         !(selected === 'connections' && kinds === 'collapse')) return;
+  } else if (commandSlot) {
+    const valid = selected === 'nodes' ? group.dataset.iosPageId === 'nodes'
+      : selected === 'rules' && ['dns', 'apps', 'resources'].includes(group.dataset.iosPageId ?? '');
+    if (!valid || kinds !== 'commands') return;
+  } else if (selected === 'home') {
+    if (kinds !== 'routing') return;
   } else if (selected === 'connections') {
     if (kinds !== (pager ? 'previous,next,more' : 'more')) return;
   } else {

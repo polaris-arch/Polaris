@@ -119,6 +119,9 @@
     "clearSystemProxyConfirmDesc": "將移除 Polaris 偵測到的系統代理殘留，依賴該代理的網路連線可能會中斷。"
   },
   "common": {
+    "closeSearch": "關閉搜尋",
+    "expandActions": "展開快捷操作",
+    "collapseActions": "收起快捷操作",
     "cancel": "取消",
     "delete": "刪除",
     "edit": "編輯",
@@ -154,6 +157,7 @@
     "unknown": "未知",
     "bulkImport": "批次匯入",
     "relJustNow": "剛剛",
+    "relMinutesAgo": "{{count}} 分鐘前",
     "relHoursAgo": "{{count}} 小時前",
     "relYesterday": "昨天",
     "relDaysAgo": "{{count}} 天前",
@@ -535,7 +539,6 @@
     "ruleDirect": "直連",
     "ruleProxy": "代理",
     "ruleResourcesMissing": "規則資源缺失，分流規則本次已跳過 · 請到「規則資源」頁下載後重新連線",
-    "runningPrefix": "已運行",
     "searchNodesPlaceholder": "搜尋節點…",
     "nodesMenu": "節點清單",
     "searchTopology": "搜尋網域 / IP / 出口節點",
@@ -578,7 +581,6 @@
     "dohBlockedFallbackHint": "加密 DNS 失敗時，國內網域將改用系統 DNS 解析。",
     "dohBlockedUnprotectedHint": "國內網域可能無法存取，可在 DNS 設定中改用其他 Bootstrap DNS。",
     "stopProxyFailed": "停止代理失敗",
-    "stopped": "已停止",
     "stubProxyStopped": "代理未運行",
     "stubProxyStoppedDesc": "連線後這裡會顯示即時流量走向",
     "switchError": "切換伺服器時發生錯誤",
@@ -1745,7 +1747,6 @@
     "toggleEnabled": "啟用 / 停用",
     "networkProfile": {
       "title": "網路場景",
-      "intro": "網路場景可將流量和 DNS 規則限定在你新增的 Wi-Fi 網路。Wi-Fi 名稱必須完全一致。",
       "add": "新增場景",
       "empty": "尚無網路場景，點「＋」新增",
       "newTitle": "新增網路場景",
@@ -1911,12 +1912,12 @@
     "lanGatewayForwardingUnconfirmed": "無法確認所需的區域網閘道轉送狀態，已拒絕啟動/套用。請檢查閘道設定。未修改主機網路設定",
     "dnsDependencyInvalid": "DNS 伺服器或群組的參照無效或仍被使用。請檢查 DNS 規則、預設 DNS 和群組參照後重試。",
     "iosSessionActive": "系統已有 Polaris VPN 工作階段，但尚未確認其狀態。請稍後再試。",
-    "iosRetirementUnknown": "尚未確認上一次 VPN 連線已結束，目前無法建立新連線。可在「活動」的「日誌」中查看最近記錄。",
+    "iosRetirementUnknown": "尚未確認上一次 VPN 連線已結束，目前無法建立新連線。可在「連線」的「日誌」中查看最近記錄。",
     "iosPreviousOperationUnconfirmed": "上一次 VPN 操作未能確認完成。",
     "iosLegacyRecoveryArmed": "已登記。請重新啟動 iPhone，然後開啟 Polaris 並點「復原連線」。",
     "iosLegacyRecoveryExitUnproven": "無法確認舊 VPN 延伸功能已結束。若已重新啟動，可能是返回 App 太晚。",
     "iosLegacyRecoveryUnavailable": "目前的 VPN 設定不符合復原條件。",
-    "iosStopCleanupFailed": "系統 VPN 已中斷連線，但上一次停止時延伸功能清理失敗，暫時無法復原連線。可在「活動」的「日誌」中查看詳細資訊。",
+    "iosStopCleanupFailed": "系統 VPN 已中斷連線，但上一次停止時延伸功能清理失敗，暫時無法復原連線。可在「連線」的「日誌」中查看詳細資訊。",
     "operationFailed": "操作失敗，請稍後重試",
     "configEditRejected": "本次變更未通過檢查，未儲存。",
     "systemDnsTakeoverFailed": "Linux 系統 DNS 未能接入 Polaris。代理仍在執行，但網域解析可能失敗或繞過 DNS 規則；請檢查 Helper 與 systemd-resolved 後重新連線",
@@ -2469,7 +2470,6 @@
     "speedTestSkippedTsNotReady": "{{count}} 個 Tailscale 節點未納入本次測速（尚未登入就緒，登入後可測）",
     "speedTestSystemInterfaceRequiresHelper": "這些節點需透過已啟動的受管桌面 TUN 主核心測速，或先關閉系統介面再進行臨時測速。",
     "speedTestSkippedSystemInterface": "{{count}} 個節點未測速：請透過已啟動的受管桌面 TUN 主核心測速，或先關閉其系統介面。",
-    "stats": "共 {{total}} · 自建 {{manual}} · 組網 {{mesh}} · 訂閱 {{sub}}",
     "subAutoUpdateActiveHint": "距離上次重新整理達到 {{h}} 小時後，由背景自動補更新本訂閱",
     "subAutoUpdateEvery": "自動 · {{h}}h",
     "subAutoUpdateFail": "訂閱自動更新失敗",
@@ -2511,6 +2511,13 @@
     },
     "testAll": "全部測速",
     "testGroup": "測速",
+    "speedScope": {
+      "label": "測速範圍",
+      "group": "分組",
+      "selection": "目前",
+      "groupAction": "測速目前分組",
+      "selectionAction": "測速目前選取的節點"
+    },
     "testVisible": "測速",
     "testVisibleHint": "測速目前篩選後可見的節點",
     "use": "設為出口",
@@ -2622,6 +2629,7 @@
     "downloadAllFailed": "下載失敗"
   },
   "resources": {
+    "resetShort": "重設",
     "updateInterval": "規則資源更新週期",
     "updateIntervalDesc": "只變更規則資源週期，不變更訂閱設定；0 代表僅手動。",
     "autoUpdateSettings": "自動更新設定",
@@ -2640,7 +2648,6 @@
     "deleteConfirmPlain": "刪除該資源？",
     "deleteConfirmRefd": "正被 {{count}} 項規則引用，刪除後將暫時失效（重新下載後自動恢復）",
     "deleteDone": "資源已刪除",
-    "downloaded": "已下載資源",
     "empty": "暫無已下載資源",
     "loadError": "載入失敗",
     "loading": "載入中…",
@@ -3011,7 +3018,7 @@
     "home": "首頁",
     "nodes": "節點",
     "rules": "分流",
-    "connections": "活動",
+    "connections": "連線",
     "settings": "設定"
   },
   "mobileHome": {
@@ -3046,6 +3053,7 @@
     "checkNow": "檢測",
     "exitIp": "出口 IP",
     "trafficChart": "流量趨勢",
+    "trafficSessionTotal": "本次累計",
     "trafficWindow": "近 60 秒",
     "trafficDownload": "下載",
     "trafficUpload": "上傳",
@@ -3053,12 +3061,8 @@
     "noSamples": "尚無取樣",
     "noNodeSelected": "未選擇節點",
     "noMatchingNode": "沒有符合的節點",
-    "checkedJustNow": "剛剛檢測",
-    "checkedMinutesAgo": "{{n}} 分鐘前檢測",
-    "checkedHoursAgo": "{{n}} 小時前檢測",
     "actionFailed": "操作失敗",
-    "ruleHitsViewAll": "查看全部（{{count}}）",
-    "ruleHitsAll": "全部規則命中"
+    "ruleHitsViewAll": "查看全部（{{count}}）"
   },
   "mobileConnections": {
     "exactRuleFilter": "規則",
@@ -3070,7 +3074,6 @@
     "more": "更多",
     "rowMore": "更多操作",
     "collapseDetails": "收合詳細資料",
-    "clearSearch": "清除搜尋",
     "sourceIP": "來源 IP",
     "addRule": "加入規則",
     "sort": "排序",
@@ -3110,7 +3113,7 @@
     "matchPackageShort": "套件名稱（Android 10+）· 網域 / IP",
     "matchPackageDetail": "Android 10 以上可依套件名稱辨識指定節點與封鎖；直連也可透過系統 VPN 排除此套件。網域 / IP 比對需對應規則資源可用。",
     "seg": {
-      "traffic": "流量",
+      "traffic": "路由",
       "dns": "DNS",
       "apps": "應用",
       "resources": "資源",

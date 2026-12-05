@@ -546,6 +546,10 @@ export function MobileNodesScreen(): ReactElement {
 
   /* 「全部测速」的射程是**全部**节点，不是当前分组里可见的那批 —— 拿可见数去禁用它，
      会在「当前 tab 恰好一个可测节点都没有」时把一个本来有目标的动作锁死。 */
+  const testableGroup = useMemo(
+    () => speedTestableIds(activeGroup && !activeGroup.isAll ? activeGroup.servers : [], speedTestCaps, stagedOnly),
+    [activeGroup, speedTestCaps, stagedOnly],
+  );
   const testableTotal = useMemo(
     () => speedTestableIds(servers, speedTestCaps, stagedOnly).length,
     [servers, speedTestCaps, stagedOnly],
@@ -680,13 +684,6 @@ export function MobileNodesScreen(): ReactElement {
         : activeGroup?.isMesh === true
           ? 'mesh'
           : 'all';
-
-  const countSummary = t('nodes.stats', {
-    total: servers.length,
-    manual: groups.find((g) => g.isManual)?.servers.length ?? 0,
-    mesh: groups.find((g) => g.isMesh === true)?.servers.length ?? 0,
-    sub: servers.filter((s) => s.subscriptionId !== undefined).length,
-  });
 
   /**
    * 「添加」的四条路径（W-01，2026-09-06 全部接通）。
@@ -845,7 +842,6 @@ export function MobileNodesScreen(): ReactElement {
       onChangeView={setPreferredView}
       rows={rows}
       emptyKind={emptyKind}
-      countSummary={countSummary}
       tsExitWarning={tsExitWarning}
       onTsExitAction={onTsExitAction}
       meshTunnelHealth={meshTunnelHealth}
@@ -854,6 +850,15 @@ export function MobileNodesScreen(): ReactElement {
       copyBusy={copyBusy}
       refreshBusy={refreshBusy}
       onTestAll={() => runSpeedTest(speedTestableIds(servers, speedTestCaps, stagedOnly))}
+      testableGroup={testableGroup.length}
+      onTestGroup={() => runSpeedTest(testableGroup)}
+      locateCurrent={actualId && groups.some(group => group.servers.some(server => server.id === actualId))
+        ? () => {
+            setSearch('');
+            setProtoFilter('');
+            setTab(initialNodesTab(groups, actualId));
+          }
+        : undefined}
       onTestVisible={() =>
         runSpeedTest(speedTestableIds(visibleServers, speedTestCaps, stagedOnly))
       }

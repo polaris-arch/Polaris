@@ -251,7 +251,7 @@ const baseProps = (over: Partial<HomeScreenViewProps> = {}): HomeScreenViewProps
     badgeSrc: null,
     result: { status: 'ok' as const },
   })),
-  unlockCheckedLabel: 'mobileHome.checkedJustNow',
+  unlockCheckedLabel: 'common.relJustNow',
   unlockRunning: false,
   unlockDetailId: null,
   onOpenUnlockDetail: () => {},
@@ -446,24 +446,11 @@ describe('① DOM 序 = 重要性序，不许被断点重排', () => {
  * ═════════════════════════════════════════════════════════════════════════ */
 
 describe('② 三档断点内容完全一致（Content parity）', () => {
-  it('A 腿：本屏 TS/TSX 里没有任何断点/量尺标识符（响应式全部归 CSS 容器查询）', () => {
-    const banned = [
-      'matchMedia',
-      'innerWidth',
-      'clientWidth',
-      'getBoundingClientRect',
-      'breakpoint',
-      'compact',
-      'expanded',
-    ];
-    const nonAria = HOME_TEXT.replace(/\baria-expanded\b/g, '');
-    const hit = banned.filter((b) => nonAria.includes(b));
-    expect(
-      hit,
-      '本屏源码里出现了断点/尺寸标识符 —— 一旦 JS 能看见断点，「只在某一档渲染的卡」就有了写法',
-    ).toEqual([]);
+  it('按正文净宽分列，不以设备名称或物理窗宽决定首页结构', () => {
+    expect(HOME_TEXT).toContain('flow.clientWidth');
+    expect(HOME_TEXT).toContain('flow.dataset.homeBook');
+    expect(HOME_TEXT).not.toMatch(/(?:screen\.width|window\.innerWidth|matchMedia)\b/);
   });
-
   it('B 腿：任何 `@container` 块里都没有可见性属性（断点条件的显示/隐藏 ⇒ 红）', () => {
     const offenders = containerBlocks(HOME_CSS).flatMap((b) =>
       declaredProps(b, ['display', 'visibility', 'content-visibility']).map((p) => p),
@@ -876,9 +863,12 @@ describe('⑦ 无源不画：陈旧 / 哨兵 / 隐私 / 空态', () => {
     expect(html).toContain('home.unlockStatus.idle');
   });
 
-  it('三张分析卡共用同一个窗口标签，且卡头的总数就是各部分之和', () => {
-    const html = render();
-    expect((html.match(/connections\.active/g) ?? []).length).toBeGreaterThanOrEqual(2);
+  it('聚合卡不重复显示活跃连接标签，累计流量独立显示发送和接收', () => {
+    const html = render({ trafficTotals: { download: 3_840, upload: 620 } });
+    expect(html).not.toContain('connections.active');
+    expect(html).toContain('mobileHome.trafficSessionTotal');
+    expect(html).toContain('mobileHome.trafficDownload 3.75 KB');
+    expect(html).toContain('mobileHome.trafficUpload 620 B');
   });
 
   /** 渲染出的某颗控件的**开标签**（用来判 `disabled`）。 */
@@ -1208,7 +1198,7 @@ describe('⑨–⑫ 出口控制、检测与规则统计的当前呈现契约', 
       onClose={() => {}} onOpenRuleHit={() => {}} />);
     expect((html.match(/class="h-ringcell"/g) ?? []).length).toBe(35);
     expect(html).toContain('aria-label="rule-34 · 35"');
-    expect(html).toContain('connections.active');
+    expect(html).not.toContain('connections.active');
     expect(html).toContain('class="h-ring p-block"');
     expect(html).toContain('<span class="h-ringpolicy">home.routingBlock</span>');
     expect(html).not.toContain('h-rings"');

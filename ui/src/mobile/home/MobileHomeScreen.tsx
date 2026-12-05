@@ -1,3 +1,4 @@
+import { detectionRelativeTime } from '@/lib/relative-time';
 import { configWriteFeedback } from '@/store/config-write-feedback';
 import { prepareRuleAppend } from '@/lib/use-rule-append';
 import { useQualifiedLatencies } from '../use-qualified-latencies';
@@ -156,11 +157,7 @@ const MOBILE_TAKEOVER: ProxyModeType = 'tun';
 
 /** 「上次检测」的相对时间。分钟级即可 —— 这张卡的时效性预期本就在十分钟量级。 */
 function checkedLabel(t: (k: string, o?: Record<string, unknown>) => string, at: number | null): string | null {
-  if (at === null) return null;
-  const mins = Math.floor((Date.now() - at) / 60_000);
-  if (mins < 1) return t('mobileHome.checkedJustNow');
-  if (mins < 60) return t('mobileHome.checkedMinutesAgo', { n: mins });
-  return t('mobileHome.checkedHoursAgo', { n: Math.floor(mins / 60) });
+  return at === null ? null : detectionRelativeTime(at, t);
 }
 
 export function MobileHomeScreen({ trafficHistory }: { trafficHistory?: RefObject<TrafficBuffer> }): ReactElement {
@@ -1011,6 +1008,10 @@ export function MobileHomeScreen({ trafficHistory }: { trafficHistory?: RefObjec
       onOpenUnlockDetail={setUnlockDetailId}
       onCloseUnlockDetail={() => setUnlockDetailId(null)}
       samples={shownTraffic.samples}
+      trafficTotals={shownTraffic.baseline ? {
+        download: shownTraffic.baseline.down,
+        upload: shownTraffic.baseline.up,
+      } : undefined}
       trafficWindow={shownTraffic.iosSource && {
         endMonotonicMs: shownTraffic.iosSource.nowMonotonicMs,
         awaitingRate: shownTraffic.baseline?.breakBefore === true,

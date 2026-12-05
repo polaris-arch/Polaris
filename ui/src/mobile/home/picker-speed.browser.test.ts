@@ -97,7 +97,7 @@ function App(){
   pickerSubscriptions:[{id:'first',name:'First subscription'}],onUseAsExit:noop,onPickSentinel:noop,blockDisabledReason:null,
   routing:'smart',reverseRouting:false,
   exitRegion:{kind:'flag',code:'hk'},exitFlagSrc:null,exitIsDirect:false,exitProbing:false,onSetRouting:noop,exitIp:null,
-  unlock:[],unlockCheckedLabel:'mobileHome.checkedJustNow',unlockRunning:false,unlockDetailId:null,onOpenUnlockDetail:noop,onCloseUnlockDetail:noop,
+  unlock:[],unlockCheckedLabel:'common.relJustNow',unlockRunning:false,unlockDetailId:null,onOpenUnlockDetail:noop,onCloseUnlockDetail:noop,
   samples:[],composition:[],ruleHits:[],hosts:[],hostsMasked:false,hostQuery:'',onHostQuery:noop,
   ruleSubject:null,ruleSubjectView:'menu',onOpenRuleSubject:noop,onCloseRuleSubject:noop,onRuleSubjectView:noop,onQuickRule:noop,
   newRuleAction:'proxy',onNewRuleAction:noop,newRuleRemarks:'',onNewRuleRemarks:noop,ruleRemarksHint:'home.ruleRemarks',onCreateRule:noop,

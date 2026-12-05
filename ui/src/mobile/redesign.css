@@ -101,7 +101,14 @@
    heading gap contain its extra 6px above and below without crowding content. */
 .h-check-btn { min-height: 44px; margin-block: -6px; padding: 7px 8px; border: 0; background: transparent; color: hsl(var(--flow-hi)); }
 .h-exit-info { margin-bottom: 8px; }
-.h-card[data-home-card='unlock-detection'] .h-cardhead { flex-wrap: wrap; }
+/* Keep the help next to its label and reflow the action group only when it cannot fit. */
+.h-card[data-home-card='unlock-detection'] .h-cardhead { flex-wrap:wrap; gap:0 var(--sp-1); }
+.h-cardtitle-group { display:flex; align-items:center; min-width:0; }
+.h-cardtitle-group .h-cardtitle { flex:0 1 auto; min-width:0; overflow-wrap:anywhere; }
+.h-cardtitle-group .m-info { flex:none; }
+.h-card[data-home-card='unlock-detection'] .h-cardmeta { flex:0 1 auto; }
+.h-card[data-home-card='unlock-detection'] .h-check-time { white-space:nowrap; }
+.h-card[data-home-card='unlock-detection'] .h-check-btn { min-width:var(--tap-min); }
 .h-card[data-home-card='unlock-detection'] .h-cardmeta { min-width: 0; margin-inline-start: auto; cursor: auto; }
 /* Wrapped timestamps need room for the check button's extended hit area. */
 .h-check-meta { display: flex; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: 8px 4px; }
@@ -122,14 +129,9 @@
 .h-stdot.st-blocked::after { content: '×'; }
 .h-stdot.st-blocked { color: hsl(var(--err)); }
 .h-rings {
-  grid-auto-flow: column;
-  grid-auto-columns: minmax(4rem, calc((100% - 12px) / 4));
-  grid-template-columns: none;
+  grid-template-columns:repeat(var(--h-rule-preview-count, 4), minmax(0, 1fr));
   gap: 4px;
   padding: 2px;
-  overflow-x: auto;
-  scroll-snap-type: x proximity;
-  overscroll-behavior-x: contain;
 }
 .h-ringcell {
   justify-content: flex-start;
@@ -137,7 +139,6 @@
   padding: 4px 2px;
   border: 0;
   border-radius: 8px;
-  scroll-snap-align: start;
   background: transparent;
   color: hsl(var(--fg));
   font: inherit;
@@ -155,8 +156,12 @@
 .h-breakdown-all { min-height: 44px; margin-block: -6px; padding: 7px 4px; border: 0; background: transparent; color: hsl(var(--flow-hi)); font: inherit; white-space: normal; cursor: pointer; }
 .h-breakdown-all:focus-visible { outline: 2px solid hsl(var(--ring)); outline-offset: -2px; }
 .h-breakdown-sheet { display: flex; flex-direction: column; overflow: hidden; }
-.h-breakdown-sheet .h-sheethead, .h-breakdown-scope { flex: none; }
-.h-breakdown-scope { margin: 0 0 8px; font-size: .75rem; color: hsl(var(--fg-dim)); }
+.h-breakdown-sheet .h-sheethead { flex:none; border-bottom:1px solid hsl(var(--line)); }
+.h-traffic-totals {
+  display:flex; flex-wrap:wrap; align-items:baseline; gap:var(--sp-1) var(--sp-3);
+  padding-top:var(--sp-2); margin-top:var(--sp-2); border-top:1px solid hsl(var(--line));
+  color:hsl(var(--fg-dim)); font-size:.75rem;
+}
 .h-breakdown-body { min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
 .h-breakdown-body:focus-visible { outline: 2px solid hsl(var(--ring)); outline-offset: -2px; }
 .h-rulehits-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 4rem), 1fr)); gap: 4px; }
@@ -556,4 +561,199 @@
 @media (max-width: 359px) {
   .h-control-panel .h-act { min-width: 48px; }
   .m-form-panel { padding-inline: 12px; }
+}
+
+/* Independent companion to Web navigation. Native hosts retain their own controls. */
+.m-dock > .floating-action-dock:empty { display:none; }
+.m-dock:has(> .floating-action-dock:not(:empty)) {
+  --m-action-gap:var(--sp-2);
+  --m-action-margin:max(var(--sp-4), var(--safe-l), var(--safe-r));
+  --m-bottom-margin:max(var(--safe-l), var(--safe-r), clamp(var(--sp-2), calc((100% - 6 * var(--tap-min) - var(--m-action-gap)) / 2), var(--sp-4)));
+  --m-dock-content-width:min(calc(100% - 2 * var(--m-bottom-margin)), 500px);
+  --m-bottom-action-size:clamp(var(--tap-min), calc(100vw - 2 * var(--m-action-margin) - 5 * var(--tap-min) - var(--m-action-gap)), var(--nav-h));
+}
+:root:not([data-mobile-navigation-rail]) .m-dock:has(> .floating-action-dock:not(:empty)) > .m-nav {
+  width:calc(var(--m-dock-content-width) - var(--m-bottom-action-size) - var(--m-action-gap));
+  margin-inline-start:calc((100% - var(--m-dock-content-width)) / 2) !important;
+  margin-inline-end:0 !important;
+  box-sizing:border-box;
+  border:1px solid var(--material-edge);
+  border-radius:calc(var(--nav-h) / 2);
+  background:var(--material-card);
+  box-shadow:var(--material-card-shadow);
+}
+:root:not([data-mobile-navigation-rail]) .m-dock:has(> .floating-action-dock:not(:empty)) > .m-nav .m-nav-item {
+  min-width:var(--tap-min);
+}
+.m-dock > .floating-action-dock:not(:empty) {
+  position:absolute;
+  inset-inline-end:calc((100% - var(--m-dock-content-width)) / 2);
+  inset-block-end:calc(var(--m-dock-safe-b, var(--safe-b)) + (var(--nav-h) - var(--m-bottom-action-size)) / 2);
+  z-index:32;
+  --action-dock-size:var(--m-bottom-action-size);
+}
+.m-dock .floating-actions-trigger,
+.m-dock .floating-actions > [data-ios-page-actions] > .mc-btn,
+.m-dock .floating-actions > .mr-acts > .mr-btn {
+  border-radius:50%;
+}
+.m-dock .floating-actions-panel {
+  width:min(300px, calc(100vw - 2 * var(--m-action-margin)));
+  box-sizing:border-box;
+}
+.m-dock .floating-actions-panel .mn-head-acts { justify-content:flex-end; }
+.m-dock .floating-actions-panel .mn-toolbar-actions { justify-content:flex-start; flex-wrap:wrap; }
+.m-dock .floating-actions-panel .mn-toolbar { margin:0; padding:0; }
+
+:root:has(.m-screen-viewport [role='dialog'][aria-modal='true']:not([hidden])) .m-dock > .floating-action-dock,
+:root:has(.m-form-layer[role='dialog'][aria-modal='true']) .m-dock > .floating-action-dock {
+  visibility:hidden; pointer-events:none;
+}
+
+.m-dock .floating-actions > [data-ios-page-actions] > .mc-btn {
+  width:var(--action-dock-size); min-height:var(--action-dock-size);
+  border:1px solid var(--material-edge); border-radius:var(--r-md);
+  background:var(--material-float); box-shadow:var(--material-float-shadow);
+}
+.m-dock .floating-actions-panel > .mr-acts { display:flex; justify-content:center; gap:var(--sp-2); }
+.m-dock .floating-actions > .mr-acts > .mr-btn {
+  width:var(--action-dock-size); min-height:var(--action-dock-size);
+  border:1px solid var(--material-edge); border-radius:var(--r-md);
+  background:var(--material-float); box-shadow:var(--material-float-shadow); color:hsl(var(--fg));
+}
+.m-dock .floating-actions-panel > .h-routing { display:grid; }
+.m-dock .floating-actions-panel .h-route-option {
+  border:1px solid var(--material-edge); border-radius:var(--r-sm);
+  background:var(--material-card); color:hsl(var(--fg));
+}
+.m-dock .floating-actions-panel .h-route-option[aria-pressed='true'] {
+  color:hsl(var(--flow-hi)); background:hsl(var(--flow-weak));
+}
+.rc-floating-actions > .rc-action {
+  display:flex; align-items:center; justify-content:center; gap:var(--sp-1);
+  min-height:var(--tap-min); padding:4px 6px;
+  color:hsl(var(--fg)); background:var(--material-card); border:1px solid var(--material-edge);
+  border-radius:var(--r-sm); font:inherit; cursor:pointer;
+}
+.rc-floating-actions > .rc-action svg { width:16px; height:16px; flex:none; }
+.rc-floating-actions > .rc-action:disabled { color:hsl(var(--fg-disabled)); cursor:default; }
+.rc-floating-actions > .rc-action.confirming { color:hsl(var(--err)); border-color:hsl(var(--err)); }
+
+/* A measured rail companion reserves space only within the rail, never a row in the content. */
+:root[data-mobile-os='android'][data-mobile-navigation-rail] .m-dock:has(> .floating-action-dock:not(:empty)) > .m-nav {
+  padding-bottom:calc(var(--safe-b) + var(--tap-min) + 2 * var(--m-action-gap));
+  background:transparent;
+  border:0;
+}
+:root[data-mobile-os='android'][data-mobile-navigation-rail] .m-dock:has(> .floating-action-dock:not(:empty)) .m-nav-tabs {
+  display:flex;
+  flex-direction:column;
+  margin:auto var(--sp-1);
+  padding:2px;
+  border-radius:calc(var(--m-navigation-rail-width) / 2);
+  background:hsl(var(--surface));
+  box-shadow:inset 0 0 0 1px hsl(var(--line));
+}
+:root[data-mobile-os='android'][data-mobile-navigation-rail] .m-dock[data-action-rail-low]:has(> .floating-action-dock:not(:empty)) .m-nav-tabs {
+  margin-bottom:0;
+}
+:root[data-mobile-os='android'][data-mobile-navigation-rail] .m-dock:has(> .floating-action-dock:not(:empty)) .m-nav-item {
+  min-height:var(--tap-min);
+  gap:0;
+}
+:root[data-mobile-os='android'][data-mobile-navigation-rail] .m-dock:has(> .floating-action-dock:not(:empty)) .m-nav-item[aria-current='page'] {
+  background:none;
+}
+:root[data-mobile-os='android'][data-mobile-navigation-rail] .m-dock:has(> .floating-action-dock:not(:empty)) .m-nav-item[aria-current='page']::before {
+  content:"";
+  width:3px;
+  height:20px;
+  border-radius:3px;
+}
+:root[data-mobile-os='android'][data-mobile-navigation-rail='left'] .m-dock:has(> .floating-action-dock:not(:empty)) .m-nav-item[aria-current='page']::before {
+  left:1px;
+  right:auto;
+}
+:root[data-mobile-os='android'][data-mobile-navigation-rail='right'] .m-dock:has(> .floating-action-dock:not(:empty)) .m-nav-item[aria-current='page']::before {
+  right:1px;
+  left:auto;
+}
+:root[data-mobile-os='android'][data-mobile-navigation-rail] .m-dock > .floating-action-dock:not(:empty) {
+  position:fixed;
+  inset:auto;
+  left:var(--m-rail-action-x, -100px);
+  top:var(--m-rail-action-y, -100px);
+  --action-dock-size:var(--tap-min);
+}
+:root[data-mobile-os='android'][data-mobile-navigation-rail] .m-dock .floating-actions-panel {
+  inset:auto;
+  bottom:0;
+  width:var(--m-rail-panel-width, 240px);
+  min-width:0;
+  max-height:var(--m-rail-panel-height, 240px);
+  overflow:auto;
+  overscroll-behavior:contain;
+}
+:root[data-mobile-os='android'][data-mobile-navigation-rail='left'] .m-dock .floating-actions-panel {
+  left:calc(100% + 2 * var(--m-action-gap));
+}
+:root[data-mobile-os='android'][data-mobile-navigation-rail='right'] .m-dock .floating-actions-panel {
+  right:calc(100% + 2 * var(--m-action-gap));
+}
+
+/* A visible Android lower pane can host the controls without shortening the upper content. */
+:root[data-mobile-os='android'][data-fold-posture='tabletop'] .m-dock[data-action-lower-dock] {
+  position:fixed;
+  left:var(--m-vv-left, 0px);
+  bottom:calc(100% - var(--m-vv-top, 0px) - var(--m-vv-height, 100%));
+  width:var(--m-vv-width, 100%);
+  box-sizing:border-box;
+  background:transparent;
+  border:0;
+}
+:root[data-mobile-os='android'][data-fold-posture='tabletop'] .m-dock[data-action-lower-dock] > .m-nav {
+  background:var(--material-card);
+  border-radius:calc(var(--nav-h) / 2);
+  box-shadow:inset 0 0 0 1px hsl(var(--line));
+}
+:root[data-mobile-os='android'][data-fold-posture='tabletop'] .m-dock[data-action-lower-dock]:not(:has(> .floating-action-dock:not(:empty))) > .m-nav {
+  width:min(520px, calc(100% - 2 * var(--sp-3)));
+  margin-inline:auto;
+}
+:root[data-mobile-os='android'][data-fold-posture='tabletop'] .m-dock[data-action-lower-dock] .floating-actions-panel {
+  min-height:0;
+  max-height:calc(var(--m-action-lower-height) - var(--nav-h) - var(--sp-2));
+  overflow:auto;
+  overscroll-behavior:contain;
+}
+
+/* The native routing command is only a bridge target. No replicated button or bar is painted. */
+.h-native-routing-bridge { display:none; }
+.h-screen:is([data-native-routing-sheet], :has(> .h-native-routing-bridge[data-ios-page-action-native])) [data-home-card='mode-chips'] :is(.h-routing, .h-cardhead) { display:none; }
+.h-screen:is([data-native-routing-sheet], :has(> .h-native-routing-bridge[data-ios-page-action-native])) [data-home-card='mode-chips']:not(:has(.h-revrow, [data-write-error])) { display:none; }
+
+/* A UIKit command controls this panel; there is no second visible Web launcher. */
+.m-native-commands-bridge { display:none; }
+.m-native-commands-panel {
+  position:fixed; z-index:19;
+  inset:auto var(--sp-3) var(--sp-3) auto;
+  width:min(300px, calc(100% - 2 * var(--sp-3)));
+  max-height:calc(100% - 2 * var(--sp-3));
+  overflow:auto; overscroll-behavior:contain;
+}
+:root[data-ios-vertical-bar-side='left'] .m-native-commands-panel { left:var(--sp-3); right:auto; }
+.mn-top:has(.m-native-commands-bridge[data-ios-page-action-native]) .mn-inline-actions { display:none; }
+.m-native-commands-panel .mn-toolbar-actions { flex-wrap:wrap; }
+.rc-inline-maintenance { display:contents; }
+.rc-toolbar:has(.m-native-commands-bridge[data-ios-page-action-native]) .rc-inline-maintenance { display:none; }
+.m-native-commands-panel .rc-floating-actions { width:100%; }
+
+/* The root header no longer keeps a blank slot when tools live in the dock. */
+.mr-top > .mr-head { min-height:0; }
+
+/* Mobile does not load the desktop utility stylesheet. */
+.m-sr-only {
+  position:absolute;
+  width:1px; height:1px;
+  overflow:hidden; clip-path:inset(50%); white-space:nowrap;
 }

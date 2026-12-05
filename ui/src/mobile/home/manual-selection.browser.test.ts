@@ -279,7 +279,7 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile explicit manua
       await page.goto(`${origin}/__manual?screen=home&intent=manual&iosRecovery`);
       const connect = page.locator('[data-write-control="connect"]');
       const remove = page.getByRole('button', { name: '移除 VPN 配置', exact: true });
-      const warning = page.locator('[data-write-error="connect"]').filter({ hasText: '可在「活动」的「日志」中' });
+      const warning = page.locator('[data-write-error="connect"]').filter({ hasText: '可在「连接」的「日志」中' });
       await remove.waitFor();
       expect(await connect.getAttribute('aria-label')).toBe('恢复连接');
       await connect.click();

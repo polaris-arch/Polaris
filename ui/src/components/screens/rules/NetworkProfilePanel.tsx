@@ -1,3 +1,4 @@
+import { FloatingActions } from '@/shared/FloatingActions';
 /* Desktop network profiles and their existing edit dialog. */
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -189,18 +190,15 @@ export default function NetworkProfilesScreen() {
   const title = t('rules.networkProfile.title');
   return (
     <section className="screen">
-      <div className="phead">
-        <div>
-          <h1>{title} <InfoIcon tip={t('rules.networkProfile.intro')} triggerLabel={t('common.viewDetails', { title })} /></h1>
-        </div>
-        <div className="acts">
-          <button type="button" className="btn flow" disabled={!config || loading || !!error}
-            onClick={() => open({ kind: 'network-profile' })}>
-              <PlusIcon />
-              <span>{t('common.add')}</span>
-          </button>
-        </div>
-      </div>
+      <h1 className="sr-only">{title}</h1>
+      <FloatingActions direct={
+        <button type="button" className="floating-actions-trigger"
+          aria-label={t('rules.networkProfile.add')} disabled={!config || loading || !!error}
+          onClick={() => open({ kind: 'network-profile' })}>
+            <PlusIcon />
+        </button>
+      } />
+
       {loading ? (
         <div className="dns-workspace-loading"><Spinner /></div>
       ) : error || !config ? (

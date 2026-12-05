@@ -250,9 +250,9 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('all rule hits in real
     expect(await card.locator('.h-outbound-segment').count()).toBe(4);
     await trigger.click(); await sheet.waitFor();
     expect(await body.locator('li').count()).toBe(17);
-    for (const [tag, bytes, share] of [['Proxy', '50 B', '50%'], ['Direct', '30 B', '30%'], ['Tailnet', '5 B', '5%'], ['Block', '0 B', '0%']]) {
+    for (const [tag, share] of [['Proxy', '50%'], ['Direct', '30%'], ['Tailnet', '5%'], ['Block', '0%']]) {
       const row = body.locator('li').filter({ has: page.getByText(tag, { exact: true }) });
-      expect(await row.locator('.h-legendval').innerText()).toBe(bytes+' '+share);
+      expect(await row.locator('.h-legendval').innerText()).toBe(share);
     }
     await body.focus(); await page.keyboard.press('End');
     await page.waitForFunction(()=>document.querySelector('.h-outbounds-body')!.scrollTop>0);

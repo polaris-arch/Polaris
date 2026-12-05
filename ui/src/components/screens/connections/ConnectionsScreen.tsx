@@ -1,3 +1,4 @@
+import { FloatingActions } from '@/shared/FloatingActions';
 /**
  * Connections 屏（逐元素复现原型 polaris-prototype.html #s-connections L2000-2040 +
  * 动态行模板 renderConn/renderTopN L5037-5047/3765-3771，rebuild-plan B3）。
@@ -827,11 +828,7 @@ export function ConnectionsScreen() {
 
   return (
     <section className="screen" id="s-connections" hidden={false}>
-      <div className="phead">
-        <div>
-          <h1>{t('connections.pageTitle')}</h1>
-        </div>
-      </div>
+      <h1 className="sr-only">{t('connections.pageTitle')}</h1>
 
       <div className="conn-toolbar">
         {/* 三个视图对应三种真实生命周期；列表页切走即卸载 DOM 与退订。 */}
@@ -873,10 +870,11 @@ export function ConnectionsScreen() {
           `#conn-close-filtered` 的显隐由活动视图统一控制，
           留着是同一条件的两处副本）。
 
-          搜索词与暂停态**不随隐藏清空**，判据见 `search`/`paused` 声明处。
+          收起操作区时清除隐藏的搜索条件；暂停状态不受影响。
         */}
         {(view === 'active' || view === 'closed') && (
-          <>
+          <FloatingActions key={view} onCollapse={() => setSearch('')}>
+            <div className="floating-action-grid connection-page-actions">
             {/* 搜索 */}
             <label className="input" style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '0 11px', cursor: 'text' }}>
               <svg viewBox="0 0 24 24" width="15" fill="none" stroke="currentColor" strokeWidth="1.8" style={{ color: 'hsl(var(--fg-faint))', flex: 'none' }}>
@@ -965,7 +963,8 @@ export function ConnectionsScreen() {
                 </span>
               </button>
             )}
-          </>
+            </div>
+          </FloatingActions>
         )}
         {view !== 'top' && tableNavigation.overflow && (
           <div className="conn-horizontal-nav">

@@ -1,3 +1,4 @@
+import { FloatingActions } from '@/shared/FloatingActions';
 import { configWriteFeedback } from '@/store/config-write-feedback';
 import type { AutoSelectTarget } from '@/contracts/auto-select';
 import { autoSelectChoice, autoSelectTargetLabel } from '@/domain/auto-select-choice';
@@ -346,7 +347,7 @@ export function AppPolicyScreen() {
       <div className="phead">
         <div className="ph-title">
           {/* 「实验性」徽章已移除（陈先生 2026-07-29 裁定）：该面已随本轮真机验证转入正式功能面。 */}
-          <h1>{t('sidebar.appPolicy')}</h1>
+          <h1 className="sr-only">{t('sidebar.appPolicy')}</h1>
           <span id="ap-wfp-note">
             <InfoIcon
               tip={t('appPolicy.wfpNote')}
@@ -379,7 +380,8 @@ export function AppPolicyScreen() {
             </span>
           </div>
         </div>
-        <div className="acts">
+        <FloatingActions>
+          <div className="floating-action-grid">
           <button
             type="button"
             className={cn('swt', enabled && 'on')}
@@ -417,7 +419,7 @@ export function AppPolicyScreen() {
           />
           <button
             type="button"
-            className="btn flow"
+            className="btn ghost"
             aria-label={t('appPolicy.addCustom')}
             onClick={() => openDialog({ kind: 'app-add' })}
           >
@@ -427,6 +429,7 @@ export function AppPolicyScreen() {
             <span>{t('common.add')}</span>
           </button>
         </div>
+        </FloatingActions>
       </div>
 
       {/* 内置预设表拉取失败：诚实提示而非静默空墙（空墙会让用户以为"没有应用可选"）。

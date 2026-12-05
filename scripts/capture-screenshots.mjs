@@ -29,7 +29,7 @@ import { createRequire } from 'node:module';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const DIST = join(ROOT, 'ui/dist');
-const OUT = join(ROOT, 'docs/screenshots');
+const OUT = process.env.POLARIS_SCREENSHOT_OUT ? resolve(process.env.POLARIS_SCREENSHOT_OUT) : join(ROOT, 'docs/screenshots');
 const PORT = 4731;
 
 // playwright 是 `ui/` 的 devDep，本脚本在仓根跑 ⇒ ESM 解析不到。从 ui 的 node_modules 显式解析，
@@ -47,6 +47,27 @@ const MIME = {
   '.woff2': 'font/woff2',
 };
 
+const CAPTURE_TIME = Date.now();
+const DEMO_CONNECTIONS = [
+  ['docs.example.com', 'direct', 'reference-docs', 6_024_520],
+  ['media.example.net', '香港 · 01', 'media-library', 32_883_114],
+  ['updates.example.org', 'direct', 'reference-docs', 2_335_904],
+  ['cdn.example.net', '香港 · 01', 'media-library', 13_235_776],
+].map(([host, outbound, ruleId, download], index) => ({
+  id: `demo-${index}`, chains: [outbound], rule: 'domainSuffix', ruleId,
+  metadata: { host, network: 'tcp', destinationPort: '443' },
+  download, upload: Math.round(download / (20 + index * 4)),
+  start: new Date(CAPTURE_TIME - (index + 1) * 12_000).toISOString(),
+}));
+const DEMO_AGGREGATE = {
+  total: DEMO_CONNECTIONS.length, at: CAPTURE_TIME,
+  hosts: DEMO_CONNECTIONS.map(row => ({
+    name: row.metadata.host, count: 1, recent: false,
+    flows: [{ outbound: row.chains[0], count: 1 }],
+  })),
+  outbounds: ['direct', '香港 · 01'].map(name => ({ name, count: 2 })),
+};
+
 /** 桩数据：只覆盖「让界面有内容」所需的命令。 */
 const STUB = {
   config_get: {
@@ -60,29 +81,45 @@ const STUB = {
     proxyMode: 'smart',
     proxyModeType: 'tun',
     tunConfig: { mtu: 9000, autoRoute: true, strictRoute: false },
-    customRules: [],
+    customRules: [
+      { id: 'reference-docs', type: 'domainSuffix', values: ['example.com', 'example.org'], action: 'direct', enabled: true },
+      { id: 'media-library', type: 'domainSuffix', values: ['example.net'], action: 'proxy', enabled: true },
+    ],
     appRules: [],
     autoStart: false,
     autoConnect: false,
     mixedPort: 7890,
     dnsConfig: { enableFakeIp: true },
     language: 'zh-CN',
-    theme: 'dark',
+    uiTheme: process.env.POLARIS_SCREENSHOT_THEME === 'light' ? 'light' : 'dark',
   },
-  proxy_get_status: { running: true, mode: 'smart', uptimeMs: 4_512_000 },
+  proxy_get_status: { running: true, actualServerId: 's1', mainGeneration: 1, startTime: Date.now() - 4_512_000 },
+  server_identity_conflicts: { version: 'screenshot-fixture', groups: [] },
+  unlock_get: {
+    checkedAt: Date.now() - 4 * 60_000,
+    egress: { ip: '203.0.113.24', region: 'HK' },
+    results: {
+      chatgpt: { status: 'ok', region: 'HK' }, claude: { status: 'restricted' },
+      gemini: { status: 'ok', region: 'HK' }, netflix: { status: 'partial', region: 'HK' },
+      disney: { status: 'ok', region: 'HK' }, spotify: { status: 'ok', region: 'HK' },
+    },
+  },
   config_get_privacy_mode: false,
   system_proxy_get_status: { enabled: false },
+  stats_project_topology: DEMO_AGGREGATE,
   app_get_version: '1.0.0',
 };
 
-// nav 用**可见文案**定位（侧栏是 `<button class="nav-item"><span>{译文}</span></button>`，
-// 没有 data-screen 之类的测试锚点）。文案取 zh-CN 的 `sidebar.*`。
+const labels = require_('./src/i18n/locales/zh-CN.json');
 const SHOTS = [
-  { name: 'home', nav: null },
-  { name: 'nodes', nav: '节点' },
-  { name: 'rules', nav: '规则' },
-  { name: 'connections', nav: '连接' },
-  { name: 'settings', nav: '设置' },
+  { name: 'home', content: '#s-home' },
+  { name: 'nodes', nav: labels.sidebar.server, content: '#s-nodes', actions: true },
+  { name: 'rules', nav: labels.sidebar.rules, content: '#s-rules' },
+  { name: 'connections', nav: labels.sidebar.connections, content: '#s-connections' },
+  { name: 'settings', nav: labels.sidebar.settings, content: '.settings-phead' },
+  { name: 'mobile-home', mobile: true, content: '[data-home-card="unlock-detection"]' },
+  { name: 'mobile-nodes', mobile: true, nav: labels.mobileNav.nodes, content: '.mn', actions: true },
+  { name: 'mobile-rules', mobile: true, nav: labels.mobileNav.rules, content: '.mr-screen' },
 ];
 
 export async function screenshotFile(dist, rawUrl) {
@@ -120,13 +157,42 @@ export function serve(dist = DIST, port = PORT) {
   });
 }
 
-const initScript = (stub) => `
+const initScript = (stub, mobile) => `
+  window.__TAURI_OS_PLUGIN_INTERNALS__ = { platform: ${JSON.stringify(mobile ? 'android' : 'linux')} };
+  const demo = ${JSON.stringify(stub)};
+  const events = new Map();
+  const emit = (event, payload) => {
+    const handler = events.get(event);
+    if (handler !== undefined) window[handler]?.({ event, id: handler, payload });
+  };
   window.__TAURI_INTERNALS__ = {
-    invoke: (cmd) => Promise.resolve(
-      Object.prototype.hasOwnProperty.call(${JSON.stringify(stub)}, cmd)
-        ? { success: true, data: ${JSON.stringify(stub)}[cmd] }
-        : { success: true, data: undefined }
-    ),
+    invoke: async (cmd, args = {}) => {
+      if (cmd === 'plugin:event|listen') {
+        events.set(args.event, args.handler);
+        return args.handler;
+      }
+      if (cmd === 'plugin:event|unlisten') { events.delete(args.event); return; }
+      if (cmd === 'stats_subscribe') {
+        setTimeout(() => {
+          if (args.topic === 'detail') emit('event:connectionsDetail', ${JSON.stringify({
+            generation: 1, sequence: 1, reset: true, connections: DEMO_CONNECTIONS, at: CAPTURE_TIME,
+          })});
+          if (args.topic === 'aggregate') emit('event:connectionsAggregate', demo.stats_project_topology);
+          if (args.topic === 'stats') {
+            const rates = [118000, 408000, 332000, 960000, 624000, 328000, 542000, 980000, 545000, 428000, 189000, 311000];
+            let totalUpload = 7810000, totalDownload = 68012000;
+            for (let i = 0; i < rates.length; i++) {
+              const downloadSpeed = rates[i], uploadSpeed = Math.round(downloadSpeed / (7 + i % 3));
+              totalUpload += uploadSpeed;
+              totalDownload += downloadSpeed;
+              emit('event:statsUpdated', { uploadSpeed, downloadSpeed, totalUpload, totalDownload,
+                activeConnections: 4, trafficSample: { generation: 1, monotonicMs: 60000 + i * 1000, reprime: i === 0 } });
+            }
+          }
+        }, 0);
+      }
+      return { success: true, data: demo[cmd] };
+    },
     transformCallback: (cb) => { const id = Math.random(); window[id] = cb; return id; },
   };
   window.__TAURI_EVENT_PLUGIN_INTERNALS__ = { unregisterListener: () => Promise.resolve() };
@@ -142,29 +208,35 @@ async function main() {
   const shots = want.length ? SHOTS.filter((s) => want.includes(s.name)) : SHOTS;
   await mkdir(OUT, { recursive: true });
   const server = await serve();
-  const browser = await chromium.launch({ executablePath: '/usr/bin/google-chrome' });
-  const page = await browser.newPage({ viewport: { width: 1120, height: 680 }, deviceScaleFactor: 2 });
-  await page.addInitScript(initScript(STUB));
+  const executablePath = process.env.POLARIS_TEST_CHROMIUM_PATH || '/usr/bin/google-chrome';
+  const browser = await chromium.launch({ executablePath });
+  const desktop = await browser.newPage({ viewport: { width: 1120, height: 680 }, deviceScaleFactor: 2 });
+  const mobile = await browser.newPage({ viewport: { width: 390, height: 780 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true });
+  for (const page of [desktop, mobile]) {
+    await page.addInitScript(initScript(STUB, page === mobile));
+    await page.addInitScript(() => localStorage.setItem('polaris.language', 'zh-CN'));
+  }
 
   let failed = 0;
   // 「截到了但都是同一屏」比空白更隐蔽：文件非空、尺寸正常，肉眼不看就发现不了。
   // 按内容哈希去重，撞了即红。
   const seen = new Map();
   for (const shot of shots) {
-    await page.goto(`http://127.0.0.1:${PORT}/`, { waitUntil: 'networkidle' });
+    const page = shot.mobile ? mobile : desktop;
+    await page.goto(`http://127.0.0.1:${PORT}/${shot.mobile ? 'mobile.html' : ''}`, { waitUntil: 'networkidle' });
     if (shot.nav) {
-      // 点真实导航项而不是改 store：store 没有全局出口，且点击这条路顺带证明壳是活的。
-      const item = page.locator(`nav[aria-label="Primary"] button.nav-item`, { hasText: shot.nav }).first();
-      if (!(await item.count())) {
-        console.error(`  ✗ 找不到导航项「${shot.nav}」—— 截出来会是上一屏，等于假截图`);
-        failed++;
-        continue;
-      }
-      await item.click();
+      const nav = page.locator(shot.mobile ? '.m-nav' : '.side');
+      await nav.getByRole('button', { name: shot.nav, exact: true }).click();
     }
-    await page.waitForTimeout(900);
+    await page.locator(shot.content).first().waitFor({ state: 'visible' });
+    if (shot.actions) {
+      const launcher = page.locator('.floating-actions-trigger');
+      await launcher.click();
+      await page.locator('.floating-actions-panel[data-expanded="true"]').waitFor({ state: 'visible' });
+    }
+    await page.evaluate(() => document.fonts.ready);
     const file = join(OUT, `${shot.name}.png`);
-    await page.screenshot({ path: file });
+    await page.screenshot({ path: file, animations: 'disabled' });
     // 空白页自曝：全白/全黑的 PNG 压缩后极小，比「截到了但没内容」更该当场发现。
     const { size } = await import('node:fs').then((m) => m.promises.stat(file));
     if (size < 12_000) {

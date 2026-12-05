@@ -1009,16 +1009,15 @@ const CONTAINER_MIN = TAURI_MIN_WIDTH - sideW;
 
 const screenPadX = padX(resolveSp(dupAgreed('.screen', 'padding')));
 const cardBorderX = px(dupAgreed('.card', 'border-left-width')) * 2;
-const connCardPadX = padX(resolveSp(dupAgreed('.conn-card', 'padding')));
+const connCardPadX = padX(resolveSp(dupAgreed('.cc-col', 'padding')));
+const connCardGap = px(resolveSp(dupAgreed('.cc-cols', 'column-gap')));
 /** `.cc-cols` 两条 fr 轨道中的右列占比。 */
 const CC_RIGHT_SHARE = (() => {
   const v = dupAgreed('.cc-cols', 'grid-template-columns');
   const fr = [...v.matchAll(/([\d.]+)fr/g)].map((m) => parseFloat(m[1]));
   if (fr.length !== 2) throw new Error(`.cc-cols 不再是两条 fr 轨道：\`${v}\` —— 右列占比得重新推`);
-  if (px(dupAgreed('.cc-cols', 'column-gap')) !== 0) throw new Error('.cc-cols 有了 gap —— 右列宽算式要加一项');
   return fr[1] / (fr[0] + fr[1]);
 })();
-const ccRightPadLeft = px(resolveSp(dupAgreed('.cc-col.right', 'padding-left')));
 const segPadX = padX(dupAgreed('.seg2', 'padding'));
 const segBorderX = px(dupAgreed('.seg2', 'border-left-width')) * 2;
 const segGap = px(dupAgreed('.seg2', 'column-gap'));
@@ -1027,7 +1026,7 @@ const segBtnFont = px(dupAgreed('.seg2 button', 'font-size'));
 
 /** 容器宽 → `.seg2` 轨道外宽（`*{box-sizing:border-box}` ⇒ padding/border 都吃在各自宽度内）。 */
 const trackFromContainer = (c: number) =>
-  (c - screenPadX - cardBorderX - connCardPadX) * CC_RIGHT_SHARE - ccRightPadLeft;
+  (c - screenPadX - connCardGap) * CC_RIGHT_SHARE - cardBorderX - connCardPadX;
 /** 一组 n 档横排所需的轨道外宽 = Σ(文字 + 按钮内边距) + 档间 gap + 轨道 padding/border。 */
 const trackNeededFor = (labels: string[]) =>
   labels.reduce((t, s) => t + textPx(s, { fontSize: segBtnFont }) + homeSegBtnPadX, 0) +
@@ -2320,7 +2319,7 @@ const MN_PILL_AVAIL = MN_ROW_MAIN - mnPillPadX - mnPillBorderX;
 
 /** 页头是图标按钮，其译文只提供可访问名称。 */
 const mnHeadActionLabels = () => grepAll(
-  segment(nodesView(), 'className="mn-head-acts"', '</header>', '页头动作簇'),
+  segment(nodesView(), 'const allSpeedAction', 'const toolbarActions', '节点主操作'),
   /(?:aria-label|label)=\{t\('([\w.]+)'\)\}/g,
   '页头图标的可访问名称',
 ).map((match) => match[1]);
@@ -2354,12 +2353,12 @@ describe('S14 移动端「节点」屏（compact 390px 参考视口，五语种�
   const PILL_SELS = ['.mn-pill'];
 
   it('几何链必须从 CSS 现场解出（这些数变了，下面的行数预算全部要重推）', () => {
-    // 标题和动作同排，统计独立占满下一行。
+    // 窄窗口内联回退保留动作；分组 Tab 不再重复上一行统计。
     expect(
       decl(NODES_CSS, '.mn-head', 'display'),
-      '`.mn-head` 的两行网格失效，统计又会与动作争宽',
+      '内联回退动作失去网格',
     ).toBe('grid');
-    expect(decl(NODES_CSS, '.mn-count', 'grid-column')).toBe('1 / -1');
+    expect(nodesView()).not.toContain('className="mn-count"');
     // 横向仍继承外壳标量，纵向收紧以便同屏显示更多节点。
     expect(decl(NODES_CSS, '.mn', 'column-gap'), '.mn 不再继承外壳的 --section-gap').toBe('var(--section-gap)');
     expect(decl(NODES_CSS, '.mn-row.cur', 'border-left-width')).toBe('3px');
@@ -2372,11 +2371,12 @@ describe('S14 移动端「节点」屏（compact 390px 参考视口，五语种�
     const head = mnHeadActionLabels();
     const batch = mnBatchKeys();
     const pills = mnPillKeys();
-    expect(head, '页头的全部测速和添加必须提供独立的可访问名称').toEqual([
+    expect(head, '节点主操作与测速分组必须提供独立的可访问名称').toEqual([
       'nodes.testAll',
       'nodes.add',
+      'nodes.speedScope.label',
     ]);
-    for (const key of head)
+    for (const key of [...head, 'nodes.speedScope.groupAction', 'nodes.speedScope.selectionAction', 'nodes.speedScope.group', 'nodes.speedScope.selection'])
       for (const loc of LOCALES)
         expect(DICT[loc][key]?.trim(), `${loc} 缺少可访问名称 ${key}`).toBeTruthy();
     expect(batch, '批量条的文案变了 —— 轨道预算要重推').toEqual([
@@ -3133,7 +3133,7 @@ describe('⑩ 网络场景面板 / 规则弹窗「生效网络」（五语种）
   const LABELS_ENTRY = ['name', 'ssids'].map((k) => NP + k);
   const LABEL_RULE = NP + 'ruleField';
   const SWT_LABEL = NP + 'enabled';
-  const CARD_SUB = ['intro', 'ssidMissing', 'reasonProfileInvalid'].map((k) => NP + k);
+  const CARD_SUB = ['ssidMissing', 'reasonProfileInvalid'].map((k) => NP + k);
   const ERR_LINE = ['errName', 'errNoCriteria', 'errSsid', 'deleteRefsWarn'].map((k) => NP + k);
   const TIPS = ['ssidsHint', 'enabledHint', 'ruleFieldHint'].map((k) => NP + k);
   // N4 命中态行（`.card-sub.np-match`：7px 圆点 + 6px gap + 文案）。

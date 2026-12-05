@@ -22,26 +22,22 @@ function markup(routing: RegionRoutingConfig): string {
 
 /** 取地区分流卡标题旁的说明。 */
 function tipKeyOf(routing: RegionRoutingConfig): string | undefined {
-  return markup(routing).match(/class="card-h"[^>]*>[^<]*<button[^>]*data-tip="([^"]+)"/)?.[1];
+  return markup(routing).match(/class="card-h card-h-info"[^>]*>[^<]*<button[^>]*data-tip="([^"]+)"/)?.[1];
 }
 
 describe('GeoCard 说明文案', () => {
   it('正向 → 正向语义文案', () => {
-    expect(tipKeyOf({ enabled: true, region: 'cn', reverse: false })).toBe(
-      'rules.regionRoutingSub'
-    );
+    expect(tipKeyOf({ enabled: true, region: 'cn', reverse: false })).toEqual(['rules.regionRoutingSub', 'rules.routingPriority', 'rules.priorityTip'].join('\n\n'));
   });
 
   it('reverse=true → 切换到反向语义文案', () => {
-    expect(tipKeyOf({ enabled: true, region: 'cn', reverse: true })).toBe(
-      'rules.regionRoutingSubReverse'
-    );
+    expect(tipKeyOf({ enabled: true, region: 'cn', reverse: true })).toEqual(['rules.regionRoutingSubReverse', 'rules.routingPriority', 'rules.priorityTip'].join('\n\n'));
   });
 
   it('说明放在帮助按钮中，不占卡片正文', () => {
     const html = markup({ enabled: true, region: 'cn', reverse: false });
     expect(html).toMatch(/<button[^>]*data-tip="rules.backHomeTip"[^>]*data-tip-activate/);
-    expect(html.replace(/<[^>]*>/g, '')).not.toMatch(/rules\.(backHomeTip|regionRoutingSub)/);
+    expect(html.replace(/<[^>]*>/g, '')).not.toMatch(/rules\.(backHomeTip|regionRoutingSub|routingPriority|priorityTip)/);
   });
 });
 

@@ -45,34 +45,21 @@ const SPEEDTEST = code(SPEEDTEST_RAW);
 const CARD = code(CARD_RAW);
 const GRID = code(GRID_RAW);
 
-/** 取顶层 `const <name> = useCallback(` 到其收尾 `);`（列 2 缩进）为止的函数体（同 speed-testable-ids.test.ts）。 */
-function callbackBody(src: string, name: string): string {
-  const anchor = `const ${name} = useCallback(`;
-  const start = src.indexOf(anchor);
-  expect(start, `锚点消失，守卫已失去判据: ${anchor}`).toBeGreaterThan(-1);
-  const rest = src.slice(start);
-  const end = rest.indexOf('\n  );');
-  expect(end, `找不到 ${name} 的 useCallback 收尾`).toBeGreaterThan(-1);
-  return rest.slice(0, end);
-}
-
-describe('T1：三个测速入口共用 isSpeedTestable 口径（候选集不同、过滤线只有一条）', () => {
-  it('页头「全部测速」= 全量 servers 过 speedTestableIds（不得退回无参 speedTest()）', () => {
-    const body = callbackBody(SPEEDTEST, 'testAll');
-    expect(body, '页头腿必须自己给出 id 集，且与首页圆钮同口径').toContain('speedTestableIds(servers');
-    // 这正是被指控的那行原文形态：不传 id 集 = 由后端决定测谁 = 与首页不同义。
-    expect(SPEEDTEST, '不得退回 api.server.speedTest()（无参全量）').not.toMatch(
-      /api\.server\.speedTest\(\s*\)/
-    );
+describe('T1：全量、分组和选中节点沿用同一测速能力判定', () => {
+  it('「全部」明确传入已过滤的全量 ID，不交给后端推断范围', () => {
+    expect(SPEEDTEST).toContain('speedTestableIds(servers, speedTestCaps, stagedOnly)');
+    expect(SPEEDTEST).toContain('runSpeedTest(allIds,');
+    expect(SPEEDTEST).not.toMatch(/api\.server\.speedTest\(\s*\)/);
   });
 
-  it('工具栏「测速」（可见集）= 当前可见集（搜索/协议筛选后）过 speedTestableIds，不是整组', () => {
-    const body = callbackBody(SPEEDTEST, 'testVisible');
-    expect(body, '必须以 visibleServers 为候选集，否则又变成无视筛选的整组测速').toContain(
-      'speedTestableIds(visibleServers'
-    );
-    // 原状形态：`api.server.speedTest(activeGroup.servers.map(...))`。
-    expect(NODES + GRID, '不得退回按 activeGroup 整组测速').not.toMatch(/speedTest\(\s*activeGroup/);
+  it('「分组」用完整分组，「当前」用筛选后勾选项，两个范围不混用', () => {
+    expect(NODES).toContain('groupServers: activeGroup?.isAll ? undefined : activeGroup?.servers');
+    expect(SPEEDTEST).toContain('speedTestableIds(groupServers ?? [], speedTestCaps, stagedOnly)');
+    expect(SPEEDTEST).toContain('runSpeedTest(groupIds,');
+    expect(SPEEDTEST).toContain('speedTestIdsForSelection(visibleServers, selectedIds, speedTestCaps, stagedOnly)');
+    expect(SPEEDTEST).toContain('runSpeedTest(selectionIds,');
+    expect(NODES).toContain('testScoped={batchMode ? testSelected : testGroup}');
+    expect(NODES + GRID).not.toMatch(/speedTest\(\s*activeGroup/);
   });
 });
 

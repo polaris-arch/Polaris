@@ -1,3 +1,4 @@
+import { FloatingActions } from '@/shared/FloatingActions';
 import { configuredExitId } from '@/domain/actual-exit';
 import { IdentityRecoveryEntry } from '@/domain/identity-repair/IdentityRecoveryEntry';
 /**
@@ -189,16 +190,6 @@ export function NodesScreen() {
     () => nodeViewGroups(servers, subscriptions, { manual: t('nodes.tab.manual'), mesh: t('nodes.tab.mesh') }),
     [servers, subscriptions, t],
   );
-
-  const manualCount = groups.find((g) => g.isManual)?.servers.length ?? 0;
-  const meshCount = groups.find((g) => g.isMesh)?.servers.length ?? 0;
-  const subCount = servers.length - manualCount - meshCount;
-  const statsText = t('nodes.stats', {
-    total: servers.length,
-    manual: manualCount,
-    mesh: meshCount,
-    sub: subCount,
-  });
 
   /**
    * 当前激活 tab（manual/mesh/订阅 id）—— 落地 tab 在**首帧就地派生**，不经 effect 修正。
@@ -461,12 +452,16 @@ export function NodesScreen() {
   const {
     testing,
     testAll,
-    testVisible,
+    testGroup,
+    canTestAll,
+    canTestGroup,
+    canTestSelection,
     testSelected,
     testOne,
     blockedHint,
   } = useNodeSpeedTest({
     servers,
+    groupServers: activeGroup?.isAll ? undefined : activeGroup?.servers,
     visibleServers,
     selectedIds,
     speedTestCaps,
@@ -568,20 +563,6 @@ export function NodesScreen() {
       className={cn('screen', view === 'list' && 'nodes-list-view', batchMode && 'nodes-batch-mode')}
     >
       <IdentityRecoveryEntry onOpen={() => openDialog({ kind: 'identity-repair' })} />
-      <NodesHeader
-        t={t}
-        statsText={statsText}
-        testAll={testAll}
-        testing={testing}
-        addMenu={addMenu}
-        setAddMenu={setAddMenu}
-        addWrapRef={addWrapRef}
-        addAnchored={addAnchored}
-        openDialog={openDialog}
-        setActiveTab={setActiveTab}
-        openMeshJoin={openMeshJoin}
-      />
-
       <NodesTabs
         t={t}
         groups={groups}
@@ -597,25 +578,41 @@ export function NodesScreen() {
         subscriptionActions={subscriptionActions}
       />
 
-      <NodesToolbar
-        t={t}
-        view={view}
-        setView={setView}
-        search={search}
-        setSearch={setSearch}
-        protoFilter={protoFilter}
-        setProtoFilter={setProtoFilter}
-        protoOptions={protoOptions}
-        sortKey={sortKey}
-        setSortKey={setSortKey}
-        locateCurrent={locateCurrent}
-        canLocateCurrent={canLocateCurrent}
-        testVisible={testVisible}
-        testing={testing}
-        batchMode={batchMode}
-        setBatchMode={setBatchMode}
-        exitBatch={exitBatch}
-      />
+      <FloatingActions onCollapse={() => setSearch('')}>
+        <NodesToolbar
+          t={t}
+          view={view}
+          setView={setView}
+          search={search}
+          setSearch={setSearch}
+          protoFilter={protoFilter}
+          setProtoFilter={setProtoFilter}
+          protoOptions={protoOptions}
+          sortKey={sortKey}
+          setSortKey={setSortKey}
+          locateCurrent={locateCurrent}
+          canLocateCurrent={canLocateCurrent}
+          batchMode={batchMode}
+          setBatchMode={setBatchMode}
+          exitBatch={exitBatch}
+        />
+        <NodesHeader
+          t={t}
+          testAll={testAll}
+          canTestAll={canTestAll}
+          testScoped={batchMode ? testSelected : testGroup}
+          canTestScoped={batchMode ? canTestSelection : canTestGroup}
+          batchMode={batchMode}
+          testing={testing}
+          addMenu={addMenu}
+          setAddMenu={setAddMenu}
+          addWrapRef={addWrapRef}
+          addAnchored={addAnchored}
+          openDialog={openDialog}
+          setActiveTab={setActiveTab}
+          openMeshJoin={openMeshJoin}
+        />
+      </FloatingActions>
 
       {batchMode && (
         <NodesBatchBar

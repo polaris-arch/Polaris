@@ -1,10 +1,11 @@
+import { FloatingActions, FloatingActionDock } from '@/shared/FloatingActions';
 import { MobilePowerGlyph } from '../mobile-power';
 import { MeasurementLabel, mobileLatencyLevel } from '../MeasurementLabel';
 import { MobileSpeedTestProgress } from '../MobileSpeedTestProgress';
 import { HomeNodePickerList } from './HomeNodePickerList';
 import { RuleHitButton } from './RuleHitButton';
 /** Pure mobile home presentation. State, network operations and write semantics stay in MobileHomeScreen. */
-import { useEffect, useId, useRef, useState, type ReactElement, type ReactNode } from 'react';
+import { useContext, useLayoutEffect, useEffect, useId, useRef, useState, type CSSProperties, type ReactElement, type ReactNode } from 'react';
 import { useDismissableLayer } from '../back-stack';
 import { MobileInfo } from '../MobileInfo';
 import { MobileActionReasonButton } from '../MobileActionReasonButton';
@@ -155,7 +156,6 @@ function BreakdownSheet({ kind, title, t, onClose, pageLayer, children }: {
     role="dialog" aria-modal="true" aria-label={title} tabIndex={-1}>
     <SheetHeading title={title} onClose={onClose} closeLabel={t('common.close')}
       className="h-sheethead" titleClassName="h-sheettitle" pageLayer={pageLayer} />
-    <p className="h-breakdown-scope">{t('connections.active')}</p>
     <div className={'h-breakdown-body h-' + kind + '-body'} role={readOnly ? 'region' : undefined}
       aria-label={readOnly ? title : undefined} tabIndex={readOnly ? 0 : undefined}>
       {children}
@@ -180,7 +180,7 @@ type RuleHitsProps = Pick<HomeScreenViewProps, 'ruleHits' | 'windowConnections' 
 
 export function RuleHitsSheet({ ruleHits, windowConnections, t, onClose, onOpenRuleHit, pageLayer }: RuleHitsProps
   & { readonly onClose: () => void; readonly pageLayer?: string }): ReactElement {
-  return <BreakdownSheet kind="rulehits" title={t('mobileHome.ruleHitsAll')} t={t} onClose={onClose} pageLayer={pageLayer}>
+  return <BreakdownSheet kind="rulehits" title={t('mobileHome.ruleHits')} t={t} onClose={onClose} pageLayer={pageLayer}>
     {ruleHits.length === 0 ? <p className="h-empty" role="status">{t('connections.noActive')}</p>
       : <div className="h-rulehits-grid">{ruleHits.map(hit => <RuleHitButton key={hit.key} hit={hit}
         connections={windowConnections} t={t} onOpen={onOpenRuleHit} />)}</div>}
@@ -191,6 +191,7 @@ function Card({
   id,
   title,
   meta,
+  titleAccessory,
   headerSearch,
   children,
   scope,
@@ -200,6 +201,7 @@ function Card({
   /* `ReactNode` 而不是 `string`：`unlock-detection.md:21` 要求「上次检测」时间戳与标题**同一行**，
      而它在本屏是一颗可点的重测按钮，不是一段文字。 */
   meta?: ReactNode;
+  titleAccessory?: ReactElement;
   headerSearch?: ReactElement;
   children: ReactNode;
   scope?: string;
@@ -208,7 +210,9 @@ function Card({
     <section className="h-card" data-home-card={id} data-exit-scope={scope}>
       {title !== undefined && (
         <div className={headerSearch ? 'h-cardhead m-toolbar-search-row' : 'h-cardhead'}>
-          <h2 className="h-cardtitle">{title}</h2>
+          {titleAccessory
+            ? <div className="h-cardtitle-group"><h2 className="h-cardtitle">{title}</h2>{titleAccessory}</div>
+            : <h2 className="h-cardtitle">{title}</h2>}
           {meta !== undefined && meta !== null && <span className="h-cardmeta">{meta}</span>}
           {headerSearch}
         </div>
@@ -542,9 +546,8 @@ const catClass = (i: number): string => `c${i % CAT_SLOTS} ${i >= CAT_SLOTS ? 'd
 
 type OutboundProps = Pick<HomeScreenViewProps, 'composition' | 'windowBytes' | 't'>;
 
-function BreakdownMeta({ title, status, count, toggleClass, open, onOpen, t }: {
+function BreakdownMeta({ title, count, toggleClass, open, onOpen, t }: {
   title: string;
-  status: string;
   count: number;
   toggleClass: string;
   open: boolean;
@@ -553,7 +556,6 @@ function BreakdownMeta({ title, status, count, toggleClass, open, onOpen, t }: {
 }): ReactElement {
   const label = t('mobileHome.ruleHitsViewAll', { count });
   return <span className="h-breakdown-meta">
-    <span>{status}</span>
     {count > 0 && <button type="button" className={'h-breakdown-all ' + toggleClass}
       aria-label={title + ' · ' + label} aria-haspopup="dialog" aria-expanded={open}
       onClick={event => { event.currentTarget.focus(); onOpen(); }}>
@@ -569,9 +571,9 @@ function OutboundLegend({ composition, windowBytes }: Omit<OutboundProps, 't'>):
     {composition.map(({ key, bytes }, index) => <li key={key}>
       <span className={'h-swatch ' + catClass(index)} aria-hidden="true" />
       <span className="h-legendname">{key}</span>
-      <span className="h-legendval">{fmtBytes(bytes)} <span className="h-legendshare">
+      <span className="h-legendval h-legendshare">
         {outboundPercent.format(windowBytes > 0 ? bytes / windowBytes : 0)}
-      </span></span>
+      </span>
     </li>)}
   </ul>;
 }
@@ -583,7 +585,7 @@ export function OutboundDistributionCard({ composition, windowBytes, t }: Outbou
   let offset = 0;
   return <>
     <Card id="traffic-composition" title={title} meta={<BreakdownMeta title={title}
-      status={t('connections.active') + ' · ' + fmtBytes(windowBytes)} count={composition.length}
+      count={composition.length}
       toggleClass="h-outbounds-all" open={open} onOpen={() => setOpen(true)} t={t} />}>
       {composition.length === 0 ? <p className="h-empty">{t('connections.noActive')}</p> : (
         <div className="h-outbound-overview">
@@ -614,12 +616,30 @@ export function RuleHitsCard({ ruleHits, windowConnections, t, onOpenRuleHit }: 
   const [open, setOpen] = useState(false);
   const close = () => setOpen(false);
   const title = t('mobileHome.ruleHits');
+  const gridRef = useRef<HTMLDivElement>(null);
+  const [fitCount, setFitCount] = useState(4);
+  useLayoutEffect(() => {
+    const grid = gridRef.current;
+    if (!grid) return;
+    const measure = () => {
+      const style = getComputedStyle(grid);
+      const number = (v: string) => parseFloat(v) || 0;
+      const gap = number(style.columnGap);
+      const padding = number(style.paddingLeft) + number(style.paddingRight);
+      const min = 4 * number(getComputedStyle(document.documentElement).fontSize);
+      setFitCount(Math.max(1, Math.min(4, Math.floor((grid.clientWidth - padding + gap) / (min + gap)))));
+    };
+    measure();
+    const observed = new ResizeObserver(measure);
+    observed.observe(grid);
+    return () => observed.disconnect();
+  }, [ruleHits.length > 0]);
   return <>
-    <Card id="rule-hits" title={title} meta={<BreakdownMeta title={title} status={t('connections.active')}
+    <Card id="rule-hits" title={title} meta={<BreakdownMeta title={title}
       count={ruleHits.length} toggleClass="h-rulehits-all" open={open} onOpen={() => setOpen(true)} t={t} />}>
       {ruleHits.length === 0 ? <p className="h-empty">{t('connections.noActive')}</p> : (
-        <div className="h-rings">
-          {ruleHits.map(hit => <RuleHitButton key={hit.key} hit={hit}
+        <div ref={gridRef} className="h-rings" style={{ '--h-rule-preview-count': Math.min(fitCount, ruleHits.length) } as CSSProperties}>
+          {ruleHits.slice(0, fitCount).map(hit => <RuleHitButton key={hit.key} hit={hit}
             connections={windowConnections} t={t} onOpen={onOpenRuleHit} />)}
         </div>
       )}
@@ -634,6 +654,25 @@ export function RuleHitsCard({ ruleHits, windowConnections, t, onOpenRuleHit }: 
 
 export function HomeScreenView(props: HomeScreenViewProps): ReactElement {
   const { t, writeErrors: err, latencyCheck, onCheckIosVpn } = props;
+  const actionDock = useContext(FloatingActionDock);
+  const [nativeRouting, setNativeRouting] = useState(false);
+  const homeFlow = useRef<HTMLDivElement>(null);
+  const [splitHome, setSplitHome] = useState(false);
+  useLayoutEffect(() => {
+    const flow = homeFlow.current;
+    if (!flow) return;
+    const measure = () => {
+      const book = flow.dataset.homeBook;
+      const room = flow.clientWidth >= 34 * parseFloat(getComputedStyle(document.documentElement).fontSize);
+      setSplitHome(book ? book === 'split' : room);
+    };
+    measure();
+    const resize = new ResizeObserver(measure);
+    const layout = new MutationObserver(measure);
+    resize.observe(flow);
+    layout.observe(flow, { attributes: true, attributeFilter: ['data-home-book'] });
+    return () => { resize.disconnect(); layout.disconnect(); };
+  }, []);
   const [checkingIosVpn, setCheckingIosVpn] = useState(false);
   const sortByLatency = useNodeSortStore(state => state.sortByLatency);
   const toggleSortByLatency = useNodeSortStore(state => state.toggleSortByLatency);
@@ -663,9 +702,57 @@ export function HomeScreenView(props: HomeScreenViewProps): ReactElement {
      存快照会让弹层停在旧结论上。找不到（服务已下线）就当没开，不画一个空壳。 */
   const detail = props.unlock.find((s) => s.id === props.unlockDetailId) ?? null;
 
+  const routingChoices = (
+    <div className="h-routing" role="group" aria-label={t('home.routingStrategy')}>
+      {(['smart', 'global', 'direct'] as const).map((v) => (
+        <button
+          type="button"
+          key={v}
+          className="h-route-option"
+          data-write-control="routing"
+          aria-pressed={props.routing === v}
+          onClick={() => { props.onSetRouting(v); setNativeRouting(false); }}
+        >
+          {t(ROUTING_KEY[v])}
+        </button>
+      ))}
+    </div>
+  );
+
+  const trafficCard = (
+    <Card id="traffic-chart" title={t('mobileHome.trafficChart')} meta={t('mobileHome.trafficWindow')}>
+      <TrafficChart samples={props.samples} trafficWindow={props.trafficWindow} t={t} />
+      <div className="h-traffic-totals">
+        <span>{t('mobileHome.trafficSessionTotal')}</span>
+        <span className="h-rate dn">{t('mobileHome.trafficDownload')} {props.trafficTotals ? fmtBytes(props.trafficTotals.download) : '—'}</span>
+        <span className="h-rate up">{t('mobileHome.trafficUpload')} {props.trafficTotals ? fmtBytes(props.trafficTotals.upload) : '—'}</span>
+      </div>
+    </Card>
+  );
+  const rankingCards = <><OutboundDistributionCard {...props} /><RuleHitsCard {...props} /></>;
+
   return (
-    <div className="h-screen">
-      <div className="h-flow">
+    <div className="h-screen" data-native-routing-sheet={nativeRouting || undefined}>
+      {actionDock && (
+        <FloatingActions triggerLabel={t('home.routingStrategy')} triggerIcon={
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8}
+            strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+            <path d="M4 12h4c4 0 4-6 8-6h4m-3-3 3 3-3 3M8 12c4 0 4 6 8 6h4m-3-3 3 3-3 3" />
+          </svg>
+        }>
+          {routingChoices}
+        </FloatingActions>
+      )}
+      {!actionDock && <div className="h-native-routing-bridge" data-ios-page-actions="" data-ios-page-id="home-routing">
+        <button type="button" data-ios-page-action="routing" aria-label={t('home.routingStrategy')}
+          onClick={() => setNativeRouting(true)} />
+      </div>}
+      {nativeRouting && (
+        <HomePickerSheet title={t('home.routingStrategy')} closeLabel={t('common.close')} onClose={() => setNativeRouting(false)}>
+          {routingChoices}
+        </HomePickerSheet>
+      )}
+      <div className="h-flow" ref={homeFlow} data-home-split={splitHome || undefined}>
         <div className="h-home-lane">
         {/* ① 节点状态卡（动作行已并入本卡）。整卡 = 出口 scope。 */}
         <div className="h-control-panel">
@@ -897,21 +984,9 @@ export function HomeScreenView(props: HomeScreenViewProps): ReactElement {
             </HomePickerSheet>
           )}
         </Card>
-          <Card id="mode-chips" title={t('home.routingStrategy')}>
-          <div className="h-routing" role="group" aria-label={t('home.routingStrategy')}>
-            {(['smart', 'global', 'direct'] as const).map((v) => (
-              <button
-                type="button"
-                key={v}
-                className="h-route-option"
-                data-write-control="routing"
-                aria-pressed={props.routing === v}
-                onClick={() => props.onSetRouting(v)}
-              >
-                {t(ROUTING_KEY[v])}
-              </button>
-            ))}
-          </div>
+          {(!actionDock || props.reverseRouting || err?.routing) && (
+          <Card id="mode-chips" title={actionDock ? undefined : t('home.routingStrategy')}>
+          {!actionDock && routingChoices}
           {props.reverseRouting && (
             <div className="h-revrow">
               <span className="h-pill warn">{t('home.reverseRoutingBadge')}</span>
@@ -921,10 +996,12 @@ export function HomeScreenView(props: HomeScreenViewProps): ReactElement {
           )}
           <WriteError id="routing" errors={err} />
         </Card>
+          )}
         </div>
         <Card
           id="unlock-detection"
           title={t('mobileHome.networkCheck')}
+          titleAccessory={<MobileInfo title={t('mobileHome.networkCheck')} details={props.networkCheckTip} />}
           meta={
             <span className="h-check-meta">
               {props.unlockCheckedLabel !== null && <span className="h-check-time">{props.unlockCheckedLabel}</span>}
@@ -941,7 +1018,6 @@ export function HomeScreenView(props: HomeScreenViewProps): ReactElement {
                   ? t('home.unlockStatus.checking')
                   : t('mobileHome.checkNow')}
               </button>
-              <MobileInfo title={t('mobileHome.networkCheck')} details={props.networkCheckTip} />
             </span>
           }
         >
@@ -1012,15 +1088,15 @@ export function HomeScreenView(props: HomeScreenViewProps): ReactElement {
                 </p>
             </UnlockDetailSheet>
           )}
-        <Card id="traffic-chart" title={t('mobileHome.trafficChart')} meta={t('mobileHome.trafficWindow')}>
-          <TrafficChart samples={props.samples} trafficWindow={props.trafficWindow} t={t} />
-        </Card>
+        {!splitHome && trafficCard}
+        {(!splitHome || connected) && rankingCards}
+        {!splitHome && <HostTrafficCard {...props} />}
         </div>
-        <div className="h-home-lane">
-          <OutboundDistributionCard {...props} />
-          <RuleHitsCard {...props} />
+        {splitHome && <div className="h-home-lane">
+          {trafficCard}
           <HostTrafficCard {...props} />
-        </div>
+          {!connected && rankingCards}
+        </div>}
       </div>
     </div>
   );

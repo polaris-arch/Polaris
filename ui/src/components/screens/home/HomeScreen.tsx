@@ -10,7 +10,7 @@ import { SavedAutoSelectControls } from '@/mobile/SavedAutoSelectControls';
  *
  * 结构对齐原型：
  *  - .phead（标题 + meta：运行态 / 模式 / uptime）
- *  - .card.conn-card（统一连接控制卡 · 一卡两列）：
+ *  - .conn-card（出口与接管双卡）：
  *      左列 = 出口节点（trigger + 测速 + 连接/断开按钮）+ 解锁检测（ub 徽章 + 网络检测）
  *      右列 = 接管方式 seg2 + 分流策略 seg2
  *  - .card.pad.topo（连接流向 Sankey：按实测画布容量展示主要/最近目标）
@@ -35,7 +35,7 @@ import { unlockApi, ipInfoApi } from '@/ipc/api-client';
 import { toast } from '@/lib/error-handler';
 import { withConfigWriteLock } from '@/lib/config-write-lock';
 import { cn } from '@/lib/utils';
-import { relativeTimeText } from '@/lib/relative-time';
+import { detectionRelativeTime } from '@/lib/relative-time';
 import { useDialogStore } from '@/components/dialogs/dialog-store';
 import { InfoIcon } from '@/components/InfoIcon';
 import {
@@ -81,7 +81,6 @@ import {
   type UnlockStatus,
 } from '@/contracts/unlock-detection';
 import { brandIcon } from '@/components/brand-icons';
-import { fmtUptime } from '../shared/format';
 import {
   speedTestErrorMessage,
   notInPoolMessage,
@@ -179,41 +178,6 @@ const ROUTING_OPTS: { v: RoutingKind; labelKey: string }[] = [
   { v: 'direct', labelKey: 'home.routingDirect' },
 ];
 
-/** phead meta 行的 mode-line 段（原型 #home-mode-line：接管方式 · 分流策略）。模式/策略文案复用
- * INTERCEPT_OPTS/ROUTING_OPTS 的 i18n key（单一真值源，避免与右列 seg2 各自硬编码导致改名/翻译时两处失步）。
- * runtime 段（#home-runtime/#home-uptime）结构不同（连接态时嵌套 uptime span，断开时纯文本），
- * 故拆到组件内联渲染，不并入本 hook（对齐原型 syncHome 的两处独立赋值）。 */
-function useHomeModeLine(): string {
-  const { t } = useTranslation();
-  const config = useEffectiveConfig();
-  return useMemo(() => {
-    const interceptOpt = INTERCEPT_OPTS.find((o) => o.v === config?.proxyModeType);
-    const mode = interceptOpt ? t(interceptOpt.labelKey) : '—';
-    const routingOpt = ROUTING_OPTS.find((o) => o.v === config?.proxyMode);
-    const strategy = routingOpt ? t(routingOpt.labelKey) : '';
-    return strategy ? `${mode} · ${strategy}` : mode;
-  }, [config, t]);
-}
-
-/**
- * 运行时长（秒）——由 `startTime` 在渲染端本地 tick 得出，**不读 `proxyStatus.uptime`**。
- *
- * `uptime` 是后端在 getStatus 应答那一刻现算的快照，而 proxyStatus 只在挂载 + proxyStarted/
- * proxyStopped 事件时刷新（App.tsx，无轮询）→ 直接渲染 uptime 会让时长冻在刷新那一刻不走字。
- * 未连接 / 无 startTime → undefined（fmtUptime 自行呈现缺省态），且此时不起定时器。
- */
-function useUptimeSeconds(startTime: number | undefined, running: boolean): number | undefined {
-  const [now, setNow] = useState(() => Date.now());
-  useEffect(() => {
-    if (!running || !startTime) return;
-    setNow(Date.now()); // 立即对齐一次，避免首帧沿用上次停表时的 now
-    const id = setInterval(() => setNow(Date.now()), 1000);
-    return () => clearInterval(id);
-  }, [running, startTime]);
-  if (!running || !startTime) return undefined;
-  return Math.max(0, Math.floor((now - startTime) / 1000));
-}
-
 export function HomeScreen() {
   const { t } = useTranslation();
   const navigate = useNavStore((s) => s.navigate);
@@ -245,7 +209,6 @@ export function HomeScreen() {
   const openDialog = useDialogStore((s) => s.open);
   const closeDialog = useDialogStore((s) => s.close);
 
-  const modeLine = useHomeModeLine();
 
   const [busy, setBusy] = useState(false);
   /** 启停失败（本地错误态，喂三态圆钮的 err 分支）：store/后端均无代理错误流可订阅，见 onConnectToggle。 */
@@ -316,7 +279,6 @@ export function HomeScreen() {
   });
   /** 地区分流是否反向（回国）——喂「分流策略」标签行的持久指示器，见 ReverseRoutingBadge。 */
   const reverseRouting = isReverseRegionRouting(config);
-  const uptimeSec = useUptimeSeconds(proxyStatus?.startTime, connected);
   const displayServerId = configuredExitId(proxyStatus, config);
   const directSelected = isDirectSelection(displayServerId);
   const blockSelected = isBlockSelection(displayServerId);
@@ -1012,29 +974,12 @@ export function HomeScreen() {
           ? // 契约要求**相对时间**（「3 小时前」），不是绝对时钟。绝对时刻要用户自己拿当前时间去减
             // 才知道新旧，而这一栏的全部用途就是回答「这个结论还新鲜吗」。档位与节点页订阅栏的
             // 「上次更新」共用同一份实现（`lib/relative-time.ts`），阈值不会两边分叉。
-            relativeTimeText(unlock.checkedAt, t)
+            detectionRelativeTime(unlock.checkedAt, t)
           : '—';
 
   return (
     <section className="screen" id="s-home">
-      <div className="phead">
-        <div>
-          <h1 tabIndex={-1}>{t('home.pageTitle')}</h1>
-        </div>
-        <div className="meta" id="home-meta">
-          <span id="home-mode-line">{modeLine}</span> ·{' '}
-          <span id="home-runtime">
-            {connected ? (
-              <>
-                <span>{t('home.runningPrefix')}</span>{' '}
-                <span id="home-uptime">{fmtUptime(uptimeSec)}</span>
-              </>
-            ) : (
-              t('home.stopped')
-            )}
-          </span>
-        </div>
-      </div>
+      <h1 className="sr-only" tabIndex={-1}>{t('home.pageTitle')}</h1>
 
       {/* 首页说明实际流量与恢复方式，状态栏保留全局连接状态。 */}
       {connState === 'proxy-degraded' && (
@@ -1102,11 +1047,11 @@ export function HomeScreen() {
         </div>
       )}
 
-      {/* 统一连接控制卡（一卡两列） */}
-      <div className="card conn-card">
+      {/* 出口与接管独立成卡；保持原有控件与顺序。 */}
+      <div className="conn-card">
         <div className="cc-cols">
           {/* 左列：出口节点 + 解锁检测 */}
-          <div className="cc-col left">
+          <div className="card cc-col left">
             {/* 出口节点 */}
             <div className="cc-field">
               <div className="field-lbl">
@@ -1276,7 +1221,7 @@ export function HomeScreen() {
           </div>
 
           {/* 右列：接管方式 + 分流策略 */}
-          <div className="cc-col right">
+          <div className="card cc-col right">
             <div className="cc-field">
               <div className="field-lbl">
                 <span>{t('home.takeoverMethod')}</span>

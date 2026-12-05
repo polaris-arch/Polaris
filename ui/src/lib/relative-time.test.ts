@@ -6,7 +6,7 @@
  * 于是插值参数（`count`）也一起被钉住 —— 少传一个 count 就会显示成 `{{count}} 小时前`。
  */
 import { describe, it, expect } from 'vitest';
-import { relativeTimeText, relativeTimeTextIso } from './relative-time';
+import { detectionRelativeTime, relativeTimeText, relativeTimeTextIso } from './relative-time';
 
 const NOW = Date.UTC(2026, 7, 7, 12, 0, 0);
 const H = 3_600_000;
@@ -43,5 +43,16 @@ describe('relativeTimeTextIso', () => {
   it('缺省 / 不可解析 → 空串（调用点按「没有这个时间」渲染，不该显示 NaN）', () => {
     expect(relativeTimeTextIso(undefined, t, NOW)).toBe('');
     expect(relativeTimeTextIso('not-a-date', t, NOW)).toBe('');
+  });
+});
+
+describe('detectionRelativeTime', () => {
+  it.each([
+    [0, 'common.relJustNow'],
+    [60_000, 'common.relMinutesAgo{count:1}'],
+    [59 * 60_000, 'common.relMinutesAgo{count:59}'],
+    [H, 'common.relHoursAgo{count:1}'],
+  ])('uses the same age on every platform for %i ms', (elapsed, want) => {
+    expect(detectionRelativeTime(NOW - elapsed, t, NOW)).toBe(want);
   });
 });

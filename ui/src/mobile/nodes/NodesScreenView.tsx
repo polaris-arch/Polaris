@@ -1,3 +1,6 @@
+import { IosPageActions } from '../IosPageActions';
+import { NodeLocateIcon } from '@/icons/NodeLocateIcon';
+import { FloatingActions, FloatingActionDock } from '@/shared/FloatingActions';
 import { selectedDeletableIds } from '@/components/screens/nodes/nodes-logic';
 import { MeasurementLabel } from '../MeasurementLabel';
 import { MobileSpeedTestProgress } from '../MobileSpeedTestProgress';
@@ -35,7 +38,7 @@ import { MobileSelect as MobileSelect } from '../MobileSelect';
  * ── §4.12：hover 承载的解释全部换常驻通道 ──────────────────────────────────
  * 触屏没有 hover。说明随行内状态、动作行或同一控件旁的详情入口呈现。
  */
-import { useCallback, useLayoutEffect, useRef, useState, type ReactElement, type ReactNode } from 'react';
+import { useCallback, useContext, useLayoutEffect, useRef, useState, type ReactElement, type ReactNode } from 'react';
 import { NodeSpeedIcon } from '@/icons/NodeSpeedIcon';
 import type { NodeViewMode } from '@/store/use-node-view-store';
 /* 延迟分档取桌面**已有**的那条腿，不在这里另写阈值：同一个 42ms 在两个客户端上必须读成同一档，
@@ -415,7 +418,7 @@ const TS_EXIT_KEY: Record<string, string> = {
   'exit-device-offline': 'home.tsExitDeviceOfflineWarn',
 };
 
-const NODE_CARD_MIN_EM = 20;
+const NODE_CARD_MIN_EM = 15;
 
 export function NodesScreenView(props: NodesScreenViewProps): ReactElement {
   const { t, preferredView } = props;
@@ -423,9 +426,18 @@ export function NodesScreenView(props: NodesScreenViewProps): ReactElement {
   const sectionRef = useRef<HTMLElement>(null);
   const topRef = useRef<HTMLDivElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
-  const [cardsFit, setCardsFit] = useState(false);
-  const cardsFitRef = useRef(false);
-  const view = cardsFit && preferredView === 'cards' ? 'cards' : 'list';
+  const [locating, setLocating] = useState(false);
+  useLayoutEffect(() => {
+    if (!locating) return;
+    const target = listRef.current?.querySelector<HTMLButtonElement>('.mn-row.cur .mn-row-main');
+    target?.scrollIntoView({ block: 'center', behavior: 'instant' });
+    target?.focus({ preventScroll: true });
+    setLocating(false);
+  }, [locating, props.rows]);
+  const [cardColumns, setCardColumns] = useState(1);
+  const cardColumnsRef = useRef(1);
+  const cardsFit = cardColumns > 1;
+  const view = cardsFit ? preferredView : 'cards';
   const scrollAnchor = useRef<{ row: Element; scroller: HTMLElement; offset: number } | null>(null);
 
   const rememberScrollAnchor = useCallback(() => {
@@ -454,17 +466,18 @@ export function NodesScreenView(props: NodesScreenViewProps): ReactElement {
     const measure = (width: number) => {
       const style = getComputedStyle(section);
       const gap = parseFloat(style.getPropertyValue('--sp-3'));
-      const fits = width >= 2 * NODE_CARD_MIN_EM * parseFloat(style.fontSize) + gap;
-      if (fits === cardsFitRef.current) return;
-      if (preferredView === 'cards') rememberScrollAnchor();
-      cardsFitRef.current = fits;
-      setCardsFit(fits);
+      const cardMin = NODE_CARD_MIN_EM * parseFloat(style.fontSize);
+      const columns = width >= 3 * cardMin + 2 * gap ? 3 : width >= 2 * cardMin + gap ? 2 : 1;
+      if (columns === cardColumnsRef.current) return;
+      rememberScrollAnchor();
+      cardColumnsRef.current = columns;
+      setCardColumns(columns);
     };
     measure(section.getBoundingClientRect().width);
     const observer = new ResizeObserver(([entry]) => measure(entry.contentRect.width));
     observer.observe(section);
     return () => observer.disconnect();
-  }, [preferredView, rememberScrollAnchor]);
+  }, [rememberScrollAnchor]);
 
   useLayoutEffect(() => {
     const anchor = scrollAnchor.current;
@@ -474,7 +487,7 @@ export function NodesScreenView(props: NodesScreenViewProps): ReactElement {
     // Keep the existing row below the sticky header as the grid changes height.
     const delta = anchor.row.getBoundingClientRect().top - top.getBoundingClientRect().bottom - anchor.offset;
     anchor.scroller.scrollBy({ top: delta, behavior: 'instant' });
-  }, [view]);
+  }, [view, cardColumns]);
 
   const changeView = (next: NodeViewMode): void => {
     if (next === view) return;
@@ -489,6 +502,7 @@ export function NodesScreenView(props: NodesScreenViewProps): ReactElement {
     | null
   >(null);
   const closeSheet = (): void => setSheet(null);
+  const actionDock = useContext(FloatingActionDock);
 
   // §4.10: keep the existing action visible and show the block reason only on activation.
   const coreBlocked = speedTestBlockedReason(t, props.coreRunning);
@@ -506,60 +520,97 @@ export function NodesScreenView(props: NodesScreenViewProps): ReactElement {
       ? undefined : t('nodes.noTestableNodes'));
   const deletableCount = selectedDeletableIds(props.rows.filter(row=>row.deletable).map(row=>row.server),props.selectedIds).length;
 
+  const scopedTestBlocked = props.batchMode ? selectedTestBlocked
+    : coreBlocked ?? (props.testableGroup === 0 ? t('nodes.noTestableNodes') : undefined);
+  const allSpeedAction = (
+    <MobileActionReasonButton className="mn-act mn-test-all" label={t('nodes.testAll')}
+      reason={speedTestBlocked} disabled={props.testing} onClick={props.onTestAll}>
+      <NodeSpeedIcon /><span>{t('common.all')}</span>
+    </MobileActionReasonButton>
+  );
+  const addAction = (floating: boolean) => (
+    <button type="button" className={floating ? 'mn-act' : 'mn-act primary'}
+      aria-label={t('nodes.add')} aria-haspopup="dialog"
+      aria-expanded={sheet?.kind === 'add'} onClick={() => setSheet({ kind: 'add' })}>
+      <AddIcon />{floating && <span>{t('nodes.add')}</span>}
+    </button>
+  );
+  const headerActions = <div className="mn-head-acts">{allSpeedAction}{addAction(false)}</div>;
+  const dockPrimaryActions = (
+    <div className="mn-dock-primary">
+      {addAction(true)}
+      <div className="mn-dock-speed" role="group" aria-label={t('nodes.speedScope.label')}>
+        <MobileActionReasonButton className="mn-act" label={t(props.batchMode ? 'nodes.speedScope.selectionAction' : 'nodes.speedScope.groupAction')}
+          reason={scopedTestBlocked} disabled={props.testing}
+          onClick={props.batchMode ? props.onBatchSpeedTest : props.onTestGroup}>
+          <NodeSpeedIcon /><span>{t(props.batchMode ? 'nodes.speedScope.selection' : 'nodes.speedScope.group')}</span>
+        </MobileActionReasonButton>
+        {allSpeedAction}
+      </div>
+    </div>
+  );
+  const toolbarActions = (floating: boolean) => (
+    <div className="mn-toolbar m-toolbar-search-row">
+    <div className="mn-toolbar-actions" data-search-open={search.open || undefined}>
+      <MobileToolbarSearchToggle search={search} label={t('common.search')} />
+      <MobileToolbarSearchField search={search} label={t('common.search')} />
+      {cardsFit && (
+        <ViewSwitch view={view} onChange={changeView} label={t('nodes.view.aria')}
+          cardsLabel={t('nodes.view.cards')} listLabel={t('nodes.view.list')} />
+      )}
+      <MobileSelect className="mn-select mn-toolbar-select"
+        leadingIcon={<NodeToolIcon kind="filter" />} value={props.protoFilter}
+        data-adjusted={props.protoFilter !== '' || undefined}
+        aria-label={t('nodes.mobileProtocolFilter')} onChange={(e) => props.onProtoFilter(e.target.value)}>
+        <option value="">{t('nodes.filter.allProto')}</option>
+        {props.protoOptions.map((p) => <option key={p} value={p}>{p}</option>)}
+      </MobileSelect>
+      <MobileSelect className="mn-select mn-toolbar-select"
+        leadingIcon={<NodeToolIcon kind="sort" />} value={props.sortKey}
+        data-adjusted={props.sortKey !== 'default' || undefined}
+        aria-label={t('nodes.sortBy')}
+        onChange={(e) => props.onSortKey(e.target.value as NodesScreenViewProps['sortKey'])}>
+        <option value="default">{t('common.default')}</option>
+        <option value="name">{t('nodes.mobileSortName')}</option>
+        <option value="lat">{t('nodes.mobileSortLatency')}</option>
+        <option value="proto">{t('nodes.mobileSortProtocol')}</option>
+      </MobileSelect>
+      {!floating && <MobileActionReasonButton className="mn-tool-icon" label={t('nodes.testVisible')}
+        reason={visibleTestBlocked} aria-description={t('nodes.testVisibleHint')}
+        onClick={props.onTestVisible} disabled={props.testing}><NodeSpeedIcon /></MobileActionReasonButton>}
+      <div className={floating ? 'mn-dock-node-mode' : 'mn-toolbar-mode'}>
+        {floating && <button type="button" className="mn-act" aria-label={t('nodes.locateCurrentHint')}
+          disabled={!props.locateCurrent} onClick={() => {
+            search.close();
+            props.locateCurrent?.();
+            setLocating(true);
+          }}>
+          <NodeLocateIcon /><span>{t('nodes.locate')}</span>
+        </button>}
+        <button type="button" className={floating ? 'mn-act' : 'mn-tool-icon'} aria-label={t('nodes.batch')}
+          aria-pressed={props.batchMode} onClick={props.onToggleBatchMode}>
+          <NodeToolIcon kind="batch" />{floating && <span>{t('nodes.batch')}</span>}
+        </button>
+      </div>
+    </div>
+        </div>
+  );
+
   return (
     <section ref={sectionRef} className="mn" aria-label={t('mobileNav.nodes')} data-exit-scope="mobile-nodes">
       {/* ── ①② 页头 + 分组段：一块 sticky ─────────────────────────────────── */}
       <div ref={topRef} className="mn-top">
-        <header className="mn-head">
-          <div className="mn-head-title">
-            <h1 className="mn-title">{t('mobileNav.nodes')}</h1>
-            <p className="mn-count">{props.countSummary}</p>
-          </div>
-          <div className="mn-head-acts">
-            <MobileActionReasonButton className="mn-act mn-test-all" label={t('nodes.testAll')}
-              reason={speedTestBlocked} disabled={props.testing} onClick={props.onTestAll}>
-              <NodeSpeedIcon /><span>{t('common.all')}</span>
-            </MobileActionReasonButton>
-            <button type="button" className="mn-act primary" aria-label={t('nodes.add')} aria-haspopup="dialog"
-              aria-expanded={sheet?.kind === 'add'} onClick={() => setSheet({ kind: 'add' })}>
-              <AddIcon />
-            </button>
-          </div>
-        </header>
+        <h1 className="mn-title m-sr-only">{t('mobileNav.nodes')}</h1>
+        {!actionDock && <header className="mn-head mn-inline-actions">{headerActions}</header>}
         <GroupSegments groups={props.groups} activeTab={props.activeTab} onSelectTab={props.onSelectTab} t={t} />
-        <div className="mn-toolbar m-toolbar-search-row">
-          <div className="mn-toolbar-actions" data-search-open={search.open || undefined}>
-            <MobileToolbarSearchToggle search={search} label={t('common.search')} />
-            <MobileToolbarSearchField search={search} label={t('common.search')} showCancel={false}
-              clearButtonProps={{ 'aria-label': t('mobileConnections.clearSearch') }} />
-            {cardsFit && (
-              <ViewSwitch view={view} onChange={changeView} label={t('nodes.view.aria')}
-                cardsLabel={t('nodes.view.cards')} listLabel={t('nodes.view.list')} />
-            )}
-            <MobileSelect className="mn-select mn-toolbar-select"
-              leadingIcon={<NodeToolIcon kind="filter" />} value={props.protoFilter}
-              data-adjusted={props.protoFilter !== '' || undefined}
-              aria-label={t('nodes.mobileProtocolFilter')} onChange={(e) => props.onProtoFilter(e.target.value)}>
-              <option value="">{t('nodes.filter.allProto')}</option>
-              {props.protoOptions.map((p) => <option key={p} value={p}>{p}</option>)}
-            </MobileSelect>
-            <MobileSelect className="mn-select mn-toolbar-select"
-              leadingIcon={<NodeToolIcon kind="sort" />} value={props.sortKey}
-              data-adjusted={props.sortKey !== 'default' || undefined}
-              aria-label={t('nodes.sortBy')}
-              onChange={(e) => props.onSortKey(e.target.value as NodesScreenViewProps['sortKey'])}>
-              <option value="default">{t('common.default')}</option>
-              <option value="name">{t('nodes.mobileSortName')}</option>
-              <option value="lat">{t('nodes.mobileSortLatency')}</option>
-              <option value="proto">{t('nodes.mobileSortProtocol')}</option>
-            </MobileSelect>
-            <MobileActionReasonButton className="mn-tool-icon" label={t('nodes.testVisible')}
-              reason={visibleTestBlocked} aria-description={t('nodes.testVisibleHint')}
-              onClick={props.onTestVisible} disabled={props.testing}><NodeSpeedIcon /></MobileActionReasonButton>
-            <button type="button" className="mn-tool-icon" aria-label={t('nodes.batch')}
-              aria-pressed={props.batchMode} onClick={props.onToggleBatchMode}><NodeToolIcon kind="batch" /></button>
+        {actionDock ? <FloatingActions onCollapse={search.close}>
+          <div className="mn-page-actions">
+            {toolbarActions(true)}
+            {dockPrimaryActions}
           </div>
-        </div>
+        </FloatingActions> : <IosPageActions page="nodes" fallback={toolbarActions(false)} onCollapse={search.close}>
+          <div className="mn-page-actions">{toolbarActions(true)}{dockPrimaryActions}</div>
+        </IosPageActions>}
       </div>
 
 
@@ -661,7 +712,8 @@ export function NodesScreenView(props: NodesScreenViewProps): ReactElement {
           <p>{t(EMPTY_KEY[props.emptyKind])}</p>
         </div>
       ) : (
-        <div ref={listRef} className={view === 'cards' ? 'mn-list mn-card-grid' : 'mn-list'} role="list">
+        <div ref={listRef} className={view === 'cards' ? 'mn-list mn-card-grid' : 'mn-list'}
+          data-node-card-columns={view === 'cards' ? cardColumns : undefined} role="list">
           {props.autoSelectStatus && <div className="mn-list-status" role="listitem">{props.autoSelectStatus}</div>}
           {props.rows.map((row) => (
             <NodeRow

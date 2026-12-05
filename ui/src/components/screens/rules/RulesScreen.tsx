@@ -1,3 +1,4 @@
+import { FloatingActions } from '@/shared/FloatingActions';
 import { configWriteFeedback } from '@/store/config-write-feedback';
 import { autoSelectTargetLabel } from '@/domain/auto-select-choice';
 /**
@@ -531,37 +532,25 @@ export function RulesScreen({ plane = 'route' }: { plane?: 'route' | 'dns' }) {
 
   return (
     <section id={plane === 'dns' ? 's-dns-rules' : 's-rules'} className="screen">
-      <div className="phead">
-        <div>
-          <h1>{t(plane === 'dns' ? 'sidebar.dns' : 'sidebar.rules')}</h1>
-        </div>
-        <div className="acts">
-          <button
-            type="button"
-            className="btn flow"
-            onClick={() => {
-              if (plane !== 'dns' || dnsView === 'rules') {
-                openDialog({ kind: 'rule', initialPlane: plane });
-              } else if (dnsView === 'servers') {
-                openDialog({ kind: 'dns-server' });
-              } else if (dnsView === 'groups') {
-                openDialog({ kind: 'dns-group' });
-              }
-            }}
-          >
-            <PlusIcon />
-            <span>
-              {t(
-                plane !== 'dns' || dnsView === 'rules'
-                  ? 'rules.add'
-                  : dnsView === 'servers'
-                    ? 'settings.dns.addServer'
-                    : 'settings.dns.addGroup',
-              )}
-            </span>
-          </button>
-        </div>
-      </div>
+      <h1 className="sr-only">{t(plane === 'dns' ? 'sidebar.dns' : 'sidebar.rules')}</h1>
+      <FloatingActions direct={
+        <button
+          type="button"
+          className="floating-actions-trigger"
+          aria-label={t(plane !== 'dns' || dnsView === 'rules' ? 'rules.add' : dnsView === 'servers' ? 'settings.dns.addServer' : 'settings.dns.addGroup')}
+          onClick={() => {
+            if (plane !== 'dns' || dnsView === 'rules') {
+              openDialog({ kind: 'rule', initialPlane: plane });
+            } else if (dnsView === 'servers') {
+              openDialog({ kind: 'dns-server' });
+            } else if (dnsView === 'groups') {
+              openDialog({ kind: 'dns-group' });
+            }
+          }}
+        >
+          <PlusIcon />
+        </button>
+      } />
 
       {plane === 'dns' && (
         <div className="dns-workspace-tabs sub-tabs" role="tablist" aria-label={t('rules.dnsWorkspace.ariaLabel')}>
@@ -673,7 +662,7 @@ export function RulesScreen({ plane = 'route' }: { plane?: 'route' | 'dns' }) {
         >
           <div className="card-h" style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
             <span>{t(plane === 'dns' ? 'rules.chainCustom' : 'rules.priority')}</span>
-            <span
+            {plane === 'dns' && <span
               className="info-i"
               tabIndex={0}
               /* key 走扁平命名：`rules.priority` 已是字符串，i18next 无法再向下取 `.tip`，
@@ -686,7 +675,7 @@ export function RulesScreen({ plane = 'route' }: { plane?: 'route' | 'dns' }) {
                 <circle cx="12" cy="12" r="9" />
                 <path d="M12 11v5M12 8h.01" />
               </svg>
-            </span>
+            </span>}
             <span className="pill region" id="rule-count">{visibleRules.length}</span>
           </div>
         </div>

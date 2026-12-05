@@ -1279,7 +1279,7 @@ button.m-pending-text {
   left: var(--home-sheet-left);
   right: var(--home-sheet-right);
 }
-:root[data-fold-posture='tabletop'] .h-flow:has(> .h-home-lane) { grid-template-columns: minmax(0, 1fr); }
+:root[data-fold-posture='tabletop'] .h-flow:not([data-home-split]):has(> .h-home-lane) { grid-template-columns: minmax(0, 1fr); }
 
 /* Keep the app and overlays above a half-open fold, where the lower display
    belongs to the system keyboard. */
@@ -1346,8 +1346,7 @@ button.m-pending-text {
 }
 .m-toolbar-search-field > input::-webkit-search-cancel-button { appearance: none; }
 .m-toolbar-search-toggle,
-.m-toolbar-search-clear,
-.m-toolbar-search-cancel {
+.m-toolbar-search-clear {
   flex: none;
   display: inline-grid;
   place-items: center;
@@ -1367,7 +1366,7 @@ button.m-pending-text {
   background: hsl(var(--flow-weak));
 }
 :is(.m-toolbar-search-toggle, .m-toolbar-search-clear) > svg { width: 20px; height: 20px; }
-:is(.m-toolbar-search-toggle, .m-toolbar-search-clear, .m-toolbar-search-cancel, .m-toolbar-search-field > input):focus-visible {
+:is(.m-toolbar-search-toggle, .m-toolbar-search-clear, .m-toolbar-search-field > input):focus-visible {
   outline: 2px solid hsl(var(--ring));
   outline-offset: -2px;
 }

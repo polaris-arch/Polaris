@@ -1514,9 +1514,7 @@
 }
 
 /* The rail, safe areas and large text can leave less room than the window width. */
-@container mscreen (min-width: 37.5em) {
-  .h-flow { grid-template-columns: repeat(auto-fit, minmax(min(100%, 18rem), 1fr)); }
-}
+.h-flow[data-home-split]:not([data-home-book]) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 
 .h-check-btn {
   appearance: none; font: inherit; cursor: pointer; min-height: var(--tap-min);

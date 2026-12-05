@@ -1,3 +1,4 @@
+import { FloatingActions } from '@/shared/FloatingActions';
 /**
  * Logs 屏 —— 逐字对齐原型 polaris-prototype.html #s-logs（L2041-2076）。
  *
@@ -804,9 +805,7 @@ export function LogsScreen() {
 
   return (
     <section className="screen" id="s-logs" hidden={false}>
-      <div className="phead">
-        <h1>{t('logs.pageTitle')}</h1>
-      </div>
+      <h1 className="sr-only">{t('logs.pageTitle')}</h1>
 
       {logStreamFailed && (
         <div className="mode-warn show" role="alert" id="log-stream-error">
@@ -866,6 +865,7 @@ export function LogsScreen() {
         </div>
       )}
 
+      <FloatingActions onCollapse={() => setSearch('')}>
       <div className="card log-toolbar">
         {/* 第一行：查看范围在左，诊断/导出/目录在右。筛选与操作同排但不混作同一字段。 */}
         <div className="log-tb-primary">
@@ -1050,6 +1050,7 @@ export function LogsScreen() {
           </div>
         </div>
       </div>
+      </FloatingActions>
 
       {/* 日志流：原型 renderLogs() 的 .log-line 模板逐行 .map，空数组即空渲染（不发明占位态） */}
       <div

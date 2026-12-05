@@ -192,8 +192,6 @@ export interface NodesScreenViewProps {
   // ── block 4：列表 ─────────────────────────────────────────────────────────
   readonly rows: readonly NodeRowVM[];
   readonly emptyKind: EmptyKind;
-  /** 整屏节点计数摘要（桌面 `.nd-count`）。 */
-  readonly countSummary: string;
 
   // ── 安全类注脚（IA 裁定 #3） ─────────────────────────────────────────────
   readonly tsExitWarning: TsExitWarning;
@@ -215,6 +213,9 @@ export interface NodesScreenViewProps {
   readonly testableTotal: number;
   readonly onTestAll: () => void;
   readonly onTestVisible: () => void;
+  readonly testableGroup: number;
+  readonly onTestGroup: () => void;
+  readonly locateCurrent?: () => void;
   /** 「添加」动作面：四条路径逐条带处置（能移植的可点，没移植的置灰 + 理由）。 */
   readonly addItems: readonly SheetItem[];
 

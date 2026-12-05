@@ -65,3 +65,50 @@
 .diagnostic-matrix thead th{ color:hsl(var(--fg-dim)); font-weight:620; }
 .diagnostic-matrix thead th:first-child{ width:26%; }
 .diagnostic-raw{ display:block; width:100%; resize:vertical; min-height:8em; font-family:var(--mono); }
+
+/* Page actions reuse the material palette; the owning shell supplies the anchor. */
+.floating-action-dock {
+  --action-dock-gap: var(--sp-2, 8px);
+  --action-dock-size: 44px;
+  --action-hover: hsl(var(--fg) / .09);
+  --action-press: hsl(var(--fg) / .16);
+}
+:root[data-theme='dark'] .floating-action-dock {
+  --action-hover: hsl(var(--fg) / .13);
+  --action-press: hsl(var(--fg) / .23);
+}
+.floating-actions { position:relative; width:max-content; }
+.floating-actions-trigger {
+  display:grid; place-items:center; padding:0; box-sizing:border-box;
+  width:var(--action-dock-size); height:var(--action-dock-size);
+  border:1px solid var(--material-edge); border-radius:var(--r-md);
+  background:var(--material-float); box-shadow:var(--material-float-shadow);
+  color:hsl(var(--fg)); cursor:pointer;
+}
+.floating-actions-trigger svg { width:20px; height:20px; }
+.floating-actions-trigger:focus-visible { outline:2px solid hsl(var(--ring)); outline-offset:2px; }
+@media (hover:hover) { .floating-actions-trigger:hover { background:linear-gradient(var(--action-hover), var(--action-hover)), var(--material-float); } }
+.floating-actions-trigger:active { background:linear-gradient(var(--action-press), var(--action-press)), var(--material-float); box-shadow:var(--material-field-shadow); }
+.floating-actions-panel {
+  position:absolute; inset-inline-end:0; inset-block-end:calc(100% + var(--action-dock-gap));
+  min-width:min(240px, calc(100vw - 2rem));
+  padding:var(--action-dock-gap); border:1px solid var(--material-edge); border-radius:var(--r-md);
+  background:var(--material-float); box-shadow:var(--material-float-shadow);
+  opacity:0; visibility:hidden; pointer-events:none; transform:translateY(4px);
+  transition:opacity 150ms ease, transform 150ms ease, visibility 150ms;
+}
+.floating-actions-panel[data-expanded='true'] { opacity:1; visibility:visible; pointer-events:auto; transform:translateY(0); }
+.floating-action-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:var(--action-dock-gap); }
+.floating-action-grid > * { min-width:0; }
+.floating-action-grid > button { justify-content:center; min-height:36px; height:auto; white-space:normal; }
+@media (prefers-reduced-motion:reduce) { .floating-actions-panel { transition:none; transform:none; } }
+
+/* Move the visible hint glyph, not its hit box. The inline start also follows RTL. */
+:root { --info-leading-inset: var(--sp-1, 4px); }
+button.info-i[data-tip-activate],
+.m-info-icon-only > .m-info-trigger {
+  justify-items:start; padding-inline-start:var(--info-leading-inset); box-sizing:border-box;
+}
+.card-h-info:has(> .info-i),
+.mr-card-h:has(> .m-info-icon-only),
+.mr-switch-title:has(> .m-info-icon-only) { column-gap:var(--info-leading-inset); }

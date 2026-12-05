@@ -13,19 +13,20 @@ struct TabNavigationSnapshot: Decodable {
     struct PageAction: Decodable {
         struct Item: Decodable {
             enum Kind: String, Decodable {
-                case back, close, add, more, catalog, url, collapse, previous, next
+                case back, close, add, more, catalog, url, collapse, previous, next, routing, commands
 
                 var symbol: String {
                     switch self {
                     case .back: return "chevron.backward"
                     case .close: return "xmark"
                     case .add: return "plus"
-                    case .more: return "ellipsis"
+                    case .more, .commands: return "ellipsis"
                     case .catalog: return "books.vertical"
                     case .url: return "link"
                     case .collapse: return "chevron.up"
                     case .previous: return "chevron.backward"
                     case .next: return "chevron.forward"
+                    case .routing: return "arrow.triangle.branch"
                     }
                 }
             }
@@ -44,6 +45,8 @@ struct TabNavigationSnapshot: Decodable {
             guard !id.isEmpty, items.allSatisfy({ !$0.label.isEmpty }) else { return false }
             switch items.map(\.kind) {
             case [.back], [.close]: return true
+            case [.routing]: return selected == "home"
+            case [.commands]: return selected == "nodes" || selected == "rules"
             case [.more], [.collapse]: return selected == "connections"
             case [.add]: return selected == "rules"
             case [.back, .add]: return selected == "rules"
@@ -157,19 +160,6 @@ final class SystemTabNavigation: NSObject, UITabBarControllerDelegate {
         "settings": "gearshape",
     ]
 
-    private static let connectedHomeImage: UIImage? = {
-        guard let house = UIImage(systemName: "house")?.withTintColor(.black, renderingMode: .alwaysOriginal),
-              let check = UIImage(systemName: "checkmark", withConfiguration: UIImage.SymbolConfiguration(pointSize: 10, weight: .bold))?
-                .withTintColor(.black, renderingMode: .alwaysOriginal) else { return nil }
-        let canvas = CGSize(width: 28, height: 24)
-        let height = 20 * house.size.height / house.size.width
-        return UIGraphicsImageRenderer(size: canvas).image { _ in
-            house.draw(in: CGRect(x: 2, y: (canvas.height - height) / 2, width: 20, height: height))
-            check.draw(at: CGPoint(x: canvas.width - check.size.width, y: 1))
-        }.withRenderingMode(.alwaysTemplate)
-    }()
-    private var homeConnected = false
-
     private let controller = SheetBackdropTabBarController()
     let documentId: String
     private weak var webview: WKWebView?
@@ -279,12 +269,13 @@ final class SystemTabNavigation: NSObject, UITabBarControllerDelegate {
             guard let tab = byID[item.id] else { return nil }
             if tab.title != item.title { tab.title = item.title }
             if item.id == "home" {
-                let connected = item.indicator == .connected
-                if homeConnected != connected {
-                    tab.image = (connected ? Self.connectedHomeImage : nil) ?? UIImage(systemName: "house")
-                    homeConnected = connected
+                // Keep the tab glyph and its rendered frame stable. UIKit owns the status badge.
+                let badge: String?
+                switch item.indicator {
+                case .connected: badge = "✓"
+                case .error: badge = "!"
+                case nil: badge = nil
                 }
-                let badge = item.indicator == .error ? "!" : nil
                 if tab.badgeValue != badge { tab.badgeValue = badge }
             }
             return tab

@@ -1,3 +1,5 @@
+import { IosPageActions } from '../../IosPageActions';
+import { FloatingActions, FloatingActionDock } from '@/shared/FloatingActions';
 import { configWriteFeedback } from '@/store/config-write-feedback';
 import { configSaveErrorText } from '@/domain/action-error-text';
 import type { AutoSelectTarget } from '@/contracts/auto-select';
@@ -39,7 +41,7 @@ import { appRuleDisabled } from '@/components/screens/app-policy/app-policy-logi
  * 便于对差。
  */
 
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactElement } from 'react';
+import { useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactElement } from 'react';
 import { useDismissableLayer } from '../../back-stack';
 import { setPushedPage, usePushedPage } from '../../MobileShell';
 import { navigateMobile } from '../../navigate';
@@ -155,6 +157,7 @@ const GEO_RESET_KEY = 'geo-reset';
 const APP_CATEGORY_KEYS = [APP_CATEGORY_ALL, 'video', 'social', 'ai', 'tools', 'game'] as const;
 
 export function MobileRulesScreen(): ReactElement {
+  const actionDock = useContext(FloatingActionDock);
   const mobileOs = typeof document === 'undefined' ? undefined : document.documentElement.dataset.mobileOs;
   const isIOS = mobileOs === 'ios';
   const { t, i18n } = useTranslation();
@@ -1699,70 +1702,60 @@ export function MobileRulesScreen(): ReactElement {
     );
   }
 
+  const headActions = segment === 'resources' ? null : (
+    <div className="mr-acts" data-ios-page-actions="" data-ios-page-id={segment}>
+      {segment === 'apps' && (
+        <>
+          <Switch
+            id="mr-app-master"
+            checked={appMasterEnabled}
+            onChange={() => void toggleAppMaster()}
+            label={tr('appPolicy.masterTip')}
+          />
+          <button type="button" className="mr-btn flow icon" data-ios-page-action="add"
+            aria-label={tr('appPolicy.addCustom')} onClick={() => openMobileForm({ kind: 'app-add' })}>
+            <AddIcon />
+          </button>
+        </>
+      )}
+      {segment === 'network-profiles' && (
+        <button type="button" className="mr-btn flow icon" data-ios-page-action="add"
+          aria-label={tr('rules.networkProfile.add')} onClick={() => openMobileForm({ kind: 'network-profile' })}>
+          <AddIcon />
+        </button>
+      )}
+      {(segment === 'traffic' || segment === 'dns') && (
+        <>
+          {segment === 'dns' && (
+            <button type="button" className="mr-btn ghost icon" aria-haspopup="dialog"
+              aria-expanded={headSheet} aria-label={tr('mobileRules.more')} data-ios-page-action="more"
+              onClick={() => setHeadSheet(true)}>
+              <MoreIcon />
+            </button>
+          )}
+          <button type="button" className="mr-btn flow icon" aria-label={tr('rules.add')}
+            data-ios-page-action="add"
+            onClick={() => openMobileForm({ kind: 'rule', initialPlane: segment === 'dns' ? 'dns' : 'route' })}>
+            <AddIcon />
+          </button>
+        </>
+      )}
+    </div>
+  );
+
   return (
     <section className="mr-screen" aria-label={tr('mobileNav.rules')}>
       {/* 屏头与分段条一同吸顶，滚动时仍能看到当前分段。 */}
       <div className="mr-top">
         <div className="mr-head">
           <div className="mr-head-tx">
-            <h1 className="mr-title">{tr('mobileNav.rules')}</h1>
+            <h1 className="mr-title m-sr-only">{tr('mobileNav.rules')}</h1>
           </div>
-          <div className="mr-acts" data-ios-page-actions=""
-            data-ios-page-id={segment}>
-            {/* 应用分流总开关和添加入口与桌面一样在屏头。 */}
-            {segment === 'apps' && (
-              <>
-                <Switch
-                  id="mr-app-master"
-                  checked={appMasterEnabled}
-                  onChange={() => void toggleAppMaster()}
-                  label={tr('appPolicy.masterTip')}
-                />
-                <button type="button" className="mr-btn flow icon" data-ios-page-action="add"
-                  aria-label={tr('appPolicy.addCustom')} onClick={() => openMobileForm({ kind: 'app-add' })}>
-                  <AddIcon />
-                </button>
-              </>
-            )}
-            {segment === 'network-profiles' && (
-              <button
-                type="button"
-                className="mr-btn flow icon"
-                data-ios-page-action="add"
-                aria-label={tr('rules.networkProfile.add')}
-                onClick={() => openMobileForm({ kind: 'network-profile' })}
-              >
-                <AddIcon />
-              </button>
-            )}
-            {/* 两个规则页可添加规则，DNS 还提供服务器与分组入口。 */}
-            {(segment === 'traffic' || segment === 'dns') && (
-              <>
-                {segment === 'dns' && (
-                  <button
-                    type="button"
-                    className="mr-btn ghost icon"
-                    aria-haspopup="dialog"
-                    aria-expanded={headSheet}
-                    aria-label={tr('mobileRules.more')}
-                    data-ios-page-action="more"
-                    onClick={() => setHeadSheet(true)}
-                  >
-                    <MoreIcon />
-                  </button>
-                )}
-                <button
-                  type="button"
-                  className="mr-btn flow icon"
-                  aria-label={tr('rules.add')}
-                  data-ios-page-action="add"
-                  onClick={() => openMobileForm({ kind: 'rule', initialPlane: segment === 'dns' ? 'dns' : 'route' })}
-                >
-                  <AddIcon />
-                </button>
-              </>
-            )}
-          </div>
+          {segment === 'apps' || segment === 'dns'
+            ? actionDock
+              ? <FloatingActions key={segment}>{headActions}</FloatingActions>
+              : <IosPageActions key={segment} page={segment} fallback={headActions}>{headActions}</IosPageActions>
+            : headActions && <FloatingActions direct={headActions} />}
         </div>
         <SegmentedTabs
           items={segments}
@@ -1811,13 +1804,6 @@ export function MobileRulesScreen(): ReactElement {
 
       {segment === 'network-profiles' && (
         <>
-          <div className="mr-card-h">
-            <span>{tr('rules.networkProfile.title')}</span>
-            <MobileInfo
-              title={tr('rules.networkProfile.title')}
-              details={tr('rules.networkProfile.intro')}
-            />
-          </div>
           <NetworkProfilesPage
             t={tr}
             loadState={dnsConfig != null ? 'ready' : configError != null ? 'error' : configLoading ? 'loading' : 'error'}
@@ -1879,6 +1865,7 @@ export function MobileRulesScreen(): ReactElement {
 
       {segment === 'resources' && (
         <ResourcesSegment
+          dockPageActions={actionDock !== null}
           t={tr}
           source={resSource}
           onSourceChange={setResSource}
