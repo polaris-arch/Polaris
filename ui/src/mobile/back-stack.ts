@@ -30,10 +30,9 @@
  *  · **被丢弃的渲染**（渲染了却没提交）：那一层会留在表上，表现是「按一次返回什么都没发生」。
  *    今天移动端这棵树没有 Suspense 边界、没有 transition，但**有一条是真实可达的**：
  *    `MobileMain.tsx` 把 `MobileApp` 套在 `ErrorBoundary` 里，而被边界接住的那一趟渲染同样
- *    是被丢弃的渲染 —— 子树若在二级页/弹层开着时抛错，兜底页上第一下返回会被这个幽灵层吃掉。
- *    此时应用已经在故障态（`renderer-recovery` 随后 reload），实害仅止于此，故不为它加机制；
- *    真要收的话正确的修法是给 `useDismissableLayer` 补一条提交后校验，
- *    不是把登记挪回 effect（挪回去就同时失去上面那道门）。
+ *    是被丢弃的渲染。处置：`ErrorBoundary.componentDidCatch` 调 [`clearDismissables`] 清表，
+ *    兜底页上的返回键不会撞上幽灵层。哪天引入 Suspense / transition，再考虑整体迁到提交期登记
+ *    （或给 `useDismissableLayer` 补一条提交后校验），不是把登记挪回 effect（挪回去就同时失去上面那道门）。
  *
  * # 分工
  *
@@ -168,13 +167,14 @@ export function captureTopDismissal(owner?: string): (() => void) | undefined {
 /**
  * 把登记表整个清空。
  *
- * **今天唯一的消费者是判据**，如实记在这里：`dismissTop` 之外没有别的出栈口，而
+ * 判据也用它：`dismissTop` 之外没有别的出栈口，而
  * 「拒绝关闭的层会被压回原位」（见上）意味着一张含锁定层的表**排不空** —— 判据要在两个
  * 用例之间回到干净状态就必须有这个口。不写成 test-only 文件里的私货，是因为 `layers` 是本模块
  * 的私有状态，外面够不着；给它一个具名、有文档的复位口，好过让判据去猜内部结构。
  *
- * 生产侧不需要它：整棵树被丢弃的唯一路径是 `renderer-recovery` 的整页 reload，那时模块状态
- * 连同页面一起没了。哪天真出现「不 reload 的整树重建」，那条路径应当调用本函数。
+ * 生产侧的消费者：`ErrorBoundary` 接住渲染期抛错时调用它，清掉被丢弃那趟渲染留下的幽灵层。
+ * 整页 reload（`renderer-recovery`）不需要它，那时模块状态连同页面一起没了。
+ * 哪天再出现别的「不 reload 的整树重建」，那条路径同样应当调用本函数。
  */
 export function clearDismissables(): void {
   if (layers.length === 0) return;

@@ -64,6 +64,7 @@ import {
   pushDismissable,
   topDismissableKey,
   useDismissableDepth,
+  useDismissableLayer,
 } from './back-stack';
 import {
   BACK_NAV_BRIDGE,
@@ -72,6 +73,7 @@ import {
   handleBackPress,
   type BackOutcome,
 } from './MobileApp';
+import ErrorBoundary from '@/components/ErrorBoundary';
 import { DEFAULT_DESTINATION, type DestinationId } from './destinations';
 import { MobileShell, SettingsLayoutContext, setPushedPage } from './MobileShell';
 import { Scrim } from './home/HomeScreenView';
@@ -549,6 +551,24 @@ describe('① 登记表：LIFO / 空栈 / 退订 / 幂等', () => {
  * A 腿（扫描）说的是「画了背幕的那个函数得登记」，B 腿（真渲染）说的是「登记确实生效」。
  * 两条都要：只有 A，`useDismissableLayer(false, …)` 也算过；只有 B，新加的第五套弹层没人去渲染它。
  */
+describe('① 之二：ErrorBoundary 接管后不留幽灵层', () => {
+  it('🔴 子树在登记之后抛错：边界捕获后 dismissTop 不再调用已卸载的层', () => {
+    const hit: string[] = [];
+    function Boom(): ReactElement {
+      useDismissableLayer(true, () => { hit.push('ghost'); });
+      throw new Error('boom');
+    }
+    expect(() => renderToStaticMarkup(<Boom />)).toThrow('boom');
+    expect(depthNow(), '前提：被丢弃的那趟渲染确实留下了一层').toBe(1);
+
+    new ErrorBoundary({ children: null }).componentDidCatch(new Error('boom'), { componentStack: '' });
+
+    expect(depthNow()).toBe(0);
+    expect(dismissTop()).toBe(false);
+    expect(hit, '幽灵层被调用了').toEqual([]);
+  });
+});
+
 describe('② 每一层背幕都由一个会登记的组件渲染', () => {
   it('🔴 每一处遮罩所在的组件都调了登记（更早一步的诊断腿）', () => {
     const missing = OVERLAY_SITES.filter((s) => !s.registers).map(

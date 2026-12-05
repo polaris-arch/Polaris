@@ -17,6 +17,7 @@ import type { ErrorInfo, ReactNode } from 'react';
 import { invoke } from '@tauri-apps/api/core';
 import { reportRendererReady } from '@/lib/renderer-ready';
 import { recoveryText } from '@/i18n/recovery-text';
+import { clearDismissables } from '@/mobile/back-stack';
 
 interface Props {
   children: ReactNode;
@@ -49,6 +50,8 @@ export default class ErrorBoundary extends Component<Props, State> {
       level: 'error',
       message: `ErrorBoundary 捕获渲染期异常：${error.message}\n${error.stack ?? ''}\ncomponentStack:${info.componentStack ?? ''}`,
     });
+    // 被接住的那趟渲染是被丢弃的渲染：它在渲染期登记的返回栈层不会再有提交、也不会有卸载来摘。
+    clearDismissables();
   }
 
   componentDidUpdate(_prevProps: Props, prevState: State): void {
