@@ -95,3 +95,7 @@ pub mod accept_retry;
 // 两个平台子模块互相够不着，共用点只能在这一层。Windows 腿受 PIPE_INSTANCES 天然限流，不消费本模块。
 #[cfg(any(unix, test))]
 pub mod conn_limit;
+
+// Per-user private endpoints (Linux/macOS). Same placement reason as conn_limit.
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+pub mod user_endpoint;

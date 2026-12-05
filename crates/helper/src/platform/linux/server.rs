@@ -5,6 +5,7 @@
 //! 1. 解析 flags：socket / authfile / coredir / console（:17-22）。
 //! 2. 建 socket 目录（0755，任意登录用户可穿越）+ 删旧 socket（:25-31）。
 //! 3. Listen(unix) + chmod socket 0666（:33-38）—— socket 本身 0666 + SO_PEERCRED + 授权列表把关。
+//!    0666 公共入口只探活，命令走各授权用户的专属入口（[`crate::platform::user_endpoint`]，daemon 负责增删）。
 //! 4. SIGTERM/SIGINT 收割器：先收割 child sing-box，等在途后台收割，复位转发态，退出（:42-58）。
 //! 5. Accept 循环：每连接 go handle(conn)（:63-69）。
 //!
@@ -1282,7 +1283,10 @@ impl ConnServer {
     /// [`ConnLimiter`] 许可。socket 是 0666、命令在阻塞任务里读，无上限时「连上就滴喂、不发完整帧」
     /// 的进程能按连接数占满 `spawn_blocking` 池（合法请求排队等不到，比 EMFILE 更早发作），再攥满
     /// fd 走到 EMFILE。许可按对端 uid 分账：未授权 uid 只能用自己那本小账，占不到合法 app 的许可。
-    pub fn dispatch(self: &Arc<Self>, stream: tokio::net::UnixStream) {
+    ///
+    /// `shared` = 连接来自 0666 公共入口；否则来自某个 uid 的专属入口（内核已按 socket 属主与 0600
+    /// 拦下其他 uid），许可直接记入该对端 uid 名下，不再查授权文件。
+    pub fn dispatch(self: &Arc<Self>, stream: tokio::net::UnixStream, shared: bool) {
         use crate::platform::linux::auth::{
             is_authorized_quiet, CapturedPeerCred, PeerCredProvider, TokioPeerCred,
         };
@@ -1297,10 +1301,12 @@ impl ConnServer {
         //    判定走缓存（只 stat 授权文件）+ 不打日志的取数，不让每条连接在 accept 循环上读文件、写日志。
         //    超限即快速失败：`stream` 在此 drop = 立即关连接，不排队、不阻塞 accept 循环。
         let peer = cred.map(|c| c.uid).filter(|&uid| {
-            self.auth_cache
-                .authorized(uid, file_stamp(&self.auth_file), || {
-                    is_authorized_quiet(uid, &self.auth_file)
-                })
+            !shared
+                || self
+                    .auth_cache
+                    .authorized(uid, file_stamp(&self.auth_file), || {
+                        is_authorized_quiet(uid, &self.auth_file)
+                    })
         });
         let Some(permit) = self.limiter.try_acquire(peer) else {
             let log = if peer.is_some() {
@@ -1348,6 +1354,7 @@ impl ConnServer {
                 systemd: &this.systemd,
                 resolved_dns: &this.resolved_dns,
                 ss_provider: ss,
+                shared_endpoint: shared,
             };
             let state: &Mutex<HandlerState> = &this.state;
             let mut conn = LineConn::new(std_stream);

@@ -257,6 +257,17 @@ pub fn is_authorized(uid: u32, auth_file: &Path) -> bool {
     }
 }
 
+/// 可信 authfile 里的全部 uid（每用户专属入口按它增删）。文件缺失或不可信时为空，判据同 [`is_authorized`]。
+#[must_use]
+pub fn authorized_uids(auth_file: &Path) -> Vec<u32> {
+    read_auth_file(auth_file)
+        .ok()
+        // authorize_uid 对可信文件恒 Ok，与所问 uid 无关；这里只借它的可信判据。
+        .filter(|(owner_uid, mode, contents)| authorize_uid(0, *owner_uid, *mode, contents).is_ok())
+        .map(|(_, _, contents)| contents.lines().filter_map(parse_uid_line).collect())
+        .unwrap_or_default()
+}
+
 /// 与 [`is_authorized`] 同一判据，但文件不可信时**不打日志**、按未授权处理。
 ///
 /// 给 accept 循环上的连接闸前置判定用：那里每条连接都会走到，不可信日志只留在 `handle` 里。

@@ -256,6 +256,47 @@ pub mod windows_helper {
     pub const DEFAULT_SUPPORT_DIR: &str = r"C:\ProgramData\Polaris";
 }
 
+/// Per-user private helper endpoints, shared by the App and the helper on every platform.
+///
+/// The shared endpoint (`helper.sock` / [`windows_helper::PIPE_NAME`]) answers only `ping` and
+/// `version` for non-root callers; anything else gets `ERR auth shared-endpoint`. Each authorized
+/// user gets a private endpoint only that user and the administrator can open, so other local
+/// processes cannot fill its listen queue. Old helpers publish no private endpoint and still serve
+/// commands on the shared one, which keeps the existing upgrade flow working.
+pub mod user_endpoint {
+    use crate::core_protocol::CallerIdentity;
+    use std::path::{Path, PathBuf};
+
+    /// Detail of the `ERR auth` a new helper returns for commands on the shared endpoint.
+    pub const SHARED_REFUSAL: &str = "shared-endpoint";
+
+    /// Private endpoint of `caller`.
+    ///
+    /// - Unix: `<dir of shared socket>/users/<uid>/<shared socket name>`; the `users/<uid>`
+    ///   directory belongs to root and the socket to `uid`, mode 0600.
+    /// - Windows: `\\.\pipe\polaris-helper-<SID>` (`shared` is not consulted).
+    #[must_use]
+    pub fn path(shared: &Path, caller: &CallerIdentity) -> PathBuf {
+        match caller {
+            CallerIdentity::Unix(uid) => shared
+                .parent()
+                .unwrap_or_else(|| Path::new("/"))
+                .join("users")
+                .join(uid.to_string())
+                .join(shared.file_name().unwrap_or_default()),
+            CallerIdentity::Windows(sid) => {
+                PathBuf::from(format!("{}-{sid}", crate::windows_helper::PIPE_NAME))
+            }
+        }
+    }
+
+    /// Whether `error` is a new helper refusing a command on the shared endpoint.
+    #[must_use]
+    pub fn is_shared_refusal(error: &crate::Error) -> bool {
+        error.code == crate::ErrorCode::Auth && error.detail == SHARED_REFUSAL
+    }
+}
+
 /// 受保护核目录的文件名白名单跨 crate 契约。
 ///
 /// app 侧按它挑要提升的文件、helper 侧按它决定收不收：两侧判据不同源时，app 暂存进去一个

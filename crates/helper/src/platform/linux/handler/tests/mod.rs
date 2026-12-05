@@ -283,6 +283,7 @@ fn make_deps_with_resolved<'a, PE: PeerCredProvider>(
         systemd,
         resolved_dns,
         ss_provider: ss,
+        shared_endpoint: false,
     }
 }
 
@@ -895,6 +896,36 @@ fn root_always_authorized() {
     handle(&state, &deps, &mut conn);
     // root 应通过鉴权 → OK stopped（无 child）。
     assert_eq!(conn.writes(), vec!["OK stopped"]);
+}
+
+/// 公共入口：非 root 只能 ping/version，其余命令一律 `ERR auth shared-endpoint`；root 不受限。
+#[test]
+fn shared_endpoint_answers_only_probes_for_non_root() {
+    let (_dir, auth, _core) = setup_env();
+    let spawner = MockSpawner::succeeding(100);
+    let fp = MockFreePort::empty();
+    let systemd = MockSystemd::default();
+    let ss = no_op_ss();
+    let fwd = no_op_fwd();
+    let state = Mutex::new(HandlerState::new());
+    let run = |uid: u32, command: &str| {
+        let peer = StaticPeerCred::new(uid, uid);
+        let mut deps = make_deps(None, &auth, &peer, &spawner, &fp, &systemd, &ss, &fwd);
+        deps.shared_endpoint = true;
+        let mut conn = MockConn::new(vec![command]);
+        handle(&state, &deps, &mut conn);
+        conn.writes()
+    };
+    assert!(run(1000, "ping")[0].starts_with("OK pong uid=1000 "));
+    assert_eq!(run(1000, "version"), vec![format!("OK {PROTO_VERSION}")]);
+    for command in ["status", "helper-logs", "stop", "no-such-command"] {
+        assert_eq!(
+            run(1000, command),
+            vec!["ERR auth shared-endpoint"],
+            "{command}"
+        );
+    }
+    assert_eq!(run(0, "status"), vec!["OK stopped"]);
 }
 
 // ===== status / stop =====

@@ -40,8 +40,11 @@ use tokio::signal::unix::{signal, SignalKind};
 use crate::platform::accept_retry::{
     classify_accept_error, AcceptAction, LogThrottle, ACCEPT_BACKOFF, ACCEPT_LOG_INTERVAL,
 };
+use crate::platform::conn_limit::file_stamp;
+use crate::platform::linux::auth::authorized_uids;
 use crate::platform::linux::server::{prepare_socket, ConnServer, ServerConfig};
 use crate::platform::linux::server::{DEFAULT_AUTH_FILE, DEFAULT_CORE_DIR, DEFAULT_SOCK_PATH};
+use crate::platform::user_endpoint::UserEndpoints;
 
 /// 解析 daemon flag → [`ServerConfig`]（对照 Go `main.go` 的 `flag.StringVar`/`flag.BoolVar` 四项）。
 ///
@@ -133,6 +136,20 @@ async fn async_main(cfg: ServerConfig) -> ExitCode {
     // C6-2：建跨连接共享服务（单一 HandlerState + AmbientCapsSpawner），accept 到即 dispatch。
     let server = ConnServer::new(&cfg);
 
+    // 每用户专属入口：启动时按授权文件对账；之后公共入口每来一条连接比对一次授权文件身份戳，变了再对账。
+    // 安装脚本的 retain 路径只合并授权、不重启 helper，新授权用户的 app 没有专属入口时必先连公共入口，
+    // 正好在这里触发；攻击者改不了 root 属主的授权文件，刷公共入口只多一次 stat。
+    let mut endpoints = UserEndpoints::new(cfg.sock_path.clone());
+    let sync_endpoints = |endpoints: &mut UserEndpoints<tokio::task::JoinHandle<()>>| {
+        endpoints.sync(
+            file_stamp(&cfg.auth_file),
+            || authorized_uids(&cfg.auth_file),
+            |_, listener| serve_private(&server, listener),
+            |_, task| task.abort(),
+        );
+    };
+    sync_endpoints(&mut endpoints);
+
     // main.go: SIGTERM/SIGINT 收割器。async 下把 Go 的「reaper goroutine + main accept 循环」折叠进
     // 单 select 循环 —— 收到信号 break 出循环走退出兜底，语义等价（更省一个通道）。
     let mut sigterm = match signal(SignalKind::terminate()) {
@@ -160,7 +177,10 @@ async fn async_main(cfg: ServerConfig) -> ExitCode {
             accepted = listener.accept() => {
                 match accepted {
                     // C6-2：dispatch 到 handle()（捕获 SO_PEERCRED → std 阻塞流 + 5s 读超时 → spawn_blocking）。
-                    Ok((stream, _addr)) => server.dispatch(stream),
+                    Ok((stream, _addr)) => {
+                        sync_endpoints(&mut endpoints);
+                        server.dispatch(stream, true);
+                    }
                     // main.go 只有 `continue`：EMFILE/ENFILE 这类**持续态**下 accept 会立刻再失败，
                     // 循环就地 100% CPU 忙转且一条日志都不打（Windows 腿早有 log + 200ms 退避，
                     // 见 accept_retry 模块文档）。分类 → 瞬时态立即重试，其余退避 + 限频自曝。
@@ -192,6 +212,29 @@ async fn async_main(cfg: ServerConfig) -> ExitCode {
         log::error!("helper shutdown custody is not confirmed complete");
         ExitCode::FAILURE
     }
+}
+
+/// 专属入口的 accept 循环：独立监听队列，连接照常交 [`ConnServer::dispatch`]。
+fn serve_private(
+    server: &std::sync::Arc<ConnServer>,
+    listener: std::os::unix::net::UnixListener,
+) -> std::io::Result<tokio::task::JoinHandle<()>> {
+    listener.set_nonblocking(true)?;
+    let listener = tokio::net::UnixListener::from_std(listener)?;
+    let server = std::sync::Arc::clone(server);
+    Ok(tokio::spawn(async move {
+        loop {
+            match listener.accept().await {
+                Ok((stream, _addr)) => server.dispatch(stream, false),
+                // 持续态错误与公共入口同样退避；同一资源压力的日志由公共入口那条循环打。
+                Err(e) => {
+                    if classify_accept_error(&e) == AcceptAction::Backoff {
+                        tokio::time::sleep(ACCEPT_BACKOFF).await;
+                    }
+                }
+            }
+        }
+    }))
 }
 
 #[cfg(test)]

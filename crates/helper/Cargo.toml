@@ -57,13 +57,14 @@ polaris-system-integration = { path = "../system-integration" }
 #   safe wrapper（deny(unsafe_code) 下替代 libc unsafe FFI；features user 覆盖 set*id/User/getgrouplist）。
 #   fs 仅让 Unix 日志对象攻击回归可在 Linux 单元测试编译；普通 Linux helper 不消费该模块。
 #   dir = install-core 按目录 fd 枚举源目录、清理受管目录（openat/fstatat/unlinkat 相对该 fd）。
+#   socket = 每用户专属入口先 bind、设好属主与权限再 listen（std 的 bind 会一并 listen）。
 # caps = L10 AmbientCaps 拉核（securebits::set_keepcaps + raise Inheritable/Ambient；对照 Go
 #   SysProcAttr.AmbientCaps）。Capability::X.index() 与 Go L16 常量一致（BIND_SERVICE=10/ADMIN=12/RAW=13）。
 [target.'cfg(target_os = "linux")'.dependencies]
 serde.workspace = true
 serde_json.workspace = true
 tokio = { version = "1", features = ["process", "rt", "rt-multi-thread", "net", "sync", "time", "macros", "io-util", "signal"] }
-nix = { version = "0.32", features = ["dir", "fs", "process", "signal", "user"] }
+nix = { version = "0.32", features = ["dir", "fs", "process", "signal", "socket", "user"] }
 caps = "0.5"
 
 # ===== Windows 专用 =====

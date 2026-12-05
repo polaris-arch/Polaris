@@ -311,11 +311,14 @@ pub fn process_connection<R: Read, W: Write>(
     config: &MacConfig,
     command_mu: Option<&Mutex<()>>,
 ) -> ConnOutcome {
-    process_connection_from_peer(reader, writer, services, config, command_mu, None)
+    process_connection_from_peer(reader, writer, services, config, command_mu, None, false)
 }
 
 /// [`process_connection`] 加上对端 uid（生产 serve 在 accept 后用 `getpeereid` 取，取不到传
 /// `None`）。特权请求逐次消费它，语义见 [`dispatch_from_peer`]。
+///
+/// `shared` = 连接来自 0666 公共入口：token 校验照旧，之后非 root 对端只能 ping/version，其余回
+/// `ERR auth shared-endpoint`（命令走各用户的专属入口，见 [`crate::platform::user_endpoint`]）。
 pub fn process_connection_from_peer<R: Read, W: Write>(
     reader: R,
     mut writer: W,
@@ -323,6 +326,7 @@ pub fn process_connection_from_peer<R: Read, W: Write>(
     config: &MacConfig,
     command_mu: Option<&Mutex<()>>,
     peer_uid: Option<u32>,
+    shared: bool,
 ) -> ConnOutcome {
     let mut buf = BufReader::new(FrameReader {
         reader,
@@ -360,6 +364,18 @@ pub fn process_connection_from_peer<R: Read, W: Write>(
     {
         let resp = polaris_helper_proto::Response::Err(polaris_helper_proto::Error::new(
             polaris_helper_proto::ErrorCode::Auth,
+        ));
+        return write_response(&mut writer, &resp);
+    }
+    // 公共入口只探活：root（安装脚本、admin 探针）保留完整权限。
+    if shared
+        && peer_uid != Some(0)
+        && command != polaris_helper_proto::command::common::PING
+        && command != polaris_helper_proto::command::common::VERSION
+    {
+        let resp = polaris_helper_proto::Response::Err(polaris_helper_proto::Error::with_detail(
+            polaris_helper_proto::ErrorCode::Auth,
+            polaris_helper_proto::user_endpoint::SHARED_REFUSAL,
         ));
         return write_response(&mut writer, &resp);
     }
@@ -502,15 +518,17 @@ mod sys {
     use crate::platform::accept_retry::{
         classify_accept_error, AcceptAction, LogThrottle, ACCEPT_BACKOFF, ACCEPT_LOG_INTERVAL,
     };
-    use crate::platform::conn_limit::{file_stamp, AuthCache, ConnLimiter};
+    use crate::platform::conn_limit::{file_stamp, AuthCache, ConnLimiter, ConnPermit};
     use crate::platform::macos::exec::SystemRunner;
     use crate::platform::macos::handler::{ChildHandle, SpawnError, TerminateOutcome};
     use crate::platform::macos::native_birth::{NativeBirth, NativeChild, NativeCustody};
     use crate::platform::macos::proc_start::{
         classify_alive, kill_zero_exists, proc_start_time, AliveProbe, WATCH_TICK_INTERVAL,
     };
+    use crate::platform::user_endpoint::UserEndpoints;
     use crate::token::{FileTokenStore, TokenStore};
     use nix::sys::signal::Signal;
+    use polaris_helper_proto::core_protocol::CallerIdentity;
     use polaris_helper_proto::response::{
         NativeBirthStart, NativeBirthStatus, NativeBirthStop, StartTiming,
     };
@@ -519,6 +537,7 @@ mod sys {
     use std::os::unix::fs::PermissionsExt;
     use std::os::unix::net::UnixListener;
     use std::path::Path;
+    use std::sync::atomic::{AtomicBool, Ordering};
     use std::sync::{Arc, Mutex};
     use std::time::Instant;
 
@@ -903,14 +922,50 @@ mod sys {
         let auth_cache = AuthCache::default();
         // 独立限频器：达上限与 accept 失败是不同的资源压力，已授权与未授权两本账的拒绝也是，
         // 共用一个会互相掩盖（连接洪水期间的 EMFILE、app 被拒就再也打不出来）。
-        let limit_log = LogThrottle::new(ACCEPT_LOG_INTERVAL);
+        let limit_log = Arc::new(LogThrottle::new(ACCEPT_LOG_INTERVAL));
         let unauthorized_limit_log = LogThrottle::new(ACCEPT_LOG_INTERVAL);
         let accept_log = LogThrottle::new(ACCEPT_LOG_INTERVAL);
+
+        // 每用户专属入口：启动时按 `users/` 登记对账；之后公共入口每来一条连接比对一次 `users/` 目录
+        // 身份戳，变了再对账（安装脚本的 retain 路径只登记、不重启 helper，新登记用户的 app 没有专属
+        // 入口时必先连公共入口）。攻击者改不了 root 属主的 `users/`，刷公共入口只多一次 stat。
+        let users = support.join("users");
+        let mut endpoints = UserEndpoints::new(sock_path.clone());
+        let sync_endpoints = |endpoints: &mut UserEndpoints<Arc<AtomicBool>>| {
+            endpoints.sync(
+                file_stamp(&users),
+                || {
+                    std::fs::read_dir(&users)
+                        .into_iter()
+                        .flatten()
+                        .filter_map(|entry| {
+                            crate::user_control::parse_identity(entry.ok()?.file_name().to_str()?)
+                        })
+                        .filter_map(|caller| match caller {
+                            CallerIdentity::Unix(uid)
+                                if !services.token_for_peer(Some(uid)).is_empty() =>
+                            {
+                                Some(uid)
+                            }
+                            _ => None,
+                        })
+                        .collect()
+                },
+                |_, listener| serve_private(listener, &services, &limiter, &limit_log),
+                |path, stop| {
+                    // 先置位再连一次叫醒阻塞的 accept（root 不受 0600 限制），线程随即退出并关掉监听。
+                    stop.store(true, Ordering::Release);
+                    let _ = std::os::unix::net::UnixStream::connect(path);
+                },
+            );
+        };
+        sync_endpoints(&mut endpoints);
 
         // helper.go:636-642: accept 循环
         for stream in listener.incoming() {
             match stream {
                 Ok(s) => {
+                    sync_endpoints(&mut endpoints);
                     // 对端 uid 由内核给出（`LOCAL_PEERCRED`，不阻塞）。token 仍是鉴权边界；uid 用来
                     // 约束 install-core 的源文件属主，并给下面的许可分账。
                     let peer_uid = nix::unistd::getpeereid(&s)
@@ -922,11 +977,8 @@ mod sys {
                     // 路径与 `user_control::registration` 读取的同一份。超限即快速失败——`s` 在此
                     // drop = 立即关连接。
                     let peer = peer_uid.filter(|&uid| {
-                        let caller = polaris_helper_proto::core_protocol::CallerIdentity::Unix(uid);
-                        let record = support
-                            .join("users")
-                            .join(caller.key())
-                            .join("registration");
+                        let caller = CallerIdentity::Unix(uid);
+                        let record = users.join(caller.key()).join("registration");
                         uid == 0
                             || auth_cache.authorized(uid, file_stamp(&record), || {
                                 !services.token_for_peer(Some(uid)).is_empty()
@@ -934,7 +986,7 @@ mod sys {
                     });
                     let Some(permit) = limiter.try_acquire(peer) else {
                         let log = if peer.is_some() {
-                            &limit_log
+                            &*limit_log
                         } else {
                             &unauthorized_limit_log
                         };
@@ -945,33 +997,7 @@ mod sys {
                         }
                         continue;
                     };
-                    // helper.go:401: 5s read deadline（set_read_timeout 取 &self）
-                    let accepted_at = std::time::Instant::now();
-                    let svc = Arc::clone(&services);
-                    // helper.go:641: go handle(conn)（每连接一线程）
-                    std::thread::spawn(move || {
-                        // 许可随线程结束（含 panic 展开）归还，见 ConnPermit 文档。
-                        let _permit = permit;
-                        // reader=stream；writer=try_clone 副本（读写各一独立 fd）
-                        let writer = match s.try_clone() {
-                            Ok(w) => w,
-                            Err(_) => return,
-                        };
-                        // 读写共用同一请求预算：对端不读响应时，每次阻塞写至多等剩余预算（零预算
-                        // 设置失败即断开），不无限占住连接许可或命令锁。
-                        let budget = READ_TIMEOUT.saturating_sub(accepted_at.elapsed());
-                        if writer.set_write_timeout(Some(budget)).is_err() {
-                            return;
-                        }
-                        let _ = process_connection_from_peer(
-                            crate::line_io::DeadlineStream::new(s, budget),
-                            writer,
-                            svc.as_ref(),
-                            svc.config(),
-                            Some(svc.command_mu()),
-                            peer_uid,
-                        );
-                    });
+                    spawn_connection(s, peer_uid, permit, Arc::clone(&services), true);
                 }
                 // helper.go:638-639 是裸 continue —— EMFILE/ENFILE 持续态下就地忙转。
                 // 与 linux daemon 同一份判据（accept_retry），瞬时态立即重试、其余退避 + 限频自曝。
@@ -989,6 +1015,91 @@ mod sys {
             }
         }
         Ok(())
+    }
+
+    /// 起连接线程（`helper.go:641` `go handle(conn)`）：5s 请求预算 + `process_connection_from_peer`。
+    fn spawn_connection(
+        s: std::os::unix::net::UnixStream,
+        peer_uid: Option<u32>,
+        permit: ConnPermit,
+        svc: Arc<DaemonServices>,
+        shared: bool,
+    ) {
+        // helper.go:401: 5s read deadline（set_read_timeout 取 &self）
+        let accepted_at = std::time::Instant::now();
+        std::thread::spawn(move || {
+            // 许可随线程结束（含 panic 展开）归还，见 ConnPermit 文档。
+            let _permit = permit;
+            // reader=stream；writer=try_clone 副本（读写各一独立 fd）
+            let writer = match s.try_clone() {
+                Ok(w) => w,
+                Err(_) => return,
+            };
+            // 读写共用同一请求预算：对端不读响应时，每次阻塞写至多等剩余预算（零预算
+            // 设置失败即断开），不无限占住连接许可或命令锁。
+            let budget = READ_TIMEOUT.saturating_sub(accepted_at.elapsed());
+            if writer.set_write_timeout(Some(budget)).is_err() {
+                return;
+            }
+            let _ = process_connection_from_peer(
+                crate::line_io::DeadlineStream::new(s, budget),
+                writer,
+                svc.as_ref(),
+                svc.config(),
+                Some(svc.command_mu()),
+                peer_uid,
+                shared,
+            );
+        });
+    }
+
+    /// 专属入口的 accept 线程：独立监听队列；内核已按 socket 属主与 0600 拦下其他 uid，许可直接记入
+    /// 对端 uid 名下。返回的标志置位后，下一次 accept 返回即退出。
+    fn serve_private(
+        listener: UnixListener,
+        services: &Arc<DaemonServices>,
+        limiter: &Arc<ConnLimiter>,
+        limit_log: &Arc<LogThrottle>,
+    ) -> std::io::Result<Arc<AtomicBool>> {
+        let stop = Arc::new(AtomicBool::new(false));
+        let (flag, services, limiter, limit_log) = (
+            Arc::clone(&stop),
+            Arc::clone(services),
+            Arc::clone(limiter),
+            Arc::clone(limit_log),
+        );
+        std::thread::Builder::new()
+            .name("helper-user-endpoint".into())
+            .spawn(move || {
+                for stream in listener.incoming() {
+                    if flag.load(Ordering::Acquire) {
+                        return;
+                    }
+                    match stream {
+                        Ok(s) => {
+                            let peer_uid = nix::unistd::getpeereid(&s)
+                                .ok()
+                                .map(|(uid, _gid)| uid.as_raw());
+                            let Some(permit) = limiter.try_acquire(peer_uid) else {
+                                if limit_log.allow() {
+                                    log::warn!(
+                                        "helper: 对端 uid {peer_uid:?} 的在途连接达上限，拒绝新连接"
+                                    );
+                                }
+                                continue;
+                            };
+                            spawn_connection(s, peer_uid, permit, Arc::clone(&services), false);
+                        }
+                        // 持续态错误与公共入口同样退避；同一资源压力的日志由公共入口那条循环打。
+                        Err(e) => {
+                            if classify_accept_error(&e) == AcceptAction::Backoff {
+                                std::thread::sleep(ACCEPT_BACKOFF);
+                            }
+                        }
+                    }
+                }
+            })?;
+        Ok(stop)
     }
 }
 

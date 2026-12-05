@@ -626,6 +626,7 @@ fn process_conn_pinned_start_full_flow_with_native_peer() {
             &test_config(),
             None,
             Some(1000),
+            false,
         );
         assert!(matches!(outcome, ConnOutcome::Done));
         // The real frame decoder and peer admission reach only the injected native
@@ -687,6 +688,7 @@ fn process_conn_pinned_start_full_flow_with_native_peer() {
                 &test_config(),
                 None,
                 uid,
+                false,
             );
             assert!(
                 matches!(Response::parse(String::from_utf8(output).unwrap().trim_end()),
@@ -718,6 +720,7 @@ fn retired_start_frames_are_refused_without_consuming_parameters_or_spawning() {
             &test_config(),
             None,
             Some(1000),
+            false,
         );
         assert_eq!(String::from_utf8(output).unwrap(), "ERR unknown\n");
         assert!(svc.pinned_calls.lock().unwrap().is_empty());
@@ -945,4 +948,34 @@ fn frame_reader_rejects_an_oversized_frame() {
         frame.bytes,
         polaris_helper_proto::codec::MAX_FRAME_BYTES + 1
     );
+}
+
+/// 公共入口：token 校验照旧；非 root 对端只能 ping/version，其余回 `ERR auth shared-endpoint`；root 不受限。
+#[test]
+fn shared_endpoint_answers_only_probes_for_non_root() {
+    let svc = TestServices::new("T");
+    let run = |uid: u32, token: &str, command: &str| {
+        let mut output = Vec::new();
+        process_connection_from_peer(
+            Cursor::new(format!("{token}\n{command}\n")),
+            &mut output,
+            &svc,
+            &test_config(),
+            None,
+            Some(uid),
+            true,
+        );
+        String::from_utf8(output).unwrap()
+    };
+    assert!(run(1000, "T", "ping").starts_with("OK pong "));
+    assert!(run(1000, "T", "version").starts_with("OK "));
+    assert_eq!(run(1000, "bad", "ping"), "ERR auth\n");
+    for command in ["status", "helper-logs", "no-such-command"] {
+        assert_eq!(
+            run(1000, "T", command),
+            "ERR auth shared-endpoint\n",
+            "{command}"
+        );
+    }
+    assert!(!run(0, "", "status").starts_with("ERR auth"));
 }

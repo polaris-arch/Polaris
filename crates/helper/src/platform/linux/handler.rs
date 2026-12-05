@@ -73,6 +73,9 @@ pub struct HandlerDeps<'a, P: PeerCredProvider, S: CoreSpawner, D: FreePortDeps,
     /// ss 命令的输出提供者（freeport 用 `ss -ltnp` 找 LISTEN 持有者）。
     /// 抽象为闭包便于测试；生产用 `ss` 子进程。
     pub ss_provider: &'a (dyn Fn(&str) -> Option<String> + Send + Sync),
+    /// 连接来自 0666 公共入口：非 root 对端只能 ping/version，其余回 `ERR auth shared-endpoint`
+    ///（命令走各用户的专属入口，见 [`crate::platform::user_endpoint`]）。
+    pub shared_endpoint: bool,
 }
 
 /// 连接抽象（trait 便于测试 mock；生产用 tokio::net::UnixStream 经 adapter）。
@@ -191,6 +194,16 @@ pub fn handle<P, S, D, SD>(
             return;
         }
         _ => {}
+    }
+
+    // 公共入口只探活：root（安装脚本、admin 探针）保留完整权限，其余命令走专属入口。
+    if deps.shared_endpoint && cred.uid != 0 {
+        let response = Response::Err(ProtoError::with_detail(
+            ErrorCode::Auth,
+            polaris_helper_proto::user_endpoint::SHARED_REFUSAL,
+        ));
+        let _ = conn.write_line(&response.to_wire_line());
+        return;
     }
 
     // 4. 鉴权（:354-357）。

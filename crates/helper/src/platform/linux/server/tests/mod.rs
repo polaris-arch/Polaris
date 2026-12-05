@@ -1006,7 +1006,7 @@ async fn dispatch_refuses_connections_beyond_the_concurrency_cap() {
     let mut peers = Vec::new();
     for _ in 0..MAX_UNAUTHORIZED_CONNECTIONS {
         let (client, srv) = tokio::net::UnixStream::pair().unwrap();
-        server.dispatch(srv);
+        server.dispatch(srv, true);
         peers.push(client);
     }
 
@@ -1022,7 +1022,7 @@ async fn dispatch_refuses_connections_beyond_the_concurrency_cap() {
 
     // 超限连接：`dispatch` 当场 drop stream ⇒ 对端立刻读到 EOF，而不是排队、也不是等满 5s 读超时。
     let (mut extra, srv) = tokio::net::UnixStream::pair().unwrap();
-    server.dispatch(srv);
+    server.dispatch(srv, true);
     let n = tokio::time::timeout(Duration::from_millis(200), extra.read(&mut probe))
         .await
         .expect("超限连接必须快速失败（不排队、不等 5s 读超时）")
@@ -1043,6 +1043,39 @@ async fn dispatch_refuses_connections_beyond_the_concurrency_cap() {
     drop(peers);
 }
 
+/// 公共入口被未授权连接占满时，专属入口的请求照常得到应答（许可记在对端 uid 名下）。
+#[tokio::test]
+async fn private_endpoint_is_served_while_the_shared_endpoint_is_flooded() {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+    let dir = tempfile::tempdir().unwrap();
+    let cfg = ServerConfig {
+        sock_path: dir.path().join("helper.sock"),
+        auth_file: dir.path().join("authorized-uids"),
+        core_dir: None,
+        console: true,
+    };
+    let server = ConnServer::new(&cfg);
+    let mut flood = Vec::new();
+    for _ in 0..crate::platform::conn_limit::MAX_UNAUTHORIZED_CONNECTIONS + 4 {
+        let (client, srv) = tokio::net::UnixStream::pair().unwrap();
+        server.dispatch(srv, true);
+        flood.push(client);
+    }
+
+    let (mut client, srv) = tokio::net::UnixStream::pair().unwrap();
+    server.dispatch(srv, false);
+    client.write_all(b"ping\n").await.unwrap();
+    client.shutdown().await.unwrap();
+    let mut reply = String::new();
+    tokio::time::timeout(Duration::from_secs(2), client.read_to_string(&mut reply))
+        .await
+        .expect("private endpoint must answer during a shared-endpoint flood")
+        .unwrap();
+    assert!(reply.starts_with("OK pong "), "{reply}");
+    drop(flood);
+}
+
 /// 许可随阻塞任务结束归还 —— 否则闸门用满一次就永久关死，比没有闸更糟。
 #[tokio::test]
 async fn dispatch_permits_are_returned_when_the_connection_finishes() {
@@ -1060,7 +1093,7 @@ async fn dispatch_permits_are_returned_when_the_connection_finishes() {
     // 占满闸门，但对端立刻半关闭写端 ⇒ handle 读到 EOF 即返回，许可归还。
     for _ in 0..crate::platform::conn_limit::MAX_UNAUTHORIZED_CONNECTIONS {
         let (client, srv) = tokio::net::UnixStream::pair().unwrap();
-        server.dispatch(srv);
+        server.dispatch(srv, true);
         drop(client);
     }
 
@@ -1068,7 +1101,7 @@ async fn dispatch_permits_are_returned_when_the_connection_finishes() {
     let mut probe = [0u8; 1];
     for attempt in 0..100 {
         let (mut client, srv) = tokio::net::UnixStream::pair().unwrap();
-        server.dispatch(srv);
+        server.dispatch(srv, true);
         let refused = tokio::time::timeout(Duration::from_millis(50), client.read(&mut probe))
             .await
             .is_ok_and(|r| matches!(r, Ok(0)));

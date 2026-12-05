@@ -263,3 +263,29 @@ fn helper_behavior_ledger_records_each_platform_generation() {
         );
     }
 }
+
+#[test]
+fn user_endpoint_convention_covers_every_platform() {
+    use core_protocol::CallerIdentity;
+    use std::path::Path;
+    let linux = Path::new("/run/polaris/helper.sock");
+    assert_eq!(
+        user_endpoint::path(linux, &CallerIdentity::Unix(1000)),
+        Path::new("/run/polaris/users/1000/helper.sock")
+    );
+    let mac = Path::new("/Library/Application Support/Polaris/helper.sock");
+    assert_eq!(
+        user_endpoint::path(mac, &CallerIdentity::Unix(501)),
+        Path::new("/Library/Application Support/Polaris/users/501/helper.sock")
+    );
+    let sid = CallerIdentity::windows("S-1-5-21-1-2-3-1001").unwrap();
+    assert_eq!(
+        user_endpoint::path(Path::new(windows_helper::PIPE_NAME), &sid),
+        Path::new(r"\\.\pipe\polaris-helper-S-1-5-21-1-2-3-1001")
+    );
+    let refusal = Error::parse("ERR auth shared-endpoint").unwrap();
+    assert!(user_endpoint::is_shared_refusal(&refusal));
+    assert!(!user_endpoint::is_shared_refusal(&Error::new(
+        ErrorCode::Auth
+    )));
+}
