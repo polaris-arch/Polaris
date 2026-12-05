@@ -14,7 +14,7 @@ fn main() {
     println!("cargo:rerun-if-env-changed=CARGO_CFG_TARGET_OS");
     println!("cargo:rerun-if-env-changed=CARGO_CFG_TARGET_ARCH");
     if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("android") {
-        // NDK r27 still defaults Rust cdylibs to 4 KB. Keep every PT_LOAD segment
+        // Do not rely on the NDK r30 linker default page size. Keep every PT_LOAD segment
         // compatible with 16 KB devices, for both debug and release builds.
         println!("cargo:rustc-link-arg-cdylib=-Wl,-z,max-page-size=16384");
         println!("cargo:rustc-link-arg-cdylib=-Wl,-z,common-page-size=16384");
