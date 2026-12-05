@@ -201,8 +201,9 @@ fn parse_comm_line(line: &str) -> Option<(String, Option<String>)> {
 
 /// 从 `/proc/<pid>` 三来源解析单个 Linux 进程的 (name, path?)。
 ///
-/// 优先级：`exe`（readlink 真实完整路径——无 15 字符 comm 截断、含空格无碍）→ `comm`（exe 不可读时的
-/// 名字回退，无路径）→ cmdline argv\[0\]（comm 也缺时）。全空 → `None`（跳过）。
+/// 优先级：`exe`（readlink 真实完整路径——无 15 字符 comm 截断、含空格无碍）→ cmdline argv\[0\]
+/// （exe 不可读时的回退，不受 comm 15 字节截断）→ `comm`（argv\[0\] 也缺时，如内核线程，无路径）。
+/// 全空 → `None`（跳过）。
 fn resolve_linux_process(
     exe: Option<&str>,
     comm: Option<&str>,
@@ -216,15 +217,15 @@ fn resolve_linux_process(
             return Some((name, Some(clean.to_string())));
         }
     }
-    if let Some(comm) = comm.map(str::trim).filter(|s| !s.is_empty()) {
-        return Some((comm.to_string(), None));
-    }
     if let Some(argv0) = cmdline_argv0.map(str::trim).filter(|s| !s.is_empty()) {
         let name = basename(argv0);
         if !name.is_empty() {
             let path = argv0.contains('/').then(|| argv0.to_string());
             return Some((name, path));
         }
+    }
+    if let Some(comm) = comm.map(str::trim).filter(|s| !s.is_empty()) {
+        return Some((comm.to_string(), None));
     }
     None
 }

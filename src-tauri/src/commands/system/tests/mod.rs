@@ -105,13 +105,32 @@ fn linux_resolve_prefers_exe_realpath_over_misleading_or_truncated_comm() {
 }
 
 #[test]
-fn linux_resolve_falls_back_to_comm_then_cmdline() {
-    // 内核线程 / exe 不可读：无 exe，comm 存在 → name = comm（含斜杠原样保留），无路径。
+fn linux_resolve_falls_back_to_argv0_then_comm() {
+    // exe 不可读：argv[0] 给出完整名，优先于被 15 字节截断的 comm。
+    let (name, path) = resolve_linux_process(
+        None,
+        Some("chrome_crashpad"),
+        Some("/opt/google/chrome/chrome_crashpad_handler"),
+    )
+    .unwrap();
+    assert_eq!(name, "chrome_crashpad_handler");
+    assert_eq!(
+        path.as_deref(),
+        Some("/opt/google/chrome/chrome_crashpad_handler")
+    );
+
+    // argv[0] 不含斜杠：name = argv[0]，无路径。
+    let (name, path) =
+        resolve_linux_process(None, Some("sshd-sessio"), Some("sshd-session")).unwrap();
+    assert_eq!(name, "sshd-session");
+    assert_eq!(path, None);
+
+    // 内核线程：exe 与 cmdline 都空 → name = comm（含斜杠原样保留），无路径。
     let (name, path) = resolve_linux_process(None, Some("kworker/0:1"), None).unwrap();
     assert_eq!(name, "kworker/0:1");
     assert_eq!(path, None);
 
-    // exe、comm 都缺 → cmdline argv[0] 的 basename + 路径。
+    // 仅有 argv[0]。
     let (name, path) = resolve_linux_process(None, None, Some("/usr/sbin/sshd")).unwrap();
     assert_eq!(name, "sshd");
     assert_eq!(path.as_deref(), Some("/usr/sbin/sshd"));
