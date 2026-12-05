@@ -83,7 +83,10 @@ pub async fn check_chatgpt<H: UnlockHttp + ?Sized>(http: &H) -> UnlockResult {
     let (region, cookie, home) = futures::future::join3(
         trace_region(http, ChatgptEndpoints::TRACE_URL),
         http.request(&get_req(ChatgptEndpoints::COOKIE_URL, RequestProfile::Api)),
-        http.request(&get_req(ChatgptEndpoints::HOME_URL, RequestProfile::Navigate)),
+        http.request(&get_req(
+            ChatgptEndpoints::HOME_URL,
+            RequestProfile::Navigate,
+        )),
     )
     .await;
 
@@ -381,9 +384,8 @@ pub async fn check_netflix<H: UnlockHttp + ?Sized>(http: &H) -> UnlockResult {
         return UnlockResult::new(UnlockStatus::Restricted);
     }
     // Netflix 未进本国（CN 等）：body 带 "Not Available"。两非自制皆命中 = 国家级不可用。
-    let not_available = |r: &crate::http::UnlockResponse| {
-        has_ci(&r.body, NetflixEndpoints::NOT_AVAILABLE_MARKER)
-    };
+    let not_available =
+        |r: &crate::http::UnlockResponse| has_ci(&r.body, NetflixEndpoints::NOT_AVAILABLE_MARKER);
     if not_available(&r1) && not_available(&r2) {
         return UnlockResult::new(UnlockStatus::Blocked);
     }

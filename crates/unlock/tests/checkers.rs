@@ -57,7 +57,10 @@ fn chatgpt_http(loc: &str, cookie: &str, home: UnlockResponse) -> ScriptedHttp {
             "chat.openai.com/cdn-cgi/trace",
             UnlockResponse::ok(200, format!("ip=1.1.1.1\nloc={loc}\n")),
         )
-        .on("api.openai.com", UnlockResponse::ok(200, cookie.to_string()))
+        .on(
+            "api.openai.com",
+            UnlockResponse::ok(200, cookie.to_string()),
+        )
         .on("chatgpt.com/", home)
 }
 
@@ -96,9 +99,15 @@ async fn chatgpt_vpn_page_is_restricted() {
 #[tokio::test]
 async fn chatgpt_missing_loc_is_timeout() {
     let http = ScriptedHttp::new()
-        .on("chat.openai.com/cdn-cgi/trace", UnlockResponse::err("timeout"))
+        .on(
+            "chat.openai.com/cdn-cgi/trace",
+            UnlockResponse::err("timeout"),
+        )
         .on("api.openai.com", UnlockResponse::ok(200, "{}"))
-        .on("chatgpt.com/", UnlockResponse::ok(200, "<html>welcome</html>"));
+        .on(
+            "chatgpt.com/",
+            UnlockResponse::ok(200, "<html>welcome</html>"),
+        );
     assert_eq!(check_chatgpt(&http).await.status, UnlockStatus::Timeout);
 }
 
@@ -547,7 +556,10 @@ async fn tiktok_feed_is_ok() {
     // 首页无跳转 = 停在正常 feed -> Yes (Region: US)
     let http = tiktok_region_script(ScriptedHttp::new(), "us").on(
         "www.tiktok.com/",
-        UnlockResponse::ok(200, r#"<script>{"webapp.app-context":{"region":"US"}}</script>"#),
+        UnlockResponse::ok(
+            200,
+            r#"<script>{"webapp.app-context":{"region":"US"}}</script>"#,
+        ),
     );
     let r = check_tiktok(&http).await;
     assert_eq!(r.status, UnlockStatus::Ok);
@@ -583,7 +595,10 @@ async fn tiktok_waf_page_without_region_is_timeout() {
     // 2026-12-06 实测首页间歇回 WAF「Please wait...」页：200、无跳转、无地区码 -> 无法判断，不判 Ok。
     let http = tiktok_region_script(ScriptedHttp::new(), "jp").on(
         "www.tiktok.com/",
-        UnlockResponse::ok(200, r#"<body>Please wait...<p id="wci" class="_wafchallengeid"></p></body>"#),
+        UnlockResponse::ok(
+            200,
+            r#"<body>Please wait...<p id="wci" class="_wafchallengeid"></p></body>"#,
+        ),
     );
     assert_eq!(check_tiktok(&http).await.status, UnlockStatus::Timeout);
 }
@@ -609,7 +624,10 @@ async fn tiktok_store_region_uses_post() {
     // 不变量：store_region 须 POST（对齐 check.sh `curl -X POST`）；GET 面行为未知，不可退化
     let http = tiktok_region_script(ScriptedHttp::new(), "us").on(
         "www.tiktok.com/",
-        UnlockResponse::ok(200, r#"<script>{"webapp.app-context":{"region":"US"}}</script>"#),
+        UnlockResponse::ok(
+            200,
+            r#"<script>{"webapp.app-context":{"region":"US"}}</script>"#,
+        ),
     );
     let _ = check_tiktok(&http).await;
     let seen = http.seen.lock().unwrap();
@@ -619,7 +637,9 @@ async fn tiktok_store_region_uses_post() {
         "store_region 必须以 POST 发出，实际: {seen:?}"
     );
     // explore 页则是 GET
-    assert!(seen.iter().any(|u| u == "GET https://www.tiktok.com/explore"));
+    assert!(seen
+        .iter()
+        .any(|u| u == "GET https://www.tiktok.com/explore"));
 }
 
 // === Spotify ===============================================================

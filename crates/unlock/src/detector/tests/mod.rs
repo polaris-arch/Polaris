@@ -147,7 +147,10 @@ async fn detect_aggregates_egress_and_results() {
         )
         .on(
             "www.tiktok.com/",
-            UnlockResponse::ok(200, r#"<script>{"webapp.app-context":{"region":"US"}}</script>"#),
+            UnlockResponse::ok(
+                200,
+                r#"<script>{"webapp.app-context":{"region":"US"}}</script>"#,
+            ),
         )
         // spotify -> ok
         .on(
