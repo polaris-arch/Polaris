@@ -104,7 +104,7 @@ polaris-unlock-transport = { version = "1.0.0", path = "../crates/unlock-transpo
 tokio-rustls = { version = "0.26", default-features = false, features = ["ring", "tls12", "logging"] }
 
 [target."cfg(unix)".dependencies]
-nix = { version = "0.31.3", features = ["fs", "net", "process", "signal", "user"] }
+nix = { version = "0.32", features = ["fs", "net", "process", "signal", "user"] }
 
 # Directory lease and fd-relative deletion are required on every Unix target.
 rustix = { version = "1.1.4", features = ["fs"] }
@@ -116,7 +116,7 @@ rustix = { version = "1.1.4", features = ["fs"] }
 android_system_properties = "0.1.5"
 jni = { version = "0.22.4", default-features = false }
 ndk-context = "0.1.1"
-nix = { version = "0.31.3", features = ["time"] }
+nix = { version = "0.32", features = ["time"] }
 
 [target.'cfg(target_os = "ios")'.dependencies]
 tauri-plugin-polaris-ios = { path = "../crates/tauri-plugin-polaris-ios" }
