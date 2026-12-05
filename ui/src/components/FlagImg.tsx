@@ -24,8 +24,17 @@
  * 与本组件的行内 `.flag` 盒不是同一个渲染体。
  */
 import type { ReactNode } from 'react';
+import { useTranslation } from 'react-i18next';
 import { countryCodeToFlagAsset } from '@/domain/flag-assets';
 import { cn } from '@/lib/utils';
+
+function regionName(code: string, locale: string | undefined): string | undefined {
+  try {
+    return new Intl.DisplayNames(locale, { type: 'region', fallback: 'none' }).of(code.toUpperCase());
+  } catch {
+    return undefined;
+  }
+}
 
 export function FlagImg({
   code,
@@ -35,6 +44,7 @@ export function FlagImg({
   code: string | null;
   className?: string;
 }): ReactNode {
+  const { i18n } = useTranslation();
   const asset = code ? countryCodeToFlagAsset(code) : null;
   if (!asset) return null;
   return (
@@ -42,7 +52,7 @@ export function FlagImg({
       className={cn('flag', className)}
       src={asset.src}
       alt=""
-      data-tip={asset.label}
+      data-tip={regionName(asset.code, i18n.resolvedLanguage ?? i18n.language) ?? asset.label}
       aria-hidden="true"
       draggable={false}
       data-flag-code={asset.code}

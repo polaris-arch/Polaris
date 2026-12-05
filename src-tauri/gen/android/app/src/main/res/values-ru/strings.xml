@@ -1,0 +1,8 @@
+<resources>
+    <string name="notification_channel_service">Служба туннеля</string>
+    <string name="notification_state_starting">Polaris · Запуск</string>
+    <string name="notification_state_started">Polaris · Подключено</string>
+    <string name="notification_state_stopping">Polaris · Остановка</string>
+    <string name="notification_state_stopped">Polaris · Отключено</string>
+    <string name="notification_action_disconnect">Отключить</string>
+</resources>

@@ -54,6 +54,7 @@ const { t } = createAuxI18n<PopupKey>('updatePopup', {
   ru,
   fa,
 });
+document.title = t('updatePopup.windowTitle');
 
 /**
  * U1：失败机器码 → 五语种正文（`updatePopup.err.*`，与 Rust `UpdateErrCode::wire()` 由

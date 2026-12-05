@@ -656,7 +656,7 @@ export function AppAddDialog({ instanceId }: { instanceId: string }) {
                   tabIndex={0}
                   onClick={() => toggleTag(c.kind, c.tag)}
                 >
-                  <span className="aad-sel-k">{c.kind === 'geoip' ? 'IP' : 'SITE'}</span>
+                  <span className="aad-sel-k">{t(c.kind === 'geoip' ? 'connections.ruleSubjects.ip' : 'connections.ruleSubjects.domain')}</span>
                   {c.tag}
                   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.2}>
                     <path d="M5 5l14 14M19 5L5 19" />

@@ -46,6 +46,7 @@
     "switchRequiresApply": "{{node}} ذخیره شد؛ پیش از استفاده تغییرات معلق را اعمال کنید"
   },
   "updatePopup": {
+    "windowTitle": "به‌روزرسانی Polaris",
     "newVersion": "نسخه جدید {{version}}",
     "current": "فعلی {{version}}",
     "skip": "رد کردن",
@@ -77,6 +78,7 @@
     "errRecheckFailed": "بررسی به‌روزرسانی ناموفق بود"
   },
   "native": {
+    "dashboardWindowTitle": "داشبورد sing-box",
     "fileMenuTitle": "پرونده",
     "closeWindow": "بستن پنجره",
     "editMenuTitle": "ویرایش",

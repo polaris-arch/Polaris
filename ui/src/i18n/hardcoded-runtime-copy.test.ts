@@ -88,6 +88,7 @@ describe('i18n 文案只有 locale 一个真值源', () => {
       'example.com', 'https://…/icon.png', 'chrome.exe, slack', '.lan',
       'localhost · 10.0.0.0/8 · *.example.cn', 'https://223.5.5.5/dns-query',
       'dns.example.com', 'https://cdn.example/ · cdn.example',
+      '[Interface]\nPrivateKey = wOE...=\nAddress = 10.0.0.2/32\n\n[Peer]\nPublicKey = HIg...=\nEndpoint = 203.0.113.7:51820\nAllowedIPs = 0.0.0.0/0, ::/0',
       '••••••••', '172.16.0.0/12', '100.64.0.0/10', '00:11:22:33:44:55',
       // Tailscale 官方控制面地址：登录弹窗 controlUrl 输入框的占位示例。
       // 与 `TsSettingsDialog` 的 FieldSpec `ph` 同一个值，属技术示例而非文案。
@@ -104,12 +105,19 @@ describe('i18n 文案只有 locale 一个真值源', () => {
     const violations: string[] = [];
     for (const file of runtimeFiles(sourceRoot)) {
       const rel = path.relative(sourceRoot, file);
-      if (rel === 'components/ErrorBoundary.tsx') continue;
       const source = readFileSync(file, 'utf8');
       const parsed = ts.parseSourceFile(file, source);
       const report = (node: ts.Node, value: string) => {
         const line = parsed.getLineAndCharacterOfPosition(node.getStart()).line + 1;
         violations.push(`${rel}:${line} ${JSON.stringify(value)}`);
+      };
+      const literalText = (expression: ts.Node): string[] => {
+        if (ts.isStringLiteral(expression) || ts.isNoSubstitutionTemplateLiteral(expression)) return [expression.text];
+        if (ts.isParenthesizedExpression(expression)) return literalText(expression.expression);
+        if (ts.isConditionalExpression(expression)) {
+          return [...literalText(expression.whenTrue), ...literalText(expression.whenFalse)];
+        }
+        return [];
       };
       const visit = (node: ts.Node) => {
         if (ts.isJsxText(node)) {
@@ -119,17 +127,18 @@ describe('i18n 文案只有 locale 一个真值源', () => {
             report(node, visible);
           }
         }
-        if (
-          ts.isJsxAttribute(node) &&
-          ts.isIdentifier(node.name) &&
-          ['aria-label', 'ariaLabel', 'title', 'alt', 'label', 'desc', 'placeholder', 'data-tip'].includes(node.name.text) &&
-          node.initializer &&
-          ts.isStringLiteral(node.initializer) &&
-          node.initializer.text !== '' &&
-          !technicalNames.has(node.initializer.text) &&
-          !technicalExamples.has(node.initializer.text)
-        ) {
-          report(node, node.initializer.text);
+        if (ts.isJsxAttribute(node) && ts.isIdentifier(node.name) && node.initializer
+          && ['aria-label', 'ariaLabel', 'title', 'alt', 'label', 'desc', 'placeholder', 'data-tip'].includes(node.name.text)) {
+          const expr = ts.isJsxExpression(node.initializer) ? node.initializer.expression : node.initializer;
+          for (const value of expr ? literalText(expr) : []) {
+            if (value && !technicalNames.has(value) && !technicalExamples.has(value)) report(node, value);
+          }
+        }
+        if (ts.isJsxExpression(node) && node.expression && node.parent && !ts.isJsxAttribute(node.parent)) {
+          for (const text of literalText(node.expression)) {
+            const value = text.trim();
+            if (/\p{L}{2}/u.test(value) && !technicalText.has(value) && !technicalNames.has(value)) report(node, value);
+          }
         }
         if (
           ts.isNewExpression(node) &&

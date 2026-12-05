@@ -480,6 +480,8 @@ pub mod key {
 
     // ── 托盘「检查更新」的系统通知 ──
     /// 通知标题。
+    pub const NATIVE_DASHBOARD_WINDOW_TITLE: &str = "native.dashboardWindowTitle";
+    pub const UPDATE_POPUP_WINDOW_TITLE: &str = "updatePopup.windowTitle";
     pub const NATIVE_UPDATE_NOTIFY_TITLE: &str = "native.updateNotifyTitle";
     /// `hasUpdate` 为真却缺 version（后端契约破损）。
     pub const NATIVE_UPDATE_INFO_INCOMPLETE: &str = "native.updateInfoIncomplete";

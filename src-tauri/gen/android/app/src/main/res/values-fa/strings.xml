@@ -1,0 +1,8 @@
+<resources>
+    <string name="notification_channel_service">سرویس تونل</string>
+    <string name="notification_state_starting">Polaris · در حال راه‌اندازی</string>
+    <string name="notification_state_started">Polaris · متصل</string>
+    <string name="notification_state_stopping">Polaris · در حال توقف</string>
+    <string name="notification_state_stopped">Polaris · قطع‌شده</string>
+    <string name="notification_action_disconnect">قطع اتصال</string>
+</resources>

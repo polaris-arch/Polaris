@@ -1,0 +1,8 @@
+<resources>
+    <string name="notification_channel_service">通道服務</string>
+    <string name="notification_state_starting">Polaris · 正在啟動</string>
+    <string name="notification_state_started">Polaris · 已連線</string>
+    <string name="notification_state_stopping">Polaris · 正在停止</string>
+    <string name="notification_state_stopped">Polaris · 已中斷連線</string>
+    <string name="notification_action_disconnect">中斷連線</string>
+</resources>

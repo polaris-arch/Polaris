@@ -46,6 +46,7 @@
     "switchRequiresApply": "{{node}} 已保存，请应用待处理更改后使用"
   },
   "updatePopup": {
+    "windowTitle": "Polaris 更新",
     "newVersion": "发现新版本 {{version}}",
     "current": "当前 {{version}}",
     "skip": "跳过此版本",
@@ -77,6 +78,7 @@
     "errRecheckFailed": "检查更新失败"
   },
   "native": {
+    "dashboardWindowTitle": "sing-box 控制面板",
     "fileMenuTitle": "文件",
     "closeWindow": "关闭窗口",
     "editMenuTitle": "编辑",

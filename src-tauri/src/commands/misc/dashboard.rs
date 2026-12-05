@@ -202,7 +202,10 @@ async fn reconcile_dashboard_window(
     let navigation_epoch = binding.epoch.clone();
     let mut builder =
         WebviewWindowBuilder::new(app, DASHBOARD_WINDOW_LABEL, WebviewUrl::External(parsed))
-            .title("sing-box Dashboard")
+            .title(crate::i18n::t(
+                crate::i18n::app_lang(app),
+                crate::i18n::key::NATIVE_DASHBOARD_WINDOW_TITLE,
+            ))
             .inner_size(1100.0, 760.0)
             .min_inner_size(800.0, 600.0)
             // preload 等价：document-start 于面板同源预写 localStorage（读前已写）。

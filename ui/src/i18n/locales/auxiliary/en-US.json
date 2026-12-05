@@ -46,6 +46,7 @@
     "switchRequiresApply": "{{node}} saved; apply pending changes before use"
   },
   "updatePopup": {
+    "windowTitle": "Polaris Update",
     "newVersion": "New Version {{version}}",
     "current": "Current {{version}}",
     "skip": "Skip",
@@ -77,6 +78,7 @@
     "errRecheckFailed": "Update check failed"
   },
   "native": {
+    "dashboardWindowTitle": "sing-box Dashboard",
     "fileMenuTitle": "File",
     "closeWindow": "Close Window",
     "editMenuTitle": "Edit",

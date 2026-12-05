@@ -141,7 +141,10 @@ fn build_popup_window(app: &AppHandle, boot: &PopupBootstrap) -> Result<(), Stri
 
     let mut builder =
         WebviewWindowBuilder::new(app, POPUP_LABEL, WebviewUrl::App(POPUP_PAGE.into()))
-            .title("Polaris Update")
+            .title(crate::i18n::t(
+                crate::i18n::app_lang(app),
+                crate::i18n::key::UPDATE_POPUP_WINDOW_TITLE,
+            ))
             // 初始态注入文档：页面 boot 时同步可读 window.__POLARIS_UPDATE_POPUP_INITIAL__。
             // **这一行是 #300 整类 bug 的结构性解**：无 script 即无页面，无页面即无窗。
             .initialization_script(&boot.init_script)

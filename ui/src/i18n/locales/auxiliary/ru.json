@@ -46,6 +46,7 @@
     "switchRequiresApply": "{{node}} сохранено; примените ожидающие изменения"
   },
   "updatePopup": {
+    "windowTitle": "Обновление Polaris",
     "newVersion": "Новая версия {{version}}",
     "current": "Текущая {{version}}",
     "skip": "Пропустить",
@@ -77,6 +78,7 @@
     "errRecheckFailed": "Не удалось проверить обновления"
   },
   "native": {
+    "dashboardWindowTitle": "Панель sing-box",
     "fileMenuTitle": "Файл",
     "closeWindow": "Закрыть окно",
     "editMenuTitle": "Правка",
