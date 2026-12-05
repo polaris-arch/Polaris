@@ -103,122 +103,20 @@ fn linux_legacy_administrative_verb_family_is_rejected_on_every_other_platform()
 }
 
 #[test]
-fn trusted_release_requires_the_independent_exact_platform_and_contract() {
-    use super::{official_core, ReleaseSource};
+fn trusted_release_admits_only_the_compiled_platform_core() {
+    use super::official_core;
     use crate::core_hash::sha256_hex;
-    use polaris_core_supervisor::selected_core::{self, RELEASE_CONTRACT};
+    use polaris_core_supervisor::selected_core;
 
     let compiled = selected_core::formal_manifest("win").unwrap();
     let compiled_id = compiled.id(sha256_hex).unwrap();
-    let version = &compiled.version;
-    assert_eq!(
-        official_core(&compiled_id, "win", version, |_| {
-            panic!("compiled Core needs no lookup")
-        })
-        .unwrap(),
-        compiled
-    );
-    // One different authoritative contract with the same members is a
-    // different Core ID. Caller-matching member names alone grant nothing.
-    let newer = format!("{RELEASE_CONTRACT}\n");
-    let expected = selected_core::formal_manifest_from_contract(&newer, "win").unwrap();
-    let requested = expected.id(sha256_hex).unwrap();
-    assert_ne!(compiled_id, requested);
-    assert_eq!(expected.files, compiled.files);
-    assert_eq!(
-        official_core(&requested, "win", version, |source| {
-            assert_eq!(source, ReleaseSource::Main);
-            Ok(newer.clone())
-        })
-        .unwrap(),
-        expected
-    );
-    assert!(official_core(&requested, "mac-arm64", version, |source| Ok(
-        match source {
-            ReleaseSource::Main => newer.clone(),
-            ReleaseSource::History => "[]".into(),
-            ReleaseSource::Commit(_) => unreachable!(),
-        }
-    ))
-    .is_err());
-    for response in [Ok(String::from("{")), Err(io::ErrorKind::TimedOut.into())] {
-        let mut response = Some(response);
-        assert!(official_core(&requested, "win", version, |source| {
-            assert_eq!(source, ReleaseSource::Main);
-            response.take().unwrap()
-        })
-        .is_err());
-    }
-}
-
-#[test]
-fn trusted_release_history_only_reads_bounded_exact_version_candidates() {
-    use super::{official_core, ReleaseSource};
-    use crate::core_hash::sha256_hex;
-    use polaris_core_supervisor::selected_core::{self, RELEASE_CONTRACT};
-
-    let a = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
-    let b = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
-    let c = "cccccccccccccccccccccccccccccccccccccccc";
-    let mut contract: serde_json::Value = serde_json::from_str(RELEASE_CONTRACT).unwrap();
-    for (short, title) in [
-        ("16.4", "build(core): Import Polaris Alpha 16.4"),
-        (
-            "16.5",
-            "build(release): pin Polaris Core v1.15.0-polaris-alpha.16.5",
-        ),
-        ("16.6", "chore(core): import Polaris alpha.16.6 release"),
-    ] {
-        let version = format!("1.15.0-polaris-alpha.{short}");
-        contract["version"] = serde_json::json!(version);
-        let historical = format!("{contract}\n");
-        let expected = selected_core::formal_manifest_from_contract(&historical, "win").unwrap();
-        let id = expected.id(sha256_hex).unwrap();
-        let history = |first: &str| {
-            serde_json::json!([
-                {"sha": a, "commit": {"message": format!("build(core): import {short}0")}},
-                {"sha": a, "commit": {"message": format!("build(core): import alpha.{short}0")}},
-                {"sha": a, "commit": {"message": format!("build(core): import v{version}0")}},
-                {"sha": a, "commit": {"message": format!("build(core): import v1.16.0-polaris-alpha.{short}")}},
-                {"sha": a, "commit": {"message": format!("style(core): format\n{title}")}},
-                {"sha": first, "commit": {"message": format!("build(core): import {version}")}},
-                {"sha": b, "commit": {"message": title}},
-                {"sha": c, "commit": {"message": title}},
-            ])
-            .to_string()
-        };
-        for final_match in [false, true] {
-            let mut requests = [
-                ReleaseSource::Main,
-                ReleaseSource::History,
-                ReleaseSource::Commit(a),
-                ReleaseSource::Commit(b),
-            ]
-            .into_iter();
-            let result = official_core(&id, "win", &version, |source| {
-                assert_eq!(Some(source), requests.next(), "{title}");
-                Ok(match source {
-                    ReleaseSource::History => history(a),
-                    ReleaseSource::Commit(sha) if sha == b && final_match => historical.clone(),
-                    _ => RELEASE_CONTRACT.into(),
-                })
-            });
-            assert_eq!(
-                result.ok(),
-                final_match.then_some(expected.clone()),
-                "{title}"
-            );
-            assert_eq!(requests.next(), None, "{title}");
-        }
-        assert!(
-            official_core(&id, "win", &version, |source| Ok(match source {
-                ReleaseSource::Main => RELEASE_CONTRACT.into(),
-                ReleaseSource::History => history("main?ref=foreign"),
-                ReleaseSource::Commit(_) => panic!("malformed API SHA must not reach transport"),
-            }))
-            .is_err()
-        );
-    }
+    assert_eq!(official_core(&compiled_id, "win").unwrap(), compiled);
+    let mut other = compiled;
+    other.version.push_str("-replaced");
+    let other_id = other.id(sha256_hex).unwrap();
+    assert_ne!(compiled_id, other_id);
+    assert!(official_core(&other_id, "win").is_err());
+    assert!(official_core(&compiled_id, "mac-arm64").is_err());
 }
 
 #[test]

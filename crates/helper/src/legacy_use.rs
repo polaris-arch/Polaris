@@ -120,7 +120,7 @@ fn observe_command(command: &mut Command) -> io::Result<(i32, Vec<u8>, Vec<u8>)>
 }
 
 #[cfg(any(target_os = "linux", target_os = "macos", windows))]
-pub(crate) fn observe_command_bounded(
+fn observe_command_bounded(
     command: &mut Command,
     limit: u64,
     timeout: Duration,
@@ -201,7 +201,7 @@ pub fn classify_unix(code: i32, stdout: &[u8], stderr: &[u8]) -> LegacyUse {
     unsafe_code,
     reason = "read native Windows directory instead of caller environment"
 )]
-pub(crate) fn native_windows_root() -> io::Result<std::path::PathBuf> {
+fn native_windows_root() -> io::Result<std::path::PathBuf> {
     use std::os::windows::ffi::OsStringExt;
     let mut buffer = vec![0u16; 32768];
     // SAFETY: live writable UTF-16 buffer with the supplied capacity; read-only OS query.

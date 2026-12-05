@@ -1,5 +1,5 @@
-//! Core content installation. Only administrator custody or independently
-//! verified official release identity can authorize protected Core bytes.
+//! Core content installation. Only administrator custody or the release Core
+//! identity compiled into this helper can authorize protected Core bytes.
 use crate::{
     core_objects::PayloadDir,
     core_store::{CoreStore, OwnerPolicy},
@@ -306,7 +306,7 @@ fn install_trusted_release(
     static ADMISSION: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
     // A separate admission lock prevents concurrent installs without holding
-    // Start, Stop or network-control locks during the release lookup.
+    // Start, Stop or network-control locks while the staged Core is copied.
     let _admission = ADMISSION
         .try_lock()
         .map_err(|_| io::ErrorKind::WouldBlock)?;
@@ -344,186 +344,26 @@ fn install_trusted_release(
     if staged.id != id.as_str() || staged.core.platform != platform {
         return Err(invalid("release stage identity differs"));
     }
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(18);
-    staged.core = official_core(id, platform, &staged.core.version, |source| {
-        fetch_official_release_source(source, deadline)
-    })?;
+    staged.core = official_core(id, platform)?;
     store.install_trusted_release(&staged, source, source_sid)?;
     Ok(())
 }
 
-#[cfg(any(target_os = "linux", target_os = "macos", windows, test))]
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum ReleaseSource<'a> {
-    Main,
-    History,
-    Commit(&'a str),
-}
-
+/// Admits only the Core whose release identity was compiled into this helper.
+/// The check is offline; a Core replaced after packaging has a different ID.
 #[cfg(any(target_os = "linux", target_os = "macos", windows, test))]
 fn official_core(
     id: &CoreId,
     platform: &str,
-    staged_version: &str,
-    mut fetch: impl FnMut(ReleaseSource<'_>) -> io::Result<String>,
 ) -> io::Result<polaris_helper_proto::core_manifest::CoreManifest> {
     use crate::core_hash::sha256_hex;
-    use polaris_core_supervisor::selected_core;
 
-    #[derive(serde::Deserialize)]
-    struct Change {
-        sha: String,
-        commit: CommitMessage,
-    }
-
-    #[derive(serde::Deserialize)]
-    struct CommitMessage {
-        message: String,
-    }
-
-    let compiled = selected_core::formal_manifest(platform).map_err(io::Error::other)?;
+    let compiled = polaris_core_supervisor::selected_core::formal_manifest(platform)
+        .map_err(io::Error::other)?;
     if compiled.id(sha256_hex).map_err(invalid)? == *id {
         return Ok(compiled);
     }
-    let check = |raw: &str| {
-        let expected = selected_core::formal_manifest_from_contract(raw, platform)
-            .map_err(io::Error::other)?;
-        Ok::<_, io::Error>((expected.id(sha256_hex).map_err(invalid)? == *id).then_some(expected))
-    };
-    if let Some(expected) = check(&fetch(ReleaseSource::Main)?)? {
-        return Ok(expected);
-    }
-
-    // Release titles use the short number, alpha suffix, version or tag.
-    // These words only narrow the search; admission still requires the full ID.
-    let short_version = staged_version
-        .split_once("-polaris-alpha.")
-        .map(|(_, version)| version);
-    let history = fetch(ReleaseSource::History)?;
-    let changes: Vec<Change> =
-        serde_json::from_str(&history).map_err(|_| invalid("invalid official release history"))?;
-    for change in changes
-        .iter()
-        .filter(|change| {
-            change
-                .commit
-                .message
-                .lines()
-                .next()
-                .unwrap_or_default()
-                .split_ascii_whitespace()
-                .any(|word| {
-                    word == staged_version
-                        || word.strip_prefix('v') == Some(staged_version)
-                        || short_version.is_some_and(|version| {
-                            word == version || word.strip_prefix("alpha.") == Some(version)
-                        })
-                })
-        })
-        .take(2)
-    {
-        if change.sha.len() != 40 || !change.sha.bytes().all(|byte| byte.is_ascii_hexdigit()) {
-            return Err(invalid("invalid official release commit SHA"));
-        }
-        if let Some(expected) = check(&fetch(ReleaseSource::Commit(&change.sha))?)? {
-            return Ok(expected);
-        }
-    }
-    Err(invalid("Core is not selected by the official release"))
-}
-
-#[cfg(any(target_os = "linux", target_os = "macos", windows, test))]
-fn fetch_official_release_source(
-    source: ReleaseSource<'_>,
-    deadline: std::time::Instant,
-) -> io::Result<String> {
-    const REPO: &str = "https://api.github.com/repositories/1347028220";
-    const CONTRACT: &str = "scripts/desktop-core/release-contract.json";
-    const MAIN: &str = "refs%2Fheads%2Fmain";
-    let (url, media_type, limit) = match source {
-        ReleaseSource::History => (
-            format!("{REPO}/commits?sha={MAIN}&path={CONTRACT}&per_page=12"),
-            "Accept: application/vnd.github+json",
-            128 * 1024,
-        ),
-        ReleaseSource::Main | ReleaseSource::Commit(_) => {
-            let reference = match source {
-                ReleaseSource::Commit(sha) => sha,
-                _ => MAIN,
-            };
-            (
-                format!("{REPO}/contents/{CONTRACT}?ref={reference}"),
-                "Accept: application/vnd.github.raw+json",
-                4 * 1024 * 1024,
-            )
-        }
-    };
-    #[cfg(not(any(target_os = "linux", target_os = "macos", windows)))]
-    {
-        let _ = (url, media_type, limit, deadline);
-        Err(io::ErrorKind::Unsupported.into())
-    }
-
-    #[cfg(any(target_os = "linux", target_os = "macos", windows))]
-    {
-        use std::{process::Command, time::Duration};
-
-        let timeout = deadline
-            .saturating_duration_since(std::time::Instant::now())
-            .min(Duration::from_secs(7));
-        let transfer = timeout.saturating_sub(Duration::from_secs(1));
-        if transfer < Duration::from_millis(100) {
-            return Err(io::ErrorKind::TimedOut.into());
-        }
-        #[cfg(any(target_os = "linux", target_os = "macos"))]
-        let mut command = {
-            let mut command = Command::new("/usr/bin/curl");
-            command.current_dir("/").env_clear();
-            command
-        };
-        #[cfg(windows)]
-        let mut command = {
-            use std::os::windows::process::CommandExt;
-            let root = crate::legacy_use::native_windows_root()?;
-            let system = root.join("System32");
-            let mut command = Command::new(system.join("curl.exe"));
-            command
-                .current_dir(&system)
-                .env_clear()
-                .env("SystemRoot", root)
-                .creation_flags(0x0800_0000);
-            command
-        };
-        // The privileged system's HTTPS implementation authenticates the fixed
-        // origin. No App-supplied CA, path, redirect, proxy, .curlrc or credential.
-        command.args([
-            "-q",
-            "--silent",
-            "--fail",
-            "--proto",
-            "=https",
-            "--connect-timeout",
-            "3",
-            "--max-time",
-            &format!("{:.3}", transfer.as_secs_f64()),
-            "--max-filesize",
-            &limit.to_string(),
-            "--header",
-            media_type,
-            "--user-agent",
-            "Polaris-Helper",
-            "--write-out",
-            "\n%{http_code}",
-            &url,
-        ]);
-        let (code, mut body, _) =
-            crate::legacy_use::observe_command_bounded(&mut command, limit + 4, timeout)?;
-        if code != 0 || !body.ends_with(b"\n200") {
-            return Err(invalid("official release source unavailable"));
-        }
-        body.truncate(body.len() - 4);
-        String::from_utf8(body).map_err(|_| invalid("invalid release source encoding"))
-    }
+    Err(invalid("Core is not the release compiled into this helper"))
 }
 
 /// Shared body. `bundled` binds the IPC request id; otherwise the administrator

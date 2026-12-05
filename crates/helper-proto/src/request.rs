@@ -205,7 +205,7 @@ pub enum Request {
     InstallBundledCore {
         id: crate::core_manifest::CoreId,
     },
-    /// Install an exact published Core from the registered caller's fixed stage.
+    /// Install the helper's compiled release Core from the registered caller's fixed stage.
     InstallTrustedReleaseCore {
         id: crate::core_manifest::CoreId,
         stage_nonce: String,

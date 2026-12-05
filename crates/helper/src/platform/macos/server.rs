@@ -374,8 +374,8 @@ pub fn process_connection_from_peer<R: Read, W: Write>(
 
     // Freeport's native-slot check and PID-based cleanup share Start's command lock.
     // Otherwise it could observe an empty slot, then kill a newly published owned Child.
-    // Official release admission has its own single-flight guard and store
-    // transaction. A slow HTTPS lookup must not block Start/Stop/network control.
+    // Release Core admission has its own single-flight guard and store
+    // transaction. Copying the staged Core must not block Start/Stop/network control.
     let _mu_guard = command_mu
         .filter(|_| command != polaris_helper_proto::command::common::INSTALL_TRUSTED_RELEASE_CORE)
         .map(|m| m.lock().unwrap_or_else(std::sync::PoisonError::into_inner));
