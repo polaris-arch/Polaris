@@ -1278,6 +1278,7 @@ pub async fn authenticate_device_owner(reason: &str, locked: bool) -> Result<Opt
     #[derive(serde::Deserialize)]
     #[serde(rename_all = "camelCase")]
     struct Outcome {
+        success: bool,
         error_code: Option<i64>,
     }
 
@@ -1289,7 +1290,12 @@ pub async fn authenticate_device_owner(reason: &str, locked: bool) -> Result<Opt
         )
         .await
         .map_err(|error| error.to_string())?;
-    Ok(result.error_code)
+    // Success must be stated explicitly; a reply that is neither a success nor carries a code is an error.
+    match (result.success, result.error_code) {
+        (true, None) => Ok(None),
+        (false, Some(code)) => Ok(Some(code)),
+        _ => Err("malformed device owner authentication reply".to_owned()),
+    }
 }
 
 /// Turns the privacy shield on or off; returns whether the shield is installed.

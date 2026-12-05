@@ -11,7 +11,9 @@ import WebKit
 ///
 /// A system authentication prompt over the lock screen also deactivates the scene, but the window
 /// then shows only the lock screen, so no cover goes up: otherwise the user sees a blank cover
-/// after the prompt until the handshake finishes.
+/// after the prompt until the handshake finishes. The cover still goes up when the app enters the
+/// background (the snapshot is taken after that notification): a prompt that succeeded before the
+/// scene became active again leaves unlocked content in a window that never deactivates a second time.
 @MainActor
 final class PrivacyShield {
     var enabled = false {
@@ -29,14 +31,18 @@ final class PrivacyShield {
             let scene = note.object as? UIWindowScene
             MainActor.assumeIsolated { self?.cover(scene) }
         }
+        _ = center.addObserver(forName: UIScene.didEnterBackgroundNotification, object: nil, queue: .main) { [weak self] note in
+            let scene = note.object as? UIWindowScene
+            MainActor.assumeIsolated { self?.cover(scene, evenWhileAuthenticating: true) }
+        }
         _ = center.addObserver(forName: UIScene.didActivateNotification, object: nil, queue: .main) { [weak self] note in
             let scene = note.object as? UIScene
             MainActor.assumeIsolated { self?.reveal(scene) }
         }
     }
 
-    private func cover(_ scene: UIWindowScene?) {
-        guard enabled, !authenticating, covers.isEmpty, let scene else { return }
+    private func cover(_ scene: UIWindowScene?, evenWhileAuthenticating: Bool = false) {
+        guard enabled, evenWhileAuthenticating || !authenticating, covers.isEmpty, let scene else { return }
         // Same opaque color as the launch screen; no blur, which keeps outlines readable.
         let color = webview?.themeColor ?? .systemBackground
         covers = scene.windows.map { window in

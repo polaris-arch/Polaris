@@ -249,7 +249,7 @@ final class VpnPlugin: Plugin {
                     let code: Any = success ? NSNull() : (error as? LAError)?.code.rawValue ?? LAError.authenticationFailed.rawValue
                     DispatchQueue.main.async {
                         if args.locked { self.privacyShield?.authenticating = false }
-                        invoke.resolve(["errorCode": code])
+                        invoke.resolve(["success": success, "errorCode": code])
                     }
                 }
             }
