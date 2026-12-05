@@ -2372,8 +2372,8 @@ describe('S14 移动端「节点」屏（compact 390px 参考视口，五语种�
     const head = mnHeadActionLabels();
     const batch = mnBatchKeys();
     const pills = mnPillKeys();
-    expect(head, '常规页头的图标必须按更多、添加提供可访问名称').toEqual([
-      'nodes.mobileMoreActions',
+    expect(head, '页头的全部测速和添加必须提供独立的可访问名称').toEqual([
+      'nodes.testAll',
       'nodes.add',
     ]);
     for (const key of head)

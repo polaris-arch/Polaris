@@ -52,8 +52,9 @@ type SearchDataProps = {
 type SearchInputProps = Omit<ComponentPropsWithoutRef<'input'>, 'aria-label' | 'onChange' | 'placeholder' | 'type' | 'value'> & SearchDataProps;
 type ClearButtonProps = Pick<ComponentPropsWithoutRef<'button'>, 'aria-label'> & SearchDataProps;
 
-export function MobileToolbarSearchField({ search, label, placeholder = label, className, inputProps, clearButtonProps }: SearchControlProps & {
+export function MobileToolbarSearchField({ search, label, placeholder = label, className, inputProps, clearButtonProps, showCancel = true }: SearchControlProps & {
   placeholder?: string;
+  showCancel?: boolean;
   inputProps?: SearchInputProps;
   clearButtonProps?: ClearButtonProps;
 }) {
@@ -76,7 +77,7 @@ export function MobileToolbarSearchField({ search, label, placeholder = label, c
           <CloseIcon />
         </button>
       )}
-      <button type="button" className="m-toolbar-search-cancel" onClick={search.close}>{t('common.cancel')}</button>
+      {showCancel && <button type="button" className="m-toolbar-search-cancel" onClick={search.close}>{t('common.cancel')}</button>}
     </div>
   );
 }

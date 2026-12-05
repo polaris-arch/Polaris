@@ -162,29 +162,6 @@ export interface SheetItem {
   readonly onSelect?: () => void;
 }
 
-/** 节点页的全量/当前可见测速保留为不同动作，禁用原因跟着对应行走。 */
-export function buildNodeMoreItems(args: {
-  t: (key: string) => string;
-  batchMode: boolean;
-  testing: boolean;
-  testAllBlocked?: string;
-  testVisibleBlocked?: string;
-  onTestAll: () => void;
-  onTestVisible: () => void;
-  onToggleBatchMode: () => void;
-}): SheetItem[] {
-  const { t, batchMode, testing, testAllBlocked, testVisibleBlocked } = args;
-  const busy = testing ? t('mobileActions.preparing') : undefined;
-  return [
-    { id: 'test-all', label: t('nodes.testAll'), disabledReason: testAllBlocked ?? busy, onSelect: args.onTestAll },
-    { id: 'batch', label: t(batchMode ? 'nodes.batchExit' : 'nodes.batch'), onSelect: args.onToggleBatchMode },
-    {
-      id: 'test-visible', label: t('nodes.testVisible'), note: t('nodes.testVisibleHint'),
-      disabledReason: testVisibleBlocked ?? busy, onSelect: args.onTestVisible,
-    },
-  ];
-}
-
 export interface NodesScreenViewProps {
   readonly autoSelectStatus?: ReactNode;
   readonly t: (key: string, vars?: Record<string, unknown>) => string;

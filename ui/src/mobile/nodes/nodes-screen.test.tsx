@@ -50,7 +50,6 @@ import {
 } from './absence-register';
 import {
   buildAddItems,
-  buildNodeMoreItems,
   buildRowItems,
   buildSubItems,
   buildSubSummary,
@@ -316,8 +315,8 @@ describe('⓪ 自检：判据的取材面是活的', () => {
 describe('① IA §2.1 内容序：各块按重要性序出现', () => {
   const html = render({ sub: { name: 'sub-1', nodeCount: 3, autoLabel: 'auto', autoHint: 'hint' } });
 
-  it('DOM 序 = 分组段与工具栏（同一行）→ 订阅摘要 → 列表（顺序即重要性序，不许被断点重排）', () => {
-    const order = ['mn-toolbar', 'mn-segs', 'mn-sub', 'mn-list'];
+  it('DOM 序 = 分组段 → 工具栏→ 订阅摘要 → 列表（顺序即重要性序，不许被断点重排）', () => {
+    const order = ['mn-segs', 'mn-toolbar', 'mn-sub', 'mn-list'];
     const at = order.map((cls) => html.indexOf(cls));
     expect(at.every((i) => i >= 0), `缺块：${order.filter((_, i) => at[i] < 0).join(',')}`).toBe(true);
     expect([...at].sort((x, y) => x - y)).toEqual(at);
@@ -548,33 +547,20 @@ describe('③ MeshTunnelHealth 落组网分组（IA 裁定 #3 后半）', () => 
 });
 
 describe('④ IA §4.10：核停时测速**在场且置灰且有理由**，不是消失', () => {
-  it('页头只保留新增/更多；更多菜单保留全量测速的实际回调', () => {
-    const html = render({ coreRunning: true });
-    expect(html.match(/class="mn-act/g)?.length).toBeGreaterThan(1);
-    expect(html).toContain('nodes.mobileMoreActions');
-    const calls: string[] = [];
-    const items = buildNodeMoreItems({
-      t, batchMode: false, testing: false,
-      onTestAll: () => calls.push('all'), onTestVisible: () => calls.push('visible'),
-      onToggleBatchMode: () => calls.push('batch'),
-    });
-    expect(items.map((item) => item.id)).toEqual(['test-all', 'batch', 'test-visible']);
-    expect(items[0].disabledReason).toBeUndefined();
-    items[0].onSelect?.();
-    expect(calls).toEqual(['all']);
+  const button = (html: string, label: string) =>
+    (html.match(/<button\b[^>]*>/g) ?? []).find(tag => tag.includes(`aria-label="${label}"`));
+  it('keeps all-node speed testing available when the active group has no eligible nodes', () => {
+    const html = render({ coreRunning: true, testableTotal: 2, rows: [] });
+    expect(button(html, 'nodes.testAll')).not.toContain('disabled');
+    expect(button(html, 'nodes.testVisible')).toContain('disabled');
+    expect(button(html, 'nodes.batch')).toBeDefined();
   });
-
-  it('核停了 ⇒ 菜单测速项仍在且各自带原因，范围说明紧贴当前可见项', () => {
-    const reason = speedTestBlockedReason(t, false);
-    const items = buildNodeMoreItems({
-      t, batchMode: false, testing: false,
-      testAllBlocked: reason, testVisibleBlocked: reason,
-      onTestAll: () => {}, onTestVisible: () => {}, onToggleBatchMode: () => {},
-    });
-    expect(items[0].disabledReason).toBe('home.stubProxyStopped');
-    expect(items[2].disabledReason).toBe('home.stubProxyStopped');
-    expect(items[2].note).toBe('nodes.testVisibleHint');
-    expect(items[1].disabledReason).toBeUndefined();
+  it('keeps both disabled controls and the explanation when Core is stopped', () => {
+    const html = render({ coreRunning: false });
+    expect(button(html, 'nodes.testAll')).toContain('disabled');
+    expect(button(html, 'nodes.testVisible')).toContain('disabled');
+    expect(html).toContain('id="mn-all-blocked"');
+    expect(html).toContain(speedTestBlockedReason(t, false));
   });
 });
 
@@ -1981,63 +1967,24 @@ describe('⑰ nodes.css 的断点档位落地（阅读宽度与触控下限）',
       m.replace(/[^\n]/g, ' '),
     );
 
-  /**
-   * 同一个条件的容器查询块在本文件里**有好几个**（列表、页头、行各写各的）。
-   * 所以这里收**全部**，不是首条命中即返回 —— 「取首条」正是上一轮那批 `declsOf` 式判据
-   * 抓不到层叠回归的原因。
-   */
-  const containerBlocks = (css: string, em: string): { at: number; body: string }[] => {
-    const head = new RegExp(`@container\\s+mscreen\\s*\\(\\s*min-width:\\s*${em}em\\s*\\)\\s*\\{`, 'g');
-    const out: { at: number; body: string }[] = [];
-    for (const m of css.matchAll(head)) {
-      const open = m.index + m[0].length;
-      let depth = 1;
-      let i = open;
-      for (; i < css.length && depth > 0; i += 1) {
-        if (css[i] === '{') depth += 1;
-        else if (css[i] === '}') depth -= 1;
-      }
-      expect(depth, `${em}em 块（起于 ${m.index}）没有闭合 —— 切片塌了`).toBe(0);
-      out.push({ at: m.index, body: css.slice(open, i - 1) });
-    }
-    expect(out.length, `nodes.css 里没有 ${em}em 的容器查询块 —— 取材面塌了，下面每条恒绿`).toBeGreaterThan(0);
-    return out;
-  };
-
-  /** 声明了 `<selector> { … <decl> … }` 的那些块。返回空 = 这一档没写这条规则。 */
-  const blocksDeclaring = (css: string, em: string, rule: RegExp): { at: number; body: string }[] =>
-    containerBlocks(css, em).filter((b) => rule.test(b.body));
-
   it('节点行保持 48px 触控下限，宽屏由内容决定高度而非强制撑成 64px', () => {
     const css = cssOf();
     const base = /\.mn-row-main\s*\{[^}]*min-height:\s*var\(--tap-min\)/.exec(css);
     expect(base, '`.mn-row-main` 丢失 48px 触控下限').not.toBeNull();
-    const carriers = blocksDeclaring(css, '52\\.5', /\.mn-row-main\s*\{[^}]*min-height:\s*64px/);
-    expect(carriers, '宽屏又以固定高拉大了节点行').toEqual([]);
+    expect(css).not.toMatch(/\.mn-row-main\s*\{[^}]*min-height:\s*64px/);
   });
 
-  it('浏览器实算：共享 MobileSelect 的可见 trigger 在窄屏隐藏、宽屏显示', async () => {
-    const asks = [
-      { select: 'button.mn-from-medium.m-select-trigger', props: ['display'] },
-      { select: 'button.mn-only-expanded.m-select-trigger', props: ['display'] },
-      { select: '.mn-until-expanded', props: ['display'] },
-      { select: '.mn-row', props: ['display'], many: 'all' as const },
-    ];
+  it('keeps both pickers available in portrait, with transparent compact triggers', async () => {
+    const selector = 'button.mn-toolbar-select';
+    const asks = [{ select: selector, props: ['background-color', 'border-top-width'], many: 'all' as const }];
     const html = inMobileShell(render(), 'nodes');
     const narrow = await measure({ ctx: 'mobile', html, viewport: { width: 390, height: 844 } }, asks);
-    expect(narrow.get('button.mn-from-medium.m-select-trigger', 'display')).toBe('none');
-    expect(narrow.get('button.mn-only-expanded.m-select-trigger', 'display')).toBe('none');
-    expect(narrow.get('.mn-until-expanded', 'display')).not.toBe('none');
-    const narrowRows = narrow.rectAll('.mn-row');
-    expect(narrowRows[0].x).toBeCloseTo(narrowRows[1].x, 0);
-    expect(narrowRows[1].y).toBeGreaterThan(narrowRows[0].y);
     const wide = await measure({ ctx: 'mobile', html, viewport: { width: 980, height: 740 } }, asks);
-    expect(wide.get('button.mn-from-medium.m-select-trigger', 'display')).toBe('flex');
-    expect(wide.get('button.mn-only-expanded.m-select-trigger', 'display')).toBe('flex');
-    expect(wide.get('.mn-until-expanded', 'display')).toBe('none');
-    const wideRows = wide.rectAll('.mn-row');
-    expect(wideRows[1].x).toBeCloseTo(wideRows[0].x, 0);
-    expect(wideRows[1].y).toBeGreaterThan(wideRows[0].y);
+    expect(narrow.rectAll(selector)).toHaveLength(2);
+    expect(wide.rectAll(selector)).toHaveLength(2);
+    expect(narrow.getAll(selector, 'background-color')).toEqual(Array(2).fill('rgba(0, 0, 0, 0)'));
+    expect(narrow.getAll(selector, 'border-top-width')).toEqual(['0px', '0px']);
+    expect(wide.getAll(selector, 'border-top-width')).toEqual(['1px', '1px']);
   });
 });
 

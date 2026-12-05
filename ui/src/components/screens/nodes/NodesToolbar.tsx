@@ -1,3 +1,4 @@
+import { NodeSpeedIcon } from '@/icons/NodeSpeedIcon';
 import type { TFunction } from 'i18next';
 import { Csel } from '@/components/dialogs/Csel';
 import { cn } from '@/lib/utils';
@@ -115,12 +116,12 @@ export function NodesToolbar({
       />
 
       <button type="button" className="btn ghost sm" onClick={locateCurrent}
-        disabled={!canLocateCurrent} data-tip={t('nodes.locateCurrentHint')}>
+        disabled={!canLocateCurrent} aria-label={t('nodes.locateCurrentHint')} data-tip={t('nodes.locateCurrentHint')}>
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8}>
           <circle cx="12" cy="12" r="6" /><circle cx="12" cy="12" r="2" />
           <path d="M12 2v4m0 12v4M2 12h4m12 0h4" />
         </svg>
-        <span>{t('nodes.locateCurrent')}</span>
+        <span>{t('nodes.locate')}</span>
       </button>
 
       {/* 测的是搜索/协议筛选之后**你眼前这些**（∩ 可测集），不是整组。
@@ -132,9 +133,7 @@ export function NodesToolbar({
         disabled={testing}
         data-tip={t('nodes.testVisibleHint')}
       >
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8}>
-          <path d="M13 2L4 14h6l-1 8 9-12h-6z" />
-        </svg>
+        <NodeSpeedIcon />
         <span>{t('nodes.testVisible')}</span>
       </button>
 

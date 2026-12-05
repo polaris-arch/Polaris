@@ -23,8 +23,10 @@ function optionsOf(children: ReactNode, group?: string, disabled = false): Optio
 }
 
 /** Native select retains form/change semantics; the visible picker is an app-themed sheet. */
-export function MobileSelect({ placeholder, ...props }: SelectHTMLAttributes<HTMLSelectElement> & {
+export function MobileSelect({ placeholder, leadingIcon, ...props }: SelectHTMLAttributes<HTMLSelectElement> & {
   placeholder?: string;
+  leadingIcon?: ReactNode;
+  'data-adjusted'?: boolean;
 }): ReactElement {
   const { t } = useTranslation();
   const uid = useId();
@@ -46,14 +48,14 @@ export function MobileSelect({ placeholder, ...props }: SelectHTMLAttributes<HTM
     <button
       ref={trigger} id={props.id} type="button" role="combobox" className={`${props.className ?? ''} m-select-trigger`}
       style={props.style} disabled={props.disabled} aria-label={props['aria-label']} aria-labelledby={props['aria-labelledby']}
-      aria-describedby={props['aria-describedby']} aria-invalid={props['aria-invalid']} aria-required={props.required}
+      data-adjusted={props['data-adjusted']} aria-describedby={props['aria-describedby']} aria-invalid={props['aria-invalid']} aria-required={props.required}
       aria-haspopup="listbox" aria-expanded={open} aria-controls={open ? uid : undefined}
       onClick={() => {
         const label = props['aria-label'] ?? trigger.current?.labels?.[0]?.textContent ?? selected?.label;
         setTitle(typeof label === 'string' ? label : t('mobileActions.chooseOption'));
         setOpen(true);
       }}
-    ><span>{selected?.label ?? placeholder ?? value}</span><span aria-hidden="true">⌄</span></button>
+    >{leadingIcon && <span className="m-select-leading" aria-hidden="true">{leadingIcon}</span>}<span className={leadingIcon ? 'm-select-value' : undefined}>{selected?.label ?? placeholder ?? value}</span><span aria-hidden="true">⌄</span></button>
     {open && createPortal(
       <div className="m-select-layer" onClick={(event) => { event.stopPropagation(); close(); }}>
         <div ref={panel} className="m-select-panel" role="dialog" aria-modal="true" aria-label={title} tabIndex={-1}

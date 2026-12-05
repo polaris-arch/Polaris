@@ -1,3 +1,4 @@
+import { NodeSpeedIcon } from '@/icons/NodeSpeedIcon';
 import type { TFunction } from 'i18next';
 import type { DialogDesc } from '@/components/dialogs/dialog-store';
 import type { AnchoredMenu } from '@/lib/use-anchored-menu';
@@ -41,12 +42,11 @@ export function NodesHeader({
           type="button"
           className="btn ghost"
           onClick={testAll}
+          aria-label={t('nodes.testAll')} data-tip={t('nodes.testAll')}
           disabled={testing}
         >
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8}>
-            <path d="M13 2L4 14h6l-1 8 9-12h-6z" />
-          </svg>
-          <span>{t('nodes.testAll')}</span>
+          <NodeSpeedIcon />
+          <span>{t('common.all')}</span>
         </button>
         <div ref={addWrapRef} style={{ position: 'relative' }}>
           <button

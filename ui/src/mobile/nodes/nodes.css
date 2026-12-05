@@ -71,7 +71,6 @@
 .mn-title { grid-column: 1; grid-row: 1; }
 .mn-count { grid-column: 1 / -1; grid-row: 2; }
 .mn-head-acts { grid-column: 2; grid-row: 1; }
-.mn-head:has(> .mn-head-acts[data-ios-page-action-native]) { grid-template-columns: minmax(0, 1fr); }
 
 .mn-title {
   margin: 0;
@@ -96,8 +95,8 @@
   flex-wrap: wrap;
   justify-content: flex-end;
 }
-.mn-head-acts > .mn-act { display: grid; place-items: center; width: var(--tap-min); padding: 0; }
-.mn-head-acts > .mn-act svg { width: 18px; height: 18px; }
+.mn-head-acts .mn-act.primary { display: grid; place-items: center; width: var(--tap-min); padding: 0; }
+.mn-head-acts .mn-act svg { width: 18px; height: 18px; }
 
 /*
  * 通用动作按钮。48 的最小触控目标是 `layout.touchTargetMin` 的硬要求 ——
@@ -145,21 +144,62 @@
   border-color: hsl(var(--err-weak));
 }
 
-/* 分组段：横向滚动，每项 ≥48 高（§3.1 第 6 条 segmented-tabs）。与工具栏同一行时先按内容伸展，
- * 放不下就让工具控件换到第二行并贴行尾，超过整行才横滑。 */
-.mn-toolbar { justify-content: flex-end; }
-/* 整组工具贴尾，搜索仍是最后一颗；不用共享的 auto 外边距，否则换行后其余工具会被留在行首。 */
-.mn-toolbar.m-toolbar-search-row > .m-toolbar-search-toggle { margin-inline-start: 0; }
-/* 展开的搜索框总在工具下方独占一行，不与换行后的搜索按钮挤在同一行。 */
-.mn-toolbar > .m-toolbar-search-field { flex-basis: 100%; }
-.mn-toolbar > .mn-segs { flex: 1 0 auto; max-width: 100%; }
-.mn-segs {
+/* The groups scroll independently of the second, trailing-aligned tool row. */
+.mn-toolbar, .mn-toolbar-actions, .mn-group-strip {
   display: flex;
-  gap: var(--sp-2);
+  align-items: center;
+  min-width: 0;
+}
+.mn-group-strip {
+  --mn-group-fade-direction: 90deg;
+  position: relative;
+  flex: 1 1 0;
+}
+:root[dir='rtl'] .mn-group-strip { --mn-group-fade-direction: 270deg; }
+.mn-group-strip::before, .mn-group-strip::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 8px;
+  z-index: 1;
+  pointer-events: none;
+}
+.mn-group-strip:has(> .mn-group-step:first-child:not(:disabled))::before {
+  inset-inline-start: var(--mobile-tap);
+  background: linear-gradient(var(--mn-group-fade-direction), hsl(var(--bg)), transparent);
+}
+.mn-group-strip:has(> .mn-group-next:not(:disabled))::after {
+  inset-inline-end: var(--mobile-tap);
+  background: linear-gradient(var(--mn-group-fade-direction), transparent, hsl(var(--bg)));
+}
+.mn-group-strip .mn-segs {
+  flex: 1 1 0;
+  min-width: 0;
+  display: flex;
   overflow-x: auto;
   overscroll-behavior-x: contain;
-  padding-top: var(--sp-2);
+  padding-top: 0;
 }
+.mn-group-step {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: var(--mobile-tap);
+  min-height: var(--mobile-tap);
+  padding: 0;
+  border: 0;
+  border-radius: var(--r-sm);
+  background: transparent;
+  color: hsl(var(--fg-dim));
+  touch-action: manipulation;
+}
+.mn-group-step:disabled { opacity: .28; }
+.mn-group-step:focus-visible { outline: 2px solid hsl(var(--ring)); outline-offset: -2px; }
+.mn-group-step:not(:disabled):active { background: hsl(var(--surface-2)); }
+.mn-group-step svg { width: 16px; height: 16px; }
+.mn-group-next svg, :root[dir='rtl'] .mn-group-step:not(.mn-group-next) svg { transform: scaleX(-1); }
+:root[dir='rtl'] .mn-group-next svg { transform: none; }
 
 .mn-seg {
   display: flex;
@@ -174,7 +214,9 @@
   cursor: pointer;
   touch-action: manipulation;
   white-space: nowrap;
+  max-width: 11rem;
 }
+.mn-seg-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 
 .mn-seg-count {
   color: hsl(var(--fg-faint));
@@ -246,30 +288,78 @@
   font-size: 0.875rem;
 }
 
-/*
- * 三档的**排布**差异（content parity：控件在三档都在 DOM 里，变的只是哪一份可见）。
- *  compact  搜索 + 「筛选/排序」一颗
- *  medium   搜索 + 排序内联 + 「筛选/排序」（协议筛选仍在 sheet 里）
- *  expanded 搜索 + 协议筛选 + 排序全内联 + 「测可见」
- */
-.mn-from-medium,
-.mn-only-expanded {
-  display: none;
+/* These compact triggers reuse the picker sheet, not a filled form control. */
+.mn .mn-toolbar-actions {
+  display: flex;
+  align-items: center;
+  flex: 1 1 100%;
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+  --node-tool-hit: 44px;
 }
-
-@container mscreen (min-width: 37.5em) {
-  .mn-from-medium {
-    display: flex;
-  }
+.mn .mn-toolbar-actions::-webkit-scrollbar { display: none; }
+.mn .mn-toolbar-actions > .m-toolbar-search-toggle { margin-inline-start: auto; }
+.mn .mn-toolbar-actions > :is(.m-toolbar-search-toggle, .mn-tool-icon, .mn-toolbar-select),
+.mn .mn-toolbar-actions .m-view-switch > button {
+  box-sizing: border-box;
+  flex: 0 0 auto;
+  min-width: var(--node-tool-hit);
+  min-height: var(--node-tool-hit) !important;
 }
-
-@container mscreen (min-width: 52.5em) {
-  .mn-only-expanded {
-    display: flex;
-  }
-
-  .mn-until-expanded {
-    display: none;
+.mn .mn-toolbar-actions :is(.m-toolbar-search-toggle, .mn-tool-icon) {
+  display: grid;
+  place-items: center;
+  width: var(--node-tool-hit);
+  padding: 0;
+}
+.mn .mn-toolbar-actions .mn-tool-icon {
+  color: hsl(var(--fg-dim)); background: transparent; border: 0; border-radius: var(--r-sm);
+}
+.mn .mn-toolbar-actions .mn-tool-icon:disabled { opacity: .4; cursor: default; }
+.mn .mn-toolbar-actions .mn-tool-icon:focus-visible { outline: 2px solid hsl(var(--ring)); outline-offset: -2px; }
+.mn .mn-toolbar-actions .mn-tool-icon[aria-pressed="true"] { color: hsl(var(--flow)); background: hsl(var(--flow-weak)); }
+.mn .mn-toolbar-actions svg { width: 18px; height: 18px; }
+.mn .mn-toolbar-actions .m-view-switch { flex: none; }
+.mn .mn-toolbar-actions .m-view-switch > button { width: var(--node-tool-hit); padding: 0; }
+.mn .mn-toolbar-actions .m-toolbar-search-field { flex: 1 1 14rem; max-width: 20rem; }
+.mn .mn-toolbar-actions .m-toolbar-search-clear { min-width: 44px; padding: 0; }
+.mn .mn-toolbar-select {
+  display: flex;
+  justify-content: center;
+  gap: 3px;
+  width: var(--node-tool-hit);
+  padding: 0;
+  background: transparent;
+  border: 0;
+  color: hsl(var(--fg-dim));
+}
+.mn .mn-toolbar-select .m-select-value { display: none; }
+.mn .mn-toolbar-select:is([data-adjusted], [aria-expanded="true"]) { color: hsl(var(--flow)); }
+.mn .mn-tool-hint { margin: 0; color: hsl(var(--fg-dim)); font-size: .75rem; }
+.mn .mn-head-acts .mn-test-all {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-1);
+  white-space: nowrap;
+}
+.mn .mn-head-acts .mn-act.primary { color: hsl(var(--on-flow)); }
+.mn .mn-head-acts .mn-act.primary::before { background: hsl(var(--mobile-action-fill)); }
+@media (orientation: landscape) {
+  @container mscreen (min-width: 37.5em) {
+    .mn .mn-toolbar-select {
+      width: auto;
+      padding-inline: var(--sp-2);
+      background: var(--material-trigger);
+      border: 1px solid hsl(var(--control-edge));
+    }
+    .mn .mn-toolbar-select .m-select-value {
+      display: block;
+      max-width: 7em;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
   }
 }
 
@@ -841,15 +931,6 @@
   background: currentcolor;
 }
 
-
-/* Keep the iOS reading order stable as the available space changes: an active
- * inline control stays visible until focus leaves. Like Android, the filter sheet
- * entry hides once the inline filter and sort controls are shown.
- */
-:root[data-mobile-os='ios'] .mn-toolbar .mn-select:focus-within,
-:root[data-mobile-os='ios'] .mn-toolbar .mn-act:focus-within {
-  display: inline-block;
-}
 
 /* The layer is bounded by m-scroll, which already excludes the shell's top and
  * bottom safe areas. Do not subtract them again. The panel needs its own side

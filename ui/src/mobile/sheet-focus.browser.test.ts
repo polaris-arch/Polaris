@@ -464,77 +464,39 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('shared sheet focus in
       expect(await page.locator('[data-ios-page-action-native]').count()).toBe(0);
     } finally { await page.close(); }
   });
-  it('hands both Nodes actions over together and restores the foremost Web control between layers', async () => {
+  it('keeps node header actions in Web while leaving sheet closing to UIKit', async () => {
     const page = await browser.newPage({ viewport: { width: 740, height: 900 } });
     page.setDefaultTimeout(5_000);
     try {
       await page.goto(origin + '/__sheet-focus?native-tabs&node-actions');
       const actions = page.locator('.mn-head-acts');
-      const more = actions.locator('[data-ios-page-action="more"]');
+      const add = actions.locator('.mn-act.primary');
+      const testAll = actions.locator('.mn-test-all');
       const menu = page.locator('.mn-sheet-layer');
       const close = menu.locator('.mn-sheet-close');
-      await more.waitFor();
-      await page.evaluate(() => (window as any).__nativeTabs.viewport(false, true, {
-        width: 740, height: 900, keyboardVisibleBottom: 900, horizontalSizeClass: 'regular',
-      }));
-      await page.waitForFunction(() => (window as any).__nativeTabs.calls.length >= 2);
-      expect(await page.evaluate(() => (window as any).__nativeTabs.calls.at(-1)?.pageAction)).toBeUndefined();
-      await more.click();
-      await close.click();
-      await menu.waitFor({ state: 'detached' });
+      await add.waitFor();
       const wide = { width: 844, height: 460, keyboardVisibleBottom: 460, horizontalSizeClass: 'regular' };
       await page.setViewportSize({ width: wide.width, height: wide.height });
       await page.evaluate(wide => (window as any).__nativeTabs.viewport(false, true, wide), wide);
 
-      type Kind = 'add' | 'more' | 'close';
-      const request = (kind: Kind, after = '', label?: string) => page.waitForFunction(({ kind, after, label }) => {
+      const requestClose = (after = '') => page.waitForFunction(after => {
         const action = (window as any).__nativeTabs.calls.at(-1)?.pageAction;
-        const first = action?.items[0];
-        return action && action.id !== after && first?.kind === kind && (!label || first.label === label) && action;
-      }, { kind, after, label }).then(handle => handle.jsonValue());
+        return action && action.id !== after && action.items[0]?.kind === 'close' && action;
+      }, after).then(handle => handle.jsonValue());
       const present = (id: string) => page.evaluate(id => window.__polarisIosPageAction?.present(id), id);
-      const perform = (id: string, kind: Kind) => page.evaluate(({ id, kind }) => window.__polarisIosPageAction?.perform(id, kind), { id, kind });
-      for (const [locale, moreLabel, addLabel, rtl] of [
-        ['zh-CN', '更多', '添加', false], ['zh-TW', '更多', '新增', false], ['ru', 'Ещё', 'Добавить', false],
-        ['fa', 'بیشتر', 'افزودن', true], ['en-US', 'More', 'Add', false],
+      const perform = (id: string, kind: 'close') => page.evaluate(({ id, kind }) => window.__polarisIosPageAction?.perform(id, kind), { id, kind });
+      for (const [locale, addLabel, rtl] of [
+        ['zh-CN', '添加', false], ['zh-TW', '新增', false], ['ru', 'Добавить', false],
+        ['fa', 'افزودن', true], ['en-US', 'Add', false],
       ] as const) {
         await page.evaluate(locale => (window as any).__nativeTabs.language(locale), locale);
-        const root = await request('add', '', addLabel);
-        expect(root).toMatchObject({ rtl, items: [{ kind: 'add', label: addLabel }, { kind: 'more', label: moreLabel }] });
-        const boxes = await actions.locator('button').evaluateAll(buttons => buttons.map(button => {
-          const { x, width, height } = button.getBoundingClientRect();
-          return { x, width, height };
-        }));
-        expect(boxes.every(box => box.width >= 44 && box.height >= 44)).toBe(true);
-        expect(boxes[0].x > boxes[1].x).toBe(rtl);
+        await expect.poll(() => add.getAttribute('aria-label')).toBe(addLabel);
+        const rects = await Promise.all([testAll.boundingBox(), add.boundingBox()]);
+        expect(rects.every(rect => rect && rect.width >= 44 && rect.height >= 44)).toBe(true);
+        expect(rects[0]!.x > rects[1]!.x).toBe(rtl);
       }
-
-      const root = await request('add');
-      await perform(root.id, 'more');
-      expect(await menu.count()).toBe(0);
-      expect(await present(root.id)).toBe(true);
-      expect(await actions.evaluate(slot => slot.getClientRects().length)).toBe(0);
-      const duringMenu = await watchCoveredAction(more, '.mn-sheet-layer');
-      await perform(root.id, 'more');
-      await page.getByRole('dialog', { name: 'More', exact: true }).waitFor();
-      expect(await duringMenu.evaluate(probe => probe.frames)).toEqual([true, true]);
-      const moreClose = await request('close', root.id, 'Close');
-      expect(await present(root.id)).toBe(false);
-      expect(await close.isVisible()).toBe(true);
-      expect(await present(moreClose.id)).toBe(true);
-      await page.evaluate(id => window.__polarisIosPageAction?.clear(id), root.id);
-      expect(await close.evaluate(button => button.getClientRects().length)).toBe(0);
-      const menuActions = menu.locator('.mn-sheet-body button:not(:disabled)');
-      await expect.poll(() => menuActions.first().evaluate(button => button === document.activeElement)).toBe(true);
-      await page.keyboard.press('Shift+Tab');
-      expect(await menuActions.last().evaluate(button => button === document.activeElement)).toBe(true);
-      await perform(moreClose.id, 'close');
-      await menu.waitFor({ state: 'detached' });
-
-      const restored = await request('add', root.id);
-      expect(await present(restored.id)).toBe(true);
-      await perform(restored.id, 'add');
-      const menuClose = await request('close', moreClose.id, 'Close');
+      await add.click();
+      const menuClose = await requestClose();
       expect(await present(menuClose.id)).toBe(true);
       await page.evaluate(wide => (window as any).__nativeTabs.viewport(false, true, {
         ...wide, reservedRegions: [{ kind: 'division', x: 415, y: 0, width: 14, height: wide.height }],
@@ -558,7 +520,7 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('shared sheet focus in
       expect(await form.locator('button[data-ios-page-action="close"]').evaluate(button => button.getClientRects().length)).toBe(1);
       await page.setViewportSize({ width: wide.width, height: wide.height });
       await page.evaluate(wide => (window as any).__nativeTabs.viewport(false, true, wide), wide);
-      const formClose = await request('close', menuClose.id);
+      const formClose = await requestClose(menuClose.id);
       expect(await present(menuClose.id)).toBe(false);
       expect(await present(formClose.id)).toBe(true);
       const draft = form.locator('#mnf-name');
@@ -570,8 +532,8 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('shared sheet focus in
       expect(await draft.inputValue()).toBe('Unsaved test node');
       await confirm.getByRole('button', { name: 'Discard', exact: true }).click();
       await form.waitFor({ state: 'detached' });
-      const restoredRoot = await request('add', restored.id);
-      expect(await present(restoredRoot.id)).toBe(true);
+      expect(await add.isVisible()).toBe(true);
+      expect(await testAll.isVisible()).toBe(true);
       await page.evaluate(() => (window as any).__nativeTabs.unavailable());
       await actions.waitFor();
       const webAdd = actions.getByRole('button', { name: 'Add', exact: true });

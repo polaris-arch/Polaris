@@ -2246,10 +2246,10 @@
     "selectedChoice": "Выбрано",
     "useConfirmApply": "У узла есть ожидающие изменения; нажмите ещё раз, чтобы сохранить выбор",
     "useConfirmApplyToast": "Нажмите ещё раз, чтобы выбрать {{node}}; затем может потребоваться применить изменения",
+    "mobileGroupsPrevious": "Предыдущие группы узлов",
+    "mobileGroupsNext": "Следующие группы узлов",
     "mobileGroupsLabel": "Группы узлов",
-    "mobileFilterSort": "Фильтр / сортировка",
     "mobileLatencyStale": "Задержка устарела",
-    "mobileMoreActions": "Ещё",
     "mobileProtocolFilter": "Протокол",
     "mobileRowMore": "Другие действия",
     "tsAccountUnknown": "Войти / сменить аккаунт",
@@ -2258,7 +2258,7 @@
     "mobileSortProtocol": "Протокол",
     "deleteConfirmMobile": "Удалить узел «{{name}}»? Это действие нельзя отменить.",
     "batchDeleteConfirmMobile": "Удалить выбранные узлы ({{count}})? Это действие нельзя отменить.",
-    "locateCurrent": "Найти текущий",
+    "locate": "Найти",
     "locateCurrentHint": "Сбросить фильтры и найти текущий узел"
   },
   "resources": {

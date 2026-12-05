@@ -2559,10 +2559,10 @@
     "selectedChoice": "已选择",
     "useConfirmApply": "此节点有待应用更改；再点一次保存选择",
     "useConfirmApplyToast": "再点一次选择 {{node}}；保存后可能仍需应用待处理更改",
+    "mobileGroupsPrevious": "查看前面的节点分组",
+    "mobileGroupsNext": "查看后面的节点分组",
     "mobileGroupsLabel": "节点分组",
-    "mobileFilterSort": "筛选 / 排序",
     "mobileLatencyStale": "延迟已过期",
-    "mobileMoreActions": "更多",
     "mobileProtocolFilter": "协议",
     "mobileRowMore": "更多操作",
     "tsAccountUnknown": "登录 / 切换账号",
@@ -2571,7 +2571,7 @@
     "mobileSortProtocol": "协议",
     "deleteConfirmMobile": "确定删除节点 \"{{name}}\" 吗？此操作无法撤销。",
     "batchDeleteConfirmMobile": "确定删除选中的 {{count}} 个节点吗？此操作无法撤销。",
-    "locateCurrent": "定位当前",
+    "locate": "定位",
     "locateCurrentHint": "清除筛选并定位当前节点"
   },
   "procPick": {

@@ -2559,10 +2559,10 @@
     "selectedChoice": "Selected",
     "useConfirmApply": "This node has pending changes; click again to save the selection",
     "useConfirmApplyToast": "Click again to select {{node}}; pending changes may still need Apply",
+    "mobileGroupsPrevious": "Previous node groups",
+    "mobileGroupsNext": "Next node groups",
     "mobileGroupsLabel": "Node groups",
-    "mobileFilterSort": "Filter / Sort",
     "mobileLatencyStale": "Latency expired",
-    "mobileMoreActions": "More",
     "mobileProtocolFilter": "Protocol",
     "mobileRowMore": "More Actions",
     "tsAccountUnknown": "Log In / Switch Account",
@@ -2571,7 +2571,7 @@
     "mobileSortProtocol": "Protocol",
     "deleteConfirmMobile": "Delete the node \"{{name}}\"? This cannot be undone.",
     "batchDeleteConfirmMobile": "Delete the {{count}} selected nodes? This cannot be undone.",
-    "locateCurrent": "Locate Current",
+    "locate": "Locate",
     "locateCurrentHint": "Clear filters and locate the current node"
   },
   "procPick": {

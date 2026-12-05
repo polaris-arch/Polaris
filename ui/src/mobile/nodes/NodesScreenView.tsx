@@ -7,10 +7,10 @@ import { MobileSelect as MobileSelect } from '../MobileSelect';
  * 全部输入经 `view-model.ts` 的 props 进来 —— 这样门才能在 node 环境下真渲染它并对着 DOM 断言。
  *
  * ── DOM 序 = 重要性序（IA §2 前言）────────────────────────────────────────────
- *   .mn-top（sticky）  ① 页头（标题 + 次级计数 + 添加 + 溢出）
+ *   .mn-top（sticky）  ① 页头（标题 + 次级计数 + 全部测速 + 添加）
  *                      ② 分组段（自建 / 组网 / 每个订阅，带计数角标）
- *   ③ 订阅摘要（仅订阅分组）
- *   ④ 工具栏（搜索 + 筛选/排序）
+ *                      ③ 工具栏（搜索 + 筛选/排序）
+ *   ④ 订阅摘要（仅订阅分组）
  *   ⑤ 安全注脚（TsExitWarning）+ 组网隧道健康
  *   ⑥ 列表
  *   ⑦ 批量条（sticky bottom，仅批选态）
@@ -35,7 +35,8 @@ import { MobileSelect as MobileSelect } from '../MobileSelect';
  * ── §4.12：hover 承载的解释全部换常驻通道 ──────────────────────────────────
  * 触屏没有 hover。说明随行内状态、动作行或同一控件旁的详情入口呈现。
  */
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactElement, type ReactNode } from 'react';
+import { useCallback, useLayoutEffect, useRef, useState, type ReactElement, type ReactNode } from 'react';
+import { NodeSpeedIcon } from '@/icons/NodeSpeedIcon';
 import type { NodeViewMode } from '@/store/use-node-view-store';
 /* 延迟分档取桌面**已有**的那条腿，不在这里另写阈值：同一个 42ms 在两个客户端上必须读成同一档，
    就地抄一份阈值等于给「快」这个词造第二个定义。`format.ts` 是纯 `.ts`、无 CSS、不导出组件，
@@ -48,8 +49,8 @@ import { MobileToolbarSearchField, MobileToolbarSearchToggle, useMobileToolbarSe
 import { TS_EXIT_SUMMARY_KEY } from '../ts-exit-help';
 import { SheetHeading } from '../SheetHeading';
 import { useSheetFocus } from '../use-sheet-focus';
-import { AddIcon, MoreIcon, ViewSwitch } from '../screens/rules/Primitives';
-import { buildNodeMoreItems, speedTestBlockedReason } from './view-model';
+import { AddIcon, BackIcon, ViewSwitch } from '../screens/rules/Primitives';
+import { speedTestBlockedReason } from './view-model';
 import type {
   EmptyKind,
   GroupTabVM,
@@ -66,6 +67,18 @@ import type {
  * ──────────────────────────────────────────────────────────────────────────── */
 
 /** `state.warning`：逐字取自桌面 `home/TsExitWarning.tsx` 的三角警示。 */
+function NodeToolIcon({ kind }: { kind: 'filter' | 'sort' | 'batch' }): ReactElement {
+  return <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8}
+    strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    {kind === 'filter' && <path d="M4 6h16M7 12h10M10 18h4" />}
+    {kind === 'sort' && <path d="M4 6h13M4 12h8M4 18h8M17 14v7M14 17l3 3 3-3" />}
+    {kind === 'batch' && <>
+      <path d="M9 11l3 3L22 4" />
+      <path d="M21 12v7a2 2 0 01-2 2H5a2 2 0 01-2-2V5a2 2 0 012-2h11" />
+    </>}
+  </svg>;
+}
+
 function WarningGlyph(): ReactElement {
   return (
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.9} aria-hidden>
@@ -173,45 +186,87 @@ function GroupSegments({
   onSelectTab: (id: string) => void;
   t: NodesScreenViewProps['t'];
 }): ReactElement {
-  /*
-   * 选中项滚进视野。订阅多到段条溢出时，进屏或恢复上次分组后，选中的那一颗可能停在屏幕右侧
-   * 看不见的位置 —— 用户看到的是一条**没有任何高亮**的段条，得先横向拨一下才知道自己在哪个分组。
-   * 桌面靠 hover 与键盘遍历绕过这件事，触屏两样都没有。
-   *
-   * `block: 'nearest'` 是关键：段条住在 sticky 的 `.mn-top` 里，用默认的 `'start'` 会顺手把
-   * 整个滚动区往上顶一截。写法照抄本仓已有先例 `components/dialogs/Csel.tsx:234`。
-   * 收集器用 ref map 而不是 querySelector：后者要碰 `document`，本组件是纯组件（见文件头注）。
-   */
-  const segRefs = useRef(new Map<string, HTMLButtonElement | null>());
-  useEffect(() => {
-    segRefs.current.get(activeTab)?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
-  }, [activeTab]);
+  const strip = useRef<HTMLDivElement>(null);
+  const track = useRef<HTMLElement>(null);
+  const [edges, setEdges] = useState({ overflow: false, previous: false, next: false });
+  const updateEdges = useCallback(() => {
+    const nav = track.current;
+    const outer = strip.current;
+    if (!nav || !outer || !nav.firstElementChild || !nav.lastElementChild) return;
+    const first = nav.firstElementChild.getBoundingClientRect();
+    const last = nav.lastElementChild.getBoundingClientRect();
+    const bounds = nav.getBoundingClientRect();
+    const rtl = getComputedStyle(nav).direction === 'rtl';
+    const overflow = Math.max(first.right, last.right) - Math.min(first.left, last.left) > outer.clientWidth + 1;
+    const previous = rtl ? first.right > bounds.right + 1 : first.left < bounds.left - 1;
+    const next = rtl ? last.left < bounds.left - 1 : last.right > bounds.right + 1;
+    setEdges(current => current.overflow === overflow && current.previous === previous && current.next === next
+      ? current : { overflow, previous, next });
+  }, []);
+
+  useLayoutEffect(() => {
+    if (!track.current || !strip.current) return;
+    const observer = new ResizeObserver(updateEdges);
+    observer.observe(strip.current);
+    observer.observe(track.current);
+    for (const item of track.current.children) observer.observe(item);
+    updateEdges();
+    return () => observer.disconnect();
+  }, [groups, updateEdges]);
+
+  useLayoutEffect(() => {
+    // Reveal the selected tab by moving only this track, never the sticky page.
+    const nav = track.current;
+    const item = nav?.querySelector('[aria-current="true"]')?.getBoundingClientRect();
+    if (!nav || !item) return;
+    const bounds = nav.getBoundingClientRect();
+    const delta = item.width > bounds.width
+      ? (getComputedStyle(nav).direction === 'rtl' ? item.right - bounds.right : item.left - bounds.left)
+      : item.left < bounds.left ? item.left - bounds.left : Math.max(0, item.right - bounds.right);
+    if (delta !== 0) nav.scrollBy({ left: delta, behavior: 'instant' });
+    updateEdges();
+  }, [activeTab, edges.overflow, updateEdges]);
+
+  function move(direction: -1 | 1): void {
+    const nav = track.current;
+    if (!nav) return;
+    const sign = getComputedStyle(nav).direction === 'rtl' ? -direction : direction;
+    nav.scrollBy({ left: sign * Math.max(44, nav.clientWidth - 16), behavior: 'instant' });
+    updateEdges();
+  }
 
   return (
-    <nav className="mn-segs" aria-label={t('nodes.mobileGroupsLabel')}>
-      {groups.map((g) => (
-        <button
-          key={g.id}
-          type="button"
-          className="mn-seg"
-          ref={(el) => {
-            segRefs.current.set(g.id, el);
-          }}
-          aria-current={g.id === activeTab ? 'true' : undefined}
-          onClick={() => onSelectTab(g.id)}
-        >
-          <span className="mn-seg-label">{g.label}</span>
-          {g.count > 0 && <span className="mn-seg-count">{g.count}</span>}
-          {/* 失败标记带**文案**，与桌面同键（`NodesTabs.tsx:71`）。此前这里是一个裸「!」：
-              不切过去就不知道它是什么意思，读屏软件读出来的也只是「感叹号」——§4.12 那句
-              「含义够不着的角标比没有角标更坏，它会被读成装饰」说的就是这一颗。
-              `.mn-segs` 是 overflow-x:auto、`.mn-seg` 是 nowrap，容得下，不必改样式。 */}
-          {g.failureDetail !== undefined && (
-            <span className="mn-pill err">{t('nodes.subUpdateFailed')}</span>
-          )}
-        </button>
-      ))}
-    </nav>
+    <div ref={strip} className="mn-group-strip">
+      {edges.overflow && (
+        <button className="mn-group-step" type="button" aria-label={t('nodes.mobileGroupsPrevious')}
+          disabled={!edges.previous} onClick={() => move(-1)}><BackIcon /></button>
+      )}
+      <nav ref={track} className="mn-segs" aria-label={t('nodes.mobileGroupsLabel')} onScroll={updateEdges}>
+        {groups.map((g) => (
+          <button
+            key={g.id}
+            type="button"
+            className="mn-seg"
+            aria-current={g.id === activeTab ? 'true' : undefined}
+            onClick={() => onSelectTab(g.id)}
+          >
+            <span className="mn-seg-label">{g.label}</span>
+            {g.count > 0 && <span className="mn-seg-count">{g.count}</span>}
+            {/* 失败标记带**文案**，与桌面同键（`NodesTabs.tsx:71`）。此前这里是一个裸「!」：
+                不切过去就不知道它是什么意思，读屏软件读出来的也只是「感叹号」——§4.12 那句
+                「含义够不着的角标比没有角标更坏，它会被读成装饰」说的就是这一颗。
+                `.mn-segs` 是 overflow-x:auto、`.mn-seg` 是 nowrap，容得下，不必改样式。 */}
+            {g.failureDetail !== undefined && (
+              <span className="mn-pill err">{t('nodes.subUpdateFailed')}</span>
+            )}
+          </button>
+        ))}
+      </nav>
+      {edges.overflow && (
+        <button className="mn-group-step mn-group-next" type="button" aria-label={t('nodes.mobileGroupsNext')}
+          disabled={!edges.next} onClick={() => move(1)}><BackIcon /></button>
+      )}
+    </div>
   );
 }
 
@@ -437,9 +492,7 @@ export function NodesScreenView(props: NodesScreenViewProps): ReactElement {
 
   const [sheet, setSheet] = useState<
     | { kind: 'add' }
-    | { kind: 'more' }
     | { kind: 'row'; row: NodeRowVM }
-    | { kind: 'filter' }
     | { kind: 'sub' }
     | null
   >(null);
@@ -470,79 +523,55 @@ export function NodesScreenView(props: NodesScreenViewProps): ReactElement {
             <h1 className="mn-title">{t('mobileNav.nodes')}</h1>
             <p className="mn-count">{props.countSummary}</p>
           </div>
-          <div className="mn-head-acts" data-ios-page-actions="">
-            <button
-              type="button"
-              className="mn-act more"
-              aria-label={t('nodes.mobileMoreActions')}
-              aria-haspopup="dialog"
-              aria-expanded={sheet?.kind === 'more'}
-              data-ios-page-action="more"
-              onClick={() => setSheet({ kind: 'more' })}
-            >
-              <MoreIcon />
+          <div className="mn-head-acts">
+            <button type="button" className="mn-act mn-test-all" aria-label={t('nodes.testAll')}
+              aria-describedby={speedTestBlocked ? 'mn-all-blocked' : undefined}
+              disabled={speedTestBlocked !== undefined || props.testing} onClick={props.onTestAll}>
+              <NodeSpeedIcon /><span>{t('common.all')}</span>
             </button>
             <button type="button" className="mn-act primary" aria-label={t('nodes.add')} aria-haspopup="dialog"
-              aria-expanded={sheet?.kind === 'add'} data-ios-page-action="add" onClick={() => setSheet({ kind: 'add' })}>
+              aria-expanded={sheet?.kind === 'add'} onClick={() => setSheet({ kind: 'add' })}>
               <AddIcon />
             </button>
           </div>
         </header>
-        {/* ── ④ 工具栏：与分组段同一行，随 sticky 头常驻 ─────────────────────── */}
+        <GroupSegments groups={props.groups} activeTab={props.activeTab} onSelectTab={props.onSelectTab} t={t} />
         <div className="mn-toolbar m-toolbar-search-row">
-          <GroupSegments
-            groups={props.groups}
-            activeTab={props.activeTab}
-            onSelectTab={props.onSelectTab}
-            t={t}
-          />
-          {cardsFit && (
-            <ViewSwitch view={view} onChange={changeView} label={t('nodes.view.aria')}
-              cardsLabel={t('nodes.view.cards')} listLabel={t('nodes.view.list')} />
-          )}
-          {/* 协议筛选（expanded 内联）与排序（medium 起内联）；compact 下两者都在下面那张 sheet 里。
-              **控件在三档都存在**，变的只是排布 —— 这正是 IA §2 前言的 content parity。 */}
-          <MobileSelect
-            className="mn-select mn-only-expanded"
-            value={props.protoFilter}
-            aria-label={t('nodes.mobileProtocolFilter')}
-            onChange={(e) => props.onProtoFilter(e.target.value)}
-          >
-            <option value="">{t('common.all')}</option>
-            {props.protoOptions.map((p) => (
-              <option key={p} value={p}>
-                {p}
-              </option>
-            ))}
-          </MobileSelect>
-          <MobileSelect
-            className="mn-select mn-from-medium"
-            value={props.sortKey}
-            aria-label={t('nodes.sortBy')}
-            onChange={(e) => props.onSortKey(e.target.value as NodesScreenViewProps['sortKey'])}
-          >
-            <option value="default">{t('common.default')}</option>
-            <option value="name">{t('nodes.mobileSortName')}</option>
-            <option value="lat">{t('nodes.mobileSortLatency')}</option>
-            <option value="proto">{t('nodes.mobileSortProtocol')}</option>
-          </MobileSelect>
-          <button
-            type="button"
-            className="mn-act mn-until-expanded"
-            onClick={() => setSheet({ kind: 'filter' })}
-          >
-            {t('nodes.mobileFilterSort')}
-          </button>
-          <span className="mn-only-expanded">
-            <button type="button" className="mn-act" onClick={props.onTestVisible}
-              disabled={visibleTestBlocked !== undefined || props.testing}>{t('nodes.testVisible')}</button>
-            {visibleTestBlocked !== undefined && <MobileInfo title={t('nodes.testVisible')}
-              details={<p>{visibleTestBlocked}</p>} />}
-          </span>
-          <MobileToolbarSearchToggle search={search} label={t('common.search')} />
-          <MobileToolbarSearchField search={search} label={t('common.search')}
-            clearButtonProps={{ 'aria-label': t('mobileConnections.clearSearch') }} />
+          <div className="mn-toolbar-actions" data-search-open={search.open || undefined}>
+            <MobileToolbarSearchToggle search={search} label={t('common.search')} />
+            <MobileToolbarSearchField search={search} label={t('common.search')} showCancel={false}
+              clearButtonProps={{ 'aria-label': t('mobileConnections.clearSearch') }} />
+            {cardsFit && (
+              <ViewSwitch view={view} onChange={changeView} label={t('nodes.view.aria')}
+                cardsLabel={t('nodes.view.cards')} listLabel={t('nodes.view.list')} />
+            )}
+            <MobileSelect className="mn-select mn-toolbar-select"
+              leadingIcon={<NodeToolIcon kind="filter" />} value={props.protoFilter}
+              data-adjusted={props.protoFilter !== '' || undefined}
+              aria-label={t('nodes.mobileProtocolFilter')} onChange={(e) => props.onProtoFilter(e.target.value)}>
+              <option value="">{t('nodes.filter.allProto')}</option>
+              {props.protoOptions.map((p) => <option key={p} value={p}>{p}</option>)}
+            </MobileSelect>
+            <MobileSelect className="mn-select mn-toolbar-select"
+              leadingIcon={<NodeToolIcon kind="sort" />} value={props.sortKey}
+              data-adjusted={props.sortKey !== 'default' || undefined}
+              aria-label={t('nodes.sortBy')}
+              onChange={(e) => props.onSortKey(e.target.value as NodesScreenViewProps['sortKey'])}>
+              <option value="default">{t('common.default')}</option>
+              <option value="name">{t('nodes.mobileSortName')}</option>
+              <option value="lat">{t('nodes.mobileSortLatency')}</option>
+              <option value="proto">{t('nodes.mobileSortProtocol')}</option>
+            </MobileSelect>
+            <button type="button" className="mn-tool-icon" aria-label={t('nodes.testVisible')}
+              aria-describedby="mn-visible-description" onClick={props.onTestVisible}
+              disabled={visibleTestBlocked !== undefined || props.testing}><NodeSpeedIcon /></button>
+            <button type="button" className="mn-tool-icon" aria-label={t('nodes.batch')}
+              aria-pressed={props.batchMode} onClick={props.onToggleBatchMode}><NodeToolIcon kind="batch" /></button>
+          </div>
         </div>
+        {speedTestBlocked && <p id="mn-all-blocked" className="mn-tool-hint">{speedTestBlocked}</p>}
+        <p id="mn-visible-description" className={visibleTestBlocked && visibleTestBlocked !== speedTestBlocked
+          ? 'mn-tool-hint' : 'sr-only'}>{visibleTestBlocked ?? t('nodes.testVisibleHint')}</p>
       </div>
 
 
@@ -725,22 +754,6 @@ export function NodesScreenView(props: NodesScreenViewProps): ReactElement {
           ))}
         </Sheet>
       )}
-      {sheet?.kind === 'more' && (
-        <Sheet
-          title={t('nodes.mobileMoreActions')}
-          closeLabel={t('common.close')}
-          onClose={closeSheet}
-          nativeClose
-        >
-          {buildNodeMoreItems({
-            t, batchMode: props.batchMode, testing: props.testing,
-            testAllBlocked: speedTestBlocked, testVisibleBlocked: visibleTestBlocked,
-            onTestAll: props.onTestAll, onTestVisible: props.onTestVisible,
-            onToggleBatchMode: props.onToggleBatchMode,
-          }).map((item) => <SheetRow key={item.id} item={item} onDone={closeSheet}
-            speedTestHelp={item.id !== 'batch'} />)}
-        </Sheet>
-      )}
       {sheet?.kind === 'row' && (
         <Sheet title={sheet.row.server.name} closeLabel={t('common.close')} onClose={closeSheet} nativeClose>
           {props.rowItems(sheet.row).map((item) => (
@@ -763,45 +776,6 @@ export function NodesScreenView(props: NodesScreenViewProps): ReactElement {
               stayOpen={item.id === 'copy-url'} busy={item.id === 'copy-url' && props.copyBusy}
               busyLabel={t('mobileActions.preparing')} />
           ))}
-        </Sheet>
-      )}
-      {sheet?.kind === 'filter' && (
-        <Sheet
-          title={t('nodes.mobileFilterSort')}
-          closeLabel={t('common.close')}
-          onClose={closeSheet}
-          nativeClose
-        >
-          <div className="mn-sheet-field">
-            <span>{t('nodes.mobileProtocolFilter')}</span>
-            <MobileSelect
-              className="mn-select"
-              value={props.protoFilter}
-              aria-label={t('nodes.mobileProtocolFilter')}
-              onChange={(e) => props.onProtoFilter(e.target.value)}
-            >
-              <option value="">{t('common.all')}</option>
-              {props.protoOptions.map((p) => (
-                <option key={p} value={p}>
-                  {p}
-                </option>
-              ))}
-            </MobileSelect>
-          </div>
-          <div className="mn-sheet-field">
-            <span>{t('nodes.sortBy')}</span>
-            <MobileSelect
-              className="mn-select"
-              value={props.sortKey}
-              aria-label={t('nodes.sortBy')}
-              onChange={(e) => props.onSortKey(e.target.value as NodesScreenViewProps['sortKey'])}
-            >
-              <option value="default">{t('common.default')}</option>
-              <option value="name">{t('nodes.mobileSortName')}</option>
-              <option value="lat">{t('nodes.mobileSortLatency')}</option>
-              <option value="proto">{t('nodes.mobileSortProtocol')}</option>
-            </MobileSelect>
-          </div>
         </Sheet>
       )}
     </section>

@@ -46,11 +46,17 @@ api.server.tailscaleStateExists = async ids => {
   return { [ids[0]]: mode === 'ts-account-existing' };
 };
 const server = mode?.startsWith('warp') ? warp : mode?.startsWith('ts-') ? tailscale : node;
-const responsive = mode === 'responsive-view';
+const groupsFixture = mode === 'subscription-tabs';
+const responsive = mode === 'responsive-view' || groupsFixture;
+const subscriptions = groupsFixture ? Array.from({ length: 9 }, (_, i) => ({
+  id: 'sub-' + i, name: i === 2 ? 'A long subscription name for overflow' : 'Plan ' + (i+1),
+  url: 'https://example.test/sub-' + i, enabled: true,
+})) : [];
+if (groupsFixture) document.documentElement.dir = new URLSearchParams(location.search).get('dir') || 'ltr';
 const servers = responsive ? Array.from({ length: 44 }, (_, i) => ({
   ...node, id: 'node-' + i, name: 'Fixture ' + i + ' · ' + 'LongNodeNameWithoutSpaces'.repeat(4),
 })) : [server];
-const saved = { servers, subscriptions: [], selectedServerId: ${JSON.stringify(DIRECT_SERVER_ID)} };
+const saved = { servers, subscriptions, selectedServerId: ${JSON.stringify(DIRECT_SERVER_ID)} };
 const meshMode = mode === 'ts-mesh-report';
 useAppStore.setState({ servers: saved.servers, config: saved,
   invalidNodes: [], proxyStatus: { running: mode?.startsWith('warp') === true || mode?.startsWith('ts-') === true,
@@ -141,6 +147,59 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile node copy comp
   }, 30_000);
   afterAll(async () => { await browser?.close(); await server?.close(); });
 
+  it.each([[320, 'ltr'], [390, 'ltr'], [390, 'rtl']] as const)(
+    'keeps search and filters inline and makes every subscription reachable at %spx %s',
+    async (width, direction) => {
+      const page = await browser.newPage({ viewport: { width, height: 844 }, locale: 'en-US' });
+      page.setDefaultTimeout(8000);
+      try {
+        await page.goto(`${origin}/__nodes-toast?mode=subscription-tabs&dir=${direction}`);
+        const nav = page.locator('.mn-segs');
+        const search = page.locator('.mn-toolbar .m-toolbar-search-toggle');
+        const filter = page.locator('.mn-toolbar button.mn-toolbar-select').first();
+        const previous = page.locator('.mn-group-step').first();
+        const next = page.locator('.mn-group-next');
+        const offset = () => nav.evaluate(el => el.scrollLeft);
+        await next.waitFor();
+        expect(await nav.locator('.mn-seg').count()).toBe(12);
+        expect((await nav.boundingBox())!.y).toBeLessThan((await search.boundingBox())!.y);
+        for (const control of [filter, search]) {
+          const box = (await control.boundingBox())!;
+          const row = (await search.boundingBox())!;
+          expect(Math.abs(box.y + box.height / 2 - row.y - row.height / 2)).toBeLessThan(2);
+        }
+        expect(await page.locator('.mn-toolbar .m-toolbar-search-field').count()).toBe(0);
+
+        for (let i = 0; i < 24 && await next.isEnabled(); i++) {
+          const before = await offset();
+          await next.click();
+          await expect.poll(offset).not.toBe(before);
+          await page.evaluate(() => new Promise(resolve => requestAnimationFrame(resolve)));
+        }
+        expect(await next.isDisabled()).toBe(true);
+        expect(await previous.isEnabled()).toBe(true);
+        const last = nav.getByRole('button', { name: 'Plan 9', exact: true });
+        const bounds = (await nav.boundingBox())!;
+        const tab = (await last.boundingBox())!;
+        expect(tab.x).toBeGreaterThanOrEqual(bounds.x - 1);
+        expect(tab.x + tab.width).toBeLessThanOrEqual(bounds.x + bounds.width + 1);
+        await last.click();
+        expect(await last.getAttribute('aria-current')).toBe('true');
+        expect(await page.getByRole('group', { name: 'Plan 9' }).isVisible()).toBe(true);
+
+        const end = await offset();
+        await previous.click();
+        await expect.poll(offset).not.toBe(end);
+        expect(Math.abs(await offset())).toBeLessThan(Math.abs(end));
+        await search.click();
+        const input = page.locator('.mn-toolbar .m-toolbar-search-field input');
+        expect(await input.isVisible()).toBe(true);
+        expect((await input.boundingBox())!.y).toBeCloseTo((await search.boundingBox())!.y, 0);
+      } finally { await page.close(); }
+    },
+    15_000,
+  );
+
   it('switches the same rows using available content width and remembers the explicit view', async () => {
     const page = await browser.newPage({ viewport: { width: 1120, height: 720 }, locale: 'en-US' });
     page.setDefaultTimeout(4_000);
@@ -199,17 +258,18 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile node copy comp
       await expect.poll(() => search.evaluate(input => input === document.activeElement)).toBe(true);
       expect((await toggle.boundingBox())!.width).toBeGreaterThanOrEqual(44);
       expect((await search.boundingBox())!.height).toBeGreaterThanOrEqual(44);
-      // The group row keeps the toggle at its trailing edge; the field opens on its own line below.
-      expect((await search.boundingBox())!.y).toBeGreaterThan((await toggle.boundingBox())!.y);
+      // Search opens inside the action strip instead of spawning a new row.
+      expect(await search.evaluate(input => input.closest('.mn-toolbar-actions')?.contains(input))).toBe(true);
+      expect(Math.abs((await search.boundingBox())!.y - (await toggle.boundingBox())!.y)).toBeLessThan(5);
       await search.fill('Fixture 2');
       await setWidth(320);
       await expect.poll(layout).toBe('block');
-      expect((await search.boundingBox())!.y).toBeGreaterThan((await toggle.boundingBox())!.y);
+      expect(await search.evaluate(input => input.closest('.mn-toolbar-actions')?.contains(input))).toBe(true);
+      expect(Math.abs((await search.boundingBox())!.y - (await toggle.boundingBox())!.y)).toBeLessThan(5);
       expect(await search.evaluate((input) => input === document.activeElement)).toBe(true);
       expect(await search.inputValue()).toBe('Fixture 2');
       expect(await rows.count()).toBe(11);
-      await page.locator('.mn-head-acts .more').click();
-      await page.getByRole('dialog').getByRole('button', { name: 'Multi-Select', exact: true }).click();
+      await page.getByRole('button', { name: 'Multi-Select', exact: true }).click();
       const choice = rows.first().locator('.mn-row-main');
       await choice.click();
       await setWidth(760);

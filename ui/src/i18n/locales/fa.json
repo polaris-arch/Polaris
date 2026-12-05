@@ -2246,10 +2246,10 @@
     "selectedChoice": "انتخاب‌شده",
     "useConfirmApply": "این گره تغییرات معلق دارد؛ برای ذخیره انتخاب دوباره کلیک کنید",
     "useConfirmApplyToast": "برای انتخاب {{node}} دوباره کلیک کنید؛ ممکن است لازم باشد تغییرات معلق را اعمال کنید",
+    "mobileGroupsPrevious": "گروه‌های قبلی گره‌ها",
+    "mobileGroupsNext": "گروه‌های بعدی گره‌ها",
     "mobileGroupsLabel": "گروه‌های گره",
-    "mobileFilterSort": "فیلتر / مرتب‌سازی",
     "mobileLatencyStale": "تأخیر منقضی شده است",
-    "mobileMoreActions": "بیشتر",
     "mobileProtocolFilter": "پروتکل",
     "mobileRowMore": "اقدام‌های بیشتر",
     "tsAccountUnknown": "ورود / تغییر حساب",
@@ -2258,7 +2258,7 @@
     "mobileSortProtocol": "پروتکل",
     "deleteConfirmMobile": "گره «{{name}}» حذف شود؟ این کار قابل بازگشت نیست.",
     "batchDeleteConfirmMobile": "{{count}} گرهٔ انتخاب‌شده حذف شود؟ این کار قابل بازگشت نیست.",
-    "locateCurrent": "یافتن فعلی",
+    "locate": "پیدا کردن",
     "locateCurrentHint": "پاک کردن فیلترها و یافتن گره فعلی"
   },
   "resources": {
