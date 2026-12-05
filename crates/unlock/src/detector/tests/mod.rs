@@ -72,14 +72,14 @@ async fn detect_aggregates_egress_and_results() {
             "cloudflare.com/cdn-cgi/trace",
             UnlockResponse::ok(200, "ip=1.1.1.1\nloc=US\n"),
         )
-        // chatgpt trace + cookie + ios 全净 -> ok
+        // chatgpt trace(loc=US) + cookie + 首页全净 -> ok
         .on(
             "chat.openai.com/cdn-cgi/trace",
             UnlockResponse::ok(200, "ip=1.1.1.1\nloc=US\n"),
         )
         .on("api.openai.com", UnlockResponse::ok(200, "{}"))
         .on(
-            "ios.chat.openai.com",
+            "chatgpt.com/",
             UnlockResponse::ok(200, "<html>welcome</html>"),
         )
         // claude -> 落 claude.ai -> ok
@@ -104,7 +104,7 @@ async fn detect_aggregates_egress_and_results() {
         // gemini -> ok
         .on(
             "gemini.google.com",
-            UnlockResponse::ok(200, "blah 45631641,null,true blah"),
+            UnlockResponse::ok(200, r#"blah,2,1,200,"USA",blah"#),
         )
         // grok：**停飞集**（`ServiceId::PENDING_CALIBRATION`）。脚本刻意留着当**反向对照**——
         // 它若被请求就会返 Ok 并出现在结果里，所以下方「grok 不在结果 / 未发请求」的断言才有牙。
@@ -147,7 +147,7 @@ async fn detect_aggregates_egress_and_results() {
         )
         .on(
             "www.tiktok.com/",
-            UnlockResponse::ok(200, "<html>feed</html>"),
+            UnlockResponse::ok(200, r#"<script>{"webapp.app-context":{"region":"US"}}</script>"#),
         )
         // spotify -> ok
         .on(

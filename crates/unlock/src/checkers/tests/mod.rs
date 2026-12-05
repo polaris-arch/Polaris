@@ -117,10 +117,7 @@ async fn chatgpt_challenge_yields_restricted_not_ok() {
             UnlockResponse::ok(200, "ip=1.1.1.1\nloc=US\n"),
         ),
         ("api.openai.com", challenge_resp()), // cookie 端点被挑战拦
-        (
-            "ios.chat.openai.com",
-            UnlockResponse::ok(200, "<html>welcome</html>"),
-        ),
+        ("chatgpt.com/", UnlockResponse::ok(200, "<html>welcome</html>")),
     ]);
     let r = check_chatgpt(&http).await;
     assert_eq!(r.status, UnlockStatus::Restricted);
@@ -129,7 +126,7 @@ async fn chatgpt_challenge_yields_restricted_not_ok() {
 
 #[tokio::test]
 async fn gemini_challenge_yields_restricted_not_blocked() {
-    // 现状 bug：挑战页缺 AVAILABLE_MARKERS → 误 Blocked。接入后（marker 判定前短路）→ Restricted。
+    // 挑战页无地区码 / 状态 403：短路归风控拦截。
     let http = MockHttp(vec![("gemini.google.com", challenge_resp())]);
     let r = check_gemini(&http).await;
     assert_eq!(r.status, UnlockStatus::Restricted);
@@ -224,6 +221,32 @@ async fn netflix_firewall_1020_yields_restricted_not_blocked() {
     let http = MockHttp(vec![("www.netflix.com/title", firewall_1020_resp())]);
     let r = check_netflix(&http).await;
     assert_eq!(r.status, UnlockStatus::Restricted);
+}
+
+#[tokio::test]
+async fn netflix_bare_403_on_both_titles_is_restricted() {
+    // 参考 MediaUnlockTest：两片都 403 且无 "Not Available" = IP 被 Netflix 封，不是地区不支持。
+    let http = MockHttp(vec![("netflix.com/title", UnlockResponse::ok(403, "Forbidden"))]);
+    assert_eq!(check_netflix(&http).await.status, UnlockStatus::Restricted);
+}
+
+#[tokio::test]
+async fn spotify_http_403_is_restricted() {
+    let http = MockHttp(vec![("spclient.wg.spotify.com", UnlockResponse::ok(403, "Forbidden"))]);
+    assert_eq!(check_spotify(&http).await.status, UnlockStatus::Restricted);
+}
+
+#[tokio::test]
+async fn claude_challenge_with_unsupported_loc_is_blocked() {
+    // 挑战页挡在源站前，看不到 app-unavailable-in-region 跳转；trace loc 不在官方清单 -> Blocked。
+    let http = MockHttp(vec![
+        (
+            "claude.ai/cdn-cgi/trace",
+            UnlockResponse::ok(200, "ip=1.1.1.1\nloc=CN\n"),
+        ),
+        ("claude.ai/", challenge_resp()),
+    ]);
+    assert_eq!(check_claude(&http).await.status, UnlockStatus::Blocked);
 }
 
 #[tokio::test]
@@ -455,10 +478,24 @@ async fn grok_region_falls_back_to_x_country_code_header() {
 /// 本测把这条边界钉成断言：任何「站点非 200 / 非挑战」的形态都必须落 `Timeout`，**绝不**冒出 `Blocked`。
 /// 谁哪天凭猜测加一条 Blocked 规则（如把 403 直接判地区封禁），本测转红 —— 逼他先做标定。
 #[tokio::test]
-async fn grok_never_reports_blocked_before_g3_is_calibrated() {
+async fn grok_403_splits_restricted_country_from_ip_block() {
+    // 参考 MediaUnlockTest Grok.go：403 + 出口在限制名单 -> Blocked；名单外 -> Restricted（IP 被拦）。
+    for (loc, want) in [("RU", UnlockStatus::Blocked), ("DE", UnlockStatus::Restricted)] {
+        let http = MockHttp(vec![
+            (
+                "grok.com/cdn-cgi/trace",
+                UnlockResponse::ok(200, format!("ip=1.1.1.1\nloc={loc}\n")),
+            ),
+            ("grok.com", UnlockResponse::ok(403, "Forbidden")),
+        ]);
+        assert_eq!(check_grok(&http).await.status, want, "loc={loc}");
+    }
+}
+
+#[tokio::test]
+async fn grok_other_errors_stay_timeout() {
     for (status, body) in [
-        (403u16, "Forbidden"),
-        (451, "Unavailable For Legal Reasons"),
+        (451u16, "Unavailable For Legal Reasons"),
         (503, "Service Unavailable"),
         (200, "This service is not available in your region"),
     ] {
@@ -469,12 +506,7 @@ async fn grok_never_reports_blocked_before_g3_is_calibrated() {
             ),
             ("grok.com", UnlockResponse::ok(status, body)),
         ]);
-        let r = check_grok(&http).await;
-        assert_eq!(
-            r.status,
-            UnlockStatus::Timeout,
-            "status={status} body={body:?}：G3 未标定前不得判 Blocked（宁可无信息，不可误报）"
-        );
+        assert_eq!(check_grok(&http).await.status, UnlockStatus::Timeout, "status={status}");
     }
 }
 
@@ -514,7 +546,7 @@ async fn tiktok_ok_when_home_stays_on_feed() {
         store_region("us"),
         (
             "www.tiktok.com/",
-            UnlockResponse::ok(200, "<html>feed</html>"),
+            UnlockResponse::ok(200, r#"<script>{"webapp.app-context":{"region":"US"}}</script>"#),
         ),
     ]);
     let r = check_tiktok(&http).await;
@@ -587,14 +619,14 @@ async fn tiktok_challenge_yields_restricted_not_ok() {
 
 #[tokio::test]
 async fn tiktok_store_region_failure_does_not_gate_verdict() {
-    // 对齐 check.sh：只以首页结果判定；store_region 挂了只是没 region 展示，不改 Ok/Blocked。
+    // 对齐 check.sh：只以首页结果判定；store_region 挂了 region 退回页面地区码，不改 Ok/Blocked。
     let http = MockHttp(vec![(
         "www.tiktok.com/",
-        UnlockResponse::ok(200, "<html>feed</html>"),
+        UnlockResponse::ok(200, r#"<script>{"webapp.app-context":{"region":"US"}}</script>"#),
     )]);
     let r = check_tiktok(&http).await;
     assert_eq!(r.status, UnlockStatus::Ok);
-    assert_eq!(r.region, None);
+    assert_eq!(r.region.as_deref(), Some("US"));
 }
 
 #[tokio::test]

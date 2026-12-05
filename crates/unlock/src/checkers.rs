@@ -72,63 +72,44 @@ async fn trace_region<H: UnlockHttp + ?Sized>(http: &H, url: &str) -> Option<Str
 // ChatGPT
 // ===========================================================================
 
-/// ChatGPT（对齐 check.sh WebTest_OpenAI）：r1=cookie_requirements 查 unsupported_country、r2=ios 首页查 VPN。
+/// ChatGPT（思路参考 MediaUnlockTest `ChatGPT.go`，保留 check.sh 的 cookie_requirements 裁决）。
 ///
-/// 任一网络失败 -> Timeout；两净 -> Ok；两脏 -> Blocked；一净一脏 -> Partial（r1 净 r2 脏 = web-only / r1 脏 r2 净 = mobile-only）。
-/// region 取 trace(loc)（仅展示，可缺）。上游 `checkChatgpt`。
+/// 按序短路：首页不可达 -> Timeout；任一响应命中 CF 挑战 -> Restricted；r1 含 `unsupported_country`
+/// -> Blocked；首页含 `VPN` -> Restricted（MediaUnlockTest 的 Banned）；trace 无 loc -> Timeout；
+/// loc 不在官方支持清单 -> Blocked；首页非 2xx -> Timeout（通用错误页不算解锁证据，429 也在此列）；其余 -> Ok。
+///
+/// 不再请求 ios.chat.openai.com：它对数据中心出口恒回 403，而同出口真机 App 可以正常对话（2026-12-06 实测）。
 pub async fn check_chatgpt<H: UnlockHttp + ?Sized>(http: &H) -> UnlockResult {
-    let (trace, cookie, ios) = futures::future::join3(
-        http.request(&get_req(ChatgptEndpoints::TRACE_URL, RequestProfile::Api)),
+    let (region, cookie, home) = futures::future::join3(
+        trace_region(http, ChatgptEndpoints::TRACE_URL),
         http.request(&get_req(ChatgptEndpoints::COOKIE_URL, RequestProfile::Api)),
-        // ios.chat.openai.com/ 是顶层 HTML 首页（判 body 里的 VPN marker）→ 导航形态。
-        http.request(&get_req(
-            ChatgptEndpoints::IOS_URL,
-            RequestProfile::Navigate,
-        )),
+        http.request(&get_req(ChatgptEndpoints::HOME_URL, RequestProfile::Navigate)),
     )
     .await;
 
-    // 任一端点不可达 -> timeout
-    if !cookie.reachable() || !ios.reachable() {
-        return UnlockResult::timeout();
-    }
-    let region = if trace.status == 200 {
-        parse_trace(&trace.body).and_then(|info| info.country_code)
-    } else {
-        None
-    };
-
-    // 挑战识别优先（设计 §2.5 正确性修复）：挑战页 body 无 VPN/unsupported_country marker → 两净 → 会**误 Ok**。
-    // 任一判定响应命中 CF 挑战/1020 → Restricted（风控拦截，非地区问题），堵掉误报路径。
-    if any_challenged(&[&cookie, &ios]) {
-        return UnlockResult::with_region(UnlockStatus::Restricted, region);
-    }
-
-    let cookie_dirty = has_ci(&cookie.body, ChatgptEndpoints::COOKIE_BLOCK_MARKER);
-    let ios_dirty = has_ci(&ios.body, ChatgptEndpoints::IOS_BLOCK_MARKER);
-    // 数据中心出口的 ios 403 JSON 不代表 App 不可用（同出口真机可对话）：r2 无结论，只按 r1 判。
-    let ios_inconclusive = !ios_dirty
-        && ios.status == 403
-        && ios.body.contains(ChatgptEndpoints::IOS_DATACENTER_MARKER);
-    if (!cookie_dirty && !(200..300).contains(&cookie.status))
-        || (!ios_dirty && !ios_inconclusive && !(200..300).contains(&ios.status))
-    {
+    if !home.reachable() {
         return UnlockResult::with_region(UnlockStatus::Timeout, region);
     }
-    if ios_inconclusive {
-        let status = if cookie_dirty {
-            UnlockStatus::Blocked
-        } else {
-            UnlockStatus::Ok
-        };
-        return UnlockResult::with_region(status, region);
+    // 挑战页无 marker、loc 又在清单内 → 会**误 Ok**，故先短路。
+    if any_challenged(&[&cookie, &home]) {
+        return UnlockResult::with_region(UnlockStatus::Restricted, region);
     }
-    match (cookie_dirty, ios_dirty) {
-        (false, false) => UnlockResult::with_region(UnlockStatus::Ok, region), // 两净
-        (true, true) => UnlockResult::with_region(UnlockStatus::Blocked, region), // 两脏
-        // 一净一脏（web-only / mobile-only）
-        _ => UnlockResult::with_region(UnlockStatus::Partial, region),
+    if has_ci(&cookie.body, ChatgptEndpoints::COOKIE_BLOCK_MARKER) {
+        return UnlockResult::with_region(UnlockStatus::Blocked, region);
     }
+    if home.body.contains(ChatgptEndpoints::HOME_VPN_MARKER) {
+        return UnlockResult::with_region(UnlockStatus::Restricted, region);
+    }
+    let Some(loc) = region.as_deref() else {
+        return UnlockResult::timeout();
+    };
+    if !ChatgptEndpoints::SUPPORTED_COUNTRIES.contains(&loc) {
+        return UnlockResult::with_region(UnlockStatus::Blocked, region);
+    }
+    if !(200..300).contains(&home.status) {
+        return UnlockResult::with_region(UnlockStatus::Timeout, region);
+    }
+    UnlockResult::with_region(UnlockStatus::Ok, region)
 }
 
 // ===========================================================================
@@ -139,7 +120,8 @@ pub async fn check_chatgpt<H: UnlockHttp + ?Sized>(http: &H) -> UnlockResult {
 ///
 /// 实测（真 Chromium net.request，非 curl）：登出用户 claude.ai/ 会 302 到 claude.ai/login（本区可用的正常行为）；
 /// 地区封禁则跳去 www.anthropic.com/app-unavailable-in-region。故：
-/// - 无响应 -> Timeout；含 `app-unavailable-in-region` -> Blocked；命中 CF 挑战 -> Restricted；
+/// - 无响应 -> Timeout；含 `app-unavailable-in-region` -> Blocked；trace loc 不在官方支持清单 -> Blocked
+///   （思路参考 MediaUnlockTest `Claude.go`；挑战页挡在源站前时看不到上面那条跳转，靠它补上）；命中 CF 挑战 -> Restricted；
 ///   最终落在 **claude.ai 任意路径**（/、/login、/new）-> Ok（本区可用）；被引到其它未知域 -> Timeout（不误 Block）。
 ///
 /// **与 上游的刻意分歧**：上游 原注释把「403 challenge 停 claude.ai/」也算 Ok（因为它顶着 Chromium 指纹
@@ -169,7 +151,11 @@ pub async fn check_claude<H: UnlockHttp + ?Sized>(http: &H) -> UnlockResult {
         };
         final_url = next;
     }
-    if final_url.path().contains(ClaudeEndpoints::BLOCK_MARKER) {
+    if final_url.path().contains(ClaudeEndpoints::BLOCK_MARKER)
+        || region
+            .as_deref()
+            .is_some_and(|loc| !ClaudeEndpoints::SUPPORTED_COUNTRIES.contains(&loc))
+    {
         return UnlockResult::with_region(UnlockStatus::Blocked, region);
     }
     let host = hostname_of(final_url.as_str());
@@ -205,8 +191,11 @@ fn hostname_of(url: &str) -> Option<String> {
 // Gemini
 // ===========================================================================
 
-/// Gemini（对齐 check.sh WebTest_Gemini）：GET gemini.google.com/ 跟随跳转。网络失败 -> Timeout；
-/// 可用性 marker 命中 -> Ok，缺失 -> Blocked。region：`,2,1,200,"XXX"` 提 3 字母码（仅展示，可缺）。上游 `checkGemini`。
+/// Gemini（思路参考 MediaUnlockTest `Gemini.go`）：GET gemini.google.com/ 跟随跳转，取页面地区码查官方支持清单。
+///
+/// 按序短路：网络失败 -> Timeout；CF 挑战 -> Restricted；403 -> Restricted（MediaUnlockTest 的 Banned）；
+/// 非 2xx -> Timeout；无地区码 -> Timeout（无法判断，不判受限）；地区码在清单 -> Ok，不在 -> Blocked。
+/// region 为页面的 3 字母码（`JPN`）。
 pub async fn check_gemini<H: UnlockHttp + ?Sized>(http: &H) -> UnlockResult {
     let res = http
         .request(&get_req(
@@ -220,22 +209,19 @@ pub async fn check_gemini<H: UnlockHttp + ?Sized>(http: &H) -> UnlockResult {
     let region = GeminiEndpoints::region_re()
         .captures(&res.body)
         .and_then(|c| c.get(1).map(|m| m.as_str().to_string()));
-    // 挑战识别在 marker 判定**前**短路（设计 §2.5 正确性修复）：挑战页缺 AVAILABLE_MARKERS → 会**误 Blocked**。
-    // 命中 CF 挑战/1020 → Restricted（风控拦截，非地区不可用）。
-    if any_challenged(&[&res]) {
+    // 挑战识别先于状态码判定：CF 挑战页也是 403，归风控拦截。
+    if any_challenged(&[&res]) || res.status == 403 {
         return UnlockResult::with_region(UnlockStatus::Restricted, region);
     }
     if !(200..300).contains(&res.status) {
         return UnlockResult::with_region(UnlockStatus::Timeout, region);
     }
-    if GeminiEndpoints::AVAILABLE_MARKERS
-        .iter()
-        .any(|marker| res.body.contains(marker))
-    {
-        UnlockResult::with_region(UnlockStatus::Ok, region)
-    } else {
-        UnlockResult::with_region(UnlockStatus::Blocked, region)
-    }
+    let status = match region.as_deref() {
+        None => UnlockStatus::Timeout,
+        Some(code) if GeminiEndpoints::SUPPORTED_REGIONS.contains(&code) => UnlockStatus::Ok,
+        Some(_) => UnlockStatus::Blocked,
+    };
+    UnlockResult::with_region(status, region)
 }
 
 // ===========================================================================
@@ -244,7 +230,7 @@ pub async fn check_gemini<H: UnlockHttp + ?Sized>(http: &H) -> UnlockResult {
 
 /// Grok（xAI）弱 checker（设计 §3 诚实边界 + §5 落地顺序第 4 项）。
 ///
-/// 能做 = 站点可达(Ok) / 风控拦截(Restricted) / 超时(Timeout) + 出口国家码。
+/// 能做 = 站点可达(Ok) / 限制名单国家的 403(Blocked) / 风控拦截(Restricted) / 超时(Timeout) + 出口国家码。
 /// 不可做 = 登录后模型可用性：EU 的 Grok 4.5 限制是模型级、站点仍 200；datacenter IP 的认证错误在认证会话内，
 /// 裸 HTTP 均不可见。**故 `Ok` 的语义是「grok.com 前端可达、未被风控拦截」，不是「登录后 Grok 可用」**
 /// （前端徽章 hover 附了同义弱化说明，i18n `home.unlockGrokWeakHint`）。
@@ -253,7 +239,8 @@ pub async fn check_gemini<H: UnlockHttp + ?Sized>(http: &H) -> UnlockResult {
 /// - **G1** P1 不可达（`status==0`/error）→ [`UnlockStatus::Timeout`]（无响应 ≠ 封禁）。
 /// - **G2** P1 [`classify`] 命中挑战/1020 → [`UnlockStatus::Restricted`]（风控拦截，**非地区问题**：
 ///   用户行动是换 IP 质量更好的同国出口，不是换国家 —— 与 `Blocked` 正交，色档也不同，见前端 `.ub.restricted`）。
-/// - **G3** 显式地区 block marker → `Blocked`。**当前查无此 marker → 空规则**（禁编造，待真机标定 EU/TR/CN/US）。
+/// - **G3** 首页 403：出口在 [`GrokEndpoints::RESTRICTED_COUNTRIES`] → `Blocked`，否则 → `Restricted`
+///   （思路参考 MediaUnlockTest `Grok.go`；名单是社区清单，见常量注释）。
 /// - **G4** 200 + body 含应用页特征 marker（[`GrokEndpoints::APP_MARKER`]，单出口实测）→ `Ok`（**弱语义**，见上）。
 /// - **G5** 其余（200 但特征缺失 / 非 CF 的 4xx/5xx）→ `Timeout`（保守兜底，绝不误 Ok/Blocked）。
 ///
@@ -287,7 +274,18 @@ pub async fn check_grok<H: UnlockHttp + ?Sized>(http: &H) -> UnlockResult {
     if any_challenged(&[&res]) {
         return UnlockResult::with_region(UnlockStatus::Restricted, region);
     }
-    // G3：显式地区 block marker —— **查无 → 空规则**，禁编造（待真机标定，见 GrokEndpoints）。
+    // G3：403 时按限制名单分地区不支持 / IP 被拦。
+    if res.status == 403 {
+        let restricted = region
+            .as_deref()
+            .is_some_and(|loc| GrokEndpoints::RESTRICTED_COUNTRIES.contains(&loc));
+        let status = if restricted {
+            UnlockStatus::Blocked
+        } else {
+            UnlockStatus::Restricted
+        };
+        return UnlockResult::with_region(status, region);
+    }
     // G4：200 + 应用页特征 → Ok（弱语义：仅站点可达，非登录后模型可用）。
     if res.status == 200 && res.body.contains(GrokEndpoints::APP_MARKER) {
         return UnlockResult::with_region(UnlockStatus::Ok, region);
@@ -382,12 +380,16 @@ pub async fn check_netflix<H: UnlockHttp + ?Sized>(http: &H) -> UnlockResult {
     if any_challenged(&[&r1, &r2]) {
         return UnlockResult::new(UnlockStatus::Restricted);
     }
-    // Netflix 未进本国（CN 等）：403 + "Not Available"。两非自制皆命中 = 国家级不可用。
+    // Netflix 未进本国（CN 等）：body 带 "Not Available"。两非自制皆命中 = 国家级不可用。
     let not_available = |r: &crate::http::UnlockResponse| {
-        r.status == 403 || has_ci(&r.body, NetflixEndpoints::NOT_AVAILABLE_MARKER)
+        has_ci(&r.body, NetflixEndpoints::NOT_AVAILABLE_MARKER)
     };
     if not_available(&r1) && not_available(&r2) {
         return UnlockResult::new(UnlockStatus::Blocked);
+    }
+    // 两个都是不带上面 marker 的 403 = IP 被 Netflix 封（MediaUnlockTest 的 Banned）。
+    if r1.status == 403 && r2.status == 403 {
+        return UnlockResult::new(UnlockStatus::Restricted);
     }
     // region：regionRe 优先 -> 重定向链 -> 200 兜底 US
     let region = NetflixEndpoints::region_re()
@@ -419,9 +421,10 @@ pub async fn check_netflix<H: UnlockHttp + ?Sized>(http: &H) -> UnlockResult {
 /// 末段打 disneyplus.com 判 preview。
 ///
 /// devices 网络失败 -> Timeout；devices/token body `403 ERROR` -> Blocked；token `forbidden-location` -> Blocked；
-/// 无 assertion / refresh_token -> Timeout；graphql 取 countryCode + inSupportedLocation。映射（对齐 check.sh 顺序）：
-/// region 空 -> Blocked；JP -> Ok；preview/unavailable -> Blocked；inSupportedLocation:false -> Partial；
-/// :true -> Ok；其余 -> Timeout。上游 `checkDisney`。
+/// token HTTP 403 -> Blocked；无 assertion / refresh_token -> Timeout；graphql 取 countryCode + inSupportedLocation。
+/// 映射：region 空 -> Timeout（无法判断）；JP -> Ok；preview/unavailable -> Blocked；
+/// inSupportedLocation:false -> Blocked；:true -> Ok；其余 -> Timeout。
+/// 后三条与 403 分支参考 MediaUnlockTest `DisneyPlus.go`（region 空它判 Unexpected，false 它判 No）。
 pub async fn check_disney<H: UnlockHttp + ?Sized>(http: &H) -> UnlockResult {
     // ① devices -> assertion
     let dev_req = post_req(DisneyEndpoints::DEVICES_URL)
@@ -470,7 +473,8 @@ pub async fn check_disney<H: UnlockHttp + ?Sized>(http: &H) -> UnlockResult {
     if any_challenged(&[&tok_res]) {
         return UnlockResult::new(UnlockStatus::Restricted);
     }
-    if has_ci(&tok_res.body, DisneyEndpoints::FORBIDDEN_MARKER)
+    if tok_res.status == 403
+        || has_ci(&tok_res.body, DisneyEndpoints::FORBIDDEN_MARKER)
         || has_ci(&tok_res.body, DisneyEndpoints::ERROR_MARKER)
     {
         return UnlockResult::new(UnlockStatus::Blocked);
@@ -512,9 +516,9 @@ pub async fn check_disney<H: UnlockHttp + ?Sized>(http: &H) -> UnlockResult {
         .captures(&g_res.body)
         .and_then(|c| c.get(1).map(|m| m.as_str().to_string()));
 
-    // ④ 映射（对齐 check.sh 顺序）。region 空 -> Blocked；JP 特判 -> Ok。
+    // ④ 映射。region 空 -> 无法判断（不误 Block）；JP 特判 -> Ok。
     let region = match region {
-        None => return UnlockResult::new(UnlockStatus::Blocked),
+        None => return UnlockResult::timeout(),
         Some(r) => r,
     };
     if region == "JP" {
@@ -553,7 +557,7 @@ pub async fn check_disney<H: UnlockHttp + ?Sized>(http: &H) -> UnlockResult {
 
     // ⑥ inSupportedLocation 显式信号；缺失 -> 无法判定 -> Timeout（绝不误 Block）。
     match in_supported.as_deref() {
-        Some("false") => UnlockResult::with_region(UnlockStatus::Partial, Some(region)), // Disney 明确「即将上线」
+        Some("false") => UnlockResult::with_region(UnlockStatus::Blocked, Some(region)), // 本地区当前不提供
         Some("true") => UnlockResult::with_region(UnlockStatus::Ok, Some(region)),
         _ => UnlockResult::with_region(UnlockStatus::Timeout, Some(region)),
     }
@@ -571,9 +575,11 @@ pub async fn check_disney<H: UnlockHttp + ?Sized>(http: &H) -> UnlockResult {
 /// - 最终 URL 命中 `/about` 结尾 / 含 `/status` / 含 `landing`（= 被打到「本地区不提供 TikTok」落地页）：
 ///   - `store_region` == `CN` -> `Partial`（大陆出口被导向抖音；check.sh 黄色 `Provided by Douyin`）；
 ///   - 否则 -> `Blocked`。
-/// - 未命中（停在正常 feed）-> `Ok`。
+/// - body 含 `tiktok.com/hk/notfound` -> `Blocked`（参考 MediaUnlockTest `TikTok.go`）。
+/// - 未命中：页面 2xx 且带应用上下文地区码（[`TiktokEndpoints::page_region_re`]）-> `Ok`；否则 -> `Timeout`
+///   （WAF「Please wait」页、错误页都不算解锁证据）。
 ///
-/// region 取 `store_region`（大写，仅展示、可缺）。**store_region 请求失败不致 Timeout**：
+/// region 取 `store_region`，缺失时退回页面地区码（大写，仅展示、可缺）。**store_region 请求失败不致 Timeout**：
 /// 对齐 check.sh 仅以首页结果判定，region 缺失只是少个展示值，不改 Ok/Blocked。
 ///
 /// **本仓补的一道守卫（check.sh 没有，设计 §2.5 的通用原则）**：本 checker 的「无落地页 marker」是
@@ -595,9 +601,13 @@ pub async fn check_tiktok<H: UnlockHttp + ?Sized>(http: &H) -> UnlockResult {
     }
     // region 仅展示：store_region 不可达 / 无字段 -> None，不参与 Ok/Blocked 判定。
     // 对齐 check.sh `region=$(jq ".data.store_region")`，正则从 body 提 store_region 值并大写化。
+    let page_region = TiktokEndpoints::page_region_re()
+        .captures(&home.body)
+        .and_then(|c| c.get(1).map(|m| m.as_str().to_string()));
     let region = TiktokEndpoints::store_region_re()
         .captures(&region_res.body)
-        .and_then(|c| c.get(1).map(|m| m.as_str().to_uppercase()));
+        .and_then(|c| c.get(1).map(|m| m.as_str().to_uppercase()))
+        .or_else(|| page_region.clone());
 
     // 挑战识别在分类**前**短路（见函数文档）：挑战页不重定向 → 最终 URL == 首页 → 会误 Ok。
     if any_challenged(&[&home]) {
@@ -610,8 +620,13 @@ pub async fn check_tiktok<H: UnlockHttp + ?Sized>(http: &H) -> UnlockResult {
         .last()
         .map(|h| h.location.as_str())
         .unwrap_or(TiktokEndpoints::HOME_URL);
+    if home.body.contains(TiktokEndpoints::NOT_FOUND_MARKER) {
+        return UnlockResult::with_region(UnlockStatus::Blocked, region);
+    }
     let result = classify_tiktok(last, region.clone());
-    if result.status == UnlockStatus::Ok && !(200..300).contains(&home.status) {
+    if result.status == UnlockStatus::Ok
+        && (!(200..300).contains(&home.status) || page_region.is_none())
+    {
         UnlockResult::with_region(UnlockStatus::Timeout, region)
     } else {
         result
@@ -653,7 +668,8 @@ pub fn classify_tiktok(final_url: &str, region: Option<String>) -> UnlockResult 
 
 /// Spotify（§18）：GET ?validate=1 signup 端点，解析 status/country/is_country_launched。
 ///
-/// 网络失败 / 无 status -> Timeout；`status` 320/120 -> Blocked（真·代理/datacenter flag，GET 面实测不误触）；
+/// 网络失败 / 无 status -> Timeout；HTTP 403 -> Restricted（参考 MediaUnlockTest `Spotify.go` 的 Banned）；
+/// `status` 320/120 -> Blocked（真·代理/datacenter flag，GET 面实测不误触）；
 /// country / is_country_launched 缺 -> Timeout；is_country_launched:false -> Blocked（地区未开服）；
 /// is_country_launched:true + country -> Ok。上游 `checkSpotify`。
 pub async fn check_spotify<H: UnlockHttp + ?Sized>(http: &H) -> UnlockResult {
@@ -666,7 +682,7 @@ pub async fn check_spotify<H: UnlockHttp + ?Sized>(http: &H) -> UnlockResult {
     }
     // 挑战识别先于 status 解析：挑战页无 `"status":NNN` → 落 Timeout，把「被风控挡住」
     // 说成「网络超时」→ 用户拿到错误的行动指引（该换出口，而不是重试）。
-    if any_challenged(&[&res]) {
+    if any_challenged(&[&res]) || res.status == 403 {
         return UnlockResult::new(UnlockStatus::Restricted);
     }
     let status_code = SpotifyEndpoints::status_re()

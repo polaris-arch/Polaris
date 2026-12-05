@@ -50,88 +50,69 @@ impl UnlockHttp for ScriptedHttp {
 
 // === ChatGPT ===============================================================
 
-#[tokio::test]
-async fn chatgpt_both_clean_is_ok() {
-    let http = ScriptedHttp::new()
+/// ChatGPT 脚本：trace(loc) + cookie_requirements + chatgpt.com 首页。
+fn chatgpt_http(loc: &str, cookie: &str, home: UnlockResponse) -> ScriptedHttp {
+    ScriptedHttp::new()
         .on(
             "chat.openai.com/cdn-cgi/trace",
-            UnlockResponse::ok(200, "ip=1.1.1.1\nloc=US\n"),
+            UnlockResponse::ok(200, format!("ip=1.1.1.1\nloc={loc}\n")),
         )
-        .on("api.openai.com", UnlockResponse::ok(200, "{}"))
-        .on(
-            "ios.chat.openai.com",
-            UnlockResponse::ok(200, "<html>welcome</html>"),
-        );
+        .on("api.openai.com", UnlockResponse::ok(200, cookie.to_string()))
+        .on("chatgpt.com/", home)
+}
+
+#[tokio::test]
+async fn chatgpt_supported_loc_with_clean_home_is_ok() {
+    let http = chatgpt_http("US", "{}", UnlockResponse::ok(200, "<html>welcome</html>"));
     let r = check_chatgpt(&http).await;
     assert_eq!(r.status, UnlockStatus::Ok);
     assert_eq!(r.region.as_deref(), Some("US"));
 }
 
 #[tokio::test]
-async fn chatgpt_both_dirty_is_blocked() {
-    let http = ScriptedHttp::new()
-        .on("chat.openai.com/cdn-cgi/trace", UnlockResponse::ok(200, ""))
-        .on(
-            "api.openai.com",
-            UnlockResponse::ok(200, "error: unsupported_country"),
-        )
-        .on(
-            "ios.chat.openai.com",
-            UnlockResponse::ok(200, "VPN detected"),
-        );
+async fn chatgpt_unsupported_country_marker_is_blocked() {
+    let http = chatgpt_http(
+        "US",
+        r#"{"error":"unsupported_country"}"#,
+        UnlockResponse::ok(200, "<html>welcome</html>"),
+    );
+    assert_eq!(check_chatgpt(&http).await.status, UnlockStatus::Blocked);
+}
+
+#[tokio::test]
+async fn chatgpt_loc_outside_official_list_is_blocked() {
+    let http = chatgpt_http("CN", "{}", UnlockResponse::ok(200, "<html>welcome</html>"));
     let r = check_chatgpt(&http).await;
     assert_eq!(r.status, UnlockStatus::Blocked);
+    assert_eq!(r.region.as_deref(), Some("CN"));
 }
 
 #[tokio::test]
-async fn chatgpt_one_dirty_is_partial() {
-    // cookie 净 / ios 脏 = web-only（partial）
+async fn chatgpt_vpn_page_is_restricted() {
+    let http = chatgpt_http("US", "{}", UnlockResponse::ok(403, "VPN detected"));
+    assert_eq!(check_chatgpt(&http).await.status, UnlockStatus::Restricted);
+}
+
+#[tokio::test]
+async fn chatgpt_missing_loc_is_timeout() {
     let http = ScriptedHttp::new()
-        .on("chat.openai.com/cdn-cgi/trace", UnlockResponse::ok(200, ""))
+        .on("chat.openai.com/cdn-cgi/trace", UnlockResponse::err("timeout"))
         .on("api.openai.com", UnlockResponse::ok(200, "{}"))
-        .on(
-            "ios.chat.openai.com",
-            UnlockResponse::ok(200, "VPN detected"),
-        );
-    let r = check_chatgpt(&http).await;
-    assert_eq!(r.status, UnlockStatus::Partial);
-}
-
-/// ios 端点对数据中心出口回的 403 JSON（2026-12 实测）。
-fn ios_datacenter_denial() -> UnlockResponse {
-    UnlockResponse::ok(
-        403,
-        r#"{"cf_details":"Request is not allowed. Please try again later.", "type":"dc"}"#,
-    )
+        .on("chatgpt.com/", UnlockResponse::ok(200, "<html>welcome</html>"));
+    assert_eq!(check_chatgpt(&http).await.status, UnlockStatus::Timeout);
 }
 
 #[tokio::test]
-async fn chatgpt_ios_datacenter_denial_defers_to_cookie() {
-    // 同出口真机 App 可对话：这条 403 不是 App 不可用的证据，结论只看 r1。
-    let clean = ScriptedHttp::new()
-        .on("chat.openai.com/cdn-cgi/trace", UnlockResponse::ok(200, ""))
-        .on("api.openai.com", UnlockResponse::ok(200, "{}"))
-        .on("ios.chat.openai.com", ios_datacenter_denial());
-    assert_eq!(check_chatgpt(&clean).await.status, UnlockStatus::Ok);
-
-    let dirty = ScriptedHttp::new()
-        .on("chat.openai.com/cdn-cgi/trace", UnlockResponse::ok(200, ""))
-        .on(
-            "api.openai.com",
-            UnlockResponse::ok(200, r#"{"error":"unsupported_country"}"#),
-        )
-        .on("ios.chat.openai.com", ios_datacenter_denial());
-    assert_eq!(check_chatgpt(&dirty).await.status, UnlockStatus::Blocked);
+async fn chatgpt_home_unreachable_is_timeout() {
+    let http = chatgpt_http("US", "{}", UnlockResponse::err("timeout"));
+    assert_eq!(check_chatgpt(&http).await.status, UnlockStatus::Timeout);
 }
 
 #[tokio::test]
-async fn chatgpt_ios_unreachable_is_timeout() {
-    let http = ScriptedHttp::new()
-        .on("chat.openai.com/cdn-cgi/trace", UnlockResponse::ok(200, ""))
-        .on("api.openai.com", UnlockResponse::ok(200, "{}"))
-        .on("ios.chat.openai.com", UnlockResponse::err("timeout"));
-    let r = check_chatgpt(&http).await;
-    assert_eq!(r.status, UnlockStatus::Timeout);
+async fn chatgpt_rate_limited_home_is_timeout() {
+    // MediaUnlockTest 把 429 判「部分可用」；限流页不是可用性证据，本仓归无法判断。
+    let http = chatgpt_http("US", "{}", UnlockResponse::ok(429, "Too Many Requests"));
+    assert_eq!(check_chatgpt(&http).await.status, UnlockStatus::Timeout);
 }
 
 // === Claude ================================================================
@@ -208,19 +189,9 @@ async fn claude_network_error_is_timeout() {
 // === Gemini ================================================================
 
 #[tokio::test]
-async fn gemini_available_marker_is_ok() {
-    let http = ScriptedHttp::new().on(
-        "gemini.google.com",
-        UnlockResponse::ok(200, "prefix 45631641,null,true suffix"),
-    );
-    let r = check_gemini(&http).await;
-    assert_eq!(r.status, UnlockStatus::Ok);
-}
-
-#[tokio::test]
-async fn gemini_object_flag_marker_is_ok() {
-    // 2026-12 实测页面形态：开关在内嵌的转义 JSON 对象里。
-    let body = r#"stuff,2,1,200,"JPN",more \"45692685\":true,\"45631641\":true,\"45841483\":true"#;
+async fn gemini_supported_region_is_ok() {
+    // 2026-12 实测页面形态：开关改成转义 JSON 对象，地区码仍在。判定只看地区码。
+    let body = r#"stuff,2,1,200,"JPN",more \"45631641\":true"#;
     let http = ScriptedHttp::new().on("gemini.google.com", UnlockResponse::ok(200, body));
     let r = check_gemini(&http).await;
     assert_eq!(r.status, UnlockStatus::Ok);
@@ -228,30 +199,27 @@ async fn gemini_object_flag_marker_is_ok() {
 }
 
 #[tokio::test]
-async fn gemini_object_flag_false_is_blocked() {
-    let body = r#"more \"45631641\":false,\"45841483\":true"#;
+async fn gemini_unsupported_region_is_blocked() {
+    let body = r#"stuff,2,1,200,"CHN",more"#;
     let http = ScriptedHttp::new().on("gemini.google.com", UnlockResponse::ok(200, body));
     let r = check_gemini(&http).await;
     assert_eq!(r.status, UnlockStatus::Blocked);
+    assert_eq!(r.region.as_deref(), Some("CHN"));
 }
 
 #[tokio::test]
-async fn gemini_no_marker_is_blocked() {
+async fn gemini_missing_region_is_timeout() {
     let http = ScriptedHttp::new().on(
         "gemini.google.com",
-        UnlockResponse::ok(200, "no marker here"),
+        UnlockResponse::ok(200, "45631641,null,true but no region"),
     );
-    let r = check_gemini(&http).await;
-    assert_eq!(r.status, UnlockStatus::Blocked);
+    assert_eq!(check_gemini(&http).await.status, UnlockStatus::Timeout);
 }
 
 #[tokio::test]
-async fn gemini_extracts_region_code() {
-    let body = "stuff,2,1,200,\"USA\",more 45631641,null,true";
-    let http = ScriptedHttp::new().on("gemini.google.com", UnlockResponse::ok(200, body));
-    let r = check_gemini(&http).await;
-    assert_eq!(r.status, UnlockStatus::Ok);
-    assert_eq!(r.region.as_deref(), Some("USA"));
+async fn gemini_403_is_restricted() {
+    let http = ScriptedHttp::new().on("gemini.google.com", UnlockResponse::ok(403, "Forbidden"));
+    assert_eq!(check_gemini(&http).await.status, UnlockStatus::Restricted);
 }
 
 #[tokio::test]
@@ -386,7 +354,7 @@ async fn disney_supported_true_is_ok() {
 }
 
 #[tokio::test]
-async fn disney_supported_false_is_partial() {
+async fn disney_supported_false_is_blocked() {
     let http = ScriptedHttp::new()
         .on(
             "bamgrid.com/devices",
@@ -413,7 +381,7 @@ async fn disney_supported_false_is_partial() {
             },
         );
     let r = check_disney(&http).await;
-    assert_eq!(r.status, UnlockStatus::Partial);
+    assert_eq!(r.status, UnlockStatus::Blocked);
 }
 
 #[tokio::test]
@@ -476,7 +444,7 @@ async fn disney_preview_unavailable_is_blocked() {
 }
 
 #[tokio::test]
-async fn disney_no_country_code_is_blocked() {
+async fn disney_no_country_code_is_timeout() {
     let http = ScriptedHttp::new()
         .on(
             "bamgrid.com/devices",
@@ -492,7 +460,7 @@ async fn disney_no_country_code_is_blocked() {
         )
         .on("disneyplus.com", UnlockResponse::ok(200, ""));
     let r = check_disney(&http).await;
-    assert_eq!(r.status, UnlockStatus::Blocked); // region 空 -> blocked
+    assert_eq!(r.status, UnlockStatus::Timeout); // region 空 -> 无法判断
 }
 
 #[tokio::test]
@@ -504,7 +472,7 @@ async fn disney_devices_unreachable_is_timeout() {
 
 // === Grok ==================================================================
 // 弱检测（设计 §3.3）：站点可达(Ok) / 风控拦截(Restricted) / 超时(Timeout) + 出口国家码。
-// **无 Blocked 分支**：G3 geo marker 查无 → 空规则，待真机标定（见 GrokEndpoints）。
+// G3：首页 403 + 出口在限制名单 → Blocked；403 其余 → Restricted（见 GrokEndpoints）。
 
 #[tokio::test]
 async fn grok_app_page_is_ok_with_trace_region() {
@@ -579,7 +547,7 @@ async fn tiktok_feed_is_ok() {
     // 首页无跳转 = 停在正常 feed -> Yes (Region: US)
     let http = tiktok_region_script(ScriptedHttp::new(), "us").on(
         "www.tiktok.com/",
-        UnlockResponse::ok(200, "<html>feed</html>"),
+        UnlockResponse::ok(200, r#"<script>{"webapp.app-context":{"region":"US"}}</script>"#),
     );
     let r = check_tiktok(&http).await;
     assert_eq!(r.status, UnlockStatus::Ok);
@@ -611,6 +579,25 @@ async fn tiktok_cn_douyin_is_partial() {
 }
 
 #[tokio::test]
+async fn tiktok_waf_page_without_region_is_timeout() {
+    // 2026-12-06 实测首页间歇回 WAF「Please wait...」页：200、无跳转、无地区码 -> 无法判断，不判 Ok。
+    let http = tiktok_region_script(ScriptedHttp::new(), "jp").on(
+        "www.tiktok.com/",
+        UnlockResponse::ok(200, r#"<body>Please wait...<p id="wci" class="_wafchallengeid"></p></body>"#),
+    );
+    assert_eq!(check_tiktok(&http).await.status, UnlockStatus::Timeout);
+}
+
+#[tokio::test]
+async fn tiktok_notfound_page_is_blocked() {
+    let http = ScriptedHttp::new().on(
+        "www.tiktok.com/",
+        UnlockResponse::ok(200, r#"<a href="https://www.tiktok.com/hk/notfound">"#),
+    );
+    assert_eq!(check_tiktok(&http).await.status, UnlockStatus::Blocked);
+}
+
+#[tokio::test]
 async fn tiktok_unreachable_is_timeout() {
     let http = ScriptedHttp::new().on("www.tiktok.com/", UnlockResponse::err("timeout"));
     let r = check_tiktok(&http).await;
@@ -622,7 +609,7 @@ async fn tiktok_store_region_uses_post() {
     // 不变量：store_region 须 POST（对齐 check.sh `curl -X POST`）；GET 面行为未知，不可退化
     let http = tiktok_region_script(ScriptedHttp::new(), "us").on(
         "www.tiktok.com/",
-        UnlockResponse::ok(200, "<html>feed</html>"),
+        UnlockResponse::ok(200, r#"<script>{"webapp.app-context":{"region":"US"}}</script>"#),
     );
     let _ = check_tiktok(&http).await;
     let seen = http.seen.lock().unwrap();
@@ -631,8 +618,8 @@ async fn tiktok_store_region_uses_post() {
             .any(|u| u == "POST https://www.tiktok.com/passport/web/store_region/"),
         "store_region 必须以 POST 发出，实际: {seen:?}"
     );
-    // 首页则是 GET
-    assert!(seen.iter().any(|u| u == "GET https://www.tiktok.com/"));
+    // explore 页则是 GET
+    assert!(seen.iter().any(|u| u == "GET https://www.tiktok.com/explore"));
 }
 
 // === Spotify ===============================================================

@@ -6,7 +6,7 @@ impl UnlockHttp for Http {
     async fn request(&self, _: &UnlockRequest) -> UnlockResponse {
         UnlockResponse {
             status: self.0,
-            body: "ordinary upstream response".into(),
+            body: "ip=1.1.1.1\nloc=JP\n{\"region\":\"JP\"}".into(),
             ..Default::default()
         }
     }
@@ -33,12 +33,12 @@ struct Mixed;
 impl UnlockHttp for Mixed {
     async fn request(&self, req: &UnlockRequest) -> UnlockResponse {
         UnlockResponse {
-            status: if req.url == ChatgptEndpoints::IOS_URL {
+            status: if req.url == ChatgptEndpoints::HOME_URL {
                 503
             } else {
                 200
             },
-            body: String::new(),
+            body: "ip=1.1.1.1\nloc=JP\n".into(),
             ..Default::default()
         }
     }

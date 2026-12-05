@@ -53,22 +53,41 @@ pub const CHECKER_BUDGET_MS: u64 = 15_000;
 // ChatGPT
 // ----------------------------------------------------------------------------
 
-/// ChatGPT：cookie_requirements(r1) + ios 首页(r2) + trace(loc)。上游 `CHATGPT`。
+/// ChatGPT：trace(loc) + cookie_requirements(r1) + chatgpt.com 首页(r2)。
+///
+/// 判定思路参考 HsukqiLee/MediaUnlockTest `ChatGPT.go`（2026-12-06 取用，只参考方法，未复制代码）：
+/// 出口国家按官方支持清单判，首页查 VPN 拦截。r1 是本仓原有的服务端地区裁决，保留。
 pub struct ChatgptEndpoints;
 
 impl ChatgptEndpoints {
     pub const TRACE_URL: &'static str = "https://chat.openai.com/cdn-cgi/trace";
     pub const COOKIE_URL: &'static str = "https://api.openai.com/compliance/cookie_requirements";
-    pub const IOS_URL: &'static str = "https://ios.chat.openai.com/";
+    /// 网页首页。原用的 ios.chat.openai.com/ 对数据中心出口恒回 403 `"type":"dc"`，而同出口真机 App
+    /// 可以正常对话（2026-12-06 实测），它给不出可用性信息，已弃用。
+    pub const HOME_URL: &'static str = "https://chatgpt.com/";
     /// r1（cookie_requirements）body 命中即「不支持地区」（对齐 check.sh：r1 只查 unsupported_country）。
     pub const COOKIE_BLOCK_MARKER: &'static str = "unsupported_country";
-    /// r2（ios 首页）body 命中即「VPN/代理被识别」（对齐 check.sh：r2 只查 VPN）。
-    pub const IOS_BLOCK_MARKER: &'static str = "VPN";
-    /// r2 对数据中心出口的 403 JSON（2026-12 实测，真 Chrome 同样拿到）：
-    /// `{"cf_details":"Request is not allowed. Please try again later.", "type":"dc"}`。
-    /// 同一出口下真机 iOS App 可以正常对话，故它只说明首页拒绝裸请求，不是 App 不可用的证据：
-    /// r2 无结论，只按 r1 判定。只在 403 时认。
-    pub const IOS_DATACENTER_MARKER: &'static str = "\"cf_details\"";
+    /// r2（首页）body 命中即 VPN/代理被拦截（MediaUnlockTest 判 Banned，本仓映射 `Restricted`）。区分大小写。
+    pub const HOME_VPN_MARKER: &'static str = "VPN";
+    /// ChatGPT 支持的国家和地区（ISO 3166-1 alpha-2）。
+    /// 来源：OpenAI 官方帮助页 <https://help.openai.com/en/articles/7947663>，2026-12-06 取用，
+    /// 按页面国家名逐项换成 ISO 码（含 Congo (DRC) = CD）。官方说明：不在清单内即不支持。
+    pub const SUPPORTED_COUNTRIES: &'static [&'static str] = &[
+        "AD", "AE", "AF", "AG", "AL", "AM", "AO", "AR", "AT", "AU", "AW", "AX", "AZ", "BA", "BB",
+        "BD", "BE", "BF", "BG", "BH", "BI", "BJ", "BL", "BM", "BN", "BO", "BR", "BS", "BT", "BW",
+        "BZ", "CA", "CD", "CF", "CG", "CH", "CI", "CL", "CM", "CO", "CR", "CV", "CY", "CZ", "DE",
+        "DJ", "DK", "DM", "DO", "DZ", "EC", "EE", "EG", "ER", "ES", "ET", "FI", "FJ", "FM", "FO",
+        "FR", "GA", "GB", "GD", "GE", "GF", "GH", "GL", "GM", "GN", "GP", "GQ", "GR", "GT", "GW",
+        "GY", "HN", "HR", "HT", "HU", "ID", "IE", "IL", "IN", "IQ", "IS", "IT", "JM", "JO", "JP",
+        "KE", "KG", "KH", "KI", "KM", "KN", "KR", "KW", "KY", "KZ", "LA", "LB", "LC", "LI", "LK",
+        "LR", "LS", "LT", "LU", "LV", "LY", "MA", "MC", "MD", "ME", "MF", "MG", "MH", "MK", "ML",
+        "MM", "MN", "MQ", "MR", "MT", "MU", "MV", "MW", "MX", "MY", "MZ", "NA", "NC", "NE", "NG",
+        "NI", "NL", "NO", "NP", "NR", "NZ", "OM", "PA", "PE", "PF", "PG", "PH", "PK", "PL", "PM",
+        "PS", "PT", "PW", "PY", "QA", "RE", "RO", "RS", "RW", "SA", "SB", "SC", "SD", "SE", "SG",
+        "SH", "SI", "SJ", "SK", "SL", "SM", "SN", "SO", "SR", "SS", "ST", "SV", "SZ", "TD", "TF",
+        "TG", "TH", "TJ", "TL", "TM", "TN", "TO", "TR", "TT", "TV", "TW", "TZ", "UA", "UG", "US",
+        "UY", "UZ", "VA", "VC", "VN", "VU", "WF", "WS", "YE", "YT", "ZA", "ZM", "ZW",
+    ];
 }
 
 // ----------------------------------------------------------------------------
@@ -83,26 +102,64 @@ impl ClaudeEndpoints {
     pub const TRACE_URL: &'static str = "https://claude.ai/cdn-cgi/trace";
     /// 重定向 Location 命中即封禁（地区不可用）。
     pub const BLOCK_MARKER: &'static str = "app-unavailable-in-region";
+    /// Anthropic 支持的国家和地区（ISO 3166-1 alpha-2）。思路参考 MediaUnlockTest `Claude.go`（trace loc 查清单）。
+    /// 来源：Anthropic 官方页 <https://www.anthropic.com/legal/supported-regions>，2026-12-06 取用，
+    /// 按页面国家名逐项换成 ISO 码。官方说明：不在清单内即不支持。
+    pub const SUPPORTED_COUNTRIES: &'static [&'static str] = &[
+        "AD", "AE", "AG", "AL", "AM", "AO", "AR", "AT", "AU", "AZ", "BA", "BB", "BD", "BE", "BF",
+        "BG", "BH", "BI", "BJ", "BN", "BO", "BR", "BS", "BT", "BW", "BZ", "CA", "CD", "CF", "CG",
+        "CH", "CI", "CL", "CM", "CO", "CR", "CV", "CY", "CZ", "DE", "DJ", "DK", "DM", "DO", "DZ",
+        "EC", "EE", "EG", "ER", "ES", "ET", "FI", "FJ", "FM", "FR", "GA", "GB", "GD", "GE", "GH",
+        "GM", "GN", "GQ", "GR", "GT", "GW", "GY", "HN", "HR", "HT", "HU", "ID", "IE", "IL", "IN",
+        "IQ", "IS", "IT", "JM", "JO", "JP", "KE", "KG", "KH", "KI", "KM", "KN", "KR", "KW", "KZ",
+        "LA", "LB", "LC", "LI", "LK", "LR", "LS", "LT", "LU", "LV", "LY", "MA", "MC", "MD", "ME",
+        "MG", "MH", "MK", "ML", "MN", "MR", "MT", "MU", "MV", "MW", "MX", "MY", "MZ", "NA", "NE",
+        "NG", "NI", "NL", "NO", "NP", "NR", "NZ", "OM", "PA", "PE", "PG", "PH", "PK", "PL", "PS",
+        "PT", "PW", "PY", "QA", "RO", "RS", "RW", "SA", "SB", "SC", "SD", "SE", "SG", "SI", "SK",
+        "SL", "SM", "SN", "SO", "SR", "SS", "ST", "SV", "SZ", "TD", "TG", "TH", "TJ", "TL", "TM",
+        "TN", "TO", "TR", "TT", "TV", "TW", "TZ", "UA", "UG", "US", "UY", "UZ", "VA", "VC", "VN",
+        "VU", "WS", "ZA", "ZM", "ZW",
+    ];
 }
 
 // ----------------------------------------------------------------------------
 // Gemini
 // ----------------------------------------------------------------------------
 
-/// Gemini：gemini.google.com/（跟随重定向）。marker 脆弱、低置信，真机校准。上游 `GEMINI`。
+/// Gemini：gemini.google.com/（跟随重定向）取页面里的地区码，按官方支持清单判。
+///
+/// 判定思路参考 MediaUnlockTest `Gemini.go`（2026-12-06 取用）。原先靠功能开关 marker
+/// （`45631641,null,true`）判，2026-12 页面改写法后误判受限，故改用地区码 + 清单。
 pub struct GeminiEndpoints;
 
 impl GeminiEndpoints {
     pub const HOME_URL: &'static str = "https://gemini.google.com/";
-    /// 可用性 marker（社区经验值，脆弱）。命中任一 -> ok，全缺 -> blocked（对齐 check.sh WebTest_Gemini）。
-    /// 旧页把开关写成数组 `45631641,null,true`；2026-12 实测改成内嵌转义 JSON 对象 `\"45631641\":true`。
-    pub const AVAILABLE_MARKERS: &'static [&'static str] = &[
-        "45631641,null,true",
-        r#"\"45631641\":true"#,
-        r#""45631641":true"#,
+    /// Gemini 应用支持的国家和地区（ISO 3166-1 alpha-3，与页面地区码同制式，免换算）。
+    /// 来源：Google 官方帮助页 <https://support.google.com/gemini/answer/13575153?hl=en>，2026-12-06 取用，
+    /// 按页面国家名逐项换成 ISO 码。页面里「Mainland China (Workspace only)」仅限 Workspace，未收入。
+    pub const SUPPORTED_REGIONS: &'static [&'static str] = &[
+        "ABW", "AGO", "AIA", "ALA", "ALB", "AND", "ARE", "ARG", "ARM", "ASM", "ATA", "ATF", "ATG",
+        "AUS", "AUT", "AZE", "BDI", "BEL", "BEN", "BES", "BFA", "BGD", "BGR", "BHR", "BHS", "BIH",
+        "BLM", "BLZ", "BMU", "BOL", "BRA", "BRB", "BRN", "BTN", "BWA", "CAF", "CAN", "CCK", "CHE",
+        "CHL", "CIV", "CMR", "COD", "COG", "COK", "COL", "COM", "CPV", "CRI", "CUW", "CXR", "CYM",
+        "CYP", "CZE", "DEU", "DJI", "DMA", "DNK", "DOM", "DZA", "ECU", "EGY", "ERI", "ESH", "ESP",
+        "EST", "ETH", "FIN", "FJI", "FLK", "FRA", "FRO", "FSM", "GAB", "GBR", "GEO", "GGY", "GHA",
+        "GIB", "GIN", "GLP", "GMB", "GNB", "GNQ", "GRC", "GRD", "GRL", "GTM", "GUF", "GUM", "GUY",
+        "HKG", "HMD", "HND", "HRV", "HTI", "HUN", "IDN", "IMN", "IND", "IOT", "IRL", "IRQ", "ISL",
+        "ISR", "ITA", "JAM", "JEY", "JOR", "JPN", "KAZ", "KEN", "KGZ", "KHM", "KIR", "KNA", "KOR",
+        "KWT", "LAO", "LBN", "LBR", "LBY", "LCA", "LIE", "LKA", "LSO", "LTU", "LUX", "LVA", "MAC",
+        "MAF", "MAR", "MCO", "MDA", "MDG", "MDV", "MEX", "MHL", "MKD", "MLI", "MLT", "MMR", "MNE",
+        "MNG", "MNP", "MOZ", "MRT", "MSR", "MTQ", "MUS", "MWI", "MYS", "MYT", "NAM", "NCL", "NER",
+        "NFK", "NGA", "NIC", "NIU", "NLD", "NOR", "NPL", "NRU", "NZL", "OMN", "PAK", "PAN", "PCN",
+        "PER", "PHL", "PLW", "PNG", "POL", "PRI", "PRT", "PRY", "PSE", "PYF", "QAT", "REU", "ROU",
+        "RWA", "SAU", "SDN", "SEN", "SGP", "SGS", "SHN", "SJM", "SLB", "SLE", "SLV", "SMR", "SOM",
+        "SPM", "SRB", "SSD", "STP", "SUR", "SVK", "SVN", "SWE", "SWZ", "SXM", "SYC", "TCA", "TCD",
+        "TGO", "THA", "TJK", "TKL", "TKM", "TLS", "TON", "TTO", "TUN", "TUR", "TUV", "TWN", "TZA",
+        "UGA", "UKR", "UMI", "URY", "USA", "UZB", "VAT", "VCT", "VEN", "VGB", "VIR", "VNM", "VUT",
+        "WLF", "WSM", "XKX", "YEM", "ZAF", "ZMB", "ZWE",
     ];
 
-    /// region（仅展示，可缺）：body 里 `,2,1,200,"XXX"` 提 3 字母地区码。上游 `GEMINI.regionRe`。
+    /// 地区码：body 里 `,2,1,200,"XXX"` 提 3 字母码（判定依据兼展示）。缺失 = 无法判断。
     pub fn region_re() -> &'static Regex {
         static RE: LazyLock<Regex> =
             LazyLock::new(|| Regex::new(r#",2,1,200,"([A-Z]{3})"#).unwrap());
@@ -123,10 +180,9 @@ impl GeminiEndpoints {
 /// - `GET https://grok.com/cdn-cgi/trace` → 200，`loc=JP`（region 来源，与 chatgpt/claude 同构）。
 /// - `GET https://api.x.ai/v1/models`（无凭证）→ 干净 401 JSON（L2 佐证探针；**不接入判定**，待标定后评估）。
 ///
-/// ## G3 Blocked geo marker：**查无**
-/// EU 出口预期站点仍 200（限制是模型级非站点级），社区脚本对 grok 的地区判定同样只有
-/// 「trace loc + 硬编码制裁名单」这类启发（设计 §8.5）。故 **Blocked 判定 marker 全部待真机标定
-/// （EU/TR/CN/US 出口）**——上线初期为空规则，**禁编造端点/marker**。
+/// ## G3 Blocked：首页 403 + 出口在 [`Self::RESTRICTED_COUNTRIES`]
+/// 思路参考 MediaUnlockTest `Grok.go`（2026-12-06 取用）：首页 403 时，出口在限制名单 → 地区不支持，
+/// 否则 → IP 被拦。仍测不到 EU 的模型级限制（站点照样 200）。
 ///
 /// ## 待标定后才上的强规则（设计 §9.1 G3′，本批**刻意不实现**）
 /// 匿名 `POST https://grok.com/rest/models`（body `{}`）实测 200 返模型清单，是唯一匿名可读、
@@ -150,7 +206,10 @@ impl GrokEndpoints {
     /// region 辅源响应头（grok 边缘按请求 IP 自算的国家码；实测稳定出现，但**非公开契约**）。
     /// 主源仍是 [`Self::TRACE_URL`] 的 `loc=`（与其它 checker 同构）。
     pub const COUNTRY_HEADER: &'static str = "x-country-code";
-    // G3 Blocked geo marker：查无静态 geo-block marker → **空规则**，禁编造。真机标定（§4/§10）后回填。
+    /// 不提供 Grok 的国家（ISO 3166-1 alpha-2）。xAI 未找到官方公开清单（2026-12-06 访问
+    /// x.ai/legal/supported-regions 为 404），本清单取自 MediaUnlockTest `Grok.go` 的
+    /// `GROK_RESTRICTED_COUNTRY`（2026-12-06 取用），属社区清单，未经官方核对。
+    pub const RESTRICTED_COUNTRIES: &'static [&'static str] = &["CN", "RU", "IR", "KP", "CU", "SY"];
 }
 
 // ----------------------------------------------------------------------------
@@ -290,9 +349,21 @@ impl DisneyEndpoints {
 pub struct TiktokEndpoints;
 
 impl TiktokEndpoints {
-    /// 首页：跟随重定向后取最终 URL。可用地区停在 `www.tiktok.com/`（feed）；
-    /// 不可用地区被打到 landing/about/status 落地页。
-    pub const HOME_URL: &'static str = "https://www.tiktok.com/";
+    /// explore 页：跟随重定向后取最终 URL。不可用地区被打到 landing/about/status 落地页。
+    /// 用 explore 而非首页：2026-12-06 实测首页间歇回 1.4KB 的 WAF「Please wait...」页（200、无跳转），
+    /// explore 稳定回完整页面（思路参考 MediaUnlockTest `TikTok.go`）。
+    pub const HOME_URL: &'static str = "https://www.tiktok.com/explore";
+
+    /// 正常页面的应用上下文里带 `"region":"JP"`（2 位大写）。判 `Ok` 必须见到它，
+    /// WAF 页、错误页没有它（同页另有 `"region":"ALISG"` 这类机房代号，不是 2 位，不会误中）。
+    pub fn page_region_re() -> &'static Regex {
+        static RE: LazyLock<Regex> =
+            LazyLock::new(|| Regex::new(r#""region":"([A-Z]{2})""#).unwrap());
+        &RE
+    }
+
+    /// body 含此串 = 本地区不提供 TikTok（MediaUnlockTest `TikTok.go` 判 No）。
+    pub const NOT_FOUND_MARKER: &'static str = "tiktok.com/hk/notfound";
 
     /// region 端点：**POST（无 body）**，返回 `{"data":{"store_region":"us"},...}`。
     /// 仅供 region 展示，失败不影响 Ok/Blocked 判定（对齐 check.sh 只以首页结果判定）。

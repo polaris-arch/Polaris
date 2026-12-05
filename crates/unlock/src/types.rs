@@ -12,7 +12,7 @@ use serde::{Deserialize, Serialize};
 /// - `Idle`：初始/未检测/gating（代理未运行）态。
 /// - `Checking`：编排器/hook 置位（检测在飞）。
 /// - `Ok`：可解锁（Netflix 语义下 = 非自制内容也可看）。
-/// - `Partial`：部分解锁（Netflix = 仅自制剧；Disney = inSupportedLocation:false）。
+/// - `Partial`：部分解锁（Netflix = 仅自制剧；TikTok = 大陆出口被导向抖音）。
 /// - `Blocked`：命中**显式地区封禁 marker** 才判（地区不提供 → 换国家/地区节点）。
 /// - `Restricted`：检测请求被**风控/反爬拦截**（CF 挑战 / 1020 / IP 信誉），**非地区问题**。语义 ≠「用户被封」：
 ///   CF 挑战对真浏览器通常自动过，对裸 HTTP 检测器是墙 → 无法代表用户体验判定；出口 IP 信誉可能较差。
@@ -123,14 +123,15 @@ impl ServiceId {
     /// 既不渲染徽章，后端也不为它发探测。
     ///
     /// ## 当前唯一项：`Grok`
-    /// - **为何停飞**：判据是弱检测（可达性 + 风控拦截），且 G3 地区封禁规则为**空**（永不判 `Blocked`）
-    ///   → 受限地区会被显示成「已解锁」，误报方向是**谎报绿灯**，比不显示更糟。
+    /// - **为何停飞**：判据是弱检测（可达性 + 风控拦截）。G3 现只有「首页 403 + 社区限制名单」一条
+    ///   （参考 MediaUnlockTest，2026-12-06），首页 200 的受限地区（如 EU 的模型级限制）仍会被显示成
+    ///   「已解锁」，误报方向是**谎报绿灯**，比不显示更糟。
     /// - **决策出处**：`~/docs/polaris/design/polaris-unlock-calibration.md:49-52`
     ///   ——「若未来要重做，须先有真机哨兵……别用可达性冒充解锁检测」。
     /// - **启用前置条件（硬）**：真机哨兵标定完成 ——
     ///   `~/docs/polaris/design/polaris-unlock-challenge-and-grok.md` §10 T7：US/EU 双出口匿名
     ///   `POST https://grok.com/rest/models` 取 modelId 差集，两轮一致才算稳定哨兵；据此回填 G3′ 强规则
-    ///   （`checkers.rs::check_grok` 的 G3 分支）后，才谈把它移回 `ALL`。**空 G3 期间禁止上线。**
+    ///   （`checkers.rs::check_grok` 的 G3 分支）后，才谈把它移回 `ALL`。**哨兵未标定前禁止上线。**
     pub const PENDING_CALIBRATION: &'static [ServiceId] = &[ServiceId::Grok];
 
     /// 字面量标识（'chatgpt' / 'claude' / ...），对齐前端 ServiceId 字面量联合的字符串形式。
