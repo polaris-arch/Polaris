@@ -110,6 +110,46 @@ async function selectedBackground(tab: Locator) {
 }
 
 describe('local UIKit reserved-region consumption', () => {
+  it.each(['light', 'dark'] as const)('paints the phone sheet through the %s gesture inset without moving its controls', async (theme) => {
+    const page = await fixture({ withForm: true });
+    try {
+      await page.setViewportSize({ width: 440, height: 956 });
+      await page.evaluate((value) => {
+        const root = document.documentElement;
+        root.dataset.theme = value;
+        root.style.setProperty('--safe-b', '34px');
+        const viewport = window.__polarisIosViewport!;
+        Object.assign(viewport.value, { width: 440, height: 956, bottom: 34, keyboardVisibleBottom: 956 });
+        viewport.sequence += 1;
+        window.dispatchEvent(new Event('polaris-ios-viewport-change'));
+      }, theme);
+      await settle(page);
+      for (const compact of [false, true]) {
+        await page.locator('.m-form-layer').evaluate((el, value) => el.toggleAttribute('data-compact', value), compact);
+        const panel = (await page.locator('.m-form-panel').boundingBox())!;
+        const button = (await page.locator('.m-form-btn.primary').boundingBox())!;
+        expect(panel.y + panel.height).toBeCloseTo(922, 0);
+        expect(button.y + button.height).toBeLessThanOrEqual(922);
+
+        const strip = await page.screenshot({ clip: { x: 3, y: 920, width: 1, height: 36 } });
+        const pixels = await page.evaluate(async (image) => {
+          const blob = await (await fetch('data:image/png;base64,' + image)).blob();
+          const bitmap = await createImageBitmap(blob);
+          const canvas = document.createElement('canvas');
+          canvas.width = bitmap.width;
+          canvas.height = bitmap.height;
+          const context = canvas.getContext('2d')!;
+          context.drawImage(bitmap, 0, 0);
+          const material = Array.from(context.getImageData(0, 0, 1, 1).data);
+          const bottom = Array.from(context.getImageData(0, bitmap.height - 1, 1, 1).data);
+          bitmap.close();
+          return { material, bottom };
+        }, strip.toString('base64'));
+        expect(pixels.bottom).toEqual(pixels.material);
+      }
+    } finally { await page.close(); }
+  });
+
   it.each([['ios', 34], ['android', 24]] as const)('%s keeps every compact tab above the system inset', async (platform, inset) => {
     const page = await fixture({ platform });
     try {
