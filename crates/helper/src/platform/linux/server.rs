@@ -50,7 +50,7 @@ use std::sync::{Arc, Condvar, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
 use crate::platform::accept_retry::{LogThrottle, ACCEPT_LOG_INTERVAL};
-use crate::platform::conn_limit::{ConnLimiter, MAX_CONCURRENT_CONNECTIONS};
+use crate::platform::conn_limit::ConnLimiter;
 use crate::platform::linux::state::{
     BirthAdmission, CoreHandle, CoreSpawner, HandlerState, ManagedChild, ReapBlockerState,
     SpawnCoreRequest, SpawnError, SpawnedCore, StartAdmission, StopReap,
@@ -1244,7 +1244,7 @@ pub struct ConnServer {
     resolved_dns: crate::platform::linux::resolved_dns::ResolvectlDnsOps,
     core_dir: Option<PathBuf>,
     auth_file: PathBuf,
-    /// 在途连接闸（与 mac 腿同一份类型、同一个上限，见 [`crate::platform::conn_limit`]）。
+    /// 在途连接闸（与 mac 腿同一份类型、同一组上限，见 [`crate::platform::conn_limit`]）。
     limiter: Arc<ConnLimiter>,
     /// 超限告警的限频器：达上限是持续态，逐次打就是第二个 DoS 面（写爆 journal）。
     limit_log: LogThrottle,
@@ -1264,7 +1264,7 @@ impl ConnServer {
             resolved_dns: crate::platform::linux::resolved_dns::ResolvectlDnsOps::new(),
             core_dir: cfg.core_dir.clone(),
             auth_file: cfg.auth_file.clone(),
-            limiter: ConnLimiter::new(MAX_CONCURRENT_CONNECTIONS),
+            limiter: ConnLimiter::new(),
             limit_log: LogThrottle::new(ACCEPT_LOG_INTERVAL),
         })
     }
@@ -1273,28 +1273,37 @@ impl ConnServer {
     /// spawn_blocking 跑同步 handle（含 fork 拉核，不占 async worker）。
     ///
     /// **补 Go 源没有的护栏**（复审 Medium，与 mac 腿同口径）：起 `spawn_blocking` 之前先取
-    /// [`ConnLimiter`] 许可。socket 是 0666、uid 鉴权发生在 `handle` **之内**，即阻塞任务是在
-    /// 鉴权之前起的 —— 无上限时「连上就滴喂、不发完整帧」的无 token 进程能按连接数占满
-    /// `spawn_blocking` 池（合法请求排队等不到，比 EMFILE 更早发作），再攥满 fd 走到 EMFILE。
+    /// [`ConnLimiter`] 许可。socket 是 0666、命令在阻塞任务里读，无上限时「连上就滴喂、不发完整帧」
+    /// 的进程能按连接数占满 `spawn_blocking` 池（合法请求排队等不到，比 EMFILE 更早发作），再攥满
+    /// fd 走到 EMFILE。许可按对端 uid 分账：未授权 uid 只能用自己那本小账，占不到合法 app 的许可。
     pub fn dispatch(self: &Arc<Self>, stream: tokio::net::UnixStream) {
-        use crate::platform::linux::auth::{CapturedPeerCred, PeerCredProvider, TokioPeerCred};
+        use crate::platform::linux::auth::{
+            is_authorized, CapturedPeerCred, PeerCredProvider, TokioPeerCred,
+        };
         use crate::platform::linux::handler::{handle, HandlerDeps, LineConn, READ_TIMEOUT_SECS};
 
-        // 0. 闸在**起阻塞任务之前**（也在鉴权之前）。超限即快速失败：`stream` 在此 drop = 立即关连接，
-        //    不排队（排队只是把耗尽从池搬到队列，攻击面不变）、不阻塞 accept 循环。
-        let Some(permit) = self.limiter.try_acquire() else {
+        // 1. 先取 SO_PEERCRED（不阻塞；转 std 后原流被消费，无法再取）。失败 → 捕获 None →
+        //    handle 回 ERR peercred。
+        let cred = TokioPeerCred::new(&stream).peer_cred();
+
+        // 2. 闸在**起阻塞任务之前**。已授权 uid 记入自己名下，未授权 / 取不到凭证的记入共用小账
+        //    （ping / version 在鉴权前回答，仍须让它们连上）；handle 内的鉴权照旧是最终判定。
+        //    超限即快速失败：`stream` 在此 drop = 立即关连接，不排队、不阻塞 accept 循环。
+        let peer = cred
+            .map(|c| c.uid)
+            .filter(|&uid| is_authorized(uid, &self.auth_file));
+        let Some(permit) = self.limiter.try_acquire(peer) else {
             if self.limit_log.allow() {
                 eprintln!(
-                    "polaris-helper (linux): 在途连接达上限 {MAX_CONCURRENT_CONNECTIONS}，拒绝新连接"
+                    "polaris-helper (linux): 对端 uid {:?} 的在途连接达上限，拒绝新连接",
+                    cred.map(|c| c.uid)
                 );
             }
             drop(stream);
             return;
         };
 
-        // 1. 先取 SO_PEERCRED（转 std 后原流被消费，无法再取）。失败 → 捕获 None → handle 回 ERR peercred。
-        let cred = TokioPeerCred::new(&stream).peer_cred();
-        // 2. Convert to blocking input with one absolute budget for the request.
+        // 3. Convert to blocking input with one absolute budget for the request.
         // DeadlineStream tightens each read, including all pre-authentication input.
         let std_stream = match stream.into_std() {
             Ok(s) => s,

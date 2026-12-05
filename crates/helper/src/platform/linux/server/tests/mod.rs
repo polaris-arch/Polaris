@@ -984,9 +984,13 @@ fn production_stop_poll_is_pending_until_native_reaper_clears_birth() {
 ///
 /// 端到端走真 `dispatch`（不是只测 `ConnLimiter` 本身 —— 那份单测在 `platform::conn_limit`）：
 /// 用 `UnixStream::pair()` 造纯本机 socketpair（不 bind 文件、不碰网络），对端是否**立刻**读到 EOF
-/// 就是「快速失败 vs 被接手」的可观测差别。
+/// 就是「快速失败 vs 被接手」的可观测差别。测试进程是非 root、authfile 不存在 ⇒ 对端 uid 未授权，
+/// 走未授权那本账；用满后已授权 uid 的许可必须一个不少。
 #[tokio::test]
 async fn dispatch_refuses_connections_beyond_the_concurrency_cap() {
+    use crate::platform::conn_limit::{
+        MAX_CONCURRENT_CONNECTIONS, MAX_CONNECTIONS_PER_UID, MAX_UNAUTHORIZED_CONNECTIONS,
+    };
     use tokio::io::AsyncReadExt;
 
     let dir = tempfile::tempdir().unwrap();
@@ -1000,7 +1004,7 @@ async fn dispatch_refuses_connections_beyond_the_concurrency_cap() {
 
     // 占满闸门：对端保持存活且不发数据 ⇒ 阻塞任务被按在读上，许可不归还。
     let mut peers = Vec::new();
-    for _ in 0..MAX_CONCURRENT_CONNECTIONS {
+    for _ in 0..MAX_UNAUTHORIZED_CONNECTIONS {
         let (client, srv) = tokio::net::UnixStream::pair().unwrap();
         server.dispatch(srv);
         peers.push(client);
@@ -1025,6 +1029,17 @@ async fn dispatch_refuses_connections_beyond_the_concurrency_cap() {
         .expect("读超限连接");
     assert_eq!(n, 0, "超限连接的对端应立刻读到 EOF");
 
+    // 未授权连接不占已授权 uid 的许可。
+    let authorized: Vec<_> = (0..)
+        .take(MAX_CONCURRENT_CONNECTIONS / MAX_CONNECTIONS_PER_UID)
+        .flat_map(|uid| (0..MAX_CONNECTIONS_PER_UID).map(move |_| uid))
+        .map(|uid| server.limiter.try_acquire(Some(uid)))
+        .collect();
+    assert!(
+        authorized.iter().all(Option::is_some),
+        "未授权连接占用了已授权 uid 的许可"
+    );
+
     drop(peers);
 }
 
@@ -1043,7 +1058,7 @@ async fn dispatch_permits_are_returned_when_the_connection_finishes() {
     let server = ConnServer::new(&cfg);
 
     // 占满闸门，但对端立刻半关闭写端 ⇒ handle 读到 EOF 即返回，许可归还。
-    for _ in 0..MAX_CONCURRENT_CONNECTIONS {
+    for _ in 0..crate::platform::conn_limit::MAX_UNAUTHORIZED_CONNECTIONS {
         let (client, srv) = tokio::net::UnixStream::pair().unwrap();
         server.dispatch(srv);
         drop(client);

@@ -862,13 +862,10 @@ fn accept_loop_takes_a_permit_before_spawning_and_backs_off_on_errors() {
         "窗口没盖住 accept 循环"
     );
 
-    // ① 闸门接线：上限来自常量（不是就地魔数），且许可在起线程之前拿到。
-    assert!(
-        body.contains("ConnLimiter::new(MAX_CONCURRENT_CONNECTIONS)"),
-        "accept 循环没有按常量建闸"
-    );
+    // ① 闸门接线：按对端 uid 分账，且许可在起线程之前拿到。
+    assert!(body.contains("ConnLimiter::new()"), "accept 循环没有建闸");
     let acquire = body
-        .find("limiter.try_acquire()")
+        .find("limiter.try_acquire(peer)")
         .expect("accept 循环没取许可 —— 每连接一线程重新无上限");
     let spawn = body
         .find("std::thread::spawn")

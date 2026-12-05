@@ -502,7 +502,7 @@ mod sys {
     use crate::platform::accept_retry::{
         classify_accept_error, AcceptAction, LogThrottle, ACCEPT_BACKOFF, ACCEPT_LOG_INTERVAL,
     };
-    use crate::platform::conn_limit::{ConnLimiter, MAX_CONCURRENT_CONNECTIONS};
+    use crate::platform::conn_limit::ConnLimiter;
     use crate::platform::macos::exec::SystemRunner;
     use crate::platform::macos::handler::{ChildHandle, SpawnError, TerminateOutcome};
     use crate::platform::macos::native_birth::{NativeBirth, NativeChild, NativeCustody};
@@ -880,8 +880,8 @@ mod sys {
     /// `go handle(conn)`）+ `command_mu` 补 Go 单锁纪律。返回 Err 当 socket 监听失败。
     ///
     /// 两处**补 Go 源没有的护栏**（复审 Medium）：
-    /// - 起线程前先取 [`ConnLimiter`] 许可（[`MAX_CONCURRENT_CONNECTIONS`]）—— 0666 socket 上
-    ///   线程是在鉴权之前起的，无上限即可被无 token 的本地进程耗尽。
+    /// - 起线程前先按对端 uid 取 [`ConnLimiter`] 许可 —— 0666 socket 上线程是在鉴权之前起的，
+    ///   无上限即可被无 token 的本地进程耗尽；按 uid 分账后未注册 uid 占不到合法 app 的许可。
     /// - accept 错误分类 + 退避（[`crate::platform::accept_retry`]）—— 一律 `continue` 会在
     ///   EMFILE 这类持续态下 100% CPU 忙转。
     pub fn serve(services: Arc<DaemonServices>) -> std::io::Result<()> {
@@ -899,7 +899,7 @@ mod sys {
         // helper.go:611: Chmod 0666（token 为安全边界）
         let _ = std::fs::set_permissions(&sock_path, std::fs::Permissions::from_mode(SOCK_MODE));
 
-        let limiter = ConnLimiter::new(MAX_CONCURRENT_CONNECTIONS);
+        let limiter = ConnLimiter::new();
         // 两个独立限频器：达上限与 accept 失败是两种不同的资源压力，共用一个会互相掩盖
         //（连接洪水期间的 EMFILE 就再也打不出来）。
         let limit_log = LogThrottle::new(ACCEPT_LOG_INTERVAL);
@@ -909,12 +909,20 @@ mod sys {
         for stream in listener.incoming() {
             match stream {
                 Ok(s) => {
-                    // 闸在**起线程之前**（也就在鉴权之前）：0666 socket 上任何本地进程都能连，
-                    // 线程一旦起了就已经被对端按住 5s。超限即快速失败——`s` 在此 drop = 立即关连接。
-                    let Some(permit) = limiter.try_acquire() else {
+                    // 对端 uid 由内核给出（`LOCAL_PEERCRED`，不阻塞）。token 仍是鉴权边界；uid 用来
+                    // 约束 install-core 的源文件属主，并给下面的许可分账。
+                    let peer_uid = nix::unistd::getpeereid(&s)
+                        .ok()
+                        .map(|(uid, _gid)| uid.as_raw());
+                    // 闸在**起线程之前**：0666 socket 上任何本地进程都能连，线程一旦起了就已经被对端
+                    // 按住 5s。root 与已注册 uid 记入自己名下，其余记入共用小账（它们照旧拿到
+                    // ERR auth）。超限即快速失败——`s` 在此 drop = 立即关连接。
+                    let peer = peer_uid
+                        .filter(|&uid| uid == 0 || !services.token_for_peer(Some(uid)).is_empty());
+                    let Some(permit) = limiter.try_acquire(peer) else {
                         if limit_log.allow() {
                             log::warn!(
-                                "helper: 在途连接达上限 {MAX_CONCURRENT_CONNECTIONS}，拒绝新连接"
+                                "helper: 对端 uid {peer_uid:?} 的在途连接达上限，拒绝新连接"
                             );
                         }
                         continue;
@@ -937,11 +945,6 @@ mod sys {
                         if writer.set_write_timeout(Some(budget)).is_err() {
                             return;
                         }
-                        // 对端 uid 由内核给出（`LOCAL_PEERCRED`）。token 仍是鉴权边界；uid 只用来
-                        // 约束 install-core 的源文件属主。
-                        let peer_uid = nix::unistd::getpeereid(&s)
-                            .ok()
-                            .map(|(uid, _gid)| uid.as_raw());
                         let _ = process_connection_from_peer(
                             crate::line_io::DeadlineStream::new(s, budget),
                             writer,
