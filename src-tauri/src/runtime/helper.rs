@@ -3203,7 +3203,9 @@ fn install_trusted_release_core_with_client(
         Platform::Mac | Platform::Win => true,
         Platform::Android | Platform::Ios | Platform::Other => return Err(Unavailable),
     };
-    if !stage_payload && peer.proto_version < current {
+    if !stage_payload
+        && peer.proto_version < polaris_helper_proto::proto_version::LINUX_TRUSTED_RELEASE
+    {
         // The DEB postinst supports v10 and retains all installed Cores.
         // The older IPC bundled-install can prune rollback Cores.
         return Err(Unavailable);
@@ -3218,11 +3220,8 @@ fn install_trusted_release_core_with_client(
         Duration::from_secs(120),
     ) {
         Ok(Response::Ok(ResponseKind::Installed)) => {}
-        Ok(Response::Err(error))
-            if stage_payload
-                && peer.proto_version < current
-                && is_unknown_command_reply(&error) =>
-        {
+        // Older helpers lack the command or admit only the Core compiled into them.
+        Ok(Response::Err(_)) if stage_payload && peer.proto_version < current => {
             // The protected endpoint can be replaced between requests.
             if peer != handshake()? {
                 return Err(Unavailable);

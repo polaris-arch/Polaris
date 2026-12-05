@@ -695,7 +695,7 @@ fn protected_core_platforms_are_a_subset_of_helper_platforms() {
 #[test]
 fn linux_core_registration_retains_deb_and_only_needs_upgrade_for_an_appimage_core() {
     use polaris_helper_proto::proto_version::{
-        LINUX_BUNDLED_CORE as PREVIOUS, LINUX_TRUSTED_RELEASE as CURRENT,
+        LINUX_APP_RECORDED_CORE as CURRENT, LINUX_BUNDLED_CORE as PREVIOUS, LINUX_TRUSTED_RELEASE,
     };
     use TrustedReleaseCore::{LegacyHelper, Ready, Registered};
     use TrustedReleaseRegistrationError::Unavailable;
@@ -705,11 +705,12 @@ fn linux_core_registration_retains_deb_and_only_needs_upgrade_for_an_appimage_co
     let installed = "OK installed\n";
     let unknown = "ERR unknown\n";
     let old_pong = format!("OK pong uid=0 v{PREVIOUS} build=fixture\n");
-    let cases: [(_, _, _, _, &[&str], _); 8] = [
+    let compiled_only_pong = format!("OK pong uid=0 v{LINUX_TRUSTED_RELEASE} build=fixture\n");
+    let cases: [(_, _, _, _, &[&str], _); 9] = [
         (PREVIOUS, 'a', false, false, &[present], Ok(Ready)),
         (PREVIOUS, 'a', false, false, &[absent], Err(Unavailable)),
         (
-            CURRENT,
+            LINUX_TRUSTED_RELEASE,
             'a',
             false,
             false,
@@ -724,6 +725,22 @@ fn linux_core_registration_retains_deb_and_only_needs_upgrade_for_an_appimage_co
             &[absent, unknown, &old_pong, absent],
             Ok(LegacyHelper {
                 version: PREVIOUS,
+                build: "fixture".into(),
+            }),
+        ),
+        (
+            LINUX_TRUSTED_RELEASE,
+            'b',
+            true,
+            true,
+            &[
+                absent,
+                "ERR trusted-release-core-unavailable\n",
+                &compiled_only_pong,
+                absent,
+            ],
+            Ok(LegacyHelper {
+                version: LINUX_TRUSTED_RELEASE,
                 build: "fixture".into(),
             }),
         ),
@@ -1330,15 +1347,15 @@ fn absent_invalid_unknown_empty_and_wrong_id_never_attest_a_selected_core() {
     }
 
     use polaris_helper_proto::proto_version::{
-        WINDOWS_EXACT_OBJECT as PREVIOUS, WINDOWS_TRUSTED_RELEASE as CURRENT,
+        WINDOWS_APP_RECORDED_CORE as CURRENT, WINDOWS_TRUSTED_RELEASE as PREVIOUS,
     };
     use TrustedReleaseCore::{LegacyHelper, Ready, Registered};
     use TrustedReleaseRegistrationError::Unavailable;
     let absent = "OK core-absent {id}\n";
     let present = "OK core-present {id} 1.0.0\n";
     let unknown = Some("ERR unknown\n");
-    let legacy_pong = "OK pong uid=0 v8 build=fixture\n";
-    let replaced_pong = "OK pong uid=0 v8 build=replaced-helper\n";
+    let legacy_pong = "OK pong uid=0 v9 build=fixture\n";
+    let replaced_pong = "OK pong uid=0 v9 build=replaced-helper\n";
     let legacy = Ok(LegacyHelper {
         version: PREVIOUS,
         build: "fixture".into(),
@@ -1346,12 +1363,20 @@ fn absent_invalid_unknown_empty_and_wrong_id_never_attest_a_selected_core() {
     let unavailable = Some("ERR trusted-release-core-unavailable\n");
     let installed = Some("OK installed\n");
     let wrong = format!("OK core-present {} 1.0.0\n", "d".repeat(64));
-    let cases: [(_, _, _, _, &[&str], _); 10] = [
+    let cases: [(_, _, _, _, &[&str], _); 11] = [
         (
             'a',
             PREVIOUS,
             absent,
             unknown,
+            &[legacy_pong, absent],
+            legacy.clone(),
+        ),
+        (
+            'a',
+            PREVIOUS,
+            absent,
+            unavailable,
             &[legacy_pong, absent],
             legacy,
         ),

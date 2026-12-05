@@ -352,13 +352,18 @@ pub mod proto_version {
     pub const LINUX_BUNDLED_CORE: u32 = 10;
     /// Linux v11 can register a trusted release Core from an AppImage.
     pub const LINUX_TRUSTED_RELEASE: u32 = 11;
+    /// macOS v9, Windows v10 and Linux v12 admit the Core recorded in the App
+    /// bundle, so later App releases register their Core without a new helper.
+    pub const MACOS_APP_RECORDED_CORE: u32 = 9;
+    pub const WINDOWS_APP_RECORDED_CORE: u32 = 10;
+    pub const LINUX_APP_RECORDED_CORE: u32 = 12;
 
     /// Required generation for the target platform, including cross-target clients.
     pub const fn for_platform(platform: crate::Platform) -> u32 {
         match platform {
-            crate::Platform::Win => WINDOWS_TRUSTED_RELEASE,
-            crate::Platform::Linux => LINUX_TRUSTED_RELEASE,
-            crate::Platform::Mac => MACOS_TRUSTED_RELEASE,
+            crate::Platform::Win => WINDOWS_APP_RECORDED_CORE,
+            crate::Platform::Linux => LINUX_APP_RECORDED_CORE,
+            crate::Platform::Mac => MACOS_APP_RECORDED_CORE,
             // Mobile targets have no privileged desktop helper. Keep the shared
             // wire baseline without claiming Windows native execution support.
             crate::Platform::Android | crate::Platform::Ios => BASELINE,
@@ -369,11 +374,11 @@ pub mod proto_version {
 
     /// Native helper advertisement and installer receipt use the same generation.
     #[cfg(windows)]
-    pub const CURRENT: u32 = WINDOWS_TRUSTED_RELEASE;
+    pub const CURRENT: u32 = WINDOWS_APP_RECORDED_CORE;
     #[cfg(target_os = "linux")]
-    pub const CURRENT: u32 = LINUX_TRUSTED_RELEASE;
+    pub const CURRENT: u32 = LINUX_APP_RECORDED_CORE;
     #[cfg(target_os = "macos")]
-    pub const CURRENT: u32 = MACOS_TRUSTED_RELEASE;
+    pub const CURRENT: u32 = MACOS_APP_RECORDED_CORE;
     /// Unaffected platforms retain the reusable v7 helper generation.
     #[cfg(not(any(windows, target_os = "linux", target_os = "macos")))]
     pub const CURRENT: u32 = BASELINE;

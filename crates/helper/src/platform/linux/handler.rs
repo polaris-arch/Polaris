@@ -774,7 +774,7 @@ fn dispatch_locked<P, S, D, SD>(
         lcmd::START_PINNED_BIRTH => handle_start(state, deps, cred, conn),
         // Retired executable-path/content-write commands never dispatch, even
         // when no child is running. Registration uses authenticated package
-        // contents or the release Core compiled into this helper.
+        // contents or the release Core recorded in the App bundle.
         cmd::START | lcmd::START_REAP_SAFE | lcmd::START_BIRTH_SAFE | lcmd::INSTALL_CORE => {
             let _ = conn.write_line("ERR unknown");
         }

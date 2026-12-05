@@ -23,7 +23,7 @@ pub mod common {
     /// `OK installed`: the helper loads the selected Core only from its own
     /// administrator-owned installation directory. No client path or hash is read.
     pub const INSTALL_BUNDLED_CORE: &str = "install-bundled-core";
-    /// Optional admission of the exact release Core compiled into the helper.
+    /// Optional admission of the exact release Core recorded in the App bundle.
     pub const INSTALL_TRUSTED_RELEASE_CORE: &str = "install-trusted-release-core";
     pub const PREPARE_HELPER_UPGRADE: &str = "prepare-helper-upgrade";
     pub const CANCEL_HELPER_UPGRADE: &str = "cancel-helper-upgrade";

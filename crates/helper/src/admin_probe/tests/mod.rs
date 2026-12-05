@@ -73,8 +73,10 @@ fn retained_live_content_receipt_requires_exact_id_and_compatible_protocol() {
     use polaris_helper_client::MockStream;
     let minimum = if cfg!(target_os = "linux") {
         polaris_helper_proto::proto_version::LINUX_BUNDLED_CORE
+    } else if cfg!(target_os = "macos") {
+        polaris_helper_proto::proto_version::MACOS_TRUSTED_RELEASE
     } else {
-        polaris_helper_proto::proto_version::CURRENT
+        polaris_helper_proto::proto_version::WINDOWS_TRUSTED_RELEASE
     };
     let id = polaris_helper_proto::core_manifest::CoreId::parse(&"a".repeat(64)).unwrap();
     for (reply, accepted) in [

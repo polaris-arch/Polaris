@@ -2174,13 +2174,15 @@ fn windows_v7_requires_behavior_upgrade_but_new_build_ids_do_not() {
 fn unix_status_reports_protocol_order_without_rejecting_compatible_helpers() {
     for (platform, version, upgradeable) in [
         (Platform::Mac, 7, true),
-        (Platform::Mac, 8, false),
+        // The App checks selected-content readiness before offering an upgrade.
+        (Platform::Mac, 8, true),
+        (Platform::Mac, 9, false),
         (Platform::Linux, 7, true),
         (Platform::Linux, 8, true),
         (Platform::Linux, 9, true),
-        // The App checks selected-content readiness before offering an upgrade.
         (Platform::Linux, 10, true),
-        (Platform::Linux, 11, false),
+        (Platform::Linux, 11, true),
+        (Platform::Linux, 12, false),
     ] {
         let paths = InstallPaths::for_platform(platform);
         let mut sysops = MockSysOps::default();

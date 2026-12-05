@@ -1,5 +1,5 @@
-//! Core content installation. Only administrator custody or the release Core
-//! identity compiled into this helper can authorize protected Core bytes.
+//! Core content installation. Administrator custody or the release Core
+//! recorded in the App bundle and matched byte for byte admits Core content.
 use crate::{
     core_objects::PayloadDir,
     core_store::{CoreStore, OwnerPolicy},
@@ -329,6 +329,19 @@ fn install_trusted_release(
         CallerIdentity::Windows(sid) => Some(sid.as_str()),
         _ => None,
     };
+    admit_trusted_release_stage(&store, source, id, source_sid)
+}
+
+/// Admits the Core recorded by the App bundle in its staged manifest, offline.
+/// Parsing binds the manifest to its own content ID, and the store copies only
+/// bytes matching each recorded hash, so a replaced Core yields another ID.
+#[cfg(any(target_os = "linux", target_os = "macos", windows, test))]
+pub(crate) fn admit_trusted_release_stage(
+    store: &CoreStore,
+    source: PayloadDir,
+    id: &CoreId,
+    source_sid: Option<&str>,
+) -> io::Result<()> {
     let (file, bytes) = source.open_regular("core-manifest.json")?;
     #[cfg(windows)]
     if let Some(sid) = source_sid {
@@ -339,31 +352,12 @@ fn install_trusted_release(
             return Err(invalid("release stage owner or isolation differs"));
         }
     }
-    let mut staged = read_install_manifest(file, bytes)?;
-    let platform = current_platform()?;
-    if staged.id != id.as_str() || staged.core.platform != platform {
+    let staged = read_install_manifest(file, bytes)?;
+    if staged.id != id.as_str() || staged.core.platform != current_platform()? {
         return Err(invalid("release stage identity differs"));
     }
-    staged.core = official_core(id, platform)?;
     store.install_trusted_release(&staged, source, source_sid)?;
     Ok(())
-}
-
-/// Admits only the Core whose release identity was compiled into this helper.
-/// The check is offline; a Core replaced after packaging has a different ID.
-#[cfg(any(target_os = "linux", target_os = "macos", windows, test))]
-fn official_core(
-    id: &CoreId,
-    platform: &str,
-) -> io::Result<polaris_helper_proto::core_manifest::CoreManifest> {
-    use crate::core_hash::sha256_hex;
-
-    let compiled = polaris_core_supervisor::selected_core::formal_manifest(platform)
-        .map_err(io::Error::other)?;
-    if compiled.id(sha256_hex).map_err(invalid)? == *id {
-        return Ok(compiled);
-    }
-    Err(invalid("Core is not the release compiled into this helper"))
 }
 
 /// Shared body. `bundled` binds the IPC request id; otherwise the administrator

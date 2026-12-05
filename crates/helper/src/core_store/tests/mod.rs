@@ -1407,6 +1407,54 @@ fn trusted_release_uses_the_original_stage_and_preserves_other_ids() {
         .is_dir());
 }
 
+#[cfg(unix)]
+#[test]
+fn trusted_release_admits_the_app_recorded_core_only_when_bytes_match() {
+    use crate::core_cli::admit_trusted_release_stage;
+    use polaris_helper_proto::core_manifest::trusted_release_core_stage_name;
+
+    let (_root, store, uid) = store();
+    let config = tempfile::tempdir().unwrap();
+    private_mode(config.path(), 0o700).unwrap();
+    let (input, manifest) = fixture("1.0.1");
+    let id = CoreId::parse(&manifest.id).unwrap();
+    let compiled = polaris_core_supervisor::selected_core::formal_manifest("linux").unwrap();
+    assert_ne!(compiled.id(crate::core_hash::sha256_hex).unwrap(), id);
+    let nonce = "a".repeat(32);
+    let stage = config
+        .path()
+        .join(trusted_release_core_stage_name(&id, &nonce).unwrap());
+    fs::create_dir(&stage).unwrap();
+    private_mode(&stage, 0o700).unwrap();
+    for file in &manifest.core.files {
+        fs::copy(input.path().join(&file.name), stage.join(&file.name)).unwrap();
+    }
+    fs::write(
+        stage.join("core-manifest.json"),
+        manifest.to_json().unwrap(),
+    )
+    .unwrap();
+    private_mode(&stage.join("core-manifest.json"), 0o600).unwrap();
+    let held = || {
+        PayloadDir::open(config.path(), Some(uid))
+            .unwrap()
+            .open_trusted_release_stage(&id, &nonce)
+            .unwrap()
+    };
+
+    let (_, other) = fixture("1.0.2");
+    let other = CoreId::parse(&other.id).unwrap();
+    assert!(admit_trusted_release_stage(&store, held(), &other, None).is_err());
+    let core = stage.join("sing-box");
+    fs::write(&core, b"core-9.9.9").unwrap();
+    assert!(admit_trusted_release_stage(&store, held(), &id, None).is_err());
+    assert!(!store.root.join("versions").join(id.as_str()).exists());
+
+    fs::copy(input.path().join("sing-box"), &core).unwrap();
+    admit_trusted_release_stage(&store, held(), &id, None).unwrap();
+    assert!(store.root.join("versions").join(id.as_str()).is_dir());
+}
+
 #[test]
 fn migration_preserves_orphan_payload_without_manifest() {
     let Some(_completion) = exact_fixture_scope(

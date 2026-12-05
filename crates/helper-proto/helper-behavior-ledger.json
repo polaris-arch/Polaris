@@ -1,5 +1,5 @@
 {
-  "linux": { "generation": 11 },
-  "macos": { "generation": 8 },
-  "windows": { "generation": 9 }
+  "linux": { "generation": 12 },
+  "macos": { "generation": 9 },
+  "windows": { "generation": 10 }
 }

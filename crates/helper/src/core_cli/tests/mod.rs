@@ -103,23 +103,6 @@ fn linux_legacy_administrative_verb_family_is_rejected_on_every_other_platform()
 }
 
 #[test]
-fn trusted_release_admits_only_the_compiled_platform_core() {
-    use super::official_core;
-    use crate::core_hash::sha256_hex;
-    use polaris_core_supervisor::selected_core;
-
-    let compiled = selected_core::formal_manifest("win").unwrap();
-    let compiled_id = compiled.id(sha256_hex).unwrap();
-    assert_eq!(official_core(&compiled_id, "win").unwrap(), compiled);
-    let mut other = compiled;
-    other.version.push_str("-replaced");
-    let other_id = other.id(sha256_hex).unwrap();
-    assert_ne!(compiled_id, other_id);
-    assert!(official_core(&other_id, "win").is_err());
-    assert!(official_core(&compiled_id, "mac-arm64").is_err());
-}
-
-#[test]
 fn administrative_self_hash_cannot_select_a_foreign_core_id() {
     let Ok(platform) = current_platform() else {
         return;

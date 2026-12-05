@@ -171,10 +171,13 @@ pub(crate) fn retained_core_status(
     protocol: u32,
     id: &CoreId,
 ) -> io::Result<CoreStatus> {
+    // Admitting the App-recorded Core does not change how a retained service reads it.
     #[cfg(target_os = "linux")]
     let required = polaris_helper_proto::proto_version::LINUX_BUNDLED_CORE;
-    #[cfg(not(target_os = "linux"))]
-    let required = polaris_helper_proto::proto_version::CURRENT;
+    #[cfg(target_os = "macos")]
+    let required = polaris_helper_proto::proto_version::MACOS_TRUSTED_RELEASE;
+    #[cfg(not(any(target_os = "linux", target_os = "macos")))]
+    let required = polaris_helper_proto::proto_version::WINDOWS_TRUSTED_RELEASE;
     if protocol < required {
         return Err(io::Error::other("retained helper protocol incompatible"));
     }

@@ -37,9 +37,9 @@ fn compatible_helpers_survive_app_releases_but_required_fixes_upgrade() {
 fn platform_behavior_fixes_advance_once_then_reuse_compatible_helpers() {
     use polaris_helper_proto::{proto_version, Platform};
     for (platform, expected) in [
-        (Platform::Mac, 8),
-        (Platform::Win, 9),
-        (Platform::Linux, 11),
+        (Platform::Mac, 9),
+        (Platform::Win, 10),
+        (Platform::Linux, 12),
     ] {
         let current = proto_version::for_platform(platform);
         assert_eq!(current, expected, "{platform:?}");
