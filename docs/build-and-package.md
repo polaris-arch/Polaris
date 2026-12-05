@@ -14,7 +14,7 @@
 
 | 工具 | 版本 | 用途 |
 |---|---|---|
-| Rust | 1.100.0（[工具链配置](../rust-toolchain.toml)） | 编译后端和 Rust 工作区 |
+| Rust | 1.100.1（[工具链配置](../rust-toolchain.toml)） | 编译后端和 Rust 工作区 |
 | Node.js | 24 或更高版本（CI 使用 Node.js 26） | 前端构建、下载脚本、移动组件构建与收据核验 |
 | pnpm | 12.26.0（见 `ui/package.json`） | 前端包管理（`ui/`）。`tauri build` 的 `beforeBuildCommand` 直接调用 `pnpm`，须在 PATH 上 |
 | Go | 所选构建路径源码清单的 `goVersion` | 源码构建与二进制构建信息检查；桌面、移动端输入分开维护 |

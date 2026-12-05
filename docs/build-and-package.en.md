@@ -14,7 +14,7 @@ Build and packaging guide for maintainers. See the [README](../README.en.md) for
 
 | Tool | Version | Purpose |
 |---|---|---|
-| Rust | 1.100.0 ([toolchain configuration](../rust-toolchain.toml)) | Build the backend and Rust workspace |
+| Rust | 1.100.1 ([toolchain configuration](../rust-toolchain.toml)) | Build the backend and Rust workspace |
 | Node.js | 24 or later (CI uses Node.js 26) | Frontend builds, download scripts, mobile component builds and receipt verification |
 | pnpm | 12.26.0 (pinned by `ui/package.json`) | Frontend package management (`ui/`). The `beforeBuildCommand` of `tauri build` calls `pnpm` directly, so it must be on PATH |
 | Go | `goVersion` in the source manifest for the selected build path | Source builds and binary build-information inspection; desktop and mobile inputs are separate |
