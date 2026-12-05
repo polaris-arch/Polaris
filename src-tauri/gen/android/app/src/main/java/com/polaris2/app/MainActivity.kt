@@ -373,8 +373,7 @@ class MainActivity : TauriActivity() {
       backupFilePicker.registryKey,
       this,
       ActivityResultContracts.StartActivityForResult(),
-      backupFilePicker::complete,
-    )
+    ) { result -> backupFilePicker.complete(result, applicationContext.contentResolver) }
     lifecycleScope.launch {
       repeatOnLifecycle(Lifecycle.State.STARTED) {
         try {

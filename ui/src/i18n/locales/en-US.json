@@ -2054,6 +2054,7 @@
     "errApply": "Restore failed",
     "errParse": "Couldn't parse the backup file",
     "fileLabel": "File: {{name}}",
+    "selectedFile": "Backup file selected",
     "interfaceFallbackDone": "Backup restored. Unavailable interface bindings on this device now use Automatic or Inherit ({{n}} affected)",
     "interfaceFallbackWarn": "{{n}} interface binding(s) in the selected categories are unavailable on this device. They will be reset to Automatic or Inherit; the backup file will remain unchanged.",
     "pickHint": "Click to choose a backup file",

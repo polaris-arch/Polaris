@@ -53,7 +53,7 @@ async fn ask_android_path(
     app: &AppHandle,
     default_name: Option<&str>,
     operation: &BackupOperation,
-) -> Option<FilePath> {
+) -> Option<(FilePath, Option<String>)> {
     #[derive(serde::Serialize)]
     #[serde(rename_all = "camelCase")]
     struct BackupPickerArgs {
@@ -61,8 +61,10 @@ async fn ask_android_path(
     }
 
     #[derive(serde::Deserialize)]
+    #[serde(rename_all = "camelCase")]
     struct Picked {
         file: Option<FilePath>,
+        display_name: Option<String>,
     }
 
     let picker = app.try_state::<AndroidBackupPicker>()?.0.clone();
@@ -78,7 +80,7 @@ async fn ask_android_path(
     .await
     .ok()?
     .ok()?;
-    picked.file
+    Some((picked.file?, picked.display_name))
 }
 
 /// 把前端传来的类别串解析成枚举；空 / None → 全选。
@@ -151,12 +153,17 @@ async fn ask_save_path(
     default_name: &str,
     operation: &BackupOperation,
 ) -> Option<FilePath> {
-    ask_android_path(app, Some(default_name), operation).await
+    ask_android_path(app, Some(default_name), operation)
+        .await
+        .map(|(file, _)| file)
 }
 
 /// 弹「打开文件」框，返回用户选定的**目标**（取消 → None）。理由同 [`ask_save_path`]。
 #[cfg(not(target_os = "android"))]
-async fn ask_open_path(app: &AppHandle, operation: &BackupOperation) -> Option<FilePath> {
+async fn ask_open_path(
+    app: &AppHandle,
+    operation: &BackupOperation,
+) -> Option<(FilePath, Option<String>)> {
     let lang = crate::i18n::app_lang(app);
     let (tx, rx) = tokio::sync::oneshot::channel();
     let operation = Arc::clone(operation);
@@ -170,11 +177,14 @@ async fn ask_open_path(app: &AppHandle, operation: &BackupOperation) -> Option<F
             let _operation = operation;
             let _ = tx.send(p);
         });
-    rx.await.ok().flatten()
+    rx.await.ok().flatten().map(|file| (file, None))
 }
 
 #[cfg(target_os = "android")]
-async fn ask_open_path(app: &AppHandle, operation: &BackupOperation) -> Option<FilePath> {
+async fn ask_open_path(
+    app: &AppHandle,
+    operation: &BackupOperation,
+) -> Option<(FilePath, Option<String>)> {
     ask_android_path(app, None, operation).await
 }
 
@@ -450,7 +460,9 @@ pub async fn backup_import_pick(app: AppHandle) -> Result<ApiResponse<Value>, ()
             json!({ "canceled": false, "errorCode": "busy" }),
         ));
     };
-    let picked = ask_open_path(&app, &operation).await;
+    let (picked, display_name) = ask_open_path(&app, &operation)
+        .await
+        .map_or((None, None), |(file, name)| (Some(file), name));
     // 同 `backup_export`：路径和 URI 均派线程，`JoinError` 收成 readFailed。
     let read_operation = Arc::clone(&operation);
     let source = with_picked_gateway_blocking(&app, picked, move |gateway, picked| {
@@ -502,7 +514,7 @@ pub async fn backup_import_pick(app: AppHandle) -> Result<ApiResponse<Value>, ()
             }
         }
     }
-    Ok(ApiResponse::ok(json!({
+    let mut preview = json!({
         "canceled": false,
         // 桌面上这仍是路径字符串（逐字不变）；Android 上是 content URI ——
         // 它是那个文档唯一能被二次打开的句柄，`backup_import_apply` 拿的就是它。
@@ -512,7 +524,11 @@ pub async fn backup_import_pick(app: AppHandle) -> Result<ApiResponse<Value>, ()
         "meshRoutingOwnerServerIds": mesh_routing_owner_server_ids,
         "counts": counts,
         "unavailableInterfaceBindings": unavailable_interface_bindings,
-    })))
+    });
+    if let Some(name) = display_name {
+        preview["displayName"] = json!(name);
+    }
+    Ok(ApiResponse::ok(preview))
 }
 
 /// 上游 `BACKUP_IMPORT_APPLY`：按所选类**整类替换 + 空跳过** + 跨平台 sanitize + 保存。

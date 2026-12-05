@@ -82,7 +82,7 @@ const PREVIEW_VALUE_STYLE = { overflowWrap: 'anywhere' } as const;
 /** `importPick` 的回执里本页要用到的那几格。 */
 interface PendingImport {
   readonly filePath: string;
-  readonly fileName: string;
+  readonly fileName: string | null;
   readonly available: readonly BackupCategory[];
   readonly blockedCategories: readonly BackupCategory[];
   readonly meshRoutingOwnerServerIds: readonly string[];
@@ -90,12 +90,8 @@ interface PendingImport {
   readonly unavailableInterfaceBindings: Partial<Record<BackupCategory, number>>;
 }
 
-/**
- * 回执里的 `filePath` 在桌面是路径、在 Android 是 `content://…`。
- * 展示名只取最后一段：全路径不该出现在界面上（桌面同口径），content URI 的最后一段是
- * document id，读起来不像文件名也照实显示 —— 不编一个好看的名字。
- */
-function displayName(filePath: string): string {
+function displayName(filePath: string, providerName?: string): string | null {
+  if (/^content:\/\//i.test(filePath)) return providerName?.trim() || null;
   const segments = filePath.split(/[\\/]/).filter(Boolean);
   return segments.length > 0 ? segments[segments.length - 1]! : filePath;
 }
@@ -158,7 +154,7 @@ export function BackupPage({ commit }: { commit: CommitWrite }): ReactElement {
           const blockedCategories = res.blockedCategories ?? [];
           setPending({
             filePath: res.filePath,
-            fileName: displayName(res.filePath),
+            fileName: displayName(res.filePath, res.displayName),
             available,
             blockedCategories,
             meshRoutingOwnerServerIds: res.meshRoutingOwnerServerIds ?? [],
@@ -286,7 +282,9 @@ export function BackupPage({ commit }: { commit: CommitWrite }): ReactElement {
           <SettingsRow
             first
             id="backup-import-file"
-            label={<span style={PREVIEW_VALUE_STYLE}>{t('backupImport.fileLabel', { name: pending.fileName })}</span>}
+            label={<span style={PREVIEW_VALUE_STYLE}>{pending.fileName === null
+              ? t('backupImport.selectedFile')
+              : t('backupImport.fileLabel', { name: pending.fileName })}</span>}
             desc={t('backupImport.replaceWarn')}
             hint={
               pendingUnavailableBindings > 0

@@ -2054,6 +2054,7 @@
     "errApply": "復原失敗",
     "errParse": "無法解析備份檔案",
     "fileLabel": "檔案：{{name}}",
+    "selectedFile": "已選備份檔案",
     "interfaceFallbackDone": "已還原備份；其中 {{n}} 處本機不存在的網卡綁定已改為自動或繼承",
     "interfaceFallbackWarn": "所選類別中有 {{n}} 處網卡綁定在本機不存在。還原時將改為自動或繼承，原備份檔案不會變更。",
     "pickHint": "點擊選擇備份檔案",

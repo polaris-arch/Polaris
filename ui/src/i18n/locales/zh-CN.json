@@ -2054,6 +2054,7 @@
     "errApply": "恢复失败",
     "errParse": "未能解析备份文件",
     "fileLabel": "文件：{{name}}",
+    "selectedFile": "已选备份文件",
     "interfaceFallbackDone": "已恢复备份；其中 {{n}} 处本机不存在的网卡绑定已改为自动或继承",
     "interfaceFallbackWarn": "所选类别中有 {{n}} 处网卡绑定在本机不存在。恢复时将改为自动或继承，并保留原备份文件不变。",
     "pickHint": "点击选择备份文件",

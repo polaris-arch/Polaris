@@ -211,6 +211,8 @@ export const backupApi = {
   async importPick(): Promise<{
     canceled: boolean;
     filePath?: string;
+    /** Provider metadata for display; use filePath to reopen the file. */
+    displayName?: string;
     available?: BackupCategory[];
     blockedCategories?: BackupCategory[];
     meshRoutingOwnerServerIds?: string[];

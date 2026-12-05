@@ -6,6 +6,7 @@ import { setupViteBrowser } from '@/test/vite-browser.test-support';
 const root = path.resolve(import.meta.dirname, '../../..');
 const backupName = `fixture-${'ab'.repeat(48)}.polaris-backup`;
 const backupPath = `/tmp/${backupName}`;
+const providerUri = 'content://com.android.providers.downloads.documents/document/82?source=picker';
 const meshOwner = `owner-${'pk'.repeat(35)}`;
 const entry = `
 import React, { useMemo, useState } from 'react';
@@ -28,13 +29,14 @@ i18n.addResourceBundle('zh-CN', 'translation', zhCN, true, true);
 await i18n.changeLanguage('zh-CN');
 const control = window.__backupRestoreTest = {
   calls: [], result: { success: true }, exportCalls: [], exportResult: { success: true },
+  pickedFile: { filePath: ${JSON.stringify(backupPath)} },
 };
 api.systemBackup.getStatus = async () => false;
 api.backup.export = async (categories) => {
   control.exportCalls.push(categories);
   return control.exportResult;
 };
-api.backup.importPick = async () => ({ canceled: false, filePath: ${JSON.stringify(backupPath)},
+api.backup.importPick = async () => ({ canceled: false, ...control.pickedFile,
   available: ['manualNodes', 'subscriptions', 'meshRouting'], counts: { manualNodes: 2, subscriptions: 3 },
   blockedCategories: ['meshRouting'], meshRoutingOwnerServerIds: [${JSON.stringify(meshOwner)}] });
 api.backup.importApply = async (filePath, categories) => {
@@ -178,4 +180,26 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile backup feedbac
       expect(await page.evaluate(() => (window as any).__backupRestoreTest.calls)).toHaveLength(2);
     } finally { await page.close(); }
   }, 45_000);
+
+  it.each([
+    ['家庭备份.polaris-backup', '文件：家庭备份.polaris-backup'],
+    [undefined, '已选备份文件'],
+  ])('never uses the content URI as preview text (provider name %j)', async (displayName, label) => {
+    const page = await browser.newPage({ viewport: { width: 390, height: 740 } });
+    try {
+      await page.goto(origin + '/__backup-restore');
+      const pick = page.getByRole('button', { name: '导入…' });
+      await pick.waitFor();
+      await page.evaluate((picked) => { (window as any).__backupRestoreTest.pickedFile = picked; },
+        { filePath: providerUri, displayName });
+      await pick.click();
+      const fileRow = page.locator('[data-setting="backup-import-file"]');
+      await fileRow.getByText(label, { exact: true }).waitFor();
+      expect(await fileRow.innerText()).not.toMatch(/82|content:\/\//);
+      await page.locator('[data-setting="backup-import-actions"]').getByRole('button', { name: '恢复所选' }).click();
+      await page.getByRole('dialog').getByRole('button', { name: '恢复所选' }).click();
+      await page.waitForFunction(() => (window as any).__backupRestoreTest.calls.length === 1);
+      expect(await page.evaluate(() => (window as any).__backupRestoreTest.calls[0].filePath)).toBe(providerUri);
+    } finally { await page.close(); }
+  });
 });
