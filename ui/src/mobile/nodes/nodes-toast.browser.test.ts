@@ -39,7 +39,11 @@ test.selected = () => useAppStore.getState().selectedServerId;
 Object.defineProperty(navigator, 'clipboard', { configurable: true, value: {
   writeText: async text => { if (test.failCopy) throw Error('clipboard denied'); test.writes.push(text); },
 } });
-api.server.generateUrl = async () => 'vless://example';
+api.server.generateUrl = async () => {
+  if (mode === 'unsupported-copy') throw Error('no share link grammar');
+  if (test.pauseCopy) await new Promise(resolve => { test.finishCopy = resolve; });
+  return 'vless://example';
+};
 api.server.delete = async () => { test.deleted++; };
 api.config.meshRouteReport = async () => { test.meshReads++; return test.meshReport ?? null; };
 test.projectStatus = (meshRouteSourceRevision, uptime = 0, mainGeneration = 1) => useAppStore.getState().setProxyStatus({
@@ -426,21 +430,47 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile node copy comp
     }
   });
 
-  it('copy failure stays by the screen; a later success appears once as Toast and clears the old error', async () => {
+  it('copy keeps its label during a pending operation and uses only Toast for the result', async () => {
     const page = await browser.newPage({ viewport: { width: 390, height: 844 }, locale: 'zh-CN' });
     try {
       await page.goto(`${origin}/__nodes-toast`);
       await page.getByRole('button', { name: /测试节点.*更多/ }).click();
-      await page.getByRole('dialog').getByRole('button', { name: '复制链接' }).click();
-      await page.locator('.mn-notice.err').waitFor();
+      await page.evaluate(() => { (window as any).__nodeToastTest.pauseCopy = true; });
+      const dialog = page.getByRole('dialog');
+      const copy = dialog.getByRole('button', { name: '复制链接', exact: true });
+      await copy.click();
+      await page.waitForFunction(() => typeof (window as any).__nodeToastTest.finishCopy === 'function');
+      expect(await copy.getAttribute('aria-busy')).toBe('true');
+      expect(await copy.isDisabled()).toBe(true);
+      expect(await dialog.innerText()).not.toContain('正在准备文件');
+      await page.evaluate(() => (window as any).__nodeToastTest.finishCopy());
+      await page.locator('.m-toast-err').filter({ hasText: '复制到剪贴板失败' }).waitFor();
+      expect(await dialog.getAttribute('aria-owns')).toBe('mobile-toast-host');
+      expect(await page.locator('.mn-notice.err').count()).toBe(0);
       expect(await page.locator('.m-toast-ok').count()).toBe(0);
 
-      await page.evaluate(() => { (window as any).__nodeToastTest.failCopy = false; });
+      await page.evaluate(() => { Object.assign((window as any).__nodeToastTest, { failCopy: false, pauseCopy: false }); });
       await page.getByRole('dialog').getByRole('button', { name: '复制链接' }).click();
       await page.locator('.m-toast-ok').filter({ hasText: '已复制分享链接' }).waitFor();
       expect(await page.locator('.m-toast-ok').filter({ hasText: '已复制分享链接' }).count()).toBe(1);
       expect(await page.locator('.mn-notice').count()).toBe(0);
       expect(await page.evaluate(() => (window as any).__nodeToastTest.writes)).toEqual(['vless://example']);
+    } finally { await page.close(); }
+  }, 30_000);
+
+  it('reports unsupported share links once without changing the menu or attempting clipboard write', async () => {
+    const page = await browser.newPage({ viewport: { width: 390, height: 844 }, locale: 'zh-CN' });
+    try {
+      await page.goto(`${origin}/__nodes-toast?mode=unsupported-copy`);
+      await page.getByRole('button', { name: /测试节点.*更多/ }).click();
+      const copy = page.getByRole('dialog').getByRole('button', { name: '复制链接', exact: true });
+      await copy.click();
+      const notice = page.locator('.m-toast-err').filter({ hasText: '该协议没有标准分享链接，无法复制' });
+      await notice.waitFor();
+      expect(await notice.count()).toBe(1);
+      expect(await copy.isEnabled()).toBe(true);
+      expect(await page.locator('.mn-notice').count()).toBe(0);
+      expect(await page.evaluate(() => (window as any).__nodeToastTest.writes)).toEqual([]);
     } finally { await page.close(); }
   }, 30_000);
 

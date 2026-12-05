@@ -255,17 +255,19 @@ export function MobileConnectionsScreen(): ReactElement {
    * 两条腿都写进 `writeErrors` —— 门 ⑧ 逐条钉着它们，空 catch 与只回滚状态都不算数。
    */
   const runWrite = useCallback(
-    async (key: string, failKey: string, action: () => Promise<boolean>): Promise<boolean> => {
+    async (key: string, failKey: string, action: () => Promise<boolean>, feedback: 'inline' | 'toast' = 'inline'): Promise<boolean> => {
       clearWriteError(key);
       try {
         const ok = await action();
         if (!ok) {
-          setWriteErrors((prev) => ({ ...prev, [key]: trRef.current(failKey) }));
+          if (feedback === 'toast') toast.error(trRef.current(failKey));
+          else setWriteErrors((prev) => ({ ...prev, [key]: trRef.current(failKey) }));
         }
         return ok;
       } catch (err) {
         console.error('[mobile-connections] write failed:', key, err);
-        setWriteErrors((prev) => ({ ...prev, [key]: trRef.current(failKey) }));
+        if (feedback === 'toast') toast.error(trRef.current(failKey));
+        else setWriteErrors((prev) => ({ ...prev, [key]: trRef.current(failKey) }));
         return false;
       }
     },
@@ -1066,7 +1068,7 @@ export function MobileConnectionsScreen(): ReactElement {
       await navigator.clipboard.writeText(text);
       toast.success(trRef.current('connections.copied'));
       return true;
-    }).finally(() => { copyInFlight.current = false; setCopyBusy(false); });
+    }, 'toast').finally(() => { copyInFlight.current = false; setCopyBusy(false); });
   }, [visibleLogs, redacting, runWrite]);
 
   const onCopyText = useCallback(
@@ -1078,7 +1080,7 @@ export function MobileConnectionsScreen(): ReactElement {
         await navigator.clipboard.writeText(text);
         toast.success(trRef.current('connections.copied'));
         return true;
-      }).finally(() => { copyInFlight.current = false; setCopyBusy(false); });
+      }, 'toast').finally(() => { copyInFlight.current = false; setCopyBusy(false); });
     },
     [runWrite],
   );
@@ -1354,7 +1356,6 @@ export function MobileConnectionsScreen(): ReactElement {
         title: tr('mobileConnections.more'),
         items: overflowItems,
         error: screenError,
-        status: copyBusy ? tr('mobileActions.preparing') : undefined,
       };
     }
     if (sheet === 'sort') {
@@ -1605,7 +1606,6 @@ export function MobileConnectionsScreen(): ReactElement {
       body: `${row.rule} › ${row.chain}`,
       items,
       error: writeErrors[`row:${row.id}`],
-      status: copyBusy ? tr('mobileActions.preparing') : undefined,
     };
   }, [
     sheet,

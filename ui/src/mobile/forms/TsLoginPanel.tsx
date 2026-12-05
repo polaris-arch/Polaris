@@ -277,10 +277,9 @@ export function TsLoginPanel({
   const copyAuthUrl = async (url: string): Promise<void> => {
     try {
       await copyLoginUrl(url, navigator.clipboard);
-      setNotice(undefined);
       toast.success(t('ts.authUrlCopied'));
     } catch {
-      setNotice({ tone: 'err', text: t('connections.copyFailed') });
+      toast.error(t('ts.authUrlCopyFailed'));
     }
   };
 

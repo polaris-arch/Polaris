@@ -2400,9 +2400,7 @@ describe('S14 移动端「节点」屏（compact 390px 参考视口，五语种�
     for (const k of [...batch, ...pills])
       for (const loc of LOCALES)
         expect(typeof DICT[loc][k], `${loc} 缺键 ${k}（i18n 门该先红）`).toBe('string');
-    expect(nodesView()).toContain("t('mobileActions.preparing')");
-    for (const loc of LOCALES)
-      expect(typeof DICT[loc]['mobileActions.preparing'], `${loc} 缺少批量复制忙态文案`).toBe('string');
+    expect(nodesView()).not.toContain("t('mobileActions.preparing')");
     // 正面对照：这批键里绝大多数是有内容的（不是「全空串也能过」）。
     expect(
       [...batch, ...pills].filter((k) => LOCALES.every((l) => DICT[l][k] !== '')).length,

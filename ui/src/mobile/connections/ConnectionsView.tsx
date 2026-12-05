@@ -263,7 +263,7 @@ export function ActionSheet({
   /* 系统返回键关掉的就是这一层。容器只在 `props.sheet !== null` 时渲染本组件 ⇒ 恒 `true`。 */
   const layer = useDismissableLayer(true, onBack ?? onClose);
   const panel = useRef<HTMLDivElement>(null);
-  useSheetFocus(panel, nativeClose, onBack ?? onClose, { initialFocus: '.mc-sheet-item:not(:disabled)' });
+  useSheetFocus(panel, nativeClose, onBack ?? onClose, { initialFocus: '.mc-sheet-item:not(:disabled)', allowToast: true });
   const [openGroups, setOpenGroups] = useState<ReadonlySet<string>>(
     () => sheet.openGroups ?? NO_OPEN_GROUPS,
   );

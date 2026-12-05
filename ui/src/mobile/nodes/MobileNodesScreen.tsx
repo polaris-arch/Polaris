@@ -289,19 +289,20 @@ export function MobileNodesScreen(): ReactElement {
   const refreshInFlight = useRef(false);
 
   /**
-   * **全部**写操作的唯一出口。失败一律落成行内错误，绝不只把状态弹回原值。
+   * **全部**写操作的唯一出口。配置写入失败保留行内错误；剪贴板结果用 toast，绝不无反馈。
    *
    * 判据不许只钉「有 catch」—— 有 catch 而 catch 里什么都不做，正是要抓的那个形态。
    * 故这里的 catch **必须**写进 `setNotice`，门对着这个函数体断言（`nodes-screen.test.tsx` ⑩）。
    */
   const runWrite = useCallback(
-    async (op: () => Promise<void>, describe: (err: unknown) => string): Promise<void> => {
+    async (op: () => Promise<void>, describe: (err: unknown) => string, feedback: 'inline' | 'toast' = 'inline'): Promise<void> => {
       try {
         await op();
       } catch (err) {
         console.error('[mobile-nodes] write failed:', err);
         const message = describe(err);
-        setNotice({ tone: 'err', text: message });
+        if (feedback === 'toast') toast.error(message);
+        else setNotice({ tone: 'err', text: message });
       }
     },
     [],
@@ -381,13 +382,12 @@ export function MobileNodesScreen(): ReactElement {
           url = await api.server.generateUrl(row.server);
         } catch (err) {
           console.error('[mobile-nodes] generate share url failed:', err);
-          setNotice({ tone: 'err', text: t('nodes.copyLinkUnsupported') });
+          toast.error(t('nodes.copyLinkUnsupported'));
           return;
         }
         await navigator.clipboard.writeText(url);
-        setNotice(undefined);
         toast.success(t('nodes.copyLinkOk'));
-      }, () => t('nodes.copyLinksFailed')).finally(() => {
+      }, () => t('nodes.copyLinksFailed'), 'toast').finally(() => {
         copyInFlight.current = false;
         setCopyBusy(false);
       });
@@ -410,13 +410,12 @@ export function MobileNodesScreen(): ReactElement {
           .map((r) => r.value);
         const skipped = settled.length - urls.length;
         if (urls.length === 0) {
-          setNotice({ tone: 'err', text: t('nodes.copyLinkUnsupported') });
+          toast.error(t('nodes.copyLinkUnsupported'));
           return;
         }
         await navigator.clipboard.writeText(urls.join('\n'));
-        setNotice(undefined);
         toast.success(t(skipped > 0 ? 'nodes.copyLinksPartial' : 'nodes.copyLinksOk', { count: urls.length, skipped }));
-      }, () => t('nodes.copyLinksFailed')).finally(() => {
+      }, () => t('nodes.copyLinksFailed'), 'toast').finally(() => {
         copyInFlight.current = false;
         setCopyBusy(false);
       });
@@ -754,9 +753,8 @@ export function MobileNodesScreen(): ReactElement {
         setCopyBusy(true);
         void runWrite(async () => {
           await navigator.clipboard.writeText(sub.url);
-          setNotice(undefined);
           toast.success(t('nodes.subCopyUrlOk'));
-        }, () => t('nodes.copyLinksFailed')).finally(() => {
+        }, () => t('nodes.copyLinksFailed'), 'toast').finally(() => {
           copyInFlight.current = false;
           setCopyBusy(false);
         });

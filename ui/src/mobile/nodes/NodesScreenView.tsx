@@ -123,7 +123,7 @@ export function Sheet({
      `NodesScreenView` 的屏内 `useState`，容器外驱动不动，不导出就只能靠源码扫描代替行为断言。 */
   const pageLayer = useDismissableLayer(true, onClose);
   const panel = useRef<HTMLDivElement>(null);
-  useSheetFocus(panel, true, onClose, { initialFocus: '.mn-sheet-body button:not(:disabled)' });
+  useSheetFocus(panel, true, onClose, { initialFocus: '.mn-sheet-body button:not(:disabled)', allowToast: true });
   return (
     <div className="mn-sheet-layer" role="dialog" aria-modal="true" aria-label={title}>
       <button type="button" className="mn-sheet-scrim" aria-label={closeLabel} onClick={onClose}
@@ -139,14 +139,14 @@ export function Sheet({
 }
 
 /** Blocked actions stay in place and explain why on demand. */
-function SheetRow({ item, onDone, busy = false, busyLabel, stayOpen = false }: {
-  item: SheetItem; onDone: () => void; busy?: boolean; busyLabel?: string; stayOpen?: boolean;
+function SheetRow({ item, onDone, busy = false, stayOpen = false }: {
+  item: SheetItem; onDone: () => void; busy?: boolean; stayOpen?: boolean;
 }): ReactElement {
   return (
     <div className={`mn-sheet-row${item.danger === true ? ' danger' : ''}`}>
       <MobileActionReasonButton
         className="mn-sheet-btn"
-        label={busy ? busyLabel ?? item.label : item.label}
+        label={item.label}
         reason={item.disabledReason}
         aria-description={item.description}
         disabled={busy}
@@ -156,7 +156,7 @@ function SheetRow({ item, onDone, busy = false, busyLabel, stayOpen = false }: {
           if (!stayOpen) onDone();
         }}
       >
-        {busy ? busyLabel : item.label}
+        {item.label}
       </MobileActionReasonButton>
     </div>
   );
@@ -569,7 +569,7 @@ export function NodesScreenView(props: NodesScreenViewProps): ReactElement {
           <div className="mn-sub-head">
             <div className="mn-sub-status">
               <span className={`mn-pill${props.sub.updatingLabel !== undefined || props.refreshBusy ? ' warn' : props.sub.autoActive ? ' ok' : ''}`}>
-                {props.sub.updatingLabel ?? (props.refreshBusy ? t('mobileActions.preparing') : props.sub.autoLabel)}
+                {props.sub.updatingLabel ?? (props.refreshBusy ? t('nodes.subUpdating') : props.sub.autoLabel)}
               </span>
               {props.sub.autoHint !== undefined && <MobileInfo title={props.sub.autoLabel} details={<p>{props.sub.autoHint}</p>} />}
               {props.sub.lastUpdated !== undefined && <span className="mn-sub-last">{props.sub.lastUpdated}</span>}
@@ -710,7 +710,7 @@ export function NodesScreenView(props: NodesScreenViewProps): ReactElement {
             aria-busy={props.copyBusy}
             onClick={props.onBatchCopyLinks}
           >
-            {props.copyBusy ? t('mobileActions.preparing') : t('nodes.batchCopyLinks')}
+            {t('nodes.batchCopyLinks')}
           </button>
           {/* 删除（2026-09-06 / W-03 接上）。二次确认**不在这颗按钮上翻红**：触屏没有 hover，
               翻红那一下在拇指底下被自己的手指挡住，而「再点一次」的第二击极易被读成误触重复 ⇒
@@ -747,8 +747,7 @@ export function NodesScreenView(props: NodesScreenViewProps): ReactElement {
         <Sheet title={sheet.row.server.name} closeLabel={t('common.close')} onClose={closeSheet} nativeClose>
           {props.rowItems(sheet.row).map((item) => (
             <SheetRow key={item.id} item={item} onDone={closeSheet}
-              stayOpen={item.id === 'copy-link'} busy={item.id === 'copy-link' && props.copyBusy}
-              busyLabel={t('mobileActions.preparing')} />
+              stayOpen={item.id === 'copy-link'} busy={item.id === 'copy-link' && props.copyBusy} />
           ))}
         </Sheet>
       )}
@@ -761,8 +760,7 @@ export function NodesScreenView(props: NodesScreenViewProps): ReactElement {
         >
           {props.subItems.map((item) => (
             <SheetRow key={item.id} item={item} onDone={closeSheet}
-              stayOpen={item.id === 'copy-url'} busy={item.id === 'copy-url' && props.copyBusy}
-              busyLabel={t('mobileActions.preparing')} />
+              stayOpen={item.id === 'copy-url'} busy={item.id === 'copy-url' && props.copyBusy} />
           ))}
         </Sheet>
       )}
