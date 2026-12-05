@@ -357,10 +357,10 @@ describe('③ 反向分流指示器（真机 2026-07-20 §1.4 的移植）', () 
       ...over,
     }) as HomeScreenViewProps;
 
-  it('反向语义 ⇒ 常驻角标与后果摘要，完整说明可从 i 打开', () => {
+  it('反向语义 ⇒ 常驻角标，完整说明按需打开', () => {
     const html = renderToStaticMarkup(<HomeScreenView {...baseProps({ reverseRouting: true })} />);
     expect(html).toContain('home.reverseRoutingBadge');
-    expect(html).toContain('mobileHelp.reverseRouting');
+    expect(html).not.toContain('home.reverseRoutingTip');
     expect(html).toContain('class="m-info-trigger"');
     expect(html).toContain('aria-haspopup="dialog"');
   });

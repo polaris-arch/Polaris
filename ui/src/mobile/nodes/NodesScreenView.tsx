@@ -149,6 +149,7 @@ function SheetRow({ item, onDone, busy = false, busyLabel, stayOpen = false }: {
         className="mn-sheet-btn"
         label={busy ? busyLabel ?? item.label : item.label}
         reason={item.disabledReason}
+        aria-description={item.description}
         disabled={busy}
         aria-busy={busy}
         onClick={() => {
@@ -158,7 +159,6 @@ function SheetRow({ item, onDone, busy = false, busyLabel, stayOpen = false }: {
       >
         {busy ? busyLabel : item.label}
       </MobileActionReasonButton>
-      {item.note !== undefined && <p className="mn-note">{item.note}</p>}
     </div>
   );
 }
@@ -556,13 +556,12 @@ export function NodesScreenView(props: NodesScreenViewProps): ReactElement {
               <option value="proto">{t('nodes.mobileSortProtocol')}</option>
             </MobileSelect>
             <MobileActionReasonButton className="mn-tool-icon" label={t('nodes.testVisible')}
-              reason={visibleTestBlocked} aria-describedby={visibleTestBlocked ? undefined : 'mn-visible-description'}
+              reason={visibleTestBlocked} aria-description={t('nodes.testVisibleHint')}
               onClick={props.onTestVisible} disabled={props.testing}><NodeSpeedIcon /></MobileActionReasonButton>
             <button type="button" className="mn-tool-icon" aria-label={t('nodes.batch')}
               aria-pressed={props.batchMode} onClick={props.onToggleBatchMode}><NodeToolIcon kind="batch" /></button>
           </div>
         </div>
-        <p id="mn-visible-description" className="sr-only">{t('nodes.testVisibleHint')}</p>
       </div>
 
 
@@ -574,6 +573,7 @@ export function NodesScreenView(props: NodesScreenViewProps): ReactElement {
               <span className={`mn-pill${props.sub.updatingLabel !== undefined || props.refreshBusy ? ' warn' : props.sub.autoActive ? ' ok' : ''}`}>
                 {props.sub.updatingLabel ?? (props.refreshBusy ? t('mobileActions.preparing') : props.sub.autoLabel)}
               </span>
+              {props.sub.autoHint !== undefined && <MobileInfo title={props.sub.autoLabel} details={<p>{props.sub.autoHint}</p>} />}
               {props.sub.lastUpdated !== undefined && <span className="mn-sub-last">{props.sub.lastUpdated}</span>}
             </div>
             <div className="mn-sub-actions">
@@ -591,7 +591,6 @@ export function NodesScreenView(props: NodesScreenViewProps): ReactElement {
               </button>
             </div>
           </div>
-          {props.sub.autoHint !== undefined && <p className="mn-note">{props.sub.autoHint}</p>}
           {props.sub.failureDetail !== undefined && (
             <p className="mn-note err">
               {t('nodes.subUpdateFailed')}

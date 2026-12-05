@@ -945,7 +945,6 @@ export function HomeScreenView(props: HomeScreenViewProps): ReactElement {
             <div className="h-revrow">
               <span className="h-pill warn">{t('home.reverseRoutingBadge')}</span>
               <MobileInfo title={t('mobileHelp.reverseRoutingTitle')} tone="warn"
-                summary={t('mobileHelp.reverseRouting')}
                 details={<p>{t('home.reverseRoutingTip')}</p>} />
             </div>
           )}

@@ -20,7 +20,7 @@ export function MobileActionReasonButton({
     <button {...props} ref={trigger} type="button" disabled={disabled}
       aria-label={label}
       data-disabled-reason={reason ? '' : undefined}
-      aria-description={reason || undefined}
+      aria-description={reason || props['aria-description']}
       aria-haspopup={reason ? 'dialog' : props['aria-haspopup']}
       aria-expanded={reason ? open : props['aria-expanded']}
       aria-controls={open ? dialogId : props['aria-controls']}

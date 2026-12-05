@@ -333,6 +333,7 @@ export function SubInfoBar({
                   data-act="sub-interval"
                   onClick={() => runMenu('interval')}
                   data-tip={t('nodes.subIntervalHint')}
+                  aria-description={t('nodes.subIntervalHint')}
                 >
                   <MenuIcon d="M12 8v5M12 16h.01" />
                   <span>{t('nodes.subInterval')}</span>

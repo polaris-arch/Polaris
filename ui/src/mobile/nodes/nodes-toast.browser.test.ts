@@ -178,6 +178,20 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile node copy comp
     }
   });
 
+  it('does not put the eligible speed-test scope in the visible toolbar', async () => {
+    const page = await browser.newPage({ viewport: { width: 390, height: 844 }, locale: 'zh-CN' });
+    try {
+      await page.goto(origin + '/__nodes-toast');
+      await page.locator('.mn-toolbar').waitFor();
+      await page.evaluate(() => (window as any).__nodeToastTest.projectStatus(1));
+      const visible = page.locator('.mn-toolbar .mn-tool-icon[aria-description]');
+      await expect.poll(() => visible.getAttribute('aria-description')).toBe('测速当前筛选后可见的节点');
+      expect(await page.locator('.mn-top').innerText()).not.toContain('测速当前筛选后可见的节点');
+      expect(await page.locator('#mn-visible-description').count()).toBe(0);
+      expect(await visible.getAttribute('data-disabled-reason')).toBeNull();
+    } finally { await page.close(); }
+  });
+
   it.each([[320, 'ltr'], [390, 'ltr'], [390, 'rtl']] as const)(
     'keeps search and filters inline and makes every subscription reachable at %spx %s',
     async (width, direction) => {

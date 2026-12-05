@@ -132,6 +132,7 @@ export function NodesToolbar({
         onClick={testVisible}
         disabled={testing}
         data-tip={t('nodes.testVisibleHint')}
+        aria-description={t('nodes.testVisibleHint')}
       >
         <NodeSpeedIcon />
         <span>{t('nodes.testVisible')}</span>

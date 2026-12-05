@@ -549,6 +549,22 @@ describe('③ MeshTunnelHealth 落组网分组（IA 裁定 #3 后半）', () => 
 describe('④ IA §4.10：核停时测速**在场且置灰且有理由**，不是消失', () => {
   const button = (html: string, label: string) =>
     (html.match(/<button\b[^>]*>/g) ?? []).find(tag => tag.includes(`aria-label="${label}"`));
+  it('keeps the visible-test scope in accessibility only when eligible', () => {
+    const html = render({ coreRunning: true, testableTotal: 1, rows: [row('active')] });
+    expect(button(html, 'nodes.testVisible')).toContain('aria-description="nodes.testVisibleHint"');
+    expect(html.replace(/<[^>]*>/g, '')).not.toContain('nodes.testVisibleHint');
+  });
+  it('keeps the subscription badge and offers its extra explanation on demand', () => {
+    const html = render({ sub: { name: 'Plan', nodeCount: 1, autoLabel: 'Auto paused', autoHint: 'Only the long explanation' } });
+    expect(html).toContain('Auto paused');
+    expect(html).toContain('m-info-icon-only');
+    expect(html).not.toContain('Only the long explanation');
+  });
+  it('labels the interval action as global without an extra text row', () => {
+    const noop = () => {};
+    const item = buildSubItems(t, { onRename: noop, onEditUrl: noop, onCopyUrl: noop, onInterval: noop, onDelete: noop }).find(item => item.id === 'interval');
+    expect(item).toMatchObject({ label: 'nodes.subInterval', description: 'nodes.subIntervalHint' });
+  });
   it('keeps all-node speed testing available when the active group has no eligible nodes', () => {
     const html = render({ coreRunning: true, testableTotal: 2, rows: [] });
     expect(button(html, 'nodes.testAll')).not.toContain('disabled');

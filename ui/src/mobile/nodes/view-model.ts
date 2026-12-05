@@ -128,7 +128,7 @@ export interface SubSummaryVM {
   readonly autoLabel: string;
   /** 调度器会按周期刷新（同桌面 `SubInfoBar` 的 `.pill.ok` 档）。 */
   readonly autoActive?: boolean;
-  /** 自动更新被全局暂停或只在启动时检查时的可操作提示；常态由短状态说明。 */
+  /** 自动更新暂停或仅启动时的按需说明；短状态仍可见。 */
   readonly autoHint?: string;
   /** 正在更新（含阶段文案）。为 `undefined` 表示不在更新中。 */
   readonly updatingLabel?: string;
@@ -154,11 +154,8 @@ export interface SheetItem {
   readonly label: string;
   readonly danger?: boolean;
   readonly disabledReason?: string;
-  /**
-   * 常驻说明（§4.12 的落点之一）。与 `disabledReason` 分开：那条是「为什么不能点」，
-   * 这条是「点了会发生什么」——桌面把后者也塞在 `data-tip` 里，触屏摸不到。
-   */
-  readonly note?: string;
+  /** 活跃操作的范围通过无障碍描述补充，不另占一行。 */
+  readonly description?: string;
   readonly onSelect?: () => void;
 }
 
@@ -302,8 +299,8 @@ export interface SubMenuHandlers {
 /**
  * 订阅「更多」五条（W-04）。id 与 `absence-register.ts#SUB_MENU_ACTIONS` 逐条同序。
  *
- * 「更新间隔」带一条**常驻说明**（`nodes.subIntervalHint`：间隔是全局的）——桌面把这句话挂在
- * `data-tip` 上，触屏摸不到（§4.12）。它不是置灰理由：那一项点得动，去的是设置里那唯一一处真开关。
+ * 更新间隔在动作标题上直接标识「全局」，无障碍描述补充跳转目的地。
+ * 这不是置灰操作：仍然跳转到现有设置。
  */
 export function buildSubItems(t: (key: string) => string, h: SubMenuHandlers): SheetItem[] {
   return [
@@ -312,8 +309,8 @@ export function buildSubItems(t: (key: string) => string, h: SubMenuHandlers): S
     { id: 'copy-url', label: t('nodes.subCopyUrl'), onSelect: h.onCopyUrl },
     {
       id: 'interval',
-      label: t('nodes.subIntervalLabel'),
-      note: t('nodes.subIntervalHint'),
+      label: t('nodes.subInterval'),
+      description: t('nodes.subIntervalHint'),
       onSelect: h.onInterval,
     },
     { id: 'delete', label: t('nodes.subDeleteTitle'), danger: true, onSelect: h.onDelete },
@@ -457,8 +454,7 @@ export function buildSubSummary(args: {
         : status === 'startup-only'
           ? t('nodes.subAutoUpdateStartupOnly')
           : t('nodes.subManualUpdate');
-  /* 活跃周期与更新中已由短徽标说明；仅把会改变下一步操作的异常/特殊档常驻。
-     周期如何计算在对应的更新设置行解释，116 节点列表不重复铺长文。 */
+  /* 短徽标保留真实状态，暂停或仅启动时的操作说明按需打开。 */
   const autoHint = updating || status === 'active'
     ? undefined
     : status === 'master-off'

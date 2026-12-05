@@ -762,7 +762,7 @@ export function MobileNodesScreen(): ReactElement {
         });
       },
       /* 跳不动时（没有装载导航器）**如实说**，不假装跳过去了 —— `navigateMobile` 返回 false
-         正是为此存在的。落回的那句话就是那一项自己的常驻说明（间隔是全局的）。 */
+         正是为此存在的。仅在跳转失败时反馈入口和全局口径。 */
       onInterval: () => {
         if (!navigateMobile('settings', 'update')) {
           setNotice({ tone: 'warn', text: t('nodes.subIntervalHint') });
