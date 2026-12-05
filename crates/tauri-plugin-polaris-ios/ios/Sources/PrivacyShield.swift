@@ -8,11 +8,17 @@ import WebKit
 /// only inactive, before any background snapshot. On activation the renderer first resolves the
 /// lock (`__polarisPrivacyResume` asks the backend and paints the lock screen), then the cover is
 /// removed. A JS error or a missing hook still removes it (fail open, at most one extra frame).
+///
+/// A system authentication prompt over the lock screen also deactivates the scene, but the window
+/// then shows only the lock screen, so no cover goes up: otherwise the user sees a blank cover
+/// after the prompt until the handshake finishes.
 @MainActor
 final class PrivacyShield {
     var enabled = false {
         didSet { if !enabled { remove() } }
     }
+    /// A system authentication prompt is up over the lock screen.
+    var authenticating = false
     private weak var webview: WKWebView?
     private var covers: [UIView] = []
 
@@ -30,7 +36,7 @@ final class PrivacyShield {
     }
 
     private func cover(_ scene: UIWindowScene?) {
-        guard enabled, covers.isEmpty, let scene else { return }
+        guard enabled, !authenticating, covers.isEmpty, let scene else { return }
         // Same opaque color as the launch screen; no blur, which keeps outlines readable.
         let color = webview?.themeColor ?? .systemBackground
         covers = scene.windows.map { window in
@@ -48,9 +54,11 @@ final class PrivacyShield {
         webview.callAsyncJavaScript(
             "await window.__polarisPrivacyResume?.()", arguments: [:], in: nil, in: .page
         ) { [weak self, weak scene] _ in
-            // Deactivated again while the renderer resolved the lock: keep the cover for the next activation.
-            if scene?.activationState == .foregroundInactive || scene?.activationState == .background { return }
-            self?.remove()
+            // Deactivated again while the renderer resolved the lock: keep the cover for the next activation,
+            // unless it is the lock screen's own authentication prompt (the lock screen is painted by now).
+            guard let self else { return }
+            if !self.authenticating, scene?.activationState == .foregroundInactive || scene?.activationState == .background { return }
+            self.remove()
         }
     }
 

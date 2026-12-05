@@ -168,9 +168,11 @@ pub(crate) async fn authenticate(app: &AppHandle, reason: &str) -> Result<(), Au
 
 /// iOS：同 [`plugin_authenticate`] 的策略，改由自有插件发起，拿到原始 `LAError` 码。biometric 插件只给登记过的码
 /// 返回字符串，其余（如超时 -1003）丢成没码，会被误判为环境性不可用。
+/// 已锁时（锁屏解锁）原生遮挡层在认证框期间不盖：窗口里只有锁屏，盖了回来反而先看到一段纯色屏。
 #[cfg(target_os = "ios")]
 async fn ios_authenticate(reason: &str) -> Result<(), AuthError> {
-    match tauri_plugin_polaris_ios::authenticate_device_owner(reason).await {
+    let locked = super::config::PRIVACY_MODE.load(Ordering::Relaxed);
+    match tauri_plugin_polaris_ios::authenticate_device_owner(reason, locked).await {
         Ok(None) => Ok(()),
         Ok(Some(code)) => {
             log::warn!("系统认证未通过: LAError {code}");

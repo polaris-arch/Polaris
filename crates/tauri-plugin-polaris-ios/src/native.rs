@@ -1272,8 +1272,9 @@ pub async fn device_owner_auth_available() -> Result<bool, String> {
 }
 
 /// Runs `deviceOwnerAuthentication` (biometry with passcode fallback). `Ok(None)` on success,
-/// `Ok(Some(code))` with the raw `LAError` code on failure.
-pub async fn authenticate_device_owner(reason: &str) -> Result<Option<i64>, String> {
+/// `Ok(Some(code))` with the raw `LAError` code on failure. `locked`: the prompt is over the lock
+/// screen, so the privacy shield stays down while it is up.
+pub async fn authenticate_device_owner(reason: &str, locked: bool) -> Result<Option<i64>, String> {
     #[derive(serde::Deserialize)]
     #[serde(rename_all = "camelCase")]
     struct Outcome {
@@ -1284,7 +1285,7 @@ pub async fn authenticate_device_owner(reason: &str) -> Result<Option<i64>, Stri
     let result: Outcome = plugin
         .run_mobile_plugin_async(
             "authenticateDeviceOwner",
-            serde_json::json!({ "reason": reason }),
+            serde_json::json!({ "reason": reason, "locked": locked }),
         )
         .await
         .map_err(|error| error.to_string())?;

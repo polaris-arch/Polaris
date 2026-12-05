@@ -51,7 +51,7 @@ private struct StatusArgs: Decodable { let checkDisconnect: Bool? }
 private struct StatusEventsArgs: Decodable { let events: Channel }
 private struct ScreenOrientationArgs: Decodable { let followScreenOrientation: Bool? }
 private struct PrivacyShieldArgs: Decodable { let enabled: Bool }
-private struct DeviceOwnerAuthArgs: Decodable { let reason: String }
+private struct DeviceOwnerAuthArgs: Decodable { let reason: String; let locked: Bool }
 
 private final class VpnOperation {
     let invoke: Invoke
@@ -238,13 +238,20 @@ final class VpnPlugin: Plugin {
     @objc func authenticateDeviceOwner(_ invoke: Invoke) {
         do {
             let args = try invoke.parseArgs(DeviceOwnerAuthArgs.self)
-            let context = LAContext()
-            context.touchIDAuthenticationAllowableReuseDuration = 0
-            context.evaluatePolicy(.deviceOwnerAuthentication, localizedReason: args.reason) { success, error in
-                withExtendedLifetime(context) {}
-                // Non-LAError failures count as authenticationFailed, as in the plugin.
-                let code: Any = success ? NSNull() : (error as? LAError)?.code.rawValue ?? LAError.authenticationFailed.rawValue
-                invoke.resolve(["errorCode": code])
+            DispatchQueue.main.async {
+                // Over the lock screen the prompt hides nothing: keep the privacy shield down meanwhile.
+                if args.locked { self.privacyShield?.authenticating = true }
+                let context = LAContext()
+                context.touchIDAuthenticationAllowableReuseDuration = 0
+                context.evaluatePolicy(.deviceOwnerAuthentication, localizedReason: args.reason) { success, error in
+                    withExtendedLifetime(context) {}
+                    // Non-LAError failures count as authenticationFailed, as in the plugin.
+                    let code: Any = success ? NSNull() : (error as? LAError)?.code.rawValue ?? LAError.authenticationFailed.rawValue
+                    DispatchQueue.main.async {
+                        if args.locked { self.privacyShield?.authenticating = false }
+                        invoke.resolve(["errorCode": code])
+                    }
+                }
             }
         } catch { invoke.reject(error.localizedDescription) }
     }
