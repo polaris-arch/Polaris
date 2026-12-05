@@ -1747,7 +1747,6 @@
     "toggleEnabled": "啟用 / 停用",
     "networkProfile": {
       "title": "網路場景",
-      "intro": "網路場景可將流量和 DNS 規則限定在你新增的 Wi-Fi 網路。Wi-Fi 名稱必須完全一致。",
       "add": "新增場景",
       "empty": "尚無網路場景，點「＋」新增",
       "newTitle": "新增網路場景",

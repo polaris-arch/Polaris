@@ -1804,13 +1804,6 @@ export function MobileRulesScreen(): ReactElement {
 
       {segment === 'network-profiles' && (
         <>
-          <div className="mr-card-h">
-            <span>{tr('rules.networkProfile.title')}</span>
-            <MobileInfo
-              title={tr('rules.networkProfile.title')}
-              details={tr('rules.networkProfile.intro')}
-            />
-          </div>
           <NetworkProfilesPage
             t={tr}
             loadState={dnsConfig != null ? 'ready' : configError != null ? 'error' : configLoading ? 'loading' : 'error'}

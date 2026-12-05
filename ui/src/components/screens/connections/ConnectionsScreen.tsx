@@ -870,7 +870,7 @@ export function ConnectionsScreen() {
           `#conn-close-filtered` 的显隐由活动视图统一控制，
           留着是同一条件的两处副本）。
 
-          搜索词与暂停态**不随隐藏清空**，判据见 `search`/`paused` 声明处。
+          收起操作区时清除隐藏的搜索条件；暂停状态不受影响。
         */}
         {(view === 'active' || view === 'closed') && (
           <FloatingActions key={view} onCollapse={() => setSearch('')}>

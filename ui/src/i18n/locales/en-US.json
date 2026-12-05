@@ -1747,7 +1747,6 @@
     "toggleEnabled": "Enable / Disable",
     "networkProfile": {
       "title": "Network Profiles",
-      "intro": "A network profile limits traffic and DNS rules to the Wi-Fi names you add. The Wi-Fi name must match exactly.",
       "add": "New Profile",
       "empty": "No network profiles yet. Choose “+” to create one.",
       "newTitle": "New Network Profile",

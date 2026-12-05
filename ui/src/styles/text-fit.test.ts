@@ -3133,7 +3133,7 @@ describe('⑩ 网络场景面板 / 规则弹窗「生效网络」（五语种）
   const LABELS_ENTRY = ['name', 'ssids'].map((k) => NP + k);
   const LABEL_RULE = NP + 'ruleField';
   const SWT_LABEL = NP + 'enabled';
-  const CARD_SUB = ['intro', 'ssidMissing', 'reasonProfileInvalid'].map((k) => NP + k);
+  const CARD_SUB = ['ssidMissing', 'reasonProfileInvalid'].map((k) => NP + k);
   const ERR_LINE = ['errName', 'errNoCriteria', 'errSsid', 'deleteRefsWarn'].map((k) => NP + k);
   const TIPS = ['ssidsHint', 'enabledHint', 'ruleFieldHint'].map((k) => NP + k);
   // N4 命中态行（`.card-sub.np-match`：7px 圆点 + 6px gap + 文案）。

@@ -1747,7 +1747,6 @@
     "toggleEnabled": "启用 / 停用",
     "networkProfile": {
       "title": "网络场景",
-      "intro": "网络场景可将流量和 DNS 规则限定在你添加的 Wi-Fi 网络。Wi-Fi 名称必须完全一致。",
       "add": "新建场景",
       "empty": "还没有网络场景，点「＋」新建",
       "newTitle": "新建网络场景",
