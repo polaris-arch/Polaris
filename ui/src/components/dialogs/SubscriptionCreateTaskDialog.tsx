@@ -3,21 +3,15 @@ import { useTranslation } from 'react-i18next';
 import { toast } from '@/lib/error-handler';
 import { subscriptionErrorDetail } from '@/domain/subscription-error-text';
 import { subscriptionCreateProgressText } from '@/domain/subscription-refresh';
-import { subscriptionCreateIsCancellable, type SubscriptionCreatePhase } from '@/contracts/subscription-create-operation';
+import {
+  settleSubscriptionCreateCompletion,
+  subscriptionCreateIsCancellable,
+  type SubscriptionCreatePhase,
+} from '@/contracts/subscription-create-operation';
 import { useAppStore } from '@/store/app-store';
 import { useSubscriptionCreateOperationStore } from '@/store/subscription-create-operation-store';
 import { Modal } from './Modal';
 import { useDialogStore } from './dialog-store';
-
-/** `partial` is a stable result flag; never infer it from opaque provider warnings. */
-export function subscriptionCreateSuccessToastKey(partial: boolean | undefined): 'sub.added' | 'sub.addedPartial' {
-  return partial ? 'sub.addedPartial' : 'sub.added';
-}
-
-/** A destroyed task must leave its terminal unhandled for the next renderer's hydrate. */
-export function subscriptionCreatePublicationCanFinalize(published: boolean, hasInstance: boolean): boolean {
-  return published && hasInstance;
-}
 
 /** One gate feeds Modal's X/ESC/scrim and the task footer. */
 export function subscriptionCreateTaskCloseLocked({
@@ -97,27 +91,25 @@ export function SubscriptionCreateTaskDialog({ instanceId, operationId }: { inst
     setSettling(true);
     void (async () => {
       await loadConfig(true);
-      const published = useAppStore.getState().config?.subscriptions?.some(
-        (subscription) => subscription.id === snapshot.result!.subscription.id,
-      );
-      if (!published) {
+      // Destroyed renderer/dialog: leave this terminal unhandled and tracked so hydrate retries
+      // publication. A missing success toast is acceptable; a missing config publication is not.
+      const completion = settleSubscriptionCreateCompletion({
+        result: snapshot.result!,
+        publishedSubscriptions: useAppStore.getState().config?.subscriptions,
+        hasInstance: () => hasInstance(instanceId),
+        claimAnnouncement: () => claimTerminalAnnouncement(operationId, snapshot.revision),
+      });
+      if (completion.status === 'unpublished') {
         console.error('[SubscriptionCreateTaskDialog] committed subscription was not published to app store');
         toast.error(t('common.configLoadFail'));
         setSettling(false);
         setCompletionFailed(true);
         return;
       }
-      // Destroyed renderer/dialog: leave this terminal unhandled and tracked so hydrate retries
-      // publication. A missing success toast is acceptable; a missing config publication is not.
-      if (!subscriptionCreatePublicationCanFinalize(published, hasInstance(instanceId))) return;
-      const shouldToast = claimTerminalAnnouncement(operationId, snapshot.revision);
+      if (completion.status === 'gone') return;
       clearTerminal(operationId);
       closeInstance(instanceId);
-      if (shouldToast) {
-        // `partial` is an explicit backend result field. Never derive this from warning text:
-        // diagnostics may contain provider URLs or other upstream details.
-        toast.success(t(subscriptionCreateSuccessToastKey(snapshot.result!.partial)));
-      }
+      if (completion.toastKey) toast.success(t(completion.toastKey));
     })().catch((error) => {
       console.error('[SubscriptionCreateTaskDialog] completion refresh failed:', error);
       setSettling(false);

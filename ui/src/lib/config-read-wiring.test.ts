@@ -459,19 +459,19 @@ const SITES: readonly Site[] = [
   },
   {
     file: 'components/dialogs/use-subscription-create-dialog-operation.ts',
-    shape: 'useAppStore.getState().config?.subscriptions?.some',
+    shape: 'useAppStore.getState().config?.subscriptions',
     route: 'disk',
     why: '对账类：create operation succeeded 后必须确认 force load 已把原子 commit 发布到盘镜像，才可选 tab、关窗并发 success toast',
   },
   {
     file: 'components/dialogs/SubscriptionCreateTaskDialog.tsx',
-    shape: 'useAppStore.getState().config?.subscriptions?.some',
+    shape: 'useAppStore.getState().config?.subscriptions',
     route: 'disk',
     why: '对账类：renderer 重附任务同样只在 force load 已发布后才消费 terminal success，不能把旧镜像当完成',
   },
   {
     file: 'mobile/forms/SubFormPanel.tsx',
-    shape: 'useAppStore.getState().config?.subscriptions?.some',
+    shape: 'useAppStore.getState().config?.subscriptions',
     route: 'disk',
     why: '对账类：与桌面 `use-subscription-create-dialog-operation.ts` **同一条**判据（移动端订阅表单自持终态处置，见那份文件头注的射程自曝）。create operation succeeded 后必须确认 force load 已把原子 commit 发布到盘镜像，才可以关表、回调切 tab、清 terminal；读合成值会把一条只存在于暂存层的订阅当成已发布',
   },

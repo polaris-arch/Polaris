@@ -98,8 +98,6 @@ interface SubscriptionCreateOperationState {
   acceptMany: (snapshots: readonly SubscriptionCreateSnapshot[]) => void;
   track: (operationId: string) => void;
   untrack: (operationId: string) => void;
-  /** Compatibility for non-toast terminal state consumers. Announcements use the atomic claim. */
-  markTerminalHandled: (operationId: string, revision: number) => void;
   /** Atomically reserve a succeeded/failed receipt before another panel clears the terminal. */
   claimTerminalAnnouncement: (operationId: string, revision: number) => boolean;
   start: (
@@ -149,14 +147,6 @@ export const useSubscriptionCreateOperationStore = create<SubscriptionCreateOper
       delete handledTerminalRevisions[operationId];
       persistTracking({ operationIds: trackedOperationIds, handledTerminalRevisions });
       return { trackedOperationIds, handledTerminalRevisions };
-    });
-  },
-  markTerminalHandled: (operationId, revision) => {
-    set((state) => {
-      if ((state.handledTerminalRevisions[operationId] ?? -1) >= revision) return state;
-      const handledTerminalRevisions = { ...state.handledTerminalRevisions, [operationId]: revision };
-      persistTracking({ operationIds: state.trackedOperationIds, handledTerminalRevisions });
-      return { handledTerminalRevisions };
     });
   },
   claimTerminalAnnouncement: (operationId, revision) => {

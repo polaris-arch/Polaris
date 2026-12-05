@@ -241,7 +241,8 @@ describe('subscription create operation recovery', () => {
   it('terminal handled revision 持久化但不 untrack，重建仍可见而不会重放 toast', () => {
     const store = useSubscriptionCreateOperationStore.getState();
     store.track('failed-visible');
-    store.markTerminalHandled('failed-visible', 7);
+    store.accept(snapshot('failed-visible', 7, 'failed'));
+    expect(store.claimTerminalAnnouncement('failed-visible', 7)).toBe(true);
 
     expect(useSubscriptionCreateOperationStore.getState().handledTerminalRevisions).toMatchObject({
       'failed-visible': 7,

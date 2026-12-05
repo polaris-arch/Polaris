@@ -370,23 +370,22 @@ function P() {
  * ⑥ 批 2 复审 minor：订阅创建的终态顺序。
  * ═════════════════════════════════════════════════════════════════════════ */
 describe('⑥ 订阅创建终态', () => {
-  it('订阅创建的终态：先校验真的发布到 store，`clearTerminal` 排在 `hasInstance` 之后', () => {
+  it('订阅创建的终态：先校验真的发布到 store，`clearTerminal` 排在「面板已不在」之后', () => {
     const src = strip(read('./SubFormPanel.tsx'));
     /* 后端原子提交成功而强刷没把它发布进 store 时：照旧关表 + `onAdded(createdId)` 会把 tab
        切到一个 `groups` 里不存在的分组（空列表、零错误提示），而 terminal 已被清掉、
-       移动端又没有应用级恢复腿 ⇒ 这次创建再也捞不回来。桌面为这一格专门留了 completionFailed 分支。 */
-    expect(src, '强刷之后没有校验这条订阅真的发布进 store 了').toMatch(
-      /config\?\.subscriptions\?\.some\(\(s\) => s\.id === createdId\)/,
-    );
-    const body = src.slice(src.indexOf('const createdId'));
-    const published = body.indexOf('published !== true');
-    const hasInst = body.indexOf('!hasInstance(instanceId)');
-    const cleared = body.indexOf('clearTerminal(snapshot.operationId)', published);
+       移动端又没有应用级恢复腿 ⇒ 这次创建再也捞不回来。桌面为这一格专门留了 completionFailed 分支。
+       发布核验与 `hasInstance` 的先后由 `settleSubscriptionCreateCompletion` 统一判定（行为见
+       `SubscriptionCreateTaskDialog.test.ts`），这里只守表单把两支都接上了、且先于 `clearTerminal`。 */
+    const body = src.slice(src.indexOf('settleSubscriptionCreateCompletion({'));
+    const published = body.indexOf("completion.status === 'unpublished'");
+    const gone = body.indexOf("completion.status === 'gone'");
+    const cleared = body.indexOf('clearTerminal(snapshot.operationId)');
     expect(published, '发布校验那一支没了').toBeGreaterThan(-1);
-    expect(hasInst, '`hasInstance` 那一跳没了').toBeGreaterThan(-1);
+    expect(gone, '「面板已不在」那一支没了').toBeGreaterThan(-1);
     expect(
-      cleared > hasInst,
-      '`clearTerminal` 仍排在 `hasInstance` 之前 —— 表单不在了就把 terminal 永久丢掉，' +
+      cleared > gone && cleared > published,
+      '`clearTerminal` 排在发布核验 / 面板已不在之前 —— 表单不在了就把 terminal 永久丢掉，' +
         '下一次渲染器水合再也捞不回这次成功的创建',
     ).toBe(true);
   });

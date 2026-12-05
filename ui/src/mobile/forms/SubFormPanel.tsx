@@ -30,7 +30,7 @@ import { useEffect, useRef, useState, type ReactElement } from 'react';
 import { useTranslation } from 'react-i18next';
 import { api } from '@/ipc';
 import type { SubscriptionConfig } from '@/contracts/types';
-import { subscriptionCreateIsCancellable } from '@/contracts/subscription-create-operation';
+import { settleSubscriptionCreateCompletion, subscriptionCreateIsCancellable } from '@/contracts/subscription-create-operation';
 import { SUBSCRIPTION_ERROR_I18N_KEY } from '@/contracts/subscription-preview';
 import { subscriptionErrorDetail } from '@/domain/subscription-error-text';
 import { resolveSubscriptionViaProxy } from '@/domain/subscription-proxy';
@@ -123,32 +123,32 @@ export function SubFormPanel({
       return;
     }
     if (snapshot.phase !== 'succeeded' || !snapshot.result) return;
-    const createdId = snapshot.result.subscription.id;
-    const partial = snapshot.result.partial === true;
+    const result = snapshot.result;
     void (async () => {
       await loadConfig(true);
-      /* 🔴 **强刷之后要问一句「真的发布到 store 了吗」**（桌面
-         `use-subscription-create-dialog-operation.ts:108-118` 逐字如此，此前这里漏了）。
+      /* 🔴 **强刷之后要问一句「真的发布到 store 了吗」**（桌面同款，此前这里漏了；现由
+         `settleSubscriptionCreateCompletion` 统一判定）。
          后端原子提交成功而这一趟 `loadConfig` 没把它发布进 store 时，若照旧关表 + 回调，
          `onAdded(createdId)` 会把 tab 切到一个 `groups` 里不存在的分组 ⇒ 空列表、零错误提示。
-         不成立就**不关表、不报成功**，理由与桌面同一条。 */
-      const published = useAppStore
-        .getState()
-        .config?.subscriptions?.some((s) => s.id === createdId);
-      if (published !== true) {
+         不成立就**不关表、不报成功**，理由与桌面同一条。
+         表单已经不在了（用户切走 / 被系统回收）⇒ **不清 terminal**：留着它，下一次渲染器
+         水合时这次成功的创建才捞得回来。 */
+      const completion = settleSubscriptionCreateCompletion({
+        result,
+        publishedSubscriptions: useAppStore.getState().config?.subscriptions,
+        hasInstance: () => hasInstance(instanceId),
+        claimAnnouncement: () => claimTerminalAnnouncement(snapshot.operationId, snapshot.revision),
+        onPublished: () => onAdded?.(result.subscription.id),
+      });
+      if (completion.status === 'unpublished') {
         console.error('[mobile-sub-form] committed subscription was not published to app store');
         setNotice({ tone: 'err', text: t('common.configLoadFail') });
         return;
       }
-      /* 表单已经不在了（用户切走 / 被系统回收）⇒ **不清 terminal**：留着它，下一次渲染器
-         水合时这次成功的创建才捞得回来。清在 `hasInstance` 之前等于把它永久丢掉（桌面
-         同一处的注释逐字写着这条）。 */
-      if (!hasInstance(instanceId)) return;
-      onAdded?.(createdId);
-      const shouldToast = claimTerminalAnnouncement(snapshot.operationId, snapshot.revision);
+      if (completion.status === 'gone') return;
       clearTerminal(snapshot.operationId);
       closeInstance(instanceId);
-      if (shouldToast) toast.success(t(partial ? 'sub.addedPartial' : 'sub.added'));
+      if (completion.toastKey) toast.success(t(completion.toastKey));
     })().catch((err: unknown) => {
       console.error('[mobile-sub-form] completion refresh failed:', err);
       setNotice({ tone: 'err', text: t('common.configLoadFail') });
@@ -611,15 +611,18 @@ export function SubCreateTaskPanel({
       return;
     }
     if (snapshot.phase !== 'succeeded' || !snapshot.result) return; // failed：原因常驻在面板里
-    const createdId = snapshot.result.subscription.id;
-    const partial = snapshot.result.partial === true;
+    const result = snapshot.result;
     setSettling(true);
     void (async () => {
       await loadConfig(true);
-      const published = useAppStore
-        .getState()
-        .config?.subscriptions?.some((sub) => sub.id === createdId);
-      if (published !== true) {
+      /* 面板已经不在了 ⇒ **不清终态**：留给下一次水合重试发布。少一条成功回执可以接受，少一次发布不行。 */
+      const completion = settleSubscriptionCreateCompletion({
+        result,
+        publishedSubscriptions: useAppStore.getState().config?.subscriptions,
+        hasInstance: () => hasInstance(instanceId),
+        claimAnnouncement: () => claimTerminalAnnouncement(operationId, snapshot.revision),
+      });
+      if (completion.status === 'unpublished') {
         console.error('[mobile-sub-create-task] committed subscription was not published to app store');
         if (hasInstance(instanceId)) {
           setSettling(false);
@@ -628,13 +631,10 @@ export function SubCreateTaskPanel({
         }
         return;
       }
-      /* 面板已经不在了 ⇒ **不清终态**：留给下一次水合重试发布（同桌面
-         `subscriptionCreatePublicationCanFinalize`）。少一条成功回执可以接受，少一次发布不行。 */
-      if (!hasInstance(instanceId)) return;
-      const shouldToast = claimTerminalAnnouncement(operationId, snapshot.revision);
+      if (completion.status === 'gone') return;
       clearTerminal(operationId);
       closeInstance(instanceId);
-      if (shouldToast) toast.success(t(partial ? 'sub.addedPartial' : 'sub.added'));
+      if (completion.toastKey) toast.success(t(completion.toastKey));
     })().catch((err: unknown) => {
       console.error('[mobile-sub-create-task] completion refresh failed:', err);
       if (hasInstance(instanceId)) {

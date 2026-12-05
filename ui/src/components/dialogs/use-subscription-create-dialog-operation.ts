@@ -2,12 +2,11 @@ import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { toast } from '@/lib/error-handler';
 import type { SubscriptionCreateInput } from '@/contracts/subscription-create-operation';
-import { subscriptionCreateIsCancellable } from '@/contracts/subscription-create-operation';
+import { settleSubscriptionCreateCompletion, subscriptionCreateIsCancellable } from '@/contracts/subscription-create-operation';
 import { subscriptionErrorDetail } from '@/domain/subscription-error-text';
 import { useAppStore } from '@/store/app-store';
 import { useSubscriptionCreateOperationStore } from '@/store/subscription-create-operation-store';
 import { useDialogStore } from './dialog-store';
-import { subscriptionCreateSuccessToastKey } from './SubscriptionCreateTaskDialog';
 import {
   clearSubscriptionCreateOperationIdAfterTerminal,
   retainSubscriptionCreateOperationIdAfterStartError,
@@ -105,10 +104,16 @@ export function useSubscriptionCreateDialogOperation({
     if (activeOperation.phase !== 'succeeded' || !activeOperation.result) return;
     void (async () => {
       await loadConfig(true);
-      const published = useAppStore.getState().config?.subscriptions?.some(
-        (subscription) => subscription.id === activeOperation.result!.subscription.id,
-      );
-      if (!published) {
+      // A vanished form must leave the terminal available to the next renderer hydrate. Marking
+      // handled before this point would make a successful backend commit invisible forever.
+      const completion = settleSubscriptionCreateCompletion({
+        result: activeOperation.result!,
+        publishedSubscriptions: useAppStore.getState().config?.subscriptions,
+        hasInstance: () => hasInstance(instanceId),
+        claimAnnouncement: () => claimTerminalAnnouncement(activeOperation.operationId, activeOperation.revision),
+        onPublished: () => onAdded?.(activeOperation.result!.subscription.id),
+      });
+      if (completion.status === 'unpublished') {
         // Do not close or toast success after a force-load that did not actually publish this
         // atomic commit. Keeping the tracked terminal enables a later renderer recovery retry.
         console.error('[subscription-create] committed subscription was not published to app store');
@@ -116,14 +121,10 @@ export function useSubscriptionCreateDialogOperation({
         setCompletionFailed(true);
         return;
       }
-      // A vanished form must leave the terminal available to the next renderer hydrate. Marking
-      // handled before this point would make a successful backend commit invisible forever.
-      if (!hasInstance(instanceId)) return;
-      onAdded?.(activeOperation.result!.subscription.id);
-      const shouldToast = claimTerminalAnnouncement(activeOperation.operationId, activeOperation.revision);
+      if (completion.status === 'gone') return;
       clearTerminal(activeOperation.operationId);
       closeInstance(instanceId);
-      if (shouldToast) toast.success(t(subscriptionCreateSuccessToastKey(activeOperation.result!.partial)));
+      if (completion.toastKey) toast.success(t(completion.toastKey));
     })().catch((error) => {
       console.error('[subscription-create] completion refresh failed:', error);
       setCompletionFailed(true);
