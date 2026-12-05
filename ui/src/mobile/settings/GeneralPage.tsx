@@ -74,7 +74,7 @@ import {
   SettingsRow,
 } from './SettingsChrome';
 import { hasVpnSettingsBridge, openSystemVpnSettings } from './system-settings-bridge';
-import { failureText, writeFailureText } from './write-feedback';
+import { writeFailureText } from './write-feedback';
 import {
   errorCode,
   lockPrivacyNow,
@@ -103,11 +103,7 @@ export function GeneralPage({ config, update, commit }: MobileSettingsPageProps)
   const [autoStart, setAutoStart] = useState<boolean | null>(null);
   useEffect(() => {
     if (isIOS) return;
-    commit('auto-start', autoStartApi.getStatus().then(setAutoStart), (err) =>
-      failureText(t, err, {
-        withReason: 'mobileSettings.general.autoStartReadFailedWithReason',
-        plain: 'mobileSettings.general.autoStartReadFailed',
-      }),
+    commit('auto-start', autoStartApi.getStatus().then(setAutoStart), () => t('mobileSettings.general.autoStartReadFailed'),
     );
   }, [commit, t, isIOS]);
 

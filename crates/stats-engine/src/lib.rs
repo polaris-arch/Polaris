@@ -47,8 +47,8 @@ pub use diagnostic::{
     RESTART_COOLDOWN_MS as DIAG_RESTART_COOLDOWN_MS,
 };
 pub use diagnostic_report::{
-    assemble_diagnostic_report, build_diagnostic_report, AppSection, DiagnosticReportInput,
-    DiagnosticReportSource, RuntimeSection,
+    assemble_diagnostic_report, assemble_diagnostic_report_in, build_diagnostic_report, AppSection,
+    DiagnosticLanguage, DiagnosticReportInput, DiagnosticReportSource, RuntimeSection,
 };
 pub use emit_gate::EmitGate;
 pub use redact::{

@@ -17,6 +17,7 @@ import type { UseConfigResult } from './use-config';
  */
 
 import { useEffect, useMemo, useState } from 'react';
+import type { TFunction } from 'i18next';
 import { useTranslation } from 'react-i18next';
 
 import type { UserConfig, TunModeConfig, UdpNatType } from '@/contracts/types';
@@ -39,7 +40,7 @@ import {
 } from './Primitives';
 import { api } from '@/ipc';
 import { useAppStore } from '@/store/app-store';
-import type { TunExclusionPreview } from '@/contracts/tun-exclusion-preview';
+import type { TunExclusionNote, TunExclusionPreview } from '@/contracts/tun-exclusion-preview';
 import type { TunnelConflictReport } from '@/contracts/tunnel-conflict-report';
 import type { MeshRouteReport } from '@/contracts/mesh-route-report';
 import { TunnelConflictBlock } from './TunnelConflictBlock';
@@ -87,8 +88,37 @@ export function tunPreviewIdentity(config: UserConfig, observationKey: string, g
   return JSON.stringify([savedBuilderInput, observationKey, generation]);
 }
 
+function ignoredLinuxCount(note: TunExclusionNote): number | undefined {
+  return note.exclusion?.reason === 'linuxIgnoredInbound'
+    ? note.exclusion.count
+    : note.linuxIgnoredInboundCount;
+}
+
+function describeExclusion(note: TunExclusionNote, t: TFunction, language: string): string {
+  const ignored = ignoredLinuxCount(note);
+  if (ignored !== undefined) {
+    return `${t('settings.tun.inboundLinuxNote')} ${t('settings.tun.inboundLinuxIgnoredCount', { n: ignored })}`;
+  }
+  const detail = note.exclusion;
+  if (detail) {
+    const n = new Intl.NumberFormat(language).format(detail.count);
+    // CIDRs are always LTR, including when embedded in a Persian sentence.
+    const cidrs = new Intl.ListFormat(language).format(detail.cidrs.map(cidr => `\u2066${cidr}\u2069`));
+    switch (detail.reason) {
+      case 'inboundLoopback': return t('settings.tun.previewInboundLoopback', { n, cidrs });
+      case 'invalidInbound': return t('settings.tun.previewInvalidInbound', { n });
+      case 'meshOverlap': return t('settings.tun.previewMeshOverlap', { n, cidrs });
+      case 'macLanOverlap': return t('settings.tun.previewMacLanOverlap', { n, cidrs });
+      case 'customRuleOverlap': return t('settings.tun.previewCustomRuleOverlap', { n, cidrs });
+      case 'invalidLanBypass': return t('settings.tun.previewInvalidLanBypass', { n });
+      case 'lanBypassLoopback': return t('settings.tun.previewLanBypassLoopback', { n, cidrs });
+    }
+  }
+  return t('settings.tun.previewUnknownNotice');
+}
+
 export default function SettingsTun({ config, update }: SettingsTunProps) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const navigate = useNavStore((s) => s.navigate);
   // 排除网段清单与「网络」页旁路清单同源于 bypassLANList，故同受 bypassLAN 总开关管辖（见下方块注释）。
   const bypassLan = bypassLanState(config);
@@ -234,7 +264,7 @@ export default function SettingsTun({ config, update }: SettingsTunProps) {
   // 让用户填一份永不生效的清单，比少显示一个块糟得多（同 RuleDialog 的取向）。
   const platform = shellPlatformFromDataOs();
   const previewExplainsLinuxInboundExclusion = platform === 'lin' && preview?.tunActive
-    && preview.notes.some((note) => note.linuxIgnoredInboundCount !== undefined);
+    && preview.notes.some((note) => ignoredLinuxCount(note) !== undefined);
   const showsLanGateway = isTun && (platform === 'lin' || platform === 'mac');
   const neighborDomains = tun.neighborDomains ?? [];
   const macFilterList = tun.macFilterList ?? [];
@@ -515,9 +545,7 @@ export default function SettingsTun({ config, update }: SettingsTunProps) {
           <div className="plat-warn" style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
             {preview.notes.map((note, i) => (
               <span key={`${note.level}-${i}`}>
-                {note.linuxIgnoredInboundCount === undefined
-                  ? note.message
-                  : `${t('settings.tun.inboundLinuxNote')} ${t('settings.tun.inboundLinuxIgnoredCount', { n: note.linuxIgnoredInboundCount })}`}
+                {describeExclusion(note, t, i18n.resolvedLanguage ?? i18n.language)}
               </span>
             ))}
           </div>

@@ -71,13 +71,7 @@ export function writeErrorsFromProxyStatus(
   return errors;
 }
 
-/**
- * 失败原因取文。
- *
- * 只取**第一行**并截断：后端经 `ipc-client` 抛上来的 message 通常是一句人话，但也可能带多行细节
- * 或调用栈 —— 那些是开发者信息，不该出现在用户界面上。取不到人话就只说「操作失败」：
- * **宁可少说，不许编一个原因**。
- */
+/** Localized inline guidance from stable codes; raw error text is diagnostic only. */
 export function writeFailureText(t: TFunction, err: unknown): string {
   if (typeof err === 'object' && err !== null && 'code' in err && typeof err.code === 'string') {
     const reason = proxyErrorReason({ errorCode: err.code }, (key) => t(key));
@@ -87,11 +81,7 @@ export function writeFailureText(t: TFunction, err: unknown): string {
     if (err.code === 'configurationPending' || err.code === 'unsavedConfiguration') return t('prerequisite.saveConfiguration');
     return t('errors.operationFailed');
   }
-  const raw = err instanceof Error ? err.message : typeof err === 'string' ? err : '';
-  const reason = raw.split('\n')[0].trim().slice(0, 120);
-  return reason.length > 0
-    ? t('mobileHome.actionFailedWithReason', { reason })
-    : t('mobileHome.actionFailed');
+  return t('mobileHome.actionFailed');
 }
 
 export function iosVpnProfileRemovalFailure(t: TFunction, error: unknown): string {

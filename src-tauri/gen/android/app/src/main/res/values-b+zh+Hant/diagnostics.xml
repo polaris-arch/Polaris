@@ -1,0 +1,21 @@
+<resources>
+    <string name="android_diagnostic_android">Android %1$s / SDK %2$d</string>
+    <string name="android_diagnostic_device">裝置：%1$s %2$s；ABI：%3$s</string>
+    <string name="android_diagnostic_app">應用程式：%1$s（%2$d），偵錯版本</string>
+    <string name="android_diagnostic_webview">WebView：%1$s</string>
+    <string name="android_diagnostic_unknown">未知</string>
+    <string name="android_diagnostic_probe_heading">通訊端繫結探測（框架層，不傳送遠端流量）：</string>
+    <string name="android_diagnostic_probe_unavailable">無法取得通訊端繫結探測結果。</string>
+    <string name="android_diagnostic_exits_heading">近期程序結束記錄（Unix 時間，毫秒）：</string>
+    <string name="android_diagnostic_no_exits">（沒有保留的結束記錄）</string>
+    <string name="android_diagnostic_exit_reasons">原因：2=收到訊號，3=記憶體不足，4=Java 當機，5=原生程式當機，6=應用程式無回應，10=使用者要求。</string>
+    <string name="android_diagnostic_exit_unavailable">無法取得結束記錄：%1$s</string>
+    <string name="android_diagnostic_requires_android_11">（需要 Android 11 或更新版本）</string>
+    <string name="android_diagnostic_exception_heading">上次記錄的 Java 例外：</string>
+    <string name="android_diagnostic_logcat_heading">應用程式 UID 的近期 logcat 記錄（main/system/crash，最多 600 筆）：</string>
+    <string name="android_diagnostic_logcat_timeout">（logcat 逾時，以下為部分輸出）</string>
+    <string name="android_diagnostic_logcat_unavailable">（目前裝置無法取得 logcat）</string>
+    <string name="android_diagnostic_logcat_error">無法取得 logcat：%1$s</string>
+    <string name="android_diagnostic_unavailable">（無法取得）</string>
+    <string name="android_diagnostic_tombstone_hint">未包含原生 tombstone 檔案。請使用 ADB 取得完整的原生堆疊。</string>
+</resources>

@@ -27,7 +27,7 @@ import type { AppVersionInfo } from '@/contracts/types/update';
 import { systemApi, versionApi } from '@/ipc/api-client';
 import { SettingsGroup, SettingsRow } from './SettingsChrome';
 import { usesAppleAppUpdates } from './app-update-check';
-import { failureText, type CommitWrite } from './write-feedback';
+import { type CommitWrite } from './write-feedback';
 
 /** 仓库根的 LICENSE（MIT，Polaris 本体源码）与 NOTICE（第三方组件 + 按平台的分发条款）。 */
 const LICENSE_URL = 'https://github.com/polaris-arch/Polaris/blob/main/LICENSE';
@@ -71,11 +71,7 @@ function ExternalRow({
           type="button"
           data-external={id}
           onClick={() => {
-            commit(id, systemApi.openExternal(url), (err) =>
-              failureText(t, err, {
-                withReason: 'mobileSettings.about.openLinkFailedWithReason',
-                plain: 'mobileSettings.about.openLinkFailed',
-              }),
+            commit(id, systemApi.openExternal(url), () => t('mobileSettings.about.openLinkFailed'),
             );
           }}
           style={{

@@ -69,6 +69,24 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile backup feedbac
     origin = readyOrigin;
   });
 
+  it('localizes a stable backup error without showing the backend diagnostic', async () => {
+    const page = await browser.newPage({ viewport: { width: 390, height: 740 } });
+    try {
+      await page.goto(origin + '/__backup-restore');
+      const button = page.getByRole('button', { name: '导出所选' });
+      await button.waitFor();
+      await page.evaluate(() => {
+        (window as any).__backupRestoreTest.exportResult = {
+          success: false, errorCode: 'writeFailed', message: 'private filesystem path',
+        };
+      });
+      await button.click();
+      const failure = page.locator('[data-write-error="backup-actions"]');
+      await failure.waitFor();
+      expect(await failure.textContent()).toBe('无法写入备份文件');
+    } finally { await page.close(); }
+  });
+
   it('shows export success briefly at the bottom and stays silent when the system picker is canceled', async () => {
     const page = await browser.newPage({ viewport: { width: 920, height: 740 } });
     try {

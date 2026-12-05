@@ -1161,6 +1161,14 @@
       "inboundExcludeHint": "排除生效后，本机发往这些网段的流量绕过 TUN，包括对这些网段内设备的回复。",
       "inboundLinuxNote": "Linux 会保存此设置，但不会应用。服务端回包由内核策略路由处理。",
       "inboundLinuxIgnoredCount": "已忽略 {{n}} 条声明网段。",
+      "previewInboundLoopback": "已跳过 {{n}} 条回环网段。回环流量不进入 VPN：{{cidrs}}。",
+      "previewInvalidInbound": "连入来源排除已跳过 {{n}} 条网段。请使用有效的 CIDR，避免使用 0.0.0.0/0 等全量网段。",
+      "previewMeshOverlap": "连入来源排除已跳过 {{n}} 条网段，与生效的 WireGuard 或 Tailscale 路由重叠：{{cidrs}}。",
+      "previewMacLanOverlap": "连入来源排除已跳过 {{n}} 条网段，与 macOS 本机物理局域网重叠：{{cidrs}}。",
+      "previewCustomRuleOverlap": "这 {{n}} 条网段的排除优先于自定义代理或拦截规则：{{cidrs}}。",
+      "previewInvalidLanBypass": "绕过局域网已跳过 {{n}} 条网段。请使用有效的 CIDR，避免使用 0.0.0.0/0 或 ::/0 等全量网段。",
+      "previewLanBypassLoopback": "绕过局域网已略过 {{n}} 条回环网段：{{cidrs}}。",
+      "previewUnknownNotice": "另有 TUN 排除提示，详情见诊断日志。",
       "addSuffix": "添加后缀",
       "addMac": "添加 MAC",
       "mtuDesc": "留空即自动，使用推荐值。仅在需要手动调优时填写。",
@@ -2187,7 +2195,7 @@
     "meshTunnelRequired": "请补全当前接入方式的必填认证字段",
     "meshTunnelJsonInvalid": "扩展配置必须是合法的 JSON 对象",
     "codecError": {
-      "customJsonInvalid": "自定义协议 JSON 格式错误：{{detail}}",
+      "customJsonInvalid": "自定义协议 JSON 格式错误",
       "customJsonObject": "自定义协议 JSON 必须是对象",
       "customJsonTypeRequired": "自定义协议 JSON 缺少必填的 \"type\" 字段",
       "certPinInvalid": "证书固定值无效：{{detail}}（需为 SHA-256 摘要的十六进制或 Base64）",
@@ -3041,7 +3049,6 @@
     "checkedMinutesAgo": "{{n}} 分钟前检测",
     "checkedHoursAgo": "{{n}} 小时前检测",
     "actionFailed": "操作失败",
-    "actionFailedWithReason": "操作失败：{{reason}}",
     "ruleHitsViewAll": "查看全部（{{count}}）",
     "ruleHitsAll": "全部规则命中"
   },
@@ -3117,13 +3124,11 @@
     "appRoutingMatchNoteIos": "iOS 应用分流按已知域名或 IP 匹配，需对应规则资源在位；不能按应用身份或 Android 包名识别，也不将应用排除出系统 VPN。"
   },
   "mobileSettings": {
-    "saveFailedWithReason": "保存失败：{{reason}}",
     "back": "返回",
     "general": {
       "autoStartTitle": "开机自动连接",
       "autoStartDesc": "设备重启后，恢复上次未手动断开的连接；需已授予 VPN 权限。",
       "autoStartReadFailed": "读不到开机自动连接开关的当前状态。",
-      "autoStartReadFailedWithReason": "读不到开机自动连接开关的当前状态：{{reason}}",
       "bootConnectTitle": "始终开启的 VPN（系统设置）",
       "bootConnectDesc": "由系统在开机或断线后恢复 VPN，也可阻止未通过 VPN 的流量。",
       "bootConnectPath": "系统设置 → 网络和互联网 → VPN → Polaris → 始终开启的 VPN",
@@ -3170,9 +3175,7 @@
       "checkAction": "检查更新",
       "checking": "正在检查…",
       "openReleases": "打开发布页",
-      "checkFailed": "检查更新失败：{{reason}}",
       "checkFailedPlain": "检查更新失败。",
-      "skipFailed": "跳过此版本失败：{{reason}}",
       "skipFailedPlain": "跳过此版本失败",
       "downloadingPercent": "正在下载更新包… {{percent}}%",
       "downloadReady": "更新包已下载，点「安装」交给系统安装器。",
@@ -3188,14 +3191,11 @@
     },
     "backup": {
       "pickerNote": "导出走系统的文件保存器，导入走系统的文件选择器；两侧都直接读写你在系统面板里选中的那个文件。",
-      "exportFailedWithReason": "导出失败：{{reason}}",
-      "importFailedWithReason": "恢复失败：{{reason}}",
       "importDone": "备份已恢复",
       "systemBackupGroup": "系统备份",
       "systemBackupTitle": "允许系统备份应用数据",
       "systemBackupDesc": "默认关闭。打开后，Android 会把 Polaris 的应用数据（包括节点凭据和订阅）备份到你的 Google 账号，换机迁移时也会一并带到新设备。Google 云备份仅在 Android 9 及以上、且设备设置了锁屏（PIN、图案或密码）时才端到端加密。在新设备上恢复后，此开关仍为关闭，需要重新打开。上面的导出不受此开关影响。",
-      "systemBackupReadFailed": "读不到系统备份开关的当前状态。",
-      "systemBackupReadFailedWithReason": "读不到系统备份开关的当前状态：{{reason}}"
+      "systemBackupReadFailed": "读不到系统备份开关的当前状态。"
     },
     "about": {
       "licenseBlock": "许可",
@@ -3204,8 +3204,7 @@
       "licenseArtifact": "本产物许可",
       "licenseArtifactValue": "GPLv3 —— Android 上内核以 libbox 形态载入应用进程、不是独立子进程，故整份产物按 GPLv3 分发。",
       "uninstallNote": "卸载请经系统的应用管理进行；卸载会一并移除本应用的全部数据。",
-      "openLinkFailed": "打开链接失败",
-      "openLinkFailedWithReason": "打开链接失败：{{reason}}"
+      "openLinkFailed": "打开链接失败"
     }
   },
   "mobileActions": {

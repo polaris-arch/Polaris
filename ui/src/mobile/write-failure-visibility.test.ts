@@ -810,7 +810,7 @@ describe('③ 机制自身有牙：失败真的送进了用户看得见的通道
     }, t);
     await runWrite('connect', () => Promise.reject(new Error('boom')));
     expect(Object.keys(errors), '写失败后错误表仍是空的 —— catch 里什么都没做').toEqual(['connect']);
-    expect(errors.connect).toContain('boom');
+    expect(errors.connect).toBe('mobileHome.actionFailed');
     await runWrite('connect', () => Promise.resolve(undefined));
     expect(errors, '写成功没有清掉上一次的错误（修好的失败会永久挂在控件下面）').toEqual({});
   });
@@ -825,7 +825,7 @@ describe('③ 机制自身有牙：失败真的送进了用户看得见的通道
     commit('theme', Promise.reject(new Error('nope')));
     await new Promise((r) => setTimeout(r, 0));
     expect(Object.keys(errors), '写失败后错误表仍是空的 —— 拒绝腿什么都没做').toEqual(['theme']);
-    expect(errors.theme).toContain('nope');
+    expect(errors.theme).toBe('common.saveFailed');
     commit('theme', Promise.resolve());
     await new Promise((r) => setTimeout(r, 0));
     expect(errors, '写成功没有清掉上一次的错误').toEqual({});

@@ -70,6 +70,11 @@ class TailscaleStoreArgs {
 }
 
 @InvokeArg
+class DebugDiagnosticsArgs {
+    var languageTag: String? = null
+}
+
+@InvokeArg
 class DebugReportArgs {
     lateinit var report: String
 }
@@ -491,8 +496,9 @@ class PolarisVpnPlugin(private val activity: Activity) : Plugin(activity) {
     @Command
     fun collectDebugDiagnostics(invoke: Invoke) {
         if (!BuildConfig.DEBUG) { invoke.reject("Debug reports are disabled"); return }
+        val args = invoke.parseArgs(DebugDiagnosticsArgs::class.java)
         Thread {
-            runCatching { DebugDiagnostics.collect(activity.applicationContext) }
+            runCatching { DebugDiagnostics.collect(activity.applicationContext, args.languageTag) }
                 .onSuccess { invoke.resolve(JSObject().put("text", it)) }
                 .onFailure { invoke.reject("Could not collect Android diagnostics") }
         }.start()

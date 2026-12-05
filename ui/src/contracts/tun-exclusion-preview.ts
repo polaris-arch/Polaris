@@ -6,11 +6,27 @@
  * 而两张表在界面上长得一样。与其补几条会与代码漂移的平台文案，不如把内核实际吃到的那一份读回来。
  */
 
-/** 生成期诊断（静默剔除的四类原因、Linux 恒忽略那条都在这里）。 */
+export type TunExclusionReason =
+  | 'linuxIgnoredInbound'
+  | 'inboundLoopback'
+  | 'invalidInbound'
+  | 'meshOverlap'
+  | 'macLanOverlap'
+  | 'customRuleOverlap'
+  | 'invalidLanBypass'
+  | 'lanBypassLoopback';
+
+/** 生成期诊断；显示按结构化字段本地化。 */
 export interface TunExclusionNote {
   /** `warn` / `info` / … —— 前端按它选样式，不解析文案。 */
   level: string;
+  /** Raw builder log, not UI copy. */
   message: string;
+  exclusion?: {
+    reason: TunExclusionReason;
+    count: number;
+    cidrs: string[];
+  };
   /** Count from the Linux builder's ignored inbound exclusions warning. */
   linuxIgnoredInboundCount?: number;
 }

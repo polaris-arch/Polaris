@@ -738,3 +738,34 @@ fn assembly_redacts_greek_final_sigma_variants_in_both_directions() {
 }
 
 mod runtime_identity_regressions;
+
+#[test]
+fn localized_report_changes_annotations_without_rewriting_log_lines() {
+    let raw = "raw output: 連線已關閉; connection reset; 连接已断开";
+    let source = DiagnosticReportSource {
+        app_log_tail: raw.into(),
+        ..Default::default()
+    };
+    for (locale, heading, empty) in [
+        (
+            DiagnosticLanguage::SimplifiedChinese,
+            "Polaris 诊断报告",
+            "(空)",
+        ),
+        (
+            DiagnosticLanguage::TraditionalChinese,
+            "Polaris 診斷報告",
+            "(空)",
+        ),
+        (
+            DiagnosticLanguage::English,
+            "Polaris Diagnostic Report",
+            "(empty)",
+        ),
+    ] {
+        let report = assemble_diagnostic_report_in(&source, locale);
+        assert!(report.contains(heading));
+        assert!(report.contains(empty));
+        assert!(report.contains(raw));
+    }
+}

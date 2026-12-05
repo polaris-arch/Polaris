@@ -1133,7 +1133,13 @@ fn wifi_scene_permission_error(error: BridgeCallError) -> String {
 }
 
 #[cfg(all(target_os = "android", debug_assertions))]
-pub(crate) async fn collect_debug_diagnostics() -> Result<String, String> {
+pub(crate) async fn collect_debug_diagnostics(language_tag: &str) -> Result<String, String> {
+    #[derive(serde::Serialize)]
+    #[serde(rename_all = "camelCase")]
+    struct DiagnosticRequest {
+        language_tag: String,
+    }
+
     #[derive(serde::Deserialize)]
     struct Diagnostics {
         text: String,
@@ -1142,7 +1148,9 @@ pub(crate) async fn collect_debug_diagnostics() -> Result<String, String> {
     match call_with_budget::<Diagnostics, _>(
         plugin,
         "collectDebugDiagnostics",
-        (),
+        DiagnosticRequest {
+            language_tag: language_tag.to_owned(),
+        },
         Duration::from_secs(10),
         None,
     )

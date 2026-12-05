@@ -25,6 +25,6 @@ describe('mobile write feedback session ownership', () => {
     const pending = run('rule-add', () => op, () => false);
     reject(new Error('failed')); await pending;
     expect(state).toEqual({});
-    expect(errors).toHaveBeenCalledWith('mobileHome.actionFailedWithReason');
+    expect(errors).toHaveBeenCalledWith('mobileHome.actionFailed');
   });
 });

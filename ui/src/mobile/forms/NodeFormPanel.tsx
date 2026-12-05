@@ -477,7 +477,7 @@ export function NodeFormPanel({
       if (codecGroup !== null) revealGroup(codecGroup);
       const detail =
         e instanceof ProtoCodecError
-          ? t(`node.codecError.${e.code}`, { detail: e.detail ?? '' })
+          ? t(`node.codecError.${e.code}`, e.code === 'customJsonInvalid' ? {} : { detail: e.detail ?? '' })
           : e instanceof IpcError
             ? t('errors.operationFailed')
             : t('errors.operationFailed');

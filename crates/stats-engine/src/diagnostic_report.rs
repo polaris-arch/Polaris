@@ -27,6 +27,37 @@ use serde_json::Value;
 use crate::diagnostic::DiagnosticCounters;
 use crate::redact::{redact_identifiers, NodeIdentifier};
 
+/// Languages for report-generated annotations, separate from original log content.
+#[derive(Clone, Copy)]
+pub enum DiagnosticLanguage {
+    SimplifiedChinese,
+    TraditionalChinese,
+    English,
+}
+
+impl DiagnosticLanguage {
+    pub fn pick<'a>(self, simplified: &'a str, traditional: &'a str, english: &'a str) -> &'a str {
+        match self {
+            Self::SimplifiedChinese => simplified,
+            Self::TraditionalChinese => traditional,
+            Self::English => english,
+        }
+    }
+
+    /// Report language passed to native diagnostic producers.
+    pub const fn language_tag(self) -> &'static str {
+        match self {
+            Self::SimplifiedChinese => "zh-Hans",
+            Self::TraditionalChinese => "zh-Hant",
+            Self::English => "en-US",
+        }
+    }
+
+    pub fn empty(self) -> &'static str {
+        self.pick("(空)", "(空)", "(empty)")
+    }
+}
+
 /// 环境快照段。
 #[derive(Debug, Clone, Default)]
 pub struct AppSection {
@@ -87,8 +118,17 @@ pub struct DiagnosticReportInput {
 ///
 /// **防内容提前闭合代码块**：日志 / 节点名 / 订阅名都是**机场可控**的外部输入，含 ``` 会截断代码块、
 /// 把后续报告内容甩到围栏外（结构破坏 = 阅读者可能看不到关键段，也给注入留面）。
+#[cfg(test)]
 fn fence(lang: &str, body: &str) -> String {
-    let safe = if body.is_empty() { "(空)" } else { body };
+    report_fence(lang, body, DiagnosticLanguage::SimplifiedChinese)
+}
+
+fn report_fence(lang: &str, body: &str, locale: DiagnosticLanguage) -> String {
+    let safe = if body.is_empty() {
+        locale.empty()
+    } else {
+        body
+    };
     let mut max_run = 0usize;
     let mut cur = 0usize;
     for ch in safe.chars() {
@@ -108,91 +148,209 @@ fn fence(lang: &str, body: &str) -> String {
 /// 构建诊断报告 Markdown（纯字符串拼装，可单测）。上游 `buildDiagnosticReport`。
 #[must_use]
 pub fn build_diagnostic_report(input: &DiagnosticReportInput) -> String {
+    build_diagnostic_report_in(input, DiagnosticLanguage::SimplifiedChinese)
+}
+
+fn build_diagnostic_report_in(input: &DiagnosticReportInput, locale: DiagnosticLanguage) -> String {
     let app = &input.app;
     let rt = &input.runtime;
     let mut lines: Vec<String> = vec![
-        "# Polaris 诊断报告".into(),
+        locale.pick("# Polaris 诊断报告", "# Polaris 診斷報告", "# Polaris Diagnostic Report").into(),
         String::new(),
-        "> 本报告用于排障，可附到 GitHub issue。**密钥与节点身份已脱敏**（uuid/密码/私钥/订阅 token 已打码；\
+        locale.pick(
+            "> 本报告用于排障，可附到 GitHub issue。**密钥与节点身份已脱敏**（uuid/密码/私钥/订阅 token 已打码；\
 节点域名/IP/SNI/节点名已替换为 `<domain-N>`/`<ip-N>`/`<node-N>` 占位符）。\
-日志明细可能仍含访问过的**其它**域名/IP——介意可自行删减后再上传。"
-            .into(),
+日志明细可能仍含访问过的**其它**域名/IP——介意可自行删减后再上传。",
+            "> 本報告用於排查問題，可附在 GitHub issue。**金鑰與節點身分已遮罩**（UUID、密碼、私鑰、訂閱權杖已隱藏；節點網域、IP、SNI 和名稱以佔位符取代）。日誌仍可能含有其他網域或 IP，請先檢查再分享。",
+            "> This report can be attached to a GitHub issue. **Credentials and node identities are redacted** (UUIDs, passwords, private keys and subscription tokens are masked; node domains, IPs, SNI and names are replaced by placeholders). Logs can still include other visited domains or IPs. Review before sharing.",
+        ).into(),
         String::new(),
     ];
     if let Some(hint) = &input.hint {
-        lines.push(format!("> 提示：{hint}"));
+        lines.push(format!(
+            "> {}{hint}",
+            locale.pick("提示：", "提示：", "Tip: ")
+        ));
         lines.push(String::new());
     }
 
-    lines.push("## 环境".into());
-    lines.push(String::new());
-    lines.push(format!("- 生成时间：{}", input.generated_at));
-    lines.push(format!("- Polaris 版本：{}", app.polaris_version));
-    lines.push(format!("- 内核版本：{}", app.core_version));
-    lines.push(format!("- 系统：{}", app.os));
-    lines.push(String::new());
-
-    lines.push("## 运行态".into());
+    lines.push(locale.pick("## 环境", "## 環境", "## Environment").into());
     lines.push(String::new());
     lines.push(format!(
-        "- 代理模式：{} / {}",
-        rt.proxy_mode, rt.proxy_mode_type
+        "- {}{}",
+        locale.pick("生成时间：", "產生時間：", "Generated at: "),
+        input.generated_at
     ));
-    lines.push(format!("- 代理运行中：{}", zh_bool(rt.proxy_running)));
+    lines.push(format!(
+        "- {}{}",
+        locale.pick("Polaris 版本：", "Polaris 版本：", "Polaris version: "),
+        app.polaris_version
+    ));
+    lines.push(format!(
+        "- {}{}",
+        locale.pick("内核版本：", "核心版本：", "Core version: "),
+        app.core_version
+    ));
+    lines.push(format!(
+        "- {}{}",
+        locale.pick("系统：", "系統：", "System: "),
+        app.os
+    ));
+    lines.push(String::new());
+
+    lines.push(locale.pick("## 运行态", "## 執行狀態", "## Runtime").into());
+    lines.push(String::new());
+    lines.push(format!(
+        "- {}{} / {}",
+        locale.pick("代理模式：", "代理模式：", "Proxy mode: "),
+        rt.proxy_mode,
+        rt.proxy_mode_type
+    ));
+    lines.push(format!(
+        "- {}{}",
+        locale.pick("代理运行中：", "代理執行中：", "Proxy running: "),
+        report_bool(rt.proxy_running, locale)
+    ));
     if let Some(v) = rt.started_via_helper {
-        lines.push(format!("- 经提权 helper 启动：{}", zh_bool(v)));
+        lines.push(format!(
+            "- {}{}",
+            locale.pick(
+                "经提权 helper 启动：",
+                "經提權助手啟動：",
+                "Started via elevated helper: "
+            ),
+            report_bool(v, locale)
+        ));
     }
     if let Some(v) = &rt.helper_status {
-        lines.push(format!("- Helper 状态：{v}"));
+        lines.push(format!(
+            "- {}{v}",
+            locale.pick("Helper 状态：", "助手狀態：", "Helper status: ")
+        ));
     }
     if let Some(v) = &rt.system_proxy {
-        lines.push(format!("- 系统代理实际值：{v}"));
+        lines.push(format!(
+            "- {}{v}",
+            locale.pick(
+                "系统代理实际值：",
+                "系統代理實際值：",
+                "Effective system proxy: "
+            )
+        ));
     }
     if let Some(v) = &rt.effective_dns {
-        lines.push(format!("- 生效系统 DNS：{v}"));
+        lines.push(format!(
+            "- {}{v}",
+            locale.pick(
+                "生效系统 DNS：",
+                "生效的系統 DNS：",
+                "Effective system DNS: "
+            )
+        ));
     }
     if let Some(v) = &rt.node_domain_resolver {
-        lines.push(format!("- 节点域名解析档位：{v}"));
+        lines.push(format!(
+            "- {}{v}",
+            locale.pick(
+                "节点域名解析档位：",
+                "節點網域解析模式：",
+                "Node DNS resolution mode: "
+            )
+        ));
     }
-    lines.push(format!("- 日志级别：{}", rt.log_level));
+    lines.push(format!(
+        "- {}{}",
+        locale.pick("日志级别：", "日誌層級：", "Log level: "),
+        rt.log_level
+    ));
     // 两轴分开呈现（维度7 #11）：「争用下起得慢但已自愈」≠「核崩溃自动重启」，混为一谈会误报核崩。
     if rt.counters.last_start_ready_retries > 0 {
-        lines.push(format!(
-            "- 最近一次起核经 {} 次就绪重试才成功（起核慢，多因 Windows 重启争用下 wintun 适配器未及时释放；非核崩溃）",
-            rt.counters.last_start_ready_retries
-        ));
+        lines.push(locale.pick("- 最近一次起核经 {n} 次就绪重试才成功（起核慢，多因 Windows 重启争用下 wintun 适配器未及时释放；非核崩溃）", "- 最近一次啟動核心經過 {n} 次就緒重試才成功（啟動較慢，不代表核心當機）", "- Last core startup succeeded after {n} readiness retries (slow startup, not a core crash).").replace("{n}", &rt.counters.last_start_ready_retries.to_string()));
     }
     if rt.counters.restart_count > 0 {
-        lines.push(format!(
-            "- 核崩溃自动重启：{} 次（冷却窗口内）",
-            rt.counters.restart_count
-        ));
+        lines.push(
+            locale
+                .pick(
+                    "- 核崩溃自动重启：{n} 次（冷却窗口内）",
+                    "- 核心當機後自動重新啟動：{n} 次（冷卻期間）",
+                    "- Automatic restarts after a core crash: {n} (within the cooldown window).",
+                )
+                .replace("{n}", &rt.counters.restart_count.to_string()),
+        );
     }
     lines.push(String::new());
 
-    lines.push("## 生成的 sing-box 配置（脱敏）".into());
+    lines.push(
+        locale
+            .pick(
+                "## 生成的 sing-box 配置（脱敏）",
+                "## 產生的 sing-box 設定（已遮罩）",
+                "## Generated sing-box configuration (redacted)",
+            )
+            .into(),
+    );
     lines.push(String::new());
-    lines.push(fence("json", &pretty(&input.redacted_singbox_config)));
-    lines.push(String::new());
-
-    lines.push("## 用户配置（脱敏）".into());
-    lines.push(String::new());
-    lines.push(fence("json", &pretty(&input.redacted_user_config)));
-    lines.push(String::new());
-
-    lines.push("## app.log（近期）".into());
-    lines.push(String::new());
-    lines.push(fence("text", &input.app_log_tail));
-    lines.push(String::new());
-
-    lines.push("## singbox.log（近期）".into());
-    lines.push(String::new());
-    lines.push(fence("text", &input.singbox_log_tail));
+    lines.push(report_fence(
+        "json",
+        &pretty(&input.redacted_singbox_config, locale),
+        locale,
+    ));
     lines.push(String::new());
 
-    lines.push("## helper logs（近期）".into());
+    lines.push(
+        locale
+            .pick(
+                "## 用户配置（脱敏）",
+                "## 使用者設定（已遮罩）",
+                "## User configuration (redacted)",
+            )
+            .into(),
+    );
     lines.push(String::new());
-    lines.push(fence("text", &input.helper_log_tail));
+    lines.push(report_fence(
+        "json",
+        &pretty(&input.redacted_user_config, locale),
+        locale,
+    ));
+    lines.push(String::new());
+
+    lines.push(
+        locale
+            .pick(
+                "## app.log（近期）",
+                "## app.log（近期）",
+                "## app.log (recent)",
+            )
+            .into(),
+    );
+    lines.push(String::new());
+    lines.push(report_fence("text", &input.app_log_tail, locale));
+    lines.push(String::new());
+
+    lines.push(
+        locale
+            .pick(
+                "## singbox.log（近期）",
+                "## singbox.log（近期）",
+                "## singbox.log (recent)",
+            )
+            .into(),
+    );
+    lines.push(String::new());
+    lines.push(report_fence("text", &input.singbox_log_tail, locale));
+    lines.push(String::new());
+
+    lines.push(
+        locale
+            .pick(
+                "## helper logs（近期）",
+                "## helper 日誌（近期）",
+                "## Helper logs (recent)",
+            )
+            .into(),
+    );
+    lines.push(String::new());
+    lines.push(report_fence("text", &input.helper_log_tail, locale));
     lines.push(String::new());
 
     // 末尾在全报告（配置块 + 日志 + 运行态）统一打码节点标识符，跨段占位一致便于关联诊断。
@@ -236,6 +394,14 @@ pub struct DiagnosticReportSource {
 /// → 收集节点标识符 → 拼装 → 末尾全报告统一打码节点身份。
 #[must_use]
 pub fn assemble_diagnostic_report(src: &DiagnosticReportSource) -> String {
+    assemble_diagnostic_report_in(src, DiagnosticLanguage::SimplifiedChinese)
+}
+
+#[must_use]
+pub fn assemble_diagnostic_report_in(
+    src: &DiagnosticReportSource,
+    locale: DiagnosticLanguage,
+) -> String {
     // custom 协议的自定义密钥键：必须从 UserConfig 汇总后同时喂给两份配置的脱敏——
     // 生成配置里 customSettings 包装已被剥离，就地读不到 secretKeys（见 redact::collect_custom_secret_keys）。
     let mut extra = crate::redact::collect_custom_secret_keys(&src.user_config);
@@ -246,7 +412,7 @@ pub fn assemble_diagnostic_report(src: &DiagnosticReportSource) -> String {
         runtime: src.runtime.clone(),
         redacted_user_config: crate::redact::redact_deep(&src.user_config, &extra),
         redacted_singbox_config: if src.unverified_runtime {
-            serde_json::json!({"error": "运行配置与脱敏元数据未能核对，已省略该段"})
+            serde_json::json!({"error": locale.pick("运行配置与脱敏元数据未能核对，已省略该段", "執行設定與遮罩中繼資料無法核對，已省略這一節", "Runtime configuration omitted because its redaction metadata could not be verified.")})
         } else {
             crate::redact::redact_deep(&src.singbox_config, &extra)
         },
@@ -260,19 +426,24 @@ pub fn assemble_diagnostic_report(src: &DiagnosticReportSource) -> String {
         ),
         hint: src.hint.clone(),
     };
-    build_diagnostic_report(&input)
+    build_diagnostic_report_in(&input, locale)
 }
 
-fn zh_bool(v: bool) -> &'static str {
+fn report_bool(v: bool, locale: DiagnosticLanguage) -> &'static str {
     if v {
-        "是"
+        locale.pick("是", "是", "Yes")
     } else {
-        "否"
+        locale.pick("否", "否", "No")
     }
 }
 
-fn pretty(v: &Value) -> String {
-    serde_json::to_string_pretty(v).unwrap_or_else(|e| format!("(序列化失败: {e})"))
+fn pretty(v: &Value, locale: DiagnosticLanguage) -> String {
+    serde_json::to_string_pretty(v).unwrap_or_else(|e| {
+        format!(
+            "{} {e}",
+            locale.pick("序列化失败：", "序列化失敗：", "Serialization failed:")
+        )
+    })
 }
 
 #[cfg(test)]

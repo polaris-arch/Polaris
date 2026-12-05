@@ -1,0 +1,21 @@
+<resources>
+    <string name="android_diagnostic_android">Android %1$s / SDK %2$d</string>
+    <string name="android_diagnostic_device">Device: %1$s %2$s; ABI: %3$s</string>
+    <string name="android_diagnostic_app">App: %1$s (%2$d), debug build</string>
+    <string name="android_diagnostic_webview">WebView: %1$s</string>
+    <string name="android_diagnostic_unknown">Unknown</string>
+    <string name="android_diagnostic_probe_heading">Socket binding probe (framework layer; no remote traffic):</string>
+    <string name="android_diagnostic_probe_unavailable">Socket binding probe unavailable.</string>
+    <string name="android_diagnostic_exits_heading">Recent process exits (Unix time in milliseconds):</string>
+    <string name="android_diagnostic_no_exits">(No retained exit records)</string>
+    <string name="android_diagnostic_exit_reasons">Reasons: 2=signal, 3=low memory, 4=Java crash, 5=native crash, 6=ANR, 10=user requested.</string>
+    <string name="android_diagnostic_exit_unavailable">Exit records unavailable: %1$s</string>
+    <string name="android_diagnostic_requires_android_11">(Requires Android 11 or later)</string>
+    <string name="android_diagnostic_exception_heading">Last recorded Java exception:</string>
+    <string name="android_diagnostic_logcat_heading">Recent logcat entries for the app UID (main/system/crash, up to 600):</string>
+    <string name="android_diagnostic_logcat_timeout">(Logcat timed out; partial output follows)</string>
+    <string name="android_diagnostic_logcat_unavailable">(Logcat unavailable on this device)</string>
+    <string name="android_diagnostic_logcat_error">Logcat unavailable: %1$s</string>
+    <string name="android_diagnostic_unavailable">(Unavailable)</string>
+    <string name="android_diagnostic_tombstone_hint">The native tombstone is not included. Use ADB for a complete native backtrace.</string>
+</resources>

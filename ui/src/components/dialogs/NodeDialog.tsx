@@ -412,7 +412,7 @@ function NodeForm({ instanceId, base, serverId, servers, initialProto }: NodeFor
       const codecGroup = e instanceof ProtoCodecError && e.field ? nodeFieldGroup(proto, e.field) : null;
       if (codecGroup) revealFormGroup(codecGroup);
       const detail = e instanceof ProtoCodecError
-        ? t(`node.codecError.${e.code}`, { detail: e.detail ?? '' })
+        ? t(`node.codecError.${e.code}`, e.code === 'customJsonInvalid' ? {} : { detail: e.detail ?? '' })
         : t('errors.operationFailed');
       toast.error(t('common.saveFailed'), detail);
     } finally {

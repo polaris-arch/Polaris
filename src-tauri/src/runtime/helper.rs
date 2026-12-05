@@ -2360,23 +2360,50 @@ impl HelperRuntime {
     }
 
     /// 用户导出日志/诊断报告时读取助手近期日志（只读，仅导出时调用）。读不到时折成一行原因，不中断导出。
-    pub(crate) fn recent_logs(&self) -> String {
+    pub(crate) fn recent_logs(&self, locale: polaris_stats_engine::DiagnosticLanguage) -> String {
         if !self.supported() {
-            return "(当前平台无提权助手)".to_owned();
+            return locale
+                .pick(
+                    "(当前平台无提权助手)",
+                    "(此平台未提供提權助手)",
+                    "(No privileged helper on this platform)",
+                )
+                .to_owned();
         }
         if !self.manager().is_installed() {
-            return "(提权助手未安装)".to_owned();
+            return locale
+                .pick(
+                    "(提权助手未安装)",
+                    "(尚未安裝提權助手)",
+                    "(Privileged helper is not installed)",
+                )
+                .to_owned();
         }
         match self
             .build_client()
             .and_then(|client| client.send(&Request::HelperLogs).map_err(|e| e.to_string()))
         {
             Ok(Response::Ok(ResponseKind::HelperLogs(text))) => text,
-            Ok(Response::Err(error)) if is_unknown_command_reply(&error) => {
-                "(助手版本过旧，无法读取日志)".to_owned()
-            }
-            Ok(other) => format!("(读取助手日志失败：{})", other.to_wire_line()),
-            Err(error) => format!("(助手不可达：{error})"),
+            Ok(Response::Err(error)) if is_unknown_command_reply(&error) => locale
+                .pick(
+                    "(助手版本过旧，无法读取日志)",
+                    "(助手版本過舊，無法讀取日誌)",
+                    "(This helper version cannot provide logs)",
+                )
+                .to_owned(),
+            Ok(other) => format!(
+                "({}: {})",
+                locale.pick(
+                    "读取助手日志失败",
+                    "讀取助手日誌失敗",
+                    "Could not read helper logs"
+                ),
+                other.to_wire_line()
+            ),
+            Err(error) => format!(
+                "({}: {error})",
+                locale.pick("助手不可达", "無法連線至助手", "Helper is unreachable")
+            ),
         }
     }
 

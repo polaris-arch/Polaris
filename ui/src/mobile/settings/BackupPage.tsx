@@ -40,10 +40,25 @@ import {
 } from '@/domain/backup-categories';
 import { backupErrorText } from '@/domain/action-error-text';
 import { api } from '@/ipc';
+import type { BackupErrorCode } from '@/ipc/api-client';
+import type { TFunction } from 'i18next';
 import { toast } from '@/lib/error-handler';
 import { closeMobileForm, openMobileForm, useMobileFormStore } from '../forms/form-store';
 import { MobileButton, MobileSwitch, SettingsGroup, SettingsRow } from './SettingsChrome';
-import { failureText, type CommitWrite } from './write-feedback';
+import { type CommitWrite } from './write-feedback';
+
+/** Carry a typed backup result code to the row formatter, never a display string. */
+class BackupOperationError extends Error {
+  constructor(readonly code: BackupErrorCode | undefined) {
+    super();
+  }
+}
+
+function backupFailureText(t: TFunction, error: unknown, fallback: string): string {
+  return error instanceof BackupOperationError && error.code !== undefined
+    ? backupErrorText(error.code, (key) => t(key))
+    : t(fallback);
+}
 
 /** 备份类别标签 → i18n 键。与桌面同一张表（文案逐字相同，不另造重复键）。 */
 const CATEGORY_LABEL_KEYS: Readonly<Record<BackupCategory, string>> = {
@@ -118,17 +133,13 @@ export function BackupPage({ commit }: { commit: CommitWrite }): ReactElement {
           // 用户在系统保存器里按了取消不是失败 —— 什么都不说。
           // （W-18 之前，Android 上「选好了位置」也会走到这一支，那才是要修的静默。）
           if (res.errorCode === 'cancelled') return;
-          if (!res.success) throw new Error(backupErrorText(res.errorCode, t));
+          if (!res.success) throw new BackupOperationError(res.errorCode);
           toast.success(t('settings.advanced.backup.exportSuccess'));
         } finally {
           setBusy(false);
         }
       })(),
-      (err) =>
-        failureText(t, err, {
-          withReason: 'mobileSettings.backup.exportFailedWithReason',
-          plain: 'settings.advanced.backup.exportFail',
-        }),
+      (err) => backupFailureText(t, err, 'settings.advanced.backup.exportFail'),
     );
   }
 
@@ -141,7 +152,7 @@ export function BackupPage({ commit }: { commit: CommitWrite }): ReactElement {
           const res = await api.backup.importPick();
           if (res.canceled) return;
           if (res.errorCode !== undefined || res.filePath === undefined) {
-            throw new Error(backupErrorText(res.errorCode, t));
+            throw new BackupOperationError(res.errorCode);
           }
           const available = res.available ?? [];
           const blockedCategories = res.blockedCategories ?? [];
@@ -161,11 +172,7 @@ export function BackupPage({ commit }: { commit: CommitWrite }): ReactElement {
           setBusy(false);
         }
       })(),
-      (err) =>
-        failureText(t, err, {
-          withReason: 'mobileSettings.backup.importFailedWithReason',
-          plain: 'backupImport.errParse',
-        }),
+      (err) => backupFailureText(t, err, 'backupImport.errParse'),
     );
   }
 
@@ -176,7 +183,7 @@ export function BackupPage({ commit }: { commit: CommitWrite }): ReactElement {
       (async () => {
         try {
           const res = await api.backup.importApply(source.filePath, [...categories]);
-          if (!res.success) throw new Error(backupErrorText(res.errorCode, t));
+          if (!res.success) throw new BackupOperationError(res.errorCode);
           const fallback = res.unavailableInterfaceBindings ?? 0;
           setPending(null);
           toast.success(
@@ -188,11 +195,7 @@ export function BackupPage({ commit }: { commit: CommitWrite }): ReactElement {
           setBusy(false);
         }
       })(),
-      (err) =>
-        failureText(t, err, {
-          withReason: 'mobileSettings.backup.importFailedWithReason',
-          plain: 'backupImport.errApply',
-        }),
+      (err) => backupFailureText(t, err, 'backupImport.errApply'),
     );
   }
 
@@ -374,11 +377,7 @@ function SystemBackupGroup({ commit }: { commit: CommitWrite }): ReactElement {
   const [enabled, setEnabled] = useState<boolean | null>(null);
 
   useEffect(() => {
-    commit('system-backup', api.systemBackup.getStatus().then(setEnabled), (err) =>
-      failureText(t, err, {
-        withReason: 'mobileSettings.backup.systemBackupReadFailedWithReason',
-        plain: 'mobileSettings.backup.systemBackupReadFailed',
-      }),
+    commit('system-backup', api.systemBackup.getStatus().then(setEnabled), () => t('mobileSettings.backup.systemBackupReadFailed'),
     );
   }, [commit, t]);
 

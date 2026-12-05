@@ -1161,6 +1161,14 @@
       "inboundExcludeHint": "When an exclusion takes effect, traffic from this device to that subnet bypasses TUN, including replies to devices on that subnet.",
       "inboundLinuxNote": "Linux saves this setting but does not apply it. Kernel policy routing handles server replies.",
       "inboundLinuxIgnoredCount": "Configured ranges ignored: {{n}}.",
+      "previewInboundLoopback": "Loopback ranges skipped ({{n}}). Loopback traffic does not enter the VPN: {{cidrs}}.",
+      "previewInvalidInbound": "Inbound source exclusions skipped ({{n}}). Use valid CIDR ranges and avoid catch-all ranges such as 0.0.0.0/0.",
+      "previewMeshOverlap": "Inbound source exclusions skipped ({{n}}) because they overlap active WireGuard or Tailscale routes: {{cidrs}}.",
+      "previewMacLanOverlap": "Inbound source exclusions skipped ({{n}}) because they overlap a local physical LAN on macOS: {{cidrs}}.",
+      "previewCustomRuleOverlap": "Exclusions take precedence over custom proxy or block rules for these ranges ({{n}}): {{cidrs}}.",
+      "previewInvalidLanBypass": "LAN bypass ranges skipped ({{n}}). Use valid CIDR ranges, not catch-all ranges such as 0.0.0.0/0 or ::/0.",
+      "previewLanBypassLoopback": "Loopback ranges omitted from LAN bypass ({{n}}): {{cidrs}}.",
+      "previewUnknownNotice": "Additional TUN exclusion notice. See diagnostics for details.",
       "addSuffix": "Add Suffix",
       "addMac": "Add MAC",
       "mtuDesc": "Leave empty for automatic (the recommended value). Fill it in only when tuning by hand.",
@@ -2187,7 +2195,7 @@
     "meshTunnelRequired": "Complete the required authentication fields for this connection",
     "meshTunnelJsonInvalid": "Extension settings must be a valid JSON object",
     "codecError": {
-      "customJsonInvalid": "Custom protocol JSON is invalid: {{detail}}",
+      "customJsonInvalid": "Custom protocol JSON is invalid",
       "customJsonObject": "Custom protocol JSON must be an object",
       "customJsonTypeRequired": "Custom protocol JSON requires a non-empty \"type\" field",
       "certPinInvalid": "Invalid certificate pin: {{detail}} (expected a SHA-256 digest in hex or Base64)",
@@ -3041,7 +3049,6 @@
     "checkedMinutesAgo": "Checked {{n}} min ago",
     "checkedHoursAgo": "Checked {{n}} h ago",
     "actionFailed": "Action failed",
-    "actionFailedWithReason": "Action failed: {{reason}}",
     "ruleHitsViewAll": "View All ({{count}})",
     "ruleHitsAll": "All Rule Hits"
   },
@@ -3117,13 +3124,11 @@
     "appRoutingMatchNoteIos": "On iOS, app routing matches known domains or IP addresses and requires the corresponding rule resources. It cannot identify apps or Android package names, or exclude an app from the system VPN."
   },
   "mobileSettings": {
-    "saveFailedWithReason": "Save failed: {{reason}}",
     "back": "Back",
     "general": {
       "autoStartTitle": "Connect Automatically After Boot",
       "autoStartDesc": "After reboot, restore the last connection if you did not disconnect it manually. VPN permission must already be granted.",
       "autoStartReadFailed": "Could not read the current state of the connect-after-boot switch.",
-      "autoStartReadFailedWithReason": "Could not read the current state of the connect-after-boot switch: {{reason}}",
       "bootConnectTitle": "Always-On VPN (System Settings)",
       "bootConnectDesc": "Android can restore the VPN after boot or a drop, and block traffic outside the VPN.",
       "bootConnectPath": "Settings → Network & internet → VPN → Polaris → Always-on VPN",
@@ -3170,9 +3175,7 @@
       "checkAction": "Check for Updates",
       "checking": "Checking…",
       "openReleases": "Open the Release Page",
-      "checkFailed": "Update check failed: {{reason}}",
       "checkFailedPlain": "Update check failed.",
-      "skipFailed": "Could not skip this version: {{reason}}",
       "skipFailedPlain": "Could not skip this version",
       "downloadingPercent": "Downloading the update… {{percent}}%",
       "downloadReady": "The update package is downloaded; tap Install to hand it to the system installer.",
@@ -3188,14 +3191,11 @@
     },
     "backup": {
       "pickerNote": "Export goes through the system file-save dialog and import through the system file picker; both read and write the exact file you pick in that system panel.",
-      "exportFailedWithReason": "Export failed: {{reason}}",
-      "importFailedWithReason": "Restore failed: {{reason}}",
       "importDone": "Backup restored",
       "systemBackupGroup": "System Backup",
       "systemBackupTitle": "Allow System Backup of App Data",
       "systemBackupDesc": "Off by default. When on, Android backs up Polaris app data — including node credentials and subscriptions — to your Google account, and carries it to a new device during a device transfer. Google cloud backups are end-to-end encrypted only on Android 9 or later and only when the device has a screen lock (PIN, pattern or password). After a restore on a new device this switch is off again until you turn it back on. Export above is not affected by this switch.",
-      "systemBackupReadFailed": "Could not read the current state of the system backup switch.",
-      "systemBackupReadFailedWithReason": "Could not read the current state of the system backup switch: {{reason}}"
+      "systemBackupReadFailed": "Could not read the current state of the system backup switch."
     },
     "about": {
       "licenseBlock": "Licensing",
@@ -3204,8 +3204,7 @@
       "licenseArtifact": "License of This Build",
       "licenseArtifactValue": "GPLv3 — on Android the core is loaded into the app process as libbox rather than a separate subprocess, so the artifact as a whole is distributed under GPLv3.",
       "uninstallNote": "Uninstall through the system's app manager; uninstalling removes all of this app's data.",
-      "openLinkFailed": "Couldn't open the link",
-      "openLinkFailedWithReason": "Couldn't open the link: {{reason}}"
+      "openLinkFailed": "Couldn't open the link"
     }
   },
   "mobileActions": {

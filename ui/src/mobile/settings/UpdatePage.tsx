@@ -96,7 +96,6 @@ import {
   type AppUpdateCheckState,
 } from './app-update-check';
 import { androidInstallFailureKey, classifyInstallHandoff, classifyInstallPermission } from './app-update-install';
-import { failureText } from './write-feedback';
 import type { MobileSettingsPageProps } from './settings-pages';
 import { ruleResourceUpdatePolicyText } from './rule-resource-update-policy';
 
@@ -148,9 +147,6 @@ const DOWNLOAD_IDLE: DownloadState = {
 
 /**
  * 「重装当前版本」在这一档没有对象时抛的哨兵。
- *
- * 用一个**类型**而不是一句约定好的 message：message 会被 `failureText` 当成「原因」原样贴进
- * 那一行红字，于是一个内部标记串就成了用户可见文案（元规则 #5）。
  */
 class ReinstallUnavailable extends Error {}
 
@@ -245,11 +241,8 @@ function IosAppUpdate({
           {version}
           {destination && (
             <MobileButton onClick={() => {
-              commit('app-update', systemApi.openExternal(destination.url), (err) =>
-                failureText(t, err, {
-                  withReason: 'mobileSettings.about.openLinkFailedWithReason',
-                  plain: 'mobileSettings.about.openLinkFailed',
-                }),
+              commit('app-update', systemApi.openExternal(destination.url),
+                () => t('mobileSettings.about.openLinkFailed'),
               );
             }}>
               {t(destination.label)}
@@ -463,11 +456,7 @@ export function UpdatePage({ config, update, commit }: MobileSettingsPageProps):
                   commit(
                     'app-update',
                     runAppUpdateCheck(checkAppUpdateViaIpc, config),
-                    (err) =>
-                      failureText(t, err, {
-                        withReason: 'mobileSettings.update.checkFailed',
-                        plain: 'mobileSettings.update.checkFailedPlain',
-                      }),
+                    () => t('mobileSettings.update.checkFailedPlain'),
                   );
                 }}
               >
@@ -559,11 +548,8 @@ export function UpdatePage({ config, update, commit }: MobileSettingsPageProps):
                   onClick={() => {
                     /* 与检查那条腿共用同一个行 id：两条腿贴的是**同一行**，红字也该落在那一行下面。
                        用一个不存在的行 id 会让那句话渲染不出来（`SettingsRow` 按 id 自取）。 */
-                    commit('app-update', systemApi.openExternal(RELEASES_URL), (err) =>
-                      failureText(t, err, {
-                        withReason: 'mobileSettings.about.openLinkFailedWithReason',
-                        plain: 'mobileSettings.about.openLinkFailed',
-                      }),
+                    commit('app-update', systemApi.openExternal(RELEASES_URL),
+                      () => t('mobileSettings.about.openLinkFailed'),
                     );
                   }}
                 >
@@ -582,11 +568,7 @@ export function UpdatePage({ config, update, commit }: MobileSettingsPageProps):
                       updateApi.skip(foundVersion).then(() => {
                         markAppVersionSkipped(foundVersion);
                       }),
-                      (err) =>
-                        failureText(t, err, {
-                          withReason: 'mobileSettings.update.skipFailed',
-                          plain: 'mobileSettings.update.skipFailedPlain',
-                        }),
+                      () => t('mobileSettings.update.skipFailedPlain'),
                     );
                   }}
                 >

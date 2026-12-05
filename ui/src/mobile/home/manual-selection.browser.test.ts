@@ -360,7 +360,9 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile explicit manua
 
       const nativeError = 'VPN profile observation timed out';
       await page.evaluate(error => (window as any).__manual.setIosStatus('unavailable', error), nativeError);
-      await page.locator('[data-write-error="connect"]').filter({ hasText: nativeError }).waitFor();
+      const warning = page.locator('[data-write-error="connect"]');
+      await warning.filter({ hasText: '上一次 VPN 操作未能确认完成。' }).waitFor();
+      expect(await warning.textContent()).not.toContain(nativeError);
       expect(await connect.isDisabled()).toBe(true);
 
       await page.evaluate(() => (window as any).__manual.setIosStatus('ready'));
@@ -422,7 +424,21 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile explicit manua
       const actions = await page.evaluate(() => (window as any).__manual.proxyActions);
       expect(actions).toEqual(['start', 'stop', 'stop']);
       const messages = await page.evaluate(() => (window as any).__manual.messages);
-      expect(messages).toEqual([['error', expect.stringContaining(stopFailure)]]);
+      expect(messages).toEqual([['error', '操作失败']]);
+    } finally { await page.close(); }
+  });
+
+  it('keeps a node-row start rejection localized without showing raw IPC details', async () => {
+    const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
+    try {
+      await page.goto(`${origin}/__manual?screen=nodes&intent=manual`);
+      await page.locator('.mn-row-more').first().click();
+      await page.getByRole('dialog').getByRole('button', { name: '连接', exact: true }).click();
+      await page.waitForFunction(() => (window as any).__manual.pendingProxyAction === 'start');
+      await page.evaluate(() => (window as any).__manual.releaseProxyAction('raw fixture path'));
+      const warning = page.locator('.mn-notice.err');
+      await warning.filter({ hasText: '操作失败' }).waitFor();
+      expect(await warning.textContent()).not.toContain('raw fixture path');
     } finally { await page.close(); }
   });
 

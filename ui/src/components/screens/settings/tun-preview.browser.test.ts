@@ -2,6 +2,11 @@ import path from 'node:path';
 import { chromium, type Browser, type Page } from '@playwright/test';
 import { createServer, type ViteDevServer } from 'vite';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import enUS from '@/i18n/locales/en-US.json';
+import zhCN from '@/i18n/locales/zh-CN.json';
+import zhTW from '@/i18n/locales/zh-TW.json';
+import ru from '@/i18n/locales/ru.json';
+import fa from '@/i18n/locales/fa.json';
 const root = path.resolve(import.meta.dirname, '../../../..');
 const entry = `
 import React, {useLayoutEffect} from 'react';
@@ -139,7 +144,9 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('N1 real component tra
           { level: 'warn', message: legacy }, { level: 'warn', message: other },
         ],
       }), [legacy, other]);
-      await page.getByText(legacy, { exact: true }).waitFor();
+      await page.getByText('Additional TUN exclusion notice. See diagnostics for details.', { exact: true }).first().waitFor();
+      expect(await page.getByText(legacy, { exact: true }).count()).toBe(0);
+      expect(await page.getByText(other, { exact: true }).count()).toBe(0);
       expect(await editorWarning.isVisible()).toBe(true);
 
       await nextPreview(2);
@@ -160,7 +167,7 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('N1 real component tra
         const localizedWarning = page.getByText(count);
         await localizedWarning.waitFor();
         expect(await localizedWarning.textContent()).toContain(guidance);
-        expect(await page.getByText(other, { exact: true }).isVisible()).toBe(true);
+        expect(await page.getByText(other, { exact: true }).count()).toBe(0);
         expect(await page.getByText(legacy, { exact: true }).isVisible()).toBe(false);
         expect(await editorWarning.isVisible()).toBe(false);
       }
@@ -180,6 +187,49 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('N1 real component tra
       expect(await editorWarning.isVisible()).toBe(true);
     } finally { await page.close(); expect(pageErrors).toEqual([]); }
   }, 10_000);
+
+  it('renders typed exclusion notices, counts and IPv4/IPv6 ranges in all five languages', async () => {
+    const page = await browser.newPage();
+    const pageErrors: string[] = [];
+    const cidrs = ['192.0.2.0/24', '2001:db8::/48'];
+    const cases = [
+      ['inboundLoopback', 'previewInboundLoopback'],
+      ['invalidInbound', 'previewInvalidInbound'],
+      ['meshOverlap', 'previewMeshOverlap'],
+      ['macLanOverlap', 'previewMacLanOverlap'],
+      ['customRuleOverlap', 'previewCustomRuleOverlap'],
+      ['invalidLanBypass', 'previewInvalidLanBypass'],
+      ['lanBypassLoopback', 'previewLanBypassLoopback'],
+    ] as const;
+    const originals = '这里只能出现在原始日志';
+    try {
+      await openFixture(page, pageErrors);
+      await page.waitForFunction(() => (window as any).__n1.pending.length > 0);
+      await page.evaluate(({ cases, cidrs, originals }) => (window as any).__n1.pending.at(-1)({
+        tunActive: true, effective: [], notes: [
+          ...cases.map(([reason]) => ({ level: 'warn', message: originals, exclusion: { reason, count: 2, cidrs } })),
+          { level: 'warn', message: originals, exclusion: { reason: 'linuxIgnoredInbound', count: 2, cidrs: [] } },
+          { level: 'warn', message: originals, exclusion: { reason: 'futureReason', count: 2, cidrs: [] } },
+        ],
+      }), { cases, cidrs, originals });
+      for (const [language, resources] of [
+        ['en-US', enUS], ['zh-CN', zhCN], ['zh-TW', zhTW], ['ru', ru], ['fa', fa],
+      ] as const) {
+        await page.evaluate(locale => (window as any).__n1.language(locale), language);
+        const messages = resources.settings.tun;
+        const ranges = new Intl.ListFormat(language).format(cidrs.map(cidr => `\u2066${cidr}\u2069`));
+        const n = new Intl.NumberFormat(language).format(2);
+        for (const [, key] of cases) {
+          const message = messages[key].replace('{{n}}', n).replace('{{cidrs}}', ranges);
+          await page.getByText(message, { exact: true }).waitFor();
+        }
+        const ignored = messages.inboundLinuxIgnoredCount.replace('{{n}}', '2');
+        await page.getByText(`${messages.inboundLinuxNote} ${ignored}`, { exact: true }).waitFor();
+        await page.getByText(messages.previewUnknownNotice, { exact: true }).waitFor();
+        expect(await page.getByText(originals).count()).toBe(0);
+      }
+    } finally { await page.close(); expect(pageErrors).toEqual([]); }
+  }, 15_000);
 
   it('submits only the completed desktop TUN list on blur, Enter or delete', async () => {
     const page = await browser.newPage();

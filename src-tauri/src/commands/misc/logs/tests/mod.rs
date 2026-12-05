@@ -19,7 +19,7 @@ fn core_log_tail_keeps_legacy_startup_and_managed_sources_bounded() {
     std::fs::write(dir.join(STARTUP_SINGBOX_LOG), b"fatal-line\n").unwrap();
     std::fs::write(dir.join("logs").join(MANAGED_SINGBOX_LOG), b"live-line\n").unwrap();
 
-    let tail = read_core_log_tail(&dir, 192);
+    let tail = read_core_log_tail(&dir, 192, DiagnosticLanguage::SimplifiedChinese);
     assert!(tail.contains("legacy-line"));
     assert!(tail.contains("fatal-line"));
     assert!(tail.contains("live-line"));
@@ -42,7 +42,7 @@ fn exported_tail_redacts_helper_and_legacy_native_vpn_credentials() {
     )
     .unwrap();
 
-    let tail = read_core_log_tail(&dir, 2_048);
+    let tail = read_core_log_tail(&dir, 2_048, DiagnosticLanguage::SimplifiedChinese);
     for secret in ["STARTUP_TOKEN", "WG_PRIVATE", "PATH_TOKEN", "QUERY_TOKEN"] {
         assert!(!tail.contains(secret), "导出日志泄漏 {secret}: {tail}");
     }
@@ -386,4 +386,23 @@ fn diagnostic_export_gateway_receives_redacted_vpn_config_and_unicode_identities
     assert!(exported.contains("PUBLIC_EXPORT_CA"));
     assert!(exported.contains("<domain-1>"));
     assert!(exported.contains("<node-1>"));
+}
+
+#[test]
+fn report_language_uses_only_three_diagnostic_locales() {
+    use crate::i18n::Lang;
+    assert_eq!(report_language(Lang::ZhCN).language_tag(), "zh-Hans");
+    assert_eq!(report_language(Lang::ZhTW).language_tag(), "zh-Hant");
+    for lang in [Lang::EnUS, Lang::Ru, Lang::Fa] {
+        assert_eq!(report_language(lang).empty(), "(empty)");
+        assert_eq!(report_language(lang).language_tag(), "en-US");
+    }
+    assert_eq!(
+        report_language(Lang::ZhCN).pick("简体", "繁體", "English"),
+        "简体"
+    );
+    assert_eq!(
+        report_language(Lang::ZhTW).pick("简体", "繁體", "English"),
+        "繁體"
+    );
 }

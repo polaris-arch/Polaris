@@ -2,13 +2,16 @@ package com.polaris2.app.vpn
 
 import android.app.ActivityManager
 import android.content.Context
+import android.content.res.Configuration
 import android.os.Build
 import android.os.Process
 import android.util.Log
 import androidx.webkit.WebViewCompat
 import com.polaris2.app.BuildConfig
+import com.polaris2.app.R
 import java.io.File
 import java.io.RandomAccessFile
+import java.util.Locale
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.system.exitProcess
@@ -39,8 +42,8 @@ object DebugDiagnostics {
         }
     }
 
-    private fun tail(file: File): String {
-        if (!file.isFile) return "(unavailable)"
+    private fun tail(file: File, unavailable: String): String {
+        if (!file.isFile) return unavailable
         return RandomAccessFile(file, "r").use { input ->
             val size = minOf(input.length(), LIMIT.toLong()).toInt()
             input.seek(input.length() - size)
@@ -50,37 +53,63 @@ object DebugDiagnostics {
         }
     }
 
+    /** Use the report language selected by the exporter without changing the device or app locale. */
+    internal fun reportCopy(context: Context, languageTag: String?): Context {
+        val requested = Locale.forLanguageTag(languageTag.orEmpty())
+        val tag = when {
+            requested.language != "zh" -> "en-US"
+            requested.script == "Hant" ||
+                (requested.script.isEmpty() && requested.country in setOf("TW", "HK", "MO")) -> "zh-Hant"
+            else -> "zh-Hans"
+        }
+        val configuration = Configuration(context.resources.configuration)
+        configuration.setLocale(Locale.forLanguageTag(tag))
+        return context.createConfigurationContext(configuration)
+    }
+
     /** Runs on a worker: logcat is bounded by line count, time, and bytes read into IPC. */
     @Synchronized
-    fun collect(context: Context): String {
+    fun collect(context: Context, languageTag: String?): String {
         check(BuildConfig.DEBUG)
+        val copy = reportCopy(context, languageTag)
+        val unavailable = copy.getString(R.string.android_diagnostic_unavailable)
         return buildString {
-            appendLine("Android ${Build.VERSION.RELEASE} / SDK ${Build.VERSION.SDK_INT}")
-            appendLine("Device: ${Build.MANUFACTURER} ${Build.MODEL}; ABI: ${Build.SUPPORTED_ABIS.joinToString()}")
-            appendLine("App: ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE}) debug")
-            appendLine("WebView: ${WebViewCompat.getCurrentWebViewPackage(context)?.versionName ?: "unknown"}")
-            appendLine("\nSocket binding probe (framework layer; no remote traffic):")
-            appendLine(runCatching { "NIC_BIND_PROBE=" + InterfaceBindingDiagnostics.collect() }
-                .getOrDefault("NIC_BIND_PROBE_UNAVAILABLE"))
-            appendLine("\nRecent process exits (timestamps are epoch milliseconds):")
+            appendLine(copy.getString(R.string.android_diagnostic_android, Build.VERSION.RELEASE, Build.VERSION.SDK_INT))
+            appendLine(copy.getString(R.string.android_diagnostic_device, Build.MANUFACTURER, Build.MODEL, Build.SUPPORTED_ABIS.joinToString()))
+            appendLine(copy.getString(R.string.android_diagnostic_app, BuildConfig.VERSION_NAME, BuildConfig.VERSION_CODE))
+            appendLine(copy.getString(R.string.android_diagnostic_webview, WebViewCompat.getCurrentWebViewPackage(context)?.versionName
+                ?: copy.getString(R.string.android_diagnostic_unknown)))
+            appendLine()
+            appendLine(copy.getString(R.string.android_diagnostic_probe_heading))
+            runCatching { "NIC_BIND_PROBE=" + InterfaceBindingDiagnostics.collect() }
+                .onSuccess { appendLine(it) }
+                .onFailure {
+                    appendLine("NIC_BIND_PROBE_UNAVAILABLE")
+                    appendLine(copy.getString(R.string.android_diagnostic_probe_unavailable))
+                }
+            appendLine()
+            appendLine(copy.getString(R.string.android_diagnostic_exits_heading))
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
                 runCatching {
                     val manager = context.getSystemService(ActivityManager::class.java)
                     val exits = manager.getHistoricalProcessExitReasons(context.packageName, 0, 5)
-                    if (exits.isEmpty()) appendLine("(no retained exit records)")
+                    if (exits.isEmpty()) appendLine(copy.getString(R.string.android_diagnostic_no_exits))
+                    // Keep the machine-readable field names and Android's description verbatim.
                     for (exit in exits) {
                         appendLine("time=${exit.timestamp} process=${exit.processName} pid=${exit.pid} " +
                             "reason=${exit.reason} status=${exit.status} importance=${exit.importance} " +
                             "pssKB=${exit.pss} rssKB=${exit.rss} description=${exit.description}")
                     }
-                    appendLine("Reasons: 2=signal, 3=low memory, 4=Java crash, 5=native crash, 6=ANR, 10=user requested.")
-                }.onFailure { appendLine("Exit records unavailable: ${it.javaClass.simpleName}") }
-            } else appendLine("(requires Android 11+)")
+                    appendLine(copy.getString(R.string.android_diagnostic_exit_reasons))
+                }.onFailure { appendLine(copy.getString(R.string.android_diagnostic_exit_unavailable, it.javaClass.simpleName)) }
+            } else appendLine(copy.getString(R.string.android_diagnostic_requires_android_11))
 
-            appendLine("\nLast recorded Java exception:")
-            appendLine(runCatching { tail(File(context.noBackupFilesDir, "debug-last-crash.txt")) }
-                .getOrDefault("(unavailable)"))
-            appendLine("\nRecent app-UID logcat (main/system/crash, maximum 600 entries):")
+            appendLine()
+            appendLine(copy.getString(R.string.android_diagnostic_exception_heading))
+            appendLine(runCatching { tail(File(context.noBackupFilesDir, "debug-last-crash.txt"), unavailable) }
+                .getOrDefault(unavailable))
+            appendLine()
+            appendLine(copy.getString(R.string.android_diagnostic_logcat_heading))
             val output = File(context.cacheDir, "debug-logcat.tmp")
             var process: java.lang.Process? = null
             try {
@@ -89,16 +118,16 @@ object DebugDiagnostics {
                     .redirectErrorStream(true).redirectOutput(output).start()
                 if (!process.waitFor(3, TimeUnit.SECONDS)) {
                     process.destroyForcibly()
-                    appendLine("(logcat timed out; partial output follows)")
-                } else if (process.exitValue() != 0) appendLine("(logcat unavailable on this device)")
-                appendLine(tail(output))
+                    appendLine(copy.getString(R.string.android_diagnostic_logcat_timeout))
+                } else if (process.exitValue() != 0) appendLine(copy.getString(R.string.android_diagnostic_logcat_unavailable))
+                appendLine(tail(output, unavailable))
             } catch (error: Exception) {
-                appendLine("Logcat unavailable: ${error.javaClass.simpleName}")
+                appendLine(copy.getString(R.string.android_diagnostic_logcat_error, error.javaClass.simpleName))
             } finally {
                 process?.destroy()
                 output.delete()
             }
-            appendLine("Native tombstone binary is not included; use ADB for a complete native backtrace.")
+            appendLine(copy.getString(R.string.android_diagnostic_tombstone_hint))
         }
     }
 }

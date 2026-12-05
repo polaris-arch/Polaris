@@ -1,3 +1,4 @@
+import { writeFailureText } from '../home/write-errors';
 import { configWriteFeedback } from '@/store/config-write-feedback';
 import { configuredExitId } from '@/domain/actual-exit';
 import { IdentityRecoveryEntry } from '@/domain/identity-repair/IdentityRecoveryEntry';
@@ -787,7 +788,7 @@ export function MobileNodesScreen(): ReactElement {
     setNotice({ tone: 'info', text: t('home.statusStarting') });
     void runWrite(
       () => withProxyStartClaim(() => startProxy()),
-      (err) => (err instanceof Error ? err.message : t('mobileHome.actionFailed')),
+      (err) => writeFailureText(t, err),
     );
   }, [runWrite, startProxy, t]);
 

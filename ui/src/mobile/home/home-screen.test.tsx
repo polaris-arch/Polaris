@@ -566,7 +566,7 @@ describe('④ 写失败必有可见回显（IA 裁定 #14）', () => {
     }, t as never);
     await run('connect', () => Promise.reject(new Error('boom-because-x')));
     expect(Object.keys(errors)).toEqual(['connect']);
-    expect(errors.connect).toContain('mobileHome.actionFailedWithReason');
+    expect(errors.connect).toBe('mobileHome.actionFailed');
   });
 
   it('纯工厂：成功要**清掉**上一次的失败（否则修好的错误会永久挂在控件下面）', async () => {
@@ -578,11 +578,10 @@ describe('④ 写失败必有可见回显（IA 裁定 #14）', () => {
     expect(errors.connect).toBeUndefined();
   });
 
-  it('取不到人话时只说「操作失败」，**不编一个原因**', () => {
+  it('无稳定错误码时只显示本地化提示，不回显原始消息', () => {
     expect(writeFailureText(t as never, new Error(''))).toBe('mobileHome.actionFailed');
-    expect(writeFailureText(t as never, new Error('why\nstack…'))).toBe(
-      'mobileHome.actionFailedWithReason',
-    );
+    expect(writeFailureText(t as never, new Error('why\nstack…'))).toBe('mobileHome.actionFailed');
+    expect(writeFailureText(t as never, 'private endpoint')).toBe('mobileHome.actionFailed');
   });
 
   it('手动准备失败仅按稳定 code 本地化，不显示后台诊断', () => {

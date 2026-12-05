@@ -497,7 +497,15 @@ fn silent_drops_surface_as_notes() {
     let config = tun_config_with(vec!["not-a-cidr".into(), "0.0.0.0/0".into()]);
     let preview = preview_tun_exclusion(&config, "darwin", vec![], no_observation());
     assert!(
-        preview.notes.iter().any(|n| n.level == "warn"),
+        preview.notes.iter().any(|note| {
+            note.level == "warn"
+                && note.exclusion
+                    == Some(ExclusionDetails {
+                        reason: ExclusionReason::InvalidInbound,
+                        count: 2,
+                        cidrs: vec![],
+                    })
+        }),
         "非法段被静默剔除且无诊断 —— 用户看到的是「填了没反应」"
     );
 
@@ -517,6 +525,35 @@ fn silent_drops_surface_as_notes() {
         "Linux 忽略本表却没有任何诊断：{:?}",
         linux.notes
     );
+}
+
+#[test]
+fn desktop_overlap_details_identify_affected_cidrs() {
+    let preview = preview_tun_exclusion(
+        &tun_config_with_ts_node(vec!["32.0.0.0/24".into(), "192.168.1.0/24".into()]),
+        "darwin",
+        vec!["192.168.1.23/24".into()],
+        observed_ts1(),
+    );
+
+    for (reason, cidr) in [
+        (ExclusionReason::MeshOverlap, "32.0.0.0/24"),
+        (ExclusionReason::MacLanOverlap, "192.168.1.0/24"),
+    ] {
+        assert!(
+            preview.notes.iter().any(|note| {
+                note.exclusion
+                    == Some(ExclusionDetails {
+                        reason,
+                        count: 1,
+                        cidrs: vec![cidr.to_owned()],
+                    })
+            }),
+            "No structured warning for {cidr}: {:?}",
+            preview.notes
+        );
+        assert!(!preview.effective.iter().any(|effective| effective == cidr));
+    }
 }
 
 /// 非 TUN 模式：`tun_active` 为假，`effective` 空。UI 据此显示"当前不是 TUN 模式"，
@@ -577,10 +614,19 @@ fn wire_shape_is_camel_case() {
     );
     let json = serde_json::to_value(&linux).expect("serialize Linux preview");
     assert_eq!(json["notes"][0]["linuxIgnoredInboundCount"], 1);
+    assert_eq!(
+        json["notes"][0]["exclusion"],
+        serde_json::json!({ "reason": "linuxIgnoredInbound", "count": 1, "cidrs": [] })
+    );
+    assert!(json["notes"][0]["message"]
+        .as_str()
+        .is_some_and(|message| message.contains("已忽略 1 条声明段")));
+
     let legacy: PreviewNote =
         serde_json::from_value(serde_json::json!({"level": "warn", "message": "legacy"}))
             .expect("read a legacy note");
     assert_eq!(legacy.linux_ignored_inbound_count, None);
+    assert_eq!(legacy.exclusion, None);
     assert_eq!(
         serde_json::to_value(&legacy).expect("serialize legacy-shaped note"),
         serde_json::json!({"level": "warn", "message": "legacy"})

@@ -1310,8 +1310,10 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile platform setti
       const skip = page.getByRole('button', { name: 'Skip This Version', exact: true });
       await skip.click();
       await page.waitForFunction(() => (window as any).__platformSettings.skipCalls.length === 1);
-      await page.evaluate(() => (window as any).__platformSettings.skipCalls[0].reject(new Error()));
-      await page.locator('[data-write-error="app-update"]').waitFor();
+      await page.evaluate(() => (window as any).__platformSettings.skipCalls[0].reject(new Error('private service path')));
+      const error = page.locator('[data-write-error="app-update"]');
+      await error.waitFor();
+      expect(await error.textContent()).toBe('Could not skip this version');
       expect(await skip.count()).toBe(1);
       await skip.click();
       await page.waitForFunction(() => (window as any).__platformSettings.skipCalls.length === 2);

@@ -26,6 +26,7 @@
 
 import { createContext, useCallback, useContext, useMemo, useState } from 'react';
 import type { TFunction } from 'i18next';
+import { configSaveErrorText } from '@/domain/action-error-text';
 
 /** 行 id → 该行当前的写失败提示。 */
 export type WriteErrors = Readonly<Record<string, string>>;
@@ -44,33 +45,9 @@ export function withoutWriteError(prev: WriteErrors, rowId: string): WriteErrors
   return next;
 }
 
-/**
- * 失败原因取文（通用形态）。
- *
- * 只取**第一行**并截断：后端经 `ipc-client` 抛上来的 message 通常是一句人话，但也可能带多行细节
- * 或调用栈，那些是开发者信息，不该出现在用户界面上（元规则：调试信息不外露）。
- * 取不到人话就只说那句无原因的 —— **宁可少说，不许编一个原因**。
- *
- * 两个键成对传入而不是写死「保存失败」：本屏的写腿不都是「保存」。关于页那四条外链走的是
- * `systemApi.openExternal`，一个字节的配置都不写，套「保存失败」的壳会让人去查配置。
- * 取文的**纪律**（只取首行 / 截断 / 不编原因）在这一处，两组键共用它。
- */
-export function failureText(
-  t: TFunction,
-  err: unknown,
-  keys: { readonly withReason: string; readonly plain: string },
-): string {
-  const raw = err instanceof Error ? err.message : typeof err === 'string' ? err : '';
-  const reason = raw.split('\n')[0].trim().slice(0, 120);
-  return reason.length > 0 ? t(keys.withReason, { reason }) : t(keys.plain);
-}
-
-/** 保存失败的取文（`commit` 的缺省口径）。 */
+/** Only stable configuration validation codes select localized guidance. */
 export function writeFailureText(t: TFunction, err: unknown): string {
-  return failureText(t, err, {
-    withReason: 'mobileSettings.saveFailedWithReason',
-    plain: 'common.saveFailed',
-  });
+  return configSaveErrorText(err, (key) => t(key));
 }
 
 /**

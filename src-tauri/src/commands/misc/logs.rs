@@ -18,8 +18,17 @@ use crate::i18n::{key, t};
 use crate::response::{ok_void, ApiResponse};
 use crate::runtime::AppRuntime;
 use polaris_stats_engine::redact::collect_node_identifiers;
-use polaris_stats_engine::{AppSection, RuntimeSection};
+use polaris_stats_engine::{AppSection, DiagnosticLanguage, RuntimeSection};
 use tauri::WebviewWindow;
+
+fn report_language(language: crate::i18n::Lang) -> DiagnosticLanguage {
+    use crate::i18n::Lang;
+    match language {
+        Lang::ZhCN => DiagnosticLanguage::SimplifiedChinese,
+        Lang::ZhTW => DiagnosticLanguage::TraditionalChinese,
+        Lang::EnUS | Lang::Ru | Lang::Fa => DiagnosticLanguage::English,
+    }
+}
 
 const LOG_TAIL_BYTES: u64 = 64 * 1024;
 /// W26 前由 sing-box 自己无界追加的历史文件。新版本只读识别，绝不在启动/升级时自动删除。
@@ -59,23 +68,39 @@ fn node_platform() -> &'static str {
 
 /// 读文件尾部最多 `max_bytes` 字节；不存在 / 失败返回占位串（**绝不抛**——诊断导出不该因日志读不到而失败）。
 /// 上游 `DiagnosticService.readTail`。
-fn read_tail(path: &Path, max_bytes: u64) -> String {
+fn read_tail(path: &Path, max_bytes: u64, locale: DiagnosticLanguage) -> String {
     use std::io::{Read, Seek, SeekFrom};
     let Ok(meta) = std::fs::metadata(path) else {
-        return "(无日志文件)".to_string();
+        return locale
+            .pick("(无日志文件)", "(無日誌檔案)", "(no log file)")
+            .to_string();
     };
     let size = meta.len();
     let start = size.saturating_sub(max_bytes);
     let mut f = match std::fs::File::open(path) {
         Ok(f) => f,
-        Err(e) => return format!("(读取失败: {e})"),
+        Err(e) => {
+            return format!(
+                "({}: {e})",
+                locale.pick("读取失败", "讀取失敗", "Read failed")
+            )
+        }
     };
     if f.seek(SeekFrom::Start(start)).is_err() {
-        return "(读取失败: seek)".to_string();
+        return locale
+            .pick(
+                "(读取失败: seek)",
+                "(讀取失敗: seek)",
+                "(read failed: seek)",
+            )
+            .to_string();
     }
     let mut buf = Vec::new();
     if let Err(e) = f.take(max_bytes).read_to_end(&mut buf) {
-        return format!("(读取失败: {e})");
+        return format!(
+            "({}: {e})",
+            locale.pick("读取失败", "讀取失敗", "Read failed")
+        );
     }
     let text = String::from_utf8_lossy(&buf).into_owned();
     // 截断导致首行半截 → 丢弃首个不完整行，保持可读。
@@ -92,41 +117,46 @@ fn read_tail(path: &Path, max_bytes: u64) -> String {
 }
 
 /// 读取 shared writer 的 current + `.1` 两代尾部。不存在仍沿用 [`read_tail`] 的占位口径。
-fn read_managed_tail(path: &Path, max_bytes: u64) -> String {
+fn read_managed_tail(path: &Path, max_bytes: u64, locale: DiagnosticLanguage) -> String {
     let Ok(buf) = polaris_log_budget::read_rotated_tail(path, max_bytes) else {
-        return "(无日志文件)".to_string();
+        return locale
+            .pick("(无日志文件)", "(無日誌檔案)", "(no log file)")
+            .to_string();
     };
     polaris_stats_engine::redact_log_secrets(&String::from_utf8_lossy(&buf))
 }
 
 /// 组装核日志最近窗口：历史旧文件（只读）+ helper 起核/FATAL + SubscribeLog 受管落盘。
 /// 三路各分到 1/3 预算，防为了兼容旧日志把导出报告重新撑成无界。
-fn read_core_log_tail(dir: &Path, max_bytes: u64) -> String {
+fn read_core_log_tail(dir: &Path, max_bytes: u64, locale: DiagnosticLanguage) -> String {
     let per_source = (max_bytes / 3).max(1);
     let mut sections = Vec::new();
     let legacy = dir.join(LEGACY_SINGBOX_LOG);
     if legacy.exists() {
         sections.push(format!(
-            "===== singbox.log [legacy] =====\n{}",
-            read_tail(&legacy, per_source)
+            "===== singbox.log [{}] =====\n{}",
+            locale.pick("旧版", "舊版", "legacy"),
+            read_tail(&legacy, per_source, locale)
         ));
     }
     let startup = dir.join(STARTUP_SINGBOX_LOG);
     if startup.exists() || polaris_log_budget::rotated_path(&startup).exists() {
         sections.push(format!(
             "===== singbox-startup.log[.1] =====\n{}",
-            read_managed_tail(&startup, per_source)
+            read_managed_tail(&startup, per_source, locale)
         ));
     }
     let managed = dir.join("logs").join(MANAGED_SINGBOX_LOG);
     if managed.exists() || polaris_log_budget::rotated_path(&managed).exists() {
         sections.push(format!(
             "===== logs/singbox.log[.1] =====\n{}",
-            read_managed_tail(&managed, per_source)
+            read_managed_tail(&managed, per_source, locale)
         ));
     }
     if sections.is_empty() {
-        "(无日志文件)".to_string()
+        locale
+            .pick("(无日志文件)", "(無日誌檔案)", "(no log file)")
+            .to_string()
     } else {
         let joined = sections.join("\n\n");
         let max = usize::try_from(max_bytes).unwrap_or(usize::MAX);
@@ -282,11 +312,20 @@ fn ts_ms_to_iso(ts_ms: u128) -> String {
 }
 
 /// 提权助手近期日志（导出专用，仅用户导出时拉取一次）：行首 13 位 epoch 毫秒 + 空格折成 ISO（续行原样），凭据打码同 app 日志。
-async fn helper_log_tail(state: &State<'_, AppRuntime>) -> String {
+async fn helper_log_tail(state: &State<'_, AppRuntime>, locale: DiagnosticLanguage) -> String {
     let helper = Arc::clone(&state.helper);
-    let text = tokio::task::spawn_blocking(move || helper.recent_logs())
+    let text = tokio::task::spawn_blocking(move || helper.recent_logs(locale))
         .await
-        .unwrap_or_else(|e| format!("(读取助手日志失败：{e})"));
+        .unwrap_or_else(|e| {
+            format!(
+                "({}: {e})",
+                locale.pick(
+                    "读取助手日志失败",
+                    "讀取助手日誌失敗",
+                    "Could not read helper logs"
+                )
+            )
+        });
     let text: String = text
         .lines()
         .map(|line| {
@@ -874,6 +913,8 @@ pub async fn diagnostic_export(
     app: AppHandle,
     state: State<'_, AppRuntime>,
 ) -> Result<ApiResponse<Value>, ()> {
+    let lang = crate::i18n::app_lang(&app);
+    let locale = report_language(lang);
     let config = match state.config().load_full() {
         Ok(c) => c,
         Err(e) => return Ok(ApiResponse::err(format!("{e}"))),
@@ -883,8 +924,8 @@ pub async fn diagnostic_export(
     let runtime_cfg_path = state.proxy().runtime_config_path();
     let singbox_config: Value = match std::fs::read_to_string(&runtime_cfg_path) {
         Ok(s) => serde_json::from_str(&s)
-            .unwrap_or_else(|e| json!({ "error": format!("运行期配置解析失败: {e}") })),
-        Err(_) => json!({ "error": "(核未启动过，无运行期 sing-box 配置)" }),
+            .unwrap_or_else(|e| json!({ "error": format!("{}: {e}", locale.pick("运行期配置解析失败", "執行時設定解析失敗", "Could not parse runtime configuration")) })),
+        Err(_) => json!({ "error": locale.pick("(核未启动过，无运行期 sing-box 配置)", "(核心未啟動，沒有執行中的 sing-box 設定)", "(No runtime sing-box configuration; the core has not started.)") }),
     };
 
     let running_secret_keys = state
@@ -894,20 +935,39 @@ pub async fn diagnostic_export(
     let running_secret_keys = running_secret_keys.unwrap_or_default();
 
     let dir = state.config().dir().to_path_buf();
-    let app_log_tail = read_managed_tail(&dir.join("logs").join("polaris.log"), LOG_TAIL_BYTES);
+    let app_log_tail = read_managed_tail(
+        &dir.join("logs").join("polaris.log"),
+        LOG_TAIL_BYTES,
+        locale,
+    );
     #[cfg(all(target_os = "android", debug_assertions))]
     let app_log_tail = {
-        let native = crate::runtime::proxy::android_bridge::collect_debug_diagnostics()
-            .await
-            .unwrap_or_else(|error| error);
+        let native =
+            crate::runtime::proxy::android_bridge::collect_debug_diagnostics(locale.language_tag())
+                .await
+                .unwrap_or_else(|error| {
+                    log::warn!("Android diagnostic collection failed: {error}");
+                    locale
+                        .pick(
+                            "(Android 诊断不可用)",
+                            "(Android 診斷無法取得)",
+                            "(Android diagnostics unavailable)",
+                        )
+                        .to_owned()
+                });
         // 原生日志与已有应用日志走同一份凭据/节点身份脱敏，不能在最终报告外追加原文。
         format!(
-            "{app_log_tail}\n\n--- Android Debug diagnostics ---\n{}",
+            "{app_log_tail}\n\n--- {} ---\n{}",
+            locale.pick(
+                "Android 调试诊断",
+                "Android 偵錯診斷",
+                "Android debug diagnostics"
+            ),
             polaris_stats_engine::redact::redact_log_secrets(&native)
         )
     };
-    let singbox_log_tail = read_core_log_tail(&dir, LOG_TAIL_BYTES);
-    let helper_log_tail = helper_log_tail(&state).await;
+    let singbox_log_tail = read_core_log_tail(&dir, LOG_TAIL_BYTES, locale);
+    let helper_log_tail = helper_log_tail(&state, locale).await;
 
     let status = state.proxy().status();
     // 报告里这一格必须是**核实际在跑的级别**，不是盘上写的那个。
@@ -934,14 +994,16 @@ pub async fn diagnostic_export(
         // 级别的来历要写进这句话本身：读回来的是事实，回落的是「我写下的值」，
         // 后者恰恰可能就是与实际不符的那个 —— 不标来历，这句提示会把读报告的人带偏。
         let origin = if level_is_runtime {
-            format!("内核上报的默认日志级别为 {log_level}")
+            locale.pick("内核上报的默认日志级别为 {level}。", "核心回報的預設日誌層級為 {level}。", "The core reports {level} as its default log level. ")
         } else {
-            format!("配置中的日志级别为 {log_level}（内核未运行或读不到，未能核对实际级别）")
-        };
-        format!(
-            "{origin}。实时采集尚未达到 DEBUG，日志中已出现连接或 DNS 类错误。\
-建议在日志页开启「诊断模式」，复现后再次导出。此开关临时提高实时日志采集级别，无需保存配置或重启内核。"
-        )
+            locale.pick("配置中的日志级别为 {level}，实际级别未能核对。", "設定中的日誌層級為 {level}，無法核對實際層級。", "The configured log level is {level}; the effective level could not be verified. ")
+        }.replace("{level}", &log_level);
+        let hint = locale.pick(
+            "实时采集尚未达到 DEBUG，日志中已出现连接或 DNS 错误。可在日志页开启「诊断模式」，复现后再次导出；无需保存配置或重启内核。",
+            "即時擷取尚未達 DEBUG，日誌已有連線或 DNS 錯誤。可在日誌頁開啟「診斷模式」，重現後再匯出，不需儲存設定或重新啟動核心。",
+            "Live capture is below DEBUG and the logs contain connection or DNS errors. Enable Diagnostic Mode on the Logs page, reproduce the issue, and export again. No configuration save or core restart is needed.",
+        );
+        format!("{origin}{hint}")
     });
 
     let source = polaris_stats_engine::DiagnosticReportSource {
@@ -994,7 +1056,7 @@ pub async fn diagnostic_export(
         helper_log_tail,
         hint,
     };
-    let markdown = polaris_stats_engine::assemble_diagnostic_report(&source);
+    let markdown = polaris_stats_engine::assemble_diagnostic_report_in(&source, locale);
 
     #[cfg(all(target_os = "android", debug_assertions))]
     {
@@ -1009,7 +1071,6 @@ pub async fn diagnostic_export(
     #[cfg(not(all(target_os = "android", debug_assertions)))]
     {
         let default_name = format!("polaris-diagnostic-{}.md", today_yyyy_mm_dd());
-        let lang = crate::i18n::app_lang(&app);
         let (tx, rx) = tokio::sync::oneshot::channel();
         app.dialog()
             .file()
@@ -1068,45 +1129,46 @@ pub async fn logs_export(
     app: AppHandle,
     state: State<'_, AppRuntime>,
 ) -> Result<ApiResponse<Value>, ()> {
+    let lang = crate::i18n::app_lang(&app);
+    let locale = report_language(lang);
     let dir = state.config().dir().to_path_buf();
-    let app_log = read_managed_tail(&dir.join("logs").join("polaris.log"), LOG_TAIL_BYTES);
-    let singbox_log = read_core_log_tail(&dir, LOG_TAIL_BYTES);
-    let helper_log = helper_log_tail(&state).await;
+    let app_log = read_managed_tail(
+        &dir.join("logs").join("polaris.log"),
+        LOG_TAIL_BYTES,
+        locale,
+    );
+    let singbox_log = read_core_log_tail(&dir, LOG_TAIL_BYTES, locale);
+    let helper_log = helper_log_tail(&state, locale).await;
 
     // 节点身份打码：日志原文含节点域名/IP/节点名 —— 与诊断报告共用同一套标识符收集 + 替换，不另写一份。
     let ids = match state.config().load_full() {
         Ok(cfg) => collect_node_identifiers(&cfg, &[]),
         Err(_) => Vec::new(),
     };
-    let body = format!(
-        "# Polaris 日志导出\n\n\
-> 纯日志（不含配置与版本号）。**认证凭据与节点身份已打码**。\
-要附到公开 issue 请改用「诊断报告」导出。\n\n\
-生成时间：{}\n\n\
-## app.log（近期）\n\n```text\n{}\n```\n\n\
-## sing-box logs（近期）\n\n```text\n{}\n```\n\n\
-## helper logs（近期）\n\n```text\n{}\n```\n",
-        now_iso8601(),
-        if app_log.is_empty() {
-            "(空)"
-        } else {
-            &app_log
-        },
-        if singbox_log.is_empty() {
-            "(空)"
-        } else {
-            &singbox_log
-        },
-        if helper_log.is_empty() {
-            "(空)"
-        } else {
-            &helper_log
-        },
+    let title = locale.pick(
+        "# Polaris 日志导出",
+        "# Polaris 日誌匯出",
+        "# Polaris Log Export",
     );
+    let warning = locale.pick(
+        "> 纯日志（不含配置与版本号）。**认证凭据与节点身份已打码**。要附到公开 issue 请改用「诊断报告」导出。",
+        "> 僅含日誌（無設定與版本號）。**驗證憑證與節點身分已遮罩**。如需附在公開 issue，請改用「診斷報告」。",
+        "> Logs only (no configuration or version details). **Credentials and node identities are masked**. Use a diagnostic report for a public issue.",
+    );
+    let generated = locale.pick("生成时间：", "產生時間：", "Generated at: ");
+    let mut body = format!("{title}\n\n{warning}\n\n{generated}{}\n", now_iso8601());
+    for (name, raw) in [
+        ("app.log", app_log),
+        ("sing-box logs", singbox_log),
+        ("helper logs", helper_log),
+    ] {
+        let recent = locale.pick("（近期）", "（近期）", " (recent)");
+        let content = if raw.is_empty() { locale.empty() } else { &raw };
+        body.push_str(&format!("\n## {name}{recent}\n\n```text\n{content}\n```\n"));
+    }
     let redacted = polaris_stats_engine::redact::redact_identifiers(&body, &ids);
 
     let default_name = format!("polaris-logs-{}.md", today_yyyy_mm_dd());
-    let lang = crate::i18n::app_lang(&app);
     let (tx, rx) = tokio::sync::oneshot::channel();
     app.dialog()
         .file()

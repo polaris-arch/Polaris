@@ -12,6 +12,7 @@ use crate::builder::helpers::{
     effective_app_rules, effective_custom_rules, get_custom_domestic_dns_endpoint,
     host_to_exclude_cidr, probe_pool_inbound_tag,
 };
+use crate::builder::tun_exclusion_preview::ExclusionReason;
 use crate::builder::tun_route_exclude::{compute_user_tun_exclude, UserTunExcludeInput};
 use crate::singbox::inbound::TunDnsMode;
 use crate::singbox::{HttpProxyPlatform, Inbound, InboundPlatform, InboundUser, UdpNatBehavior};
@@ -102,22 +103,16 @@ pub const fn loopback_inbounds_require_auth(platform: Platform) -> bool {
 
 /// 生成 sing-box inbounds。上游 `buildInbounds`。
 pub fn build_inbounds(config: &UserConfig, deps: &InboundsDeps) -> Vec<Inbound> {
-    build_inbounds_with_linux_inbound_notice(config, deps, |count| {
-        (deps.log)(LogLevel::Warn, &linux_ignored_inbound_message(count));
+    build_inbounds_with_exclusion_notice(config, deps, |level, _, _, _, message| {
+        (deps.log)(level, message);
     })
 }
 
-pub(super) fn linux_ignored_inbound_message(count: usize) -> String {
-    format!(
-        "Linux：服务端回包已由内核策略路由天然保护，「连入来源排除」不生效且会重新触发路由表分解引入回归，已忽略 {count} 条声明段。"
-    )
-}
-
-/// The preview receives the ignored count from the same branch that logs it during a normal build.
-pub(super) fn build_inbounds_with_linux_inbound_notice(
+/// Give the preview metadata from the same branches that log during a normal build.
+pub(super) fn build_inbounds_with_exclusion_notice(
     config: &UserConfig,
     deps: &InboundsDeps,
-    linux_inbound_ignored: impl FnOnce(usize),
+    exclusion_notice: impl Fn(LogLevel, ExclusionReason, usize, &[String], &str),
 ) -> Vec<Inbound> {
     let mut inbounds: Vec<Inbound> = Vec::new();
     // 🔴 **接管方式取「本平台生效值」，不是磁盘上存的那个**（判据与因果链全在
@@ -268,7 +263,7 @@ pub(super) fn build_inbounds_with_linux_inbound_notice(
 
     // TUN inbound。Android 上 `is_tun` 恒真（见函数开头那段），故这里是**无条件**发射。
     if is_tun {
-        if let Some(tun) = build_tun_inbound(config, deps, linux_inbound_ignored) {
+        if let Some(tun) = build_tun_inbound(config, deps, &exclusion_notice) {
             inbounds.push(tun);
         }
     }
@@ -403,7 +398,7 @@ pub fn emits_tun_strict_route(platform: Platform) -> bool {
 fn build_tun_inbound(
     config: &UserConfig,
     deps: &InboundsDeps,
-    linux_inbound_ignored: impl FnOnce(usize),
+    exclusion_notice: &impl Fn(LogLevel, ExclusionReason, usize, &[String], &str),
 ) -> Option<Inbound> {
     let should_bypass_lan = config.bypass_lan != Some(false);
     let fakeip_ranges: Vec<String> = if uses_fake_ip(config) && deps.platform != "linux" {
@@ -487,7 +482,14 @@ fn build_tun_inbound(
         // 网段子集。此前这一支恒空，依据只有上面那条**回环**拒收实证，它不覆盖 RFC1918 等段；
         // 回环段照样在生成侧剔掉，其余处理见 [`mobile_bypass_lan_exclude`]。
         if should_bypass_lan {
-            mobile_bypass_lan_exclude(config, deps, &engaged_mesh, &fakeip_ranges, &tun_address)
+            mobile_bypass_lan_exclude(
+                config,
+                deps,
+                &engaged_mesh,
+                &fakeip_ranges,
+                &tun_address,
+                exclusion_notice,
+            )
         } else {
             vec![]
         }
@@ -511,7 +513,14 @@ fn build_tun_inbound(
         // 发生的开关；而本仓没有任何「NE 拒收 RFC1918 排除段」的平台事实。回环段同样剔掉
         // （理由见上段），NE 上的实际接受情况**未验证**，待有 iOS 产物时实测。
         if should_bypass_lan {
-            mobile_bypass_lan_exclude(config, deps, &engaged_mesh, &fakeip_ranges, &tun_address)
+            mobile_bypass_lan_exclude(
+                config,
+                deps,
+                &engaged_mesh,
+                &fakeip_ranges,
+                &tun_address,
+                exclusion_notice,
+            )
         } else {
             vec![]
         }
@@ -572,7 +581,16 @@ fn build_tun_inbound(
         // Linux 忽略腿也必须**出声**（上游 L304-311 有、移植时丢了）：用户在 UI 里填了段、
         // 生成侧整块跳过，日志里一个字都没有 = 与「填了但没生效」不可区分。与本批「静默剔除必告警」
         // 的其余三类（非法/过宽、组网重叠、macOS 物理 LAN）同档 warn，口径一致。
-        linux_inbound_ignored(user_inbound_cidrs.len());
+        let count = user_inbound_cidrs.len();
+        exclusion_notice(
+            LogLevel::Warn,
+            ExclusionReason::LinuxIgnoredInbound,
+            count,
+            &[],
+            &format!(
+                "Linux：服务端回包已由内核策略路由天然保护，「连入来源排除」不生效且会重新触发路由表分解引入回归，已忽略 {count} 条声明段。"
+            ),
+        );
     } else if !user_inbound_cidrs.is_empty() {
         let mut user_exclude = compute_user_tun_exclude(&UserTunExcludeInput {
             platform: &deps.platform,
@@ -600,8 +618,11 @@ fn build_tun_inbound(
             drop_mobile_loopback_excludes(&deps.platform, &mut user_exclude.extra);
         if !dropped_loopback.is_empty() {
             // 与本块其余四类静默剔除同档 warn：剔了不出声 = 与「填了但没生效」不可区分。
-            (deps.log)(
+            exclusion_notice(
                 LogLevel::Warn,
+                ExclusionReason::InboundLoopback,
+                dropped_loopback.len(),
+                &dropped_loopback,
                 &format!(
                     "移动端：「连入来源排除」{} 段是回环前缀，系统 VPN 接口拒收（一条被拒整条隧道建不起来），已跳过；回环流量本就不进 VPN 路由表，排除它买不到任何东西：{}",
                     dropped_loopback.len(),
@@ -612,8 +633,11 @@ fn build_tun_inbound(
 
         // 静默剔除告警（上游 L324-355）：4 类，用户填的段被剔时零线索，须逐类 warn。
         if user_exclude.dropped_invalid > 0 {
-            (deps.log)(
+            exclusion_notice(
                 LogLevel::Warn,
+                ExclusionReason::InvalidInbound,
+                user_exclude.dropped_invalid,
+                &[],
                 &format!(
                     "「连入来源排除」剔除 {} 条非法/过宽网段（须合法 CIDR、不含 0.0.0.0/0 等过宽段）。",
                     user_exclude.dropped_invalid
@@ -621,8 +645,11 @@ fn build_tun_inbound(
             );
         }
         if !user_exclude.dropped_mesh_overlap.is_empty() {
-            (deps.log)(
+            exclusion_notice(
                 LogLevel::Warn,
+                ExclusionReason::MeshOverlap,
+                user_exclude.dropped_mesh_overlap.len(),
+                &user_exclude.dropped_mesh_overlap,
                 &format!(
                     "「连入来源排除」{} 段与生效组网(WG/Tailscale)路由段重叠，已跳过排除（该段经组网节点）：{}",
                     user_exclude.dropped_mesh_overlap.len(),
@@ -631,8 +658,11 @@ fn build_tun_inbound(
             );
         }
         if !user_exclude.dropped_own_lan_mac.is_empty() {
-            (deps.log)(
+            exclusion_notice(
                 LogLevel::Warn,
+                ExclusionReason::MacLanOverlap,
+                user_exclude.dropped_own_lan_mac.len(),
+                &user_exclude.dropped_own_lan_mac,
                 &format!(
                     "macOS：「连入来源排除」{} 段与本机物理 LAN 相交，已跳过（排除物理 LAN 会触发 NetworkExtension 反向路由丢包）：{}",
                     user_exclude.dropped_own_lan_mac.len(),
@@ -657,8 +687,11 @@ fn build_tun_inbound(
                 .cloned()
                 .collect();
             if !conflict.is_empty() {
-                (deps.log)(
+                exclusion_notice(
                     LogLevel::Warn,
+                    ExclusionReason::CustomRuleOverlap,
+                    conflict.len(),
+                    &conflict,
                     &format!(
                         "「连入来源排除」{} 段与非直连（走代理/拦截）自定义规则段重叠：排除使其出/入均绕过 TUN 走直连，该自定义规则对这些段将不生效：{}",
                         conflict.len(),
@@ -927,6 +960,7 @@ fn mobile_bypass_lan_exclude(
     engaged_mesh: &[String],
     fakeip_ranges: &[String],
     tun_address: &[String],
+    exclusion_notice: &impl Fn(LogLevel, ExclusionReason, usize, &[String], &str),
 ) -> Vec<String> {
     let raw = effective_bypass_lan(&UConfigBypass(config));
     let mut dropped_invalid = 0usize;
@@ -944,8 +978,11 @@ fn mobile_bypass_lan_exclude(
         })
         .collect();
     if dropped_invalid > 0 {
-        (deps.log)(
+        exclusion_notice(
             LogLevel::Warn,
+            ExclusionReason::InvalidLanBypass,
+            dropped_invalid,
+            &[],
             &format!("「绕过局域网」剔除 {dropped_invalid} 条非法网段（须合法 CIDR，且不能是 0.0.0.0/0 · ::/0 这种全量段）。"),
         );
     }
@@ -962,8 +999,11 @@ fn mobile_bypass_lan_exclude(
     let mut exclude = crate::builder::tun_route_exclude::carve_out(carved, &own_tun);
     let dropped_loopback = drop_mobile_loopback_excludes(&deps.platform, &mut exclude);
     if !dropped_loopback.is_empty() {
-        (deps.log)(
+        exclusion_notice(
             LogLevel::Debug,
+            ExclusionReason::LanBypassLoopback,
+            dropped_loopback.len(),
+            &dropped_loopback,
             &format!(
                 "移动端：「绕过局域网」清单里的回环前缀不进排除表（系统 VPN 接口拒收，回环本就不进 VPN 路由表）：{}",
                 dropped_loopback.join(", ")

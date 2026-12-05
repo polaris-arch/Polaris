@@ -713,9 +713,7 @@ describe('⑤b 应用自己的「开机自动连接」开关（`autoStart` 的 A
       const j = JSON.parse(readFileSync(join(HERE, '..', '..', 'i18n', 'locales', `${loc}.json`), 'utf8')) as {
         mobileSettings: { general: Record<string, string> };
       };
-      expect(j.mobileSettings.general.autoStartReadFailedWithReason, `${loc} 缺 autoStartReadFailedWithReason`).toContain(
-        '{{reason}}',
-      );
+      expect(j.mobileSettings.general.autoStartReadFailed, `${loc} 缺 autoStartReadFailed`).toBeTruthy();
     }
   });
 });
@@ -751,7 +749,7 @@ describe('⑤c 「系统备份」开关（Android Auto Backup 的运行期闸门
       const j = JSON.parse(readFileSync(join(HERE, '..', '..', 'i18n', 'locales', `${loc}.json`), 'utf8')) as {
         mobileSettings: { backup: Record<string, string> };
       };
-      expect(j.mobileSettings.backup.systemBackupReadFailedWithReason).toContain('{{reason}}');
+      expect(j.mobileSettings.backup.systemBackupReadFailed).toBeTruthy();
     }
   });
 });
@@ -1434,8 +1432,7 @@ describe('⑩ 写失败必须可见：每一个写操作都有行内回显（裁
     commit('auto-connect', Promise.reject(new Error('端口被占用')));
     await new Promise((r) => setImmediate(r));
     expect(Object.keys(state), '写失败后错误表仍然是空的 —— 失败被吞了').toEqual(['auto-connect']);
-    // 原因要带出来（只说「保存失败」等于把用户能据以行动的那半句丢了）。
-    expect(state['auto-connect']).toContain('端口被占用');
+    expect(state['auto-connect']).toBe(i18n.t('common.saveFailed'));
 
     // 成功要把它清掉，否则那行红字会一直挂着。
     commit('auto-connect', Promise.resolve());
@@ -1443,16 +1440,14 @@ describe('⑩ 写失败必须可见：每一个写操作都有行内回显（裁
     expect(state).toEqual({});
   });
 
-  it('失败原因只取第一行且截断（后端的多行细节/调用栈不外露）', async () => {
+  it('按稳定配置错误码提供指引，不显示后端诊断', async () => {
     let state: WriteErrors = {};
     const commit = createCommit((updater) => {
       state = updater(state);
     }, i18n.t.bind(i18n));
-    commit('x', Promise.reject(new Error(`第一行\n    at foo (bar.rs:1)\n${'y'.repeat(400)}`)));
+    commit('x', Promise.reject(Object.assign(new Error('private path\n    at foo (bar.rs:1)'), { code: 'DNS_DEPENDENCY_INVALID' })));
     await new Promise((r) => setImmediate(r));
-    expect(state['x']).toContain('第一行');
-    expect(state['x']).not.toContain('at foo');
-    expect(state['x'].length).toBeLessThan(160);
+    expect(state['x']).toBe(i18n.t('errors.dnsDependencyInvalid'));
   });
 });
 
