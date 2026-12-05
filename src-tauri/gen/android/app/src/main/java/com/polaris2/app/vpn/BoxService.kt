@@ -593,13 +593,13 @@ class BoxService(
         val channel = "polaris-endpoint-reconnect"
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             PolarisApplication.notification.createNotificationChannel(
-                NotificationChannel(channel, "Polaris 连接提醒", NotificationManager.IMPORTANCE_DEFAULT),
+                NotificationChannel(channel, service.getString(R.string.notification_reconnect_channel), NotificationManager.IMPORTANCE_DEFAULT),
             )
         }
         val notice = NotificationCompat.Builder(service, channel)
             .setSmallIcon(R.mipmap.ic_launcher)
-            .setContentTitle("需要重新连接")
-            .setContentText("请回到 Polaris；若仍显示已连接，先断开再连接")
+            .setContentTitle(service.getString(R.string.notification_reconnect_title))
+            .setContentText(service.getString(R.string.notification_reconnect_body))
             .setAutoCancel(true)
             .setContentIntent(PendingIntent.getActivity(
                 service, 0,

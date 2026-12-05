@@ -5,4 +5,7 @@
     <string name="notification_state_stopping">Polaris · Остановка</string>
     <string name="notification_state_stopped">Polaris · Отключено</string>
     <string name="notification_action_disconnect">Отключить</string>
+    <string name="notification_reconnect_channel">Уведомления о подключении Polaris</string>
+    <string name="notification_reconnect_title">Требуется повторное подключение</string>
+    <string name="notification_reconnect_body">Вернитесь в Polaris. Если приложение всё ещё показывает активное подключение, отключитесь и подключитесь снова.</string>
 </resources>

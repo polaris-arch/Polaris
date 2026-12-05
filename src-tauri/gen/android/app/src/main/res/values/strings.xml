@@ -9,4 +9,7 @@
     <string name="notification_state_stopping">Polaris · Stopping</string>
     <string name="notification_state_stopped">Polaris · Disconnected</string>
     <string name="notification_action_disconnect">Disconnect</string>
+    <string name="notification_reconnect_channel">Polaris connection alerts</string>
+    <string name="notification_reconnect_title">Reconnect required</string>
+    <string name="notification_reconnect_body">Return to Polaris. If it still shows Connected, disconnect and reconnect.</string>
 </resources>

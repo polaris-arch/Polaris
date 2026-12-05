@@ -5,4 +5,7 @@
     <string name="notification_state_stopping">Polaris · در حال توقف</string>
     <string name="notification_state_stopped">Polaris · قطع‌شده</string>
     <string name="notification_action_disconnect">قطع اتصال</string>
+    <string name="notification_reconnect_channel">اعلان‌های اتصال Polaris</string>
+    <string name="notification_reconnect_title">اتصال دوباره لازم است</string>
+    <string name="notification_reconnect_body">به Polaris برگردید. اگر برنامه همچنان اتصال را فعال نشان می‌دهد، اتصال را قطع کنید و دوباره وصل شوید.</string>
 </resources>

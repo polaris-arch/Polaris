@@ -5,4 +5,7 @@
     <string name="notification_state_stopping">Polaris · 正在停止</string>
     <string name="notification_state_stopped">Polaris · 已中斷連線</string>
     <string name="notification_action_disconnect">中斷連線</string>
+    <string name="notification_reconnect_channel">Polaris 連線提醒</string>
+    <string name="notification_reconnect_title">需要重新連線</string>
+    <string name="notification_reconnect_body">請返回 Polaris。若仍顯示已連線，請先中斷再重新連線。</string>
 </resources>

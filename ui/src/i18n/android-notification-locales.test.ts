@@ -2,7 +2,9 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 
 const android = new URL('../../../src-tauri/gen/android/app/src/main/', import.meta.url);
-const service = readFileSync(new URL('java/com/polaris2/app/vpn/ServiceNotification.kt', android), 'utf8');
+const service = ['ServiceNotification.kt', 'BoxService.kt']
+  .map(file => readFileSync(new URL(`java/com/polaris2/app/vpn/${file}`, android), 'utf8'))
+  .join('\n');
 const consumed = [...new Set(Array.from(service.matchAll(/R\.string\.(notification_\w+)/g), match => match[1]))].sort();
 
 describe('Android foreground notification localization', () => {
@@ -11,7 +13,9 @@ describe('Android foreground notification localization', () => {
     directory => {
       const xml = readFileSync(new URL(`res/${directory}/strings.xml`, android), 'utf8');
       const strings = Array.from(xml.matchAll(/<string name="(notification_\w+)">([^<]+)<\/string>/g));
-      expect(consumed).not.toHaveLength(0);
+      expect(consumed).toEqual(expect.arrayContaining([
+        'notification_reconnect_channel', 'notification_reconnect_title', 'notification_reconnect_body',
+      ]));
       expect(strings.map(match => match[1]).sort()).toEqual(consumed);
       expect(strings.every(match => match[2].trim().length > 0)).toBe(true);
     },
