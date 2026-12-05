@@ -2645,7 +2645,6 @@
     "deleteConfirmPlain": "刪除該資源？",
     "deleteConfirmRefd": "正被 {{count}} 項規則引用，刪除後將暫時失效（重新下載後自動恢復）",
     "deleteDone": "資源已刪除",
-    "downloaded": "已下載資源",
     "empty": "暫無已下載資源",
     "loadError": "載入失敗",
     "loading": "載入中…",

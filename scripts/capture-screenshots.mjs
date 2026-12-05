@@ -29,7 +29,7 @@ import { createRequire } from 'node:module';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const DIST = join(ROOT, 'ui/dist');
-const OUT = join(ROOT, 'docs/screenshots');
+const OUT = process.env.POLARIS_SCREENSHOT_OUT ? resolve(process.env.POLARIS_SCREENSHOT_OUT) : join(ROOT, 'docs/screenshots');
 const PORT = 4731;
 
 // playwright 是 `ui/` 的 devDep，本脚本在仓根跑 ⇒ ESM 解析不到。从 ui 的 node_modules 显式解析，
@@ -75,14 +75,16 @@ const STUB = {
   app_get_version: '1.0.0',
 };
 
-// nav 用**可见文案**定位（侧栏是 `<button class="nav-item"><span>{译文}</span></button>`，
-// 没有 data-screen 之类的测试锚点）。文案取 zh-CN 的 `sidebar.*`。
+const labels = require_('./src/i18n/locales/zh-CN.json');
 const SHOTS = [
-  { name: 'home', nav: null },
-  { name: 'nodes', nav: '节点' },
-  { name: 'rules', nav: '规则' },
-  { name: 'connections', nav: '连接' },
-  { name: 'settings', nav: '设置' },
+  { name: 'home', content: '#s-home' },
+  { name: 'nodes', nav: labels.sidebar.server, content: '#s-nodes', actions: true },
+  { name: 'rules', nav: labels.sidebar.rules, content: '#s-rules' },
+  { name: 'connections', nav: labels.sidebar.connections, content: '#s-connections' },
+  { name: 'settings', nav: labels.sidebar.settings, content: '.settings-phead' },
+  { name: 'mobile-home', mobile: true, content: '[data-home-card="unlock-detection"]' },
+  { name: 'mobile-nodes', mobile: true, nav: labels.mobileNav.nodes, content: '.mn', actions: true },
+  { name: 'mobile-rules', mobile: true, nav: labels.mobileNav.rules, content: '.mr-screen' },
 ];
 
 export async function screenshotFile(dist, rawUrl) {
@@ -142,29 +144,35 @@ async function main() {
   const shots = want.length ? SHOTS.filter((s) => want.includes(s.name)) : SHOTS;
   await mkdir(OUT, { recursive: true });
   const server = await serve();
-  const browser = await chromium.launch({ executablePath: '/usr/bin/google-chrome' });
-  const page = await browser.newPage({ viewport: { width: 1120, height: 680 }, deviceScaleFactor: 2 });
-  await page.addInitScript(initScript(STUB));
+  const executablePath = process.env.POLARIS_TEST_CHROMIUM_PATH || '/usr/bin/google-chrome';
+  const browser = await chromium.launch({ executablePath });
+  const desktop = await browser.newPage({ viewport: { width: 1120, height: 680 }, deviceScaleFactor: 2 });
+  const mobile = await browser.newPage({ viewport: { width: 390, height: 780 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true });
+  for (const page of [desktop, mobile]) {
+    await page.addInitScript(initScript(STUB));
+    await page.addInitScript(() => localStorage.setItem('i18nextLng', 'zh-CN'));
+  }
 
   let failed = 0;
   // 「截到了但都是同一屏」比空白更隐蔽：文件非空、尺寸正常，肉眼不看就发现不了。
   // 按内容哈希去重，撞了即红。
   const seen = new Map();
   for (const shot of shots) {
-    await page.goto(`http://127.0.0.1:${PORT}/`, { waitUntil: 'networkidle' });
+    const page = shot.mobile ? mobile : desktop;
+    await page.goto(`http://127.0.0.1:${PORT}/${shot.mobile ? 'mobile.html' : ''}`, { waitUntil: 'networkidle' });
     if (shot.nav) {
-      // 点真实导航项而不是改 store：store 没有全局出口，且点击这条路顺带证明壳是活的。
-      const item = page.locator(`nav[aria-label="Primary"] button.nav-item`, { hasText: shot.nav }).first();
-      if (!(await item.count())) {
-        console.error(`  ✗ 找不到导航项「${shot.nav}」—— 截出来会是上一屏，等于假截图`);
-        failed++;
-        continue;
-      }
-      await item.click();
+      const nav = page.locator(shot.mobile ? '.m-nav' : '.side');
+      await nav.getByRole('button', { name: shot.nav, exact: true }).click();
     }
-    await page.waitForTimeout(900);
+    await page.locator(shot.content).first().waitFor({ state: 'visible' });
+    if (shot.actions) {
+      const launcher = page.locator('.floating-actions-trigger');
+      await launcher.click();
+      await page.locator('.floating-actions-panel[data-expanded="true"]').waitFor({ state: 'visible' });
+    }
+    await page.evaluate(() => document.fonts.ready);
     const file = join(OUT, `${shot.name}.png`);
-    await page.screenshot({ path: file });
+    await page.screenshot({ path: file, animations: 'disabled' });
     // 空白页自曝：全白/全黑的 PNG 压缩后极小，比「截到了但没内容」更该当场发现。
     const { size } = await import('node:fs').then((m) => m.promises.stat(file));
     if (size < 12_000) {

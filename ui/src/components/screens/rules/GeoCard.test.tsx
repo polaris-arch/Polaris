@@ -22,7 +22,7 @@ function markup(routing: RegionRoutingConfig): string {
 
 /** 取地区分流卡标题旁的说明。 */
 function tipKeyOf(routing: RegionRoutingConfig): string | undefined {
-  return markup(routing).match(/class="card-h"[^>]*>[^<]*<button[^>]*data-tip="([^"]+)"/)?.[1];
+  return markup(routing).match(/class="card-h card-h-info"[^>]*>[^<]*<button[^>]*data-tip="([^"]+)"/)?.[1];
 }
 
 describe('GeoCard 说明文案', () => {

@@ -2645,7 +2645,6 @@
     "deleteConfirmPlain": "Delete this resource?",
     "deleteConfirmRefd": "Referenced by {{count}} rule(s); deleting disables them until re-downloaded",
     "deleteDone": "Resource deleted",
-    "downloaded": "Downloaded Resources",
     "empty": "No downloaded resources yet",
     "loadError": "Load failed",
     "loading": "Loading…",
