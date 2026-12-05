@@ -807,7 +807,7 @@ fn busy_lease_fixture_body(nonce: &str) {
     }
     eprintln!("busy-lease stage=retire-held held_leases={}", leases.len());
     lock_diagnostics::lease_stage_origin(lock_diagnostics::LeaseStage::OriginalsHeld, nonce);
-    assert!(store.retain_latest_three(&[]).unwrap().is_empty());
+    assert!(store.retain_only(&[]).unwrap().is_empty());
     assert_eq!(
         fs::read_dir(root.path().join("manifests")).unwrap().count(),
         5
@@ -824,7 +824,7 @@ fn busy_lease_fixture_body(nonce: &str) {
         .collect();
     drop(leases);
     lock_diagnostics::lease_stage_origin(lock_diagnostics::LeaseStage::ClonesHeld, nonce);
-    assert!(store.retain_latest_three(&[]).unwrap().is_empty());
+    assert!(store.retain_only(&[]).unwrap().is_empty());
     assert_eq!(
         fs::read_dir(root.path().join("manifests")).unwrap().count(),
         5
@@ -839,7 +839,7 @@ fn busy_lease_fixture_body(nonce: &str) {
         lock_diagnostics::LeaseStage::AllLocalLeasesDropped,
         nonce,
     );
-    let retired = store.retain_latest_three(&[]).unwrap_or_else(|error| {
+    let retired = store.retain_only(&[]).unwrap_or_else(|error| {
         panic!(
             "busy-lease stage=retire-after-drop elapsed_ns={} error={error:?}",
             started.elapsed().as_nanos()
@@ -847,13 +847,13 @@ fn busy_lease_fixture_body(nonce: &str) {
     });
     assert_eq!(
         retired.len(),
-        2,
+        5,
         "busy-lease stage=retire-after-drop elapsed_ns={}",
         started.elapsed().as_nanos()
     );
     assert_eq!(
         fs::read_dir(root.path().join("versions")).unwrap().count(),
-        3
+        0
     );
 }
 

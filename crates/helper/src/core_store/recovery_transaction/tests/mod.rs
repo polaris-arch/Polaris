@@ -1122,7 +1122,7 @@ mod filesystem {
         let journal = journal_path(&f.store, &f.selected);
         let plan = fs::read(journal.join("plan")).unwrap();
         let lease = lease_identity(&f);
-        for result in [f.store.gc(&[]), f.store.retain_latest_three(&[])] {
+        for result in [f.store.gc(&[]), f.store.retain_only(&[])] {
             assert_eq!(result.unwrap_err().kind(), io::ErrorKind::WouldBlock);
         }
         assert_eq!(
@@ -1384,6 +1384,7 @@ mod filesystem {
                 .unwrap()
                 .set_modified(std::time::UNIX_EPOCH + std::time::Duration::from_secs(10))
                 .unwrap();
+            let mut newer = Vec::new();
             for index in 0..3 {
                 let mut manifest = f.manifest.clone();
                 manifest.core.version = format!("2.0.{index}");
@@ -1396,12 +1397,13 @@ mod filesystem {
                 f.store
                     .install(&manifest, &f.stage, f.store.owner.uid, None)
                     .unwrap();
+                newer.push(CoreId::parse(&manifest.id).unwrap());
             }
             let audit = audit_path(&f);
             let lease = lease_identity(&f);
             let failure = fail_once(point);
             assert!(reopened(&f)
-                .retain_latest_three(&[])
+                .retain_only(&newer)
                 .unwrap_err()
                 .get_ref()
                 .unwrap()
@@ -1413,7 +1415,7 @@ mod filesystem {
             assert_eq!(fs::read_dir(&audit).unwrap().count(), 2);
             drop(failure);
             assert_eq!(
-                reopened(&f).retain_latest_three(&[]).unwrap(),
+                reopened(&f).retain_only(&newer).unwrap(),
                 vec![f.selected.clone()]
             );
             assert!(audit.is_dir());

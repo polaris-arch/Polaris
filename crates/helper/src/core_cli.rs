@@ -361,11 +361,7 @@ pub(crate) fn admit_trusted_release_stage(
     staged.core.helper_sha256 = None;
     staged.core.cleaner_sha256 = None;
     store.install_trusted_release(&staged, source, source_sid)?;
-    // App updates no longer pass through the administrator install that prunes
-    // the store, so keep the same bound here; busy versions stay leased.
-    if let Err(error) = store.retain_latest_three(&[]) {
-        log::warn!("Core store pruning deferred: {error}");
-    }
+    retain_only_installed(store, id);
     Ok(())
 }
 
@@ -417,12 +413,20 @@ fn install_from(
         store.install_preserving(&manifest, &args.source, source_uid, source_sid)?;
     } else {
         store.install(&manifest, &args.source, source_uid, source_sid)?;
-        store.retain_latest_three(&[])?;
     }
+    retain_only_installed(&store, &CoreId::parse(&manifest.id).map_err(invalid)?);
     Ok(format!(
         "core-installed {} {}",
         manifest.id, manifest.core.version
     ))
+}
+
+/// The store keeps only the Core just installed plus busy versions; the App
+/// bundle restores any other Core offline when it is needed again.
+fn retain_only_installed(store: &CoreStore, id: &CoreId) {
+    if let Err(error) = store.retain_only(std::slice::from_ref(id)) {
+        log::warn!("Core store pruning deferred: {error}");
+    }
 }
 
 fn read_install_manifest(file: std::fs::File, bytes: u64) -> io::Result<InstalledCoreManifest> {

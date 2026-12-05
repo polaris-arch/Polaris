@@ -1401,10 +1401,11 @@ impl CoreStore {
         Ok(removed)
     }
 
-    /// Keep the latest three installed manifests, plus every busy/live version.
+    /// Keep only the given versions plus every busy one. The App bundle is the
+    /// recovery source for anything retired, so older versions are not kept.
     /// A shared lease covers verification, spawn and lazy sidecar use; no PID
-    /// observation or caller-provided empty live list can override that lease.
-    pub fn retain_latest_three(&self, live: &[CoreId]) -> io::Result<Vec<CoreId>> {
+    /// observation can override that lease.
+    pub fn retain_only(&self, keep: &[CoreId]) -> io::Result<Vec<CoreId>> {
         let mutation = self.mutation_lock()?;
         self.require_no_pending_repair()?;
         let mut manifests = Vec::new();
@@ -1419,15 +1420,15 @@ impl CoreStore {
             else {
                 continue;
             };
-            self.owner.check(&entry.path())?;
-            manifests.push((entry.metadata()?.modified()?, id, entry.path()));
-        }
-        manifests.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| b.1.cmp(&a.1)));
-        let mut removed = Vec::new();
-        for (_, id, manifest) in manifests.into_iter().skip(3) {
-            if live.contains(&id) {
+            if keep.contains(&id) {
                 continue;
             }
+            self.owner.check(&entry.path())?;
+            manifests.push((id, entry.path()));
+        }
+        manifests.sort();
+        let mut removed = Vec::new();
+        for (id, manifest) in manifests {
             let lease = self.lease_file(&id)?;
             if !optional_lock_result(&lease, LockRole::RetainExclusive, lease.try_lock())? {
                 continue;
