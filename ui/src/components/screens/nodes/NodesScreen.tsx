@@ -578,7 +578,7 @@ export function NodesScreen() {
         subscriptionActions={subscriptionActions}
       />
 
-      <FloatingActions>
+      <FloatingActions onCollapse={() => setSearch('')}>
         <NodesToolbar
           t={t}
           view={view}

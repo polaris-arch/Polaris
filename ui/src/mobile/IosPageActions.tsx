@@ -1,11 +1,12 @@
-import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useDismissableLayer } from './back-stack';
 
-export function IosPageActions({ page, fallback, children }: {
+export function IosPageActions({ page, fallback, children, onCollapse }: {
   page: 'nodes' | 'dns' | 'apps' | 'resources';
   fallback: ReactNode;
   children: ReactNode;
+  onCollapse?: () => void;
 }) {
   const { t } = useTranslation();
   const slot = useRef<HTMLDivElement>(null);
@@ -28,32 +29,38 @@ export function IosPageActions({ page, fallback, children }: {
   }, [page]);
 
   const expanded = accepted && open;
-  useDismissableLayer(expanded, () => setOpen(false), 'top', 'inline');
+  const collapseRef = useRef(onCollapse);
+  collapseRef.current = onCollapse;
+  const collapse = useCallback(() => {
+    setOpen(false);
+    collapseRef.current?.();
+  }, []);
+  useDismissableLayer(expanded, collapse, 'top', 'inline');
   useEffect(() => {
     if (!expanded) return;
     const outside = (event: PointerEvent) => {
       const target = event.target;
       if (!(target instanceof Element) || panel.current?.contains(target) ||
           target.closest('dialog,[role="dialog"],[role="listbox"],[role="menu"]') ||
-          panel.current?.querySelector('[aria-expanded="true"]')) return;
-      setOpen(false);
+          panel.current?.querySelector('[aria-expanded="true"]:not(.m-toolbar-search-toggle)')) return;
+      collapse();
     };
     document.addEventListener('pointerdown', outside);
     return () => document.removeEventListener('pointerdown', outside);
-  }, [expanded]);
+  }, [expanded, collapse]);
 
   return <>
     <div ref={slot} className="m-native-commands-bridge" data-ios-page-actions="" data-ios-page-id={page}>
       <button tabIndex={-1} type="button" data-ios-page-action="commands"
         aria-label={t('common.expandActions')} aria-controls={id} aria-expanded={expanded}
-        onClick={() => setOpen(value => !value)} />
+        onClick={() => expanded ? collapse() : setOpen(true)} />
     </div>
     {!accepted && fallback}
     {accepted && <div ref={panel} id={id} className="floating-actions-panel m-native-commands-panel"
       data-expanded={expanded} inert={!expanded} onKeyDown={event => {
-        if (event.key !== 'Escape' || event.defaultPrevented || panel.current?.querySelector('[aria-expanded="true"]')) return;
+        if (event.key !== 'Escape' || event.defaultPrevented || panel.current?.querySelector('[aria-expanded="true"]:not(.m-toolbar-search-toggle)')) return;
         event.stopPropagation();
-        setOpen(false);
+        collapse();
       }}>{children}</div>}
   </>;
 }

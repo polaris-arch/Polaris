@@ -1949,3 +1949,7 @@ body:has(.pending-bar.show) #toast-stack{
   display:flex; flex-wrap:wrap; align-items:center; gap:var(--sp-2);
 }
 .main .floating-actions-panel .nodes-dock-primary { flex-direction:row-reverse; justify-content:space-between; margin-top:var(--sp-2); }
+
+/* Section tabs share the same content edge after their adjacent tools move to the dock. */
+#s-connections .conn-toolbar > .sub-tabs,
+#s-dns-rules > .dns-workspace-tabs { width:100%; }

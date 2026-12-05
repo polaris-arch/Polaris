@@ -603,12 +603,12 @@ export function NodesScreenView(props: NodesScreenViewProps): ReactElement {
         <h1 className="mn-title m-sr-only">{t('mobileNav.nodes')}</h1>
         {!actionDock && <header className="mn-head mn-inline-actions">{headerActions}</header>}
         <GroupSegments groups={props.groups} activeTab={props.activeTab} onSelectTab={props.onSelectTab} t={t} />
-        {actionDock ? <FloatingActions>
+        {actionDock ? <FloatingActions onCollapse={search.close}>
           <div className="mn-page-actions">
             {toolbarActions(true)}
             {dockPrimaryActions}
           </div>
-        </FloatingActions> : <IosPageActions page="nodes" fallback={toolbarActions(false)}>
+        </FloatingActions> : <IosPageActions page="nodes" fallback={toolbarActions(false)} onCollapse={search.close}>
           <div className="mn-page-actions">{toolbarActions(true)}{dockPrimaryActions}</div>
         </IosPageActions>}
       </div>

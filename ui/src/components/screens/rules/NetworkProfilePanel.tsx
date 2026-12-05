@@ -190,19 +190,15 @@ export default function NetworkProfilesScreen() {
   const title = t('rules.networkProfile.title');
   return (
     <section className="screen">
-      <div className="phead">
-        <div>
-          <h1>{title} <InfoIcon tip={t('rules.networkProfile.intro')} triggerLabel={t('common.viewDetails', { title })} /></h1>
-        </div>
-        <FloatingActions direct={
-          <button type="button" className="floating-actions-trigger"
-            aria-label={t('rules.networkProfile.add')} disabled={!config || loading || !!error}
-            onClick={() => open({ kind: 'network-profile' })}>
-              <PlusIcon />
+      <h1 className="sr-only">{title}</h1>
+      <FloatingActions direct={
+        <button type="button" className="floating-actions-trigger"
+          aria-label={t('rules.networkProfile.add')} disabled={!config || loading || !!error}
+          onClick={() => open({ kind: 'network-profile' })}>
+            <PlusIcon />
+        </button>
+      } />
 
-          </button>
-        } />
-      </div>
       {loading ? (
         <div className="dns-workspace-loading"><Spinner /></div>
       ) : error || !config ? (

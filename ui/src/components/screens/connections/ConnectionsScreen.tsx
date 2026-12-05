@@ -828,11 +828,7 @@ export function ConnectionsScreen() {
 
   return (
     <section className="screen" id="s-connections" hidden={false}>
-      <div className="phead">
-        <div>
-          <h1>{t('connections.pageTitle')}</h1>
-        </div>
-      </div>
+      <h1 className="sr-only">{t('connections.pageTitle')}</h1>
 
       <div className="conn-toolbar">
         {/* 三个视图对应三种真实生命周期；列表页切走即卸载 DOM 与退订。 */}
@@ -877,7 +873,7 @@ export function ConnectionsScreen() {
           搜索词与暂停态**不随隐藏清空**，判据见 `search`/`paused` 声明处。
         */}
         {(view === 'active' || view === 'closed') && (
-          <FloatingActions key={view}>
+          <FloatingActions key={view} onCollapse={() => setSearch('')}>
             <div className="floating-action-grid connection-page-actions">
             {/* 搜索 */}
             <label className="input" style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '0 11px', cursor: 'text' }}>

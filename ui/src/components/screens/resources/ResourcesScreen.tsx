@@ -311,9 +311,7 @@ export function ResourcesScreen() {
 
   return (
     <section id="s-resources" className="screen">
-      <div className="phead">
-        <h1>{t('sidebar.ruleResources')}</h1>
-      </div>
+      <h1 className="sr-only">{t('sidebar.ruleResources')}</h1>
 
       <FloatingActions>
         <div className="floating-action-grid">

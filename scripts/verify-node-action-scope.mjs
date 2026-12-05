@@ -80,6 +80,13 @@ try {
     await panel.getByRole('button', { name: zh.nodes.speedScope.selectionAction, exact: true }).click();
     await page.waitForFunction(() => window.speedCalls.length === 3);
     assert.deepEqual(await page.evaluate(() => window.speedCalls[2]), ['alpha']);
+    if (mobile) await panel.getByRole('button', { name: zh.common.search, exact: true }).click();
+    await panel.getByRole('searchbox').fill('will-not-match');
+    await launcher.click();
+    await panel.waitFor({ state: 'hidden' });
+    const bravo = mobile ? page.locator('.mn-row-main').filter({ hasText: 'Bravo' }) : page.locator('[data-node-id="bravo"]');
+    await bravo.waitFor();
+
     console.log(mobile ? '390px mobile' : '1220px desktop', 'group unaffected by search, all includes subscriptions, selection respects checked nodes');
     await page.close();
   }

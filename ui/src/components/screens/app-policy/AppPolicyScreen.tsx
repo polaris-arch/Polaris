@@ -347,7 +347,7 @@ export function AppPolicyScreen() {
       <div className="phead">
         <div className="ph-title">
           {/* 「实验性」徽章已移除（陈先生 2026-07-29 裁定）：该面已随本轮真机验证转入正式功能面。 */}
-          <h1>{t('sidebar.appPolicy')}</h1>
+          <h1 className="sr-only">{t('sidebar.appPolicy')}</h1>
           <span id="ap-wfp-note">
             <InfoIcon
               tip={t('appPolicy.wfpNote')}
