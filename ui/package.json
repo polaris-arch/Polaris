@@ -16,7 +16,7 @@
     "test": "vitest run"
   },
   "dependencies": {
-    "@tauri-apps/api": "^2.12.5",
+    "@tauri-apps/api": "^2.13.0",
     "@tauri-apps/plugin-os": "2.4.0",
     "clsx": "^2.1.1",
     "i18next": "^27.2.10",

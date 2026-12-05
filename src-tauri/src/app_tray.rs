@@ -85,8 +85,8 @@ pub(crate) fn set_tray_state(app: &tauri::AppHandle, state: crate::tray::TraySta
     // set_icon 交错落成陈旧终态。中毒锁不致命（托盘不是安全边界）→ `into_inner` 继续用，不 panic。
     let mut cache = TRAY_VISUAL.lock().unwrap_or_else(|e| e.into_inner());
     reconcile_tray_visual(&mut cache, next, |v| {
-        // macOS：原子设「图标+template」免闪烁（先 set_icon 再 set_icon_as_template 会二次渲染，
-        // 见 tauri `tray/mod.rs` set_icon_with_as_template）；template 只取 alpha → 黑变体即可。
+        // macOS：原子设「图标+template」免闪烁（先 set_icon 再设 template 会二次渲染，
+        // 见 tauri `tray/mod.rs` set_icon_templated）；template 只取 alpha → 黑变体即可。
         #[cfg(target_os = "macos")]
         let icon_res = {
             let icon = match v.state {
@@ -101,7 +101,7 @@ pub(crate) fn set_tray_state(app: &tauri::AppHandle, state: crate::tray::TraySta
                 }
                 crate::tray::TrayState::Idle => tauri::include_image!("icons/tray-off-black.png"),
             };
-            tray.set_icon_with_as_template(Some(icon), true)
+            tray.set_icon_templated(Some(icon))
         };
         #[cfg(not(target_os = "macos"))]
         let icon_res = {
