@@ -369,6 +369,42 @@ fn status_ready_when_proto_above_min_usable() {
     assert!(!status.needs_repair);
 }
 
+/// 无专属入口时：新 helper 在公共入口拒命令（当前用户未授权 → 需要修复）；旧 helper 照常应答。
+#[test]
+fn shared_endpoint_status_tells_unauthorized_user_from_old_helper() {
+    struct Shared(MockConnector);
+    impl Connector for Shared {
+        fn connect(&self) -> Result<Box<dyn crate::transport::ConnectionStream>, ClientError> {
+            self.0.connect()
+        }
+        fn shared_endpoint(&self) -> bool {
+            true
+        }
+    }
+    let paths = InstallPaths::linux();
+    let mut sysops = MockSysOps::default();
+    sysops.exists_paths.insert(paths.binary.clone());
+    sysops
+        .exists_paths
+        .insert(paths.descriptor.expect("linux 有描述符文件"));
+    let (m, _dir) = manager_with_token(Platform::Linux, sysops);
+    let status = |reply: &str| {
+        let connector = Shared(MockConnector {
+            streams: Arc::new(Mutex::new(vec![
+                MockStream::with_response(current_pong_wire()),
+                MockStream::with_response(reply.as_bytes().to_vec()),
+            ])),
+        });
+        m.compute_status_with_client(&HelperClient::new(Box::new(connector), Platform::Linux, ""))
+    };
+    let new_helper = status("ERR auth shared-endpoint\n");
+    assert!(new_helper.installed && new_helper.needs_repair && !new_helper.ready);
+    for old_helper in ["OK stopped\n", "ERR unauthorized\n"] {
+        let old = status(old_helper);
+        assert!(old.ready && !old.needs_repair, "{old_helper}");
+    }
+}
+
 #[test]
 fn same_protocol_without_build_identity_does_not_force_a_helper_replacement() {
     // .207 现场旧 helper：protocol v1 与随包 helper 相同，但 pong 没 build 字段。它仍可用，

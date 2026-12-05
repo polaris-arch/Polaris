@@ -38,6 +38,8 @@ use std::time::{Duration, Instant};
 pub struct UnixConnector {
     socket_path: PathBuf,
     read_timeout: Duration,
+    /// `socket_path` is the shared endpoint; prefer this user's private one when published.
+    per_user: bool,
 }
 
 #[cfg(unix)]
@@ -48,6 +50,19 @@ impl UnixConnector {
         Self {
             socket_path: socket_path.into(),
             read_timeout: READ_TIMEOUT,
+            per_user: false,
+        }
+    }
+
+    /// Connector for an installed helper whose shared endpoint is `shared`: each connection goes
+    /// to the current user's private endpoint when the helper published one
+    /// ([`polaris_helper_proto::user_endpoint`]), otherwise to `shared` (old helper, or this user
+    /// is not authorized; a new helper refuses commands there with `ERR auth shared-endpoint`).
+    #[must_use]
+    pub fn for_user(shared: impl Into<PathBuf>) -> Self {
+        Self {
+            per_user: true,
+            ..Self::new(shared)
         }
     }
 
@@ -57,6 +72,7 @@ impl UnixConnector {
         Self {
             socket_path: socket_path.into(),
             read_timeout,
+            per_user: false,
         }
     }
 
@@ -66,7 +82,36 @@ impl UnixConnector {
         &self.socket_path
     }
 
+    /// The current user's private endpoint, when this connector uses one and it exists.
+    fn private_endpoint(&self) -> Option<PathBuf> {
+        if !self.per_user {
+            return None;
+        }
+        let caller = polaris_helper_proto::core_protocol::CallerIdentity::Unix(
+            nix::unistd::getuid().as_raw(),
+        );
+        let path = polaris_helper_proto::user_endpoint::path(&self.socket_path, &caller);
+        std::fs::symlink_metadata(&path)
+            .is_ok_and(|meta| std::os::unix::fs::FileTypeExt::is_socket(&meta.file_type()))
+            .then_some(path)
+    }
+
     fn connect_stream_until(&self, deadline: Instant) -> Result<UnixConnStream, ClientError> {
+        // A stale private socket (helper stopped, or replaced by a build without private
+        // endpoints) falls back to the shared one, where a new helper still refuses commands.
+        if let Some(private) = self.private_endpoint() {
+            if let Ok(stream) = self.connect_path_until(&private, deadline) {
+                return Ok(stream);
+            }
+        }
+        self.connect_path_until(&self.socket_path, deadline)
+    }
+
+    fn connect_path_until(
+        &self,
+        socket_path: &Path,
+        deadline: Instant,
+    ) -> Result<UnixConnStream, ClientError> {
         if self.read_timeout.is_zero() {
             return Err(ClientError::Io(io::ErrorKind::InvalidInput.into()));
         }
@@ -74,7 +119,7 @@ impl UnixConnector {
             return Err(ClientError::Timeout);
         }
         let connected = (|| -> io::Result<std::os::unix::net::UnixStream> {
-            let address = socket2::SockAddr::unix(&self.socket_path)?;
+            let address = socket2::SockAddr::unix(socket_path)?;
             let socket = socket2::Socket::new(socket2::Domain::UNIX, socket2::Type::STREAM, None)?;
             let remaining = deadline
                 .checked_duration_since(Instant::now())
@@ -91,7 +136,7 @@ impl UnixConnector {
             if error.kind() == io::ErrorKind::TimedOut {
                 ClientError::Timeout
             } else {
-                ClientError::Connect(format!("connect {}: {error}", self.socket_path.display()))
+                ClientError::Connect(format!("connect {}: {error}", socket_path.display()))
             }
         })?;
         Ok(UnixConnStream {
@@ -110,10 +155,15 @@ impl Connector for UnixConnector {
     fn connect_until(&self, deadline: Instant) -> Result<Box<dyn ConnectionStream>, ClientError> {
         Ok(Box::new(self.connect_stream_until(deadline)?))
     }
+
+    fn shared_endpoint(&self) -> bool {
+        self.per_user && self.private_endpoint().is_none()
+    }
 }
 
 /// Fixed installed Mac/Linux Helper endpoint whose actual connected peer must be
-/// kernel root before any byte is written. No caller-supplied path, stream,
+/// kernel root before any byte is written. Uses the current user's private
+/// endpoint when published (see [`UnixConnector::for_user`]). No caller-supplied path, stream,
 /// credential, environment override or callback.
 #[cfg(any(target_os = "macos", target_os = "linux"))]
 pub struct RootConnector;
@@ -129,7 +179,7 @@ impl Connector for RootConnector {
         let paths = crate::manager::InstallPaths::mac();
         #[cfg(target_os = "linux")]
         let paths = crate::manager::InstallPaths::linux();
-        let connection = UnixConnector::new(paths.socket).connect_stream_until(deadline)?;
+        let connection = UnixConnector::for_user(paths.socket).connect_stream_until(deadline)?;
         // The actual connected FD is checked BEFORE any request/token is written.
         // A user-owned proxy at even the fixed pathname cannot issue completion.
         #[cfg(target_os = "macos")]
@@ -153,6 +203,14 @@ impl Connector for RootConnector {
             return Err(ClientError::Timeout);
         }
         Ok(Box::new(connection))
+    }
+
+    fn shared_endpoint(&self) -> bool {
+        UnixConnector::for_user(
+            crate::manager::InstallPaths::for_platform(polaris_helper_proto::Platform::current())
+                .socket,
+        )
+        .shared_endpoint()
     }
 }
 

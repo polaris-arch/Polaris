@@ -169,3 +169,44 @@ fn zero_read_budget_is_rejected_without_replacing_the_current_budget() {
     assert_eq!(error.kind(), io::ErrorKind::InvalidInput);
     assert_eq!(conn.read_timeout, Duration::from_secs(1));
 }
+
+/// 专属入口存在就走专属；不存在或已失效（无人监听）就回退公共入口。
+#[test]
+fn per_user_connector_prefers_the_private_endpoint() {
+    use polaris_helper_proto::response::ResponseKind;
+    let dir = tempfile::tempdir().unwrap();
+    let shared = dir.path().join("helper.sock");
+    let private = polaris_helper_proto::user_endpoint::path(
+        &shared,
+        &polaris_helper_proto::core_protocol::CallerIdentity::Unix(nix::unistd::getuid().as_raw()),
+    );
+    // Each server answers with its own protocol number, so the reply names the endpoint used.
+    let served_by = |path: &Path, version: &'static [u8]| {
+        let _ = std::fs::remove_file(path);
+        let server = spawn_echo_server(path.to_path_buf(), version, Duration::ZERO);
+        let reply = crate::client::HelperClient::new(
+            Box::new(UnixConnector::for_user(&shared)),
+            Platform::Linux,
+            "",
+        )
+        .send(&Request::Ping)
+        .unwrap();
+        server.join().unwrap();
+        match reply {
+            polaris_helper_proto::Response::Ok(ResponseKind::Pong(pong)) => pong.proto_version,
+            other => panic!("{other:?}"),
+        }
+    };
+
+    assert!(UnixConnector::for_user(&shared).shared_endpoint());
+    assert_eq!(served_by(&shared, b"OK pong uid=0 v1\n"), 1);
+
+    std::fs::create_dir_all(private.parent().unwrap()).unwrap();
+    // Only the private endpoint listens; the shared socket file is stale.
+    assert_eq!(served_by(&private, b"OK pong uid=0 v2\n"), 2);
+    assert!(!UnixConnector::for_user(&shared).shared_endpoint());
+    assert!(!UnixConnector::new(&shared).shared_endpoint());
+
+    // Now the private socket is the stale one: fall back to the shared endpoint.
+    assert_eq!(served_by(&shared, b"OK pong uid=0 v3\n"), 3);
+}

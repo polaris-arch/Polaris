@@ -1150,7 +1150,7 @@ impl HelperRuntime {
 
     #[cfg(all(unix, not(target_os = "linux")))]
     fn connector(socket: &Path) -> Result<Box<dyn Connector>, String> {
-        Ok(Box::new(UnixConnector::new(socket)))
+        Ok(Box::new(UnixConnector::for_user(socket)))
     }
 
     /// Linux Start receipts are birth evidence: every request first proves the

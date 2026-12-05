@@ -237,7 +237,7 @@ fn mac_system_route_is_closed(connector: &str, check: &str, app: &str) -> bool {
         && linux_auth < ready
         && root.contains("letpaths=crate::manager::InstallPaths::mac();")
         && root.contains("letpaths=crate::manager::InstallPaths::linux();")
-        && root.contains("UnixConnector::new(paths.socket).connect_stream_until(deadline)?")
+        && root.contains("UnixConnector::for_user(paths.socket).connect_stream_until(deadline)?")
         && root.contains("ifuid!=0{returnErr(ClientError::Connect(")
         && !root.contains("write_all")
         && c.contains("pubstructRootConnector;")

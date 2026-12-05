@@ -380,13 +380,21 @@ impl HelperManager {
         // B3: a newer compatible helper serves multiple App/core versions.
         // Build id remains diagnostic; App overlays its own core-status id proof.
         let upgradeable = proto_version < expected_proto;
+        // No private endpoint for this user: an old helper still serves commands on the shared
+        // endpoint, a new one refuses them because this user is not authorized (needs repair).
+        let unauthorized = client.on_shared_endpoint()
+            && matches!(
+                client.send(&Request::Status),
+                Ok(Response::Err(error))
+                    if polaris_helper_proto::user_endpoint::is_shared_refusal(&error)
+            );
         HelperStatus {
             installed: true,
-            ready,
+            ready: ready && !unauthorized,
             version: Some(proto_version),
             build_id: handshake.build_identity,
             upgradeable,
-            needs_repair: !ready,
+            needs_repair: !ready || unauthorized,
         }
     }
 }

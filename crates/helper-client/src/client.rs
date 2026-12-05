@@ -60,6 +60,13 @@ pub trait Connector: Send {
         }
         Ok(connection)
     }
+
+    /// Whether requests go to the shared endpoint of a platform that publishes per-user
+    /// endpoints, i.e. the helper is old or this user has no private endpoint
+    /// ([`polaris_helper_proto::user_endpoint`]).
+    fn shared_endpoint(&self) -> bool {
+        false
+    }
 }
 
 /// helper 客户端错误（对齐 Polaris 的 reject 路径：超时 / 连接错误 / IO 错误 / 协议错误）。
@@ -117,6 +124,12 @@ impl HelperClient {
         #[cfg(windows)]
         let connector = crate::connector::WindowsSystemConnector;
         Self::new(Box::new(connector), Platform::current(), token)
+    }
+
+    /// See [`Connector::shared_endpoint`].
+    #[must_use]
+    pub fn on_shared_endpoint(&self) -> bool {
+        self.connector.shared_endpoint()
     }
 
     /// 构造客户端。`connector` 负责建连接，`token` 用于 mac/win 鉴权行（linux 忽略）。
