@@ -11,8 +11,8 @@ use crate::runtime::{config::ConfigManager, config::Decision};
 use crate::test_support::TestDir;
 
 use super::super::create::{
-    append_subscription, classified_create_error, persisted_matches_request,
-    sanitize_create_request,
+    append_subscription, classified_create_error, persisted_matches_request, revalidate_create,
+    sanitize_create_request, CreateFetchInputs,
 };
 
 #[derive(Default)]
@@ -329,4 +329,127 @@ fn atomic_create_and_shared_reconcile_preserve_explicit_sentinels() {
         assert_eq!(saved["servers"][0]["id"], "new-node");
         assert_eq!(saved["subscriptions"][0]["id"], "new-sub");
     }
+}
+
+fn seeded_manager(prefix: &str) -> (TestDir, ConfigManager) {
+    let dir = TestDir::new(prefix);
+    let manager = ConfigManager::new(dir.clone());
+    manager
+        .update(|cfg| {
+            cfg["servers"] = json!([
+                {"id":"exit-1", "name":"Exit", "protocol":"http", "address":"example.com", "port":443},
+                {"id":"exit-2", "name":"Exit 2", "protocol":"http", "address":"example.net", "port":443}
+            ]);
+            cfg["selectedServerId"] = json!("exit-1");
+            cfg["subscriptionProxyPolicy"] = json!("proxy");
+            Decision::Write(())
+        })
+        .unwrap();
+    (dir, manager)
+}
+
+fn create_request(id: &str) -> Value {
+    json!({"id": id, "name": id, "url": format!("https://example.com/{id}")})
+}
+
+/// Mirrors `commit_create`'s transaction: the shared gate, then the single append.
+fn commit(
+    manager: &ConfigManager,
+    request: &Value,
+    inputs: &CreateFetchInputs,
+) -> Result<(), Value> {
+    let id = request["id"].as_str().unwrap();
+    let (result, saved) = manager
+        .update(|cfg| {
+            if let Err(error) = revalidate_create(cfg, id, request, inputs) {
+                return Decision::Skip(Err(error));
+            }
+            append_subscription(cfg, request.clone());
+            Decision::Write(Ok(()))
+        })
+        .unwrap();
+    assert_eq!(result.is_ok(), saved.is_some());
+    result
+}
+
+fn subscription_ids(manager: &ConfigManager) -> Vec<String> {
+    manager.load_full().unwrap()["subscriptions"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|sub| sub["id"].as_str().unwrap().to_owned())
+        .collect()
+}
+
+#[test]
+fn unrelated_config_writes_during_fetch_do_not_reject_create() {
+    let (_dir, manager) = seeded_manager("polaris-create-unrelated-");
+    let request = create_request("operation-a");
+    let inputs = CreateFetchInputs::new(&manager.load_full().unwrap(), &request);
+    manager
+        .update(|cfg| {
+            cfg["speedTestUrl"] = json!("https://example.com/generate_204");
+            cfg["servers"].as_array_mut().unwrap().push(json!({
+                "id":"other-node", "name":"Other", "protocol":"http",
+                "address":"example.org", "port":443, "subscriptionId":"other-sub"
+            }));
+            append_subscription(cfg, create_request("other-sub"));
+            Decision::Write(())
+        })
+        .unwrap();
+    assert_eq!(commit(&manager, &request, &inputs), Ok(()));
+    assert_eq!(subscription_ids(&manager), ["other-sub", "operation-a"]);
+}
+
+#[test]
+fn two_concurrent_creates_of_different_subscriptions_both_commit() {
+    let (_dir, manager) = seeded_manager("polaris-create-concurrent-");
+    let initial = manager.load_full().unwrap();
+    let (a, b) = (create_request("operation-a"), create_request("operation-b"));
+    let (inputs_a, inputs_b) = (
+        CreateFetchInputs::new(&initial, &a),
+        CreateFetchInputs::new(&initial, &b),
+    );
+    assert_eq!(commit(&manager, &a, &inputs_a), Ok(()));
+    assert_eq!(commit(&manager, &b, &inputs_b), Ok(()));
+    assert_eq!(subscription_ids(&manager), ["operation-a", "operation-b"]);
+}
+
+#[test]
+fn fetch_input_changes_reject_create_without_writing() {
+    let changes: [(&str, Value); 6] = [
+        ("subscriptionUserAgent", json!("clash-verge/2.0")),
+        ("subscriptionProxyPolicy", json!("follow")),
+        ("proxyMode", json!("direct")),
+        ("selectedServerId", json!("__direct__")),
+        ("selectedServerId", json!("exit-2")),
+        ("servers", json!([])),
+    ];
+    for (key, value) in changes {
+        let (_dir, manager) = seeded_manager("polaris-create-fetch-input-");
+        let request = create_request("operation-a");
+        let inputs = CreateFetchInputs::new(&manager.load_full().unwrap(), &request);
+        manager
+            .update(|cfg| {
+                cfg[key] = value.clone();
+                Decision::Write(())
+            })
+            .unwrap();
+        let changed = manager.load_full().unwrap();
+        let error = commit(&manager, &request, &inputs).unwrap_err();
+        assert_eq!(error["code"], "SUBSCRIPTION_CREATE_CONFIG_CHANGED", "{key}");
+        assert_eq!(manager.load_full().unwrap(), changed, "{key}");
+    }
+}
+
+#[test]
+fn already_persisted_operation_id_is_not_written_twice() {
+    let (_dir, manager) = seeded_manager("polaris-create-idempotent-");
+    let request = create_request("operation-a");
+    let inputs = CreateFetchInputs::new(&manager.load_full().unwrap(), &request);
+    assert_eq!(commit(&manager, &request, &inputs), Ok(()));
+    let saved = manager.load_full().unwrap();
+    let error = commit(&manager, &request, &inputs).unwrap_err();
+    assert_eq!(error["code"], "SUBSCRIPTION_CREATE_IDEMPOTENCY_CONFLICT");
+    assert_eq!(manager.load_full().unwrap(), saved);
 }

@@ -22,9 +22,9 @@ use crate::runtime::AppRuntime;
 use polaris_net_stack::subscription::ProviderResolveControl;
 
 use super::{
-    fetch_parse_resolve, find_subscription, reconcile_subscription_servers,
-    resolve_subscription_ua, select_fetch_client, want_proxy_for_sub, write_sub_metadata,
-    FetchOutcome, UpdateProgressSink,
+    backend_subscription_route_uses_proxy, fetch_parse_resolve, find_subscription,
+    reconcile_subscription_servers, resolve_subscription_ua, select_fetch_client,
+    want_proxy_for_sub, write_sub_metadata, FetchOutcome, UpdateProgressSink,
 };
 
 const ERR_INVALID_OPERATION_ID: &str = "SUBSCRIPTION_CREATE_INVALID_OPERATION_ID";
@@ -214,12 +214,10 @@ async fn run_create_operation(
         .and_then(Value::as_str)
         .expect("sanitize_create_request validated url")
         .to_owned();
-    let user_agent = resolve_subscription_ua(&initial_config, &request);
-    let want_proxy = want_proxy_for_sub(&initial_config, &request);
-    let forced_proxy = initial_config
-        .get("subscriptionProxyPolicy")
-        .and_then(Value::as_str)
-        == Some("proxy");
+    let fetch_inputs = CreateFetchInputs::new(&initial_config, &request);
+    let user_agent = fetch_inputs.user_agent.clone();
+    let want_proxy = fetch_inputs.want_proxy;
+    let forced_proxy = fetch_inputs.forced_proxy();
     let proxy_before = proxy_generation(&state);
     let (client, via_effective) = select_fetch_client(&state, &initial_config, want_proxy);
     if forced_proxy && !via_effective {
@@ -304,8 +302,8 @@ async fn run_create_operation(
         return;
     }
 
-    // Pre-commit revalidation. Any config generation change means the fetch used a stale global
-    // UA/proxy-policy snapshot; retrying is safer than silently committing against new policy.
+    // Pre-commit revalidation. A change to any fetch input means the fetch used a stale global
+    // UA/proxy-policy/route snapshot; retrying is safer than silently committing against new policy.
     let latest_config = match state.config().load_full() {
         Ok(config) => config,
         Err(error) => {
@@ -317,15 +315,8 @@ async fn run_create_operation(
             return;
         }
     };
-    if latest_config != initial_config {
-        operations.fail(
-            operation_id,
-            create_error(
-                ERR_CONFIG_CHANGED,
-                "拉取期间配置已变化，请按最新配置重试订阅创建",
-            ),
-            &sink,
-        );
+    if let Err(error) = revalidate_create(&latest_config, operation_id, &request, &fetch_inputs) {
+        operations.fail(operation_id, error, &sink);
         return;
     }
     let latest_want_proxy = want_proxy_for_sub(&latest_config, &request);
@@ -370,7 +361,7 @@ async fn run_create_operation(
         operations,
         operation_id,
         request,
-        initial_config,
+        &fetch_inputs,
         outcome,
         &sink,
     );
@@ -383,7 +374,7 @@ fn commit_create(
     operations: &SubscriptionCreateRuntime,
     operation_id: &str,
     request: Value,
-    initial_config: Value,
+    fetch_inputs: &CreateFetchInputs,
     outcome: FetchOutcome,
     sink: &BroadcastSubscriptionCreateSink,
 ) {
@@ -400,11 +391,8 @@ fn commit_create(
     } = outcome;
     let transaction = state.config().update_deferred_cleanup(|config| {
         // Recheck under ConfigManager's single writer lock to close the gap after preflight.
-        if config != &initial_config {
-            return Decision::Skip(Err(create_error(
-                ERR_CONFIG_CHANGED,
-                "提交前配置代次已变化，未写入订阅",
-            )));
+        if let Err(error) = revalidate_create(config, operation_id, &request, fetch_inputs) {
+            return Decision::Skip(Err(error));
         }
         let old_selected = config
             .get("selectedServerId")
@@ -475,6 +463,69 @@ fn commit_create(
         false,
     );
     operations.succeed(operation_id, result, sink);
+}
+
+/// Every value the fetch and parse phase derives from the saved config, captured before the fetch
+/// and compared again before and inside the commit transaction. Unrelated writes (other
+/// subscriptions' refreshes, unrelated settings) must not reject a create; a change to anything here
+/// must, because committing would publish a response fetched under the old UA or egress policy.
+/// When the fetch starts reading another config key, add it here: a missing route input lets a
+/// direct fetch commit under a newly forced proxy policy.
+#[derive(Debug, PartialEq, Eq)]
+pub(super) struct CreateFetchInputs {
+    /// `resolve_subscription_ua`: request `userAgent`, then global `subscriptionUserAgent`.
+    user_agent: Option<String>,
+    /// Raw `subscriptionProxyPolicy`; any edit rejects even if the derived decision is unchanged.
+    proxy_policy: Option<Value>,
+    /// `want_proxy_for_sub`: the policy combined with request `updateViaProxy`.
+    want_proxy: bool,
+    /// `select_fetch_client` → `backend_subscription_route_uses_proxy`: proxy mode, selection,
+    /// server list and the selected mesh exit's internet capability, via the typed config.
+    route_uses_proxy: bool,
+    /// Raw route inputs behind `route_uses_proxy`, so switching the exit also rejects.
+    proxy_mode: Option<Value>,
+    selection_intent: Option<Value>,
+    selected_server_id: Option<Value>,
+}
+
+impl CreateFetchInputs {
+    pub(super) fn new(config: &Value, request: &Value) -> Self {
+        Self {
+            user_agent: resolve_subscription_ua(config, request),
+            proxy_policy: config.get("subscriptionProxyPolicy").cloned(),
+            want_proxy: want_proxy_for_sub(config, request),
+            route_uses_proxy: backend_subscription_route_uses_proxy(config),
+            proxy_mode: config.get("proxyMode").cloned(),
+            selection_intent: config.get("selectionIntent").cloned(),
+            selected_server_id: config.get("selectedServerId").cloned(),
+        }
+    }
+
+    fn forced_proxy(&self) -> bool {
+        self.proxy_policy.as_ref().and_then(Value::as_str) == Some("proxy")
+    }
+}
+
+/// Commit gate shared by the preflight and the writer-lock recheck.
+pub(super) fn revalidate_create(
+    config: &Value,
+    operation_id: &str,
+    request: &Value,
+    fetch_inputs: &CreateFetchInputs,
+) -> Result<(), Value> {
+    if find_subscription(config, operation_id).is_some() {
+        return Err(create_error(
+            ERR_IDEMPOTENCY_CONFLICT,
+            "operationId 已对应已持久化订阅，未重复写入",
+        ));
+    }
+    if &CreateFetchInputs::new(config, request) != fetch_inputs {
+        return Err(create_error(
+            ERR_CONFIG_CHANGED,
+            "拉取期间订阅 UA、代理策略或出口已变化，未写入订阅，请按最新配置重试",
+        ));
+    }
+    Ok(())
 }
 
 struct CreatePipelineProgress {
