@@ -40,7 +40,7 @@ export function GeoCard({ regionRouting, onChange }: GeoCardProps) {
           <div className="card-h card-h-info">
             {t('rules.regionRouting')}
             <InfoIcon
-              tip={t(reverse ? 'rules.regionRoutingSubReverse' : 'rules.regionRoutingSub')}
+              tip={[t(reverse ? 'rules.regionRoutingSubReverse' : 'rules.regionRoutingSub'), t('rules.routingPriority'), t('rules.priorityTip')].join('\n\n')}
               triggerLabel={t('common.viewDetails', { title: t('rules.regionRouting') })}
             />
           </div>
@@ -63,7 +63,7 @@ export function GeoCard({ regionRouting, onChange }: GeoCardProps) {
 
       {/* 分流优先级流程条：讲的是**全局**优先级链，与地区分流开关无关（关掉它不改变链本身），
           故不随 enabled 收起——只有下面「你所在的地区 / 回国」这些地区分流自己的参数才收。 */}
-      <PriorityFlow label={t('rules.routingPriority')} steps={routingChain} />
+      <PriorityFlow label={t('rules.routingPriority')} showLabel={false} steps={routingChain} />
 
       {/* **关态收起**（对齐 上游 region-routing-card.tsx:38 的 `{region.enabled && (…)}`）：
           总开关关掉后，地区选择与「回国」原先仍全量渲染且可点 = **假的可操作性** —— 点了不生效，

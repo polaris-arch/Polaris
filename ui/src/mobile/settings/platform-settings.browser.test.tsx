@@ -1496,8 +1496,11 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile platform setti
       await page.setViewportSize({ width: 768, height: 500 });
       expect(await input.inputValue()).toBe('non-matching app');
       expect((await input.boundingBox())!.y).toBe((await toggle.boundingBox())!.y);
-      await tools.locator('.m-toolbar-search-clear').tap();
+      expect(await tools.locator('.m-toolbar-search-clear').count()).toBe(0);
+      await toggle.tap();
       await page.locator('.rc-app-card').waitFor();
+      expect(await input.count()).toBe(0);
+      await toggle.tap();
       expect(await input.inputValue()).toBe('');
       await input.press('Escape');
       expect(await input.count()).toBe(0);

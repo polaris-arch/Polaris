@@ -685,13 +685,6 @@ export function MobileNodesScreen(): ReactElement {
           ? 'mesh'
           : 'all';
 
-  const countSummary = t('nodes.stats', {
-    total: servers.length,
-    manual: groups.find((g) => g.isManual)?.servers.length ?? 0,
-    mesh: groups.find((g) => g.isMesh === true)?.servers.length ?? 0,
-    sub: servers.filter((s) => s.subscriptionId !== undefined).length,
-  });
-
   /**
    * 「添加」的四条路径（W-01，2026-09-06 全部接通）。
    *
@@ -849,7 +842,6 @@ export function MobileNodesScreen(): ReactElement {
       onChangeView={setPreferredView}
       rows={rows}
       emptyKind={emptyKind}
-      countSummary={countSummary}
       tsExitWarning={tsExitWarning}
       onTsExitAction={onTsExitAction}
       meshTunnelHealth={meshTunnelHealth}

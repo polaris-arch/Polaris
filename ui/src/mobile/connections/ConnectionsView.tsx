@@ -765,7 +765,7 @@ export function ConnectionsView(props: ConnectionsViewProps): ReactElement {
       */}
       <div className="mc-top" data-sticky="header">
         <div className="mc-head">
-          <h1 className="mc-title" id="mc-title">
+          <h1 className="mc-title m-sr-only" id="mc-title">
             {t('connections.pageTitle')}
           </h1>
           {props.overflow.length > 0 && <FloatingActions direct={
@@ -803,8 +803,7 @@ export function ConnectionsView(props: ConnectionsViewProps): ReactElement {
           {showSearch && (
             <>
               <MobileToolbarSearchToggle search={search} label={searchLabel} />
-              <MobileToolbarSearchField search={search} label={searchLabel}
-                clearButtonProps={{ 'aria-label': t('mobileConnections.clearSearch') }} />
+              <MobileToolbarSearchField search={search} label={searchLabel} />
             </>
           )}
         </div>

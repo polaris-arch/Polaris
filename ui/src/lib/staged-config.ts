@@ -779,7 +779,7 @@ export const BYPASS_TABLE: readonly BypassRule[] = [
     op: 'switchProxyMode',
     predicate: 'W-1',
     configKey: 'proxyMode',
-    why: 'useHomeModeLine 实时回显；routingBusy 单飞守卫说明它被设计成同步操作',
+    why: '首页接管／分流选项实时回显；routingBusy 单飞守卫说明它被设计成同步操作',
   },
   {
     op: 'systemProxyTakeover',

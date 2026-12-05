@@ -228,7 +228,6 @@ const baseProps = (over: Partial<NodesScreenViewProps> = {}): NodesScreenViewPro
   onChangeView: () => {},
   rows: [row('a'), row('b', { isCurrent: true })],
   emptyKind: 'all',
-  countSummary: 'nodes.stats(total=2)',
   tsExitWarning: 'none',
   onTsExitAction: () => {},
   meshTunnelHealth: 'none',
@@ -1815,15 +1814,16 @@ describe('⑫ 行内颜色角色：延迟分档色 + 角标族', () => {
 });
 
 describe('⑬ 节点搜索', () => {
-  it('默认只呈现有名称的放大镜，保留原有查询时始终展示搜索和清除', () => {
+  it('单一按钮在启动搜索和关闭搜索之间切换，不重复渲染清除入口', () => {
     const empty = render({ search: '' });
     expect(empty).toMatch(/<button[^>]*aria-label="common.search"[^>]*aria-expanded="false"[^>]*><svg/);
     expect(empty).not.toContain('type="search"');
-    expect(empty).not.toContain('aria-label="mobileConnections.clearSearch"');
+    expect(empty).not.toContain('m-toolbar-search-clear');
     const queried = render({ search: 'hk' });
     expect(queried).toContain('aria-expanded="true"');
     expect(queried).toMatch(/<input[^>]*type="search"[^>]*value="hk"/);
-    expect(queried).toContain('aria-label="mobileConnections.clearSearch"');
+    expect(queried).toContain('aria-label="common.closeSearch"');
+    expect(queried).not.toContain('m-toolbar-search-clear');
   });
 });
 

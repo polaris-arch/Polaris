@@ -87,14 +87,3 @@ export function ageFromStart(start?: string): number | null {
   if (Number.isNaN(t)) return null;
   return Math.max(0, (Date.now() - t) / 1000);
 }
-
-/** 运行时长（秒）→ 「2h 14m」式短串（home phead meta）。 */
-export function fmtUptime(seconds: number | null | undefined): string {
-  if (!seconds || seconds <= 0) return '0m';
-  const m = Math.floor(seconds / 60);
-  if (m < 60) return `${m}m`;
-  const h = Math.floor(m / 60);
-  if (h < 24) return `${h}h ${m % 60}m`;
-  const d = Math.floor(h / 24);
-  return `${d}d ${h % 24}h`;
-}

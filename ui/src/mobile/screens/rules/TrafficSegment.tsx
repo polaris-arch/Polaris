@@ -82,7 +82,7 @@ export function TrafficSegment({
               <span>{t('rules.regionRouting')}</span>
               <MobileInfo
                 title={t('rules.regionRouting')}
-                details={t(reverse ? 'rules.regionRoutingSubReverse' : 'rules.regionRoutingSub')}
+                details={<><p>{t(reverse ? 'rules.regionRoutingSubReverse' : 'rules.regionRoutingSub')}</p><p>{t('rules.routingPriority')}</p><p>{t('rules.priorityTip')}</p></>}
               />
               <span style={{ marginLeft: 'auto' }}>
                 <Switch
@@ -103,7 +103,7 @@ export function TrafficSegment({
           */}
           <div className="mr-geo-priority">
             <PriorityFlow
-              label={t('rules.routingPriority')}
+              label={t('rules.routingPriority')} showLabel={false}
               steps={[
                 { id: 'custom', label: t('rules.chainCustom'), active: true },
                 { id: 'app', label: t('rules.chainApp') },
@@ -148,7 +148,6 @@ export function TrafficSegment({
       <div>
         <div className="mr-card-h">
           <span>{t('rules.priority')}</span>
-          <MobileInfo title={t('rules.priority')} details={t('rules.priorityTip')} />
           <span className="mr-cnt">{rows.length}</span>
         </div>
         {meshInfo && <div className="mr-note">{meshInfo}</div>}

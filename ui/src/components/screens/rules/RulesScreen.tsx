@@ -667,7 +667,7 @@ export function RulesScreen({ plane = 'route' }: { plane?: 'route' | 'dns' }) {
         >
           <div className="card-h" style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
             <span>{t(plane === 'dns' ? 'rules.chainCustom' : 'rules.priority')}</span>
-            <span
+            {plane === 'dns' && <span
               className="info-i"
               tabIndex={0}
               /* key 走扁平命名：`rules.priority` 已是字符串，i18next 无法再向下取 `.tip`，
@@ -680,7 +680,7 @@ export function RulesScreen({ plane = 'route' }: { plane?: 'route' | 'dns' }) {
                 <circle cx="12" cy="12" r="9" />
                 <path d="M12 11v5M12 8h.01" />
               </svg>
-            </span>
+            </span>}
             <span className="pill region" id="rule-count">{visibleRules.length}</span>
           </div>
         </div>

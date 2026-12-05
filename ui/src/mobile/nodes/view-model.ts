@@ -192,8 +192,6 @@ export interface NodesScreenViewProps {
   // ── block 4：列表 ─────────────────────────────────────────────────────────
   readonly rows: readonly NodeRowVM[];
   readonly emptyKind: EmptyKind;
-  /** 整屏节点计数摘要（桌面 `.nd-count`）。 */
-  readonly countSummary: string;
 
   // ── 安全类注脚（IA 裁定 #3） ─────────────────────────────────────────────
   readonly tsExitWarning: TsExitWarning;

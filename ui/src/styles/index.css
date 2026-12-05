@@ -699,7 +699,7 @@ h1[tabindex='-1']:focus-visible { outline: none; }
 .nd-card, .sub-info, .app-card, .ap-group, .mesh-col,
 #s-nodes.nodes-list-view .node-grid{ border-color:hsl(var(--hair)); box-shadow:var(--shadow-card); }
 .card{ background-color:var(--material-card); border-color:var(--material-edge); box-shadow:var(--material-card-shadow); }
-.card.conn-card{ background-color:var(--material-primary-card); box-shadow:var(--material-primary-shadow); }
+.conn-card .cc-col.left{ background-color:var(--material-primary-card); box-shadow:var(--material-primary-shadow); }
 
 /* 浅色：卡片一律白底（--surface）。原本灰底的两处——`.mesh-col`（--surface-2/0.5，在白弹窗上读成
  * 「凹陷/禁用的输入槽」）与 `.ap-group`（--surface-2/0.16）——回到白底，靠描边 + 阴影成卡；分组头保留

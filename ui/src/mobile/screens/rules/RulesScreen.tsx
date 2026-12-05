@@ -1,3 +1,4 @@
+import { IosPageActions } from '../../IosPageActions';
 import { FloatingActions, FloatingActionDock } from '@/shared/FloatingActions';
 import { configWriteFeedback } from '@/store/config-write-feedback';
 import { configSaveErrorText } from '@/domain/action-error-text';
@@ -1748,10 +1749,12 @@ export function MobileRulesScreen(): ReactElement {
       <div className="mr-top">
         <div className="mr-head">
           <div className="mr-head-tx">
-            <h1 className="mr-title">{tr('mobileNav.rules')}</h1>
+            <h1 className="mr-title m-sr-only">{tr('mobileNav.rules')}</h1>
           </div>
           {segment === 'apps' || segment === 'dns'
-            ? <FloatingActions key={segment}>{headActions}</FloatingActions>
+            ? actionDock
+              ? <FloatingActions key={segment}>{headActions}</FloatingActions>
+              : <IosPageActions key={segment} page={segment} fallback={headActions}>{headActions}</IosPageActions>
             : headActions && <FloatingActions direct={headActions} />}
         </div>
         <SegmentedTabs

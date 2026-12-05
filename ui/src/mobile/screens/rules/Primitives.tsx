@@ -693,13 +693,15 @@ export function Fold({
 export function PriorityFlow({
   label,
   steps,
+  showLabel = true,
 }: {
   label: string;
+  showLabel?: boolean;
   steps: ReadonlyArray<{ id: string; label: string; active?: boolean }>;
 }): ReactElement {
   return (
-    <div>
-      <div className="mr-note">{label}</div>
+    <div role="group" aria-label={label}>
+      {showLabel && <div className="mr-note">{label}</div>}
       <div className="mr-chain">
         {steps.map((step, i) => (
           <span key={step.id} className="mr-chain">

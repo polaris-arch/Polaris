@@ -731,3 +731,29 @@
 .h-native-routing-bridge { display:none; }
 .h-screen:is([data-native-routing-sheet], :has(> .h-native-routing-bridge[data-ios-page-action-native])) [data-home-card='mode-chips'] :is(.h-routing, .h-cardhead) { display:none; }
 .h-screen:is([data-native-routing-sheet], :has(> .h-native-routing-bridge[data-ios-page-action-native])) [data-home-card='mode-chips']:not(:has(.h-revrow, [data-write-error])) { display:none; }
+
+/* A UIKit command controls this panel; there is no second visible Web launcher. */
+.m-native-commands-bridge { display:none; }
+.m-native-commands-panel {
+  position:fixed; z-index:19;
+  inset:auto var(--sp-3) var(--sp-3) auto;
+  width:min(300px, calc(100% - 2 * var(--sp-3)));
+  max-height:calc(100% - 2 * var(--sp-3));
+  overflow:auto; overscroll-behavior:contain;
+}
+:root[data-ios-vertical-bar-side='left'] .m-native-commands-panel { left:var(--sp-3); right:auto; }
+.mn-top:has(.m-native-commands-bridge[data-ios-page-action-native]) .mn-inline-actions { display:none; }
+.m-native-commands-panel .mn-toolbar-actions { flex-wrap:wrap; }
+.rc-inline-maintenance { display:contents; }
+.rc-toolbar:has(.m-native-commands-bridge[data-ios-page-action-native]) .rc-inline-maintenance { display:none; }
+.m-native-commands-panel .rc-floating-actions { width:100%; }
+
+/* The root header no longer keeps a blank slot when tools live in the dock. */
+.mr-top > .mr-head { min-height:0; }
+
+/* Mobile does not load the desktop utility stylesheet. */
+.m-sr-only {
+  position:absolute;
+  width:1px; height:1px;
+  overflow:hidden; clip-path:inset(50%); white-space:nowrap;
+}

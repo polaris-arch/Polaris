@@ -58,7 +58,6 @@ export function MobileToolbarSearchField({ search, label, placeholder = label, c
   inputProps?: SearchInputProps;
   clearButtonProps?: ClearButtonProps;
 }) {
-  const { t } = useTranslation();
   if (!search.open) return null;
   return (
     <div id={search.id} className={`m-toolbar-search-field${className ? ` ${className}` : ''}`}>
@@ -71,8 +70,8 @@ export function MobileToolbarSearchField({ search, label, placeholder = label, c
           event.stopPropagation();
           search.close();
         }} />
-      {search.value !== '' && (
-        <button type="button" className="m-toolbar-search-clear" aria-label={t('home.clear')}
+      {clearButtonProps && search.value !== '' && (
+        <button type="button" className="m-toolbar-search-clear"
           {...clearButtonProps} onClick={search.clear}>
           <CloseIcon />
         </button>

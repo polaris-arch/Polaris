@@ -27,21 +27,17 @@ function tipKeyOf(routing: RegionRoutingConfig): string | undefined {
 
 describe('GeoCard 说明文案', () => {
   it('正向 → 正向语义文案', () => {
-    expect(tipKeyOf({ enabled: true, region: 'cn', reverse: false })).toBe(
-      'rules.regionRoutingSub'
-    );
+    expect(tipKeyOf({ enabled: true, region: 'cn', reverse: false })).toEqual(['rules.regionRoutingSub', 'rules.routingPriority', 'rules.priorityTip'].join('\n\n'));
   });
 
   it('reverse=true → 切换到反向语义文案', () => {
-    expect(tipKeyOf({ enabled: true, region: 'cn', reverse: true })).toBe(
-      'rules.regionRoutingSubReverse'
-    );
+    expect(tipKeyOf({ enabled: true, region: 'cn', reverse: true })).toEqual(['rules.regionRoutingSubReverse', 'rules.routingPriority', 'rules.priorityTip'].join('\n\n'));
   });
 
   it('说明放在帮助按钮中，不占卡片正文', () => {
     const html = markup({ enabled: true, region: 'cn', reverse: false });
     expect(html).toMatch(/<button[^>]*data-tip="rules.backHomeTip"[^>]*data-tip-activate/);
-    expect(html.replace(/<[^>]*>/g, '')).not.toMatch(/rules\.(backHomeTip|regionRoutingSub)/);
+    expect(html.replace(/<[^>]*>/g, '')).not.toMatch(/rules\.(backHomeTip|regionRoutingSub|routingPriority|priorityTip)/);
   });
 });
 

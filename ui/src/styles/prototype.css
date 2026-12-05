@@ -369,14 +369,10 @@ button{ font:inherit; cursor:pointer; color:inherit; border:0; background:none; 
    (exit ↔ detection). Topology sankey stays a separate card below. Whitespace on the --sp scale;
    ≤880px container flattens to one column (exit → interception → routing → detection). 3:2 split
    chosen so the long exit row (flag+name+proto+addr+latency+3 buttons) never squeezes at mid width. */
-.conn-card{ padding:var(--sp-4); margin-bottom:7px; }   /* §tight gap to the topology card below */
-.cc-cols{ display:grid; grid-template-columns:minmax(0,3fr) minmax(0,2fr); gap:0; align-items:stretch; }
-.cc-col{ display:flex; flex-direction:column; min-width:0; }
-.cc-col.left{ gap:var(--sp-4); padding-right:var(--sp-5); }
-/* §D-2: right column stretches to the left column's height and distributes its two controls to fill it */
-.cc-col.right{ position:relative; gap:var(--sp-4); padding-left:var(--sp-5); justify-content:space-between; }
-/* §D-1: vertical divider fills full height (was inset 4px top/bottom) */
-.cc-col.right::before{ content:""; position:absolute; left:0; top:0; bottom:0; width:1px; background:hsl(var(--hair)); }
+.conn-card{ margin-bottom:7px; }
+.cc-cols{ display:grid; grid-template-columns:minmax(0,3fr) minmax(0,2fr); gap:var(--sp-3); align-items:stretch; }
+.cc-col{ display:flex; flex-direction:column; min-width:0; padding:var(--sp-4); gap:var(--sp-4); }
+.cc-col.right{ justify-content:space-between; }
 .cc-field{ display:flex; flex-direction:column; min-width:0; }
 .cc-hair{ height:1px; background:hsl(var(--hair)); }
 .conn-card .unlock-head{ margin-bottom:0; }
@@ -389,15 +385,6 @@ button{ font:inherit; cursor:pointer; color:inherit; border:0; background:none; 
 /* ≤560px: single column, flatten cols (display:contents) so fields reorder; borders replace the hairline */
 @container mainc (max-width:560px){
   .cc-cols{ grid-template-columns:1fr; }
-  .cc-col{ display:contents; }
-  .cc-col.right::before{ display:none; }
-  .cc-hair{ display:none; }
-  .cc-col.left .cc-field:not(.unlock-field){ order:1; }   /* exit node */
-  .cc-col.right .cc-field:first-child{ order:2; }          /* interception */
-  .cc-col.right .cc-field:last-child{ order:3; }           /* routing */
-  .conn-card .unlock-field{ order:4; }                      /* detection */
-  .conn-card .cc-field{ border-top:1px solid hsl(var(--hair)); padding-top:var(--sp-4); margin-top:var(--sp-4); }
-  .cc-col.left .cc-field:not(.unlock-field){ border-top:none; padding-top:0; margin-top:0; }  /* exit = first, no divider above */
 }
 .icon-btn.on{ color:hsl(var(--flow-hi)); background:hsl(var(--flow-weak)); border-color:hsl(var(--flow)/0.4); }
 .exit-row{ display:flex; align-items:center; gap:9px; }

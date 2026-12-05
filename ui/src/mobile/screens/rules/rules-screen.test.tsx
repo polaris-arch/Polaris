@@ -1038,11 +1038,13 @@ describe('③ §4.12：没有一处解释只挂在 `data-tip` 上', () => {
     expect(textNodesOf(html)).not.toContain('settings.dns.builtinRequired');
   });
 
-  it('流量和 DNS 规则的优先级说明都有详情入口', () => {
-    for (const html of [trafficMarkup(), dnsMarkup()]) {
-      expect(html).toMatch(/class="mr-card-h"[^>]*>[\s\S]*?class="m-info-trigger"[^>]*aria-haspopup="dialog"/);
-      expect(textNodesOf(html)).not.toContain('rules.priorityTip');
-    }
+  it('路由说明并入地区分流提示，DNS 规则保留其详情入口', () => {
+    const traffic = trafficMarkup();
+    expect(traffic).not.toContain('class="mr-note">rules.routingPriority');
+    expect(traffic).toMatch(/>rules\.regionRouting<\/span><span class="m-info [^"]*"><button[^>]*aria-haspopup="dialog"/);
+    const dns = dnsMarkup();
+    expect(dns).toMatch(/class="mr-card-h"[^>]*>[\s\S]*?class="m-info-trigger"[^>]*aria-haspopup="dialog"/);
+    for (const html of [traffic, dns]) expect(textNodesOf(html)).not.toContain('rules.priorityTip');
   });
 
   it('地区分流和回国说明有各自的详情按钮，非智能警告与保存错误仍可见', () => {

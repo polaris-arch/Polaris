@@ -282,7 +282,7 @@ export interface IosPageAction {
   id: string;
   rtl: boolean;
   items: readonly {
-    kind: 'back' | 'close' | 'add' | 'more' | 'catalog' | 'url' | 'collapse' | 'previous' | 'next' | 'routing';
+    kind: 'back' | 'close' | 'add' | 'more' | 'catalog' | 'url' | 'collapse' | 'previous' | 'next' | 'routing' | 'commands';
     label: string;
     disabled: boolean;
     value?: string;

@@ -13,14 +13,14 @@ struct TabNavigationSnapshot: Decodable {
     struct PageAction: Decodable {
         struct Item: Decodable {
             enum Kind: String, Decodable {
-                case back, close, add, more, catalog, url, collapse, previous, next, routing
+                case back, close, add, more, catalog, url, collapse, previous, next, routing, commands
 
                 var symbol: String {
                     switch self {
                     case .back: return "chevron.backward"
                     case .close: return "xmark"
                     case .add: return "plus"
-                    case .more: return "ellipsis"
+                    case .more, .commands: return "ellipsis"
                     case .catalog: return "books.vertical"
                     case .url: return "link"
                     case .collapse: return "chevron.up"
@@ -46,6 +46,7 @@ struct TabNavigationSnapshot: Decodable {
             switch items.map(\.kind) {
             case [.back], [.close]: return true
             case [.routing]: return selected == "home"
+            case [.commands]: return selected == "nodes" || selected == "rules"
             case [.more], [.collapse]: return selected == "connections"
             case [.add]: return selected == "rules"
             case [.back, .add]: return selected == "rules"

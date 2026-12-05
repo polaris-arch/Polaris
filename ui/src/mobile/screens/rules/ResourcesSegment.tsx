@@ -1,3 +1,4 @@
+import { IosPageActions } from '../../IosPageActions';
 import type { ReactElement } from 'react';
 import { FloatingActions } from '@/shared/FloatingActions';
 import { NavSettingsIcon, ResetIcon } from '@/components/Icons';
@@ -101,35 +102,35 @@ export function ResourcesSegment({
     { id: 'external' as const, label: t('resources.src.external') },
   ];
 
-  const resourceEntries = (
+  const resourceEntries = (floating: boolean) => (
     <>
       <button type="button" className="rc-action" data-ios-page-action="catalog"
         aria-label={t('resources.catalog')} aria-haspopup="dialog" onClick={onCatalog}>
-        {dockPageActions && <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8} aria-hidden>
+        {floating && <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8} aria-hidden>
           <path d="M4 6h16M4 12h16M4 18h10" />
         </svg>}
         <span>{t('resources.catalog')}</span>
       </button>
       <button type="button" className="rc-action" data-ios-page-action="url"
         aria-label={t('resources.urlDownload')} aria-haspopup="dialog" onClick={onUrlDownload}>
-        {dockPageActions && <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8} aria-hidden>
+        {floating && <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8} aria-hidden>
           <path d="M12 3v12m-4-4 4 4 4-4M5 16v4h14v-4" />
         </svg>}
-        <span>{t(dockPageActions ? 'resources.download' : 'resources.urlDownload')}</span>
+        <span>{t(floating ? 'resources.download' : 'resources.urlDownload')}</span>
       </button>
     </>
   );
-  const maintenanceActions = (
+  const maintenanceActions = (floating: boolean) => (
     <>
       <button type="button" className="rc-action rc-icon" aria-label={updateLabel}
         disabled={updatingAll || loading || error || rowCount === 0} onClick={onUpdateAll}>
         <RefreshIcon />
-        {dockPageActions && <span>{t('resources.update')}</span>}
+        {floating && <span>{t('resources.update')}</span>}
       </button>
       <button type="button" className={`rc-action rc-icon rc-reset${resetConfirming ? ' confirming' : ''}`}
         aria-label={resetLabel} onClick={onResetBuiltin}>
         <ResetIcon />
-        {resetConfirming ? <span>{resetLabel}</span> : dockPageActions && <span>{t('resources.resetShort')}</span>}
+        {resetConfirming ? <span>{resetLabel}</span> : floating && <span>{t('resources.resetShort')}</span>}
       </button>
     </>
   );
@@ -156,17 +157,20 @@ export function ResourcesSegment({
               onClick={onAutoUpdateSettings}>
               <NavSettingsIcon aria-hidden />
             </button>
-            {!dockPageActions && maintenanceActions}
+            {!dockPageActions && <div className="rc-inline-maintenance">{maintenanceActions(false)}</div>}
           </div>
         </div>
         {dockPageActions ? (
           <FloatingActions>
             <div className="floating-action-grid rc-floating-actions">
-              {resourceEntries}
-              {maintenanceActions}
+              {resourceEntries(true)}{maintenanceActions(true)}
             </div>
           </FloatingActions>
-        ) : <div className="rc-toolbar-actions" data-ios-page-actions="" data-ios-page-id="resources">{resourceEntries}</div>}
+        ) : <IosPageActions page="resources" fallback={<div className="rc-toolbar-actions" data-ios-page-actions="" data-ios-page-id="resources">{resourceEntries(false)}</div>}>
+          <div className="floating-action-grid rc-floating-actions">
+            {resourceEntries(true)}{maintenanceActions(true)}
+          </div>
+        </IosPageActions>}
         <div className="rc-toolbar-foot">
           <span className="rc-group-note">{autoUpdatePolicy}</span>
           <InlineError text={errorOf('res:all')} />

@@ -48,6 +48,15 @@ try {
     const nav = mobile ? '.m-nav' : '.side';
     await page.locator(nav).getByRole('button', { name: mobile ? zh.mobileNav.nodes : zh.sidebar.server, exact: true }).click();
     await page.getByText(zh.nodes.tab.manual, { exact: true }).first().click();
+    if (mobile) {
+      const heading = page.getByRole('heading', { name: zh.mobileNav.nodes });
+      assert.equal(await heading.count(), 1);
+      assert.ok((await heading.boundingBox())?.height <= 1);
+      const cards = page.locator('.mn-list[data-node-card-columns="1"] > .mn-row');
+      assert.equal(await cards.count(), 2);
+      const first = await cards.nth(0).boundingBox(), second = await cards.nth(1).boundingBox();
+      assert.ok(first && second && Math.abs(first.x - second.x) < 1 && second.y > first.y + first.height);
+    }
     await page.locator('.floating-actions-trigger').click();
     const panel = page.locator('.floating-actions-panel[data-expanded=true]');
     const group = panel.getByRole('button', { name: zh.nodes.speedScope.groupAction });

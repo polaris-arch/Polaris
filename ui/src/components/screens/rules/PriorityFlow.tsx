@@ -14,14 +14,16 @@ export function PriorityFlow({
   label,
   steps,
   className,
+  showLabel = true,
 }: {
   label: ReactNode;
   steps: readonly PriorityFlowStep[];
   className?: string;
+  showLabel?: boolean;
 }) {
   return (
     <div className={cn('geo-flow', className)}>
-      <div className="field-lbl"><span>{label}</span></div>
+      {showLabel && <div className="field-lbl"><span>{label}</span></div>}
       <div className="rl-chain-flow">
         {steps.map((step, index) => (
           <span key={step.id} style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
