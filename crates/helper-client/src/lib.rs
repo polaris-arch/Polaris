@@ -59,6 +59,8 @@ pub use privilege::{
 };
 pub use token::{read_token, remove_token, write_token, write_token_content};
 pub use transport::{ConnectionStream, IoAdapter, READ_TIMEOUT};
+#[cfg(windows)]
+pub use windows_pipe::verify_pipe_security;
 // MockStream 是测试替身：只在 test / test-utils 下导出，不进生产 API 面。
 #[cfg(any(test, feature = "test-utils"))]
 pub use transport::MockStream;

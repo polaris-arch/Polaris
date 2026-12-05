@@ -31,6 +31,8 @@ pub fn path(shared: &Path, uid: u32) -> PathBuf {
 /// is the identity stamp of the authorization source.
 pub struct UserEndpoints<H, S = Option<FileStamp>> {
     shared: PathBuf,
+    /// The helper's own uid (root), always served.
+    own: u32,
     /// Accept-loop handle and the (dev, ino) of the socket file it serves.
     open: BTreeMap<u32, (H, (u64, u64))>,
     /// Stamp of the last complete pass; `None` until one succeeds.
@@ -42,8 +44,16 @@ pub struct UserEndpoints<H, S = Option<FileStamp>> {
 impl<H, S: PartialEq> UserEndpoints<H, S> {
     #[must_use]
     pub fn new(shared: PathBuf) -> Self {
+        Self::for_own_uid(shared, nix::unistd::geteuid().as_raw())
+    }
+
+    /// As [`Self::new`] with `own` standing for the helper's uid: tests run unprivileged and serve
+    /// their own uid as an ordinary authorized one, so revoking it can be observed.
+    #[must_use]
+    pub fn for_own_uid(shared: PathBuf, own: u32) -> Self {
         Self {
             shared,
+            own,
             open: BTreeMap::new(),
             synced: None,
             log: LogThrottle::new(ACCEPT_LOG_INTERVAL),
@@ -77,7 +87,7 @@ impl<H, S: PartialEq> UserEndpoints<H, S> {
                 return;
             }
         };
-        wanted.insert(nix::unistd::geteuid().as_raw());
+        wanted.insert(self.own);
         let mut complete = true;
         let mut stale: BTreeSet<u32> = self.open.keys().copied().collect();
         if let Ok(entries) = fs::read_dir(self.shared.with_file_name("users")) {
@@ -182,7 +192,7 @@ pub fn registration_stamp(users: &Path) -> Vec<(std::ffi::OsString, Option<FileS
 const STOP_POLL_MS: u16 = 200;
 
 /// Next connection on the non-blocking `listener`, or `None` once `stopped()`. The flag is
-/// checked at least every [`STOP_POLL_MS`], so stopping needs no wake-up connection (which fails
+/// checked at least every `STOP_POLL_MS`, so stopping needs no wake-up connection (which fails
 /// once the socket file is gone or the helper is out of descriptors).
 pub fn accept_until(
     listener: &UnixListener,

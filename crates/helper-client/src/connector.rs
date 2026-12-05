@@ -446,25 +446,37 @@ impl Connector for PipeConnector {
     }
 }
 
-/// Windows helper pipe selection, generic over the native open and server check so the policy
-/// runs in Linux tests. `private` (private pipes with their expected descriptors, in order of
-/// preference) is tried first; a pipe that is missing, refused or fails `verify` is skipped, and
-/// `shared` is used when none is left. A stream is returned only after `verify` accepted its
-/// server, so no byte (token) is written to an unverified pipe. A busy private pipe
-/// (ERROR_PIPE_BUSY) is returned as is for the caller's retry: the shared pipe of a new helper
-/// refuses commands anyway. The flag is whether `shared` was used.
+/// How long a busy private pipe is waited on (`WaitNamedPipeW`) before the next pipe is tried.
+/// Helper requests finish in milliseconds; a pipe busy for longer is overloaded or held by someone
+/// else under a stale name, and must not hold the caller up until its deadline.
+#[cfg(windows)]
+pub(crate) const PRIVATE_PIPE_BUSY_WAIT_MS: u32 = 500;
+
+/// Windows helper pipe selection, generic over the native open, server check and busy wait so the
+/// policy runs in Linux tests. `private` (private pipes with their expected descriptors, in order
+/// of preference) is tried first; a pipe that is missing, refused or fails `verify` is skipped, and
+/// `shared` is used when none is left. A busy private pipe (ERROR_PIPE_BUSY) gets one bounded
+/// `wait` and one more open, then is skipped too. A stream is returned only after `verify` accepted
+/// its server, so no byte (token) is written to an unverified pipe. A busy shared pipe is returned
+/// as is for the caller's retry. The flag is whether `shared` was used.
 #[cfg(any(windows, test))]
 pub(crate) fn open_verified<S>(
     private: Vec<(PathBuf, String)>,
     shared: (&Path, &str),
     mut open: impl FnMut(&Path) -> std::io::Result<S>,
     mut verify: impl FnMut(&S, &str) -> std::io::Result<()>,
+    mut wait: impl FnMut(&Path),
 ) -> std::io::Result<(S, bool)> {
     for (path, sddl) in private {
-        match open(&path) {
-            Ok(stream) if verify(&stream, &sddl).is_ok() => return Ok((stream, false)),
-            Err(error) if error.raw_os_error() == Some(231) => return Err(error),
-            _ => {}
+        let mut opened = open(&path);
+        if matches!(&opened, Err(error) if error.raw_os_error() == Some(231)) {
+            wait(&path);
+            opened = open(&path);
+        }
+        if let Ok(stream) = opened {
+            if verify(&stream, &sddl).is_ok() {
+                return Ok((stream, false));
+            }
         }
     }
     let stream = open(shared.0)?;

@@ -234,8 +234,8 @@ fn the_accept_loop_only_claims_the_name_once() {
         .map_or(src.len(), |i| at + i);
     let body = &src[at..end];
     assert!(
-        body.contains("create_pipe_instance(&pipe_name_w, &sddl_w, first)"),
-        "accept 循环没有把 first 传给 create_pipe_instance"
+        body.contains("create_owned_instance(&pipe_name_w, &sddl_w, first)"),
+        "accept 循环没有把 first 传给 create_owned_instance"
     );
     assert!(body.contains("let mut first = true;"), "缺少首实例标志");
     let clear = body
@@ -890,4 +890,117 @@ fn a_taken_pipe_name_is_replaced_by_a_fresh_one_before_publishing() {
         |_| Err(std::io::ErrorKind::PermissionDenied.into()),
     )
     .is_err());
+}
+
+#[test]
+fn a_new_instance_is_served_only_after_the_server_side_check() {
+    use std::io::{Error, ErrorKind};
+    let ours = |_: &&str| Ok(());
+    let theirs = |_: &&str| Err(Error::from(ErrorKind::PermissionDenied));
+    assert!(matches!(
+        next_instance(Ok("pipe"), ours, false),
+        NextInstance::Listen("pipe")
+    ));
+    // Joined a pipe of the same name created by someone else: never served, whatever else holds.
+    assert!(matches!(
+        next_instance(Ok("pipe"), theirs, true),
+        NextInstance::Taken(_)
+    ));
+    // Not created while this service still serves the name: its own instances are all in use.
+    let full = || Err::<&str, _>(Error::from_raw_os_error(231));
+    assert!(matches!(
+        next_instance(full(), ours, true),
+        NextInstance::Wait(_)
+    ));
+    // Not created with no instance of this service left: the name is held by another pipe.
+    assert!(matches!(
+        next_instance(full(), ours, false),
+        NextInstance::Taken(_)
+    ));
+}
+
+#[test]
+fn a_taken_private_pipe_is_renamed_and_only_the_new_name_is_published() {
+    use polaris_helper_proto::user_endpoint::windows_pipe_name;
+    use std::cell::{Cell, RefCell};
+    let sid = "S-1-5-21-1";
+    let nonces = RefCell::new(["b", "c", "d"].map(|c| c.repeat(32)).into_iter());
+    let published = RefCell::new(Vec::new());
+    let served = RefCell::new(Vec::new());
+    let failures = Cell::new(1);
+    let backoffs = Cell::new(0);
+    let first = windows_pipe_name(sid, &"a".repeat(32));
+    keep_private_pipe(
+        first.clone(),
+        first.clone(),
+        |name, instance: String| {
+            assert_eq!(name, instance);
+            served.borrow_mut().push(name.to_owned());
+            // The first two names are taken; the third is served until stopped.
+            served.borrow().len() < 3
+        },
+        || {
+            if failures.replace(0) == 1 {
+                return Err(std::io::ErrorKind::OutOfMemory.into());
+            }
+            open_fresh_pipe(
+                sid,
+                || Ok(nonces.borrow_mut().next().unwrap()),
+                |name| Ok(name.to_owned()),
+                |name| {
+                    published.borrow_mut().push(name.to_owned());
+                    Ok(())
+                },
+            )
+        },
+        || false,
+        |_| backoffs.set(backoffs.get() + 1),
+    );
+    let b = windows_pipe_name(sid, &"b".repeat(32));
+    let c = windows_pipe_name(sid, &"c".repeat(32));
+    assert_eq!(*served.borrow(), [first, b.clone(), c.clone()]);
+    assert_eq!(*published.borrow(), [b, c]);
+    // One failed rename was retried after a backoff.
+    assert_eq!(backoffs.get(), 1);
+}
+
+#[test]
+fn a_stopped_private_pipe_is_not_renamed() {
+    let reopened = std::cell::Cell::new(false);
+    keep_private_pipe(
+        "name".to_owned(),
+        (),
+        |_, ()| true,
+        || {
+            reopened.set(true);
+            Ok(("again".to_owned(), ()))
+        },
+        || true,
+        |_| {},
+    );
+    assert!(!reopened.get());
+}
+
+#[test]
+fn a_first_instance_failing_the_server_check_moves_to_a_new_name() {
+    let mut nonces = ["a", "b"].map(|c| c.repeat(32)).into_iter();
+    let mut created = 0;
+    let (name, ()) = open_fresh_pipe(
+        "S-1-5-21-1",
+        || Ok(nonces.next().unwrap()),
+        |_| {
+            created += 1;
+            if created == 1 {
+                Err(std::io::Error::new(
+                    std::io::ErrorKind::PermissionDenied,
+                    "not ours",
+                ))
+            } else {
+                Ok(())
+            }
+        },
+        |_| Ok(()),
+    )
+    .unwrap();
+    assert!(name.ends_with(&"b".repeat(32)));
 }

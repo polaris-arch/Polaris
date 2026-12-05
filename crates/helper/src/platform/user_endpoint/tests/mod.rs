@@ -101,6 +101,29 @@ fn sync_follows_the_authorization_set() {
     assert!(is_socket(&admin));
 }
 
+// An endpoint in service is stopped and removed once its uid is no longer authorized. The
+// helper's own uid stands in as a uid nobody serves here, so the test's uid is an ordinary one.
+#[test]
+fn revoked_endpoint_in_service_is_stopped_and_removed() {
+    use std::cell::RefCell;
+    let dir = tempfile::tempdir().unwrap();
+    let shared = dir.path().join("helper.sock");
+    let endpoint = path(&shared, uid());
+    let stopped = RefCell::new(Vec::new());
+    let stop = |path: &Path, listener: UnixListener| {
+        stopped.borrow_mut().push(path.to_path_buf());
+        drop(listener);
+    };
+    let mut endpoints = Endpoints::for_own_uid(shared.clone(), uid().wrapping_add(1));
+    endpoints.sync(stamp(1), || Ok(vec![uid()]), serve, stop);
+    assert!(UnixStream::connect(&endpoint).is_ok());
+
+    endpoints.sync(stamp(2), || Ok(Vec::new()), serve, stop);
+    assert_eq!(stopped.borrow().as_slice(), std::slice::from_ref(&endpoint));
+    assert!(!endpoint.parent().unwrap().exists());
+    assert!(UnixStream::connect(&endpoint).is_err());
+}
+
 #[test]
 fn unreadable_authorization_keeps_endpoints_and_retries() {
     let dir = tempfile::tempdir().unwrap();

@@ -48,6 +48,7 @@ mod windows_pipe_selection {
                     Err(io::ErrorKind::PermissionDenied.into())
                 }
             },
+            |path| calls.borrow_mut().push(format!("wait {}", path.display())),
         );
         (result, calls.into_inner())
     }
@@ -91,10 +92,45 @@ mod windows_pipe_selection {
     }
 
     #[test]
-    fn busy_private_pipe_is_retried_by_the_caller_not_swapped_for_the_shared_one() {
+    fn busy_private_pipe_gets_one_bounded_wait_then_the_shared_pipe_is_used() {
+        // A stale or overloaded private name that stays busy cannot hold the caller up.
         let (result, calls) = select(true, &[(PRIVATE, Err(231)), (SHARED, Ok(()))], &[SHARED]);
+        assert_eq!(result.unwrap(), (PathBuf::from(SHARED), true));
+        assert_eq!(
+            calls,
+            [
+                format!("open {PRIVATE}"),
+                format!("wait {PRIVATE}"),
+                format!("open {PRIVATE}"),
+                format!("open {SHARED}"),
+                format!("verify {SHARED} shared-sddl"),
+            ]
+        );
+        // A busy shared pipe is left to the caller's retry loop.
+        let (result, _) = select(true, &[(PRIVATE, Err(231)), (SHARED, Err(231))], &[]);
         assert_eq!(result.unwrap_err().raw_os_error(), Some(231));
-        assert_eq!(calls, [format!("open {PRIVATE}")]);
+    }
+
+    #[test]
+    fn private_pipe_freed_during_the_wait_is_used() {
+        use std::cell::Cell;
+        let opens = Cell::new(0);
+        let result = open_verified(
+            vec![(PathBuf::from(PRIVATE), "user-sddl".to_owned())],
+            (Path::new(SHARED), "shared-sddl"),
+            |path| {
+                opens.set(opens.get() + 1);
+                if path == Path::new(PRIVATE) && opens.get() == 1 {
+                    Err(io::Error::from_raw_os_error(231))
+                } else {
+                    Ok(path.to_path_buf())
+                }
+            },
+            |_, _| Ok(()),
+            |_| {},
+        );
+        assert_eq!(result.unwrap(), (PathBuf::from(PRIVATE), false));
+        assert_eq!(opens.get(), 2);
     }
 
     #[test]
@@ -121,6 +157,7 @@ mod windows_pipe_selection {
                     Err(io::ErrorKind::PermissionDenied.into())
                 }
             },
+            |_| unreachable!("no pipe is busy"),
         );
         assert_eq!(result.unwrap(), (PathBuf::from(PRIVATE), false));
         assert_eq!(

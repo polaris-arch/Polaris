@@ -474,3 +474,59 @@ fn user_pipe_dacl_admits_only_system_and_that_user_and_claims_the_name_once() {
     // SYSTEM full access plus this SID with 0x120083 (no FILE_CREATE_PIPE_INSTANCE), nothing else.
     assert_eq!(actual_acl, expected_acl);
 }
+
+/// Another user may create a pipe under a private name in the instant this service holds no
+/// instance of it. A later instance of ours then joins that pipe: the server-side check rejects it,
+/// so the loop renames instead of serving on someone else's pipe.
+#[test]
+#[allow(unsafe_code, reason = "adopts the owned squatter test pipe HANDLE")]
+fn an_instance_joining_another_owners_pipe_is_taken_not_served() {
+    use polaris_helper_proto::user_endpoint::windows_sddl;
+    let name = wide_null(format!(
+        r"\\.\pipe\polaris-helper-squat-test-{}",
+        std::process::id()
+    ));
+    // The squatter's pipe: owned by the test user, open to everyone, instances included.
+    let squatter = create_pipe_instance(&name, &wide_null("D:P(A;;FA;;;WD)"), true).unwrap();
+    // SAFETY: successful creation transfers exactly one owned handle.
+    let _squatter = unsafe { OwnedHandle::from_raw_handle(squatter) };
+    let sddl = windows_sddl("S-1-5-21-1-2-3-1001");
+    let sddl_w = wide_null(&sddl);
+    let verify =
+        |h: &OwnedHandle| polaris_helper_client::verify_pipe_security(h.as_handle(), &sddl);
+
+    let joined = create_owned_instance(&name, &sddl_w, false);
+    assert!(joined.is_ok(), "a later instance joins the existing pipe");
+    assert!(matches!(
+        logic::next_instance(joined, verify, true),
+        logic::NextInstance::Taken(_)
+    ));
+    // A first-instance claim on the taken name fails instead of joining it.
+    assert!(create_owned_instance(&name, &sddl_w, true).is_err());
+}
+
+/// The squatter's pipe refuses new instances: with none of ours left, that is a taken name.
+#[test]
+#[allow(unsafe_code, reason = "adopts the owned squatter test pipe HANDLE")]
+fn a_name_refusing_our_instances_is_taken_once_none_of_ours_is_left() {
+    let name = wide_null(format!(
+        r"\\.\pipe\polaris-helper-squat-full-test-{}",
+        std::process::id()
+    ));
+    // No FILE_CREATE_PIPE_INSTANCE for anyone but the creator's existing instance.
+    let squatter = create_pipe_instance(&name, &wide_null("D:P(A;;0x120083;;;WD)"), true).unwrap();
+    // SAFETY: successful creation transfers exactly one owned handle.
+    let _squatter = unsafe { OwnedHandle::from_raw_handle(squatter) };
+    let sddl_w = wide_null(polaris_helper_proto::user_endpoint::windows_sddl(
+        "S-1-5-21-1-2-3-1001",
+    ));
+    let verify = |_: &OwnedHandle| Ok(());
+    assert!(matches!(
+        logic::next_instance(create_owned_instance(&name, &sddl_w, false), verify, false),
+        logic::NextInstance::Taken(_)
+    ));
+    assert!(matches!(
+        logic::next_instance(create_owned_instance(&name, &sddl_w, false), verify, true),
+        logic::NextInstance::Wait(_)
+    ));
+}

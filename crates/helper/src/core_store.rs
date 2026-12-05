@@ -268,9 +268,11 @@ impl OwnerPolicy {
         {
             use crate::platform::windows::{coreacl, ops::ProcOps, winproc::WinProcOps};
             let name = path.to_str().ok_or_else(|| invalid("invalid store path"))?;
+            // 读不到 ACL 是读失败，不是「不可信」：不能折成 InvalidData，否则登记对账会把它当成撤销
+            //（`user_control::registered`）。
             let sec = WinProcOps::default()
                 .read_object_security(name)
-                .map_err(|_| invalid("store ACL unavailable"))?;
+                .map_err(|error| io::Error::other(format!("store ACL unavailable: {error}")))?;
             if !coreacl::judge_object(name, &sec).is_empty() {
                 return Err(invalid("untrusted store ACL"));
             }

@@ -87,8 +87,7 @@ pub(crate) mod unix_log;
 
 // mac / linux 两条 accept 循环共用的错误分类 + 退避 + 限频日志（纯逻辑，无 OS 调用）。
 // 放在 platform 层而非某个平台子模块：linux 模块在编 macOS 时不存在、macos 模块在编 linux 时不存在，
-// 两侧都够不着对方 ⇒ 共用点只能在这一层。Windows 腿有自己的管道实例重建循环，不消费本模块。
-#[cfg(any(unix, test))]
+// 两侧都够不着对方 ⇒ 共用点只能在这一层。Windows 腿有自己的管道实例重建循环，只用其中的限频器。
 pub mod accept_retry;
 
 // mac / linux 两条 accept 腿共用的连接并发闸（纯逻辑，外加一次 stat）。同 accept_retry 的位置理由：

@@ -4,7 +4,7 @@
 use crate::transport::ConnectionStream;
 use std::io;
 use std::os::windows::ffi::OsStrExt;
-use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
+use std::os::windows::io::{AsHandle, AsRawHandle, FromRawHandle, OwnedHandle};
 use std::path::Path;
 use std::time::{Duration, Instant};
 use windows_sys::Win32::Foundation::{
@@ -129,47 +129,23 @@ impl WinPipeStream {
             (shared, polaris_helper_proto::windows_helper::PIPE_SDDL),
             Self::connect,
             |stream, sddl| stream.require_server_security(sddl),
+            |path| {
+                let wide: Vec<u16> = path.as_os_str().encode_wide().chain(Some(0)).collect();
+                // SAFETY: NUL-terminated path lives through the call. The result is not needed:
+                // the caller opens the pipe once more either way.
+                unsafe {
+                    windows_sys::Win32::System::Pipes::WaitNamedPipeW(
+                        wide.as_ptr(),
+                        crate::connector::PRIVATE_PIPE_BUSY_WAIT_MS,
+                    )
+                };
+            },
         )
     }
 
     /// The connected pipe is owned by SYSTEM and carries exactly the `expected_sddl` DACL.
     fn require_server_security(&self, expected_sddl: &str) -> io::Result<()> {
-        use windows_sys::Win32::Foundation::LocalFree;
-        use windows_sys::Win32::Security::Authorization::{GetSecurityInfo, SE_KERNEL_OBJECT};
-        use windows_sys::Win32::Security::{DACL_SECURITY_INFORMATION, OWNER_SECURITY_INFORMATION};
-        let mut owner = std::ptr::null_mut();
-        let mut dacl = std::ptr::null_mut();
-        let mut descriptor = std::ptr::null_mut();
-        // Authenticate the connected object, not its name or a recyclable PID.
-        // Ordinary desktop users cannot open a SYSTEM service process/token.
-        let error = unsafe {
-            GetSecurityInfo(
-                self.raw(),
-                SE_KERNEL_OBJECT,
-                OWNER_SECURITY_INFORMATION | DACL_SECURITY_INFORMATION,
-                &mut owner,
-                std::ptr::null_mut(),
-                &mut dacl,
-                std::ptr::null_mut(),
-                &mut descriptor,
-            )
-        };
-        if error != 0 {
-            return Err(io::Error::from_raw_os_error(error as i32));
-        }
-        // owner and dacl borrow the descriptor until LocalFree below.
-        let matches = unsafe { system_pipe_security_matches(owner, dacl, expected_sddl) };
-        unsafe { LocalFree(descriptor) };
-        if !matches? {
-            return Err(io::Error::new(
-                io::ErrorKind::PermissionDenied,
-                "Helper pipe lacks SYSTEM-only server authority; update the installed Helper",
-            ));
-        }
-        // The retained pipe handle pins this object. Only SYSTEM can create its
-        // server instances or change its descriptor; disconnect cannot rebind a
-        // client handle to another server. No process-query permission is needed.
-        Ok(())
+        verify_pipe_security(self.handle.as_handle(), expected_sddl)
     }
 
     fn raw(&self) -> HANDLE {
@@ -390,6 +366,56 @@ fn current_user_sid() -> io::Result<String> {
     // SAFETY: allocation returned by ConvertSidToStringSidW, released exactly once.
     unsafe { LocalFree(text.cast()) };
     value.map_err(|_| io::Error::new(io::ErrorKind::InvalidData, "invalid SID string"))
+}
+
+/// `pipe` (either end of a named pipe) belongs to a pipe object owned by SYSTEM whose DACL is
+/// exactly `expected_sddl`'s. Clients check the server before writing a byte; the helper checks
+/// every instance it creates, which may have joined a pipe of the same name created by someone else.
+#[allow(
+    unsafe_code,
+    reason = "reads the security descriptor of a borrowed live pipe handle and frees it once"
+)]
+pub fn verify_pipe_security(
+    pipe: std::os::windows::io::BorrowedHandle<'_>,
+    expected_sddl: &str,
+) -> io::Result<()> {
+    use windows_sys::Win32::Foundation::LocalFree;
+    use windows_sys::Win32::Security::Authorization::{GetSecurityInfo, SE_KERNEL_OBJECT};
+    use windows_sys::Win32::Security::{DACL_SECURITY_INFORMATION, OWNER_SECURITY_INFORMATION};
+    let mut owner = std::ptr::null_mut();
+    let mut dacl = std::ptr::null_mut();
+    let mut descriptor = std::ptr::null_mut();
+    // Authenticate the connected object, not its name or a recyclable PID.
+    // Ordinary desktop users cannot open a SYSTEM service process/token.
+    // SAFETY: the borrowed handle is live for this call; outputs are local.
+    let error = unsafe {
+        GetSecurityInfo(
+            pipe.as_raw_handle().cast(),
+            SE_KERNEL_OBJECT,
+            OWNER_SECURITY_INFORMATION | DACL_SECURITY_INFORMATION,
+            &mut owner,
+            std::ptr::null_mut(),
+            &mut dacl,
+            std::ptr::null_mut(),
+            &mut descriptor,
+        )
+    };
+    if error != 0 {
+        return Err(io::Error::from_raw_os_error(error as i32));
+    }
+    // owner and dacl borrow the descriptor until LocalFree below.
+    let matches = unsafe { system_pipe_security_matches(owner, dacl, expected_sddl) };
+    unsafe { LocalFree(descriptor) };
+    if !matches? {
+        return Err(io::Error::new(
+            io::ErrorKind::PermissionDenied,
+            "Helper pipe lacks SYSTEM-only server authority; update the installed Helper",
+        ));
+    }
+    // The retained pipe handle pins this object. Only SYSTEM can create its
+    // server instances or change its descriptor; disconnect cannot rebind a
+    // client handle to another server. No process-query permission is needed.
+    Ok(())
 }
 
 /// Authenticate the immutable server authority of the connected pipe object.

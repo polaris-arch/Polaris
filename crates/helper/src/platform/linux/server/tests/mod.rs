@@ -1116,6 +1116,49 @@ async fn private_endpoint_closes_peers_other_than_its_owner() {
     assert!(permits.iter().all(Option::is_some));
 }
 
+/// 公共入口认出的已授权对端 uid 交回 daemon，由它补建该 uid 的专属入口（`daemon.rs` 的 `ensure`）；
+/// 未授权对端不交回，别人刷公共入口建不出入口。
+#[tokio::test]
+async fn shared_endpoint_hands_authorized_peers_to_ensure() {
+    use crate::platform::conn_limit::file_stamp;
+    let uid = nix::unistd::getuid().as_raw();
+    if uid == 0 {
+        return; // root 恒为已授权，区分不出未授权的一面。
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let cfg = ServerConfig {
+        sock_path: dir.path().join("helper.sock"),
+        auth_file: dir.path().join("authorized-uids"),
+        core_dir: None,
+        console: true,
+    };
+    std::fs::write(&cfg.auth_file, format!("{uid}\n")).unwrap();
+    let dispatch = |server: &Arc<ConnServer>| {
+        let (client, srv) = tokio::net::UnixStream::pair().unwrap();
+        let handed = server.dispatch(srv, None);
+        drop(client);
+        handed
+    };
+    // 测试进程写的授权文件不归 root，不可信：未授权。
+    assert_eq!(dispatch(&ConnServer::new(&cfg)), None);
+    // 授权结论按授权文件身份戳缓存；这里直接记成已授权（root 属主的文件 CI 里造不出）。
+    let server = ConnServer::new(&cfg);
+    assert!(server
+        .auth_cache
+        .authorized(uid, file_stamp(&cfg.auth_file), || true));
+    assert_eq!(dispatch(&server), Some(uid));
+    // 专属入口上的连接不再交回（它已经在服务）。
+    let (_client, srv) = tokio::net::UnixStream::pair().unwrap();
+    assert_eq!(server.dispatch(srv, Some(uid)), None);
+    // daemon 把交回的 uid 交给 `ensure`。
+    let daemon = polaris_source_probe::crate_source!("platform/linux/daemon.rs")
+        .split_whitespace()
+        .collect::<String>();
+    assert!(daemon.contains(
+        "ifletSome(uid)=server.dispatch(stream,None){endpoints.ensure(uid,serve,stop);}"
+    ));
+}
+
 /// 许可随阻塞任务结束归还 —— 否则闸门用满一次就永久关死，比没有闸更糟。
 #[tokio::test]
 async fn dispatch_permits_are_returned_when_the_connection_finishes() {

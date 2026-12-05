@@ -495,13 +495,68 @@ impl<S: PartialEq, H> UserPipes<S, H> {
     }
 }
 
+/// 管道循环对刚建的实例怎么办（[`next_instance`]）。
+#[derive(Debug)]
+pub enum NextInstance<H> {
+    /// 核验通过，是本服务的管道：在它上面监听。
+    Listen(H),
+    /// 现在建不成（多半是本服务的实例都在用）：等一会儿再建。
+    Wait(std::io::Error),
+    /// 这个名字已不归本服务：建成的实例加入了别人建的同名管道（属主或 DACL 不符），
+    /// 或者本服务一个实例都不剩时仍建不成。专属管道换新名；公共管道换不了，只能记日志后重试。
+    Taken(std::io::Error),
+}
+
+/// 判定新建的实例：建成就在服务端核验属主与 DACL（与客户端同一套，`verify`），不符即名字被占，
+/// 实例随之丢弃（关掉）。建不成时看 `held`（本服务是否仍有该名的实例在处理连接）：仍有就是实例已满，
+/// 等着；一个都没有还建不成，说明名字被别人的管道占着（它拒绝 SYSTEM 建实例，或实例已满）。
+pub fn next_instance<H>(
+    created: std::io::Result<H>,
+    verify: impl FnOnce(&H) -> std::io::Result<()>,
+    held: bool,
+) -> NextInstance<H> {
+    match created {
+        Ok(instance) => match verify(&instance) {
+            Ok(()) => NextInstance::Listen(instance),
+            Err(error) => NextInstance::Taken(error),
+        },
+        Err(error) if held => NextInstance::Wait(error),
+        Err(error) => NextInstance::Taken(error),
+    }
+}
+
+/// 专属管道的服务循环外壳：`serve` 在名字上服务，名字被占（[`NextInstance::Taken`]）时返回 `true`，
+/// 停止时返回 `false`；被占就用 `reopen`（新随机名建首实例并发布，见 [`open_fresh_pipe`]）换名接着服务。
+/// 换名失败每次先 `backoff` 再试，直到成功或 `stopped()`。名字文件因此只会指向本服务建成并核验过的管道。
+pub fn keep_private_pipe<H>(
+    mut name: String,
+    mut instance: H,
+    mut serve: impl FnMut(&str, H) -> bool,
+    mut reopen: impl FnMut() -> std::io::Result<(String, H)>,
+    stopped: impl Fn() -> bool,
+    mut backoff: impl FnMut(&std::io::Error),
+) {
+    while serve(&name, instance) {
+        (name, instance) = loop {
+            if stopped() {
+                return;
+            }
+            match reopen() {
+                Ok(opened) => break opened,
+                Err(error) => backoff(&error),
+            }
+        };
+    }
+}
+
 /// 名字被占用时最多换几次名。名字含 128 位随机数，别人猜不到；连撞多次只能是系统异常，交给对账下次再试。
 pub const PIPE_NAME_ATTEMPTS: usize = 4;
 
 /// 以新的随机名建 `owner` 的专属管道首实例，成功后才把名字发布出去（写名字文件）。
 ///
-/// 名字已被占用（首实例被拒：ERROR_ACCESS_DENIED，或该名已有实例：ERROR_PIPE_BUSY）就立刻换一个新的
-/// 随机名重建，不加入别人的管道。发布失败时 `created` 随返回的错误一并丢弃（关掉管道）。
+/// 名字已被占用（首实例被拒：ERROR_ACCESS_DENIED，或该名已有实例：ERROR_PIPE_BUSY，或建成后核验不符：
+/// PermissionDenied）就立刻换一个新的随机名重建，不加入别人的管道。发布失败时 `created` 随返回的错误
+/// 一并丢弃（关掉管道）。
 pub fn open_fresh_pipe<H>(
     owner: &str,
     mut nonce: impl FnMut() -> std::io::Result<String>,
@@ -519,10 +574,11 @@ pub fn open_fresh_pipe<H>(
                 return Ok((name, created));
             }
             Err(error)
-                if matches!(
-                    error.raw_os_error(),
-                    Some(ERROR_ACCESS_DENIED | ERROR_PIPE_BUSY)
-                ) =>
+                if error.kind() == std::io::ErrorKind::PermissionDenied
+                    || matches!(
+                        error.raw_os_error(),
+                        Some(ERROR_ACCESS_DENIED | ERROR_PIPE_BUSY)
+                    ) =>
             {
                 taken = Some(error);
             }
