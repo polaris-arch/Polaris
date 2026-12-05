@@ -117,7 +117,8 @@ fn connectors_keep_one_absolute_deadline(raw: &str) -> bool {
                 return false
             }
             "PipeConnector"
-                if !body.contains("WinPipeStream::connect(&self.pipe_path)")
+                if !body
+                    .contains("WinPipeStream::connect_helper(&self.pipe_path,self.per_user)")
                     || !body.contains("Instant::now()>=deadline")
                     || !body.contains(".saturating_duration_since(Instant::now())") =>
             {

@@ -319,3 +319,96 @@ fn unchanged_synchronous_client_round_trips_with_message_mode_server() {
     assert_eq!(&response[..got as usize], b"OK pong uid=0 v2\n");
     let _server = responder.join().unwrap();
 }
+
+#[test]
+#[allow(
+    unsafe_code,
+    reason = "reads back the DACL of an owned test pipe and frees converted descriptors"
+)]
+fn user_pipe_dacl_admits_only_system_and_that_user_and_claims_the_name_once() {
+    use polaris_helper_proto::core_protocol::CallerIdentity;
+    use windows_sys::Win32::Foundation::ERROR_ACCESS_DENIED;
+    use windows_sys::Win32::Security::Authorization::{GetSecurityInfo, SE_KERNEL_OBJECT};
+    use windows_sys::Win32::Security::{
+        GetSecurityDescriptorDacl, ACL, DACL_SECURITY_INFORMATION, PSECURITY_DESCRIPTOR,
+    };
+    let CallerIdentity::Windows(sid) =
+        crate::platform::windows::native_caller::current_user().unwrap()
+    else {
+        unreachable!("Windows token identity");
+    };
+    // A test process cannot assign the SYSTEM owner; the DACL is what is read back here.
+    let sddl = polaris_helper_proto::user_endpoint::windows_sddl(&sid).replacen("O:SYG:SY", "", 1);
+    let sddl_w = wide_null(&sddl);
+    let name = wide_null(format!(
+        r"\\.\pipe\polaris-helper-user-dacl-test-{}",
+        std::process::id()
+    ));
+    let pipe = create_pipe_instance(&name, &sddl_w, true).unwrap();
+    // SAFETY: successful creation transfers exactly one owned handle.
+    let pipe = unsafe { OwnedHandle::from_raw_handle(pipe) };
+    // The name is taken: a first-instance claim fails rather than joining that pipe.
+    assert_eq!(
+        create_pipe_instance(&name, &sddl_w, true)
+            .unwrap_err()
+            .raw_os_error(),
+        Some(ERROR_ACCESS_DENIED as i32)
+    );
+
+    let mut dacl: *mut ACL = std::ptr::null_mut();
+    let mut actual: PSECURITY_DESCRIPTOR = std::ptr::null_mut();
+    // SAFETY: live owned pipe handle and live output pointers; descriptor freed below.
+    let error = unsafe {
+        GetSecurityInfo(
+            pipe.as_raw_handle(),
+            SE_KERNEL_OBJECT,
+            DACL_SECURITY_INFORMATION,
+            std::ptr::null_mut(),
+            std::ptr::null_mut(),
+            &mut dacl,
+            std::ptr::null_mut(),
+            &mut actual,
+        )
+    };
+    assert_eq!(error, 0);
+    let mut expected: PSECURITY_DESCRIPTOR = std::ptr::null_mut();
+    // SAFETY: NUL-terminated SDDL and live output pointer; descriptor freed below.
+    assert_ne!(
+        unsafe {
+            ConvertStringSecurityDescriptorToSecurityDescriptorW(
+                sddl_w.as_ptr(),
+                SDDL_REVISION_1,
+                &mut expected,
+                std::ptr::null_mut(),
+            )
+        },
+        0
+    );
+    let (mut expected_dacl, mut present, mut defaulted) = (std::ptr::null_mut(), 0, 0);
+    // SAFETY: live converted descriptor and output pointers.
+    assert_ne!(
+        unsafe {
+            GetSecurityDescriptorDacl(expected, &mut present, &mut expected_dacl, &mut defaulted)
+        },
+        0
+    );
+    assert!(present != 0 && !dacl.is_null() && !expected_dacl.is_null());
+    // SAFETY: both ACLs belong to live descriptors and AclSize bounds each buffer.
+    let (actual_acl, expected_acl) = unsafe {
+        (
+            std::slice::from_raw_parts(dacl.cast::<u8>(), (*dacl).AclSize as usize).to_vec(),
+            std::slice::from_raw_parts(
+                expected_dacl.cast::<u8>(),
+                (*expected_dacl).AclSize as usize,
+            )
+            .to_vec(),
+        )
+    };
+    // SAFETY: both descriptors were allocated by the APIs above, freed exactly once.
+    unsafe {
+        LocalFree(actual);
+        LocalFree(expected);
+    }
+    // SYSTEM full access plus this SID with 0x120083 (no FILE_CREATE_PIPE_INSTANCE), nothing else.
+    assert_eq!(actual_acl, expected_acl);
+}

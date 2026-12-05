@@ -12,7 +12,7 @@
 // StartServiceCtrlDispatcherW/RegisterServiceCtrlHandlerExW/SetServiceStatus/...）必须 unsafe。
 // 每处 unsafe 块附 SAFETY 理由。
 use super::frame::{cancel_after_deadline, read_frame_until, MessageRead};
-use crate::platform::windows::helper::{FlushMode, WinHelper};
+use crate::platform::windows::helper::{shared_pipe_refusal, FlushMode, WinHelper};
 use crate::platform::windows::logic;
 use crate::platform::windows::winproc::WinProcOps;
 use crate::platform::windows::{PIPE_NAME, PIPE_SDDL, SERVICE_NAME};
@@ -50,6 +50,9 @@ use windows_sys::Win32::System::IO::CancelSynchronousIo;
 use windows_sys::Win32::Storage::FileSystem::{CreateFileW, OPEN_EXISTING};
 
 /// 命名管道实例数（accept 循环预创建的并行实例）。镜像 go-winio 默认行为。
+///
+/// 各用户的专属管道沿用同一个数：App 在公共管道上一直按这个并发预算跑；专属管道只有该用户的进程
+/// 打得开，再大只是多占内核对象，再小则让 App 并发请求（状态轮询叠加起核、日志）多出忙等。
 const PIPE_INSTANCES: u32 = 4;
 
 /// FILE_FLAG_FIRST_PIPE_INSTANCE（首实例独占，防重复创建）。windows-sys 常量值。
@@ -169,6 +172,11 @@ where
 {
     let pipe_name_w = wide_null(OsString::from(PIPE_NAME));
     let sddl_w = wide_null(OsString::from(PIPE_SDDL));
+    // 各登记用户的专属管道：启动时对账一次，之后公共管道每来一条连接比一次登记身份戳，变了再对账。
+    // 安装器的 retain 路径只合并登记、不重启服务，新登记用户的 App 没有专属管道时必先连这里；
+    // 攻击者改不了 SYSTEM 属主的 `users\`，刷公共管道只多一次目录枚举。
+    let mut user_pipes = logic::UserPipes::default();
+    sync_user_pipes(&mut user_pipes, &helper);
     // 只有**第一个**实例带 FILE_FLAG_FIRST_PIPE_INSTANCE（防他人抢占同名管道）；后续实例不带，
     // 否则「工作线程还持有上一个实例」期间回头重建必然 ERROR_ACCESS_DENIED，
     // 整个连接处理期间没有监听实例。见 `logic::pipe_open_mode`。
@@ -191,12 +199,13 @@ where
         first = false;
         // Poll connection admission so service stop is observed even without a client.
         if connect_pipe_until_stopped(h, || STOP_REQUESTED.load(Ordering::SeqCst)) {
+            sync_user_pipes(&mut user_pipes, &helper);
             let helper = helper.clone();
             // HANDLE = *mut c_void 非 Send；先包成 SendHandle 再 move 入 spawned 线程（句柄在
             // handle_connection 内仅本线程独占使用，CloseHandle 也在内部，无并发访问）。
             let sh = SendHandle(h);
             std::thread::spawn(move || {
-                handle_connection(sh.raw(), &helper);
+                handle_connection(sh.raw(), &helper, true);
             });
         } else {
             // SAFETY: 关未连接的实例，下一轮重建。
@@ -204,6 +213,137 @@ where
         }
     }
     Ok(())
+}
+
+/// 登记身份戳：`users\` 下每一项及其 `registration` 的修改时间与大小。目录增删与登记重写都会改它；
+/// 只看目录本身会漏掉「先建用户目录、后写登记」之间对过账的情形。
+type RegistrationStamp = Vec<(OsString, Option<(std::time::SystemTime, u64)>)>;
+
+/// 把专属管道对账到当前登记（[`logic::UserPipes`]）。登记集合 = `users\s<SID>` 中登记可读的 SID。
+fn sync_user_pipes<T, P, N>(
+    pipes: &mut logic::UserPipes<RegistrationStamp, Arc<AtomicBool>>,
+    helper: &Arc<WinHelper<T, P, N>>,
+) where
+    T: crate::token::TokenStore + 'static,
+    P: crate::platform::windows::ops::ProcOps + 'static,
+    N: crate::platform::windows::ops::NetTableOps + 'static,
+{
+    use polaris_helper_proto::core_protocol::CallerIdentity;
+    let support = std::path::Path::new(helper.support_dir());
+    let users = support.join("users");
+    let entries = || std::fs::read_dir(&users).into_iter().flatten().flatten();
+    let mut stamp: RegistrationStamp = entries()
+        .map(|entry| {
+            let meta = std::fs::metadata(entry.path().join("registration")).ok();
+            let stamp = meta.and_then(|meta| Some((meta.modified().ok()?, meta.len())));
+            (entry.file_name(), stamp)
+        })
+        .collect();
+    stamp.sort();
+    pipes.sync(
+        stamp,
+        || {
+            entries()
+                .filter_map(|entry| {
+                    let caller = crate::user_control::parse_identity(entry.file_name().to_str()?)?;
+                    crate::user_control::token(support, &caller).ok()?;
+                    match caller {
+                        CallerIdentity::Windows(sid) => Some(sid),
+                        CallerIdentity::Unix(_) => None,
+                    }
+                })
+                .collect()
+        },
+        |sid| open_user_pipe(helper, sid),
+        |stop| stop.store(true, Ordering::SeqCst),
+    );
+}
+
+/// 建 `sid` 的专属管道首实例并起它的服务循环，返回停止标志。
+///
+/// DACL 只给 SYSTEM 与该 SID，SID 只有读写（[`polaris_helper_proto::user_endpoint::windows_sddl`]），
+/// 其他用户的进程在打开时就被系统拒绝，占不到这里的实例。首实例带 FILE_FLAG_FIRST_PIPE_INSTANCE：
+/// 名字已被别人先建时 ERROR_ACCESS_DENIED，交给对账记日志跳过，不换名、不加入别人的管道。
+fn open_user_pipe<T, P, N>(
+    helper: &Arc<WinHelper<T, P, N>>,
+    sid: &str,
+) -> std::io::Result<Arc<AtomicBool>>
+where
+    T: crate::token::TokenStore + 'static,
+    P: crate::platform::windows::ops::ProcOps + 'static,
+    N: crate::platform::windows::ops::NetTableOps + 'static,
+{
+    use polaris_helper_proto::{core_protocol::CallerIdentity, user_endpoint};
+    let caller = CallerIdentity::Windows(sid.to_owned());
+    let name_w = wide_null(user_endpoint::path(
+        std::path::Path::new(PIPE_NAME),
+        &caller,
+    ));
+    let sddl_w = wide_null(user_endpoint::windows_sddl(sid));
+    let first = create_pipe_instance(&name_w, &sddl_w, true)?;
+    // SAFETY 同 SendHandle：首实例只交给下面这一个服务线程；线程建不成时随闭包一并关闭。
+    #[allow(
+        unsafe_code,
+        reason = "adopts the newly created pipe HANDLE exactly once"
+    )]
+    let first = unsafe { OwnedHandle::from_raw_handle(first) };
+    let stop = Arc::new(AtomicBool::new(false));
+    let stopped = stop.clone();
+    let helper = helper.clone();
+    std::thread::Builder::new().spawn(move || {
+        serve_user_pipe(&helper, &name_w, &sddl_w, first, || {
+            stopped.load(Ordering::SeqCst) || STOP_REQUESTED.load(Ordering::SeqCst)
+        });
+    })?;
+    Ok(stop)
+}
+
+/// 专属管道的 accept 循环：先用对账建好的首实例，之后同公共管道逐个补建（不再带首实例 flag）。
+/// `stopped` 在登记删除或服务停止时为真：不再接新连接，关掉监听实例后退出；在途连接照常处理完。
+/// 补建失败多是实例已满（ERROR_PIPE_BUSY，正常负载），不打日志，200ms 后重试。
+#[allow(
+    unsafe_code,
+    reason = "closes the unconnected pipe HANDLE on the accept-loop error leg"
+)]
+fn serve_user_pipe<T, P, N>(
+    helper: &Arc<WinHelper<T, P, N>>,
+    name_w: &[u16],
+    sddl_w: &[u16],
+    first: OwnedHandle,
+    stopped: impl Fn() -> bool,
+) where
+    T: crate::token::TokenStore + 'static,
+    P: crate::platform::windows::ops::ProcOps + 'static,
+    N: crate::platform::windows::ops::NetTableOps + 'static,
+{
+    use std::os::windows::io::IntoRawHandle;
+    let mut next = Some(first.into_raw_handle() as HANDLE);
+    while !stopped() {
+        let h = match next.take() {
+            Some(h) => h,
+            None => match create_pipe_instance(name_w, sddl_w, false) {
+                Ok(h) => h,
+                Err(_) => {
+                    std::thread::sleep(std::time::Duration::from_millis(200));
+                    continue;
+                }
+            },
+        };
+        if connect_pipe_until_stopped(h, &stopped) {
+            let helper = helper.clone();
+            let sh = SendHandle(h);
+            std::thread::spawn(move || {
+                handle_connection(sh.raw(), &helper, false);
+            });
+        } else {
+            // SAFETY: 关未连接的实例，下一轮重建或退出。
+            unsafe { CloseHandle(h) };
+        }
+    }
+    if let Some(h) = next {
+        // SAFETY: 停止早于首实例投入使用：它仍只归本线程。
+        unsafe { CloseHandle(h) };
+    }
 }
 
 /// 钉住 [`logic::pipe_open_mode`] 里硬编码的位值 == `windows-sys` 常量。
@@ -333,7 +473,9 @@ fn connect_pipe(h: HANDLE) -> bool {
     unsafe_code,
     reason = "capture peer while this worker retains its connected pipe"
 )]
-fn handle_connection<T, P, N>(h: HANDLE, helper: &WinHelper<T, P, N>)
+///
+/// `shared` = 连接来自公共管道：非管理员对端只能探活，见 [`shared_pipe_refusal`]。
+fn handle_connection<T, P, N>(h: HANDLE, helper: &WinHelper<T, P, N>, shared: bool)
 where
     T: crate::token::TokenStore,
     // 'static：WinHelper 的 impl 因父死看护闭包捕获 Arc<P> 进 'static 线程而要求 P: 'static（W15）。
@@ -362,7 +504,10 @@ where
             return;
         }
     };
-    let reply = helper.handle_frame_from_peer(&raw, Some(&peer));
+    let reply = shared
+        .then(|| shared_pipe_refusal(&raw, &peer))
+        .flatten()
+        .unwrap_or_else(|| helper.handle_frame_from_peer(&raw, Some(&peer)));
     write_response(h, reply.line.as_bytes(), reply.flush);
     cleanup_pipe(h);
     if reply.exit_after {

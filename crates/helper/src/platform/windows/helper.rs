@@ -174,6 +174,30 @@ fn bad_frame_line() -> String {
     )
 }
 
+/// 公共管道只探活：非管理员对端只能 ping/version，其余命令在读 token 前回
+/// `ERR auth shared-endpoint`（命令走各登记用户的专属管道，见 `service::win`）。管理员（SYSTEM，或
+/// 已提权的 Administrators 成员：安装器、admin 探针）保留完整权限。`None` = 照常分派，token 与原生身份
+/// 仍是最终判定；帧不合法也交给常规路径回 bad-frame。
+#[must_use]
+pub fn shared_pipe_refusal(
+    raw: &str,
+    peer: &crate::user_control::NativePeer,
+) -> Option<FrameReply> {
+    use polaris_helper_proto::command::common::{PING, VERSION};
+    let command = logic::split_frame(raw)?.command;
+    if peer.administrator || command == PING || command == VERSION {
+        return None;
+    }
+    Some(FrameReply::no_wait(format!(
+        "{}\n",
+        Response::Err(polaris_helper_proto::Error::with_detail(
+            polaris_helper_proto::ErrorCode::Auth,
+            polaris_helper_proto::user_endpoint::SHARED_REFUSAL,
+        ))
+        .to_wire_line()
+    )))
+}
+
 /// 单次 handle 的结果（成功响应，或鉴权失败/其它需提前终止的情形）。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum HandleOutcome {
@@ -206,6 +230,12 @@ where
             #[cfg(test)]
             test_context: None,
         }
+    }
+
+    /// support 目录（登记在其下 `users\`）。
+    #[must_use]
+    pub fn support_dir(&self) -> &str {
+        &self.support_dir
     }
 
     #[cfg(test)]

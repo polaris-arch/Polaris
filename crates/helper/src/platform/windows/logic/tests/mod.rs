@@ -765,3 +765,52 @@ fn native_start_rejects_linux_only_runtime_root_data() {
     )
     .is_none());
 }
+
+#[test]
+fn private_pipes_follow_registration_changes() {
+    use std::cell::RefCell;
+    let events = RefCell::new(Vec::<String>::new());
+    let squatted = RefCell::new(true);
+    let mut pipes = UserPipes::<u32, String>::default();
+    let sync = |pipes: &mut UserPipes<u32, String>, stamp: u32, sids: &[&str]| {
+        pipes.sync(
+            stamp,
+            || sids.iter().map(|sid| (*sid).to_owned()).collect(),
+            |sid| {
+                if sid == "S-1-5-21-9" && *squatted.borrow() {
+                    return Err(std::io::ErrorKind::PermissionDenied.into());
+                }
+                events.borrow_mut().push(format!("open {sid}"));
+                Ok(sid.to_owned())
+            },
+            |sid| events.borrow_mut().push(format!("stop {sid}")),
+        );
+        events.take()
+    };
+    assert_eq!(
+        sync(&mut pipes, 1, &["S-1-5-21-1", "S-1-5-21-2"]),
+        ["open S-1-5-21-1", "open S-1-5-21-2"]
+    );
+    // Same stamp: nothing is re-read or reopened.
+    assert!(sync(&mut pipes, 1, &["S-1-5-21-3"]).is_empty());
+    // A registration removed and one added.
+    assert_eq!(
+        sync(&mut pipes, 2, &["S-1-5-21-2", "S-1-5-21-3"]),
+        ["stop S-1-5-21-1", "open S-1-5-21-3"]
+    );
+    // A name taken by someone else is skipped without touching the others, and retried on the
+    // next connection even with an unchanged stamp until it succeeds.
+    assert!(sync(&mut pipes, 3, &["S-1-5-21-2", "S-1-5-21-3", "S-1-5-21-9"]).is_empty());
+    assert!(sync(&mut pipes, 3, &["S-1-5-21-2", "S-1-5-21-3", "S-1-5-21-9"]).is_empty());
+    *squatted.borrow_mut() = false;
+    assert_eq!(
+        sync(&mut pipes, 3, &["S-1-5-21-2", "S-1-5-21-3", "S-1-5-21-9"]),
+        ["open S-1-5-21-9"]
+    );
+    assert!(sync(&mut pipes, 3, &[]).is_empty());
+    // Every registration removed.
+    assert_eq!(
+        sync(&mut pipes, 4, &[]),
+        ["stop S-1-5-21-2", "stop S-1-5-21-3", "stop S-1-5-21-9"]
+    );
+}

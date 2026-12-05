@@ -411,6 +411,76 @@ pub fn parse_request(cmd: &str, args: &[&str]) -> Option<Request> {
     })
 }
 
+/// 各已登记 SID 的专属管道（`\\.\pipe\polaris-helper-<SID>`，见
+/// [`polaris_helper_proto::user_endpoint`]）正在服务的集合，按登记对账。
+///
+/// 触发点同 Unix 侧：启动时一次；之后公共管道每来一条连接比一次登记身份戳 `S`，变了才对账（安装器的
+/// retain 路径只合并登记、不重启服务）。`H` 是服务循环的停止句柄。管道建不成（名字已被别人先建、
+/// 资源失败）就跳过该 SID、不换名；本轮记为不完整，下次连接再试，同一 SID 连续失败只记一次日志。
+pub struct UserPipes<S, H> {
+    open: std::collections::BTreeMap<String, H>,
+    /// 上一次完整对账时的身份戳；还没完整过为 `None`。
+    synced: Option<S>,
+    failing: std::collections::BTreeSet<String>,
+}
+
+impl<S, H> Default for UserPipes<S, H> {
+    fn default() -> Self {
+        Self {
+            open: std::collections::BTreeMap::new(),
+            synced: None,
+            failing: std::collections::BTreeSet::new(),
+        }
+    }
+}
+
+impl<S: PartialEq, H> UserPipes<S, H> {
+    /// `stamp` 已对过账就直接返回；否则按 `registered()` 增删：已不在登记里的交 `stop`，缺的交 `open`。
+    pub fn sync(
+        &mut self,
+        stamp: S,
+        registered: impl FnOnce() -> Vec<String>,
+        mut open: impl FnMut(&str) -> std::io::Result<H>,
+        mut stop: impl FnMut(H),
+    ) {
+        if self.synced.as_ref() == Some(&stamp) {
+            return;
+        }
+        let wanted: std::collections::BTreeSet<String> = registered().into_iter().collect();
+        let gone: Vec<String> = self
+            .open
+            .keys()
+            .filter(|sid| !wanted.contains(*sid))
+            .cloned()
+            .collect();
+        for sid in gone {
+            if let Some(handle) = self.open.remove(&sid) {
+                stop(handle);
+            }
+        }
+        self.failing.retain(|sid| wanted.contains(sid));
+        let mut complete = true;
+        for sid in wanted {
+            if self.open.contains_key(&sid) {
+                continue;
+            }
+            match open(&sid) {
+                Ok(handle) => {
+                    self.failing.remove(&sid);
+                    self.open.insert(sid, handle);
+                }
+                Err(error) => {
+                    if self.failing.insert(sid.clone()) {
+                        log::warn!("private pipe for {sid} skipped: {error}");
+                    }
+                    complete = false;
+                }
+            }
+        }
+        self.synced = complete.then_some(stamp);
+    }
+}
+
 /// 解析 route-add/route-del 的 iface + cidrs 两行。
 fn parse_route_params<'a>(next: &mut impl FnMut() -> &'a str) -> polaris_helper_proto::RouteParams {
     let iface = next().to_owned();

@@ -283,6 +283,10 @@ fn user_endpoint_convention_covers_every_platform() {
         user_endpoint::path(Path::new(windows_helper::PIPE_NAME), &sid),
         Path::new(r"\\.\pipe\polaris-helper-S-1-5-21-1-2-3-1001")
     );
+    assert_eq!(
+        user_endpoint::windows_sddl("S-1-5-21-1-2-3-1001"),
+        windows_helper::PIPE_SDDL.replace(";;;IU)", ";;;S-1-5-21-1-2-3-1001)")
+    );
     let refusal = Error::parse("ERR auth shared-endpoint").unwrap();
     assert!(user_endpoint::is_shared_refusal(&refusal));
     assert!(!user_endpoint::is_shared_refusal(&Error::new(

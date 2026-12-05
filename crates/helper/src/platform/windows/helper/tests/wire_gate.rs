@@ -458,3 +458,35 @@ fn captured_native_peer_and_registered_token_are_both_required_for_pinned_start_
     ));
     assert_eq!(ops.snapshot().start_calls, 1);
 }
+
+#[test]
+fn shared_pipe_answers_only_probes_for_non_administrators() {
+    use crate::platform::windows::helper::shared_pipe_refusal;
+    let user = crate::user_control::NativePeer {
+        identity: polaris_helper_proto::core_protocol::CallerIdentity::windows(
+            "S-1-5-21-1-2-3-1001",
+        )
+        .unwrap(),
+        administrator: false,
+    };
+    let admin = crate::user_control::NativePeer {
+        administrator: true,
+        ..user.clone()
+    };
+    let frame = |request: &Request| {
+        String::from_utf8(codec::encode(Platform::Win, TOKEN, request)).unwrap()
+    };
+    for probe in [Request::Ping, Request::Version] {
+        assert!(shared_pipe_refusal(&frame(&probe), &user).is_none());
+    }
+    let status = frame(&Request::Status);
+    let refusal = shared_pipe_refusal(&status, &user).expect("command refused");
+    assert_eq!(refusal.line, "ERR auth shared-endpoint\n");
+    assert_eq!(refusal.flush, FlushMode::NoWait);
+    assert!(polaris_helper_proto::user_endpoint::is_shared_refusal(
+        &polaris_helper_proto::Error::parse(refusal.line.trim_end()).unwrap()
+    ));
+    assert!(shared_pipe_refusal(&status, &admin).is_none());
+    // An incomplete frame keeps the regular bad-frame answer.
+    assert!(shared_pipe_refusal("token-only", &user).is_none());
+}

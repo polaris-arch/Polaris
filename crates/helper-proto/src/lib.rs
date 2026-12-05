@@ -290,6 +290,15 @@ pub mod user_endpoint {
         }
     }
 
+    /// Security descriptor of the private pipe of `sid`: [`crate::windows_helper::PIPE_SDDL`] with
+    /// the Interactive Users grant narrowed to `sid`. SYSTEM alone owns the pipe and may create its
+    /// instances; `sid` gets [`crate::windows_helper::PIPE_CLIENT_ACCESS`] only. The helper creates
+    /// the pipe with it and the App requires it on the connected handle before writing the token.
+    #[must_use]
+    pub fn windows_sddl(sid: &str) -> String {
+        format!("O:SYG:SYD:P(A;;FA;;;SY)(A;;0x120083;;;{sid})")
+    }
+
     /// Whether `error` is a new helper refusing a command on the shared endpoint.
     #[must_use]
     pub fn is_shared_refusal(error: &crate::Error) -> bool {

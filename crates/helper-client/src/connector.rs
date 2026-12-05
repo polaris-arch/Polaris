@@ -350,9 +350,16 @@ impl ConnectionStream for UnixConnStream {
 ///
 /// 以原生同步 Win32 流打开 `\\.\pipe\polaris-helper`；写端无需半关闭（helper win 侧
 /// 「裸 HANDLE 整帧读」按 `\n` 判帧完整，不依赖 EOF）。
+///
+/// 每条连接在写任何字节（含 token）之前核验服务端：管道对象属主是 SYSTEM、DACL 与约定逐字节相同
+/// （见 `WinPipeStream::connect_helper`），不符即当作助手不可用。
 #[cfg(windows)]
 pub struct PipeConnector {
     pipe_path: PathBuf,
+    /// `pipe_path` is the shared pipe; prefer this user's private one.
+    per_user: bool,
+    /// The last connection went to the shared pipe.
+    on_shared: std::sync::atomic::AtomicBool,
 }
 
 #[cfg(windows)]
@@ -362,6 +369,20 @@ impl PipeConnector {
     pub fn new(pipe_path: impl Into<PathBuf>) -> Self {
         Self {
             pipe_path: pipe_path.into(),
+            per_user: false,
+            on_shared: std::sync::atomic::AtomicBool::new(false),
+        }
+    }
+
+    /// Connector for the installed helper whose shared pipe is `shared`: each connection goes to
+    /// the current user's private pipe when it is published and verified
+    /// ([`polaris_helper_proto::user_endpoint`]), otherwise to `shared` (old helper, or this user
+    /// is not registered; a new helper refuses commands there with `ERR auth shared-endpoint`).
+    #[must_use]
+    pub fn for_user(shared: impl Into<PathBuf>) -> Self {
+        Self {
+            per_user: true,
+            ..Self::new(shared)
         }
     }
 
@@ -385,11 +406,13 @@ impl Connector for PipeConnector {
             if Instant::now() >= deadline {
                 return Err(ClientError::Timeout);
             }
-            match WinPipeStream::connect(&self.pipe_path) {
-                Ok(pipe) => {
+            match WinPipeStream::connect_helper(&self.pipe_path, self.per_user) {
+                Ok((pipe, shared)) => {
                     if Instant::now() >= deadline {
                         return Err(ClientError::Timeout);
                     }
+                    self.on_shared
+                        .store(shared, std::sync::atomic::Ordering::Relaxed);
                     return Ok(Box::new(pipe));
                 }
                 Err(e)
@@ -413,6 +436,35 @@ impl Connector for PipeConnector {
             }
         }
     }
+
+    fn shared_endpoint(&self) -> bool {
+        self.per_user && self.on_shared.load(std::sync::atomic::Ordering::Relaxed)
+    }
+}
+
+/// Windows helper pipe selection, generic over the native open and server check so the policy
+/// runs in Linux tests. `private` (this user's pipe and its expected descriptor) is tried first;
+/// when it is missing, refused or fails `verify`, `shared` is used. A stream is returned only
+/// after `verify` accepted its server, so no byte (token) is written to an unverified pipe. A
+/// busy private pipe (ERROR_PIPE_BUSY) is returned as is for the caller's retry: the shared pipe
+/// of a new helper refuses commands anyway. The flag is whether `shared` was used.
+#[cfg(any(windows, test))]
+pub(crate) fn open_verified<S>(
+    private: Option<(PathBuf, String)>,
+    shared: (&Path, &str),
+    mut open: impl FnMut(&Path) -> std::io::Result<S>,
+    mut verify: impl FnMut(&S, &str) -> std::io::Result<()>,
+) -> std::io::Result<(S, bool)> {
+    if let Some((path, sddl)) = private {
+        match open(&path) {
+            Ok(stream) if verify(&stream, &sddl).is_ok() => return Ok((stream, false)),
+            Err(error) if error.raw_os_error() == Some(231) => return Err(error),
+            _ => {}
+        }
+    }
+    let stream = open(shared.0)?;
+    verify(&stream, shared.1)?;
+    Ok((stream, true))
 }
 
 #[cfg(test)]

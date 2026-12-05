@@ -1162,7 +1162,7 @@ impl HelperRuntime {
 
     #[cfg(windows)]
     fn connector(socket: &Path) -> Result<Box<dyn Connector>, String> {
-        Ok(Box::new(PipeConnector::new(socket)))
+        Ok(Box::new(PipeConnector::for_user(socket)))
     }
 
     #[cfg(not(any(unix, windows)))]

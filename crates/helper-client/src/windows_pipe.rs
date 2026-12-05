@@ -86,12 +86,40 @@ impl WinPipeStream {
     }
 
     pub(crate) fn connect_system() -> io::Result<Self> {
-        let stream = Self::connect(Path::new(polaris_helper_proto::windows_helper::PIPE_NAME))?;
-        stream.require_system_security()?;
-        Ok(stream)
+        Self::connect_helper(
+            Path::new(polaris_helper_proto::windows_helper::PIPE_NAME),
+            true,
+        )
+        .map(|(stream, _)| stream)
     }
 
-    fn require_system_security(&self) -> io::Result<()> {
+    /// Open the installed helper whose shared pipe is `shared`; with `per_user`, this user's
+    /// private pipe first ([`crate::connector::open_verified`]). The server authority of the
+    /// connected pipe is checked before returning, so no byte reaches an unverified server.
+    /// The flag is whether the shared pipe was used.
+    pub(crate) fn connect_helper(shared: &Path, per_user: bool) -> io::Result<(Self, bool)> {
+        use polaris_helper_proto::{core_protocol::CallerIdentity, user_endpoint};
+        let private = if per_user {
+            current_user_sid().ok().and_then(|sid| {
+                let caller = CallerIdentity::windows(&sid)?;
+                Some((
+                    user_endpoint::path(shared, &caller),
+                    user_endpoint::windows_sddl(&sid),
+                ))
+            })
+        } else {
+            None
+        };
+        crate::connector::open_verified(
+            private,
+            (shared, polaris_helper_proto::windows_helper::PIPE_SDDL),
+            Self::connect,
+            |stream, sddl| stream.require_server_security(sddl),
+        )
+    }
+
+    /// The connected pipe is owned by SYSTEM and carries exactly the `expected_sddl` DACL.
+    fn require_server_security(&self, expected_sddl: &str) -> io::Result<()> {
         use windows_sys::Win32::Foundation::LocalFree;
         use windows_sys::Win32::Security::Authorization::{GetSecurityInfo, SE_KERNEL_OBJECT};
         use windows_sys::Win32::Security::{DACL_SECURITY_INFORMATION, OWNER_SECURITY_INFORMATION};
@@ -116,7 +144,7 @@ impl WinPipeStream {
             return Err(io::Error::from_raw_os_error(error as i32));
         }
         // owner and dacl borrow the descriptor until LocalFree below.
-        let matches = unsafe { system_pipe_security_matches(owner, dacl) };
+        let matches = unsafe { system_pipe_security_matches(owner, dacl, expected_sddl) };
         unsafe { LocalFree(descriptor) };
         if !matches? {
             return Err(io::Error::new(
@@ -298,6 +326,58 @@ impl ConnectionStream for WinPipeStream {
     }
 }
 
+/// String SID of this process's user; it names the user's private helper pipe.
+#[allow(
+    unsafe_code,
+    reason = "reads this process's own token user SID into aligned bounded storage"
+)]
+fn current_user_sid() -> io::Result<String> {
+    use windows_sys::Win32::Foundation::LocalFree;
+    use windows_sys::Win32::Security::Authorization::ConvertSidToStringSidW;
+    use windows_sys::Win32::Security::{GetTokenInformation, TokenUser, TOKEN_QUERY, TOKEN_USER};
+    use windows_sys::Win32::System::Threading::{GetCurrentProcess, OpenProcessToken};
+    let mut raw_token = std::ptr::null_mut();
+    // SAFETY: current process pseudo handle, read-only access and live output pointer.
+    if unsafe { OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &mut raw_token) } == 0 {
+        return Err(io::Error::last_os_error());
+    }
+    // SAFETY: the successful open transferred one handle to this owner.
+    let token = unsafe { OwnedHandle::from_raw_handle(raw_token.cast()) };
+    // TOKEN_USER plus the largest SID (68 bytes) fits; u64 storage aligns TOKEN_USER.
+    let mut storage = [0u64; 64];
+    let mut length = 0;
+    // SAFETY: live token, writable storage of the stated size and live length output.
+    if unsafe {
+        GetTokenInformation(
+            token.as_raw_handle().cast(),
+            TokenUser,
+            storage.as_mut_ptr().cast(),
+            std::mem::size_of_val(&storage) as u32,
+            &mut length,
+        )
+    } == 0
+    {
+        return Err(io::Error::last_os_error());
+    }
+    // SAFETY: successful TOKEN_USER output; its SID points into `storage`, alive below.
+    let sid = unsafe { &*storage.as_ptr().cast::<TOKEN_USER>() }.User.Sid;
+    let mut text = std::ptr::null_mut();
+    // SAFETY: SID from the live output above; the API allocates the string output.
+    if unsafe { ConvertSidToStringSidW(sid, &mut text) } == 0 {
+        return Err(io::Error::last_os_error());
+    }
+    let mut count = 0;
+    // SAFETY: NUL-terminated output; the bound is above the longest SID string.
+    while count < 200 && unsafe { *text.add(count) } != 0 {
+        count += 1;
+    }
+    // SAFETY: `count` valid UTF-16 units of the live allocation, copied before it is freed.
+    let value = String::from_utf16(unsafe { std::slice::from_raw_parts(text, count) });
+    // SAFETY: allocation returned by ConvertSidToStringSidW, released exactly once.
+    unsafe { LocalFree(text.cast()) };
+    value.map_err(|_| io::Error::new(io::ErrorKind::InvalidData, "invalid SID string"))
+}
+
 /// Authenticate the immutable server authority of the connected pipe object.
 ///
 /// # Safety
@@ -309,6 +389,7 @@ impl ConnectionStream for WinPipeStream {
 unsafe fn system_pipe_security_matches(
     owner: windows_sys::Win32::Security::PSID,
     dacl: *const windows_sys::Win32::Security::ACL,
+    expected_sddl: &str,
 ) -> io::Result<bool> {
     use windows_sys::Win32::Foundation::LocalFree;
     use windows_sys::Win32::Security::Authorization::{
@@ -321,10 +402,7 @@ unsafe fn system_pipe_security_matches(
     {
         return Ok(false);
     }
-    let expected: Vec<u16> = polaris_helper_proto::windows_helper::PIPE_SDDL
-        .encode_utf16()
-        .chain(Some(0))
-        .collect();
+    let expected: Vec<u16> = expected_sddl.encode_utf16().chain(Some(0)).collect();
     let mut descriptor = std::ptr::null_mut();
     if unsafe {
         ConvertStringSecurityDescriptorToSecurityDescriptorW(
@@ -375,13 +453,24 @@ mod tests {
         reason = "owns and inspects converted native test descriptors"
     )]
     fn system_pipe_descriptor_rejects_spoofable_server_authority() {
-        for (sddl, accepted) in [
-            (polaris_helper_proto::windows_helper::PIPE_SDDL, true),
-            ("O:SYD:(A;;FA;;;SY)(A;;GRGW;;;IU)", false),
-            ("O:BAD:(A;;FA;;;SY)(A;;0x120083;;;IU)", false),
-            ("O:SYD:(A;;FA;;;SY)(A;;0x120083;;;IU)(A;;FA;;;BU)", false),
-            ("O:SYD:NO_ACCESS_CONTROL", false),
-            ("O:SYD:", false),
+        let shared = polaris_helper_proto::windows_helper::PIPE_SDDL;
+        let user = polaris_helper_proto::user_endpoint::windows_sddl("S-1-5-21-1-2-3-1001");
+        let other = polaris_helper_proto::user_endpoint::windows_sddl("S-1-5-21-1-2-3-1002");
+        for (sddl, expected, accepted) in [
+            (shared, shared, true),
+            ("O:SYD:(A;;FA;;;SY)(A;;GRGW;;;IU)", shared, false),
+            ("O:BAD:(A;;FA;;;SY)(A;;0x120083;;;IU)", shared, false),
+            (
+                "O:SYD:(A;;FA;;;SY)(A;;0x120083;;;IU)(A;;FA;;;BU)",
+                shared,
+                false,
+            ),
+            ("O:SYD:NO_ACCESS_CONTROL", shared, false),
+            ("O:SYD:", shared, false),
+            (user.as_str(), user.as_str(), true),
+            (shared, user.as_str(), false),
+            (other.as_str(), user.as_str(), false),
+            (&user.replacen("O:SY", "O:BA", 1), user.as_str(), false),
         ] {
             let wide: Vec<u16> = sddl.encode_utf16().chain(Some(0)).collect();
             let mut descriptor = std::ptr::null_mut();
@@ -410,7 +499,7 @@ mod tests {
                 },
                 0
             );
-            let result = unsafe { system_pipe_security_matches(owner, dacl) };
+            let result = unsafe { system_pipe_security_matches(owner, dacl, expected) };
             unsafe { LocalFree(descriptor) };
             assert_eq!(result.unwrap(), accepted, "{sddl}");
         }
@@ -451,7 +540,10 @@ mod tests {
         let _server = unsafe { OwnedHandle::from_raw_handle(server) };
         let client = WinPipeStream::connect(Path::new(&name)).unwrap();
         assert_eq!(
-            client.require_system_security().unwrap_err().kind(),
+            client
+                .require_server_security(polaris_helper_proto::windows_helper::PIPE_SDDL)
+                .unwrap_err()
+                .kind(),
             io::ErrorKind::PermissionDenied
         );
     }
