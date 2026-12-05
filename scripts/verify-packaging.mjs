@@ -923,7 +923,7 @@ function checkLinuxAppImagePostprocess(workflow) {
   if (!step.includes("if: runner.os == 'Linux'")) {
     fail('package.yml 的 AppImage 后处理步骤必须带 `if: runner.os == \'Linux\'`，不得污染其它平台产物');
   }
-  if (!calls[0].includes('--tool "$HOME/.cache/tauri/linuxdeploy-plugin-appimage.AppImage" --arch x86_64')) {
+  if (!calls[0].includes('--tool "$HOME/.cache/tauri/linuxdeploy-plugin-appimage-x86_64/linuxdeploy-plugin-appimage.AppImage" --arch x86_64')) {
     fail('AppImage 后处理必须显式复用 Tauri 已下载的官方输出插件并声明 x86_64 架构');
   }
 }

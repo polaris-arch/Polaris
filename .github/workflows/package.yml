@@ -992,7 +992,7 @@ jobs:
       - name: Harden AppImage host graphics compatibility
         if: runner.os == 'Linux'
         shell: bash
-        run: node scripts/postprocess-appimage.mjs --root target/release/bundle/appimage --tool "$HOME/.cache/tauri/linuxdeploy-plugin-appimage.AppImage" --arch x86_64
+        run: node scripts/postprocess-appimage.mjs --root target/release/bundle/appimage --tool "$HOME/.cache/tauri/linuxdeploy-plugin-appimage-x86_64/linuxdeploy-plugin-appimage.AppImage" --arch x86_64
 
       # ── PKG-3 门：crt-static 生效性断言（2026-08-19）──
       # .cargo/config.toml 给 msvc 目标开了 +crt-static；本步逐字节断言两个自家 exe 的导入表里

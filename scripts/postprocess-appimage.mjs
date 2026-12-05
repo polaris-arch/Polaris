@@ -15,7 +15,7 @@
  * 用法：
  *   node scripts/postprocess-appimage.mjs \
  *     --root target/release/bundle/appimage \
- *     --tool "$HOME/.cache/tauri/linuxdeploy-plugin-appimage.AppImage" \
+ *     --tool "$HOME/.cache/tauri/linuxdeploy-plugin-appimage-x86_64/linuxdeploy-plugin-appimage.AppImage" \
  *     --arch x86_64
  */
 
