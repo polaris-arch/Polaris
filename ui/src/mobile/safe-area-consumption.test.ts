@@ -137,6 +137,7 @@ const REGISTRY: ReadonlyArray<readonly [string, Edge, Family, string]> = [
   [androidRail('.m-nav', 'right'), 'top', 'padding', '--safe-t'],
   [androidRail('.m-nav', 'right'), 'bottom', 'padding', '--safe-b'],
   [androidRail('.m-nav', 'right'), 'right', 'padding', '--safe-r'],
+  [selectorKey(":root[data-mobile-os='android'][data-mobile-navigation-rail] .m-dock:has(> .floating-action-dock:not(:empty)) > .m-nav"), 'bottom', 'padding', '--safe-b'],
   // ── 满幅吸顶块：margin 与 padding 成对 ──
   ['.mn-top', 'left', 'margin', '--safe-l'],
   ['.mn-top', 'right', 'margin', '--safe-r'],

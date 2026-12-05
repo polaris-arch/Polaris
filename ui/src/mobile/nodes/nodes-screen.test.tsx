@@ -239,6 +239,8 @@ const baseProps = (over: Partial<NodesScreenViewProps> = {}): NodesScreenViewPro
   testableTotal: 2,
   onTestAll: () => {},
   onTestVisible: () => {},
+  testableGroup: 2,
+  onTestGroup: () => {},
   addItems: [{ id: 'manual-add', label: 'nodes.manualAdd', onSelect: () => {} }],
   subItems: [{ id: 'rename', label: 'nodes.subRename', onSelect: () => {} }],
   onUseAsExit: () => {},

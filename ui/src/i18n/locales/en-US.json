@@ -1915,12 +1915,12 @@
     "lanGatewayForwardingUnconfirmed": "Cannot confirm the required LAN gateway forwarding state. Start/Apply was rejected; check the gateway configuration. No host network settings were changed",
     "dnsDependencyInvalid": "This DNS server or group has invalid references or is still in use. Check DNS rules, defaults, and group references before saving.",
     "iosSessionActive": "Polaris found an existing VPN session but couldn’t confirm its status. Try again shortly.",
-    "iosRetirementUnknown": "Polaris can’t confirm that the previous VPN connection has ended, so it can’t start a new one yet. To check recent events, open Activity and select Logs.",
+    "iosRetirementUnknown": "Polaris can’t confirm that the previous VPN connection has ended, so it can’t start a new one yet. To check recent events, open Connections and select Logs.",
     "iosPreviousOperationUnconfirmed": "The previous VPN operation could not be confirmed.",
     "iosLegacyRecoveryArmed": "Recovery registered. Restart your iPhone, then open Polaris and tap Recover VPN.",
     "iosLegacyRecoveryExitUnproven": "The previous VPN extension’s exit could not be confirmed. If you already restarted, the check may have been opened too late.",
     "iosLegacyRecoveryUnavailable": "The current VPN profile is not eligible for recovery.",
-    "iosStopCleanupFailed": "The system VPN is disconnected. The extension failed to clean up when it last stopped, so the connection cannot be restored yet. See Logs under Activity for details.",
+    "iosStopCleanupFailed": "The system VPN is disconnected. The extension failed to clean up when it last stopped, so the connection cannot be restored yet. See Logs under Connections for details.",
     "operationFailed": "Operation failed, please try again later",
     "configEditRejected": "This change did not pass validation and was not saved.",
     "systemDnsTakeoverFailed": "Linux system DNS could not be connected to Polaris. The proxy is still running, but DNS may fail or bypass DNS rules. Check Helper and systemd-resolved, then reconnect",
@@ -2515,6 +2515,13 @@
     },
     "testAll": "Test All",
     "testGroup": "Test",
+    "speedScope": {
+      "label": "Speed test scope",
+      "group": "Group",
+      "selection": "Selected",
+      "groupAction": "Test the current group",
+      "selectionAction": "Test selected nodes"
+    },
     "testVisible": "Test",
     "testVisibleHint": "Speed-test the nodes currently visible after filtering",
     "use": "Set as Exit",
@@ -3015,7 +3022,7 @@
     "home": "Home",
     "nodes": "Nodes",
     "rules": "Routing",
-    "connections": "Activity",
+    "connections": "Connections",
     "settings": "Settings"
   },
   "mobileHome": {
@@ -3050,6 +3057,7 @@
     "checkNow": "Check",
     "exitIp": "Exit IP",
     "trafficChart": "Traffic Trend",
+    "trafficSessionTotal": "Session total",
     "trafficWindow": "Last 60 seconds",
     "trafficDownload": "Download",
     "trafficUpload": "Upload",
@@ -3058,8 +3066,7 @@
     "noNodeSelected": "No node selected",
     "noMatchingNode": "No matching node",
     "actionFailed": "Action failed",
-    "ruleHitsViewAll": "View All ({{count}})",
-    "ruleHitsAll": "All Rule Hits"
+    "ruleHitsViewAll": "View All ({{count}})"
   },
   "mobileConnections": {
     "exactRuleFilter": "Rule",

@@ -1,4 +1,4 @@
-import { useCallback, useState } from 'react';
+import { useCallback, useMemo, useState } from 'react';
 import type { TFunction } from 'i18next';
 import type { ServerConfig } from '@/contracts/types';
 import type { SpeedTestInvokeResult } from '@/contracts/speed-test';
@@ -19,6 +19,7 @@ import {
 interface UseNodeSpeedTestArgs {
   servers: ServerConfig[];
   visibleServers: ServerConfig[];
+  groupServers?: readonly ServerConfig[];
   selectedIds: ReadonlySet<string>;
   speedTestCaps: SpeedTestCaps;
   stagedOnly: ReadonlySet<string>;
@@ -28,6 +29,7 @@ interface UseNodeSpeedTestArgs {
 export function useNodeSpeedTest({
   servers,
   visibleServers,
+  groupServers,
   selectedIds,
   speedTestCaps,
   stagedOnly,
@@ -72,22 +74,12 @@ export function useNodeSpeedTest({
     [absorbRunResult, speedTestError, t],
   );
 
-  const testAll = useCallback(
-    () => runSpeedTest(speedTestableIds(servers, speedTestCaps, stagedOnly), 'speedTest all'),
-    [servers, speedTestCaps, stagedOnly, runSpeedTest],
-  );
-  const testVisible = useCallback(
-    () => runSpeedTest(speedTestableIds(visibleServers, speedTestCaps, stagedOnly), 'speedTest visible'),
-    [visibleServers, speedTestCaps, stagedOnly, runSpeedTest],
-  );
-  const testSelected = useCallback(
-    () =>
-      runSpeedTest(
-        speedTestIdsForSelection(visibleServers, selectedIds, speedTestCaps, stagedOnly),
-        'speedTest selected',
-      ),
-    [visibleServers, selectedIds, speedTestCaps, stagedOnly, runSpeedTest],
-  );
+  const allIds = useMemo(() => speedTestableIds(servers, speedTestCaps, stagedOnly), [servers, speedTestCaps, stagedOnly]);
+  const groupIds = useMemo(() => speedTestableIds(groupServers ?? [], speedTestCaps, stagedOnly), [groupServers, speedTestCaps, stagedOnly]);
+  const selectionIds = useMemo(() => speedTestIdsForSelection(visibleServers, selectedIds, speedTestCaps, stagedOnly), [visibleServers, selectedIds, speedTestCaps, stagedOnly]);
+  const testAll = () => runSpeedTest(allIds, 'speedTest all');
+  const testGroup = () => runSpeedTest(groupIds, 'speedTest group');
+  const testSelected = () => runSpeedTest(selectionIds, 'speedTest selected');
   const testOne = useCallback(
     async (server: ServerConfig) => {
       try {
@@ -105,5 +97,6 @@ export function useNodeSpeedTest({
     [t],
   );
 
-  return { testing, testAll, testVisible, testSelected, testOne, blockedHint };
+  return { testing, testAll, testGroup, testSelected, testOne, blockedHint,
+    canTestAll: allIds.length > 0, canTestGroup: groupIds.length > 0, canTestSelection: selectionIds.length > 0 };
 }

@@ -115,7 +115,7 @@ const REGISTERED: ReadonlyArray<readonly [string, string]> = [
   ['home', '首页'],
   ['nodes', '节点'],
   ['rules', '分流'],
-  ['connections', '活动'],
+  ['connections', '连接'],
   ['settings', '设置'],
 ];
 

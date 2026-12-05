@@ -94,7 +94,9 @@ function navigationRailSide(root: HTMLElement, ios: boolean, value: IosViewportV
   if (aspect < 4 / 3 || available < 320) return null;
   // Keep the established left rail in Android book posture. In a flat phone
   // window, use the physical side with less system chrome, even in RTL.
-  return (!ios && root.dataset.foldPosture === 'book') || left <= right ? 'left' : 'right';
+  if (!ios && root.dataset.foldPosture === 'book') return 'left';
+  if (!ios && left === right) return root.dir === 'rtl' ? 'left' : 'right';
+  return left <= right ? 'left' : 'right';
 }
 
 /** Active native divisions share the existing reserved-region CSS coordinates,

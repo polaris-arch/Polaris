@@ -2320,7 +2320,7 @@ const MN_PILL_AVAIL = MN_ROW_MAIN - mnPillPadX - mnPillBorderX;
 
 /** 页头是图标按钮，其译文只提供可访问名称。 */
 const mnHeadActionLabels = () => grepAll(
-  segment(nodesView(), 'className="mn-head-acts"', 'const toolbarActions', '页头动作簇'),
+  segment(nodesView(), 'const allSpeedAction', 'const toolbarActions', '节点主操作'),
   /(?:aria-label|label)=\{t\('([\w.]+)'\)\}/g,
   '页头图标的可访问名称',
 ).map((match) => match[1]);
@@ -2372,11 +2372,12 @@ describe('S14 移动端「节点」屏（compact 390px 参考视口，五语种�
     const head = mnHeadActionLabels();
     const batch = mnBatchKeys();
     const pills = mnPillKeys();
-    expect(head, '页头的全部测速和添加必须提供独立的可访问名称').toEqual([
+    expect(head, '节点主操作与测速分组必须提供独立的可访问名称').toEqual([
       'nodes.testAll',
       'nodes.add',
+      'nodes.speedScope.label',
     ]);
-    for (const key of head)
+    for (const key of [...head, 'nodes.speedScope.groupAction', 'nodes.speedScope.selectionAction', 'nodes.speedScope.group', 'nodes.speedScope.selection'])
       for (const loc of LOCALES)
         expect(DICT[loc][key]?.trim(), `${loc} 缺少可访问名称 ${key}`).toBeTruthy();
     expect(batch, '批量条的文案变了 —— 轨道预算要重推').toEqual([

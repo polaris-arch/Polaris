@@ -5,9 +5,12 @@ import type { AnchoredMenu } from '@/lib/use-anchored-menu';
 
 interface Props {
   t: TFunction;
-  statsText: string;
   testAll: () => void;
   testing: boolean;
+  canTestAll: boolean;
+  canTestScoped: boolean;
+  testScoped: () => void;
+  batchMode: boolean;
   addMenu: boolean;
   setAddMenu: React.Dispatch<React.SetStateAction<boolean>>;
   addWrapRef: React.RefObject<HTMLDivElement | null>;
@@ -17,12 +20,15 @@ interface Props {
   openMeshJoin: () => void;
 }
 
-/** 页头（`.phead`）：全部测速 + 「添加」下拉（手动添加 / 组网接入 / 手动导入 / 添加订阅）。 */
+/** Node page actions that apply to the active group, selected nodes, or the whole list. */
 export function NodesHeader({
   t,
-  statsText,
   testAll,
   testing,
+  canTestAll,
+  canTestScoped,
+  testScoped,
+  batchMode,
   addMenu,
   setAddMenu,
   addWrapRef,
@@ -32,27 +38,25 @@ export function NodesHeader({
   openMeshJoin,
 }: Props) {
   return (
-    <div className="phead">
-      <div className="ph-title">
-        <h1>{t('sidebar.server')}</h1>
-        <span className="nd-count">{statsText}</span>
-      </div>
-      <div className="acts">
-        <button
-          type="button"
-          className="btn ghost"
-          onClick={testAll}
-          aria-label={t('nodes.testAll')} data-tip={t('nodes.testAll')}
-          disabled={testing}
-        >
-          <NodeSpeedIcon />
-          <span>{t('common.all')}</span>
-        </button>
+    <div className="nodes-dock-primary">
+        <div className="nodes-dock-speed" role="group" aria-label={t('nodes.speedScope.label')}>
+          <button type="button" className="btn ghost" onClick={testScoped}
+            aria-label={t(batchMode ? 'nodes.speedScope.selectionAction' : 'nodes.speedScope.groupAction')}
+            disabled={testing || !canTestScoped}>
+            <NodeSpeedIcon />
+            <span>{t(batchMode ? 'nodes.speedScope.selection' : 'nodes.speedScope.group')}</span>
+          </button>
+          <button type="button" className="btn ghost" onClick={testAll}
+            aria-label={t('nodes.testAll')} data-tip={t('nodes.testAll')}
+            disabled={testing || !canTestAll}>
+            <NodeSpeedIcon /><span>{t('common.all')}</span>
+          </button>
+        </div>
         <div ref={addWrapRef} style={{ position: 'relative' }}>
           <button
             ref={addAnchored.anchorRef}
             type="button"
-            className="btn flow"
+            className="btn ghost"
             aria-haspopup="menu"
             aria-expanded={addMenu}
             onClick={() => setAddMenu((v) => !v)}
@@ -133,7 +137,6 @@ export function NodesHeader({
             </div>
           )}
         </div>
-      </div>
     </div>
   );
 }

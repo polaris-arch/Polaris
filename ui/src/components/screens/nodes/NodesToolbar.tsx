@@ -1,4 +1,4 @@
-import { NodeSpeedIcon } from '@/icons/NodeSpeedIcon';
+import { NodeLocateIcon } from '@/icons/NodeLocateIcon';
 import type { TFunction } from 'i18next';
 import { Csel } from '@/components/dialogs/Csel';
 import { cn } from '@/lib/utils';
@@ -18,10 +18,8 @@ interface Props {
   protoOptions: string[];
   sortKey: SortKey;
   setSortKey: (key: SortKey) => void;
-  testVisible: () => void;
   locateCurrent?: () => void;
   canLocateCurrent?: boolean;
-  testing: boolean;
   batchMode: boolean;
   setBatchMode: (v: boolean) => void;
   exitBatch: () => void;
@@ -39,10 +37,8 @@ export function NodesToolbar({
   protoOptions,
   sortKey,
   setSortKey,
-  testVisible,
   locateCurrent,
   canLocateCurrent = false,
-  testing,
   batchMode,
   setBatchMode,
   exitBatch,
@@ -117,25 +113,8 @@ export function NodesToolbar({
 
       <button type="button" className="btn ghost sm" onClick={locateCurrent}
         disabled={!canLocateCurrent} aria-label={t('nodes.locateCurrentHint')} data-tip={t('nodes.locateCurrentHint')}>
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8}>
-          <circle cx="12" cy="12" r="6" /><circle cx="12" cy="12" r="2" />
-          <path d="M12 2v4m0 12v4M2 12h4m12 0h4" />
-        </svg>
+        <NodeLocateIcon />
         <span>{t('nodes.locate')}</span>
-      </button>
-
-      {/* 测的是搜索/协议筛选之后**你眼前这些**（∩ 可测集），不是整组。
-          射程由 `data-tip` 说明承载，不写进按钮字面（陈先生 2026-07-29 裁定）。 */}
-      <button
-        type="button"
-        className="btn ghost sm"
-        onClick={testVisible}
-        disabled={testing}
-        data-tip={t('nodes.testVisibleHint')}
-        aria-description={t('nodes.testVisibleHint')}
-      >
-        <NodeSpeedIcon />
-        <span>{t('nodes.testVisible')}</span>
       </button>
 
       {/* 多选。原型 `.nt-hide-sub` 在订阅 tab 整颗隐藏，**本仓不再隐藏**（理由见上方 syncNodeToolbar

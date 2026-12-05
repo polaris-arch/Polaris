@@ -1008,6 +1008,10 @@ export function MobileHomeScreen({ trafficHistory }: { trafficHistory?: RefObjec
       onOpenUnlockDetail={setUnlockDetailId}
       onCloseUnlockDetail={() => setUnlockDetailId(null)}
       samples={shownTraffic.samples}
+      trafficTotals={shownTraffic.baseline ? {
+        download: shownTraffic.baseline.down,
+        upload: shownTraffic.baseline.up,
+      } : undefined}
       trafficWindow={shownTraffic.iosSource && {
         endMonotonicMs: shownTraffic.iosSource.nowMonotonicMs,
         awaitingRate: shownTraffic.baseline?.breakBefore === true,

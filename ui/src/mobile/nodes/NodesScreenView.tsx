@@ -1,3 +1,4 @@
+import { NodeLocateIcon } from '@/icons/NodeLocateIcon';
 import { FloatingActions, FloatingActionDock } from '@/shared/FloatingActions';
 import { selectedDeletableIds } from '@/components/screens/nodes/nodes-logic';
 import { MeasurementLabel } from '../MeasurementLabel';
@@ -424,6 +425,14 @@ export function NodesScreenView(props: NodesScreenViewProps): ReactElement {
   const sectionRef = useRef<HTMLElement>(null);
   const topRef = useRef<HTMLDivElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
+  const [locating, setLocating] = useState(false);
+  useLayoutEffect(() => {
+    if (!locating) return;
+    const target = listRef.current?.querySelector<HTMLButtonElement>('.mn-row.cur .mn-row-main');
+    target?.scrollIntoView({ block: 'center', behavior: 'instant' });
+    target?.focus({ preventScroll: true });
+    setLocating(false);
+  }, [locating, props.rows]);
   const [cardsFit, setCardsFit] = useState(false);
   const cardsFitRef = useRef(false);
   const view = cardsFit && preferredView === 'cards' ? 'cards' : 'list';
@@ -508,16 +517,33 @@ export function NodesScreenView(props: NodesScreenViewProps): ReactElement {
       ? undefined : t('nodes.noTestableNodes'));
   const deletableCount = selectedDeletableIds(props.rows.filter(row=>row.deletable).map(row=>row.server),props.selectedIds).length;
 
-  const headerActions = (
-    <div className="mn-head-acts">
-      <MobileActionReasonButton className="mn-act mn-test-all" label={t('nodes.testAll')}
-        reason={speedTestBlocked} disabled={props.testing} onClick={props.onTestAll}>
-        <NodeSpeedIcon /><span>{t('common.all')}</span>
-      </MobileActionReasonButton>
-      <button type="button" className="mn-act primary" aria-label={t('nodes.add')} aria-haspopup="dialog"
-        aria-expanded={sheet?.kind === 'add'} onClick={() => setSheet({ kind: 'add' })}>
-        <AddIcon />
-      </button>
+  const scopedTestBlocked = props.batchMode ? selectedTestBlocked
+    : coreBlocked ?? (props.testableGroup === 0 ? t('nodes.noTestableNodes') : undefined);
+  const allSpeedAction = (
+    <MobileActionReasonButton className="mn-act mn-test-all" label={t('nodes.testAll')}
+      reason={speedTestBlocked} disabled={props.testing} onClick={props.onTestAll}>
+      <NodeSpeedIcon /><span>{t('common.all')}</span>
+    </MobileActionReasonButton>
+  );
+  const addAction = (
+    <button type="button" className={actionDock ? 'mn-act' : 'mn-act primary'}
+      aria-label={t('nodes.add')} aria-haspopup="dialog"
+      aria-expanded={sheet?.kind === 'add'} onClick={() => setSheet({ kind: 'add' })}>
+      <AddIcon />{actionDock && <span>{t('nodes.add')}</span>}
+    </button>
+  );
+  const headerActions = <div className="mn-head-acts">{allSpeedAction}{addAction}</div>;
+  const dockPrimaryActions = (
+    <div className="mn-dock-primary">
+      {addAction}
+      <div className="mn-dock-speed" role="group" aria-label={t('nodes.speedScope.label')}>
+        <MobileActionReasonButton className="mn-act" label={t(props.batchMode ? 'nodes.speedScope.selectionAction' : 'nodes.speedScope.groupAction')}
+          reason={scopedTestBlocked} disabled={props.testing}
+          onClick={props.batchMode ? props.onBatchSpeedTest : props.onTestGroup}>
+          <NodeSpeedIcon /><span>{t(props.batchMode ? 'nodes.speedScope.selection' : 'nodes.speedScope.group')}</span>
+        </MobileActionReasonButton>
+        {allSpeedAction}
+      </div>
     </div>
   );
   const toolbarActions = (
@@ -547,11 +573,23 @@ export function NodesScreenView(props: NodesScreenViewProps): ReactElement {
         <option value="lat">{t('nodes.mobileSortLatency')}</option>
         <option value="proto">{t('nodes.mobileSortProtocol')}</option>
       </MobileSelect>
-      <MobileActionReasonButton className="mn-tool-icon" label={t('nodes.testVisible')}
+      {!actionDock && <MobileActionReasonButton className="mn-tool-icon" label={t('nodes.testVisible')}
         reason={visibleTestBlocked} aria-description={t('nodes.testVisibleHint')}
-        onClick={props.onTestVisible} disabled={props.testing}><NodeSpeedIcon /></MobileActionReasonButton>
-      <button type="button" className="mn-tool-icon" aria-label={t('nodes.batch')}
-        aria-pressed={props.batchMode} onClick={props.onToggleBatchMode}><NodeToolIcon kind="batch" /></button>
+        onClick={props.onTestVisible} disabled={props.testing}><NodeSpeedIcon /></MobileActionReasonButton>}
+      <div className={actionDock ? 'mn-dock-node-mode' : 'mn-toolbar-mode'}>
+        {actionDock && <button type="button" className="mn-act" aria-label={t('nodes.locateCurrentHint')}
+          disabled={!props.locateCurrent} onClick={() => {
+            search.close();
+            props.locateCurrent?.();
+            setLocating(true);
+          }}>
+          <NodeLocateIcon /><span>{t('nodes.locate')}</span>
+        </button>}
+        <button type="button" className={actionDock ? 'mn-act' : 'mn-tool-icon'} aria-label={t('nodes.batch')}
+          aria-pressed={props.batchMode} onClick={props.onToggleBatchMode}>
+          <NodeToolIcon kind="batch" />{actionDock && <span>{t('nodes.batch')}</span>}
+        </button>
+      </div>
     </div>
         </div>
   );
@@ -570,8 +608,8 @@ export function NodesScreenView(props: NodesScreenViewProps): ReactElement {
         <GroupSegments groups={props.groups} activeTab={props.activeTab} onSelectTab={props.onSelectTab} t={t} />
         {actionDock ? <FloatingActions>
           <div className="mn-page-actions">
-            {headerActions}
             {toolbarActions}
+            {dockPrimaryActions}
           </div>
         </FloatingActions> : toolbarActions}
       </div>

@@ -67,7 +67,7 @@ const STUB = {
     mixedPort: 7890,
     dnsConfig: { enableFakeIp: true },
     language: 'zh-CN',
-    theme: 'dark',
+    uiTheme: 'dark',
   },
   proxy_get_status: { running: true, actualServerId: 's1', mainGeneration: 1, startTime: Date.now() - 4_512_000 },
   server_identity_conflicts: { version: 'screenshot-fixture', groups: [] },
@@ -160,7 +160,7 @@ async function main() {
   const mobile = await browser.newPage({ viewport: { width: 390, height: 780 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true });
   for (const page of [desktop, mobile]) {
     await page.addInitScript(initScript(STUB));
-    await page.addInitScript(() => localStorage.setItem('i18nextLng', 'zh-CN'));
+    await page.addInitScript(() => localStorage.setItem('polaris.language', 'zh-CN'));
   }
 
   let failed = 0;

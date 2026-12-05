@@ -1915,12 +1915,12 @@
     "lanGatewayForwardingUnconfirmed": "无法确认所需的局域网网关转发状态，已拒绝启动/应用。请检查网关配置。未修改主机网络设置",
     "dnsDependencyInvalid": "DNS 服务器或分组的引用无效或仍被使用。请检查 DNS 规则、默认 DNS 和分组引用后重试。",
     "iosSessionActive": "系统已有 Polaris VPN 会话，但尚未确认其状态。请稍后重试。",
-    "iosRetirementUnknown": "尚未确认上一次 VPN 连接已结束，暂时无法建立新连接。可在「活动」的「日志」中查看最近记录。",
+    "iosRetirementUnknown": "尚未确认上一次 VPN 连接已结束，暂时无法建立新连接。可在「连接」的「日志」中查看最近记录。",
     "iosPreviousOperationUnconfirmed": "上一次 VPN 操作未能确认完成。",
     "iosLegacyRecoveryArmed": "已登记。请重启 iPhone，然后打开 Polaris，点「恢复连接」。",
     "iosLegacyRecoveryExitUnproven": "未能确认旧 VPN 扩展已退出。若已重启，可能是返回应用太晚。",
     "iosLegacyRecoveryUnavailable": "当前 VPN 配置不符合恢复条件。",
-    "iosStopCleanupFailed": "系统 VPN 已断开，但上一次停止时扩展清理失败，暂时无法恢复连接。可在「活动」的「日志」中查看详情。",
+    "iosStopCleanupFailed": "系统 VPN 已断开，但上一次停止时扩展清理失败，暂时无法恢复连接。可在「连接」的「日志」中查看详情。",
     "operationFailed": "操作失败，请稍后重试",
     "configEditRejected": "本次更改未通过检查，未保存。",
     "systemDnsTakeoverFailed": "Linux 系统 DNS 未能接入 Polaris。代理仍在运行，但域名解析可能失败或绕过 DNS 规则；请检查 Helper 与 systemd-resolved 后重连",
@@ -2515,6 +2515,13 @@
     },
     "testAll": "全部测速",
     "testGroup": "测速",
+    "speedScope": {
+      "label": "测速范围",
+      "group": "分组",
+      "selection": "当前",
+      "groupAction": "测速当前分组",
+      "selectionAction": "测速当前选中的节点"
+    },
     "testVisible": "测速",
     "testVisibleHint": "测速当前筛选后可见的节点",
     "use": "设为出口",
@@ -3015,7 +3022,7 @@
     "home": "首页",
     "nodes": "节点",
     "rules": "分流",
-    "connections": "活动",
+    "connections": "连接",
     "settings": "设置"
   },
   "mobileHome": {
@@ -3050,6 +3057,7 @@
     "checkNow": "检测",
     "exitIp": "出口 IP",
     "trafficChart": "流量趋势",
+    "trafficSessionTotal": "本次累计",
     "trafficWindow": "近 60 秒",
     "trafficDownload": "下载",
     "trafficUpload": "上传",
@@ -3058,8 +3066,7 @@
     "noNodeSelected": "未选择节点",
     "noMatchingNode": "没有匹配的节点",
     "actionFailed": "操作失败",
-    "ruleHitsViewAll": "查看全部（{{count}}）",
-    "ruleHitsAll": "全部规则命中"
+    "ruleHitsViewAll": "查看全部（{{count}}）"
   },
   "mobileConnections": {
     "exactRuleFilter": "规则",

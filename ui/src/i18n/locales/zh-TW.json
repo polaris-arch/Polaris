@@ -1915,12 +1915,12 @@
     "lanGatewayForwardingUnconfirmed": "無法確認所需的區域網閘道轉送狀態，已拒絕啟動/套用。請檢查閘道設定。未修改主機網路設定",
     "dnsDependencyInvalid": "DNS 伺服器或群組的參照無效或仍被使用。請檢查 DNS 規則、預設 DNS 和群組參照後重試。",
     "iosSessionActive": "系統已有 Polaris VPN 工作階段，但尚未確認其狀態。請稍後再試。",
-    "iosRetirementUnknown": "尚未確認上一次 VPN 連線已結束，目前無法建立新連線。可在「活動」的「日誌」中查看最近記錄。",
+    "iosRetirementUnknown": "尚未確認上一次 VPN 連線已結束，目前無法建立新連線。可在「連線」的「日誌」中查看最近記錄。",
     "iosPreviousOperationUnconfirmed": "上一次 VPN 操作未能確認完成。",
     "iosLegacyRecoveryArmed": "已登記。請重新啟動 iPhone，然後開啟 Polaris 並點「復原連線」。",
     "iosLegacyRecoveryExitUnproven": "無法確認舊 VPN 延伸功能已結束。若已重新啟動，可能是返回 App 太晚。",
     "iosLegacyRecoveryUnavailable": "目前的 VPN 設定不符合復原條件。",
-    "iosStopCleanupFailed": "系統 VPN 已中斷連線，但上一次停止時延伸功能清理失敗，暫時無法復原連線。可在「活動」的「日誌」中查看詳細資訊。",
+    "iosStopCleanupFailed": "系統 VPN 已中斷連線，但上一次停止時延伸功能清理失敗，暫時無法復原連線。可在「連線」的「日誌」中查看詳細資訊。",
     "operationFailed": "操作失敗，請稍後重試",
     "configEditRejected": "本次變更未通過檢查，未儲存。",
     "systemDnsTakeoverFailed": "Linux 系統 DNS 未能接入 Polaris。代理仍在執行，但網域解析可能失敗或繞過 DNS 規則；請檢查 Helper 與 systemd-resolved 後重新連線",
@@ -2515,6 +2515,13 @@
     },
     "testAll": "全部測速",
     "testGroup": "測速",
+    "speedScope": {
+      "label": "測速範圍",
+      "group": "分組",
+      "selection": "目前",
+      "groupAction": "測速目前分組",
+      "selectionAction": "測速目前選取的節點"
+    },
     "testVisible": "測速",
     "testVisibleHint": "測速目前篩選後可見的節點",
     "use": "設為出口",
@@ -3015,7 +3022,7 @@
     "home": "首頁",
     "nodes": "節點",
     "rules": "分流",
-    "connections": "活動",
+    "connections": "連線",
     "settings": "設定"
   },
   "mobileHome": {
@@ -3050,6 +3057,7 @@
     "checkNow": "檢測",
     "exitIp": "出口 IP",
     "trafficChart": "流量趨勢",
+    "trafficSessionTotal": "本次累計",
     "trafficWindow": "近 60 秒",
     "trafficDownload": "下載",
     "trafficUpload": "上傳",
@@ -3058,8 +3066,7 @@
     "noNodeSelected": "未選擇節點",
     "noMatchingNode": "沒有符合的節點",
     "actionFailed": "操作失敗",
-    "ruleHitsViewAll": "查看全部（{{count}}）",
-    "ruleHitsAll": "全部規則命中"
+    "ruleHitsViewAll": "查看全部（{{count}}）"
   },
   "mobileConnections": {
     "exactRuleFilter": "規則",

@@ -940,3 +940,27 @@
   padding-bottom: var(--card-padding);
   box-sizing: border-box;
 }
+
+.mn-dock-primary,
+.mn-dock-speed {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-2);
+}
+.mn-dock-primary { justify-content: space-between; }
+.mn-dock-speed { margin-inline-start: auto; justify-content: end; }
+.mn-dock-primary .mn-act { gap: var(--sp-1); }
+.mn-dock-primary .mn-act svg { flex: none; width: 18px; height: 18px; }
+.mn-toolbar-mode { display: contents; }
+.mn-dock-node-mode {
+  flex: 1 0 100%;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: var(--sp-2);
+}
+.mn-dock-node-mode .mn-act[aria-pressed='true'] {
+  color: hsl(var(--flow));
+  background: hsl(var(--flow-weak));
+}

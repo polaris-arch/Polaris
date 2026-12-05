@@ -1943,3 +1943,9 @@ body:has(.pending-bar.show) #toast-stack{
 .floating-actions-panel .log-toolbar :is(.log-tb-primary,.log-tb-main,.log-primary-actions,.log-tb-actions) { flex-wrap:wrap; }
 .floating-actions-panel .log-primary-actions { justify-content:flex-start; }
 .floating-actions-panel .log-tb-search { flex:1 1 100%; min-width:0; }
+
+.main .floating-actions-panel .nodes-dock-primary,
+.main .floating-actions-panel .nodes-dock-speed {
+  display:flex; flex-wrap:wrap; align-items:center; gap:var(--sp-2);
+}
+.main .floating-actions-panel .nodes-dock-primary { flex-direction:row-reverse; justify-content:space-between; margin-top:var(--sp-2); }

@@ -340,29 +340,80 @@ export function MobileShell({
   const [canDockActions, setCanDockActions] = useState(false);
   useLayoutEffect(() => {
     const viewport = viewportRef.current;
-    if (!viewport || !navigationVisible) return;
+    const dock = actionDock?.parentElement;
+    const nav = dock?.querySelector<HTMLElement>('.m-nav');
+    const tabs = nav?.querySelector<HTMLElement>('.m-nav-tabs');
+    if (!viewport || !actionDock || !dock || !nav || !tabs || !navigationVisible) return;
     const root = document.documentElement;
+    let raf = 0;
     const measure = () => {
+      raf = 0;
       const box = viewport.getBoundingClientRect();
       const keyboard = window.visualViewport && root.clientHeight - window.visualViewport.height > 128;
       const editingPanel = Boolean(document.activeElement?.closest('.floating-actions-panel'));
-      // The bottom-bar host is valid only when it can fit five targets and its independent sixth slot.
-      // The iOS native attachment and side/hinged placements have a separate host.
-      setCanDockActions(!root.dataset.mobileNavigationRail && !root.dataset.foldPosture &&
-        box.width >= 320 && (editingPanel || (!keyboard && box.height >= 360)));
+      const side = root.dataset.mobileNavigationRail;
+      const posture = root.dataset.foldPosture;
+      const style = getComputedStyle(root);
+      const tap = parseFloat(style.getPropertyValue('--tap-min')) || 44;
+      const gap = parseFloat(style.getPropertyValue('--sp-2')) || 8;
+      const inset = (name: string) => parseFloat(style.getPropertyValue(name)) || 0;
+      const pending = !!dock.querySelector('.m-pending-slot:not(:empty)');
+      const blocked = pending || (keyboard && !editingPanel);
+      // Only use a lower tabletop pane actually present in the visual viewport.
+      // A shortened WebView during IME, a flat hinge already using the lower pane, and UIKit retain their existing layout.
+      const visualBottom = (window.visualViewport?.offsetTop ?? 0) + (window.visualViewport?.height ?? root.clientHeight);
+      const lowerHeight = visualBottom - inset('--fold-end') - inset('--safe-b');
+      const lowerDock = root.dataset.mobileOs === 'android' && posture === 'tabletop' &&
+        !root.hasAttribute('data-fold-lower-pane') && !blocked && box.width >= 320 && lowerHeight >= 3 * tap + gap;
+      dock.toggleAttribute('data-action-lower-dock', lowerDock);
+      if (lowerDock) {
+        dock.style.setProperty('--m-action-lower-height', `${lowerHeight}px`);
+        setCanDockActions(true);
+        return;
+      }
+      if (side && root.dataset.mobileOs === 'android' && posture !== 'tabletop') {
+        const surface = nav.getBoundingClientRect();
+        const usable = surface.height - inset('--safe-t') - inset('--safe-b');
+        const paneEnd = posture === 'book' && side === 'left' ? Math.min(box.right, inset('--fold-start')) : box.right;
+        const width = paneEnd - box.left;
+        const slotsAtBottom = posture === 'book' || box.width >= 52.5 * parseFloat(style.fontSize);
+        dock.toggleAttribute('data-action-rail-low', slotsAtBottom);
+        const fits = !blocked && width >= 240 && (editingPanel || usable >= 6 * tap + 4 * gap);
+        setCanDockActions(fits);
+        if (!fits || actionDock.childElementCount === 0) return;
+        const capsule = tabs.getBoundingClientRect();
+        const lowest = surface.bottom - inset('--safe-b') - tap;
+        const y = Math.min(lowest, capsule.bottom + gap);
+        const x = capsule.left + (capsule.width - tap) * 0.5;
+        actionDock.style.setProperty('--m-rail-action-x', `${x}px`);
+        actionDock.style.setProperty('--m-rail-action-y', `${y}px`);
+        actionDock.style.setProperty('--m-rail-panel-width', `${Math.min(300, width - 2 * gap)}px`);
+        actionDock.style.setProperty('--m-rail-panel-height', `${Math.max(0, y + tap - box.top - gap)}px`);
+        return;
+      }
+      dock.removeAttribute('data-action-rail-low');
+      setCanDockActions(!blocked && !side && !posture && box.width >= 320 &&
+        (editingPanel || box.height >= 360));
     };
+    const schedule = () => { if (!raf) raf = requestAnimationFrame(measure); };
     measure();
-    const observer = new ResizeObserver(measure);
+    const observer = new ResizeObserver(schedule);
     observer.observe(viewport);
-    const layout = new MutationObserver(measure);
+    observer.observe(nav);
+    observer.observe(tabs);
+    const layout = new MutationObserver(schedule);
     layout.observe(root, { attributes: true, attributeFilter: ['data-mobile-navigation-rail', 'data-fold-posture'] });
-    window.visualViewport?.addEventListener('resize', measure);
+    layout.observe(actionDock, { childList: true });
+    const pendingSlot = dock.querySelector('.m-pending-slot');
+    if (pendingSlot) layout.observe(pendingSlot, { childList: true });
+    window.visualViewport?.addEventListener('resize', schedule);
     return () => {
+      cancelAnimationFrame(raf);
       observer.disconnect();
       layout.disconnect();
-      window.visualViewport?.removeEventListener('resize', measure);
+      window.visualViewport?.removeEventListener('resize', schedule);
     };
-  }, [navigationVisible]);
+  }, [actionDock, navigationVisible]);
 
   return (
     <SettingsLayoutContext.Provider value={twoPaneSettings}>
