@@ -1,4 +1,4 @@
-//! 连接并发闸（**mac / linux 两条 accept 腿共用**的纯逻辑，无 OS 调用）。
+//! 连接并发闸（**mac / linux 两条 accept 腿共用**的纯逻辑；唯一的 OS 调用是 `file_stamp` 的一次 stat）。
 //!
 //! ## 为什么要有这一层
 //!
@@ -21,13 +21,18 @@
 //!   **不占**已授权那本账。不直接全拒是因为现有协议允许它们连：linux 的 ping / version 在鉴权之前
 //!   回答（任何持 socket 者可探活），mac 对未注册 uid 回 `ERR auth`；这两种回答保持不变。
 //!
+//! 授权判定在 accept 循环上跑，故按 uid 缓存（[`AuthCache`]），每条连接只 stat 一次文件。
+//! **不防监听队列级洪水**：accept 循环只有一个，刷连接够快仍能塞满队列，让 app 的 connect 失败；
+//! 本层只保证许可不被别人占满。
+//!
 //! ## 为什么放在 `platform/`（不是某个平台子模块）
 //!
 //! 与 [`crate::platform::accept_retry`] 同一份理由：linux 模块在编 macOS 时不存在、macos 模块在编
 //! linux 时不存在，两侧都够不着对方 ⇒ 共用点只能在这一层。本类型不碰 OS、不依赖任何平台原语
-//! （只有 `Mutex` + `Arc`），故两条腿的行为由同一份单测钉住。Windows 腿受
+//! （只有 `Mutex` + `Arc`，外加一次 stat），故两条腿的行为由同一份单测钉住。Windows 腿受
 //! `PIPE_INSTANCES = 4` 天然限流，不消费本模块。
 
+use std::collections::HashMap;
 use std::sync::{Arc, Mutex, PoisonError};
 
 /// 已授权 uid 的在途连接总上限。
@@ -115,6 +120,66 @@ impl Drop for ConnPermit {
         if let Some(i) = live.iter().position(|&p| p == self.peer) {
             live.swap_remove(i);
         }
+    }
+}
+
+/// 授权结论缓存最多记多少个 uid；满了整表清空重来。
+///
+/// 正常机器上连 helper 的 uid 只有几个（root + 登录用户），64 宽它一个量级；清空只是多读一次文件，
+/// 不影响正确性。上限只为防止大量不同 uid 把表撑大。
+pub const MAX_CACHED_UIDS: usize = 64;
+
+/// 授权文件（Linux）或注册文件（macOS）的身份戳：设备号、inode、大小、mtime、ctime（含纳秒）。
+///
+/// ctime 也算进来：只改属主或权限（例如把 0644 收紧到 0600）不动 mtime，但会改变可信判定。
+pub type FileStamp = (u64, u64, u64, i64, i64, i64, i64);
+
+/// 一次 stat 取身份戳；路径不存在或 stat 失败为 `None`（同样参与比对：文件出现即失效）。
+#[cfg(unix)]
+#[must_use]
+pub fn file_stamp(path: &std::path::Path) -> Option<FileStamp> {
+    use std::os::unix::fs::MetadataExt;
+    let m = std::fs::metadata(path).ok()?;
+    Some((
+        m.dev(),
+        m.ino(),
+        m.size(),
+        m.mtime(),
+        m.mtime_nsec(),
+        m.ctime(),
+        m.ctime_nsec(),
+    ))
+}
+
+/// 闸前置判定的授权结论缓存：洪水下每条连接只剩一次 stat，不再每次读文件。
+///
+/// 结论只决定连接记进哪本账，**不是鉴权**：`handle` 内仍按原方式读取并校验。所以缓存过期最多
+/// 让一条连接记错账，不会放行或拒绝任何命令。
+#[derive(Debug, Default)]
+pub struct AuthCache {
+    entries: Mutex<HashMap<u32, (Option<FileStamp>, bool)>>,
+}
+
+impl AuthCache {
+    /// 身份戳与缓存一致就直接返回缓存结论，否则调用 `decide` 重新判定并记下。
+    pub fn authorized(
+        &self,
+        uid: u32,
+        stamp: Option<FileStamp>,
+        decide: impl FnOnce() -> bool,
+    ) -> bool {
+        let mut entries = self.entries.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some(&(cached, authorized)) = entries.get(&uid) {
+            if cached == stamp {
+                return authorized;
+            }
+        }
+        let authorized = decide();
+        if entries.len() >= MAX_CACHED_UIDS && !entries.contains_key(&uid) {
+            entries.clear();
+        }
+        entries.insert(uid, (stamp, authorized));
+        authorized
     }
 }
 

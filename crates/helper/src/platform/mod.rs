@@ -91,7 +91,7 @@ pub(crate) mod unix_log;
 #[cfg(any(unix, test))]
 pub mod accept_retry;
 
-// mac / linux 两条 accept 腿共用的连接并发闸（纯逻辑，无 OS 调用）。同 accept_retry 的位置理由：
+// mac / linux 两条 accept 腿共用的连接并发闸（纯逻辑，外加一次 stat）。同 accept_retry 的位置理由：
 // 两个平台子模块互相够不着，共用点只能在这一层。Windows 腿受 PIPE_INSTANCES 天然限流，不消费本模块。
 #[cfg(any(unix, test))]
 pub mod conn_limit;

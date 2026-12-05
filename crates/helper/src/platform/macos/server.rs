@@ -502,7 +502,7 @@ mod sys {
     use crate::platform::accept_retry::{
         classify_accept_error, AcceptAction, LogThrottle, ACCEPT_BACKOFF, ACCEPT_LOG_INTERVAL,
     };
-    use crate::platform::conn_limit::ConnLimiter;
+    use crate::platform::conn_limit::{file_stamp, AuthCache, ConnLimiter};
     use crate::platform::macos::exec::SystemRunner;
     use crate::platform::macos::handler::{ChildHandle, SpawnError, TerminateOutcome};
     use crate::platform::macos::native_birth::{NativeBirth, NativeChild, NativeCustody};
@@ -900,9 +900,11 @@ mod sys {
         let _ = std::fs::set_permissions(&sock_path, std::fs::Permissions::from_mode(SOCK_MODE));
 
         let limiter = ConnLimiter::new();
-        // 两个独立限频器：达上限与 accept 失败是两种不同的资源压力，共用一个会互相掩盖
-        //（连接洪水期间的 EMFILE 就再也打不出来）。
+        let auth_cache = AuthCache::default();
+        // 独立限频器：达上限与 accept 失败是不同的资源压力，已授权与未授权两本账的拒绝也是，
+        // 共用一个会互相掩盖（连接洪水期间的 EMFILE、app 被拒就再也打不出来）。
         let limit_log = LogThrottle::new(ACCEPT_LOG_INTERVAL);
+        let unauthorized_limit_log = LogThrottle::new(ACCEPT_LOG_INTERVAL);
         let accept_log = LogThrottle::new(ACCEPT_LOG_INTERVAL);
 
         // helper.go:636-642: accept 循环
@@ -916,11 +918,27 @@ mod sys {
                         .map(|(uid, _gid)| uid.as_raw());
                     // 闸在**起线程之前**：0666 socket 上任何本地进程都能连，线程一旦起了就已经被对端
                     // 按住 5s。root 与已注册 uid 记入自己名下，其余记入共用小账（它们照旧拿到
-                    // ERR auth）。超限即快速失败——`s` 在此 drop = 立即关连接。
-                    let peer = peer_uid
-                        .filter(|&uid| uid == 0 || !services.token_for_peer(Some(uid)).is_empty());
+                    // ERR auth）。注册结论按注册文件身份戳缓存，洪水下每条连接只剩一次 stat；
+                    // 路径与 `user_control::registration` 读取的同一份。超限即快速失败——`s` 在此
+                    // drop = 立即关连接。
+                    let peer = peer_uid.filter(|&uid| {
+                        let caller = polaris_helper_proto::core_protocol::CallerIdentity::Unix(uid);
+                        let record = support
+                            .join("users")
+                            .join(caller.key())
+                            .join("registration");
+                        uid == 0
+                            || auth_cache.authorized(uid, file_stamp(&record), || {
+                                !services.token_for_peer(Some(uid)).is_empty()
+                            })
+                    });
                     let Some(permit) = limiter.try_acquire(peer) else {
-                        if limit_log.allow() {
+                        let log = if peer.is_some() {
+                            &limit_log
+                        } else {
+                            &unauthorized_limit_log
+                        };
+                        if log.allow() {
                             log::warn!(
                                 "helper: 对端 uid {peer_uid:?} 的在途连接达上限，拒绝新连接"
                             );

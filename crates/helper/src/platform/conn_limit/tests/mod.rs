@@ -105,3 +105,47 @@ fn max_concurrent_connections_is_a_conservative_bound() {
         )
     };
 }
+
+/// 身份戳不变 ⇒ 命中缓存、不再判定；文件一变（含新建）⇒ 失效、重新判定。
+#[cfg(unix)]
+#[test]
+fn auth_cache_hits_until_the_file_changes() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("authorized-uids");
+    let cache = AuthCache::default();
+    let calls = std::cell::Cell::new(0);
+    let check = |answer: bool| {
+        cache.authorized(1000, file_stamp(&path), || {
+            calls.set(calls.get() + 1);
+            answer
+        })
+    };
+
+    // 文件不存在也是一种身份（None），同样缓存。
+    assert!(!check(false));
+    assert!(!check(true), "身份戳未变却重新判定 ⇒ 缓存没命中");
+    assert_eq!(calls.get(), 1);
+
+    std::fs::write(&path, "1000\n").unwrap();
+    assert!(check(true), "文件出现后必须重新判定");
+    assert!(check(false), "文件未再变化应命中缓存");
+    assert_eq!(calls.get(), 2);
+
+    std::fs::write(&path, "1000\n1001\n").unwrap();
+    assert!(!check(false), "文件内容变化后必须重新判定");
+    assert_eq!(calls.get(), 3);
+}
+
+/// 缓存有上限：不同 uid 再多，表也不会超过 [`MAX_CACHED_UIDS`]，满了清空后照常判定。
+#[test]
+fn auth_cache_is_bounded() {
+    let cache = AuthCache::default();
+    let uids = u32::try_from(MAX_CACHED_UIDS).unwrap() * 3;
+    for uid in 0..uids {
+        assert!(cache.authorized(uid, None, || true));
+        let len = cache.entries.lock().unwrap().len();
+        assert!(len <= MAX_CACHED_UIDS, "缓存长到 {len} 项");
+    }
+    // 早先的 uid 已被清掉 ⇒ 重新判定（拿到新结论），而不是返回旧结论。
+    assert!(!cache.authorized(0, None, || false));
+}

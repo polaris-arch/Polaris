@@ -209,11 +209,19 @@ pub fn authorize_uid(
 ///
 /// 与 [`owned_by`] 同一条 TOCTOU 纪律：`fstat(fd)` 而非 `stat(path)`，且元数据与随后读出的字节来自
 /// **同一个已打开的 inode** —— 不给「校验通过后把路径换成攻击者的文件」（symlink swap / rename）留缝。
+///
+/// `O_NONBLOCK` 打开 + 只读普通文件：路径被换成 FIFO 或设备时，open 不会卡住、也不会读个没完。
 fn read_auth_file(path: &Path) -> std::io::Result<(u32, u32, String)> {
     use std::io::Read;
-    use std::os::unix::fs::MetadataExt;
-    let mut f = std::fs::File::open(path)?;
+    use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
+    let mut f = std::fs::OpenOptions::new()
+        .read(true)
+        .custom_flags(nix::libc::O_NONBLOCK)
+        .open(path)?;
     let meta = f.metadata()?;
+    if !meta.is_file() {
+        return Err(std::io::ErrorKind::InvalidInput.into());
+    }
     let (owner_uid, mode) = (meta.uid(), meta.mode());
     let mut contents = String::new();
     f.read_to_string(&mut contents)?;
@@ -247,6 +255,17 @@ pub fn is_authorized(uid: u32, auth_file: &Path) -> bool {
             false
         }
     }
+}
+
+/// 与 [`is_authorized`] 同一判据，但文件不可信时**不打日志**、按未授权处理。
+///
+/// 给 accept 循环上的连接闸前置判定用：那里每条连接都会走到，不可信日志只留在 `handle` 里。
+#[must_use]
+pub fn is_authorized_quiet(uid: u32, auth_file: &Path) -> bool {
+    uid == 0
+        || read_auth_file(auth_file).is_ok_and(|(owner_uid, mode, contents)| {
+            authorize_uid(uid, owner_uid, mode, &contents) == Ok(true)
+        })
 }
 
 /// 解析单行为 uid；空行/非法行返回 None（对照 Go TrimSpace + Atoi + >=0 校验）。

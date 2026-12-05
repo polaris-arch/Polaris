@@ -50,7 +50,7 @@ use std::sync::{Arc, Condvar, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
 use crate::platform::accept_retry::{LogThrottle, ACCEPT_LOG_INTERVAL};
-use crate::platform::conn_limit::ConnLimiter;
+use crate::platform::conn_limit::{file_stamp, AuthCache, ConnLimiter};
 use crate::platform::linux::state::{
     BirthAdmission, CoreHandle, CoreSpawner, HandlerState, ManagedChild, ReapBlockerState,
     SpawnCoreRequest, SpawnError, SpawnedCore, StartAdmission, StopReap,
@@ -1246,8 +1246,12 @@ pub struct ConnServer {
     auth_file: PathBuf,
     /// 在途连接闸（与 mac 腿同一份类型、同一组上限，见 [`crate::platform::conn_limit`]）。
     limiter: Arc<ConnLimiter>,
+    /// 闸前置判定的授权结论缓存（以授权文件身份戳失效，见 [`AuthCache`]）。
+    auth_cache: AuthCache,
     /// 超限告警的限频器：达上限是持续态，逐次打就是第二个 DoS 面（写爆 journal）。
+    /// 已授权 / 未授权两本账各一个，未授权洪水不会把 app 被拒的日志挤掉。
     limit_log: LogThrottle,
+    unauthorized_limit_log: LogThrottle,
 }
 
 impl ConnServer {
@@ -1265,7 +1269,9 @@ impl ConnServer {
             core_dir: cfg.core_dir.clone(),
             auth_file: cfg.auth_file.clone(),
             limiter: ConnLimiter::new(),
+            auth_cache: AuthCache::default(),
             limit_log: LogThrottle::new(ACCEPT_LOG_INTERVAL),
+            unauthorized_limit_log: LogThrottle::new(ACCEPT_LOG_INTERVAL),
         })
     }
 
@@ -1278,7 +1284,7 @@ impl ConnServer {
     /// fd 走到 EMFILE。许可按对端 uid 分账：未授权 uid 只能用自己那本小账，占不到合法 app 的许可。
     pub fn dispatch(self: &Arc<Self>, stream: tokio::net::UnixStream) {
         use crate::platform::linux::auth::{
-            is_authorized, CapturedPeerCred, PeerCredProvider, TokioPeerCred,
+            is_authorized_quiet, CapturedPeerCred, PeerCredProvider, TokioPeerCred,
         };
         use crate::platform::linux::handler::{handle, HandlerDeps, LineConn, READ_TIMEOUT_SECS};
 
@@ -1288,12 +1294,21 @@ impl ConnServer {
 
         // 2. 闸在**起阻塞任务之前**。已授权 uid 记入自己名下，未授权 / 取不到凭证的记入共用小账
         //    （ping / version 在鉴权前回答，仍须让它们连上）；handle 内的鉴权照旧是最终判定。
+        //    判定走缓存（只 stat 授权文件）+ 不打日志的取数，不让每条连接在 accept 循环上读文件、写日志。
         //    超限即快速失败：`stream` 在此 drop = 立即关连接，不排队、不阻塞 accept 循环。
-        let peer = cred
-            .map(|c| c.uid)
-            .filter(|&uid| is_authorized(uid, &self.auth_file));
+        let peer = cred.map(|c| c.uid).filter(|&uid| {
+            self.auth_cache
+                .authorized(uid, file_stamp(&self.auth_file), || {
+                    is_authorized_quiet(uid, &self.auth_file)
+                })
+        });
         let Some(permit) = self.limiter.try_acquire(peer) else {
-            if self.limit_log.allow() {
+            let log = if peer.is_some() {
+                &self.limit_log
+            } else {
+                &self.unauthorized_limit_log
+            };
+            if log.allow() {
                 eprintln!(
                     "polaris-helper (linux): 对端 uid {:?} 的在途连接达上限，拒绝新连接",
                     cred.map(|c| c.uid)
