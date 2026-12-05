@@ -4,8 +4,14 @@ import org.gradle.api.GradleException
 import org.gradle.api.logging.LogLevel
 import org.gradle.api.tasks.Input
 import org.gradle.api.tasks.TaskAction
+import org.gradle.process.ExecOperations
+import javax.inject.Inject
 
-open class BuildTask : DefaultTask() {
+abstract class BuildTask : DefaultTask() {
+    // Gradle 9 removed Project.exec; the Tauri 2.13 template injects ExecOperations the same way.
+    @get:Inject
+    abstract val execOperations: ExecOperations
+
     @Input
     var rootDirRel: String? = null
     @Input
@@ -30,7 +36,7 @@ open class BuildTask : DefaultTask() {
             listOf("node", cli.absolutePath)
         }
 
-        project.exec {
+        execOperations.exec {
             workingDir(tauriDir)
             commandLine(command + listOf("android", "android-studio-script"))
             if (project.logger.isEnabled(LogLevel.DEBUG)) {

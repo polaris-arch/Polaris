@@ -1,6 +1,7 @@
 import com.android.build.gradle.internal.tasks.StripDebugSymbolsTask
 import org.gradle.api.tasks.PathSensitivity
 import java.util.Properties
+import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 
 plugins {
     id("com.android.application")
@@ -210,8 +211,9 @@ android {
             }
         }
     }
-    kotlinOptions {
-        jvmTarget = "1.8"
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_1_8
+        targetCompatibility = JavaVersion.VERSION_1_8
     }
     buildFeatures {
         buildConfig = true
@@ -239,7 +241,7 @@ androidComponents.onVariants(androidComponents.selector().withBuildType("release
     // Build-type ABI filters are unioned with flavor filters by AGP and would widen split APKs.
     // Keep each flavor's own ABI set; exclude emulator libraries from every release variant.
     variant.packaging.jniLibs.excludes.addAll(listOf("**/x86/*.so", "**/x86_64/*.so"))
-    // AGP 8.11's producer uses --strip-unneeded and retains C++ global static symbols.
+    // AGP's producer uses --strip-unneeded and retains C++ global static symbols.
     // MERGED_NATIVE_LIBS is read-only in this AGP API; attach to the actual strip producer,
     // whose declared output is an independent copy consumed by APK packaging.
     val producer = "strip${variant.name.replaceFirstChar { it.uppercaseChar() }}DebugSymbols"
@@ -271,6 +273,12 @@ androidComponents.onVariants(androidComponents.selector().withBuildType("release
 // 不是上面那几个绑定。判据在下方守卫里（`storeFile` 必须存在、可读、且就是 `keystoreFile`）。
 val releaseSigningConfig = android.signingConfigs.getByName("release")
 
+kotlin {
+    compilerOptions {
+        jvmTarget = JvmTarget.JVM_1_8
+    }
+}
+
 rust {
     rootDirRel = "../../../"
 }
@@ -283,20 +291,20 @@ dependencies {
     implementation(files("libs/libbox.aar"))
     // rustls-platform-verifier 的 Kotlin 校验器（见上方 rustlsPlatformVerifierVersion 注释）。
     implementation("org.rustls:rustls-platform-verifier:${rustlsPlatformVerifierVersion()}@aar")
-    implementation("androidx.webkit:webkit:1.14.0")
-    implementation("androidx.appcompat:appcompat:1.7.1")
-    implementation("androidx.activity:activity-ktx:1.10.1")
+    implementation("androidx.webkit:webkit:1.18.0")
+    implementation("androidx.appcompat:appcompat:1.8.0")
+    implementation("androidx.activity:activity-ktx:1.13.0")
     implementation("androidx.window:window:1.5.1")
-    implementation("com.google.android.material:material:1.12.0")
-    implementation("androidx.lifecycle:lifecycle-process:2.10.0")
+    implementation("com.google.android.material:material:1.14.0")
+    implementation("androidx.lifecycle:lifecycle-process:2.11.1")
     // Shared JVM test sources call Tauri Android's public ObjectMapper API.
-    // Tauri keeps Jackson as implementation, so expose its same pinned version
-    // to test compilation only; release APK dependency scopes stay unchanged.
-    testImplementation("com.fasterxml.jackson.core:jackson-databind:2.15.3")
+    // Tauri keeps Jackson as implementation, so expose Jackson to test
+    // compilation only; release APK dependency scopes stay unchanged.
+    testImplementation("com.fasterxml.jackson.core:jackson-databind:2.23.0")
     testImplementation("junit:junit:4.13.2")
-    testImplementation("org.json:json:20240303")
-    androidTestImplementation("androidx.test.ext:junit:1.1.4")
-    androidTestImplementation("androidx.test.espresso:espresso-core:3.5.0")
+    testImplementation("org.json:json:20260814")
+    androidTestImplementation("androidx.test.ext:junit:1.3.0")
+    androidTestImplementation("androidx.test.espresso:espresso-core:3.7.0")
 }
 
 // ── 「缺规则文件 / 缺签名凭据」必须大声失败 ──────────────────────────────────

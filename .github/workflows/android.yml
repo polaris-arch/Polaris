@@ -5,7 +5,7 @@ name: Android
 # ── 为什么是独立 workflow，而不是 package.yml 的第五条矩阵腿 / 一个 job ──
 #
 # 面 A（本机实测的构建面，见 `polaris-android-first-apk-2026-09-04.md`）：
-#   NDK 交叉编译 aarch64-linux-android → JDK 21 跑 AGP 8.11 → gradle assemble；
+#   NDK 交叉编译 aarch64-linux-android → JDK 21 跑 AGP 9.5 → gradle assemble；
 #   `libbox.aar` 117 MiB 且 **gitignored**，须由固定 Go/gomobile/JDK/NDK 与 sing-box 源码现建；
 #   Android 构建由 scripts/build-android-apk.mjs 统一选择 Rust NDK 并调用全局 Tauri CLI。
 # 面 B（GitHub runner 能给什么）：
@@ -330,7 +330,7 @@ jobs:
           set -euo pipefail
 
           # ── JDK：两个用途、两个版本（以 JAVA_HOME_<主版本>_X64 暴露）：21 取镜像预装，17 由上一步钉版 ──
-          #   · Gradle / AGP 8.11 → JDK 21（AGP 支持 17–21，本机实测面就是 21）
+          #   · Gradle 9 / AGP 9.5 → JDK 21（AGP 9 要求 JDK 17 以上，本机实测面就是 21）
           #   · libbox（scripts/mobile-core）→ **必须 openjdk 17**（上游 build_libbox 的 main.go
           #     逐串匹配 "openjdk 17"，21 会 FATAL；那个版本约束管的是 gomobile 生成 Java 源后的
           #     class 文件版本，绕过去会在 d8/AGP 那侧炸）
@@ -705,7 +705,7 @@ jobs:
           set -euo pipefail
 
           # ── JDK：两个用途、两个版本（以 JAVA_HOME_<主版本>_X64 暴露）：21 取镜像预装，17 由上一步钉版 ──
-          #   · Gradle / AGP 8.11 → JDK 21（AGP 支持 17–21，本机实测面就是 21）
+          #   · Gradle 9 / AGP 9.5 → JDK 21（AGP 9 要求 JDK 17 以上，本机实测面就是 21）
           #   · libbox（scripts/mobile-core）→ **必须 openjdk 17**（上游 build_libbox 的 main.go
           #     逐串匹配 "openjdk 17"，21 会 FATAL；那个版本约束管的是 gomobile 生成 Java 源后的
           #     class 文件版本，绕过去会在 d8/AGP 那侧炸）
