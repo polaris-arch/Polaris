@@ -444,7 +444,8 @@ fn archived_names(store: &CoreStore) -> io::Result<Vec<(CoreId, String)>> {
     let mut directory =
         crate::core_objects::PayloadDir::open(&store.root.join(".trash"), store.owner.uid)?;
     let mut records = Vec::new();
-    for entry in directory.entry_names(MAX_REPAIR_ENTRIES)? {
+    // Only records count toward the bound; retention clears other residue.
+    for entry in directory.entry_names(usize::MAX)? {
         let Some(name) = entry.to_str() else {
             return Err(invalid("unrepresentable trash entry"));
         };
@@ -457,6 +458,9 @@ fn archived_names(store: &CoreStore) -> io::Result<Vec<(CoreId, String)>> {
         let id = CoreId::parse(id).map_err(invalid)?;
         CoreId::parse(digest).map_err(invalid)?;
         records.push((id, name.to_owned()));
+        if records.len() > MAX_REPAIR_ENTRIES {
+            return Err(invalid("too many archived repair records"));
+        }
     }
     records.sort_by(|a, b| a.1.cmp(&b.1));
     Ok(records)
@@ -501,6 +505,10 @@ pub(super) fn remove_lease(
     check_scope(&ns, selected, mutation, lease)?;
     ns.sync(&versions)?;
     ns.sync(&manifests)?;
+    // A record rename (archive or forget) whose barrier failed earlier is
+    // visible but maybe not durable; it must not outlive the lease it binds.
+    ns.sync(&store.root.join(".staging"))?;
+    ns.sync(&store.root.join(".trash"))?;
     let leases = store.root.join("leases");
     ns.remove_held_lease(&leases.join(format!("{}.lock", selected.as_str())), lease)?;
     ns.sync(&leases)

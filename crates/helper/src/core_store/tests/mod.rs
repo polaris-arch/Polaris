@@ -918,6 +918,69 @@ fn retention_sweeps_bare_leases_and_retired_ids_reinstall() {
 }
 
 #[test]
+fn retention_finishes_orphan_versions_past_failed_ids_and_clears_trash() {
+    use std::os::unix::fs::OpenOptionsExt;
+    // Isolated: a concurrent test's fork could inherit an install lease lock.
+    let Some(_fixture) = exact_fixture_scope(
+        module_path!(),
+        "retention_finishes_orphan_versions_past_failed_ids_and_clears_trash",
+    ) else {
+        return;
+    };
+    let (_root, store, uid) = store();
+    let (kept_source, kept) = fixture("1.0.0");
+    let (orphan_source, orphan) = fixture("2.0.0");
+    let kept_id = CoreId::parse(&kept.id).unwrap();
+    let orphan_id = CoreId::parse(&orphan.id).unwrap();
+    for (manifest, source) in [(&kept, &kept_source), (&orphan, &orphan_source)] {
+        store
+            .install(manifest, source.path(), Some(uid), None)
+            .unwrap();
+    }
+    let manifests = store.root.join("manifests");
+    // A retirement interrupted after removing its manifest.
+    fs::remove_file(manifests.join(format!("{}.json", orphan_id.as_str()))).unwrap();
+    // An id that cannot retire (no lease) and sorts first.
+    let broken = manifests.join(format!("{}.json", "0".repeat(64)));
+    OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .mode(0o600)
+        .open(&broken)
+        .unwrap();
+    // A trash delete that failed earlier.
+    let residue = store
+        .root
+        .join(".trash")
+        .join(format!("{}-1-1", orphan_id.as_str()));
+    std::os::unix::fs::DirBuilderExt::mode(&mut fs::DirBuilder::new(), 0o700)
+        .create(&residue)
+        .unwrap();
+    assert_eq!(
+        store.retain_only(std::slice::from_ref(&kept_id)).unwrap(),
+        vec![orphan_id.clone()]
+    );
+    assert!(broken.is_file());
+    assert!(!residue.exists());
+    assert!(!store
+        .root
+        .join("versions")
+        .join(orphan_id.as_str())
+        .exists());
+    assert!(!store
+        .root
+        .join("leases")
+        .join(format!("{}.lock", orphan_id.as_str()))
+        .exists());
+    assert_eq!(
+        store
+            .install(&orphan, orphan_source.path(), Some(uid), None)
+            .unwrap(),
+        InstallOutcome::Installed
+    );
+}
+
+#[test]
 fn lease_lock_on_a_removed_or_replaced_name_is_absent() {
     use std::os::unix::fs::OpenOptionsExt;
     // Isolated: a concurrent test's fork could inherit an install lease lock.

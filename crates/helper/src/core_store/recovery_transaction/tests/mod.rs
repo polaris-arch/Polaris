@@ -1347,13 +1347,8 @@ mod filesystem {
             let lease = lease_identity(&f);
             fs::remove_file(manifest_path(&f.store, &f.selected)).unwrap();
             let failure = fail_once(point);
-            assert!(reopened(&f)
-                .gc(&[])
-                .unwrap_err()
-                .get_ref()
-                .unwrap()
-                .downcast_ref::<RetirementPending>()
-                .is_some());
+            // Retirement of this id waits; the run itself goes on.
+            assert!(reopened(&f).gc(&[]).unwrap().is_empty());
             assert!(version_path(&f.store, &f.selected).is_dir());
             assert_eq!(lease_identity(&f), lease);
             assert_eq!(fs::read(audit.join("plan")).unwrap(), plan);
@@ -1407,13 +1402,8 @@ mod filesystem {
             let audit = audit_path(&f);
             let lease = lease_identity(&f);
             let failure = fail_once(point);
-            assert!(reopened(&f)
-                .retain_only(&newer)
-                .unwrap_err()
-                .get_ref()
-                .unwrap()
-                .downcast_ref::<RetirementPending>()
-                .is_some());
+            // Retirement of this id waits; the run itself goes on.
+            assert!(reopened(&f).retain_only(&newer).unwrap().is_empty());
             assert!(manifest_path(&f.store, &f.selected).is_file());
             assert!(version_path(&f.store, &f.selected).is_dir());
             assert_eq!(lease_identity(&f), lease);
