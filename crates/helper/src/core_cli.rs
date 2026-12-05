@@ -361,6 +361,11 @@ pub(crate) fn admit_trusted_release_stage(
     staged.core.helper_sha256 = None;
     staged.core.cleaner_sha256 = None;
     store.install_trusted_release(&staged, source, source_sid)?;
+    // App updates no longer pass through the administrator install that prunes
+    // the store, so keep the same bound here; busy versions stay leased.
+    if let Err(error) = store.retain_latest_three(&[]) {
+        log::warn!("Core store pruning deferred: {error}");
+    }
     Ok(())
 }
 
