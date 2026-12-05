@@ -4,7 +4,7 @@
 use std::collections::HashMap;
 use std::sync::OnceLock;
 
-use zbus::zvariant::Value;
+use zbus::Variant;
 
 use super::{classify_polkit, AuthError, Availability};
 
@@ -65,7 +65,7 @@ async fn check_authorization() -> Result<(), AuthError> {
     let name = connection.unique_name().map_or("", |name| name.as_str());
     let subject = (
         "system-bus-name",
-        HashMap::from([("name", Value::from(name))]),
+        HashMap::from([("name", Variant::from(name))]),
     );
     const ALLOW_USER_INTERACTION: u32 = 1;
     let reply = connection

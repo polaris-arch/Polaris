@@ -7,8 +7,8 @@
 
 vendor 进仓、随产物分发、但不由包管理器管理的第三方资产（如随包字体）生态列标 `vendored`。
 
-本文件由 `scripts/gen-third-party-licenses.mjs` 生成，请勿手改。共 569 个包，
-231 份互不相同的许可文本（多数包共用逐字相同的文本，故按文本分组，每份只出现一次）。
+本文件由 `scripts/gen-third-party-licenses.mjs` 生成，请勿手改。共 573 个包，
+232 份互不相同的许可文本（多数包共用逐字相同的文本，故按文本分组，每份只出现一次）。
 
 ## 清单
 
@@ -268,7 +268,7 @@ vendor 进仓、随产物分发、但不由包管理器管理的第三方资产�
 | new_debug_unreachable | 1.0.6 | Rust | MIT |
 | nix | 0.32.0 | Rust | MIT |
 | nix | 0.31.4 | Rust | MIT |
-| notify-rust | 4.18.0 | Rust | MIT OR Apache-2.0 |
+| notify-rust | 4.19.0 | Rust | MIT OR Apache-2.0 |
 | num_enum | 0.7.6 | Rust | BSD-3-Clause OR MIT OR Apache-2.0 |
 | num_enum_derive | 0.7.6 | Rust | BSD-3-Clause OR MIT OR Apache-2.0 |
 | num-conv | 0.2.2 | Rust | MIT OR Apache-2.0 |
@@ -428,7 +428,7 @@ vendor 进仓、随产物分发、但不由包管理器管理的第三方资产�
 | tauri-runtime | 2.13.0 | Rust | Apache-2.0 OR MIT |
 | tauri-runtime-wry | 2.13.0 | Rust | Apache-2.0 OR MIT |
 | tauri-utils | 2.11.0 | Rust | Apache-2.0 OR MIT |
-| tauri-winrt-notification | 0.7.3 | Rust | MIT OR Apache-2.0 |
+| tauri-winrt-notification | 0.8.1 | Rust | MIT OR Apache-2.0 |
 | tempfile | 3.27.0 | Rust | MIT OR Apache-2.0 |
 | tendril | 0.5.1 | Rust | MIT OR Apache-2.0 |
 | thiserror | 2.0.21 | Rust | MIT OR Apache-2.0 |
@@ -564,9 +564,12 @@ vendor 进仓、随产物分发、但不由包管理器管理的第三方资产�
 | x11-dl | 2.21.0 | Rust | MIT |
 | yoke | 0.8.4 | Rust | Unicode-3.0 |
 | yoke-derive | 0.8.4 | Rust | Unicode-3.0 |
+| zbus | 6.6.0 | Rust | MIT |
 | zbus | 5.19.0 | Rust | MIT |
+| zbus_macros | 6.6.0 | Rust | MIT |
 | zbus_macros | 5.19.0 | Rust | MIT |
 | zbus_names | 4.3.5 | Rust | MIT |
+| zbus_utils | 6.2.0 | Rust | MIT |
 | zcheapstr | 1.4.0 | Rust | MIT |
 | zerofrom | 0.1.8 | Rust | Unicode-3.0 |
 | zerofrom-derive | 0.1.8 | Rust | Unicode-3.0 |
@@ -576,6 +579,7 @@ vendor 进仓、随产物分发、但不由包管理器管理的第三方资产�
 | zerovec-derive | 0.11.7 | Rust | Unicode-3.0 |
 | zlib-rs | 0.6.9 | Rust | Zlib |
 | zmij | 1.0.23 | Rust | MIT |
+| zruntime | 0.2.4 | Rust | MIT |
 | zstd | 0.14.5 | Rust | BSD-3-Clause |
 | zstd-safe | 8.4.0 | Rust | BSD-3-Clause |
 | zstd-sys | 2.2.0+zstd.1.6.0 | Rust | BSD-3-Clause AND BSD-2-Clause |
@@ -23708,7 +23712,7 @@ THE SOFTWARE.
 
 <details><summary>包清单</summary>
 
-- notify-rust 4.18.0 — https://github.com/hoodie/notify-rust
+- notify-rust 4.19.0 — https://github.com/hoodie/notify-rust
 
 </details>
 
@@ -33740,7 +33744,7 @@ SOFTWARE.
 
 <details><summary>包清单</summary>
 
-- tauri-winrt-notification 0.7.3 — https://github.com/tauri-apps/winrt-notification
+- tauri-winrt-notification 0.8.1 — https://github.com/tauri-apps/winrt-notification
 
 </details>
 
@@ -38803,13 +38807,16 @@ PackageDownloadLocation: git+ssh://github.com/tauri-apps/wry.git
 Creator: Person: Daniel Thompson-Yvetot
 ```
 
-### 225. 适用于 5 个包
+### 225. 适用于 8 个包
 
 <details><summary>包清单</summary>
 
+- zbus 6.6.0 — https://github.com/z-galaxy/zbus/
 - zbus 5.19.0 — https://github.com/z-galaxy/zbus/
+- zbus_macros 6.6.0 — https://github.com/z-galaxy/zbus/
 - zbus_macros 5.19.0 — https://github.com/z-galaxy/zbus/
 - zbus_names 4.3.5 — https://github.com/z-galaxy/zbus/
+- zbus_utils 6.2.0 — https://github.com/z-galaxy/zbus/
 - zvariant 5.15.1 — https://github.com/z-galaxy/zbus/
 - zvariant_derive 5.15.1 — https://github.com/z-galaxy/zbus/
 
@@ -39149,7 +39156,49 @@ freely, subject to the following restrictions:
 3. This notice may not be removed or altered from any source distribution.
 ```
 
-### 229. 适用于 2 个包
+### 229. 适用于 1 个包
+
+<details><summary>包清单</summary>
+
+- zruntime 0.2.4 — https://github.com/z-galaxy/zruntime
+
+</details>
+
+```text
+Copyright (c) 2026 Zeeshan Ali Khan & zruntime contributors
+
+Permission is hereby granted, free of charge, to any
+person obtaining a copy of this software and associated
+documentation files (the "Software"), to deal in the
+Software without restriction, including without
+limitation the rights to use, copy, modify, merge,
+publish, distribute, sublicense, and/or sell copies of
+the Software, and to permit persons to whom the Software
+is furnished to do so, subject to the following
+conditions:
+
+The above copyright notice and this permission notice
+shall be included in all copies or substantial portions
+of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF
+ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED
+TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A
+PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT
+SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
+CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
+OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
+IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
+DEALINGS IN THE SOFTWARE.
+
+The broadcast channel (`src/broadcast.rs`), its tests (`src/tests/broadcast.rs`) and its
+benchmark (`benches/broadcast.rs`) come from the async-broadcast crate
+(https://github.com/smol-rs/async-broadcast), under the license above and this notice:
+
+Copyright (c) 2020 Yoshua Wuyts, Stjepan Glavina & Zeeshan Ali Khan
+```
+
+### 230. 适用于 2 个包
 
 <details><summary>包清单</summary>
 
@@ -39189,7 +39238,7 @@ OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 ```
 
-### 230. 适用于 1 个包
+### 231. 适用于 1 个包
 
 <details><summary>包清单</summary>
 
@@ -39295,7 +39344,7 @@ ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
 SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 ```
 
-### 231. 适用于 1 个包
+### 232. 适用于 1 个包
 
 <details><summary>包清单</summary>
 
