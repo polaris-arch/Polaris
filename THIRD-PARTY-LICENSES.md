@@ -7,25 +7,23 @@
 
 vendor 进仓、随产物分发、但不由包管理器管理的第三方资产（如随包字体）生态列标 `vendored`。
 
-本文件由 `scripts/gen-third-party-licenses.mjs` 生成，请勿手改。共 585 个包，
-237 份互不相同的许可文本（多数包共用逐字相同的文本，故按文本分组，每份只出现一次）。
+本文件由 `scripts/gen-third-party-licenses.mjs` 生成，请勿手改。共 583 个包，
+236 份互不相同的许可文本（多数包共用逐字相同的文本，故按文本分组，每份只出现一次）。
 
 ## 清单
 
 | 包 | 版本 | 生态 | 许可 |
 |---|---|---|---|
-| @babel/runtime | 7.29.7 | npm | MIT |
 | @tauri-apps/api | 2.12.5 | npm | Apache-2.0 OR MIT |
 | @tauri-apps/plugin-os | 2.4.0 | npm | MIT OR Apache-2.0 |
 | clsx | 2.1.1 | npm | MIT |
 | html-parse-stringify | 4.0.1 | npm | MIT |
-| i18next | 26.4.0 | npm | MIT |
+| i18next | 27.2.10 | npm | MIT |
 | react | 19.3.1 | npm | MIT |
 | react-dom | 19.3.1 | npm | MIT |
-| react-i18next | 17.0.12 | npm | MIT |
+| react-i18next | 18.0.3 | npm | MIT |
 | scheduler | 0.28.0 | npm | MIT |
 | tailwind-merge | 3.7.3 | npm | MIT |
-| use-sync-external-store | 1.6.0 | npm | MIT |
 | zustand | 5.1.0 | npm | MIT |
 | adler2 | 2.0.1 | Rust | 0BSD OR MIT OR Apache-2.0 |
 | aho-corasick | 1.1.4 | Rust | Unlicense OR MIT |
@@ -654,40 +652,7 @@ vendor 进仓、随产物分发、但不由包管理器管理的第三方资产�
 
 ## 许可文本
 
-### 1. 适用于 1 个包
-
-<details><summary>包清单</summary>
-
-- @babel/runtime 7.29.7 — https://github.com/babel/babel.git
-
-</details>
-
-```text
-MIT License
-
-Copyright (c) 2014-present Sebastian McKenzie and other contributors
-
-Permission is hereby granted, free of charge, to any person obtaining
-a copy of this software and associated documentation files (the
-"Software"), to deal in the Software without restriction, including
-without limitation the rights to use, copy, modify, merge, publish,
-distribute, sublicense, and/or sell copies of the Software, and to
-permit persons to whom the Software is furnished to do so, subject to
-the following conditions:
-
-The above copyright notice and this permission notice shall be
-included in all copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,
-EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF
-MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND
-NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE
-LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
-OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION
-WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
-```
-
-### 2. 适用于 7 个包
+### 1. 适用于 7 个包
 
 <details><summary>包清单</summary>
 
@@ -904,7 +869,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### 3. 适用于 1 个包
+### 2. 适用于 1 个包
 
 <details><summary>包清单</summary>
 
@@ -935,7 +900,7 @@ PackageDownloadLocation: git+ssh://github.com/tauri-apps/tauri.git
 Creator: Person: Daniel Thompson-Yvetot
 ```
 
-### 4. 适用于 1 个包
+### 3. 适用于 1 个包
 
 <details><summary>包清单</summary>
 
@@ -955,7 +920,7 @@ The above copyright notice and this permission notice shall be included in all c
 THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
-### 5. 适用于 1 个包
+### 4. 适用于 1 个包
 
 <details><summary>包清单</summary>
 
@@ -988,11 +953,11 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### 6. 适用于 1 个包
+### 5. 适用于 1 个包
 
 <details><summary>包清单</summary>
 
-- i18next 26.4.0 — https://github.com/i18next/i18next.git
+- i18next 27.2.10 — https://github.com/i18next/i18next.git
 
 </details>
 
@@ -1020,14 +985,13 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### 7. 适用于 4 个包
+### 6. 适用于 3 个包
 
 <details><summary>包清单</summary>
 
 - react 19.3.1 — https://github.com/react/react.git
 - react-dom 19.3.1 — https://github.com/react/react.git
 - scheduler 0.28.0 — https://github.com/react/react.git
-- use-sync-external-store 1.6.0 — https://github.com/facebook/react.git
 
 </details>
 
@@ -1055,11 +1019,11 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### 8. 适用于 1 个包
+### 7. 适用于 1 个包
 
 <details><summary>包清单</summary>
 
-- react-i18next 17.0.12 — https://github.com/i18next/react-i18next.git
+- react-i18next 18.0.3 — https://github.com/i18next/react-i18next.git
 
 </details>
 
@@ -1087,7 +1051,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### 9. 适用于 1 个包
+### 8. 适用于 1 个包
 
 <details><summary>包清单</summary>
 
@@ -1119,7 +1083,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### 10. 适用于 1 个包
+### 9. 适用于 1 个包
 
 <details><summary>包清单</summary>
 
@@ -1151,7 +1115,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### 11. 适用于 1 个包
+### 10. 适用于 1 个包
 
 <details><summary>包清单</summary>
 
@@ -1404,7 +1368,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### 12. 适用于 4 个包
+### 11. 适用于 4 个包
 
 <details><summary>包清单</summary>
 
@@ -1472,7 +1436,7 @@ OTHER DEALINGS IN THE SOFTWARE.
 For more information, please refer to <http://unlicense.org/>
 ```
 
-### 13. 适用于 4 个包
+### 12. 适用于 4 个包
 
 <details><summary>包清单</summary>
 
@@ -1498,7 +1462,7 @@ Redistribution and use in source and binary forms, with or without modification,
 THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 ```
 
-### 14. 适用于 30 个包
+### 13. 适用于 30 个包
 
 <details><summary>包清单</summary>
 
@@ -1740,7 +1704,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### 15. 适用于 1 个包
+### 14. 适用于 1 个包
 
 <details><summary>包清单</summary>
 
@@ -1787,7 +1751,7 @@ IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
 CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
-### 16. 适用于 1 个包
+### 15. 适用于 1 个包
 
 <details><summary>包清单</summary>
 
@@ -2012,7 +1976,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### 17. 适用于 26 个包
+### 16. 适用于 26 个包
 
 <details><summary>包清单</summary>
 
@@ -2275,7 +2239,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### 18. 适用于 3 个包
+### 17. 适用于 3 个包
 
 <details><summary>包清单</summary>
 
@@ -2513,7 +2477,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### 19. 适用于 22 个包
+### 18. 适用于 22 个包
 
 <details><summary>包清单</summary>
 
@@ -2562,7 +2526,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### 20. 适用于 2 个包
+### 19. 适用于 2 个包
 
 <details><summary>包清单</summary>
 
@@ -2849,7 +2813,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### 21. 适用于 1 个包
+### 20. 适用于 1 个包
 
 <details><summary>包清单</summary>
 
@@ -2881,7 +2845,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### 22. 适用于 2 个包
+### 21. 适用于 2 个包
 
 <details><summary>包清单</summary>
 
@@ -3118,7 +3082,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 ```
 
-### 23. 适用于 1 个包
+### 22. 适用于 1 个包
 
 <details><summary>包清单</summary>
 
@@ -3354,7 +3318,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 ```
 
-### 24. 适用于 4 个包
+### 23. 适用于 4 个包
 
 <details><summary>包清单</summary>
 
@@ -3597,7 +3561,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### 25. 适用于 8 个包
+### 24. 适用于 8 个包
 
 <details><summary>包清单</summary>
 
@@ -3844,7 +3808,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### 26. 适用于 1 个包
+### 25. 适用于 1 个包
 
 <details><summary>包清单</summary>
 
@@ -4084,7 +4048,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### 27. 适用于 1 个包
+### 26. 适用于 1 个包
 
 <details><summary>包清单</summary>
 
@@ -4324,7 +4288,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### 28. 适用于 2 个包
+### 27. 适用于 2 个包
 
 <details><summary>包清单</summary>
 
@@ -4370,7 +4334,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 ```
 
-### 29. 适用于 1 个包
+### 28. 适用于 1 个包
 
 <details><summary>包清单</summary>
 
@@ -4605,7 +4569,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### 30. 适用于 1 个包
+### 29. 适用于 1 个包
 
 <details><summary>包清单</summary>
 
@@ -4633,7 +4597,7 @@ See the License for the specific language governing permissions and
 limitations under the License.
 ```
 
-### 31. 适用于 1 个包
+### 30. 适用于 1 个包
 
 <details><summary>包清单</summary>
 
@@ -4671,7 +4635,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### 32. 适用于 1 个包
+### 31. 适用于 1 个包
 
 <details><summary>包清单</summary>
 
@@ -4911,7 +4875,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### 33. 适用于 1 个包
+### 32. 适用于 1 个包
 
 <details><summary>包清单</summary>
 
@@ -5009,7 +4973,7 @@ Permission is granted to anyone to use this software for any purpose, including 
 3. This notice may not be removed or altered from any source distribution.
 ```
 
-### 34. 适用于 1 个包
+### 33. 适用于 1 个包
 
 <details><summary>包清单</summary>
 
@@ -5068,7 +5032,7 @@ OTHER DEALINGS IN THE SOFTWARE.
 For more information, please refer to <http://unlicense.org/>
 ```
 
-### 35. 适用于 1 个包
+### 34. 适用于 1 个包
 
 <details><summary>包清单</summary>
 
@@ -5104,7 +5068,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### 36. 适用于 1 个包
+### 35. 适用于 1 个包
 
 <details><summary>包清单</summary>
 
@@ -5337,7 +5301,7 @@ OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION
 WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
-### 37. 适用于 7 个包
+### 36. 适用于 7 个包
 
 <details><summary>包清单</summary>
 
@@ -5377,7 +5341,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### 38. 适用于 4 个包
+### 37. 适用于 4 个包
 
 <details><summary>包清单</summary>
 
@@ -5618,7 +5582,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### 39. 适用于 1 个包
+### 38. 适用于 1 个包
 
 <details><summary>包清单</summary>
 
@@ -5650,7 +5614,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### 40. 适用于 11 个包
+### 39. 适用于 11 个包
 
 <details><summary>包清单</summary>
 
@@ -5900,7 +5864,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### 41. 适用于 1 个包
+### 40. 适用于 1 个包
 
 <details><summary>包清单</summary>
 
@@ -6140,7 +6104,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### 42. 适用于 1 个包
+### 41. 适用于 1 个包
 
 <details><summary>包清单</summary>
 
@@ -6390,7 +6354,7 @@ limitations under the License.
 ~~~~
 ```
 
-### 43. 适用于 1 个包
+### 42. 适用于 1 个包
 
 <details><summary>包清单</summary>
 
@@ -6630,7 +6594,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### 44. 适用于 1 个包
+### 43. 适用于 1 个包
 
 <details><summary>包清单</summary>
 
@@ -6870,7 +6834,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### 45. 适用于 1 个包
+### 44. 适用于 1 个包
 
 <details><summary>包清单</summary>
 
@@ -6902,7 +6866,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 ```
 
-### 46. 适用于 2 个包
+### 45. 适用于 2 个包
 
 <details><summary>包清单</summary>
 
@@ -7143,7 +7107,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### 47. 适用于 1 个包
+### 46. 适用于 1 个包
 
 <details><summary>包清单</summary>
 
@@ -7385,7 +7349,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### 48. 适用于 6 个包
+### 47. 适用于 6 个包
 
 <details><summary>包清单</summary>
 
@@ -7630,7 +7594,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### 49. 适用于 1 个包
+### 48. 适用于 1 个包
 
 <details><summary>包清单</summary>
 
@@ -7870,7 +7834,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### 50. 适用于 1 个包
+### 49. 适用于 1 个包
 
 <details><summary>包清单</summary>
 
@@ -8106,7 +8070,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### 51. 适用于 1 个包
+### 50. 适用于 1 个包
 
 <details><summary>包清单</summary>
 
@@ -8944,7 +8908,7 @@ See the License for the specific language governing permissions and
 limitations under the License.
 ```
 
-### 52. 适用于 1 个包
+### 51. 适用于 1 个包
 
 <details><summary>包清单</summary>
 
@@ -9186,7 +9150,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### 53. 适用于 1 个包
+### 52. 适用于 1 个包
 
 <details><summary>包清单</summary>
 
@@ -9426,7 +9390,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### 54. 适用于 1 个包
+### 53. 适用于 1 个包
 
 <details><summary>包清单</summary>
 
@@ -9666,7 +9630,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### 55. 适用于 4 个包
+### 54. 适用于 4 个包
 
 <details><summary>包清单</summary>
 
@@ -10053,7 +10017,7 @@ Exhibit B - "Incompatible With Secondary Licenses" Notice
   defined by the Mozilla Public License, v. 2.0.
 ```
 
-### 56. 适用于 2 个包
+### 55. 适用于 2 个包
 
 <details><summary>包清单</summary>
 
@@ -10274,7 +10238,7 @@ The above copyright notice and this permission notice shall be included in all c
 THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
-### 57. 适用于 1 个包
+### 56. 适用于 1 个包
 
 <details><summary>包清单</summary>
 
@@ -10514,7 +10478,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### 58. 适用于 3 个包
+### 57. 适用于 3 个包
 
 <details><summary>包清单</summary>
 
@@ -10548,7 +10512,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### 59. 适用于 2 个包
+### 58. 适用于 2 个包
 
 <details><summary>包清单</summary>
 
@@ -10783,7 +10747,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### 60. 适用于 1 个包
+### 59. 适用于 1 个包
 
 <details><summary>包清单</summary>
 
@@ -11017,7 +10981,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### 61. 适用于 2 个包
+### 60. 适用于 2 个包
 
 <details><summary>包清单</summary>
 
@@ -11050,7 +11014,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### 62. 适用于 1 个包
+### 61. 适用于 1 个包
 
 <details><summary>包清单</summary>
 
@@ -11291,7 +11255,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### 63. 适用于 2 个包
+### 62. 适用于 2 个包
 
 <details><summary>包清单</summary>
 
@@ -11532,7 +11496,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### 64. 适用于 3 个包
+### 63. 适用于 3 个包
 
 <details><summary>包清单</summary>
 
@@ -11741,7 +11705,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### 65. 适用于 2 个包
+### 64. 适用于 2 个包
 
 <details><summary>包清单</summary>
 
@@ -11780,7 +11744,7 @@ derived from the "nipper" project (https://github.com/importcjj/nipper),
 developed by Chen Jiaju, licensed under the MIT License and the Apache License 2.0 (dual licensed).
 ```
 
-### 66. 适用于 1 个包
+### 65. 适用于 1 个包
 
 <details><summary>包清单</summary>
 
@@ -12046,7 +12010,7 @@ have been licensed under extremely permissive terms.
 ------------------------------------------------------------------------------
 ```
 
-### 67. 适用于 1 个包
+### 66. 适用于 1 个包
 
 <details><summary>包清单</summary>
 
@@ -12178,7 +12142,7 @@ express Statement of Purpose.
     this CC0 or use of the Work.
 ```
 
-### 68. 适用于 4 个包
+### 67. 适用于 4 个包
 
 <details><summary>包清单</summary>
 
@@ -12421,7 +12385,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### 69. 适用于 1 个包
+### 68. 适用于 1 个包
 
 <details><summary>包清单</summary>
 
@@ -12657,7 +12621,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### 70. 适用于 1 个包
+### 69. 适用于 1 个包
 
 <details><summary>包清单</summary>
 
@@ -12926,7 +12890,7 @@ OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 ```
 
-### 71. 适用于 1 个包
+### 70. 适用于 1 个包
 
 <details><summary>包清单</summary>
 
@@ -13033,7 +12997,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### 72. 适用于 1 个包
+### 71. 适用于 1 个包
 
 <details><summary>包清单</summary>
 
@@ -13140,7 +13104,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### 73. 适用于 1 个包
+### 72. 适用于 1 个包
 
 <details><summary>包清单</summary>
 
@@ -13380,7 +13344,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### 74. 适用于 1 个包
+### 73. 适用于 1 个包
 
 <details><summary>包清单</summary>
 
@@ -13620,7 +13584,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### 75. 适用于 2 个包
+### 74. 适用于 2 个包
 
 <details><summary>包清单</summary>
 
@@ -13836,7 +13800,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### 76. 适用于 1 个包
+### 75. 适用于 1 个包
 
 <details><summary>包清单</summary>
 
@@ -14047,7 +14011,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### 77. 适用于 1 个包
+### 76. 适用于 1 个包
 
 <details><summary>包清单</summary>
 
@@ -14287,7 +14251,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### 78. 适用于 1 个包
+### 77. 适用于 1 个包
 
 <details><summary>包清单</summary>
 
@@ -14527,7 +14491,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### 79. 适用于 1 个包
+### 78. 适用于 1 个包
 
 <details><summary>包清单</summary>
 
@@ -14557,7 +14521,7 @@ the following restrictions:
 3. This notice may not be removed or altered from any source distribution.
 ```
 
-### 80. 适用于 3 个包
+### 79. 适用于 3 个包
 
 <details><summary>包清单</summary>
 
@@ -14793,7 +14757,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### 81. 适用于 1 个包
+### 80. 适用于 1 个包
 
 <details><summary>包清单</summary>
 
@@ -15033,7 +14997,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### 82. 适用于 9 个包
+### 81. 适用于 9 个包
 
 <details><summary>包清单</summary>
 
@@ -15283,7 +15247,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### 83. 适用于 1 个包
+### 82. 适用于 1 个包
 
 <details><summary>包清单</summary>
 
@@ -15315,7 +15279,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### 84. 适用于 3 个包
+### 83. 适用于 3 个包
 
 <details><summary>包清单</summary>
 
@@ -15529,7 +15493,7 @@ See the License for the specific language governing permissions and
 limitations under the License.
 ```
 
-### 85. 适用于 1 个包
+### 84. 适用于 1 个包
 
 <details><summary>包清单</summary>
 
@@ -15770,7 +15734,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### 86. 适用于 1 个包
+### 85. 适用于 1 个包
 
 <details><summary>包清单</summary>
 
@@ -16011,7 +15975,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### 87. 适用于 1 个包
+### 86. 适用于 1 个包
 
 <details><summary>包清单</summary>
 
@@ -16252,7 +16216,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### 88. 适用于 2 个包
+### 87. 适用于 2 个包
 
 <details><summary>包清单</summary>
 
@@ -16289,7 +16253,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### 89. 适用于 2 个包
+### 88. 适用于 2 个包
 
 <details><summary>包清单</summary>
 
@@ -16530,7 +16494,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### 90. 适用于 3 个包
+### 89. 适用于 3 个包
 
 <details><summary>包清单</summary>
 
@@ -16772,7 +16736,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### 91. 适用于 1 个包
+### 90. 适用于 1 个包
 
 <details><summary>包清单</summary>
 
@@ -17007,7 +16971,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### 92. 适用于 6 个包
+### 91. 适用于 6 个包
 
 <details><summary>包清单</summary>
 
@@ -17252,7 +17216,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### 93. 适用于 1 个包
+### 92. 适用于 1 个包
 
 <details><summary>包清单</summary>
 
@@ -17492,7 +17456,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### 94. 适用于 2 个包
+### 93. 适用于 2 个包
 
 <details><summary>包清单</summary>
 
@@ -17529,7 +17493,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### 95. 适用于 1 个包
+### 94. 适用于 1 个包
 
 <details><summary>包清单</summary>
 
@@ -17763,7 +17727,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 ```
 
-### 96. 适用于 1 个包
+### 95. 适用于 1 个包
 
 <details><summary>包清单</summary>
 
@@ -17997,7 +17961,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 ```
 
-### 97. 适用于 1 个包
+### 96. 适用于 1 个包
 
 <details><summary>包清单</summary>
 
@@ -18237,7 +18201,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### 98. 适用于 1 个包
+### 97. 适用于 1 个包
 
 <details><summary>包清单</summary>
 
@@ -18267,7 +18231,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 ```
 
-### 99. 适用于 2 个包
+### 98. 适用于 2 个包
 
 <details><summary>包清单</summary>
 
@@ -18526,7 +18490,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### 100. 适用于 1 个包
+### 99. 适用于 1 个包
 
 <details><summary>包清单</summary>
 
@@ -18762,7 +18726,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### 101. 适用于 1 个包
+### 100. 适用于 1 个包
 
 <details><summary>包清单</summary>
 
@@ -18792,7 +18756,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 ```
 
-### 102. 适用于 2 个包
+### 101. 适用于 2 个包
 
 <details><summary>包清单</summary>
 
@@ -19033,7 +18997,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### 103. 适用于 1 个包
+### 102. 适用于 1 个包
 
 <details><summary>包清单</summary>
 
@@ -19065,7 +19029,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### 104. 适用于 18 个包
+### 103. 适用于 18 个包
 
 <details><summary>包清单</summary>
 
@@ -19139,7 +19103,7 @@ Portions of ICU4X may have been adapted from ICU4C and/or ICU4J.
 ICU 1.8.1 to ICU 57.1 © 1995-2016 International Business Machines Corporation and others.
 ```
 
-### 105. 适用于 1 个包
+### 104. 适用于 1 个包
 
 <details><summary>包清单</summary>
 
@@ -19169,7 +19133,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### 106. 适用于 3 个包
+### 105. 适用于 3 个包
 
 <details><summary>包清单</summary>
 
@@ -19411,7 +19375,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### 107. 适用于 1 个包
+### 106. 适用于 1 个包
 
 <details><summary>包清单</summary>
 
@@ -19651,7 +19615,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### 108. 适用于 2 个包
+### 107. 适用于 2 个包
 
 <details><summary>包清单</summary>
 
@@ -19892,7 +19856,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### 109. 适用于 1 个包
+### 108. 适用于 1 个包
 
 <details><summary>包清单</summary>
 
@@ -19924,7 +19888,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### 110. 适用于 1 个包
+### 109. 适用于 1 个包
 
 <details><summary>包清单</summary>
 
@@ -20165,7 +20129,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### 111. 适用于 1 个包
+### 110. 适用于 1 个包
 
 <details><summary>包清单</summary>
 
@@ -20387,7 +20351,7 @@ The above copyright notice and this permission notice shall be included in all c
 THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
-### 112. 适用于 2 个包
+### 111. 适用于 2 个包
 
 <details><summary>包清单</summary>
 
@@ -20420,7 +20384,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### 113. 适用于 1 个包
+### 112. 适用于 1 个包
 
 <details><summary>包清单</summary>
 
@@ -20453,7 +20417,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### 114. 适用于 3 个包
+### 113. 适用于 3 个包
 
 <details><summary>包清单</summary>
 
@@ -20487,7 +20451,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### 115. 适用于 1 个包
+### 114. 适用于 1 个包
 
 <details><summary>包清单</summary>
 
@@ -20723,7 +20687,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### 116. 适用于 2 个包
+### 115. 适用于 2 个包
 
 <details><summary>包清单</summary>
 
@@ -20958,7 +20922,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### 117. 适用于 1 个包
+### 116. 适用于 1 个包
 
 <details><summary>包清单</summary>
 
@@ -21194,7 +21158,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### 118. 适用于 1 个包
+### 117. 适用于 1 个包
 
 <details><summary>包清单</summary>
 
@@ -21430,7 +21394,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### 119. 适用于 1 个包
+### 118. 适用于 1 个包
 
 <details><summary>包清单</summary>
 
@@ -21664,7 +21628,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 ```
 
-### 120. 适用于 1 个包
+### 119. 适用于 1 个包
 
 <details><summary>包清单</summary>
 
@@ -21901,7 +21865,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### 121. 适用于 1 个包
+### 120. 适用于 1 个包
 
 <details><summary>包清单</summary>
 
@@ -22116,7 +22080,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### 122. 适用于 1 个包
+### 121. 适用于 1 个包
 
 <details><summary>包清单</summary>
 
@@ -22139,7 +22103,7 @@ NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF OR IN CONNECTION WITH THE US
 THIS SOFTWARE.
 ```
 
-### 123. 适用于 1 个包
+### 122. 适用于 1 个包
 
 <details><summary>包清单</summary>
 
@@ -22171,7 +22135,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### 124. 适用于 5 个包
+### 123. 适用于 5 个包
 
 <details><summary>包清单</summary>
 
@@ -22634,7 +22598,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### 125. 适用于 3 个包
+### 124. 适用于 3 个包
 
 <details><summary>包清单</summary>
 
@@ -22876,7 +22840,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### 126. 适用于 1 个包
+### 125. 适用于 1 个包
 
 <details><summary>包清单</summary>
 
@@ -22908,7 +22872,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### 127. 适用于 1 个包
+### 126. 适用于 1 个包
 
 <details><summary>包清单</summary>
 
@@ -22938,7 +22902,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### 128. 适用于 1 个包
+### 127. 适用于 1 个包
 
 <details><summary>包清单</summary>
 
@@ -23172,7 +23136,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 ```
 
-### 129. 适用于 1 个包
+### 128. 适用于 1 个包
 
 <details><summary>包清单</summary>
 
@@ -23431,7 +23395,7 @@ Permission is granted to anyone to use this software for any purpose, including 
 3. This notice may not be removed or altered from any source distribution.
 ```
 
-### 130. 适用于 1 个包
+### 129. 适用于 1 个包
 
 <details><summary>包清单</summary>
 
@@ -23461,7 +23425,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 ```
 
-### 131. 适用于 2 个包
+### 130. 适用于 2 个包
 
 <details><summary>包清单</summary>
 
@@ -23703,7 +23667,7 @@ OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 ```
 
-### 132. 适用于 1 个包
+### 131. 适用于 1 个包
 
 <details><summary>包清单</summary>
 
@@ -23961,7 +23925,7 @@ PackageDownloadLocation: git+ssh://github.com/tauri-apps/muda.git
 Creator: Person: Daniel Thompson-Yvetot
 ```
 
-### 133. 适用于 1 个包
+### 132. 适用于 1 个包
 
 <details><summary>包清单</summary>
 
@@ -23997,7 +23961,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### 134. 适用于 1 个包
+### 133. 适用于 1 个包
 
 <details><summary>包清单</summary>
 
@@ -24029,7 +23993,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 ```
 
-### 135. 适用于 1 个包
+### 134. 适用于 1 个包
 
 <details><summary>包清单</summary>
 
@@ -24265,7 +24229,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### 136. 适用于 2 个包
+### 135. 适用于 2 个包
 
 <details><summary>包清单</summary>
 
@@ -24509,7 +24473,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### 137. 适用于 1 个包
+### 136. 适用于 1 个包
 
 <details><summary>包清单</summary>
 
@@ -24718,7 +24682,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### 138. 适用于 1 个包
+### 137. 适用于 1 个包
 
 <details><summary>包清单</summary>
 
@@ -24754,7 +24718,7 @@ FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
 OTHER DEALINGS IN THE SOFTWARE.
 ```
 
-### 139. 适用于 1 个包
+### 138. 适用于 1 个包
 
 <details><summary>包清单</summary>
 
@@ -24988,7 +24952,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### 140. 适用于 1 个包
+### 139. 适用于 1 个包
 
 <details><summary>包清单</summary>
 
@@ -25372,7 +25336,7 @@ Exhibit B - "Incompatible With Secondary Licenses" Notice
   defined by the Mozilla Public License, v. 2.0.
 ```
 
-### 141. 适用于 1 个包
+### 140. 适用于 1 个包
 
 <details><summary>包清单</summary>
 
@@ -25404,7 +25368,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### 142. 适用于 2 个包
+### 141. 适用于 2 个包
 
 <details><summary>包清单</summary>
 
@@ -25435,7 +25399,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 ```
 
-### 143. 适用于 1 个包
+### 142. 适用于 1 个包
 
 <details><summary>包清单</summary>
 
@@ -25685,7 +25649,7 @@ option. All files in the project carrying such notice may not be
 copied, modified, or distributed except according to those terms.
 ```
 
-### 144. 适用于 1 个包
+### 143. 适用于 1 个包
 
 <details><summary>包清单</summary>
 
@@ -25926,7 +25890,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### 145. 适用于 8 个包
+### 144. 适用于 8 个包
 
 <details><summary>包清单</summary>
 
@@ -25964,7 +25928,7 @@ IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
 CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
-### 146. 适用于 3 个包
+### 145. 适用于 3 个包
 
 <details><summary>包清单</summary>
 
@@ -26179,7 +26143,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### 147. 适用于 1 个包
+### 146. 适用于 1 个包
 
 <details><summary>包清单</summary>
 
@@ -26209,7 +26173,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### 148. 适用于 1 个包
+### 147. 适用于 1 个包
 
 <details><summary>包清单</summary>
 
@@ -26449,7 +26413,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### 149. 适用于 1 个包
+### 148. 适用于 1 个包
 
 <details><summary>包清单</summary>
 
@@ -26683,7 +26647,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### 150. 适用于 1 个包
+### 149. 适用于 1 个包
 
 <details><summary>包清单</summary>
 
@@ -26715,7 +26679,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### 151. 适用于 2 个包
+### 150. 适用于 2 个包
 
 <details><summary>包清单</summary>
 
@@ -26952,7 +26916,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### 152. 适用于 1 个包
+### 151. 适用于 1 个包
 
 <details><summary>包清单</summary>
 
@@ -26986,7 +26950,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 ```
 
-### 153. 适用于 1 个包
+### 152. 适用于 1 个包
 
 <details><summary>包清单</summary>
 
@@ -27202,7 +27166,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### 154. 适用于 1 个包
+### 153. 适用于 1 个包
 
 <details><summary>包清单</summary>
 
@@ -27428,7 +27392,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### 155. 适用于 1 个包
+### 154. 适用于 1 个包
 
 <details><summary>包清单</summary>
 
@@ -27653,7 +27617,7 @@ Permission is granted to anyone to use this software for any purpose, including 
 3. This notice may not be removed or altered from any source distribution.
 ```
 
-### 156. 适用于 1 个包
+### 155. 适用于 1 个包
 
 <details><summary>包清单</summary>
 
@@ -27686,7 +27650,7 @@ OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION
 WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
-### 157. 适用于 1 个包
+### 156. 适用于 1 个包
 
 <details><summary>包清单</summary>
 
@@ -27718,7 +27682,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### 158. 适用于 1 个包
+### 157. 适用于 1 个包
 
 <details><summary>包清单</summary>
 
@@ -27952,7 +27916,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 ```
 
-### 159. 适用于 1 个包
+### 158. 适用于 1 个包
 
 <details><summary>包清单</summary>
 
@@ -27984,7 +27948,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### 160. 适用于 1 个包
+### 159. 适用于 1 个包
 
 <details><summary>包清单</summary>
 
@@ -28294,7 +28258,7 @@ OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF OR IN
 CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 ```
 
-### 161. 适用于 1 个包
+### 160. 适用于 1 个包
 
 <details><summary>包清单</summary>
 
@@ -28564,7 +28528,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### 162. 适用于 1 个包
+### 161. 适用于 1 个包
 
 <details><summary>包清单</summary>
 
@@ -28804,7 +28768,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### 163. 适用于 1 个包
+### 162. 适用于 1 个包
 
 <details><summary>包清单</summary>
 
@@ -29040,7 +29004,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### 164. 适用于 1 个包
+### 163. 适用于 1 个包
 
 <details><summary>包清单</summary>
 
@@ -29070,7 +29034,7 @@ The files under third-party/chromium are licensed as described in
 third-party/chromium/LICENSE.
 ```
 
-### 165. 适用于 1 个包
+### 164. 适用于 1 个包
 
 <details><summary>包清单</summary>
 
@@ -29283,7 +29247,7 @@ ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### 166. 适用于 1 个包
+### 165. 适用于 1 个包
 
 <details><summary>包清单</summary>
 
@@ -29524,7 +29488,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### 167. 适用于 2 个包
+### 166. 适用于 2 个包
 
 <details><summary>包清单</summary>
 
@@ -29590,7 +29554,7 @@ OTHER DEALINGS IN THE SOFTWARE.
 For more information, please refer to <http://unlicense.org/>
 ```
 
-### 168. 适用于 1 个包
+### 167. 适用于 1 个包
 
 <details><summary>包清单</summary>
 
@@ -29608,7 +29572,7 @@ The above copyright notice and this permission notice shall be included in all c
 THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
-### 169. 适用于 4 个包
+### 168. 适用于 4 个包
 
 <details><summary>包清单</summary>
 
@@ -29643,7 +29607,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### 170. 适用于 1 个包
+### 169. 适用于 1 个包
 
 <details><summary>包清单</summary>
 
@@ -29883,7 +29847,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### 171. 适用于 1 个包
+### 170. 适用于 1 个包
 
 <details><summary>包清单</summary>
 
@@ -30123,7 +30087,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### 172. 适用于 2 个包
+### 171. 适用于 2 个包
 
 <details><summary>包清单</summary>
 
@@ -30359,7 +30323,7 @@ IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
 CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
-### 173. 适用于 9 个包
+### 172. 适用于 9 个包
 
 <details><summary>包清单</summary>
 
@@ -30601,7 +30565,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### 174. 适用于 2 个包
+### 173. 适用于 2 个包
 
 <details><summary>包清单</summary>
 
@@ -30838,7 +30802,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### 175. 适用于 2 个包
+### 174. 适用于 2 个包
 
 <details><summary>包清单</summary>
 
@@ -31082,7 +31046,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### 176. 适用于 1 个包
+### 175. 适用于 1 个包
 
 <details><summary>包清单</summary>
 
@@ -31324,7 +31288,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### 177. 适用于 1 个包
+### 176. 适用于 1 个包
 
 <details><summary>包清单</summary>
 
@@ -31564,7 +31528,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### 178. 适用于 1 个包
+### 177. 适用于 1 个包
 
 <details><summary>包清单</summary>
 
@@ -31596,7 +31560,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### 179. 适用于 1 个包
+### 178. 适用于 1 个包
 
 <details><summary>包清单</summary>
 
@@ -31805,7 +31769,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### 180. 适用于 1 个包
+### 179. 适用于 1 个包
 
 <details><summary>包清单</summary>
 
@@ -31823,7 +31787,7 @@ http://www.apache.org/licenses/LICENSE-2.0> or the MIT license
 option.
 ```
 
-### 181. 适用于 1 个包
+### 180. 适用于 1 个包
 
 <details><summary>包清单</summary>
 
@@ -31859,7 +31823,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### 182. 适用于 1 个包
+### 181. 适用于 1 个包
 
 <details><summary>包清单</summary>
 
@@ -32099,7 +32063,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### 183. 适用于 1 个包
+### 182. 适用于 1 个包
 
 <details><summary>包清单</summary>
 
@@ -32131,7 +32095,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### 184. 适用于 1 个包
+### 183. 适用于 1 个包
 
 <details><summary>包清单</summary>
 
@@ -32365,7 +32329,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### 185. 适用于 1 个包
+### 184. 适用于 1 个包
 
 <details><summary>包清单</summary>
 
@@ -32605,7 +32569,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### 186. 适用于 1 个包
+### 185. 适用于 1 个包
 
 <details><summary>包清单</summary>
 
@@ -32639,7 +32603,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### 187. 适用于 1 个包
+### 186. 适用于 1 个包
 
 <details><summary>包清单</summary>
 
@@ -32679,7 +32643,7 @@ NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS
 SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 ```
 
-### 188. 适用于 1 个包
+### 187. 适用于 1 个包
 
 <details><summary>包清单</summary>
 
@@ -32913,7 +32877,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### 189. 适用于 1 个包
+### 188. 适用于 1 个包
 
 <details><summary>包清单</summary>
 
@@ -33100,7 +33064,7 @@ Apache License
    END OF TERMS AND CONDITIONS
 ```
 
-### 190. 适用于 1 个包
+### 189. 适用于 1 个包
 
 <details><summary>包清单</summary>
 
@@ -33118,7 +33082,7 @@ The above copyright notice and this permission notice shall be included in all c
 THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
-### 191. 适用于 1 个包
+### 190. 适用于 1 个包
 
 <details><summary>包清单</summary>
 
@@ -33354,7 +33318,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### 192. 适用于 1 个包
+### 191. 适用于 1 个包
 
 <details><summary>包清单</summary>
 
@@ -33587,7 +33551,7 @@ PackageDownloadLocation: git+ssh://github.com/tauri-apps/tao.git
 Creator: Person: Daniel Thompson-Yvetot
 ```
 
-### 193. 适用于 1 个包
+### 192. 适用于 1 个包
 
 <details><summary>包清单</summary>
 
@@ -33845,7 +33809,7 @@ PackageDownloadLocation: git+ssh://github.com/tauri-apps/tao.git
 Creator: Person: Daniel Thompson-Yvetot
 ```
 
-### 194. 适用于 9 个包
+### 193. 适用于 9 个包
 
 <details><summary>包清单</summary>
 
@@ -34087,7 +34051,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### 195. 适用于 1 个包
+### 194. 适用于 1 个包
 
 <details><summary>包清单</summary>
 
@@ -34321,7 +34285,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### 196. 适用于 1 个包
+### 195. 适用于 1 个包
 
 <details><summary>包清单</summary>
 
@@ -34554,7 +34518,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### 197. 适用于 1 个包
+### 196. 适用于 1 个包
 
 <details><summary>包清单</summary>
 
@@ -34794,7 +34758,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### 198. 适用于 1 个包
+### 197. 适用于 1 个包
 
 <details><summary>包清单</summary>
 
@@ -35034,7 +34998,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### 199. 适用于 3 个包
+### 198. 适用于 3 个包
 
 <details><summary>包清单</summary>
 
@@ -35245,7 +35209,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### 200. 适用于 1 个包
+### 199. 适用于 1 个包
 
 <details><summary>包清单</summary>
 
@@ -35479,7 +35443,7 @@ Permission is granted to anyone to use this software for any purpose, including 
 3. This notice may not be removed or altered from any source distribution.
 ```
 
-### 201. 适用于 1 个包
+### 200. 适用于 1 个包
 
 <details><summary>包清单</summary>
 
@@ -35737,7 +35701,7 @@ freely, subject to the following restrictions:
 3. This notice may not be removed or altered from any source distribution.
 ```
 
-### 202. 适用于 3 个包
+### 201. 适用于 3 个包
 
 <details><summary>包清单</summary>
 
@@ -35771,7 +35735,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### 203. 适用于 1 个包
+### 202. 适用于 1 个包
 
 <details><summary>包清单</summary>
 
@@ -36014,7 +35978,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### 204. 适用于 1 个包
+### 203. 适用于 1 个包
 
 <details><summary>包清单</summary>
 
@@ -36047,7 +36011,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### 205. 适用于 1 个包
+### 204. 适用于 1 个包
 
 <details><summary>包清单</summary>
 
@@ -36287,7 +36251,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### 206. 适用于 1 个包
+### 205. 适用于 1 个包
 
 <details><summary>包清单</summary>
 
@@ -36317,7 +36281,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 ```
 
-### 207. 适用于 3 个包
+### 206. 适用于 3 个包
 
 <details><summary>包清单</summary>
 
@@ -36355,7 +36319,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### 208. 适用于 1 个包
+### 207. 适用于 1 个包
 
 <details><summary>包清单</summary>
 
@@ -36391,7 +36355,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### 209. 适用于 3 个包
+### 208. 适用于 3 个包
 
 <details><summary>包清单</summary>
 
@@ -36429,7 +36393,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### 210. 适用于 1 个包
+### 209. 适用于 1 个包
 
 <details><summary>包清单</summary>
 
@@ -36687,7 +36651,7 @@ PackageDownloadLocation: git+ssh://github.com/tauri-apps/tray-icon.git
 Creator: Person: Daniel Thompson-Yvetot
 ```
 
-### 211. 适用于 1 个包
+### 210. 适用于 1 个包
 
 <details><summary>包清单</summary>
 
@@ -36718,7 +36682,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 ```
 
-### 212. 适用于 1 个包
+### 211. 适用于 1 个包
 
 <details><summary>包清单</summary>
 
@@ -36958,7 +36922,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### 213. 适用于 1 个包
+### 212. 适用于 1 个包
 
 <details><summary>包清单</summary>
 
@@ -36990,7 +36954,7 @@ MIT License
     SOFTWARE
 ```
 
-### 214. 适用于 1 个包
+### 213. 适用于 1 个包
 
 <details><summary>包清单</summary>
 
@@ -37245,7 +37209,7 @@ dealings in these Data Files or Software without prior written
 authorization of the copyright holder.
 ```
 
-### 215. 适用于 1 个包
+### 214. 适用于 1 个包
 
 <details><summary>包清单</summary>
 
@@ -37269,7 +37233,7 @@ authorization of the copyright holder.
 // OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 ```
 
-### 216. 适用于 1 个包
+### 215. 适用于 1 个包
 
 <details><summary>包清单</summary>
 
@@ -37301,7 +37265,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### 217. 适用于 1 个包
+### 216. 适用于 1 个包
 
 <details><summary>包清单</summary>
 
@@ -37541,7 +37505,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### 218. 适用于 1 个包
+### 217. 适用于 1 个包
 
 <details><summary>包清单</summary>
 
@@ -37782,7 +37746,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### 219. 适用于 1 个包
+### 218. 适用于 1 个包
 
 <details><summary>包清单</summary>
 
@@ -37812,7 +37776,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 ```
 
-### 220. 适用于 1 个包
+### 219. 适用于 1 个包
 
 <details><summary>包清单</summary>
 
@@ -38048,7 +38012,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### 221. 适用于 1 个包
+### 220. 适用于 1 个包
 
 <details><summary>包清单</summary>
 
@@ -38079,7 +38043,7 @@ IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
 CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
-### 222. 适用于 1 个包
+### 221. 适用于 1 个包
 
 <details><summary>包清单</summary>
 
@@ -38108,7 +38072,7 @@ IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
 CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
-### 223. 适用于 1 个包
+### 222. 适用于 1 个包
 
 <details><summary>包清单</summary>
 
@@ -38180,7 +38144,7 @@ of Data, including for example machine learning models and models'
 insights.
 ```
 
-### 224. 适用于 1 个包
+### 223. 适用于 1 个包
 
 <details><summary>包清单</summary>
 
@@ -38414,7 +38378,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### 225. 适用于 1 个包
+### 224. 适用于 1 个包
 
 <details><summary>包清单</summary>
 
@@ -38672,7 +38636,7 @@ PackageDownloadLocation: git+ssh://github.com/tauri-apps/window-vibrancy.git
 Creator: Person: Daniel Thompson-Yvetot
 ```
 
-### 226. 适用于 52 个包
+### 225. 适用于 52 个包
 
 <details><summary>包清单</summary>
 
@@ -38959,7 +38923,7 @@ MIT License
     SOFTWARE
 ```
 
-### 227. 适用于 2 个包
+### 226. 适用于 2 个包
 
 <details><summary>包清单</summary>
 
@@ -38989,7 +38953,7 @@ OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION
 WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
-### 228. 适用于 1 个包
+### 227. 适用于 1 个包
 
 <details><summary>包清单</summary>
 
@@ -39202,7 +39166,7 @@ Apache License
    limitations under the License.
 ```
 
-### 229. 适用于 1 个包
+### 228. 适用于 1 个包
 
 <details><summary>包清单</summary>
 
@@ -39415,7 +39379,7 @@ Apache License
    limitations under the License.
 ```
 
-### 230. 适用于 2 个包
+### 229. 适用于 2 个包
 
 <details><summary>包清单</summary>
 
@@ -39628,7 +39592,7 @@ Apache License
    limitations under the License.
 ```
 
-### 231. 适用于 1 个包
+### 230. 适用于 1 个包
 
 <details><summary>包清单</summary>
 
@@ -39887,7 +39851,7 @@ PackageDownloadLocation: git+ssh://github.com/tauri-apps/wry.git
 Creator: Person: Daniel Thompson-Yvetot
 ```
 
-### 232. 适用于 5 个包
+### 231. 适用于 5 个包
 
 <details><summary>包清单</summary>
 
@@ -39927,7 +39891,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### 233. 适用于 1 个包
+### 232. 适用于 1 个包
 
 <details><summary>包清单</summary>
 
@@ -40167,7 +40131,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### 234. 适用于 1 个包
+### 233. 适用于 1 个包
 
 <details><summary>包清单</summary>
 
@@ -40186,7 +40150,7 @@ The above copyright notice and this permission notice shall be included in all c
 THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
-### 235. 适用于 1 个包
+### 234. 适用于 1 个包
 
 <details><summary>包清单</summary>
 
@@ -40388,7 +40352,7 @@ The above copyright notice and this permission notice shall be included in all c
 THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
-### 236. 适用于 1 个包
+### 235. 适用于 1 个包
 
 <details><summary>包清单</summary>
 
@@ -40625,7 +40589,7 @@ The above copyright notice and this permission notice shall be included in all c
 THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
-### 237. 适用于 1 个包
+### 236. 适用于 1 个包
 
 <details><summary>包清单</summary>
 

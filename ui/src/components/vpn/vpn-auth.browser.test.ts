@@ -74,7 +74,7 @@ it('mobile credentials and OTP preserve identity, reset secrets and ignore repla
   expect(await page.evaluate('window.__vpn.stack()[0].serverId')).toBe('b');
   await page.evaluate(`window.__vpn.status('openvpn', 'b', undefined)`);
   await page.waitForFunction('window.__vpn.stack().length === 0'); await page.close();
-});
+}, 30000); // First page load compiles the fixture graph cold; under full-suite load that exceeds 5s.
 
 it('mobile OpenConnect form choices and browser payload use shared commands; errors remain generic', async () => {
   const page = await browser.newPage(); await page.goto(origin + '/__vpn'); await page.waitForFunction('window.__vpn?.open');

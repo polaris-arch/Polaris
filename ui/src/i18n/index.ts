@@ -22,6 +22,15 @@ import {
   resolveEffectiveLanguage,
 } from '../domain/language';
 
+// i18next 27 把这两项类型默认改为 true / false：前者让 TFunction 不再能赋给全仓的窄 `t` 签名，
+// 后者须与下面 init 的 `returnEmptyString` 一致。按官方迁移说明保留 v26 的类型行为。
+declare module 'i18next' {
+  interface CustomTypeOptions {
+    strictInterpolationChecks: false;
+    returnEmptyString: true;
+  }
+}
+
 type TranslationTree = Record<string, unknown>;
 type LocaleModule = { default: TranslationTree };
 
@@ -111,6 +120,8 @@ async function initializeI18n(): Promise<void> {
     resources,
     lng: effectiveLanguage,
     fallbackLng: 'en-US',
+    // i18next 27 起空串默认按缺失回退；en-US 的 `nodes.selectedPrefix` 刻意为空，须原样渲染空串。
+    returnEmptyString: true,
     interpolation: {
       escapeValue: false,
     },
