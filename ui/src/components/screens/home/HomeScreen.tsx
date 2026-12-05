@@ -131,6 +131,8 @@ const UNLOCK_SVCS: UnlockSvcMeta[] = UNLOCK_SVC_META.filter((s) =>
  * 此前全链路死数据：类型有、后端填、渲染端零读。它回答的问题与状态点不同：状态说「能不能用」，
  * region 说「它把你当哪国用户」——同为 `ok`，US 与 JP 对用户的意义完全不同（能不能看到目标片库）。
  * 故并入 hover 文案，不另占版面。 */
+const UNLOCK_REASON_STATUSES: ReadonlySet<UnlockStatus> = new Set<UnlockStatus>(['blocked', 'restricted', 'timeout']);
+
 function UnlockBadge({
   svc,
   status,
@@ -151,11 +153,13 @@ function UnlockBadge({
   // svc.name 是品牌名、region 是国家码，两者**刻意不翻**；只有 status 是给人读的。
   // 键集完整性由 `unlock-status-i18n.test.ts` 守（新增状态值而没同步五语种 → 红）。
   const statusText = t(`home.unlockStatus.${status}`);
+  // 三种未解锁结论各补一句原因（被拦截 / 地区不支持 / 未知），其余状态不加。
+  const reason = UNLOCK_REASON_STATUSES.has(status) ? ` · ${t(`home.unlockStatusReason.${status}`)}` : '';
   return (
     <span
       className={`ub ${status}`}
-      aria-label={`${svc.name}: ${statusText}${suffix}${hint}`}
-      data-tip={`${svc.name} · ${statusText}${suffix}${hint}`}
+      aria-label={`${svc.name}: ${statusText}${suffix}${reason}${hint}`}
+      data-tip={`${svc.name} · ${statusText}${suffix}${reason}${hint}`}
     >
       <span className="dot" />
       {icon ? <span className="ub-ico">{icon}</span> : svc.name}

@@ -622,9 +622,14 @@
       "checking": "偵測中",
       "ok": "已解鎖",
       "partial": "部分解鎖",
-      "blocked": "受限",
-      "restricted": "區域受限",
-      "timeout": "逾時"
+      "blocked": "地區不支援",
+      "restricted": "被攔截",
+      "timeout": "未知"
+    },
+    "unlockStatusReason": {
+      "blocked": "目前出口所在地區不在該服務的支援範圍內",
+      "restricted": "偵測請求被該服務的風控或防火牆攔截，通常與出口 IP 有關",
+      "timeout": "沒有得到可判斷的結果，可能是網路逾時或服務頁面有變化"
     },
     "pendingResetShortConfirm": "放棄草稿？",
     "pendingResetDone": "已放棄未儲存變更",

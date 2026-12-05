@@ -622,9 +622,14 @@
       "checking": "Checking",
       "ok": "Unlocked",
       "partial": "Partially unlocked",
-      "blocked": "Blocked",
-      "restricted": "Region restricted",
-      "timeout": "Timed out"
+      "blocked": "Not available in region",
+      "restricted": "Intercepted",
+      "timeout": "Unknown"
+    },
+    "unlockStatusReason": {
+      "blocked": "This exit's region is not supported by the service",
+      "restricted": "The service's anti-bot or firewall intercepted the check, usually because of the exit IP",
+      "timeout": "No conclusive result: the network may have timed out or the service page changed"
     },
     "pendingResetShortConfirm": "Discard drafts?",
     "pendingResetDone": "Unsaved changes discarded",

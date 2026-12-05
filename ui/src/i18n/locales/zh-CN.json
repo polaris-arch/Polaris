@@ -622,9 +622,14 @@
       "checking": "检测中",
       "ok": "已解锁",
       "partial": "部分解锁",
-      "blocked": "受限",
-      "restricted": "区域受限",
-      "timeout": "超时"
+      "blocked": "地区不支持",
+      "restricted": "被拦截",
+      "timeout": "未知"
+    },
+    "unlockStatusReason": {
+      "blocked": "当前出口所在地区不在该服务的支持范围内",
+      "restricted": "检测请求被该服务的风控或防火墙拦截，通常与出口 IP 有关",
+      "timeout": "没有得到可判断的结果，可能是网络超时或服务页面有变化"
     },
     "pendingResetShortConfirm": "放弃草稿？",
     "pendingResetDone": "已放弃未保存改动",

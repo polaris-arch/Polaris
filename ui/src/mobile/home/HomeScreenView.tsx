@@ -1068,8 +1068,8 @@ export function HomeScreenView(props: HomeScreenViewProps): ReactElement {
                检测在飞时也不拼（那是上一轮的结论，配在「检测中」旁边会被读成本轮已测出）。
              · 上次探测时间：卡级 `unlockCheckedLabel` —— 七个服务是**同一次** `detect_all` 批量
                探测出来的（`crates/unlock`），故卡级时间就是每个服务的上次探测时间，不是近似。
-             · 失败原因：状态本身。契约 `UnlockResult` 只有 `status | region` 两个字段，
-               没有第三个「原因」字段；七态各自的含义就是这里能说的全部。
+             · 失败原因：契约 `UnlockResult` 只有 `status | region`，没有逐次的原因字段；
+               三种未解锁结论（被拦截 / 地区不支持 / 未知）各配一句固定说明。
           */}
           {detail !== null && (
             <UnlockDetailSheet title={detail.name} closeLabel={t('common.close')} onClose={props.onCloseUnlockDetail}>
@@ -1081,6 +1081,9 @@ export function HomeScreenView(props: HomeScreenViewProps): ReactElement {
                     ? ''
                     : ` · ${detail.result.region.toUpperCase()}`}
                 </p>
+                {!props.unlockRunning && ['blocked', 'restricted', 'timeout'].includes(detail.result.status) && (
+                  <p className="h-detailmeta">{t(`home.unlockStatusReason.${detail.result.status}`)}</p>
+                )}
                 <p className="h-detailmeta">
                   {props.unlockRunning
                     ? t('home.unlockStatus.checking')
