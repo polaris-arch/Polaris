@@ -2,6 +2,7 @@ import com.android.build.gradle.internal.tasks.StripDebugSymbolsTask
 import org.gradle.api.tasks.PathSensitivity
 import java.util.Properties
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
+import org.jetbrains.kotlin.gradle.tasks.KotlinCompile
 
 plugins {
     id("com.android.application")
@@ -276,6 +277,18 @@ val releaseSigningConfig = android.signingConfigs.getByName("release")
 kotlin {
     compilerOptions {
         jvmTarget = JvmTarget.JVM_1_8
+    }
+}
+
+// KGP 2 wires android.jar ahead of the variant compile classpath (KGP 1.9 appended it), so
+// its org.json stub shadows the org.json testImplementation in unit-test Kotlin while the
+// test runtime still loads the Maven jar first. Put android.jar back behind the dependencies.
+// afterEvaluate: runs after KGP's own wiring, which happens in AGP's variant callbacks.
+afterEvaluate {
+    tasks.withType<KotlinCompile>().matching { it.name.endsWith("UnitTestKotlin") }.configureEach {
+        val androidBoot = files(android.bootClasspath)
+        val wired = files(libraries.from.toList())
+        libraries.setFrom(wired.minus(androidBoot), androidBoot)
     }
 }
 
