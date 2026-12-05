@@ -15,6 +15,7 @@
 import { Component } from 'react';
 import type { ErrorInfo, ReactNode } from 'react';
 import { invoke } from '@tauri-apps/api/core';
+import { describeError } from '@/lib/renderer-recovery';
 import { reportRendererReady } from '@/lib/renderer-ready';
 import { recoveryText } from '@/i18n/recovery-text';
 import { clearDismissables } from '@/mobile/back-stack';
@@ -46,9 +47,13 @@ export default class ErrorBoundary extends Component<Props, State> {
 
   componentDidCatch(error: Error, info: ErrorInfo): void {
     // 转发到 Rust 日志：这条是排障的唯一线索来源（白屏时用户只能导出日志）。
+    // 组件栈与调用栈同理：发行包里是压缩后的名字，只在开发模式附带。
+    const componentStack = import.meta.env.DEV
+      ? `\ncomponentStack:${info.componentStack ?? ''}`
+      : '';
     reportSafely('renderer_log', {
       level: 'error',
-      message: `ErrorBoundary 捕获渲染期异常：${error.message}\n${error.stack ?? ''}\ncomponentStack:${info.componentStack ?? ''}`,
+      message: `ErrorBoundary 捕获渲染期异常：${describeError(error)}${componentStack}`,
     });
     // 被接住的那趟渲染是被丢弃的渲染：它在渲染期登记的返回栈层不会再有提交、也不会有卸载来摘。
     clearDismissables();

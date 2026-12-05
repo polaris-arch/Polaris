@@ -37,6 +37,15 @@ function reportSafely(level: 'error' | 'warn', message: string): void {
 }
 
 /**
+ * 转发进日志的错误文本。发行包的 JS 已压缩且不带 sourcemap，调用栈只剩 `rn@tauri://…js:10:112673`
+ * 这类无法还原的位置，所以只在开发模式（`tauri dev`，源码未压缩）附带调用栈。
+ */
+export function describeError(err: unknown): string {
+  if (!(err instanceof Error)) return String(err);
+  return import.meta.env.DEV && err.stack ? `${err.message}\n${err.stack}` : err.message;
+}
+
+/**
  * 装可观测性钩子。**必须最先执行**（在任何应用模块求值之前），否则早期抛错落不进日志。
  *
  * 限频放在 Rust 侧（`window_health.rs` 的 `admit_console_message`，滑动窗口 10 条/秒）：单一权威点 +
@@ -47,25 +56,17 @@ export function installErrorForwarding(): void {
   const originalError = console.error.bind(console);
   console.error = (...args: unknown[]) => {
     originalError(...args);
-    reportSafely(
-      'error',
-      args
-        .map((a) => (a instanceof Error ? `${a.message}\n${a.stack ?? ''}` : String(a)))
-        .join(' ')
-    );
+    reportSafely('error', args.map(describeError).join(' '));
   };
 
   window.addEventListener('error', (event: ErrorEvent) => {
-    const err = event.error as Error | undefined;
-    reportSafely('error', `未捕获错误：${err?.message ?? event.message}\n${err?.stack ?? ''}`);
+    const detail = event.error instanceof Error ? describeError(event.error) : event.message;
+    reportSafely('error', `未捕获错误：${detail}`);
     // 刻意**不** preventDefault：吞掉后 devtools/vite overlay 就看不到了，排障反而更难。
   });
 
   window.addEventListener('unhandledrejection', (event: PromiseRejectionEvent) => {
-    const reason: unknown = event.reason;
-    const message = reason instanceof Error ? reason.message : String(reason);
-    const stack = reason instanceof Error ? (reason.stack ?? '') : '';
-    reportSafely('error', `未处理的 Promise 拒绝：${message}\n${stack}`);
+    reportSafely('error', `未处理的 Promise 拒绝：${describeError(event.reason)}`);
   });
 }
 
@@ -78,9 +79,8 @@ export function installErrorForwarding(): void {
  * 抛错（入口文件没跑起来）→ 主进程 mount 健康门兜。此处只兜同步 render 抛错。
  */
 export function injectStaticFailureDom(root: HTMLElement, err: unknown): void {
-  const detail = err instanceof Error ? `${err.message}\n${err.stack ?? ''}` : String(err);
   // 上报是此路径唯一的可观测信号。
-  reportSafely('error', `React mount 失败（createRoot.render 同步抛错）：${detail}`);
+  reportSafely('error', `React mount 失败（createRoot.render 同步抛错）：${describeError(err)}`);
   const shell = document.createElement('div');
   shell.style.cssText =
     'min-height:100vh;display:flex;align-items:center;justify-content:center;text-align:center;' +
