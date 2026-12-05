@@ -1271,6 +1271,26 @@ pub async fn device_owner_auth_available() -> Result<bool, String> {
     Ok(result.available)
 }
 
+/// Runs `deviceOwnerAuthentication` (biometry with passcode fallback). `Ok(None)` on success,
+/// `Ok(Some(code))` with the raw `LAError` code on failure.
+pub async fn authenticate_device_owner(reason: &str) -> Result<Option<i64>, String> {
+    #[derive(serde::Deserialize)]
+    #[serde(rename_all = "camelCase")]
+    struct Outcome {
+        error_code: Option<i64>,
+    }
+
+    let plugin = PLUGIN.get().ok_or("iOS plugin is not initialized")?;
+    let result: Outcome = plugin
+        .run_mobile_plugin_async(
+            "authenticateDeviceOwner",
+            serde_json::json!({ "reason": reason }),
+        )
+        .await
+        .map_err(|error| error.to_string())?;
+    Ok(result.error_code)
+}
+
 /// Turns the privacy shield on or off; returns whether the shield is installed.
 pub async fn set_privacy_shield(enabled: bool) -> Result<bool, String> {
     #[derive(serde::Deserialize)]

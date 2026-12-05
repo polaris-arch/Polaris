@@ -1,6 +1,6 @@
 //! 隐私锁的系统认证：按平台判定系统凭据是否可用、发起认证。结果只在后端消费，网页拿不到插件。
 //!
-//! iOS / Android / macOS 走 `tauri-plugin-biometric`（设计 §4.1–4.3）；Windows 见 `windows` 子模块，
+//! Android / macOS 走 `tauri-plugin-biometric`，iOS 走自有插件拿原始 `LAError` 码（设计 §4.1–4.3）；Windows 见 `windows` 子模块，
 //! Linux 见 `linux` 子模块（各自只在对应平台编译，故不写文档内链）。「账户确无凭据」只认设计 §4.0
 //! 列的确定性信号；认证出错时反向判定：只有用户输错、拒绝或认证被判否算失败，用户取消算取消，其余
 //! 一切错误都算环境性不可用（§1.3 K2）。日志只记错误码。
@@ -149,7 +149,12 @@ async fn apple_biometry(app: &AppHandle) -> Option<&'static str> {
 }
 
 pub(crate) async fn authenticate(app: &AppHandle, reason: &str) -> Result<(), AuthError> {
-    #[cfg(any(mobile, target_os = "macos"))]
+    #[cfg(target_os = "ios")]
+    let result = {
+        let _ = app;
+        ios_authenticate(reason).await
+    };
+    #[cfg(any(target_os = "android", target_os = "macos"))]
     let result = plugin_authenticate(app, reason).await;
     #[cfg(windows)]
     let result = windows::authenticate(app, reason).await;
@@ -161,8 +166,25 @@ pub(crate) async fn authenticate(app: &AppHandle, reason: &str) -> Result<(), Au
     remember(result)
 }
 
-/// iOS / Android / macOS：`deviceOwnerAuthentication`，生物识别失败或用户选择时转设备密码，由系统完成。
-#[cfg(any(mobile, target_os = "macos"))]
+/// iOS：同 [`plugin_authenticate`] 的策略，改由自有插件发起，拿到原始 `LAError` 码。biometric 插件只给登记过的码
+/// 返回字符串，其余（如超时 -1003）丢成没码，会被误判为环境性不可用。
+#[cfg(target_os = "ios")]
+async fn ios_authenticate(reason: &str) -> Result<(), AuthError> {
+    match tauri_plugin_polaris_ios::authenticate_device_owner(reason).await {
+        Ok(None) => Ok(()),
+        Ok(Some(code)) => {
+            log::warn!("系统认证未通过: LAError {code}");
+            Err(classify_la_error(code))
+        }
+        Err(_) => {
+            log::warn!("系统认证未通过: 插件调用失败");
+            Err(AuthError::Environment)
+        }
+    }
+}
+
+/// Android / macOS：`deviceOwnerAuthentication`，生物识别失败或用户选择时转设备密码，由系统完成。
+#[cfg(any(target_os = "android", target_os = "macos"))]
 async fn plugin_authenticate(app: &AppHandle, reason: &str) -> Result<(), AuthError> {
     let app = app.clone();
     let options = tauri_plugin_biometric::AuthOptions {
@@ -182,7 +204,7 @@ async fn plugin_authenticate(app: &AppHandle, reason: &str) -> Result<(), AuthEr
         })
 }
 
-#[cfg(any(mobile, target_os = "macos"))]
+#[cfg(any(target_os = "android", target_os = "macos"))]
 fn plugin_error_code(error: &tauri_plugin_biometric::Error) -> Option<&str> {
     match error {
         #[cfg(mobile)]
@@ -196,14 +218,14 @@ fn plugin_error_code(error: &tauri_plugin_biometric::Error) -> Option<&str> {
     }
 }
 
-/// 插件错误码（iOS / Android / macOS 同一套标识）→ 认证结果。
+/// 插件错误码（Android / macOS 同一套标识）→ 认证结果。
 ///
 /// - 取消：用户、系统、应用取消，用户点了回退按钮，以及 `notInteractive`（应用不在前台，与系统取消同类）。
 ///   切走应用就能触发，所以不能算环境性不可用。Android 插件把超时、厂商错误等也映射成 `systemCancel`，一并算取消。
 /// - `passcodeNotSet`：账户确无凭据。
-/// - 失败：`authenticationFailed`（含 iOS 非 `LAError` 的未知错误）、`biometryLockout`（反复验证没通过）。
+/// - 失败：`authenticationFailed`、`biometryLockout`（反复验证没通过）。
 /// - 其余（`biometryNotAvailable`、`biometryNotEnrolled`、`invalidContext`、插件没给码等）：环境性不可用。
-#[cfg(any(mobile, target_os = "macos", test))]
+#[cfg(any(target_os = "android", target_os = "macos", test))]
 fn classify_plugin_code(code: Option<&str>) -> AuthError {
     match code {
         Some("userCancel" | "systemCancel" | "appCancel" | "userFallback" | "notInteractive") => {
@@ -211,6 +233,23 @@ fn classify_plugin_code(code: Option<&str>) -> AuthError {
         }
         Some("passcodeNotSet") => AuthError::Unavailable,
         Some("authenticationFailed" | "biometryLockout") => AuthError::Failed,
+        _ => AuthError::Environment,
+    }
+}
+
+/// iOS 原始 `LAError` 码 → 认证结果，与 [`classify_plugin_code`] 同一套分法：
+///
+/// - 取消：-2 `userCancel`、-4 `systemCancel`、-9 `appCancel`、-3 `userFallback`、-1004 `notInteractive`，
+///   另加 -1003：系统认证框无人理会约 5 分钟后由系统超时收回（未公开的码，真机实测），与系统取消同类。
+/// - -5 `passcodeNotSet`：账户确无凭据。
+/// - 失败：-1 `authenticationFailed`（含非 `LAError` 的未知错误）、-8 `biometryLockout`。
+/// - 其余（-6 `biometryNotAvailable`、-7 `biometryNotEnrolled`、-10 `invalidContext`、没见过的码）：环境性不可用。
+#[cfg(any(target_os = "ios", test))]
+fn classify_la_error(code: i64) -> AuthError {
+    match code {
+        -2 | -4 | -9 | -3 | -1004 | -1003 => AuthError::Canceled,
+        -5 => AuthError::Unavailable,
+        -1 | -8 => AuthError::Failed,
         _ => AuthError::Environment,
     }
 }

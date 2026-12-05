@@ -51,6 +51,7 @@ private struct StatusArgs: Decodable { let checkDisconnect: Bool? }
 private struct StatusEventsArgs: Decodable { let events: Channel }
 private struct ScreenOrientationArgs: Decodable { let followScreenOrientation: Bool? }
 private struct PrivacyShieldArgs: Decodable { let enabled: Bool }
+private struct DeviceOwnerAuthArgs: Decodable { let reason: String }
 
 private final class VpnOperation {
     let invoke: Invoke
@@ -229,6 +230,23 @@ final class VpnPlugin: Plugin {
         let available = LAContext().canEvaluatePolicy(.deviceOwnerAuthentication, error: &error)
             || error?.code != LAError.passcodeNotSet.rawValue
         invoke.resolve(["available": available])
+    }
+
+    /// Same policy and options as tauri-plugin-biometric's `authenticate` with a device credential,
+    /// but reports the raw `LAError` code: the plugin drops codes outside its table (such as the
+    /// undocumented -1003 timeout), which the privacy lock would misread as the system being unavailable.
+    @objc func authenticateDeviceOwner(_ invoke: Invoke) {
+        do {
+            let args = try invoke.parseArgs(DeviceOwnerAuthArgs.self)
+            let context = LAContext()
+            context.touchIDAuthenticationAllowableReuseDuration = 0
+            context.evaluatePolicy(.deviceOwnerAuthentication, localizedReason: args.reason) { success, error in
+                withExtendedLifetime(context) {}
+                // Non-LAError failures count as authenticationFailed, as in the plugin.
+                let code: Any = success ? NSNull() : (error as? LAError)?.code.rawValue ?? LAError.authenticationFailed.rawValue
+                invoke.resolve(["errorCode": code])
+            }
+        } catch { invoke.reject(error.localizedDescription) }
     }
 
     @objc func setPrivacyShield(_ invoke: Invoke) {

@@ -1,6 +1,6 @@
 use super::{
-    classify_hello, classify_logon, classify_plugin_code, classify_polkit, remember, remembered,
-    AuthError, Availability,
+    classify_hello, classify_la_error, classify_logon, classify_plugin_code, classify_polkit,
+    remember, remembered, AuthError, Availability,
 };
 
 #[test]
@@ -54,6 +54,21 @@ fn privacy_auth_plugin_code_classification() {
             AuthError::Environment,
             "{code:?}"
         );
+    }
+}
+
+/// iOS 原始 `LAError` 码：与插件码同一套分法；系统超时收回（-1003）算取消，不能降成密码。
+#[test]
+fn privacy_auth_la_error_classification() {
+    for code in [-2, -4, -9, -3, -1004, -1003] {
+        assert_eq!(classify_la_error(code), AuthError::Canceled, "{code}");
+    }
+    assert_eq!(classify_la_error(-5), AuthError::Unavailable);
+    for code in [-1, -8] {
+        assert_eq!(classify_la_error(code), AuthError::Failed, "{code}");
+    }
+    for code in [-6, -7, -10, -11, -1005] {
+        assert_eq!(classify_la_error(code), AuthError::Environment, "{code}");
     }
 }
 
