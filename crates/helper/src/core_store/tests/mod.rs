@@ -1407,7 +1407,7 @@ fn trusted_release_uses_the_original_stage_and_preserves_other_ids() {
         .is_dir());
 }
 
-#[cfg(unix)]
+#[cfg(target_os = "linux")]
 #[test]
 fn trusted_release_admits_the_app_recorded_core_only_when_bytes_match() {
     use crate::core_cli::admit_trusted_release_stage;

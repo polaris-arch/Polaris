@@ -344,18 +344,22 @@ pub(crate) fn admit_trusted_release_stage(
 ) -> io::Result<()> {
     let (file, bytes) = source.open_regular("core-manifest.json")?;
     #[cfg(windows)]
-    if let Some(sid) = source_sid {
+    {
         use crate::platform::windows::{coreacl, winproc};
+        let sid = source_sid.ok_or_else(|| invalid("release stage caller SID is missing"))?;
         if !coreacl::is_private_user_config(&source.security()?, sid)
             || winproc::file_owner(&file)? != sid
         {
             return Err(invalid("release stage owner or isolation differs"));
         }
     }
-    let staged = read_install_manifest(file, bytes)?;
+    let mut staged = read_install_manifest(file, bytes)?;
     if staged.id != id.as_str() || staged.core.platform != current_platform()? {
         return Err(invalid("release stage identity differs"));
     }
+    // The content ID excludes these receipt fields; a staged manifest must not set them.
+    staged.core.helper_sha256 = None;
+    staged.core.cleaner_sha256 = None;
     store.install_trusted_release(&staged, source, source_sid)?;
     Ok(())
 }
