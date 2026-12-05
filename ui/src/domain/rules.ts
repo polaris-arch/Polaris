@@ -8,6 +8,7 @@
  * 在两份判据间漂移，已删。
  */
 import type {
+  ProxyModeType,
   Rule,
   RuleType,
   RuleCondition,
@@ -373,6 +374,14 @@ export function isRuleTypePlatformSupported(
   const category = RULE_TYPE_CATEGORY[type];
   if (category === 'process') return platform === 'darwin' || platform === 'win32' || platform === 'linux';
   return category !== 'device' || isSourceDeviceMatchSupported(platform);
+}
+
+/**
+ * 进程类条件在非 TUN 接管方式下是否显示「作用范围」提示：进程名、进程路径只对经过代理端口的连接有效。
+ * 只是界面提示，不影响配置生成；接管方式未水合（undefined）时不提示。规则编辑与应用分流页共用。
+ */
+export function shouldNoteProcessScope(type: RuleType, proxyModeType: ProxyModeType | undefined): boolean {
+  return RULE_TYPE_CATEGORY[type] === 'process' && proxyModeType !== undefined && proxyModeType !== 'tun';
 }
 
 /**

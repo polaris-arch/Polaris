@@ -1,6 +1,13 @@
 import type { TFunction } from 'i18next';
 import type { RuleResourceListItem, RuleType } from '@/contracts/types';
-import { RULE_TYPES, ruleTypeHintKey, ruleTypeNameKey, ruleTypePlaceholderKey } from '@/domain/rules';
+import {
+  RULE_TYPES,
+  ruleTypeHintKey,
+  ruleTypeNameKey,
+  ruleTypePlaceholderKey,
+  shouldNoteProcessScope,
+} from '@/domain/rules';
+import { useEffectiveConfig } from '@/store/app-store';
 import { cn } from '@/lib/utils';
 import { useScrollBatch } from '@/lib/use-scroll-batch';
 import type { MainScreen } from '@/store/nav-store';
@@ -130,6 +137,7 @@ export function CondRow({
   navigate,
   closeAll,
 }: CondRowProps) {
+  const proxyModeType = useEffectiveConfig((cfg) => cfg?.proxyModeType);
   const desc = RULE_TYPES[c.t];
   const src = desc.source;
   /** 该条件是否走 `res:<id>` 寻址（= 规则集）—— 描述符字段，不点名类型。 */
@@ -280,7 +288,10 @@ export function CondRow({
             15 条提示一条都没显示过。放在勾选区之上：geosite/geoip 那两句写着「或从下方候选中
             勾选」，指的就是紧接其下的那块勾选区（旧词是 上游 遗留的「常用标签」，引用了一个
             当时不存在的控件，本批随控件落地一并改词，五语同改）。 */}
-        <div className="card-sub">{t(ruleTypeHintKey(c.t))}</div>
+        <div className="card-sub">
+          {t(ruleTypeHintKey(c.t))}
+          {shouldNoteProcessScope(c.t, proxyModeType) && ` ${t('rules.processScopeNote')}`}
+        </div>
         {/* 勾选区。**与下面的文本区并存**，不是二选一（`allowFreeInput`：候选面只列本地已有
             / 当前在跑的，三条不同的理由见描述符注释）。两者共用同一份 `c.v` ⇒ 勾选态与
             文本在结构上不可能失同步。自带 max-height + 滚动：不给的话 2000 条规则集会把

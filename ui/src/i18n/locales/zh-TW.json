@@ -1682,6 +1682,7 @@
     "errInvalidRule": "規則結構不合法，請檢查條件與組合方式",
     "invalidHead": "規則驗證未通過",
     "conditionUnavailable": "此裝置不支援這項條件，已保留原值",
+    "processScopeNote": "非 TUN 模式下，處理程序條件只對經過代理的應用程式生效；需要涵蓋全部應用程式與系統處理程序，請使用 TUN 模式。",
     "matchType": "符合類型",
     "modeWarn": "流量分流僅在智慧模式下生效",
     "name": "規則名稱",

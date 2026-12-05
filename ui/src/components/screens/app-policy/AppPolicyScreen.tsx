@@ -66,6 +66,7 @@ import {
 import { useAppPresetsStore } from '@/store/use-app-presets-store';
 import type { AppRule, RuleAction, ServerConfig, SubscriptionConfig } from '@/contracts/types';
 import { mergeAppPresets, type AppPreset } from '@/domain/app-rules-preset';
+import { shouldNoteProcessScope } from '@/domain/rules';
 import { groupServersBySubscription, defaultOpenGroupIds } from '@/domain/server-grouping';
 import { iconProxySrc, ICON_PROXY_SCHEME } from '@/domain/icon-proxy';
 import { brandIcon } from '@/components/brand-icons';
@@ -352,6 +353,12 @@ export function AppPolicyScreen() {
               triggerLabel={t('common.viewDetails', { title: t('sidebar.appPolicy') })}
             />
           </span>
+          {shouldNoteProcessScope('processName', config?.proxyModeType) && (
+            <InfoIcon
+              tip={t('rules.processScopeNote')}
+              triggerLabel={t('common.viewDetails', { title: t('sidebar.appPolicy') })}
+            />
+          )}
           {/* 统计摘要沿用节点页 `.ph-title` 的同行小字结构，不另占一行；窄窗口时由既有 flex-wrap
               自然换行。5 路恒和为 total，仅首个用 .as-n，其余用 <b>（原型 :4598-4602）。 */}
           <div className="app-summary">

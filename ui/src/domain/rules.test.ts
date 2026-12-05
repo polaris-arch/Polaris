@@ -35,6 +35,7 @@ import {
   ruleCategoryLabelKey,
   ruleTypeHintKey,
   ruleTypeNameKey,
+  shouldNoteProcessScope,
   ruleTypePlaceholderKey,
   ruleSubjectForValue,
   validateRuleValue,
@@ -286,4 +287,25 @@ it('embedded IPv4 is only legal at the textual IPv6 tail', () => {
     '1:2:3:4:5::192.0.2.1/128', '1:2:3:4:5:6:192.0.2.1/128']) {
     expect(isValidIpCidr(value), value).toBe(true);
   }
+});
+
+describe('shouldNoteProcessScope', () => {
+  it('TUN 模式不提示', () => {
+    expect(shouldNoteProcessScope('processName', 'tun')).toBe(false);
+    expect(shouldNoteProcessScope('processPath', 'tun')).toBe(false);
+  });
+
+  it('系统代理和手动模式对进程类条件提示', () => {
+    for (const mode of ['systemProxy', 'manual'] as const) {
+      expect(shouldNoteProcessScope('processName', mode), mode).toBe(true);
+      expect(shouldNoteProcessScope('processPath', mode), mode).toBe(true);
+    }
+  });
+
+  it('非进程类条件不提示；接管方式未水合时也不提示', () => {
+    for (const id of RULE_TYPE_IDS.filter((id) => RULE_TYPES[id].category !== 'process')) {
+      expect(shouldNoteProcessScope(id, 'systemProxy'), id).toBe(false);
+    }
+    expect(shouldNoteProcessScope('processName', undefined)).toBe(false);
+  });
 });

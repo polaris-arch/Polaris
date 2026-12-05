@@ -1682,6 +1682,7 @@
     "errInvalidRule": "The rule structure is invalid; check the conditions and combine mode",
     "invalidHead": "Rule validation failed",
     "conditionUnavailable": "This condition is unavailable on this device. Its saved value is preserved.",
+    "processScopeNote": "Outside TUN mode, process conditions only apply to apps whose traffic goes through the proxy. Use TUN mode to cover all apps and system processes.",
     "matchType": "Match Type",
     "modeWarn": "Traffic routing is active only in Smart mode",
     "name": "Rule Name",
