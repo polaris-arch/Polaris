@@ -257,15 +257,25 @@ pub fn is_authorized(uid: u32, auth_file: &Path) -> bool {
     }
 }
 
-/// 可信 authfile 里的全部 uid（每用户专属入口按它增删）。文件缺失或不可信时为空，判据同 [`is_authorized`]。
-#[must_use]
-pub fn authorized_uids(auth_file: &Path) -> Vec<u32> {
-    read_auth_file(auth_file)
-        .ok()
+/// 可信 authfile 里的全部 uid（每用户专属入口按它增删）。文件缺失或不可信时为空，判据同 [`is_authorized`]；
+/// 读取失败（缺失以外）返回错误，由调用方保留现有入口、下次再对账，不把瞬时失败当成撤销。
+pub fn authorized_uids(auth_file: &Path) -> std::io::Result<Vec<u32>> {
+    match read_auth_file(auth_file) {
         // authorize_uid 对可信文件恒 Ok，与所问 uid 无关；这里只借它的可信判据。
-        .filter(|(owner_uid, mode, contents)| authorize_uid(0, *owner_uid, *mode, contents).is_ok())
-        .map(|(_, _, contents)| contents.lines().filter_map(parse_uid_line).collect())
-        .unwrap_or_default()
+        Ok((owner_uid, mode, contents)) if authorize_uid(0, owner_uid, mode, &contents).is_ok() => {
+            Ok(contents.lines().filter_map(parse_uid_line).collect())
+        }
+        Ok(_) => Ok(Vec::new()),
+        Err(error)
+            if matches!(
+                error.kind(),
+                std::io::ErrorKind::NotFound | std::io::ErrorKind::InvalidInput
+            ) =>
+        {
+            Ok(Vec::new())
+        }
+        Err(error) => Err(error),
+    }
 }
 
 /// 与 [`is_authorized`] 同一判据，但文件不可信时**不打日志**、按未授权处理。

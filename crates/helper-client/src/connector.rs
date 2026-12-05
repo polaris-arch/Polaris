@@ -87,10 +87,13 @@ impl UnixConnector {
         if !self.per_user {
             return None;
         }
-        let caller = polaris_helper_proto::core_protocol::CallerIdentity::Unix(
-            nix::unistd::getuid().as_raw(),
-        );
-        let path = polaris_helper_proto::user_endpoint::path(&self.socket_path, &caller);
+        // Installed helpers, and the `nix` dependency, exist on Linux and macOS only.
+        #[cfg(any(target_os = "linux", target_os = "macos"))]
+        let uid = Some(nix::unistd::getuid().as_raw());
+        #[cfg(not(any(target_os = "linux", target_os = "macos")))]
+        let uid: Option<u32> = None;
+        // Root's own endpoint (`users/0/`) serves install, repair and upgrade callers.
+        let path = polaris_helper_proto::user_endpoint::path(&self.socket_path, uid?);
         std::fs::symlink_metadata(&path)
             .is_ok_and(|meta| std::os::unix::fs::FileTypeExt::is_socket(&meta.file_type()))
             .then_some(path)
@@ -375,9 +378,10 @@ impl PipeConnector {
     }
 
     /// Connector for the installed helper whose shared pipe is `shared`: each connection goes to
-    /// the current user's private pipe when it is published and verified
-    /// ([`polaris_helper_proto::user_endpoint`]), otherwise to `shared` (old helper, or this user
-    /// is not registered; a new helper refuses commands there with `ERR auth shared-endpoint`).
+    /// a private pipe when it is published and verified ([`polaris_helper_proto::user_endpoint`]):
+    /// the administrators' one for SYSTEM and elevated Administrators, otherwise the current
+    /// user's; failing that to `shared` (old helper, or this user is not registered; a new helper
+    /// refuses commands there with `ERR auth shared-endpoint`).
     #[must_use]
     pub fn for_user(shared: impl Into<PathBuf>) -> Self {
         Self {
@@ -443,19 +447,20 @@ impl Connector for PipeConnector {
 }
 
 /// Windows helper pipe selection, generic over the native open and server check so the policy
-/// runs in Linux tests. `private` (this user's pipe and its expected descriptor) is tried first;
-/// when it is missing, refused or fails `verify`, `shared` is used. A stream is returned only
-/// after `verify` accepted its server, so no byte (token) is written to an unverified pipe. A
-/// busy private pipe (ERROR_PIPE_BUSY) is returned as is for the caller's retry: the shared pipe
-/// of a new helper refuses commands anyway. The flag is whether `shared` was used.
+/// runs in Linux tests. `private` (private pipes with their expected descriptors, in order of
+/// preference) is tried first; a pipe that is missing, refused or fails `verify` is skipped, and
+/// `shared` is used when none is left. A stream is returned only after `verify` accepted its
+/// server, so no byte (token) is written to an unverified pipe. A busy private pipe
+/// (ERROR_PIPE_BUSY) is returned as is for the caller's retry: the shared pipe of a new helper
+/// refuses commands anyway. The flag is whether `shared` was used.
 #[cfg(any(windows, test))]
 pub(crate) fn open_verified<S>(
-    private: Option<(PathBuf, String)>,
+    private: Vec<(PathBuf, String)>,
     shared: (&Path, &str),
     mut open: impl FnMut(&Path) -> std::io::Result<S>,
     mut verify: impl FnMut(&S, &str) -> std::io::Result<()>,
 ) -> std::io::Result<(S, bool)> {
-    if let Some((path, sddl)) = private {
+    for (path, sddl) in private {
         match open(&path) {
             Ok(stream) if verify(&stream, &sddl).is_ok() => return Ok((stream, false)),
             Err(error) if error.raw_os_error() == Some(231) => return Err(error),
@@ -465,6 +470,21 @@ pub(crate) fn open_verified<S>(
     let stream = open(shared.0)?;
     verify(&stream, shared.1)?;
     Ok((stream, true))
+}
+
+/// The private pipe of `owner` (a SID or the administrators') named by its name file, with the
+/// descriptor its server must carry. `None` (use the next pipe, finally the shared one) when the
+/// file cannot be read, e.g. an administrators' file read by an ordinary user, or names anything
+/// but a private pipe of `owner` on this machine.
+#[cfg(any(windows, test))]
+pub(crate) fn private_pipe(
+    owner: &str,
+    name_file: std::io::Result<String>,
+) -> Option<(PathBuf, String)> {
+    use polaris_helper_proto::user_endpoint;
+    let name = name_file.ok()?;
+    user_endpoint::is_windows_pipe_name(&name, owner)
+        .then(|| (PathBuf::from(name), user_endpoint::windows_sddl(owner)))
 }
 
 #[cfg(test)]

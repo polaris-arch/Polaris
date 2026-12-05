@@ -770,20 +770,20 @@ fn native_start_rejects_linux_only_runtime_root_data() {
 fn private_pipes_follow_registration_changes() {
     use std::cell::RefCell;
     let events = RefCell::new(Vec::<String>::new());
-    let squatted = RefCell::new(true);
+    let failing = RefCell::new(true);
     let mut pipes = UserPipes::<u32, String>::default();
     let sync = |pipes: &mut UserPipes<u32, String>, stamp: u32, sids: &[&str]| {
         pipes.sync(
             stamp,
-            || sids.iter().map(|sid| (*sid).to_owned()).collect(),
+            || Ok(sids.iter().map(|sid| (*sid).to_owned()).collect()),
             |sid| {
-                if sid == "S-1-5-21-9" && *squatted.borrow() {
-                    return Err(std::io::ErrorKind::PermissionDenied.into());
+                if sid == "S-1-5-21-9" && *failing.borrow() {
+                    return Err(std::io::ErrorKind::OutOfMemory.into());
                 }
                 events.borrow_mut().push(format!("open {sid}"));
                 Ok(sid.to_owned())
             },
-            |sid| events.borrow_mut().push(format!("stop {sid}")),
+            |sid, _| events.borrow_mut().push(format!("stop {sid}")),
         );
         events.take()
     };
@@ -798,11 +798,11 @@ fn private_pipes_follow_registration_changes() {
         sync(&mut pipes, 2, &["S-1-5-21-2", "S-1-5-21-3"]),
         ["stop S-1-5-21-1", "open S-1-5-21-3"]
     );
-    // A name taken by someone else is skipped without touching the others, and retried on the
+    // A pipe that cannot be created is skipped without touching the others, and retried on the
     // next connection even with an unchanged stamp until it succeeds.
     assert!(sync(&mut pipes, 3, &["S-1-5-21-2", "S-1-5-21-3", "S-1-5-21-9"]).is_empty());
     assert!(sync(&mut pipes, 3, &["S-1-5-21-2", "S-1-5-21-3", "S-1-5-21-9"]).is_empty());
-    *squatted.borrow_mut() = false;
+    *failing.borrow_mut() = false;
     assert_eq!(
         sync(&mut pipes, 3, &["S-1-5-21-2", "S-1-5-21-3", "S-1-5-21-9"]),
         ["open S-1-5-21-9"]
@@ -813,4 +813,81 @@ fn private_pipes_follow_registration_changes() {
         sync(&mut pipes, 4, &[]),
         ["stop S-1-5-21-2", "stop S-1-5-21-3", "stop S-1-5-21-9"]
     );
+}
+
+#[test]
+fn unreadable_registrations_keep_private_pipes_and_retry() {
+    let mut pipes = UserPipes::<u32, String>::default();
+    let mut stopped = Vec::new();
+    pipes.sync(
+        1,
+        || Ok(vec!["S-1-5-21-1".into()]),
+        |sid| Ok(sid.into()),
+        |_, _| {},
+    );
+    pipes.sync(
+        2,
+        || Err(std::io::ErrorKind::Other.into()),
+        |_| unreachable!(),
+        |sid, _| stopped.push(sid.to_owned()),
+    );
+    assert!(
+        stopped.is_empty(),
+        "a read failure is not a removed registration"
+    );
+    // The failed pass was not recorded: the same stamp is read again.
+    pipes.sync(
+        2,
+        || Ok(Vec::new()),
+        |_| unreachable!(),
+        |sid, _| stopped.push(sid.to_owned()),
+    );
+    assert_eq!(stopped, ["S-1-5-21-1"]);
+}
+
+#[test]
+fn a_taken_pipe_name_is_replaced_by_a_fresh_one_before_publishing() {
+    use polaris_helper_proto::user_endpoint::{is_windows_pipe_name, windows_pipe_name};
+    let sid = "S-1-5-21-1";
+    let mut nonces = ["a", "b", "c", "d", "e"].map(|c| c.repeat(32)).into_iter();
+    let taken = windows_pipe_name(sid, &"a".repeat(32));
+    let mut published = Vec::new();
+    let (name, created) = open_fresh_pipe(
+        sid,
+        || Ok(nonces.next().unwrap()),
+        |name| {
+            if name == taken {
+                Err(std::io::Error::from_raw_os_error(5))
+            } else {
+                Ok(name.to_owned())
+            }
+        },
+        |name| {
+            published.push(name.to_owned());
+            Ok(())
+        },
+    )
+    .unwrap();
+    assert_eq!(name, windows_pipe_name(sid, &"b".repeat(32)));
+    assert_eq!(created, name);
+    assert!(is_windows_pipe_name(&name, sid));
+    assert_eq!(published, [name], "only the created name is published");
+
+    // Other failures are not retried under a new name, and nothing is published.
+    let error = open_fresh_pipe(
+        sid,
+        || Ok("f".repeat(32)),
+        |_| Err::<(), _>(std::io::Error::from_raw_os_error(8)),
+        |_| unreachable!(),
+    )
+    .unwrap_err();
+    assert_eq!(error.raw_os_error(), Some(8));
+    // A publish failure drops the created pipe with the error.
+    assert!(open_fresh_pipe(
+        sid,
+        || Ok("f".repeat(32)),
+        |_| Ok(()),
+        |_| Err(std::io::ErrorKind::PermissionDenied.into()),
+    )
+    .is_err());
 }

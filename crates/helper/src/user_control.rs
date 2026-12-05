@@ -219,6 +219,24 @@ pub fn token(support: &Path, caller: &CallerIdentity) -> io::Result<String> {
     registration(support, caller).map(|(_, token)| token)
 }
 
+/// Whether `caller` holds a valid registration. Missing or malformed is `Ok(false)`; any other
+/// failure is an error, so endpoint reconciliation keeps what it serves instead of taking a
+/// transient read failure for a removed registration.
+pub fn registered(support: &Path, caller: &CallerIdentity) -> io::Result<bool> {
+    match token(support, caller) {
+        Ok(_) => Ok(true),
+        Err(error)
+            if matches!(
+                error.kind(),
+                io::ErrorKind::NotFound | io::ErrorKind::InvalidData
+            ) =>
+        {
+            Ok(false)
+        }
+        Err(error) => Err(error),
+    }
+}
+
 pub fn conf_dir(support: &Path, caller: &CallerIdentity) -> io::Result<PathBuf> {
     registered_config(support, caller).map(|(path, _)| path)
 }

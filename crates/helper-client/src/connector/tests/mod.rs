@@ -25,7 +25,10 @@ mod windows_pipe_selection {
     ) -> (io::Result<(PathBuf, bool)>, Vec<String>) {
         let calls = RefCell::new(Vec::new());
         let result = open_verified(
-            private.then(|| (PathBuf::from(PRIVATE), "user-sddl".to_owned())),
+            private
+                .then(|| (PathBuf::from(PRIVATE), "user-sddl".to_owned()))
+                .into_iter()
+                .collect(),
             (Path::new(SHARED), "shared-sddl"),
             |path| {
                 calls.borrow_mut().push(format!("open {}", path.display()));
@@ -92,5 +95,75 @@ mod windows_pipe_selection {
         let (result, calls) = select(true, &[(PRIVATE, Err(231)), (SHARED, Ok(()))], &[SHARED]);
         assert_eq!(result.unwrap_err().raw_os_error(), Some(231));
         assert_eq!(calls, [format!("open {PRIVATE}")]);
+    }
+
+    #[test]
+    fn private_pipes_are_tried_in_order_and_unverified_ones_skipped() {
+        const ADMIN: &str = r"\\.\pipe\polaris-helper-admin-0";
+        let calls = RefCell::new(Vec::new());
+        let result = open_verified(
+            vec![
+                (PathBuf::from(ADMIN), "admin-sddl".to_owned()),
+                (PathBuf::from(PRIVATE), "user-sddl".to_owned()),
+            ],
+            (Path::new(SHARED), "shared-sddl"),
+            |path| {
+                calls.borrow_mut().push(format!("open {}", path.display()));
+                Ok(path.to_path_buf())
+            },
+            |stream: &PathBuf, sddl| {
+                calls
+                    .borrow_mut()
+                    .push(format!("verify {} {sddl}", stream.display()));
+                if stream == Path::new(PRIVATE) {
+                    Ok(())
+                } else {
+                    Err(io::ErrorKind::PermissionDenied.into())
+                }
+            },
+        );
+        assert_eq!(result.unwrap(), (PathBuf::from(PRIVATE), false));
+        assert_eq!(
+            calls.into_inner(),
+            [
+                format!("open {ADMIN}"),
+                format!("verify {ADMIN} admin-sddl"),
+                format!("open {PRIVATE}"),
+                format!("verify {PRIVATE} user-sddl"),
+            ]
+        );
+    }
+
+    #[test]
+    fn name_file_must_be_readable_and_name_a_private_pipe_of_its_owner() {
+        use crate::connector::private_pipe;
+        use polaris_helper_proto::user_endpoint::{windows_pipe_name, windows_sddl, WINDOWS_ADMIN};
+        let sid = "S-1-5-21-1-2-3-1001";
+        let nonce = "0123456789abcdef0123456789abcdef";
+        let name = windows_pipe_name(sid, nonce);
+        assert_eq!(
+            private_pipe(sid, Ok(name.clone())),
+            Some((PathBuf::from(&name), windows_sddl(sid)))
+        );
+        let admin = windows_pipe_name(WINDOWS_ADMIN, nonce);
+        assert_eq!(
+            private_pipe(WINDOWS_ADMIN, Ok(admin.clone())),
+            Some((PathBuf::from(&admin), windows_sddl(WINDOWS_ADMIN)))
+        );
+        // Unreadable (an ordinary user and the administrators' file), another owner's pipe, a
+        // remote or non-pipe path: no private pipe, so nothing is opened and no token is sent
+        // there; the caller goes on to the verified shared pipe.
+        assert_eq!(
+            private_pipe(WINDOWS_ADMIN, Err(io::ErrorKind::PermissionDenied.into())),
+            None
+        );
+        assert_eq!(private_pipe(sid, Err(io::ErrorKind::NotFound.into())), None);
+        assert_eq!(private_pipe(WINDOWS_ADMIN, Ok(name.clone())), None);
+        assert_eq!(
+            private_pipe(sid, Ok(name.replace(r"\\.\", r"\\host\"))),
+            None
+        );
+        assert_eq!(private_pipe(sid, Ok(format!("{name}\n"))), None);
+        assert_eq!(private_pipe(sid, Ok(r"C:\Users\Public\x".into())), None);
     }
 }

@@ -172,34 +172,41 @@ where
 {
     let pipe_name_w = wide_null(OsString::from(PIPE_NAME));
     let sddl_w = wide_null(OsString::from(PIPE_SDDL));
-    // 各登记用户的专属管道：启动时对账一次，之后公共管道每来一条连接比一次登记身份戳，变了再对账。
-    // 安装器的 retain 路径只合并登记、不重启服务，新登记用户的 App 没有专属管道时必先连这里；
-    // 攻击者改不了 SYSTEM 属主的 `users\`，刷公共管道只多一次目录枚举。
+    // 各登记用户与管理员的专属管道：启动时对账一次，之后公共管道每来一条连接比一次登记身份戳，变了再对账
+    // （安装器先停服务再登记，运行中的变化只来自手动 `register-user` 这类路径）。攻击者改不了 SYSTEM 属主的
+    // `users\`，刷公共管道只多一次目录枚举。
     let mut user_pipes = logic::UserPipes::default();
     sync_user_pipes(&mut user_pipes, &helper);
     // 只有**第一个**实例带 FILE_FLAG_FIRST_PIPE_INSTANCE（防他人抢占同名管道）；后续实例不带，
     // 否则「工作线程还持有上一个实例」期间回头重建必然 ERROR_ACCESS_DENIED，
     // 整个连接处理期间没有监听实例。见 `logic::pipe_open_mode`。
     let mut first = true;
+    let mut next = None;
     while !STOP_REQUESTED.load(Ordering::SeqCst) {
         // 创建一个管道实例（阻塞等连接）。镜像 Go winio.ListenPipe。
-        let h = match create_pipe_instance(&pipe_name_w, &sddl_w, first) {
-            Ok(h) => h,
-            Err(e) => {
-                // 创建失败：短暂 sleep 防忙等，重试（除非已 STOP_REQUESTED）。
-                if STOP_REQUESTED.load(Ordering::SeqCst) {
-                    return Ok(());
+        let h = match next.take() {
+            Some(h) => h,
+            None => match create_pipe_instance(&pipe_name_w, &sddl_w, first) {
+                Ok(h) => h,
+                Err(e) => {
+                    // 创建失败：短暂 sleep 防忙等，重试（除非已 STOP_REQUESTED）。
+                    if STOP_REQUESTED.load(Ordering::SeqCst) {
+                        return Ok(());
+                    }
+                    log::error!("create_pipe_instance failed: {e}");
+                    std::thread::sleep(std::time::Duration::from_millis(200));
+                    continue;
                 }
-                log::error!("create_pipe_instance failed: {e}");
-                std::thread::sleep(std::time::Duration::from_millis(200));
-                continue;
-            }
+            },
         };
         // 建成了一个实例 ⇒ 从此管道名已存在，后续再带首实例 flag 必被拒。
         first = false;
         // Poll connection admission so service stop is observed even without a client.
         if connect_pipe_until_stopped(h, || STOP_REQUESTED.load(Ordering::SeqCst)) {
             sync_user_pipes(&mut user_pipes, &helper);
+            // 先建好下一个监听实例、再交出这一个：名字始终有本服务的实例占着，别人插不进同名管道。
+            // 实例已满时建不成，下一轮重试。
+            next = create_pipe_instance(&pipe_name_w, &sddl_w, false).ok();
             let helper = helper.clone();
             // HANDLE = *mut c_void 非 Send；先包成 SendHandle 再 move 入 spawned 线程（句柄在
             // handle_connection 内仅本线程独占使用，CloseHandle 也在内部，无并发访问）。
@@ -208,9 +215,13 @@ where
                 handle_connection(sh.raw(), &helper, true);
             });
         } else {
-            // SAFETY: 关未连接的实例，下一轮重建。
+            // SAFETY: 关未连接的实例（停止或句柄失效），下一轮重建。
             unsafe { CloseHandle(h) };
         }
+    }
+    if let Some(h) = next {
+        // SAFETY: 停止时尚未投入使用的监听实例，只归本线程。
+        unsafe { CloseHandle(h) };
     }
     Ok(())
 }
@@ -219,7 +230,8 @@ where
 /// 只看目录本身会漏掉「先建用户目录、后写登记」之间对过账的情形。
 type RegistrationStamp = Vec<(OsString, Option<(std::time::SystemTime, u64)>)>;
 
-/// 把专属管道对账到当前登记（[`logic::UserPipes`]）。登记集合 = `users\s<SID>` 中登记可读的 SID。
+/// 把专属管道对账到当前登记（[`logic::UserPipes`]）：管理员一条，加 `users\s<SID>` 中登记有效的各 SID。
+/// 登记读失败（缺失、内容不合法以外）时整轮保留现有管道，下次连接再试。停掉的管道连名字文件一起删。
 fn sync_user_pipes<T, P, N>(
     pipes: &mut logic::UserPipes<RegistrationStamp, Arc<AtomicBool>>,
     helper: &Arc<WinHelper<T, P, N>>,
@@ -228,7 +240,7 @@ fn sync_user_pipes<T, P, N>(
     P: crate::platform::windows::ops::ProcOps + 'static,
     N: crate::platform::windows::ops::NetTableOps + 'static,
 {
-    use polaris_helper_proto::core_protocol::CallerIdentity;
+    use polaris_helper_proto::{core_protocol::CallerIdentity, user_endpoint};
     let support = std::path::Path::new(helper.support_dir());
     let users = support.join("users");
     let entries = || std::fs::read_dir(&users).into_iter().flatten().flatten();
@@ -243,50 +255,68 @@ fn sync_user_pipes<T, P, N>(
     pipes.sync(
         stamp,
         || {
-            entries()
-                .filter_map(|entry| {
-                    let caller = crate::user_control::parse_identity(entry.file_name().to_str()?)?;
-                    crate::user_control::token(support, &caller).ok()?;
-                    match caller {
-                        CallerIdentity::Windows(sid) => Some(sid),
-                        CallerIdentity::Unix(_) => None,
+            let mut owners = vec![user_endpoint::WINDOWS_ADMIN.to_owned()];
+            let entries = match std::fs::read_dir(&users) {
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(owners),
+                entries => entries?,
+            };
+            for entry in entries {
+                let name = entry?.file_name();
+                let Some(caller @ CallerIdentity::Windows(_)) =
+                    name.to_str().and_then(crate::user_control::parse_identity)
+                else {
+                    continue;
+                };
+                if crate::user_control::registered(support, &caller)? {
+                    if let CallerIdentity::Windows(sid) = caller {
+                        owners.push(sid);
                     }
-                })
-                .collect()
+                }
+            }
+            Ok(owners)
         },
-        |sid| open_user_pipe(helper, sid),
-        |stop| stop.store(true, Ordering::SeqCst),
+        |owner| open_user_pipe(helper, owner),
+        |owner, stop| {
+            stop.store(true, Ordering::SeqCst);
+            let _ = std::fs::remove_file(user_endpoint::windows_name_file(support, owner));
+        },
     );
 }
 
-/// 建 `sid` 的专属管道首实例并起它的服务循环，返回停止标志。
+/// 建 `owner`（SID 或管理员）的专属管道首实例、发布它的名字，并起服务循环，返回停止标志。
 ///
-/// DACL 只给 SYSTEM 与该 SID，SID 只有读写（[`polaris_helper_proto::user_endpoint::windows_sddl`]），
-/// 其他用户的进程在打开时就被系统拒绝，占不到这里的实例。首实例带 FILE_FLAG_FIRST_PIPE_INSTANCE：
-/// 名字已被别人先建时 ERROR_ACCESS_DENIED，交给对账记日志跳过，不换名、不加入别人的管道。
+/// DACL 只给 SYSTEM 与该 SID（管理员管道给 Administrators），只有读写
+/// （[`polaris_helper_proto::user_endpoint::windows_sddl`]），其他用户的进程在打开时就被系统拒绝，占不到
+/// 这里的实例。名字带每次新建的随机后缀，只写进该属主能读的名字文件（[`publish_pipe_name`]），别人无法
+/// 提前抢注；首实例带 FILE_FLAG_FIRST_PIPE_INSTANCE，名字万一已被占用就换新名（[`logic::open_fresh_pipe`]），
+/// 不加入别人的管道。
 fn open_user_pipe<T, P, N>(
     helper: &Arc<WinHelper<T, P, N>>,
-    sid: &str,
+    owner: &str,
 ) -> std::io::Result<Arc<AtomicBool>>
 where
     T: crate::token::TokenStore + 'static,
     P: crate::platform::windows::ops::ProcOps + 'static,
     N: crate::platform::windows::ops::NetTableOps + 'static,
 {
-    use polaris_helper_proto::{core_protocol::CallerIdentity, user_endpoint};
-    let caller = CallerIdentity::Windows(sid.to_owned());
-    let name_w = wide_null(user_endpoint::path(
-        std::path::Path::new(PIPE_NAME),
-        &caller,
-    ));
-    let sddl_w = wide_null(user_endpoint::windows_sddl(sid));
-    let first = create_pipe_instance(&name_w, &sddl_w, true)?;
-    // SAFETY 同 SendHandle：首实例只交给下面这一个服务线程；线程建不成时随闭包一并关闭。
-    #[allow(
-        unsafe_code,
-        reason = "adopts the newly created pipe HANDLE exactly once"
-    )]
-    let first = unsafe { OwnedHandle::from_raw_handle(first) };
+    use polaris_helper_proto::user_endpoint;
+    let support = std::path::Path::new(helper.support_dir());
+    let sddl_w = wide_null(user_endpoint::windows_sddl(owner));
+    let (name, first) = logic::open_fresh_pipe(
+        owner,
+        pipe_nonce,
+        |name| {
+            let first = create_pipe_instance(&wide_null(name), &sddl_w, true)?;
+            // SAFETY 同 SendHandle：首实例只交给下面这一个服务线程；发布失败或线程建不成时随之关闭。
+            #[allow(
+                unsafe_code,
+                reason = "adopts the newly created pipe HANDLE exactly once"
+            )]
+            Ok(unsafe { OwnedHandle::from_raw_handle(first) })
+        },
+        |name| publish_pipe_name(support, owner, name),
+    )?;
+    let name_w = wide_null(name);
     let stop = Arc::new(AtomicBool::new(false));
     let stopped = stop.clone();
     let helper = helper.clone();
@@ -298,7 +328,71 @@ where
     Ok(stop)
 }
 
-/// 专属管道的 accept 循环：先用对账建好的首实例，之后同公共管道逐个补建（不再带首实例 flag）。
+/// 专属管道名的随机后缀：128 位系统随机数的小写十六进制。
+#[allow(unsafe_code, reason = "fills a fixed local buffer from the system RNG")]
+fn pipe_nonce() -> std::io::Result<String> {
+    use windows_sys::Win32::Security::Cryptography::{
+        BCryptGenRandom, BCRYPT_USE_SYSTEM_PREFERRED_RNG,
+    };
+    let mut bytes = [0u8; 16];
+    // SAFETY: a valid writable fixed-size buffer; system-preferred RNG needs no provider HANDLE.
+    let status = unsafe {
+        BCryptGenRandom(
+            std::ptr::null_mut(),
+            bytes.as_mut_ptr(),
+            bytes.len() as u32,
+            BCRYPT_USE_SYSTEM_PREFERRED_RNG,
+        )
+    };
+    if status < 0 {
+        return Err(std::io::Error::other(format!(
+            "pipe name RNG failed: NTSTATUS {status:#x}"
+        )));
+    }
+    Ok(hex::encode(bytes))
+}
+
+/// 把 `owner` 当前的专属管道名写进名字文件（[`polaris_helper_proto::user_endpoint::windows_name_file`]）。
+///
+/// `pipes\` 在特权的 support 目录下，封成只有 SYSTEM 与 Administrators 可写；名字先写进同目录的临时
+/// 文件，设好 DACL（属主 SYSTEM，SYSTEM 全权，该 SID 只读；管理员管道给 Administrators 只读）后再改名
+/// 替换，读者看到的永远是完整的名字。助手不在任何用户可写的位置写文件。
+fn publish_pipe_name(support: &std::path::Path, owner: &str, name: &str) -> std::io::Result<()> {
+    use crate::platform::windows::winproc::{seal_object, seal_store_object};
+    use polaris_helper_proto::user_endpoint;
+    crate::core_store::OwnerPolicy::privileged().check(support)?;
+    let file = user_endpoint::windows_name_file(support, owner);
+    let dir = file
+        .parent()
+        .ok_or_else(|| std::io::Error::other("pipe name directory unavailable"))?;
+    match std::fs::create_dir(dir) {
+        Err(error) if error.kind() != std::io::ErrorKind::AlreadyExists => return Err(error),
+        _ => {}
+    }
+    seal_store_object(dir, false)?;
+    let reader = if owner == user_endpoint::WINDOWS_ADMIN {
+        "BA"
+    } else {
+        owner
+    };
+    let temporary = dir.join(format!(".{owner}.new"));
+    let _ = std::fs::remove_file(&temporary);
+    let result = (|| {
+        std::fs::write(&temporary, name)?;
+        seal_object(
+            &temporary,
+            &format!("O:SYD:P(A;;FA;;;SY)(A;;FR;;;{reader})"),
+        )?;
+        std::fs::rename(&temporary, &file)
+    })();
+    if result.is_err() {
+        let _ = std::fs::remove_file(&temporary);
+    }
+    result
+}
+
+/// 专属管道的 accept 循环：先用对账建好的首实例，之后同公共管道逐个补建（不再带首实例 flag），
+/// 并且先建好下一个监听实例再交出已连上的那个，名字始终有本服务的实例占着。
 /// `stopped` 在登记删除或服务停止时为真：不再接新连接，关掉监听实例后退出；在途连接照常处理完。
 /// 补建失败多是实例已满（ERROR_PIPE_BUSY，正常负载），不打日志，200ms 后重试。
 #[allow(
@@ -330,18 +424,19 @@ fn serve_user_pipe<T, P, N>(
             },
         };
         if connect_pipe_until_stopped(h, &stopped) {
+            next = create_pipe_instance(name_w, sddl_w, false).ok();
             let helper = helper.clone();
             let sh = SendHandle(h);
             std::thread::spawn(move || {
                 handle_connection(sh.raw(), &helper, false);
             });
         } else {
-            // SAFETY: 关未连接的实例，下一轮重建或退出。
+            // SAFETY: 关未连接的实例（停止或句柄失效），下一轮重建或退出。
             unsafe { CloseHandle(h) };
         }
     }
     if let Some(h) = next {
-        // SAFETY: 停止早于首实例投入使用：它仍只归本线程。
+        // SAFETY: 停止时尚未投入使用的监听实例（含首实例）：它仍只归本线程。
         unsafe { CloseHandle(h) };
     }
 }
@@ -419,7 +514,10 @@ fn create_pipe_instance(name_w: &[u16], sddl_w: &[u16], first: bool) -> std::io:
 
 /// Polling admission has no one-shot wake race before pipe creation. Only
 /// ERROR_PIPE_CONNECTED indicates a connected client in PIPE_NOWAIT mode;
-/// nonzero success merely makes the pipe available to a future client.
+/// nonzero success merely makes the pipe available to a future client. A client
+/// that connected and closed before the poll (ERROR_NO_DATA) is disconnected and
+/// the same instance listens again: closing it could leave the name without any
+/// instance of this service for a moment, free for another user to create.
 #[allow(unsafe_code, reason = "owned synchronous pipe mode and accept polling")]
 fn connect_pipe_until_stopped(h: HANDLE, mut stopped: impl FnMut() -> bool) -> bool {
     let mode = PIPE_NOWAIT | PIPE_READMODE_MESSAGE;
@@ -442,7 +540,11 @@ fn connect_pipe_until_stopped(h: HANDLE, mut stopped: impl FnMut() -> bool) -> b
                     SetNamedPipeHandleState(h, &blocking, std::ptr::null(), std::ptr::null())
                 } != 0;
             }
-            if error != ERROR_PIPE_LISTENING {
+            if error == ERROR_NO_DATA {
+                if unsafe { DisconnectNamedPipe(h) } == 0 {
+                    return false;
+                }
+            } else if error != ERROR_PIPE_LISTENING {
                 return false;
             }
         }

@@ -1006,7 +1006,7 @@ async fn dispatch_refuses_connections_beyond_the_concurrency_cap() {
     let mut peers = Vec::new();
     for _ in 0..MAX_UNAUTHORIZED_CONNECTIONS {
         let (client, srv) = tokio::net::UnixStream::pair().unwrap();
-        server.dispatch(srv, true);
+        server.dispatch(srv, None);
         peers.push(client);
     }
 
@@ -1022,7 +1022,7 @@ async fn dispatch_refuses_connections_beyond_the_concurrency_cap() {
 
     // 超限连接：`dispatch` 当场 drop stream ⇒ 对端立刻读到 EOF，而不是排队、也不是等满 5s 读超时。
     let (mut extra, srv) = tokio::net::UnixStream::pair().unwrap();
-    server.dispatch(srv, true);
+    server.dispatch(srv, None);
     let n = tokio::time::timeout(Duration::from_millis(200), extra.read(&mut probe))
         .await
         .expect("超限连接必须快速失败（不排队、不等 5s 读超时）")
@@ -1059,12 +1059,13 @@ async fn private_endpoint_is_served_while_the_shared_endpoint_is_flooded() {
     let mut flood = Vec::new();
     for _ in 0..crate::platform::conn_limit::MAX_UNAUTHORIZED_CONNECTIONS + 4 {
         let (client, srv) = tokio::net::UnixStream::pair().unwrap();
-        server.dispatch(srv, true);
+        server.dispatch(srv, None);
         flood.push(client);
     }
 
+    let uid = nix::unistd::getuid().as_raw();
     let (mut client, srv) = tokio::net::UnixStream::pair().unwrap();
-    server.dispatch(srv, false);
+    server.dispatch(srv, Some(uid));
     client.write_all(b"ping\n").await.unwrap();
     client.shutdown().await.unwrap();
     let mut reply = String::new();
@@ -1074,6 +1075,45 @@ async fn private_endpoint_is_served_while_the_shared_endpoint_is_flooded() {
         .unwrap();
     assert!(reply.starts_with("OK pong "), "{reply}");
     drop(flood);
+}
+
+/// 专属入口上不是属主（也不是 root）的对端只能是属主放宽了 socket 权限：当场关闭，不占许可。
+#[tokio::test]
+async fn private_endpoint_closes_peers_other_than_its_owner() {
+    use crate::platform::conn_limit::{MAX_CONCURRENT_CONNECTIONS, MAX_CONNECTIONS_PER_UID};
+    use tokio::io::AsyncReadExt;
+
+    let uid = nix::unistd::getuid().as_raw();
+    if uid == 0 {
+        return; // root 是任何专属入口的合法对端，这里区分不出「非属主」。
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let cfg = ServerConfig {
+        sock_path: dir.path().join("helper.sock"),
+        auth_file: dir.path().join("authorized-uids"),
+        core_dir: None,
+        console: true,
+    };
+    let server = ConnServer::new(&cfg);
+    let mut probe = [0u8; 1];
+    let mut held = Vec::new();
+    for _ in 0..MAX_CONCURRENT_CONNECTIONS {
+        let (mut client, srv) = tokio::net::UnixStream::pair().unwrap();
+        assert_eq!(server.dispatch(srv, Some(uid + 1)), None);
+        let n = tokio::time::timeout(Duration::from_millis(200), client.read(&mut probe))
+            .await
+            .expect("a non-owner peer must be closed at once")
+            .unwrap();
+        assert_eq!(n, 0);
+        held.push(client);
+    }
+    // None of them took a permit: every authorized uid still gets its full share.
+    let permits: Vec<_> = (0..)
+        .take(MAX_CONCURRENT_CONNECTIONS / MAX_CONNECTIONS_PER_UID)
+        .flat_map(|uid| (0..MAX_CONNECTIONS_PER_UID).map(move |_| uid))
+        .map(|uid| server.limiter.try_acquire(Some(uid)))
+        .collect();
+    assert!(permits.iter().all(Option::is_some));
 }
 
 /// 许可随阻塞任务结束归还 —— 否则闸门用满一次就永久关死，比没有闸更糟。
@@ -1093,7 +1133,7 @@ async fn dispatch_permits_are_returned_when_the_connection_finishes() {
     // 占满闸门，但对端立刻半关闭写端 ⇒ handle 读到 EOF 即返回，许可归还。
     for _ in 0..crate::platform::conn_limit::MAX_UNAUTHORIZED_CONNECTIONS {
         let (client, srv) = tokio::net::UnixStream::pair().unwrap();
-        server.dispatch(srv, true);
+        server.dispatch(srv, None);
         drop(client);
     }
 
@@ -1101,7 +1141,7 @@ async fn dispatch_permits_are_returned_when_the_connection_finishes() {
     let mut probe = [0u8; 1];
     for attempt in 0..100 {
         let (mut client, srv) = tokio::net::UnixStream::pair().unwrap();
-        server.dispatch(srv, true);
+        server.dispatch(srv, None);
         let refused = tokio::time::timeout(Duration::from_millis(50), client.read(&mut probe))
             .await
             .is_ok_and(|r| matches!(r, Ok(0)));

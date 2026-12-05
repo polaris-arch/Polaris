@@ -93,22 +93,36 @@ impl WinPipeStream {
         .map(|(stream, _)| stream)
     }
 
-    /// Open the installed helper whose shared pipe is `shared`; with `per_user`, this user's
-    /// private pipe first ([`crate::connector::open_verified`]). The server authority of the
-    /// connected pipe is checked before returning, so no byte reaches an unverified server.
-    /// The flag is whether the shared pipe was used.
+    /// Open the installed helper whose shared pipe is `shared`; with `per_user`, the private
+    /// pipes first ([`crate::connector::open_verified`]): the administrators' pipe, whose name
+    /// file only SYSTEM and elevated Administrators can read, then this user's. Each name comes
+    /// from its name file ([`polaris_helper_proto::user_endpoint::windows_name_file`]). The
+    /// server authority of the connected pipe is checked before returning, so no byte reaches an
+    /// unverified server. The flag is whether the shared pipe was used.
     pub(crate) fn connect_helper(shared: &Path, per_user: bool) -> io::Result<(Self, bool)> {
         use polaris_helper_proto::{core_protocol::CallerIdentity, user_endpoint};
+        let support = Path::new(polaris_helper_proto::windows_helper::DEFAULT_SUPPORT_DIR);
+        let read = |owner: &str| -> io::Result<String> {
+            use std::io::Read;
+            let mut name = String::new();
+            std::fs::File::open(user_endpoint::windows_name_file(support, owner))?
+                .take(512)
+                .read_to_string(&mut name)?;
+            Ok(name)
+        };
         let private = if per_user {
-            current_user_sid().ok().and_then(|sid| {
-                let caller = CallerIdentity::windows(&sid)?;
-                Some((
-                    user_endpoint::path(shared, &caller),
-                    user_endpoint::windows_sddl(&sid),
-                ))
-            })
+            let mut owners = vec![user_endpoint::WINDOWS_ADMIN.to_owned()];
+            owners.extend(
+                current_user_sid()
+                    .ok()
+                    .filter(|sid| CallerIdentity::windows(sid).is_some()),
+            );
+            owners
+                .iter()
+                .filter_map(|owner| crate::connector::private_pipe(owner, read(owner)))
+                .collect()
         } else {
-            None
+            Vec::new()
         };
         crate::connector::open_verified(
             private,
@@ -455,6 +469,9 @@ mod tests {
     fn system_pipe_descriptor_rejects_spoofable_server_authority() {
         let shared = polaris_helper_proto::windows_helper::PIPE_SDDL;
         let user = polaris_helper_proto::user_endpoint::windows_sddl("S-1-5-21-1-2-3-1001");
+        let admin = polaris_helper_proto::user_endpoint::windows_sddl(
+            polaris_helper_proto::user_endpoint::WINDOWS_ADMIN,
+        );
         let other = polaris_helper_proto::user_endpoint::windows_sddl("S-1-5-21-1-2-3-1002");
         for (sddl, expected, accepted) in [
             (shared, shared, true),
@@ -471,6 +488,9 @@ mod tests {
             (shared, user.as_str(), false),
             (other.as_str(), user.as_str(), false),
             (&user.replacen("O:SY", "O:BA", 1), user.as_str(), false),
+            (admin.as_str(), admin.as_str(), true),
+            (user.as_str(), admin.as_str(), false),
+            (shared, admin.as_str(), false),
         ] {
             let wide: Vec<u16> = sddl.encode_utf16().chain(Some(0)).collect();
             let mut descriptor = std::ptr::null_mut();

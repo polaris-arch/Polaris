@@ -7,7 +7,8 @@
 //! is never reachable with wider permissions.
 //!
 //! Reconciliation is driven by the caller: at startup and whenever the authorization source's
-//! identity stamp changes (checked on each shared-endpoint connection, see the daemons).
+//! identity stamp changes (checked on each shared-endpoint connection, see the daemons). An
+//! authorized uid seen on the shared endpoint also gets its endpoint (re)built on the spot.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
@@ -17,28 +18,28 @@ use std::os::unix::fs::{DirBuilderExt, FileTypeExt, MetadataExt, PermissionsExt}
 use std::os::unix::net::UnixListener;
 use std::path::{Path, PathBuf};
 
-use polaris_helper_proto::core_protocol::CallerIdentity;
-
 use crate::platform::accept_retry::{LogThrottle, ACCEPT_LOG_INTERVAL};
 use crate::platform::conn_limit::FileStamp;
 
 /// Private endpoint of `uid` next to the shared socket.
 #[must_use]
 pub fn path(shared: &Path, uid: u32) -> PathBuf {
-    polaris_helper_proto::user_endpoint::path(shared, &CallerIdentity::Unix(uid))
+    polaris_helper_proto::user_endpoint::path(shared, uid)
 }
 
-/// Endpoints currently served, keyed by uid. `H` is the daemon's handle to the accept loop.
-pub struct UserEndpoints<H> {
+/// Endpoints currently served, keyed by uid. `H` is the daemon's handle to the accept loop; `S`
+/// is the identity stamp of the authorization source.
+pub struct UserEndpoints<H, S = Option<FileStamp>> {
     shared: PathBuf,
-    open: BTreeMap<u32, H>,
+    /// Accept-loop handle and the (dev, ino) of the socket file it serves.
+    open: BTreeMap<u32, (H, (u64, u64))>,
     /// Stamp of the last complete pass; `None` until one succeeds.
-    synced: Option<Option<FileStamp>>,
+    synced: Option<S>,
     /// An incomplete pass is retried on every shared-endpoint connection; keep the log bounded.
     log: LogThrottle,
 }
 
-impl<H> UserEndpoints<H> {
+impl<H, S: PartialEq> UserEndpoints<H, S> {
     #[must_use]
     pub fn new(shared: PathBuf) -> Self {
         Self {
@@ -51,20 +52,32 @@ impl<H> UserEndpoints<H> {
 
     /// Bring the served set in line with `authorized()` unless `stamp` was already reconciled.
     ///
+    /// The helper's own uid (root) always has an endpoint, used by install, repair and upgrade.
     /// Endpoints of uids no longer authorized are stopped and removed, including ones left by an
-    /// earlier run. A failed step is logged and retried on the next call. Root (uid 0) keeps full
-    /// access on the shared endpoint and never gets a private one.
+    /// earlier run; one whose socket file was removed or replaced is rebuilt. When `authorized()`
+    /// cannot read the source, every endpoint is kept as it is. A failed or skipped step leaves
+    /// the pass incomplete, so the next call retries it.
     pub fn sync(
         &mut self,
-        stamp: Option<FileStamp>,
-        authorized: impl FnOnce() -> Vec<u32>,
+        stamp: S,
+        authorized: impl FnOnce() -> io::Result<Vec<u32>>,
         mut serve: impl FnMut(u32, UnixListener) -> io::Result<H>,
         mut stop: impl FnMut(&Path, H),
     ) {
-        if self.synced == Some(stamp) {
+        if self.synced.as_ref() == Some(&stamp) {
             return;
         }
-        let wanted: BTreeSet<u32> = authorized().into_iter().filter(|&uid| uid != 0).collect();
+        let mut wanted: BTreeSet<u32> = match authorized() {
+            Ok(uids) => uids.into_iter().collect(),
+            Err(error) => {
+                if self.log.allow() {
+                    log::warn!("user endpoints kept: authorization unreadable: {error}");
+                }
+                self.synced = None;
+                return;
+            }
+        };
+        wanted.insert(nix::unistd::geteuid().as_raw());
         let mut complete = true;
         let mut stale: BTreeSet<u32> = self.open.keys().copied().collect();
         if let Ok(entries) = fs::read_dir(self.shared.with_file_name("users")) {
@@ -74,7 +87,7 @@ impl<H> UserEndpoints<H> {
         }
         for &uid in stale.difference(&wanted) {
             let endpoint = path(&self.shared, uid);
-            if let Some(handle) = self.open.remove(&uid) {
+            if let Some((handle, _)) = self.open.remove(&uid) {
                 stop(&endpoint, handle);
             }
             if let Err(error) = remove(&endpoint) {
@@ -85,22 +98,115 @@ impl<H> UserEndpoints<H> {
             }
         }
         for &uid in &wanted {
-            if self.open.contains_key(&uid) {
-                continue;
-            }
-            match bind(&self.shared, uid).and_then(|listener| serve(uid, listener)) {
-                Ok(handle) => {
-                    self.open.insert(uid, handle);
+            if let Err(error) = self.start(uid, &mut serve, &mut stop) {
+                if self.log.allow() {
+                    log::warn!("user endpoint for uid {uid}: {error}");
                 }
-                Err(error) => {
-                    if self.log.allow() {
-                        log::warn!("user endpoint for uid {uid}: {error}");
-                    }
-                    complete = false;
-                }
+                complete = false;
             }
         }
         self.synced = complete.then_some(stamp);
+    }
+
+    /// Serve `uid` now unless its endpoint is live. The daemons call this for a uid they have
+    /// just found authorized on the shared endpoint, so a user whose endpoint a pass missed or
+    /// whose socket file was removed gets it back on the next connection. Only an authorized uid
+    /// reaches here, so other users cannot add endpoints.
+    pub fn ensure(
+        &mut self,
+        uid: u32,
+        mut serve: impl FnMut(u32, UnixListener) -> io::Result<H>,
+        mut stop: impl FnMut(&Path, H),
+    ) {
+        if let Err(error) = self.start(uid, &mut serve, &mut stop) {
+            if self.log.allow() {
+                log::warn!("user endpoint for uid {uid}: {error}");
+            }
+        }
+    }
+
+    /// Keep `uid`'s endpoint if its socket file is still the one bound; otherwise (re)bind it.
+    fn start(
+        &mut self,
+        uid: u32,
+        serve: &mut impl FnMut(u32, UnixListener) -> io::Result<H>,
+        stop: &mut impl FnMut(&Path, H),
+    ) -> io::Result<()> {
+        let endpoint = path(&self.shared, uid);
+        if let Some((_, bound)) = self.open.get(&uid) {
+            if socket_id(&endpoint) == Some(*bound) {
+                return Ok(());
+            }
+        }
+        if let Some((handle, _)) = self.open.remove(&uid) {
+            stop(&endpoint, handle);
+        }
+        let listener = bind(&self.shared, uid)?;
+        let bound = socket_id(&endpoint)
+            .ok_or_else(|| io::Error::other("endpoint socket vanished after bind"))?;
+        self.open.insert(uid, (serve(uid, listener)?, bound));
+        Ok(())
+    }
+}
+
+/// (dev, ino) of the socket file at `endpoint`.
+fn socket_id(endpoint: &Path) -> Option<(u64, u64)> {
+    fs::symlink_metadata(endpoint)
+        .ok()
+        .filter(|meta| meta.file_type().is_socket())
+        .map(|meta| (meta.dev(), meta.ino()))
+}
+
+/// Identity stamp of the macOS registrations under `users`: every registration directory with
+/// the stamp of its `registration` file. Writing a registration into an existing
+/// `users/u<uid>/` leaves the `users/` directory itself unchanged, so a stamp of `users/` alone
+/// would keep a pass made between `mkdir` and the registration's rename.
+#[must_use]
+pub fn registration_stamp(users: &Path) -> Vec<(std::ffi::OsString, Option<FileStamp>)> {
+    let mut stamp: Vec<_> = fs::read_dir(users)
+        .into_iter()
+        .flatten()
+        .filter_map(|entry| {
+            let name = entry.ok()?.file_name();
+            crate::user_control::parse_identity(name.to_str()?)?;
+            let registration =
+                crate::platform::conn_limit::file_stamp(&users.join(&name).join("registration"));
+            Some((name, registration))
+        })
+        .collect();
+    stamp.sort();
+    stamp
+}
+
+/// How often a private accept loop checks its stop flag while idle.
+const STOP_POLL_MS: u16 = 200;
+
+/// Next connection on the non-blocking `listener`, or `None` once `stopped()`. The flag is
+/// checked at least every [`STOP_POLL_MS`], so stopping needs no wake-up connection (which fails
+/// once the socket file is gone or the helper is out of descriptors).
+pub fn accept_until(
+    listener: &UnixListener,
+    stopped: impl Fn() -> bool,
+) -> Option<io::Result<std::os::unix::net::UnixStream>> {
+    use nix::poll::{poll, PollFd, PollFlags};
+    use std::os::fd::AsFd;
+    loop {
+        if stopped() {
+            return None;
+        }
+        match listener.accept() {
+            // BSD hands the listener's O_NONBLOCK to accepted sockets; connections are served
+            // blocking, with their own deadlines.
+            Ok((stream, _)) => return Some(stream.set_nonblocking(false).map(|()| stream)),
+            Err(error) if error.kind() == io::ErrorKind::WouldBlock => {
+                let mut fds = [PollFd::new(listener.as_fd(), PollFlags::POLLIN)];
+                match poll(&mut fds, STOP_POLL_MS) {
+                    Ok(_) | Err(nix::errno::Errno::EINTR) => {}
+                    Err(error) => return Some(Err(error.into())),
+                }
+            }
+            Err(error) => return Some(Err(error)),
+        }
     }
 }
 

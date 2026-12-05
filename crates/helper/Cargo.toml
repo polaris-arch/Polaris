@@ -47,7 +47,7 @@ log = { version = "0.4", features = ["kv"] }
 plist = "=1.10.0"
 serde.workspace = true
 serde_json.workspace = true
-nix = { version = "0.32", features = ["dir", "fs", "process", "signal", "socket", "user"] }
+nix = { version = "0.32", features = ["dir", "fs", "poll", "process", "signal", "socket", "user"] }
 polaris-system-integration = { path = "../system-integration" }
 
 # ===== Linux 专用 =====
@@ -64,7 +64,7 @@ polaris-system-integration = { path = "../system-integration" }
 serde.workspace = true
 serde_json.workspace = true
 tokio = { version = "1", features = ["process", "rt", "rt-multi-thread", "net", "sync", "time", "macros", "io-util", "signal"] }
-nix = { version = "0.32", features = ["dir", "fs", "process", "signal", "socket", "user"] }
+nix = { version = "0.32", features = ["dir", "fs", "poll", "process", "signal", "socket", "user"] }
 caps = "0.5"
 
 # ===== Windows 专用 =====

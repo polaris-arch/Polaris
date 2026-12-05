@@ -170,6 +170,68 @@ fn stop_after_first_empty_accept_poll_is_observed() {
     }));
     assert_eq!(polls, 2);
 }
+/// A client that connects and closes before the accept poll must not cost the instance: closing
+/// it could leave the name without any instance of the helper, free for another user to create.
+#[test]
+#[allow(unsafe_code, reason = "owns both ends of a uniquely named test pipe")]
+fn a_client_gone_before_accept_leaves_the_same_instance_listening() {
+    let name = wide_null(format!(
+        r"\\.\pipe\polaris-helper-reuse-test-{}",
+        std::process::id()
+    ));
+    let open = || {
+        // SAFETY: name is live and NUL-terminated; optional parameters are null.
+        let raw = unsafe {
+            CreateFileW(
+                name.as_ptr(),
+                windows_sys::Win32::Foundation::GENERIC_READ
+                    | windows_sys::Win32::Foundation::GENERIC_WRITE,
+                0,
+                std::ptr::null(),
+                OPEN_EXISTING,
+                0,
+                std::ptr::null_mut(),
+            )
+        };
+        // SAFETY: successful API result transfers exactly one owned handle.
+        (raw != INVALID_HANDLE_VALUE).then(|| unsafe { OwnedHandle::from_raw_handle(raw) })
+    };
+    // One instance only, so a second client can reach nothing else.
+    // SAFETY: as in `connected_test_pipe`.
+    let raw_server = unsafe {
+        CreateNamedPipeW(
+            name.as_ptr(),
+            PIPE_ACCESS_DUPLEX | FILE_FLAG_FIRST_PIPE_INSTANCE,
+            PIPE_TYPE_MESSAGE | PIPE_READMODE_MESSAGE | PIPE_WAIT | PIPE_REJECT_REMOTE_CLIENTS,
+            1,
+            4096,
+            4096,
+            0,
+            std::ptr::null(),
+        )
+    };
+    assert_ne!(raw_server, INVALID_HANDLE_VALUE);
+    // SAFETY: successful API result transfers exactly one owned handle.
+    let server = unsafe { OwnedHandle::from_raw_handle(raw_server) };
+    drop(open().expect("first client"));
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    std::thread::scope(|scope| {
+        let client = scope.spawn(|| loop {
+            if let Some(client) = open() {
+                break Some(client);
+            }
+            if std::time::Instant::now() > deadline {
+                break None;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        });
+        assert!(connect_pipe_until_stopped(server.as_raw_handle(), || {
+            std::time::Instant::now() > deadline
+        }));
+        assert!(client.join().unwrap().is_some());
+    });
+}
+
 #[test]
 fn early_connected_client_is_not_confused_with_available_pipe() {
     let (server, _client) = connected_test_pipe();

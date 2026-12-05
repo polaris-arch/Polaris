@@ -70,12 +70,14 @@ fn legacy_token(support: &Path) -> io::Result<String> {
 
 fn client(platform: Platform, token: &str) -> io::Result<HelperClient> {
     let paths = InstallPaths::for_platform(platform);
+    // Root's and the administrators' private endpoints first: a flooded shared endpoint must not
+    // hold up install, repair or upgrade. Old helpers have none; the shared one is used then.
     #[cfg(unix)]
     let connector: Box<dyn polaris_helper_client::Connector> =
-        Box::new(polaris_helper_client::UnixConnector::new(paths.socket));
+        Box::new(polaris_helper_client::UnixConnector::for_user(paths.socket));
     #[cfg(windows)]
     let connector: Box<dyn polaris_helper_client::Connector> = Box::new(
-        polaris_helper_client::PipeConnector::new(paths.socket.to_string_lossy().as_ref()),
+        polaris_helper_client::PipeConnector::for_user(paths.socket.to_string_lossy().as_ref()),
     );
     #[cfg(not(any(unix, windows)))]
     {

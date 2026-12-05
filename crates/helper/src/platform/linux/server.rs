@@ -1284,9 +1284,16 @@ impl ConnServer {
     /// 的进程能按连接数占满 `spawn_blocking` 池（合法请求排队等不到，比 EMFILE 更早发作），再攥满
     /// fd 走到 EMFILE。许可按对端 uid 分账：未授权 uid 只能用自己那本小账，占不到合法 app 的许可。
     ///
-    /// `shared` = 连接来自 0666 公共入口；否则来自某个 uid 的专属入口（内核已按 socket 属主与 0600
-    /// 拦下其他 uid），许可直接记入该对端 uid 名下，不再查授权文件。
-    pub fn dispatch(self: &Arc<Self>, stream: tokio::net::UnixStream, shared: bool) {
+    /// `owner` 为 `None` = 连接来自 0666 公共入口；`Some(uid)` = 来自 uid 的专属入口（内核已按 socket
+    /// 属主与 0600 拦下其他 uid）。专属入口上只有属主与 root 记入自己名下、不再查授权文件；其余对端只能是
+    /// 属主自己放宽了 socket 权限才连得进来，当场关闭，不占任何许可。
+    ///
+    /// 返回公共入口上认出的已授权对端 uid（不论是否拿到许可），daemon 据此补建它的专属入口。
+    pub fn dispatch(
+        self: &Arc<Self>,
+        stream: tokio::net::UnixStream,
+        owner: Option<u32>,
+    ) -> Option<u32> {
         use crate::platform::linux::auth::{
             is_authorized_quiet, CapturedPeerCred, PeerCredProvider, TokioPeerCred,
         };
@@ -1300,14 +1307,20 @@ impl ConnServer {
         //    （ping / version 在鉴权前回答，仍须让它们连上）；handle 内的鉴权照旧是最终判定。
         //    判定走缓存（只 stat 授权文件）+ 不打日志的取数，不让每条连接在 accept 循环上读文件、写日志。
         //    超限即快速失败：`stream` 在此 drop = 立即关连接，不排队、不阻塞 accept 循环。
-        let peer = cred.map(|c| c.uid).filter(|&uid| {
-            !shared
-                || self
-                    .auth_cache
+        let shared = owner.is_none();
+        let peer = match owner {
+            Some(owner) => match cred.map(|c| c.uid) {
+                Some(uid) if uid == owner || uid == 0 => Some(uid),
+                _ => return None,
+            },
+            None => cred.map(|c| c.uid).filter(|&uid| {
+                self.auth_cache
                     .authorized(uid, file_stamp(&self.auth_file), || {
                         is_authorized_quiet(uid, &self.auth_file)
                     })
-        });
+            }),
+        };
+        let authorized = peer.filter(|_| shared);
         let Some(permit) = self.limiter.try_acquire(peer) else {
             let log = if peer.is_some() {
                 &self.limit_log
@@ -1321,17 +1334,17 @@ impl ConnServer {
                 );
             }
             drop(stream);
-            return;
+            return authorized;
         };
 
         // 3. Convert to blocking input with one absolute budget for the request.
         // DeadlineStream tightens each read, including all pre-authentication input.
         let std_stream = match stream.into_std() {
             Ok(s) => s,
-            Err(_) => return,
+            Err(_) => return authorized,
         };
         if std_stream.set_nonblocking(false).is_err() {
-            return;
+            return authorized;
         }
         let std_stream =
             crate::line_io::DeadlineStream::new(std_stream, Duration::from_secs(READ_TIMEOUT_SECS));
@@ -1360,6 +1373,7 @@ impl ConnServer {
             let mut conn = LineConn::new(std_stream);
             handle(state, &deps, &mut conn);
         });
+        authorized
     }
 
     /// SIGTERM 退出兜底（Go main reaper，`main.go:46-54`）：同步 terminate 当前 child（TERM→≤5s→KILL）+

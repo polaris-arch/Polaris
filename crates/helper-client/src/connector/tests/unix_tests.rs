@@ -171,15 +171,14 @@ fn zero_read_budget_is_rejected_without_replacing_the_current_budget() {
 }
 
 /// 专属入口存在就走专属；不存在或已失效（无人监听）就回退公共入口。
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 #[test]
 fn per_user_connector_prefers_the_private_endpoint() {
     use polaris_helper_proto::response::ResponseKind;
     let dir = tempfile::tempdir().unwrap();
     let shared = dir.path().join("helper.sock");
-    let private = polaris_helper_proto::user_endpoint::path(
-        &shared,
-        &polaris_helper_proto::core_protocol::CallerIdentity::Unix(nix::unistd::getuid().as_raw()),
-    );
+    let private =
+        polaris_helper_proto::user_endpoint::path(&shared, nix::unistd::getuid().as_raw());
     // Each server answers with its own protocol number, so the reply names the endpoint used.
     let served_by = |path: &Path, version: &'static [u8]| {
         let _ = std::fs::remove_file(path);

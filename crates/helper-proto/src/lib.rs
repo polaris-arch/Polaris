@@ -261,42 +261,74 @@ pub mod windows_helper {
 /// The shared endpoint (`helper.sock` / [`windows_helper::PIPE_NAME`]) answers only `ping` and
 /// `version` for non-root callers; anything else gets `ERR auth shared-endpoint`. Each authorized
 /// user gets a private endpoint only that user and the administrator can open, so other local
-/// processes cannot fill its listen queue. Old helpers publish no private endpoint and still serve
-/// commands on the shared one, which keeps the existing upgrade flow working.
+/// processes cannot fill its listen queue. The administrator (root; SYSTEM and elevated
+/// Administrators) gets one too, so install, repair and upgrade do not queue behind a flooded
+/// shared endpoint. Old helpers publish no private endpoint and still serve commands on the
+/// shared one, which keeps the existing upgrade flow working.
 pub mod user_endpoint {
-    use crate::core_protocol::CallerIdentity;
     use std::path::{Path, PathBuf};
 
     /// Detail of the `ERR auth` a new helper returns for commands on the shared endpoint.
     pub const SHARED_REFUSAL: &str = "shared-endpoint";
 
-    /// Private endpoint of `caller`.
-    ///
-    /// - Unix: `<dir of shared socket>/users/<uid>/<shared socket name>`; the `users/<uid>`
-    ///   directory belongs to root and the socket to `uid`, mode 0600.
-    /// - Windows: `\\.\pipe\polaris-helper-<SID>` (`shared` is not consulted).
+    /// Unix private endpoint of `uid`: `<dir of shared socket>/users/<uid>/<shared socket name>`.
+    /// The `users/<uid>` directory belongs to root and the socket to `uid`, mode 0600; root's own
+    /// endpoint is `users/0/`. Nobody but root can create names there, so the path is fixed.
     #[must_use]
-    pub fn path(shared: &Path, caller: &CallerIdentity) -> PathBuf {
-        match caller {
-            CallerIdentity::Unix(uid) => shared
-                .parent()
-                .unwrap_or_else(|| Path::new("/"))
-                .join("users")
-                .join(uid.to_string())
-                .join(shared.file_name().unwrap_or_default()),
-            CallerIdentity::Windows(sid) => {
-                PathBuf::from(format!("{}-{sid}", crate::windows_helper::PIPE_NAME))
-            }
-        }
+    pub fn path(shared: &Path, uid: u32) -> PathBuf {
+        shared
+            .parent()
+            .unwrap_or_else(|| Path::new("/"))
+            .join("users")
+            .join(uid.to_string())
+            .join(shared.file_name().unwrap_or_default())
     }
 
-    /// Security descriptor of the private pipe of `sid`: [`crate::windows_helper::PIPE_SDDL`] with
-    /// the Interactive Users grant narrowed to `sid`. SYSTEM alone owns the pipe and may create its
-    /// instances; `sid` gets [`crate::windows_helper::PIPE_CLIENT_ACCESS`] only. The helper creates
-    /// the pipe with it and the App requires it on the connected handle before writing the token.
+    /// Windows owner key of the administrators' private pipe (SYSTEM and elevated
+    /// Administrators); other private pipes are keyed by the user's SID.
+    pub const WINDOWS_ADMIN: &str = "admin";
+
+    /// Any user may create a pipe of any free name, so Windows private pipe names are not
+    /// predictable: `\\.\pipe\polaris-helper-<owner>-<nonce>`, with a fresh random nonce each
+    /// time the helper creates the pipe (and again when a name turns out to be taken).
     #[must_use]
-    pub fn windows_sddl(sid: &str) -> String {
-        format!("O:SYG:SYD:P(A;;FA;;;SY)(A;;0x120083;;;{sid})")
+    pub fn windows_pipe_name(owner: &str, nonce: &str) -> String {
+        format!("{}-{owner}-{nonce}", crate::windows_helper::PIPE_NAME)
+    }
+
+    /// Whether `name` is a private pipe name of `owner` with a 128-bit hex nonce.
+    #[must_use]
+    pub fn is_windows_pipe_name(name: &str, owner: &str) -> bool {
+        name.strip_prefix(crate::windows_helper::PIPE_NAME)
+            .and_then(|rest| rest.strip_prefix('-'))
+            .and_then(|rest| rest.strip_prefix(owner))
+            .and_then(|rest| rest.strip_prefix('-'))
+            .is_some_and(|nonce| {
+                nonce.len() == 32
+                    && nonce
+                        .bytes()
+                        .all(|byte| matches!(byte, b'0'..=b'9' | b'a'..=b'f'))
+            })
+    }
+
+    /// File naming the current private pipe of `owner` (a SID or [`WINDOWS_ADMIN`]):
+    /// `<support>\pipes\<owner>`. Only SYSTEM writes it; only `owner` (Administrators for the
+    /// admin pipe) may read it. The App reads the name there and still authenticates the pipe.
+    #[must_use]
+    pub fn windows_name_file(support: &Path, owner: &str) -> PathBuf {
+        support.join("pipes").join(owner)
+    }
+
+    /// Security descriptor of the private pipe of `owner` (a SID or [`WINDOWS_ADMIN`]):
+    /// [`crate::windows_helper::PIPE_SDDL`] with the Interactive Users grant narrowed to that SID
+    /// (Administrators for the admin pipe). SYSTEM alone owns the pipe and may create its
+    /// instances; the trustee gets [`crate::windows_helper::PIPE_CLIENT_ACCESS`] only. The helper
+    /// creates the pipe with it and the App requires it on the connected handle before writing
+    /// the token.
+    #[must_use]
+    pub fn windows_sddl(owner: &str) -> String {
+        let trustee = if owner == WINDOWS_ADMIN { "BA" } else { owner };
+        format!("O:SYG:SYD:P(A;;FA;;;SY)(A;;0x120083;;;{trustee})")
     }
 
     /// Whether `error` is a new helper refusing a command on the shared endpoint.

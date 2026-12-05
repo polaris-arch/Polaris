@@ -138,14 +138,17 @@ async fn async_main(cfg: ServerConfig) -> ExitCode {
 
     // 每用户专属入口：启动时按授权文件对账；之后公共入口每来一条连接比对一次授权文件身份戳，变了再对账。
     // 安装脚本的 retain 路径只合并授权、不重启 helper，新授权用户的 app 没有专属入口时必先连公共入口，
-    // 正好在这里触发；攻击者改不了 root 属主的授权文件，刷公共入口只多一次 stat。
+    // 正好在这里触发；攻击者改不了 root 属主的授权文件，刷公共入口只多一次 stat。公共入口上认出的
+    // 已授权 uid 还会当场补建（或重建被删掉的）专属入口，只有已授权用户能触发。
     let mut endpoints = UserEndpoints::new(cfg.sock_path.clone());
+    let serve = |uid, listener| serve_private(&server, listener, uid);
+    let stop = |_: &std::path::Path, task: tokio::task::JoinHandle<()>| task.abort();
     let sync_endpoints = |endpoints: &mut UserEndpoints<tokio::task::JoinHandle<()>>| {
         endpoints.sync(
             file_stamp(&cfg.auth_file),
             || authorized_uids(&cfg.auth_file),
-            |_, listener| serve_private(&server, listener),
-            |_, task| task.abort(),
+            serve,
+            stop,
         );
     };
     sync_endpoints(&mut endpoints);
@@ -179,7 +182,9 @@ async fn async_main(cfg: ServerConfig) -> ExitCode {
                     // C6-2：dispatch 到 handle()（捕获 SO_PEERCRED → std 阻塞流 + 5s 读超时 → spawn_blocking）。
                     Ok((stream, _addr)) => {
                         sync_endpoints(&mut endpoints);
-                        server.dispatch(stream, true);
+                        if let Some(uid) = server.dispatch(stream, None) {
+                            endpoints.ensure(uid, serve, stop);
+                        }
                     }
                     // main.go 只有 `continue`：EMFILE/ENFILE 这类**持续态**下 accept 会立刻再失败，
                     // 循环就地 100% CPU 忙转且一条日志都不打（Windows 腿早有 log + 200ms 退避，
@@ -214,10 +219,11 @@ async fn async_main(cfg: ServerConfig) -> ExitCode {
     }
 }
 
-/// 专属入口的 accept 循环：独立监听队列，连接照常交 [`ConnServer::dispatch`]。
+/// `owner` 专属入口的 accept 循环：独立监听队列，连接照常交 [`ConnServer::dispatch`]。
 fn serve_private(
     server: &std::sync::Arc<ConnServer>,
     listener: std::os::unix::net::UnixListener,
+    owner: u32,
 ) -> std::io::Result<tokio::task::JoinHandle<()>> {
     listener.set_nonblocking(true)?;
     let listener = tokio::net::UnixListener::from_std(listener)?;
@@ -225,7 +231,9 @@ fn serve_private(
     Ok(tokio::spawn(async move {
         loop {
             match listener.accept().await {
-                Ok((stream, _addr)) => server.dispatch(stream, false),
+                Ok((stream, _addr)) => {
+                    server.dispatch(stream, Some(owner));
+                }
                 // 持续态错误与公共入口同样退避；同一资源压力的日志由公共入口那条循环打。
                 Err(e) => {
                     if classify_accept_error(&e) == AcceptAction::Backoff {

@@ -266,26 +266,60 @@ fn helper_behavior_ledger_records_each_platform_generation() {
 
 #[test]
 fn user_endpoint_convention_covers_every_platform() {
-    use core_protocol::CallerIdentity;
     use std::path::Path;
     let linux = Path::new("/run/polaris/helper.sock");
     assert_eq!(
-        user_endpoint::path(linux, &CallerIdentity::Unix(1000)),
+        user_endpoint::path(linux, 1000),
         Path::new("/run/polaris/users/1000/helper.sock")
     );
     let mac = Path::new("/Library/Application Support/Polaris/helper.sock");
     assert_eq!(
-        user_endpoint::path(mac, &CallerIdentity::Unix(501)),
+        user_endpoint::path(mac, 501),
         Path::new("/Library/Application Support/Polaris/users/501/helper.sock")
     );
-    let sid = CallerIdentity::windows("S-1-5-21-1-2-3-1001").unwrap();
     assert_eq!(
-        user_endpoint::path(Path::new(windows_helper::PIPE_NAME), &sid),
-        Path::new(r"\\.\pipe\polaris-helper-S-1-5-21-1-2-3-1001")
+        user_endpoint::path(linux, 0),
+        Path::new("/run/polaris/users/0/helper.sock")
+    );
+    let sid = "S-1-5-21-1-2-3-1001";
+    let nonce = "0123456789abcdef0123456789abcdef";
+    let name = user_endpoint::windows_pipe_name(sid, nonce);
+    assert_eq!(
+        name,
+        r"\\.\pipe\polaris-helper-S-1-5-21-1-2-3-1001-0123456789abcdef0123456789abcdef"
+    );
+    assert!(user_endpoint::is_windows_pipe_name(&name, sid));
+    // Another owner's name, a missing or short nonce, or anything outside the local pipe
+    // namespace is not this owner's pipe.
+    assert!(!user_endpoint::is_windows_pipe_name(
+        &name,
+        "S-1-5-21-1-2-3-100"
+    ));
+    assert!(!user_endpoint::is_windows_pipe_name(
+        &name,
+        user_endpoint::WINDOWS_ADMIN
+    ));
+    for bad in [
+        format!(r"{}-{sid}", windows_helper::PIPE_NAME),
+        user_endpoint::windows_pipe_name(sid, &nonce[1..]),
+        user_endpoint::windows_pipe_name(sid, &nonce.to_uppercase()),
+        name.replace(r"\\.\", r"\\host\"),
+    ] {
+        assert!(!user_endpoint::is_windows_pipe_name(&bad, sid), "{bad}");
+    }
+    assert_eq!(
+        user_endpoint::windows_name_file(Path::new(windows_helper::DEFAULT_SUPPORT_DIR), sid),
+        Path::new(windows_helper::DEFAULT_SUPPORT_DIR)
+            .join("pipes")
+            .join(sid)
     );
     assert_eq!(
         user_endpoint::windows_sddl("S-1-5-21-1-2-3-1001"),
         windows_helper::PIPE_SDDL.replace(";;;IU)", ";;;S-1-5-21-1-2-3-1001)")
+    );
+    assert_eq!(
+        user_endpoint::windows_sddl(user_endpoint::WINDOWS_ADMIN),
+        windows_helper::PIPE_SDDL.replace(";;;IU)", ";;;BA)")
     );
     let refusal = Error::parse("ERR auth shared-endpoint").unwrap();
     assert!(user_endpoint::is_shared_refusal(&refusal));

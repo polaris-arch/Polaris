@@ -926,37 +926,42 @@ mod sys {
         let unauthorized_limit_log = LogThrottle::new(ACCEPT_LOG_INTERVAL);
         let accept_log = LogThrottle::new(ACCEPT_LOG_INTERVAL);
 
-        // 每用户专属入口：启动时按 `users/` 登记对账；之后公共入口每来一条连接比对一次 `users/` 目录
-        // 身份戳，变了再对账（安装脚本的 retain 路径只登记、不重启 helper，新登记用户的 app 没有专属
-        // 入口时必先连公共入口）。攻击者改不了 root 属主的 `users/`，刷公共入口只多一次 stat。
+        // 每用户专属入口：启动时按 `users/` 登记对账；之后公共入口每来一条连接比对一次登记身份戳（各登记
+        // 目录及其 `registration` 文件），变了再对账（安装脚本的 retain 路径只登记、不重启 helper，新登记
+        // 用户的 app 没有专属入口时必先连公共入口）。攻击者改不了 root 属主的 `users/`，刷公共入口只多
+        // 一次目录枚举。公共入口上认出的已登记 uid 还会当场补建（或重建被删掉的）专属入口。
         let users = support.join("users");
         let mut endpoints = UserEndpoints::new(sock_path.clone());
-        let sync_endpoints = |endpoints: &mut UserEndpoints<Arc<AtomicBool>>| {
+        let serve = |uid, listener| serve_private(listener, uid, &services, &limiter, &limit_log);
+        // 停止只置标志：accept 线程至多 200ms 内自己看到并退出、关掉监听（不靠叫醒连接）。
+        let stop = |_: &Path, stop: Arc<AtomicBool>| stop.store(true, Ordering::Release);
+        let sync_endpoints = |endpoints: &mut UserEndpoints<Arc<AtomicBool>, _>| {
             endpoints.sync(
-                file_stamp(&users),
+                crate::platform::user_endpoint::registration_stamp(&users),
                 || {
-                    std::fs::read_dir(&users)
-                        .into_iter()
-                        .flatten()
-                        .filter_map(|entry| {
-                            crate::user_control::parse_identity(entry.ok()?.file_name().to_str()?)
-                        })
-                        .filter_map(|caller| match caller {
-                            CallerIdentity::Unix(uid)
-                                if !services.token_for_peer(Some(uid)).is_empty() =>
-                            {
-                                Some(uid)
-                            }
-                            _ => None,
-                        })
-                        .collect()
+                    let entries = match std::fs::read_dir(&users) {
+                        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                            return Ok(Vec::new())
+                        }
+                        entries => entries?,
+                    };
+                    let mut uids = Vec::new();
+                    for entry in entries {
+                        let name = entry?.file_name();
+                        let Some(caller @ CallerIdentity::Unix(uid)) =
+                            name.to_str().and_then(crate::user_control::parse_identity)
+                        else {
+                            continue;
+                        };
+                        // 读失败（缺失、内容不合法以外）整轮作废、保留现有入口，下次连接再试。
+                        if crate::user_control::registered(support, &caller)? {
+                            uids.push(uid);
+                        }
+                    }
+                    Ok(uids)
                 },
-                |_, listener| serve_private(listener, &services, &limiter, &limit_log),
-                |path, stop| {
-                    // 先置位再连一次叫醒阻塞的 accept（root 不受 0600 限制），线程随即退出并关掉监听。
-                    stop.store(true, Ordering::Release);
-                    let _ = std::os::unix::net::UnixStream::connect(path);
-                },
+                serve,
+                stop,
             );
         };
         sync_endpoints(&mut endpoints);
@@ -984,6 +989,9 @@ mod sys {
                                 !services.token_for_peer(Some(uid)).is_empty()
                             })
                     });
+                    if let Some(uid) = peer {
+                        endpoints.ensure(uid, serve, stop);
+                    }
                     let Some(permit) = limiter.try_acquire(peer) else {
                         let log = if peer.is_some() {
                             &*limit_log
@@ -1053,14 +1061,18 @@ mod sys {
         });
     }
 
-    /// 专属入口的 accept 线程：独立监听队列；内核已按 socket 属主与 0600 拦下其他 uid，许可直接记入
-    /// 对端 uid 名下。返回的标志置位后，下一次 accept 返回即退出。
+    /// `owner` 专属入口的 accept 线程：独立监听队列；内核已按 socket 属主与 0600 拦下其他 uid。只有属主
+    /// 与 root 的连接记入自己名下；其余对端只能是属主自己放宽了 socket 权限才连得进来，当场关闭、不占
+    /// 许可。返回的标志置位后，线程至多 200ms 内退出并关掉监听（[`accept_until`]）。
     fn serve_private(
         listener: UnixListener,
+        owner: u32,
         services: &Arc<DaemonServices>,
         limiter: &Arc<ConnLimiter>,
         limit_log: &Arc<LogThrottle>,
     ) -> std::io::Result<Arc<AtomicBool>> {
+        use crate::platform::user_endpoint::accept_until;
+        listener.set_nonblocking(true)?;
         let stop = Arc::new(AtomicBool::new(false));
         let (flag, services, limiter, limit_log) = (
             Arc::clone(&stop),
@@ -1071,15 +1083,16 @@ mod sys {
         std::thread::Builder::new()
             .name("helper-user-endpoint".into())
             .spawn(move || {
-                for stream in listener.incoming() {
-                    if flag.load(Ordering::Acquire) {
-                        return;
-                    }
+                while let Some(stream) = accept_until(&listener, || flag.load(Ordering::Acquire)) {
                     match stream {
                         Ok(s) => {
                             let peer_uid = nix::unistd::getpeereid(&s)
                                 .ok()
-                                .map(|(uid, _gid)| uid.as_raw());
+                                .map(|(uid, _gid)| uid.as_raw())
+                                .filter(|&uid| uid == owner || uid == 0);
+                            if peer_uid.is_none() {
+                                continue;
+                            }
                             let Some(permit) = limiter.try_acquire(peer_uid) else {
                                 if limit_log.allow() {
                                     log::warn!(

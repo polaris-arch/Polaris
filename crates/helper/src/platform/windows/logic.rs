@@ -411,17 +411,19 @@ pub fn parse_request(cmd: &str, args: &[&str]) -> Option<Request> {
     })
 }
 
-/// 各已登记 SID 的专属管道（`\\.\pipe\polaris-helper-<SID>`，见
-/// [`polaris_helper_proto::user_endpoint`]）正在服务的集合，按登记对账。
+/// 专属管道（各已登记 SID 的，加管理员的那条，见 [`polaris_helper_proto::user_endpoint`]）正在服务的集合，
+/// 按登记对账，键是属主（SID 或 [`polaris_helper_proto::user_endpoint::WINDOWS_ADMIN`]）。
 ///
-/// 触发点同 Unix 侧：启动时一次；之后公共管道每来一条连接比一次登记身份戳 `S`，变了才对账（安装器的
-/// retain 路径只合并登记、不重启服务）。`H` 是服务循环的停止句柄。管道建不成（名字已被别人先建、
-/// 资源失败）就跳过该 SID、不换名；本轮记为不完整，下次连接再试，同一 SID 连续失败只记一次日志。
+/// 触发点同 Unix 侧：启动时一次；之后公共管道每来一条连接比一次登记身份戳 `S`，变了才对账。`H` 是服务
+/// 循环的停止句柄。管道建不成（资源失败等）就跳过该属主；本轮记为不完整，下次连接再试，同一属主连续
+/// 失败只记一次日志。登记读失败（缺失、内容不合法以外）时保留现有管道，本轮同样不完整。
 pub struct UserPipes<S, H> {
     open: std::collections::BTreeMap<String, H>,
     /// 上一次完整对账时的身份戳；还没完整过为 `None`。
     synced: Option<S>,
     failing: std::collections::BTreeSet<String>,
+    /// 上一轮登记读失败已记过日志。
+    unreadable: bool,
 }
 
 impl<S, H> Default for UserPipes<S, H> {
@@ -430,48 +432,60 @@ impl<S, H> Default for UserPipes<S, H> {
             open: std::collections::BTreeMap::new(),
             synced: None,
             failing: std::collections::BTreeSet::new(),
+            unreadable: false,
         }
     }
 }
 
 impl<S: PartialEq, H> UserPipes<S, H> {
     /// `stamp` 已对过账就直接返回；否则按 `registered()` 增删：已不在登记里的交 `stop`，缺的交 `open`。
+    /// `registered()` 读失败时什么都不动。
     pub fn sync(
         &mut self,
         stamp: S,
-        registered: impl FnOnce() -> Vec<String>,
+        registered: impl FnOnce() -> std::io::Result<Vec<String>>,
         mut open: impl FnMut(&str) -> std::io::Result<H>,
-        mut stop: impl FnMut(H),
+        mut stop: impl FnMut(&str, H),
     ) {
         if self.synced.as_ref() == Some(&stamp) {
             return;
         }
-        let wanted: std::collections::BTreeSet<String> = registered().into_iter().collect();
+        let wanted: std::collections::BTreeSet<String> = match registered() {
+            Ok(owners) => owners.into_iter().collect(),
+            Err(error) => {
+                if !std::mem::replace(&mut self.unreadable, true) {
+                    log::warn!("private pipes kept: registrations unreadable: {error}");
+                }
+                self.synced = None;
+                return;
+            }
+        };
+        self.unreadable = false;
         let gone: Vec<String> = self
             .open
             .keys()
-            .filter(|sid| !wanted.contains(*sid))
+            .filter(|owner| !wanted.contains(*owner))
             .cloned()
             .collect();
-        for sid in gone {
-            if let Some(handle) = self.open.remove(&sid) {
-                stop(handle);
+        for owner in gone {
+            if let Some(handle) = self.open.remove(&owner) {
+                stop(&owner, handle);
             }
         }
-        self.failing.retain(|sid| wanted.contains(sid));
+        self.failing.retain(|owner| wanted.contains(owner));
         let mut complete = true;
-        for sid in wanted {
-            if self.open.contains_key(&sid) {
+        for owner in wanted {
+            if self.open.contains_key(&owner) {
                 continue;
             }
-            match open(&sid) {
+            match open(&owner) {
                 Ok(handle) => {
-                    self.failing.remove(&sid);
-                    self.open.insert(sid, handle);
+                    self.failing.remove(&owner);
+                    self.open.insert(owner, handle);
                 }
                 Err(error) => {
-                    if self.failing.insert(sid.clone()) {
-                        log::warn!("private pipe for {sid} skipped: {error}");
+                    if self.failing.insert(owner.clone()) {
+                        log::warn!("private pipe for {owner} skipped: {error}");
                     }
                     complete = false;
                 }
@@ -479,6 +493,43 @@ impl<S: PartialEq, H> UserPipes<S, H> {
         }
         self.synced = complete.then_some(stamp);
     }
+}
+
+/// 名字被占用时最多换几次名。名字含 128 位随机数，别人猜不到；连撞多次只能是系统异常，交给对账下次再试。
+pub const PIPE_NAME_ATTEMPTS: usize = 4;
+
+/// 以新的随机名建 `owner` 的专属管道首实例，成功后才把名字发布出去（写名字文件）。
+///
+/// 名字已被占用（首实例被拒：ERROR_ACCESS_DENIED，或该名已有实例：ERROR_PIPE_BUSY）就立刻换一个新的
+/// 随机名重建，不加入别人的管道。发布失败时 `created` 随返回的错误一并丢弃（关掉管道）。
+pub fn open_fresh_pipe<H>(
+    owner: &str,
+    mut nonce: impl FnMut() -> std::io::Result<String>,
+    mut create: impl FnMut(&str) -> std::io::Result<H>,
+    publish: impl FnOnce(&str) -> std::io::Result<()>,
+) -> std::io::Result<(String, H)> {
+    const ERROR_ACCESS_DENIED: i32 = 5;
+    const ERROR_PIPE_BUSY: i32 = 231;
+    let mut taken = None;
+    for _ in 0..PIPE_NAME_ATTEMPTS {
+        let name = polaris_helper_proto::user_endpoint::windows_pipe_name(owner, &nonce()?);
+        match create(&name) {
+            Ok(created) => {
+                publish(&name)?;
+                return Ok((name, created));
+            }
+            Err(error)
+                if matches!(
+                    error.raw_os_error(),
+                    Some(ERROR_ACCESS_DENIED | ERROR_PIPE_BUSY)
+                ) =>
+            {
+                taken = Some(error);
+            }
+            Err(error) => return Err(error),
+        }
+    }
+    Err(taken.unwrap_or_else(|| std::io::Error::other("no pipe name attempt")))
 }
 
 /// 解析 route-add/route-del 的 iface + cidrs 两行。

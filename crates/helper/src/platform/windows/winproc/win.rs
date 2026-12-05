@@ -1645,12 +1645,6 @@ pub fn file_owner(file: &File) -> std::io::Result<String> {
 )]
 pub fn seal_store_object(path: &Path, readable: bool) -> std::io::Result<()> {
     use std::os::windows::fs::MetadataExt;
-    use windows_sys::Win32::Security::Authorization::{
-        ConvertStringSecurityDescriptorToSecurityDescriptorW, SetNamedSecurityInfoW,
-    };
-    use windows_sys::Win32::Security::{
-        GetSecurityDescriptorDacl, GetSecurityDescriptorOwner, PROTECTED_DACL_SECURITY_INFORMATION,
-    };
     let meta = std::fs::symlink_metadata(path)?;
     if meta.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0 {
         return Err(std::io::Error::other("cannot seal reparse object"));
@@ -1661,9 +1655,30 @@ pub fn seal_store_object(path: &Path, readable: bool) -> std::io::Result<()> {
     } else {
         String::new()
     };
-    let sddl = wide_null(format!(
-        "O:BAD:P(A;{inheritance};FA;;;SY)(A;{inheritance};FA;;;BA){users}"
-    ));
+    seal_object(
+        path,
+        &format!("O:BAD:P(A;{inheritance};FA;;;SY)(A;{inheritance};FA;;;BA){users}"),
+    )
+}
+
+/// Replace the owner and protected DACL of `path` with those of `sddl`. Same preconditions as
+/// [`seal_store_object`]: the parent is protected and `path` is not a reparse point.
+#[allow(
+    unsafe_code,
+    reason = "native owner and DACL of a helper-created object"
+)]
+pub fn seal_object(path: &Path, sddl: &str) -> std::io::Result<()> {
+    use std::os::windows::fs::MetadataExt;
+    use windows_sys::Win32::Security::Authorization::{
+        ConvertStringSecurityDescriptorToSecurityDescriptorW, SetNamedSecurityInfoW,
+    };
+    use windows_sys::Win32::Security::{
+        GetSecurityDescriptorDacl, GetSecurityDescriptorOwner, PROTECTED_DACL_SECURITY_INFORMATION,
+    };
+    if std::fs::symlink_metadata(path)?.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0 {
+        return Err(std::io::Error::other("cannot seal reparse object"));
+    }
+    let sddl = wide_null(sddl);
     let mut descriptor = std::ptr::null_mut();
     // SAFETY: terminated SDDL and a live descriptor output; revision 1.
     if unsafe {
