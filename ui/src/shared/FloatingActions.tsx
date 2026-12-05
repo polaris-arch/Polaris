@@ -1,5 +1,6 @@
-import { createContext, useContext, useEffect, useId, useRef, useState, type ReactNode } from 'react';
+import { createContext, useCallback, useContext, useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
+import { useDismissableLayer } from '@/mobile/back-stack';
 import { useTranslation } from 'react-i18next';
 
 export const FloatingActionDock = createContext<HTMLElement | null>(null);
@@ -18,6 +19,11 @@ export function FloatingActions({ children, direct, triggerLabel, triggerIcon }:
   const toggle = useRef<HTMLButtonElement>(null);
   const [open, setOpen] = useState(false);
   const expanded = open && dock !== null;
+  const dismiss = useCallback(() => {
+    setOpen(false);
+    toggle.current?.focus({ preventScroll: true });
+  }, []);
+  useDismissableLayer(expanded && Boolean(dock?.parentElement?.classList.contains('m-dock')), dismiss, 'top', 'inline');
 
   useEffect(() => {
     if (!expanded) return;
@@ -42,8 +48,7 @@ export function FloatingActions({ children, direct, triggerLabel, triggerIcon }:
       if (event.key !== 'Escape' || !expanded || event.defaultPrevented) return;
       if (root.current?.querySelector('[aria-expanded="true"]:not(.floating-actions-trigger)')) return;
       event.stopPropagation();
-      setOpen(false);
-      toggle.current?.focus({ preventScroll: true });
+      dismiss();
     }}>
       <button ref={toggle} type="button" className="floating-actions-trigger" aria-controls={id}
         aria-expanded={expanded} aria-label={label} data-tip={label} onClick={() => setOpen(!expanded)}>

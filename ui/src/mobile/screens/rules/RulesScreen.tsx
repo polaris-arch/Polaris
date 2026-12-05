@@ -1,4 +1,4 @@
-import { FloatingActions } from '@/shared/FloatingActions';
+import { FloatingActions, FloatingActionDock } from '@/shared/FloatingActions';
 import { configWriteFeedback } from '@/store/config-write-feedback';
 import { configSaveErrorText } from '@/domain/action-error-text';
 import type { AutoSelectTarget } from '@/contracts/auto-select';
@@ -40,7 +40,7 @@ import { appRuleDisabled } from '@/components/screens/app-policy/app-policy-logi
  * 便于对差。
  */
 
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactElement } from 'react';
+import { useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactElement } from 'react';
 import { useDismissableLayer } from '../../back-stack';
 import { setPushedPage, usePushedPage } from '../../MobileShell';
 import { navigateMobile } from '../../navigate';
@@ -156,6 +156,7 @@ const GEO_RESET_KEY = 'geo-reset';
 const APP_CATEGORY_KEYS = [APP_CATEGORY_ALL, 'video', 'social', 'ai', 'tools', 'game'] as const;
 
 export function MobileRulesScreen(): ReactElement {
+  const actionDock = useContext(FloatingActionDock);
   const mobileOs = typeof document === 'undefined' ? undefined : document.documentElement.dataset.mobileOs;
   const isIOS = mobileOs === 'ios';
   const { t, i18n } = useTranslation();
@@ -1868,6 +1869,7 @@ export function MobileRulesScreen(): ReactElement {
 
       {segment === 'resources' && (
         <ResourcesSegment
+          dockPageActions={actionDock !== null}
           t={tr}
           source={resSource}
           onSourceChange={setResSource}

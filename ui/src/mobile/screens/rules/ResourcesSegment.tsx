@@ -1,5 +1,5 @@
-import { useContext, type ReactElement } from 'react';
-import { FloatingActions, FloatingActionDock } from '@/shared/FloatingActions';
+import type { ReactElement } from 'react';
+import { FloatingActions } from '@/shared/FloatingActions';
 import { NavSettingsIcon, ResetIcon } from '@/components/Icons';
 import { fmtBytes } from '@/components/screens/shared/format';
 import { relativeTimeTextIso } from '@/lib/relative-time';
@@ -61,6 +61,7 @@ export interface ResourcesSegmentProps {
   onUrlDownload: () => void;
   autoUpdatePolicy: string;
   onAutoUpdateSettings: () => void;
+  dockPageActions?: boolean;
 }
 
 
@@ -89,8 +90,8 @@ export function ResourcesSegment({
   onUrlDownload,
   autoUpdatePolicy,
   onAutoUpdateSettings,
+  dockPageActions = false,
 }: ResourcesSegmentProps): ReactElement {
-  const actionDock = useContext(FloatingActionDock);
   const rowCount = groups.reduce((count, group) => count + group.rows.length, 0);
   const updateLabel = t('resources.updateAll');
   const resetLabel = resetConfirming ? t('resources.resetBuiltinConfirm') : t('resources.resetBuiltin');
@@ -104,17 +105,17 @@ export function ResourcesSegment({
     <>
       <button type="button" className="rc-action" data-ios-page-action="catalog"
         aria-label={t('resources.catalog')} aria-haspopup="dialog" onClick={onCatalog}>
-        {actionDock && <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8} aria-hidden>
+        {dockPageActions && <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8} aria-hidden>
           <path d="M4 6h16M4 12h16M4 18h10" />
         </svg>}
         <span>{t('resources.catalog')}</span>
       </button>
       <button type="button" className="rc-action" data-ios-page-action="url"
         aria-label={t('resources.urlDownload')} aria-haspopup="dialog" onClick={onUrlDownload}>
-        {actionDock && <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8} aria-hidden>
+        {dockPageActions && <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8} aria-hidden>
           <path d="M12 3v12m-4-4 4 4 4-4M5 16v4h14v-4" />
         </svg>}
-        <span>{t(actionDock ? 'resources.download' : 'resources.urlDownload')}</span>
+        <span>{t(dockPageActions ? 'resources.download' : 'resources.urlDownload')}</span>
       </button>
     </>
   );
@@ -123,12 +124,12 @@ export function ResourcesSegment({
       <button type="button" className="rc-action rc-icon" aria-label={updateLabel}
         disabled={updatingAll || loading || error || rowCount === 0} onClick={onUpdateAll}>
         <RefreshIcon />
-        {actionDock && <span>{t('resources.update')}</span>}
+        {dockPageActions && <span>{t('resources.update')}</span>}
       </button>
       <button type="button" className={`rc-action rc-icon rc-reset${resetConfirming ? ' confirming' : ''}`}
         aria-label={resetLabel} onClick={onResetBuiltin}>
         <ResetIcon />
-        {resetConfirming ? <span>{resetLabel}</span> : actionDock && <span>{t('resources.resetShort')}</span>}
+        {resetConfirming ? <span>{resetLabel}</span> : dockPageActions && <span>{t('resources.resetShort')}</span>}
       </button>
     </>
   );
@@ -155,10 +156,10 @@ export function ResourcesSegment({
               onClick={onAutoUpdateSettings}>
               <NavSettingsIcon aria-hidden />
             </button>
-            {!actionDock && maintenanceActions}
+            {!dockPageActions && maintenanceActions}
           </div>
         </div>
-        {actionDock ? (
+        {dockPageActions ? (
           <FloatingActions>
             <div className="floating-action-grid rc-floating-actions">
               {resourceEntries}
