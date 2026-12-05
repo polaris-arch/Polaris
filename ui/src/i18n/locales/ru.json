@@ -3011,6 +3011,8 @@
     "settings": "Настройки"
   },
   "mobileHome": {
+    "navWithStatus": "{{title}}, {{status}}",
+    "currentConnection": "Текущее подключение",
     "latencyLabel": "Задержка узла",
     "latencyChecking": "Проверка",
     "connectToTest": "Подключитесь для проверки выхода",

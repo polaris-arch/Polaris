@@ -1,4 +1,3 @@
-import { MobileGlobalPower } from '../../mobile-power';
 import { configWriteFeedback } from '@/store/config-write-feedback';
 import { configSaveErrorText } from '@/domain/action-error-text';
 import type { AutoSelectTarget } from '@/contracts/auto-select';
@@ -1661,7 +1660,6 @@ export function MobileRulesScreen(): ReactElement {
                 {tr(isServers ? 'rules.dnsWorkspace.serversTab' : 'rules.dnsWorkspace.groupsTab')}
               </h1>
             </div>
-            <MobileGlobalPower slot="header" />
             <div className="mr-acts">
               {/* 新建。桌面是页头那颗 `+` 按 `dnsView` 分派（`RulesScreen.tsx:538-547`）；
                   移动端把服务器 / 分组做成了二级页 ⇒ 分派落在「你现在在哪一页」上，语义同。 */}
@@ -1709,7 +1707,6 @@ export function MobileRulesScreen(): ReactElement {
           <div className="mr-head-tx">
             <h1 className="mr-title">{tr('mobileNav.rules')}</h1>
           </div>
-          <MobileGlobalPower slot="header" />
           <div className="mr-acts" data-ios-page-actions=""
             data-ios-page-id={segment}>
             {/* 应用分流总开关和添加入口与桌面一样在屏头。 */}

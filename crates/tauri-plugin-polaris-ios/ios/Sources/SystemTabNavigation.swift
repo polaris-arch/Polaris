@@ -5,6 +5,9 @@ struct TabNavigationSnapshot: Decodable {
     struct Item: Decodable {
         let id: String
         let title: String
+        let indicator: Indicator?
+
+        enum Indicator: String, Decodable { case connected, error }
     }
 
     struct PageAction: Decodable {
@@ -82,6 +85,19 @@ final class SystemTabNavigation: NSObject, UITabBarControllerDelegate {
         "connections": "waveform.path.ecg",
         "settings": "gearshape",
     ]
+
+    private static let connectedHomeImage: UIImage? = {
+        guard let house = UIImage(systemName: "house")?.withTintColor(.black, renderingMode: .alwaysOriginal),
+              let check = UIImage(systemName: "checkmark", withConfiguration: UIImage.SymbolConfiguration(pointSize: 10, weight: .bold))?
+                .withTintColor(.black, renderingMode: .alwaysOriginal) else { return nil }
+        let canvas = CGSize(width: 28, height: 24)
+        let height = 20 * house.size.height / house.size.width
+        return UIGraphicsImageRenderer(size: canvas).image { _ in
+            house.draw(in: CGRect(x: 2, y: (canvas.height - height) / 2, width: 20, height: height))
+            check.draw(at: CGPoint(x: canvas.width - check.size.width, y: 1))
+        }.withRenderingMode(.alwaysTemplate)
+    }()
+    private var homeConnected = false
 
     private let controller = UITabBarController()
     let documentId: String
@@ -184,6 +200,15 @@ final class SystemTabNavigation: NSObject, UITabBarControllerDelegate {
         let orderedTabs = snapshot.items.compactMap { item -> UITab? in
             guard let tab = byID[item.id] else { return nil }
             if tab.title != item.title { tab.title = item.title }
+            if item.id == "home" {
+                let connected = item.indicator == .connected
+                if homeConnected != connected {
+                    tab.image = (connected ? Self.connectedHomeImage : nil) ?? UIImage(systemName: "house")
+                    homeConnected = connected
+                }
+                let badge = item.indicator == .error ? "!" : nil
+                if tab.badgeValue != badge { tab.badgeValue = badge }
+            }
             return tab
         }
         if controller.tabs.map(\.identifier) != orderedTabs.map(\.identifier) {

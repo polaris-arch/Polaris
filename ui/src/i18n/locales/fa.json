@@ -3011,6 +3011,8 @@
     "settings": "تنظیمات"
   },
   "mobileHome": {
+    "navWithStatus": "{{title}}، {{status}}",
+    "currentConnection": "اتصال فعلی",
     "latencyLabel": "تأخیر گره",
     "latencyChecking": "در حال بررسی",
     "connectToTest": "برای آزمایش خروجی متصل شوید",

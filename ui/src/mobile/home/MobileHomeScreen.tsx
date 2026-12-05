@@ -209,6 +209,8 @@ export function MobileHomeScreen({ trafficHistory }: { trafficHistory?: RefObjec
   const submitEdit = useStagedConfigStore((s) => s.submit);
   const loadConfig = useAppStore((s) => s.loadConfig);
 
+  const savedConfig = useAppStore((s) => s.config);
+  const savePending = useStagedConfigStore((s) => s.entries.length > 0 || s.saveStatus === 'saving');
   const proxyRunning = proxyStatus?.running === true;
   const isIos = typeof document !== 'undefined' && document.documentElement.dataset.mobileOs === 'ios';
   const iosVpnChecking = isIos && proxyStatus === null;
@@ -579,7 +581,11 @@ export function MobileHomeScreen({ trafficHistory }: { trafficHistory?: RefObjec
     && (iosPreviousOperationUnconfirmed
       || proxyErrorCode === ProxyErrorCode.IOS_PREVIOUS_OPERATION_UNCONFIRMED);
 
-  const onToggleConnect = useCallback(() => {
+  const connectBlocked = !proxyRunning && !iosSystemVpn && !systemVpn && !offerIosProfileRecovery
+    ? savePending ? t('prerequisite.saveConfiguration') : !savedConfig ? t('common.loading') : undefined
+    : undefined;
+
+  const toggleConnection = useCallback(() => {
     if (iosVpnChecking || iosSystemVpn === 'unavailable') return;
     setWriteErrors((prev) => withoutWriteError(prev, 'remove-ios-vpn-profile'));
     void runWrite(
@@ -604,6 +610,33 @@ export function MobileHomeScreen({ trafficHistory }: { trafficHistory?: RefObjec
       () => mounted.current,
     );
   }, [runWrite, proxyRunning, iosVpnChecking, iosSystemVpn, startProxy, stopProxy, offerIosProfileRecovery]);
+
+  const onToggleConnect = (): void => {
+    const runtime = useAppStore.getState();
+    if (runtime.privacyMode || runtime.proxyStarting || runtime.proxyStopping || runtime.proxyStatus?.starting) return;
+    if (!proxyRunning && !iosSystemVpn && !systemVpn && !offerIosProfileRecovery) {
+      const draft = useStagedConfigStore.getState();
+      if (!useAppStore.getState().config || draft.entries.length > 0 || draft.saveStatus === 'saving') return;
+    }
+    if (!proxyRunning) {
+      toggleConnection();
+      return;
+    }
+    const generation = runtime.proxyStatus?.mainGeneration;
+    const instance = openMobileForm({
+      kind: 'confirm',
+      payload: {
+        title: t('mobileHome.disconnect'), message: t('mobileHome.confirmDisconnect'),
+        confirmLabel: t('mobileHome.disconnect'), danger: true,
+        onConfirm: async () => {
+          closeMobileForm(instance);
+          const current = useAppStore.getState();
+          if (mounted.current && !current.privacyMode && !current.proxyStopping && current.proxyStatus?.running
+            && (generation === undefined || current.proxyStatus.mainGeneration === generation)) toggleConnection();
+        },
+      },
+    });
+  };
 
   const onRemoveIosVpnProfile = () => {
     const instanceId = openMobileForm({
@@ -952,6 +985,7 @@ export function MobileHomeScreen({ trafficHistory }: { trafficHistory?: RefObjec
       node={node}
       observedTailnetDetails={observedTailnetDetails.length > 0 ? observedTailnetDetails : undefined}
       onToggleConnect={onToggleConnect}
+      connectBlocked={connectBlocked}
       onCheckIosVpn={iosStopCleanupFailed ? useAppStore.getState().refreshProxyStatus : undefined}
       iosProfileRecovery={offerIosProfileRecovery || iosProfileRemovalPending
         ? { pending: iosProfileRemovalPending, onRemove: onRemoveIosVpnProfile, canRecover: offerIosProfileRecovery }

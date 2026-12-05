@@ -48,7 +48,7 @@ import { resolveTheme } from '@/components/layout/theme-state';
 import type { UserConfig } from '@/contracts/types';
 import { captureTopDismissal } from './back-stack';
 import { BottomNavigation } from './BottomNavigation';
-import { GlobalPowerAction, GlobalPowerPlacement, MobileGlobalPower, powerPlacement } from './mobile-power';
+import type { IosTabIndicator } from '@/ipc/api/system';
 import type { DestinationId } from './destinations';
 import { useIosTabNavigation } from './ios-tab-navigation';
 
@@ -199,7 +199,7 @@ export function MobileShell({
   toastHost,
   locked = false,
   uiTheme,
-  powerAction,
+  homeIndicator,
 }: {
   active: DestinationId;
   onSelect: (id: DestinationId) => void;
@@ -210,7 +210,7 @@ export function MobileShell({
   toastHost?: ReactNode;
   locked?: boolean;
   uiTheme?: UserConfig['uiTheme'];
-  powerAction?: ReactNode;
+  homeIndicator?: IosTabIndicator;
 }): ReactElement {
   const scrollRef = useRef<HTMLDivElement>(null);
   const viewportRef = useRef<HTMLDivElement>(null);
@@ -331,52 +331,15 @@ export function MobileShell({
     }
     onSelect(id);
   };
-  const managed = useIosTabNavigation(active, !locked && (!pushed || rail !== 'none'), handleSelect, uiTheme, locked);
+  const managed = useIosTabNavigation(active, !locked && (!pushed || rail !== 'none'), handleSelect, uiTheme, locked, homeIndicator);
   // UIKit's contentLayoutGuide already places the WebView inside the bar.
   // Only the Web fallback contributes a row/rail and moves its Back button.
   const navigationVisible = !managed && (!pushed || rail === 'guide');
-  const [geometry, setGeometry] = useState({ width: 0, height: 0, rail: false, fold: false, ios: false });
-  const powerEnabled = !!powerAction;
-  useLayoutEffect(() => {
-    if (!powerEnabled) return;
-    const root = document.documentElement;
-    const read = (): void => {
-      const css = getComputedStyle(root);
-      const inset = (side: string) => parseFloat(css.getPropertyValue('--safe-' + side)) || 0;
-      const w = Math.min(root.clientWidth, window.visualViewport?.width ?? root.clientWidth);
-      const h = Math.min(root.clientHeight, window.visualViewport?.height ?? root.clientHeight);
-      const next = {
-        width: w - inset('l') - inset('r'), height: h - inset('t') - inset('b'),
-        rail: root.hasAttribute('data-mobile-navigation-rail'), fold: root.hasAttribute('data-fold-posture'),
-        ios: root.dataset.mobileOs === 'ios',
-      };
-      setGeometry((prev) => prev.width === next.width && prev.height === next.height && prev.rail === next.rail &&
-        prev.fold === next.fold && prev.ios === next.ios ? prev : next);
-    };
-    const observer = new ResizeObserver(read);
-    observer.observe(root);
-    const attrs = new MutationObserver(read);
-    attrs.observe(root, { attributes: true, attributeFilter: ['style', 'data-mobile-navigation-rail', 'data-fold-posture', 'data-mobile-os'] });
-    window.visualViewport?.addEventListener('resize', read);
-    read();
-    return () => {
-      observer.disconnect();
-      attrs.disconnect();
-      window.visualViewport?.removeEventListener('resize', read);
-    };
-  }, [powerEnabled]);
-  const placement = powerEnabled ? powerPlacement({
-    ...geometry, native: managed || rail === 'guide', webNavigation: navigationVisible,
-  }) : null;
-  const bottomNav = <BottomNavigation active={active} onSelect={handleSelect} />;
-
 
   return (
     <SettingsLayoutContext.Provider value={twoPaneSettings}>
-      <GlobalPowerPlacement.Provider value={placement}>
-      <GlobalPowerAction.Provider value={powerAction}>
       <div className="m-shell" data-responsive-scope="mchrome" data-navigation={managed ? 'native' : navigationVisible ? 'visible' : 'hidden'}
-        data-power-placement={placement !== 'header' ? placement ?? undefined : undefined} data-rail-detail={pushed && navigationVisible ? '' : undefined} data-settings-layout={twoPaneSettings ? 'split' : 'compact'}>
+        data-rail-detail={pushed && navigationVisible ? '' : undefined} data-settings-layout={twoPaneSettings ? 'split' : 'compact'}>
         {/* 不滚动的边界承接断点和屏内 fixed 弹层；内层只滚动正文。字号继续继承根缩放。 */}
         <div className="m-screen-viewport" ref={viewportRef}>
           <div className="m-scroll" ref={scrollRef}>
@@ -401,14 +364,9 @@ export function MobileShell({
           <div className="m-pending-slot" data-slot="pending-changes">
             {pendingBar}
           </div>
-          {navigationVisible && (placement === 'bottom'
-            ? <div className="m-nav-power-row">{bottomNav}<MobileGlobalPower slot="dock" /></div>
-            : bottomNav)}
-          {navigationVisible && placement === 'rail' && <MobileGlobalPower slot="dock" />}
+          {navigationVisible && <BottomNavigation active={active} onSelect={handleSelect} homeIndicator={homeIndicator} />}
         </div>
       </div>
-      </GlobalPowerAction.Provider>
-      </GlobalPowerPlacement.Provider>
     </SettingsLayoutContext.Provider>
   );
 }

@@ -723,6 +723,18 @@ button.m-pending-text {
   flex-shrink: 0;
 }
 
+/* The Home status mark does not participate in tab sizing or selection. */
+.m-nav-icon-wrap { position: relative; display: grid; flex: none; }
+.m-nav-indicator {
+  position: absolute; inset-block-start: -3px; inset-inline-end: -6px;
+  display: grid; place-items: center; width: 14px; height: 14px;
+  box-sizing: border-box; border: 1px solid currentColor; border-radius: 50%;
+  background: hsl(var(--ok-weak)); color: hsl(var(--ok));
+  font: 700 10px/1 var(--sans); pointer-events: none;
+}
+.m-nav-indicator svg { width: 10px; height: 10px; }
+.m-nav-indicator[data-state='error'] { background: hsl(var(--err-weak)); color: hsl(var(--err)); }
+
 .m-nav-label {
   /* type.navigation：11.5 / 500。除以 16 走 rem ⇒ 跟随 Dynamic Type；上面的几何不跟。 */
   font-size: 0.71875rem;

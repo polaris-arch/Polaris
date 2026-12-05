@@ -1,10 +1,10 @@
-import { GlobalPowerPlacement, MobilePowerGlyph } from '../mobile-power';
+import { MobilePowerGlyph } from '../mobile-power';
 import { MeasurementLabel, mobileLatencyLevel } from '../MeasurementLabel';
 import { MobileSpeedTestProgress } from '../MobileSpeedTestProgress';
 import { HomeNodePickerList } from './HomeNodePickerList';
 import { RuleHitButton } from './RuleHitButton';
 /** Pure mobile home presentation. State, network operations and write semantics stay in MobileHomeScreen. */
-import { useContext, useEffect, useId, useRef, useState, type ReactElement, type ReactNode } from 'react';
+import { useEffect, useId, useRef, useState, type ReactElement, type ReactNode } from 'react';
 import { useDismissableLayer } from '../back-stack';
 import { MobileInfo } from '../MobileInfo';
 import { MobileActionReasonButton } from '../MobileActionReasonButton';
@@ -39,17 +39,6 @@ function WarningGlyph(): ReactElement {
       />
     </svg>
   );
-}
-
-/**
- * 品牌标记。桌面那枚 `brand.polaris-star` 是一个挂在 `AppShell` 顶层的一次性 `<defs>` sprite
- * （`components/brand-icons/PolarisStarSprite.tsx`，`.tsx` + 需要外壳挂载点）——
- * 移动端两个前提都不成立（契约 A1 禁 `.tsx`，外壳已定稿不许加挂载点）。
- * 故这里画一枚同族的四芒星，**用桌面 sprite 的同一组品牌色**（那些 hex 是品牌资产，不是主题 token）。
- * 差异登记在设计文档；要真正共用得先把 sprite 拆成不依赖挂载点的形态，那是一次桌面侧改动。
- */
-function BrandMark(): ReactElement {
-  return <img src="./polaris-logo.svg" width="28" height="28" className="h-brand" alt="" aria-hidden="true" />;
 }
 
 /* 连接与切换节点按钮沿用同一套描边。 */
@@ -645,7 +634,6 @@ export function RuleHitsCard({ ruleHits, windowConnections, t, onOpenRuleHit }: 
 
 export function HomeScreenView(props: HomeScreenViewProps): ReactElement {
   const { t, writeErrors: err, latencyCheck, onCheckIosVpn } = props;
-  const powerPlacement = useContext(GlobalPowerPlacement);
   const [checkingIosVpn, setCheckingIosVpn] = useState(false);
   const sortByLatency = useNodeSortStore(state => state.sortByLatency);
   const toggleSortByLatency = useNodeSortStore(state => state.toggleSortByLatency);
@@ -656,6 +644,10 @@ export function HomeScreenView(props: HomeScreenViewProps): ReactElement {
   const visibleCore = systemVpn === undefined ? props.core : SYSTEM_VPN_CORE[systemVpn];
   const coreBusy = visibleCore === 'checking' || visibleCore === 'starting' || visibleCore === 'stopping';
   const willDisconnect = props.iosSystemVpn === 'ready' || connected || props.core === 'running';
+  const statusLabel = t(systemVpn === 'ready' && iosSystemVpn === undefined ? 'mobileHome.systemVpnReady' : CORE_KEY[visibleCore]);
+  const powerLabel = t(systemVpn === 'ready' && iosSystemVpn === undefined ? 'mobileHome.reconnectInApp'
+    : willDisconnect ? 'mobileHome.disconnect'
+    : props.iosProfileRecovery?.canRecover ? 'mobileHome.iosVpnProfileRecover' : 'mobileHome.connect');
   const hasSystemVpn = props.iosSystemVpn !== undefined || props.systemVpn !== undefined;
   const currentLatencyLevel = props.node.kind !== 'node' || props.node.latencyStale ||
     props.latencyCheck?.busyKind === 'current'
@@ -673,70 +665,11 @@ export function HomeScreenView(props: HomeScreenViewProps): ReactElement {
 
   return (
     <div className="h-screen">
-      {/* ── 固定区：应用页头（`app-header.md`）───────────────────────────────
-          spec 把它列在滚动内容**之外**。移动外壳（F0）没有页头槽位，而外壳已定稿不属本线射程 ⇒
-          这里用屏内 sticky 兑现同一语义：它不随内容滚走，且外壳零改动。登记在设计文档。 */}
-      <header className="h-header">
-        <div className="h-brandline">
-          <BrandMark />
-          <span className="h-wordmark">Polaris</span>
-        </div>
-        {/* 状态用**颜色 + 文字**，绝不只用颜色（`app-header.md`「States」）。 */}
-        <div className="h-header-actions">
-          <span className={`h-runchip s-${visibleCore}`}>
-            <i className="h-dot" aria-hidden="true" />
-            {t(systemVpn === 'ready' && iosSystemVpn === undefined ? 'mobileHome.systemVpnReady' : CORE_KEY[visibleCore])}
-          </span>
-          {onCheckIosVpn ? (
-            <button type="button" className="h-connect-action is-connect" disabled={checkingIosVpn}
-              aria-busy={checkingIosVpn} onClick={() => {
-                setCheckingIosVpn(true);
-                void onCheckIosVpn().finally(() => setCheckingIosVpn(false));
-              }}>
-              {checkingIosVpn && <ActionBusy />}
-              <span>{t('common.refresh')}</span>
-            </button>
-          ) : <button
-            type="button"
-            className={`h-connect-action ${willDisconnect ? 'is-disconnect' : 'is-connect'}`}
-            data-write-control="connect"
-            hidden={(powerPlacement === 'bottom' || powerPlacement === 'rail') && !hasSystemVpn && !props.iosProfileRecovery && !onCheckIosVpn}
-            data-global-power-home
-            onClick={props.onToggleConnect}
-            disabled={coreBusy || systemVpn === 'unavailable' || props.iosProfileRecovery?.pending}
-            aria-busy={coreBusy}
-          >
-            {coreBusy ? <ActionBusy /> : <MobilePowerGlyph stop={willDisconnect} />}
-            <span>{t(systemVpn === 'ready' && iosSystemVpn === undefined ? 'mobileHome.reconnectInApp'
-              : willDisconnect ? 'mobileHome.disconnect'
-              : props.iosProfileRecovery?.canRecover ? 'mobileHome.iosVpnProfileRecover' : 'mobileHome.connect')}</span>
-          </button>}
-        </div>
-        {!props.iosProfileRecovery && <WriteError id="connect" errors={err} />}
-      </header>
-      {props.iosProfileRecovery && (
-        <div className="h-vpn-profile-recovery">
-          <WriteError id="connect" errors={err} />
-          <button
-            type="button"
-            className="m-form-btn h-vpn-profile-action"
-            data-write-control="remove-ios-vpn-profile"
-            onClick={props.iosProfileRecovery.onRemove}
-            disabled={props.iosProfileRecovery.pending}
-            aria-busy={props.iosProfileRecovery.pending}
-          >
-            {props.iosProfileRecovery.pending && <ActionBusy />}
-            {t('mobileHome.iosVpnProfileRemove')}
-          </button>
-          <WriteError id="remove-ios-vpn-profile" errors={err} />
-        </div>
-      )}
-
       <div className="h-flow">
         <div className="h-home-lane">
         {/* ① 节点状态卡（动作行已并入本卡）。整卡 = 出口 scope。 */}
         <div className="h-control-panel">
-          <Card id="node-status-card" scope="mobile-home" title={t('nodes.currentExit')} meta={
+          <Card id="node-status-card" scope="mobile-home" title={t('mobileHome.currentConnection')} meta={
             <span className="h-acts">
               <button
                 type="button"
@@ -795,10 +728,48 @@ export function HomeScreenView(props: HomeScreenViewProps): ReactElement {
                           : t('mobileHome.noNodeSelected')}
                     </span>
                   )}
+                  <span className={`h-runchip s-${visibleCore}`} aria-hidden="true">{statusLabel}</span>
                 </span>
               </span>
             </button>
+            {onCheckIosVpn ? (
+              <button type="button" className="h-connect-action is-refresh" disabled={checkingIosVpn}
+                aria-busy={checkingIosVpn} data-write-control="connect" onClick={() => {
+                  setCheckingIosVpn(true);
+                  void onCheckIosVpn().finally(() => setCheckingIosVpn(false));
+                }}>
+                {checkingIosVpn && <ActionBusy />}
+                {t('common.refresh')}
+              </button>
+            ) : (
+              <MobileActionReasonButton className={`h-connect-action ${willDisconnect ? 'is-disconnect' : 'is-connect'}`}
+                data-write-control="connect" data-power-state={visibleCore} onClick={props.onToggleConnect}
+                disabled={coreBusy || systemVpn === 'unavailable' || props.iosProfileRecovery?.pending}
+                aria-busy={coreBusy} label={powerLabel} reason={!coreBusy ? props.connectBlocked : undefined}>
+                {coreBusy ? <ActionBusy /> : <MobilePowerGlyph stop={willDisconnect} />}
+              </MobileActionReasonButton>
+            )}
           </div>
+
+          <span className="h-sr" role="status">{statusLabel}</span>
+          {!props.iosProfileRecovery && <WriteError id="connect" errors={err} />}
+          {props.iosProfileRecovery && (
+            <div className="h-vpn-profile-recovery">
+              <WriteError id="connect" errors={err} />
+              <button
+                type="button"
+                className="m-form-btn h-vpn-profile-action"
+                data-write-control="remove-ios-vpn-profile"
+                onClick={props.iosProfileRecovery.onRemove}
+                disabled={props.iosProfileRecovery.pending}
+                aria-busy={props.iosProfileRecovery.pending}
+              >
+                {props.iosProfileRecovery.pending && <ActionBusy />}
+                {t('mobileHome.iosVpnProfileRemove')}
+              </button>
+              <WriteError id="remove-ios-vpn-profile" errors={err} />
+            </div>
+          )}
 
           {props.observedTailnetDetails && <MobileInfo title={t('nodes.meshInfoAria')}
             details={props.observedTailnetDetails} />}

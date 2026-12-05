@@ -559,8 +559,8 @@ function installNativeLayout(ios: boolean, onApplied: () => void = () => {}): ()
         if (bounds && regions.some((r) => intersectsReserved(target, r))) {
           let result = avoidReserved(target, bounds, regions, { width: target.width, height: target.height });
           if (!result || result.frame.x !== target.x) {
-            const row = action.closest<HTMLElement>('.h-acts,.h-header-actions');
-            const rowRect = row ? rectOf(row.matches('.h-header-actions') ? row.parentElement! : row) : null;
+            const row = action.closest<HTMLElement>('.h-nodetop');
+            const rowRect = row ? rectOf(row) : null;
             const local = rowRect ? { ...bounds, x: rowRect.x, width: rowRect.width } : null;
             const narrow = local ? avoidReserved(target, local, regions, { width: 48, height: target.height }) : null;
             if (row && rowRect && narrow && narrow.available.width < rowRect.width) {

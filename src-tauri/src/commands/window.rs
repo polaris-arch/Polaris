@@ -134,6 +134,7 @@ pub async fn mobile_screen_orientation(
 pub struct MobileTabNavigationItem {
     id: String,
     title: String,
+    indicator: Option<String>,
 }
 
 /// Synchronize the iOS main window's system tab bar with the current renderer state.

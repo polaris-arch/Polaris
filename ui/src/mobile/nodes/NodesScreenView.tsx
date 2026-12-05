@@ -1,4 +1,3 @@
-import { MobileGlobalPower } from '../mobile-power';
 import { selectedDeletableIds } from '@/components/screens/nodes/nodes-logic';
 import { MeasurementLabel } from '../MeasurementLabel';
 import { MobileSpeedTestProgress } from '../MobileSpeedTestProgress';
@@ -517,7 +516,6 @@ export function NodesScreenView(props: NodesScreenViewProps): ReactElement {
             <p className="mn-count">{props.countSummary}</p>
           </div>
           <div className="mn-head-acts">
-            <MobileGlobalPower slot="header" />
             <MobileActionReasonButton className="mn-act mn-test-all" label={t('nodes.testAll')}
               reason={speedTestBlocked} disabled={props.testing} onClick={props.onTestAll}>
               <NodeSpeedIcon /><span>{t('common.all')}</span>

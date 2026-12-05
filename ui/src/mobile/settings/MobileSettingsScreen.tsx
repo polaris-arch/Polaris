@@ -223,7 +223,7 @@ export function MobileSettingsScreen(): ReactElement {
     <WriteErrorsContext.Provider value={errors}>
       <div className="ms-layout" data-split={twoPane}>
         <section className="ms-categories" hidden={!twoPane && page !== null}>
-          <SettingsHeader title={t('mobileNav.settings')} backLabel={t('mobileSettings.back')} showPower={page === null} />
+          <SettingsHeader title={t('mobileNav.settings')} backLabel={t('mobileSettings.back')} />
           {page === null && noticeBlock}
           <div className="ms-flow">
             {twoPane
@@ -237,7 +237,6 @@ export function MobileSettingsScreen(): ReactElement {
             backLabel={t('mobileSettings.back')}
             pageLayer={pageLayer}
             pageId={page ?? undefined}
-            showPower={page !== null}
             onBack={twoPane || page === null ? undefined : () => setPage(null)}
           />
           {page !== null && noticeBlock}

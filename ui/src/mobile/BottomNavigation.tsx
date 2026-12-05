@@ -28,6 +28,7 @@ import {
   NavRulesIcon,
   NavSettingsIcon,
 } from '@/components/Icons';
+import type { IosTabIndicator } from '@/ipc/api/system';
 import { DESTINATIONS, type DestinationId } from './destinations';
 
 /** id → 图标。`Record<DestinationId, …>` ⇒ 新增目的地却忘了配图标，编译期即红。 */
@@ -42,8 +43,10 @@ const ICONS: Record<DestinationId, (p: SVGProps<SVGSVGElement>) => ReactElement>
 export function BottomNavigation({
   active,
   onSelect,
+  homeIndicator,
 }: {
   active: DestinationId;
+  homeIndicator?: IosTabIndicator;
   /** 点非当前项 = 切换；**再点当前项** = 该栈回顶（spec「Interaction」），由外壳消费。 */
   onSelect: (id: DestinationId) => void;
 }): ReactElement {
@@ -56,8 +59,13 @@ export function BottomNavigation({
         {DESTINATIONS.map((d) => {
           const Icon = ICONS[d.id];
           const isActive = d.id === active;
+          const indicator = d.id === 'home' ? homeIndicator : undefined;
+          const title = t(d.labelKey);
           return (
             <button
+              aria-label={indicator ? t('mobileHome.navWithStatus', { title, status: t(
+                indicator === 'connected' ? 'home.statusConnected' : 'home.statusProxyUnavailable',
+              ) }) : undefined}
               aria-current={isActive ? 'page' : undefined}
               className="m-nav-item"
               key={d.id}
@@ -65,8 +73,16 @@ export function BottomNavigation({
               type="button"
             >
               {/* 指示条是 ::before 画的（见 mobile.css）：它不参与 flex 排布，故不挤压图标与文字。 */}
-              <Icon className="m-nav-icon" />
-              <span className="m-nav-label">{t(d.labelKey)}</span>
+              <span className="m-nav-icon-wrap">
+                <Icon className="m-nav-icon" />
+                {indicator && <span className="m-nav-indicator" data-state={indicator} aria-hidden="true">
+                  {indicator === 'connected' ? (
+                    <svg viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="1.8"
+                      strokeLinecap="round" strokeLinejoin="round"><path d="m2.3 6 2.4 2.4L9.7 3.5" /></svg>
+                  ) : '!'}
+                </span>}
+              </span>
+              <span className="m-nav-label">{title}</span>
             </button>
           );
         })}

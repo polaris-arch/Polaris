@@ -37,7 +37,7 @@ afterAll(async () => {
 
 const shell = `<div id="root"><div class="m-shell" data-navigation="visible">
   <div class="m-screen-viewport"><div class="m-scroll"><div class="m-page"><section><div style="height:180px"></div>
-    <header class="h-header"><div class="h-brandline"><span class="h-wordmark">Polaris</span></div><div class="h-header-actions"><span class="h-runchip">Stopped</span><button class="h-connect-action" data-write-control="connect">Connect</button></div></header>
+    <div class="h-nodetop"><button class="h-nodelead"><span class="h-nodemeta"><span class="h-runchip">Stopped</span></span></button><button class="h-connect-action" data-write-control="connect" aria-label="Connect">⏻</button></div>
     <div style="height:1800px">Continuous list content</div></section></div></div></div>
   <div class="m-dock"><div class="m-toast-host"><div class="m-toast">Feedback</div></div>
     <div class="m-pending-slot"><div class="m-pending"><span class="m-pending-text">Pending choice</span><button class="m-pending-btn">Apply</button></div></div>
@@ -165,7 +165,6 @@ describe('local UIKit reserved-region consumption', () => {
         root.style.setProperty('--safe-l', width > height ? '48px' : '0px');
         root.style.setProperty('--safe-r', '0px');
         root.style.setProperty('--safe-b', '24px');
-        document.querySelector('.m-dock')!.insertAdjacentHTML('beforeend', '<button class="m-global-power">Power</button>');
         document.body.insertAdjacentHTML('beforeend', form);
         const layer = document.querySelector('.m-form-layer')!;
         layer.setAttribute('data-compact', '');
@@ -173,16 +172,13 @@ describe('local UIKit reserved-region consumption', () => {
         layer.setAttribute('aria-modal', 'true');
       }, { theme, width, height, form });
       const nav = page.locator('.m-nav');
-      const power = page.locator('.m-global-power');
       expect(await nav.isVisible()).toBe(false);
-      expect(await power.isVisible()).toBe(false);
       const panel = (await page.locator('.m-form-panel').boundingBox())!;
       expect(panel.y + panel.height).toBeCloseTo(height, 0);
       const footerBottom = await page.locator('.m-form-btn.primary').evaluate(el => el.getBoundingClientRect().bottom);
       expect(footerBottom).toBeLessThanOrEqual(height - 24);
       await page.locator('.m-form-layer').evaluate(el => el.remove());
       expect(await nav.isVisible()).toBe(true);
-      expect(await power.isVisible()).toBe(true);
 
       // In-screen node menus also consume the area released by the hidden dock.
       await page.locator('.m-page').evaluate(el => el.insertAdjacentHTML('beforeend',
@@ -502,7 +498,7 @@ describe('local UIKit reserved-region consumption', () => {
       expect((await content.boundingBox())!.x).toBe(0);
     } finally { await page.close(); }
   });
-  it('keeps the wordmark, status and empty chart readable at maximum text scaling', async () => {
+  it('keeps the connection status, action and empty chart readable at maximum text scaling', async () => {
     const page = await fixture();
     try {
       await page.setViewportSize({ width: 390, height: 844 });
@@ -514,9 +510,10 @@ describe('local UIKit reserved-region consumption', () => {
         document.querySelector('.m-page')!.append(chart);
       });
       await settle(page);
-      const brand = (await page.locator('.h-brandline').boundingBox())!;
-      const actions = (await page.locator('.h-header-actions').boundingBox())!;
-      expect(actions.y).toBeGreaterThanOrEqual(brand.y + brand.height);
+      const status = (await page.locator('.h-runchip').boundingBox())!;
+      const action = (await page.locator('.h-connect-action').boundingBox())!;
+      expect(status.x + status.width).toBeLessThanOrEqual(action.x);
+      expect(action.width).toBeGreaterThanOrEqual(44);
       const chart = (await page.locator('.h-plotwrap').boundingBox())!;
       const message = (await page.locator('.h-empty').boundingBox())!;
       expect(message.y).toBeGreaterThanOrEqual(chart.y);
@@ -949,9 +946,9 @@ describe('local UIKit reserved-region consumption', () => {
       const target = (await page.locator('[data-write-control="connect"]').boundingBox())!;
       const value: ReservedRegion[] = [{ kind: 'division', x: target.x + target.width / 2, y: 0, width: 0, height: 800 }];
       await regions(page, value);
-      await observe(page, `action-row-${dir}`, ['.h-header-actions', '[data-write-control="connect"]'], { regions: value });
+      await observe(page, `action-row-${dir}`, ['.h-nodetop', '[data-write-control="connect"]'], { regions: value });
       expect(await overlaps(page, '[data-write-control="connect"]', value)).toBe(false);
-      expect(await page.locator('.h-header-actions').evaluate((el) => getComputedStyle(el).flexDirection)).toBe('column');
+      expect(await page.locator('.h-nodetop').evaluate((el) => getComputedStyle(el).flexDirection)).toBe('column');
       expect(await page.locator('[data-write-control="connect"]').evaluate((el) => getComputedStyle(el).transform)).toBe('none');
     } finally { await page.close(); }
   });

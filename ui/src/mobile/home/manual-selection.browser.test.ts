@@ -100,10 +100,10 @@ if(iosRecovery){
 }
 setToastImpl({success:text=>fixture.messages.push(['success',text]),info:text=>fixture.messages.push(['info',text]),warning:text=>fixture.messages.push(['warning',text]),error:text=>fixture.messages.push(['error',text])});
 useStagedConfigStore.setState({enabled:false,hydrated:true,entries:[]});
-useAppStore.setState({config:structuredClone(disk),servers,selectedServerId:selected,proxyStatus:iosObservation?null:{running:false,errorCode},invalidNodes:[]});
+useAppStore.setState({config:structuredClone(disk),servers,selectedServerId:selected,proxyStatus:iosObservation?null:{running:false,errorCode},privacyMode:false,invalidNodes:[]});
 if(iosObservation) useAppStore.setState({privacyMode:false,ipInfo:{direct:{ip:'198.51.100.33',countryCode:'US'}}});
 const root=createRoot(document.getElementById('root'));
-fixture.showScreen=(screen)=>root.render(<main className="mobile-root">{screen==='nodes'?<MobileNodesScreen/>:<MobileHomeScreen/>}{iosRecovery&&<MobileFormHost/>}</main>);
+fixture.showScreen=(screen)=>root.render(<main className="mobile-root">{screen==='nodes'?<MobileNodesScreen/>:<MobileHomeScreen/>}{<MobileFormHost/>}</main>);
 if(params.has('trafficChart')){
  fixture.setGeneration=(generation)=>{proxyRunning=true;mainGeneration=generation;return useAppStore.getState().refreshProxyStatus();};
  api.stats.subscribe=async topic=>{if(topic==='stats') fixture.statsWanted=true;};
@@ -115,6 +115,22 @@ if(params.has('trafficChart')){
   return ()=>{fixture.frame=null;};
  };
  await fixture.setGeneration(1);
+ root.render(<MobileApp/>);
+}else if(params.has('homePower')) {
+ const native = params.has('nativeNav');
+ document.documentElement.dataset.mobileOs = native ? 'ios' : 'android';
+ if (native) {
+  window.__polarisIosViewport = { sequence: 1, documentId: crypto.randomUUID(), value: {
+   width: 390, height: 844, isPad: false, reservedRegions: [],
+  } };
+  api.app.setTabNavigation = async snapshot => {
+   fixture.native = snapshot;
+   return { managed: true };
+  };
+  fixture.nativeSelect = id => window.dispatchEvent(new CustomEvent('polaris:ios-tab-navigation-intent', { detail: { id } }));
+ }
+ fixture.stage=()=>fixture.draft({mode:'manual'});
+ fixture.unstage=()=>useStagedConfigStore.setState({ entries: [] });
  root.render(<MobileApp/>);
 }else fixture.showScreen(params.get('screen'));
 `;
@@ -191,7 +207,7 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile explicit manua
       }, args);
       const chart = page.locator('.h-series.dn');
       const activity = page.getByRole('button', { name: '活动', exact: true });
-      const home = page.getByRole('button', { name: '首页', exact: true });
+      const home = page.getByRole('button', { name: '首页，已连接', exact: true });
       await demand(true);
       await frame(1000, 0, 1);
       await frame(2000, 100, 1);
@@ -246,7 +262,7 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile explicit manua
         fixture.releaseProxyAction();
       });
       await remove.waitFor({ state: 'detached' });
-      expect(await connect.textContent()).toBe('连接');
+      expect(await connect.getAttribute('aria-label')).toBe('连接');
       expect((await snapshot(page)).messages).toEqual([['success', 'VPN 配置已移除']]);
       await page.evaluate(() => {
         const fixture = (window as any).__manual;
@@ -265,13 +281,13 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile explicit manua
       const remove = page.getByRole('button', { name: '移除 VPN 配置', exact: true });
       const warning = page.locator('[data-write-error="connect"]').filter({ hasText: '可在「活动」的「日志」中' });
       await remove.waitFor();
-      expect(await connect.textContent()).toBe('恢复连接');
+      expect(await connect.getAttribute('aria-label')).toBe('恢复连接');
       await connect.click();
       await page.waitForFunction(() => (window as any).__manual.pendingProxyAction === 'start');
       await page.evaluate(() => (window as any).__manual.releaseProxyAction({ code: 'IOS_RETIREMENT_UNKNOWN' }));
       await warning.waitFor();
       await remove.waitFor({ state: 'detached' });
-      expect(await connect.textContent()).toBe('连接');
+      expect(await connect.getAttribute('aria-label')).toBe('连接');
 
       // Neither a clean-looking snapshot nor a Home remount settles the refusal.
       await page.evaluate(async () => {
@@ -284,7 +300,7 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile explicit manua
       await warning.waitFor();
       await page.evaluate(() => (window as any).__manual.setError('IOS_PREVIOUS_OPERATION_UNCONFIRMED'));
       expect(await remove.count()).toBe(0);
-      expect(await connect.textContent()).toBe('连接');
+      expect(await connect.getAttribute('aria-label')).toBe('连接');
       await connect.click();
       await page.waitForFunction(() => (window as any).__manual.pendingProxyAction === 'start');
       await page.evaluate(() => (window as any).__manual.releaseProxyAction({ code: 'IOS_PREVIOUS_OPERATION_UNCONFIRMED' }));
@@ -307,7 +323,7 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile explicit manua
       await page.getByRole('button', { name: '连接', exact: true }).waitFor();
       await page.evaluate(() => (window as any).__manual.setError('IOS_PREVIOUS_OPERATION_UNCONFIRMED'));
       await remove.waitFor();
-      expect(await connect.textContent()).toBe('恢复连接');
+      expect(await connect.getAttribute('aria-label')).toBe('恢复连接');
     } finally { await page.close(); }
   }, 10_000);
 
@@ -318,10 +334,10 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile explicit manua
     try {
       await page.goto(`${origin}/__manual?screen=home&intent=manual&iosRecovery`);
       const connect = page.locator('[data-write-control="connect"]');
-      await connect.filter({ hasText: '恢复连接' }).waitFor();
+      await connect.and(page.getByRole('button',{ name: '恢复连接', exact: true })).waitFor();
       await page.evaluate(() => (window as any).__manual.setError('IOS_STOP_CLEANUP_FAILED'));
       await page.locator('[data-write-error="connect"]').filter({ hasText: '系统 VPN 已断开' }).waitFor();
-      await connect.waitFor({ state: 'detached' });
+      await connect.and(page.getByRole('button', { name: '刷新', exact: true })).waitFor();
       expect(await page.getByRole('button', { name: '移除 VPN 配置', exact: true }).count()).toBe(0);
 
       const readCount = await page.evaluate(() => (window as any).__manual.statusReads);
@@ -338,7 +354,7 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile explicit manua
       expect(await page.evaluate(() => (window as any).__manual.proxyActions)).toEqual([]);
       await page.evaluate(() => { (window as any).__manual.failStatus = false; });
       await page.evaluate(() => (window as any).__manual.setError('IOS_PREVIOUS_OPERATION_UNCONFIRMED'));
-      await connect.filter({ hasText: '恢复连接' }).waitFor();
+      await connect.and(page.getByRole('button',{ name: '恢复连接', exact: true })).waitFor();
 
       await page.evaluate(() => (window as any).__manual.setError(undefined));
       await page.getByRole('button', { name: '连接', exact: true }).click();
@@ -371,11 +387,11 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile explicit manua
       const exit = page.locator('.h-exit-info');
       expect(await exit.innerText()).not.toContain('198.51.100.33');
       expect(await exit.locator('.h-exit-direct, .h-exit-flag').count()).toBe(0);
-      expect(await connect.textContent()).toBe('断开');
+      expect(await connect.getAttribute('aria-label')).toBe('断开');
       await connect.click();
       await page.waitForFunction(() => (window as any).__manual.pendingProxyAction === 'stop');
       expect(await connect.isDisabled()).toBe(true);
-      expect(await connect.textContent()).toBe('断开');
+      expect(await connect.getAttribute('aria-label')).toBe('断开');
       await page.evaluate(() => (window as any).__manual.releaseProxyAction());
       await page.locator('.h-runchip.s-stopped').waitFor();
       expect(await exit.innerText()).toContain('198.51.100.33');
@@ -397,6 +413,7 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile explicit manua
         { action: 'stop', busy: 'stopping', settled: 'stopped' },
       ]) {
         await connect.click();
+        if (action === 'stop') await page.getByRole('dialog').getByRole('button', { name: '断开', exact: true }).click();
         await page.waitForFunction(action => (window as any).__manual.pendingProxyAction === action, action);
         await page.locator(`.h-runchip.s-${busy}`).waitFor();
 
@@ -404,8 +421,9 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile explicit manua
         await connect.waitFor({ state: 'detached' });
         await page.locator('.mn-row-more').first().click();
         if (action === 'start') {
-          expect(await nodeConnect.isDisabled()).toBe(true);
-          await nodeConnect.evaluate((button: HTMLButtonElement) => button.click());
+          expect(await nodeConnect.getAttribute('data-disabled-reason')).toBe('');
+          await nodeConnect.click();
+          expect(await page.evaluate(() => (window as any).__manual.proxyActions)).toEqual(['start']);
         } else {
           expect(await nodeConnect.count()).toBe(0);
         }
@@ -427,6 +445,73 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile explicit manua
       expect(messages).toEqual([['error', '操作失败']]);
     } finally { await page.close(); }
   });
+
+  it.each([[390, 844], [844, 390]])('keeps power in Home and marks an active connection at %d × %d', async (width, height) => {
+    const page = await browser.newPage({ viewport: { width, height } });
+    page.setDefaultTimeout(5000);
+    try {
+      await page.goto(`${origin}/__manual?homePower&intent=manual`);
+      const card = page.locator('[data-home-card="node-status-card"]');
+      const power = card.locator('[data-write-control="connect"]');
+      const nav = page.locator('.m-nav');
+      const mark = nav.locator('.m-nav-indicator[data-state="connected"]');
+      await power.waitFor();
+      expect(await page.locator('.h-header, .h-brandline').count()).toBe(0);
+      expect(await nav.locator('.m-nav-item').count()).toBe(5);
+      await page.evaluate(() => (window as any).__manual.stage());
+      await power.click();
+      const reason = page.getByRole('dialog');
+      await reason.getByText('请先保存配置', { exact: false }).waitFor();
+      expect(await page.evaluate(() => (window as any).__manual.proxyActions)).toEqual([]);
+      await reason.getByRole('button', { name: '关闭', exact: true }).click();
+      await page.evaluate(() => (window as any).__manual.unstage());
+      await power.click();
+      await page.waitForFunction(() => (window as any).__manual.pendingProxyAction === 'start');
+      expect(await mark.count()).toBe(0);
+      await page.evaluate(() => (window as any).__manual.releaseProxyAction());
+      await mark.waitFor();
+      expect(await mark.locator('..').locator('..').getAttribute('aria-current')).toBe('page');
+      await nav.getByRole('button', { name: '节点', exact: true }).click();
+      await power.waitFor({ state: 'detached' });
+      await mark.waitFor();
+      expect(await nav.locator('[aria-current=page]').innerText()).toBe('节点');
+      await nav.getByRole('button', { name: '首页，已连接', exact: true }).click();
+      await power.click();
+      await page.getByRole('dialog').getByRole('button', { name: '断开', exact: true }).click();
+      await page.waitForFunction(() => (window as any).__manual.pendingProxyAction === 'stop');
+      await page.evaluate(() => (window as any).__manual.releaseProxyAction());
+      await mark.waitFor({ state: 'detached' });
+      expect(await page.evaluate(() => (window as any).__manual.proxyActions)).toEqual(['start', 'stop']);
+    } finally { await page.close(); }
+  }, 20_000);
+
+  it('updates the native Home image state without changing selection or adding an action item', async () => {
+    const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
+    page.setDefaultTimeout(5000);
+    const snapshotMatches = (expected: { page: string; indicator?: string }) => page.waitForFunction(expected => {
+      const current = (window as any).__manual.native;
+      return current?.visible && current.selected === expected.page && current.items.length === 5 &&
+        current.items.find((item: any) => item.id === 'home')?.indicator === expected.indicator;
+    }, expected);
+    try {
+      await page.goto(`${origin}/__manual?homePower&nativeNav&intent=manual`);
+      await snapshotMatches({ page: 'home' });
+      expect(await page.locator('.m-nav').count()).toBe(0);
+      await page.locator('[data-write-control="connect"]').click();
+      await page.waitForFunction(() => (window as any).__manual.pendingProxyAction === 'start');
+      await page.evaluate(() => (window as any).__manual.releaseProxyAction());
+      await snapshotMatches({ page: 'home', indicator: 'connected' });
+      await page.evaluate(() => (window as any).__manual.nativeSelect('nodes'));
+      await snapshotMatches({ page: 'nodes', indicator: 'connected' });
+      expect(await page.locator('[data-write-control="connect"]').count()).toBe(0);
+      await page.evaluate(() => (window as any).__manual.nativeSelect('home'));
+      await page.locator('[data-write-control="connect"]').click();
+      await page.getByRole('dialog').getByRole('button', { name: '断开', exact: true }).click();
+      await page.waitForFunction(() => (window as any).__manual.pendingProxyAction === 'stop');
+      await page.evaluate(() => (window as any).__manual.releaseProxyAction());
+      await snapshotMatches({ page: 'home' });
+    } finally { await page.close(); }
+  }, 20_000);
 
   it('keeps a node-row start rejection localized without showing raw IPC details', async () => {
     const page = await browser.newPage({ viewport: { width: 390, height: 844 } });

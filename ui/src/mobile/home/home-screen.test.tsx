@@ -602,18 +602,6 @@ describe('④ 写失败必有可见回显（IA 裁定 #14）', () => {
       });
       expect(html, `控件 ${id} 没渲染出来`).toContain(`data-write-control="${id}"`);
       expect(html, `控件 ${id} 的错误没渲染出来`).toContain(`data-write-error="${id}"`);
-      if (id === 'connect') {
-        const header = html.slice(html.indexOf('<header class="h-header"'), html.indexOf('</header>') + 9);
-        expect(header).toContain('data-write-control="connect"');
-        expect(header).toContain('data-write-error="connect"');
-        continue;
-      }
-      if (id === 'remove-ios-vpn-profile') {
-        const recovery = html.slice(html.indexOf('<div class="h-vpn-profile-recovery"'), html.indexOf('<div class="h-flow"'));
-        expect(recovery).toContain('data-write-control="remove-ios-vpn-profile"');
-        expect(recovery).toContain('data-write-error="remove-ios-vpn-profile"');
-        continue;
-      }
       const owner = [...cardSegments(html)].find(([, seg]) =>
         seg.includes(`data-write-control="${id}"`),
       );
@@ -921,7 +909,7 @@ describe('⑦ 无源不画：陈旧 / 哨兵 / 隐私 / 空态', () => {
 
   it('核心状态带**文字**，不是只有一个彩色圆点', () => {
     const html = render({ core: 'error' });
-    expect(html.slice(html.indexOf('<header'), html.indexOf('</header>'))).toContain('home.statusProxyUnavailable');
+    expect(cardSegments(html).get('node-status-card')).toContain('home.statusProxyUnavailable');
   });
 });
 
@@ -1119,16 +1107,17 @@ describe('⑨ 接管方式：整颗缺席，而分流策略照旧可切', () => 
 describe('⑨–⑫ 出口控制、检测与规则统计的当前呈现契约', () => {
   afterAll(closeOracle, 30_000);
 
-  const headerOf = (html: string): string => html.slice(html.indexOf('<header'), html.indexOf('</header>') + 9);
+  const connectionCard = (html: string): string => cardSegments(html).get('node-status-card') ?? '';
 
-  it('连接是页头独立动作，运行态文字同行且忙态不可重入', () => {
-    const running = headerOf(render({ core: 'running', connState: 'connected' }));
+  it('启停只在当前连接卡内，运行态文字同行且忙态不可重入', () => {
+    const running = connectionCard(render({ core: 'running', connState: 'connected' }));
     expect(running).toContain('data-write-control="connect"');
+    expect(render()).not.toContain('class="h-header"');
     expect(running).toContain('mobileHome.disconnect');
     expect(running).toContain('home.statusConnected');
     expect(running).toContain('class="h-connect-action is-disconnect"');
     for (const core of ['starting', 'stopping'] as const) {
-      const busy = headerOf(render({ core }));
+      const busy = connectionCard(render({ core }));
       expect(busy).toContain('aria-busy="true"');
       expect(busy).toContain('disabled');
     }
@@ -1137,13 +1126,13 @@ describe('⑨–⑫ 出口控制、检测与规则统计的当前呈现契约', 
   it('系统 VPN 就绪时只观察连接，显式动作如实标为重连', () => {
     const ownerless = { core: 'stopped', connState: 'disconnected', node: { kind: 'none' } } as const;
     const html = render({ ...ownerless, systemVpn: 'ready' });
-    const header = headerOf(html);
+    const header = connectionCard(html);
     expect(header).toContain('mobileHome.systemVpnReady');
     expect(header).toContain('mobileHome.reconnectInApp');
     expect(header).not.toContain('mobileHome.disconnect');
     expect(html).toContain('mobileHome.systemVpnExitUnknown');
     for (const systemVpn of ['starting', 'closing'] as const) {
-      const busy = headerOf(render({ ...ownerless, systemVpn }));
+      const busy = connectionCard(render({ ...ownerless, systemVpn }));
       expect(busy).toContain('aria-busy="true"');
       expect(busy).toContain('disabled');
     }
@@ -1244,13 +1233,11 @@ describe('⑨–⑫ 出口控制、检测与规则统计的当前呈现契约', 
       rootAttrs: { 'data-theme': 'light' }, viewport: { width: 320, height: 740 }, probes: {},
     }, [
       { select: '.h-connect-action', props: ['background-color', 'min-height'] },
-      { select: '.h-connect-action', pseudo: '::before', props: ['background-color'] },
       { select: '.h-control-panel .h-act', props: ['background-color'] },
     ]);
     expect(m.count('.h-connect-action')).toBe(1);
     expect(m.count('.h-control-panel .h-act')).toBeGreaterThan(0);
-    expect(m.get('.h-connect-action', 'background-color')).toBe('rgba(0, 0, 0, 0)');
-    expect(m.get('.h-connect-action', 'background-color', '::before')).not.toBe(
+    expect(m.get('.h-connect-action', 'background-color')).not.toBe(
       m.get('.h-control-panel .h-act', 'background-color'),
     );
   }, 30_000);

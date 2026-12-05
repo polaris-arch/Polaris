@@ -1,7 +1,7 @@
 import { useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { ThemeInput } from '@/components/layout/theme-state';
-import { appApi, type IosPageAction } from '@/ipc/api/system';
+import { appApi, type IosPageAction, type IosTabIndicator } from '@/ipc/api/system';
 import { subscribeLayers, topDismissableKey } from './back-stack';
 import { DESTINATIONS, type DestinationId } from './destinations';
 import { avoidReserved, intersectsReserved } from './ios-layout';
@@ -317,9 +317,12 @@ export function useIosTabNavigation(
   select: (id: DestinationId) => void,
   uiTheme: ThemeInput['uiTheme'],
   locked: boolean,
+  homeIndicator?: IosTabIndicator,
 ): boolean {
   const { t } = useTranslation();
-  const items = useMemo(() => DESTINATIONS.map(({ id, labelKey }) => ({ id, title: t(labelKey) })), [t]);
+  const items = useMemo(() => DESTINATIONS.map(({ id, labelKey }) => ({
+    id, title: t(labelKey), ...(id === 'home' && homeIndicator ? { indicator: homeIndicator } : {}),
+  })), [t, homeIndicator]);
   const ready = useSyncExternalStore(subscribeReadiness, readiness, () => 'waiting');
   const documentId = useSyncExternalStore(subscribeReadiness, currentDocumentId, () => null);
   const [owner, setOwner] = useState<'web' | 'native' | 'unavailable'>('web');

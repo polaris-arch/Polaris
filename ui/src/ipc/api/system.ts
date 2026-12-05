@@ -10,6 +10,8 @@ import type {
 } from '../../contracts/types';
 
 /** Helper 安装/卸载的稳定业务失败码；与 Rust `HelperActionErrorCode` 对齐。 */
+export type IosTabIndicator = 'connected' | 'error';
+
 export type HelperActionErrorCode =
   | 'cancelled'
   | 'authorizationIncomplete'
@@ -289,7 +291,7 @@ export const appApi = {
 
   async setTabNavigation({ documentId, items, selected, visible, uiTheme, pageAction }: {
     documentId: string;
-    items: readonly { id: string; title: string }[];
+    items: readonly { id: string; title: string; indicator?: IosTabIndicator }[];
     selected: string;
     visible: boolean;
     uiTheme: 'system' | 'light' | 'dark';

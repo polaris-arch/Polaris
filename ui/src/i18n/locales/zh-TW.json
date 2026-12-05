@@ -3011,6 +3011,8 @@
     "settings": "設定"
   },
   "mobileHome": {
+    "navWithStatus": "{{title}}，{{status}}",
+    "currentConnection": "目前連線",
     "latencyLabel": "節點延遲",
     "latencyChecking": "檢測中",
     "connectToTest": "連線後可測目前出口",

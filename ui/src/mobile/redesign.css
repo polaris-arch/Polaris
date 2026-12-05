@@ -37,44 +37,34 @@
 .m-shell button.h-sheetsubmit:not(:disabled):active { opacity: 1; }
 .m-shell button.h-sheetsubmit:not(:disabled):active::before { background: hsl(var(--flow-pressed)); }
 
-/* Header and panels use short visual paint; interactive boxes retain the production touch minimum. */
-.h-header { min-height: 48px; flex-wrap: wrap; gap: 4px 8px; padding-block: 4px; }
-.h-brandline { flex: 1 1 auto; }
-.h-header-actions { display: flex; align-items: center; gap: 6px; max-width: 100%; margin-inline-start: auto; }
-.h-header > .h-werr { flex: 1 0 100%; min-width: 0; max-height: 4.5em; margin: 0; padding-bottom: 4px; overflow-wrap: anywhere; overflow-y: auto; }
 .h-connect-action {
-  position: relative; isolation: isolate; display: inline-flex; align-items: center; justify-content: center;
-  gap: 5px; flex: none; min-height: var(--mobile-action-hit); padding: 10px 10px;
-  border: 0; background: transparent; color: hsl(var(--on-flow)); font: 600 var(--mobile-control-font)/1.2 var(--sans);
-  white-space: nowrap; cursor: pointer;
+  display: inline-grid; place-items: center; flex: none;
+  width: var(--mobile-action-hit); min-height: var(--mobile-action-hit); padding: 0;
+  border: 1px solid hsl(var(--line)); border-radius: var(--r);
+  background: hsl(var(--surface-2)); color: hsl(var(--fg));
+  cursor: pointer; touch-action: manipulation;
 }
-.h-connect-action::before { content: ''; position: absolute; z-index: -1; inset: var(--mobile-action-inset) 0; border: 1px solid transparent; border-radius: 8px; background: hsl(var(--mobile-action-fill)); }
-.h-connect-action .h-acticon { width: 17px; height: 17px; }
-.h-connect-action.is-disconnect { color: hsl(var(--err)); }
-.h-connect-action.is-disconnect::before { border-color: hsl(var(--err) / .38); background: hsl(var(--surface)); }
-.m-shell button.h-connect-action.is-connect:not(:disabled):active { opacity: 1; }
-.h-connect-action.is-connect:not(:disabled):active::before { background: hsl(var(--flow-pressed)); }
-.h-connect-action.is-disconnect:not(:disabled):active::before { background: hsl(var(--err-weak)); }
-.h-connect-action:disabled { opacity: .62; cursor: default; }
+.h-connect-action .h-acticon { width: 22px; height: 22px; }
+.h-connect-action.is-refresh {
+  display: inline-flex; justify-content: center; align-items: center; gap: 5px;
+  width: auto; max-width: 50%; padding-inline: 8px; overflow-wrap: anywhere;
+  font: 600 var(--mobile-control-font)/1.2 var(--sans);
+}
+.h-connect-action.is-disconnect { color: hsl(var(--ok)); background: hsl(var(--ok-weak)); border-color: hsl(var(--ok) / .38); }
+.h-connect-action[data-power-state='error'] { color: hsl(var(--err)); background: hsl(var(--err-weak)); }
+.h-connect-action[aria-busy='true'] { color: hsl(var(--warn)); }
+.h-connect-action[data-disabled-reason] { color: hsl(var(--fg-dim)); }
+.h-connect-action:disabled:not([aria-busy='true']) { opacity: .62; cursor: default; }
 .h-connect-action:focus-visible { outline: 2px solid hsl(var(--ring)); outline-offset: -2px; }
-.h-wordmark { font-family: var(--sans); font-size: 1.25rem; letter-spacing: -.025em; }
-.h-runchip { min-height: 28px; padding-inline: 9px; font-size: .75rem; border-radius: 99px; }
-.h-runchip.s-running {
-  color: hsl(var(--ok));
-  background: hsl(var(--ok-weak));
-  border-color: hsl(var(--ok) / .22);
+.h-runchip {
+  min-width: 0; padding: 3px 7px; border-radius: var(--r-sm);
+  background: hsl(var(--surface-2)); color: hsl(var(--fg-dim));
+  font-size: .71875rem; font-weight: 650; line-height: 1.2; overflow-wrap: anywhere;
 }
-.h-runchip.s-starting,
-.h-runchip.s-stopping {
-  color: hsl(var(--warn));
-  background: hsl(var(--warn-weak));
-  border-color: hsl(var(--warn) / .22);
-}
-.h-runchip.s-error {
-  color: hsl(var(--err));
-  background: hsl(var(--err-weak));
-  border-color: hsl(var(--err) / .22);
-}
+.h-runchip.s-running { color: hsl(var(--ok)); background: hsl(var(--ok-weak)); }
+.h-runchip:is(.s-starting, .s-stopping) { color: hsl(var(--warn)); background: hsl(var(--warn-weak)); }
+.h-runchip.s-error { color: hsl(var(--err)); background: hsl(var(--err-weak)); }
+
 .h-card { padding: 12px 15px; border-radius: 14px; box-shadow: none; }
 /* Content containers share the desktop card finish; inner sections stay flat. */
 .mn-sub, .mn-list, .m-shell .mr-screen .mr-card, .mr-screen .mr-list, .mr-screen .mr-flow,
@@ -430,7 +420,7 @@
    the system gesture area are not application modals. Keep a pending detail
    mounted when it owns the open sheet. */
 :root:has([role='dialog'][aria-modal='true']:not([hidden], [hidden] *, [data-overlay='privacy-lock']))
-  .m-shell :is(.m-nav, .m-nav-power-row, .m-global-power, .m-pending-slot:not(:has([aria-modal='true']))) {
+  .m-shell :is(.m-nav, .m-pending-slot:not(:has([aria-modal='true']))) {
   visibility: hidden;
   pointer-events: none;
 }
@@ -440,7 +430,7 @@
   display: contents;
 }
 :root:has(.m-screen-viewport [role='dialog'][aria-modal='true']:not([hidden], [hidden] *))
-  .m-dock :is(.m-nav, .m-nav-power-row, .m-global-power, .m-pending-slot:not(:has([aria-modal='true']))) {
+  .m-dock :is(.m-nav, .m-pending-slot:not(:has([aria-modal='true']))) {
   display: none;
 }
 :root:has(.m-screen-viewport [role='dialog'][aria-modal='true']:not([hidden], [hidden] *))[data-mobile-os='ios']
@@ -554,67 +544,4 @@
 @media (max-width: 359px) {
   .h-control-panel .h-act { min-width: 48px; }
   .m-form-panel { padding-inline: 12px; }
-}
-
-/* Global connection is an action beside the navigation, never a sixth tab. */
-.m-global-power {
-  flex: none;
-  width: 48px;
-  min-height: 48px;
-  align-self: center;
-  display: inline-grid;
-  place-items: center;
-  padding: 0;
-  border: 1px solid hsl(var(--line));
-  border-radius: var(--r);
-  background: hsl(var(--surface-2));
-  color: hsl(var(--fg));
-  touch-action: manipulation;
-}
-.m-global-power .h-acticon { width: 23px; height: 23px; }
-.m-global-power[data-power-state='running'],
-.m-global-power[aria-busy='true'] { background: hsl(var(--flow-weak)); color: hsl(var(--flow-hi)); }
-.m-global-power[data-power-state='error'] { color: hsl(var(--err)); }
-.m-global-power[data-disabled-reason] { color: hsl(var(--fg-dim)); }
-.m-settings-global-power { margin-inline-start: auto; }
-.m-settings-global-power:empty, [data-global-power-home][hidden] { display: none; }
-.mc-head > .m-global-power { margin-inline-start: auto; }
-.m-nav-power-row {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 8px;
-  padding-inline: 8px;
-}
-.m-shell[data-power-placement='bottom'] .m-nav-power-row .m-nav {
-  min-width: calc(5 * var(--nav-item-min));
-  max-width: calc(5 * var(--nav-item-max));
-  flex: 1;
-  margin-inline: 0;
-}
-:root[data-mobile-os='ios'] .m-nav-power-row {
-  grid-area: 3 / 1;
-  margin-left: var(--safe-l);
-  margin-right: var(--safe-r);
-  gap: 12px;
-}
-:root[data-mobile-os='ios'] .m-shell[data-power-placement='bottom'] .m-nav-power-row .m-nav {
-  padding-inline: 0;
-}
-:root[data-mobile-os='ios'][data-ios-bottom-nav-edge] .m-nav-power-row > .m-global-power {
-  margin-bottom: var(--safe-b);
-}
-:root[data-mobile-os='android'][data-mobile-navigation-rail] .m-shell[data-power-placement='rail'] .m-nav {
-  padding-bottom: calc(var(--safe-b) + 64px);
-}
-:root[data-mobile-os='android'][data-mobile-navigation-rail] .m-shell[data-power-placement='rail'] .m-dock > .m-global-power {
-  position: fixed;
-  z-index: 30;
-  top: calc(var(--m-vv-top, 0px) + var(--m-vv-height, 100%) - var(--safe-b) - 56px);
-}
-:root[data-mobile-os='android'][data-mobile-navigation-rail='left'] .m-shell[data-power-placement='rail'] .m-dock > .m-global-power {
-  left: calc(var(--m-vv-left, 0px) + var(--safe-l) + (var(--m-navigation-rail-width) - 48px) / 2);
-}
-:root[data-mobile-os='android'][data-mobile-navigation-rail='right'] .m-shell[data-power-placement='rail'] .m-dock > .m-global-power {
-  right: calc(100% - var(--m-vv-left, 0px) - var(--m-vv-width, 100%) + var(--safe-r) + (var(--m-navigation-rail-width) - 48px) / 2);
 }

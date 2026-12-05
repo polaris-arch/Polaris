@@ -1,4 +1,3 @@
-import { MobileGlobalPower } from '../mobile-power';
 import { MobileInfo } from '../MobileInfo';
 import { MobileActionReasonButton } from '../MobileActionReasonButton';
 import { MobileSelect as AppSelect } from '../MobileSelect';
@@ -678,14 +677,12 @@ export function SettingsHeader({
   backLabel,
   pageLayer,
   pageId,
-  showPower = false,
 }: {
   title: string;
   onBack?: () => void;
   backLabel: string;
   pageLayer?: string;
   pageId?: string;
-  showPower?: boolean;
 }): ReactElement {
   const titleId = useId();
   return (
@@ -693,7 +690,7 @@ export function SettingsHeader({
       style={{
         /* IA §2.4「Fixed and scrolling」把 screen header 列在**固定**那一格。外壳没有页头槽位
            （`MobileShell` 把 children 整个交给滚动区），故与首页同法：屏内 `sticky` 兑现同一语义，
-           外壳零改动（`home/home.css:52-63` 的 `.h-header` 逐条同构）。
+           外壳零改动。
            `top: 0` 不吃 `--safe-t` —— 状态栏安全区已由 `.m-shell` 在外层让过一次。
            卡片会从下面滚过去 ⇒ 必须是不透明实底 + 一条发丝线收边，否则字叠字。 */
         position: 'sticky',
@@ -757,7 +754,6 @@ export function SettingsHeader({
       >
         {title}
       </h1>
-      {showPower && <span className="m-settings-global-power"><MobileGlobalPower slot="header" /></span>}
     </header>
   );
 }

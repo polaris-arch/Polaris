@@ -1,0 +1,14 @@
+import { describe, expect, it } from 'vitest';
+import { ProxyErrorCode } from '@/contracts/types';
+import { mobileCoreLifecycle } from './mobile-power';
+
+describe('mobile connection lifecycle', () => {
+  it('uses backend and renderer busy flags before settled connection state', () => {
+    expect(mobileCoreLifecycle(null, false, false, true)).toBe('checking');
+    expect(mobileCoreLifecycle({ running: false, starting: true }, false, false, false)).toBe('starting');
+    expect(mobileCoreLifecycle({ running: true }, false, true, false)).toBe('stopping');
+    expect(mobileCoreLifecycle({ running: true, errorCode: ProxyErrorCode.STARTUP_FAILED }, false, false, false)).toBe('running');
+    expect(mobileCoreLifecycle({ running: false, errorCode: ProxyErrorCode.STARTUP_FAILED }, false, false, false)).toBe('error');
+    expect(mobileCoreLifecycle({ running: false, iosSystemVpn: 'ready' }, false, false, false)).toBe('stopped');
+  });
+});

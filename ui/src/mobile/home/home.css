@@ -12,81 +12,9 @@
 }
 
 /*
- * 应用页头。spec 把它列在滚动内容**之外**，而移动外壳（F0，已定稿、不属本线射程）没有页头槽位 ⇒
- * 用屏内 sticky 兑现同一语义：不随内容滚走，且外壳零改动。
- */
-.h-header {
-  position: sticky;
-  top: 0;
-  z-index: 2;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--sp-2);
-  /* 60 取自原型 `.brand{height:60px}`，与 `ui-manifest.json` 的 app-header contentHeight
-     及 `core.json` 的 layout.headerContentHeight 同值；`app-header.md` 的 64 是 kit 里过时的那一处。 */
-  min-height: 60px;
-  background: hsl(var(--bg));
-  /* 卡片会从下面滚过去，页头必须是不透明的实底 + 一条发丝线收边。 */
-  border-bottom: 1px solid hsl(var(--hair));
-}
-
-.h-brandline {
-  display: flex;
-  align-items: center;
-  gap: 10px; /* 标记 → 字标 */
-  min-width: 0;
-}
-
-.h-brand {
-  flex: none;
-}
-
-/* 字标保持可读字号，宽屏靠卡片分栏而非放大字标填空白。 */
-.h-wordmark {
-  font-family: var(--disp);
-  font-size: 1.625rem;
-  font-weight: 600;
-  letter-spacing: -0.02em;
-  color: hsl(var(--fg));
-}
-
-/* 运行状态胶囊：**颜色 + 文字**，绝不只用颜色。 */
-.h-runchip {
-  display: inline-flex;
-  align-items: center;
-  /* 点 → 文字 7（原型 `.run{gap:7px}`；`app-header.md` 的 8 与原型冲突，按权威序取原型）。 */
-  gap: 7px;
-  min-height: 36px;
-  padding: 0 var(--sp-3);
-  border: 1px solid hsl(var(--line));
-  border-radius: var(--r-sm);
-  background: hsl(var(--surface));
-  font-size: 0.875rem;
-  font-weight: 500;
-  color: hsl(var(--fg-dim));
-}
-
-.h-dot {
-  width: 8px;
-  height: 8px;
-  flex: none;
-  border-radius: 50%;
-  background: hsl(var(--fg-faint));
-}
-
-.h-runchip.s-running .h-dot {
-  background: hsl(var(--ok));
-}
-
-.h-runchip.s-error .h-dot {
-  background: hsl(var(--err));
-}
-
-/*
  * 诊断行的内核状态：**圆点与文字同色**（原型 :303 两者都写死 `--aurora`）。
  * 只给圆点上色 = 状态信息只走颜色这一条通道，而那颗点只有 8px。
- * 这里的绿是 `status.connected`（`--aurora`），不是页头运行胶囊那支 `status.success`（`--ok`）：
+ * 这里的绿是 `status.connected`（`--aurora`），不是连接卡状态那支 `status.success`（`--ok`）：
  * 前者说的是「链路通了」，后者说的是「进程起来了」，原型两处也确实取了不同的绿。
  */
 .h-diagrow.s-running .h-diagdot {
@@ -107,11 +35,6 @@
 
 .h-diagrow.s-starting .h-diagdot,
 .h-diagrow.s-stopping .h-diagdot {
-  background: hsl(var(--warn));
-}
-
-.h-runchip.s-starting .h-dot,
-.h-runchip.s-stopping .h-dot {
   background: hsl(var(--warn));
 }
 
@@ -318,6 +241,7 @@
 
 .h-nodemeta {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: var(--sp-2); /* 胶囊 / 延迟 / 信号条之间：8 */
   min-width: 0;
@@ -1609,28 +1533,6 @@
 .h-check-time { font-size: .75rem; margin: 0 0 6px; text-align: end; }
 
 
-/* Preserve the full Dynamic Type wordmark; move status to the next line when
- * the two labels no longer fit beside each other. */
-:root[data-mobile-os='ios'] .h-header {
-  flex-wrap: wrap;
-}
-
-:root[data-mobile-os='ios'] .h-brandline {
-  flex: none;
-  max-width: 100%;
-}
-
-:root[data-mobile-os='ios'] .h-wordmark {
-  min-width: 0;
-  overflow-wrap: anywhere;
-}
-
-:root[data-mobile-os='ios'] .h-runchip {
-  max-width: 100%;
-  box-sizing: border-box;
-  overflow-wrap: anywhere;
-}
-
 /* Let an empty chart grow with Dynamic Type; its message needs room between
  * the two axis labels even when it wraps to more than one line. */
 :root[data-mobile-os='ios'] .h-plotwrap:has(> .h-empty) {
@@ -1644,19 +1546,17 @@
 }
 
 
-/* A colliding header action keeps its DOM and moves within its header's flow. */
-:root[data-mobile-os='ios'] .h-header-actions[data-ios-reserved-adjusted='row'] {
-  flex: 0 0 auto;
+/* Keep both card actions in their own row when UIKit reports an occlusion. */
+:root[data-mobile-os='ios'] .h-nodetop[data-ios-reserved-adjusted='row'] {
   width: var(--ios-region-width);
-  margin-inline-start: 0;
-  margin-left: var(--ios-region-left);
-  margin-right: calc(100% - var(--ios-region-width) - var(--ios-region-left));
   flex-direction: column;
   align-items: stretch;
-  box-sizing: border-box;
+  margin-left: var(--ios-region-left);
+  margin-right: calc(100% - var(--ios-region-width) - var(--ios-region-left));
 }
-:root[data-mobile-os='ios'] .h-header-actions[data-ios-reserved-adjusted='row'] .h-connect-action {
-  white-space: normal;
-  overflow-wrap: anywhere;
-  min-width: var(--tap-min);
+:root[data-mobile-os='ios'] .h-nodetop[data-ios-reserved-adjusted='row'] .h-connect-action {
+  align-self: flex-end;
+}
+@media (max-width: 359px) {
+  .h-nodetop { gap: var(--sp-2); }
 }

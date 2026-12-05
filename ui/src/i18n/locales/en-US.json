@@ -3011,6 +3011,8 @@
     "settings": "Settings"
   },
   "mobileHome": {
+    "navWithStatus": "{{title}}, {{status}}",
+    "currentConnection": "Current connection",
     "latencyLabel": "Node Latency",
     "latencyChecking": "Checking",
     "connectToTest": "Connect to test this exit",

@@ -316,18 +316,6 @@ const SITES: readonly Site[] = [
     why: '对账类：所有完整磁盘配置发布使较早读取代次失效；引用比较只驱动排序，不显示或修改暂存配置',
   },
   {
-    file: 'mobile/MobileGlobalPower.tsx',
-    shape: 'useAppStore((app)=>app.config)',
-    route: 'disk',
-    why: '全局快捷启动等保存配置水合，不允许触发首次读盘和隐式提交草稿。',
-  },
-  {
-    file: 'mobile/MobileGlobalPower.tsx',
-    shape: 'useAppStore.getState().config',
-    route: 'disk',
-    why: '启动点击重新确认保存配置已就绪，且不会替用户保存仍待处理的草稿。',
-  },
-  {
     file: 'mobile/SavedAutoSelectControls.tsx',
     shape: 'useAppStore(state=>state.config)',
     route: 'disk',
@@ -359,6 +347,12 @@ const SITES: readonly Site[] = [
     shape: 'useAppStore.getState().config',
     route: 'disk',
     why: '入参类：点击节点或sentinel出口时，只有磁盘已处于同一手动选择才可跳过switch/readback；暂存selectionIntent不能证明后端已离开Auto',
+  },
+  {
+    file: 'mobile/home/MobileHomeScreen.tsx',
+    shape: 'useAppStore((s)=>s.config)',
+    route: 'disk',
+    why: '首页启停等已保存配置就绪；暂存编辑不能触发启动。',
   },
   {
     file: 'mobile/nodes/MobileNodesScreen.tsx',
