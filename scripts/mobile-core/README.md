@@ -63,7 +63,8 @@ acceptance stops the build; no license is accepted or written automatically.
 The explicitly selected installer uses a separate private versioned stable slot
 and refuses retained slots without deleting them.
 The hosted entry retains source.properties and its pinned observation even if a
-later producer step fails. Rust keeps its separate NDK 27.3.13750724.
+later producer step fails. Rust uses the same r30 release (30.0.16248370), pinned separately in
+`scripts/android-rust-ndk.version`.
 
 `node scripts/mobile-core/fork-input.mjs android` (or `apple`) verifies
 the supplied source checkout and prints a bind plan. It takes `--source`,

@@ -239,7 +239,7 @@ test('Android build entry passes the verified launcher and preserves config over
 if [[ "$1" == --version ]]; then
   printf '%s\n' "tauri-cli $TEST_TAURI_VERSION"
 else
-  printf '%s\n' "$POLARIS_TAURI_CLI" "$@"
+  printf '%s\n' "$POLARIS_TAURI_CLI" "$BINDGEN_EXTRA_CLANG_ARGS_aarch64_linux_android" "$@"
   exit "\${TEST_TAURI_STATUS:-0}"
 fi
 `, { mode: 0o700 });
@@ -257,7 +257,7 @@ fi
     assert.ifError(child.error);
     assert.equal(child.status, 0, child.stderr);
     assert.deepEqual(child.stdout.trimEnd().split('\n'), [
-      realpathSync(join(fixture.path, 'tauri')), 'android', 'build', ...expected,
+      realpathSync(join(fixture.path, 'tauri')), '--target=aarch64-linux-android24', 'android', 'build', ...expected,
     ]);
   }
   // CI's unsigned stage1 relies on the build's failure status reaching the caller.

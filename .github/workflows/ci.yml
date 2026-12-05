@@ -525,8 +525,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          # 🔴 不取镜像的「最新 NDK」：2026-10 镜像把它换成 NDK 30 稳定版，`btls-sys` 的 bindgen 同样炸在
-          #    `Unversioned target triples are not supported`。与 android.yml 共用同一份已验版本，缺则安装。
+          # 🔴 不取镜像的「最新 NDK」：与 android.yml 共用 scripts/android-rust-ndk.version 的已验版本，缺则安装。
           ndk_version="$(cat scripts/android-rust-ndk.version)"
           ndk="${ANDROID_HOME:-}/ndk/$ndk_version"
           if [ ! -f "$ndk/source.properties" ]; then
@@ -552,6 +551,9 @@ jobs:
             echo "NDK_HOME=$ndk"
             echo "ANDROID_NDK_ROOT=$ndk"
             echo "ANDROID_NDK_BIN=$bin"
+            # btls-sys 0.5.6 runs bindgen with an unversioned triple, which NDK r30 headers reject;
+            # 24 is the app's minSdk. Same value as scripts/build-android-apk.mjs. Remove once btls-sys fixes it upstream.
+            echo "BINDGEN_EXTRA_CLANG_ARGS_aarch64_linux_android=--target=aarch64-linux-android24"
           } >> "$GITHUB_ENV"
           echo "NDK: $ndk"
 

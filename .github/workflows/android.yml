@@ -355,9 +355,10 @@ jobs:
           "$sdkmanager" "platforms;android-${compile_sdk}" "build-tools;${compile_sdk}.0.0" "platforms;$libbox_platform" </dev/null
 
           # ── NDK：两个用途、两条不同约束 ──
-          #   · Rust 交叉编译：使用 scripts/android-rust-ndk.version 的已验稳定版。
+          #   · Rust 交叉编译：使用 scripts/android-rust-ndk.version 的已验稳定版（r30 / 30.0.16248370）；
+          #     btls-sys 的 bindgen 在 r30 上要带 API 号的目标，由 scripts/build-android-apk.mjs 设置。
           #   · libbox：使用 mobile-core/source-contract.json 固定的独立 NDK（当前稳定 r30 / 30.0.16248370）；
-          #     Cronet 预编译归档不兼容 Rust 所用的 r27，不能混用或摘掉功能标签。
+          #     两者版本相同但各自钉版，不能混用或摘掉功能标签。
           rust_ndk_version="$(cat scripts/android-rust-ndk.version)"
           rust_ndk="$ANDROID_HOME/ndk/$rust_ndk_version"
           if [ ! -f "$rust_ndk/source.properties" ]; then
@@ -730,9 +731,10 @@ jobs:
           "$sdkmanager" "platforms;android-${compile_sdk}" "build-tools;${compile_sdk}.0.0" "platforms;$libbox_platform" </dev/null
 
           # ── NDK：两个用途、两条不同约束 ──
-          #   · Rust 交叉编译：使用 scripts/android-rust-ndk.version 的已验稳定版。
+          #   · Rust 交叉编译：使用 scripts/android-rust-ndk.version 的已验稳定版（r30 / 30.0.16248370）；
+          #     btls-sys 的 bindgen 在 r30 上要带 API 号的目标，由 scripts/build-android-apk.mjs 设置。
           #   · libbox：使用 mobile-core/source-contract.json 固定的独立 NDK（当前稳定 r30 / 30.0.16248370）；
-          #     Cronet 预编译归档不兼容 Rust 所用的 r27，不能混用或摘掉功能标签。
+          #     两者版本相同但各自钉版，不能混用或摘掉功能标签。
           rust_ndk_version="$(cat scripts/android-rust-ndk.version)"
           rust_ndk="$ANDROID_HOME/ndk/$rust_ndk_version"
           if [ ! -f "$rust_ndk/source.properties" ]; then

@@ -39,6 +39,11 @@ if (revision !== rustNdkVersion) {
   fail(`Rust NDK Pkg.Revision must be ${rustNdkVersion} (found: ${revision || 'missing'})`);
 }
 Object.assign(env, { ANDROID_NDK_HOME: selected, NDK_HOME: selected, ANDROID_NDK_ROOT: selected });
+// btls-sys 0.5.6 runs bindgen with an unversioned triple, which NDK r30 headers reject
+// ("Unversioned target triples are not supported"); 24 is the app's minSdk. Remove once btls-sys fixes it upstream.
+for (const triple of ['aarch64-linux-android', 'armv7-linux-androideabi', 'i686-linux-android', 'x86_64-linux-android']) {
+  env[`BINDGEN_EXTRA_CLANG_ARGS_${triple.replaceAll('-', '_')}`] ??= `--target=${triple}24`;
+}
 
 const cliVersion = pinned('tauri-cli.version');
 const found = spawnSync('which', ['tauri'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'inherit'] });
