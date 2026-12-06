@@ -6491,6 +6491,7 @@ fn egress_facts<'a>(
         reconcile_required: false,
         selector_calibrated: true,
         graph_published: true,
+        dual_mode_graph: false,
         observed_active: paired_capabilities().active,
         selector_epoch: Some(5),
         startup: Some(startup),
@@ -6559,8 +6560,16 @@ fn subscription_egress_requires_every_running_fact_to_prove_a_proxy() {
     }
 
     // Android dual mode: started on the mesh exit, clash mode later moved to a normal node.
-    assert!(subscription_egress_from(egress_facts(&mesh, &node)).is_some());
-    assert!(subscription_egress_from(egress_facts(&mesh, &mesh)).is_none());
+    let dual = |startup, current| {
+        let mut facts = egress_facts(startup, current);
+        facts.dual_mode_graph = true;
+        subscription_egress_from(facts)
+    };
+    assert!(dual(&mesh, &node).is_some());
+    assert!(dual(&mesh, &mesh).is_none());
+    // Single-mode graph started on mesh fallback keeps a literal `direct` subscription route,
+    // even after reconcile moves the current selection to a normal node.
+    assert!(subscription_egress_from(egress_facts(&mesh, &node)).is_none());
 }
 
 /// T3：token 复核。代次、栅栏 epoch、已发布图任一变化都判不通过。

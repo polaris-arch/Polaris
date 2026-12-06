@@ -23,7 +23,9 @@ use polaris_config_engine::builder::mesh_mode::{
     has_compiled_modes, selected_mode, MESH_DIRECT, NORMAL,
 };
 use polaris_config_engine::builder::outbounds::INVALID_REASON_VISION_TRANSPORT;
-use polaris_config_engine::builder::route::subscription_update_route_uses_proxy;
+use polaris_config_engine::builder::route::{
+    mesh_selected_exit_falls_back_to_direct, subscription_update_route_uses_proxy,
+};
 use polaris_config_engine::builder::GenerateConfigDeps;
 use polaris_config_engine::singbox::SingBoxConfig;
 use polaris_config_engine::user_config::auto_select::referenced_targets;
@@ -695,6 +697,8 @@ pub(super) struct SubscriptionEgressFacts<'a> {
     pub(super) selector_calibrated: bool,
     /// The last runtime graph is published and its baseline belongs to `generation`.
     pub(super) graph_published: bool,
+    /// The published graph compiles both mesh modes (Android dual mode).
+    pub(super) dual_mode_graph: bool,
     pub(super) observed_active: Option<daemon::RuntimeIdentity>,
     pub(super) selector_epoch: Option<u64>,
     /// The config the running graph was generated from.
@@ -709,10 +713,12 @@ pub(super) fn subscription_egress_from(
     let (startup, current) = (facts.startup?, facts.current?);
     // The generated route pins the selector only if these held when the graph was built. Mesh
     // fallback is judged on the current selection: an Android dual-mode graph moves it by clash
-    // mode without regenerating, and elsewhere a fallback flip restarts the core.
+    // mode without regenerating. Elsewhere a fallback flip restarts the core, but the reconcile
+    // path moves `current` without that check, so the startup graph is judged as well.
     let route_pins_selector = startup.proxy_mode != ProxyMode::Direct
         && !is_block_selection(startup.effective_selected_server_id())
-        && !startup.servers.is_empty();
+        && !startup.servers.is_empty()
+        && (facts.dual_mode_graph || !mesh_selected_exit_falls_back_to_direct(startup));
     let proven = facts.running
         && facts.port != 0
         && !facts.login_fallback_engaged
@@ -764,7 +770,7 @@ impl ProxyRuntime {
         };
         let startup = typed(self.running_config_snapshot());
         let current = typed(self.current_config_snapshot());
-        let baseline_active = self
+        let baseline_facts = self
             .runtime_config_baseline
             .read()
             .ok()
@@ -772,7 +778,12 @@ impl ProxyRuntime {
                 baseline
                     .as_ref()
                     .filter(|baseline| baseline.generation == generation)
-                    .map(|baseline| baseline.observed_active.clone())
+                    .map(|baseline| {
+                        (
+                            baseline.observed_active.clone(),
+                            has_compiled_modes(&baseline.generated),
+                        )
+                    })
             });
         subscription_egress_from(SubscriptionEgressFacts {
             running: status.running && status.main_generation == generation,
@@ -783,9 +794,10 @@ impl ProxyRuntime {
             login_fallback_engaged: self.login_fallback_engaged(),
             reconcile_required: self.selector_reconcile.is_required(),
             selector_calibrated: self.selector_reconcile.is_calibrated(generation),
-            graph_published: baseline_active.is_some()
+            graph_published: baseline_facts.is_some()
                 && self.exit_ip_graph_is_published(generation),
-            observed_active: baseline_active.flatten(),
+            dual_mode_graph: baseline_facts.as_ref().is_some_and(|(_, dual)| *dual),
+            observed_active: baseline_facts.and_then(|(active, _)| active),
             selector_epoch,
             startup: startup.as_ref(),
             current: current.as_ref(),
