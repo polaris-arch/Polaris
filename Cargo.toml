@@ -113,3 +113,4 @@ tauri-winrt-notification = { path = "vendor/tauri-winrt-notification" }
 gethostname = { path = "vendor/gethostname" }
 parking_lot_core = { path = "vendor/parking_lot_core" }
 webview2-com-macros = { path = "vendor/webview2-com-macros" }
+derive_more-impl = { path = "vendor/derive_more-impl" }
