@@ -257,7 +257,7 @@ export const PACKAGE_IMPACT_SCOPES = Object.freeze({
   'vendor/tauri-plugin-opener/': {
     kernel: false,
     platforms: ALL,
-    why: '打开外链与本地路径的 Tauri 插件（Linux 改用 zbus 6），各平台都链接进产物，含 Android/iOS 原生部分。',
+    why: '打开外链与本地路径的 Tauri 插件（Linux 改用 zbus 6，Windows 改用 windows 0.101），各平台都链接进产物，含 Android/iOS 原生部分。',
   },
   'vendor/tokio/': {
     kernel: false,
