@@ -234,6 +234,11 @@ export const PACKAGE_IMPACT_SCOPES = Object.freeze({
     platforms: ALL,
     why: 'libclang 绑定（改用 libloading 0.9），btls-sys 构建期经 bindgen 用它。',
   },
+  'vendor/soup3-sys/': {
+    kernel: false,
+    platforms: ['linux'],
+    why: 'Linux 打包链接的 libsoup3 绑定（构建期依赖改用 system-deps 9）。',
+  },
   'crates/ios-tailnet-policy/': {
     kernel: false,
     platforms: NO_LEG,
