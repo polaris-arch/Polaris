@@ -116,3 +116,4 @@ webview2-com-macros = { path = "vendor/webview2-com-macros" }
 derive_more-impl = { path = "vendor/derive_more-impl" }
 jni-macros = { path = "vendor/jni-macros" }
 jni-sys-macros = { path = "vendor/jni-sys-macros" }
+num_enum_derive = { path = "vendor/num_enum_derive" }
