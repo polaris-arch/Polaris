@@ -531,6 +531,9 @@ struct ReassertSettledGuard {
 }
 impl Drop for ReassertSettledGuard {
     fn drop(&mut self) {
+        self.runtime
+            .selector_reconcile
+            .mark_reasserted(self.generation);
         self.runtime.after_selector_reasserted(self.generation);
     }
 }

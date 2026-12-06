@@ -6619,6 +6619,41 @@ async fn continuation_still_runs_when_reassert_panics() {
     );
 }
 
+/// V6：非 TUN 的起核校正不占网络稳定门，订阅补更若抢先拿到 `switch_serial` 会见到未校正并进退避。
+/// 补更改为先等本代校正结束（有上限），等待期间不持锁。
+#[tokio::test]
+async fn subscription_catchup_waits_for_the_generation_reassert() {
+    let (rt, _dir, sink, _inval, _refresh, _fb) =
+        reassert_runtime(&reassert_config("node-a"), ab_tags(), BTreeMap::new());
+    *sink.groups.lock().unwrap() = Some(vec![group(PROXY_SELECTOR_TAG, "A")]);
+    let my_gen = rt.gate.generation();
+    rt.status.write().unwrap().main_generation = my_gen;
+    let uc: UserConfig = serde_json::from_value(reassert_config("node-a")).unwrap();
+    let held = rt.switch_serial.lock().await;
+    rt.spawn_reassert_selector_selection(uc, my_gen);
+    tokio::time::timeout(Duration::from_secs(1), rt.wait_for_network_settled())
+        .await
+        .expect("a non-TUN reassert does not hold the settle gate");
+    let limit = Duration::from_secs(20);
+    assert!(
+        tokio::time::timeout(
+            Duration::from_millis(100),
+            rt.wait_for_selector_reasserted(limit)
+        )
+        .await
+        .is_err(),
+        "the reassert is still in flight"
+    );
+    drop(held);
+    tokio::time::timeout(
+        Duration::from_secs(3),
+        rt.wait_for_selector_reasserted(limit),
+    )
+    .await
+    .expect("the wait ends with the reassert");
+    assert!(rt.selector_reconcile.is_calibrated(my_gen));
+}
+
 fn group(tag: &str, selected: &str) -> GroupSelection {
     GroupSelection {
         tag: tag.to_string(),

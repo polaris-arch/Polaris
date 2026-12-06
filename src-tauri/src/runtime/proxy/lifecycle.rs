@@ -2607,6 +2607,27 @@ impl ProxyRuntime {
         self.network_settle.wait().await;
     }
 
+    /// Wait, at most `limit`, for the running core's startup selector reassert. A forced-proxy
+    /// refresh that wins `switch_serial` first finds the generation uncalibrated and backs off.
+    /// Holds no lock while waiting.
+    pub(crate) async fn wait_for_selector_reasserted(&self, limit: Duration) {
+        let generation = self.gate.generation();
+        let status = self.status();
+        if !status.running
+            || status.main_generation != generation
+            || self.selector_reconcile.is_calibrated(generation)
+        {
+            return;
+        }
+        let _ = tokio::time::timeout(limit, async {
+            tokio::select! {
+                () = self.wait_for_main_generation_change(generation) => {}
+                () = self.selector_reconcile.wait_reasserted(generation) => {}
+            }
+        })
+        .await;
+    }
+
     pub(crate) fn network_settle_pending(&self) -> u32 {
         self.network_settle.pending()
     }

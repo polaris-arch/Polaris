@@ -34,6 +34,8 @@ const BACKOFF_BASE_MS: u64 = 5 * 60_000; // 退避基数 5 分钟
 const BACKOFF_MAX_MS: u64 = 6 * 60 * 60_000; // 退避上限 6 小时
 const DEFAULT_INTERVAL_HOURS: u64 = 12;
 const STARTUP_MIN_GAP_MS: u64 = 10 * 60_000; // 启动补更最小间隔
+/// 等起核 selector 校正的上限：覆盖 10 轮 PUT 重试与读回，超时按原路径拿见证。
+const SELECTOR_REASSERT_WAIT: Duration = Duration::from_secs(20);
 
 /// 指数退避状态机（按 id）。上游 `BackoffTracker` 1:1。`now` 由调用方注入（确定性、可单测）。
 #[derive(Debug)]
@@ -511,6 +513,11 @@ impl SubscriptionScheduler {
                 state.proxy().network_settle_pending()
             );
             state.proxy().wait_for_network_settled().await;
+            // 强制经代理的拉取要本代 selector 已校正；先等校正结束，免得抢先拿锁被拒后进退避。
+            state
+                .proxy()
+                .wait_for_selector_reasserted(SELECTOR_REASSERT_WAIT)
+                .await;
             log::debug!("[订阅自动更新] 代理网络稳定门已放行");
             let config = match state.config().load_full() {
                 Ok(c) => c,

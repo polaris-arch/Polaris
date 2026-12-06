@@ -96,6 +96,9 @@ pub(super) struct SelectorReconcileOwner {
     /// One past the last core generation whose `proxy-selector` App wrote and read back. Core
     /// replays the cached choice at start, so a new generation is uncalibrated until then.
     calibrated_generation: AtomicU64,
+    /// One past the last core generation whose startup reassert has finished, in any outcome.
+    reasserted_generation: AtomicU64,
+    reasserted: Notify,
     worker: Mutex<WorkerState>,
     wake: Notify,
 }
@@ -163,6 +166,25 @@ impl SelectorReconcileOwner {
 
     pub(super) fn is_calibrated(&self, generation: u64) -> bool {
         self.calibrated_generation.load(Ordering::SeqCst) == generation.wrapping_add(1)
+    }
+
+    pub(super) fn mark_reasserted(&self, generation: u64) {
+        self.reasserted_generation
+            .fetch_max(generation.wrapping_add(1), Ordering::SeqCst);
+        self.reasserted.notify_waiters();
+    }
+
+    /// Returns once `generation` (or a later one) has finished its startup reassert.
+    pub(super) async fn wait_reasserted(&self, generation: u64) {
+        loop {
+            let notified = self.reasserted.notified();
+            tokio::pin!(notified);
+            notified.as_mut().enable();
+            if self.reasserted_generation.load(Ordering::SeqCst) > generation {
+                return;
+            }
+            notified.await;
+        }
     }
 
     /// 登记最新请求；返回 `true` 表示调用方取得 worker 启动权。
