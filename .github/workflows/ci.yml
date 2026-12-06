@@ -334,7 +334,7 @@ jobs:
       #
       # ── protoc：钉扎常量与版本依据的唯一真值在 scripts/fetch-protoc.mjs（2026-08-18，CI-4）──
       # 安装脚本校验下载摘要，下方断言 PATH 上实际工具的版本。
-      # 版本为什么是 35.1、为什么升版本零行为差、sha256 从哪来、被替掉的 arduino/setup-protoc@v3
+      # 版本为什么是 36.2、为什么升版本零行为差、sha256 从哪来、被替掉的 arduino/setup-protoc@v3
       # 两个外部失效点 —— 全部在脚本头注，改版本先读它。sha 校验走 node createHash、解压走
       # lib/extract-zip.mjs（三平台 CI 已绿），与 shell 是 bash 还是 pwsh 彻底解耦。
       # （node 依赖：前置 Setup Node 已在三平台统一钉 26；不再借 runner 镜像的浮动预装版本。）

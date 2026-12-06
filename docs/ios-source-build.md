@@ -6,7 +6,7 @@ iOS 和 iPadOS 需从源码构建并自行签名。GitHub Releases 不分发 IPA
 
 `--source` 指向配置所指定的 [sing-box-polaris](https://github.com/polaris-arch/sing-box-polaris) 源码检出目录，而非 Polaris App 仓库。
 
-构建前还须运行 `node scripts/fetch-protoc.mjs`，将输出的 `bin` 目录加入当前 shell 的 PATH，并核对 `protoc --version`（当前 `libprotoc 35.1`）。本地脚本不自动修改 PATH；Rust 的 `singbox-grpc` 构建需要该工具。仅在修改 `project.yml` 后重新生成工程时需要 XcodeGen。
+构建前还须运行 `node scripts/fetch-protoc.mjs`，将输出的 `bin` 目录加入当前 shell 的 PATH，并核对 `protoc --version`（当前 `libprotoc 36.2`）。本地脚本不自动修改 PATH；Rust 的 `singbox-grpc` 构建需要该工具。仅在修改 `project.yml` 后重新生成工程时需要 XcodeGen。
 
 在 Polaris 仓库根目录：
 

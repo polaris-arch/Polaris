@@ -28,12 +28,14 @@
  *     （那条才需要 protoc ≥ 3.15）、只用到 oneof ⇒ 版本下限实际上是 3.x 任意一版；
  *   · 本机实测：protoc 3.21.12 / 23.4 / 35.1 对这份 proto 产出的 FileDescriptorSet
  *     **逐字节相同**（sha256 50ce0c7e4757…）。prost-build 的唯一输入就是这份 FDS ⇒
- *     生成的 Rust 代码与旧口径完全一致，升版本零行为差。
- *   故钉 35.1（2026-06-11 发布；36.0 当时还是 rc）。Linux 那份是静态可执行，不依赖
+ *     生成的 Rust 代码与旧口径完全一致，升版本零行为差。2026-12-06 升 36.2 时以同一组参数
+ *     复测，35.1 与 36.2 的 FDS 仍逐字节相同（sha256 931edc21676d…，-I 取本机路径）。
+ *   故钉 36.2（2026-09-17 发布）。Linux 那份是静态可执行，不依赖
  *   glibc 版本；官方 zip 自带 `bin/` + `include/`，well-known types 的相对 include 保持原样。
  *
- * sha256 来源：本机 curl 下载 GitHub Release 资产后 `sha256sum` 实测（防事后替换与传输
- * 截断，不构成对 GitHub 的独立第三方校验 —— protobuf 官方没有发布校验和文件）。
+ * sha256 来源：本机 curl 下载 GitHub Release 资产后 `sha256sum` 实测，并与 GitHub Release
+ * API 的资产 `digest` 字段逐条比对一致（防事后替换与传输截断；两者都出自 GitHub，不构成独立
+ * 第三方校验 —— protobuf 官方没有发布校验和文件）。
  */
 import { boundedDownload } from './lib/bounded-download.mjs';
 import { createHash, randomUUID } from 'crypto';
@@ -56,7 +58,7 @@ import { tmpdir } from 'os';
 import { join, dirname, resolve } from 'path';
 import { pathToFileURL } from 'url';
 
-const PROTOC_VERSION = '35.1';
+const PROTOC_VERSION = '36.2';
 
 /**
  * 平台 → 官方 release 资产名 + zip 的 sha256。键是 `process.platform-process.arch`。
@@ -64,10 +66,10 @@ const PROTOC_VERSION = '35.1';
  * 不是静默下错架构的事。
  */
 const ASSETS = {
-  'linux-x64': { asset: 'linux-x86_64', sha256: '6930ebf62bd4ea607b98fff052596c6ee564b9835b4ce172c75a3f53ae9d91b7' },
-  'win32-x64': { asset: 'win64', sha256: '5d3ff218d7d91eea95f7569bcb5a98f3030f8996d44151279d9772edcff76082' },
-  'darwin-arm64': { asset: 'osx-aarch_64', sha256: '193289af0470c6a1aada357d4fba0bbf8d78bfaac8b5e42ca30af2ef75583de2' },
-  'darwin-x64': { asset: 'osx-x86_64', sha256: '537d73604a344ded6fc94e98e07e529d4fe3e4a0b09e59905353950fafc2a1f7' },
+  'linux-x64': { asset: 'linux-x86_64', sha256: '121f6c7afe1d4d0e3ea6aab9432038599250134cbf4474cb1167d2c7decd4278' },
+  'win32-x64': { asset: 'win64', sha256: 'f0c128dc0d8492eceece83bb459a4c0e316764b929ffbf1aa416357fd644edd3' },
+  'darwin-arm64': { asset: 'osx-aarch_64', sha256: '9cd98a532c5c5e0c4161314de0225de27e4c8a323917b6ea7b1b714d3ae23466' },
+  'darwin-x64': { asset: 'osx-x86_64', sha256: '228cc7add4616cc14ca5e80dee83209d44449a7aee95a914ae748fa374efb078' },
 };
 
 const CACHE_MARKER = '.polaris-complete.json';

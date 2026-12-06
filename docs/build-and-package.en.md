@@ -40,7 +40,7 @@ sudo apt install libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev
 **macOS**: 13.0+ (Ventura, required by the three-tier BTM "allow in background" probe), plus Xcode Command Line Tools.
 **Windows**: MSVC build tools (Visual Studio Build Tools 2022 + Windows 10/11 SDK), CMake and NASM (CI pins NASM 3.02; source and checksum are in `.github/workflows/ci.yml`).
 
-Native Rust builds also need `protoc` for `crates/singbox-grpc/build.rs`. Run `node scripts/fetch-protoc.mjs` to acquire the script-pinned version and checksum. Locally it only prints the `bin` directory; it does not update the current shell PATH. Add that directory to PATH and check `protoc --version` (currently `libprotoc 35.1`) before running `cargo` / `tauri` builds.
+Native Rust builds also need `protoc` for `crates/singbox-grpc/build.rs`. Run `node scripts/fetch-protoc.mjs` to acquire the script-pinned version and checksum. Locally it only prints the `bin` directory; it does not update the current shell PATH. Add that directory to PATH and check `protoc --version` (currently `libprotoc 36.2`) before running `cargo` / `tauri` builds.
 
 ### Rust workspace (development gates)
 

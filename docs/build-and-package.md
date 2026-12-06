@@ -40,7 +40,7 @@ sudo apt install libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev
 **macOS**：13.0+（Ventura，BTM「允许后台」三级探测需要），Xcode Command Line Tools。
 **Windows**：MSVC Build Tools（Visual Studio Build Tools 2022 + Windows 10/11 SDK），并准备 CMake 与 NASM（CI 固定 NASM 3.02，来源与摘要见 `.github/workflows/ci.yml`）。
 
-原生 Rust 构建还需要 `protoc`（`crates/singbox-grpc/build.rs`）。运行 `node scripts/fetch-protoc.mjs` 获取脚本固定版本与摘要的工具；本地执行只打印 `bin` 目录，不会自动修改当前 shell 的 PATH。把打印出的目录加入 PATH，再用 `protoc --version` 核对（当前 `libprotoc 35.1`）。此步骤应在 `cargo` / `tauri` 构建前完成。
+原生 Rust 构建还需要 `protoc`（`crates/singbox-grpc/build.rs`）。运行 `node scripts/fetch-protoc.mjs` 获取脚本固定版本与摘要的工具；本地执行只打印 `bin` 目录，不会自动修改当前 shell 的 PATH。把打印出的目录加入 PATH，再用 `protoc --version` 核对（当前 `libprotoc 36.2`）。此步骤应在 `cargo` / `tauri` 构建前完成。
 
 ### Rust workspace（开发门禁）
 
