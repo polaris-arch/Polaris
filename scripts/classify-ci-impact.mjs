@@ -297,7 +297,7 @@ export const PACKAGE_IMPACT_SCOPES = Object.freeze({
   'vendor/window-vibrancy/': {
     kernel: false,
     platforms: ALL,
-    why: '窗口毛玻璃效果库（改用 windows-sys 0.101），各平台都链接它。',
+    why: '窗口毛玻璃效果库（改用 windows-sys 0.101、windows-version 0.101），各平台都链接它。',
   },
   'vendor/rfd/': {
     kernel: false,
