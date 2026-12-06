@@ -23,7 +23,6 @@ const TARGETS = ['x86_64-unknown-linux-gnu', 'x86_64-pc-windows-msvc', 'aarch64-
   'aarch64-linux-android', 'armv7-linux-androideabi', 'aarch64-apple-ios'];
 // crate -> version lines allowed side by side, and the upstream crate that still pins the older one.
 const ALLOWED = new Map(Object.entries({
-  hashbrown: ['0.12', '0.17'], indexmap: ['1', '2'], // schemars 0.8 via tauri-utils
   syn: ['2', '3'],
   'windows-link': ['0.2', '0.101'], // windows 0.62 via tauri, tao, wry, webview2-com
 }));

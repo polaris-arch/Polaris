@@ -7,7 +7,7 @@
 
 vendor 进仓、随产物分发、但不由包管理器管理的第三方资产（如随包字体）生态列标 `vendored`。
 
-本文件由 `scripts/gen-third-party-licenses.mjs` 生成，请勿手改。共 493 个包，
+本文件由 `scripts/gen-third-party-licenses.mjs` 生成，请勿手改。共 492 个包，
 222 份互不相同的许可文本（多数包共用逐字相同的文本，故按文本分组，每份只出现一次）。
 
 ## 清单
@@ -330,8 +330,7 @@ vendor 进仓、随产物分发、但不由包管理器管理的第三方资产�
 | schannel | 0.1.30 | Rust | MIT |
 | schemars | 1.2.3 | Rust | MIT |
 | schemars | 0.9.0 | Rust | MIT |
-| schemars | 0.8.22 | Rust | MIT |
-| schemars_derive | 0.8.22 | Rust | MIT |
+| schemars_derive | 1.2.3 | Rust | MIT |
 | scopeguard | 1.2.0 | Rust | MIT OR Apache-2.0 |
 | scrypt | 0.12.0 | Rust | MIT OR Apache-2.0 |
 | security-framework | 3.7.0 | Rust | MIT OR Apache-2.0 |
@@ -341,7 +340,7 @@ vendor 进仓、随产物分发、但不由包管理器管理的第三方资产�
 | serde | 1.0.229 | Rust | MIT OR Apache-2.0 |
 | serde_core | 1.0.229 | Rust | MIT OR Apache-2.0 |
 | serde_derive | 1.0.229 | Rust | MIT OR Apache-2.0 |
-| serde_derive_internals | 0.29.1 | Rust | MIT OR Apache-2.0 |
+| serde_derive_internals | 0.30.0 | Rust | MIT OR Apache-2.0 |
 | serde_json | 1.0.154 | Rust | MIT OR Apache-2.0 |
 | serde_repr | 0.1.21 | Rust | MIT OR Apache-2.0 |
 | serde_spanned | 1.1.3 | Rust | MIT OR Apache-2.0 |
@@ -1444,7 +1443,7 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 - serde 1.0.229 — https://github.com/serde-rs/serde
 - serde_core 1.0.229 — https://github.com/serde-rs/serde
 - serde_derive 1.0.229 — https://github.com/serde-rs/serde
-- serde_derive_internals 0.29.1 — https://github.com/serde-rs/serde
+- serde_derive_internals 0.30.0 — https://github.com/serde-rs/serde
 - serde_json 1.0.154 — https://github.com/serde-rs/json
 - serde_repr 0.1.21 — https://github.com/dtolnay/serde-repr
 - serde_yaml 0.9.34+deprecated — https://github.com/dtolnay/serde-yaml
@@ -26766,14 +26765,13 @@ The above copyright notice and this permission notice shall be included in all c
 THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
-### 154. 适用于 4 个包
+### 154. 适用于 3 个包
 
 <details><summary>包清单</summary>
 
 - schemars 1.2.3 — https://github.com/GREsau/schemars
 - schemars 0.9.0 — https://github.com/GREsau/schemars
-- schemars 0.8.22 — https://github.com/GREsau/schemars
-- schemars_derive 0.8.22 — https://github.com/GREsau/schemars
+- schemars_derive 1.2.3 — https://github.com/GREsau/schemars
 
 </details>
 

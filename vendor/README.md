@@ -6,7 +6,7 @@
 
 | crate@版本 | 改了什么 | 上游进展 | 何时可删 |
 | --- | --- | --- | --- |
-| tauri-plugin-notification@2.8.1 | zbus 5 改 6（6 去掉了阻塞接口，`src/desktop.rs` 改成在 Tauri 运行时上调异步接口），notify-rust 要求提到 4.19 | tauri-apps/plugins-workspace#3792（未合并），`src/desktop.rs` 照搬该 PR | 2.8.1 之后首个依赖 zbus 6 的版本 |
+| tauri-plugin-notification@2.8.1 | `permissions/schemas/schema.json` 由构建脚本按 schemars 1 的格式重新生成；zbus 5 改 6（6 去掉了阻塞接口，`src/desktop.rs` 改成在 Tauri 运行时上调异步接口），notify-rust 要求提到 4.19 | tauri-apps/plugins-workspace#3792（未合并），`src/desktop.rs` 照搬该 PR | 2.8.1 之后首个依赖 zbus 6 的版本 |
 | tauri-plugin-single-instance@2.5.5 | zbus 5.9 改 6，tokio 加 `rt-multi-thread`；`src/platform_impl/linux.rs` 照搬 PR；windows-sys 0.61 改 0.101，代码不用改 | tauri-apps/plugins-workspace#3759（未合并），只取了代码，没取文档 | 2.5.5 之后首个依赖 zbus 6 和 windows-sys 0.101 的版本 |
 | os_info@3.15.0 | nix 0.31 改 0.32，windows-sys 0.61 改 0.101，代码不用改 | stanislav-tkach/os_info#448、#450（未合并） | 3.15.0 之后首个允许 nix 0.32 和 windows-sys 0.101 的版本 |
 | wreq-util@0.2.1 | brotli 8 改 9（连带 brotli-decompressor、alloc-* 合成一份），代码不用改 | 0x676e67/wreq-util#113 已合并，等 0.2.2 发布（#114） | wreq-util 0.2.2 |
@@ -19,7 +19,7 @@
 | tonic-build@0.14.9、tonic-prost-build@0.14.9 | prettyplease 0.2 改 0.3；prettyplease 0.3 吃 syn 3 的语法树，所以 syn 2 一并改 3 | grpc/grpc-rust#2908（未合并） | 两者 0.14.9 之后首个依赖 prettyplease 0.3 的版本 |
 | swift-rs@1.0.9 | base64 0.21 改 0.23（只在 iOS 构建期用），代码不用改 | Brendonovich/swift-rs#72（去掉 base64，未合并） | 1.0.9 之后首个依赖 base64 0.23 或去掉 base64 的版本 |
 | bindgen@0.72.1 | itertools 0.13 改 0.15、shlex 1 改 2（构建期，经 btls-sys 0.5.6），代码不用改 | bindgen 0.73 已去掉 itertools；btls 已合并改用 bindgen 0.73（0x676e67/btls#195），未发版 | btls-sys 0.5.6 之后首个依赖 bindgen 0.73 的版本 |
-| tauri-plugin-opener@2.7.3 | zbus 5.9 改 6，Linux 上 `src/reveal_item_in_dir.rs` 从阻塞接口改成在 Tauri 运行时上调异步接口（写法同 notification 补丁），另加 tokio 依赖用于 `block_in_place` | tauri-apps/plugins-workspace#3716（issue，未见 opener 的 PR） | 2.7.3 之后首个依赖 zbus 6 的版本 |
+| tauri-plugin-opener@2.7.3 | 构建期 schemars 0.8 改 1，代码不用改（`permissions/schemas/schema.json` 由构建脚本按新格式重新生成）；zbus 5.9 改 6，Linux 上 `src/reveal_item_in_dir.rs` 从阻塞接口改成在 Tauri 运行时上调异步接口（写法同 notification 补丁），另加 tokio 依赖用于 `block_in_place` | tauri-apps/plugins-workspace#3716（issue，未见 opener 的 PR） | 2.7.3 之后首个依赖 zbus 6 和 schemars 1 的版本 |
 | tokio@1.54.1 | windows-sys 0.61 改 0.101；0.101 把 Windows `BOOLEAN` 从 `bool` 改成 `u8`，`src/process/windows.rs` 里子进程等待回调的参数跟着改成 `u8` | tokio-rs/tokio#8850（未合并，它用 transmute 同时兼容两版，这里只要 0.101，直接改签名） | 1.54.1 之后首个允许 windows-sys 0.101 的版本 |
 | mio@1.2.5 | windows-sys 0.61 改 0.101，代码不用改 | tokio-rs/mio#2061（未合并） | 1.2.5 之后首个允许 windows-sys 0.101 的版本 |
 | socket2@0.6.5、tempfile@3.27.0、rustls-platform-verifier@0.7.1 | windows-sys 上限 `<0.62` 改成 0.101，代码不用改 | rust-lang/socket2#696、Stebalien/tempfile#474（均未合并）；rustls-platform-verifier 未见 | 各自之后首个允许 windows-sys 0.101 的版本 |
@@ -33,6 +33,11 @@
 | tauri-runtime@2.13.0 | Android 侧 jni 0.21 改 0.22：`src/lib.rs`、`src/webview.rs` 里 trait 签名和 `CreationContext` 的 `JNIEnv` 换成 `Env` | 只有 Renovate 的 tauri-apps/tauri#14974（只改版本号，已关闭）；PR 未见 | tauri-runtime 首个依赖 jni 0.22 的版本 |
 | tauri-runtime-wry@2.13.0 | Android 侧 jni 0.21 改 0.22：`src/lib.rs` 里 `JNIEnv` 换成 `Env` | 只有 Renovate 的 tauri-apps/tauri#14974（只改版本号，已关闭）；PR 未见 | tauri-runtime-wry 首个依赖 jni 0.22 的版本 |
 | tauri@2.13.0 | getrandom 0.3 改 0.4（只改 `Cargo.toml`，`getrandom::fill` 与错误类型同名同签名，上游 tauri-apps/tauri#16602 同改）；Android 侧 jni 0.21 改 0.22（`src/app.rs`、`src/manager/webview.rs`、`src/plugin/mobile.rs`、`src/test/mock_runtime.rs`、`src/webview/mod.rs`）：`JNIEnv` 换成 `Env`；方法名和签名改用 `jni_str!`/`jni_sig!`；`handle_android_plugin_response`、`send_channel_data` 改收 `EnvUnowned`，在 `with_env_no_catch` 里跑原逻辑（panic 照旧在本地方法边界中止进程） | 只有 Renovate 的 tauri-apps/tauri#14974（只改版本号，已关闭）；PR 未见 | tauri 首个依赖 jni 0.22 的版本 |
+| tauri-utils@2.11.0 | schemars 0.8 改 1（特性 `url` 改 `url2`）：手写的 `JsonSchema` 实现与 ACL schema 拼装（`src/acl/schema.rs`、`src/acl/manifest.rs`、`src/acl/capability.rs`、`src/acl/identifier.rs`、`src/acl/build.rs`、`src/config.rs`、`src/config_v1/mod.rs`）照搬 feat/cef 分支的 tauri-apps/tauri#14953；`src/url.rs` 两处同样改写；`validate(regex(pattern = …))` 改成 1.x 认的 `schemars(regex(pattern = …))`，`config.rs` 的 Hostname 测试跟着改读法。三处与上游不同：沿用 1.x 默认的 draft 2020-12（`$defs`），不取 feat/cef 后来的 draft-07 回退（2967cf209 只改了生成设置，`$defs` 路径没跟着改，权限标识与 PermissionKind 不再写进 schema）；保留 2.11.0 把 `\r\n` 换成 `\n` 的两行；Color 的子 schema 另删掉 `$schema` | tauri-apps/tauri#14953 已合入 feat/cef（未进 2.x 正式版），单独的迁移 PR tauri-apps/tauri#13662 已关闭 | tauri-utils 首个依赖 schemars 1 的正式版 |
+| tauri-plugin@2.8.0 | schemars 0.8 改 1，`src/build/mod.rs` 里作用域 schema 的类型从 `RootSchema` 改成 `Schema`（照搬 tauri-apps/tauri#14953） | 同 tauri-utils | tauri-plugin 首个依赖 schemars 1 的正式版 |
+| tauri-plugin-fs@2.8.0 | 构建期 schemars 0.8 改 1，代码不用改；`permissions/schemas/schema.json` 是构建脚本按新格式重新生成的 | plugins-workspace v2 仍是 0.8，Renovate 的 tauri-apps/plugins-workspace#3322 已关闭 | 2.8.0 之后首个依赖 schemars 1 的版本 |
+
+tauri-plugin 的构建辅助会把插件的 `permissions/schemas/schema.json` 写回插件源码目录（内容不变则不写），所以插件副本里的这份文件要与本仓 tauri-utils 生成的格式一致，和别的改动一样登记；registry 里的插件也会被就地重写，不影响编译结果。
 
 补丁包是 path 依赖，编译时不像 registry 依赖那样带 `--cap-lints allow`，CI 的 clippy 步又设了 `RUSTFLAGS=-D warnings`，所以凡是它们在某个目标上自带的 rustc 警告，都在各自 `Cargo.toml` 的 `[lints.rust]` 里按名放行：clang-sys（missing_abi、unexpected_cfgs、unused_imports）、png 与 os_info（dead_code）、auto-launch（unreachable_code）、winapi-util（unused_must_use）、rfd（unused_unsafe、deprecated，只在 macOS 上出现）、tao（dead_code、deprecated，只在 macOS 上出现）、ring（mismatched_lifetime_syntaxes）、ndk-sys（suspicious_runtime_symbol_definitions、unexpected_cfgs）、wry（deprecated、unexpected_cfgs，Linux 的 webkit2gtk 代码）。
 

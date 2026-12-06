@@ -72,6 +72,9 @@ tonic-prost-build = { path = "vendor/tonic-prost-build" }
 swift-rs = { path = "vendor/swift-rs" }
 bindgen = { path = "vendor/bindgen" }
 tauri-plugin-opener = { path = "vendor/tauri-plugin-opener" }
+tauri-utils = { path = "vendor/tauri-utils" }
+tauri-plugin = { path = "vendor/tauri-plugin" }
+tauri-plugin-fs = { path = "vendor/tauri-plugin-fs" }
 mio = { path = "vendor/mio" }
 tokio = { path = "vendor/tokio" }
 socket2 = { path = "vendor/socket2" }

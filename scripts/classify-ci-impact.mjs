@@ -359,6 +359,21 @@ export const PACKAGE_IMPACT_SCOPES = Object.freeze({
     platforms: ALL,
     why: 'Tauri 本体的本地副本（Android 侧改用 jni 0.22），各平台都链接它。',
   },
+  'vendor/tauri-utils/': {
+    kernel: false,
+    platforms: ALL,
+    why: 'Tauri 公用工具库的本地副本（改用 schemars 1），各平台都链接它，构建期还用它生成权限清单与 schema。',
+  },
+  'vendor/tauri-plugin/': {
+    kernel: false,
+    platforms: ALL,
+    why: 'Tauri 插件构建辅助的本地副本（改用 schemars 1），各插件的构建脚本用它生成权限与作用域 schema。',
+  },
+  'vendor/tauri-plugin-fs/': {
+    kernel: false,
+    platforms: ALL,
+    why: '文件系统 Tauri 插件的本地副本（构建期改用 schemars 1），各平台都链接它。',
+  },
   'crates/ios-tailnet-policy/': {
     kernel: false,
     platforms: NO_LEG,
