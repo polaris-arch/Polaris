@@ -15,3 +15,4 @@
 | petgraph@0.8.3 | hashbrown 0.15 改 0.17（foldhash 随之合成一份），代码不用改 | petgraph/petgraph#1091（请求发版，未关） | 0.8.3 之后首个依赖 hashbrown 0.17 的版本 |
 | clang-sys@1.9.1 | libloading 0.8 改 0.9（构建期），代码不用改 | KyleMayes/clang-sys#211（未合并） | 1.9.1 之后首个依赖 libloading 0.9 的版本 |
 | soup3-sys@0.9.0 | system-deps 7 改 9（构建期），代码不用改 | 未见 | 0.9.0 之后首个依赖 system-deps 9 的版本 |
+| tonic@0.14.9 | base64 0.22 改 0.23，代码不用改 | 未见 | 0.14.9 之后首个依赖 base64 0.23 的版本 |

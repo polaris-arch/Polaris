@@ -7,7 +7,7 @@
 
 vendor 进仓、随产物分发、但不由包管理器管理的第三方资产（如随包字体）生态列标 `vendored`。
 
-本文件由 `scripts/gen-third-party-licenses.mjs` 生成，请勿手改。共 537 个包，
+本文件由 `scripts/gen-third-party-licenses.mjs` 生成，请勿手改。共 536 个包，
 229 份互不相同的许可文本（多数包共用逐字相同的文本，故按文本分组，每份只出现一次）。
 
 ## 清单
@@ -40,7 +40,6 @@ vendor 进仓、随产物分发、但不由包管理器管理的第三方资产�
 | auto-launch | 0.6.1 | Rust | MIT |
 | base64 | 0.21.7 | Rust | MIT OR Apache-2.0 |
 | base64 | 0.23.1 | Rust | MIT OR Apache-2.0 |
-| base64 | 0.22.1 | Rust | MIT OR Apache-2.0 |
 | bit-set | 0.11.1 | Rust | Apache-2.0 OR MIT |
 | bit-vec | 0.10.2 | Rust | Apache-2.0 OR MIT |
 | bitflags | 2.13.2 | Rust | MIT OR Apache-2.0 |
@@ -2567,12 +2566,11 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### 20. 适用于 2 个包
+### 20. 适用于 1 个包
 
 <details><summary>包清单</summary>
 
 - base64 0.21.7 — https://github.com/marshallpierce/rust-base64
-- base64 0.22.1 — https://github.com/marshallpierce/rust-base64
 
 </details>
 

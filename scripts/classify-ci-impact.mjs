@@ -239,6 +239,11 @@ export const PACKAGE_IMPACT_SCOPES = Object.freeze({
     platforms: ['linux'],
     why: 'Linux 打包链接的 libsoup3 绑定（构建期依赖改用 system-deps 9）。',
   },
+  'vendor/tonic/': {
+    kernel: false,
+    platforms: ALL,
+    why: 'gRPC 运行库（改用 base64 0.23），各平台都链接它。',
+  },
   'crates/ios-tailnet-policy/': {
     kernel: false,
     platforms: NO_LEG,
