@@ -404,6 +404,50 @@ export const PACKAGE_IMPACT_SCOPES = Object.freeze({
     platforms: ALL,
     why: 'parking_lot 的底层库（改用 windows-link 0.101），各平台都链接它。',
   },
+  'vendor/serde_with/': {
+    kernel: false,
+    platforms: ALL,
+    why: 'serde_with 本地副本（删掉没启用的 jiff 0.2、schemars 0.9 可选依赖，只影响锁文件），经 tauri-utils 各平台都链接它。',
+  },
+  'vendor/reqwest/': {
+    kernel: false,
+    platforms: ALL,
+    why: 'reqwest 本地副本（只改 wasm 段的 wasm-streams 0.5 改 0.7，发行目标不编译那段，只影响锁文件），各平台都链接它。',
+  },
+  'vendor/rustix/': {
+    kernel: false,
+    platforms: Object.freeze(['linux', 'macos-arm64', 'macos-x64']),
+    why: 'rustix 本地副本（只改 Windows 段的 windows-sys 上限，Windows 包不编译那段，只影响锁文件），Linux、macOS 与 Android 链接它。',
+  },
+  'vendor/errno/': {
+    kernel: false,
+    platforms: Object.freeze(['linux', 'macos-arm64', 'macos-x64']),
+    why: 'errno 本地副本（只改 Windows 段的 windows-sys 上限，Windows 包不编译那段，只影响锁文件），Linux、macOS 与 Android 链接它。',
+  },
+  'vendor/dbus/': {
+    kernel: false,
+    platforms: Object.freeze(['linux']),
+    android: false,
+    why: 'dbus 本地副本（只改 Windows 段的 windows-sys 版本，只影响锁文件），只有 Linux 包链接它。',
+  },
+  'vendor/gio-sys/': {
+    kernel: false,
+    platforms: Object.freeze(['linux']),
+    android: false,
+    why: 'gio-sys 本地副本（只改 Windows 段的 windows-sys 上限，只影响锁文件），只有 Linux 包链接它。',
+  },
+  'vendor/zbus/': {
+    kernel: false,
+    platforms: Object.freeze(['linux']),
+    android: false,
+    why: 'zbus 本地副本（只改 Windows 段的 windows-sys 版本，只影响锁文件），只有 Linux 包链接它。',
+  },
+  'vendor/zruntime/': {
+    kernel: false,
+    platforms: Object.freeze(['linux']),
+    android: false,
+    why: 'zbus 的异步运行时本地副本（只改 Windows 段的 windows-sys 版本，只影响锁文件），只有 Linux 包链接它。',
+  },
   'crates/ios-tailnet-policy/': {
     kernel: false,
     platforms: NO_LEG,
@@ -669,6 +713,9 @@ const APP_LOGIC = (what) =>
 export const NO_PACKAGE_IMPACT_SCOPES = Object.freeze({
   'vendor/swift-rs/':
     'swift-rs 本地副本（改用 base64 0.23），只在 iOS 构建期经 Tauri 使用，桌面与 Android 包不含它；Apple 构建门另验。',
+  'vendor/schannel/': 'schannel 本地副本（windows-sys 0.61 改 0.101），只在锁文件里出现，任何发行目标都不编译它。',
+  'vendor/uds_windows/': 'uds_windows 本地副本（windows-sys 上限改 0.101），只在锁文件里出现，任何发行目标都不编译它。',
+  'vendor/redox_users/': 'redox_users 本地副本（libredox 0.1 改 0.2），只在 Redox 上用，任何发行目标都不编译它。',
   'vendor/README.md': '本地补丁 crate 的清单与删除条件，只是说明，不进任何产物。',
   'vendor/reviewed-changes.sha256': '本地补丁副本已复核改动的内容哈希，只供依赖策略门禁比对，不进任何产物。',
   'crates/tauri-plugin-polaris-ios/':

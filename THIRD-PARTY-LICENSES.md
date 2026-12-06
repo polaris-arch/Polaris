@@ -7,7 +7,7 @@
 
 vendor 进仓、随产物分发、但不由包管理器管理的第三方资产（如随包字体）生态列标 `vendored`。
 
-本文件由 `scripts/gen-third-party-licenses.mjs` 生成，请勿手改。共 499 个包，
+本文件由 `scripts/gen-third-party-licenses.mjs` 生成，请勿手改。共 492 个包，
 222 份互不相同的许可文本（多数包共用逐字相同的文本，故按文本分组，每份只出现一次）。
 
 ## 清单
@@ -196,15 +196,10 @@ vendor 进仓、随产物分发、但不由包管理器管理的第三方资产�
 | javascriptcore-rs | 2.1.0 | Rust | MIT |
 | javascriptcore-rs-sys | 2.1.0 | Rust | MIT |
 | jiff | 1.1.0 | Rust | Unlicense OR MIT |
-| jiff | 0.2.46 | Rust | Unlicense OR MIT |
 | jiff-core | 1.1.0 | Rust | Unlicense OR MIT |
-| jiff-core | 0.1.8 | Rust | Unlicense OR MIT |
 | jiff-static | 1.1.0 | Rust | Unlicense OR MIT |
-| jiff-static | 0.2.46 | Rust | Unlicense OR MIT |
 | jiff-tzdb | 1.0.0 | Rust | Unlicense OR MIT |
-| jiff-tzdb | 0.1.10 | Rust | Unlicense OR MIT |
 | jiff-tzdb-platform | 1.0.0 | Rust | Unlicense OR MIT |
-| jiff-tzdb-platform | 0.1.3 | Rust | Unlicense OR MIT |
 | jni | 0.22.4 | Rust | MIT OR Apache-2.0 |
 | jni-macros | 0.22.4 | Rust | MIT OR Apache-2.0 |
 | jni-sys | 0.4.1 | Rust | MIT OR Apache-2.0 |
@@ -218,7 +213,7 @@ vendor 进仓、随产物分发、但不由包管理器管理的第三方资产�
 | libc | 0.2.191 | Rust | MIT OR Apache-2.0 |
 | libdbus-sys | 0.2.7 | Rust | Apache-2.0/MIT |
 | libloading | 0.9.1 | Rust | ISC |
-| libredox | 0.1.25 | Rust | MIT |
+| libredox | 0.2.2 | Rust | MIT |
 | link-section | 0.19.4 | Rust | Apache-2.0 OR MIT |
 | linux-raw-sys | 0.12.1 | Rust | Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT |
 | litemap | 0.8.3 | Rust | Unicode-3.0 |
@@ -305,7 +300,7 @@ vendor 进仓、随产物分发、但不由包管理器管理的第三方资产�
 | rand | 0.10.4 | Rust | MIT OR Apache-2.0 |
 | rand_core | 0.10.1 | Rust | MIT OR Apache-2.0 |
 | raw-window-handle | 0.6.2 | Rust | MIT OR Apache-2.0 OR Zlib |
-| redox_syscall | 0.5.18 | Rust | MIT |
+| redox_syscall | 0.10.0 | Rust | MIT |
 | redox_users | 0.5.3 | Rust | MIT |
 | ref-cast | 1.0.27 | Rust | MIT OR Apache-2.0 |
 | ref-cast-impl | 1.0.27 | Rust | MIT OR Apache-2.0 |
@@ -329,7 +324,6 @@ vendor 进仓、随产物分发、但不由包管理器管理的第三方资产�
 | same-file | 1.0.6 | Rust | Unlicense/MIT |
 | schannel | 0.1.30 | Rust | MIT |
 | schemars | 1.2.3 | Rust | MIT |
-| schemars | 0.9.0 | Rust | MIT |
 | schemars_derive | 1.2.3 | Rust | MIT |
 | scopeguard | 1.2.0 | Rust | MIT OR Apache-2.0 |
 | scrypt | 0.12.0 | Rust | MIT OR Apache-2.0 |
@@ -447,7 +441,7 @@ vendor 进仓、随产物分发、但不由包管理器管理的第三方资产�
 | wasm-bindgen-macro | 0.2.130 | Rust | MIT OR Apache-2.0 |
 | wasm-bindgen-macro-support | 0.2.130 | Rust | MIT OR Apache-2.0 |
 | wasm-bindgen-shared | 0.2.130 | Rust | MIT OR Apache-2.0 |
-| wasm-streams | 0.5.0 | Rust | MIT OR Apache-2.0 |
+| wasm-streams | 0.7.1 | Rust | MIT OR Apache-2.0 |
 | web_atoms | 0.3.0 | Rust | MIT OR Apache-2.0 |
 | web-sys | 0.3.107 | Rust | MIT OR Apache-2.0 |
 | web-time | 1.1.0 | Rust | MIT OR Apache-2.0 |
@@ -481,7 +475,6 @@ vendor 进仓、随产物分发、但不由包管理器管理的第三方资产�
 | windows-strings | 0.101.0 | Rust | MIT OR Apache-2.0 |
 | windows-strings | 0.5.1 | Rust | MIT OR Apache-2.0 |
 | windows-sys | 0.101.0 | Rust | MIT OR Apache-2.0 |
-| windows-sys | 0.61.2 | Rust | MIT OR Apache-2.0 |
 | windows-threading | 0.101.0 | Rust | MIT OR Apache-2.0 |
 | windows-time | 0.101.0 | Rust | MIT OR Apache-2.0 |
 | windows-version | 0.101.0 | Rust | MIT OR Apache-2.0 |
@@ -1281,22 +1274,17 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### 11. 适用于 14 个包
+### 11. 适用于 9 个包
 
 <details><summary>包清单</summary>
 
 - aho-corasick 1.1.5 — https://github.com/BurntSushi/aho-corasick
 - byteorder 1.5.1 — https://github.com/BurntSushi/byteorder
 - jiff 1.1.0 — https://github.com/BurntSushi/jiff
-- jiff 0.2.46 — https://github.com/BurntSushi/jiff
 - jiff-core 1.1.0 — https://github.com/BurntSushi/jiff
-- jiff-core 0.1.8 — https://github.com/BurntSushi/jiff
 - jiff-static 1.1.0 — https://github.com/BurntSushi/jiff
-- jiff-static 0.2.46 — https://github.com/BurntSushi/jiff
 - jiff-tzdb 1.0.0 — https://github.com/BurntSushi/jiff
-- jiff-tzdb 0.1.10 — https://github.com/BurntSushi/jiff
 - jiff-tzdb-platform 1.0.0 — https://github.com/BurntSushi/jiff
-- jiff-tzdb-platform 0.1.3 — https://github.com/BurntSushi/jiff
 - memchr 2.8.3 — https://github.com/BurntSushi/memchr
 - walkdir 2.5.1 — https://github.com/BurntSushi/walkdir
 
@@ -1460,7 +1448,7 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 - thiserror 2.0.21 — https://github.com/dtolnay/thiserror
 - thiserror-impl 2.0.21 — https://github.com/dtolnay/thiserror
 - typeid 1.0.3 — https://github.com/dtolnay/typeid
-- wasm-streams 0.5.0 — https://github.com/MattiasBuelens/wasm-streams/
+- wasm-streams 0.7.1 — https://github.com/MattiasBuelens/wasm-streams/
 
 </details>
 
@@ -19579,7 +19567,7 @@ THIS SOFTWARE.
 
 <details><summary>包清单</summary>
 
-- libredox 0.1.25 — https://gitlab.redox-os.org/redox-os/libredox.git
+- libredox 0.2.2 — https://gitlab.redox-os.org/redox-os/libredox.git
 
 </details>
 
@@ -24821,7 +24809,7 @@ Permission is granted to anyone to use this software for any purpose, including 
 
 <details><summary>包清单</summary>
 
-- redox_syscall 0.5.18 — https://gitlab.redox-os.org/redox-os/syscall
+- redox_syscall 0.10.0 — https://gitlab.redox-os.org/redox-os/kernel
 
 </details>
 
@@ -26772,12 +26760,11 @@ The above copyright notice and this permission notice shall be included in all c
 THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
-### 154. 适用于 3 个包
+### 154. 适用于 2 个包
 
 <details><summary>包清单</summary>
 
 - schemars 1.2.3 — https://github.com/GREsau/schemars
-- schemars 0.9.0 — https://github.com/GREsau/schemars
 - schemars_derive 1.2.3 — https://github.com/GREsau/schemars
 
 </details>
@@ -35557,7 +35544,7 @@ PackageDownloadLocation: git+ssh://github.com/tauri-apps/window-vibrancy.git
 Creator: Person: Daniel Thompson-Yvetot
 ```
 
-### 209. 适用于 23 个包
+### 209. 适用于 22 个包
 
 <details><summary>包清单</summary>
 
@@ -35580,7 +35567,6 @@ Creator: Person: Daniel Thompson-Yvetot
 - windows-strings 0.101.0 — https://github.com/microsoft/windows-rs
 - windows-strings 0.5.1 — https://github.com/microsoft/windows-rs
 - windows-sys 0.101.0 — https://github.com/microsoft/windows-rs
-- windows-sys 0.61.2 — https://github.com/microsoft/windows-rs
 - windows-threading 0.101.0 — https://github.com/microsoft/windows-rs
 - windows-time 0.101.0 — https://github.com/microsoft/windows-rs
 - windows-version 0.101.0 — https://github.com/microsoft/windows-rs
