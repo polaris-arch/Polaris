@@ -207,8 +207,8 @@ vendor 进仓、随产物分发、但不由包管理器管理的第三方资产�
 | jiff-tzdb | 0.1.10 | Rust | Unlicense OR MIT |
 | jiff-tzdb-platform | 1.0.0 | Rust | Unlicense OR MIT |
 | jiff-tzdb-platform | 0.1.3 | Rust | Unlicense OR MIT |
-| jni | 0.21.1 | Rust | MIT/Apache-2.0 |
 | jni | 0.22.4 | Rust | MIT OR Apache-2.0 |
+| jni | 0.21.1 | Rust | MIT/Apache-2.0 |
 | jni-macros | 0.22.4 | Rust | MIT OR Apache-2.0 |
 | jni-sys | 0.4.1 | Rust | MIT OR Apache-2.0 |
 | jni-sys | 0.3.1 | Rust | MIT OR Apache-2.0 |
