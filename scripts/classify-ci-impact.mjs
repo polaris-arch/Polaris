@@ -399,6 +399,11 @@ export const PACKAGE_IMPACT_SCOPES = Object.freeze({
     platforms: ALL,
     why: '取主机名的小库（改用 windows-link 0.101），经 tauri-plugin-os 各平台都链接它。',
   },
+  'vendor/parking_lot_core/': {
+    kernel: false,
+    platforms: ALL,
+    why: 'parking_lot 的底层库（改用 windows-link 0.101），各平台都链接它。',
+  },
   'crates/ios-tailnet-policy/': {
     kernel: false,
     platforms: NO_LEG,
