@@ -244,6 +244,16 @@ export const PACKAGE_IMPACT_SCOPES = Object.freeze({
     platforms: ALL,
     why: 'gRPC 运行库（改用 base64 0.23），各平台都链接它。',
   },
+  'vendor/tonic-build/': {
+    kernel: false,
+    platforms: ALL,
+    why: 'gRPC 代码生成（改用 prettyplease 0.3 与 syn 3），构建期生成链接进产物的代码。',
+  },
+  'vendor/tonic-prost-build/': {
+    kernel: false,
+    platforms: ALL,
+    why: 'gRPC 代码生成（改用 prettyplease 0.3 与 syn 3），构建期生成链接进产物的代码。',
+  },
   'crates/ios-tailnet-policy/': {
     kernel: false,
     platforms: NO_LEG,

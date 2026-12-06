@@ -67,3 +67,5 @@ petgraph = { path = "vendor/petgraph" }
 clang-sys = { path = "vendor/clang-sys" }
 soup3-sys = { path = "vendor/soup3-sys" }
 tonic = { path = "vendor/tonic" }
+tonic-build = { path = "vendor/tonic-build" }
+tonic-prost-build = { path = "vendor/tonic-prost-build" }

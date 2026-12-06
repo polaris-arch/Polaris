@@ -16,3 +16,4 @@
 | clang-sys@1.9.1 | libloading 0.8 改 0.9（构建期），代码不用改 | KyleMayes/clang-sys#211（未合并） | 1.9.1 之后首个依赖 libloading 0.9 的版本 |
 | soup3-sys@0.9.0 | system-deps 7 改 9（构建期），代码不用改 | 未见 | 0.9.0 之后首个依赖 system-deps 9 的版本 |
 | tonic@0.14.9 | base64 0.22 改 0.23，代码不用改 | 未见 | 0.14.9 之后首个依赖 base64 0.23 的版本 |
+| tonic-build@0.14.9、tonic-prost-build@0.14.9 | prettyplease 0.2 改 0.3；prettyplease 0.3 吃 syn 3 的语法树，所以 syn 2 一并改 3 | grpc/grpc-rust#2908（未合并） | 两者 0.14.9 之后首个依赖 prettyplease 0.3 的版本 |
