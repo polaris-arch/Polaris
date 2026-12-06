@@ -293,7 +293,7 @@ node scripts/verify-packaging.mjs inventory --label linux --root target/release/
   触发 = tag（`v*`）/ 手动 / 被 `release-risk.yml` 调用；内置的 `ci` gate 只在 tag 与 main 上运行。发行构型用于构建可分发安装包；风险门轻量构型只验证打包链。tag 发布时建草稿 release、
   上传桌面资产，再调用 `android.yml` 上传签名 APK。全量对账后按标签决定是否保留草稿验收。
 - **`android.yml`** — 只被调用或手动触发：构建 release-profile APK 并做产物级检查；发布调用时产出三份正式签名 APK。
-- **`apple.yml`** — 由风险门选择或手动触发：默认核验设备 ARM64 App / PacketTunnel 的无签名编译与链接，模拟器 App 为显式选项；不发布 IPA，不证明设备安装、NE 授权或 VPN 运行。若同一构型需要设备和模拟器，首轮就启用模拟器，风险检查用 `apple_include_simulator=true`，直接触发 Apple 用 `include_simulator=true`。完整组件与证据约束见 [移动内核说明](../scripts/mobile-core/README.md)。
+- **`apple.yml`** — 由风险门选择或手动触发：默认核验设备 ARM64 App / PacketTunnel 的无签名编译与链接，模拟器 App 为显式选项；不发布 IPA，不证明设备安装、NE 授权或 VPN 运行。若同一构型需要设备和模拟器，首轮就启用模拟器，风险检查用 `apple_include_simulator=true`，直接触发 Apple 用 `include_simulator=true`。完整组件与证据约束见 [移动内核说明](../scripts/mobile-core/README.md)。汇总 job `unsigned-chain` 只接受本次运行同一次尝试（run attempt）的产物；它失败后只重跑这一个 job 必然再次失败，要用「Re-run all jobs」整体重跑。
 
 ## Windows 安装器与 WebView2
 
