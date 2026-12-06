@@ -212,7 +212,7 @@ export const PACKAGE_IMPACT_SCOPES = Object.freeze({
   'vendor/auto-launch/': {
     kernel: false,
     platforms: ALL,
-    why: '开机自启库（改用 dirs 7），桌面平台都链接它。',
+    why: '开机自启库（改用 dirs 7、windows-registry 0.101），桌面平台都链接它。',
   },
   'vendor/png/': {
     kernel: false,
