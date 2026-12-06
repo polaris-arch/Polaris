@@ -394,6 +394,11 @@ export const PACKAGE_IMPACT_SCOPES = Object.freeze({
     platforms: ['windows'],
     why: 'Windows Toast 通知库的本地副本（改用 windows 0.101），只有 Windows 包链接它。',
   },
+  'vendor/gethostname/': {
+    kernel: false,
+    platforms: ALL,
+    why: '取主机名的小库（改用 windows-link 0.101），经 tauri-plugin-os 各平台都链接它。',
+  },
   'crates/ios-tailnet-policy/': {
     kernel: false,
     platforms: NO_LEG,
