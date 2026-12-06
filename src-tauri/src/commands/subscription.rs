@@ -45,8 +45,9 @@ use crate::response::{ok_void, ApiResponse};
 use crate::runtime::auto_select::{Cause, Leg, SwitchRecord};
 use crate::runtime::config::{Decision, PreparedConfigEdit};
 use crate::runtime::http::{HttpRuntime, SystemDnsLookup};
+use crate::runtime::management_api::SELECTOR_WRITE_FENCE;
 use crate::runtime::proxy::runtime_config::{
-    HotConfigEditOutcome, RuntimeApplyResult, StagedSaveOwner,
+    HotConfigEditOutcome, RuntimeApplyResult, StagedSaveOwner, SubscriptionEgress,
 };
 use crate::runtime::proxy::{ProxyRuntime, SwitchOutcome};
 use crate::runtime::subscription_parse::SubscriptionParseExecutor;
@@ -739,9 +740,9 @@ pub async fn subscription_update_servers(
     ))
 }
 
-/// 选择本次拉取的 HTTP client + 是否**实际**经代理。返回 `(client, via_effective)`。
+/// 选择本次拉取的 HTTP client + 是否**实际**经代理。返回 `(client, egress)`，`egress` 是运行核出口见证，`None` 即直连。
 ///
-/// `want_proxy` 且核在跑且订阅专用 socks 口有效 → 经 **subscription-update-in** 借道；
+/// `want_proxy`、D 的路由经代理且运行核见证成立 → 经 **subscription-update-in** 借道；
 /// 该入口先远端解析、拒绝私网目标，再把已审查 IP 钉到既有更新出口。否则直连（不假装）。
 ///
 /// **scheme 已对齐**（原 review-queue 条目 `sub-update-in-scheme`，已闭合）：改用
@@ -759,28 +760,68 @@ fn backend_subscription_route_uses_proxy(cfg: &Value) -> bool {
         .is_ok_and(|typed| subscription_update_route_uses_proxy(&typed))
 }
 
-fn select_fetch_client(
+async fn select_fetch_client(
     state: &AppRuntime,
-    cfg: &Value,
+    route_uses_proxy_d: bool,
     want_proxy: bool,
-) -> (Arc<HttpRuntime>, bool) {
+) -> (Arc<HttpRuntime>, Option<SubscriptionEgress>) {
     // The listener existing is not enough: the generated route may deliberately terminate at
     // direct (direct mode/sentinel, block management exemption, empty selector, mesh fallback).
-    // Only report `via_effective=true` when both ingress and its backend-owned route are proxied.
-    if want_proxy && backend_subscription_route_uses_proxy(cfg) {
-        let st = state.proxy().status();
-        if st.running && st.subscription_update_in_port != 0 {
+    // Only return an egress witness when the saved route and the running core both prove a proxy.
+    if want_proxy && route_uses_proxy_d {
+        if let Some(egress) = state.proxy().subscription_egress().await {
             // Android 上该入站要求本次起核的一次性凭据（桌面 `None`）；缺了 socks 认证失败 ⇒ 订阅恒失败。
             let auth = state.proxy().loopback_auth();
-            if let Ok(c) =
-                HttpRuntime::via_local_socks_proxy(st.subscription_update_in_port, auth.as_ref())
-            {
-                return (Arc::new(c), true);
+            if let Ok(c) = HttpRuntime::via_local_socks_proxy(egress.port(), auth.as_ref()) {
+                return (Arc::new(c), Some(egress));
             }
         }
     }
-    (state.http().clone(), false)
+    (state.http().clone(), None)
 }
+
+/// Run a forced-proxy fetch until it finishes or an egress write revokes it (`None`).
+///
+/// The lease is declared before the pinned pipeline, so it is released only after the pipeline
+/// is dropped: a writer waiting in [`SelectorWriteFence::begin`] proceeds once nothing more can
+/// be sent. Revocation touches only atomics and futures, never a lock a writer may hold.
+///
+/// [`SelectorWriteFence::begin`]: crate::runtime::management_api::SelectorWriteFence::begin
+async fn fetch_unless_egress_revoked<T>(
+    forced_egress: Option<&SubscriptionEgress>,
+    provider_control: Option<&ProviderResolveControl>,
+    pipeline: impl std::future::Future<Output = T>,
+) -> Option<T> {
+    let Some(egress) = forced_egress else {
+        return Some(pipeline.await);
+    };
+    let _lease = SELECTOR_WRITE_FENCE.forced_fetch();
+    tokio::pin!(pipeline);
+    tokio::select! {
+        biased;
+        () = SELECTOR_WRITE_FENCE.changed_since(egress.selector_epoch()) => {
+            if let Some(control) = provider_control {
+                control.cancel();
+            }
+            None
+        }
+        outcome = &mut pipeline => Some(outcome),
+    }
+}
+
+/// A refresh that started under the forced policy commits only through an unchanged egress;
+/// `follow` keeps its direct fallback and is not rechecked.
+fn refresh_egress_holds<T>(
+    forced_at_start: bool,
+    egress: Option<&T>,
+    still: impl FnOnce(&T) -> bool,
+) -> bool {
+    !forced_at_start || egress.is_some_and(still)
+}
+
+const FORCED_PROXY_UNAVAILABLE: &str =
+    "全局策略要求「所有订阅经代理更新」，但当前代理不可用，或订阅专用入口的后端路由实际落到直连。\
+     已中止本次更新以避免订阅地址明文外泄；请先启动代理，或把订阅代理策略改为「跟随」/「直连」。";
 
 /// SubscriptionFetchError → 前端分类错误 Value（`{ok:false, errorKind, message, httpStatus?}`）。
 fn classify_fetch_error(e: &polaris_net_stack::subscription::SubscriptionFetchError) -> Value {
@@ -1003,7 +1044,14 @@ async fn perform_subscription_update_inner(
     };
 
     // 2) 拉取 + 解析 + provider 编排。
-    let (client, via_effective) = select_fetch_client(state, &cfg, want_proxy);
+    let forced_at_start = proxy_policy_is_forced(&cfg);
+    let (client, egress) = select_fetch_client(
+        state,
+        backend_subscription_route_uses_proxy(&cfg),
+        want_proxy,
+    )
+    .await;
+    let via_effective = egress.is_some();
 
     // 2a) **显式强制经代理却经不了 → fail-closed，绝不静默直连**。
     //
@@ -1017,7 +1065,7 @@ async fn perform_subscription_update_inner(
     // （`SubscriptionService:690-698`），那是「偏好落空 → 退直连」，合理；本仓的三态策略多出一个
     // **显式强制**档，对它照抄回退就是把「强制」实现成了「建议」。`follow` 档（含 per-sub
     // `updateViaProxy=true`）**保持**静默回退不变，自举友好不受影响。
-    if !via_effective && proxy_policy_is_forced(&cfg) {
+    if !via_effective && forced_at_start {
         let st = state.proxy().status();
         log::warn!(
             "订阅 {subscription_id} 更新中止：全局策略强制经代理，但代理不可用\
@@ -1025,10 +1073,7 @@ async fn perform_subscription_update_inner(
             st.running,
             st.subscription_update_in_port
         );
-        return update_failure(
-            "全局策略要求「所有订阅经代理更新」，但当前代理不可用，或订阅专用入口的后端路由实际落到直连。\
-             已中止本次更新以避免订阅地址明文外泄；请先启动代理，或把订阅代理策略改为「跟随」/「直连」。",
-        );
+        return update_failure(FORCED_PROXY_UNAVAILABLE);
     }
     drop(cfg);
 
@@ -1048,16 +1093,23 @@ async fn perform_subscription_update_inner(
         Arc::clone(state.subscription_parse()),
         operation_deadline,
     );
+    let forced_egress = egress.as_ref().filter(|_| forced_at_start);
     let outcome = match await_refresh_pipeline(
         owner,
         &provider_control,
         operation_deadline,
-        pipeline,
+        fetch_unless_egress_revoked(forced_egress, Some(&provider_control), pipeline),
     )
     .await
     {
-        Some(Ok(Ok(outcome))) => outcome,
-        Some(Ok(Err(err_value))) => return update_classified_failure(&err_value),
+        Some(Ok(Some(Ok(outcome)))) => outcome,
+        Some(Ok(Some(Err(err_value)))) => return update_classified_failure(&err_value),
+        Some(Ok(None)) => {
+            log::warn!(
+                "订阅 {subscription_id} 更新中止：拉取期间代理出口被改写，强制经代理下不提交"
+            );
+            return update_failure(FORCED_PROXY_UNAVAILABLE);
+        }
         Some(Err(_)) => return update_classified_failure(&operation_timeout_error()),
         None => {
             return json!({"success":false,"superseded":true,"addedServers":0,"updatedServers":0,"deletedServers":0})
@@ -1081,6 +1133,14 @@ async fn perform_subscription_update_inner(
         );
         return update_classified_failure(&operation_timeout_error());
     };
+
+    // Both commit branches below publish this fetch; a forced one must still own its egress.
+    if !refresh_egress_holds(forced_at_start, egress.as_ref(), |egress| {
+        state.proxy().subscription_egress_still(egress)
+    }) {
+        log::warn!("订阅 {subscription_id} 更新中止：拉取后代理出口复核未通过，强制经代理下不提交");
+        return update_failure(FORCED_PROXY_UNAVAILABLE);
+    }
 
     // 3) 304 无变化 → 仅刷元数据（lastUpdated + 验证器），不 reconcile；落盘后发空配置失效信号，不发布 HOT 事务。
     if outcome.not_modified {
@@ -2113,15 +2173,25 @@ pub async fn subscription_preview(
     let forced_proxy = proxy_policy_is_forced(&cfg);
     let effective_user_agent = resolve_subscription_ua(&cfg, &draft);
     let lookup = SystemDnsLookup;
-    let (client, via_effective) = select_fetch_client(state.inner(), &cfg, want_proxy);
-    if forced_proxy && !via_effective {
-        return Ok(ApiResponse::ok(json!({
+    let (client, egress) = select_fetch_client(
+        state.inner(),
+        backend_subscription_route_uses_proxy(&cfg),
+        want_proxy,
+    )
+    .await;
+    let via_effective = egress.is_some();
+    let forced_unavailable = || {
+        Ok(ApiResponse::ok(json!({
             "ok": false,
             "errorKind": "unknown",
             "message": "全局策略要求订阅经代理预检，但当前后端路由不是可用代理；已中止且未直连",
-        })));
+        })))
+    };
+    if forced_proxy && !via_effective {
+        return forced_unavailable();
     }
-    let result = preview_core(
+    let forced_egress = egress.as_ref().filter(|_| forced_proxy);
+    let preview = preview_core(
         client,
         &lookup,
         &url,
@@ -2129,8 +2199,15 @@ pub async fn subscription_preview(
         effective_user_agent.as_deref(),
         Arc::clone(state.subscription_parse()),
         operation_deadline,
-    )
-    .await;
+    );
+    let Some(result) = fetch_unless_egress_revoked(forced_egress, None, preview).await else {
+        return forced_unavailable();
+    };
+    if !refresh_egress_holds(forced_proxy, egress.as_ref(), |egress| {
+        state.proxy().subscription_egress_still(egress)
+    }) {
+        return forced_unavailable();
+    }
     Ok(ApiResponse::ok(result))
 }
 

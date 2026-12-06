@@ -11,8 +11,8 @@ use crate::runtime::{config::ConfigManager, config::Decision};
 use crate::test_support::TestDir;
 
 use super::super::create::{
-    append_subscription, classified_create_error, persisted_matches_request, revalidate_create,
-    sanitize_create_request, CreateFetchInputs,
+    append_subscription, classified_create_error, create_egress_rejection,
+    persisted_matches_request, revalidate_create, sanitize_create_request, CreateFetchInputs,
 };
 
 #[derive(Default)]
@@ -452,4 +452,33 @@ fn already_persisted_operation_id_is_not_written_twice() {
     let error = commit(&manager, &request, &inputs).unwrap_err();
     assert_eq!(error["code"], "SUBSCRIPTION_CREATE_IDEMPOTENCY_CONFLICT");
     assert_eq!(manager.load_full().unwrap(), saved);
+}
+
+/// T6：提交前的出口判定沿用现有错误码。
+#[test]
+fn create_egress_verdict_keeps_the_existing_error_codes() {
+    let code = |forced, fetched, latest, still| {
+        create_egress_rejection(forced, fetched, latest, still).map(|error| error["code"].clone())
+    };
+    // Forced policy: the witness disappeared before commit.
+    assert_eq!(
+        code(true, true, false, false),
+        Some(json!("SUBSCRIPTION_CREATE_PROXY_REQUIRED"))
+    );
+    // The egress the fetch ran through is no longer the same one.
+    assert_eq!(
+        code(true, true, true, false),
+        Some(json!("SUBSCRIPTION_CREATE_PROXY_CHANGED"))
+    );
+    assert_eq!(
+        code(false, true, true, false),
+        Some(json!("SUBSCRIPTION_CREATE_PROXY_CHANGED"))
+    );
+    assert_eq!(
+        code(false, false, true, false),
+        Some(json!("SUBSCRIPTION_CREATE_PROXY_CHANGED"))
+    );
+    assert_eq!(code(true, true, true, true), None);
+    // Not forced and direct on both sides: no egress to recheck.
+    assert_eq!(code(false, false, false, false), None);
 }

@@ -1,5 +1,6 @@
 use super::super::{
-    backend_subscription_route_uses_proxy, resolve_subscription_via_proxy, want_proxy_for_sub,
+    backend_subscription_route_uses_proxy, refresh_egress_holds, resolve_subscription_via_proxy,
+    want_proxy_for_sub,
 };
 use serde_json::json;
 
@@ -136,4 +137,15 @@ fn global_policy_and_backend_route_are_independent_inputs() {
         !backend_subscription_route_uses_proxy(&cfg),
         "but the backend route makes forced policy fail closed"
     );
+}
+
+/// T7：只有拉取开始时为强制策略的刷新才复核出口；follow 档照常提交。
+#[test]
+fn refresh_recheck_applies_only_to_forced_fetches() {
+    let token = ();
+    assert!(!refresh_egress_holds(true, Some(&token), |_| false));
+    assert!(refresh_egress_holds(true, Some(&token), |_| true));
+    assert!(!refresh_egress_holds::<()>(true, None, |_| true));
+    assert!(refresh_egress_holds(false, Some(&token), |_| false));
+    assert!(refresh_egress_holds::<()>(false, None, |_| false));
 }

@@ -22,9 +22,9 @@ use crate::runtime::AppRuntime;
 use polaris_net_stack::subscription::ProviderResolveControl;
 
 use super::{
-    backend_subscription_route_uses_proxy, fetch_parse_resolve, find_subscription,
-    reconcile_subscription_servers, resolve_subscription_ua, select_fetch_client,
-    want_proxy_for_sub, write_sub_metadata, FetchOutcome, UpdateProgressSink,
+    backend_subscription_route_uses_proxy, fetch_parse_resolve, fetch_unless_egress_revoked,
+    find_subscription, reconcile_subscription_servers, resolve_subscription_ua,
+    select_fetch_client, want_proxy_for_sub, write_sub_metadata, FetchOutcome, UpdateProgressSink,
 };
 
 const ERR_INVALID_OPERATION_ID: &str = "SUBSCRIPTION_CREATE_INVALID_OPERATION_ID";
@@ -218,8 +218,9 @@ async fn run_create_operation(
     let user_agent = fetch_inputs.user_agent.clone();
     let want_proxy = fetch_inputs.want_proxy;
     let forced_proxy = fetch_inputs.forced_proxy();
-    let proxy_before = proxy_generation(&state);
-    let (client, via_effective) = select_fetch_client(&state, &initial_config, want_proxy);
+    let (client, egress) =
+        select_fetch_client(&state, fetch_inputs.route_uses_proxy, want_proxy).await;
+    let via_effective = egress.is_some();
     if forced_proxy && !via_effective {
         operations.fail(
             operation_id,
@@ -258,7 +259,11 @@ async fn run_create_operation(
         Arc::clone(state.subscription_parse()),
         operation_deadline,
     );
-    let pipeline = tokio::time::timeout_at(operation_deadline.into(), pipeline);
+    let pipeline = fetch_unless_egress_revoked(
+        egress.as_ref().filter(|_| forced_proxy),
+        Some(&provider_control),
+        tokio::time::timeout_at(operation_deadline.into(), pipeline),
+    );
     tokio::pin!(pipeline);
     let outcome = tokio::select! {
         biased;
@@ -269,12 +274,16 @@ async fn run_create_operation(
         outcome = &mut pipeline => outcome,
     };
     let outcome = match outcome {
-        Ok(Ok(outcome)) => outcome,
-        Ok(Err(classified)) => {
+        Some(Ok(Ok(outcome))) => outcome,
+        Some(Ok(Err(classified))) => {
             operations.fail(operation_id, classified_create_error(&classified), &sink);
             return;
         }
-        Err(_) => {
+        None => {
+            operations.fail(operation_id, proxy_changed_error(), &sink);
+            return;
+        }
+        Some(Err(_)) => {
             operations.fail(
                 operation_id,
                 classified_create_error(&super::operation_timeout_error()),
@@ -324,29 +333,22 @@ async fn run_create_operation(
         .get("subscriptionProxyPolicy")
         .and_then(Value::as_str)
         == Some("proxy");
-    let (_, latest_via_effective) = select_fetch_client(&state, &latest_config, latest_want_proxy);
-    if latest_forced_proxy && !latest_via_effective {
-        operations.fail(
-            operation_id,
-            create_error(
-                ERR_PROXY_REQUIRED,
-                "提交前代理已不可用或后端路由实际直连；强制代理策略下不会写入直连拉取结果",
-            ),
-            &sink,
-        );
-        return;
-    }
-    if latest_via_effective != via_effective
-        || (via_effective && proxy_generation(&state) != proxy_before)
-    {
-        operations.fail(
-            operation_id,
-            create_error(
-                ERR_PROXY_CHANGED,
-                "拉取期间代理运行代次已变化，请重试订阅创建",
-            ),
-            &sink,
-        );
+    let (_, latest_egress) = select_fetch_client(
+        &state,
+        backend_subscription_route_uses_proxy(&latest_config),
+        latest_want_proxy,
+    )
+    .await;
+    let egress_still = egress
+        .as_ref()
+        .is_some_and(|egress| state.proxy().subscription_egress_still(egress));
+    if let Some(error) = create_egress_rejection(
+        latest_forced_proxy,
+        via_effective,
+        latest_egress.is_some(),
+        egress_still,
+    ) {
+        operations.fail(operation_id, error, &sink);
         return;
     }
 
@@ -482,8 +484,9 @@ pub(super) struct CreateFetchInputs {
     /// `select_fetch_client` → `backend_subscription_route_uses_proxy`: proxy mode, selection,
     /// server list and the selected mesh exit's internet capability, via the typed config.
     route_uses_proxy: bool,
-    /// Raw route inputs behind `route_uses_proxy`, so switching the exit also rejects.
-    proxy_mode: Option<Value>,
+    /// Raw selection behind `route_uses_proxy`: the result must come from the exit the user
+    /// still selects. `proxyMode` is not kept raw, since a change restarts the core and the
+    /// egress witness rejects it.
     selection_intent: Option<Value>,
     selected_server: Option<Value>,
 }
@@ -495,7 +498,6 @@ impl CreateFetchInputs {
             proxy_policy: config.get("subscriptionProxyPolicy").cloned(),
             want_proxy: want_proxy_for_sub(config, request),
             route_uses_proxy: backend_subscription_route_uses_proxy(config),
-            proxy_mode: config.get("proxyMode").cloned(),
             selection_intent: config.get("selectionIntent").cloned(),
             selected_server: config.get("selectedServerId").cloned(),
         }
@@ -720,12 +722,27 @@ async fn wait_for_cancellation(cancel: &mut watch::Receiver<bool>) {
     }
 }
 
-fn proxy_generation(state: &AppRuntime) -> (bool, u32, u16, Option<u64>) {
-    let status = state.proxy().status();
-    (
-        status.running,
-        status.pid,
-        status.subscription_update_in_port,
-        status.start_time,
+fn proxy_changed_error() -> Value {
+    create_error(
+        ERR_PROXY_CHANGED,
+        "拉取期间代理运行代次已变化，请重试订阅创建",
     )
+}
+
+/// Pre-commit egress verdict: the forced policy needs a proxied egress now, and a proxied fetch
+/// commits only if the egress it ran through is still the same one.
+pub(super) fn create_egress_rejection(
+    latest_forced: bool,
+    fetched_via_proxy: bool,
+    latest_via_proxy: bool,
+    egress_still: bool,
+) -> Option<Value> {
+    if latest_forced && !latest_via_proxy {
+        return Some(create_error(
+            ERR_PROXY_REQUIRED,
+            "提交前代理已不可用或后端路由实际直连；强制代理策略下不会写入直连拉取结果",
+        ));
+    }
+    (latest_via_proxy != fetched_via_proxy || (fetched_via_proxy && !egress_still))
+        .then(proxy_changed_error)
 }

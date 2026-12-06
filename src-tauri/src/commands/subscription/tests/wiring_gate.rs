@@ -1,5 +1,5 @@
 use crate::commands::guard_scan::top_level_fn_body;
-use crate::test_support::crate_code;
+use crate::test_support::{crate_code, literal_face, method_body, module_files};
 
 /// **只扫生产正文的剥注释面**。
 ///
@@ -98,11 +98,12 @@ fn forced_proxy_policy_is_checked_before_fetching() {
 
 #[test]
 fn every_subscription_fetch_uses_the_guarded_dedicated_inbound() {
-    let select = fn_body("fn select_fetch_client(");
-    assert!(select.contains("st.subscription_update_in_port"));
+    let select = fn_body("async fn select_fetch_client(");
+    assert!(select.contains("egress.port()"));
     assert!(
-        select.contains("backend_subscription_route_uses_proxy(cfg)"),
-        "端口存在不等于实际经代理：选择器必须消费与 config-engine 路由共源的后端判据"
+        select.contains("want_proxy && route_uses_proxy_d")
+            && select.contains("state.proxy().subscription_egress().await"),
+        "端口存在不等于实际经代理：D 的判据与运行核见证缺一不可"
     );
     assert!(
         !select.contains("st.update_in_port"),
@@ -110,11 +111,48 @@ fn every_subscription_fetch_uses_the_guarded_dedicated_inbound() {
     );
 
     let create = crate_code("commands/subscription/create.rs");
-    let generation = top_level_fn_body(&create, "fn proxy_generation(");
     assert!(
-        generation.contains("status.subscription_update_in_port"),
-        "create 提交前的代理世代复核必须跟踪实际使用的订阅专用端口"
+        !create.contains("proxy_generation("),
+        "提交前复核必须用运行态见证 token，不得退回只看 pid/端口的四元组"
     );
+}
+
+/// T5(b)：三条路径拉取中可撤销，拉取后用 token 复核，且复核排在提交之前。
+#[test]
+fn every_forced_fetch_is_revocable_and_rechecked_before_commit() {
+    let create = crate_code("commands/subscription/create.rs");
+    let run = top_level_fn_body(&create, "async fn run_create_operation(");
+    let revoke = run
+        .find("fetch_unless_egress_revoked(")
+        .expect("变异锁：创建拉取不可撤销");
+    let still = run
+        .find("subscription_egress_still(")
+        .expect("变异锁：创建提交前不复核 token");
+    let commit = run.find("begin_commit(").expect("提交点仍在");
+    assert!(revoke < still && still < commit);
+
+    let refresh = fn_body("async fn perform_subscription_update_inner(");
+    let revoke = refresh
+        .find("fetch_unless_egress_revoked(forced_egress")
+        .expect("变异锁：刷新拉取不可撤销");
+    let still = refresh
+        .find("subscription_egress_still(")
+        .expect("变异锁：刷新提交前不复核 token");
+    let not_modified = refresh
+        .find("refresh_not_modified_metadata(")
+        .expect("304 元数据提交仍在");
+    let edit = refresh.find("prepare_config_edit(").expect("对账提交仍在");
+    assert!(revoke < still && still < not_modified && still < edit);
+
+    let preview = fn_body("pub async fn subscription_preview(");
+    let revoke = preview
+        .find("fetch_unless_egress_revoked(forced_egress")
+        .expect("变异锁：预览拉取不可撤销");
+    let still = preview
+        .find("subscription_egress_still(")
+        .expect("变异锁：预览结果不复核 token");
+    let answer = preview.find("Ok(ApiResponse::ok(result))").unwrap();
+    assert!(revoke < still && still < answer);
 }
 
 #[test]
@@ -127,7 +165,7 @@ fn preview_treats_renderer_via_proxy_as_preference_not_effective_fact() {
         .find("want_proxy_for_sub(&cfg, &draft)")
         .expect("preview 必须由后端合并全局 policy 与 draft follow 偏好");
     let select = body
-        .find("select_fetch_client(state.inner(), &cfg, want_proxy)")
+        .find("backend_subscription_route_uses_proxy(&cfg)")
         .expect("preview 必须让后端配置参与实际 client 选择");
     let forced = body
         .find("forced_proxy && !via_effective")
@@ -136,4 +174,212 @@ fn preview_treats_renderer_via_proxy_as_preference_not_effective_fact() {
         .find("preview_core(")
         .expect("preview 真拉取腿仍在（本断言的锚点）");
     assert!(load < resolve && resolve < select && select < forced && forced < fetch);
+}
+
+/// T5(a)：会挪动用户出口的写入（selector PUT、clash mode、运行时图发布）都经写栅栏。
+///
+/// 取材面是 `src-tauri/src` 全部生产文件（剔 `tests/`，剥注释、保留字面量）。每个文件里三种调用
+/// 的次数逐一登记；新增调用点让登记表对不上即红，逼新写入方在这里说明自己为何安全。
+///
+/// 经 `ManagementApi` / `RuntimeSelectionApi` trait 对象的调用（热切执行器、登录让位、回滚、
+/// 对账、native 包装 selector）不在调用点逐个追来源，而是钉死这两个 trait 在生产里的全部实现：
+/// 只有已接栅栏的 `GrpcManagementApi` 和只转发给内层 trait 对象的 `GenerationManagementApi`。
+#[test]
+fn every_egress_write_passes_the_selector_write_fence() {
+    const BEGIN: &str = "SELECTOR_WRITE_FENCE.begin().await";
+    // (文件, `.select_outbound(`, `.set_clash_mode(`, `.select_outbound_on_probe_graph(`, 为何安全)
+    let registry: [(&str, usize, usize, usize, &str); 9] = [
+        (
+            "runtime/management_api.rs",
+            1,
+            1,
+            0,
+            "GrpcManagementApi 方法内接栅栏",
+        ),
+        (
+            "runtime/proxy/hot_switch.rs",
+            4,
+            1,
+            0,
+            "接收者都是 trait 对象或 GrpcManagementApi",
+        ),
+        (
+            "runtime/proxy/native_auto.rs",
+            2,
+            0,
+            0,
+            "GrpcManagementApi 与 cfg(test) 桩",
+        ),
+        (
+            "runtime/proxy/auto_switch.rs",
+            1,
+            0,
+            2,
+            "trait 对象；探测图上的 proxy-selector 接栅栏",
+        ),
+        (
+            "runtime/proxy/runtime_config.rs",
+            0,
+            1,
+            0,
+            "直连 SingBoxApiClient，接栅栏",
+        ),
+        ("runtime/proxy.rs", 1, 0, 1, "只写 probe-selector-k 测速槽"),
+        (
+            "runtime/proxy/prerequisite.rs",
+            1,
+            0,
+            0,
+            "只写 probe-selector-k 测速槽",
+        ),
+        (
+            "runtime/proxy/startup.rs",
+            1,
+            1,
+            0,
+            "起核自证，核标记运行之前",
+        ),
+        (
+            "native_verification/proxy_carrier.rs",
+            3,
+            0,
+            0,
+            "debug + feature 验收载体",
+        ),
+    ];
+    let files: Vec<(String, String)> = module_files("")
+        .into_iter()
+        .map(|(path, source)| (path, literal_face(&source)))
+        .collect();
+    for (path, code) in &files {
+        let counts = (
+            code.matches(".select_outbound(").count(),
+            code.matches(".set_clash_mode(").count(),
+            code.matches(".select_outbound_on_probe_graph(").count(),
+        );
+        let expected = registry
+            .iter()
+            .find(|entry| entry.0 == path)
+            .map_or((0, 0, 0), |entry| (entry.1, entry.2, entry.3));
+        assert_eq!(counts, expected, "{path}：出口写入调用点与登记表不符");
+    }
+    let code_of = |rel: &str| {
+        files
+            .iter()
+            .find(|(path, _)| path == rel)
+            .map(|(_, code)| code.as_str())
+            .unwrap_or_else(|| panic!("{rel} 不在取材面"))
+    };
+    let lines_from =
+        |code: &str, at: usize, n: usize| code[at..].lines().take(n).collect::<String>();
+    // A write is fenced when the fence is entered in the same statement block just above it.
+    let fenced = |code: &str, call: &str| {
+        let at = code
+            .find(call)
+            .unwrap_or_else(|| panic!("锚点消失: {call}"));
+        code[..at]
+            .rfind(BEGIN)
+            .is_some_and(|begin| !code[begin..at].contains("fn ") && !code[begin..at].contains('}'))
+    };
+
+    let api = code_of("runtime/management_api.rs");
+    assert!(fenced(api, "client.set_clash_mode(mode)"));
+    assert!(fenced(api, "client\n                .select_outbound("));
+
+    let auto = code_of("runtime/proxy/auto_switch.rs");
+    for call in [
+        ".select_outbound_on_probe_graph(\"proxy-selector\", &candidate.tag",
+        ".select_outbound_on_probe_graph(\"proxy-selector\", &old_tag",
+    ] {
+        let at = auto
+            .find(call)
+            .unwrap_or_else(|| panic!("锚点消失: {call}"));
+        let begin = auto[..at]
+            .rfind(BEGIN)
+            .expect("变异锁：探测图上的 proxy-selector 写入未接栅栏");
+        assert!(
+            auto[begin..at].lines().count() <= 4,
+            "{call} 与栅栏之间夹了别的语句"
+        );
+    }
+    for (path, line) in [
+        ("runtime/proxy.rs", "probe-selector-"),
+        ("runtime/proxy/prerequisite.rs", "probe-selector-"),
+    ] {
+        let code = code_of(path);
+        let at = code.find(".select_outbound(").unwrap();
+        assert!(
+            lines_from(code, at, 1).contains(line),
+            "{path} 的写入不再只针对测速槽"
+        );
+    }
+    let proxy = code_of("runtime/proxy.rs");
+    let at = proxy.find(".select_outbound_on_probe_graph(").unwrap();
+    assert!(lines_from(proxy, at, 2).contains("probe-selector-"));
+
+    let runtime_config = code_of("runtime/proxy/runtime_config.rs");
+    let at = runtime_config.find("client.set_clash_mode(mode)").unwrap();
+    let begin = runtime_config[..at]
+        .rfind(BEGIN)
+        .expect("变异锁：事务 clash mode 写入未接栅栏");
+    assert!(runtime_config[begin..at].lines().count() <= 2);
+    let execute = method_body(
+        runtime_config,
+        "async fn execute_prepared_runtime_candidate(",
+    );
+    let begin = execute
+        .find("let egress_write = SELECTOR_WRITE_FENCE.begin().await;")
+        .expect("变异锁：运行时配置事务发布未接栅栏");
+    let apply = execute.find(".apply_runtime_config(").unwrap();
+    let settle = execute
+        .find("settle_runtime_operation_with_physical_verification(")
+        .unwrap();
+    let release = execute
+        .find("drop(egress_write);")
+        .expect("事务结算后释放栅栏");
+    assert!(begin < apply && apply < settle && settle < release);
+
+    // Trait-object writes: production implementations are exactly the fenced client and the
+    // generation wrapper that forwards to another implementation.
+    let impls: Vec<String> = files
+        .iter()
+        .flat_map(|(path, code)| {
+            code.lines()
+                .filter(|line| {
+                    line.contains("impl ManagementApi for")
+                        || line.contains("impl RuntimeSelectionApi for")
+                })
+                .map(move |line| format!("{path}: {}", line.trim()))
+        })
+        .collect();
+    assert_eq!(
+        impls,
+        [
+            "runtime/management_api.rs: impl ManagementApi for GrpcManagementApi {",
+            "runtime/proxy/hot_switch.rs: impl RuntimeSelectionApi for GrpcManagementApi {",
+            "runtime/proxy/hot_switch.rs: impl ManagementApi for GenerationManagementApi<'_> {",
+            "runtime/proxy/hot_switch.rs: impl ManagementApi for TestPutSink {",
+        ]
+    );
+    let hot = code_of("runtime/proxy/hot_switch.rs");
+    let sink = hot.find("impl ManagementApi for TestPutSink {").unwrap();
+    assert!(
+        hot[..sink]
+            .lines()
+            .rev()
+            .take(2)
+            .any(|line| line.trim() == "#[cfg(test)]"),
+        "TestPutSink 只能是测试桩"
+    );
+    // hot_switch.rs:2472 / :3021: both receivers come from the fenced production client.
+    assert!(hot.contains("let api = me.management_api().await;"));
+    let reconcile = hot.find(".reconcile_persisted_selector_with_api(").unwrap();
+    assert!(lines_from(hot, reconcile, 4).contains("&api,"));
+    let put = method_body(hot, "async fn put_outbound(");
+    assert!(
+        put.contains("self.management_api()")
+            && put.contains(".select_outbound(selector_tag, member_tag)")
+    );
+    assert!(code_of("runtime/proxy/management_api.rs")
+        .contains("pub(super) async fn management_api(&self) -> GrpcManagementApi {"));
 }
