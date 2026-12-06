@@ -23,9 +23,7 @@ const REGISTRY = 'registry+https://github.com/rust-lang/crates.io-index';
 const TARGETS = ['x86_64-unknown-linux-gnu', 'x86_64-pc-windows-msvc', 'aarch64-apple-darwin', 'x86_64-apple-darwin',
   'aarch64-linux-android', 'armv7-linux-androideabi', 'aarch64-apple-ios'];
 // crate -> version lines allowed side by side, and the upstream crate that still pins the older one.
-const ALLOWED = new Map(Object.entries({
-  syn: ['2', '3'],
-}));
+const ALLOWED = new Map(Object.entries({}));
 const PINS = 'vendor/reviewed-changes.sha256';
 const DROPPED = (path) => ['.cargo_vcs_info.json', 'Cargo.toml.orig', 'Cargo.lock'].includes(path) || path.startsWith('.github/');
 

@@ -252,7 +252,7 @@ export const PACKAGE_IMPACT_SCOPES = Object.freeze({
   'vendor/bindgen/': {
     kernel: false,
     platforms: ALL,
-    why: 'C 头文件绑定生成（改用 itertools 0.15、shlex 2），btls-sys 构建期用它生成链接进产物的绑定。',
+    why: 'C 头文件绑定生成（改用 itertools 0.15、shlex 2、syn 3），btls-sys 构建期用它生成链接进产物的绑定。',
   },
   'vendor/tauri-plugin-opener/': {
     kernel: false,
@@ -337,7 +337,7 @@ export const PACKAGE_IMPACT_SCOPES = Object.freeze({
   'vendor/tao/': {
     kernel: false,
     platforms: ALL,
-    why: '窗口与事件循环库的本地副本（Android 侧改用 jni 0.22，Windows 侧改用 windows 0.101），各平台都链接它。',
+    why: '窗口与事件循环库的本地副本（Linux 侧改用 dlopen2 0.9，Android 侧改用 jni 0.22，Windows 侧改用 windows 0.101），各平台都链接它。',
   },
   'vendor/wry/': {
     kernel: false,
@@ -387,7 +387,7 @@ export const PACKAGE_IMPACT_SCOPES = Object.freeze({
   'vendor/webview2-com-macros/': {
     kernel: false,
     platforms: ['windows'],
-    why: 'WebView2 回调处理类型的过程宏副本（适配 windows 0.101），只有 Windows 包用它。',
+    why: 'WebView2 回调处理类型的过程宏副本（适配 windows 0.101，改用 syn 3），只有 Windows 包用它。',
   },
   'vendor/tauri-winrt-notification/': {
     kernel: false,
@@ -403,6 +403,11 @@ export const PACKAGE_IMPACT_SCOPES = Object.freeze({
     kernel: false,
     platforms: ALL,
     why: 'parking_lot 的底层库（改用 windows-link 0.101），各平台都链接它。',
+  },
+  'vendor/derive_more-impl/': {
+    kernel: false,
+    platforms: ALL,
+    why: 'derive_more 的过程宏副本（改用 syn 3），经 selectors 各平台都用它生成代码。',
   },
   'vendor/serde_with/': {
     kernel: false,
@@ -453,6 +458,77 @@ export const PACKAGE_IMPACT_SCOPES = Object.freeze({
     android: false,
     why: 'zbus 的异步运行时本地副本（只改 Windows 段的 windows-sys 版本，只影响锁文件），只有 Linux 包链接它。',
   },
+  'vendor/jni-macros/': {
+    kernel: false,
+    platforms: NO_LEG,
+    why: 'jni 的过程宏副本（改用 syn 3），只有 Android 包用它。',
+  },
+  'vendor/jni-sys-macros/': {
+    kernel: false,
+    platforms: NO_LEG,
+    why: 'jni-sys 的过程宏副本（改用 syn 3），只有 Android 包用它。',
+  },
+  'vendor/num_enum_derive/': {
+    kernel: false,
+    platforms: NO_LEG,
+    why: 'num_enum 的过程宏副本（改用 syn 3），经 ndk 只有 Android 包用它。',
+  },
+  'vendor/openssl-macros/': {
+    kernel: false,
+    platforms: ALL,
+    why: 'btls 的过程宏副本（改用 syn 3），各平台都用它生成代码。',
+  },
+  'vendor/phf_macros/': {
+    kernel: false,
+    platforms: ALL,
+    why: 'phf 的过程宏副本（改用 syn 3），经 cssparser、tauri-utils 各平台都用它生成代码。',
+  },
+  'vendor/prost-derive/': {
+    kernel: false,
+    platforms: ALL,
+    why: 'prost 的过程宏副本（改用 syn 3），gRPC 消息类型都由它派生，各平台都用它。',
+  },
+  'vendor/serialize-to-javascript-impl/': {
+    kernel: false,
+    platforms: ALL,
+    why: 'Tauri 注入脚本模板的过程宏副本（改用 syn 3），各平台都用它生成代码。',
+  },
+  'vendor/tao-macros/': {
+    kernel: false,
+    platforms: ALL,
+    why: 'tao 的过程宏副本（改用 syn 3），各平台都编译它（只在 Android 代码里展开）。',
+  },
+  'vendor/tauri-codegen/': {
+    kernel: false,
+    platforms: ALL,
+    why: 'Tauri 上下文代码生成的副本（改用 syn 3），各平台的应用上下文与内嵌资源都由它生成。',
+  },
+  'vendor/tauri-macros/': {
+    kernel: false,
+    platforms: ALL,
+    why: 'Tauri 过程宏的副本（改用 syn 3），命令与上下文宏各平台都用它。',
+  },
+  'vendor/tracing-attributes/': {
+    kernel: false,
+    platforms: ALL,
+    why: 'tracing 的 #[instrument] 过程宏副本（改用 syn 3），经 zbus、h2 等各平台都用它。',
+  },
+  'vendor/typed-builder-macro/': {
+    kernel: false,
+    platforms: ALL,
+    why: 'typed-builder 的过程宏副本（改用 syn 3），经 wreq-util 各平台都用它。',
+  },
+  'vendor/windows-implement/': {
+    kernel: false,
+    platforms: ['windows'],
+    why: 'windows-rs 的 #[implement] 过程宏副本（改用 syn 3），只有 Windows 包用它。',
+  },
+  'vendor/windows-interface/': {
+    kernel: false,
+    platforms: ['windows'],
+    why: 'windows-rs 的 #[interface] 过程宏副本（改用 syn 3），只有 Windows 包用它。',
+  },
+
   'crates/ios-tailnet-policy/': {
     kernel: false,
     platforms: NO_LEG,
