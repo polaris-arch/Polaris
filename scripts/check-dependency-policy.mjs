@@ -2,7 +2,8 @@
 // Dependency policy gate. Default mode runs on every CI change:
 //  1. every shipped target compiles one version line per crate, except the pairs in ALLOWED that an
 //     upstream crate still forces; cargo may move an open range to another copy on any `cargo update`;
-//  2. every [patch.crates-io] entry is used (Cargo.lock has no [[patch.unused]]);
+//  2. every [patch.crates-io] entry is used (Cargo.lock has no [[patch.unused]]), and no tracked Rust source
+//     downcasts a COM object with cast_object / cast_object_ref (see checkComDowncasts);
 //  3. every vendor/<crate> copy equals its crates.io release (checksum from the crates.io index) apart
 //     from the dropped packaging files and the reviewed changes pinned by content in PINS, so a later edit
 //     to an already patched file fails until the pin is renewed with --pin;
@@ -10,7 +11,7 @@
 // --watch [--audit-lock <file>] runs weekly: lists vendored crates with a newer release in the same version line, and
 // writes a Cargo.lock copy in which vendored crates carry their registry source, because `cargo audit`
 // skips path packages.
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
@@ -82,6 +83,18 @@ function checkDuplicates(failures) {
   }
   const stale = [...ALLOWED.keys()].filter((name) => !seen.has(name));
   if (stale.length) console.log(`No longer duplicated, remove from ALLOWED: ${stale.join(', ')}`);
+}
+
+// windows-rs 0.101 makes #[implement] types Send + Sync; the patched webview2-com handler types only
+// meet that because they never leave the UI thread that created them (vendor/README.md, webview2-com
+// row). A downcast back to the Rust object hands safe code a ComObject it may move to, and drop on,
+// another thread, so no tracked Rust source may use one.
+function checkComDowncasts(failures) {
+  const grep = spawnSync('git', ['grep', '-nE', '\\bcast_object(_ref)?\\b', '--', '*.rs'], { cwd: ROOT, encoding: 'utf8' });
+  if (grep.status > 1) throw new Error(`git grep failed: ${grep.stderr}`);
+  for (const hit of grep.stdout.split('\n').filter(Boolean)) {
+    failures.push(`${hit.split(':').slice(0, 2).join(':')}: cast_object downcasts a COM object; the WebView2 handler types must not leave their UI thread`);
+  }
 }
 
 function checkUnusedPatches(failures) {
@@ -202,6 +215,7 @@ if (args[0] === '--pin') {
   const failures = [];
   checkDuplicates(failures);
   checkUnusedPatches(failures);
+  checkComDowncasts(failures);
   checkPins(await vendoredChanges(crates, failures), failures);
   if (failures.length) {
     console.error(`Dependency policy violations:\n${failures.join('\n')}`);
