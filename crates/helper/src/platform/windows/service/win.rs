@@ -285,7 +285,8 @@ fn clear_pipe_names(support: &std::path::Path) {
 type RegistrationStamp = Vec<(OsString, Option<(std::time::SystemTime, u64)>)>;
 
 /// 把专属管道对账到当前登记（[`logic::UserPipes`]）：管理员一条，加 `users\s<SID>` 中登记有效的各 SID。
-/// 登记读失败（缺失、内容不合法以外）时整轮保留现有管道，下次连接再试。停掉的管道连名字文件一起删。
+/// 登记逐条分类（[`logic::classify_registrations`]）：读不出的那条保留现有管道、本轮不完整，下次连接再试，
+/// 其余照常对账，管理员管道总在。停掉的管道连名字文件一起删。
 fn sync_user_pipes<T, P, N>(
     pipes: &mut logic::UserPipes<RegistrationStamp, Arc<AtomicBool>>,
     helper: &Arc<WinHelper<T, P, N>>,
@@ -294,7 +295,7 @@ fn sync_user_pipes<T, P, N>(
     P: crate::platform::windows::ops::ProcOps + 'static,
     N: crate::platform::windows::ops::NetTableOps + 'static,
 {
-    use polaris_helper_proto::{core_protocol::CallerIdentity, user_endpoint};
+    use polaris_helper_proto::user_endpoint;
     let support = std::path::Path::new(helper.support_dir());
     let users = support.join("users");
     let entries = || std::fs::read_dir(&users).into_iter().flatten().flatten();
@@ -309,49 +310,16 @@ fn sync_user_pipes<T, P, N>(
     pipes.sync(
         stamp,
         || {
-            // The administrators' pipe never depends on reading the registrations; one unreadable
-            // registration only leaves that owner's pipe as it is.
-            let mut found = logic::Registrations {
-                owners: vec![user_endpoint::WINDOWS_ADMIN.to_owned()],
-                ..Default::default()
-            };
-            let entries = match std::fs::read_dir(&users) {
-                Ok(entries) => entries,
-                Err(error) if error.kind() == std::io::ErrorKind::NotFound => return found,
-                Err(error) => {
-                    found.partial = true;
-                    found.error = Some(error);
-                    return found;
-                }
-            };
-            for entry in entries {
-                let name = match entry {
-                    Ok(entry) => entry.file_name(),
-                    Err(error) => {
-                        found.partial = true;
-                        found.error.get_or_insert(error);
-                        continue;
-                    }
-                };
-                let Some(caller @ CallerIdentity::Windows(_)) =
-                    name.to_str().and_then(crate::user_control::parse_identity)
-                else {
-                    continue;
-                };
-                let registered = crate::user_control::registered(support, &caller);
-                let CallerIdentity::Windows(sid) = caller else {
-                    continue;
-                };
-                match registered {
-                    Ok(true) => found.owners.push(sid),
-                    Ok(false) => {}
-                    Err(error) => {
-                        found.unknown.push(sid);
-                        found.error.get_or_insert(error);
-                    }
-                }
-            }
-            found
+            let listing = std::fs::read_dir(&users).map(|entries| {
+                entries
+                    .map(|entry| {
+                        entry.map(|entry| entry.file_name().to_string_lossy().into_owned())
+                    })
+                    .collect()
+            });
+            logic::classify_registrations(listing, |caller| {
+                crate::user_control::registered(support, caller)
+            })
         },
         |owner| open_user_pipe(helper, owner),
         |owner, stop| {

@@ -450,6 +450,58 @@ pub struct Registrations {
     pub error: Option<std::io::Error>,
 }
 
+/// 把 `users\` 目录的读取结果分类成 [`Registrations`]（`listing` 是目录项名）：管理员总在 `owners`；
+/// 目录不存在 = 无登记；目录或某个目录项读不出 = `partial`；某条登记读不出（`registered` 报错）= 该 SID
+/// 进 `unknown`；Windows 以外的身份与无法解析的名字跳过。
+pub fn classify_registrations(
+    listing: std::io::Result<Vec<std::io::Result<String>>>,
+    mut registered: impl FnMut(
+        &polaris_helper_proto::core_protocol::CallerIdentity,
+    ) -> std::io::Result<bool>,
+) -> Registrations {
+    use polaris_helper_proto::core_protocol::CallerIdentity;
+    let mut found = Registrations {
+        owners: vec![polaris_helper_proto::user_endpoint::WINDOWS_ADMIN.to_owned()],
+        ..Default::default()
+    };
+    let entries = match listing {
+        Ok(entries) => entries,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return found,
+        Err(error) => {
+            found.partial = true;
+            found.error = Some(error);
+            return found;
+        }
+    };
+    for entry in entries {
+        let name = match entry {
+            Ok(name) => name,
+            Err(error) => {
+                found.partial = true;
+                found.error.get_or_insert(error);
+                continue;
+            }
+        };
+        let Some(caller @ CallerIdentity::Windows(_)) = crate::user_control::parse_identity(&name)
+        else {
+            continue;
+        };
+        let registered = registered(&caller);
+        let CallerIdentity::Windows(sid) = caller else {
+            continue;
+        };
+        match registered {
+            Ok(true) => found.owners.push(sid),
+            Ok(false) => {}
+            Err(error) => {
+                found.unknown.push(sid);
+                found.error.get_or_insert(error);
+            }
+        }
+    }
+    found
+}
+
 impl<S: PartialEq, H> UserPipes<S, H> {
     /// `stamp` 已对过账就直接返回；否则按 `registered()` 增删：已不在登记里的交 `stop`，缺的交 `open`。
     /// 读不出来的属主（[`Registrations::unknown`]）保持原样，列表没读全（[`Registrations::partial`]）
@@ -545,7 +597,8 @@ pub fn next_instance<H>(
 
 /// 专属管道的服务循环外壳：`serve` 在名字上服务，名字被占（[`NextInstance::Taken`]）时返回 `true`，
 /// 停止时返回 `false`；被占就用 `reopen`（新随机名建首实例并发布，见 [`open_fresh_pipe`]）换名接着服务。
-/// 换名失败每次先 `backoff` 再试，直到成功或 `stopped()`。名字文件因此只会指向本服务建成并核验过的管道。
+/// 换名失败每次先 `backoff` 再试，直到成功或 `stopped()`。名字文件只会写入本服务建成并核验过的管道名；
+/// 换名完成之前它仍是被占的旧名，此时由客户端的服务端核验兜底，token 不会发出。
 pub fn keep_private_pipe<H>(
     mut name: String,
     mut instance: H,

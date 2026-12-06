@@ -896,10 +896,11 @@ fn one_unreadable_registration_does_not_hold_back_the_others() {
         ),
         ["open S-1", "open S-2"]
     );
-    // S-1 unreadable, S-2 removed, S-3 added: S-1 is kept, the others are reconciled.
+    // S-1 unreadable, S-2 removed, S-3 added: S-1 is kept, the others are reconciled. S-4 is
+    // unreadable and has no pipe yet: it is not opened until it can be read.
     let unreadable = || Registrations {
         owners: owners(&["admin", "S-3"]),
-        unknown: owners(&["S-1"]),
+        unknown: owners(&["S-1", "S-4"]),
         error: Some(std::io::ErrorKind::PermissionDenied.into()),
         ..Default::default()
     };
@@ -917,6 +918,46 @@ fn one_unreadable_registration_does_not_hold_back_the_others() {
         ),
         ["stop S-1"]
     );
+}
+
+#[test]
+fn registrations_are_classified_one_by_one() {
+    use polaris_helper_proto::core_protocol::CallerIdentity;
+    use std::io::{Error, ErrorKind};
+    const ADMIN: &str = polaris_helper_proto::user_endpoint::WINDOWS_ADMIN;
+    let sid = |n: u32| format!("S-1-5-21-1-2-3-{n}");
+    let never = |_: &CallerIdentity| -> std::io::Result<bool> { unreachable!() };
+    // No users directory: no registrations, a complete pass.
+    let found = classify_registrations(Err(ErrorKind::NotFound.into()), never);
+    assert_eq!(found.owners, [ADMIN]);
+    assert!(!found.partial && found.error.is_none() && found.unknown.is_empty());
+    // An unreadable users directory: the administrators' pipe is still wanted, nothing is stopped.
+    let found = classify_registrations(Err(ErrorKind::PermissionDenied.into()), never);
+    assert_eq!(found.owners, [ADMIN]);
+    assert!(found.partial && found.error.is_some());
+    // Entry by entry: registered, unreadable, not registered, a Unix identity, a foreign name and an
+    // unreadable directory entry.
+    let found = classify_registrations(
+        Ok(vec![
+            Ok(format!("s{}", sid(1001))),
+            Ok(format!("s{}", sid(1002))),
+            Ok(format!("s{}", sid(1003))),
+            Ok("u1000".into()),
+            Ok("desktop.ini".into()),
+            Err(Error::from(ErrorKind::Other)),
+        ]),
+        |caller| match caller {
+            CallerIdentity::Windows(s) if *s == sid(1001) => Ok(true),
+            CallerIdentity::Windows(s) if *s == sid(1002) => {
+                Err(ErrorKind::PermissionDenied.into())
+            }
+            CallerIdentity::Windows(_) => Ok(false),
+            CallerIdentity::Unix(_) => unreachable!("Unix identities are skipped"),
+        },
+    );
+    assert_eq!(found.owners, [ADMIN.to_owned(), sid(1001)]);
+    assert_eq!(found.unknown, [sid(1002)]);
+    assert!(found.partial && found.error.is_some());
 }
 
 #[test]
