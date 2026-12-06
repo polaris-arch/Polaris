@@ -177,6 +177,15 @@ fn every_forced_fetch_is_revocable_and_rechecked_before_commit() {
         .expect("变异锁：预览结果不复核 token");
     let answer = preview.find("Ok(ApiResponse::ok(result))").unwrap();
     assert!(revoke < still && still < answer);
+
+    // R1-b: the policy is re-read at the commit point, so forcing it mid-fetch also rejects.
+    let admits = "forced_policy_admits(cfg, egress_held)";
+    assert!(
+        refresh[edit..].contains(admits),
+        "变异锁：对账提交不复读策略"
+    );
+    assert!(fn_body("fn refresh_not_modified_metadata(").contains(admits));
+    assert!(preview[..answer].contains("refresh_egress_holds(forced_proxy || forced_now,"));
 }
 
 #[test]

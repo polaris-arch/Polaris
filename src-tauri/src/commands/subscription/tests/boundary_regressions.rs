@@ -413,6 +413,7 @@ fn not_modified_metadata_persists_before_one_signal_without_node_or_selection_ch
         "sub",
         &identity,
         &owner.token(),
+        false,
         Some("new"),
         Some("date"),
         || {
@@ -443,6 +444,7 @@ fn not_modified_metadata_failure_missing_edit_and_supersession_publish_nothing()
         "url_changed",
         "superseded",
         "cancelled",
+        "forced_mid_fetch",
     ] {
         let dir = crate::test_support::TestDir::new("subscription-metadata-reject-");
         let config = crate::runtime::config::ConfigManager::new(dir.clone());
@@ -470,6 +472,12 @@ fn not_modified_metadata_failure_missing_edit_and_supersession_publish_nothing()
                 config.save_full(&value).unwrap();
             }
             "superseded" => replacement = Some(admission.supersede("sub")),
+            // R1-b: a fetch without a held egress witness is not published once forced.
+            "forced_mid_fetch" => {
+                let mut value = snapshot.clone();
+                value["subscriptionProxyPolicy"] = json!("proxy");
+                config.save_full(&value).unwrap();
+            }
             "cancelled" => drop(owner),
             _ => unreachable!(),
         }
@@ -481,6 +489,7 @@ fn not_modified_metadata_failure_missing_edit_and_supersession_publish_nothing()
                 "sub",
                 &identity,
                 &token,
+                false,
                 Some("new"),
                 None,
                 || signals.set(signals.get() + 1)

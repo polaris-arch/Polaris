@@ -809,7 +809,7 @@ async fn fetch_unless_egress_revoked<T>(
     }
 }
 
-/// A refresh that started under the forced policy commits only through an unchanged egress;
+/// A fetch forced at its start or at its commit is answered only through an unchanged egress;
 /// `follow` keeps its direct fallback and is not rechecked.
 fn refresh_egress_holds<T>(
     forced_at_start: bool,
@@ -817,6 +817,15 @@ fn refresh_egress_holds<T>(
     still: impl FnOnce(&T) -> bool,
 ) -> bool {
     !forced_at_start || egress.is_some_and(still)
+}
+
+/// The policy as of the commit: under `proxy`, only a fetch through a witnessed egress that still
+/// holds may be published, even if the fetch started under `follow` or `direct`.
+fn forced_policy_admits(cfg: &Value, egress_held: bool) -> Result<(), String> {
+    if proxy_policy_is_forced(cfg) && !egress_held {
+        return Err(FORCED_PROXY_UNAVAILABLE.to_owned());
+    }
+    Ok(())
 }
 
 const FORCED_PROXY_UNAVAILABLE: &str =
@@ -1135,9 +1144,11 @@ async fn perform_subscription_update_inner(
     };
 
     // Both commit branches below publish this fetch; a forced one must still own its egress.
-    if !refresh_egress_holds(forced_at_start, egress.as_ref(), |egress| {
-        state.proxy().subscription_egress_still(egress)
-    }) {
+    // They re-read the policy, so turning it to forced mid-fetch also needs that witness.
+    let egress_held = egress
+        .as_ref()
+        .is_some_and(|egress| state.proxy().subscription_egress_still(egress));
+    if forced_at_start && !egress_held {
         log::warn!("订阅 {subscription_id} 更新中止：拉取后代理出口复核未通过，强制经代理下不提交");
         return update_failure(FORCED_PROXY_UNAVAILABLE);
     }
@@ -1151,6 +1162,7 @@ async fn perform_subscription_update_inner(
             subscription_id,
             &fetch_identity,
             &owner.token(),
+            egress_held,
             outcome.etag.as_deref(),
             outcome.last_modified.as_deref(),
             || super::config::emit_config_changed_signal(app),
@@ -1190,6 +1202,9 @@ async fn perform_subscription_update_inner(
             return Decision::Skip(Err("subscription refresh superseded".to_owned()));
         }
         if let Err(error) = fetch_identity.check_current(cfg, subscription_id) {
+            return Decision::Skip(Err(error));
+        }
+        if let Err(error) = forced_policy_admits(cfg, egress_held) {
             return Decision::Skip(Err(error));
         }
         let old_selected = cfg
@@ -1413,6 +1428,7 @@ fn refresh_not_modified_metadata(
     subscription_id: &str,
     fetch_identity: &SubscriptionFetchIdentity,
     token: &crate::runtime::subscription_refresh::SubscriptionRefreshToken,
+    egress_held: bool,
     etag: Option<&str>,
     last_modified: Option<&str>,
     signal: impl FnOnce(),
@@ -1422,6 +1438,9 @@ fn refresh_not_modified_metadata(
             return Decision::Skip(Err("subscription refresh superseded".to_owned()));
         }
         if let Err(error) = fetch_identity.check_current(cfg, subscription_id) {
+            return Decision::Skip(Err(error));
+        }
+        if let Err(error) = forced_policy_admits(cfg, egress_held) {
             return Decision::Skip(Err(error));
         }
         let Some(s) = find_subscription_mut(cfg, subscription_id) else {
@@ -2203,7 +2222,12 @@ pub async fn subscription_preview(
     let Some(result) = fetch_unless_egress_revoked(forced_egress, None, preview).await else {
         return forced_unavailable();
     };
-    if !refresh_egress_holds(forced_proxy, egress.as_ref(), |egress| {
+    // Re-read the policy: a preview that started under `follow` is withheld once it is forced.
+    let forced_now = state
+        .config()
+        .load_full()
+        .map_or(true, |latest| proxy_policy_is_forced(&latest));
+    if !refresh_egress_holds(forced_proxy || forced_now, egress.as_ref(), |egress| {
         state.proxy().subscription_egress_still(egress)
     }) {
         return forced_unavailable();
