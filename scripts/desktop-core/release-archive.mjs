@@ -86,6 +86,8 @@ export async function extractNativeArchive(archive, destination, record, root, t
       if (event.type === 'entry') {
         const { entry } = event;
         demand(!entry.ignore, 'link/special archive entry');
+        // node-tar only turns GNU.sparse.* regular files into SparseFile; GNU tar also renames directories.
+        demand(!entry.header.sparse, 'link/special/entry limit');
         const directory = entry.type === 'Directory';
         demand(++entries <= 2048 && (directory || ['File', 'OldFile', 'ContiguousFile'].includes(entry.type)),
           'link/special/entry limit');

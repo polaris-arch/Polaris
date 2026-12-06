@@ -1494,6 +1494,9 @@ test('native archive byte, namespace, permission and type admission precedes all
     await check([core], 'tar', { changeBytes: () => gzipSync(Buffer.concat([rawTarEntry({ name: 'PaxHeader', type: 'x' },
       paxRecords({ 'GNU.sparse.major': 1, 'GNU.sparse.minor': 0, 'GNU.sparse.name': core.name, 'GNU.sparse.realsize': 5 })),
     rawTarEntry({ name: core.name, mode: 0o755 }, 'inert'), Buffer.alloc(1024)])), error: /link\/special/ });
+    await check([core], 'tar', { changeBytes: () => gzipSync(Buffer.concat([rawTarEntry({ name: 'PaxHeader', type: 'x' },
+      paxRecords({ 'GNU.sparse.name': 'other-root/' })), rawTarEntry({ name: root + '/', type: '5', mode: 0o755 }),
+    rawTarEntry({ name: core.name, mode: 0o755 }, 'inert'), Buffer.alloc(1024)])), error: /link\/special/ });
     const zip64 = (bytes, count, sentinels) => {
       const end = bytes.length - 22, record = Buffer.alloc(76), ending = Buffer.from(bytes.subarray(end));
       record.writeUInt32LE(0x06064b50); record.writeBigUInt64LE(44n, 4);
