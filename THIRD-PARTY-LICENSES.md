@@ -296,7 +296,7 @@ vendor 进仓、随产物分发、但不由包管理器管理的第三方资产�
 | pxfm | 0.1.30 | Rust | BSD-3-Clause OR Apache-2.0 |
 | quick-xml | 0.42.0 | Rust | MIT |
 | quote | 1.0.47 | Rust | MIT OR Apache-2.0 |
-| r-efi | 6.0.0 | Rust | MIT OR Apache-2.0 OR LGPL-2.1-or-later |
+| r-efi | 7.2.0 | Rust | MIT OR Apache-2.0 OR LGPL-2.1-or-later |
 | rand | 0.10.4 | Rust | MIT OR Apache-2.0 |
 | rand_core | 0.10.1 | Rust | MIT OR Apache-2.0 |
 | raw-window-handle | 0.6.2 | Rust | MIT OR Apache-2.0 OR Zlib |
@@ -546,7 +546,7 @@ vendor 进仓、随产物分发、但不由包管理器管理的第三方资产�
 - objc2-uniform-type-identifiers 0.3.2 — Zlib OR Apache-2.0 OR MIT
 - objc2-user-notifications 0.3.2 — Zlib OR Apache-2.0 OR MIT
 - objc2-web-kit 0.3.2 — Zlib OR Apache-2.0 OR MIT
-- r-efi 6.0.0 — MIT OR Apache-2.0 OR LGPL-2.1-or-later
+- r-efi 7.2.0 — MIT OR Apache-2.0 OR LGPL-2.1-or-later
 - rustls-platform-verifier-android 0.2.0 — MIT OR Apache-2.0
 - selectors 0.41.0 — MPL-2.0
 - tonic-prost 0.14.9 — MIT

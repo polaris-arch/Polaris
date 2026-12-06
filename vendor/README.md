@@ -51,6 +51,7 @@
 | zbus@6.6.0、zruntime@0.2.4 | windows-sys 0.61 改 0.101（只在 Windows 段，发行目标的 Windows 图不编译这段依赖，只为锁文件里不留 windows-sys 0.61；用独立小工程 `cargo xwin check --target x86_64-pc-windows-msvc` 编译过），代码不用改 | z-galaxy/zbus#2188（未合并，两者同仓） | 两者之后首个依赖 windows-sys 0.101 的版本 |
 | redox_users@0.5.3 | libredox 0.1 改 0.2（发行目标都不编译它，只为锁文件里不留 libredox 0.1），代码不用改，用 `x86_64-unknown-redox` 编译过 | 未查（上游在 gitlab.redox-os.org） | 0.5.3 之后首个依赖 libredox 0.2 的版本 |
 | reqwest@0.13.5 | wasm 段的 wasm-streams 0.5 改 0.7，代码不用改；发行目标都不编译这段，用 `wasm32-unknown-unknown` 编译过 | seanmonstar/reqwest#3103（未合并） | 0.13.5 之后首个依赖 wasm-streams 0.7 的版本 |
+| getrandom@0.4.3 | UEFI 段（`getrandom_backend="efi_rng"`）的 r-efi 6 改 7，源码与 crates.io 版逐字相同；发行目标都不编译这段，只为锁文件里不留 r-efi 6，用 `x86_64-unknown-uefi` 编译过（efi_rng 后端用到不稳定特性，检查时需 `RUSTC_BOOTSTRAP=1`）；`Cargo.toml` 在 `[lints.rust]` 放行它在 Linux 上自带的 deprecated 警告（`src/backends/use_file.rs` 的 `libc::INT_MAX`） | rust-random/getrandom#869（2026-10-26 已合并，未发布） | 0.4.3 之后首个依赖 r-efi 7 的版本 |
 
 tauri-plugin 的构建辅助会把插件的 `permissions/schemas/schema.json` 写回插件源码目录（内容不变则不写），所以插件副本里的这份文件要与本仓 tauri-utils 生成的格式一致，和别的改动一样登记；registry 里的插件也会被就地重写，不影响编译结果。
 

@@ -414,6 +414,11 @@ export const PACKAGE_IMPACT_SCOPES = Object.freeze({
     platforms: ALL,
     why: 'reqwest 本地副本（只改 wasm 段的 wasm-streams 0.5 改 0.7，发行目标不编译那段，只影响锁文件），各平台都链接它。',
   },
+  'vendor/getrandom/': {
+    kernel: false,
+    platforms: ALL,
+    why: 'getrandom 本地副本（只改 UEFI 段的 r-efi 6 改 7，发行目标不编译那段，源码与官方相同），ring、tauri、helper-client 的随机数来源，各平台都链接它。',
+  },
   'vendor/rustix/': {
     kernel: false,
     platforms: Object.freeze(['linux', 'macos-arm64', 'macos-x64']),

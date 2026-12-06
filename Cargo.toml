@@ -108,6 +108,7 @@ zbus = { path = "vendor/zbus" }
 zruntime = { path = "vendor/zruntime" }
 redox_users = { path = "vendor/redox_users" }
 reqwest = { path = "vendor/reqwest" }
+getrandom = { path = "vendor/getrandom" }
 tauri-winrt-notification = { path = "vendor/tauri-winrt-notification" }
 gethostname = { path = "vendor/gethostname" }
 parking_lot_core = { path = "vendor/parking_lot_core" }
