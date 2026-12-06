@@ -124,3 +124,4 @@ serialize-to-javascript-impl = { path = "vendor/serialize-to-javascript-impl" }
 tao-macros = { path = "vendor/tao-macros" }
 tauri-codegen = { path = "vendor/tauri-codegen" }
 tauri-macros = { path = "vendor/tauri-macros" }
+tracing-attributes = { path = "vendor/tracing-attributes" }
