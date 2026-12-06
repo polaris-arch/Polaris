@@ -342,7 +342,7 @@ export const PACKAGE_IMPACT_SCOPES = Object.freeze({
   'vendor/wry/': {
     kernel: false,
     platforms: ALL,
-    why: 'WebView 库的本地副本（Android 侧改用 jni 0.22），各平台都链接它。',
+    why: 'WebView 库的本地副本（Android 侧改用 jni 0.22，Windows 侧改用 windows 0.101），各平台都链接它。',
   },
   'vendor/tauri-runtime/': {
     kernel: false,

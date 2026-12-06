@@ -79,8 +79,10 @@ impl DragDropController {
 
   #[inline]
   fn inject_in_hwnd(&mut self, hwnd: HWND) -> bool {
+    // SAFETY: the target is only published to OLE through `RegisterDragDrop` on this thread and
+    // kept in `drop_targets`, which never leaves this thread.
     let drag_drop_target: IDropTarget =
-      DragDropTarget::new(hwnd, Rc::downgrade(&self.handler)).into();
+      unsafe { DragDropTarget::new(hwnd, Rc::downgrade(&self.handler)) }.into();
     if unsafe { RevokeDragDrop(hwnd) } != Err(DRAGDROP_E_INVALIDHWND.into())
       && unsafe { RegisterDragDrop(hwnd, &drag_drop_target) }.is_ok()
     {
@@ -115,8 +117,8 @@ enum FileDropSource {
   ShellItemArray,
 }
 
-#[implement(IDropTarget)]
-pub struct DragDropTarget {
+#[implement(IDropTarget, Agile = false)]
+pub(super) struct DragDropTarget {
   hwnd: HWND,
   // Held as a `Weak` on purpose: `RevokeDragDrop` can fail (e.g. with
   // `DRAGDROP_E_NOTREGISTERED` on `Chrome_WidgetWin_1`), in which case this target stays
@@ -126,8 +128,19 @@ pub struct DragDropTarget {
   enter_is_valid: UnsafeCell<bool>, /* If the currently hovered item is not valid there must not be any `HoveredFileCancelled` emitted */
 }
 
+// Published only as a non-agile IDropTarget. OLE calls, retains and releases it on the thread
+// that registered it; the Rust implementation is never transferred.
+unsafe impl Send for DragDropTarget {}
+unsafe impl Sync for DragDropTarget {}
+
 impl DragDropTarget {
-  pub fn new(hwnd: HWND, listener: Weak<dyn Fn(DragDropEvent) -> bool>) -> DragDropTarget {
+  /// # Safety
+  /// The caller must confine the implementation to the window's thread, including final release.
+  /// Do not transfer or share it through an implementation downcast.
+  pub(super) unsafe fn new(
+    hwnd: HWND,
+    listener: Weak<dyn Fn(DragDropEvent) -> bool>,
+  ) -> DragDropTarget {
     Self {
       hwnd,
       listener,

@@ -306,7 +306,7 @@ version = "1"
 version = "0.39"
 
 [target.'cfg(target_os = "windows")'.dependencies.windows]
-version = "0.62"
+version = "0.101"
 features = [
     "Win32_Foundation",
     "Win32_Graphics_Gdi",
@@ -325,10 +325,10 @@ features = [
 ]
 
 [target.'cfg(target_os = "windows")'.dependencies.windows-core]
-version = "0.62"
+version = "0.101"
 
 [target.'cfg(target_os = "windows")'.dependencies.windows-version]
-version = "0.1"
+version = "0.101"
 
 [target.'cfg(target_vendor = "apple")'.dependencies.block2]
 version = "0.6"
