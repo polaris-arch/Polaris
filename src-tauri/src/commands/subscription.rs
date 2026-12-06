@@ -1441,6 +1441,7 @@ fn publish_subscription_metadata(
 }
 
 /// The real 304 transaction, shared with tests; no signal on failed/skipped persistence.
+#[allow(clippy::too_many_arguments)]
 fn refresh_not_modified_metadata(
     config: &crate::runtime::config::ConfigManager,
     subscription_id: &str,
