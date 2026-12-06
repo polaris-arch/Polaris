@@ -17,3 +17,4 @@
 | soup3-sys@0.9.0 | system-deps 7 改 9（构建期），代码不用改 | 未见 | 0.9.0 之后首个依赖 system-deps 9 的版本 |
 | tonic@0.14.9 | base64 0.22 改 0.23，代码不用改 | 未见 | 0.14.9 之后首个依赖 base64 0.23 的版本 |
 | tonic-build@0.14.9、tonic-prost-build@0.14.9 | prettyplease 0.2 改 0.3；prettyplease 0.3 吃 syn 3 的语法树，所以 syn 2 一并改 3 | grpc/grpc-rust#2908（未合并） | 两者 0.14.9 之后首个依赖 prettyplease 0.3 的版本 |
+| swift-rs@1.0.9 | base64 0.21 改 0.23（只在 iOS 构建期用），代码不用改 | Brendonovich/swift-rs#72（去掉 base64，未合并） | 1.0.9 之后首个依赖 base64 0.23 或去掉 base64 的版本 |

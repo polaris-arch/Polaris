@@ -199,11 +199,6 @@ export const PACKAGE_IMPACT_SCOPES = Object.freeze({
     platforms: ALL,
     why: '上游单实例插件的本地副本（改用 zbus 6），三个桌面平台都链接它。',
   },
-  'vendor/swift-rs/': {
-    kernel: false,
-    platforms: MACOS,
-    why: 'Swift 构建桥接仅用于 Apple 平台；移除旧路径依赖也要验证 macOS 打包，iOS 由 Apple 构建门覆盖。',
-  },
   'vendor/os_info/': {
     kernel: false,
     platforms: ALL,
@@ -517,6 +512,8 @@ const APP_LOGIC = (what) =>
  * value 是理由。在这里 = 「有人看过、判过」，不是「没人管过」。
  */
 export const NO_PACKAGE_IMPACT_SCOPES = Object.freeze({
+  'vendor/swift-rs/':
+    'swift-rs 本地副本（改用 base64 0.23），只在 iOS 构建期经 Tauri 使用，桌面与 Android 包不含它；Apple 构建门另验。',
   'vendor/README.md': '本地补丁 crate 的清单与删除条件，只是说明，不进任何产物。',
   'crates/tauri-plugin-polaris-ios/':
     'iOS 原生 VPN/viewport bridge；runtime 依赖及 Swift 构建均限 target_os=ios。当前桌面/Android包不链接它，'
