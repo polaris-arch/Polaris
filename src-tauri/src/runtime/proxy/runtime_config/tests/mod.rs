@@ -6489,6 +6489,7 @@ fn egress_facts<'a>(
         port: 18_080,
         login_fallback_engaged: false,
         reconcile_required: false,
+        selector_calibrated: true,
         graph_published: true,
         observed_active: paired_capabilities().active,
         selector_epoch: Some(5),
@@ -6503,7 +6504,7 @@ fn subscription_egress_requires_every_running_fact_to_prove_a_proxy() {
     let node = egress_config("s1");
     assert!(subscription_egress_from(egress_facts(&node, &node)).is_some());
 
-    let unproven: [(&str, EgressFactsEdit); 7] = [
+    let unproven: [(&str, EgressFactsEdit); 8] = [
         ("core stopped", |f| f.running = false),
         ("no subscription port", |f| f.port = 0),
         ("login fallback engaged (W3)", |f| {
@@ -6511,6 +6512,9 @@ fn subscription_egress_requires_every_running_fact_to_prove_a_proxy() {
         }),
         ("selector out of sync with intent", |f| {
             f.reconcile_required = true
+        }),
+        ("selector not read back this generation (F5-1)", |f| {
+            f.selector_calibrated = false
         }),
         ("runtime graph unpublished (W7)", |f| {
             f.graph_published = false

@@ -691,6 +691,8 @@ pub(super) struct SubscriptionEgressFacts<'a> {
     pub(super) port: u16,
     pub(super) login_fallback_engaged: bool,
     pub(super) reconcile_required: bool,
+    /// This generation's `proxy-selector` was written to App's selection and read back.
+    pub(super) selector_calibrated: bool,
     /// The last runtime graph is published and its baseline belongs to `generation`.
     pub(super) graph_published: bool,
     pub(super) observed_active: Option<daemon::RuntimeIdentity>,
@@ -715,6 +717,7 @@ pub(super) fn subscription_egress_from(
         && facts.port != 0
         && !facts.login_fallback_engaged
         && !facts.reconcile_required
+        && facts.selector_calibrated
         && facts.graph_published
         && route_pins_selector
         && subscription_update_route_uses_proxy(current);
@@ -779,6 +782,7 @@ impl ProxyRuntime {
             port: status.subscription_update_in_port,
             login_fallback_engaged: self.login_fallback_engaged(),
             reconcile_required: self.selector_reconcile.is_required(),
+            selector_calibrated: self.selector_reconcile.is_calibrated(generation),
             graph_published: baseline_active.is_some()
                 && self.exit_ip_graph_is_published(generation),
             observed_active: baseline_active.flatten(),

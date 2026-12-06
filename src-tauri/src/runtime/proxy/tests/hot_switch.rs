@@ -6923,6 +6923,40 @@ async fn reassert_outcome_reports_unresolved_tag_without_putting() {
     );
 }
 
+/// F5-1：只有 `proxy-selector` 的 PUT 读回与写入一致，本代内核才算已校正；校正失败、读回不符、
+/// 读不到或换了新一代内核，都保持未校正，强制经代理的订阅拉取因此拿不到见证。
+#[tokio::test]
+async fn reassert_calibrates_the_generation_only_after_readback_matches() {
+    let cfg: UserConfig = serde_json::from_value(reassert_config("node-a")).unwrap();
+    let only_b = BTreeMap::from([("node-b".to_string(), "B".to_string())]);
+    for (tags, readback, calibrated) in [
+        (ab_tags(), Some("A"), true),
+        (ab_tags(), Some("B"), false),
+        (ab_tags(), None, false),
+        (only_b, Some("A"), false),
+    ] {
+        let (rt, _dir, sink, _events) =
+            reassert_runtime_watching_errors(&reassert_config("node-a"), tags, BTreeMap::new());
+        *sink.groups.lock().unwrap() =
+            readback.map(|selected| vec![group(PROXY_SELECTOR_TAG, selected)]);
+        let my_gen = rt.gate.generation();
+        assert!(!rt.selector_reconcile.is_calibrated(my_gen));
+        rt.reassert_selector_selection(&cfg, my_gen).await;
+        assert_eq!(
+            rt.selector_reconcile.is_calibrated(my_gen),
+            calibrated,
+            "readback {readback:?}"
+        );
+        if calibrated {
+            let next = rt.bump_generation();
+            assert!(
+                !rt.selector_reconcile.is_calibrated(next),
+                "a new core replays its selector cache again"
+            );
+        }
+    }
+}
+
 /// **接线门**：阶段 2 尝试过的 rule-sel 意图必须原样带回终局 —— 否则读回来也没东西可对账。
 ///
 /// **变异锁**：把 `reassert_rule_selectors` 的 `intents.extend(...)` 改回丢弃返回值 → 转红。

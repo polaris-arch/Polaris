@@ -93,6 +93,9 @@ pub(super) struct SelectorReconcileOwner {
     intent_claim: Mutex<()>,
     automatic_selection: Mutex<Option<AutomaticSelection>>,
     required: AtomicBool,
+    /// One past the last core generation whose `proxy-selector` App wrote and read back. Core
+    /// replays the cached choice at start, so a new generation is uncalibrated until then.
+    calibrated_generation: AtomicU64,
     worker: Mutex<WorkerState>,
     wake: Notify,
 }
@@ -151,6 +154,15 @@ impl SelectorReconcileOwner {
 
     pub(super) fn clear_required(&self) {
         self.required.store(false, Ordering::SeqCst);
+    }
+
+    pub(super) fn mark_calibrated(&self, generation: u64) {
+        self.calibrated_generation
+            .fetch_max(generation.wrapping_add(1), Ordering::SeqCst);
+    }
+
+    pub(super) fn is_calibrated(&self, generation: u64) -> bool {
+        self.calibrated_generation.load(Ordering::SeqCst) == generation.wrapping_add(1)
     }
 
     /// 登记最新请求；返回 `true` 表示调用方取得 worker 启动权。

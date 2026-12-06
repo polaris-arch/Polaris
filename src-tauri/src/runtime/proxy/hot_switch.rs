@@ -3338,9 +3338,26 @@ impl ProxyRuntime {
                 rule_intents: Vec::new(),
             };
         };
+        if let Stage1Outcome::Applied { member_tag } = &stage1 {
+            self.confirm_selector_calibrated(member_tag, my_gen).await;
+        }
         ReassertOutcome {
             stage1,
             rule_intents,
+        }
+    }
+
+    /// Core replays the cached `proxy-selector` choice at start, so App's record proves the
+    /// subscription egress only once this generation's PUT reads back. Runs under `switch_serial`:
+    /// no App write lands between the PUT and the readback, and later writes are App-tracked.
+    async fn confirm_selector_calibrated(&self, member_tag: &str, my_gen: u64) {
+        let confirmed = self.read_selector_groups().await.is_some_and(|groups| {
+            groups
+                .iter()
+                .any(|group| group.tag == PROXY_SELECTOR_TAG && group.selected == member_tag)
+        });
+        if confirmed {
+            self.selector_reconcile.mark_calibrated(my_gen);
         }
     }
 
