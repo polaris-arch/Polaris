@@ -320,13 +320,14 @@ impl MainPipe<'_, '_> {
         )?;
 
         if let Some(on_webview_created) = on_webview_created {
-          if let Err(_e) = on_webview_created(super::Context {
+          if let Err(e) = on_webview_created(super::Context {
             env: self.env,
             activity,
             webview: &webview,
           }) {
             #[cfg(feature = "tracing")]
-            tracing::warn!("failed to run webview created hook: {_e}");
+            tracing::warn!("failed to run webview created hook: {e}");
+            rethrow_lookup_error(self.env, &e);
           }
         }
 
@@ -489,6 +490,7 @@ impl MainPipe<'_, '_> {
               &[(&url).into()],
             )
             .and_then(|v| jvalue_to_string(self.env, v))
+            .inspect_err(|e| rethrow_lookup_error(self.env, e))
             .unwrap_or_default();
 
           tx.send(
@@ -600,6 +602,23 @@ fn can_go_back<'a>(env: &mut Env<'a>, webview: &JObject<'a>) -> JniResult<bool> 
       .call_method(webview, jni_str!("canGoBack"), jni_sig!("()Z"), &[])?
       .z()?,
   )
+}
+
+/// jni 0.22 clears the error a failed method, field or class lookup throws and returns it as a
+/// Rust error, while jni 0.21 left it pending. Throw it again when nothing is pending, so a Kotlin
+/// signature mismatch still fails visibly on the Looper instead of being swallowed.
+pub(crate) fn rethrow_lookup_error(env: &mut Env, error: &jni::errors::Error) {
+  use jni::errors::Error as JniError;
+  let class = match error {
+    JniError::MethodNotFound { .. } => jni_str!("java/lang/NoSuchMethodError"),
+    JniError::FieldNotFound { .. } => jni_str!("java/lang/NoSuchFieldError"),
+    JniError::NoClassDefFound { .. } => jni_str!("java/lang/NoClassDefFoundError"),
+    _ => return,
+  };
+  if !env.exception_check() {
+    // Reports the now pending exception as `Err(JavaException)`.
+    let _ = env.throw_new(class, jni::strings::JNIString::new(error.to_string()));
+  }
 }
 
 fn set_background_color<'a>(

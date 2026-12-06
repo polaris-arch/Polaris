@@ -5956,6 +5956,7 @@ dependencies = [
  "javascriptcore-rs",
  "jni 0.22.4",
  "libc",
+ "log",
  "ndk",
  "objc2",
  "objc2-app-kit",

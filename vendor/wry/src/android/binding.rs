@@ -24,7 +24,7 @@ use std::os::fd::{AsFd, AsRawFd};
 use super::{
   ASSET_LOADER_DOMAIN, CUSTOM_PROTOCOL_HOSTS, EVAL_CALLBACKS, IPC, ON_LOAD_HANDLER,
   PERMISSION_HANDLER, REQUEST_HANDLER, TITLE_CHANGE_HANDLER, URL_LOADING_OVERRIDE,
-  main_pipe::{MAIN_PIPE, MainPipe, jvalue_to_string},
+  main_pipe::{MAIN_PIPE, MainPipe, jvalue_to_string, rethrow_lookup_error},
 };
 
 use crate::{PageLoadEvent, PermissionKind, PermissionResponse};
@@ -325,11 +325,18 @@ pub unsafe fn onFirstActivityCreateWry(mut env: JNIEnv, _: JClass) {
             vm.attach_current_thread_with_config(
               || jni::AttachConfig::new().exceptions_policy(jni::AttachmentExceptionPolicy::Ignore),
               Some(jni::DEFAULT_LOCAL_FRAME_CAPACITY),
-              |env| MainPipe { env }.recv(),
+              |env| {
+                let result = MainPipe { env: &mut *env }.recv();
+                if let Err(e) = &result {
+                  rethrow_lookup_error(env, e);
+                }
+                result
+              },
             )
+            .inspect_err(|e| log::error!("wry main pipe failed, unregistering it: {e}"))
             .is_ok()
           } else {
-            // unregister itself
+            log::error!("wry main pipe read failed, unregistering it");
             false
           }
         })
