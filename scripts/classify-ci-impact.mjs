@@ -389,6 +389,11 @@ export const PACKAGE_IMPACT_SCOPES = Object.freeze({
     platforms: ['windows'],
     why: 'WebView2 回调处理类型的过程宏副本（适配 windows 0.101），只有 Windows 包用它。',
   },
+  'vendor/tauri-winrt-notification/': {
+    kernel: false,
+    platforms: ['windows'],
+    why: 'Windows Toast 通知库的本地副本（改用 windows 0.101），只有 Windows 包链接它。',
+  },
   'crates/ios-tailnet-policy/': {
     kernel: false,
     platforms: NO_LEG,
