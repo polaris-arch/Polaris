@@ -204,6 +204,11 @@ export const PACKAGE_IMPACT_SCOPES = Object.freeze({
     platforms: MACOS,
     why: 'Swift 构建桥接仅用于 Apple 平台；移除旧路径依赖也要验证 macOS 打包，iOS 由 Apple 构建门覆盖。',
   },
+  'vendor/os_info/': {
+    kernel: false,
+    platforms: ALL,
+    why: '系统信息库（改用 nix 0.32），各平台都链接它。',
+  },
   'crates/ios-tailnet-policy/': {
     kernel: false,
     platforms: NO_LEG,

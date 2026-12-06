@@ -59,3 +59,4 @@ codegen-units = 1
 [patch.crates-io]
 tauri-plugin-notification = { path = "vendor/tauri-plugin-notification" }
 tauri-plugin-single-instance = { path = "vendor/tauri-plugin-single-instance" }
+os_info = { path = "vendor/os_info" }

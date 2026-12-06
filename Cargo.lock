@@ -2518,18 +2518,6 @@ checksum = "650eef8c711430f1a879fdd01d4745a7deea475becfb90269c06775983bbf086"
 
 [[package]]
 name = "nix"
-version = "0.31.4"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "2bc81ce8148d3b4f3274da811f11cdd824ae661ee4ef732cdb229825cf5be7f7"
-dependencies = [
- "bitflags",
- "cfg-if",
- "cfg_aliases",
- "libc",
-]
-
-[[package]]
-name = "nix"
 version = "0.32.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "77730ed34f01f4990cb2ea67fec715ecebc6fab9a6396cf83c5529b13f581bdc"
@@ -2919,12 +2907,10 @@ dependencies = [
 [[package]]
 name = "os_info"
 version = "3.15.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "9cf20a545b305cf1da722b236b5155c9bb35f1d5ceb28c048bd96ca842f41b5b"
 dependencies = [
  "android_system_properties",
  "log",
- "nix 0.31.4",
+ "nix",
  "objc2",
  "objc2-foundation",
  "objc2-ui-kit",
@@ -3144,7 +3130,7 @@ dependencies = [
  "jni 0.22.4",
  "log",
  "ndk-context",
- "nix 0.32.0",
+ "nix",
  "objc2",
  "objc2-app-kit",
  "objc2-core-location",
@@ -3204,7 +3190,7 @@ dependencies = [
 name = "polaris-config-engine"
 version = "1.0.0"
 dependencies = [
- "nix 0.32.0",
+ "nix",
  "polaris-helper-proto",
  "polaris-source-probe",
  "serde",
@@ -3222,7 +3208,7 @@ dependencies = [
  "find-msvc-tools",
  "libloading 0.9.1",
  "log",
- "nix 0.32.0",
+ "nix",
  "polaris-helper-client",
  "polaris-helper-proto",
  "polaris-source-probe",
@@ -3243,7 +3229,7 @@ dependencies = [
  "caps",
  "hex",
  "log",
- "nix 0.32.0",
+ "nix",
  "plist",
  "polaris-core-supervisor",
  "polaris-helper-client",
@@ -3267,7 +3253,7 @@ version = "1.0.0"
 dependencies = [
  "getrandom 0.4.3",
  "log",
- "nix 0.32.0",
+ "nix",
  "polaris-helper-proto",
  "polaris-source-probe",
  "polaris-windows-cleaner",

@@ -7,7 +7,7 @@
 
 vendor 进仓、随产物分发、但不由包管理器管理的第三方资产（如随包字体）生态列标 `vendored`。
 
-本文件由 `scripts/gen-third-party-licenses.mjs` 生成，请勿手改。共 544 个包，
+本文件由 `scripts/gen-third-party-licenses.mjs` 生成，请勿手改。共 543 个包，
 229 份互不相同的许可文本（多数包共用逐字相同的文本，故按文本分组，每份只出现一次）。
 
 ## 清单
@@ -255,7 +255,6 @@ vendor 进仓、随产物分发、但不由包管理器管理的第三方资产�
 | ndk-sys | 0.6.0+11769913 | Rust | MIT OR Apache-2.0 |
 | new_debug_unreachable | 1.0.6 | Rust | MIT |
 | nix | 0.32.0 | Rust | MIT |
-| nix | 0.31.4 | Rust | MIT |
 | notify-rust | 4.19.0 | Rust | MIT OR Apache-2.0 |
 | num_enum | 0.7.6 | Rust | BSD-3-Clause OR MIT OR Apache-2.0 |
 | num_enum_derive | 0.7.6 | Rust | BSD-3-Clause OR MIT OR Apache-2.0 |
@@ -23195,12 +23194,11 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### 128. 适用于 2 个包
+### 128. 适用于 1 个包
 
 <details><summary>包清单</summary>
 
 - nix 0.32.0 — https://github.com/nix-rust/nix
-- nix 0.31.4 — https://github.com/nix-rust/nix
 
 </details>
 
