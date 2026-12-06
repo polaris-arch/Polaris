@@ -71,3 +71,4 @@ tonic-build = { path = "vendor/tonic-build" }
 tonic-prost-build = { path = "vendor/tonic-prost-build" }
 swift-rs = { path = "vendor/swift-rs" }
 bindgen = { path = "vendor/bindgen" }
+tauri-plugin-opener = { path = "vendor/tauri-plugin-opener" }

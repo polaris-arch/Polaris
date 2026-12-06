@@ -19,5 +19,6 @@
 | tonic-build@0.14.9、tonic-prost-build@0.14.9 | prettyplease 0.2 改 0.3；prettyplease 0.3 吃 syn 3 的语法树，所以 syn 2 一并改 3 | grpc/grpc-rust#2908（未合并） | 两者 0.14.9 之后首个依赖 prettyplease 0.3 的版本 |
 | swift-rs@1.0.9 | base64 0.21 改 0.23（只在 iOS 构建期用），代码不用改 | Brendonovich/swift-rs#72（去掉 base64，未合并） | 1.0.9 之后首个依赖 base64 0.23 或去掉 base64 的版本 |
 | bindgen@0.72.1 | itertools 0.13 改 0.15、shlex 1 改 2（构建期，经 btls-sys 0.5.6），代码不用改 | bindgen 0.73 已去掉 itertools；btls 已合并改用 bindgen 0.73（0x676e67/btls#195），未发版 | btls-sys 0.5.6 之后首个依赖 bindgen 0.73 的版本 |
+| tauri-plugin-opener@2.7.3 | zbus 5.9 改 6，Linux 上 `src/reveal_item_in_dir.rs` 从阻塞接口改成在 Tauri 运行时上调异步接口（写法同 notification 补丁），另加 tokio 依赖用于 `block_in_place` | tauri-apps/plugins-workspace#3716（issue，未见 opener 的 PR） | 2.7.3 之后首个依赖 zbus 6 的版本 |
 
 补丁包是 path 依赖，编译时不像 registry 依赖那样带 `--cap-lints allow`，CI 的 clippy 步又设了 `RUSTFLAGS=-D warnings`，所以凡是它们在某个目标上自带的 rustc 警告，都在各自 `Cargo.toml` 的 `[lints.rust]` 里按名放行：clang-sys（missing_abi、unexpected_cfgs、unused_imports）、png 与 os_info（dead_code）、auto-launch（unreachable_code）。

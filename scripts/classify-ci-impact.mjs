@@ -254,6 +254,11 @@ export const PACKAGE_IMPACT_SCOPES = Object.freeze({
     platforms: ALL,
     why: 'C 头文件绑定生成（改用 itertools 0.15、shlex 2），btls-sys 构建期用它生成链接进产物的绑定。',
   },
+  'vendor/tauri-plugin-opener/': {
+    kernel: false,
+    platforms: ALL,
+    why: '打开外链与本地路径的 Tauri 插件（Linux 改用 zbus 6），各平台都链接进产物，含 Android/iOS 原生部分。',
+  },
   'crates/ios-tailnet-policy/': {
     kernel: false,
     platforms: NO_LEG,
