@@ -1670,7 +1670,7 @@ fn update_install_stops_the_core_before_opening_the_portable_archive() {
     );
 
     // Unsupported assets now fail closed. Only a receipt-bound staged DMG can be opened.
-    let opens: Vec<usize> = body.match_indices(".open(").map(|(i, _)| i).collect();
+    let opens: Vec<usize> = body.match_indices(".open_path(").map(|(i, _)| i).collect();
     assert_eq!(opens.len(), 1);
     let reject = body.find("Err(_reject) => {").unwrap();
     let advisory = body
@@ -1690,7 +1690,7 @@ fn update_install_stops_the_core_before_opening_the_portable_archive() {
     assert!(advisory < mac && mac < admission && admission < opens[0] && opens[0] < prepare);
     let manual = &body[mac..prepare];
     assert!(manual.contains("if let Some(bundle) = plan.app_bundle_path.as_deref() {"));
-    assert!(manual.contains("app.shell().open(file_path.clone(), None)"));
+    assert!(manual.contains("app.opener().open_path(file_path.clone(), None::<&str>)"));
     assert!(!body[admission..opens[0]].contains("} else {"));
     let manual_return = body[opens[0]..prepare]
         .find("return Ok(match opened {")
@@ -1703,7 +1703,7 @@ fn update_install_stops_the_core_before_opening_the_portable_archive() {
     // 交付函数本身只做「打开」：两处打开都在，且它不自己停核、不自己退出。
     let handoff = crate::commands::guard_scan::top_level_fn_body(src(), "fn open_portable_update(");
     assert_eq!(
-        handoff.matches(".open(").count(),
+        handoff.matches(".open_path(").count(),
         2,
         "压缩包与程序目录各打开一次"
     );

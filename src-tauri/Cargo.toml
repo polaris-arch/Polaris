@@ -44,7 +44,7 @@ uuid = { version = "1", features = ["v4"] }
 
 # ── Tauri 2 原生插件（替代 Electron 的 dialog/shell/notification/autostart/os 能力）──
 # 这些是 Electron 原生能力，无对应 domain crate，直接用 Tauri 官方插件。
-tauri-plugin-shell = "2.6.0"
+tauri-plugin-opener = "2.7.3"
 tauri-plugin-dialog = "2.9.0"
 tauri-plugin-notification = "2.8.1"
 tauri-plugin-autostart = "2.7.0"

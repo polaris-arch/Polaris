@@ -80,9 +80,9 @@ private const val BACK_NAV_BRIDGE = "polarisBackNav"
  *
  * # 为什么必须是原生这一侧
  *
- * web 侧手上唯一能开外部东西的腿是 `shell_open_external` → tauri-plugin-shell 的 `ShellPlugin.open`，
- * 而那个方法体只发 `Intent(Intent.ACTION_VIEW, Uri.parse(url))`
- * （`tauri-plugin-shell-2.3.5/android/src/main/java/ShellPlugin.kt:22`）。Android 的设置页按
+ * web 侧手上唯一能开外部东西的腿是 `shell_open_external` → tauri-plugin-opener 的 `OpenerPlugin.open`，
+ * 而那个方法体（不带 `inAppBrowser` 时）只发 `Intent(Intent.ACTION_VIEW, args.url.toUri())`
+ * （`tauri-plugin-opener-2.7.3/android/src/main/java/OpenerPlugin.kt:35`）。Android 的设置页按
  * **action** 打开、匹配的是 `CATEGORY_DEFAULT` + 那个 action 的 intent-filter，`ACTION_VIEW`
  * 匹配不上 ⇒ 从 web 侧发过去只会得到 `ActivityNotFoundException`。故这条腿只能由原生发 intent。
  *
@@ -580,7 +580,7 @@ class MainActivity : TauriActivity() {
   /**
    * 开系统 VPN 设置页的收信口（见 [VPN_SETTINGS_BRIDGE] 的头注）。
    *
-   * `FLAG_ACTIVITY_NEW_TASK` 与 `ShellPlugin.open` 同一条理由：设置页属于另一个应用，
+   * `FLAG_ACTIVITY_NEW_TASK` 与 `OpenerPlugin.open` 同一条理由：设置页属于另一个应用，
    * 不该压进本应用的任务栈（压进去之后用户按返回会先回到设置页）。
    *
    * `runCatching` 罩的是 `ActivityNotFoundException` 与 `SecurityException` 两类 ——

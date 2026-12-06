@@ -22,7 +22,6 @@
     "core:menu:default",
     "core:tray:default",
     "core:image:default",
-    "shell:allow-open",
     "dialog:allow-message",
     "notification:default",
     "os:default"

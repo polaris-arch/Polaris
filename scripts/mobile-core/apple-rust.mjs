@@ -14,8 +14,8 @@ import { writeJson } from './producer.mjs';
 import { pinned } from './source-admission.mjs';
 import { appleNativeTextDefinition } from './apple-admission.mjs';
 
-const BRIDGES = ['_init_plugin_dialog', '_init_plugin_notification', '_init_plugin_polaris_ios',
-  '_init_plugin_shell', '_log_stdout', '_on_webview_created', '_register_plugin', '_run_plugin_command'];
+const BRIDGES = ['_init_plugin_dialog', '_init_plugin_notification', '_init_plugin_opener',
+  '_init_plugin_polaris_ios', '_log_stdout', '_on_webview_created', '_register_plugin', '_run_plugin_command'];
 const EXPORT_POLICY = ['Cargo.lock', 'crates/tauri-plugin-polaris-ios/ios/Sources/VpnPlugin.swift'];
 const MAX_ARCHIVE = 1024 ** 3;
 export const CARGO_TIMING_BYTES = 4 * 1024 ** 2;

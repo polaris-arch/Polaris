@@ -6,7 +6,7 @@ use std::sync::{Arc, Mutex, OnceLock, PoisonError, Weak};
 
 use serde_json::{json, Value};
 use tauri::{AppHandle, Manager, State};
-use tauri_plugin_shell::ShellExt;
+use tauri_plugin_opener::OpenerExt;
 
 use super::{fetch_releases_json, updater_downloader};
 use crate::response::{ok_void, ApiResponse};
@@ -497,15 +497,12 @@ pub(super) fn confirm_request(
 /// **只许在退出准备门成功之后调用**（调用点次序由 `tests` 里的守卫钉住）：窗口一打开用户就可能
 /// 开始拖文件，那一刻内核必须已经停下。任一个打不开都算交付失败，调用方据此不提交退出。
 fn open_portable_update(app: &AppHandle, archive: &Path, program_dir: &Path) -> Result<(), String> {
-    #[allow(deprecated)]
-    let shell = app.shell();
-    #[allow(deprecated)]
-    shell
-        .open(archive.to_string_lossy(), None)
+    let opener = app.opener();
+    opener
+        .open_path(archive.to_string_lossy(), None::<&str>)
         .map_err(|e| format!("打开更新压缩包失败 {}: {e}", archive.display()))?;
-    #[allow(deprecated)]
-    shell
-        .open(program_dir.to_string_lossy(), None)
+    opener
+        .open_path(program_dir.to_string_lossy(), None::<&str>)
         .map_err(|e| format!("打开程序所在目录失败 {}: {e}", program_dir.display()))?;
     Ok(())
 }
@@ -1794,8 +1791,7 @@ pub async fn update_install(
     if plan.platform == update_install::InstallPlatform::Macos {
         if let Some(bundle) = plan.app_bundle_path.as_deref() {
             if let Err(error) = update_install::preflight_mac_admission(bundle) {
-                #[allow(deprecated)]
-                let opened = app.shell().open(file_path.clone(), None);
+                let opened = app.opener().open_path(file_path.clone(), None::<&str>);
                 return Ok(match opened {
                     Ok(()) => {
                         stage.hand_off();
@@ -1927,25 +1923,24 @@ pub(super) fn releases_url_for(version: Option<&str>) -> String {
     }
 }
 
-/// 上游 `UPDATE_OPEN_RELEASES`：用系统浏览器打开 releases 页（shell 插件）。
+/// 上游 `UPDATE_OPEN_RELEASES`：用系统浏览器打开 releases 页（tauri-plugin-opener 的 `open_url`）。
 ///
 /// #311：此前恒打开泛列表页——用户点「查看更新日志」找不到对应版本说明，形同摆设。现按
 /// `version` 直达该版本 release 页（`/releases/tag/v<version>`，前缀依据见 [`releases_url_for`]）；
 /// `version` 缺失/空时回落泛列表页。
-///
-/// 注：`shell.open` 在 tauri-plugin-shell 2.x 标记 deprecated，推荐 tauri-plugin-opener；
-/// 切换属独立依赖决策（opener 需新增 crate 依赖），此处暂用 shell 并抑制 deprecation。
 #[allow(
     clippy::needless_pass_by_value,
     reason = "Tauri IPC command owns its deserialized payload across the call"
 )]
 #[tauri::command]
-#[allow(deprecated)]
 pub fn update_open_releases(app: AppHandle, version: Option<String>) -> ApiResponse<()> {
     if !github_app_updates_supported() {
         return ApiResponse::err("Use your iOS installation source for app updates");
     }
-    if let Err(e) = app.shell().open(releases_url_for(version.as_deref()), None) {
+    if let Err(e) = app
+        .opener()
+        .open_url(releases_url_for(version.as_deref()), None::<&str>)
+    {
         return ApiResponse::err(format!("{e}"));
     }
     ok_void()

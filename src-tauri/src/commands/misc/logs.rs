@@ -9,7 +9,7 @@ use std::time::Duration;
 use serde_json::{json, Value};
 use tauri::{AppHandle, Emitter, Manager, State};
 use tauri_plugin_dialog::DialogExt;
-use tauri_plugin_shell::ShellExt;
+use tauri_plugin_opener::OpenerExt;
 
 use crate::commands::picked_file::{
     classify, display_of, with_picked_gateway, write_picked, FileGateway, FilePath, PickedTarget,
@@ -645,18 +645,14 @@ async fn read_runtime_log_level(state: &State<'_, AppRuntime>) -> Result<String,
 
 // ── Shell ── 上游 `shell:openExternal` ──
 
-/// 上游 `SHELL_OPEN_EXTERNAL`：用系统默认浏览器打开外链（tauri-plugin-shell）。
-///
-/// 注：`shell.open` 在 tauri-plugin-shell 2.x 标记 deprecated（推荐 tauri-plugin-opener）；
-/// 切换属独立依赖决策，此处暂用 shell 并抑制 deprecation。
+/// 上游 `SHELL_OPEN_EXTERNAL`：用系统默认浏览器打开外链（tauri-plugin-opener 的 `open_url`）。
 #[allow(
     clippy::needless_pass_by_value,
     reason = "Tauri IPC command owns its deserialized payload across the call"
 )]
 #[tauri::command]
-#[allow(deprecated)]
 pub fn shell_open_external(app: AppHandle, url: String) -> ApiResponse<()> {
-    if let Err(e) = app.shell().open(&url, None) {
+    if let Err(e) = app.opener().open_url(&url, None::<&str>) {
         return ApiResponse::err(format!("{e}"));
     }
     ok_void()
@@ -672,8 +668,7 @@ pub fn shell_open_external(app: AppHandle, url: String) -> ApiResponse<()> {
 /// # 为什么在后端一步做完，而不是「后端返路径 + 前端 openExternal」
 ///
 /// 那样要两次 IPC，且把一个真实文件系统路径交给渲染端只为再传回来。一步做完还让失败只有一个出口：
-/// 路径解析与 `shell.open` 任一失败都是同一条 clean error，前端不必分辨「拿到了路径但打不开」。
-/// `#[allow(deprecated)]` 同 [`shell_open_external`]：tauri-plugin-shell 2.x 的 `open` 标了 deprecated。
+/// 路径解析与 `open_path` 任一失败都是同一条 clean error，前端不必分辨「拿到了路径但打不开」。
 ///
 /// **属性行后面别加行注释**：`scripts/check-ipc-args.mjs` 的命令表达式按
 /// `#[tauri::command]` + 若干属性 + `pub fn` 连续匹配，中间插一行注释会让它认不出这条命令，
@@ -683,10 +678,9 @@ pub fn shell_open_external(app: AppHandle, url: String) -> ApiResponse<()> {
     reason = "Tauri IPC command owns its deserialized payload across the call"
 )]
 #[tauri::command]
-#[allow(deprecated)]
 pub fn logs_open_dir(app: AppHandle, state: State<'_, AppRuntime>) -> ApiResponse<()> {
     let dir = state.config().dir().to_path_buf();
-    if let Err(e) = app.shell().open(dir.to_string_lossy(), None) {
+    if let Err(e) = app.opener().open_path(dir.to_string_lossy(), None::<&str>) {
         return ApiResponse::err(format!("{e}"));
     }
     ok_void()
