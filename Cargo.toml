@@ -96,3 +96,4 @@ tauri-runtime = { path = "vendor/tauri-runtime" }
 tauri-runtime-wry = { path = "vendor/tauri-runtime-wry" }
 tauri = { path = "vendor/tauri" }
 webview2-com-sys = { path = "vendor/webview2-com-sys" }
+webview2-com-macros = { path = "vendor/webview2-com-macros" }

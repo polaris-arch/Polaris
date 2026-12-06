@@ -379,6 +379,11 @@ export const PACKAGE_IMPACT_SCOPES = Object.freeze({
     platforms: ['windows'],
     why: 'WebView2 原始绑定的本地副本（用 windows-bindgen 0.101 重新生成），只有 Windows 包链接它。',
   },
+  'vendor/webview2-com-macros/': {
+    kernel: false,
+    platforms: ['windows'],
+    why: 'WebView2 回调处理类型的过程宏副本（适配 windows 0.101），只有 Windows 包用它。',
+  },
   'crates/ios-tailnet-policy/': {
     kernel: false,
     platforms: NO_LEG,
