@@ -10,3 +10,4 @@
 | tauri-plugin-single-instance@2.5.5 | zbus 5.9 改 6，tokio 加 `rt-multi-thread`；`src/platform_impl/linux.rs` 照搬 PR | tauri-apps/plugins-workspace#3759（未合并），只取了代码，没取文档 | 2.5.5 之后首个依赖 zbus 6 的版本 |
 | os_info@3.15.0 | nix 0.31 改 0.32，代码不用改 | stanislav-tkach/os_info#448、#450（未合并） | 3.15.0 之后首个允许 nix 0.32 的版本 |
 | wreq-util@0.2.1 | brotli 8 改 9（连带 brotli-decompressor、alloc-* 合成一份），代码不用改 | 0x676e67/wreq-util#113 已合并，等 0.2.2 发布（#114） | wreq-util 0.2.2 |
+| auto-launch@0.6.1 | dirs 6 改 7，代码不用改 | 未见 | 0.6.1 之后首个依赖 dirs 7 的版本 |

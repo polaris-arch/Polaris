@@ -7,7 +7,7 @@
 
 vendor 进仓、随产物分发、但不由包管理器管理的第三方资产（如随包字体）生态列标 `vendored`。
 
-本文件由 `scripts/gen-third-party-licenses.mjs` 生成，请勿手改。共 539 个包，
+本文件由 `scripts/gen-third-party-licenses.mjs` 生成，请勿手改。共 538 个包，
 229 份互不相同的许可文本（多数包共用逐字相同的文本，故按文本分组，每份只出现一次）。
 
 ## 清单
@@ -98,7 +98,6 @@ vendor 进仓、随产物分发、但不由包管理器管理的第三方资产�
 | derive_more-impl | 2.1.1 | Rust | MIT |
 | digest | 0.11.3 | Rust | MIT OR Apache-2.0 |
 | dirs | 7.0.0 | Rust | MIT OR Apache-2.0 |
-| dirs | 6.0.0 | Rust | MIT OR Apache-2.0 |
 | dirs-sys | 0.5.0 | Rust | MIT OR Apache-2.0 |
 | dispatch2 | 0.3.1 | Rust | Zlib OR Apache-2.0 OR MIT |
 | displaydoc | 0.2.7 | Rust | MIT OR Apache-2.0 |
@@ -10489,12 +10488,11 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### 59. 适用于 3 个包
+### 59. 适用于 2 个包
 
 <details><summary>包清单</summary>
 
 - dirs 7.0.0 — https://codeberg.org/dirs/dirs-rs
-- dirs 6.0.0 — https://github.com/soc/dirs-rs
 - dirs-sys 0.5.0 — https://github.com/dirs-dev/dirs-sys-rs
 
 </details>
