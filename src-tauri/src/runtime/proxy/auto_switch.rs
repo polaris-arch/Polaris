@@ -39,7 +39,7 @@ use crate::runtime::auto_switch::{
     HEARTBEAT_INTERVAL_MS,
 };
 use crate::runtime::config::Decision;
-use crate::runtime::management_api::GrpcManagementApi;
+use crate::runtime::management_api::{GrpcManagementApi, SELECTOR_WRITE_FENCE};
 use crate::runtime::measurement_ledger::{
     self, Candidate, Candidates, LedgerEntry, MeasurementLedger,
 };
@@ -569,6 +569,7 @@ impl ProxyRuntime {
             if !self.selector_operation_is_current(generation, intent_generation) {
                 return AutoHotSwitchOutcome::Superseded;
             }
+            let _write = SELECTOR_WRITE_FENCE.begin().await;
             match scope
                 .client
                 .select_outbound_on_probe_graph("proxy-selector", &candidate.tag, &scope.graph)
@@ -706,6 +707,7 @@ impl ProxyRuntime {
         }
         log::warn!("自动故障切换：目标 selector 未通过运行态回读，尝试恢复原出口");
         let restore_put_ok = if let Some(scope) = &guarded {
+            let _write = SELECTOR_WRITE_FENCE.begin().await;
             scope
                 .client
                 .select_outbound_on_probe_graph("proxy-selector", &old_tag, &scope.graph)

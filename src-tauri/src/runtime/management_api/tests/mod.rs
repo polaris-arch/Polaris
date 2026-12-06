@@ -196,3 +196,81 @@ async fn close_live_connections_propagates_snapshot_timeout() {
     ));
     assert!(api.closed_ids().is_empty());
 }
+
+/// T1：写栅栏语义（局部实例，不碰进程级 static）。
+#[tokio::test]
+async fn selector_write_fence_reports_stable_only_without_writes_in_flight() {
+    let fence = SelectorWriteFence::new();
+    let start = fence.stable_epoch().expect("no writer yet");
+    let changed = fence.changed_since(start);
+    tokio::pin!(changed);
+    assert!(futures::poll!(changed.as_mut()).is_pending());
+
+    let first = fence.begin().await;
+    assert_eq!(fence.stable_epoch(), None, "a writer is in flight");
+    assert!(
+        futures::poll!(changed.as_mut()).is_ready(),
+        "the writer wakes the fetch"
+    );
+    let second = fence.begin().await;
+    drop(first);
+    assert_eq!(
+        fence.stable_epoch(),
+        None,
+        "the second writer is still in flight"
+    );
+    drop(second);
+    assert_eq!(fence.stable_epoch(), Some(start + 2));
+    // A fetch that read an older epoch is revoked at once, even with no writer in flight.
+    tokio::time::timeout(
+        std::time::Duration::from_secs(1),
+        fence.changed_since(start),
+    )
+    .await
+    .expect("an old epoch never waits");
+}
+
+/// 先撤后切：没有在途强制拉取时零等待；有则等它撤销后再写。
+#[tokio::test(start_paused = true)]
+async fn selector_write_waits_for_forced_fetches_to_drop() {
+    static FENCE: SelectorWriteFence = SelectorWriteFence::new();
+    let started = tokio::time::Instant::now();
+    drop(FENCE.begin().await);
+    assert_eq!(
+        started.elapsed(),
+        std::time::Duration::ZERO,
+        "no fetch, no wait"
+    );
+
+    let epoch = FENCE.stable_epoch().unwrap();
+    let dropped = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let fetch = {
+        let dropped = std::sync::Arc::clone(&dropped);
+        tokio::spawn(async move {
+            let _lease = FENCE.forced_fetch();
+            FENCE.changed_since(epoch).await;
+            tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+            dropped.store(true, std::sync::atomic::Ordering::SeqCst);
+        })
+    };
+    tokio::task::yield_now().await;
+    let started = tokio::time::Instant::now();
+    let _write = FENCE.begin().await;
+    assert!(
+        dropped.load(std::sync::atomic::Ordering::SeqCst),
+        "the write lands only after the fetch dropped its lease"
+    );
+    assert!(started.elapsed() < std::time::Duration::from_millis(200));
+    fetch.await.unwrap();
+}
+
+/// 先撤后切的上限：拉取一直不撤销时，写入方等满上限后照常写入。
+#[tokio::test(start_paused = true)]
+async fn selector_write_proceeds_after_the_revoke_bound() {
+    let fence = SelectorWriteFence::new();
+    let _stuck = fence.forced_fetch();
+    let started = tokio::time::Instant::now();
+    let _write = fence.begin().await;
+    assert_eq!(started.elapsed(), std::time::Duration::from_millis(200));
+    assert_eq!(fence.stable_epoch(), None);
+}

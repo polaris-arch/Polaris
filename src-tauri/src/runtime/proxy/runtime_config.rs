@@ -10,6 +10,7 @@ use super::management_api::select_local_http_proxy;
 use super::selector_reconcile::ExitSelectionSource;
 use super::{LocalHttpProxy, ProxyRuntime};
 use crate::runtime::config::{PreparedConfigEdit, SavedCommitError};
+use crate::runtime::management_api::SELECTOR_WRITE_FENCE;
 use crate::runtime::route_binding::{
     plan_protected_runtime_bindings, protected_generated_policy_compatible, ProtectedBindingPlan,
     ProtectedPhysicalRoot,
@@ -22,13 +23,15 @@ use polaris_config_engine::builder::mesh_mode::{
     has_compiled_modes, selected_mode, MESH_DIRECT, NORMAL,
 };
 use polaris_config_engine::builder::outbounds::INVALID_REASON_VISION_TRANSPORT;
+use polaris_config_engine::builder::route::subscription_update_route_uses_proxy;
 use polaris_config_engine::builder::GenerateConfigDeps;
 use polaris_config_engine::singbox::SingBoxConfig;
 use polaris_config_engine::user_config::auto_select::referenced_targets;
 use polaris_config_engine::user_config::dns_constants::{
-    is_direct_selection, is_sentinel_selection,
+    is_block_selection, is_direct_selection, is_sentinel_selection,
 };
 use polaris_config_engine::user_config::normalize::normalize_token;
+use polaris_config_engine::user_config::proxy_mode::ProxyMode;
 use polaris_config_engine::user_config::rule::RuleAction;
 use polaris_config_engine::user_config::system_proxy_bypass::DEFAULT_BYPASS_LAN;
 use polaris_config_engine::user_config::{default_region_routing, UserConfig};
@@ -650,6 +653,139 @@ async fn paired_runtime_capabilities(
         Ok(value) if runtime_pairing_matches(pairing, &value) => Ok(value),
         Ok(_) => Err(Box::new(runtime_pairing_mismatch())),
         Err(_) => Err(Box::new(RuntimeApplyResult::status("unconfirmed"))),
+    }
+}
+
+/// How long a subscription fetch waits for an in-progress switch before it gives up on proving
+/// its egress.
+const SUBSCRIPTION_EGRESS_LOCK_WAIT: Duration = Duration::from_millis(500);
+
+/// Proof that a forced-proxy subscription fetch leaves through a proxy node of one exact running
+/// graph. Equal tokens mean no restart, no egress write and no graph publication in between.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct SubscriptionEgress {
+    generation: u64,
+    pid: u32,
+    start_time: Option<u64>,
+    port: u16,
+    selector_epoch: u64,
+    observed_active: Option<daemon::RuntimeIdentity>,
+}
+
+impl SubscriptionEgress {
+    pub(crate) fn port(&self) -> u16 {
+        self.port
+    }
+
+    pub(crate) fn selector_epoch(&self) -> u64 {
+        self.selector_epoch
+    }
+}
+
+/// Running-core facts behind [`SubscriptionEgress`], read together by one caller.
+pub(super) struct SubscriptionEgressFacts<'a> {
+    pub(super) running: bool,
+    pub(super) generation: u64,
+    pub(super) pid: u32,
+    pub(super) start_time: Option<u64>,
+    pub(super) port: u16,
+    pub(super) login_fallback_engaged: bool,
+    pub(super) reconcile_required: bool,
+    /// The last runtime graph is published and its baseline belongs to `generation`.
+    pub(super) graph_published: bool,
+    pub(super) observed_active: Option<daemon::RuntimeIdentity>,
+    pub(super) selector_epoch: Option<u64>,
+    /// The config the running graph was generated from.
+    pub(super) startup: Option<&'a UserConfig>,
+    /// The running selection, refreshed by every hot switch.
+    pub(super) current: Option<&'a UserConfig>,
+}
+
+pub(super) fn subscription_egress_from(
+    facts: SubscriptionEgressFacts<'_>,
+) -> Option<SubscriptionEgress> {
+    let (startup, current) = (facts.startup?, facts.current?);
+    // The generated route pins the selector only if these held when the graph was built. Mesh
+    // fallback is judged on the current selection: an Android dual-mode graph moves it by clash
+    // mode without regenerating, and elsewhere a fallback flip restarts the core.
+    let route_pins_selector = startup.proxy_mode != ProxyMode::Direct
+        && !is_block_selection(startup.effective_selected_server_id())
+        && !startup.servers.is_empty();
+    let proven = facts.running
+        && facts.port != 0
+        && !facts.login_fallback_engaged
+        && !facts.reconcile_required
+        && facts.graph_published
+        && route_pins_selector
+        && subscription_update_route_uses_proxy(current);
+    proven.then_some(SubscriptionEgress {
+        generation: facts.generation,
+        pid: facts.pid,
+        start_time: facts.start_time,
+        port: facts.port,
+        selector_epoch: facts.selector_epoch?,
+        observed_active: facts.observed_active,
+    })
+}
+
+impl ProxyRuntime {
+    /// Witness the subscription egress after any switch in progress settles. A switch that holds
+    /// the lock past the bound yields `None`, which forced-proxy callers reject.
+    pub(crate) async fn subscription_egress(&self) -> Option<SubscriptionEgress> {
+        let generation = self.gate.generation();
+        let _switch = tokio::time::timeout(SUBSCRIPTION_EGRESS_LOCK_WAIT, async {
+            tokio::select! {
+                biased;
+                () = self.wait_for_main_generation_change(generation) => None,
+                guard = self.switch_serial.lock() => Some(guard),
+            }
+        })
+        .await
+        .ok()
+        .flatten()?;
+        self.subscription_egress_now()
+    }
+
+    /// Lock-free recheck: every egress writer moves the fence epoch before its RPC.
+    pub(crate) fn subscription_egress_still(&self, egress: &SubscriptionEgress) -> bool {
+        self.subscription_egress_now().as_ref() == Some(egress)
+    }
+
+    fn subscription_egress_now(&self) -> Option<SubscriptionEgress> {
+        // Epoch first: a write that starts after it is caught by the next comparison.
+        let selector_epoch = SELECTOR_WRITE_FENCE.stable_epoch();
+        let generation = self.gate.generation();
+        let status = self.status();
+        let typed = |config: Option<Value>| {
+            config.and_then(|config| serde_json::from_value::<UserConfig>(config).ok())
+        };
+        let startup = typed(self.running_config_snapshot());
+        let current = typed(self.current_config_snapshot());
+        let baseline_active = self
+            .runtime_config_baseline
+            .read()
+            .ok()
+            .and_then(|baseline| {
+                baseline
+                    .as_ref()
+                    .filter(|baseline| baseline.generation == generation)
+                    .map(|baseline| baseline.observed_active.clone())
+            });
+        subscription_egress_from(SubscriptionEgressFacts {
+            running: status.running && status.main_generation == generation,
+            generation,
+            pid: status.pid,
+            start_time: status.start_time,
+            port: status.subscription_update_in_port,
+            login_fallback_engaged: self.login_fallback_engaged(),
+            reconcile_required: self.selector_reconcile.is_required(),
+            graph_published: baseline_active.is_some()
+                && self.exit_ip_graph_is_published(generation),
+            observed_active: baseline_active.flatten(),
+            selector_epoch,
+            startup: startup.as_ref(),
+            current: current.as_ref(),
+        })
     }
 }
 
@@ -3454,6 +3590,7 @@ impl ProxyRuntime {
                 {
                     return decline(RuntimeApplyResult::status("unconfirmed"));
                 }
+                let _write = SELECTOR_WRITE_FENCE.begin().await;
                 if client.set_clash_mode(mode).await.is_err() {
                     return decline(RuntimeApplyResult::status("unconfirmed"));
                 }
@@ -4028,6 +4165,9 @@ impl ProxyRuntime {
                 .execute_runtime_host_only(&client, pending, confirmation.as_deref())
                 .await;
         }
+        // The graph may move the subscription egress: revoke forced fetches before Core sees it
+        // and keep new ones out until the receipt is settled and published.
+        let egress_write = SELECTOR_WRITE_FENCE.begin().await;
         // Pause a binding-changing writer BEFORE the RPC. Unknown completion
         // keeps it paused; a verified unapplied rejection alone may resume it.
         let mut tailnet_limited = false;
@@ -4226,6 +4366,7 @@ impl ProxyRuntime {
             }
             Err(_) => Box::pin(self.reconcile_runtime_operation(&client, pending.clone())).await,
         };
+        drop(egress_write);
         log::info!(
             "runtime config apply settled: status={} reasons={:?} core={core_outcome} rpc_ms={} settle_ms={}",
             result.status,

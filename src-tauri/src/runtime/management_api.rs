@@ -26,9 +26,11 @@
 
 use std::future::Future;
 use std::pin::Pin;
+use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 
 use polaris_singbox_grpc::{ClientError, SingBoxApiClient};
 use serde_json::Value;
+use tokio::sync::Notify;
 
 use crate::runtime::config::ConfigManager;
 
@@ -145,7 +147,9 @@ impl GrpcManagementApi {
     }
 
     pub async fn set_clash_mode(&self, mode: &str) -> Result<(), ManagementError> {
-        self.client()?.set_clash_mode(mode).await.map_err(map_err)
+        let client = self.client()?;
+        let _write = SELECTOR_WRITE_FENCE.begin().await;
+        client.set_clash_mode(mode).await.map_err(map_err)
     }
 }
 
@@ -259,7 +263,9 @@ impl ManagementApi for GrpcManagementApi {
         Self: 'async_trait,
     {
         Box::pin(async move {
-            self.client()?
+            let client = self.client()?;
+            let _write = SELECTOR_WRITE_FENCE.begin().await;
+            client
                 .select_outbound(selector_tag, member_tag)
                 .await
                 .map_err(map_err)
@@ -336,6 +342,123 @@ impl ManagementApi for GrpcManagementApi {
                 })
                 .collect())
         })
+    }
+}
+
+/// Process-wide fence over every write that can move the user egress (`proxy-selector`,
+/// `rule-sel-*`, native wrappers, clash mode and runtime graph publication).
+///
+/// A writer enters before its RPC and leaves after it settles, so an unchanged
+/// [`SelectorWriteFence::stable_epoch`] proves no such write landed in between. Probe selectors
+/// do not pass through here and never revoke a subscription fetch.
+pub(crate) static SELECTOR_WRITE_FENCE: SelectorWriteFence = SelectorWriteFence::new();
+
+/// How long a writer waits for forced-proxy subscription fetches to drop before writing anyway.
+const FORCED_FETCH_REVOKE_WAIT: std::time::Duration = std::time::Duration::from_millis(200);
+
+pub(crate) struct SelectorWriteFence {
+    epoch: AtomicU64,
+    in_flight: AtomicU32,
+    changed: Notify,
+    forced_fetches: AtomicU32,
+    fetch_released: Notify,
+    last_timeout_log_secs: AtomicU64,
+}
+
+impl SelectorWriteFence {
+    pub(crate) const fn new() -> Self {
+        Self {
+            epoch: AtomicU64::new(0),
+            in_flight: AtomicU32::new(0),
+            changed: Notify::const_new(),
+            forced_fetches: AtomicU32::new(0),
+            fetch_released: Notify::const_new(),
+            last_timeout_log_secs: AtomicU64::new(0),
+        }
+    }
+
+    /// Announce a write, then give forced-proxy fetches a bounded chance to drop before it lands.
+    ///
+    /// Revocation only drops futures and atomics, so it never needs a lock the writer may hold.
+    pub(crate) async fn begin(&self) -> SelectorWriteGuard<'_> {
+        self.in_flight.fetch_add(1, Ordering::SeqCst);
+        self.epoch.fetch_add(1, Ordering::SeqCst);
+        self.changed.notify_waiters();
+        // Built before waiting: a cancelled writer still leaves the fence.
+        let guard = SelectorWriteGuard(self);
+        if tokio::time::timeout(FORCED_FETCH_REVOKE_WAIT, self.forced_fetches_released())
+            .await
+            .is_err()
+        {
+            let now = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map_or(0, |elapsed| elapsed.as_secs());
+            let last = self.last_timeout_log_secs.load(Ordering::Relaxed);
+            if now.saturating_sub(last) >= 60
+                && self
+                    .last_timeout_log_secs
+                    .compare_exchange(last, now, Ordering::Relaxed, Ordering::Relaxed)
+                    .is_ok()
+            {
+                log::warn!("出口写入等待强制经代理的订阅拉取撤销超时，照常写入");
+            }
+        }
+        guard
+    }
+
+    /// `Some(epoch)` only while no write is in flight and none started during this read.
+    pub(crate) fn stable_epoch(&self) -> Option<u64> {
+        let before = self.epoch.load(Ordering::SeqCst);
+        let idle = self.in_flight.load(Ordering::SeqCst) == 0;
+        (idle && self.epoch.load(Ordering::SeqCst) == before).then_some(before)
+    }
+
+    /// Resolves once a write has started after `epoch` was observed stable.
+    pub(crate) async fn changed_since(&self, epoch: u64) {
+        loop {
+            let changed = self.changed.notified();
+            tokio::pin!(changed);
+            changed.as_mut().enable();
+            if self.stable_epoch() != Some(epoch) {
+                return;
+            }
+            changed.await;
+        }
+    }
+
+    /// Registers an in-progress forced-proxy fetch that writers wait for in [`Self::begin`].
+    pub(crate) fn forced_fetch(&self) -> ForcedFetchLease<'_> {
+        self.forced_fetches.fetch_add(1, Ordering::SeqCst);
+        ForcedFetchLease(self)
+    }
+
+    async fn forced_fetches_released(&self) {
+        loop {
+            let released = self.fetch_released.notified();
+            tokio::pin!(released);
+            released.as_mut().enable();
+            if self.forced_fetches.load(Ordering::SeqCst) == 0 {
+                return;
+            }
+            released.await;
+        }
+    }
+}
+
+pub(crate) struct SelectorWriteGuard<'a>(&'a SelectorWriteFence);
+
+impl Drop for SelectorWriteGuard<'_> {
+    fn drop(&mut self) {
+        self.0.in_flight.fetch_sub(1, Ordering::SeqCst);
+    }
+}
+
+pub(crate) struct ForcedFetchLease<'a>(&'a SelectorWriteFence);
+
+impl Drop for ForcedFetchLease<'_> {
+    fn drop(&mut self) {
+        self.0.forced_fetches.fetch_sub(1, Ordering::SeqCst);
+        self.0.fetch_released.notify_waiters();
     }
 }
 

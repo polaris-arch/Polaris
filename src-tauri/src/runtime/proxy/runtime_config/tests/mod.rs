@@ -6462,3 +6462,120 @@ async fn native_unknown_does_not_authorize_publication_without_its_exact_baselin
         assert_eq!(calls.load(Ordering::SeqCst), 0);
     }
 }
+
+fn egress_config(selected: &str) -> UserConfig {
+    serde_json::from_value(json!({
+        "proxyMode": "smart",
+        "selectedServerId": selected,
+        "servers": [
+            {"id": "s1", "name": "proxy", "protocol": "http", "address": "proxy.example", "port": 443},
+            {"id": "ts", "name": "mesh", "protocol": "tailscale", "address": "", "port": 0},
+        ],
+    }))
+    .unwrap()
+}
+
+fn egress_facts<'a>(
+    startup: &'a UserConfig,
+    current: &'a UserConfig,
+) -> SubscriptionEgressFacts<'a> {
+    SubscriptionEgressFacts {
+        running: true,
+        generation: 3,
+        pid: 42,
+        start_time: Some(7),
+        port: 18_080,
+        login_fallback_engaged: false,
+        reconcile_required: false,
+        graph_published: true,
+        observed_active: paired_capabilities().active,
+        selector_epoch: Some(5),
+        startup: Some(startup),
+        current: Some(current),
+    }
+}
+
+/// T2：任一出口无法证明经代理的运行态事实都让见证为 `None`（W1、W3、W4、W7）。
+#[test]
+fn subscription_egress_requires_every_running_fact_to_prove_a_proxy() {
+    let node = egress_config("s1");
+    assert!(subscription_egress_from(egress_facts(&node, &node)).is_some());
+
+    let unproven: [(&str, fn(&mut SubscriptionEgressFacts<'_>)); 7] = [
+        ("core stopped", |f| f.running = false),
+        ("no subscription port", |f| f.port = 0),
+        ("login fallback engaged (W3)", |f| {
+            f.login_fallback_engaged = true
+        }),
+        ("selector out of sync with intent", |f| {
+            f.reconcile_required = true
+        }),
+        ("runtime graph unpublished (W7)", |f| {
+            f.graph_published = false
+        }),
+        ("egress write in flight", |f| f.selector_epoch = None),
+        ("no running config", |f| f.current = None),
+    ];
+    for (why, unprove) in unproven {
+        let mut facts = egress_facts(&node, &node);
+        unprove(&mut facts);
+        assert!(subscription_egress_from(facts).is_none(), "{why}");
+    }
+
+    // W4: the generated route ended at `direct` regardless of the later selection.
+    let mut direct_mode = node.clone();
+    direct_mode.proxy_mode = ProxyMode::Direct;
+    let block = egress_config("__block__");
+    let mut no_servers = egress_config("__direct__");
+    no_servers.servers.clear();
+    for (why, startup) in [
+        ("direct mode", &direct_mode),
+        ("block exemption", &block),
+        ("empty selector", &no_servers),
+    ] {
+        assert!(
+            subscription_egress_from(egress_facts(startup, &node)).is_none(),
+            "{why}"
+        );
+    }
+    // A2: started on the direct sentinel, then hot switched onto a node.
+    let started_direct = egress_config("__direct__");
+    assert!(subscription_egress_from(egress_facts(&started_direct, &node)).is_some());
+
+    // W1: the running selection is direct, or a mesh exit without internet.
+    let mesh = egress_config("ts");
+    assert!(
+        polaris_config_engine::builder::route::mesh_selected_exit_falls_back_to_direct(&mesh),
+        "前提：ts 是不出网的组网节点"
+    );
+    for current in [&started_direct, &mesh] {
+        assert!(subscription_egress_from(egress_facts(&node, current)).is_none());
+    }
+
+    // Android dual mode: started on the mesh exit, clash mode later moved to a normal node.
+    assert!(subscription_egress_from(egress_facts(&mesh, &node)).is_some());
+    assert!(subscription_egress_from(egress_facts(&mesh, &mesh)).is_none());
+}
+
+/// T3：token 复核。代次、栅栏 epoch、已发布图任一变化都判不通过。
+#[test]
+fn subscription_egress_token_detects_restart_write_and_graph_change() {
+    let node = egress_config("s1");
+    let token = subscription_egress_from(egress_facts(&node, &node)).unwrap();
+    assert_eq!(
+        subscription_egress_from(egress_facts(&node, &node)).as_ref(),
+        Some(&token)
+    );
+    let changes: [(&str, fn(&mut SubscriptionEgressFacts<'_>)); 3] = [
+        ("selector epoch", |f| f.selector_epoch = Some(6)),
+        ("observed graph", |f| f.observed_active = None),
+        ("core generation", |f| f.generation = 4),
+    ];
+    for (why, change) in changes {
+        let mut facts = egress_facts(&node, &node);
+        change(&mut facts);
+        let latest = subscription_egress_from(facts);
+        assert!(latest.is_some(), "{why}: still proxied");
+        assert_ne!(latest.as_ref(), Some(&token), "{why}");
+    }
+}
