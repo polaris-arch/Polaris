@@ -40,7 +40,7 @@ pub(super) fn available() -> bool {
 
 fn hello_available() -> bool {
     UserConsentVerifier::CheckAvailabilityAsync()
-        .and_then(|operation| operation.get())
+        .and_then(|operation| operation.join())
         .is_ok_and(|availability| availability == UserConsentVerifierAvailability::Available)
 }
 
@@ -84,7 +84,7 @@ fn authenticate_blocking(hwnd: *mut c_void, reason: &str) -> Result<(), AuthErro
                 .RequestVerificationForWindowAsync(windows::Win32::Foundation::HWND(hwnd), &message)
         })
         .or_else(|_| UserConsentVerifier::RequestVerificationAsync(&message))
-        .and_then(|operation| operation.get());
+        .and_then(|operation| operation.join());
     match verification {
         Ok(result) => classify_hello(result.0).inspect_err(|_| {
             log::warn!("Windows Hello 认证未通过: {}", result.0);

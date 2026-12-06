@@ -73,7 +73,7 @@ fn connected_ssids() -> windows::core::Result<(Vec<String>, Option<WifiReadIssue
     let filter = ConnectionProfileFilter::new()?;
     filter.SetIsWlanConnectionProfile(true)?;
     filter.SetIsConnected(true)?;
-    let profiles = NetworkInformation::FindConnectionProfilesAsync(&filter)?.get()?;
+    let profiles = NetworkInformation::FindConnectionProfilesAsync(&filter)?.join()?;
     Ok(profile_ssids(profiles.Size(), |index| {
         profiles.GetAt(index)
     }))
