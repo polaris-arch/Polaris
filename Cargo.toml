@@ -54,3 +54,8 @@ futures = "0.3"
 strip = "symbols"
 lto = "fat"
 codegen-units = 1
+
+# 上游版本要求落后于本仓已用最新版的第三方 crate，改用 vendor/ 下只改依赖要求的副本，清单与删除条件见 vendor/README.md。
+[patch.crates-io]
+tauri-plugin-notification = { path = "vendor/tauri-plugin-notification" }
+tauri-plugin-single-instance = { path = "vendor/tauri-plugin-single-instance" }

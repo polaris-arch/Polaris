@@ -1,0 +1,10 @@
+# 本地补丁 crate
+
+本仓依赖一律用最新版。下面这些上游 crate 的正式版还在要求旧版本的依赖，导致同一个 crate 被编译两份，所以根 `Cargo.toml` 的 `[patch.crates-io]` 把它们指到这里的副本。
+
+副本取自 crates.io 发布包（核对过与原 `Cargo.lock` checksum 一致），版本号不变；只改依赖要求和编译所需的最少代码，删掉了 `.cargo_vcs_info.json`、`Cargo.toml.orig`、`Cargo.lock` 和 `.github`。上游发布了采用新依赖的版本后，删掉对应目录和 `[patch.crates-io]` 里那一行，再升级该 crate。
+
+| crate@版本 | 改了什么 | 上游进展 | 何时可删 |
+| --- | --- | --- | --- |
+| tauri-plugin-notification@2.8.1 | zbus 5 改 6（6 去掉了阻塞接口，`src/desktop.rs` 改成在 Tauri 运行时上调异步接口），notify-rust 要求提到 4.19 | tauri-apps/plugins-workspace#3792（未合并），`src/desktop.rs` 照搬该 PR | 2.8.1 之后首个依赖 zbus 6 的版本 |
+| tauri-plugin-single-instance@2.5.5 | zbus 5.9 改 6，tokio 加 `rt-multi-thread`；`src/platform_impl/linux.rs` 照搬 PR | tauri-apps/plugins-workspace#3759（未合并），只取了代码，没取文档 | 2.5.5 之后首个依赖 zbus 6 的版本 |
