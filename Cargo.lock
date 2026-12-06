@@ -686,7 +686,7 @@ version = "0.9.12"
 dependencies = [
  "libc",
  "libdbus-sys",
- "windows-sys 0.101.0",
+ "windows-sys",
 ]
 
 [[package]]
@@ -747,7 +747,7 @@ dependencies = [
  "libc",
  "option-ext",
  "redox_users",
- "windows-sys 0.101.0",
+ "windows-sys",
 ]
 
 [[package]]
@@ -776,12 +776,10 @@ dependencies = [
 [[package]]
 name = "dlopen2"
 version = "0.9.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "60768c353d76ba6dd1b6332a5dbbdd3bc2dddadc2935f4cc6a9d0f17ca8ecb6a"
 dependencies = [
  "dlopen2_derive",
  "libc",
- "windows-sys 0.61.2",
+ "windows-sys",
 ]
 
 [[package]]
@@ -900,7 +898,7 @@ name = "errno"
 version = "0.3.15"
 dependencies = [
  "libc",
- "windows-sys 0.101.0",
+ "windows-sys",
 ]
 
 [[package]]
@@ -1278,7 +1276,7 @@ dependencies = [
  "gobject-sys",
  "libc",
  "system-deps",
- "windows-sys 0.101.0",
+ "windows-sys",
 ]
 
 [[package]]
@@ -2180,7 +2178,7 @@ version = "1.2.5"
 dependencies = [
  "libc",
  "wasi",
- "windows-sys 0.101.0",
+ "windows-sys",
 ]
 
 [[package]]
@@ -2211,7 +2209,7 @@ dependencies = [
  "png",
  "serde",
  "thiserror",
- "windows-sys 0.101.0",
+ "windows-sys",
 ]
 
 [[package]]
@@ -2647,7 +2645,7 @@ dependencies = [
  "objc2-foundation",
  "objc2-ui-kit",
  "serde",
- "windows-sys 0.101.0",
+ "windows-sys",
 ]
 
 [[package]]
@@ -2895,7 +2893,7 @@ dependencies = [
  "uuid",
  "window-vibrancy",
  "windows",
- "windows-sys 0.101.0",
+ "windows-sys",
  "zbus",
 ]
 
@@ -2932,7 +2930,7 @@ dependencies = [
  "tempfile",
  "thiserror",
  "tokio",
- "windows-sys 0.101.0",
+ "windows-sys",
 ]
 
 [[package]]
@@ -2957,7 +2955,7 @@ dependencies = [
  "tempfile",
  "thiserror",
  "tokio",
- "windows-sys 0.101.0",
+ "windows-sys",
 ]
 
 [[package]]
@@ -2973,7 +2971,7 @@ dependencies = [
  "socket2",
  "tempfile",
  "thiserror",
- "windows-sys 0.101.0",
+ "windows-sys",
 ]
 
 [[package]]
@@ -3168,7 +3166,7 @@ dependencies = [
  "serde_json",
  "sha2",
  "tempfile",
- "windows-sys 0.101.0",
+ "windows-sys",
 ]
 
 [[package]]
@@ -3485,7 +3483,7 @@ dependencies = [
  "wasm-bindgen",
  "wasm-bindgen-futures",
  "web-sys",
- "windows-sys 0.101.0",
+ "windows-sys",
 ]
 
 [[package]]
@@ -3497,7 +3495,7 @@ dependencies = [
  "getrandom",
  "libc",
  "untrusted",
- "windows-sys 0.101.0",
+ "windows-sys",
 ]
 
 [[package]]
@@ -3523,7 +3521,7 @@ dependencies = [
  "errno",
  "libc",
  "linux-raw-sys",
- "windows-sys 0.101.0",
+ "windows-sys",
 ]
 
 [[package]]
@@ -3578,7 +3576,7 @@ dependencies = [
  "security-framework",
  "security-framework-sys",
  "webpki-root-certs",
- "windows-sys 0.101.0",
+ "windows-sys",
 ]
 
 [[package]]
@@ -3633,7 +3631,7 @@ dependencies = [
 name = "schannel"
 version = "0.1.30"
 dependencies = [
- "windows-sys 0.101.0",
+ "windows-sys",
 ]
 
 [[package]]
@@ -3986,7 +3984,7 @@ name = "socket2"
 version = "0.6.5"
 dependencies = [
  "libc",
- "windows-sys 0.101.0",
+ "windows-sys",
 ]
 
 [[package]]
@@ -4006,7 +4004,7 @@ dependencies = [
  "tracing",
  "wasm-bindgen",
  "web-sys",
- "windows-sys 0.101.0",
+ "windows-sys",
 ]
 
 [[package]]
@@ -4490,7 +4488,7 @@ dependencies = [
  "thiserror",
  "tokio",
  "tracing",
- "windows-sys 0.101.0",
+ "windows-sys",
  "zbus",
 ]
 
@@ -4619,7 +4617,7 @@ dependencies = [
  "getrandom",
  "once_cell",
  "rustix",
- "windows-sys 0.101.0",
+ "windows-sys",
 ]
 
 [[package]]
@@ -4710,7 +4708,7 @@ dependencies = [
  "socket2",
  "tokio-macros",
  "tracing",
- "windows-sys 0.101.0",
+ "windows-sys",
 ]
 
 [[package]]
@@ -4981,7 +4979,7 @@ dependencies = [
  "png",
  "serde",
  "thiserror",
- "windows-sys 0.101.0",
+ "windows-sys",
 ]
 
 [[package]]
@@ -5026,7 +5024,7 @@ version = "1.2.1"
 dependencies = [
  "memoffset",
  "tempfile",
- "windows-sys 0.101.0",
+ "windows-sys",
 ]
 
 [[package]]
@@ -5369,7 +5367,7 @@ checksum = "ac3b87c63620426dd9b991e5ce0329eff545bccbbb34f3be09ff6fb6ab51b7b6"
 name = "winapi-util"
 version = "0.1.11"
 dependencies = [
- "windows-sys 0.101.0",
+ "windows-sys",
 ]
 
 [[package]]
@@ -5388,7 +5386,7 @@ dependencies = [
  "objc2-foundation",
  "objc2-quartz-core",
  "raw-window-handle",
- "windows-sys 0.101.0",
+ "windows-sys",
  "windows-version",
 ]
 
@@ -5572,15 +5570,6 @@ dependencies = [
 
 [[package]]
 name = "windows-sys"
-version = "0.61.2"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "ae137229bcbd6cdf0f7b80a31df61766145077ddf49416a728b02cb3921ff3fc"
-dependencies = [
- "windows-link 0.2.1",
-]
-
-[[package]]
-name = "windows-sys"
 version = "0.101.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "eed2df9f5f458664c87437f6758f0d93085b06433bf66b2b84c23c19f3d2012c"
@@ -5629,7 +5618,7 @@ name = "winreg"
 version = "0.56.0"
 dependencies = [
  "cfg-if",
- "windows-sys 0.101.0",
+ "windows-sys",
 ]
 
 [[package]]
@@ -5819,7 +5808,7 @@ dependencies = [
  "tracing",
  "uds_windows",
  "uuid",
- "windows-sys 0.101.0",
+ "windows-sys",
  "winnow",
  "zbus_macros",
  "zbus_utils",
@@ -5942,7 +5931,7 @@ dependencies = [
  "rustix",
  "socket2",
  "tracing",
- "windows-sys 0.101.0",
+ "windows-sys",
 ]
 
 [[package]]

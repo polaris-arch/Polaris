@@ -404,6 +404,11 @@ export const PACKAGE_IMPACT_SCOPES = Object.freeze({
     platforms: ALL,
     why: 'parking_lot 的底层库（改用 windows-link 0.101），各平台都链接它。',
   },
+  'vendor/dlopen2/': {
+    kernel: false,
+    platforms: ['linux'],
+    why: 'dlopen2 本地副本（只改 Windows 段的 windows-sys 0.61 改 0.101，发行目标不编译那段），tao 在 Linux 上用它加载 GTK/X11 库。',
+  },
   'vendor/derive_more-impl/': {
     kernel: false,
     platforms: ALL,

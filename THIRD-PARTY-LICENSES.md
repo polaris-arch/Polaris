@@ -7,7 +7,7 @@
 
 vendor 进仓、随产物分发、但不由包管理器管理的第三方资产（如随包字体）生态列标 `vendored`。
 
-本文件由 `scripts/gen-third-party-licenses.mjs` 生成，请勿手改。共 490 个包，
+本文件由 `scripts/gen-third-party-licenses.mjs` 生成，请勿手改。共 489 个包，
 221 份互不相同的许可文本（多数包共用逐字相同的文本，故按文本分组，每份只出现一次）。
 
 ## 清单
@@ -472,7 +472,6 @@ vendor 进仓、随产物分发、但不由包管理器管理的第三方资产�
 | windows-strings | 0.101.0 | Rust | MIT OR Apache-2.0 |
 | windows-strings | 0.5.1 | Rust | MIT OR Apache-2.0 |
 | windows-sys | 0.101.0 | Rust | MIT OR Apache-2.0 |
-| windows-sys | 0.61.2 | Rust | MIT OR Apache-2.0 |
 | windows-threading | 0.101.0 | Rust | MIT OR Apache-2.0 |
 | windows-time | 0.101.0 | Rust | MIT OR Apache-2.0 |
 | windows-version | 0.101.0 | Rust | MIT OR Apache-2.0 |
@@ -35306,7 +35305,7 @@ PackageDownloadLocation: git+ssh://github.com/tauri-apps/window-vibrancy.git
 Creator: Person: Daniel Thompson-Yvetot
 ```
 
-### 208. 适用于 23 个包
+### 208. 适用于 22 个包
 
 <details><summary>包清单</summary>
 
@@ -35329,7 +35328,6 @@ Creator: Person: Daniel Thompson-Yvetot
 - windows-strings 0.101.0 — https://github.com/microsoft/windows-rs
 - windows-strings 0.5.1 — https://github.com/microsoft/windows-rs
 - windows-sys 0.101.0 — https://github.com/microsoft/windows-rs
-- windows-sys 0.61.2 — https://github.com/microsoft/windows-rs
 - windows-threading 0.101.0 — https://github.com/microsoft/windows-rs
 - windows-time 0.101.0 — https://github.com/microsoft/windows-rs
 - windows-version 0.101.0 — https://github.com/microsoft/windows-rs
