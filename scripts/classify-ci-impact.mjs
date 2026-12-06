@@ -249,6 +249,11 @@ export const PACKAGE_IMPACT_SCOPES = Object.freeze({
     platforms: ALL,
     why: 'gRPC 代码生成（改用 prettyplease 0.3 与 syn 3），构建期生成链接进产物的代码。',
   },
+  'vendor/bindgen/': {
+    kernel: false,
+    platforms: ALL,
+    why: 'C 头文件绑定生成（改用 itertools 0.15、shlex 2），btls-sys 构建期用它生成链接进产物的绑定。',
+  },
   'crates/ios-tailnet-policy/': {
     kernel: false,
     platforms: NO_LEG,
