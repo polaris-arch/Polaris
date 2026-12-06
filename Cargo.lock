@@ -4711,12 +4711,10 @@ dependencies = [
 [[package]]
 name = "tauri-runtime-wry"
 version = "2.13.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "34a8d0c102664aaec2d2bfc4e8c4375e253a4192f574bb4352517c152643c6a8"
 dependencies = [
  "gtk",
  "http",
- "jni 0.21.1",
+ "jni 0.22.4",
  "log",
  "objc2",
  "objc2-app-kit",

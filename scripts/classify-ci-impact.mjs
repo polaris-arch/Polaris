@@ -349,6 +349,11 @@ export const PACKAGE_IMPACT_SCOPES = Object.freeze({
     platforms: ALL,
     why: 'Tauri 运行时接口的本地副本（Android 侧改用 jni 0.22），各平台都链接它。',
   },
+  'vendor/tauri-runtime-wry/': {
+    kernel: false,
+    platforms: ALL,
+    why: 'Tauri 的 wry 运行时本地副本（Android 侧改用 jni 0.22），各平台都链接它。',
+  },
   'crates/ios-tailnet-policy/': {
     kernel: false,
     platforms: NO_LEG,

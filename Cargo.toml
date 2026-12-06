@@ -90,3 +90,4 @@ ndk = { path = "vendor/ndk" }
 tao = { path = "vendor/tao" }
 wry = { path = "vendor/wry" }
 tauri-runtime = { path = "vendor/tauri-runtime" }
+tauri-runtime-wry = { path = "vendor/tauri-runtime-wry" }
