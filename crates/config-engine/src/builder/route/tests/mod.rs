@@ -1769,9 +1769,23 @@ fn subscription_update_proxy_predicate_matches_generated_route() {
         Some("proxy-selector")
     );
 
+    // The direct sentinel is not proxied yet, but the route stays on the selector so a hot
+    // switch to a node also moves subscription traffic onto that node.
+    config.selected_server_id = Some("__direct__".into());
+    assert!(!subscription_update_route_uses_proxy(&config));
+    assert!(subscription_update_route_targets_selector(&config));
+    assert_eq!(
+        subscription_update_outbound(&config).as_deref(),
+        Some("proxy-selector")
+    );
+
     for (mode, selected, why) in [
         (ProxyMode::Direct, Some("s1"), "direct mode"),
-        (ProxyMode::Smart, Some("__direct__"), "direct sentinel"),
+        (
+            ProxyMode::Direct,
+            Some("__direct__"),
+            "direct mode sentinel",
+        ),
         (
             ProxyMode::Smart,
             Some("__block__"),
@@ -1789,13 +1803,41 @@ fn subscription_update_proxy_predicate_matches_generated_route() {
     }
 
     config.proxy_mode = ProxyMode::Smart;
-    config.selected_server_id = None;
-    config.servers.clear();
-    assert!(!subscription_update_route_uses_proxy(&config));
+    config
+        .servers
+        .push(crate::user_config::server_config::ServerConfig {
+            id: "w1".into(),
+            name: "WG".into(),
+            protocol: Protocol::Wireguard,
+            address: "1.2.3.4".into(),
+            port: 443,
+            wireguard_settings: Some(Box::new(
+                crate::user_config::server_config::WireGuardSettings {
+                    allowed_ips: vec!["10.0.0.0/24".into()],
+                    allow_internet: Some(false),
+                    ..Default::default()
+                },
+            )),
+            ..Default::default()
+        });
+    config.selected_server_id = Some("w1".into());
+    assert!(!subscription_update_route_targets_selector(&config));
     assert_eq!(
         subscription_update_outbound(&config).as_deref(),
-        Some("direct")
+        Some("direct"),
+        "mesh exit fallback"
     );
+
+    for selected in [None, Some("__direct__")] {
+        config.selected_server_id = selected.map(str::to_owned);
+        config.servers.clear();
+        assert!(!subscription_update_route_uses_proxy(&config));
+        assert_eq!(
+            subscription_update_outbound(&config).as_deref(),
+            Some("direct"),
+            "empty server list"
+        );
+    }
 }
 
 /// update-in 那条腿的出站（None = 没生成该规则）。

@@ -438,10 +438,10 @@ pub fn build_route_config_with_report(
     // Subscription-only SSRF guard. Keep these three rules adjacent and ahead
     // of every generic direct/private/custom route: resolve -> reject -> pin.
     if deps.subscription_update_in_port.is_some() {
-        // This is also consumed by the command layer before it chooses the local SOCKS client.
-        // Keeping the route decision in one predicate prevents a live port from being mistaken
-        // for a proxy path when the generated core route ultimately exits direct.
-        let outbound = if subscription_update_route_uses_proxy(config) {
+        // A selected direct sentinel is a hot-switchable member of the selector, so pin the
+        // selector rather than the literal `direct`: a later hot switch to a node must carry
+        // this route with it. The command layer still applies the full predicate below.
+        let outbound = if subscription_update_route_targets_selector(config) {
             user_exit_tag
         } else {
             "direct"
@@ -1945,8 +1945,16 @@ pub fn mesh_selected_exit_falls_back_to_direct(config: &UserConfig) -> bool {
 /// selector, and a mesh exit without full-tunnel capability all end at `direct`. The command layer
 /// uses this same predicate to enforce `subscriptionProxyPolicy="proxy"` before sending bytes.
 pub fn subscription_update_route_uses_proxy(config: &UserConfig) -> bool {
-    config.proxy_mode != ProxyMode::Direct
+    subscription_update_route_targets_selector(config)
         && !is_direct_selection(config.effective_selected_server_id())
+}
+
+/// Whether the generated `subscription-update-in` route targets the selector instead of `direct`.
+///
+/// Only conditions that a selector hot switch cannot change belong here; the direct sentinel is
+/// left to the selector so the route follows a later hot switch to a node.
+pub fn subscription_update_route_targets_selector(config: &UserConfig) -> bool {
+    config.proxy_mode != ProxyMode::Direct
         && !is_block_selection(config.effective_selected_server_id())
         && !config.servers.is_empty()
         && !mesh_selected_exit_falls_back_to_direct(config)
