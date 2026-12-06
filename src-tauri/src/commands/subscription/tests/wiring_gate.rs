@@ -229,82 +229,161 @@ fn preview_treats_renderer_via_proxy_as_preference_not_effective_fact() {
 #[test]
 fn every_egress_write_passes_the_selector_write_fence() {
     const BEGIN: &str = "SELECTOR_WRITE_FENCE.begin().await";
-    // (文件, `.select_outbound(`, `.set_clash_mode(`, `.select_outbound_on_probe_graph(`, 为何安全)
-    let registry: [(&str, usize, usize, usize, &str); 9] = [
+    // Every egress-moving call site, keyed by file and receiver: a new site, or the same count with
+    // a swapped receiver, fails here and must say why it is safe. Why the registered ones are:
+    // management_api.rs — inside `GrpcManagementApi`, fenced; hot_switch.rs — trait objects or
+    // `GrpcManagementApi`; native_auto.rs — `GrpcManagementApi` and a cfg(test) stub;
+    // auto_switch.rs — trait object, probe-graph `proxy-selector` fenced; runtime_config.rs —
+    // direct client and graph publication, both fenced; proxy.rs / prerequisite.rs — only the
+    // `probe-selector-k` slots; startup.rs — startup self-check before `running`; ts_exit.rs —
+    // restores the configured exit node; proxy_carrier.rs — debug + feature verification carrier.
+    const WRITES: [&str; 5] = [
+        ".select_outbound(",
+        ".set_clash_mode(",
+        ".select_outbound_on_probe_graph(",
+        ".apply_runtime_config(",
+        ".set_tailscale_exit_node(",
+    ];
+    let registered: Vec<(&str, &str, &str)> = vec![
         (
-            "runtime/management_api.rs",
-            1,
-            1,
-            0,
-            "GrpcManagementApi 方法内接栅栏",
-        ),
-        (
-            "runtime/proxy/hot_switch.rs",
-            4,
-            1,
-            0,
-            "接收者都是 trait 对象或 GrpcManagementApi",
-        ),
-        (
-            "runtime/proxy/native_auto.rs",
-            2,
-            0,
-            0,
-            "GrpcManagementApi 与 cfg(test) 桩",
-        ),
-        (
-            "runtime/proxy/auto_switch.rs",
-            1,
-            0,
-            2,
-            "trait 对象；探测图上的 proxy-selector 接栅栏",
-        ),
-        (
-            "runtime/proxy/runtime_config.rs",
-            0,
-            1,
-            0,
-            "直连 SingBoxApiClient，接栅栏",
-        ),
-        ("runtime/proxy.rs", 1, 0, 1, "只写 probe-selector-k 测速槽"),
-        (
-            "runtime/proxy/prerequisite.rs",
-            1,
-            0,
-            0,
-            "只写 probe-selector-k 测速槽",
-        ),
-        (
-            "runtime/proxy/startup.rs",
-            1,
-            1,
-            0,
-            "起核自证，核标记运行之前",
+            "native_verification/proxy_carrier.rs",
+            ".select_outbound(",
+            "client",
         ),
         (
             "native_verification/proxy_carrier.rs",
-            3,
-            0,
-            0,
-            "debug + feature 验收载体",
+            ".select_outbound(",
+            "client",
         ),
+        (
+            "native_verification/proxy_carrier.rs",
+            ".select_outbound(",
+            "client",
+        ),
+        ("runtime/management_api.rs", ".select_outbound(", "client"),
+        ("runtime/management_api.rs", ".set_clash_mode(", "client"),
+        ("runtime/proxy.rs", ".select_outbound(", "match client"),
+        (
+            "runtime/proxy.rs",
+            ".select_outbound_on_probe_graph(",
+            "generation && scope.client.captured_transport_live() && scope .client",
+        ),
+        ("runtime/proxy/auto_switch.rs", ".select_outbound(", "api"),
+        (
+            "runtime/proxy/auto_switch.rs",
+            ".select_outbound_on_probe_graph(",
+            "match scope .client",
+        ),
+        (
+            "runtime/proxy/auto_switch.rs",
+            ".select_outbound_on_probe_graph(",
+            "scope .client",
+        ),
+        (
+            "runtime/proxy/hot_switch.rs",
+            ".select_outbound(",
+            "self.current_api()?",
+        ),
+        ("runtime/proxy/hot_switch.rs", ".select_outbound(", "api"),
+        ("runtime/proxy/hot_switch.rs", ".select_outbound(", "if api"),
+        (
+            "runtime/proxy/hot_switch.rs",
+            ".select_outbound(",
+            "self.management_api() .await",
+        ),
+        ("runtime/proxy/hot_switch.rs", ".set_clash_mode(", "if api"),
+        (
+            "runtime/proxy/native_auto.rs",
+            ".select_outbound(",
+            "return sink",
+        ),
+        ("runtime/proxy/native_auto.rs", ".select_outbound(", "api"),
+        ("runtime/proxy/prerequisite.rs", ".select_outbound(", "api"),
+        (
+            "runtime/proxy/runtime_config.rs",
+            ".set_clash_mode(",
+            "if client",
+        ),
+        (
+            "runtime/proxy/runtime_config.rs",
+            ".apply_runtime_config(",
+            "client",
+        ),
+        ("runtime/proxy/startup.rs", ".select_outbound(", "client"),
+        ("runtime/proxy/startup.rs", ".set_clash_mode(", "client"),
+        (
+            "runtime/proxy/ts_exit.rs",
+            ".set_tailscale_exit_node(",
+            "match client",
+        ),
+    ];
+    // `SingBoxApiClient::connect*` builds a client that can issue any write above. The existing
+    // ones are registered; any write made through them is a site above. A new one must show its
+    // client cannot move the egress around the fence.
+    let registered_connects: Vec<(&str, usize)> = vec![
+        ("native_verification/hot_switch.rs", 1),
+        ("native_verification/proxy_carrier.rs", 5),
+        ("runtime/proxy/management_api.rs", 3),
+        ("runtime/proxy/prerequisite.rs", 1),
+        ("runtime/proxy/prerequisite/ios_measurement.rs", 1),
+        ("runtime/proxy/runtime_config/api_handoff.rs", 1),
+        ("runtime/proxy/startup.rs", 2),
+        ("runtime/proxy/ts_exit.rs", 1),
+        ("runtime/tailscale_login_core.rs", 1),
     ];
     let files: Vec<(String, String)> = module_files("")
         .into_iter()
         .map(|(path, source)| (path, literal_face(&source)))
         .collect();
+    let receiver = |code: &str, at: usize| {
+        let start = code[..at]
+            .rfind([';', '{', '}', '=', ','])
+            .map_or(0, |i| i + 1);
+        code[start..at]
+            .split_whitespace()
+            .collect::<Vec<_>>()
+            .join(" ")
+            .trim_start_matches('>')
+            .trim()
+            .to_owned()
+    };
+    let mut sites = Vec::new();
+    let mut connects = Vec::new();
     for (path, code) in &files {
-        let counts = (
-            code.matches(".select_outbound(").count(),
-            code.matches(".set_clash_mode(").count(),
-            code.matches(".select_outbound_on_probe_graph(").count(),
-        );
-        let expected = registry
-            .iter()
-            .find(|entry| entry.0 == path)
-            .map_or((0, 0, 0), |entry| (entry.1, entry.2, entry.3));
-        assert_eq!(counts, expected, "{path}：出口写入调用点与登记表不符");
+        for call in WRITES {
+            for (at, _) in code.match_indices(call) {
+                sites.push((path.clone(), call.to_owned(), receiver(code, at)));
+            }
+            // UFCS bypasses the receiver registry: `SingBoxApiClient::select_outbound(&c, ..)`.
+            let ufcs = format!("::{}", &call[1..]);
+            assert!(!code.contains(&ufcs), "{path}：{ufcs} 绕过了调用点登记");
+        }
+        let count = code.matches("SingBoxApiClient::connect").count();
+        if count > 0 {
+            connects.push((path.clone(), count));
+        }
     }
+    let owned = |entries: &[(&str, &str, &str)]| {
+        entries
+            .iter()
+            .map(|(path, call, receiver)| {
+                (
+                    (*path).to_owned(),
+                    (*call).to_owned(),
+                    (*receiver).to_owned(),
+                )
+            })
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(sites, owned(&registered), "出口写入调用点与登记表不符");
+    assert_eq!(
+        connects,
+        registered_connects
+            .iter()
+            .map(|(path, count)| ((*path).to_owned(), *count))
+            .collect::<Vec<_>>(),
+        "SingBoxApiClient 构造点与登记表不符"
+    );
     let code_of = |rel: &str| {
         files
             .iter()
@@ -382,14 +461,32 @@ fn every_egress_write_passes_the_selector_write_fence() {
     assert!(begin < apply && apply < settle && settle < release);
 
     // Trait-object writes: production implementations are exactly the fenced client and the
-    // generation wrapper that forwards to another implementation.
+    // generation wrapper that forwards to another implementation. `ManagementApi` lives in
+    // `crates/switch-engine`, so sibling crates are scanned too (their `tests/` excluded).
+    let crates_dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../crates");
+    let mut crate_files: Vec<(String, String)> = std::fs::read_dir(&crates_dir)
+        .expect("crates/ 取材面")
+        .filter_map(|entry| entry.ok().map(|entry| entry.path()))
+        .filter(|dir| dir.join("Cargo.toml").is_file() && dir.join("src").is_dir())
+        .flat_map(|dir| {
+            let name = dir.file_name().unwrap().to_string_lossy().into_owned();
+            polaris_source_probe::module_files_in(&dir, "")
+                .into_iter()
+                .map(move |(path, source)| {
+                    (format!("crates/{name}/src/{path}"), literal_face(&source))
+                })
+        })
+        .collect();
+    crate_files.sort();
     let impls: Vec<String> = files
         .iter()
+        .chain(&crate_files)
         .flat_map(|(path, code)| {
             code.lines()
                 .filter(|line| {
-                    line.contains("impl ManagementApi for")
-                        || line.contains("impl RuntimeSelectionApi for")
+                    line.contains("impl")
+                        && (line.contains("ManagementApi for")
+                            || line.contains("RuntimeSelectionApi for"))
                 })
                 .map(move |line| format!("{path}: {}", line.trim()))
         })
@@ -401,7 +498,24 @@ fn every_egress_write_passes_the_selector_write_fence() {
             "runtime/proxy/hot_switch.rs: impl RuntimeSelectionApi for GrpcManagementApi {",
             "runtime/proxy/hot_switch.rs: impl ManagementApi for GenerationManagementApi<'_> {",
             "runtime/proxy/hot_switch.rs: impl ManagementApi for TestPutSink {",
+            "crates/switch-engine/src/executor.rs: impl ManagementApi for MockManagementApi {",
         ]
+    );
+    let executor = &crate_files
+        .iter()
+        .find(|(path, _)| path == "crates/switch-engine/src/executor.rs")
+        .unwrap()
+        .1;
+    let mock = executor
+        .find("impl ManagementApi for MockManagementApi {")
+        .unwrap();
+    assert!(
+        executor[..mock]
+            .lines()
+            .rev()
+            .take(3)
+            .any(|line| line.trim() == "#[cfg(test)]"),
+        "MockManagementApi 只能是测试桩"
     );
     let hot = code_of("runtime/proxy/hot_switch.rs");
     let sink = hot.find("impl ManagementApi for TestPutSink {").unwrap();
