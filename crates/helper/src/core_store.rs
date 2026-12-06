@@ -272,7 +272,12 @@ impl OwnerPolicy {
             //（`user_control::registered`）。
             let sec = WinProcOps::default()
                 .read_object_security(name)
-                .map_err(|error| io::Error::other(format!("store ACL unavailable: {error}")))?;
+                .map_err(|error| {
+                    io::Error::new(
+                        io::ErrorKind::PermissionDenied,
+                        format!("store ACL unavailable: {error}"),
+                    )
+                })?;
             if !coreacl::judge_object(name, &sec).is_empty() {
                 return Err(invalid("untrusted store ACL"));
             }
@@ -556,6 +561,11 @@ fn store_admission_failure(error: io::Error) -> io::Error {
         error.kind(),
         io::ErrorKind::InvalidData | io::ErrorKind::InvalidInput
     );
+    // Windows: an object whose ACL cannot be read (`OwnerPolicy::check`) keeps the repair hint,
+    // since repairing the helper rewrites those ACLs; registration reconciliation still treats it
+    // as a read failure rather than a revoked registration.
+    #[cfg(windows)]
+    let structural = structural || error.kind() == io::ErrorKind::PermissionDenied;
     #[cfg(any(target_os = "linux", target_os = "macos"))]
     let structural = structural
         || matches!(

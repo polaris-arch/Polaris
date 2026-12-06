@@ -775,7 +775,10 @@ fn private_pipes_follow_registration_changes() {
     let sync = |pipes: &mut UserPipes<u32, String>, stamp: u32, sids: &[&str]| {
         pipes.sync(
             stamp,
-            || Ok(sids.iter().map(|sid| (*sid).to_owned()).collect()),
+            || Registrations {
+                owners: sids.iter().map(|sid| (*sid).to_owned()).collect(),
+                ..Default::default()
+            },
             |sid| {
                 if sid == "S-1-5-21-9" && *failing.borrow() {
                     return Err(std::io::ErrorKind::OutOfMemory.into());
@@ -821,13 +824,20 @@ fn unreadable_registrations_keep_private_pipes_and_retry() {
     let mut stopped = Vec::new();
     pipes.sync(
         1,
-        || Ok(vec!["S-1-5-21-1".into()]),
+        || Registrations {
+            owners: vec!["S-1-5-21-1".into()],
+            ..Default::default()
+        },
         |sid| Ok(sid.into()),
         |_, _| {},
     );
     pipes.sync(
         2,
-        || Err(std::io::ErrorKind::Other.into()),
+        || Registrations {
+            partial: true,
+            error: Some(std::io::ErrorKind::Other.into()),
+            ..Default::default()
+        },
         |_| unreachable!(),
         |sid, _| stopped.push(sid.to_owned()),
     );
@@ -838,11 +848,75 @@ fn unreadable_registrations_keep_private_pipes_and_retry() {
     // The failed pass was not recorded: the same stamp is read again.
     pipes.sync(
         2,
-        || Ok(Vec::new()),
+        Registrations::default,
         |_| unreachable!(),
         |sid, _| stopped.push(sid.to_owned()),
     );
     assert_eq!(stopped, ["S-1-5-21-1"]);
+}
+
+#[test]
+fn one_unreadable_registration_does_not_hold_back_the_others() {
+    use std::cell::RefCell;
+    let events = RefCell::new(Vec::<String>::new());
+    let mut pipes = UserPipes::<u32, String>::default();
+    let mut sync = |stamp: u32, read: Registrations| {
+        pipes.sync(
+            stamp,
+            || read,
+            |owner| {
+                events.borrow_mut().push(format!("open {owner}"));
+                Ok(owner.to_owned())
+            },
+            |owner, _| events.borrow_mut().push(format!("stop {owner}")),
+        );
+        events.take()
+    };
+    let owners = |names: &[&str]| names.iter().map(|name| (*name).to_owned()).collect();
+    // Startup with an unreadable registration list still opens the administrators' pipe.
+    assert_eq!(
+        sync(
+            1,
+            Registrations {
+                owners: owners(&["admin"]),
+                partial: true,
+                error: Some(std::io::ErrorKind::PermissionDenied.into()),
+                ..Default::default()
+            }
+        ),
+        ["open admin"]
+    );
+    assert_eq!(
+        sync(
+            2,
+            Registrations {
+                owners: owners(&["admin", "S-1", "S-2"]),
+                ..Default::default()
+            }
+        ),
+        ["open S-1", "open S-2"]
+    );
+    // S-1 unreadable, S-2 removed, S-3 added: S-1 is kept, the others are reconciled.
+    let unreadable = || Registrations {
+        owners: owners(&["admin", "S-3"]),
+        unknown: owners(&["S-1"]),
+        error: Some(std::io::ErrorKind::PermissionDenied.into()),
+        ..Default::default()
+    };
+    assert_eq!(sync(3, unreadable()), ["stop S-2", "open S-3"]);
+    // The pass was incomplete, so the same stamp is read again; nothing changes meanwhile.
+    assert!(sync(3, unreadable()).is_empty());
+    // Once readable and gone, S-1 is stopped.
+    assert_eq!(
+        sync(
+            3,
+            Registrations {
+                owners: owners(&["admin", "S-3"]),
+                ..Default::default()
+            }
+        ),
+        ["stop S-1"]
+    );
 }
 
 #[test]

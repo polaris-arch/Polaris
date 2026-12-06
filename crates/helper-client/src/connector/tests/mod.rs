@@ -134,6 +134,46 @@ mod windows_pipe_selection {
     }
 
     #[test]
+    fn private_pipe_reopened_after_the_wait_is_still_verified() {
+        // The second open after a busy wait goes through the same server check: a name taken in
+        // the meantime must not receive the token, so the shared pipe is used.
+        use std::cell::Cell;
+        let opens = Cell::new(0);
+        let calls = RefCell::new(Vec::new());
+        let result = open_verified(
+            vec![(PathBuf::from(PRIVATE), "user-sddl".to_owned())],
+            (Path::new(SHARED), "shared-sddl"),
+            |path| {
+                opens.set(opens.get() + 1);
+                if path == Path::new(PRIVATE) && opens.get() == 1 {
+                    Err(io::Error::from_raw_os_error(231))
+                } else {
+                    Ok(path.to_path_buf())
+                }
+            },
+            |stream: &PathBuf, sddl| {
+                calls
+                    .borrow_mut()
+                    .push(format!("verify {} {sddl}", stream.display()));
+                if stream == Path::new(SHARED) {
+                    Ok(())
+                } else {
+                    Err(io::ErrorKind::PermissionDenied.into())
+                }
+            },
+            |_| {},
+        );
+        assert_eq!(result.unwrap(), (PathBuf::from(SHARED), true));
+        assert_eq!(
+            calls.into_inner(),
+            [
+                format!("verify {PRIVATE} user-sddl"),
+                format!("verify {SHARED} shared-sddl"),
+            ]
+        );
+    }
+
+    #[test]
     fn private_pipes_are_tried_in_order_and_unverified_ones_skipped() {
         const ADMIN: &str = r"\\.\pipe\polaris-helper-admin-0";
         let calls = RefCell::new(Vec::new());

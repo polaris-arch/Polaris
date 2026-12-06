@@ -416,7 +416,7 @@ pub fn parse_request(cmd: &str, args: &[&str]) -> Option<Request> {
 ///
 /// 触发点同 Unix 侧：启动时一次；之后公共管道每来一条连接比一次登记身份戳 `S`，变了才对账。`H` 是服务
 /// 循环的停止句柄。管道建不成（资源失败等）就跳过该属主；本轮记为不完整，下次连接再试，同一属主连续
-/// 失败只记一次日志。登记读失败（缺失、内容不合法以外）时保留现有管道，本轮同样不完整。
+/// 失败只记一次日志。登记读失败（缺失、内容不合法以外）的属主保留现有管道，本轮同样不完整。
 pub struct UserPipes<S, H> {
     open: std::collections::BTreeMap<String, H>,
     /// 上一次完整对账时的身份戳；还没完整过为 `None`。
@@ -437,43 +437,61 @@ impl<S, H> Default for UserPipes<S, H> {
     }
 }
 
+/// 一次读登记的结果（[`UserPipes::sync`]）。
+#[derive(Debug, Default)]
+pub struct Registrations {
+    /// 读到且登记有效的属主：缺管道的就建。
+    pub owners: Vec<String>,
+    /// 登记读不出来的属主：已有的管道原样保留，也不新建。
+    pub unknown: Vec<String>,
+    /// 连登记列表都没读全：本轮不停任何管道。
+    pub partial: bool,
+    /// 本轮第一个读错误；读失败持续期间只记一次日志。
+    pub error: Option<std::io::Error>,
+}
+
 impl<S: PartialEq, H> UserPipes<S, H> {
     /// `stamp` 已对过账就直接返回；否则按 `registered()` 增删：已不在登记里的交 `stop`，缺的交 `open`。
-    /// `registered()` 读失败时什么都不动。
+    /// 读不出来的属主（[`Registrations::unknown`]）保持原样，列表没读全（[`Registrations::partial`]）
+    /// 时不停任何管道；其余属主照常对账，这样一条坏登记不会拖住别人的管道和管理员管道。
     pub fn sync(
         &mut self,
         stamp: S,
-        registered: impl FnOnce() -> std::io::Result<Vec<String>>,
+        registered: impl FnOnce() -> Registrations,
         mut open: impl FnMut(&str) -> std::io::Result<H>,
         mut stop: impl FnMut(&str, H),
     ) {
         if self.synced.as_ref() == Some(&stamp) {
             return;
         }
-        let wanted: std::collections::BTreeSet<String> = match registered() {
-            Ok(owners) => owners.into_iter().collect(),
-            Err(error) => {
+        let read = registered();
+        match &read.error {
+            Some(error) => {
                 if !std::mem::replace(&mut self.unreadable, true) {
-                    log::warn!("private pipes kept: registrations unreadable: {error}");
+                    log::warn!(
+                        "registrations partly unreadable; their private pipes kept: {error}"
+                    );
                 }
-                self.synced = None;
-                return;
             }
-        };
-        self.unreadable = false;
-        let gone: Vec<String> = self
-            .open
-            .keys()
-            .filter(|owner| !wanted.contains(*owner))
-            .cloned()
-            .collect();
-        for owner in gone {
-            if let Some(handle) = self.open.remove(&owner) {
-                stop(&owner, handle);
+            None => self.unreadable = false,
+        }
+        let wanted: std::collections::BTreeSet<String> = read.owners.into_iter().collect();
+        let unknown: std::collections::BTreeSet<String> = read.unknown.into_iter().collect();
+        if !read.partial {
+            let gone: Vec<String> = self
+                .open
+                .keys()
+                .filter(|owner| !wanted.contains(*owner) && !unknown.contains(*owner))
+                .cloned()
+                .collect();
+            for owner in gone {
+                if let Some(handle) = self.open.remove(&owner) {
+                    stop(&owner, handle);
+                }
             }
         }
         self.failing.retain(|owner| wanted.contains(owner));
-        let mut complete = true;
+        let mut complete = !read.partial && read.error.is_none() && unknown.is_empty();
         for owner in wanted {
             if self.open.contains_key(&owner) {
                 continue;

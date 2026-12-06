@@ -309,25 +309,49 @@ fn sync_user_pipes<T, P, N>(
     pipes.sync(
         stamp,
         || {
-            let mut owners = vec![user_endpoint::WINDOWS_ADMIN.to_owned()];
+            // The administrators' pipe never depends on reading the registrations; one unreadable
+            // registration only leaves that owner's pipe as it is.
+            let mut found = logic::Registrations {
+                owners: vec![user_endpoint::WINDOWS_ADMIN.to_owned()],
+                ..Default::default()
+            };
             let entries = match std::fs::read_dir(&users) {
-                Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(owners),
-                entries => entries?,
+                Ok(entries) => entries,
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => return found,
+                Err(error) => {
+                    found.partial = true;
+                    found.error = Some(error);
+                    return found;
+                }
             };
             for entry in entries {
-                let name = entry?.file_name();
+                let name = match entry {
+                    Ok(entry) => entry.file_name(),
+                    Err(error) => {
+                        found.partial = true;
+                        found.error.get_or_insert(error);
+                        continue;
+                    }
+                };
                 let Some(caller @ CallerIdentity::Windows(_)) =
                     name.to_str().and_then(crate::user_control::parse_identity)
                 else {
                     continue;
                 };
-                if crate::user_control::registered(support, &caller)? {
-                    if let CallerIdentity::Windows(sid) = caller {
-                        owners.push(sid);
+                let registered = crate::user_control::registered(support, &caller);
+                let CallerIdentity::Windows(sid) = caller else {
+                    continue;
+                };
+                match registered {
+                    Ok(true) => found.owners.push(sid),
+                    Ok(false) => {}
+                    Err(error) => {
+                        found.unknown.push(sid);
+                        found.error.get_or_insert(error);
                     }
                 }
             }
-            Ok(owners)
+            found
         },
         |owner| open_user_pipe(helper, owner),
         |owner, stop| {
@@ -366,6 +390,7 @@ where
         let sddl = user_endpoint::windows_sddl(&owner);
         let sddl_w = wide_null(&sddl);
         let rename_log = LogThrottle::new(ACCEPT_LOG_INTERVAL);
+        let taken_log = LogThrottle::new(ACCEPT_LOG_INTERVAL);
         logic::keep_private_pipe(
             name,
             first,
@@ -373,9 +398,13 @@ where
                 let taken =
                     serve_user_pipe(&helper, &wide_null(name), &sddl_w, &sddl, first, &stopped);
                 if let Some(error) = &taken {
-                    log::warn!(
-                        "private pipe for {owner} is held by another owner; renaming: {error}"
-                    );
+                    if taken_log.allow() {
+                        log::warn!(
+                            "private pipe for {owner} is held by another owner; renaming: {error}"
+                        );
+                    }
+                    // A name taken again at once must not turn into a tight rename loop.
+                    std::thread::sleep(std::time::Duration::from_millis(200));
                 }
                 taken.is_some()
             },
