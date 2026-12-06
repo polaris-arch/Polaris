@@ -279,6 +279,7 @@ async fn run_create_operation(
             return;
         }
         None => {
+            log::warn!("订阅创建中止：拉取期间代理出口被改写，强制经代理下不提交");
             operations.fail(operation_id, proxy_changed_error(), &sink);
             return;
         }

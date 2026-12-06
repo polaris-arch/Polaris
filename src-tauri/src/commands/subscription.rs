@@ -801,6 +801,10 @@ fn fetch_inbound_port(witnessed: Option<u16>, running: bool, port: u16) -> Optio
 /// is dropped: a writer waiting in [`SelectorWriteFence::begin`] proceeds once nothing more can
 /// be sent. Revocation touches only atomics and futures, never a lock a writer may hold.
 ///
+/// Accepted residual: a restart or stop does not pass the fence, so it does not revoke an
+/// in-flight fetch. The token's generation, pid, start time and port still reject its commit,
+/// but bytes already sent through a new core that reuses the inbound port are not recalled.
+///
 /// [`SelectorWriteFence::begin`]: crate::runtime::management_api::SelectorWriteFence::begin
 async fn fetch_unless_egress_revoked<T>(
     forced_egress: Option<&SubscriptionEgress>,
@@ -2233,6 +2237,7 @@ pub async fn subscription_preview(
         operation_deadline,
     );
     let Some(result) = fetch_unless_egress_revoked(forced_egress, None, preview).await else {
+        log::warn!("订阅预检中止：拉取期间代理出口被改写，强制经代理下不返回结果");
         return forced_unavailable();
     };
     // Re-read the policy: a preview that started under `follow` is withheld once it is forced.

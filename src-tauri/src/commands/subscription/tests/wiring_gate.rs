@@ -183,6 +183,10 @@ fn every_forced_fetch_is_revocable_and_rechecked_before_commit() {
     let answer = preview.find("Ok(ApiResponse::ok(result))").unwrap();
     assert!(revoke < still && still < answer);
 
+    // Revoked create and preview fetches leave a log line (no URL, node name or IP in it).
+    assert!(run.contains("log::warn!(\"订阅创建中止：拉取期间代理出口被改写"));
+    assert!(preview.contains("log::warn!(\"订阅预检中止：拉取期间代理出口被改写"));
+
     // R1-b: the policy is re-read at the commit point, so forcing it mid-fetch also rejects.
     let admits = "forced_policy_admits(cfg, egress_held)";
     assert!(
