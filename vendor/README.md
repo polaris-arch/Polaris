@@ -31,7 +31,7 @@
 | wry@0.58.2 | Android 侧 jni 0.21 改 0.22：`src/android/` 三个文件照搬 PR，另做三处保持原行为的改动：主线程消息管道回调用 `onFirstActivityCreateWry` 时取到的 JavaVM（不依赖 `JavaVM::singleton`），附着时异常照旧留在线程上，不因被捕获而注销管道；按 WindowManager 找 Activity 时同样不吞异常；`onWebviewDestroy` 出错照旧 panic，不改成抛 Java 异常 | tauri-apps/wry#1974（草稿，依赖 tao#1456，未在 Android 上跑过，已关闭未合并） | wry 首个依赖 jni 0.22 的版本 |
 | tauri@2.13.0、tauri-runtime@2.13.0、tauri-runtime-wry@2.13.0 | Android 侧 jni 0.21 改 0.22：`JNIEnv` 换成 `Env`；方法名和签名改用 `jni_str!`/`jni_sig!`；`handle_android_plugin_response`、`send_channel_data` 改收 `EnvUnowned`，在 `with_env_no_catch` 里跑原逻辑（panic 照旧在本地方法边界中止进程） | 只有 Renovate 的 tauri-apps/tauri#14974（只改版本号，已关闭）；PR 未见 | 三者首个依赖 jni 0.22 的版本 |
 
-补丁包是 path 依赖，编译时不像 registry 依赖那样带 `--cap-lints allow`，CI 的 clippy 步又设了 `RUSTFLAGS=-D warnings`，所以凡是它们在某个目标上自带的 rustc 警告，都在各自 `Cargo.toml` 的 `[lints.rust]` 里按名放行：clang-sys（missing_abi、unexpected_cfgs、unused_imports）、png 与 os_info（dead_code）、auto-launch（unreachable_code）、winapi-util（unused_must_use）、rfd（unused_unsafe、deprecated，只在 macOS 上出现）、ring（mismatched_lifetime_syntaxes）、ndk-sys（suspicious_runtime_symbol_definitions、unexpected_cfgs）。
+补丁包是 path 依赖，编译时不像 registry 依赖那样带 `--cap-lints allow`，CI 的 clippy 步又设了 `RUSTFLAGS=-D warnings`，所以凡是它们在某个目标上自带的 rustc 警告，都在各自 `Cargo.toml` 的 `[lints.rust]` 里按名放行：clang-sys（missing_abi、unexpected_cfgs、unused_imports）、png 与 os_info（dead_code）、auto-launch（unreachable_code）、winapi-util（unused_must_use）、rfd（unused_unsafe、deprecated，只在 macOS 上出现）、ring（mismatched_lifetime_syntaxes）、ndk-sys（suspicious_runtime_symbol_definitions、unexpected_cfgs）、wry（deprecated、unexpected_cfgs，Linux 的 webkit2gtk 代码）。
 
 ## 自动检查
 
