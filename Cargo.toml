@@ -127,3 +127,4 @@ tauri-macros = { path = "vendor/tauri-macros" }
 tracing-attributes = { path = "vendor/tracing-attributes" }
 typed-builder-macro = { path = "vendor/typed-builder-macro" }
 windows-implement = { path = "vendor/windows-implement" }
+windows-interface = { path = "vendor/windows-interface" }
