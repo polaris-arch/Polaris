@@ -105,6 +105,7 @@ rustix = { path = "vendor/rustix" }
 schannel = { path = "vendor/schannel" }
 uds_windows = { path = "vendor/uds_windows" }
 zbus = { path = "vendor/zbus" }
+zruntime = { path = "vendor/zruntime" }
 tauri-winrt-notification = { path = "vendor/tauri-winrt-notification" }
 gethostname = { path = "vendor/gethostname" }
 parking_lot_core = { path = "vendor/parking_lot_core" }
