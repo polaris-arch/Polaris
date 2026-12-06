@@ -271,7 +271,7 @@ pub(crate) fn subscribe(
             AF_UNSPEC,
             Some(interface_changed),
             context_ptr,
-            false,
+            0,
             &mut interface_handle,
         )
     };
@@ -288,7 +288,7 @@ pub(crate) fn subscribe(
             AF_UNSPEC,
             Some(route_changed),
             context_ptr,
-            false,
+            0,
             &mut route_handle,
         )
     };

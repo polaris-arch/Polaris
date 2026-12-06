@@ -37,7 +37,7 @@ polaris-helper-client = { path = "../helper-client" }
 # 与 helper / src-tauri 同一个 windows-sys 版本；仅 cfg(windows) 参与编译。
 [target.'cfg(windows)'.dependencies]
 polaris-helper-client = { path = "../helper-client" }
-windows-sys = { version = "0.61", features = [
+windows-sys = { version = "0.101", features = [
     "Win32_Foundation",
     "Win32_Security",
     "Win32_Security_Authorization",
@@ -65,7 +65,7 @@ nix = { version = "0.32", features = ["process"] }
 
 [target.'cfg(windows)'.dev-dependencies]
 find-msvc-tools = "=0.1.9"
-windows-sys = { version = "0.61", features = [
+windows-sys = { version = "0.101", features = [
     "Win32_System_LibraryLoader",
     "Win32_System_ProcessStatus",
 ] }

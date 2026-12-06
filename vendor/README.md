@@ -7,8 +7,8 @@
 | crate@版本 | 改了什么 | 上游进展 | 何时可删 |
 | --- | --- | --- | --- |
 | tauri-plugin-notification@2.8.1 | zbus 5 改 6（6 去掉了阻塞接口，`src/desktop.rs` 改成在 Tauri 运行时上调异步接口），notify-rust 要求提到 4.19 | tauri-apps/plugins-workspace#3792（未合并），`src/desktop.rs` 照搬该 PR | 2.8.1 之后首个依赖 zbus 6 的版本 |
-| tauri-plugin-single-instance@2.5.5 | zbus 5.9 改 6，tokio 加 `rt-multi-thread`；`src/platform_impl/linux.rs` 照搬 PR | tauri-apps/plugins-workspace#3759（未合并），只取了代码，没取文档 | 2.5.5 之后首个依赖 zbus 6 的版本 |
-| os_info@3.15.0 | nix 0.31 改 0.32，代码不用改 | stanislav-tkach/os_info#448、#450（未合并） | 3.15.0 之后首个允许 nix 0.32 的版本 |
+| tauri-plugin-single-instance@2.5.5 | zbus 5.9 改 6，tokio 加 `rt-multi-thread`；`src/platform_impl/linux.rs` 照搬 PR；windows-sys 0.61 改 0.101，代码不用改 | tauri-apps/plugins-workspace#3759（未合并），只取了代码，没取文档 | 2.5.5 之后首个依赖 zbus 6 和 windows-sys 0.101 的版本 |
+| os_info@3.15.0 | nix 0.31 改 0.32，windows-sys 0.61 改 0.101，代码不用改 | stanislav-tkach/os_info#448、#450（未合并） | 3.15.0 之后首个允许 nix 0.32 和 windows-sys 0.101 的版本 |
 | wreq-util@0.2.1 | brotli 8 改 9（连带 brotli-decompressor、alloc-* 合成一份），代码不用改 | 0x676e67/wreq-util#113 已合并，等 0.2.2 发布（#114） | wreq-util 0.2.2 |
 | auto-launch@0.6.1 | dirs 6 改 7，代码不用改 | 未见 | 0.6.1 之后首个依赖 dirs 7 的版本 |
 | png@0.18.1 | 删掉没用到的 miniz_oxide 0.8 依赖（解码早已改用 fdeflate），与上游做法相同 | image-rs/image-png#710 已合并，未发版 | 0.18.1 之后的下一个版本 |
@@ -20,5 +20,10 @@
 | swift-rs@1.0.9 | base64 0.21 改 0.23（只在 iOS 构建期用），代码不用改 | Brendonovich/swift-rs#72（去掉 base64，未合并） | 1.0.9 之后首个依赖 base64 0.23 或去掉 base64 的版本 |
 | bindgen@0.72.1 | itertools 0.13 改 0.15、shlex 1 改 2（构建期，经 btls-sys 0.5.6），代码不用改 | bindgen 0.73 已去掉 itertools；btls 已合并改用 bindgen 0.73（0x676e67/btls#195），未发版 | btls-sys 0.5.6 之后首个依赖 bindgen 0.73 的版本 |
 | tauri-plugin-opener@2.7.3 | zbus 5.9 改 6，Linux 上 `src/reveal_item_in_dir.rs` 从阻塞接口改成在 Tauri 运行时上调异步接口（写法同 notification 补丁），另加 tokio 依赖用于 `block_in_place` | tauri-apps/plugins-workspace#3716（issue，未见 opener 的 PR） | 2.7.3 之后首个依赖 zbus 6 的版本 |
+| tokio@1.54.1 | windows-sys 0.61 改 0.101；0.101 把 Windows `BOOLEAN` 从 `bool` 改成 `u8`，`src/process/windows.rs` 里子进程等待回调的参数跟着改成 `u8` | tokio-rs/tokio#8850（未合并，它用 transmute 同时兼容两版，这里只要 0.101，直接改签名） | 1.54.1 之后首个允许 windows-sys 0.101 的版本 |
+| mio@1.2.5 | windows-sys 0.61 改 0.101，代码不用改 | tokio-rs/mio#2061（未合并） | 1.2.5 之后首个允许 windows-sys 0.101 的版本 |
+| socket2@0.6.5、tempfile@3.27.0、rustls-platform-verifier@0.7.1 | windows-sys 上限 `<0.62` 改成 0.101，代码不用改 | rust-lang/socket2#696、Stebalien/tempfile#474（均未合并）；rustls-platform-verifier 未见 | 各自之后首个允许 windows-sys 0.101 的版本 |
+| muda@0.22.2、tray-icon@0.27.0、window-vibrancy@0.8.1、rfd@0.18.0、softbuffer@0.4.8、winreg@0.56.0 | windows-sys 0.61（或上限 0.61）改 0.101，代码不用改 | tauri-apps/muda#455、tauri-apps/tray-icon#412、tauri-apps/window-vibrancy#240（均未合并）；rfd、softbuffer、winreg 未见 | 各自之后首个允许 windows-sys 0.101 的版本 |
+| winapi-util@0.1.11 | windows-sys 上限 0.61 改 0.101，代码不用改；`Cargo.toml` 加 `[lints.rust]` 放行它自带的 unused_must_use 警告 | BurntSushi/winapi-util#31（未合并） | 0.1.11 之后首个允许 windows-sys 0.101 的版本 |
 
-补丁包是 path 依赖，编译时不像 registry 依赖那样带 `--cap-lints allow`，CI 的 clippy 步又设了 `RUSTFLAGS=-D warnings`，所以凡是它们在某个目标上自带的 rustc 警告，都在各自 `Cargo.toml` 的 `[lints.rust]` 里按名放行：clang-sys（missing_abi、unexpected_cfgs、unused_imports）、png 与 os_info（dead_code）、auto-launch（unreachable_code）。
+补丁包是 path 依赖，编译时不像 registry 依赖那样带 `--cap-lints allow`，CI 的 clippy 步又设了 `RUSTFLAGS=-D warnings`，所以凡是它们在某个目标上自带的 rustc 警告，都在各自 `Cargo.toml` 的 `[lints.rust]` 里按名放行：clang-sys（missing_abi、unexpected_cfgs、unused_imports）、png 与 os_info（dead_code）、auto-launch（unreachable_code）、winapi-util（unused_must_use）。

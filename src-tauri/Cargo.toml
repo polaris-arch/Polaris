@@ -157,7 +157,7 @@ objc2-local-authentication = { version = "0.3", default-features = false, featur
 [target.'cfg(windows)'.dependencies]
 quick-xml = { version = "0.42", features = ["serialize"] }
 windows = { version = "0.62", features = ["Networking_Connectivity", "Security_Credentials_UI", "Win32_Foundation", "Win32_System_WinRT"] }
-windows-sys = { version = "0.61", features = [
+windows-sys = { version = "0.101", features = [
     "Win32_Foundation",
     "Win32_Security",
     "Win32_Security_Authorization",

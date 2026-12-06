@@ -29,7 +29,7 @@ nix = { version = "0.32", features = ["socket", "user"] }
 [target.'cfg(windows)'.dependencies]
 polaris-windows-cleaner = { path = "../windows-cleaner" }
 # Overlapped pipe I/O owns its event and drains cancellation before release.
-windows-sys = { version = "0.61", features = [
+windows-sys = { version = "0.101", features = [
     "Win32_Foundation",
     "Win32_Security",
     "Win32_Security_Authorization",

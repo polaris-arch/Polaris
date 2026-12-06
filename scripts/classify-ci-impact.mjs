@@ -197,12 +197,12 @@ export const PACKAGE_IMPACT_SCOPES = Object.freeze({
   'vendor/tauri-plugin-single-instance/': {
     kernel: false,
     platforms: ALL,
-    why: '上游单实例插件的本地副本（改用 zbus 6），三个桌面平台都链接它。',
+    why: '上游单实例插件的本地副本（改用 zbus 6、windows-sys 0.101），三个桌面平台都链接它。',
   },
   'vendor/os_info/': {
     kernel: false,
     platforms: ALL,
-    why: '系统信息库（改用 nix 0.32），各平台都链接它。',
+    why: '系统信息库（改用 nix 0.32、windows-sys 0.101），各平台都链接它。',
   },
   'vendor/wreq-util/': {
     kernel: false,
@@ -258,6 +258,66 @@ export const PACKAGE_IMPACT_SCOPES = Object.freeze({
     kernel: false,
     platforms: ALL,
     why: '打开外链与本地路径的 Tauri 插件（Linux 改用 zbus 6），各平台都链接进产物，含 Android/iOS 原生部分。',
+  },
+  'vendor/tokio/': {
+    kernel: false,
+    platforms: ALL,
+    why: '异步运行时（改用 windows-sys 0.101，Windows 子进程等待回调签名随之改），各平台都链接它。',
+  },
+  'vendor/mio/': {
+    kernel: false,
+    platforms: ALL,
+    why: 'tokio 底层 I/O 事件库（改用 windows-sys 0.101），各平台都链接它。',
+  },
+  'vendor/socket2/': {
+    kernel: false,
+    platforms: ALL,
+    why: '套接字库（改用 windows-sys 0.101），各平台都链接它。',
+  },
+  'vendor/tempfile/': {
+    kernel: false,
+    platforms: ALL,
+    why: '临时文件库（改用 windows-sys 0.101），各平台都链接它。',
+  },
+  'vendor/rustls-platform-verifier/': {
+    kernel: false,
+    platforms: ALL,
+    why: '系统证书校验（改用 windows-sys 0.101），各平台都链接它。',
+  },
+  'vendor/muda/': {
+    kernel: false,
+    platforms: ALL,
+    why: '桌面菜单库（改用 windows-sys 0.101），三个桌面平台都链接它。',
+  },
+  'vendor/tray-icon/': {
+    kernel: false,
+    platforms: ALL,
+    why: '托盘图标库（改用 windows-sys 0.101），三个桌面平台都链接它。',
+  },
+  'vendor/window-vibrancy/': {
+    kernel: false,
+    platforms: ALL,
+    why: '窗口毛玻璃效果库（改用 windows-sys 0.101），各平台都链接它。',
+  },
+  'vendor/rfd/': {
+    kernel: false,
+    platforms: ALL,
+    why: '系统文件对话框库（改用 windows-sys 0.101），三个桌面平台都链接它。',
+  },
+  'vendor/softbuffer/': {
+    kernel: false,
+    platforms: ['windows'],
+    why: '软件渲染缓冲库（改用 windows-sys 0.101），只有 Windows 包链接它。',
+  },
+  'vendor/winapi-util/': {
+    kernel: false,
+    platforms: ['windows'],
+    why: 'Windows API 小工具库（改用 windows-sys 0.101），只有 Windows 包链接它。',
+  },
+  'vendor/winreg/': {
+    kernel: false,
+    platforms: ['windows'],
+    why: 'Windows 注册表库（改用 windows-sys 0.101），只有 Windows 包链接它。',
   },
   'crates/ios-tailnet-policy/': {
     kernel: false,

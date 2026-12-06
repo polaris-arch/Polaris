@@ -7,7 +7,7 @@
 
 vendor 进仓、随产物分发、但不由包管理器管理的第三方资产（如随包字体）生态列标 `vendored`。
 
-本文件由 `scripts/gen-third-party-licenses.mjs` 生成，请勿手改。共 520 个包，
+本文件由 `scripts/gen-third-party-licenses.mjs` 生成，请勿手改。共 522 个包，
 225 份互不相同的许可文本（多数包共用逐字相同的文本，故按文本分组，每份只出现一次）。
 
 ## 清单
@@ -493,11 +493,13 @@ vendor 进仓、随产物分发、但不由包管理器管理的第三方资产�
 | windows-future | 0.3.2 | Rust | MIT OR Apache-2.0 |
 | windows-implement | 0.60.2 | Rust | MIT OR Apache-2.0 |
 | windows-interface | 0.59.3 | Rust | MIT OR Apache-2.0 |
+| windows-link | 0.101.0 | Rust | MIT OR Apache-2.0 |
 | windows-link | 0.2.1 | Rust | MIT OR Apache-2.0 |
 | windows-numerics | 0.3.1 | Rust | MIT OR Apache-2.0 |
 | windows-registry | 0.6.1 | Rust | MIT OR Apache-2.0 |
 | windows-result | 0.4.1 | Rust | MIT OR Apache-2.0 |
 | windows-strings | 0.5.1 | Rust | MIT OR Apache-2.0 |
+| windows-sys | 0.101.0 | Rust | MIT OR Apache-2.0 |
 | windows-sys | 0.61.2 | Rust | MIT OR Apache-2.0 |
 | windows-sys | 0.45.0 | Rust | MIT OR Apache-2.0 |
 | windows-sys | 0.52.0 | Rust | MIT OR Apache-2.0 |
@@ -36304,7 +36306,7 @@ PackageDownloadLocation: git+ssh://github.com/tauri-apps/window-vibrancy.git
 Creator: Person: Daniel Thompson-Yvetot
 ```
 
-### 212. 适用于 33 个包
+### 212. 适用于 35 个包
 
 <details><summary>包清单</summary>
 
@@ -36329,11 +36331,13 @@ Creator: Person: Daniel Thompson-Yvetot
 - windows-future 0.3.2 — https://github.com/microsoft/windows-rs
 - windows-implement 0.60.2 — https://github.com/microsoft/windows-rs
 - windows-interface 0.59.3 — https://github.com/microsoft/windows-rs
+- windows-link 0.101.0 — https://github.com/microsoft/windows-rs
 - windows-link 0.2.1 — https://github.com/microsoft/windows-rs
 - windows-numerics 0.3.1 — https://github.com/microsoft/windows-rs
 - windows-registry 0.6.1 — https://github.com/microsoft/windows-rs
 - windows-result 0.4.1 — https://github.com/microsoft/windows-rs
 - windows-strings 0.5.1 — https://github.com/microsoft/windows-rs
+- windows-sys 0.101.0 — https://github.com/microsoft/windows-rs
 - windows-sys 0.61.2 — https://github.com/microsoft/windows-rs
 - windows-sys 0.45.0 — https://github.com/microsoft/windows-rs
 - windows-sys 0.52.0 — https://github.com/microsoft/windows-rs

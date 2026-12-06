@@ -72,3 +72,15 @@ tonic-prost-build = { path = "vendor/tonic-prost-build" }
 swift-rs = { path = "vendor/swift-rs" }
 bindgen = { path = "vendor/bindgen" }
 tauri-plugin-opener = { path = "vendor/tauri-plugin-opener" }
+mio = { path = "vendor/mio" }
+tokio = { path = "vendor/tokio" }
+socket2 = { path = "vendor/socket2" }
+tempfile = { path = "vendor/tempfile" }
+rustls-platform-verifier = { path = "vendor/rustls-platform-verifier" }
+winapi-util = { path = "vendor/winapi-util" }
+winreg = { path = "vendor/winreg" }
+muda = { path = "vendor/muda" }
+tray-icon = { path = "vendor/tray-icon" }
+window-vibrancy = { path = "vendor/window-vibrancy" }
+rfd = { path = "vendor/rfd" }
+softbuffer = { path = "vendor/softbuffer" }

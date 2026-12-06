@@ -79,7 +79,7 @@ caps = "0.5"
 [target.'cfg(windows)'.dependencies]
 serde.workspace = true
 serde_json.workspace = true
-windows-sys = { version = "0.61", features = [
+windows-sys = { version = "0.101", features = [
     "Win32_Foundation",
     "Win32_Security",
     "Win32_Security_Authorization",
