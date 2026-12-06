@@ -93,7 +93,7 @@ jobs:
           const version = releaseGoVersion(loadFormalGateSelection(process.cwd())).replace(/^go/, '');
           console.log(`version=${version}`);
           NODE
-      - uses: actions/setup-go@v6
+      - uses: actions/setup-go@v7
         with:
           go-version: ${{ steps.go-pin.outputs.version }}
           cache: false
@@ -166,7 +166,7 @@ jobs:
         run: node scripts/desktop-core/native-dns-gates.mjs finalize --platform="$CORE_PLATFORM"
       - name: Upload candidate gate logs and summaries
         if: always()
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@v7
         with:
           name: native-dns-gates-${{ inputs.candidate }}-${{ github.run_id }}-${{ github.run_attempt }}-${{ matrix.platform }}
           path: native-dns-evidence/

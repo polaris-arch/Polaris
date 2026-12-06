@@ -306,7 +306,7 @@ jobs:
           echo "已验证移动 source-contract 选中版本：v$core_version"
           printf 'version=%s\n' "$go_version" >> "$GITHUB_OUTPUT"
 
-      - uses: actions/setup-go@v6
+      - uses: actions/setup-go@v7
         with:
           go-version: ${{ steps.libbox_go.outputs.version }}
           cache: false
@@ -319,7 +319,7 @@ jobs:
       # 所以 JDK 17 与 Go、NDK 一样钉确切版本；本步会把 JAVA_HOME_17_X64 指向它，下一步原样消费。
       # 升级 = 改这里两处的版本号（Adoptium 的 semver 写法）。
       - name: Pin libbox JDK 17
-        uses: actions/setup-java@v5
+        uses: actions/setup-java@v6
         with:
           distribution: temurin
           java-version: '17.0.20+101'
@@ -682,7 +682,7 @@ jobs:
           echo "已验证移动 source-contract 选中版本：v$core_version"
           printf 'version=%s\n' "$go_version" >> "$GITHUB_OUTPUT"
 
-      - uses: actions/setup-go@v6
+      - uses: actions/setup-go@v7
         with:
           go-version: ${{ steps.libbox_go.outputs.version }}
           cache: false
@@ -695,7 +695,7 @@ jobs:
       # 所以 JDK 17 与 Go、NDK 一样钉确切版本；本步会把 JAVA_HOME_17_X64 指向它，下一步原样消费。
       # 升级 = 改这里两处的版本号（Adoptium 的 semver 写法）。
       - name: Pin libbox JDK 17
-        uses: actions/setup-java@v5
+        uses: actions/setup-java@v6
         with:
           distribution: temurin
           java-version: '17.0.20+101'

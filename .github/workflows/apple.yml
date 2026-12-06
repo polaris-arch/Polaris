@@ -138,7 +138,7 @@ jobs:
           echo "$RUNNER_TEMP/polaris-pnpm/node_modules/.bin" >> "$GITHUB_PATH"
           echo "PNPM_STORE_PATH=$(pnpm store path --silent)" >> "$GITHUB_ENV"
       - if: github.ref_type != 'tag'
-        uses: actions/cache@v5
+        uses: actions/cache@v6
         with:
           path: ${{ env.PNPM_STORE_PATH }}
           key: ${{ runner.os }}-node26-pnpm12.26.0-${{ hashFiles('ui/pnpm-lock.yaml') }}
@@ -183,7 +183,7 @@ jobs:
         run: node scripts/mobile-core/apple-cache.mjs prepare
       - name: Restore Cargo registry downloads separately from target dependencies
         id: rust_registry_restore
-        uses: actions/cache/restore@v5
+        uses: actions/cache/restore@v6
         if: ${{ !cancelled() && steps.rust_cache.conclusion == 'success' }}
         with:
           path: |
@@ -193,7 +193,7 @@ jobs:
           key: apple-registry-v2-${{ runner.os }}-${{ runner.arch }}-${{ steps.rust_cache.outputs.registry_identity }}
       - name: Restore device-arm64 release dependencies at their stable transport path
         id: rust_device_restore
-        uses: actions/cache/restore@v5
+        uses: actions/cache/restore@v6
         if: ${{ !cancelled() && steps.rust_cache.conclusion == 'success' }}
         with:
           path: target/apple-ci-cache/device-arm64
@@ -241,7 +241,7 @@ jobs:
         run: node scripts/mobile-core/apple-cache.mjs export --slot "device-arm64"
       - name: Save device-arm64 release dependencies before retirement
         id: rust_device_save
-        uses: actions/cache/save@v5
+        uses: actions/cache/save@v6
         if: ${{ !cancelled() && steps.rust_device_export.conclusion == 'success' }}
         with:
           path: target/apple-ci-cache/device-arm64
@@ -255,7 +255,7 @@ jobs:
         if: ${{ github.ref_type != 'tag' && !cancelled() && steps.device_arm64.conclusion == 'success' && steps.original_device_arm64.conclusion == 'success' && steps.summary_device_arm64.conclusion == 'success' && steps.rust_registry_restore.outputs.cache-hit != 'true' }}
         run: node scripts/mobile-core/apple-cache.mjs registry-ready
       - name: Save registry downloads separately from target dependencies
-        uses: actions/cache/save@v5
+        uses: actions/cache/save@v6
         if: ${{ !cancelled() && steps.rust_registry_ready.conclusion == 'success' }}
         with:
           path: |
@@ -270,7 +270,7 @@ jobs:
 
       - name: Restore sim-arm64 release dependencies after device retirement
         id: rust_sim_restore
-        uses: actions/cache/restore@v5
+        uses: actions/cache/restore@v6
         if: ${{ inputs.include_simulator && !cancelled() && steps.retire_device_arm64.conclusion == 'success' }}
         with:
           path: target/apple-ci-cache/sim-arm64
@@ -309,7 +309,7 @@ jobs:
         run: node scripts/mobile-core/apple-cache.mjs export --slot "sim-arm64"
       - name: Save sim-arm64 release dependencies before retirement
         id: rust_sim_save
-        uses: actions/cache/save@v5
+        uses: actions/cache/save@v6
         if: ${{ inputs.include_simulator && !cancelled() && steps.rust_sim_export.conclusion == 'success' }}
         with:
           path: target/apple-ci-cache/sim-arm64

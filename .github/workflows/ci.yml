@@ -776,7 +776,7 @@ jobs:
 
       - name: Setup verified candidate Go metadata reader
         if: ${{ needs.cheap_format.outputs.native_dns_formal == 'true' }}
-        uses: actions/setup-go@v6
+        uses: actions/setup-go@v7
         with:
           go-version: ${{ steps.native_dns_host.outputs.go_version }}
           cache: false
@@ -998,7 +998,7 @@ jobs:
         id: windows_directory_go_setup
         if: >-
           ${{ runner.os == 'Windows' && steps.windows_directory_go.outcome == 'success' }}
-        uses: actions/setup-go@v5
+        uses: actions/setup-go@v7
         with:
           go-version: ${{ steps.windows_directory_go.outputs.version }}
           cache: ${{ github.ref_type != 'tag' }}
