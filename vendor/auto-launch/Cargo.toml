@@ -78,3 +78,6 @@ features = [
     "Win32_Security",
     "Win32_System_Threading",
 ]
+
+[lints.rust]
+unreachable_code = "allow"

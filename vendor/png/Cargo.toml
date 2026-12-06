@@ -120,6 +120,9 @@ version = "0.9.2"
 [target.'cfg(not(target_arch = "wasm32"))'.dev-dependencies.criterion]
 version = "0.7.0"
 
+[lints.rust]
+dead_code = "allow"
+
 [lints.rust.unexpected_cfgs]
 level = "warn"
 priority = 0
