@@ -86,3 +86,4 @@ rfd = { path = "vendor/rfd" }
 softbuffer = { path = "vendor/softbuffer" }
 ring = { path = "vendor/ring" }
 ndk-sys = { path = "vendor/ndk-sys" }
+ndk = { path = "vendor/ndk" }
