@@ -77,34 +77,33 @@ export async function extractNativeArchive(archive, destination, record, root, t
     const expanded = gunzipSync(data, { maxOutputLength: 1024 ** 3 });
     demand(!(expanded[0] === 0x1f && expanded[1] === 0x8b), 'nested TAR compression');
     const { Parser } = require('tar');
-    await new Promise((complete, fail) => {
-      const parser = new Parser({ strict: true, zstd: false, maxMetaEntrySize: 1024 ** 3 });
-      let entries = 0;
-      parser.on('error', fail);
-      parser.on('end', complete);
-      parser.on('ignoredEntry', () => parser.abort(new Error('link/special archive entry')));
-      parser.on('entry', (entry) => {
-        try {
-          const directory = entry.type === 'Directory';
-          demand(++entries <= 2048 && (directory || ['File', 'OldFile', 'ContiguousFile'].includes(entry.type)),
-            'link/special/entry limit');
-          // ReadEntry normalizes Windows separators; admit the original header.
-          const name = admit(entry.header.path, directory, entry.mode, entry.size);
-          if (directory) { entry.resume(); return; }
-          const chunks = []; let size = 0;
-          entry.on('data', (chunk) => {
-            size += chunk.length;
-            if (size > entry.size) { parser.abort(new Error('member bytes differ')); return; }
-            chunks.push(chunk);
-          });
-          entry.on('end', () => {
-            try { keep(name, entry.mode, entry.size, chunks.length === 1 ? chunks[0] : Buffer.concat(chunks, size)); }
-            catch (error) { parser.abort(error); }
-          });
-        } catch (error) { parser.abort(error); }
-      });
-      parser.end(expanded);
-    });
+    const parser = new Parser({ strict: true, maxMetaEntrySize: 1024 ** 3 });
+    parser.push(expanded);
+    parser.end();
+    let entries = 0, file;
+    for (let event; (event = parser.next());) {
+      if (event.type === 'entry') {
+        const { entry } = event;
+        demand(!entry.ignore, 'link/special archive entry');
+        const directory = entry.type === 'Directory';
+        demand(++entries <= 2048 && (directory || ['File', 'OldFile', 'ContiguousFile'].includes(entry.type)),
+          'link/special/entry limit');
+        // EntryData can normalize Windows separators; admit the original header.
+        const name = admit(entry.header.path, directory, entry.mode, entry.size);
+        file = directory ? undefined : { name, entry, chunks: [], size: 0 };
+      } else if (event.type === 'body') {
+        file.size += event.data.length;
+        demand(file.size <= file.entry.size, 'member bytes differ');
+        file.chunks.push(event.data);
+      } else if (event.type === 'entryEnd') {
+        if (file) keep(file.name, file.entry.mode, file.entry.size,
+          file.chunks.length === 1 ? file.chunks[0] : Buffer.concat(file.chunks, file.size));
+        file = undefined;
+      } else {
+        // tar 8 stops at the first zero block and drops the rest; GNU tar may not.
+        demand(expanded.subarray(parser.offset).every((byte) => byte === 0), 'data after TAR end');
+      }
+    }
   }
   demand(members.size === expectedNames.length && expectedNames.every((name) => members.has(name)), 'missing archive member');
   const prefixes = new Map(), files = new Set([...members.keys()].map((name) => name.toLowerCase()));

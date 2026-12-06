@@ -8,7 +8,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join, relative, sep, toNamespacedPath } from 'node:path';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { crc32 } from 'node:zlib';
+import { crc32, gunzipSync, gzipSync } from 'node:zlib';
 import { buildPortableZip, inspectBoundNsis, inspectFormalArtifact, inspectPortableZip, nsisMembers, verifyFormalArtifactBytes } from './lib/formal-package-selection.mjs';
 import { expectedWindowsApp, forPackage, generatedScript, releaseArguments, selectTauriEntry } from './windows-package-integrity.mjs';
 import { now, parse, startCustody, streamChild, wire } from './lib/windows-package-custody.mjs';
@@ -257,8 +257,8 @@ test('Linux formal packages keep case-distinct paths and bind the exact executab
   writeFileSync(join(root, 'debian-binary'), '2.0\n');
   writeFileSync(join(root, 'control.tar.gz'), fixtureTar([{ name: 'control', data: readFileSync(join(stage, 'DEBIAN/control')) }]));
   const deb = join(root, 'members.deb');
-  async function tarMembers(rows, error) {
-    writeFileSync(join(root, 'data.tar.gz'), fixtureTar(rows));
+  async function tarMembers(rows, error, tail) {
+    writeFileSync(join(root, 'data.tar.gz'), tail ? gzipSync(Buffer.concat([gunzipSync(fixtureTar(rows)), tail])) : fixtureTar(rows));
     execFileSync('ar', ['rcs', deb, 'debian-binary', 'control.tar.gz', 'data.tar.gz'], { cwd: root, timeout: 30_000 });
     return inspect(deb, error);
   }
@@ -271,10 +271,13 @@ test('Linux formal packages keep case-distinct paths and bind the exact executab
     { ...link(lower, 'raw/backing'), pax: { linkpath: paxPath } }]);
   assert.deepEqual(Object.fromEntries(pax.checkedExecutables.map(row => [row.member, row.sha256])),
     { [paxPath]: hash(app), [lower]: hash(app), [helperPath]: hash(helper) });
-  const global = await tarMembers([{ name: 'raw/app', data: app, globalPax: { path: upper } },
-    { name: 'raw/helper', data: helper, pax: { path: helperPath } }]);
-  assert.deepEqual(Object.fromEntries(global.checkedExecutables.map(row => [row.member, row.sha256])),
-    { [upper]: hash(app), [helperPath]: hash(helper) });
+  // GNU tar applies a global PAX path to later entries and bsdtar does not; tar 8 refuses it.
+  await tarMembers([{ name: 'raw/app', data: app, globalPax: { path: upper } },
+    { name: 'raw/helper', data: helper, pax: { path: helperPath } }], /size or path in a global PAX header/);
+  await tarMembers([{ name: 'raw/app', data: app, pax: { path: upper + '\0hidden' } }, base[1]], /unsafe TAR extended member name/);
+  await tarMembers([{ ...base[0], type: 'SparseFile' }, base[1]], /formal tar nonregular member/);
+  await tarMembers([{ ...base[0], name: upper + '/' }, base[1]], /entry with a body and a directory name/);
+  await tarMembers(base, /formal tar data after end of archive/, Buffer.alloc(512, 1));
   for (const target of ['usr/bin/POLARIS', 'USR/bin/Polaris', '../../../outside', 'usr\\bin\\Polaris', '/usr/bin/Polaris']) {
     await tarMembers([...base, link(lower, target)], target === 'usr/bin/POLARIS' || target === 'USR/bin/Polaris'
       ? /link target absent/ : /link escapes archive/);

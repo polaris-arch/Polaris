@@ -10,7 +10,7 @@ import { tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import test from 'node:test';
-import { gzipSync } from 'node:zlib';
+import { gunzipSync, gzipSync } from 'node:zlib';
 import { digest } from './source-graph.mjs';
 import { consumeRelease, loadReleaseContract, portableCanonical,
   RELEASE_TARGETS, publicBytes, releasePublicReader, recoverRelease, releasePlatforms, validateReleaseContract, verifyPackagedRelease,
@@ -1474,6 +1474,11 @@ test('native archive byte, namespace, permission and type admission precedes all
       const central = bytes.readUInt32LE(bytes.length - 6); bytes[central + 16] ^= 1; return bytes;
     }, error: /CRC/ });
     await check([core], 'tar', { changeBytes: gzipSync, error: /nested TAR compression/ });
+    await check([{ ...core, type: 'SparseFile' }], 'tar', { error: /link\/special\/entry limit/ });
+    await check([{ ...core, type: 'TapeVolumeHeader', data: '' }], 'tar', { error: /link\/special archive entry/ });
+    await check([{ ...core, name: core.name + '/' }], 'tar', { error: /entry with a body and a directory name/ });
+    await check([core], 'tar', { changeBytes: bytes => gzipSync(Buffer.concat([gunzipSync(bytes), Buffer.alloc(512, 1)])),
+      error: /data after TAR end/ });
     const zip64 = (bytes, count, sentinels) => {
       const end = bytes.length - 22, record = Buffer.alloc(76), ending = Buffer.from(bytes.subarray(end));
       record.writeUInt32LE(0x06064b50); record.writeBigUInt64LE(44n, 4);

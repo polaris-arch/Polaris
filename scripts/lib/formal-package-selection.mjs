@@ -316,34 +316,58 @@ function validateTarNames(raw) {
   }
 }
 
+const TAR_META_TYPES = new Set(['ExtendedHeader', 'OldExtendedHeader', 'GlobalExtendedHeader',
+  'NextFileHasLongPath', 'NextFileHasLongLinkpath']);
+
+// onEntry(entry) may return { consume(block), finish() } to receive the entry body.
 function readTar(archive, remaining, onEntry) {
-  const { Parser } = require('tar');
+  const { Header, Parser } = require('tar');
   const fd = openSync(archive, 'r');
   try {
     const length = fstatSync(fd).size;
     const read = (at, count) => readSource(fd, at, count, remaining);
     const magic = read(0, 2);
     demand(length >= 512 && !(magic[0] === 0x1f && magic[1] === 0x8b), 'formal raw TAR data differs');
-    let failure;
-    const parser = new Parser({ strict: true, zstd: false, maxMetaEntrySize: MAX_LISTING });
-    const abort = (error) => { failure ??= error; parser.abort(error); };
-    parser.on('error', error => { failure ??= error; });
-    parser.on('ignoredEntry', () => abort(new Error('formal tar nonregular member')));
-    parser.on('meta', raw => {
-      try { validateTarNames(raw); } catch (error) { abort(error); }
-    });
-    parser.on('entry', (entry) => {
-      try {
-        onEntry(entry, abort);
-        entry.resume();
-      } catch (error) { abort(error); }
-    });
+    // tar 8 consumes PAX and GNU long-name bodies internally and cuts names at NUL.
+    // Re-read the raw meta entries the parser passed over before each entry.
+    const checkMeta = (from, to) => {
+      for (let at = from; at < to;) {
+        const header = new Header(read(at, 512));
+        if (header.nullBlock) break;
+        demand(TAR_META_TYPES.has(header.type), 'formal tar nonregular member');
+        validateTarNames(read(at + 512, header.size).toString());
+        at += 512 * (1 + Math.ceil(header.size / 512));
+      }
+    };
+    const parser = new Parser({ strict: true, maxMetaEntrySize: MAX_LISTING });
+    let mark = 0, sink, ended = false, start = 0;
+    const drain = () => {
+      for (let event; (event = parser.next());) {
+        if (event.type === 'entry') {
+          demand(!event.entry.ignore, 'formal tar nonregular member');
+          checkMeta(mark, parser.offset - 512);
+          sink = onEntry(event.entry);
+        } else if (event.type === 'body') {
+          sink?.consume(event.data);
+        } else if (event.type === 'entryEnd') {
+          sink?.finish();
+          sink = undefined;
+          mark = parser.offset;
+        } else {
+          checkMeta(mark, parser.offset);
+          ended = true;
+        }
+      }
+    };
     for (const block of fileBlocks(read, 0, length, true)) {
-      parser.write(block);
-      if (failure) throw failure;
+      if (!ended) { parser.push(block); drain(); }
+      // tar 8 stops at the first zero block and drops the rest; GNU tar and dpkg may not.
+      demand(!ended || block.subarray(Math.max(0, parser.offset - start)).every(byte => byte === 0),
+        'formal tar data after end of archive');
+      start += block.length;
     }
     parser.end();
-    if (failure) throw failure;
+    drain();
   } finally {
     closeSync(fd);
   }
@@ -383,17 +407,12 @@ async function scanDeb(retained, temporary, remaining, suffix, charge) {
     targets.get(row.target).push(row.member);
   }
   const facts = new Map();
-  readTar(archive, remaining, (entry, abort) => {
+  readTar(archive, remaining, (entry) => {
     const name = tarName(entry);
     const aliases = targets.get(name);
     if (!aliases) return;
     const output = observer(aliases[0], records.get(name).bytes, charge, aliases.length);
-    entry.on('data', (block) => {
-      try { output.consume(block); } catch (error) { abort(error); }
-    });
-    entry.once('end', () => {
-      try { facts.set(name, output.finish()); } catch (error) { abort(error); }
-    });
+    return { consume: output.consume, finish: () => facts.set(name, output.finish()) };
   });
   return selected.map(({ member, role, target }) => {
     demand(facts.has(target), 'formal tar executable bytes absent');
