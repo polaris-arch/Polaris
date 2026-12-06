@@ -7,7 +7,7 @@
 
 vendor 进仓、随产物分发、但不由包管理器管理的第三方资产（如随包字体）生态列标 `vendored`。
 
-本文件由 `scripts/gen-third-party-licenses.mjs` 生成，请勿手改。共 492 个包，
+本文件由 `scripts/gen-third-party-licenses.mjs` 生成，请勿手改。共 499 个包，
 222 份互不相同的许可文本（多数包共用逐字相同的文本，故按文本分组，每份只出现一次）。
 
 ## 清单
@@ -462,22 +462,29 @@ vendor 进仓、随产物分发、但不由包管理器管理的第三方资产�
 | winapi-util | 0.1.11 | Rust | Unlicense OR MIT |
 | winapi-x86_64-pc-windows-gnu | 0.4.0 | Rust | MIT/Apache-2.0 |
 | window-vibrancy | 0.8.1 | Rust | Apache-2.0 OR MIT |
-| windows | 0.62.2 | Rust | MIT OR Apache-2.0 |
-| windows-collections | 0.3.2 | Rust | MIT OR Apache-2.0 |
+| windows | 0.101.0 | Rust | MIT OR Apache-2.0 |
+| windows-collections | 0.101.0 | Rust | MIT OR Apache-2.0 |
+| windows-core | 0.101.0 | Rust | MIT OR Apache-2.0 |
 | windows-core | 0.62.2 | Rust | MIT OR Apache-2.0 |
-| windows-future | 0.3.2 | Rust | MIT OR Apache-2.0 |
+| windows-future | 0.101.0 | Rust | MIT OR Apache-2.0 |
+| windows-implement | 0.101.0 | Rust | MIT OR Apache-2.0 |
 | windows-implement | 0.60.2 | Rust | MIT OR Apache-2.0 |
+| windows-interface | 0.101.0 | Rust | MIT OR Apache-2.0 |
 | windows-interface | 0.59.3 | Rust | MIT OR Apache-2.0 |
 | windows-link | 0.101.0 | Rust | MIT OR Apache-2.0 |
 | windows-link | 0.2.1 | Rust | MIT OR Apache-2.0 |
-| windows-numerics | 0.3.1 | Rust | MIT OR Apache-2.0 |
-| windows-registry | 0.6.1 | Rust | MIT OR Apache-2.0 |
+| windows-numerics | 0.101.0 | Rust | MIT OR Apache-2.0 |
+| windows-reference | 0.101.0 | Rust | MIT OR Apache-2.0 |
+| windows-registry | 0.101.0 | Rust | MIT OR Apache-2.0 |
+| windows-result | 0.101.0 | Rust | MIT OR Apache-2.0 |
 | windows-result | 0.4.1 | Rust | MIT OR Apache-2.0 |
+| windows-strings | 0.101.0 | Rust | MIT OR Apache-2.0 |
 | windows-strings | 0.5.1 | Rust | MIT OR Apache-2.0 |
 | windows-sys | 0.101.0 | Rust | MIT OR Apache-2.0 |
 | windows-sys | 0.61.2 | Rust | MIT OR Apache-2.0 |
-| windows-threading | 0.2.1 | Rust | MIT OR Apache-2.0 |
-| windows-version | 0.1.7 | Rust | MIT OR Apache-2.0 |
+| windows-threading | 0.101.0 | Rust | MIT OR Apache-2.0 |
+| windows-time | 0.101.0 | Rust | MIT OR Apache-2.0 |
+| windows-version | 0.101.0 | Rust | MIT OR Apache-2.0 |
 | winnow | 1.0.5 | Rust | MIT |
 | wreq | 0.16.5 | Rust | Apache-2.0 |
 | wreq-proto | 0.2.6 | Rust | Apache-2.0 |
@@ -35550,26 +35557,33 @@ PackageDownloadLocation: git+ssh://github.com/tauri-apps/window-vibrancy.git
 Creator: Person: Daniel Thompson-Yvetot
 ```
 
-### 209. 适用于 16 个包
+### 209. 适用于 23 个包
 
 <details><summary>包清单</summary>
 
-- windows 0.62.2 — https://github.com/microsoft/windows-rs
-- windows-collections 0.3.2 — https://github.com/microsoft/windows-rs
+- windows 0.101.0 — https://github.com/microsoft/windows-rs
+- windows-collections 0.101.0 — https://github.com/microsoft/windows-rs
+- windows-core 0.101.0 — https://github.com/microsoft/windows-rs
 - windows-core 0.62.2 — https://github.com/microsoft/windows-rs
-- windows-future 0.3.2 — https://github.com/microsoft/windows-rs
+- windows-future 0.101.0 — https://github.com/microsoft/windows-rs
+- windows-implement 0.101.0 — https://github.com/microsoft/windows-rs
 - windows-implement 0.60.2 — https://github.com/microsoft/windows-rs
+- windows-interface 0.101.0 — https://github.com/microsoft/windows-rs
 - windows-interface 0.59.3 — https://github.com/microsoft/windows-rs
 - windows-link 0.101.0 — https://github.com/microsoft/windows-rs
 - windows-link 0.2.1 — https://github.com/microsoft/windows-rs
-- windows-numerics 0.3.1 — https://github.com/microsoft/windows-rs
-- windows-registry 0.6.1 — https://github.com/microsoft/windows-rs
+- windows-numerics 0.101.0 — https://github.com/microsoft/windows-rs
+- windows-reference 0.101.0 — https://github.com/microsoft/windows-rs
+- windows-registry 0.101.0 — https://github.com/microsoft/windows-rs
+- windows-result 0.101.0 — https://github.com/microsoft/windows-rs
 - windows-result 0.4.1 — https://github.com/microsoft/windows-rs
+- windows-strings 0.101.0 — https://github.com/microsoft/windows-rs
 - windows-strings 0.5.1 — https://github.com/microsoft/windows-rs
 - windows-sys 0.101.0 — https://github.com/microsoft/windows-rs
 - windows-sys 0.61.2 — https://github.com/microsoft/windows-rs
-- windows-threading 0.2.1 — https://github.com/microsoft/windows-rs
-- windows-version 0.1.7 — https://github.com/microsoft/windows-rs
+- windows-threading 0.101.0 — https://github.com/microsoft/windows-rs
+- windows-time 0.101.0 — https://github.com/microsoft/windows-rs
+- windows-version 0.101.0 — https://github.com/microsoft/windows-rs
 
 </details>
 

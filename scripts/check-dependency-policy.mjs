@@ -24,7 +24,6 @@ const TARGETS = ['x86_64-unknown-linux-gnu', 'x86_64-pc-windows-msvc', 'aarch64-
 // crate -> version lines allowed side by side, and the upstream crate that still pins the older one.
 const ALLOWED = new Map(Object.entries({
   syn: ['2', '3'],
-  'windows-link': ['0.2', '0.101'], // windows 0.62 via tauri, tao, wry, webview2-com
 }));
 const PINS = 'vendor/reviewed-changes.sha256';
 const DROPPED = (path) => ['.cargo_vcs_info.json', 'Cargo.toml.orig', 'Cargo.lock'].includes(path) || path.startsWith('.github/');
