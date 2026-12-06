@@ -6475,6 +6475,8 @@ fn egress_config(selected: &str) -> UserConfig {
     .unwrap()
 }
 
+type EgressFactsEdit = fn(&mut SubscriptionEgressFacts<'_>);
+
 fn egress_facts<'a>(
     startup: &'a UserConfig,
     current: &'a UserConfig,
@@ -6501,7 +6503,7 @@ fn subscription_egress_requires_every_running_fact_to_prove_a_proxy() {
     let node = egress_config("s1");
     assert!(subscription_egress_from(egress_facts(&node, &node)).is_some());
 
-    let unproven: [(&str, fn(&mut SubscriptionEgressFacts<'_>)); 7] = [
+    let unproven: [(&str, EgressFactsEdit); 7] = [
         ("core stopped", |f| f.running = false),
         ("no subscription port", |f| f.port = 0),
         ("login fallback engaged (W3)", |f| {
@@ -6566,7 +6568,7 @@ fn subscription_egress_token_detects_restart_write_and_graph_change() {
         subscription_egress_from(egress_facts(&node, &node)).as_ref(),
         Some(&token)
     );
-    let changes: [(&str, fn(&mut SubscriptionEgressFacts<'_>)); 3] = [
+    let changes: [(&str, EgressFactsEdit); 3] = [
         ("selector epoch", |f| f.selector_epoch = Some(6)),
         ("observed graph", |f| f.observed_active = None),
         ("core generation", |f| f.generation = 4),

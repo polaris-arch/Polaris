@@ -110,7 +110,31 @@ fn every_subscription_fetch_uses_the_guarded_dedicated_inbound() {
         "preview/update/create 共用选择器不得退回图标使用的共享 update-in"
     );
 
+    let witness = method_body(
+        &crate_code("runtime/proxy/runtime_config.rs"),
+        "fn subscription_egress_now(",
+    );
+    assert!(
+        witness.contains("port: status.subscription_update_in_port,"),
+        "见证与 token 必须跟踪订阅专用入口的端口，不得换成通用更新入口"
+    );
+
     let create = crate_code("commands/subscription/create.rs");
+    // D's route judgment moved from the selector to its callers; every caller must still feed it.
+    let feeds_d = |code: &str| {
+        let calls: Vec<String> = code
+            .match_indices("select_fetch_client(")
+            .filter(|(at, _)| !code[..*at].ends_with("fn "))
+            .map(|(at, _)| code[at..].lines().take(3).collect())
+            .collect();
+        !calls.is_empty()
+            && calls.iter().all(|call| {
+                call.contains("backend_subscription_route_uses_proxy(&")
+                    || call.contains("fetch_inputs.route_uses_proxy")
+            })
+    };
+    assert!(feeds_d(&production_code()) && feeds_d(&create));
+    assert!(create.contains("route_uses_proxy: backend_subscription_route_uses_proxy(config)"));
     assert!(
         !create.contains("proxy_generation("),
         "提交前复核必须用运行态见证 token，不得退回只看 pid/端口的四元组"
@@ -165,7 +189,7 @@ fn preview_treats_renderer_via_proxy_as_preference_not_effective_fact() {
         .find("want_proxy_for_sub(&cfg, &draft)")
         .expect("preview 必须由后端合并全局 policy 与 draft follow 偏好");
     let select = body
-        .find("backend_subscription_route_uses_proxy(&cfg)")
+        .find("backend_subscription_route_uses_proxy(&cfg),\n        want_proxy,\n    )")
         .expect("preview 必须让后端配置参与实际 client 选择");
     let forced = body
         .find("forced_proxy && !via_effective")
