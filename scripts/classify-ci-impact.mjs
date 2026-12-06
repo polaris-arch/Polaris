@@ -337,7 +337,7 @@ export const PACKAGE_IMPACT_SCOPES = Object.freeze({
   'vendor/tao/': {
     kernel: false,
     platforms: ALL,
-    why: '窗口与事件循环库的本地副本（Android 侧改用 jni 0.22），各平台都链接它。',
+    why: '窗口与事件循环库的本地副本（Android 侧改用 jni 0.22，Windows 侧改用 windows 0.101），各平台都链接它。',
   },
   'vendor/wry/': {
     kernel: false,
