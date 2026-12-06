@@ -63,3 +63,4 @@ os_info = { path = "vendor/os_info" }
 wreq-util = { path = "vendor/wreq-util" }
 auto-launch = { path = "vendor/auto-launch" }
 png = { path = "vendor/png" }
+petgraph = { path = "vendor/petgraph" }

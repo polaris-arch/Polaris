@@ -224,6 +224,11 @@ export const PACKAGE_IMPACT_SCOPES = Object.freeze({
     platforms: ALL,
     why: 'PNG 编解码（去掉未用的 miniz_oxide），图标处理链接它。',
   },
+  'vendor/petgraph/': {
+    kernel: false,
+    platforms: ALL,
+    why: '图结构库（改用 hashbrown 0.17），gRPC 代码生成在构建期用它。',
+  },
   'crates/ios-tailnet-policy/': {
     kernel: false,
     platforms: NO_LEG,
