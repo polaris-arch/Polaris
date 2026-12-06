@@ -324,6 +324,11 @@ export const PACKAGE_IMPACT_SCOPES = Object.freeze({
     platforms: ALL,
     why: 'rustls 的密码学库（改用 getrandom 0.4、windows-sys 0.101），各平台都链接它。',
   },
+  'vendor/ndk-sys/': {
+    kernel: false,
+    platforms: NO_LEG,
+    why: 'Android NDK 原始绑定（改用 jni-sys 0.4），只有 Android 包链接它。',
+  },
   'crates/ios-tailnet-policy/': {
     kernel: false,
     platforms: NO_LEG,

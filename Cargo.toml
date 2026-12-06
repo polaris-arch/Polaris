@@ -85,3 +85,4 @@ window-vibrancy = { path = "vendor/window-vibrancy" }
 rfd = { path = "vendor/rfd" }
 softbuffer = { path = "vendor/softbuffer" }
 ring = { path = "vendor/ring" }
+ndk-sys = { path = "vendor/ndk-sys" }

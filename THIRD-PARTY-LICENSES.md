@@ -210,8 +210,8 @@ vendor 进仓、随产物分发、但不由包管理器管理的第三方资产�
 | jni | 0.21.1 | Rust | MIT/Apache-2.0 |
 | jni | 0.22.4 | Rust | MIT OR Apache-2.0 |
 | jni-macros | 0.22.4 | Rust | MIT OR Apache-2.0 |
-| jni-sys | 0.3.1 | Rust | MIT OR Apache-2.0 |
 | jni-sys | 0.4.1 | Rust | MIT OR Apache-2.0 |
+| jni-sys | 0.3.1 | Rust | MIT OR Apache-2.0 |
 | jni-sys-macros | 0.4.1 | Rust | MIT OR Apache-2.0 |
 | js-sys | 0.3.107 | Rust | MIT OR Apache-2.0 |
 | json-patch | 5.0.0 | Rust | MIT/Apache-2.0 |
@@ -18657,8 +18657,8 @@ SOFTWARE.
 
 <details><summary>包清单</summary>
 
-- jni-sys 0.3.1 — https://github.com/jni-rs/jni-sys
 - jni-sys 0.4.1 — https://github.com/jni-rs/jni-sys
+- jni-sys 0.3.1 — https://github.com/jni-rs/jni-sys
 
 </details>
 
