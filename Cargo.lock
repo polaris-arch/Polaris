@@ -4688,14 +4688,12 @@ dependencies = [
 [[package]]
 name = "tauri-runtime"
 version = "2.13.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "33ebc9c0fc7a10f26169edd4adcc8798030cd025b2621791fe7f7e0330105c68"
 dependencies = [
  "cookie",
  "dpi",
  "gtk",
  "http",
- "jni 0.21.1",
+ "jni 0.22.4",
  "objc2",
  "objc2-ui-kit",
  "objc2-web-kit",
