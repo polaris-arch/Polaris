@@ -153,12 +153,15 @@ function jsDeps() {
     const dir = v.path ?? '';
     let p = {};
     const manifest = join(dir, 'package.json');
-    if (existsSync(manifest)) {
-      try {
-        p = JSON.parse(readFileSync(manifest, 'utf8'));
-      } catch {
-        p = {};
-      }
+    // Without ui/node_modules pnpm still lists the lockfile closure, and every package would be
+    // written (and accepted by --check) as 未声明; refuse instead.
+    if (!existsSync(manifest)) {
+      throw new Error(`${name}@${v.version ?? ''}: ${manifest} 不存在 —— 先在 ui/ 执行 pnpm install --frozen-lockfile`);
+    }
+    try {
+      p = JSON.parse(readFileSync(manifest, 'utf8'));
+    } catch {
+      p = {};
     }
     return {
       ecosystem: 'npm',
