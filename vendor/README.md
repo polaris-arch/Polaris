@@ -27,3 +27,8 @@
 | winapi-util@0.1.11 | windows-sys 上限 0.61 改 0.101，代码不用改；`Cargo.toml` 加 `[lints.rust]` 放行它自带的 unused_must_use 警告 | BurntSushi/winapi-util#31（未合并） | 0.1.11 之后首个允许 windows-sys 0.101 的版本 |
 
 补丁包是 path 依赖，编译时不像 registry 依赖那样带 `--cap-lints allow`，CI 的 clippy 步又设了 `RUSTFLAGS=-D warnings`，所以凡是它们在某个目标上自带的 rustc 警告，都在各自 `Cargo.toml` 的 `[lints.rust]` 里按名放行：clang-sys（missing_abi、unexpected_cfgs、unused_imports）、png 与 os_info（dead_code）、auto-launch（unreachable_code）、winapi-util（unused_must_use）。
+
+## 自动检查
+
+- 每次 CI（lint 的 Linux 腿）运行 `node scripts/check-dependency-policy.mjs`：每个发行目标同一 crate 只编译一个版本线（上游仍钉旧版的少数 crate 列在脚本的 `ALLOWED`，注明是谁钉的）；`Cargo.lock` 不得出现 `[[patch.unused]]`；这里每个副本与 crates.io 官方 `.crate`（校验和取自 crates.io 索引）逐文件比对，CRLF 按 LF 计，只允许 `Cargo.toml`、上面说明的打包文件删除，以及本表对应行用反引号写出的文件不同。改了副本里的其他文件，就要在对应行写出文件路径。
+- 每周一 `.github/workflows/dependency-watch.yml` 运行 `--watch`：某个副本在同一版本线上有了新版就失败，提示重新复制或删掉补丁；`cargo audit` 扫描时把副本恢复成 crates.io 身份（cargo-audit 会跳过 path 包）；另跑 `pnpm audit`，并列出落后最新版的依赖。

@@ -1,0 +1,52 @@
+# Weekly dependency watch. Vendored crates (vendor/, see vendor/README.md) no longer move with
+# `cargo update`, and `cargo audit` skips path packages, so this job (1) fails when a vendored crate
+# has a newer release in the same version line, (2) audits Cargo.lock with vendored crates restored
+# to their crates.io identity, (3) audits the UI lockfile, and (4) lists dependencies behind latest.
+name: Dependency watch
+
+on:
+  schedule:
+    - cron: '17 1 * * 1' # Monday 09:17 SGT
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  watch:
+    name: Vendored crates and advisories
+    runs-on: ubuntu-22.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '26'
+      - name: Install Rust toolchain and cargo-audit
+        shell: bash
+        run: |
+          set -euo pipefail
+          toolchain="$(sed -n 's/^channel = "\([^"]*\)"/\1/p' rust-toolchain.toml)"
+          rustup toolchain install "$toolchain" --profile minimal --no-self-update
+          rustup default "$toolchain"
+          cargo install cargo-audit --locked --version 0.22.2
+      - name: Vendored crates and RustSec advisories
+        shell: bash
+        run: |
+          status=0
+          node scripts/check-dependency-policy.mjs --watch --audit-lock "$RUNNER_TEMP/audit.lock" || status=1
+          cargo audit --file "$RUNNER_TEMP/audit.lock" || status=1
+          exit "$status"
+      - name: npm advisories
+        if: ${{ !cancelled() }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          npm install --global "$(node -p "require('./ui/package.json').packageManager")"
+          pnpm --dir ui audit --audit-level moderate
+      - name: Dependencies behind latest (information only)
+        if: ${{ !cancelled() }}
+        shell: bash
+        run: cargo update --dry-run --verbose 2>&1 | grep -E 'latest|Unchanged' || true

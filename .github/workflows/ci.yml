@@ -422,6 +422,13 @@ jobs:
           RUSTDOCFLAGS: "-D rustdoc::broken_intra_doc_links -D rustdoc::invalid_html_tags -D rustdoc::private_intra_doc_links -D rustdoc::redundant_explicit_links"
         run: cargo doc --no-deps --workspace --bins --lib --document-private-items
 
+      # Dependency policy (scripts/check-dependency-policy.mjs): one version line per crate on every
+      # shipped target unless an upstream crate pins another, no unused [patch.crates-io] entry, and
+      # every vendor/<crate> copy equal to its crates.io release apart from changes vendor/README.md names.
+      - name: Dependency policy
+        if: runner.os == 'Linux'
+        run: node scripts/check-dependency-policy.mjs
+
   # ══ 检查类之二：交叉 target clippy（仅 ubuntu）══
   #
   # 这些步骤原本以 `if: runner.os == 'Linux'` 挂在矩阵 job 的 ubuntu 腿上；独立成 job 后直接钉
