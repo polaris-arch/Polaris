@@ -334,6 +334,11 @@ export const PACKAGE_IMPACT_SCOPES = Object.freeze({
     platforms: NO_LEG,
     why: 'Android NDK 封装（改用 jni-sys 0.4、thiserror 2），只有 Android 包链接它。',
   },
+  'vendor/tao/': {
+    kernel: false,
+    platforms: ALL,
+    why: '窗口与事件循环库的本地副本（Android 侧改用 jni 0.22），各平台都链接它。',
+  },
   'crates/ios-tailnet-policy/': {
     kernel: false,
     platforms: NO_LEG,
