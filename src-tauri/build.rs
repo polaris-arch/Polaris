@@ -19,6 +19,12 @@ fn main() {
         println!("cargo:rustc-link-arg-cdylib=-Wl,-z,max-page-size=16384");
         println!("cargo:rustc-link-arg-cdylib=-Wl,-z,common-page-size=16384");
     }
+    // ring (under rustls) and tauri draw TLS keys and nonces from getrandom; a
+    // `--cfg getrandom_backend=...` in RUSTFLAGS would silently move them off the OS CSPRNG.
+    assert!(
+        std::env::var_os("CARGO_CFG_GETRANDOM_BACKEND").is_none(),
+        "getrandom_backend must stay unset: random numbers have to come from the operating system"
+    );
     export_product_name();
     selected_core::emit();
     assert_bundled_geo_data();
