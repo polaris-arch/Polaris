@@ -156,7 +156,7 @@ objc2-local-authentication = { version = "0.3", default-features = false, featur
 # WindowsAndMessaging 复用同一依赖，让无装饰托盘窗绕过 TAO `set_inner_size` 的 +20px 正反馈。
 [target.'cfg(windows)'.dependencies]
 quick-xml = { version = "0.42", features = ["serialize"] }
-windows = { version = "0.62", features = ["Networking_Connectivity", "Security_Credentials_UI", "Win32_Foundation", "Win32_System_WinRT"] }
+windows = { version = "0.101", features = ["Networking_Connectivity", "Security_Credentials_UI", "Win32_Foundation", "Win32_System_WinRT"] }
 windows-sys = { version = "0.101", features = [
     "Win32_Foundation",
     "Win32_Security",

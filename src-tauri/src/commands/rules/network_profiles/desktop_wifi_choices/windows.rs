@@ -2,7 +2,7 @@ use std::ffi::c_void;
 use std::ptr::{self, NonNull};
 
 use serde::Deserialize;
-use windows::core::{Error, HRESULT, PCWSTR};
+use windows::core::{Error, HRESULT, PCWSTR, WIN32_ERROR};
 use windows::Networking::Connectivity::{
     ConnectionProfile, ConnectionProfileFilter, NetworkInformation,
 };
@@ -29,13 +29,15 @@ impl Drop for Apartment {
 
 fn classify_hresult(code: HRESULT) -> WifiReadIssue {
     match code {
-        code if code == HRESULT::from_win32(ERROR_ACCESS_DENIED) => WifiReadIssue::AccessDenied,
+        code if code == WIN32_ERROR(ERROR_ACCESS_DENIED).to_hresult() => {
+            WifiReadIssue::AccessDenied
+        }
         code if [
             ERROR_SERVICE_DISABLED,
             ERROR_SERVICE_DOES_NOT_EXIST,
             ERROR_SERVICE_NOT_ACTIVE,
         ]
-        .map(HRESULT::from_win32)
+        .map(|code| WIN32_ERROR(code).to_hresult())
         .contains(&code) =>
         {
             WifiReadIssue::ServiceUnavailable
@@ -55,7 +57,7 @@ fn ssid(profile: ConnectionProfile) -> Result<Option<String>, WifiReadIssue> {
     let wlan = profile.WlanConnectionProfileDetails().map_err(classify)?;
     match wlan.GetConnectedSsid() {
         Ok(ssid) => Ok(String::from_utf16(&ssid).ok()),
-        Err(error) if error.code() == HRESULT::from_win32(ERROR_NOT_CONNECTED) => Ok(None),
+        Err(error) if error.code() == WIN32_ERROR(ERROR_NOT_CONNECTED).to_hresult() => Ok(None),
         Err(error) => Err(classify(error)),
     }
 }
@@ -93,7 +95,7 @@ fn wlan_result(code: u32) -> Result<(), WifiReadIssue> {
     if code == ERROR_SUCCESS {
         Ok(())
     } else {
-        Err(classify_hresult(HRESULT::from_win32(code)))
+        Err(classify_hresult(WIN32_ERROR(code).to_hresult()))
     }
 }
 
@@ -285,11 +287,11 @@ mod tests {
     #[test]
     fn classifies_explicit_access_and_service_errors_separately() {
         assert_eq!(
-            classify_hresult(HRESULT::from_win32(ERROR_ACCESS_DENIED)),
+            classify_hresult(WIN32_ERROR(ERROR_ACCESS_DENIED).to_hresult()),
             WifiReadIssue::AccessDenied
         );
         assert_eq!(
-            classify_hresult(HRESULT::from_win32(ERROR_SERVICE_NOT_ACTIVE)),
+            classify_hresult(WIN32_ERROR(ERROR_SERVICE_NOT_ACTIVE).to_hresult()),
             WifiReadIssue::ServiceUnavailable
         );
         assert_eq!(classify_hresult(HRESULT(-1)), WifiReadIssue::ReadFailed);
