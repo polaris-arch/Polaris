@@ -63,7 +63,7 @@ optional = true
 version = "1.6.1"
 
 [target.'cfg(target_os = "redox")'.dependencies.redox_syscall]
-version = "0.5"
+version = "0.10"
 
 [target."cfg(unix)".dependencies.libc]
 version = "0.2.95"
