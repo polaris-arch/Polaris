@@ -4,8 +4,9 @@
 //     upstream crate still forces; cargo may move an open range to another copy on any `cargo update`;
 //  2. every [patch.crates-io] entry is used (Cargo.lock has no [[patch.unused]]);
 //  3. every vendor/<crate> copy equals its crates.io release (checksum from the crates.io index) apart
-//     from Cargo.toml, the packaging files vendor/README.md says were dropped, and files named in that
-//     crate's README row.
+//     from the dropped packaging files and the reviewed changes pinned by content in PINS, so a later edit
+//     to an already patched file fails until the pin is renewed with --pin;
+// --pin rewrites PINS from the vendored copies as they are; run it after reviewing a vendor change.
 // --watch [--audit-lock <file>] runs weekly: lists vendored crates with a newer release in the same version line, and
 // writes a Cargo.lock copy in which vendored crates carry their registry source, because `cargo audit`
 // skips path packages.
@@ -28,6 +29,7 @@ const ALLOWED = new Map(Object.entries({
   syn: ['2', '3'],
   'windows-link': ['0.2', '0.101'], // windows 0.62 via tauri, tao, wry, webview2-com
 }));
+const PINS = 'vendor/reviewed-changes.sha256';
 const DROPPED = (path) => ['.cargo_vcs_info.json', 'Cargo.toml.orig', 'Cargo.lock'].includes(path) || path.startsWith('.github/');
 
 const versionLine = (version) => {
@@ -92,15 +94,14 @@ function checkUnusedPatches(failures) {
   for (const name of unused) failures.push(`Cargo.lock: [patch.crates-io] entry ${name} is not used; re-vendor the current release or drop the patch`);
 }
 
-function readmeRows() {
-  const rows = new Map();
+function readmeIds() {
+  const ids = new Set();
   for (const line of readFileSync(join(ROOT, 'vendor/README.md'), 'utf8').split('\n')) {
     const cells = line.split('|').map((cell) => cell.trim());
     if (cells.length < 3 || !/@\d/.test(cells[1])) continue;
-    const files = [...line.matchAll(/`([\w./-]+\.[a-z]+)`/g)].map((match) => match[1]).filter((file) => file.includes('/') || file.endsWith('.rs'));
-    for (const id of cells[1].split(/[、,，\s]+/).filter(Boolean)) rows.set(id, new Set(files));
+    for (const id of cells[1].split(/[、,，\s]+/).filter(Boolean)) ids.add(id);
   }
-  return rows;
+  return ids;
 }
 
 async function indexEntries(name) {
@@ -125,32 +126,45 @@ async function upstreamCrate(name, version) {
   return archive;
 }
 
-async function checkVendored(crates, failures) {
-  const rows = readmeRows();
+// Returns `vendor/<crate>/<file>` -> digest for every file that differs from the crates.io release.
+async function vendoredChanges(crates, failures) {
+  const ids = readmeIds();
+  const changes = new Map();
   const work = mkdtempSync(join(tmpdir(), 'polaris-vendor-'));
   try {
     for (const { name, version, path } of crates) {
-      const declared = rows.get(`${name}@${version}`);
-      if (!declared) { failures.push(`${path}: no vendor/README.md row for ${name}@${version}`); continue; }
+      if (!ids.has(`${name}@${version}`)) failures.push(`${path}: no vendor/README.md row for ${name}@${version}`);
       const archive = join(work, `${name}.crate`);
       writeFileSync(archive, await upstreamCrate(name, version));
       execFileSync('tar', ['-xzf', archive, '-C', work]);
-      const upstreamDir = join(work, `${name}-${version}`), localDir = join(ROOT, path);
+      const upstreamDir = join(work, `${name}-${version}`);
       const upstream = new Map(walk(upstreamDir).map((file) => [file, textDigest(readFileSync(join(upstreamDir, file)))]));
       // Tracked files only: Android builds leave ignored output (android/.tauri) inside plugin copies.
       const tracked = execFileSync('git', ['ls-files', '-z', '--', path], { cwd: ROOT, encoding: 'utf8' }).split('\0').filter(Boolean);
-      const local = new Map(tracked.map((file) => [relative(path, file), textDigest(readFileSync(join(ROOT, file)))]));
-      const changed = new Set();
-      for (const [file, digest] of local) if (upstream.get(file) !== digest) changed.add(file);
+      const local = new Set(tracked.map((file) => relative(path, file)));
+      for (const file of local) {
+        const digest = textDigest(readFileSync(join(ROOT, path, file)));
+        if (upstream.get(file) !== digest) changes.set(`${path}/${file}`, digest);
+      }
       for (const file of upstream.keys()) if (!local.has(file) && !DROPPED(file)) failures.push(`${path}: ${file} removed without being a dropped packaging file`);
-      for (const file of changed) if (file !== 'Cargo.toml' && !declared.has(file)) failures.push(`${path}: ${file} differs from ${name} ${version} but is not named in vendor/README.md`);
-      for (const file of declared) if (!changed.has(file)) failures.push(`${path}: vendor/README.md names ${file}, which is identical to ${name} ${version}`);
     }
   } finally {
     rmSync(work, { recursive: true, force: true });
   }
   const vendored = new Set(crates.map(({ name, version }) => `${name}@${version}`));
-  for (const id of rows.keys()) if (!vendored.has(id)) failures.push(`vendor/README.md lists ${id}, which is not patched in Cargo.toml`);
+  for (const id of ids) if (!vendored.has(id)) failures.push(`vendor/README.md lists ${id}, which is not patched in Cargo.toml`);
+  return changes;
+}
+
+function checkPins(changes, failures) {
+  const pins = new Map(readFileSync(join(ROOT, PINS), 'utf8').split('\n').filter((line) => line && !line.startsWith('#'))
+    .map((line) => line.split(/\s+/)).map(([digest, file]) => [file, digest]));
+  const renew = `review it, then run node scripts/check-dependency-policy.mjs --pin`;
+  for (const [file, digest] of changes) {
+    if (!pins.has(file)) failures.push(`${file} differs from its crates.io release and is not in ${PINS}; ${renew}`);
+    else if (pins.get(file) !== digest) failures.push(`${file} no longer matches the reviewed content pinned in ${PINS}; ${renew}`);
+  }
+  for (const file of pins.keys()) if (!changes.has(file)) failures.push(`${PINS} pins ${file}, which now equals its crates.io release (or is gone); run --pin`);
 }
 
 async function watch(crates, auditLock) {
@@ -172,7 +186,15 @@ async function watch(crates, auditLock) {
 
 const args = process.argv.slice(2);
 const crates = vendoredCrates();
-if (args[0] === '--watch') {
+if (args[0] === '--pin') {
+  const failures = [];
+  const changes = await vendoredChanges(crates, failures);
+  const lines = [...changes].sort(([a], [b]) => (a < b ? -1 : 1)).map(([file, digest]) => `${digest}  ${file}`);
+  writeFileSync(join(ROOT, PINS), `# Reviewed differences of vendor/ copies from their crates.io releases: sha256 with CRLF read as LF.\n`
+    + `# Regenerate after reviewing a vendor change: node scripts/check-dependency-policy.mjs --pin\n${lines.join('\n')}\n`);
+  console.log(`Pinned ${lines.length} changed files of ${crates.length} vendored crates in ${PINS}.`);
+  if (failures.length) console.error(failures.join('\n'));
+} else if (args[0] === '--watch') {
   const index = args.indexOf('--audit-lock');
   const moved = await watch(crates, index > 0 ? args[index + 1] : undefined);
   if (moved.length) {
@@ -184,10 +206,10 @@ if (args[0] === '--watch') {
   const failures = [];
   checkDuplicates(failures);
   checkUnusedPatches(failures);
-  await checkVendored(crates, failures);
+  checkPins(await vendoredChanges(crates, failures), failures);
   if (failures.length) {
     console.error(`Dependency policy violations:\n${failures.join('\n')}`);
     process.exit(1);
   }
-  console.log(`One version line per crate on ${TARGETS.length} targets (apart from ${ALLOWED.size} upstream-pinned crates); ${crates.length} vendored crates match crates.io apart from declared changes.`);
+  console.log(`One version line per crate on ${TARGETS.length} targets (apart from ${ALLOWED.size} upstream-pinned crates); ${crates.length} vendored crates match crates.io apart from pinned changes.`);
 }

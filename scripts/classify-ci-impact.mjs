@@ -590,6 +590,7 @@ export const NO_PACKAGE_IMPACT_SCOPES = Object.freeze({
   'vendor/swift-rs/':
     'swift-rs 本地副本（改用 base64 0.23），只在 iOS 构建期经 Tauri 使用，桌面与 Android 包不含它；Apple 构建门另验。',
   'vendor/README.md': '本地补丁 crate 的清单与删除条件，只是说明，不进任何产物。',
+  'vendor/reviewed-changes.sha256': '本地补丁副本已复核改动的内容哈希，只供依赖策略门禁比对，不进任何产物。',
   'crates/tauri-plugin-polaris-ios/':
     'iOS 原生 VPN/viewport bridge；runtime 依赖及 Swift 构建均限 target_os=ios。当前桌面/Android包不链接它，'
     + '无 iOS CI 发布腿；共享纯 Rust lifecycle 测试由 workspace test 覆盖，Apple目标另以实际Xcode构建验证。',

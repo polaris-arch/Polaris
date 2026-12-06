@@ -31,5 +31,5 @@
 
 ## 自动检查
 
-- 每次 CI（lint 的 Linux 腿）运行 `node scripts/check-dependency-policy.mjs`：每个发行目标同一 crate 只编译一个版本线（上游仍钉旧版的少数 crate 列在脚本的 `ALLOWED`，注明是谁钉的）；`Cargo.lock` 不得出现 `[[patch.unused]]`；这里每个副本与 crates.io 官方 `.crate`（校验和取自 crates.io 索引）逐文件比对，CRLF 按 LF 计，只允许 `Cargo.toml`、上面说明的打包文件删除，以及本表对应行用反引号写出的文件不同。改了副本里的其他文件，就要在对应行写出文件路径。
+- 每次 CI（lint 的 Linux 腿）运行 `node scripts/check-dependency-policy.mjs`：每个发行目标同一 crate 只编译一个版本线（上游仍钉旧版的少数 crate 列在脚本的 `ALLOWED`，注明是谁钉的）；`Cargo.lock` 不得出现 `[[patch.unused]]`；这里每个副本与 crates.io 官方 `.crate`（校验和取自 crates.io 索引）逐文件比对，CRLF 按 LF 计，除上面说明的打包文件删除外，与官方不同的文件（含 `Cargo.toml`）必须逐个按内容登记在 `vendor/reviewed-changes.sha256`（CRLF 按 LF 计的 sha256）。新增或再次修改副本里的任何文件，门禁都会失败，复核改动后运行 `node scripts/check-dependency-policy.mjs --pin` 重新登记，登记文件的 diff 随提交一起审阅。
 - 每周一 `.github/workflows/dependency-watch.yml` 运行 `--watch`：某个副本在同一版本线上有了新版就失败，提示重新复制或删掉补丁；`cargo audit` 扫描时把副本恢复成 crates.io 身份（cargo-audit 会跳过 path 包）；另跑 `pnpm audit`，并列出落后最新版的依赖。
