@@ -60,3 +60,4 @@ codegen-units = 1
 tauri-plugin-notification = { path = "vendor/tauri-plugin-notification" }
 tauri-plugin-single-instance = { path = "vendor/tauri-plugin-single-instance" }
 os_info = { path = "vendor/os_info" }
+wreq-util = { path = "vendor/wreq-util" }

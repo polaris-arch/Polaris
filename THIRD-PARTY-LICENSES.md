@@ -7,7 +7,7 @@
 
 vendor 进仓、随产物分发、但不由包管理器管理的第三方资产（如随包字体）生态列标 `vendored`。
 
-本文件由 `scripts/gen-third-party-licenses.mjs` 生成，请勿手改。共 543 个包，
+本文件由 `scripts/gen-third-party-licenses.mjs` 生成，请勿手改。共 539 个包，
 229 份互不相同的许可文本（多数包共用逐字相同的文本，故按文本分组，每份只出现一次）。
 
 ## 清单
@@ -28,9 +28,7 @@ vendor 进仓、随产物分发、但不由包管理器管理的第三方资产�
 | adler2 | 2.0.1 | Rust | 0BSD OR MIT OR Apache-2.0 |
 | aho-corasick | 1.1.5 | Rust | Unlicense OR MIT |
 | alloc-no-stdlib | 3.0.0 | Rust | BSD-3-Clause |
-| alloc-no-stdlib | 2.0.4 | Rust | BSD-3-Clause |
 | alloc-stdlib | 0.3.0 | Rust | BSD-3-Clause |
-| alloc-stdlib | 0.2.4 | Rust | BSD-3-Clause |
 | android_system_properties | 0.1.7 | Rust | MIT OR Apache-2.0 |
 | anyhow | 1.0.105 | Rust | MIT OR Apache-2.0 |
 | async-channel | 2.5.0 | Rust | Apache-2.0 OR MIT |
@@ -49,9 +47,7 @@ vendor 进仓、随产物分发、但不由包管理器管理的第三方资产�
 | block-buffer | 0.12.1 | Rust | MIT OR Apache-2.0 |
 | block2 | 0.6.2 | Rust | MIT |
 | brotli | 9.1.5 | Rust | BSD-3-Clause AND MIT |
-| brotli | 8.0.4 | Rust | BSD-3-Clause AND MIT |
 | brotli-decompressor | 6.4.2 | Rust | BSD-3-Clause/MIT |
-| brotli-decompressor | 5.0.3 | Rust | BSD-3-Clause/MIT |
 | bs58 | 0.5.1 | Rust | MIT/Apache-2.0 |
 | btls | 0.5.6 | Rust | Apache-2.0 |
 | btls-sys | 0.5.6 | Rust | MIT |
@@ -563,7 +559,6 @@ vendor 进仓、随产物分发、但不由包管理器管理的第三方资产�
 以下包的源码目录里没有 LICENSE / COPYING 文件，许可以其清单声明（上表「许可」列）为准：
 
 - alloc-stdlib 0.3.0 — BSD-3-Clause
-- alloc-stdlib 0.2.4 — BSD-3-Clause
 - block2 0.6.2 — MIT
 - cesu8 1.1.0 — Apache-2.0/MIT
 - dispatch2 0.3.1 — Zlib OR Apache-2.0 OR MIT
@@ -1406,14 +1401,12 @@ OTHER DEALINGS IN THE SOFTWARE.
 For more information, please refer to <http://unlicense.org/>
 ```
 
-### 12. 适用于 4 个包
+### 12. 适用于 2 个包
 
 <details><summary>包清单</summary>
 
 - alloc-no-stdlib 3.0.0 — https://github.com/dropbox/rust-alloc-no-stdlib
-- alloc-no-stdlib 2.0.4 — https://github.com/dropbox/rust-alloc-no-stdlib
 - brotli-decompressor 6.4.2 — https://github.com/dropbox/rust-brotli-decompressor
-- brotli-decompressor 5.0.3 — https://github.com/dropbox/rust-brotli-decompressor
 
 </details>
 
@@ -3776,12 +3769,11 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### 25. 适用于 2 个包
+### 25. 适用于 1 个包
 
 <details><summary>包清单</summary>
 
 - brotli 9.1.5 — https://github.com/dropbox/rust-brotli
-- brotli 8.0.4 — https://github.com/dropbox/rust-brotli
 
 </details>
 

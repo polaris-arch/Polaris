@@ -209,6 +209,11 @@ export const PACKAGE_IMPACT_SCOPES = Object.freeze({
     platforms: ALL,
     why: '系统信息库（改用 nix 0.32），各平台都链接它。',
   },
+  'vendor/wreq-util/': {
+    kernel: false,
+    platforms: ALL,
+    why: 'HTTP 客户端仿真工具（改用 brotli 9），各平台都链接它。',
+  },
   'crates/ios-tailnet-policy/': {
     kernel: false,
     platforms: NO_LEG,
