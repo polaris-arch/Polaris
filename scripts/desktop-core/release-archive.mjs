@@ -77,7 +77,8 @@ export async function extractNativeArchive(archive, destination, record, root, t
     const expanded = gunzipSync(data, { maxOutputLength: 1024 ** 3 });
     demand(!(expanded[0] === 0x1f && expanded[1] === 0x8b), 'nested TAR compression');
     const { Parser } = require('tar');
-    const parser = new Parser({ strict: true, maxMetaEntrySize: 1024 ** 3 });
+    // strict turns every malformed or unsupported header into an error instead of a skip.
+    const parser = new Parser({ strict: true, maxMetaEntrySize: 1024 ** 2 });
     parser.push(expanded);
     parser.end();
     let entries = 0, file;
@@ -88,8 +89,9 @@ export async function extractNativeArchive(archive, destination, record, root, t
         const directory = entry.type === 'Directory';
         demand(++entries <= 2048 && (directory || ['File', 'OldFile', 'ContiguousFile'].includes(entry.type)),
           'link/special/entry limit');
-        // EntryData can normalize Windows separators; admit the original header.
-        const name = admit(entry.header.path, directory, entry.mode, entry.size);
+        // EntryData can normalize Windows separators; admit the raw PAX or GNU long name, else the
+        // original header. GNU tar ignores the ustar prefix once either of those names is present.
+        const name = admit(entry.extended?.path ?? entry.header.path, directory, entry.mode, entry.size);
         file = directory ? undefined : { name, entry, chunks: [], size: 0 };
       } else if (event.type === 'body') {
         file.size += event.data.length;

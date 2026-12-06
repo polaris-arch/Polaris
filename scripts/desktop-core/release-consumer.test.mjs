@@ -17,7 +17,7 @@ import { consumeRelease, loadReleaseContract, portableCanonical,
   verifyReleaseCore, releaseInstallationContract, UPSTREAM_INSTALLATION_DOMAIN } from './release-consumer.mjs';
 import { inspectNativePayload } from '../native-payload-input.mjs';
 import { cronetFixture } from '../lib/cronet-payload.test.mjs';
-import { fixtureTar, fixtureZip } from '../lib/formal-package-fixtures.mjs';
+import { fixtureTar, fixtureZip, paxRecords, rawTarEntry } from '../lib/formal-package-fixtures.mjs';
 import { extractNativeArchive } from './release-archive.mjs';
 
 const repo = join(dirname(fileURLToPath(import.meta.url)), '../..');
@@ -1479,6 +1479,21 @@ test('native archive byte, namespace, permission and type admission precedes all
     await check([{ ...core, name: core.name + '/' }], 'tar', { error: /entry with a body and a directory name/ });
     await check([core], 'tar', { changeBytes: bytes => gzipSync(Buffer.concat([gunzipSync(bytes), Buffer.alloc(512, 1)])),
       error: /data after TAR end/ });
+    // The first byte after the first zero block pins where the end check starts.
+    await check([core], 'tar', { changeBytes: bytes => { const raw = gunzipSync(bytes); raw[raw.length - 512] = 1; return gzipSync(raw); },
+      error: /data after TAR end/ });
+    // GNU tar ignores the ustar prefix once a PAX path or GNU long name is present.
+    const coreBody = rawTarEntry({ name: 'sing-box', prefix: root, mode: 0o755 }, 'inert');
+    for (const meta of [rawTarEntry({ name: 'PaxHeader', type: 'x' }, paxRecords({ path: 'sing-box' })),
+      rawTarEntry({ name: '././@LongLink', type: 'L' }, 'sing-box\0')]) {
+      await check([core], 'tar', { changeBytes: () => gzipSync(Buffer.concat([meta, coreBody, Buffer.alloc(1024)])),
+        error: /unsafe archive path/ });
+    }
+    // node-tar itself writes both a ustar prefix and a PAX path for a long name.
+    await check([core, { name: root + '/' + 'a'.repeat(120), pax: {} }], 'tar', { accept: true });
+    await check([core], 'tar', { changeBytes: () => gzipSync(Buffer.concat([rawTarEntry({ name: 'PaxHeader', type: 'x' },
+      paxRecords({ 'GNU.sparse.major': 1, 'GNU.sparse.minor': 0, 'GNU.sparse.name': core.name, 'GNU.sparse.realsize': 5 })),
+    rawTarEntry({ name: core.name, mode: 0o755 }, 'inert'), Buffer.alloc(1024)])), error: /link\/special/ });
     const zip64 = (bytes, count, sentinels) => {
       const end = bytes.length - 22, record = Buffer.alloc(76), ending = Buffer.from(bytes.subarray(end));
       record.writeUInt32LE(0x06064b50); record.writeBigUInt64LE(44n, 4);

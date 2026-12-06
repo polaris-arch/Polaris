@@ -12,7 +12,7 @@ import { crc32, gunzipSync, gzipSync } from 'node:zlib';
 import { buildPortableZip, inspectBoundNsis, inspectFormalArtifact, inspectPortableZip, nsisMembers, verifyFormalArtifactBytes } from './lib/formal-package-selection.mjs';
 import { expectedWindowsApp, forPackage, generatedScript, releaseArguments, selectTauriEntry } from './windows-package-integrity.mjs';
 import { now, parse, startCustody, streamChild, wire } from './lib/windows-package-custody.mjs';
-import { fixtureTar, fixtureZip, writeFormalAssets, writeLinuxFixture } from './lib/formal-package-fixtures.mjs';
+import { fixtureTar, fixtureZip, paxRecords, rawTarEntry, writeFormalAssets, writeLinuxFixture } from './lib/formal-package-fixtures.mjs';
 import {
   LOCAL_MARKER, collectLocalSelection, compilerSelectionSource, localDirectory, localReceipt, prepareLocalInstallation,
   rejectLocalDistribution, verifyLocalSelection,
@@ -278,6 +278,27 @@ test('Linux formal packages keep case-distinct paths and bind the exact executab
   await tarMembers([{ ...base[0], type: 'SparseFile' }, base[1]], /formal tar nonregular member/);
   await tarMembers([{ ...base[0], name: upper + '/' }, base[1]], /entry with a body and a directory name/);
   await tarMembers(base, /formal tar data after end of archive/, Buffer.alloc(512, 1));
+  async function tarRaw(raw, error) {
+    writeFileSync(join(root, 'data.tar.gz'), gzipSync(raw));
+    execFileSync('ar', ['rcs', deb, 'debian-binary', 'control.tar.gz', 'data.tar.gz'], { cwd: root, timeout: 30_000 });
+    return inspect(deb, error);
+  }
+  const body = rows => gunzipSync(fixtureTar(rows)).subarray(0, -1024), end = Buffer.alloc(1024);
+  const paxEntry = fields => rawTarEntry({ name: 'PaxHeader', type: 'x' }, paxRecords(fields));
+  // The first byte after the first zero block pins where the end check starts, also across a read chunk.
+  const ended = gunzipSync(fixtureTar(base));
+  ended[ended.length - 512] = 1;
+  await tarRaw(ended, /formal tar data after end of archive/);
+  const edge = gunzipSync(fixtureTar([{ name: upper, data: Buffer.alloc(65024 - 1536) }, { name: helperPath, data: 'h' }]));
+  assert.equal(edge.length, 65536 + 512);
+  edge[65536] = 1;
+  await tarRaw(edge, /formal tar data after end of archive/);
+  await tarRaw(Buffer.concat([body(base), paxEntry({ path: 'raw\x01name' }), end]), /unsafe TAR extended member name/);
+  // GNU tar renames or reshapes entries carrying GNU.sparse.* records, links included.
+  await tarRaw(Buffer.concat([body(base), paxEntry({ 'GNU.sparse.name': 'raw/other' }),
+    rawTarEntry({ name: lower, type: '1', linkpath: upper }), end]), /formal tar nonregular member/);
+  await tarRaw(Buffer.concat([paxEntry({ 'GNU.sparse.major': 1, 'GNU.sparse.minor': 0, 'GNU.sparse.name': upper,
+    'GNU.sparse.realsize': app.length }), rawTarEntry({ name: upper }, app), body([base[1]]), end]), /formal tar nonregular member/);
   for (const target of ['usr/bin/POLARIS', 'USR/bin/Polaris', '../../../outside', 'usr\\bin\\Polaris', '/usr/bin/Polaris']) {
     await tarMembers([...base, link(lower, target)], target === 'usr/bin/POLARIS' || target === 'USR/bin/Polaris'
       ? /link target absent/ : /link escapes archive/);

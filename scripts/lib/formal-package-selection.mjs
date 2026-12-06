@@ -309,6 +309,8 @@ function validateTarNames(raw) {
       'invalid TAR extended record');
     const field = bytes.toString('utf8', space + 1, end - 1), equals = field.indexOf('=');
     demand(equals > 0 && !field.includes('\n'), 'invalid TAR extended record');
+    // GNU tar renames or reshapes an entry carrying any GNU.sparse.* record, links included.
+    demand(!field.startsWith('GNU.sparse.'), 'formal tar nonregular member');
     if (['path', 'linkpath'].includes(field.slice(0, equals))) {
       demand(!unsafe(field.slice(equals + 1)), 'unsafe TAR extended member name');
     }
@@ -327,7 +329,7 @@ function readTar(archive, remaining, onEntry) {
     const length = fstatSync(fd).size;
     const read = (at, count) => readSource(fd, at, count, remaining);
     const magic = read(0, 2);
-    demand(length >= 512 && !(magic[0] === 0x1f && magic[1] === 0x8b), 'formal raw TAR data differs');
+    demand(length >= 512 && length % 512 === 0 && !(magic[0] === 0x1f && magic[1] === 0x8b), 'formal raw TAR data differs');
     // tar 8 consumes PAX and GNU long-name bodies internally and cuts names at NUL.
     // Re-read the raw meta entries the parser passed over before each entry.
     const checkMeta = (from, to) => {
@@ -339,6 +341,7 @@ function readTar(archive, remaining, onEntry) {
         at += 512 * (1 + Math.ceil(header.size / 512));
       }
     };
+    // strict is required: checkMeta relies on every non-meta header between entries being an error.
     const parser = new Parser({ strict: true, maxMetaEntrySize: MAX_LISTING });
     let mark = 0, sink, ended = false, start = 0;
     const drain = () => {

@@ -58,6 +58,26 @@ export function fixtureTar(entries) {
   }
   return gzipSync(Buffer.concat([...blocks, Buffer.alloc(1024)]));
 }
+// Hand-built ustar entry for header shapes node-tar's encoder never writes.
+export function rawTarEntry({ name, prefix = '', type = '0', mode = 0o644, linkpath = '' }, data = '') {
+  const body = Buffer.from(data), block = Buffer.alloc(512);
+  const put = (text, at, length) => Buffer.from(text).copy(block, at, 0, length);
+  const octal = (value, length) => value.toString(8).padStart(length - 1, '0') + '\0';
+  put(name, 0, 100); put(octal(mode, 8), 100, 8); put(octal(0, 8), 108, 8); put(octal(0, 8), 116, 8);
+  put(octal(body.length, 12), 124, 12); put(octal(0, 12), 136, 12); put(type, 156, 1); put(linkpath, 157, 100);
+  put('ustar\0', 257, 6); put('00', 263, 2); put(prefix, 345, 155);
+  block.fill(32, 148, 156);
+  put(octal(block.reduce((sum, byte) => sum + byte, 0), 7) + ' ', 148, 8);
+  return Buffer.concat([block, body, Buffer.alloc((512 - body.length % 512) % 512)]);
+}
+export function paxRecords(fields) {
+  return Object.entries(fields).map(([key, value]) => {
+    const size = Buffer.byteLength(` ${key}=${value}\n`);
+    let length = size + 1;
+    while (String(length).length + size !== length) length = String(length).length + size;
+    return `${length} ${key}=${value}\n`;
+  }).join('');
+}
 export function copyPackagingSource(original, root) {
   mkdirSync(join(root, 'scripts'), { recursive: true });
   for (const dir of ['desktop-core', 'lib']) cpSync(join(original, 'scripts', dir), join(root, 'scripts', dir), { recursive: true, filter: p => !p.includes('__pycache__') && !p.includes('node_modules') });
