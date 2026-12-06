@@ -100,6 +100,11 @@ fn forced_proxy_policy_is_checked_before_fetching() {
 fn every_subscription_fetch_uses_the_guarded_dedicated_inbound() {
     let select = fn_body("async fn select_fetch_client(");
     assert!(select.contains("egress.port()"));
+    // Forced callers reject on the witness, not on the inbound `follow` may still use without it.
+    let refresh = fn_body("async fn perform_subscription_update_inner(");
+    assert!(refresh.contains("if egress.is_none() && forced_at_start {"));
+    assert!(crate_code("commands/subscription/create.rs")
+        .contains("if forced_proxy && egress.is_none() {"));
     assert!(
         select.contains("want_proxy && route_uses_proxy_d")
             && select.contains("state.proxy().subscription_egress().await"),
@@ -201,7 +206,7 @@ fn preview_treats_renderer_via_proxy_as_preference_not_effective_fact() {
         .find("backend_subscription_route_uses_proxy(&cfg),\n        want_proxy,\n    )")
         .expect("preview 必须让后端配置参与实际 client 选择");
     let forced = body
-        .find("forced_proxy && !via_effective")
+        .find("forced_proxy && egress.is_none()")
         .expect("preview 强制代理不可用时必须 fail-closed");
     let fetch = body
         .find("preview_core(")

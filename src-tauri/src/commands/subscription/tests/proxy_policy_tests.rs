@@ -1,6 +1,6 @@
 use super::super::{
-    backend_subscription_route_uses_proxy, refresh_egress_holds, resolve_subscription_via_proxy,
-    want_proxy_for_sub,
+    backend_subscription_route_uses_proxy, fetch_inbound_port, refresh_egress_holds,
+    resolve_subscription_via_proxy, want_proxy_for_sub,
 };
 use serde_json::json;
 
@@ -137,6 +137,15 @@ fn global_policy_and_backend_route_are_independent_inputs() {
         !backend_subscription_route_uses_proxy(&cfg),
         "but the backend route makes forced policy fail closed"
     );
+}
+
+/// T7：follow 档见证暂时不可用时仍走运行核的订阅入口，不改用 App 直连；有见证时用见证端口。
+#[test]
+fn follow_keeps_the_running_inbound_while_the_witness_is_unavailable() {
+    assert_eq!(fetch_inbound_port(None, true, 7), Some(7));
+    assert_eq!(fetch_inbound_port(Some(9), true, 7), Some(9));
+    assert_eq!(fetch_inbound_port(None, false, 7), None);
+    assert_eq!(fetch_inbound_port(None, true, 0), None);
 }
 
 /// T7：只有拉取开始时为强制策略的刷新才复核出口；follow 档照常提交。

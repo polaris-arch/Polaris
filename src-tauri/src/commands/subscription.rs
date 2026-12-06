@@ -740,9 +740,11 @@ pub async fn subscription_update_servers(
     ))
 }
 
-/// 选择本次拉取的 HTTP client + 是否**实际**经代理。返回 `(client, egress)`，`egress` 是运行核出口见证，`None` 即直连。
+/// 选择本次拉取的 HTTP client + 是否**实际**经代理入口。返回 `(client, via_proxy, egress)`，
+/// `egress` 是运行核出口见证；强制档没有见证即拒绝，不发出拉取。
 ///
-/// `want_proxy`、D 的路由经代理且运行核见证成立 → 经 **subscription-update-in** 借道；
+/// `want_proxy` 且 D 的路由经代理 → 经 **subscription-update-in** 借道：有见证用见证端口；
+/// 见证暂时不可用时 `follow` 档沿用运行核的专用入口（核在跑且端口有效），不改用 App 直连。
 /// 该入口先远端解析、拒绝私网目标，再把已审查 IP 钉到既有更新出口。否则直连（不假装）。
 ///
 /// **scheme 已对齐**（原 review-queue 条目 `sub-update-in-scheme`，已闭合）：改用
@@ -764,20 +766,33 @@ async fn select_fetch_client(
     state: &AppRuntime,
     route_uses_proxy_d: bool,
     want_proxy: bool,
-) -> (Arc<HttpRuntime>, Option<SubscriptionEgress>) {
+) -> (Arc<HttpRuntime>, bool, Option<SubscriptionEgress>) {
     // The listener existing is not enough: the generated route may deliberately terminate at
     // direct (direct mode/sentinel, block management exemption, empty selector, mesh fallback).
     // Only return an egress witness when the saved route and the running core both prove a proxy.
     if want_proxy && route_uses_proxy_d {
-        if let Some(egress) = state.proxy().subscription_egress().await {
+        let egress = state.proxy().subscription_egress().await;
+        let status = state.proxy().status();
+        let port = fetch_inbound_port(
+            egress.as_ref().map(|egress| egress.port()),
+            status.running,
+            status.subscription_update_in_port,
+        );
+        if let Some(port) = port {
             // Android 上该入站要求本次起核的一次性凭据（桌面 `None`）；缺了 socks 认证失败 ⇒ 订阅恒失败。
             let auth = state.proxy().loopback_auth();
-            if let Ok(c) = HttpRuntime::via_local_socks_proxy(egress.port(), auth.as_ref()) {
-                return (Arc::new(c), Some(egress));
+            if let Ok(c) = HttpRuntime::via_local_socks_proxy(port, auth.as_ref()) {
+                return (Arc::new(c), true, egress);
             }
         }
     }
-    (state.http().clone(), None)
+    (state.http().clone(), false, None)
+}
+
+/// The witnessed inbound, else a running core's inbound as before the witness existed: `follow`
+/// does not fall back to App's direct client because the witness is momentarily unavailable.
+fn fetch_inbound_port(witnessed: Option<u16>, running: bool, port: u16) -> Option<u16> {
+    witnessed.or_else(|| (running && port != 0).then_some(port))
 }
 
 /// Run a forced-proxy fetch until it finishes or an egress write revokes it (`None`).
@@ -1054,13 +1069,12 @@ async fn perform_subscription_update_inner(
 
     // 2) 拉取 + 解析 + provider 编排。
     let forced_at_start = proxy_policy_is_forced(&cfg);
-    let (client, egress) = select_fetch_client(
+    let (client, via_effective, egress) = select_fetch_client(
         state,
         backend_subscription_route_uses_proxy(&cfg),
         want_proxy,
     )
     .await;
-    let via_effective = egress.is_some();
 
     // 2a) **显式强制经代理却经不了 → fail-closed，绝不静默直连**。
     //
@@ -1074,7 +1088,7 @@ async fn perform_subscription_update_inner(
     // （`SubscriptionService:690-698`），那是「偏好落空 → 退直连」，合理；本仓的三态策略多出一个
     // **显式强制**档，对它照抄回退就是把「强制」实现成了「建议」。`follow` 档（含 per-sub
     // `updateViaProxy=true`）**保持**静默回退不变，自举友好不受影响。
-    if !via_effective && forced_at_start {
+    if egress.is_none() && forced_at_start {
         let st = state.proxy().status();
         log::warn!(
             "订阅 {subscription_id} 更新中止：全局策略强制经代理，但代理不可用\
@@ -2192,13 +2206,12 @@ pub async fn subscription_preview(
     let forced_proxy = proxy_policy_is_forced(&cfg);
     let effective_user_agent = resolve_subscription_ua(&cfg, &draft);
     let lookup = SystemDnsLookup;
-    let (client, egress) = select_fetch_client(
+    let (client, via_effective, egress) = select_fetch_client(
         state.inner(),
         backend_subscription_route_uses_proxy(&cfg),
         want_proxy,
     )
     .await;
-    let via_effective = egress.is_some();
     let forced_unavailable = || {
         Ok(ApiResponse::ok(json!({
             "ok": false,
@@ -2206,7 +2219,7 @@ pub async fn subscription_preview(
             "message": "全局策略要求订阅经代理预检，但当前后端路由不是可用代理；已中止且未直连",
         })))
     };
-    if forced_proxy && !via_effective {
+    if forced_proxy && egress.is_none() {
         return forced_unavailable();
     }
     let forced_egress = egress.as_ref().filter(|_| forced_proxy);

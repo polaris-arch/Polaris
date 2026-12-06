@@ -462,23 +462,32 @@ fn create_egress_verdict_keeps_the_existing_error_codes() {
     };
     // Forced policy: the witness disappeared before commit.
     assert_eq!(
-        code(true, true, false, false),
+        code(true, true, false, Some(false)),
         Some(json!("SUBSCRIPTION_CREATE_PROXY_REQUIRED"))
     );
     // The egress the fetch ran through is no longer the same one.
     assert_eq!(
-        code(true, true, true, false),
+        code(true, true, true, Some(false)),
         Some(json!("SUBSCRIPTION_CREATE_PROXY_CHANGED"))
     );
     assert_eq!(
-        code(false, true, true, false),
+        code(false, true, true, Some(false)),
         Some(json!("SUBSCRIPTION_CREATE_PROXY_CHANGED"))
     );
     assert_eq!(
-        code(false, false, true, false),
+        code(false, false, true, None),
         Some(json!("SUBSCRIPTION_CREATE_PROXY_CHANGED"))
     );
-    assert_eq!(code(true, true, true, true), None);
+    assert_eq!(code(true, true, true, Some(true)), None);
     // Not forced and direct on both sides: no egress to recheck.
-    assert_eq!(code(false, false, false, false), None);
+    assert_eq!(code(false, false, false, None), None);
+    // T7: follow through the inbound while the witness was unavailable still commits.
+    assert_eq!(code(false, true, true, None), None);
+    // R1-b: forced at commit, but the fetch ran without a witness.
+    for fetched_via in [true, false] {
+        assert_eq!(
+            code(true, fetched_via, true, None),
+            Some(json!("SUBSCRIPTION_CREATE_PROXY_REQUIRED"))
+        );
+    }
 }

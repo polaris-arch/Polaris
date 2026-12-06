@@ -218,10 +218,9 @@ async fn run_create_operation(
     let user_agent = fetch_inputs.user_agent.clone();
     let want_proxy = fetch_inputs.want_proxy;
     let forced_proxy = fetch_inputs.forced_proxy();
-    let (client, egress) =
+    let (client, via_effective, egress) =
         select_fetch_client(&state, fetch_inputs.route_uses_proxy, want_proxy).await;
-    let via_effective = egress.is_some();
-    if forced_proxy && !via_effective {
+    if forced_proxy && egress.is_none() {
         operations.fail(
             operation_id,
             create_error(
@@ -333,20 +332,20 @@ async fn run_create_operation(
         .get("subscriptionProxyPolicy")
         .and_then(Value::as_str)
         == Some("proxy");
-    let (_, latest_egress) = select_fetch_client(
+    let (_, latest_via_proxy, _) = select_fetch_client(
         &state,
         backend_subscription_route_uses_proxy(&latest_config),
         latest_want_proxy,
     )
     .await;
-    let egress_still = egress
+    let egress_held = egress
         .as_ref()
-        .is_some_and(|egress| state.proxy().subscription_egress_still(egress));
+        .map(|egress| state.proxy().subscription_egress_still(egress));
     if let Some(error) = create_egress_rejection(
         latest_forced_proxy,
         via_effective,
-        latest_egress.is_some(),
-        egress_still,
+        latest_via_proxy,
+        egress_held,
     ) {
         operations.fail(operation_id, error, &sink);
         return;
@@ -729,20 +728,20 @@ fn proxy_changed_error() -> Value {
     )
 }
 
-/// Pre-commit egress verdict: the forced policy needs a proxied egress now, and a proxied fetch
-/// commits only if the egress it ran through is still the same one.
+/// Pre-commit egress verdict: the forced policy needs a fetch that ran under a witness, and a
+/// witnessed fetch commits only if that egress still holds (`egress_held`, `None` when the fetch
+/// had no witness: direct, or `follow` through the inbound while the witness was unavailable).
 pub(super) fn create_egress_rejection(
     latest_forced: bool,
     fetched_via_proxy: bool,
     latest_via_proxy: bool,
-    egress_still: bool,
+    egress_held: Option<bool>,
 ) -> Option<Value> {
-    if latest_forced && !latest_via_proxy {
+    if latest_forced && (!latest_via_proxy || egress_held.is_none()) {
         return Some(create_error(
             ERR_PROXY_REQUIRED,
             "提交前代理已不可用或后端路由实际直连；强制代理策略下不会写入直连拉取结果",
         ));
     }
-    (latest_via_proxy != fetched_via_proxy || (fetched_via_proxy && !egress_still))
-        .then(proxy_changed_error)
+    (latest_via_proxy != fetched_via_proxy || egress_held == Some(false)).then(proxy_changed_error)
 }
