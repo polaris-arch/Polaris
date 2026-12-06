@@ -7,7 +7,7 @@
 
 vendor 进仓、随产物分发、但不由包管理器管理的第三方资产（如随包字体）生态列标 `vendored`。
 
-本文件由 `scripts/gen-third-party-licenses.mjs` 生成，请勿手改。共 574 个包，
+本文件由 `scripts/gen-third-party-licenses.mjs` 生成，请勿手改。共 566 个包，
 232 份互不相同的许可文本（多数包共用逐字相同的文本，故按文本分组，每份只出现一次）。
 
 ## 清单
@@ -18,7 +18,7 @@ vendor 进仓、随产物分发、但不由包管理器管理的第三方资产�
 | @tauri-apps/plugin-os | 2.4.0 | npm | MIT OR Apache-2.0 |
 | clsx | 2.1.1 | npm | MIT |
 | html-parse-stringify | 4.0.1 | npm | MIT |
-| i18next | 27.2.10 | npm | MIT |
+| i18next | 27.2.11 | npm | MIT |
 | react | 19.3.1 | npm | MIT |
 | react-dom | 19.3.1 | npm | MIT |
 | react-i18next | 18.0.3 | npm | MIT |
@@ -318,9 +318,9 @@ vendor 进仓、随产物分发、但不由包管理器管理的第三方资产�
 | pin-project-internal | 1.2.0 | Rust | Apache-2.0 OR MIT |
 | pin-project-lite | 0.2.19 | Rust | Apache-2.0 OR MIT |
 | piper | 0.2.5 | Rust | MIT OR Apache-2.0 |
-| plist | 1.10.0 | Rust | MIT |
+| plist | 1.10.5 | Rust | MIT |
 | png | 0.18.1 | Rust | MIT OR Apache-2.0 |
-| polling | 3.11.0 | Rust | Apache-2.0 OR MIT |
+| polling | 3.12.0 | Rust | Apache-2.0 OR MIT |
 | portable-atomic | 1.15.0 | Rust | Apache-2.0 OR MIT |
 | portable-atomic-util | 0.2.8 | Rust | Apache-2.0 OR MIT |
 | potential_utf | 0.1.6 | Rust | Unicode-3.0 |
@@ -331,7 +331,6 @@ vendor 进仓、随产物分发、但不由包管理器管理的第三方资产�
 | prost | 0.14.6 | Rust | Apache-2.0 |
 | prost-derive | 0.14.6 | Rust | Apache-2.0 |
 | pxfm | 0.1.30 | Rust | BSD-3-Clause OR Apache-2.0 |
-| quick-xml | 0.41.0 | Rust | MIT |
 | quick-xml | 0.42.0 | Rust | MIT |
 | quote | 1.0.47 | Rust | MIT OR Apache-2.0 |
 | r-efi | 6.0.0 | Rust | MIT OR Apache-2.0 OR LGPL-2.1-or-later |
@@ -502,7 +501,6 @@ vendor 进仓、随产物分发、但不由包管理器管理的第三方资产�
 | winapi-x86_64-pc-windows-gnu | 0.4.0 | Rust | MIT/Apache-2.0 |
 | window-vibrancy | 0.8.1 | Rust | Apache-2.0 OR MIT |
 | windows | 0.62.2 | Rust | MIT OR Apache-2.0 |
-| windows | 0.61.3 | Rust | MIT OR Apache-2.0 |
 | windows_aarch64_gnullvm | 0.42.2 | Rust | MIT OR Apache-2.0 |
 | windows_aarch64_gnullvm | 0.52.6 | Rust | MIT OR Apache-2.0 |
 | windows_aarch64_gnullvm | 0.53.1 | Rust | MIT OR Apache-2.0 |
@@ -527,31 +525,25 @@ vendor 进仓、随产物分发、但不由包管理器管理的第三方资产�
 | windows_x86_64_msvc | 0.52.6 | Rust | MIT OR Apache-2.0 |
 | windows_x86_64_msvc | 0.53.1 | Rust | MIT OR Apache-2.0 |
 | windows-collections | 0.3.2 | Rust | MIT OR Apache-2.0 |
-| windows-collections | 0.2.0 | Rust | MIT OR Apache-2.0 |
 | windows-core | 0.62.2 | Rust | MIT OR Apache-2.0 |
-| windows-core | 0.61.2 | Rust | MIT OR Apache-2.0 |
 | windows-future | 0.3.2 | Rust | MIT OR Apache-2.0 |
-| windows-future | 0.2.1 | Rust | MIT OR Apache-2.0 |
 | windows-implement | 0.60.2 | Rust | MIT OR Apache-2.0 |
 | windows-interface | 0.59.3 | Rust | MIT OR Apache-2.0 |
 | windows-link | 0.2.1 | Rust | MIT OR Apache-2.0 |
-| windows-link | 0.1.3 | Rust | MIT OR Apache-2.0 |
+| windows-link | 0.101.0 | Rust | MIT OR Apache-2.0 |
 | windows-numerics | 0.3.1 | Rust | MIT OR Apache-2.0 |
-| windows-numerics | 0.2.0 | Rust | MIT OR Apache-2.0 |
 | windows-registry | 0.6.1 | Rust | MIT OR Apache-2.0 |
 | windows-result | 0.4.1 | Rust | MIT OR Apache-2.0 |
-| windows-result | 0.3.4 | Rust | MIT OR Apache-2.0 |
 | windows-strings | 0.5.1 | Rust | MIT OR Apache-2.0 |
-| windows-strings | 0.4.2 | Rust | MIT OR Apache-2.0 |
 | windows-sys | 0.61.2 | Rust | MIT OR Apache-2.0 |
 | windows-sys | 0.45.0 | Rust | MIT OR Apache-2.0 |
 | windows-sys | 0.52.0 | Rust | MIT OR Apache-2.0 |
+| windows-sys | 0.101.0 | Rust | MIT OR Apache-2.0 |
 | windows-sys | 0.60.2 | Rust | MIT OR Apache-2.0 |
 | windows-targets | 0.42.2 | Rust | MIT OR Apache-2.0 |
 | windows-targets | 0.52.6 | Rust | MIT OR Apache-2.0 |
 | windows-targets | 0.53.5 | Rust | MIT OR Apache-2.0 |
 | windows-threading | 0.2.1 | Rust | MIT OR Apache-2.0 |
-| windows-threading | 0.1.0 | Rust | MIT OR Apache-2.0 |
 | windows-version | 0.1.7 | Rust | MIT OR Apache-2.0 |
 | winnow | 1.0.5 | Rust | MIT |
 | wit-bindgen | 0.57.1 | Rust | Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT |
@@ -948,7 +940,7 @@ SOFTWARE.
 
 <details><summary>包清单</summary>
 
-- i18next 27.2.10 — https://github.com/i18next/i18next.git
+- i18next 27.2.11 — https://github.com/i18next/i18next.git
 
 </details>
 
@@ -1999,7 +1991,7 @@ SOFTWARE.
 - once_cell 1.21.4 — https://github.com/matklad/once_cell
 - ordered-stream 0.2.0 — https://github.com/danieldg/ordered-stream
 - piper 0.2.5 — https://github.com/smol-rs/piper
-- polling 3.11.0 — https://github.com/smol-rs/polling
+- polling 3.12.0 — https://github.com/smol-rs/polling
 - servo_arc 0.5.0 — https://github.com/servo/stylo
 - simd_cesu8 1.2.0 — https://github.com/seancroach/simd_cesu8
 - typed-builder 0.23.2 — https://github.com/idanarye/rust-typed-builder
@@ -25861,7 +25853,7 @@ DEALINGS IN THE SOFTWARE.
 
 <details><summary>包清单</summary>
 
-- plist 1.10.0 — https://github.com/ebarnard/rust-plist/
+- plist 1.10.5 — https://github.com/ebarnard/rust-plist/
 
 </details>
 
@@ -26393,11 +26385,10 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### 148. 适用于 2 个包
+### 148. 适用于 1 个包
 
 <details><summary>包清单</summary>
 
-- quick-xml 0.41.0 — https://github.com/tafia/quick-xml
 - quick-xml 0.42.0 — https://github.com/tafia/quick-xml
 
 </details>
@@ -37595,12 +37586,11 @@ PackageDownloadLocation: git+ssh://github.com/tauri-apps/window-vibrancy.git
 Creator: Person: Daniel Thompson-Yvetot
 ```
 
-### 219. 适用于 52 个包
+### 219. 适用于 45 个包
 
 <details><summary>包清单</summary>
 
 - windows 0.62.2 — https://github.com/microsoft/windows-rs
-- windows 0.61.3 — https://github.com/microsoft/windows-rs
 - windows_aarch64_gnullvm 0.42.2 — https://github.com/microsoft/windows-rs
 - windows_aarch64_gnullvm 0.52.6 — https://github.com/microsoft/windows-rs
 - windows_aarch64_gnullvm 0.53.1 — https://github.com/microsoft/windows-rs
@@ -37625,31 +37615,25 @@ Creator: Person: Daniel Thompson-Yvetot
 - windows_x86_64_msvc 0.52.6 — https://github.com/microsoft/windows-rs
 - windows_x86_64_msvc 0.53.1 — https://github.com/microsoft/windows-rs
 - windows-collections 0.3.2 — https://github.com/microsoft/windows-rs
-- windows-collections 0.2.0 — https://github.com/microsoft/windows-rs
 - windows-core 0.62.2 — https://github.com/microsoft/windows-rs
-- windows-core 0.61.2 — https://github.com/microsoft/windows-rs
 - windows-future 0.3.2 — https://github.com/microsoft/windows-rs
-- windows-future 0.2.1 — https://github.com/microsoft/windows-rs
 - windows-implement 0.60.2 — https://github.com/microsoft/windows-rs
 - windows-interface 0.59.3 — https://github.com/microsoft/windows-rs
 - windows-link 0.2.1 — https://github.com/microsoft/windows-rs
-- windows-link 0.1.3 — https://github.com/microsoft/windows-rs
+- windows-link 0.101.0 — https://github.com/microsoft/windows-rs
 - windows-numerics 0.3.1 — https://github.com/microsoft/windows-rs
-- windows-numerics 0.2.0 — https://github.com/microsoft/windows-rs
 - windows-registry 0.6.1 — https://github.com/microsoft/windows-rs
 - windows-result 0.4.1 — https://github.com/microsoft/windows-rs
-- windows-result 0.3.4 — https://github.com/microsoft/windows-rs
 - windows-strings 0.5.1 — https://github.com/microsoft/windows-rs
-- windows-strings 0.4.2 — https://github.com/microsoft/windows-rs
 - windows-sys 0.61.2 — https://github.com/microsoft/windows-rs
 - windows-sys 0.45.0 — https://github.com/microsoft/windows-rs
 - windows-sys 0.52.0 — https://github.com/microsoft/windows-rs
+- windows-sys 0.101.0 — https://github.com/microsoft/windows-rs
 - windows-sys 0.60.2 — https://github.com/microsoft/windows-rs
 - windows-targets 0.42.2 — https://github.com/microsoft/windows-rs
 - windows-targets 0.52.6 — https://github.com/microsoft/windows-rs
 - windows-targets 0.53.5 — https://github.com/microsoft/windows-rs
 - windows-threading 0.2.1 — https://github.com/microsoft/windows-rs
-- windows-threading 0.1.0 — https://github.com/microsoft/windows-rs
 - windows-version 0.1.7 — https://github.com/microsoft/windows-rs
 
 </details>
