@@ -229,6 +229,11 @@ export const PACKAGE_IMPACT_SCOPES = Object.freeze({
     platforms: ALL,
     why: '图结构库（改用 hashbrown 0.17），gRPC 代码生成在构建期用它。',
   },
+  'vendor/clang-sys/': {
+    kernel: false,
+    platforms: ALL,
+    why: 'libclang 绑定（改用 libloading 0.9），btls-sys 构建期经 bindgen 用它。',
+  },
   'crates/ios-tailnet-policy/': {
     kernel: false,
     platforms: NO_LEG,

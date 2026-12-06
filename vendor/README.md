@@ -13,3 +13,4 @@
 | auto-launch@0.6.1 | dirs 6 改 7，代码不用改 | 未见 | 0.6.1 之后首个依赖 dirs 7 的版本 |
 | png@0.18.1 | 删掉没用到的 miniz_oxide 0.8 依赖（解码早已改用 fdeflate），与上游做法相同 | image-rs/image-png#710 已合并，未发版 | 0.18.1 之后的下一个版本 |
 | petgraph@0.8.3 | hashbrown 0.15 改 0.17（foldhash 随之合成一份），代码不用改 | petgraph/petgraph#1091（请求发版，未关） | 0.8.3 之后首个依赖 hashbrown 0.17 的版本 |
+| clang-sys@1.9.1 | libloading 0.8 改 0.9（构建期），代码不用改 | KyleMayes/clang-sys#211（未合并） | 1.9.1 之后首个依赖 libloading 0.9 的版本 |

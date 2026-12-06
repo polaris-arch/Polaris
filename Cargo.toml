@@ -64,3 +64,4 @@ wreq-util = { path = "vendor/wreq-util" }
 auto-launch = { path = "vendor/auto-launch" }
 png = { path = "vendor/png" }
 petgraph = { path = "vendor/petgraph" }
+clang-sys = { path = "vendor/clang-sys" }
