@@ -115,3 +115,4 @@ parking_lot_core = { path = "vendor/parking_lot_core" }
 webview2-com-macros = { path = "vendor/webview2-com-macros" }
 derive_more-impl = { path = "vendor/derive_more-impl" }
 jni-macros = { path = "vendor/jni-macros" }
+jni-sys-macros = { path = "vendor/jni-sys-macros" }
