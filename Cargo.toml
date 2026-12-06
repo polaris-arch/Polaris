@@ -118,3 +118,4 @@ jni-macros = { path = "vendor/jni-macros" }
 jni-sys-macros = { path = "vendor/jni-sys-macros" }
 num_enum_derive = { path = "vendor/num_enum_derive" }
 openssl-macros = { path = "vendor/openssl-macros" }
+phf_macros = { path = "vendor/phf_macros" }
