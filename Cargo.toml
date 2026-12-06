@@ -98,6 +98,7 @@ tauri = { path = "vendor/tauri" }
 webview2-com = { path = "vendor/webview2-com" }
 webview2-com-sys = { path = "vendor/webview2-com-sys" }
 serde_with = { path = "vendor/serde_with" }
+dbus = { path = "vendor/dbus" }
 tauri-winrt-notification = { path = "vendor/tauri-winrt-notification" }
 gethostname = { path = "vendor/gethostname" }
 parking_lot_core = { path = "vendor/parking_lot_core" }
