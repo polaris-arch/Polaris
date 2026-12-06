@@ -6957,6 +6957,41 @@ async fn reassert_calibrates_the_generation_only_after_readback_matches() {
     }
 }
 
+/// V1：起核校正没成功时，同一代内显式切换节点在持锁读回一致后也为本代置位；读回不符不置位，
+/// 新一代内核仍从未校正开始。
+#[tokio::test]
+async fn explicit_selection_calibrates_the_generation_only_after_readback_matches() {
+    for (readback, calibrated) in [("Node B", true), ("Node A", false)] {
+        let (rt, _dir, sink, running) = explicit_selection_fixture();
+        let mut disk = running.clone();
+        disk["selectedServerId"] = serde_json::json!("node-b");
+        rt.config.save_full(&disk).unwrap();
+        *sink.groups.lock().unwrap() = Some(vec![group(PROXY_SELECTOR_TAG, readback)]);
+        let my_gen = rt.gate.generation();
+        assert!(!rt.selector_reconcile.is_calibrated(my_gen));
+        let intent = rt.register_selector_intent();
+
+        let outcome = rt
+            .switch_selected_server_if_current("node-b", intent)
+            .await
+            .unwrap();
+        assert_eq!(
+            outcome == Some(SwitchOutcome::HotSwitched),
+            calibrated,
+            "readback {readback}"
+        );
+        assert_eq!(
+            rt.selector_reconcile.is_calibrated(my_gen),
+            calibrated,
+            "readback {readback}"
+        );
+        if calibrated {
+            let next = rt.bump_generation();
+            assert!(!rt.selector_reconcile.is_calibrated(next));
+        }
+    }
+}
+
 /// **接线门**：阶段 2 尝试过的 rule-sel 意图必须原样带回终局 —— 否则读回来也没东西可对账。
 ///
 /// **变异锁**：把 `reassert_rule_selectors` 的 `intents.extend(...)` 改回丢弃返回值 → 转红。

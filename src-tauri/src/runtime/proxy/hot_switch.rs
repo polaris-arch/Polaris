@@ -2189,6 +2189,15 @@ impl ProxyRuntime {
                                 self.selector_reconcile.mark_required();
                                 return SwitchOutcome::Pending;
                             }
+                            // The `proxy-selector` PUT read back under `switch_serial` and is now
+                            // App's record for this generation, as in the startup reassert.
+                            if plan
+                                .puts
+                                .iter()
+                                .any(|put| put.selector_tag == PROXY_SELECTOR_TAG)
+                            {
+                                self.selector_reconcile.mark_calibrated(switch_generation);
+                            }
                         } else {
                             self.commit_applied(&new_config);
                         }
