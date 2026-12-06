@@ -374,6 +374,11 @@ export const PACKAGE_IMPACT_SCOPES = Object.freeze({
     platforms: ALL,
     why: '文件系统 Tauri 插件的本地副本（构建期改用 schemars 1），各平台都链接它。',
   },
+  'vendor/webview2-com-sys/': {
+    kernel: false,
+    platforms: ['windows'],
+    why: 'WebView2 原始绑定的本地副本（用 windows-bindgen 0.101 重新生成），只有 Windows 包链接它。',
+  },
   'crates/ios-tailnet-policy/': {
     kernel: false,
     platforms: NO_LEG,
