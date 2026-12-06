@@ -11,3 +11,4 @@
 | os_info@3.15.0 | nix 0.31 改 0.32，代码不用改 | stanislav-tkach/os_info#448、#450（未合并） | 3.15.0 之后首个允许 nix 0.32 的版本 |
 | wreq-util@0.2.1 | brotli 8 改 9（连带 brotli-decompressor、alloc-* 合成一份），代码不用改 | 0x676e67/wreq-util#113 已合并，等 0.2.2 发布（#114） | wreq-util 0.2.2 |
 | auto-launch@0.6.1 | dirs 6 改 7，代码不用改 | 未见 | 0.6.1 之后首个依赖 dirs 7 的版本 |
+| png@0.18.1 | 删掉没用到的 miniz_oxide 0.8 依赖（解码早已改用 fdeflate），与上游做法相同 | image-rs/image-png#710 已合并，未发版 | 0.18.1 之后的下一个版本 |

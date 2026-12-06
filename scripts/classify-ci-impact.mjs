@@ -219,6 +219,11 @@ export const PACKAGE_IMPACT_SCOPES = Object.freeze({
     platforms: ALL,
     why: '开机自启库（改用 dirs 7），桌面平台都链接它。',
   },
+  'vendor/png/': {
+    kernel: false,
+    platforms: ALL,
+    why: 'PNG 编解码（去掉未用的 miniz_oxide），图标处理链接它。',
+  },
   'crates/ios-tailnet-policy/': {
     kernel: false,
     platforms: NO_LEG,

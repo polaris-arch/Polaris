@@ -7,7 +7,7 @@
 
 vendor 进仓、随产物分发、但不由包管理器管理的第三方资产（如随包字体）生态列标 `vendored`。
 
-本文件由 `scripts/gen-third-party-licenses.mjs` 生成，请勿手改。共 538 个包，
+本文件由 `scripts/gen-third-party-licenses.mjs` 生成，请勿手改。共 537 个包，
 229 份互不相同的许可文本（多数包共用逐字相同的文本，故按文本分组，每份只出现一次）。
 
 ## 清单
@@ -239,7 +239,6 @@ vendor 进仓、随产物分发、但不由包管理器管理的第三方资产�
 | memchr | 2.8.3 | Rust | Unlicense OR MIT |
 | memoffset | 0.9.1 | Rust | MIT |
 | mime | 0.3.18 | Rust | MIT OR Apache-2.0 |
-| miniz_oxide | 0.8.9 | Rust | MIT OR Zlib OR Apache-2.0 |
 | miniz_oxide | 0.9.1 | Rust | MIT OR Zlib OR Apache-2.0 |
 | mio | 1.2.5 | Rust | MIT |
 | moxcms | 0.8.1 | Rust | BSD-3-Clause OR Apache-2.0 |
@@ -22116,11 +22115,10 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 ```
 
-### 122. 适用于 2 个包
+### 122. 适用于 1 个包
 
 <details><summary>包清单</summary>
 
-- miniz_oxide 0.8.9 — https://github.com/Frommi/miniz_oxide/tree/master/miniz_oxide
 - miniz_oxide 0.9.1 — https://github.com/Frommi/miniz_oxide/tree/master/miniz_oxide
 
 </details>
