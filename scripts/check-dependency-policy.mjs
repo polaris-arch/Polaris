@@ -25,7 +25,6 @@ const TARGETS = ['x86_64-unknown-linux-gnu', 'x86_64-pc-windows-msvc', 'aarch64-
 const ALLOWED = new Map(Object.entries({
   getrandom: ['0.3', '0.4'], // tauri 2
   hashbrown: ['0.12', '0.17'], indexmap: ['1', '2'], // schemars 0.8 via tauri-utils
-  jni: ['0.21', '0.22'], 'jni-sys': ['0.3', '0.4'], thiserror: ['1', '2'], 'thiserror-impl': ['1', '2'], // tauri 2, ndk 0.9
   syn: ['2', '3'],
   'windows-link': ['0.2', '0.101'], // windows 0.62 via tauri, tao, wry, webview2-com
 }));
