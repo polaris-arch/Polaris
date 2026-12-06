@@ -84,3 +84,4 @@ tray-icon = { path = "vendor/tray-icon" }
 window-vibrancy = { path = "vendor/window-vibrancy" }
 rfd = { path = "vendor/rfd" }
 softbuffer = { path = "vendor/softbuffer" }
+ring = { path = "vendor/ring" }

@@ -25,6 +25,7 @@
 | socket2@0.6.5、tempfile@3.27.0、rustls-platform-verifier@0.7.1 | windows-sys 上限 `<0.62` 改成 0.101，代码不用改 | rust-lang/socket2#696、Stebalien/tempfile#474（均未合并）；rustls-platform-verifier 未见 | 各自之后首个允许 windows-sys 0.101 的版本 |
 | muda@0.22.2、tray-icon@0.27.0、window-vibrancy@0.8.1、rfd@0.18.0、softbuffer@0.4.8、winreg@0.56.0 | windows-sys 0.61（或上限 0.61）改 0.101，代码不用改 | tauri-apps/muda#455、tauri-apps/tray-icon#412、tauri-apps/window-vibrancy#240（均未合并）；rfd、softbuffer、winreg 未见 | 各自之后首个允许 windows-sys 0.101 的版本 |
 | winapi-util@0.1.11 | windows-sys 上限 0.61 改 0.101，代码不用改；`Cargo.toml` 加 `[lints.rust]` 放行它自带的 unused_must_use 警告 | BurntSushi/winapi-util#31（未合并） | 0.1.11 之后首个允许 windows-sys 0.101 的版本 |
+| ring@0.17.14 | getrandom 0.2 改 0.4（`src/rand.rs` 里 `getrandom::getrandom` 换成同义的 `getrandom::fill`，特性 `getrandom/js` 换成 0.4 的同名能力 `getrandom/wasm_js`）；windows-sys 0.52 改 0.101（只在 Windows ARM64 查 CPU 特性用），代码不用改 | 未见 | 0.17.14 之后首个依赖 getrandom 0.4 和 windows-sys 0.101 的版本 |
 
 补丁包是 path 依赖，编译时不像 registry 依赖那样带 `--cap-lints allow`，CI 的 clippy 步又设了 `RUSTFLAGS=-D warnings`，所以凡是它们在某个目标上自带的 rustc 警告，都在各自 `Cargo.toml` 的 `[lints.rust]` 里按名放行：clang-sys（missing_abi、unexpected_cfgs、unused_imports）、png 与 os_info（dead_code）、auto-launch（unreachable_code）、winapi-util（unused_must_use）、rfd（unused_unsafe、deprecated，只在 macOS 上出现）。
 

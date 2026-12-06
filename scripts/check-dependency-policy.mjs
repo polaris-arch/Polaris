@@ -22,7 +22,7 @@ const TARGETS = ['x86_64-unknown-linux-gnu', 'x86_64-pc-windows-msvc', 'aarch64-
   'aarch64-linux-android', 'armv7-linux-androideabi', 'aarch64-apple-ios'];
 // crate -> version lines allowed side by side, and the upstream crate that still pins the older one.
 const ALLOWED = new Map(Object.entries({
-  getrandom: ['0.2', '0.3', '0.4'], // ring 0.17, tauri 2
+  getrandom: ['0.3', '0.4'], // tauri 2
   hashbrown: ['0.12', '0.17'], indexmap: ['1', '2'], // schemars 0.8 via tauri-utils
   jni: ['0.21', '0.22'], 'jni-sys': ['0.3', '0.4'], thiserror: ['1', '2'], 'thiserror-impl': ['1', '2'], // tauri 2, ndk 0.9
   syn: ['2', '3'],
