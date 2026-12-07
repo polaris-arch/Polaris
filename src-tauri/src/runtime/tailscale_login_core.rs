@@ -1836,10 +1836,239 @@ impl MainBirthToken {
     }
 }
 
+/// Per-node ownership under one physical main birth. Every entry, in any
+/// state, still fences logout, deletion and transient login cores.
 struct MainClaim {
     token: MainBirthToken,
-    directories: HashMap<String, PathBuf>,
-    endpoints: HashMap<String, serde_json::Value>,
+    entries: HashMap<String, ClaimEntry>,
+}
+
+struct ClaimEntry {
+    directory: PathBuf,
+    /// `main_endpoint_request_identity` of the endpoint that owns this entry.
+    identity: serde_json::Value,
+    #[cfg_attr(not(target_os = "ios"), allow(dead_code))]
+    source: ClaimSource,
+    state: ClaimState,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum ClaimSource {
+    Startup,
+    Runtime,
+}
+
+enum ClaimState {
+    /// A runtime apply intends to add this node. Only an unarmed reservation
+    /// may be withdrawn without evidence; `prior` restores a reused entry.
+    Reserved {
+        txn: TxnKey,
+        armed: bool,
+        prior: Option<Box<ClaimEntry>>,
+    },
+    Committed,
+    /// The add request was sent and its outcome is unknown; only Stop clears it.
+    Unconfirmed {
+        txn: TxnKey,
+    },
+    /// The removal request was sent; never withdrawn to vacant.
+    Retiring {
+        txn: TxnKey,
+        drain: Drain,
+    },
+}
+
+#[cfg_attr(not(test), allow(dead_code))] // A2 constructs these outcomes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Drain {
+    Pending,
+    Drained,
+    Unknown,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct TxnKey {
+    pub transaction_id: String,
+    pub generation: u64,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum ClaimStateKind {
+    Reserved,
+    Committed,
+    Unconfirmed,
+    Retiring,
+}
+
+impl ClaimState {
+    fn kind(&self) -> ClaimStateKind {
+        match self {
+            Self::Reserved { .. } => ClaimStateKind::Reserved,
+            Self::Committed => ClaimStateKind::Committed,
+            Self::Unconfirmed { .. } => ClaimStateKind::Unconfirmed,
+            Self::Retiring { .. } => ClaimStateKind::Retiring,
+        }
+    }
+}
+
+impl MainClaim {
+    fn new(token: MainBirthToken) -> Self {
+        Self {
+            token,
+            entries: HashMap::new(),
+        }
+    }
+
+    #[cfg(any(target_os = "ios", target_os = "android", test))]
+    fn directories(&self) -> impl Iterator<Item = (&String, &PathBuf)> {
+        self.entries
+            .iter()
+            .map(|(id, entry)| (id, &entry.directory))
+    }
+
+    fn endpoint(&self, id: &str) -> Option<&serde_json::Value> {
+        self.entries.get(id).map(|entry| &entry.identity)
+    }
+
+    /// Login may only attach to a node the main core has committed.
+    fn committed_endpoint(&self, id: &str) -> Option<&serde_json::Value> {
+        self.entries
+            .get(id)
+            .filter(|entry| matches!(entry.state, ClaimState::Committed))
+            .map(|entry| &entry.identity)
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum BusyReason {
+    LoginInFlight,
+    ApplyInFlight,
+    RetirementPending,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum ClaimError {
+    Busy(BusyReason),
+    RetirementUnknown,
+    IdentityMismatch,
+    /// Wrong registry, gate or birth, or a poisoned claim lock.
+    TokenMismatch,
+    Invalid(String),
+}
+
+#[cfg_attr(not(test), allow(dead_code))] // A2 constructs these outcomes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Settle {
+    Committed,
+    Unapplied,
+    Unknown,
+}
+
+/// A runtime apply's reservation. Dropping it before `arm` withdraws only
+/// the entries this transaction reserved; once armed, Drop retains them and
+/// only `settle_runtime` or a Stop proof may change them.
+pub(crate) struct RuntimeClaimGuard {
+    shared: Arc<Shared>,
+    token: MainBirthToken,
+    txn: TxnKey,
+    added: Vec<String>,
+    removed: Vec<String>,
+    created_claim: bool,
+    armed: bool,
+}
+
+impl RuntimeClaimGuard {
+    /// Call immediately before the apply request can reach the kernel.
+    #[cfg_attr(not(test), allow(dead_code))] // A2 wires runtime apply.
+    pub(crate) fn arm(&mut self, registry: &LoginCoreRegistry) -> Result<(), ClaimError> {
+        if self.armed {
+            return Ok(());
+        }
+        if !Arc::ptr_eq(&self.shared, &registry.shared) {
+            return Err(ClaimError::TokenMismatch);
+        }
+        let mut main = self
+            .shared
+            .main
+            .lock()
+            .map_err(|_| ClaimError::TokenMismatch)?;
+        let Some(claim) = main.as_mut().filter(|claim| claim.token.same(&self.token)) else {
+            return if self.added.is_empty() && self.removed.is_empty() {
+                self.armed = true;
+                Ok(())
+            } else {
+                Err(ClaimError::TokenMismatch)
+            };
+        };
+        let own = |entry: Option<&ClaimEntry>| matches!(entry, Some(ClaimEntry { state: ClaimState::Reserved { txn, armed: false, .. }, .. }) if *txn == self.txn);
+        if !self.added.iter().all(|id| own(claim.entries.get(id))) {
+            return Err(ClaimError::TokenMismatch);
+        }
+        for id in &self.added {
+            if let Some(ClaimState::Reserved { armed, .. }) =
+                claim.entries.get_mut(id).map(|entry| &mut entry.state)
+            {
+                *armed = true;
+            }
+        }
+        for id in &self.removed {
+            if let Some(entry) = claim
+                .entries
+                .get_mut(id)
+                .filter(|entry| matches!(entry.state, ClaimState::Committed))
+            {
+                entry.state = ClaimState::Retiring {
+                    txn: self.txn.clone(),
+                    drain: Drain::Pending,
+                };
+            }
+        }
+        registry
+            .attempts
+            .block_drafts(|id, _| self.added.iter().any(|added| added == id));
+        self.armed = true;
+        Ok(())
+    }
+}
+
+impl Drop for RuntimeClaimGuard {
+    fn drop(&mut self) {
+        if self.armed {
+            return;
+        }
+        let Ok(mut main) = self.shared.main.lock() else {
+            log::error!("Tailscale runtime reservation rollback found a poisoned claim lock");
+            return;
+        };
+        let Some(claim) = main.as_mut().filter(|claim| claim.token.same(&self.token)) else {
+            return;
+        };
+        for id in &self.added {
+            let Some(entry) = claim.entries.get_mut(id) else {
+                continue;
+            };
+            let ClaimState::Reserved {
+                txn,
+                armed: false,
+                prior,
+            } = &mut entry.state
+            else {
+                continue;
+            };
+            if *txn != self.txn {
+                continue;
+            }
+            match prior.take() {
+                Some(prior) => *entry = *prior,
+                None => {
+                    claim.entries.remove(id);
+                }
+            }
+        }
+        if self.created_claim && claim.entries.is_empty() {
+            *main = None;
+        }
+    }
 }
 
 fn main_endpoint_request_identity(endpoint: &serde_json::Value) -> serde_json::Value {
@@ -1853,6 +2082,41 @@ fn main_endpoint_request_identity(endpoint: &serde_json::Value) -> serde_json::V
             })
             .collect(),
     )
+}
+
+/// Validate one generated Tailscale endpoint's state_directory and return its
+/// node ID with the directory the kernel will actually select.
+fn main_endpoint_directory(
+    root: &Path,
+    ep: &serde_json::Value,
+) -> Result<(String, PathBuf), String> {
+    let state_root = root.join("tailscale");
+    let dir = ep
+        .get("state_directory")
+        .and_then(serde_json::Value::as_str)
+        .ok_or("Tailscale endpoint lacks a state_directory")?;
+    let path = Path::new(dir);
+    let id = path
+        .file_name()
+        .and_then(|name| name.to_str())
+        .filter(|name| !name.is_empty() && *name != "." && *name != "..")
+        .ok_or("Tailscale endpoint has an invalid state_directory ID")?
+        .to_owned();
+    #[cfg(target_os = "ios")]
+    let actual = crate::runtime::tailscale_directory::DirectoryLease::actual_directory(root, &id)
+        .map_err(|error| error.to_string())?;
+    #[cfg(windows)]
+    let actual = crate::runtime::windows_directory::actual_directory(root, &id)
+        .map_err(|error| error.to_string())?;
+    #[cfg(not(any(target_os = "ios", windows)))]
+    let actual = state_root.join(&id);
+    // The kernel still accepts the logical input, then selects the same
+    // mapped candidate as MeshRuntime. Do not allow an arbitrary sibling
+    // under either namespace, or physical state shadowed by legacy state.
+    if path != state_root.join(&id).as_path() && path != actual.as_path() {
+        return Err("Tailscale endpoint state_directory is outside its state root".into());
+    }
+    Ok((id, actual))
 }
 
 /// Before an external start can occur, cancellation may roll back the exact
@@ -1886,11 +2150,7 @@ impl MainReservation<'_, '_> {
             if main.is_some() {
                 return Err("Tailscale main reservation already owns a physical attempt".into());
             }
-            *main = Some(MainClaim {
-                token: self.token.clone(),
-                directories: HashMap::new(),
-                endpoints: HashMap::new(),
-            });
+            *main = Some(MainClaim::new(self.token.clone()));
             self.registered = true;
         }
         Ok(self.token.clone())
@@ -3170,7 +3430,7 @@ impl LoginCoreRegistry {
         let main_reserved = match self.shared.main.lock() {
             Ok(main) => main
                 .as_ref()
-                .is_some_and(|claim| claim.directories.contains_key(server_id)),
+                .is_some_and(|claim| claim.entries.contains_key(server_id)),
             Err(_) => return TsRegistryOwnerState::Unknown,
         };
         let attempt_busy = match self.attempts.local_owner_in_use(server_id) {
@@ -3255,7 +3515,7 @@ impl LoginCoreRegistry {
         // A poisoned registry is unknown ownership, not permission to delete.
         self.shared.main.lock().map_or(true, |main| {
             main.as_ref()
-                .is_some_and(|claim| claim.directories.contains_key(server_id))
+                .is_some_and(|claim| claim.entries.contains_key(server_id))
         })
     }
 
@@ -3267,7 +3527,7 @@ impl LoginCoreRegistry {
                 .lock()
                 .unwrap_or_else(PoisonError::into_inner)
                 .as_ref()
-                .is_some_and(|claim| claim.directories.contains_key(server_id))
+                .is_some_and(|claim| claim.entries.contains_key(server_id))
     }
 
     pub(crate) fn mint_main_birth(&self) -> MainBirthToken {
@@ -3324,12 +3584,10 @@ impl LoginCoreRegistry {
             .filter(|claim| claim.token.same(token))
             .ok_or("nativeRetirementUnknown")?;
         claim
-            .directories
-            .iter()
+            .directories()
             .map(|(id, directory)| {
                 let tag = claim
-                    .endpoints
-                    .get(id)
+                    .endpoint(id)
                     .and_then(|ep| ep.get("tag"))
                     .and_then(serde_json::Value::as_str)
                     .filter(|tag| !tag.is_empty())
@@ -3364,12 +3622,10 @@ impl LoginCoreRegistry {
         if !self.valid_main_gate(gate) || !Arc::ptr_eq(&token.registry, &self.identity) {
             return Err("Tailscale main reservation has wrong registry or gate".into());
         }
-        let state_root = root.join("tailscale");
         // Booking is keyed by node ID, not the chosen path. main_claims,
         // main_owns and state_in_use therefore exclude both logical and physical
         // candidates throughout Start -> Ready, before actual-scope refinement.
-        let mut directories = HashMap::new();
-        let mut endpoints = HashMap::new();
+        let mut entries = HashMap::new();
         for ep in generated
             .get("endpoints")
             .and_then(serde_json::Value::as_array)
@@ -3377,36 +3633,16 @@ impl LoginCoreRegistry {
             .flatten()
             .filter(|ep| ep.get("type").and_then(serde_json::Value::as_str) == Some("tailscale"))
         {
-            let dir = ep
-                .get("state_directory")
-                .and_then(serde_json::Value::as_str)
-                .ok_or("Tailscale endpoint lacks a state_directory")?;
-            let path = Path::new(dir);
-            let id = path
-                .file_name()
-                .and_then(|name| name.to_str())
-                .filter(|name| !name.is_empty() && *name != "." && *name != "..")
-                .ok_or("Tailscale endpoint has an invalid state_directory ID")?
-                .to_owned();
-            #[cfg(target_os = "ios")]
-            let actual =
-                crate::runtime::tailscale_directory::DirectoryLease::actual_directory(root, &id)
-                    .map_err(|error| error.to_string())?;
-            #[cfg(windows)]
-            let actual = crate::runtime::windows_directory::actual_directory(root, &id)
-                .map_err(|error| error.to_string())?;
-            #[cfg(not(any(target_os = "ios", windows)))]
-            let actual = state_root.join(&id);
-            // The kernel still accepts the logical input, then selects the same
-            // mapped candidate as MeshRuntime. Do not allow an arbitrary sibling
-            // under either namespace, or physical state shadowed by legacy state.
-            if path != state_root.join(&id).as_path() && path != actual.as_path() {
-                return Err("Tailscale endpoint state_directory is outside its state root".into());
-            }
-            if directories.insert(id.clone(), actual).is_some() {
+            let (id, directory) = main_endpoint_directory(root, ep)?;
+            let entry = ClaimEntry {
+                directory,
+                identity: main_endpoint_request_identity(ep),
+                source: ClaimSource::Startup,
+                state: ClaimState::Committed,
+            };
+            if entries.insert(id, entry).is_some() {
                 return Err("Tailscale endpoint state_directory is duplicated".into());
             }
-            endpoints.insert(id, main_endpoint_request_identity(ep));
         }
         if self
             .shared
@@ -3417,7 +3653,7 @@ impl LoginCoreRegistry {
         {
             return Err("Tailscale main reservation already owns a physical attempt".into());
         }
-        if directories.is_empty() {
+        if entries.is_empty() {
             // A valid config with no TS endpoints has no TS state owner.
             // Keep ordinary no-TS retry/cancellation behavior unchanged.
             return Ok(MainReservation {
@@ -3428,7 +3664,7 @@ impl LoginCoreRegistry {
                 external_possible: false,
             });
         }
-        for id in directories.keys() {
+        for id in entries.keys() {
             self.cancel_and_wait(id).await?;
         }
         let mut main = self
@@ -3439,12 +3675,10 @@ impl LoginCoreRegistry {
         if main.is_some() {
             return Err("Tailscale main reservation changed during transient close".into());
         }
-        self.attempts
-            .block_drafts(|id, _| directories.contains_key(id));
+        self.attempts.block_drafts(|id, _| entries.contains_key(id));
         *main = Some(MainClaim {
             token: token.clone(),
-            directories,
-            endpoints,
+            entries,
         });
         Ok(MainReservation {
             registry: self,
@@ -3490,26 +3724,29 @@ impl LoginCoreRegistry {
             if !claim.token.same(token) {
                 return Err(unknown());
             }
-            if let Some(owned) = claim.directories.get(id) {
-                return (owned == &directory && claim.endpoints.get(id) == Some(&identity))
+            if let Some(owned) = claim.entries.get(id) {
+                return (owned.directory == directory && owned.identity == identity)
                     .then_some(())
                     .ok_or_else(unknown);
             }
             if claim
-                .directories
-                .values()
-                .any(|old| old.starts_with(&directory) || directory.starts_with(old))
+                .directories()
+                .any(|(_, old)| old.starts_with(&directory) || directory.starts_with(old))
             {
                 return Err(unknown());
             }
         }
-        let claim = main.get_or_insert_with(|| MainClaim {
-            token: token.clone(),
-            directories: HashMap::new(),
-            endpoints: HashMap::new(),
-        });
-        claim.directories.insert(id.into(), directory);
-        claim.endpoints.insert(id.into(), identity);
+        main.get_or_insert_with(|| MainClaim::new(token.clone()))
+            .entries
+            .insert(
+                id.into(),
+                ClaimEntry {
+                    directory,
+                    identity,
+                    source: ClaimSource::Runtime,
+                    state: ClaimState::Committed,
+                },
+            );
         Ok(())
     }
 
@@ -3569,14 +3806,21 @@ impl LoginCoreRegistry {
             .as_mut()
             .filter(|claim| claim.token.same(token))
             .ok_or("nativeRetirementUnknown")?;
-        if nodes.len() != claim.directories.len() {
+        // Only constructor-time entries belong to the original census; runtime
+        // entries keep their own directories.
+        let startup: Vec<_> = claim
+            .entries
+            .iter()
+            .filter(|(_, entry)| entry.source == ClaimSource::Startup)
+            .map(|(id, _)| id.clone())
+            .collect();
+        if nodes.len() != startup.len() {
             return Err("nativeRetirementUnknown".into());
         }
         let mut actual = HashMap::new();
-        for id in claim.directories.keys() {
+        for id in &startup {
             let tag = claim
-                .endpoints
-                .get(id)
+                .endpoint(id)
                 .and_then(|ep| ep.get("tag"))
                 .and_then(serde_json::Value::as_str)
                 .ok_or("nativeRetirementUnknown")?;
@@ -3593,9 +3837,13 @@ impl LoginCoreRegistry {
             {
                 return Err("nativeRetirementUnknown".into());
             }
-            actual.insert(id.clone(), selected.to_path_buf());
+            actual.insert(id, selected.to_path_buf());
         }
-        claim.directories = actual;
+        for (id, directory) in actual {
+            if let Some(entry) = claim.entries.get_mut(id) {
+                entry.directory = directory;
+            }
+        }
         Ok(())
     }
 
@@ -3621,6 +3869,217 @@ impl LoginCoreRegistry {
         Ok(false)
     }
 
+    /// Reserve a runtime apply's added and removed nodes under the real TS
+    /// gate. All-or-nothing: on any error nothing is written.
+    #[cfg_attr(not(test), allow(dead_code))] // A2 wires runtime apply.
+    pub(crate) fn reserve_runtime(
+        &self,
+        gate: &tokio::sync::MutexGuard<'_, ()>,
+        token: &MainBirthToken,
+        txn: TxnKey,
+        root: &Path,
+        added: &[serde_json::Value],
+        removed: &[String],
+    ) -> Result<RuntimeClaimGuard, ClaimError> {
+        if !self.valid_main_gate(gate) || !Arc::ptr_eq(&token.registry, &self.identity) {
+            return Err(ClaimError::TokenMismatch);
+        }
+        let mut planned: Vec<(String, PathBuf, serde_json::Value)> = Vec::new();
+        for ep in added {
+            let (id, directory) = main_endpoint_directory(root, ep).map_err(ClaimError::Invalid)?;
+            if planned.iter().any(|(planned, ..)| *planned == id) {
+                return Err(ClaimError::Invalid(
+                    "Tailscale endpoint state_directory is duplicated".into(),
+                ));
+            }
+            if self.attempts.owns_state(&id) || self.shared.contains(&id) {
+                return Err(ClaimError::Busy(BusyReason::LoginInFlight));
+            }
+            planned.push((id, directory, main_endpoint_request_identity(ep)));
+        }
+        let mut main = self
+            .shared
+            .main
+            .lock()
+            .map_err(|_| ClaimError::TokenMismatch)?;
+        if main.as_ref().is_some_and(|claim| !claim.token.same(token)) {
+            return Err(ClaimError::TokenMismatch);
+        }
+        let current = |id: &str| main.as_ref().and_then(|claim| claim.entries.get(id));
+        let mut writes = Vec::new();
+        for (id, directory, identity) in planned {
+            match current(&id) {
+                None => writes.push((id, directory, identity)),
+                Some(entry) => match &entry.state {
+                    ClaimState::Committed
+                        if entry.directory == directory && entry.identity == identity => {}
+                    ClaimState::Committed => return Err(ClaimError::IdentityMismatch),
+                    ClaimState::Retiring {
+                        drain: Drain::Drained,
+                        ..
+                    } if entry.directory == directory => writes.push((id, directory, identity)),
+                    ClaimState::Retiring {
+                        drain: Drain::Drained,
+                        ..
+                    } => return Err(ClaimError::IdentityMismatch),
+                    ClaimState::Retiring {
+                        drain: Drain::Unknown,
+                        ..
+                    } => return Err(ClaimError::RetirementUnknown),
+                    ClaimState::Retiring {
+                        drain: Drain::Pending,
+                        ..
+                    } => return Err(ClaimError::Busy(BusyReason::RetirementPending)),
+                    ClaimState::Reserved { .. } | ClaimState::Unconfirmed { .. } => {
+                        return Err(ClaimError::Busy(BusyReason::ApplyInFlight))
+                    }
+                },
+            }
+        }
+        let mut retire = Vec::new();
+        for id in removed {
+            match current(id).map(|entry| &entry.state) {
+                Some(ClaimState::Committed) => retire.push(id.clone()),
+                Some(ClaimState::Reserved { .. } | ClaimState::Unconfirmed { .. }) => {
+                    return Err(ClaimError::Busy(BusyReason::ApplyInFlight))
+                }
+                // Absent nodes have no writer; Retiring nodes are already leaving.
+                Some(ClaimState::Retiring { .. }) | None => {}
+            }
+        }
+        let created_claim = main.is_none() && !writes.is_empty();
+        let mut added_ids = Vec::new();
+        if !writes.is_empty() {
+            let claim = main.get_or_insert_with(|| MainClaim::new(token.clone()));
+            for (id, directory, identity) in writes {
+                let prior = claim.entries.remove(&id).map(Box::new);
+                claim.entries.insert(
+                    id.clone(),
+                    ClaimEntry {
+                        directory,
+                        identity,
+                        source: ClaimSource::Runtime,
+                        state: ClaimState::Reserved {
+                            txn: txn.clone(),
+                            armed: false,
+                            prior,
+                        },
+                    },
+                );
+                added_ids.push(id);
+            }
+        }
+        Ok(RuntimeClaimGuard {
+            shared: Arc::clone(&self.shared),
+            token: token.clone(),
+            txn,
+            added: added_ids,
+            removed: retire,
+            created_claim,
+            armed: false,
+        })
+    }
+
+    /// Settle an armed runtime apply. Only `shared.main` is taken; a wrong
+    /// birth or transaction is a no-op returning `false`.
+    #[cfg_attr(not(test), allow(dead_code))] // A2 wires runtime apply.
+    pub(crate) fn settle_runtime(
+        &self,
+        token: &MainBirthToken,
+        txn: &TxnKey,
+        outcome: Settle,
+    ) -> bool {
+        let Ok(mut main) = self.shared.main.lock() else {
+            return false;
+        };
+        let Some(claim) = main.as_mut().filter(|claim| claim.token.same(token)) else {
+            return false;
+        };
+        let mut matched = false;
+        claim.entries.retain(|_, entry| match &mut entry.state {
+            ClaimState::Reserved {
+                txn: own,
+                armed: true,
+                prior,
+            } if own == txn => {
+                matched = true;
+                match outcome {
+                    Settle::Committed => entry.state = ClaimState::Committed,
+                    Settle::Unapplied => match prior.take() {
+                        Some(prior) => *entry = *prior,
+                        None => return false,
+                    },
+                    Settle::Unknown => entry.state = ClaimState::Unconfirmed { txn: txn.clone() },
+                }
+                true
+            }
+            ClaimState::Unconfirmed { txn: own } if own == txn => {
+                matched = true;
+                match outcome {
+                    Settle::Committed => entry.state = ClaimState::Committed,
+                    Settle::Unapplied => return false,
+                    Settle::Unknown => {}
+                }
+                true
+            }
+            ClaimState::Retiring {
+                txn: own,
+                drain: Drain::Pending,
+            } if own == txn => {
+                matched = true;
+                if outcome == Settle::Unapplied {
+                    entry.state = ClaimState::Committed;
+                }
+                true
+            }
+            _ => true,
+        });
+        matched
+    }
+
+    /// Record the retirement observation of this transaction's removals.
+    #[cfg_attr(not(test), allow(dead_code))] // A2 wires retirement reconcile.
+    pub(crate) fn observe_runtime_drain(
+        &self,
+        token: &MainBirthToken,
+        txn: &TxnKey,
+        drain: Drain,
+    ) -> bool {
+        if drain == Drain::Pending {
+            return false;
+        }
+        let Ok(mut main) = self.shared.main.lock() else {
+            return false;
+        };
+        let Some(claim) = main.as_mut().filter(|claim| claim.token.same(token)) else {
+            return false;
+        };
+        let mut matched = false;
+        for entry in claim.entries.values_mut() {
+            if let ClaimState::Retiring {
+                txn: own,
+                drain: current @ Drain::Pending,
+            } = &mut entry.state
+            {
+                if own == txn {
+                    *current = drain;
+                    matched = true;
+                }
+            }
+        }
+        matched
+    }
+
+    pub(crate) fn main_entry_state(&self, server_id: &str) -> Option<ClaimStateKind> {
+        self.shared
+            .main
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .as_ref()
+            .and_then(|claim| claim.entries.get(server_id))
+            .map(|entry| entry.state.kind())
+    }
+
     #[cfg(test)]
     pub(crate) fn poison_main_claim_lock_for_test(&self) {
         let shared = Arc::clone(&self.shared);
@@ -3631,6 +4090,17 @@ impl LoginCoreRegistry {
         .join();
     }
 
+    /// Only a committed node may host an in-main login.
+    fn uncommitted_main_login(&self, server_id: &str) -> Option<StartLoginOutcome> {
+        let reason = match self.main_entry_state(server_id)? {
+            ClaimStateKind::Committed => return None,
+            ClaimStateKind::Reserved => "mainApplyPending",
+            ClaimStateKind::Unconfirmed => "mainApplyUnconfirmed",
+            ClaimStateKind::Retiring => "mainNodeRetiring",
+        };
+        Some(StartLoginOutcome::Failed(reason.into()))
+    }
+
     fn main_matches_request(&self, server: &ServerConfig, mode: LoginMode) -> bool {
         let endpoints = self
             .shared
@@ -3639,7 +4109,7 @@ impl LoginCoreRegistry {
             .unwrap_or_else(PoisonError::into_inner);
         let Some(endpoint) = endpoints
             .as_ref()
-            .and_then(|claim| claim.endpoints.get(&server.id))
+            .and_then(|claim| claim.committed_endpoint(&server.id))
         else {
             return false;
         };
@@ -4279,6 +4749,9 @@ impl LoginCoreRegistry {
             () = attempt.cancellation() => return StartLoginOutcome::Cancelled,
             gate = self.start_gate.lock() => gate,
         };
+        if let Some(outcome) = self.uncommitted_main_login(&server.id) {
+            return outcome;
+        }
         let current = saved_server();
         if !current.is_ok_and(|current| {
             current.id == server.id && current.tailscale_settings == server.tailscale_settings
@@ -4542,7 +5015,7 @@ impl LoginCoreRegistry {
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .as_ref()
-            .and_then(|claim| claim.endpoints.get(&server.id))
+            .and_then(|claim| claim.endpoint(&server.id))
             .and_then(|ep| ep.get("tag"))
             .and_then(serde_json::Value::as_str)
             .map(str::to_owned);
@@ -4778,6 +5251,9 @@ impl LoginCoreRegistry {
         if self.main_claims(&server.id) {
             if warm {
                 return StartLoginOutcome::Failed("nativeRetirementUnknown".into());
+            }
+            if let Some(outcome) = self.uncommitted_main_login(&server.id) {
+                return outcome;
             }
             if !main.alive {
                 return StartLoginOutcome::InMainCorePending;
