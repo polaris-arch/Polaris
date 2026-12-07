@@ -2575,6 +2575,7 @@ fn runtime_impact_scope_requires_confirmation(impact: &daemon::RuntimeImpact) ->
                 | "api_generation_handoff_v1"
                 | "dashboard updater"
                 | "connections using the changed OpenConnect endpoint"
+                | "connections using the changed VPN endpoint"
         )
     })
 }
@@ -2599,6 +2600,7 @@ fn runtime_plan_impacts_supported(plan: &daemon::RuntimeConfigPlan) -> bool {
         "changed ingress admissions",
         "affected UDP associations",
         "connections using the changed OpenConnect endpoint",
+        "connections using the changed VPN endpoint",
         "existing TUN TCP flows",
         "existing TUN UDP associations",
         "new TLS admissions",
@@ -2637,6 +2639,7 @@ fn runtime_plan_impacts_supported(plan: &daemon::RuntimeConfigPlan) -> bool {
                             | "changed ingress admissions"
                             | "affected UDP associations"
                             | "connections using the changed OpenConnect endpoint"
+                            | "connections using the changed VPN endpoint"
                             | "existing TUN TCP flows"
                             | "existing TUN UDP associations"
                             | "dependent listener handoff"

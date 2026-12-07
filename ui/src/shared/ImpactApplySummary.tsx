@@ -24,6 +24,7 @@ const SESSION_LABEL = {
   api_generation_handoff_v1: 'home.impactApplyApiStreams',
   'dashboard updater': 'home.impactApplyDashboard',
   'connections using the changed OpenConnect endpoint': 'home.impactApplyOpenConnect',
+  'connections using the changed VPN endpoint': 'home.impactApplyVpnEndpoint',
   'new admissions': 'home.impactApplyNewAdmissions',
   'log emissions': 'home.impactApplyLogEmissions',
   'new TLS admissions': 'home.impactApplyTlsConsumers',
@@ -35,6 +36,7 @@ const CONNECTION_CLASSES = new Set([
   'affected UDP associations', 'dependent listener handoff', 'API streams on the replaced ingress',
   'api_generation_handoff_v1', 'dashboard updater',
   'connections using the changed OpenConnect endpoint',
+  'connections using the changed VPN endpoint',
 ]);
 
 export function impactApplyDisclosure(prompt: ImpactDisclosure): { keys: string[]; blocked: boolean } {

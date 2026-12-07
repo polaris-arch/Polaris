@@ -439,6 +439,7 @@
     "impactApplyApiStreams": "Management API streams on the replaced endpoint will reconnect.",
     "impactApplyDashboard": "The dashboard updater will stop or restart to match the new setting.",
     "impactApplyOpenConnect": "The edited OpenConnect node will reconnect. Connections using it may briefly disconnect.",
+    "impactApplyVpnEndpoint": "Connections using the changed VPN node may be interrupted.",
     "impactApplyNewAdmissions": "New connections use the updated runtime settings.",
     "impactApplyLogEmissions": "Log output switches to the updated settings.",
     "impactApplyTlsConsumers": "New TLS connections and components using certificate providers switch to the updated providers.",

@@ -439,6 +439,7 @@
     "impactApplyApiStreams": "替换端点上的管理 API 流将重新连接。",
     "impactApplyDashboard": "仪表盘更新任务将停止或重新启动，以匹配新设置。",
     "impactApplyOpenConnect": "当前编辑的 OpenConnect 节点会重新连接，经由该节点的连接可能短暂中断。",
+    "impactApplyVpnEndpoint": "经由本次变更的 VPN 节点的连接可能中断。",
     "impactApplyNewAdmissions": "新连接将使用更新后的运行设置。",
     "impactApplyLogEmissions": "日志输出将切换到更新后的设置。",
     "impactApplyTlsConsumers": "新的 TLS 连接及使用证书提供方的组件将切换到更新后的提供方。",

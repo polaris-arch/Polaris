@@ -2184,16 +2184,20 @@ fn incoming_plan_effects_require_known_scope_and_consistent_explicit_policy() {
     };
     assert!(runtime_plan_impacts_supported(&plan));
     assert!(runtime_plan_needs_local_confirmation(&plan));
-    let mut openconnect = plan.clone();
-    openconnect.impacts[0].update_class = daemon::RuntimeUpdateClass::AffectedReconnect as i32;
-    openconnect.impacts[0].affected_session_classes =
-        vec!["connections using the changed OpenConnect endpoint".into()];
-    assert!(runtime_plan_impacts_supported(&openconnect));
-    assert!(runtime_plan_needs_local_confirmation(&openconnect));
-    openconnect.impact_confirmation_required = false;
-    openconnect.impacts[0].update_class = daemon::RuntimeUpdateClass::LocalReplace as i32;
-    openconnect.impacts[0].reconnect_required = false;
-    assert!(!runtime_plan_impacts_supported(&openconnect));
+    for class in [
+        "connections using the changed OpenConnect endpoint",
+        "connections using the changed VPN endpoint",
+    ] {
+        let mut endpoint = plan.clone();
+        endpoint.impacts[0].update_class = daemon::RuntimeUpdateClass::AffectedReconnect as i32;
+        endpoint.impacts[0].affected_session_classes = vec![class.into()];
+        assert!(runtime_plan_impacts_supported(&endpoint));
+        assert!(runtime_plan_needs_local_confirmation(&endpoint));
+        endpoint.impact_confirmation_required = false;
+        endpoint.impacts[0].update_class = daemon::RuntimeUpdateClass::LocalReplace as i32;
+        endpoint.impacts[0].reconnect_required = false;
+        assert!(!runtime_plan_impacts_supported(&endpoint));
+    }
     let mut bad = plan.clone();
     bad.impacts[0].update_class = 999;
     assert!(!runtime_plan_impacts_supported(&bad));
