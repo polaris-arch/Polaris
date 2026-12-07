@@ -756,23 +756,14 @@ fn system_interface_ownership_preserves_desktop_tun_helper_for_vpn_clients() {
 #[tokio::test]
 async fn main_start_rejects_final_system_endpoints_with_node_diagnostics() {
     for mode in ["manual", "systemProxy"] {
-        for (protocol, settings_key, settings) in [
-            (
-                "openconnect",
-                "openconnectSettings",
-                serde_json::json!({"server":"vpn.example:443", "system":true}),
-            ),
-            (
-                "openvpn-client",
-                "openvpnClientSettings",
-                serde_json::json!({"server":"vpn.example", "server_port":1194, "tls":{}, "system":true}),
-            ),
-            (
-                "custom",
-                "customSettings",
-                serde_json::json!({"isEndpoint":true,"outbound":{"type":"tailscale","system_interface":true}}),
-            ),
-        ] {
+        // Saved OpenConnect/OpenVPN system flags are projected off outside TUN (config-engine
+        // `vpn_client_system_interfaces_follow_platform_and_takeover_mode`); raw custom
+        // endpoints still reach the final config as system interfaces.
+        for (protocol, settings_key, settings) in [(
+            "custom",
+            "customSettings",
+            serde_json::json!({"isEndpoint":true,"outbound":{"type":"tailscale","system_interface":true}}),
+        )] {
             let clearer: Box<dyn SystemProxyClearer> = Box::new(RecordingClearer {
                 calls: Arc::new(std::sync::atomic::AtomicUsize::new(0)),
             });
