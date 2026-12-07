@@ -30,7 +30,7 @@ use polaris_config_engine::builder::route::{
     mesh_selected_exit_falls_back_to_direct, subscription_update_route_uses_proxy,
 };
 use polaris_config_engine::builder::GenerateConfigDeps;
-use polaris_config_engine::singbox::{Endpoint as SingBoxEndpoint, SingBoxConfig};
+use polaris_config_engine::singbox::{Endpoint as SingBoxEndpoint, Outbound, SingBoxConfig};
 use polaris_config_engine::user_config::auto_select::referenced_targets;
 use polaris_config_engine::user_config::builtin_geo_rulesets::resolve_builtin_rule_set_ref_meta;
 use polaris_config_engine::user_config::dns_constants::{
@@ -1026,11 +1026,203 @@ fn rule_resource_paths(config: &UserConfig, deps: &GenerateConfigDeps) -> Arc<BT
             if let Some((_, file)) = resolve_builtin_rule_set_ref_meta(id) {
                 paths.insert(Path::new(&deps.runtime_rules_dir).join(file));
             } else if let Some(resource) = config.rule_resources.iter().find(|item| item.id == id) {
-                paths.insert(Path::new(&deps.rule_resources_path).join(&resource.file_name));
+                paths.insert(registered_rule_resource_path(deps, &resource.file_name));
             }
         }
     }
     Arc::new(paths)
+}
+
+fn registered_rule_resource_path(deps: &GenerateConfigDeps, file_name: &str) -> PathBuf {
+    // Match the builders' directory-prefixed path even for legacy file names
+    // containing a leading separator.
+    PathBuf::from(format!("{}/{file_name}", deps.rule_resources_path))
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct RuleResourceStamp {
+    len: u64,
+    modified: Option<std::time::SystemTime>,
+    #[cfg(unix)]
+    identity: (u64, u64, i64, i64),
+    #[cfg(not(unix))]
+    created: Option<std::time::SystemTime>,
+}
+
+impl RuleResourceStamp {
+    fn read(path: &Path) -> Option<Self> {
+        let metadata = path.metadata().ok().filter(std::fs::Metadata::is_file)?;
+        #[cfg(unix)]
+        use std::os::unix::fs::MetadataExt as _;
+        Some(Self {
+            len: metadata.len(),
+            modified: metadata.modified().ok(),
+            #[cfg(unix)]
+            identity: (
+                metadata.dev(),
+                metadata.ino(),
+                metadata.ctime(),
+                metadata.ctime_nsec(),
+            ),
+            #[cfg(not(unix))]
+            created: metadata.created().ok(),
+        })
+    }
+}
+
+type ObservedRuleResources = BTreeMap<PathBuf, Option<RuleResourceStamp>>;
+
+fn observe_rule_resources(paths: &BTreeSet<PathBuf>) -> ObservedRuleResources {
+    paths
+        .iter()
+        .map(|path| (path.clone(), RuleResourceStamp::read(path)))
+        .collect()
+}
+
+#[derive(Clone, Copy)]
+enum RuleSourceRecovery<'a> {
+    Disabled,
+    Observed(&'a ObservedRuleResources),
+    Retry(&'a RejectedRuleSource, &'a [Outbound]),
+}
+
+#[derive(Clone)]
+struct RejectedRuleSource {
+    id: String,
+    path: PathBuf,
+    stamp: Option<RuleResourceStamp>,
+    active: daemon::RuntimeIdentity,
+    control_revision: u64,
+}
+
+impl RejectedRuleSource {
+    fn same_file(&self) -> bool {
+        RuleResourceStamp::read(&self.path) == self.stamp
+    }
+
+    fn project(&self, config: &UserConfig) -> UserConfig {
+        let mut projected = config.clone();
+        for rule in projected
+            .custom_rules
+            .iter_mut()
+            .chain(projected.policy_rules.iter_mut().flatten())
+            .chain(projected.traffic_rules.iter_mut().flatten())
+            .chain(projected.dns_rules.iter_mut().flatten())
+        {
+            if rule_conditions(rule)
+                .into_iter()
+                .any(|condition| condition.resource_ids().any(|id| id == self.id))
+            {
+                rule.enabled = false;
+            }
+        }
+        projected
+    }
+
+    fn from_plan(
+        plan: &daemon::RuntimeConfigPlan,
+        request: &Value,
+        config: &UserConfig,
+        accepted: &SingBoxConfig,
+        deps: &GenerateConfigDeps,
+        observed: &ObservedRuleResources,
+    ) -> Option<Self> {
+        let [error] = plan.errors.as_slice() else {
+            return None;
+        };
+        if plan.applicable
+            || plan.no_op
+            || !plan.plan_id.is_empty()
+            || !plan.transaction_id.is_empty()
+            || plan.candidate_digest.is_empty()
+            || !rule_source_impacts_only(plan)
+        {
+            return None;
+        }
+        let index = error
+            .effective_path
+            .strip_prefix("route.rule_set[")?
+            .strip_suffix(']')?;
+        let ordinal = index.parse::<usize>().ok()?;
+        if index != ordinal.to_string() {
+            return None;
+        }
+        let source = request
+            .pointer("/route/rule_set")?
+            .as_array()?
+            .get(ordinal)?;
+        if source.get("type")?.as_str()? != "local" {
+            return None;
+        }
+        let tag = source.get("tag")?.as_str()?;
+        let id = tag.strip_prefix("local-rs-")?;
+        let source_path = source.get("path")?.as_str()?;
+        let path = PathBuf::from(source_path);
+        let format = source.get("format")?.as_str()?;
+        let registered = |config: &UserConfig| {
+            use polaris_config_engine::user_config::rule::RuleResourceFormat;
+            let mut entries = config.rule_resources.iter().filter(|entry| entry.id == id);
+            entries.next().is_some_and(|entry| {
+                entries.next().is_none()
+                    && path.is_absolute()
+                    && registered_rule_resource_path(deps, &entry.file_name) == path
+                    && format
+                        == match entry.format {
+                            RuleResourceFormat::Binary => "binary",
+                            RuleResourceFormat::Source => "source",
+                        }
+            })
+        };
+        if resolve_builtin_rule_set_ref_meta(id).is_some()
+            || !registered(config)
+            || !accepted
+                .route
+                .as_ref()?
+                .rule_set
+                .as_ref()?
+                .iter()
+                .any(|entry| {
+                    entry.tag == tag
+                        && entry.type_field == "local"
+                        && entry.path.as_deref() == Some(source_path)
+                        && entry.format == format
+                })
+        {
+            return None;
+        }
+        let stamp = *observed.get(&path)?;
+        if RuleResourceStamp::read(&path) != stamp {
+            return None;
+        }
+        match error.code.as_str() {
+            "INVALID_SOURCE" | "INVALID_SOURCE_VERSION" if stamp.is_some() => {}
+            "SOURCE_READ_FAILED"
+                if path.metadata().is_err_and(|error| {
+                    matches!(
+                        error.kind(),
+                        std::io::ErrorKind::NotFound | std::io::ErrorKind::PermissionDenied
+                    )
+                }) => {}
+            _ => return None,
+        }
+        Some(Self {
+            id: id.to_owned(),
+            path,
+            stamp,
+            active: plan.expected.clone()?,
+            control_revision: plan.expected_control_revision,
+        })
+    }
+}
+
+fn rule_source_impacts_only(plan: &daemon::RuntimeConfigPlan) -> bool {
+    plan.impacts.iter().all(|impact| {
+        matches!(
+            impact.effective_path.as_str(),
+            "route" | "route.rule_set" | "dns"
+        ) && !impact.reconnect_required
+            && impact.update_class != daemon::RuntimeUpdateClass::RestartRequired as i32
+    })
 }
 
 impl RuntimeConfigBaseline {
@@ -1888,6 +2080,7 @@ struct PendingOperation {
     physical_route_config: UserConfig,
     protected_physical_root: Option<Arc<ProtectedPhysicalRoot>>,
     protected_binding_plan: Option<ProtectedBindingPlan>,
+    rejected_rule_source: Option<RejectedRuleSource>,
     #[cfg(target_os = "android")]
     android_runtime_writer: Option<AndroidRuntimeWriterAdmission>,
     generation: u64,
@@ -1950,6 +2143,12 @@ impl AndroidRuntimeWriterAdmission {
 }
 
 impl PendingOperation {
+    fn rejected_rule_source_is_current(&self) -> bool {
+        self.rejected_rule_source
+            .as_ref()
+            .is_none_or(RejectedRuleSource::same_file)
+    }
+
     fn staged_save_owner(&self) -> Option<StagedSaveOwner> {
         Some(StagedSaveOwner {
             generation: self.generation,
@@ -2787,33 +2986,7 @@ impl ProxyRuntime {
         let Some(paths) = self.watched_rule_resource_paths(generation) else {
             return;
         };
-        let observe =
-            |paths: &BTreeSet<PathBuf>| {
-                paths
-                    .iter()
-                    .map(|path| {
-                        let stamp = path.metadata().ok().filter(std::fs::Metadata::is_file).map(
-                            |metadata| {
-                                #[cfg(unix)]
-                                let identity = {
-                                    use std::os::unix::fs::MetadataExt as _;
-                                    (
-                                        metadata.dev(),
-                                        metadata.ino(),
-                                        metadata.ctime(),
-                                        metadata.ctime_nsec(),
-                                    )
-                                };
-                                #[cfg(not(unix))]
-                                let identity = metadata.created().ok();
-                                (metadata.len(), metadata.modified().ok(), identity)
-                            },
-                        );
-                        (path.clone(), stamp)
-                    })
-                    .collect::<BTreeMap<_, _>>()
-            };
-        let mut accepted = observe(&paths);
+        let mut accepted = observe_rule_resources(&paths);
         // A source can change between Core's first read and App Ready.
         let mut initial_reconcile = !accepted.is_empty();
         let mut unsettled = None::<(String, _)>;
@@ -2839,14 +3012,20 @@ impl ProxyRuntime {
                         continue;
                     }
                 }
-                let observed = observe(&paths);
+                let observed = observe_rule_resources(&paths);
                 // A registration change already has its own transaction. Only
                 // look for file changes to resources in the accepted projection.
-                if !initial_reconcile
-                    && !observed.iter().any(|(path, stamp)| {
-                        accepted.get(path).is_some_and(|previous| previous != stamp)
+                let changed: ObservedRuleResources = observed
+                    .iter()
+                    .filter(|(path, stamp)| {
+                        initial_reconcile
+                            || accepted
+                                .get(*path)
+                                .is_some_and(|previous| previous != *stamp)
                     })
-                {
+                    .map(|(path, stamp)| (path.clone(), *stamp))
+                    .collect();
+                if changed.is_empty() {
                     accepted = observed;
                     continue;
                 }
@@ -2859,12 +3038,15 @@ impl ProxyRuntime {
                 {
                     continue;
                 }
-                let Some(receipt) = runtime.reconcile_rule_resource_files(generation).await else {
+                let Some(receipt) = runtime
+                    .reconcile_rule_resource_files(generation, &changed)
+                    .await
+                else {
                     continue;
                 };
                 if receipt.runtime_generation == Some(generation)
                     && receipt.configuration_durable == Some(true)
-                    && observe(&paths) == observed
+                    && observe_rule_resources(&paths) == observed
                 {
                     accepted = observed;
                     initial_reconcile = false;
@@ -2878,6 +3060,7 @@ impl ProxyRuntime {
     async fn reconcile_rule_resource_files(
         self: &Arc<Self>,
         generation: u64,
+        observed: &ObservedRuleResources,
     ) -> Option<RuntimeApplyResult> {
         if self.gate.try_idle_generation() != Some(generation)
             || !self.core_running()
@@ -2903,19 +3086,20 @@ impl ProxyRuntime {
         };
         // Rebuild only the accepted policy. An unrelated saved edit and its
         // confirmation never gain authority from a file appearing on disk.
-        let Ok((client, pending)) =
-            Box::pin(self.prepare_runtime_candidate(running, Some(&desired), None, false, false))
-                .await
+        let Ok((client, pending)) = Box::pin(self.prepare_runtime_candidate(
+            running,
+            Some(&desired),
+            None,
+            false,
+            false,
+            RuleSourceRecovery::Observed(observed),
+        ))
+        .await
         else {
             return None;
         };
         if pending.generation != generation
-            || pending.plan.impacts.iter().any(|impact| {
-                !matches!(
-                    impact.effective_path.as_str(),
-                    "route" | "route.rule_set" | "dns"
-                )
-            })
+            || !rule_source_impacts_only(&pending.plan)
             || pending
                 .host_plan
                 .as_ref()
@@ -3290,6 +3474,21 @@ impl ProxyRuntime {
         self: &Arc<Self>,
         edit: &PreparedConfigEdit,
     ) -> Result<HotConfigEditOutcome, polaris_store::StoreError> {
+        self.apply_hot_config_edit_inner(edit, false).await
+    }
+
+    pub(crate) async fn apply_hot_rule_resource_edit(
+        self: &Arc<Self>,
+        edit: &PreparedConfigEdit,
+    ) -> Result<HotConfigEditOutcome, polaris_store::StoreError> {
+        self.apply_hot_config_edit_inner(edit, true).await
+    }
+
+    async fn apply_hot_config_edit_inner(
+        self: &Arc<Self>,
+        edit: &PreparedConfigEdit,
+        observe_resources: bool,
+    ) -> Result<HotConfigEditOutcome, polaris_store::StoreError> {
         let queued_at = Instant::now();
         let _serial = self.switch_serial.lock().await;
         let started_at = Instant::now();
@@ -3353,6 +3552,13 @@ impl ProxyRuntime {
         if let Some(blocker) = self.hot_config_edit_blocker(&edit.previous, owner) {
             return Ok(not_committed(blocker));
         }
+        let observed = observe_resources
+            .then(|| self.watched_rule_resource_paths(owner.generation))
+            .flatten()
+            .map(|paths| observe_rule_resources(&paths));
+        let recovery = observed
+            .as_ref()
+            .map_or(RuleSourceRecovery::Disabled, RuleSourceRecovery::Observed);
         // Core's own source refresh can publish between the capability read and
         // Plan. Prospective prepare holds no claim and writes no D, so replanning
         // against the advanced identity leaves Core's CAS contract unchanged.
@@ -3364,6 +3570,11 @@ impl ProxyRuntime {
                 Some(owner),
                 false,
                 true,
+                if replans == 0 {
+                    recovery
+                } else {
+                    RuleSourceRecovery::Disabled
+                },
             ))
             .await
             {
@@ -3459,6 +3670,9 @@ impl ProxyRuntime {
         // without waiting for lifecycle, selector, or publication locks.
         if let Some(blocker) = self.hot_config_edit_blocker(&edit.previous, owner) {
             return Ok(not_committed(blocker));
+        }
+        if !pending.rejected_rule_source_is_current() {
+            return Ok(not_committed(HotConfigEditOutcome::Retryable));
         }
         let mut publication = AutomaticConfigEdit {
             runtime: self,
@@ -3875,6 +4089,7 @@ impl ProxyRuntime {
             saved_owner,
             offer_confirmation,
             false,
+            RuleSourceRecovery::Disabled,
         ))
         .await;
         match prepared {
@@ -4119,6 +4334,7 @@ impl ProxyRuntime {
         saved_owner: Option<StagedSaveOwner>,
         offer_confirmation: bool,
         prospective: bool,
+        rule_source_recovery: RuleSourceRecovery<'_>,
     ) -> Result<(Arc<SingBoxApiClient>, PendingOperation), Box<RuntimeApplyResult>> {
         let decline = |result| Err(Box::new(result));
         let generation = self.gate.generation();
@@ -4267,6 +4483,13 @@ impl ProxyRuntime {
                 return decline(*result);
             }
         };
+        if let RuleSourceRecovery::Retry(source, _) = rule_source_recovery {
+            if capabilities.active.as_ref() != Some(&source.active)
+                || capabilities.control_revision != source.control_revision
+            {
+                return decline(RuntimeApplyResult::status("conflict"));
+            }
+        }
         if self.gate.is_busy() || !self.selector_operation_is_current(generation, intent) {
             return decline(RuntimeApplyResult::status("conflict"));
         }
@@ -4447,9 +4670,14 @@ impl ProxyRuntime {
             );
         }
         let t_candidate = std::time::Instant::now();
+        let projection = match rule_source_recovery {
+            RuleSourceRecovery::Retry(source, _) => Some(source.project(&typed)),
+            _ => None,
+        };
+        let projected = projection.as_ref().unwrap_or(&typed);
         let generate = || {
             let outcome = match generate_running_candidate(
-                &typed,
+                projected,
                 &deps,
                 &bindings,
                 &baseline.generated,
@@ -4697,6 +4925,12 @@ impl ProxyRuntime {
         let outcome = if regenerate { generate()? } else { outcome };
         let network_canary = outcome.network_canary;
         let mut generated = outcome.config;
+        if let RuleSourceRecovery::Retry(_, outbounds) = rule_source_recovery {
+            // A suppressed rule can be the only reference keeping a generated
+            // outbound in the graph. Preserve the first candidate's unchanged
+            // outbounds so the recovery changes only traffic and DNS policy.
+            generated.outbounds = outbounds.to_vec();
+        }
         generated.polaris_windows_directory = baseline.generated.polaris_windows_directory.clone();
         if protected_binding_plan.is_some()
             && !protected_generated_policy_compatible(&baseline.generated, &generated)
@@ -4713,7 +4947,7 @@ impl ProxyRuntime {
             Ok(value) => value,
             Err(_) => return decline(RuntimeApplyResult::status("rejected")),
         };
-        if inline_custom_rules(&mut content, &typed, &deps.custom_rules_dir).is_err() {
+        if inline_custom_rules(&mut content, projected, &deps.custom_rules_dir).is_err() {
             return decline(RuntimeApplyResult::status("rejected"));
         }
         log::debug!(
@@ -5024,6 +5258,39 @@ impl ProxyRuntime {
             }) {
                 return decline(RuntimeApplyResult::status("unconfirmed"));
             }
+            if let RuleSourceRecovery::Observed(observed) = rule_source_recovery {
+                if capabilities.active == baseline.observed_active {
+                    if let Some(source) = RejectedRuleSource::from_plan(
+                        &plan,
+                        &content,
+                        &typed,
+                        &baseline.generated,
+                        &deps,
+                        observed,
+                    ) {
+                        let retried = Box::pin(self.prepare_runtime_candidate(
+                            candidate,
+                            expected_desired,
+                            saved_owner,
+                            offer_confirmation,
+                            prospective,
+                            RuleSourceRecovery::Retry(&source, &generated.outbounds),
+                        ))
+                        .await;
+                        return match retried {
+                            Err(result)
+                                if matches!(
+                                    result.status,
+                                    "restartRequired" | "impactConfirmationRequired"
+                                ) =>
+                            {
+                                decline(RuntimeApplyResult::rejected_plan(&plan.errors))
+                            }
+                            result => result,
+                        };
+                    }
+                }
+            }
             let paths: Vec<String> = plan
                 .impacts
                 .iter()
@@ -5036,6 +5303,11 @@ impl ProxyRuntime {
                 restart_choice(&candidate, "structuralChange", paths, generation, intent)
             };
             return decline(result);
+        }
+        if matches!(rule_source_recovery, RuleSourceRecovery::Retry(..))
+            && !rule_source_impacts_only(&plan)
+        {
+            return decline(RuntimeApplyResult::status("rejected"));
         }
         #[cfg(target_os = "android")]
         if android_runtime_writer.is_some() && plan.no_op {
@@ -5172,6 +5444,10 @@ impl ProxyRuntime {
             },
             protected_physical_root: baseline.protected_physical_root.clone(),
             protected_binding_plan,
+            rejected_rule_source: match rule_source_recovery {
+                RuleSourceRecovery::Retry(source, _) => Some(source.clone()),
+                _ => None,
+            },
             #[cfg(target_os = "android")]
             android_runtime_writer,
             tailscale_claim,
@@ -5397,6 +5673,9 @@ impl ProxyRuntime {
                 intent,
                 pending.saved_revision,
             ));
+        }
+        if !pending.rejected_rule_source_is_current() {
+            return self.remember_runtime_result(RuntimeApplyResult::status("conflict"));
         }
         if pending.plan.no_op {
             return self
@@ -5656,6 +5935,7 @@ impl ProxyRuntime {
                 Some(owner),
                 offer_confirmation,
                 false,
+                RuleSourceRecovery::Disabled,
             ))
             .await
             {

@@ -2617,7 +2617,7 @@ async fn commit_resource_edit(
     let store_error = |error: polaris_store::StoreError| error.to_string();
     if affects_runtime {
         let owner = StagedSaveOwner::capture(proxy, edit.revision);
-        match Box::pin(proxy.apply_hot_config_edit(edit))
+        match Box::pin(proxy.apply_hot_rule_resource_edit(edit))
             .await
             .map_err(&store_error)?
         {

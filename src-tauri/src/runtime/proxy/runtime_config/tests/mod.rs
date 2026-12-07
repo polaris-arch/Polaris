@@ -2026,6 +2026,7 @@ pub(super) fn ts_pending_raw_fixture(rt: &Arc<ProxyRuntime>, raw: Value) -> Pend
         physical_route_config: typed.clone(),
         protected_physical_root: None,
         protected_binding_plan: None,
+        rejected_rule_source: None,
         #[cfg(target_os = "android")]
         android_runtime_writer: None,
         generation,
@@ -4497,7 +4498,14 @@ async fn unallocated_network_canary_port_skips_the_probe_without_restart() {
         let mut candidate = running.clone();
         candidate["networkProfiles"] = json!([profile(enabled, criteria)]);
         match runtime
-            .prepare_runtime_candidate(candidate, None, None, false, true)
+            .prepare_runtime_candidate(
+                candidate,
+                None,
+                None,
+                false,
+                true,
+                RuleSourceRecovery::Disabled,
+            )
             .await
         {
             Ok((_, prepared)) => assert!(prepared.network_canary.is_none()),
@@ -4556,7 +4564,14 @@ async fn ios_preflights_only_route_targets_that_can_reach_the_core() {
                           {"type":"domain","values":["example.org"]}]
         }]);
         let result = runtime
-            .prepare_runtime_candidate(candidate, None, None, false, true)
+            .prepare_runtime_candidate(
+                candidate,
+                None,
+                None,
+                false,
+                true,
+                RuleSourceRecovery::Disabled,
+            )
             .await;
         match result {
             Ok(_) if !rejected => (),

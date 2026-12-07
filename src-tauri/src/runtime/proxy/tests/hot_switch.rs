@@ -5652,8 +5652,8 @@ async fn real_core_registered_resource_replacement_requires_its_hot_receipt() {
     let (rt, _dir, _core, _cleanup) = real_core_runtime();
     let res_dir = rt.config.dir().join("rule-resource");
     std::fs::create_dir_all(&res_dir).unwrap();
-    let old = br#"{"version":3,"rules":[{"ip_cidr":["192.0.2.1/32"]}]}"#;
-    let new = br#"{"version":3,"rules":[{"ip_cidr":["192.0.2.2/32"]}]}"#;
+    let old = br#"{"version":3,"rules":[{"ip_cidr":["192.0.2.1/32"]},{"domain":["fixture.rules.invalid"]}]}"#;
+    let new = br#"{"version":3,"rules":[{"ip_cidr":["192.0.2.2/32"]},{"domain":["other.fixture.rules.invalid"]}]}"#;
     std::fs::write(res_dir.join("previous.json"), old).unwrap();
     let mixed = free_port();
     let (port_a, _, serve_a) = controlled_socks_http_listener("old-source".into()).await;
@@ -5685,6 +5685,19 @@ async fn real_core_registered_resource_replacement_requires_its_hot_receipt() {
     ]);
     initial["policyRules"] = initial["trafficRules"].clone();
     initial["customRules"] = initial["trafficRules"].clone();
+    initial["dnsRules"] = serde_json::json!([
+        {
+            "id": "fixture-dns-rule", "type": "ruleSet", "values": ["res:fixture"],
+            "action": "direct", "enabled": true, "effects": {"dns": {"action": {"type": "predefined",
+                "answer": ["fixture.rules.invalid. 0 IN A 192.0.2.21"]}}},
+        },
+        {
+            "id": "fixture-dns-fallback", "type": "domain", "values": ["fixture.rules.invalid"],
+            "action": "direct", "enabled": true, "effects": {"dns": {"action": {"type": "predefined",
+                "answer": ["fixture.rules.invalid. 0 IN A 192.0.2.22"]}}},
+        },
+    ]);
+    initial["dnsRuleOrder"] = serde_json::json!(["fixture-dns-rule", "fixture-dns-fallback"]);
     rt.config.save_full(&initial).unwrap();
     let before = rt.config.current().unwrap();
     let started = rt.start(before.clone()).await.expect("start paired Core");
@@ -5698,20 +5711,48 @@ async fn real_core_registered_resource_replacement_requires_its_hot_receipt() {
             .rule_sets[0]
             .clone()
     };
+    let dns_answer = || async {
+        rt.runtime_management_client(generation)
+            .await
+            .expect("connect to the paired Core")
+            .lookup_public_dns("fixture.rules.invalid", Duration::from_secs(2))
+            .await
+            .expect("query the paired Core DNS rules")
+            .addresses
+    };
     assert!(controlled_http_request(mixed, "before")
         .await
         .ends_with("old-source"));
+    assert_eq!(dns_answer().await, ["192.0.2.21"]);
 
     let mut unrelated = rt.config.current().unwrap();
     unrelated["mixedPort"] = serde_json::json!(free_port());
     rt.config.save_full(&unrelated).unwrap();
     let unrelated = rt.config.current().unwrap();
     let path = res_dir.join("previous.json");
+    let invalid_rule = br#"{"version":3,"rules":[{"domain":true}]}"#;
+    assert!(
+        polaris_config_engine::user_config::rule::validate_resource_bytes(
+            polaris_config_engine::user_config::rule::RuleResourceFormat::Source,
+            invalid_rule,
+        )
+        .is_ok()
+    );
     for (notice, bytes, expected) in [
         ("missing", None, "new-source"),
         ("same-path-restored", Some(old.as_slice()), "old-source"),
         ("corrupt", Some(b"{corrupt".as_slice()), "new-source"),
         ("contents-restored", Some(old.as_slice()), "old-source"),
+        (
+            "core-rejected-rule",
+            Some(invalid_rule.as_slice()),
+            "new-source",
+        ),
+        (
+            "core-rejected-rule-restored",
+            Some(old.as_slice()),
+            "old-source",
+        ),
         ("missing-again", None, "new-source"),
         ("restored-again", Some(old.as_slice()), "old-source"),
     ] {
@@ -5729,6 +5770,15 @@ async fn real_core_registered_resource_replacement_requires_its_hot_receipt() {
         })
         .await
         .unwrap_or_else(|_| panic!("resource observation {notice} did not publish"));
+        assert_eq!(
+            dns_answer().await,
+            [if expected == "old-source" {
+                "192.0.2.21"
+            } else {
+                "192.0.2.22"
+            }],
+            "{notice}"
+        );
         assert_eq!(rt.status().pid, started.pid, "{notice}");
         assert_eq!(rt.core_generation(), generation, "{notice}");
         assert_eq!(rt.config.current().unwrap(), unrelated, "{notice}");
@@ -5790,6 +5840,24 @@ async fn real_core_registered_resource_replacement_requires_its_hot_receipt() {
         .ends_with("old-source"));
     let observed_before = status().await;
 
+    std::fs::write(res_dir.join("invalid-next.json"), invalid_rule).unwrap();
+    let (_, invalid_replacement) = rt
+        .config
+        .prepare_config_edit(|candidate| {
+            candidate["ruleResources"][0]["fileName"] = "invalid-next.json".into();
+            ConfigDecision::Write(())
+        })
+        .unwrap();
+    assert!(matches!(
+        rt.apply_hot_rule_resource_edit(&invalid_replacement.unwrap())
+            .await
+            .unwrap(),
+        HotConfigEditOutcome::Rejected(_)
+    ));
+    assert_eq!(rt.config.current().unwrap(), before);
+    assert_eq!(status().await, observed_before);
+    assert_eq!(dns_answer().await, ["192.0.2.21"]);
+
     std::fs::write(res_dir.join("next.json"), new).unwrap();
     let saved_revision = rt.config.saved_revision();
     let (_, edit) = rt
@@ -5808,7 +5876,7 @@ async fn real_core_registered_resource_replacement_requires_its_hot_receipt() {
     assert!(controlled_http_request(mixed, "prepared")
         .await
         .ends_with("old-source"));
-    let receipt = match rt.apply_hot_config_edit(&edit).await.unwrap() {
+    let receipt = match rt.apply_hot_rule_resource_edit(&edit).await.unwrap() {
         HotConfigEditOutcome::Saved {
             runtime_apply: Some(receipt),
             ..
@@ -5827,7 +5895,12 @@ async fn real_core_registered_resource_replacement_requires_its_hot_receipt() {
         HotConfigEditOutcome::Rejected(_) => panic!("Core rejected prospective resource Plan"),
         HotConfigEditOutcome::Conflict => panic!("prospective resource D changed concurrently"),
     };
-    assert_eq!(receipt.status, "hotApplied");
+    assert_eq!(
+        receipt.status,
+        "hotApplied",
+        "{}",
+        serde_json::to_value(&receipt).unwrap()
+    );
     assert_eq!(receipt.core_state, Some("committed"));
     assert_eq!(receipt.configuration_durable, Some(true));
     assert_eq!(receipt.runtime_generation, Some(generation));
@@ -5843,6 +5916,7 @@ async fn real_core_registered_resource_replacement_requires_its_hot_receipt() {
     assert!(controlled_http_request(mixed, "applied")
         .await
         .ends_with("new-source"));
+    assert_eq!(dns_answer().await, ["192.0.2.22"]);
     rt.stop().await.expect("stop paired Core");
 }
 
