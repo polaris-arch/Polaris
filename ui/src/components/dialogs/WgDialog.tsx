@@ -42,7 +42,7 @@ import { useStagedConfigStore } from '@/store/staged-config-store';
 import { useStagingActive } from '@/store/use-staging-active';
 import { editRoute } from '@/lib/staged-config';
 import { useDialogStore } from './dialog-store';
-import { desktopMeshFields, groupWgFields } from './mesh-form-layout';
+import { desktopMeshFields, desktopSystemInterfaceRequested, groupWgFields } from './mesh-form-layout';
 import { shellPlatformFromDataOs } from '@/components/screens/settings/settings-logic';
 import { buildNetworkInterfaceChoices, useNetworkInterfaces } from '@/hooks/use-network-interfaces';
 import { MeshInboundPolicyEditor, applyMeshInboundPolicy, meshInboundPolicyError, normalizeMeshInboundPolicy } from './MeshInboundPolicyEditor';
@@ -353,7 +353,12 @@ function WgForm({ instanceId, base }: { instanceId: string; base?: ServerConfig 
             tabs={[
               { id: 'connection', label: t('node.formGroup.connection'), fields: groups.basic },
               { id: 'routing', label: t('node.formGroup.routing'), fields: groups.routing,
-                children: !isWarpDraft(draft, base) && <MeshInboundPolicyEditor idPrefix="wg" value={meshPolicy} onChange={(next) => { setMeshPolicy(next); setDirty(true); }} /> },
+                children: !isWarpDraft(draft, base) && <MeshInboundPolicyEditor
+                  idPrefix="wg"
+                  value={meshPolicy}
+                  systemInterfaceRequested={desktopSystemInterfaceRequested(groups.routing, proxyModeType, draft.reverseMesh === true)}
+                  onChange={(next) => { setMeshPolicy(next); setDirty(true); }}
+                /> },
               { id: 'advanced', label: t('node.formGroup.advanced'), fields: groups.advanced },
             ]}
             active={formTab}

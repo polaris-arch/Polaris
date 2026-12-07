@@ -65,7 +65,7 @@ import { protoCodec, ProtoCodecError } from './proto-codec';
 import { blockedByMeshSingleton } from '@/domain/mesh-singleton-guard';
 import { isAddresslessProtocol, tailcatSettingsError } from '@/domain/server-completeness';
 import { INVALID_NODE_REASON_KEY } from '@/domain/invalid-node-reason';
-import { desktopMeshFields, meshTunnelDraftError } from './mesh-form-layout';
+import { desktopMeshFields, desktopSystemInterfaceRequested, meshTunnelDraftError } from './mesh-form-layout';
 import { shellPlatformFromDataOs } from '@/components/screens/settings/settings-logic';
 import { applyDetour } from './detour-options';
 import { InfoIcon } from '@/components/InfoIcon';
@@ -650,7 +650,12 @@ function NodeForm({ instanceId, base, serverId, servers, initialProto }: NodeFor
             ...(routingFields.length > 0
               ? [{ id: 'routing', label: t('node.formGroup.routing'), fields: routingFields,
                   children: isMeshTunnelNodeProtocol(proto)
-                    ? <MeshInboundPolicyEditor idPrefix="node" value={meshPolicy} onChange={(next) => { setMeshPolicy(next); setDirty(true); }} />
+                    ? <MeshInboundPolicyEditor
+                        idPrefix="node"
+                        value={meshPolicy}
+                        systemInterfaceRequested={desktopSystemInterfaceRequested(routingFields, proxyModeType, draft.sysIface === true, 'sysIface')}
+                        onChange={(next) => { setMeshPolicy(next); setDirty(true); }}
+                      />
                     : undefined }]
               : []),
             {

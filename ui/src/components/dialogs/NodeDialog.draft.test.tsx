@@ -15,13 +15,15 @@ import '/src/styles/index.css';
 await i18nReady; await i18n.changeLanguage('en-US');
 systemApi.listNetworkInterfaces = async () => [];
 const test = window.__n1 = { requests: [], reset: null, unmount: null };
+const initialProto = new URLSearchParams(location.search).get('protocol') === 'openconnect' ? 'openconnect' : 'tailcat';
 api.server.tailcatKeypair = input => new Promise((resolve, reject) => test.requests.push({ input, resolve, reject }));
-useAppStore.setState({ privacyMode: false, servers: [], config: { servers: [], subscriptions: [] } });
+useAppStore.setState({ privacyMode: false, servers: [], config: { servers: [], subscriptions: [], proxyModeType: 'tun' } });
+test.setAppliedMode = appliedProxyModeType => useAppStore.setState({ proxyStatus: { running: true, appliedProxyModeType } });
 function App() {
  const [revision, setRevision] = useState(0), [visible, setVisible] = useState(true);
  test.reset = () => { setRevision(n => n + 1); setVisible(true); };
  test.unmount = () => setVisible(false);
- return visible ? <NodeDialog key={revision} instanceId={'test-' + revision} initialProto="tailcat" /> : <p>Unmounted</p>;
+ return visible ? <NodeDialog key={revision} instanceId={'test-' + revision} initialProto={initialProto} /> : <p>Unmounted</p>;
 }
 createRoot(document.getElementById('root')).render(<App />);
 `;
@@ -76,6 +78,34 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('N1 real component tra
       });
       expect(await page.locator('#nd-f-privateKey').inputValue()).toBe('');
       expect(await page.getByLabel('Client Public Key', { exact: true }).inputValue()).toBe('');
+    } finally { await page.close(); }
+  });
+
+  it('warns about inbound policy with a TUN system interface and keeps both draft values across modes', async () => {
+    const page = await browser.newPage();
+    try {
+      await page.goto(origin + '/__n1?protocol=openconnect');
+      await page.getByRole('tab', { name: 'Routing', exact: true }).click();
+      const system = page.getByRole('switch', { name: 'Bind System Interface', exact: true });
+      const policy = page.getByRole('button', { name: 'Tunnel Inbound Connection Policy', exact: true });
+      const warning = page.getByRole('status').filter({ hasText: 'The inbound connection policy only works with a userspace tunnel' });
+      await system.click();
+      await warning.waitFor({ state: 'hidden' });
+      await policy.click();
+      await page.getByRole('option', { name: 'Block Tunnel-Delivered Connections' }).click();
+      await warning.waitFor();
+
+      await page.evaluate(() => (window as any).__n1.setAppliedMode('systemProxy'));
+      await warning.waitFor({ state: 'hidden' });
+      expect(await system.isDisabled()).toBe(true);
+      expect(await system.getAttribute('aria-checked')).toBe('true');
+      expect(await policy.textContent()).toContain('Block Tunnel-Delivered Connections');
+
+      await page.evaluate(() => (window as any).__n1.setAppliedMode('tun'));
+      await warning.waitFor();
+      await system.click();
+      await warning.waitFor({ state: 'hidden' });
+      expect(await policy.textContent()).toContain('Block Tunnel-Delivered Connections');
     } finally { await page.close(); }
   });
 

@@ -7,10 +7,11 @@ export { normalizeMeshInboundPolicy, meshInboundPolicyError, applyMeshInboundPol
 const split = (text: string): string[] => text.split(/[\n,]/).map((part) => part.trim());
 const emptyGrant = (): MeshInboundGrant => ({ sourceCidrs: [], network: 'tcp', ports: [], target: 'local' });
 
-export function MeshInboundPolicyEditor({ value, onChange, idPrefix }: {
+export function MeshInboundPolicyEditor({ value, onChange, idPrefix, systemInterfaceRequested }: {
   value: MeshInboundPolicy | undefined;
   onChange: (next: MeshInboundPolicy | undefined) => void;
   idPrefix: string;
+  systemInterfaceRequested: boolean;
 }) {
   const { t } = useTranslation();
   const mode = value?.mode ?? 'legacy';
@@ -32,7 +33,11 @@ export function MeshInboundPolicyEditor({ value, onChange, idPrefix }: {
         ]}
         onChange={(next) => onChange(next === 'legacy' ? undefined : next === 'block' ? { mode: 'block' } : { mode: 'allowlist', rules: [] })}
       />
-      <div className="card-sub form-inline-note">{t('meshInbound.systemBoundary')}</div>
+      {systemInterfaceRequested && value ? (
+        <div className="warn-line" role="status">{t('errors.meshInboundSystemInterface')}</div>
+      ) : (
+        <div className="card-sub form-inline-note">{t('meshInbound.systemBoundary')}</div>
+      )}
       <div className="card-sub form-inline-note">{t('meshInbound.pendingApply')}</div>
       {mode === 'allowlist' && <>
         <div className="card-sub form-inline-note">{t('meshInbound.emptyBlocks')}</div>

@@ -24,6 +24,17 @@ export function desktopMeshFields(
     : field);
 }
 
+/** Use the same platform and protocol availability as the displayed switch. */
+export function desktopSystemInterfaceRequested(
+  fields: readonly FieldSpec[],
+  mode: ProxyModeType | undefined,
+  enabled: boolean,
+  fieldKey: 'reverseMesh' | 'sysIface' = 'reverseMesh',
+): boolean {
+  return mode === 'tun' && enabled
+    && fields.some(field => field.k === fieldKey && field.t === 'switch' && !field.disabled);
+}
+
 export type WgFormGroup = 'basic' | 'routing' | 'advanced';
 
 export const WG_FORM_GROUP_KEYS: Record<WgFormGroup, readonly string[]> = {

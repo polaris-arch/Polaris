@@ -68,7 +68,7 @@ import { useDialogStore } from './dialog-store';
 import { confirmStopThenTsLogout } from './ts-logout-confirm';
 import { isMainCoreLogoutError } from './ts-logout-flow';
 import { INVALID_NODE_REASON_KEY } from '@/domain/invalid-node-reason';
-import { desktopMeshFields, groupTsFields } from './mesh-form-layout';
+import { desktopMeshFields, desktopSystemInterfaceRequested, groupTsFields } from './mesh-form-layout';
 import { shellPlatformFromDataOs } from '@/components/screens/settings/settings-logic';
 import { buildNetworkInterfaceChoices, useNetworkInterfaces } from '@/hooks/use-network-interfaces';
 import { hasTsAuthKey, hasTsRetainedAuthKey } from '@/domain/tailscale-conn-state';
@@ -499,7 +499,12 @@ function TsSettingsForm({ instanceId, node }: { instanceId: string; node?: Serve
           },
           { id: 'routing', label: t('node.formGroup.routing'), fields: groups.routing,
             children: node && <>
-              <MeshInboundPolicyEditor idPrefix="ts" value={meshPolicy} onChange={(next) => { setMeshPolicy(next); setDirty(true); }} />
+              <MeshInboundPolicyEditor
+                idPrefix="ts"
+                value={meshPolicy}
+                systemInterfaceRequested={desktopSystemInterfaceRequested(groups.routing, proxyModeType, draft.reverseMesh === true)}
+                onChange={(next) => { setMeshPolicy(next); setDirty(true); }}
+              />
               <div className="card-sub form-inline-note">{t('meshInbound.tsBoundary')}</div>
             </> },
           { id: 'advanced', label: t('node.formGroup.advanced'), fields: groups.advanced },
