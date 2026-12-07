@@ -409,6 +409,11 @@ export const PACKAGE_IMPACT_SCOPES = Object.freeze({
     platforms: ['linux'],
     why: 'dlopen2 本地副本（只改 Windows 段的 windows-sys 0.61 改 0.101，发行目标不编译那段），tao 在 Linux 上用它加载 GTK/X11 库。',
   },
+  'vendor/jni/': {
+    kernel: false,
+    platforms: NO_LEG,
+    why: 'jni 本地副本（只改 Windows 段的 windows-link 改 0.101，发行目标不编译那段），只有 Android 包链接它。',
+  },
   'vendor/libloading/': {
     kernel: false,
     platforms: ALL,

@@ -96,6 +96,7 @@ iana-time-zone = { path = "vendor/iana-time-zone" }
 chrono = { path = "vendor/chrono" }
 jiff = { path = "vendor/jiff" }
 libloading = { path = "vendor/libloading" }
+jni = { path = "vendor/jni" }
 wry = { path = "vendor/wry" }
 tauri-runtime = { path = "vendor/tauri-runtime" }
 tauri-runtime-wry = { path = "vendor/tauri-runtime-wry" }
