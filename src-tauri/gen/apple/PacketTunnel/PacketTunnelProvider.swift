@@ -574,8 +574,12 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
                 self.stopTrafficMonitor()
                 self.reasserting = true
                 defer { self.reasserting = false }
-                try self.startRuntimeOwnedService(server, config: config, token: token)
+                let cohort = try self.startRuntimeOwnedService(server, config: config, token: token, captureStoreCohort: true)
                 if let commandIdentity = self.commandIdentity {
+                    if let cohort {
+                        let runs = TunnelReloadStoreRuns(generation: token, document: cohort, inputDigest: digest(config))
+                        self.lifecycle.retainReloadStoreRuns(runs, identity: commandIdentity, token: token)
+                    }
                     self.lifecycle.retainTailscaleStoreScope(server.exportTailscaleStoreRetirement(), identity: commandIdentity)
                     self.lifecycle.retainTailscaleDirectoryScope(server.exportTailscaleDirectoryRetirement(), identity: commandIdentity)
                 }
@@ -1117,7 +1121,7 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
         do {
             try server.activateTailscaleDirectoryDomain(pending.ownerNonce, expectedSourceIdentity: expectedSource)
             guard lifecycle.accepts(pending.token) else { throw tunnelError("Managed activation was superseded") }
-            let cohort = try startRuntimeOwnedService(server, config: config, token: pending.token, managedCold: true,
+            let cohort = try startRuntimeOwnedService(server, config: config, token: pending.token, captureStoreCohort: true,
                 measurementCapture: TunnelMeasurementCapture.decode(object["measurementCapture"] as? String))
             guard lifecycle.accepts(pending.token) else { throw tunnelError("Managed activation returned after timeout/Stop") }
             if let cohort, !lifecycle.retainManagedColdStoreCohort(cohort, identity: identity, token: pending.token) {
@@ -1166,7 +1170,7 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
     /// onto worker: Close on worker joins that same persistence callback.
     @discardableResult
     private func startRuntimeOwnedService(_ server: LibboxCommandServer, config: String, token: UInt64,
-                                          managedCold: Bool = false,
+                                          captureStoreCohort: Bool = false,
                                           measurementCapture: TunnelMeasurementCapture? = nil) throws -> String? {
         runtimeRestartOwner?.revoke()
         measurement = nil
@@ -1177,13 +1181,13 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
             let cohort: String?
             let options = LibboxOverrideOptions()
             let startSelector = NSSelectorFromString("startOrReloadServiceWithTailscaleStartup:options:handler:error:")
-            if managedCold && server.responds(to: startSelector) {
+            if captureStoreCohort && server.responds(to: startSelector) {
                 // The optional gomobile method returns an autoreleased NSString
                 // and takes an NSError out pointer (see the generated ObjC ABI).
                 // A present method is invoked once, even when it fails.
                 guard let method = class_getInstanceMethod(type(of: server), startSelector),
                       method_getNumberOfArguments(method) == 6 else {
-                    throw tunnelError("Managed cold start ABI differs")
+                    throw tunnelError("Original Store census ABI differs")
                 }
                 typealias Start = @convention(c) (AnyObject, Selector, NSString, AnyObject, AnyObject,
                     AutoreleasingUnsafeMutablePointer<NSError?>?) -> Unmanaged<NSString>?
@@ -1191,7 +1195,7 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
                 var error: NSError?
                 let document = start(server, startSelector, config as NSString, options, owner, &error)
                 if let error { throw error }
-                guard let document else { throw tunnelError("Managed cold start did not return its census") }
+                guard let document else { throw tunnelError("Original Store census is absent") }
                 cohort = document.takeUnretainedValue() as String
             } else {
                 try server.startOrReloadService(withRetryableRuntimePersistence: config, options: options, handler: owner)

@@ -412,6 +412,9 @@ func vpnLiveEvidence(profileIdentity: [String: Any]?, expectedIdentity: [String:
     if let cohort = report["managedColdStoreCohort"] {
         result["managedColdStoreCohort"] = cohort
     }
+    if let reloadRuns = report["reloadStoreRuns"] {
+        result["reloadStoreRuns"] = reloadRuns
+    }
     return result
 }
 

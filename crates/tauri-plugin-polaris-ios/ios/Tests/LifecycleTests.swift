@@ -5,6 +5,17 @@ import Foundation
 @main
 struct LifecycleTests {
     private final class NativeSettings: NSObject { let value: String; init(_ value: String) { self.value = value } }
+    private static func reloadStoreCohortCases() {
+        let document = """
+        {"contractVersion":"polaris-ts-startup-cohort-v1","censusComplete":true,
+         "parent":{"runNonce":"parent","configDigest":"reload"},
+         "initialChildren":[{"runNonce":"child","configDigest":"effective"}]}
+        """
+        let runs = TunnelReloadStoreRuns(generation: 2, document: document, inputDigest: "reload")
+        assert(runs?.parent.runNonce == "parent" && runs?.generation == 2)
+        assert(runs?.initialChildren.first?.runNonce == "child")
+        assert(TunnelReloadStoreRuns(generation: 2, document: document, inputDigest: "effective") == nil)
+    }
     private static func tailnetRouteSourceAuthorityCases() {
         let hostInstance = "1800000000000000010"
         let providerInstance = "1800000000000000020"
@@ -785,6 +796,7 @@ struct LifecycleTests {
         assert(!tlsCapabilityImageMatches("/app/Frameworks/Other.framework/Other", executable: executable))
 
         tailnetRouteSourceAuthorityCases()
+        reloadStoreCohortCases()
         try nativeTunTransactionCases()
         try suspendedNativeTunLeaseCases()
         try directoryRetirementCases()

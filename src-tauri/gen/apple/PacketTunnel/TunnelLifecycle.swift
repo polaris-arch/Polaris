@@ -88,6 +88,7 @@ struct TunnelReport: Encodable {
     let tailscaleStoreScope: String?
     let tailscaleDirectoryScope: String?
     let managedColdStoreCohort: String?
+    let reloadStoreRuns: [TunnelReloadStoreRuns]?
     let stopOriginalDirectoryScope: String?
     let uncertainSettingsGeneration: UInt64?
     // Neither a nil Go instance nor NE disconnected proves resource disposal.
@@ -99,6 +100,35 @@ struct TunnelReport: Encodable {
     func write(to url: URL) throws {
         try JSONEncoder().encode(self).write(to: url, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
         vpnPostStatusNotification()
+    }
+}
+
+/// The original CommandServer returns these roles from the exact Reload call.
+/// Keep only identities; the live and terminal exports supply each row's scope.
+struct TunnelReloadStoreRuns: Encodable {
+    struct Run: Codable {
+        let runNonce: String
+        let configDigest: String
+    }
+    private struct Cohort: Decodable {
+        let contractVersion: String
+        let censusComplete: Bool
+        let parent: Run
+        let initialChildren: [Run]
+    }
+
+    let generation: UInt64
+    let parent: Run
+    let initialChildren: [Run]
+
+    init?(generation: UInt64, document: String, inputDigest: String) {
+        guard document.utf8.count <= 256 * 1024,
+              let cohort = try? JSONDecoder().decode(Cohort.self, from: Data(document.utf8)),
+              cohort.contractVersion == "polaris-ts-startup-cohort-v1", cohort.censusComplete,
+              cohort.parent.configDigest == inputDigest else { return nil }
+        self.generation = generation
+        parent = cohort.parent
+        initialChildren = cohort.initialChildren
     }
 }
 
@@ -210,6 +240,7 @@ final class TunnelLifecycle {
     private var tailscaleStoreScope: String?
     private var tailscaleDirectoryScope: String?
     private var managedColdStoreCohort: (generation: UInt64, document: String)?
+    private var reloadStoreRuns: [TunnelReloadStoreRuns]?
     private var stopOriginalDirectoryScope: String?
     private var directoryTerminalRetained = false
     private typealias StopObserver = (nonce: String, callback: (TunnelObservation?) -> Void)
@@ -246,7 +277,7 @@ final class TunnelLifecycle {
             try publish(TunnelReport(identity: identity, generation: next, lifecycle: "starting",
                 runtimeStopped: false, providerWitness: witness, operationRequestID: identity.requestID,
                 stopSourceGeneration: nil, tailscaleStoreScope: nil, tailscaleDirectoryScope: nil,
-                managedColdStoreCohort: nil, stopOriginalDirectoryScope: nil, uncertainSettingsGeneration: nil,
+                managedColdStoreCohort: nil, reloadStoreRuns: nil, stopOriginalDirectoryScope: nil, uncertainSettingsGeneration: nil,
                 cleanupStages: nil, cleanupError: nil, lastError: nil))
         }
         generation = next
@@ -262,6 +293,7 @@ final class TunnelLifecycle {
         tailscaleStoreScope = nil
         tailscaleDirectoryScope = nil
         managedColdStoreCohort = nil
+        reloadStoreRuns = nil
         stopOriginalDirectoryScope = nil
         directoryTerminalRetained = false
         lastError = nil
@@ -324,6 +356,16 @@ final class TunnelLifecycle {
               (1...256 * 1024).contains(document.utf8.count) else { return false }
         managedColdStoreCohort = (token, document)
         return true
+    }
+
+    func retainReloadStoreRuns(_ runs: TunnelReloadStoreRuns?, identity: TunnelIdentity, token: UInt64) {
+        lock.lock(); defer { lock.unlock() }
+        guard generation == token, self.identity == identity, phase == "reloadAccepted",
+              !quarantined, !stopPending, runtimeAdmission != nil else { return }
+        // A supported export that could not be decoded must not look like
+        // an older Core that never supplied typed Reload evidence.
+        if reloadStoreRuns == nil { reloadStoreRuns = [] }
+        if let runs, runs.generation == token { reloadStoreRuns?.append(runs) }
     }
 
     /// The original worker owns this export. Terminal data is write-once for
@@ -483,6 +525,7 @@ final class TunnelLifecycle {
                             stopSourceGeneration: stopSourceGeneration, tailscaleStoreScope: tailscaleStoreScope,
                             tailscaleDirectoryScope: tailscaleDirectoryScope,
                             managedColdStoreCohort: managedColdStoreCohort?.generation == generation ? managedColdStoreCohort?.document : nil,
+                            reloadStoreRuns: reloadStoreRuns,
                             stopOriginalDirectoryScope: directoryTerminalRetained ? stopOriginalDirectoryScope : nil,
                             uncertainSettingsGeneration: uncertainSettingsGeneration,
                             cleanupStages: cleanupStages,

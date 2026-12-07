@@ -54,6 +54,7 @@ pub(super) struct WriterRunScope {
     pub(super) digest: String,
     pub(super) terminal: bool,
     pub(super) complete: bool,
+    pub(super) no_store: bool,
     pub(super) nodes: Vec<WriterNodeScope>,
 }
 
@@ -115,9 +116,10 @@ fn writer_census_index(runs: &[WriterRunScope]) -> Result<WriterIndex, String> {
 pub(super) fn verify_writer_census(
     original: &[WriterRunScope],
     retired: &[WriterRunScope],
-    digest: &str,
+    anchor: (&str, Option<&str>),
     main_scope: &[(String, String, String)],
     submitted_runtime_digests: &std::collections::BTreeSet<String>,
+    unobserved_submission: bool,
 ) -> Result<(), String> {
     let unknown = || "nativeRetirementUnknown".to_owned();
     let before = writer_census_index(original)?;
@@ -126,11 +128,13 @@ pub(super) fn verify_writer_census(
     if before.is_empty() || expected.len() != main_scope.len() {
         return Err(unknown());
     }
-    for (nonce, (run, _)) in &after {
+    for (nonce, (run, nodes)) in &after {
         if !run.complete
             || !run.terminal
             || run.nodes.iter().any(|node| !node.terminal)
-            || (!before.contains_key(nonce) && !submitted_runtime_digests.contains(&run.digest))
+            || (!before.contains_key(nonce)
+                && (!submitted_runtime_digests.contains(&run.digest)
+                    || (unobserved_submission && (!run.no_store || !nodes.is_subset(&expected)))))
         {
             return Err(unknown());
         }
@@ -145,14 +149,22 @@ pub(super) fn verify_writer_census(
         // Historical runs keep their own exact scope. A logical profile can
         // select P and later L without changing its digest; only the current
         // nonterminal original run anchors the currently reserved main scope.
-        if run.digest == digest && !run.terminal {
+        if !run.terminal
+            && anchor
+                .1
+                .map_or(run.digest == anchor.0, |nonce| run.nonce == nonce)
+        {
             current_candidates += 1;
             owns_current = nodes == &expected;
         }
     }
     // A hot Stop already matched the active union against the registry before
     // dispatch. Legacy Stop still needs the single original live anchor.
-    if submitted_runtime_digests.is_empty() && (!owns_current || current_candidates != 1) {
+    if (anchor.1.is_some() && current_candidates != 1)
+        || (anchor.1.is_none()
+            && submitted_runtime_digests.is_empty()
+            && (!owns_current || current_candidates != 1))
+    {
         return Err(unknown());
     }
     Ok(())
@@ -201,6 +213,7 @@ fn native_writer_scopes(
             digest: run.config_digest.clone(),
             terminal: terminal(run.terminal),
             complete: run.census_complete,
+            no_store: run.terminal == TailscaleWriterState::NoStoreConstruction,
             nodes: run
                 .nodes
                 .iter()
@@ -881,20 +894,18 @@ impl ProxyRuntime {
                         .ready
                         .as_ref()
                         .is_some_and(|ready| !hot && ready.matches_managed_cold_stop(&target));
-                    if target.cleanup_proof_eligible()
-                        && !initial_managed_scope
-                        && self
-                            .mesh
-                            .bind_tailscale_main_actual_scope(
-                                token,
-                                ts_gate,
-                                target.config_digest(),
-                                target.original_instances(),
-                                hot,
-                            )
-                            .is_err()
-                    {
-                        return Arc::new(target.without_cleanup_proof());
+                    if target.cleanup_proof_eligible() && !initial_managed_scope {
+                        match self.mesh.bind_tailscale_main_actual_scope(
+                            token,
+                            ts_gate,
+                            target.config_digest(),
+                            target.original_instances(),
+                            hot || target.reload_parent_nonce().is_some(),
+                        ) {
+                            Ok(false) => {}
+                            Ok(true) => return Arc::new(target.requiring_writer_proof()),
+                            Err(_) => return Arc::new(target.without_cleanup_proof()),
+                        }
                     }
                 }
                 Arc::new(target)
@@ -957,24 +968,35 @@ impl ProxyRuntime {
                         return Err("nativeRetirementUnknown".into());
                     }
                     let original = native_writer_scopes(observed.original_instances());
-                    let mut anchors = original
-                        .iter()
-                        .filter(|run| run.digest == owner.config_digest && !run.terminal);
-                    let current = anchors.next().ok_or("nativeRetirementUnknown")?;
-                    if anchors.next().is_some() {
-                        return Err("nativeRetirementUnknown".into());
-                    }
-                    let expected: Vec<_> = current
-                        .nodes
-                        .iter()
-                        .map(|node| (node.tag.clone(), node.directory.clone(), node.file.clone()))
-                        .collect();
+                    let parent = observed.reload_parent_nonce();
+                    let expected: Vec<_> = if parent.is_none() {
+                        let mut anchors = original
+                            .iter()
+                            .filter(|run| run.digest == owner.config_digest && !run.terminal);
+                        let current = anchors.next().ok_or("nativeRetirementUnknown")?;
+                        if anchors.next().is_some() {
+                            return Err("nativeRetirementUnknown".into());
+                        }
+                        current
+                            .nodes
+                            .iter()
+                            .map(|node| {
+                                (node.tag.clone(), node.directory.clone(), node.file.clone())
+                            })
+                            .collect()
+                    } else {
+                        // There is no local registry on a cold host. Native
+                        // parent custody plus the full before/after census is
+                        // the only authority, including physical children.
+                        Vec::new()
+                    };
                     verify_writer_census(
                         &original,
                         &native_writer_scopes(receipt.instances()),
-                        &owner.config_digest,
+                        (&owner.config_digest, parent),
                         &expected,
                         &runtime_digests,
+                        false,
                     )?;
                 }
                 super::IosMainOrigin::LocalStart(start) => {
@@ -1001,12 +1023,23 @@ impl ProxyRuntime {
                                 {
                                     cold.verify_managed_cold_retirement(ready, receipt)?;
                                 } else {
+                                    let originals = ready.original_instances();
+                                    let parent = ready.reload_parent_nonce();
+                                    let unresolved = hot
+                                        && self.mesh.bind_tailscale_main_actual_scope(
+                                            token,
+                                            ts_gate,
+                                            ready.config_digest(),
+                                            originals,
+                                            true,
+                                        )?;
                                     verify_writer_census(
-                                        &native_writer_scopes(ready.original_instances()),
+                                        &native_writer_scopes(originals),
                                         &retired,
-                                        &owner.config_digest,
+                                        (&owner.config_digest, parent),
                                         &expected,
                                         &runtime_digests,
+                                        unresolved,
                                     )?;
                                 }
                             } else {

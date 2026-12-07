@@ -3590,6 +3590,7 @@ fn writer_retirement_requires_every_original_run_and_node() {
             digest: "1".repeat(64),
             terminal: false,
             complete: false,
+            no_store: false,
             nodes: vec![node("target"), node("other")],
         },
         WriterRunScope {
@@ -3597,6 +3598,7 @@ fn writer_retirement_requires_every_original_run_and_node() {
             digest: "2".repeat(64),
             terminal: true,
             complete: true,
+            no_store: false,
             nodes: vec![node("retained")],
         },
     ];
@@ -3613,7 +3615,17 @@ fn writer_retirement_requires_every_original_run_and_node() {
             node.terminal = true;
         }
     }
-    assert!(verify_writer_census(&original, &retired, &"1".repeat(64), &expected, &Default::default()).is_ok());
+    assert!(
+        verify_writer_census(
+            &original,
+            &retired,
+            (&"1".repeat(64), None),
+            &expected,
+            &Default::default(),
+            false
+        )
+        .is_ok()
+    );
     for mutation in 0..9 {
         let mut bad = retired.clone();
         match mutation {
@@ -3646,13 +3658,51 @@ fn writer_retirement_requires_every_original_run_and_node() {
             }
         }
         assert!(
-            verify_writer_census(&original, &bad, &"1".repeat(64), &expected, &Default::default()).is_err(),
+            verify_writer_census(
+                &original,
+                &bad,
+                (&"1".repeat(64), None),
+                &expected,
+                &Default::default(),
+                false
+            )
+            .is_err(),
             "mutation {mutation}"
         );
     }
-    assert!(verify_writer_census(&[], &[], &"1".repeat(64), &expected, &Default::default()).is_err());
-    assert!(verify_writer_census(&original, &retired, &"9".repeat(64), &expected, &Default::default()).is_err());
-    assert!(verify_writer_census(&original, &retired, &"1".repeat(64), &expected[..1], &Default::default()).is_err());
+    assert!(
+        verify_writer_census(
+            &[],
+            &[],
+            (&"1".repeat(64), None),
+            &expected,
+            &Default::default(),
+            false
+        )
+        .is_err()
+    );
+    assert!(
+        verify_writer_census(
+            &original,
+            &retired,
+            (&"9".repeat(64), None),
+            &expected,
+            &Default::default(),
+            false
+        )
+        .is_err()
+    );
+    assert!(
+        verify_writer_census(
+            &original,
+            &retired,
+            (&"1".repeat(64), None),
+            &expected[..1],
+            &Default::default(),
+            false
+        )
+        .is_err()
+    );
 }
 
 #[test]

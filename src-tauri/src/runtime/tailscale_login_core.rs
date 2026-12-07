@@ -3748,7 +3748,7 @@ impl LoginCoreRegistry {
         digest: &str,
         runs: &[tauri_plugin_polaris_ios::TailscaleStoreRetirementInstance],
         hot: bool,
-    ) -> Result<(), String> {
+    ) -> Result<bool, String> {
         use tauri_plugin_polaris_ios::TailscaleWriterState;
         if hot {
             let nodes: Vec<_> = runs
@@ -3781,6 +3781,7 @@ impl LoginCoreRegistry {
         scope: &tauri_plugin_polaris_ios::ManagedColdStoreScope,
     ) -> Result<(), String> {
         self.bind_main_actual_nodes(token, gate, root, scope.nodes(), false)
+            .map(|_| ())
     }
 
     #[cfg(target_os = "ios")]
@@ -3791,7 +3792,7 @@ impl LoginCoreRegistry {
         root: &Path,
         nodes: &[tauri_plugin_polaris_ios::TailscaleStoreRetirementNode],
         hot: bool,
-    ) -> Result<(), String> {
+    ) -> Result<bool, String> {
         if !self.valid_main_gate(gate) || !Arc::ptr_eq(&token.registry, &self.identity) {
             return Err("nativeRetirementUnknown".into());
         }
@@ -3805,6 +3806,7 @@ impl LoginCoreRegistry {
             .filter(|claim| claim.token.same(token))
             .ok_or("nativeRetirementUnknown")?;
         let mut matched = 0;
+        let mut unobserved_submission = false;
         let mut actual = HashMap::new();
         for (id, entry) in &claim.entries {
             if (!hot && entry.source != ClaimSource::Startup)
@@ -3820,6 +3822,19 @@ impl LoginCoreRegistry {
             let matches: Vec<_> = nodes.iter().filter(|node| node.tag == tag).collect();
             // A removal may have drained between the last poll and this observation.
             if hot && matches.is_empty() && matches!(entry.state, ClaimState::Retiring { .. }) {
+                continue;
+            }
+            if hot
+                && matches.is_empty()
+                && entry.source == ClaimSource::Runtime
+                && matches!(
+                    entry.state,
+                    ClaimState::Reserved { armed: true, .. } | ClaimState::Unconfirmed { .. }
+                )
+            {
+                // A sent Apply with an unknown outcome may never construct a
+                // writer. Keep its claim until the exact Stop's whole census.
+                unobserved_submission = true;
                 continue;
             }
             let [node] = matches.as_slice() else {
@@ -3853,7 +3868,7 @@ impl LoginCoreRegistry {
                 entry.directory = directory;
             }
         }
-        Ok(())
+        Ok(unobserved_submission)
     }
 
     /// Registry-local compare-and-remove only. This does not prove that an OS,

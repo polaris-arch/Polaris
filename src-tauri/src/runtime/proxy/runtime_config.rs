@@ -435,6 +435,42 @@ fn tailscale_node_id(endpoint: &polaris_config_engine::singbox::Endpoint) -> Opt
         .map(str::to_owned)
 }
 
+#[cfg(any(target_os = "ios", test))]
+fn ios_tailscale_endpoint_manageable(
+    root: &std::path::Path,
+    endpoint: &polaris_config_engine::singbox::Endpoint,
+) -> bool {
+    use std::path::{Component, Path, PathBuf};
+    let Some((id, (state, taildrop))) = tailscale_node_id(endpoint).zip(
+        endpoint
+            .state_directory
+            .as_deref()
+            .zip(endpoint.taildrop_directory.as_deref()),
+    ) else {
+        return false;
+    };
+    let Ok(logical) = polaris_mesh::tailscale_state::tailscale_state_dir(root, &id) else {
+        return false;
+    };
+    if taildrop.contains('\0') {
+        return false;
+    }
+    let taildrop = Path::new(taildrop);
+    let Ok(relative) = taildrop.strip_prefix(&logical) else {
+        return false;
+    };
+    endpoint.ssh_server != Some(true)
+        && logical.as_os_str() == state
+        && !relative.as_os_str().is_empty()
+        && relative
+            .components()
+            .all(|part| matches!(part, Component::Normal(_)))
+        && logical
+            .join(relative.components().collect::<PathBuf>())
+            .as_os_str()
+            == taildrop.as_os_str()
+}
+
 /// Desktop direct and helper births own every Tailscale writer of their
 /// process. Windows additionally needs the running Core's directory capability.
 const DESKTOP_TAILSCALE_HOT: bool = cfg!(any(target_os = "linux", target_os = "macos", windows));
@@ -501,14 +537,6 @@ impl ProxyRuntime {
         }
         #[cfg(not(any(windows, target_os = "ios")))]
         let _ = capabilities;
-        #[cfg(target_os = "ios")]
-        if !capabilities
-            .tailscale_hot_features
-            .iter()
-            .any(|feature| feature == "ts-plan-digest-all-v1")
-        {
-            return Ok(None);
-        }
         #[cfg(windows)]
         if accepted.polaris_windows_directory.is_none()
             || !capabilities
@@ -531,6 +559,41 @@ impl ProxyRuntime {
         if added.is_empty() && removed.is_empty() {
             return Ok(None);
         }
+        #[cfg(target_os = "ios")]
+        let token = {
+            let slot = self
+                .ios_ready_session
+                .read()
+                .map_err(|_| TailscaleAdmission::Decline(Box::new(tailscale_claim_unknown())))?;
+            let local = slot.as_ref().and_then(|owner| {
+                owner.runtime_ready(generation)?;
+                Some(owner.runtime_birth.clone())
+            });
+            if local.is_some()
+                && added
+                    .iter()
+                    .any(|ep| !ios_tailscale_endpoint_manageable(self.config.dir(), ep))
+            {
+                return Err(TailscaleAdmission::Decline(Box::new(
+                    RuntimeApplyResult::rejected(
+                        "tailscaleEndpointNotManageable",
+                        "endpoints.tailscale.state_directory",
+                    ),
+                )));
+            }
+            if !capabilities
+                .tailscale_hot_features
+                .iter()
+                .any(|feature| feature == "ts-plan-digest-all-v1")
+            {
+                // Older Core can accept removals too. A connected edit must
+                // not bypass the registry's retirement and later Stop proof.
+                return Err(TailscaleAdmission::Restart(RESTART));
+            }
+            local.flatten().ok_or_else(|| {
+                TailscaleAdmission::Decline(Box::new(RuntimeApplyResult::status("rejected")))
+            })?
+        };
         // System interfaces wait for K5/A9. An in-place change would reopen
         // the directory its own retiring instance still writes.
         let mut ids = Vec::with_capacity(added.len() + removed.len());
@@ -572,19 +635,6 @@ impl ProxyRuntime {
                 tailscale_claim_unknown(),
             )));
         }
-        #[cfg(target_os = "ios")]
-        let token = self
-            .ios_ready_session
-            .read()
-            .ok()
-            .and_then(|slot| {
-                let owner = slot.as_ref()?;
-                owner.runtime_ready(generation)?;
-                owner.runtime_birth.clone()
-            })
-            .ok_or_else(|| {
-                TailscaleAdmission::Decline(Box::new(RuntimeApplyResult::status("rejected")))
-            })?;
         let Ok(values) = added
             .iter()
             .map(serde_json::to_value)

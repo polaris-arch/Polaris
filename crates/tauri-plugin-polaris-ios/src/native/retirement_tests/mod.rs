@@ -215,6 +215,8 @@ fn witnessed_failed_stop_can_start_without_receiving_a_successful_stop() {
         config_digest: observed.config_digest.clone(),
         extension_generation: observed.extension_generation,
         original_instances: observed.original_instances.clone(),
+        reload_parent_nonce: None,
+        require_writer_proof: false,
     };
     assert!(observed.can_yield_to_failed_stop_successor(&target, failed.snapshot()));
     assert!(!observed.confirms_ordinary_stop(failed.snapshot()));

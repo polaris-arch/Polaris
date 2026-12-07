@@ -6736,6 +6736,32 @@ fn tailscale_scope_diff_names_added_and_removed_nodes() {
 }
 
 #[test]
+fn ios_managed_tailscale_add_requires_logical_scope_and_no_ssh() {
+    use std::path::Path;
+    let root = if cfg!(windows) {
+        Path::new(r"C:\config")
+    } else {
+        Path::new("/config")
+    };
+    let logical = root.join("tailscale").join("test");
+    let mut endpoint = polaris_config_engine::singbox::Endpoint {
+        state_directory: Some(logical.to_string_lossy().into_owned()),
+        taildrop_directory: Some(logical.join("received").to_string_lossy().into_owned()),
+        ..Default::default()
+    };
+    assert!(ios_tailscale_endpoint_manageable(root, &endpoint));
+    endpoint.ssh_server = Some(true);
+    assert!(!ios_tailscale_endpoint_manageable(root, &endpoint));
+    endpoint.ssh_server = None;
+    endpoint.taildrop_directory = Some(root.join("received").to_string_lossy().into_owned());
+    assert!(!ios_tailscale_endpoint_manageable(root, &endpoint));
+    let outside = root.join("tailscale-g4-v1").join("test");
+    endpoint.state_directory = Some(outside.to_string_lossy().into_owned());
+    endpoint.taildrop_directory = Some(outside.join("received").to_string_lossy().into_owned());
+    assert!(!ios_tailscale_endpoint_manageable(root, &endpoint));
+}
+
+#[test]
 fn deferred_result_names_each_waited_node_with_a_stable_code() {
     let ids = ["a".to_owned(), "b".to_owned()];
     let result = tailscale_deferred(BusyReason::RetirementPending, &ids);

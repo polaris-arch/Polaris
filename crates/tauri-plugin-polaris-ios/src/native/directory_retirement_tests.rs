@@ -257,6 +257,8 @@ fn managed_cold_stop_requires_terminal_proof_for_every_original_birth() {
         config_digest: ready.config_digest.clone(),
         extension_generation: ready.extension_generation,
         original_instances: ready.original_instances.clone(),
+        reload_parent_nonce: None,
+        require_writer_proof: false,
     };
     let mut export = live["tailscaleStoreScope"].clone();
     for instance in export["instances"].as_array_mut().unwrap() {
@@ -432,6 +434,14 @@ fn reload_rejects_wrong_owner_generation_and_lost_original_auth_scope() {
         .as_array_mut()
         .unwrap()
         .push(live_auth(2, 3)["tailscaleStoreScope"]["instances"][2].clone());
+    let unproven: TunnelStatus = serde_json::from_value(hot.clone()).unwrap();
+    assert!(ready.from_reload_observation(&unproven).is_err());
+    let parent = &mut hot["tailscaleStoreScope"]["instances"][2];
+    parent["configDigest"] = json!("c".repeat(64));
+    let parent = parent.clone();
+    hot["reloadStoreRuns"] = json!([{"generation":2,
+        "parent":{"runNonce":parent["runNonce"],"configDigest":parent["configDigest"]},
+        "initialChildren":[]}]);
     let reloaded: TunnelStatus = serde_json::from_value(hot).unwrap();
     assert_eq!(
         ready
@@ -441,6 +451,45 @@ fn reload_rejects_wrong_owner_generation_and_lost_original_auth_scope() {
             .len(),
         3
     );
+    let cold = ObservedSessionReceipt::from_live(&reloaded).unwrap();
+    let refined = refine_stop_scope(
+        cold.session_id(),
+        cold.request_id(),
+        cold.config_digest(),
+        cold.extension_generation(),
+        cold.original_instances(),
+        &BTreeSet::new(),
+        "fresh",
+        Some(("fresh", &reloaded)),
+    )
+    .unwrap();
+    assert_eq!(
+        refined.reload_parent_nonce.as_deref(),
+        parent["runNonce"].as_str()
+    );
+}
+
+#[test]
+fn observed_refresh_accepts_existing_terminal_but_keeps_the_original_scope() {
+    let start: TunnelStatus = serde_json::from_value(live_auth(1, 2)).unwrap();
+    let observed = ObservedSessionReceipt::from_live(&start).unwrap();
+    let mut latest = live_auth(1, 2);
+    let drained = &mut latest["tailscaleStoreScope"]["instances"][0];
+    drained["terminal"] = json!("SealedDrained");
+    drained["censusComplete"] = json!(true);
+    drained["nodes"][0]["writerState"] = json!("SealedDrained");
+    let snapshot: TunnelStatus = serde_json::from_value(latest.clone()).unwrap();
+    let observed = observed.from_reload_observation(&snapshot).unwrap();
+    assert_eq!(
+        observed.original_instances()[0].terminal,
+        TailscaleWriterState::SealedDrained
+    );
+    assert!(observed.from_reload_observation(&start).is_err());
+    latest["tailscaleStoreScope"]["instances"][0]["nodes"][0]["tag"] = json!("different");
+    let changed = serde_json::from_value(latest).unwrap();
+    assert!(observed.from_reload_observation(&changed).is_err());
+    let new_unknown = serde_json::from_value(live_auth(1, 3)).unwrap();
+    assert!(observed.from_reload_observation(&new_unknown).is_err());
 }
 
 #[test]
@@ -519,6 +568,8 @@ fn stop_only_downgrade_is_shared_and_never_revives_ready() {
         config_digest: "a".repeat(64),
         extension_generation: 1,
         original_instances: vec![],
+        reload_parent_nonce: None,
+        require_writer_proof: false,
     };
     let retained = target.clone();
     let ordinary = target.without_cleanup_proof();

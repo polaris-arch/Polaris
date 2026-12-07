@@ -1163,7 +1163,7 @@ impl MeshRuntime {
         digest: &str,
         runs: &[tauri_plugin_polaris_ios::TailscaleStoreRetirementInstance],
         hot: bool,
-    ) -> Result<(), String> {
+    ) -> Result<bool, String> {
         self.login_registry
             .bind_main_actual_scope(token, gate, &self.config_dir, digest, runs, hot)
     }
@@ -1190,6 +1190,7 @@ impl MeshRuntime {
             ready.original_instances(),
             false,
         )
+        .map(|_| ())
     }
 
     #[cfg(test)]

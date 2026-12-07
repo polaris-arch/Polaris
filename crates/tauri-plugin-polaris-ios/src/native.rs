@@ -144,6 +144,7 @@ pub struct TunnelStatus {
     pub system_disconnect_error: Option<String>,
     pub tailscale_store_scope: Option<TailscaleStoreExport>,
     managed_cold_store_cohort: Option<String>,
+    reload_store_runs: Option<Vec<NativeReloadStoreRuns>>,
     tailscale_store_retirement: Option<NativeScopedRetirement>,
     tailscale_directory_retirement: Option<NativeDirectoryRetirement>,
 }
@@ -476,6 +477,70 @@ struct NativeTailscaleStartupCohort {
     initial_children: Vec<TailscaleStoreRetirementInstance>,
 }
 
+#[derive(Clone, Debug, serde::Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct NativeReloadStoreRuns {
+    generation: u64,
+    parent: NativeStoreRunIdentity,
+    initial_children: Vec<NativeStoreRunIdentity>,
+}
+
+#[derive(Clone, Debug, serde::Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct NativeStoreRunIdentity {
+    run_nonce: String,
+    config_digest: String,
+}
+
+impl TunnelStatus {
+    fn reload_store_runs(
+        &self,
+        generation: u64,
+        current: &[TailscaleStoreRetirementInstance],
+    ) -> Result<BTreeMap<&str, u64>, String> {
+        let mut births = BTreeMap::new();
+        let Some(reloads) = self.reload_store_runs.as_deref() else {
+            return Ok(births);
+        };
+        let mismatch = || "ReadyUnknown: Native reload parent or child census differs".to_owned();
+        if reloads
+            .last()
+            .is_none_or(|reload| reload.generation != generation)
+        {
+            return Err(mismatch());
+        }
+        let mut last = None::<u64>;
+        for reload in reloads {
+            if reload.generation == 0
+                || last.is_some_and(|last| last.checked_add(1) != Some(reload.generation))
+            {
+                return Err(mismatch());
+            }
+            for birth in std::iter::once(&reload.parent).chain(&reload.initial_children) {
+                let row = current
+                    .iter()
+                    .find(|row| row.run_nonce == birth.run_nonce)
+                    .ok_or_else(mismatch)?;
+                if row.config_digest != birth.config_digest
+                    || births
+                        .insert(birth.run_nonce.as_str(), reload.generation)
+                        .is_some()
+                {
+                    return Err(mismatch());
+                }
+                if birth.run_nonce == reload.parent.run_nonce
+                    && (row.terminal == TailscaleWriterState::Unknown)
+                        != (reload.generation == generation)
+                {
+                    return Err(mismatch());
+                }
+            }
+            last = Some(reload.generation);
+        }
+        Ok(births)
+    }
+}
+
 /// Initial scopes attested by the original managed CommandServer's Start call.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ManagedColdStoreScope(Vec<TailscaleStoreRetirementNode>);
@@ -547,6 +612,12 @@ impl ManagedColdStoreScope {
     }
 }
 
+struct ValidatedLiveScope {
+    generation: u64,
+    instances: Vec<TailscaleStoreRetirementInstance>,
+    reload_parent_nonce: Option<String>,
+}
+
 // Shared validation does not construct either kind of native custody.
 fn validate_reload_scope(
     session_id: &str,
@@ -556,7 +627,7 @@ fn validate_reload_scope(
     original_instances: &[TailscaleStoreRetirementInstance],
     submitted_runtime_digests: &BTreeSet<String>,
     snapshot: &TunnelStatus,
-) -> Result<(u64, Vec<TailscaleStoreRetirementInstance>), String> {
+) -> Result<ValidatedLiveScope, String> {
     snapshot.require_ready()?;
     let mismatch =
         || "ReadyUnknown: Reload changed the original native owner or run census".to_owned();
@@ -576,12 +647,7 @@ fn validate_reload_scope(
         .ok_or_else(mismatch)?;
     scope.validate_history(config_digest, false)?;
     let current = scope.instances();
-    if advance == 0 && submitted_runtime_digests.is_empty() {
-        if current != original_instances {
-            return Err(mismatch());
-        }
-        return Ok((generation, current.to_vec()));
-    }
+    let births = snapshot.reload_store_runs(generation, current)?;
     let originals: BTreeSet<_> = original_instances
         .iter()
         .map(|run| run.run_nonce.as_str())
@@ -597,24 +663,61 @@ fn validate_reload_scope(
         if run.config_digest != original.config_digest || run.nodes.len() != original.nodes.len() {
             return Err(mismatch());
         }
-        // Mutable terminal/file revisions are not readiness custody. Compare
-        // the immutable scope metadata; actual Stop still validates retirement.
+        if births
+            .get(run.run_nonce.as_str())
+            .is_some_and(|born| *born > extension_generation)
+            || (original.census_complete && !run.census_complete)
+            || (original.terminal != TailscaleWriterState::Unknown
+                && original.terminal != run.terminal)
+            || (run.terminal != TailscaleWriterState::Unknown && !run.census_complete)
+        {
+            return Err(mismatch());
+        }
+        if run.terminal != TailscaleWriterState::Unknown {
+            let sealed = run
+                .nodes
+                .iter()
+                .any(|node| node.writer_state == TailscaleWriterState::SealedDrained);
+            if sealed != (run.terminal == TailscaleWriterState::SealedDrained) {
+                return Err(mismatch());
+            }
+        }
+        // The observed row may advance to a terminal or update file facts,
+        // but its original nonce, digest, and physical scope remain bound.
         if !original.nodes.iter().all(|before| {
             run.nodes.iter().any(|after| {
                 before.tag == after.tag
                     && before.state_directory == after.state_directory
                     && before.state_file == after.state_file
+                    && (before.writer_state == TailscaleWriterState::Unknown
+                        || before.writer_state == after.writer_state)
+                    && (run.terminal == TailscaleWriterState::Unknown
+                        || after.writer_state != TailscaleWriterState::Unknown)
             })
         }) {
             return Err(mismatch());
         }
     }
-    let mut start_runs = 0;
+    let reloads = snapshot.reload_store_runs.as_deref().unwrap_or_default();
+    let mut start_runs = reloads
+        .iter()
+        .filter(|reload| reload.generation > extension_generation)
+        .count() as u64;
     for run in current
         .iter()
         .filter(|run| !originals.contains(run.run_nonce.as_str()))
     {
-        if run.config_digest == config_digest && advance != 0 {
+        if let Some(born) = births.get(run.run_nonce.as_str()) {
+            if *born <= extension_generation {
+                return Err(mismatch());
+            }
+        } else if reloads.is_empty()
+            && submitted_runtime_digests.is_empty()
+            && advance != 0
+            && run.config_digest == config_digest
+        {
+            // Older providers lack typed reload evidence, and could only be
+            // matched against the original config in a session with no Plans.
             start_runs += 1;
         } else if !submitted_runtime_digests.contains(&run.config_digest) {
             return Err(mismatch());
@@ -623,7 +726,11 @@ fn validate_reload_scope(
     if start_runs != advance {
         return Err(mismatch());
     }
-    Ok((generation, current.to_vec()))
+    Ok(ValidatedLiveScope {
+        generation,
+        instances: current.to_vec(),
+        reload_parent_nonce: reloads.last().map(|reload| reload.parent.run_nonce.clone()),
+    })
 }
 
 impl ReadySessionReceipt {
@@ -695,7 +802,11 @@ impl ReadySessionReceipt {
         let digests = self.submitted_runtime_digests
             .lock()
             .map_err(|_| "ReadyUnknown: iOS runtime plan custody is unavailable")?;
-        let (generation, instances) = validate_reload_scope(
+        let ValidatedLiveScope {
+            generation,
+            instances,
+            ..
+        } = validate_reload_scope(
             &self.session_id,
             &self.request_id,
             &self.config_digest,
@@ -849,6 +960,10 @@ impl ObservedSessionReceipt {
             .as_ref()
             .ok_or("ReadyUnknown: Current original Go scope is absent")?;
         scope.validate_history(snapshot.config_digest.as_deref().unwrap_or(""), false)?;
+        let generation = snapshot
+            .extension_generation
+            .ok_or("ReadyUnknown: Missing current generation")?;
+        snapshot.reload_store_runs(generation, scope.instances())?;
         Ok(Self {
             session_id: snapshot
                 .session_id
@@ -862,14 +977,16 @@ impl ObservedSessionReceipt {
                 .config_digest
                 .clone()
                 .ok_or("ReadyUnknown: Missing current config")?,
-            extension_generation: snapshot
-                .extension_generation
-                .ok_or("ReadyUnknown: Missing current generation")?,
+            extension_generation: generation,
             original_instances: scope.instances().to_vec(),
         })
     }
     fn from_reload_observation(&self, snapshot: &TunnelStatus) -> Result<Self, String> {
-        let (generation, instances) = validate_reload_scope(
+        let ValidatedLiveScope {
+            generation,
+            instances,
+            ..
+        } = validate_reload_scope(
             &self.session_id,
             &self.request_id,
             &self.config_digest,
@@ -1820,6 +1937,8 @@ pub struct StopSessionTarget {
     config_digest: String,
     extension_generation: u64,
     original_instances: Vec<TailscaleStoreRetirementInstance>,
+    reload_parent_nonce: Option<String>,
+    require_writer_proof: bool,
 }
 impl StopSessionTarget {
     pub fn cleanup_proof_eligible(&self) -> bool {
@@ -1846,17 +1965,25 @@ impl StopSessionTarget {
     pub fn original_instances(&self) -> &[TailscaleStoreRetirementInstance] {
         &self.original_instances
     }
+    pub fn reload_parent_nonce(&self) -> Option<&str> {
+        self.reload_parent_nonce.as_deref()
+    }
+    pub fn requiring_writer_proof(mut self) -> Self {
+        self.require_writer_proof = true;
+        self
+    }
 
     /// A clean, original ordinary Stop does not need a writer retirement receipt.
     pub fn confirms_ordinary_stop(&self, snapshot: &TunnelStatus) -> bool {
-        confirms_ordinary_stop(
-            snapshot,
-            self.session_id(),
-            self.request_id(),
-            self.config_digest(),
-            self.extension_generation(),
-            self.original_instances(),
-        )
+        !self.require_writer_proof
+            && confirms_ordinary_stop(
+                snapshot,
+                self.session_id(),
+                self.request_id(),
+                self.config_digest(),
+                self.extension_generation(),
+                self.original_instances(),
+            )
     }
 }
 
@@ -1869,7 +1996,7 @@ fn refine_stop_scope(
     submitted_runtime_digests: &BTreeSet<String>,
     nonce: &str,
     observed: Option<(&str, &TunnelStatus)>,
-) -> Option<(u64, Vec<TailscaleStoreRetirementInstance>)> {
+) -> Option<ValidatedLiveScope> {
     let (returned_nonce, snapshot) = observed?;
     if returned_nonce != nonce {
         return None;
@@ -1947,8 +2074,15 @@ async fn prepare_stop_target(
             .map(|value| (value.observation_nonce.as_str(), &value.snapshot)),
     );
     let eligible = refined.is_some();
-    let (generation, instances) =
-        refined.unwrap_or_else(|| (extension_generation, original_instances.to_vec()));
+    let ValidatedLiveScope {
+        generation,
+        instances,
+        reload_parent_nonce,
+    } = refined.unwrap_or_else(|| ValidatedLiveScope {
+        generation: extension_generation,
+        instances: original_instances.to_vec(),
+        reload_parent_nonce: None,
+    });
     Ok(StopSessionTarget {
         host_generation: Arc::new(std::sync::atomic::AtomicU64::new(host_generation)),
         cleanup_proof_eligible: Arc::new(std::sync::atomic::AtomicBool::new(eligible)),
@@ -1957,6 +2091,8 @@ async fn prepare_stop_target(
         config_digest: config_digest.to_owned(),
         extension_generation: generation,
         original_instances: instances,
+        reload_parent_nonce,
+        require_writer_proof: false,
     })
 }
 
@@ -1996,8 +2132,9 @@ pub async fn stop_target(target: &StopSessionTarget) -> Result<StoppedSessionRec
         .cleanup_proof_eligible
         .swap(false, std::sync::atomic::Ordering::SeqCst);
     expected["stopOnly"] = serde_json::json!(!eligible);
-    expected["ordinaryStop"] =
-        serde_json::json!(has_no_writer_history(target.original_instances()));
+    expected["ordinaryStop"] = serde_json::json!(
+        !target.require_writer_proof && has_no_writer_history(target.original_instances())
+    );
     if eligible {
         expected["expectedExtensionGeneration"] = serde_json::json!(target.extension_generation);
     }
