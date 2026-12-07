@@ -26,6 +26,7 @@ import { FloatingActions } from '@/shared/FloatingActions';
  */
 
 import { resetBuiltinRuleResources } from '@/domain/builtin-rule-repair';
+import { builtinRuleRepairErrorText } from '@/domain/action-error-text';
 import { configWriteFeedback } from '@/store/config-write-feedback';
 import { Fragment, useEffect, useMemo, useState, useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -303,7 +304,7 @@ export function ResourcesScreen() {
           else if (canAnnounce()) toast.success(t('resources.resetBuiltinDone'));
         } catch (err) {
           console.error('[ResourcesScreen] resetBuiltin failed:', err);
-          toast.error(t('resources.resetBuiltinFailed'));
+          toast.error(builtinRuleRepairErrorText(err, t));
         } finally {
           void reload();
         }

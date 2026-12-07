@@ -2666,6 +2666,7 @@
     "repairBuiltinTitle": "修复内置规则资源",
     "repairBuiltinMessage": "部分内置资源缺失或损坏，相关分流规则暂不可用。可从应用随附的副本重置，也可以稍后到「资源」页重试。",
     "repairBuiltinUnconfirmed": "尚未确认内置资源已恢复，可在「资源」页重试",
+    "repairBuiltinSystemVpnActive": "当前 VPN 连接中，无法确认修复。请断开 VPN 后重试",
     "resetBuiltin": "重置内置资源",
     "resetBuiltinConfirm": "重置内置资源？",
     "resetBuiltinDone": "内置资源已重置",

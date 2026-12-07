@@ -1,6 +1,7 @@
 /** 用户动作错误的稳定 code → 当前语种文案。诊断永远不直接渲染。 */
 import type { BackupErrorCode, HelperActionErrorCode } from '@/ipc/api-client';
 import type { PendingApplyResult } from '@/contracts/types';
+import { IpcError } from '@/ipc/ipc-client';
 import { INVALID_NODE_REASON_KEY } from './invalid-node-reason';
 
 type Translate = (key: string) => string;
@@ -68,6 +69,13 @@ export function serverSwitchErrorText(
 export function configSaveErrorText(error: unknown, t: Translate): string {
   const code = typeof error === 'object' && error !== null && 'code' in error ? error.code : undefined;
   return t(code === 'DNS_DEPENDENCY_INVALID' ? 'errors.dnsDependencyInvalid' : 'common.saveFailed');
+}
+
+export function builtinRuleRepairErrorText(error: unknown, t: Translate): string {
+  if (error instanceof IpcError && error.code === 'BUILTIN_RULE_REPAIR_SYSTEM_VPN_ACTIVE') {
+    return t('resources.repairBuiltinSystemVpnActive');
+  }
+  return t('resources.resetBuiltinFailed');
 }
 
 export function runtimeApplyRejectionReasonKey(reasons?: PendingApplyResult['reasons']): string | undefined {

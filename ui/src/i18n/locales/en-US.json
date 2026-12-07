@@ -2666,6 +2666,7 @@
     "repairBuiltinTitle": "Repair built-in rule resources",
     "repairBuiltinMessage": "Some built-in resources are missing or damaged, so the rules that depend on them are unavailable. Reset the resources from the app’s bundled copies, or try again later on the Resources page.",
     "repairBuiltinUnconfirmed": "Restoration is unconfirmed. Try again on the Resources page",
+    "repairBuiltinSystemVpnActive": "Repair can’t be verified while the VPN is connected. Disconnect the VPN and try again",
     "resetBuiltin": "Reset Built-in Resources",
     "resetBuiltinConfirm": "Reset built-in resources?",
     "resetBuiltinDone": "Built-in resources reset",

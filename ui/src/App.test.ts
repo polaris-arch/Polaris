@@ -140,8 +140,12 @@ describe('handleProxyErrorEvent（代理错误分腿）', () => {
     off();
   });
 
-  it('waits for confirmed built-in tags and allows another explicit repair after failure', async () => {
+  it.each([
+    [undefined, 'resources.resetBuiltinFailed'],
+    ['BUILTIN_RULE_REPAIR_SYSTEM_VPN_ACTIVE', 'resources.repairBuiltinSystemVpnActive'],
+  ])('waits for confirmed built-in tags and allows retry after failure with code %s', async (code, message) => {
     const { api } = await import('./ipc');
+    const { IpcError } = await import('./ipc/ipc-client');
     const { attachBuiltinRuleRepair, observeBuiltinRuleRepair, rearmBuiltinRuleRepair } = await import('./domain/builtin-rule-repair');
     let open = true;
     const show = vi.fn((_prompt: { onConfirm: () => Promise<void> }) => () => open);
@@ -152,12 +156,12 @@ describe('handleProxyErrorEvent（代理错误分腿）', () => {
     expect(show).not.toHaveBeenCalled();
     const tags = ['geoip-cn'];
     const reset = vi.spyOn(api.ruleResources, 'resetBuiltin')
-      .mockRejectedValueOnce(new Error('private diagnostics'))
+      .mockRejectedValueOnce(new IpcError('rule_resources_reset_builtin', 'private diagnostics', code))
       .mockResolvedValueOnce({ ok: true, repairedTags: tags });
     vi.spyOn(api.proxy, 'getStatus').mockResolvedValue({ running: false, builtinRuleTags: [] });
     observeBuiltinRuleRepair({ builtinRuleTags: tags });
     await show.mock.calls[0][0].onConfirm();
-    expect(toastErrorMock).toHaveBeenCalledExactlyOnceWith('resources.resetBuiltinFailed');
+    expect(toastErrorMock).toHaveBeenCalledExactlyOnceWith(message);
     expect(toastSuccessMock).not.toHaveBeenCalled();
     open = false;
     observeBuiltinRuleRepair({ builtinRuleTags: tags });

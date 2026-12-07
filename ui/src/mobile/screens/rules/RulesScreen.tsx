@@ -2,7 +2,7 @@ import { IosPageActions } from '../../IosPageActions';
 import { resetBuiltinRuleResources } from '@/domain/builtin-rule-repair';
 import { FloatingActions, FloatingActionDock } from '@/shared/FloatingActions';
 import { configWriteFeedback } from '@/store/config-write-feedback';
-import { configSaveErrorText } from '@/domain/action-error-text';
+import { builtinRuleRepairErrorText, configSaveErrorText } from '@/domain/action-error-text';
 import type { AutoSelectTarget } from '@/contracts/auto-select';
 import { autoSelectChoice, autoSelectTargetLabel } from '@/domain/auto-select-choice';
 import { autoSelectTarget } from '@/domain/auto-select-target';
@@ -1194,8 +1194,9 @@ export function MobileRulesScreen(): ReactElement {
           else if (canAnnounce()) toast.success(tr('resources.resetBuiltinDone'));
         } catch (err) {
           console.error('[MobileRulesScreen] resetBuiltin failed:', err);
-          toast.error(tr('resources.resetBuiltinFailed'));
-          reportWriteError('res:reset', tr('resources.resetBuiltinFailed'));
+          const message = builtinRuleRepairErrorText(err, tr);
+          toast.error(message);
+          reportWriteError('res:reset', message);
         } finally {
           void reloadResources();
         }

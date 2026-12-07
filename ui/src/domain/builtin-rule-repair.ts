@@ -1,6 +1,7 @@
 import type { ProxyStatus } from '@/contracts/types';
 import { api } from '@/ipc';
 import { toast } from '@/lib/error-handler';
+import { builtinRuleRepairErrorText } from './action-error-text';
 
 interface RepairNotice {
   builtinRuleTags?: readonly string[];
@@ -65,8 +66,8 @@ export function attachBuiltinRuleRepair(t: (key: string) => string, open: OpenRe
         try {
           if (await resetBuiltinRuleResources(currentTags)) toast.success(t('resources.resetBuiltinDone'));
           else toast.warning(t('resources.repairBuiltinUnconfirmed'));
-        } catch {
-          toast.error(t('resources.resetBuiltinFailed'));
+        } catch (error) {
+          toast.error(builtinRuleRepairErrorText(error, t));
         }
       },
     });
