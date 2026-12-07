@@ -2185,6 +2185,16 @@ fn runtime_impact_scope_requires_confirmation(impact: &daemon::RuntimeImpact) ->
     })
 }
 
+#[cfg(any(target_os = "android", test))]
+fn android_writer_advisory_unavailable(plan: &daemon::RuntimeConfigPlan, tag: &str) -> bool {
+    // Core v1 has no dedicated advisory code. Match the paired Core's fixed
+    // diagnostic only for the exact Android writer under admission.
+    const UNAVAILABLE: &str = "Android warm Tailscale writer admission is unavailable";
+    matches!(plan.errors.as_slice(), [error] if error.code == "RESTART_REQUIRED"
+        && error.effective_path.strip_prefix("endpoints.") == Some(tag)
+        && error.message == UNAVAILABLE)
+}
+
 fn runtime_plan_impacts_supported(plan: &daemon::RuntimeConfigPlan) -> bool {
     const KNOWN_SESSIONS: &[&str] = &[
         "new admissions",
@@ -4557,6 +4567,15 @@ impl ProxyRuntime {
             return decline(result);
         }
         if !plan.applicable {
+            #[cfg(target_os = "android")]
+            if let Some(endpoint) = android_runtime_writer
+                .as_ref()
+                .and_then(|writer| writer.endpoint.as_ref())
+            {
+                if android_writer_advisory_unavailable(&plan, &endpoint.tag) {
+                    return decline(RuntimeApplyResult::status("unconfirmed"));
+                }
+            }
             let paths: Vec<String> = plan
                 .impacts
                 .iter()

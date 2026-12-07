@@ -2020,6 +2020,28 @@ fn incoming_plan_effects_require_known_scope_and_consistent_explicit_policy() {
     assert!(!runtime_plan_needs_local_confirmation(&restart));
     restart.impact_confirmation_required = true;
     assert!(!runtime_plan_impacts_supported(&restart));
+    let mut advisory = daemon::RuntimeConfigPlan {
+        errors: vec![daemon::RuntimePlanError {
+            code: "RESTART_REQUIRED".into(),
+            effective_path: "endpoints.ts-profile".into(),
+            message: "Android warm Tailscale writer admission is unavailable".into(),
+            ..Default::default()
+        }],
+        ..Default::default()
+    };
+    assert!(android_writer_advisory_unavailable(&advisory, "ts-profile"));
+    assert!(!android_writer_advisory_unavailable(&advisory, "other"));
+    advisory.errors[0].code = "ANDROID_TAILSCALE_RUNTIME_CAPACITY".into();
+    assert!(!android_writer_advisory_unavailable(
+        &advisory,
+        "ts-profile"
+    ));
+    advisory.errors[0].code = "RESTART_REQUIRED".into();
+    advisory.errors[0].message = "Android warm Tailscale requires a scoped userspace endpoint with an explicit state directory".into();
+    assert!(!android_writer_advisory_unavailable(
+        &advisory,
+        "ts-profile"
+    ));
     // This is a recognized rejected reply vocabulary, never an applicable
     // authorization. Check both negotiated and legacy producer contracts.
     for policy in [0, CLIENT_IMPACT_POLICY_VERSION] {
