@@ -76,7 +76,6 @@ use polaris_config_engine::user_config::dns_constants::{
 };
 use polaris_config_engine::user_config::proxy_mode::ProxyMode;
 use polaris_config_engine::user_config::proxy_ports::{control_api_port, local_proxy_port};
-use polaris_config_engine::user_config::ProxyModeType;
 use polaris_config_engine::user_config::server_config::ServerConfig;
 use polaris_config_engine::user_config::tun_config::resolve_win_tun_interface_name;
 use polaris_core_supervisor::port_bookkeeping::{

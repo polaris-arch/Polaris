@@ -941,9 +941,9 @@ async fn missing_core_requires_install_and_readback_even_with_an_installed_helpe
     use crate::runtime::helper::{SelectedCoreSnapshot, SelectedCoreState};
     use crate::runtime::helper::{TrustedReleaseCore, TrustedReleaseRegistrationError};
     use polaris_helper_proto::proto_version::{
-    use HelperGateDecision::{Abort, Proceed};
         WINDOWS_EXACT_OBJECT as PREVIOUS, WINDOWS_TRUSTED_RELEASE as CURRENT,
     };
+    use HelperGateDecision::{Abort, Proceed};
 
     let snapshot = |state, ready, upgradeable| HelperStatusSnapshot {
         ready,
