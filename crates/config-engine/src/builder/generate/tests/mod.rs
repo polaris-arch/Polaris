@@ -957,6 +957,51 @@ fn dns_builtin_rule_set_definitions_survive_all_proxy_modes() {
     }
 }
 
+#[test]
+fn only_referenced_factory_geo_sources_are_sent_to_core() {
+    use crate::user_config::rule::{CombineMode, RuleCondition};
+
+    let with_domain = |mut rule: Rule, tag: &str| {
+        rule.combine_mode = Some(CombineMode::And);
+        rule.conditions = Some(vec![
+            RuleCondition {
+                type_field: RuleType::Domain,
+                values: vec!["example.com".into()],
+            },
+            RuleCondition {
+                type_field: RuleType::RuleSet,
+                values: vec![format!("res:builtin:{tag}")],
+            },
+        ]);
+        rule
+    };
+    let mut config = base_config();
+    config.custom_rules = vec![
+        with_domain(
+            dns_rule_set_rule("dns-only", "builtin:geosite-netflix"),
+            "geosite-netflix",
+        ),
+        with_domain(
+            traffic_rule_set_rule("traffic-only", "builtin:geoip-telegram"),
+            "geoip-telegram",
+        ),
+    ];
+    let mut deps = deps_default();
+    deps.is_valid_srs_fn = |_| true;
+    for mode in [ProxyMode::Smart, ProxyMode::Global, ProxyMode::Direct] {
+        config.proxy_mode = mode;
+        let built = generate_sing_box_config(&config, &BTreeMap::new(), &deps).unwrap();
+        assert!(dns_references_rule_set(&built, "geosite-netflix"), "{mode:?}");
+        assert_eq!(route_rule_set_count(&built, "geosite-netflix"), 1, "{mode:?}");
+        assert_eq!(
+            route_rule_set_count(&built, "geoip-telegram"),
+            usize::from(mode == ProxyMode::Smart),
+            "{mode:?}",
+        );
+        assert_eq!(route_rule_set_count(&built, "geosite-youtube"), 0, "{mode:?}");
+    }
+}
+
 /// DNS 的 `rule_set: [A, B]` 是一个复合 matcher，不是两个可独立降级的规则；B 缺失时若保留
 /// A 会把原本的交集/并集语义静默改写。因此任一 tag 悬空都必须整条 fail-closed，报告仍按 tag 去重。
 #[test]

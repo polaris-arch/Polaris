@@ -36,13 +36,14 @@ use crate::builder::network_env::{
 use crate::builder::orchestration::fix_route_dead_references;
 use crate::builder::outbounds::OutboundsDeps;
 use crate::builder::route::{
-    add_local_geo_rule_set, build_route_config_with_report, RouteConfigDeps,
+    add_local_geo_rule_set, build_route_config_with_report, collect_refs, RouteConfigDeps,
 };
 use crate::singbox::{
     ApiDashboard, ApiService, CacheFile, DnsConfig, DnsRule, Experimental, HttpClient, OneOrMany,
     RouteConfig, RouteRule, RuleSet, SingBoxConfig,
 };
 use crate::user_config::app_config::UserConfig;
+use crate::user_config::builtin_geo_rulesets::find_builtin;
 use crate::user_config::dns_constants::{
     is_block_selection, is_direct_selection, is_sentinel_selection,
 };
@@ -322,6 +323,7 @@ pub fn generate_sing_box_config_with_report_and_runtime_bindings(
             );
         }
     }
+    prune_unused_builtin_rule_sets(&mut outcome.config, &deps.runtime_rules_dir);
     Ok(outcome)
 }
 
@@ -392,6 +394,25 @@ pub fn generate_running_candidate(
             runtime_bind_interfaces,
         );
     }
+    let mut outcome = generate_android_running_candidate(
+        config,
+        deps,
+        runtime_bind_interfaces,
+        running,
+        running_mesh_id,
+    )?;
+    prune_unused_builtin_rule_sets(&mut outcome.config, &deps.runtime_rules_dir);
+    Ok(outcome)
+}
+
+fn generate_android_running_candidate(
+    config: &UserConfig,
+    deps: &GenerateConfigDeps,
+    runtime_bind_interfaces: &BTreeMap<String, String>,
+    running: &SingBoxConfig,
+    running_mesh_id: Option<&str>,
+) -> Result<GenerateOutcome, String> {
+    let resolved_ips = BTreeMap::new();
     let mut outcome = generate_base_config(config, &resolved_ips, deps, runtime_bind_interfaces)?;
     let Some((mesh_id, clash_api)) = running_mesh_id.zip(
         running
@@ -1032,6 +1053,41 @@ fn close_dns_rule_set_graph(
         );
     }
     pruned
+}
+
+/// Core validates every declared source. Only send factory sets used by the
+/// final route or DNS, after Android's optional two-mode policy has been assembled.
+fn prune_unused_builtin_rule_sets(config: &mut SingBoxConfig, runtime_rules_dir: &str) {
+    let Some(route) = config.route.as_mut() else {
+        return;
+    };
+    let Some(definitions) = route.rule_set.as_mut() else {
+        return;
+    };
+    if definitions.is_empty() {
+        return;
+    }
+    let mut referenced = config
+        .dns
+        .as_ref()
+        .map(dns_rule_set_references)
+        .unwrap_or_default();
+    collect_refs(&route.rules, &mut referenced);
+    definitions.retain(|entry| {
+        if referenced.contains(&entry.tag)
+            || entry.type_field != "local"
+            || entry.format != "binary"
+        {
+            return true;
+        }
+        find_builtin(&entry.tag).is_none_or(|builtin| {
+            let factory_path = format!("{runtime_rules_dir}/{}", builtin.file_name);
+            entry.path.as_deref() != Some(factory_path.as_str())
+        })
+    });
+    if definitions.is_empty() {
+        route.rule_set = None;
+    }
 }
 
 /// 收集 DNS 规则实际引用的 tag；只看已生成的结果，因而天然遵守 DNS builder 的模式/条件/文件有效性门。

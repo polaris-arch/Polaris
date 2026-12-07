@@ -1992,7 +1992,7 @@ fn routes_to_exit(rules: &[RouteRule], exit_tag: &str) -> bool {
 }
 
 /// 递归收集 rules 中所有 rule_set 引用（string/array/logical 递归）。上游 `collectRefs`。
-fn collect_refs(rules: &[RouteRule], referenced: &mut BTreeSet<String>) {
+pub(super) fn collect_refs(rules: &[RouteRule], referenced: &mut BTreeSet<String>) {
     for rule in rules {
         if let Some(sub) = rule.rules.as_deref() {
             collect_refs(sub, referenced);
