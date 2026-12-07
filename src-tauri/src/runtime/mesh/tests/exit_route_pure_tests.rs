@@ -33,13 +33,17 @@ async fn linux_exit_routes_install_and_remove_the_rule_for_each_requested_family
     for op in ["add", "del"] {
         for count in [1, 2] {
             let (run, calls) = scripted_runner(Vec::new());
-            assert!(run_linux_route_seq(op, "polaris-ts", &dual[..count], run).await);
-            let mut expected = Vec::new();
+            assert_eq!(
+                run_linux_route_seq(op, "polaris-ts", &dual[..count], run).await,
+                ExitRouteResult::Complete
+            );
+            let mut rules = Vec::new();
+            let mut routes = Vec::new();
             for (family, cidr) in [("-4", "0.0.0.0/0"), ("-6", "::/0")]
                 .into_iter()
                 .take(count)
             {
-                let rule = vec![
+                rules.push(vec![
                     family,
                     "rule",
                     op,
@@ -49,43 +53,60 @@ async fn linux_exit_routes_install_and_remove_the_rule_for_each_requested_family
                     "7732",
                     "priority",
                     "7732",
-                ];
-                let verb = if op == "add" { "replace" } else { "del" };
-                let route = vec![
+                ]);
+                routes.push(vec![
                     family,
                     "route",
-                    verb,
+                    op,
                     cidr,
                     "dev",
                     "polaris-ts",
                     "table",
                     "7732",
-                ];
-                if op == "add" {
-                    expected.extend([rule, route]);
-                } else {
-                    expected.extend([route, rule]);
-                }
+                ]);
             }
+            let expected = if op == "add" {
+                routes.extend(rules);
+                routes
+            } else {
+                rules.extend(routes);
+                rules
+            };
             assert_eq!(*calls.lock().unwrap(), expected);
         }
     }
 }
 
 #[tokio::test]
-async fn linux_add_stops_on_a_failed_rule_and_retains_prior_cleanup() {
+async fn linux_add_reverts_only_written_entries_and_reports_unconfirmed_cleanup() {
     let cidrs = ["0.0.0.0/0".into(), "::/0".into()];
-    for (script, installed, attempted) in [
-        (vec![false], false, 1),
-        (vec![true, true, false], true, 3),
-        (vec![true, true, true, false], true, 4),
+    for (script, failed_at, result) in [
+        (vec![false], 0, ExitRouteResult::Failed),
+        (vec![true, false], 1, ExitRouteResult::Failed),
+        (vec![true, true, false], 2, ExitRouteResult::Failed),
+        (vec![true, true, true, false], 3, ExitRouteResult::Failed),
+        (
+            vec![true, true, true, false, false],
+            3,
+            ExitRouteResult::CleanupRequired,
+        ),
     ] {
         let (run, calls) = scripted_runner(script);
         assert_eq!(
             run_linux_route_seq("add", "polaris-ts", &cidrs, run).await,
-            installed
+            result
         );
-        assert_eq!(calls.lock().unwrap().len(), attempted);
+        let calls = calls.lock().unwrap();
+        let expected_rollback: Vec<_> = calls[..failed_at]
+            .iter()
+            .rev()
+            .cloned()
+            .map(|mut args| {
+                args[2] = "del".into();
+                args
+            })
+            .collect();
+        assert_eq!(&calls[failed_at + 1..], expected_rollback);
     }
 }
 
@@ -93,7 +114,10 @@ async fn linux_add_stops_on_a_failed_rule_and_retains_prior_cleanup() {
 async fn linux_del_reports_failure_but_attempts_every_command() {
     let (run, calls) = scripted_runner(vec![false, true, true, false]);
     let cidrs = ["0.0.0.0/0".into(), "::/0".into()];
-    assert!(!run_linux_route_seq("del", "polaris-ts", &cidrs, run).await);
+    assert_eq!(
+        run_linux_route_seq("del", "polaris-ts", &cidrs, run).await,
+        ExitRouteResult::Failed
+    );
     assert_eq!(calls.lock().unwrap().len(), 4);
 }
 

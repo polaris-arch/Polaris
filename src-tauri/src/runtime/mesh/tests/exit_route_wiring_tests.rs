@@ -47,7 +47,7 @@ fn temp_dir(tag: &str) -> TestDir {
     TestDir::new(&format!("polaris-exitroute-{tag}-"))
 }
 
-/// 禁用（`enabled=false`）op 诚实 no-op：`run_route` 恒 false（绝不报成功、绝不 shell 命令）、反查恒 None、
+/// 禁用（`enabled=false`）op 诚实 no-op：`run_route` 恒 Failed（绝不 shell 命令）、反查恒 None、
 /// utun 恒空。这是本机（Linux 开发机）单测**绝不碰宿主网络**的地基。
 /// 打断任一（false→true / None→Some / 空→非空 / 去掉 enabled 闸门致真 shell）→ 本测转红/破坏本机网络。
 #[tokio::test]
@@ -58,9 +58,10 @@ async fn disabled_exit_route_op_is_honest_noop() {
         enabled: false,
         stats: Arc::new(ExitRouteOpStats::default()),
     };
-    assert!(
-        !op.run_route("add", "polaris-ts", &["0.0.0.0/0".to_string()])
+    assert_eq!(
+        op.run_route("add", "polaris-ts", &["0.0.0.0/0".to_string()])
             .await,
+        ExitRouteResult::Failed,
         "禁用 op 绝不报 route 成功（否则假装 OS 路由已装）"
     );
     assert!(

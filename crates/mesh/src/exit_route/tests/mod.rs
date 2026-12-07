@@ -11,6 +11,7 @@ struct MockOp {
     utuns: Arc<Mutex<Option<HashSet<String>>>>,
     tailnet_iface: Arc<Mutex<Option<String>>>,
     route_ok: Arc<Mutex<bool>>,
+    partial_add: Arc<Mutex<bool>>,
     /// 记录 `find_tailnet_iface` 最近一次收到的 baseline（验证时序 diff 锚点确被 apply 透传）。
     last_baseline: Arc<Mutex<Option<HashSet<String>>>>,
     /// 模拟 macOS 轮询：反查期间跑 N 轮，每轮先查 `cancelled()`；被取消即返 None。
@@ -32,7 +33,7 @@ struct MockOp {
 
 #[async_trait]
 impl ExitRouteOp for MockOp {
-    async fn run_route(&self, op: &str, iface: &str, cidrs: &[String]) -> bool {
+    async fn run_route(&self, op: &str, iface: &str, cidrs: &[String]) -> ExitRouteResult {
         if let Some(hook) = self.on_route.lock().unwrap().as_ref() {
             hook(op);
         }
@@ -40,7 +41,10 @@ impl ExitRouteOp for MockOp {
             .lock()
             .unwrap()
             .push((op.to_string(), iface.to_string(), cidrs.to_vec()));
-        *self.route_ok.lock().unwrap()
+        if op == "add" && *self.partial_add.lock().unwrap() {
+            return ExitRouteResult::CleanupRequired;
+        }
+        (*self.route_ok.lock().unwrap()).into()
     }
     async fn list_utuns(&self) -> Option<HashSet<String>> {
         self.utuns.lock().unwrap().clone()
@@ -864,6 +868,41 @@ async fn failed_native_candidate_route_does_not_publish_installed_state() {
     cfg.selection_intent = None; // rollback to prior manual/direct runtime graph
     reconcile_now(&mut mgr, &cfg, false).await;
     assert!(mgr.installed().is_none());
+}
+
+#[tokio::test]
+async fn partial_install_is_cleanup_debt_until_the_scope_is_removed() {
+    let op = mock_with_iface("polaris-ts");
+    *op.partial_add.lock().unwrap() = true;
+    let cfg = config_with(ts_system_exit_server(Some("100.64.0.1")));
+    let mut mgr = MeshExitRouteManager::new(op.clone(), NoopExitRouteLog, Platform::Linux);
+    reconcile_now(&mut mgr, &cfg, true).await;
+    assert!(mgr.installed().is_none());
+    assert!(mgr.cleanup_pending.is_some());
+
+    *op.route_ok.lock().unwrap() = false;
+    reconcile_now(&mut mgr, &cfg, true).await;
+    assert_eq!(
+        op.routes.lock().unwrap().len(),
+        2,
+        "do not add over unretired routes"
+    );
+    assert!(mgr.installed().is_none());
+
+    *op.route_ok.lock().unwrap() = true;
+    *op.partial_add.lock().unwrap() = false;
+    reconcile_now(&mut mgr, &cfg, true).await;
+    assert!(mgr.cleanup_pending.is_none());
+    assert!(mgr.installed().is_some());
+    assert_eq!(
+        op.routes
+            .lock()
+            .unwrap()
+            .iter()
+            .map(|(op, _, _)| op.as_str())
+            .collect::<Vec<_>>(),
+        ["add", "del", "del", "add"]
+    );
 }
 
 #[tokio::test]

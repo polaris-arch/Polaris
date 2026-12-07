@@ -28,7 +28,9 @@ use polaris_mesh::warp::{
 use polaris_mesh::warp_http::{
     WarpHttp, WarpHttpRequest, WarpHttpResponse, WarpKeypair, WarpLog, WarpService,
 };
-use polaris_mesh::{ExitRouteCancel, ExitRouteLog, ExitRouteOp, MeshExitRouteManager, Platform};
+use polaris_mesh::{
+    ExitRouteCancel, ExitRouteLog, ExitRouteOp, ExitRouteResult, MeshExitRouteManager, Platform,
+};
 use tokio::sync::Mutex as AsyncMutex;
 
 use crate::runtime::helper::HelperRuntime;
@@ -1623,7 +1625,7 @@ const LINUX_EXIT_RULE_PRIORITY: &str = "7732";
 /// 平台分派（**真机门**：真改宿主路由/查接口）：
 /// - **macOS**：`ifconfig` 反查 TS utun（起核后新增 utun 时序 diff + tailnet 100.64/10 地址）→ helper(root)
 ///   `route add/del -ifscope`。utun 名动态，故轮询等待接口出现（[`MACOS_RESOLVE_ATTEMPTS`]）。
-/// - **Linux**：app 自身 CAP_NET_ADMIN → 独立表 [`LINUX_EXIT_TABLE`] + `oif` 规则 `ip route/rule`
+/// - **Linux**：独立表 [`LINUX_EXIT_TABLE`] + `oif` 规则 `ip route/rule`，写入需要 CAP_NET_ADMIN
 ///   （**绝不碰 main 表**；helper 协议蓄意无 Linux route 命令 → 不经 helper）。sing-box 只装 tailnet/accept
 ///   子网路由、**不装 exit_node 的 0/0 出口路由**（真机实证）→ 须本 op 补 0/0（否则绑接口 dialer 拨公网 unreachable）。
 /// - **Windows**：`MeshExitRouteManager` 入口已 no-op（禁 System），本 op 不到达该分派。
@@ -1642,11 +1644,11 @@ struct HelperExitRouteOp {
 
 #[async_trait]
 impl ExitRouteOp for HelperExitRouteOp {
-    async fn run_route(&self, op: &str, iface: &str, cidrs: &[String]) -> bool {
+    async fn run_route(&self, op: &str, iface: &str, cidrs: &[String]) -> ExitRouteResult {
         self.stats.route_calls.fetch_add(1, Ordering::SeqCst);
         if !self.enabled {
             log::debug!("出口路由 OS 操作未接线(禁用闸门)：route-{op} iface={iface} → no-op");
-            return false; // 诚实：不假装 OS 路由已装（管理器不标 installed）
+            return ExitRouteResult::Failed;
         }
         match self.platform {
             // 独立表 7732 的策略规则按地址族生效；部分安装也必须保留清理责任。
@@ -1658,7 +1660,7 @@ impl ExitRouteOp for HelperExitRouteOp {
                 if op == "del" {
                     // Even a vanished interface can leave an oif policy rule. Query
                     // both independently; missing-device stderr is not evidence.
-                    verify_linux_exit_route_absent(iface, cidrs).await
+                    verify_linux_exit_route_absent(iface, cidrs).await.into()
                 } else {
                     commands_ok
                 }
@@ -1677,7 +1679,7 @@ impl ExitRouteOp for HelperExitRouteOp {
                 log::debug!(
                     "出口路由 OS 操作在未知平台上不适用（本仓未为该平台验证过路由手术能力）：route-{op} iface={iface} → no-op"
                 );
-                false
+                ExitRouteResult::Failed
             }
             // iOS：**不 spawn 任何东西**，直接诚实返 false。独立成臂而不是并进 Android 或 Other：
             // 并进 Android 会断言「同一个理由」，而两者的理由不同 —— Android 是 `/system/bin/ip`
@@ -1690,7 +1692,7 @@ impl ExitRouteOp for HelperExitRouteOp {
                 log::debug!(
                     "出口路由 OS 操作在 iOS 上不适用（沙箱内无法 exec 路由工具，路由由系统持有）：route-{op} iface={iface} → no-op"
                 );
-                false
+                ExitRouteResult::Failed
             }
             // Android：**不 spawn `ip`**，直接诚实返 false。
             //
@@ -1704,14 +1706,14 @@ impl ExitRouteOp for HelperExitRouteOp {
                 log::debug!(
                     "出口路由 OS 操作在 Android 上不适用（无 CAP_NET_ADMIN，策略路由由系统持有）：route-{op} iface={iface} → no-op"
                 );
-                false
+                ExitRouteResult::Failed
             }
             // mac/win：经 root/SYSTEM helper（`route -ifscope`）。res.ok 决定是否标 installed（诚实）。
             Platform::Mac | Platform::Win => match &self.helper {
-                Some(h) => h.route_op(op, iface, cidrs),
+                Some(h) => h.route_op(op, iface, cidrs).into(),
                 None => {
                     log::warn!("出口路由:helper 不可用,无法 route-{op}(System+exit 出网将不通)");
-                    false
+                    ExitRouteResult::Failed
                 }
             },
         }
@@ -1891,18 +1893,44 @@ fn pick_tailnet_iface(
         .map(|(n, _)| n.clone())
 }
 
-/// 每个地址族先装策略规则，再装表内路由；删除时先删路由，最后删该族规则。
-/// 当后续操作失败时，已安装的规则仍需要 clear。删除后的实际状态由库存查询确认。
-async fn run_linux_route_seq<F, Fut>(op: &str, iface: &str, cidrs: &[String], run: F) -> bool
+/// 先备好各族路由，再发布策略规则。安装失败只撤销本次已写入的条目。
+/// 删除继续处理各条目，最终由内核清单确认是否清理完毕。
+async fn run_linux_route_seq<F, Fut>(
+    op: &str,
+    iface: &str,
+    cidrs: &[String],
+    run: F,
+) -> ExitRouteResult
 where
     F: Fn(Vec<String>) -> Fut,
     Fut: std::future::Future<Output = bool>,
 {
     let adding = op == "add";
-    let mut installed = false;
-    let mut all_ok = true;
+    let mut routes: Vec<Vec<String>> = Vec::new();
+    let mut rules = Vec::new();
     for family in ["-4", "-6"] {
-        let rule = || {
+        let mut selected = cidrs
+            .iter()
+            .filter(|cidr| cidr.contains(':') == (family == "-6"))
+            .peekable();
+        if selected.peek().is_none() {
+            continue;
+        }
+        routes.extend(selected.map(|cidr| {
+            [
+                family,
+                "route",
+                op,
+                cidr.as_str(),
+                "dev",
+                iface,
+                "table",
+                LINUX_EXIT_TABLE,
+            ]
+            .map(str::to_owned)
+            .into()
+        }));
+        rules.push(
             [
                 family,
                 "rule",
@@ -1915,43 +1943,38 @@ where
                 LINUX_EXIT_RULE_PRIORITY,
             ]
             .map(str::to_owned)
-            .into()
-        };
-        let verb = if adding { "replace" } else { "del" };
-        let mut has_routes = false;
-        for cidr in cidrs {
-            if cidr.contains(':') != (family == "-6") {
-                continue;
-            }
-            if adding && !has_routes {
-                if !run(rule()).await {
-                    log::warn!("出口路由: Linux ip {family} rule add 失败，跳过该族路由");
-                    return installed;
-                }
-                installed = true;
-            }
-            has_routes = true;
-            let args = [
-                family,
-                "route",
-                verb,
-                cidr.as_str(),
-                "dev",
-                iface,
-                "table",
-                LINUX_EXIT_TABLE,
-            ];
-            all_ok &= run(args.map(str::to_owned).into()).await;
-        }
-        if !adding && has_routes {
-            all_ok &= run(rule()).await;
-        }
+            .into(),
+        );
     }
-    if adding {
-        installed
+    let mut applied = Vec::new();
+    let mut all_ok = true;
+    for mut args in if adding {
+        routes.extend(rules);
+        routes
     } else {
-        all_ok
+        rules.extend(routes);
+        rules
+    } {
+        if run(args.clone()).await {
+            if adding {
+                args[2] = "del".into();
+                applied.push(args);
+            }
+        } else if adding {
+            let mut rolled_back = true;
+            for delete in applied.into_iter().rev() {
+                rolled_back &= run(delete).await;
+            }
+            return if rolled_back {
+                ExitRouteResult::Failed
+            } else {
+                ExitRouteResult::CleanupRequired
+            };
+        } else {
+            all_ok = false;
+        }
     }
+    all_ok.into()
 }
 
 // Parse only successful, structured inventories. Unknown shapes remain cleanup debt.
@@ -2089,10 +2112,9 @@ fn ip_delete_already_absent(argv: &[String], stderr: &[u8]) -> bool {
             .is_ok_and(|text| text.trim() == "RTNETLINK answers: No such file or directory")
 }
 
-/// 运行 `ip <argv>`，**返回是否真的成功**（退出码 0）。Linux 出口路由手术（app CAP_NET_ADMIN）。**真机门**。
+/// 运行 `ip <argv>`，返回命令是否成功或删除目标已不存在。写 Linux 路由需要 CAP_NET_ADMIN。
 ///
-/// 仍不抛（错误只记日志），但**不再把失败伪装成成功**：调用方据返回值决定是否标 `installed`
-/// （见 [`HelperExitRouteOp::run_route`] 的 Linux 分支）。`ip` 不在 PATH（`Err`）与非零退出
+/// `ip` 不在 PATH（`Err`）与其他非零退出
 /// （无 CAP_NET_ADMIN / 语法错 / 内核不支持）都返 `false`。
 async fn run_ip_command(argv: &[String]) -> bool {
     match tokio::process::Command::new("ip")
