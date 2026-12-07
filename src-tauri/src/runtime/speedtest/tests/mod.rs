@@ -122,6 +122,53 @@ fn temp_planner_partitions_system_interfaces_without_losing_userspace_nodes() {
     }
 }
 
+#[test]
+fn wireguard_temp_probe_tracks_runtime_interface_without_changing_saved_setting() {
+    let server: ServerConfig = serde_json::from_value(json!({
+        "id": "mesh-wg", "name": "Mesh WireGuard", "protocol": "wireguard",
+        "address": "192.0.2.5", "port": 51820,
+        "wireguardSettings": {
+            "privateKey": "synthetic", "peerPublicKey": "synthetic",
+            "localAddress": ["10.0.0.2/32"], "reverseMesh": true
+        }
+    }))
+    .unwrap();
+    for (platform, mode, blocked) in [
+        ("linux", ProxyModeType::Tun, true),
+        ("darwin", ProxyModeType::Tun, true),
+        ("linux", ProxyModeType::SystemProxy, false),
+        ("darwin", ProxyModeType::Manual, false),
+        ("win32", ProxyModeType::Tun, false),
+        ("android", ProxyModeType::Tun, false),
+    ] {
+        let mut build_env = env();
+        build_env.platform = platform.to_owned();
+        let plan = plan_temp_core_with_utls_policy(
+            std::slice::from_ref(&server),
+            &build_env,
+            &BTreeMap::new(),
+            None,
+            mode,
+        );
+        if blocked {
+            assert_eq!(plan.system_interface_blocked, [server.id.as_str()]);
+            assert!(plan.testable.is_empty());
+        } else {
+            assert!(plan.system_interface_blocked.is_empty());
+            let [probe] = plan.testable.as_slice() else {
+                panic!("expected one userspace WireGuard probe on {platform}");
+            };
+            assert_eq!(probe.node["system"], false);
+            assert!(probe.node.get("name").is_none());
+            assert_eq!(probe.node["peers"][0]["address"], "192.0.2.5");
+        }
+        assert_eq!(
+            server.wireguard_settings.as_ref().unwrap().reverse_mesh,
+            Some(true)
+        );
+    }
+}
+
 /// 🔴 **`-1`（真测了没通）与「未测」必须分开计**（陈先生 2026-08-02：「全部测速全部显示 -1，
 /// 跟实际不符」）。两者在日志里混成一类，就再也分不出「网络真挂了」和「本轮压根没测、
 /// 前端把缺席画成了 -1」——而这两件事的修法完全相反。
@@ -4877,6 +4924,7 @@ fn temp_plan_applies_global_utls_to_node_and_shadow_without_changing_the_subscri
         &env(),
         &BTreeMap::new(),
         Some("safari"),
+        ProxyModeType::SystemProxy,
     );
     assert_eq!(plan.testable.len(), 1);
     assert_eq!(
@@ -4891,7 +4939,13 @@ fn temp_plan_applies_global_utls_to_node_and_shadow_without_changing_the_subscri
     node.tls_settings.as_mut().unwrap().engine = Some("apple".into());
     let mut native = env();
     native.platform = "darwin".into();
-    let plan = plan_temp_core_with_utls_policy(&[node], &native, &BTreeMap::new(), Some("safari"));
+    let plan = plan_temp_core_with_utls_policy(
+        &[node],
+        &native,
+        &BTreeMap::new(),
+        Some("safari"),
+        ProxyModeType::SystemProxy,
+    );
     assert_eq!(plan.testable.len(), 1);
     assert_eq!(plan.testable[0].node["tls"]["engine"], "apple");
     assert!(plan.testable[0].node["tls"].get("utls").is_none());
@@ -4931,6 +4985,7 @@ fn temp_shadow_disabled_utls_uses_the_same_standard_tls_fallback_as_main() {
             &env(),
             &BTreeMap::new(),
             None,
+            ProxyModeType::SystemProxy,
         );
         assert_eq!(plan.testable.len(), 1);
         let tls = &plan.testable[0].companion_outbounds[0]["tls"];
@@ -5000,6 +5055,7 @@ fn temp_tls_defaults_match_main_and_reality_still_rejects_explicit_disabled() {
                 &env(),
                 &BTreeMap::new(),
                 policy,
+                ProxyModeType::SystemProxy,
             );
             assert_eq!(plan.testable.len(), 1, "{protocol:?}");
             assert_eq!(
@@ -5018,6 +5074,7 @@ fn temp_tls_defaults_match_main_and_reality_still_rejects_explicit_disabled() {
             &env(),
             &BTreeMap::new(),
             Some("follow"),
+            ProxyModeType::SystemProxy,
         );
         assert_eq!(plan.testable.len(), 1);
         assert_eq!(
@@ -5029,8 +5086,13 @@ fn temp_tls_defaults_match_main_and_reality_still_rejects_explicit_disabled() {
             utls_mode: Some(UtlsMode::Disabled),
             ..Default::default()
         });
-        let plan =
-            plan_temp_core_with_utls_policy(&[node], &env(), &BTreeMap::new(), Some("follow"));
+        let plan = plan_temp_core_with_utls_policy(
+            &[node],
+            &env(),
+            &BTreeMap::new(),
+            Some("follow"),
+            ProxyModeType::SystemProxy,
+        );
         assert!(plan.testable.is_empty());
         assert_eq!(plan.unusable.len(), 1);
     }
@@ -5046,7 +5108,7 @@ fn temporary_probe_rejects_invalid_pin_even_when_insecure() {
     }))
     .unwrap();
     assert_eq!(
-        build_temp_node(&server, "pin-probe", &env(), None).err(),
+        build_temp_node(&server, "pin-probe", &env(), None, false).err(),
         Some("TLS_PIN_INVALID")
     );
 }
@@ -5058,7 +5120,13 @@ fn vision_transport_temp_plan_reports_fixed_failure_without_losing_good_nodes() 
         {"id":"good","name":"Good","protocol":"vless","address":"good.example","port":443}
     ])).unwrap();
     let before = serde_json::to_value(&servers).unwrap();
-    let plan = plan_temp_core_with_utls_policy(&servers, &env(), &BTreeMap::new(), Some("follow"));
+    let plan = plan_temp_core_with_utls_policy(
+        &servers,
+        &env(),
+        &BTreeMap::new(),
+        Some("follow"),
+        ProxyModeType::SystemProxy,
+    );
     assert_eq!(plan.testable.len(), 1);
     assert_eq!(plan.testable[0].id, "good");
     assert_eq!(

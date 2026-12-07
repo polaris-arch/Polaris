@@ -26,7 +26,7 @@ use crate::builder::dns::{
     build_dns_config, default_region_dns_geo_tags, node_domains, DnsConfigDeps,
     NODE_DOMAINS_RULE_SET_TAG,
 };
-use crate::builder::endpoint_routes::mesh_system_supported_on_platform;
+use crate::builder::endpoint_routes::mesh_system_interface_available;
 use crate::builder::helpers::{build_id_to_tag_map, ServerLike};
 use crate::builder::inbounds::{build_inbounds, InboundsDeps};
 use crate::builder::log::{build_log_config, LogBuildDeps, LogConfigInput};
@@ -588,17 +588,8 @@ fn generate_base_config(
     // 产 pendingEndpoints / pendingRuleSelectors，供 route/dns 消费。
     // 接管方式取**本平台生效值**（[`ProxyModeType::effective_on`]）。
     //
-    // 今天这一格接不接入结果逐字相同：合取项 `mesh_system_supported_on_platform` 的允许清单只有
-    // darwin/macos/linux ⇒ 本条在 Android 上恒 false。**仍然接**，理由是那个守卫是一个**会变的
-    // 函数**（不是写死在同一行里的字面量）：哪天有人给 Android 开了组网 System，这一格会立刻退回
-    // 「照存盘档位分流」，而 Android 上存的缺省是 `SystemProxy` ⇒ 同一台设备上「UI 选 TUN」与
-    // 「存量 systemProxy」会得到两份不同的出站，且没有任何一处代码为那个差异答过题。
-    // 接上之后，这条腿的正确性不再依赖另一个函数的当前取值。
-    let system_interface_available = config
-        .proxy_mode_type
-        .effective_on(Platform::parse(&deps.platform))
-        .is_tun()
-        && mesh_system_supported_on_platform(&deps.platform);
+    let system_interface_available =
+        mesh_system_interface_available(config.proxy_mode_type, &deps.platform);
     let mut outbounds_deps = OutboundsDeps {
         platform: deps.platform.clone(),
         arch: deps.arch.clone(),

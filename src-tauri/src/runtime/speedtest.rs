@@ -61,6 +61,7 @@ use serde_json::{json, Value};
 
 mod diagnostic;
 
+use polaris_config_engine::builder::endpoint_routes::mesh_system_interface_available;
 use polaris_config_engine::builder::endpoints::{
     build_masque_endpoint, build_vpn_client_endpoint, build_wireguard_endpoint,
 };
@@ -76,6 +77,7 @@ use polaris_config_engine::singbox::DomainResolver;
 use polaris_config_engine::user_config::dns_constants::DIRECT_TAG;
 use polaris_config_engine::user_config::protocol_settings::tailcat_emit_check;
 use polaris_config_engine::user_config::server_config::{Protocol, ServerConfig};
+use polaris_config_engine::user_config::ProxyModeType;
 use polaris_core_supervisor::port_bookkeeping::TokioPortProvider;
 use polaris_core_supervisor::{
     core_startup_estimate_ms, wait_for_core_ready, CoreReadyDeps, CoreReadyOutcome, PortAllocator,
@@ -1319,7 +1321,13 @@ pub fn plan_temp_core_with_bindings(
     env: &CoreBuildEnv,
     bind_interfaces: &BTreeMap<String, String>,
 ) -> TempCorePlan {
-    plan_temp_core_with_utls_policy(servers, env, bind_interfaces, None)
+    plan_temp_core_with_utls_policy(
+        servers,
+        env,
+        bind_interfaces,
+        None,
+        ProxyModeType::SystemProxy,
+    )
 }
 
 #[must_use]
@@ -1328,9 +1336,11 @@ pub fn plan_temp_core_with_utls_policy(
     env: &CoreBuildEnv,
     bind_interfaces: &BTreeMap<String, String>,
     utls_policy: Option<&str>,
+    proxy_mode_type: ProxyModeType,
 ) -> TempCorePlan {
     let mut out = TempCorePlan::default();
     let mut seen_tags: BTreeSet<String> = BTreeSet::new();
+    let mesh_system_available = mesh_system_interface_available(proxy_mode_type, &env.platform);
     for s in servers {
         let effective =
             match polaris_config_engine::user_config::utls::effective_server_for_platform(
@@ -1364,7 +1374,13 @@ pub fn plan_temp_core_with_utls_policy(
         }
         let tag = unique_temp_core_tag(&s.id, &seen_tags);
         seen_tags.insert(tag.clone());
-        match build_temp_node(s, &tag, env, bind_interfaces.get(&s.id).map(String::as_str)) {
+        match build_temp_node(
+            s,
+            &tag,
+            env,
+            bind_interfaces.get(&s.id).map(String::as_str),
+            mesh_system_available,
+        ) {
             Ok(node) if node.is_endpoint && raw_endpoint_requests_system_interface(&node.node) => {
                 out.system_interface_blocked.push(s.id.clone());
             }
@@ -1422,6 +1438,7 @@ fn build_temp_node(
     tag: &str,
     env: &CoreBuildEnv,
     bind_interface: Option<&str>,
+    mesh_system_available: bool,
 ) -> Result<TempNode, &'static str> {
     let is_custom_endpoint = s.protocol == Protocol::Custom
         && s.custom_settings
@@ -1440,7 +1457,7 @@ fn build_temp_node(
         // `temp_core_dns_never_sets_a_legacy_or_top_level_strategy` 断言 1.16 DNS 旧形态为空，
         // 且 `dns.strategy` 必须缺席）
         // ⇒ 这份配置里没有可覆盖的顶层策略，下发结构化形态属无据的行为变更。
-        let ep = build_wireguard_endpoint(
+        let mut ep = build_wireguard_endpoint(
             s,
             tag,
             Some(&DomainResolver::Tag(DIRECT_DNS_TAG.to_string())),
@@ -1448,6 +1465,10 @@ fn build_temp_node(
             None,
         )
         .map_err(|_| "wireguard 端点构造")?;
+        if !mesh_system_available {
+            ep.system = Some(false);
+            ep.name = None;
+        }
         let has_local_v6 = s
             .wireguard_settings
             .as_ref()

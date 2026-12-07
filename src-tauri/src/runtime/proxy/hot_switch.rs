@@ -1089,20 +1089,9 @@ impl ProxyRuntime {
         // ── rule-sel 映射（重算 + live 过滤）──
         // OutboundsDeps 逐字段镜像 config-engine `generate.rs:208-219`；漏一个字段就可能算出与运行核
         // 不同的 selector 集合（→ 被 live 过滤兜住，退化为「该规则不热切」而非 PUT 到错的 selector）。
-        // 接管方式取**本平台生效值**（[`ProxyModeType::effective_on`]），与被镜像的那份
-        // （`config-engine/builder/generate.rs` 的 `system_interface_available`）逐字同源：
-        // 两侧算出不同的 selector 集合时，热切 PUT 的目标就与运行核里真实存在的 tag 对不上。
-        // 平台经 `Platform::parse(&deps.platform)` 过桥 —— 用的必须是**同一个** `deps.platform`
-        // 串，换成 `self.helper.platform()` 就又是两个可能漂移的真值源。
-        // 今天零行为差（合取项 `mesh_system_supported_on_platform` 是 mac/linux 允许清单，
-        // Android 不在其中），接上是为了不留需要人工复核的例外。
-        let system_interface_available = matches!(
-            user_config
-                .proxy_mode_type
-                .effective_on(Platform::parse(&deps.platform)),
-            polaris_config_engine::user_config::ProxyModeType::Tun
-        )
-            && polaris_config_engine::builder::endpoint_routes::mesh_system_supported_on_platform(
+        let system_interface_available =
+            polaris_config_engine::builder::endpoint_routes::mesh_system_interface_available(
+                user_config.proxy_mode_type,
                 &deps.platform,
             );
         let mut outbounds_deps = OutboundsDeps {

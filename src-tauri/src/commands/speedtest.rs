@@ -2227,6 +2227,11 @@ fn user_config_for_temp_core(config: &Value) -> UserConfig {
             let mut fallback = UserConfig {
                 mixed_port,
                 http_port,
+                proxy_mode_type: config
+                    .get("proxyModeType")
+                    .cloned()
+                    .and_then(|value| serde_json::from_value(value).ok())
+                    .unwrap_or_default(),
                 ..Default::default()
             };
             fallback.utls_policy = config
@@ -2348,6 +2353,7 @@ async fn run_temp_core_speed_test(
         &proxy.core_build_env(),
         &bind_interfaces,
         user_config.utls_policy.as_deref(),
+        user_config.proxy_mode_type,
     );
     let skip_request = SpeedTestRequest {
         origin: SpeedTestOrigin::Manual,

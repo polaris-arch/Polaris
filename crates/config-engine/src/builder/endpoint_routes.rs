@@ -6,6 +6,7 @@
 
 #![forbid(unsafe_code)]
 
+use polaris_helper_proto::Platform;
 use std::collections::{BTreeMap, BTreeSet};
 
 use crate::builder::custom_rule_files::rule_file_base_with_prefix;
@@ -17,6 +18,7 @@ use crate::user_config::rule::{Rule, RuleAction};
 use crate::user_config::server_config::{
     declares_mesh_routes, is_mesh_node, lands_in_endpoints, Protocol, ServerConfig,
 };
+use crate::user_config::ProxyModeType;
 
 mod mesh_route_report;
 pub use mesh_route_report::{
@@ -356,6 +358,11 @@ pub fn mesh_system_supported_on_platform(platform: &str) -> bool {
         platform.to_ascii_lowercase().as_str(),
         "darwin" | "macos" | "linux"
     )
+}
+
+pub fn mesh_system_interface_available(mode: ProxyModeType, platform: &str) -> bool {
+    mode.effective_on(Platform::parse(platform)).is_tun()
+        && mesh_system_supported_on_platform(platform)
 }
 
 /// 该组网节点的 force-route 段本轮是否应发射。上游 `shouldForceRouteSubnets`。
