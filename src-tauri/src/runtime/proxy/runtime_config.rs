@@ -3263,7 +3263,7 @@ impl ProxyRuntime {
         let mut events = self.runtime_apply_events.subscribe();
         let wait = async {
             loop {
-                let (stopped, rebuild_ready) = {
+                let (stopped, ready_generation) = {
                     let lifecycle = events.borrow_and_update();
                     let stopped = lifecycle.as_ref().is_some_and(|event| {
                         event.terminal
@@ -3271,17 +3271,22 @@ impl ProxyRuntime {
                             && (initial.apply_id.is_some() && event.apply_id == initial.apply_id
                                 || event.main_generation > owner.generation)
                     });
-                    let rebuild_ready = initial.apply_id.is_none_or(|id| {
-                        lifecycle.as_ref().is_some_and(|event| {
-                            event.apply_id == Some(id) && event.phase == "ready"
-                        })
-                    });
-                    (stopped, rebuild_ready)
+                    // Only a Ready attributed to this exact rebuild may carry
+                    // the saved profile into a successor generation.
+                    let ready_generation = match initial.apply_id {
+                        None => Some(owner.generation),
+                        Some(id) => lifecycle
+                            .as_ref()
+                            .filter(|event| event.apply_id == Some(id) && event.phase == "ready")
+                            .map(|event| event.main_generation),
+                    };
+                    (stopped, ready_generation)
                 };
                 if !self.saved_revision_matches(Some(owner.revision))
                     || !self.selector_intent_is_current(owner.intent)
                     || attempt.is_some_and(|attempt| attempt.cancelled())
                     || stopped
+                    || initial.apply_id.is_none() && self.gate.generation() != owner.generation
                 {
                     return None;
                 }
@@ -3303,7 +3308,7 @@ impl ProxyRuntime {
                 }
                 let generation = self.gate.generation();
                 if settled
-                    && rebuild_ready
+                    && ready_generation == Some(generation)
                     && self.core_running()
                     && self.mesh.tailscale_main_entry_state(server_id)
                         == Some(ClaimStateKind::Committed)

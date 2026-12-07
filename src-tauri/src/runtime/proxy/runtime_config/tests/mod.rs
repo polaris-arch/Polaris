@@ -6794,6 +6794,8 @@ fn deferred_result_names_each_waited_node_with_a_stable_code() {
 #[cfg(not(target_os = "android"))]
 #[tokio::test]
 async fn tailscale_login_waits_for_the_saved_profile_and_its_durable_core_claim() {
+    use crate::runtime::proxy::lifecycle::LifecycleAttribution;
+    use crate::runtime::proxy::ProxyLifecycleEvent;
     let (rt, _dir, _calls) = crate::runtime::proxy::tests::test_runtime_recording();
     let mut pending = ts_pending_fixture(&rt, "https://one.example");
     rt.config.save_full(&pending.candidate).unwrap();
@@ -6830,7 +6832,7 @@ async fn tailscale_login_waits_for_the_saved_profile_and_its_durable_core_claim(
     drop(gate);
 
     *rt.current_config.write().unwrap() = Some(saved.clone());
-    rt.runtime_config_apply.lock().unwrap().pending = Some(pending);
+    rt.runtime_config_apply.lock().unwrap().pending = Some(pending.clone());
     let mut wait =
         Box::pin(rt.await_tailscale_profile_apply(&saved["servers"][0], owner, &initial, None));
     let assert_waiting = |result: std::task::Poll<Option<u64>>| {
@@ -6846,9 +6848,41 @@ async fn tailscale_login_waits_for_the_saved_profile_and_its_durable_core_claim(
     rt.push_pending_changes();
     assert_eq!(wait.await, Some(owner.generation));
 
-    rt.config.set_value("logLevel", json!("debug")).unwrap();
+    let deferred = tailscale_deferred(BusyReason::StateBusy, &["ts".into()]);
+    rt.runtime_config_apply.lock().unwrap().pending = Some(pending);
+    let mut wait =
+        Box::pin(rt.await_tailscale_profile_apply(&saved["servers"][0], owner, &deferred, None));
+    std::future::poll_fn(|cx| assert_waiting(std::future::Future::poll(wait.as_mut(), cx))).await;
+    let stopped = rt.gate.bump_generation();
+    rt.push_lifecycle(
+        &ProxyLifecycleEvent::stopped().attributed(LifecycleAttribution::STOP, stopped),
+    );
+    let successor = rt.gate.bump_generation();
+    rt.status.write().unwrap().main_generation = successor;
+    rt.runtime_config_apply.lock().unwrap().pending = None;
+    let mut rebuilt = RuntimeApplyResult::status("applied");
+    rebuilt.apply_id = Some(42);
+    rt.push_lifecycle(
+        &ProxyLifecycleEvent::ready()
+            .attributed(LifecycleAttribution::restart(Some(42)), successor),
+    );
+    // The latest Ready replaced the Stop in the lifecycle watch. An old
+    // apply without a matching restart receipt cannot inherit that Ready.
+    assert_eq!(wait.await, None);
     assert_eq!(
         rt.await_tailscale_profile_apply(&saved["servers"][0], owner, &initial, None)
+            .await,
+        None
+    );
+    assert_eq!(
+        rt.await_tailscale_profile_apply(&saved["servers"][0], owner, &rebuilt, None)
+            .await,
+        Some(successor)
+    );
+
+    rt.config.set_value("logLevel", json!("debug")).unwrap();
+    assert_eq!(
+        rt.await_tailscale_profile_apply(&saved["servers"][0], owner, &rebuilt, None)
             .await,
         None
     );
