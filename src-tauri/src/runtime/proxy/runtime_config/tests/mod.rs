@@ -657,6 +657,50 @@ fn structural_restart_tracks_the_platform_takeover() {
 }
 
 #[test]
+fn saved_tun_settings_create_runtime_debt_only_when_tun_takes_over() {
+    let mut before = runnable_config_fixture();
+    before["tunConfig"] = json!({
+        "autoRoute": true,
+        "strictRoute": true,
+        "macFilterMode": "exclude",
+        "macFilterList": ["02:11:22:33:44:55"],
+        "neighborDomains": [".lan"]
+    });
+    let mut after = before.clone();
+    after["tunConfig"] = json!({
+        "autoRoute": false,
+        "strictRoute": false,
+        "macFilterMode": "include",
+        "macFilterList": ["02:11:22:33:44:56"],
+        "neighborDomains": [".home.arpa"]
+    });
+    let norm = |value: &Value, platform| {
+        let projected = user_config_for_runtime_comparison(value.clone(), platform).unwrap();
+        polaris_config_engine::builder::orchestration::config_generation_norm(&projected, None)
+    };
+
+    for platform in [Platform::Linux, Platform::Mac, Platform::Win] {
+        for mode in ["systemProxy", "manual", "tun"] {
+            before["proxyModeType"] = json!(mode);
+            after["proxyModeType"] = json!(mode);
+            let active = mode == "tun";
+            assert_eq!(
+                structural_runtime_change(&before, &after, platform),
+                active,
+                "{platform:?} {mode}"
+            );
+            assert_eq!(
+                norm(&before, platform) != norm(&after, platform),
+                active,
+                "{platform:?} {mode}"
+            );
+        }
+    }
+    assert_eq!(before["tunConfig"]["autoRoute"], true);
+    assert_eq!(after["tunConfig"]["autoRoute"], false);
+}
+
+#[test]
 fn unchanged_tun_and_cache_are_not_restart_reasons() {
     let mut old = runnable_config_fixture();
     old["proxyModeType"] = json!("tun");

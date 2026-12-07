@@ -8097,6 +8097,9 @@ pub(super) fn user_config_for_runtime_comparison(
         dashboard_enabled_on(platform, config.singbox_dashboard).then_some(true);
     config.proxy_mode_type = config.proxy_mode_type.effective_on(platform);
     config.allow_lan = config.allow_lan.filter(|enabled| *enabled);
+    if !config.proxy_mode_type.is_tun() {
+        config.tun_config = None;
+    }
     if let Some(tun) = config.tun_config.as_mut() {
         tun.strict_route = emits_tun_strict_route(platform) && tun.strict_route;
         tun.inbound_exclude_cidrs = tun
@@ -8178,10 +8181,11 @@ pub(super) fn structural_runtime_change(old: &Value, new: &Value, platform: Plat
     };
     let old_takeover = old.get("proxyModeType");
     let new_takeover = new.get("proxyModeType");
+    let effective_takeovers = effective_takeover(old_takeover).zip(effective_takeover(new_takeover));
     let takeover_changed = old_takeover != new_takeover
-        && effective_takeover(old_takeover)
-            .zip(effective_takeover(new_takeover))
-            .is_none_or(|(old, new)| old != new);
+        && effective_takeovers.is_none_or(|(old, new)| old != new);
+    let tun_may_be_active =
+        effective_takeovers.is_none_or(|(old, new)| old.is_tun() || new.is_tun());
     let non_default_lan = |value: &&Value| !matches!(value, Value::Null | Value::Bool(false));
     let dashboard_enabled = |config: &Value| {
         dashboard_enabled_on(
@@ -8197,7 +8201,8 @@ pub(super) fn structural_runtime_change(old: &Value, new: &Value, platform: Plat
             .any(|key| old.get(*key) != new.get(*key))
         || (dashboard_enabled(old) != dashboard_enabled(new)
             && !api_handoff::only_dashboard_preference_changed(old, new))
-        || structural_tun_change(old.get("tunConfig"), new.get("tunConfig"), platform)
+        || (tun_may_be_active
+            && structural_tun_change(old.get("tunConfig"), new.get("tunConfig"), platform))
         || super::dns_takeover::host_dns_takeover_changed(platform, old, new)
 }
 
