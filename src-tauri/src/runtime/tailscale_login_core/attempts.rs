@@ -147,12 +147,19 @@ pub(crate) struct Attempt {
     done: watch::Sender<bool>,
     progress: Mutex<Option<LoginProgressReceipt>>,
     main_context: Mutex<Option<(u64, Option<String>)>>,
+    saved_profile: Mutex<Option<SavedProfileLogin>>,
     credential_activation: Mutex<Option<CredentialActivation>>,
     #[cfg(target_os = "android")]
     android_store:
         Mutex<Option<crate::runtime::proxy::android_bridge::tailscale_store::AndroidStoreCustody>>,
     #[cfg(any(target_os = "android", test))]
     android_action: Mutex<Option<Arc<AndroidTargetAction>>>,
+}
+
+#[derive(Clone, Copy)]
+pub(crate) struct SavedProfileLogin {
+    pub(crate) revision: u64,
+    pub(crate) generation: u64,
 }
 
 /// The original request keeps an unresolved native reservation reachable. This
@@ -352,6 +359,23 @@ impl Attempt {
     pub async fn finished(&self) {
         let mut rx = self.done.subscribe();
         let _ = rx.wait_for(|v| *v).await;
+    }
+
+    pub(crate) fn record_saved_profile(&self, revision: u64, generation: u64) {
+        *self
+            .saved_profile
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner) = Some(SavedProfileLogin {
+            revision,
+            generation,
+        });
+    }
+
+    pub(crate) fn saved_profile(&self) -> Option<SavedProfileLogin> {
+        *self
+            .saved_profile
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
     }
 
     /// A prepared save has no producer to wait for. Once Start has claimed the
@@ -720,6 +744,7 @@ impl Attempts {
             done,
             progress: Mutex::new(None),
             main_context: Mutex::new(None),
+            saved_profile: Mutex::new(None),
             credential_activation: Mutex::new(None),
             #[cfg(target_os = "android")]
             android_store: Mutex::new(None),
@@ -790,6 +815,7 @@ impl Attempts {
                 done,
                 progress: Mutex::new(None),
                 main_context: Mutex::new(None),
+                saved_profile: Mutex::new(None),
                 credential_activation: Mutex::new(None),
                 #[cfg(target_os = "android")]
                 android_store: Mutex::new(None),

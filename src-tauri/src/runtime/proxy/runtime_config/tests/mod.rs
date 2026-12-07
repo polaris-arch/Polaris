@@ -6833,7 +6833,7 @@ async fn tailscale_login_waits_for_the_saved_profile_and_its_durable_core_claim(
     rt.runtime_config_apply.lock().unwrap().pending = Some(pending);
     let mut wait =
         Box::pin(rt.await_tailscale_profile_apply(&saved["servers"][0], owner, &initial, None));
-    let assert_waiting = |result: std::task::Poll<bool>| {
+    let assert_waiting = |result: std::task::Poll<Option<u64>>| {
         assert!(result.is_pending());
         std::task::Poll::Ready(())
     };
@@ -6844,11 +6844,12 @@ async fn tailscale_login_waits_for_the_saved_profile_and_its_durable_core_claim(
 
     rt.runtime_config_apply.lock().unwrap().pending = None;
     rt.push_pending_changes();
-    assert!(wait.await);
+    assert_eq!(wait.await, Some(owner.generation));
 
     rt.config.set_value("logLevel", json!("debug")).unwrap();
-    assert!(
-        !rt.await_tailscale_profile_apply(&saved["servers"][0], owner, &initial, None)
-            .await
+    assert_eq!(
+        rt.await_tailscale_profile_apply(&saved["servers"][0], owner, &initial, None)
+            .await,
+        None
     );
 }

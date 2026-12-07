@@ -4348,6 +4348,12 @@ impl LoginCoreRegistry {
             Ok(attempt) => attempt,
             Err(reason) => return StartLoginOutcome::Failed(reason),
         };
+        if let Some(profile) = attempt.saved_profile() {
+            let main = main_core();
+            if !main.alive || main.generation != profile.generation {
+                return StartLoginOutcome::Failed("mainCoreChanged".into());
+            }
+        }
         let producer_origin = normal_main
             .as_ref()
             .map(|normal| (normal.proxy, normal.action_generation));
@@ -4738,18 +4744,23 @@ impl LoginCoreRegistry {
         if request.mode == LoginMode::Authkey && key.is_none() {
             return StartLoginOutcome::Failed("authKeyRequired".into());
         }
+        let saved_profile = attempt.saved_profile();
         #[cfg(target_os = "ios")]
-        let action_generation = match normal
-            .proxy
-            .prepare_tailscale_action_origin(normal.action_generation, attempt)
-            .await
-        {
-            Ok(generation) => generation,
-            Err(error) => {
-                return if attempt.cancelled() {
-                    StartLoginOutcome::Cancelled
-                } else {
-                    StartLoginOutcome::Failed(error)
+        let action_generation = if let Some(saved_profile) = saved_profile {
+            saved_profile.generation
+        } else {
+            match normal
+                .proxy
+                .prepare_tailscale_action_origin(normal.action_generation, attempt)
+                .await
+            {
+                Ok(generation) => generation,
+                Err(error) => {
+                    return if attempt.cancelled() {
+                        StartLoginOutcome::Cancelled
+                    } else {
+                        StartLoginOutcome::Failed(error)
+                    }
                 }
             }
         };
@@ -4764,6 +4775,11 @@ impl LoginCoreRegistry {
         ) {
             Ok(binding) => binding.for_attempt(action_generation, Arc::clone(attempt)),
             Err(error) => return prerequisite_failure(error),
+        };
+        let binding = if saved_profile.is_some() {
+            binding.existing_only()
+        } else {
+            binding
         };
         emitter.progress(
             &server.id,
@@ -4803,7 +4819,8 @@ impl LoginCoreRegistry {
             ticket,
         };
         let main = main_core();
-        if main.generation != bound.ticket.generation()
+        if saved_profile.is_some_and(|profile| bound.ticket.generation() != profile.generation)
+            || main.generation != bound.ticket.generation()
             || main.api_port != bound.ticket.api_port()
             || main.api_secret != bound.ticket.api_secret()
         {
@@ -5295,9 +5312,20 @@ impl LoginCoreRegistry {
             {
                 server
             }
+            Err(reason)
+                if matches!(reason.as_str(), "mainCoreChanged" | "configurationPending") =>
+            {
+                return StartLoginOutcome::Failed(reason);
+            }
             _ => return StartLoginOutcome::Failed("savedTailscaleIdentityChanged".into()),
         };
         let main = main_core();
+        if attempt
+            .saved_profile()
+            .is_some_and(|profile| !main.alive || main.generation != profile.generation)
+        {
+            return StartLoginOutcome::Failed("mainCoreChanged".into());
+        }
         // A delivered main Start can outlive its waiter while the alive probe
         // is still false. The persistent claim, not that probe, fences a
         // transient writer of the same state directory under this gate.

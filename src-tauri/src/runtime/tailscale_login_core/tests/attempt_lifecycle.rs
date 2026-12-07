@@ -468,6 +468,71 @@ async fn cancellation_before_prepare_fences_delayed_start() {
     std::fs::remove_dir_all(ud).unwrap();
 }
 
+#[cfg(not(target_os = "ios"))]
+#[tokio::test]
+async fn explicit_stop_after_profile_save_cannot_start_a_login_producer() {
+    let spawner = fake_spawner(vec![], false, false);
+    let reg = Arc::new(reg_with(
+        spawner.clone(),
+        fake_subscriber(false),
+        true,
+        Duration::from_secs(60),
+    ));
+    let ud = temp_ud();
+    reg.prepare("ts1", "saved-online").await.unwrap();
+    reg.attempts
+        .get("ts1", "saved-online")
+        .unwrap()
+        .record_saved_profile(7, 3);
+    let live = Arc::new(AtomicBool::new(true));
+    let checked = Arc::new(Semaphore::new(0));
+    let gate = reg.state_gate().await;
+    let login = {
+        let (reg, ud, live, checked) = (reg.clone(), ud.clone(), live.clone(), checked.clone());
+        tokio::spawn(async move {
+            reg.start_attempt(
+                &ts_server("ts1", "myts"),
+                &ud,
+                request("saved-online"),
+                &|| {
+                    let alive = live.load(Ordering::SeqCst);
+                    checked.add_permits(1);
+                    MainLoginSnapshot {
+                        alive,
+                        generation: if alive { 3 } else { 4 },
+                        ..Default::default()
+                    }
+                },
+                Arc::new(FakeEmitter::default()),
+            )
+            .await
+        })
+    };
+    acquire(&checked).await;
+    live.store(false, Ordering::SeqCst);
+    drop(gate);
+    assert!(
+        matches!(login.await.unwrap(), StartLoginOutcome::Failed(reason) if reason == "mainCoreChanged")
+    );
+    assert_eq!(spawner.count.load(Ordering::SeqCst), 0);
+    assert!(login_configs(&ud).is_empty());
+
+    reg.prepare("ts1", "new-offline").await.unwrap();
+    assert!(matches!(
+        reg.start_attempt(
+            &ts_server("ts1", "myts"),
+            &ud,
+            request("new-offline"),
+            &offline,
+            Arc::new(FakeEmitter::default())
+        )
+        .await,
+        StartLoginOutcome::Started
+    ));
+    reg.cancel_attempt("ts1", "new-offline").await.unwrap();
+    std::fs::remove_dir_all(ud).unwrap();
+}
+
 #[tokio::test]
 async fn retirement_fences_prepared_ids_and_a_late_prepare_until_state_commit_finishes() {
     let spawner = fake_spawner(vec![], false, false);

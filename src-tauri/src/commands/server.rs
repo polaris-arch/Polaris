@@ -216,6 +216,7 @@ async fn save_tailscale_login_profile(
             .map(|committed| committed.map(|revision| (revision, Saved, None)))
     };
     let owner = StagedSaveOwner::capture(proxy, edit.revision);
+    let mut ready_generation = (!stopped()).then_some(owner.generation);
     let mut restart_reasons = None;
     let result = match Box::pin(proxy.apply_hot_config_edit(&edit)).await {
         Ok(HotConfigEditOutcome::Saved {
@@ -291,6 +292,9 @@ async fn save_tailscale_login_profile(
                 intent,
                 revision,
             };
+            if receipt.status == "hotApplied" && receipt.configuration_durable == Some(true) {
+                ready_generation = Some(generation);
+            }
         }
         if receipt.restart_required {
             restart_reasons = Some(receipt.reasons.clone());
@@ -311,7 +315,7 @@ async fn save_tailscale_login_profile(
             .as_array()
             .and_then(|nodes| nodes.iter().find(|node| node["id"] == server_id))
             .expect("the prepared edit includes the normalized profile");
-        if Box::pin(proxy.await_tailscale_profile_apply(
+        if let Some(generation) = Box::pin(proxy.await_tailscale_profile_apply(
             saved_server,
             owner,
             receipt,
@@ -319,14 +323,17 @@ async fn save_tailscale_login_profile(
         ))
         .await
         {
+            ready_generation = Some(generation);
             disposition = Saved;
         }
     }
-    ApiResponse::ok(Some(if config.saved_revision() == revision {
-        disposition
-    } else {
-        RuntimePending
-    }))
+    if config.saved_revision() != revision {
+        disposition = RuntimePending;
+    }
+    if let (Saved, Some(attempt), Some(generation)) = (&disposition, attempt, ready_generation) {
+        attempt.record_saved_profile(revision, generation);
+    }
+    ApiResponse::ok(Some(disposition))
 }
 
 /// 普通节点增删改共用：先由 Core Plan 当前候选，再按结果落盘；拒绝与待应用阻塞均不写入，冲突在最新配置上重跑 `prepare`。
@@ -1796,7 +1803,6 @@ pub async fn tailscale_login(
     server: Value,
     request: crate::runtime::tailscale_login_core::LoginRequest,
 ) -> Result<ApiResponse<Value>, ()> {
-    let action_generation = state.proxy().core_generation();
     let Ok(mut requested) = serde_json::from_value::<ServerConfig>(server.clone()) else {
         return Ok(ApiResponse::err_with_code(
             "Invalid Tailscale node",
@@ -1811,6 +1817,30 @@ pub async fn tailscale_login(
             "Invalid Tailscale node",
             "TAILSCALE_LOGIN_BAD_SERVER",
         ));
+    }
+    let profile = state
+        .mesh()
+        .provisional_tailscale_draft_attempt(&requested.id, &request.attempt_id)
+        .and_then(|attempt| attempt.saved_profile());
+    let action_generation =
+        profile.map_or_else(|| state.proxy().core_generation(), |owner| owner.generation);
+    let validate_profile = || {
+        if let Some(owner) = profile {
+            let proxy = state.proxy();
+            if proxy.core_generation() != owner.generation
+                || !proxy.tailscale_writer_alive()
+                || proxy.core_lifecycle_busy()
+            {
+                return Err("mainCoreChanged".to_owned());
+            }
+            if state.config().saved_revision() != owner.revision {
+                return Err("configurationPending".to_owned());
+            }
+        }
+        Ok(())
+    };
+    if let Err(reason) = validate_profile() {
+        return Ok(ApiResponse::err_with_code(reason, "TAILSCALE_LOGIN_FAILED"));
     }
     let saved = match state.config().current() {
         Ok(saved) => saved,
@@ -1868,6 +1898,7 @@ pub async fn tailscale_login(
     // Resolve again after the registry takes the TS state gate. A renderer request may have
     // waited through an identity retirement after this command was dispatched.
     let saved_server = || -> Result<ServerConfig, String> {
+        validate_profile()?;
         let saved = state
             .config()
             .current()

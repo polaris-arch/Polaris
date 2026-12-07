@@ -3258,7 +3258,7 @@ impl ProxyRuntime {
         owner: StagedSaveOwner,
         initial: &RuntimeApplyResult,
         attempt: Option<&crate::runtime::tailscale_login_core::Attempt>,
-    ) -> bool {
+    ) -> Option<u64> {
         let server_id = server["id"].as_str().expect("validated Tailscale node");
         let mut events = self.runtime_apply_events.subscribe();
         let wait = async {
@@ -3283,7 +3283,7 @@ impl ProxyRuntime {
                     || attempt.is_some_and(|attempt| attempt.cancelled())
                     || stopped
                 {
-                    return false;
+                    return None;
                 }
                 let Some((settled, failed)) = self.runtime_config_apply.lock().ok().map(|state| {
                     let settled = state.pending.is_none();
@@ -3296,10 +3296,10 @@ impl ProxyRuntime {
                         });
                     (settled, failed)
                 }) else {
-                    return false;
+                    return None;
                 };
                 if failed {
-                    return false;
+                    return None;
                 }
                 let generation = self.gate.generation();
                 if settled
@@ -3315,10 +3315,12 @@ impl ProxyRuntime {
                     })
                     && self.gate.try_idle_generation() == Some(generation)
                 {
-                    return self.saved_revision_matches(Some(owner.revision));
+                    return self
+                        .saved_revision_matches(Some(owner.revision))
+                        .then_some(generation);
                 }
                 if events.changed().await.is_err() {
-                    return false;
+                    return None;
                 }
             }
         };
@@ -3330,8 +3332,8 @@ impl ProxyRuntime {
             }
         };
         tokio::select! {
-            result = tokio::time::timeout(limit, wait) => result.unwrap_or(false),
-            () = cancelled => false,
+            result = tokio::time::timeout(limit, wait) => result.ok().flatten(),
+            () = cancelled => None,
         }
     }
 
