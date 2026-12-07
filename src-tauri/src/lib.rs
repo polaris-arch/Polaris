@@ -1044,6 +1044,13 @@ pub fn run() {
                         let _ = proxy.check_builtin_rules_on_open(&config, &core).await;
                     });
                 }
+                #[cfg(mobile)]
+                {
+                    let proxy = app_runtime.proxy.clone();
+                    tauri::async_runtime::spawn(async move {
+                        let _ = proxy.check_builtin_rule_streams_on_open(&config).await;
+                    });
+                }
             }
             app.manage(app_runtime);
             app.manage(WindowHealth::new());

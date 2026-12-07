@@ -359,6 +359,66 @@ pub(crate) fn missing_required_builtin_rule_tags(config: &UserConfig, rules: &Pa
         .collect()
 }
 
+#[cfg(any(target_os = "android", target_os = "ios", test))]
+pub(crate) fn damaged_builtin_rule_tags(tags: BTreeSet<String>, rules: &Path) -> Vec<String> {
+    tags
+        .into_iter()
+        .filter(|tag| {
+            find_builtin(tag).is_some_and(|builtin| {
+                damaged_srs_stream(&rules.join(builtin.file_name)).unwrap_or(false)
+            })
+        })
+        .collect()
+}
+
+#[cfg(any(target_os = "android", target_os = "ios", test))]
+fn damaged_srs_stream(path: &Path) -> std::io::Result<bool> {
+    use flate2::{Decompress, FlushDecompress, Status};
+    use polaris_config_engine::user_config::rule::{RULE_RESOURCE_MAX_BYTES, validate_resource_bytes};
+    use std::io::{BufRead, BufReader};
+    #[cfg(unix)]
+    use std::os::unix::fs::MetadataExt;
+
+    let original = std::fs::metadata(path)?;
+    if !original.is_file() || original.len() > RULE_RESOURCE_MAX_BYTES as u64 {
+        return Ok(false);
+    }
+    let mut input = BufReader::new(std::fs::File::open(path)?);
+    if validate_resource_bytes(RuleResourceFormat::Binary, input.fill_buf()?).is_err() {
+        // The startup envelope check is already responsible for this case.
+        return Ok(false);
+    }
+    input.consume(4); // SRS magic and version precede the zlib stream.
+    let mut decoder = Decompress::new(true);
+    let mut output = [0; 8192];
+    while decoder.total_out() < RULE_RESOURCE_MAX_BYTES as u64 {
+        let bytes = input.fill_buf()?;
+        let eof = bytes.is_empty();
+        let (read, written) = (decoder.total_in(), decoder.total_out());
+        let result = decoder.decompress(bytes, &mut output, FlushDecompress::None);
+        let consumed = decoder.total_in() - read;
+        if matches!(result, Ok(Status::StreamEnd)) {
+            return Ok(false);
+        }
+        if result.is_err() || (eof && decoder.total_out() == written) {
+            let current = std::fs::metadata(path)?;
+            #[cfg(unix)]
+            if current.dev() != original.dev() || current.ino() != original.ino() {
+                return Ok(false);
+            }
+            return Ok(
+                current.len() == original.len() && current.modified()? == original.modified()?
+            );
+        }
+        if consumed == 0 && decoder.total_out() == written {
+            return Ok(false);
+        }
+        input.consume(consumed as usize);
+    }
+    // Larger decoded bodies can wait for the Core's full parser at connection time.
+    Ok(false)
+}
+
 pub(crate) fn clear_builtin_geo_metadata(config: &mut serde_json::Value, tags: &[String]) -> bool {
     let Some(meta) = config
         .get_mut("builtinGeoMeta")

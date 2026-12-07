@@ -906,6 +906,31 @@ async fn start_requires_repair_for_a_deleted_initialized_builtin() {
     assert!(!missing.exists());
 }
 
+#[tokio::test]
+async fn mobile_cold_open_reports_damaged_required_srs_bodies() {
+    use polaris_config_engine::user_config::rule::{RuleResourceFormat, resource_file_usable};
+
+    let (rt, dir) = test_runtime();
+    let saved: UserConfig = serde_json::from_value(rt.config.current().unwrap()).unwrap();
+    let rules = dir.join("rules");
+    let path = rules.join("geosite-private.srs");
+    let healthy = std::fs::read(&path).unwrap();
+    let truncated = &healthy[..healthy.len() - 1];
+    std::fs::write(rules.join("geosite-youtube.srs"), truncated).unwrap();
+    rt.check_builtin_rule_streams_on_open(&saved).await;
+    assert!(rt.builtin_rule_repairs.read().unwrap().is_empty());
+
+    let mut bad_checksum = healthy.clone();
+    *bad_checksum.last_mut().unwrap() ^= 1;
+    for broken in [truncated, &bad_checksum] {
+        std::fs::write(&path, broken).unwrap();
+        assert!(resource_file_usable(&path, RuleResourceFormat::Binary));
+        rt.check_builtin_rule_streams_on_open(&saved).await;
+        assert_eq!(*rt.builtin_rule_repairs.read().unwrap(), ["geosite-private"]);
+        rt.builtin_rule_repairs.write().unwrap().clear();
+    }
+}
+
 /// 用户取消 → **干净终态** `HELPER_GATE_ABORTED`，而不是静默停止或伪装成启动失败。
 ///
 /// 变异有牙：把 Abort 腿的码换成 `HELPER_NOT_INSTALLED` → 断言红（两码的用户下一步动作相反，

@@ -1512,13 +1512,14 @@ impl ProxyRuntime {
         let user_config: UserConfig = serde_json::from_value(config.clone())
             .map_err(|e| format!("配置解析失败（UserConfig）: {e}"))?;
         // Keep missing or damaged dependencies visible before helper authorization or VPN reservation.
+        let seed_options = crate::runtime::geo_seed::SeedOptions {
+            required_tags: crate::runtime::geo_seed::required_builtin_rule_tags(&user_config),
+            ..Default::default()
+        };
         crate::runtime::geo_seed::seed_builtin_rule_sets_into(
             self.config.dir(),
             "起核前",
-            &crate::runtime::geo_seed::SeedOptions {
-                required_tags: crate::runtime::geo_seed::required_builtin_rule_tags(&user_config),
-                ..Default::default()
-            },
+            &seed_options,
         );
         let missing = crate::runtime::geo_seed::missing_required_builtin_rule_tags(
             &user_config,
@@ -1526,6 +1527,13 @@ impl ProxyRuntime {
         );
         if !missing.is_empty() {
             return Err(self.builtin_rule_start_error(missing));
+        }
+        #[cfg(mobile)]
+        {
+            let damaged = self.damaged_builtin_streams(seed_options.required_tags).await;
+            if !damaged.is_empty() {
+                return Err(self.builtin_rule_start_error(damaged));
+            }
         }
 
         if let Err(message) = polaris_config_engine::user_config::auto_select::validate_test_url(
@@ -5086,14 +5094,47 @@ impl ProxyRuntime {
         if builtin_source_digests(&config, rules_dir).as_ref() != Some(&observed) {
             return None;
         }
-        let _serial = self.switch_serial.try_lock().ok()?;
-        let current: UserConfig = serde_json::from_value(self.config.current().ok()?).ok()?;
-        if self.core_running()
-            || !crate::runtime::geo_seed::required_builtin_rule_tags(&current).contains(&tag)
-        {
+        self.report_required_builtin_damage(generation, vec![tag])
+    }
+
+    #[cfg(any(mobile, test))]
+    pub(crate) async fn check_builtin_rule_streams_on_open(&self, saved: &UserConfig) -> Option<()> {
+        let generation = self.gate.try_idle_generation()?;
+        if self.core_running() {
             return None;
         }
-        self.with_idle_core_generation(generation, || self.require_builtin_rule_repair(vec![tag]))
+        let _publication = self.config.lock_builtin_rule_publication().await;
+        let required = crate::runtime::geo_seed::required_builtin_rule_tags(saved);
+        let tags = self.damaged_builtin_streams(required).await;
+        self.report_required_builtin_damage(generation, tags)
+    }
+
+    #[cfg(any(mobile, test))]
+    async fn damaged_builtin_streams(&self, required: BTreeSet<String>) -> Vec<String> {
+        let rules = self.config.join("rules");
+        tokio::task::spawn_blocking(move || {
+            crate::runtime::geo_seed::damaged_builtin_rule_tags(required, &rules)
+        })
+        .await
+        .unwrap_or_default()
+    }
+
+    #[cfg(any(desktop, mobile))]
+    fn report_required_builtin_damage(&self, generation: u64, mut tags: Vec<String>) -> Option<()> {
+        if tags.is_empty() {
+            return None;
+        }
+        let _serial = self.switch_serial.try_lock().ok()?;
+        if self.core_running() {
+            return None;
+        }
+        let current: UserConfig = serde_json::from_value(self.config.current().ok()?).ok()?;
+        let required = crate::runtime::geo_seed::required_builtin_rule_tags(&current);
+        tags.retain(|tag| required.contains(tag));
+        if tags.is_empty() {
+            return None;
+        }
+        self.with_idle_core_generation(generation, || self.require_builtin_rule_repair(tags))
     }
 
     pub(super) async fn startup_config_check(
