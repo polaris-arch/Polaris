@@ -1233,7 +1233,7 @@ pub struct TempNode {
 /// 一句话」把用户支去做白工（管理后台显示已登录、应用却让他反复登录）。本腿的旧形态是
 /// `unusable: Vec<String>`，把「naive 缺 cronet」与「构造失败」压成同一个 id 列表 —— 用户看到的只有
 /// 「N 个节点未纳入」，日志里同样只有 id。于是「某协议在测速链路上被静默剔除」这类缺陷**没有任何
-/// 地方会自曝**：两条缺席腿（`plan_temp_core_with_bindings` 的协议预筛、`build_temp_node` 的构造
+/// 地方会自曝**：两条缺席腿（`plan_temp_core_with_utls_policy` 的协议预筛、`build_temp_node` 的构造
 /// 失败）在盘面上长得一模一样。带上原因后，那类问题在日志汇总里当场现形。
 ///
 /// 响应字段 `notInPool` **仍只回 id**（跨语言契约不动）：对用户「本轮没测」是同一件事，成因是排查
@@ -1306,32 +1306,10 @@ fn unique_temp_core_tag(id: &str, taken: &BTreeSet<String>) -> String {
 /// 3. **tag 消歧**：同 tag 两个出站 ⇒ 核启动 FATAL。id 前 8 位碰撞时加序号
 ///    （[`unique_temp_core_tag`]），**不丢节点**。
 /// 4. **构造失败 → 缺席**：WG 缺 privateKey / 自定义 JSON 形态非法。绝不放一个半截出站进核。
-#[cfg(test)]
-#[must_use]
-pub fn plan_temp_core(servers: &[ServerConfig], env: &CoreBuildEnv) -> TempCorePlan {
-    plan_temp_core_with_bindings(servers, env, &BTreeMap::new())
-}
-
-/// `plan_temp_core` + 用户显式配置的节点/订阅/全局代理出口绑定。
 ///
-/// 临时核只在主核停止时运行，不需要 TUN 启动前的按目的路由推导；但显式策略属于用户配置，测速路径
-/// 必须与真实连接一致。映射只按节点 id 取值，空值继续交给操作系统逐目的选路。
-#[cfg(test)]
-#[must_use]
-pub fn plan_temp_core_with_bindings(
-    servers: &[ServerConfig],
-    env: &CoreBuildEnv,
-    bind_interfaces: &BTreeMap<String, String>,
-) -> TempCorePlan {
-    plan_temp_core_with_utls_policy(
-        servers,
-        env,
-        bind_interfaces,
-        None,
-        ProxyModeType::SystemProxy,
-    )
-}
-
+/// 用户显式配置的节点/订阅/全局代理出口绑定照传：临时核只在主核停止时运行，不需要 TUN 启动前的
+/// 按目的路由推导；但显式策略属于用户配置，测速路径必须与真实连接一致。映射只按节点 id 取值，
+/// 空值继续交给操作系统逐目的选路。
 #[must_use]
 pub fn plan_temp_core_with_utls_policy(
     servers: &[ServerConfig],

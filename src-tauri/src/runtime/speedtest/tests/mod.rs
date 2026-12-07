@@ -13,6 +13,25 @@ use crate::commands::speedtest::{FailKind, FailPhase, MeasureFailure};
 /// 测量闭包的「真实超时」夹具。
 const TIMED_OUT: MeasureFailure = MeasureFailure::new(FailPhase::Measure, FailKind::Timeout);
 
+fn plan_temp_core(servers: &[ServerConfig], env: &CoreBuildEnv) -> TempCorePlan {
+    plan_temp_core_with_bindings(servers, env, &BTreeMap::new())
+}
+
+/// Non-TUN desktop fixture; the takeover projection itself is covered separately.
+fn plan_temp_core_with_bindings(
+    servers: &[ServerConfig],
+    env: &CoreBuildEnv,
+    bind_interfaces: &BTreeMap<String, String>,
+) -> TempCorePlan {
+    plan_temp_core_with_utls_policy(
+        servers,
+        env,
+        bind_interfaces,
+        None,
+        ProxyModeType::SystemProxy,
+    )
+}
+
 fn env() -> CoreBuildEnv {
     CoreBuildEnv {
         platform: "linux".to_string(),

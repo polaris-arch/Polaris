@@ -8995,9 +8995,10 @@ pub(super) fn user_config_for_runtime_comparison(
     }
     config.singbox_dashboard =
         dashboard_enabled_on(platform, config.singbox_dashboard).then_some(true);
-    config.proxy_mode_type = config.proxy_mode_type.effective_on(platform);
+    let effective_mode = config.proxy_mode_type.effective_on(platform);
+    config.proxy_mode_type = effective_mode;
     config.allow_lan = config.allow_lan.filter(|enabled| *enabled);
-    if !config.proxy_mode_type.is_tun() {
+    if !effective_mode.is_tun() {
         config.tun_config = None;
     }
     if let Some(tun) = config.tun_config.as_mut() {

@@ -161,6 +161,18 @@ const RAW_JSON_REGISTRY: &[RawJsonSite] = &[
         "The candidate follows the same platform comparison as the running mode. A changed invalid value still requires review.",
     ),
     (
+        "src-tauri/src/runtime/proxy/lifecycle.rs",
+        "let mode: ProxyModeType = config .get(\"proxyModeType\") .cloned() .map(serde_json::from_value) .transpose() .ok()? .unwrap_or_default()",
+        1,
+        "snapshot_proxy_mode_type deserializes the running snapshot's stored value into the typed ProxyModeType and returns only mode.effective_on(self.helper.platform()). Android therefore reports TUN for every valid stored mode; the raw read only avoids parsing the whole UserConfig on each status read.",
+    ),
+    (
+        "src-tauri/src/commands/speedtest.rs",
+        "mixed_port, http_port, proxy_mode_type: config .get(\"proxyModeType\") .cloned() .and_then(|value| serde_json::from_value(value).ok()) .unwrap_or_default(), ..Default::default()",
+        1,
+        "user_config_for_temp_core rebuilds the typed UserConfig field when an unrelated field fails to parse. The temporary-core planner consumes it only through mesh_system_interface_available and managed_system_interfaces, both of which apply effective_on(platform); Android resolves to TUN there, and the platform guard still keeps mobile system interfaces off.",
+    ),
+    (
         "src-tauri/src/runtime/proxy/pending_changes.rs",
         r#""mixedPort" | "httpPort" => value .as_u64() .is_some_and(|port| port <= u64::from(u16::MAX)), "proxyMode" => matches!(value.as_str(), Some("direct" | "smart" | "global")), "proxyModeType" => matches!(value.as_str(), Some("systemProxy" | "tun" | "manual")), "logLevel" => matches!( value.as_str(), Some("trace" | "debug" | "info" | "warn" | "error" | "fatal" | "panic") ), "allowLan" | "enableIPv6" | "singboxDashboard" | "tlsFragment" | "blockQuic" | "blockBrowserDoh" | "fakeIpFilter" | "bypassLAN" | "appRoutingEnabled" | "interruptConnectionsOnSwitch" | "disableLogFile" => value.is_boolean(), _ => false,"#,
         1,
