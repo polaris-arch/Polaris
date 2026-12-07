@@ -3999,7 +3999,7 @@ impl ProxyRuntime {
                 {
                     return None;
                 }
-                let Some((settled, failed)) = self.runtime_config_apply.lock().ok().map(|state| {
+                let (settled, failed) = self.runtime_config_apply.lock().ok().map(|state| {
                     let settled = state.pending.is_none();
                     let failed = state.failed_tailscale_replay == Some(owner)
                         || initial.transaction_id.as_ref().is_some_and(|transaction| {
@@ -4009,9 +4009,7 @@ impl ProxyRuntime {
                             })
                         });
                     (settled, failed)
-                }) else {
-                    return None;
-                };
+                })?;
                 if failed {
                     return None;
                 }

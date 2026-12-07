@@ -2041,7 +2041,8 @@ async fn retained_rule_rejection_does_not_hide_the_next_damaged_source() {
 
     std::fs::write(resources.join("a.json"), invalid).unwrap();
     let a = rejection(&baseline.generated, "a");
-    let a_withdrawn = generate(&RejectedRuleSource::project(config, &[a.clone()]).unwrap());
+    let a_withdrawn =
+        generate(&RejectedRuleSource::project(config, std::slice::from_ref(&a)).unwrap());
     assert!(source_index(&a_withdrawn, "a").is_none());
     assert!(source_index(&a_withdrawn, "b").is_some());
 

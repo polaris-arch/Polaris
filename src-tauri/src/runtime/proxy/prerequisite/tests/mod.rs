@@ -833,7 +833,7 @@ fn finished_same_generation_producer_remains_joinable_while_outer_operation_sett
     let (core, _) = ready_for(&runtime);
     let saved = runtime.config.current().unwrap();
     let (completion, _) = watch::channel(NormalStartCompletion::Finished(
-        Ok(core.status.clone()),
+        Ok(Box::new(core.status.clone())),
         Some(core.generation),
     ));
     runtime.normal_start.lock().unwrap().replace(NormalStart {

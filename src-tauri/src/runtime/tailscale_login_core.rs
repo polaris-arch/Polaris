@@ -1927,7 +1927,7 @@ impl MainClaim {
     /// unproven Stop of its birth cannot fence a successor (D4).
     fn vacant(main: &Option<Self>) -> bool {
         main.as_ref()
-            .map_or(true, |claim| claim.entries.is_empty() && !claim.ever_armed)
+            .is_none_or(|claim| claim.entries.is_empty() && !claim.ever_armed)
     }
 
     #[cfg(any(target_os = "ios", target_os = "android"))]

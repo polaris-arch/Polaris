@@ -338,7 +338,7 @@ impl ReadyMainTicket {
 pub(super) enum NormalStartCompletion {
     Pending(u64),
     Starting(u64),
-    Finished(Result<ProxyStatus, StartError>, Option<u64>),
+    Finished(Result<Box<ProxyStatus>, StartError>, Option<u64>),
     Superseded,
 }
 

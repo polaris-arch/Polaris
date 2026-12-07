@@ -39,6 +39,7 @@ use crate::runtime::tailscale_login_core::{
 use crate::runtime::tailscale_status::{TailscaleStatusEvent, TailscaleStatusSnapshot};
 use crate::runtime::vpn_status::{OpenConnectStatusEvent, OpenVpnStatusEvent, VpnStatusSnapshot};
 use crate::runtime::x25519;
+#[cfg(any(not(target_os = "linux"), test))]
 use polaris_config_engine::user_config::app_config::UserConfig;
 use polaris_config_engine::user_config::server_config::ServerConfig;
 use tauri::AppHandle;
@@ -1339,6 +1340,7 @@ impl MeshRuntime {
     /// 同一份 `token` 还要**传进状态机**：拿锁后的这次判定只覆盖「排队期间」，而锁内还有
     /// `clear_inner` 的真实 await —— 那段窗口里发生的 cancel 只有靠这份凭据一路传到 `apply` 才认得出
     /// （状态机内部二次快照 = 把取消吞掉，见 `ExitRouteCancel::token` 文档）。
+    #[cfg(any(not(target_os = "linux"), test))]
     pub async fn exit_route_reconcile(
         &self,
         config: &UserConfig,
@@ -1364,6 +1366,7 @@ impl MeshRuntime {
     ///
     /// **先 cancel 再排队**：这正是「点停止最长卡 18s」的修法 —— 取消信号必须走锁外通道发出去，
     /// 在飞的 macOS 反查轮询在一个周期（1.5s）内收手，本方法随即拿到锁。
+    #[cfg(any(not(target_os = "linux"), test))]
     pub async fn exit_route_clear(&self) -> bool {
         self.exit_route_cancel.cancel();
         self.exit_route.lock().await.clear().await
@@ -1379,6 +1382,7 @@ impl MeshRuntime {
     /// 世代，但那之后还要排 `exit_route` 这把锁 —— 恰在排队期间停核的话，`clear` 先跑完，本腿随后
     /// 醒来会看到 `installed=None` 而去**给一个已停的核重装出口路由**（Linux 下反查直接返逻辑名，
     /// 一装一个准）。世代守卫够不着这个窗口（它在锁外判、锁在它之后拿），故这里再判一次凭据。
+    #[cfg(any(not(target_os = "linux"), test))]
     pub async fn exit_route_reassert(&self, config: &UserConfig, enable_ipv6: bool) {
         let token = self.exit_route_cancel.token();
         let mut mgr = self.exit_route.lock().await;
@@ -1874,6 +1878,7 @@ fn pick_tailnet_iface(
 }
 
 // Parse only successful, structured inventories. Unknown shapes remain cleanup debt.
+#[cfg(any(target_os = "linux", test))]
 fn linux_exit_route_inventory_absent(
     routes: &serde_json::Value,
     rules: &serde_json::Value,
@@ -1937,6 +1942,7 @@ fn linux_exit_route_inventory_absent(
 
 // Keep all-table inventory: an absent dedicated table may make a targeted dump
 // fail rather than return []. Numeric details distinguish relevant table identities.
+#[cfg(any(target_os = "linux", test))]
 fn linux_exit_route_inventory_args(family: &str) -> [Vec<&str>; 2] {
     [
         vec![
@@ -1947,6 +1953,7 @@ fn linux_exit_route_inventory_args(family: &str) -> [Vec<&str>; 2] {
 }
 
 // A failed, oversized or timed-out query is unknown, never proof of cleanup.
+#[cfg(target_os = "linux")]
 async fn read_linux_exit_route_inventory(
     mut command: tokio::process::Command,
 ) -> Option<serde_json::Value> {

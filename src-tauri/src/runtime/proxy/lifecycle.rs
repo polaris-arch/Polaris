@@ -76,7 +76,7 @@ fn gateway_start_preflight(config: &Value) -> Result<(), StartError> {
 }
 
 pub(super) enum StartLeg {
-    Finished(Result<ProxyStatus, StartError>, Option<u64>),
+    Finished(Result<Box<ProxyStatus>, StartError>, Option<u64>),
     Superseded,
 }
 
@@ -120,7 +120,7 @@ impl Drop for StopStateGate<'_> {
 }
 
 pub(super) enum RestartLeg {
-    Finished(Result<ProxyStatus, StartError>, Option<u64>),
+    Finished(Result<Box<ProxyStatus>, StartError>, Option<u64>),
     Superseded,
 }
 
@@ -823,7 +823,9 @@ impl ProxyRuntime {
         loop {
             let state = completion.borrow_and_update().clone();
             match state {
-                super::prerequisite::NormalStartCompletion::Finished(result, _) => return result,
+                super::prerequisite::NormalStartCompletion::Finished(result, _) => {
+                    return result.map(|status| *status)
+                }
                 super::prerequisite::NormalStartCompletion::Superseded => return Ok(self.status()),
                 _ => {}
             }
@@ -1309,7 +1311,7 @@ impl ProxyRuntime {
             t_start_request.elapsed().as_millis(),
             if r.is_ok() { "ok" } else { "error" }
         );
-        StartLeg::Finished(r, Some(my_gen))
+        StartLeg::Finished(r.map(Box::new), Some(my_gen))
     }
 
     /// 停止 sing-box（上游 `proxy:stop`）——**主动停止终态**：停核 ＋ 清系统代理（维度7 #8 对称面）。
@@ -1899,7 +1901,7 @@ impl ProxyRuntime {
             .restart_guarded_outcome(config, expected_generation)
             .await
         {
-            RestartLeg::Finished(result, _) => result,
+            RestartLeg::Finished(result, _) => result.map(|status| *status),
             RestartLeg::Superseded => Ok(self.status()),
         }
     }
@@ -1975,7 +1977,7 @@ impl ProxyRuntime {
             )
             .await
         {
-            RestartLeg::Finished(result, _) => result,
+            RestartLeg::Finished(result, _) => result.map(|status| *status),
             RestartLeg::Superseded => Ok(self.status()),
         };
         drop(legacy_lease);
