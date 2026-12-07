@@ -2397,7 +2397,7 @@ impl ProxyRuntime {
                 // The seal and the returned Child share this original birth,
                 // including a direct launch that owns no Tailscale directory yet.
                 #[cfg(any(target_os = "linux", target_os = "macos"))]
-                let main_claim_token = Some(main_reservation.claim_direct_birth()?);
+                let main_claim_token = Some(main_reservation.claim_main_birth()?);
                 let direct_proof_rejected = std::cell::Cell::new(false);
                 let direct_spawn = self.spawn_direct_native(
                     native_producer.as_ref(),
@@ -3398,6 +3398,12 @@ impl ProxyRuntime {
         }
         // The lease can reject before any helper operation is queued.
         let helper_call_lease = self.lease_legacy_start().map_err(|error| error.message)?;
+        // Like a direct birth, a helper birth registers even without Tailscale
+        // endpoints so a connected apply can reserve nodes under it.
+        #[cfg(any(target_os = "linux", target_os = "macos"))]
+        let helper_main_token = Some(main_reservation.claim_main_birth()?);
+        #[cfg(not(any(target_os = "linux", target_os = "macos")))]
+        let helper_main_token = main_reservation.claim_token();
         // Fence and helper flag publish under the same Child mutex.
         let attempt = {
             let closing = self
@@ -3410,10 +3416,8 @@ impl ProxyRuntime {
                     .into());
             }
             polaris_core_supervisor::with_check_admission(|| {
-                let attempt = self.register_helper_start_backend_in_generation(
-                    main_reservation.claim_token(),
-                    my_gen,
-                )?;
+                let attempt =
+                    self.register_helper_start_backend_in_generation(helper_main_token, my_gen)?;
                 main_reservation.arm_external_start();
                 Ok::<_, String>(attempt)
             })

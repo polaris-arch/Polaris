@@ -16,6 +16,7 @@ mod capacity;
 mod config_checker_process;
 mod main_claim_states;
 mod process_exit;
+mod runtime_hot_apply;
 mod stale;
 
 use super::*;

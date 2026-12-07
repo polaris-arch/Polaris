@@ -323,13 +323,13 @@ async fn empty_direct_birth_reserves_original_token_before_spawn() {
             .await
             .unwrap();
         assert!(reservation.claim_token().is_none());
-        assert!(reservation.claim_direct_birth().unwrap().same(&original));
+        assert!(reservation.claim_main_birth().unwrap().same(&original));
         assert!(reservation.claim_token().unwrap().same(&original));
         assert!(registry.assert_main_claims_drained(&gate).is_err());
         assert!(!registry.main_owns("unsaved-node", true));
         if spawned {
             reservation.arm_external_start();
-            assert!(reservation.claim_direct_birth().is_err());
+            assert!(reservation.claim_main_birth().is_err());
         }
         drop(reservation);
         let wrong = registry.mint_main_birth();

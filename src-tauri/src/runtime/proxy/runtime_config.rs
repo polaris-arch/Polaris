@@ -15,6 +15,9 @@ use crate::runtime::route_binding::{
     plan_protected_runtime_bindings, protected_generated_policy_compatible, ProtectedBindingPlan,
     ProtectedPhysicalRoot,
 };
+use crate::runtime::tailscale_login_core::{
+    BusyReason, ClaimError, ClaimStateKind, Drain, RuntimeClaimGuard, Settle, TxnKey,
+};
 use polaris_config_engine::builder::custom_rule_files::build_custom_rule_files;
 use polaris_config_engine::builder::generate::{dashboard_enabled_on, generate_running_candidate};
 use polaris_config_engine::builder::helpers::MIXED_INBOUND_TAG;
@@ -399,6 +402,312 @@ fn new_tailscale_state_scopes<'a>(
                     && old.taildrop_directory == endpoint.taildrop_directory
             })
         })
+}
+
+/// Tailscale node IDs the accepted graph runs and the candidate drops.
+fn removed_tailscale_state_scopes(
+    accepted: &SingBoxConfig,
+    candidate: &SingBoxConfig,
+) -> Vec<String> {
+    let kept = candidate.endpoints.as_deref().unwrap_or_default();
+    accepted
+        .endpoints
+        .as_deref()
+        .unwrap_or_default()
+        .iter()
+        .filter(|old| old.type_field == "tailscale")
+        .filter(|old| {
+            !kept.iter().any(|new| {
+                new.type_field == "tailscale"
+                    && new.tag == old.tag
+                    && new.state_directory == old.state_directory
+                    && new.taildrop_directory == old.taildrop_directory
+            })
+        })
+        .filter_map(tailscale_node_id)
+        .collect()
+}
+
+fn tailscale_node_id(endpoint: &polaris_config_engine::singbox::Endpoint) -> Option<String> {
+    std::path::Path::new(endpoint.state_directory.as_deref()?)
+        .file_name()?
+        .to_str()
+        .map(str::to_owned)
+}
+
+/// Desktop direct and helper births own every Tailscale writer of their
+/// process; only Linux and macOS admit connected Tailscale applies (A2).
+const DESKTOP_TAILSCALE_HOT: bool = cfg!(any(target_os = "linux", target_os = "macos"));
+
+/// A connected apply's Tailscale reservation. The guard withdraws on Drop
+/// until `arm`; every clone of the pending operation shares it.
+type TailscaleRuntimeClaim = Arc<std::sync::Mutex<RuntimeClaimGuard>>;
+
+enum TailscaleAdmission {
+    Restart(&'static str),
+    Decline(Box<RuntimeApplyResult>),
+}
+
+/// One reason per waited node; the replay polls exactly these IDs.
+fn tailscale_deferred(reason: BusyReason, ids: &[String]) -> RuntimeApplyResult {
+    let mut result = RuntimeApplyResult::status("deferred");
+    result
+        .reasons
+        .extend(ids.iter().map(|id| RuntimeApplyReason {
+            code: reason.code(),
+            path: format!("{TAILSCALE_REASON_PATH}{id}"),
+        }));
+    result
+}
+
+const TAILSCALE_REASON_PATH: &str = "endpoints.tailscale.";
+
+/// Keeps the unsettled-receipt poll count exact across every task exit.
+struct UnsettledPoll(Arc<ProxyRuntime>);
+
+impl Drop for UnsettledPoll {
+    fn drop(&mut self) {
+        if let Ok(mut state) = self.0.runtime_config_apply.lock() {
+            state.unsettled_polls = state.unsettled_polls.saturating_sub(1);
+        }
+    }
+}
+
+/// A retirement watch that ends without DRAINED leaves its removals at
+/// `Retiring{Unknown}`: only a Stop proof clears them (I3).
+struct RetirementWatch(Arc<ProxyRuntime>, Option<TailscaleRuntimeClaim>);
+
+impl Drop for RetirementWatch {
+    fn drop(&mut self) {
+        self.0
+            .observe_tailscale_retirement(self.1.as_ref(), "UNKNOWN");
+    }
+}
+
+impl ProxyRuntime {
+    /// Desktop admission of a connected apply's Tailscale adds and removals
+    /// (design 5.2, 5.3). `Ok(None)` keeps the pre-A2 behavior.
+    fn reserve_runtime_tailscale(
+        &self,
+        accepted: &SingBoxConfig,
+        candidate: &SingBoxConfig,
+        generation: u64,
+    ) -> Result<Option<TailscaleRuntimeClaim>, TailscaleAdmission> {
+        const RESTART: &str = "tailscaleStateScopeRequiresRestart";
+        if !DESKTOP_TAILSCALE_HOT {
+            return Ok(None);
+        }
+        let added: Vec<_> = new_tailscale_state_scopes(accepted, candidate).collect();
+        let removed = removed_tailscale_state_scopes(accepted, candidate);
+        if added.is_empty() && removed.is_empty() {
+            return Ok(None);
+        }
+        // System interfaces wait for K5/A9. An in-place change would reopen
+        // the directory its own retiring instance still writes.
+        let mut ids = Vec::with_capacity(added.len() + removed.len());
+        for endpoint in &added {
+            match tailscale_node_id(endpoint) {
+                Some(id) if endpoint.system_interface != Some(true) && !removed.contains(&id) => {
+                    ids.push(id);
+                }
+                _ => return Err(TailscaleAdmission::Restart(RESTART)),
+            }
+        }
+        ids.extend(removed.iter().cloned());
+        let Some(token) = self.main_token_for_stop().ok().flatten() else {
+            // Without a registered birth nothing can fence an added writer;
+            // a removal alone keeps its existing kernel-only handling.
+            return if added.is_empty() {
+                Ok(None)
+            } else {
+                Err(TailscaleAdmission::Restart(RESTART))
+            };
+        };
+        let Some(gate) = self.mesh.try_tailscale_state_gate() else {
+            return Err(TailscaleAdmission::Decline(Box::new(tailscale_deferred(
+                BusyReason::StateBusy,
+                &ids,
+            ))));
+        };
+        let Ok(values) = added
+            .iter()
+            .map(serde_json::to_value)
+            .collect::<Result<Vec<_>, _>>()
+        else {
+            return Err(TailscaleAdmission::Decline(Box::new(
+                RuntimeApplyResult::status("rejected"),
+            )));
+        };
+        let txn = TxnKey {
+            transaction_id: uuid::Uuid::new_v4().to_string(),
+            generation,
+        };
+        match self
+            .mesh
+            .reserve_tailscale_runtime(&gate, &token, txn, &values, &removed)
+        {
+            Ok(guard) => Ok(Some(Arc::new(std::sync::Mutex::new(guard)))),
+            // Nobody polls that receipt any more: settle it by rebuilding.
+            Err(ClaimError::Busy(BusyReason::ApplyInFlight))
+                if self.tailscale_apply_abandoned(&ids) =>
+            {
+                Err(TailscaleAdmission::Restart("tailscaleApplyUnconfirmed"))
+            }
+            Err(ClaimError::Busy(reason)) => Err(TailscaleAdmission::Decline(Box::new(
+                tailscale_deferred(reason, &ids),
+            ))),
+            Err(ClaimError::RetirementUnknown) => {
+                Err(TailscaleAdmission::Restart("tailscaleRetirementUnknown"))
+            }
+            // Conservative: a changed identity keeps the pre-A2 restart.
+            Err(ClaimError::IdentityMismatch | ClaimError::Invalid(_)) => {
+                Err(TailscaleAdmission::Restart(RESTART))
+            }
+            Err(ClaimError::TokenMismatch) => Err(TailscaleAdmission::Decline(Box::new(
+                tailscale_claim_unknown(),
+            ))),
+        }
+    }
+
+    fn tailscale_apply_abandoned(&self, ids: &[String]) -> bool {
+        let polling = self
+            .runtime_config_apply
+            .lock()
+            .map_or(true, |state| state.unsettled_polls > 0);
+        !polling
+            && ids.iter().any(|id| {
+                self.mesh.tailscale_main_entry_state(id) == Some(ClaimStateKind::Unconfirmed)
+            })
+    }
+
+    fn arm_tailscale_claim(&self, pending: &PendingOperation) -> bool {
+        let Some(claim) = &pending.tailscale_claim else {
+            return true;
+        };
+        claim
+            .lock()
+            .is_ok_and(|mut guard| self.mesh.arm_tailscale_runtime(&mut guard).is_ok())
+    }
+
+    fn settle_tailscale_claim(&self, pending: &PendingOperation, outcome: Settle) {
+        if let Some(guard) = pending
+            .tailscale_claim
+            .as_ref()
+            .and_then(|claim| claim.lock().ok())
+        {
+            self.mesh.settle_tailscale_runtime(&guard, outcome);
+        }
+    }
+
+    fn observe_tailscale_retirement(
+        &self,
+        claim: Option<&TailscaleRuntimeClaim>,
+        retirement: &str,
+    ) {
+        let drain = match retirement {
+            "PENDING" | "DRAINING" => return,
+            "DRAINED" => Drain::Drained,
+            _ => Drain::Unknown,
+        };
+        if let Some(guard) = claim.and_then(|claim| claim.lock().ok()) {
+            self.mesh.observe_tailscale_runtime_drain(&guard, drain);
+        }
+    }
+
+    /// Replay the exact saved edit once its nodes are ready, or at the wait
+    /// bound. A newer save or selector intent supersedes it.
+    fn schedule_tailscale_replay(
+        self: &Arc<Self>,
+        result: &RuntimeApplyResult,
+        owner: StagedSaveOwner,
+    ) {
+        if result.status != "deferred" {
+            return;
+        }
+        let limit = match result.reasons.first().map(|reason| reason.code) {
+            Some("tailscaleRetirementPending") => None,
+            Some("tailscaleLoginInFlight") => Some(Duration::from_secs(300)),
+            _ => Some(Duration::from_secs(60)),
+        };
+        let ids: Vec<String> = result
+            .reasons
+            .iter()
+            .filter_map(|reason| reason.path.strip_prefix(TAILSCALE_REASON_PATH))
+            .map(str::to_owned)
+            .collect();
+        let Ok(ticket) = self.runtime_config_apply.lock().map(|mut state| {
+            state.tailscale_replay = state.tailscale_replay.wrapping_add(1);
+            state.tailscale_replay
+        }) else {
+            return;
+        };
+        let me = Arc::clone(self);
+        tokio::spawn(async move {
+            let started = Instant::now();
+            let mut notice = Instant::now();
+            let is_current = || {
+                owner.is_current(&me)
+                    && me.core_running()
+                    && me
+                        .runtime_config_apply
+                        .lock()
+                        .is_ok_and(|state| state.tailscale_replay == ticket)
+            };
+            let result = loop {
+                tokio::select! {
+                    _ = me.gen_changed.notified() => {}
+                    _ = tokio::time::sleep(Duration::from_secs(1)) => {}
+                }
+                if !is_current() {
+                    return;
+                }
+                let blocked = me.mesh.try_tailscale_state_gate().is_none()
+                    || ids
+                        .iter()
+                        .any(|id| me.mesh.tailscale_runtime_add_blocked(id));
+                let expired = limit.is_some_and(|limit| started.elapsed() >= limit);
+                if !blocked || expired {
+                    let _serial = me.switch_serial.lock().await;
+                    if !is_current() {
+                        return;
+                    }
+                    let Ok(saved) = me.config.current() else {
+                        return;
+                    };
+                    let result = Box::pin(me.apply_runtime_candidate_with_policy(
+                        saved,
+                        None,
+                        Some(owner),
+                        false,
+                        RuntimeApplyRejectionFeedback::None,
+                    ))
+                    .await;
+                    if result.status != "deferred" || expired {
+                        break result;
+                    }
+                }
+                if notice.elapsed() >= Duration::from_secs(30) {
+                    notice = Instant::now();
+                    me.push_pending_changes();
+                }
+            };
+            let result = Box::pin(me.apply_required_restart(result)).await;
+            log::info!(
+                "deferred Tailscale apply replayed: status={} reasons={:?}",
+                result.status,
+                result.reasons
+            );
+        });
+    }
+}
+
+fn tailscale_claim_unknown() -> RuntimeApplyResult {
+    let mut result = RuntimeApplyResult::status("unconfirmed");
+    result.reasons.push(RuntimeApplyReason {
+        code: "tailscaleClaimUnknown",
+        path: "endpoints.tailscale".into(),
+    });
+    result
 }
 
 #[derive(Clone)]
@@ -1244,6 +1553,7 @@ struct PendingOperation {
     mesh_evidence: super::mesh_route_report::MeshRouteRunEvidence,
     tailnet_suspended_token: Option<u64>,
     tailnet_bindings: BTreeMap<String, super::tailnet_rules::TailnetRouteBinding>,
+    tailscale_claim: Option<TailscaleRuntimeClaim>,
 }
 
 #[cfg(target_os = "android")]
@@ -1301,6 +1611,10 @@ pub(super) struct RuntimeConfigApplyState {
     pending: Option<PendingOperation>,
     automatic_edit: Option<StagedSaveOwner>,
     last: Option<RuntimeApplyResult>,
+    /// Bounded background reconciles still polling an unsettled receipt.
+    unsettled_polls: usize,
+    /// Newest deferred Tailscale replay; older waiters stop (design 6.3).
+    tailscale_replay: u64,
 }
 
 #[derive(Clone)]
@@ -2505,6 +2819,34 @@ impl ProxyRuntime {
                         result.status,
                         started_at.elapsed().as_millis()
                     );
+                    if result.status == "deferred" {
+                        if let Some(blocker) = self.hot_config_edit_blocker(&edit.previous, owner) {
+                            return Ok(not_committed(blocker));
+                        }
+                        let Some(revision) = self.config.commit_prepared_config_edit(
+                            edit,
+                            || {
+                                same_idle_owner()
+                                    && self.status.try_read().is_ok_and(|status| status.running)
+                            },
+                            |_| {},
+                        )?
+                        else {
+                            return Ok(not_committed(HotConfigEditOutcome::Retryable));
+                        };
+                        // The deferred worker reads the saved config. Start it
+                        // only after this edit owns a durable revision.
+                        let result = self.remember_runtime_result(*result);
+                        self.schedule_tailscale_replay(
+                            &result,
+                            StagedSaveOwner { revision, ..owner },
+                        );
+                        return Ok(HotConfigEditOutcome::Saved {
+                            runtime_apply: Some(Box::new(result)),
+                            revision,
+                            saved_offline: false,
+                        });
+                    }
                     let outcome = match result.status {
                         "restartRequired" | "impactConfirmationRequired" => {
                             HotConfigEditOutcome::NeedsManual {
@@ -3055,7 +3397,7 @@ impl ProxyRuntime {
             if prospective {
                 return decline(RuntimeApplyResult::status("conflict"));
             }
-            let result = Box::pin(self.reconcile_runtime_operation(&client, pending)).await;
+            let result = Box::pin(self.reconcile_runtime_operation(&client, &pending)).await;
             let superseded = result
                 .reasons
                 .iter()
@@ -3379,6 +3721,25 @@ impl ProxyRuntime {
         // An authenticated Core Plan alone cannot update the App registry.
         #[cfg(target_os = "android")]
         let mut android_runtime_writer = None;
+        // Desktop reserves added and removed nodes before Plan; every early
+        // return below drops the unarmed guard and withdraws it (D1).
+        let tailscale_claim = match self.reserve_runtime_tailscale(
+            &baseline.generated,
+            &outcome.config,
+            generation,
+        ) {
+            Ok(claim) => claim,
+            Err(TailscaleAdmission::Restart(code)) => {
+                return decline(restart_choice(
+                    &candidate,
+                    code,
+                    vec!["endpoints.tailscale.state_directory".into()],
+                    generation,
+                    intent,
+                ));
+            }
+            Err(TailscaleAdmission::Decline(result)) => return Err(result),
+        };
         {
             let mut new_scopes = new_tailscale_state_scopes(&baseline.generated, &outcome.config);
             if let Some(endpoint) = new_scopes.next() {
@@ -3448,7 +3809,7 @@ impl ProxyRuntime {
                 #[cfg(target_os = "android")]
                 let native_admitted = android_runtime_writer.is_some();
                 #[cfg(not(target_os = "android"))]
-                let native_admitted = false;
+                let native_admitted = tailscale_claim.is_some();
                 if !native_admitted {
                     return decline(restart_choice(
                         &candidate,
@@ -3919,6 +4280,7 @@ impl ProxyRuntime {
             protected_binding_plan,
             #[cfg(target_os = "android")]
             android_runtime_writer,
+            tailscale_claim,
             generation,
             intent,
             candidate,
@@ -4296,6 +4658,11 @@ impl ProxyRuntime {
         {
             source.submitted();
         }
+        // Arm last: from here only a receipt or a Stop proof may settle it.
+        if !self.arm_tailscale_claim(&pending) {
+            let _ = self.release_unapplied_runtime_pending(&pending);
+            return self.remember_runtime_result(tailscale_claim_unknown());
+        }
         let result = client
             .apply_runtime_config(daemon::ApplyRuntimeConfigRequest {
                 contract_version: 1,
@@ -4344,8 +4711,10 @@ impl ProxyRuntime {
                     Err(error) => *error,
                 }
             }
-            Err(_) => Box::pin(self.reconcile_runtime_operation(&client, pending.clone())).await,
+            Err(_) => Box::pin(self.reconcile_runtime_operation(&client, &pending)).await,
         };
+        // Whatever the receipt did not settle stays owned until Stop (I3).
+        self.settle_tailscale_claim(&pending, Settle::Unknown);
         drop(egress_write);
         log::info!(
             "runtime config apply settled: status={} reasons={:?} core={core_outcome} rpc_ms={} settle_ms={}",
@@ -4393,7 +4762,11 @@ impl ProxyRuntime {
                 Err(result) => self.remember_runtime_result(*result),
             };
         }
-        if in_progress && result.status == "unconfirmed" {
+        let abort_needs_observation = result
+            .reasons
+            .iter()
+            .any(|reason| matches!(reason.code, "ABORTING_UNAPPLIED" | "ABORTED_DEGRADED"));
+        if (in_progress || abort_needs_observation) && result.status == "unconfirmed" {
             result.tracked_selection_pending = matches!(
                 pending.rejection_feedback,
                 RuntimeApplyRejectionFeedback::SelectedExit(_)
@@ -4404,7 +4777,12 @@ impl ProxyRuntime {
             // generation, a settled status or the bounded deadline.
             let me = Arc::clone(self);
             let transaction_id = transaction_id.clone();
+            let tailscale_claim = pending.tailscale_claim.clone();
+            if let Ok(mut state) = self.runtime_config_apply.lock() {
+                state.unsettled_polls += 1;
+            }
             tokio::spawn(async move {
+                let _poll = UnsettledPoll(Arc::clone(&me));
                 let deadline = Instant::now() + Duration::from_secs(60);
                 let mut delay = Duration::from_secs(1);
                 loop {
@@ -4412,7 +4790,17 @@ impl ProxyRuntime {
                     if me.gate.generation() != generation {
                         return;
                     }
-                    let settled = me.runtime_apply_status(transaction_id.clone()).await;
+                    let settled = me
+                        .runtime_apply_status_inner(transaction_id.clone(), Some((owner, deadline)))
+                        .await;
+                    if settled.restart_confirmation.is_some() {
+                        let result = Box::pin(me.apply_required_restart(settled)).await;
+                        log::info!(
+                            "runtime abort recovery: status={} transaction={transaction_id}",
+                            result.status
+                        );
+                        return;
+                    }
                     if settled.status != "unconfirmed" {
                         log::info!(
                             "runtime config transaction reconciled: status={} reasons={:?}",
@@ -4425,6 +4813,9 @@ impl ProxyRuntime {
                         log::warn!(
                             "runtime config transaction still unsettled after bounded reconcile"
                         );
+                        // Nobody will learn whether its removals committed:
+                        // a re-add now rebuilds instead of waiting forever (Q1).
+                        me.observe_tailscale_retirement(tailscale_claim.as_ref(), "UNKNOWN");
                         return;
                     }
                     delay = (delay * 2).min(Duration::from_secs(8));
@@ -4456,12 +4847,12 @@ impl ProxyRuntime {
     async fn reconcile_runtime_operation(
         self: &Arc<Self>,
         client: &SingBoxApiClient,
-        pending: PendingOperation,
+        pending: &PendingOperation,
     ) -> RuntimeApplyResult {
         if let Some(h) = pending.api_handoff.as_ref().filter(|h| !h.confirmed()) {
             let known_committed = h.has_verifier().await;
             if known_committed {
-                if let Err(error) = self.confirm_runtime_api_handoff(&pending).await {
+                if let Err(error) = self.confirm_runtime_api_handoff(pending).await {
                     return *error;
                 }
             }
@@ -4510,17 +4901,23 @@ impl ProxyRuntime {
                             identity_equal(status.active.as_ref(), operation.active.as_ref())
                                 && status.control_revision == operation.control_revision;
                         match self
-                            .acknowledge_regeneration_owner(&pending, operation)
+                            .acknowledge_regeneration_owner(pending, operation)
                             .await
                         {
                             Ok(operation) => {
                                 let mut result = self
                                     .settle_runtime_operation_with_physical_verification(
-                                        &pending, operation,
+                                        pending, operation,
                                     )
                                     .await;
                                 if !active_matches {
                                     result.rejected_selection_revision = None;
+                                    result.reasons.retain(|reason| {
+                                        !matches!(
+                                            reason.code,
+                                            "ABORTING_UNAPPLIED" | "ABORTED_DEGRADED"
+                                        )
+                                    });
                                 }
                                 result
                             }
@@ -4542,7 +4939,7 @@ impl ProxyRuntime {
                     && identity_equal(status.active.as_ref(), Some(identity))
                     && status.control_revision == pending.plan.expected_control_revision =>
             {
-                let released = self.release_unapplied_runtime_pending(&pending);
+                let released = self.release_unapplied_runtime_pending(pending);
                 RuntimeApplyResult::status(if released { "rejected" } else { "unconfirmed" })
             }
             _ => RuntimeApplyResult::status("unconfirmed"),
@@ -4914,6 +5311,9 @@ impl ProxyRuntime {
             return false;
         };
         drop(state);
+        // A verified unapplied receipt withdraws this transaction's armed
+        // reservation; a pre-RPC release finds it unarmed and changes nothing.
+        self.settle_tailscale_claim(&owner, Settle::Unapplied);
         #[cfg(target_os = "android")]
         if let Some(source) = owner
             .android_runtime_writer
@@ -5027,12 +5427,34 @@ impl ProxyRuntime {
                 }
                 return result;
             }
-            return RuntimeApplyResult::status("unconfirmed");
-        }
-        if pending.api_handoff.as_ref().is_some_and(|h| !h.confirmed()) {
-            return RuntimeApplyResult::status("unconfirmed");
+            let mut result = RuntimeApplyResult::status("unconfirmed");
+            if identity_equal(operation.active.as_ref(), operation.before.as_ref())
+                && operation.control_revision == pending.plan.expected_control_revision
+            {
+                if let Ok(
+                    state @ (daemon::RuntimeOperationState::AbortingUnapplied
+                    | daemon::RuntimeOperationState::AbortedDegraded),
+                ) = daemon::RuntimeOperationState::try_from(operation.state)
+                {
+                    result.reasons.push(RuntimeApplyReason {
+                        code: state.as_str_name(),
+                        path: "runtime.apply".into(),
+                    });
+                }
+            }
+            return result;
         }
         if pending.committed_identity(&operation).is_none() {
+            return RuntimeApplyResult::status("unconfirmed");
+        }
+        // The kernel committed this exact transaction whatever App publication
+        // decides next; its removals start retiring now.
+        self.settle_tailscale_claim(pending, Settle::Committed);
+        self.observe_tailscale_retirement(
+            pending.tailscale_claim.as_ref(),
+            &operation.retirement_state,
+        );
+        if pending.api_handoff.as_ref().is_some_and(|h| !h.confirmed()) {
             return RuntimeApplyResult::status("unconfirmed");
         }
         // Record the verified Core fact even when a later App owner prevents R
@@ -5530,9 +5952,11 @@ impl ProxyRuntime {
         let initial = operation.retirement_state.clone();
         let candidate = pending.candidate.clone();
         let scope = pending.deletion_scope.clone();
+        let tailscale_claim = pending.tailscale_claim.clone();
         // An empty deletion scope does not end native listener observation.
         // PENDING can acquire the first fixed UNKNOWN proof after K/D settle.
         tokio::spawn(async move {
+            let _watch = RetirementWatch(Arc::clone(&me), tailscale_claim.clone());
             let mut retirement = initial;
             loop {
                 let retained = me.runtime_config_apply.lock().is_ok_and(|state| {
@@ -5636,6 +6060,7 @@ impl ProxyRuntime {
                             return;
                         };
                         retirement = observed.retirement_state.unwrap_or_default();
+                        me.observe_tailscale_retirement(tailscale_claim.as_ref(), &retirement);
                         me.push_pending_changes();
                     }
                     Ok(_) => return, // Expired/unknown receipts leave the journal intact.
@@ -5848,44 +6273,51 @@ impl ProxyRuntime {
         .await
     }
 
-    /// User choice is bound to the exact candidate, running projection, generation
-    /// and selection intent. Confirmation cannot silently apply a later edit.
     pub(crate) async fn apply_pending_transaction(
         self: &Arc<Self>,
         confirmation: Option<String>,
     ) -> RuntimeApplyResult {
-        let _serial = self.switch_serial.lock().await;
         if let Some(token) = confirmation {
-            let choice = self
-                .runtime_config_apply
-                .lock()
-                .ok()
-                .and_then(|mut state| state.restart.take_if(|choice| choice.token == token));
-            let Some(choice) = choice else {
-                return self.runtime_native_result(RuntimeApplyResult::status("conflict"));
-            };
-            let baseline = self
-                .runtime_config_baseline
-                .read()
-                .ok()
-                .and_then(|value| value.clone());
-            let Some(baseline) = baseline.filter(|value| value.generation == choice.generation)
-            else {
-                return self.remember_runtime_result(RuntimeApplyResult::status("unconfirmed"));
-            };
-            let Ok(client) = self.runtime_management_client(choice.generation).await else {
-                return self.remember_runtime_result(RuntimeApplyResult::status("unconfirmed"));
-            };
-            if let Err(result) = paired_runtime_capabilities(&client, &baseline.pairing).await {
-                return self.remember_runtime_result(*result);
-            }
-            return self.commit_confirmed_runtime_restart(choice);
+            return self.confirm_runtime_restart(token).await;
         }
+        let _serial = self.switch_serial.lock().await;
+        let owner = StagedSaveOwner::capture(self, self.config.saved_revision());
         let candidate = match self.config.current() {
             Ok(candidate) => candidate,
             Err(_) => return RuntimeApplyResult::status("rejected"),
         };
-        Box::pin(self.apply_runtime_candidate(candidate, false)).await
+        let result = Box::pin(self.apply_runtime_candidate(candidate, false)).await;
+        self.schedule_tailscale_replay(&result, owner);
+        result
+    }
+
+    /// Confirmation is bound to the exact candidate, running projection,
+    /// generation and selection intent for both explicit and automatic restarts.
+    async fn confirm_runtime_restart(self: &Arc<Self>, token: String) -> RuntimeApplyResult {
+        let _serial = self.switch_serial.lock().await;
+        let choice = self
+            .runtime_config_apply
+            .lock()
+            .ok()
+            .and_then(|mut state| state.restart.take_if(|choice| choice.token == token));
+        let Some(choice) = choice else {
+            return self.runtime_native_result(RuntimeApplyResult::status("conflict"));
+        };
+        let baseline = self
+            .runtime_config_baseline
+            .read()
+            .ok()
+            .and_then(|value| value.clone());
+        let Some(baseline) = baseline.filter(|value| value.generation == choice.generation) else {
+            return self.remember_runtime_result(RuntimeApplyResult::status("unconfirmed"));
+        };
+        let Ok(client) = self.runtime_management_client(choice.generation).await else {
+            return self.remember_runtime_result(RuntimeApplyResult::status("unconfirmed"));
+        };
+        if let Err(result) = paired_runtime_capabilities(&client, &baseline.pairing).await {
+            return self.remember_runtime_result(*result);
+        }
+        self.commit_confirmed_runtime_restart(choice)
     }
 
     /// Accepts a restart choice on the user's behalf exactly once. Token and
@@ -5898,7 +6330,7 @@ impl ProxyRuntime {
             Some(token) if result.status == "restartRequired" => token.clone(),
             _ => return result,
         };
-        let confirmed = Box::pin(self.apply_pending_transaction(Some(token))).await;
+        let confirmed = Box::pin(self.confirm_runtime_restart(token)).await;
         self.settle_automatic_restart(confirmed, result.reasons)
     }
 
@@ -6099,10 +6531,7 @@ impl ProxyRuntime {
         }
         if pending.api_handoff.as_ref().is_some_and(|h| !h.confirmed()) {
             let observed = self
-                .reconcile_runtime_operation(
-                    &pending.api_handoff.as_ref().unwrap().origin,
-                    pending.clone(),
-                )
+                .reconcile_runtime_operation(&pending.api_handoff.as_ref().unwrap().origin, pending)
                 .await;
             if !pending.api_handoff.as_ref().unwrap().confirmed() {
                 return observed;
@@ -6157,9 +6586,7 @@ impl ProxyRuntime {
                 }
                 Err(_) => {
                     // Unknown outcome: only read the same receipt, never resend.
-                    return self
-                        .reconcile_runtime_operation(&client, pending.clone())
-                        .await;
+                    return self.reconcile_runtime_operation(&client, pending).await;
                 }
             }
         };
@@ -6211,7 +6638,7 @@ impl ProxyRuntime {
         transaction_id: String,
     ) -> RuntimeApplyResult {
         let mut result = self
-            .runtime_apply_status_inner(transaction_id.clone())
+            .runtime_apply_status_inner(transaction_id.clone(), None)
             .await;
         result.transaction_id = Some(transaction_id);
         self.annotate_runtime_host_result(&mut result);
@@ -6221,6 +6648,7 @@ impl ProxyRuntime {
     async fn runtime_apply_status_inner(
         self: &Arc<Self>,
         transaction_id: String,
+        abort_recovery: Option<(StagedSaveOwner, Instant)>,
     ) -> RuntimeApplyResult {
         let _serial = self.switch_serial.lock().await;
         if !self.core_running() {
@@ -6277,7 +6705,24 @@ impl ProxyRuntime {
         };
         let owner = pending.staged_save_owner();
         let feedback = pending.rejection_feedback;
-        let result = self.reconcile_runtime_operation(&client, pending).await;
+        let result = self.reconcile_runtime_operation(&client, &pending).await;
+        if let Some((admitted, deadline)) = abort_recovery {
+            if let Some(abort) = result.reasons.iter().find(|reason| {
+                reason.code == "ABORTED_DEGRADED"
+                    || (Instant::now() >= deadline && reason.code == "ABORTING_UNAPPLIED")
+            }) {
+                // Restart the exact edit whose Apply failed. A newer save or
+                // selector intent must never lend it authority to stop Core.
+                return self.restart_choice_at_revision(
+                    &pending.candidate,
+                    abort.code,
+                    vec![abort.path.clone()],
+                    admitted.generation,
+                    admitted.intent,
+                    Some(admitted.revision),
+                );
+            }
+        }
         // The foreground switch reports its own terminal receipt. Only this
         // status path reports a previously pending selection to its source.
         if let (RuntimeApplyRejectionFeedback::SelectedExit(source), Some(owner), Some(emitter)) = (

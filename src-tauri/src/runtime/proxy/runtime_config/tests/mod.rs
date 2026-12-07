@@ -1955,6 +1955,7 @@ pub(super) fn ts_pending_raw_fixture(rt: &Arc<ProxyRuntime>, raw: Value) -> Pend
         mesh_evidence,
         tailnet_suspended_token: None,
         tailnet_bindings,
+        tailscale_claim: None,
     }
 }
 
@@ -2271,7 +2272,7 @@ async fn ts_apply_unknown_stays_paused_only_proven_unapplied_resumes() {
     aborting.state = daemon::RuntimeOperationState::AbortingUnapplied as i32;
     let unconfirmed = rt.settle_runtime_operation(&pending, aborting).await;
     assert_eq!(unconfirmed.status, "unconfirmed");
-    assert!(unconfirmed.reasons.is_empty());
+    assert_eq!(unconfirmed.reasons[0].code, "ABORTING_UNAPPLIED");
     assert!(rt.tailnet_context().unwrap().suspended);
     let mut unknown = receipt.clone();
     unknown.candidate_digest = "wrong".into();
@@ -2974,7 +2975,7 @@ async fn unknown_receipt_needs_expiry_or_exact_unapplied_rejection() {
     )
     .unwrap();
     pending.plan.expires_at_unix_milli = expiry;
-    rt.runtime_config_apply.lock().unwrap().pending = Some(pending);
+    rt.runtime_config_apply.lock().unwrap().pending = Some(pending.clone());
     let (entered, entered_rx) = tokio::sync::oneshot::channel();
     let (release, release_rx) = tokio::sync::oneshot::channel();
     *rpc.status_hold.lock().unwrap() = Some((entered, release_rx));
@@ -2992,8 +2993,45 @@ async fn unknown_receipt_needs_expiry_or_exact_unapplied_rejection() {
     assert_eq!(read.await.unwrap().status, "unconfirmed");
     assert!(read_started.elapsed() < Duration::from_secs(2));
     assert!(rt.runtime_config_apply.lock().unwrap().pending.is_some());
-    assert_eq!(rt.runtime_apply_status(id).await.status, "rejected");
+    assert_eq!(rt.runtime_apply_status(id.clone()).await.status, "rejected");
     assert!(rt.runtime_config_apply.lock().unwrap().pending.is_none());
+
+    rt.config.save_full(&pending.desired).unwrap();
+    *rt.current_config.write().unwrap() = Some(pending.desired.clone());
+    let owner = StagedSaveOwner::capture(&rt, rt.config.saved_revision());
+    rt.runtime_config_apply.lock().unwrap().pending = Some(pending.clone());
+    let mut abort = committed_ts_receipt(&pending);
+    abort.active = abort.before.clone();
+    abort.control_revision = pending.plan.expected_control_revision;
+    abort.state = daemon::RuntimeOperationState::AbortingUnapplied as i32;
+    *rpc.status.lock().unwrap() = native_retirement_status(abort.clone());
+    let before_deadline = Instant::now() + Duration::from_secs(60);
+    assert_eq!(
+        rt.runtime_apply_status_inner(id.clone(), Some((owner, before_deadline)))
+            .await
+            .status,
+        "unconfirmed"
+    );
+    let expired = Instant::now();
+    let restart = rt
+        .runtime_apply_status_inner(id.clone(), Some((owner, expired)))
+        .await;
+    assert_eq!(restart.reasons[0].code, "ABORTING_UNAPPLIED");
+    rt.cancel_runtime_restart_choice(&restart.restart_confirmation.unwrap());
+    abort.state = daemon::RuntimeOperationState::AbortedDegraded as i32;
+    *rpc.status.lock().unwrap() = native_retirement_status(abort);
+    let restart = rt
+        .runtime_apply_status_inner(id.clone(), Some((owner, before_deadline)))
+        .await;
+    assert_eq!(restart.reasons[0].code, "ABORTED_DEGRADED");
+    rt.cancel_runtime_restart_choice(&restart.restart_confirmation.unwrap());
+    rt.config.save_full(&pending.desired).unwrap();
+    assert_eq!(
+        rt.runtime_apply_status_inner(id, Some((owner, expired)))
+            .await
+            .status,
+        "conflict"
+    );
     server.abort();
 }
 
@@ -6658,4 +6696,71 @@ fn subscription_egress_token_detects_restart_write_and_graph_change() {
         assert!(latest.is_some(), "{why}: still proxied");
         assert_ne!(latest.as_ref(), Some(&token), "{why}");
     }
+}
+
+fn ts_scope_config(nodes: &[(&str, &str)]) -> SingBoxConfig {
+    let mut config = ts_pending_fixture_config();
+    config.endpoints = Some(
+        nodes
+            .iter()
+            .map(|(tag, id)| polaris_config_engine::singbox::Endpoint {
+                type_field: "tailscale".into(),
+                tag: (*tag).into(),
+                state_directory: Some(format!("/config/tailscale/{id}")),
+                ..Default::default()
+            })
+            .collect(),
+    );
+    config
+}
+
+fn ts_pending_fixture_config() -> SingBoxConfig {
+    let (rt, _dir, _calls) = crate::runtime::proxy::tests::test_runtime_recording();
+    ts_pending_fixture(&rt, "https://one.example").generated
+}
+
+#[test]
+fn tailscale_scope_diff_names_added_and_removed_nodes() {
+    let accepted = ts_scope_config(&[("one", "a"), ("two", "b")]);
+    let candidate = ts_scope_config(&[("one", "a"), ("three", "c")]);
+    let added: Vec<_> = new_tailscale_state_scopes(&accepted, &candidate)
+        .filter_map(tailscale_node_id)
+        .collect();
+    assert_eq!(added, ["c"]);
+    assert_eq!(removed_tailscale_state_scopes(&accepted, &candidate), ["b"]);
+    // An in-place change shows up on both sides; admission keeps the restart.
+    let renamed = ts_scope_config(&[("uno", "a"), ("two", "b")]);
+    assert_eq!(removed_tailscale_state_scopes(&accepted, &renamed), ["a"]);
+    assert_eq!(new_tailscale_state_scopes(&accepted, &renamed).count(), 1);
+    assert!(removed_tailscale_state_scopes(&accepted, &accepted).is_empty());
+}
+
+#[test]
+fn deferred_result_names_each_waited_node_with_a_stable_code() {
+    let ids = ["a".to_owned(), "b".to_owned()];
+    let result = tailscale_deferred(BusyReason::RetirementPending, &ids);
+    assert_eq!(result.status, "deferred");
+    assert!(!result.restart_required);
+    assert_eq!(
+        result
+            .reasons
+            .iter()
+            .map(|reason| (reason.code, reason.path.as_str()))
+            .collect::<Vec<_>>(),
+        [
+            ("tailscaleRetirementPending", "endpoints.tailscale.a"),
+            ("tailscaleRetirementPending", "endpoints.tailscale.b"),
+        ]
+    );
+    for (reason, code) in [
+        (BusyReason::StateBusy, "tailscaleStateBusy"),
+        (BusyReason::LoginInFlight, "tailscaleLoginInFlight"),
+        (BusyReason::ApplyInFlight, "tailscaleApplyInFlight"),
+    ] {
+        assert_eq!(reason.code(), code);
+    }
+    assert_eq!(
+        tailscale_claim_unknown().reasons[0].code,
+        "tailscaleClaimUnknown"
+    );
 }

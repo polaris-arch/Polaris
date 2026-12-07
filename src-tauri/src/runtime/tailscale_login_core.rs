@@ -1841,6 +1841,9 @@ impl MainBirthToken {
 struct MainClaim {
     token: MainBirthToken,
     entries: HashMap<String, ClaimEntry>,
+    /// Set once any runtime reservation armed. Until then an empty claim
+    /// never fenced a writer and a later birth may replace it (D4).
+    ever_armed: bool,
 }
 
 struct ClaimEntry {
@@ -1878,7 +1881,6 @@ enum ClaimState {
     },
 }
 
-#[cfg_attr(not(test), allow(dead_code))] // A2 constructs these outcomes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Drain {
     Pending,
@@ -1916,7 +1918,15 @@ impl MainClaim {
         Self {
             token,
             entries: HashMap::new(),
+            ever_armed: false,
         }
+    }
+
+    /// An empty, never-armed claim registered no Tailscale writer, so an
+    /// unproven Stop of its birth cannot fence a successor (D4).
+    fn vacant(main: &Option<Self>) -> bool {
+        main.as_ref()
+            .map_or(true, |claim| claim.entries.is_empty() && !claim.ever_armed)
     }
 
     #[cfg(any(target_os = "ios", target_os = "android", test))]
@@ -1941,9 +1951,23 @@ impl MainClaim {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum BusyReason {
+    /// The real TS gate is held by another Tailscale operation (D5).
+    StateBusy,
     LoginInFlight,
     ApplyInFlight,
     RetirementPending,
+}
+
+impl BusyReason {
+    /// Stable `deferred` reason code (design 10.5).
+    pub(crate) fn code(self) -> &'static str {
+        match self {
+            Self::StateBusy => "tailscaleStateBusy",
+            Self::LoginInFlight => "tailscaleLoginInFlight",
+            Self::ApplyInFlight => "tailscaleApplyInFlight",
+            Self::RetirementPending => "tailscaleRetirementPending",
+        }
+    }
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -1956,7 +1980,6 @@ pub(crate) enum ClaimError {
     Invalid(String),
 }
 
-#[cfg_attr(not(test), allow(dead_code))] // A2 constructs these outcomes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Settle {
     Committed,
@@ -1978,8 +2001,15 @@ pub(crate) struct RuntimeClaimGuard {
 }
 
 impl RuntimeClaimGuard {
+    pub(crate) fn token(&self) -> &MainBirthToken {
+        &self.token
+    }
+
+    pub(crate) fn txn(&self) -> &TxnKey {
+        &self.txn
+    }
+
     /// Call immediately before the apply request can reach the kernel.
-    #[cfg_attr(not(test), allow(dead_code))] // A2 wires runtime apply.
     pub(crate) fn arm(&mut self, registry: &LoginCoreRegistry) -> Result<(), ClaimError> {
         if self.armed {
             return Ok(());
@@ -2010,6 +2040,9 @@ impl RuntimeClaimGuard {
             {
                 *armed = true;
             }
+        }
+        if !self.added.is_empty() || !self.removed.is_empty() {
+            claim.ever_armed = true;
         }
         for id in &self.removed {
             if let Some(entry) = claim
@@ -2135,10 +2168,12 @@ impl MainReservation<'_, '_> {
         self.registered.then(|| self.token.clone())
     }
 
+    /// Register this birth even without Tailscale endpoints so a runtime
+    /// apply can reserve nodes under it.
     #[cfg(any(target_os = "linux", target_os = "macos"))]
-    pub(crate) fn claim_direct_birth(&mut self) -> Result<MainBirthToken, String> {
+    pub(crate) fn claim_main_birth(&mut self) -> Result<MainBirthToken, String> {
         if self.external_possible {
-            return Err("Tailscale direct birth must be registered before spawn".into());
+            return Err("Tailscale main birth must be registered before spawn".into());
         }
         if !self.registered {
             let mut main = self
@@ -2147,7 +2182,7 @@ impl MainReservation<'_, '_> {
                 .main
                 .lock()
                 .map_err(|_| "Tailscale main ownership is unknown".to_owned())?;
-            if main.is_some() {
+            if !MainClaim::vacant(&main) {
                 return Err("Tailscale main reservation already owns a physical attempt".into());
             }
             *main = Some(MainClaim::new(self.token.clone()));
@@ -3649,7 +3684,8 @@ impl LoginCoreRegistry {
             .main
             .lock()
             .map_err(|_| "Tailscale main registry lock poisoned")?
-            .is_some()
+            .as_ref()
+            .is_some_and(|claim| !claim.entries.is_empty() || claim.ever_armed)
         {
             return Err("Tailscale main reservation already owns a physical attempt".into());
         }
@@ -3672,13 +3708,14 @@ impl LoginCoreRegistry {
             .main
             .lock()
             .map_err(|_| "Tailscale main registry lock poisoned")?;
-        if main.is_some() {
+        if !MainClaim::vacant(&main) {
             return Err("Tailscale main reservation changed during transient close".into());
         }
         self.attempts.block_drafts(|id, _| entries.contains_key(id));
         *main = Some(MainClaim {
             token: token.clone(),
             entries,
+            ever_armed: false,
         });
         Ok(MainReservation {
             registry: self,
@@ -3871,7 +3908,6 @@ impl LoginCoreRegistry {
 
     /// Reserve a runtime apply's added and removed nodes under the real TS
     /// gate. All-or-nothing: on any error nothing is written.
-    #[cfg_attr(not(test), allow(dead_code))] // A2 wires runtime apply.
     pub(crate) fn reserve_runtime(
         &self,
         gate: &tokio::sync::MutexGuard<'_, ()>,
@@ -3982,7 +4018,6 @@ impl LoginCoreRegistry {
 
     /// Settle an armed runtime apply. Only `shared.main` is taken; a wrong
     /// birth or transaction is a no-op returning `false`.
-    #[cfg_attr(not(test), allow(dead_code))] // A2 wires runtime apply.
     pub(crate) fn settle_runtime(
         &self,
         token: &MainBirthToken,
@@ -4038,7 +4073,6 @@ impl LoginCoreRegistry {
     }
 
     /// Record the retirement observation of this transaction's removals.
-    #[cfg_attr(not(test), allow(dead_code))] // A2 wires retirement reconcile.
     pub(crate) fn observe_runtime_drain(
         &self,
         token: &MainBirthToken,
@@ -4068,6 +4102,29 @@ impl LoginCoreRegistry {
             }
         }
         matched
+    }
+
+    /// Whether a runtime add of this node would still answer `Busy`. A
+    /// deferred replay waits for this to clear; a poisoned lock stays busy.
+    pub(crate) fn runtime_add_blocked(&self, server_id: &str) -> bool {
+        if self.attempts.owns_state(server_id) || self.shared.contains(server_id) {
+            return true;
+        }
+        self.shared.main.lock().map_or(true, |main| {
+            main.as_ref()
+                .and_then(|claim| claim.entries.get(server_id))
+                .is_some_and(|entry| {
+                    matches!(
+                        entry.state,
+                        ClaimState::Reserved { .. }
+                            | ClaimState::Unconfirmed { .. }
+                            | ClaimState::Retiring {
+                                drain: Drain::Pending,
+                                ..
+                            }
+                    )
+                })
+        })
     }
 
     pub(crate) fn main_entry_state(&self, server_id: &str) -> Option<ClaimStateKind> {

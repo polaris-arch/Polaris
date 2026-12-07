@@ -212,7 +212,7 @@ async fn protected_main_birth(
         .await
         .unwrap();
     #[cfg(any(target_os = "linux", target_os = "macos"))]
-    assert!(reservation.claim_direct_birth().unwrap().same(&token));
+    assert!(reservation.claim_main_birth().unwrap().same(&token));
     let (pid, identity) = rt
         .spawn_direct_native(
             Some(&producer),

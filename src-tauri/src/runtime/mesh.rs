@@ -1077,6 +1077,59 @@ impl MeshRuntime {
             .await
     }
 
+    /// Reserve a connected apply's Tailscale adds and removals under the
+    /// running birth (design 5.2, 5.3).
+    pub(crate) fn reserve_tailscale_runtime(
+        &self,
+        gate: &tokio::sync::MutexGuard<'_, ()>,
+        token: &crate::runtime::tailscale_login_core::MainBirthToken,
+        txn: crate::runtime::tailscale_login_core::TxnKey,
+        added: &[serde_json::Value],
+        removed: &[String],
+    ) -> Result<
+        crate::runtime::tailscale_login_core::RuntimeClaimGuard,
+        crate::runtime::tailscale_login_core::ClaimError,
+    > {
+        self.login_registry
+            .reserve_runtime(gate, token, txn, &self.config_dir, added, removed)
+    }
+
+    pub(crate) fn arm_tailscale_runtime(
+        &self,
+        guard: &mut crate::runtime::tailscale_login_core::RuntimeClaimGuard,
+    ) -> Result<(), crate::runtime::tailscale_login_core::ClaimError> {
+        guard.arm(&self.login_registry)
+    }
+
+    pub(crate) fn settle_tailscale_runtime(
+        &self,
+        guard: &crate::runtime::tailscale_login_core::RuntimeClaimGuard,
+        outcome: crate::runtime::tailscale_login_core::Settle,
+    ) -> bool {
+        self.login_registry
+            .settle_runtime(guard.token(), guard.txn(), outcome)
+    }
+
+    pub(crate) fn observe_tailscale_runtime_drain(
+        &self,
+        guard: &crate::runtime::tailscale_login_core::RuntimeClaimGuard,
+        drain: crate::runtime::tailscale_login_core::Drain,
+    ) -> bool {
+        self.login_registry
+            .observe_runtime_drain(guard.token(), guard.txn(), drain)
+    }
+
+    pub(crate) fn tailscale_runtime_add_blocked(&self, server_id: &str) -> bool {
+        self.login_registry.runtime_add_blocked(server_id)
+    }
+
+    pub(crate) fn tailscale_main_entry_state(
+        &self,
+        server_id: &str,
+    ) -> Option<crate::runtime::tailscale_login_core::ClaimStateKind> {
+        self.login_registry.main_entry_state(server_id)
+    }
+
     pub(crate) fn release_tailscale_main_states_if_token(
         &self,
         token: &crate::runtime::tailscale_login_core::MainBirthToken,
