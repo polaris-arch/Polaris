@@ -23,7 +23,8 @@ use serde::Serialize;
 
 use crate::builder::custom_rules::{resolve_resource_rule_set, CustomRulesDeps};
 use crate::builder::dns::{
-    build_dns_config, node_domains, DnsConfigDeps, NODE_DOMAINS_RULE_SET_TAG,
+    build_dns_config, default_region_dns_geo_tags, node_domains, DnsConfigDeps,
+    NODE_DOMAINS_RULE_SET_TAG,
 };
 use crate::builder::endpoint_routes::mesh_system_supported_on_platform;
 use crate::builder::helpers::{build_id_to_tag_map, ServerLike};
@@ -36,14 +37,15 @@ use crate::builder::network_env::{
 use crate::builder::orchestration::fix_route_dead_references;
 use crate::builder::outbounds::OutboundsDeps;
 use crate::builder::route::{
-    add_local_geo_rule_set, build_route_config_with_report, collect_refs, RouteConfigDeps,
+    add_local_geo_rule_set, build_route_config_with_report, collect_refs,
+    uses_private_domain_bypass, RouteConfigDeps,
 };
 use crate::singbox::{
     ApiDashboard, ApiService, CacheFile, DnsConfig, DnsRule, Experimental, HttpClient, OneOrMany,
     RouteConfig, RouteRule, RuleSet, SingBoxConfig,
 };
 use crate::user_config::app_config::UserConfig;
-use crate::user_config::builtin_geo_rulesets::find_builtin;
+use crate::user_config::builtin_geo_rulesets::{find_builtin, PRIVATE_DOMAIN_DIRECT_TAG};
 use crate::user_config::dns_constants::{
     is_block_selection, is_direct_selection, is_sentinel_selection,
 };
@@ -72,6 +74,16 @@ use crate::user_config::server_config::Protocol;
 /// `if !(common.Contains(bucketNameList, bucketName) || strings.HasPrefix(bucketName, fakeipBucketPrefix))`
 /// —— fakeip 前缀被**显式豁免**，且 `bucketNameList` 本就不含它们。三个桶是顶层桶，不经 `cacheID`。
 const CACHE_ID: &str = "polaris-dns-v2";
+
+/// Built-in sets used by the default DNS and LAN rules, regardless of whether
+/// their files are currently available. Regional traffic policies are separate.
+pub fn implicit_builtin_rule_tags(config: &UserConfig) -> BTreeSet<String> {
+    let mut tags: BTreeSet<_> = default_region_dns_geo_tags(config).into_iter().collect();
+    if uses_private_domain_bypass(config) {
+        tags.insert(PRIVATE_DOMAIN_DIRECT_TAG.to_owned());
+    }
+    tags
+}
 
 /// 选中节点不可用（naive 缺 libcronet）的用户可见原因。上游 `naiveUnavailableReason`。
 ///

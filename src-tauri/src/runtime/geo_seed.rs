@@ -31,6 +31,7 @@ use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 
+use polaris_config_engine::builder::generate::implicit_builtin_rule_tags;
 use polaris_config_engine::user_config::builtin_geo_rulesets::{
     builtin_geo_rulesets, builtin_id_for, find_builtin, is_valid_srs_file,
 };
@@ -295,6 +296,7 @@ pub(crate) fn required_builtin_rule_tags(config: &UserConfig) -> BTreeSet<String
         if smart { "smart" } else { "" },
         config.region_routing.as_ref(),
     );
+    tags.extend(implicit_builtin_rule_tags(config));
     let rules: Vec<_> = config
         .effective_traffic_rules()
         .iter()

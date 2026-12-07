@@ -1002,6 +1002,72 @@ fn only_referenced_factory_geo_sources_are_sent_to_core() {
     }
 }
 
+#[test]
+fn expected_builtin_defaults_match_route_and_dns_even_with_region_routing_off() {
+    use crate::user_config::dns_config::DnsConfig as UserDnsConfig;
+    use crate::user_config::region_routing::RegionRoutingConfig;
+    use crate::user_config::{DnsPolicyDefaults, DnsRejectMethod};
+
+    let mut config = base_config();
+    config.region_routing = Some(RegionRoutingConfig {
+        enabled: false,
+        region: "ru".into(),
+        reverse: false,
+    });
+    let mut deps = deps_default();
+    deps.is_valid_srs_fn = |_| true;
+    for (mode, bypass, legacy_fake_ip, action, geo_dns, geo_lan) in [
+        (ProxyMode::Global, true, true, None, true, true),
+        (ProxyMode::Global, true, false, None, false, true),
+        (ProxyMode::Smart, false, false, None, true, false),
+        (ProxyMode::Direct, true, true, None, false, false),
+        (
+            ProxyMode::Direct,
+            true,
+            false,
+            Some(DnsPolicyAction::FakeIp),
+            true,
+            false,
+        ),
+        (
+            ProxyMode::Global,
+            false,
+            true,
+            Some(DnsPolicyAction::Reject {
+                method: DnsRejectMethod::Default,
+            }),
+            false,
+            false,
+        ),
+    ] {
+        config.proxy_mode = mode;
+        config.bypass_lan = Some(bypass);
+        config.dns_config = Some(UserDnsConfig {
+            enable_fake_ip: Some(legacy_fake_ip),
+            ..Default::default()
+        });
+        config.config_schema_version = action.as_ref().map(|_| 2);
+        config.dns_defaults = action.map(|unmatched_action| DnsPolicyDefaults {
+            unmatched_action: Some(unmatched_action),
+            ..Default::default()
+        });
+        let expected = implicit_builtin_rule_tags(&config);
+        let built = generate_sing_box_config(&config, &BTreeMap::new(), &deps).unwrap();
+        for (tag, used) in [
+            ("geosite-category-ru", geo_dns),
+            ("geosite-private", geo_lan),
+            ("geosite-youtube", false),
+        ] {
+            assert_eq!(expected.contains(tag), used, "{mode:?}/{tag}");
+            assert_eq!(
+                route_rule_set_count(&built, tag),
+                usize::from(used),
+                "{mode:?}/{tag}",
+            );
+        }
+    }
+}
+
 /// DNS 的 `rule_set: [A, B]` 是一个复合 matcher，不是两个可独立降级的规则；B 缺失时若保留
 /// A 会把原本的交集/并集语义静默改写。因此任一 tag 悬空都必须整条 fail-closed，报告仍按 tag 去重。
 #[test]

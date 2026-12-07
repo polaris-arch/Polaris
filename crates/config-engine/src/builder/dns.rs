@@ -29,7 +29,7 @@ use crate::user_config::log_level::LogLevel;
 use crate::user_config::neighbor::{
     is_source_device_match_supported, is_valid_neighbor_domain, normalize_neighbor_domain,
 };
-use crate::user_config::proxy_mode::ProxyModeType;
+use crate::user_config::proxy_mode::{ProxyMode, ProxyModeType};
 use crate::user_config::region_routing::{effective_region_routing, region_local_geo};
 use crate::user_config::rule::{
     resource_file_usable, RuleAction, RuleDnsAnswerMode, RuleDnsResolver, RuleType,
@@ -551,6 +551,51 @@ fn proxy_mode_str(config: &UserConfig) -> &'static str {
     }
 }
 
+fn fake_ip_enabled(config: &UserConfig) -> bool {
+    if config.config_schema_version.unwrap_or(0) < 2 {
+        return uses_fake_ip(config.dns_config.as_ref().and_then(|d| d.enable_fake_ip));
+    }
+    config
+        .dns_defaults
+        .as_ref()
+        .and_then(|defaults| defaults.unmatched_action.as_ref())
+        .is_some_and(dns_action_uses_fake_ip)
+        || config.effective_dns_rules().iter().any(|rule| {
+            rule.dns_effect()
+                .and_then(|effect| effect.action)
+                .as_ref()
+                .is_some_and(dns_action_uses_fake_ip)
+        })
+}
+
+fn generated_dns_default(
+    config: &UserConfig,
+    fake_ip_enabled: bool,
+) -> Option<(Option<&DnsPolicyAction>, bool)> {
+    let action = (config.config_schema_version.unwrap_or(0) >= 2)
+        .then(|| config.dns_defaults.as_ref()?.unmatched_action.as_ref())
+        .flatten();
+    if config.proxy_mode == ProxyMode::Direct && action.is_none() {
+        return None;
+    }
+    let fake_ip_default = action.map_or(fake_ip_enabled, |action| {
+        matches!(action, DnsPolicyAction::FakeIp)
+    });
+    Some((action, fake_ip_default))
+}
+
+/// Expected region classifiers, before checking whether their files are present.
+pub(super) fn default_region_dns_geo_tags(config: &UserConfig) -> Vec<String> {
+    if generated_dns_default(config, fake_ip_enabled(config)).is_some_and(
+        |(_, fake_ip_default)| config.proxy_mode == ProxyMode::Smart || fake_ip_default,
+    ) {
+        let region = effective_region_routing(config.region_routing.as_ref());
+        region_local_geo(&region.region).map_or_else(Vec::new, |geo| geo.geosite)
+    } else {
+        Vec::new()
+    }
+}
+
 /// 由解析结果构造用户 DNS server（上游 `buildUserDns`）。
 /// 域名型 DNS 需 domain_resolver 引导解析；DoH 带 path；remote 走代理 detour。
 fn build_user_dns(tag: &str, p: &ParsedDnsServer, detour: Option<&str>) -> DnsServer {
@@ -760,23 +805,7 @@ pub fn build_dns_config(
         };
 
     // v2 由默认动作/任一规则动作派生；未迁移配置继续使用 legacy enableFakeIp。
-    let enable_fake_ip_field = config.dns_config.as_ref().and_then(|d| d.enable_fake_ip);
-    let v2_uses_fake_ip = config
-        .dns_defaults
-        .as_ref()
-        .and_then(|defaults| defaults.unmatched_action.as_ref())
-        .is_some_and(dns_action_uses_fake_ip)
-        || config.effective_dns_rules().iter().any(|rule| {
-            rule.dns_effect()
-                .and_then(|effect| effect.action)
-                .as_ref()
-                .is_some_and(dns_action_uses_fake_ip)
-        });
-    let enable_fake_ip = if config.config_schema_version.unwrap_or(0) >= 2 {
-        v2_uses_fake_ip
-    } else {
-        uses_fake_ip(enable_fake_ip_field)
-    };
+    let enable_fake_ip = fake_ip_enabled(config);
 
     // 用户自定义 DNS：解析 domesticDns/foreignDns（https DoH / tls DoT / udp / 裸 IP），
     // 非法或空回退默认并告警。
@@ -1832,18 +1861,11 @@ pub fn build_dns_config(
     // ── DNS 未命中策略。
     // v2 的默认动作独立于流量代理模式；legacy 配置仍保留 smart/global 的历史派生规则。
     // tailnet / probe 规则稍后从头插入，因此仍然高于这里的用户默认动作。
-    let v2_default_action = (config.config_schema_version.unwrap_or(0) >= 2)
-        .then(|| {
-            config
-                .dns_defaults
-                .as_ref()
-                .and_then(|defaults| defaults.unmatched_action.as_ref())
-        })
-        .flatten();
-    if proxy_mode == "smart" || proxy_mode == "global" || v2_default_action.is_some() {
+    if let Some((v2_default_action, fake_ip_default)) = generated_dns_default(config, enable_fake_ip)
+    {
         let default_is_fake_ip =
             v2_default_action.is_some_and(|action| matches!(action, DnsPolicyAction::FakeIp));
-        if default_is_fake_ip || (v2_default_action.is_none() && enable_fake_ip) {
+        if fake_ip_default {
             // [Clash-style 全局 FakeIP]：所有 A/AAAA 无脑走 FakeIP。
             dns_rules.push(DnsRule {
                 rule_set: None,

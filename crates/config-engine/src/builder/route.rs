@@ -1350,7 +1350,7 @@ pub fn build_route_config_with_report(
         }
         // 私有/本地域名直连（geosite-private，补 ip_cidr 的域名盲区）。仅在本地 .srs 有效时加规则。
         // 必须 proxyMode !== 'direct'（与 rule_set 定义注入块同门控）。
-        if proxy_mode != "direct" {
+        if uses_private_domain_bypass(config) {
             let private_path =
                 format!("{}/{PRIVATE_DOMAIN_DIRECT_TAG}.srs", deps.runtime_rules_dir);
             if (deps.is_valid_srs_fn)(&private_path) {
@@ -1859,6 +1859,11 @@ fn proxy_mode_str(config: &UserConfig) -> String {
         crate::user_config::ProxyMode::Direct => "direct",
     }
     .to_string()
+}
+
+/// The LAN domain route uses a factory set even outside smart routing.
+pub(super) fn uses_private_domain_bypass(config: &UserConfig) -> bool {
+    config.bypass_lan != Some(false) && config.proxy_mode != ProxyMode::Direct
 }
 
 /// addLocalGeo：已定义则跳过；内置播种目录优先、再查规则资源页本地副本，存在则注入 type:'local' 定义。
