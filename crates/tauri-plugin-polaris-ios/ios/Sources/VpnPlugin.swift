@@ -947,6 +947,7 @@ final class VpnPlugin: Plugin {
                         }
                         self.readLiveSession(manager, expectedIdentity: args.identity,
                             nonce: args.observationNonce, expectedGeneration: args.extensionGeneration,
+                            includeWriterScope: true,
                             routeExclusions: args.routeExclusions) { result in
                             switch result {
                             case .success(var snapshot):
@@ -983,7 +984,7 @@ final class VpnPlugin: Plugin {
                     do {
                         guard let manager = try result.get().manager else { throw vpnError("ReadyUnknown: VPN profile is unavailable") }
                         self.readLiveSession(manager, expectedIdentity: args.identity,
-                            nonce: args.observationNonce) { result in
+                            nonce: args.observationNonce, includeWriterScope: true) { result in
                             switch result {
                             case .success(let snapshot):
                                 guard let generation = snapshot["extensionGeneration"] as? NSNumber,
@@ -1017,7 +1018,8 @@ final class VpnPlugin: Plugin {
                         }
                         self.readLiveSession(manager, expectedIdentity: identity, nonce: args.observationNonce,
                             forColdAdoption: true, includeMeasurement: args.includeMeasurement == true,
-                            includeNetworkCanary: args.includeNetworkCanary == true) { result in
+                            includeNetworkCanary: args.includeNetworkCanary == true,
+                            includeWriterScope: args.includeMeasurement != true) { result in
                             switch result {
                             case .success(var snapshot):
                                 var response: [String: Any] = ["observationNonce": args.observationNonce]
@@ -1116,6 +1118,7 @@ final class VpnPlugin: Plugin {
     private func readLiveSession(_ manager: NETunnelProviderManager, expectedIdentity: [String: Any],
                                  nonce: String, expectedGeneration: UInt64? = nil, forColdAdoption: Bool = false,
                                  includeMeasurement: Bool = false, includeNetworkCanary: Bool = false,
+                                 includeWriterScope: Bool = false,
                                  routeExclusions: String? = nil,
                                  completion: @escaping (Result<[String: Any], Error>) -> Void) {
         let values = try? readRuntimeIdentity(manager)
@@ -1134,6 +1137,7 @@ final class VpnPlugin: Plugin {
         var message = vpnObservationMessage(identity: expectedIdentity, nonce: nonce, expectedGeneration: expectedGeneration)
         if includeMeasurement { message["includeMeasurement"] = true }
         if includeMeasurement && includeNetworkCanary { message["includeNetworkCanary"] = true }
+        if includeWriterScope { message["includeWriterScope"] = true }
         if let routeExclusions {
             message["command"] = "applyTailnetRouteExclusions"
             message["routeExclusions"] = routeExclusions

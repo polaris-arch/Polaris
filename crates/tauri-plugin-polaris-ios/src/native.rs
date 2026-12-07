@@ -2,7 +2,8 @@ use super::lifecycle_state::LifecycleState;
 use serde::de::DeserializeOwned;
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
-use std::{collections::BTreeMap, io::Read};
+use std::collections::{BTreeMap, BTreeSet};
+use std::io::Read;
 use tauri::plugin::mobile::PluginInvokeError;
 use tauri::plugin::PluginHandle;
 use tauri::Emitter;
@@ -462,6 +463,7 @@ pub struct ReadySessionReceipt {
     extension_generation: u64,
     original_instances: Vec<TailscaleStoreRetirementInstance>,
     managed_cold_store_scope: Option<ManagedColdStoreScope>,
+    submitted_runtime_digests: Arc<Mutex<BTreeSet<String>>>,
 }
 
 #[derive(serde::Deserialize)]
@@ -551,6 +553,7 @@ fn validate_reload_scope(
     config_digest: &str,
     extension_generation: u64,
     original_instances: &[TailscaleStoreRetirementInstance],
+    submitted_runtime_digests: &BTreeSet<String>,
     snapshot: &TunnelStatus,
 ) -> Result<(u64, Vec<TailscaleStoreRetirementInstance>), String> {
     snapshot.require_ready()?;
@@ -572,24 +575,17 @@ fn validate_reload_scope(
         .ok_or_else(mismatch)?;
     scope.validate_history(config_digest, false)?;
     let current = scope.instances();
-    if advance == 0 {
+    if advance == 0 && submitted_runtime_digests.is_empty() {
         if current != original_instances {
             return Err(mismatch());
         }
         return Ok((generation, current.to_vec()));
     }
-    let added = current
-        .len()
-        .checked_sub(original_instances.len())
-        .ok_or_else(mismatch)?;
-    if original_instances.is_empty() || added == 0 || u64::try_from(added).ok() != Some(advance) {
-        return Err(mismatch());
-    }
-    let originals: std::collections::BTreeMap<_, _> = original_instances
+    let originals: BTreeSet<_> = original_instances
         .iter()
-        .map(|run| (run.run_nonce.as_str(), run))
+        .map(|run| run.run_nonce.as_str())
         .collect();
-    if originals.len() != original_instances.len() {
+    if originals.is_empty() || originals.len() != original_instances.len() {
         return Err(mismatch());
     }
     for original in original_instances {
@@ -602,18 +598,28 @@ fn validate_reload_scope(
         }
         // Mutable terminal/file revisions are not readiness custody. Compare
         // the immutable scope metadata; actual Stop still validates retirement.
-        let scopes = |nodes: &[TailscaleStoreRetirementNode]| -> std::collections::BTreeSet<(String, String, String)> {
-                nodes.iter().map(|node| (node.tag.clone(), node.state_directory.clone(), node.state_file.clone())).collect()
-            };
-        if scopes(&run.nodes) != scopes(&original.nodes) {
+        if !original.nodes.iter().all(|before| {
+            run.nodes.iter().any(|after| {
+                before.tag == after.tag
+                    && before.state_directory == after.state_directory
+                    && before.state_file == after.state_file
+            })
+        }) {
             return Err(mismatch());
         }
     }
-    if current
+    let mut start_runs = 0;
+    for run in current
         .iter()
-        .filter(|run| !originals.contains_key(run.run_nonce.as_str()))
-        .any(|run| run.config_digest != config_digest)
+        .filter(|run| !originals.contains(run.run_nonce.as_str()))
     {
+        if run.config_digest == config_digest && advance != 0 {
+            start_runs += 1;
+        } else if !submitted_runtime_digests.contains(&run.config_digest) {
+            return Err(mismatch());
+        }
+    }
+    if start_runs != advance {
         return Err(mismatch());
     }
     Ok((generation, current.to_vec()))
@@ -659,20 +665,34 @@ impl ReadySessionReceipt {
                 .ok_or("ReadyUnknown: missing extension generation")?,
             original_instances: scope.instances().to_vec(),
             managed_cold_store_scope,
+            submitted_runtime_digests: Arc::default(),
         })
     }
 
+    /// Called just before Apply on this same local Ready session.
+    pub fn record_runtime_plan(&self, digest: &str) -> Result<(), String> {
+        self.submitted_runtime_digests
+            .lock()
+            .map_err(|_| "ReadyUnknown: iOS runtime plan custody is unavailable")?
+            .insert(digest.to_owned());
+        Ok(())
+    }
+
     fn from_reload_observation(&self, snapshot: &TunnelStatus) -> Result<Self, String> {
+        let digests = self.submitted_runtime_digests
+            .lock()
+            .map_err(|_| "ReadyUnknown: iOS runtime plan custody is unavailable")?;
         let (generation, instances) = validate_reload_scope(
             &self.session_id,
             &self.request_id,
             &self.config_digest,
             self.extension_generation,
             &self.original_instances,
+            &digests,
             snapshot,
         )?;
         let mut updated = self.clone();
-        if generation != self.extension_generation {
+        if generation != self.extension_generation || instances != self.original_instances {
             updated.managed_cold_store_scope = None;
         }
         updated.extension_generation = generation;
@@ -842,6 +862,7 @@ impl ObservedSessionReceipt {
             &self.config_digest,
             self.extension_generation,
             &self.original_instances,
+            &BTreeSet::new(),
             snapshot,
         )?;
         let mut updated = self.clone();
@@ -1832,6 +1853,7 @@ fn refine_stop_scope(
     config_digest: &str,
     extension_generation: u64,
     original_instances: &[TailscaleStoreRetirementInstance],
+    submitted_runtime_digests: &BTreeSet<String>,
     nonce: &str,
     observed: Option<(&str, &TunnelStatus)>,
 ) -> Option<(u64, Vec<TailscaleStoreRetirementInstance>)> {
@@ -1845,6 +1867,7 @@ fn refine_stop_scope(
         config_digest,
         extension_generation,
         original_instances,
+        submitted_runtime_digests,
         snapshot,
     )
     .ok()
@@ -1856,6 +1879,7 @@ async fn prepare_stop_target(
     config_digest: &str,
     extension_generation: u64,
     original_instances: &[TailscaleStoreRetirementInstance],
+    submitted_runtime_digests: &BTreeSet<String>,
     required_host_generation: Option<u64>,
 ) -> Result<StopSessionTarget, String> {
     let host_generation = {
@@ -1902,6 +1926,7 @@ async fn prepare_stop_target(
         config_digest,
         extension_generation,
         original_instances,
+        submitted_runtime_digests,
         &nonce,
         observed
             .as_ref()
@@ -1925,12 +1950,17 @@ async fn prepare_stop_target(
 pub async fn prepare_ready_stop(
     receipt: &ReadySessionReceipt,
 ) -> Result<StopSessionTarget, String> {
+    let digests = receipt.submitted_runtime_digests
+        .lock()
+        .map_err(|_| "CleanupUnknown: iOS runtime plan custody is unavailable")?
+        .clone();
     prepare_stop_target(
         &receipt.session_id,
         &receipt.request_id,
         &receipt.config_digest,
         receipt.extension_generation,
         &receipt.original_instances,
+        &digests,
         Some(receipt.native_generation),
     )
     .await
@@ -1944,6 +1974,7 @@ pub async fn prepare_observed_stop(
         &receipt.config_digest,
         receipt.extension_generation,
         &receipt.original_instances,
+        &BTreeSet::new(),
         None,
     )
     .await
@@ -2173,21 +2204,12 @@ async fn use_bound_session(
     let snapshot = observed
         .snapshot
         .ok_or("ReadyUnknown: iOS live snapshot is missing")?;
-    snapshot.require_ready()?;
-    if snapshot.session_id.as_deref() != Some(receipt.session_id.as_str())
-        || snapshot.request_id.as_deref() != Some(receipt.request_id.as_str())
-        || snapshot.config_digest.as_deref() != Some(receipt.config_digest.as_str())
-        || snapshot.extension_generation != Some(receipt.extension_generation)
-        || snapshot.tailscale_store_scope.as_ref().is_none_or(|scope| {
-            scope
-                .validate_history(&receipt.config_digest, false)
-                .is_err()
-                || scope.instances() != receipt.original_instances.as_slice()
-        })
+    if snapshot.extension_generation != Some(receipt.extension_generation)
         || observed.route_outcome == Some(TailnetRouteProof::NotSubmitted)
     {
         return Err("ReadyUnknown: iOS live observation does not match the ready session".into());
     }
+    receipt.from_reload_observation(&snapshot)?;
     Ok(observed.route_outcome)
 }
 /// Refresh a previously observed original manager without manufacturing local

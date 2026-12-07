@@ -412,6 +412,35 @@ fn reload_rejects_wrong_owner_generation_and_lost_original_auth_scope() {
     assert!(ready.from_reload_observation(&unchanged).is_ok());
     let missing: TunnelStatus = serde_json::from_value(live_auth(2, 1)).unwrap();
     assert!(ready.from_reload_observation(&missing).is_err());
+
+    let submitted = "b".repeat(64);
+    let mut hot = live_auth(1, 2);
+    hot["tailscaleStoreScope"]["instances"][1]["configDigest"] = json!(&submitted);
+    hot["tailscaleStoreScope"]["instances"][1]["nodes"] = json!([]);
+    let snapshot: TunnelStatus = serde_json::from_value(hot.clone()).unwrap();
+    let observed = ObservedSessionReceipt::from_live(&start).unwrap();
+    assert!(ready.from_reload_observation(&snapshot).is_err());
+    ready.record_runtime_plan(&submitted).unwrap();
+    let updated = ready.clone().from_reload_observation(&snapshot).unwrap();
+    assert_eq!(updated.extension_generation(), 1);
+    assert_eq!(updated.original_instances().len(), 2);
+    assert!(observed.from_reload_observation(&snapshot).is_err());
+    assert!(updated.from_reload_observation(&start).is_err());
+
+    hot["extensionGeneration"] = json!(2);
+    hot["tailscaleStoreScope"]["instances"]
+        .as_array_mut()
+        .unwrap()
+        .push(live_auth(2, 3)["tailscaleStoreScope"]["instances"][2].clone());
+    let reloaded: TunnelStatus = serde_json::from_value(hot).unwrap();
+    assert_eq!(
+        ready
+            .from_reload_observation(&reloaded)
+            .unwrap()
+            .original_instances()
+            .len(),
+        3
+    );
 }
 
 #[test]
@@ -452,6 +481,7 @@ fn stop_dispatch_survives_pending_reload_missing_or_replayed_observation() {
             &"a".repeat(64),
             1,
             ready.original_instances(),
+            &BTreeSet::new(),
             "fresh",
             observed
         )

@@ -313,8 +313,8 @@ final class TunnelLifecycle {
     /// This is a scope snapshot, not a resource or writer terminal assertion.
     func retainTailscaleStoreScope(_ value: String, identity: TunnelIdentity) {
         lock.lock(); defer { lock.unlock() }
-        guard self.identity == identity, value.utf8.count <= 256 * 1024 else { return }
-        tailscaleStoreScope = value
+        guard self.identity == identity else { return }
+        tailscaleStoreScope = value.utf8.count <= 256 * 1024 ? value : nil
     }
 
     func retainManagedColdStoreCohort(_ document: String, identity: TunnelIdentity, token: UInt64) -> Bool {

@@ -670,11 +670,13 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
                       let json = object["routeExclusions"] as? String, json.utf8.count <= 1024 * 1024,
                       let routes = try? JSONDecoder().decode(TailnetRouteExclusions.self, from: Data(json.utf8))
                 else { completionHandler?(nil); return }
+                let includeWriterScope = object["includeWriterScope"] as? Bool == true
                 let deadline = DispatchTime.now() + 10
                 worker.async {
                     guard DispatchTime.now() < deadline else { completionHandler?(nil); return }
                     self.applyTailnetRouteExclusions(routes, identity: identity, generation: generation,
-                                                     nonce: nonce, reply: completionHandler)
+                                                     nonce: nonce, includeWriterScope: includeWriterScope,
+                                                     reply: completionHandler)
                 }
                 return
             }
@@ -688,6 +690,12 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
                         self.observeMeasurement(identity: identity, nonce: nonce, expectedGeneration: generation,
                                                 includeNetworkCanary: object["includeNetworkCanary"] as? Bool == true,
                                                 reply: completionHandler)
+                    }
+                } else if object["includeWriterScope"] as? Bool == true {
+                    worker.async {
+                        guard self.refreshWriterScope(identity: identity) else { completionHandler?(nil); return }
+                        let observation = self.lifecycle.observeSession(identity: identity, nonce: nonce, expectedGeneration: generation)
+                        completionHandler?(observation.flatMap { try? JSONEncoder().encode($0) })
                     }
                 } else {
                     let observation = lifecycle.observeSession(identity: identity, nonce: nonce, expectedGeneration: generation)
@@ -776,8 +784,18 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
         return observation
     }
 
+    // Hot applies do not advance the NE generation. Read the original live
+    // CommandServer on its worker rather than reusing the cold-start report.
+    private func refreshWriterScope(identity: TunnelIdentity) -> Bool {
+        guard commandIdentity == identity, let server = commandServer else { return false }
+        lifecycle.retainTailscaleStoreScope(server.exportTailscaleStoreRetirement(), identity: identity)
+        lifecycle.retainTailscaleDirectoryScope(server.exportTailscaleDirectoryRetirement(), identity: identity)
+        return true
+    }
+
     private func applyTailnetRouteExclusions(_ routes: TailnetRouteExclusions, identity: TunnelIdentity,
-                                             generation: UInt64, nonce: String, reply: ((Data?) -> Void)?) {
+                                             generation: UInt64, nonce: String, includeWriterScope: Bool,
+                                             reply: ((Data?) -> Void)?) {
         guard commandIdentity == identity, let server = commandServer else { reply?(nil); return }
         let current = { self.runningObservation(identity, nonce: nonce, generation: generation) != nil }
         do {
@@ -793,7 +811,8 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
                 // admitted intent, never submit individual edits behind it.
                 outcome = .retained
             }
-            guard let observed = runningObservation(identity, nonce: nonce, generation: generation) else { reply?(nil); return }
+            guard !includeWriterScope || refreshWriterScope(identity: identity),
+                  let observed = runningObservation(identity, nonce: nonce, generation: generation) else { reply?(nil); return }
             reply?(try? JSONEncoder().encode(TunnelRouteObservation(
                 observationNonce: observed.observationNonce, report: observed.report, routeOutcome: outcome)))
         } catch { reply?(nil) }
