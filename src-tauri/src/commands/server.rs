@@ -898,9 +898,6 @@ impl ServerSwitchReceipt {
             Some(SwitchOutcome::Pending | SwitchOutcome::PendingReconciliation) => {
                 ("pending", None)
             }
-            // The selector cannot express a route/DNS projection change. A restart is
-            // already scheduled; the user does not need to apply this selection again.
-            Some(SwitchOutcome::Restarting) => ("restarting", None),
             Some(SwitchOutcome::NotRunning) => ("notRunning", None),
             Some(SwitchOutcome::Deferred) => ("deferred", Some("nodeRequiresApply")),
             Some(SwitchOutcome::Rejected { .. }) => ("rejected", None),
@@ -1289,7 +1286,7 @@ pub(crate) fn auto_select_switch_now_core(
 #[serde(rename_all = "camelCase")]
 pub(crate) struct AutoSelectPlacement {
     server_id: String,
-    /// 与手动选节点的回执同一套取值（`applied` / `pending` / `restarting` / `notRunning` /
+    /// 与手动选节点的回执同一套取值（`applied` / `pending` / `notRunning` /
     /// `deferred` / `superseded`），另加 `failed`：出口已落盘，运行侧没有换成。
     status: &'static str,
     /// `deferred` 时的原因；`failed` 时是稳定码 `AUTO_SELECT_SWITCH_FAILED`。
@@ -1333,7 +1330,7 @@ pub(crate) async fn finish_placement_core(
                 ),
                 placement.intent_generation,
             );
-            if placement.exit_changed && matches!(receipt.status, "applied" | "restarting") {
+            if placement.exit_changed && receipt.status == "applied" {
                 proxy.auto_select_record(SwitchRecord {
                     at: now_ms(),
                     leg: Leg::Select,

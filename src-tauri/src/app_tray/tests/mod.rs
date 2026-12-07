@@ -663,7 +663,6 @@ fn native_exit_selection_notifies_only_when_the_receipt_needs_attention() {
         native_exit_selection_notice("pending", false),
         Some(key::TRAY_SWITCH_PENDING)
     );
-    assert_eq!(native_exit_selection_notice("restarting", false), None);
     assert_eq!(native_exit_selection_notice("notRunning", false), None);
     assert_eq!(
         native_exit_selection_notice("deferred", false),

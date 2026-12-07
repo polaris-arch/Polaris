@@ -1837,10 +1837,7 @@ pub(crate) fn record_auto_exit_after_removal(
     }
     // A stopped, stale, queued, deferred or failed Apply did not move the live exit.
     // NoOp/Unchanged did not perform a new switch either.
-    if !matches!(
-        outcome,
-        Some(SwitchOutcome::HotSwitched | SwitchOutcome::Restarting)
-    ) {
+    if !matches!(outcome, Some(SwitchOutcome::HotSwitched)) {
         proxy.auto_select_announce();
         return;
     }

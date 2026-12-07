@@ -1055,7 +1055,7 @@ pub(crate) fn native_exit_selection_notice(
     tracks_rejection: bool,
 ) -> Option<&'static str> {
     match status {
-        "applied" | "superseded" | "notRunning" | "restarting" => None,
+        "applied" | "superseded" | "notRunning" => None,
         "pending" if tracks_rejection => None,
         "pending" => Some(crate::i18n::key::TRAY_SWITCH_PENDING),
         "deferred" => Some(crate::i18n::key::TRAY_SWITCH_REQUIRES_APPLY),

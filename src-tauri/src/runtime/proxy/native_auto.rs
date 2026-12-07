@@ -880,7 +880,6 @@ impl ProxyRuntime {
                 return Err("AUTO_SELECT_SWITCH_FAILED".into());
             }
             apply_outcome = match outcome.expect("claimed mode projection") {
-                super::SwitchOutcome::Restarting => "restarting",
                 super::SwitchOutcome::Pending | super::SwitchOutcome::PendingReconciliation => {
                     "pending"
                 }

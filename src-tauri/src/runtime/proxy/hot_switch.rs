@@ -194,8 +194,6 @@ pub enum SwitchOutcome {
     Deferred,
     /// Core confirmed that the explicit exit selection did not apply.
     Rejected { saved_revision: u64 },
-    /// 走去抖重启（结构性变更 / 热切换失败回退 / 热切换不适用）。
-    Restarting,
     /// 等待生命周期排队重放或其他尚未跟踪的收敛。
     Pending,
     /// 原选择的 Core 事务正在由后台对账，终态反馈仍归该意图。
@@ -1307,13 +1305,6 @@ impl ProxyRuntime {
         }
         match owner {
             Some(LifecycleKind::Stop) => Some(SwitchOutcome::NotRunning),
-            Some(LifecycleKind::Start | LifecycleKind::Restart)
-                if matches!(outcome, Some(SwitchOutcome::Restarting)) =>
-            {
-                // The scheduled restart has claimed the core. Keep its typed receipt
-                // even if the generation advances before the IPC response is sent.
-                Some(SwitchOutcome::Restarting)
-            }
             Some(LifecycleKind::Start | LifecycleKind::Restart)
                 if matches!(outcome, Some(SwitchOutcome::Pending))
                     && self.pending_switch.read().ok().is_some_and(|pending| {

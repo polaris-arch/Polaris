@@ -22,11 +22,7 @@ fn seed_switch_nodes(mgr: &ConfigManager) {
 }
 
 #[test]
-fn switch_receipt_distinguishes_scheduled_restart_from_pending_and_applied() {
-    assert_eq!(
-        ServerSwitchReceipt::from_outcome(Some(SwitchOutcome::Restarting), 7).status(),
-        "restarting"
-    );
+fn switch_receipt_distinguishes_pending_from_applied() {
     let queued = ServerSwitchReceipt::from_outcome(Some(SwitchOutcome::Pending), 7);
     assert_eq!(queued.status(), "pending");
     assert!(!queued.tracks_rejection());
