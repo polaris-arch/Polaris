@@ -266,8 +266,9 @@ fn pending_changes_compare_effective_settings_without_losing_active_policy() {
         json!({"allowLan":true}),
         true,
     );
+    // TUN settings only count while TUN takes over; inactive edits are covered in runtime_config.
     let tun = |cidrs| {
-        json!({"tunConfig":{
+        json!({"proxyModeType":"tun","tunConfig":{
             "autoRoute":true,"strictRoute":true,"inboundExcludeCidrs":cidrs
         }})
     };

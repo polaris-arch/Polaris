@@ -4664,15 +4664,25 @@ async fn classify_staged_agrees_with_the_leg_switch_mode_actually_takes() {
 
     // The frontend fills effective TUN defaults before returning the document.
     // A log-only edit still needs Core planning, with no local restart reason.
-    let mut log_edit = cfg.clone();
+    // TUN settings only count while TUN takes over, so this step runs on a TUN baseline.
+    let mut tun_cfg = cfg.clone();
+    tun_cfg["proxyModeType"] = serde_json::json!("tun");
+    mark_running_with_snapshot(&rt, &tun_cfg);
+    rt.runtime_binding_state.lock().unwrap().plan.covered_roots =
+        crate::runtime::route_binding::automatic_runtime_binding_root_ids(
+            &serde_json::from_value(tun_cfg.clone()).unwrap(),
+        );
+    let mut log_edit = tun_cfg.clone();
     crate::commands::config::apply_frontend_view(&mut log_edit);
-    assert_ne!(log_edit.get("tunConfig"), cfg.get("tunConfig"));
+    assert_ne!(log_edit.get("tunConfig"), tun_cfg.get("tunConfig"));
     log_edit["logLevel"] = serde_json::json!("debug");
     let preview = rt.classify_staged(&log_edit);
     assert_eq!(preview.decision, "defer");
     assert!(preview.pending_apply && !preview.restart_required);
     log_edit["tunConfig"]["mtu"] = serde_json::json!(1400);
     assert!(rt.classify_staged(&log_edit).restart_required);
+    rt.runtime_binding_state.lock().unwrap().plan = Default::default();
+    mark_running_with_snapshot(&rt, &cfg);
 
     // ③ norm 内字段（端口）变 → restart、需重启。随后真跑一次 switch_mode 验证结论一致。
     let structural = two_node_config(7899, "node-a");
