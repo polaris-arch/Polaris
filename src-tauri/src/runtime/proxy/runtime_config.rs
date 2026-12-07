@@ -485,8 +485,8 @@ impl Drop for RetirementWatch {
 }
 
 impl ProxyRuntime {
-    /// Desktop admission of a connected apply's Tailscale adds and removals
-    /// (design 5.2, 5.3). `Ok(None)` keeps the pre-A2 behavior.
+    /// Admission of a connected apply's Tailscale adds and removals.
+    /// `Ok(None)` keeps the previous behavior on unsupported cores.
     fn reserve_runtime_tailscale(
         &self,
         accepted: &SingBoxConfig,
@@ -495,11 +495,19 @@ impl ProxyRuntime {
         generation: u64,
     ) -> Result<Option<TailscaleRuntimeClaim>, TailscaleAdmission> {
         const RESTART: &str = "tailscaleStateScopeRequiresRestart";
-        if !DESKTOP_TAILSCALE_HOT {
+        if !DESKTOP_TAILSCALE_HOT && !cfg!(target_os = "ios") {
             return Ok(None);
         }
-        #[cfg(not(windows))]
+        #[cfg(not(any(windows, target_os = "ios")))]
         let _ = capabilities;
+        #[cfg(target_os = "ios")]
+        if !capabilities
+            .tailscale_hot_features
+            .iter()
+            .any(|feature| feature == "ts-plan-digest-all-v1")
+        {
+            return Ok(None);
+        }
         #[cfg(windows)]
         if accepted.polaris_windows_directory.is_none()
             || !capabilities
@@ -526,6 +534,7 @@ impl ProxyRuntime {
             }
         }
         ids.extend(removed.iter().cloned());
+        #[cfg(not(target_os = "ios"))]
         let Some(token) = self.main_token_for_stop().ok().flatten() else {
             // Without a registered birth nothing can fence an added writer;
             // a removal alone keeps its existing kernel-only handling.
@@ -541,6 +550,19 @@ impl ProxyRuntime {
                 &ids,
             ))));
         };
+        #[cfg(target_os = "ios")]
+        let token = self
+            .ios_ready_session
+            .read()
+            .ok()
+            .and_then(|slot| {
+                let owner = slot.as_ref()?;
+                owner.runtime_ready(generation)?;
+                owner.runtime_birth.clone()
+            })
+            .ok_or_else(|| {
+                TailscaleAdmission::Decline(Box::new(RuntimeApplyResult::status("rejected")))
+            })?;
         let Ok(values) = added
             .iter()
             .map(serde_json::to_value)
@@ -594,11 +616,54 @@ impl ProxyRuntime {
 
     fn arm_tailscale_claim(&self, pending: &PendingOperation) -> bool {
         let Some(claim) = &pending.tailscale_claim else {
+            #[cfg(target_os = "ios")]
+            if let Ok(slot) = self.ios_ready_session.read() {
+                if let Some(ready) = slot
+                    .as_ref()
+                    .and_then(|owner| owner.runtime_ready(pending.generation))
+                {
+                    return ready
+                        .record_runtime_plan(&pending.plan.candidate_digest)
+                        .is_ok();
+                }
+            }
             return true;
         };
-        claim
-            .lock()
-            .is_ok_and(|mut guard| self.mesh.arm_tailscale_runtime(&mut guard).is_ok())
+        #[cfg(target_os = "ios")]
+        {
+            // Stop holds this same gate while capturing and retiring the census.
+            let Some(_gate) = self.mesh.try_tailscale_state_gate() else {
+                return false;
+            };
+            let Ok(mut slot) = self.ios_ready_session.write() else {
+                return false;
+            };
+            let Some(owner) = slot.as_mut() else {
+                return false;
+            };
+            let Some(ready) = owner.runtime_ready(pending.generation) else {
+                return false;
+            };
+            let Ok(mut guard) = claim.lock() else {
+                return false;
+            };
+            if self.gate.generation() != pending.generation
+                || ready.record_runtime_plan(&pending.plan.candidate_digest).is_err()
+                || self.mesh.arm_tailscale_runtime(&mut guard).is_err()
+            {
+                return false;
+            }
+            if guard.adds_writers() && owner.main_token.is_none() {
+                owner.main_token = Some(guard.token().clone());
+            }
+            true
+        }
+        #[cfg(not(target_os = "ios"))]
+        {
+            claim
+                .lock()
+                .is_ok_and(|mut guard| self.mesh.arm_tailscale_runtime(&mut guard).is_ok())
+        }
     }
 
     fn settle_tailscale_claim(&self, pending: &PendingOperation, outcome: Settle) {

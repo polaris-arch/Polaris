@@ -2230,6 +2230,7 @@ impl ProxyRuntime {
                                     gate_config_json.as_bytes(),
                                 ),
                                 main_token: main_claim_token.clone(),
+                                runtime_birth: Some(main_reservation.birth_token()),
                                 ready: None,
                                 stop_target: None,
                                 stopped: None,

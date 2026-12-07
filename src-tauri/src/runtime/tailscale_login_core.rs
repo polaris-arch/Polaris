@@ -2009,6 +2009,11 @@ impl RuntimeClaimGuard {
         &self.txn
     }
 
+    #[cfg(target_os = "ios")]
+    pub(crate) fn adds_writers(&self) -> bool {
+        !self.added.is_empty()
+    }
+
     /// Call immediately before the apply request can reach the kernel.
     pub(crate) fn arm(&mut self, registry: &LoginCoreRegistry) -> Result<(), ClaimError> {
         if self.armed {
@@ -2166,6 +2171,11 @@ pub(crate) struct MainReservation<'a, 'g> {
 impl MainReservation<'_, '_> {
     pub(crate) fn claim_token(&self) -> Option<MainBirthToken> {
         self.registered.then(|| self.token.clone())
+    }
+
+    #[cfg(target_os = "ios")]
+    pub(crate) fn birth_token(&self) -> MainBirthToken {
+        self.token.clone()
     }
 
     /// Register this birth even without Tailscale endpoints so a runtime
@@ -3798,8 +3808,19 @@ impl LoginCoreRegistry {
         root: &Path,
         digest: &str,
         runs: &[tauri_plugin_polaris_ios::TailscaleStoreRetirementInstance],
+        hot: bool,
     ) -> Result<(), String> {
         use tauri_plugin_polaris_ios::TailscaleWriterState;
+        if hot {
+            let nodes: Vec<_> = runs
+                .iter()
+                .filter(|run| run.terminal == TailscaleWriterState::Unknown)
+                .flat_map(|run| &run.nodes)
+                .filter(|node| node.writer_state == TailscaleWriterState::Unknown)
+                .cloned()
+                .collect();
+            return self.bind_main_actual_nodes(token, gate, root, &nodes, true);
+        }
         let active: Vec<_> = runs
             .iter()
             .filter(|run| {
@@ -3809,7 +3830,7 @@ impl LoginCoreRegistry {
         let [active] = active.as_slice() else {
             return Err("nativeRetirementUnknown".into());
         };
-        self.bind_main_actual_nodes(token, gate, root, &active.nodes)
+        self.bind_main_actual_nodes(token, gate, root, &active.nodes, false)
     }
 
     #[cfg(target_os = "ios")]
@@ -3820,7 +3841,7 @@ impl LoginCoreRegistry {
         root: &Path,
         scope: &tauri_plugin_polaris_ios::ManagedColdStoreScope,
     ) -> Result<(), String> {
-        self.bind_main_actual_nodes(token, gate, root, scope.nodes())
+        self.bind_main_actual_nodes(token, gate, root, scope.nodes(), false)
     }
 
     #[cfg(target_os = "ios")]
@@ -3830,6 +3851,7 @@ impl LoginCoreRegistry {
         gate: &tokio::sync::MutexGuard<'_, ()>,
         root: &Path,
         nodes: &[tauri_plugin_polaris_ios::TailscaleStoreRetirementNode],
+        hot: bool,
     ) -> Result<(), String> {
         if !self.valid_main_gate(gate) || !Arc::ptr_eq(&token.registry, &self.identity) {
             return Err("nativeRetirementUnknown".into());
@@ -3843,41 +3865,52 @@ impl LoginCoreRegistry {
             .as_mut()
             .filter(|claim| claim.token.same(token))
             .ok_or("nativeRetirementUnknown")?;
-        // Only constructor-time entries belong to the original census; runtime
-        // entries keep their own directories.
-        let startup: Vec<_> = claim
-            .entries
-            .iter()
-            .filter(|(_, entry)| entry.source == ClaimSource::Startup)
-            .map(|(id, _)| id.clone())
-            .collect();
-        if nodes.len() != startup.len() {
-            return Err("nativeRetirementUnknown".into());
-        }
+        let mut matched = 0;
         let mut actual = HashMap::new();
-        for id in &startup {
+        for (id, entry) in &claim.entries {
+            if (!hot && entry.source != ClaimSource::Startup)
+                || matches!(entry.state, ClaimState::Reserved { armed: false, .. })
+            {
+                continue;
+            }
             let tag = claim
                 .endpoint(id)
                 .and_then(|ep| ep.get("tag"))
                 .and_then(serde_json::Value::as_str)
                 .ok_or("nativeRetirementUnknown")?;
             let matches: Vec<_> = nodes.iter().filter(|node| node.tag == tag).collect();
+            // A removal may have drained between the last poll and this observation.
+            if hot && matches.is_empty() && matches!(entry.state, ClaimState::Retiring { .. }) {
+                continue;
+            }
             let [node] = matches.as_slice() else {
                 return Err("nativeRetirementUnknown".into());
             };
+            matched += 1;
+            let selected = Path::new(&node.state_directory);
+            if entry.source == ClaimSource::Runtime {
+                if selected != canonical_tailscale_claim_directory(&entry.directory)?
+                    || selected.join("tailscaled.state") != Path::new(&node.state_file)
+                {
+                    return Err("nativeRetirementUnknown".into());
+                }
+                continue;
+            }
             let logical = canonical_tailscale_claim_directory(&root.join("tailscale").join(id))?;
             let physical =
                 canonical_tailscale_claim_directory(&root.join("tailscale-g4-v1").join(id))?;
-            let selected = Path::new(&node.state_directory);
             if selected != logical.as_path() && selected != physical.as_path()
                 || selected.join("tailscaled.state") != Path::new(&node.state_file)
             {
                 return Err("nativeRetirementUnknown".into());
             }
-            actual.insert(id, selected.to_path_buf());
+            actual.insert(id.clone(), selected.to_path_buf());
+        }
+        if matched != nodes.len() {
+            return Err("nativeRetirementUnknown".into());
         }
         for (id, directory) in actual {
-            if let Some(entry) = claim.entries.get_mut(id) {
+            if let Some(entry) = claim.entries.get_mut(&id) {
                 entry.directory = directory;
             }
         }
@@ -4442,6 +4475,8 @@ impl LoginCoreRegistry {
                 normal_main,
             )
             .await
+        } else if cfg!(target_os = "ios") {
+            StartLoginOutcome::InMainCorePending
         } else {
             self.launch_attempt(
                 requested,
@@ -5257,17 +5292,6 @@ impl LoginCoreRegistry {
             &mut Option<attempts::AndroidActionActivity>,
         >,
     ) -> StartLoginOutcome {
-        // Preserve the legacy iOS fallback, but revoke every prior managed
-        // directory proof durably before any prepare/check/spawn filesystem IO.
-        #[cfg(target_os = "ios")]
-        if let Err(error) =
-            crate::runtime::tailscale_directory::DirectoryLease::poison_domain(user_data)
-        {
-            return StartLoginOutcome::Failed(format!(
-                "CleanupUnknown: legacy domain revocation failed: {error}"
-            ));
-        }
-
         #[cfg(target_os = "android")]
         let warm = warm_activity.is_some();
         #[cfg(not(target_os = "android"))]

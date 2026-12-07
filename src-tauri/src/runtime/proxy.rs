@@ -1421,6 +1421,7 @@ struct IosMainCustody {
     origin: IosMainOrigin,
     config_digest: String,
     main_token: Option<crate::runtime::tailscale_login_core::MainBirthToken>,
+    runtime_birth: Option<crate::runtime::tailscale_login_core::MainBirthToken>,
     ready: Option<tauri_plugin_polaris_ios::ReadySessionReceipt>,
     stop_target: Option<Arc<tauri_plugin_polaris_ios::StopSessionTarget>>,
     stopped: Option<Arc<tauri_plugin_polaris_ios::StoppedSessionReceipt>>,
@@ -1431,6 +1432,16 @@ struct IosMainCustody {
 
 #[cfg(target_os = "ios")]
 impl IosMainCustody {
+    fn runtime_ready(
+        &self,
+        generation: u64,
+    ) -> Option<&tauri_plugin_polaris_ios::ReadySessionReceipt> {
+        if self.generation != generation || self.stop_target.is_some() || self.stopped.is_some() {
+            return None;
+        }
+        self.ready.as_ref().filter(|ready| ready.has_managed_directory())
+    }
+
     fn has_measurement(&self, proof: &Arc<prerequisite::ColdIosMeasurement>) -> bool {
         self.measurement
             .as_ref()
@@ -1453,6 +1464,7 @@ impl IosMainCustody {
             config_digest: observed.config_digest().to_owned(),
             origin: IosMainOrigin::Observed(observed),
             main_token: None,
+            runtime_birth: None,
             ready: None,
             stop_target: None,
             stopped: None,

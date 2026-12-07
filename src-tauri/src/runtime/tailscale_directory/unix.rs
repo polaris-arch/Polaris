@@ -307,7 +307,7 @@ impl DirectoryLease {
     pub(crate) fn directory_path(&self) -> std::path::PathBuf {
         self.root_path.join(&self.server_id)
     }
-    #[cfg(any(target_os = "ios", test))]
+    #[cfg(test)]
     pub(crate) fn poison_domain(config: &Path) -> io::Result<()> {
         let (root, control, _admission) = Self::admission(config, "tailscale-g4-v1")?;
         let parent = open_absolute(config)?;

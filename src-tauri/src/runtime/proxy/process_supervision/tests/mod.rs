@@ -33,12 +33,32 @@ fn refreshed_original_accepts_reload_stop_while_start_only_census_rejects_it() {
     let original = vec![run('a', true), run('b', false)];
     let terminal = vec![run('a', true), run('b', true)];
     let expected = vec![scope("tailscale")];
-    assert!(verify_writer_census(&original, &terminal, &"d".repeat(64), &expected).is_ok());
-    assert!(verify_writer_census(&original[..1], &terminal, &"d".repeat(64), &expected).is_err());
-    assert!(verify_writer_census(&original, &terminal[1..], &"d".repeat(64), &expected).is_err());
+    assert!(verify_writer_census(&original, &terminal, &"d".repeat(64), &expected, &Default::default()).is_ok());
+    assert!(verify_writer_census(&original[..1], &terminal, &"d".repeat(64), &expected, &Default::default()).is_err());
+    assert!(verify_writer_census(&original, &terminal[1..], &"d".repeat(64), &expected, &Default::default()).is_err());
     let mut unknown = terminal.clone();
     unknown[0].terminal = false;
-    assert!(verify_writer_census(&original, &unknown, &"d".repeat(64), &expected).is_err());
+    assert!(verify_writer_census(&original, &unknown, &"d".repeat(64), &expected, &Default::default()).is_err());
+
+    // The startup node drained before Stop, a hot node is still active, and
+    // a submitted but rejected constructor may contribute an empty final row.
+    let submitted = "e".repeat(64);
+    let mut hot = run('c', false);
+    hot.digest = submitted.clone();
+    let start_digest = &original[0].digest;
+    let before = vec![original[0].clone(), hot.clone()];
+    hot.terminal = true;
+    hot.nodes[0].terminal = true;
+    let mut rejected = run('f', true);
+    rejected.digest = submitted.clone();
+    rejected.nodes.clear();
+    let mut after = vec![original[0].clone(), hot, rejected];
+    let digests = std::collections::BTreeSet::from([submitted]);
+    assert!(verify_writer_census(&before, &after, start_digest, &expected, &digests).is_ok());
+    after[2].digest = "b".repeat(64);
+    assert!(verify_writer_census(&before, &after, start_digest, &expected, &digests).is_err());
+    after.truncate(1);
+    assert!(verify_writer_census(&before, &after, start_digest, &expected, &digests).is_err());
 }
 
 #[test]
@@ -50,19 +70,19 @@ fn same_digest_physical_to_logical_history_keeps_each_nonce_scope() {
     let original = vec![historical.clone(), run('b', false)];
     let terminal = vec![historical, run('b', true)];
     let expected = vec![scope("tailscale")];
-    assert!(verify_writer_census(&original, &terminal, &"d".repeat(64), &expected).is_ok());
+    assert!(verify_writer_census(&original, &terminal, &"d".repeat(64), &expected, &Default::default()).is_ok());
     let mut rewritten = terminal.clone();
     rewritten[0].nodes = rewritten[1].nodes.clone();
-    assert!(verify_writer_census(&original, &rewritten, &"d".repeat(64), &expected).is_err());
+    assert!(verify_writer_census(&original, &rewritten, &"d".repeat(64), &expected, &Default::default()).is_err());
     let old_scope = vec![scope("tailscale-g4-v1")];
-    assert!(verify_writer_census(&original, &terminal, &"d".repeat(64), &old_scope).is_err());
+    assert!(verify_writer_census(&original, &terminal, &"d".repeat(64), &old_scope, &Default::default()).is_err());
     let mut missing = terminal.clone();
     missing.remove(0);
-    assert!(verify_writer_census(&original, &missing, &"d".repeat(64), &expected).is_err());
+    assert!(verify_writer_census(&original, &missing, &"d".repeat(64), &expected, &Default::default()).is_err());
 }
 
 #[test]
-fn ios_managed_start_keeps_logical_bytes_off_shared_disk_and_fallback_revokes_first() {
+fn ios_managed_start_keeps_logical_bytes_off_shared_disk() {
     let startup = polaris_source_probe::crate_source_in(
         env!("CARGO_MANIFEST_DIR"),
         "runtime/proxy/startup.rs",
@@ -80,17 +100,6 @@ fn ios_managed_start_keeps_logical_bytes_off_shared_disk_and_fallback_revokes_fi
         polaris_helper_proto::Platform::Android
     ));
     assert!(!startup_compact.contains("std::fs::write(config_path,&json)"));
-    let login = polaris_source_probe::crate_source_in(
-        env!("CARGO_MANIFEST_DIR"),
-        "runtime/tailscale_login_core.rs",
-    );
-    let launch = login.split("async fn launch_attempt(").nth(1).unwrap();
-    assert!(
-        launch
-            .find("DirectoryLease::poison_domain(user_data)")
-            .unwrap()
-            < launch.find("let _start_guard").unwrap()
-    );
 }
 
 #[test]

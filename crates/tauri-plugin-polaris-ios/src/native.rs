@@ -463,6 +463,7 @@ pub struct ReadySessionReceipt {
     extension_generation: u64,
     original_instances: Vec<TailscaleStoreRetirementInstance>,
     managed_cold_store_scope: Option<ManagedColdStoreScope>,
+    managed_directory: bool,
     submitted_runtime_digests: Arc<Mutex<BTreeSet<String>>>,
 }
 
@@ -665,8 +666,13 @@ impl ReadySessionReceipt {
                 .ok_or("ReadyUnknown: missing extension generation")?,
             original_instances: scope.instances().to_vec(),
             managed_cold_store_scope,
+            managed_directory: snapshot.managed_cold_store_cohort.is_some(),
             submitted_runtime_digests: Arc::default(),
         })
+    }
+
+    pub fn has_managed_directory(&self) -> bool {
+        self.managed_directory
     }
 
     /// Called just before Apply on this same local Ready session.
@@ -676,6 +682,13 @@ impl ReadySessionReceipt {
             .map_err(|_| "ReadyUnknown: iOS runtime plan custody is unavailable")?
             .insert(digest.to_owned());
         Ok(())
+    }
+
+    pub fn submitted_runtime_digests(&self) -> Result<BTreeSet<String>, String> {
+        self.submitted_runtime_digests
+            .lock()
+            .map(|digests| digests.clone())
+            .map_err(|_| "ReadyUnknown: iOS runtime plan custody is unavailable".into())
     }
 
     fn from_reload_observation(&self, snapshot: &TunnelStatus) -> Result<Self, String> {
@@ -1950,10 +1963,7 @@ async fn prepare_stop_target(
 pub async fn prepare_ready_stop(
     receipt: &ReadySessionReceipt,
 ) -> Result<StopSessionTarget, String> {
-    let digests = receipt.submitted_runtime_digests
-        .lock()
-        .map_err(|_| "CleanupUnknown: iOS runtime plan custody is unavailable")?
-        .clone();
+    let digests = receipt.submitted_runtime_digests()?;
     prepare_stop_target(
         &receipt.session_id,
         &receipt.request_id,

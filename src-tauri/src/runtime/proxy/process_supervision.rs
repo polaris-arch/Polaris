@@ -117,24 +117,29 @@ pub(super) fn verify_writer_census(
     retired: &[WriterRunScope],
     digest: &str,
     main_scope: &[(String, String, String)],
+    submitted_runtime_digests: &std::collections::BTreeSet<String>,
 ) -> Result<(), String> {
     let unknown = || "nativeRetirementUnknown".to_owned();
     let before = writer_census_index(original)?;
     let after = writer_census_index(retired)?;
     let expected: WriterNodeSet = main_scope.iter().cloned().collect();
-    if before.is_empty() || before.len() != after.len() || expected.len() != main_scope.len() {
+    if before.is_empty() || expected.len() != main_scope.len() {
         return Err(unknown());
+    }
+    for (nonce, (run, _)) in &after {
+        if !run.complete
+            || !run.terminal
+            || run.nodes.iter().any(|node| !node.terminal)
+            || (!before.contains_key(nonce) && !submitted_runtime_digests.contains(&run.digest))
+        {
+            return Err(unknown());
+        }
     }
     let mut owns_current = false;
     let mut current_candidates = 0;
     for (nonce, (run, nodes)) in &before {
         let (terminal, terminal_nodes) = after.get(nonce).ok_or_else(unknown)?;
-        if run.digest != terminal.digest
-            || nodes != terminal_nodes
-            || !terminal.complete
-            || !terminal.terminal
-            || terminal.nodes.iter().any(|node| !node.terminal)
-        {
+        if run.digest != terminal.digest || nodes != terminal_nodes {
             return Err(unknown());
         }
         // Historical runs keep their own exact scope. A logical profile can
@@ -145,7 +150,9 @@ pub(super) fn verify_writer_census(
             owns_current = nodes == &expected;
         }
     }
-    if !owns_current || current_candidates != 1 {
+    // A hot Stop already matched the active union against the registry before
+    // dispatch. Legacy Stop still needs the single original live anchor.
+    if submitted_runtime_digests.is_empty() && (!owns_current || current_candidates != 1) {
         return Err(unknown());
     }
     Ok(())
@@ -847,6 +854,13 @@ impl ProxyRuntime {
             // revives Ready. Fresh census is optional cleanup evidence: native
             // falls back to the bound original owner when observation fails.
             let original_owner = owner.clone();
+            let runtime_digests = owner
+                .ready
+                .as_ref()
+                .map(|ready| ready.submitted_runtime_digests())
+                .transpose()?
+                .unwrap_or_default();
+            let hot = !runtime_digests.is_empty();
             let target = match &owner.stop_target {
                 Some(target) => Some((**target).clone()),
                 None => match &owner.origin {
@@ -866,7 +880,7 @@ impl ProxyRuntime {
                     let initial_managed_scope = owner
                         .ready
                         .as_ref()
-                        .is_some_and(|ready| ready.matches_managed_cold_stop(&target));
+                        .is_some_and(|ready| !hot && ready.matches_managed_cold_stop(&target));
                     if target.cleanup_proof_eligible()
                         && !initial_managed_scope
                         && self
@@ -876,6 +890,7 @@ impl ProxyRuntime {
                                 ts_gate,
                                 target.config_digest(),
                                 target.original_instances(),
+                                hot,
                             )
                             .is_err()
                     {
@@ -959,45 +974,57 @@ impl ProxyRuntime {
                         &native_writer_scopes(receipt.instances()),
                         &owner.config_digest,
                         &expected,
+                        &runtime_digests,
                     )?;
                 }
                 super::IosMainOrigin::LocalStart(start) => {
                     if let Some(token) = &owner.main_token {
-                        let receipt = stopped.retirement().ok_or("nativeRetirementUnknown")?;
-                        if receipt.start_request_id() != start.request_id()
-                            || receipt.config_digest() != owner.config_digest
-                        {
-                            return Err("nativeRetirementUnknown".into());
-                        }
                         let expected = self.mesh.tailscale_main_scope_if_token(token, ts_gate)?;
-                        let retired = native_writer_scopes(receipt.instances());
-                        if let Some(ready) = &owner.stop_target {
-                            if receipt.session_id() != ready.session_id()
-                                || receipt.source_extension_generation()
-                                    != ready.extension_generation()
+                        if let Some(receipt) = stopped.retirement() {
+                            if receipt.start_request_id() != start.request_id()
+                                || receipt.config_digest() != owner.config_digest
                             {
                                 return Err("nativeRetirementUnknown".into());
                             }
-                            if let Some(cold) = owner
-                                .ready
-                                .as_ref()
-                                .filter(|cold| cold.matches_managed_cold_stop(ready))
-                            {
-                                cold.verify_managed_cold_retirement(ready, receipt)?;
+                            let retired = native_writer_scopes(receipt.instances());
+                            if let Some(ready) = &owner.stop_target {
+                                if receipt.session_id() != ready.session_id()
+                                    || receipt.source_extension_generation()
+                                        != ready.extension_generation()
+                                {
+                                    return Err("nativeRetirementUnknown".into());
+                                }
+                                if let Some(cold) = owner
+                                    .ready
+                                    .as_ref()
+                                    .filter(|cold| !hot && cold.matches_managed_cold_stop(ready))
+                                {
+                                    cold.verify_managed_cold_retirement(ready, receipt)?;
+                                } else {
+                                    verify_writer_census(
+                                        &native_writer_scopes(ready.original_instances()),
+                                        &retired,
+                                        &owner.config_digest,
+                                        &expected,
+                                        &runtime_digests,
+                                    )?;
+                                }
                             } else {
-                                verify_writer_census(
-                                    &native_writer_scopes(ready.original_instances()),
+                                verify_pre_ready_writer_census(
                                     &retired,
                                     &owner.config_digest,
                                     &expected,
                                 )?;
                             }
-                        } else {
-                            verify_pre_ready_writer_census(
-                                &retired,
-                                &owner.config_digest,
-                                &expected,
-                            )?;
+                        } else if !hot
+                            || !expected.is_empty()
+                            || !owner.stop_target.as_ref().is_some_and(|target| {
+                                target.confirms_ordinary_stop(stopped.snapshot())
+                            })
+                        {
+                            // A rejected first edit can leave an empty local
+                            // claim. Only the exact no-writer Stop releases it.
+                            return Err("nativeRetirementUnknown".into());
                         }
                         if !self
                             .mesh
@@ -1035,6 +1062,7 @@ impl ProxyRuntime {
 
     /// The birth token retained by backend custody; a connected apply
     /// reserves Tailscale nodes under it. Empty slots grant no authority.
+    #[cfg(any(not(target_os = "ios"), test))]
     pub(super) fn main_token_for_stop(
         &self,
     ) -> Result<Option<crate::runtime::tailscale_login_core::MainBirthToken>, String> {
