@@ -1093,6 +1093,7 @@ fn observe_rule_resources(paths: &BTreeSet<PathBuf>) -> ObservedRuleResources {
 enum RuleSourceRecovery<'a> {
     Disabled,
     Observed(&'a ObservedRuleResources),
+    BuiltinRepair(&'a ObservedRuleResources),
     Retry(&'a RejectedRuleSource, &'a [Outbound]),
 }
 
@@ -3216,9 +3217,12 @@ impl ProxyRuntime {
         else {
             return None;
         };
-        if !repaired_tags.is_empty() {
+        let rule_source_recovery = if repaired_tags.is_empty() {
+            RuleSourceRecovery::Observed(observed)
+        } else {
             crate::runtime::geo_seed::clear_builtin_geo_metadata(&mut running, repaired_tags);
-        }
+            RuleSourceRecovery::BuiltinRepair(observed)
+        };
         // Rebuild only the accepted policy. An unrelated saved edit and its
         // confirmation never gain authority from a file appearing on disk.
         let (client, pending) = match Box::pin(self.prepare_runtime_candidate(
@@ -3227,7 +3231,7 @@ impl ProxyRuntime {
             None,
             false,
             false,
-            RuleSourceRecovery::Observed(observed),
+            rule_source_recovery,
         ))
         .await
         {
@@ -5326,8 +5330,28 @@ impl ProxyRuntime {
         let mut plan = client
             .plan_runtime_config(plan_request(&capabilities, config_content))
             .await;
-        // A managed source can advance the graph during a saved selection's
-        // Plan without changing its configuration or selector controls.
+        // A managed source can advance the graph during Plan without changing
+        // its configuration or selector controls. Only owners of saved
+        // selections or of the exact built-in files may retry.
+        let saved_selection =
+            previous_raw.get("selectedServerId") != candidate.get("selectedServerId");
+        let builtin_repair_is_current = || {
+            selector_intents.is_empty()
+                && matches!(rule_source_recovery, RuleSourceRecovery::BuiltinRepair(files)
+                if !files.is_empty() && files.iter().all(|(path, stamp)| {
+                    stamp.is_some() && RuleResourceStamp::read(path) == *stamp
+                }))
+                && self.selector_operation_is_current(generation, intent)
+                && self.current_config_snapshot().as_ref() == Some(&previous_raw)
+                && self
+                    .config
+                    .with_current(|current| current == &desired)
+                    .unwrap_or(false)
+        };
+        let replan_owner_is_current = || {
+            (saved_selection && saved_owner.is_some_and(|owner| owner.is_current(self)))
+                || builtin_repair_is_current()
+        };
         let stale_plan = match &plan {
             Err(RuntimeConfigError::Call(polaris_singbox_grpc::ClientError::Status(status))) => {
                 status.code() == polaris_singbox_grpc::tonic::Code::FailedPrecondition
@@ -5338,17 +5362,17 @@ impl ProxyRuntime {
                     && !plan.no_op
                     && plan.plan_id.is_empty()
                     && plan.transaction_id.is_empty()
-                    && matches!(plan.errors.as_slice(), [error] if matches!(
-                        (error.code.as_str(), error.effective_path.as_str()),
-                        ("STALE_SELECTION", "outbounds") | ("STALE_REVISION", "route.rule_set")
-                    ))
+                    && matches!(plan.errors.as_slice(), [error] if {
+                        let failure = (error.code.as_str(), error.effective_path.as_str());
+                        failure == ("STALE_REVISION", "route.rule_set")
+                            || (saved_selection && failure == ("STALE_SELECTION", "outbounds"))
+                    })
             }
             Err(_) => false,
         };
         if stale_plan
             && !prospective
-            && previous_raw.get("selectedServerId") != candidate.get("selectedServerId")
-            && saved_owner.is_some_and(|owner| owner.is_current(self))
+            && replan_owner_is_current()
             && client.captured_transport_live()
         {
             let advanced = paired_runtime_capabilities(&client, &baseline.pairing)
@@ -5365,17 +5389,22 @@ impl ProxyRuntime {
                                     && new.effective_digest == old.effective_digest
                                     && new.applied_revision > old.applied_revision
                             })
-                        && saved_owner.is_some_and(|owner| owner.is_current(self))
+                        && replan_owner_is_current()
                         && !self.gate.is_busy()
                         && client.captured_transport_live()
                 });
             if let (Some(latest), Ok(config_content)) = (advanced, serde_json::to_string(&content))
             {
-                log::info!("runtime selection replanned after a same-config graph publication");
+                log::info!("runtime config replanned after a same-config graph publication");
                 capabilities = latest;
                 plan = client
                     .plan_runtime_config(plan_request(&capabilities, config_content))
                     .await;
+                if matches!(rule_source_recovery, RuleSourceRecovery::BuiltinRepair(_))
+                    && !builtin_repair_is_current()
+                {
+                    return decline(RuntimeApplyResult::status("conflict"));
+                }
             }
         }
         let plan = match plan {
