@@ -1810,6 +1810,11 @@ impl ProxyRuntime {
                 &pool_ports,
                 &config,
             );
+            deps.neighbor_dns_fallback = user_config
+                .proxy_mode_type
+                .effective_on(self.helper.platform())
+                .is_tun()
+                && crate::runtime::core_identity::selected_supports_predefined_neighbor();
             if dashboard_enabled_on(
                 Platform::parse(&deps.platform),
                 user_config.singbox_dashboard,
@@ -4432,6 +4437,7 @@ impl ProxyRuntime {
         let (log_level, disable_log_file) = log_axes_from_config(config);
         GenerateConfigDeps {
             // Startup supplies ownership from its already validated UserConfig.
+            neighbor_dns_fallback: false,
             linux_resolved_external: false,
             platform: platform_tag().to_string(),
             arch: std::env::consts::ARCH.to_string(),

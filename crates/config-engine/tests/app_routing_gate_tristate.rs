@@ -131,6 +131,7 @@ fn config_with_gate(gate: Option<bool>) -> UserConfig {
 
 fn deps(platform: &str) -> GenerateConfigDeps {
     GenerateConfigDeps {
+        neighbor_dns_fallback: false,
         linux_resolved_external: false,
         platform: platform.into(),
         arch: "x86_64".into(),

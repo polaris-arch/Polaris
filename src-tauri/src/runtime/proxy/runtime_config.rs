@@ -4135,6 +4135,11 @@ impl ProxyRuntime {
         // Ownership is fixed for this running generation. Host DNS enable/disable
         // is handled by the checked host-effect transaction, never an IPC snapshot.
         deps.linux_resolved_external = baseline.deps.linux_resolved_external;
+        deps.neighbor_dns_fallback &= capabilities.fields.iter().any(|field| {
+            field.effective_path == "dns.rules"
+                && field.variant == crate::runtime::core_identity::PREDEFINED_NEIGHBOR_SERVER
+                && field.update_class == daemon::RuntimeUpdateClass::LocalReplace as i32
+        });
         if let Some(endpoint) = baseline.management.as_ref() {
             deps.tailscale_api_port = endpoint.port;
         }

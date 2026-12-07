@@ -42,6 +42,7 @@ const MODES: [ProxyModeType; 3] = [
 
 fn deps(platform: &str) -> GenerateConfigDeps {
     GenerateConfigDeps {
+        neighbor_dns_fallback: false,
         linux_resolved_external: false,
         platform: platform.to_owned(),
         arch: "aarch64".into(),

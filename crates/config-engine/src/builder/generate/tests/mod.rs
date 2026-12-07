@@ -11,6 +11,7 @@ use crate::user_config::server_config::{Protocol, SecurityMode, ServerConfig};
 /// 构造最小 GenerateConfigDeps（Linux、无 probe、FS 全 false）。
 fn deps_default() -> GenerateConfigDeps {
     GenerateConfigDeps {
+        neighbor_dns_fallback: false,
         linux_resolved_external: false,
         platform: "linux".into(),
         arch: "x64".into(),

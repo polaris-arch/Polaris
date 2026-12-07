@@ -16,6 +16,7 @@ use polaris_stats_engine::RuleIdentity;
 
 fn deps() -> GenerateConfigDeps {
     GenerateConfigDeps {
+        neighbor_dns_fallback: false,
         linux_resolved_external: false,
         platform: "linux".into(),
         arch: "x64".into(),

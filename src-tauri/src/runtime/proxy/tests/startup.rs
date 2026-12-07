@@ -4670,6 +4670,7 @@ fn probe_pool_allocation_falls_back_to_sixteen_slots_before_giving_up() {
 
 fn probe_pool_generate_deps(slots: u16) -> polaris_config_engine::builder::GenerateConfigDeps {
     polaris_config_engine::builder::GenerateConfigDeps {
+        neighbor_dns_fallback: false,
         linux_resolved_external: false,
         platform: "linux".into(),
         arch: "x64".into(),

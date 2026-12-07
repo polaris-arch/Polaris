@@ -15,6 +15,7 @@ use std::collections::BTreeMap;
 /// 构造最小 deps（Linux 平台、无 endpoint、固定假路径、FS 全 false = 所有 .srs 缺失）。
 fn deps_false() -> DnsConfigDeps {
     DnsConfigDeps {
+        neighbor_dns_fallback: false,
         lan_resolver_for_dns: None,
         pending_endpoints: vec![],
         log: |_, _| {},
@@ -972,6 +973,24 @@ fn neighbor_domains_only_attach_to_local_dns_in_supported_tun_mode() {
                 .find(|server| server.tag == "dns-mdns")
                 .unwrap();
             assert!(mdns.neighbor_domain.is_none());
+            assert!(generated.rules.as_ref().unwrap()[1].neighbor_server.is_none());
+
+            let mut enabled = deps.clone();
+            enabled.neighbor_dns_fallback = true;
+            let generated = build_dns_config(&cfg, &BTreeMap::new(), &enabled);
+            let rules = generated.rules.as_ref().unwrap();
+            assert_eq!(rules[0].server.as_deref(), Some("dns-mdns"));
+            assert_eq!(rules[1].rcode.as_deref(), Some("SERVFAIL"));
+            assert_eq!(
+                rules[1].neighbor_server.as_deref(),
+                (supported && mode.is_tun()).then_some("dns-local")
+            );
+
+            enabled.lan_resolver_for_dns = Some("192.168.1.1".into());
+            let generated = build_dns_config(&cfg, &BTreeMap::new(), &enabled);
+            let lan = &generated.rules.as_ref().unwrap()[1];
+            assert_eq!(lan.server.as_deref(), Some("dns-lan"));
+            assert!(lan.neighbor_server.is_none());
         }
     }
 }

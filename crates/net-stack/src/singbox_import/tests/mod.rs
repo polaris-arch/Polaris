@@ -1743,6 +1743,7 @@ fn generate_import_on_platform(
     }))
     .expect("导入产物反序列化成 UserConfig 失败");
     let deps = GenerateConfigDeps {
+        neighbor_dns_fallback: false,
         linux_resolved_external: false,
         platform: platform.into(),
         arch: arch.into(),

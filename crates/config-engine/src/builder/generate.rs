@@ -143,6 +143,8 @@ fn dashboard_http_client(singbox: &SingBoxConfig) -> HttpClient {
 /// 对拍：FS 路径注入固定假路径（如 "/fake/cache.db"），回调为 no-op。生产由 ProxyManager 等价层填真值。
 #[derive(Debug, Clone)]
 pub struct GenerateConfigDeps {
+    /// The exact selected desktop Core accepts the local-only LAN safeguard.
+    pub neighbor_dns_fallback: bool,
     /// Runtime selected Linux Helper execution as the resolved owner. False for
     /// exported configs and non-Helper paths; not a successful takeover receipt.
     pub linux_resolved_external: bool,
@@ -601,6 +603,7 @@ fn generate_base_config(
     // ── 6. buildDnsConfig（L3519-3533）──────────────────────────────────────────
     // selectedServerTag 恒 'proxy-selector'（Polaris L3521 硬编码）。
     let dns_deps = DnsConfigDeps {
+        neighbor_dns_fallback: deps.neighbor_dns_fallback,
         lan_resolver_for_dns: deps.lan_resolver_for_dns.clone(),
         pending_endpoints: outbounds_result.pending_endpoints,
         log: deps.log,

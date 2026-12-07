@@ -49,6 +49,7 @@ pub fn replace_protections(dns: &mut DnsConfig, protections: &[DnsRule]) {
     });
     let scoped = protections.iter().cloned().map(|mut rule| {
         rule.resolver_policy = Some(POLICY.into());
+        rule.neighbor_server = None;
         if rule.action.is_none() {
             rule.action = Some("route".into());
         }

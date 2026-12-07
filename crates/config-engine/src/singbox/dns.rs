@@ -158,6 +158,8 @@ pub struct DnsRule {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub rcode: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    pub neighbor_server: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub answer: Option<Vec<String>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub ns: Option<Vec<String>>,

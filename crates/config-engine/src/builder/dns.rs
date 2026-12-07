@@ -471,6 +471,7 @@ pub const DIRECT_LAN_FALLBACK_POLICY: &str = "direct-lan-fallback";
 /// - `is_valid_srs_fn`：FS 存在性 + SRS 魔数检查（对拍 fixture 注入固定值；兼 .dns.json existsSync）。
 #[derive(Debug, Clone)]
 pub struct DnsConfigDeps {
+    pub neighbor_dns_fallback: bool,
     pub lan_resolver_for_dns: Option<String>,
     pub pending_endpoints: Vec<Endpoint>,
     pub log: fn(LogLevel, &str),
@@ -1120,10 +1121,16 @@ pub fn build_dns_config(
         .find(|s| s.tag == "dns-local")
         .unwrap()
         .clone();
+    let neighbor_server = (deps.neighbor_dns_fallback
+        && lan_resolver.is_none()
+        && mdns.neighbor_domain.is_some())
+    .then(|| "dns-local".into());
     mdns.tag = "dns-mdns".into();
     mdns.type_field = Some("mdns".into());
     mdns.neighbor_domain = None;
     dns_config.servers.push(mdns);
+    // Only the existing no-resolver guard gets a pure neighbor lookup. It
+    // still returns SERVFAIL for other names and query types.
     let lan_rules = vec![
         DnsRule {
             domain_suffix: Some(
@@ -1154,6 +1161,7 @@ pub fn build_dns_config(
             server: lan_resolver.map(|_| "dns-lan".into()),
             action: lan_resolver.is_none().then(|| "predefined".into()),
             rcode: lan_resolver.is_none().then(|| "SERVFAIL".into()),
+            neighbor_server,
             ..Default::default()
         },
     ];

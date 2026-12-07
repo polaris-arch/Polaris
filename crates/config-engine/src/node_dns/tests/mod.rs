@@ -26,6 +26,7 @@ fn generated(platform: &str, override_text: Option<&str>) -> DnsConfig {
         &DnsConfigDeps {
             platform: platform.into(),
             node_dns_decoy_override: override_text.map(str::to_string),
+            neighbor_dns_fallback: false,
             lan_resolver_for_dns: None,
             pending_endpoints: vec![],
             log: |_, _| {},
@@ -187,7 +188,9 @@ fn rebuilding_mesh_protections_never_duplicates_policy_or_changes_candidates() {
         .collect();
     let protections = vec![DnsRule {
         domain_suffix: Some(vec!["private.mesh.test".into()]),
-        action: Some("reject".into()),
+        action: Some("predefined".into()),
+        rcode: Some("SERVFAIL".into()),
+        neighbor_server: Some("dns-local".into()),
         ..Default::default()
     }];
     replace_protections(&mut dns, &protections);
@@ -200,7 +203,9 @@ fn rebuilding_mesh_protections_never_duplicates_policy_or_changes_candidates() {
         .filter(|r| r.resolver_policy.as_deref() == Some(POLICY))
         .collect();
     assert_eq!(scoped[0].domain_suffix, protections[0].domain_suffix);
-    assert_eq!(scoped[0].action.as_deref(), Some("reject"));
+    assert_eq!(scoped[0].action.as_deref(), Some("predefined"));
+    assert_eq!(scoped[0].rcode.as_deref(), Some("SERVFAIL"));
+    assert!(scoped[0].neighbor_server.is_none());
     assert_eq!(scoped.len(), original.len() + 1);
     assert_eq!(
         scoped[1..]

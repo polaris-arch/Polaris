@@ -44,6 +44,36 @@ pub(crate) fn selected_source_commit(platform: &str) -> Result<String, String> {
     check_compiled_selection()?;
     polaris_core_supervisor::selected_core::selected_source_commit(platform)
 }
+pub(crate) const PREDEFINED_NEIGHBOR_SERVER: &str = "predefined-neighbor-server-v1";
+
+pub(crate) fn selected_supports_predefined_neighbor() -> bool {
+    if !cfg!(any(target_os = "linux", target_os = "macos")) {
+        return false;
+    }
+    let Ok(platform) = current_platform() else {
+        return false;
+    };
+    let Ok(source) = selected_source_commit(platform) else {
+        return false;
+    };
+    if selected_manifest(platform).is_err() {
+        return false;
+    }
+    let Ok(contract) = polaris_core_supervisor::selected_core::selected_contract() else {
+        return false;
+    };
+    let Ok(contract) = serde_json::from_str::<serde_json::Value>(contract) else {
+        return false;
+    };
+    contract["sourceCommit"].as_str() == Some(source.as_str())
+        && contract["sourcePolicy"]["runtimeCapabilities"]
+            .as_array()
+            .is_some_and(|capabilities| {
+                capabilities
+                    .iter()
+                    .any(|capability| capability.as_str() == Some(PREDEFINED_NEIGHBOR_SERVER))
+            })
+}
 #[cfg(test)]
 use polaris_core_supervisor::selected_core::{
     formal_manifest, formal_provider_fingerprint, COMPILED_INSTALLATION, RELEASE_CONTRACT,
