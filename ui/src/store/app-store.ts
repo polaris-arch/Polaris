@@ -25,6 +25,7 @@ import type { TailscaleStatusEvent, TailscaleStatusSnapshot } from '../contracts
 import type { ServerSwitchReceipt } from '../contracts/server-switch';
 import { api } from '../ipc';
 import { IpcError } from '../ipc/ipc-client';
+import { observeBuiltinRuleRepair, rearmBuiltinRuleRepair } from '../domain/builtin-rule-repair';
 import { mergeNativeRetirementDebts, nativeRetirementEndGeneration } from '../domain/native-retirement';
 import { withConfigWriteLock } from '../lib/config-write-lock';
 import { configReadGeneration } from '../lib/config-read-generation';
@@ -642,6 +643,7 @@ export const useAppStore = create<AppState>((set, get) => ({
       // staged。连接不能跨过它按旧批次起核；保持停止并让待保存条继续明示，由用户下一次提交。
       // 后端 pending marker 还有同样的 fail-closed 闸，本检查用于避免一次可预期的启动报错。
       if (useStagedConfigStore.getState().entries.length > 0) return;
+      rearmBuiltinRuleRepair();
       if (iosLegacyRecovery) await api.proxy.start(true);
       else await api.proxy.start();
       await get().refreshProxyStatus();
@@ -650,6 +652,9 @@ export const useAppStore = create<AppState>((set, get) => ({
         // A read already in flight cannot settle a refusal just reported by Start.
         appliedProxyStatusRead = proxyStatusRead;
         set({ iosLegacyRecoveryRefused: true });
+      }
+      if (error instanceof IpcError && error.code === ProxyErrorCode.BUILTIN_RULE_RESOURCES_REPAIR_REQUIRED) {
+        await get().refreshProxyStatus();
       }
       throw error;
     } finally {
@@ -713,6 +718,7 @@ export const useAppStore = create<AppState>((set, get) => ({
       if (read <= appliedProxyStatusRead) return;
       appliedProxyStatusRead = read;
       get().setProxyStatus(status ?? null);
+      if (status) observeBuiltinRuleRepair(status);
     } catch (err) {
       console.error('[app-store] refreshProxyStatus failed:', err);
     }

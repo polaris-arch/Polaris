@@ -1,17 +1,18 @@
 /** 桌面和移动端共用的代理错误提示及启动去重。 */
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
-const { toastErrorMock, toastWarningMock, toastInfoMock, notifyDesktopMock } = vi.hoisted(() => ({
+const { toastErrorMock, toastWarningMock, toastInfoMock, toastSuccessMock, notifyDesktopMock } = vi.hoisted(() => ({
   toastErrorMock: vi.fn(),
   toastWarningMock: vi.fn(),
   toastInfoMock: vi.fn(),
+  toastSuccessMock: vi.fn(),
   notifyDesktopMock: vi.fn(),
 }));
 vi.mock('./lib/error-handler', () => ({
   toast: {
     error: toastErrorMock,
     warning: toastWarningMock,
-    success: vi.fn(),
+    success: toastSuccessMock,
     info: toastInfoMock,
   },
 }));
@@ -43,12 +44,97 @@ describe('handleProxyErrorEvent（代理错误分腿）', () => {
     toastErrorMock.mockClear();
     toastWarningMock.mockClear();
     toastInfoMock.mockClear();
+    toastSuccessMock.mockClear();
+    vi.restoreAllMocks();
     notifyDesktopMock.mockClear();
     t.mockClear();
     refreshProxyStatus = vi.fn(async () => {});
     vi.resetModules();
     ({ handleProxyErrorEvent } = await import('./domain/proxy-error-routing'));
     ({ withProxyStartClaim } = await import('./lib/proxy-start-claim'));
+  });
+
+  it('offers the same built-in repair only once across status and events until the next Connect', async () => {
+    const { attachBuiltinRuleRepair, observeBuiltinRuleRepair, rearmBuiltinRuleRepair } = await import('./domain/builtin-rule-repair');
+    const notice = {
+      errorCode: 'BUILTIN_RULE_RESOURCES_REPAIR_REQUIRED',
+      builtinRuleTags: ['geoip-cn', 'geosite-cn'],
+    };
+    observeBuiltinRuleRepair(notice);
+    let open = true;
+    const show = vi.fn(() => () => open);
+    const off = attachBuiltinRuleRepair(t, show);
+    expect(show).toHaveBeenCalledOnce();
+    handleProxyErrorEvent({ ...notice, builtinRuleTags: ['geosite-cn', 'geoip-cn', 'geoip-cn'] }, { t, refreshProxyStatus });
+    expect(show).toHaveBeenCalledOnce();
+    expect(toastWarningMock).not.toHaveBeenCalled();
+    const next = { ...notice, builtinRuleTags: ['geosite-cn', 'geoip-cn', 'geoip-extra'] };
+    const running = { ...next, errorCode: 'IOS_SESSION_ACTIVE', running: false };
+    observeBuiltinRuleRepair(running);
+    expect(show).toHaveBeenCalledOnce();
+    open = false;
+    handleProxyErrorEvent(next, { t, refreshProxyStatus });
+    expect(show).toHaveBeenCalledOnce();
+    rearmBuiltinRuleRepair();
+    expect(show).toHaveBeenCalledOnce();
+    observeBuiltinRuleRepair(next);
+    expect(show).toHaveBeenCalledTimes(2);
+    off();
+  });
+
+  it.each([
+    { label: 'durable current revision', status: 'hotApplied', durable: true, generation: 4, repaired: true },
+    { label: 'save only', status: 'applied', durable: true, generation: 4, repaired: false },
+    { label: 'durability pending', status: 'hotDurabilityPending', durable: false, generation: 4, repaired: false },
+    { label: 'older core', status: 'hotApplied', durable: true, generation: 3, repaired: false },
+  ] as const)('uses the exact reset and reports $label truthfully', async ({ status, durable, generation, repaired }) => {
+    const { api } = await import('./ipc');
+    const { attachBuiltinRuleRepair } = await import('./domain/builtin-rule-repair');
+    const builtinRuleTags = ['geosite-cn'];
+    const reset = vi.spyOn(api.ruleResources, 'resetBuiltin').mockResolvedValue({
+      ok: true, repairedTags: builtinRuleTags,
+      runtimeApply: { ok: true, status, configurationDurable: durable, runtimeGeneration: generation },
+    });
+    vi.spyOn(api.proxy, 'getStatus').mockResolvedValue({ running: true, mainGeneration: 4, builtinRuleTags: [] });
+    const show = vi.fn((_prompt: { onConfirm: () => Promise<void> }) => () => true);
+    const off = attachBuiltinRuleRepair(t, show);
+    handleProxyErrorEvent({ errorCode: 'BUILTIN_RULE_RESOURCES_REPAIR_REQUIRED', builtinRuleTags }, { t, refreshProxyStatus });
+    expect(reset).not.toHaveBeenCalled();
+    await show.mock.calls[0][0].onConfirm();
+    expect(reset).toHaveBeenCalledExactlyOnceWith('all', builtinRuleTags);
+    expect(toastSuccessMock.mock.calls).toEqual(repaired ? [['resources.resetBuiltinDone']] : []);
+    expect(toastWarningMock.mock.calls).toEqual(repaired ? [] : [['resources.repairBuiltinUnconfirmed']]);
+    off();
+  });
+
+  it('waits for confirmed built-in tags and allows another explicit repair after failure', async () => {
+    const { api } = await import('./ipc');
+    const { attachBuiltinRuleRepair, observeBuiltinRuleRepair, rearmBuiltinRuleRepair } = await import('./domain/builtin-rule-repair');
+    let open = true;
+    const show = vi.fn((_prompt: { onConfirm: () => Promise<void> }) => () => open);
+    const off = attachBuiltinRuleRepair(t, show);
+    const errorCode = 'BUILTIN_RULE_RESOURCES_REPAIR_REQUIRED';
+    handleProxyErrorEvent({ errorCode }, { t, refreshProxyStatus });
+    expect(refreshProxyStatus).toHaveBeenCalledOnce();
+    expect(show).not.toHaveBeenCalled();
+    const tags = ['geoip-cn'];
+    const reset = vi.spyOn(api.ruleResources, 'resetBuiltin')
+      .mockRejectedValueOnce(new Error('private diagnostics'))
+      .mockResolvedValueOnce({ ok: true, repairedTags: tags });
+    vi.spyOn(api.proxy, 'getStatus').mockResolvedValue({ running: false, builtinRuleTags: [] });
+    observeBuiltinRuleRepair({ builtinRuleTags: tags });
+    await show.mock.calls[0][0].onConfirm();
+    expect(toastErrorMock).toHaveBeenCalledExactlyOnceWith('resources.resetBuiltinFailed');
+    expect(toastSuccessMock).not.toHaveBeenCalled();
+    open = false;
+    observeBuiltinRuleRepair({ builtinRuleTags: tags });
+    expect(show).toHaveBeenCalledOnce();
+    rearmBuiltinRuleRepair();
+    observeBuiltinRuleRepair({ builtinRuleTags: tags });
+    await show.mock.calls[1][0].onConfirm();
+    expect(reset).toHaveBeenCalledTimes(2);
+    expect(toastSuccessMock).toHaveBeenCalledExactlyOnceWith('resources.resetBuiltinDone');
+    off();
   });
 
   it('capacity emits one short localized toast, with start-claim deduplication and no raw text', async () => {

@@ -1,4 +1,5 @@
 import { IosPageActions } from '../../IosPageActions';
+import { resetBuiltinRuleResources } from '@/domain/builtin-rule-repair';
 import { FloatingActions, FloatingActionDock } from '@/shared/FloatingActions';
 import { configWriteFeedback } from '@/store/config-write-feedback';
 import { configSaveErrorText } from '@/domain/action-error-text';
@@ -1188,8 +1189,9 @@ export function MobileRulesScreen(): ReactElement {
       void (async () => {
         try {
           const canAnnounce = configWriteFeedback();
-          await api.ruleResources.resetBuiltin('all');
-          if (canAnnounce()) toast.success(tr('resources.resetBuiltinDone'));
+          const confirmed = await resetBuiltinRuleResources();
+          if (!confirmed) toast.warning(tr('resources.repairBuiltinUnconfirmed'));
+          else if (canAnnounce()) toast.success(tr('resources.resetBuiltinDone'));
         } catch (err) {
           console.error('[MobileRulesScreen] resetBuiltin failed:', err);
           toast.error(tr('resources.resetBuiltinFailed'));

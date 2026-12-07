@@ -60,6 +60,7 @@ export const PROXY_ERROR_TEXT_KEY: Readonly<Record<string, string>> = {
   CORE_ADMISSION_LOADER_POLICY: coreAdmissionMessageKey('LoaderPolicy'),
   CORE_ADMISSION_BUSY: coreAdmissionMessageKey('Busy'),
   CORE_ADMISSION_UNAVAILABLE: coreAdmissionMessageKey('Unknown'),
+  BUILTIN_RULE_RESOURCES_REPAIR_REQUIRED: 'resources.repairBuiltinTitle',
   RULE_RESOURCES_MISSING: 'home.ruleResourcesMissing',
   NETWORK_PROFILE_RULES_PRUNED: 'home.networkProfileRulesPruned',
   AUTO_SWITCH_NEEDS_RESTART: 'errors.autoSwitchNeedsRestart',

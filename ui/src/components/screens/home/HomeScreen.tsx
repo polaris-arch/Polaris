@@ -1,5 +1,6 @@
 import { needsHelperRecovery, revealHelperRecovery } from '@/domain/helper-recovery';
 import { proxyErrorReason, proxyErrorText } from '@/domain/proxy-error-text';
+import { hasBuiltinRuleRepairNotice } from '@/domain/builtin-rule-repair';
 import { useQualifiedLatencies } from '@/mobile/use-qualified-latencies';
 import { serverSwitchErrorCode, serverSwitchErrorText } from '@/domain/action-error-text';
 import { configWriteFeedback } from '@/store/config-write-feedback';
@@ -493,6 +494,7 @@ export function HomeScreen() {
         toast.info(t('errors.helperGateAborted'));
         return;
       }
+      if (code === ProxyErrorCode.BUILTIN_RULE_RESOURCES_REPAIR_REQUIRED && hasBuiltinRuleRepairNotice()) return;
       setConnectError(true);
       const reportConnectionFailure = (detail: string) => toast.error(
         t(action === 'stop' ? 'feedback.stopFailed' : 'feedback.connectionFailed'), detail,

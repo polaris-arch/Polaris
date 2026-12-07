@@ -30,6 +30,7 @@ import type { ProxyErrorEvent } from '../contracts/types/runtime';
 import { notifyDesktop } from '../lib/desktop-notify';
 import { isProxyStartClaimed } from '../lib/proxy-start-claim';
 import { proxyErrorText } from './proxy-error-text';
+import { observeBuiltinRuleRepair } from './builtin-rule-repair';
 import { receiveSwitchRejection } from '@/components/screens/shared/switch-receipt-feedback';
 
 /**
@@ -83,7 +84,7 @@ import { receiveSwitchRejection } from '@/components/screens/shared/switch-recei
  *   自己会 toast，此处重报 = 同一次失败弹两遍。
  */
 export function handleProxyErrorEvent(
-  data: Partial<Pick<ProxyErrorEvent, 'message' | 'suppressHelperRecovery' | 'errorParams'>> & { errorCode?: string },
+  data: Partial<Pick<ProxyErrorEvent, 'message' | 'suppressHelperRecovery' | 'errorParams' | 'builtinRuleTags'>> & { errorCode?: string },
   deps: { t: (key: string, fallback?: string) => string; refreshProxyStatus: () => Promise<void> }
 ): void {
   const { t, refreshProxyStatus } = deps;
@@ -115,6 +116,11 @@ export function handleProxyErrorEvent(
   if (data.errorCode === 'SYSTEM_PROXY_FAILED' || data.errorCode === 'EXIT_MISMATCH') {
     toast.warning(proxyErrorText(data, t));
     void notifyDesktop(t('notify.proxyMisdirected.title'), t('notify.proxyMisdirected.body'));
+    return;
+  }
+  if (data.errorCode === 'BUILTIN_RULE_RESOURCES_REPAIR_REQUIRED') {
+    observeBuiltinRuleRepair(data);
+    void refreshProxyStatus();
     return;
   }
   if (data.errorCode === 'RULE_RESOURCES_MISSING') {

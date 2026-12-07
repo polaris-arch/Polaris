@@ -33,6 +33,7 @@ export interface ProxyStatus {
    *  `STARTUP_FAILED`（起核腿失败）/ `PROCESS_EXITED`（核意外退出且无法自愈）/
    *  `AUTO_RESTART_FAILED`（自愈达上限放弃）。其余成员本仓暂无分类器可产出。 */
   errorCode?: ProxyErrorCode;
+  builtinRuleTags?: string[];
   /** 运行期 HTTP/SOCKS 混合入站端口（未运行=0）。 */
   mixedPort?: number;
   /** 管理 API 端口。字段名沿用 `clashApiPort` 与后端契约一致，但**语义已是 sing-box 1.14
@@ -97,6 +98,7 @@ export enum ProxyErrorCode {
   SYSTEM_DNS_TAKEOVER_FAILED = 'SYSTEM_DNS_TAKEOVER_FAILED', // Linux 核已起但 systemd-resolved 未接到 Polaris TUN（非终态、显式 DNS 降级提示）
   EXIT_MISMATCH = 'EXIT_MISMATCH', // 核在跑但实际生效出口 ≠ 用户选中节点（静默直连风险，非终态；见 runtime/proxy::attest_effective_exit）
   RULE_RESOURCES_MISSING = 'RULE_RESOURCES_MISSING', // 核在跑但本地 .srs 缺失/损坏 → 引用它的分流规则被 fail-closed 剪枝（分流降级、未命中规则兜底走代理而非静默直连，非终态；见 runtime/proxy::warn_pruned_rule_resources 与 App.tsx 能力降级腿注释的两个例外）
+  BUILTIN_RULE_RESOURCES_REPAIR_REQUIRED = 'BUILTIN_RULE_RESOURCES_REPAIR_REQUIRED',
   NETWORK_PROFILE_RULES_PRUNED = 'NETWORK_PROFILE_RULES_PRUNED', // Core 仍在运行，部分规则因 Wi-Fi 场景无效或 DNS 解析器不可用而未生成
   AUTO_SWITCH_NEEDS_RESTART = 'AUTO_SWITCH_NEEDS_RESTART', // 自动故障切换已触发、候选也规划出来了，但每个候选都要整核重启 → 这轮一个都没探（非终态；见 runtime/auto_switch::switch_blocked_by_restart）
   SYSTEM_INTERFACE_REQUIRES_HELPER = 'SYSTEM_INTERFACE_REQUIRES_HELPER', // System endpoints require the managed desktop TUN helper path
@@ -150,6 +152,7 @@ export interface ProxyErrorEvent {
   message: string; // 【兼容·诊断】不得直接渲染；新渲染端只按 errorCode 取 i18n 文案
   suppressHelperRecovery?: boolean; // 后台自愈保留通知，但不唤起助手恢复界面
   errorCode?: ProxyErrorCode; // 【新增】结构化分类，渲染端优先消费
+  builtinRuleTags?: string[];
   errorParams?: Record<string, string | number>; // 【新增】i18n 插值参数
   code?: number; // 【兼容】进程退出码语义
   signal?: string | null; // 【兼容】

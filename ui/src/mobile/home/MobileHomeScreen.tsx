@@ -1,4 +1,5 @@
 import { detectionRelativeTime } from '@/lib/relative-time';
+import { hasBuiltinRuleRepairNotice } from '@/domain/builtin-rule-repair';
 import { configWriteFeedback } from '@/store/config-write-feedback';
 import { prepareRuleAppend } from '@/lib/use-rule-append';
 import { useQualifiedLatencies } from '../use-qualified-latencies';
@@ -595,6 +596,7 @@ export function MobileHomeScreen({ trafficHistory }: { trafficHistory?: RefObjec
           setIosPreviousOperationUnconfirmed(false);
         } catch (error) {
           const code = error instanceof IpcError ? error.code : undefined;
+          if (code === ProxyErrorCode.BUILTIN_RULE_RESOURCES_REPAIR_REQUIRED && hasBuiltinRuleRepairNotice()) return;
           const recoveryRefused = useAppStore.getState().iosLegacyRecoveryRefused;
           setIosPreviousOperationUnconfirmed(!recoveryRefused
             && (offerIosProfileRecovery || code === ProxyErrorCode.IOS_PREVIOUS_OPERATION_UNCONFIRMED));

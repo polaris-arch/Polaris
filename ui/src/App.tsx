@@ -44,6 +44,7 @@ import { initTooltips } from './lib/tooltip-engine';
 import { notifyDesktop, setDesktopNotificationsEnabled } from './lib/desktop-notify';
 import { syncLanguageChoice } from './i18n';
 import { handleProxyErrorEvent } from './domain/proxy-error-routing';
+import { attachBuiltinRuleRepair } from './domain/builtin-rule-repair';
 import { subscriptionErrorDetail } from './domain/subscription-error-text';
 import { isDefinitiveTsLoginFrame } from './domain/tailscale-conn-state';
 import AppShell from './components/layout/AppShell';
@@ -341,10 +342,22 @@ export default function App() {
     // `t` 的真实类型（i18next TFunction）重载形状与本函数需要的窄接口不完全结构兼容（可测性收窄），
     // 两处实际调用形（0/1 个字符串兜底参数）均是 TFunction 支持的合法调用，此处仅收窄类型标注。
     const simpleT = t as (key: string, fallback?: string) => string;
+    const detachRepair = attachBuiltinRuleRepair(simpleT, (prompt) => {
+      const dialogs = useDialogStore.getState();
+      const instanceId = dialogs.open({ kind: 'confirm', payload: {
+        ...prompt,
+        onConfirm: async () => {
+          if (!dialogs.hasInstance(instanceId)) return;
+          dialogs.closeInstance(instanceId);
+          await prompt.onConfirm();
+        },
+      } });
+      return () => dialogs.hasInstance(instanceId);
+    });
     const off = api.proxy.onError((data) =>
       handleProxyErrorEvent(data, { t: simpleT, refreshProxyStatus })
     );
-    return off;
+    return () => { off(); detachRepair(); };
   }, [t, refreshProxyStatus]);
 
   // 无效节点：起核时 detour 级联剔除的死引用节点（config-engine 判、runtime emit）→ store 标灰。

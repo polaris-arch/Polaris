@@ -1,4 +1,5 @@
 import type { AutoSelectTarget } from '../auto-select';
+import type { PendingApplyResult } from '../types';
 export type RuleAction = 'proxy' | 'direct' | 'block';
 
 /** DNS 解析效果使用的解析器。`inherit` 按流量动作选择：代理→代理 DNS，其余→直连 DNS。 */
@@ -300,6 +301,11 @@ export interface RuleResourceDownloadResult {
   name?: string;
   /** 下载前目标文件是否已存在：用于收窄重启判定（已存在=内容更新，sing-box ≥1.10 热重载，无需重启）。 */
   existedBefore?: boolean;
+}
+
+export interface RuleResourceResetResult extends RuleResourceDownloadResult {
+  repairedTags?: string[];
+  runtimeApply?: PendingApplyResult;
 }
 
 export interface RuleResourceProgress {

@@ -102,6 +102,7 @@ export type {
   RuleResourceDeleteResult,
   RuleResourceDownloadItem,
   RuleResourceDownloadResult,
+  RuleResourceResetResult,
   RuleResourceProgress,
   RuleResourceCatalogResult,
   AppRule,

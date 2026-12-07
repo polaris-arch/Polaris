@@ -1,6 +1,6 @@
 import { invoke, listen } from '../ipc-client';
 import { IPC_CHANNELS } from '../../domain/ipc-channels';
-import type { Rule, RuleResourceDeleteResult, RuleResourceListItem, RuleResourceDownloadItem, RuleResourceDownloadResult, RuleResourceProgress, RuleResourceCatalogResult } from '../../contracts/types';
+import type { Rule, RuleResourceDeleteResult, RuleResourceListItem, RuleResourceDownloadItem, RuleResourceDownloadResult, RuleResourceResetResult, RuleResourceProgress, RuleResourceCatalogResult } from '../../contracts/types';
 
 // ============================================================================
 // rulesApi
@@ -71,8 +71,8 @@ export const ruleResourcesApi = {
   updateAll(): Promise<RuleResourceDownloadResult[]> {
     return invoke(IPC_CHANNELS.RULE_RESOURCES_UPDATE_ALL);
   },
-  resetBuiltin(tag: string): Promise<RuleResourceDownloadResult> {
-    return invoke(IPC_CHANNELS.RULE_RESOURCES_RESET_BUILTIN, { tag });
+  resetBuiltin(tag: string, tags?: readonly string[]): Promise<RuleResourceResetResult> {
+    return invoke(IPC_CHANNELS.RULE_RESOURCES_RESET_BUILTIN, { tag, tags });
   },
   /**
    * 更新单个内置 geo 规则集到上游最新版。`tag` 是内置表里的 tag（如 `geosite-cn`），**不是** `builtin:` id。

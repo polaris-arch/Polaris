@@ -78,6 +78,7 @@ import { autoNodeSwitchFeedback } from '@/lib/auto-node-switch-feedback';
 import type { UserConfig } from '@/contracts/types';
 import { shouldArmIdleLock } from '@/domain/privacy';
 import { handleProxyErrorEvent } from '@/domain/proxy-error-routing';
+import { attachBuiltinRuleRepair } from '@/domain/builtin-rule-repair';
 import { isDefinitiveTsLoginFrame } from '@/domain/tailscale-conn-state';
 import { validatedTailscaleAuthUrl } from '@/domain/tailscale-auth-url';
 import {
@@ -199,6 +200,18 @@ export function startMobileAppWiring(t: WiringT): () => void {
   const store = () => useAppStore.getState();
   const offs: Array<() => void> = [];
   let live = true;
+  offs.push(attachBuiltinRuleRepair(t, (prompt) => {
+    const forms = useMobileFormStore.getState();
+    const instanceId = forms.open({ kind: 'confirm', payload: {
+      ...prompt,
+      onConfirm: async () => {
+        if (!forms.hasInstance(instanceId)) return;
+        forms.closeInstance(instanceId);
+        await prompt.onConfirm();
+      },
+    } });
+    return () => forms.hasInstance(instanceId);
+  }));
   const pending = startPendingChangesSync((listener) => api.proxy.onPendingChanges(listener));
   offs.push(pending.dispose);
 

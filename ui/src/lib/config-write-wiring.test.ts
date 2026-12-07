@@ -940,13 +940,7 @@ const SITES: readonly Site[] = [
     why: 'Class A：中止在途下载不写 config（被取消的下载不落盘不入册）',
   },
   {
-    file: 'mobile/screens/rules/RulesScreen.tsx',
-    callee: 'api.ruleResources.resetBuiltin(',
-    route: 'direct',
-    why: 'W-3：重置内置集 = 重新下载并覆盖本地文件',
-  },
-  {
-    file: 'components/screens/resources/ResourcesScreen.tsx',
+    file: 'domain/builtin-rule-repair.ts',
     callee: 'api.ruleResources.resetBuiltin(',
     route: 'direct',
     why: 'W-3：重置内置集 = 重新下载并覆盖本地文件',

@@ -25,6 +25,7 @@ import { FloatingActions } from '@/shared/FloatingActions';
  *   显示「未引用」会误导用户去删（而删不掉）。
  */
 
+import { resetBuiltinRuleResources } from '@/domain/builtin-rule-repair';
 import { configWriteFeedback } from '@/store/config-write-feedback';
 import { Fragment, useEffect, useMemo, useState, useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -296,9 +297,10 @@ export function ResourcesScreen() {
         // 后端 rule_resources_reset_builtin 对无法识别的 tag 走 `_ => None` = 两类全重置，故传 'all'。
         try {
           const canAnnounce = configWriteFeedback();
-          await api.ruleResources.resetBuiltin('all');
+          const confirmed = await resetBuiltinRuleResources();
           // 原型 :4198 geo-reset → notify('内置资源已重置','ok')。
-          if (canAnnounce()) toast.success(t('resources.resetBuiltinDone'));
+          if (!confirmed) toast.warning(t('resources.repairBuiltinUnconfirmed'));
+          else if (canAnnounce()) toast.success(t('resources.resetBuiltinDone'));
         } catch (err) {
           console.error('[ResourcesScreen] resetBuiltin failed:', err);
           toast.error(t('resources.resetBuiltinFailed'));
