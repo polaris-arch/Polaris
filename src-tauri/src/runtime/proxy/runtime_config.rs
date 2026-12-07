@@ -852,7 +852,7 @@ impl ProxyRuntime {
     /// bound. A newer save or selector intent supersedes it.
     fn schedule_tailscale_replay(
         self: &Arc<Self>,
-        result: &RuntimeApplyResult,
+        result: &mut RuntimeApplyResult,
         owner: StagedSaveOwner,
     ) {
         if result.status != "deferred" {
@@ -876,6 +876,7 @@ impl ProxyRuntime {
         }) else {
             return;
         };
+        result.tailscale_replay = Some(ticket);
         let me = Arc::clone(self);
         tokio::spawn(async move {
             let started = Instant::now();
@@ -917,6 +918,18 @@ impl ProxyRuntime {
                         RuntimeApplyRejectionFeedback::None,
                     ))
                     .await;
+                    if let Some(transaction) = result.transaction_id.as_ref() {
+                        // The Apply poll takes the same serial lock before reading this receipt.
+                        if let Ok(mut state) = me.runtime_config_apply.lock() {
+                            if let Some(pending) = state
+                                .pending
+                                .as_mut()
+                                .filter(|pending| pending.plan.transaction_id == *transaction)
+                            {
+                                pending.tailscale_replay = Some(ticket);
+                            }
+                        }
+                    }
                     if result.status != "deferred" || expired {
                         break result;
                     }
@@ -926,7 +939,12 @@ impl ProxyRuntime {
                     me.push_pending_changes();
                 }
             };
-            let result = Box::pin(me.apply_required_restart(result)).await;
+            let result =
+                Box::pin(me.apply_required_restart_from(
+                    result,
+                    Some(TailscaleRebuildOrigin::Replay(ticket)),
+                ))
+                .await;
             if !matches!(
                 result.status,
                 "hotApplied" | "applied" | "unconfirmed" | "hotDurabilityPending"
@@ -1113,6 +1131,8 @@ pub(crate) struct RuntimeApplyResult {
     #[serde(skip)]
     tracked_selection_pending: bool,
     #[serde(skip)]
+    tailscale_replay: Option<u64>,
+    #[serde(skip)]
     rejected_selection_revision: Option<u64>,
     pub reasons: Vec<RuntimeApplyReason>,
     pub pending_apply: bool,
@@ -1147,6 +1167,7 @@ impl RuntimeApplyResult {
             persistence_mode: None,
             auto_rebuilt: false,
             tracked_selection_pending: false,
+            tailscale_replay: None,
             rejected_selection_revision: None,
             reasons: vec![],
             pending_apply: !matches!(status, "hotApplied" | "hotDurabilityPending" | "skipped"),
@@ -1688,6 +1709,51 @@ pub(crate) struct StagedSaveOwner {
     pub(crate) revision: u64,
 }
 
+enum TailscaleRebuildOrigin {
+    Replay(u64),
+    Transaction { id: String, replay: Option<u64> },
+}
+
+struct TailscaleRebuildReceipt {
+    owner: StagedSaveOwner,
+    origin: TailscaleRebuildOrigin,
+    apply_id: u64,
+}
+
+#[derive(Default)]
+pub(super) struct RuntimeApplyObservation {
+    lifecycle: Option<super::ProxyLifecycleEvent>,
+    tailscale_rebuild: Option<TailscaleRebuildReceipt>,
+}
+
+impl RuntimeApplyObservation {
+    fn tailscale_apply_id(
+        &self,
+        owner: StagedSaveOwner,
+        initial: &RuntimeApplyResult,
+    ) -> Option<u64> {
+        initial.apply_id.or_else(|| {
+            let rebuild = self.tailscale_rebuild.as_ref()?;
+            let same_operation = match &rebuild.origin {
+                TailscaleRebuildOrigin::Replay(ticket) => initial.tailscale_replay == Some(*ticket),
+                TailscaleRebuildOrigin::Transaction { id, replay } => {
+                    initial.transaction_id.as_ref() == Some(id)
+                        || replay.is_some() && initial.tailscale_replay == *replay
+                }
+            };
+            (rebuild.owner == owner && same_operation).then_some(rebuild.apply_id)
+        })
+    }
+
+    pub(super) fn publish_lifecycle(&mut self, event: &super::ProxyLifecycleEvent) {
+        self.tailscale_rebuild.take_if(|rebuild| {
+            event.main_generation > rebuild.owner.generation
+                && event.apply_id != Some(rebuild.apply_id)
+        });
+        self.lifecycle = Some(event.clone());
+    }
+}
+
 #[derive(Clone, Copy, serde::Deserialize, serde::Serialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub(crate) struct TakeoverApplyOwner {
@@ -1806,6 +1872,7 @@ struct PendingOperation {
     tailnet_bindings: BTreeMap<String, super::tailnet_rules::TailnetRouteBinding>,
     tailscale_claim: Option<TailscaleRuntimeClaim>,
     system_tailscale_edit: Option<SystemTailscaleEdit>,
+    tailscale_replay: Option<u64>,
 }
 
 #[cfg(target_os = "android")]
@@ -3002,7 +3069,7 @@ impl ProxyRuntime {
             drop(_serial);
             return Some(Box::pin(self.apply_required_restart(result)).await);
         }
-        self.schedule_tailscale_replay(&result, owner);
+        self.schedule_tailscale_replay(&mut result, owner);
         let current_owner =
             current() && self.selector_operation_is_current(owner.generation, owner.intent);
         if current_owner
@@ -3163,9 +3230,9 @@ impl ProxyRuntime {
                         let mut result = *result;
                         result.runtime_generation = Some(owner.generation);
                         result.selection_intent_generation = Some(owner.intent);
-                        let result = self.remember_runtime_result(result);
+                        let mut result = self.remember_runtime_result(result);
                         self.schedule_tailscale_replay(
-                            &result,
+                            &mut result,
                             StagedSaveOwner { revision, ..owner },
                         );
                         return Ok(HotConfigEditOutcome::Saved {
@@ -3325,30 +3392,38 @@ impl ProxyRuntime {
         let mut events = self.runtime_apply_events.subscribe();
         let wait = async {
             loop {
-                let (stopped, ready_generation) = {
-                    let lifecycle = events.borrow_and_update();
-                    let stopped = lifecycle.as_ref().is_some_and(|event| {
-                        event.terminal
-                            && matches!(event.phase, "stopped" | "failed")
-                            && (initial.apply_id.is_some() && event.apply_id == initial.apply_id
-                                || event.main_generation > owner.generation)
+                let generation = self.gate.generation();
+                let (superseded, ready_generation) = {
+                    let observed = events.borrow_and_update();
+                    let apply_id = observed.tailscale_apply_id(owner, initial);
+                    let superseded = observed.lifecycle.as_ref().is_some_and(|event| {
+                        let failed = matches!(event.phase, "stopped" | "failed")
+                            && (apply_id.is_some() && event.apply_id == apply_id
+                                || event.main_generation > owner.generation);
+                        let other_ready = event.main_generation == generation
+                            && generation != owner.generation
+                            && event.apply_id != apply_id;
+                        event.terminal && (failed || other_ready)
                     });
-                    // Only a Ready attributed to this exact rebuild may carry
-                    // the saved profile into a successor generation.
-                    let ready_generation = match initial.apply_id {
+                    // Only the original graph or the exact attributable rebuild
+                    // can make this saved profile ready for authorization.
+                    let ready_generation = match apply_id {
                         None => Some(owner.generation),
-                        Some(id) => lifecycle
+                        Some(id) => observed
+                            .lifecycle
                             .as_ref()
                             .filter(|event| event.apply_id == Some(id) && event.phase == "ready")
                             .map(|event| event.main_generation),
                     };
-                    (stopped, ready_generation)
+                    (
+                        superseded || apply_id.is_none() && generation != owner.generation,
+                        ready_generation,
+                    )
                 };
                 if !self.saved_revision_matches(Some(owner.revision))
                     || !self.selector_intent_is_current(owner.intent)
                     || attempt.is_some_and(|attempt| attempt.cancelled())
-                    || stopped
-                    || initial.apply_id.is_none() && self.gate.generation() != owner.generation
+                    || superseded
                 {
                     return None;
                 }
@@ -3368,7 +3443,6 @@ impl ProxyRuntime {
                 if failed {
                     return None;
                 }
-                let generation = self.gate.generation();
                 if settled
                     && ready_generation == Some(generation)
                     && self.core_running()
@@ -4902,6 +4976,7 @@ impl ProxyRuntime {
             android_runtime_writer,
             tailscale_claim,
             system_tailscale_edit,
+            tailscale_replay: None,
             generation,
             intent,
             candidate,
@@ -5434,7 +5509,12 @@ impl ProxyRuntime {
                         .runtime_apply_status_inner(transaction_id.clone(), Some((owner, deadline)))
                         .await;
                     if settled.restart_confirmation.is_some() {
-                        let result = Box::pin(me.apply_required_restart(settled)).await;
+                        let origin = TailscaleRebuildOrigin::Transaction {
+                            id: transaction_id.clone(),
+                            replay: settled.tailscale_replay,
+                        };
+                        let result =
+                            Box::pin(me.apply_required_restart_from(settled, Some(origin))).await;
                         log::info!(
                             "runtime abort recovery: status={} transaction={transaction_id}",
                             result.status
@@ -7020,7 +7100,7 @@ impl ProxyRuntime {
         confirmation: Option<String>,
     ) -> RuntimeApplyResult {
         if let Some(token) = confirmation {
-            return self.confirm_runtime_restart(token).await;
+            return self.confirm_runtime_restart(token, None).await;
         }
         let _serial = self.switch_serial.lock().await;
         let owner = StagedSaveOwner::capture(self, self.config.saved_revision());
@@ -7028,14 +7108,18 @@ impl ProxyRuntime {
             Ok(candidate) => candidate,
             Err(_) => return RuntimeApplyResult::status("rejected"),
         };
-        let result = Box::pin(self.apply_runtime_candidate(candidate, false)).await;
-        self.schedule_tailscale_replay(&result, owner);
+        let mut result = Box::pin(self.apply_runtime_candidate(candidate, false)).await;
+        self.schedule_tailscale_replay(&mut result, owner);
         result
     }
 
     /// Confirmation is bound to the exact candidate, running projection,
     /// generation and selection intent for both explicit and automatic restarts.
-    async fn confirm_runtime_restart(self: &Arc<Self>, token: String) -> RuntimeApplyResult {
+    async fn confirm_runtime_restart(
+        self: &Arc<Self>,
+        token: String,
+        origin: Option<TailscaleRebuildOrigin>,
+    ) -> RuntimeApplyResult {
         let _serial = self.switch_serial.lock().await;
         let choice = self
             .runtime_config_apply
@@ -7059,7 +7143,7 @@ impl ProxyRuntime {
         if let Err(result) = paired_runtime_capabilities(&client, &baseline.pairing).await {
             return self.remember_runtime_result(*result);
         }
-        self.commit_confirmed_runtime_restart(choice)
+        self.commit_confirmed_runtime_restart(choice, origin)
     }
 
     /// Accepts a restart choice on the user's behalf exactly once. Token and
@@ -7068,11 +7152,19 @@ impl ProxyRuntime {
         self: &Arc<Self>,
         result: RuntimeApplyResult,
     ) -> RuntimeApplyResult {
+        self.apply_required_restart_from(result, None).await
+    }
+
+    async fn apply_required_restart_from(
+        self: &Arc<Self>,
+        result: RuntimeApplyResult,
+        origin: Option<TailscaleRebuildOrigin>,
+    ) -> RuntimeApplyResult {
         let token = match &result.restart_confirmation {
             Some(token) if result.status == "restartRequired" => token.clone(),
             _ => return result,
         };
-        let confirmed = Box::pin(self.confirm_runtime_restart(token)).await;
+        let confirmed = Box::pin(self.confirm_runtime_restart(token, origin)).await;
         self.settle_automatic_restart(confirmed, result.reasons)
     }
 
@@ -7145,6 +7237,7 @@ impl ProxyRuntime {
     fn commit_confirmed_runtime_restart(
         self: &Arc<Self>,
         choice: RestartChoice,
+        origin: Option<TailscaleRebuildOrigin>,
     ) -> RuntimeApplyResult {
         let id = self.force_restart_seq.fetch_add(1, Ordering::SeqCst);
         let accepted = self
@@ -7175,6 +7268,19 @@ impl ProxyRuntime {
                             saved_revision: choice.saved_revision,
                         },
                     ));
+                    if let Some(origin) = origin {
+                        self.runtime_apply_events.send_modify(|observed| {
+                            observed.tailscale_rebuild = Some(TailscaleRebuildReceipt {
+                                owner: StagedSaveOwner {
+                                    generation: choice.generation,
+                                    intent: choice.intent,
+                                    revision: choice.saved_revision,
+                                },
+                                origin,
+                                apply_id: id,
+                            });
+                        });
+                    }
                     self.gate.set_force_restart(id);
                     true
                 })
@@ -7220,7 +7326,7 @@ impl ProxyRuntime {
                 .ok()
                 .and_then(|mut state| state.restart.take());
             match choice {
-                Some(choice) => self.commit_confirmed_runtime_restart(choice),
+                Some(choice) => self.commit_confirmed_runtime_restart(choice, None),
                 None => result,
             }
         } else {
@@ -7484,7 +7590,7 @@ impl ProxyRuntime {
             }) {
                 // Restart the exact edit whose Apply failed. A newer save or
                 // selector intent must never lend it authority to stop Core.
-                return self.restart_choice_at_revision(
+                let mut restart = self.restart_choice_at_revision(
                     &pending.candidate,
                     abort.code,
                     vec![abort.path.clone()],
@@ -7492,6 +7598,8 @@ impl ProxyRuntime {
                     admitted.intent,
                     Some(admitted.revision),
                 );
+                restart.tailscale_replay = pending.tailscale_replay;
+                return restart;
             }
         }
         // The foreground switch reports its own terminal receipt. Only this

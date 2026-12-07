@@ -794,12 +794,31 @@ async fn required_restart_is_confirmed_once_by_the_backend() {
     let choice = rt.restart_choice_for_test();
     assert_eq!(choice.status, "restartRequired");
     let reasons = choice.reasons.clone();
-    let result = rt.apply_required_restart(choice).await;
+    let initial = RuntimeApplyResult {
+        transaction_id: Some(pending.plan.transaction_id.clone()),
+        ..RuntimeApplyResult::status("unconfirmed")
+    };
+    let owner = StagedSaveOwner::capture(&rt, rt.config.saved_revision());
+    let result = rt
+        .apply_required_restart_from(
+            choice,
+            Some(TailscaleRebuildOrigin::Transaction {
+                id: pending.plan.transaction_id.clone(),
+                replay: None,
+            }),
+        )
+        .await;
     assert_eq!(result.status, "applied");
     assert!(result.auto_rebuilt);
     assert_eq!(result.reasons, reasons);
     assert!(result.restart_confirmation.is_none());
     let id = result.apply_id.expect("scheduled restart id");
+    assert_eq!(
+        rt.runtime_apply_events
+            .borrow()
+            .tailscale_apply_id(owner, &initial),
+        Some(id)
+    );
     let scheduled = rt.pending_force_restart.read().unwrap().clone();
     let Some((scheduled_id, snapshot, super::super::ForceRestartSource::Confirmed { .. })) =
         scheduled
@@ -1735,7 +1754,7 @@ fn stale_host_dns_restart_choices_preserve_current_state_and_debt() {
         }
         let accepted = rt.current_config_snapshot();
         let saved = rt.config.current().unwrap();
-        let result = rt.commit_confirmed_runtime_restart(choice);
+        let result = rt.commit_confirmed_runtime_restart(choice, None);
         assert_eq!(result.status, "conflict", "{stale}");
         assert_eq!(rt.current_config_snapshot(), accepted, "{stale}");
         assert_eq!(rt.config.current().unwrap(), saved, "{stale}");
@@ -1982,6 +2001,7 @@ pub(super) fn ts_pending_raw_fixture(rt: &Arc<ProxyRuntime>, raw: Value) -> Pend
         tailnet_bindings,
         tailscale_claim: None,
         system_tailscale_edit: None,
+        tailscale_replay: None,
     }
 }
 
@@ -6896,37 +6916,75 @@ async fn tailscale_login_waits_for_the_saved_profile_and_its_durable_core_claim(
     rt.push_pending_changes();
     assert_eq!(wait.await, Some(owner.generation));
 
-    let deferred = tailscale_deferred(BusyReason::StateBusy, &["ts".into()]);
+    let mut deferred = tailscale_deferred(BusyReason::StateBusy, &["ts".into()]);
+    deferred.tailscale_replay = Some(7);
     rt.runtime_config_apply.lock().unwrap().pending = Some(pending);
     let mut wait =
         Box::pin(rt.await_tailscale_profile_apply(&saved["servers"][0], owner, &deferred, None));
     std::future::poll_fn(|cx| assert_waiting(std::future::Future::poll(wait.as_mut(), cx))).await;
-    let stopped = rt.gate.bump_generation();
-    rt.push_lifecycle(
-        &ProxyLifecycleEvent::stopped().attributed(LifecycleAttribution::STOP, stopped),
-    );
     let successor = rt.gate.bump_generation();
     rt.status.write().unwrap().main_generation = successor;
     rt.runtime_config_apply.lock().unwrap().pending = None;
     let mut rebuilt = RuntimeApplyResult::status("applied");
     rebuilt.apply_id = Some(42);
+    rt.runtime_apply_events.send_modify(|observed| {
+        observed.tailscale_rebuild = Some(TailscaleRebuildReceipt {
+            owner,
+            origin: TailscaleRebuildOrigin::Replay(7),
+            apply_id: 42,
+        });
+    });
     rt.push_lifecycle(
         &ProxyLifecycleEvent::ready()
             .attributed(LifecycleAttribution::restart(Some(42)), successor),
     );
-    // The latest Ready replaced the Stop in the lifecycle watch. An old
-    // apply without a matching restart receipt cannot inherit that Ready.
-    assert_eq!(wait.await, None);
+    assert_eq!(wait.await, Some(successor));
     assert_eq!(
         rt.await_tailscale_profile_apply(&saved["servers"][0], owner, &initial, None)
             .await,
-        None
+        None,
+        "the same saved revision never lends an unrelated restart its authority"
     );
+    rt.runtime_apply_events.send_modify(|observed| {
+        observed.tailscale_rebuild = Some(TailscaleRebuildReceipt {
+            owner,
+            origin: TailscaleRebuildOrigin::Transaction {
+                id: initial.transaction_id.clone().unwrap(),
+                replay: deferred.tailscale_replay,
+            },
+            apply_id: 42,
+        });
+    });
     assert_eq!(
-        rt.await_tailscale_profile_apply(&saved["servers"][0], owner, &rebuilt, None)
+        rt.await_tailscale_profile_apply(&saved["servers"][0], owner, &initial, None)
             .await,
         Some(successor)
     );
+    for receipt in [&deferred, &rebuilt] {
+        assert_eq!(
+            rt.await_tailscale_profile_apply(&saved["servers"][0], owner, receipt, None)
+                .await,
+            Some(successor)
+        );
+    }
+
+    let stopped = rt.gate.bump_generation();
+    rt.push_lifecycle(
+        &ProxyLifecycleEvent::stopped().attributed(LifecycleAttribution::STOP, stopped),
+    );
+    let restarted = rt.gate.bump_generation();
+    rt.status.write().unwrap().main_generation = restarted;
+    rt.push_lifecycle(
+        &ProxyLifecycleEvent::ready().attributed(LifecycleAttribution::restart(None), restarted),
+    );
+    // A later Ready can replace explicit Stop in the watch before the waiter is polled.
+    for receipt in [&initial, &deferred, &rebuilt] {
+        assert_eq!(
+            rt.await_tailscale_profile_apply(&saved["servers"][0], owner, receipt, None)
+                .await,
+            None
+        );
+    }
 
     rt.config.set_value("logLevel", json!("debug")).unwrap();
     assert_eq!(
