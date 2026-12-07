@@ -2184,6 +2184,16 @@ fn incoming_plan_effects_require_known_scope_and_consistent_explicit_policy() {
     };
     assert!(runtime_plan_impacts_supported(&plan));
     assert!(runtime_plan_needs_local_confirmation(&plan));
+    let mut openconnect = plan.clone();
+    openconnect.impacts[0].update_class = daemon::RuntimeUpdateClass::AffectedReconnect as i32;
+    openconnect.impacts[0].affected_session_classes =
+        vec!["connections using the changed OpenConnect endpoint".into()];
+    assert!(runtime_plan_impacts_supported(&openconnect));
+    assert!(runtime_plan_needs_local_confirmation(&openconnect));
+    openconnect.impact_confirmation_required = false;
+    openconnect.impacts[0].update_class = daemon::RuntimeUpdateClass::LocalReplace as i32;
+    openconnect.impacts[0].reconnect_required = false;
+    assert!(!runtime_plan_impacts_supported(&openconnect));
     let mut bad = plan.clone();
     bad.impacts[0].update_class = 999;
     assert!(!runtime_plan_impacts_supported(&bad));

@@ -55,8 +55,10 @@ describe('desktop impact consent disclosure', () => {
       expected: ['home.impactApplyApiStreams', 'home.impactApplyDashboard'], absent: 'home.impactApplyTunRollback' },
     { name: 'listener/UDP', classes: ['changed ingress admissions', 'affected UDP associations', 'dependent listener handoff'],
       expected: ['home.impactApplyListenerAdmissions', 'home.impactApplyListenerUdp', 'home.impactApplyListenerHandoff'], absent: 'home.impactApplyTunRollback' },
-  ])('discloses $name scope and confirms only the retained callback', ({ classes, expected, absent }) => {
-    const view = dialog(prompt(classes));
+    { name: 'OpenConnect', classes: ['connections using the changed OpenConnect endpoint'], updateClass: 3,
+      expected: ['home.impactApplyOpenConnect'], absent: 'home.impactApplyTunRollback' },
+  ])('discloses $name scope and confirms only the retained callback', ({ classes, updateClass, expected, absent }) => {
+    const view = dialog(prompt(classes, updateClass));
     for (const key of expected) expect(view.html).toContain(key);
     expect(view.html).not.toContain(absent);
     expect(view.html).toContain('home.impactApplySavedPending');

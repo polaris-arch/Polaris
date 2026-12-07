@@ -23,6 +23,7 @@ const SESSION_LABEL = {
   'API streams on the replaced ingress': 'home.impactApplyApiStreams',
   api_generation_handoff_v1: 'home.impactApplyApiStreams',
   'dashboard updater': 'home.impactApplyDashboard',
+  'connections using the changed OpenConnect endpoint': 'home.impactApplyOpenConnect',
   'new admissions': 'home.impactApplyNewAdmissions',
   'log emissions': 'home.impactApplyLogEmissions',
   'new TLS admissions': 'home.impactApplyTlsConsumers',
@@ -33,6 +34,7 @@ const CONNECTION_CLASSES = new Set([
   'existing TUN TCP flows', 'existing TUN UDP associations', 'changed ingress admissions',
   'affected UDP associations', 'dependent listener handoff', 'API streams on the replaced ingress',
   'api_generation_handoff_v1', 'dashboard updater',
+  'connections using the changed OpenConnect endpoint',
 ]);
 
 export function impactApplyDisclosure(prompt: ImpactDisclosure): { keys: string[]; blocked: boolean } {

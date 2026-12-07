@@ -67,7 +67,7 @@ vi.mock('react', async (original) => ({
     });
   },
 }));
-vi.mock('react-i18next', async () => {
+vi.mock('react-i18next', async (importOriginal) => {
   const { default: { home } } = await import('@/i18n/locales/en-US.json');
   const messages: Record<string, string> = {
     'home.pendingSavedChanges': home.pendingSavedChanges,
@@ -78,7 +78,7 @@ vi.mock('react-i18next', async () => {
   const t = (key: string, values?: Record<string, string | number>) => messages[key] && values
     ? messages[key].replace(/{{(\w+)}}/g, (_, field: string) => String(values[field]))
     : key;
-  return { useTranslation: () => ({ t }) };
+  return { ...await importOriginal<typeof import('react-i18next')>(), useTranslation: () => ({ t }) };
 });
 vi.mock('@/lib/confirm-twice', () => ({
   useConfirmTwice: () => ({ armed: null, confirmTwice: h.confirmTwice }),
@@ -630,8 +630,10 @@ describe('mobile impact consent disclosure', () => {
       expected: ['home.impactApplyApiStreams', 'home.impactApplyDashboard'], absent: 'home.impactApplyTunRollback' },
     { name: 'listener/UDP', classes: ['changed ingress admissions', 'affected UDP associations', 'dependent listener handoff'],
       expected: ['home.impactApplyListenerAdmissions', 'home.impactApplyListenerUdp', 'home.impactApplyListenerHandoff'], absent: 'home.impactApplyTunRollback' },
-  ])('discloses $name in the existing sheet before confirming its opaque token', async ({ classes, expected, absent }) => {
-    const sheet = await offer(classes);
+    { name: 'OpenConnect', classes: ['connections using the changed OpenConnect endpoint'], updateClass: 3,
+      expected: ['home.impactApplyOpenConnect'], absent: 'home.impactApplyTunRollback' },
+  ])('discloses $name in the existing sheet before confirming its opaque token', async ({ classes, updateClass, expected, absent }) => {
+    const sheet = await offer(classes, updateClass);
     expect(sheet.props.submitDisabled).toBe(false);
     const html = markup(sheet);
     for (const key of expected) expect(html).toContain(key);

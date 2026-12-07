@@ -438,6 +438,7 @@
     "impactApplyListenerHandoff": "相關接聽程式將進行交接，受影響的連線可能需要重新連線。",
     "impactApplyApiStreams": "替換端點上的管理 API 串流將重新連線。",
     "impactApplyDashboard": "儀表板更新工作將停止或重新啟動，以符合新設定。",
+    "impactApplyOpenConnect": "目前編輯的 OpenConnect 節點會重新連線，經由該節點的連線可能短暫中斷。",
     "impactApplyNewAdmissions": "新連線將使用更新後的執行設定。",
     "impactApplyLogEmissions": "日誌輸出將切換到更新後的設定。",
     "impactApplyTlsConsumers": "新的 TLS 連線及使用憑證提供者的元件將切換到更新後的提供者。",
