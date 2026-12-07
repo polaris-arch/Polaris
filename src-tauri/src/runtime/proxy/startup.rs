@@ -1838,7 +1838,7 @@ impl ProxyRuntime {
             // emit 之后才在下面 `?`。每尝试解析（字面路径，成本极低）；解析不到 = 终态，不重试（非竞态失败）。
             let binary_res = self.core_binary_for_start();
             #[cfg(not(any(target_os = "android", target_os = "ios")))]
-            let startup_cli_proof = if via_helper {
+            let startup_cli_proof = if via_helper && !cfg!(windows) {
                 None
             } else if let Ok(path) = &binary_res {
                 // The gate below reuses this observation. Keep the same proof
@@ -1931,6 +1931,29 @@ impl ProxyRuntime {
             // 桌面腿不消费它（核自己去读 `config_path`）。
             let gate_config_json = gate.config_json;
             let singbox_config = gate.config;
+            #[cfg(windows)]
+            let (singbox_config, gate_config_json) = {
+                let mut config = singbox_config;
+                let mut json = gate_config_json;
+                if config.polaris_windows_directory.is_none()
+                    && startup_cli_proof
+                        .as_ref()
+                        .is_some_and(|proof| proof.windows_tailscale_v2)
+                {
+                    // The empty envelope belongs to the actual standalone run.
+                    // The prior config check has no Tailscale writer or run root.
+                    crate::runtime::windows_directory::bind_empty_startup(
+                        &mut config,
+                        self.config.dir(),
+                    );
+                    if config.polaris_windows_directory.is_some() {
+                        json = serde_json::to_string(&config).map_err(|error| error.to_string())?;
+                        write_private_runtime_config(&config_path, &json)
+                            .map_err(|error| error.to_string())?;
+                    }
+                }
+                (config, json)
+            };
             require_management_api_auth(&singbox_config)?;
             let effective_user_config = gate.effective_user_config;
             let mesh_route_prepared = self.prepare_mesh_route_run(
@@ -2390,13 +2413,25 @@ impl ProxyRuntime {
                 // as Core -D. It is never inferred from config_path or ambient CWD;
                 // temporary login/speedtest requests do not acquire a recovery root.
                 req.working_dir = Some(self.config.dir().to_path_buf());
+                #[cfg(windows)]
+                if singbox_config
+                    .polaris_windows_directory
+                    .as_ref()
+                    .and_then(|envelope| envelope["version"].as_u64())
+                    == Some(2)
+                {
+                    req.extra_args.extend([
+                        "--resource-directory".into(),
+                        self.config.dir().to_string_lossy().into_owned(),
+                    ]);
+                }
                 // Reuse the validated file observation; retain it across synchronous
                 // spawn and bind it to the opaque identity returned for that Child.
                 #[cfg(not(any(target_os = "android", target_os = "ios")))]
                 let launch_tls = startup_cli_proof.clone();
                 // The seal and the returned Child share this original birth,
                 // including a direct launch that owns no Tailscale directory yet.
-                #[cfg(any(target_os = "linux", target_os = "macos"))]
+                #[cfg(any(target_os = "linux", target_os = "macos", windows))]
                 let main_claim_token = Some(main_reservation.claim_main_birth()?);
                 let direct_proof_rejected = std::cell::Cell::new(false);
                 let direct_spawn = self.spawn_direct_native(
@@ -3400,9 +3435,9 @@ impl ProxyRuntime {
         let helper_call_lease = self.lease_legacy_start().map_err(|error| error.message)?;
         // Like a direct birth, a helper birth registers even without Tailscale
         // endpoints so a connected apply can reserve nodes under it.
-        #[cfg(any(target_os = "linux", target_os = "macos"))]
+        #[cfg(any(target_os = "linux", target_os = "macos", windows))]
         let helper_main_token = Some(main_reservation.claim_main_birth()?);
-        #[cfg(not(any(target_os = "linux", target_os = "macos")))]
+        #[cfg(not(any(target_os = "linux", target_os = "macos", windows)))]
         let helper_main_token = main_reservation.claim_token();
         // Fence and helper flag publish under the same Child mutex.
         let attempt = {

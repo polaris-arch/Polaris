@@ -2170,7 +2170,7 @@ impl MainReservation<'_, '_> {
 
     /// Register this birth even without Tailscale endpoints so a runtime
     /// apply can reserve nodes under it.
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    #[cfg(any(target_os = "linux", target_os = "macos", windows))]
     pub(crate) fn claim_main_birth(&mut self) -> Result<MainBirthToken, String> {
         if self.external_possible {
             return Err("Tailscale main birth must be registered before spawn".into());

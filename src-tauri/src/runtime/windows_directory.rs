@@ -709,11 +709,13 @@ pub(crate) fn auth_lease(config: &Path, id: &str) -> io::Result<Option<Directory
     }
     Ok(Some(lease))
 }
-fn configuration_envelope(root: &Path) -> Result<serde_json::Value, String> {
+pub(crate) const HOT_CHILD_V2: &str = "ts-windows-v2-child-v1";
+
+fn configuration_envelope(root: &Path, version: u32) -> Result<serde_json::Value, String> {
     path_parts(root).map_err(|e| e.to_string())?;
     let source = crate::runtime::core_identity::selected_source_commit("win")?;
     Ok(
-        serde_json::json!({"version":1,"root":root.to_str().ok_or("Windows root must be UTF-8")?,"run_nonce":uuid::Uuid::new_v4().simple().to_string(),"expected_source":source}),
+        serde_json::json!({"version":version,"root":root.to_str().ok_or("Windows root must be UTF-8")?,"run_nonce":uuid::Uuid::new_v4().simple().to_string(),"expected_source":source}),
     )
 }
 pub(crate) fn bind_configuration(
@@ -725,12 +727,21 @@ pub(crate) fn bind_configuration(
         .as_ref()
         .is_some_and(|v| v.iter().any(|e| e.type_field == "tailscale"))
     {
-        Some(configuration_envelope(root)?)
+        Some(configuration_envelope(root, 1)?)
     } else {
         None
     };
     Ok(())
 }
+pub(crate) fn bind_empty_startup(
+    config: &mut polaris_config_engine::singbox::SingBoxConfig,
+    root: &Path,
+) {
+    if config.polaris_windows_directory.is_none() {
+        config.polaris_windows_directory = configuration_envelope(root, 2).ok();
+    }
+}
+
 pub(crate) fn bind_configuration_json(
     config: &mut serde_json::Value,
     root: &Path,
@@ -748,7 +759,7 @@ pub(crate) fn bind_configuration_json(
     if has {
         object.insert(
             "polaris_windows_directory".into(),
-            configuration_envelope(root)?,
+            configuration_envelope(root, 1)?,
         );
     } else {
         object.remove("polaris_windows_directory");

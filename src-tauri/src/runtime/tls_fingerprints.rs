@@ -296,6 +296,8 @@ pub(crate) fn binary_digest(path: &Path) -> Result<String, String> {
 pub(crate) struct CliObservation {
     admission: CliAdmission,
     pub snapshot: Snapshot,
+    #[cfg(windows)]
+    pub windows_tailscale_v2: bool,
     path: std::path::PathBuf,
     file: std::sync::Arc<std::fs::File>,
     stamp: String,
@@ -436,6 +438,8 @@ pub(crate) fn cache_fixture_observation(path: &Path) -> CliObservation {
     let entry = CliObservation {
         admission: CliAdmission::ObservationFixture,
         snapshot,
+        #[cfg(windows)]
+        windows_tailscale_v2: false,
         path: path.into(),
         stamp: file_stamp(&file.metadata().unwrap()),
         #[cfg(windows)]
@@ -478,6 +482,8 @@ async fn open_observation(path: &Path) -> Result<CliObservation, String> {
         let entry = CliObservation {
             admission: CliAdmission::Selected(admitted),
             snapshot,
+            #[cfg(windows)]
+            windows_tailscale_v2: false,
             path,
             file: std::sync::Arc::new(file),
             stamp,
@@ -571,11 +577,17 @@ impl CliProbeCache {
                     )
                 },
                 retryable: false,
+                #[cfg(windows)]
+                windows_tailscale_v2: false,
             }
         } else {
             query_observation(&entry).await
         };
         entry.snapshot = queried.snapshot;
+        #[cfg(windows)]
+        {
+            entry.windows_tailscale_v2 = queried.windows_tailscale_v2;
+        }
         entry.retry_at = queried
             .retryable
             .then(|| std::time::Instant::now() + TRANSIENT_RETRY_DELAY);
@@ -600,6 +612,8 @@ async fn query_cli(path: &Path) -> Snapshot {
 struct QueryObservation {
     snapshot: Snapshot,
     retryable: bool,
+    #[cfg(windows)]
+    windows_tailscale_v2: bool,
 }
 
 fn unsupported_capability_command(stdout: &str, stderr: &str) -> bool {
@@ -616,6 +630,8 @@ fn unsupported_capability_command(stdout: &str, stderr: &str) -> bool {
 async fn query_observation(entry: &CliObservation) -> QueryObservation {
     let mut observed_digest = None;
     let mut retryable = true;
+    #[cfg(windows)]
+    let mut windows_tailscale_v2 = false;
     let result = async {
         if !entry.still_current() {
             return Err("Core file identity changed before query".into());
@@ -640,8 +656,19 @@ async fn query_observation(entry: &CliObservation) -> QueryObservation {
             polaris_core_supervisor::RawCheck::Done {
                 success: true,
                 stdout,
-                ..
-            } => stdout,
+                stderr,
+            } => {
+                #[cfg(windows)]
+                {
+                    windows_tailscale_v2 = stderr.lines().any(|line| {
+                        line.strip_prefix("polaris-startup-capability: ")
+                            == Some(crate::runtime::windows_directory::HOT_CHILD_V2)
+                    });
+                }
+                #[cfg(not(windows))]
+                let _ = stderr;
+                stdout
+            }
             polaris_core_supervisor::RawCheck::Done {
                 success: false,
                 stdout,
@@ -667,6 +694,8 @@ async fn query_observation(entry: &CliObservation) -> QueryObservation {
         Ok(snapshot) => QueryObservation {
             snapshot,
             retryable: false,
+            #[cfg(windows)]
+            windows_tailscale_v2,
         },
         Err(reason) => QueryObservation {
             snapshot: Snapshot {
@@ -675,6 +704,8 @@ async fn query_observation(entry: &CliObservation) -> QueryObservation {
                 ..Snapshot::unavailable(reason)
             },
             retryable,
+            #[cfg(windows)]
+            windows_tailscale_v2: false,
         },
     }
 }

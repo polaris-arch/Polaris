@@ -297,7 +297,7 @@ impl KernelWriter {
         assert_eq!(artifact.kernel_source, expected);
         match mode.as_str() {
             "formal" => assert_eq!(
-                configuration_envelope(config).unwrap()["expected_source"].as_str(),
+                configuration_envelope(config, 1).unwrap()["expected_source"].as_str(),
                 Some(expected.as_str())
             ),
             _ => panic!("explicit validation mode required"),
@@ -522,7 +522,7 @@ fn interop_system_producer_user_consumer() {
         .as_str()
     {
         "formal" => assert_eq!(
-            configuration_envelope(&config).unwrap()["expected_source"].as_str(),
+            configuration_envelope(&config, 1).unwrap()["expected_source"].as_str(),
             Some(source.as_str())
         ),
         _ => panic!("explicit mode required"),

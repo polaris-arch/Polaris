@@ -436,8 +436,8 @@ fn tailscale_node_id(endpoint: &polaris_config_engine::singbox::Endpoint) -> Opt
 }
 
 /// Desktop direct and helper births own every Tailscale writer of their
-/// process; only Linux and macOS admit connected Tailscale applies (A2).
-const DESKTOP_TAILSCALE_HOT: bool = cfg!(any(target_os = "linux", target_os = "macos"));
+/// process. Windows additionally needs the running Core's directory capability.
+const DESKTOP_TAILSCALE_HOT: bool = cfg!(any(target_os = "linux", target_os = "macos", windows));
 
 /// A connected apply's Tailscale reservation. The guard withdraws on Drop
 /// until `arm`; every clone of the pending operation shares it.
@@ -491,10 +491,22 @@ impl ProxyRuntime {
         &self,
         accepted: &SingBoxConfig,
         candidate: &SingBoxConfig,
+        capabilities: &daemon::RuntimeCapabilities,
         generation: u64,
     ) -> Result<Option<TailscaleRuntimeClaim>, TailscaleAdmission> {
         const RESTART: &str = "tailscaleStateScopeRequiresRestart";
         if !DESKTOP_TAILSCALE_HOT {
+            return Ok(None);
+        }
+        #[cfg(not(windows))]
+        let _ = capabilities;
+        #[cfg(windows)]
+        if accepted.polaris_windows_directory.is_none()
+            || !capabilities
+                .tailscale_hot_features
+                .iter()
+                .any(|feature| feature == crate::runtime::windows_directory::HOT_CHILD_V2)
+        {
             return Ok(None);
         }
         let added: Vec<_> = new_tailscale_state_scopes(accepted, candidate).collect();
@@ -3726,6 +3738,7 @@ impl ProxyRuntime {
         let tailscale_claim = match self.reserve_runtime_tailscale(
             &baseline.generated,
             &outcome.config,
+            &capabilities,
             generation,
         ) {
             Ok(claim) => claim,

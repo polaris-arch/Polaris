@@ -35,6 +35,8 @@ message RuntimeCapabilities {
   uint32 exit_ip_probe_version = 12;
   // Zero means the Core cannot authorize isolated pool CONNECT probes.
   uint32 pool_probe_ticket_version = 13;
+  // Empty means no optional Tailscale hot-apply capabilities are advertised.
+  repeated string tailscale_hot_features = 14;
 }
 message AuthorizePoolProbeRequest {
   string graph = 1;
