@@ -101,7 +101,7 @@ describe('save followed by authorization', () => {
   it('preserves an already-saved profile but does not start independent auth on an unconfirmed hot apply', async () => {
     const order: string[] = [];
     const input = execution({
-      save: async () => 'runtimePending',
+      save: async () => ({ status: 'runtimePending' }),
       onSaved: () => { order.push('saved'); },
       refresh: async () => { order.push('refresh'); },
       cancel: async () => { order.push('cancel'); },
@@ -109,6 +109,29 @@ describe('save followed by authorization', () => {
     expect(await executeTsLogin(input)).toEqual({ phase: 'failed', reason: 'readyUnknown' });
     expect(order).toEqual(['saved', 'refresh', 'cancel']);
     expect(input.start).not.toHaveBeenCalled();
+  });
+
+  it('waits for the original save to settle, then starts the same request once', async () => {
+    let settled!: (receipt: { status: 'saved' }) => void;
+    const input = execution({ save: vi.fn(() => new Promise<{ status: 'saved' }>(resolve => { settled = resolve; })) });
+    const pending = executeTsLogin(input);
+    await vi.waitFor(() => expect(input.save).toHaveBeenCalledOnce());
+    expect(input.start).not.toHaveBeenCalled();
+    expect(input.cancel).not.toHaveBeenCalled();
+    settled({ status: 'saved' });
+    expect(await pending).toEqual({ phase: 'handedOff' });
+    expect(input.save).toHaveBeenCalledOnce();
+    expect(input.onSaved).toHaveBeenCalledOnce();
+    expect(input.start).toHaveBeenCalledOnce();
+    expect(input.cancel).not.toHaveBeenCalled();
+  });
+
+  it('preserves the original authorization when its claimed producer outlasts a save', async () => {
+    const input = execution({ save: async () => ({ status: 'deferred', reason: 'tailscaleLoginInFlight' }) });
+    expect(await executeTsLogin(input)).toEqual({ phase: 'deferred', reason: 'tailscaleLoginInFlight' });
+    expect(input.onSaved).not.toHaveBeenCalled();
+    expect(input.start).not.toHaveBeenCalled();
+    expect(input.cancel).not.toHaveBeenCalled();
   });
 
   it('close before prepare resolves prevents save/start and awaits cancellation', async () => {

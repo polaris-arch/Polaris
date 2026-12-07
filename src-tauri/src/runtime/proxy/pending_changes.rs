@@ -424,6 +424,7 @@ impl ProxyRuntime {
     ///
     /// [`invalidate_unlock_cache`]: Self::invalidate_unlock_cache
     pub(crate) fn push_pending_changes(&self) {
+        self.runtime_apply_events.send_modify(|_| {});
         if let Some(emitter) = self.error_emitter.get() {
             emitter.emit_pending_changes(&self.pending_changes());
         }

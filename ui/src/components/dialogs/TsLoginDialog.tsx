@@ -335,7 +335,7 @@ export function TsLoginDialog({ instanceId, serverId, replaceIdentity = false }:
         return states[server.id];
       } : undefined,
       logout: () => api.server.tailscaleLogout(server.id, request.attemptId),
-      save: () => persistTsLoginServer(server, persist, formId && mode === 'browser' ? request.attemptId : undefined),
+      save: () => persistTsLoginServer(server, persist, formId && (persist === 'add' || mode === 'browser') ? request.attemptId : undefined),
       onSaved: () => {
         savedServer.current = server;
         if (stillActive()) { setSaved(true); if (editRevision.current === submissionRevision) setDirty(false); }

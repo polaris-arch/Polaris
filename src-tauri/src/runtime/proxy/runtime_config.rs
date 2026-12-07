@@ -670,7 +670,9 @@ impl ProxyRuntime {
                 return false;
             };
             if self.gate.generation() != pending.generation
-                || ready.record_runtime_plan(&pending.plan.candidate_digest).is_err()
+                || ready
+                    .record_runtime_plan(&pending.plan.candidate_digest)
+                    .is_err()
                 || self.mesh.arm_tailscale_runtime(&mut guard).is_err()
             {
                 return false;
@@ -761,6 +763,7 @@ impl ProxyRuntime {
             .collect();
         let Ok(ticket) = self.runtime_config_apply.lock().map(|mut state| {
             state.tailscale_replay = state.tailscale_replay.wrapping_add(1);
+            state.failed_tailscale_replay = None;
             state.tailscale_replay
         }) else {
             return;
@@ -816,6 +819,17 @@ impl ProxyRuntime {
                 }
             };
             let result = Box::pin(me.apply_required_restart(result)).await;
+            if !matches!(
+                result.status,
+                "hotApplied" | "applied" | "unconfirmed" | "hotDurabilityPending"
+            ) {
+                if let Ok(mut state) = me.runtime_config_apply.lock() {
+                    if state.tailscale_replay == ticket {
+                        state.failed_tailscale_replay = Some(owner);
+                    }
+                }
+                me.runtime_apply_events.send_modify(|_| {});
+            }
             log::info!(
                 "deferred Tailscale apply replayed: status={} reasons={:?}",
                 result.status,
@@ -997,6 +1011,11 @@ pub(crate) struct RuntimeApplyResult {
     pub restart_required: bool,
 }
 impl RuntimeApplyResult {
+    pub(crate) fn awaits_app_durability(&self) -> bool {
+        self.status == "hotDurabilityPending"
+            && self.persistence_mode.as_deref() == Some("app_authoritative_regeneration")
+    }
+
     pub(super) fn status(status: &'static str) -> Self {
         Self {
             status,
@@ -1757,6 +1776,7 @@ pub(super) struct RuntimeConfigApplyState {
     unsettled_polls: usize,
     /// Newest deferred Tailscale replay; older waiters stop (design 6.3).
     tailscale_replay: u64,
+    failed_tailscale_replay: Option<StagedSaveOwner>,
 }
 
 #[derive(Clone)]
@@ -2978,7 +2998,10 @@ impl ProxyRuntime {
                         };
                         // The deferred worker reads the saved config. Start it
                         // only after this edit owns a durable revision.
-                        let result = self.remember_runtime_result(*result);
+                        let mut result = *result;
+                        result.runtime_generation = Some(owner.generation);
+                        result.selection_intent_generation = Some(owner.intent);
+                        let result = self.remember_runtime_result(result);
                         self.schedule_tailscale_replay(
                             &result,
                             StagedSaveOwner { revision, ..owner },
@@ -3109,6 +3132,92 @@ impl ProxyRuntime {
             },
             |_| {},
         )
+    }
+
+    /// A login save may have reached D while its original graph is still
+    /// settling. Watch existing Apply/lifecycle publication without issuing a
+    /// second Apply or granting login authority from D alone.
+    pub(crate) async fn await_tailscale_profile_apply(
+        &self,
+        server: &Value,
+        owner: StagedSaveOwner,
+        initial: &RuntimeApplyResult,
+        attempt: Option<&crate::runtime::tailscale_login_core::Attempt>,
+    ) -> bool {
+        let server_id = server["id"].as_str().expect("validated Tailscale node");
+        let mut events = self.runtime_apply_events.subscribe();
+        let wait = async {
+            loop {
+                let (stopped, rebuild_ready) = {
+                    let lifecycle = events.borrow_and_update();
+                    let stopped = lifecycle.as_ref().is_some_and(|event| {
+                        event.terminal
+                            && matches!(event.phase, "stopped" | "failed")
+                            && (initial.apply_id.is_some() && event.apply_id == initial.apply_id
+                                || event.main_generation > owner.generation)
+                    });
+                    let rebuild_ready = initial.apply_id.is_none_or(|id| {
+                        lifecycle.as_ref().is_some_and(|event| {
+                            event.apply_id == Some(id) && event.phase == "ready"
+                        })
+                    });
+                    (stopped, rebuild_ready)
+                };
+                if !self.saved_revision_matches(Some(owner.revision))
+                    || !self.selector_intent_is_current(owner.intent)
+                    || attempt.is_some_and(|attempt| attempt.cancelled())
+                    || stopped
+                {
+                    return false;
+                }
+                let Some((settled, failed)) = self.runtime_config_apply.lock().ok().map(|state| {
+                    let settled = state.pending.is_none();
+                    let failed = state.failed_tailscale_replay == Some(owner)
+                        || initial.transaction_id.as_ref().is_some_and(|transaction| {
+                            state.last.as_ref().is_some_and(|last| {
+                                last.transaction_id.as_ref() == Some(transaction)
+                                    && matches!(last.status, "rejected" | "conflict")
+                            })
+                        });
+                    (settled, failed)
+                }) else {
+                    return false;
+                };
+                if failed {
+                    return false;
+                }
+                let generation = self.gate.generation();
+                if settled
+                    && rebuild_ready
+                    && self.core_running()
+                    && self.mesh.tailscale_main_entry_state(server_id)
+                        == Some(ClaimStateKind::Committed)
+                    && self.current_config.read().is_ok_and(|running| {
+                        running
+                            .as_ref()
+                            .and_then(|config| config["servers"].as_array())
+                            .is_some_and(|nodes| nodes.contains(server))
+                    })
+                    && self.gate.try_idle_generation() == Some(generation)
+                {
+                    return self.saved_revision_matches(Some(owner.revision));
+                }
+                if events.changed().await.is_err() {
+                    return false;
+                }
+            }
+        };
+        let limit = crate::runtime::tailscale_login_core::DEFAULT_LOGIN_TIMEOUT;
+        let cancelled = async {
+            match attempt {
+                Some(attempt) => attempt.cancellation().await,
+                None => std::future::pending().await,
+            }
+        };
+        tokio::select! {
+            result = tokio::time::timeout(limit, wait) => result.unwrap_or(false),
+            () = cancelled => false,
+        }
     }
 
     fn hot_config_edit_blocker(
@@ -4898,7 +5007,11 @@ impl ProxyRuntime {
             .reasons
             .iter()
             .any(|reason| matches!(reason.code, "ABORTING_UNAPPLIED" | "ABORTED_DEGRADED"));
-        if (in_progress || abort_needs_observation) && result.status == "unconfirmed" {
+        let tailscale_receipt = pending.tailscale_claim.is_some();
+        if result.status == "unconfirmed"
+            && (in_progress || abort_needs_observation || tailscale_receipt)
+            || tailscale_receipt && result.awaits_app_durability()
+        {
             result.tracked_selection_pending = matches!(
                 pending.rejection_feedback,
                 RuntimeApplyRejectionFeedback::SelectedExit(_)
@@ -4933,7 +5046,9 @@ impl ProxyRuntime {
                         );
                         return;
                     }
-                    if settled.status != "unconfirmed" {
+                    if settled.status != "unconfirmed"
+                        && !(tailscale_receipt && settled.awaits_app_durability())
+                    {
                         log::info!(
                             "runtime config transaction reconciled: status={} reasons={:?}",
                             settled.status,
@@ -4947,7 +5062,9 @@ impl ProxyRuntime {
                         );
                         // Nobody will learn whether its removals committed:
                         // a re-add now rebuilds instead of waiting forever (Q1).
-                        me.observe_tailscale_retirement(tailscale_claim.as_ref(), "UNKNOWN");
+                        if settled.status == "unconfirmed" {
+                            me.observe_tailscale_retirement(tailscale_claim.as_ref(), "UNKNOWN");
+                        }
                         return;
                     }
                     delay = (delay * 2).min(Duration::from_secs(8));
@@ -6465,6 +6582,35 @@ impl ProxyRuntime {
         };
         let confirmed = Box::pin(self.confirm_runtime_restart(token)).await;
         self.settle_automatic_restart(confirmed, result.reasons)
+    }
+
+    /// A prospective edit cannot mint a restart token before its candidate is
+    /// saved. Bind the usual confirmation to the revision the login just saved.
+    pub(crate) async fn rebuild_saved_tailscale_profile(
+        self: &Arc<Self>,
+        owner: StagedSaveOwner,
+        reasons: Vec<RuntimeApplyReason>,
+    ) -> RuntimeApplyResult {
+        let mut result = {
+            let _serial = self.switch_serial.lock().await;
+            let Ok(saved) = self.config.current() else {
+                return RuntimeApplyResult::status("conflict");
+            };
+            self.restart_choice_at_revision(
+                &saved,
+                reasons
+                    .first()
+                    .map_or("structuralChange", |reason| reason.code),
+                reasons.iter().map(|reason| reason.path.clone()).collect(),
+                owner.generation,
+                owner.intent,
+                Some(owner.revision),
+            )
+        };
+        if result.restart_confirmation.is_some() && !reasons.is_empty() {
+            result.reasons = reasons;
+        }
+        Box::pin(self.apply_required_restart(result)).await
     }
 
     fn settle_automatic_restart(

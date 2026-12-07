@@ -2327,7 +2327,9 @@ async fn claimed_retirement_keeper_is_the_original_arc_and_never_waits_on_itself
     registry.prepare("target", "own").await.unwrap();
     registry.prepare("target", "other").await.unwrap();
     let own = registry.attempts.get("target", "own").unwrap();
+    assert!(own.wait_for_profile_save(Duration::ZERO).await);
     own.claimed.store(true, Ordering::SeqCst);
+    assert!(!own.wait_for_profile_save(Duration::ZERO).await);
     let other = registry.attempts.get("target", "other").unwrap();
     let gate = registry.state_gate().await;
     tokio::time::timeout(
@@ -2357,6 +2359,8 @@ async fn claimed_retirement_keeper_is_the_original_arc_and_never_waits_on_itself
         !own.is_finished(),
         "the internal keeper is not marked done by another owner"
     );
+    own.finish();
+    assert!(own.wait_for_profile_save(Duration::ZERO).await);
 }
 
 #[cfg(not(target_os = "ios"))]

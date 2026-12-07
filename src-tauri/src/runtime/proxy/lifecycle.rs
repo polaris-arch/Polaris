@@ -2648,6 +2648,7 @@ impl ProxyRuntime {
     ///
     /// emitter 未接线（单测 / setup 前极早期）→ 静默跳过，绝不打断调用腿（同 `push_pending_changes`）。
     pub(super) fn push_lifecycle(&self, event: &ProxyLifecycleEvent) {
+        self.runtime_apply_events.send_replace(Some(event.clone()));
         if let Some(emitter) = self.error_emitter.get() {
             emitter.emit_lifecycle(event);
         }

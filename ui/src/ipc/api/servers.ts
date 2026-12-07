@@ -11,6 +11,10 @@ import type { ServerSwitchReceipt } from '../../contracts/server-switch';
 import type { NativeAutoReceipt as AutoSelectReceipt, NativeAutoStatus as AutoSelectStatus } from '../../contracts/auto-select';
 import type { MeasurementSnapshot } from '../../contracts/measurement-display';
 
+export type TailscaleProfileSave =
+  | { status: 'saved' | 'runtimePending' }
+  | { status: 'deferred'; reason: 'tailscaleLoginInFlight' };
+
 // This query is non-void. Reject an unavailable/malformed projection so both
 // recovery consumers use their existing failure path, rather than treating it
 // as an empty conflict set. The version is opaque; no digest format is assumed.
@@ -49,7 +53,7 @@ export const serverApi = {
     return invoke(IPC_CHANNELS.SERVER_ADD, { server });
   },
 
-  async addTailscaleLoginProfile(server: ServerConfig, provisionalAttemptId?: string): Promise<'saved' | 'runtimePending'> {
+  async addTailscaleLoginProfile(server: ServerConfig, provisionalAttemptId?: string): Promise<TailscaleProfileSave> {
     return invoke(IPC_CHANNELS.SERVER_ADD, { server, forTailscaleLogin: true, ...(provisionalAttemptId ? { provisionalAttemptId } : {}) });
   },
 

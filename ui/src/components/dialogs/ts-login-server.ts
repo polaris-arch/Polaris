@@ -11,6 +11,7 @@
 import type { ServerConfig, TailscaleSettings, TailscaleCredentialMetadata } from '@/contracts/types';
 import { hasTsRetainedAuthKey } from '@/domain/tailscale-conn-state';
 import { api } from '@/ipc';
+import type { TailscaleProfileSave } from '@/ipc/api/servers';
 
 /** Only call with a new editable copy: retained secrets and view metadata never enter candidates. */
 export function stripTsCredentialMetadata(copy: {
@@ -227,7 +228,7 @@ export interface TsLoginExecution {
   onPrepared?: () => void;
   verifyState?: () => Promise<boolean>;
   logout: () => Promise<unknown>;
-  save: () => Promise<'saved' | 'runtimePending' | void>;
+  save: () => Promise<TailscaleProfileSave | void>;
   onSaved: () => void;
   refresh: () => Promise<unknown>;
   start: () => Promise<{ started: boolean; reason?: string }>;
@@ -270,13 +271,15 @@ export async function cancelTsLoginWithPreparedFallback<Request extends { attemp
   return !prepared || active?.attemptId === prepared.attemptId || cancel(prepared);
 }
 
+type TsLoginOutcome = { phase: 'handedOff' | 'deferred' | 'cancelled' | 'failed'; reason?: string; refreshFailed?: boolean };
+
 /** Empty-credential login saves first; backend-owned actions refresh once after their request settles. */
-export async function executeTsLogin(input: TsLoginExecution): Promise<{ phase: 'handedOff' | 'cancelled' | 'failed'; reason?: string; refreshFailed?: boolean }> {
+export async function executeTsLogin(input: TsLoginExecution): Promise<TsLoginOutcome> {
   const backendOwned = input.backendReplacement || input.backendCredentials;
   let handedOff = false;
   let invoked = false;
   let stage = 'authorizationRequestFailed';
-  let outcome: { phase: 'handedOff' | 'cancelled' | 'failed'; reason?: string; refreshFailed?: boolean } = { phase: 'cancelled' };
+  let outcome: TsLoginOutcome = { phase: 'cancelled' };
   const run = async (): Promise<typeof outcome> => {
     try {
       await input.prepare();
@@ -295,12 +298,18 @@ export async function executeTsLogin(input: TsLoginExecution): Promise<{ phase: 
       if (!backendOwned) {
         stage = 'saveFailed';
         const disposition = await input.save();
+        if (disposition?.status === 'deferred') {
+          // This attempt already has a producer. Leave its progress and
+          // cancellation to the existing request rather than starting again.
+          handedOff = true;
+          return { phase: 'deferred', reason: disposition.reason };
+        }
         input.onSaved();
         if (!input.isActive()) return { phase: 'cancelled' };
         stage = 'configurationRefreshFailed';
         await input.refresh();
         if (!input.isActive()) return { phase: 'cancelled' };
-        if (disposition === 'runtimePending') return { phase: 'failed', reason: 'readyUnknown' };
+        if (disposition?.status === 'runtimePending') return { phase: 'failed', reason: 'readyUnknown' };
       }
       stage = 'authorizationRequestFailed';
       invoked = true;

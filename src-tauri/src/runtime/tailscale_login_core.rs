@@ -275,7 +275,7 @@ pub(crate) fn park_saved_tailscale_key(
 
 /// 瞬态登录核的最大挂起时长：登录不完成（用户不去浏览器认证）时到点自动杀核，避免核无限挂着。
 /// 交互登录需人去浏览器完成，故给宽松窗口（5 分钟）。
-const DEFAULT_LOGIN_TIMEOUT: Duration = Duration::from_secs(300);
+pub(crate) const DEFAULT_LOGIN_TIMEOUT: Duration = Duration::from_secs(300);
 
 /// 每个条目都对应一个 sing-box 子进程、两条日志管道和一条 gRPC 重连流；IPC 可并发调用，必须硬封顶。
 const MAX_ACTIVE_LOGIN_CORES: usize = 8;

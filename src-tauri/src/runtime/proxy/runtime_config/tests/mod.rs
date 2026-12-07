@@ -6764,3 +6764,65 @@ fn deferred_result_names_each_waited_node_with_a_stable_code() {
         "tailscaleClaimUnknown"
     );
 }
+
+#[cfg(not(target_os = "android"))]
+#[tokio::test]
+async fn tailscale_login_waits_for_the_saved_profile_and_its_durable_core_claim() {
+    let (rt, _dir, _calls) = crate::runtime::proxy::tests::test_runtime_recording();
+    let mut pending = ts_pending_fixture(&rt, "https://one.example");
+    rt.config.save_full(&pending.candidate).unwrap();
+    let saved = rt.config.current().unwrap();
+    let owner = StagedSaveOwner::capture(&rt, rt.config.saved_revision());
+    pending.saved_revision = Some(owner.revision);
+    let mut initial = RuntimeApplyResult::status("unconfirmed");
+    initial.transaction_id = Some(pending.plan.transaction_id.clone());
+    let token = rt.mesh.mint_tailscale_main_birth();
+    let gate = rt.mesh.tailscale_state_gate().await;
+    {
+        let mut main = rt
+            .mesh
+            .reserve_tailscale_main_states(&json!({}), &gate, token.clone())
+            .await
+            .unwrap();
+        main.arm_external_start();
+    }
+    let endpoint = serde_json::to_value(&pending.generated.endpoints.as_ref().unwrap()[0]).unwrap();
+    let mut claim = rt
+        .mesh
+        .reserve_tailscale_runtime(
+            &gate,
+            &token,
+            TxnKey {
+                transaction_id: pending.plan.transaction_id.clone(),
+                generation: owner.generation,
+            },
+            &[endpoint],
+            &[],
+        )
+        .unwrap();
+    rt.mesh.arm_tailscale_runtime(&mut claim).unwrap();
+    drop(gate);
+
+    *rt.current_config.write().unwrap() = Some(saved.clone());
+    rt.runtime_config_apply.lock().unwrap().pending = Some(pending);
+    let mut wait =
+        Box::pin(rt.await_tailscale_profile_apply(&saved["servers"][0], owner, &initial, None));
+    let assert_waiting = |result: std::task::Poll<bool>| {
+        assert!(result.is_pending());
+        std::task::Poll::Ready(())
+    };
+    std::future::poll_fn(|cx| assert_waiting(std::future::Future::poll(wait.as_mut(), cx))).await;
+    assert!(rt.mesh.settle_tailscale_runtime(&claim, Settle::Committed));
+    rt.push_pending_changes();
+    std::future::poll_fn(|cx| assert_waiting(std::future::Future::poll(wait.as_mut(), cx))).await;
+
+    rt.runtime_config_apply.lock().unwrap().pending = None;
+    rt.push_pending_changes();
+    assert!(wait.await);
+
+    rt.config.set_value("logLevel", json!("debug")).unwrap();
+    assert!(
+        !rt.await_tailscale_profile_apply(&saved["servers"][0], owner, &initial, None)
+            .await
+    );
+}

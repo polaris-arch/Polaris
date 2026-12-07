@@ -45,7 +45,7 @@ use crate::runtime::proxy::ProxyRuntime;
 use crate::runtime::proxy::{code, ExitSelectionSource, SwitchOutcome};
 #[cfg(test)]
 use crate::runtime::subscription_scheduler::now_ms;
-use crate::runtime::tailscale_login_core::StartLoginOutcome;
+use crate::runtime::tailscale_login_core::{StartLoginOutcome, DEFAULT_LOGIN_TIMEOUT};
 use crate::runtime::unlock::{selected_exit_changed, BroadcastSink};
 use crate::runtime::AppRuntime;
 
@@ -132,10 +132,11 @@ fn append_normalized_server(
 }
 
 #[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
+#[serde(tag = "status", rename_all = "camelCase")]
 pub enum TailscaleProfileSave {
     Saved,
     RuntimePending,
+    Deferred { reason: &'static str },
 }
 
 async fn save_tailscale_login_profile(
@@ -158,15 +159,26 @@ async fn save_tailscale_login_profile(
     if provisional_attempt_id.is_some() && attempt.is_none() {
         return ApiResponse::err("Login request was cancelled or expired");
     }
+    if let Some(attempt) = attempt.as_ref() {
+        if !attempt.wait_for_profile_save(DEFAULT_LOGIN_TIMEOUT).await {
+            return ApiResponse::ok(Some(TailscaleProfileSave::Deferred {
+                reason: "tailscaleLoginInFlight",
+            }));
+        }
+    }
     let draft = attempt.as_ref().and_then(|attempt| attempt.draft.as_ref());
-    let _write = match draft {
+    let write = match draft {
         Some(draft) => Some(draft.write.lock().await),
         None => None,
     };
     if attempt.as_ref().is_some_and(|attempt| attempt.cancelled()) {
         return ApiResponse::err("Login request was cancelled");
     }
-    let vacant = if draft.is_some() {
+    let provisional_browser = draft.is_some()
+        && server["tailscaleSettings"]["authKey"]
+            .as_str()
+            .is_none_or(str::is_empty);
+    let vacant = if provisional_browser {
         let _gate = mesh.tailscale_state_gate().await;
         mesh.tailscale_state_dir(server_id).is_ok_and(|directory| {
             std::fs::symlink_metadata(directory)
@@ -201,21 +213,37 @@ async fn save_tailscale_login_profile(
         // still owns independent or main-Core authorization admission.
         config
             .commit_prepared_config_edit(&edit, || true, |_| {})
-            .map(|committed| committed.map(|revision| (revision, Saved)))
+            .map(|committed| committed.map(|revision| (revision, Saved, None)))
     };
+    let owner = StagedSaveOwner::capture(proxy, edit.revision);
+    let mut restart_reasons = None;
     let result = match Box::pin(proxy.apply_hot_config_edit(&edit)).await {
         Ok(HotConfigEditOutcome::Saved {
             runtime_apply,
             revision,
             ..
         }) => {
-            let ready = match runtime_apply {
+            let ready = match runtime_apply.as_ref() {
                 Some(receipt) => {
                     receipt.status == "hotApplied" && receipt.configuration_durable == Some(true)
                 }
                 None => stopped(),
             };
-            Ok(Some((revision, if ready { Saved } else { RuntimePending })))
+            Ok(Some((
+                revision,
+                if ready { Saved } else { RuntimePending },
+                runtime_apply,
+            )))
+        }
+        Ok(HotConfigEditOutcome::NeedsManual {
+            restart_required: true,
+            reasons,
+        }) => {
+            restart_reasons = Some(reasons);
+            proxy
+                .commit_manual_resource_edit(&edit, owner)
+                .await
+                .map(|saved| saved.map(|revision| (revision, RuntimePending, None)))
         }
         Ok(HotConfigEditOutcome::NeedsManual { .. }) => save_only(),
         Ok(HotConfigEditOutcome::BlockedByPending) if !cfg!(target_os = "ios") => save_only(),
@@ -236,7 +264,7 @@ async fn save_tailscale_login_profile(
         }
         Err(error) => Err(error),
     };
-    let (revision, disposition) = match result {
+    let (revision, mut disposition, mut runtime_apply) = match result {
         Ok(Some(saved)) => saved,
         Ok(None) => {
             return ApiResponse::err_with_code(
@@ -249,8 +277,51 @@ async fn save_tailscale_login_profile(
     if let (Some(draft), Some(attempt_id), Some(watch)) = (draft, provisional_attempt_id, watch) {
         draft.record_saved_watch(attempt_id, watch);
     }
+    drop(write);
     proxy.push_pending_changes();
     emit_config_changed_signal(app);
+    let mut owner = StagedSaveOwner { revision, ..owner };
+    if let Some(receipt) = runtime_apply.as_ref() {
+        if let (Some(generation), Some(intent)) = (
+            receipt.runtime_generation,
+            receipt.selection_intent_generation,
+        ) {
+            owner = StagedSaveOwner {
+                generation,
+                intent,
+                revision,
+            };
+        }
+        if receipt.restart_required {
+            restart_reasons = Some(receipt.reasons.clone());
+        }
+    }
+    if let Some(reasons) = restart_reasons {
+        runtime_apply = Some(Box::new(
+            Box::pin(proxy.rebuild_saved_tailscale_profile(owner, reasons)).await,
+        ));
+    }
+    if let Some(receipt) = runtime_apply.as_deref().filter(|receipt| {
+        receipt.status == "deferred"
+            || receipt.auto_rebuilt
+            || receipt.transaction_id.is_some()
+                && (receipt.status == "unconfirmed" || receipt.awaits_app_durability())
+    }) {
+        let saved_server = edit.candidate["servers"]
+            .as_array()
+            .and_then(|nodes| nodes.iter().find(|node| node["id"] == server_id))
+            .expect("the prepared edit includes the normalized profile");
+        if Box::pin(proxy.await_tailscale_profile_apply(
+            saved_server,
+            owner,
+            receipt,
+            attempt.as_deref(),
+        ))
+        .await
+        {
+            disposition = Saved;
+        }
+    }
     ApiResponse::ok(Some(if config.saved_revision() == revision {
         disposition
     } else {

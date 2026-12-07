@@ -428,7 +428,7 @@ export function TsLoginPanel({
           return states[server.id];
         } : undefined,
         logout: () => api.server.tailscaleLogout(server.id, request.attemptId),
-        save: () => persistTsLoginServer(server, persist, formId && mode === 'browser' ? request.attemptId : undefined),
+        save: () => persistTsLoginServer(server, persist, formId && (persist === 'add' || mode === 'browser') ? request.attemptId : undefined),
         onSaved: () => recordSaved(server),
         refresh: async () => {
           if (!backendOwned && persist === 'none') return;
@@ -463,6 +463,7 @@ export function TsLoginPanel({
       if (outcome.refreshFailed) toast.error(t('ts.loginRefreshFailed'));
       if (!stillActive()) return;
       const current = useTailscaleLoginProgressStore.getState().attempts[server.id];
+      if (outcome.phase === 'deferred') return;
       if (outcome.phase === 'failed') {
         console.warn('[mobile-ts-login] authorization flow failed');
         if (current?.attemptId === request.attemptId && loginAttemptActive(current.phase)) {

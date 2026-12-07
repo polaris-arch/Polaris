@@ -1609,6 +1609,7 @@ pub struct ProxyRuntime {
     switch_serial: AsyncMutex<()>,
     runtime_config_baseline: RwLock<Option<runtime_config::RuntimeConfigBaseline>>,
     runtime_config_apply: Mutex<runtime_config::RuntimeConfigApplyState>,
+    runtime_apply_events: tokio::sync::watch::Sender<Option<ProxyLifecycleEvent>>,
     native_observation: Mutex<native_auto::NativeObservation>,
     /// selector 意图代次、强制重申脏位与后台单飞交接的唯一 owner。
     /// 它与 `switch_serial` 正交：前者给出跨 await 的所有权事实，后者仍串行真实入核 I/O。
@@ -1972,6 +1973,7 @@ impl ProxyRuntime {
             switch_serial: AsyncMutex::new(()),
             runtime_config_baseline: RwLock::new(None),
             runtime_config_apply: Mutex::new(runtime_config::RuntimeConfigApplyState::default()),
+            runtime_apply_events: tokio::sync::watch::Sender::new(None),
             native_observation: Mutex::new(native_auto::NativeObservation::default()),
             selector_reconcile: Arc::new(SelectorReconcileOwner::default()),
             auto_select: std::sync::Mutex::default(),

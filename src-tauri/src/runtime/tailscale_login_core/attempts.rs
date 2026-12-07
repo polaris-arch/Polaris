@@ -354,6 +354,18 @@ impl Attempt {
         let _ = rx.wait_for(|v| *v).await;
     }
 
+    /// A prepared save has no producer to wait for. Once Start has claimed the
+    /// attempt, wait for its own terminal without cancelling the producer.
+    pub(crate) async fn wait_for_profile_save(&self, limit: std::time::Duration) -> bool {
+        if !self.claimed.load(Ordering::SeqCst) || self.is_finished() {
+            return true;
+        }
+        tokio::select! {
+            result = tokio::time::timeout(limit, self.finished()) => result.is_ok(),
+            () = self.cancellation() => true, // The save caller checks cancellation before writing.
+        }
+    }
+
     pub fn bind_main(&self, generation: u64, identity_epoch: Option<String>) {
         if let Some(draft) = &self.draft {
             draft.observe(DraftObservation::Blocked);
