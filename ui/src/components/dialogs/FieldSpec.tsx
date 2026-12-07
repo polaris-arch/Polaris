@@ -81,6 +81,7 @@ export function FieldRenderer({ spec, value, onChange, reality = false, tlsEngin
     const off = spec.disabled === true;
     const hintKey = off && spec.disabledHint ? spec.disabledHint : spec.hint;
     const blockReason = off && hintKey ? t(hintKey) : undefined;
+    const inlineReason = off && spec.disabledHint ? blockReason : undefined;
     return (
       <div className="fld swt-row">
         <div className="swt-tx">
@@ -88,6 +89,7 @@ export function FieldRenderer({ spec, value, onChange, reality = false, tlsEngin
             <b>{label}</b>
             {!off && hintKey && <InfoIcon tip={t(hintKey)} />}
           </span>
+          {inlineReason && <span className="warn-line" id={`${fid}-reason`}>{inlineReason}</span>}
         </div>
         <button
           type="button"
@@ -95,10 +97,11 @@ export function FieldRenderer({ spec, value, onChange, reality = false, tlsEngin
           aria-checked={on}
           aria-label={label}
           className={`swt${on ? ' on' : ''}`}
-          disabled={off && !blockReason}
+          disabled={off && (!blockReason || Boolean(inlineReason))}
           aria-disabled={off || undefined}
-          aria-description={blockReason}
-          data-tip={blockReason}
+          aria-describedby={inlineReason ? `${fid}-reason` : undefined}
+          aria-description={inlineReason ? undefined : blockReason}
+          data-tip={inlineReason ? undefined : blockReason}
           onClick={off ? undefined : () => onChange(!on)}
         />
       </div>

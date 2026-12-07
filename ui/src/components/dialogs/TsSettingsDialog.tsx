@@ -68,7 +68,8 @@ import { useDialogStore } from './dialog-store';
 import { confirmStopThenTsLogout } from './ts-logout-confirm';
 import { isMainCoreLogoutError } from './ts-logout-flow';
 import { INVALID_NODE_REASON_KEY } from '@/domain/invalid-node-reason';
-import { groupTsFields } from './mesh-form-layout';
+import { desktopMeshFields, groupTsFields } from './mesh-form-layout';
+import { shellPlatformFromDataOs } from '@/components/screens/settings/settings-logic';
 import { buildNetworkInterfaceChoices, useNetworkInterfaces } from '@/hooks/use-network-interfaces';
 import { hasTsAuthKey, hasTsRetainedAuthKey } from '@/domain/tailscale-conn-state';
 import { useConfirmTwice } from '@/lib/confirm-twice';
@@ -96,6 +97,7 @@ function TsSettingsForm({ instanceId, node }: { instanceId: string; node?: Serve
   const closeInstance = useDialogStore((state) => state.closeInstance);
   const close = useCallback(() => closeInstance(instanceId), [closeInstance, instanceId]);
   const loadConfig = useAppStore((s) => s.loadConfig);
+  const proxyModeType = useAppStore((s) => s.config?.proxyModeType);
   const stagingEnabled = useStagingActive();
   const submitEdit = useStagedConfigStore((s) => s.submit);
   const stagedEntries = useStagedConfigStore((s) => s.entries);
@@ -209,7 +211,9 @@ function TsSettingsForm({ instanceId, node }: { instanceId: string; node?: Serve
     setDraft((d) => ({ ...d, [k]: v }));
     setDirty(true);
   };
-  const groups = groupTsFields([...spec, ...TS_ADV_SPEC]);
+  const groups = groupTsFields(desktopMeshFields(
+    [...spec, ...TS_ADV_SPEC], shellPlatformFromDataOs(), proxyModeType, draft.reverseMesh === true
+  ));
 
   const requestClose = () => {
     if (!dirty) {

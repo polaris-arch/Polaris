@@ -2995,6 +2995,8 @@
     "pasteHint": "按「解析預覽」後，會自動填入表單欄位，可再逐項修改。"
   },
   "meshInbound": {
+    "systemInterfaceTunOnly": "目前的接管方式下不生效，僅支援 TUN",
+    "systemInterfaceWindows": "Windows 不支援組網系統介面",
     "title": "隧道入站連線策略",
     "pendingApply": "套用變更後才生效；重新套用前仍使用舊策略。",
     "legacy": "既有行為（未啟用本機限制）",

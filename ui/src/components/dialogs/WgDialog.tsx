@@ -42,7 +42,8 @@ import { useStagedConfigStore } from '@/store/staged-config-store';
 import { useStagingActive } from '@/store/use-staging-active';
 import { editRoute } from '@/lib/staged-config';
 import { useDialogStore } from './dialog-store';
-import { groupWgFields } from './mesh-form-layout';
+import { desktopMeshFields, groupWgFields } from './mesh-form-layout';
+import { shellPlatformFromDataOs } from '@/components/screens/settings/settings-logic';
 import { buildNetworkInterfaceChoices, useNetworkInterfaces } from '@/hooks/use-network-interfaces';
 import { MeshInboundPolicyEditor, applyMeshInboundPolicy, meshInboundPolicyError, normalizeMeshInboundPolicy } from './MeshInboundPolicyEditor';
 
@@ -89,6 +90,7 @@ function WgForm({ instanceId, base }: { instanceId: string; base?: ServerConfig 
   const closeInstance = useDialogStore((state) => state.closeInstance);
   const close = useCallback(() => closeInstance(instanceId), [closeInstance, instanceId]);
   const loadConfig = useAppStore((s) => s.loadConfig);
+  const proxyModeType = useAppStore((s) => s.config?.proxyModeType);
   // 展示面：组网单例槽判据必须含暂存节点，否则暂存了一个 WARP/TS 还能再建第二个。
   const servers = useEffectiveServers();
   const stagingEnabled = useStagingActive();
@@ -125,7 +127,9 @@ function WgForm({ instanceId, base }: { instanceId: string; base?: ServerConfig 
       down: t('settings.network.interfaceDown'),
     },
   ).map(({ value, label, disabled }) => [value, label, disabled]);
-  const fields = wgSpec(draft, base, detourOpts, interfaceOpts);
+  const fields = desktopMeshFields(
+    wgSpec(draft, base, detourOpts, interfaceOpts), shellPlatformFromDataOs(), proxyModeType, draft.reverseMesh === true
+  );
 
   const onParse = () => {
     const d = parseConfToDraft(confText);

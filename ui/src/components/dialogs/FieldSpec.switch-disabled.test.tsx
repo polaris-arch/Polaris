@@ -29,6 +29,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { FieldRenderer, type FieldSpec, type FormValues } from './FieldSpec';
 import { wgSpec } from './wg-spec';
+import { desktopMeshFields } from './mesh-form-layout';
 import { warpAdvancedSpec } from './warp-spec';
 import { WARP_ENDPOINT_DOMAIN } from '@/domain/warp';
 
@@ -91,6 +92,25 @@ describe('switch 禁用态：可见但不可写，且说明为什么', () => {
     const html = render({ ...SPEC, disabled: true }, true);
     expect(html).toContain('aria-checked="true"');
     expect(html).toContain('disabled');
+    expect(html).toContain('class="warn-line"');
+  });
+
+  it('桌面组网开关仅在受支持系统的 TUN 可操作，且保留已保存的 Windows 选项', () => {
+    for (const platform of ['mac', 'lin'] as const) {
+      const specs = [{ ...SPEC, disabled: false }];
+      for (const mode of ['systemProxy', 'manual'] as const) {
+        expect(desktopMeshFields(specs, platform, mode, true)[0]).toMatchObject({
+          disabled: true,
+          disabledHint: 'meshInbound.systemInterfaceTunOnly',
+        });
+      }
+      expect(desktopMeshFields(specs, platform, 'tun', true)).toBe(specs);
+    }
+    expect(desktopMeshFields([SPEC], 'win', 'tun', false)).toHaveLength(0);
+    expect(desktopMeshFields([{ ...SPEC, disabled: false }], 'win', 'tun', true)[0]).toMatchObject({
+      disabled: true,
+      disabledHint: 'meshInbound.systemInterfaceWindows',
+    });
   });
 });
 

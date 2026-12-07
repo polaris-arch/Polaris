@@ -1,5 +1,26 @@
 import type { FieldSpec, FormValues } from './field-spec';
 import type { NodeProto } from './node-spec';
+import type { ProxyModeType } from '@/contracts/types';
+import type { ShellPlatform } from '@/components/screens/settings/settings-logic';
+
+/** Affects availability of the switch only. The draft keeps the saved interface preference. */
+export function desktopMeshFields(
+  fields: FieldSpec[],
+  platform: ShellPlatform | undefined,
+  mode: ProxyModeType | undefined,
+  reverseMesh: boolean
+): FieldSpec[] {
+  if (platform === 'win' && !reverseMesh) return fields.filter((field) => field.k !== 'reverseMesh');
+  const reason = platform === 'win'
+    ? 'meshInbound.systemInterfaceWindows'
+    : mode && mode !== 'tun'
+      ? 'meshInbound.systemInterfaceTunOnly'
+      : undefined;
+  if (!reason) return fields;
+  return fields.map((field) => field.t === 'switch' && field.k === 'reverseMesh' && !field.disabled
+    ? { ...field, disabled: true, disabledHint: reason }
+    : field);
+}
 
 export type WgFormGroup = 'basic' | 'routing' | 'advanced';
 

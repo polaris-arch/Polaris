@@ -31,9 +31,7 @@ export function tsMainSpec(
     { t: 'select', k: 'exitNode', label: 'ts.exitNode', options: exitOpts },
     { t: 'text', k: 'exitNodeCustom', label: 'ts.exitNodeCustom', ph: '100.x.y.z / hostname', mono: true, when: (v) => v.exitNode === EXIT_CUSTOM },
     // 接入模式（上游 `AccessModeField`，同绑 reverseMesh）：上游 归常显的「接入与出口」段，故**不入高级折叠**——
-    // 它决定 `meshUsesSystemInterface`，进而决定该节点是否参与测速（domain/endpoint-routes.ts:320）。
-    // 藏起来 = 用户卡在「为什么这个节点测不出速」。降级由后端兜底（builder/outbounds.rs:145 在非 TUN /
-    // Windows 上把 system_interface 打回 false），故此处只需如实告知，不必复刻 上游的置灰选择器。
+    // 共用字段保存用户选择；桌面表单按当前接管方式提供可用性说明，后端决定实际接口。
     { t: 'switch', k: 'reverseMesh', label: 'ts.reverseMesh', hint: 'ts.reverseMeshHint' },
     { t: 'switch', k: 'alwaysRouteSubnets', label: 'ts.alwaysRoute', hint: 'ts.alwaysRouteHint' },
     { t: 'switch', k: 'acceptRoutes', label: 'ts.acceptRoutes', hint: 'ts.acceptRoutesHint' },

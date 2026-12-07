@@ -2995,6 +2995,8 @@
     "pasteHint": "Parsing fills in the form fields. You can still edit each one."
   },
   "meshInbound": {
+    "systemInterfaceTunOnly": "Unavailable in the current mode. Requires TUN.",
+    "systemInterfaceWindows": "Mesh system interfaces are unavailable on Windows.",
     "title": "Tunnel Inbound Connection Policy",
     "pendingApply": "Takes effect after changes are applied; the previous policy remains until reapplication.",
     "legacy": "Existing Behavior (No Local Restriction)",

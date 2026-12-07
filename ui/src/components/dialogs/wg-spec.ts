@@ -63,13 +63,7 @@ export function wgSpec(
     // `meshUsesSystemInterface`，进而决定该节点是否参与测速（domain/endpoint-routes.ts:320）。
     // 藏起来 = 用户卡在「为什么这个节点测不出速」。
     //
-    // **形态：开关，不是 上游的 gVisor/System 置灰选择器**（与 TsSettingsDialog:69 同一条理由）。
-    // 上游 那个选择器在非 TUN / Windows 上置灰显示 gVisor，是渲染端自行复刻平台探测；Polaris 的降级
-    // 由后端兜底且**两族同一条代码**：`builder/outbounds.rs:145` 一次算出 `downgrade_mesh`
-    // （= mesh_uses_system_interface && !system_interface_available），WG 分支 `:156-159` 打回
-    // `system=false` / `name=None`，TS 分支 `:170-172` 打回 `system_interface=false`；
-    // `system_interface_available` 本身 = TUN 模式 && 非 Windows（`builder/generate.rs:259-260`）。
-    // 故此处只需 hint 如实写明降级条件，不必把平台探测接线搬进渲染端。
+    // 共用字段保存用户选择；桌面表单按当前接管方式提供可用性说明，后端决定实际接口。
     //
     // WARP 下**可见但禁用**，不再整条隐掉（此前是 `when: v => !isWarpDraft(v, base)`，上游
     // `wireguard-form.tsx:299` 的 `{!isWarp && …}` 同款）。不能开是对的（判据与真机实证见
