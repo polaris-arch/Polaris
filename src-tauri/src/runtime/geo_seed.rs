@@ -359,7 +359,6 @@ pub(crate) fn missing_required_builtin_rule_tags(config: &UserConfig, rules: &Pa
         .collect()
 }
 
-#[cfg(any(target_os = "android", target_os = "ios", test))]
 pub(crate) fn damaged_builtin_rule_tags(tags: BTreeSet<String>, rules: &Path) -> Vec<String> {
     tags
         .into_iter()
@@ -371,7 +370,6 @@ pub(crate) fn damaged_builtin_rule_tags(tags: BTreeSet<String>, rules: &Path) ->
         .collect()
 }
 
-#[cfg(any(target_os = "android", target_os = "ios", test))]
 fn damaged_srs_stream(path: &Path) -> std::io::Result<bool> {
     use flate2::{Decompress, FlushDecompress, Status};
     use polaris_config_engine::user_config::rule::{RULE_RESOURCE_MAX_BYTES, validate_resource_bytes};

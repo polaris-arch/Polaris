@@ -32,6 +32,7 @@ sha2 = "0.11"
 
 [dependencies]
 regex = { workspace = true }
+flate2 = "1.1"
 tauri = { version = "2.13.0", features = ["tray-icon", "image-png", "macos-private-api"] }
 serde = { workspace = true }
 serde_json = { workspace = true }
@@ -121,10 +122,6 @@ nix = { version = "0.32", features = ["time"] }
 [target.'cfg(target_os = "ios")'.dependencies]
 tauri-plugin-polaris-ios = { path = "../crates/tauri-plugin-polaris-ios" }
 
-[target.'cfg(any(target_os = "android", target_os = "ios"))'.dependencies]
-# Inspect bundled SRS compression on cold open without loading the VPN Core.
-flate2 = "1.1"
-
 [target.'cfg(target_os = "linux")'.dependencies]
 gtk = "0.19"
 # 隐私锁系统认证调 polkit（P-D2）。notify-rust 已把 zbus 6 拉进依赖图，这里只是把边显式化，lock 不新增包。
@@ -185,7 +182,6 @@ windows-sys = { version = "0.101", features = [
 ] }
 
 [dev-dependencies]
-flate2 = "1.1"
 # Reuse the workspace's existing protobuf codec for the real loopback readback
 # peer. No new package/version or production dependency is introduced.
 tonic-prost = "0.14"

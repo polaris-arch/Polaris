@@ -1528,12 +1528,9 @@ impl ProxyRuntime {
         if !missing.is_empty() {
             return Err(self.builtin_rule_start_error(missing));
         }
-        #[cfg(mobile)]
-        {
-            let damaged = self.damaged_builtin_streams(seed_options.required_tags).await;
-            if !damaged.is_empty() {
-                return Err(self.builtin_rule_start_error(damaged));
-            }
+        let damaged = self.damaged_builtin_streams(seed_options.required_tags).await;
+        if !damaged.is_empty() {
+            return Err(self.builtin_rule_start_error(damaged));
         }
 
         if let Err(message) = polaris_config_engine::user_config::auto_select::validate_test_url(
@@ -5097,7 +5094,6 @@ impl ProxyRuntime {
         self.report_required_builtin_damage(generation, vec![tag])
     }
 
-    #[cfg(any(mobile, test))]
     pub(crate) async fn check_builtin_rule_streams_on_open(&self, saved: &UserConfig) -> Option<()> {
         let generation = self.gate.try_idle_generation()?;
         if self.core_running() {
@@ -5109,7 +5105,6 @@ impl ProxyRuntime {
         self.report_required_builtin_damage(generation, tags)
     }
 
-    #[cfg(any(mobile, test))]
     async fn damaged_builtin_streams(&self, required: BTreeSet<String>) -> Vec<String> {
         let rules = self.config.join("rules");
         tokio::task::spawn_blocking(move || {

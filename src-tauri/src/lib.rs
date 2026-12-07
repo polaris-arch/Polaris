@@ -1037,20 +1037,20 @@ pub fn run() {
                         &config, &root.join("rules"),
                     ),
                 );
+                let proxy = app_runtime.proxy.clone();
                 #[cfg(desktop)]
-                if let Some(core) = builtin_rule_check_core {
-                    let proxy = app_runtime.proxy.clone();
-                    tauri::async_runtime::spawn(async move {
+                tauri::async_runtime::spawn(async move {
+                    if proxy.check_builtin_rule_streams_on_open(&config).await.is_some() {
+                        return;
+                    }
+                    if let Some(core) = builtin_rule_check_core {
                         let _ = proxy.check_builtin_rules_on_open(&config, &core).await;
-                    });
-                }
+                    }
+                });
                 #[cfg(mobile)]
-                {
-                    let proxy = app_runtime.proxy.clone();
-                    tauri::async_runtime::spawn(async move {
-                        let _ = proxy.check_builtin_rule_streams_on_open(&config).await;
-                    });
-                }
+                tauri::async_runtime::spawn(async move {
+                    let _ = proxy.check_builtin_rule_streams_on_open(&config).await;
+                });
             }
             app.manage(app_runtime);
             app.manage(WindowHealth::new());

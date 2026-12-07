@@ -892,22 +892,32 @@ async fn helper_gate_covers_start_and_restart_entries() {
 }
 
 #[tokio::test]
-async fn start_requires_repair_for_a_deleted_initialized_builtin() {
-    let (rt, dir, helper_calls) = test_runtime_gated(HelperGateDecision::Abort);
-    rt.config.current().unwrap();
-    let missing = dir.join("rules/geosite-private.srs");
-    std::fs::remove_file(&missing).unwrap();
+async fn start_requires_repair_for_an_unusable_initialized_builtin() {
+    for damaged in [false, true] {
+        let (rt, dir, helper_calls) = test_runtime_gated(HelperGateDecision::Abort);
+        rt.config.current().unwrap();
+        let rule = dir.join("rules/geosite-private.srs");
+        let bad_bytes = if damaged {
+            let mut bytes = std::fs::read(&rule).unwrap();
+            bytes.pop();
+            std::fs::write(&rule, &bytes).unwrap();
+            Some(bytes)
+        } else {
+            std::fs::remove_file(&rule).unwrap();
+            None
+        };
 
-    let error = rt.start(tun_config()).await.unwrap_err();
+        let error = rt.start(tun_config()).await.unwrap_err();
 
-    assert_eq!(error.code, Some(code::BUILTIN_RULE_RESOURCES_REPAIR_REQUIRED));
-    assert_eq!(*rt.builtin_rule_repairs.read().unwrap(), ["geosite-private"]);
-    assert_eq!(helper_calls.load(Ordering::SeqCst), 0);
-    assert!(!missing.exists());
+        assert_eq!(error.code, Some(code::BUILTIN_RULE_RESOURCES_REPAIR_REQUIRED));
+        assert_eq!(*rt.builtin_rule_repairs.read().unwrap(), ["geosite-private"]);
+        assert_eq!(helper_calls.load(Ordering::SeqCst), 0);
+        assert_eq!(std::fs::read(&rule).ok(), bad_bytes);
+    }
 }
 
 #[tokio::test]
-async fn mobile_cold_open_reports_damaged_required_srs_bodies() {
+async fn cold_open_reports_damaged_required_srs_bodies() {
     use polaris_config_engine::user_config::rule::{RuleResourceFormat, resource_file_usable};
 
     let (rt, dir) = test_runtime();
