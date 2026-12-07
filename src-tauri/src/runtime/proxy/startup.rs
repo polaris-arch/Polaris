@@ -26,7 +26,8 @@ use super::process_supervision::{pid_alive, DirectCoreSlot, HelperStartToken, He
 use super::route_replan::{
     classify_tun_adapter_leg, inferred_binding_replan_needed, interface_availability,
     managed_tun_interface_for_session, required_interfaces_unavailable, ExitInterfaceId,
-    InterfaceFingerprint, RuntimeBindingState, TunAdapterObservation, TunAdapterVerdict,
+    InterfaceFingerprint, ManagedTunAliases, RuntimeBindingState, TunAdapterObservation,
+    TunAdapterVerdict,
 };
 use super::tunnel_conflict::own_tunnel_interfaces;
 use super::{ProxyRuntime, ProxyStatus, StartError};
@@ -3364,6 +3365,12 @@ impl ProxyRuntime {
                 interface_fingerprint: runtime_binding_fingerprint.clone(),
                 explicit_unavailable,
                 managed_tun_interface: managed_tun_interface.clone(),
+                watcher_tun_aliases: Arc::new(ManagedTunAliases::new(
+                    managed_tun_interface
+                        .as_ref()
+                        .and_then(ExitInterfaceId::alias)
+                        .map(str::to_owned),
+                )),
             };
         }
         // 网络恢复探测是所有接管模式的公共能力，不能挂在「TUN 且 DNS 接管成功」这个窄门下。

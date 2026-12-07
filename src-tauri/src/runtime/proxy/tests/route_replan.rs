@@ -742,3 +742,82 @@ fn android_interface_snapshot_keeps_real_names_and_availability() {
     assert_eq!(unavailable.down, BTreeSet::from(["rmnet0".to_owned()]));
     assert_eq!(unavailable.missing, BTreeSet::from(["missing0".to_owned()]));
 }
+
+#[test]
+fn windows_tun_rename_is_reported_only_for_a_changed_windows_tun_name() {
+    let mut config = UserConfig {
+        proxy_mode_type: polaris_config_engine::user_config::proxy_mode::ProxyModeType::Tun,
+        tun_config: Some(Default::default()),
+        ..Default::default()
+    };
+    assert_eq!(
+        windows_tun_rename(Platform::Win, Some("polaris-tun0"), &config),
+        None
+    );
+    config.tun_config.as_mut().unwrap().interface_name = Some("my-tun".into());
+    assert_eq!(
+        windows_tun_rename(Platform::Win, Some("polaris-tun0"), &config),
+        Some(("polaris-tun0".into(), "my-tun".into()))
+    );
+    assert_eq!(windows_tun_rename(Platform::Win, None, &config), None);
+    for platform in [Platform::Linux, Platform::Mac, Platform::Other] {
+        assert_eq!(
+            windows_tun_rename(platform, Some("polaris-tun0"), &config),
+            None
+        );
+    }
+    config.proxy_mode_type =
+        polaris_config_engine::user_config::proxy_mode::ProxyModeType::SystemProxy;
+    assert_eq!(
+        windows_tun_rename(Platform::Win, Some("polaris-tun0"), &config),
+        None
+    );
+}
+
+#[test]
+fn managed_tun_aliases_ignore_both_names_only_during_a_rename() {
+    let alias_of = |names: &'static [(u32, &'static str)]| {
+        move |index: u32| {
+            names
+                .iter()
+                .find(|(known, _)| *known == index)
+                .map(|(_, name)| (*name).to_owned())
+        }
+    };
+    let names: &'static [(u32, &'static str)] =
+        &[(28, "polaris-tun0"), (31, "my-tun"), (8, "Ethernet")];
+    let aliases = ManagedTunAliases::new(Some("polaris-tun0".into()));
+    aliases.remember_index(28);
+    assert!(aliases.ignores(28, |_| None));
+    assert!(!aliases.ignores(8, alias_of(names)));
+    assert!(
+        !aliases.ignores(31, alias_of(names)),
+        "an unregistered new name still reaches the watcher"
+    );
+
+    aliases.begin_rename("polaris-tun0", "my-tun");
+    assert!(aliases.ignores(31, alias_of(names)));
+    assert!(!aliases.ignores(8, alias_of(names)));
+    aliases.finish_rename("polaris-tun0");
+    assert!(
+        aliases.ignores(28, |_| None),
+        "a late removal event of the old adapter stays filtered by index"
+    );
+    assert!(aliases.ignores(31, |_| None));
+
+    let failed = ManagedTunAliases::new(Some("polaris-tun0".into()));
+    failed.remember_index(28);
+    failed.begin_rename("polaris-tun0", "my-tun");
+    assert!(failed.ignores(31, alias_of(names)));
+    failed.finish_rename("my-tun");
+    assert!(failed.ignores(28, |_| None));
+    assert!(
+        failed.ignores(31, |_| None),
+        "the compensating removal of the new adapter stays filtered"
+    );
+    assert!(
+        !failed.ignores(32, |_| Some("my-tun".to_owned())),
+        "a later adapter with the abandoned name is not ours"
+    );
+    assert!(!ManagedTunAliases::default().ignores(28, |_| panic!("no alias lookup")));
+}

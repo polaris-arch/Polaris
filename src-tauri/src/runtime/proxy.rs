@@ -126,6 +126,8 @@ use process_supervision::DirectCoreRun;
 pub(crate) use process_supervision::DirectCoreSlot;
 #[cfg(target_os = "ios")]
 pub use process_supervision::IosSystemVpnPhase;
+#[cfg(windows)]
+pub(crate) use route_replan::ManagedTunAliases;
 use route_replan::RuntimeBindingState;
 // B7 跟随面：生产消费点随本批搬进 `hot_switch`/`auto_switch`，façade 只剩 `proxy/tests/` 用它
 // 构造期望值/输入 —— 不 gate 即非测试编译单元的 `unused_imports`（同 `RoutePrefix` 的既有形态）。

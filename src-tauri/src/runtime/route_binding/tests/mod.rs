@@ -432,6 +432,61 @@ fn runtime_reuse_rejects_new_or_preexisting_uncovered_active_roots() {
     );
 }
 
+#[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
+#[test]
+fn fail_open_plan_covers_new_targets_unbound_and_keeps_unchanged_facts() {
+    let old = UserConfig {
+        proxy_mode_type: ProxyModeType::Tun,
+        selected_server_id: Some("node-a".into()),
+        servers: vec![server("node-a", "1.1.1.1"), server("node-b", "2.2.2.2")],
+        ..Default::default()
+    };
+    let accepted = RuntimeBindingPlan {
+        covered_roots: BTreeSet::from(["node-a".to_string(), "node-b".to_string()]),
+        bindings: BTreeMap::from([
+            ("node-a".to_string(), "eth1".to_string()),
+            ("node-b".to_string(), "eth2".to_string()),
+        ]),
+        probe_ips: BTreeMap::from([("node-b".to_string(), "2.2.2.2".parse().unwrap())]),
+        candidate_count: 2,
+        ..Default::default()
+    };
+    assert_eq!(
+        fail_open_runtime_binding_plan(&old, &old, &accepted),
+        accepted,
+        "an unchanged config keeps every accepted fact"
+    );
+
+    let mut next = old.clone();
+    next.servers.push(server("new-root", "3.3.3.3"));
+    next.selected_server_id = Some("new-root".into());
+    next.servers[1].address = "4.4.4.4".into();
+    assert!(!runtime_binding_targets_reusable(&old, &next, &accepted));
+    let plan = fail_open_runtime_binding_plan(&old, &next, &accepted);
+    assert_eq!(
+        plan.bindings.get("node-a").map(String::as_str),
+        Some("eth1")
+    );
+    assert!(
+        !plan.bindings.contains_key("new-root"),
+        "a new target gets no bind_interface"
+    );
+    assert_eq!(
+        plan.unresolved_roots.get("new-root").map(String::as_str),
+        Some("3.3.3.3")
+    );
+    assert!(
+        !plan.bindings.contains_key("node-b") && !plan.probe_ips.contains_key("node-b"),
+        "a re-targeted inactive root drops its stale route fact"
+    );
+    assert!(plan.covered_roots.contains("new-root"));
+    assert_eq!(plan.candidate_count, plan.covered_roots.len());
+    assert!(
+        runtime_binding_targets_reusable(&next, &next, &plan),
+        "the next edit reuses the fail-open plan instead of planning again"
+    );
+}
+
 #[test]
 fn protected_plan_extends_only_new_active_targets_and_keeps_accepted_owner_immutable() {
     let old = UserConfig {

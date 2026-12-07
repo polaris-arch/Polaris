@@ -5,6 +5,7 @@
 //! `startup` / `lifecycle` 反向消费（依赖方向见设计 §B.4）。
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
 use polaris_config_engine::builder::outbounds::required_bind_interfaces;
@@ -357,6 +358,76 @@ pub(super) struct RuntimeBindingState {
     /// 本会话实际创建的主 TUN 接口身份。macOS 为动态 utunN；Windows/Linux 为稳定配置名，Windows
     /// 另带路由闸捕获到的 ifindex（退场等待按索引比较）。
     pub(super) managed_tun_interface: Option<ExitInterfaceId>,
+    /// Windows 网络变化回调要忽略的自家 TUN 名字；与本会话 watcher 共享同一份。
+    pub(super) watcher_tun_aliases: Arc<ManagedTunAliases>,
+}
+
+/// Windows watcher 要忽略的自家 TUN：别名，以及已经认出的接口索引。
+///
+/// 热改名提交前同时登记新旧两个名字，提交落定后只留实际在用的那个。认出的索引保留到本会话结束：
+/// 被删掉的那张网卡，其删除事件可能晚于落定才到，而那时已经无法再由索引反查别名。
+#[derive(Debug, Default)]
+pub(crate) struct ManagedTunAliases(Mutex<(Vec<String>, BTreeSet<u32>)>);
+
+impl ManagedTunAliases {
+    pub(crate) fn new(alias: Option<String>) -> Self {
+        Self(Mutex::new((alias.into_iter().collect(), BTreeSet::new())))
+    }
+
+    #[cfg(any(windows, test))]
+    pub(crate) fn remember_index(&self, index: u32) {
+        self.0
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .1
+            .insert(index);
+    }
+
+    #[cfg(any(windows, test))]
+    /// 已认出的索引直接忽略；否则只在有登记别名时反查一次，命中就记下索引。
+    pub(crate) fn ignores(&self, index: u32, alias_of: impl FnOnce(u32) -> Option<String>) -> bool {
+        let mut guard = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        let (aliases, indices) = &mut *guard;
+        if indices.contains(&index) {
+            return true;
+        }
+        if aliases.is_empty() || !alias_of(index).is_some_and(|alias| aliases.contains(&alias)) {
+            return false;
+        }
+        indices.insert(index);
+        true
+    }
+
+    pub(super) fn begin_rename(&self, old: &str, new: &str) {
+        let mut guard = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        for alias in [old, new] {
+            if !guard.0.iter().any(|known| known == alias) {
+                guard.0.push(alias.to_owned());
+            }
+        }
+    }
+
+    pub(super) fn finish_rename(&self, dropped: &str) {
+        self.0
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .0
+            .retain(|alias| alias != dropped);
+    }
+}
+
+/// Windows 上本次提交是否给 TUN 改名：返回（当前名，新名）。其他平台恒为 None。
+pub(super) fn windows_tun_rename(
+    platform: Platform,
+    current_alias: Option<&str>,
+    candidate: &UserConfig,
+) -> Option<(String, String)> {
+    if platform != Platform::Win {
+        return None;
+    }
+    let current = current_alias?;
+    let next = managed_tun_interface_for_network_watcher(candidate, platform)?;
+    (current != next).then(|| (current.to_owned(), next))
 }
 
 fn interface_fingerprint(

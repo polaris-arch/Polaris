@@ -146,6 +146,46 @@ pub(crate) fn runtime_binding_targets_reusable(
         })
 }
 
+/// Hot-apply fallback when no protected pre-TUN proof can attest new targets.
+/// Mirrors startup fail-open: unchanged accepted roots keep their facts, while
+/// new or re-targeted active roots are covered as unresolved and get no
+/// `bind_interface`, so Core's `auto_detect_interface` dials them.
+pub(crate) fn fail_open_runtime_binding_plan(
+    trusted: &UserConfig,
+    candidate: &UserConfig,
+    accepted: &RuntimeBindingPlan,
+) -> RuntimeBindingPlan {
+    let platform = Platform::current();
+    let hosts = |config| -> BTreeMap<_, _> {
+        hot_switch_runtime_binding_candidates(platform, config)
+            .into_iter()
+            .map(|root| (root.server_id, root.host))
+            .collect()
+    };
+    let (old, new) = (hosts(trusted), hosts(candidate));
+    let mut next = accepted.clone();
+    for id in &accepted.covered_roots {
+        if old.get(id) != new.get(id) {
+            next.bindings.remove(id);
+            next.native_roots.remove(id);
+            next.covered_roots.remove(id);
+            next.probe_ips.remove(id);
+            next.unresolved_roots.remove(id);
+        }
+    }
+    for root in runtime_binding_candidates_for_roots(
+        platform,
+        candidate,
+        active_physical_root_ids(candidate),
+    ) {
+        if next.covered_roots.insert(root.server_id.clone()) {
+            next.unresolved_roots.insert(root.server_id, root.host);
+        }
+    }
+    next.candidate_count = next.covered_roots.len();
+    next
+}
+
 /// 在 TUN 接管系统路由之前生成会话级绑定。任何单目标失败都 fail-open：该节点继续使用 sing-box
 /// `auto_detect_interface`；其余成功节点不受影响。整轮有硬预算，不能把坏 DNS/路由工具拖进冷启动关键路径。
 pub async fn plan_runtime_bindings(config: &UserConfig) -> RuntimeBindingPlan {

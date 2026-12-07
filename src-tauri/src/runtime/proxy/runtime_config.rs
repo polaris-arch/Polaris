@@ -12,8 +12,8 @@ use super::{LocalHttpProxy, ProxyRuntime};
 use crate::runtime::config::{PreparedConfigEdit, SavedCommitError};
 use crate::runtime::management_api::SELECTOR_WRITE_FENCE;
 use crate::runtime::route_binding::{
-    plan_protected_runtime_bindings, protected_generated_policy_compatible, ProtectedBindingPlan,
-    ProtectedPhysicalRoot,
+    fail_open_runtime_binding_plan, plan_protected_runtime_bindings,
+    protected_generated_policy_compatible, ProtectedBindingPlan, ProtectedPhysicalRoot,
 };
 use crate::runtime::tailscale_login_core::{
     BusyReason, ClaimError, ClaimStateKind, Drain, RuntimeClaimGuard, Settle, TxnKey,
@@ -4760,6 +4760,8 @@ impl ProxyRuntime {
         };
         let previous_bindings = binding_plan.bindings.clone();
         let mut protected_binding_plan = None;
+        let mut accepted_binding_plan = None;
+        let mut binding_plan_advanced = false;
         // This planner's route probes are only trustworthy before TUN startup.
         // Retain accepted physical facts for ordinary graph edits. New automatic
         // targets need a safe pre-TUN plan, never a probe through our own tunnel.
@@ -4796,18 +4798,25 @@ impl ProxyRuntime {
                 }
                 _ => None,
             };
-            let Some(proof) = proof else {
-                let result = restart_choice(
-                    &candidate,
-                    "structuralChange",
-                    vec!["outbounds.physical_route_binding".into()],
-                    generation,
-                    intent,
-                );
-                return decline(result);
-            };
-            binding_plan = proof.binding_plan().clone();
-            protected_binding_plan = Some(proof);
+            // Without a protected proof, fail open exactly like startup:
+            // new targets dial through Core's auto_detect_interface.
+            match proof {
+                Some(proof) => {
+                    accepted_binding_plan = Some(std::mem::replace(
+                        &mut binding_plan,
+                        proof.binding_plan().clone(),
+                    ));
+                    protected_binding_plan = Some(proof);
+                }
+                None => {
+                    binding_plan = fail_open_runtime_binding_plan(
+                        &baseline.physical_route_config,
+                        &typed,
+                        &binding_plan,
+                    );
+                }
+            }
+            binding_plan_advanced = true;
         }
         if !self.selector_operation_is_current(generation, intent) {
             return decline(RuntimeApplyResult::status("conflict"));
@@ -4844,11 +4853,11 @@ impl ProxyRuntime {
         };
         let projection = RejectedRuleSource::project(&typed, &rejected_rule_sources);
         let projected = projection.as_ref().unwrap_or(&typed);
-        let build = |config| {
+        let build = |config, bindings| {
             let outcome = match generate_running_candidate(
                 config,
                 &deps,
-                &bindings,
+                bindings,
                 &baseline.generated,
                 baseline.android_mesh_id.as_deref(),
             ) {
@@ -4901,18 +4910,18 @@ impl ProxyRuntime {
             }
             Ok(outcome)
         };
-        let generate = || {
-            let mut outcome = build(projected)?;
+        let generate = |bindings| {
+            let mut outcome = build(projected, bindings)?;
             // Keep outbounds referenced by temporarily suppressed rules. Ordinary
             // edits still use their own full candidate and its normal Core CAS.
             if let Some(outbounds) = preserved_outbounds {
                 outcome.config.outbounds = outbounds.to_vec();
             } else if projection.is_some() {
-                outcome.config.outbounds = build(&typed)?.config.outbounds;
+                outcome.config.outbounds = build(&typed, bindings)?.config.outbounds;
             }
             Ok::<_, Box<RuntimeApplyResult>>(outcome)
         };
-        let outcome = generate()?;
+        let outcome = generate(&bindings)?;
         let candidate_ms = t_candidate.elapsed().as_millis();
         if let Err(code) = super::lan_gateway::check(&outcome.config, &deps.platform) {
             return decline(RuntimeApplyResult::rejected(
@@ -5116,21 +5125,30 @@ impl ProxyRuntime {
             }
         }
         #[cfg(target_os = "android")]
-        let outcome = if regenerate { generate()? } else { outcome };
+        let outcome = if regenerate {
+            generate(&bindings)?
+        } else {
+            outcome
+        };
+        // A changed kernel policy cannot inherit the protected proof. Fail open
+        // like startup and regenerate without the proof's new bind_interface.
+        let outcome = match accepted_binding_plan {
+            Some(accepted)
+                if !protected_generated_policy_compatible(&baseline.generated, &outcome.config) =>
+            {
+                protected_binding_plan = None;
+                binding_plan = fail_open_runtime_binding_plan(
+                    &baseline.physical_route_config,
+                    &typed,
+                    &accepted,
+                );
+                generate(&binding_plan.bindings)?
+            }
+            _ => outcome,
+        };
         let network_canary = outcome.network_canary;
         let mut generated = outcome.config;
         generated.polaris_windows_directory = baseline.generated.polaris_windows_directory.clone();
-        if protected_binding_plan.is_some()
-            && !protected_generated_policy_compatible(&baseline.generated, &generated)
-        {
-            return decline(restart_choice(
-                &candidate,
-                "structuralChange",
-                vec!["outbounds.physical_route_binding".into()],
-                generation,
-                intent,
-            ));
-        }
         let mut content = match serde_json::to_value(&generated) {
             Ok(value) => value,
             Err(_) => return decline(RuntimeApplyResult::status("rejected")),
@@ -5694,7 +5712,7 @@ impl ProxyRuntime {
             desired,
             saved_revision,
             deletion_scope,
-            physical_route_config: if protected_binding_plan.is_some() {
+            physical_route_config: if binding_plan_advanced {
                 typed.clone()
             } else {
                 baseline.physical_route_config.clone()
@@ -6107,6 +6125,20 @@ impl ProxyRuntime {
                 source.submitted();
             }
         }
+        // Core replaces a renamed Windows TUN inside this commit. Keep both names
+        // out of the network watcher until the receipt settles.
+        let tun_rename = self.runtime_binding_state.lock().ok().and_then(|state| {
+            let (old, new) = super::route_replan::windows_tun_rename(
+                polaris_helper_proto::Platform::current(),
+                state
+                    .managed_tun_interface
+                    .as_ref()
+                    .and_then(super::route_replan::ExitInterfaceId::alias),
+                &pending.typed,
+            )?;
+            state.watcher_tun_aliases.begin_rename(&old, &new);
+            Some((Arc::clone(&state.watcher_tun_aliases), old, new))
+        });
         let result = client
             .apply_runtime_config(daemon::ApplyRuntimeConfigRequest {
                 contract_version: 1,
@@ -6157,6 +6189,24 @@ impl ProxyRuntime {
             }
             Err(_) => Box::pin(self.reconcile_runtime_operation(&client, &pending)).await,
         };
+        // An unsettled receipt keeps both names until it settles or the session ends.
+        if let Some((aliases, old, new)) = tun_rename.filter(|_| !in_progress) {
+            let committed = matches!(
+                result.status,
+                "hotApplied" | "hotDurabilityPending" | "applied"
+            );
+            aliases.finish_rename(if committed { &old } else { &new });
+            if committed {
+                let fingerprint = self.observe_network_interfaces().await;
+                if let Ok(mut state) = self.runtime_binding_state.lock() {
+                    state.managed_tun_interface =
+                        super::route_replan::ExitInterfaceId::from_alias(&new);
+                    if fingerprint.is_some() {
+                        state.interface_fingerprint = fingerprint;
+                    }
+                }
+            }
+        }
         // Whatever the receipt did not settle stays owned until Stop (I3).
         self.settle_tailscale_claim(&pending, Settle::Unknown);
         drop(egress_write);

@@ -6,15 +6,15 @@
 use std::collections::BTreeSet;
 use std::ffi::c_void;
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
-use std::sync::{Mutex, PoisonError};
+use std::sync::{Arc, Mutex, PoisonError};
 
 use polaris_platform_events::RoutePrefix;
 use tokio::sync::mpsc::{self, Receiver, Sender};
 use windows_sys::Win32::Foundation::{ERROR_SUCCESS, HANDLE};
 use windows_sys::Win32::NetworkManagement::IpHelper::{
-    CancelMibChangeNotify2, ConvertInterfaceAliasToLuid, ConvertInterfaceLuidToIndex,
-    NotifyIpInterfaceChange, NotifyRouteChange2, MIB_IPFORWARD_ROW2, MIB_IPINTERFACE_ROW,
-    MIB_NOTIFICATION_TYPE,
+    CancelMibChangeNotify2, ConvertInterfaceAliasToLuid, ConvertInterfaceIndexToLuid,
+    ConvertInterfaceLuidToAlias, ConvertInterfaceLuidToIndex, NotifyIpInterfaceChange,
+    NotifyRouteChange2, MIB_IPFORWARD_ROW2, MIB_IPINTERFACE_ROW, MIB_NOTIFICATION_TYPE,
 };
 use windows_sys::Win32::NetworkManagement::Ndis::NET_LUID_LH;
 use windows_sys::Win32::Networking::WinSock::{AF_INET, AF_INET6, AF_UNSPEC};
@@ -29,9 +29,9 @@ struct CallbackContext {
     /// 判成无关而整条丢掉路由信号。合并成一个类型后，撕裂在类型层面不可表达——读侧拿到的永远是
     /// 某次回调**写完之后**的完整快照，不依赖任何跨原语的顺序推理。
     pending: Mutex<PendingNetworkChanges>,
-    /// 本次 Polaris TUN 的接口索引。该接口自身批量安装/删除的 /1、DNS 与 LAN 路由不能反过来
-    /// 触发 Polaris 重启；物理接口及其它 VPN 的事件仍完整上送。
-    ignored_interface_index: Option<u32>,
+    /// 本会话 Polaris TUN 的别名与索引（热改名窗口期新旧两个名字都在）。该接口自身批量安装/删除的
+    /// /1、DNS 与 LAN 路由不能反过来触发 Polaris 重启；物理接口及其它 VPN 的事件仍完整上送。
+    ignored: Arc<crate::runtime::proxy::ManagedTunAliases>,
 }
 
 #[derive(Debug, Default)]
@@ -121,9 +121,11 @@ unsafe extern "system" fn interface_changed(
     let context = unsafe { &*context.cast::<CallbackContext>() };
     // SAFETY: 非空 row 由 NotifyIpInterfaceChange 在本次同步回调期间提供完整结构体。
     if !row.is_null()
-        && should_ignore_interface(context.ignored_interface_index, unsafe {
-            (*row).InterfaceIndex
-        })
+        && context.ignored.ignores(
+            // SAFETY: 同上。
+            unsafe { (*row).InterfaceIndex },
+            interface_index_to_alias,
+        )
     {
         return;
     }
@@ -157,9 +159,11 @@ unsafe extern "system" fn route_changed(
         None
     } else {
         // SAFETY: 非空 row 由 NotifyRouteChange2 在本次同步回调期间提供完整结构体。
-        if should_ignore_interface(context.ignored_interface_index, unsafe {
-            (*row).InterfaceIndex
-        }) {
+        if context.ignored.ignores(
+            // SAFETY: 同上。
+            unsafe { (*row).InterfaceIndex },
+            interface_index_to_alias,
+        ) {
             return;
         }
         // SAFETY: 与上句相同；只在同步回调存活期复制目标前缀，不保留 OS 指针。
@@ -207,8 +211,28 @@ unsafe fn route_prefix_from_row(row: &MIB_IPFORWARD_ROW2) -> Option<RoutePrefix>
     }
 }
 
-fn should_ignore_interface(ignored_interface_index: Option<u32>, changed_index: u32) -> bool {
-    ignored_interface_index == Some(changed_index)
+/// 回调里把未登记的接口索引反查成别名，认出热改名后新建的 TUN。接口已删除时查不到，返回 None；
+/// 这类删除事件靠创建时记下的索引过滤。
+#[allow(
+    unsafe_code,
+    reason = "calls two IP Helper conversions with stack-owned outputs"
+)]
+fn interface_index_to_alias(index: u32) -> Option<String> {
+    let mut luid = NET_LUID_LH::default();
+    // SAFETY: luid 是完整可写输出；API 不保留指针。
+    if unsafe { ConvertInterfaceIndexToLuid(index, &raw mut luid) } != ERROR_SUCCESS {
+        return None;
+    }
+    // IF_MAX_STRING_SIZE + 1 个 UTF-16 单元，含结尾 NUL。
+    let mut alias = [0u16; 257];
+    // SAFETY: luid 已初始化；alias 缓冲区长度如实传入，API 写入 NUL 结尾的 UTF-16。
+    if unsafe { ConvertInterfaceLuidToAlias(&raw const luid, alias.as_mut_ptr(), alias.len()) }
+        != ERROR_SUCCESS
+    {
+        return None;
+    }
+    let len = alias.iter().position(|&unit| unit == 0)?;
+    String::from_utf16(&alias[..len]).ok()
 }
 
 #[allow(
@@ -252,15 +276,16 @@ fn interface_alias_to_index(alias: &str) -> Result<u32, String> {
 )]
 pub(crate) fn subscribe(
     ignored_interface_alias: Option<&str>,
+    ignored: Arc<crate::runtime::proxy::ManagedTunAliases>,
 ) -> Result<(NetworkChangeSubscription, Receiver<()>), String> {
     let (sender, receiver) = mpsc::channel(1);
-    let ignored_interface_index = ignored_interface_alias
-        .map(interface_alias_to_index)
-        .transpose()?;
+    if let Some(alias) = ignored_interface_alias {
+        ignored.remember_index(interface_alias_to_index(alias)?);
+    }
     let context = Box::new(CallbackContext {
         sender,
         pending: Mutex::new(PendingNetworkChanges::default()),
-        ignored_interface_index,
+        ignored,
     });
     let context_ptr = (&*context as *const CallbackContext).cast::<c_void>();
     let mut interface_handle: HANDLE = std::ptr::null_mut();

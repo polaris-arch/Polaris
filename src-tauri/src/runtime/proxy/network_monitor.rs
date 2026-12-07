@@ -253,8 +253,13 @@ impl ProxyRuntime {
     ) -> Result<(), String> {
         #[cfg(windows)]
         {
+            let ignored = self
+                .runtime_binding_state
+                .lock()
+                .map(|state| Arc::clone(&state.watcher_tun_aliases))
+                .map_err(|_| "TUN 别名登记状态不可用".to_owned())?;
             let (subscription, mut events) =
-                crate::runtime::windows_network_change::subscribe(managed_tun_interface)
+                crate::runtime::windows_network_change::subscribe(managed_tun_interface, ignored)
                     .map_err(|error| format!("订阅 Windows 接口/路由变化失败：{error}"))?;
             self.coex.watcher(generation, token, true);
             let debounce = std::time::Duration::from_millis(NETWORK_WATCHER_DEBOUNCE_MS);

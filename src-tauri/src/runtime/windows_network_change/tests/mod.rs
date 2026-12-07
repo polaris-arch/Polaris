@@ -12,7 +12,7 @@ fn test_subscription(pending: PendingNetworkChanges) -> (NetworkChangeSubscripti
         context: Some(Box::new(CallbackContext {
             sender,
             pending: Mutex::new(pending),
-            ignored_interface_index: None,
+            ignored: Arc::default(),
         })),
     };
     (subscription, receiver)
@@ -37,13 +37,6 @@ fn pending_event_kinds_coalesce_and_are_taken_once() {
     assert!(!second.route);
     assert!(second.route_prefixes.is_empty());
     assert!(!second.route_unknown);
-}
-
-#[test]
-fn managed_tun_events_are_filtered_without_hiding_physical_interfaces() {
-    assert!(should_ignore_interface(Some(28), 28));
-    assert!(!should_ignore_interface(Some(28), 8));
-    assert!(!should_ignore_interface(None, 28));
 }
 
 #[test]
