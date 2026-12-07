@@ -82,6 +82,39 @@ describe('handleProxyErrorEvent（代理错误分腿）', () => {
     off();
   });
 
+  it('repairs damage added before confirmation and reoffers any new damage after the reset', async () => {
+    const { api } = await import('./ipc');
+    const { attachBuiltinRuleRepair, observeBuiltinRuleRepair } = await import('./domain/builtin-rule-repair');
+    let open = false;
+    const show = vi.fn((_prompt: { onConfirm: () => Promise<void> }) => {
+      open = true;
+      return () => open;
+    });
+    const off = attachBuiltinRuleRepair(t, show);
+    const result = { ok: true, repairedTags: ['geoip-cn', 'geosite-cn'] };
+    let finish!: (receipt: typeof result) => void;
+    const reset = vi.spyOn(api.ruleResources, 'resetBuiltin')
+      .mockReturnValueOnce(new Promise((resolve) => { finish = resolve; }));
+    vi.spyOn(api.proxy, 'getStatus').mockResolvedValue({ running: false, builtinRuleTags: ['geoip-extra'] });
+    observeBuiltinRuleRepair({ builtinRuleTags: ['geosite-cn'] });
+    observeBuiltinRuleRepair({ builtinRuleTags: ['geosite-cn', 'geoip-cn'] });
+    expect(show).toHaveBeenCalledOnce();
+    open = false;
+    const confirmed = show.mock.calls[0][0].onConfirm();
+    expect(reset).toHaveBeenCalledExactlyOnceWith('all', result.repairedTags);
+    observeBuiltinRuleRepair({ builtinRuleTags: ['geoip-extra'] });
+    expect(show).toHaveBeenCalledOnce();
+    finish(result);
+    await confirmed;
+    expect(toastSuccessMock).not.toHaveBeenCalled();
+    expect(toastWarningMock).toHaveBeenCalledExactlyOnceWith('resources.repairBuiltinUnconfirmed');
+    expect(show).toHaveBeenCalledTimes(2);
+    open = false;
+    observeBuiltinRuleRepair({ builtinRuleTags: ['geoip-extra'] });
+    expect(show).toHaveBeenCalledTimes(2);
+    off();
+  });
+
   it.each([
     { label: 'durable current revision', status: 'hotApplied', durable: true, generation: 4, repaired: true },
     { label: 'save only', status: 'applied', durable: true, generation: 4, repaired: false },

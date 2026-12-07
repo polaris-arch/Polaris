@@ -32,11 +32,14 @@ function present(): void {
 /** Only the backend's confirmed built-in tags can open a repair prompt. */
 export function observeBuiltinRuleRepair(notice: RepairNotice): void {
   if (!notice.builtinRuleTags) return;
-  currentTags = [...new Set(notice.builtinRuleTags)].sort();
+  const next = [...new Set(notice.builtinRuleTags)].sort();
+  if (next.length !== currentTags.length || next.some((tag, index) => currentTags[index] !== tag)) {
+    currentTags = next;
+  }
   if (!currentTags.length) {
     shownKey = undefined;
-  } else if (isPromptOpen?.() || repairing) {
-    // A fresh notice can update the retry target without stacking prompts.
+  } else if (isPromptOpen?.()) {
+    // The open prompt covers the current damage, including updates since it opened.
     shownKey = JSON.stringify(currentTags);
   }
   present();
@@ -53,22 +56,17 @@ export function rearmBuiltinRuleRepair(): void {
 
 export function attachBuiltinRuleRepair(t: (key: string) => string, open: OpenRepairPrompt): () => void {
   const show = () => {
-    const promptedTags = currentTags;
     isPromptOpen = open({
       title: t('resources.repairBuiltinTitle'),
       message: t('resources.repairBuiltinMessage'),
       confirmLabel: t('resources.resetBuiltin'),
       onConfirm: async () => {
-        const tags = promptedTags.filter((tag) => currentTags.includes(tag));
-        if (repairing || !tags.length) return;
-        repairing = true;
+        if (repairing || !currentTags.length) return;
         try {
-          if (await resetBuiltinRuleResources(tags)) toast.success(t('resources.resetBuiltinDone'));
+          if (await resetBuiltinRuleResources(currentTags)) toast.success(t('resources.resetBuiltinDone'));
           else toast.warning(t('resources.repairBuiltinUnconfirmed'));
         } catch {
           toast.error(t('resources.resetBuiltinFailed'));
-        } finally {
-          repairing = false;
         }
       },
     });
@@ -87,16 +85,25 @@ function hasLiveTunnel(status: ProxyStatus): boolean {
 
 /** A live repair needs the exact resource transaction's durable runtime readback. */
 export async function resetBuiltinRuleResources(tags?: readonly string[]): Promise<boolean> {
-  const result = await api.ruleResources.resetBuiltin('all', tags);
-  if (!result?.ok) throw new Error('Built-in rule reset failed');
-  const status = await api.proxy.getStatus().catch(() => null);
-  if (!status) return false;
-  observeBuiltinRuleRepair(status);
-  const repaired = result.repairedTags;
-  if (!repaired?.length || tags?.some((tag) => !repaired.includes(tag))) return false;
-  if (status.builtinRuleTags?.length) return false;
-  const receipt = result.runtimeApply;
-  if (!receipt) return !hasLiveTunnel(status);
-  return status.running && receipt.ok && receipt.status === 'hotApplied' && receipt.configurationDurable === true
-    && receipt.runtimeGeneration !== undefined && receipt.runtimeGeneration === status.mainGeneration;
+  if (repairing) return false;
+  const submitted = tags ?? currentTags;
+  repairing = true;
+  try {
+    const result = await api.ruleResources.resetBuiltin('all', tags);
+    if (!result?.ok) throw new Error('Built-in rule reset failed');
+    const beforeRead = currentTags;
+    const status = await api.proxy.getStatus().catch(() => null);
+    if (!status || beforeRead !== currentTags) return false;
+    observeBuiltinRuleRepair(status);
+    const repaired = result.repairedTags;
+    if (!repaired?.length || tags?.some((tag) => !repaired.includes(tag))) return false;
+    if (currentTags.length) return false;
+    const receipt = result.runtimeApply;
+    if (!receipt) return !hasLiveTunnel(status);
+    return status.running && receipt.ok && receipt.status === 'hotApplied' && receipt.configurationDurable === true
+      && receipt.runtimeGeneration !== undefined && receipt.runtimeGeneration === status.mainGeneration;
+  } finally {
+    repairing = false;
+    if (currentTags.some((tag) => !submitted.includes(tag))) present();
+  }
 }

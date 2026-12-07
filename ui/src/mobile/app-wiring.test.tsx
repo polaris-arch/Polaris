@@ -41,6 +41,7 @@ import type { TailscaleStatusEvent, TailscaleStatusSnapshot } from '@/contracts/
 import type { TailscaleLoginProgress } from '@/domain/tailscale-login-progress';
 import type { OpenConnectStatusEvent, OpenVpnStatusEvent, VpnStatusSnapshot } from '@/contracts/vpn-status';
 import type { InvalidNodeInfo, IpInfoSnapshot, NativeRetirementDebt, ProxyStatus, UserConfig } from '@/contracts/types';
+import { ProxyErrorCode } from '@/contracts/types';
 import type { UnlockSnapshot } from '@/contracts/unlock-detection';
 import type { SubscriptionUpdateProgress } from '@/contracts/subscription-progress';
 import type { SubscriptionCreateSnapshot } from '@/contracts/subscription-create-operation';
@@ -87,6 +88,7 @@ let pendingRaw: unknown = { added: [], modified: [], removed: [], restartDeferre
 let vpnSnapshot: VpnStatusSnapshot = { connected: false, openConnect: [], openVpn: [] };
 
 const getStatusMock = vi.fn(async () => proxyStatus);
+const resetBuiltinMock = vi.fn(async (_group: string, tags?: readonly string[]) => ({ ok: true, repairedTags: tags }));
 const registerAndroidStatusMock = vi.fn(async (listener: () => void) => channel<void>('androidStatusChanged')(listener));
 const registerIosStatusMock = vi.fn(async (listener: () => void) => channel<void>('iosVpnStatusChanged')(listener));
 const registerPendingMock = vi.fn(async (listener: (data: unknown) => void) => channel<unknown>('pending')(listener));
@@ -137,6 +139,7 @@ vi.mock('@/ipc', async () => ({
   },
   api: {
     ipInfo: (await import('@/ipc/api/ip-info')).ipInfoApi,
+    ruleResources: { resetBuiltin: (group: string, tags?: readonly string[]) => resetBuiltinMock(group, tags) },
     proxy: {
       getStatus: () => getStatusMock(),
       getPendingChanges: () => getPendingMock(),
@@ -304,6 +307,7 @@ beforeEach(() => {
   vpnSnapshot = { connected: false, openConnect: [], openVpn: [] };
   offSpy.mockClear();
   getStatusMock.mockClear();
+  resetBuiltinMock.mockClear();
   registerAndroidStatusMock.mockClear();
   registerIosStatusMock.mockClear();
   registerPendingMock.mockClear();
@@ -342,6 +346,32 @@ beforeEach(() => {
 
 // ─────────────────────────────────────────────────────────────────────────────
 describe('① 首帧水合：冷启动时核可能已经在跑，初值必须自取', () => {
+  it('offers one mobile repair after attaching to an existing VPN and closes only its own confirmation', async () => {
+    const tags = ['geosite-cn'];
+    proxyStatus = { running: false, iosSystemVpn: 'ready', errorCode: ProxyErrorCode.IOS_SESSION_ACTIVE, builtinRuleTags: tags };
+    const off = startMobileAppWiring(t);
+    try {
+      await settle();
+      const forms = useMobileFormStore.getState();
+      const prompt = forms.stack[0];
+      expect(prompt?.kind).toBe('confirm');
+      if (prompt?.kind !== 'confirm') throw new Error('Expected a repair confirmation');
+      expect(prompt.payload.title).toBe('resources.repairBuiltinTitle');
+      emit('error', { errorCode: ProxyErrorCode.BUILTIN_RULE_RESOURCES_REPAIR_REQUIRED, builtinRuleTags: tags });
+      expect(useMobileFormStore.getState().stack).toHaveLength(1);
+      const another = forms.open({ kind: 'res-url' });
+      proxyStatus = { running: false, iosSystemVpn: 'ready', builtinRuleTags: [] };
+      await prompt.payload.onConfirm();
+      expect(resetBuiltinMock).toHaveBeenCalledExactlyOnceWith('all', tags);
+      expect(forms.hasInstance(prompt.instanceId)).toBe(false);
+      expect(forms.hasInstance(another)).toBe(true);
+      expect(toasts).toContainEqual({ channel: 'warning', msg: 'resources.repairBuiltinUnconfirmed' });
+      expect(toasts.some((entry) => entry.channel === 'success')).toBe(false);
+    } finally {
+      off();
+    }
+  });
+
   it('水合连接态和 VPN；待应用监听就绪后读取最新差集', async () => {
     proxyStatus = { running: true, pid: 42 } as ProxyStatus;
     pendingRaw = { added: ['obsolete'], modified: [], removed: [], restartDeferred: false };
