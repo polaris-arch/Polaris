@@ -5300,8 +5300,17 @@ impl ProxyRuntime {
             }) {
                 return decline(RuntimeApplyResult::status("unconfirmed"));
             }
+            // A resource rejection can precede Core's endpoint impact checks.
+            // A recursive resource Plan must not reacquire this candidate's writer.
+            let reserved_tailscale_owner =
+                tailscale_claim.is_some() || system_tailscale_edit.is_some();
+            #[cfg(target_os = "android")]
+            let reserved_tailscale_owner = reserved_tailscale_owner
+                || android_runtime_writer
+                    .as_ref()
+                    .is_some_and(|writer| !writer.staged_sources.is_empty());
             if let RuleSourceRecovery::Observed(observed) = rule_source_recovery {
-                if capabilities.active == baseline.observed_active {
+                if !reserved_tailscale_owner && capabilities.active == baseline.observed_active {
                     if let Some(source) = RejectedRuleSource::from_plan(
                         &plan,
                         &content,
