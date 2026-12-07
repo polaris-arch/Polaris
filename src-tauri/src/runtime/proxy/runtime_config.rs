@@ -3022,6 +3022,62 @@ impl ProxyRuntime {
             .map(|baseline| baseline.rule_resource_paths.clone())
     }
 
+    fn settle_builtin_rule_repairs(
+        &self,
+        generation: u64,
+        confirmed: Option<&ObservedRuleResources>,
+    ) {
+        if !self
+            .builtin_rule_repairs
+            .read()
+            .is_ok_and(|pending| !pending.is_empty())
+        {
+            return;
+        }
+        let _publication = self.gate.lock_generation_publication();
+        if self.gate.generation() != generation {
+            return;
+        }
+        let Ok(baseline) = self.runtime_config_baseline.read() else {
+            return;
+        };
+        let Some(active) = baseline
+            .as_ref()
+            .filter(|entry| entry.generation == generation)
+        else {
+            return;
+        };
+        self.retain_builtin_rule_repairs(|tag| {
+            let Some(builtin) = find_builtin(tag) else {
+                return true;
+            };
+            let path = Path::new(&active.deps.runtime_rules_dir).join(builtin.file_name);
+            if !active.rule_resource_paths.contains(&path) {
+                return false;
+            }
+            let Some(stamp) = confirmed
+                .and_then(|sources| sources.get(&path))
+                .copied()
+                .flatten()
+            else {
+                return true;
+            };
+            let canonical_source = active
+                .generated
+                .route
+                .as_ref()
+                .and_then(|route| route.rule_set.as_ref())
+                .is_some_and(|sources| {
+                    sources.iter().any(|source| {
+                        source.tag == *tag
+                            && source.type_field == "local"
+                            && source.path.as_deref().map(Path::new) == Some(path.as_path())
+                    })
+                });
+            !canonical_source || RuleResourceStamp::read(&path) != Some(stamp)
+        });
+    }
+
     pub(super) fn spawn_rule_resource_observer(self: &Arc<Self>, generation: u64) {
         let Some(paths) = self.watched_rule_resource_paths(generation) else {
             return;
@@ -3041,6 +3097,7 @@ impl ProxyRuntime {
                 let Some(paths) = runtime.watched_rule_resource_paths(generation) else {
                     break;
                 };
+                runtime.settle_builtin_rule_repairs(generation, None);
                 let observed = observe_rule_resources(&paths);
                 if rejected_builtin.as_ref() == Some(&observed) {
                     continue;
@@ -3056,8 +3113,15 @@ impl ProxyRuntime {
                     .map(|builtin| builtin.tag)
                     .collect();
                 if !missing_builtin.is_empty() {
-                    runtime.require_builtin_rule_repair(missing_builtin);
-                    rejected_builtin = Some(observed);
+                    let _publication = runtime.gate.lock_generation_publication();
+                    if runtime.gate.generation() == generation
+                        && runtime
+                            .watched_rule_resource_paths(generation)
+                            .is_some_and(|latest| Arc::ptr_eq(&latest, &paths))
+                    {
+                        runtime.require_builtin_rule_repair(missing_builtin);
+                        rejected_builtin = Some(observed);
+                    }
                     continue;
                 }
                 if let Some((transaction, submitted)) = unsettled.take() {
@@ -3065,8 +3129,12 @@ impl ProxyRuntime {
                     if receipt.runtime_generation == Some(generation)
                         && receipt.configuration_durable == Some(true)
                     {
+                        if receipt.status == "hotApplied" {
+                            runtime.settle_builtin_rule_repairs(generation, Some(&submitted));
+                        }
                         accepted = submitted;
                         initial_reconcile = false;
+                        rejected_builtin = None;
                     } else if matches!(receipt.status, "unconfirmed" | "hotDurabilityPending") {
                         unsettled = Some((transaction, submitted));
                         continue;
@@ -3080,6 +3148,10 @@ impl ProxyRuntime {
                         initial_reconcile
                             || accepted
                                 .get(*path)
+                                .is_some_and(|previous| previous != *stamp)
+                            || rejected_builtin
+                                .as_ref()
+                                .and_then(|rejected| rejected.get(*path))
                                 .is_some_and(|previous| previous != *stamp)
                     })
                     .map(|(path, stamp)| (path.clone(), *stamp))
@@ -3107,8 +3179,12 @@ impl ProxyRuntime {
                     && receipt.configuration_durable == Some(true)
                     && observe_rule_resources(&paths) == observed
                 {
+                    if receipt.status == "hotApplied" {
+                        runtime.settle_builtin_rule_repairs(generation, Some(&observed));
+                    }
                     accepted = observed;
                     initial_reconcile = false;
+                    rejected_builtin = None;
                 } else if receipt.reasons.iter().any(|reason| {
                     reason.code == super::code::BUILTIN_RULE_RESOURCES_REPAIR_REQUIRED
                 }) {

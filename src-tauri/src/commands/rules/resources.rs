@@ -1025,12 +1025,41 @@ pub async fn rule_resources_reset_builtin(
     tag: String,
     tags: Option<Vec<String>>,
 ) -> Result<ApiResponse<Value>, ()> {
-    let result =
-        reset_builtin_rule_resources(state.config(), &state.proxy, &tag, tags.as_deref()).await;
-    if result.is_ok() {
-        emit_config_changed_signal(&app);
+    Ok(
+        match reset_builtin_rule_resources(state.config(), &state.proxy, &tag, tags.as_deref())
+            .await
+        {
+            Ok(result) => {
+                emit_config_changed_signal(&app);
+                ApiResponse::ok(result)
+            }
+            Err(ResetBuiltinError::Other(error)) => ApiResponse::err(error),
+            #[cfg(any(target_os = "android", target_os = "ios"))]
+            Err(ResetBuiltinError::SystemVpnActive) => ApiResponse::err_with_code(
+                "当前 VPN 仍在运行，无法核验内置规则集修复。请断开 VPN 后修复",
+                "BUILTIN_RULE_REPAIR_SYSTEM_VPN_ACTIVE",
+            ),
+        },
+    )
+}
+
+#[derive(Debug)]
+pub(crate) enum ResetBuiltinError {
+    Other(String),
+    #[cfg(any(target_os = "android", target_os = "ios"))]
+    SystemVpnActive,
+}
+
+impl From<String> for ResetBuiltinError {
+    fn from(message: String) -> Self {
+        Self::Other(message)
     }
-    Ok(ApiResponse::from_result(result))
+}
+
+impl From<&str> for ResetBuiltinError {
+    fn from(message: &str) -> Self {
+        message.to_owned().into()
+    }
 }
 
 pub(crate) async fn reset_builtin_rule_resources(
@@ -1038,7 +1067,7 @@ pub(crate) async fn reset_builtin_rule_resources(
     proxy: &std::sync::Arc<ProxyRuntime>,
     tag: &str,
     tags: Option<&[String]>,
-) -> Result<Value, String> {
+) -> Result<Value, ResetBuiltinError> {
     let category = match tag {
         "geosite" => Some(GeoCategory::Geosite),
         "geoip" => Some(GeoCategory::Geoip),
@@ -1076,7 +1105,7 @@ pub(crate) async fn reset_builtin_rule_resources(
     let active = proxy.core_running() && !proxy.provider_exited();
     #[cfg(target_os = "ios")]
     if !active && tauri_plugin_polaris_ios::observed_running() == Some(true) {
-        return Err("当前 VPN 仍在运行，无法核验内置规则集修复。请断开 VPN 后修复".into());
+        return Err(ResetBuiltinError::SystemVpnActive);
     }
     #[cfg(target_os = "android")]
     if !active
@@ -1084,7 +1113,7 @@ pub(crate) async fn reset_builtin_rule_resources(
             .await
             .is_some()
     {
-        return Err("当前 VPN 仍在运行，无法核验内置规则集修复。请断开 VPN 后修复".into());
+        return Err(ResetBuiltinError::SystemVpnActive);
     }
     let paths: std::collections::BTreeSet<_> = selected
         .iter()
@@ -1115,7 +1144,7 @@ pub(crate) async fn reset_builtin_rule_resources(
             Ok(change) => changes.push((live, change)),
             Err(error) => {
                 restore_builtin_repair(&changes, &stage)?;
-                return Err(error);
+                return Err(error.into());
             }
         }
     }
@@ -1140,7 +1169,8 @@ pub(crate) async fn reset_builtin_rule_resources(
             return Err(format!(
                 "未确认内置规则集修复（{}）",
                 reason.unwrap_or(receipt.status)
-            ));
+            )
+            .into());
         }
         Some(receipt)
     } else {

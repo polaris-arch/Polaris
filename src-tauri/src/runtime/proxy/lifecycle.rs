@@ -2584,15 +2584,34 @@ impl ProxyRuntime {
         }
         *pending = current.clone();
         drop(pending);
-        let message = format!("请先修复内置规则资源：{}", current.join("、"));
+        self.emit_builtin_rule_repair_status(&current);
+    }
+
+    fn emit_builtin_rule_repair_status(&self, tags: &[String]) {
         if let Some(emitter) = self.error_emitter.get() {
-            emitter.emit_builtin_rule_repair_required(&message, &current, self.core_running());
+            let message = if tags.is_empty() {
+                String::new()
+            } else {
+                format!("请先修复内置规则资源：{}", tags.join("、"))
+            };
+            emitter.emit_builtin_rule_repair_required(&message, tags, self.core_running());
         }
     }
 
     pub(crate) fn confirm_builtin_rule_repair(&self, repaired: &[String]) {
-        if let Ok(mut pending) = self.builtin_rule_repairs.write() {
-            pending.retain(|tag| !repaired.contains(tag));
+        self.retain_builtin_rule_repairs(|tag| !repaired.contains(tag));
+    }
+
+    pub(super) fn retain_builtin_rule_repairs(&self, keep: impl FnMut(&String) -> bool) {
+        let Ok(mut pending) = self.builtin_rule_repairs.write() else {
+            return;
+        };
+        let previous_len = pending.len();
+        pending.retain(keep);
+        if pending.len() != previous_len {
+            let current = pending.clone();
+            drop(pending);
+            self.emit_builtin_rule_repair_status(&current);
         }
     }
 

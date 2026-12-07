@@ -744,8 +744,10 @@ impl From<StartError> for String {
 pub trait ProxyErrorEmitter: Send + Sync {
     /// 发射一条代理错误事件（payload 对齐前端 `ProxyErrorEvent`）。
     fn emit_proxy_error(&self, message: &str, error_code: &str);
-    fn emit_builtin_rule_repair_required(&self, message: &str, _tags: &[String], _running: bool) {
-        self.emit_proxy_error(message, code::BUILTIN_RULE_RESOURCES_REPAIR_REQUIRED);
+    fn emit_builtin_rule_repair_required(&self, message: &str, tags: &[String], _running: bool) {
+        if !tags.is_empty() {
+            self.emit_proxy_error(message, code::BUILTIN_RULE_RESOURCES_REPAIR_REQUIRED);
+        }
     }
 
     fn emit_runtime_selection_rejected(

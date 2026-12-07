@@ -5742,6 +5742,21 @@ async fn real_core_registered_resource_replacement_requires_its_hot_receipt() {
     };
     let original_builtin = builtin_status().await;
     assert!(!original_builtin.active_digest.is_empty());
+    let runtime = &rt;
+    let wait_for_builtin_notice = move |needs_repair: bool| async move {
+        tokio::time::timeout(Duration::from_secs(8), async {
+            let expected = if needs_repair {
+                &["geosite-cn"][..]
+            } else {
+                &[]
+            };
+            while runtime.status().builtin_rule_tags != expected {
+                tokio::time::sleep(Duration::from_millis(40)).await;
+            }
+        })
+        .await
+        .expect("built-in repair notice did not follow accepted state");
+    };
     let mut repaired_config = before.clone();
     repaired_config["builtinGeoMeta"]
         .as_object_mut()
@@ -5752,13 +5767,7 @@ async fn real_core_registered_resource_replacement_requires_its_hot_receipt() {
             Some(bytes) => std::fs::write(&builtin, bytes).unwrap(),
             None => std::fs::remove_file(&builtin).unwrap(),
         }
-        tokio::time::timeout(Duration::from_secs(8), async {
-            while rt.status().builtin_rule_tags != ["geosite-cn"] {
-                tokio::time::sleep(Duration::from_millis(40)).await;
-            }
-        })
-        .await
-        .expect("managed Core detected a missing or undecodable built-in source");
+        wait_for_builtin_notice(true).await;
         assert!(controlled_http_request(mixed, "during-built-in-loss")
             .await
             .ends_with("old-source"));
@@ -5792,7 +5801,43 @@ async fn real_core_registered_resource_replacement_requires_its_hot_receipt() {
         assert_eq!(rt.status().pid, started.pid);
         assert_eq!(rt.core_generation(), generation);
     }
-    let before = repaired_config;
+
+    std::fs::remove_file(&builtin).unwrap();
+    wait_for_builtin_notice(true).await;
+    let serial = rt.lock_config_patch().await;
+    std::fs::write(&builtin, &factory).unwrap();
+    tokio::time::sleep(Duration::from_millis(2200)).await;
+    assert_eq!(rt.status().builtin_rule_tags, ["geosite-cn"]);
+    drop(serial);
+    wait_for_builtin_notice(false).await;
+    assert_eq!(rt.config.current().unwrap(), repaired_config);
+    assert_eq!(
+        builtin_status().await.active_digest,
+        original_builtin.active_digest
+    );
+
+    std::fs::remove_file(&builtin).unwrap();
+    wait_for_builtin_notice(true).await;
+    let (_, disable_region) = rt
+        .config
+        .prepare_config_edit(|candidate| {
+            candidate["regionRouting"] = serde_json::json!({
+                "region": "cn", "enabled": false, "reverse": false
+            });
+            ConfigDecision::Write(())
+        })
+        .unwrap();
+    assert_eq!(rt.status().builtin_rule_tags, ["geosite-cn"]);
+    assert!(matches!(
+        rt.apply_hot_config_edit(&disable_region.unwrap()).await.unwrap(),
+        HotConfigEditOutcome::Saved { runtime_apply: Some(receipt), .. }
+            if receipt.configuration_durable == Some(true)
+    ));
+    wait_for_builtin_notice(false).await;
+    assert!(!builtin.exists());
+    assert_eq!(rt.status().pid, started.pid);
+    assert_eq!(rt.core_generation(), generation);
+    let before = rt.config.current().unwrap();
 
     let mut unrelated = rt.config.current().unwrap();
     unrelated["mixedPort"] = serde_json::json!(free_port());
