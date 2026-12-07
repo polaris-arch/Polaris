@@ -865,9 +865,7 @@ fn dns_local_rule_set_definitions_follow_dns_across_modes_without_preloading_unu
                     RuleResourceFormat::Source => {
                         br#"{"version":3,"rules":[{"domain":["api.example.com"]}]}"#
                     }
-                    RuleResourceFormat::Binary => {
-                        b"SRS\x03\x78\x9c\x63\x00\x00\x00\x01\x00\x01"
-                    }
+                    RuleResourceFormat::Binary => b"SRS\x03\x78\x9c\x63\x00\x00\x00\x01\x00\x01",
                 };
                 std::fs::write(dir.path().join("dns-resource.srs"), content).unwrap();
                 let mut deps = deps_default();
@@ -2732,7 +2730,8 @@ fn user_rule_requires_every_referenced_resource_in_both_planes() {
             };
             let output = generate_sing_box_config(&config, &BTreeMap::new(), &deps).unwrap();
             let expected_domain = shape == "and" || shape == "or";
-            let traffic_rules = serde_json::to_string(&output.route.as_ref().unwrap().rules).unwrap();
+            let traffic_rules =
+                serde_json::to_string(&output.route.as_ref().unwrap().rules).unwrap();
             let dns_rules = serde_json::to_string(&output.dns.as_ref().unwrap().rules).unwrap();
             assert_eq!(
                 traffic_rules.contains("rule-sel-test-traffic"),

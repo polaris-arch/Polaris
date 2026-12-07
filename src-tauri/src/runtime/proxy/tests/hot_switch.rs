@@ -5698,7 +5698,6 @@ async fn real_core_registered_resource_replacement_requires_its_hot_receipt() {
             .rule_sets[0]
             .clone()
     };
-    let observed_before = status().await;
     assert!(controlled_http_request(mixed, "before")
         .await
         .ends_with("old-source"));
@@ -5739,7 +5738,57 @@ async fn real_core_registered_resource_replacement_requires_its_hot_receipt() {
             "{notice}"
         );
     }
+    use crate::commands::rules::delete_registered_resource;
+    let rejected = delete_registered_resource(&rt.config, &rt, "fixture", true).await;
+    assert!(
+        !rejected.success && rejected.error.unwrap().contains("待应用"),
+        "referenced deletion must not admit unrelated D"
+    );
+    assert_eq!(rt.config.current().unwrap(), unrelated);
+    assert!(path.is_file());
+    assert!(controlled_http_request(mixed, "blocked-removal")
+        .await
+        .ends_with("old-source"));
     rt.config.save_full(&before).unwrap();
+
+    let confirm = delete_registered_resource(&rt.config, &rt, "fixture", false).await;
+    assert_eq!(confirm.data.unwrap()["needConfirm"], true);
+    let removed = delete_registered_resource(&rt.config, &rt, "fixture", true).await;
+    assert_eq!(
+        removed
+            .data
+            .unwrap_or_else(|| panic!("{:?}", removed.error))["ok"],
+        true
+    );
+    let after_delete = rt.config.current().unwrap();
+    assert_eq!(after_delete["trafficRules"], before["trafficRules"]);
+    assert!(after_delete["ruleResources"].as_array().unwrap().is_empty());
+    assert!(controlled_http_request(mixed, "deleted-registration")
+        .await
+        .ends_with("new-source"));
+    assert_eq!(rt.status().pid, started.pid);
+    assert_eq!(rt.core_generation(), generation);
+
+    // Re-register the recovered immutable path through the same exact hot edit
+    // used by the download batch after fetching and saving bytes.
+    std::fs::write(&path, old).unwrap();
+    let (_, restore) = rt
+        .config
+        .prepare_config_edit(|candidate| {
+            candidate["ruleResources"] = before["ruleResources"].clone();
+            ConfigDecision::Write(())
+        })
+        .unwrap();
+    use runtime_config::HotConfigEditOutcome;
+    assert!(matches!(
+        rt.apply_hot_config_edit(&restore.unwrap()).await.unwrap(),
+        HotConfigEditOutcome::Saved { runtime_apply: Some(receipt), .. }
+            if receipt.configuration_durable == Some(true)
+    ));
+    assert!(controlled_http_request(mixed, "restored-registration")
+        .await
+        .ends_with("old-source"));
+    let observed_before = status().await;
 
     std::fs::write(res_dir.join("next.json"), new).unwrap();
     let saved_revision = rt.config.saved_revision();
@@ -5759,7 +5808,6 @@ async fn real_core_registered_resource_replacement_requires_its_hot_receipt() {
     assert!(controlled_http_request(mixed, "prepared")
         .await
         .ends_with("old-source"));
-    use runtime_config::HotConfigEditOutcome;
     let receipt = match rt.apply_hot_config_edit(&edit).await.unwrap() {
         HotConfigEditOutcome::Saved {
             runtime_apply: Some(receipt),

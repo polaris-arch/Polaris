@@ -2787,21 +2787,35 @@ impl ProxyRuntime {
         let Some(paths) = self.watched_rule_resource_paths(generation) else {
             return;
         };
-        let observe = |paths: &BTreeSet<PathBuf>| {
-            paths
-                .iter()
-                .map(|path| {
-                    let stamp = path
-                        .metadata()
-                        .ok()
-                        .filter(std::fs::Metadata::is_file)
-                        .map(|metadata| (metadata.len(), metadata.modified().ok()));
-                    (path.clone(), stamp)
-                })
-                .collect::<BTreeMap<_, _>>()
-        };
+        let observe =
+            |paths: &BTreeSet<PathBuf>| {
+                paths
+                    .iter()
+                    .map(|path| {
+                        let stamp = path.metadata().ok().filter(std::fs::Metadata::is_file).map(
+                            |metadata| {
+                                #[cfg(unix)]
+                                let identity = {
+                                    use std::os::unix::fs::MetadataExt as _;
+                                    (
+                                        metadata.dev(),
+                                        metadata.ino(),
+                                        metadata.ctime(),
+                                        metadata.ctime_nsec(),
+                                    )
+                                };
+                                #[cfg(not(unix))]
+                                let identity = metadata.created().ok();
+                                (metadata.len(), metadata.modified().ok(), identity)
+                            },
+                        );
+                        (path.clone(), stamp)
+                    })
+                    .collect::<BTreeMap<_, _>>()
+            };
         let mut accepted = observe(&paths);
-        let mut initial_loss = accepted.values().any(Option::is_none);
+        // A source can change between Core's first read and App Ready.
+        let mut initial_reconcile = !accepted.is_empty();
         let mut unsettled = None::<(String, _)>;
         let owner = Arc::downgrade(self);
         tokio::spawn(async move {
@@ -2819,7 +2833,7 @@ impl ProxyRuntime {
                         && receipt.configuration_durable == Some(true)
                     {
                         accepted = submitted;
-                        initial_loss = false;
+                        initial_reconcile = false;
                     } else if matches!(receipt.status, "unconfirmed" | "hotDurabilityPending") {
                         unsettled = Some((transaction, submitted));
                         continue;
@@ -2828,7 +2842,7 @@ impl ProxyRuntime {
                 let observed = observe(&paths);
                 // A registration change already has its own transaction. Only
                 // look for file changes to resources in the accepted projection.
-                if !initial_loss
+                if !initial_reconcile
                     && !observed.iter().any(|(path, stamp)| {
                         accepted.get(path).is_some_and(|previous| previous != stamp)
                     })
@@ -2850,9 +2864,10 @@ impl ProxyRuntime {
                 };
                 if receipt.runtime_generation == Some(generation)
                     && receipt.configuration_durable == Some(true)
+                    && observe(&paths) == observed
                 {
                     accepted = observed;
-                    initial_loss = false;
+                    initial_reconcile = false;
                 } else if matches!(receipt.status, "unconfirmed" | "hotDurabilityPending") {
                     unsettled = receipt.transaction_id.map(|id| (id, observed));
                 }

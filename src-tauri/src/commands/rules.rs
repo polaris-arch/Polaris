@@ -18,6 +18,8 @@ pub use network_profiles::{
     network_profile_builtin_dhcp_status, network_profile_request_wifi_permission,
     network_profile_resolved_sources, network_profile_wifi_choices,
 };
+#[cfg(test)]
+pub(crate) use resources::delete_registered_resource;
 pub(crate) use resources::{
     cached_catalog_fetched_at, remove_builtin_rule_resource_files, remove_rule_resource_file,
     rule_resource_file_is_referenced, rule_resources_redownload_silent,

@@ -11,14 +11,15 @@ use crate::commands::config::{broadcast_config_changed, emit_config_changed_sign
 use crate::commands::rules::new_uuid;
 use crate::events::{broadcast, channel::EVENT_RULE_RESOURCE_PROGRESS};
 use crate::response::ApiResponse;
-use crate::runtime::config::{ConfigManager, Decision, DeferredConfigDeletion};
+use crate::runtime::config::{ConfigManager, Decision, DeferredConfigDeletion, PreparedConfigEdit};
 use crate::runtime::http::{app_user_agent, UpdateHttp};
 use crate::runtime::proxy::runtime_config::{HotConfigEditOutcome, StagedSaveOwner};
+use crate::runtime::proxy::ProxyRuntime;
 use crate::runtime::subscription_scheduler::now_ms;
 use crate::runtime::AppRuntime;
 use polaris_config_engine::user_config::builtin_geo_rulesets::{
-    builtin_geo_rulesets, builtin_id_for, find_builtin, is_bundled_geo_tag,
-    is_valid_srs_file, BuiltinGeoRuleSet, GeoCategory,
+    builtin_geo_rulesets, builtin_id_for, find_builtin, is_bundled_geo_tag, is_valid_srs_file,
+    BuiltinGeoRuleSet, GeoCategory,
 };
 use polaris_config_engine::user_config::rule::{
     resource_file_usable, validate_resource_bytes, RuleResource, RuleResourceFormat,
@@ -133,7 +134,7 @@ pub struct RuleResourceListItem {
 /// 三个字段都是实算，没有占位：
 /// - 表体 = `config.ruleResources`（注：该键此前因漏 `#[serde(rename)]` **恒反序列化为空**，
 ///   同批已修，见 `config-engine/tests/user_config_key_contract.rs`）；
-/// - `fileExists` = 对 `<userData>/rule-resource/<fileName>` 实地 stat + SRS 魔数校验；
+/// - `fileExists` = 对 `<userData>/rule-resource/<fileName>` 做本地格式检查；
 /// - `referencedBy` = `enumerate_resource_refs` 实算（route 条件 + app 分流间接引用）。
 ///
 /// **含 `builtin:*` 内置 geo 项**（TS 类型的 `builtin?: boolean` 那一类），排在用户资源之后。
@@ -945,21 +946,37 @@ fn plan_resource_delete(cfg: &Value, id: &str, force: bool) -> ResourceDeletePla
     reason = "Tauri IPC command owns its deserialized payload across the call"
 )]
 #[tauri::command]
-pub fn rule_resources_delete(
+pub async fn rule_resources_delete(
     app: AppHandle,
     state: State<'_, AppRuntime>,
     id: String,
     force: Option<bool>,
+) -> Result<ApiResponse<Value>, ()> {
+    let response =
+        delete_registered_resource(state.config(), &state.proxy, &id, force.unwrap_or(false)).await;
+    if response
+        .data
+        .as_ref()
+        .is_some_and(|data| data["ok"] == true)
+    {
+        emit_config_changed_signal(&app);
+    }
+    Ok(response)
+}
+
+pub(crate) async fn delete_registered_resource(
+    config: &ConfigManager,
+    proxy: &std::sync::Arc<ProxyRuntime>,
+    id: &str,
+    force: bool,
 ) -> ApiResponse<Value> {
-    let force = force.unwrap_or(false);
-    let result = state.config().update_deferred_cleanup(|cfg| {
-        let plan = plan_resource_delete(cfg, &id, force);
+    let result = config.prepare_config_edit(|cfg| {
+        let plan = plan_resource_delete(cfg, id, force);
         if !matches!(plan, ResourceDeletePlan::Proceed) {
             return Decision::Skip(plan);
         }
-        cancel_inflight(&id);
         if let Some(arr) = cfg.get_mut("ruleResources").and_then(Value::as_array_mut) {
-            arr.retain(|v| v.get("id").and_then(Value::as_str) != Some(id.as_str()));
+            arr.retain(|v| v.get("id").and_then(Value::as_str) != Some(id));
         }
         Decision::Write(plan)
     });
@@ -970,10 +987,28 @@ pub fn rule_resources_delete(
             "needConfirm": true,
             "referencingRules": serde_json::to_value(&refs).unwrap_or_else(|_| json!([])),
         })),
-        Ok((ResourceDeletePlan::Proceed, Some(cfg))) => {
-            // 文件一律由持久 journal 在 Apply / Stop / 冷启动安全点清理；停止态广播会立刻走 NotRunning
-            // 消费。命令层不再按一份可能在同刻变化的 running 快照决定是否提前 unlink。
-            broadcast_config_changed(&app, &cfg);
+        Ok((ResourceDeletePlan::Proceed, Some(edit))) => {
+            let running = proxy.current_config_snapshot();
+            let affects_runtime = [&edit.previous, running.as_ref().unwrap_or(&edit.previous)]
+                .into_iter()
+                .filter_map(|snapshot| {
+                    resource_record(snapshot, id)
+                        .and_then(|record| serde_json::from_value(record.clone()).ok())
+                        .map(|resource| (snapshot, resource))
+                })
+                .any(|(snapshot, resource)| resource_affects_runtime(snapshot, &resource));
+            if let Err(error) = commit_resource_edit(
+                config,
+                proxy,
+                &edit,
+                affects_runtime || !proxy.status().running,
+                false,
+            )
+            .await
+            {
+                return ApiResponse::err(error);
+            }
+            cancel_inflight(id);
             ApiResponse::ok(json!({ "ok": true }))
         }
         Ok(_) => unreachable!("rule resource deletion decision and persistence must agree"),
@@ -1315,7 +1350,7 @@ fn same_resource_bytes(staged: &Path, live: &Path) -> bool {
 // Match the enabled routing planes. Bundled geo catalog entries can also be
 // pulled in implicitly as a repair when the seeded copy is unavailable.
 fn resource_affects_runtime(config: &Value, downloaded: &RuleResource) -> bool {
-    use polaris_config_engine::user_config::rule::{Rule, RuleType};
+    use polaris_config_engine::user_config::rule::Rule;
     use polaris_config_engine::user_config::{rule_conditions, ProxyMode};
 
     let Ok(config) = serde_json::from_value::<UserConfig>(config.clone()) else {
@@ -2563,26 +2598,40 @@ impl RegisteredResourceBatch {
 async fn commit_registered_batch(
     app: &AppHandle,
     state: &AppRuntime,
-    edit: &crate::runtime::config::PreparedConfigEdit,
+    edit: &PreparedConfigEdit,
     affects_runtime: bool,
+) -> Result<(), String> {
+    commit_resource_edit(state.config(), &state.proxy, edit, affects_runtime, true).await?;
+    emit_config_changed_signal(app);
+    Ok(())
+}
+
+async fn commit_resource_edit(
+    config: &ConfigManager,
+    proxy: &std::sync::Arc<ProxyRuntime>,
+    edit: &PreparedConfigEdit,
+    affects_runtime: bool,
+    allow_manual: bool,
 ) -> Result<(), String> {
     let conflict = || "规则资源配置已变化，请重试".to_owned();
     let store_error = |error: polaris_store::StoreError| error.to_string();
     if affects_runtime {
-        let owner = StagedSaveOwner::capture(state.proxy(), edit.revision);
-        match Box::pin(state.proxy.apply_hot_config_edit(edit))
+        let owner = StagedSaveOwner::capture(proxy, edit.revision);
+        match Box::pin(proxy.apply_hot_config_edit(edit))
             .await
             .map_err(&store_error)?
         {
             HotConfigEditOutcome::Saved { .. } => {}
-            HotConfigEditOutcome::NeedsManual { .. } => {
-                state
-                    .proxy()
+            HotConfigEditOutcome::NeedsManual { .. } if allow_manual => {
+                proxy
                     .commit_manual_resource_edit(edit, owner)
                     .await
                     .map_err(&store_error)?
                     .ok_or_else(conflict)?;
-                state.proxy().push_pending_changes();
+                proxy.push_pending_changes();
+            }
+            HotConfigEditOutcome::NeedsManual { .. } => {
+                return Err("内核暂时无法在运行中删除规则资源，请重试".into());
             }
             HotConfigEditOutcome::BlockedByPending => {
                 return Err("有待应用的配置变更，请先处理后重试".into());
@@ -2594,13 +2643,11 @@ async fn commit_registered_batch(
             HotConfigEditOutcome::Conflict => return Err(conflict()),
         }
     } else {
-        state
-            .config()
+        config
             .commit_prepared_config_edit(edit, || true, |_| {})
             .map_err(store_error)?
             .ok_or_else(conflict)?;
     }
-    emit_config_changed_signal(app);
     Ok(())
 }
 

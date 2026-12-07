@@ -389,7 +389,9 @@ pub fn validate_resource_bytes(format: RuleResourceFormat, body: &[u8]) -> Resul
     match format {
         RuleResourceFormat::Binary => {
             // SRS 头占 4 字节，zlib 头尾占 6 字节，压缩至少一字节的规则计数需要 3 字节。
-            if body.len() < 13 || !super::builtin_geo_rulesets::is_valid_srs_bytes([body[0], body[1], body[2]]) {
+            if body.len() < 13
+                || !super::builtin_geo_rulesets::is_valid_srs_bytes([body[0], body[1], body[2]])
+            {
                 return Err("下载内容缺少完整的 .srs 规则集结构".to_string());
             }
             if !SUPPORTED_VERSIONS.contains(&body[3]) {
@@ -415,9 +417,10 @@ pub fn validate_resource_bytes(format: RuleResourceFormat, body: &[u8]) -> Resul
 pub fn resource_file_usable(path: &std::path::Path, format: RuleResourceFormat) -> bool {
     use std::io::Read as _;
 
-    if !path.metadata().is_ok_and(|meta| {
-        meta.is_file() && meta.len() <= RULE_RESOURCE_MAX_BYTES as u64
-    }) {
+    if !path
+        .metadata()
+        .is_ok_and(|meta| meta.is_file() && meta.len() <= RULE_RESOURCE_MAX_BYTES as u64)
+    {
         return false;
     }
     let Ok(mut file) = std::fs::File::open(path) else {

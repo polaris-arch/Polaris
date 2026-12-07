@@ -156,7 +156,12 @@ async fn registered_refresh_only_accepts_304_for_a_usable_local_copy() {
                 assert_eq!(same.file_name, resource.file_name);
                 assert_eq!(std::fs::read(&registered).unwrap(), EMPTY_SRS_V2);
             }
-            (disk, DownloadOutcome::Stored { resource: repaired, .. }) => {
+            (
+                disk,
+                DownloadOutcome::Stored {
+                    resource: repaired, ..
+                },
+            ) => {
                 assert_ne!(disk, Some(EMPTY_SRS_V2));
                 assert_eq!(repaired.id, resource.id);
                 assert_eq!(
