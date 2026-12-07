@@ -71,6 +71,7 @@ export function configSaveErrorText(error: unknown, t: Translate): string {
 }
 
 export function runtimeApplyRejectionReasonKey(reasons?: PendingApplyResult['reasons']): string | undefined {
+  if (reasons?.some(reason => reason.code === 'androidTailscaleAdmissionQuarantined' && reason.path === 'endpoints.tailscale')) return 'home.pendingAndroidTailscaleReconnect';
   if (reasons?.some(reason => reason.code === 'VISION_TRANSPORT_UNSUPPORTED' && reason.path === 'outbounds.vision.transport')) return 'nodes.invalidVisionTransport';
   const gateway = reasons?.find(reason => reason.path === 'inbounds.tun.gateway.forwarding' &&
     (reason.code === 'LAN_GATEWAY_FORWARDING_REQUIRED' || reason.code === 'LAN_GATEWAY_FORWARDING_UNCONFIRMED'));

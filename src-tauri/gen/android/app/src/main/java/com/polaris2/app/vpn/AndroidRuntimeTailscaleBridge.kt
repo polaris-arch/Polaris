@@ -59,6 +59,14 @@ internal object AndroidRuntimeTailscaleBridge {
             owner.runtimeAdmission?.identity?.incarnation
         } else null
 
+        // These exceptions quarantine the original native admission in libbox.
+        fun <T> withRuntimeCallback(action: () -> T): T = try {
+            action()
+        } catch (error: Throwable) {
+            owner.runtimeTailscaleQuarantined = true
+            throw error
+        }
+
         val proxy = Proxy.newProxyInstance(platform.classLoader, arrayOf(platform)) { receiver, method, arguments ->
             val args = arguments.orEmpty()
             when (method) {
@@ -78,7 +86,7 @@ internal object AndroidRuntimeTailscaleBridge {
                             ledger.canRetainRuntimeWriter(ticket, owner.birthNonce, incarnation, tag, state, taildrop, directories.state)
                     }
                 }.getOrDefault(false)
-                claim -> {
+                claim -> withRuntimeCallback {
                     val scope = readScope(checkNotNull(args[0]))
                     val directories = if (validScope(scope)) controlledDirectories(dataDir, scope.stateDirectory, scope.taildropDirectory)
                         else null
@@ -86,7 +94,7 @@ internal object AndroidRuntimeTailscaleBridge {
                         retainScope = { ledger.retainRuntimeWriter(ticket, owner.birthNonce, scope, directories.state) },
                         allowed = { currentIncarnation() == scope.incarnation })
                 }
-                release -> {
+                release -> withRuntimeCallback {
                     // Both certified no-acquisition and joined original Close release only their exact claim.
                     val scope = readScope(checkNotNull(args[0]))
                     val acquired = args[1] as Boolean
@@ -119,6 +127,8 @@ internal object AndroidRuntimeTailscaleBridge {
             attempt.tailscaleStore?.hasConfirmedCurrentStart() == true)
         return JSONObject().put("contractVersion", ADMISSION_CONTRACT).put("processNonce", ledger.processNonce)
             .put("nativeTicketId", ticket.id).put("runId", attempt.runId).put("birthNonce", attempt.birthNonce)
+            .put("quarantined", attempt.runtimeTailscaleQuarantined)
+            .put("writerLimitReached", ledger.runtimeWriterLimitReached(ticket, attempt.birthNonce))
     }
 
     fun joinsOriginalOnReload(
@@ -153,7 +163,7 @@ internal object AndroidRuntimeTailscaleBridge {
     }
 
     /** Reads only a retained terminal callback on the original Entry, including after registry release. */
-    fun readHistory(binding: JSONObject, ledger: AndroidNativeAdmission): JSONObject {
+    fun readHistory(binding: JSONObject, ledger: AndroidNativeAdmission, acknowledge: Boolean = false): JSONObject {
         check(binding.keys().asSequence().toSet() == setOf("contractVersion", "processNonce", "nativeTicketId", "runId", "birthNonce", "scope"))
         check(binding.get("contractVersion") == CONTRACT && binding.get("processNonce") == ledger.processNonce)
         val ticketId = binding.get("nativeTicketId") as String
@@ -161,8 +171,18 @@ internal object AndroidRuntimeTailscaleBridge {
         val birthNonce = binding.get("birthNonce") as String
         val scope = decodeScope(binding.getJSONObject("scope"))
         val original = checkNotNull(ledger.terminalRuntimeWriterHistory(ticketId, runId, birthNonce, scope))
+        if (acknowledge) check(ledger.acknowledgeRuntimeWriter(ticketId, runId, birthNonce, scope))
         return JSONObject().put("original", receipt(ledger.processNonce, ticketId, runId, birthNonce, original.scope))
             .put("outcome", original.outcome.name)
+    }
+
+    fun acknowledgeAborted(binding: JSONObject, ledger: AndroidNativeAdmission): JSONObject {
+        check(binding.getString("processNonce") == ledger.processNonce)
+        val digest = binding.getString("candidateDigest")
+        check(hex64.matches(digest))
+        check(ledger.acknowledgeAbortedRuntimeWriters(binding.getString("nativeTicketId"), binding.getString("runId"),
+            binding.getString("birthNonce"), binding.getString("incarnation"), digest))
+        return JSONObject().put("acknowledged", true)
     }
 
     private fun receipt(processNonce: String, ticketId: String, runId: String, birthNonce: String, scope: RuntimeTailscaleWriterScope): JSONObject =

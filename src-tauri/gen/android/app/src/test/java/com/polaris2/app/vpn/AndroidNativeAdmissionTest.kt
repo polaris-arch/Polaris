@@ -83,6 +83,15 @@ class AndroidNativeAdmissionTest {
         assertFalse(ledger.retainRuntimeWriter(main, "birth", runtimeWriterScope(AndroidTailscaleStoreCustody.MAX_RUNS + 1)))
         assertEquals(AndroidNativeAdmission.RuntimeWriterOutcome.NoAcquisition,
             ledger.runtimeWriterHistory(main, "birth", runtimeWriterScope(1))?.outcome)
+        assertFalse(ledger.acknowledgeAbortedRuntimeWriters(main.id, main.logicalId, "other-birth",
+            original.incarnation, original.configDigest))
+        assertFalse(canRetain())
+        assertTrue(ledger.acknowledgeAbortedRuntimeWriters(main.id, main.logicalId, "birth",
+            original.incarnation, original.configDigest))
+        assertTrue(canRetain())
+        assertTrue(ledger.retainRuntimeWriter(main, "birth", runtimeWriterScope(AndroidTailscaleStoreCustody.MAX_RUNS + 1)))
+        assertEquals(AndroidNativeAdmission.RuntimeWriterOutcome.NoAcquisition,
+            ledger.runtimeWriterHistory(main, "birth", original)?.outcome)
         assertFalse(ledger.admitScopedBytes(sibling, AndroidNativeAdmission.MAX_SCOPED_BYTES))
     }
 
@@ -103,6 +112,9 @@ class AndroidNativeAdmissionTest {
         assertTrue(ledger.retainRuntimeWriter(ticket, "birth", first))
         assertTrue(ledger.retainRuntimeWriter(ticket, "birth", second))
         assertTrue(runCatching { read(original) }.isFailure)
+        assertTrue(runCatching { AndroidRuntimeTailscaleBridge.readHistory(original, ledger, acknowledge = true) }.isFailure)
+        assertFalse(ledger.acknowledgeAbortedRuntimeWriters(ticket.id, ticket.logicalId, "birth",
+            first.incarnation, first.configDigest))
         assertTrue(ledger.unknown(ticket))
         assertTrue(ledger.settleRuntimeWriter(ticket, "birth", first, true))
         assertTrue(ledger.settleRuntimeWriter(ticket, "birth", second, false))
@@ -114,6 +126,11 @@ class AndroidNativeAdmissionTest {
         assertEquals("9223372036854775808", scope.getString("resourceSequence"))
         assertEquals("18446744073709551615", scope.getString("generation"))
         assertEquals("NoAcquisition", read(binding(second)).getString("outcome"))
+        assertEquals(false, ledger.runtimeWriterHistory(ticket, "birth", first)?.acknowledged)
+        assertEquals("ClosedConfirmed", AndroidRuntimeTailscaleBridge.readHistory(original, ledger, acknowledge = true)
+            .getString("outcome"))
+        assertEquals(true, ledger.runtimeWriterHistory(ticket, "birth", first)?.acknowledged)
+        assertEquals("ClosedConfirmed", read(original).getString("outcome"))
 
         for (field in listOf("processNonce", "nativeTicketId", "runId", "birthNonce")) {
             assertTrue(runCatching { read(binding(first).put(field, "wrong")) }.isFailure)

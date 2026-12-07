@@ -32,6 +32,7 @@ internal class MainKernelAttempt<Server>(
     @Volatile var runtimeAdmission: RuntimeProtocolAdmission? = null
     @Volatile var associatedWifi: AssociatedWifi? = null
     @Volatile private var runtimeTailscaleServer: Server? = null
+    @Volatile var runtimeTailscaleQuarantined = false
 
     fun registerRuntimeTailscale(server: Server, install: () -> Boolean): Boolean {
         check(Thread.holdsLock(operationLock) && !revoked && prepared.getNow(null) === server)

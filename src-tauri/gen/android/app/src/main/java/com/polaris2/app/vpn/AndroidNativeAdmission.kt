@@ -78,6 +78,7 @@ internal class AndroidNativeAdmission(
         val scope: RuntimeTailscaleWriterScope,
         val statePaths: RuntimeTailscaleStatePaths,
         val outcome: RuntimeWriterOutcome,
+        val acknowledged: Boolean = false,
     )
     data class Ticket(val id: String, val kind: Kind, val logicalId: String)
     data class Entry(val ticket: Ticket, val state: State,
@@ -319,6 +320,40 @@ internal class AndroidNativeAdmission(
         runtimeWriterHistoryLocked(ticket, birthNonce, scope)?.takeIf { it.outcome != RuntimeWriterOutcome.Held }
     }
 
+    internal fun acknowledgeRuntimeWriter(
+        ticketId: String, runId: String, birthNonce: String, scope: RuntimeTailscaleWriterScope,
+    ): Boolean = synchronized(lock) {
+        val ticket = entries[ticketId]?.ticket?.takeIf { it.logicalId == runId } ?: return@synchronized false
+        val entry = runtimeMainEntryLocked(ticket, birthNonce) ?: return@synchronized false
+        val original = entry.runtimeWriters[scope.runNonce] ?: return@synchronized false
+        if (original.scope != scope || original.outcome != RuntimeWriterOutcome.ClosedConfirmed) return@synchronized false
+        if (!original.acknowledged) {
+            entries[ticketId] = entry.copy(
+                runtimeWriters = entry.runtimeWriters + (scope.runNonce to original.copy(acknowledged = true)),
+            )
+            revision++
+        }
+        true
+    }
+
+    /** An authenticated ABORTED_UNAPPLIED receipt covers all releases for this candidate. */
+    internal fun acknowledgeAbortedRuntimeWriters(
+        ticketId: String, runId: String, birthNonce: String, incarnation: String, digest: String,
+    ): Boolean = synchronized(lock) {
+        val ticket = entries[ticketId]?.ticket?.takeIf { it.logicalId == runId } ?: return@synchronized false
+        val entry = runtimeMainEntryLocked(ticket, birthNonce) ?: return@synchronized false
+        val settled = entry.runtimeWriters.values.filter {
+            !it.acknowledged && it.scope.incarnation == incarnation && it.scope.configDigest == digest
+        }
+        if (settled.any { it.outcome == RuntimeWriterOutcome.Held }) return@synchronized false
+        if (settled.isNotEmpty()) {
+            entries[ticketId] = entry.copy(runtimeWriters = entry.runtimeWriters +
+                settled.associate { it.scope.runNonce to it.copy(acknowledged = true) })
+            revision++
+        }
+        true
+    }
+
     internal fun runtimeWriterHistory(ticket: Ticket, birthNonce: String): List<RuntimeWriterHistory> = synchronized(lock) {
         runtimeMainEntryLocked(ticket, birthNonce)?.runtimeWriters?.values.orEmpty().toList()
     }
@@ -327,13 +362,20 @@ internal class AndroidNativeAdmission(
         runtimeMainEntryLocked(ticket, birthNonce)?.runtimeWriters?.values?.any { it.outcome == RuntimeWriterOutcome.Held } == true
     }
 
+    internal fun runtimeWriterLimitReached(ticket: Ticket, birthNonce: String): Boolean = synchronized(lock) {
+        runtimeMainEntryLocked(ticket, birthNonce)?.let { !runtimeWriterSlotAvailable(it) } == true
+    }
+
     private fun runtimeMainEntryLocked(ticket: Ticket, birthNonce: String): Entry? =
         entries[ticket.id]?.takeIf { it.ticket === ticket && ticket.kind == Kind.Main && it.store?.birthNonce == birthNonce }
+
+    private fun runtimeWriterSlotAvailable(entry: Entry): Boolean =
+        entry.runtimeWriters.values.count { !it.acknowledged } < AndroidTailscaleStoreCustody.MAX_RUNS
 
     private fun runtimeWriterAdmissionLocked(ticket: Ticket, birthNonce: String, bytes: Int): Entry? =
         runtimeMainEntryLocked(ticket, birthNonce)?.takeIf {
             it.state == State.BirthEntered && fenceId == null && !capacityClosed && entries.values.none { row -> row.targetAction != null } &&
-                it.runtimeWriters.size < AndroidTailscaleStoreCustody.MAX_RUNS && bytes <= MAX_SCOPED_BYTES - scopedBytesLocked()
+                runtimeWriterSlotAvailable(it) && bytes <= MAX_SCOPED_BYTES - scopedBytesLocked()
         }
 
     /** Reserve the same worst-case wire size before the Core assigns a nonce, sequence or generation. */

@@ -136,6 +136,7 @@ impl AndroidRuleAssets {
         candidate: &UserConfig,
         active: &SingBoxConfig,
         endpoint_tag: &str,
+        replaces_drained_source: bool,
     ) -> Result<Option<AndroidHotTailnetSource>, String> {
         let ids = super::ProxyRuntime::endpoint_tag_to_id(candidate);
         let Some(server) = ids.get(endpoint_tag).and_then(|id| {
@@ -196,6 +197,17 @@ impl AndroidRuleAssets {
             return Err("invalid Android tailnet rule directory".into());
         }
         let path = tailnet_dir.join(format!("{tag}.json"));
+        if replaces_drained_source {
+            // The exact writer retired, and the live graph no longer references
+            // this file. A newly added writer must use the new saved policy.
+            match fs::symlink_metadata(&path) {
+                Ok(entry) if entry.is_file() => {
+                    fs::remove_file(&path).map_err(|error| error.to_string())?;
+                }
+                Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+                _ => return Err("invalid retired Android tailnet rule source".into()),
+            }
+        }
         let file = open
             .write(true)
             .create_new(true)

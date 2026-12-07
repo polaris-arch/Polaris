@@ -491,6 +491,7 @@
     "pendingHotRejected": "變更遭拒，已儲存的變更仍待套用",
     "pendingSavedApplyRejected": "變更已儲存。自動套用遭拒。",
     "pendingApplyPreparationFailed": "核心無法準備這次變更。",
+    "pendingAndroidTailscaleReconnect": "目前連線無法更新 Tailscale 節點，請重新連線後再試",
     "pendingTailnetRouteLimit": "已達 tailnet 路由上限。",
     "pendingHotUnconfirmed": "套用結果尚未確認，請勿視為成功。",
     "pendingGroupAdded": "尚未進入執行核心",

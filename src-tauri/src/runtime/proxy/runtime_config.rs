@@ -409,21 +409,7 @@ fn removed_tailscale_state_scopes(
     accepted: &SingBoxConfig,
     candidate: &SingBoxConfig,
 ) -> Vec<String> {
-    let kept = candidate.endpoints.as_deref().unwrap_or_default();
-    accepted
-        .endpoints
-        .as_deref()
-        .unwrap_or_default()
-        .iter()
-        .filter(|old| old.type_field == "tailscale")
-        .filter(|old| {
-            !kept.iter().any(|new| {
-                new.type_field == "tailscale"
-                    && new.tag == old.tag
-                    && new.state_directory == old.state_directory
-                    && new.taildrop_directory == old.taildrop_directory
-            })
-        })
+    new_tailscale_state_scopes(candidate, accepted)
         .filter_map(tailscale_node_id)
         .collect()
 }
@@ -497,6 +483,18 @@ fn tailscale_deferred(reason: BusyReason, ids: &[String]) -> RuntimeApplyResult 
 }
 
 const TAILSCALE_REASON_PATH: &str = "endpoints.tailscale.";
+const ANDROID_TAILSCALE_QUARANTINED: &str = "androidTailscaleAdmissionQuarantined";
+const ANDROID_TAILSCALE_WRITER_LIMIT: &str = "androidTailscaleWriterLimit";
+
+fn tailscale_requires_rebuild(code: &str) -> bool {
+    matches!(
+        code,
+        ANDROID_TAILSCALE_QUARANTINED
+            | ANDROID_TAILSCALE_WRITER_LIMIT
+            | "tailscaleRetirementUnknown"
+            | "tailscaleApplyUnconfirmed"
+    )
+}
 
 /// Keeps the unsettled-receipt poll count exact across every task exit.
 struct UnsettledPoll(Arc<ProxyRuntime>);
@@ -549,11 +547,14 @@ impl ProxyRuntime {
         let added: Vec<_> = new_tailscale_state_scopes(accepted, candidate).collect();
         let removed = removed_tailscale_state_scopes(accepted, candidate);
         #[cfg(target_os = "android")]
-        if !removed.is_empty() {
+        if !removed.is_empty()
+            && !android_writer.is_some_and(|writer| writer.retiring.len() == removed.len())
+        {
             return Err(TailscaleAdmission::Restart(RESTART));
         }
         #[cfg(target_os = "android")]
-        let Some(android_writer) = android_writer else {
+        let Some(android_writer) = android_writer
+        else {
             return Ok(None);
         };
         if added.is_empty() && removed.is_empty() {
@@ -625,11 +626,10 @@ impl ProxyRuntime {
         #[cfg(target_os = "android")]
         let token = android_writer.token.clone();
         #[cfg(target_os = "android")]
-        if !self
-            .android_main_token
-            .lock()
-            .is_ok_and(|slot| slot.as_ref().is_some_and(|owner| android_writer.owns(owner)))
-            || self.gate.try_idle_generation() != Some(generation)
+        if !self.android_main_token.lock().is_ok_and(|slot| {
+            slot.as_ref()
+                .is_some_and(|owner| android_writer.owns(owner))
+        }) || self.gate.try_idle_generation() != Some(generation)
         {
             return Err(TailscaleAdmission::Decline(Box::new(
                 tailscale_claim_unknown(),
@@ -788,6 +788,23 @@ impl ProxyRuntime {
         if let Some(guard) = claim.and_then(|claim| claim.lock().ok()) {
             self.mesh.observe_tailscale_runtime_drain(&guard, drain);
         }
+    }
+
+    #[cfg(target_os = "android")]
+    async fn acknowledge_android_tailscale_retirement(
+        &self,
+        writers: &[Arc<super::android_bridge::tailscale_store::RuntimeMainWriter>],
+        retirement: &str,
+    ) -> bool {
+        if retirement != "DRAINED" {
+            return true;
+        }
+        for writer in writers {
+            if writer.acknowledge_retirement().await.is_err() {
+                return false;
+            }
+        }
+        true
     }
 
     /// Replay the exact saved edit once its nodes are ready, or at the wait
@@ -1756,7 +1773,8 @@ struct AndroidRuntimeWriterAdmission {
     token: crate::runtime::tailscale_login_core::MainBirthToken,
     target: super::android_bridge::AndroidExactTarget,
     original: super::android_bridge::tailscale_store::AndroidStoreCustody,
-    endpoint: polaris_config_engine::singbox::Endpoint,
+    endpoint: Option<polaris_config_engine::singbox::Endpoint>,
+    retiring: Vec<Arc<super::android_bridge::tailscale_store::RuntimeMainWriter>>,
     staged_source: Option<Arc<super::android_rule_assets::AndroidHotTailnetSource>>,
 }
 
@@ -2913,6 +2931,16 @@ impl ProxyRuntime {
             RuntimeApplyRejectionFeedback::None,
         ))
         .await;
+        if result.restart_confirmation.is_some()
+            && result
+                .reasons
+                .iter()
+                .any(|reason| tailscale_requires_rebuild(reason.code))
+        {
+            drop(_serial);
+            return Some(Box::pin(self.apply_required_restart(result)).await);
+        }
+        self.schedule_tailscale_replay(&result, owner);
         let current_owner =
             current() && self.selector_operation_is_current(owner.generation, owner.intent);
         if current_owner
@@ -3031,7 +3059,12 @@ impl ProxyRuntime {
                         result.status,
                         started_at.elapsed().as_millis()
                     );
-                    if result.status == "deferred" {
+                    let rebuild = result
+                        .reasons
+                        .iter()
+                        .find(|reason| tailscale_requires_rebuild(reason.code));
+                    if result.status == "deferred" || (result.restart_required && rebuild.is_some())
+                    {
                         if let Some(blocker) = self.hot_config_edit_blocker(&edit.previous, owner) {
                             return Ok(not_committed(blocker));
                         }
@@ -3046,8 +3079,25 @@ impl ProxyRuntime {
                         else {
                             return Ok(not_committed(HotConfigEditOutcome::Retryable));
                         };
-                        // The deferred worker reads the saved config. Start it
-                        // only after this edit owns a durable revision.
+                        if let Some(reason) = rebuild {
+                            let result = self.restart_choice_at_revision(
+                                &edit.candidate,
+                                reason.code,
+                                vec![reason.path.clone()],
+                                owner.generation,
+                                owner.intent,
+                                Some(revision),
+                            );
+                            drop(_serial);
+                            return Ok(HotConfigEditOutcome::Saved {
+                                runtime_apply: Some(Box::new(
+                                    Box::pin(self.apply_required_restart(result)).await,
+                                )),
+                                revision,
+                                saved_offline: false,
+                            });
+                        }
+                        // The deferred worker reads the exact saved revision.
                         let mut result = *result;
                         result.runtime_generation = Some(owner.generation);
                         result.selection_intent_generation = Some(owner.intent);
@@ -3142,6 +3192,21 @@ impl ProxyRuntime {
             result.status
         );
         let owner = StagedSaveOwner { revision, ..owner };
+        if result.restart_confirmation.is_some()
+            && result
+                .reasons
+                .iter()
+                .any(|reason| tailscale_requires_rebuild(reason.code))
+        {
+            drop(_serial);
+            return Ok(HotConfigEditOutcome::Saved {
+                runtime_apply: Some(Box::new(
+                    Box::pin(self.apply_required_restart(result)).await,
+                )),
+                revision,
+                saved_offline: false,
+            });
+        }
         // Execution can return an unconfirmed result after admitting Apply.
         // Carry its exact same-Core recovery independently of a later intent.
         let owner_current = owner.is_current(self);
@@ -3494,45 +3559,75 @@ impl ProxyRuntime {
     #[cfg(target_os = "android")]
     async fn prepare_android_runtime_writer(
         &self,
-        endpoint: &polaris_config_engine::singbox::Endpoint,
-    ) -> Option<AndroidRuntimeWriterAdmission> {
-        use super::android_bridge::tailscale_store;
-        let (birth, target, original) = {
-            let custody = self.android_main_token.lock().ok()?;
+        endpoint: Option<&polaris_config_engine::singbox::Endpoint>,
+        removed: &[&polaris_config_engine::singbox::Endpoint],
+        capabilities: &daemon::RuntimeCapabilities,
+    ) -> Result<Option<AndroidRuntimeWriterAdmission>, &'static str> {
+        use super::android_bridge::tailscale_store::{self, RuntimeMainAdmission};
+        if !removed.is_empty()
+            && !capabilities
+                .tailscale_hot_features
+                .iter()
+                .any(|feature| feature == "ts-android-delete-runtime-v1")
+        {
+            return Ok(None);
+        }
+        let owner = self.android_main_token.lock().ok().and_then(|custody| {
             let owner = custody.as_ref().filter(|owner| {
                 owner.start_confirmed
                     && !owner.stop_only
                     && !owner.historic_unknown
                     && owner.stop_inflight.is_none()
             })?;
-            (
+            let history = owner.runtime_tailscale.as_ref();
+            let mut retiring = Vec::with_capacity(removed.len());
+            for old in removed {
+                let incarnation = &capabilities.active.as_ref()?.incarnation;
+                let writer = history?
+                    .writers
+                    .iter()
+                    .rev()
+                    .find(|writer| writer.matches(incarnation, old))?;
+                retiring.push(Arc::clone(writer));
+            }
+            Some((
                 owner.birth.clone(),
                 owner.exact_target.clone()?,
-                owner
-                    .runtime_tailscale
-                    .as_ref()
-                    .map(|history| history.original.clone()),
-            )
+                history.map(|history| history.original.clone()),
+                retiring,
+            ))
+        });
+        let Some((birth, target, original, retiring)) = owner else {
+            return Ok(None);
         };
         let original = match original {
             Some(original) => original,
-            None => tailscale_store::observe_main(Some(&target)).await.ok()?,
+            None => match tailscale_store::observe_main(Some(&target)).await {
+                Ok(original) => original,
+                Err(_) => return Ok(None),
+            },
         };
-        tailscale_store::check_runtime_main_admission(&target, &original)
-            .await
-            .ok()?;
+        match tailscale_store::check_runtime_main_admission(&target, &original).await {
+            Ok(RuntimeMainAdmission::Quarantined) => return Err(ANDROID_TAILSCALE_QUARANTINED),
+            Ok(RuntimeMainAdmission::WriterLimitReached) if endpoint.is_some() => {
+                return Err(ANDROID_TAILSCALE_WRITER_LIMIT);
+            }
+            Ok(_) => {}
+            Err(_) => return Ok(None),
+        }
         let token = birth
             .main_token
             .clone()
             .unwrap_or_else(|| self.mesh.mint_tailscale_main_birth());
-        Some(AndroidRuntimeWriterAdmission {
+        Ok(Some(AndroidRuntimeWriterAdmission {
             birth,
             token,
             target,
             original,
-            endpoint: endpoint.clone(),
+            endpoint: endpoint.cloned(),
+            retiring,
             staged_source: None,
-        })
+        }))
     }
 
     #[cfg(target_os = "android")]
@@ -3545,6 +3640,10 @@ impl ProxyRuntime {
         let Some(admission) = pending.android_runtime_writer.as_ref() else {
             return Ok(());
         };
+        let Some(endpoint) = admission.endpoint.as_ref() else {
+            self.settle_tailscale_claim(pending, Settle::Committed);
+            return Ok(());
+        };
         let unknown = "ANDROID_TAILSCALE_WRITER_UNCONFIRMED";
         let active = pending.committed_identity(operation).ok_or(unknown)?;
         let writer = tailscale_store::observe_runtime_main(
@@ -3554,7 +3653,7 @@ impl ProxyRuntime {
         )
         .await
         .map_err(|_| unknown)?;
-        if pending.plan.no_op || !writer.matches(&active.incarnation, &admission.endpoint) {
+        if pending.plan.no_op || !writer.matches(&active.incarnation, endpoint) {
             return Err(unknown);
         }
         // Settlement holds switch_serial and cannot wait on another Tailscale
@@ -3603,7 +3702,9 @@ impl ProxyRuntime {
         let intent = self.selector_reconcile.intent_generation();
         let saved_revision = saved_owner.map(|owner| owner.revision);
         let restart_choice = |candidate: &Value, code, paths, generation, intent| {
-            if offer_confirmation {
+            if offer_confirmation
+                || (!prospective && saved_revision.is_some() && tailscale_requires_rebuild(code))
+            {
                 self.restart_choice_at_revision(
                     candidate,
                     code,
@@ -4005,77 +4106,53 @@ impl ProxyRuntime {
             }
         };
         let previous_ms = t_previous.elapsed().as_millis();
+        // An authenticated Core Plan alone cannot update the original Android custody.
         #[cfg(target_os = "android")]
-        let mut regenerate = false;
-        // A new writer must join the original Core's stop and login custody.
-        // An authenticated Core Plan alone cannot update the App registry.
-        #[cfg(target_os = "android")]
-        let mut android_runtime_writer = None;
-        #[cfg(target_os = "android")]
-        {
-            let mut new_scopes = new_tailscale_state_scopes(&baseline.generated, &outcome.config);
-            if let Some(endpoint) = new_scopes.next() {
-                if self.helper.platform() == Platform::Android && new_scopes.next().is_none() {
-                    android_runtime_writer = self.prepare_android_runtime_writer(endpoint).await;
-                    if let Some(writer) = &mut android_runtime_writer {
-                        let staged = {
-                            let _publication = self.gate.lock_generation_publication();
-                            if self.gate.is_busy()
-                                || !self.selector_operation_is_current(generation, intent)
-                                || !self.runtime_config_baseline.read().is_ok_and(|live| {
-                                    live.as_ref().is_some_and(|live| {
-                                        live.generation == generation
-                                            && live.committed_transaction
-                                                == baseline.committed_transaction
-                                    })
-                                })
-                            {
-                                return decline(RuntimeApplyResult::status("conflict"));
-                            }
-                            // This new Plan supersedes a previous unsubmitted
-                            // Android writer choice before acquiring its path.
-                            let replaced = {
-                                let Ok(mut state) = self.runtime_config_apply.lock() else {
-                                    return decline(RuntimeApplyResult::status("unconfirmed"));
-                                };
-                                state.impact.take_if(|choice| {
-                                    choice.pending.generation == generation
-                                        && choice
-                                            .pending
-                                            .android_runtime_writer
-                                            .as_ref()
-                                            .is_some_and(|writer| writer.staged_source.is_some())
-                                })
-                            };
-                            drop(replaced);
-                            super::android_rule_assets::AndroidRuleAssets::stage_hot_tailnet_source(
-                                self.config.dir(),
-                                &writer.target.run_id,
-                                &deps,
-                                &typed,
-                                &baseline.generated,
-                                &writer.endpoint.tag,
-                            )
-                        };
-                        match staged {
-                            Ok(staged) => {
-                                regenerate = staged.is_some();
-                                writer.staged_source = staged.map(Arc::new);
-                            }
-                            Err(error) => {
-                                log::warn!("could not stage Android tailnet source: {error}");
-                                return decline(restart_choice(
-                                    &candidate,
-                                    "structuralChange",
-                                    vec!["route.tailnet_source".into()],
-                                    generation,
-                                    intent,
-                                ));
-                            }
-                        }
-                    }
-                }
+        let mut android_runtime_writer = {
+            let mut additions = new_tailscale_state_scopes(&baseline.generated, &outcome.config);
+            let added = additions.next();
+            let removed: Vec<_> =
+                new_tailscale_state_scopes(&outcome.config, &baseline.generated).collect();
+            if self.helper.platform() == Platform::Android
+                && (added.is_some() || !removed.is_empty())
+                && additions.next().is_none()
+            {
+                self.prepare_android_runtime_writer(added, &removed, &capabilities)
+                    .await
+                    .map_err(|code| {
+                        Box::new(restart_choice(
+                            &candidate,
+                            code,
+                            vec!["endpoints.tailscale".into()],
+                            generation,
+                            intent,
+                        ))
+                    })?
+            } else {
+                None
             }
+        };
+        #[cfg(target_os = "android")]
+        if android_runtime_writer
+            .as_ref()
+            .is_some_and(|writer| writer.endpoint.is_some())
+        {
+            // This new Plan supersedes a previous unsubmitted
+            // Android writer choice before acquiring its path.
+            let replaced = {
+                let Ok(mut state) = self.runtime_config_apply.lock() else {
+                    return decline(RuntimeApplyResult::status("unconfirmed"));
+                };
+                state.impact.take_if(|choice| {
+                    choice.pending.generation == generation
+                        && choice
+                            .pending
+                            .android_runtime_writer
+                            .as_ref()
+                            .is_some_and(|writer| writer.staged_source.is_some())
+                })
+            };
+            drop(replaced);
         }
         // All connected writers reserve before Plan. Early returns drop an
         // unarmed reservation; only the original receipt can settle an Apply.
@@ -4111,6 +4188,58 @@ impl ProxyRuntime {
                 generation,
                 intent,
             ));
+        }
+        #[cfg(target_os = "android")]
+        let mut regenerate = false;
+        #[cfg(target_os = "android")]
+        if let Some(writer) = &mut android_runtime_writer {
+            if let Some(endpoint) = writer.endpoint.as_ref() {
+                let replaces_drained_source = tailscale_node_id(endpoint).is_some_and(|id| {
+                    tailscale_claim
+                        .as_ref()
+                        .and_then(|guard| guard.lock().ok())
+                        .is_some_and(|guard| guard.reuses_drained_writer(&id))
+                });
+                let staged = {
+                    let _publication = self.gate.lock_generation_publication();
+                    if self.gate.is_busy()
+                        || !self.selector_operation_is_current(generation, intent)
+                        || !self.runtime_config_baseline.read().is_ok_and(|live| {
+                            live.as_ref().is_some_and(|live| {
+                                live.generation == generation
+                                    && live.committed_transaction == baseline.committed_transaction
+                            })
+                        })
+                    {
+                        return decline(RuntimeApplyResult::status("conflict"));
+                    }
+                    super::android_rule_assets::AndroidRuleAssets::stage_hot_tailnet_source(
+                        self.config.dir(),
+                        &writer.target.run_id,
+                        &deps,
+                        &typed,
+                        &baseline.generated,
+                        &endpoint.tag,
+                        replaces_drained_source,
+                    )
+                };
+                match staged {
+                    Ok(staged) => {
+                        regenerate = staged.is_some();
+                        writer.staged_source = staged.map(Arc::new);
+                    }
+                    Err(error) => {
+                        log::warn!("could not stage Android tailnet source: {error}");
+                        return decline(restart_choice(
+                            &candidate,
+                            "structuralChange",
+                            vec!["route.tailnet_source".into()],
+                            generation,
+                            intent,
+                        ));
+                    }
+                }
+            }
         }
         #[cfg(target_os = "android")]
         let outcome = if regenerate { generate()? } else { outcome };
@@ -5693,6 +5822,48 @@ impl ProxyRuntime {
                 #[cfg(any(target_os = "android", target_os = "ios"))]
                 self.schedule_mobile_tailnet_routes(pending.generation);
                 let mut result = RuntimeApplyResult::status("rejected");
+                #[cfg(target_os = "android")]
+                if let Some(admission) = pending.android_runtime_writer.as_ref() {
+                    use super::android_bridge::tailscale_store;
+                    if operation.state == daemon::RuntimeOperationState::AbortedUnapplied as i32
+                        && admission.endpoint.is_some()
+                    {
+                        if let Some(before) = operation.before.as_ref() {
+                            if tailscale_store::acknowledge_aborted_runtime_main(
+                                &admission.original,
+                                &before.incarnation,
+                                &pending.plan.candidate_digest,
+                            )
+                            .await
+                            .is_err()
+                            {
+                                log::warn!("Android Tailscale abort acknowledgement unavailable");
+                            }
+                        }
+                    }
+                    if tailscale_store::check_runtime_main_admission(
+                        &admission.target,
+                        &admission.original,
+                    )
+                    .await
+                        == Ok(tailscale_store::RuntimeMainAdmission::Quarantined)
+                    {
+                        if pending.saved_revision.is_some() {
+                            return self.restart_choice_at_revision(
+                                &pending.candidate,
+                                ANDROID_TAILSCALE_QUARANTINED,
+                                vec!["endpoints.tailscale".into()],
+                                pending.generation,
+                                pending.intent,
+                                pending.saved_revision,
+                            );
+                        }
+                        result.reasons.push(RuntimeApplyReason {
+                            code: ANDROID_TAILSCALE_QUARANTINED,
+                            path: "endpoints.tailscale".into(),
+                        });
+                    }
+                }
                 if operation.state == daemon::RuntimeOperationState::RejectedUnapplied as i32
                     && operation
                         .errors
@@ -5750,10 +5921,21 @@ impl ProxyRuntime {
         // decides next; its removals start retiring now.
         #[cfg(not(target_os = "android"))]
         self.settle_tailscale_claim(pending, Settle::Committed);
-        self.observe_tailscale_retirement(
-            pending.tailscale_claim.as_ref(),
-            &operation.retirement_state,
-        );
+        let retirement = operation.retirement_state.as_str();
+        #[cfg(target_os = "android")]
+        let retirement = if let Some(admission) = pending.android_runtime_writer.as_ref() {
+            if self
+                .acknowledge_android_tailscale_retirement(&admission.retiring, retirement)
+                .await
+            {
+                retirement
+            } else {
+                "UNKNOWN"
+            }
+        } else {
+            retirement
+        };
+        self.observe_tailscale_retirement(pending.tailscale_claim.as_ref(), retirement);
         if pending.api_handoff.as_ref().is_some_and(|h| !h.confirmed()) {
             return RuntimeApplyResult::status("unconfirmed");
         }
@@ -6253,6 +6435,12 @@ impl ProxyRuntime {
         let candidate = pending.candidate.clone();
         let scope = pending.deletion_scope.clone();
         let tailscale_claim = pending.tailscale_claim.clone();
+        #[cfg(target_os = "android")]
+        let retiring = pending
+            .android_runtime_writer
+            .as_ref()
+            .map(|writer| writer.retiring.clone())
+            .unwrap_or_default();
         // An empty deletion scope does not end native listener observation.
         // PENDING can acquire the first fixed UNKNOWN proof after K/D settle.
         tokio::spawn(async move {
@@ -6360,6 +6548,13 @@ impl ProxyRuntime {
                             return;
                         };
                         retirement = observed.retirement_state.unwrap_or_default();
+                        #[cfg(target_os = "android")]
+                        if !me
+                            .acknowledge_android_tailscale_retirement(&retiring, &retirement)
+                            .await
+                        {
+                            retirement = "UNKNOWN".into();
+                        }
                         me.observe_tailscale_retirement(tailscale_claim.as_ref(), &retirement);
                         me.push_pending_changes();
                     }

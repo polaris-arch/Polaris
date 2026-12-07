@@ -3,6 +3,7 @@ import {
   backupErrorText,
   configSaveErrorText,
   helperActionErrorText,
+  runtimeApplyRejectionReasonKey,
   serverSwitchErrorText,
 } from './action-error-text';
 
@@ -61,4 +62,13 @@ describe('safe DNS dependency error feedback', () => {
 
 it('explains duplicate identity recovery without exposing backend diagnostics', () => {
   expect(serverSwitchErrorText('serverIdentityAmbiguous', key => key)).toBe('identityRepair.ambiguous');
+});
+
+it('uses the Android Tailscale explanation only for a confirmed admission failure', () => {
+  const code = 'androidTailscaleAdmissionQuarantined';
+  expect(runtimeApplyRejectionReasonKey([{ code, path: 'endpoints.tailscale' }]))
+    .toBe('home.pendingAndroidTailscaleReconnect');
+  expect(runtimeApplyRejectionReasonKey([{ code, path: 'route' }])).toBeUndefined();
+  expect(runtimeApplyRejectionReasonKey([{ code: 'RESTART_REQUIRED', path: 'endpoints.tailscale' }]))
+    .toBeUndefined();
 });

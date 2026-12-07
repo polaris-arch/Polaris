@@ -355,6 +355,8 @@ class PolarisVpnPlugin(private val activity: Activity) : Plugin(activity) {
                         AndroidRuntimeTailscaleBridge.checkAdmission(attempt, ledger)
                     }
                     "readRuntimeMainHistory" -> AndroidRuntimeTailscaleBridge.readHistory(originalNativeBinding(), ledger)
+                    "acknowledgeRuntimeMainHistory" -> AndroidRuntimeTailscaleBridge.readHistory(originalNativeBinding(), ledger, acknowledge = true)
+                    "acknowledgeAbortedRuntimeMain" -> AndroidRuntimeTailscaleBridge.acknowledgeAborted(originalNativeBinding(), ledger)
                     "readMain", "readLogin" -> checkNotNull(ledger.readTailscaleOwner(originalNativeBinding())).also {
                         check(it.getString("producerKind") == if (args.operation == "readMain") "Main" else "Login")
                     }

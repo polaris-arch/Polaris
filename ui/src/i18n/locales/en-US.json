@@ -491,6 +491,7 @@
     "pendingHotRejected": "The change was rejected. Saved changes remain pending",
     "pendingSavedApplyRejected": "Changes were saved. Automatic apply was rejected.",
     "pendingApplyPreparationFailed": "The core could not prepare the changes.",
+    "pendingAndroidTailscaleReconnect": "Reconnect to update Tailscale nodes",
     "pendingTailnetRouteLimit": "The tailnet routing limit was reached.",
     "pendingHotUnconfirmed": "The apply outcome is unconfirmed. Do not assume it succeeded.",
     "pendingGroupAdded": "Not yet in the running core",

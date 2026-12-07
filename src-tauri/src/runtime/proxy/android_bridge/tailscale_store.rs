@@ -101,6 +101,15 @@ impl RuntimeMainWriter {
             .then_some(())
             .ok_or_else(|| UNKNOWN.into())
     }
+
+    #[cfg(target_os = "android")]
+    pub(in crate::runtime::proxy) async fn acknowledge_retirement(&self) -> Result<(), String> {
+        self.require_closed().await?;
+        let mut request = args("acknowledgeRuntimeMainHistory");
+        request.binding = Some(serde_json::to_string(self).map_err(|_| UNKNOWN)?);
+        call(request).await?;
+        Ok(())
+    }
 }
 
 #[cfg(any(target_os = "android", test))]
@@ -905,10 +914,18 @@ pub(crate) async fn observe_main(
 }
 
 #[cfg(target_os = "android")]
+#[derive(PartialEq, Eq)]
+pub(in crate::runtime::proxy) enum RuntimeMainAdmission {
+    Available,
+    Quarantined,
+    WriterLimitReached,
+}
+
+#[cfg(target_os = "android")]
 pub(in crate::runtime::proxy) async fn check_runtime_main_admission(
     target: &super::AndroidExactTarget,
     original: &AndroidStoreCustody,
-) -> Result<(), String> {
+) -> Result<RuntimeMainAdmission, String> {
     #[derive(serde::Deserialize)]
     #[serde(rename_all = "camelCase", deny_unknown_fields)]
     struct Admission {
@@ -917,6 +934,8 @@ pub(in crate::runtime::proxy) async fn check_runtime_main_admission(
         native_ticket_id: String,
         run_id: String,
         birth_nonce: String,
+        quarantined: bool,
+        writer_limit_reached: bool,
     }
     if !target.is_valid() {
         return Err(UNKNOWN.into());
@@ -934,8 +953,37 @@ pub(in crate::runtime::proxy) async fn check_runtime_main_admission(
         && admission.native_ticket_id == original.original.native_ticket_id
         && admission.run_id == target.run_id
         && admission.birth_nonce == target.birth_nonce)
-        .then_some(())
+        .then_some(if admission.quarantined {
+            RuntimeMainAdmission::Quarantined
+        } else if admission.writer_limit_reached {
+            RuntimeMainAdmission::WriterLimitReached
+        } else {
+            RuntimeMainAdmission::Available
+        })
         .ok_or_else(|| UNKNOWN.into())
+}
+
+#[cfg(target_os = "android")]
+pub(in crate::runtime::proxy) async fn acknowledge_aborted_runtime_main(
+    original: &AndroidStoreCustody,
+    incarnation: &str,
+    candidate_digest: &str,
+) -> Result<(), String> {
+    let original = original.original();
+    let mut request = args("acknowledgeAbortedRuntimeMain");
+    request.binding = Some(
+        serde_json::json!({
+            "processNonce": original.process_nonce,
+            "nativeTicketId": original.native_ticket_id,
+            "runId": original.logical_instance_id,
+            "birthNonce": original.main_birth_nonce,
+            "incarnation": incarnation,
+            "candidateDigest": candidate_digest,
+        })
+        .to_string(),
+    );
+    call(request).await?;
+    Ok(())
 }
 
 #[cfg(target_os = "android")]

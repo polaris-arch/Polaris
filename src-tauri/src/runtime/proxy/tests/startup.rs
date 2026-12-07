@@ -3948,6 +3948,7 @@ fn first_android_hot_tailnet_add_uses_a_local_source_in_the_running_generation()
         &candidate,
         &initial,
         endpoint_tag,
+        false,
     )
     .unwrap()
     .unwrap();
@@ -3983,7 +3984,8 @@ fn first_android_hot_tailnet_add_uses_a_local_source_in_the_running_generation()
         &deps,
         &candidate,
         &initial,
-        endpoint_tag
+        endpoint_tag,
+        false,
     )
     .is_err());
     stage.submitted();
@@ -4000,7 +4002,8 @@ fn first_android_hot_tailnet_add_uses_a_local_source_in_the_running_generation()
         &deps,
         &candidate,
         &initial,
-        endpoint_tag
+        endpoint_tag,
+        false,
     )
     .is_err());
     assert!(AndroidRuleAssets::stage_hot_tailnet_source(
@@ -4009,7 +4012,8 @@ fn first_android_hot_tailnet_add_uses_a_local_source_in_the_running_generation()
         &deps,
         &candidate,
         &ready,
-        endpoint_tag
+        endpoint_tag,
+        false,
     )
     .unwrap()
     .is_none());
@@ -4017,14 +4021,13 @@ fn first_android_hot_tailnet_add_uses_a_local_source_in_the_running_generation()
 
     #[cfg(unix)]
     {
-        std::fs::remove_file(&source).unwrap();
         let mut changed = candidate.clone();
         changed.servers[0]
             .tailscale_settings
             .as_mut()
             .unwrap()
             .routes = vec!["192.0.2.0/24".into()];
-        let prepare = |config: &UserConfig| {
+        let prepare = |config: &UserConfig, replaces_drained_source| {
             AndroidRuleAssets::stage_hot_tailnet_source(
                 &dir,
                 run_id,
@@ -4032,11 +4035,12 @@ fn first_android_hot_tailnet_add_uses_a_local_source_in_the_running_generation()
                 config,
                 &initial,
                 endpoint_tag,
+                replaces_drained_source,
             )
             .unwrap()
             .unwrap()
         };
-        let declined = prepare(&changed);
+        let declined = prepare(&changed, true);
         assert!(std::fs::read_to_string(&source)
             .unwrap()
             .contains("192.0.2.0/24"));
@@ -4046,7 +4050,7 @@ fn first_android_hot_tailnet_add_uses_a_local_source_in_the_running_generation()
             .as_mut()
             .unwrap()
             .routes = vec!["198.51.100.0/24".into()];
-        let aborted = prepare(&changed);
+        let aborted = prepare(&changed, true);
         assert!(std::fs::read_to_string(&source)
             .unwrap()
             .contains("198.51.100.0/24"));
@@ -4054,7 +4058,7 @@ fn first_android_hot_tailnet_add_uses_a_local_source_in_the_running_generation()
         aborted.remove_unapplied();
         assert!(!source.exists());
 
-        let replaced = prepare(&changed);
+        let replaced = prepare(&changed, false);
         std::fs::remove_file(&source).unwrap();
         std::fs::write(&source, learned).unwrap();
         drop(replaced);

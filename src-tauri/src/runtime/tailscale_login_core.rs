@@ -2009,6 +2009,24 @@ impl RuntimeClaimGuard {
         &self.txn
     }
 
+    #[cfg(target_os = "android")]
+    pub(crate) fn reuses_drained_writer(&self, id: &str) -> bool {
+        self.shared.main.lock().is_ok_and(|main| {
+            main.as_ref()
+                .filter(|claim| claim.token.same(&self.token))
+                .and_then(|claim| claim.entries.get(id))
+                .is_some_and(|entry| {
+                    matches!(
+                        &entry.state,
+                        ClaimState::Reserved { txn, prior: Some(prior), .. }
+                            if txn == &self.txn && matches!(prior.state, ClaimState::Retiring {
+                                drain: Drain::Drained, ..
+                            })
+                    )
+                })
+        })
+    }
+
     #[cfg(target_os = "ios")]
     pub(crate) fn adds_writers(&self) -> bool {
         !self.added.is_empty()

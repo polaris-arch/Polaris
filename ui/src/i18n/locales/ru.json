@@ -513,6 +513,7 @@
     "pendingHotRejected": "Изменение отклонено. Сохранённые изменения ожидают применения",
     "pendingSavedApplyRejected": "Изменения сохранены. Автоматическое применение отклонено.",
     "pendingApplyPreparationFailed": "Ядру не удалось подготовить изменения.",
+    "pendingAndroidTailscaleReconnect": "Переподключитесь, чтобы обновить узлы Tailscale",
     "pendingTailnetRouteLimit": "Достигнут предел маршрутизации tailnet.",
     "pendingHotUnconfirmed": "Результат применения не подтверждён. Не считайте его успешным.",
     "pendingGroupAdded": "Ещё не в работающем ядре",

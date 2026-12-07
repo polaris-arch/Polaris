@@ -513,6 +513,7 @@
     "pendingHotRejected": "تغییر رد شد. تغییرات ذخیره‌شده هنوز در انتظار اعمال هستند",
     "pendingSavedApplyRejected": "تغییرات ذخیره شدند. اعمال خودکار رد شد.",
     "pendingApplyPreparationFailed": "هسته نتوانست تغییرات را آماده کند.",
+    "pendingAndroidTailscaleReconnect": "برای به‌روزرسانی گره‌های Tailscale دوباره وصل شوید",
     "pendingTailnetRouteLimit": "سقف مسیریابی tailnet پر شده است.",
     "pendingHotUnconfirmed": "نتیجه اعمال تأیید نشده است. آن را موفق فرض نکنید.",
     "pendingGroupAdded": "هنوز در هستهٔ در حال اجرا نیست",
