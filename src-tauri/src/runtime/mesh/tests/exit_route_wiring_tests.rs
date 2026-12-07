@@ -64,7 +64,7 @@ async fn disabled_exit_route_op_is_honest_noop() {
         "禁用 op 绝不报 route 成功（否则假装 OS 路由已装）"
     );
     assert!(
-        op.find_tailnet_iface("polaris-ts", None, &|| false)
+        op.find_tailnet_iface("polaris-ts", None, false, &|| false)
             .await
             .is_none(),
         "禁用 op 反查内核接口恒 None"
@@ -212,7 +212,7 @@ async fn queued_leg_is_dropped_when_stop_preempts_it_while_waiting_for_the_lock(
 async fn reconcile_reaches_state_machine_but_installs_nothing() {
     let dir = temp_dir("reconcile");
     let mesh = MeshRuntime::new(dir.clone());
-    mesh.exit_route_reconcile(&ts_system_exit_cfg(), false)
+    mesh.exit_route_reconcile(&ts_system_exit_cfg(), false, None)
         .await;
     let lookups = mesh.exit_route_stats.iface_lookups.load(Ordering::SeqCst);
     if cfg!(windows) {
@@ -238,7 +238,7 @@ async fn reconcile_reaches_state_machine_but_installs_nothing() {
 async fn reconcile_yields_for_non_mesh_exit() {
     let dir = temp_dir("yield");
     let mesh = MeshRuntime::new(dir.clone());
-    mesh.exit_route_reconcile(&vless_cfg(), false).await;
+    mesh.exit_route_reconcile(&vless_cfg(), false, None).await;
     assert_eq!(
         mesh.exit_route_stats.iface_lookups.load(Ordering::SeqCst),
         0,

@@ -1325,6 +1325,11 @@ impl MeshRuntime {
         self.exit_route.lock().await.snapshot_baseline().await;
     }
 
+    pub async fn exit_route_hot_baseline(&self) -> Option<HashSet<String>> {
+        // Reading the inventory must not wait behind an existing utun poll.
+        list_macos_utuns().await
+    }
+
     /// 对齐出口路由到目标配置（起核就绪 / 切节点 / 切模式后调用，fire-and-forget，绝不抛）。
     /// 生产（`enabled`）下真做 route 手术（真机门）；测试/未接线（`enabled=false`）下诚实 no-op（`installed` 恒 None）。
     ///
@@ -1335,12 +1340,20 @@ impl MeshRuntime {
     /// 同一份 `token` 还要**传进状态机**：拿锁后的这次判定只覆盖「排队期间」，而锁内还有
     /// `clear_inner` 的真实 await —— 那段窗口里发生的 cancel 只有靠这份凭据一路传到 `apply` 才认得出
     /// （状态机内部二次快照 = 把取消吞掉，见 `ExitRouteCancel::token` 文档）。
-    pub async fn exit_route_reconcile(&self, config: &UserConfig, enable_ipv6: bool) {
+    pub async fn exit_route_reconcile(
+        &self,
+        config: &UserConfig,
+        enable_ipv6: bool,
+        hot_baseline: Option<HashSet<String>>,
+    ) {
         let token = self.exit_route_cancel.token();
         let mut mgr = self.exit_route.lock().await;
         if self.exit_route_cancel.is_cancelled(token) {
             log::debug!("mesh 出口路由 reconcile：排队期间已被停核/复位抢占 → 放弃本轮");
             return;
+        }
+        if let Some(before) = hot_baseline {
+            mgr.accept_hot_baseline(before);
         }
         let outcome = mgr.reconcile(config, enable_ipv6, token).await;
         if outcome.changed {
@@ -1708,15 +1721,14 @@ impl ExitRouteOp for HelperExitRouteOp {
         if !self.enabled || self.platform != Platform::Mac {
             return None;
         }
-        run_command_stdout("ifconfig", &["-l"])
-            .await
-            .map(|out| parse_utun_list(&out))
+        list_macos_utuns().await
     }
 
     async fn find_tailnet_iface(
         &self,
         logical_name: &str,
         baseline: Option<&HashSet<String>>,
+        require_new: bool,
         cancelled: &(dyn Fn() -> bool + Send + Sync),
     ) -> Option<String> {
         self.stats.iface_lookups.fetch_add(1, Ordering::SeqCst);
@@ -1736,11 +1748,17 @@ impl ExitRouteOp for HelperExitRouteOp {
             cancelled,
             || async {
                 let out = run_command_stdout("ifconfig", &[]).await?;
-                pick_tailnet_iface(&parse_ifconfig_ifaces(&out), baseline)
+                pick_tailnet_iface(&parse_ifconfig_ifaces(&out), baseline, require_new)
             },
         )
         .await
     }
+}
+
+async fn list_macos_utuns() -> Option<HashSet<String>> {
+    run_command_stdout("ifconfig", &["-l"])
+        .await
+        .map(|out| parse_utun_list(&out))
 }
 
 /// macOS TS 内核接口反查的**轮询编排**（注入式：`probe` 单次探测、`cancelled` 取消判据）。
@@ -1847,14 +1865,23 @@ fn is_tailnet_addr(ip: &str) -> bool {
 fn pick_tailnet_iface(
     ifaces: &[(String, Vec<String>)],
     baseline: Option<&HashSet<String>>,
+    require_new: bool,
 ) -> Option<String> {
     let has_tailnet = |ips: &[String]| ips.iter().any(|ip| is_tailnet_addr(ip));
     // 候选：起核后新增（不在 baseline）；无 baseline → 全部。
-    if let Some((name, _)) = ifaces
+    let mut new = ifaces
         .iter()
         .filter(|(n, _)| baseline.is_none_or(|b| !b.contains(n)))
-        .find(|(_, ips)| has_tailnet(ips))
-    {
+        .filter(|(_, ips)| has_tailnet(ips));
+    let first = new.next();
+    if require_new {
+        // While the added node acquires its address, an older Tailscale utun
+        // can still be present. Neither it nor an ambiguous new pair owns this route.
+        return first
+            .filter(|_| new.next().is_none())
+            .map(|(name, _)| name.clone());
+    }
+    if let Some((name, _)) = first {
         return Some(name.clone());
     }
     // 兜底：全量 utun 里找带 tailnet 地址的。

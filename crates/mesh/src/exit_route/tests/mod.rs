@@ -49,6 +49,7 @@ impl ExitRouteOp for MockOp {
         &self,
         _logical_name: &str,
         baseline: Option<&HashSet<String>>,
+        _require_new: bool,
         cancelled: &(dyn Fn() -> bool + Send + Sync),
     ) -> Option<String> {
         *self.last_baseline.lock().unwrap() = baseline.cloned();

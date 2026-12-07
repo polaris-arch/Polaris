@@ -93,6 +93,60 @@ async fn claim_main_for_test(
 }
 
 #[tokio::test]
+async fn fixed_interface_replacement_waits_for_the_other_nodes_retirement() {
+    let reg = reg_with(
+        fake_spawner(vec![], false, false),
+        fake_subscriber(false),
+        true,
+        Duration::from_secs(60),
+    );
+    let root = temp_ud();
+    let gate = reg.state_gate().await;
+    let endpoint = |id: &str| {
+        json!({
+            "type": "tailscale", "tag": id, "state_directory": root.join("tailscale").join(id),
+            "system_interface": true, "system_interface_name": "polaris-ts"
+        })
+    };
+    let first = json!({"endpoints": [endpoint("original")]});
+    let birth = claim_main_for_test(&reg, &first, &root, &gate).await;
+    let txn = |name: &str| TxnKey {
+        transaction_id: name.to_owned(),
+        generation: 1,
+    };
+    let deletion = txn("delete-original");
+    let mut guard = reg
+        .reserve_runtime(
+            &gate,
+            &birth,
+            deletion.clone(),
+            &root,
+            &[],
+            &["original".to_owned()],
+        )
+        .unwrap();
+    guard.arm(&reg).unwrap();
+    assert!(reg.settle_runtime(&birth, &deletion, Settle::Committed));
+    let attempt = || {
+        reg.reserve_runtime(
+            &gate,
+            &birth,
+            txn("add-replacement"),
+            &root,
+            &[endpoint("replacement")],
+            &[],
+        )
+    };
+    assert!(
+        matches!(attempt(), Err(ClaimError::InterfaceRetirementPending(id)) if id == "original")
+    );
+    assert!(reg.runtime_add_blocked("original"));
+    assert!(!reg.runtime_add_blocked("replacement"));
+    assert!(reg.observe_runtime_drain(&birth, &deletion, Drain::Drained));
+    assert!(attempt().is_ok());
+}
+
+#[tokio::test]
 async fn main_birth_token_only_retires_its_own_complete_claim() {
     let reg = reg_with(
         fake_spawner(vec![], false, false),

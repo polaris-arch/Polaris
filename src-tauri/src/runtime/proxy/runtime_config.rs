@@ -1,6 +1,6 @@
 //! Additive, capability-negotiated configuration transactions. A failed transaction
 //! never authorizes a core restart. Startup facts are retained, not reallocated.
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::path::{Component, Path};
 use std::sync::{atomic::Ordering, Arc};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
@@ -30,7 +30,7 @@ use polaris_config_engine::builder::route::{
     mesh_selected_exit_falls_back_to_direct, subscription_update_route_uses_proxy,
 };
 use polaris_config_engine::builder::GenerateConfigDeps;
-use polaris_config_engine::singbox::SingBoxConfig;
+use polaris_config_engine::singbox::{Endpoint as SingBoxEndpoint, SingBoxConfig};
 use polaris_config_engine::user_config::auto_select::referenced_targets;
 use polaris_config_engine::user_config::dns_constants::{
     is_block_selection, is_direct_selection, is_sentinel_selection,
@@ -457,6 +457,42 @@ fn ios_tailscale_endpoint_manageable(
             == taildrop.as_os_str()
 }
 
+fn system_tailscale(config: &SingBoxConfig) -> Option<&SingBoxEndpoint> {
+    config
+        .endpoints
+        .as_deref()?
+        .iter()
+        .find(|ep| ep.type_field == "tailscale" && ep.system_interface == Some(true))
+}
+
+#[derive(Clone)]
+struct SystemTailscaleEdit {
+    added: bool,
+    utuns_before: Option<HashSet<String>>,
+}
+
+fn system_tailscale_edit(
+    accepted: &SingBoxConfig,
+    candidate: &SingBoxConfig,
+) -> Option<SystemTailscaleEdit> {
+    let before = system_tailscale(accepted);
+    let after = system_tailscale(candidate);
+    let changed = match (before, after) {
+        (Some(before), Some(after)) => {
+            before.tag != after.tag
+                || before.state_directory != after.state_directory
+                || before.taildrop_directory != after.taildrop_directory
+                || before.system_interface_name != after.system_interface_name
+        }
+        (None, None) => false,
+        _ => true,
+    };
+    (DESKTOP_TAILSCALE_HOT && changed).then_some(SystemTailscaleEdit {
+        added: after.is_some(),
+        utuns_before: None,
+    })
+}
+
 /// Desktop direct and helper births own every Tailscale writer of their
 /// process. Windows additionally needs the running Core's directory capability.
 const DESKTOP_TAILSCALE_HOT: bool = cfg!(any(target_os = "linux", target_os = "macos", windows));
@@ -595,12 +631,14 @@ impl ProxyRuntime {
                 TailscaleAdmission::Decline(Box::new(RuntimeApplyResult::status("rejected")))
             })?
         };
-        // System interfaces wait for K5/A9. An in-place change would reopen
-        // the directory its own retiring instance still writes.
+        // An in-place directory identity change must not reopen the old writer.
         let mut ids = Vec::with_capacity(added.len() + removed.len());
         for endpoint in &added {
             match tailscale_node_id(endpoint) {
-                Some(id) if endpoint.system_interface != Some(true) && !removed.contains(&id) => {
+                Some(id)
+                    if (DESKTOP_TAILSCALE_HOT || endpoint.system_interface != Some(true))
+                        && !removed.contains(&id) =>
+                {
                     ids.push(id);
                 }
                 _ => return Err(TailscaleAdmission::Restart(RESTART)),
@@ -662,6 +700,9 @@ impl ProxyRuntime {
             Err(ClaimError::Busy(reason)) => Err(TailscaleAdmission::Decline(Box::new(
                 tailscale_deferred(reason, &ids),
             ))),
+            Err(ClaimError::InterfaceRetirementPending(owner)) => Err(TailscaleAdmission::Decline(
+                Box::new(tailscale_deferred(BusyReason::RetirementPending, &[owner])),
+            )),
             Err(ClaimError::RetirementUnknown) => {
                 Err(TailscaleAdmission::Restart("tailscaleRetirementUnknown"))
             }
@@ -1764,6 +1805,7 @@ struct PendingOperation {
     tailnet_suspended_token: Option<u64>,
     tailnet_bindings: BTreeMap<String, super::tailnet_rules::TailnetRouteBinding>,
     tailscale_claim: Option<TailscaleRuntimeClaim>,
+    system_tailscale_edit: Option<SystemTailscaleEdit>,
 }
 
 #[cfg(target_os = "android")]
@@ -4272,6 +4314,21 @@ impl ProxyRuntime {
         }
         // All connected writers reserve before Plan. Early returns drop an
         // unarmed reservation; only the original receipt can settle an Apply.
+        let system_tailscale_edit = system_tailscale_edit(&baseline.generated, &outcome.config);
+        if system_tailscale_edit.is_some()
+            && !capabilities
+                .tailscale_hot_features
+                .iter()
+                .any(|feature| feature == "ts-system-interface-v1")
+        {
+            return decline(restart_choice(
+                &candidate,
+                "tailscaleStateScopeRequiresRestart",
+                vec!["endpoints.tailscale.system_interface".into()],
+                generation,
+                intent,
+            ));
+        }
         let tailscale_claim = match self.reserve_runtime_tailscale(
             &baseline.generated,
             &outcome.config,
@@ -4844,6 +4901,7 @@ impl ProxyRuntime {
             #[cfg(target_os = "android")]
             android_runtime_writer,
             tailscale_claim,
+            system_tailscale_edit,
             generation,
             intent,
             candidate,
@@ -5073,6 +5131,23 @@ impl ProxyRuntime {
         // The graph may move the subscription egress: revoke forced fetches before Core sees it
         // and keep new ones out until the receipt is settled and published.
         let egress_write = SELECTOR_WRITE_FENCE.begin().await;
+        if cfg!(target_os = "macos") {
+            if let Some(edit) = pending
+                .system_tailscale_edit
+                .as_mut()
+                .filter(|edit| edit.added)
+            {
+                edit.utuns_before = self.mesh.exit_route_hot_baseline().await;
+                if edit.utuns_before.is_none() {
+                    let mut result = RuntimeApplyResult::status("unconfirmed");
+                    result.reasons.push(RuntimeApplyReason {
+                        code: "TAILSCALE_SYSTEM_INTERFACE_BASELINE_UNAVAILABLE",
+                        path: "endpoints.tailscale.system_interface".into(),
+                    });
+                    return self.remember_runtime_result(result);
+                }
+            }
+        }
         // Pause a binding-changing writer BEFORE the RPC. Unknown completion
         // keeps it paused; a verified unapplied rejection alone may resume it.
         let mut tailnet_limited = false;
@@ -6267,6 +6342,13 @@ impl ProxyRuntime {
             self.spawn_runtime_host_effects(execution);
         }
         if !pending.published {
+            if let Some(edit) = pending.system_tailscale_edit.as_ref() {
+                self.reconcile_emitted_exit_route_with_baseline(
+                    pending.generation,
+                    edit.utuns_before.clone(),
+                )
+                .await;
+            }
             if tailnet_context_changed {
                 self.restart_tailnet_relay_if_active(pending.generation);
             }

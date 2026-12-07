@@ -307,6 +307,7 @@ pub trait ExitRouteOp: Send + Sync {
         &self,
         logical_name: &str,
         baseline: Option<&HashSet<String>>,
+        require_new: bool,
         cancelled: &(dyn Fn() -> bool + Send + Sync),
     ) -> Option<String>;
 }
@@ -336,6 +337,7 @@ pub struct MeshExitRouteManager<O, L> {
     reconciling: bool,
     pending: Option<(bool, Option<MeshExitRoutePlan>)>, // (enable_ipv6, plan)
     baseline_utuns: Option<HashSet<String>>,
+    require_new_utun: bool,
     /// 在飞作业取消令牌（见 [`ExitRouteCancel`]）。管理器自持一份，调用方经
     /// [`cancel_handle`](Self::cancel_handle) 取同一个 `Arc` —— 它必须在**锁外**可达，
     /// 否则「让持锁的 18s 轮询提前收手」这件事本身就得先拿到那把锁。
@@ -367,6 +369,7 @@ where
             reconciling: false,
             pending: None,
             baseline_utuns: None,
+            require_new_utun: false,
             cancel: Arc::new(ExitRouteCancel::default()),
         }
     }
@@ -390,6 +393,13 @@ where
             return;
         }
         self.baseline_utuns = self.op.list_utuns().await;
+        self.require_new_utun = false;
+    }
+
+    /// Establish the pre-Apply inventory only after Core confirms this birth.
+    pub fn accept_hot_baseline(&mut self, before: HashSet<String>) {
+        self.baseline_utuns = Some(before);
+        self.require_new_utun = true;
     }
 
     /// 对齐到目标态：起核就绪 / 切节点 / 切模式后调用（fire-and-forget，绝不抛）。
@@ -627,7 +637,12 @@ where
         // 传入起核前 utun 基线（macOS 时序 diff 锚点；其它平台忽略）。
         let iface = match self
             .op
-            .find_tailnet_iface(&plan.iface, self.baseline_utuns.as_ref(), &cancelled)
+            .find_tailnet_iface(
+                &plan.iface,
+                self.baseline_utuns.as_ref(),
+                self.require_new_utun,
+                &cancelled,
+            )
             .await
         {
             Some(i) => i,

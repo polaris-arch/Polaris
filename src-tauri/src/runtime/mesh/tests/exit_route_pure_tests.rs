@@ -165,10 +165,21 @@ fn pick_tailnet_iface_prefers_new_utun_over_baseline() {
     let mut baseline = HashSet::new();
     baseline.insert("utun3".to_string());
     assert_eq!(
-        pick_tailnet_iface(&ifaces, Some(&baseline)).as_deref(),
+        pick_tailnet_iface(&ifaces, Some(&baseline), false).as_deref(),
         Some("utun7"),
         "须优先起核后新增的 utun（时序 diff），不误命中 baseline 里的 Tailscale.app utun"
     );
+    assert_eq!(
+        pick_tailnet_iface(&ifaces[..1], Some(&baseline), true),
+        None
+    );
+    assert_eq!(
+        pick_tailnet_iface(&ifaces, Some(&baseline), true).as_deref(),
+        Some("utun7")
+    );
+    let mut ambiguous = ifaces;
+    ambiguous.push(("utun8".to_owned(), vec!["100.64.0.10".to_owned()]));
+    assert_eq!(pick_tailnet_iface(&ambiguous, Some(&baseline), true), None);
 }
 
 /// 无 baseline → 退化为纯地址反推（Polaris 兜底）：取第一张带 tailnet 地址的 utun。
@@ -178,10 +189,13 @@ fn pick_tailnet_iface_falls_back_to_address_when_no_baseline() {
         ("utun5".to_string(), vec!["10.0.0.2".to_string()]),
         ("utun6".to_string(), vec!["100.96.1.2".to_string()]),
     ];
-    assert_eq!(pick_tailnet_iface(&ifaces, None).as_deref(), Some("utun6"));
+    assert_eq!(
+        pick_tailnet_iface(&ifaces, None, false).as_deref(),
+        Some("utun6")
+    );
     // 无任何 tailnet 地址 → None。
     let none = vec![("utun5".to_string(), vec!["10.0.0.2".to_string()])];
-    assert_eq!(pick_tailnet_iface(&none, None), None);
+    assert_eq!(pick_tailnet_iface(&none, None, false), None);
 }
 
 #[test]

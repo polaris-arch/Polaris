@@ -1,6 +1,6 @@
 //! 运行核 force-route 报告取材。只保存最终生成轮的脱敏审计与外化文件基线。
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::io::Read;
 use std::path::Path;
 use std::sync::atomic::Ordering;
@@ -1086,6 +1086,15 @@ impl ProxyRuntime {
     }
 
     pub(super) async fn reconcile_emitted_exit_route(&self, generation: u64) {
+        self.reconcile_emitted_exit_route_with_baseline(generation, None)
+            .await;
+    }
+
+    pub(super) async fn reconcile_emitted_exit_route_with_baseline(
+        &self,
+        generation: u64,
+        baseline: Option<HashSet<String>>,
+    ) {
         if self.core_generation() != generation {
             return;
         }
@@ -1096,7 +1105,7 @@ impl ProxyRuntime {
         match config {
             Some(config) => {
                 self.mesh
-                    .exit_route_reconcile(&config, config.enable_ipv6.unwrap_or(false))
+                    .exit_route_reconcile(&config, config.enable_ipv6.unwrap_or(false), baseline)
                     .await
             }
             None => {

@@ -1850,6 +1850,7 @@ struct ClaimEntry {
     directory: PathBuf,
     /// `main_endpoint_request_identity` of the endpoint that owns this entry.
     identity: serde_json::Value,
+    system_interface_name: Option<String>,
     #[cfg_attr(not(target_os = "ios"), allow(dead_code))]
     source: ClaimSource,
     state: ClaimState,
@@ -1973,6 +1974,7 @@ impl BusyReason {
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) enum ClaimError {
     Busy(BusyReason),
+    InterfaceRetirementPending(String),
     RetirementUnknown,
     IdentityMismatch,
     /// Wrong registry, gate or birth, or a poisoned claim lock.
@@ -2138,6 +2140,20 @@ fn main_endpoint_request_identity(endpoint: &serde_json::Value) -> serde_json::V
             })
             .collect(),
     )
+}
+
+fn tailscale_fixed_interface_name(endpoint: &serde_json::Value) -> Option<String> {
+    if endpoint.get("system_interface")?.as_bool()? {
+        let name = endpoint.get("system_interface_name")?.as_str()?;
+        if !name.is_empty() {
+            return Some(if cfg!(windows) {
+                name.to_lowercase()
+            } else {
+                name.to_owned()
+            });
+        }
+    }
+    None
 }
 
 /// Validate one generated Tailscale endpoint's state_directory and return its
@@ -3700,6 +3716,7 @@ impl LoginCoreRegistry {
             let entry = ClaimEntry {
                 directory,
                 identity: main_endpoint_request_identity(ep),
+                system_interface_name: tailscale_fixed_interface_name(ep),
                 source: ClaimSource::Startup,
                 state: ClaimState::Committed,
             };
@@ -3925,7 +3942,7 @@ impl LoginCoreRegistry {
         if !self.valid_main_gate(gate) || !Arc::ptr_eq(&token.registry, &self.identity) {
             return Err(ClaimError::TokenMismatch);
         }
-        let mut planned: Vec<(String, PathBuf, serde_json::Value)> = Vec::new();
+        let mut planned: Vec<(String, PathBuf, serde_json::Value, Option<String>)> = Vec::new();
         for ep in added {
             let (id, directory) = main_endpoint_directory(root, ep).map_err(ClaimError::Invalid)?;
             if planned.iter().any(|(planned, ..)| *planned == id) {
@@ -3936,7 +3953,12 @@ impl LoginCoreRegistry {
             if self.attempts.owns_state(&id) || self.shared.contains(&id) {
                 return Err(ClaimError::Busy(BusyReason::LoginInFlight));
             }
-            planned.push((id, directory, main_endpoint_request_identity(ep)));
+            planned.push((
+                id,
+                directory,
+                main_endpoint_request_identity(ep),
+                tailscale_fixed_interface_name(ep),
+            ));
         }
         let mut main = self
             .shared
@@ -3948,9 +3970,31 @@ impl LoginCoreRegistry {
         }
         let current = |id: &str| main.as_ref().and_then(|claim| claim.entries.get(id));
         let mut writes = Vec::new();
-        for (id, directory, identity) in planned {
+        for (id, directory, identity, interface_name) in planned {
+            if let Some(name) = &interface_name {
+                for (old_id, old) in main.iter().flat_map(|claim| &claim.entries) {
+                    if old_id == &id || old.system_interface_name.as_ref() != Some(name) {
+                        continue;
+                    }
+                    match old.state {
+                        ClaimState::Retiring {
+                            drain: Drain::Pending,
+                            ..
+                        } => {
+                            return Err(ClaimError::InterfaceRetirementPending(old_id.clone()));
+                        }
+                        ClaimState::Retiring {
+                            drain: Drain::Unknown,
+                            ..
+                        } => {
+                            return Err(ClaimError::RetirementUnknown);
+                        }
+                        _ => {}
+                    }
+                }
+            }
             match current(&id) {
-                None => writes.push((id, directory, identity)),
+                None => writes.push((id, directory, identity, interface_name)),
                 Some(entry) => match &entry.state {
                     ClaimState::Committed
                         if entry.directory == directory && entry.identity == identity => {}
@@ -3958,7 +4002,9 @@ impl LoginCoreRegistry {
                     ClaimState::Retiring {
                         drain: Drain::Drained,
                         ..
-                    } if entry.directory == directory => writes.push((id, directory, identity)),
+                    } if entry.directory == directory => {
+                        writes.push((id, directory, identity, interface_name));
+                    }
                     ClaimState::Retiring {
                         drain: Drain::Drained,
                         ..
@@ -3992,13 +4038,14 @@ impl LoginCoreRegistry {
         let mut added_ids = Vec::new();
         if !writes.is_empty() {
             let claim = main.get_or_insert_with(|| MainClaim::new(token.clone()));
-            for (id, directory, identity) in writes {
+            for (id, directory, identity, system_interface_name) in writes {
                 let prior = claim.entries.remove(&id).map(Box::new);
                 claim.entries.insert(
                     id.clone(),
                     ClaimEntry {
                         directory,
                         identity,
+                        system_interface_name,
                         source: ClaimSource::Runtime,
                         state: ClaimState::Reserved {
                             txn: txn.clone(),

@@ -1879,6 +1879,31 @@ pub(super) fn runnable_config_fixture() -> Value {
     raw
 }
 
+#[cfg(any(target_os = "linux", target_os = "macos", windows))]
+#[test]
+fn desktop_system_tailscale_edit_tracks_the_emitted_owner() {
+    let empty: SingBoxConfig = serde_json::from_value(json!({
+        "log": {"level": "warn", "timestamp": false},
+        "inbounds": [], "outbounds": []
+    }))
+    .unwrap();
+    let mut userspace = empty.clone();
+    userspace.endpoints = Some(vec![SingBoxEndpoint {
+        type_field: "tailscale".into(),
+        tag: "node".into(),
+        state_directory: Some("tailscale/node".into()),
+        ..Default::default()
+    }]);
+    assert!(system_tailscale_edit(&empty, &userspace).is_none());
+
+    let mut system = userspace.clone();
+    system.endpoints.as_mut().unwrap()[0].system_interface = Some(true);
+    assert!(system_tailscale_edit(&empty, &system).unwrap().added);
+    assert!(system_tailscale_edit(&userspace, &system).unwrap().added);
+    assert!(!system_tailscale_edit(&system, &empty).unwrap().added);
+    assert!(system_tailscale_edit(&system, &system).is_none());
+}
+
 fn ts_pending_fixture(rt: &Arc<ProxyRuntime>, authority: &str) -> PendingOperation {
     let mut raw = runnable_config_fixture();
     raw["servers"] = json!([{"id":"ts","name":"ts","protocol":"tailscale","tailscaleSettings":{"controlUrl":authority}}]);
@@ -1956,6 +1981,7 @@ pub(super) fn ts_pending_raw_fixture(rt: &Arc<ProxyRuntime>, raw: Value) -> Pend
         tailnet_suspended_token: None,
         tailnet_bindings,
         tailscale_claim: None,
+        system_tailscale_edit: None,
     }
 }
 
