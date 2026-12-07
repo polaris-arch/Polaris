@@ -3,6 +3,7 @@ use std::collections::BTreeMap;
 use crate::runtime::proxy::rule_names::{
     build_named_rule_snapshot, count_bare_raw, silent, tags_of,
 };
+use crate::test_support::TestDir;
 use polaris_config_engine::builder::{generate_sing_box_config_with_report, GenerateConfigDeps};
 use polaris_config_engine::singbox::{OneOrMany, RouteRule, SingBoxConfig};
 use polaris_config_engine::user_config::app_config::UserConfig;
@@ -14,7 +15,20 @@ use polaris_config_engine::user_config::rule::{
 use polaris_config_engine::user_config::LogLevel;
 use polaris_stats_engine::RuleIdentity;
 
-fn deps() -> GenerateConfigDeps {
+/// Explicit rule resources pass the shared file-structure check, so the fixture writes real envelopes.
+fn resource_dir() -> TestDir {
+    let dir = TestDir::new("polaris-rule-names-");
+    for id in ["a", "b"] {
+        std::fs::write(
+            dir.path().join(format!("{id}.srs")),
+            b"SRS\x03\x78\x9c\x63\x00\x00\x00\x01\x00\x01",
+        )
+        .unwrap();
+    }
+    dir
+}
+
+fn deps(resources: &TestDir) -> GenerateConfigDeps {
     GenerateConfigDeps {
         neighbor_dns_fallback: false,
         linux_resolved_external: false,
@@ -40,7 +54,7 @@ fn deps() -> GenerateConfigDeps {
         cache_path: "/fake/cache.db".into(),
         log_file_path: None,
         runtime_rules_dir: "/fake/runtime-rules".into(),
-        rule_resources_path: "/fake/rule-resources".into(),
+        rule_resources_path: resources.path().to_string_lossy().into_owned(),
         custom_rules_dir: "/fake/custom-rules".into(),
         tailnet_rules_dir: "/fake/tailnet-rules".into(),
         tailscale_state_dir_prefix: "/fake/ts".into(),
@@ -99,7 +113,8 @@ fn generated(user: &UserConfig, deps: &GenerateConfigDeps) -> SingBoxConfig {
 
 #[test]
 fn names_a_live_multi_resource_rule_but_rejects_duplicate_owners() {
-    let deps = deps();
+    let resources = resource_dir();
+    let deps = deps(&resources);
     let user = running_config(vec![rule("r1", "流媒体", &["a", "b"])]);
     let route = generated(&user, &deps);
     let named = build_named_rule_snapshot(&user, &route, &deps, &BTreeMap::new());
@@ -124,7 +139,8 @@ fn names_a_live_multi_resource_rule_but_rejects_duplicate_owners() {
 
 #[test]
 fn refuses_one_child_logical_and_any_non_running_candidate() {
-    let deps = deps();
+    let resources = resource_dir();
+    let deps = deps(&resources);
     let user = running_config(vec![rule("r1", "内网", &["a"])]);
     let mut route = generated(&user, &deps);
     let named = build_named_rule_snapshot(&user, &route, &deps, &BTreeMap::new());
