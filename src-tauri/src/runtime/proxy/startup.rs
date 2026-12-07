@@ -666,6 +666,36 @@ pub(super) fn builtin_source_digests(
         .collect()
 }
 
+#[cfg(desktop)]
+pub(super) fn builtin_rule_check_config(config: &UserConfig, rules_dir: &str) -> Option<SingBoxConfig> {
+    use polaris_config_engine::user_config::{
+        builtin_geo_rulesets::find_builtin,
+        rule::{RuleResourceFormat, resource_file_usable},
+    };
+
+    // Only construct the saved policy's required factory rule sources. The
+    // probe has no listeners, DNS transport, or node credentials.
+    let sources: Vec<_> = crate::runtime::geo_seed::required_builtin_rule_tags(config)
+        .into_iter()
+        .filter_map(|tag| {
+            let builtin = find_builtin(&tag)?;
+            let path = format!("{rules_dir}/{}", builtin.file_name);
+            resource_file_usable(Path::new(&path), RuleResourceFormat::Binary).then(|| {
+                serde_json::json!({"tag": tag, "type": "local", "format": "binary", "path": path})
+            })
+        })
+        .collect();
+    if sources.is_empty() {
+        return None;
+    }
+    serde_json::from_value(serde_json::json!({
+        "log": { "level": "warn", "timestamp": false },
+        "inbounds": [],
+        "outbounds": [{ "tag": "direct", "type": "direct" }],
+        "route": { "rule_set": sources, "rules": [], "final": "direct" }
+    })).ok()
+}
+
 pub(super) fn load_kernel_gate_cache(path: &Path) -> Option<KernelGateCacheRecord> {
     let raw = std::fs::read_to_string(path).ok()?;
     let record: KernelGateCacheRecord = serde_json::from_str(&raw).ok()?;
@@ -5006,6 +5036,61 @@ impl ProxyRuntime {
         let message = format!("请先修复内置规则资源：{}", tags.join("、"));
         self.require_builtin_rule_repair(tags);
         StartError::coded(message, code::BUILTIN_RULE_RESOURCES_REPAIR_REQUIRED)
+    }
+
+    #[cfg(desktop)]
+    pub(crate) async fn check_builtin_rules_on_open(
+        &self,
+        saved: &UserConfig,
+        binary: &Path,
+    ) -> Option<()> {
+        use std::io::Write as _;
+
+        let generation = self.gate.try_idle_generation()?;
+        if self.core_running() {
+            return None;
+        }
+        let rules = self.config.join("rules");
+        let rules_dir = rules.to_str()?;
+        let config = builtin_rule_check_config(saved, rules_dir)?;
+        let observed = builtin_source_digests(&config, rules_dir)?;
+        let json = serde_json::to_vec(&config).ok()?;
+        let path = self.config.join(format!(
+            "builtin-rules-check-{}.json",
+            polaris_store::fs::random_tmp_suffix(),
+        ));
+        let mut open = std::fs::OpenOptions::new();
+        open.write(true).create_new(true);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt as _;
+
+            open.mode(0o600);
+        }
+        let mut file = open.open(&path).ok()?;
+        let written = file.write_all(&json);
+        drop(file);
+        let verdict = match written {
+            Ok(()) => self.startup_config_check(binary, &path).await.ok(),
+            Err(_) => None,
+        };
+        let _ = std::fs::remove_file(path);
+        let ConfigCheckVerdict::Unattributable(message) = verdict? else {
+            return None;
+        };
+        let ordinal = initial_rule_source_ordinal(&message)?;
+        let tag = rejected_builtin_source(&config, rules_dir, ordinal)?;
+        if builtin_source_digests(&config, rules_dir).as_ref() != Some(&observed) {
+            return None;
+        }
+        let _serial = self.switch_serial.try_lock().ok()?;
+        let current: UserConfig = serde_json::from_value(self.config.current().ok()?).ok()?;
+        if self.core_running()
+            || !crate::runtime::geo_seed::required_builtin_rule_tags(&current).contains(&tag)
+        {
+            return None;
+        }
+        self.with_idle_core_generation(generation, || self.require_builtin_rule_repair(vec![tag]))
     }
 
     pub(super) async fn startup_config_check(

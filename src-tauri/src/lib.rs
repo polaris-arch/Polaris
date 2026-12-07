@@ -1000,10 +1000,16 @@ pub fn run() {
             // 把现役内核路径注入 UpdaterRuntime（版本读取的探测目标）。Android / iOS 的内核不是
             // 独立可执行文件，没有可探测的对象。这里只取路径，整文件哈希留给首次起核。
             #[cfg(desktop)]
-            match runtime::proxy::resolve_core_candidate() {
-                Ok(core) => app_runtime.updater().with_core_binary(core),
-                Err(e) => log::warn!("未解析到随包内核，版本读取将报未知：{e}"),
-            }
+            let builtin_rule_check_core = match runtime::proxy::resolve_core_candidate() {
+                Ok(core) => {
+                    app_runtime.updater().with_core_binary(core.clone());
+                    Some(core)
+                }
+                Err(e) => {
+                    log::warn!("未解析到随包内核，版本读取将报未知：{e}");
+                    None
+                }
+            };
             // ── C1 启动期系统代理崩溃恢复 ──
             // 上次若带系统代理退出却未清（崩溃/强杀/panic → marker 残留），早期清掉「仍指向上个已死端口的
             // 系统代理」，防本次启动前用户全网断连。marker 门控：正常 fresh start 无 marker → 零系统调用、
@@ -1033,6 +1039,13 @@ pub fn run() {
                         &config, &root.join("rules"),
                     ),
                 );
+                #[cfg(desktop)]
+                if let Some(core) = builtin_rule_check_core {
+                    let proxy = app_runtime.proxy.clone();
+                    tauri::async_runtime::spawn(async move {
+                        let _ = proxy.check_builtin_rules_on_open(&config, &core).await;
+                    });
+                }
             }
             app.manage(app_runtime);
             app.manage(WindowHealth::new());
