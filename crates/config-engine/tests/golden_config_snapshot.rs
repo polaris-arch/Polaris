@@ -397,6 +397,7 @@ fn generate_config_matches_polaris_snapshot() {
         normalize_sep(&mut expected_config);
         normalize_brand(&mut expected_config); // TS polaris- → polaris-
         normalize_linux_tun_name(&case.platform, &mut expected_config);
+        project_expected_builtin_sources(&mut expected_config, &deps.runtime_rules_dir);
         let mut rust_normalized = rust_config.clone();
         normalize_sep(&mut rust_normalized);
 
@@ -427,6 +428,54 @@ fn generate_config_matches_polaris_snapshot() {
         failures.join("\n---\n")
     );
     eprintln!("整体对拍：{checked} cases 全部 diff=0");
+}
+
+// The frozen upstream graph declared every bundled source. Polaris now sends
+// only the factory definitions used by that graph. Compare all other data as before.
+fn project_expected_builtin_sources(config: &mut serde_json::Value, rules_dir: &str) {
+    use polaris_config_engine::user_config::builtin_geo_rulesets::find_builtin;
+    use std::collections::BTreeSet;
+
+    fn collect(rules: &serde_json::Value, tags: &mut BTreeSet<String>) {
+        for rule in rules.as_array().into_iter().flatten() {
+            match &rule["rule_set"] {
+                serde_json::Value::String(tag) => {
+                    tags.insert(tag.clone());
+                }
+                serde_json::Value::Array(values) => {
+                    tags.extend(values.iter().filter_map(|item| item.as_str().map(str::to_owned)));
+                }
+                _ => {}
+            }
+            collect(&rule["rules"], tags);
+        }
+    }
+    let mut referenced = BTreeSet::new();
+    collect(&config["route"]["rules"], &mut referenced);
+    collect(&config["dns"]["rules"], &mut referenced);
+    let Some(route) = config["route"].as_object_mut() else {
+        return;
+    };
+    let Some(sources) = route.get_mut("rule_set").and_then(serde_json::Value::as_array_mut) else {
+        return;
+    };
+    if sources.is_empty() {
+        return;
+    }
+    sources.retain(|source| {
+        let Some(tag) = source["tag"].as_str() else {
+            return true;
+        };
+        referenced.contains(tag)
+            || source["type"] != "local"
+            || source["format"] != "binary"
+            || find_builtin(tag).is_none_or(|entry| {
+                source["path"] != format!("{rules_dir}/{}", entry.file_name)
+            })
+    });
+    if sources.is_empty() {
+        route.remove("rule_set");
+    }
 }
 
 /// 冻结的 TS 快照尚未为 Linux TUN 发射固定接口名；这是 resolved 接管所需的有意分叉。
