@@ -92,9 +92,6 @@ ndk-sys = { path = "vendor/ndk-sys" }
 ndk = { path = "vendor/ndk" }
 tao = { path = "vendor/tao" }
 dlopen2 = { path = "vendor/dlopen2" }
-iana-time-zone = { path = "vendor/iana-time-zone" }
-chrono = { path = "vendor/chrono" }
-jiff = { path = "vendor/jiff" }
 libloading = { path = "vendor/libloading" }
 jni = { path = "vendor/jni" }
 wry = { path = "vendor/wry" }
