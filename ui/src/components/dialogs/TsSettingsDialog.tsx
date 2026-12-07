@@ -97,7 +97,9 @@ function TsSettingsForm({ instanceId, node }: { instanceId: string; node?: Serve
   const closeInstance = useDialogStore((state) => state.closeInstance);
   const close = useCallback(() => closeInstance(instanceId), [closeInstance, instanceId]);
   const loadConfig = useAppStore((s) => s.loadConfig);
-  const proxyModeType = useAppStore((s) => s.config?.proxyModeType);
+  const proxyModeType = useAppStore((s) => s.proxyStatus?.running
+    ? s.proxyStatus.appliedProxyModeType
+    : s.config?.proxyModeType);
   const stagingEnabled = useStagingActive();
   const submitEdit = useStagedConfigStore((s) => s.submit);
   const stagedEntries = useStagedConfigStore((s) => s.entries);

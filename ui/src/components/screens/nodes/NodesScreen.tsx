@@ -33,7 +33,7 @@ import type { ServerConfig, SubscriptionConfig } from '@/contracts/types';
 import type { MeshRouteReport } from '@/contracts/mesh-route-report';
 import { nodeViewGroups } from '@/domain/server-grouping';
 import { initialNodesTab } from './initial-tab';
-import { isMeshNode, type SpeedTestCaps } from '@/domain/endpoint-routes';
+import { desktopSpeedTestCaps, isMeshNode, type SpeedTestCaps } from '@/domain/endpoint-routes';
 import { meshNodeRouteBadge, reportForDisplayedMeshNode } from '@/domain/mesh-route-badges';
 import { createLatestReportLoader, type ReportLoadState } from '@/components/screens/settings/latest-report-loader';
 import { useSubscriptionProgressStore } from '@/store/use-subscription-progress-store';
@@ -445,8 +445,8 @@ export function NodesScreen() {
    * 会把「代理没跑时的 TS 节点」当可测发出去，换回一个必然的 `-1`（UI 上读作「真实超时」）。
    */
   const speedTestCaps = useMemo<SpeedTestCaps>(
-    () => ({ mainCorePool: !!proxyStatus?.running }),
-    [proxyStatus?.running]
+    () => desktopSpeedTestCaps(proxyStatus, savedConfig?.proxyModeType),
+    [proxyStatus, savedConfig?.proxyModeType]
   );
 
   const {

@@ -579,19 +579,29 @@ impl ProxyRuntime {
     /// [`ProxyModeType::effective_on`]）。调用方问的都是「**运行核实际在做哪种接管**」，
     /// 而不是「盘上写着哪一档」—— 后者在那个平台上恒是一句与现实无关的话。
     ///
-    /// 唯一生产消费点 `commands::proxy::system_proxy_get_status` 正是被这条差别咬到的地方：
-    /// 读裸值 ⇒ Android 上判「运行核是系统代理接管模式」成立 ⇒ 继续去读 OS 系统代理设置 ⇒
-    /// 拿到 `Err(UnsupportedPlatform)` ⇒ 前端折成「未知」。读生效值 ⇒ 在 OS 读取之前就诚实早退。
+    /// 系统代理状态和桌面测速都使用这条运行时判据。
     pub(crate) fn running_effective_proxy_mode_type(&self) -> Option<ProxyModeType> {
         if !self.core_running() {
             return None;
         }
+        self.snapshot_proxy_mode_type()
+    }
+
+    fn snapshot_proxy_mode_type(&self) -> Option<ProxyModeType> {
         self.startup_snapshot
             .read()
             .ok()
-            .and_then(|snapshot| snapshot.clone())
-            .and_then(|config| serde_json::from_value::<UserConfig>(config).ok())
-            .map(|config| config.proxy_mode_type.effective_on(self.helper.platform()))
+            .and_then(|snapshot| {
+                let config = snapshot.as_ref()?;
+                let mode: ProxyModeType = config
+                    .get("proxyModeType")
+                    .cloned()
+                    .map(serde_json::from_value)
+                    .transpose()
+                    .ok()?
+                    .unwrap_or_default();
+                Some(mode.effective_on(self.helper.platform()))
+            })
     }
 
     /// 诊断两轴计数快照（喂给 `diagnostic_export` 报告，维度7 #11）。
@@ -1520,6 +1530,9 @@ impl ProxyRuntime {
                         .map_err(|_| ProxyStatusReadError::StatusUnavailable)?
                         .clone();
                     self.project_status_memory(&mut status, generation);
+                    if status.running {
+                        status.applied_proxy_mode_type = self.snapshot_proxy_mode_type();
+                    }
                     status.owned_stop_context = Some(OwnedStopContext {
                         selected_server_id: config
                             .get("selectedServerId")
@@ -1532,6 +1545,9 @@ impl ProxyRuntime {
             })
             .map_err(ProxyStatusReadError::Saved)??;
         self.project_status_platform(&mut status);
+        if !status.running {
+            status.applied_proxy_mode_type = None;
+        }
         Ok(status)
     }
 

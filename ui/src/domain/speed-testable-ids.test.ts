@@ -12,7 +12,7 @@
 
 import { describe, it, expect } from 'vitest';
 
-import { manualSpeedTestCaps, speedTestableIds } from './endpoint-routes';
+import { desktopSpeedTestCaps, manualSpeedTestCaps, speedTestableIds } from './endpoint-routes';
 import type { ServerConfig } from '@/contracts/types';
 
 const srv = (id: string, extra: Partial<ServerConfig> = {}): ServerConfig =>
@@ -38,6 +38,21 @@ describe('speedTestableIds：过滤口径 = isSpeedTestable（不产假数值）
   it('custom endpoint 排除（raw-JSON 无 gate 真值）', () => {
     const servers = [srv('ok'), srv('cus', { protocol: 'custom', customSettings: { isEndpoint: true } } as Partial<ServerConfig>)];
     expect(speedTestableIds(servers)).toEqual(['ok']);
+  });
+
+  it('uses the applied takeover while running and never starts a second Tailscale', () => {
+    const servers = [
+      srv('wg', { protocol: 'wireguard', wireguardSettings: { reverseMesh: true } } as Partial<ServerConfig>),
+      srv('ts', { protocol: 'tailscale', tailscaleSettings: { reverseMesh: true, exitNode: 'exit' } } as Partial<ServerConfig>),
+    ];
+    const tun = { running: true, appliedProxyModeType: 'tun' } as const;
+    const systemProxy = { running: true, appliedProxyModeType: 'systemProxy' } as const;
+    expect(speedTestableIds(servers, desktopSpeedTestCaps(tun, 'systemProxy', 'lin'))).toEqual([]);
+    expect(speedTestableIds(servers, desktopSpeedTestCaps(systemProxy, 'tun', 'mac'))).toEqual(['wg', 'ts']);
+    expect(speedTestableIds(servers, desktopSpeedTestCaps(tun, 'tun', 'win'))).toEqual(['wg', 'ts']);
+    expect(speedTestableIds(servers, desktopSpeedTestCaps({ running: false }, 'manual', 'lin'))).toEqual(['wg']);
+    expect(speedTestableIds(servers, desktopSpeedTestCaps({ running: false }, undefined, 'lin'))).toEqual(['wg']);
+    expect(speedTestableIds(servers, manualSpeedTestCaps(true, 'android'))).toEqual(['wg', 'ts']);
   });
 
   it('TS-exit 是 **path-aware**：主核池不可用（代理没跑）时排除，可用时纳入', () => {

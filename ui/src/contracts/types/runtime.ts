@@ -1,4 +1,4 @@
-import type { LogLevel } from '../types';
+import type { LogLevel, ProxyModeType } from '../types';
 import type { CoreAdmissionKind } from './update';
 /**
  * `proxy:getStatus` 返回 / app-store `proxyStatus`。**逐字段与 Rust `runtime/proxy.rs::ProxyStatus`
@@ -16,6 +16,8 @@ export interface ProxyStatus {
   mainGeneration?: number;
   /** Captured under backend D/selector-intent serialization; absent means unknown. */
   ownedStopContext?: { selectedServerId: string | null; selectionIntentGeneration: number };
+  /** Effective takeover of the running Core, independent of saved changes. */
+  appliedProxyModeType?: ProxyModeType;
   pid?: number;
   /** 起核**就绪**时刻（epoch ms；未运行则缺省）。运行时长的唯一真值 —— 要让时长自己走字，
    *  用它在渲染端本地 tick，别依赖 `uptime`（理由见该字段）。 */

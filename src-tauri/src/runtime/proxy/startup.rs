@@ -2953,6 +2953,7 @@ impl ProxyRuntime {
             actual_server_id: None,
             main_generation: my_gen,
             owned_stop_context: None, // IPC read-time context; never a stored selector mirror.
+            applied_proxy_mode_type: None,
             running: true,
             // 读时投影字段，存储态恒 false（真值 = `start_inflight` 计数，见字段文档）。
             starting: false,

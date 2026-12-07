@@ -402,6 +402,9 @@ fn system_proxy_enable_settles_before_ready_lifecycle_push() {
 #[test]
 fn running_effective_proxy_mode_type_tracks_the_running_snapshot_only() {
     let (rt, _dir) = test_runtime();
+    rt.config
+        .save_full(&two_node_config(7891, "node-a"))
+        .unwrap();
     mark_running(&rt);
     for (mode, expected) in [
         ("systemProxy", ProxyModeType::SystemProxy),
@@ -422,6 +425,12 @@ fn running_effective_proxy_mode_type_tracks_the_running_snapshot_only() {
             "proxyModeType": if mode == "systemProxy" { "tun" } else { "systemProxy" },
         }));
         assert_eq!(rt.running_effective_proxy_mode_type(), Some(expected));
+        assert_eq!(
+            rt.status_with_owned_stop_context()
+                .unwrap()
+                .applied_proxy_mode_type,
+            Some(expected)
+        );
     }
     *rt.startup_snapshot.write().unwrap() = None;
     assert_eq!(
@@ -430,6 +439,12 @@ fn running_effective_proxy_mode_type_tracks_the_running_snapshot_only() {
         "核在跑但无起核快照时必须返回 unknown，不能回落到 current_config"
     );
     *rt.status.write().unwrap() = ProxyStatus::default();
+    assert_eq!(
+        rt.status_with_owned_stop_context()
+            .unwrap()
+            .applied_proxy_mode_type,
+        None
+    );
     assert_eq!(
         rt.running_effective_proxy_mode_type(),
         None,
@@ -1493,6 +1508,7 @@ fn proxy_status_serializes_camel_case_contract() {
         main_generation: 7,
         actual_server_id: Some("measured-node".into()),
         owned_stop_context: None,
+        applied_proxy_mode_type: Some(ProxyModeType::Tun),
         pid: 42,
         start_time: Some(1_700_000_000_000),
         uptime: Some(90),
@@ -1522,6 +1538,7 @@ fn proxy_status_serializes_camel_case_contract() {
     assert_eq!(v["mainGeneration"], 7);
     assert_eq!(v["meshRouteSourceRevision"], 4);
     assert_eq!(v["actualServerId"], "measured-node");
+    assert_eq!(v["appliedProxyModeType"], "tun");
     #[cfg(any(target_os = "android", target_os = "ios"))]
     {
         assert_eq!(v["tailnetReconnectRequired"], true);

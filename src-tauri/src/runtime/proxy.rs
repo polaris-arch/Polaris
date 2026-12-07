@@ -186,7 +186,6 @@ use polaris_config_engine::user_config::dns_constants::PROXY_SELECTOR_TAG;
 use polaris_config_engine::user_config::proxy_mode::ProxyMode;
 #[cfg(test)]
 use polaris_config_engine::user_config::server_config::ServerConfig;
-#[cfg(test)]
 use polaris_config_engine::user_config::ProxyModeType;
 // B8 跟随面：`LifecycleEndResult` / `LifecycleKind` 的生产消费点（`finish_lifecycle` 等）随本批
 // 搬进 `proxy::lifecycle`（它自己 `use` 了这两个），façade 只剩 `proxy/tests/` 经 `use super::*;`
@@ -297,6 +296,9 @@ pub struct ProxyStatus {
     pub main_generation: u64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub owned_stop_context: Option<OwnedStopContext>,
+    /// Effective takeover of the ready Core. The saved setting may still be pending.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub applied_proxy_mode_type: Option<ProxyModeType>,
     /// **是否有起核腿在飞**（`running:false` 期间也可能正在起核——重试预算内一轮可达数十秒）。
     ///
     /// **读时投影**（同 `uptime`）：存储态恒 `false`，真值是 [`ProxyRuntime::start_inflight`] 计数，

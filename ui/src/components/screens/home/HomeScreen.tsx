@@ -71,7 +71,7 @@ import {
 } from '@/domain/direct-selection';
 import { resolveExitNodeFlagCode } from '@/domain/exit-flag';
 import { FlagImg } from '@/components/FlagImg';
-import { speedTestableIds } from '@/domain/endpoint-routes';
+import { desktopSpeedTestCaps, speedTestableIds } from '@/domain/endpoint-routes';
 import { useLatencyStore } from '@/store/use-latency-store';
 import { useSystemProxyLive } from '@/store/use-system-proxy-live';
 import { unlockCooldownRemaining, useUnlockCooldown } from '@/hooks/use-unlock-cooldown';
@@ -267,6 +267,10 @@ export function HomeScreen() {
   /** **核在跑**——本页所有「能不能做这件事」的门都用它（解锁检测要核在跑才有出口可测、测速的
    *  `mainCorePool` 能力位、圆钮该显示断开动作、运行时长在走）。这些能力与系统代理设没设上无关。 */
   const connected = !!proxyStatus?.running;
+  const speedTestCaps = useMemo(
+    () => desktopSpeedTestCaps(proxyStatus, diskConfig?.proxyModeType),
+    [proxyStatus, diskConfig?.proxyModeType]
+  );
   const unlockCooldown = useUnlockCooldown(connected ? unlock.lastRunAt : null);
   /** 系统代理**活态**（地面真相）：读**共享 store**，轮询驱动唯一挂在 App.tsx 顶层。
    *  与状态栏**同一份活态**——两处各起一份轮询会双倍 exec `networksetup`/`gsettings`/`reg`，
@@ -630,7 +634,7 @@ export function HomeScreen() {
       toast.info(t('nodes.speedTestNoActiveExit'));
       return;
     }
-    const reason = speedTestBlockReason(currentServer, { mainCorePool: connected });
+    const reason = speedTestBlockReason(currentServer, speedTestCaps);
     if (reason) {
       toast.info(speedTestBlockedMessage(reason, t));
       return;
@@ -651,7 +655,7 @@ export function HomeScreen() {
       speedTestInFlight.current = false;
       setTesting(false);
     }
-  }, [sentinelSelected, currentServer, connected, applyLatencyResults, t]);
+  }, [sentinelSelected, currentServer, speedTestCaps, applyLatencyResults, t]);
 
   /* ── 出口选单：拾取真实节点 ──
    * 切换本体（先判后切 / 差集走 pull / 节点名 await 前定格 / 两种 toast 互斥）已提到
@@ -717,7 +721,7 @@ export function HomeScreen() {
     async (ids: string[]) => {
       if (ids.length === 0 || speedTestInFlight.current || networkCheckInFlight.current) return;
       // 菜单只决定「测哪些**可见**节点」，不决定「哪些**结构上**可测」——后者是 speedTestableIds 的职责。
-      const testable = new Set(speedTestableIds(servers, { mainCorePool: connected }));
+      const testable = new Set(speedTestableIds(servers, speedTestCaps));
       const target = ids.filter((id) => testable.has(id));
       if (target.length === 0) {
         toast.info(t('nodes.noTestableNodes'));
@@ -739,7 +743,7 @@ export function HomeScreen() {
         setTesting(false);
       }
     },
-    [servers, connected, applyLatencyResults, t]
+    [servers, speedTestCaps, applyLatencyResults, t]
   );
 
   /* ── 网络检测：解锁重检（force 绕 TTL）+ 出口 IP 强制重探（契约要求刷新钮同时驱动两者——

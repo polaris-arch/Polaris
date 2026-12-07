@@ -90,7 +90,9 @@ function WgForm({ instanceId, base }: { instanceId: string; base?: ServerConfig 
   const closeInstance = useDialogStore((state) => state.closeInstance);
   const close = useCallback(() => closeInstance(instanceId), [closeInstance, instanceId]);
   const loadConfig = useAppStore((s) => s.loadConfig);
-  const proxyModeType = useAppStore((s) => s.config?.proxyModeType);
+  const proxyModeType = useAppStore((s) => s.proxyStatus?.running
+    ? s.proxyStatus.appliedProxyModeType
+    : s.config?.proxyModeType);
   // 展示面：组网单例槽判据必须含暂存节点，否则暂存了一个 WARP/TS 还能再建第二个。
   const servers = useEffectiveServers();
   const stagingEnabled = useStagingActive();

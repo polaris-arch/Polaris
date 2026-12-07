@@ -22,7 +22,7 @@ import {
   isMeshNode,
   isSpeedTestable,
   meshAllowsInternet,
-  meshUsesSystemInterface,
+  speedTestUsesSystemInterface,
   speedTestableIds,
   type SpeedTestCaps,
 } from '@/domain/endpoint-routes';
@@ -152,7 +152,7 @@ export function speedTestBlockReason(
   if (stagedOnly) return 'staged-only';
   if (isSpeedTestable(server, caps)) return null;
   const p = server.protocol?.toLowerCase();
-  if (meshUsesSystemInterface(server)) return 'system-interface';
+  if (speedTestUsesSystemInterface(server, caps)) return 'system-interface';
   if (isMeshNode(server) && !meshAllowsInternet(server)) {
     return p === 'tailscale' ? 'ts-no-exit' : 'lan-only';
   }

@@ -1,4 +1,4 @@
-import type { ServerConfig, Protocol, UserConfig } from '../contracts/types';
+import type { ServerConfig, Protocol, ProxyModeType, ProxyStatus, UserConfig } from '../contracts/types';
 import { dedupe, dedupeTrim } from './collections';
 import { isWarpServer, warpSlotTaken } from './warp';
 
@@ -410,22 +410,44 @@ export interface SpeedTestCaps {
   mainCorePool?: boolean;
   /** This explicit user action is prepared by the backend normal-main producer. */
   normalMainRequired?: boolean;
+  /** False only when the measurement path can use userspace for the saved mesh preference. */
+  meshSystemAvailable?: boolean;
 }
 
 export function manualSpeedTestCaps(mainCorePool: boolean, mobileOs = typeof document === 'undefined'
   ? undefined : document.documentElement.dataset.mobileOs): SpeedTestCaps {
-  return { mainCorePool, normalMainRequired: mobileOs === 'ios' };
+  return {
+    mainCorePool,
+    normalMainRequired: mobileOs === 'ios',
+    meshSystemAvailable: mobileOs === 'ios' || mobileOs === 'android' ? false : undefined,
+  };
+}
+
+export function desktopSpeedTestCaps(
+  status: ProxyStatus | null | undefined,
+  savedMode: ProxyModeType | undefined,
+  shellOs = typeof document === 'undefined' ? undefined : document.documentElement.dataset.os,
+): SpeedTestCaps {
+  const mode = status?.running ? status.appliedProxyModeType : (savedMode ?? 'systemProxy');
+  return {
+    mainCorePool: status?.running === true,
+    meshSystemAvailable: shellOs === 'win' || (mode !== undefined && mode !== 'tun') ? false : undefined,
+  };
+}
+
+export function speedTestUsesSystemInterface(server: ServerConfig, caps?: SpeedTestCaps): boolean {
+  return caps?.meshSystemAvailable !== false && meshUsesSystemInterface(server);
 }
 
 /**
  * 节点是否参与测速（path-aware，§16.1）。
- *  - reverseMesh(system 内核接口)：非选中时 dial 走 OS default = 测出直连假好值 → 恒排除。
+ *  - 实际使用 system 内核接口时，非选中探针可能走 OS 默认路由，不能作为该节点的延迟。
  *  - **组网 mesh-only（`meshAllowsInternet=false`）：无公网出口 = 探测必进黑洞、必假超时 → 恒排除。**
  *    两族对称（此前只对 Tailscale 判、WireGuard 漏判）：TS 是「无 exitNode」，WG/WARP 是
  *    「allowInternet=off」——后者 peer.allowed_ips 只含具体段（见 wireguardPeerAllowedIps），
  *    公网探测 URL 不命中 cryptokey routing 即被丢弃。返回的 `-1` 在 UI 上读作「真实超时」而非「未测」
  *    ⇒ 与 TS-mesh-only 同样是伪造数值，故按同一条理由排除。
- *  - TS-exit（exitNode 非空 && 非 reverseMesh）：**仅主核池路径**可测（caps.mainCorePool）——主核 tsnet 认证态活着、
+ *  - 用户态 TS-exit（exitNode 非空）：**仅主核池路径**可测（caps.mainCorePool）——主核 tsnet 认证态活着、
  *    TS tag 已是 probe-selector 成员；临时核路径建不出第二 tsnet 实例，维持排除。
  *  - custom endpoint：raw-JSON 无 gate 真值 → 恒排除。
  * 缺省 caps（不传/临时核口径）：TS 一律不可测——与 ProxyManager.buildSpeedTestOutbound 的 null 分支同口径。
@@ -433,7 +455,7 @@ export function manualSpeedTestCaps(mainCorePool: boolean, mobileOs = typeof doc
  */
 export function isSpeedTestable(server: ServerConfig, caps?: SpeedTestCaps): boolean {
   const p = server.protocol?.toLowerCase();
-  if (meshUsesSystemInterface(server)) return false; // reverseMesh 排除（直连假好值）
+  if (speedTestUsesSystemInterface(server, caps)) return false;
   // ⟺ TS 的 !!exitNode / WG·WARP 的 allowInternet !== false（本文件 meshAllowsInternet）。
   if (isMeshNode(server) && !meshAllowsInternet(server)) return false;
   if (p === 'tailscale') return caps?.mainCorePool === true || caps?.normalMainRequired === true;

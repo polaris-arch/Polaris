@@ -50,7 +50,7 @@ import {
 } from '@/domain/direct-selection';
 import { sortServersByLatency } from '@/domain/server-latency-sort';
 // 全量测速的目标集口径：与首页圆钮 / 节点页「全部测速」**同一条过滤线**（domain 单一真值）。
-import { speedTestableIds } from '@/domain/endpoint-routes';
+import { desktopSpeedTestCaps, speedTestableIds } from '@/domain/endpoint-routes';
 // 桌面通知出口（浮层无 toast 层，且托盘操作常在主窗关闭时发生 → 系统通知是唯一送达路径）。
 import { notifyDesktop, setDesktopNotificationsEnabled } from '@/lib/desktop-notify';
 import { traySwitchFeedback } from './switch-receipt';
@@ -677,7 +677,7 @@ export default function TrayMenu() {
    * 此前只测「当前选中的那一个节点」，与 上游 托盘 `tray-actions.ts:232` 的全量测速分叉，也与本仓
    * 首页圆钮 / 节点页「全部测速」分叉 —— 同一句「测速」在三处测出三个集合。
    *
-   * 集合口径收口到 `speedTestableIds(servers, { mainCorePool: running })`：
+   * 集合口径与主窗共用 `speedTestableIds` 和接管方式判定：
    *  - 与 `HomeScreen.onSpeedTest` / `nodes-logic` 逐字节同一条过滤线（domain 单一真值），
    *    排除结构性测不出真值的节点（reverseMesh 走 OS default 会测出直连假好值 / custom endpoint 无
    *    gate 真值 / TS-mesh-only 是公网黑洞）—— 测了只会产生假数值；
@@ -691,7 +691,7 @@ export default function TrayMenu() {
    * 后 finally 复位。 */
   const onSpeedTest = async () => {
     if (testing) return;
-    const ids = speedTestableIds(servers, { mainCorePool: running });
+    const ids = speedTestableIds(servers, desktopSpeedTestCaps(proxyStatus, config?.proxyModeType));
     const life = trayLifecycle.current, operation = interactionEpoch.current;
     const current = () => mounted.current && interactionActive.current && life === trayLifecycle.current && operation === interactionEpoch.current;
     if (ids.length === 0) {
