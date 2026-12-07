@@ -2,6 +2,7 @@
 # Regenerate after reviewing a vendor change: node scripts/check-dependency-policy.mjs --pin
 ce9af0e09e4bc12d8fa09356b1df5074a784b9d7606460f3a8dc70aa9f39720a  vendor/auto-launch/Cargo.toml
 d0a65e0d6f3ee9c947ee78034be6ba212282d1a268006fc5c5655b621e050871  vendor/bindgen/Cargo.toml
+dc38892494349cb78791a4e83c8ead6b8805a74f3912304bf57a67883416605c  vendor/chrono/Cargo.toml
 3024420ce4b5668a73d3c0ec1733d3fd0c922e66367d0e49678638d2be34a0e0  vendor/clang-sys/Cargo.toml
 dfbf70952e2a3dce3b706a15834084d1f98347fe71d24c3c48fe23b1dbaee22a  vendor/dbus/Cargo.toml
 23c5078548b59236f981491a27271ef70a794d5139a18728e2a118e4d0dcde2b  vendor/derive_more-impl/Cargo.toml
