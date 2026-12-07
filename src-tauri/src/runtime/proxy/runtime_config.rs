@@ -4499,6 +4499,81 @@ impl ProxyRuntime {
         prospective: bool,
         rule_source_recovery: RuleSourceRecovery<'_>,
     ) -> Result<(Arc<SingBoxApiClient>, PendingOperation), Box<RuntimeApplyResult>> {
+        let generation = self.gate.generation();
+        let intent = self.selector_reconcile.intent_generation();
+        let mut left = None;
+        let prepared = self
+            .prepare_runtime_candidate_inner(
+                candidate,
+                expected_desired,
+                saved_owner,
+                offer_confirmation,
+                prospective,
+                rule_source_recovery,
+                &mut left,
+            )
+            .await;
+        self.restore_unpublished_mesh_direct(
+            prepared,
+            left,
+            generation,
+            intent,
+            saved_owner.map(|owner| owner.revision),
+        )
+        .await
+    }
+
+    /// Every decline after the selector-first exit leaves an unpublished candidate:
+    /// roll mesh-direct back here once, or hand the command layer a rebuild when the
+    /// rollback cannot be proven. A stored impact choice keeps the exit, because its
+    /// Plan fences the post-exit control revision and carries the exit plan itself.
+    async fn restore_unpublished_mesh_direct(
+        &self,
+        prepared: Result<(Arc<SingBoxApiClient>, PendingOperation), Box<RuntimeApplyResult>>,
+        left: Option<(
+            polaris_config_engine::builder::hotswitch::HotSwitchPlan,
+            Value,
+        )>,
+        generation: u64,
+        intent: u64,
+        saved_revision: Option<u64>,
+    ) -> Result<(Arc<SingBoxApiClient>, PendingOperation), Box<RuntimeApplyResult>> {
+        let (Err(result), Some((plan, candidate))) = (&prepared, left) else {
+            return prepared;
+        };
+        if result.impact_confirmation.is_some() {
+            return prepared;
+        }
+        let _write = SELECTOR_WRITE_FENCE.begin().await;
+        if self.restore_mesh_direct(&plan, generation).await {
+            return prepared;
+        }
+        Err(Box::new(self.restart_choice_at_revision(
+            &candidate,
+            "structuralChange",
+            vec!["runtime.clash_mode".into()],
+            generation,
+            intent,
+            saved_revision,
+        )))
+    }
+
+    /// `left` holds the selector-first exit from mesh-direct and the candidate it was
+    /// taken for, shared with the resource retry so its pending carries the same exit.
+    #[allow(clippy::too_many_arguments)]
+    async fn prepare_runtime_candidate_inner(
+        self: &Arc<Self>,
+        candidate: Value,
+        expected_desired: Option<&Value>,
+        saved_owner: Option<StagedSaveOwner>,
+        offer_confirmation: bool,
+        prospective: bool,
+        rule_source_recovery: RuleSourceRecovery<'_>,
+        left: &mut Option<(
+            polaris_config_engine::builder::hotswitch::HotSwitchPlan,
+            Value,
+        )>,
+    ) -> Result<(Arc<SingBoxApiClient>, PendingOperation), Box<RuntimeApplyResult>> {
         let decline = |result| Err(Box::new(result));
         let generation = self.gate.generation();
         let intent = self.selector_reconcile.intent_generation();
@@ -5163,7 +5238,6 @@ impl ProxyRuntime {
         // route switches to direct selector-first, before the candidate publishes.
         let dormant_mesh_modes = baseline.dormant_mesh_modes();
         let direct = is_direct_selection(typed.effective_selected_server_id());
-        let mut left_mesh_direct = None;
         if (direct || dormant_mesh_modes && has_compiled_modes(&generated))
             && generated
                 .dns
@@ -5259,23 +5333,22 @@ impl ProxyRuntime {
                         intent,
                     )
                 };
-                left_mesh_direct = if dormant_mesh_modes {
+                if dormant_mesh_modes {
                     if client.set_clash_mode(mode).await.is_err() {
                         return decline(RuntimeApplyResult::status("unconfirmed"));
                     }
-                    None
                 } else {
                     match self
                         .leave_mesh_direct_before_publish(generation, intent)
                         .await
                     {
-                        Ok(plan) => Some(plan),
+                        Ok(plan) => *left = Some((plan, candidate.clone())),
                         Err(true) => return decline(RuntimeApplyResult::status("unconfirmed")),
                         Err(false) => return decline(unrestored()),
                     }
-                };
+                }
                 // The selector write and the mode write each advance the control revision.
-                let writes = if left_mesh_direct.is_some() { 2 } else { 1 };
+                let writes = if left.is_some() { 2 } else { 1 };
                 let verified = match paired_runtime_capabilities(&client, &baseline.pairing).await {
                     Ok(latest)
                         if !identity_equal(
@@ -5294,17 +5367,7 @@ impl ProxyRuntime {
                     },
                     Err(result) => Err(result),
                 };
-                capabilities = match verified {
-                    Ok(latest) => latest,
-                    Err(result) => {
-                        if let Some(plan) = &left_mesh_direct {
-                            if !self.restore_mesh_direct(plan, generation).await {
-                                return decline(unrestored());
-                            }
-                        }
-                        return Err(result);
-                    }
-                };
+                capabilities = verified?;
             }
         }
         let groups_started_at = Instant::now();
@@ -5569,13 +5632,14 @@ impl ProxyRuntime {
                         &deps,
                         observed,
                     ) {
-                        let retried = Box::pin(self.prepare_runtime_candidate(
+                        let retried = Box::pin(self.prepare_runtime_candidate_inner(
                             candidate,
                             expected_desired,
                             saved_owner,
                             offer_confirmation,
                             prospective,
                             RuleSourceRecovery::Retry(&source, &generated.outbounds),
+                            left,
                         ))
                         .await;
                         return match retried {
@@ -5751,7 +5815,7 @@ impl ProxyRuntime {
             tailscale_claim,
             system_tailscale_edit,
             tailscale_replay: None,
-            left_mesh_direct,
+            left_mesh_direct: left.as_ref().map(|(plan, _)| plan.clone()),
             generation,
             intent,
             candidate,
@@ -6938,6 +7002,7 @@ impl ProxyRuntime {
                     return RuntimeApplyResult::status("unconfirmed");
                 }
                 if let Some(plan) = &pending.left_mesh_direct {
+                    let _write = SELECTOR_WRITE_FENCE.begin().await;
                     if !self.restore_mesh_direct(plan, pending.generation).await {
                         return self.restart_choice_at_revision(
                             &pending.candidate,

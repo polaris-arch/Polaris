@@ -456,7 +456,7 @@ fn unverified_peers_never_receive_a_compatibility_restart_choice() {
     let source = crate::test_support::crate_code("runtime/proxy/runtime_config.rs");
     let body = crate::commands::guard_scan::impl_method_body(
         &source,
-        "    async fn prepare_runtime_candidate(",
+        "    async fn prepare_runtime_candidate_inner(",
     );
     assert!(body.contains("paired_runtime_capabilities(&client, &baseline.pairing)"));
     assert!(!body.contains("unsupportedCore"));
@@ -2638,6 +2638,74 @@ async fn unapplied_receipt_restores_left_mesh_direct_or_requires_rebuild() {
                 (mode.as_deref(), selected.as_str()),
                 (Some(NORMAL), DIRECT_TAG)
             );
+        }
+    }
+}
+
+// #14: any decline after the selector-first exit, such as an impact confirmation
+// from other staged edits, restores mesh-direct once in the wrapper; an unproven
+// rollback becomes the rebuild, and a stored impact choice keeps the exit it fenced.
+// The Core RPC fixture has no clash-mode service, so the decline is injected here.
+#[tokio::test]
+async fn unpublished_candidate_restores_left_mesh_direct_or_requires_rebuild() {
+    use crate::runtime::management_api::GroupSelection;
+    use polaris_config_engine::builder::hotswitch::{HotSwitchPlan, HotSwitchPut};
+    use polaris_config_engine::user_config::dns_constants::{DIRECT_TAG, PROXY_SELECTOR_TAG};
+    for (restorable, stored_choice) in [(true, false), (false, false), (true, true)] {
+        let (rt, _dir, _calls) = crate::runtime::proxy::tests::test_runtime_recording();
+        let pending = ts_pending_raw_fixture(&rt, runnable_config_fixture());
+        *rt.current_config.write().unwrap() = Some(pending.desired.clone());
+        let plan = HotSwitchPlan {
+            puts: vec![HotSwitchPut {
+                selector_tag: PROXY_SELECTOR_TAG.into(),
+                member_tag: DIRECT_TAG.into(),
+                old_member_tag: Some("TS Mesh".into()),
+            }],
+            ..Default::default()
+        };
+        let sink = Arc::new(super::super::hot_switch::TestPutSink::default());
+        *sink.mode.lock().unwrap() = Some(NORMAL.into());
+        sink.mode_noop.store(!restorable, Ordering::SeqCst);
+        sink.follow_puts.store(true, Ordering::SeqCst);
+        *sink.groups.lock().unwrap() = Some(vec![GroupSelection {
+            tag: PROXY_SELECTOR_TAG.into(),
+            selected: DIRECT_TAG.into(),
+        }]);
+        *rt.management_api_stub.lock().unwrap() = Some(Arc::clone(&sink));
+        let mut declined = RuntimeApplyResult::status("impactConfirmationRequired");
+        declined.impact_confirmation = stored_choice.then(|| "choice".into());
+        let result = rt
+            .restore_unpublished_mesh_direct(
+                Err(Box::new(declined)),
+                Some((plan, pending.candidate)),
+                pending.generation,
+                pending.intent,
+                None,
+            )
+            .await
+            .err()
+            .unwrap();
+        let mode = sink.mode.lock().unwrap().clone();
+        let selected = sink.groups.lock().unwrap().as_ref().unwrap()[0]
+            .selected
+            .clone();
+        if stored_choice {
+            assert_eq!(result.status, "impactConfirmationRequired");
+            assert_eq!(
+                (mode.as_deref(), selected.as_str()),
+                (Some(NORMAL), DIRECT_TAG)
+            );
+        } else if restorable {
+            assert_eq!(result.status, "impactConfirmationRequired");
+            assert_eq!(
+                (mode.as_deref(), selected.as_str()),
+                (Some(MESH_DIRECT), "TS Mesh")
+            );
+        } else {
+            // The command layer confirms this choice once and rebuilds.
+            assert_eq!(result.status, "restartRequired");
+            assert!(result.restart_confirmation.is_some());
+            assert_eq!(result.reasons[0].path, "runtime.clash_mode");
         }
     }
 }
