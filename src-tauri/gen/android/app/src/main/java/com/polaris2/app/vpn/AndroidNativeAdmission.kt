@@ -339,11 +339,13 @@ internal class AndroidNativeAdmission(
     /** An authenticated ABORTED_UNAPPLIED receipt covers all releases for this candidate. */
     internal fun acknowledgeAbortedRuntimeWriters(
         ticketId: String, runId: String, birthNonce: String, incarnation: String, digest: String,
+        committedRunNonces: Set<String> = emptySet(),
     ): Boolean = synchronized(lock) {
         val ticket = entries[ticketId]?.ticket?.takeIf { it.logicalId == runId } ?: return@synchronized false
         val entry = runtimeMainEntryLocked(ticket, birthNonce) ?: return@synchronized false
         val settled = entry.runtimeWriters.values.filter {
-            !it.acknowledged && it.scope.incarnation == incarnation && it.scope.configDigest == digest
+            !it.acknowledged && it.scope.incarnation == incarnation && it.scope.configDigest == digest &&
+                it.scope.runNonce !in committedRunNonces
         }
         if (settled.any { it.outcome == RuntimeWriterOutcome.Held }) return@synchronized false
         if (settled.isNotEmpty()) {
@@ -362,20 +364,20 @@ internal class AndroidNativeAdmission(
         runtimeMainEntryLocked(ticket, birthNonce)?.runtimeWriters?.values?.any { it.outcome == RuntimeWriterOutcome.Held } == true
     }
 
-    internal fun runtimeWriterLimitReached(ticket: Ticket, birthNonce: String): Boolean = synchronized(lock) {
-        runtimeMainEntryLocked(ticket, birthNonce)?.let { !runtimeWriterSlotAvailable(it) } == true
+    internal fun runtimeWriterSlots(ticket: Ticket, birthNonce: String): Int = synchronized(lock) {
+        runtimeMainEntryLocked(ticket, birthNonce)?.let { runtimeWriterSlots(it) } ?: 0
     }
 
     private fun runtimeMainEntryLocked(ticket: Ticket, birthNonce: String): Entry? =
         entries[ticket.id]?.takeIf { it.ticket === ticket && ticket.kind == Kind.Main && it.store?.birthNonce == birthNonce }
 
-    private fun runtimeWriterSlotAvailable(entry: Entry): Boolean =
-        entry.runtimeWriters.values.count { !it.acknowledged } < AndroidTailscaleStoreCustody.MAX_RUNS
+    private fun runtimeWriterSlots(entry: Entry): Int =
+        (AndroidTailscaleStoreCustody.MAX_RUNS - entry.runtimeWriters.values.count { !it.acknowledged }).coerceAtLeast(0)
 
     private fun runtimeWriterAdmissionLocked(ticket: Ticket, birthNonce: String, bytes: Int): Entry? =
         runtimeMainEntryLocked(ticket, birthNonce)?.takeIf {
             it.state == State.BirthEntered && fenceId == null && !capacityClosed && entries.values.none { row -> row.targetAction != null } &&
-                runtimeWriterSlotAvailable(it) && bytes <= MAX_SCOPED_BYTES - scopedBytesLocked()
+                runtimeWriterSlots(it) > 0 && bytes <= MAX_SCOPED_BYTES - scopedBytesLocked()
         }
 
     /** Reserve the same worst-case wire size before the Core assigns a nonce, sequence or generation. */

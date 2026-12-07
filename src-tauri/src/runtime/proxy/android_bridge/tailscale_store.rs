@@ -113,35 +113,49 @@ impl RuntimeMainWriter {
 }
 
 #[cfg(any(target_os = "android", test))]
-pub(super) fn decode_runtime_main_writer(
+pub(super) fn decode_runtime_main_writers(
     raw: &str,
     target: &super::AndroidExactTarget,
     digest: &str,
-) -> Result<RuntimeMainWriter, String> {
+) -> Result<Vec<RuntimeMainWriter>, String> {
+    #[derive(serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    struct Cohort {
+        writers: Vec<RuntimeMainWriter>,
+    }
     if raw.len() > MAX_BYTES || !target.is_valid() || !hex64(digest) {
         return Err(UNKNOWN.into());
     }
-    let writer: RuntimeMainWriter = serde_json::from_str(raw).map_err(|_| UNKNOWN)?;
-    let scope = &writer.scope;
-    if writer.contract_version != "polaris-android-runtime-ts-writer-v1"
-        || writer.run_id != target.run_id
-        || writer.birth_nonce != target.birth_nonce
-        || !native_id(&writer.process_nonce, 128)
-        || !native_id(&writer.native_ticket_id, 128)
-        || !native_id(&scope.incarnation, 128)
-        || !hex64(&scope.run_nonce)
-        || scope.config_digest != digest
-        || [&scope.resource_sequence, &scope.generation]
-            .into_iter()
-            .any(|value| {
-                !value
-                    .parse::<i64>()
-                    .is_ok_and(|n| n > 0 && n.to_string() == *value)
-            })
-    {
+    let Cohort { writers } = serde_json::from_str(raw).map_err(|_| UNKNOWN)?;
+    if writers.is_empty() {
         return Err(UNKNOWN.into());
     }
-    Ok(writer)
+    let mut nonces = std::collections::BTreeSet::new();
+    let mut sequences = std::collections::BTreeSet::new();
+    for writer in &writers {
+        let scope = &writer.scope;
+        if writer.contract_version != "polaris-android-runtime-ts-writer-v1"
+            || writer.run_id != target.run_id
+            || writer.birth_nonce != target.birth_nonce
+            || !native_id(&writer.process_nonce, 128)
+            || !native_id(&writer.native_ticket_id, 128)
+            || !native_id(&scope.incarnation, 128)
+            || !hex64(&scope.run_nonce)
+            || scope.config_digest != digest
+            || !nonces.insert(&scope.run_nonce)
+            || !sequences.insert(&scope.resource_sequence)
+            || [&scope.resource_sequence, &scope.generation]
+                .into_iter()
+                .any(|value| {
+                    !value
+                        .parse::<i64>()
+                        .is_ok_and(|n| n > 0 && n.to_string() == *value)
+                })
+        {
+            return Err(UNKNOWN.into());
+        }
+    }
+    Ok(writers)
 }
 
 pub(in crate::runtime::proxy) fn select_current_start_runs<'a>(
@@ -916,9 +930,8 @@ pub(crate) async fn observe_main(
 #[cfg(target_os = "android")]
 #[derive(PartialEq, Eq)]
 pub(in crate::runtime::proxy) enum RuntimeMainAdmission {
-    Available,
+    Available { writer_slots: usize },
     Quarantined,
-    WriterLimitReached,
 }
 
 #[cfg(target_os = "android")]
@@ -935,7 +948,7 @@ pub(in crate::runtime::proxy) async fn check_runtime_main_admission(
         run_id: String,
         birth_nonce: String,
         quarantined: bool,
-        writer_limit_reached: bool,
+        writer_slots: usize,
     }
     if !target.is_valid() {
         return Err(UNKNOWN.into());
@@ -955,10 +968,10 @@ pub(in crate::runtime::proxy) async fn check_runtime_main_admission(
         && admission.birth_nonce == target.birth_nonce)
         .then_some(if admission.quarantined {
             RuntimeMainAdmission::Quarantined
-        } else if admission.writer_limit_reached {
-            RuntimeMainAdmission::WriterLimitReached
         } else {
-            RuntimeMainAdmission::Available
+            RuntimeMainAdmission::Available {
+                writer_slots: admission.writer_slots,
+            }
         })
         .ok_or_else(|| UNKNOWN.into())
 }
@@ -968,6 +981,7 @@ pub(in crate::runtime::proxy) async fn acknowledge_aborted_runtime_main(
     original: &AndroidStoreCustody,
     incarnation: &str,
     candidate_digest: &str,
+    committed: &[std::sync::Arc<RuntimeMainWriter>],
 ) -> Result<(), String> {
     let original = original.original();
     let mut request = args("acknowledgeAbortedRuntimeMain");
@@ -979,6 +993,10 @@ pub(in crate::runtime::proxy) async fn acknowledge_aborted_runtime_main(
             "birthNonce": original.main_birth_nonce,
             "incarnation": incarnation,
             "candidateDigest": candidate_digest,
+            "committedRunNonces": committed.iter()
+                .filter(|writer| writer.scope.config_digest == candidate_digest)
+                .map(|writer| &writer.scope.run_nonce)
+                .collect::<Vec<_>>(),
         })
         .to_string(),
     );
@@ -991,21 +1009,23 @@ pub(in crate::runtime::proxy) async fn observe_runtime_main(
     target: &super::AndroidExactTarget,
     digest: &str,
     original: &AndroidStoreCustody,
-) -> Result<RuntimeMainWriter, String> {
+) -> Result<Vec<RuntimeMainWriter>, String> {
     let mut request = args("observeRuntimeMain");
     request.run_id = Some(target.run_id.clone());
     request.birth_nonce = Some(target.birth_nonce.clone());
     request.expected_actual_config_digest = Some(digest.into());
-    let writer = decode_runtime_main_writer(&call(request).await?, target, digest)?;
+    let writers = decode_runtime_main_writers(&call(request).await?, target, digest)?;
     if original.original.producer_kind != "Main"
-        || writer.run_id != original.original.logical_instance_id
-        || writer.birth_nonce != original.original.main_birth_nonce
-        || writer.process_nonce != original.original.process_nonce
-        || writer.native_ticket_id != original.original.native_ticket_id
+        || writers.iter().any(|writer| {
+            writer.run_id != original.original.logical_instance_id
+                || writer.birth_nonce != original.original.main_birth_nonce
+                || writer.process_nonce != original.original.process_nonce
+                || writer.native_ticket_id != original.original.native_ticket_id
+        })
     {
         return Err(UNKNOWN.into());
     }
-    Ok(writer)
+    Ok(writers)
 }
 
 #[cfg(target_os = "android")]

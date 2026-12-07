@@ -9,6 +9,7 @@ import java.lang.reflect.InvocationTargetException
 import java.lang.reflect.Method
 import java.lang.reflect.Proxy
 import java.util.concurrent.atomic.AtomicBoolean
+import org.json.JSONArray
 import org.json.JSONObject
 
 /** Typed Go registration for the original Android main server. */
@@ -145,7 +146,7 @@ internal object AndroidRuntimeTailscaleBridge {
         return JSONObject().put("contractVersion", ADMISSION_CONTRACT).put("processNonce", ledger.processNonce)
             .put("nativeTicketId", ticket.id).put("runId", attempt.runId).put("birthNonce", attempt.birthNonce)
             .put("quarantined", attempt.runtimeTailscaleQuarantined)
-            .put("writerLimitReached", ledger.runtimeWriterLimitReached(ticket, attempt.birthNonce))
+            .put("writerSlots", ledger.runtimeWriterSlots(ticket, attempt.birthNonce))
     }
 
     fun joinsOriginalOnReload(
@@ -172,11 +173,13 @@ internal object AndroidRuntimeTailscaleBridge {
         val ticket = checkNotNull(attempt.nativeTicket)
         val identity = checkNotNull(attempt.runtimeAdmission?.identity)
         check(hex64.matches(digest))
-        val scope = checkNotNull(TransientLoginHost.observeRuntimeScope(attempt, identity.incarnation, digest) { original ->
+        val scopes = checkNotNull(TransientLoginHost.observeRuntimeScopes(attempt, identity.incarnation, digest) { original ->
             isCurrent(attempt, ticket, ledger) && attempt.runtimeAdmission?.identity?.incarnation == identity.incarnation &&
                 ledger.runtimeWriterHistory(ticket, attempt.birthNonce, original)?.outcome == AndroidNativeAdmission.RuntimeWriterOutcome.Held
         })
-        return receipt(ledger.processNonce, ticket.id, attempt.runId, attempt.birthNonce, scope)
+        return JSONObject().put("writers", JSONArray(scopes.map { scope ->
+            receipt(ledger.processNonce, ticket.id, attempt.runId, attempt.birthNonce, scope)
+        }))
     }
 
     /** Reads only a retained terminal callback on the original Entry, including after registry release. */
@@ -197,8 +200,10 @@ internal object AndroidRuntimeTailscaleBridge {
         check(binding.getString("processNonce") == ledger.processNonce)
         val digest = binding.getString("candidateDigest")
         check(hex64.matches(digest))
+        val committed = binding.getJSONArray("committedRunNonces")
+        val nonces = (0 until committed.length()).map { committed.getString(it) }.toSet()
         check(ledger.acknowledgeAbortedRuntimeWriters(binding.getString("nativeTicketId"), binding.getString("runId"),
-            binding.getString("birthNonce"), binding.getString("incarnation"), digest))
+            binding.getString("birthNonce"), binding.getString("incarnation"), digest, nonces))
         return JSONObject().put("acknowledged", true)
     }
 

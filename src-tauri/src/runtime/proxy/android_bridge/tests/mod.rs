@@ -187,7 +187,7 @@ fn android_receipt_requires_exact_run_config_and_claim() {
 }
 
 #[test]
-fn android_runtime_tailscale_writer_must_match_the_original_birth_and_candidate() {
+fn android_runtime_tailscale_writers_must_match_the_original_birth_and_candidate() {
     let target = AndroidExactTarget {
         run_id: "candidate-7".into(),
         birth_nonce: "birth-7".into(),
@@ -218,10 +218,25 @@ fn android_runtime_tailscale_writer_must_match_the_original_birth_and_candidate(
             "taildrop_directory": "/files/tailscale/ts/Taildrop"
         }))
         .unwrap();
-    let writer = tailscale_store::decode_runtime_main_writer(&raw.to_string(), &target, &digest)
-        .expect("current native writer");
+    let mut sibling = raw.clone();
+    sibling["scope"]["runNonce"] = serde_json::json!("e".repeat(64));
+    sibling["scope"]["resourceSequence"] = serde_json::json!("18");
+    sibling["scope"]["tag"] = serde_json::json!("Sibling");
+    sibling["scope"]["stateDirectory"] = serde_json::json!("/files/tailscale/sibling");
+    sibling["scope"]["taildropDirectory"] = serde_json::json!("/files/tailscale/sibling/Taildrop");
+    let decode = |rows| {
+        tailscale_store::decode_runtime_main_writers(
+            &serde_json::json!({"writers": rows}).to_string(),
+            &target,
+            &digest,
+        )
+    };
+    let writers = decode(vec![raw.clone(), sibling.clone()]).expect("both writers from this Plan");
+    let writer = &writers[0];
     assert!(writer.matches("original-core", &endpoint));
     assert!(!writer.matches("successor-core", &endpoint));
+    assert!(!writers[1].matches("original-core", &endpoint));
+    assert!(decode(vec![raw.clone(), raw.clone()]).is_err());
     endpoint.taildrop_directory = Some("/files/tailscale/other/Taildrop".into());
     assert!(!writer.matches("original-core", &endpoint));
 
@@ -232,14 +247,9 @@ fn android_runtime_tailscale_writer_must_match_the_original_birth_and_candidate(
         ("/scope/generation", serde_json::json!("0")),
         ("/scope/runNonce", serde_json::json!("unbound-writer")),
     ] {
-        let mut foreign = raw.clone();
+        let mut foreign = sibling.clone();
         *foreign.pointer_mut(path).unwrap() = invalid;
-        assert!(tailscale_store::decode_runtime_main_writer(
-            &foreign.to_string(),
-            &target,
-            &digest
-        )
-        .is_err());
+        assert!(decode(vec![raw.clone(), foreign]).is_err());
     }
 }
 

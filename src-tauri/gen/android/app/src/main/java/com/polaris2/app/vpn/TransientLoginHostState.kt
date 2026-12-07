@@ -122,13 +122,15 @@ internal class TransientLoginHostState(
         true
     } == true
 
-    fun observeRuntimeScope(
+    fun observeRuntimeScopes(
         owner: MainKernelAttempt<*>, incarnation: String, digest: String, allowed: (RuntimeTailscaleWriterScope) -> Boolean,
-    ): RuntimeTailscaleWriterScope? = tryRuntimeClaim {
-        val key = runtimeClaims.keys.singleOrNull { (attempt, scope) ->
+    ): List<RuntimeTailscaleWriterScope>? = tryRuntimeClaim {
+        val keys = runtimeClaims.keys.filter { (attempt, scope) ->
             attempt === owner && scope.incarnation == incarnation && scope.configDigest == digest
         }
-        key?.second?.takeIf { !owner.revoked && allowed(it) && runtimeClaims.containsKey(key) }
+        if (keys.isEmpty() || owner.revoked || keys.any { !allowed(it.second) || !runtimeClaims.containsKey(it) })
+            return@tryRuntimeClaim null
+        keys.map { it.second }
     }
 
     private inline fun <T> tryRuntimeClaim(action: () -> T): T? {

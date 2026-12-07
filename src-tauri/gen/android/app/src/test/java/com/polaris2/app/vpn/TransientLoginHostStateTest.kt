@@ -587,18 +587,22 @@ class TransientLoginHostStateTest {
         val adjacent = File(f.directory.parentFile, f.directory.name + "-sibling").canonicalFile
         val siblingScope = runtimeScope(adjacent, 2).copy(configDigest = "c".repeat(64))
         assertTrue(f.host.claimRuntimeDirectories(original, siblingScope, setOf(adjacent.path)) { true })
-        assertEquals(scope, f.host.observeRuntimeScope(original, scope.incarnation, scope.configDigest) { true })
-        assertNull(f.host.observeRuntimeScope(original, "other-incarnation", scope.configDigest) { true })
-        assertNull(f.host.observeRuntimeScope(original, scope.incarnation, scope.configDigest) { false })
-        assertNull(f.host.observeRuntimeScope(successor, scope.incarnation, scope.configDigest) { true })
+        val thirdDir = File(f.directory.parentFile, f.directory.name + "-third").canonicalFile
+        val samePlan = runtimeScope(thirdDir, 3)
+        assertTrue(f.host.claimRuntimeDirectories(original, samePlan, setOf(thirdDir.path)) { true })
+        assertEquals(setOf(scope, samePlan), f.host.observeRuntimeScopes(original, scope.incarnation, scope.configDigest) { true }?.toSet())
+        assertNull(f.host.observeRuntimeScopes(original, "other-incarnation", scope.configDigest) { true })
+        assertNull(f.host.observeRuntimeScopes(original, scope.incarnation, scope.configDigest) { it == scope })
+        assertNull(f.host.observeRuntimeScopes(successor, scope.incarnation, scope.configDigest) { true })
         assertFalse(f.host.releaseRuntimeDirectories(original, scope.copy(generation = scope.generation + 1)))
 
         original.revokeAndDetachTun()
-        assertFalse(f.host.claimRuntimeDirectories(original, runtimeScope(f.cache, 3), setOf(f.cache.path)) { true })
-        assertNull(f.host.observeRuntimeScope(original, scope.incarnation, scope.configDigest) { true })
+        assertFalse(f.host.claimRuntimeDirectories(original, runtimeScope(f.cache, 4), setOf(f.cache.path)) { true })
+        assertNull(f.host.observeRuntimeScopes(original, scope.incarnation, scope.configDigest) { true })
         f.host.closeMain(original) { }
         assertFalse(f.host.releaseRuntimeDirectories(successor, scope))
         assertTrue(f.host.releaseRuntimeDirectories(original, siblingScope))
+        assertTrue(f.host.releaseRuntimeDirectories(original, samePlan))
         assertFalse(f.host.validateRuntimeDirectories(successor, directories) { true })
         assertTrue(runCatching { f.host.withMainConfig(successor, "same-state-directory") { } }.isFailure)
 
@@ -698,7 +702,7 @@ class TransientLoginHostStateTest {
             await(entered)
             assertFalse(f.host.validateRuntimeDirectories(main, directories) { error("must fail at the lock") })
             assertFalse(f.host.claimRuntimeDirectories(main, another, directories) { error("must fail at the lock") })
-            assertNull(f.host.observeRuntimeScope(main, original.incarnation, original.configDigest) { error("must fail at the lock") })
+            assertNull(f.host.observeRuntimeScopes(main, original.incarnation, original.configDigest) { error("must fail at the lock") })
             assertTrue(f.host.releaseRuntimeDirectories(main, original))
             assertEquals(1L, finishStart.count)
         } finally {
