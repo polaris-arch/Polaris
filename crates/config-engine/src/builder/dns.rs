@@ -948,9 +948,13 @@ pub fn build_dns_config(
         });
     }
 
-    // P6 局域网网关：local DNS server 邻居解析（sing-box 1.14 neighbor_domain）。
-    // 仅当用户配置了 neighborDomains 且平台支持时附到 dns-local。
-    if is_source_device_match_supported(&deps.platform) {
+    // Saved LAN neighbor suffixes only participate while TUN owns takeover.
+    if is_source_device_match_supported(&deps.platform)
+        && config
+            .proxy_mode_type
+            .effective_on(Platform::parse(&deps.platform))
+            .is_tun()
+    {
         let neighbor_domains: Vec<String> = dedupe(
             config
                 .tun_config
@@ -1118,6 +1122,7 @@ pub fn build_dns_config(
         .clone();
     mdns.tag = "dns-mdns".into();
     mdns.type_field = Some("mdns".into());
+    mdns.neighbor_domain = None;
     dns_config.servers.push(mdns);
     let lan_rules = vec![
         DnsRule {

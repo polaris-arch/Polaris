@@ -936,33 +936,44 @@ fn probe_proxy_emits_server_and_leading_rule() {
 }
 
 #[test]
-fn neighbor_domains_attached_to_dns_local_on_linux() {
-    // Linux + neighborDomains → dns-local.neighbor_domain 归一化（.lan）。
+fn neighbor_domains_only_attach_to_local_dns_in_supported_tun_mode() {
     let mut cfg = base_config();
     cfg.tun_config = Some(TunModeConfig {
-        neighbor_domains: Some(vec!["lan".into(), "home.arpa".into()]),
-        ..Default::default()
-    });
-    let c = build_dns_config(&cfg, &BTreeMap::new(), &deps_false());
-    let local = c.servers.iter().find(|s| s.tag == "dns-local").unwrap();
-    let nd = local.neighbor_domain.as_ref().unwrap();
-    assert!(nd.contains(&".lan".into()));
-    assert!(nd.contains(&".home.arpa".into()));
-}
-
-#[test]
-fn neighbor_domains_skipped_on_win32() {
-    // win32 不支持 source device match → 不附 neighbor_domain。
-    let mut cfg = base_config();
-    cfg.tun_config = Some(TunModeConfig {
-        neighbor_domains: Some(vec!["lan".into()]),
+        neighbor_domains: Some(vec![".".into(), "lan".into(), ".lan".into()]),
         ..Default::default()
     });
     let mut deps = deps_false();
-    deps.platform = "win32".into();
-    let c = build_dns_config(&cfg, &BTreeMap::new(), &deps);
-    let local = c.servers.iter().find(|s| s.tag == "dns-local").unwrap();
-    assert!(local.neighbor_domain.is_none());
+    for (platform, supported) in [("linux", true), ("darwin", true), ("win32", false)] {
+        deps.platform = platform.into();
+        for mode in [
+            ProxyModeType::Tun,
+            ProxyModeType::SystemProxy,
+            ProxyModeType::Manual,
+            ProxyModeType::Tun,
+        ] {
+            cfg.proxy_mode_type = mode;
+            let generated = build_dns_config(&cfg, &BTreeMap::new(), &deps);
+            let local = generated
+                .servers
+                .iter()
+                .find(|server| server.tag == "dns-local")
+                .unwrap();
+            if supported && mode.is_tun() {
+                assert_eq!(
+                    local.neighbor_domain.as_deref(),
+                    Some([".".to_string(), ".lan".to_string()].as_slice())
+                );
+            } else {
+                assert!(local.neighbor_domain.is_none(), "{platform} {mode:?}");
+            }
+            let mdns = generated
+                .servers
+                .iter()
+                .find(|server| server.tag == "dns-mdns")
+                .unwrap();
+            assert!(mdns.neighbor_domain.is_none());
+        }
+    }
 }
 
 #[test]
