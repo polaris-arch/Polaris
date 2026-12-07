@@ -3392,38 +3392,39 @@ impl ProxyRuntime {
         let mut events = self.runtime_apply_events.subscribe();
         let wait = async {
             loop {
-                let generation = self.gate.generation();
-                let (superseded, ready_generation) = {
+                let (apply_id, lifecycle) = {
                     let observed = events.borrow_and_update();
-                    let apply_id = observed.tailscale_apply_id(owner, initial);
-                    let superseded = observed.lifecycle.as_ref().is_some_and(|event| {
-                        let failed = matches!(event.phase, "stopped" | "failed")
-                            && (apply_id.is_some() && event.apply_id == apply_id
-                                || event.main_generation > owner.generation);
-                        let other_ready = event.main_generation == generation
-                            && generation != owner.generation
-                            && event.apply_id != apply_id;
-                        event.terminal && (failed || other_ready)
-                    });
-                    // Only the original graph or the exact attributable rebuild
-                    // can make this saved profile ready for authorization.
-                    let ready_generation = match apply_id {
-                        None => Some(owner.generation),
-                        Some(id) => observed
-                            .lifecycle
-                            .as_ref()
-                            .filter(|event| event.apply_id == Some(id) && event.phase == "ready")
-                            .map(|event| event.main_generation),
-                    };
                     (
-                        superseded || apply_id.is_none() && generation != owner.generation,
-                        ready_generation,
+                        observed.tailscale_apply_id(owner, initial),
+                        observed.lifecycle.clone(),
                     )
+                };
+                let generation = self.gate.generation();
+                if events.has_changed().is_ok_and(|changed| changed) {
+                    continue;
+                }
+                let superseded = lifecycle.as_ref().is_some_and(|event| {
+                    let failed = matches!(event.phase, "stopped" | "failed")
+                        && (apply_id.is_some() && event.apply_id == apply_id
+                            || event.main_generation > owner.generation);
+                    let other_ready = event.main_generation == generation
+                        && generation != owner.generation
+                        && event.apply_id != apply_id;
+                    event.terminal && (failed || other_ready)
+                });
+                // Only the original graph or the exact attributable rebuild
+                // can make this saved profile ready for authorization.
+                let ready_generation = match apply_id {
+                    None => Some(owner.generation),
+                    Some(id) => lifecycle
+                        .filter(|event| event.apply_id == Some(id) && event.phase == "ready")
+                        .map(|event| event.main_generation),
                 };
                 if !self.saved_revision_matches(Some(owner.revision))
                     || !self.selector_intent_is_current(owner.intent)
                     || attempt.is_some_and(|attempt| attempt.cancelled())
                     || superseded
+                    || apply_id.is_none() && generation != owner.generation
                 {
                     return None;
                 }
