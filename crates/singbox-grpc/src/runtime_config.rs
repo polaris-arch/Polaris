@@ -60,6 +60,23 @@ impl SingBoxApiClient {
         request
     }
 
+    /// Reconcile the scoped default on the authenticated Linux Core.
+    pub async fn set_tailscale_scoped_exit(
+        &self,
+        endpoint_tag: String,
+        ipv6: bool,
+    ) -> Result<(), ClientError> {
+        let mut client = self.runtime_config_client();
+        self.unary(
+            client.set_tailscale_scoped_exit(self.runtime_config_request(
+                daemon::SetTailscaleScopedExitRequest { endpoint_tag, ipv6 },
+                UNARY_DEADLINE,
+            )),
+        )
+        .await?;
+        Ok(())
+    }
+
     /// Query this runtime; an absent additive service is unsupported, never success.
     pub async fn get_runtime_capabilities(
         &self,

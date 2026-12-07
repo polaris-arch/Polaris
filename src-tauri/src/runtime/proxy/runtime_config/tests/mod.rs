@@ -5271,6 +5271,7 @@ struct NativeRetirementRpcFixture {
     failed_plans: Arc<std::sync::Mutex<Vec<polaris_singbox_grpc::tonic::Code>>>,
     failed_plan_reply: Arc<std::sync::Mutex<Option<daemon::RuntimeConfigPlan>>>,
     graph_on_failed_plan: Arc<std::sync::Mutex<Option<(daemon::RuntimeIdentity, u64)>>>,
+    scoped_exit_requests: Arc<std::sync::Mutex<Vec<daemon::SetTailscaleScopedExitRequest>>>,
 }
 
 #[derive(Clone)]
@@ -5414,6 +5415,22 @@ impl NativeRetirementRpcFixture {
 
 #[polaris_singbox_grpc::tonic::async_trait]
 impl daemon::runtime_config_service_server::RuntimeConfigService for NativeRetirementRpcFixture {
+    async fn set_tailscale_scoped_exit(
+        &self,
+        request: polaris_singbox_grpc::tonic::Request<daemon::SetTailscaleScopedExitRequest>,
+    ) -> Result<polaris_singbox_grpc::tonic::Response<()>, polaris_singbox_grpc::tonic::Status>
+    {
+        assert_eq!(
+            request.metadata().get("authorization").unwrap(),
+            "Bearer native-retirement-test"
+        );
+        self.scoped_exit_requests
+            .lock()
+            .unwrap()
+            .push(request.into_inner());
+        Ok(polaris_singbox_grpc::tonic::Response::new(()))
+    }
+
     async fn lookup_public_dns(
         &self,
         _: polaris_singbox_grpc::tonic::Request<daemon::LookupPublicDnsRequest>,
@@ -5665,6 +5682,7 @@ async fn native_retirement_rpc_peer(
         failed_plans: Arc::default(),
         failed_plan_reply: Arc::default(),
         graph_on_failed_plan: Arc::default(),
+        scoped_exit_requests: Arc::default(),
     };
     let incoming = futures::stream::unfold(listener, |listener| async move {
         let next = listener.accept().await.map(|(stream, _)| stream);
@@ -5710,6 +5728,84 @@ async fn native_retirement_rpc_peer(
     assert!(control.captured_transport_live());
     runtime.bind_runtime_api_control(pending.generation, Arc::new(control));
     (fixture, server)
+}
+
+#[cfg(target_os = "linux")]
+#[tokio::test]
+async fn linux_scoped_exit_route_follows_the_current_managed_core_and_emitted_selection() {
+    use polaris_config_engine::user_config::proxy_mode::{ProxyMode, ProxyModeType};
+    use polaris_config_engine::user_config::server_config::{
+        Protocol, ServerConfig, TailscaleSettings,
+    };
+
+    let (runtime, _dir, _) = crate::runtime::proxy::tests::test_runtime_recording();
+    let pending = ts_pending_raw_fixture(&runtime, runnable_config_fixture());
+    let generation = pending.generation;
+    let (peer, server) =
+        native_retirement_rpc_peer(&runtime, &pending, committed_ts_receipt(&pending)).await;
+    let port = runtime
+        .runtime_config_baseline
+        .read()
+        .unwrap()
+        .as_ref()
+        .unwrap()
+        .management
+        .as_ref()
+        .unwrap()
+        .port;
+    {
+        let mut status = runtime.status.write().unwrap();
+        status.running = true;
+        status.clash_api_port = port;
+    }
+    *runtime.switch_snapshot.write().unwrap() = Some(super::super::hot_switch::SwitchSnapshot {
+        id_to_tag: BTreeMap::from([("ts".into(), "emitted-ts".into())]),
+        ..Default::default()
+    });
+    let mut config = UserConfig {
+        proxy_mode: ProxyMode::Smart,
+        proxy_mode_type: ProxyModeType::SystemProxy,
+        selected_server_id: Some("ts".into()),
+        enable_ipv6: Some(true),
+        servers: vec![ServerConfig {
+            id: "ts".into(),
+            protocol: Protocol::Tailscale,
+            tailscale_settings: Some(Box::new(TailscaleSettings {
+                reverse_mesh: Some(true),
+                exit_node: Some("100.64.0.77".into()),
+                ..Default::default()
+            })),
+            ..Default::default()
+        }],
+        ..Default::default()
+    };
+    *runtime.current_config.write().unwrap() = Some(serde_json::to_value(&config).unwrap());
+    runtime.reconcile_emitted_exit_route(generation).await;
+    assert!(peer.scoped_exit_requests.lock().unwrap().is_empty());
+
+    config.proxy_mode_type = ProxyModeType::Tun;
+    *runtime.current_config.write().unwrap() = Some(serde_json::to_value(&config).unwrap());
+    runtime.reconcile_emitted_exit_route(generation).await;
+    runtime.core_via_helper.store(true, Ordering::SeqCst);
+    runtime.reconcile_emitted_exit_route(generation + 1).await;
+    assert!(peer.scoped_exit_requests.lock().unwrap().is_empty());
+
+    runtime.reconcile_emitted_exit_route(generation).await;
+    config.selected_server_id = Some(DIRECT_SERVER_ID.into());
+    *runtime.current_config.write().unwrap() = Some(serde_json::to_value(&config).unwrap());
+    runtime.reconcile_emitted_exit_route(generation).await;
+    assert_eq!(
+        *peer.scoped_exit_requests.lock().unwrap(),
+        [
+            daemon::SetTailscaleScopedExitRequest {
+                endpoint_tag: "emitted-ts".into(),
+                ipv6: true
+            },
+            daemon::SetTailscaleScopedExitRequest::default(),
+        ]
+    );
+    server.abort();
+    let _ = server.await;
 }
 
 #[tokio::test]

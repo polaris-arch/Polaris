@@ -703,6 +703,9 @@ impl ProxyRuntime {
         if self.gate.generation() != my_gen {
             return;
         }
+        #[cfg(target_os = "linux")]
+        self.reconcile_linux_scoped_exit(my_gen).await;
+        #[cfg(not(target_os = "linux"))]
         if let Some(cfg) = self.emitted_exit_route_config() {
             let ipv6 = cfg.enable_ipv6.unwrap_or(false);
             self.mesh.exit_route_reassert(&cfg, ipv6).await;

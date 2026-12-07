@@ -212,6 +212,15 @@ struct ReadyApiFixture {
 }
 #[polaris_singbox_grpc::tonic::async_trait]
 impl daemon::runtime_config_service_server::RuntimeConfigService for ReadyApiFixture {
+    async fn set_tailscale_scoped_exit(
+        &self,
+        _: polaris_singbox_grpc::tonic::Request<daemon::SetTailscaleScopedExitRequest>,
+    ) -> Result<polaris_singbox_grpc::tonic::Response<()>, polaris_singbox_grpc::tonic::Status> {
+        Err(polaris_singbox_grpc::tonic::Status::unimplemented(
+            "scoped Tailscale exit",
+        ))
+    }
+
     async fn lookup_public_dns(
         &self,
         _: polaris_singbox_grpc::tonic::Request<daemon::LookupPublicDnsRequest>,

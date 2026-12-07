@@ -1095,6 +1095,21 @@ impl ProxyRuntime {
         generation: u64,
         baseline: Option<HashSet<String>>,
     ) {
+        #[cfg(target_os = "linux")]
+        {
+            let _ = baseline;
+            self.reconcile_linux_scoped_exit(generation).await;
+        }
+        #[cfg(not(target_os = "linux"))]
+        self.reconcile_helper_exit_route(generation, baseline).await;
+    }
+
+    #[cfg(not(target_os = "linux"))]
+    async fn reconcile_helper_exit_route(
+        &self,
+        generation: u64,
+        baseline: Option<HashSet<String>>,
+    ) {
         if self.core_generation() != generation {
             return;
         }
@@ -1112,5 +1127,72 @@ impl ProxyRuntime {
                 let _ = self.mesh.exit_route_clear().await;
             }
         }
+    }
+
+    #[cfg(target_os = "linux")]
+    pub(super) async fn reconcile_linux_scoped_exit(&self, generation: u64) {
+        let mut attempted = self.linux_scoped_exit.lock().await;
+        if self.core_generation() != generation || !self.core_via_helper.load(Ordering::SeqCst) {
+            return;
+        }
+        let status = self.status();
+        if !status.running || status.main_generation != generation {
+            return;
+        }
+        let plan = self.emitted_exit_route_config().and_then(|config| {
+            let ipv6 = config.enable_ipv6.unwrap_or(false);
+            polaris_mesh::plan_mesh_exit_route(&config, ipv6).map(|plan| (plan, ipv6))
+        });
+        let (tag, ipv6) = match plan {
+            Some((plan, ipv6)) => {
+                let tag = self.switch_snapshot.read().ok().and_then(|snapshot| {
+                    snapshot.as_ref()?.id_to_tag.get(&plan.server_id).cloned()
+                });
+                let Some(tag) = tag else { return };
+                (tag, ipv6)
+            }
+            None if *attempted == Some(generation) => (String::new(), false),
+            None => return,
+        };
+        let Ok(Some((control, lease))) = self.managed_api_call(status.clash_api_port) else {
+            log::warn!("Linux TS scoped exit: captured Core management channel unavailable");
+            return;
+        };
+        if self.core_generation() != generation {
+            return;
+        }
+        *attempted = Some(generation);
+        let client = control.as_ref().clone().retain_lifetime(lease);
+        if let Err(error) = client.set_tailscale_scoped_exit(tag, ipv6).await {
+            log::warn!("Linux TS scoped exit: {error}");
+        }
+    }
+
+    #[cfg(target_os = "linux")]
+    pub(super) async fn confirm_linux_scoped_exit_stopped(&self, generation: u64) -> bool {
+        use polaris_config_engine::builder::endpoint_routes::TS_SYSTEM_INTERFACE_NAME;
+        use polaris_mesh::exit_route::{EXIT_DEFAULT_V4, EXIT_DEFAULT_V6};
+
+        let mut attempted = self.linux_scoped_exit.lock().await;
+        if self.core_generation() != generation {
+            return false;
+        }
+        if attempted.is_none() {
+            return true;
+        }
+        let defaults = EXIT_DEFAULT_V4
+            .iter()
+            .chain(EXIT_DEFAULT_V6)
+            .map(|route| (*route).to_owned())
+            .collect::<Vec<_>>();
+        let clean = crate::runtime::mesh::verify_linux_exit_route_absent(
+            TS_SYSTEM_INTERFACE_NAME,
+            &defaults,
+        )
+        .await;
+        if clean {
+            *attempted = None;
+        }
+        clean
     }
 }

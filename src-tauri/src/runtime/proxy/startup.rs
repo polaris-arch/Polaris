@@ -3253,10 +3253,8 @@ impl ProxyRuntime {
             tunnel_conflict_criteria,
             own_tunnel_interfaces,
         );
-        // C5：核就绪后对齐 mesh 出口路由。契约 #37「绝不抢 sing-box 路由」的让位判定在 crate 内建
-        // （仅 TS System + 承载全隧道出口才装单条 ifscope default，其余 None=让位）。**OS 路由操作已全链
-        // 接线**（`HelperExitRouteOp`：mac/win 经 helper `route -ifscope`、Linux `ip rule/route` 表 7732）
-        // → 生产下是真手术（真机门），测试构造 `enabled=false` 诚实 no-op，见 `runtime/mesh.rs`。
+        // Reconcile only the emitted System Tailscale exit demand. Linux writes
+        // the scoped routes in the same managed Core that owns the interface.
         let t_mesh_route = std::time::Instant::now();
         self.reconcile_emitted_exit_route(my_gen).await;
         let mesh_route_ms = t_mesh_route.elapsed().as_millis();

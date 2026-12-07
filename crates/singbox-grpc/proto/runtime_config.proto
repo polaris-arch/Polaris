@@ -15,6 +15,7 @@ service RuntimeConfigService {
   rpc ProbeExitIP(ProbeExitIPRequest) returns (ProbeExitIPResponse);
   rpc LookupPublicDns(LookupPublicDnsRequest) returns (LookupPublicDnsResponse);
   rpc AuthorizePoolProbe(AuthorizePoolProbeRequest) returns (AuthorizePoolProbeResponse);
+  rpc SetTailscaleScopedExit(SetTailscaleScopedExitRequest) returns (google.protobuf.Empty);
 }
 message RuntimeIdentity { string incarnation = 1; uint64 applied_revision = 2; string effective_digest = 3; }
 enum RuntimeUpdateClass { RUNTIME_UPDATE_UNSPECIFIED = 0; IN_PLACE = 1; LOCAL_REPLACE = 2; AFFECTED_RECONNECT = 3; PENDING_ADAPTER = 4; RESTART_REQUIRED = 5; }
@@ -119,3 +120,7 @@ message RuntimePersistenceRetryRequest {
   uint32 contract_version = 1; string transaction_id = 2; RuntimeIdentity active = 3;
   uint64 control_revision = 4; string persistence_mode = 5;
 }
+
+// An empty tag gives up the scoped exit. The Core owns the interface, table,
+// priority and default prefixes; callers only identify the running endpoint.
+message SetTailscaleScopedExitRequest { string endpoint_tag = 1; bool ipv6 = 2; }

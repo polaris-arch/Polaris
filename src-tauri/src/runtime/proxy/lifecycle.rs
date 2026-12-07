@@ -1727,8 +1727,11 @@ impl ProxyRuntime {
             self.finish_lifecycle(LifecycleKind::Stop);
             return Err(error);
         }
-        // C5：停核 → TS 内核接口随之拆除 → 清理出口路由（真装过才发 route del；未装成 / 测试构造
-        // `enabled=false` 下 installed 恒 None → clear_inner 早退 = 纯 no-op）。
+        // Linux Core owns the routes through native endpoint shutdown. Check
+        // the routing table as killing a TUN does not remove an oif rule.
+        #[cfg(target_os = "linux")]
+        let mesh_cleanup_confirmed = self.confirm_linux_scoped_exit_stopped(my_gen).await;
+        #[cfg(not(target_os = "linux"))]
         let mesh_cleanup_confirmed = self.mesh.exit_route_clear().await;
         if self.stop_superseded(my_gen, "exit_route_clear") {
             self.finish_lifecycle(LifecycleKind::Stop);

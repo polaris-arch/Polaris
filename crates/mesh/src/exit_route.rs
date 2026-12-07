@@ -9,7 +9,7 @@
 //!
 //! 平台：
 //! - macOS：内核 utun 名动态 → 反查接口名 → helper(root) `route -ifscope`；
-//! - Linux：固定名 polaris-ts，独立表 + oif 规则，写入需要 CAP_NET_ADMIN；
+//! - Linux：固定名 polaris-ts，由受管 Core 通过独立表和 oif 规则装拆；
 //! - Windows：禁 System，本管理器 no-op。
 //!
 //! ## 纯逻辑边界
@@ -237,8 +237,7 @@ pub struct InstalledRoute {
 /// - `find_tailnet_iface` 的轮询点之间（此时一条路由都还没下发 → `installed` 保持 `None`）；
 /// - `find` 返回之后、`run_route("add")` 之前（同上）。
 ///
-/// **绝不在 `run_route` 内部取消**：Linux 先逐条写路由，再发布策略规则；一次写入必须完成或回滚，
-/// 回滚失败须返回待清理状态，才能在下一次 `clear` 或对账时继续收尾。
+/// `run_route` 发出后等待回执，保证后续 `clear` 能按本轮结果处理。
 #[derive(Debug, Default)]
 pub struct ExitRouteCancel {
     epoch: AtomicU64,
@@ -276,15 +275,14 @@ impl ExitRouteCancel {
 ///
 /// 实现方负责：
 /// - macOS：`route add/del -ifscope <iface> -net <cidr>` 经 helper(root)；
-/// - Linux：独立表 7732 + oif 规则，写入需要 CAP_NET_ADMIN；
 /// - `list_utuns`：macOS ifconfig -l 解析（未枚举返回 None）；
 /// - `find_tailnet_iface`：macOS 按时序 diff + tailnet 100.x 地址反查 utun；其它平台返逻辑名。
 ///
-/// 全部永不 panic（Polaris 一致：catch→忽略/日志）。
+/// 全部永不 panic（Polaris 一致：catch→忽略/日志）。本 crate 消费 bool / Option。
 #[async_trait]
 pub trait ExitRouteOp: Send + Sync {
-    /// 装/删路由。op="add"|"del"。
-    async fn run_route(&self, op: &str, iface: &str, cidrs: &[String]) -> ExitRouteResult;
+    /// 装/删路由。返回 ok=true 表成功。op="add"|"del"。
+    async fn run_route(&self, op: &str, iface: &str, cidrs: &[String]) -> bool;
 
     /// 列出当前 utun 接口名集合；未枚举或查询失败返 None。上游 `listUtuns`。
     async fn list_utuns(&self) -> Option<HashSet<String>>;
@@ -309,26 +307,6 @@ pub trait ExitRouteOp: Send + Sync {
         require_new: bool,
         cancelled: &(dyn Fn() -> bool + Send + Sync),
     ) -> Option<String>;
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum ExitRouteResult {
-    /// All requested operations succeeded.
-    Complete,
-    /// Installation failed and left no new entries, or removal could not be confirmed.
-    Failed,
-    /// Installation failed and rollback could not remove all changes.
-    CleanupRequired,
-}
-
-impl From<bool> for ExitRouteResult {
-    fn from(ok: bool) -> Self {
-        if ok {
-            Self::Complete
-        } else {
-            Self::Failed
-        }
-    }
 }
 
 /// 日志契约（取代 上游 `LogFn`）。level: "info"|"warn"|"error"。
@@ -611,8 +589,7 @@ where
                 return true;
             }
         }
-        let ok =
-            self.op.run_route("del", &cur.iface, &cur.cidrs).await == ExitRouteResult::Complete;
+        let ok = self.op.run_route("del", &cur.iface, &cur.cidrs).await;
         if ok {
             self.log.log(
                 "info",
@@ -692,33 +669,26 @@ where
             );
             return;
         }
-        let outcome = self.op.run_route("add", &iface, &plan.cidrs).await;
-        let route = || InstalledRoute {
-            server_id: plan.server_id.clone(),
-            iface: iface.clone(),
-            cidrs: plan.cidrs.clone(),
-        };
-        match outcome {
-            ExitRouteResult::Complete => {
-                self.installed = Some(route());
-                self.log.log(
-                    "info",
-                    &format!(
-                        "出口路由已装: {} {}(System TS exit 出网)",
-                        iface,
-                        plan.cidrs.join(",")
-                    ),
-                );
-            }
-            ExitRouteResult::Failed | ExitRouteResult::CleanupRequired => {
-                if outcome == ExitRouteResult::CleanupRequired {
-                    self.cleanup_pending = Some(route());
-                }
-                self.log.log(
-                    "warn",
-                    &format!("出口路由装失败: {} {}", iface, plan.cidrs.join(",")),
-                );
-            }
+        let ok = self.op.run_route("add", &iface, &plan.cidrs).await;
+        if ok {
+            self.installed = Some(InstalledRoute {
+                server_id: plan.server_id.clone(),
+                iface: iface.clone(),
+                cidrs: plan.cidrs.clone(),
+            });
+            self.log.log(
+                "info",
+                &format!(
+                    "出口路由已装: {} {}(System TS exit 出网)",
+                    iface,
+                    plan.cidrs.join(",")
+                ),
+            );
+        } else {
+            self.log.log(
+                "warn",
+                &format!("出口路由装失败: {} {}", iface, plan.cidrs.join(",")),
+            );
         }
     }
 }

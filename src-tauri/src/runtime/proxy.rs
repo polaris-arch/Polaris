@@ -1545,11 +1545,12 @@ pub struct ProxyRuntime {
     config: Arc<ConfigManager>,
     /// 提权 helper（C6-5 接线）：TUN 模式经它起停 root/SYSTEM 受管核（见 [`should_start_via_helper`](startup::should_start_via_helper)）。
     helper: Arc<HelperRuntime>,
-    /// C5：mesh 出口路由生命周期接线（起核前 snapshot / 就绪+切换 reconcile / 停核 clear / 崩溃 reset /
-    /// 出口恢复 reassert）。OS 路由真操作经 `HelperExitRouteOp`（**已全链接线**：mac/win 经 root helper
-    /// `route -ifscope`、Linux 自身 `ip rule/route` 独立表 7732）——生产构造 `MeshRuntime::new_with_helper`
-    /// 下是真手术（真机门）；测试构造 `MeshRuntime::new` 下 `enabled=false` 诚实 no-op。见 `runtime/mesh.rs`。
+    /// Mesh state and macOS scoped exit routes.
     mesh: Arc<MeshRuntime>,
+    /// Linux route changes belong to the managed Core. Retain the attempted
+    /// generation until its scoped routes have been read back after stopping.
+    #[cfg(target_os = "linux")]
+    linux_scoped_exit: AsyncMutex<Option<u64>>,
     status: RwLock<ProxyStatus>,
     builtin_rule_repairs: RwLock<Vec<String>>,
     /// 运行核启动时的配置快照（待应用差集基准，上游 ProxyManager.startupSnapshot）。
@@ -1970,6 +1971,8 @@ impl ProxyRuntime {
             config,
             helper,
             mesh,
+            #[cfg(target_os = "linux")]
+            linux_scoped_exit: AsyncMutex::new(None),
             status: RwLock::new(ProxyStatus::default()),
             builtin_rule_repairs: RwLock::default(),
             startup_snapshot: RwLock::new(None),

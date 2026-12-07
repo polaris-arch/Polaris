@@ -179,6 +179,13 @@ fn acknowledgement_request() -> daemon::RuntimePersistenceAcknowledgementRequest
 }
 #[tonic::async_trait]
 impl RuntimeConfigService for Mock {
+    async fn set_tailscale_scoped_exit(
+        &self,
+        _: Request<daemon::SetTailscaleScopedExitRequest>,
+    ) -> Result<Response<()>, Status> {
+        Err(Status::unimplemented("scoped Tailscale exit"))
+    }
+
     async fn lookup_public_dns(
         &self,
         _: Request<daemon::LookupPublicDnsRequest>,
