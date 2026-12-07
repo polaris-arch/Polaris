@@ -134,9 +134,9 @@ fn leaves_required_files_for_explicit_repair_and_core_check() {
             ..Default::default()
         };
         let report = seed_builtin_rule_sets(&bundled, &runtime, &opts);
-        assert!(["geoip-cn", "geosite-private"].into_iter().all(|tag| {
-            report.still_missing.iter().any(|missing| missing == tag)
-        }));
+        assert!(["geoip-cn", "geosite-private"]
+            .into_iter()
+            .all(|tag| { report.still_missing.iter().any(|missing| missing == tag) }));
         assert!(!report.still_missing.iter().any(|tag| tag == "geosite-cn"));
         assert_eq!(std::fs::read(runtime.join(files[0])).unwrap(), damaged);
         assert_eq!(

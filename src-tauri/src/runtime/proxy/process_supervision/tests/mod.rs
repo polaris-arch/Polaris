@@ -34,52 +34,44 @@ fn refreshed_original_accepts_reload_stop_while_start_only_census_rejects_it() {
     let original = vec![run('a', true), run('b', false)];
     let terminal = vec![run('a', true), run('b', true)];
     let expected = vec![scope("tailscale")];
-    assert!(
-        verify_writer_census(
-            &original,
-            &terminal,
-            (&"d".repeat(64), None),
-            &expected,
-            &Default::default(),
-            false
-        )
-        .is_ok()
-    );
-    assert!(
-        verify_writer_census(
-            &original[..1],
-            &terminal,
-            (&"d".repeat(64), None),
-            &expected,
-            &Default::default(),
-            false
-        )
-        .is_err()
-    );
-    assert!(
-        verify_writer_census(
-            &original,
-            &terminal[1..],
-            (&"d".repeat(64), None),
-            &expected,
-            &Default::default(),
-            false
-        )
-        .is_err()
-    );
+    assert!(verify_writer_census(
+        &original,
+        &terminal,
+        (&"d".repeat(64), None),
+        &expected,
+        &Default::default(),
+        false
+    )
+    .is_ok());
+    assert!(verify_writer_census(
+        &original[..1],
+        &terminal,
+        (&"d".repeat(64), None),
+        &expected,
+        &Default::default(),
+        false
+    )
+    .is_err());
+    assert!(verify_writer_census(
+        &original,
+        &terminal[1..],
+        (&"d".repeat(64), None),
+        &expected,
+        &Default::default(),
+        false
+    )
+    .is_err());
     let mut unknown = terminal.clone();
     unknown[0].terminal = false;
-    assert!(
-        verify_writer_census(
-            &original,
-            &unknown,
-            (&"d".repeat(64), None),
-            &expected,
-            &Default::default(),
-            false
-        )
-        .is_err()
-    );
+    assert!(verify_writer_census(
+        &original,
+        &unknown,
+        (&"d".repeat(64), None),
+        &expected,
+        &Default::default(),
+        false
+    )
+    .is_err());
 
     // The startup node drained before Stop, a hot node is still active, and
     // a submitted but rejected constructor may contribute an empty final row.
@@ -95,41 +87,35 @@ fn refreshed_original_accepts_reload_stop_while_start_only_census_rejects_it() {
     rejected.nodes.clear();
     let mut after = vec![original[0].clone(), hot, rejected];
     let digests = std::collections::BTreeSet::from([submitted]);
-    assert!(
-        verify_writer_census(
-            &before,
-            &after,
-            (start_digest, None),
-            &expected,
-            &digests,
-            false
-        )
-        .is_ok()
-    );
+    assert!(verify_writer_census(
+        &before,
+        &after,
+        (start_digest, None),
+        &expected,
+        &digests,
+        false
+    )
+    .is_ok());
     after[2].digest = "b".repeat(64);
-    assert!(
-        verify_writer_census(
-            &before,
-            &after,
-            (start_digest, None),
-            &expected,
-            &digests,
-            false
-        )
-        .is_err()
-    );
+    assert!(verify_writer_census(
+        &before,
+        &after,
+        (start_digest, None),
+        &expected,
+        &digests,
+        false
+    )
+    .is_err());
     after.truncate(1);
-    assert!(
-        verify_writer_census(
-            &before,
-            &after,
-            (start_digest, None),
-            &expected,
-            &digests,
-            false
-        )
-        .is_err()
-    );
+    assert!(verify_writer_census(
+        &before,
+        &after,
+        (start_digest, None),
+        &expected,
+        &digests,
+        false
+    )
+    .is_err());
 }
 
 #[test]
@@ -141,55 +127,47 @@ fn same_digest_physical_to_logical_history_keeps_each_nonce_scope() {
     let original = vec![historical.clone(), run('b', false)];
     let terminal = vec![historical, run('b', true)];
     let expected = vec![scope("tailscale")];
-    assert!(
-        verify_writer_census(
-            &original,
-            &terminal,
-            (&"d".repeat(64), None),
-            &expected,
-            &Default::default(),
-            false
-        )
-        .is_ok()
-    );
+    assert!(verify_writer_census(
+        &original,
+        &terminal,
+        (&"d".repeat(64), None),
+        &expected,
+        &Default::default(),
+        false
+    )
+    .is_ok());
     let mut rewritten = terminal.clone();
     rewritten[0].nodes = rewritten[1].nodes.clone();
-    assert!(
-        verify_writer_census(
-            &original,
-            &rewritten,
-            (&"d".repeat(64), None),
-            &expected,
-            &Default::default(),
-            false
-        )
-        .is_err()
-    );
+    assert!(verify_writer_census(
+        &original,
+        &rewritten,
+        (&"d".repeat(64), None),
+        &expected,
+        &Default::default(),
+        false
+    )
+    .is_err());
     let old_scope = vec![scope("tailscale-g4-v1")];
-    assert!(
-        verify_writer_census(
-            &original,
-            &terminal,
-            (&"d".repeat(64), None),
-            &old_scope,
-            &Default::default(),
-            false
-        )
-        .is_err()
-    );
+    assert!(verify_writer_census(
+        &original,
+        &terminal,
+        (&"d".repeat(64), None),
+        &old_scope,
+        &Default::default(),
+        false
+    )
+    .is_err());
     let mut missing = terminal.clone();
     missing.remove(0);
-    assert!(
-        verify_writer_census(
-            &original,
-            &missing,
-            (&"d".repeat(64), None),
-            &expected,
-            &Default::default(),
-            false
-        )
-        .is_err()
-    );
+    assert!(verify_writer_census(
+        &original,
+        &missing,
+        (&"d".repeat(64), None),
+        &expected,
+        &Default::default(),
+        false
+    )
+    .is_err());
 }
 
 #[test]
@@ -208,7 +186,9 @@ fn exact_stop_accepts_unobserved_submission_only_with_no_new_writer() {
         original[0].digest.as_str(),
         Some(original[0].nonce.as_str()),
     );
-    let verify = |after: &[WriterRunScope]| verify_writer_census(&original, after, anchor, &expected, &digests, true);
+    let verify = |after: &[WriterRunScope]| {
+        verify_writer_census(&original, after, anchor, &expected, &digests, true)
+    };
     assert!(verify(&[parent.clone()]).is_ok());
     assert!(verify(&[parent.clone(), rejected.clone()]).is_ok());
     rejected.no_store = false;

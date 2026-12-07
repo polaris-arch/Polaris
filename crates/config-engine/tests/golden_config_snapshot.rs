@@ -443,7 +443,11 @@ fn project_expected_builtin_sources(config: &mut serde_json::Value, rules_dir: &
                     tags.insert(tag.clone());
                 }
                 serde_json::Value::Array(values) => {
-                    tags.extend(values.iter().filter_map(|item| item.as_str().map(str::to_owned)));
+                    tags.extend(
+                        values
+                            .iter()
+                            .filter_map(|item| item.as_str().map(str::to_owned)),
+                    );
                 }
                 _ => {}
             }
@@ -456,7 +460,10 @@ fn project_expected_builtin_sources(config: &mut serde_json::Value, rules_dir: &
     let Some(route) = config["route"].as_object_mut() else {
         return;
     };
-    let Some(sources) = route.get_mut("rule_set").and_then(serde_json::Value::as_array_mut) else {
+    let Some(sources) = route
+        .get_mut("rule_set")
+        .and_then(serde_json::Value::as_array_mut)
+    else {
         return;
     };
     if sources.is_empty() {
@@ -469,9 +476,8 @@ fn project_expected_builtin_sources(config: &mut serde_json::Value, rules_dir: &
         referenced.contains(tag)
             || source["type"] != "local"
             || source["format"] != "binary"
-            || find_builtin(tag).is_none_or(|entry| {
-                source["path"] != format!("{rules_dir}/{}", entry.file_name)
-            })
+            || find_builtin(tag)
+                .is_none_or(|entry| source["path"] != format!("{rules_dir}/{}", entry.file_name))
     });
     if sources.is_empty() {
         route.remove("rule_set");

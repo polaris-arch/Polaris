@@ -992,14 +992,25 @@ fn only_referenced_factory_geo_sources_are_sent_to_core() {
     for mode in [ProxyMode::Smart, ProxyMode::Global, ProxyMode::Direct] {
         config.proxy_mode = mode;
         let built = generate_sing_box_config(&config, &BTreeMap::new(), &deps).unwrap();
-        assert!(dns_references_rule_set(&built, "geosite-netflix"), "{mode:?}");
-        assert_eq!(route_rule_set_count(&built, "geosite-netflix"), 1, "{mode:?}");
+        assert!(
+            dns_references_rule_set(&built, "geosite-netflix"),
+            "{mode:?}"
+        );
+        assert_eq!(
+            route_rule_set_count(&built, "geosite-netflix"),
+            1,
+            "{mode:?}"
+        );
         assert_eq!(
             route_rule_set_count(&built, "geoip-telegram"),
             usize::from(mode == ProxyMode::Smart),
             "{mode:?}",
         );
-        assert_eq!(route_rule_set_count(&built, "geosite-youtube"), 0, "{mode:?}");
+        assert_eq!(
+            route_rule_set_count(&built, "geosite-youtube"),
+            0,
+            "{mode:?}"
+        );
     }
 }
 

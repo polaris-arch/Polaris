@@ -14,9 +14,9 @@ use polaris_core_supervisor::SingBoxSpawner;
 #[cfg(not(test))]
 use super::core_binary::resolve_core_binary;
 use super::core_log::{
-    CoreFatalKind, CoreFatalSlot, CoreLogHandoff, config_log, config_on_degraded,
-    initial_rule_source_ordinal, legacy_rule_source_eof_ordinal, log_axes_from_config, pipe_to_log,
-    settle_start_failure,
+    config_log, config_on_degraded, initial_rule_source_ordinal, legacy_rule_source_eof_ordinal,
+    log_axes_from_config, pipe_to_log, settle_start_failure, CoreFatalKind, CoreFatalSlot,
+    CoreLogHandoff,
 };
 use super::dns_takeover::dns_takeover_enabled;
 use super::lifecycle::{now_ms, sleep_unless_superseded_on};
@@ -28,8 +28,8 @@ use super::route_replan::{
     managed_tun_interface_for_session, required_interfaces_unavailable, ExitInterfaceId,
     InterfaceFingerprint, RuntimeBindingState, TunAdapterObservation, TunAdapterVerdict,
 };
-use super::{ProxyRuntime, ProxyStatus, StartError};
 use super::tunnel_conflict::own_tunnel_interfaces;
+use super::{ProxyRuntime, ProxyStatus, StartError};
 use super::{HELPER_GATE_ABORTED_MSG, HELPER_NOT_INSTALLED_MSG, TUN_ADAPTER_MISSING_MSG};
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::Read;
@@ -70,7 +70,6 @@ use polaris_config_engine::builder::{
     GenerateConfigDeps, GenerateOutcome, InvalidNode,
 };
 use polaris_config_engine::singbox::{InboundUser, RouteRule, RuleSet, SingBoxConfig};
-use polaris_config_engine::user_config::ProxyModeType;
 use polaris_config_engine::user_config::app_config::UserConfig;
 use polaris_config_engine::user_config::dns_constants::{
     is_block_selection, is_direct_selection, BLOCK_TAG, DIRECT_TAG, PROXY_SELECTOR_TAG,
@@ -79,15 +78,16 @@ use polaris_config_engine::user_config::proxy_mode::ProxyMode;
 use polaris_config_engine::user_config::proxy_ports::{control_api_port, local_proxy_port};
 use polaris_config_engine::user_config::server_config::ServerConfig;
 use polaris_config_engine::user_config::tun_config::resolve_win_tun_interface_name;
+use polaris_config_engine::user_config::ProxyModeType;
 use polaris_core_supervisor::port_bookkeeping::{
     FreePortProvider, PrimaryApiPortLedger, ResolvedPort, TokioPortProvider,
 };
 use polaris_core_supervisor::run_config_check;
 use polaris_core_supervisor::{
-    CORE_STARTUP_PER_NAIVE_MS, ConfigCheckVerdict, CoreReadyDeps, CoreReadyOutcome,
-    INVALID_REASON_KERNEL_REJECTED, KernelRejection, PEEL_TIME_BUDGET, PeelStep, PortAllocator,
-    PortExclusions, RejectedArray, StdioPolicy, WaitForCoreReadyOptions, core_ready_budget_ms,
-    core_startup_estimate_ms, decide_peel, wait_for_core_ready,
+    core_ready_budget_ms, core_startup_estimate_ms, decide_peel, wait_for_core_ready,
+    ConfigCheckVerdict, CoreReadyDeps, CoreReadyOutcome, KernelRejection, PeelStep, PortAllocator,
+    PortExclusions, RejectedArray, StdioPolicy, WaitForCoreReadyOptions, CORE_STARTUP_PER_NAIVE_MS,
+    INVALID_REASON_KERNEL_REJECTED, PEEL_TIME_BUDGET,
 };
 use polaris_helper_proto::Platform;
 use polaris_platform_events::NetworkChangeImpact;
@@ -668,10 +668,13 @@ pub(super) fn builtin_source_digests(
 }
 
 #[cfg(desktop)]
-pub(super) fn builtin_rule_check_config(config: &UserConfig, rules_dir: &str) -> Option<SingBoxConfig> {
+pub(super) fn builtin_rule_check_config(
+    config: &UserConfig,
+    rules_dir: &str,
+) -> Option<SingBoxConfig> {
     use polaris_config_engine::user_config::{
         builtin_geo_rulesets::find_builtin,
-        rule::{RuleResourceFormat, resource_file_usable},
+        rule::{resource_file_usable, RuleResourceFormat},
     };
 
     // Only construct the saved policy's required factory rule sources. The
@@ -694,7 +697,8 @@ pub(super) fn builtin_rule_check_config(config: &UserConfig, rules_dir: &str) ->
         "inbounds": [],
         "outbounds": [{ "tag": "direct", "type": "direct" }],
         "route": { "rule_set": sources, "rules": [], "final": "direct" }
-    })).ok()
+    }))
+    .ok()
 }
 
 pub(super) fn load_kernel_gate_cache(path: &Path) -> Option<KernelGateCacheRecord> {
@@ -1524,7 +1528,9 @@ impl ProxyRuntime {
         if !missing.is_empty() {
             return Err(self.builtin_rule_start_error(missing));
         }
-        let damaged = self.damaged_builtin_streams(seed_options.required_tags).await;
+        let damaged = self
+            .damaged_builtin_streams(seed_options.required_tags)
+            .await;
         if !damaged.is_empty() {
             return Err(self.builtin_rule_start_error(damaged));
         }
@@ -5089,7 +5095,10 @@ impl ProxyRuntime {
         self.report_required_builtin_damage(generation, vec![tag])
     }
 
-    pub(crate) async fn check_builtin_rule_streams_on_open(&self, saved: &UserConfig) -> Option<()> {
+    pub(crate) async fn check_builtin_rule_streams_on_open(
+        &self,
+        saved: &UserConfig,
+    ) -> Option<()> {
         let generation = self.gate.try_idle_generation()?;
         if self.core_running() {
             return None;

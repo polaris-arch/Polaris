@@ -3615,17 +3615,15 @@ fn writer_retirement_requires_every_original_run_and_node() {
             node.terminal = true;
         }
     }
-    assert!(
-        verify_writer_census(
-            &original,
-            &retired,
-            (&"1".repeat(64), None),
-            &expected,
-            &Default::default(),
-            false
-        )
-        .is_ok()
-    );
+    assert!(verify_writer_census(
+        &original,
+        &retired,
+        (&"1".repeat(64), None),
+        &expected,
+        &Default::default(),
+        false
+    )
+    .is_ok());
     for mutation in 0..9 {
         let mut bad = retired.clone();
         match mutation {
@@ -3670,39 +3668,33 @@ fn writer_retirement_requires_every_original_run_and_node() {
             "mutation {mutation}"
         );
     }
-    assert!(
-        verify_writer_census(
-            &[],
-            &[],
-            (&"1".repeat(64), None),
-            &expected,
-            &Default::default(),
-            false
-        )
-        .is_err()
-    );
-    assert!(
-        verify_writer_census(
-            &original,
-            &retired,
-            (&"9".repeat(64), None),
-            &expected,
-            &Default::default(),
-            false
-        )
-        .is_err()
-    );
-    assert!(
-        verify_writer_census(
-            &original,
-            &retired,
-            (&"1".repeat(64), None),
-            &expected[..1],
-            &Default::default(),
-            false
-        )
-        .is_err()
-    );
+    assert!(verify_writer_census(
+        &[],
+        &[],
+        (&"1".repeat(64), None),
+        &expected,
+        &Default::default(),
+        false
+    )
+    .is_err());
+    assert!(verify_writer_census(
+        &original,
+        &retired,
+        (&"9".repeat(64), None),
+        &expected,
+        &Default::default(),
+        false
+    )
+    .is_err());
+    assert!(verify_writer_census(
+        &original,
+        &retired,
+        (&"1".repeat(64), None),
+        &expected[..1],
+        &Default::default(),
+        false
+    )
+    .is_err());
 }
 
 #[test]

@@ -1,9 +1,9 @@
 use super::lifecycle_state::LifecycleState;
 use serde::de::DeserializeOwned;
-use std::sync::{Arc, Mutex, OnceLock};
-use std::time::Duration;
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::Read;
+use std::sync::{Arc, Mutex, OnceLock};
+use std::time::Duration;
 use tauri::plugin::mobile::PluginInvokeError;
 use tauri::plugin::PluginHandle;
 use tauri::Emitter;
@@ -799,7 +799,8 @@ impl ReadySessionReceipt {
     }
 
     fn from_reload_observation(&self, snapshot: &TunnelStatus) -> Result<Self, String> {
-        let digests = self.submitted_runtime_digests
+        let digests = self
+            .submitted_runtime_digests
             .lock()
             .map_err(|_| "ReadyUnknown: iOS runtime plan custody is unavailable")?;
         let ValidatedLiveScope {

@@ -588,20 +588,17 @@ impl ProxyRuntime {
     }
 
     fn snapshot_proxy_mode_type(&self) -> Option<ProxyModeType> {
-        self.startup_snapshot
-            .read()
-            .ok()
-            .and_then(|snapshot| {
-                let config = snapshot.as_ref()?;
-                let mode: ProxyModeType = config
-                    .get("proxyModeType")
-                    .cloned()
-                    .map(serde_json::from_value)
-                    .transpose()
-                    .ok()?
-                    .unwrap_or_default();
-                Some(mode.effective_on(self.helper.platform()))
-            })
+        self.startup_snapshot.read().ok().and_then(|snapshot| {
+            let config = snapshot.as_ref()?;
+            let mode: ProxyModeType = config
+                .get("proxyModeType")
+                .cloned()
+                .map(serde_json::from_value)
+                .transpose()
+                .ok()?
+                .unwrap_or_default();
+            Some(mode.effective_on(self.helper.platform()))
+        })
     }
 
     /// 诊断两轴计数快照（喂给 `diagnostic_export` 报告，维度7 #11）。

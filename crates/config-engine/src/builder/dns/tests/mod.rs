@@ -972,8 +972,12 @@ fn neighbor_domains_only_attach_to_local_dns_in_supported_tun_mode() {
                 assert_eq!(
                     local.neighbor_domain.as_deref(),
                     Some(
-                        [".".to_string(), ".lan".to_string(), ".Corp.Example".to_string()]
-                            .as_slice()
+                        [
+                            ".".to_string(),
+                            ".lan".to_string(),
+                            ".Corp.Example".to_string()
+                        ]
+                        .as_slice()
                     )
                 );
             } else {

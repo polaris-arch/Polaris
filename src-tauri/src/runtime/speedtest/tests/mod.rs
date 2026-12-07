@@ -5122,7 +5122,14 @@ fn temporary_probe_rejects_invalid_pin_even_when_insecure() {
     }))
     .unwrap();
     assert_eq!(
-        build_temp_node(&server, "pin-probe", &env(), None, ProxyModeType::SystemProxy).err(),
+        build_temp_node(
+            &server,
+            "pin-probe",
+            &env(),
+            None,
+            ProxyModeType::SystemProxy
+        )
+        .err(),
         Some("TLS_PIN_INVALID")
     );
 }

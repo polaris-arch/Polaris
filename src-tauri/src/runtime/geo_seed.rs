@@ -360,8 +360,7 @@ pub(crate) fn missing_required_builtin_rule_tags(config: &UserConfig, rules: &Pa
 }
 
 pub(crate) fn damaged_builtin_rule_tags(tags: BTreeSet<String>, rules: &Path) -> Vec<String> {
-    tags
-        .into_iter()
+    tags.into_iter()
         .filter(|tag| {
             find_builtin(tag).is_some_and(|builtin| {
                 damaged_srs_stream(&rules.join(builtin.file_name)).unwrap_or(false)
@@ -372,7 +371,9 @@ pub(crate) fn damaged_builtin_rule_tags(tags: BTreeSet<String>, rules: &Path) ->
 
 fn damaged_srs_stream(path: &Path) -> std::io::Result<bool> {
     use flate2::{Decompress, FlushDecompress, Status};
-    use polaris_config_engine::user_config::rule::{RULE_RESOURCE_MAX_BYTES, validate_resource_bytes};
+    use polaris_config_engine::user_config::rule::{
+        validate_resource_bytes, RULE_RESOURCE_MAX_BYTES,
+    };
     use std::io::{BufRead, BufReader};
     #[cfg(unix)]
     use std::os::unix::fs::MetadataExt;

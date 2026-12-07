@@ -586,9 +586,9 @@ fn generated_dns_default(
 
 /// Expected region classifiers, before checking whether their files are present.
 pub(super) fn default_region_dns_geo_tags(config: &UserConfig) -> Vec<String> {
-    if generated_dns_default(config, fake_ip_enabled(config)).is_some_and(
-        |(_, fake_ip_default)| config.proxy_mode == ProxyMode::Smart || fake_ip_default,
-    ) {
+    if generated_dns_default(config, fake_ip_enabled(config)).is_some_and(|(_, fake_ip_default)| {
+        config.proxy_mode == ProxyMode::Smart || fake_ip_default
+    }) {
         let region = effective_region_routing(config.region_routing.as_ref());
         region_local_geo(&region.region).map_or_else(Vec::new, |geo| geo.geosite)
     } else {
@@ -1154,10 +1154,9 @@ pub fn build_dns_config(
         .find(|s| s.tag == "dns-local")
         .unwrap()
         .clone();
-    let neighbor_server = (deps.neighbor_dns_fallback
-        && lan_resolver.is_none()
-        && mdns.neighbor_domain.is_some())
-    .then(|| "dns-local".into());
+    let neighbor_server =
+        (deps.neighbor_dns_fallback && lan_resolver.is_none() && mdns.neighbor_domain.is_some())
+            .then(|| "dns-local".into());
     // Single-label names and the built-in LAN suffixes always keep their guard.
     // Match exactly one host label for each additional valid neighbor suffix.
     let mut lan_domain_regex = vec![r"^[^.]+\.?$".into()];
@@ -1861,7 +1860,8 @@ pub fn build_dns_config(
     // ── DNS 未命中策略。
     // v2 的默认动作独立于流量代理模式；legacy 配置仍保留 smart/global 的历史派生规则。
     // tailnet / probe 规则稍后从头插入，因此仍然高于这里的用户默认动作。
-    if let Some((v2_default_action, fake_ip_default)) = generated_dns_default(config, enable_fake_ip)
+    if let Some((v2_default_action, fake_ip_default)) =
+        generated_dns_default(config, enable_fake_ip)
     {
         let default_is_fake_ip =
             v2_default_action.is_some_and(|action| matches!(action, DnsPolicyAction::FakeIp));

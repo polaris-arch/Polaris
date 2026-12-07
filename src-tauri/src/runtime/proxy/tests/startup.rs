@@ -910,8 +910,14 @@ async fn start_requires_repair_for_an_unusable_initialized_builtin() {
 
         let error = rt.start(tun_config()).await.unwrap_err();
 
-        assert_eq!(error.code, Some(code::BUILTIN_RULE_RESOURCES_REPAIR_REQUIRED));
-        assert_eq!(*rt.builtin_rule_repairs.read().unwrap(), ["geosite-private"]);
+        assert_eq!(
+            error.code,
+            Some(code::BUILTIN_RULE_RESOURCES_REPAIR_REQUIRED)
+        );
+        assert_eq!(
+            *rt.builtin_rule_repairs.read().unwrap(),
+            ["geosite-private"]
+        );
         assert_eq!(helper_calls.load(Ordering::SeqCst), 0);
         assert_eq!(std::fs::read(&rule).ok(), bad_bytes);
     }
@@ -919,7 +925,7 @@ async fn start_requires_repair_for_an_unusable_initialized_builtin() {
 
 #[tokio::test]
 async fn cold_open_reports_damaged_required_srs_bodies() {
-    use polaris_config_engine::user_config::rule::{RuleResourceFormat, resource_file_usable};
+    use polaris_config_engine::user_config::rule::{resource_file_usable, RuleResourceFormat};
 
     let (rt, dir) = test_runtime();
     let saved: UserConfig = serde_json::from_value(rt.config.current().unwrap()).unwrap();
@@ -937,7 +943,10 @@ async fn cold_open_reports_damaged_required_srs_bodies() {
         std::fs::write(&path, broken).unwrap();
         assert!(resource_file_usable(&path, RuleResourceFormat::Binary));
         rt.check_builtin_rule_streams_on_open(&saved).await;
-        assert_eq!(*rt.builtin_rule_repairs.read().unwrap(), ["geosite-private"]);
+        assert_eq!(
+            *rt.builtin_rule_repairs.read().unwrap(),
+            ["geosite-private"]
+        );
         rt.builtin_rule_repairs.write().unwrap().clear();
     }
 }
