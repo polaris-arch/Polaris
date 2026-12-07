@@ -3162,21 +3162,6 @@ impl ProxyRuntime {
             Some(value) => value,
             None => return decline(RuntimeApplyResult::status("unconfirmed")),
         };
-        if baseline.pairing.client_impact_policy_version == 0
-            && super::dns_takeover::host_dns_takeover_changed(
-                self.helper.platform(),
-                &previous_raw,
-                &candidate,
-            )
-        {
-            return decline(restart_choice(
-                &candidate,
-                "structuralChange",
-                vec!["dnsConfig.takeoverSystemDns".into()],
-                generation,
-                intent,
-            ));
-        }
         let Some(mut deps) = self.runtime_host_dns_generation_deps(generation, &baseline.deps)
         else {
             return decline(RuntimeApplyResult::status("unconfirmed"));
@@ -3835,19 +3820,6 @@ impl ProxyRuntime {
                 .is_none_or(|client| !client.captured_transport_live())
             {
                 return decline(RuntimeApplyResult::status("unconfirmed"));
-            }
-            if !capabilities.fields.iter().any(|f| {
-                f.variant == "api-loopback-handoff-v1"
-                    && f.update_class == daemon::RuntimeUpdateClass::LocalReplace as i32
-            }) {
-                let result = restart_choice(
-                    &candidate,
-                    "structuralChange",
-                    vec!["services.api".into()],
-                    generation,
-                    intent,
-                );
-                return decline(result);
             }
             let Some(target) = target_api else {
                 return decline(RuntimeApplyResult::status("rejected"));
