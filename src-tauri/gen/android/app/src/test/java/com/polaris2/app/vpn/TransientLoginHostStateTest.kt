@@ -706,6 +706,8 @@ class TransientLoginHostStateTest {
                     ScopedNativeFixture.retired(original), ScopedNativeFixture.retired(sibling), nextParent, replacement)
                 ScopedNativeFixture.cohort(nextParent, replacement)
             }
+            // The native census already describes the replacement, but the host has not published it yet.
+            assertFalse(f.host.retireOriginalDirectories(main, "first", paths, taildrop))
         }
         assertFalse(f.host.validateRuntimeDirectories(main, first) { true })
         assertTrue(f.host.validateRuntimeDirectories(main, second) { true })

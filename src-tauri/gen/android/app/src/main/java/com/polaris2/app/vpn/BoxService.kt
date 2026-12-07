@@ -439,6 +439,17 @@ class BoxService(
                         SystemStart.requireLegacyAllowed(service)
                         nativeReload()
                     }
+                    // Directory custody publishes the new startup cohort before the live Core is admitted.
+                    try {
+                        AndroidRuntimeTailscaleBridge.requireReloadRetirement(attempt)
+                        admitRuntimeProtocol(attempt, server) { isReloadCurrent(attempt, server) }
+                    } catch (failure: Throwable) {
+                        // The replacement returned but cannot be published as a paired live core.
+                        // Exact-attempt Stop queues Close behind this same operationLock.
+                        stopService(attempt)
+                        throw failure
+                    }
+                    SystemStart.requireLegacyAllowed(service)
                 }
             },
             nativeReload = { server, config ->
@@ -449,16 +460,6 @@ class BoxService(
                 observeNativeInput(attempt, server, config, { isReloadCurrent(attempt, server) }) {
                     AndroidRuntimeTailscaleBridge.startMain(server, config, OverrideOptions(), persistence)
                 }
-                try {
-                    AndroidRuntimeTailscaleBridge.requireReloadRetirement(attempt)
-                    admitRuntimeProtocol(attempt, server) { isReloadCurrent(attempt, server) }
-                } catch (failure: Throwable) {
-                    // The replacement returned but cannot be published as a paired live core.
-                    // Exact-attempt Stop queues Close behind this same operationLock.
-                    stopService(attempt)
-                    throw failure
-                }
-                SystemStart.requireLegacyAllowed(service)
             },
             setError = { server, error -> setReloadError(server, error) },
             reconnectNotice = {
