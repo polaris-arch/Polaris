@@ -5877,7 +5877,7 @@ async fn real_core_registered_resource_replacement_requires_its_hot_receipt() {
 
     std::fs::remove_file(&builtin).unwrap();
     wait_for_builtin_notice(true).await;
-    let (_, disable_region) = rt
+    let (_, remove_cn_reference) = rt
         .config
         .prepare_config_edit(|candidate| {
             candidate["regionRouting"] = serde_json::json!({
@@ -5888,12 +5888,21 @@ async fn real_core_registered_resource_replacement_requires_its_hot_receipt() {
                     rule["id"] != "builtin-fixture" && rule["id"] != "builtin-fallback"
                 });
             }
+            let required = |config: &Value| {
+                crate::runtime::geo_seed::required_builtin_rule_tags(
+                    &serde_json::from_value(config.clone()).unwrap(),
+                )
+            };
+            assert!(required(candidate).contains("geosite-cn"));
+            candidate["regionRouting"]["region"] = "ir".into();
+            assert!(!required(candidate).contains("geosite-cn"));
+            assert!(required(candidate).contains("geosite-category-ir"));
             ConfigDecision::Write(())
         })
         .unwrap();
     assert_eq!(rt.status().builtin_rule_tags, ["geosite-cn"]);
     assert!(matches!(
-        rt.apply_hot_config_edit(&disable_region.unwrap()).await.unwrap(),
+        rt.apply_hot_config_edit(&remove_cn_reference.unwrap()).await.unwrap(),
         HotConfigEditOutcome::Saved { runtime_apply: Some(receipt), .. }
             if receipt.configuration_durable == Some(true)
     ));
