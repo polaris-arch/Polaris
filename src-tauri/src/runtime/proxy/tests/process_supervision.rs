@@ -3713,6 +3713,7 @@ fn pre_ready_retirement_uses_original_full_claim_without_a_ready_baseline() {
         digest: "1".repeat(64),
         terminal: true,
         complete: true,
+        no_store: false,
         nodes: vec![node("target"), node("other")],
     }];
     let expected: Vec<_> = retired[0]
