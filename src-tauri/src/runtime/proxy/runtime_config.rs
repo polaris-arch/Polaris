@@ -4525,8 +4525,9 @@ impl ProxyRuntime {
 
     /// Every decline after the selector-first exit leaves an unpublished candidate:
     /// roll mesh-direct back here once, or hand the command layer a rebuild when the
-    /// rollback cannot be proven. A stored impact choice keeps the exit, because its
-    /// Plan fences the post-exit control revision and carries the exit plan itself.
+    /// rollback cannot be proven. A stored impact choice cannot survive the rollback,
+    /// because its Plan fences the post-exit control revision, so it is withdrawn and
+    /// the change is offered as a rebuild instead of leaving the exit awaiting a user.
     async fn restore_unpublished_mesh_direct(
         &self,
         prepared: Result<(Arc<SingBoxApiClient>, PendingOperation), Box<RuntimeApplyResult>>,
@@ -4541,11 +4542,12 @@ impl ProxyRuntime {
         let (Err(result), Some((plan, candidate))) = (&prepared, left) else {
             return prepared;
         };
-        if result.impact_confirmation.is_some() {
-            return prepared;
+        if let Some(token) = &result.impact_confirmation {
+            self.cancel_runtime_impact_choice(token);
         }
         let _write = SELECTOR_WRITE_FENCE.begin().await;
-        if self.restore_mesh_direct(&plan, generation).await {
+        if self.restore_mesh_direct(&plan, generation).await && result.impact_confirmation.is_none()
+        {
             return prepared;
         }
         Err(Box::new(self.restart_choice_at_revision(

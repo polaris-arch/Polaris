@@ -2644,7 +2644,8 @@ async fn unapplied_receipt_restores_left_mesh_direct_or_requires_rebuild() {
 
 // #14: any decline after the selector-first exit, such as an impact confirmation
 // from other staged edits, restores mesh-direct once in the wrapper; an unproven
-// rollback becomes the rebuild, and a stored impact choice keeps the exit it fenced.
+// rollback becomes the rebuild. A stored impact choice is withdrawn and offered as
+// the rebuild, so no prompt can wait while the kernel sits outside mesh-direct.
 // The Core RPC fixture has no clash-mode service, so the decline is injected here.
 #[tokio::test]
 async fn unpublished_candidate_restores_left_mesh_direct_or_requires_rebuild() {
@@ -2653,8 +2654,14 @@ async fn unpublished_candidate_restores_left_mesh_direct_or_requires_rebuild() {
     use polaris_config_engine::user_config::dns_constants::{DIRECT_TAG, PROXY_SELECTOR_TAG};
     for (restorable, stored_choice) in [(true, false), (false, false), (true, true)] {
         let (rt, _dir, _calls) = crate::runtime::proxy::tests::test_runtime_recording();
-        let pending = ts_pending_raw_fixture(&rt, runnable_config_fixture());
+        rt.config.save_full(&runnable_config_fixture()).unwrap();
+        let mut pending = ts_pending_raw_fixture(&rt, rt.config.current().unwrap());
         *rt.current_config.write().unwrap() = Some(pending.desired.clone());
+        pending.plan.expires_at_unix_milli = (std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            + std::time::Duration::from_secs(60))
+        .as_millis() as i64;
         let plan = HotSwitchPlan {
             puts: vec![HotSwitchPut {
                 selector_tag: PROXY_SELECTOR_TAG.into(),
@@ -2672,8 +2679,12 @@ async fn unpublished_candidate_restores_left_mesh_direct_or_requires_rebuild() {
             selected: DIRECT_TAG.into(),
         }]);
         *rt.management_api_stub.lock().unwrap() = Some(Arc::clone(&sink));
-        let mut declined = RuntimeApplyResult::status("impactConfirmationRequired");
-        declined.impact_confirmation = stored_choice.then(|| "choice".into());
+        let declined = if stored_choice {
+            rt.prepare_runtime_impact_choice(pending.clone())
+        } else {
+            RuntimeApplyResult::status("impactConfirmationRequired")
+        };
+        assert_eq!(declined.impact_confirmation.is_some(), stored_choice);
         let result = rt
             .restore_unpublished_mesh_direct(
                 Err(Box::new(declined)),
@@ -2690,11 +2701,16 @@ async fn unpublished_candidate_restores_left_mesh_direct_or_requires_rebuild() {
             .selected
             .clone();
         if stored_choice {
-            assert_eq!(result.status, "impactConfirmationRequired");
+            assert_eq!(result.status, "restartRequired");
+            assert!(result.impact_confirmation.is_none());
+            assert_eq!(result.reasons[0].path, "runtime.clash_mode");
             assert_eq!(
                 (mode.as_deref(), selected.as_str()),
-                (Some(NORMAL), DIRECT_TAG)
+                (Some(MESH_DIRECT), "TS Mesh")
             );
+            let state = rt.runtime_config_apply.lock().unwrap();
+            assert!(state.impact.is_none());
+            assert!(state.restart.is_some());
         } else if restorable {
             assert_eq!(result.status, "impactConfirmationRequired");
             assert_eq!(
