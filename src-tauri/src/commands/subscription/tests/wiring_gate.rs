@@ -302,7 +302,7 @@ fn every_egress_write_passes_the_selector_write_fence() {
         (
             "runtime/proxy/runtime_config.rs",
             ".set_clash_mode(",
-            "if client",
+            "if dormant_mesh_modes && client",
         ),
         (
             "runtime/proxy/runtime_config.rs",

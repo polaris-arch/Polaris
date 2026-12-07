@@ -5324,7 +5324,6 @@ impl ProxyRuntime {
                 {
                     return decline(RuntimeApplyResult::status("unconfirmed"));
                 }
-                let _write = SELECTOR_WRITE_FENCE.begin().await;
                 // Restored rollback keeps the old graph; otherwise rebuild it.
                 let unrestored = || {
                     restart_choice(
@@ -5335,11 +5334,11 @@ impl ProxyRuntime {
                         intent,
                     )
                 };
-                if dormant_mesh_modes {
-                    if client.set_clash_mode(mode).await.is_err() {
-                        return decline(RuntimeApplyResult::status("unconfirmed"));
-                    }
-                } else {
+                let _write = SELECTOR_WRITE_FENCE.begin().await;
+                if dormant_mesh_modes && client.set_clash_mode(mode).await.is_err() {
+                    return decline(RuntimeApplyResult::status("unconfirmed"));
+                }
+                if !dormant_mesh_modes {
                     match self
                         .leave_mesh_direct_before_publish(generation, intent)
                         .await
