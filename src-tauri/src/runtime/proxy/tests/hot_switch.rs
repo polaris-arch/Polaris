@@ -5835,7 +5835,10 @@ async fn real_core_registered_resource_replacement_requires_its_hot_receipt() {
     assert_eq!(rt.config.current().unwrap(), edit.candidate);
     assert_eq!(rt.current_config_snapshot(), Some(edit.candidate));
     assert!(!rt.pending_changes().pending_apply);
-    assert_eq!(status().await.watcher_state, "inline");
+    let observed_after = status().await;
+    assert_eq!(observed_after.watcher_state, "managed-source");
+    assert!(observed_after.revision > observed_before.revision);
+    assert_ne!(observed_after.active_digest, observed_before.active_digest);
     assert_eq!(std::fs::read(res_dir.join("previous.json")).unwrap(), old);
     assert!(controlled_http_request(mixed, "applied")
         .await
