@@ -4,6 +4,8 @@ import android.Manifest
 import android.content.Intent
 import android.content.pm.ActivityInfo
 import android.content.res.Configuration
+import android.graphics.Rect
+import android.hardware.display.DisplayManager
 import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
@@ -37,6 +39,8 @@ import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.launch
 import org.json.JSONArray
 import org.json.JSONObject
+
+private fun Rect.foldBounds() = FoldBounds(left, top, right, bottom)
 
 /**
  * web 层往原生投递生效主题用的 JS 对象名（`addWebMessageListener` 注入到 `window` 上）。
@@ -335,11 +339,22 @@ class MainActivity : TauriActivity() {
    * 字号没有等价的系统回调可借（`Configuration` 变化不经过 inset 通道），只能自己拿着。
    */
   private var webViewTarget: WebView? = null
-  private var foldFeature: FoldingFeature? = null
+  private var foldViewportSnapshot: FoldViewportSnapshot? = null
   private var foldViewportScript: ScriptHandler? = null
   private var foldViewportSequence = 0L
-  private val foldLayoutListener = View.OnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
-    webViewTarget?.let { publishFoldViewport(it) }
+  private val viewportDisplayListener = object : DisplayManager.DisplayListener {
+    override fun onDisplayAdded(displayId: Int) = Unit
+    override fun onDisplayRemoved(displayId: Int) = Unit
+    override fun onDisplayChanged(displayId: Int) {
+      val webView = webViewTarget ?: return
+      val display = webView.display ?: return
+      val reported = foldViewportSnapshot?.window ?: return
+      // A 180-degree turn can leave the view bounds and insets unchanged.
+      if (display.displayId == displayId && display.rotation != reported.rotation) publishFoldViewport(webView)
+    }
+  }
+  private val foldLayoutListener = View.OnLayoutChangeListener { view, _, _, _, _, _, _, _, _ ->
+    webViewTarget?.takeIf { it === view }?.let { publishFoldViewport(it) }
   }
 
   fun notifyLibboxReady() {
@@ -368,6 +383,7 @@ class MainActivity : TauriActivity() {
     super.onCreate(savedInstanceState)
     addOnMultiWindowModeChangedListener {
       applyScreenOrientation(resources.configuration, it.isInMultiWindowMode)
+      webViewTarget?.let { publishFoldViewport(it) }
     }
     backupFileLauncher = activityResultRegistry.register(
       backupFilePicker.registryKey,
@@ -378,12 +394,25 @@ class MainActivity : TauriActivity() {
       repeatOnLifecycle(Lifecycle.State.STARTED) {
         try {
           WindowInfoTracker.getOrCreate(this@MainActivity).windowLayoutInfo(this@MainActivity).collect { info ->
-            foldFeature = info.displayFeatures.filterIsInstance<FoldingFeature>()
-              .firstOrNull { it.isSeparating }
+            val features = info.displayFeatures.filterIsInstance<FoldingFeature>().mapNotNull { feature ->
+              val orientation = when (feature.orientation) {
+                FoldingFeature.Orientation.HORIZONTAL -> FoldOrientation.HORIZONTAL
+                FoldingFeature.Orientation.VERTICAL -> FoldOrientation.VERTICAL
+                else -> return@mapNotNull null
+              }
+              WindowFoldFeature(
+                feature.bounds.foldBounds(),
+                orientation,
+                feature.isSeparating,
+                feature.occlusionType == FoldingFeature.OcclusionType.FULL,
+                feature.state == FoldingFeature.State.FLAT,
+              )
+            }
+            foldViewportSnapshot = FoldViewportSnapshot(currentFoldWindow(), features)
             webViewTarget?.let { publishFoldViewport(it) }
           }
         } finally {
-          foldFeature = null
+          foldViewportSnapshot = null
           webViewTarget?.let { publishFoldViewport(it) }
         }
       }
@@ -409,7 +438,7 @@ class MainActivity : TauriActivity() {
     webViewTarget?.removeOnLayoutChangeListener(foldLayoutListener)
     foldViewportScript?.remove()
     foldViewportScript = null
-    foldFeature = null
+    foldViewportSnapshot = null
     webViewTarget = null
     super.onDestroy()
   }
@@ -456,6 +485,8 @@ class MainActivity : TauriActivity() {
     val host = insetHost()
     insetTarget = host
     webViewTarget?.removeOnLayoutChangeListener(foldLayoutListener)
+    foldViewportScript?.remove()
+    foldViewportScript = null
     webViewTarget = webView
     webView.addOnLayoutChangeListener(foldLayoutListener)
     publishFoldViewport(webView)
@@ -485,6 +516,7 @@ class MainActivity : TauriActivity() {
           WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout()
         )
       publishSafeArea(webView, bars, view.resources.displayMetrics.density)
+      if (webView === webViewTarget) publishFoldViewport(webView)
       // **不 consume**：insets 要继续往子视图走，WebView 的 cutout 监听器还等着它
       // （`tokens.resolved.css` 那四条 `env()` 回落的命就在这一行）。
       ViewCompat.onApplyWindowInsets(view, insets)
@@ -494,6 +526,7 @@ class MainActivity : TauriActivity() {
   override fun onStart() {
     super.onStart()
     AssociatedWifi.hostStarted(this)
+    getSystemService(DisplayManager::class.java)?.registerDisplayListener(viewportDisplayListener, null)
   }
 
   override fun onResume() {
@@ -504,6 +537,7 @@ class MainActivity : TauriActivity() {
     // 第二次重报（冗余但无副作用）；它真正管的是「重建没发生」的那些路径，
     // 例如后台被 config 变化叫醒却未 relaunch，或将来 `configChanges` 加上 `fontScale`。
     webViewTarget?.let {
+      publishFoldViewport(it)
       publishFontScale(it)
       // 顺带让探针补报一次当前值（幂等，见 `THEME_PROBE_JS` 的守卫）。
       publishThemeProbe(it)
@@ -514,6 +548,7 @@ class MainActivity : TauriActivity() {
   }
 
   override fun onStop() {
+    getSystemService(DisplayManager::class.java)?.unregisterDisplayListener(viewportDisplayListener)
     AssociatedWifi.hostStopped(this)
     super.onStop()
   }
@@ -537,7 +572,10 @@ class MainActivity : TauriActivity() {
   override fun onConfigurationChanged(newConfig: Configuration) {
     super.onConfigurationChanged(newConfig)
     applyScreenOrientation(newConfig)
-    webViewTarget?.let { publishFontScale(it) }
+    webViewTarget?.let {
+      publishFoldViewport(it)
+      publishFontScale(it)
+    }
     // uiMode 变化不会重建 Activity。系统栏沿用页面最近报告的有效主题。
     reapplySystemBarAppearance()
   }
@@ -695,37 +733,38 @@ class MainActivity : TauriActivity() {
     }
   }
 
-  /** Separating folds and hinges use window pixels; subtract the actual WebView origin.
-   * When no feature separates the window, publish an empty division list. */
+  private fun currentFoldWindow(): FoldWindow {
+    val bounds = WindowMetricsCalculator.getOrCreate().computeCurrentWindowMetrics(this).bounds
+    @Suppress("DEPRECATION")
+    val activeDisplay = window.decorView.display
+      ?: if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) display else windowManager.defaultDisplay
+    return FoldWindow(bounds.foldBounds(), activeDisplay?.displayId, activeDisplay?.rotation)
+  }
+
+  /** Fold bounds and the WebView origin share window coordinates. Publish the full snapshot. */
   private fun publishFoldViewport(webView: WebView) {
-    if (webView.width <= 0 || webView.height <= 0) return
+    if (!webView.isAttachedToWindow || webView.width <= 0 || webView.height <= 0) return
+    val current = currentFoldWindow()
+    val origin = IntArray(2)
+    webView.getLocationInWindow(origin)
+    val view = FoldBounds(origin[0], origin[1], origin[0] + webView.width, origin[1] + webView.height)
+    // Retire geometry from the old window even if a later resize returns to its original rectangle.
+    if (foldViewportSnapshot?.window != current) foldViewportSnapshot = null
     val regions = JSONArray()
-    foldFeature?.let { feature ->
-      val origin = IntArray(2)
-      webView.getLocationInWindow(origin)
+    for (feature in foldViewportSnapshot?.regionsFor(current, view).orEmpty()) {
       val bounds = feature.bounds
-      val left = (bounds.left - origin[0]).coerceAtLeast(0)
-      val top = (bounds.top - origin[1]).coerceAtLeast(0)
-      val right = (bounds.right - origin[0]).coerceAtMost(webView.width)
-      val bottom = (bounds.bottom - origin[1]).coerceAtMost(webView.height)
-      val horizontal = feature.orientation == FoldingFeature.Orientation.HORIZONTAL
-      val flatHinge = horizontal && feature.state == FoldingFeature.State.FLAT &&
-        feature.occlusionType == FoldingFeature.OcclusionType.FULL
-      if (flatHinge && (right <= left || bottom <= top)) return@let
-      if (right >= left && bottom >= top && (right > left || bottom > top)) {
-        val region = JSONObject().put("kind", "division").put("x", left).put("y", top)
-          .put("orientation", if (horizontal) "horizontal" else "vertical")
-          .put("width", right - left).put("height", bottom - top)
-        if (flatHinge) region.put("isFlatHinge", true)
-        regions.put(region)
-      }
+      val region = JSONObject().put("kind", feature.kind).put("x", bounds.left).put("y", bounds.top)
+        .put("orientation", feature.orientation.wireValue)
+        .put("isSeparating", feature.isSeparating).put("occlusionType", feature.occlusionType)
+        .put("width", bounds.width).put("height", bounds.height)
+      if (feature.isFlatHinge) region.put("isFlatHinge", true)
+      regions.put(region)
     }
     val value = JSONObject().put("width", webView.width).put("height", webView.height)
       .put("reservedRegions", regions)
     // adjustResize can shorten the WebView without rotating the app window.
-    val windowBounds = WindowMetricsCalculator.getOrCreate().computeCurrentWindowMetrics(this).bounds
-    if (windowBounds.width() > 0 && windowBounds.height() > 0) {
-      value.put("windowAspectRatio", windowBounds.width().toDouble() / windowBounds.height())
+    if (current.bounds.width > 0 && current.bounds.height > 0) {
+      value.put("windowAspectRatio", current.bounds.width.toDouble() / current.bounds.height)
     }
     val sequence = ++foldViewportSequence
     val js = """

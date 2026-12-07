@@ -2,6 +2,7 @@
 export interface LayoutRect { x: number; y: number; width: number; height: number }
 export interface ReservedRegion extends LayoutRect {
   kind: 'division' | 'occlusion'; orientation?: 'horizontal' | 'vertical'; isFlatHinge?: boolean;
+  isSeparating?: boolean; occlusionType?: 'full' | 'none';
 }
 interface VerticalBarLayout { frame: LayoutRect; statusBar?: LayoutRect }
 export interface IosViewportValue {
@@ -70,6 +71,43 @@ export function readIosViewport(value: unknown): IosViewportValue | null {
     reservedRegions };
 }
 
+/** Android reports WebView pixels. Clip a partially visible feature without
+ * turning an out-of-window rectangle into a zero-width division. */
+export function readAndroidViewport(value: unknown): IosViewportValue | null {
+  const viewport = readIosViewport(value);
+  if (!viewport) return null;
+  const unique = new Map<string, ReservedRegion>();
+  for (const region of viewport.reservedRegions) {
+    const { kind, isSeparating, occlusionType } = region;
+    // The earlier Android producer only emitted divisions. Accept that
+    // shape during a WebView update, but require coherent explicit metadata.
+    const legacy = isSeparating === undefined && occlusionType === undefined;
+    const division = kind === 'division';
+    if (legacy ? !division : isSeparating !== division ||
+      (occlusionType !== 'full' && !(division && occlusionType === 'none'))) continue;
+    const { width, height } = region;
+    const orientation = region.orientation === undefined ? width > height ? 'horizontal' : 'vertical' : region.orientation;
+    if (orientation !== 'horizontal' && orientation !== 'vertical') continue;
+    if ((width === 0 && (orientation !== 'vertical' || region.x <= 0 || region.x >= viewport.width)) ||
+      (height === 0 && (orientation !== 'horizontal' || region.y <= 0 || region.y >= viewport.height))) continue;
+    const endX = right(region), endY = bottom(region);
+    if (!finite(endX) || !finite(endY)) continue;
+    const x = Math.max(0, region.x), y = Math.max(0, region.y);
+    const clippedWidth = Math.min(viewport.width, endX) - x;
+    const clippedHeight = Math.min(viewport.height, endY) - y;
+    if ((width > 0 && clippedWidth <= 0) || (height > 0 && clippedHeight <= 0)) continue;
+    const normalized: ReservedRegion = {
+      kind, orientation, x, y, width: clippedWidth, height: clippedHeight,
+      ...(legacy ? {} : { isSeparating, occlusionType }),
+      ...(region.isFlatHinge === true && division && width > 0 && height > 0 && orientation === 'horizontal' &&
+        (legacy || occlusionType === 'full') ? { isFlatHinge: true } : {}),
+    };
+    unique.set(JSON.stringify(normalized), normalized);
+  }
+  viewport.reservedRegions = [...unique.values()];
+  return viewport;
+}
+
 function navigationRailSide(root: HTMLElement, ios: boolean, value: IosViewportValue | null): 'left' | 'right' | null {
   if (root.dataset.foldPosture === 'tabletop') return null;
   const systemSide = ios ? root.dataset.iosVerticalBarSide : undefined;
@@ -99,15 +137,30 @@ function navigationRailSide(root: HTMLElement, ios: boolean, value: IosViewportV
   return left <= right ? 'left' : 'right';
 }
 
+interface AndroidFoldLayout {
+  readonly viewport: Readonly<IosViewportFrame> | null;
+  readonly regions: readonly Readonly<ReservedRegion>[];
+}
+let androidFoldLayout: AndroidFoldLayout = { viewport: null, regions: [] };
+let androidFoldLayoutKey = '';
+
+/** Read the full CSS-space snapshot on polaris-fold-layout-change. */
+export function getAndroidFoldLayout(): AndroidFoldLayout {
+  return androidFoldLayout;
+}
+
 /** Active native divisions share the existing reserved-region CSS coordinates,
  * including visual viewport offsets/zoom, before navigation and page padding. */
 export function applyNativeFoldLayout(value: IosViewportValue | null): void {
   const root = document.documentElement;
+  const android = root.dataset.mobileOs === 'android';
   const visual = window.visualViewport;
   const viewport: IosViewportFrame = { x: visual?.offsetLeft ?? 0, y: visual?.offsetTop ?? 0,
     width: visual?.width ?? window.innerWidth, height: visual?.height ?? window.innerHeight, scale: visual?.scale || 1 };
-  const division = value ? iosRegionsInCss(value, root.clientWidth, viewport).find((r) => r.kind === 'division') : undefined;
+  const converted = value ? iosRegionsInCss(value, root.clientWidth, viewport) : [];
+  const regions = android ? converted.filter((r) => [r.x, r.y, right(r), bottom(r)].every(finite)) : converted;
   const factor = value ? root.clientWidth / value.width / viewport.scale : 0;
+  const division = regions.find((r) => r.kind === 'division');
   const horizontal = division && (division.orientation === 'horizontal' ||
     (division.orientation !== 'vertical' && division.width > division.height));
   const flatHinge = horizontal && division?.isFlatHinge === true;
@@ -142,7 +195,14 @@ export function applyNativeFoldLayout(value: IosViewportValue | null): void {
     for (const key of ['--fold-start', '--fold-end', '--fold-gap']) root.style.removeProperty(key);
   }
   const next = `${root.dataset.foldPosture ?? ''}:${root.style.getPropertyValue('--fold-start')}:${root.style.getPropertyValue('--fold-end')}`;
-  if (next !== previous || paneChanged) window.dispatchEvent(new Event('polaris-fold-layout-change'));
+  let regionsChanged = false;
+  if (android) {
+    const key = regions.length ? JSON.stringify([viewport, regions.map((region) => JSON.stringify(region)).sort()]) : '';
+    regionsChanged = key !== androidFoldLayoutKey;
+    androidFoldLayoutKey = key;
+    androidFoldLayout = { viewport: regions.length ? viewport : null, regions };
+  }
+  if (next !== previous || paneChanged || regionsChanged) window.dispatchEvent(new Event('polaris-fold-layout-change'));
 }
 
 /** Android publishes separating fold and hinge divisions in WebView pixels, through the same
@@ -405,7 +465,9 @@ function installNativeLayout(ios: boolean, onApplied: () => void = () => {}): ()
     if (disposed) return;
     const snapshot = ios ? window.__polarisIosViewport : window.__polarisAndroidViewport;
     if (snapshot && snapshot.sequence < nativeSequence) return;
-    const value = !ios || root.dataset.iosLayoutSource === 'uikit-viewport' ? readIosViewport(snapshot?.value) : null;
+    const value = ios
+      ? root.dataset.iosLayoutSource === 'uikit-viewport' ? readIosViewport(snapshot?.value) : null
+      : readAndroidViewport(snapshot?.value);
     applyNativeFoldLayout(value);
     const nativeViewport = ios ? refreshNativeViewportCss() : null;
     const rail = navigationRailSide(root, ios, value);

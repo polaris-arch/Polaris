@@ -1,8 +1,10 @@
 import { describe, expect, it, vi } from 'vitest';
-import { applyNativeFoldLayout, avoidReserved, intersectsReserved, iosRegionsInCss, readIosViewport, refreshNativeViewportCss, type LayoutRect, type ReservedRegion } from './ios-layout';
+import { applyNativeFoldLayout, avoidReserved, getAndroidFoldLayout, intersectsReserved, iosRegionsInCss, readAndroidViewport, readIosViewport, refreshNativeViewportCss, type LayoutRect, type ReservedRegion } from './ios-layout';
 
 const bounds: LayoutRect = { x: 0, y: 0, width: 800, height: 600 };
 const region = (over: Partial<ReservedRegion> = {}): ReservedRegion => ({ kind: 'division', x: 400, y: 0, width: 0, height: 600, ...over });
+const androidDivision = (over: Partial<ReservedRegion> = {}): ReservedRegion =>
+  region({ orientation: 'vertical', isSeparating: true, occlusionType: 'none', ...over });
 
 describe('UIKit points and reserved geometry', () => {
   it('derives posture only from native divisions, scales coordinates and clears them when unfolded', () => {
@@ -148,5 +150,104 @@ describe('UIKit points and reserved geometry', () => {
   it('reports no candidate when all space is occluded or below the touch target minimum', () => {
     expect(avoidReserved({ x: 0, y: 0, width: 80, height: 48 }, bounds, [region({ kind: 'occlusion', x: 0, width: 800 })])).toBeNull();
     expect(avoidReserved({ x: 0, y: 0, width: 80, height: 48 }, { x: 0, y: 0, width: 20, height: 20 }, [])).toBeNull();
+  });
+});
+
+describe('Android WindowLayoutInfo geometry', () => {
+  it('keeps distinct dividing lines and FULL occlusions, clipping and deduplicating in WebView pixels', () => {
+    const first = androidDivision({ x: 220 });
+    const second = androidDivision({ x: 610, width: 14, occlusionType: 'full' });
+    const occlusion = region({ kind: 'occlusion', orientation: 'horizontal', x: -10, y: 460, width: 100,
+      height: 26, isSeparating: false, occlusionType: 'full' });
+    const input = [second, occlusion, androidDivision({ x: 220, y: -30, height: 660 }), first,
+      androidDivision({ x: 800 }), androidDivision({ x: 900, width: 12 }),
+      androidDivision({ x: 550, isSeparating: false }),
+      { ...occlusion, occlusionType: 'none' }, { ...occlusion, isSeparating: true },
+      androidDivision({ x: 600, orientation: 'horizontal' }), androidDivision({ height: -1 })];
+    const expected = [second, { ...occlusion, x: 0, width: 90 }, first];
+    expect(readAndroidViewport({ ...bounds, reservedRegions: input })?.reservedRegions).toEqual(expected);
+    expect(readAndroidViewport({ ...bounds, reservedRegions: [...input].reverse() })?.reservedRegions).toEqual([...expected].reverse());
+    const fullLine = { ...first, occlusionType: 'full' as const };
+    expect(readAndroidViewport({ ...bounds, reservedRegions: [fullLine, first, fullLine] })?.reservedRegions)
+      .toEqual([fullLine, first]);
+    expect(readAndroidViewport({ ...bounds, reservedRegions: [region()] })?.reservedRegions).toHaveLength(1);
+    expect(readIosViewport({ ...bounds, reservedRegions: [region()] })?.reservedRegions).toEqual([region()]);
+  });
+
+  it('notifies for changes beyond the legacy split, viewport transitions, and one final clear', () => {
+    const properties = new Map<string, string>();
+    const root = { clientWidth: 800, dataset: { mobileOs: 'android' } as Record<string, string>, style: {
+      getPropertyValue: (key: string) => properties.get(key) ?? '',
+      setProperty: (key: string, value: string) => properties.set(key, value),
+      removeProperty: (key: string) => properties.delete(key),
+    } };
+    const visual = { offsetLeft: 0, offsetTop: 0, width: 800, height: 600, scale: 1 };
+    const dispatchEvent = vi.fn(() => getAndroidFoldLayout());
+    vi.stubGlobal('document', { documentElement: root });
+    vi.stubGlobal('window', { dispatchEvent, visualViewport: visual });
+    const apply = (height: number, reservedRegions: ReservedRegion[]) =>
+      applyNativeFoldLayout(readAndroidViewport({ width: 800, height, reservedRegions }));
+    try {
+      const first = androidDivision({ x: 320 });
+      const second = androidDivision({ x: 660, width: 12, occlusionType: 'full' });
+      apply(600, [first, second]);
+      expect(root.dataset.foldPosture).toBe('book');
+      expect(properties.get('--fold-start')).toBe('320px');
+      expect(dispatchEvent).toHaveBeenCalledWith(expect.objectContaining({ type: 'polaris-fold-layout-change' }));
+      expect(dispatchEvent.mock.results[0].value.regions).toEqual([first, second]);
+      apply(600, [first, first, second]);
+      expect(dispatchEvent).toHaveBeenCalledTimes(1);
+
+      const moved = { ...second, x: 670 };
+      apply(600, [first, moved]);
+      expect(properties.get('--fold-start')).toBe('320px');
+      const data = getAndroidFoldLayout();
+      expect(data.regions[1]).toEqual(moved);
+      const target = { x: 640, y: 170, width: 100, height: 60 };
+      const clear = avoidReserved(target, bounds, data.regions)!;
+      expect(clear.frame).not.toEqual(target);
+      expect(data.regions.some((r) => intersectsReserved(clear.frame, r))).toBe(false);
+      expect(dispatchEvent).toHaveBeenCalledTimes(2);
+
+      // Rotate to a tabletop hinge; a narrower visual viewport keeps raw regions.
+      const hinge = androidDivision({ orientation: 'horizontal', x: 0, y: 260, width: 800,
+        height: 20, occlusionType: 'full', isFlatHinge: true });
+      const edge = androidDivision({ x: 120 });
+      apply(600, [hinge, edge]);
+      expect(root.dataset.foldPosture).toBe('tabletop');
+      expect(properties.get('--fold-start')).toBe('260px');
+      expect(dispatchEvent).toHaveBeenCalledTimes(3);
+      visual.width = 680;
+      root.clientWidth = 680;
+      apply(600, [hinge, edge]);
+      expect(properties.get('--fold-start')).toBe('221px');
+      expect(getAndroidFoldLayout().viewport?.width).toBe(680);
+      expect(dispatchEvent).toHaveBeenCalledTimes(4);
+
+      visual.offsetTop = 170;
+      visual.height = 260;
+      root.clientWidth = 800;
+      apply(260, [{ ...hinge, y: 70 }, edge]);
+      expect(root.dataset.foldLowerPane).toBe('');
+      expect(properties.get('--fold-start')).toBe('240px');
+      expect(getAndroidFoldLayout().regions).toHaveLength(2);
+      expect(dispatchEvent).toHaveBeenCalledTimes(5);
+
+      const full = { ...hinge, kind: 'occlusion' as const, isSeparating: false };
+      apply(600, [full]);
+      expect(root.dataset.foldPosture).toBeUndefined();
+      expect(getAndroidFoldLayout().regions[0]).not.toHaveProperty('isFlatHinge');
+      apply(600, [full]);
+      expect(dispatchEvent).toHaveBeenCalledTimes(6);
+      apply(600, []);
+      applyNativeFoldLayout(null);
+      expect(getAndroidFoldLayout()).toEqual({ viewport: null, regions: [] });
+      expect(root.dataset.foldPosture).toBeUndefined();
+      expect(properties.size).toBe(0);
+      expect(dispatchEvent).toHaveBeenCalledTimes(7);
+    } finally {
+      applyNativeFoldLayout(null);
+      vi.unstubAllGlobals();
+    }
   });
 });
