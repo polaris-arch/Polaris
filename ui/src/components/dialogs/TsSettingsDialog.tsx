@@ -99,7 +99,7 @@ function TsSettingsForm({ instanceId, node }: { instanceId: string; node?: Serve
   const loadConfig = useAppStore((s) => s.loadConfig);
   const proxyModeType = useAppStore((s) => s.proxyStatus?.running
     ? s.proxyStatus.appliedProxyModeType
-    : s.config?.proxyModeType);
+    : s.config?.proxyModeType ?? 'systemProxy');
   const stagingEnabled = useStagingActive();
   const submitEdit = useStagedConfigStore((s) => s.submit);
   const stagedEntries = useStagedConfigStore((s) => s.entries);
@@ -214,7 +214,7 @@ function TsSettingsForm({ instanceId, node }: { instanceId: string; node?: Serve
     setDirty(true);
   };
   const groups = groupTsFields(desktopMeshFields(
-    [...spec, ...TS_ADV_SPEC], shellPlatformFromDataOs(), proxyModeType, draft.reverseMesh === true
+    [...spec, ...TS_ADV_SPEC], shellPlatformFromDataOs(), proxyModeType, node?.tailscaleSettings?.reverseMesh === true
   ));
 
   const requestClose = () => {

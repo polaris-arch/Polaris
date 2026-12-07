@@ -96,21 +96,34 @@ describe('switch 禁用态：可见但不可写，且说明为什么', () => {
   });
 
   it('桌面组网开关仅在受支持系统的 TUN 可操作，且保留已保存的 Windows 选项', () => {
-    for (const platform of ['mac', 'lin'] as const) {
-      const specs = [{ ...SPEC, disabled: false }];
-      for (const mode of ['systemProxy', 'manual'] as const) {
-        expect(desktopMeshFields(specs, platform, mode, true)[0]).toMatchObject({
-          disabled: true,
-          disabledHint: 'meshInbound.systemInterfaceTunOnly',
-        });
+    for (const field of ['reverseMesh', 'sysIface'] as const) {
+      const specs = [{ ...SPEC, k: field, disabled: false }];
+      for (const platform of ['mac', 'lin', 'win'] as const) {
+        if (platform === 'win' && field === 'reverseMesh') {
+          expect(desktopMeshFields(specs, platform, 'tun', false, field)).toHaveLength(0);
+          const [saved] = desktopMeshFields(specs, platform, 'tun', true, field);
+          expect(saved).toMatchObject({ disabled: true, disabledHint: 'meshInbound.systemInterfaceSavedWindows' });
+          continue;
+        }
+        for (const [mode, reason] of [
+          ['systemProxy', 'meshInbound.systemInterfaceSavedProxy'],
+          ['manual', 'meshInbound.systemInterfaceSavedManual'],
+        ] as const) {
+          const [saved] = desktopMeshFields(specs, platform, mode, true, field);
+          const html = render(saved, true);
+          expect(html).toContain('aria-checked="true"');
+          expect(html).toContain('aria-describedby=');
+          expect(html).toContain('disabled');
+          expect(html).toContain('class="warn-line"');
+          expect(html).toContain(reason);
+          expect(desktopMeshFields(specs, platform, mode, false, field)[0]).toMatchObject({
+            disabled: true,
+            disabledHint: 'meshInbound.systemInterfaceTunOnly',
+          });
+        }
+        expect(desktopMeshFields(specs, platform, 'tun', true, field)).toBe(specs);
       }
-      expect(desktopMeshFields(specs, platform, 'tun', true)).toBe(specs);
     }
-    expect(desktopMeshFields([SPEC], 'win', 'tun', false)).toHaveLength(0);
-    expect(desktopMeshFields([{ ...SPEC, disabled: false }], 'win', 'tun', true)[0]).toMatchObject({
-      disabled: true,
-      disabledHint: 'meshInbound.systemInterfaceWindows',
-    });
   });
 });
 

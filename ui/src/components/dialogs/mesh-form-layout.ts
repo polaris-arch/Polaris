@@ -8,16 +8,18 @@ export function desktopMeshFields(
   fields: FieldSpec[],
   platform: ShellPlatform | undefined,
   mode: ProxyModeType | undefined,
-  reverseMesh: boolean
+  savedEnabled: boolean,
+  fieldKey: 'reverseMesh' | 'sysIface' = 'reverseMesh'
 ): FieldSpec[] {
-  if (platform === 'win' && !reverseMesh) return fields.filter((field) => field.k !== 'reverseMesh');
-  const reason = platform === 'win'
-    ? 'meshInbound.systemInterfaceWindows'
-    : mode && mode !== 'tun'
+  const unsupported = platform === 'win' && fieldKey === 'reverseMesh';
+  if (unsupported && !savedEnabled) return fields.filter((field) => field.k !== fieldKey);
+  if (!unsupported && (mode === undefined || mode === 'tun')) return fields;
+  const reason = unsupported
+    ? 'meshInbound.systemInterfaceSavedWindows'
+    : !savedEnabled
       ? 'meshInbound.systemInterfaceTunOnly'
-      : undefined;
-  if (!reason) return fields;
-  return fields.map((field) => field.t === 'switch' && field.k === 'reverseMesh' && !field.disabled
+      : mode === 'systemProxy' ? 'meshInbound.systemInterfaceSavedProxy' : 'meshInbound.systemInterfaceSavedManual';
+  return fields.map((field) => field.t === 'switch' && field.k === fieldKey && !field.disabled
     ? { ...field, disabled: true, disabledHint: reason }
     : field);
 }

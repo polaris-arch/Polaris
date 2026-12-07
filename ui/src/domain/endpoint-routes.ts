@@ -412,6 +412,8 @@ export interface SpeedTestCaps {
   normalMainRequired?: boolean;
   /** False only when the measurement path can use userspace for the saved mesh preference. */
   meshSystemAvailable?: boolean;
+  /** OpenConnect/OpenVPN support system interfaces on all three managed desktop TUN paths. */
+  vpnSystemAvailable?: boolean;
 }
 
 export function manualSpeedTestCaps(mainCorePool: boolean, mobileOs = typeof document === 'undefined'
@@ -432,11 +434,22 @@ export function desktopSpeedTestCaps(
   return {
     mainCorePool: status?.running === true,
     meshSystemAvailable: shellOs === 'win' || (mode !== undefined && mode !== 'tun') ? false : undefined,
+    vpnSystemAvailable: mode === 'tun',
   };
 }
 
-export function speedTestUsesSystemInterface(server: ServerConfig, caps?: SpeedTestCaps): boolean {
-  return caps?.meshSystemAvailable !== false && meshUsesSystemInterface(server);
+export function speedTestSystemInterfaceBlock(
+  server: ServerConfig,
+  caps?: SpeedTestCaps,
+): 'system-interface' | 'system-interface-requires-helper' | undefined {
+  if (caps?.vpnSystemAvailable && !caps.mainCorePool) {
+    const protocol = server.protocol?.toLowerCase();
+    if (
+      (protocol === 'openconnect' && server.openconnectSettings?.system === true)
+      || (protocol === 'openvpn-client' && server.openvpnClientSettings?.system === true)
+    ) return 'system-interface-requires-helper';
+  }
+  if (caps?.meshSystemAvailable !== false && meshUsesSystemInterface(server)) return 'system-interface';
 }
 
 /**
@@ -455,7 +468,7 @@ export function speedTestUsesSystemInterface(server: ServerConfig, caps?: SpeedT
  */
 export function isSpeedTestable(server: ServerConfig, caps?: SpeedTestCaps): boolean {
   const p = server.protocol?.toLowerCase();
-  if (speedTestUsesSystemInterface(server, caps)) return false;
+  if (speedTestSystemInterfaceBlock(server, caps)) return false;
   // ⟺ TS 的 !!exitNode / WG·WARP 的 allowInternet !== false（本文件 meshAllowsInternet）。
   if (isMeshNode(server) && !meshAllowsInternet(server)) return false;
   if (p === 'tailscale') return caps?.mainCorePool === true || caps?.normalMainRequired === true;

@@ -124,6 +124,7 @@ describe('speedTestBlockedMessage', () => {
   const EXPECTED: Record<Exclude<SpeedTestBlockReason, 'other'>, string> = {
     'staged-only': 'nodes.speedTestBlockedStagedOnly',
     'system-interface': 'nodes.speedTestBlockedSystem',
+    'system-interface-requires-helper': 'nodes.speedTestSystemInterfaceRequiresHelper',
     'ts-no-exit': 'nodes.speedTestBlockedTsNoExit',
     'lan-only': 'nodes.speedTestBlockedLanOnly',
     'ts-core-not-ready': 'nodes.speedTestBlockedTsCoreNotReady',

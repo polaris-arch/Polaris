@@ -128,6 +128,8 @@ export function speedTestBlockedMessage(reason: SpeedTestBlockReason, t: TFuncti
       return t('nodes.speedTestBlockedStagedOnly');
     case 'system-interface':
       return t('nodes.speedTestBlockedSystem');
+    case 'system-interface-requires-helper':
+      return t('nodes.speedTestSystemInterfaceRequiresHelper');
     case 'ts-no-exit':
       return t('nodes.speedTestBlockedTsNoExit');
     case 'lan-only':

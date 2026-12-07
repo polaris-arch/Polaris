@@ -54,7 +54,6 @@ export const MOBILE_FIELD_HINT_SUMMARIES: Readonly<Record<string, string>> = {
   'node.field.tlsEngineHint': 'mobileHelp.tlsEngine',
   'node.field.tlsFragmentHint': 'mobileHelp.tlsFragment',
   'node.field.meshRoutesHint': 'mobileHelp.meshRoutes',
-  'node.field.sysIfaceHint': 'mobileHelp.sysIface',
   'node.field.extraJsonHint': 'mobileHelp.extraJson',
   'node.field.masqueVersionHint': 'mobileHelp.masqueVersion',
   'node.field.tcServerPubHint': 'mobileHelp.tcServerPub',

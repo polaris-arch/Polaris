@@ -215,6 +215,10 @@ describe('⑤ 渲染：逐协议、逐字段真的画出来（字段表与分组
       const fields = nodeFormGroups(proto).flatMap((g) => g.fields);
       expect(fields.length, `${proto} 的分组里一个字段都没有`).toBeGreaterThan(0);
       for (const f of fields) {
+        if (f.k === 'sysIface') {
+          expect(html, `${proto} 的桌面专用系统接口开关出现在移动端`).not.toContain(tx(f.label));
+          continue;
+        }
         if (f.when !== undefined && !f.when(draft)) continue;
         expect(html, `${proto}.${f.k} 的标签没渲染`).toContain(tx(f.label));
         if (f.hint !== undefined) {
@@ -274,6 +278,26 @@ describe('⑤ 渲染：逐协议、逐字段真的画出来（字段表与分组
 });
 
 describe('⑥ 提交：抓住真的提交闭包，看写出去的 ServerConfig', () => {
+  it.each([
+    {
+      protocol: 'openconnect', key: 'openconnectSettings',
+      settings: { server: 'vpn.example:443', username: 'user', password: 'test', system: true },
+    },
+    {
+      protocol: 'openvpn-client', key: 'openvpnClientSettings',
+      settings: {
+        server: 'vpn.example', server_port: 443, username: 'user', password: 'test', system: true,
+        tls: { certificate: ['-----BEGIN CERTIFICATE-----\nTEST\n-----END CERTIFICATE-----'] },
+      },
+    },
+  ] as const)('keeps the saved desktop system interface when editing $protocol on mobile', async ({ protocol, key, settings }) => {
+    await submitEdit({
+      id: 'vpn', name: 'VPN', address: 'vpn.example', port: 443, protocol, [key]: settings,
+    } as ServerConfig);
+    expect(probe.save).toHaveBeenCalledTimes(1);
+    expect(probe.save.mock.calls[0][0].servers[0][key]?.system).toBe(true);
+  });
+
   it('a. Tailcat 键形态不合法 ⇒ 同宽门拦下，一次写都不发', async () => {
     await submitEdit({
       id: 'tc-bad', name: 'tc', protocol: 'tailcat', address: '', port: 0,

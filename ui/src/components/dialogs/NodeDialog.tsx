@@ -65,7 +65,8 @@ import { protoCodec, ProtoCodecError } from './proto-codec';
 import { blockedByMeshSingleton } from '@/domain/mesh-singleton-guard';
 import { isAddresslessProtocol, tailcatSettingsError } from '@/domain/server-completeness';
 import { INVALID_NODE_REASON_KEY } from '@/domain/invalid-node-reason';
-import { meshTunnelDraftError } from './mesh-form-layout';
+import { desktopMeshFields, meshTunnelDraftError } from './mesh-form-layout';
+import { shellPlatformFromDataOs } from '@/components/screens/settings/settings-logic';
 import { applyDetour } from './detour-options';
 import { InfoIcon } from '@/components/InfoIcon';
 import { buildNetworkInterfaceChoices, useNetworkInterfaces } from '@/hooks/use-network-interfaces';
@@ -114,6 +115,9 @@ function NodeForm({ instanceId, base, serverId, servers, initialProto }: NodeFor
   const [detour, setDetour] = useState(base?.detour ?? '');
   const [bindInterface, setBindInterface] = useState(base?.bindInterface ?? '');
   const config = useEffectiveConfig((value) => value);
+  const proxyModeType = useAppStore((s) => s.proxyStatus?.running
+    ? s.proxyStatus.appliedProxyModeType
+    : s.config?.proxyModeType ?? 'systemProxy');
   const interfaces = useNetworkInterfaces();
   const [draft, setDraft] = useState<FormValues>(() =>
     base && isNodeProto(base.protocol)
@@ -420,7 +424,12 @@ function NodeForm({ instanceId, base, serverId, servers, initialProto }: NodeFor
     }
   };
 
-  const groups = nodeFormGroups(proto);
+  const savedSystemInterface = openedWith?.protocol === proto
+    && (proto === 'openconnect' ? openedWith.openconnectSettings?.system : openedWith.openvpnClientSettings?.system) === true;
+  const groups = nodeFormGroups(proto).map(group => group.id === 'routing' ? {
+    ...group,
+    fields: desktopMeshFields(group.fields, shellPlatformFromDataOs(), proxyModeType, savedSystemInterface, 'sysIface'),
+  } : group);
   const usesTabs = nodeFormUsesTabs(proto);
   const basicFields = groups.find((group) => group.id === 'basic')?.fields ?? [];
   const connectionFields = groups

@@ -92,7 +92,7 @@ function WgForm({ instanceId, base }: { instanceId: string; base?: ServerConfig 
   const loadConfig = useAppStore((s) => s.loadConfig);
   const proxyModeType = useAppStore((s) => s.proxyStatus?.running
     ? s.proxyStatus.appliedProxyModeType
-    : s.config?.proxyModeType);
+    : s.config?.proxyModeType ?? 'systemProxy');
   // 展示面：组网单例槽判据必须含暂存节点，否则暂存了一个 WARP/TS 还能再建第二个。
   const servers = useEffectiveServers();
   const stagingEnabled = useStagingActive();
@@ -130,7 +130,7 @@ function WgForm({ instanceId, base }: { instanceId: string; base?: ServerConfig 
     },
   ).map(({ value, label, disabled }) => [value, label, disabled]);
   const fields = desktopMeshFields(
-    wgSpec(draft, base, detourOpts, interfaceOpts), shellPlatformFromDataOs(), proxyModeType, draft.reverseMesh === true
+    wgSpec(draft, base, detourOpts, interfaceOpts), shellPlatformFromDataOs(), proxyModeType, base?.wireguardSettings?.reverseMesh === true
   );
 
   const onParse = () => {

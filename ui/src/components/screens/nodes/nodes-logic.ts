@@ -22,7 +22,7 @@ import {
   isMeshNode,
   isSpeedTestable,
   meshAllowsInternet,
-  speedTestUsesSystemInterface,
+  speedTestSystemInterfaceBlock,
   speedTestableIds,
   type SpeedTestCaps,
 } from '@/domain/endpoint-routes';
@@ -126,6 +126,7 @@ export function selectedVisibleIds(
 export type SpeedTestBlockReason =
   /** reverseMesh：绑了 System 内核接口，dial 走 OS default → 会测出直连的假好值。 */
   | 'system-interface'
+  | 'system-interface-requires-helper'
   /** Tailscale 未设出口节点（exit node）→ 无公网出口，探测进黑洞必假超时。 */
   | 'ts-no-exit'
   /** WireGuard / WARP 关了「允许访问外网」→ 只承载具体网段，公网探测被 cryptokey routing 丢弃。 */
@@ -152,7 +153,8 @@ export function speedTestBlockReason(
   if (stagedOnly) return 'staged-only';
   if (isSpeedTestable(server, caps)) return null;
   const p = server.protocol?.toLowerCase();
-  if (speedTestUsesSystemInterface(server, caps)) return 'system-interface';
+  const systemInterfaceBlock = speedTestSystemInterfaceBlock(server, caps);
+  if (systemInterfaceBlock) return systemInterfaceBlock;
   if (isMeshNode(server) && !meshAllowsInternet(server)) {
     return p === 'tailscale' ? 'ts-no-exit' : 'lan-only';
   }

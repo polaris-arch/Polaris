@@ -12,7 +12,7 @@
 
 import { describe, it, expect } from 'vitest';
 
-import { desktopSpeedTestCaps, manualSpeedTestCaps, speedTestableIds } from './endpoint-routes';
+import { desktopSpeedTestCaps, manualSpeedTestCaps, speedTestableIds, speedTestSystemInterfaceBlock } from './endpoint-routes';
 import type { ServerConfig } from '@/contracts/types';
 
 const srv = (id: string, extra: Partial<ServerConfig> = {}): ServerConfig =>
@@ -62,6 +62,26 @@ describe('speedTestableIds：过滤口径 = isSpeedTestable（不产假数值）
     expect(speedTestableIds(servers, { mainCorePool: false })).toEqual(['ok']);
     // 代理在跑 → 池可用 → 纳入
     expect(speedTestableIds(servers, { mainCorePool: true })).toEqual(['ok', 'ts']);
+  });
+
+  it('uses a running managed TUN core for VPN system interfaces and permits userspace probes in other modes', () => {
+    const servers = [
+      srv('oc', { protocol: 'openconnect', openconnectSettings: { system: true } }),
+      srv('ovpn', { protocol: 'openvpn-client', openvpnClientSettings: { system: true } }),
+    ];
+    const ids = ['oc', 'ovpn'];
+    for (const platform of ['mac', 'lin', 'win'] as const) {
+      const stoppedTun = desktopSpeedTestCaps({ running: false }, 'tun', platform);
+      expect(speedTestableIds(servers, stoppedTun)).toEqual([]);
+      for (const server of servers) {
+        expect(speedTestSystemInterfaceBlock(server, stoppedTun)).toBe('system-interface-requires-helper');
+      }
+      expect(speedTestableIds(servers, desktopSpeedTestCaps(
+        { running: true, appliedProxyModeType: 'tun' }, 'manual', platform,
+      ))).toEqual(ids);
+      expect(speedTestableIds(servers, desktopSpeedTestCaps({ running: false }, 'systemProxy', platform))).toEqual(ids);
+    }
+    expect(speedTestableIds(servers, manualSpeedTestCaps(false, 'android'))).toEqual(ids);
   });
 
   it('iOS explicit stopped actions may prepare normal main; PC and Android retain independent eligibility', () => {
