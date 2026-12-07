@@ -3022,11 +3022,7 @@ impl ProxyRuntime {
             .map(|baseline| baseline.rule_resource_paths.clone())
     }
 
-    fn settle_builtin_rule_repairs(
-        &self,
-        generation: u64,
-        confirmed: Option<&ObservedRuleResources>,
-    ) {
+    fn settle_builtin_rule_repairs(&self, generation: u64, confirmed: &ObservedRuleResources) {
         if !self
             .builtin_rule_repairs
             .read()
@@ -3053,13 +3049,9 @@ impl ProxyRuntime {
             };
             let path = Path::new(&active.deps.runtime_rules_dir).join(builtin.file_name);
             if !active.rule_resource_paths.contains(&path) {
-                return false;
+                return true;
             }
-            let Some(stamp) = confirmed
-                .and_then(|sources| sources.get(&path))
-                .copied()
-                .flatten()
-            else {
+            let Some(stamp) = confirmed.get(&path).copied().flatten() else {
                 return true;
             };
             let canonical_source = active
@@ -3097,7 +3089,6 @@ impl ProxyRuntime {
                 let Some(paths) = runtime.watched_rule_resource_paths(generation) else {
                     break;
                 };
-                runtime.settle_builtin_rule_repairs(generation, None);
                 let observed = observe_rule_resources(&paths);
                 if rejected_builtin.as_ref() == Some(&observed) {
                     continue;
@@ -3130,7 +3121,7 @@ impl ProxyRuntime {
                         && receipt.configuration_durable == Some(true)
                     {
                         if receipt.status == "hotApplied" {
-                            runtime.settle_builtin_rule_repairs(generation, Some(&submitted));
+                            runtime.settle_builtin_rule_repairs(generation, &submitted);
                         }
                         accepted = submitted;
                         initial_reconcile = false;
@@ -3180,7 +3171,7 @@ impl ProxyRuntime {
                     && observe_rule_resources(&paths) == observed
                 {
                     if receipt.status == "hotApplied" {
-                        runtime.settle_builtin_rule_repairs(generation, Some(&observed));
+                        runtime.settle_builtin_rule_repairs(generation, &observed);
                     }
                     accepted = observed;
                     initial_reconcile = false;
@@ -6592,6 +6583,9 @@ impl ProxyRuntime {
             if previous.observed_active != active {
                 tailnet_notice_revoked = self.clear_tailnet_reconnect();
             }
+            let previous_rules = PathBuf::from(&previous.deps.runtime_rules_dir);
+            let previous_paths = Arc::clone(&previous.rule_resource_paths);
+            let rule_paths = rule_resource_paths(&pending.typed, &pending.deps);
             *baseline = Some(RuntimeConfigBaseline {
                 management: previous.management.clone(),
                 control: previous.control.clone(),
@@ -6621,7 +6615,7 @@ impl ProxyRuntime {
                 physical_route_config: pending.physical_route_config.clone(),
                 protected_physical_root,
                 deps: pending.deps.clone(),
-                rule_resource_paths: rule_resource_paths(&pending.typed, &pending.deps),
+                rule_resource_paths: Arc::clone(&rule_paths),
                 rejected_rule_sources: Arc::clone(&pending.rejected_rule_sources),
                 generated: pending.generated.clone(),
                 android_mesh_id: previous.android_mesh_id.clone(),
@@ -6630,6 +6624,14 @@ impl ProxyRuntime {
             // Android tailnet activation reads the accepted baseline's rule paths.
             // Keep the generation publication fence, but release its baseline writer.
             drop(baseline);
+            self.retain_builtin_rule_repairs(|tag| {
+                find_builtin(tag).is_none_or(|builtin| {
+                    !previous_paths.contains(&previous_rules.join(&builtin.file_name))
+                        || rule_paths.contains(
+                            &Path::new(&pending.deps.runtime_rules_dir).join(builtin.file_name),
+                        )
+                })
+            });
             if let Ok(mut status) = self.status.write() {
                 status.mixed_port = pending
                     .generated
