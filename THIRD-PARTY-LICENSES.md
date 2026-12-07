@@ -7,7 +7,7 @@
 
 vendor 进仓、随产物分发、但不由包管理器管理的第三方资产（如随包字体）生态列标 `vendored`。
 
-本文件由 `scripts/gen-third-party-licenses.mjs` 生成，请勿手改。共 489 个包，
+本文件由 `scripts/gen-third-party-licenses.mjs` 生成，请勿手改。共 480 个包，
 221 份互不相同的许可文本（多数包共用逐字相同的文本，故按文本分组，每份只出现一次）。
 
 ## 清单
@@ -154,7 +154,6 @@ vendor 进仓、随产物分发、但不由包管理器管理的第三方资产�
 | gtk3-macros | 0.19.0 | Rust | MIT |
 | h2 | 0.4.21 | Rust | MIT |
 | hashbrown | 0.17.2 | Rust | MIT OR Apache-2.0 |
-| hashbrown | 0.12.3 | Rust | MIT OR Apache-2.0 |
 | heck | 0.5.0 | Rust | MIT OR Apache-2.0 |
 | hex | 0.4.3 | Rust | MIT OR Apache-2.0 |
 | hmac | 0.13.0 | Rust | MIT OR Apache-2.0 |
@@ -185,7 +184,6 @@ vendor 进仓、随产物分发、但不由包管理器管理的第三方资产�
 | idna_adapter | 1.2.2 | Rust | Apache-2.0 OR MIT |
 | image | 0.25.10 | Rust | MIT OR Apache-2.0 |
 | indexmap | 2.14.2 | Rust | Apache-2.0 OR MIT |
-| indexmap | 1.9.3 | Rust | Apache-2.0 OR MIT |
 | infer | 0.22.0 | Rust | MIT |
 | inout | 0.2.6 | Rust | MIT OR Apache-2.0 |
 | ipnet | 2.12.3 | Rust | MIT OR Apache-2.0 |
@@ -365,7 +363,6 @@ vendor 进仓、随产物分发、但不由包管理器管理的第三方资产�
 | subtle | 2.6.1 | Rust | BSD-3-Clause |
 | swift-rs | 1.0.9 | Rust | MIT OR Apache-2.0 |
 | syn | 3.0.10 | Rust | MIT OR Apache-2.0 |
-| syn | 2.0.119 | Rust | MIT OR Apache-2.0 |
 | sync_wrapper | 1.0.2 | Rust | Apache-2.0 |
 | synstructure | 0.14.0 | Rust | MIT |
 | sys-locale | 0.3.2 | Rust | MIT OR Apache-2.0 |
@@ -456,21 +453,15 @@ vendor 进仓、随产物分发、但不由包管理器管理的第三方资产�
 | windows | 0.101.0 | Rust | MIT OR Apache-2.0 |
 | windows-collections | 0.101.0 | Rust | MIT OR Apache-2.0 |
 | windows-core | 0.101.0 | Rust | MIT OR Apache-2.0 |
-| windows-core | 0.62.2 | Rust | MIT OR Apache-2.0 |
 | windows-future | 0.101.0 | Rust | MIT OR Apache-2.0 |
 | windows-implement | 0.101.0 | Rust | MIT OR Apache-2.0 |
-| windows-implement | 0.60.2 | Rust | MIT OR Apache-2.0 |
 | windows-interface | 0.101.0 | Rust | MIT OR Apache-2.0 |
-| windows-interface | 0.59.3 | Rust | MIT OR Apache-2.0 |
 | windows-link | 0.101.0 | Rust | MIT OR Apache-2.0 |
-| windows-link | 0.2.1 | Rust | MIT OR Apache-2.0 |
 | windows-numerics | 0.101.0 | Rust | MIT OR Apache-2.0 |
 | windows-reference | 0.101.0 | Rust | MIT OR Apache-2.0 |
 | windows-registry | 0.101.0 | Rust | MIT OR Apache-2.0 |
 | windows-result | 0.101.0 | Rust | MIT OR Apache-2.0 |
-| windows-result | 0.4.1 | Rust | MIT OR Apache-2.0 |
 | windows-strings | 0.101.0 | Rust | MIT OR Apache-2.0 |
-| windows-strings | 0.5.1 | Rust | MIT OR Apache-2.0 |
 | windows-sys | 0.101.0 | Rust | MIT OR Apache-2.0 |
 | windows-threading | 0.101.0 | Rust | MIT OR Apache-2.0 |
 | windows-time | 0.101.0 | Rust | MIT OR Apache-2.0 |
@@ -1413,7 +1404,7 @@ IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
 CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
-### 14. 适用于 27 个包
+### 14. 适用于 26 个包
 
 <details><summary>包清单</summary>
 
@@ -1439,7 +1430,6 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 - serde_yaml 0.9.34+deprecated — https://github.com/dtolnay/serde-yaml
 - serde-untagged 0.1.9 — https://github.com/dtolnay/serde-untagged
 - syn 3.0.10 — https://github.com/dtolnay/syn
-- syn 2.0.119 — https://github.com/dtolnay/syn
 - thiserror 2.0.21 — https://github.com/dtolnay/thiserror
 - thiserror-impl 2.0.21 — https://github.com/dtolnay/thiserror
 - typeid 1.0.3 — https://github.com/dtolnay/typeid
@@ -13709,12 +13699,11 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### 76. 适用于 2 个包
+### 76. 适用于 1 个包
 
 <details><summary>包清单</summary>
 
 - hashbrown 0.17.2 — https://github.com/rust-lang/hashbrown
-- hashbrown 0.12.3 — https://github.com/rust-lang/hashbrown
 
 </details>
 
@@ -17307,12 +17296,11 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### 96. 适用于 2 个包
+### 96. 适用于 1 个包
 
 <details><summary>包清单</summary>
 
 - indexmap 2.14.2 — https://github.com/indexmap-rs/indexmap
-- indexmap 1.9.3 — https://github.com/bluss/indexmap
 
 </details>
 
@@ -35305,28 +35293,22 @@ PackageDownloadLocation: git+ssh://github.com/tauri-apps/window-vibrancy.git
 Creator: Person: Daniel Thompson-Yvetot
 ```
 
-### 208. 适用于 22 个包
+### 208. 适用于 16 个包
 
 <details><summary>包清单</summary>
 
 - windows 0.101.0 — https://github.com/microsoft/windows-rs
 - windows-collections 0.101.0 — https://github.com/microsoft/windows-rs
 - windows-core 0.101.0 — https://github.com/microsoft/windows-rs
-- windows-core 0.62.2 — https://github.com/microsoft/windows-rs
 - windows-future 0.101.0 — https://github.com/microsoft/windows-rs
 - windows-implement 0.101.0 — https://github.com/microsoft/windows-rs
-- windows-implement 0.60.2 — https://github.com/microsoft/windows-rs
 - windows-interface 0.101.0 — https://github.com/microsoft/windows-rs
-- windows-interface 0.59.3 — https://github.com/microsoft/windows-rs
 - windows-link 0.101.0 — https://github.com/microsoft/windows-rs
-- windows-link 0.2.1 — https://github.com/microsoft/windows-rs
 - windows-numerics 0.101.0 — https://github.com/microsoft/windows-rs
 - windows-reference 0.101.0 — https://github.com/microsoft/windows-rs
 - windows-registry 0.101.0 — https://github.com/microsoft/windows-rs
 - windows-result 0.101.0 — https://github.com/microsoft/windows-rs
-- windows-result 0.4.1 — https://github.com/microsoft/windows-rs
 - windows-strings 0.101.0 — https://github.com/microsoft/windows-rs
-- windows-strings 0.5.1 — https://github.com/microsoft/windows-rs
 - windows-sys 0.101.0 — https://github.com/microsoft/windows-rs
 - windows-threading 0.101.0 — https://github.com/microsoft/windows-rs
 - windows-time 0.101.0 — https://github.com/microsoft/windows-rs

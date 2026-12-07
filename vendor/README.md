@@ -58,10 +58,6 @@
 | redox_users@0.5.3 | libredox 0.1 改 0.2（发行目标都不编译它，只为锁文件里不留 libredox 0.1），代码不用改，用 `x86_64-unknown-redox` 编译过 | 未查（上游在 gitlab.redox-os.org） | 0.5.3 之后首个依赖 libredox 0.2 的版本 |
 | reqwest@0.13.5 | wasm 段的 wasm-streams 0.5 改 0.7，代码不用改；发行目标都不编译这段，用 `wasm32-unknown-unknown` 编译过 | seanmonstar/reqwest#3103（未合并） | 0.13.5 之后首个依赖 wasm-streams 0.7 的版本 |
 | getrandom@0.4.3 | UEFI 段（`getrandom_backend="efi_rng"`）的 r-efi 6 改 7，源码与 crates.io 版逐字相同；发行目标都不编译这段，只为锁文件里不留 r-efi 6，用 `x86_64-unknown-uefi` 编译过（efi_rng 后端用到不稳定特性，检查时需 `RUSTC_BOOTSTRAP=1`）；`Cargo.toml` 在 `[lints.rust]` 放行它在 Linux 上自带的 deprecated 警告（`src/backends/use_file.rs` 的 `libc::INT_MAX`） | rust-random/getrandom#869（2026-10-26 已合并，未发布） | 0.4.3 之后首个依赖 r-efi 7 的版本 |
-
-tauri-plugin 的构建辅助会把插件的 `permissions/schemas/schema.json` 写回插件源码目录（内容不变则不写），所以插件副本里的这份文件要与本仓 tauri-utils 生成的格式一致，和别的改动一样登记；registry 里的插件也会被就地重写，不影响编译结果。
-
-补丁包是 path 依赖，编译时不像 registry 依赖那样带 `--cap-lints allow`，CI 的 clippy 步又设了 `RUSTFLAGS=-D warnings`，所以凡是它们在某个目标上自带的 rustc 警告，都在各自 `Cargo.toml` 的 `[lints.rust]` 里按名放行：clang-sys（missing_abi、unexpected_cfgs、unused_imports）、png 与 os_info（dead_code）、auto-launch（unreachable_code）、winapi-util（unused_must_use）、rfd（unused_unsafe、deprecated，只在 macOS 上出现）、tao（dead_code、deprecated，只在 macOS 上出现）、ring（mismatched_lifetime_syntaxes）、ndk-sys（suspicious_runtime_symbol_definitions、unexpected_cfgs）、wry（deprecated、unexpected_cfgs，Linux 的 webkit2gtk 代码）、parking_lot_core（deprecated，只在 Windows 上出现）、schannel（dead_code、deprecated、mismatched_lifetime_syntaxes，只在 Windows 上出现）；serde_with 删掉的两个特性名登记在它的 `[lints.rust.unexpected_cfgs]` check-cfg 里，不整类放行。
 | derive_more-impl@2.1.1 | syn 2 改 3：`src/utils.rs` 里三处用 `.into()` 转成 `GenericParam` 的地方改成直接写变体（syn 3 去掉了这些 `From`），`Type::BareFn` 改名 `Type::FnPtr` | JelteF/derive_more#567（未合并） | 2.1.1 之后首个依赖 syn 3 的版本 |
 | jni-macros@0.22.4 | syn 2 改 3，代码不用改 | jni-rs/jni-rs#847（未合并） | 0.22.4 之后首个依赖 syn 3 的版本 |
 | jni-sys-macros@0.4.1 | syn 2 改 3，代码不用改 | jni-rs/jni-sys#56（未合并） | 0.4.1 之后首个依赖 syn 3 的版本 |
@@ -78,7 +74,7 @@ tauri-plugin 的构建辅助会把插件的 `permissions/schemas/schema.json` �
 
 tauri-plugin 的构建辅助会把插件的 `permissions/schemas/schema.json` 写回插件源码目录（内容不变则不写），所以插件副本里的这份文件要与本仓 tauri-utils 生成的格式一致，和别的改动一样登记；registry 里的插件也会被就地重写，不影响编译结果。
 
-补丁包是 path 依赖，编译时不像 registry 依赖那样带 `--cap-lints allow`，CI 的 clippy 步又设了 `RUSTFLAGS=-D warnings`，所以凡是它们在某个目标上自带的 rustc 警告，都在各自 `Cargo.toml` 的 `[lints.rust]` 里按名放行：clang-sys（missing_abi、unexpected_cfgs、unused_imports）、png 与 os_info（dead_code）、auto-launch（unreachable_code）、winapi-util（unused_must_use）、rfd（unused_unsafe、deprecated，只在 macOS 上出现）、tao（dead_code、deprecated，只在 macOS 上出现）、ring（mismatched_lifetime_syntaxes）、ndk-sys（suspicious_runtime_symbol_definitions、unexpected_cfgs）、wry（deprecated、unexpected_cfgs，Linux 的 webkit2gtk 代码）、parking_lot_core（deprecated，只在 Windows 上出现）、tracing-attributes（renamed_and_removed_lints）。
+补丁包是 path 依赖，编译时不像 registry 依赖那样带 `--cap-lints allow`，CI 的 clippy 步又设了 `RUSTFLAGS=-D warnings`，所以凡是它们在某个目标上自带的 rustc 警告，都在各自 `Cargo.toml` 的 `[lints.rust]` 里按名放行：clang-sys（missing_abi、unexpected_cfgs、unused_imports）、png 与 os_info（dead_code）、auto-launch（unreachable_code）、winapi-util（unused_must_use）、rfd（unused_unsafe、deprecated，只在 macOS 上出现）、tao（dead_code、deprecated，只在 macOS 上出现）、ring（mismatched_lifetime_syntaxes）、ndk-sys（suspicious_runtime_symbol_definitions、unexpected_cfgs）、wry（deprecated、unexpected_cfgs，Linux 的 webkit2gtk 代码）、parking_lot_core（deprecated，只在 Windows 上出现）、schannel（dead_code、deprecated、mismatched_lifetime_syntaxes，只在 Windows 上出现）、tracing-attributes（renamed_and_removed_lints）、getrandom（deprecated）；serde_with 删掉的三个特性名登记在它的 `[lints.rust.unexpected_cfgs]` check-cfg 里，不整类放行。
 
 ## 自动检查
 

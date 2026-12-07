@@ -427,7 +427,7 @@ export const PACKAGE_IMPACT_SCOPES = Object.freeze({
   'vendor/serde_with/': {
     kernel: false,
     platforms: ALL,
-    why: 'serde_with 本地副本（删掉没启用的 jiff 0.2、schemars 0.9 可选依赖，只影响锁文件），经 tauri-utils 各平台都链接它。',
+    why: 'serde_with 本地副本（删掉没启用的 jiff 0.2、schemars 0.9、indexmap 1 可选依赖，只影响锁文件），经 tauri-utils 各平台都链接它。',
   },
   'vendor/reqwest/': {
     kernel: false,
