@@ -1437,6 +1437,25 @@ impl ProxyRuntime {
             .map_err(|error| StartError::from(error.to_string()))?;
         let user_config: UserConfig = serde_json::from_value(config.clone())
             .map_err(|e| format!("配置解析失败（UserConfig）: {e}"))?;
+        // Check required local sources before helper authorization or native VPN reservation.
+        crate::runtime::geo_seed::seed_builtin_rule_sets_into(
+            self.config.dir(),
+            "起核前",
+            &crate::runtime::geo_seed::SeedOptions::default(),
+        );
+        let missing = crate::runtime::geo_seed::missing_required_builtin_rule_tags(
+            &user_config,
+            &self.config.dir().join("rules"),
+        );
+        if !missing.is_empty() {
+            let message = format!("请先修复内置规则资源：{}", missing.join("、"));
+            self.require_builtin_rule_repair(missing);
+            return Err(StartError::coded(
+                message,
+                code::BUILTIN_RULE_RESOURCES_REPAIR_REQUIRED,
+            ));
+        }
+
         if let Err(message) = polaris_config_engine::user_config::auto_select::validate_test_url(
             user_config.speed_test_url.as_deref(),
         ) {
@@ -1618,18 +1637,6 @@ impl ProxyRuntime {
                 .as_ref()
                 .expect("reserved before preparing Android rules"),
         )?;
-
-        // ── 内置 geo 规则集播种（调用点 2/2：**每次起核前**；对齐 上游 `ProxyManager.ts:6375`）──
-        // 与上面的 writeCustomRuleFiles 同理，**必须在 generate 之前**：route builder 按
-        // `is_valid_srs_fn(<rules>/x.srs)` 的真存在性决定注不注入 rule_set，文件不在 → 规则 100% 被剪。
-        // 启动时已种过一轮，这里兜住「运行期被删/被外部清理/首启时目录尚未就绪」。幂等，已有有效副本零开销。
-        // 默认选项 = **只补缺失**：出厂态刷新只在启动那次开（运行中可能有并发的规则资源更新，
-        // 此处刷新会与之争抢同一个 dest）。见 `geo_seed::SeedOptions::refresh_out_of_box`。
-        crate::runtime::geo_seed::seed_builtin_rule_sets_into(
-            self.config.dir(),
-            "起核前",
-            &crate::runtime::geo_seed::SeedOptions::default(),
-        );
 
         if let Some(parent) = config_path.parent() {
             std::fs::create_dir_all(parent)
@@ -1928,6 +1935,22 @@ impl ProxyRuntime {
             // 因本地 .srs 缺失被 fail-closed 剪枝的 rule_set tag（空 = 规则集完整）。随本次尝试的
             // config 一起带出循环：出口自证与用户可见信号都必须对账**这一次**生成的产物。
             let pruned_rule_set_tags = gate.pruned_rule_set_tags;
+            let missing_builtin: Vec<_> = pruned_rule_set_tags
+                .iter()
+                .filter(|tag| {
+                    polaris_config_engine::user_config::builtin_geo_rulesets::find_builtin(tag)
+                        .is_some()
+                })
+                .cloned()
+                .collect();
+            if !missing_builtin.is_empty() {
+                let message = format!("请先修复内置规则资源：{}", missing_builtin.join("、"));
+                self.require_builtin_rule_repair(missing_builtin);
+                return Err(StartError::coded(
+                    message,
+                    code::BUILTIN_RULE_RESOURCES_REPAIR_REQUIRED,
+                ));
+            }
             // 网络场景规则报告（剔除 + 告警）：同上，必须是**这一次**生成的产物（R4 重试腿会变）。
             let pruned_env_rules = gate.pruned_env_rules;
             // 本次写进配置的 canary 表（同上：随**这一次**的配置带出，探测对的是运行核）。
@@ -2841,6 +2864,7 @@ impl ProxyRuntime {
             started_via_helper: via_helper,
             error: None,
             error_code: None,
+            builtin_rule_tags: Vec::new(),
         };
         // The libbox query now reaches the ready extension on iOS. Old query
         // support stays unknown; it is never promoted to cache-eligible evidence.

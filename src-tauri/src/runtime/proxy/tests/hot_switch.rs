@@ -5698,6 +5698,10 @@ async fn real_core_registered_resource_replacement_requires_its_hot_receipt() {
         },
     ]);
     initial["dnsRuleOrder"] = serde_json::json!(["fixture-dns-rule", "fixture-dns-fallback"]);
+    initial["builtinGeoMeta"] = serde_json::json!({
+        "geosite-cn": {"updatedAt": "fixture-geosite"},
+        "geoip-cn": {"updatedAt": "fixture-geoip"}
+    });
     rt.config.save_full(&initial).unwrap();
     let before = rt.config.current().unwrap();
     let started = rt.start(before.clone()).await.expect("start paired Core");
@@ -5724,6 +5728,71 @@ async fn real_core_registered_resource_replacement_requires_its_hot_receipt() {
         .await
         .ends_with("old-source"));
     assert_eq!(dns_answer().await, ["192.0.2.21"]);
+
+    let builtin = rt.config.dir().join("rules/geosite-cn.srs");
+    let factory = std::fs::read(&builtin).unwrap();
+    let builtin_status = || async {
+        rt.management_api()
+            .await
+            .rule_set_status(vec!["geosite-cn".into()])
+            .await
+            .expect("read paired Core built-in status")
+            .rule_sets[0]
+            .clone()
+    };
+    let original_builtin = builtin_status().await;
+    assert!(!original_builtin.active_digest.is_empty());
+    let mut repaired_config = before.clone();
+    repaired_config["builtinGeoMeta"]
+        .as_object_mut()
+        .unwrap()
+        .remove("geosite-cn");
+    for replacement in [None, Some(&factory[..13])] {
+        match replacement {
+            Some(bytes) => std::fs::write(&builtin, bytes).unwrap(),
+            None => std::fs::remove_file(&builtin).unwrap(),
+        }
+        tokio::time::timeout(Duration::from_secs(8), async {
+            while rt.status().builtin_rule_tags != ["geosite-cn"] {
+                tokio::time::sleep(Duration::from_millis(40)).await;
+            }
+        })
+        .await
+        .expect("managed Core detected a missing or undecodable built-in source");
+        assert!(controlled_http_request(mixed, "during-built-in-loss")
+            .await
+            .ends_with("old-source"));
+        assert_eq!(dns_answer().await, ["192.0.2.21"]);
+        assert_eq!(
+            builtin_status().await.active_digest,
+            original_builtin.active_digest
+        );
+        let repaired = crate::commands::rules::reset_builtin_rule_resources(
+            &rt.config,
+            &rt,
+            "all",
+            Some(&["geosite-cn".into()]),
+        )
+        .await
+        .expect("factory reset confirms same-generation active bytes");
+        assert_eq!(repaired["runtimeApply"]["status"], "hotApplied");
+        assert_eq!(repaired["runtimeApply"]["configurationDurable"], true);
+        assert_eq!(repaired["repairedTags"], serde_json::json!(["geosite-cn"]));
+        assert_eq!(std::fs::read(&builtin).unwrap(), factory);
+        assert_eq!(
+            builtin_status().await.active_digest,
+            original_builtin.active_digest
+        );
+        assert_eq!(rt.config.current().unwrap(), repaired_config);
+        assert_eq!(
+            rt.current_config_snapshot().as_ref(),
+            Some(&repaired_config)
+        );
+        assert!(rt.status().builtin_rule_tags.is_empty());
+        assert_eq!(rt.status().pid, started.pid);
+        assert_eq!(rt.core_generation(), generation);
+    }
+    let before = repaired_config;
 
     let mut unrelated = rt.config.current().unwrap();
     unrelated["mixedPort"] = serde_json::json!(free_port());

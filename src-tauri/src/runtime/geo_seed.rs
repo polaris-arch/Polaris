@@ -32,7 +32,12 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use polaris_config_engine::user_config::builtin_geo_rulesets::{
-    builtin_geo_rulesets, is_valid_srs_file,
+    builtin_geo_rulesets, builtin_id_for, find_builtin, is_valid_srs_file,
+};
+use polaris_config_engine::user_config::region_routing::smart_baseline_geo_tags;
+use polaris_config_engine::user_config::rule::{resource_file_usable, RuleResourceFormat};
+use polaris_config_engine::user_config::{
+    enumerate_resource_refs, rule_conditions, ProxyMode, RefScanInput, UserConfig,
 };
 
 /// tmp 文件名去重计数器（同进程内并发 seed 不撞名）。上游 `seedCounter`。
@@ -253,6 +258,114 @@ fn filter_repo_candidate(
 /// 解析随包 `resources/data/` 目录（`.srs` 出厂副本所在）：取首个真实存在的候选目录。
 pub fn resolve_bundled_data_dir() -> Option<PathBuf> {
     resolve_data_candidates(bundled_data_candidates())
+}
+
+pub(crate) fn bundled_rule_set_bytes(file_name: &str) -> Result<Vec<u8>, String> {
+    use polaris_config_engine::user_config::rule::{
+        validate_resource_bytes, RULE_RESOURCE_MAX_BYTES,
+    };
+    use std::io::Read as _;
+
+    for directory in bundled_data_candidates() {
+        let path = directory.join(file_name);
+        let Ok(file) = std::fs::File::open(path) else {
+            continue;
+        };
+        if !file.metadata().is_ok_and(|metadata| metadata.is_file()) {
+            continue;
+        }
+        let mut bytes = Vec::new();
+        if file
+            .take(RULE_RESOURCE_MAX_BYTES as u64 + 1)
+            .read_to_end(&mut bytes)
+            .is_ok()
+            && bytes.len() <= RULE_RESOURCE_MAX_BYTES
+            && validate_resource_bytes(RuleResourceFormat::Binary, &bytes).is_ok()
+        {
+            return Ok(bytes);
+        }
+    }
+    Err(format!("未找到可用的随包规则集：{file_name}"))
+}
+
+pub(crate) fn required_builtin_rule_tags(config: &UserConfig) -> BTreeSet<String> {
+    let smart = config.proxy_mode == ProxyMode::Smart;
+    let legacy_resolution = config.config_schema_version.unwrap_or(0) < 4;
+    let mut tags = smart_baseline_geo_tags(
+        if smart { "smart" } else { "" },
+        config.region_routing.as_ref(),
+    );
+    let rules: Vec<_> = config
+        .effective_traffic_rules()
+        .iter()
+        .filter(|rule| {
+            smart && rule.route_action().is_some()
+                || (legacy_resolution
+                    && rule
+                        .effects
+                        .as_ref()
+                        .and_then(|effects| effects.route.as_ref())
+                        .is_some_and(|route| {
+                            route.enabled && route.destination_resolution.is_some()
+                        }))
+        })
+        .chain(
+            config
+                .effective_dns_rules()
+                .iter()
+                .filter(|rule| rule.dns_effect().is_some()),
+        )
+        .filter(|rule| rule.enabled)
+        .cloned()
+        .collect();
+    let input = RefScanInput {
+        custom_rules: &rules,
+        app_rules: if smart && config.app_routing_enabled != Some(false) {
+            &config.app_rules
+        } else {
+            &[]
+        },
+        custom_app_presets: &config.custom_app_presets,
+    };
+    tags.extend(builtin_geo_rulesets().into_iter().filter_map(|builtin| {
+        let id = builtin_id_for(&builtin.tag);
+        (!enumerate_resource_refs(&id, &input).is_empty()
+            || rules
+                .iter()
+                .flat_map(rule_conditions)
+                .any(|condition| condition.resource_ids().any(|reference| reference == id)))
+        .then_some(builtin.tag)
+    }));
+    tags
+}
+
+pub(crate) fn missing_required_builtin_rule_tags(config: &UserConfig, rules: &Path) -> Vec<String> {
+    required_builtin_rule_tags(config)
+        .into_iter()
+        .filter(|tag| {
+            find_builtin(tag).is_some_and(|builtin| {
+                !resource_file_usable(&rules.join(builtin.file_name), RuleResourceFormat::Binary)
+            })
+        })
+        .collect()
+}
+
+pub(crate) fn clear_builtin_geo_metadata(config: &mut serde_json::Value, tags: &[String]) -> bool {
+    let Some(meta) = config
+        .get_mut("builtinGeoMeta")
+        .and_then(serde_json::Value::as_object_mut)
+    else {
+        return false;
+    };
+    let size = meta.len();
+    meta.retain(|tag, _| !tags.contains(tag));
+    let changed = meta.len() != size;
+    if changed && meta.is_empty() {
+        if let Some(config) = config.as_object_mut() {
+            config.remove("builtinGeoMeta");
+        }
+    }
+    changed
 }
 
 fn resolve_data_candidates(candidates: Vec<PathBuf>) -> Option<PathBuf> {

@@ -1500,6 +1500,7 @@ fn proxy_status_serializes_camel_case_contract() {
         clash_api_port: 19090,
         error: Some("boom".to_string()),
         error_code: Some(code::STARTUP_FAILED.to_string()),
+        builtin_rule_tags: vec!["geosite-cn".into()],
         started_via_helper: false,
         update_in_port: 45678,
         subscription_update_in_port: 45679,
@@ -1517,6 +1518,7 @@ fn proxy_status_serializes_camel_case_contract() {
     };
     let v = serde_json::to_value(&s).unwrap();
     assert_eq!(v["running"], true);
+    assert_eq!(v["builtinRuleTags"], serde_json::json!(["geosite-cn"]));
     assert_eq!(v["mainGeneration"], 7);
     assert_eq!(v["meshRouteSourceRevision"], 4);
     assert_eq!(v["actualServerId"], "measured-node");

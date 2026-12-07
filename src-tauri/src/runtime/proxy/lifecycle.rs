@@ -491,6 +491,11 @@ impl ProxyRuntime {
     /// internal callers may already own it. Never attach a native observation
     /// from a newer incarnation to the captured main generation.
     pub(super) fn project_status_memory(&self, snap: &mut ProxyStatus, generation: u64) {
+        snap.builtin_rule_tags = self
+            .builtin_rule_repairs
+            .read()
+            .map(|tags| tags.clone())
+            .unwrap_or_default();
         snap.main_generation = generation;
         snap.actual_server_id = if snap.running {
             self.native_actual_server_id_memory(generation)
@@ -2560,6 +2565,34 @@ impl ProxyRuntime {
                 status.error = None;
                 status.error_code = None;
             }
+        }
+    }
+
+    pub(crate) fn require_builtin_rule_repair(&self, tags: Vec<String>) {
+        if tags.is_empty() {
+            return;
+        }
+        let Ok(mut pending) = self.builtin_rule_repairs.write() else {
+            return;
+        };
+        let mut current = pending.clone();
+        current.extend(tags);
+        current.sort_unstable();
+        current.dedup();
+        if *pending == current {
+            return;
+        }
+        *pending = current.clone();
+        drop(pending);
+        let message = format!("请先修复内置规则资源：{}", current.join("、"));
+        if let Some(emitter) = self.error_emitter.get() {
+            emitter.emit_builtin_rule_repair_required(&message, &current, self.core_running());
+        }
+    }
+
+    pub(crate) fn confirm_builtin_rule_repair(&self, repaired: &[String]) {
+        if let Ok(mut pending) = self.builtin_rule_repairs.write() {
+            pending.retain(|tag| !repaired.contains(tag));
         }
     }
 

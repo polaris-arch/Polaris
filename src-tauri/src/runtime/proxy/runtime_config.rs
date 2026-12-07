@@ -32,13 +32,17 @@ use polaris_config_engine::builder::route::{
 use polaris_config_engine::builder::GenerateConfigDeps;
 use polaris_config_engine::singbox::{Endpoint as SingBoxEndpoint, Outbound, SingBoxConfig};
 use polaris_config_engine::user_config::auto_select::referenced_targets;
-use polaris_config_engine::user_config::builtin_geo_rulesets::resolve_builtin_rule_set_ref_meta;
+use polaris_config_engine::user_config::builtin_geo_rulesets::{
+    builtin_geo_rulesets, find_builtin, resolve_builtin_rule_set_ref_meta,
+};
 use polaris_config_engine::user_config::dns_constants::{
     is_block_selection, is_direct_selection, is_sentinel_selection,
 };
 use polaris_config_engine::user_config::normalize::normalize_token;
 use polaris_config_engine::user_config::proxy_mode::ProxyMode;
-use polaris_config_engine::user_config::rule::RuleAction;
+use polaris_config_engine::user_config::rule::{
+    resource_file_usable, RuleAction, RuleResourceFormat,
+};
 use polaris_config_engine::user_config::system_proxy_bypass::DEFAULT_BYPASS_LAN;
 use polaris_config_engine::user_config::{default_region_routing, rule_conditions, UserConfig};
 use polaris_helper_proto::Platform;
@@ -1031,6 +1035,11 @@ fn rule_resource_paths(config: &UserConfig, deps: &GenerateConfigDeps) -> Arc<BT
             }
         }
     }
+    for tag in crate::runtime::geo_seed::required_builtin_rule_tags(config) {
+        if let Some(builtin) = find_builtin(&tag) {
+            paths.insert(Path::new(&deps.runtime_rules_dir).join(builtin.file_name));
+        }
+    }
     Arc::new(paths)
 }
 
@@ -1301,7 +1310,7 @@ fn pool_graph_matches(graph: &str, incarnation: &str, revision: u64) -> bool {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct RuntimeApplyReason {
-    pub(super) code: &'static str,
+    pub(crate) code: &'static str,
     pub(super) path: String,
 }
 
@@ -3021,6 +3030,7 @@ impl ProxyRuntime {
         // A source can change between Core's first read and App Ready.
         let mut initial_reconcile = !accepted.is_empty();
         let mut unsettled = None::<(String, _)>;
+        let mut rejected_builtin = None::<ObservedRuleResources>;
         let owner = Arc::downgrade(self);
         tokio::spawn(async move {
             loop {
@@ -3031,6 +3041,25 @@ impl ProxyRuntime {
                 let Some(paths) = runtime.watched_rule_resource_paths(generation) else {
                     break;
                 };
+                let observed = observe_rule_resources(&paths);
+                if rejected_builtin.as_ref() == Some(&observed) {
+                    continue;
+                }
+                let rules = runtime.config.dir().join("rules");
+                let missing_builtin: Vec<_> = builtin_geo_rulesets()
+                    .into_iter()
+                    .filter(|builtin| {
+                        let path = rules.join(&builtin.file_name);
+                        paths.contains(&path)
+                            && !resource_file_usable(&path, RuleResourceFormat::Binary)
+                    })
+                    .map(|builtin| builtin.tag)
+                    .collect();
+                if !missing_builtin.is_empty() {
+                    runtime.require_builtin_rule_repair(missing_builtin);
+                    rejected_builtin = Some(observed);
+                    continue;
+                }
                 if let Some((transaction, submitted)) = unsettled.take() {
                     let receipt = runtime.runtime_apply_status(transaction.clone()).await;
                     if receipt.runtime_generation == Some(generation)
@@ -3043,7 +3072,6 @@ impl ProxyRuntime {
                         continue;
                     }
                 }
-                let observed = observe_rule_resources(&paths);
                 // A registration change already has its own transaction. Only
                 // look for file changes to resources in the accepted projection.
                 let changed: ObservedRuleResources = observed
@@ -3070,7 +3098,7 @@ impl ProxyRuntime {
                     continue;
                 }
                 let Some(receipt) = runtime
-                    .reconcile_rule_resource_files(generation, &changed)
+                    .reconcile_rule_resource_files(generation, &changed, &[])
                     .await
                 else {
                     continue;
@@ -3081,6 +3109,10 @@ impl ProxyRuntime {
                 {
                     accepted = observed;
                     initial_reconcile = false;
+                } else if receipt.reasons.iter().any(|reason| {
+                    reason.code == super::code::BUILTIN_RULE_RESOURCES_REPAIR_REQUIRED
+                }) {
+                    rejected_builtin = Some(observed);
                 } else if matches!(receipt.status, "unconfirmed" | "hotDurabilityPending") {
                     unsettled = receipt.transaction_id.map(|id| (id, observed));
                 }
@@ -3092,6 +3124,7 @@ impl ProxyRuntime {
         self: &Arc<Self>,
         generation: u64,
         observed: &ObservedRuleResources,
+        repaired_tags: &[String],
     ) -> Option<RuntimeApplyResult> {
         if self.gate.try_idle_generation() != Some(generation)
             || !self.core_running()
@@ -3111,13 +3144,17 @@ impl ProxyRuntime {
         {
             return None;
         }
-        let (Some(running), Ok(desired)) = (self.current_config_snapshot(), self.config.current())
+        let (Some(mut running), Ok(desired)) =
+            (self.current_config_snapshot(), self.config.current())
         else {
             return None;
         };
+        if !repaired_tags.is_empty() {
+            crate::runtime::geo_seed::clear_builtin_geo_metadata(&mut running, repaired_tags);
+        }
         // Rebuild only the accepted policy. An unrelated saved edit and its
         // confirmation never gain authority from a file appearing on disk.
-        let Ok((client, pending)) = Box::pin(self.prepare_runtime_candidate(
+        let (client, pending) = match Box::pin(self.prepare_runtime_candidate(
             running,
             Some(&desired),
             None,
@@ -3126,8 +3163,9 @@ impl ProxyRuntime {
             RuleSourceRecovery::Observed(observed),
         ))
         .await
-        else {
-            return None;
+        {
+            Ok(prepared) => prepared,
+            Err(result) => return Some(*result),
         };
         if pending.generation != generation
             || !rule_source_impacts_only(&pending.plan)
@@ -3144,6 +3182,23 @@ impl ProxyRuntime {
             Box::pin(self.execute_prepared_runtime_candidate(client, pending, None, false, 0))
                 .await,
         )
+    }
+
+    /// The caller holds the configuration switch guard from file publication
+    /// through this receipt. Only the accepted running policy is rebuilt.
+    pub(crate) async fn apply_builtin_rule_file_repair(
+        self: &Arc<Self>,
+        _serial: &AsyncMutexGuard<'_, ()>,
+        generation: u64,
+        paths: &BTreeSet<PathBuf>,
+        repaired_tags: &[String],
+    ) -> Option<RuntimeApplyResult> {
+        self.reconcile_rule_resource_files(
+            generation,
+            &observe_rule_resources(paths),
+            repaired_tags,
+        )
+        .await
     }
 
     #[cfg(target_os = "android")]
@@ -4741,7 +4796,21 @@ impl ProxyRuntime {
             let rejected = if let Some(node) = invalid {
                 Some((node.reason, "outbounds"))
             } else if !outcome.pruned_rule_set_tags.is_empty() {
-                Some((super::code::RULE_RESOURCES_MISSING, "route.rule_set"))
+                let missing_builtin: Vec<_> = outcome
+                    .pruned_rule_set_tags
+                    .iter()
+                    .filter(|tag| find_builtin(tag).is_some())
+                    .cloned()
+                    .collect();
+                if missing_builtin.is_empty() {
+                    Some((super::code::RULE_RESOURCES_MISSING, "route.rule_set"))
+                } else {
+                    self.require_builtin_rule_repair(missing_builtin);
+                    Some((
+                        super::code::BUILTIN_RULE_RESOURCES_REPAIR_REQUIRED,
+                        "route.rule_set",
+                    ))
+                }
             } else if outcome.pruned_env_rules.iter().any(|rule| {
                 rule.reason
                     != polaris_config_engine::builder::network_env::PRUNE_PROFILE_REF_INVALID
@@ -5278,6 +5347,41 @@ impl ProxyRuntime {
             return decline(result);
         }
         if !plan.applicable {
+            let required = crate::runtime::geo_seed::required_builtin_rule_tags(&typed);
+            let missing_builtin: BTreeSet<_> = plan
+                .errors
+                .iter()
+                .filter_map(|error| {
+                    if !matches!(
+                        error.code.as_str(),
+                        "INVALID_SOURCE" | "INVALID_SOURCE_VERSION" | "SOURCE_READ_FAILED"
+                    ) {
+                        return None;
+                    }
+                    let index = error
+                        .effective_path
+                        .strip_prefix("route.rule_set[")?
+                        .strip_suffix(']')?
+                        .parse::<usize>()
+                        .ok()?;
+                    let source = content.pointer("/route/rule_set")?.as_array()?.get(index)?;
+                    let tag = source.get("tag")?.as_str()?;
+                    if !required.contains(tag) || source.get("type")?.as_str()? != "local" {
+                        return None;
+                    }
+                    let path = PathBuf::from(source.get("path")?.as_str()?);
+                    let builtin = find_builtin(tag)?;
+                    (path == Path::new(&deps.runtime_rules_dir).join(builtin.file_name))
+                        .then(|| tag.to_owned())
+                })
+                .collect();
+            if !missing_builtin.is_empty() {
+                self.require_builtin_rule_repair(missing_builtin.into_iter().collect());
+                return decline(RuntimeApplyResult::rejected(
+                    super::code::BUILTIN_RULE_RESOURCES_REPAIR_REQUIRED,
+                    "route.rule_set",
+                ));
+            }
             #[cfg(target_os = "android")]
             if android_runtime_writer
                 .as_ref()
@@ -8710,9 +8814,10 @@ pub(super) fn structural_runtime_change(old: &Value, new: &Value, platform: Plat
     };
     let old_takeover = old.get("proxyModeType");
     let new_takeover = new.get("proxyModeType");
-    let effective_takeovers = effective_takeover(old_takeover).zip(effective_takeover(new_takeover));
-    let takeover_changed = old_takeover != new_takeover
-        && effective_takeovers.is_none_or(|(old, new)| old != new);
+    let effective_takeovers =
+        effective_takeover(old_takeover).zip(effective_takeover(new_takeover));
+    let takeover_changed =
+        old_takeover != new_takeover && effective_takeovers.is_none_or(|(old, new)| old != new);
     let tun_may_be_active =
         effective_takeovers.is_none_or(|(old, new)| old.is_tun() || new.is_tun());
     let non_default_lan = |value: &&Value| !matches!(value, Value::Null | Value::Bool(false));

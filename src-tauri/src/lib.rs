@@ -1024,6 +1024,16 @@ pub fn run() {
                     app: app.handle().clone(),
                 },
             ));
+            if let Some(config) = app_runtime.config().current().ok()
+                .and_then(|raw| serde_json::from_value::<polaris_config_engine::user_config::UserConfig>(raw).ok())
+            {
+                let root = app_runtime.config().dir();
+                app_runtime.proxy.require_builtin_rule_repair(
+                    runtime::geo_seed::missing_required_builtin_rule_tags(
+                        &config, &root.join("rules"),
+                    ),
+                );
+            }
             app.manage(app_runtime);
             app.manage(WindowHealth::new());
             // 退出意图标记（关窗语义分流用），默认 false = 关窗按 hide/兜底走。

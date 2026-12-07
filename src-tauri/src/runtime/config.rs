@@ -1916,6 +1916,7 @@ impl ConfigManager {
 
     /// 在普通配置差集之外附带显式不可逆动作。用于“重置内置资源”这类配置里没有对应集合实体可供
     /// 自动 diff 的操作；意图与配置仍按同一个 write-ahead 临界区提交，Skip 腿绝不写 journal。
+    #[cfg(test)]
     pub(crate) fn update_with_explicit_deletions<R>(
         &self,
         deletions: Vec<DeferredConfigDeletion>,

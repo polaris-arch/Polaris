@@ -7,7 +7,7 @@ use std::sync::{Mutex, OnceLock};
 use serde_json::{json, Value};
 use tauri::{AppHandle, Manager, State};
 
-use crate::commands::config::{broadcast_config_changed, emit_config_changed_signal};
+use crate::commands::config::emit_config_changed_signal;
 use crate::commands::rules::new_uuid;
 use crate::events::{broadcast, channel::EVENT_RULE_RESOURCE_PROGRESS};
 use crate::response::ApiResponse;
@@ -1016,75 +1016,163 @@ pub(crate) async fn delete_registered_resource(
     }
 }
 
-/// 上游 `RULE_RESOURCES_RESET_BUILTIN`：重置内置 geo 规则集为出厂版（factory 重置）。
-///
-/// `tag` 为分类入口（`geosite`/`geoip`；其他值 → 两类全重置）。**无网络**：
-/// 1. 物理删除该类内置 geo 的下载缓存 `.srs`（`<userData>/rule-resource/<fileName>`，sanitize 与 download 同口径）；
-/// 2. 物理删除**生效中的运行时副本**（`<userData>/rules/<fileName>`）→ 下次 seed（启动 / 起核前）
-///    按「缺失必种」从随包资源重种出厂版；
-/// 3. 清 `config.builtinGeoMeta`（网络更新标记）→ 该 tag 恢复「出厂态」，重新纳入启动时的出厂态刷新射程。
-///
-/// **为什么第 2 步不能省**（此前就省了，于是这条 command 名不副实）：seed 是
-/// **seed-if-missing-or-invalid**，运行时副本只要还有效就恒被跳过。只清 config 标记而留着那份副本，
-/// 「重置为出厂版」对**生效中的那一份完全无作用** —— 用户点了重置，下次起核用的还是同一个文件。
-///
-/// 只碰内置 geo（`builtin_geo_rulesets()` 表内），**不删用户自建/下载的 `config.ruleResources`**。
-/// 持久化 + 广播。返回前端 `RuleResourceDownloadResult` 的 `ok` 形态。
-#[allow(
-    clippy::needless_pass_by_value,
-    reason = "Tauri IPC command owns its deserialized payload across the call"
-)]
+/// Replace selected built-ins with the trusted factory copies. Online success
+/// includes the existing running Core's durable graph receipt.
 #[tauri::command]
-pub fn rule_resources_reset_builtin(
+pub async fn rule_resources_reset_builtin(
     app: AppHandle,
     state: State<'_, AppRuntime>,
     tag: String,
-) -> ApiResponse<Value> {
-    let category = match tag.as_str() {
+    tags: Option<Vec<String>>,
+) -> Result<ApiResponse<Value>, ()> {
+    let result =
+        reset_builtin_rule_resources(state.config(), &state.proxy, &tag, tags.as_deref()).await;
+    if result.is_ok() {
+        emit_config_changed_signal(&app);
+    }
+    Ok(ApiResponse::from_result(result))
+}
+
+pub(crate) async fn reset_builtin_rule_resources(
+    config: &ConfigManager,
+    proxy: &std::sync::Arc<ProxyRuntime>,
+    tag: &str,
+    tags: Option<&[String]>,
+) -> Result<Value, String> {
+    let category = match tag {
         "geosite" => Some(GeoCategory::Geosite),
         "geoip" => Some(GeoCategory::Geoip),
-        _ => None, // 具体 tag / 未知 → 两类全重置。
+        _ => None,
     };
-    let selected: Vec<_> = builtin_geo_rulesets()
-        .into_iter()
-        .filter(|builtin| category.is_none() || category == Some(builtin.category))
+    let selected: Vec<_> = if let Some(tags) = tags {
+        tags.iter()
+            .collect::<std::collections::BTreeSet<_>>()
+            .into_iter()
+            .map(|tag| find_builtin(tag).ok_or_else(|| "内置规则集不存在".to_owned()))
+            .collect::<Result<_, _>>()?
+    } else {
+        builtin_geo_rulesets()
+            .into_iter()
+            .filter(|builtin| category.is_none() || category == Some(builtin.category))
+            .collect()
+    };
+    if selected.is_empty() {
+        return Err("未选择内置规则集".into());
+    }
+    let repaired_tags: Vec<_> = selected.iter().map(|builtin| builtin.tag.clone()).collect();
+    let directory = config.dir().join("rules");
+    let stage = ResourceStageDir::create(&directory).map_err(|error| error.to_string())?;
+    for builtin in &selected {
+        let bytes = crate::runtime::geo_seed::bundled_rule_set_bytes(&builtin.file_name)?;
+        std::fs::write(stage.0.join(&builtin.file_name), bytes)
+            .map_err(|error| error.to_string())?;
+    }
+    let _publication = config.lock_builtin_rule_publication().await;
+    let serial = proxy.lock_config_patch().await;
+    if proxy.core_lifecycle_busy() {
+        return Err(RESOURCE_LIFECYCLE_BUSY.into());
+    }
+    let generation = proxy.core_generation();
+    let active = proxy.core_running() && !proxy.provider_exited();
+    #[cfg(target_os = "ios")]
+    if !active && tauri_plugin_polaris_ios::observed_running() == Some(true) {
+        return Err("当前 VPN 仍在运行，无法核验内置规则集修复。请断开 VPN 后修复".into());
+    }
+    #[cfg(target_os = "android")]
+    if !active
+        && crate::runtime::proxy::android_bridge::system_start_phase()
+            .await
+            .is_some()
+    {
+        return Err("当前 VPN 仍在运行，无法核验内置规则集修复。请断开 VPN 后修复".into());
+    }
+    let paths: std::collections::BTreeSet<_> = selected
+        .iter()
+        .map(|builtin| directory.join(&builtin.file_name))
         .collect();
-    let deletions = selected
+    // This replacement supersedes the historical reset-by-delete intent.
+    // Cleaning only these entries before publication keeps a later Stop
+    // from removing the restored bytes, even if configuration persistence fails.
+    let superseded: Vec<_> = selected
         .iter()
         .map(|builtin| DeferredConfigDeletion::BuiltinRuleResource {
             tag: builtin.tag.clone(),
             file_name: builtin.file_name.clone(),
         })
         .collect();
-    match state
-        .config()
-        .update_with_explicit_deletions(deletions, |cfg| {
-            // Retire active AND queued downloads while holding the same writer fence
-            // used by publication. Failure to persist reset conservatively cancels old
-            // work; it never restores its authority or removes the existing live file.
-            for builtin in &selected {
-                builtin_update_lock(&builtin_id_for(&builtin.tag)).retire();
+    config
+        .process_deferred_deletions_scoped(Some(&superseded), |_, _| Ok(()))
+        .map_err(|error| error.to_string())?;
+    let mut changes = Vec::new();
+    for builtin in &selected {
+        let id = builtin_id_for(&builtin.tag);
+        // Hold the shared gate while retiring both queued and in-flight downloads.
+        let gate = builtin_update_lock(&id);
+        gate.retire();
+        let operation = BuiltinUpdateOperation::begin(&id);
+        let live = directory.join(&builtin.file_name);
+        match publish_builtin_file(&operation, &stage.0.join(&builtin.file_name), &live) {
+            Ok(change) => changes.push((live, change)),
+            Err(error) => {
+                restore_builtin_repair(&changes, &stage)?;
+                return Err(error);
             }
-            // 只清本次所选 tag 的网络更新标记；geosite 重置不得顺手把 geoip 也标成出厂态。
-            if let Some(metadata) = cfg.get_mut("builtinGeoMeta").and_then(Value::as_object_mut) {
-                for builtin in &selected {
-                    metadata.remove(&builtin.tag);
-                }
-                if metadata.is_empty() {
-                    cfg.as_object_mut()
-                        .map(|root| root.remove("builtinGeoMeta"));
-                }
-            }
-            // 即使元数据本来就不存在，也必须 Write：显式文件删除意图需要与配置按 write-ahead 顺序提交。
-            Decision::Write(())
-        }) {
-        Ok(((), Some(cfg))) => {
-            broadcast_config_changed(&app, &cfg);
-            ApiResponse::ok(json!({ "ok": true, "id": builtin_id_for(&tag), "name": tag }))
         }
-        Ok(_) => unreachable!("builtin rule reset decision and persistence must agree"),
-        Err(e) => ApiResponse::err(format!("{e}")),
     }
+    let receipt = if active {
+        let result = proxy
+            .apply_builtin_rule_file_repair(&serial, generation, &paths, &repaired_tags)
+            .await;
+        let Some(receipt) = result else {
+            restore_builtin_repair(&changes, &stage)?;
+            return Err("当前内核无法规划内置规则集的修复，请重试".into());
+        };
+        if receipt.status != "hotApplied"
+            || receipt.runtime_generation != Some(generation)
+            || receipt.configuration_durable != Some(true)
+        {
+            if receipt.apply_id.is_none() && receipt.transaction_id.is_none()
+                || receipt.status == "rejected"
+            {
+                restore_builtin_repair(&changes, &stage)?;
+            }
+            let reason = receipt.reasons.first().map(|reason| reason.code);
+            return Err(format!(
+                "未确认内置规则集修复（{}）",
+                reason.unwrap_or(receipt.status)
+            ));
+        }
+        Some(receipt)
+    } else {
+        None
+    };
+    config
+        .update(|cfg| {
+            if crate::runtime::geo_seed::clear_builtin_geo_metadata(cfg, &repaired_tags) {
+                Decision::Write(())
+            } else {
+                Decision::Skip(())
+            }
+        })
+        .map_err(|error| error.to_string())?;
+    proxy.confirm_builtin_rule_repair(&repaired_tags);
+    Ok(json!({
+        "ok": true, "id": builtin_id_for(tag), "name": tag,
+        "repairedTags": repaired_tags, "runtimeApply": receipt
+    }))
+}
+
+fn restore_builtin_repair(
+    changes: &[(PathBuf, BuiltinFileChange)],
+    stage: &ResourceStageDir,
+) -> Result<(), String> {
+    let mut result = Ok(());
+    for (path, change) in changes.iter().rev() {
+        if let Err(error) = change.restore(path, stage) {
+            result = Err(error);
+        }
+    }
+    result
 }
 
 /// 删除内置规则集的下载缓存与运行时生效副本。Apply journal 重试共用同一实现；任一路径不存在均按

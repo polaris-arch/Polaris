@@ -375,6 +375,8 @@ pub struct ProxyStatus {
     /// 绝不靠猜 message/退出码反推（本仓尚无核错误分类器，猜=伪造分类）。
     #[serde(rename = "errorCode", default, skip_serializing_if = "Option::is_none")]
     pub error_code: Option<String>,
+    #[serde(default)]
+    pub builtin_rule_tags: Vec<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -503,6 +505,8 @@ pub mod code {
     ///
     /// 非终态（核确在跑，只是分流退化），同走 `set_nonfatal_error`。渲染端据此引导去「规则资源」页下载。
     pub const RULE_RESOURCES_MISSING: &str = "RULE_RESOURCES_MISSING";
+    pub const BUILTIN_RULE_RESOURCES_REPAIR_REQUIRED: &str =
+        "BUILTIN_RULE_RESOURCES_REPAIR_REQUIRED";
     /// **网络场景规则未生成**：配置生成时发现无效的 Wi-Fi 场景、不可用的内置 DHCP DNS 解析器
     /// 或无效的 DNS 引用。报告为空时只清除本码。
     ///
@@ -740,6 +744,9 @@ impl From<StartError> for String {
 pub trait ProxyErrorEmitter: Send + Sync {
     /// 发射一条代理错误事件（payload 对齐前端 `ProxyErrorEvent`）。
     fn emit_proxy_error(&self, message: &str, error_code: &str);
+    fn emit_builtin_rule_repair_required(&self, message: &str, _tags: &[String], _running: bool) {
+        self.emit_proxy_error(message, code::BUILTIN_RULE_RESOURCES_REPAIR_REQUIRED);
+    }
 
     fn emit_runtime_selection_rejected(
         &self,
@@ -965,6 +972,17 @@ impl ProxyErrorEmitter for AppHandleProxyErrorEmitter {
             &self.app,
             crate::events::channel::EVENT_PROXY_ERROR,
             payload,
+        );
+    }
+
+    fn emit_builtin_rule_repair_required(&self, message: &str, tags: &[String], running: bool) {
+        crate::events::broadcast(
+            &self.app,
+            crate::events::channel::EVENT_PROXY_ERROR,
+            serde_json::json!({
+                "message": message, "errorCode": code::BUILTIN_RULE_RESOURCES_REPAIR_REQUIRED,
+                "builtinRuleTags": tags, "running": running,
+            }),
         );
     }
 
@@ -1439,7 +1457,9 @@ impl IosMainCustody {
         if self.generation != generation || self.stop_target.is_some() || self.stopped.is_some() {
             return None;
         }
-        self.ready.as_ref().filter(|ready| ready.has_managed_directory())
+        self.ready
+            .as_ref()
+            .filter(|ready| ready.has_managed_directory())
     }
 
     fn has_measurement(&self, proof: &Arc<prerequisite::ColdIosMeasurement>) -> bool {
@@ -1529,6 +1549,7 @@ pub struct ProxyRuntime {
     /// 下是真手术（真机门）；测试构造 `MeshRuntime::new` 下 `enabled=false` 诚实 no-op。见 `runtime/mesh.rs`。
     mesh: Arc<MeshRuntime>,
     status: RwLock<ProxyStatus>,
+    builtin_rule_repairs: RwLock<Vec<String>>,
     /// 运行核启动时的配置快照（待应用差集基准，上游 ProxyManager.startupSnapshot）。
     startup_snapshot: RwLock<Option<Value>>,
     /// Only the current normal Start completion and its committed evidence. LifecycleGate owns generations.
@@ -1948,6 +1969,7 @@ impl ProxyRuntime {
             helper,
             mesh,
             status: RwLock::new(ProxyStatus::default()),
+            builtin_rule_repairs: RwLock::default(),
             startup_snapshot: RwLock::new(None),
             normal_start: Mutex::new(prerequisite::NormalStarts::default()),
             ready_main: RwLock::new(None),
