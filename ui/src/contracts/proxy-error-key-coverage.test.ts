@@ -114,7 +114,7 @@ function rustErrorCodes(): string[] {
   }
   if (end < 0) throw new Error('`mod code` 大括号不配平 —— 解析器失效');
   const codes = [
-    ...RUST_PROXY.slice(bodyStart, end).matchAll(/pub const [A-Z_0-9]+: &str = "([A-Z_0-9]+)";/g),
+    ...RUST_PROXY.slice(bodyStart, end).matchAll(/pub const [A-Z_0-9]+: &str =\s*"([A-Z_0-9]+)";/g),
   ].map((m) => m[1]);
   if (codes.length === 0) throw new Error('`mod code` 里一个常量都没解析到 —— 写法变了？');
   return codes;
