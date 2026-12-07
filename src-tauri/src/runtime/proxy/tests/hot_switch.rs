@@ -8645,3 +8645,85 @@ async fn auto_failover_disk_rollback_failure_retains_persisted_target_for_reconc
         .save_full(&persisted)
         .expect("the injected persistence failure must be consumed exactly once");
 }
+
+#[tokio::test]
+async fn runtime_apply_leaves_mesh_direct_selector_first_and_rolls_back_failed_legs() {
+    for (failure, operations, restored) in [
+        (
+            "none",
+            &["selector:proxy-selector:direct", "mode:normal"][..],
+            None,
+        ),
+        (
+            "selector",
+            &[
+                "selector:proxy-selector:direct",
+                "selector:proxy-selector:TS Mesh",
+            ][..],
+            Some(true),
+        ),
+        (
+            "mode",
+            &[
+                "selector:proxy-selector:direct",
+                "mode:normal",
+                "selector:proxy-selector:TS Mesh",
+            ][..],
+            Some(true),
+        ),
+        (
+            "rollback",
+            &[
+                "selector:proxy-selector:direct",
+                "mode:normal",
+                "selector:proxy-selector:TS Mesh",
+            ][..],
+            Some(false),
+        ),
+    ] {
+        let (rt, _dir) = test_runtime();
+        mark_running(&rt);
+        let sink = Arc::new(TestPutSink::default());
+        *sink.mode.lock().unwrap() = Some("mesh-direct".into());
+        sink.mode_noop
+            .store(matches!(failure, "mode" | "rollback"), Ordering::SeqCst);
+        sink.follow_puts
+            .store(failure != "selector", Ordering::SeqCst);
+        if failure == "rollback" {
+            sink.fail_at.lock().unwrap().insert(2);
+        }
+        *sink.groups.lock().unwrap() = Some(vec![group(PROXY_SELECTOR_TAG, "TS Mesh")]);
+        *rt.management_api_stub.lock().unwrap() = Some(Arc::clone(&sink));
+        let result = rt
+            .leave_mesh_direct_before_publish(
+                rt.gate.generation(),
+                rt.selector_reconcile.intent_generation(),
+            )
+            .await;
+        assert_eq!(result.as_ref().err().copied(), restored, "{failure}");
+        assert_eq!(
+            sink.operations.lock().unwrap().as_slice(),
+            operations,
+            "{failure}"
+        );
+        let mode = sink.mode.lock().unwrap().clone();
+        let selected = sink.groups.lock().unwrap().as_ref().unwrap()[0]
+            .selected
+            .clone();
+        match restored {
+            None => assert_eq!(
+                (mode.as_deref(), selected.as_str()),
+                (Some("normal"), "direct")
+            ),
+            Some(true) => assert_eq!(
+                (mode.as_deref(), selected.as_str()),
+                (Some("mesh-direct"), "TS Mesh")
+            ),
+            // The split-only endpoint is not exposed: normal rules never went live.
+            Some(false) => assert_eq!(
+                (mode.as_deref(), selected.as_str()),
+                (Some("mesh-direct"), "direct")
+            ),
+        }
+    }
+}

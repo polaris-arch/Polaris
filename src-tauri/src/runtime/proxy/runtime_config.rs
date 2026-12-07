@@ -5158,7 +5158,7 @@ impl ProxyRuntime {
             "热应用配置生成耗时：候选构建={candidate_ms}ms，运行配置及出站投影={previous_ms}ms"
         );
         // A dormant route is independent of Clash mode. An active split-only
-        // route can only switch to direct through the selector-first control path.
+        // route switches to direct selector-first, before the candidate publishes.
         let dormant_mesh_modes = baseline.dormant_mesh_modes();
         let direct = is_direct_selection(typed.effective_selected_server_id());
         if (direct || dormant_mesh_modes && has_compiled_modes(&generated))
@@ -5186,15 +5186,6 @@ impl ProxyRuntime {
                 return decline(RuntimeApplyResult::status("unconfirmed"));
             }
             if before.current_mode != mode {
-                if !dormant_mesh_modes {
-                    return decline(restart_choice(
-                        &candidate,
-                        "structuralChange",
-                        vec!["runtime.clash_mode".into()],
-                        generation,
-                        intent,
-                    ));
-                }
                 if prospective || !offer_confirmation {
                     let mut result = RuntimeApplyResult::status("impactConfirmationRequired");
                     result.reasons.push(RuntimeApplyReason {
@@ -5255,28 +5246,62 @@ impl ProxyRuntime {
                     return decline(RuntimeApplyResult::status("unconfirmed"));
                 }
                 let _write = SELECTOR_WRITE_FENCE.begin().await;
-                if client.set_clash_mode(mode).await.is_err() {
-                    return decline(RuntimeApplyResult::status("unconfirmed"));
-                }
-                let latest = match paired_runtime_capabilities(&client, &baseline.pairing).await {
-                    Ok(value) => value,
-                    Err(result) => return Err(result),
+                // Restored rollback keeps the old graph; otherwise rebuild it.
+                let unrestored = || {
+                    restart_choice(
+                        &candidate,
+                        "structuralChange",
+                        vec!["runtime.clash_mode".into()],
+                        generation,
+                        intent,
+                    )
                 };
-                if !identity_equal(latest.active.as_ref(), capabilities.active.as_ref())
-                    || capabilities.control_revision.checked_add(1) != Some(latest.control_revision)
-                {
-                    return decline(RuntimeApplyResult::status("conflict"));
-                }
-                // The Plan and Apply both fence this exact graph and control
-                // revision, including any competing write after readback.
-                if !client
-                    .get_clash_mode_status()
-                    .await
-                    .is_ok_and(|status| status.current_mode == mode)
-                {
-                    return decline(RuntimeApplyResult::status("unconfirmed"));
-                }
-                capabilities = latest;
+                let left = if dormant_mesh_modes {
+                    if client.set_clash_mode(mode).await.is_err() {
+                        return decline(RuntimeApplyResult::status("unconfirmed"));
+                    }
+                    None
+                } else {
+                    match self
+                        .leave_mesh_direct_before_publish(generation, intent)
+                        .await
+                    {
+                        Ok(plan) => Some(plan),
+                        Err(true) => return decline(RuntimeApplyResult::status("unconfirmed")),
+                        Err(false) => return decline(unrestored()),
+                    }
+                };
+                // The selector write and the mode write each advance the control revision.
+                let writes = if left.is_some() { 2 } else { 1 };
+                let verified = match paired_runtime_capabilities(&client, &baseline.pairing).await {
+                    Ok(latest)
+                        if !identity_equal(
+                            latest.active.as_ref(),
+                            capabilities.active.as_ref(),
+                        ) || capabilities.control_revision.checked_add(writes)
+                            != Some(latest.control_revision) =>
+                    {
+                        Err(Box::new(RuntimeApplyResult::status("conflict")))
+                    }
+                    // The Plan and Apply both fence this exact graph and control
+                    // revision, including any competing write after readback.
+                    Ok(latest) => match client.get_clash_mode_status().await {
+                        Ok(status) if status.current_mode == mode => Ok(latest),
+                        _ => Err(Box::new(RuntimeApplyResult::status("unconfirmed"))),
+                    },
+                    Err(result) => Err(result),
+                };
+                capabilities = match verified {
+                    Ok(latest) => latest,
+                    Err(result) => {
+                        if let Some(plan) = &left {
+                            if !self.restore_mesh_direct(plan, generation).await {
+                                return decline(unrestored());
+                            }
+                        }
+                        return Err(result);
+                    }
+                };
             }
         }
         let groups_started_at = Instant::now();

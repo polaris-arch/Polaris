@@ -954,6 +954,66 @@ impl ProxyRuntime {
         }
     }
 
+    /// Runtime apply leaves split-only TS on the running graph in the hot-switch order:
+    /// select direct, then make normal route/DNS live. A failed leg is rolled back;
+    /// `Err(false)` means the old selector and mode could not be read back.
+    pub(super) async fn leave_mesh_direct_before_publish(
+        &self,
+        generation: u64,
+        intent_generation: u64,
+    ) -> Result<polaris_config_engine::builder::hotswitch::HotSwitchPlan, bool> {
+        let Some(old) = self.read_selector_groups().await.and_then(|groups| {
+            groups
+                .into_iter()
+                .find(|group| group.tag == PROXY_SELECTOR_TAG)
+                .map(|group| group.selected)
+        }) else {
+            return Err(true);
+        };
+        let plan = polaris_config_engine::builder::hotswitch::HotSwitchPlan {
+            puts: vec![HotSwitchPut {
+                selector_tag: PROXY_SELECTOR_TAG.into(),
+                member_tag: DIRECT_TAG.into(),
+                old_member_tag: Some(old),
+            }],
+            ..Default::default()
+        };
+        if self
+            .put_outbound(PROXY_SELECTOR_TAG, DIRECT_TAG)
+            .await
+            .is_ok()
+            && selectors_match_puts(&plan.puts, self.read_selector_groups().await.as_deref())
+            && self
+                .set_clash_mode_strict(generation, Some(intent_generation), NORMAL)
+                .await
+        {
+            return Ok(plan);
+        }
+        Err(self.restore_mesh_direct(&plan, generation).await)
+    }
+
+    /// Roll back [`leave_mesh_direct_before_publish`](Self::leave_mesh_direct_before_publish)
+    /// and prove the split-only endpoint is again under mesh-direct rules.
+    pub(super) async fn restore_mesh_direct(
+        &self,
+        plan: &polaris_config_engine::builder::hotswitch::HotSwitchPlan,
+        generation: u64,
+    ) -> bool {
+        self.rollback_mode_transition(plan, MESH_DIRECT, generation)
+            .await;
+        self.clash_mode_status()
+            .await
+            .is_some_and(|status| status.current_mode == MESH_DIRECT)
+            && self.read_selector_groups().await.is_some_and(|groups| {
+                plan.puts.iter().all(|put| {
+                    groups.iter().any(|group| {
+                        group.tag == put.selector_tag
+                            && put.old_member_tag.as_deref() == Some(group.selected.as_str())
+                    })
+                })
+            })
+    }
+
     /// The current R snapshot can lag a superseded mode RPC. Verify the native mode and the
     /// dashboard's separate exit selector before any new intent, including an ordinary-only
     /// switch or an unchanged selection, is allowed to claim success.
