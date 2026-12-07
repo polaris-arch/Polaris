@@ -62,7 +62,8 @@ use polaris_config_engine::builder::system_interfaces::{
 };
 #[cfg(not(target_os = "android"))]
 use polaris_config_engine::builder::system_interfaces::{
-    ensure_managed_system_interfaces, INVALID_REASON_SYSTEM_INTERFACE_REQUIRES_HELPER,
+    ensure_managed_system_interfaces, managed_system_interfaces,
+    INVALID_REASON_SYSTEM_INTERFACE_REQUIRES_HELPER,
 };
 use polaris_config_engine::builder::{
     build_id_to_tag_map, generate_sing_box_config_with_report_and_runtime_bindings,
@@ -749,11 +750,6 @@ pub(super) fn execution_route(mode: ProxyModeType, platform: Platform) -> Execut
     } else {
         ExecutionRoute::DirectAdmitted
     }
-}
-/// Network takeover is independent of the OS execution issuer.
-pub(super) fn managed_system_interfaces(mode: ProxyModeType, platform: Platform) -> bool {
-    mode.effective_on(platform).is_tun()
-        && matches!(platform, Platform::Mac | Platform::Win | Platform::Linux)
 }
 pub(super) fn should_start_via_helper(mode: ProxyModeType, platform: Platform) -> bool {
     execution_route(mode, platform) == ExecutionRoute::PrivilegedHelper

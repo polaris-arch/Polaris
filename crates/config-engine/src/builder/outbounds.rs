@@ -16,6 +16,7 @@ use crate::builder::helpers::{
     get_node_dial_domain_resolver, get_node_resolver_tag, NodeResolverCtx, ServerLike,
 };
 use crate::builder::outbound::{build_proxy_outbound, custom_passthrough_parts};
+use crate::builder::system_interfaces::managed_system_interfaces;
 use crate::singbox::{DomainResolver, Endpoint, Outbound};
 use crate::user_config::app_config::UserConfig;
 use crate::user_config::dns_constants::{
@@ -23,6 +24,7 @@ use crate::user_config::dns_constants::{
 };
 use crate::user_config::log_level::LogLevel;
 use crate::user_config::server_config::{is_mesh_node, lands_in_endpoints, Protocol, ServerConfig};
+use polaris_helper_proto::Platform;
 
 /// 「detour 级联剔除」的 reason 判别符（`InvalidNodeInfo.reason` 的稳定机器 token）。
 ///
@@ -578,7 +580,12 @@ pub fn build_outbounds_with_runtime_bindings(
                     );
             }
             // dial 级解析器**必须给**：server 是域名时 1.14 initialize 会硬失败。
-            let mut endpoint = build_vpn_client_endpoint(server, &tag, Some(&dial_resolver))?;
+            let mut endpoint = build_vpn_client_endpoint(
+                server,
+                &tag,
+                Some(&dial_resolver),
+                managed_system_interfaces(config.proxy_mode_type, Platform::parse(&deps.platform)),
+            )?;
             // VPN 端点同样拥有 dial detour；统一解析本地节点 id 并沿用环/失效目标守卫。
             endpoint.detour = resolve_detour_tag(server, config, &id_to_tag);
             apply_bind_interface(&mut endpoint.extra, bind_interface.as_deref());

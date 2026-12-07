@@ -69,7 +69,8 @@ use polaris_config_engine::builder::helpers::probe_pool_inbound_tag;
 use polaris_config_engine::builder::outbound::build_proxy_outbound;
 use polaris_config_engine::builder::outbounds::build_shadow_tls_outbound;
 use polaris_config_engine::builder::system_interfaces::{
-    raw_endpoint_requests_system_interface, system_interface_ownership_error,
+    managed_system_interfaces, raw_endpoint_requests_system_interface,
+    system_interface_ownership_error,
 };
 #[cfg(any(target_os = "android", test))]
 use polaris_config_engine::singbox::inbound::InboundUser;
@@ -84,6 +85,7 @@ use polaris_core_supervisor::{
     PortExclusions, SpawnError, SpawnRequest, WaitForCoreReadyOptions, CORE_READY_SAFETY_FACTOR,
     CORE_STARTUP_BASELINE_FIXED_MS, CORE_STARTUP_PER_NAIVE_MS, CORE_STARTUP_PER_NODE_US,
 };
+use polaris_helper_proto::Platform;
 
 use crate::commands::speedtest::{
     Binding, FailKind, Measured, MeasurementEvents, NodeResult, RoundResults, SpeedTestCancel,
@@ -1340,7 +1342,6 @@ pub fn plan_temp_core_with_utls_policy(
 ) -> TempCorePlan {
     let mut out = TempCorePlan::default();
     let mut seen_tags: BTreeSet<String> = BTreeSet::new();
-    let mesh_system_available = mesh_system_interface_available(proxy_mode_type, &env.platform);
     for s in servers {
         let effective =
             match polaris_config_engine::user_config::utls::effective_server_for_platform(
@@ -1379,7 +1380,7 @@ pub fn plan_temp_core_with_utls_policy(
             &tag,
             env,
             bind_interfaces.get(&s.id).map(String::as_str),
-            mesh_system_available,
+            proxy_mode_type,
         ) {
             Ok(node) if node.is_endpoint && raw_endpoint_requests_system_interface(&node.node) => {
                 out.system_interface_blocked.push(s.id.clone());
@@ -1438,7 +1439,7 @@ fn build_temp_node(
     tag: &str,
     env: &CoreBuildEnv,
     bind_interface: Option<&str>,
-    mesh_system_available: bool,
+    proxy_mode_type: ProxyModeType,
 ) -> Result<TempNode, &'static str> {
     let is_custom_endpoint = s.protocol == Protocol::Custom
         && s.custom_settings
@@ -1465,7 +1466,7 @@ fn build_temp_node(
             None,
         )
         .map_err(|_| "wireguard 端点构造")?;
-        if !mesh_system_available {
+        if !mesh_system_interface_available(proxy_mode_type, &env.platform) {
             ep.system = Some(false);
             ep.name = None;
         }
@@ -1498,6 +1499,7 @@ fn build_temp_node(
             s,
             tag,
             Some(&DomainResolver::Tag(DIRECT_DNS_TAG.to_string())),
+            managed_system_interfaces(proxy_mode_type, Platform::parse(&env.platform)),
         )
         .map_err(|_| "vpn-client 端点构造")?;
         let mut node = serde_json::to_value(endpoint).map_err(|_| "vpn-client 端点序列化")?;

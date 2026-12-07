@@ -22,6 +22,7 @@ pub fn build_vpn_client_endpoint(
     server: &ServerConfig,
     tag: &str,
     domain_resolver: Option<&DomainResolver>,
+    system_interface_available: bool,
 ) -> Result<Endpoint, String> {
     let payload = match server.protocol {
         Protocol::Openconnect => server
@@ -34,10 +35,14 @@ pub fn build_vpn_client_endpoint(
             .and_then(|settings| serde_json::to_value(settings).ok()),
         _ => return Err("节点不是 OpenConnect/OpenVPN 客户端 endpoint".to_owned()),
     };
-    let extra = match payload {
+    let mut extra = match payload {
         Some(serde_json::Value::Object(extra)) => extra,
         _ => serde_json::Map::new(),
     };
+    if !system_interface_available && extra.get("system") == Some(&serde_json::Value::Bool(true)) {
+        extra.insert("system".into(), serde_json::Value::Bool(false));
+        extra.remove("name");
+    }
     Ok(Endpoint {
         type_field: crate::builder::outbound::protocol_str(server.protocol),
         tag: tag.to_owned(),

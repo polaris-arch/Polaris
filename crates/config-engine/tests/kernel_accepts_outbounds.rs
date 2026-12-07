@@ -736,6 +736,7 @@ fn endpoint_family_vpn_clients_land_in_endpoints_and_the_core_accepts_them() {
             username: Some("u".into()),
             password: Some("p".into()),
             flavor: Some("anyconnect".into()),
+            system: Some(true),
             ..Default::default()
         })),
         ..Default::default()
@@ -751,6 +752,7 @@ fn endpoint_family_vpn_clients_land_in_endpoints_and_the_core_accepts_them() {
             server_port: Some(1194),
             username: Some("u".into()),
             password: Some("p".into()),
+            system: Some(true),
             tls: Some(OpenvpnTlsSettings {
                 certificate: vec!["-----BEGIN CERTIFICATE-----".into()],
                 ..Default::default()
@@ -792,6 +794,8 @@ fn endpoint_family_vpn_clients_land_in_endpoints_and_the_core_accepts_them() {
     );
     assert_eq!(oc_ep["server"], serde_json::json!("vpn.example.com:443"));
     let ov_ep = eps.iter().find(|e| e["type"] == "openvpn-client").unwrap();
+    assert_eq!(oc_ep["system"], false);
+    assert_eq!(ov_ep["system"], false);
     assert!(
         ov_ep["tls"]["certificate"].is_array(),
         "② openvpn 的 tls 材料没下发"

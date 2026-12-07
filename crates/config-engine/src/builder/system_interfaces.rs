@@ -1,12 +1,20 @@
 //! Runtime ownership checks on generated endpoints. Config-only `check` remains unrestricted.
 
 use crate::singbox::Endpoint;
+use crate::user_config::ProxyModeType;
+use polaris_helper_proto::Platform;
 use serde_json::Value;
 
 pub const INVALID_REASON_SYSTEM_INTERFACE_REQUIRES_HELPER: &str =
     "system-interface-requires-helper";
 pub const INVALID_REASON_SYSTEM_INTERFACE_UNSUPPORTED_PLATFORM: &str =
     "system-interface-unsupported-platform";
+
+/// Platform and takeover eligibility for the managed desktop TUN interfaces.
+pub fn managed_system_interfaces(mode: ProxyModeType, platform: Platform) -> bool {
+    mode.effective_on(platform).is_tun()
+        && matches!(platform, Platform::Mac | Platform::Win | Platform::Linux)
+}
 
 /// Inspect both representations: flattened extras can conflict with typed fields when serialized.
 #[must_use]

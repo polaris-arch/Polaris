@@ -96,7 +96,15 @@ fn android_auth_stays_in_memory_and_rejects_identity_escape() {
 
 #[test]
 fn temp_planner_partitions_system_interfaces_without_losing_userspace_nodes() {
-    for platform in ["linux", "darwin", "win32"] {
+    for (platform, mode, native) in [
+        ("linux", ProxyModeType::Tun, true),
+        ("darwin", ProxyModeType::Tun, true),
+        ("win32", ProxyModeType::Tun, true),
+        ("linux", ProxyModeType::SystemProxy, false),
+        ("darwin", ProxyModeType::Manual, false),
+        ("win32", ProxyModeType::SystemProxy, false),
+        ("android", ProxyModeType::Tun, false),
+    ] {
         let mut build_env = env();
         build_env.platform = platform.into();
         let mut servers = system_endpoint_servers(true);
@@ -105,20 +113,26 @@ fn temp_planner_partitions_system_interfaces_without_losing_userspace_nodes() {
             server.id.push_str("-userspace");
         }
         servers.extend(userspace);
-        let plan = plan_temp_core(&servers, &build_env);
-        assert_eq!(
-            plan.system_interface_blocked,
-            ["oc-system", "ov-system", "raw-system"]
-        );
+        let plan =
+            plan_temp_core_with_utls_policy(&servers, &build_env, &BTreeMap::new(), None, mode);
+        let blocked = if native {
+            &["oc-system", "ov-system", "raw-system"][..]
+        } else {
+            &["raw-system"][..]
+        };
+        assert_eq!(plan.system_interface_blocked, blocked);
         assert!(
             plan.unusable.is_empty(),
             "system requests are not restart-to-join failures"
         );
-        assert_eq!(plan.testable.len(), 3);
-        assert!(plan
+        assert_eq!(plan.testable.len(), servers.len() - blocked.len());
+        for node in plan
             .testable
             .iter()
-            .all(|node| node.id.ends_with("-userspace")));
+            .filter(|node| node.node["type"] != "wireguard")
+        {
+            assert_eq!(node.node["system"], false);
+        }
     }
 }
 
@@ -5108,7 +5122,7 @@ fn temporary_probe_rejects_invalid_pin_even_when_insecure() {
     }))
     .unwrap();
     assert_eq!(
-        build_temp_node(&server, "pin-probe", &env(), None, false).err(),
+        build_temp_node(&server, "pin-probe", &env(), None, ProxyModeType::SystemProxy).err(),
         Some("TLS_PIN_INVALID")
     );
 }

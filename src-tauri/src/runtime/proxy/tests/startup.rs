@@ -2,6 +2,7 @@ use super::*;
 use crate::runtime::proxy::startup::{
     builtin_source_digests, kernel_gate_cache_record, rejected_builtin_source,
 };
+use polaris_config_engine::builder::system_interfaces::managed_system_interfaces;
 use polaris_config_engine::singbox::RouteRule;
 use polaris_config_engine::user_config::dns_constants::{BLOCK_SERVER_ID, BLOCK_TAG};
 use polaris_core_supervisor::{PortAllocator, PortExclusions};
@@ -728,7 +729,7 @@ fn system_interface_ownership_preserves_desktop_tun_helper_for_vpn_clients() {
             "id":"vpn", "name":"VPN", "protocol":protocol, settings_key:settings
         }))
         .unwrap();
-        let endpoint = build_vpn_client_endpoint(&server, "VPN", None).unwrap();
+        let endpoint = build_vpn_client_endpoint(&server, "VPN", None, true).unwrap();
         for platform in [
             Platform::Mac,
             Platform::Win,

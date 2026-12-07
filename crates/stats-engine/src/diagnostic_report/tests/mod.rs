@@ -619,7 +619,7 @@ fn assembly_redacts_native_vpn_credentials_from_typed_user_and_real_endpoint_bui
         .servers
         .iter()
         .map(|server| {
-            serde_json::to_value(build_vpn_client_endpoint(server, &server.id, None).unwrap())
+            serde_json::to_value(build_vpn_client_endpoint(server, &server.id, None, false).unwrap())
                 .unwrap()
         })
         .collect();

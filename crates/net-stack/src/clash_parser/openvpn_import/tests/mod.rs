@@ -14,9 +14,10 @@ fn maps_transport_tls_and_timing_to_endpoint_wire_keys() {
         "proto: tcp-client\nkey-direction: '1'\ntls-auth: |\n  -----BEGIN OpenVPN Static key V1-----\n  TEST\n  -----END OpenVPN Static key V1-----\ncipher: AES-128-CBC\ndata-ciphers: [AES-256-GCM, AES-128-GCM]\nauth: SHA256\ncomp-lzo: adaptive\nping: 10\nping-restart: 60\nmtu: 1400\nudp: true\ntfo: true\nmptcp: true\n",
     )
     .unwrap();
-    let endpoint =
-        polaris_config_engine::builder::endpoints::build_vpn_client_endpoint(&server, "vpn", None)
-            .unwrap();
+    let endpoint = polaris_config_engine::builder::endpoints::build_vpn_client_endpoint(
+        &server, "vpn", None, false,
+    )
+    .unwrap();
     let endpoint = serde_json::to_value(endpoint).unwrap();
     assert_eq!(endpoint["type"], "openvpn-client");
     assert_eq!(endpoint["network"], "tcp");

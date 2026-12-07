@@ -1,4 +1,5 @@
 use super::*;
+use crate::builder::endpoint_routes::mesh_system_supported_on_platform;
 use crate::builder::outbounds::INVALID_REASON_DETOUR_CASCADE;
 use crate::user_config::dns_policy::{DnsPolicyAction, DnsServerGroup, DnsServerGroupMode};
 use crate::user_config::proxy_mode::{ProxyMode, ProxyModeType};
@@ -2454,6 +2455,61 @@ fn mesh_system_unavailable_on_win32_tun() {
     let result = generate_sing_box_config(&cfg, &BTreeMap::new(), &deps).unwrap();
     // endpoints 非空（TS endpoint 发射，win32 不阻断生成）。
     assert!(result.endpoints.is_some(), "win32 TS endpoint 仍发射");
+}
+
+#[test]
+fn vpn_client_system_interfaces_follow_platform_and_takeover_mode() {
+    let mut cfg = base_config();
+    cfg.servers = serde_json::from_value(serde_json::json!([
+        {
+            "id": "oc", "name": "OpenConnect", "protocol": "openconnect",
+            "openconnectSettings": {
+                "server": "vpn.example:443", "system": true, "name": "oc-test"
+            }
+        },
+        {
+            "id": "ov", "name": "OpenVPN", "protocol": "openvpn-client",
+            "openvpnClientSettings": {
+                "server": "vpn.example", "server_port": 1194, "tls": {},
+                "system": true, "name": "ov-test"
+            }
+        },
+    ]))
+    .unwrap();
+    cfg.selected_server_id = Some("oc".into());
+    let saved = cfg.servers.clone();
+    for (platform, mode, native) in [
+        ("linux", ProxyModeType::SystemProxy, false),
+        ("darwin", ProxyModeType::Manual, false),
+        ("win32", ProxyModeType::SystemProxy, false),
+        ("android", ProxyModeType::Tun, false),
+        ("ios", ProxyModeType::Tun, false),
+        ("linux", ProxyModeType::Tun, true),
+        ("darwin", ProxyModeType::Tun, true),
+        ("win32", ProxyModeType::Tun, true),
+    ] {
+        cfg.proxy_mode_type = mode;
+        let mut deps = deps_default();
+        deps.platform = platform.into();
+        let result = generate_sing_box_config(&cfg, &BTreeMap::new(), &deps).unwrap();
+        let endpoints = result.endpoints.unwrap();
+        assert_eq!(endpoints.len(), 2);
+        for (endpoint, (kind, name, server)) in endpoints.iter().zip([
+            ("openconnect", "oc-test", "vpn.example:443"),
+            ("openvpn-client", "ov-test", "vpn.example"),
+        ]) {
+            let wire = serde_json::to_value(endpoint).unwrap();
+            assert_eq!(wire["type"], kind);
+            assert_eq!(wire["server"], server);
+            assert_eq!(
+                wire["system"].as_bool(),
+                Some(native),
+                "{platform} {mode:?}"
+            );
+            assert_eq!(wire["name"].as_str(), native.then_some(name));
+        }
+        assert_eq!(cfg.servers, saved);
+    }
 }
 
 #[test]
