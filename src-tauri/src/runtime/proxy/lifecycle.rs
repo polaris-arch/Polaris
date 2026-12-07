@@ -1744,10 +1744,12 @@ impl ProxyRuntime {
         }
         // Linux Core owns the routes through native endpoint shutdown. Check
         // the routing table as killing a TUN does not remove an oif rule.
+        // One await point for both platforms, so the generation check below covers it.
         #[cfg(target_os = "linux")]
-        let mesh_cleanup_confirmed = self.confirm_linux_scoped_exit_stopped(my_gen).await;
+        let mesh_cleanup = self.confirm_linux_scoped_exit_stopped(my_gen);
         #[cfg(not(target_os = "linux"))]
-        let mesh_cleanup_confirmed = self.mesh.exit_route_clear().await;
+        let mesh_cleanup = self.mesh.exit_route_clear();
+        let mesh_cleanup_confirmed = mesh_cleanup.await;
         if self.stop_superseded(my_gen, "exit_route_clear") {
             self.finish_lifecycle(LifecycleKind::Stop);
             return Ok(None);

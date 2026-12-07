@@ -854,7 +854,8 @@ async fn replacement_start_keeps_its_refresh_when_old_stop_resumes() {
 ///
 /// # 窗口是**确定性**的，不靠 sleep 赌时序
 ///
-/// 测试先占住 `mesh.exit_route` 锁，停核腿无法越过拆除段的这道锁。等 mock 确认旧会话已撤代理，
+/// 测试先占住出口路由清理那道锁（Linux 为 `linux_scoped_exit`，其余平台为 `mesh.exit_route`），
+/// 停核腿无法越过拆除段的这道锁。等 mock 确认旧会话已撤代理，
 /// 再核对其认领的世代、模拟新 start 换代并放锁。撤代理前只读原子计数，以免测试自身持有世代锁，
 /// 让 `try_generation` 误判清理资格。
 ///
@@ -882,13 +883,23 @@ async fn superseded_stop_teardown_stands_down_instead_of_clobbering_the_new_sess
         Arc::new(tokio::sync::Notify::new()),
         Arc::new(tokio::sync::Notify::new()),
     );
+    // Linux confirms the Core-owned exit routes under `linux_scoped_exit` instead.
     let holder = {
-        let (mesh, a, r) = (
-            Arc::clone(&rt.mesh),
-            Arc::clone(&acquired),
-            Arc::clone(&release),
-        );
-        tokio::spawn(async move { mesh.occupy_exit_route_lock_for_test(a, r).await })
+        let (a, r) = (Arc::clone(&acquired), Arc::clone(&release));
+        #[cfg(target_os = "linux")]
+        {
+            let rt = Arc::clone(&rt);
+            tokio::spawn(async move {
+                let _guard = rt.linux_scoped_exit.lock().await;
+                a.notify_one();
+                r.notified().await;
+            })
+        }
+        #[cfg(not(target_os = "linux"))]
+        {
+            let mesh = Arc::clone(&rt.mesh);
+            tokio::spawn(async move { mesh.occupy_exit_route_lock_for_test(a, r).await })
+        }
     };
     acquired.notified().await;
     let stopper = {
