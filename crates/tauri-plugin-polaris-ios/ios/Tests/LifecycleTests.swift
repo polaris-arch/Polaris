@@ -1225,20 +1225,25 @@ struct LifecycleTests {
             nonce: "stale-nonce", expectedGeneration: liveGeneration) == nil)
         assert(vpnLiveEvidence(profileIdentity: profile, expectedIdentity: profile, observation: observation,
             nonce: "fresh-nonce", expectedGeneration: liveGeneration + 1) == nil)
-        let failed = TunnelLifecycle()
-        let failedGeneration = try failed.start(identity)
+        let failedActivation = TunnelLifecycle()
+        let failedActivationGeneration = try failedActivation.start(identity)
         let sourceError = "start or reload service: construct service instance: initial runtime source preparation failed: INVALID_SOURCE route.rule_set[1]"
-        assert(failed.complete(failedGeneration, phase: "failed", stopped: true, error: sourceError))
+        assert(failedActivation.complete(failedActivationGeneration, phase: "failed", stopped: true, error: sourceError))
         let failedWire = try JSONSerialization.jsonObject(with: JSONEncoder().encode(
-            failed.observeSession(identity: identity, nonce: "activate", expectedGeneration: failedGeneration)!)) as! [String: Any]
+            failedActivation.observeSession(identity: identity, nonce: "activate", expectedGeneration: failedActivationGeneration)!)) as! [String: Any]
         assert(vpnFailedActivationRuleSourceError(identity: profile, observation: failedWire,
-            nonce: "activate", generation: failedGeneration) == sourceError)
+            nonce: "activate", generation: failedActivationGeneration) == sourceError)
         assert(vpnFailedActivationRuleSourceError(identity: replaced, observation: failedWire,
-            nonce: "activate", generation: failedGeneration) == nil)
+            nonce: "activate", generation: failedActivationGeneration) == nil)
         assert(vpnFailedActivationRuleSourceError(identity: profile, observation: failedWire,
-            nonce: "activate", generation: failedGeneration + 1) == nil)
+            nonce: "activate", generation: failedActivationGeneration + 1) == nil)
         assert(vpnFailedActivationRuleSourceError(identity: profile, observation: failedWire,
-            nonce: "stale", generation: failedGeneration) == nil)
+            nonce: "stale", generation: failedActivationGeneration) == nil)
+        let failedReport = failedWire["report"] as! [String: Any]
+        assert(vpnFailedActivationRuleSourceError(identity: profile, report: failedReport,
+            generation: failedActivationGeneration) == sourceError)
+        assert(vpnFailedActivationRuleSourceError(identity: profile, report: failedReport,
+            generation: failedActivationGeneration + 1) == nil)
         let other = TunnelIdentity(sessionID: "session-b", requestID: "start-b", configDigest: "digest-b")
         assert(live.observeSession(identity: other, nonce: "fresh-nonce") == nil)
         assert(live.observeSession(identity: identity, nonce: "") == nil)

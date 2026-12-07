@@ -420,10 +420,15 @@ func vpnLiveEvidence(profileIdentity: [String: Any]?, expectedIdentity: [String:
 
 func vpnFailedActivationRuleSourceError(identity: [String: Any], observation: [String: Any],
                                         nonce: String, generation: UInt64) -> String? {
-    let prefix = "start or reload service: construct service instance: initial runtime source preparation failed: "
     guard !nonce.isEmpty, observation["observationNonce"] as? String == nonce,
-          let report = observation["report"] as? [String: Any],
-          vpnIdentityMatches(identity, report["identity"] as? [String: Any]),
+          let report = observation["report"] as? [String: Any] else { return nil }
+    return vpnFailedActivationRuleSourceError(identity: identity, report: report, generation: generation)
+}
+
+func vpnFailedActivationRuleSourceError(identity: [String: Any], report: [String: Any],
+                                        generation: UInt64) -> String? {
+    let prefix = "start or reload service: construct service instance: initial runtime source preparation failed: "
+    guard vpnIdentityMatches(identity, report["identity"] as? [String: Any]),
           vpnEvidenceGeneration(report["generation"]) == generation,
           report["lifecycle"] as? String == "failed",
           report["operationRequestID"] as? String == identity["requestID"] as? String,

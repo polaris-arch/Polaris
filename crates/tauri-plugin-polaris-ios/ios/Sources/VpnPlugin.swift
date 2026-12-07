@@ -66,6 +66,7 @@ private final class VpnOperation {
     var managedMeasurementCapture: String?
     var expectedDirectorySourceIdentity: String?
     var managedActivationPending = false
+    var managedActivationGeneration: UInt64?
     var legacyRecoveryDigest: String?
     var failedStopRecovery: VpnFailedStopRecovery?
     var identity: [String: Any]?
@@ -884,6 +885,7 @@ final class VpnPlugin: Plugin {
                                     activation["sourceIdentity"] = expectedSource
                                     activation["configContent"] = config
                                     activation["measurementCapture"] = op.managedMeasurementCapture
+                                    op.managedActivationGeneration = generation.uint64Value
                                     try actualSession.sendProviderMessage(JSONSerialization.data(withJSONObject: activation)) { data in
                                         DispatchQueue.main.async {
                                             guard self.current(op), op.managedActivationPending else { return }
@@ -1591,6 +1593,14 @@ final class VpnPlugin: Plugin {
             manager.connection.fetchLastDisconnectError { error in
                 DispatchQueue.main.async {
                     guard self.current(op) else { return }
+                    // NE can report disconnection before delivering an activation reply.
+                    if op.managedActivationPending, let generation = op.managedActivationGeneration,
+                       let identity = op.identity, vpnIdentityMatches(identity, try? self.readRuntimeIdentity(manager)),
+                       let report = try? self.readLifecycleReport()?.document,
+                       let detail = vpnFailedActivationRuleSourceError(identity: identity, report: report, generation: generation) {
+                        self.finish(op, error: vpnError(detail), noStoreEligible: false)
+                        return
+                    }
                     if let failure = error as NSError?, failure.domain == NEVPNConnectionErrorDomain {
                         Logger(subsystem: "com.polaris.app", category: "VPN").error(
                             "NE disconnect error observed during Start: \(failure.domain, privacy: .public) (\(failure.code, privacy: .public))")
