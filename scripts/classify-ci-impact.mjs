@@ -800,6 +800,7 @@ export const NO_PACKAGE_IMPACT_SCOPES = Object.freeze({
   'vendor/swift-rs/':
     'swift-rs 本地副本（改用 base64 0.23），只在 iOS 构建期经 Tauri 使用，桌面与 Android 包不含它；Apple 构建门另验。',
   'vendor/schannel/': 'schannel 本地副本（windows-sys 0.61 改 0.101），只在锁文件里出现，任何发行目标都不编译它。',
+  'vendor/jiff/': 'jiff 本地副本（Windows 段的 windows-link 改 0.101），只经 serde_with 未启用的可选依赖进锁文件，任何发行目标都不编译它。',
   'vendor/chrono/': 'chrono 本地副本（Windows 段的 windows-link 改 0.101），只经 serde_with 未启用的可选依赖进锁文件，任何发行目标都不编译它。',
   'vendor/iana-time-zone/': 'iana-time-zone 本地副本（Windows 段的 windows-core 改 0.101），只在锁文件里出现，任何发行目标都不编译它。',
   'vendor/uds_windows/': 'uds_windows 本地副本（windows-sys 上限改 0.101），只在锁文件里出现，任何发行目标都不编译它。',

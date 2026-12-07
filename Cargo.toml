@@ -94,6 +94,7 @@ tao = { path = "vendor/tao" }
 dlopen2 = { path = "vendor/dlopen2" }
 iana-time-zone = { path = "vendor/iana-time-zone" }
 chrono = { path = "vendor/chrono" }
+jiff = { path = "vendor/jiff" }
 wry = { path = "vendor/wry" }
 tauri-runtime = { path = "vendor/tauri-runtime" }
 tauri-runtime-wry = { path = "vendor/tauri-runtime-wry" }
