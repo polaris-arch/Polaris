@@ -118,8 +118,8 @@ internal object AndroidRuntimeTailscaleBridge {
                 }
                 retire -> {
                     val tag = args[0] as String
-                    val paths = checkNotNull(controlledDirectories(dataDir, args[1] as String, args[2] as String)).paths
-                    check(TransientLoginHost.retireOriginalDirectories(owner, tag, paths) { currentIncarnation() != null }) {
+                    val directories = checkNotNull(controlledDirectories(dataDir, args[1] as String, args[2] as String))
+                    check(TransientLoginHost.retireOriginalDirectories(owner, tag, directories.state, directories.taildrop)) {
                         "Android Tailscale retirement did not match the original startup writer"
                     }
                     null
@@ -140,13 +140,17 @@ internal object AndroidRuntimeTailscaleBridge {
 
     fun checkAdmission(attempt: MainKernelAttempt<*>, ledger: AndroidNativeAdmission): JSONObject {
         val ticket = checkNotNull(attempt.nativeTicket)
+        val incarnation = checkNotNull(attempt.runtimeAdmission?.identity).incarnation
+        val store = checkNotNull(attempt.tailscaleStore)
+        val parentNonce = checkNotNull(store.startupParentNonce())
         check(attempt.runtimeTailscaleRegistered() && attempt.ownershipState() == "acknowledged" &&
-            attempt.runtimeAdmission?.identity != null && isCurrent(attempt, ticket, ledger) &&
-            attempt.tailscaleStore?.hasConfirmedCurrentStart() == true)
+            attempt.runtimeAdmission?.identity?.incarnation == incarnation && isCurrent(attempt, ticket, ledger) &&
+            store.hasConfirmedCurrentStart())
         return JSONObject().put("contractVersion", ADMISSION_CONTRACT).put("processNonce", ledger.processNonce)
             .put("nativeTicketId", ticket.id).put("runId", attempt.runId).put("birthNonce", attempt.birthNonce)
             .put("quarantined", attempt.runtimeTailscaleQuarantined)
             .put("writerSlots", ledger.runtimeWriterSlots(ticket, attempt.birthNonce))
+            .put("incarnation", incarnation).put("startupParentNonce", parentNonce)
     }
 
     fun joinsOriginalOnReload(

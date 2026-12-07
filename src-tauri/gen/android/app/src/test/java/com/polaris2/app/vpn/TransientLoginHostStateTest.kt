@@ -661,28 +661,63 @@ class TransientLoginHostStateTest {
         assertFalse(f.host.validateRuntimeDirectories(original, paths) { true })
     }
 
-    @Test fun startupRetirementReleasesOnlyTheExactWriterOutsideReload() {
+    @Test fun startupRetirementSettlesTheOriginalDuringReloadAndStop() {
         val f = Fixture()
-        val main = MainKernelAttempt<Any>()
+        val main = MainKernelAttempt<Any>(nativeTicket = f.ledger.reserveOwner(AndroidNativeAdmission.Kind.Main, "main"))
+        val store = main.bindTailscaleStore(f.ledger)
+        assertTrue(f.ledger.enterBirth(checkNotNull(main.nativeTicket)))
         val foreign = MainKernelAttempt<Any>()
-        val first = setOf(f.directory.canonicalPath)
-        val second = setOf(temporary.newFolder().canonicalPath)
+        val state = f.directory.canonicalPath
+        val taildrop = "$state/Taildrop"
+        val paths = RuntimeTailscaleStatePaths(state, state)
+        val first = setOf(state, taildrop)
+        val secondState = temporary.newFolder().canonicalPath
+        val second = setOf(secondState, "$secondState/Taildrop")
+        fun child(nonce: String, tag: String, directory: String) =
+            ScopedNativeFixture.run(nonce, "physical $nonce", listOf(tag)).also {
+                it.getJSONArray("nodes").getJSONObject(0).put("stateDirectory", directory)
+                    .put("stateFile", "$directory/tailscaled.state")
+            }
+        val parent = ScopedNativeFixture.run("a", "startup", emptyList())
+        val original = child("b", "first", state)
+        val sibling = child("c", "second", secondState)
+        var native = ScopedNativeFixture.export()
         f.parsedScopes = mapOf("first" to first, "second" to second)
-        f.host.withMainConfig(main, "startup") {}
-        assertFalse(f.host.retireOriginalDirectories(foreign, "first", first) { true })
-        assertFalse(f.host.retireOriginalDirectories(main, "second", first) { true })
-        assertFalse(f.host.retireOriginalDirectories(main, "first", first) { false })
-
-        f.host.withMainReload(main, "reload", { true }, { false }) {
-            assertFalse(f.host.retireOriginalDirectories(main, "first", first) { true })
-            assertFalse(f.host.validateRuntimeDirectories(main, first) { true })
+        f.host.withMainConfig(main, "startup") {
+            store.invoke("startup", { native }, { it }) {
+                native = ScopedNativeFixture.export(parent, original, sibling)
+                ScopedNativeFixture.cohort(parent, original, sibling)
+            }
         }
-        assertTrue(f.host.retireOriginalDirectories(main, "first", first) { true })
-        assertFalse(f.host.retireOriginalDirectories(main, "first", first) { true })
-        assertTrue(f.host.validateRuntimeDirectories(main, first) { true })
-        assertFalse(f.host.validateRuntimeDirectories(main, second) { true })
-        f.host.closeMain(main) {}
+        assertFalse(f.host.retireOriginalDirectories(foreign, "first", paths, taildrop))
+        assertFalse(f.host.retireOriginalDirectories(main, "second", paths, taildrop))
+        assertFalse(f.host.retireOriginalDirectories(main, "first", paths, "$state/other"))
+
+        val nextParent = ScopedNativeFixture.run("d", "reload", emptyList())
+        val replacement = child("e", "first", state)
+        f.parsedScopes = mapOf("first" to first)
+        f.host.withMainReload(main, "reload", { true }, { false }) {
+            store.invoke("reload", { native }, { it }) {
+                assertTrue(f.host.retireOriginalDirectories(main, "first", paths, taildrop))
+                assertFalse(f.host.retireOriginalDirectories(main, "first", paths, taildrop))
+                assertFalse(f.host.validateRuntimeDirectories(main, first) { true })
+                assertFalse(f.host.validateRuntimeDirectories(main, second) { true })
+                native = ScopedNativeFixture.export(ScopedNativeFixture.retired(parent),
+                    ScopedNativeFixture.retired(original), ScopedNativeFixture.retired(sibling), nextParent, replacement)
+                ScopedNativeFixture.cohort(nextParent, replacement)
+            }
+        }
+        assertFalse(f.host.validateRuntimeDirectories(main, first) { true })
         assertTrue(f.host.validateRuntimeDirectories(main, second) { true })
+        assertEquals("d".repeat(64), store.startupParentNonce())
+        assertEquals(listOf("e".repeat(64)), store.startupChildren().map { it.nonce })
+        main.revokeAndDetachTun()
+        f.host.closeMain(main) {
+            assertTrue(f.host.retireOriginalDirectories(main, "first", paths, taildrop))
+            assertFalse(f.host.retireOriginalDirectories(main, "first", paths, taildrop))
+            assertTrue(f.host.validateRuntimeDirectories(foreign, first) { true })
+        }
+        assertFalse(f.host.retireOriginalDirectories(main, "first", paths, taildrop))
     }
 
     @Test fun runtimeCallbacksDoNotWaitForTransientNativeStartup() {

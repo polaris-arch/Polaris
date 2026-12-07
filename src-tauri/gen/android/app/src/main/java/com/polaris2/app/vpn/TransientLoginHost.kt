@@ -52,8 +52,8 @@ internal object TransientLoginHost {
     fun releaseRuntimeDirectories(owner: MainKernelAttempt<*>, scope: RuntimeTailscaleWriterScope): Boolean =
         state.releaseRuntimeDirectories(owner, scope)
     fun hasRuntimeDirectoryClaims(owner: MainKernelAttempt<*>): Boolean = state.hasRuntimeDirectoryClaims(owner)
-    fun retireOriginalDirectories(owner: MainKernelAttempt<*>, tag: String, directories: Set<String>, allowed: () -> Boolean): Boolean =
-        state.retireOriginalDirectories(owner, tag, directories, allowed)
+    fun retireOriginalDirectories(owner: MainKernelAttempt<*>, tag: String, statePaths: RuntimeTailscaleStatePaths, taildrop: String): Boolean =
+        state.retireOriginalDirectories(owner, tag, statePaths, taildrop)
     fun observeRuntimeScopes(
         owner: MainKernelAttempt<*>, incarnation: String, digest: String, allowed: (RuntimeTailscaleWriterScope) -> Boolean,
     ): List<RuntimeTailscaleWriterScope>? = state.observeRuntimeScopes(owner, incarnation, digest, allowed)

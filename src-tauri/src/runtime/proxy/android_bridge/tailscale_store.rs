@@ -938,6 +938,8 @@ pub(in crate::runtime::proxy) enum RuntimeMainAdmission {
 pub(in crate::runtime::proxy) async fn check_runtime_main_admission(
     target: &super::AndroidExactTarget,
     original: &AndroidStoreCustody,
+    incarnation: &str,
+    startup_parent_nonce: Option<&str>,
 ) -> Result<RuntimeMainAdmission, String> {
     #[derive(serde::Deserialize)]
     #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -949,6 +951,8 @@ pub(in crate::runtime::proxy) async fn check_runtime_main_admission(
         birth_nonce: String,
         quarantined: bool,
         writer_slots: usize,
+        incarnation: String,
+        startup_parent_nonce: String,
     }
     if !target.is_valid() {
         return Err(UNKNOWN.into());
@@ -965,15 +969,18 @@ pub(in crate::runtime::proxy) async fn check_runtime_main_admission(
         && admission.process_nonce == original.original.process_nonce
         && admission.native_ticket_id == original.original.native_ticket_id
         && admission.run_id == target.run_id
-        && admission.birth_nonce == target.birth_nonce)
-        .then_some(if admission.quarantined {
-            RuntimeMainAdmission::Quarantined
-        } else {
-            RuntimeMainAdmission::Available {
-                writer_slots: admission.writer_slots,
-            }
-        })
-        .ok_or_else(|| UNKNOWN.into())
+        && admission.birth_nonce == target.birth_nonce
+        && admission.incarnation == incarnation
+        && hex64(&admission.startup_parent_nonce)
+        && startup_parent_nonce.is_none_or(|nonce| nonce == admission.startup_parent_nonce))
+    .then_some(if admission.quarantined {
+        RuntimeMainAdmission::Quarantined
+    } else {
+        RuntimeMainAdmission::Available {
+            writer_slots: admission.writer_slots,
+        }
+    })
+    .ok_or_else(|| UNKNOWN.into())
 }
 
 #[cfg(target_os = "android")]

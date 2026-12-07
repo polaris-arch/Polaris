@@ -853,6 +853,13 @@ internal class AndroidTailscaleStoreCustody internal constructor(
 
     @Synchronized fun hasConfirmedCurrentStart(): Boolean = !unknown && !terminal && currentStartRunNonces != null
 
+    @Synchronized fun startupParentNonce(): String? = currentStartRunNonces?.lastOrNull()
+
+    @Synchronized fun startupChildren(): List<Run> {
+        val children = currentStartRunNonces?.dropLast(1) ?: return emptyList()
+        return runs.filter { it.nonce in children }
+    }
+
     private fun wireValue(originalRuns: List<Run>, digest: String, raw: String, group: List<String>?,
                           historyUnknown: Boolean, closed: Boolean): JSONObject = JSONObject()
         .put("contractVersion", "polaris-android-ts-store-custody-v1")

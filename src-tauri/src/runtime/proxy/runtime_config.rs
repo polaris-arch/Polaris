@@ -3602,6 +3602,9 @@ impl ProxyRuntime {
         if !removed.is_empty() && !warm_removal && !startup_removal {
             return Ok(None);
         }
+        let Some(active) = capabilities.active.as_ref() else {
+            return Ok(None);
+        };
         let owner = self.android_main_token.lock().ok().and_then(|custody| {
             let owner = custody.as_ref().filter(|owner| {
                 owner.start_confirmed
@@ -3613,13 +3616,12 @@ impl ProxyRuntime {
             let mut retiring = Vec::with_capacity(removed.len());
             let mut startup = Vec::new();
             for &old in removed {
-                let incarnation = &capabilities.active.as_ref()?.incarnation;
                 if let Some(writer) = history.and_then(|history| {
                     history
                         .writers
                         .iter()
                         .rev()
-                        .find(|writer| writer.matches(incarnation, old))
+                        .find(|writer| writer.matches(&active.incarnation, old))
                 }) {
                     if !warm_removal {
                         return None;
@@ -3642,35 +3644,52 @@ impl ProxyRuntime {
         let Some((birth, target, original, retiring, startup)) = owner else {
             return Ok(None);
         };
-        let original = match original {
-            Some(original) => original,
-            None => match tailscale_store::observe_main(Some(&target)).await {
-                Ok(original) => original,
+        // A strict Reload can replace the startup cohort under the same Android
+        // birth. Its live census is separate from the original stop history.
+        let current = if original.is_none() || !startup.is_empty() {
+            match tailscale_store::observe_main(Some(&target)).await {
+                Ok(current) => Some(current),
                 Err(_) => return Ok(None),
-            },
+            }
+        } else {
+            None
         };
-        if !startup.is_empty()
-            && !original
-                .original()
-                .current_start_runs()
-                .is_some_and(|runs| {
-                    startup.iter().all(|endpoint| {
-                        let Some(state) = endpoint.state_directory.as_deref() else {
-                            return false;
-                        };
-                        let canonical = std::fs::canonicalize(state).ok();
-                        runs.iter().flat_map(|run| &run.scopes).any(|scope| {
-                            scope.tag == endpoint.tag
-                                && (scope.state_directory == state
-                                    || canonical.as_deref()
-                                        == Some(Path::new(&scope.state_directory)))
-                        })
-                    })
+        let startup_parent_nonce = if startup.is_empty() {
+            None
+        } else {
+            let Some((parent, children)) = current
+                .as_ref()
+                .and_then(|current| current.original().current_start_runs())
+                .and_then(<[_]>::split_last)
+            else {
+                return Ok(None);
+            };
+            if !startup.iter().all(|endpoint| {
+                let Some(state) = endpoint.state_directory.as_deref() else {
+                    return false;
+                };
+                let canonical = std::fs::canonicalize(state).ok();
+                children.iter().flat_map(|run| &run.scopes).any(|scope| {
+                    scope.tag == endpoint.tag
+                        && (scope.state_directory == state
+                            || canonical.as_deref() == Some(Path::new(&scope.state_directory)))
                 })
-        {
+            }) {
+                return Ok(None);
+            }
+            Some(parent.run_nonce.as_str())
+        };
+        let Some(original) = original.as_ref().or(current.as_ref()) else {
             return Ok(None);
-        }
-        match tailscale_store::check_runtime_main_admission(&target, &original).await {
+        };
+        match tailscale_store::check_runtime_main_admission(
+            &target,
+            original,
+            &active.incarnation,
+            startup_parent_nonce,
+        )
+        .await
+        {
             Ok(RuntimeMainAdmission::Quarantined) => return Err(ANDROID_TAILSCALE_QUARANTINED),
             Ok(RuntimeMainAdmission::Available { writer_slots })
                 if writer_slots < endpoints.len() =>
@@ -3688,7 +3707,7 @@ impl ProxyRuntime {
             birth,
             token,
             target,
-            original,
+            original: original.clone(),
             endpoints: endpoints
                 .iter()
                 .map(|endpoint| (*endpoint).clone())
@@ -5976,16 +5995,22 @@ impl ProxyRuntime {
                     }
                     let rebuild = if admission.core_writer_limit(&operation.errors) {
                         Some(ANDROID_TAILSCALE_WRITER_LIMIT)
-                    } else if tailscale_store::check_runtime_main_admission(
-                        &admission.target,
-                        &admission.original,
-                    )
-                    .await
-                        == Ok(tailscale_store::RuntimeMainAdmission::Quarantined)
-                    {
-                        Some(ANDROID_TAILSCALE_QUARANTINED)
                     } else {
-                        None
+                        match operation.before.as_ref() {
+                            Some(before)
+                                if tailscale_store::check_runtime_main_admission(
+                                    &admission.target,
+                                    &admission.original,
+                                    &before.incarnation,
+                                    None,
+                                )
+                                .await
+                                    == Ok(tailscale_store::RuntimeMainAdmission::Quarantined) =>
+                            {
+                                Some(ANDROID_TAILSCALE_QUARANTINED)
+                            }
+                            _ => None,
+                        }
                     };
                     if let Some(code) = rebuild {
                         if pending.saved_revision.is_some() {
