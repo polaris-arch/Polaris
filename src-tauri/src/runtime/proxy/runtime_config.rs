@@ -2141,6 +2141,8 @@ struct PendingOperation {
     tailscale_claim: Option<TailscaleRuntimeClaim>,
     system_tailscale_edit: Option<SystemTailscaleEdit>,
     tailscale_replay: Option<u64>,
+    /// Selector-first exit from mesh-direct; restored if Core proves the old graph unapplied.
+    left_mesh_direct: Option<polaris_config_engine::builder::hotswitch::HotSwitchPlan>,
 }
 
 #[cfg(target_os = "android")]
@@ -5161,6 +5163,7 @@ impl ProxyRuntime {
         // route switches to direct selector-first, before the candidate publishes.
         let dormant_mesh_modes = baseline.dormant_mesh_modes();
         let direct = is_direct_selection(typed.effective_selected_server_id());
+        let mut left_mesh_direct = None;
         if (direct || dormant_mesh_modes && has_compiled_modes(&generated))
             && generated
                 .dns
@@ -5256,7 +5259,7 @@ impl ProxyRuntime {
                         intent,
                     )
                 };
-                let left = if dormant_mesh_modes {
+                left_mesh_direct = if dormant_mesh_modes {
                     if client.set_clash_mode(mode).await.is_err() {
                         return decline(RuntimeApplyResult::status("unconfirmed"));
                     }
@@ -5272,7 +5275,7 @@ impl ProxyRuntime {
                     }
                 };
                 // The selector write and the mode write each advance the control revision.
-                let writes = if left.is_some() { 2 } else { 1 };
+                let writes = if left_mesh_direct.is_some() { 2 } else { 1 };
                 let verified = match paired_runtime_capabilities(&client, &baseline.pairing).await {
                     Ok(latest)
                         if !identity_equal(
@@ -5294,7 +5297,7 @@ impl ProxyRuntime {
                 capabilities = match verified {
                     Ok(latest) => latest,
                     Err(result) => {
-                        if let Some(plan) = &left {
+                        if let Some(plan) = &left_mesh_direct {
                             if !self.restore_mesh_direct(plan, generation).await {
                                 return decline(unrestored());
                             }
@@ -5748,6 +5751,7 @@ impl ProxyRuntime {
             tailscale_claim,
             system_tailscale_edit,
             tailscale_replay: None,
+            left_mesh_direct,
             generation,
             intent,
             candidate,
@@ -6932,6 +6936,18 @@ impl ProxyRuntime {
                     || !self.release_unapplied_runtime_pending(pending)
                 {
                     return RuntimeApplyResult::status("unconfirmed");
+                }
+                if let Some(plan) = &pending.left_mesh_direct {
+                    if !self.restore_mesh_direct(plan, pending.generation).await {
+                        return self.restart_choice_at_revision(
+                            &pending.candidate,
+                            "structuralChange",
+                            vec!["runtime.clash_mode".into()],
+                            pending.generation,
+                            pending.intent,
+                            pending.saved_revision,
+                        );
+                    }
                 }
                 #[cfg(any(target_os = "android", target_os = "ios"))]
                 self.schedule_mobile_tailnet_routes(pending.generation);

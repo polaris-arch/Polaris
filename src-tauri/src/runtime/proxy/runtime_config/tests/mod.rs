@@ -2163,6 +2163,7 @@ pub(super) fn ts_pending_raw_fixture(rt: &Arc<ProxyRuntime>, raw: Value) -> Pend
         tailscale_claim: None,
         system_tailscale_edit: None,
         tailscale_replay: None,
+        left_mesh_direct: None,
     }
 }
 
@@ -2575,6 +2576,70 @@ async fn ts_apply_unknown_stays_paused_only_proven_unapplied_resumes() {
         assert!(!rt.activate_tailnet_context(original.generation, original.tailnet_bindings));
     }
     assert_eq!(rt.tailnet_context().unwrap().token, old.token);
+}
+
+// #14: an unapplied receipt proves the old graph, so the selector-first exit from
+// mesh-direct is rolled back; an unproven rollback falls through to a rebuild.
+#[tokio::test]
+async fn unapplied_receipt_restores_left_mesh_direct_or_requires_rebuild() {
+    use crate::runtime::management_api::GroupSelection;
+    use polaris_config_engine::builder::hotswitch::{HotSwitchPlan, HotSwitchPut};
+    use polaris_config_engine::user_config::dns_constants::{DIRECT_TAG, PROXY_SELECTOR_TAG};
+    for restorable in [true, false] {
+        let (rt, _dir, _calls) = crate::runtime::proxy::tests::test_runtime_recording();
+        let mut pending = ts_pending_raw_fixture(&rt, runnable_config_fixture());
+        *rt.current_config.write().unwrap() = Some(pending.desired.clone());
+        pending.left_mesh_direct = Some(HotSwitchPlan {
+            puts: vec![HotSwitchPut {
+                selector_tag: PROXY_SELECTOR_TAG.into(),
+                member_tag: DIRECT_TAG.into(),
+                old_member_tag: Some("TS Mesh".into()),
+            }],
+            ..Default::default()
+        });
+        rt.runtime_config_apply.lock().unwrap().pending = Some(pending.clone());
+        let sink = Arc::new(super::super::hot_switch::TestPutSink::default());
+        *sink.mode.lock().unwrap() = Some(NORMAL.into());
+        sink.mode_noop.store(!restorable, Ordering::SeqCst);
+        sink.follow_puts.store(true, Ordering::SeqCst);
+        *sink.groups.lock().unwrap() = Some(vec![GroupSelection {
+            tag: PROXY_SELECTOR_TAG.into(),
+            selected: DIRECT_TAG.into(),
+        }]);
+        *rt.management_api_stub.lock().unwrap() = Some(Arc::clone(&sink));
+        let receipt = daemon::RuntimeConfigOperation {
+            contract_version: 1,
+            transaction_id: pending.plan.transaction_id.clone(),
+            candidate_digest: pending.plan.candidate_digest.clone(),
+            impact_digest: pending.plan.impact_digest.clone(),
+            before: pending.plan.expected.clone(),
+            active: pending.plan.expected.clone(),
+            control_revision: pending.plan.expected_control_revision,
+            state: daemon::RuntimeOperationState::AbortedUnapplied as i32,
+            ..Default::default()
+        };
+        let result = rt.settle_runtime_operation(&pending, receipt).await;
+        let mode = sink.mode.lock().unwrap().clone();
+        let selected = sink.groups.lock().unwrap().as_ref().unwrap()[0]
+            .selected
+            .clone();
+        if restorable {
+            assert_eq!(result.status, "rejected");
+            assert_eq!(
+                (mode.as_deref(), selected.as_str()),
+                (Some(MESH_DIRECT), "TS Mesh")
+            );
+        } else {
+            // The command layer confirms this choice once and rebuilds.
+            assert_eq!(result.status, "restartRequired");
+            assert!(result.restart_confirmation.is_some());
+            assert_eq!(result.reasons[0].path, "runtime.clash_mode");
+            assert_eq!(
+                (mode.as_deref(), selected.as_str()),
+                (Some(NORMAL), DIRECT_TAG)
+            );
+        }
+    }
 }
 
 // I1: ABORTING_UNAPPLIED keeps the original pending only until Core settles.
