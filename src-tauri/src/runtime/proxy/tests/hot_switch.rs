@@ -5703,6 +5703,44 @@ async fn real_core_registered_resource_replacement_requires_its_hot_receipt() {
         .await
         .ends_with("old-source"));
 
+    let mut unrelated = rt.config.current().unwrap();
+    unrelated["mixedPort"] = serde_json::json!(free_port());
+    rt.config.save_full(&unrelated).unwrap();
+    let unrelated = rt.config.current().unwrap();
+    let path = res_dir.join("previous.json");
+    for (notice, bytes, expected) in [
+        ("missing", None, "new-source"),
+        ("same-path-restored", Some(old.as_slice()), "old-source"),
+        ("corrupt", Some(b"{corrupt".as_slice()), "new-source"),
+        ("contents-restored", Some(old.as_slice()), "old-source"),
+        ("missing-again", None, "new-source"),
+        ("restored-again", Some(old.as_slice()), "old-source"),
+    ] {
+        match bytes {
+            Some(bytes) => std::fs::write(&path, bytes).unwrap(),
+            None => std::fs::remove_file(&path).unwrap(),
+        }
+        tokio::time::timeout(Duration::from_secs(10), async {
+            while !controlled_http_request(mixed, notice)
+                .await
+                .ends_with(expected)
+            {
+                tokio::time::sleep(Duration::from_millis(80)).await;
+            }
+        })
+        .await
+        .unwrap_or_else(|_| panic!("resource observation {notice} did not publish"));
+        assert_eq!(rt.status().pid, started.pid, "{notice}");
+        assert_eq!(rt.core_generation(), generation, "{notice}");
+        assert_eq!(rt.config.current().unwrap(), unrelated, "{notice}");
+        assert_eq!(
+            rt.current_config_snapshot().as_ref(),
+            Some(&before),
+            "{notice}"
+        );
+    }
+    rt.config.save_full(&before).unwrap();
+
     std::fs::write(res_dir.join("next.json"), new).unwrap();
     let saved_revision = rt.config.saved_revision();
     let (_, edit) = rt

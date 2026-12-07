@@ -2985,6 +2985,7 @@ impl ProxyRuntime {
         // `log_pipe_handoff` 区分直起（有 stderr 管道，需交接 + 丢首帧历史）与 helper 起（无管道，收历史）。
         self.spawn_core_log_relay(my_gen, api_port, log_pipe_handoff.clone());
         self.spawn_native_auto_relay(my_gen, api_port);
+        self.spawn_rule_resource_observer(my_gen);
         // C3：核就绪 → 挂自动换节点心跳（同世代范式）。**无条件挂**，开关在循环内每 tick 读 `autoSwitchNode`
         // 动态判（对齐 上游 运行期 enable/disable）。与崩溃监测解耦：崩溃原地重启同节点，本腿只对「核活着
         // 但代理链不通」换节点。世代守卫退场同 relay。

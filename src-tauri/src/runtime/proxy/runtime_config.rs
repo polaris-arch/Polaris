@@ -1,7 +1,7 @@
 //! Additive, capability-negotiated configuration transactions. A failed transaction
 //! never authorizes a core restart. Startup facts are retained, not reallocated.
 use std::collections::{BTreeMap, BTreeSet, HashSet};
-use std::path::{Component, Path};
+use std::path::{Component, Path, PathBuf};
 use std::sync::{atomic::Ordering, Arc};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
@@ -32,6 +32,7 @@ use polaris_config_engine::builder::route::{
 use polaris_config_engine::builder::GenerateConfigDeps;
 use polaris_config_engine::singbox::{Endpoint as SingBoxEndpoint, SingBoxConfig};
 use polaris_config_engine::user_config::auto_select::referenced_targets;
+use polaris_config_engine::user_config::builtin_geo_rulesets::resolve_builtin_rule_set_ref_meta;
 use polaris_config_engine::user_config::dns_constants::{
     is_block_selection, is_direct_selection, is_sentinel_selection,
 };
@@ -39,7 +40,7 @@ use polaris_config_engine::user_config::normalize::normalize_token;
 use polaris_config_engine::user_config::proxy_mode::ProxyMode;
 use polaris_config_engine::user_config::rule::RuleAction;
 use polaris_config_engine::user_config::system_proxy_bypass::DEFAULT_BYPASS_LAN;
-use polaris_config_engine::user_config::{default_region_routing, UserConfig};
+use polaris_config_engine::user_config::{default_region_routing, rule_conditions, UserConfig};
 use polaris_helper_proto::Platform;
 use polaris_singbox_grpc::{
     daemon, Endpoint, ExitIpProbeError, RuntimeConfigError, SingBoxApiClient,
@@ -62,6 +63,7 @@ const NATIVE_RETIREMENT_OBSERVATION_LIMIT: usize = 256;
 
 const HOT_EDIT_WRITER_RETRY_LIMIT: Duration = Duration::from_millis(150);
 const HOT_EDIT_WRITER_RETRY_INTERVAL: Duration = Duration::from_millis(10);
+const RULE_RESOURCE_OBSERVATION_INTERVAL: Duration = Duration::from_secs(2);
 const EXIT_IP_PROBE_VERSION: u32 = 1;
 
 #[derive(PartialEq, Eq)]
@@ -992,10 +994,43 @@ pub(super) struct RuntimeConfigBaseline {
     physical_route_config: UserConfig,
     protected_physical_root: Option<Arc<ProtectedPhysicalRoot>>,
     deps: GenerateConfigDeps,
+    rule_resource_paths: Arc<BTreeSet<PathBuf>>,
     pub(super) generated: SingBoxConfig,
     android_mesh_id: Option<String>,
     /// 起核前（TUN 建立前）经物理网卡探得 Bootstrap DoH 端点被 RST/拒绝/超时。只报不通，未知按 false。
     pub(super) doh_blocked: bool,
+}
+
+fn rule_resource_paths(config: &UserConfig, deps: &GenerateConfigDeps) -> Arc<BTreeSet<PathBuf>> {
+    let legacy_resolution = config.config_schema_version.unwrap_or(0) < 4;
+    let traffic = config.effective_traffic_rules().iter().filter(|rule| {
+        config.proxy_mode == ProxyMode::Smart && rule.route_action().is_some()
+            || (legacy_resolution
+                && rule.effects.as_ref().is_some_and(|effects| {
+                    effects.route.as_ref().is_some_and(|route| {
+                        route.enabled && route.destination_resolution.is_some()
+                    })
+                }))
+    });
+    let dns = config
+        .effective_dns_rules()
+        .iter()
+        .filter(|rule| rule.dns_effect().is_some());
+    let mut paths = BTreeSet::new();
+    for condition in traffic
+        .chain(dns)
+        .filter(|rule| rule.enabled)
+        .flat_map(rule_conditions)
+    {
+        for id in condition.resource_ids() {
+            if let Some((_, file)) = resolve_builtin_rule_set_ref_meta(id) {
+                paths.insert(Path::new(&deps.runtime_rules_dir).join(file));
+            } else if let Some(resource) = config.rule_resources.iter().find(|item| item.id == id) {
+                paths.insert(Path::new(&deps.rule_resources_path).join(&resource.file_name));
+            }
+        }
+    }
+    Arc::new(paths)
 }
 
 impl RuntimeConfigBaseline {
@@ -2680,6 +2715,7 @@ impl ProxyRuntime {
         pairing: RuntimePairing,
     ) {
         let accepted_host_deps = deps.clone();
+        let rule_resource_paths = rule_resource_paths(&physical_route_config, &deps);
         let android_mesh_id = if deps.platform == "android"
             && generated
                 .experimental
@@ -2716,6 +2752,7 @@ impl ProxyRuntime {
                 physical_route_config,
                 protected_physical_root: None,
                 deps,
+                rule_resource_paths,
                 generated,
                 android_mesh_id,
                 doh_blocked: false,
@@ -2735,6 +2772,148 @@ impl ProxyRuntime {
             state.host.carry_dns_cleanup_from(&mut previous_host);
             state.host.seed(generation, accepted_host_deps);
         }
+    }
+
+    fn watched_rule_resource_paths(&self, generation: u64) -> Option<Arc<BTreeSet<PathBuf>>> {
+        self.runtime_config_baseline
+            .read()
+            .ok()?
+            .as_ref()
+            .filter(|baseline| baseline.generation == generation)
+            .map(|baseline| baseline.rule_resource_paths.clone())
+    }
+
+    pub(super) fn spawn_rule_resource_observer(self: &Arc<Self>, generation: u64) {
+        let Some(paths) = self.watched_rule_resource_paths(generation) else {
+            return;
+        };
+        let observe = |paths: &BTreeSet<PathBuf>| {
+            paths
+                .iter()
+                .map(|path| {
+                    let stamp = path
+                        .metadata()
+                        .ok()
+                        .filter(std::fs::Metadata::is_file)
+                        .map(|metadata| (metadata.len(), metadata.modified().ok()));
+                    (path.clone(), stamp)
+                })
+                .collect::<BTreeMap<_, _>>()
+        };
+        let mut accepted = observe(&paths);
+        let mut initial_loss = accepted.values().any(Option::is_none);
+        let mut unsettled = None::<(String, _)>;
+        let owner = Arc::downgrade(self);
+        tokio::spawn(async move {
+            loop {
+                tokio::time::sleep(RULE_RESOURCE_OBSERVATION_INTERVAL).await;
+                let Some(runtime) = owner.upgrade() else {
+                    break;
+                };
+                let Some(paths) = runtime.watched_rule_resource_paths(generation) else {
+                    break;
+                };
+                if let Some((transaction, submitted)) = unsettled.take() {
+                    let receipt = runtime.runtime_apply_status(transaction.clone()).await;
+                    if receipt.runtime_generation == Some(generation)
+                        && receipt.configuration_durable == Some(true)
+                    {
+                        accepted = submitted;
+                        initial_loss = false;
+                    } else if matches!(receipt.status, "unconfirmed" | "hotDurabilityPending") {
+                        unsettled = Some((transaction, submitted));
+                        continue;
+                    }
+                }
+                let observed = observe(&paths);
+                // A registration change already has its own transaction. Only
+                // look for file changes to resources in the accepted projection.
+                if !initial_loss
+                    && !observed.iter().any(|(path, stamp)| {
+                        accepted.get(path).is_some_and(|previous| previous != stamp)
+                    })
+                {
+                    accepted = observed;
+                    continue;
+                }
+                let Ok(_serial) = runtime.switch_serial.try_lock() else {
+                    continue;
+                };
+                if !runtime
+                    .watched_rule_resource_paths(generation)
+                    .is_some_and(|latest| Arc::ptr_eq(&latest, &paths))
+                {
+                    continue;
+                }
+                let Some(receipt) = runtime.reconcile_rule_resource_files(generation).await else {
+                    continue;
+                };
+                if receipt.runtime_generation == Some(generation)
+                    && receipt.configuration_durable == Some(true)
+                {
+                    accepted = observed;
+                    initial_loss = false;
+                } else if matches!(receipt.status, "unconfirmed" | "hotDurabilityPending") {
+                    unsettled = receipt.transaction_id.map(|id| (id, observed));
+                }
+            }
+        });
+    }
+
+    async fn reconcile_rule_resource_files(
+        self: &Arc<Self>,
+        generation: u64,
+    ) -> Option<RuntimeApplyResult> {
+        if self.gate.try_idle_generation() != Some(generation)
+            || !self.core_running()
+            || self.selector_reconcile.is_required()
+            || self.has_uncommitted_rule_content()
+            || !self
+                .pending_force_restart
+                .read()
+                .is_ok_and(|choice| choice.is_none())
+            || !self.runtime_config_apply.lock().is_ok_and(|state| {
+                state.pending.is_none()
+                    && state.impact.is_none()
+                    && state.restart.is_none()
+                    && state.automatic_edit.is_none()
+                    && !state.host.has_pending()
+            })
+        {
+            return None;
+        }
+        let (Some(running), Ok(desired)) = (self.current_config_snapshot(), self.config.current())
+        else {
+            return None;
+        };
+        // Rebuild only the accepted policy. An unrelated saved edit and its
+        // confirmation never gain authority from a file appearing on disk.
+        let Ok((client, pending)) =
+            Box::pin(self.prepare_runtime_candidate(running, Some(&desired), None, false, false))
+                .await
+        else {
+            return None;
+        };
+        if pending.generation != generation
+            || pending.plan.impacts.iter().any(|impact| {
+                !matches!(
+                    impact.effective_path.as_str(),
+                    "route" | "route.rule_set" | "dns"
+                )
+            })
+            || pending
+                .host_plan
+                .as_ref()
+                .is_some_and(|plan| !plan.effects.is_empty())
+        {
+            return None;
+        }
+        // Replan on our next observation so each candidate goes through the
+        // same route/DNS and host-impact checks before the existing writer.
+        Some(
+            Box::pin(self.execute_prepared_runtime_candidate(client, pending, None, false, 0))
+                .await,
+        )
     }
 
     #[cfg(target_os = "android")]
@@ -5919,6 +6098,7 @@ impl ProxyRuntime {
                 physical_route_config: pending.physical_route_config.clone(),
                 protected_physical_root,
                 deps: pending.deps.clone(),
+                rule_resource_paths: rule_resource_paths(&pending.typed, &pending.deps),
                 generated: pending.generated.clone(),
                 android_mesh_id: previous.android_mesh_id.clone(),
                 doh_blocked: previous.doh_blocked,
