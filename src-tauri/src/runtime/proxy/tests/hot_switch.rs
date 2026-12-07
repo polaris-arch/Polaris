@@ -5649,12 +5649,33 @@ async fn real_core_staged_save_hot_applies_safe_graph_in_the_same_generation() {
 #[ignore = "requires the paired real Core, uses only loopback traffic"]
 async fn real_core_registered_resource_replacement_requires_its_hot_receipt() {
     let _real_core_guard = lock_real_core_tests().await;
-    let (rt, _dir, _core, _cleanup) = real_core_runtime();
+    let (rt, _dir, core, _cleanup) = real_core_runtime();
     let res_dir = rt.config.dir().join("rule-resource");
     std::fs::create_dir_all(&res_dir).unwrap();
     let old = br#"{"version":3,"rules":[{"ip_cidr":["192.0.2.1/32"]},{"domain":["fixture.rules.invalid"]}]}"#;
     let new = br#"{"version":3,"rules":[{"ip_cidr":["192.0.2.2/32"]},{"domain":["other.fixture.rules.invalid"]}]}"#;
     std::fs::write(res_dir.join("previous.json"), old).unwrap();
+    let builtin = rt.config.dir().join("rules/geosite-cn.srs");
+    let factory = crate::runtime::geo_seed::bundled_rule_set_bytes("geosite-cn.srs").unwrap();
+    let updated_source = res_dir.join("updated-geosite.json");
+    std::fs::write(
+        &updated_source,
+        br#"{"version":3,"rules":[{"domain":["geosite-fixture.invalid"]}]}"#,
+    )
+    .unwrap();
+    std::fs::create_dir_all(builtin.parent().unwrap()).unwrap();
+    let compile = std::process::Command::new(core)
+        .args(["rule-set", "compile", "--output"])
+        .arg(&builtin)
+        .arg(&updated_source)
+        .output()
+        .unwrap();
+    assert!(
+        compile.status.success(),
+        "{}",
+        String::from_utf8_lossy(&compile.stderr)
+    );
+    assert_ne!(std::fs::read(&builtin).unwrap(), factory);
     let mixed = free_port();
     let (port_a, _, serve_a) = controlled_socks_http_listener("old-source".into()).await;
     let (port_b, _, serve_b) = controlled_socks_http_listener("new-source".into()).await;
@@ -5680,6 +5701,14 @@ async fn real_core_registered_resource_replacement_requires_its_hot_receipt() {
         },
         {
             "id": "fixture-fallback", "type": "ipCidr", "values": ["192.0.2.1/32"],
+            "action": "proxy", "enabled": true, "targetServerId": "node-b",
+        },
+        {
+            "id": "builtin-fixture", "type": "geosite", "values": ["cn"],
+            "action": "proxy", "enabled": true, "targetServerId": "node-a",
+        },
+        {
+            "id": "builtin-fallback", "type": "domain", "values": ["geosite-fixture.invalid", "baidu.com"],
             "action": "proxy", "enabled": true, "targetServerId": "node-b",
         },
     ]);
@@ -5729,8 +5758,6 @@ async fn real_core_registered_resource_replacement_requires_its_hot_receipt() {
         .ends_with("old-source"));
     assert_eq!(dns_answer().await, ["192.0.2.21"]);
 
-    let builtin = rt.config.dir().join("rules/geosite-cn.srs");
-    let factory = std::fs::read(&builtin).unwrap();
     let builtin_status = || async {
         rt.management_api()
             .await
@@ -5742,6 +5769,25 @@ async fn real_core_registered_resource_replacement_requires_its_hot_receipt() {
     };
     let original_builtin = builtin_status().await;
     assert!(!original_builtin.active_digest.is_empty());
+    let expect_geosite = |updated: bool| async move {
+        let (fixture, factory) = if updated {
+            ("old-source", "new-source")
+        } else {
+            ("new-source", "old-source")
+        };
+        assert!(
+            controlled_http_request_to(mixed, "geosite-fixture.invalid", "match")
+                .await
+                .ends_with(fixture)
+        );
+        assert!(controlled_http_request_to(mixed, "baidu.com", "factory")
+            .await
+            .ends_with(factory));
+    };
+    expect_geosite(true).await;
+    let mut held = controlled_connect(mixed, "geosite-fixture.invalid").await;
+    let owner = controlled_stream_echo(&mut held, "established").await;
+    assert!(owner.starts_with("old-source/"));
     let runtime = &rt;
     let wait_for_builtin_notice = move |needs_repair: bool| async move {
         tokio::time::timeout(Duration::from_secs(8), async {
@@ -5762,20 +5808,20 @@ async fn real_core_registered_resource_replacement_requires_its_hot_receipt() {
         .as_object_mut()
         .unwrap()
         .remove("geosite-cn");
-    for replacement in [None, Some(&factory[..13])] {
+    for (phase, replacement) in [("missing", None), ("invalid-source", Some(&factory[..13]))] {
+        let before_reset = builtin_status().await.active_digest;
         match replacement {
             Some(bytes) => std::fs::write(&builtin, bytes).unwrap(),
             None => std::fs::remove_file(&builtin).unwrap(),
         }
         wait_for_builtin_notice(true).await;
+        assert_eq!(controlled_stream_echo(&mut held, phase).await, owner);
+        expect_geosite(replacement.is_none()).await;
         assert!(controlled_http_request(mixed, "during-built-in-loss")
             .await
             .ends_with("old-source"));
         assert_eq!(dns_answer().await, ["192.0.2.21"]);
-        assert_eq!(
-            builtin_status().await.active_digest,
-            original_builtin.active_digest
-        );
+        assert_eq!(builtin_status().await.active_digest, before_reset);
         let repaired = crate::commands::rules::reset_builtin_rule_resources(
             &rt.config,
             &rt,
@@ -5786,11 +5832,25 @@ async fn real_core_registered_resource_replacement_requires_its_hot_receipt() {
         .expect("factory reset confirms same-generation active bytes");
         assert_eq!(repaired["runtimeApply"]["status"], "hotApplied");
         assert_eq!(repaired["runtimeApply"]["configurationDurable"], true);
+        assert_eq!(repaired["runtimeApply"]["runtimeGeneration"], generation);
         assert_eq!(repaired["repairedTags"], serde_json::json!(["geosite-cn"]));
         assert_eq!(std::fs::read(&builtin).unwrap(), factory);
+        let after_reset = builtin_status().await.active_digest;
+        if replacement.is_none() {
+            assert_ne!(
+                after_reset, before_reset,
+                "reset must publish the factory graph"
+            );
+        } else {
+            assert_eq!(
+                after_reset, before_reset,
+                "same factory graph must remain active"
+            );
+        }
+        expect_geosite(false).await;
         assert_eq!(
-            builtin_status().await.active_digest,
-            original_builtin.active_digest
+            controlled_stream_echo(&mut held, &format!("{phase}-repaired")).await,
+            owner
         );
         assert_eq!(rt.config.current().unwrap(), repaired_config);
         assert_eq!(
@@ -5801,6 +5861,8 @@ async fn real_core_registered_resource_replacement_requires_its_hot_receipt() {
         assert_eq!(rt.status().pid, started.pid);
         assert_eq!(rt.core_generation(), generation);
     }
+    drop(held);
+    let factory_digest = builtin_status().await.active_digest;
 
     std::fs::remove_file(&builtin).unwrap();
     wait_for_builtin_notice(true).await;
@@ -5811,10 +5873,7 @@ async fn real_core_registered_resource_replacement_requires_its_hot_receipt() {
     drop(serial);
     wait_for_builtin_notice(false).await;
     assert_eq!(rt.config.current().unwrap(), repaired_config);
-    assert_eq!(
-        builtin_status().await.active_digest,
-        original_builtin.active_digest
-    );
+    assert_eq!(builtin_status().await.active_digest, factory_digest);
 
     std::fs::remove_file(&builtin).unwrap();
     wait_for_builtin_notice(true).await;
@@ -5824,6 +5883,11 @@ async fn real_core_registered_resource_replacement_requires_its_hot_receipt() {
             candidate["regionRouting"] = serde_json::json!({
                 "region": "cn", "enabled": false, "reverse": false
             });
+            for key in ["trafficRules", "policyRules", "customRules"] {
+                candidate[key].as_array_mut().unwrap().retain(|rule| {
+                    rule["id"] != "builtin-fixture" && rule["id"] != "builtin-fallback"
+                });
+            }
             ConfigDecision::Write(())
         })
         .unwrap();
@@ -6106,7 +6170,7 @@ async fn real_core_auto_failover_attests_without_applying_saved_debt() {
 }
 
 // Same loopback-only SOCKS5/no-auth HTTP response protocol as runtime/http tests.
-// No target connection is made: the RFC5737 destination is consumed locally.
+// The loopback listener consumes both IP and domain destinations locally.
 async fn controlled_socks_http_listener(
     body: String,
 ) -> (
@@ -6114,59 +6178,97 @@ async fn controlled_socks_http_listener(
     Arc<std::sync::atomic::AtomicUsize>,
     impl std::future::Future<Output = ()> + Send + 'static,
 ) {
-    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let port = listener.local_addr().unwrap().port();
     let hits = Arc::new(std::sync::atomic::AtomicUsize::new(0));
     let observed = hits.clone();
     let server = async move {
-        while let Ok((mut socket, _)) = listener.accept().await {
-            let exchange = async {
-                let invalid = || std::io::Error::other("controlled SOCKS fixture mismatch");
-                let mut greeting = [0; 2];
-                socket.read_exact(&mut greeting).await?;
-                if greeting[0] != 5 {
-                    return Err(invalid());
-                }
-                let mut methods = vec![0; usize::from(greeting[1])];
-                socket.read_exact(&mut methods).await?;
-                if !methods.contains(&0) {
-                    return Err(invalid());
-                }
-                socket.write_all(&[5, 0]).await?;
-                let mut connect = [0; 10];
-                socket.read_exact(&mut connect).await?;
-                if connect != [5, 1, 0, 1, 192, 0, 2, 1, 0, 80] {
-                    return Err(invalid());
-                }
-                socket.write_all(&[5, 0, 0, 1, 0, 0, 0, 0, 0, 0]).await?;
-                let mut request = Vec::new();
-                while !request.ends_with(b"\r\n\r\n") {
-                    if request.len() >= 8192 {
+        let mut connections = tokio::task::JoinSet::new();
+        let mut next_id = 0;
+        loop {
+            let mut socket = tokio::select! {
+                accepted = listener.accept() => match accepted {
+                    Ok((socket, _)) => socket,
+                    Err(_) => break,
+                },
+                _ = connections.join_next(), if !connections.is_empty() => continue,
+            };
+            next_id += 1;
+            let id = next_id;
+            let body = body.clone();
+            let observed = observed.clone();
+            connections.spawn(async move {
+                let exchange = async {
+                    let invalid = || std::io::Error::other("controlled SOCKS fixture mismatch");
+                    let mut greeting = [0; 2];
+                    socket.read_exact(&mut greeting).await?;
+                    if greeting[0] != 5 {
                         return Err(invalid());
                     }
-                    request.push(socket.read_u8().await?);
-                }
-                observed.fetch_add(1, Ordering::SeqCst);
-                let response = format!(
-                    "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
-                    body.len(),
-                    body
-                );
-                socket.write_all(response.as_bytes()).await?;
-                socket.flush().await
-            };
-            let _ = tokio::time::timeout(Duration::from_secs(3), exchange).await;
+                    let mut methods = vec![0; usize::from(greeting[1])];
+                    socket.read_exact(&mut methods).await?;
+                    if !methods.contains(&0) {
+                        return Err(invalid());
+                    }
+                    socket.write_all(&[5, 0]).await?;
+                    let mut connect = [0; 4];
+                    socket.read_exact(&mut connect).await?;
+                    if connect[..3] != [5, 1, 0] {
+                        return Err(invalid());
+                    }
+                    let address_len = match connect[3] {
+                        1 => 4,
+                        3 => usize::from(socket.read_u8().await?),
+                        _ => return Err(invalid()),
+                    };
+                    let mut address = vec![0; address_len];
+                    socket.read_exact(&mut address).await?;
+                    if socket.read_u16().await? != 80 {
+                        return Err(invalid());
+                    }
+                    socket.write_all(&[5, 0, 0, 1, 0, 0, 0, 0, 0, 0]).await?;
+                    let mut socket = BufReader::new(socket);
+                    let mut request = String::new();
+                    socket.read_line(&mut request).await?;
+                    observed.fetch_add(1, Ordering::SeqCst);
+                    if request.starts_with("stream:") {
+                        loop {
+                            let response = format!("{body}/{id}/{request}");
+                            socket.get_mut().write_all(response.as_bytes()).await?;
+                            request.clear();
+                            if socket.read_line(&mut request).await? == 0 {
+                                return Ok(());
+                            }
+                            if !request.starts_with("stream:") {
+                                return Err(invalid());
+                            }
+                        }
+                    }
+                    controlled_read_headers(&mut socket).await?;
+                    let response = format!(
+                        "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                        body.len(),
+                        body
+                    );
+                    socket.get_mut().write_all(response.as_bytes()).await
+                };
+                let _ = tokio::time::timeout(Duration::from_secs(60), exchange).await;
+            });
         }
     };
     (port, hits, server)
 }
 
 async fn controlled_http_request(mixed: u16, nonce: &str) -> String {
+    controlled_http_request_to(mixed, "192.0.2.1", nonce).await
+}
+
+async fn controlled_http_request_to(mixed: u16, host: &str, nonce: &str) -> String {
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
     tokio::time::timeout(Duration::from_secs(5), async {
         let mut socket = tokio::net::TcpStream::connect(("127.0.0.1", mixed)).await.unwrap();
-        socket.write_all(format!("GET http://192.0.2.1/{nonce} HTTP/1.1\r\nHost: 192.0.2.1\r\nConnection: close\r\n\r\n").as_bytes()).await.unwrap();
+        socket.write_all(format!("GET http://{host}/{nonce} HTTP/1.1\r\nHost: {host}\r\nConnection: close\r\n\r\n").as_bytes()).await.unwrap();
         let mut response = Vec::new();
         socket.take(16385).read_to_end(&mut response).await.unwrap();
         assert!(response.len() <= 16384);
@@ -6174,6 +6276,65 @@ async fn controlled_http_request(mixed: u16, nonce: &str) -> String {
         assert!(response.starts_with("HTTP/1.1 200 OK\r\n"));
         response
     }).await.expect("one controlled HTTP exchange must complete without replay")
+}
+
+async fn controlled_read_headers(
+    socket: &mut (impl tokio::io::AsyncBufRead + Unpin),
+) -> std::io::Result<()> {
+    use tokio::io::AsyncBufReadExt;
+    let mut line = String::new();
+    let mut remaining = 8192;
+    loop {
+        line.clear();
+        let size = socket.read_line(&mut line).await?;
+        if size == 0 || size > remaining {
+            return Err(std::io::Error::other("controlled HTTP headers incomplete"));
+        }
+        if line == "\r\n" {
+            return Ok(());
+        }
+        remaining -= size;
+    }
+}
+
+async fn controlled_connect(mixed: u16, host: &str) -> tokio::io::BufReader<tokio::net::TcpStream> {
+    use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+    tokio::time::timeout(Duration::from_secs(5), async {
+        let mut socket = tokio::net::TcpStream::connect(("127.0.0.1", mixed))
+            .await
+            .unwrap();
+        socket
+            .write_all(format!("CONNECT {host}:80 HTTP/1.1\r\nHost: {host}:80\r\n\r\n").as_bytes())
+            .await
+            .unwrap();
+        let mut socket = BufReader::new(socket);
+        let mut status = String::new();
+        socket.read_line(&mut status).await.unwrap();
+        assert!(status.starts_with("HTTP/1.1 200 "), "{status:?}");
+        controlled_read_headers(&mut socket).await.unwrap();
+        socket
+    })
+    .await
+    .expect("the controlled CONNECT must establish")
+}
+
+async fn controlled_stream_echo(
+    socket: &mut tokio::io::BufReader<tokio::net::TcpStream>,
+    phase: &str,
+) -> String {
+    use tokio::io::{AsyncBufReadExt, AsyncWriteExt};
+    let marker = format!("stream:{phase}\n");
+    tokio::time::timeout(Duration::from_secs(5), async {
+        socket.get_mut().write_all(marker.as_bytes()).await.unwrap();
+        let mut response = String::new();
+        socket.read_line(&mut response).await.unwrap();
+        response
+            .strip_suffix(&format!("/{marker}"))
+            .unwrap_or_else(|| panic!("CONNECT echo at {phase}: {response:?}"))
+            .to_owned()
+    })
+    .await
+    .unwrap_or_else(|_| panic!("CONNECT stopped carrying data at {phase}"))
 }
 
 #[tokio::test(flavor = "multi_thread")]
