@@ -1139,21 +1139,6 @@ impl MeshRuntime {
             .release_main_states_if_token(token, gate)
     }
 
-    #[cfg(target_os = "android")]
-    pub(crate) fn bind_android_runtime_main_writer(
-        &self,
-        gate: &tokio::sync::MutexGuard<'_, ()>,
-        token: &crate::runtime::tailscale_login_core::MainBirthToken,
-        endpoint: &serde_json::Value,
-    ) -> Result<(), String> {
-        self.login_registry.bind_android_runtime_main_writer(
-            gate,
-            token,
-            &self.config_dir,
-            endpoint,
-        )
-    }
-
     pub(crate) fn assert_tailscale_main_claims_drained(
         &self,
         gate: &tokio::sync::MutexGuard<'_, ()>,

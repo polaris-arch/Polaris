@@ -380,6 +380,7 @@ impl DirectCoreSlot {
 
     /// Freeze the token from the actual backend custody before Stop takes or
     /// retires that custody. An empty slot provides no authority to release.
+    #[cfg(any(not(any(target_os = "ios", target_os = "android")), test))]
     pub(in crate::runtime::proxy) fn main_token_for_stop(
         &self,
         via_helper: bool,

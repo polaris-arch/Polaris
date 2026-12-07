@@ -1062,7 +1062,7 @@ impl ProxyRuntime {
 
     /// The birth token retained by backend custody; a connected apply
     /// reserves Tailscale nodes under it. Empty slots grant no authority.
-    #[cfg(any(not(target_os = "ios"), test))]
+    #[cfg(any(not(any(target_os = "ios", target_os = "android")), test))]
     pub(super) fn main_token_for_stop(
         &self,
     ) -> Result<Option<crate::runtime::tailscale_login_core::MainBirthToken>, String> {

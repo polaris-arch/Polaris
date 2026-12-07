@@ -493,9 +493,10 @@ impl ProxyRuntime {
         candidate: &SingBoxConfig,
         capabilities: &daemon::RuntimeCapabilities,
         generation: u64,
+        #[cfg(target_os = "android")] android_writer: Option<&AndroidRuntimeWriterAdmission>,
     ) -> Result<Option<TailscaleRuntimeClaim>, TailscaleAdmission> {
         const RESTART: &str = "tailscaleStateScopeRequiresRestart";
-        if !DESKTOP_TAILSCALE_HOT && !cfg!(target_os = "ios") {
+        if !DESKTOP_TAILSCALE_HOT && !cfg!(any(target_os = "ios", target_os = "android")) {
             return Ok(None);
         }
         #[cfg(not(any(windows, target_os = "ios")))]
@@ -519,6 +520,14 @@ impl ProxyRuntime {
         }
         let added: Vec<_> = new_tailscale_state_scopes(accepted, candidate).collect();
         let removed = removed_tailscale_state_scopes(accepted, candidate);
+        #[cfg(target_os = "android")]
+        if !removed.is_empty() {
+            return Err(TailscaleAdmission::Restart(RESTART));
+        }
+        #[cfg(target_os = "android")]
+        let Some(android_writer) = android_writer else {
+            return Ok(None);
+        };
         if added.is_empty() && removed.is_empty() {
             return Ok(None);
         }
@@ -534,7 +543,7 @@ impl ProxyRuntime {
             }
         }
         ids.extend(removed.iter().cloned());
-        #[cfg(not(target_os = "ios"))]
+        #[cfg(not(any(target_os = "ios", target_os = "android")))]
         let Some(token) = self.main_token_for_stop().ok().flatten() else {
             // Without a registered birth nothing can fence an added writer;
             // a removal alone keeps its existing kernel-only handling.
@@ -550,6 +559,19 @@ impl ProxyRuntime {
                 &ids,
             ))));
         };
+        #[cfg(target_os = "android")]
+        let token = android_writer.token.clone();
+        #[cfg(target_os = "android")]
+        if !self
+            .android_main_token
+            .lock()
+            .is_ok_and(|slot| slot.as_ref().is_some_and(|owner| android_writer.owns(owner)))
+            || self.gate.try_idle_generation() != Some(generation)
+        {
+            return Err(TailscaleAdmission::Decline(Box::new(
+                tailscale_claim_unknown(),
+            )));
+        }
         #[cfg(target_os = "ios")]
         let token = self
             .ios_ready_session
@@ -658,7 +680,32 @@ impl ProxyRuntime {
             }
             true
         }
-        #[cfg(not(target_os = "ios"))]
+        #[cfg(target_os = "android")]
+        {
+            let Some(admission) = &pending.android_runtime_writer else {
+                return false;
+            };
+            let Some(_gate) = self.mesh.try_tailscale_state_gate() else {
+                return false;
+            };
+            let Ok(mut slot) = self.android_main_token.lock() else {
+                return false;
+            };
+            let Some(owner) = slot.as_mut().filter(|owner| admission.owns(owner)) else {
+                return false;
+            };
+            let Ok(mut guard) = claim.lock() else {
+                return false;
+            };
+            if self.gate.try_idle_generation() != Some(pending.generation)
+                || self.mesh.arm_tailscale_runtime(&mut guard).is_err()
+            {
+                return false;
+            }
+            owner.birth.main_token = Some(admission.token.clone());
+            true
+        }
+        #[cfg(not(any(target_os = "ios", target_os = "android")))]
         {
             claim
                 .lock()
@@ -1637,10 +1684,28 @@ struct PendingOperation {
 #[derive(Clone)]
 struct AndroidRuntimeWriterAdmission {
     birth: super::android_bridge::AndroidRequestBirth,
+    token: crate::runtime::tailscale_login_core::MainBirthToken,
     target: super::android_bridge::AndroidExactTarget,
     original: super::android_bridge::tailscale_store::AndroidStoreCustody,
     endpoint: polaris_config_engine::singbox::Endpoint,
     staged_source: Option<Arc<super::android_rule_assets::AndroidHotTailnetSource>>,
+}
+
+#[cfg(target_os = "android")]
+impl AndroidRuntimeWriterAdmission {
+    fn owns(&self, owner: &super::AndroidGlobalCustody) -> bool {
+        owner.birth.same(&self.birth)
+            && owner.exact_target.as_ref() == Some(&self.target)
+            && owner.start_confirmed
+            && !owner.stop_only
+            && !owner.historic_unknown
+            && owner.stop_inflight.is_none()
+            && owner
+                .birth
+                .main_token
+                .as_ref()
+                .is_none_or(|token| token.same(&self.token))
+    }
 }
 
 impl PendingOperation {
@@ -3297,8 +3362,13 @@ impl ProxyRuntime {
         tailscale_store::check_runtime_main_admission(&target, &original)
             .await
             .ok()?;
+        let token = birth
+            .main_token
+            .clone()
+            .unwrap_or_else(|| self.mesh.mint_tailscale_main_birth());
         Some(AndroidRuntimeWriterAdmission {
             birth,
+            token,
             target,
             original,
             endpoint: endpoint.clone(),
@@ -3330,33 +3400,17 @@ impl ProxyRuntime {
         }
         // Settlement holds switch_serial and cannot wait on another Tailscale
         // operation that might need lifecycle or selection serialization.
-        let gate = self.mesh.try_tailscale_state_gate().ok_or(unknown)?;
+        let _gate = self.mesh.try_tailscale_state_gate().ok_or(unknown)?;
         let mut slot = self.android_main_token.lock().map_err(|_| unknown)?;
         let owner = slot
             .as_mut()
             .filter(|owner| {
-                owner.birth.same(&admission.birth)
-                    && owner.exact_target.as_ref() == Some(&admission.target)
-                    && owner.start_confirmed
-                    && !owner.stop_only
-                    && !owner.historic_unknown
-                    && owner.stop_inflight.is_none()
+                admission.owns(owner)
+                    && owner.birth.main_token.is_some()
                     && self.gate.try_idle_generation() == Some(pending.generation)
             })
             .ok_or(unknown)?;
-        let token = owner
-            .birth
-            .main_token
-            .clone()
-            .unwrap_or_else(|| self.mesh.mint_tailscale_main_birth());
-        self.mesh
-            .bind_android_runtime_main_writer(
-                &gate,
-                &token,
-                &serde_json::to_value(&admission.endpoint).map_err(|_| unknown)?,
-            )
-            .map_err(|_| unknown)?;
-        owner.birth.main_token = Some(token);
+        self.settle_tailscale_claim(pending, Settle::Committed);
         let history =
             owner
                 .runtime_tailscale
@@ -3798,30 +3852,10 @@ impl ProxyRuntime {
         // An authenticated Core Plan alone cannot update the App registry.
         #[cfg(target_os = "android")]
         let mut android_runtime_writer = None;
-        // Desktop reserves added and removed nodes before Plan; every early
-        // return below drops the unarmed guard and withdraws it (D1).
-        let tailscale_claim = match self.reserve_runtime_tailscale(
-            &baseline.generated,
-            &outcome.config,
-            &capabilities,
-            generation,
-        ) {
-            Ok(claim) => claim,
-            Err(TailscaleAdmission::Restart(code)) => {
-                return decline(restart_choice(
-                    &candidate,
-                    code,
-                    vec!["endpoints.tailscale.state_directory".into()],
-                    generation,
-                    intent,
-                ));
-            }
-            Err(TailscaleAdmission::Decline(result)) => return Err(result),
-        };
+        #[cfg(target_os = "android")]
         {
             let mut new_scopes = new_tailscale_state_scopes(&baseline.generated, &outcome.config);
             if let Some(endpoint) = new_scopes.next() {
-                #[cfg(target_os = "android")]
                 if self.helper.platform() == Platform::Android && new_scopes.next().is_none() {
                     android_runtime_writer = self.prepare_android_runtime_writer(endpoint).await;
                     if let Some(writer) = &mut android_runtime_writer {
@@ -3882,22 +3916,42 @@ impl ProxyRuntime {
                         }
                     }
                 }
-                #[cfg(not(target_os = "android"))]
-                let _ = endpoint;
-                #[cfg(target_os = "android")]
-                let native_admitted = android_runtime_writer.is_some();
-                #[cfg(not(target_os = "android"))]
-                let native_admitted = tailscale_claim.is_some();
-                if !native_admitted {
-                    return decline(restart_choice(
-                        &candidate,
-                        "tailscaleStateScopeRequiresRestart",
-                        vec!["endpoints.tailscale.state_directory".into()],
-                        generation,
-                        intent,
-                    ));
-                }
             }
+        }
+        // All connected writers reserve before Plan. Early returns drop an
+        // unarmed reservation; only the original receipt can settle an Apply.
+        let tailscale_claim = match self.reserve_runtime_tailscale(
+            &baseline.generated,
+            &outcome.config,
+            &capabilities,
+            generation,
+            #[cfg(target_os = "android")]
+            android_runtime_writer.as_ref(),
+        ) {
+            Ok(claim) => claim,
+            Err(TailscaleAdmission::Restart(code)) => {
+                return decline(restart_choice(
+                    &candidate,
+                    code,
+                    vec!["endpoints.tailscale.state_directory".into()],
+                    generation,
+                    intent,
+                ));
+            }
+            Err(TailscaleAdmission::Decline(result)) => return Err(result),
+        };
+        if tailscale_claim.is_none()
+            && new_tailscale_state_scopes(&baseline.generated, &outcome.config)
+                .next()
+                .is_some()
+        {
+            return decline(restart_choice(
+                &candidate,
+                "tailscaleStateScopeRequiresRestart",
+                vec!["endpoints.tailscale.state_directory".into()],
+                generation,
+                intent,
+            ));
         }
         #[cfg(target_os = "android")]
         let outcome = if regenerate { generate()? } else { outcome };
@@ -4728,6 +4782,11 @@ impl ProxyRuntime {
             }
         }
         let apply_started_at = Instant::now();
+        // Arm last: from here only a receipt or a Stop proof may settle it.
+        if !self.arm_tailscale_claim(&pending) {
+            let _ = self.release_unapplied_runtime_pending(&pending);
+            return self.remember_runtime_result(tailscale_claim_unknown());
+        }
         #[cfg(target_os = "android")]
         if let Some(source) = pending
             .android_runtime_writer
@@ -4735,11 +4794,6 @@ impl ProxyRuntime {
             .and_then(|writer| writer.staged_source.as_ref())
         {
             source.submitted();
-        }
-        // Arm last: from here only a receipt or a Stop proof may settle it.
-        if !self.arm_tailscale_claim(&pending) {
-            let _ = self.release_unapplied_runtime_pending(&pending);
-            return self.remember_runtime_result(tailscale_claim_unknown());
         }
         let result = client
             .apply_runtime_config(daemon::ApplyRuntimeConfigRequest {
@@ -5527,6 +5581,7 @@ impl ProxyRuntime {
         }
         // The kernel committed this exact transaction whatever App publication
         // decides next; its removals start retiring now.
+        #[cfg(not(target_os = "android"))]
         self.settle_tailscale_claim(pending, Settle::Committed);
         self.observe_tailscale_retirement(
             pending.tailscale_claim.as_ref(),

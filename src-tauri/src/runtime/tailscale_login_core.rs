@@ -1929,7 +1929,7 @@ impl MainClaim {
             .map_or(true, |claim| claim.entries.is_empty() && !claim.ever_armed)
     }
 
-    #[cfg(any(target_os = "ios", target_os = "android", test))]
+    #[cfg(any(target_os = "ios", target_os = "android"))]
     fn directories(&self) -> impl Iterator<Item = (&String, &PathBuf)> {
         self.entries
             .iter()
@@ -3734,67 +3734,6 @@ impl LoginCoreRegistry {
             registered: true,
             external_possible: false,
         })
-    }
-
-    /// Mirror a confirmed native Android writer in the original main birth's
-    /// login registry. The caller must bind the native writer receipt first.
-    #[cfg(any(target_os = "android", test))]
-    pub(crate) fn bind_android_runtime_main_writer(
-        &self,
-        gate: &tokio::sync::MutexGuard<'_, ()>,
-        token: &MainBirthToken,
-        root: &Path,
-        endpoint: &serde_json::Value,
-    ) -> Result<(), String> {
-        let unknown = || "nativeRetirementUnknown".to_owned();
-        if !self.valid_main_gate(gate)
-            || !Arc::ptr_eq(&token.registry, &self.identity)
-            || endpoint["type"].as_str() != Some("tailscale")
-            || endpoint["tag"].as_str().is_none_or(str::is_empty)
-        {
-            return Err(unknown());
-        }
-        let state = Path::new(endpoint["state_directory"].as_str().ok_or_else(unknown)?);
-        let id = state
-            .file_name()
-            .and_then(|name| name.to_str())
-            .filter(|id| !id.is_empty())
-            .ok_or_else(unknown)?;
-        if state != root.join("tailscale").join(id) || self.shared.contains(id) {
-            return Err(unknown());
-        }
-        self.attempts.block_drafts(|candidate, _| candidate == id);
-        let directory = canonical_tailscale_claim_directory(state)?;
-        let identity = main_endpoint_request_identity(endpoint);
-        let mut main = self.shared.main.lock().map_err(|_| unknown())?;
-        if let Some(claim) = main.as_ref() {
-            if !claim.token.same(token) {
-                return Err(unknown());
-            }
-            if let Some(owned) = claim.entries.get(id) {
-                return (owned.directory == directory && owned.identity == identity)
-                    .then_some(())
-                    .ok_or_else(unknown);
-            }
-            if claim
-                .directories()
-                .any(|(_, old)| old.starts_with(&directory) || directory.starts_with(old))
-            {
-                return Err(unknown());
-            }
-        }
-        main.get_or_insert_with(|| MainClaim::new(token.clone()))
-            .entries
-            .insert(
-                id.into(),
-                ClaimEntry {
-                    directory,
-                    identity,
-                    source: ClaimSource::Runtime,
-                    state: ClaimState::Committed,
-                },
-            );
-        Ok(())
     }
 
     /// Bind reservation paths to the actual original constructor census after

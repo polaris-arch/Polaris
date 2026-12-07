@@ -107,14 +107,25 @@ async fn main_birth_token_only_retires_its_own_complete_claim() {
     let old = claim_main_for_test(&reg, &first, &root, &gate).await;
     assert!(reg.main_owns("ts1", true));
     let other_birth = reg.mint_main_birth();
-    assert!(reg
-        .bind_android_runtime_main_writer(&gate, &other_birth, &root, &second["endpoints"][0])
-        .is_err());
+    let reserve = |birth, endpoint: &serde_json::Value| {
+        reg.reserve_runtime(
+            &gate,
+            birth,
+            TxnKey {
+                transaction_id: "native-add".into(),
+                generation: 1,
+            },
+            &root,
+            std::slice::from_ref(endpoint),
+            &[],
+        )
+    };
+    assert!(reserve(&other_birth, &second["endpoints"][0]).is_err());
     assert!(!reg.main_owns("ts2", true));
-    for _ in 0..2 {
-        reg.bind_android_runtime_main_writer(&gate, &old, &root, &second["endpoints"][0])
-            .unwrap();
-    }
+    let mut added = reserve(&old, &second["endpoints"][0]).unwrap();
+    assert_eq!(reg.main_entry_state("ts2"), Some(ClaimStateKind::Reserved));
+    added.arm(&reg).unwrap();
+    assert!(reg.settle_runtime(&old, added.txn(), Settle::Committed));
     assert!(reg.main_owns("ts2", true));
     assert!(
         reg.reserve_main_states(&second, &root, &gate, reg.mint_main_birth())
@@ -128,8 +139,9 @@ async fn main_birth_token_only_retires_its_own_complete_claim() {
     assert!(!reg.main_owns("ts1", true));
     assert!(reg.main_owns("ts2", true));
     assert!(reg.release_main_states_if_token(&new, &gate).unwrap());
-    reg.bind_android_runtime_main_writer(&gate, &other_birth, &root, &first["endpoints"][0])
-        .unwrap();
+    let mut added = reserve(&other_birth, &first["endpoints"][0]).unwrap();
+    added.arm(&reg).unwrap();
+    assert!(reg.settle_runtime(&other_birth, added.txn(), Settle::Committed));
     assert!(!reg.release_main_states_if_token(&new, &gate).unwrap());
     assert!(reg.main_owns("ts1", true));
     assert!(reg
