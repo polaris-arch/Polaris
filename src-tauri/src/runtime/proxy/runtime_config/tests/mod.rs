@@ -1967,6 +1967,121 @@ fn desktop_system_tailscale_edit_tracks_the_emitted_owner() {
     assert!(system_tailscale_edit(&system, &system).is_none());
 }
 
+#[tokio::test]
+async fn retained_rule_rejection_does_not_hide_the_next_damaged_source() {
+    let (runtime, _dir, _calls) = crate::runtime::proxy::tests::test_runtime_recording();
+    let mut raw = runnable_config_fixture();
+    raw["proxyMode"] = json!("smart");
+    let valid = br#"{"version":3,"rules":[{"domain":["local.example"]}]}"#;
+    let invalid = br#"{"version":3,"rules":[{"domain":true}]}"#;
+    let resources = runtime.config.dir().join("rule-resource");
+    std::fs::create_dir_all(&resources).unwrap();
+    for id in ["a", "b"] {
+        std::fs::write(resources.join(format!("{id}.json")), valid).unwrap();
+    }
+    raw["ruleResources"] = json!([{
+        "id":"a", "name":"A", "category":"custom", "sourceUrl":"https://source.invalid/a.json",
+        "fileName":"a.json", "format":"source", "size":valid.len(), "downloadedAt":"before"
+    }, {
+        "id":"b", "name":"B", "category":"custom", "sourceUrl":"https://source.invalid/b.json",
+        "fileName":"b.json", "format":"source", "size":valid.len(), "downloadedAt":"before"
+    }]);
+    raw["trafficRules"] = json!([
+        {"id":"route-a","type":"ruleSet","values":["res:a"],"action":"direct","enabled":true},
+        {"id":"route-b","type":"ruleSet","values":["res:b"],"action":"direct","enabled":true}
+    ]);
+    raw["policyRules"] = raw["trafficRules"].clone();
+    raw["customRules"] = raw["trafficRules"].clone();
+    raw["dnsRules"] = json!([
+        {"id":"dns-a","type":"ruleSet","values":["res:a"],"action":"direct","enabled":true,
+         "effects":{"dns":{"action":{"type":"predefined","answer":["local.example. 0 IN A 192.0.2.10"]}}}},
+        {"id":"dns-b","type":"ruleSet","values":["res:b"],"action":"direct","enabled":true,
+         "effects":{"dns":{"action":{"type":"predefined","answer":["local.example. 0 IN A 192.0.2.20"]}}}}
+    ]);
+    let baseline = ts_pending_raw_fixture(&runtime, raw);
+    let config = &baseline.typed;
+    let deps = &baseline.deps;
+    let watch = rule_resource_paths(config, deps);
+    let source_index = |graph: &SingBoxConfig, id: &str| {
+        let tag = format!("local-rs-{id}");
+        graph
+            .route
+            .as_ref()?
+            .rule_set
+            .as_ref()?
+            .iter()
+            .position(|entry| entry.tag == tag)
+    };
+    let rejection = |accepted: &SingBoxConfig, id: &str| {
+        let plan = daemon::RuntimeConfigPlan {
+            candidate_digest: "candidate".into(),
+            expected: paired_capabilities().active,
+            errors: vec![daemon::RuntimePlanError {
+                code: "INVALID_SOURCE".into(),
+                effective_path: format!("route.rule_set[{}]", source_index(accepted, id).unwrap()),
+                ..Default::default()
+            }],
+            ..Default::default()
+        };
+        RejectedRuleSource::from_plan(
+            &plan,
+            &serde_json::to_value(accepted).unwrap(),
+            config,
+            accepted,
+            deps,
+            &observe_rule_resources(&watch),
+        )
+        .unwrap()
+    };
+    let generate = |projected: &UserConfig| {
+        generate_running_candidate(projected, deps, &BTreeMap::new(), &baseline.generated, None)
+            .unwrap()
+            .config
+    };
+
+    std::fs::write(resources.join("a.json"), invalid).unwrap();
+    let a = rejection(&baseline.generated, "a");
+    let a_withdrawn = generate(&RejectedRuleSource::project(config, &[a.clone()]).unwrap());
+    assert!(source_index(&a_withdrawn, "a").is_none());
+    assert!(source_index(&a_withdrawn, "b").is_some());
+
+    std::fs::write(resources.join("b.json"), invalid).unwrap();
+    let mut rejected = RejectedRuleSource::current_sources(&[a], config, deps);
+    assert_eq!(rejected.len(), 1);
+    rejected.push(rejection(&a_withdrawn, "b"));
+    let both = RejectedRuleSource::project(config, &rejected).unwrap();
+    let both_withdrawn = generate(&both);
+    assert!(source_index(&both_withdrawn, "a").is_none());
+    assert!(source_index(&both_withdrawn, "b").is_none());
+
+    std::fs::write(resources.join("a.json"), valid).unwrap();
+    let retained = RejectedRuleSource::current_sources(&rejected, config, deps);
+    assert_eq!(retained.len(), 1);
+    assert_eq!(retained[0].id, "b");
+    let projected = RejectedRuleSource::project(config, &retained).unwrap();
+    let recovered = generate(&projected);
+    assert!(source_index(&recovered, "a").is_some());
+    assert!(source_index(&recovered, "b").is_none());
+    for (saved, effective) in [
+        (
+            config.effective_traffic_rules(),
+            projected.effective_traffic_rules(),
+        ),
+        (
+            config.effective_dns_rules(),
+            projected.effective_dns_rules(),
+        ),
+    ] {
+        assert!(saved.iter().all(|rule| rule.enabled));
+        assert!(effective[0].enabled);
+        assert!(!effective[1].enabled);
+    }
+
+    let mut replaced = config.clone();
+    replaced.rule_resources[1].file_name = "replacement.json".into();
+    assert!(RejectedRuleSource::current_sources(&retained, &replaced, deps).is_empty());
+}
+
 fn ts_pending_fixture(rt: &Arc<ProxyRuntime>, authority: &str) -> PendingOperation {
     let mut raw = runnable_config_fixture();
     raw["servers"] = json!([{"id":"ts","name":"ts","protocol":"tailscale","tailscaleSettings":{"controlUrl":authority}}]);
@@ -2026,7 +2141,7 @@ pub(super) fn ts_pending_raw_fixture(rt: &Arc<ProxyRuntime>, raw: Value) -> Pend
         physical_route_config: typed.clone(),
         protected_physical_root: None,
         protected_binding_plan: None,
-        rejected_rule_source: None,
+        rejected_rule_sources: Arc::default(),
         #[cfg(target_os = "android")]
         android_runtime_writer: None,
         generation,

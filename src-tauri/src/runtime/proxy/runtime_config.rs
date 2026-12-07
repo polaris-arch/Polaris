@@ -995,6 +995,7 @@ pub(super) struct RuntimeConfigBaseline {
     protected_physical_root: Option<Arc<ProtectedPhysicalRoot>>,
     deps: GenerateConfigDeps,
     rule_resource_paths: Arc<BTreeSet<PathBuf>>,
+    rejected_rule_sources: Arc<[RejectedRuleSource]>,
     pub(super) generated: SingBoxConfig,
     android_mesh_id: Option<String>,
     /// 起核前（TUN 建立前）经物理网卡探得 Bootstrap DoH 端点被 RST/拒绝/超时。只报不通，未知按 false。
@@ -1090,6 +1091,7 @@ enum RuleSourceRecovery<'a> {
 struct RejectedRuleSource {
     id: String,
     path: PathBuf,
+    format: polaris_config_engine::user_config::rule::RuleResourceFormat,
     stamp: Option<RuleResourceStamp>,
     active: daemon::RuntimeIdentity,
     control_revision: u64,
@@ -1100,7 +1102,41 @@ impl RejectedRuleSource {
         RuleResourceStamp::read(&self.path) == self.stamp
     }
 
-    fn project(&self, config: &UserConfig) -> UserConfig {
+    fn registered(
+        config: &UserConfig,
+        deps: &GenerateConfigDeps,
+        id: &str,
+        path: &Path,
+        format: polaris_config_engine::user_config::rule::RuleResourceFormat,
+    ) -> bool {
+        let mut entries = config.rule_resources.iter().filter(|entry| entry.id == id);
+        entries.next().is_some_and(|entry| {
+            entries.next().is_none()
+                && path.is_absolute()
+                && registered_rule_resource_path(deps, &entry.file_name) == path
+                && entry.format == format
+        })
+    }
+
+    fn current_sources(
+        accepted: &[Self],
+        config: &UserConfig,
+        deps: &GenerateConfigDeps,
+    ) -> Vec<Self> {
+        accepted
+            .iter()
+            .filter(|source| {
+                Self::registered(config, deps, &source.id, &source.path, source.format)
+                    && source.same_file()
+            })
+            .cloned()
+            .collect()
+    }
+
+    fn project(config: &UserConfig, rejected: &[Self]) -> Option<UserConfig> {
+        if rejected.is_empty() {
+            return None;
+        }
         let mut projected = config.clone();
         for rule in projected
             .custom_rules
@@ -1109,14 +1145,15 @@ impl RejectedRuleSource {
             .chain(projected.traffic_rules.iter_mut().flatten())
             .chain(projected.dns_rules.iter_mut().flatten())
         {
-            if rule_conditions(rule)
-                .into_iter()
-                .any(|condition| condition.resource_ids().any(|id| id == self.id))
-            {
+            if rule_conditions(rule).into_iter().any(|condition| {
+                condition
+                    .resource_ids()
+                    .any(|id| rejected.iter().any(|source| id == source.id))
+            }) {
                 rule.enabled = false;
             }
         }
-        projected
+        Some(projected)
     }
 
     fn from_plan(
@@ -1158,23 +1195,15 @@ impl RejectedRuleSource {
         let id = tag.strip_prefix("local-rs-")?;
         let source_path = source.get("path")?.as_str()?;
         let path = PathBuf::from(source_path);
-        let format = source.get("format")?.as_str()?;
-        let registered = |config: &UserConfig| {
-            use polaris_config_engine::user_config::rule::RuleResourceFormat;
-            let mut entries = config.rule_resources.iter().filter(|entry| entry.id == id);
-            entries.next().is_some_and(|entry| {
-                entries.next().is_none()
-                    && path.is_absolute()
-                    && registered_rule_resource_path(deps, &entry.file_name) == path
-                    && format
-                        == match entry.format {
-                            RuleResourceFormat::Binary => "binary",
-                            RuleResourceFormat::Source => "source",
-                        }
-            })
+        use polaris_config_engine::user_config::rule::RuleResourceFormat;
+        let format_name = source.get("format")?.as_str()?;
+        let format = match format_name {
+            "binary" => RuleResourceFormat::Binary,
+            "source" => RuleResourceFormat::Source,
+            _ => return None,
         };
         if resolve_builtin_rule_set_ref_meta(id).is_some()
-            || !registered(config)
+            || !Self::registered(config, deps, id, &path, format)
             || !accepted
                 .route
                 .as_ref()?
@@ -1185,7 +1214,7 @@ impl RejectedRuleSource {
                     entry.tag == tag
                         && entry.type_field == "local"
                         && entry.path.as_deref() == Some(source_path)
-                        && entry.format == format
+                        && entry.format == format_name
                 })
         {
             return None;
@@ -1208,6 +1237,7 @@ impl RejectedRuleSource {
         Some(Self {
             id: id.to_owned(),
             path,
+            format,
             stamp,
             active: plan.expected.clone()?,
             control_revision: plan.expected_control_revision,
@@ -2080,7 +2110,7 @@ struct PendingOperation {
     physical_route_config: UserConfig,
     protected_physical_root: Option<Arc<ProtectedPhysicalRoot>>,
     protected_binding_plan: Option<ProtectedBindingPlan>,
-    rejected_rule_source: Option<RejectedRuleSource>,
+    rejected_rule_sources: Arc<[RejectedRuleSource]>,
     #[cfg(target_os = "android")]
     android_runtime_writer: Option<AndroidRuntimeWriterAdmission>,
     generation: u64,
@@ -2143,10 +2173,10 @@ impl AndroidRuntimeWriterAdmission {
 }
 
 impl PendingOperation {
-    fn rejected_rule_source_is_current(&self) -> bool {
-        self.rejected_rule_source
-            .as_ref()
-            .is_none_or(RejectedRuleSource::same_file)
+    fn rejected_rule_sources_are_current(&self) -> bool {
+        self.rejected_rule_sources
+            .iter()
+            .all(RejectedRuleSource::same_file)
     }
 
     fn staged_save_owner(&self) -> Option<StagedSaveOwner> {
@@ -2952,6 +2982,7 @@ impl ProxyRuntime {
                 protected_physical_root: None,
                 deps,
                 rule_resource_paths,
+                rejected_rule_sources: Arc::default(),
                 generated,
                 android_mesh_id,
                 doh_blocked: false,
@@ -3671,7 +3702,7 @@ impl ProxyRuntime {
         if let Some(blocker) = self.hot_config_edit_blocker(&edit.previous, owner) {
             return Ok(not_committed(blocker));
         }
-        if !pending.rejected_rule_source_is_current() {
+        if !pending.rejected_rule_sources_are_current() {
             return Ok(not_committed(HotConfigEditOutcome::Retryable));
         }
         let mut publication = AutomaticConfigEdit {
@@ -4670,14 +4701,20 @@ impl ProxyRuntime {
             );
         }
         let t_candidate = std::time::Instant::now();
-        let projection = match rule_source_recovery {
-            RuleSourceRecovery::Retry(source, _) => Some(source.project(&typed)),
+        let mut rejected_rule_sources =
+            RejectedRuleSource::current_sources(&baseline.rejected_rule_sources, &typed, &deps);
+        let preserved_outbounds = match rule_source_recovery {
+            RuleSourceRecovery::Retry(source, outbounds) => {
+                rejected_rule_sources.push(source.clone());
+                Some(outbounds)
+            }
             _ => None,
         };
+        let projection = RejectedRuleSource::project(&typed, &rejected_rule_sources);
         let projected = projection.as_ref().unwrap_or(&typed);
-        let generate = || {
+        let build = |config| {
             let outcome = match generate_running_candidate(
-                projected,
+                config,
                 &deps,
                 &bindings,
                 &baseline.generated,
@@ -4717,6 +4754,17 @@ impl ProxyRuntime {
                 return Err(Box::new(RuntimeApplyResult::rejected(code, path)));
             }
             Ok(outcome)
+        };
+        let generate = || {
+            let mut outcome = build(projected)?;
+            // Keep outbounds referenced by temporarily suppressed rules. Ordinary
+            // edits still use their own full candidate and its normal Core CAS.
+            if let Some(outbounds) = preserved_outbounds {
+                outcome.config.outbounds = outbounds.to_vec();
+            } else if projection.is_some() {
+                outcome.config.outbounds = build(&typed)?.config.outbounds;
+            }
+            Ok::<_, Box<RuntimeApplyResult>>(outcome)
         };
         let outcome = generate()?;
         let candidate_ms = t_candidate.elapsed().as_millis();
@@ -4925,12 +4973,6 @@ impl ProxyRuntime {
         let outcome = if regenerate { generate()? } else { outcome };
         let network_canary = outcome.network_canary;
         let mut generated = outcome.config;
-        if let RuleSourceRecovery::Retry(_, outbounds) = rule_source_recovery {
-            // A suppressed rule can be the only reference keeping a generated
-            // outbound in the graph. Preserve the first candidate's unchanged
-            // outbounds so the recovery changes only traffic and DNS policy.
-            generated.outbounds = outbounds.to_vec();
-        }
         generated.polaris_windows_directory = baseline.generated.polaris_windows_directory.clone();
         if protected_binding_plan.is_some()
             && !protected_generated_policy_compatible(&baseline.generated, &generated)
@@ -5444,10 +5486,7 @@ impl ProxyRuntime {
             },
             protected_physical_root: baseline.protected_physical_root.clone(),
             protected_binding_plan,
-            rejected_rule_source: match rule_source_recovery {
-                RuleSourceRecovery::Retry(source, _) => Some(source.clone()),
-                _ => None,
-            },
+            rejected_rule_sources: rejected_rule_sources.into(),
             #[cfg(target_os = "android")]
             android_runtime_writer,
             tailscale_claim,
@@ -5674,7 +5713,7 @@ impl ProxyRuntime {
                 pending.saved_revision,
             ));
         }
-        if !pending.rejected_rule_source_is_current() {
+        if !pending.rejected_rule_sources_are_current() {
             return self.remember_runtime_result(RuntimeApplyResult::status("conflict"));
         }
         if pending.plan.no_op {
@@ -6394,6 +6433,7 @@ impl ProxyRuntime {
                 protected_physical_root,
                 deps: pending.deps.clone(),
                 rule_resource_paths: rule_resource_paths(&pending.typed, &pending.deps),
+                rejected_rule_sources: Arc::clone(&pending.rejected_rule_sources),
                 generated: pending.generated.clone(),
                 android_mesh_id: previous.android_mesh_id.clone(),
                 doh_blocked: previous.doh_blocked,
