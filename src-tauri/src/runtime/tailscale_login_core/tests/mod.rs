@@ -14,6 +14,7 @@ mod capacity;
 /// 真子进程腿：探针只在 unix 有（理由见 [`crate::test_support::write_sleeping_probe`]）。
 #[cfg(unix)]
 mod config_checker_process;
+mod main_claim_states;
 mod process_exit;
 mod stale;
 
