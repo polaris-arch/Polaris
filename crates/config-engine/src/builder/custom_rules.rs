@@ -19,7 +19,9 @@ use crate::user_config::log_level::LogLevel;
 use crate::user_config::neighbor::{
     is_source_device_match_supported, is_valid_mac_address, is_valid_source_hostname,
 };
-use crate::user_config::rule::{CombineMode, Rule, RuleAction, RuleCondition, RuleType};
+use crate::user_config::rule::{
+    resource_file_usable, CombineMode, Rule, RuleAction, RuleCondition, RuleType,
+};
 use crate::user_config::rules::rule_conditions;
 use crate::user_config::{dns_server_tag, validate_tls_spoof_default, DestinationResolutionMode};
 
@@ -138,11 +140,12 @@ fn apply_condition_fields(
             let mut seen = existing_rule_set_tags(target);
             for v in &vals {
                 if let Some(res_id) = v.strip_prefix("res:") {
-                    let tag =
-                        resolve_resource_rule_set(res_id, rule_resources, rule_sets_out, deps);
-                    if let Some(t) = tag {
-                        seen.insert(t);
-                    }
+                    let Some(tag) =
+                        resolve_resource_rule_set(res_id, rule_resources, rule_sets_out, deps)
+                    else {
+                        return false;
+                    };
+                    seen.insert(tag);
                 } else {
                     deps.log_warn(&format!(
                         "ruleSet 规则的远程 URL 已不再支持，请改用「规则资源」下载后引用，已跳过: {v}"
@@ -235,11 +238,7 @@ pub(super) fn resolve_resource_rule_set(
         }
     };
     let file_path = format!("{}/{}", deps.rule_resources_path, res.file_name);
-    let available = match res.format {
-        crate::user_config::rule::RuleResourceFormat::Binary => deps.is_valid_srs_file(&file_path),
-        crate::user_config::rule::RuleResourceFormat::Source => (deps.exists_fn)(&file_path),
-    };
-    if !available {
+    if !resource_file_usable(std::path::Path::new(&file_path), res.format) {
         deps.log_warn(&format!(
             "ruleSet 规则引用的资源文件缺失/损坏，已跳过: {}",
             res.file_name
@@ -586,6 +585,7 @@ pub fn build_custom_rules(
         let mergeable =
             conds.len() == 1 || (!is_and && conds.iter().all(|(c, _)| is_or_group(c.type_field)));
 
+        let existing_rule_sets = rule_sets.len();
         let final_rule_fields: Option<RouteFields> = if mergeable {
             let mut singbox_fields = RouteFields::new();
             singbox_fields.insert("action".into(), serde_json::Value::from("route"));
@@ -610,7 +610,7 @@ pub fn build_custom_rules(
         } else {
             // logical：每条件一个纯 matcher 子规则。
             let mut sub_rules: Vec<RouteFields> = Vec::new();
-            let mut dropped = false;
+            let mut unavailable = false;
             for (c, _) in &conds {
                 let mut sub = RouteFields::new();
                 if apply_condition_fields(
@@ -622,11 +622,12 @@ pub fn build_custom_rules(
                     deps,
                 ) {
                     sub_rules.push(sub);
-                } else {
-                    dropped = true;
+                } else if is_and || c.resource_ids().next().is_some() {
+                    unavailable = true;
+                    break;
                 }
             }
-            if is_and && dropped {
+            if unavailable {
                 None
             } else if sub_rules.len() == 1 {
                 let mut f = sub_rules.into_iter().next().unwrap();
@@ -655,7 +656,10 @@ pub fn build_custom_rules(
 
         let final_fields = match final_rule_fields {
             Some(f) => f,
-            None => continue,
+            None => {
+                rule_sets.truncate(existing_rule_sets);
+                continue;
+            }
         };
 
         emit_route_rule(

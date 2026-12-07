@@ -865,7 +865,9 @@ fn dns_local_rule_set_definitions_follow_dns_across_modes_without_preloading_unu
                     RuleResourceFormat::Source => {
                         br#"{"version":3,"rules":[{"domain":["api.example.com"]}]}"#
                     }
-                    RuleResourceFormat::Binary => b"SRS\x03",
+                    RuleResourceFormat::Binary => {
+                        b"SRS\x03\x78\x9c\x63\x00\x00\x00\x01\x00\x01"
+                    }
                 };
                 std::fs::write(dir.path().join("dns-resource.srs"), content).unwrap();
                 let mut deps = deps_default();
@@ -2664,6 +2666,96 @@ fn dns_and_source_rule_set_closes_graph_across_modes_and_missing_binary_fails_cl
                 .any(|rule| rule.type_field.as_deref() == Some("logical")),
             "missing AND resource must remove the entire predicate, not broaden it"
         );
+    }
+}
+
+#[test]
+fn user_rule_requires_every_referenced_resource_in_both_planes() {
+    use crate::user_config::rule::{CombineMode, RuleCondition};
+
+    let dir = tempfile::tempdir().unwrap();
+    let primary = dir.path().join("primary.srs");
+    let other = dir.path().join("other.srs");
+    let source = br#"{"version":3,"rules":[{"domain":["resource.fixture.invalid"]}]}"#;
+    std::fs::write(other, source).unwrap();
+    let mut deps = deps_default();
+    deps.rule_resources_path = dir.path().to_string_lossy().into_owned();
+
+    for shape in ["single", "and", "or", "multiple"] {
+        let mut config = base_config();
+        config.proxy_mode = ProxyMode::Smart;
+        config.rule_resources = vec![
+            rule_resource("primary", RuleResourceFormat::Source),
+            rule_resource("other", RuleResourceFormat::Source),
+        ];
+        let mut traffic = traffic_rule_set_rule("test-traffic", "primary");
+        let mut dns = dns_rule_set_rule("test-dns", "primary");
+        for rule in [&mut traffic, &mut dns] {
+            match shape {
+                "and" | "or" => {
+                    rule.combine_mode = Some(if shape == "and" {
+                        CombineMode::And
+                    } else {
+                        CombineMode::Or
+                    });
+                    rule.conditions = Some(vec![
+                        RuleCondition {
+                            type_field: RuleType::Domain,
+                            values: vec!["inline.fixture.invalid".into()],
+                        },
+                        RuleCondition {
+                            type_field: RuleType::RuleSet,
+                            values: rule.values.clone(),
+                        },
+                    ]);
+                }
+                "multiple" => rule.values.insert(0, "res:other".into()),
+                _ => {}
+            }
+        }
+        config.custom_rules = vec![traffic, dns];
+
+        for state in ["available", "missing", "restored", "corrupt"] {
+            let available = match state {
+                "missing" => {
+                    std::fs::remove_file(&primary).unwrap();
+                    false
+                }
+                "corrupt" => {
+                    std::fs::write(&primary, b"{corrupt").unwrap();
+                    false
+                }
+                _ => {
+                    std::fs::write(&primary, source).unwrap();
+                    true
+                }
+            };
+            let output = generate_sing_box_config(&config, &BTreeMap::new(), &deps).unwrap();
+            let expected_domain = shape == "and" || shape == "or";
+            let traffic_rules = serde_json::to_string(&output.route.as_ref().unwrap().rules).unwrap();
+            let dns_rules = serde_json::to_string(&output.dns.as_ref().unwrap().rules).unwrap();
+            assert_eq!(
+                traffic_rules.contains("rule-sel-test-traffic"),
+                available,
+                "{shape} {state}"
+            );
+            assert_eq!(
+                dns_references_rule_set(&output, "local-rs-primary"),
+                available,
+                "{shape} {state}"
+            );
+            assert_eq!(
+                dns_rules.contains("inline.fixture.invalid"),
+                expected_domain && available,
+                "{shape} {state}"
+            );
+            assert_eq!(
+                route_rule_set_count(&output, "local-rs-other"),
+                usize::from(shape == "multiple" && available),
+                "{shape} {state}"
+            );
+            assert!(config.custom_rules.iter().all(|rule| rule.enabled));
+        }
     }
 }
 

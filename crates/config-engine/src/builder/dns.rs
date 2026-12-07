@@ -31,7 +31,9 @@ use crate::user_config::neighbor::{
 };
 use crate::user_config::proxy_mode::ProxyModeType;
 use crate::user_config::region_routing::{effective_region_routing, region_local_geo};
-use crate::user_config::rule::{RuleAction, RuleDnsAnswerMode, RuleDnsResolver, RuleType};
+use crate::user_config::rule::{
+    resource_file_usable, RuleAction, RuleDnsAnswerMode, RuleDnsResolver, RuleType,
+};
 use crate::user_config::rules::rule_conditions;
 use crate::user_config::tun_config::{FAKEIP_INET4_RANGE, FAKEIP_INET6_RANGE};
 use crate::user_config::{
@@ -1448,12 +1450,7 @@ pub fn build_dns_config(
             .find(|resource| resource.id == resource_id)
             .is_some_and(|resource| {
                 let path = format!("{}/{}", deps.rule_resources_path, resource.file_name);
-                match resource.format {
-                    crate::user_config::rule::RuleResourceFormat::Binary => {
-                        (deps.is_valid_srs_fn)(&path)
-                    }
-                    crate::user_config::rule::RuleResourceFormat::Source => (deps.exists_fn)(&path),
-                }
+                resource_file_usable(std::path::Path::new(&path), resource.format)
             })
     };
     let geo_tag_available = |tag: &str| {
@@ -1508,11 +1505,13 @@ pub fn build_dns_config(
                             matcher.rule_sets.push(tag);
                         } else {
                             deps.log_warn(&format!("DNS_EFFECT_RULE_SET_MISSING:{value}"));
+                            return None;
                         }
                     } else if resource_file_valid(resource_id) {
                         matcher.rule_sets.push(format!("local-rs-{resource_id}"));
                     } else {
                         deps.log_warn(&format!("DNS_EFFECT_RULE_SET_MISSING:{value}"));
+                        return None;
                     }
                 }
             }
@@ -1580,25 +1579,25 @@ pub fn build_dns_config(
             continue;
         }
 
-        let matchers: Vec<DnsEffectMatcher> =
-            if rule.combine_mode == Some(crate::user_config::rule::CombineMode::And) {
-                // Default DNS domain fields are OR in the core. Each user condition
-                // needs its own headless child to preserve AND (including repeated types).
-                match conditions
-                    .iter()
-                    .map(matcher_for)
-                    .collect::<Option<Vec<_>>>()
-                {
-                    Some(mut children) if children.len() == 1 => vec![children.remove(0)],
-                    Some(children) if !children.is_empty() => vec![DnsEffectMatcher {
-                        all_of: children,
-                        ..Default::default()
-                    }],
-                    _ => vec![], // Any unresolved AND condition makes the whole rule unavailable.
+        let is_and = rule.combine_mode == Some(crate::user_config::rule::CombineMode::And);
+        let mut matchers = Vec::new();
+        for condition in &conditions {
+            match matcher_for(condition) {
+                Some(matcher) => matchers.push(matcher),
+                None if is_and || condition.resource_ids().next().is_some() => {
+                    matchers.clear();
+                    break;
                 }
-            } else {
-                conditions.iter().filter_map(matcher_for).collect()
-            };
+                None => {}
+            }
+        }
+        // Core's default DNS domain fields are OR. Keep a child per condition for AND.
+        if is_and && matchers.len() > 1 {
+            matchers = vec![DnsEffectMatcher {
+                all_of: matchers,
+                ..Default::default()
+            }];
+        }
         for matcher in matchers {
             let start = dns_rules.len();
             append_dns_policy_action(

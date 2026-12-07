@@ -697,7 +697,7 @@ fn remote_url_rule_set_warns() {
 }
 
 #[test]
-fn local_source_resources_use_source_presence_and_keep_binary_magic_gate() {
+fn local_rule_resources_require_valid_source_and_binary_envelopes() {
     use crate::user_config::rule::{RuleResource, RuleResourceFormat};
     let dir = tempfile::tempdir().unwrap();
     std::fs::write(
@@ -706,7 +706,11 @@ fn local_source_resources_use_source_presence_and_keep_binary_magic_gate() {
     )
     .unwrap();
     std::fs::write(dir.path().join("broken.srs"), b"not SRS").unwrap();
-    std::fs::write(dir.path().join("valid.srs"), b"SRS\x03").unwrap();
+    std::fs::write(
+        dir.path().join("valid.srs"),
+        b"SRS\x03\x78\x9c\x63\x00\x00\x00\x01\x00\x01",
+    )
+    .unwrap();
     let resources: Vec<_> = [
         ("source", "source.json", RuleResourceFormat::Source),
         ("broken", "broken.srs", RuleResourceFormat::Binary),
@@ -743,4 +747,8 @@ fn local_source_resources_use_source_presence_and_keep_binary_magic_gate() {
     assert!(resolve_resource_rule_set("missing", &resources, &mut definitions, &deps).is_none());
     assert!(resolve_resource_rule_set("valid", &resources, &mut definitions, &deps).is_some());
     assert_eq!(definitions[1].format, "binary");
+    std::fs::write(dir.path().join("source.json"), b"{broken").unwrap();
+    assert!(resolve_resource_rule_set("source", &resources, &mut definitions, &deps).is_none());
+    std::fs::write(dir.path().join("valid.srs"), b"SRS\x03").unwrap();
+    assert!(resolve_resource_rule_set("valid", &resources, &mut definitions, &deps).is_none());
 }

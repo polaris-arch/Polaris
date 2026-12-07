@@ -17,10 +17,13 @@ use crate::runtime::proxy::runtime_config::{HotConfigEditOutcome, StagedSaveOwne
 use crate::runtime::subscription_scheduler::now_ms;
 use crate::runtime::AppRuntime;
 use polaris_config_engine::user_config::builtin_geo_rulesets::{
-    builtin_geo_rulesets, builtin_id_for, find_builtin, is_bundled_geo_tag, is_valid_srs_bytes,
+    builtin_geo_rulesets, builtin_id_for, find_builtin, is_bundled_geo_tag,
     is_valid_srs_file, BuiltinGeoRuleSet, GeoCategory,
 };
-use polaris_config_engine::user_config::rule::{RuleResource, RuleResourceFormat};
+use polaris_config_engine::user_config::rule::{
+    resource_file_usable, validate_resource_bytes, RuleResource, RuleResourceFormat,
+    RULE_RESOURCE_MAX_BYTES,
+};
 use polaris_config_engine::user_config::rule_resource_catalog::{find_catalog_item, mrd_raw_url};
 use polaris_config_engine::user_config::rule_resource_refs::RuleResourceRef;
 use polaris_config_engine::user_config::{builtin_catalog_result, enumerate_resource_refs};
@@ -47,8 +50,6 @@ const ERR_RESOURCE_CANCELLED: &str = "RULE_RESOURCE_CANCELLED";
 /// Built-in publication waits for a Core lifecycle; schedulers retry it without backoff.
 pub(crate) const RESOURCE_LIFECYCLE_BUSY: &str = "内核正在启停，规则资源稍后重试";
 
-/// 规则资源单次下载体积硬闸（16 MiB）：sing-box .srs / .json 规则集通常 < 数 MB，超此即拒防 OOM。
-const RULE_RESOURCE_MAX_BYTES: usize = 16 * 1024 * 1024;
 /// 规则资源下载超时（首字节 + 逐跳，ms）。规则集体积小，30s 足够。
 const RULE_RESOURCE_TIMEOUT_MS: u64 = 30_000;
 
@@ -119,22 +120,12 @@ fn gh_proxy_prefix(state: &AppRuntime) -> String {
 pub struct RuleResourceListItem {
     #[serde(flatten)]
     resource: RuleResource,
-    /// **可用性**而非「inode 在不在」：binary(.srs) 走魔数校验，与 `route.rs` 生成配置时的
-    /// `is_valid_srs_fn` **同一口径** —— 半写/损坏文件在那边会被跳过，这边就不该显示为「在」，
-    /// 否则 UI 说「有」而代理说「没有」。
+    /// 登记资源与配置生成共用文件结构检查，内置资源沿用现有 SRS 检查。
     file_exists: bool,
     /// 被**已启用**规则引用的条数（route + app 两类，config-engine 实算）。
     referenced_by: usize,
     #[serde(skip_serializing_if = "Option::is_none")]
     builtin: Option<bool>,
-}
-
-/// 资源文件可用性：binary 校 SRS 魔数（同 route.rs 口径）；source(.json) 仅判存在。
-fn resource_file_usable(path: &std::path::Path, format: RuleResourceFormat) -> bool {
-    match format {
-        RuleResourceFormat::Binary => is_valid_srs_file(path),
-        RuleResourceFormat::Source => path.is_file(),
-    }
 }
 
 /// 上游 `RULE_RESOURCES_LIST`：已下载规则资源清单（**真接线，无网络依赖**）。
@@ -1362,12 +1353,10 @@ fn resource_affects_runtime(config: &Value, downloaded: &RuleResource) -> bool {
     let affects = |id: &str| {
         (config.proxy_mode != ProxyMode::Direct && is_bundled_geo_tag(id))
             || !enumerate_resource_refs(id, &refs).is_empty()
-            // The DNS compiler trims operands before resolving an explicit res: reference.
             || rules.iter().any(|rule| {
-                rule_conditions(rule).into_iter().any(|condition| {
-                    condition.type_field == RuleType::RuleSet
-                        && condition.values.iter().any(|value| value.trim().strip_prefix("res:") == Some(id))
-                })
+                rule_conditions(rule)
+                    .into_iter()
+                    .any(|condition| condition.resource_ids().any(|value| value == id))
             })
     };
     affects(&downloaded.id)
@@ -2275,84 +2264,6 @@ fn resolve_registered_resource(resources: &[Value], id: &str) -> Result<RuleReso
     parse_resource_entry(entry)
 }
 
-fn source_rule_set_version(body: &[u8]) -> serde_json::Result<u8> {
-    use serde::de::{Error as _, MapAccess, Visitor};
-    use serde::Deserializer;
-
-    struct RuleSetEnvelope;
-
-    impl<'de> Visitor<'de> for RuleSetEnvelope {
-        type Value = u8;
-
-        fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-            f.write_str("a source rule-set object")
-        }
-
-        fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<u8, A::Error> {
-            let mut version = 0;
-            // Core 解码按原顺序处理字段和重复键。Go SimpleFold 对这两个字段还把 ſ 与 s 视为等价。
-            while let Some(key) = map.next_key::<String>()? {
-                // 逐字段保留 Value 的 JSON 字符串检查，包括规则内部和未知字段。
-                let value: Value = map.next_value()?;
-                if key.eq_ignore_ascii_case("version") || key.eq_ignore_ascii_case("verſion") {
-                    // Go 的 null 保留已读到的非指针数值。
-                    if !value.is_null() {
-                        version = value
-                            .as_u64()
-                            .and_then(|number| u8::try_from(number).ok())
-                            .ok_or_else(|| {
-                                A::Error::custom("rule-set version must be an unsigned byte")
-                            })?;
-                    }
-                } else if (key.eq_ignore_ascii_case("rules") || key.eq_ignore_ascii_case("ruleſ"))
-                    && !value.is_null()
-                    && !value.is_array()
-                {
-                    return Err(A::Error::custom("rule-set rules must be an array or null"));
-                }
-            }
-            Ok(version)
-        }
-    }
-
-    let mut input = serde_json::Deserializer::from_slice(body);
-    let version = input.deserialize_map(RuleSetEnvelope)?;
-    input.end()?;
-    Ok(version)
-}
-
-/// 下载内容的结构检查先于文件替换。Core 加载时负责完整解码、资源预算与规则语义。
-fn validate_resource_bytes(format: RuleResourceFormat, body: &[u8]) -> Result<(), String> {
-    // 与 Core constant.RuleSetVersionCurrent 的已支持版本对齐。
-    const SUPPORTED_VERSIONS: std::ops::RangeInclusive<u8> = 1..=5;
-    if body.is_empty() {
-        return Err("下载内容为空".to_string());
-    }
-    match format {
-        RuleResourceFormat::Binary => {
-            // SRS 头占 4 字节，zlib 头尾占 6 字节，压缩至少一字节的规则计数需要 3 字节。
-            if body.len() < 13 || !is_valid_srs_bytes([body[0], body[1], body[2]]) {
-                return Err("下载内容缺少完整的 .srs 规则集结构".to_string());
-            }
-            if !SUPPORTED_VERSIONS.contains(&body[3]) {
-                return Err(format!("下载内容的 .srs 版本不受支持: {}", body[3]));
-            }
-            let zlib_header = u16::from_be_bytes([body[4], body[5]]);
-            if body[4] & 0x0f != 8 || body[4] >> 4 > 7 || !zlib_header.is_multiple_of(31) {
-                return Err("下载内容的 .srs 压缩头无效".to_string());
-            }
-        }
-        RuleResourceFormat::Source => {
-            let version = source_rule_set_version(body)
-                .map_err(|e| format!("下载内容的 JSON 源规则集结构无效: {e}"))?;
-            if !SUPPORTED_VERSIONS.contains(&version) {
-                return Err("下载内容缺少受支持的源规则集版本".to_string());
-            }
-        }
-    }
-    Ok(())
-}
-
 /// 拉取资源字节（**复用订阅同款** [`safe_redirect_fetch`]：逐跳 SSRF guard + 体积闸 + 超时 + 手动重定向）
 /// + 状态/内容 sanity。泛型注入 client/lookup 便于回环门测（真 socket，不碰宿主网络）。
 ///
@@ -2547,7 +2458,7 @@ impl RegisteredResourceBatch {
         plan.previous = old.clone().filter(|old| {
             old.source_url == plan.url
                 && old.file_name == plan.file_name
-                && res_dir.join(&old.file_name).is_file()
+                && resource_file_usable(&res_dir.join(&old.file_name), old.format)
         });
         let outcome = download_registered_resource(
             &PendingResourceCommit(sink),

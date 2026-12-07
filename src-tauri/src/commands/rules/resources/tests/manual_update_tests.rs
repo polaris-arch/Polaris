@@ -99,6 +99,76 @@ fn registered_fixture() -> (TestDir, ConfigManager, RuleResource) {
     std::fs::write(res_dir.join(&resource.file_name), EMPTY_SRS_V2).unwrap();
     (dir, manager, resource)
 }
+
+#[tokio::test]
+async fn registered_refresh_only_accepts_304_for_a_usable_local_copy() {
+    struct ConditionalSource;
+    impl HttpClient for ConditionalSource {
+        async fn fetch(&self, _: &str, init: &FetchInit) -> Result<MinimalResponse, String> {
+            let conditional = init
+                .headers
+                .iter()
+                .any(|(name, _)| name.eq_ignore_ascii_case("if-none-match"));
+            Ok(if conditional {
+                MinimalResponse {
+                    status: 304,
+                    ..Default::default()
+                }
+            } else {
+                MinimalResponse {
+                    status: 200,
+                    body: EMPTY_SRS_V1.to_vec(),
+                    ..Default::default()
+                }
+            })
+        }
+    }
+    impl DnsLookup for ConditionalSource {
+        async fn lookup_all(&self, host: &str) -> Result<Vec<String>, String> {
+            ResourcePublicLookup.lookup_all(host).await
+        }
+    }
+
+    for disk in [Some(EMPTY_SRS_V2), None, Some(&b"SRSbroken"[..])] {
+        let (dir, _, mut resource) = registered_fixture();
+        let res_dir = dir.path().join("rule-resource");
+        let registered = res_dir.join(&resource.file_name);
+        resource.etag = Some("\"fixture\"".into());
+        match disk {
+            Some(bytes) => std::fs::write(&registered, bytes).unwrap(),
+            None => std::fs::remove_file(&registered).unwrap(),
+        }
+        let mut batch = RegisteredResourceBatch::default();
+        batch
+            .fetch(
+                &ResourceSink::default(),
+                &ConditionalSource,
+                plan_from_resource(&resource),
+                &res_dir,
+                Some(json!(resource)),
+            )
+            .await;
+        let [RegisteredBatchItem::Download { outcome, .. }] = batch.items.as_slice() else {
+            panic!("expected one completed download");
+        };
+        match (disk, &**outcome) {
+            (Some(bytes), DownloadOutcome::NotModified(same)) if bytes == EMPTY_SRS_V2 => {
+                assert_eq!(same.file_name, resource.file_name);
+                assert_eq!(std::fs::read(&registered).unwrap(), EMPTY_SRS_V2);
+            }
+            (disk, DownloadOutcome::Stored { resource: repaired, .. }) => {
+                assert_ne!(disk, Some(EMPTY_SRS_V2));
+                assert_eq!(repaired.id, resource.id);
+                assert_eq!(
+                    std::fs::read(res_dir.join(&repaired.file_name)).unwrap(),
+                    EMPTY_SRS_V1,
+                );
+            }
+            _ => panic!("unexpected response for the local file state"),
+        }
+    }
+}
+
 fn guarded_test_commit(
     manager: &ConfigManager,
     expected: &RuleResource,
