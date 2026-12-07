@@ -546,18 +546,6 @@ impl NetworkCanaryPlan {
     }
 }
 
-impl NetworkEnv {
-    pub(super) fn has_canary_candidates(&self) -> bool {
-        self.canary_candidates().next().is_some()
-    }
-
-    fn canary_candidates(&self) -> impl Iterator<Item = (&String, &[String])> {
-        self.profiles
-            .iter()
-            .map(|(id, ssids)| (id, ssids.as_slice()))
-    }
-}
-
 /// Query the running Core's Wi-Fi matcher over a dedicated loopback DNS inbound.
 pub fn apply_network_canaries(
     cfg: &mut SingBoxConfig,

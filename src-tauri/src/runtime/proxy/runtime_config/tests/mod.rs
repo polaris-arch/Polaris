@@ -4221,7 +4221,7 @@ fn cached_kernel_receipt_retains_native_unknown_without_undoing_durable_commit()
 }
 
 #[tokio::test]
-async fn initial_network_canary_requires_a_port_only_for_an_effective_profile() {
+async fn unallocated_network_canary_port_skips_the_probe_without_restart() {
     let (runtime, _dir, _) = crate::runtime::proxy::tests::test_runtime_recording();
     let mut running = runnable_config_fixture();
     running["clashApiSecret"] = json!("native-retirement-test");
@@ -4240,7 +4240,7 @@ async fn initial_network_canary_requires_a_port_only_for_an_effective_profile() 
         },
     )
     .await;
-    // This paired policy uses the normal compatibility path with no reserved UDP port.
+    // This paired policy reserves no UDP port, the same state as a failed allocation.
     assert_eq!(pending.pairing.client_impact_policy_version, 0);
     assert_eq!(pending.deps.network_canary_port, None);
     *rpc.selected_group_member.lock().unwrap() = Some("direct".into());
@@ -4254,17 +4254,12 @@ async fn initial_network_canary_requires_a_port_only_for_an_effective_profile() 
             "id": "office", "name": "Office", "enabled": enabled, "match": criteria
         })
     };
-    for (previously_disabled, enabled, criteria, needs_port) in [
-        (false, false, json!({"ssids":["Office"]}), false),
-        (false, true, json!({"ssids":[]}), false),
-        (
-            false,
-            true,
-            json!({"searchDomains":["office.example"]}),
-            false,
-        ),
-        (false, true, json!({"ssids":["Office"]}), true),
-        (true, true, json!({"ssids":["Office"]}), true),
+    for (previously_disabled, enabled, criteria) in [
+        (false, false, json!({"ssids":["Office"]})),
+        (false, true, json!({"ssids":[]})),
+        (false, true, json!({"searchDomains":["office.example"]})),
+        (false, true, json!({"ssids":["Office"]})),
+        (true, true, json!({"ssids":["Office"]})),
     ] {
         let mut previous = running.clone();
         if previously_disabled {
@@ -4277,19 +4272,11 @@ async fn initial_network_canary_requires_a_port_only_for_an_effective_profile() 
             .prepare_runtime_candidate(candidate, None, None, false, true)
             .await
         {
-            Err(result) if needs_port => {
-                assert_eq!(result.status, "restartRequired");
-                assert_eq!(
-                    result.reasons[0].path,
-                    "inbounds.network-canary.listen_port"
-                );
-            }
-            Ok((_, prepared)) if !needs_port => assert!(prepared.network_canary.is_none()),
+            Ok((_, prepared)) => assert!(prepared.network_canary.is_none()),
             Err(result) => panic!(
-                "inactive profile should reach normal planning: {}",
+                "a missing probe port must not block planning: {}",
                 result.status
             ),
-            Ok(_) => panic!("the first effective profile requires a listener"),
         }
     }
     server.abort();

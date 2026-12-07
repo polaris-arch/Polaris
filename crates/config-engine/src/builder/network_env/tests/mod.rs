@@ -750,7 +750,6 @@ const CANARY_PORT: u16 = 53999;
 struct CanaryOut {
     json: Value,
     plan: Option<NetworkCanaryPlan>,
-    required: bool,
 }
 
 fn generate_canary(
@@ -767,7 +766,6 @@ fn generate_canary(
     CanaryOut {
         json: serde_json::to_value(&outcome.config).expect("序列化"),
         plan: outcome.network_canary,
-        required: outcome.network_canary_required,
     }
 }
 
@@ -866,7 +864,6 @@ fn n4_no_profile_or_no_port_emits_no_canary_byte() {
     let with_port = generate_canary(&plain, "linux", Some(CANARY_PORT), |_| {});
     let without = generate_canary(&plain, "linux", None, |_| {});
     assert!(with_port.plan.is_none());
-    assert!(!with_port.required && !without.required);
     assert_eq!(
         with_port.json, without.json,
         "无场景时 canary 端口不得改动配置"
@@ -879,7 +876,6 @@ fn n4_no_profile_or_no_port_emits_no_canary_byte() {
     }));
     let out = generate_canary(&cfg, "linux", None, |_| {});
     assert!(out.plan.is_none());
-    assert!(out.required);
     assert!(canary_inbounds(&out.json).is_empty());
     assert!(!out.json.to_string().contains(NETWORK_CANARY_SUFFIX));
 }

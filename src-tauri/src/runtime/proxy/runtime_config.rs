@@ -3286,6 +3286,8 @@ impl ProxyRuntime {
         {
             // Reuse the startup UDP allocator/exclusions; Core still reserves
             // and binds the real socket transactionally, including collision rollback.
+            // Allocation failure degrades exactly like startup: this Apply carries no
+            // probe listener, the port stays unset, and the next Apply allocates again.
             deps.network_canary_port = self.resolve_network_canary_port(
                 &typed,
                 polaris_config_engine::user_config::proxy_ports::control_api_port(&typed),
@@ -3376,20 +3378,6 @@ impl ProxyRuntime {
                 Ok(value) => value,
                 Err(_) => return decline(RuntimeApplyResult::status("rejected")),
             };
-            // Disabled or unresolved profiles need no listener. Only the
-            // first effective probe needs a previously unavailable port.
-            if outcome.network_canary.is_none()
-                && outcome.network_canary_required
-                && !previous_outcome.network_canary_required
-            {
-                return decline(restart_choice(
-                    &candidate,
-                    "structuralChange",
-                    vec!["inbounds.network-canary.listen_port".into()],
-                    generation,
-                    intent,
-                ));
-            }
             match serde_json::to_value(previous_outcome.config.outbounds) {
                 Ok(value) => value,
                 Err(_) => return decline(RuntimeApplyResult::status("rejected")),
