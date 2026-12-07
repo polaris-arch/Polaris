@@ -18,7 +18,7 @@
 | tonic@0.14.9 | base64 0.22 改 0.23，代码不用改 | 未见 | 0.14.9 之后首个依赖 base64 0.23 的版本 |
 | tonic-build@0.14.9、tonic-prost-build@0.14.9 | prettyplease 0.2 改 0.3；prettyplease 0.3 吃 syn 3 的语法树，所以 syn 2 一并改 3 | grpc/grpc-rust#2908（未合并） | 两者 0.14.9 之后首个依赖 prettyplease 0.3 的版本 |
 | swift-rs@1.0.9 | base64 0.21 改 0.23（只在 iOS 构建期用），代码不用改 | Brendonovich/swift-rs#72（去掉 base64，未合并） | 1.0.9 之后首个依赖 base64 0.23 或去掉 base64 的版本 |
-| bindgen@0.72.1 | itertools 0.13 改 0.15、shlex 1 改 2、syn 2 改 3（可选的 prettyplease 0.2 随之改 0.3，未启用）（构建期，经 btls-sys 0.5.6），代码不用改 | bindgen 0.73 已去掉 itertools；btls 已合并改用 bindgen 0.73（0x676e67/btls#195），未发版 | btls-sys 0.5.6 之后首个依赖 bindgen 0.73 的版本 |
+| bindgen@0.72.1 | itertools 0.13 改 0.15、shlex 1 改 2、syn 2 改 3（可选的 prettyplease 0.2 随之改 0.3，未启用）（构建期，经 btls-sys 0.5.6），代码不用改 | bindgen 0.73 已去掉 itertools；btls 已合并改用 bindgen 0.73（0x676e67/btls#195），未发版；为升 bindgen 0.73 另打 btls-sys 副本要带上约 30 MB 的 BoringSSL 源码，2026-12-07 决定等 btls 发版，不打副本 | btls-sys 0.5.6 之后首个依赖 bindgen 0.73 的版本 |
 | tauri-plugin-opener@2.7.3 | 构建期 schemars 0.8 改 1，代码不用改（`permissions/schemas/schema.json` 由构建脚本按新格式重新生成）；zbus 5.9 改 6，Linux 上 `src/reveal_item_in_dir.rs` 从阻塞接口改成在 Tauri 运行时上调异步接口（写法同 notification 补丁），另加 tokio 依赖用于 `block_in_place`；Windows 上 windows 0.62 改 0.101，代码不用改 | tauri-apps/plugins-workspace#3716（issue，未见 opener 的 PR） | 2.7.3 之后首个依赖 zbus 6、schemars 1 和 windows 0.101 的版本 |
 | tokio@1.54.1 | windows-sys 0.61 改 0.101；0.101 把 Windows `BOOLEAN` 从 `bool` 改成 `u8`，`src/process/windows.rs` 里子进程等待回调的参数跟着改成 `u8` | tokio-rs/tokio#8850（未合并，它用 transmute 同时兼容两版，这里只要 0.101，直接改签名） | 1.54.1 之后首个允许 windows-sys 0.101 的版本 |
 | mio@1.2.5 | windows-sys 0.61 改 0.101，代码不用改 | tokio-rs/mio#2061（未合并） | 1.2.5 之后首个允许 windows-sys 0.101 的版本 |
