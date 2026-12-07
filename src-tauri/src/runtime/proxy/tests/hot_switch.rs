@@ -39,7 +39,6 @@ fn saved_dashboard_preference_only_changes_the_desktop_runtime() {
             rt.config.save_full(&saved).unwrap();
             assert_eq!(rt.config.current().unwrap()["singboxDashboard"], enabled);
             let pending = rt.pending_changes();
-            assert!(!pending.restart_required, "{platform:?}/{enabled}");
             assert_eq!(pending.pending_apply, needs_apply, "{platform:?}/{enabled}");
         }
     }
@@ -142,7 +141,7 @@ async fn saved_host_dns_changes_stay_pending_without_accepting_raw_r() {
             assert_eq!(rt.config.current().unwrap(), disk);
             assert_eq!(rt.current_config_snapshot(), Some(running.clone()));
             let debt = rt.pending_changes();
-            assert!(debt.pending_apply && debt.restart_deferred && debt.restart_required);
+            assert!(debt.pending_apply && debt.restart_deferred);
             assert!(sink.calls().is_empty());
             assert!(rt.pending_force_restart.read().unwrap().is_none());
 
@@ -2357,7 +2356,7 @@ fn install_startup_snapshot(rt: &ProxyRuntime, cfg: &Value) {
 /// **变异对照**：给 `PendingChangesSummary` 加回 `updated` 字段 → 键集断言转红；
 /// 去掉 `#[serde(rename_all = "camelCase")]` → 键名变 `restart_deferred` → 同样转红。
 #[test]
-fn pending_changes_contract_has_exactly_six_typed_fields() {
+fn pending_changes_contract_has_exactly_five_typed_fields() {
     let (rt, _dir) = test_runtime();
     let v = serde_json::to_value(rt.pending_changes()).expect("契约体应可序列化");
     let mut keys: Vec<&str> = v
@@ -2374,13 +2373,12 @@ fn pending_changes_contract_has_exactly_six_typed_fields() {
             "modified",
             "pendingApply",
             "removed",
-            "restartDeferred",
-            "restartRequired"
+            "restartDeferred"
         ]
     );
     assert_eq!(
         v,
-        serde_json::json!({"added":[],"modified":[],"removed":[],"restartDeferred":false,"pendingApply":false,"restartRequired":false})
+        serde_json::json!({"added":[],"modified":[],"removed":[],"restartDeferred":false,"pendingApply":false})
     );
 }
 
@@ -3021,7 +3019,6 @@ fn pending_changes_baseline_states_are_all_empty() {
         removed: vec![],
         restart_deferred: false,
         pending_apply: false,
-        restart_required: false,
         saved_settings_revert_token: None,
         config_changes: vec![],
         native_retirements: vec![],
@@ -5161,7 +5158,6 @@ async fn diff_is_empty_after_the_restart_that_apply_pending_scheduled_lands() {
             removed: vec![],
             restart_deferred: false,
             pending_apply: false,
-            restart_required: false,
             saved_settings_revert_token: None,
             config_changes: vec![],
             native_retirements: vec![],

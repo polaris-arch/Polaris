@@ -60,7 +60,6 @@ pub struct PendingChangesSummary {
     /// 起核快照只作节点身份分母：规则热切后它会落后于已应用 R，不能用于本字段。
     pub restart_deferred: bool,
     pub pending_apply: bool,
-    pub restart_required: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub saved_settings_revert_token: Option<String>,
     /// Display-only summaries of saved changes against the same accepted runtime baseline.
@@ -490,7 +489,6 @@ impl ProxyRuntime {
             removed: Vec::new(),
             restart_deferred: false,
             pending_apply: native_pending,
-            restart_required: false,
             saved_settings_revert_token: None,
             config_changes: Vec::new(),
             native_retirements: native_retirements.clone(),
@@ -660,17 +658,8 @@ impl ProxyRuntime {
         if restart_deferred {
             log::debug!("pending restart deferred: non_node={non_node_pending} selected={selected_pending} host={host_pending} rule_content={rule_content_pending} recovery={recovery_pending} baseline={baseline_pending}");
         }
-        let restart_required = !executing_exact_edit
-            && applied.as_ref().is_some_and(|runtime| {
-                super::runtime_config::structural_runtime_change(
-                    runtime,
-                    current,
-                    self.helper.platform(),
-                )
-            });
         PendingChangesSummary {
             pending_apply,
-            restart_required,
             native_retirements,
             added,
             modified,

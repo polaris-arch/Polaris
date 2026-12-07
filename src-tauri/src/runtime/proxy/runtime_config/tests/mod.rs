@@ -1322,7 +1322,6 @@ async fn staged_save_preserves_earlier_rule_auto_target_swaps() {
             rt.pending_changes().pending_apply,
             "swapping existing auto targets in {collection} is pending work"
         );
-        assert!(!rt.pending_changes().restart_required);
 
         let mut next = prior_saved.clone();
         next["logLevel"] = json!("debug");
