@@ -26,7 +26,9 @@ use crate::user_config::fakeip_filter::{
     FAKEIP_FILTER_CAPTIVE_DOMAINS, FAKEIP_FILTER_NTP_STUN_KEYWORDS, FAKEIP_FILTER_NTP_SUFFIXES,
 };
 use crate::user_config::log_level::LogLevel;
-use crate::user_config::neighbor::{is_source_device_match_supported, normalize_neighbor_domain};
+use crate::user_config::neighbor::{
+    is_source_device_match_supported, is_valid_neighbor_domain, normalize_neighbor_domain,
+};
 use crate::user_config::proxy_mode::ProxyModeType;
 use crate::user_config::region_routing::{effective_region_routing, region_local_geo};
 use crate::user_config::rule::{RuleAction, RuleDnsAnswerMode, RuleDnsResolver, RuleType};
@@ -1125,6 +1127,20 @@ pub fn build_dns_config(
         && lan_resolver.is_none()
         && mdns.neighbor_domain.is_some())
     .then(|| "dns-local".into());
+    // Single-label names and the built-in LAN suffixes always keep their guard.
+    // Match exactly one host label for each additional valid neighbor suffix.
+    let mut lan_domain_regex = vec![r"^[^.]+\.?$".into()];
+    if neighbor_server.is_some() {
+        lan_domain_regex.extend(dedupe(
+            mdns.neighbor_domain
+                .iter()
+                .flatten()
+                .filter(|suffix| suffix.as_str() != "." && is_valid_neighbor_domain(Some(suffix)))
+                .map(|suffix| suffix.to_ascii_lowercase())
+                .filter(|suffix| !INTERNAL_DNS_SUFFIXES.contains(&&suffix[1..]))
+                .map(|suffix| format!(r"(?i)^[^.]+{}\.?$", suffix.replace('.', r"\."))),
+        ));
+    }
     mdns.tag = "dns-mdns".into();
     mdns.type_field = Some("mdns".into());
     mdns.neighbor_domain = None;
@@ -1157,7 +1173,7 @@ pub fn build_dns_config(
                     .collect(),
             ),
             // 单标签主机名同样不应离开本地网络。
-            domain_regex: Some(vec![r"^[^.]+\.?$".into()]),
+            domain_regex: Some(lan_domain_regex),
             server: lan_resolver.map(|_| "dns-lan".into()),
             action: lan_resolver.is_none().then(|| "predefined".into()),
             rcode: lan_resolver.is_none().then(|| "SERVFAIL".into()),

@@ -14,7 +14,19 @@ import { digest, desktopSourceGoVersion } from './source-graph.mjs';
 import { consumeRelease, verifyPackagedRelease, RELEASE_TARGETS, validateReleaseContract, releasePayloadMembers, publicBytes, verifyReleaseCore, releaseSingTunDependency, releaseInstallationContract, UPSTREAM_INSTALLATION_DOMAIN } from './release-consumer.mjs';
 import { selectedCoreManifest } from '../lib/core-identity.mjs';
 import { upstreamMetadata, upstreamPayloadPins, contractPublicAssets } from './upstream-release.mjs';
-import { readReleaseIndex } from './import-release.mjs';
+import { desktopSourcePolicy, readReleaseIndex } from './import-release.mjs';
+
+test('desktop import records only the declared neighbor capability of its Core source', () => {
+  const old = { goVersion: '1.27.4' };
+  const field = 'add("dns.rules", "predefined-neighbor-server-v1", "LOCAL_REPLACE", "single-neighbor-snapshot")';
+  assert.deepEqual(desktopSourcePolicy('1.27.4', ''), old);
+  assert.deepEqual(desktopSourcePolicy('1.27.4', `\t// ${field}`), old);
+  assert.deepEqual(desktopSourcePolicy('1.27.4', `/*\n${field}\n*/`), old);
+  assert.deepEqual(desktopSourcePolicy('1.27.4', field.replace('dns.rules', 'route.rules')), old);
+  assert.deepEqual(desktopSourcePolicy('1.27.4', field.replace('LOCAL_REPLACE', 'PENDING_ADAPTER')), old);
+  assert.deepEqual(desktopSourcePolicy('1.27.4', `\t${field}\n`),
+    { ...old, runtimeCapabilities: ['predefined-neighbor-server-v1'] });
+});
 // Frozen G4 source coordinates, with synthetic payloads only. These tests do
 // not assert that a release exists or that any native artifact has passed.
 const hash = 'a'.repeat(64), commit = '55300c55560bcc604fd9675c5526b5713db81cc1',

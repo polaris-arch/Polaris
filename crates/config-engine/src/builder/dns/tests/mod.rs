@@ -940,7 +940,16 @@ fn probe_proxy_emits_server_and_leading_rule() {
 fn neighbor_domains_only_attach_to_local_dns_in_supported_tun_mode() {
     let mut cfg = base_config();
     cfg.tun_config = Some(TunModeConfig {
-        neighbor_domains: Some(vec![".".into(), "lan".into(), ".lan".into()]),
+        neighbor_domains: Some(vec![
+            ".".into(),
+            "lan".into(),
+            ".lan".into(),
+            ".Corp.Example".into(),
+        ]),
+        ..Default::default()
+    });
+    cfg.dns_config = Some(UserDnsConfig {
+        node_resolver_pool: Some(vec!["ali".into(), "dnspod".into()]),
         ..Default::default()
     });
     let mut deps = deps_false();
@@ -962,7 +971,10 @@ fn neighbor_domains_only_attach_to_local_dns_in_supported_tun_mode() {
             if supported && mode.is_tun() {
                 assert_eq!(
                     local.neighbor_domain.as_deref(),
-                    Some([".".to_string(), ".lan".to_string()].as_slice())
+                    Some(
+                        [".".to_string(), ".lan".to_string(), ".Corp.Example".to_string()]
+                            .as_slice()
+                    )
                 );
             } else {
                 assert!(local.neighbor_domain.is_none(), "{platform} {mode:?}");
@@ -973,7 +985,15 @@ fn neighbor_domains_only_attach_to_local_dns_in_supported_tun_mode() {
                 .find(|server| server.tag == "dns-mdns")
                 .unwrap();
             assert!(mdns.neighbor_domain.is_none());
-            assert!(generated.rules.as_ref().unwrap()[1].neighbor_server.is_none());
+            let legacy_lan = &generated.rules.as_ref().unwrap()[1];
+            assert_eq!(
+                legacy_lan.domain_regex.as_deref(),
+                Some([r"^[^.]+\.?$".to_string()].as_slice())
+            );
+            assert!(serde_json::to_value(legacy_lan)
+                .unwrap()
+                .get("neighbor_server")
+                .is_none());
 
             let mut enabled = deps.clone();
             enabled.neighbor_dns_fallback = true;
@@ -985,11 +1005,26 @@ fn neighbor_domains_only_attach_to_local_dns_in_supported_tun_mode() {
                 rules[1].neighbor_server.as_deref(),
                 (supported && mode.is_tun()).then_some("dns-local")
             );
+            let mut expected = vec![r"^[^.]+\.?$".to_string()];
+            if supported && mode.is_tun() {
+                expected.push(r"(?i)^[^.]+\.corp\.example\.?$".into());
+            }
+            assert_eq!(rules[1].domain_regex.as_ref(), Some(&expected));
+            let scoped_lan = rules
+                .iter()
+                .find(|rule| {
+                    rule.resolver_policy.as_deref() == Some(crate::node_dns::POLICY)
+                        && rule.rcode.as_deref() == Some("SERVFAIL")
+                })
+                .unwrap();
+            assert_eq!(scoped_lan.domain_regex.as_ref(), Some(&expected));
+            assert!(scoped_lan.neighbor_server.is_none());
 
             enabled.lan_resolver_for_dns = Some("192.168.1.1".into());
             let generated = build_dns_config(&cfg, &BTreeMap::new(), &enabled);
             let lan = &generated.rules.as_ref().unwrap()[1];
             assert_eq!(lan.server.as_deref(), Some("dns-lan"));
+            assert_eq!(lan.domain_regex, legacy_lan.domain_regex);
             assert!(lan.neighbor_server.is_none());
         }
     }

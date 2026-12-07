@@ -23,6 +23,17 @@ const json = (value) => JSON.stringify(value, null, 2) + '\n';
 const COMPONENTS_START = '  - 桌面 sing-box ';
 const COMPONENTS_END = '  - cronet-go ';
 const SOURCE_START = '════ 对应源码 / Corresponding Source ════';
+const RUNTIME_CAPABILITIES_SOURCE = 'internal/boxruntime/runtime_capabilities.go';
+
+export function desktopSourcePolicy(goVersion, runtimeSource) {
+  // Read the exact runtime field declared by the pinned Core source. An old
+  // Core has no such declaration and retains its existing lock shape.
+  const variant = 'predefined-neighbor-server-v1';
+  const declared = /^[ \t]*add\(\s*"dns\.rules"\s*,\s*"predefined-neighbor-server-v1"\s*,\s*"LOCAL_REPLACE"\s*,/m;
+  const policy = { goVersion };
+  if (declared.test(runtimeSource.replace(/\/\*[\s\S]*?\*\//g, ''))) policy.runtimeCapabilities = [variant];
+  return policy;
+}
 
 export const releaseSelection = (contractSha256) => ({
   schema: 'polaris-app-release-selection-v1', contractPath: CONTRACT_PATH, contractSha256 });
@@ -143,13 +154,16 @@ async function importRelease(tag) {
     assetIndex: { sha256: digest(raw) }, producer: index.producer, legalFiles: index.legalFiles, platforms });
 
   const tree = api(`git/trees/${sourceTree}?recursive=1`);
-  demand(!tree.truncated, 'Source tree listing truncated');
+  demand(tree.sha === sourceTree && !tree.truncated, 'Indexed source tree listing differs or is truncated');
   const entry = (path, type) => {
     const found = tree.tree.find((e) => e.path === path && e.type === type);
     demand(found, `Source ${path} missing`);
     return found;
   };
   const blob = (path) => Buffer.from(api(`git/blobs/${entry(path, 'blob').sha}`).content, 'base64');
+  const runtimeSource = tree.tree.some((entry) => entry.path === RUNTIME_CAPABILITIES_SOURCE && entry.type === 'blob')
+    ? blob(RUNTIME_CAPABILITIES_SOURCE).toString('utf8') : '';
+  contract.sourcePolicy = desktopSourcePolicy(contract.sourcePolicy.goVersion, runtimeSource);
   const goMod = blob('go.mod'), text = goMod.toString(), toolchain = /^toolchain (\S+)$/m.exec(text)?.[1];
   const vendors = Object.fromEntries([...text.matchAll(/^replace (\S+) => (\.\/third_party\/\S+)$/gm)].map(([, module, path]) => [module, {
     version: new RegExp(`^\\t${module.replaceAll('.', '\\.')} (\\S+)`, 'm').exec(text)?.[1], replacementPath: path,
