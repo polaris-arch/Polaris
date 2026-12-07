@@ -418,6 +418,28 @@ func vpnLiveEvidence(profileIdentity: [String: Any]?, expectedIdentity: [String:
     return result
 }
 
+func vpnFailedActivationRuleSourceError(identity: [String: Any], observation: [String: Any],
+                                        nonce: String, generation: UInt64) -> String? {
+    let prefix = "start or reload service: construct service instance: initial runtime source preparation failed: "
+    guard !nonce.isEmpty, observation["observationNonce"] as? String == nonce,
+          let report = observation["report"] as? [String: Any],
+          vpnIdentityMatches(identity, report["identity"] as? [String: Any]),
+          vpnEvidenceGeneration(report["generation"]) == generation,
+          report["lifecycle"] as? String == "failed",
+          report["operationRequestID"] as? String == identity["requestID"] as? String,
+          let error = report["lastError"] as? String, error.hasPrefix(prefix)
+    else { return nil }
+    let detail = error.dropFirst(prefix.count)
+    let pieces = detail.split(separator: " ", maxSplits: 1, omittingEmptySubsequences: false)
+    let pathPrefix = "route.rule_set["
+    guard pieces.count == 2,
+          ["INVALID_SOURCE", "INVALID_SOURCE_VERSION", "SOURCE_READ_FAILED"].contains(String(pieces[0])),
+          pieces[1].hasPrefix(pathPrefix), pieces[1].hasSuffix("]") else { return nil }
+    let ordinal = pieces[1].dropFirst(pathPrefix.count).dropLast()
+    guard let index = UInt64(ordinal), String(index) == ordinal else { return nil }
+    return "\(prefix)\(pieces[0]) \(pathPrefix)\(index)]"
+}
+
 private func vpnHex64(_ value: String) -> Bool {
     value.utf8.count == 64 && value.utf8.allSatisfy { (48...57).contains($0) || (97...102).contains($0) }
 }

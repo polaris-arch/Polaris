@@ -2,6 +2,42 @@ use std::borrow::Cow;
 
 use super::*;
 
+#[test]
+fn startup_rule_source_diagnostics_require_an_exact_terminal_path() {
+    let detail = "initial runtime source preparation failed: INVALID_SOURCE route.rule_set[1]";
+    assert_eq!(initial_rule_source_ordinal(detail), Some(1));
+    assert_eq!(
+        initial_rule_source_ordinal(&format!(
+            "start or reload service: construct service instance: {detail}"
+        )),
+        Some(1),
+    );
+    assert_eq!(
+        scan_core_fatal(&format!("FATAL[0000] create service: {detail}")),
+        Some(CoreFatalKind::RuleSourceRejected(1)),
+    );
+    assert_eq!(
+        initial_rule_source_ordinal(&format!("{detail}\nunrelated exit")),
+        None
+    );
+    assert_eq!(
+        initial_rule_source_ordinal(&format!("{detail} /private/path")),
+        None
+    );
+    assert_eq!(
+        legacy_rule_source_eof_ordinal(
+            "initialize router: parse rule-set[1]: read rule[0]: unexpected EOF"
+        ),
+        Some(1),
+    );
+    assert_eq!(
+        legacy_rule_source_eof_ordinal(
+            "initialize router: parse rule-set[1]: read rule[0]: other error"
+        ),
+        None,
+    );
+}
+
 /// sing-box 行级别映射：DEBUG/TRACE 须如实标级，不得混进 info。
 /// 打断 DEBUG 分支（落回 else → Info）→ 本测转红，即 DEBUG 过滤形同虚设的那个 bug。
 #[test]

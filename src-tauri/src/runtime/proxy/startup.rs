@@ -14,8 +14,9 @@ use polaris_core_supervisor::SingBoxSpawner;
 #[cfg(not(test))]
 use super::core_binary::resolve_core_binary;
 use super::core_log::{
-    config_log, config_on_degraded, log_axes_from_config, pipe_to_log, settle_start_failure,
-    CoreFatalKind, CoreFatalSlot, CoreLogHandoff,
+    CoreFatalKind, CoreFatalSlot, CoreLogHandoff, config_log, config_on_degraded,
+    initial_rule_source_ordinal, legacy_rule_source_eof_ordinal, log_axes_from_config, pipe_to_log,
+    settle_start_failure,
 };
 use super::dns_takeover::dns_takeover_enabled;
 use super::lifecycle::{now_ms, sleep_unless_superseded_on};
@@ -27,8 +28,8 @@ use super::route_replan::{
     managed_tun_interface_for_session, required_interfaces_unavailable, ExitInterfaceId,
     InterfaceFingerprint, RuntimeBindingState, TunAdapterObservation, TunAdapterVerdict,
 };
-use super::tunnel_conflict::own_tunnel_interfaces;
 use super::{ProxyRuntime, ProxyStatus, StartError};
+use super::tunnel_conflict::own_tunnel_interfaces;
 use super::{HELPER_GATE_ABORTED_MSG, HELPER_NOT_INSTALLED_MSG, TUN_ADAPTER_MISSING_MSG};
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::Read;
@@ -67,25 +68,26 @@ use polaris_config_engine::builder::{
     build_id_to_tag_map, generate_sing_box_config_with_report_and_runtime_bindings,
     GenerateConfigDeps, GenerateOutcome, InvalidNode,
 };
-use polaris_config_engine::singbox::{InboundUser, RouteRule, SingBoxConfig};
+use polaris_config_engine::singbox::{InboundUser, RouteRule, RuleSet, SingBoxConfig};
+use polaris_config_engine::user_config::ProxyModeType;
 use polaris_config_engine::user_config::app_config::UserConfig;
 use polaris_config_engine::user_config::dns_constants::{
     is_block_selection, is_direct_selection, BLOCK_TAG, DIRECT_TAG, PROXY_SELECTOR_TAG,
 };
 use polaris_config_engine::user_config::proxy_mode::ProxyMode;
 use polaris_config_engine::user_config::proxy_ports::{control_api_port, local_proxy_port};
+use polaris_config_engine::user_config::ProxyModeType;
 use polaris_config_engine::user_config::server_config::ServerConfig;
 use polaris_config_engine::user_config::tun_config::resolve_win_tun_interface_name;
-use polaris_config_engine::user_config::ProxyModeType;
 use polaris_core_supervisor::port_bookkeeping::{
     FreePortProvider, PrimaryApiPortLedger, ResolvedPort, TokioPortProvider,
 };
 use polaris_core_supervisor::run_config_check;
 use polaris_core_supervisor::{
-    core_ready_budget_ms, core_startup_estimate_ms, decide_peel, wait_for_core_ready,
-    CoreReadyDeps, CoreReadyOutcome, KernelRejection, PeelStep, PortAllocator, PortExclusions,
-    RejectedArray, StdioPolicy, WaitForCoreReadyOptions, CORE_STARTUP_PER_NAIVE_MS,
-    INVALID_REASON_KERNEL_REJECTED, PEEL_TIME_BUDGET,
+    CORE_STARTUP_PER_NAIVE_MS, ConfigCheckVerdict, CoreReadyDeps, CoreReadyOutcome,
+    INVALID_REASON_KERNEL_REJECTED, KernelRejection, PEEL_TIME_BUDGET, PeelStep, PortAllocator,
+    PortExclusions, RejectedArray, StdioPolicy, WaitForCoreReadyOptions, core_ready_budget_ms,
+    core_startup_estimate_ms, decide_peel, wait_for_core_ready,
 };
 use polaris_helper_proto::Platform;
 use polaris_platform_events::NetworkChangeImpact;
@@ -507,7 +509,7 @@ pub(super) const SINGBOX_STARTUP_LOG: &str = "singbox-startup.log";
 /// `sing-box check` 成功缓存。只缓存“同一核二进制 + 除运行期随机端口外完全相同的生成配置”；
 /// 任一结构字段或核身份变化都重新真跑 check。
 pub(super) const KERNEL_GATE_CACHE_FILE: &str = "singbox-check-cache.json";
-pub(super) const KERNEL_GATE_CACHE_SCHEMA: u32 = 2;
+pub(super) const KERNEL_GATE_CACHE_SCHEMA: u32 = 3;
 
 /// 一次已成功 `sing-box check` 的可持久身份。
 ///
@@ -597,13 +599,14 @@ pub(super) fn kernel_gate_cache_record(
     config: &SingBoxConfig,
 ) -> Option<KernelGateCacheRecord> {
     let digest = crate::runtime::tls_fingerprints::binary_digest(binary).ok()?;
-    kernel_gate_cache_record_with_digest(binary, serde_json::to_value(config).ok()?, &digest)
+    kernel_gate_cache_record_with_digest(binary, serde_json::to_value(config).ok()?, &digest, &[])
 }
 
 fn kernel_gate_cache_record_with_digest(
     binary: &Path,
     mut normalized: Value,
     digest: &str,
+    builtin_source_digests: &[String],
 ) -> Option<KernelGateCacheRecord> {
     let metadata = std::fs::metadata(binary).ok()?;
     let binary_path = binary
@@ -612,7 +615,7 @@ fn kernel_gate_cache_record_with_digest(
         .to_string_lossy()
         .into_owned();
     normalize_kernel_gate_config(&mut normalized);
-    let normalized = serde_json::to_vec(&normalized).ok()?;
+    let normalized = serde_json::to_vec(&(normalized, builtin_source_digests)).ok()?;
     Some(KernelGateCacheRecord {
         schema: KERNEL_GATE_CACHE_SCHEMA,
         binary_path,
@@ -620,6 +623,48 @@ fn kernel_gate_cache_record_with_digest(
         binary_sha256: digest.to_owned(),
         config_sha256: polaris_updater::verify::sha256_hex(&normalized),
     })
+}
+
+fn canonical_builtin_source<'a>(source: &'a RuleSet, rules_dir: &str) -> Option<&'a str> {
+    let builtin =
+        polaris_config_engine::user_config::builtin_geo_rulesets::find_builtin(&source.tag)?;
+    let path = source.path.as_deref()?;
+    (source.type_field == "local"
+        && source.format == "binary"
+        && path == format!("{rules_dir}/{}", builtin.file_name))
+    .then_some(path)
+}
+
+pub(super) fn rejected_builtin_source(
+    config: &SingBoxConfig,
+    rules_dir: &str,
+    ordinal: usize,
+) -> Option<String> {
+    let source = config.route.as_ref()?.rule_set.as_ref()?.get(ordinal)?;
+    canonical_builtin_source(source, rules_dir)?;
+    Some(source.tag.clone())
+}
+
+pub(super) fn builtin_source_digests(
+    config: &SingBoxConfig,
+    rules_dir: &str,
+) -> Option<Vec<String>> {
+    use polaris_config_engine::user_config::rule::RULE_RESOURCE_MAX_BYTES;
+    use std::io::Read as _;
+
+    config
+        .route
+        .iter()
+        .flat_map(|route| route.rule_set.iter().flatten())
+        .filter_map(|source| canonical_builtin_source(source, rules_dir))
+        .map(|path| {
+            let meta = std::fs::metadata(path).ok()?;
+            let limit = RULE_RESOURCE_MAX_BYTES as u64;
+            (meta.is_file() && meta.len() <= limit).then_some(())?;
+            let file = std::fs::File::open(path).ok()?;
+            polaris_updater::verify::sha256_reader_hex(file.take(limit + 1)).ok()
+        })
+        .collect()
 }
 
 pub(super) fn load_kernel_gate_cache(path: &Path) -> Option<KernelGateCacheRecord> {
@@ -1448,12 +1493,7 @@ impl ProxyRuntime {
             &self.config.dir().join("rules"),
         );
         if !missing.is_empty() {
-            let message = format!("请先修复内置规则资源：{}", missing.join("、"));
-            self.require_builtin_rule_repair(missing);
-            return Err(StartError::coded(
-                message,
-                code::BUILTIN_RULE_RESOURCES_REPAIR_REQUIRED,
-            ));
+            return Err(self.builtin_rule_start_error(missing));
         }
 
         if let Err(message) = polaris_config_engine::user_config::auto_select::validate_test_url(
@@ -1920,6 +1960,12 @@ impl ProxyRuntime {
             // **闸门剥掉的、以及被拒的那个选中节点，都在这一份里**（走同一条通道，不另开机制；
             // 后者为什么也要进见 `GateOutcome::assemble`）。
             self.emit_invalid_nodes(&gate.invalid_nodes);
+            if let Some(tag) = gate.builtin_rule_repair {
+                if self.gate.generation() != my_gen {
+                    return Ok(self.status());
+                }
+                return Err(self.builtin_rule_start_error(vec![tag]));
+            }
             // 内核拒的正是用户选中的节点 → 终态，不 spawn（理由见 `classify_peel_target`）。
             // **emit 必须在本判定之前**（上一行）：这条腿要 `return Err`，emit 排在后面就永远发不出去，
             // 于是恰恰是「唯一让起核失败的那个节点」拿不到标灰 —— 最需要可视标记的一次反而没有。
@@ -1944,12 +1990,7 @@ impl ProxyRuntime {
                 .cloned()
                 .collect();
             if !missing_builtin.is_empty() {
-                let message = format!("请先修复内置规则资源：{}", missing_builtin.join("、"));
-                self.require_builtin_rule_repair(missing_builtin);
-                return Err(StartError::coded(
-                    message,
-                    code::BUILTIN_RULE_RESOURCES_REPAIR_REQUIRED,
-                ));
+                return Err(self.builtin_rule_start_error(missing_builtin));
             }
             // 网络场景规则报告（剔除 + 告警）：同上，必须是**这一次**生成的产物（R4 重试腿会变）。
             let pruned_env_rules = gate.pruned_env_rules;
@@ -2230,6 +2271,19 @@ impl ProxyRuntime {
                         if let Err(error) = self.kill_core_and_release_main(ts_gate).await {
                             log::warn!("Android 起核失败后收尾停核未确认：{error}");
                         }
+                        if self.gate.generation() == my_gen {
+                            if let Some(tag) =
+                                initial_rule_source_ordinal(&msg).and_then(|ordinal| {
+                                    rejected_builtin_source(
+                                        &singbox_config,
+                                        &deps.runtime_rules_dir,
+                                        ordinal,
+                                    )
+                                })
+                            {
+                                return Err(self.builtin_rule_start_error(vec![tag]));
+                            }
+                        }
                         self.set_error(&msg, error_code);
                         return Err(StartError::coded(msg, error_code));
                     }
@@ -2352,6 +2406,17 @@ impl ProxyRuntime {
                             }
                             if self.gate.generation() != my_gen {
                                 return Ok(self.status());
+                            }
+                            if let Some(tag) =
+                                initial_rule_source_ordinal(&msg).and_then(|ordinal| {
+                                    rejected_builtin_source(
+                                        &singbox_config,
+                                        &deps.runtime_rules_dir,
+                                        ordinal,
+                                    )
+                                })
+                            {
+                                return Err(self.builtin_rule_start_error(vec![tag]));
                             }
                             // These exact prefixes are emitted by the native NSError adapter.
                             // Unknown failures remain StartupFailed; no timeout is permission denial.
@@ -2678,6 +2743,15 @@ impl ProxyRuntime {
                     // #332：核自己吐的 FATAL 才知道**为什么**退出（就绪门只看得到「没了」）。
                     let fatal =
                         self.observe_core_fatal(via_helper, startup_log_cursor, &fatal_slot);
+                    if let Some(CoreFatalKind::RuleSourceRejected(ordinal)) = fatal {
+                        if let Some(tag) = rejected_builtin_source(
+                            &singbox_config,
+                            &deps.runtime_rules_dir,
+                            ordinal,
+                        ) {
+                            return Err(self.builtin_rule_start_error(vec![tag]));
+                        }
+                    }
                     if self.suppress_netenv_after_fatal(fatal) {
                         // R4：本腿不计入重试预算（失败是配置形态导致的确定性失败，不是资源竞态）。
                         attempt = attempt.saturating_sub(1);
@@ -2716,6 +2790,15 @@ impl ProxyRuntime {
                     // #332：超时腿同样可能是核已 FATAL 退出、只是就绪门先走完了预算（真因照样在 stderr 里）。
                     let fatal =
                         self.observe_core_fatal(via_helper, startup_log_cursor, &fatal_slot);
+                    if let Some(CoreFatalKind::RuleSourceRejected(ordinal)) = fatal {
+                        if let Some(tag) = rejected_builtin_source(
+                            &singbox_config,
+                            &deps.runtime_rules_dir,
+                            ordinal,
+                        ) {
+                            return Err(self.builtin_rule_start_error(vec![tag]));
+                        }
+                    }
                     if self.suppress_netenv_after_fatal(fatal) {
                         attempt = attempt.saturating_sub(1);
                         continue;
@@ -4743,9 +4826,13 @@ impl ProxyRuntime {
             // ⇒ 不进缓存、每次真跑一次 check。这比伪造一个身份诚实：伪造出来的键会在换核（换 aar）
             // 之后仍然命中，等于把闸门静默关掉。
             let t_cache = std::time::Instant::now();
-            let cache_record = cache_input.and_then(|(bin, digest, value)| {
-                kernel_gate_cache_record_with_digest(bin, value, digest)
-            });
+            let source_digests = binary
+                .and_then(|_| builtin_source_digests(&gen_out.config, &deps.runtime_rules_dir));
+            let cache_record = cache_input.zip(source_digests.as_deref()).and_then(
+                |((bin, digest, value), source_digests)| {
+                    kernel_gate_cache_record_with_digest(bin, value, digest, source_digests)
+                },
+            );
             let cache_hit = cache_record
                 .as_ref()
                 .is_some_and(|record| self.kernel_gate_cache_hit(record));
@@ -4765,10 +4852,29 @@ impl ProxyRuntime {
                 None => super::android_bridge::check_config(&json).await,
             };
             log::debug!("起核内核配置校验耗时={}ms", t_check.elapsed().as_millis());
+            if let ConfigCheckVerdict::Unattributable(message) = &verdict {
+                let ordinal = initial_rule_source_ordinal(message).or_else(|| {
+                    (binary.is_none() && cfg!(target_os = "android"))
+                        .then(|| legacy_rule_source_eof_ordinal(message))
+                        .flatten()
+                });
+                if let Some(tag) = ordinal.and_then(|ordinal| {
+                    rejected_builtin_source(&gen_out.config, &deps.runtime_rules_dir, ordinal)
+                }) {
+                    let mut outcome =
+                        GateOutcome::assemble(gen_out, effective, json, peeled, checks_run, None);
+                    outcome.builtin_rule_repair = Some(tag);
+                    return Ok(outcome);
+                }
+            }
             let rejection = match decide_peel(&verdict, started.elapsed(), PEEL_TIME_BUDGET) {
                 PeelStep::Proceed => {
                     if let Some(record) = cache_record {
-                        self.remember_kernel_gate_cache(record);
+                        if builtin_source_digests(&gen_out.config, &deps.runtime_rules_dir)
+                            == source_digests
+                        {
+                            self.remember_kernel_gate_cache(record);
+                        }
                     }
                     return Ok(GateOutcome::assemble(
                         gen_out, effective, json, peeled, checks_run, None,
@@ -4895,6 +5001,12 @@ impl ProxyRuntime {
             ));
         }
         crate::runtime::tls_fingerprints::probe_cli_observation(binary).await
+    }
+
+    fn builtin_rule_start_error(&self, tags: Vec<String>) -> StartError {
+        let message = format!("请先修复内置规则资源：{}", tags.join("、"));
+        self.require_builtin_rule_repair(tags);
+        StartError::coded(message, code::BUILTIN_RULE_RESOURCES_REPAIR_REQUIRED)
     }
 
     pub(super) async fn startup_config_check(
@@ -5026,6 +5138,7 @@ pub(super) struct GateOutcome {
     /// Android 直接把这些字节交给 libbox。只有原生就绪的应用会话才能提交重启源。
     pub(super) config_json: String,
     pub(super) pruned_rule_set_tags: Vec<String>,
+    builtin_rule_repair: Option<String>,
     /// 网络场景规则报告（`GenerateOutcome::pruned_env_rules` 原样带出）。
     pub(super) pruned_env_rules: Vec<PrunedEnvRule>,
     /// 本次写进配置的网络场景 canary（`GenerateOutcome::network_canary` 原样带出）。
@@ -5085,6 +5198,7 @@ impl GateOutcome {
             mesh_route_dns_owner_server_id: outcome.mesh_route_dns_owner_server_id,
             config_json,
             pruned_rule_set_tags: outcome.pruned_rule_set_tags,
+            builtin_rule_repair: None,
             pruned_env_rules: outcome.pruned_env_rules,
             network_canary: outcome.network_canary,
             invalid_nodes: outcome

@@ -1144,8 +1144,9 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
             lifecycle.complete(pending.token, phase: "failed", stopped: true,
                 error: error.localizedDescription)
             publishReport()
+            let failure = lifecycle.observeSession(identity: identity, nonce: nonce, expectedGeneration: pending.token)
             pending.completion.finish(error)
-            reply?(nil)
+            reply?(failure.flatMap { try? JSONEncoder().encode($0) })
         }
     }
 

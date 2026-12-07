@@ -792,6 +792,7 @@ fn strip_level_prefix(s: &str) -> &str {
 /// 不是我方 message 的关键字 —— 后者就是 [`code`] 模块头注说的「猜 message = 伪造分类」。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum CoreFatalKind {
+    RuleSourceRejected(usize),
     /// The selected Cronet library failed to load before the core became ready.
     CronetLoadFailed,
     /// 给 TUN 网卡装地址这一步失败（地址被占 / 系统拒绝分配）→ [`code::TUN_ADDRESS_UNAVAILABLE`]。
@@ -807,6 +808,42 @@ pub(crate) enum CoreFatalKind {
 
 /// R4 判据字面量（内核源码里的 ASCII 常量，与系统语言无关）。
 pub(super) const DHCP_MONITOR_MISSING_TOKEN: &str = "missing monitor for auto DHCP";
+
+/// The Core shares this bounded diagnostic between CLI and Libbox.
+pub(super) fn initial_rule_source_ordinal(message: &str) -> Option<usize> {
+    let line = message.lines().rev().find(|line| !line.trim().is_empty())?;
+    let line = strip_core_log_decoration(line);
+    let detail = line
+        .strip_prefix("create service: ")
+        .or_else(|| line.strip_prefix("start or reload service: construct service instance: "))
+        .or_else(|| line.strip_prefix("construct service instance: "))
+        .unwrap_or(&line);
+    let (code, path) = detail
+        .strip_prefix("initial runtime source preparation failed: ")?
+        .split_once(' ')?;
+    if !matches!(
+        code,
+        "INVALID_SOURCE" | "INVALID_SOURCE_VERSION" | "SOURCE_READ_FAILED"
+    ) {
+        return None;
+    }
+    let digits = path.strip_prefix("route.rule_set[")?.strip_suffix(']')?;
+    parse_rule_source_index(digits)
+}
+
+/// Android's existing Libbox check uses the legacy router constructor.
+pub(super) fn legacy_rule_source_eof_ordinal(message: &str) -> Option<usize> {
+    let (source, rule) = message
+        .strip_prefix("initialize router: parse rule-set[")?
+        .split_once("]: read rule[")?;
+    parse_rule_source_index(rule.strip_suffix("]: unexpected EOF")?)?;
+    parse_rule_source_index(source)
+}
+
+fn parse_rule_source_index(digits: &str) -> Option<usize> {
+    let index = digits.parse::<usize>().ok()?;
+    (digits == index.to_string()).then_some(index)
+}
 
 /// [`CoreFatalKind`] 的跨任务投递槽：`pipe_to_log` 的转发任务写、起核腿失败时读。
 pub(crate) type CoreFatalSlot = Arc<Mutex<Option<CoreFatalKind>>>;
@@ -847,6 +884,9 @@ pub(super) fn classify_core_fatal_line(line: &str, level: log::Level) -> Option<
     // 只看错误档（FATAL/ERROR）。正常 INFO 行里出现这些词只可能是别人的日志噪音。
     if level != log::Level::Error {
         return None;
+    }
+    if let Some(index) = initial_rule_source_ordinal(line) {
+        return Some(CoreFatalKind::RuleSourceRejected(index));
     }
     if line.contains(DHCP_MONITOR_MISSING_TOKEN) {
         return Some(CoreFatalKind::DhcpMonitorMissing);
@@ -913,7 +953,9 @@ pub(super) fn settle_start_failure(
             code::TUN_ADDRESS_UNAVAILABLE,
         ),
         // R4 已在起核腿就地兜底重试；走到终态说明重试后仍失败，没有专属文案可给。
-        Some(CoreFatalKind::DhcpMonitorMissing) | None => (base_msg, code::STARTUP_FAILED),
+        Some(CoreFatalKind::DhcpMonitorMissing | CoreFatalKind::RuleSourceRejected(_)) | None => {
+            (base_msg, code::STARTUP_FAILED)
+        }
     }
 }
 

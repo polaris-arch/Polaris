@@ -1,5 +1,7 @@
 use super::*;
-use crate::runtime::proxy::startup::kernel_gate_cache_record;
+use crate::runtime::proxy::startup::{
+    builtin_source_digests, kernel_gate_cache_record, rejected_builtin_source,
+};
 use polaris_config_engine::singbox::RouteRule;
 use polaris_config_engine::user_config::dns_constants::{BLOCK_SERVER_ID, BLOCK_TAG};
 use polaris_core_supervisor::{PortAllocator, PortExclusions};
@@ -939,9 +941,9 @@ async fn missing_core_requires_install_and_readback_even_with_an_installed_helpe
     use crate::runtime::helper::{SelectedCoreSnapshot, SelectedCoreState};
     use crate::runtime::helper::{TrustedReleaseCore, TrustedReleaseRegistrationError};
     use polaris_helper_proto::proto_version::{
+    use HelperGateDecision::{Abort, Proceed};
         WINDOWS_EXACT_OBJECT as PREVIOUS, WINDOWS_TRUSTED_RELEASE as CURRENT,
     };
-    use HelperGateDecision::{Abort, Proceed};
 
     let snapshot = |state, ready, upgradeable| HelperStatusSnapshot {
         ready,
@@ -3694,6 +3696,37 @@ fn kernel_gate_cache_round_trips_atomically_and_corruption_is_a_miss() {
         None,
         "旧 schema 必须 fail miss"
     );
+}
+
+#[test]
+fn builtin_source_attribution_and_cache_follow_the_generated_path_and_bytes() {
+    let directory = fresh_test_dir();
+    let rules_dir = directory.to_str().unwrap();
+    let builtin = format!("{rules_dir}/geosite-cn.srs");
+    let user = format!("{rules_dir}/user.srs");
+    let config: SingBoxConfig = serde_json::from_value(serde_json::json!({
+        "log": { "level": "warn", "timestamp": false }, "inbounds": [], "outbounds": [],
+        "route": { "rules": [], "rule_set": [
+            { "type": "local", "format": "binary", "tag": "geosite-cn", "path": user },
+            { "type": "local", "format": "binary", "tag": "geosite-cn", "path": builtin },
+        ] }
+    }))
+    .unwrap();
+    std::fs::write(&builtin, b"SRS\x01good").unwrap();
+    let original = builtin_source_digests(&config, rules_dir).unwrap();
+    std::fs::write(&user, b"SRS\x01corrupt").unwrap();
+    assert_eq!(
+        builtin_source_digests(&config, rules_dir),
+        Some(original.clone())
+    );
+    std::fs::write(&builtin, b"SRS\x01fail").unwrap();
+    assert_ne!(builtin_source_digests(&config, rules_dir), Some(original));
+    assert_eq!(rejected_builtin_source(&config, rules_dir, 0), None);
+    assert_eq!(
+        rejected_builtin_source(&config, rules_dir, 1).as_deref(),
+        Some("geosite-cn")
+    );
+    assert_eq!(rejected_builtin_source(&config, rules_dir, 2), None);
 }
 
 #[cfg(unix)]

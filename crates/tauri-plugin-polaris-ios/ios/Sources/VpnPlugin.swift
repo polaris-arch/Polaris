@@ -887,8 +887,14 @@ final class VpnPlugin: Plugin {
                                     try actualSession.sendProviderMessage(JSONSerialization.data(withJSONObject: activation)) { data in
                                         DispatchQueue.main.async {
                                             guard self.current(op), op.managedActivationPending else { return }
-                                            guard let data, let observed = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-                                                  vpnLiveEvidence(profileIdentity: identity, expectedIdentity: identity,
+                                            guard let data, let observed = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+                                                fail("StartupFailed: Managed activation did not return the original owner terminal"); return
+                                            }
+                                            if let error = vpnFailedActivationRuleSourceError(identity: identity, observation: observed,
+                                                nonce: activationNonce, generation: generation.uint64Value) {
+                                                fail(error); return
+                                            }
+                                            guard vpnLiveEvidence(profileIdentity: identity, expectedIdentity: identity,
                                                     observation: observed, nonce: activationNonce, expectedGeneration: generation.uint64Value) != nil else {
                                                 fail("StartupFailed: Managed activation did not return the original owner terminal"); return
                                             }

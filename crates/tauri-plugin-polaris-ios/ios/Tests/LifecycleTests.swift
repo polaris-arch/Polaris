@@ -1225,6 +1225,20 @@ struct LifecycleTests {
             nonce: "stale-nonce", expectedGeneration: liveGeneration) == nil)
         assert(vpnLiveEvidence(profileIdentity: profile, expectedIdentity: profile, observation: observation,
             nonce: "fresh-nonce", expectedGeneration: liveGeneration + 1) == nil)
+        let failed = TunnelLifecycle()
+        let failedGeneration = try failed.start(identity)
+        let sourceError = "start or reload service: construct service instance: initial runtime source preparation failed: INVALID_SOURCE route.rule_set[1]"
+        assert(failed.complete(failedGeneration, phase: "failed", stopped: true, error: sourceError))
+        let failedWire = try JSONSerialization.jsonObject(with: JSONEncoder().encode(
+            failed.observeSession(identity: identity, nonce: "activate", expectedGeneration: failedGeneration)!)) as! [String: Any]
+        assert(vpnFailedActivationRuleSourceError(identity: profile, observation: failedWire,
+            nonce: "activate", generation: failedGeneration) == sourceError)
+        assert(vpnFailedActivationRuleSourceError(identity: replaced, observation: failedWire,
+            nonce: "activate", generation: failedGeneration) == nil)
+        assert(vpnFailedActivationRuleSourceError(identity: profile, observation: failedWire,
+            nonce: "activate", generation: failedGeneration + 1) == nil)
+        assert(vpnFailedActivationRuleSourceError(identity: profile, observation: failedWire,
+            nonce: "stale", generation: failedGeneration) == nil)
         let other = TunnelIdentity(sessionID: "session-b", requestID: "start-b", configDigest: "digest-b")
         assert(live.observeSession(identity: other, nonce: "fresh-nonce") == nil)
         assert(live.observeSession(identity: identity, nonce: "") == nil)
