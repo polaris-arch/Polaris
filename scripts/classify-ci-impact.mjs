@@ -409,6 +409,11 @@ export const PACKAGE_IMPACT_SCOPES = Object.freeze({
     platforms: ['linux'],
     why: 'dlopen2 本地副本（只改 Windows 段的 windows-sys 0.61 改 0.101，发行目标不编译那段），tao 在 Linux 上用它加载 GTK/X11 库。',
   },
+  'vendor/libloading/': {
+    kernel: false,
+    platforms: ALL,
+    why: 'libloading 本地副本（Windows 段的 windows-link 改 0.101），btls-sys 构建期经 bindgen、clang-sys 用它，core-supervisor 的测试也用它。',
+  },
   'vendor/derive_more-impl/': {
     kernel: false,
     platforms: ALL,
