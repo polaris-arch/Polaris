@@ -973,29 +973,30 @@ pub fn run() {
             // ── 配置根目录注入（供无 AppHandle 的自由函数取用）──
             runtime::core_paths::init_base_dir(config_dir.clone());
 
-            // ── 内置 geo 规则集播种（调用点 1/2：应用启动；对齐 上游 `index.ts:1834`）──
-            // 不种 → `<userData>/rules` 恒空 → route builder 一个 rule_set 都不注入 → 全部 geo 规则被
-            // fail-closed 剪掉。**必须早于任何起核路径**（自动连接就在 setup 尾巴上）。
-            // 幂等 + best-effort：已有有效副本跳过，失败只记日志不阻断启动。
-            //
-            // **启动这次（且只有这次）开出厂态刷新**（`refresh_out_of_box`，对齐 上游
-            // `index.ts:1834` 的 `refreshOutOfBox: true`）：此刻无并发的规则资源更新，刷新落地无竞态。
-            // 不开这条，「装 v1 → 播种 → 升 v2（随包带新 geo 数据）」的出厂态用户会永久冻结在 v1。
-            // 出厂态判据取自同一份 raw config 的 `builtinGeoMeta`（上面图形逃生门已读过，不重复 IO）。
+            // 装配 18 crate 运行时（注入 tokio / std::fs / 真 socket / 真 HTTP client）。
+            let app_runtime = AppRuntime::new(config_dir)?;
+            let read_saved_config = || {
+                app_runtime.config().current().ok().and_then(|raw| {
+                    serde_json::from_value::<polaris_config_engine::user_config::UserConfig>(raw).ok()
+                })
+            };
+            let saved_config = raw_config.as_ref().and_then(|_| read_saved_config());
+            let root = app_runtime.config().dir();
+            // 首次启动播种随包资源。已有配置的当前依赖保留原件，交由重置提示与 Core 检查。
             runtime::geo_seed::seed_builtin_rule_sets_into(
-                &config_dir,
+                root,
                 "启动",
                 &runtime::geo_seed::SeedOptions {
                     network_updated_tags: runtime::geo_seed::network_updated_tags_from_raw(
                         raw_config.as_deref(),
                     ),
                     refresh_out_of_box: true,
+                    required_tags: saved_config
+                        .as_ref()
+                        .map(runtime::geo_seed::required_builtin_rule_tags)
+                        .unwrap_or_default(),
                 },
             );
-
-            // 装配 18 crate 运行时（注入 tokio / std::fs / 真 socket / 真 HTTP client）。
-            // 传输层 client 建不起来 = 网络栈残缺 → 报错退出（? 冒泡给 setup），不带病硬跑。
-            let app_runtime = AppRuntime::new(config_dir)?;
 
             // 把现役内核路径注入 UpdaterRuntime（版本读取的探测目标）。Android / iOS 的内核不是
             // 独立可执行文件，没有可探测的对象。这里只取路径，整文件哈希留给首次起核。
@@ -1030,10 +1031,7 @@ pub fn run() {
                     app: app.handle().clone(),
                 },
             ));
-            if let Some(config) = app_runtime.config().current().ok()
-                .and_then(|raw| serde_json::from_value::<polaris_config_engine::user_config::UserConfig>(raw).ok())
-            {
-                let root = app_runtime.config().dir();
+            if let Some(config) = saved_config.or_else(read_saved_config) {
                 app_runtime.proxy.require_builtin_rule_repair(
                     runtime::geo_seed::missing_required_builtin_rule_tags(
                         &config, &root.join("rules"),

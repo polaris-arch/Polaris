@@ -164,7 +164,10 @@ fn sweep_stale_test_dirs() {
 /// `as_nanos()` 展示精度，两个测试会撞进同一目录并互删夹具。
 fn fresh_test_dir() -> TestDir {
     sweep_stale_test_dirs();
-    TestDir::new(TEST_DIR_PREFIX)
+    let dir = TestDir::new(TEST_DIR_PREFIX);
+    // Runtime fixtures begin after App startup has populated the bundled rules.
+    crate::runtime::geo_seed::seed_builtin_rule_sets_into(&dir, "test setup", &Default::default());
+    dir
 }
 
 pub(in crate::runtime::proxy) struct TestDnsFlushExec;

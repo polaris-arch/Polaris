@@ -891,6 +891,21 @@ async fn helper_gate_covers_start_and_restart_entries() {
     );
 }
 
+#[tokio::test]
+async fn start_requires_repair_for_a_deleted_initialized_builtin() {
+    let (rt, dir, helper_calls) = test_runtime_gated(HelperGateDecision::Abort);
+    rt.config.current().unwrap();
+    let missing = dir.join("rules/geosite-private.srs");
+    std::fs::remove_file(&missing).unwrap();
+
+    let error = rt.start(tun_config()).await.unwrap_err();
+
+    assert_eq!(error.code, Some(code::BUILTIN_RULE_RESOURCES_REPAIR_REQUIRED));
+    assert_eq!(*rt.builtin_rule_repairs.read().unwrap(), ["geosite-private"]);
+    assert_eq!(helper_calls.load(Ordering::SeqCst), 0);
+    assert!(!missing.exists());
+}
+
 /// 用户取消 → **干净终态** `HELPER_GATE_ABORTED`，而不是静默停止或伪装成启动失败。
 ///
 /// 变异有牙：把 Abort 腿的码换成 `HELPER_NOT_INSTALLED` → 断言红（两码的用户下一步动作相反，

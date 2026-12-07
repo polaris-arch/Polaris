@@ -1511,11 +1511,14 @@ impl ProxyRuntime {
             .map_err(|error| StartError::from(error.to_string()))?;
         let user_config: UserConfig = serde_json::from_value(config.clone())
             .map_err(|e| format!("配置解析失败（UserConfig）: {e}"))?;
-        // Check required local sources before helper authorization or native VPN reservation.
+        // Keep missing or damaged dependencies visible before helper authorization or VPN reservation.
         crate::runtime::geo_seed::seed_builtin_rule_sets_into(
             self.config.dir(),
             "起核前",
-            &crate::runtime::geo_seed::SeedOptions::default(),
+            &crate::runtime::geo_seed::SeedOptions {
+                required_tags: crate::runtime::geo_seed::required_builtin_rule_tags(&user_config),
+                ..Default::default()
+            },
         );
         let missing = crate::runtime::geo_seed::missing_required_builtin_rule_tags(
             &user_config,

@@ -112,6 +112,42 @@ fn reseeds_over_invalid_existing_copy() {
     let _ = std::fs::remove_dir_all(&root);
 }
 
+#[test]
+fn leaves_required_files_for_explicit_repair_and_core_check() {
+    let root = tmp_root("required-repair");
+    let files = ["geoip-cn.srs", "geosite-cn.srs", "geosite-private.srs"];
+    let bundled = bundled_with(&root, &files, b"SRS\x01\x78\x9c\x01bundled-factory-data");
+    let runtime = root.join("rules");
+    std::fs::create_dir_all(&runtime).unwrap();
+    let damaged = b"bad-magic";
+    let needs_core_check = b"SRS\x01\x78\x9c\xfftruncated";
+    std::fs::write(runtime.join(files[0]), damaged).unwrap();
+    std::fs::write(runtime.join(files[1]), needs_core_check).unwrap();
+
+    for refresh_out_of_box in [false, true] {
+        let opts = SeedOptions {
+            required_tags: files
+                .into_iter()
+                .map(|name| name.trim_end_matches(".srs").to_owned())
+                .collect(),
+            refresh_out_of_box,
+            ..Default::default()
+        };
+        let report = seed_builtin_rule_sets(&bundled, &runtime, &opts);
+        assert!(["geoip-cn", "geosite-private"].into_iter().all(|tag| {
+            report.still_missing.iter().any(|missing| missing == tag)
+        }));
+        assert!(!report.still_missing.iter().any(|tag| tag == "geosite-cn"));
+        assert_eq!(std::fs::read(runtime.join(files[0])).unwrap(), damaged);
+        assert_eq!(
+            std::fs::read(runtime.join(files[1])).unwrap(),
+            needs_core_check
+        );
+        assert!(!runtime.join(files[2]).exists());
+    }
+    std::fs::remove_dir_all(root).unwrap();
+}
+
 /// 随包文件**损坏**（打包污染）→ 不种，如实报 still_missing。
 /// 变异锁：删 `is_valid_srs_file(src)` 守卫 → 坏文件被种进运行时目录 + still_missing 变空 → 转红。
 #[test]
@@ -219,6 +255,7 @@ fn refresh_skips_network_updated_tags() {
     let opts = SeedOptions {
         network_updated_tags: ["geosite-cn".to_string()].into_iter().collect(),
         refresh_out_of_box: true,
+        ..Default::default()
     };
 
     let report = seed_builtin_rule_sets(&bundled, &runtime, &opts);

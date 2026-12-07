@@ -12,8 +12,8 @@
 //! - **出厂态刷新**（[`SeedOptions::refresh_out_of_box`]，**仅启动时**）：dest 有效但与随包文件大小
 //!   不一致，且该 tag 无网络更新记录（`config.builtinGeoMeta[tag].updatedAt` 缺失 = 出厂态）→
 //!   刷新为新出厂版。移植 上游 `builtin-geo-rulesets.ts:170-186`，那里明记这条正是
-//!   「seed-if-missing 后出厂态用户跨升级冻结在首装版」的回归修复：装 v1 → 播种 → 升 v2（随包带
-//!   新 geo 数据）→ dest 仍有效 → 永不更新。**有网络更新记录的副本永不被出厂版覆盖。**
+//!   「seed-if-missing 后出厂态用户跨升级冻结在首装版」的回归修复。已配置且实际依赖的副本
+//!   留给已有完整性检查和资源更新处理，长度变化不能证明旧副本是健康的工厂版。
 //! - **校验 src**：只校验 dest 会把损坏的随包文件（404/空文件污染打包）原样种进运行时目录，
 //!   之后 route builder 照样判无效 → 白种一场。坏 src 留给网络更新兜底。
 //! - **原子写**：copy 到 tmp 再 `rename`。半写文件被 TUN 特权核读到 = `initialize rule-set` FATAL。
@@ -56,6 +56,8 @@ pub struct SeedOptions {
     /// 出厂态刷新开关。**仅启动时传 true**：此刻无并发的规则资源更新，刷新落地无竞态；
     /// 运行中（起核前）那次只做「缺失补种」，不与并发更新争抢。
     pub refresh_out_of_box: bool,
+    /// 已初始化配置当前依赖的内置资源。保留原件供 Core 检查，缺失时走重置流程。
+    pub required_tags: BTreeSet<String>,
 }
 
 /// 单次播种结果。
@@ -65,10 +67,9 @@ pub struct SeedReport {
     pub seeded: Vec<String>,
     /// 本次因**出厂态刷新**被覆盖的文件名（`seeded` 的子集语义：也在 `seeded` 里）。
     pub refreshed: Vec<String>,
-    /// 播种后**仍然**无有效本地副本的 tag（随包缺失 / 随包损坏 / 落盘失败）。
+    /// 播种后仍无可用本地副本的 tag，包括留待重置的依赖。
     ///
-    /// 非空 ⇒ 起核时这些 tag 的规则仍会被 fail-closed 剪掉。
-    /// **刷新失败不计入**：dest 仍是有效副本，只是版本旧，规则照样注入。
+    /// **刷新失败不计入**：旧副本仍可供规则使用。
     pub still_missing: Vec<String>,
 }
 
@@ -98,6 +99,12 @@ pub fn seed_builtin_rule_sets(
     for b in builtin_geo_rulesets() {
         let dest = runtime_dir.join(&b.file_name);
         let src = bundled_dir.join(&b.file_name);
+        if opts.required_tags.contains(&b.tag) {
+            if !resource_file_usable(&dest, RuleResourceFormat::Binary) {
+                report.still_missing.push(b.tag);
+            }
+            continue;
+        }
         let Some(reason) = seed_reason(&src, &dest, &b.tag, opts) else {
             continue;
         };
@@ -376,9 +383,7 @@ fn resolve_data_candidates(candidates: Vec<PathBuf>) -> Option<PathBuf> {
 
 /// 从 `config.json` 原文本抽「已网络更新过」的内置 geo tag 集（`builtinGeoMeta[tag].updatedAt` 存在）。
 ///
-/// 读原文本而非走 store：启动时的调用点在 store 装配之前（与图形逃生门同一位置的 raw config）。
-/// 任何解析异常 → 空集 = 「全部视作出厂态」= 刷新腿全开，这是安全方向（最坏是把已更新副本刷回出厂版，
-/// 而 Polaris 当前**没有任何代码**往 `<userData>/rules/` 写网络版，故该最坏情形当前不可达）。
+/// 复用启动时图形兼容读到的原文本；无可用元数据时返回空集。
 pub fn network_updated_tags_from_raw(raw: Option<&str>) -> BTreeSet<String> {
     let Some(meta) = raw
         .and_then(|s| serde_json::from_str::<serde_json::Value>(s).ok())
@@ -435,7 +440,7 @@ pub fn seed_builtin_rule_sets_into(config_dir: &Path, occasion: &str, opts: &See
     }
     if !report.still_missing.is_empty() {
         log::warn!(
-            "内置 geo 规则集播种后仍缺失（{occasion}）：{}；引用它们的分流规则本次起核会被跳过",
+            "内置 geo 规则集播种后仍缺失或不可用（{occasion}）：{}",
             report.still_missing.join(", ")
         );
     }
