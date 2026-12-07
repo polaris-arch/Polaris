@@ -785,6 +785,85 @@ async fn host_dns_baseline_rejection_and_wrong_token_preserve_running_config() {
     assert!(rt.pending_force_restart.read().unwrap().is_none());
 }
 
+#[tokio::test]
+async fn required_restart_is_confirmed_once_by_the_backend() {
+    let (rt, _dir, running, candidate) = host_dns_restart_fixture();
+    let pending = ts_pending_raw_fixture(&rt, candidate.clone());
+    let (_rpc, server) =
+        native_retirement_rpc_peer(&rt, &pending, committed_ts_receipt(&pending)).await;
+    let choice = rt.restart_choice_for_test();
+    assert_eq!(choice.status, "restartRequired");
+    let reasons = choice.reasons.clone();
+    let result = rt.apply_required_restart(choice).await;
+    assert_eq!(result.status, "applied");
+    assert!(result.auto_rebuilt);
+    assert_eq!(result.reasons, reasons);
+    assert!(result.restart_confirmation.is_none());
+    let id = result.apply_id.expect("scheduled restart id");
+    let scheduled = rt.pending_force_restart.read().unwrap().clone();
+    let Some((scheduled_id, snapshot, super::super::ForceRestartSource::Confirmed { .. })) =
+        scheduled
+    else {
+        panic!("automatic confirmation must use the confirmed restart path");
+    };
+    assert_eq!((scheduled_id, snapshot), (id, candidate));
+    assert_eq!(rt.current_config_snapshot(), Some(running));
+    server.abort();
+    let _ = server.await;
+}
+
+#[tokio::test]
+async fn automatic_restart_keeps_token_and_revision_conflicts() {
+    let (rt, _dir, running, candidate) = host_dns_restart_fixture();
+    let pending = ts_pending_raw_fixture(&rt, candidate);
+    let (_rpc, server) =
+        native_retirement_rpc_peer(&rt, &pending, committed_ts_receipt(&pending)).await;
+    let stale = rt.restart_choice_for_test();
+    let current = rt.restart_choice_for_test();
+    let result = rt.apply_required_restart(stale).await;
+    assert_eq!(result.status, "conflict");
+    assert!(!result.auto_rebuilt);
+    assert!(rt.pending_force_restart.read().unwrap().is_none());
+    // A later save invalidates the current choice inside the confirmed path.
+    rt.config.save_full(&running).unwrap();
+    let result = rt.apply_required_restart(current).await;
+    assert_eq!(result.status, "conflict");
+    assert!(!result.auto_rebuilt);
+    assert!(rt.pending_force_restart.read().unwrap().is_none());
+    assert_eq!(rt.current_config_snapshot(), Some(running));
+    server.abort();
+    let _ = server.await;
+}
+
+#[tokio::test]
+async fn repeated_restart_request_fails_without_another_choice() {
+    let (rt, _dir, _running, _candidate) = host_dns_restart_fixture();
+    let mut repeated = RuntimeApplyResult::restart_required("structuralChange", vec![]);
+    repeated.restart_confirmation = Some("second".into());
+    let result = rt.settle_automatic_restart(repeated, vec![]);
+    assert_eq!(result.status, "rejected");
+    assert!(!result.auto_rebuilt);
+    assert!(result.restart_confirmation.is_none());
+    assert_eq!(result.reasons[0].code, "AUTOMATIC_RESTART_REPEATED");
+    assert!(rt.pending_force_restart.read().unwrap().is_none());
+    assert!(rt.pending_changes().pending_apply);
+}
+
+#[tokio::test]
+async fn failed_automatic_confirmation_keeps_the_original_failure() {
+    let (rt, _dir, running, candidate) = host_dns_restart_fixture();
+    let choice = rt.restart_choice_for_test();
+    // No admitted runtime baseline: the confirmed path refuses before any restart.
+    let result = rt.apply_required_restart(choice).await;
+    assert_eq!(result.status, "unconfirmed");
+    assert!(!result.auto_rebuilt);
+    assert!(result.apply_id.is_none());
+    assert!(rt.pending_force_restart.read().unwrap().is_none());
+    assert_eq!(rt.current_config_snapshot(), Some(running));
+    assert_eq!(rt.config.current().unwrap(), candidate);
+    assert!(rt.pending_changes().pending_apply);
+}
+
 fn prepare_log_edit(rt: &ProxyRuntime) -> PreparedConfigEdit {
     let (_, edit) = rt
         .config

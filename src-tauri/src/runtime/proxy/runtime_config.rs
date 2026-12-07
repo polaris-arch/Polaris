@@ -552,6 +552,9 @@ pub(crate) struct RuntimeApplyResult {
     pub native_retirements: Vec<NativeRetirementDebt>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub persistence_mode: Option<String>,
+    /// The backend accepted a required restart; `reasons` keeps its cause.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub auto_rebuilt: bool,
     #[serde(skip)]
     tracked_selection_pending: bool,
     #[serde(skip)]
@@ -582,6 +585,7 @@ impl RuntimeApplyResult {
             retirement_state: None,
             native_retirements: vec![],
             persistence_mode: None,
+            auto_rebuilt: false,
             tracked_selection_pending: false,
             rejected_selection_revision: None,
             reasons: vec![],
@@ -5882,6 +5886,41 @@ impl ProxyRuntime {
             Err(_) => return RuntimeApplyResult::status("rejected"),
         };
         Box::pin(self.apply_runtime_candidate(candidate, false)).await
+    }
+
+    /// Accepts a restart choice on the user's behalf exactly once. Token and
+    /// revision fences stay with the confirmed path; a refused token returns as-is.
+    pub(crate) async fn apply_required_restart(
+        self: &Arc<Self>,
+        result: RuntimeApplyResult,
+    ) -> RuntimeApplyResult {
+        let token = match &result.restart_confirmation {
+            Some(token) if result.status == "restartRequired" => token.clone(),
+            _ => return result,
+        };
+        let confirmed = Box::pin(self.apply_pending_transaction(Some(token))).await;
+        self.settle_automatic_restart(confirmed, result.reasons)
+    }
+
+    fn settle_automatic_restart(
+        &self,
+        mut confirmed: RuntimeApplyResult,
+        reasons: Vec<RuntimeApplyReason>,
+    ) -> RuntimeApplyResult {
+        if confirmed.status == "restartRequired" {
+            log::warn!("automatic restart confirmation asked for another restart");
+            return self.remember_runtime_result(RuntimeApplyResult::rejected(
+                "AUTOMATIC_RESTART_REPEATED",
+                "runtime.restart",
+            ));
+        }
+        // Only the scheduled restart carries the marker; its ready or failed
+        // lifecycle event (same apply_id) still settles the outcome.
+        if confirmed.status == "applied" {
+            confirmed.auto_rebuilt = true;
+            confirmed.reasons = reasons;
+        }
+        confirmed
     }
 
     pub(crate) fn cancel_runtime_restart_choice(&self, token: &str) -> RuntimeApplyResult {

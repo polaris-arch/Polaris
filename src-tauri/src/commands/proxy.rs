@@ -431,7 +431,7 @@ pub fn proxy_get_pending_changes(
     ApiResponse::ok(state.proxy().pending_changes())
 }
 
-/// Apply saved changes through HOT negotiation; restart requires its bound confirmation token.
+/// Apply saved changes through HOT negotiation; a required restart is confirmed once by the backend.
 ///
 /// 返回 `{ ok, status }`，status ∈ `applied | deferred | skipped`（对齐 上游 proxy-handlers.ts:122-127）。
 /// status 由**真实运行态 + lifecycle 在飞判定**得出（此前硬编码 `"applied"` → UI 误报成功）。
@@ -483,6 +483,8 @@ pub async fn proxy_apply_pending_changes(
         )
         .await
     };
+    // 必须重建时由后端代用户确认一次，renderer 不再收到 restartRequired 选择。
+    let result = Box::pin(state.proxy.clone().apply_required_restart(result)).await;
     Ok(ApiResponse::ok(
         serde_json::to_value(result).map_err(|_| ())?,
     ))

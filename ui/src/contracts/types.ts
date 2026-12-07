@@ -930,4 +930,6 @@ export interface PendingApplyResult {
   reasons?: { code: string; path: string }[];
   pendingApply?: boolean;
   restartRequired?: boolean;
+  /** Backend accepted a required restart on the user's behalf; `reasons` keeps its cause. */
+  autoRebuilt?: boolean;
 }
