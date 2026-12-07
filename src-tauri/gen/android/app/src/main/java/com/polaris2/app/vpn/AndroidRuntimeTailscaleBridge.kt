@@ -11,7 +11,7 @@ import java.lang.reflect.Proxy
 import java.util.concurrent.atomic.AtomicBoolean
 import org.json.JSONObject
 
-/** Typed Go V1 registration. An older selected libbox keeps its cold-only Tailscale path. */
+/** Typed Go registration for the original Android main server. */
 internal object AndroidRuntimeTailscaleBridge {
     private const val CONTRACT = "polaris-android-runtime-ts-writer-v1"
     private const val ADMISSION_CONTRACT = "polaris-android-runtime-ts-admission-v1"
@@ -36,17 +36,26 @@ internal object AndroidRuntimeTailscaleBridge {
     }
 
     fun register(server: CommandServer, owner: MainKernelAttempt<CommandServer>, dataDir: File, current: () -> Boolean) {
-        val setter = server.javaClass.methods.singleOrNull {
+        val v2Setter = server.javaClass.methods.singleOrNull { it.name == "setRuntimeTailscalePlatformV2" }
+        val v2 = try {
+            Class.forName("$LIBBOX.RuntimeTailscalePlatformV2", false, server.javaClass.classLoader)
+        } catch (_: ClassNotFoundException) {
+            null
+        }
+        check((v2Setter == null) == (v2 == null))
+        val setter = v2Setter ?: server.javaClass.methods.singleOrNull {
             it.name == "setRuntimeTailscalePlatform" && it.parameterTypes.size == 1
         } ?: return
         val platform = setter.parameterTypes.single()
-        check(platform.isInterface && platform.name == "$LIBBOX.RuntimeTailscalePlatform")
+        check(platform.isInterface && if (v2 == null) platform.name == "$LIBBOX.RuntimeTailscalePlatform" else platform == v2)
         val claim = platform.methods.single { it.name == "claimRuntimeTailscale" }
         val scopeType = claim.parameterTypes.single()
         check(scopeType.name == "$LIBBOX.RuntimeTailscaleScope" && claim.returnType == Boolean::class.javaPrimitiveType)
         val release = platform.getMethod("releaseRuntimeTailscale", scopeType, Boolean::class.javaPrimitiveType)
         val validate = platform.getMethod("validateRuntimeTailscale", String::class.java, String::class.java, String::class.java)
         val version = platform.getMethod("runtimeTailscaleVersion")
+        val retire = v2?.getMethod("retireOriginalTailscale", String::class.java, String::class.java, String::class.java)
+        check(retire == null || retire.returnType == Void.TYPE)
         check(release.returnType == Void.TYPE && validate.returnType == Boolean::class.javaPrimitiveType &&
             version.returnType == Int::class.javaPrimitiveType)
         val readScope = scopeReader(scopeType)
@@ -72,7 +81,7 @@ internal object AndroidRuntimeTailscaleBridge {
             when (method) {
                 version -> {
                     versionRead.set(true)
-                    1
+                    if (v2 == null) 1 else 2
                 }
                 validate -> runCatching {
                     val tag = args[0] as String
@@ -106,10 +115,18 @@ internal object AndroidRuntimeTailscaleBridge {
                     }
                     null
                 }
+                retire -> {
+                    val tag = args[0] as String
+                    val paths = checkNotNull(controlledDirectories(dataDir, args[1] as String, args[2] as String)).paths
+                    check(TransientLoginHost.retireOriginalDirectories(owner, tag, paths) { currentIncarnation() != null }) {
+                        "Android Tailscale retirement did not match the original startup writer"
+                    }
+                    null
+                }
                 else -> when (method.name) {
                     "equals" -> receiver === args[0]
                     "hashCode" -> System.identityHashCode(receiver)
-                    "toString" -> "PolarisRuntimeTailscaleV1"
+                    "toString" -> platform.simpleName
                     else -> error("Android runtime Tailscale method is unknown")
                 }
             }

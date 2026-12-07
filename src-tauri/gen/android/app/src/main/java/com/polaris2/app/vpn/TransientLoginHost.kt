@@ -52,6 +52,8 @@ internal object TransientLoginHost {
     fun releaseRuntimeDirectories(owner: MainKernelAttempt<*>, scope: RuntimeTailscaleWriterScope): Boolean =
         state.releaseRuntimeDirectories(owner, scope)
     fun hasRuntimeDirectoryClaims(owner: MainKernelAttempt<*>): Boolean = state.hasRuntimeDirectoryClaims(owner)
+    fun retireOriginalDirectories(owner: MainKernelAttempt<*>, tag: String, directories: Set<String>, allowed: () -> Boolean): Boolean =
+        state.retireOriginalDirectories(owner, tag, directories, allowed)
     fun observeRuntimeScope(
         owner: MainKernelAttempt<*>, incarnation: String, digest: String, allowed: (RuntimeTailscaleWriterScope) -> Boolean,
     ): RuntimeTailscaleWriterScope? = state.observeRuntimeScope(owner, incarnation, digest, allowed)
@@ -60,22 +62,27 @@ internal object TransientLoginHost {
         val endpoints = JSONObject(config).optJSONArray("endpoints")
             ?: return TailscaleDirectoryClaims(emptySet())
         val directories = mutableSetOf<String>()
+        val originalScopes = mutableMapOf<String, Set<String>>()
         var resolved = true
         for (index in 0 until endpoints.length()) {
             val endpoint = endpoints.optJSONObject(index) ?: continue
             if (endpoint.optString("type") != "tailscale") continue
             val path = endpoint.optString("state_directory")
             check(path.isNotBlank()) { "Android Tailscale 状态目录不可为空" }
-            directories += File(path).canonicalPath
+            val state = File(path).canonicalPath
+            directories += state
             val taildrop = endpoint.optString("taildrop_directory")
             // Core resolves its default and relative paths in its own working directory and expands variables.
             if (!File(path).isAbsolute || '$' in path || !File(taildrop).isAbsolute || '$' in taildrop) {
                 resolved = false
             } else {
-                directories += File(taildrop).canonicalPath
+                val drop = File(taildrop).canonicalPath
+                directories += drop
+                val tag = endpoint.optString("tag")
+                if (tag.isNotEmpty()) originalScopes[tag] = setOf(state, drop)
             }
         }
-        return TailscaleDirectoryClaims(directories, resolved)
+        return TailscaleDirectoryClaims(directories, resolved, originalScopes)
     }
 
     private class LibboxEngine(private val id: String, config: String,

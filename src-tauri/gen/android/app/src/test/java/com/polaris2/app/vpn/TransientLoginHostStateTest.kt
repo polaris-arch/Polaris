@@ -76,6 +76,7 @@ class TransientLoginHostStateTest {
         var parseAction: () -> Unit = {}
         var resolved = true
         var parsedDirectory = directory
+        var parsedScopes = emptyMap<String, Set<String>>()
         var configure: (FakeEngine) -> Unit = { }
         val host = TransientLoginHostState(
             ledger = ledger,
@@ -84,7 +85,7 @@ class TransientLoginHostStateTest {
             parseDirectories = {
                 parseAction()
                 parseFailure?.let { throw it }
-                TailscaleDirectoryClaims(setOf(parsedDirectory.canonicalPath), resolved)
+                TailscaleDirectoryClaims(setOf(parsedDirectory.canonicalPath) + parsedScopes.values.flatten(), resolved, parsedScopes)
             },
             requireSupported = { },
             createEngine = { id, _, directories, stop ->
@@ -656,6 +657,30 @@ class TransientLoginHostStateTest {
         assertFalse(f.host.validateRuntimeDirectories(original, paths) { true })
     }
 
+    @Test fun startupRetirementReleasesOnlyTheExactWriterOutsideReload() {
+        val f = Fixture()
+        val main = MainKernelAttempt<Any>()
+        val foreign = MainKernelAttempt<Any>()
+        val first = setOf(f.directory.canonicalPath)
+        val second = setOf(temporary.newFolder().canonicalPath)
+        f.parsedScopes = mapOf("first" to first, "second" to second)
+        f.host.withMainConfig(main, "startup") {}
+        assertFalse(f.host.retireOriginalDirectories(foreign, "first", first) { true })
+        assertFalse(f.host.retireOriginalDirectories(main, "second", first) { true })
+        assertFalse(f.host.retireOriginalDirectories(main, "first", first) { false })
+
+        f.host.withMainReload(main, "reload", { true }, { false }) {
+            assertFalse(f.host.retireOriginalDirectories(main, "first", first) { true })
+            assertFalse(f.host.validateRuntimeDirectories(main, first) { true })
+        }
+        assertTrue(f.host.retireOriginalDirectories(main, "first", first) { true })
+        assertFalse(f.host.retireOriginalDirectories(main, "first", first) { true })
+        assertTrue(f.host.validateRuntimeDirectories(main, first) { true })
+        assertFalse(f.host.validateRuntimeDirectories(main, second) { true })
+        f.host.closeMain(main) {}
+        assertTrue(f.host.validateRuntimeDirectories(main, second) { true })
+    }
+
     @Test fun runtimeCallbacksDoNotWaitForTransientNativeStartup() {
         val f = Fixture()
         val main = MainKernelAttempt<Any>()
@@ -721,6 +746,10 @@ class TransientLoginHostStateTest {
         assertEquals(TailscaleDirectoryClaims(setOf(state.path), false), TransientLoginHost.tailscaleDirectoryClaims(config.toString()))
         legacy.put("taildrop_directory", taildrop.path)
         assertEquals(TailscaleDirectoryClaims(paths), TransientLoginHost.tailscaleDirectoryClaims(config.toString()))
+        legacy.put("tag", "original")
+        assertEquals(TailscaleDirectoryClaims(paths, originalScopes = mapOf("original" to paths)),
+            TransientLoginHost.tailscaleDirectoryClaims(config.toString()))
+        legacy.remove("tag")
 
         for (bad in listOf("", "Taildrop", File(root, "Taildrop").path, File(state, "../Taildrop").path)) {
             assertNull(AndroidRuntimeTailscaleBridge.controlledDirectories(root, state.path, bad))

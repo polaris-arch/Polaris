@@ -547,9 +547,7 @@ impl ProxyRuntime {
         let added: Vec<_> = new_tailscale_state_scopes(accepted, candidate).collect();
         let removed = removed_tailscale_state_scopes(accepted, candidate);
         #[cfg(target_os = "android")]
-        if !removed.is_empty()
-            && !android_writer.is_some_and(|writer| writer.retiring.len() == removed.len())
-        {
+        if !removed.is_empty() && android_writer.is_none() {
             return Err(TailscaleAdmission::Restart(RESTART));
         }
         #[cfg(target_os = "android")]
@@ -3581,12 +3579,15 @@ impl ProxyRuntime {
         capabilities: &daemon::RuntimeCapabilities,
     ) -> Result<Option<AndroidRuntimeWriterAdmission>, &'static str> {
         use super::android_bridge::tailscale_store::{self, RuntimeMainAdmission};
-        if !removed.is_empty()
-            && !capabilities
+        let supports = |name| {
+            capabilities
                 .tailscale_hot_features
                 .iter()
-                .any(|feature| feature == "ts-android-delete-runtime-v1")
-        {
+                .any(|feature| feature == name)
+        };
+        let warm_removal = supports("ts-android-delete-runtime-v1");
+        let startup_removal = supports("ts-android-delete-startup-v1");
+        if !removed.is_empty() && !warm_removal && !startup_removal {
             return Ok(None);
         }
         let owner = self.android_main_token.lock().ok().and_then(|custody| {
@@ -3598,23 +3599,35 @@ impl ProxyRuntime {
             })?;
             let history = owner.runtime_tailscale.as_ref();
             let mut retiring = Vec::with_capacity(removed.len());
-            for old in removed {
+            let mut startup = Vec::new();
+            for &old in removed {
                 let incarnation = &capabilities.active.as_ref()?.incarnation;
-                let writer = history?
-                    .writers
-                    .iter()
-                    .rev()
-                    .find(|writer| writer.matches(incarnation, old))?;
-                retiring.push(Arc::clone(writer));
+                if let Some(writer) = history.and_then(|history| {
+                    history
+                        .writers
+                        .iter()
+                        .rev()
+                        .find(|writer| writer.matches(incarnation, old))
+                }) {
+                    if !warm_removal {
+                        return None;
+                    }
+                    retiring.push(Arc::clone(writer));
+                } else if startup_removal {
+                    startup.push(old);
+                } else {
+                    return None;
+                }
             }
             Some((
                 owner.birth.clone(),
                 owner.exact_target.clone()?,
                 history.map(|history| history.original.clone()),
                 retiring,
+                startup,
             ))
         });
-        let Some((birth, target, original, retiring)) = owner else {
+        let Some((birth, target, original, retiring, startup)) = owner else {
             return Ok(None);
         };
         let original = match original {
@@ -3624,6 +3637,27 @@ impl ProxyRuntime {
                 Err(_) => return Ok(None),
             },
         };
+        if !startup.is_empty()
+            && !original
+                .original()
+                .current_start_runs()
+                .is_some_and(|runs| {
+                    startup.iter().all(|endpoint| {
+                        let Some(state) = endpoint.state_directory.as_deref() else {
+                            return false;
+                        };
+                        let canonical = std::fs::canonicalize(state).ok();
+                        runs.iter().flat_map(|run| &run.scopes).any(|scope| {
+                            scope.tag == endpoint.tag
+                                && (scope.state_directory == state
+                                    || canonical.as_deref()
+                                        == Some(Path::new(&scope.state_directory)))
+                        })
+                    })
+                })
+        {
+            return Ok(None);
+        }
         match tailscale_store::check_runtime_main_admission(&target, &original).await {
             Ok(RuntimeMainAdmission::Quarantined) => return Err(ANDROID_TAILSCALE_QUARANTINED),
             Ok(RuntimeMainAdmission::WriterLimitReached) if endpoint.is_some() => {

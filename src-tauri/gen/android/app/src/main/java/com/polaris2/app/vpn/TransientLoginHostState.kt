@@ -7,7 +7,11 @@ import java.util.concurrent.locks.ReentrantLock
 import kotlin.concurrent.withLock
 import org.json.JSONObject
 
-internal data class TailscaleDirectoryClaims(val paths: Set<String>, val resolved: Boolean = true)
+internal data class TailscaleDirectoryClaims(
+    val paths: Set<String>,
+    val resolved: Boolean = true,
+    val originalScopes: Map<String, Set<String>> = emptyMap(),
+)
 
 internal data class RuntimeTailscaleStatePaths(val canonical: String, val nominal: String) {
     val files: Set<String> get() = setOf("$canonical/tailscaled.state", "$nominal/tailscaled.state")
@@ -88,6 +92,7 @@ internal class TransientLoginHostState(
     private val ownershipLock = ReentrantLock()
     private val mainClaims = mutableMapOf<Any, TailscaleDirectoryClaims>()
     private val mainClaimRevisions = mutableMapOf<Any, Long>()
+    private val publishingMainClaims = mutableSetOf<Any>()
     private val runtimeClaims = ConcurrentHashMap<Pair<MainKernelAttempt<*>, RuntimeTailscaleWriterScope>, Set<String>>()
 
     private fun overlaps(left: Set<String>, right: Set<String>): Boolean = left.any { first ->
@@ -150,6 +155,19 @@ internal class TransientLoginHostState(
 
     fun hasRuntimeDirectoryClaims(owner: MainKernelAttempt<*>): Boolean = runtimeClaims.keys.any { it.first === owner }
 
+    /** A V2 callback has joined this initial writer's Close. The original store census remains intact. */
+    fun retireOriginalDirectories(
+        owner: MainKernelAttempt<*>, tag: String, directories: Set<String>, allowed: () -> Boolean,
+    ): Boolean = tryRuntimeClaim {
+        val original = mainClaims[owner]
+        if (owner in publishingMainClaims || original?.resolved != true || !allowed() ||
+            original.originalScopes[tag] != directories) return@tryRuntimeClaim false
+        val retained = original.originalScopes - tag
+        mainClaims[owner] = original.copy(paths = original.paths - directories + retained.values.flatten(),
+            originalScopes = retained)
+        true
+    } == true
+
     /** Claims precede core startup and survive failures until its actual close succeeds. */
     fun <T> withMainConfig(owner: MainKernelAttempt<*>, config: String, allowed: () -> Boolean = { true }, action: () -> T): T =
         withMainDirectories(owner, config, allowed, null, action)
@@ -175,6 +193,7 @@ internal class TransientLoginHostState(
             }
             val next = (mainClaimRevisions[owner] ?: 0L) + 1L
             mainClaimRevisions[owner] = next
+            publishingMainClaims.add(owner)
             val previous = mainClaims[owner]
             mainClaims[owner] = TailscaleDirectoryClaims(previous?.paths.orEmpty() + directories.paths,
                 (previous?.resolved ?: true) && directories.resolved)
@@ -191,7 +210,10 @@ internal class TransientLoginHostState(
         val result = action()
         ownershipLock.withLock {
             check(allowed() && mainClaims.containsKey(owner)) { "Android 主核生命周期已变化" }
-            if (mainClaimRevisions[owner] == revision) mainClaims[owner] = directories
+            if (mainClaimRevisions[owner] == revision) {
+                mainClaims[owner] = directories
+                publishingMainClaims.remove(owner)
+            }
         }
         result
     }
@@ -201,6 +223,7 @@ internal class TransientLoginHostState(
         ownershipLock.withLock {
             mainClaims.remove(owner)
             mainClaimRevisions.remove(owner)
+            publishingMainClaims.remove(owner)
         }
     }
 
