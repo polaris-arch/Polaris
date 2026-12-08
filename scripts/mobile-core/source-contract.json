@@ -5,11 +5,11 @@
   "repository": "polaris-arch/sing-box-polaris",
   "repositoryId": 1421657509,
   "sourceURL": "https://github.com/polaris-arch/sing-box-polaris",
-  "version": "1.15.0-polaris-alpha.16.13",
-  "sourceTag": "v1.15.0-polaris-alpha.16.13",
-  "sourceTagObject": "f30bbe408f46c2e1b2ee828b01ce056d56b1c52e",
-  "sourceCommit": "285d85c927cd23f595d453298278c9ba1cbdd241",
-  "sourceTree": "95483a96290d99b0e3f190d9fa26e235aa92234f",
+  "version": "1.15.0-polaris-alpha.16.14",
+  "sourceTag": "v1.15.0-polaris-alpha.16.14",
+  "sourceTagObject": "1c67079c811eeb5b14980bcd6d2ec9ef86463285",
+  "sourceCommit": "851198a683232b47715f1af1c043bcea06e1be22",
+  "sourceTree": "ea9371672328957fd456b05c364efe6d4ce078e7",
   "goModSha256": "14f6cd84bcbb20c873ff9d79acec37eb34cd4ec008a538b4b6478af7f1c510ce",
   "goSumSha256": "ef6d6a1894ca840e59bad891a97d60397598937af6fb25af8f0ef9e1d770420c",
   "goModule": "github.com/sagernet/sing-box",
@@ -71,7 +71,7 @@
       "ts_omit_synology",
       "ts_omit_bird"
     ],
-    "outputName": "polaris-box-1.15.0-polaris-alpha.16.13-android.aar",
+    "outputName": "polaris-box-1.15.0-polaris-alpha.16.14-android.aar",
     "javaPackage": "io.nekohasekai",
     "libname": "box",
     "legacyAPI21Enabled": false
@@ -120,7 +120,7 @@
     ],
     "libname": "box",
     "frameworkName": "Libbox.xcframework",
-    "outputName": "polaris-box-1.15.0-polaris-alpha.16.13-ios-xcframework.zip",
+    "outputName": "polaris-box-1.15.0-polaris-alpha.16.14-ios-xcframework.zip",
     "linkage": "static; build-time verified App and PacketTunnel link",
     "macOSTvOSIncluded": false
   },
@@ -139,8 +139,8 @@
   },
   "sourcePolicy": {
     "schema": "polaris-reviewed-kernel-source-v4",
-    "sourceCommit": "285d85c927cd23f595d453298278c9ba1cbdd241",
-    "sourceTree": "95483a96290d99b0e3f190d9fa26e235aa92234f",
+    "sourceCommit": "851198a683232b47715f1af1c043bcea06e1be22",
+    "sourceTree": "ea9371672328957fd456b05c364efe6d4ce078e7",
     "goVersion": "1.27.4",
     "goModSha256": "14f6cd84bcbb20c873ff9d79acec37eb34cd4ec008a538b4b6478af7f1c510ce",
     "goSumSha256": "ef6d6a1894ca840e59bad891a97d60397598937af6fb25af8f0ef9e1d770420c",
@@ -164,7 +164,7 @@
       "github.com/sagernet/sing-tun": {
         "version": "v0.9.7-0.20261130054406-f1dd9d4d8bb9",
         "replacementPath": "./third_party/sing-tun",
-        "replacementTree": "ccf06e06c23510f4238b670c502f98e25cfe7ded",
+        "replacementTree": "5d48544439eb5715824d9c11b7a2b05fa9a2d6bc",
         "replacementFileCount": 306
       },
       "github.com/sagernet/tailscale": {

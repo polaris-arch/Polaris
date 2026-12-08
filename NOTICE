@@ -12,16 +12,16 @@ next to this file as LICENSE.
    **the Android artifact is distributed as a whole under GPLv3**.
 
 以子进程 / 二进制资源形式集成的第三方组件（非源码链接）：
-  - 桌面 sing-box v1.15.0-polaris-alpha.16.13 (GPLv3) — https://github.com/polaris-arch/sing-box-polaris
+  - 桌面 sing-box v1.15.0-polaris-alpha.16.14 (GPLv3) — https://github.com/polaris-arch/sing-box-polaris
         上游基线源码：https://github.com/SagerNet/sing-box/tree/v1.15.0-alpha.16
-        固定源码：https://github.com/polaris-arch/sing-box-polaris/tree/285d85c927cd23f595d453298278c9ba1cbdd241
-        桌面发布：https://github.com/polaris-arch/sing-box-polaris/releases/tag/v1.15.0-polaris-alpha.16.13
-        消费合同 SHA-256：4313c2dcaba888d12911507bdeb2036f0f76753de3f86911fc57776a058c2388
+        固定源码：https://github.com/polaris-arch/sing-box-polaris/tree/851198a683232b47715f1af1c043bcea06e1be22
+        桌面发布：https://github.com/polaris-arch/sing-box-polaris/releases/tag/v1.15.0-polaris-alpha.16.14
+        消费合同 SHA-256：cb9bd2a226756cac3cb1ffccfc6c2a5600e7e836bdf3473ad624854dfa4ac20d
         Linux SO / Windows DLL 随核同包；macOS 静态链接，无独立 sidecar。
-  - 移动端 libbox v1.15.0-polaris-alpha.16.13 (GPLv3) — https://github.com/polaris-arch/sing-box-polaris
+  - 移动端 libbox v1.15.0-polaris-alpha.16.14 (GPLv3) — https://github.com/polaris-arch/sing-box-polaris
         上游基线源码：https://github.com/SagerNet/sing-box/tree/v1.15.0-alpha.16
-        固定源码：https://github.com/polaris-arch/sing-box-polaris/tree/285d85c927cd23f595d453298278c9ba1cbdd241
-        源码标签：https://github.com/polaris-arch/sing-box-polaris/tree/v1.15.0-polaris-alpha.16.13
+        固定源码：https://github.com/polaris-arch/sing-box-polaris/tree/851198a683232b47715f1af1c043bcea06e1be22
+        源码标签：https://github.com/polaris-arch/sing-box-polaris/tree/v1.15.0-polaris-alpha.16.14
   - cronet-go               — https://github.com/SagerNet/cronet-go     （NaiveProxy 核心，libcronet 动态库）
   - sing-box-dashboard      — https://github.com/SagerNet/sing-box-dashboard（面板 UI，桌面专属）
   - meta-rules-dat          — https://github.com/MetaCubeX/meta-rules-dat（规则集 / 地理数据 .srs）
@@ -93,15 +93,15 @@ you MIT; taking the Android artifact gives you GPLv3.
 
 ════ 对应源码 / Corresponding Source ════
 
-桌面 sing-box 源码：https://github.com/polaris-arch/sing-box-polaris/tree/v1.15.0-polaris-alpha.16.13（commit 285d85c927cd23f595d453298278c9ba1cbdd241）
-桌面 sing-box 源码归档：https://github.com/polaris-arch/sing-box-polaris/archive/285d85c927cd23f595d453298278c9ba1cbdd241.tar.gz
-移动端 libbox 源码：https://github.com/polaris-arch/sing-box-polaris/tree/v1.15.0-polaris-alpha.16.13（commit 285d85c927cd23f595d453298278c9ba1cbdd241）
+桌面 sing-box 源码：https://github.com/polaris-arch/sing-box-polaris/tree/v1.15.0-polaris-alpha.16.14（commit 851198a683232b47715f1af1c043bcea06e1be22）
+桌面 sing-box 源码归档：https://github.com/polaris-arch/sing-box-polaris/archive/851198a683232b47715f1af1c043bcea06e1be22.tar.gz
+移动端 libbox 源码：https://github.com/polaris-arch/sing-box-polaris/tree/v1.15.0-polaris-alpha.16.14（commit 851198a683232b47715f1af1c043bcea06e1be22）
 对 Android 产物，完整对应源码还包括 Polaris 自身：https://github.com/polaris-arch/Polaris
 安装包不附带内核源码包；以上公开链接即对应源码的获取方式。
 
-Desktop sing-box source: https://github.com/polaris-arch/sing-box-polaris/tree/v1.15.0-polaris-alpha.16.13 (commit 285d85c927cd23f595d453298278c9ba1cbdd241)
-Desktop sing-box source archive: https://github.com/polaris-arch/sing-box-polaris/archive/285d85c927cd23f595d453298278c9ba1cbdd241.tar.gz
-Mobile libbox source: https://github.com/polaris-arch/sing-box-polaris/tree/v1.15.0-polaris-alpha.16.13 (commit 285d85c927cd23f595d453298278c9ba1cbdd241)
+Desktop sing-box source: https://github.com/polaris-arch/sing-box-polaris/tree/v1.15.0-polaris-alpha.16.14 (commit 851198a683232b47715f1af1c043bcea06e1be22)
+Desktop sing-box source archive: https://github.com/polaris-arch/sing-box-polaris/archive/851198a683232b47715f1af1c043bcea06e1be22.tar.gz
+Mobile libbox source: https://github.com/polaris-arch/sing-box-polaris/tree/v1.15.0-polaris-alpha.16.14 (commit 851198a683232b47715f1af1c043bcea06e1be22)
 For Android, Corresponding Source also includes Polaris's own complete source
 at https://github.com/polaris-arch/Polaris. Installers do not bundle the kernel
 source archive; the public links above are how to obtain the Corresponding
