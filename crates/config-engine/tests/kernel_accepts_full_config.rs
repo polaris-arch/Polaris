@@ -290,22 +290,25 @@ fn full_config_gate_rejects_missing_srs_path_mutation() {
     let rules = value["route"]["rule_set"]
         .as_array_mut()
         .expect("完整基线必须带真实 route.rule_set");
-    let target = rules
-        .iter_mut()
-        .find(|rule| {
+    let index = rules
+        .iter()
+        .position(|rule| {
             rule["path"]
                 .as_str()
                 .is_some_and(|path| path.ends_with(".srs"))
         })
         .expect("完整基线必须引用真实 .srs，缺此项则 mutation 没有射程");
-    target["path"] = Value::String(temp.path().join("missing.srs").display().to_string());
+    rules[index]["path"] = Value::String(temp.path().join("missing.srs").display().to_string());
     let path = temp.path().join("missing-srs.json");
     std::fs::write(&path, serde_json::to_vec_pretty(&value).expect("JSON 编码"))
         .expect("写变异配置");
     let (ok, diag) = check(&core, &path);
     assert!(!ok, "缺失的 .srs 路径被核收下，本完整配置门没有牙");
+    let expected = format!(
+        "initial runtime source preparation failed: SOURCE_READ_FAILED route.rule_set[{index}]"
+    );
     assert!(
-        core_fatal_message(&diag) == Some("initial runtime source preparation failed"),
+        core_fatal_message(&diag) == Some(expected.as_str()),
         "变异没有因缺失 .srs 转红，拒绝原因不可信：{diag}"
     );
     value = original;
