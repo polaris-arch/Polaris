@@ -551,6 +551,7 @@ pub async fn config_save(
                 previous.previous,
                 config,
                 owner,
+                true,
                 |current| apply_process_config_projections(&app, current),
             ))
             .await

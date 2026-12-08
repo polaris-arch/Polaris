@@ -901,6 +901,7 @@ impl ProxyRuntime {
                         None,
                         Some(owner),
                         false,
+                        true,
                         RuntimeApplyRejectionFeedback::None,
                     ))
                     .await;
@@ -2111,6 +2112,8 @@ struct PendingOperation {
     network_canary: Option<polaris_config_engine::builder::network_env::NetworkCanaryPlan>,
     published: bool,
     rejection_feedback: RuntimeApplyRejectionFeedback,
+    /// A restart found for a saved revision rebuilds Core instead of staying pending.
+    auto_rebuild: bool,
     binding_plan: polaris_platform_events::RuntimeBindingPlan,
     mesh_evidence: super::mesh_route_report::MeshRouteRunEvidence,
     tailnet_suspended_token: Option<u64>,
@@ -2217,8 +2220,9 @@ pub(super) struct RuntimeConfigApplyState {
     /// Newest deferred Tailscale replay; older waiters stop (design 6.3).
     tailscale_replay: u64,
     failed_tailscale_replay: Option<StagedSaveOwner>,
-    /// Baseline of a Save waiting for a lifecycle operation or queued restart.
-    blocked_save: Option<Value>,
+    /// Baseline of a Save waiting for a lifecycle operation or queued restart,
+    /// and whether any blocked Save asked for an automatic rebuild.
+    blocked_save: Option<(Value, bool)>,
 }
 
 #[derive(Clone)]
@@ -3218,6 +3222,7 @@ impl ProxyRuntime {
             None,
             false,
             false,
+            true,
             rule_source_recovery,
         ))
         .await
@@ -3519,11 +3524,13 @@ impl ProxyRuntime {
 
     /// A Save can authorize only the freshly persisted candidate. An old saved
     /// diff, recovery owner, or lifecycle operation remains explicit work.
+    /// Without `auto_rebuild`, a restart stays pending for the user to apply.
     pub(crate) async fn apply_staged_save_if_current<F>(
         self: &Arc<Self>,
         previous: Value,
         candidate: Value,
         owner: StagedSaveOwner,
+        auto_rebuild: bool,
         on_current: F,
     ) -> Option<RuntimeApplyResult>
     where
@@ -3569,7 +3576,7 @@ impl ProxyRuntime {
                 .is_ok_and(|state| state.pending.is_none())
         {
             if lifecycle_blocked {
-                self.defer_blocked_save(previous);
+                self.defer_blocked_save(previous, auto_rebuild);
             }
             self.push_pending_changes();
             return None;
@@ -3579,10 +3586,11 @@ impl ProxyRuntime {
             Some(&candidate),
             Some(owner),
             true,
+            auto_rebuild,
             RuntimeApplyRejectionFeedback::None,
         ))
         .await;
-        if result.restart_confirmation.is_some() {
+        if auto_rebuild && result.restart_confirmation.is_some() {
             drop(_serial);
             return Some(Box::pin(self.apply_required_restart(result)).await);
         }
@@ -3618,8 +3626,9 @@ impl ProxyRuntime {
     /// A Save behind a lifecycle operation or a queued restart replays the
     /// newest saved revision once they clear. Later blocked Saves keep the first
     /// baseline. This Save supersedes a queued restart of `previous`, so the
-    /// replay starts from the running configuration.
-    fn defer_blocked_save(self: &Arc<Self>, previous: Value) {
+    /// replay starts from the running configuration. The replay rebuilds
+    /// automatically if any blocked Save would have.
+    fn defer_blocked_save(self: &Arc<Self>, previous: Value, auto_rebuild: bool) {
         let superseded = self.pending_force_restart.read().is_ok_and(|queued| {
             matches!(
                 queued.as_ref(),
@@ -3636,10 +3645,11 @@ impl ProxyRuntime {
         let Ok(mut state) = self.runtime_config_apply.lock() else {
             return;
         };
-        if state.blocked_save.is_some() {
+        if let Some((_, blocked_auto_rebuild)) = state.blocked_save.as_mut() {
+            *blocked_auto_rebuild |= auto_rebuild;
             return;
         }
-        state.blocked_save = Some(previous);
+        state.blocked_save = Some((previous, auto_rebuild));
         drop(state);
         let me = Arc::clone(self);
         tokio::spawn(async move {
@@ -3661,7 +3671,7 @@ impl ProxyRuntime {
                     break;
                 }
             }
-            let Some(previous) = me
+            let Some((previous, auto_rebuild)) = me
                 .runtime_config_apply
                 .lock()
                 .ok()
@@ -3676,8 +3686,14 @@ impl ProxyRuntime {
                 return;
             };
             let owner = StagedSaveOwner::capture(&me, revision);
-            let result =
-                Box::pin(me.apply_staged_save_if_current(previous, saved, owner, |_| {})).await;
+            let result = Box::pin(me.apply_staged_save_if_current(
+                previous,
+                saved,
+                owner,
+                auto_rebuild,
+                |_| {},
+            ))
+            .await;
             log::info!(
                 "blocked save replayed: status={:?}",
                 result.map(|result| result.status)
@@ -3691,20 +3707,34 @@ impl ProxyRuntime {
         self: &Arc<Self>,
         edit: &PreparedConfigEdit,
     ) -> Result<HotConfigEditOutcome, polaris_store::StoreError> {
-        self.apply_hot_config_edit_inner(edit, false).await
+        self.apply_hot_config_edit_inner(edit, false, true).await
+    }
+
+    pub(crate) async fn apply_hot_subscription_edit(
+        self: &Arc<Self>,
+        edit: &PreparedConfigEdit,
+        auto_rebuild: bool,
+    ) -> Result<HotConfigEditOutcome, polaris_store::StoreError> {
+        self.apply_hot_config_edit_inner(edit, false, auto_rebuild)
+            .await
     }
 
     pub(crate) async fn apply_hot_rule_resource_edit(
         self: &Arc<Self>,
         edit: &PreparedConfigEdit,
+        auto_rebuild: bool,
     ) -> Result<HotConfigEditOutcome, polaris_store::StoreError> {
-        self.apply_hot_config_edit_inner(edit, true).await
+        self.apply_hot_config_edit_inner(edit, true, auto_rebuild)
+            .await
     }
 
+    /// Without `auto_rebuild` (background refreshes), a restart returns
+    /// `NeedsManual` before writing, and the caller saves it as pending work.
     async fn apply_hot_config_edit_inner(
         self: &Arc<Self>,
         edit: &PreparedConfigEdit,
         observe_resources: bool,
+        auto_rebuild: bool,
     ) -> Result<HotConfigEditOutcome, polaris_store::StoreError> {
         let queued_at = Instant::now();
         let _serial = self.switch_serial.lock().await;
@@ -3787,6 +3817,7 @@ impl ProxyRuntime {
                 Some(owner),
                 false,
                 true,
+                auto_rebuild,
                 if replans == 0 {
                     recovery
                 } else {
@@ -3810,7 +3841,7 @@ impl ProxyRuntime {
                         result.status,
                         started_at.elapsed().as_millis()
                     );
-                    if result.status == "deferred" || result.restart_required {
+                    if result.status == "deferred" || (auto_rebuild && result.restart_required) {
                         if let Some(blocker) = self.hot_config_edit_blocker(&edit.previous, owner) {
                             return Ok(not_committed(blocker));
                         }
@@ -3866,7 +3897,7 @@ impl ProxyRuntime {
                         });
                     }
                     let outcome = match result.status {
-                        "impactConfirmationRequired" => {
+                        "restartRequired" | "impactConfirmationRequired" => {
                             HotConfigEditOutcome::NeedsManual(result.reasons)
                         }
                         "rejected" => HotConfigEditOutcome::Rejected(result.reasons),
@@ -3945,7 +3976,7 @@ impl ProxyRuntime {
             result.status
         );
         let owner = StagedSaveOwner { revision, ..owner };
-        if result.restart_confirmation.is_some() {
+        if auto_rebuild && result.restart_confirmation.is_some() {
             drop(_serial);
             return Ok(HotConfigEditOutcome::Saved {
                 runtime_apply: Some(Box::new(
@@ -4251,6 +4282,7 @@ impl ProxyRuntime {
             None,
             None,
             false,
+            true,
             if notify_rejection {
                 RuntimeApplyRejectionFeedback::ConfigBroadcast
             } else {
@@ -4278,6 +4310,7 @@ impl ProxyRuntime {
             Some(desired),
             Some(owner),
             false,
+            true,
             feedback,
         ))
         .await
@@ -4289,6 +4322,7 @@ impl ProxyRuntime {
         expected_desired: Option<&Value>,
         saved_owner: Option<StagedSaveOwner>,
         staged_save: bool,
+        auto_rebuild: bool,
         rejection_feedback: RuntimeApplyRejectionFeedback,
     ) -> RuntimeApplyResult {
         let offer_confirmation = !staged_save;
@@ -4298,6 +4332,7 @@ impl ProxyRuntime {
             saved_owner,
             offer_confirmation,
             false,
+            auto_rebuild,
             RuleSourceRecovery::Disabled,
         ))
         .await;
@@ -4536,6 +4571,7 @@ impl ProxyRuntime {
         Ok(())
     }
 
+    #[allow(clippy::too_many_arguments)]
     async fn prepare_runtime_candidate(
         self: &Arc<Self>,
         candidate: Value,
@@ -4543,6 +4579,7 @@ impl ProxyRuntime {
         saved_owner: Option<StagedSaveOwner>,
         offer_confirmation: bool,
         prospective: bool,
+        auto_rebuild: bool,
         rule_source_recovery: RuleSourceRecovery<'_>,
     ) -> Result<(Arc<SingBoxApiClient>, PendingOperation), Box<RuntimeApplyResult>> {
         let generation = self.gate.generation();
@@ -4555,6 +4592,7 @@ impl ProxyRuntime {
                 saved_owner,
                 offer_confirmation,
                 prospective,
+                auto_rebuild,
                 rule_source_recovery,
                 &mut left,
             )
@@ -4616,6 +4654,7 @@ impl ProxyRuntime {
         saved_owner: Option<StagedSaveOwner>,
         offer_confirmation: bool,
         prospective: bool,
+        auto_rebuild: bool,
         rule_source_recovery: RuleSourceRecovery<'_>,
         left: &mut Option<(
             polaris_config_engine::builder::hotswitch::HotSwitchPlan,
@@ -4627,7 +4666,7 @@ impl ProxyRuntime {
         let intent = self.selector_reconcile.intent_generation();
         let saved_revision = saved_owner.map(|owner| owner.revision);
         let restart_choice = |candidate: &Value, code, paths, generation, intent| {
-            if offer_confirmation || (!prospective && saved_revision.is_some()) {
+            if offer_confirmation || (!prospective && auto_rebuild && saved_revision.is_some()) {
                 self.restart_choice_at_revision(
                     candidate,
                     code,
@@ -5672,6 +5711,7 @@ impl ProxyRuntime {
                             saved_owner,
                             offer_confirmation,
                             prospective,
+                            auto_rebuild,
                             RuleSourceRecovery::Retry(&source, &generated.outbounds),
                             left,
                         ))
@@ -5861,6 +5901,7 @@ impl ProxyRuntime {
             network_canary,
             published: false,
             rejection_feedback: RuntimeApplyRejectionFeedback::None,
+            auto_rebuild,
             binding_plan,
             mesh_evidence,
             tailnet_suspended_token: None,
@@ -6059,7 +6100,7 @@ impl ProxyRuntime {
             return self.remember_runtime_result(RuntimeApplyResult::status("conflict"));
         }
         if !self.verify_prepared_physical_bindings(&pending).await {
-            if !offer_confirmation && pending.saved_revision.is_none() {
+            if !offer_confirmation && (!pending.auto_rebuild || pending.saved_revision.is_none()) {
                 return self.remember_runtime_result(RuntimeApplyResult::status("restartRequired"));
             }
             return self.remember_runtime_result(self.restart_choice_at_revision(
@@ -6225,7 +6266,9 @@ impl ProxyRuntime {
                     return self.remember_runtime_result(RuntimeApplyResult::status("conflict"));
                 }
                 return self.remember_runtime_result(
-                    if offer_confirmation || pending.saved_revision.is_some() {
+                    if offer_confirmation
+                        || (pending.auto_rebuild && pending.saved_revision.is_some())
+                    {
                         self.restart_choice_at_revision(
                             &pending.candidate,
                             "structuralChange",
@@ -6366,6 +6409,7 @@ impl ProxyRuntime {
                 Some(owner),
                 offer_confirmation,
                 false,
+                pending.auto_rebuild,
                 RuleSourceRecovery::Disabled,
             ))
             .await
@@ -8027,6 +8071,7 @@ impl ProxyRuntime {
             Some(&desired),
             Some(saved_owner),
             false,
+            true,
             RuntimeApplyRejectionFeedback::None,
         ))
         .await

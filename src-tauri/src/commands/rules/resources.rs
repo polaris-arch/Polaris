@@ -801,7 +801,7 @@ pub async fn rule_resources_update_all(
         };
         results.push(result);
     }
-    changes.publish(&app);
+    changes.publish(&app, true);
     Ok(ApiResponse::ok(results))
 }
 
@@ -1003,6 +1003,7 @@ pub(crate) async fn delete_registered_resource(
                 &edit,
                 affects_runtime || !proxy.status().running,
                 false,
+                true,
             )
             .await
             {
@@ -2667,7 +2668,14 @@ impl RegisteredResourceBatch {
         });
         let publication = match prepared {
             Ok((affects_runtime, Some(edit))) => {
-                commit_registered_batch(app, state, &edit, affects_runtime).await
+                commit_registered_batch(
+                    app,
+                    state,
+                    &edit,
+                    affects_runtime,
+                    mode == ProgressMode::Live,
+                )
+                .await
             }
             Ok((_, None)) => Ok(()),
             Err(error) => Err(format!("准备规则资源配置失败: {error}")),
@@ -2718,8 +2726,17 @@ async fn commit_registered_batch(
     state: &AppRuntime,
     edit: &PreparedConfigEdit,
     affects_runtime: bool,
+    auto_rebuild: bool,
 ) -> Result<(), String> {
-    commit_resource_edit(state.config(), &state.proxy, edit, affects_runtime, true).await?;
+    commit_resource_edit(
+        state.config(),
+        &state.proxy,
+        edit,
+        affects_runtime,
+        true,
+        auto_rebuild,
+    )
+    .await?;
     emit_config_changed_signal(app);
     Ok(())
 }
@@ -2730,12 +2747,13 @@ async fn commit_resource_edit(
     edit: &PreparedConfigEdit,
     affects_runtime: bool,
     allow_manual: bool,
+    auto_rebuild: bool,
 ) -> Result<(), String> {
     let conflict = || "规则资源配置已变化，请重试".to_owned();
     let store_error = |error: polaris_store::StoreError| error.to_string();
     if affects_runtime {
         let owner = StagedSaveOwner::capture(proxy, edit.revision);
-        match Box::pin(proxy.apply_hot_rule_resource_edit(edit))
+        match Box::pin(proxy.apply_hot_rule_resource_edit(edit, auto_rebuild))
             .await
             .map_err(&store_error)?
         {
@@ -2792,7 +2810,8 @@ impl ResourceChanges {
         self.apply = next.apply.then_some(next);
     }
 
-    pub(crate) fn publish(self, app: &AppHandle) {
+    /// Background updates pass `auto_rebuild = false`: a restart stays pending.
+    pub(crate) fn publish(self, app: &AppHandle, auto_rebuild: bool) {
         if !self.saved {
             return;
         }
@@ -2807,7 +2826,13 @@ impl ResourceChanges {
         let proxy = state.proxy.clone();
         tauri::async_runtime::spawn(async move {
             proxy
-                .apply_staged_save_if_current(saved.previous, saved.candidate, saved.owner, |_| {})
+                .apply_staged_save_if_current(
+                    saved.previous,
+                    saved.candidate,
+                    saved.owner,
+                    auto_rebuild,
+                    |_| {},
+                )
                 .await;
         });
     }
@@ -2824,7 +2849,7 @@ impl BroadcastMode<'_> {
             Self::Immediate => {
                 let mut changes = ResourceChanges::default();
                 changes.record(saved);
-                changes.publish(app);
+                changes.publish(app, true);
             }
             Self::Deferred(changes) => changes.record(saved),
         }

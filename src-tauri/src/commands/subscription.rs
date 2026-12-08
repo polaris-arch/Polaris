@@ -223,6 +223,7 @@ pub async fn subscription_update(
                             state.inner(),
                             &owner,
                             edit_request_id.as_deref(),
+                            true,
                         )
                         .await,
                     )
@@ -736,7 +737,7 @@ pub async fn subscription_update_servers(
 ) -> Result<ApiResponse<Value>, ()> {
     // 命令与 scheduler 共用同一份拉取+对账+落盘核心（唯一生产路径，§K7.1）。
     Ok(ApiResponse::ok(
-        perform_subscription_update(&app, state.inner(), &subscription_id).await,
+        perform_subscription_update(&app, state.inner(), &subscription_id, true).await,
     ))
 }
 
@@ -984,13 +985,14 @@ pub(crate) async fn perform_subscription_update(
     app: &AppHandle,
     state: &AppRuntime,
     subscription_id: &str,
+    auto_rebuild: bool,
 ) -> Value {
     // Reject overlaps before emitting progress: a rejected request must not publish a
     // terminal frame over the current owner's still-running progress.
     let Some(owner) = state.subscription_refresh.try_admit(subscription_id) else {
         return update_failure("该订阅正在更新，请等待当前更新完成后重试");
     };
-    perform_owned_subscription_update(app, state, &owner, None).await
+    perform_owned_subscription_update(app, state, &owner, None, auto_rebuild).await
 }
 
 async fn perform_owned_subscription_update(
@@ -998,6 +1000,7 @@ async fn perform_owned_subscription_update(
     state: &AppRuntime,
     owner: &crate::runtime::subscription_refresh::SubscriptionRefreshOwner,
     edit_request_id: Option<&str>,
+    auto_rebuild: bool,
 ) -> Value {
     let started = std::time::Instant::now();
     let token = owner.token();
@@ -1010,7 +1013,8 @@ async fn perform_owned_subscription_update(
     });
     sink.emit(json!({ "phase": "fetching" }));
     let mut result =
-        perform_subscription_update_inner(app, state, subscription_id, &sink, owner).await;
+        perform_subscription_update_inner(app, state, subscription_id, &sink, owner, auto_rebuild)
+            .await;
     if !token.is_current() {
         result = json!({"success":false,"superseded":true,"addedServers":0,"updatedServers":0,"deletedServers":0});
     }
@@ -1034,6 +1038,7 @@ async fn perform_subscription_update_inner(
     subscription_id: &str,
     sink: &Arc<dyn UpdateProgressSink>,
     owner: &crate::runtime::subscription_refresh::SubscriptionRefreshOwner,
+    auto_rebuild: bool,
 ) -> Value {
     let update_started = std::time::Instant::now();
     let operation_deadline = update_started + SUBSCRIPTION_OPERATION_TIMEOUT;
@@ -1277,6 +1282,7 @@ async fn perform_subscription_update_inner(
         &token,
         &edit,
         content_changed,
+        auto_rebuild,
     )
     .await
     {
@@ -1334,6 +1340,7 @@ async fn commit_subscription_refresh(
     token: &SubscriptionRefreshToken,
     edit: &PreparedConfigEdit,
     content_changed: bool,
+    auto_rebuild: bool,
 ) -> Result<Option<(u64, Option<RuntimeApplyResult>)>, Value> {
     if !token.is_current() {
         return Ok(None);
@@ -1349,7 +1356,7 @@ async fn commit_subscription_refresh(
     let owner = StagedSaveOwner::capture(state.proxy(), edit.revision);
     // The sole producer of refresh supersession commits a new configuration revision
     // under the same writer, so the shared prospective Apply CAS also fences the token.
-    match Box::pin(state.proxy.apply_hot_config_edit(edit))
+    match Box::pin(state.proxy.apply_hot_subscription_edit(edit, auto_rebuild))
         .await
         .map_err(&store_error)?
     {

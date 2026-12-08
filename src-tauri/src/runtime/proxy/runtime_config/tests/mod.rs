@@ -967,7 +967,7 @@ async fn idle_save_outcome(from_candidate: bool) -> Option<&'static str> {
     }
     let (latest, owner) = save_log_level(&rt, if from_candidate { &candidate } else { &running });
     let _ = rt
-        .apply_staged_save_if_current(running, latest, owner, |_| {})
+        .apply_staged_save_if_current(running, latest, owner, true, |_| {})
         .await;
     server.abort();
     last_runtime_apply(&rt)
@@ -995,7 +995,7 @@ async fn save_behind_a_queued_rebuild_replays_the_latest_save() {
     assert_eq!(rebuild.status, "applied");
     let (latest, owner) = save_log_level(&rt, &candidate);
     assert!(rt
-        .apply_staged_save_if_current(candidate, latest, owner, |_| {})
+        .apply_staged_save_if_current(candidate, latest, owner, true, |_| {})
         .await
         .is_none());
     assert_eq!(last_runtime_apply(&rt), None);
@@ -1015,7 +1015,7 @@ async fn save_during_a_lifecycle_operation_replays_once_it_ends() {
     let (latest, owner) = save_log_level(&rt, &running);
     rt.gate.begin();
     assert!(rt
-        .apply_staged_save_if_current(running, latest, owner, |_| {})
+        .apply_staged_save_if_current(running, latest, owner, true, |_| {})
         .await
         .is_none());
     rt.gate.end(polaris_core_supervisor::LifecycleKind::Start);
@@ -1106,7 +1106,7 @@ async fn restart_requiring_save_rebuilds_automatically() {
     let (running, candidate, owner) = save_smart_mode(&rt);
     *rpc.failed_plan_reply.lock().unwrap() = Some(restart_plan());
     let result = rt
-        .apply_staged_save_if_current(running, candidate.clone(), owner, |_| {})
+        .apply_staged_save_if_current(running, candidate.clone(), owner, true, |_| {})
         .await
         .expect("the exact Save keeps its receipt");
     assert_eq!(result.status, "applied");
@@ -1130,7 +1130,7 @@ async fn blocked_restart_save_replays_into_one_rebuild() {
     *rpc.failed_plan_reply.lock().unwrap() = Some(restart_plan());
     rt.gate.begin();
     assert!(rt
-        .apply_staged_save_if_current(running, candidate.clone(), owner, |_| {})
+        .apply_staged_save_if_current(running, candidate.clone(), owner, true, |_| {})
         .await
         .is_none());
     rt.gate.end(polaris_core_supervisor::LifecycleKind::Start);
@@ -1237,6 +1237,143 @@ async fn restart_requiring_mode_edit_saves_and_rebuilds_automatically() {
     assert_eq!(rt.config.saved_revision(), revision);
     assert_eq!(rt.config.current().unwrap(), edit.candidate);
     assert_eq!(queued_rebuild(&rt), Some(edit.candidate));
+    server.abort();
+}
+
+// The subscription scheduler refreshes without interrupting connections.
+#[tokio::test]
+async fn background_refresh_restart_saves_as_pending() {
+    let (rt, _dir, rpc, server) = hot_edit_runtime().await;
+    *rpc.failed_plan_reply.lock().unwrap() = Some(restart_plan());
+    let edit = prepare_mode_edit(&rt);
+    let owner = StagedSaveOwner::capture(&rt, edit.revision);
+    let HotConfigEditOutcome::NeedsManual(reasons) =
+        rt.apply_hot_subscription_edit(&edit, false).await.unwrap()
+    else {
+        panic!("a background restart must return needsManual before writing");
+    };
+    assert_eq!(reasons[0].path, "route");
+    assert_eq!(rt.config.saved_revision(), edit.revision);
+    rt.commit_manual_resource_edit(&edit, owner)
+        .await
+        .unwrap()
+        .expect("the caller saves the refresh as pending work");
+    assert!(rt.pending_changes().pending_apply);
+    assert_eq!(queued_rebuild(&rt), None);
+    server.abort();
+}
+
+#[tokio::test]
+async fn manual_refresh_restart_rebuilds_automatically() {
+    let (rt, _dir, rpc, server) = hot_edit_runtime().await;
+    *rpc.failed_plan_reply.lock().unwrap() = Some(restart_plan());
+    let edit = prepare_mode_edit(&rt);
+    let HotConfigEditOutcome::Saved {
+        runtime_apply: Some(result),
+        ..
+    } = rt.apply_hot_subscription_edit(&edit, true).await.unwrap()
+    else {
+        panic!("a manual refresh must save and rebuild");
+    };
+    assert!(result.auto_rebuilt);
+    assert_eq!(queued_rebuild(&rt), Some(edit.candidate));
+    server.abort();
+}
+
+// The rule resource scheduler publishes its batch through a staged Save.
+#[tokio::test]
+async fn background_resource_save_restart_stays_pending() {
+    let (rt, _dir, rpc, server) = hot_edit_runtime().await;
+    let (running, candidate, owner) = save_smart_mode(&rt);
+    *rpc.failed_plan_reply.lock().unwrap() = Some(restart_plan());
+    let result = rt
+        .apply_staged_save_if_current(running, candidate, owner, false, |_| {})
+        .await;
+    assert!(result.is_none_or(|result| result.restart_confirmation.is_none()));
+    assert!(rpc.failed_plan_reply.lock().unwrap().is_none());
+    assert!(rt.pending_changes().pending_apply);
+    assert_eq!(queued_rebuild(&rt), None);
+    server.abort();
+}
+
+#[tokio::test]
+async fn blocked_background_save_replays_without_rebuild() {
+    let (rt, _dir, rpc, server) = hot_edit_runtime().await;
+    let (running, candidate, owner) = save_smart_mode(&rt);
+    *rpc.failed_plan_reply.lock().unwrap() = Some(restart_plan());
+    rt.gate.begin();
+    assert!(rt
+        .apply_staged_save_if_current(running, candidate, owner, false, |_| {})
+        .await
+        .is_none());
+    rt.gate.end(polaris_core_supervisor::LifecycleKind::Start);
+    // The same window in which a user Save's replay queues its rebuild.
+    for _ in 0..50 {
+        if queued_rebuild(&rt).is_some() {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+    }
+    assert_eq!(queued_rebuild(&rt), None);
+    assert!(rpc.failed_plan_reply.lock().unwrap().is_none());
+    assert!(rt.pending_changes().pending_apply);
+    server.abort();
+}
+
+// The replay applies the newest saved revision, including a user's Save.
+#[tokio::test]
+async fn blocked_user_save_after_background_save_still_rebuilds() {
+    let (rt, _dir, rpc, server) = hot_edit_runtime().await;
+    let (running, candidate, owner) = save_smart_mode(&rt);
+    *rpc.failed_plan_reply.lock().unwrap() = Some(restart_plan());
+    rt.gate.begin();
+    for auto_rebuild in [false, true] {
+        assert!(rt
+            .apply_staged_save_if_current(
+                running.clone(),
+                candidate.clone(),
+                owner,
+                auto_rebuild,
+                |_| {}
+            )
+            .await
+            .is_none());
+    }
+    rt.gate.end(polaris_core_supervisor::LifecycleKind::Start);
+    for _ in 0..50 {
+        if queued_rebuild(&rt).is_some() {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+    }
+    assert_eq!(queued_rebuild(&rt), Some(candidate));
+    server.abort();
+}
+
+#[cfg(target_os = "linux")]
+#[tokio::test]
+async fn background_execution_restart_stays_pending() {
+    let (rt, _dir, _rpc, server) = hot_edit_runtime().await;
+    let (_, candidate, owner) = save_smart_mode(&rt);
+    let mut pending = ts_pending_raw_fixture(&rt, candidate);
+    pending.saved_revision = Some(owner.revision);
+    pending.auto_rebuild = false;
+    let (root, proof) = crate::runtime::route_binding::blocked_physical_binding_proof_for_test(
+        pending.generation,
+        rt.network_epoch().expect("desktop watcher epoch"),
+        true,
+    );
+    pending.protected_physical_root = Some(root);
+    pending.protected_binding_plan = Some(proof);
+    let client = rt
+        .runtime_management_client(pending.generation)
+        .await
+        .unwrap();
+    let result = rt
+        .execute_prepared_runtime_candidate(client, pending, None, false, 0)
+        .await;
+    assert_eq!(result.status, "restartRequired");
+    assert!(result.restart_confirmation.is_none());
     server.abort();
 }
 
@@ -1679,6 +1816,7 @@ async fn pending_projection_while_subscription_refresh_waits_for_core_admission(
         edit.previous,
         edit.candidate,
         StagedSaveOwner::capture(&rt, rt.config.saved_revision()),
+        true,
         |_| {},
     ));
     std::future::poll_fn(|cx| {
@@ -1713,7 +1851,7 @@ async fn staged_save_preserves_earlier_saved_debt_and_rejects_superseded_candida
     };
     let mut projected = false;
     let result = rt
-        .apply_staged_save_if_current(prior_saved.clone(), next.clone(), owner, |_| {
+        .apply_staged_save_if_current(prior_saved.clone(), next.clone(), owner, true, |_| {
             projected = true
         })
         .await;
@@ -1731,7 +1869,7 @@ async fn staged_save_preserves_earlier_saved_debt_and_rejects_superseded_candida
     assert!(rt.pending_changes().pending_apply);
 
     let late = rt
-        .apply_staged_save_if_current(running, prior_saved, owner, |_| {
+        .apply_staged_save_if_current(running, prior_saved, owner, true, |_| {
             panic!("stale saved candidate cannot change App projections")
         })
         .await;
@@ -1784,7 +1922,7 @@ async fn staged_save_preserves_earlier_rule_auto_target_swaps() {
         let next = rt.config.current().unwrap();
         let owner = StagedSaveOwner::capture(&rt, rt.config.saved_revision());
         let result = rt
-            .apply_staged_save_if_current(prior_saved, next, owner, |_| {})
+            .apply_staged_save_if_current(prior_saved, next, owner, true, |_| {})
             .await;
         assert!(result.is_none());
         assert!(rt.runtime_config_apply.lock().unwrap().last.is_none());
@@ -1806,7 +1944,7 @@ async fn staged_save_never_inherits_its_grant_from_equal_bytes_written_later() {
     assert!(rt.selector_intent_is_current(owner.intent));
     assert!(rt.config.saved_revision() > owner.revision);
     let receipt = rt
-        .apply_staged_save_if_current(running.clone(), candidate, owner, |_| {
+        .apply_staged_save_if_current(running.clone(), candidate, owner, true, |_| {
             panic!("equal bytes from a later writer do not own this Save")
         })
         .await;
@@ -1889,7 +2027,7 @@ async fn staged_save_leaves_same_id_node_debt_when_verified_fingerprints_are_una
         revision: rt.config.saved_revision(),
     };
     let result = rt
-        .apply_staged_save_if_current(older, candidate, owner, |_| {})
+        .apply_staged_save_if_current(older, candidate, owner, true, |_| {})
         .await;
     assert!(result.is_none());
     assert!(
@@ -1923,7 +2061,7 @@ async fn selector_reconciliation_alone_preserves_the_save_fence_without_config_d
     let candidate = rt.config.current().unwrap();
     let owner = StagedSaveOwner::capture(&rt, rt.config.saved_revision());
     assert!(rt
-        .apply_staged_save_if_current(running.clone(), candidate, owner, |_| {})
+        .apply_staged_save_if_current(running.clone(), candidate, owner, true, |_| {})
         .await
         .is_none());
     assert!(
@@ -1953,7 +2091,7 @@ async fn exited_provider_saves_for_next_start_without_a_hot_apply() {
     let candidate = rt.config.current().unwrap();
     let owner = StagedSaveOwner::capture(&rt, rt.config.saved_revision());
     assert!(rt
-        .apply_staged_save_if_current(running.clone(), candidate, owner, |_| {})
+        .apply_staged_save_if_current(running.clone(), candidate, owner, true, |_| {})
         .await
         .is_none());
     assert!(rt.runtime_config_apply.lock().unwrap().last.is_none());
@@ -2469,6 +2607,7 @@ pub(super) fn ts_pending_raw_fixture(rt: &Arc<ProxyRuntime>, raw: Value) -> Pend
         network_canary: None,
         published: false,
         rejection_feedback: RuntimeApplyRejectionFeedback::None,
+        auto_rebuild: true,
         binding_plan: Default::default(),
         mesh_evidence,
         tailnet_suspended_token: None,
@@ -4474,6 +4613,7 @@ async fn filtered_tailnet_tun_exclusion_is_planned_by_core() {
             None,
             true,
             false,
+            true,
             RuleSourceRecovery::Disabled,
         )
         .await
@@ -4517,6 +4657,7 @@ async fn core_rejected_tailnet_tun_exclusion_rebuilds_automatically() {
             None,
             true,
             false,
+            true,
             RuleSourceRecovery::Disabled,
         )
         .await
@@ -5177,6 +5318,7 @@ async fn unallocated_network_canary_port_skips_the_probe_without_restart() {
                 None,
                 false,
                 true,
+                true,
                 RuleSourceRecovery::Disabled,
             )
             .await
@@ -5242,6 +5384,7 @@ async fn ios_preflights_only_route_targets_that_can_reach_the_core() {
                 None,
                 None,
                 false,
+                true,
                 true,
                 RuleSourceRecovery::Disabled,
             )

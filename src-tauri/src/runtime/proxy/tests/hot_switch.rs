@@ -5559,7 +5559,7 @@ async fn real_core_staged_save_hot_applies_safe_graph_in_the_same_generation() {
     );
     assert_eq!(owner.intent, startup_intent);
     let receipt = rt
-        .apply_staged_save_if_current(before, candidate.clone(), owner, |_| {})
+        .apply_staged_save_if_current(before, candidate.clone(), owner, true, |_| {})
         .await
         .expect("receipted mutation from the exact Save");
     assert_eq!(receipt.status, "hotApplied");
@@ -6048,7 +6048,7 @@ async fn real_core_registered_resource_replacement_requires_its_hot_receipt() {
         })
         .unwrap();
     assert!(matches!(
-        rt.apply_hot_rule_resource_edit(&invalid_replacement.unwrap())
+        rt.apply_hot_rule_resource_edit(&invalid_replacement.unwrap(), true)
             .await
             .unwrap(),
         HotConfigEditOutcome::Rejected(_)
@@ -6075,7 +6075,7 @@ async fn real_core_registered_resource_replacement_requires_its_hot_receipt() {
     assert!(controlled_http_request(mixed, "prepared")
         .await
         .ends_with("old-source"));
-    let receipt = match rt.apply_hot_rule_resource_edit(&edit).await.unwrap() {
+    let receipt = match rt.apply_hot_rule_resource_edit(&edit, true).await.unwrap() {
         HotConfigEditOutcome::Saved {
             runtime_apply: Some(receipt),
             ..

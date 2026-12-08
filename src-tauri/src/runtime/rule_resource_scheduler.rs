@@ -384,7 +384,7 @@ impl RuleResourceScheduler {
             .await;
 
         // 外置源已完成批量原生提交。内置 Geo 仍共用一次收尾通知，逐项更新不广播。
-        changes.publish(app);
+        changes.publish(app, false);
 
         if !failures.is_empty() {
             log::warn!(

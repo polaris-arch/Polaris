@@ -563,7 +563,7 @@ impl SubscriptionScheduler {
 
             // 逐个更新（不持调度器锁跨 await）。
             for id in due_ids {
-                let result = perform_subscription_update(app, state.inner(), &id).await;
+                let result = perform_subscription_update(app, state.inner(), &id, false).await;
                 let Some(ok) = refresh_completion_status(&result) else {
                     continue; // no stale toast, no failure backoff for the replacement URL
                 };
