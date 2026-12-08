@@ -25,9 +25,9 @@ use super::probe_pool_size;
 use super::process_supervision::{pid_alive, DirectCoreSlot, HelperStartToken, HelperStopPermit};
 use super::route_replan::{
     classify_tun_adapter_leg, inferred_binding_replan_needed, interface_availability,
-    managed_tun_interface_for_session, required_interfaces_unavailable, ExitInterfaceId,
-    InterfaceFingerprint, ManagedTunAliases, RuntimeBindingState, TunAdapterObservation,
-    TunAdapterVerdict,
+    managed_tun_interface_for_session, required_interfaces_unavailable, tun_route_probe_mark,
+    ExitInterfaceId, InterfaceFingerprint, ManagedTunAliases, RuntimeBindingState,
+    TunAdapterObservation, TunAdapterVerdict,
 };
 use super::tunnel_conflict::own_tunnel_interfaces;
 use super::{ProxyRuntime, ProxyStatus, StartError};
@@ -2926,7 +2926,11 @@ impl ProxyRuntime {
         // 置于 running:true **之前**（D2 延后标，不做「先标再降级」的闪烁）。
         let t_tun_route = std::time::Instant::now();
         let captured_tun_interface = match self
-            .verify_tun_route_captured(user_config.proxy_mode_type, tun_route_baseline)
+            .verify_tun_route_captured(
+                user_config.proxy_mode_type,
+                tun_route_baseline,
+                tun_route_probe_mark(&singbox_config.inbounds),
+            )
             .await
         {
             Ok(interface) => interface,

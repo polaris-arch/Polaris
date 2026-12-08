@@ -560,6 +560,24 @@ fn tun_route_capture_and_verify_both_go_through_the_gate() {
     }
 }
 
+/// auto_redirect 的 TUN 只在带入站标记的查询里可见；不带标记查，出口恒等于 baseline，
+/// 起核必被硬闸拒绝（Linux 保存 MAC 过滤的完整 TUN 实测）。
+#[test]
+fn tun_route_probe_carries_the_auto_redirect_input_mark() {
+    use polaris_config_engine::singbox::inbound::Inbound;
+    let inbound = |value| serde_json::from_value::<Inbound>(value).unwrap();
+    let mixed = inbound(serde_json::json!({"type":"mixed","tag":"mixed-in"}));
+    let tun = |auto_redirect: Option<bool>| {
+        inbound(serde_json::json!({"type":"tun","tag":"tun-in","auto_redirect":auto_redirect}))
+    };
+    assert_eq!(
+        tun_route_probe_mark(&[mixed.clone(), tun(Some(true))]),
+        Some(0x2023)
+    );
+    assert_eq!(tun_route_probe_mark(&[mixed.clone(), tun(None)]), None);
+    assert_eq!(tun_route_probe_mark(&[mixed, tun(Some(false))]), None);
+}
+
 /// 🔴 **K6b 起停循环门（下半）**：起核收尾那次「推断绑定事实变了吗」的判据，
 /// **不许在某个平台上恒真** —— 恒真 = 每次起核都排一次去抖重启 = 起停循环。
 ///

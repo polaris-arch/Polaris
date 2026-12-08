@@ -164,7 +164,7 @@ async fn android_pays_no_grace_window_for_the_tun_route_gate() {
         );
         // 喂一个**可读**的 baseline：若闸真的挂上了，`verify` 会一路轮询到 grace 耗尽。
         let verified = rt
-            .verify_tun_route_captured(mode, ExitInterfaceId::from_alias("wlan0"))
+            .verify_tun_route_captured(mode, ExitInterfaceId::from_alias("wlan0"), None)
             .await;
         assert_eq!(
             verified,

@@ -167,9 +167,14 @@ impl ExitInterfaceId {
 ///
 /// 返回结构化的 [`ExitInterfaceId`] 而非字符串：索引一旦被 `format!` 成 `"ifindex:N"`，它与别名在
 /// 类型上就再也分不开了（根因见该类型文档）。
-fn tun_exit_interface_for_probe() -> Result<Option<ExitInterfaceId>, SystemIntegrationError> {
+///
+/// `mark` 见 [`tun_route_probe_mark`]；只有 Linux 用得上。
+fn tun_exit_interface_for_probe(
+    mark: Option<u32>,
+) -> Result<Option<ExitInterfaceId>, SystemIntegrationError> {
     #[cfg(target_os = "windows")]
     {
+        let _ = mark;
         let std::net::IpAddr::V4(ip) = ROUTE_PROBE_IP else {
             return Err(SystemIntegrationError::route(
                 "TUN route probe requires an IPv4 destination",
@@ -181,10 +186,31 @@ fn tun_exit_interface_for_probe() -> Result<Option<ExitInterfaceId>, SystemInteg
     }
     #[cfg(not(target_os = "windows"))]
     {
-        polaris_system_integration::production_route_ops()
-            .exit_interface_for(ROUTE_PROBE_IP)
-            .map(|alias| alias.and_then(ExitInterfaceId::from_alias))
+        let ops = polaris_system_integration::production_route_ops();
+        match mark {
+            Some(mark) => ops.exit_interface_for_mark(ROUTE_PROBE_IP, mark),
+            None => ops.exit_interface_for(ROUTE_PROBE_IP),
+        }
+        .map(|alias| alias.and_then(ExitInterfaceId::from_alias))
     }
+}
+
+/// sing-tun 的 `DefaultAutoRedirectInputMark`（Core `third_party/sing-tun/redirect.go`）。App 生成的
+/// TUN 入站不设 `auto_redirect_input_mark`，Core 就用这个默认值。
+const AUTO_REDIRECT_INPUT_MARK: u32 = 0x2023;
+
+/// 本次下发的 TUN 开了 auto_redirect 时，出口探测要带的 fwmark。
+///
+/// auto_redirect 下 sing-tun 只装 `fwmark 0x2023 lookup 2022` 和排在 main 之后的
+/// `not fwmark ... lookup 2022`：本机流量由 nftables 打标后进 TUN 表，不带标记的查询只会命中 main，
+/// 出口永远等于 baseline。带上入站标记查，才看得到本机流量实际走的表。
+pub(super) fn tun_route_probe_mark(
+    inbounds: &[polaris_config_engine::singbox::inbound::Inbound],
+) -> Option<u32> {
+    inbounds
+        .iter()
+        .any(|inbound| inbound.type_field == "tun" && inbound.auto_redirect == Some(true))
+        .then_some(AUTO_REDIRECT_INPUT_MARK)
 }
 
 const RETIRING_TUN_ROUTE_POLL_INTERVAL: Duration = Duration::from_millis(25);
@@ -674,7 +700,7 @@ impl ProxyRuntime {
             RETIRING_TUN_ROUTE_MAX_POLLS,
             RETIRING_TUN_ROUTE_POLL_INTERVAL,
             || async {
-                tokio::task::spawn_blocking(|| tun_exit_interface_for_probe().ok().flatten())
+                tokio::task::spawn_blocking(|| tun_exit_interface_for_probe(None).ok().flatten())
                     .await
                     .unwrap_or(None)
             },
@@ -772,9 +798,10 @@ impl ProxyRuntime {
         if !tun_route_gate_applies(mode, self.helper.platform()) {
             return None;
         }
-        let iface = tokio::task::spawn_blocking(|| tun_exit_interface_for_probe().ok().flatten())
-            .await
-            .unwrap_or(None);
+        let iface =
+            tokio::task::spawn_blocking(|| tun_exit_interface_for_probe(None).ok().flatten())
+                .await
+                .unwrap_or(None);
         log::info!("TUN 出口 baseline（起核前 {ROUTE_PROBE_IP} 出口）= {iface:?}");
         iface
     }
@@ -794,6 +821,7 @@ impl ProxyRuntime {
         &self,
         mode: ProxyModeType,
         baseline: Option<ExitInterfaceId>,
+        probe_mark: Option<u32>,
     ) -> Result<Option<ExitInterfaceId>, String> {
         if !tun_route_gate_applies(mode, self.helper.platform()) {
             return Ok(None);
@@ -802,7 +830,7 @@ impl ProxyRuntime {
             verify_exit_captured(
                 baseline,
                 TUN_ROUTE_GRACE_POLLS,
-                tun_exit_interface_for_probe,
+                || tun_exit_interface_for_probe(probe_mark),
                 || std::thread::sleep(TUN_ROUTE_POLL_INTERVAL),
             )
         })

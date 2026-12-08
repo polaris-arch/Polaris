@@ -54,6 +54,14 @@ pub trait SystemRouteOps {
     ///   「不可断言」处理，绝不据此硬闸（避免 §4.7 假阳性）。
     /// - `Err`：命令执行失败（spawn/超时/非零退出）。
     fn exit_interface_for(&self, ip: IpAddr) -> Result<Option<String>, SystemIntegrationError>;
+
+    /// 同 [`exit_interface_for`](Self::exit_interface_for)，但按带 fwmark `mark` 的流量查路由
+    /// （Linux `ip route get <ip> mark <mark>`）。fwmark 只有 Linux 有，其它平台等同不带标记的查询。
+    fn exit_interface_for_mark(
+        &self,
+        ip: IpAddr,
+        mark: u32,
+    ) -> Result<Option<String>, SystemIntegrationError>;
 }
 
 /// [`SystemRouteOps`] 的生产实现（运行时 [`Platform`] 分派 + [`CommandRunner`] 下发；零 cfg）。
@@ -86,6 +94,23 @@ impl<R: CommandRunner> SystemRouteOpsImpl<R> {
             .run(cmd, ROUTE_CMD_TIMEOUT)
             .map_err(SystemIntegrationError::route)
     }
+
+    fn linux_exit_interface(
+        &self,
+        ip: String,
+        mark: Option<u32>,
+    ) -> Result<Option<String>, SystemIntegrationError> {
+        let mut args = if ip.contains(':') {
+            vec!["-6".to_owned(), "route".to_owned(), "get".to_owned(), ip]
+        } else {
+            vec!["route".to_owned(), "get".to_owned(), ip]
+        };
+        if let Some(mark) = mark {
+            args.extend(["mark".to_owned(), format!("{mark:#x}")]);
+        }
+        let out = self.run(&Command::new("ip", args))?;
+        Ok(parse_linux_ip_route_dev(&out.stdout))
+    }
 }
 
 impl<R: CommandRunner> SystemRouteOps for SystemRouteOpsImpl<R> {
@@ -102,15 +127,7 @@ impl<R: CommandRunner> SystemRouteOps for SystemRouteOpsImpl<R> {
                 let out = self.run(&Command::new("route", args))?;
                 Ok(parse_mac_route_get_interface(&out.stdout))
             }
-            Platform::Linux => {
-                let args = if ip.contains(':') {
-                    vec!["-6".to_owned(), "route".to_owned(), "get".to_owned(), ip]
-                } else {
-                    vec!["route".to_owned(), "get".to_owned(), ip]
-                };
-                let out = self.run(&Command::new("ip", args))?;
-                Ok(parse_linux_ip_route_dev(&out.stdout))
-            }
+            Platform::Linux => self.linux_exit_interface(ip, None),
             Platform::Win => {
                 // Find-NetRoute 让内核代算「到该目的会用哪个接口」（等价 route get），Format-List 收窄输出。
                 let cmd = Command::new(
@@ -155,6 +172,17 @@ impl<R: CommandRunner> SystemRouteOps for SystemRouteOpsImpl<R> {
             Platform::Ios => Ok(None),
             // 未知平台：无对应路由工具 → 查不到（判定层按「不可断言」不闸）。
             Platform::Other => Ok(None),
+        }
+    }
+
+    fn exit_interface_for_mark(
+        &self,
+        ip: IpAddr,
+        mark: u32,
+    ) -> Result<Option<String>, SystemIntegrationError> {
+        match self.platform {
+            Platform::Linux => self.linux_exit_interface(ip.to_string(), Some(mark)),
+            _ => self.exit_interface_for(ip),
         }
     }
 }

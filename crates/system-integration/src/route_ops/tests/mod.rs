@@ -137,6 +137,24 @@ fn impl_linux_uses_ip_route_get() {
 }
 
 #[test]
+fn impl_linux_marked_query_reaches_the_auto_redirect_table() {
+    // auto_redirect 的 TUN 表只经 `fwmark 0x2023 lookup 2022` 命中；不带标记只查到 main。
+    let runner = MockRunner::default().with_arg_stdout(
+        "mark",
+        "1.1.1.1 dev tun0 table 2022 src 172.19.0.1 mark 0x2023 uid 1000\n",
+    );
+    let ops = route_ops_for(Platform::Linux, runner);
+    assert_eq!(
+        ops.exit_interface_for_mark(PROBE_IP, 0x2023).unwrap(),
+        Some("tun0".to_string())
+    );
+    assert_eq!(
+        ops.runner.snapshot()[0].args,
+        vec!["route", "get", "1.1.1.1", "mark", "0x2023"]
+    );
+}
+
+#[test]
 fn impl_linux_uses_ipv6_family_flag() {
     let runner = MockRunner::default()
         .with_arg_stdout("-6", "2606:4700:4700::1111 dev eth0 src 2001:db8::2\n");
