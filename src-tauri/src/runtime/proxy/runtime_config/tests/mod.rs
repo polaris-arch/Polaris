@@ -4071,7 +4071,6 @@ async fn runtime_plan_identity_changes_filter_candidate_without_replacing_previo
             "{change}"
         );
         assert!(!request.config_content.contains("32.0.0.29/32"));
-        assert!(!tailnet_tun_projection_changed(&previous, &candidate));
         assert_eq!(
             serde_json::to_value(
                 polaris_config_engine::builder::generate_sing_box_config(
@@ -4090,60 +4089,142 @@ async fn runtime_plan_identity_changes_filter_candidate_without_replacing_previo
     assert_eq!(accepted.observed_tailnet_addresses["ts"], vec!["32.0.0.28"]);
 }
 
-#[test]
-fn filtered_tailnet_physical_tun_projection_requires_existing_restart_choice() {
-    let (rt, _dir, _calls) = crate::runtime::proxy::tests::test_runtime_recording();
-    let mut raw = ts_identity_raw_for_projection();
-    raw["proxyModeType"] = json!("tun");
-    raw["tunConfig"] = json!({"inboundExcludeCidrs":["32.0.0.0/24"]});
-    let typed: UserConfig = serde_json::from_value(raw.clone()).unwrap();
-    let mut accepted = rt.generate_deps(9090, 0, 0, None, &[], &raw);
-    accepted.platform = "darwin".into();
-    accepted.observed_tailnet_addresses = BTreeMap::from([("ts".into(), vec!["32.0.0.28".into()])]);
-    let previous = polaris_config_engine::builder::generate_sing_box_config(
-        &typed,
+fn tun_route_exclusion(config: &SingBoxConfig) -> Option<Vec<String>> {
+    config
+        .inbounds
+        .iter()
+        .find(|inbound| inbound.type_field == "tun")
+        .and_then(|tun| tun.route_exclude_address.clone())
+}
+
+/// Running TUN baseline whose accepted tailnet host suppresses the user's
+/// `32.0.0.0/24` exclusion; D deletes that Tailscale node so the exclusion returns.
+async fn tailnet_tun_exclusion_fixture() -> (
+    Arc<ProxyRuntime>,
+    crate::test_support::TestDir,
+    NativeRetirementRpcFixture,
+    tokio::task::JoinHandle<Result<(), polaris_singbox_grpc::tonic::transport::Error>>,
+    Value,
+) {
+    // Windows needs no host DNS observation before a TUN Plan.
+    let (rt, dir) = crate::runtime::proxy::tests::test_runtime_on(Platform::Win);
+    let mut running = ts_identity_raw_for_projection();
+    running.as_object_mut().unwrap().remove("meshRouteState");
+    running["clashApiSecret"] = json!("native-retirement-test");
+    running["proxyModeType"] = json!("tun");
+    running["tunConfig"]["inboundExcludeCidrs"] = json!(["32.0.0.0/24"]);
+    rt.config.save_full(&running).unwrap();
+    let running = rt.config.current().unwrap();
+    *rt.current_config.write().unwrap() = Some(running.clone());
+    *rt.startup_snapshot.write().unwrap() = Some(running.clone());
+    *rt.switch_snapshot.write().unwrap() = Some(Default::default());
+    let mut pending = ts_pending_raw_fixture(&rt, running.clone());
+    // Linux emits no route exclusions; darwin carries the user's inbound CIDRs.
+    pending.deps.platform = "darwin".into();
+    pending.deps.observed_tailnet_addresses =
+        BTreeMap::from([("ts".into(), vec!["32.0.0.28".into()])]);
+    pending.generated = polaris_config_engine::builder::generate_sing_box_config(
+        &pending.typed,
         &BTreeMap::new(),
-        &accepted,
+        &pending.deps,
     )
     .unwrap();
-    let mut target = raw.clone();
-    target["meshRouteState"]["identities"][0]["identityEpoch"] = json!("epoch-two");
-    let mut candidate_deps = accepted.clone();
-    candidate_deps.observed_tailnet_addresses =
-        rt.accepted_tailnet_for_config(&raw, &target, &accepted.observed_tailnet_addresses);
-    assert!(candidate_deps.observed_tailnet_addresses.is_empty());
-    let typed: UserConfig = serde_json::from_value(target.clone()).unwrap();
-    let candidate = polaris_config_engine::builder::generate_sing_box_config(
-        &typed,
-        &BTreeMap::new(),
-        &candidate_deps,
+    assert!(!tun_route_exclusion(&pending.generated)
+        .unwrap_or_default()
+        .contains(&"32.0.0.0/24".to_owned()));
+    let (rpc, server) = native_retirement_rpc_peer(
+        &rt,
+        &pending,
+        daemon::RuntimeConfigOperation {
+            active: pending.plan.expected.clone(),
+            control_revision: pending.plan.expected_control_revision,
+            ..Default::default()
+        },
     )
-    .unwrap();
-    assert!(tailnet_tun_projection_changed(&previous, &candidate));
-    let generation = rt.bump_generation();
-    let intent = rt.register_selector_intent();
-    *rt.status.write().unwrap() = super::super::ProxyStatus {
-        running: true,
-        main_generation: generation,
-        ..Default::default()
+    .await;
+    *rpc.selected_group_member.lock().unwrap() = Some("direct".into());
+    *rpc.rejected_apply_transactions.lock().unwrap() = Some(Vec::new());
+    let mut candidate = running;
+    candidate["servers"] = json!([]);
+    rt.config.save_full(&candidate).unwrap();
+    let candidate = rt.config.current().unwrap();
+    (rt, dir, rpc, server, candidate)
+}
+
+#[tokio::test]
+async fn filtered_tailnet_tun_exclusion_is_planned_by_core() {
+    let (rt, _dir, _rpc, server, candidate) = tailnet_tun_exclusion_fixture().await;
+    let prepared = match rt
+        .prepare_runtime_candidate(
+            candidate,
+            None,
+            None,
+            true,
+            false,
+            RuleSourceRecovery::Disabled,
+        )
+        .await
+    {
+        Ok((_, prepared)) => prepared,
+        Err(result) => panic!(
+            "a tailnet TUN exclusion change must reach the Core Plan: {} {:?}",
+            result.status, result.reasons
+        ),
     };
-    *rt.current_config.write().unwrap() = Some(raw);
-    let staged = rt.classify_staged(&target);
-    assert!(staged.pending_apply);
-    assert!(
-        !staged.restart_required,
-        "preview cannot attest the physical generated TUN"
+    assert!(prepared.deps.observed_tailnet_addresses.is_empty());
+    assert!(tun_route_exclusion(&prepared.generated)
+        .unwrap()
+        .contains(&"32.0.0.0/24".to_owned()));
+    server.abort();
+}
+
+#[tokio::test]
+async fn core_rejected_tailnet_tun_exclusion_rebuilds_automatically() {
+    let (rt, _dir, rpc, server, candidate) = tailnet_tun_exclusion_fixture().await;
+    // A mobile Core without a registered native TUN owner refuses the replacement.
+    *rpc.failed_plan_reply.lock().unwrap() = Some(daemon::RuntimeConfigPlan {
+        contract_version: 1,
+        errors: vec![daemon::RuntimePlanError {
+            code: "RESTART_REQUIRED".into(),
+            effective_path: "inbounds".into(),
+            ..Default::default()
+        }],
+        impacts: vec![daemon::RuntimeImpact {
+            update_class: daemon::RuntimeUpdateClass::RestartRequired as i32,
+            effective_path: "inbounds".into(),
+            reconnect_required: true,
+            ..Default::default()
+        }],
+        ..Default::default()
+    });
+    let Err(choice) = rt
+        .prepare_runtime_candidate(
+            candidate.clone(),
+            None,
+            None,
+            true,
+            false,
+            RuleSourceRecovery::Disabled,
+        )
+        .await
+    else {
+        panic!("a Core restart impact must not be applied hot");
+    };
+    assert_eq!(choice.status, "restartRequired");
+    assert_eq!(
+        serde_json::to_value(&choice.reasons).unwrap(),
+        json!([{"code":"structuralChange","path":"inbounds"}])
     );
-    let result = rt.restart_choice(
-        &target,
-        "structuralChange",
-        vec!["inbounds.tun.route_exclude_address".into()],
-        generation,
-        intent,
-    );
-    assert_eq!(result.status, "restartRequired");
-    assert_eq!(rt.observed_tailnet_snapshot(), BTreeMap::new());
-    assert!(rt.tailnet_context().is_none());
+    let result = rt.apply_required_restart(*choice).await;
+    assert_eq!(result.status, "applied");
+    assert!(result.auto_rebuilt);
+    let Some((_, snapshot, super::super::ForceRestartSource::Confirmed { .. })) =
+        rt.pending_force_restart.read().unwrap().clone()
+    else {
+        panic!("Core refusal must use the confirmed restart path");
+    };
+    assert_eq!(snapshot, candidate);
+    server.abort();
 }
 
 #[test]

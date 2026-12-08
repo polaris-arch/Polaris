@@ -377,18 +377,6 @@ fn unsupported_runtime_paths(capabilities: &daemon::RuntimeCapabilities) -> Vec<
         .collect()
 }
 
-fn tailnet_tun_projection_changed(accepted: &SingBoxConfig, candidate: &SingBoxConfig) -> bool {
-    let projection = |config: &SingBoxConfig| {
-        config
-            .inbounds
-            .iter()
-            .filter(|inbound| inbound.type_field == "tun")
-            .map(|inbound| inbound.route_exclude_address.clone())
-            .collect::<Vec<_>>()
-    };
-    projection(accepted) != projection(candidate)
-}
-
 fn new_tailscale_state_scopes<'a>(
     accepted: &'a SingBoxConfig,
     candidate: &'a SingBoxConfig,
@@ -5004,17 +4992,6 @@ impl ProxyRuntime {
             return decline(RuntimeApplyResult::rejected(
                 code,
                 "inbounds.tun.gateway.forwarding",
-            ));
-        }
-        if deps.observed_tailnet_addresses != baseline.deps.observed_tailnet_addresses
-            && tailnet_tun_projection_changed(&baseline.generated, &outcome.config)
-        {
-            return decline(restart_choice(
-                &candidate,
-                "structuralChange",
-                vec!["inbounds.tun.route_exclude_address".into()],
-                generation,
-                intent,
             ));
         }
         // Compare with the current R projection, not startup defaults, which may
