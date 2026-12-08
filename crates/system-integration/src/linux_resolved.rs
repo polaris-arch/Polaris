@@ -12,8 +12,8 @@ use serde::{Deserialize, Serialize};
 
 /// root helper 能力的 app 侧抽象。
 pub trait LinuxResolvedOps: Send + Sync {
-    /// 在固定 Polaris TUN 链路上接管 resolved。
-    fn takeover(&self) -> Result<(), String>;
+    /// 在固定 Polaris TUN 链路上接管 resolved。`Ok(false)`：helper 没有在管的 Core，拒绝且未写入。
+    fn takeover(&self) -> Result<bool, String>;
     /// 撤销固定链路的 resolved 状态。
     fn revert(&self) -> Result<(), String>;
     fn snapshot(&self) -> Result<Snapshot, String> {
@@ -591,6 +591,8 @@ impl<Ops: LinuxResolvedOps, Fs: MarkerFs> LinuxResolvedController<Ops, Fs> {
         self.read_marker_checked()
             .map_err(|error| error.to_string())?;
         let Some(marker) = LiveDnsMarker::parse(&raw)? else {
+            // Without a helper-managed Core there is nothing to replay into;
+            // the marker stays so restore still reverts the old takeover.
             self.ops.takeover()?;
             return Ok(None);
         };
@@ -630,7 +632,11 @@ impl<Ops: LinuxResolvedOps, Fs: MarkerFs> LinuxResolvedController<Ops, Fs> {
             return Err("exact Linux DNS marker requires checked ownership".into());
         }
         self.marker.write()?;
-        if let Err(error) = self.ops.takeover() {
+        let applied = self.ops.takeover().and_then(|held| {
+            held.then_some(())
+                .ok_or_else(|| "no managed Polaris Core".into())
+        });
+        if let Err(error) = applied {
             // A failed helper call is not a rollback receipt. Keep intent while
             // DNS responsibility is unresolved, so startup recovery can retry.
             if let Err(revert_error) = self.ops.revert() {

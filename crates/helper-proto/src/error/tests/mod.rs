@@ -135,6 +135,7 @@ known_codes! {
     Ipconfig => "ipconfig",
     DnsCache => "dns-cache",
     ResolvedDns => "resolved-dns",
+    ResolvedDnsNoBirth => "resolved-dns-no-birth",
     SystemProxy => "system-proxy",
     SetMetric => "set-metric",
     CoredirAclWeakened => "coredir-acl-weakened",

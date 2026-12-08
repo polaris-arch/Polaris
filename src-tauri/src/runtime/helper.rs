@@ -35,9 +35,9 @@ use polaris_helper_client::{
     SysOps, READY_POLL_ATTEMPTS, READY_POLL_DELAY,
 };
 use polaris_helper_proto::{
-    FlushDns, HelperBirthTarget, LinuxBirthStart, LinuxBirthStatus, LinuxBirthStop, LinuxDns,
-    LinuxDnsSetParams, NativeBirthStart, NativeBirthStatus, NativeBirthStop, Platform, Request,
-    Response, ResponseKind, RouteParams, Start, StartNotAdmitted, StartParams,
+    ErrorCode, FlushDns, HelperBirthTarget, LinuxBirthStart, LinuxBirthStatus, LinuxBirthStop,
+    LinuxDns, LinuxDnsSetParams, NativeBirthStart, NativeBirthStatus, NativeBirthStop, Platform,
+    Request, Response, ResponseKind, RouteParams, Start, StartNotAdmitted, StartParams,
     Status as CoreStatus, Stop,
 };
 use polaris_system_integration::dns_flush::HelperFlushResult;
@@ -2257,7 +2257,7 @@ impl HelperRuntime {
     ///
     /// 不预判协议版本：该命令是首次正式发布前加入的 v1 兼容扩展。旧开发版 helper 返回
     /// `ERR unknown` 时会原样成为显式降级错误，不静默假成功。
-    pub fn linux_resolved_takeover(&self) -> Result<(), String> {
+    pub fn linux_resolved_takeover(&self) -> Result<bool, String> {
         if self.platform != Platform::Linux {
             return Err("Linux resolved takeover is unavailable on this platform".to_owned());
         }
@@ -2267,7 +2267,8 @@ impl HelperRuntime {
             server_ip: polaris_helper_proto::linux_dns::CONTROLLED_DNS_IP.to_owned(),
         });
         match client.send_with_timeout(&request, HELPER_LINUX_RESOLVED_TIMEOUT) {
-            Ok(Response::Ok(ResponseKind::LinuxDns(LinuxDns::Set))) => Ok(()),
+            Ok(Response::Ok(ResponseKind::LinuxDns(LinuxDns::Set))) => Ok(true),
+            Ok(Response::Err(error)) if error.code == ErrorCode::ResolvedDnsNoBirth => Ok(false),
             Ok(Response::Ok(other)) => {
                 Err(format!("helper resolved 接管返回非预期响应：{other:?}"))
             }
@@ -3059,7 +3060,7 @@ impl polaris_system_integration::proxy_ops::MacProxyTransactionWriter for Helper
 pub(crate) struct HelperLinuxResolvedOps(pub(crate) Arc<HelperRuntime>);
 
 impl LinuxResolvedOps for HelperLinuxResolvedOps {
-    fn takeover(&self) -> Result<(), String> {
+    fn takeover(&self) -> Result<bool, String> {
         self.0.linux_resolved_takeover()
     }
 

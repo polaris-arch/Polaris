@@ -71,6 +71,8 @@ pub enum ErrorCode {
     DnsCache,
     /// `ERR resolved-dns <err>` —— Linux resolved 接管、读回自证或回滚失败。
     ResolvedDns,
+    /// `ERR resolved-dns-no-birth` —— 旧 `resolved-dns-set` 到达时 helper 没有在管的 Core，拒绝且未写入。
+    ResolvedDnsNoBirth,
     /// `ERR system-proxy <err>` —— macOS SystemConfiguration 原生代理事务失败。
     SystemProxy,
     /// `ERR set-metric <err>` —— iface-metric 的 PowerShell 失败（win 退役，`helper-win/helper.go:272`）。
@@ -126,6 +128,7 @@ impl ErrorCode {
             "ipconfig" => Self::Ipconfig,
             "dns-cache" => Self::DnsCache,
             "resolved-dns" => Self::ResolvedDns,
+            "resolved-dns-no-birth" => Self::ResolvedDnsNoBirth,
             "system-proxy" => Self::SystemProxy,
             "set-metric" => Self::SetMetric,
             "coredir-acl-weakened" => Self::CoredirAclWeakened,
@@ -161,6 +164,7 @@ impl ErrorCode {
             Self::Ipconfig => "ipconfig",
             Self::DnsCache => "dns-cache",
             Self::ResolvedDns => "resolved-dns",
+            Self::ResolvedDnsNoBirth => "resolved-dns-no-birth",
             Self::SystemProxy => "system-proxy",
             Self::SetMetric => "set-metric",
             Self::CoredirAclWeakened => "coredir-acl-weakened",

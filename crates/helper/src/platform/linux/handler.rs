@@ -332,16 +332,23 @@ pub fn handle<P, S, D, SD>(
             let _ = conn.write_line("ERR slot-owned-or-control-busy");
             return;
         }
+        let reservation_birth = guard.child.as_ref().map(|child| child.handle().clone());
+        // Only a managed Core can hold the TUN a legacy SET is allowed to bind.
+        let set_pid = reservation_birth.as_ref().map(|birth| birth.pid);
+        if command == lcmd::RESOLVED_DNS_SET && set_pid.is_none() {
+            let _ = conn.write_line(
+                &Response::Err(ProtoError::new(ErrorCode::ResolvedDnsNoBirth)).to_wire_line(),
+            );
+            return;
+        }
         let previous_owner = guard.dns_owner;
         let previous_birth = guard.dns_birth.clone();
-        let reservation_birth = guard.child.as_ref().map(|child| child.handle().clone());
         guard.dns_birth = reservation_birth.clone().or(previous_birth.clone());
         guard.dns_busy = true; // reservation, not proof that DNS was modified
         drop(guard);
-        let outcome = if command == lcmd::RESOLVED_DNS_REVERT {
-            handle_resolved_dns_revert(deps.resolved_dns, conn)
-        } else {
-            handle_resolved_dns_set(deps.resolved_dns, conn)
+        let outcome = match set_pid.filter(|_| command == lcmd::RESOLVED_DNS_SET) {
+            Some(pid) => handle_resolved_dns_set(deps.resolved_dns, pid, conn),
+            None => handle_resolved_dns_revert(deps.resolved_dns, conn),
         };
         if let Ok(mut guard) = state.lock() {
             match outcome {
@@ -592,6 +599,15 @@ fn handle_checked_dns<P, S, D, SD>(
         .resolved_dns
         .snapshot()
         .ok()
+        // Enabling must prove this birth holds the link; restore must still
+        // succeed after the Core is gone, so it is not gated on a holder.
+        .filter(|(link, _)| {
+            !request.enabled
+                || deps
+                    .resolved_dns
+                    .link_held_by(target.pid.get(), link)
+                    .is_ok()
+        })
         .map(|(link, settings)| Snapshot {
             pid: target.pid.get(),
             birth: target.birth.to_wire(),
@@ -869,14 +885,14 @@ enum DnsChange {
     Unconfirmed,
 }
 
-fn handle_resolved_dns_set(ops: &dyn ResolvedDnsOps, conn: &mut impl Conn) -> DnsChange {
+fn handle_resolved_dns_set(ops: &dyn ResolvedDnsOps, pid: u32, conn: &mut impl Conn) -> DnsChange {
     let interface_name = conn.read_line();
     let server_ip = conn.read_line();
     if !polaris_helper_proto::linux_dns::takeover_request_allowed(&interface_name, &server_ip) {
         let _ = conn.write_line("ERR resolved-dns request denied by Polaris resolved whitelist");
         return DnsChange::Unmodified;
     }
-    let (response, outcome) = match ops.takeover(&interface_name, &server_ip) {
+    let (response, outcome) = match ops.takeover(pid, &interface_name, &server_ip) {
         Ok(()) => (
             Response::Ok(ResponseKind::LinuxDns(LinuxDns::Set)),
             DnsChange::Applied,

@@ -1,6 +1,8 @@
 use super::*;
 use std::sync::{Arc, Mutex};
 
+const CORE_PID: u32 = 4242;
+
 #[derive(Clone)]
 struct MockRunner {
     state: Arc<Mutex<MockResolvedState>>,
@@ -17,6 +19,8 @@ struct MockResolvedState {
     bad_readback_after_write: bool,
     bad_readback_pending: bool,
     foreign_after_write: bool,
+    holder: Option<u32>,
+    relink_on_hold: Option<LinkIdentity>,
 }
 
 impl MockRunner {
@@ -47,6 +51,8 @@ impl MockRunner {
                 bad_readback_after_write: false,
                 bad_readback_pending: false,
                 foreign_after_write: false,
+                holder: Some(CORE_PID),
+                relink_on_hold: None,
             })),
         }
     }
@@ -90,6 +96,16 @@ impl ResolvectlRunner for MockRunner {
         // Unit runner seam only. Production SystemResolvectlRunner opens and
         // verifies the real sysfs object, not this inert fixture file.
         tempfile::tempfile().map_err(|error| error.to_string())
+    }
+    fn tun_held_by(&self, pid: u32, netns_inode: u64) -> Result<(), String> {
+        let mut state = self.state.lock().unwrap();
+        assert_eq!(netns_inode, state.link.netns_inode);
+        if let Some(link) = state.relink_on_hold.take() {
+            state.link = link;
+        }
+        (state.holder == Some(pid))
+            .then_some(())
+            .ok_or_else(|| "TUN not held".into())
     }
     fn run(&self, args: &[&str]) -> Result<String, String> {
         let mut state = self.state.lock().unwrap();
@@ -159,7 +175,8 @@ impl ResolvectlRunner for MockRunner {
 fn takeover_sets_and_attests_the_managed_link() {
     let runner = MockRunner::healthy();
     let ops = runner.ops();
-    ops.takeover(TUN_INTERFACE_NAME, CONTROLLED_DNS_IP).unwrap();
+    ops.takeover(CORE_PID, TUN_INTERFACE_NAME, CONTROLLED_DNS_IP)
+        .unwrap();
     let mutations = runner.mutations();
     assert_eq!(mutations.len(), 5);
     assert_eq!(mutations[0], ["dnssec", "7", "no"]);
@@ -196,7 +213,7 @@ fn resolvectl_poll_interval_backs_off_to_the_existing_ceiling() {
 fn invalid_request_is_rejected_without_commands() {
     let runner = MockRunner::healthy();
     let ops = runner.ops();
-    assert!(ops.takeover("eth0", "1.1.1.1").is_err());
+    assert!(ops.takeover(CORE_PID, "eth0", "1.1.1.1").is_err());
     assert!(ops.revert("eth0").is_err());
     assert!(runner.state.lock().unwrap().calls.is_empty());
 }
@@ -207,7 +224,7 @@ fn partial_failure_reverts_the_link() {
     let ops = runner.ops();
     runner.state.lock().unwrap().fail_mutation = Some("dnsovertls".into());
     assert_eq!(
-        ops.takeover(TUN_INTERFACE_NAME, CONTROLLED_DNS_IP)
+        ops.takeover(CORE_PID, TUN_INTERFACE_NAME, CONTROLLED_DNS_IP)
             .unwrap_err(),
         "dnsovertls failed"
     );
@@ -227,7 +244,9 @@ fn missing_link_is_already_reverted_but_cannot_be_taken_over() {
     let runner = MockRunner::healthy();
     runner.state.lock().unwrap().exists = false;
     let ops = runner.ops();
-    assert!(ops.takeover(TUN_INTERFACE_NAME, CONTROLLED_DNS_IP).is_err());
+    assert!(ops
+        .takeover(CORE_PID, TUN_INTERFACE_NAME, CONTROLLED_DNS_IP)
+        .is_err());
     ops.revert(TUN_INTERFACE_NAME).unwrap();
     assert!(runner.state.lock().unwrap().calls.is_empty());
 }
@@ -238,7 +257,7 @@ fn failed_attestation_reverts_the_link() {
     let ops = runner.ops();
     runner.state.lock().unwrap().bad_readback_after_write = true;
     assert_eq!(
-        ops.takeover(TUN_INTERFACE_NAME, CONTROLLED_DNS_IP)
+        ops.takeover(CORE_PID, TUN_INTERFACE_NAME, CONTROLLED_DNS_IP)
             .unwrap_err(),
         "resolved readback has wrong link identity"
     );
@@ -254,7 +273,8 @@ fn checked_revert_rejects_successor_and_foreign_values_but_accepts_original_obje
     for successor in [false, true] {
         let runner = MockRunner::healthy();
         let ops = runner.ops();
-        ops.takeover(TUN_INTERFACE_NAME, CONTROLLED_DNS_IP).unwrap();
+        ops.takeover(CORE_PID, TUN_INTERFACE_NAME, CONTROLLED_DNS_IP)
+            .unwrap();
         if successor {
             runner.state.lock().unwrap().link.sysfs_inode += 1;
         } else {
@@ -267,7 +287,8 @@ fn checked_revert_rejects_successor_and_foreign_values_but_accepts_original_obje
     }
     let runner = MockRunner::healthy();
     let ops = runner.ops();
-    ops.takeover(TUN_INTERFACE_NAME, CONTROLLED_DNS_IP).unwrap();
+    ops.takeover(CORE_PID, TUN_INTERFACE_NAME, CONTROLLED_DNS_IP)
+        .unwrap();
     runner.state.lock().unwrap().exists = false;
     let before = runner.mutations().len();
     ops.revert(TUN_INTERFACE_NAME).unwrap();
@@ -280,7 +301,8 @@ fn checked_takeover_retires_only_an_absent_owner_before_admitting_the_new_link()
     let runner = MockRunner::healthy();
     let ops = runner.ops();
     let (original, _) = ops.snapshot().unwrap();
-    ops.takeover(TUN_INTERFACE_NAME, CONTROLLED_DNS_IP).unwrap();
+    ops.takeover(CORE_PID, TUN_INTERFACE_NAME, CONTROLLED_DNS_IP)
+        .unwrap();
     {
         let mut state = runner.state.lock().unwrap();
         state.link.sysfs_inode += 1;
@@ -301,9 +323,57 @@ fn checked_takeover_retires_only_an_absent_owner_before_admitting_the_new_link()
     assert_eq!(runner.mutations().len(), mutation_count);
     runner.state.lock().unwrap().settings = successor.1.clone();
 
+    runner.state.lock().unwrap().holder = Some(CORE_PID + 1);
+    assert!(ops
+        .takeover(CORE_PID, TUN_INTERFACE_NAME, CONTROLLED_DNS_IP)
+        .is_err());
+    assert_eq!(runner.mutations().len(), mutation_count);
+    runner.state.lock().unwrap().holder = Some(CORE_PID);
+    ops.link_held_by(CORE_PID, &successor.0).unwrap();
+
     let (_, settings) = ops.compare(&successor, true).unwrap();
     assert!(settings.controlled());
     assert_eq!(ops.original_settings(), Some(successor.1));
+}
+
+#[test]
+fn takeover_requires_the_core_to_hold_the_same_link_throughout() {
+    for case in ["foreign", "swapped"] {
+        let runner = MockRunner::healthy();
+        {
+            let mut state = runner.state.lock().unwrap();
+            if case == "foreign" {
+                state.holder = Some(CORE_PID + 1);
+            } else {
+                state.relink_on_hold = Some(LinkIdentity {
+                    sysfs_inode: 71,
+                    ..state.link.clone()
+                });
+            }
+        }
+        assert!(runner
+            .ops()
+            .takeover(CORE_PID, TUN_INTERFACE_NAME, CONTROLLED_DNS_IP)
+            .is_err());
+        assert!(runner.mutations().is_empty(), "{case}");
+    }
+}
+
+#[test]
+fn tun_fdinfo_names_only_the_exact_fixed_link() {
+    assert!(tun_fdinfo_names_link(
+        "pos:\t0\nflags:\t0100002\nmnt_id:\t25\nino:\t1046\niff:\tpolaris-tun0\n"
+    ));
+    assert!(tun_fdinfo_names_link("iff:  polaris-tun0 \n"));
+    for info in [
+        "iff:\tpolaris-tun01\n",
+        "iff:\tpolaris-tun\n",
+        "iff:\t\n",
+        "pos:\t0\nflags:\t0100002\n",
+        "xiff:\tpolaris-tun0\n",
+    ] {
+        assert!(!tun_fdinfo_names_link(info), "{info:?}");
+    }
 }
 
 #[test]

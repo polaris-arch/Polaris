@@ -198,7 +198,7 @@ impl SystemdOps for MockSystemd {
 struct NoopResolvedDns;
 
 impl ResolvedDnsOps for NoopResolvedDns {
-    fn takeover(&self, _interface_name: &str, _server_ip: &str) -> Result<(), String> {
+    fn takeover(&self, _pid: u32, _interface_name: &str, _server_ip: &str) -> Result<(), String> {
         Ok(())
     }
 
@@ -217,9 +217,10 @@ struct MockResolvedDns {
 }
 
 impl ResolvedDnsOps for MockResolvedDns {
-    fn takeover(&self, interface_name: &str, server_ip: &str) -> Result<(), String> {
+    fn takeover(&self, pid: u32, interface_name: &str, server_ip: &str) -> Result<(), String> {
         self.calls.lock().unwrap().push(vec![
             "takeover".into(),
+            pid.to_string(),
             interface_name.into(),
             server_ip.into(),
         ]);
@@ -1488,14 +1489,23 @@ fn resolved_dns_commands_are_authorized_and_typed() {
         None, &auth, &peer, &spawner, &fp, &systemd, &ss, &fwd, &resolved,
     );
     let state = Mutex::new(HandlerState::new());
-
-    let mut set = MockConn::new(vec![
+    let set_lines = vec![
         lcmd::RESOLVED_DNS_SET,
         polaris_helper_proto::linux_dns::TUN_INTERFACE_NAME,
         polaris_helper_proto::linux_dns::CONTROLLED_DNS_IP,
-    ]);
+    ];
+
+    let mut orphan = MockConn::new(set_lines.clone());
+    handle(&state, &deps, &mut orphan);
+    assert_eq!(orphan.writes(), ["ERR resolved-dns-no-birth"]);
+    assert!(resolved.calls.lock().unwrap().is_empty());
+    assert!(!state.lock().unwrap().dns_busy);
+
+    state.lock().unwrap().child = Some(ManagedChild::Running(CoreHandle::new(77)));
+    let mut set = MockConn::new(set_lines);
     handle(&state, &deps, &mut set);
     assert_eq!(set.writes(), ["OK resolved-dns-set"]);
+    assert_eq!(resolved.calls.lock().unwrap()[0][..2], ["takeover", "77"]);
 
     let mut revert = MockConn::new(vec![
         lcmd::RESOLVED_DNS_REVERT,
@@ -1504,6 +1514,14 @@ fn resolved_dns_commands_are_authorized_and_typed() {
     handle(&state, &deps, &mut revert);
     assert_eq!(revert.writes(), ["OK resolved-dns-reverted"]);
     assert_eq!(resolved.calls.lock().unwrap().len(), 2);
+
+    state.lock().unwrap().child = None;
+    let mut revert = MockConn::new(vec![
+        lcmd::RESOLVED_DNS_REVERT,
+        polaris_helper_proto::linux_dns::TUN_INTERFACE_NAME,
+    ]);
+    handle(&state, &deps, &mut revert);
+    assert_eq!(revert.writes(), ["OK resolved-dns-reverted"]);
 }
 
 #[test]
@@ -1522,7 +1540,9 @@ fn resolved_dns_failure_keeps_structured_error_detail() {
     let deps = make_deps_with_resolved(
         None, &auth, &peer, &spawner, &fp, &systemd, &ss, &fwd, &resolved,
     );
-    let state = Mutex::new(HandlerState::new());
+    let mut initial = HandlerState::new();
+    initial.child = Some(ManagedChild::Running(CoreHandle::new(77)));
+    let state = Mutex::new(initial);
     let mut conn = MockConn::new(vec![
         lcmd::RESOLVED_DNS_SET,
         polaris_helper_proto::linux_dns::TUN_INTERFACE_NAME,
@@ -1715,7 +1735,9 @@ fn failed_dns_set_releases_reservation_only_after_confirmed_rollback() {
         let deps = make_deps_with_resolved(
             None, &auth, &peer, &spawner, &fp, &systemd, &ss, &fwd, &resolved,
         );
-        let state = Mutex::new(HandlerState::new());
+        let mut initial = HandlerState::new();
+        initial.child = Some(ManagedChild::Running(CoreHandle::new(77)));
+        let state = Mutex::new(initial);
         let mut conn = MockConn::new(vec![
             lcmd::RESOLVED_DNS_SET,
             polaris_helper_proto::linux_dns::TUN_INTERFACE_NAME,
@@ -1831,7 +1853,7 @@ fn reap_during_dns_set_hands_restoration_back_to_the_reserved_operation() {
         calls: StdMutex<usize>,
     }
     impl ResolvedDnsOps for ReapDuringSet<'_> {
-        fn takeover(&self, _: &str, _: &str) -> Result<(), String> {
+        fn takeover(&self, _: u32, _: &str, _: &str) -> Result<(), String> {
             let mut state = self.state.lock().unwrap();
             assert!(state.dns_busy);
             let birth = state.child.as_ref().unwrap().handle().clone();
@@ -1896,7 +1918,7 @@ fn successful_dns_retry_keeps_live_birth_takeover_but_reaped_retry_is_restored()
         applied: StdMutex<bool>,
     }
     impl ResolvedDnsOps for RetryDns<'_> {
-        fn takeover(&self, _: &str, _: &str) -> Result<(), String> {
+        fn takeover(&self, _: u32, _: &str, _: &str) -> Result<(), String> {
             let mut calls = self.takeover_calls.lock().unwrap();
             *calls += 1;
             *self.applied.lock().unwrap() = true;
@@ -2465,11 +2487,12 @@ struct CheckedHandlerDns<'a> {
     )>,
     original: StdMutex<Option<polaris_helper_proto::linux_dns::Settings>>,
     writes: StdMutex<Vec<bool>>,
+    holder: StdMutex<u32>,
     case: CheckedDnsCase,
 }
 
 impl ResolvedDnsOps for CheckedHandlerDns<'_> {
-    fn takeover(&self, _: &str, _: &str) -> Result<(), String> {
+    fn takeover(&self, _: u32, _: &str, _: &str) -> Result<(), String> {
         panic!("checked command cannot call legacy SET")
     }
     fn revert(&self, interface: &str) -> Result<(), String> {
@@ -2502,6 +2525,15 @@ impl ResolvedDnsOps for CheckedHandlerDns<'_> {
     }
     fn link_gone(&self, _: &polaris_helper_proto::linux_dns::LinkIdentity) -> Result<bool, String> {
         Ok(self.case.gone)
+    }
+    fn link_held_by(
+        &self,
+        pid: u32,
+        expected: &polaris_helper_proto::linux_dns::LinkIdentity,
+    ) -> Result<(), String> {
+        (pid == *self.holder.lock().unwrap() && *expected == self.physical.lock().unwrap().0)
+            .then_some(())
+            .ok_or_else(|| "TUN not held".into())
     }
     fn compare(
         &self,
@@ -2589,6 +2621,7 @@ fn checked_dns_case(
         )),
         original: StdMutex::new(None),
         writes: StdMutex::new(vec![]),
+        holder: StdMutex::new(77),
         case,
     };
     let deps =
@@ -2641,13 +2674,14 @@ fn checked_dns_snapshot_and_compare_use_authenticated_exact_birth_without_legacy
 
 #[test]
 fn checked_dns_extra_frames_wrong_birth_and_changed_values_prove_no_write() {
-    for mutation in ["extra", "birth", "link", "values", "admission"] {
+    for mutation in ["extra", "birth", "link", "values", "admission", "holder"] {
         checked_dns_case(CheckedDnsCase::default(), |state, deps, dns| {
             let mut snapshot = checked_wire_snapshot(state, deps);
             match mutation {
                 "birth" => snapshot.birth = "02".repeat(16),
                 "link" => snapshot.link.sysfs_inode += 1,
                 "values" => snapshot.settings.servers = vec!["9.9.9.9".into()],
+                "holder" => *dns.holder.lock().unwrap() = 78,
                 "admission" => {
                     *deps.spawner.birth_admission.lock().unwrap() = Some(BirthAdmission::Blocked {
                         target: snapshot.target(),
@@ -2681,6 +2715,32 @@ fn checked_dns_extra_frames_wrong_birth_and_changed_values_prove_no_write() {
             assert!(deps.spawner.spawn_calls.lock().unwrap().is_empty());
         });
     }
+}
+
+#[test]
+fn checked_dns_restore_does_not_require_the_core_to_hold_the_link() {
+    checked_dns_case(CheckedDnsCase::default(), |state, deps, dns| {
+        let compare = |expected, enabled| {
+            let payload = serde_json::to_string(&polaris_helper_proto::linux_dns::CompareRequest {
+                expected,
+                enabled,
+            })
+            .unwrap();
+            let mut conn = MockConn::new(vec![lcmd::RESOLVED_DNS_COMPARE, &payload]);
+            handle(state, deps, &mut conn);
+            match Response::parse(&conn.writes()[0]) {
+                Response::Ok(ResponseKind::LinuxDns(LinuxDns::Changed(changed))) => *changed,
+                other => panic!("expected a native change, got {other:?}"),
+            }
+        };
+        let snapshot = checked_wire_snapshot(state, deps);
+        let taken = compare(snapshot.clone(), true);
+        *dns.holder.lock().unwrap() = 0;
+        let restored = compare(taken, false);
+        assert_eq!(restored.settings, snapshot.settings);
+        assert_eq!(*dns.writes.lock().unwrap(), [true, false]);
+        assert!(state.lock().unwrap().dns_owner.is_none());
+    });
 }
 
 #[test]

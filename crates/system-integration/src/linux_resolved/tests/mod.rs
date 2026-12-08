@@ -7,12 +7,13 @@ struct MockOps {
     calls: Mutex<Vec<&'static str>>,
     takeover_error: Option<String>,
     revert_error: Option<String>,
+    no_core: bool,
 }
 
 impl LinuxResolvedOps for MockOps {
-    fn takeover(&self) -> Result<(), String> {
+    fn takeover(&self) -> Result<bool, String> {
         self.calls.lock().unwrap().push("takeover");
-        self.takeover_error.clone().map_or(Ok(()), Err)
+        self.takeover_error.clone().map_or(Ok(!self.no_core), Err)
     }
 
     fn revert(&self) -> Result<(), String> {
@@ -75,6 +76,23 @@ fn reconcile_is_gated_by_marker() {
         *controller.ops.calls.lock().unwrap(),
         ["takeover", "takeover"]
     );
+}
+
+#[test]
+fn legacy_marker_without_a_managed_core_is_kept_for_restore_without_an_error() {
+    let mut controller = controller(MockOps::default());
+    controller.takeover().unwrap();
+    controller.ops.no_core = true;
+    assert!(controller.reconcile_checked().unwrap().is_none());
+    assert!(controller.has_marker());
+    controller.restore().unwrap();
+    assert!(!controller.has_marker());
+    assert_eq!(
+        *controller.ops.calls.lock().unwrap(),
+        ["takeover", "takeover", "revert"]
+    );
+    assert!(controller.takeover().is_err());
+    assert!(!controller.has_marker());
 }
 
 #[test]
@@ -242,7 +260,7 @@ impl CheckedOps {
 }
 
 impl LinuxResolvedOps for CheckedOps {
-    fn takeover(&self) -> Result<(), String> {
+    fn takeover(&self) -> Result<bool, String> {
         panic!("exact effects cannot downgrade to legacy SET")
     }
     fn revert(&self) -> Result<(), String> {
