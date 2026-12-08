@@ -2228,6 +2228,8 @@ pub(super) struct RuntimeConfigApplyState {
     /// Newest deferred Tailscale replay; older waiters stop (design 6.3).
     tailscale_replay: u64,
     failed_tailscale_replay: Option<StagedSaveOwner>,
+    /// Baseline of a Save waiting for a lifecycle operation or queued restart.
+    blocked_save: Option<Value>,
 }
 
 #[derive(Clone)]
@@ -3553,14 +3555,11 @@ impl ProxyRuntime {
             return None;
         }
         on_current(&candidate);
+        let lifecycle_blocked = self.save_blocked_by_lifecycle();
         if previous == candidate
             || self.provider_exited()
             || !self.selector_operation_is_current(owner.generation, owner.intent)
-            || self.gate.is_busy()
-            || !self
-                .pending_force_restart
-                .read()
-                .is_ok_and(|choice| choice.is_none())
+            || lifecycle_blocked
             || self.selector_reconcile.is_required()
             || !self
                 .switch_snapshot
@@ -3580,6 +3579,9 @@ impl ProxyRuntime {
                 .lock()
                 .is_ok_and(|state| state.pending.is_none())
         {
+            if lifecycle_blocked {
+                self.defer_blocked_save(previous);
+            }
             self.push_pending_changes();
             return None;
         }
@@ -3619,6 +3621,84 @@ impl ProxyRuntime {
         // desired/selector intent. Stale success does not become a success toast.
         self.retain_staged_save_recovery_receipt(owner, &mut result)
             .then_some(result)
+    }
+
+    fn save_blocked_by_lifecycle(&self) -> bool {
+        self.gate.is_busy()
+            || !self
+                .pending_force_restart
+                .read()
+                .is_ok_and(|choice| choice.is_none())
+    }
+
+    /// A Save behind a lifecycle operation or a queued restart replays the
+    /// newest saved revision once they clear. Later blocked Saves keep the first
+    /// baseline. This Save supersedes a queued restart of `previous`, so the
+    /// replay starts from the running configuration.
+    fn defer_blocked_save(self: &Arc<Self>, previous: Value) {
+        let superseded = self.pending_force_restart.read().is_ok_and(|queued| {
+            matches!(
+                queued.as_ref(),
+                Some((_, queued, super::ForceRestartSource::Confirmed { .. })) if *queued == previous
+            )
+        });
+        let Some(previous) = (if superseded {
+            self.current_config_snapshot()
+        } else {
+            Some(previous)
+        }) else {
+            return;
+        };
+        let Ok(mut state) = self.runtime_config_apply.lock() else {
+            return;
+        };
+        if state.blocked_save.is_some() {
+            return;
+        }
+        state.blocked_save = Some(previous);
+        drop(state);
+        let me = Arc::clone(self);
+        tokio::spawn(async move {
+            loop {
+                tokio::select! {
+                    _ = me.gen_changed.notified() => {}
+                    _ = tokio::time::sleep(Duration::from_secs(1)) => {}
+                }
+                if me.gate.is_busy() {
+                    continue;
+                }
+                if !me.core_running() {
+                    if let Ok(mut state) = me.runtime_config_apply.lock() {
+                        state.blocked_save = None;
+                    }
+                    return;
+                }
+                if !me.save_blocked_by_lifecycle() {
+                    break;
+                }
+            }
+            let Some(previous) = me
+                .runtime_config_apply
+                .lock()
+                .ok()
+                .and_then(|mut state| state.blocked_save.take())
+            else {
+                return;
+            };
+            let Ok((saved, revision)) = me
+                .config
+                .with_current(|saved| (saved.clone(), me.config.saved_revision()))
+            else {
+                return;
+            };
+            let owner = StagedSaveOwner::capture(&me, revision);
+            let result =
+                Box::pin(me.apply_staged_save_if_current(previous, saved, owner, |_| {})).await;
+            log::info!(
+                "blocked save replayed: status={:?}",
+                result.map(|result| result.status)
+            );
+        });
     }
 
     /// Plan a single edit while D still belongs to the preceding revision.

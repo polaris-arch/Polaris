@@ -927,6 +927,104 @@ async fn failed_automatic_confirmation_keeps_the_original_failure() {
     assert!(rt.pending_changes().pending_apply);
 }
 
+async fn blocked_save_fixture() -> (
+    Arc<ProxyRuntime>,
+    crate::test_support::TestDir,
+    tokio::task::JoinHandle<Result<(), polaris_singbox_grpc::tonic::transport::Error>>,
+    Value,
+    Value,
+) {
+    let (rt, dir, running, candidate) = host_dns_restart_fixture();
+    let pending = ts_pending_raw_fixture(&rt, running.clone());
+    *rt.switch_snapshot.write().unwrap() = Some(ProxyRuntime::build_switch_snapshot(
+        &pending.typed,
+        &pending.generated,
+        &pending.deps,
+    ));
+    let (_rpc, server) =
+        native_retirement_rpc_peer(&rt, &pending, committed_ts_receipt(&pending)).await;
+    (rt, dir, server, running, candidate)
+}
+
+fn save_log_level(rt: &ProxyRuntime, base: &Value) -> (Value, StagedSaveOwner) {
+    let mut latest = base.clone();
+    latest["logLevel"] = json!("debug");
+    rt.config.save_full(&latest).unwrap();
+    let owner = StagedSaveOwner::capture(rt, rt.config.saved_revision());
+    (rt.config.current().unwrap(), owner)
+}
+
+fn last_runtime_apply(rt: &ProxyRuntime) -> Option<&'static str> {
+    let state = rt.runtime_config_apply.lock().unwrap();
+    state.last.as_ref().map(|last| last.status)
+}
+
+/// The outcome of the same Save made while the runtime is idle.
+async fn idle_save_outcome(from_candidate: bool) -> Option<&'static str> {
+    let (rt, _dir, server, running, candidate) = blocked_save_fixture().await;
+    if !from_candidate {
+        rt.config.save_full(&running).unwrap();
+    }
+    let (latest, owner) = save_log_level(&rt, if from_candidate { &candidate } else { &running });
+    let _ = rt
+        .apply_staged_save_if_current(running, latest, owner, |_| {})
+        .await;
+    server.abort();
+    last_runtime_apply(&rt)
+}
+
+async fn replayed_save_outcome(rt: &ProxyRuntime) -> Option<&'static str> {
+    for _ in 0..50 {
+        if let Some(status) = last_runtime_apply(rt) {
+            return Some(status);
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+    }
+    None
+}
+
+#[tokio::test]
+async fn save_behind_a_queued_rebuild_replays_the_latest_save() {
+    let idle = idle_save_outcome(true).await;
+    assert!(idle.is_some());
+    let (rt, _dir, server, _running, candidate) = blocked_save_fixture().await;
+    // The first Save's automatic rebuild waits behind the restart debounce.
+    let rebuild = rt
+        .apply_required_restart(rt.restart_choice_for_test())
+        .await;
+    assert_eq!(rebuild.status, "applied");
+    let (latest, owner) = save_log_level(&rt, &candidate);
+    assert!(rt
+        .apply_staged_save_if_current(candidate, latest, owner, |_| {})
+        .await
+        .is_none());
+    assert_eq!(last_runtime_apply(&rt), None);
+
+    // The newer revision drops the queued rebuild; the latest Save still applies.
+    assert_eq!(replayed_save_outcome(&rt).await, idle);
+    assert!(rt.pending_force_restart.read().unwrap().is_none());
+    server.abort();
+}
+
+#[tokio::test]
+async fn save_during_a_lifecycle_operation_replays_once_it_ends() {
+    let idle = idle_save_outcome(false).await;
+    assert!(idle.is_some());
+    let (rt, _dir, server, running, _) = blocked_save_fixture().await;
+    rt.config.save_full(&running).unwrap();
+    let (latest, owner) = save_log_level(&rt, &running);
+    rt.gate.begin();
+    assert!(rt
+        .apply_staged_save_if_current(running, latest, owner, |_| {})
+        .await
+        .is_none());
+    rt.gate.end(polaris_core_supervisor::LifecycleKind::Start);
+    assert_eq!(last_runtime_apply(&rt), None);
+
+    assert_eq!(replayed_save_outcome(&rt).await, idle);
+    server.abort();
+}
+
 fn prepare_log_edit(rt: &ProxyRuntime) -> PreparedConfigEdit {
     let (_, edit) = rt
         .config
