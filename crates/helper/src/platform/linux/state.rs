@@ -242,6 +242,9 @@ pub trait CoreSpawner: Send + Sync {
             None => BirthAdmission::Admitted,
         }
     }
+    /// The physical slot of `birth` is not reaped yet, so its PID still names
+    /// that Core. Legacy and exact births alike.
+    fn birth_unreaped(&self, birth: &CoreHandle) -> bool;
     /// Exact Stop checks the physical slot first, then a bounded native-reap
     /// tombstone. A missing target is Unknown, never no-owner success.
     fn stop_birth(&self, _target: &HelperBirthTarget) -> StopReap {

@@ -38,8 +38,8 @@ use crate::platform::linux::freeport::{free_port, parse_ss_pids, FreePortDeps};
 use crate::platform::linux::ops::SystemdOps;
 use crate::platform::linux::resolved_dns::ResolvedDnsOps;
 use crate::platform::linux::state::{
-    BirthAdmission, CoreSpawner, HandlerState, ManagedChild, ReapBlockerState, SpawnCoreRequest,
-    SpawnError, StartAdmission, StopReap,
+    BirthAdmission, CoreHandle, CoreSpawner, HandlerState, ManagedChild, ReapBlockerState,
+    SpawnCoreRequest, SpawnError, StartAdmission, StopReap,
 };
 
 /// Linux helper protoVersion（三平台统一演进，见 `polaris_helper_proto` crate 文档）。
@@ -334,8 +334,7 @@ pub fn handle<P, S, D, SD>(
         }
         let reservation_birth = guard.child.as_ref().map(|child| child.handle().clone());
         // Only a managed Core can hold the TUN a legacy SET is allowed to bind.
-        let set_pid = reservation_birth.as_ref().map(|birth| birth.pid);
-        if command == lcmd::RESOLVED_DNS_SET && set_pid.is_none() {
+        if command == lcmd::RESOLVED_DNS_SET && reservation_birth.is_none() {
             let _ = conn.write_line(
                 &Response::Err(ProtoError::new(ErrorCode::ResolvedDnsNoBirth)).to_wire_line(),
             );
@@ -346,8 +345,13 @@ pub fn handle<P, S, D, SD>(
         guard.dns_birth = reservation_birth.clone().or(previous_birth.clone());
         guard.dns_busy = true; // reservation, not proof that DNS was modified
         drop(guard);
-        let outcome = match set_pid.filter(|_| command == lcmd::RESOLVED_DNS_SET) {
-            Some(pid) => handle_resolved_dns_set(deps.resolved_dns, pid, conn),
+        let outcome = match reservation_birth
+            .as_ref()
+            .filter(|_| command == lcmd::RESOLVED_DNS_SET)
+        {
+            Some(birth) => {
+                handle_resolved_dns_set(state, deps.spawner, deps.resolved_dns, birth, conn)
+            }
             None => handle_resolved_dns_revert(deps.resolved_dns, conn),
         };
         if let Ok(mut guard) = state.lock() {
@@ -885,15 +889,50 @@ enum DnsChange {
     Unconfirmed,
 }
 
-fn handle_resolved_dns_set(ops: &dyn ResolvedDnsOps, pid: u32, conn: &mut impl Conn) -> DnsChange {
+fn handle_resolved_dns_set(
+    state: &Mutex<HandlerState>,
+    spawner: &impl CoreSpawner,
+    ops: &dyn ResolvedDnsOps,
+    birth: &CoreHandle,
+    conn: &mut impl Conn,
+) -> DnsChange {
     let interface_name = conn.read_line();
     let server_ip = conn.read_line();
     if !polaris_helper_proto::linux_dns::takeover_request_allowed(&interface_name, &server_ip) {
         let _ = conn.write_line("ERR resolved-dns request denied by Polaris resolved whitelist");
         return DnsChange::Unmodified;
     }
-    let (response, outcome) = match ops.takeover(pid, &interface_name, &server_ip) {
-        Ok(()) => (
+    // Same order as the checked compare: nothing is written until this reserved,
+    // still unreaped birth (so its PID cannot be reused) holds the snapshot link.
+    let before = ops.snapshot().and_then(|before| {
+        ops.link_held_by(birth.pid, &before.0)?;
+        let current = state.lock().is_ok_and(|guard| {
+            guard
+                .child
+                .as_ref()
+                .and_then(ManagedChild::running)
+                .is_some_and(|child| child.same_birth(birth))
+                && spawner.birth_unreaped(birth)
+        });
+        current
+            .then_some(before)
+            .ok_or_else(|| "managed Core birth changed before takeover".to_owned())
+    });
+    let before = match before {
+        Ok(before) => before,
+        Err(error) => {
+            let _ = conn.write_line(
+                &Response::Err(ProtoError::with_detail(
+                    ErrorCode::ResolvedDns,
+                    single_line_wire_detail(&error),
+                ))
+                .to_wire_line(),
+            );
+            return DnsChange::Unmodified;
+        }
+    };
+    let (response, outcome) = match ops.compare(&before, true) {
+        Ok(_) => (
             Response::Ok(ResponseKind::LinuxDns(LinuxDns::Set)),
             DnsChange::Applied,
         ),

@@ -13,9 +13,7 @@ use std::time::{Duration, Instant};
 
 #[cfg(test)]
 use polaris_helper_proto::linux_dns::CONTROLLED_DNS_IP;
-use polaris_helper_proto::linux_dns::{
-    takeover_request_allowed, ROUTE_ALL_DOMAIN, TUN_INTERFACE_NAME,
-};
+use polaris_helper_proto::linux_dns::{ROUTE_ALL_DOMAIN, TUN_INTERFACE_NAME};
 
 const RESOLVECTL_BIN: &str = "/usr/bin/resolvectl";
 const COMMAND_TIMEOUT: Duration = Duration::from_secs(5);
@@ -30,8 +28,6 @@ fn next_poll_interval(current: Duration) -> Duration {
 
 /// handler 依赖的最小能力面。
 pub trait ResolvedDnsOps: Send + Sync {
-    /// 接管并读回自证；`pid` 必须持有固定 TUN（见 [`Self::link_held_by`]）。
-    fn takeover(&self, pid: u32, interface_name: &str, server_ip: &str) -> Result<(), String>;
     /// 撤销链路配置；接口已经消失视为无残留。
     fn revert(&self, interface_name: &str) -> Result<(), String>;
     fn snapshot(&self) -> Result<(LinkIdentity, Settings), String> {
@@ -305,15 +301,6 @@ impl ResolvectlDnsOps {
 }
 
 impl ResolvedDnsOps for ResolvectlDnsOps {
-    fn takeover(&self, pid: u32, interface_name: &str, server_ip: &str) -> Result<(), String> {
-        if !takeover_request_allowed(interface_name, server_ip) {
-            return Err("resolved whitelist denied".into());
-        }
-        let before = snapshot_with(self.runner.as_ref())?;
-        self.link_held_by(pid, &before.0)?;
-        self.compare(&before, true).map(|_| ())
-    }
-
     fn link_held_by(&self, pid: u32, expected: &LinkIdentity) -> Result<(), String> {
         // fdinfo 只给网卡名；前后两次身份读数把名字钉在 `expected` 这块卡上。
         if self.runner.link_identity()? != *expected {
@@ -584,6 +571,8 @@ fn kernel_link_identity(path: &Path) -> Result<LinkIdentity, String> {
 
 /// `pid` 与 helper 同处一个 netns，且持有一个 `/dev/net/tun`（10:200）fd，其 fdinfo 的
 /// `iff:` 恰好是固定网卡名（内核 `tun_chr_show_fdinfo`）。fd 随时可能关闭，读不到的跳过。
+/// fdinfo 由 procfs 自己生成；只对命中 `iff:` 的 fd 跟随链接做 stat，Core 落在卡住的
+/// FUSE/NFS 上的其它 fd 不会把检查挂住。fdinfo 的 `ino:` 把两次读取钉在同一个打开文件上。
 fn kernel_tun_held_by(pid: u32, netns_inode: u64) -> Result<(), String> {
     use std::os::unix::fs::{FileTypeExt, MetadataExt};
     let proc = Path::new("/proc").join(pid.to_string());
@@ -594,27 +583,34 @@ fn kernel_tun_held_by(pid: u32, netns_inode: u64) -> Result<(), String> {
     let tun = nix::sys::stat::makedev(10, 200);
     for entry in std::fs::read_dir(proc.join("fd")).map_err(|error| error.to_string())? {
         let Ok(entry) = entry else { continue };
+        let mut info = String::new();
+        let read = std::fs::File::open(proc.join("fdinfo").join(entry.file_name()))
+            .and_then(|file| file.take(16 * 1024).read_to_string(&mut info));
+        let Some(inode) = read.ok().and_then(|_| tun_fdinfo_inode(&info)) else {
+            continue;
+        };
         let Ok(meta) = std::fs::metadata(entry.path()) else {
             continue;
         };
-        if !meta.file_type().is_char_device() || meta.rdev() != tun {
-            continue;
-        }
-        let Ok(info) = std::fs::read_to_string(proc.join("fdinfo").join(entry.file_name())) else {
-            continue;
-        };
-        if tun_fdinfo_names_link(&info) {
+        if meta.file_type().is_char_device() && meta.rdev() == tun && meta.ino() == inode {
             return Ok(());
         }
     }
     Err("Core holds no TUN fd attached to the fixed DNS link".into())
 }
 
-fn tun_fdinfo_names_link(info: &str) -> bool {
-    info.lines().any(|line| {
-        line.strip_prefix("iff:")
-            .is_some_and(|name| name.trim() == TUN_INTERFACE_NAME)
-    })
+/// fdinfo 的 `iff:` 恰好是固定网卡名时，返回其 `ino:`。
+fn tun_fdinfo_inode(info: &str) -> Option<u64> {
+    info.lines()
+        .any(|line| {
+            line.strip_prefix("iff:")
+                .is_some_and(|name| name.trim() == TUN_INTERFACE_NAME)
+        })
+        .then(|| {
+            info.lines()
+                .find_map(|line| line.strip_prefix("ino:")?.trim().parse().ok())
+        })
+        .flatten()
 }
 
 fn kernel_link_gone(expected: &LinkIdentity) -> Result<bool, String> {

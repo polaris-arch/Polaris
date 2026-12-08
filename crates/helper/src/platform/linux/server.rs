@@ -827,6 +827,14 @@ impl CoreSpawner for AmbientCapsSpawner {
         self.scan_birth_admission(current_running)
     }
 
+    fn birth_unreaped(&self, birth: &CoreHandle) -> bool {
+        self.slots.lock().is_ok_and(|slots| {
+            slots.iter().any(|slot| {
+                slot.handle.same_birth(birth) && matches!(slot.reap_fact(), LocalReapFact::Pending)
+            })
+        })
+    }
+
     fn has_exact_birth(&self) -> bool {
         self.slots.lock().map_or(true, |slots| {
             slots.iter().any(|slot| {

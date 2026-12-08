@@ -1201,9 +1201,6 @@ async fn dispatch_permits_are_returned_when_the_connection_finishes() {
 fn reaped_birth_keeps_dns_responsibility_until_native_revert_succeeds() {
     struct Dns(bool);
     impl crate::platform::linux::resolved_dns::ResolvedDnsOps for Dns {
-        fn takeover(&self, _: u32, _: &str, _: &str) -> Result<(), String> {
-            unreachable!()
-        }
         fn revert(&self, name: &str) -> Result<(), String> {
             assert_eq!(name, polaris_helper_proto::linux_dns::TUN_INTERFACE_NAME);
             if self.0 {
@@ -1249,9 +1246,6 @@ fn reaped_birth_keeps_dns_responsibility_until_native_revert_succeeds() {
 fn reaper_hands_busy_dns_to_completion_and_never_reverts_another_birth() {
     struct Dns(std::sync::atomic::AtomicUsize);
     impl crate::platform::linux::resolved_dns::ResolvedDnsOps for Dns {
-        fn takeover(&self, _: u32, _: &str, _: &str) -> Result<(), String> {
-            unreachable!()
-        }
         fn revert(&self, _: &str) -> Result<(), String> {
             self.0.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
             Ok(())
