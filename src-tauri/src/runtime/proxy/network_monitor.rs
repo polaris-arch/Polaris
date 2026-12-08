@@ -179,15 +179,34 @@ impl ProxyRuntime {
             .is_tun()
             && needs_runtime_binding_plan(&config)
             && inferred_binding_changed;
-        if explicit_recovered || inferred_replan {
+        // 已保存 MAC 过滤的 TUN 随宿主转发开关在降级与完整配置间切换，复用同一条重启重规划。
+        let forwarding_changed = self
+            .runtime_config_baseline
+            .read()
+            .ok()
+            .and_then(|baseline| {
+                baseline
+                    .as_ref()
+                    .filter(|baseline| baseline.generation == generation)
+                    .map(|baseline| {
+                        super::lan_gateway::forwarding_changed(
+                            &config,
+                            &baseline.generated,
+                            super::platform_tag(),
+                        )
+                    })
+            })
+            .unwrap_or(false);
+        if explicit_recovered || inferred_replan || forwarding_changed {
             // 活 TUN 下查节点目的路由只会命中 Polaris 自己；必须由既有重启编排先撤 TUN，再规划。
             log::info!(
-                "网络绑定事实变化：route={} routeUnknown={} routePrefixes={} inferredBindingChanged={} explicitRecovered={} → 调度重启重规划",
+                "网络绑定事实变化：route={} routeUnknown={} routePrefixes={} inferredBindingChanged={} explicitRecovered={} forwardingChanged={} → 调度重启重规划",
                 impact.route,
                 impact.route_unknown,
                 impact.route_prefixes.len(),
                 inferred_binding_changed,
-                explicit_recovered
+                explicit_recovered,
+                forwarding_changed
             );
             self.schedule_restart_for_generation(generation);
         } else {
@@ -317,7 +336,7 @@ impl ProxyRuntime {
         let (program, args): (&str, &[&str]) = if cfg!(target_os = "linux") {
             (
                 linux_ip_monitor_binary(),
-                &["monitor", "link", "address", "route", "label"],
+                &["monitor", "link", "address", "route", "netconf", "label"],
             )
         } else {
             ("route", &["-n", "monitor"])

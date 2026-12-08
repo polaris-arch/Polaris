@@ -1,6 +1,10 @@
 //! Read-only prerequisites for emitted Linux MAC-filtered routed-LAN TUNs.
 //! LAN proxy listeners and neighbor-name resolution never imply router ownership.
+//! Without host forwarding the saved MAC filter stays saved and the TUN runs
+//! local-only until forwarding returns; Polaris never writes forwarding itself.
+use polaris_config_engine::singbox::inbound::Inbound;
 use polaris_config_engine::singbox::SingBoxConfig;
+use polaris_config_engine::user_config::UserConfig;
 use serde_json::Value;
 use std::io::Read;
 use std::net::IpAddr;
@@ -25,14 +29,15 @@ pub(super) fn check_user_config(config: &Value, platform: &str) -> Result<(), Us
     if platform != "linux" {
         return Ok(());
     }
-    let emitted = user_inbounds(&user, platform)?;
-    check_with(&emitted, platform, read_forwarding).map_err(UserPreflightError::Gateway)
+    gate_inbounds(
+        &mut user_inbounds(&user, platform),
+        platform,
+        read_forwarding,
+    )
+    .map_err(UserPreflightError::Gateway)
 }
 
-fn user_inbounds(
-    config: &polaris_config_engine::user_config::UserConfig,
-    platform: &str,
-) -> Result<Value, UserPreflightError> {
+fn user_inbounds(config: &UserConfig, platform: &str) -> Vec<Inbound> {
     use polaris_config_engine::builder::inbounds::{build_inbounds, InboundsDeps};
     let deps = InboundsDeps {
         probe_direct_port: None,
@@ -46,10 +51,7 @@ fn user_inbounds(
         observed_tailnet_addresses: Default::default(),
         loopback_auth: None,
     };
-    let inbounds = build_inbounds(config, &deps);
-    serde_json::to_value(inbounds)
-        .map(|inbounds| serde_json::json!({"inbounds": inbounds}))
-        .map_err(|_| UserPreflightError::Gateway(UNCONFIRMED))
+    build_inbounds(config, &deps)
 }
 
 fn read_forwarding(ipv6: bool) -> Result<String, ()> {
@@ -67,12 +69,63 @@ fn read_forwarding(ipv6: bool) -> Result<String, ()> {
     Ok(value)
 }
 
-pub(super) fn check(config: &SingBoxConfig, platform: &str) -> Result<(), &'static str> {
+/// Cold start and hot apply both pass their generated config through here, so
+/// the same saved config and forwarding fact always emit the same TUN.
+pub(super) fn check(config: &mut SingBoxConfig, platform: &str) -> Result<(), &'static str> {
+    gate_inbounds(&mut config.inbounds, platform, read_forwarding)
+}
+
+/// Whether the running TUN no longer matches what the forwarding fact now selects.
+pub(super) fn forwarding_changed(
+    config: &UserConfig,
+    running: &SingBoxConfig,
+    platform: &str,
+) -> bool {
+    forwarding_changed_with(config, &running.inbounds, platform, read_forwarding)
+}
+
+fn forwarding_changed_with(
+    config: &UserConfig,
+    running: &[Inbound],
+    platform: &str,
+    read: impl FnMut(bool) -> Result<String, ()>,
+) -> bool {
+    if platform != "linux" {
+        return false;
+    }
+    let degraded = |rows: &[Inbound]| rows.iter().any(|row| row.include_interface.is_some());
+    let mut inbounds = user_inbounds(config, platform);
+    gate_inbounds(&mut inbounds, platform, read).is_ok() && degraded(&inbounds) != degraded(running)
+}
+
+/// Forwarding off: drop auto_redirect (it would set ip_forward=1) and the MAC
+/// filter, and capture only `lo` ingress. LAN and container traffic never
+/// enters the proxy, whatever forwarding later becomes, until a regenerate.
+fn gate_inbounds(
+    inbounds: &mut [Inbound],
+    platform: &str,
+    read: impl FnMut(bool) -> Result<String, ()>,
+) -> Result<(), &'static str> {
     if platform != "linux" {
         return Ok(());
     }
-    let value = serde_json::to_value(config).map_err(|_| UNCONFIRMED)?;
-    check_with(&value, platform, read_forwarding)
+    let value = serde_json::to_value(&*inbounds)
+        .map(|inbounds| serde_json::json!({"inbounds": inbounds}))
+        .map_err(|_| UNCONFIRMED)?;
+    match check_with(&value, platform, read) {
+        Err(REQUIRED) => (),
+        result => return result,
+    }
+    for tun in inbounds
+        .iter_mut()
+        .filter(|row| row.include_mac_address.is_some() || row.exclude_mac_address.is_some())
+    {
+        tun.auto_redirect = None;
+        tun.include_mac_address = None;
+        tun.exclude_mac_address = None;
+        tun.include_interface = Some(vec!["lo".into()]);
+    }
+    Ok(())
 }
 
 fn check_with(

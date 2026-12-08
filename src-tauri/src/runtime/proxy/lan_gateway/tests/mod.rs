@@ -157,7 +157,8 @@ fn early_builder_uses_actual_mac_and_family_emission_and_rejects_parse_failure()
     user["tunConfig"]["macFilterList"] = json!([" 00:11:22:33:44:55 ", "invalid"]);
     user["tunConfig"]["inet4Address"] = json!("172.19.0.1/16");
     user["tunConfig"]["inet6Address"] = json!("fd00::1/64");
-    let emitted = user_inbounds(&serde_json::from_value(user.clone()).unwrap(), "linux").unwrap();
+    let emitted =
+        json!({"inbounds": user_inbounds(&serde_json::from_value(user.clone()).unwrap(), "linux")});
     let tun = emitted["inbounds"]
         .as_array()
         .unwrap()
@@ -180,8 +181,7 @@ fn early_builder_uses_actual_mac_and_family_emission_and_rejects_parse_failure()
     for field in ["macFilterList", "neighborDomains"] {
         user["tunConfig"]["macFilterList"] = json!([]);
         user["tunConfig"][field] = json!([]);
-        let emitted =
-            user_inbounds(&serde_json::from_value(user.clone()).unwrap(), "linux").unwrap();
+        let emitted = json!({"inbounds": user_inbounds(&serde_json::from_value(user.clone()).unwrap(), "linux")});
         assert_eq!(
             check_with(&emitted, "linux", |_| panic!("no emitted MAC")),
             Ok(())
@@ -189,11 +189,83 @@ fn early_builder_uses_actual_mac_and_family_emission_and_rejects_parse_failure()
     }
     user["tunConfig"]["macFilterList"] = json!(["00:11:22:33:44:55"]);
     user["tunConfig"]["autoRoute"] = json!(false);
-    let emitted = user_inbounds(&serde_json::from_value(user.clone()).unwrap(), "linux").unwrap();
+    let emitted =
+        json!({"inbounds": user_inbounds(&serde_json::from_value(user.clone()).unwrap(), "linux")});
     assert_eq!(
         check_with(&emitted, "linux", |_| panic!("builder does not emit MAC")),
         Ok(())
     );
+}
+
+#[test]
+fn saved_mac_filter_without_forwarding_runs_local_only_and_restores() {
+    let mut user =
+        serde_json::to_value(polaris_config_engine::user_config::UserConfig::default()).unwrap();
+    user["proxyModeType"] = json!("tun");
+    user["tunConfig"] = serde_json::to_value(
+        polaris_config_engine::user_config::tun_config::TunModeConfig::default(),
+    )
+    .unwrap();
+    user["tunConfig"]["macFilterMode"] = json!("exclude");
+    user["tunConfig"]["macFilterList"] = json!(["00:11:22:33:44:55"]);
+    let user: UserConfig = serde_json::from_value(user).unwrap();
+    let tun = |rows: &[Inbound]| {
+        serde_json::to_value(rows.iter().find(|row| row.type_field == "tun").unwrap()).unwrap()
+    };
+    let full = user_inbounds(&user, "linux");
+    let mut degraded = user_inbounds(&user, "linux");
+    assert_eq!(
+        gate_inbounds(&mut degraded, "linux", |_| Ok("0".into())),
+        Ok(())
+    );
+    let local = tun(&degraded);
+    assert_eq!(local["include_interface"], json!(["lo"]));
+    assert_eq!(local["auto_route"], json!(true));
+    assert_eq!(local["strict_route"], json!(true));
+    for field in [
+        "auto_redirect",
+        "include_mac_address",
+        "exclude_mac_address",
+    ] {
+        assert!(local.get(field).is_none(), "{field}");
+    }
+    // Saved value untouched: the next generate emits the full filter again.
+    assert_eq!(tun(&user_inbounds(&user, "linux")), tun(&full));
+    let mut restored = user_inbounds(&user, "linux");
+    assert_eq!(
+        gate_inbounds(&mut restored, "linux", |_| Ok("1".into())),
+        Ok(())
+    );
+    assert_eq!(tun(&restored), tun(&full));
+    assert_eq!(
+        gate_inbounds(&mut user_inbounds(&user, "linux"), "linux", |_| Err(())),
+        Err(UNCONFIRMED)
+    );
+
+    assert!(forwarding_changed_with(&user, &degraded, "linux", |_| Ok(
+        "1".into()
+    )));
+    assert!(!forwarding_changed_with(&user, &degraded, "linux", |_| Ok(
+        "0".into()
+    )));
+    assert!(!forwarding_changed_with(&user, &full, "linux", |_| Ok(
+        "1".into()
+    )));
+    assert!(forwarding_changed_with(&user, &full, "linux", |_| Ok(
+        "0".into()
+    )));
+    assert!(!forwarding_changed_with(
+        &user,
+        &degraded,
+        "linux",
+        |_| Err(())
+    ));
+    assert!(!forwarding_changed_with(
+        &user,
+        &degraded,
+        "darwin",
+        |_| panic!("no read")
+    ));
 }
 
 #[test]
@@ -229,7 +301,7 @@ fn startup_and_hot_apply_share_readonly_gate_before_commit() {
     assert!(rejected.contains("self.publish_owned_restart_failure"));
     assert!(!rejected.contains("self.push_lifecycle"));
 
-    assert!(start.contains("super::lan_gateway::check(&gen_out.config, &deps.platform)"));
+    assert!(start.contains("super::lan_gateway::check(&mut gen_out.config, &deps.platform)"));
     let generated = start
         .split("pub(super) async fn generate_and_gate_with_runtime_bindings")
         .nth(1)
@@ -238,7 +310,7 @@ fn startup_and_hot_apply_share_readonly_gate_before_commit() {
         generated.find("super::lan_gateway::check").unwrap()
             < generated.find("write_private_runtime_config").unwrap()
     );
-    assert!(hot.contains("super::lan_gateway::check(&outcome.config, &deps.platform)"));
+    assert!(hot.contains("super::lan_gateway::check(&mut outcome.config, &deps.platform)"));
     assert!(
         hot.find("super::lan_gateway::check").unwrap()
             < hot

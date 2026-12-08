@@ -9,6 +9,17 @@ use std::collections::{BTreeMap, BTreeSet};
 use crate::RoutePrefix;
 
 #[test]
+fn linux_forwarding_netconf_is_a_host_fact_change_not_a_route_change() {
+    assert_eq!(
+        network_monitor_line_impact(Platform::Linux, "[NETCONF]inet all forwarding on ", None),
+        Some(NetworkChangeImpact {
+            interface: true,
+            ..Default::default()
+        })
+    );
+}
+
+#[test]
 fn platform_monitor_lines_follow_event_shapes() {
     assert!(network_monitor_line_impact(
         Platform::Linux,

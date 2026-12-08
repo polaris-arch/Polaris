@@ -282,7 +282,11 @@ pub fn monitor_line_impact(
                     impact.route_prefixes.insert(prefix);
                 }
                 Some(impact)
-            } else if trimmed.starts_with("[LINK]") || trimmed.starts_with("[ADDR]") {
+            } else if trimmed.starts_with("[LINK]")
+                || trimmed.starts_with("[ADDR]")
+                // 转发开关等 sysctl 变化：不是路由事件，只让运行时重读宿主事实。
+                || trimmed.starts_with("[NETCONF]")
+            {
                 Some(NetworkChangeImpact {
                     interface: true,
                     ..Default::default()

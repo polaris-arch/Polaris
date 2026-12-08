@@ -5127,9 +5127,9 @@ impl ProxyRuntime {
             }
             Ok::<_, Box<RuntimeApplyResult>>(outcome)
         };
-        let outcome = generate(&bindings)?;
+        let mut outcome = generate(&bindings)?;
         let candidate_ms = t_candidate.elapsed().as_millis();
-        if let Err(code) = super::lan_gateway::check(&outcome.config, &deps.platform) {
+        if let Err(code) = super::lan_gateway::check(&mut outcome.config, &deps.platform) {
             return decline(RuntimeApplyResult::rejected(
                 code,
                 "inbounds.tun.gateway.forwarding",

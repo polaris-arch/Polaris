@@ -1982,15 +1982,12 @@ impl ProxyRuntime {
                         self.set_error(&e, code::MESH_INBOUND_SYSTEM_INTERFACE);
                         return Err(StartError::coded(e, code::MESH_INBOUND_SYSTEM_INTERFACE));
                     }
-                    if let Some(gateway_code) = [
-                        code::LAN_GATEWAY_FORWARDING_REQUIRED,
-                        code::LAN_GATEWAY_FORWARDING_UNCONFIRMED,
-                    ]
-                    .into_iter()
-                    .find(|code| e == *code)
-                    {
-                        self.set_error(&e, gateway_code);
-                        return Err(StartError::coded(e, gateway_code));
+                    if e == code::LAN_GATEWAY_FORWARDING_UNCONFIRMED {
+                        self.set_error(&e, code::LAN_GATEWAY_FORWARDING_UNCONFIRMED);
+                        return Err(StartError::coded(
+                            e,
+                            code::LAN_GATEWAY_FORWARDING_UNCONFIRMED,
+                        ));
                     }
                     return Err(e.into());
                 }
@@ -4848,7 +4845,8 @@ impl ProxyRuntime {
                 &mut gen_out.config,
                 self.config.dir(),
             )?;
-            super::lan_gateway::check(&gen_out.config, &deps.platform).map_err(str::to_owned)?;
+            super::lan_gateway::check(&mut gen_out.config, &deps.platform)
+                .map_err(str::to_owned)?;
             let generate_ms = t_generate.elapsed().as_millis();
             let t_render = std::time::Instant::now();
             let config_value = serde_json::to_value(&gen_out.config).map_err(|e| e.to_string())?;

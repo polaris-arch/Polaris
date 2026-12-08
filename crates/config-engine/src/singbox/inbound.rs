@@ -70,6 +70,9 @@ pub struct Inbound {
     pub include_mac_address: Option<Vec<String>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub exclude_mac_address: Option<Vec<String>>,
+    /// Linux 本机兜底：已保存 MAC 过滤但宿主未开转发时只收 `lo` 入方向（见 App `lan_gateway`）。
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub include_interface: Option<Vec<String>>,
     /// `include_package`（Android 专属；`option/tun.go:44`）——**本仓恒不发射**，字段只为把这条裁定
     /// 表达成可编译、可变异、可被门看见的东西，而不是留在注释里。
     ///
