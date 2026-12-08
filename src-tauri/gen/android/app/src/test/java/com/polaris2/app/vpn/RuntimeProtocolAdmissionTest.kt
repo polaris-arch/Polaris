@@ -131,12 +131,15 @@ class RuntimeProtocolAdmissionTest {
         assertTrue(start.contains("check(attempt.runtimeAdmission != null)"))
         assertTrue(start.contains("if (current) stopService(attempt)"))
         val reload = box.substringAfter("nativeReload = { server, config ->").substringBefore("setError =")
-        val nativeReload = reload.indexOf("AndroidRuntimeTailscaleBridge.startMain(")
-        val retirement = reload.indexOf("AndroidRuntimeTailscaleBridge.requireReloadRetirement(attempt)")
-        val reloadAdmission = reload.indexOf("admitRuntimeProtocol(attempt, server)")
+        assertTrue(reload.contains("AndroidRuntimeTailscaleBridge.startMain("))
+        // Retirement and admission run in the host wrapper once nativeReload() has returned.
+        val hosts = box.substringAfter("withHosts = { server, config, nativeReload ->").substringBefore("nativeReload = { server, config ->")
+        val nativeReload = hosts.indexOf("nativeReload()")
+        val retirement = hosts.indexOf("AndroidRuntimeTailscaleBridge.requireReloadRetirement(attempt)")
+        val reloadAdmission = hosts.indexOf("admitRuntimeProtocol(attempt, server)")
         assertTrue(nativeReload >= 0 && nativeReload < retirement && retirement < reloadAdmission)
         assertTrue(box.contains("joinsOriginal = { AndroidRuntimeTailscaleBridge.joinsOriginalOnReload(attempt, server, it) }"))
-        assertTrue(reload.contains("stopService(attempt)"))
+        assertTrue(hosts.contains("stopService(attempt)"))
         val gate = box.substringAfter("private fun admitRuntimeProtocol(").substringBefore("/** New native incarnation")
         for (guard in listOf("Thread.holdsLock(attempt.operationLock)", "mainAttempt === attempt",
             "commandServer === server", "runtimePersistenceEpoch == epoch", "!attempt.revoked",
