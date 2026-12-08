@@ -184,8 +184,11 @@ export async function appIdentity({ statusLog, runner, run, runBounded } = {}) {
     try { writeFileSync(statusLog, raw, { flag: 'wx', mode: 0o600 }); }
     catch { throw new Error('incomplete source status observation could not be written'); }
   }
+  // Paths outside displayPaths stay redacted; their sha256 still names the file for anyone holding the checkout.
   demand(observation.complete && observation.clean, 'App consumer source is not frozen; observationComplete=' +
-    observation.complete + '; observedPaths=' + observation.paths.length + '; reason=' + observation.reason);
+    observation.complete + '; observedPaths=' + observation.paths.length + '; reason=' + observation.reason +
+    '; paths=' + JSON.stringify(observation.paths.slice(0, 8).map(row => row.status + ' ' +
+      (row.path ?? 'sha256:' + row.pathSha256))) + (observation.paths.length > 8 ? ' (first 8)' : ''));
   const { consumer, shared } = receiptPolicy.sourceFiles;
   return { candidate: (await run(['git', 'rev-parse', 'HEAD'], { cwd: ROOT, env })).trim(),
     consumerCode: Object.fromEntries([...consumer, ...shared].map(name => [name, filePin(join(ROOT, name))])) };
