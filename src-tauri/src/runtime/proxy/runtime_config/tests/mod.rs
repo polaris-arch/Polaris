@@ -7964,3 +7964,64 @@ async fn tailscale_login_waits_for_the_saved_profile_and_its_durable_core_claim(
         None
     );
 }
+
+/// 宿主转发翻转让已保存 MAC 过滤的 TUN 在降级与完整之间切换：Core 原地替换 tun-in，
+/// 所以网络变化只热应用，不排重启。
+#[cfg(target_os = "linux")]
+#[tokio::test]
+async fn forwarding_change_hot_applies_tun_without_restart() {
+    let (rt, _dir, _calls) = crate::runtime::proxy::tests::test_runtime_recording();
+    let mut saved = runnable_config_fixture();
+    saved["proxyModeType"] = json!("tun");
+    saved["tunConfig"] = serde_json::to_value(
+        polaris_config_engine::user_config::tun_config::TunModeConfig::default(),
+    )
+    .unwrap();
+    saved["tunConfig"]["macFilterMode"] = json!("exclude");
+    saved["tunConfig"]["macFilterList"] = json!(["00:11:22:33:44:55"]);
+    rt.config.save_full(&saved).unwrap();
+    let saved = rt.config.current().unwrap();
+    *rt.current_config.write().unwrap() = Some(saved.clone());
+    rt.status.write().unwrap().running = true;
+    let typed: UserConfig = serde_json::from_value(saved.clone()).unwrap();
+    let deps = rt.generate_deps(19090, 0, 0, None, &[], &saved);
+    let mut generated =
+        polaris_config_engine::builder::generate_sing_box_config(&typed, &BTreeMap::new(), &deps)
+            .unwrap();
+    // 在跑的 TUN 取本机转发事实所选形态的反面，转发变化由此成立。
+    super::super::lan_gateway::check(&mut generated, "linux").unwrap();
+    for tun in generated
+        .inbounds
+        .iter_mut()
+        .filter(|row| row.type_field == "tun")
+    {
+        tun.include_interface = match tun.include_interface {
+            Some(_) => None,
+            None => Some(vec!["lo".into()]),
+        };
+    }
+    assert!(super::super::lan_gateway::forwarding_changed(
+        &typed, &generated, "linux"
+    ));
+    let generation = rt.core_generation();
+    rt.capture_runtime_config_baseline(
+        generation,
+        deps,
+        generated,
+        typed,
+        observe_runtime_pairing(&paired_capabilities()).unwrap(),
+    );
+    assert!(rt.debounced.is_current_ticket(0));
+    // 热应用排在切换串行锁后面；先占住锁，看它是否被排上。
+    let serial = rt.switch_serial.lock().await;
+    let holders = Arc::strong_count(&rt);
+    rt.handle_network_change(Default::default(), generation)
+        .await;
+    assert!(rt.debounced.is_current_ticket(0), "转发变化不排重启");
+    assert_eq!(
+        Arc::strong_count(&rt),
+        holders + 1,
+        "转发变化排上一次热应用"
+    );
+    drop(serial);
+}

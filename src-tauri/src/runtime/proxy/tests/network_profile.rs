@@ -438,7 +438,7 @@ fn network_canary_is_wired_into_lifecycle_legs() {
         1,
         "崩溃状态复位必须 disarm"
     );
-    let change = compact("    async fn handle_network_change(");
+    let change = compact("    pub(super) async fn handle_network_change(");
     let invalidate = change
         .find("self.invalidate_network_canary(&impact);")
         .expect("网络变化必须重探命中态");

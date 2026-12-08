@@ -90,7 +90,11 @@ impl ProxyRuntime {
     /// 一次去抖后的网络变化：DNS 重灌先走独立门控，再处理绑定状态与出口恢复。
     /// 显式绑定失效 fail-closed（保留当前核、告警、不改默认出口）；推断绑定失效或路由变化则重启
     /// TUN，在接口撤销后重新读取真实物理路由；宿主转发变化只热应用 TUN，不重启。
-    async fn handle_network_change(self: &Arc<Self>, impact: NetworkChangeImpact, generation: u64) {
+    pub(super) async fn handle_network_change(
+        self: &Arc<Self>,
+        impact: NetworkChangeImpact,
+        generation: u64,
+    ) {
         if self.gate.generation() != generation {
             return;
         }
