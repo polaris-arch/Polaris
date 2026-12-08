@@ -25,15 +25,21 @@ fn startup_rule_source_diagnostics_require_an_exact_terminal_path() {
         None
     );
     assert_eq!(
-        legacy_rule_source_eof_ordinal(
+        legacy_rule_source_ordinal(
             "initialize router: parse rule-set[1]: read rule[0]: unexpected EOF"
         ),
         Some(1),
     );
     assert_eq!(
-        legacy_rule_source_eof_ordinal(
-            "initialize router: parse rule-set[1]: read rule[0]: other error"
-        ),
+        legacy_rule_source_ordinal("initialize router: parse rule-set[2]: unknown rule type: 9"),
+        Some(2),
+    );
+    assert_eq!(
+        legacy_rule_source_ordinal("initialize router: parse rule-set[01]: invalid"),
+        None,
+    );
+    assert_eq!(
+        legacy_rule_source_ordinal("initialize router: parse rule[1]: invalid"),
         None,
     );
 }

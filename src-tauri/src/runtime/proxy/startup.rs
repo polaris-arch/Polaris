@@ -14,7 +14,7 @@ use polaris_core_supervisor::SingBoxSpawner;
 #[cfg(not(test))]
 use super::core_binary::resolve_core_binary;
 use super::core_log::{
-    config_log, config_on_degraded, initial_rule_source_ordinal, legacy_rule_source_eof_ordinal,
+    config_log, config_on_degraded, initial_rule_source_ordinal, legacy_rule_source_ordinal,
     log_axes_from_config, pipe_to_log, settle_start_failure, CoreFatalKind, CoreFatalSlot,
     CoreLogHandoff,
 };
@@ -4920,7 +4920,7 @@ impl ProxyRuntime {
             if let ConfigCheckVerdict::Unattributable(message) = &verdict {
                 let ordinal = initial_rule_source_ordinal(message).or_else(|| {
                     (binary.is_none() && cfg!(target_os = "android"))
-                        .then(|| legacy_rule_source_eof_ordinal(message))
+                        .then(|| legacy_rule_source_ordinal(message))
                         .flatten()
                 });
                 // Core rejected a built-in: it pauses like a missing one and

@@ -831,12 +831,13 @@ pub(super) fn initial_rule_source_ordinal(message: &str) -> Option<usize> {
     parse_rule_source_index(digits)
 }
 
-/// Android's existing Libbox check uses the legacy router constructor.
-pub(super) fn legacy_rule_source_eof_ordinal(message: &str) -> Option<usize> {
-    let (source, rule) = message
+/// Android's Libbox check uses the legacy router constructor. For a local
+/// source every cause under this ordinal is the file's read, decode, upgrade
+/// or rule preparation, which the runtime start reports as a source code.
+pub(super) fn legacy_rule_source_ordinal(message: &str) -> Option<usize> {
+    let (source, _) = message
         .strip_prefix("initialize router: parse rule-set[")?
-        .split_once("]: read rule[")?;
-    parse_rule_source_index(rule.strip_suffix("]: unexpected EOF")?)?;
+        .split_once("]: ")?;
     parse_rule_source_index(source)
 }
 
