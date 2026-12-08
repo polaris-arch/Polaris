@@ -5815,6 +5815,81 @@ async fn real_core_registered_resource_replacement_requires_its_hot_receipt() {
         .await
         .expect("built-in repair notice did not follow accepted state");
     };
+    let wait_for_routes = move |phase: &'static str,
+                                host: &'static str,
+                                geosite: &'static str,
+                                fixture: &'static str| async move {
+        tokio::time::timeout(Duration::from_secs(8), async {
+            while !controlled_http_request_to(mixed, host, phase)
+                .await
+                .ends_with(geosite)
+                || !controlled_http_request(mixed, phase)
+                    .await
+                    .ends_with(fixture)
+            {
+                tokio::time::sleep(Duration::from_millis(80)).await;
+            }
+        })
+        .await
+        .unwrap_or_else(|_| panic!("{phase}: routes did not follow the rule files"));
+    };
+    let accepted_rules_use_geosite_cn = || {
+        let baseline = rt.runtime_config_baseline.read().unwrap();
+        let rules = &baseline
+            .as_ref()
+            .unwrap()
+            .generated
+            .route
+            .as_ref()
+            .unwrap()
+            .rules;
+        serde_json::to_string(rules)
+            .unwrap()
+            .contains("\"geosite-cn\"")
+    };
+    assert!(accepted_rules_use_geosite_cn());
+
+    // Core rejects a built-in and a registered source in one Plan: both stop
+    // matching together, region routing included, and return with their files.
+    let updated_geosite = std::fs::read(&builtin).unwrap();
+    let previous = res_dir.join("previous.json");
+    let serial = rt.lock_config_patch().await;
+    std::fs::write(&builtin, &updated_geosite[..13]).unwrap();
+    std::fs::write(&previous, br#"{"version":3,"rules":[{"domain":true}]}"#).unwrap();
+    drop(serial);
+    wait_for_builtin_notice(true).await;
+    wait_for_routes(
+        "two-sources-rejected",
+        "geosite-fixture.invalid",
+        "new-source",
+        "new-source",
+    )
+    .await;
+    assert!(!accepted_rules_use_geosite_cn());
+    assert_eq!(dns_answer().await, ["192.0.2.22"]);
+    assert_eq!(
+        controlled_stream_echo(&mut held, "two-sources-rejected").await,
+        owner
+    );
+    std::fs::write(&builtin, &updated_geosite).unwrap();
+    std::fs::write(&previous, old).unwrap();
+    wait_for_builtin_notice(false).await;
+    wait_for_routes(
+        "two-sources-restored",
+        "geosite-fixture.invalid",
+        "old-source",
+        "old-source",
+    )
+    .await;
+    assert!(accepted_rules_use_geosite_cn());
+    assert_eq!(dns_answer().await, ["192.0.2.21"]);
+    assert_eq!(
+        builtin_status().await.active_digest,
+        original_builtin.active_digest
+    );
+    assert_eq!(rt.status().pid, started.pid);
+    assert_eq!(rt.core_generation(), generation);
+
     let mut repaired_config = before.clone();
     repaired_config["builtinGeoMeta"]
         .as_object_mut()
@@ -5826,14 +5901,21 @@ async fn real_core_registered_resource_replacement_requires_its_hot_receipt() {
             Some(bytes) => std::fs::write(&builtin, bytes).unwrap(),
             None => std::fs::remove_file(&builtin).unwrap(),
         }
+        // A lost built-in stops matching in place: the geosite rule and the
+        // region rules pause, and the fallback rule takes its traffic.
         wait_for_builtin_notice(true).await;
+        for host in ["geosite-fixture.invalid", "baidu.com"] {
+            wait_for_routes(phase, host, "new-source", "old-source").await;
+        }
         assert_eq!(controlled_stream_echo(&mut held, phase).await, owner);
-        expect_geosite(replacement.is_none()).await;
-        assert!(controlled_http_request(mixed, "during-built-in-loss")
+        assert!(!accepted_rules_use_geosite_cn());
+        assert!(rt
+            .management_api()
             .await
-            .ends_with("old-source"));
+            .rule_set_status(vec!["geosite-cn".into()])
+            .await
+            .is_err());
         assert_eq!(dns_answer().await, ["192.0.2.21"]);
-        assert_eq!(builtin_status().await.active_digest, before_reset);
         let repaired = crate::commands::rules::reset_builtin_rule_resources(
             &rt.config,
             &rt,
@@ -5860,6 +5942,7 @@ async fn real_core_registered_resource_replacement_requires_its_hot_receipt() {
             );
         }
         expect_geosite(false).await;
+        assert!(accepted_rules_use_geosite_cn());
         assert_eq!(
             controlled_stream_echo(&mut held, &format!("{phase}-repaired")).await,
             owner

@@ -1075,7 +1075,11 @@ enum RuleSourceRecovery<'a> {
     Disabled,
     Observed(&'a ObservedRuleResources),
     BuiltinRepair(&'a ObservedRuleResources),
-    Retry(&'a RejectedRuleSource, &'a [Outbound]),
+    Retry(
+        &'a ObservedRuleResources,
+        &'a [RejectedRuleSource],
+        &'a [Outbound],
+    ),
 }
 
 #[derive(Clone)]
@@ -1100,6 +1104,10 @@ impl RejectedRuleSource {
         path: &Path,
         format: polaris_config_engine::user_config::rule::RuleResourceFormat,
     ) -> bool {
+        if let Some(builtin) = find_builtin(id) {
+            return format == RuleResourceFormat::Binary
+                && path == Path::new(&deps.runtime_rules_dir).join(builtin.file_name);
+        }
         let mut entries = config.rule_resources.iter().filter(|entry| entry.id == id);
         entries.next().is_some_and(|entry| {
             entries.next().is_none()
@@ -1122,6 +1130,36 @@ impl RejectedRuleSource {
             })
             .cloned()
             .collect()
+    }
+
+    /// The generator checks built-in files through a plain `fn`, so a built-in
+    /// Core rejected is marked unusable on this thread for one generation.
+    fn isolating_builtins<T>(
+        deps: &GenerateConfigDeps,
+        isolated: &[&Self],
+        generate: impl FnOnce(&GenerateConfigDeps) -> T,
+    ) -> T {
+        type Isolation = Option<(fn(&str) -> bool, Vec<PathBuf>)>;
+        thread_local!(static ISOLATED: std::cell::RefCell<Isolation> = const { std::cell::RefCell::new(None) });
+        fn usable(path: &str) -> bool {
+            ISOLATED.with_borrow(|isolation| {
+                isolation.as_ref().is_some_and(|(usable, files)| {
+                    usable(path) && !files.iter().any(|file| file == Path::new(path))
+                })
+            })
+        }
+        if isolated.is_empty() {
+            return generate(deps);
+        }
+        let mut scoped = deps.clone();
+        scoped.is_valid_srs_fn = usable;
+        ISOLATED.set(Some((
+            deps.is_valid_srs_fn,
+            isolated.iter().map(|source| source.path.clone()).collect(),
+        )));
+        let generated = generate(&scoped);
+        ISOLATED.set(None);
+        generated
     }
 
     fn project(config: &UserConfig, rejected: &[Self]) -> Option<UserConfig> {
@@ -1183,7 +1221,12 @@ impl RejectedRuleSource {
             return None;
         }
         let tag = source.get("tag")?.as_str()?;
-        let id = tag.strip_prefix("local-rs-")?;
+        // A built-in is named by its own tag; registered() pins its canonical file.
+        let id = match tag.strip_prefix("local-rs-") {
+            Some(id) if resolve_builtin_rule_set_ref_meta(id).is_none() => id,
+            None if find_builtin(tag).is_some() => tag,
+            _ => return None,
+        };
         let source_path = source.get("path")?.as_str()?;
         let path = PathBuf::from(source_path);
         use polaris_config_engine::user_config::rule::RuleResourceFormat;
@@ -1193,8 +1236,7 @@ impl RejectedRuleSource {
             "source" => RuleResourceFormat::Source,
             _ => return None,
         };
-        if resolve_builtin_rule_set_ref_meta(id).is_some()
-            || !Self::registered(config, deps, id, &path, format)
+        if !Self::registered(config, deps, id, &path, format)
             || !accepted
                 .route
                 .as_ref()?
@@ -3095,6 +3137,8 @@ impl ProxyRuntime {
                     })
                     .map(|builtin| builtin.tag)
                     .collect();
+                // A missing built-in keeps its repair notice, and the rules that
+                // depend on it stop matching through the same file reconcile.
                 if !missing_builtin.is_empty() {
                     let _publication = runtime.gate.lock_generation_publication();
                     if runtime.gate.generation() == generation
@@ -3103,9 +3147,7 @@ impl ProxyRuntime {
                             .is_some_and(|latest| Arc::ptr_eq(&latest, &paths))
                     {
                         runtime.require_builtin_rule_repair(missing_builtin);
-                        rejected_builtin = Some(observed);
                     }
-                    continue;
                 }
                 if let Some((transaction, submitted)) = unsettled.take() {
                     let receipt = runtime.runtime_apply_status(transaction.clone()).await;
@@ -4806,10 +4848,11 @@ impl ProxyRuntime {
                 return decline(*result);
             }
         };
-        if let RuleSourceRecovery::Retry(source, _) = rule_source_recovery {
-            if capabilities.active.as_ref() != Some(&source.active)
-                || capabilities.control_revision != source.control_revision
-            {
+        if let RuleSourceRecovery::Retry(_, sources, _) = rule_source_recovery {
+            if sources.iter().any(|source| {
+                capabilities.active.as_ref() != Some(&source.active)
+                    || capabilities.control_revision != source.control_revision
+            }) {
                 return decline(RuntimeApplyResult::status("conflict"));
             }
         }
@@ -5005,22 +5048,30 @@ impl ProxyRuntime {
         let mut rejected_rule_sources =
             RejectedRuleSource::current_sources(&baseline.rejected_rule_sources, &typed, &deps);
         let preserved_outbounds = match rule_source_recovery {
-            RuleSourceRecovery::Retry(source, outbounds) => {
-                rejected_rule_sources.push(source.clone());
+            RuleSourceRecovery::Retry(_, sources, outbounds) => {
+                rejected_rule_sources.extend_from_slice(sources);
                 Some(outbounds)
             }
             _ => None,
         };
         let projection = RejectedRuleSource::project(&typed, &rejected_rule_sources);
         let projected = projection.as_ref().unwrap_or(&typed);
+        let isolated_builtins: Vec<_> = rejected_rule_sources
+            .iter()
+            .filter(|source| find_builtin(&source.id).is_some())
+            .collect();
         let build = |config, bindings| {
-            let outcome = match generate_running_candidate(
-                config,
-                &deps,
-                bindings,
-                &baseline.generated,
-                baseline.android_mesh_id.as_deref(),
-            ) {
+            let generated =
+                RejectedRuleSource::isolating_builtins(&deps, &isolated_builtins, |deps| {
+                    generate_running_candidate(
+                        config,
+                        deps,
+                        bindings,
+                        &baseline.generated,
+                        baseline.android_mesh_id.as_deref(),
+                    )
+                });
+            let outcome = match generated {
                 Ok(outcome) => outcome,
                 Err(error) => {
                     let result = match error.split_once(':') {
@@ -5039,24 +5090,21 @@ impl ProxyRuntime {
                 .invalid_nodes
                 .iter()
                 .find(|node| node.reason != INVALID_REASON_VISION_TRANSPORT);
+            // A missing or isolated built-in only stops the rules that use it;
+            // its repair notice stays until the file is usable again.
+            let (missing_builtin, missing): (Vec<_>, Vec<_>) = outcome
+                .pruned_rule_set_tags
+                .iter()
+                .cloned()
+                .chain(isolated_builtins.iter().map(|source| source.id.clone()))
+                .partition(|tag| find_builtin(tag).is_some());
+            if !missing_builtin.is_empty() {
+                self.require_builtin_rule_repair(missing_builtin);
+            }
             let rejected = if let Some(node) = invalid {
                 Some((node.reason, "outbounds"))
-            } else if !outcome.pruned_rule_set_tags.is_empty() {
-                let missing_builtin: Vec<_> = outcome
-                    .pruned_rule_set_tags
-                    .iter()
-                    .filter(|tag| find_builtin(tag).is_some())
-                    .cloned()
-                    .collect();
-                if missing_builtin.is_empty() {
-                    Some((super::code::RULE_RESOURCES_MISSING, "route.rule_set"))
-                } else {
-                    self.require_builtin_rule_repair(missing_builtin);
-                    Some((
-                        super::code::BUILTIN_RULE_RESOURCES_REPAIR_REQUIRED,
-                        "route.rule_set",
-                    ))
-                }
+            } else if !missing.is_empty() {
+                Some((super::code::RULE_RESOURCES_MISSING, "route.rule_set"))
             } else if outcome.pruned_env_rules.iter().any(|rule| {
                 rule.reason
                     != polaris_config_engine::builder::network_env::PRUNE_PROFILE_REF_INVALID
@@ -5657,13 +5705,6 @@ impl ProxyRuntime {
                         .then(|| tag.to_owned())
                 })
                 .collect();
-            if !missing_builtin.is_empty() {
-                self.require_builtin_rule_repair(missing_builtin.into_iter().collect());
-                return decline(RuntimeApplyResult::rejected(
-                    super::code::BUILTIN_RULE_RESOURCES_REPAIR_REQUIRED,
-                    "route.rule_set",
-                ));
-            }
             #[cfg(target_os = "android")]
             if android_runtime_writer
                 .as_ref()
@@ -5695,7 +5736,18 @@ impl ProxyRuntime {
                 || android_runtime_writer
                     .as_ref()
                     .is_some_and(|writer| !writer.staged_sources.is_empty());
-            if let RuleSourceRecovery::Observed(observed) = rule_source_recovery {
+            // Core reports the first rejected source of a Plan. A retry that
+            // reaches the next damaged source isolates it with the earlier ones.
+            let isolation = match rule_source_recovery {
+                RuleSourceRecovery::Observed(observed) => {
+                    Some((observed, &[][..], &generated.outbounds[..]))
+                }
+                RuleSourceRecovery::Retry(observed, isolated, outbounds) => {
+                    Some((observed, isolated, outbounds))
+                }
+                _ => None,
+            };
+            if let Some((observed, isolated, outbounds)) = isolation {
                 if !reserved_tailscale_owner && capabilities.active == baseline.observed_active {
                     if let Some(source) = RejectedRuleSource::from_plan(
                         &plan,
@@ -5704,7 +5756,10 @@ impl ProxyRuntime {
                         &baseline.generated,
                         &deps,
                         observed,
-                    ) {
+                    )
+                    .filter(|source| isolated.iter().all(|earlier| earlier.id != source.id))
+                    {
+                        let sources = [isolated, &[source]].concat();
                         let retried = Box::pin(self.prepare_runtime_candidate_inner(
                             candidate,
                             expected_desired,
@@ -5712,7 +5767,7 @@ impl ProxyRuntime {
                             offer_confirmation,
                             prospective,
                             auto_rebuild,
-                            RuleSourceRecovery::Retry(&source, &generated.outbounds),
+                            RuleSourceRecovery::Retry(observed, &sources, outbounds),
                             left,
                         ))
                         .await;
@@ -5729,6 +5784,15 @@ impl ProxyRuntime {
                         };
                     }
                 }
+            }
+            // A built-in Core rejected stops matching like a missing one when
+            // the file reconcile can isolate it above; otherwise it needs repair.
+            if !missing_builtin.is_empty() {
+                self.require_builtin_rule_repair(missing_builtin.into_iter().collect());
+                return decline(RuntimeApplyResult::rejected(
+                    super::code::BUILTIN_RULE_RESOURCES_REPAIR_REQUIRED,
+                    "route.rule_set",
+                ));
             }
             let paths: Vec<String> = plan
                 .impacts
