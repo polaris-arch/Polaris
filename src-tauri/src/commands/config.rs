@@ -1037,6 +1037,7 @@ pub(crate) async fn apply_takeover_edit(
     let proxy = &state.proxy;
     let owner = StagedSaveOwner::capture(proxy, edit.revision);
     let changed = edit.previous != edit.candidate;
+    let mut auto_rebuilt = false;
     let pending_apply = match Box::pin(proxy.apply_hot_config_edit(&edit)).await {
         Ok(HotConfigEditOutcome::Saved {
             runtime_apply,
@@ -1044,7 +1045,10 @@ pub(crate) async fn apply_takeover_edit(
             ..
         }) => runtime_apply.map_or_else(
             || !saved_offline && proxy.pending_changes().pending_apply,
-            |result| result.pending_apply,
+            |result| {
+                auto_rebuilt = result.auto_rebuilt;
+                result.pending_apply
+            },
         ),
         Ok(HotConfigEditOutcome::NeedsManual(_)) if hot_only => {
             let mut config = edit.previous;
@@ -1084,7 +1088,7 @@ pub(crate) async fn apply_takeover_edit(
     let mut config = edit.candidate;
     apply_frontend_view(&mut config);
     ApiResponse::ok(
-        json!({"status": "saved", "config": config, "changed": changed, "corrected": corrected, "pendingApply": pending_apply}),
+        json!({"status": "saved", "config": config, "changed": changed, "corrected": corrected, "pendingApply": pending_apply, "autoRebuilt": auto_rebuilt}),
     )
 }
 
