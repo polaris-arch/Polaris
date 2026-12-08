@@ -351,22 +351,21 @@ fn takeover_requires_the_core_to_hold_the_same_link_throughout() {
 
 #[test]
 fn tun_fdinfo_names_only_the_exact_fixed_link() {
-    assert_eq!(
-        tun_fdinfo_inode("pos:\t0\nflags:\t0100002\nmnt_id:\t25\nino:\t1046\niff:\tpolaris-tun0\n"),
-        Some(1046)
-    );
-    assert_eq!(tun_fdinfo_inode("ino:\t7\niff:  polaris-tun0 \n"), Some(7));
     for info in [
-        // Without `ino:` the stat cannot be bound to the same open file.
-        "iff:\tpolaris-tun0\n",
-        "ino:\tx\niff:\tpolaris-tun0\n",
+        "pos:\t0\nflags:\t0100002\nmnt_id:\t25\nino:\t1046\niff:\tpolaris-tun0\n",
+        "pos:\t0\nflags:\t0100002\nmnt_id:\t25\niff:\tpolaris-tun0\n",
+        "iff:  polaris-tun0 \n",
+    ] {
+        assert!(tun_fdinfo_names_fixed_link(info), "{info:?}");
+    }
+    for info in [
         "iff:\tpolaris-tun01\n",
         "iff:\tpolaris-tun\n",
         "iff:\t\n",
         "pos:\t0\nflags:\t0100002\n",
         "xiff:\tpolaris-tun0\n",
     ] {
-        assert_eq!(tun_fdinfo_inode(info), None, "{info:?}");
+        assert!(!tun_fdinfo_names_fixed_link(info), "{info:?}");
     }
 }
 
