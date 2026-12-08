@@ -1625,8 +1625,8 @@ pub struct ProxyRuntime {
     /// id 与 `LifecycleGate::set_switch_pending` 对齐，排空时按 id 认领。
     ///
     /// **`defer_restart` 必须跟着一起暂存**：它是「本次落盘由谁触发」的意图，不是配置内容的一部分。
-    /// 若排空重放时丢掉它，用户在核重启窗口内点的那次「保存」会在几秒后自己触发一次重启 ——
-    /// 恰是「保存不重启」承诺的反面，且现象是延迟的、极难归因。
+    /// 它来自显式「应用」之前的那次落盘，重启由随后的「应用」负责。若排空重放时丢掉它，
+    /// 核重启窗口内的这次落盘会在几秒后自己再排一次重启，与「应用」的重启重复，且现象是延迟的、极难归因。
     pending_switch: RwLock<Option<(u64, PendingSwitch)>>,
     /// switch 快照 id 发号器（与 force_restart_seq 同构，各自独立编号）。
     switch_seq: AtomicU64,
@@ -1648,12 +1648,13 @@ pub struct ProxyRuntime {
     auto_select_wake: tokio::sync::Notify,
     /// 最近一次发给前端的选择状态摘要。取状态、比对、发射都在这把锁里：并发播报先后有序。
     auto_select_announced: std::sync::Mutex<Option<String>>,
-    /// 「保存不重启」欠下的账：本次运行核起来之后，是否发生过被 `defer_restart` 降级的结构性变更。
+    /// `defer_restart` 落盘欠下的账：本次运行核起来之后，是否发生过被 `defer_restart` 降级、
+    /// 等待显式「应用」的结构性变更。
     ///
     /// # 为什么是一个记账标记而不是现算的差集
     ///
     /// 待应用差集（[`Self::pending_changes`]）是**节点**差集，看不见 `mixedPort` / TUN / DNS 这类
-    /// 非节点结构性变更 —— 「保存」把它们降成 Defer 后，条上会显示 0 项待应用，用户看到的是
+    /// 非节点结构性变更 —— `defer_restart` 落盘把它们降成 Defer 后，条上会显示 0 项待应用，用户看到的是
     /// 「保存了、什么也没发生、也没人说还差一步」。那正是本仓刚收口的「第四类重启」同一种形态。
     ///
     /// 现算的候选判据（`norm(起核快照) != norm(磁盘)`）**不可用**：kind=rules 的热切换会 PUT 掉

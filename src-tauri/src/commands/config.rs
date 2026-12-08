@@ -1492,7 +1492,7 @@ pub async fn config_update_mode(
         app,
         state,
         candidate,
-        Some(true),
+        None,
         Some(base),
         Some(true),
         Some(true),
@@ -2756,7 +2756,7 @@ fn apply_process_config_projections(app: &AppHandle, cfg: &Value) {
     }
 }
 
-/// [`broadcast_config_changed`] 带「保存不重启」标志的形态（暂存层「保存」腿，spec §2.5 Q4）。
+/// [`broadcast_config_changed`] 带「保存不重启」标志的形态（显式「应用」之前的非 `autoApply` 落盘，spec §2.5 Q4）。
 ///
 /// 只有 `config:save` 会传 `true`（且仅当前端显式传了 `deferRestart`）。其余十余个配置写命令
 /// （`server:switch` / `rules:*` / `subscription:*` / `config:setValue` …）一律走无参形态 =

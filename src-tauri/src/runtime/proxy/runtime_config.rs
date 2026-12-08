@@ -3826,12 +3826,9 @@ impl ProxyRuntime {
                             return Ok(not_committed(HotConfigEditOutcome::Retryable));
                         };
                         if result.restart_required {
-                            let result = self.restart_choice_at_revision(
+                            let mut choice = self.restart_choice_at_revision(
                                 &edit.candidate,
-                                result
-                                    .reasons
-                                    .first()
-                                    .map_or("structuralChange", |reason| reason.code),
+                                "structuralChange",
                                 result
                                     .reasons
                                     .iter()
@@ -3841,10 +3838,13 @@ impl ProxyRuntime {
                                 owner.intent,
                                 Some(revision),
                             );
+                            if choice.restart_confirmation.is_some() {
+                                choice.reasons = result.reasons;
+                            }
                             drop(_serial);
                             return Ok(HotConfigEditOutcome::Saved {
                                 runtime_apply: Some(Box::new(
-                                    Box::pin(self.apply_required_restart(result)).await,
+                                    Box::pin(self.apply_required_restart(choice)).await,
                                 )),
                                 revision,
                                 saved_offline: false,

@@ -1111,6 +1111,14 @@ async fn restart_requiring_save_rebuilds_automatically() {
         .expect("the exact Save keeps its receipt");
     assert_eq!(result.status, "applied");
     assert!(result.auto_rebuilt);
+    assert_eq!(
+        result
+            .reasons
+            .iter()
+            .map(|reason| (reason.code, reason.path.as_str()))
+            .collect::<Vec<_>>(),
+        [("structuralChange", "route")]
+    );
     assert_eq!(queued_rebuild(&rt), Some(candidate));
     server.abort();
 }
@@ -1132,25 +1140,81 @@ async fn blocked_restart_save_replays_into_one_rebuild() {
         }
         tokio::time::sleep(std::time::Duration::from_millis(100)).await;
     }
-    assert_eq!(queued_rebuild(&rt), Some(candidate.clone()));
-
-    // The rebuild runs the saved candidate. Its completion replays nothing:
-    // Core is not asked for another Plan and no second rebuild is queued.
-    rt.gate.begin();
-    *rt.pending_force_restart.write().unwrap() = None;
-    *rt.current_config.write().unwrap() = Some(candidate.clone());
-    *rt.startup_snapshot.write().unwrap() = Some(candidate);
-    *rpc.failed_plan_reply.lock().unwrap() = Some(restart_plan());
-    rt.gate.end(polaris_core_supervisor::LifecycleKind::Start);
-    tokio::time::sleep(std::time::Duration::from_millis(1500)).await;
-    assert_eq!(queued_rebuild(&rt), None);
-    assert!(rpc.failed_plan_reply.lock().unwrap().is_some());
+    assert_eq!(queued_rebuild(&rt), Some(candidate));
+    // The replay consumed its single Plan and left no blocked Save to replay
+    // again once the queued rebuild's own lifecycle ends.
+    assert!(rpc.failed_plan_reply.lock().unwrap().is_none());
     assert!(rt
         .runtime_config_apply
         .lock()
         .unwrap()
         .blocked_save
         .is_none());
+    server.abort();
+}
+
+// A legacy (policy 0) pairing promises no confirmation bit, so the client
+// itself asks before a disruptive applicable plan. A mock plan that claims
+// `impact_confirmation_required` under policy 0 is a protocol conflict instead.
+#[tokio::test]
+async fn impact_confirming_mode_edit_still_needs_manual() {
+    let (rt, _dir, rpc, server) = hot_edit_runtime().await;
+    *rpc.failed_plan_reply.lock().unwrap() = Some(daemon::RuntimeConfigPlan {
+        contract_version: 1,
+        applicable: true,
+        plan_id: "plan".into(),
+        transaction_id: "transaction".into(),
+        candidate_digest: "candidate".into(),
+        impact_digest: "impact".into(),
+        expires_at_unix_milli: i64::MAX,
+        impacts: vec![daemon::RuntimeImpact {
+            update_class: 2,
+            reconnect_required: true,
+            affected_session_classes: vec!["existing TUN TCP flows".into()],
+            ..Default::default()
+        }],
+        ..Default::default()
+    });
+    let revision = rt.config.saved_revision();
+    let HotConfigEditOutcome::NeedsManual(reasons) = rt
+        .apply_hot_config_edit(&prepare_mode_edit(&rt))
+        .await
+        .unwrap()
+    else {
+        panic!("an impact confirmation must return needsManual before writing");
+    };
+    assert_eq!(reasons[0].code, "impactConfirmationRequired");
+    assert_eq!(rt.config.saved_revision(), revision);
+    assert_eq!(queued_rebuild(&rt), None);
+    server.abort();
+}
+
+// A restart that only execution discovers still belongs to the saved revision.
+#[cfg(target_os = "linux")]
+#[tokio::test]
+async fn saved_execution_restart_rebuilds_automatically() {
+    let (rt, _dir, _rpc, server) = hot_edit_runtime().await;
+    let (_, candidate, owner) = save_smart_mode(&rt);
+    let mut pending = ts_pending_raw_fixture(&rt, candidate.clone());
+    pending.saved_revision = Some(owner.revision);
+    let (root, proof) = crate::runtime::route_binding::blocked_physical_binding_proof_for_test(
+        pending.generation,
+        rt.network_epoch().expect("desktop watcher epoch"),
+        true,
+    );
+    pending.protected_physical_root = Some(root);
+    pending.protected_binding_plan = Some(proof);
+    let client = rt
+        .runtime_management_client(pending.generation)
+        .await
+        .unwrap();
+    let result = rt
+        .execute_prepared_runtime_candidate(client, pending, None, false, 0)
+        .await;
+    let result = rt.apply_required_restart(result).await;
+    assert_eq!(result.status, "applied");
+    assert!(result.auto_rebuilt);
+    assert_eq!(queued_rebuild(&rt), Some(candidate));
     server.abort();
 }
 

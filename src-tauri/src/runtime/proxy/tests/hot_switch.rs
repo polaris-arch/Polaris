@@ -4572,8 +4572,8 @@ async fn deferred_debt_survives_noop_and_clears_only_on_core_start() {
 
 /// 暂存重放必须**带着 `defer_restart` 一起**存取。
 ///
-/// 它是「本次落盘由谁触发」的意图，不是配置内容的一部分：丢了它，用户在核重启窗口内点的那次
-/// 「保存」会在几秒后自己触发一次重启 —— 恰是「保存不重启」承诺的反面，且现象是延迟的、极难归因。
+/// 它是「本次落盘由谁触发」的意图，不是配置内容的一部分：丢了它，显式「应用」之前那次落盘若落在
+/// 核重启窗口内，会在几秒后自己再排一次重启，与「应用」的重启重复，且现象是延迟的、极难归因。
 ///
 /// 变异对照：把 `pending_switch` 的第三元写死 `false`（或存取时丢弃它）→ 本条转红。
 #[tokio::test]
@@ -5572,6 +5572,25 @@ async fn real_core_staged_save_hot_applies_safe_graph_in_the_same_generation() {
 
     use crate::runtime::config::Decision;
     use crate::runtime::proxy::runtime_config::HotConfigEditOutcome;
+
+    // Core plans a listener port change as a disruptive impact, not a
+    // restart: it still needs the main window's confirmation and writes nothing.
+    let (_, edit) = rt
+        .config
+        .prepare_config_edit(|next| {
+            next["mixedPort"] = serde_json::json!(free_port());
+            Decision::Write(())
+        })
+        .unwrap();
+    let edit = edit.unwrap();
+    assert!(matches!(
+        rt.apply_hot_config_edit(&edit).await.unwrap(),
+        HotConfigEditOutcome::NeedsManual(reasons)
+            if !reasons.is_empty(),
+    ));
+    assert_eq!(rt.config.saved_revision(), edit.revision);
+    assert_eq!(rt.config.current().unwrap(), candidate);
+    assert!(!rt.pending_changes().pending_apply);
 
     // An unrelated unsaved renderer draft is no authority over this exact D.
     rt.config.set_staged_pending(true);
