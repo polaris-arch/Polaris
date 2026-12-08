@@ -470,7 +470,7 @@ test('managed bootstrap preserves digest and directory admission before the new 
   const managed = section(provider, '    private func handleManagedBootstrap(', '    override func sleep(');
   const digest = managed.indexOf('digest(config) == identity.configDigest');
   const activate = managed.indexOf('server.activateTailscaleDirectoryDomain(pending.ownerNonce, expectedSourceIdentity: expectedSource)');
-  const start = managed.search(/startRuntimeOwnedService\(server, config: config, token: pending\.token, managedCold: true\s*[,)]/);
+  const start = managed.search(/startRuntimeOwnedService\(server, config: config, token: pending\.token, captureStoreCohort: true\s*[,)]/);
   const retain = managed.indexOf('lifecycle.retainManagedColdStoreCohort(cohort, identity: identity, token: pending.token)');
   const ready = managed.indexOf('lifecycle.complete(pending.token, phase: "running"');
   assert.ok(digest >= 0 && digest < activate && activate < start);
@@ -506,7 +506,7 @@ test('the real capabilities bridge gates initial, managed and reload readiness',
   const optionalSelector = 'NSSelectorFromString("startOrReloadServiceWithTailscaleStartup:options:handler:error:")';
   assert.ok(start.includes(optionalSelector));
   assert.doesNotMatch(start.replace(optionalSelector, ''), /\bNSSelectorFromString\b/);
-  const managedBirth = section(start, 'if managedCold && server.responds(to: startSelector)', '} else {');
+  const managedBirth = section(start, 'if captureStoreCohort && server.responds(to: startSelector)', '} else {');
   assert.match(managedBirth, /method_getNumberOfArguments\(method\) == 6/);
   assert.match(managedBirth, /typealias Start = @convention\(c\) \(AnyObject, Selector, NSString, AnyObject, AnyObject,\s*AutoreleasingUnsafeMutablePointer<NSError\?>\?\) -> Unmanaged<NSString>\?/);
   assert.match(managedBirth, /if let error \{ throw error \}/);
