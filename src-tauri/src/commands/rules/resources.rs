@@ -2740,7 +2740,7 @@ async fn commit_resource_edit(
             .map_err(&store_error)?
         {
             HotConfigEditOutcome::Saved { .. } => {}
-            HotConfigEditOutcome::NeedsManual { .. } if allow_manual => {
+            HotConfigEditOutcome::NeedsManual(_) if allow_manual => {
                 proxy
                     .commit_manual_resource_edit(edit, owner)
                     .await
@@ -2748,7 +2748,7 @@ async fn commit_resource_edit(
                     .ok_or_else(conflict)?;
                 proxy.push_pending_changes();
             }
-            HotConfigEditOutcome::NeedsManual { .. } => {
+            HotConfigEditOutcome::NeedsManual(_) => {
                 return Err("内核暂时无法在运行中删除规则资源，请重试".into());
             }
             HotConfigEditOutcome::BlockedByPending => {

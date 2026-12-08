@@ -1358,7 +1358,7 @@ async fn commit_subscription_refresh(
             runtime_apply,
             ..
         } => Ok(Some((revision, runtime_apply.map(|receipt| *receipt)))),
-        HotConfigEditOutcome::NeedsManual { .. } => {
+        HotConfigEditOutcome::NeedsManual(_) => {
             let revision = state
                 .proxy()
                 .commit_manual_resource_edit(edit, owner)

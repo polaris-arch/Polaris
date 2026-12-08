@@ -217,7 +217,6 @@ async fn save_tailscale_login_profile(
     };
     let owner = StagedSaveOwner::capture(proxy, edit.revision);
     let mut ready_generation = (!stopped()).then_some(owner.generation);
-    let mut restart_reasons = None;
     let result = match Box::pin(proxy.apply_hot_config_edit(&edit)).await {
         Ok(HotConfigEditOutcome::Saved {
             runtime_apply,
@@ -236,17 +235,7 @@ async fn save_tailscale_login_profile(
                 runtime_apply,
             )))
         }
-        Ok(HotConfigEditOutcome::NeedsManual {
-            restart_required: true,
-            reasons,
-        }) => {
-            restart_reasons = Some(reasons);
-            proxy
-                .commit_manual_resource_edit(&edit, owner)
-                .await
-                .map(|saved| saved.map(|revision| (revision, RuntimePending, None)))
-        }
-        Ok(HotConfigEditOutcome::NeedsManual { .. }) => save_only(),
+        Ok(HotConfigEditOutcome::NeedsManual(_)) => save_only(),
         Ok(HotConfigEditOutcome::BlockedByPending) if !cfg!(target_os = "ios") => save_only(),
         Ok(HotConfigEditOutcome::BlockedByPending) => {
             return ApiResponse::err_with_code(
@@ -265,7 +254,7 @@ async fn save_tailscale_login_profile(
         }
         Err(error) => Err(error),
     };
-    let (revision, mut disposition, mut runtime_apply) = match result {
+    let (revision, mut disposition, runtime_apply) = match result {
         Ok(Some(saved)) => saved,
         Ok(None) => {
             return ApiResponse::err_with_code(
@@ -296,14 +285,6 @@ async fn save_tailscale_login_profile(
                 ready_generation = Some(generation);
             }
         }
-        if receipt.restart_required {
-            restart_reasons = Some(receipt.reasons.clone());
-        }
-    }
-    if let Some(reasons) = restart_reasons {
-        runtime_apply = Some(Box::new(
-            Box::pin(proxy.rebuild_saved_tailscale_profile(owner, reasons)).await,
-        ));
     }
     if let Some(receipt) = runtime_apply.as_deref().filter(|receipt| {
         receipt.status == "deferred"
@@ -387,7 +368,7 @@ pub(crate) async fn commit_server_edit<R>(
             .map_err(&store_error)?
         {
             HotConfigEditOutcome::Saved { .. } => {}
-            HotConfigEditOutcome::NeedsManual { .. } => {
+            HotConfigEditOutcome::NeedsManual(_) => {
                 proxy
                     .commit_manual_resource_edit(&edit, owner)
                     .await

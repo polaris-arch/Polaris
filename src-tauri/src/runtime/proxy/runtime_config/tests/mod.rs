@@ -1025,6 +1025,157 @@ async fn save_during_a_lifecycle_operation_replays_once_it_ends() {
     server.abort();
 }
 
+fn queued_rebuild(rt: &ProxyRuntime) -> Option<Value> {
+    match rt.pending_force_restart.read().unwrap().clone() {
+        Some((_, snapshot, super::super::ForceRestartSource::Confirmed { .. })) => Some(snapshot),
+        _ => None,
+    }
+}
+
+async fn hot_edit_runtime() -> (
+    Arc<ProxyRuntime>,
+    crate::test_support::TestDir,
+    NativeRetirementRpcFixture,
+    tokio::task::JoinHandle<Result<(), polaris_singbox_grpc::tonic::transport::Error>>,
+) {
+    let (rt, dir, _) = crate::runtime::proxy::tests::test_runtime_recording();
+    let mut running = runnable_config_fixture();
+    running["proxyMode"] = json!("global");
+    running["proxyModeType"] = json!("manual");
+    running["clashApiSecret"] = json!("native-retirement-test");
+    rt.config.save_full(&running).unwrap();
+    let running = rt.config.current().unwrap();
+    *rt.current_config.write().unwrap() = Some(running.clone());
+    *rt.startup_snapshot.write().unwrap() = Some(running.clone());
+    *rt.switch_snapshot.write().unwrap() = Some(Default::default());
+    let pending = ts_pending_raw_fixture(&rt, running);
+    let (rpc, server) = native_retirement_rpc_peer(
+        &rt,
+        &pending,
+        daemon::RuntimeConfigOperation {
+            active: pending.plan.expected.clone(),
+            control_revision: pending.plan.expected_control_revision,
+            ..Default::default()
+        },
+    )
+    .await;
+    *rpc.selected_group_member.lock().unwrap() = Some("direct".into());
+    (rt, dir, rpc, server)
+}
+
+fn prepare_mode_edit(rt: &ProxyRuntime) -> PreparedConfigEdit {
+    let (_, edit) = rt
+        .config
+        .prepare_config_edit(|candidate| {
+            candidate["proxyMode"] = json!("smart");
+            crate::runtime::config::Decision::Write(())
+        })
+        .unwrap();
+    edit.unwrap()
+}
+
+fn restart_plan() -> daemon::RuntimeConfigPlan {
+    daemon::RuntimeConfigPlan {
+        contract_version: 1,
+        errors: vec![daemon::RuntimePlanError {
+            code: "RESTART_REQUIRED".into(),
+            effective_path: "route".into(),
+            ..Default::default()
+        }],
+        impacts: vec![daemon::RuntimeImpact {
+            update_class: daemon::RuntimeUpdateClass::RestartRequired as i32,
+            effective_path: "route".into(),
+            ..Default::default()
+        }],
+        ..Default::default()
+    }
+}
+
+fn save_smart_mode(rt: &ProxyRuntime) -> (Value, Value, StagedSaveOwner) {
+    let running = rt.config.current().unwrap();
+    let mut candidate = running.clone();
+    candidate["proxyMode"] = json!("smart");
+    rt.config.save_full(&candidate).unwrap();
+    let owner = StagedSaveOwner::capture(rt, rt.config.saved_revision());
+    (running, rt.config.current().unwrap(), owner)
+}
+
+#[tokio::test]
+async fn restart_requiring_save_rebuilds_automatically() {
+    let (rt, _dir, rpc, server) = hot_edit_runtime().await;
+    let (running, candidate, owner) = save_smart_mode(&rt);
+    *rpc.failed_plan_reply.lock().unwrap() = Some(restart_plan());
+    let result = rt
+        .apply_staged_save_if_current(running, candidate.clone(), owner, |_| {})
+        .await
+        .expect("the exact Save keeps its receipt");
+    assert_eq!(result.status, "applied");
+    assert!(result.auto_rebuilt);
+    assert_eq!(queued_rebuild(&rt), Some(candidate));
+    server.abort();
+}
+
+#[tokio::test]
+async fn blocked_restart_save_replays_into_one_rebuild() {
+    let (rt, _dir, rpc, server) = hot_edit_runtime().await;
+    let (running, candidate, owner) = save_smart_mode(&rt);
+    *rpc.failed_plan_reply.lock().unwrap() = Some(restart_plan());
+    rt.gate.begin();
+    assert!(rt
+        .apply_staged_save_if_current(running, candidate.clone(), owner, |_| {})
+        .await
+        .is_none());
+    rt.gate.end(polaris_core_supervisor::LifecycleKind::Start);
+    for _ in 0..50 {
+        if queued_rebuild(&rt).is_some() {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+    }
+    assert_eq!(queued_rebuild(&rt), Some(candidate.clone()));
+
+    // The rebuild runs the saved candidate. Its completion replays nothing:
+    // Core is not asked for another Plan and no second rebuild is queued.
+    rt.gate.begin();
+    *rt.pending_force_restart.write().unwrap() = None;
+    *rt.current_config.write().unwrap() = Some(candidate.clone());
+    *rt.startup_snapshot.write().unwrap() = Some(candidate);
+    *rpc.failed_plan_reply.lock().unwrap() = Some(restart_plan());
+    rt.gate.end(polaris_core_supervisor::LifecycleKind::Start);
+    tokio::time::sleep(std::time::Duration::from_millis(1500)).await;
+    assert_eq!(queued_rebuild(&rt), None);
+    assert!(rpc.failed_plan_reply.lock().unwrap().is_some());
+    assert!(rt
+        .runtime_config_apply
+        .lock()
+        .unwrap()
+        .blocked_save
+        .is_none());
+    server.abort();
+}
+
+// The tray's mode switch takes this path and has no Apply bar of its own.
+#[tokio::test]
+async fn restart_requiring_mode_edit_saves_and_rebuilds_automatically() {
+    let (rt, _dir, rpc, server) = hot_edit_runtime().await;
+    *rpc.failed_plan_reply.lock().unwrap() = Some(restart_plan());
+    let edit = prepare_mode_edit(&rt);
+    let HotConfigEditOutcome::Saved {
+        runtime_apply: Some(result),
+        revision,
+        ..
+    } = rt.apply_hot_config_edit(&edit).await.unwrap()
+    else {
+        panic!("a restart-requiring edit must save and rebuild");
+    };
+    assert_eq!(result.status, "applied");
+    assert!(result.auto_rebuilt);
+    assert_eq!(rt.config.saved_revision(), revision);
+    assert_eq!(rt.config.current().unwrap(), edit.candidate);
+    assert_eq!(queued_rebuild(&rt), Some(edit.candidate));
+    server.abort();
+}
+
 fn prepare_log_edit(rt: &ProxyRuntime) -> PreparedConfigEdit {
     let (_, edit) = rt
         .config

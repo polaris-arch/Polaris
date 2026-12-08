@@ -442,10 +442,7 @@ pub enum SaveOutcome {
     Conflict { disk_version: String },
     /// No write occurred. Render or keep the explicit draft for this edit.
     #[serde(rename_all = "camelCase")]
-    NeedsManual {
-        restart_required: bool,
-        reasons: Vec<RuntimeApplyReason>,
-    },
+    NeedsManual { reasons: Vec<RuntimeApplyReason> },
     /// Earlier work is awaiting confirmation. This edit has not been classified.
     BlockedByPending,
     /// Authority was temporarily unavailable before any write.
@@ -623,13 +620,9 @@ async fn config_save_hot_only(
         return ApiResponse::ok(SaveOutcome::Conflict { disk_version });
     };
     match Box::pin(state.proxy.apply_hot_config_edit(&edit)).await {
-        Ok(HotConfigEditOutcome::NeedsManual {
-            restart_required,
-            reasons,
-        }) => ApiResponse::ok(SaveOutcome::NeedsManual {
-            restart_required,
-            reasons,
-        }),
+        Ok(HotConfigEditOutcome::NeedsManual(reasons)) => {
+            ApiResponse::ok(SaveOutcome::NeedsManual { reasons })
+        }
         Ok(HotConfigEditOutcome::BlockedByPending) => {
             ApiResponse::ok(SaveOutcome::BlockedByPending)
         }
@@ -1052,14 +1045,14 @@ pub(crate) async fn apply_takeover_edit(
             || !saved_offline && proxy.pending_changes().pending_apply,
             |result| result.pending_apply,
         ),
-        Ok(HotConfigEditOutcome::NeedsManual { .. }) if hot_only => {
+        Ok(HotConfigEditOutcome::NeedsManual(_)) if hot_only => {
             let mut config = edit.previous;
             apply_frontend_view(&mut config);
             return ApiResponse::ok(
                 json!({"status": "needsManual", "config": config, "corrected": false}),
             );
         }
-        Ok(HotConfigEditOutcome::NeedsManual { .. }) => {
+        Ok(HotConfigEditOutcome::NeedsManual(_)) => {
             match proxy.commit_manual_resource_edit(&edit, owner).await {
                 Ok(Some(_)) => true,
                 Ok(None) => return takeover_conflict(),
@@ -1480,8 +1473,9 @@ fn set_value_with_ua_invalidation(
     config_patch_core(config, patch)
 }
 
-/// The tray has no configuration draft editor. Return `needsManual` before
-/// writing a mode that must instead be reviewed in the main window.
+/// The tray has no configuration draft editor. A mode that needs a restart is
+/// rebuilt automatically; one that needs an impact confirmation returns
+/// `needsManual` before writing, to be reviewed in the main window.
 #[tauri::command]
 pub async fn config_update_mode(
     app: AppHandle,

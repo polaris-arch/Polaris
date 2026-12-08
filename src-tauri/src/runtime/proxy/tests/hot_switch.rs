@@ -5573,23 +5573,6 @@ async fn real_core_staged_save_hot_applies_safe_graph_in_the_same_generation() {
     use crate::runtime::config::Decision;
     use crate::runtime::proxy::runtime_config::HotConfigEditOutcome;
 
-    let (_, edit) = rt
-        .config
-        .prepare_config_edit(|next| {
-            next["mixedPort"] = serde_json::json!(free_port());
-            Decision::Write(())
-        })
-        .unwrap();
-    let edit = edit.unwrap();
-    assert!(matches!(
-        rt.apply_hot_config_edit(&edit).await.unwrap(),
-        HotConfigEditOutcome::NeedsManual { reasons, .. }
-            if !reasons.is_empty(),
-    ));
-    assert_eq!(rt.config.saved_revision(), edit.revision);
-    assert_eq!(rt.config.current().unwrap(), candidate);
-    assert!(!rt.pending_changes().pending_apply);
-
     // An unrelated unsaved renderer draft is no authority over this exact D.
     rt.config.set_staged_pending(true);
     let (_, edit) = rt
@@ -6079,13 +6062,8 @@ async fn real_core_registered_resource_replacement_requires_its_hot_receipt() {
             ..
         } => receipt,
         HotConfigEditOutcome::Saved { .. } => panic!("saved without the Core receipt"),
-        HotConfigEditOutcome::NeedsManual {
-            restart_required,
-            reasons,
-        } => {
-            panic!(
-                "resource unexpectedly needs manual apply, restart={restart_required}: {reasons:?}"
-            )
+        HotConfigEditOutcome::NeedsManual(reasons) => {
+            panic!("resource unexpectedly needs manual apply: {reasons:?}")
         }
         HotConfigEditOutcome::BlockedByPending => panic!("resource was blocked by pending D"),
         HotConfigEditOutcome::Retryable => panic!("resource received a retryable native result"),

@@ -513,20 +513,12 @@ fn tailscale_deferred(reason: BusyReason, ids: &[String]) -> RuntimeApplyResult 
 }
 
 const TAILSCALE_REASON_PATH: &str = "endpoints.tailscale.";
+#[cfg(target_os = "android")]
 const ANDROID_TAILSCALE_QUARANTINED: &str = "androidTailscaleAdmissionQuarantined";
+#[cfg(target_os = "android")]
 const ANDROID_TAILSCALE_WRITER_LIMIT: &str = "androidTailscaleWriterLimit";
 #[cfg(target_os = "android")]
 const CORE_ANDROID_TAILSCALE_CAPACITY: &str = "ANDROID_TAILSCALE_RUNTIME_CAPACITY";
-
-fn tailscale_requires_rebuild(code: &str) -> bool {
-    matches!(
-        code,
-        ANDROID_TAILSCALE_QUARANTINED
-            | ANDROID_TAILSCALE_WRITER_LIMIT
-            | "tailscaleRetirementUnknown"
-            | "tailscaleApplyUnconfirmed"
-    )
-}
 
 /// Keeps the unsettled-receipt poll count exact across every task exit.
 struct UnsettledPoll(Arc<ProxyRuntime>);
@@ -2047,10 +2039,7 @@ pub(crate) enum HotConfigEditOutcome {
         revision: u64,
         saved_offline: bool,
     },
-    NeedsManual {
-        restart_required: bool,
-        reasons: Vec<RuntimeApplyReason>,
-    },
+    NeedsManual(Vec<RuntimeApplyReason>),
     BlockedByPending,
     Retryable,
     Rejected(Vec<RuntimeApplyReason>),
@@ -3593,12 +3582,7 @@ impl ProxyRuntime {
             RuntimeApplyRejectionFeedback::None,
         ))
         .await;
-        if result.restart_confirmation.is_some()
-            && result
-                .reasons
-                .iter()
-                .any(|reason| tailscale_requires_rebuild(reason.code))
-        {
+        if result.restart_confirmation.is_some() {
             drop(_serial);
             return Some(Box::pin(self.apply_required_restart(result)).await);
         }
@@ -3826,12 +3810,7 @@ impl ProxyRuntime {
                         result.status,
                         started_at.elapsed().as_millis()
                     );
-                    let rebuild = result
-                        .reasons
-                        .iter()
-                        .find(|reason| tailscale_requires_rebuild(reason.code));
-                    if result.status == "deferred" || (result.restart_required && rebuild.is_some())
-                    {
+                    if result.status == "deferred" || result.restart_required {
                         if let Some(blocker) = self.hot_config_edit_blocker(&edit.previous, owner) {
                             return Ok(not_committed(blocker));
                         }
@@ -3846,11 +3825,18 @@ impl ProxyRuntime {
                         else {
                             return Ok(not_committed(HotConfigEditOutcome::Retryable));
                         };
-                        if let Some(reason) = rebuild {
+                        if result.restart_required {
                             let result = self.restart_choice_at_revision(
                                 &edit.candidate,
-                                reason.code,
-                                vec![reason.path.clone()],
+                                result
+                                    .reasons
+                                    .first()
+                                    .map_or("structuralChange", |reason| reason.code),
+                                result
+                                    .reasons
+                                    .iter()
+                                    .map(|reason| reason.path.clone())
+                                    .collect(),
                                 owner.generation,
                                 owner.intent,
                                 Some(revision),
@@ -3880,11 +3866,8 @@ impl ProxyRuntime {
                         });
                     }
                     let outcome = match result.status {
-                        "restartRequired" | "impactConfirmationRequired" => {
-                            HotConfigEditOutcome::NeedsManual {
-                                restart_required: result.restart_required,
-                                reasons: result.reasons,
-                            }
+                        "impactConfirmationRequired" => {
+                            HotConfigEditOutcome::NeedsManual(result.reasons)
                         }
                         "rejected" => HotConfigEditOutcome::Rejected(result.reasons),
                         _ => HotConfigEditOutcome::Retryable,
@@ -3962,12 +3945,7 @@ impl ProxyRuntime {
             result.status
         );
         let owner = StagedSaveOwner { revision, ..owner };
-        if result.restart_confirmation.is_some()
-            && result
-                .reasons
-                .iter()
-                .any(|reason| tailscale_requires_rebuild(reason.code))
-        {
+        if result.restart_confirmation.is_some() {
             drop(_serial);
             return Ok(HotConfigEditOutcome::Saved {
                 runtime_apply: Some(Box::new(
@@ -4649,9 +4627,7 @@ impl ProxyRuntime {
         let intent = self.selector_reconcile.intent_generation();
         let saved_revision = saved_owner.map(|owner| owner.revision);
         let restart_choice = |candidate: &Value, code, paths, generation, intent| {
-            if offer_confirmation
-                || (!prospective && saved_revision.is_some() && tailscale_requires_rebuild(code))
-            {
+            if offer_confirmation || (!prospective && saved_revision.is_some()) {
                 self.restart_choice_at_revision(
                     candidate,
                     code,
@@ -6083,7 +6059,7 @@ impl ProxyRuntime {
             return self.remember_runtime_result(RuntimeApplyResult::status("conflict"));
         }
         if !self.verify_prepared_physical_bindings(&pending).await {
-            if !offer_confirmation {
+            if !offer_confirmation && pending.saved_revision.is_none() {
                 return self.remember_runtime_result(RuntimeApplyResult::status("restartRequired"));
             }
             return self.remember_runtime_result(self.restart_choice_at_revision(
@@ -6248,18 +6224,20 @@ impl ProxyRuntime {
                 if !self.release_unapplied_runtime_pending(&pending) {
                     return self.remember_runtime_result(RuntimeApplyResult::status("conflict"));
                 }
-                return self.remember_runtime_result(if offer_confirmation {
-                    self.restart_choice_at_revision(
-                        &pending.candidate,
-                        "structuralChange",
-                        vec!["inbounds.tun.route_exclude_address".into()],
-                        generation,
-                        intent,
-                        pending.saved_revision,
-                    )
-                } else {
-                    RuntimeApplyResult::status("restartRequired")
-                });
+                return self.remember_runtime_result(
+                    if offer_confirmation || pending.saved_revision.is_some() {
+                        self.restart_choice_at_revision(
+                            &pending.candidate,
+                            "structuralChange",
+                            vec!["inbounds.tun.route_exclude_address".into()],
+                            generation,
+                            intent,
+                            pending.saved_revision,
+                        )
+                    } else {
+                        RuntimeApplyResult::status("restartRequired")
+                    },
+                );
             }
         }
         let apply_started_at = Instant::now();
@@ -8125,35 +8103,6 @@ impl ProxyRuntime {
         };
         let confirmed = Box::pin(self.confirm_runtime_restart(token, origin)).await;
         self.settle_automatic_restart(confirmed, result.reasons)
-    }
-
-    /// A prospective edit cannot mint a restart token before its candidate is
-    /// saved. Bind the usual confirmation to the revision the login just saved.
-    pub(crate) async fn rebuild_saved_tailscale_profile(
-        self: &Arc<Self>,
-        owner: StagedSaveOwner,
-        reasons: Vec<RuntimeApplyReason>,
-    ) -> RuntimeApplyResult {
-        let mut result = {
-            let _serial = self.switch_serial.lock().await;
-            let Ok(saved) = self.config.current() else {
-                return RuntimeApplyResult::status("conflict");
-            };
-            self.restart_choice_at_revision(
-                &saved,
-                reasons
-                    .first()
-                    .map_or("structuralChange", |reason| reason.code),
-                reasons.iter().map(|reason| reason.path.clone()).collect(),
-                owner.generation,
-                owner.intent,
-                Some(owner.revision),
-            )
-        };
-        if result.restart_confirmation.is_some() && !reasons.is_empty() {
-            result.reasons = reasons;
-        }
-        Box::pin(self.apply_required_restart(result)).await
     }
 
     fn settle_automatic_restart(
