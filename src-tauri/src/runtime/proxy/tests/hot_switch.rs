@@ -1629,7 +1629,7 @@ async fn manual_hot_switch_closes_captured_connections_only_after_readback() {
         ];
         let at_put = Arc::clone(&sink);
         *sink.on_put.lock().unwrap() = Some(Box::new(move || {
-            // Created after the pre-PUT capture: never part of this switch's close set.
+            // Opened on the old member after the pre-PUT capture: the close re-read takes it.
             at_put
                 .connections
                 .lock()
@@ -1653,7 +1653,7 @@ async fn manual_hot_switch_closes_captured_connections_only_after_readback() {
             .unwrap();
 
         let expected: Vec<String> = if case == "confirmed" {
-            vec!["old".into()]
+            vec!["old".into(), "after-put".into()]
         } else {
             Vec::new()
         };

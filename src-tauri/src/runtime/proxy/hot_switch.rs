@@ -365,6 +365,8 @@ impl ManagementApi for GenerationManagementApi<'_> {
 /// until the caller has attested and published the logical exit change.
 pub(super) struct PendingLogicalExitDisconnect {
     outcome: Option<PrecisionDisconnectOutcome>,
+    /// Puts re-read at close for old-member connections opened after the capture.
+    late_puts: Vec<HotSwitchPut>,
 }
 
 impl PendingLogicalExitDisconnect {
@@ -373,13 +375,17 @@ impl PendingLogicalExitDisconnect {
         plan: &polaris_config_engine::builder::hotswitch::HotSwitchPlan,
         interrupt: bool,
     ) -> Self {
+        let mut late_puts = Vec::new();
         let outcome = if interrupt {
             let pairs = switched_pairs_from_puts(&plan.puts);
             Some(if pairs.is_empty() {
                 PrecisionDisconnectOutcome::default()
             } else {
                 match api.selector_connection_snapshot().await {
-                    Ok(snapshot) => select_connections_to_close(&snapshot, &pairs),
+                    Ok(snapshot) => {
+                        late_puts = plan.puts.clone();
+                        select_connections_to_close(&snapshot, &pairs)
+                    }
                     Err(error) => PrecisionDisconnectOutcome {
                         snapshot_error: Some(error.to_string()),
                         ..PrecisionDisconnectOutcome::default()
@@ -389,15 +395,40 @@ impl PendingLogicalExitDisconnect {
         } else {
             None
         };
-        Self { outcome }
+        Self { outcome, late_puts }
     }
 
     pub(super) async fn close(self, api: &dyn ManagementApi) -> Option<PrecisionDisconnectOutcome> {
         let mut outcome = self.outcome?;
         // Snapshot errors carry no IDs; they never trigger a late replacement read.
+        // The selection is committed, so a live chain through (selector, old member)
+        // that lacks the new member was opened on the old member after the capture.
+        if !self.late_puts.is_empty() {
+            match api.selector_connection_snapshot().await {
+                Ok(snapshot) => {
+                    let late: Vec<String> = snapshot
+                        .into_iter()
+                        .filter(|c| {
+                            c.closed_at == 0
+                                && !outcome.selected_ids.contains(&c.id)
+                                && self.late_puts.iter().any(|p| {
+                                    p.old_member_tag.as_ref().is_some_and(|old| {
+                                        c.chains.contains(&p.selector_tag)
+                                            && c.chains.contains(old)
+                                            && !c.chains.contains(&p.member_tag)
+                                    })
+                                })
+                        })
+                        .map(|c| c.id)
+                        .collect();
+                    outcome.selected_ids.extend(late);
+                }
+                Err(error) => outcome.snapshot_error = Some(error.to_string()),
+            }
+        }
         close_selected_connections(api, &mut outcome).await;
         if let Some(error) = &outcome.snapshot_error {
-            log::warn!("logical exit disconnect skipped: {error}");
+            log::warn!("logical exit disconnect snapshot failed: {error}");
         }
         if !outcome.failed_ids.is_empty() {
             log::warn!(
@@ -2953,7 +2984,7 @@ impl ProxyRuntime {
     }
 
     /// Auto/manual logical exit changes capture their old connections before PUT.
-    /// Later connections through the same physical winner are outside this scope.
+    /// Close re-reads for old-member connections opened after the capture.
     pub(super) async fn execute_hot_switch_plan_with_pre_switch_snapshot(
         &self,
         plan: &polaris_config_engine::builder::hotswitch::HotSwitchPlan,

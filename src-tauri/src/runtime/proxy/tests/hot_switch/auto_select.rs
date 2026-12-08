@@ -1089,18 +1089,24 @@ fn seed_logical_exit_connections(sink: &TestPutSink, old_chain: &[&str]) {
     ];
 }
 
-fn assert_logical_exit_closures(sink: &TestPutSink, interrupt: bool) {
+fn assert_logical_exit_closures(sink: &TestPutSink, interrupt: bool, late: &[&str]) {
     let mut actual = sink.closed_ids.lock().unwrap().clone();
     actual.sort();
-    let expected: Vec<String> = if interrupt {
-        vec!["old-default".into(), "old-follow-default".into()]
+    let mut expected: Vec<String> = if interrupt {
+        ["old-default", "old-follow-default"]
+            .iter()
+            .chain(late)
+            .map(|id| (*id).into())
+            .collect()
     } else {
         Vec::new()
     };
+    expected.sort();
     assert_eq!(actual, expected);
+    // Capture before PUT plus the re-read at close.
     assert_eq!(
         sink.connection_snapshot_calls.load(Ordering::SeqCst),
-        u32::from(interrupt),
+        2 * u32::from(interrupt),
     );
 }
 
@@ -1125,7 +1131,7 @@ async fn native_auto_internal_winner_changes_preserve_connections_with_either_pr
         );
         assert_eq!(rt.config.current().unwrap(), config);
         assert!(sink.calls().is_empty());
-        assert_logical_exit_closures(&sink, false);
+        assert_logical_exit_closures(&sink, false, &[]);
     }
 }
 
@@ -1146,7 +1152,8 @@ async fn native_auto_to_node_obeys_preference_even_for_same_physical_leaf() {
                     u32::from(interrupt),
                     "old IDs must be captured before the first selector PUT",
                 );
-                // A late snapshot must not acquire IDs created at/after PUT.
+                // Opened on the old Auto member before PUT took effect: the close
+                // re-read takes it unless its chain also holds the new member.
                 at_put.connections.lock().unwrap().push(native_connection(
                     "after-snapshot",
                     &["Node A", &test, &wrapper, PROXY_SELECTOR_TAG],
@@ -1181,7 +1188,15 @@ async fn native_auto_to_node_obeys_preference_even_for_same_physical_leaf() {
                     .unwrap(),
                 Some(SwitchOutcome::HotSwitched),
             );
-            assert_logical_exit_closures(&sink, interrupt);
+            assert_logical_exit_closures(
+                &sink,
+                interrupt,
+                if target == "node-b" {
+                    &["after-snapshot"]
+                } else {
+                    &[]
+                },
+            );
             assert_eq!(sink.calls().len(), 1);
             assert_eq!(rt.config.current().unwrap()["appRules"], config["appRules"]);
             assert_eq!(
@@ -1255,7 +1270,7 @@ async fn native_node_to_auto_obeys_preference_and_excludes_new_same_leaf_connect
                     "node-b"
                 }),
             );
-            assert_logical_exit_closures(&sink, interrupt);
+            assert_logical_exit_closures(&sink, interrupt, &[]);
             assert_eq!(sink.calls().len(), 2);
             assert_eq!(rt.config.current().unwrap()["appRules"], config["appRules"]);
             assert!(rt.pending_force_restart.read().unwrap().is_none());
@@ -1562,7 +1577,7 @@ async fn native_off_pins_each_scope_and_makes_default_concrete_without_disconnec
                 sink.calls().last(),
                 Some(&(PROXY_SELECTOR_TAG.into(), tag.into()))
             );
-            assert_logical_exit_closures(&sink, false);
+            assert_logical_exit_closures(&sink, false, &[]);
             assert!(rt.pending_force_restart.read().unwrap().is_none());
 
             // The shared rule wrapper resumes Auto, but its winner cannot pull
@@ -1585,7 +1600,7 @@ async fn native_off_pins_each_scope_and_makes_default_concrete_without_disconnec
             assert!(sink.calls()[calls_before..]
                 .iter()
                 .all(|(tag, _)| tag != PROXY_SELECTOR_TAG));
-            assert_logical_exit_closures(&sink, false);
+            assert_logical_exit_closures(&sink, false, &[]);
             assert!(rt.pending_force_restart.read().unwrap().is_none());
         }
     }
