@@ -981,26 +981,30 @@ fn reverse_final_fails_safe_to_proxy_when_rule_sets_pruned() {
 
 /// 造一条引用「非内置」geo 类目的自定义规则（`config.rule_resources` 里也没有 ⇒ 必悬空 ⇒ 必被剪）。
 /// 用它模拟「用户装了一条引用未下载 geo 分类的规则」——真实且高频的剪枝来源。
-fn dangling_custom_geo_rule() -> crate::user_config::rule::Rule {
-    use crate::user_config::rule::{Rule, RuleType};
-    Rule {
-        id: "r-dangling".into(),
-        type_field: RuleType::Geosite,
-        // bilibili 不在 builtin_geo_rulesets() 表内 ⇒ 不会被随包腿注入。
-        values: vec!["bilibili".into()],
-        conditions: None,
-        combine_mode: None,
-        effects: None,
+/// 应用分流引用未下载的 geo 分类。自定义规则缺 geo 时整条暂停、不进剪枝，
+/// 剪枝兜底只剩这类引用会触发。
+fn add_dangling_app_geo(config: &mut UserConfig) {
+    use crate::user_config::rule::{AppRule, CustomAppPreset};
+    config.app_routing_enabled = Some(true);
+    config.app_rules.push(AppRule {
+        app_id: "dangling-app".into(),
         action: RuleAction::Proxy,
         enabled: true,
-        bypass_fakeip: None,
         target_server_id: None,
         target_auto_select: None,
-        remarks: None,
-        tls_spoof: None,
-        tls_spoof_method: None,
-        network_profile_id: None,
-    }
+    });
+    config.custom_app_presets.push(CustomAppPreset {
+        id: "dangling-app".into(),
+        name: "Dangling".into(),
+        emoji: "".into(),
+        icon_url: None,
+        // bilibili 不在 builtin_geo_rulesets() 表内 ⇒ 不会被随包腿注入。
+        geosite_tags: vec!["bilibili".into()],
+        geoip_tags: vec![],
+        process_names: None,
+        package_names: vec![],
+        category: None,
+    });
 }
 
 /// **R4：内置 geo 在随包播种目录缺失时，必须回落「规则资源」页下载的本地副本。**
@@ -1121,7 +1125,7 @@ fn routes_to_exit_covers_top_level_nested_and_inbound_exclusion() {
 
 /// **R2 反向门：fail-safe 不得被「任意悬空 tag」触发。**
 ///
-/// 场景：smart + 回国 + 28 个内置 geo 全部正常，用户另有一条引用未下载 geo 分类的自定义规则。
+/// 场景：smart + 回国 + 28 个内置 geo 全部正常，用户另有一条引用未下载 geo 分类的应用分流。
 /// 旧判据 `!pruned.is_empty()` 在此为真 ⇒ `final` 从 direct 被翻成 proxy-selector ⇒
 /// **全部海外流量改走国内节点**，把回国模式的「海外直连」语义整体反转。而真正的「→代理」腿
 /// （`geosite-cn`/`geoip-cn`）完好无损、根本没有 fail-open —— 这是纯粹的误伤。
@@ -1130,7 +1134,7 @@ fn routes_to_exit_covers_top_level_nested_and_inbound_exclusion() {
 #[test]
 fn reverse_final_stays_direct_when_only_unrelated_tag_pruned() {
     let mut config = reverse_cn_config();
-    config.custom_rules = vec![dangling_custom_geo_rule()];
+    add_dangling_app_geo(&mut config);
     let mut deps = deps_default(&[]);
     // 随包内置全在（`/fake/rules/...`），规则资源目录空（`/fake/res/...` 全无效）。
     deps.is_valid_srs_fn = |p| p.starts_with("/fake/rules/");
@@ -1140,7 +1144,7 @@ fn reverse_final_stays_direct_when_only_unrelated_tag_pruned() {
         out.pruned_rule_set_tags
             .iter()
             .any(|t| t == "geosite-bilibili"),
-        "该自定义规则引用的 geo 必须被剪（本用例的前提）：{:?}",
+        "该应用分流引用的 geo 必须被剪（本用例的前提）：{:?}",
         out.pruned_rule_set_tags
     );
     assert!(
@@ -1172,7 +1176,7 @@ fn mesh_exit_fallback_logs_cannot_fail_safe_instead_of_lying() {
     let mut config = UserConfig::default();
     config.proxy_mode = ProxyMode::Smart;
     config.selected_server_id = Some("w1".into());
-    config.custom_rules = vec![dangling_custom_geo_rule()];
+    add_dangling_app_geo(&mut config);
     config
         .servers
         .push(crate::user_config::server_config::ServerConfig {

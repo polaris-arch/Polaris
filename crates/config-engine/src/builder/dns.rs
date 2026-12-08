@@ -1481,12 +1481,6 @@ pub fn build_dns_config(
                 resource_file_usable(std::path::Path::new(&path), resource.format)
             })
     };
-    let geo_tag_available = |tag: &str| {
-        find_builtin(tag).is_some_and(|builtin| {
-            let runtime_path = format!("{}/{}", deps.runtime_rules_dir, builtin.file_name);
-            (deps.is_valid_srs_fn)(&runtime_path) || resource_file_valid(tag)
-        }) || resource_file_valid(tag)
-    };
 
     let matcher_for = |condition: &crate::user_config::rule::RuleCondition| {
         let values: Vec<String> = condition
@@ -1518,8 +1512,19 @@ pub fn build_dns_config(
                 matcher.rule_sets = values
                     .into_iter()
                     .map(|value| format!("geosite-{}", value.to_ascii_lowercase()))
-                    .filter(|tag| geo_tag_available(tag))
                     .collect();
+                if !matcher.rule_sets.iter().all(|tag| {
+                    super::route::local_geo_rule_set_source(
+                        tag,
+                        &config.rule_resources,
+                        &deps.runtime_rules_dir,
+                        &deps.rule_resources_path,
+                        deps.is_valid_srs_fn,
+                    )
+                    .is_some()
+                }) {
+                    return None;
+                }
             }
             RuleType::RuleSet => {
                 for value in values {
@@ -1612,7 +1617,7 @@ pub fn build_dns_config(
         for condition in &conditions {
             match matcher_for(condition) {
                 Some(matcher) => matchers.push(matcher),
-                None if is_and || condition.resource_ids().next().is_some() => {
+                None if is_and || condition.depends_on_rule_set_files() => {
                     matchers.clear();
                     break;
                 }

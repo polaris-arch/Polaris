@@ -1082,6 +1082,55 @@ fn expected_builtin_defaults_match_route_and_dns_even_with_region_routing_off() 
 
 /// DNS 的 `rule_set: [A, B]` 是一个复合 matcher，不是两个可独立降级的规则；B 缺失时若保留
 /// A 会把原本的交集/并集语义静默改写。因此任一 tag 悬空都必须整条 fail-closed，报告仍按 tag 去重。
+/// Geosite/GeoIP 文件缺失或损坏时，引用它的整条规则在路由和 DNS 同时暂停，
+/// 不只剪掉 geo 分支而留下同规则里的域名；文件可用时两边都恢复。
+#[test]
+fn geo_condition_without_a_usable_file_pauses_the_whole_rule_in_route_and_dns() {
+    use crate::user_config::rule::{CombineMode, RuleCondition};
+    let mut config = base_config();
+    config.proxy_mode = ProxyMode::Smart;
+    for geo in [RuleType::Geosite, RuleType::Geoip] {
+        let conditions = vec![
+            RuleCondition {
+                type_field: geo,
+                values: vec!["cn".into()],
+            },
+            RuleCondition {
+                type_field: RuleType::Domain,
+                values: vec!["geo-or.fixture.invalid".into()],
+            },
+        ];
+        let mut route_rule = traffic_rule_set_rule("geo-or", "unused");
+        let mut dns_rule = dns_rule_set_rule("dns-geo-or", "unused");
+        for rule in [&mut route_rule, &mut dns_rule] {
+            rule.conditions = Some(conditions.clone());
+            rule.combine_mode = Some(CombineMode::Or);
+        }
+        config.traffic_rules = Some(vec![route_rule]);
+        config.dns_rules = Some(vec![dns_rule]);
+        for usable in [false, true] {
+            let mut deps = deps_default();
+            if usable {
+                deps.is_valid_srs_fn = |_| true;
+            }
+            let built = generate_sing_box_config(&config, &BTreeMap::new(), &deps).unwrap();
+            let route = serde_json::to_string(&built.route.as_ref().unwrap().rules).unwrap();
+            let dns = serde_json::to_string(&built.dns.as_ref().unwrap().rules).unwrap();
+            assert_eq!(
+                route.contains("geo-or.fixture.invalid"),
+                usable,
+                "{geo:?} route"
+            );
+            // DNS 规则不支持 GeoIP 条件，含它的规则在 DNS 侧本就整条跳过。
+            assert_eq!(
+                dns.contains("geo-or.fixture.invalid"),
+                usable && geo == RuleType::Geosite,
+                "{geo:?} dns"
+            );
+        }
+    }
+}
+
 #[test]
 fn dns_multi_rule_set_with_any_missing_definition_is_removed_as_one_rule() {
     let mut dns = DnsConfig {

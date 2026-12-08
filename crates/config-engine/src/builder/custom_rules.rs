@@ -119,19 +119,31 @@ fn apply_condition_fields(
             );
             true
         }
-        RuleType::Geosite => {
+        RuleType::Geosite | RuleType::Geoip => {
+            let prefix = if cond.type_field == RuleType::Geosite {
+                "geosite"
+            } else {
+                "geoip"
+            };
             let tags: Vec<String> = vals
                 .iter()
-                .map(|t| format!("geosite-{}", t.to_ascii_lowercase()))
+                .map(|t| format!("{prefix}-{}", t.to_ascii_lowercase()))
                 .collect();
-            push_string_array(target, "rule_set", tags);
-            true
-        }
-        RuleType::Geoip => {
-            let tags: Vec<String> = vals
-                .iter()
-                .map(|t| format!("geoip-{}", t.to_ascii_lowercase()))
-                .collect();
+            if let Some(missing) = tags.iter().find(|tag| {
+                super::route::local_geo_rule_set_source(
+                    tag,
+                    rule_resources,
+                    &deps.runtime_rules_dir,
+                    &deps.rule_resources_path,
+                    deps.is_valid_srs_fn,
+                )
+                .is_none()
+            }) {
+                deps.log_warn(&format!(
+                    "规则引用的 geo 资源文件缺失/损坏，已暂停整条规则: {missing}"
+                ));
+                return false;
+            }
             push_string_array(target, "rule_set", tags);
             true
         }
@@ -622,7 +634,7 @@ pub fn build_custom_rules(
                     deps,
                 ) {
                     sub_rules.push(sub);
-                } else if is_and || c.resource_ids().next().is_some() {
+                } else if is_and || c.depends_on_rule_set_files() {
                     unavailable = true;
                     break;
                 }

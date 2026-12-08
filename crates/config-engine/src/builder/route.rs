@@ -1878,29 +1878,15 @@ pub(super) fn add_local_geo_rule_set(
     if defined_tags.contains(tag) {
         return;
     }
-    // 随包内置优先；缺失/损坏时才回落规则资源页的本地副本。
     // 上面的全局播种块已先处理内置路径，此处仍要保留同一解析逻辑，供 DNS 在 direct
     // 模式下独立引用 geo rule_set 时复用，避免产生第二份定义真值。
-    let local = find_builtin(tag)
-        .map(|builtin| format!("{}/{}", deps.runtime_rules_dir, builtin.file_name))
-        .filter(|path| (deps.is_valid_srs_fn)(path))
-        .map(|path| (path, "binary"))
-        .or_else(|| {
-            let resource = config
-                .rule_resources
-                .iter()
-                .find(|resource| resource.id == tag)?;
-            let path = format!("{}/{}", deps.rule_resources_path, resource.file_name);
-            let (available, format) = match resource.format {
-                RuleResourceFormat::Binary => ((deps.is_valid_srs_fn)(&path), "binary"),
-                RuleResourceFormat::Source => (
-                    crate::builder::custom_rule_files::ext_rule_file_exists(&path),
-                    "source",
-                ),
-            };
-            available.then_some((path, format))
-        });
-    if let Some((path, format)) = local {
+    if let Some((path, format)) = local_geo_rule_set_source(
+        tag,
+        &config.rule_resources,
+        &deps.runtime_rules_dir,
+        &deps.rule_resources_path,
+        deps.is_valid_srs_fn,
+    ) {
         rs.push(RuleSet {
             tag: tag.to_string(),
             type_field: "local".to_string(),
@@ -1913,6 +1899,33 @@ pub(super) fn add_local_geo_rule_set(
         });
         defined_tags.insert(tag.to_string());
     }
+}
+
+/// Geo tag 的本地文件：随包内置优先，缺失/损坏时才回落规则资源页的同 id 副本。
+/// rule_set 定义、路由规则和 DNS 规则共用这一判定；返回 None 时引用它的规则整条暂停。
+pub(super) fn local_geo_rule_set_source(
+    tag: &str,
+    rule_resources: &[crate::user_config::rule::RuleResource],
+    runtime_rules_dir: &str,
+    rule_resources_path: &str,
+    is_valid_srs: fn(&str) -> bool,
+) -> Option<(String, &'static str)> {
+    find_builtin(tag)
+        .map(|builtin| format!("{runtime_rules_dir}/{}", builtin.file_name))
+        .filter(|path| is_valid_srs(path))
+        .map(|path| (path, "binary"))
+        .or_else(|| {
+            let resource = rule_resources.iter().find(|resource| resource.id == tag)?;
+            let path = format!("{rule_resources_path}/{}", resource.file_name);
+            let (available, format) = match resource.format {
+                RuleResourceFormat::Binary => (is_valid_srs(&path), "binary"),
+                RuleResourceFormat::Source => (
+                    crate::builder::custom_rule_files::ext_rule_file_exists(&path),
+                    "source",
+                ),
+            };
+            available.then_some((path, format))
+        })
 }
 
 /// D4/D7：选中的组网节点是否「关外网」→ 整体用户出口回退 direct。

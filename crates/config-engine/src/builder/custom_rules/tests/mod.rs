@@ -344,10 +344,12 @@ fn geosite_emits_rule_set_tag() {
     let rules_arr = [rule_single(
         "r1",
         RuleType::Geosite,
-        &["cn", "ads"],
+        &["cn", "anthropic"],
         RuleAction::Proxy,
     )];
     let id_map = empty_id_map();
+    let mut deps = deps_default();
+    deps.is_valid_srs_fn = |_| true;
     let result = build_custom_rules(
         &rules_arr,
         None,
@@ -355,16 +357,16 @@ fn geosite_emits_rule_set_tag() {
         "proxy-selector",
         &[],
         false,
-        &deps_default(),
+        &deps,
     );
     assert_eq!(result.rules.len(), 1);
-    // geosite → rule_set: [geosite-cn, geosite-ads]
+    // geosite → rule_set: [geosite-cn, geosite-anthropic]
     let rs = result.rules[0].rule_set.as_ref().expect("应有 rule_set");
     match rs {
         crate::singbox::OneOrMany::Many(arr) => {
             assert_eq!(
                 arr,
-                &vec!["geosite-cn".to_string(), "geosite-ads".to_string()]
+                &vec!["geosite-cn".to_string(), "geosite-anthropic".to_string()]
             );
         }
         _ => panic!("rule_set 应为数组"),

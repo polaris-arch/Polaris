@@ -178,6 +178,13 @@ impl RuleCondition {
             .filter(|_| self.type_field == RuleType::RuleSet)
             .filter_map(|value| value.trim().strip_prefix("res:"))
     }
+
+    /// 依赖本地规则集文件的条件（`res:` 资源、内置 Geosite/GeoIP）。文件不可用时
+    /// 路由与 DNS 都暂停整条规则，不只去掉这一个分支。
+    pub fn depends_on_rule_set_files(&self) -> bool {
+        matches!(self.type_field, RuleType::Geosite | RuleType::Geoip)
+            || self.resource_ids().next().is_some()
+    }
 }
 
 /// 多条件组合：or(默认，命中任一) / and(全部命中)。上游 `Rule.combineMode`。
