@@ -3192,7 +3192,7 @@ impl ProxyRuntime {
                     continue;
                 }
                 let Some(receipt) = runtime
-                    .reconcile_rule_resource_files(generation, &changed, &[])
+                    .reconcile_running_config(generation, Some(&changed), &[])
                     .await
                 else {
                     continue;
@@ -3218,10 +3218,14 @@ impl ProxyRuntime {
         });
     }
 
-    async fn reconcile_rule_resource_files(
+    /// Rebuild the accepted running policy against current facts and hot apply
+    /// it. `observed` names the rule files that changed and limits the plan to
+    /// rule-source impacts; `None` is a host fact change (forwarding) that Core
+    /// plans like any other running policy rebuild.
+    async fn reconcile_running_config(
         self: &Arc<Self>,
         generation: u64,
-        observed: &ObservedRuleResources,
+        observed: Option<&ObservedRuleResources>,
         repaired_tags: &[String],
     ) -> Option<RuntimeApplyResult> {
         if self.gate.try_idle_generation() != Some(generation)
@@ -3247,11 +3251,13 @@ impl ProxyRuntime {
         else {
             return None;
         };
-        let rule_source_recovery = if repaired_tags.is_empty() {
-            RuleSourceRecovery::Observed(observed)
-        } else {
-            crate::runtime::geo_seed::clear_builtin_geo_metadata(&mut running, repaired_tags);
-            RuleSourceRecovery::BuiltinRepair(observed)
+        let rule_source_recovery = match observed {
+            None => RuleSourceRecovery::Disabled,
+            Some(observed) if repaired_tags.is_empty() => RuleSourceRecovery::Observed(observed),
+            Some(observed) => {
+                crate::runtime::geo_seed::clear_builtin_geo_metadata(&mut running, repaired_tags);
+                RuleSourceRecovery::BuiltinRepair(observed)
+            }
         };
         // Rebuild only the accepted policy. An unrelated saved edit and its
         // confirmation never gain authority from a file appearing on disk.
@@ -3270,7 +3276,7 @@ impl ProxyRuntime {
             Err(result) => return Some(*result),
         };
         if pending.generation != generation
-            || !rule_source_impacts_only(&pending.plan)
+            || observed.is_some() && !rule_source_impacts_only(&pending.plan)
             || pending
                 .host_plan
                 .as_ref()
@@ -3295,12 +3301,23 @@ impl ProxyRuntime {
         paths: &BTreeSet<PathBuf>,
         repaired_tags: &[String],
     ) -> Option<RuntimeApplyResult> {
-        self.reconcile_rule_resource_files(
+        self.reconcile_running_config(
             generation,
-            &observe_rule_resources(paths),
+            Some(&observe_rule_resources(paths)),
             repaired_tags,
         )
         .await
+    }
+
+    /// Host forwarding moved the selected TUN between local-only and full. Core
+    /// replaces `tun-in` in place, so this is the same running policy rebuild
+    /// as a rule file change.
+    pub(super) async fn reconcile_forwarding(
+        self: &Arc<Self>,
+        generation: u64,
+    ) -> Option<RuntimeApplyResult> {
+        let _serial = self.switch_serial.lock().await;
+        self.reconcile_running_config(generation, None, &[]).await
     }
 
     #[cfg(target_os = "android")]

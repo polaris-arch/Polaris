@@ -262,6 +262,33 @@ fn network_change_reconciles_dns_then_replans_tun_or_schedules_recovery() {
 }
 
 #[test]
+fn forwarding_change_hot_applies_tun_without_restart() {
+    let code = module_code("runtime/proxy");
+    let body = method_body(&code, "    async fn handle_network_change(");
+    let restart_gate = body
+        .find("if explicit_recovered || inferred_replan {")
+        .expect("只有显式绑定恢复和推断绑定重规划才重启");
+    let restart = body
+        .find("self.schedule_restart_for_generation(generation)")
+        .expect("绑定重规划仍走现有去抖重启");
+    let hot = body
+        .find("if forwarding_changed {")
+        .expect("转发变化单独处理");
+    let reconcile = body
+        .find(".reconcile_forwarding(generation)")
+        .expect("转发变化必须走热应用");
+    assert!(
+        restart_gate < restart && restart < hot && hot < reconcile,
+        "转发变化只能落在不重启的分支里"
+    );
+    assert!(
+        method_body(&code, "    pub(super) async fn reconcile_forwarding(")
+            .contains("self.reconcile_running_config(generation, None, &[])"),
+        "转发热应用复用规则文件变化的同一条重建热应用路径"
+    );
+}
+
+#[test]
 fn accepted_host_projection_cannot_replace_current_core_dns_or_profile_basis() {
     use crate::runtime::proxy::dns_takeover::merge_runtime_host_projection;
     let running = serde_json::json!({

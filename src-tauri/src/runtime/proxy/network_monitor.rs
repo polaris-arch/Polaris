@@ -89,7 +89,7 @@ impl ProxyRuntime {
 
     /// 一次去抖后的网络变化：DNS 重灌先走独立门控，再处理绑定状态与出口恢复。
     /// 显式绑定失效 fail-closed（保留当前核、告警、不改默认出口）；推断绑定失效或路由变化则重启
-    /// TUN，在接口撤销后重新读取真实物理路由。
+    /// TUN，在接口撤销后重新读取真实物理路由；宿主转发变化只热应用 TUN，不重启。
     async fn handle_network_change(self: &Arc<Self>, impact: NetworkChangeImpact, generation: u64) {
         if self.gate.generation() != generation {
             return;
@@ -179,7 +179,8 @@ impl ProxyRuntime {
             .is_tun()
             && needs_runtime_binding_plan(&config)
             && inferred_binding_changed;
-        // 已保存 MAC 过滤的 TUN 随宿主转发开关在降级与完整配置间切换，复用同一条重启重规划。
+        // 已保存 MAC 过滤的 TUN 随宿主转发开关在降级与完整配置间切换。Core 原地替换 tun-in，
+        // 所以走规则文件变化同一条「按已接受配置重建再热应用」，不重启。
         let forwarding_changed = self
             .runtime_config_baseline
             .read()
@@ -197,19 +198,29 @@ impl ProxyRuntime {
                     })
             })
             .unwrap_or(false);
-        if explicit_recovered || inferred_replan || forwarding_changed {
+        if explicit_recovered || inferred_replan {
             // 活 TUN 下查节点目的路由只会命中 Polaris 自己；必须由既有重启编排先撤 TUN，再规划。
+            // 重启按当前转发事实重新生成，转发变化随之生效。
             log::info!(
-                "网络绑定事实变化：route={} routeUnknown={} routePrefixes={} inferredBindingChanged={} explicitRecovered={} forwardingChanged={} → 调度重启重规划",
+                "网络绑定事实变化：route={} routeUnknown={} routePrefixes={} inferredBindingChanged={} explicitRecovered={} → 调度重启重规划",
                 impact.route,
                 impact.route_unknown,
                 impact.route_prefixes.len(),
                 inferred_binding_changed,
-                explicit_recovered,
-                forwarding_changed
+                explicit_recovered
             );
             self.schedule_restart_for_generation(generation);
         } else {
+            if forwarding_changed {
+                let runtime = Arc::clone(self);
+                tokio::spawn(async move {
+                    let status = runtime
+                        .reconcile_forwarding(generation)
+                        .await
+                        .map(|result| result.status);
+                    log::info!("宿主转发变化 → TUN 按已接受配置重建并热应用：{status:?}");
+                });
+            }
             self.schedule_network_recovery_refresh();
         }
     }
