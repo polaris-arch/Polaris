@@ -24,11 +24,11 @@ const NOW: u64 = 1_700_000_000_000; // 2023-11-14
 const HOUR: u64 = 3_600_000;
 
 /// 全部文件都在（默认注入）。
-fn all_present(_: &str) -> bool {
+fn all_present(_: &Value) -> bool {
     true
 }
 /// 全部文件都缺。
-fn all_missing(_: &str) -> bool {
+fn all_missing(_: &Value) -> bool {
     false
 }
 
@@ -465,5 +465,28 @@ fn catalog_refresh_reads_disk_before_taking_the_lock() {
     assert!(
         !in_lock.contains("cached_catalog_fetched_at("),
         "持锁期间又读了一次盘"
+    );
+}
+
+#[test]
+fn registered_file_damaged_on_disk_counts_as_missing() {
+    let dir = crate::test_support::TestDir::new("scheduler-damaged");
+    let mut res = fresh("a");
+    res["format"] = "binary".into();
+    let cfg = cfg_with(json!([res.clone()]));
+    let usable = |res: &Value| registered_file_usable(dir.path(), res);
+    assert_eq!(select_due_resources(&cfg, NOW, &tracker(), &usable), ["a"]);
+    std::fs::write(dir.path().join("a.srs"), b"not a rule set").unwrap();
+    assert_eq!(select_due_resources(&cfg, NOW, &tracker(), &usable), ["a"]);
+    std::fs::write(
+        dir.path().join("a.srs"),
+        crate::runtime::geo_seed::bundled_rule_set_bytes("geosite-cn.srs").unwrap(),
+    )
+    .unwrap();
+    assert!(select_due_resources(&cfg, NOW, &tracker(), &usable).is_empty());
+    res["format"] = "source".into();
+    assert_eq!(
+        select_due_resources(&cfg_with(json!([res])), NOW, &tracker(), &usable),
+        ["a"]
     );
 }

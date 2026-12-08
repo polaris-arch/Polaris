@@ -26,12 +26,14 @@ use std::path::Path;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
+use serde::Deserialize as _;
 use serde_json::Value;
 use tauri::{AppHandle, Manager};
 
 use polaris_config_engine::user_config::builtin_geo_rulesets::{
     builtin_geo_rulesets, builtin_id_for,
 };
+use polaris_config_engine::user_config::rule::{resource_file_usable, RuleResourceFormat};
 
 use crate::commands::rules::{
     cached_catalog_fetched_at, ProgressMode, RegisteredResourceBatch, ResourceChanges,
@@ -117,13 +119,13 @@ pub fn catalog_refresh_due(
 ///   `rule_set` 文件不在会让内核起不来。
 /// - 退避未到 → 跳过。
 ///
-/// `file_exists` 收的是资源的 `fileName`（相对规则资源目录），由薄壳注入真实目录拼接。
+/// `file_usable` 收的是资源条目，由薄壳按真实目录判定文件可用；缺失与损坏同按「缺失」补更。
 #[must_use]
 pub fn select_due_resources(
     config: &Value,
     now_ms: u64,
     backoff: &BackoffTracker,
-    file_exists: &dyn Fn(&str) -> bool,
+    file_usable: &dyn Fn(&Value) -> bool,
 ) -> Vec<String> {
     let mut out = Vec::new();
     let Some(interval_ms) = auto_update_interval_ms(config) else {
@@ -144,10 +146,7 @@ pub fn select_due_resources(
             .unwrap_or(0);
         // fileName 缺失 = 条目结构损坏，无从判断文件在不在 → 按「缺失」处理，让重下载去如实报错
         // （命令层对损坏条目返 BAD_ITEM），总比静默跳过永远不修好。
-        let missing = !res
-            .get("fileName")
-            .and_then(Value::as_str)
-            .is_some_and(file_exists);
+        let missing = res.get("fileName").and_then(Value::as_str).is_none() || !file_usable(res);
         if !missing && !elapsed_or_clock_rollback(now_ms, last, interval_ms) {
             continue; // 文件在 + 有记录 + 未超间隔 → 不陈旧
         }
@@ -166,11 +165,22 @@ struct DueUpdatePlan {
     builtin_tags: Vec<String>,
 }
 
+// 文件存在但内容不可用（含 format 缺失）同按「缺失」补更，与运行时投影的可用性判定一致。
+fn registered_file_usable(res_dir: &Path, res: &Value) -> bool {
+    let format = res
+        .get("format")
+        .and_then(|format| RuleResourceFormat::deserialize(format).ok());
+    res.get("fileName")
+        .and_then(Value::as_str)
+        .zip(format)
+        .is_some_and(|(file_name, format)| resource_file_usable(&res_dir.join(file_name), format))
+}
+
 fn plan_due_updates(
     config: &Value,
     now: u64,
     backoff: &mut BackoffTracker,
-    file_exists: &dyn Fn(&str) -> bool,
+    file_usable: &dyn Fn(&Value) -> bool,
 ) -> DueUpdatePlan {
     let mut active: HashSet<String> = config
         .get("ruleResources")
@@ -186,7 +196,7 @@ fn plan_due_updates(
     );
     backoff.prune(&active);
 
-    let external_ids = select_due_resources(config, now, backoff, file_exists);
+    let external_ids = select_due_resources(config, now, backoff, file_usable);
     let Some(interval_ms) = auto_update_interval_ms(config) else {
         return DueUpdatePlan {
             external_ids,
@@ -323,8 +333,8 @@ impl RuleResourceScheduler {
 
         let plan = {
             let mut inner = lock_inner(&self.inner);
-            plan_due_updates(&config, now, &mut inner.backoff, &|f| {
-                res_dir.join(f).exists()
+            plan_due_updates(&config, now, &mut inner.backoff, &|res| {
+                registered_file_usable(&res_dir, res)
             })
         };
 
