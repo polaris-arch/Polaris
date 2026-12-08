@@ -410,6 +410,7 @@ jobs:
         env:
           ANDROID_NDK_HOME: ${{ env.NDK_RUST }}
           NDK_HOME: ${{ env.NDK_RUST }}
+          ANDROID_NDK_ROOT: ${{ env.NDK_RUST }}
         run: |
           set -euo pipefail
           # Tauri 2 passes trailing runner args to Cargo, not Gradle. Passing -P here aborts
@@ -841,6 +842,7 @@ jobs:
         env:
           ANDROID_NDK_HOME: ${{ env.NDK_RUST }}
           NDK_HOME: ${{ env.NDK_RUST }}
+          ANDROID_NDK_ROOT: ${{ env.NDK_RUST }}
           POLARIS_KEYSTORE_PASSWORD: ${{ secrets.POLARIS_KEYSTORE_PASSWORD }}
           POLARIS_KEY_PASSWORD: ${{ secrets.POLARIS_KEY_PASSWORD }}
           POLARIS_KEY_ALIAS: ${{ secrets.POLARIS_KEY_ALIAS }}
