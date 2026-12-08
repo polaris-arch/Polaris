@@ -1526,15 +1526,14 @@ impl ProxyRuntime {
             &user_config,
             &self.config.dir().join("rules"),
         );
-        if !missing.is_empty() {
-            return Err(self.builtin_rule_start_error(missing));
-        }
         let damaged = self
             .damaged_builtin_streams(seed_options.required_tags)
             .await;
-        if !damaged.is_empty() {
-            return Err(self.builtin_rule_start_error(damaged));
-        }
+        // An unusable built-in keeps its repair notice and only pauses the rules
+        // that use it: a missing file is pruned by the generator, a damaged one
+        // is isolated, and the file reconcile applies it once it is usable.
+        self.require_builtin_rule_repair(missing.into_iter().chain(damaged.clone()).collect());
+        let mut isolated_builtins: BTreeSet<String> = damaged.into_iter().collect();
 
         if let Err(message) = polaris_config_engine::user_config::auto_select::validate_test_url(
             user_config.speed_test_url.as_deref(),
@@ -1948,6 +1947,7 @@ impl ProxyRuntime {
                 &config_path,
                 binary_res.as_deref().ok(),
                 &mut kernel_peeled,
+                &mut isolated_builtins,
                 &runtime_binding_plan.bindings,
             ))
             .await
@@ -2000,12 +2000,6 @@ impl ProxyRuntime {
             // **闸门剥掉的、以及被拒的那个选中节点，都在这一份里**（走同一条通道，不另开机制；
             // 后者为什么也要进见 `GateOutcome::assemble`）。
             self.emit_invalid_nodes(&gate.invalid_nodes);
-            if let Some(tag) = gate.builtin_rule_repair {
-                if self.gate.generation() != my_gen {
-                    return Ok(self.status());
-                }
-                return Err(self.builtin_rule_start_error(vec![tag]));
-            }
             // 内核拒的正是用户选中的节点 → 终态，不 spawn（理由见 `classify_peel_target`）。
             // **emit 必须在本判定之前**（上一行）：这条腿要 `return Err`，emit 排在后面就永远发不出去，
             // 于是恰恰是「唯一让起核失败的那个节点」拿不到标灰 —— 最需要可视标记的一次反而没有。
@@ -2021,17 +2015,16 @@ impl ProxyRuntime {
             // 因本地 .srs 缺失被 fail-closed 剪枝的 rule_set tag（空 = 规则集完整）。随本次尝试的
             // config 一起带出循环：出口自证与用户可见信号都必须对账**这一次**生成的产物。
             let pruned_rule_set_tags = gate.pruned_rule_set_tags;
-            let missing_builtin: Vec<_> = pruned_rule_set_tags
-                .iter()
-                .filter(|tag| {
-                    polaris_config_engine::user_config::builtin_geo_rulesets::find_builtin(tag)
-                        .is_some()
-                })
-                .cloned()
-                .collect();
-            if !missing_builtin.is_empty() {
-                return Err(self.builtin_rule_start_error(missing_builtin));
-            }
+            self.require_builtin_rule_repair(
+                pruned_rule_set_tags
+                    .iter()
+                    .filter(|tag| {
+                        polaris_config_engine::user_config::builtin_geo_rulesets::find_builtin(tag)
+                            .is_some()
+                    })
+                    .cloned()
+                    .collect(),
+            );
             // 网络场景规则报告（剔除 + 告警）：同上，必须是**这一次**生成的产物（R4 重试腿会变）。
             let pruned_env_rules = gate.pruned_env_rules;
             // 本次写进配置的 canary 表（同上：随**这一次**的配置带出，探测对的是运行核）。
@@ -2788,8 +2781,14 @@ impl ProxyRuntime {
                             &singbox_config,
                             &deps.runtime_rules_dir,
                             ordinal,
-                        ) {
-                            return Err(self.builtin_rule_start_error(vec![tag]));
+                        )
+                        .filter(|tag| isolated_builtins.insert(tag.clone()))
+                        {
+                            // Like the gate: the rejected built-in pauses and the
+                            // retry, outside the budget, starts without it.
+                            self.require_builtin_rule_repair(vec![tag]);
+                            attempt = attempt.saturating_sub(1);
+                            continue;
                         }
                     }
                     if self.suppress_netenv_after_fatal(fatal) {
@@ -2835,8 +2834,14 @@ impl ProxyRuntime {
                             &singbox_config,
                             &deps.runtime_rules_dir,
                             ordinal,
-                        ) {
-                            return Err(self.builtin_rule_start_error(vec![tag]));
+                        )
+                        .filter(|tag| isolated_builtins.insert(tag.clone()))
+                        {
+                            // Like the gate: the rejected built-in pauses and the
+                            // retry, outside the budget, starts without it.
+                            self.require_builtin_rule_repair(vec![tag]);
+                            attempt = attempt.saturating_sub(1);
+                            continue;
                         }
                     }
                     if self.suppress_netenv_after_fatal(fatal) {
@@ -4773,6 +4778,7 @@ impl ProxyRuntime {
     ///
     /// 外层起核重试（端口重分配自愈）会重跑本函数。内核对某个节点的拒收是**确定性**的（同一个节点、
     /// 同一个核，判定不会变），故第 2 腿起无需重新发现，直接沿用 ⇒ 重试腿恒只付 1 次 check。
+    #[allow(clippy::too_many_arguments)]
     pub(super) async fn generate_and_gate_with_runtime_bindings(
         &self,
         user_config: &UserConfig,
@@ -4780,6 +4786,7 @@ impl ProxyRuntime {
         config_path: &Path,
         binary: Option<&Path>,
         peeled: &mut BTreeMap<String, InvalidNode>,
+        isolated_builtins: &mut BTreeSet<String>,
         runtime_bind_interfaces: &BTreeMap<String, String>,
     ) -> Result<GateOutcome, String> {
         if deps.linux_resolved_external && binary.is_none() {
@@ -4815,12 +4822,25 @@ impl ProxyRuntime {
         effective.servers.retain(|s| !peeled.contains_key(&s.id));
         loop {
             let t_generate = std::time::Instant::now();
+            let isolated = isolated_builtins
+                .iter()
+                .filter_map(|tag| {
+                    polaris_config_engine::user_config::builtin_geo_rulesets::find_builtin(tag)
+                })
+                .map(|builtin| Path::new(&deps.runtime_rules_dir).join(builtin.file_name))
+                .collect();
             #[allow(unused_mut)]
-            let mut gen_out = generate_sing_box_config_with_report_and_runtime_bindings(
-                &effective,
-                &BTreeMap::new(),
+            let mut gen_out = super::runtime_config::RejectedRuleSource::isolating_builtins(
                 deps,
-                runtime_bind_interfaces,
+                isolated,
+                |deps| {
+                    generate_sing_box_config_with_report_and_runtime_bindings(
+                        &effective,
+                        &BTreeMap::new(),
+                        deps,
+                        runtime_bind_interfaces,
+                    )
+                },
             )
             .map_err(|e| format!("sing-box 配置生成失败: {e}"))?;
             #[cfg(windows)]
@@ -4903,13 +4923,16 @@ impl ProxyRuntime {
                         .then(|| legacy_rule_source_eof_ordinal(message))
                         .flatten()
                 });
-                if let Some(tag) = ordinal.and_then(|ordinal| {
-                    rejected_builtin_source(&gen_out.config, &deps.runtime_rules_dir, ordinal)
-                }) {
-                    let mut outcome =
-                        GateOutcome::assemble(gen_out, effective, json, peeled, checks_run, None);
-                    outcome.builtin_rule_repair = Some(tag);
-                    return Ok(outcome);
+                // Core rejected a built-in: it pauses like a missing one and
+                // the next generation runs without it.
+                if let Some(tag) = ordinal
+                    .and_then(|ordinal| {
+                        rejected_builtin_source(&gen_out.config, &deps.runtime_rules_dir, ordinal)
+                    })
+                    .filter(|tag| isolated_builtins.insert(tag.clone()))
+                {
+                    self.require_builtin_rule_repair(vec![tag]);
+                    continue;
                 }
             }
             let rejection = match decide_peel(&verdict, started.elapsed(), PEEL_TIME_BUDGET) {
@@ -5212,6 +5235,7 @@ impl ProxyRuntime {
             config_path,
             binary,
             peeled,
+            &mut BTreeSet::new(),
             &BTreeMap::new(),
         )
         .await
@@ -5272,7 +5296,6 @@ pub(super) struct GateOutcome {
     /// Android 直接把这些字节交给 libbox。只有原生就绪的应用会话才能提交重启源。
     pub(super) config_json: String,
     pub(super) pruned_rule_set_tags: Vec<String>,
-    builtin_rule_repair: Option<String>,
     /// 网络场景规则报告（`GenerateOutcome::pruned_env_rules` 原样带出）。
     pub(super) pruned_env_rules: Vec<PrunedEnvRule>,
     /// 本次写进配置的网络场景 canary（`GenerateOutcome::network_canary` 原样带出）。
@@ -5332,7 +5355,6 @@ impl GateOutcome {
             mesh_route_dns_owner_server_id: outcome.mesh_route_dns_owner_server_id,
             config_json,
             pruned_rule_set_tags: outcome.pruned_rule_set_tags,
-            builtin_rule_repair: None,
             pruned_env_rules: outcome.pruned_env_rules,
             network_canary: outcome.network_canary,
             invalid_nodes: outcome

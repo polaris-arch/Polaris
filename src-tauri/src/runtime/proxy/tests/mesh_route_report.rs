@@ -66,6 +66,7 @@ async fn final_gate_inline_absorption_keeps_unemitted_request() {
             &core_path,
             None,
             &mut peeled,
+            &mut BTreeSet::new(),
             &BTreeMap::new(),
         )
         .await
@@ -172,6 +173,7 @@ async fn final_gate_external_reads_retained_file_not_new_observation_projection(
             &core_path,
             None,
             &mut peeled,
+            &mut BTreeSet::new(),
             &BTreeMap::new(),
         )
         .await
@@ -447,6 +449,7 @@ async fn dns_owner_exists_without_any_force_route_claimant() {
             &core_path,
             None,
             &mut peeled,
+            &mut BTreeSet::new(),
             &BTreeMap::new(),
         )
         .await
@@ -501,6 +504,7 @@ async fn dns_only_metadata_gate(
         path,
         None,
         &mut BTreeMap::new(),
+        &mut BTreeSet::new(),
         &BTreeMap::new(),
     )
     .await

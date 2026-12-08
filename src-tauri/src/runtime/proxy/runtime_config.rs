@@ -1083,7 +1083,7 @@ enum RuleSourceRecovery<'a> {
 }
 
 #[derive(Clone)]
-struct RejectedRuleSource {
+pub(super) struct RejectedRuleSource {
     id: String,
     path: PathBuf,
     format: polaris_config_engine::user_config::rule::RuleResourceFormat,
@@ -1134,9 +1134,9 @@ impl RejectedRuleSource {
 
     /// The generator checks built-in files through a plain `fn`, so a built-in
     /// Core rejected is marked unusable on this thread for one generation.
-    fn isolating_builtins<T>(
+    pub(super) fn isolating_builtins<T>(
         deps: &GenerateConfigDeps,
-        isolated: &[&Self],
+        isolated: Vec<PathBuf>,
         generate: impl FnOnce(&GenerateConfigDeps) -> T,
     ) -> T {
         type Isolation = Option<(fn(&str) -> bool, Vec<PathBuf>)>;
@@ -1153,10 +1153,7 @@ impl RejectedRuleSource {
         }
         let mut scoped = deps.clone();
         scoped.is_valid_srs_fn = usable;
-        ISOLATED.set(Some((
-            deps.is_valid_srs_fn,
-            isolated.iter().map(|source| source.path.clone()).collect(),
-        )));
+        ISOLATED.set(Some((deps.is_valid_srs_fn, isolated)));
         let generated = generate(&scoped);
         ISOLATED.set(None);
         generated
@@ -5061,8 +5058,9 @@ impl ProxyRuntime {
             .filter(|source| find_builtin(&source.id).is_some())
             .collect();
         let build = |config, bindings| {
+            let isolated = isolated_builtins.iter().map(|source| source.path.clone());
             let generated =
-                RejectedRuleSource::isolating_builtins(&deps, &isolated_builtins, |deps| {
+                RejectedRuleSource::isolating_builtins(&deps, isolated.collect(), |deps| {
                     generate_running_candidate(
                         config,
                         deps,

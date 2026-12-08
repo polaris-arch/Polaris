@@ -884,7 +884,7 @@ async fn helper_gate_covers_start_and_restart_entries() {
 }
 
 #[tokio::test]
-async fn start_requires_repair_for_an_unusable_initialized_builtin() {
+async fn start_continues_past_an_unusable_initialized_builtin() {
     for damaged in [false, true] {
         let (rt, dir, helper_calls) = test_runtime_gated(HelperGateDecision::Abort);
         rt.config.current().unwrap();
@@ -899,17 +899,15 @@ async fn start_requires_repair_for_an_unusable_initialized_builtin() {
             None
         };
 
+        // The built-in only pauses its rules, so start reaches the next gate.
         let error = rt.start(tun_config()).await.unwrap_err();
 
-        assert_eq!(
-            error.code,
-            Some(code::BUILTIN_RULE_RESOURCES_REPAIR_REQUIRED)
-        );
+        assert_eq!(error.code, Some(code::HELPER_GATE_ABORTED));
         assert_eq!(
             *rt.builtin_rule_repairs.read().unwrap(),
             ["geosite-private"]
         );
-        assert_eq!(helper_calls.load(Ordering::SeqCst), 0);
+        assert_eq!(helper_calls.load(Ordering::SeqCst), 1);
         assert_eq!(std::fs::read(&rule).ok(), bad_bytes);
     }
 }

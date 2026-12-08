@@ -6197,6 +6197,100 @@ async fn real_core_registered_resource_replacement_requires_its_hot_receipt() {
     rt.stop().await.expect("stop paired Core");
 }
 
+/// A built-in that is missing or damaged when the App starts does not block
+/// the start: its rule pauses with the repair notice, and the same Core
+/// applies it once the file is usable again.
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "requires the paired real Core, uses only loopback traffic"]
+async fn real_core_starts_without_an_unusable_builtin_and_applies_it_when_repaired() {
+    let _real_core_guard = lock_real_core_tests().await;
+    for damaged in [false, true] {
+        let damage = if damaged { "damaged" } else { "missing" };
+        let (rt, _dir, core, _cleanup) = real_core_runtime();
+        let builtin = rt.config.dir().join("rules/geosite-cn.srs");
+        let source = rt.config.dir().join("geosite-fixture.json");
+        std::fs::write(
+            &source,
+            br#"{"version":3,"rules":[{"domain":["geosite-fixture.invalid"]}]}"#,
+        )
+        .unwrap();
+        std::fs::create_dir_all(builtin.parent().unwrap()).unwrap();
+        let compile = std::process::Command::new(core)
+            .args(["rule-set", "compile", "--output"])
+            .arg(&builtin)
+            .arg(&source)
+            .output()
+            .unwrap();
+        assert!(
+            compile.status.success(),
+            "{}",
+            String::from_utf8_lossy(&compile.stderr)
+        );
+        let fixture = std::fs::read(&builtin).unwrap();
+        if damaged {
+            std::fs::write(&builtin, &fixture[..13]).unwrap();
+        } else {
+            std::fs::remove_file(&builtin).unwrap();
+        }
+        let mixed = free_port();
+        let (port_a, _, serve_a) = controlled_socks_http_listener("matched".into()).await;
+        let (port_b, _, serve_b) = controlled_socks_http_listener("paused".into()).await;
+        let mut servers = tokio::task::JoinSet::new();
+        servers.spawn(serve_a);
+        servers.spawn(serve_b);
+        let mut config = two_node_config_ports(mixed, "node-b", port_a, port_b);
+        config["servers"] = serde_json::json!([
+            { "id": "node-a", "name": "Node A", "protocol": "socks", "address": "127.0.0.1", "port": port_a },
+            { "id": "node-b", "name": "Node B", "protocol": "socks", "address": "127.0.0.1", "port": port_b },
+        ]);
+        config["singboxDashboard"] = false.into();
+        config["proxyMode"] = "smart".into();
+        config["trafficRules"] = serde_json::json!([
+            {
+                "id": "builtin-fixture", "type": "geosite", "values": ["cn"],
+                "action": "proxy", "enabled": true, "targetServerId": "node-a",
+            },
+            {
+                "id": "builtin-fallback", "type": "domain", "values": ["geosite-fixture.invalid"],
+                "action": "proxy", "enabled": true, "targetServerId": "node-b",
+            },
+        ]);
+        config["policyRules"] = config["trafficRules"].clone();
+        config["customRules"] = config["trafficRules"].clone();
+        config["builtinGeoMeta"] = serde_json::json!({
+            "geosite-cn": {"updatedAt": "fixture-geosite"},
+            "geoip-cn": {"updatedAt": "fixture-geoip"}
+        });
+        rt.config.save_full(&config).unwrap();
+
+        let started = rt.start(config).await.expect(damage);
+        let generation = rt.core_generation();
+        assert_eq!(rt.status().builtin_rule_tags, ["geosite-cn"], "{damage}");
+        assert!(
+            controlled_http_request_to(mixed, "geosite-fixture.invalid", damage)
+                .await
+                .ends_with("paused"),
+            "{damage}"
+        );
+
+        std::fs::write(&builtin, &fixture).unwrap();
+        tokio::time::timeout(Duration::from_secs(8), async {
+            while !rt.status().builtin_rule_tags.is_empty()
+                || !controlled_http_request_to(mixed, "geosite-fixture.invalid", damage)
+                    .await
+                    .ends_with("matched")
+            {
+                tokio::time::sleep(Duration::from_millis(80)).await;
+            }
+        })
+        .await
+        .unwrap_or_else(|_| panic!("{damage}: the repaired built-in did not apply"));
+        assert_eq!(rt.status().pid, started.pid, "{damage}");
+        assert_eq!(rt.core_generation(), generation, "{damage}");
+        rt.stop().await.expect("stop paired Core");
+    }
+}
+
 /// 真核回归：自动故障治理走它自己的零重启事务，真实 gRPC PUT + groups 首帧回读均成功；同时
 /// D 中已保存未 Apply 的结构字段不得进入 R。节点只拨本机监听器，不接管宿主网络。
 #[tokio::test(flavor = "multi_thread")]
