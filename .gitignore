@@ -66,6 +66,11 @@ key.properties
 #    体积：排除构建产物后 3.2 MB（`app/build` 那 2.0 GB 由嵌套 .gitignore 挡住）。
 src-tauri/gen/schemas/
 
+# Tauri 插件生成物：tauri-plugin 的 build.rs 在 iOS 目标下把 tauri crate 的 tauri-api Swift 包
+# 复制到插件根目录的 `.tauri/`（`ios/Package.swift` 按 `../.tauri/tauri-api` 引用），每次构建重算。
+# Android 一侧已由各插件 `android/.gitignore` 的 `/.tauri` 挡住。
+vendor/*/.tauri/
+
 # codegraph 索引（本地导航用）
 .codegraph/
 
